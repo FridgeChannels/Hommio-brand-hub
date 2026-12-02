@@ -11,3 +11,445 @@
 - **建档**　从本次任务开始使用本文件记录关键动作。此前已存在的工作区改动保留其原有来源，不作为本次任务的功能变更记入。
 - **接入协作规则**　在根目录的 [AGENTS.md](../AGENTS.md) 增加“功能变更留痕”。后来接手的人从这里进入记录，修改前查旧决定，工作中逐步追加，决定变更时保留前因后果。
 - **验证**　运行 `git diff --check -- AGENTS.md`，通过。用 `python3` 逐一解析两份文档的 Markdown 链接，确认协作规则与日志能双向跳转，全部 4 个本地链接均指向现有文件。
+
+## 2026-12-02 · D01 · Brand Hub V1.1 交互设计
+
+- **需求与边界**　按用户附件《Page Inventory & Navigation Map V1.1》设计 25 个页面入口，重点验证从任务开始、预览、返回编辑、确认到完成的路径。交付独立、可点击的本地样例原型。已有 S06/S08 Admin 导航和生产接入范围继续按原记录执行。
+- **规格与红测**　D01 已写入开发清单及本版范围。用本地 Chromium 运行 `node --test docs/design/brand-hub-v1.1/journeys.check.cjs`，首页入口文件缺失时按预期失败。三个模块的先行检查亦因各自的原型模块尚不存在而失败。
+- **设计稿与模拟交互**　在 `docs/design/brand-hub-v1.1/` 完成全局外壳、Dashboard 和其余 24 个主要页面。资源抽屉、四步 Campaign、两个发布对象的共用预览和确认都在同一套交互里。示例为 Fieldwork Coffee，使用现有 Hommio 标识及一张生成的示例磁卡图，真实品牌素材待用户上传。
+- **浏览器操作与修正**　实走订单→批次→体验→预览→发布→版本历史，Campaign 圈人→覆盖→发布及暂停/恢复/结束，商品与券导入（含实际 .xlsx 文件）、问卷编辑、积分与会员配置、五类分析下钻。修正问卷预览关闭后保存、商品引用返回批次 Experience、手机表格溢出和筛选控件可访问名称。
+- **验收**　首页两项浏览器测试通过，首次配置三步完成、保存返回及日常首页已实走；Magnets/Orders 7 项通过；Resources 及 Insights 的 `--browser` 检查通过。直接导航 25 个本地 HTTP 入口并检查桌面与手机。首页 3,015 个样例家庭直达 84 ms、点击返回 31–32 ms。各页字段、命令、两类耗时及五个待确认事项详见 [原型评审说明](design/brand-hub-v1.1/README.md)。正式素材和生产数据分支待验。
+
+## 2026-12-02 · D02 · 品牌主辅色与消费者前端实时预览
+
+- **需求**　根据用户在 D01 Brand identity 页上的三条标注，替代原先的单色、字体选择及示意卡片。主辅色分别说明用途，允许复制粘贴色号和取色，右侧渲染消费者项目实际页面。保留原有品牌资料与保存返回流程。
+- **真实前端与映射决定**　用户确认消费者项目 HommioCustomerExperience 和本地首页。路由实际渲染 Recommendation 与 BottomNavBar。用户选择主色驱动规格标签、当前底部导航，辅色驱动 Use Coupons 横条，商品海报沿用原素材。取色器采用 vanilla-colorful 和仓库已安装的 node-vibrant。
+- **红测**　原界面运行 `node docs/design/brand-hub-v1.1/insights.check.cjs` 在缺少 Primary color 时失败；独立取色操作测试在找不到主色 HEX 输入框时失败。
+- **取代本地副本**　依用户最新指示，Live preview 直连消费者 Vite 服务并允许完整页面导航；颜色通信仅在消费者开发态嵌入时启用。用户要求停止验证，最终链接、交互和热更新交给用户验收。
+
+- **预览尺寸**　按用户要求将 D02 的消费者 iframe 内容区固定为 9:16；移除桌面和手机各自的高度值，外框绘制在内容区之外。依用户要求，浏览器验收由用户完成。
+
+## 2026-12-02 · D03 · 展开导航的子菜单样式
+
+- **需求**　根据 Brand identity 页左栏标注，所有一级导航展开时用缩进表示子项层级，移除子项左侧竖线。
+- **实现**　从 hub.css 的 .nav-children 移除左边框，以内边距保留原文字对齐。浏览器效果按用户之前的要求交由用户验证。
+
+## 2026-12-02 · D04 · 模拟数据标注与预览尺寸更正
+
+- **需求**　用户要求所有模拟数据显示小写 mockdata 标签。用户更正 D02 的预览尺寸记录：外框恢复先前长度，只有消费者页面内容采用 9:16。
+- **标注范围**　hub.js、dashboard.js、resources.js、magnets.js、insights.js 及对应样式加入统一的 mockdata 标签。指标与图表按整组标记，连接状态、同步时间、资源字段及用户可编辑的品牌配置分别标记。实际导入的券码与未被修改的演示字段按来源区分。旧版未记录来源的本地值仅标记可识别的示例。
+- **预览更正**　insights.css 恢复原有桌面与手机外框高度，内部 iframe 单独按 9:16 居中。consumer-preview.js 与消费者工程的 main.tsx、brandHubPreview.ts 在本地嵌入时传递当前页的示例字段，后台将说明和标签显示在预览下方。
+- **待验**　按用户“别验证了，我来验证”的要求，本轮未执行自动测试、浏览器验收或耗时测量。布局与标注的实际显示留待用户操作。
+
+## 2026-12-02 · D05 · 订单详情重排与品牌模块
+
+- **需求**　用户在 ORD-1048 标注删除已购模块面板和按钮，并要求重新设计订单信息。品牌已直接获得全部模块。
+- **规格决定**　核对 D01 的订单到批次入口和 D04 的样例标记，在开发清单与本版范围增加 D05。用同一张订单明细核对模板、购买数量、单价和小计，配送沿用记录的预计日期。该决定取代 D01 原型对各订单购买模块不同的假设，覆盖订单列表和沿用此假设的样例批次、活动与预览。
+
+- **红测**　订单专项浏览器测试在原版复现已购模块列仍可见、模板没有明细标题、手机数量在首屏以外；模块专项四项失败，覆盖旧批次、旧草稿、活动覆盖与发布检查。
+- **原版复核**　按用户补充先重新核对 O02 附件、原型渲染、现行 Admin、历史 Orders & Delivery 和独立 Reorder。初版 D05 清单漏列签样、箱子入口及历史付款、追踪和待办。补充两份规格，以逐项对照表验收；保留真实字段的出现条件。
+
+- **实现**　按[字段对照](design/brand-hub-v1.1/order-inventory.md)将模板、购买数量、单价、小计与按面签样放入同一张订单明细。配送保留收件方、地址、预计到货和关联批次；可展开履约阶段及按单查箱，手机可直接返回订单列表。费用、付款、发票、物流与有期限的待办由该单的演示快照呈现。涉及原型的 magnets.js、magnets.css、order-record.js 及入口。移除临时分档与购买模块展示，旧批次草稿可配置全部模块，历史值仍按已保存记录读取。
+- **交互实走**　在浏览器中实走列表到 ORD-1048、BAT-024、该单箱号与 SN、锁定前的 ORD-1046 及待分配状态；在用户打开的 4178 订单标签页刷新，见两面签样、2,400 张和费用/履约历史入口。BAT-023、BAT-022 的活动覆盖能用于原先受限的模块。
+
+- **条件分支及修正**　费用专项先复现套餐及折扣汇总缺失、无凭据却显示付款完成、到货后仍有旧待办；签样专项复现只有背面却生成正面；手机无法从明细直接返回列表。分别修正已保存费用与履约记录的读取、按单逐面签样及地址、手机返回入口，见 order-record.js、magnets.js 与相应浏览器用例。
+- **最终命令与结果**　运行 `node --test docs/design/brand-hub-v1.1/order-detail.check.cjs docs/design/brand-hub-v1.1/order-record.check.cjs docs/design/brand-hub-v1.1/magnets.check.cjs`，20/20 通过。运行 `node --test --test-name-pattern='order stage determines' docs/design/brand-hub-v1.1/magnets-parity.check.cjs`，1/1 通过。两处原型脚本通过 `node --check`。
+- **首屏数量**　Chromium，127.0.0.1:4178，新上下文直达、随后真实点击，目标数量进入视口连续两帧可见，以下为直达/点击的毫秒数。DTC 的 2,400 张，桌面 1698×945 详情 40/41、列表 41/48；手机 390×844 详情 38/38、列表 44/39。Amazon 的 1,500 张，桌面详情 33/52、列表 91/59，手机详情 36/37、列表 37/37。Amazon 样例未读取同尾号 DTC 账单。
+- **模块页面与边界**　本地 1440×1000 浏览器上 BAT-023 概览数量 1,200 张 79/41 毫秒、Experience 欢迎语 36/32、批次预览欢迎语 50/31；活动工作区草稿名 35/33、Review 活动名 32/33、活动预览欢迎语 46/32。编辑步骤与活动共用 URL，点击后所选商品 31 毫秒可见。实际操作包含已存单面、无图、缺收件地址、费用未知、取消、暂停、追踪链接过滤及旧草稿。样例费用与发票标明 mockdata，真实收款、签样和承运商结果待验。
+
+## 2026-12-02 · D06 · 补回原后台用户旅程
+- **需求与规格**　用户要求优化步数同时保留原有功能。复核 D01–D05，原型已验证简化的通用 Excel 无法导入原 Amazon 券表。本轮追加 D06，仅在独立原型恢复操作；保留 D02 消费者预览、D03 导航、D04 数据标记、D05 六模块规则及用户其他并行改动。
+- **先跑失败用例**　`node --test docs/design/brand-hub-v1.1/operations.check.cjs` 缺渠道选择器和 Add recipe，2 项失败。优惠券红测缺 Available for redeem，Magnets 红测缺履约阶段与活动时分，Analytics 红测缺 Metric library。分别保留失败断言，按原操作补交付。
+
+## 2026-12-02 · Survey Content 合集（D07）
+
+- **需求**　用户确认直接合并到 4178 原型并交付四类对照清单。旧 DTC 的界面与交互优先，功能或设计冲突按当前项目。已查 D01、D04、D06 及当前 Surveys 验收，涉及独立原型的问卷列表、编辑与汇总。
+
+- **D07 规格与红测**　同意直接交付原型。在开发清单和本版范围登记 D07。Playwright 在 4178 点开 SUR-001，空交预览提示还需答两题。运行 `node --test docs/design/brand-hub-v1.1/survey-union.check.cjs`，3 项按预期失败，缺少分步新建及列表、编辑页的单卷汇总入口。
+
+- **D07 合并实现**　在 resources.js、resources.css 及 resource-operations.js 接入旧 DTC 的步骤条、题卡展开和编辑、列表分页及每题分布，保留当前 SN 规则配置、渠道积分、可试答预览、资源引用及按渠道的本地草稿。在 hub.js 更正新建问卷面包屑。
+- **D07 边界回归**　先复现从结果返回丢未保存文本、断开积分系统后改文案会清除旧维度、添加选项后汇总漏显示零，以及缺少原版就地展开的题卡。修正保存和显示，原问卷与副本按 ID 独立核对。三步新建、恢复、预览试答、复制、调序、配置与样例统计已在 4178 操作。
+- **D07 验收**　运行 `SURVEY_TEST_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/survey-union.check.cjs` 7/7；`node --test --test-name-pattern='surveys keep timing' docs/design/brand-hub-v1.1/operations.check.cjs` 1/1；`npm test -- tests/dashboard/admin-surveys.test.ts` 7/7。资源视图静态检查和三个改动脚本的语法检查通过。桌面三页直达/点击分别 51/45、39/39、36/38 ms，手机分别 34/29、42/42、38/45 ms。字段、来源和真实非空数据待验项见[问卷合集对照](design/brand-hub-v1.1/survey-comparison.md)。
+
+## 2026-12-02 · D08 · Magnets 导航标题调整
+
+- **需求**　用户在活动页批注左侧一级组标题「Magnets」，建议改为「运营配置」。现有面包屑也展示组名，随导航保持一致。此调整适用于 D01 独立原型，业务路由和磁卡领域术语沿用现有命名。
+- **规格决定**　依据开发清单 D08，将用户建议落实为原型导航与面包屑文案；D01 原分组显示名由本条取代，产品路由和领域术语继续保留。
+- **D08 红测**　扩展原型用户旅程测试，先验证活动侧栏组名、批次入口及两类页面面包屑，再改导航。
+- **D08 实现与验证**　在 hub.js 将侧栏分组显示名改为「运营配置」，沿用原导航键、入口和深链接，顶部面包屑随组名更新。README 与旅程对照同步显示名。先在原版上确认新增断言因组名仍是 Magnets 失败；改后运行 `node --test --test-name-pattern='Dashboard offers setup destinations' docs/design/brand-hub-v1.1/journeys.check.cjs`，通过。运行 `node --check docs/design/brand-hub-v1.1/hub.js` 与 `git diff --check`，通过。实际 4178 浏览器看到 Batches、Campaigns 页面均显示「运营配置」面包屑，Campaigns 位于「运营配置」分组内。手机菜单也通过 Batches 到 Campaigns 旅程。无待验项。
+
+## 2026-12-02 · D06 · 旅程复核与实现
+
+- 对照原 Reorder 解析器恢复两类工作簿，原格式进入错误渠道时可带文件切换。单券管理恢复来源、库存、全员积分、同步、撤回及受保护的已核销状态。Amazon 促销支持无需码、共享码及单次码、补库与异常文件。涉及 coupon-parity.js、coupon-workbook.js、resources.js。
+- 从原菜单和现行实现追到分群、Shopify 折扣自身的创建与编辑。原服务部分旧菜单已重定向，单靠链接无法完成这类操作。D06 两份规格已补充。分群先复现路由缺失，现可在 Rewards 多选、清空、保存和设置默认；原型实测 88/81 毫秒。Shopify 四类折扣交互另验。
+- 订单与批次增加九阶段、按面签样及卡号反查。批次与活动恢复多商品、店铺促销、时分、按渠道和来源可用的人群维度。保留已有批次与活动草稿的读取，以及 D05 同期调整的订单明细。涉及 magnets.js、resources.js、order-record.js。
+- 复用原 Setup Status 规则与指标库。Sales channel 在刷新、回退和跨页面时带回所属渠道。新增的 Quikr 测试先复现未知卡也命中活动，首次配置测试先复现首页没有到 Integrations、Amazon 商品步骤无法完成。现可由相同 SN 匹配已发布胜出活动、显示多条匹配，或从已确认 Amazon 目录继续配置。另复现真实导入的原表行仍显示 Sample data，已按本地保存的源文件修正。
+- **范围更正与用户决定**　前项把旧代码中保留的四类折扣表单误认为改版前可达。对照提交 4dc2ce2 与 b54df99 发现创建及编辑入口早在 2026-06-22 主动关闭。用户确认按改版前状态只保留导入、同步和管理。此条取代上项关于 Shopify 折扣创建/编辑的判断，两份规格已更正。
+
+## 2026-12-02 · D06 · 复验结果
+
+- 在 4178 独立浏览器会话上传中英文 Seller Central 格式及通用 Excel，走通 ASIN 匹配、未知列复核、换账户、导入后重开、重复与错误行下载。旧表可在通用入口选一次后带入 Amazon。实走源切换、逐券唯一码/共享码限制、逐码撤回、全店/人群分配和保留已核销码。四类历史 Shopify 自建表单沿用原版关闭状态。
+- 实测资源及设置时也补回原积分动作，保留旧三项数据并展示五项；可在同一次保存写入每次、每日及每卡规则。验证 Toki 钱包可清空 Design ID 或填写合法 UUID，重取等级继续保留草稿。Community 的来源、标签、星级、发表时间和原链均已复核。
+- 对照当前原菜单，共核对 20 个 DTC、17 个 Amazon 的导航项和 36 个源端路径。Admin 登录后沿用自身渠道；未登录会返回登录并保留深链。本机 8080 的 Reorder 会自动进入演示环境。原型入口及说明已区分二者。
+- 命令：`npm test -- tests/dashboard/{admin-shell-nav,brand-admin-nav,admin-surveys,admin-quikr,admin-products,admin-coupons,admin-rewards,metric-library,setup-status,setup-status-api}.test.ts tests/reorder/discount-files.test.ts tests/coupons/coupon-code-sync-removal.test.ts tests/segment-coupon-config`，14 套、68 项通过。`npm run typecheck` 退出码 0。原型 operations 专项 6/6、Dashboard 2/2、问卷 7/7，通过。优惠券、分群、订单及磁卡、各资源和设置的浏览器操作、初次与点击后字段耗时见[对照清单](design/brand-hub-v1.1/journey-parity.md)。真实商户数据、第三方授权与生产写入待验。
+
+## 2026-12-02 · D09 · Shopify 设置内查看 Tracking
+
+- 用户要求在 4178 的 Shopify settings 内查看 Tracking。已在开发清单和本版范围登记：取代 D06 为 DTC 单列 Tracking 的入口，保留只读参数、样例标记、真实 Admin 链接和旧书签。Amazon 的标签仍由原入口查看。
+- 扩展 `settings-parity.check.cjs` 后在改动前运行 `node docs/design/brand-hub-v1.1/settings-parity.check.cjs`，断言失败，确认 Shopify 设置尚未显示 DTC 的 UTM 值。
+- 在 `insights.js` 把追踪字段和 Admin 链接放进 Shopify 设置的只读面板，在 `hub.js` 按渠道显示侧栏并兼容 DTC 旧书签。DTC 总览经 Shopify 卡片进入，Amazon 仍可点击 Tracking。原操作对照已同步更新。
+- `HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node docs/design/brand-hub-v1.1/settings-parity.check.cjs --browser` 通过。Chromium 全新上下文测得，直接打开 / 点击页面入口至首屏字段可见：Shopify UTM 桌面 1280×900 为 93 / 45 毫秒，手机 390×844 为 92 / 46 毫秒，Integrations 的 Shopify 连接状态为 100 / 48 毫秒，Amazon Tracking 的归因标签为 85 / 45 毫秒。旧 DTC 地址保留查询参数，后退返回原页。并在 Mosh 的内置浏览器确认 UTM、只读状态与真实 Admin 入口。同轮脚本语法及 `git diff --check` 通过。以上为原型样例，真实商户数据待验。
+
+## 2026-12-02 · D09 · 蛋白棒系列
+- 用户指定将新建的蛋白棒系列写到现有预览账号并在 4178 展示。核对 D01、D04、D05、D06 与线上字段，确认 customer 21 已有三条商品、三张券，订单、箱子、活动和问卷目前为零。在两份规格登记 D09，仅追加本系列记录。
+
+## 2026-12-02 · D10 · 优惠券资源命名统一
+- **需求与规格**　用户要求把当前原型 Resources 下的「Rewards」统一显示为「Coupons」。本轮只调整优惠券目录及其相关用户可见名称，保留 Analytics 的 Rewards 指标板和已有数据/路由键。
+- **D10 红测**　在 coupon-parity.check.cjs 增加导航标签、页面标题和当前渠道首张券名检查。用 Playwright 直连 4178 运行，先在 Resources 下等待 Coupons 链接超时失败（旧版无此名称），确认断言命中预期缺口。
+- **Campaign 编辑器红测与修复**　magnet parity 浏览器用例新增精确字段标题断言，先因标题仍是 Rewards 失败。将 `magnets.js` 的可见模块名改为 Coupons，保留内部 `rewards` override 键，并同步更新三个选择器。
+- **D10 实现**　在 `hub.js` 更新 Resources 导航名；`resources.js` 更新资源显示名；`coupon-parity.js` 更新券页标题；`setup-rules.js` 与 `operations.js` 更新配置任务及旧工作区链接文案。同步更新 README、原后台旅程和订单模块名称说明。保留 `/brand/resources/rewards`、资源类型与浏览器存储键。Analytics 的 Rewards 菜单和指标定义未改。
+- **D10 验收**　`COUPON_CHECK_ORIGIN=http://127.0.0.1:4178 node docs/design/brand-hub-v1.1/coupon-parity.check.cjs` 通过，覆盖 DTC/Amazon 导航、旧工作区 Coupons 快捷入口、优惠券导入/管理、码池和 Amazon 工作簿流程；`node --test docs/design/brand-hub-v1.1/operations.check.cjs` 6/6；`node --test docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 11/11；`node --test --test-name-pattern='Dashboard offers setup destinations' docs/design/brand-hub-v1.1/journeys.check.cjs` 1/1。九个受影响 JS/CJS 脚本通过 `node --check`，`git diff --check` 通过。
+- **首屏耗时与实际页面**　Chromium 1440×960，4178 无业务缓存的券名可见耗时：DTC 直达 77ms、侧栏切换 50ms；Amazon 直达 28ms、侧栏切换 42ms。390×844 手机无横向溢出。实际打开 4178 的 `/brand/resources/rewards`，侧栏和标题均显示 Coupons，首张券名可见；Analytics → Rewards 仍保留。
+
+### 蛋白棒系列的入库记录
+
+- 入库前只读 SQL 验收报出 DTC 六项计数全为 0。4178 未登录入口测试收到 200 而期望 302，两项均按预期失败。线上表目录显示订单与明细由序列发号，两张表没有 INSERT 触发器。
+- 单事务试写并回滚，两渠道关联核对通过后提交。已创建 6 个商品、2 单 2 条明细、3 箱 36 个 SN、2 个草稿活动、2 张券、2 份问卷与 4 道题。涉及的表与读取字段见库表文档 D09。
+
+## 2026-12-02 · D05 订单信息去重
+
+用户确认取代原 D05 重复摘要，商品行统一在首屏，费用与履约细节各有一个入口，保留签样、付款、发票及缺值状态。
+
+- **规格与红测**　逐项复核原型、品牌 Admin 和历史 Orders & Delivery，更新两份规格和[字段对照](design/brand-hub-v1.1/order-inventory.md)。旧布局无法在首屏商品表定位 2,400 张，桌面与手机均超出 1.5 秒观察窗。历史费用/时间线专项最初 0/5，批次旧链接显示旧编号前缀。
+- **实现**　商品行保留签样与历史附项，订单金额、收款和抵扣按凭据展示。页头承接下单日、实际签收和待办；税运、付款与时间线可分别展开。Order Batches 统一实物批次用词及编号，保留体验批次链接、按 SN 查找、旧编号和深链接读取。变更涉及原型 magnets.js、order-record.js、hub.js、magnets.css 和对应字段说明。
+- **验证**　在本地独立样例原型用 Chromium 执行 `node --test docs/design/brand-hub-v1.1/{order-detail,order-record,magnets}.check.cjs`（23/23）及 `node --test --test-name-pattern='order stage determines|filtered fulfillment batches|order list retains|Amazon orders and serials|direct and clicked' docs/design/brand-hub-v1.1/magnets-parity.check.cjs`（6/6）。实际点击订单、展开账款/履约、放大签样、进入批次及查询 SN；覆盖同单/跨单、DTC/Amazon、历史缺项与部分付款。DTC 的 2,400 张在 1698×945 直达/点击分别为 77/39 毫秒，390×844 为 63/48 毫秒。首批 BATCH-1048-01 在桌面 1440px 为 52/43 毫秒，手机 390px 为 50/43 毫秒。生产品牌、实收与真实物流仍待真实数据验证。
+- **4178 复验**　写回项目后在正式预览地址重跑上述两组命令，共 29/29 通过。桌面、手机订单磁卡数量分别为直达/点击 71/51 和 70/46 毫秒，首个实物批次编号分别为 61/40 和 65/38 毫秒。
+
+## 2026-12-02 · DATA01 · 蛋白棒系列验收
+
+- 原 D09 蛋白棒条目与并行交付的 D09 Shopify Tracking 重号。蛋白棒使用独立编号 DATA01，两份规格及库表文档已校正，原始记录保留。
+- 4178 侧栏已加入「蛋白棒系列」。页面复用项目登录、会话校验和 Supabase 连接，按已验证账号、渠道与系列读取当前分类，服务端直接输出业务字段。离线设计稿继续独立使用。主要涉及 serve.mjs、hub.js、protein-series.mjs、protein-series.css、src/api/protein-series.ts。
+- 验证命令：`supabase db query --linked --project-ref vggkiumpajbvaxiflrtu` 执行 seed_trailform_preview.sql 与 verify_trailform_preview.sql；正式写入后再跑一遍，核对前后数量一致。`node --test docs/design/brand-hub-v1.1/protein-bars.check.mjs` 在 4178 上 2/2 通过，浏览器完成登录、两渠道商品切换、五个分类点击及刷新问卷。`npm run typecheck` 和脚本语法检查通过。
+- 本机 Chromium 1440×950，预览账号登录，直达使用无业务缓存的新浏览器上下文，切换从点击分类到业务字段进入视口后连续两帧。下列每项依次为直达/点击毫秒数。DTC：商品名 404/397、购买数量 384/381、箱号 383/364、活动名 357/381、券名 364/362、问卷首题 384/397；Amazon：商品名 480/398、购买数量 366/396、箱号 402/348、活动名 376/380、券名 349/365、问卷首题 381/381。两渠道均展开首箱核对了 SN。数值为新建入库数据，本轮未接第三方销售或发券。
+
+## 2026-12-02 · DATA02 · 正常后台入口读库
+
+- 用户纠正 DATA01 的落点。核对 DATA01、D01、D04、D05、D06，4178 原页面仍引用咖啡 fixture。已在开发清单与本版范围登记 DATA02。库内已存在两条渠道的采购链和资源，部分补充资源及分析事实尚空。
+
+## 2026-12-02 · D11 · Survey 模块命名
+- **需求与规格**　用户要求去掉 “Survey content” 中的 Content，将 D01 原型中的问卷模块统一显示为 Survey。D11 已登记为仅限 4178 原型的标签调整，保留问卷路由和数据键。
+- **D11 红测**　在 `survey-union.check.cjs` 增加 DTC/Amazon 的侧栏标签、面包屑、页面标题与首条问卷名检查，并记录直达及点击耗时。改前在侧栏等待 Survey 链接超时失败，确认命中旧标签。
+- **D11 实现**　在 `hub.js` 把 Resources 子项改为 Survey；`resources.js` 将资源显示名和问卷主标题改为 Survey，因而面包屑同步更新。README、问卷旅程、Survey 对照页、页面耗时标签与登录账号验收脚本同步更名。保留 `/brand/resources/surveys`、问卷 ID、保存键及编辑/汇总行为。
+- **本地源文件验收**　`node --test docs/design/brand-hub-v1.1/survey-union.check.cjs` 8/8。Chromium 1440×900、首条问卷名：DTC 直达/侧栏 297/107ms，Amazon 34/32ms；390×844 创建与切换用例检查无横向溢出。`node --check` 4 个受影响 JS/CJS/MJS 脚本通过，`git diff --check` 与目标文件空白检查通过。
+- **4178 页面验收与待验**　一次 `SURVEY_TEST_ORIGIN=http://127.0.0.1:4178 node --test --test-name-pattern='Survey module label is concise' docs/design/brand-hub-v1.1/survey-union.check.cjs` 通过 1/1；当前登录浏览器重新打开 `/brand/resources/surveys`，可见 Resources → Survey、`Resources / Survey` 面包屑、Survey 标题和首条“Sample survey”。4178 的完整 `survey-union` 回归另有旧的跨渠道隔离断言失败（Amazon 切换后仍检出 DTC 的 “Size test”），随后重跑又遇到页面加载/旧标签等待超时；本轮未更改该隔离逻辑。登录账号自动化脚本引用了测试密码环境变量，未运行。
+
+## 2026-12-02 · D12 · Survey 多维受众选择
+
+- **需求与规格决定**　用户指出 Batch 不应是自由文本，而应能组合多个受众维度；空的 Eligible batches 区也没有用途。核对 D07：投放仍按当前批次或可用维度，已有 `batchIds` / `dimensions` 保存结构与来源规则沿用。新增 D12：在 4178 原型统一受众条件区，多个不同维度按同时满足组合，同一批次维度可多选；无真实来源时展示 mockdata 参数，不接真实投放。
+- **红测待运行**　在 `survey-union.check.cjs` 加入多维度选择、批次多选、保存重开及移除空旧控件的浏览器断言。
+- **红测确认**　首次 Playwright 启动在沙箱内被 macOS Chromium launch service 拒绝；获批外部运行后，新增用例按预期因旧 “Eligible batches” 仍存在而失败（期望 0、实际 1）。实现后第一次全套回归中，mockdata 断言误把页面中其他标记一起计数；将断言收窄到受众区标记后继续回归。
+- **实现**　在 `resource-operations.js` 合并空批次框和自由文本维度输入，改为批次复选多选、属性复选与枚举值；多属性按 AND 组合，沿用 `batchIds` / `dimensions`、未知旧条件保留与 DTC/Amazon 来源约束。缺少现成样例维度时提供本地参数，并在界面显示 mockdata。`resources.css` 加入桌面/手机布局，`survey-comparison.md` 同步操作对照；在开发清单和本版范围新增 D12。
+- **验证**　`node --test docs/design/brand-hub-v1.1/survey-union.check.cjs` 10/10；新受众字段直达 69ms、从清单点击 49ms，手机 390px 无横向溢出。`node --check` 与 `git diff --check` 通过。
+- **4178 实走与边界**　在当前 DTC 样例问卷编辑页选择两个批次、City = Seattle 和 Coffee ritual = Morning brewer，辅助树显示四项选择生效；撤销勾选并刷新，确认未保存到现有问卷。最终页面显示 mockdata 标记。真实人群匹配、真实非空业务来源及生产投放仍待验；本次只搭原型选择器。
+- 首页红测 `node --test --test-name-pattern='normal dashboard' docs/design/brand-hub-v1.1/workspace-database.check.mjs` 收到 200 而期望登录跳转 302。既有蛋白棒入口的通过结果不能证明正常首页已切换。
+
+## 2026-12-02 · D05 每箱独立配置
+
+用户澄清一箱就是一个 batch，取代此前 D05 把整单体验与箱号并列为两类批次的方案。清单、订单入口、卡与配置使用同一箱号。
+
+- 验收先行：旧清单返回 0 个样例箱，期望 ORD-1048 的三条配置记录；卡详情的单一 Batch 字段测试也先失败（实得 0，期望 1）。
+- 实现：magnets.js 从订单中的箱子生成清单。按箱号关联详情、卡号、草稿、预览和版本。现存样例整单配置与草稿由各箱承接，旧链接可回到对应订单的箱清单。更新表说明、字段对照与验收旅程。
+- 样例实测：本地用 node --test 运行 magnets.check.cjs、magnets-parity.check.cjs、order-detail.check.cjs，28/28 通过。Chromium 检查每箱 Configure、Show SN / Hide SN、序列号反查、订单入口，以及中间箱预览、发布后同订单另外两箱独立。1440px 两个批次入口直达 58/64ms，点击 46/45ms；390px 直达 61/56ms，点击 48/165ms。真实品牌的数据库发布沿用既有管理入口，本轮未写入真实品牌。
+- 写回后复测 28/28 通过，桌面和手机的两个批次入口首条箱号直达 54–56ms，点击 45–164ms。实际打开 4178 已登录的 DTC 批次清单，当前显示空结果。真实账号非空数据与发布仍待验。
+
+## 2026-12-02 · D05 多箱批量配置
+
+- 用户要求多个 batch 一起配置。继承 D05 每箱独立配置，增加跨箱的字段修改。验收涵盖原有草稿、未选字段与箱、取消、渠道隔离、刷新重开以及批次入口耗时。
+
+## 2026-12-02 · DATA03 · 撤回本对话的 DATA02
+
+- 用户指定恢复 DATA01，其他对话的修改保留。按本对话编辑记录核对重叠文件，以 4178 上原 Quikr 分析筛选器、指标明细和独立蛋白棒入口验收。
+- 恢复前在 4178 实测普通分析页返回 302，原界面直达验收失败。已恢复普通页面服务和首次交付的侧栏入口。
+
+- DATA03 验收：撤回 DATA02 的页面数据注入、覆盖组件、操作重定向及专用读取接口，恢复 DATA01 的服务路由、侧栏入口及原业务页面。按本对话原编辑逐处逆向处理，保留并行的批次编号、Survey 命名及受众选择修改。数据库未执行回退。
+- 4178 桌面 Chromium 实操：Quikr 样例匹配率可见，直达 148ms、由 Utility 侧栏点击切换 32ms；修改日期后搜索词明细可见。蛋白棒导航触发登录，登录后可读两个渠道的数据库商品及关联记录。原界面 node --test（insights、resources、magnets）13/13；独立入口 protein-bars.check.mjs 2/2。npm run typecheck 与 git diff --check 通过。
+
+- D05 多箱配置与 DATA03 对齐：4178 普通 Batches 已恢复为独立原型，沿用渠道隔离的浏览器存储。取代本轮初始关于读库页面的范围说明。增加可选择的批量发布确认。旧界面测试等不到首箱的多选框。
+
+- D05 批量配置实现：在 magnets.js 的全渠道内批次清单和订单箱单增加勾选、筛选结果全选及共同字段编辑；共用单箱版本生成规则。hub.js 用一个渠道内存储记录提交本次全部变更，读取兼容原草稿和版本。批量发布测试在缺少 Review and publish 时先失败。
+- D05 实际验收：在独立 Chromium 会话运行 BRAND_HUB_PREVIEW_URL=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/{magnets,magnets-parity}.check.cjs，24/24 通过。跨订单选箱后保存欢迎语和商品，刷新逐箱核对，并测试取消和缺值；在订单箱单给 1,000 张和 800 张的两箱共同发布，核对旧版本、其他字段草稿、同单第三箱及 Amazon 隔离。首箱号 BATCH-1048-01 在桌面（1440px）订单箱单与总列表直达/点击分别 62/46ms、55/45ms，手机（390px）56/45ms、58/132ms。两份脚本通过 node --check。4178 使用当前浏览器样例存储。
+
+## 2026-12-02 · D05 单箱与多箱共用配置页
+
+- 按用户补充，取代「D05 多箱批量配置」中的编辑弹窗，改为跳转到配置页。保留已有草稿、字段合并、当前渠道及发布确认；清单和本版范围已登记。
+
+- D05 配置页失败测试：现有批量入口不提供可导航的链接，跨单草稿、订单内发布两个新页面旅程均在找到链接前失败。随后验证直接编辑，旧的勾选后才出现欢迎语输入框也未通过。
+- D05 配置页实现：magnets.js 的单箱编辑与多选入口复用一套顶部批次表和 Default experience 编辑器。多选参数按当前渠道解析并随 URL 保存；显示共同值或 Multiple values，输入或选资源自动标记修改，取消、保存或发布后可返回来源清单。magnets.css 调整批次表在手机上的列宽。
+- 验证：BRAND_HUB_PREVIEW_URL=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/{magnets,magnets-parity}.check.cjs，24/24 通过。在本地样例的 Chromium 中走通跨单选箱、刷新后核对两个箱号/订单/张数、直接改欢迎语和商品、取消后重开、保存草稿，以及在订单内退回修改和确认发布。桌面 1440px 的首箱号 BATCH-1048-01 单箱直达/点击为 51/42ms，多箱为 56/33ms；手机 390px 单箱 61/45ms，多箱 53/32ms。node --check 两份相关脚本与 git diff --check 均通过。
+
+## 2026-12-02 · D13 优惠券导入菜单与独立选择页
+
+- 需求与规格：按用户批注将 D06 的 DTC 优惠券导入弹窗改为来源菜单及整页选择。已在开发清单和本版范围登记；保留 Shopify 与 Toki 的来源优先级、Excel 合并规则及 Amazon 工作簿识别。
+
+- D13 失败测试：先运行 node --test docs/design/brand-hub-v1.1/coupon-import.check.cjs，直达 Shopify 选择页等候候选券 Coffee club welcome 超时，旧页面未提供选择入口。
+- D13 实现：coupon-parity.js/css 增加来源菜单、绑定返回和分页多选；resources.js 复用工作簿校验与库存合并，hub.js 处理切换渠道。调整原有三个操作测试的入口，保留对重导、Amazon 文件及首次配置返回的断言。浏览器验证进行中。
+
+- D13 容量不足验收先失败：模拟浏览器库存写入失败后，旧逻辑离开选择页，未显示错误。hub.js 增加按次要求持久化的写入选项，两种券库存储均先成功写入才确认导入；失败可原页调整数量或重试。
+
+## 2026-12-02 · D14 Quikr 五项能力的品牌配置规划
+
+- 需求：按 Notion《Quikr能力》和品牌方说明，重新规划 4178 的 Resources → Quikr。Hommio 自动取得默认跳转目标，品牌查看并修改关键词与链接。
+- 核对：已在 Notion 桌面端读到五项能力、优惠的两个入口和售后的邮件草稿。浏览器中的 MOSH / DTC 是样例，当前资源页仍显示咖啡意图、目标类型、Fallback、带 SN 的测试、自由添加链接及 Hommio guide。D06 的预览和分析记录用于识别旧入口。
+- 规划：开发清单与本版范围已登记 D14。以「五项固定能力、关键词、生效链接」取代 D06 的自由意图配置，以及 12 月 1 日 Quikr 的「只新增链接」。按商品和优惠子入口覆盖，自动更新保留人工改动，真实数据的性能终点为商品名及对应生效链接。
+- 草图验收：新增独立的 quikr-destinations.html 作方案演示。草图检查先因目标文件缺失退出 1，完成后运行 `node /private/tmp/quikr-d14-preview-check.cjs`，Chromium 在 736、390、320px 下都走通五项展示、修改并保存物流地址与关键词、恢复默认并保留关键词，以及取消优惠修改。三种宽度均无横向溢出。真实品牌自动发现、业务保存和 1 秒实测留给实施验收。
+- 2026-12-02 实施需求：按用户确认将上述草图接入 4178 的实际资源入口。开发清单标为可开发，本版范围登记商品目录、公开官网来源和浏览器覆盖值。复用独立消费者预览地址处理优惠内部路径。
+- 失败测试：`node --test docs/design/brand-hub-v1.1/quikr-destinations.check.cjs` 在旧代码上 0/3。官网发现模块缺失，浏览器找不到 Find products 配置分组，商品名称与生效地址的直达验收超时。
+- 实操发现：4178 已保存的 Mosh 官网为 moshlife.com，商品目录是六条 Fieldwork 咖啡样例。新增 MOSH 测试先复现首屏找不到 Peanut Butter Cup；Notion 商品页实测 HTTP 200。仅为缺目录的 MOSH 预览使用该品牌已确认的商品样例。
+- 实现：quikr-destinations.js 接管资源路由，resources.css 定义桌面与手机布局，consumer-preview.js 复用消费者应用地址。quikr-discovery.mjs 与 serve.mjs 从公开官网读取订阅、查件和售后，缓存来源；品牌覆盖值另按品牌、渠道保存在浏览器。已重载 4178 服务。
+- 官网验收：4178 的 `/api/preview/quikr-destinations` 对 moshlife.com 返回 HTTP 200，包含 `/account/login`、`/pages/order-tracking`、`mailto:hi@moshlife.com`。在用户工作区打开并刷新资源页，五项、MOSH 商品样例及三个官网目标均可见。
+- 浏览器验收：`BRAND_HUB_PREVIEW_URL=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/quikr-destinations.check.cjs`，4/4 通过。桌面 1440px、手机 390px 的首个商品名称和生效地址直达 / 侧栏耗时分别为 MOSH 样例 90/45、108/30 ms；Fieldwork 样例 93/44、80/43 ms。未用商户生产账号验证商品目录。
+- 回归：`node --test --test-name-pattern Quikr docs/design/brand-hub-v1.1/operations.check.cjs` 2/2 通过（混合用例最初在问卷步骤失败；更新后的工作区已通过）。`node docs/design/brand-hub-v1.1/resources.check.cjs`、两份 Quikr 脚本的 `node --check`、`npm run typecheck`、`git diff --check` 均通过。
+
+- D13 浏览器验收通过。运行 node --test docs/design/brand-hub-v1.1/coupon-import.check.cjs，在 4178 桌面 Chromium（1161px）实测候选券名：Shopify 直达 293ms、菜单点击 86ms；Toki 直达 50ms、菜单点击 64ms。两种来源分别验证断开后去绑定、连接后回到正确页面、只导入所选券及库存隔离。390px 手机宽度下选择 57 行 Excel 后，第一条券名 61ms 可见。搜索、跨页选 3 张、刷新库存核对、取消与模拟容量不足保留勾选全部通过。Excel 首次进入等待用户选择文件。
+- 回归：COUPON_CHECK_ORIGIN=http://127.0.0.1:4178 node docs/design/brand-hub-v1.1/coupon-parity.check.cjs 通过（DTC 库存首券直达 69ms、点击 46ms）。node --test docs/design/brand-hub-v1.1/{resources,journeys}.check.cjs、node docs/design/brand-hub-v1.1/resources.check.cjs --browser、npm run typecheck、三个改动脚本的 node --check 和 git diff --check 通过。平台券与连接状态为 4178 样例；使用实际生成的 .xlsx 验证，真实账号的授权、远端券源仍待生产环境验证。
+
+## 2026-12-02 · D15 移除顶栏个人账号入口
+
+- 需求与范围：按用户批注移除顶栏 Jamie Moore 账号入口。已在开发清单及本版范围登记。设置侧栏的 Account 页面与退出登录保留。
+
+- D15 实现完成：hub.js 顶栏移除 Jamie Moore 按钮及独用的账号弹窗动作；hub.css 清除相关头像、按钮和手机样式。保留账户设置页面、品牌导航和渠道切换。本次未运行测试。
+
+- D15 静态检查：node --check docs/design/brand-hub-v1.1/hub.js 通过；已检查顶栏代码与样式中不再含个人账号按钮、头像、账号弹窗入口。未运行浏览器测试。
+
+
+## 2026-12-02 · D16 Account 页退出登录按钮
+
+- 需求与规格：按用户批注，按钮简化为「Log out」并使用红色背景，保留当前 Admin 退出地址。D16 已加入开发清单及本版范围。
+
+- D16 实现：insights.js 将按钮改为简洁的「Log out」，采用 hub.css 红色 danger 实心样式。hub.js 允许单个外链按钮隐藏站外箭头；退出地址及新窗口打开方式保留。
+
+
+## 2026-12-02 · D17 Integrations 移除重复重连入口
+
+- 需求与规格：根据用户批注移除集成服务总览及单个服务设置页的所有 Reconnect 操作。保留未连接服务的 Connect 和已连接服务的 Disconnect。规格已加入开发清单和本版范围。
+
+- D17 实现：insights.js 的集成卡片与服务设置页按连接状态决定显示 Connect 或 Disconnect，不再提供已连接服务的重新授权动作；确认处理也拒绝对已连接服务发起 Connect。
+
+## 2026-12-02 · D12 更正：Survey 只按维度发布
+
+- 需求与规格：用户在 4178 问卷编辑页指出发布问卷与 Batch 无关。开发清单和本版范围已更正 D12 的批次多选及 D07 的批次投放规则。保留属性组合、既有非批次条件、草稿及渠道范围，旧批次不能通过发布检查。
+- 失败测试：修改 survey-union.check.cjs 中原来要求批次多选的验收，先运行 4178 浏览器专项（survey publishing uses only、copies and resumed），2/2 如期失败。受众区仍列出两个旧批次，清单受众列显示两个批次加 Seattle。
+- 实现：resource-operations.js 的问卷选择器、表单读取和发布检查只处理属性维度。resources.js 在展示、复制及保存时剔除两种旧批次字段，现有活动样例使用 Coffee ritual；resources.css 和 survey-comparison.md 同步移除批次控件及说明。
+- 实操：在批注对应的 MOSH / DTC 问卷副本中，受众列表直接从 Coffee ritual 开始。另在独立 Chromium 会话中走通手机新建并按排期保存、旧批次单独激活被拦截、同时选择 City 和 Coffee ritual、刷新、复制、恢复草稿及切换渠道。批注中的原草稿未写入。
+- 验收：`SURVEY_TEST_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/survey-union.check.cjs` 12/12 通过。DTC 样例首题可见时间（无业务缓存直达 / 从清单点击）为桌面 1440px 104/97 ms、手机 390px 106/97 ms；桌面清单首个问卷名直达 / 侧栏点击为 DTC 143/80 ms、Amazon 30/30 ms。两份改动 JS 的 `node --check` 和规格 `git diff --check` 通过。真实受众投放及生产耗时待验。
+- D17 检查结果：node --check docs/design/brand-hub-v1.1/insights.js 通过。集成总览与服务设置页中的提供方重连入口已移除；未运行浏览器测试。
+
+## 2026-12-02 · DATA03 移除蛋白棒系列侧栏入口
+
+- 按本次侧栏批注更新开发清单和本版范围，取代 DATA03 恢复主导航中系列链接的决定。范围为共享侧栏菜单项。
+
+- 先运行 protein-bars.check.mjs 中的 workspace sidebar 测试，侧栏查到一条链接，预期为零。随后从 hub.js 的共享导航模板删除该链接。
+
+- 运行 node --test --test-name-pattern="workspace sidebar|requires a signed-in brand" docs/design/brand-hub-v1.1/protein-bars.check.mjs，2/2 通过。4178 Chromium 实际打开 DTC、Amazon 菜单并检查系列入口已移除。Shopify 设置页样例店铺域名在桌面 1161px 直达 / 点击为 137 / 29ms，手机 390px 为 58 / 111ms。直接访问独立页面仍要求登录。
+
+
+## 2026-12-02 · D18 订单签样图片比例
+
+- 需求与规格：用户指出订单详情 Front 与 Back 实际为 9:16 竖版。开发清单和本版范围登记为 D18。
+
+
+- D18 实现：magnets.js 改用 180 × 320（9:16）签样画布，并让放大视图按可视高度完整呈现；magnets.css 将订单缩略图宽度设为 48px，保持竖版可辨识比例。
+
+## 2026-12-02 · D07 Survey 状态与操作权限讨论
+
+- 需求：品牌从清单 Status 列启用或停用问卷，Active 期间锁定编辑。用户本轮要求梳理规则。已核对 D07、D12 及 4178 的状态、详情、预览和结果入口；当前状态列是展示标签，已保存的问卷可直接编辑。
+- 规格：开发清单与本版范围登记已明确的启停入口和 Active 只读规则，以及待讨论的五态权限。停用后如何修改有历史答卷的问卷单列为产品决定。预览、汇总、复制分别沿用 D07 的统计口径。此轮未改交互或业务代码。
+
+- D18 静态检查：node --check docs/design/brand-hub-v1.1/magnets.js 通过。浏览器中的缩略图和放大比例本轮未实测。
+
+
+## 2026-12-02 · D19 移除商品详情的批次引用列表
+
+- 需求与规格：按用户批注，Products 详情不需要显示关联批次。仅在产品抽屉隐藏引用列表。
+
+- D19 范围补充：界面截图来自 DTC。为保持 Products 一致，Amazon 商品详情抽屉中同名列表也一并移除。
+
+- D19 实现：resources.js 的 DTC 商品抽屉与 resource-operations.js 的 Amazon 商品抽屉均移除 Used in references 区域。优惠券详情仍使用共享引用组件。
+
+- D19 静态检查：node --check docs/design/brand-hub-v1.1/resources.js 与 resource-operations.js 均通过。浏览器中两个渠道的商品抽屉尚未实测。
+
+## 2026-12-02 · D07 新问卷的判定
+
+- 用户追问停用后零答卷的问卷修改并再启用是否算新问卷。细化前述 D07 状态讨论：开发清单与本版范围现用 Survey ID 区分新旧，并用历来是否收过正式答卷判断停用后的修改应在原卷或副本进行。此次为权限规格提案。
+
+
+## 2026-12-02 · D20 批次详情移除版本历史入口
+
+- 需求与规格：按用户批注移除 Batch detail 的 Version History。开发清单和本版范围登记 D20，可开发，取代 D05 中可打开版本历史的界面要求。范围同时覆盖单箱和多箱配置页里的 View history 入口及版本比较弹层。保留发布版本号和内部快照，避免影响发布流程与预览。
+- 开始检查：已确认 `magnets.js` 中历史列表只通过批次详情页、比较弹层查看；发布时继续更新版本号和快照。
+- D20 实现：`magnets.js` 移除单箱与多箱配置页的 View history、批次详情的 Version History 页签、历史列表及版本比较弹层。旧的历史 tab 深链接自动落到 Overview。发布版本号及内部快照写入逻辑保留。
+- D20 检查：`node --check docs/design/brand-hub-v1.1/magnets.js` 通过；源码检索确认批次 UI 不再含 Version History、View history 或 mx-compare 入口。未进行浏览器实操，首屏编号的一秒耗时和桌面、手机布局待验。
+
+## 2026-12-02 · D07 问卷启停与同一问卷判定实施
+
+- 需求与规格：用户确认上方 D07 讨论稿及新问卷判定。两份规格已开放 4178 实施；核对清单状态、只读详情、旧编辑页保存、预览独立及副本 ID。
+- 红测：先运行本地 4178 的 survey-union.check.cjs 中 lifecycle locks 与 lifecycle uses lifetime，2/2 按预期失败。Active 页仍显示 Save survey，本期零答卷的历史问卷也只有 Edit survey 返回入口。原已发布问卷的编辑用例按新权限转到草稿副本，旧版历史答卷另用已保存的原卷数据回归。
+- 实现：resources.js、resource-operations.js 与 resources.css 中的清单状态选择、排期边界刷新、只读详情、草稿预览、复制及保存权限已接通。状态及保存操作读取当前渠道的最新记录并串行写入，已有编辑页也会重新核对权限。magnets.js 的问卷引用按实际生效状态判断。历史答卷按 ID 独立读取；新增非 SUR-001、有历史答卷且本期为 0 的失败用例后修复其编辑锁。原型存储边界已记入库表文档。
+- 实操：独立 Chromium 验证启用、排期、撤回、自动开始和结束、原卷停用与恢复、零答卷原地编辑、64 卡原卷保留汇总、复制新 ID、试答不计数和旧标签页迟到的保存被拦截。未修改用户浏览器中的问卷。
+- 验收：`SURVEY_TEST_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/survey-union.check.cjs` 21/21 通过。DTC 样例清单首条问卷名与 Active 同屏（直达 / 侧栏点击），桌面 1161px 96/120 ms、手机 390px 97/314 ms。详情首题（直达 / 清单点击），桌面 1440px 98/108 ms、手机 390px 112/90 ms。`npm run typecheck`、改动业务脚本的 `node --check`、operations.check.cjs 的 surveys keep timing 及 magnets.check.cjs 的 draft surveys 用例通过。
+- 综合资源检查 `node docs/design/brand-hub-v1.1/resources.check.cjs --browser` 中的问卷编辑、预览及保存已通过；随后商品详情旧断言仍等待 D19 已移除的 Used in references，导致该综合脚本退出 1。生产消费者交卷的状态复核与生产耗时待联调。
+
+
+## 2026-12-02 · D21 批次预览复用真实消费者应用
+
+- 需求与规格：用户要求 Consumer mobile preview 与 Brand identity 的真实效果一致。已核对 D02、D04 和 D05，开发清单与本版范围登记 D21，取代批次/活动右侧简化手机卡片。
+- 可执行性：Brand identity 通过 consumer-preview.js 嵌入现有消费者 Vite 页面，支持主辅色通信、真实导航和示例来源回报。当前协议没有批次与活动字段消息，本次复用已有能力并明确实时画面的数据范围。
+- 修改前实操：4178 批次预览页面没有真实消费者 iframe（0 个），仍有 .mx-device 简化手机；与 Brand identity 不一致。
+- 实现：consumer-preview.js 抽出共用面板与连接状态；insights.js 和 magnets.js 共用它。移除旧手机样式，原六项配置值合入 Field sources 保留核对能力。实时预览注明其当前内容范围。
+- D21 静态检查：consumer-preview.js、magnets.js、insights.js 的 node --check 均通过。刷新 4178 批次预览后，浏览器快照显示真实消费者 iframe 内的 Chocolate Sea Salt 商品、价格及底部导航，原简化手机已替换；这里只证明页面已渲染。
+- D21 待验：两次申请运行已有 consumer-preview.check.cjs 均被自动审批拦截，理由为本次用户未明确要求测试；命令未执行，不能记为通过。导航点击、颜色同步、手机布局、首次/切换一秒耗时仍待用户明确授权验证。测试仅使用本机独立浏览器，当前样例/真实消费者界面均不代表批次业务数据已接通。
+
+
+## 2026-12-02 · D22 取消体验历史版本管理
+
+- 需求与规格：用户要求项目中所有 Experience version 消失，明确不做历史版本管理。D22 取代 D20 保留内部版本号与快照的决定，覆盖批次、活动、预览、发布确认/提示、Setup Status 及品牌发布页说明。
+- 调查：magnets.js 的 v 同时用于展示、发布计数与批次发布状态，operations.js 还通过 c.v 判断已发布。以批次 published 和活动现有 status 替换；旧记录读取兼容并在下次保存时去掉历史字段。
+- D22 实现：magnets.js 使用 published 标识批次发布状态，活动依据 status；发布覆盖当前值并移除 v/history 累计，旧数据兼容转换。operations.js 同步 Setup Status。批次概览和预览移除版本区块及重复字段，活动页头、发布确认、成功提示不再出现版本。品牌发布页说明及当前操作文档同步。
+- D22 字段说明：hommio-schema.md 记录浏览器当前配置/草稿结构与旧字段转换方式。本次不修改数据库迁移。
+- D22 测试限制：自动审批拒绝了更新相关回归断言的命令，理由为本次未明确要求修改或运行测试；测试文件未改动、测试命令未执行。既有测试中要求 Version History 和旧 v/history 的断言仍待按 D22 更新。
+- D22 静态检查：magnets.js、operations.js 的 node --check 通过；brand-campaigns.jsx 经 esbuild JSX 解析通过；本次已跟踪文档及 JSX 的 git diff --check 通过。体验运行代码中的 v/history 仅剩旧记录转换读取，不再生成、显示或累加版本。浏览器实操及一秒字段计时未执行。
+
+
+## 2026-12-02 · D23 移除 Coupons 页 Manage promotions 入口
+
+- 需求与规格：按用户标记移除 Coupons 页面头部的 Manage promotions 按钮。开发清单和本版范围登记 D23，可开发；优惠券清单、导入和分群入口继续可用。
+- 检查：已确认该按钮位于 coupon-parity.js 的 Coupons 页面头部，连接独立促销管理抽屉。本次仅移除所标记的页头入口，不改优惠券或促销数据。
+- D23 实现：coupon-parity.js 删除 Coupons 页头部 Manage promotions 按钮，导入、分群和券清单入口保持原样。
+- D23 范围更正：批注截图为 DTC。仅在 DTC 隐藏 Manage promotions；Amazon 保留该入口和 Record Amazon promotion 流程，以免移除未被批注的渠道操作。
+- D23 实现更正：coupon-parity.js 按渠道渲染该入口；DTC 不显示，Amazon 保留。
+
+## 2026-12-02 · D07 整理只读问卷详情页头
+
+- 需求：用户在 SUR-001 详情标记了并排显示的四个入口，要求整理操作层级。已核对 D07「问卷启停与同一问卷判定实施」的权限及历史答卷约定。
+- 规格：开发清单和本版范围已登记本次可开发项。复用详情面包屑和既有结果、预览、复制动作。桌面和手机验收页头层级、键盘操作、回列表和首题可见耗时。
+- 红灯：在改页面前运行 survey-union.check.cjs 的 read-only survey header 用例，1161px 和 390px 均发现 3 个可见按钮，预期 2 个；旧页还单列了返回清单链接。
+- 实现：resources.js 和 resources.css 让只读详情从 Survey 面包屑返回清单，以 View results 为主按钮，More 内的两个动作沿用当前问卷 ID。菜单支持鼠标、触控和键盘，预览关闭后回到触发按钮。
+- 浏览器验收：`SURVEY_TEST_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/survey-union.check.cjs` 通过 23/23。1161px 和 390px 均在只读详情展开菜单，使用 Escape 和外部点击收起，预览返回后恢复焦点，查看 64 张填写卡并通过面包屑返回。补充从菜单实际复制为独立草稿后，以 `--test-name-pattern='read-only survey header'` 重跑，两种宽度均通过。
+- 首屏实测：本地 Chromium 的 DTC 样例 SUR-001，首题「How do you usually brew coffee?」从直达、从清单点击到绘制分别为桌面 1440px 80ms、78ms，手机 390px 97ms、75ms。真实品牌非空数据留待联调。资源脚本和测试脚本的 Node 语法检查通过。
+
+## 2026-12-02 · Points 动作积分的维度与配置方式
+
+- 需求：核对 Points 是否需要按维度设置同一动作的分值，以及截图中未连接 Toki 时应出现的控件。
+- 规格核对：沿用 Membership 和 Actions 的所有人默认值、会员等级例外、Shopify 与 Toki 前提。4178 已有按动作的 Tier rules 弹层，目前等级靠手输。开发清单和本版范围记录选已同步等级、只改每次及每卡上限、统一保存的交互提案。本次只更新规格。
+- 2026-12-02 用户确认实施：本条取代上条的提案状态。开发清单及本版范围已标可开发。4178 的动作默认值和已同步等级例外统一保存，问卷行进入单份问卷配置。核对过既有会员同步、动作上限和问卷奖励字段。
+- 红灯：修改页面前在 4178 运行 `node --test docs/design/brand-hub-v1.1/points-tiers.check.cjs`，3/3 按预期失败。旧页缺少 Configure in Survey，新增和既有规则都没有已同步等级选择框。resource-parity 和 resources 走查中的全局问卷编辑步骤改为验证 Tap a card，同时保留对旧问卷值的断言。
+- 实现：resources.js 和 resources.css 将动作默认值放到首屏，手机按动作分组；问卷行前往 Survey。等级选择复用 Membership 同步记录，以等级 ID 保存，旧名称允许唯一匹配，已撤销的等级可移除。resource-operations.js 移除立即写入的旧弹层。hub.js 兼容旧 Points 分项读取，整页保存改为一次写入本地记录；保存失败保留草稿。仅涉及 4178 浏览器数据。
+- 浏览器验收：`node --test docs/design/brand-hub-v1.1/points-tiers.check.cjs` 最终 3/3 通过。在独立浏览器上下文实际同步等级、选择 Regular、取消与 Apply、保存、刷新、移除及断连后重新连接。每日上限不足或浏览器写入失败时，旧值完整，修正后可重试。通过问卷行进入 Your first cup，将完成奖励设为 12、每卡上限设为 36，等待 Survey saved 后刷新，两个值均保留。
+- 首屏：4178 DTC 样例、Chromium、无缓存业务页面，观察 Tap a card 已保存的 7 分及 1 条等级例外。桌面 1440px 直达 83ms、侧栏点击 40ms；手机 390px 直达 80ms、侧栏点击 41ms。真品牌的非空会员数据与 Toki 实际入账待联调。
+- 回归：`HUB_RESOURCE_ORIGIN=http://127.0.0.1:4178 node docs/design/brand-hub-v1.1/resource-parity.check.cjs`、`node docs/design/brand-hub-v1.1/resources.check.cjs`、`npm test -- --run tests/dashboard/admin-rewards.test.ts`（8/8）、`npm run typecheck`、语法与差异检查通过。另用现有本地积分计算函数复核：命中等级得 10 分，未命中或无等级得 5 分，移除后得 5 分，关闭动作得 0 分。
+
+## 2026-12-02 · Points V2 四区配置
+
+- 需求与范围：登记开发清单和本版范围。取代上条中的平铺动作、Configure in Survey、单券选择和 Save points，以及 4178 Shopify 详情的积分门槛输入。新版依据给出的四区前端规格，以本地演示验证待确认的四项业务规则。
+- 可执行性：当前原型已提供五个动作、独立问卷及提交间隔、按来源的券目录、模拟授权与本地原子写入。旧 daily limit 是得分上限，继续在高级配置读取。生产接口没有 V2 所需的完整配置合同，本轮先交付现行 4178 Points 工作区，沿用已有数据库字段。
+- 红灯：`node --test docs/design/brand-hub-v1.1/points-v2.check.cjs` 使用本地 Chromium 运行，四项均按预期失败。旧页区块顺序不符，且没有问卷配置、添加奖励或 Integrated Loyalty 控件。
+- 实现：points.js/css 将计划、目录分组、问卷与高级设置抽屉、券门槛抽屉、样例预览和确认保存接到现有原型。resources.js、resource-operations.js 与 coupon-parity.js 复用 Points 的已保存规则作只读摘要，原有资源数据与流程保留。待跑对应原型与现有回归。
+- 验收范围更新：按用户后续要求专注桌面自适应，纳入 1024、1280、1440、1920px 的页面、抽屉与保存栏。重启原型服务使新版静态资源在 4178 可访问。
+
+## 2026-12-02 · Analytics overview 所选指标标题栏
+
+- 需求与范围：用户在 4178 Overview 标记 Selected metrics 标题行并要求删除。已核对 D06 的指标库决定及样例标识要求；开发清单和本版范围登记为可开发。沿用共用渠道模板，保留指标卡、指标库配置及区域的无障碍名称。
+- 浏览器操作：用 4178 Chromium 样例完成全部四区配置，验证问卷范围及覆盖、已导入优惠券搜索与重复拦截、门槛校验、过期券、奖励停用、样例同时解锁、模拟授权往返、发布取消与刷新；等级回归覆盖旧名称、断开重连及写入失败后的重试。视觉检查后调整桌面列宽、券搜索样式，并给所有可选券已绑定时增加原 Coupons 入口。
+- 回归更正：Survey 旧行的提交间隔可以为空，恢复原校验口径，重新运行 8 项相关生命周期和编辑用例均通过。资源走查里的商品抽屉和 Coupons 走查里的促销入口断言与已生效的 D19/D23 对齐。
+- 命令：`HUB_RESOURCE_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/points-v2.check.cjs` 最终 5/5。Points 等级回归 3/3、Operations 6/6、Survey 受影响用例 8/8，resource-parity、coupon-parity 和 resources 的浏览器走查通过。 `npm test -- --run tests/dashboard/admin-rewards.test.ts tests/dashboard/admin-coupons.test.ts tests/dashboard/admin-surveys.test.ts` 20/20，`npm run typecheck`、改动脚本 Node 语法检查和 `git diff --check` 通过。
+- 首屏实测环境：本地 4178 DTC 样例，Chromium，冷浏览器上下文，无页面业务结果缓存。表中每格为直达 / 实际点击至绘制的耗时，单位 ms。四个桌面宽度的页面、编辑抽屉和保存栏均通过可见与无横向溢出检查。
+
+| 桌面宽度 | Points · Tap a card 保存的 7 分 | Coupon 详情 · Morning ritual · 10% off | Survey 详情 · 首题 How do you usually brew coffee? |
+| --- | ---: | ---: | ---: |
+| 1024px | 98 / 64 | 83 / 51 | 86 / 64 |
+| 1280px | 89 / 65 | 98 / 48 | 73 / 43 |
+| 1440px | 80 / 65 | 96 / 44 | 78 / 41 |
+| 1920px | 94 / 65 | 95 / 44 | 76 / 44 |
+
+- 待验：真实品牌数据、第三方授权失败、生产积分发放与领取。预览保留已记录的四项演示口径。
+- 红灯：实施前运行 `node docs/design/brand-hub-v1.1/settings-parity.check.cjs`；首张已选指标卡存在，断言旧标题行已移除时失败。
+- 实现：insights.js 删除 Selected metrics 标题行，区域仍可通过读屏名称定位；将样例标记移至相邻的渠道归因说明。insights.css 调整卡片区内边距。
+
+## 2026-12-02 · Points V2 桌面可读性与键盘操作
+
+- 需求与可执行性：按用户要求用 ui-ux-pro-max 复查桌面 Points。现有三组动作各自重复列名，积分抽屉短内容把操作区留在中段。继续使用已验收的四区结构和现有品牌样式，登记共用表头、首字段焦点和底部编辑操作的验收范围。
+- 红灯：桌面键盘用例修改前读取到 3 张表格，断言共用 1 张表时失败。
+- 实现：points.js 将四组放进同一张有列标题的原生表格，在积分抽屉设置首字段焦点。points.css 收紧区块标题间距，表单区域可滚动，编辑按钮置于抽屉底部。
+- 键盘复测：Chromium 搜索框有内容时第一次 Escape 默认清空搜索而未关闭抽屉。已在该券搜索框改为调用现有关闭流程，使 Escape 直接退出并返回新增按钮。
+- 验收：在本地 4178 Chromium 实际查看 1024px 页面和抽屉，键盘打开、搜索、Escape 返回以及底部 Apply 可见性检查通过。核心文字与状态的 5 组颜色对比为 4.94:1 至 6.45:1。
+- 首屏：以已保存的 Tap a card 7 分为终点，无页面业务缓存，1024、1280、1440、1920px 的直达 / 侧栏耗时分别为 99 / 93、87 / 65、86 / 65、86 / 65 ms。样例 Coupon 详情及 Survey 首题的同批回归也均在 1 秒内。
+- 命令：`HUB_RESOURCE_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/points-v2.check.cjs docs/design/brand-hub-v1.1/points-tiers.check.cjs` 9/9，`node docs/design/brand-hub-v1.1/resources.check.cjs`、`npm run typecheck`、Node 语法和 `git diff --check` 通过。
+
+## 2026-12-02 · Analyse 恢复早晨拉取版本
+
+- 需求与规格：按 4178 侧栏批注恢复 Analyse。Git reflog 确认 09:43 拉取的 `a6fb092`，其 Admin Dashboard 将分析指标集中于一个本月看板。该提交未包含 4178 原型目录。开发清单与本版范围已追加恢复规格，取代本记录中 Analytics overview 所选指标标题栏及 D01/D06 的独立报表方案。4178 复用现有样例及按渠道保存的指标选择。
+- 红灯：在本地 4178 运行 `HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/analyse-restore.check.cjs`，直达无法显示恢复后的 Analytics 看板，侧栏仍是七项报表分组。
+- 实现：hub.js 将分析收为独立入口，旧地址保留。insights.js/css 复用已有指标目录、渠道存储和样例聚合，按早晨看板恢复本月家庭趋势、收入摘要及分组指标。Dashboard 与 Survey 仍可进入分析。正式后台和数据库没有这项变更。
+- 标题栏验收更正：并行恢复的 Analyse 规格取代旧 Overview 的标题容器、统计周期与侧栏入口。原红灯断言迁至当前 analyse-restore 浏览器测试，按同一用户可见结果核对旧 Overview 地址无 Selected metrics 标题且 Active Household 数值可见。沿用新版的报表样例来源说明。
+- 验收：本地 4178，Chromium 1161×960，每个直达和侧栏场景使用各自的新浏览器上下文。实际从 Coupons 点击 Analytics，观察对应渠道本月 Active Household 绘制。DTC 样例 262，直达 145 ms，切换 78 ms。Amazon 样例 243，直达 87 ms，切换 45 ms。390×844 从手机菜单进入可见首字段且无横向溢出。
+- 浏览器操作：两个渠道各走七条旧地址。DTC 增加 Search volume、移除 Cumulative revenue、调整家庭指标顺序，保存刷新后核对。Amazon 单独保存 Amazon jump，并核对 DTC 布局仍保留。实走 Load sample data 和 Run scheduled update、Coupons 与 Survey 结果入口、Settings 渠道追踪及返回。专项 4/4，Survey 受影响用例 1/1，Coupons、Insights、Settings 浏览器回归通过。按新规格更新被取代的报表断言，并把既有设置测试定位器对齐到当前页面可见名称和入口。
+- 命令：`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/analyse-restore.check.cjs`，`SURVEY_TEST_ORIGIN=http://127.0.0.1:4178 node --test --test-name-pattern='results retain the answered wording' docs/design/brand-hub-v1.1/survey-union.check.cjs`，`COUPON_CHECK_ORIGIN=http://127.0.0.1:4178 node docs/design/brand-hub-v1.1/coupon-parity.check.cjs`，`node docs/design/brand-hub-v1.1/insights.check.cjs --browser`，`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node docs/design/brand-hub-v1.1/settings-parity.check.cjs --browser`。
+- `npm test -- --run tests/dashboard/metric-library.test.ts tests/dashboard/brand-admin-nav.test.ts tests/hommio/dashboard-facts.test.ts tests/hommio/dashboard-read.test.ts` 17/17，`npm run typecheck`、Node 语法检查及 `git diff --check` 通过。验收环境使用样例。真实非空品牌指标和归因数据仍待生产环境验证。
+
+## 2026-12-02 · D19 单个商品编辑移除 UTM
+
+- 需求与规格：按 4178 Products 编辑抽屉批注，移除 UTM campaign 及展开 Shopify 商品信息后的 Channel UTM，采用 D09 的渠道级只读追踪。已查 D19 商品抽屉和 D09 追踪的既有决定。沿用原保存记录和跳转拼接，开发清单与本版范围已补充桌面、手机及首屏字段验收。
+- 红灯：`HUB_RESOURCE_ORIGIN=http://127.0.0.1:4178 node docs/design/brand-hub-v1.1/resources.check.cjs --product-browser` 在改动前运行，Daybreak blend 已打开，浏览器找到 1 个 UTM campaign 输入，预期为 0。
+- 实现：resources.js 移除商品编辑输入及对应保存赋值，保留原商品记录上的追踪字段。resource-operations.js 移除 Shopify 商品资料里的只读 UTM 信息，沿用商品链接拼接。专项测试取代综合资源检查里已取消的 UTM 编辑操作。
+- 浏览器验收：在 4178 的全新 Chromium 上下文用 DTC 样例实际直接打开商品深链接及从清单点击。Daybreak blend 的 Product name 已保存值在 1161×960 桌面直达 129 ms、列表点击 63 ms，390×844 手机直达 91 ms、列表点击 61 ms。两种宽度均展开 Shopify 信息核对无 UTM，编辑名称、标签、购买地址后保存并刷新。Open product 链接保留原有 utm_source、旧 utm_campaign 和新购买地址的 variant，Shopify settings 仍显示只读渠道 UTM。
+- 命令：`HUB_RESOURCE_ORIGIN=http://127.0.0.1:4178 node docs/design/brand-hub-v1.1/resources.check.cjs --product-browser` 通过，`npm test -- --run tests/dashboard/admin-products.test.ts` 3/3。`npm run typecheck`、改动脚本的 Node 语法检查和 `git diff --check` 通过。真实 Shopify 商品数据仍待对应环境验收。
+- 标题栏实测：`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/analyse-restore.check.cjs` 4/4 通过。浏览器在两个渠道的旧 Overview 地址均确认标题消失、指标数值可见，并验证指标库增减和保存。当前看板样例首屏的 Active Household：DTC 262，直达 106ms、侧栏 64ms；Amazon 243，直达 84ms、侧栏 46ms。手机菜单走查、类型和差异检查通过。生产非空数据待验。
+
+## 2026-12-02 · D19 移除 DTC 商品清单详情入口
+
+- 需求与规格：按 4178 Products 首行右侧箭头批注，去掉 DTC 清单的详情操作列和同一抽屉的整行点击。开发清单与本版范围已登记。此决定取代上一条 D19 的抽屉列表点击验收，原详情链接继续走查。保留搜索、同步、商品选择器和 Amazon 目录交互。
+- 红灯：`HUB_RESOURCE_ORIGIN=http://127.0.0.1:4178 node docs/design/brand-hub-v1.1/resources.check.cjs --product-browser` 在改动前打开 DTC 商品列表，4 条默认样例仍各有一个详情按钮，预期为 0。
+- 实现：resources.js 仅在 DTC 商品清单省去操作表头、单元格和行点击属性，保留表格数据及过滤字段。resources.css 把可点击行的光标和悬停样式限于有动作的行。详情链接、保存与共享列表的其他操作沿用原路径。
+- 浏览器验收：本地 4178，Chromium 新上下文，DTC 首条样例 Daybreak blend。1161×960 商品列表直达 147 ms、侧栏点击 128 ms，390×844 直达 93 ms、侧栏点击 373 ms。两种宽度均核对清单 7 列、无详情按钮，点击商品名称不开抽屉，按 SKU 搜索和清除有效。商品深链接首字段桌面 116 ms、手机 99 ms，桌面验证编辑保存及原跳转参数。另实际完成桌面样例同步并打开 Community、Amazon 各自的详情。真实 Shopify 目录仍待对应环境验证。
+- 命令：`HUB_RESOURCE_ORIGIN=http://127.0.0.1:4178 node docs/design/brand-hub-v1.1/resources.check.cjs --product-browser` 通过。`npm test -- --run tests/dashboard/admin-products.test.ts` 3/3，`npm run typecheck`、Node 语法检查和 `git diff --check` 通过。
+
+## 2026-12-02 · Points 删除消费者预览和动作 Configure
+
+- 已核对 Points V2 四区和桌面键盘操作记录。用户确认移除整个消费者预览及入口，且所有动作的 Configure（包括问卷）都删除。已在开发清单及本版范围登记新决定，保留行内编辑、券门槛、旧配置与发布。
+- 红灯：改页面前运行 points-v2.check.cjs 的 three sections 与 desktop earning rules 用例。前者实际多出 Consumer Preview，后者实际发现 5 个 Configure；2/2 按预期失败。
+- 实现：points.js 删除预览渲染、余额模拟、所有动作 Configure 和对应抽屉事件，切换积分模式及编辑券后不再刷新预览。points.css 移除这些区域的样式，四列表格重排并适配手机。已有积分上限的校验给出可在表格内填写的数值。走查按新范围验证历史会员／问卷配置保留、行内保存与优惠券抽屉。
+- 浏览器验收：4178 独立 DTC 样例会话中，确认两种积分模式都无预览，五个动作共有四列、零个 Configure；用键盘在分值和每日次数间切换，修改并发布后刷新、编辑券门槛、模拟写入失败后重试均通过。历史会员等级、问卷范围和分值覆盖均保留。
+- 首屏：观察已保存的 Tap a card 7 分。1024、1280、1440、1920px 直达／侧栏分别为 104／65、87／65、88／49、77／45ms；390px 手机同时显示旧等级摘要，直达 88ms、侧栏 30ms。限本地样例，生产数据待验。
+- 命令：`HUB_RESOURCE_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/points-v2.check.cjs docs/design/brand-hub-v1.1/points-tiers.check.cjs` 9/9 通过。resource-parity.check.cjs 浏览器走查、resources.check.cjs 静态检查、`npm run typecheck` 及 `git diff --check` 通过。
+
+## 2026-12-02 · Points 优惠券解锁规则改表格
+
+- 用户在 4178 的 Coupon Unlock Rules 框选券卡片网格，要求用表格展示。已核对 Points V2 的券来源、门槛编辑及三块布局决定，在开发清单与本版范围登记此次可开发变更。
+- 红灯：改实现前运行 points-v2.check.cjs 的 Coupon unlock table 浏览器用例，旧页面的券卡片能加载，但找不到名为 Coupon Unlock Rules 的表格。
+- 实现：points.js 以原生行列展示每条券规则，券名作行标题。列表与编辑抽屉共用来源、库存、有效期及每户上限的格式。已有领取上限时增加对应列，来源缺失的规则继续显示和可编辑。points.css 复用资源表格样式，窄屏在表内滚动。
+- 浏览器验收：4178 DTC 非空样例中，逐行核对券名、门槛、状态、来源、库存、有效期和每户上限，把 Morning ritual · 10% off 的门槛从 100 改为 125，发布刷新后仍为 125，同表另一张券保留 0 分。验证缺失来源、空规则、Toki 管理态及 390px 表内滚动后打开正确行的编辑抽屉。
+- 可见耗时：直接打开／从侧栏进入到滚至已保存的 125 分并绘制，1161px 为 123／65ms，390px 为 131／90ms。本地 Chromium 使用样例券，真实品牌非空记录待验。命令 `HUB_RESOURCE_ORIGIN=http://127.0.0.1:4178 node --test --test-name-pattern='Coupon unlock table|Coupon drawers|Integrated Loyalty' docs/design/brand-hub-v1.1/points-v2.check.cjs` 3/3 通过；资源静态检查、`npm run typecheck` 和 `git diff --check` 通过。
+
+## 2026-12-02 · Analytics 指标库全选
+
+- 需求与规格：用户在 Dashboard metric library 批注添加全选。已核对 Analyse 的渠道隔离、指标排序和持久化规则，开发清单与本版范围已登记。全选追加缺少的指标，清空及单选均使用原草稿。
+- 红灯：修改实现前运行 analyse-restore.check.cjs，原有 4 项通过，新增场景在指标库中找不到 Select all 复选框，按预期失败。
+- 实现：insights.js 在指标分组前加入原生三态复选框，使用当前渠道目录追加缺项；再次点击清空草稿，单选后同步更新全选状态，键盘操作后保留焦点。insights.css 让全选与原说明在窄屏可换行。
+- 验收：4178 Chromium 桌面及手机实际操作部分选中、键盘全选、单项取消、全选后清空、Cancel／Escape 退出、保存与刷新。DTC 已选顺序保留，Amazon 全选仅含本渠道指标；保存空选择后刷新仍为空，DTC 的选择独立保留。
+- 首屏：本月 Active Household 样例 DTC 262、Amazon 243；直达／侧栏到绘制分别为 146／62ms、88／43ms。生产品牌的非空指标待验。命令 `HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/analyse-restore.check.cjs` 5/5 通过；settings-parity.check.cjs、`npm run typecheck` 和 `git diff --check` 通过。
+
+## 2026-12-02 · D09 · Amazon Tracking 移除查看实时追踪按钮
+
+- 需求与规格：用户要求删除 4178 Amazon Tracking 面板内标注的「View live tracking」。已核对上文 D09「Shopify 设置内查看 Tracking」的共用面板和渠道判断，在开发清单及本版范围登记。原 D09 的 DTC 链接及 UTM、Amazon 归因标签和页面下方的原工作区入口继续沿用。
+- 红灯：在 `settings-parity.check.cjs` 增加按渠道区分的断言，修改实现前运行 `node docs/design/brand-hub-v1.1/settings-parity.check.cjs`，因 Amazon 面板仍显示「View live tracking」而按预期失败。
+- 实现：`insights.js` 按已有渠道判断生成按钮和对应容器，仅 DTC 面板渲染。归因字段、路由和数据读取沿用现有实现。
+- 浏览器验收：本地 4178 的 Chromium 新上下文中，直达 Amazon Tracking 和点击入口后均见到只读样例标签 `tag=hommio-20`，面板无该按钮，原工作区入口仍可见。直达／点击到字段绘制，1280×900 为 97／43 毫秒（侧栏），390×844 为 75／43 毫秒（Integrations 页内入口）。切到 DTC 后，Shopify settings 仍显示 `utm_source=hommio`，原链接地址为 `http://localhost:8080/tracking`。真实商户数据待验。
+- 命令：`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node docs/design/brand-hub-v1.1/settings-parity.check.cjs --browser`、`node docs/design/brand-hub-v1.1/settings-parity.check.cjs`、两份改动脚本的 `node --check` 及 `git diff --check` 均通过。
+
+## 2026-12-02 · D09 · Shopify settings 移除查看实时追踪按钮
+
+- 需求与规格：用户在 4178 Shopify settings 批注删除 DTC 追踪面板的「View live tracking」。开发清单和本版范围已登记，取代原 D09 和上一条 Amazon Tracking 记录中保留 DTC 按钮的决定。只读 UTM、旧书签跳转以及同页两处 Shopify 配置入口继续可用。
+- 红灯：修改渲染前执行 `node docs/design/brand-hub-v1.1/settings-parity.check.cjs`，新增断言因 Shopify settings 仍输出「View live tracking」而按预期失败。
+- 实现：`insights.js` 从共用追踪面板删除按钮及容器。`settings-parity.check.cjs` 核对桌面和手机的两种导航方式，并验证两条 Shopify 配置链接及旧书签。
+- 浏览器验收：4178 的 Chromium 新上下文中，桌面 1280×900、手机 390×844 均验证按钮已删除且只读样例值 `utm_source=hommio` 可见。直达／从 Integrations 点击到绘制分别为 91／47 毫秒、86／36 毫秒。已检查商家授权与消费者登录配置入口地址，旧 Tracking 书签保留查询参数，浏览器后退可返回。Amazon 面板也复验了只读归因标签、无按钮和原工作区入口。真实商户数据待验。
+- 命令：`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node docs/design/brand-hub-v1.1/settings-parity.check.cjs --browser`、`node docs/design/brand-hub-v1.1/settings-parity.check.cjs`、两份脚本的 `node --check` 及 `git diff --check` 均通过。

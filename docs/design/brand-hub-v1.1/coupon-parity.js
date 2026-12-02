@@ -1,0 +1,598 @@
+(() => {
+  'use strict';
+  const H=window.Hub, {h}=H, R=H.rewardTools;
+  const route='/brand/resources/rewards';
+  const channel=()=>H.channel?.()||'dtc';
+  const day='2026-12-02';
+  const element=id=>document.getElementById(id);
+  const value=id=>element(id)?.value.trim()??'';
+  const check=id=>Boolean(element(id)?.checked);
+  const msg=s=>{const node=element('cp-error');if(node){node.hidden=false;node.textContent=s;node.focus();}};
+  const errors='<p id="cp-error" class="res-error" role="alert" tabindex="-1" hidden></p>';
+  const btn=(text,action,attrs={},variant='secondary')=>H.button(text,action,{attrs,variant});
+  const field=(label,control)=>'<label class="field res-field"><span>'+h(label)+'</span>'+control.replace(/^<(input|select|textarea)\b/,start=>start+' aria-label="'+h(label)+'"')+'</label>';
+  const tick=(id,label,yes=false,extra='')=>'<label class="cp-tick"><input type="checkbox" id="'+h(id)+'" aria-label="'+h(label)+'" '+(yes?'checked ':'')+extra+'><span>'+h(label)+'</span></label>';
+  const input=(id,v,type='text',more='')=>'<input id="'+h(id)+'" type="'+type+'" value="'+h(v??'')+'" '+more+'>';
+  const kv=(label,content)=>'<div class="res-kv"><span>'+h(label)+'</span><strong>'+h(content??'—')+'</strong></div>';
+  const mock=label=>H.mockTag?.(label)||'';
+  const urlLink=(label,url)=>{try{const u=new URL(url);return ['http:','https:'].includes(u.protocol)?'<a class="btn secondary" target="_blank" rel="noopener noreferrer" href="'+h(u.href)+'">'+h(label)+'</a>':'';}catch{return '';}};
+  const original=(text,path)=>H.classicLink?.(text,path,{variant:'ghost'})||'';
+  const accounts=[{id:'US',name:'Fieldwork US',marketplace:'US',domain:'www.amazon.com'},{id:'CA',name:'Fieldwork Canada',marketplace:'CA',domain:'www.amazon.ca'}];
+  const sampleCatalog=[
+    ['AMZ-US-1','Daybreak blend','B0DH4T156M','US'],['AMZ-US-2','La Mesa single origin','B012345678','US'],
+    ['AMZ-CA-1','Daybreak blend','B0DH4T156M','CA']].map(([id,name,asin,accountId])=>({id,name,asin,accountId,marketplace:accountId,url:'https://'+accounts.find(a=>a.id===accountId).domain+'/dp/'+asin}));
+  H.amazonAccounts=()=>H.get('amazon-accounts',accounts);
+  H.amazonCatalog=()=>H.get('amazon-catalog',sampleCatalog);
+  const account=id=>H.amazonAccounts().find(a=>a.id===id);
+  const asinUrl=(accountId,asin)=>'https://'+(account(accountId)?.domain||'www.amazon.com')+'/dp/'+encodeURIComponent(asin);
+  const seedAmazon={id:'AMZ-COUPON-01',name:'Daybreak refill coupon',source:'Amazon',starts:'2026-11-01',expires:'2027-03-31',status:'Active',enabled:true,accountId:'US',asins:['B0DH4T156M'],productIds:['AMZ-US-1'],visible:true,benefitSummary:'10% off',url:asinUrl('US','B0DH4T156M'),sample:true};
+  const seedToki={id:'TOKI-01',name:'Coffee club member reward',source:'Toki',starts:'2026-11-01',expires:'2027-03-31',status:'Active',enabled:true,url:'https://fieldwork.example/toki/rewards/coffee-club',sample:true};
+  const seedPromo=()=>channel()==='amazon'
+    ?{id:'AMZ-PROMO-01',name:'Winter coffee refill',source:'Amazon',accountId:'US',productIds:['AMZ-US-1'],mode:'single_use',enabled:true,visible:true,starts:'2026-11-01',expires:'2027-03-31',benefitSummary:'15% off',url:asinUrl('US','B0DH4T156M'),codes:[{code:'CUP-001',status:'available'},{code:'CUP-002',status:'claimed'}],sample:true}
+    :{id:'DTC-PROMO-01',name:'Roastery bundle offer',source:'Store promotion',enabled:true,visible:true,starts:'2026-11-01',expires:'2027-03-31',url:'https://fieldwork.example/collections/coffee',benefitSummary:'Save 10% on a bundle',sample:true};
+  H.couponSource=()=>channel()==='amazon'?'Amazon':H.connected?.('toki')?'Toki':'Shopify';
+  const alternate=source=>H.get('coupon-library-'+source,[source==='Toki'?seedToki:seedAmazon]);
+  const promotions=()=>H.get('coupon-promotions',[seedPromo()]);
+  H.couponRows=(type,saved)=>{
+    if(type==='promotions')return promotions();
+    const source=H.couponSource();
+    if(source!=='Shopify')return alternate(source);
+    return saved.filter(r=>r.source==='Shopify'||r.source==='Excel');
+  };
+  const live=(r,onDay=day)=>r.enabled!==false && r.visible!==false && (r.inventory==null||Number(r.inventory)>0) &&
+    (!r.starts||r.starts.slice(0,10)<=onDay)&&(!r.expires||r.expires.slice(0,10)>=onDay) &&
+    (r.mode!=='single_use'||r.codes?.some(item=>item.status==='available'));
+  H.campaignOffers=(kind,onDay=day)=>H.resources(kind==='store_promotion'?'promotions':'rewards').filter(row=>live(row,onDay));
+  const find=id=>H.resources('rewards').find(r=>r.id===id);
+  const sourceStatus=(r,onDay=day)=>r.enabled===false?'Unavailable':r.expires && r.expires.slice(0,10)<onDay?'Expired':
+    r.starts && r.starts.slice(0,10)>onDay?'Scheduled':r.inventory!=null && Number(r.inventory)<=0?'Out of stock':r.status||'Available';
+  const close=()=>R.closeDetail();
+  H.action('cp-close',close);
+  function refreshProvider(){
+    const source=H.couponSource();
+    if(source==='Shopify'){H.go(importDestination('Shopify'));return;}
+    const seed=source==='Toki'?seedToki:seedAmazon,list=alternate(source);
+    const next=[...list];const i=next.findIndex(r=>r.id===seed.id);
+    if(i>=0) next[i]={...next[i],name:seed.name,starts:seed.starts,expires:seed.expires,status:seed.status};
+    else next.push({...seed});
+    H.set('coupon-library-'+source,next);H.set('setup-rewards',true);H.render();H.toast(source+' coupon list refreshed.');
+  }
+  H.action('cp-sync',refreshProvider);
+  const importSources = ['Shopify', 'Excel', 'Toki'];
+  const importRoot = route + '/import';
+  const setupQuery = () => H.ctx.query.get('setup') === '1' ? '?setup=1' : '';
+  const importPath = source => importRoot + '/' + source.toLowerCase() + setupQuery();
+  function importDestination(source) {
+    const path = importPath(source);
+    if (source === 'Excel' || H.connected(source.toLowerCase())) return path;
+    return '/brand/settings/integrations/' + source.toLowerCase() + '?returnTo=' + encodeURIComponent(path);
+  }
+  function importMenu() {
+    const links = importSources.map(source => '<a href="' + h(H.href(importDestination(source))) + '">' + source + '</a>').join('');
+    return '<details class="cp-import-menu"><summary role="button" class="btn primary">Import coupons' + H.icon('chevron-down', 14) +
+      '</summary><nav aria-label="Coupon import sources">' + links + '</nav></details>';
+  }
+  document.addEventListener('click', event => {
+    const menu = document.querySelector('.cp-import-menu[open]');
+    if (menu && !menu.contains(event.target)) menu.open = false;
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    const menu = document.querySelector('.cp-import-menu[open]');
+    if (menu) { menu.open = false; menu.querySelector('summary').focus(); }
+  });
+
+  const tokiFeed = [seedToki, {...seedToki, id:'TOKI-02', name:'Weekend member reward', url:'https://fieldwork.example/toki/rewards/weekend'}];
+  const importPageSize = 25;
+  let selection;
+  const couponKey = row => row.code ? row.code.toUpperCase() : row.id;
+  const savedCoupons = source => source === 'Toki' ? alternate(source) : H.get('resource-rewards', R.seed());
+  H.pointsCoupons = () => savedCoupons('Shopify').filter(row=>row.source==='Shopify'||row.source==='Excel');
+  H.pointsCouponAvailability = row => {
+    const today = new Date().toISOString().slice(0,10), status = sourceStatus(row,today);
+    if(!['Available','Active'].includes(status)) return status;
+    return live(row,today) ? 'Available' : 'Unavailable';
+  };
+  const unlockSummary = (row,rule) => rule?.requiredPoints!=null
+    ? rule.requiredPoints+' points'+(rule.enabled?'':' · Inactive')
+    : row.source==='Excel' && !/^\d+\s+points?$/i.test(row.condition?.trim()||'') && row.condition || 'Set in Points';
+  function selectionPage(path) {
+    const source = importSources.find(name => path === importRoot + '/' + name.toLowerCase());
+    const back = route + setupQuery();
+    const destination = channel() !== 'dtc' || !source ? back : importDestination(source);
+    if (!source || destination !== importPath(source)) {
+      queueMicrotask(() => {
+        if (H.ctx.path !== path) return;
+        history.replaceState(history.state, '', H.href(destination));
+        H.render();
+      });
+      return '';
+    }
+    if (!selection || selection.source !== source) {
+      const rows = source === 'Shopify' ? R.shopifyCoupons() : source === 'Toki' ? tokiFeed : [];
+      selection = {source, rows, selected:new Set(), imported:new Set(savedCoupons(source).map(couponKey)), term:'', page:0};
+    }
+    const upload = source === 'Excel' ? '<section class="panel cp-import-upload">' +
+      field('Excel workbook','<input type="file" id="res-workbook" accept=".xlsx" data-change="cp-import-file" aria-describedby="cp-file-guide">') +
+      '<p id="cp-file-guide" class="small muted">Choose an .xlsx file up to 4 MB with Name, Code, Inventory and Validity columns.</p>' +
+      btn('Use example rows','cp-import-example',{},'ghost') + '</section>' : '';
+    return H.head({title:'Import from ' + source, actions:H.link('Cancel',back) +
+      btn('Confirm import','cp-import-confirm',{disabled:!selection.selected.size},'primary')}) + upload +
+      '<div id="cp-import-message" role="status"></div>' + errors +
+      '<section id="cp-import-list" class="panel cp-import-list"' + (selection.rows.length ? '' : ' hidden') + '>' +
+      '<div class="panel-head"><label class="cp-import-search">' + H.icon('search',16) +
+      '<input type="search" aria-label="Search coupons" placeholder="Search coupons" data-input="cp-import-search" value="' + h(selection.term) + '"></label>' +
+      '<span id="cp-import-origin">' + (source === 'Excel' ? '' : mock('Sample '+source+' coupons in this workspace.')) +
+      '</span></div><div id="cp-import-results"></div></section>';
+  }
+  H.page(importRoot, selectionPage);
+  H.afterRender(({path}) => {
+    if (selection && element('cp-import-results') && path.startsWith(importRoot + '/')) renderCandidates();
+    else { selection = null; proposedWorkbook = null; }
+  });
+  function visibleCandidates() {
+    const d = selection, search = d.term.trim().toLowerCase();
+    const rows = search ? d.rows.filter(r => (r.name+' '+couponKey(r)).toLowerCase().includes(search)) : d.rows;
+    const start = d.page * importPageSize;
+    return {total:rows.length, rows:rows.slice(start,start + importPageSize), start};
+  }
+  function renderCandidates() {
+    const d = selection, {rows,total,start} = visibleCandidates();
+    element('cp-import-list').hidden = !d.rows.length;
+    if (!d.rows.length) { updateSelection(); return; }
+    const toki = d.source === 'Toki';
+    const table = rows.length ? '<div class="cp-import-scroll"><table class="data-table"><thead><tr><th scope="col"><input type="checkbox" aria-label="Select this page" data-change="cp-import-all"></th>' +
+      ['Coupon',toki?'Reward ID':'Code',toki?'Status':'Inventory','Valid through','Import action'].map(name=>'<th scope="col">'+name+'</th>').join('') +
+      '</tr></thead><tbody>' + rows.map(row => {
+        const key = couponKey(row);
+        return '<tr><td><input type="checkbox" aria-label="' + h('Select '+row.name) + '" data-change="cp-import-row" data-key="' + h(key) +
+          '" ' + (d.selected.has(key)?'checked':'') + '></td><th scope="row">' + h(row.name) + '</th><td><code>' + h(row.code || row.id) + '</code></td><td>' +
+          h(toki ? row.status : row.inventory.toLocaleString('en-US')) + '</td><td>' + h(row.expires) + '</td><td>' +
+          (d.imported.has(key)?'Update existing':'Add to library') + '</td></tr>';
+      }).join('') + '</tbody></table></div>' : '<p class="panel-body">No matching coupons.</p>';
+    const paging = total > importPageSize ? '<div class="cp-import-pages">' +
+      btn('Previous','cp-import-page',{'data-step':-1,disabled:start===0}) + '<span>' + (start+1)+'–'+(start+rows.length)+' of '+total+'</span>' +
+      btn('Next','cp-import-page',{'data-step':1,disabled:start+rows.length>=total}) + '</div>' : '';
+    element('cp-import-results').innerHTML = table + '<div class="cp-import-footer"><span role="status" id="cp-selection-count"></span>' + paging + '</div>';
+    updateSelection();
+  }
+  function updateSelection() {
+    const d = selection;
+    const counter = element('cp-selection-count');
+    if (counter) counter.textContent = d.selected.size + ' selected';
+    const submit = document.querySelector('[data-do="cp-import-confirm"]');
+    if (submit) submit.disabled = !d.selected.size;
+    const boxes = [...document.querySelectorAll('[data-change="cp-import-row"]')];
+    const all = document.querySelector('[data-change="cp-import-all"]');
+    if (all) {
+      const checked = boxes.filter(box => box.checked).length;
+      all.checked = checked > 0 && checked === boxes.length;
+      all.indeterminate = checked > 0 && checked < boxes.length;
+    }
+  }
+  H.action('cp-import-search', el => { selection.term = el.value; selection.page = 0; renderCandidates(); });
+  H.action('cp-import-page', el => { selection.page += Number(el.dataset.step); renderCandidates(); });
+  H.action('cp-import-row', el => {
+    if (el.checked) selection.selected.add(el.dataset.key);
+    else selection.selected.delete(el.dataset.key);
+    updateSelection();
+  });
+  H.action('cp-import-all', el => {
+    document.querySelectorAll('[data-change="cp-import-row"]').forEach(box => {
+      box.checked = el.checked;
+      if (el.checked) selection.selected.add(box.dataset.key);
+      else selection.selected.delete(box.dataset.key);
+    });
+    updateSelection();
+  });
+  function replaceWorksheet(rows) {
+    const d = selection;
+    d.rows = rows;
+    d.page = 0;
+    d.term = '';
+    d.selected.clear();
+    document.querySelector('[data-input="cp-import-search"]').value = '';
+    element('cp-error').hidden = true;
+    element('cp-import-message').replaceChildren();
+    element('cp-import-origin').replaceChildren();
+    proposedWorkbook = null;
+    renderCandidates();
+  }
+  H.action('cp-import-example', () => {
+    selection.file = null;
+    element('res-workbook').value = '';
+    replaceWorksheet([R.exampleCoupon()]);
+    element('cp-import-origin').innerHTML = mock('Example workbook rows.');
+  });
+  H.action('cp-import-file', async el => {
+    const d = selection, file = el.files[0];
+    d.file = file;
+    replaceWorksheet([]);
+    if (!file) return;
+    const current = () => selection === d && d.file === file && el.isConnected;
+    element('cp-import-message').textContent = 'Reading workbook…';
+    try {
+      const rows = await R.readWorkbook(file);
+      if (current()) replaceWorksheet(rows);
+    } catch (error) {
+      if (!current()) return;
+      let amazon;
+      try { amazon = await parseFile(file, 'parseAmazonCouponWorkbook'); } catch { /* Use the DTC worksheet error below. */ }
+      if (!current()) return;
+      const message = element('cp-import-message');
+      if (amazon) {
+        const {fileBase64,...parsed} = amazon;
+        proposedWorkbook = parsed;
+        message.innerHTML = '<div class="callout">Amazon Coupon workbook detected · '+h(parsed.rows.length)+' coupons. '+
+          btn('Review in Amazon channel','cp-transfer')+'</div>';
+      } else { message.replaceChildren(); msg(error.message || 'Could not read the workbook.'); }
+    }
+  });
+  H.action('cp-import-confirm', () => {
+    const d = selection;
+    if (!d || !d.selected.size) return;
+    const dest = importDestination(d.source);
+    if (dest !== importPath(d.source)) { H.go(dest); return; }
+    const items = d.rows.filter(row => d.selected.has(couponKey(row)));
+    try {
+      if (d.source === 'Toki') {
+        const next = new Map(savedCoupons('Toki').map(row => [row.id,row]));
+        for (const row of items) next.set(row.id,{...next.get(row.id),...row});
+        H.set('coupon-library-Toki',[...next.values()],{requirePersistence:true});
+      } else R.importCoupons(items,d.source);
+    } catch (error) {
+      const hint = error.name === 'QuotaExceededError' ? 'Try selecting fewer coupons or freeing up browser storage.' : 'Check browser storage permissions and try again.';
+      msg('Could not save these coupons. '+hint);
+      return;
+    }
+    H.set('setup-rewards',true);
+    H.go(route + setupQuery());
+    const otherLibrary = d.source !== 'Toki' && H.couponSource() === 'Toki';
+    H.toast(items.length + (items.length === 1 ? ' coupon imported' : ' coupons imported') +
+      (otherLibrary ? ' into the Shopify library. Inventory is showing Toki.' : '.'));
+  });
+
+  function page(q){
+    const src=H.couponSource();
+    if(src==='Amazon')resumeAmazonReview();
+    const title=src==='Amazon'?'Amazon coupon inventory':'Coupon inventory';
+    const intro=H.head({title:'Coupons',desc:'Manage the coupons and store promotions available on this channel.',
+      actions:(src==='Amazon'?btn('Import Amazon Coupon','cp-amazon-start',{},'primary'):importMenu())+
+      (src!=='Shopify'?btn('Sync '+src+' coupons','cp-sync'):'')+(channel()==='amazon'?btn('Manage promotions','cp-promotions'):'')+(channel()==='dtc'?H.link('Segment coupons','/brand/resources/segments'):'')});
+    const detail=q.get('detail');
+    if(detail)queueMicrotask(()=>{if(H.ctx.path===route&&H.ctx.query.get('detail')===detail)showDetail(detail);});
+    if(q.get('offer')==='promotions')queueMicrotask(()=>{if(H.ctx.path===route&&H.ctx.query.get('offer')==='promotions')showPromotions();});
+    const columns=src==='Amazon'?['Coupon','Promotion ID','Status','Schedule','Eligible ASINs','FC display']:src==='Toki'?['Coupon','Source','Status','Validity']:['Coupon','Code','Source','Inventory','Validity','Unlock conditions','Status'];
+    const scope=mock('Source records and provider sync use the local sample workspace.');
+    const toolbar='<div class="cp-source">Current source <strong>'+h(src)+'</strong> '+scope+'</div>';
+    const list=H.resources('rewards');
+    const rules=src==='Shopify'?new Map(H.pointsCouponRules().map(rule=>[rule.couponId,rule])):null;
+    const displayed=r=>{
+      const first='<strong>'+h(r.name)+'</strong> '+(r.sample?scope:'');
+      if(src==='Amazon')return [first,h(r.id),H.badge(sourceStatus(r)),h(r.starts+' – '+r.expires),h(r.asins.join(', ')),H.badge(r.visible?'Shown':'Hidden',r.visible?'green':'neutral')];
+      if(src==='Toki')return [first,h(src),H.badge(sourceStatus(r)),h(r.expires)];
+      return [first,'<code>'+h(r.code)+'</code>',h(r.source),h(r.inventory),h(r.expires),h(unlockSummary(r,rules.get(r.id))),H.badge(sourceStatus(r),live(r)?'green':'neutral')];
+    };
+    return intro+R.backToDashboard('rewards')+R.table('rewards',title,columns,list,displayed,r=>[r.name,r.code,r.id,r.asins?.join(' ')].join(' '),toolbar);
+  }
+  function showDetail(id){
+    const row=find(id);
+    if(!row){H.dialog('Coupon unavailable','<p>Check the active channel and coupon source.</p>',btn('Back to list','cp-close'));return;}
+    const src=H.couponSource();
+    const foot=btn('Cancel','cp-close');
+    let content='',actions='';
+    if(src==='Amazon'){
+      content=kv('Selling account',account(row.accountId)?.name)+kv('Promotion ID',row.id)+kv('Status',sourceStatus(row))+kv('Schedule',row.starts+' – '+row.expires)+kv('Discount',row.benefitSummary)+kv('FC display',row.visible?'Shown':'Hidden')+
+        (row.budget!=null?kv('Budget',row.budget):'')+(row.couponType?kv('Coupon type',row.couponType):'')+
+        (row.onePerCustomer!=null?kv('One per buyer',row.onePerCustomer?'Yes':'No'):'')+(row.targetedSegment?kv('Target buyers',row.targetedSegment):'')+
+        (row.stackingConfiguration?kv('Stacked promotions',row.stackingConfiguration):'')+
+        kv('Eligible ASINs',row.asins.join(', '))+row.asins.map(asin=>urlLink('Open ASIN '+asin,asinUrl(row.accountId,asin))).join('')+
+        (row.unmapped?.length?kv('Unmapped columns',row.unmapped.join(', ')):'');
+      actions=btn('FC display & matching','cp-amazon-edit',{'data-id':id})+btn('Close','cp-close');
+    }else if(src==='Toki'){
+      content=kv('Source','Toki')+kv('Status',row.status)+kv('Validity',row.starts+' – '+row.expires)+urlLink('Use in Toki',row.url);
+      actions=btn('Close','cp-close');
+    }else{
+      const rule=H.pointsCouponRule(id);
+      const condition=row.source==='Excel' && !rule
+        ? field('Unlock conditions',input('cp-condition',row.condition))
+        : kv('Unlock threshold',unlockSummary(row,rule))+H.link('Manage in Points','/brand/resources/points');
+      content='<div class="res-ticket"><strong>'+h(row.code)+'</strong>'+H.badge(row.source)+'</div>'+kv('Starts',row.starts||'2026-11-01')+kv('Valid through',row.expires)+
+        tick('cp-enabled','Available for redeem',row.enabled!==false)+field('Stock',input('cp-stock',row.inventory,'number','min="0" step="1" required'))+
+        condition+
+        field('Redirect URL',input('cp-url',row.url,'url'));
+      if(row.source==='Shopify')actions+=btn('Sync codes','cp-codes',{'data-id':id});
+      actions+=foot+btn('Save changes','cp-save',{'data-id':id},'primary');
+    }
+    const tag=row.sample?mock('Example provider record.'):mock(H.resourceMockScope?.('rewards',row));
+    H.drawer(row.name,'<div class="res-form">'+tag+content+R.refs('rewards',id)+errors+'</div>',actions);
+  }
+  H.couponUI={page,detail:showDetail};
+  H.action('cp-detail',el=>showDetail(el.dataset.id));
+  H.action('cp-save',el=>{
+    const row=find(el.dataset.id);if(!row||H.couponSource()!=='Shopify')return;
+    const stock=value('cp-stock'),condition=value('cp-condition');
+    if(!/^\d+$/.test(stock)||!Number.isSafeInteger(+stock))return msg('Stock must be a non-negative whole number.');
+    if(element('cp-condition')&&!condition)return msg('Enter an unlock condition.');
+    if(element('cp-condition')&&/^\d+\s+points?$/i.test(condition))return msg('Set points thresholds in Points.');
+    try{if(!['https:','http:'].includes(new URL(value('cp-url')).protocol))throw Error();}catch{return msg('Enter a valid http or https destination URL.');}
+    const changes={enabled:check('cp-enabled'),inventory:+stock,url:value('cp-url'),...(element('cp-condition')?{condition}:{})};
+    const updated={...row,...changes,mockFields:R.mockFields(row).filter(key=>!(key in changes)||row[key]===changes[key])};
+    H.set('resource-rewards',H.resources('rewards').map(r=>r.id===row.id?updated:r));close();H.toast('Coupon saved.');
+  });
+
+  // A promotion and its code pool are different objects. Shopify coupon keys stay
+  // namespaced by coupon, so importing the coupon never silently imports its codes.
+  let codeDraft;
+  const seedCodes=row=>(row.id==='RWD-002'?[row.code]:[1,2,3,4].map(i=>row.code+'-'+String(i).padStart(3,'0'))).map((code,i)=>({code,synced:i<2,status:i===0?'redeemed':i===1?'assigned':null,sample:true}));
+  const syncLocked=c=>c.synced&&!['assigned','available'].includes(c.status);
+  const codePageSize=25;
+  const filteredCodes=d=>d.rows.filter(c=>d.filter==='all'||!c.synced);
+  const pageCodes=d=>filteredCodes(d).slice(d.page*codePageSize,(d.page+1)*codePageSize);
+  function showCodes(id,reset=true){
+    const row=find(id);if(!row||row.source!=='Shopify'||H.couponSource()!=='Shopify')return;
+    if(reset){const codes=H.get('coupon-codes-'+id,seedCodes(row));codeDraft={id,rows:codes,selected:new Set(codes.filter(c=>c.synced).map(c=>c.code)),filter:'all',page:0,feedback:''};}
+    const d=codeDraft,pages=Math.max(1,Math.ceil(filteredCodes(d).length/codePageSize));d.page=Math.min(d.page,pages-1);
+    const visible=pageCodes(d),connected=Boolean(H.connected?.('shopify'));
+    const list=visible.map(c=>{
+      const checked=d.selected.has(c.code),status=checked===c.synced?(c.synced?'Synced':'Not synced'):checked?'Pending sync':'Pending remove';
+      return '<label class="cp-code-row"><input type="checkbox" aria-label="'+h(c.code)+'" data-change="cp-code-toggle" data-code="'+h(c.code)+'" '+(checked?'checked ':'')+(syncLocked(c)||!connected?'disabled':'')+'><code>'+h(c.code)+'</code>'+H.badge(status,checked?'green':'neutral')+(c.status?' <small>FC · '+h(c.status)+'</small>':'')+(c.sample?mock('Sample Shopify code and FC status.'):'')+'</label>';
+    }).join('');
+    const generation=row.id==='RWD-002'||row.usageLimit>1&&!row.fcCreated?'':'<details class="cp-generate"><summary>Generate unique codes</summary>'+field('Quantity',input('cp-quantity',1,'number','min="1" max="500"'))+btn('Generate codes','cp-generate',connected?{}:{disabled:true})+'</details>';
+    H.drawer('Sync codes · '+row.name,'<div class="res-form">'+kv('Coupon',row.code)+kv('FC inventory',d.rows.filter(c=>c.synced).length+' synchronized codes')+
+      (!connected?'<div class="callout">Connect Shopify to sync codes.</div>':'')+
+      '<div class="res-segment">'+['all','pending'].map(key=>btn(key==='all'?'All codes':'Not synced','cp-code-filter',{'data-filter':key,'aria-pressed':String(d.filter===key)})).join('')+'</div>'+
+      (visible.length?btn('Select editable codes on this page','cp-code-all',connected?{}:{disabled:true}):'')+'<div class="cp-code-list">'+(list||'<p>All Shopify codes are synchronized.</p>')+'</div>'+
+      (pages>1?'<div class="toolbar">'+btn('Previous codes','cp-code-page',{'data-delta':-1,disabled:d.page===0})+'Page '+(d.page+1)+' of '+pages+btn('Next codes','cp-code-page',{'data-delta':1,disabled:d.page>=pages-1})+'</div>':'')+generation+
+      (d.feedback?'<p role="status" class="callout">'+h(d.feedback)+'</p>':'')+errors+'</div>',
+      btn('Back to coupon','cp-detail',{'data-id':id})+btn('Refresh codes','cp-codes',{'data-id':id})+btn('Apply code changes','cp-code-apply',connected?{}:{disabled:true},'primary'));
+  }
+  H.action('cp-codes',el=>showCodes(el.dataset.id));
+  H.action('cp-code-filter',el=>{codeDraft.filter=el.dataset.filter;codeDraft.page=0;showCodes(codeDraft.id,false);});
+  H.action('cp-code-page',el=>{codeDraft.page=Math.max(0,codeDraft.page+Number(el.dataset.delta));showCodes(codeDraft.id,false);});
+  H.action('cp-code-toggle',el=>{if(el.checked)codeDraft.selected.add(el.dataset.code);else codeDraft.selected.delete(el.dataset.code);showCodes(codeDraft.id,false);});
+  H.action('cp-code-all',()=>{
+    const editable=pageCodes(codeDraft).filter(c=>!syncLocked(c));
+    const on=editable.some(c=>!codeDraft.selected.has(c.code));
+    editable.forEach(c=>on?codeDraft.selected.add(c.code):codeDraft.selected.delete(c.code));showCodes(codeDraft.id,false);
+  });
+  H.action('cp-code-apply',()=>{
+    if(!codeDraft||!H.connected?.('shopify')||!find(codeDraft.id))return;
+    let added=0,removed=0;
+    codeDraft.rows=codeDraft.rows.map(c=>{
+      const yes=codeDraft.selected.has(c.code);
+      if(yes===c.synced||syncLocked(c))return c;
+      if(yes)added++;else removed++;
+      return {...c,synced:yes,status:yes?'available':null};
+    });
+    H.set('coupon-codes-'+codeDraft.id,codeDraft.rows);
+    codeDraft.feedback=added+' imported · '+removed+' removed · '+(codeDraft.rows.length-added-removed)+' unchanged · 0 failed';showCodes(codeDraft.id,false);
+  });
+  H.action('cp-generate',()=>{
+    const row=find(codeDraft.id);if(!row||!H.connected?.('shopify')||row.id==='RWD-002'||row.usageLimit>1&&!row.fcCreated)return;
+    const raw=value('cp-quantity');if(!/^\d+$/.test(raw)||+raw<1||+raw>500)return msg('Choose between 1 and 500 codes.');
+    const generated=Array.from({length:+raw},()=>({code:'FC-'+crypto.randomUUID().slice(0,10).replace('-','').toUpperCase(),synced:true,status:'available',sample:true}));
+    const persisted=H.get('coupon-codes-'+row.id,codeDraft.rows);
+    H.set('coupon-codes-'+row.id,[...persisted,...generated]);codeDraft.rows=[...codeDraft.rows,...generated];generated.forEach(c=>codeDraft.selected.add(c.code));
+    codeDraft.feedback=generated.length+' local sample codes generated.';showCodes(row.id,false);
+  });
+
+  let workbookLoader, amazonDraft, promotionDraft, codeReport;
+  async function parseFile(file,parser){
+    if(!file||!file.size||file.size>5*1024*1024)throw Error('Choose a file between 1 byte and 5 MB.');
+    if(!window.HommioCouponWorkbook){
+      if(!workbookLoader) workbookLoader=new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.src=new URL('./coupon-workbook.js',document.baseURI).href;
+        script.onload=resolve;script.onerror=()=>{workbookLoader=null;reject(Error('Could not load the local workbook reader. Select the file to retry.'));};
+        document.head.appendChild(script);
+      });
+      await workbookLoader;
+    }
+    const fileBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Could not read the file.'));reader.readAsDataURL(file);});
+    return window.HommioCouponWorkbook[parser]({fileName:file.name,fileBase64});
+  }
+  const blankAmazon=()=>({accountId:H.get('coupon-last-account',H.amazonAccounts()[0]?.id||''),parsed:null,selected:new Map(),ack:false,visible:false});
+  const candidates=(r,id)=>H.amazonCatalog().filter(item=>item.accountId===id&&r.eligibleAsins.includes(item.asin));
+  const matched=(r,d)=>r.eligibleAsins.every(asin=>candidates(r,d.accountId).some(p=>p.asin===asin&&d.selected.get(r.rowNumber)?.has(p.id)));
+  const importable=d=>d.parsed?.rows.filter(r=>!r.errors.length)||[];
+  const ready=d=>Boolean(account(d.accountId)&&d.parsed&&importable(d).length&&importable(d).every(r=>matched(r,d))&&(!d.parsed.unmappedColumns.length||d.ack));
+  const transferKey='hommio.v11.amazon-coupon-review';
+  let proposedWorkbook;
+  H.action('cp-transfer',()=>{
+    if(!proposedWorkbook)return;
+    try{sessionStorage.setItem(transferKey,JSON.stringify(proposedWorkbook));}
+    catch{return msg('This browser cannot carry the file across channels. Switch to Amazon and select the same workbook.');}
+    proposedWorkbook=null;H.switchChannel('amazon');
+  });
+  function selectAccount(d,id){
+    d.accountId=id;d.selected.clear();
+    for(const r of d.parsed?.rows||[])d.selected.set(r.rowNumber,new Set(candidates(r,id).map(p=>p.id)));
+  }
+  function resumeAmazonReview(){
+    let parsed;
+    try{const raw=sessionStorage.getItem(transferKey);if(!raw)return;sessionStorage.removeItem(transferKey);parsed=JSON.parse(raw);}catch{return;}
+    if(!parsed?.rows?.length)return;
+    amazonDraft=blankAmazon();amazonDraft.parsed=parsed;selectAccount(amazonDraft,amazonDraft.accountId);
+    queueMicrotask(()=>{if(H.ctx.path===route)drawAmazon();});
+  }
+  function drawAmazon(){
+    if(channel()!=='amazon')return;
+    const d=amazonDraft,available=H.amazonAccounts();
+    const select='<select id="cp-account" data-change="cp-account"><option value="">Choose a selling account</option>'+available.map(a=>'<option value="'+h(a.id)+'" '+(d.accountId===a.id?'selected':'')+'>'+h(a.name+' · '+a.marketplace)+'</option>').join('')+'</select>';
+    let body=field('Selling Account / Marketplace',select)+mock('Example selling account and marketplace.')+
+      field('Amazon Coupon file','<input id="cp-amazon-file" type="file" accept=".xlsx" data-change="cp-workbook" '+(!d.accountId?'disabled':'')+'>');
+    if(d.parsed){
+      const p=d.parsed, bad=p.rows.length-importable(d).length;
+      body+='<div class="callout">'+h(p.fileName)+' · '+p.rows.length+' detected · '+bad+' with parsing issues</div>'+
+        p.rows.map(r=>{
+          const products=candidates(r,d.accountId),chosen=d.selected.get(r.rowNumber)||new Set();
+          const options=products.map(item=>tick('cp-'+r.rowNumber+'-'+item.id,item.asin+' · '+item.name,chosen.has(item.id),'data-change="cp-asin" data-row="'+r.rowNumber+'" data-id="'+h(item.id)+'"')).join('');
+          const missing=r.eligibleAsins.filter(asin=>!products.some(item=>item.asin===asin));
+          return '<section class="cp-review"><h3>Row '+r.rowNumber+' · '+h(r.title||'Untitled coupon')+'</h3><dl class="cp-facts">'+
+            [['Discount',r.benefitSummary],['Eligible ASINs',r.eligibleAsins.join(', ')],['Budget',r.couponBudget],['Period',[r.startAt?.slice(0,10),r.endAt?.slice(0,10)].filter(Boolean).join(' – ')],['Coupon type',r.couponType],['One per buyer',r.onePerCustomer==null?'—':r.onePerCustomer?'Yes':'No'],['Target buyers',r.targetedSegment],['Stacked promotions',r.stackingConfiguration]].map(([k,v])=>'<div><dt>'+h(k)+'</dt><dd>'+h(v??'—')+'</dd></div>').join('')+'</dl>'+
+            (r.errors.length?'<p class="res-error">Skipped · '+h(r.errors.join(' · '))+'</p>':'<fieldset><legend>Match Amazon Catalog Items</legend>'+options+(missing.length?'<p class="res-error">No catalog match on this selling account for '+h(missing.join(', '))+'.</p>'+H.link('Open product catalog','/brand/resources/products'):'')+'</fieldset>')+'</section>';
+        }).join('')+
+        (p.unmappedColumns.length?'<div class="callout">'+kv('Unmapped Amazon columns',p.unmappedColumns.join(', '))+tick('cp-ack','Import recognized fields and keep the unmapped column names',d.ack,'data-change="cp-gate"')+'</div>':'')+
+        tick('cp-visible','Show on FC',d.visible,'data-change="cp-gate"');
+    }else body+='<p class="muted">Upload the Seller Central Coupon workbook. The review includes each source row, matching catalog items and any unrecognized columns.</p>';
+    H.dialog('Import Amazon Coupon','<div class="res-form">'+body+errors+'</div>',btn('Cancel','cp-amazon-cancel')+(d.parsed?btn('Import valid coupons','cp-amazon-commit',{id:'cp-import-valid',disabled:!ready(d)},'primary'):''));
+  }
+  H.action('cp-amazon-start',()=>{if(!amazonDraft)amazonDraft=blankAmazon();drawAmazon();});
+  H.action('cp-amazon-cancel',()=>{amazonDraft=null;close();});
+  H.action('cp-account',el=>{selectAccount(amazonDraft,el.value);amazonDraft.ack=false;amazonDraft.visible=false;drawAmazon();});
+  H.action('cp-workbook',async el=>{
+    const d=amazonDraft;d.parsed=null;d.ack=false;d.selected.clear();element('cp-import-valid')?.setAttribute('disabled','');
+    if(!el.files[0])return;
+    try{
+      const parsed=await parseFile(el.files[0],'parseAmazonCouponWorkbook');
+      if(amazonDraft!==d||!el.isConnected||channel()!=='amazon')return;
+      d.parsed=parsed;
+      for(const row of parsed.rows)d.selected.set(row.rowNumber,new Set(candidates(row,d.accountId).map(p=>p.id)));
+      drawAmazon();
+    }catch(e){if(el.isConnected&&amazonDraft===d){drawAmazon();msg(e.message);}}
+  });
+  H.action('cp-asin',el=>{
+    const selected=amazonDraft.selected.get(+el.dataset.row);
+    if(el.checked)selected.add(el.dataset.id);else selected.delete(el.dataset.id);
+    element('cp-import-valid').disabled=!ready(amazonDraft);
+  });
+  H.action('cp-gate',()=>{amazonDraft.ack=check('cp-ack');amazonDraft.visible=check('cp-visible');element('cp-import-valid').disabled=!ready(amazonDraft);});
+  H.action('cp-amazon-commit',()=>{
+    const d=amazonDraft;if(channel()!=='amazon'||!d||!ready(d))return msg('Resolve every eligible ASIN and review all unrecognized columns.');
+    const list=alternate('Amazon');
+    for(const r of importable(d)){
+      const id='AMZ-'+d.accountId+'-'+d.parsed.sha256.slice(0,12)+'-'+r.rowNumber;
+      const row={id,name:r.title,source:'Amazon',enabled:true,status:'Available',accountId:d.accountId,
+        asins:r.eligibleAsins,productIds:[...d.selected.get(r.rowNumber)],starts:r.startAt.slice(0,10),expires:r.endAt.slice(0,10),
+        budget:r.couponBudget,benefitSummary:r.benefitSummary,couponType:r.couponType,onePerCustomer:r.onePerCustomer,
+        targetedSegment:r.targetedSegment,stackingConfiguration:r.stackingConfiguration,visible:d.visible,unmapped:d.parsed.unmappedColumns,
+        sourceFile:d.parsed.fileName,rowNumber:r.rowNumber,url:asinUrl(d.accountId,r.eligibleAsins[0]),mockFields:[]};
+      const index=list.findIndex(c=>c.id===id);
+      if(index<0)list.push(row);else list[index]=row;
+    }
+    H.set('coupon-library-Amazon',list);H.set('coupon-last-account',d.accountId);H.set('setup-rewards',true);
+    H.toast(importable(d).length+' imported · '+(d.parsed.rows.length-importable(d).length)+' invalid rows skipped.');amazonDraft=null;close();
+  });
+  H.action('cp-amazon-edit',el=>{
+    const r=find(el.dataset.id);if(!r||!r.asins)return;
+    const options=candidates({eligibleAsins:r.asins},r.accountId).map(p=>tick('cp-map-'+p.id,p.asin+' · '+p.name,r.productIds.includes(p.id),'data-map-product="'+h(p.id)+'"')).join('');
+    H.drawer('FC display & matching','<div class="res-form">'+kv('Coupon',r.name)+kv('Selling account',r.accountId)+options+tick('cp-edit-visible','Show on FC',r.visible)+errors+'</div>',
+      btn('Back to coupon','cp-detail',{'data-id':r.id})+btn('Save display settings','cp-amazon-save',{'data-id':r.id},'primary'));
+  });
+  H.action('cp-amazon-save',el=>{
+    const r=find(el.dataset.id);if(!r||channel()!=='amazon')return;
+    const selected=[...document.querySelectorAll('[data-map-product]:checked')].map(x=>x.dataset.mapProduct);
+    if(!r.asins.every(a=>H.amazonCatalog().some(p=>p.asin===a&&p.accountId===r.accountId&&selected.includes(p.id))))return msg('Match every eligible ASIN before saving.');
+    H.set('coupon-library-Amazon',alternate('Amazon').map(c=>c.id===r.id?{...r,productIds:selected,visible:check('cp-edit-visible')}:c));H.close();H.render();showDetail(r.id);
+  });
+
+  // Amazon promotions can reuse a shared code or consume one code per claim.
+  // The recorded pool is kept separate from the cashier's coupon workbook.
+  function savePromo(p){const list=promotions(),index=list.findIndex(r=>r.id===p.id);if(index===-1)list.push(p);else list[index]=p;H.set('coupon-promotions',list);}
+  function showPromotions(){
+    const amazon=channel()==='amazon',list=promotions();
+    const rows=list.map(p=>'<button class="res-choice" aria-label="Open '+h(p.name)+'" data-do="cp-promo" data-id="'+h(p.id)+'"><strong>'+h(p.name)+' '+(p.sample?mock('Sample store promotion.'):'')+'</strong><span>'+h(p.benefitSummary)+' · '+(p.visible?'Shown':'Hidden')+'</span></button>').join('');
+    H.drawer('Store promotions','<div class="res-form">'+rows+(amazon?original('Open Reorder discounts','/reorder/discounts'):'')+'</div>',btn('Close','cp-close')+btn(amazon?'Record Amazon promotion':'Add store promotion','cp-promo-new',{},'primary'));
+  }
+  H.action('cp-promotions',showPromotions);
+  const modeLabels={none:'None',group:'Shared group code',single_use:'Single-use codes'};
+  const options=(pairs,v)=>pairs.map(([key,label])=>'<option value="'+h(key)+'" '+(key===v?'selected':'')+'>'+h(label)+'</option>').join('');
+  function editPromotion(){
+    const d=promotionDraft,amazon=channel()==='amazon';
+    const scope=amazon?field('Selling Account / Marketplace','<select id="cp-pro-account" data-change="cp-pro-switch">'+options(H.amazonAccounts().map(a=>[a.id,a.name+' · '+a.marketplace]),d.accountId)+'</select>')+
+      field('Amazon Catalog Item','<select id="cp-pro-product"><option value="">Choose catalog item</option>'+options(H.amazonCatalog().filter(p=>p.accountId===d.accountId).map(p=>[p.id,p.name+' · '+p.asin]),d.productIds[0])+'</select>'):'';
+    const codeMode=amazon?field('Claim code mode','<select id="cp-mode" data-change="cp-pro-switch">'+options(Object.entries(modeLabels),d.mode)+'</select>'):'';
+    const group=d.mode==='group'?field('Group claim code',input('cp-group',d.group)):'';
+    const pool=d.mode==='single_use'?field('Import single-use code file','<input id="cp-new-codes" type="file" accept=".txt,.csv,.xlsx" data-change="cp-new-pool">')+(d.newReport?'<p role="status" class="callout">'+reportLabel(d.newReport)+'</p>':''):'';
+    H.drawer(d.id?'Edit promotion':'Record promotion','<div class="res-form">'+scope+field('Promotion title',input('cp-title',d.name))+
+      field('Buyer purchases / qualifying condition',input('cp-qual',d.qualifyingCondition))+field('Buyer gets / benefit',input('cp-benefit',d.benefitSummary))+
+      field('Benefit type','<select id="cp-kind">'+options([['other','Other'],['percentage_off','Percentage off'],['money_off','Money off'],['free_shipping','Free shipping']],d.benefitKind||'other')+'</select>')+
+      field('Start',input('cp-from',d.starts?.length===10?d.starts+'T00:00':d.starts,'datetime-local'))+field('End',input('cp-until',d.expires?.length===10?d.expires+'T23:59':d.expires,'datetime-local'))+
+      (amazon?'':field('Promotion destination URL',input('cp-pro-url',d.url,'url')))+codeMode+group+pool+tick('cp-pro-visible','Show on FC',d.visible)+errors+'</div>',
+      btn('Cancel','cp-promotions')+btn('Save promotion','cp-pro-save',{},'primary'));
+  }
+  function keepForm(){
+    const d=promotionDraft;
+    Object.assign(d,{name:value('cp-title'),qualifyingCondition:value('cp-qual'),benefitSummary:value('cp-benefit'),benefitKind:value('cp-kind'),
+      starts:value('cp-from'),expires:value('cp-until'),visible:check('cp-pro-visible')});
+    if(element('cp-pro-account')){const id=value('cp-pro-account');d.productIds=id===d.accountId?[value('cp-pro-product')].filter(Boolean):[];d.accountId=id;}
+    if(element('cp-pro-url'))d.url=value('cp-pro-url');
+    if(element('cp-group'))d.group=value('cp-group').toUpperCase();
+    if(element('cp-mode'))d.mode=value('cp-mode');
+  }
+  H.action('cp-pro-switch',()=>{keepForm();editPromotion();});
+  H.action('cp-promo-new',()=>{promotionDraft={accountId:H.amazonAccounts()[0]?.id||'',productIds:[],name:'',starts:'',expires:'',mode:'none',codes:[],visible:false};editPromotion();});
+  H.action('cp-pro-edit',el=>{const p=promotions().find(r=>r.id===el.dataset.id);if(p){promotionDraft=structuredClone(p);editPromotion();}});
+  function partition(parsed,existing){
+    const seen=new Set(existing.map(c=>c.code));
+    return {...parsed,accepted:parsed.accepted.filter(code=>!seen.has(code)),duplicates:[...parsed.duplicates,...parsed.accepted.filter(code=>seen.has(code)).map(value=>({rowNumber:null,value}))]};
+  }
+  function reportLabel(r){return r.accepted.length+' accepted · '+r.duplicates.length+' duplicate · '+r.rejected.length+' rejected';}
+  H.action('cp-new-pool',async el=>{
+    if(!el.files[0])return;
+    const draft=promotionDraft;
+    try{const parsed=await parseFile(el.files[0],'parseSingleUseClaimCodeFile');if(!el.isConnected||draft!==promotionDraft)return;keepForm();draft.newReport=partition(parsed,draft.codes);editPromotion();}
+    catch(e){if(el.isConnected)msg(e.message);}
+  });
+  H.action('cp-pro-save',()=>{
+    const d=promotionDraft;keepForm();
+    if(!d.name||!d.qualifyingCondition||!d.benefitSummary)return msg('Enter a promotion title, qualifying condition and benefit.');
+    if(!d.starts||!d.expires||d.expires<=d.starts)return msg('End must follow start.');
+    const amazon=channel()==='amazon';
+    if(amazon){
+      const p=H.amazonCatalog().find(x=>x.id===d.productIds[0]&&x.accountId===d.accountId);
+      if(!p)return msg('Select a catalog item on this selling account.');
+      d.url=asinUrl(d.accountId,p.asin);
+      if(d.mode==='group'&&!/^[A-Z0-9_-]{4,64}$/.test(d.group||''))return msg('Enter a 4–64 character group claim code.');
+      if(d.mode==='single_use'&&d.visible&&!(d.codes.some(c=>c.status==='available')||d.newReport?.accepted.length))return msg('Import available single-use codes before showing this promotion.');
+    }else{try{if(!['http:','https:'].includes(new URL(d.url).protocol))throw Error();}catch{return msg('Enter a valid promotion URL.');}}
+    const {newReport,...saved}=d;
+    if(d.mode==='single_use'&&newReport){saved.codes=[...d.codes,...newReport.accepted.map(code=>({code,status:'available'}))];saved.lastReport=newReport;}
+    Object.assign(saved,{id:d.id||'PROMO-'+crypto.randomUUID().slice(0,8),source:amazon?'Amazon':'Store promotion',enabled:d.visible});
+    savePromo(saved);promotionDraft=null;H.toast('Promotion saved.');showPromotion(saved.id);
+  });
+  function showPromotion(id){
+    const p=promotions().find(r=>r.id===id);if(!p)return showPromotions();
+    const inventory=p.codes||[], ar=channel()==='amazon';
+    const stats=p.mode==='single_use'?'<section class="cp-review"><h3>Code inventory</h3><dl class="cp-facts">'+
+      [['Imported',inventory.length],['Available',inventory.filter(c=>c.status==='available').length],['Claimed',inventory.filter(c=>c.status==='claimed').length],['Shown',p.shown||0],['Copied',p.copied||0],['Redeemed',inventory.filter(c=>c.status==='redeemed').length]].map(([k,v])=>'<div><dt>'+h(k)+'</dt><dd>'+h(v)+'</dd></div>').join('')+'</dl>'+
+      '<details '+(p.lastReport?'open':'')+'><summary>View imported codes</summary><div class="cp-code-list">'+inventory.map(c=>'<div class="cp-code-row"><code>'+h(c.code)+'</code>'+H.badge(c.status)+'</div>').join('')+'</div></details>'+
+      field('Import more single-use codes','<input type="file" accept=".xlsx,.csv,.txt" data-change="cp-replenish" data-id="'+h(id)+'">')+
+      (p.lastReport?'<p role="status">'+reportLabel(p.lastReport)+'</p>'+((p.lastReport.duplicates.length||p.lastReport.rejected.length)?btn('Download duplicate / rejected rows','cp-report',{'data-id':id}):''):'')+'</section>':'';
+    H.drawer(p.name,'<div class="res-form">'+(p.sample?mock('Sample sales promotion and existing pool totals.'):'')+kv('Benefit',p.benefitSummary)+
+      kv('Qualifying condition',p.qualifyingCondition)+kv('Validity',p.starts+' – '+p.expires)+kv('FC display',p.visible?'Shown':'Hidden')+
+      (ar?kv('Selling account',p.accountId)+kv('Catalog items',H.amazonCatalog().filter(item=>p.productIds.includes(item.id)).map(item=>item.name+' · '+item.asin).join(', '))+kv('Claim code mode',modeLabels[p.mode]):'')+
+      (p.mode==='group'?kv('Group code',p.group):'')+stats+errors+'</div>',
+      btn('Back to promotions','cp-promotions')+btn('Edit promotion','cp-pro-edit',{'data-id':id})+btn('Close','cp-close'));
+  }
+  H.action('cp-promo',el=>showPromotion(el.dataset.id));
+  H.action('cp-replenish',async el=>{
+    if(!el.files[0])return;
+    const p=promotions().find(x=>x.id===el.dataset.id);
+    if(!p||p.mode!=='single_use')return;
+    try{
+      const parsed=await parseFile(el.files[0],'parseSingleUseClaimCodeFile');
+      if(!el.isConnected||channel()!=='amazon')return;
+      codeReport={id:p.id,parsed};
+      const r=partition(parsed,p.codes);
+      H.dialog('Review single-use codes','<div class="res-form">'+kv('Promotion',p.name)+kv('File',parsed.fileName)+'<p>'+reportLabel(r)+'</p></div>',
+        btn('Back to promotion','cp-promo',{'data-id':p.id})+btn('Confirm code import','cp-code-commit',{},'primary'));
+    }catch(e){if(el.isConnected)msg(e.message);}
+  });
+  H.action('cp-code-commit',()=>{
+    if(!codeReport||channel()!=='amazon')return;
+    const p=promotions().find(x=>x.id===codeReport.id);
+    if(!p||p.mode!=='single_use')return;
+    const report=partition(codeReport.parsed,p.codes);
+    savePromo({...p,codes:[...p.codes,...report.accepted.map(code=>({code,status:'available'}))],lastReport:report});
+    codeReport=null;showPromotion(p.id);
+  });
+  H.action('cp-report',el=>{
+    const report=promotions().find(x=>x.id===el.dataset.id)?.lastReport;if(!report)return;
+    const lines=[['Issue','Row','Code','Reason'],...report.duplicates.map(d=>['Duplicate',d.rowNumber||'Previously imported',d.value,'Duplicate code']),...report.rejected.map(d=>['Rejected',d.rowNumber,d.value,d.reason])];
+    const csv=lines.map(line=>line.map(cell=>{const text=String(cell);return '"'+(/^[=+@-]/.test(text)?"'":'')+text.replaceAll('"','""')+'"';}).join(',')).join('\r\n');
+    const href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    const link=document.createElement('a');link.href=href;link.download='claim-code-import-issues.csv';link.click();setTimeout(()=>URL.revokeObjectURL(href),1000);
+  });
+})();

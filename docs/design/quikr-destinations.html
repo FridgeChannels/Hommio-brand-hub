@@ -1,0 +1,194 @@
+<section id="quikr-destinations" aria-label="Quikr destination settings preview" lang="en">
+  <div class="q-crumb"><strong>MOSH</strong><span>/</span>Resources<span>/</span>Quikr<span class="q-context">DTC · Sample workspace</span></div>
+  <header class="q-head"><h2>Quikr</h2><p>Review the keywords and destinations customers use to find help.</p></header>
+  <div class="q-columns" aria-hidden="true"><span>Capability</span><span>Keywords</span><span>Destination link</span></div>
+  <div class="q-list"></div>
+  <div class="q-live" role="status" aria-live="polite"></div>
+</section>
+<style>
+  #quikr-destinations {
+    --q-paper: light-dark(#fffefa,#21231f); --q-ink: light-dark(#292c29,#f3f1e9);
+    --q-sub: light-dark(#62655c,#c5c6b9); --q-line: light-dark(#e4e2d8,#43463d);
+    --q-wash: light-dark(#f5f5ef,#2a2d26); --q-accent: light-dark(#345e50,#a9d7b8);
+    --q-grid: minmax(90px,.85fr) minmax(90px,1.05fr) minmax(135px,1.55fr) auto;
+    color:var(--q-ink); background:var(--q-paper); font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    container-type:inline-size; padding:0 clamp(12px,2vw,25px) 12px; color-scheme:light dark;
+  }
+  #quikr-destinations * {box-sizing:border-box}
+  #quikr-destinations [hidden] {display:none}
+  #quikr-destinations .q-crumb {display:flex;align-items:center;flex-wrap:wrap;gap:9px;font-size:12px;color:var(--q-sub);padding:14px 0;border-bottom:1px solid var(--q-line)}
+  #quikr-destinations .q-crumb strong {color:var(--q-ink);letter-spacing:.05em}
+  #quikr-destinations .q-context {margin-left:auto}
+  #quikr-destinations .q-head {padding:21px 0 20px}
+  #quikr-destinations h2 {font-size:28px;letter-spacing:-.035em;line-height:1.15;margin:0}
+  #quikr-destinations p {margin:5px 0 0;color:var(--q-sub)}
+  #quikr-destinations .q-columns,#quikr-destinations .q-line {display:grid;grid-template-columns:var(--q-grid);column-gap:12px;align-items:start}
+  #quikr-destinations .q-columns {padding:8px 0;color:var(--q-sub);font-size:12px;border-block:1px solid var(--q-line)}
+  #quikr-destinations .q-columns::after {content:"Edit";visibility:hidden;padding:0 7px}
+  #quikr-destinations .q-row {border-bottom:1px solid var(--q-line);padding:15px 0}
+  #quikr-destinations .q-repeat {margin-top:11px}
+  #quikr-destinations h3 {font-size:14px;line-height:1.45;margin:0;font-weight:620}
+  #quikr-destinations .q-target {min-width:0;overflow-wrap:anywhere}
+  #quikr-destinations .q-label,#quikr-destinations .q-source {display:block;font-size:12px;color:var(--q-sub)}
+  #quikr-destinations .q-url {color:var(--q-accent);font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+  #quikr-destinations .q-edit,#quikr-destinations .q-actions button {font:inherit;font-size:13px;border:1px solid var(--q-line);border-radius:6px;color:var(--q-ink);background:var(--q-paper);padding:5px 9px;cursor:pointer}
+  #quikr-destinations .q-edit {margin-top:-2px}
+  #quikr-destinations .q-form {padding:13px;margin-top:12px;background:var(--q-wash);border-radius:7px}
+  #quikr-destinations fieldset {border:0;margin:0 0 12px;padding:0;min-width:0}
+  #quikr-destinations legend {font-weight:600;padding:0;margin:0 0 6px}
+  #quikr-destinations .q-fields {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:10px}
+  #quikr-destinations label {color:var(--q-sub);font-size:12px}
+  #quikr-destinations input {display:block;width:100%;margin:4px 0;color:var(--q-ink);background:var(--q-paper);border:1px solid var(--q-line);border-radius:5px;padding:7px 9px;font:inherit;font-size:14px}
+  #quikr-destinations .q-restore {border:0;background:none;color:var(--q-accent);font:inherit;font-size:12px;padding:5px 0;cursor:pointer}
+  #quikr-destinations .q-actions {display:flex;justify-content:flex-end;gap:8px}
+  #quikr-destinations .q-actions button[type=submit] {background:var(--q-ink);color:var(--q-paper);border-color:var(--q-ink)}
+  #quikr-destinations .q-live {color:var(--q-sub);font-size:12px;margin:6px 0 0}
+  @container (max-width:560px) {
+    #quikr-destinations .q-columns {display:none}
+    #quikr-destinations .q-line {grid-template-columns:minmax(0,1fr) auto;row-gap:4px}
+    #quikr-destinations .q-line h3 {grid-column:1;grid-row:1}
+    #quikr-destinations .q-terms,#quikr-destinations .q-target {grid-column:1}
+    #quikr-destinations .q-edit {grid-column:2;grid-row:1 / span 2;min-height:42px}
+    #quikr-destinations .q-terms::before {content:"Keywords · ";color:var(--q-sub);font-size:12px}
+    #quikr-destinations .q-terms:empty::before {content:""}
+    #quikr-destinations .q-fields {grid-template-columns:1fr}
+    #quikr-destinations .q-context {margin-left:0}
+    #quikr-destinations input {font-size:16px}
+  }
+</style>
+<script>
+(() => {
+  const root = document.getElementById('quikr-destinations');
+  const list = root.querySelector('.q-list');
+  const status = root.querySelector('.q-live');
+  const groups = [
+    { name:'Find products', targets:[['pbc','Peanut Butter Cup','peanut butter, peanut butter cup','https://moshlife.com/products/peanut-butter-cup','web']] },
+    { name:'Find offers', targets:[
+      ['wallet','My coupons','my coupons, wallet','/me','internal'],
+      ['earn','Available offers','earn, unlock offers','/me?tab=earn','internal']
+    ] },
+    { name:'Manage subscription', targets:[['subscription','','cancel, skip delivery','https://moshlife.com/account','web']] },
+    { name:'Track an order', targets:[['tracking','','track, where is my order','https://moshlife.com/pages/order-tracking','web']] },
+    { name:'Order support', targets:[['support','','refund, arrived damaged','mailto:hi@moshlife.com','email']] }
+  ];
+  function readState(snapshot) {
+    return snapshot?.privateContent?.destinations || {};
+  }
+  let saved = readState(window.openai?.widgetState);
+  let active = '';
+  function element(tag, className, value) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (value) node.textContent = value;
+    return node;
+  }
+  function button(label, className, action) {
+    const control = element('button',className,label);
+    control.type = 'button';
+    control.addEventListener('click',action);
+    return control;
+  }
+  function field(caption, value, parent) {
+    const label = element('label','',caption);
+    const input = element('input');
+    input.required = true;
+    input.maxLength = 512;
+    input.value = value;
+    label.append(input);
+    parent.append(label);
+    return input;
+  }
+  function validDestination(value, kind) {
+    if (kind === 'email') return /^mailto:[^\s@?]+@[^\s@?]+\.[^\s@?]+$/i.test(value);
+    if (kind === 'internal' && /^\/(?!\/)[^\s\\]*$/.test(value)) return true;
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' || url.protocol === 'http:';
+    } catch { return false; }
+  }
+  function render(focusName) {
+    list.replaceChildren();
+    for (const group of groups) {
+      const row = element('section','q-row');
+      list.append(row);
+      group.targets.forEach(([id, detail, words, url], index) => {
+        const entry = saved[id] || {};
+        const line = element('div','q-line' + (index ? ' q-repeat' : ''));
+        const heading = element(index ? 'span' : 'h3','',index ? '' : group.name);
+        const terms = element('span','q-terms',entry.words || words);
+        const target = element('div','q-target');
+        if (detail) target.append(element('span','q-label',detail));
+        const actual = entry.url || url;
+        target.append(element('span','q-url',actual.replace(/^https?:\/\//,'')));
+        target.append(element('span','q-source',entry.url ? 'Brand override' : 'Hommio default'));
+        line.append(heading,terms,target);
+        if (index === 0) {
+          const edit = button('Edit','q-edit',() => {
+            active = group.name;
+            status.textContent = '';
+            render(group.name);
+          });
+          edit.setAttribute('aria-label','Edit ' + group.name);
+          edit.setAttribute('aria-expanded',String(active === group.name));
+          if (active === group.name) edit.hidden = true;
+          line.append(edit);
+        }
+        row.append(line);
+      });
+      if (active === group.name) row.append(editor(group));
+      if (focusName === group.name) (row.querySelector('input') || row.querySelector('.q-edit')).focus();
+    }
+  }
+  function editor(group) {
+    const form = element('form','q-form');
+    const draft = [];
+    for (const [id, detail, words, url, kind] of group.targets) {
+      const entry = saved[id] || {};
+      const block = element('fieldset');
+      if (detail) block.append(element('legend','',detail));
+      const fields = element('div','q-fields');
+      const keywords = field('Keywords',entry.words || words,fields);
+      const destination = field('Destination link',entry.url || url,fields);
+      destination.addEventListener('input',() => destination.setCustomValidity(''));
+      block.append(fields);
+      if (entry.url) block.append(button('Use Hommio default','q-restore',() => {
+        destination.value = url;
+        destination.setCustomValidity('');
+        destination.focus();
+      }));
+      draft.push({id,words,url,kind,keywords,destination});
+      form.append(block);
+    }
+    const actions = element('div','q-actions');
+    const save = element('button','','Save');
+    save.type = 'submit';
+    actions.append(button('Cancel','',() => { active = ''; render(group.name); }),save);
+    form.append(actions);
+    form.addEventListener('submit',event => {
+      event.preventDefault();
+      const next = {...saved};
+      for (const item of draft) {
+        const url = item.destination.value.trim();
+        if (!validDestination(url,item.kind)) {
+          item.destination.setCustomValidity(item.kind === 'email' ? 'Use mailto: followed by the support email.' : 'Enter a valid destination link.');
+          item.destination.reportValidity(); return;
+        }
+        if (!item.keywords.value.trim()) { item.keywords.focus(); return; }
+        next[item.id] = {words:item.keywords.value.trim(),url:url === item.url ? '' : url};
+      }
+      saved = next;
+      window.openai?.setWidgetState?.({privateContent:{destinations:saved}})?.catch(() => {});
+      active = ''; render(group.name);
+      status.textContent = group.name + ' saved in this preview.';
+    });
+    return form;
+  }
+  render();
+  window.addEventListener('openai:set_globals',event => {
+    if (event.detail?.globals && 'widgetState' in event.detail.globals) {
+      saved = readState(event.detail.globals.widgetState);
+      if (!active) render();
+    }
+  });
+})();
+</script>

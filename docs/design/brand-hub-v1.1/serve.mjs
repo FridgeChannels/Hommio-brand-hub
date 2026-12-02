@@ -1,0 +1,69 @@
+// Serve only the public design assets, with the V1.1 paths available on refresh.
+import 'tsx/esm';
+import http from 'node:http';
+import {serveQuikrDiscovery} from './quikr-discovery.mjs';
+const { serveProteinSeries } = await import('./protein-series.mjs');
+const { handleAuthLogin } = await import('../../../src/api/auth/handlers.ts');
+const { primeSessionVerification } = await import('../../../src/lib/auth/getCurrentCustomer.ts');
+const { serveStatic } = await import('../../../src/api/serve-static.ts');
+import { readFile } from 'node:fs/promises';
+
+const assets = new Map([
+  ['quikr-destinations.js','text/javascript'],
+  ['protein-series.css','text/css'],['hub.js','text/javascript'],['resources.js','text/javascript'],['magnets.js','text/javascript'],['order-record.js','text/javascript'],
+  ['insights.js','text/javascript'],['dashboard.js','text/javascript'],['hub.css','text/css'],
+  ['resources.css','text/css'],['magnets.css','text/css'],['insights.css','text/css'],
+  ['hommio.png','image/png'],['fieldwork-cards.webp','image/webp'],['shopify-logo.png','image/png'],
+  ['identity-colors.js','text/javascript'],['identity-colors.css','text/css'],['palette/color-tools.js','text/javascript'],
+  ['consumer-preview.js','text/javascript'],
+  ['resource-operations.js','text/javascript'],['coupon-parity.js','text/javascript'],['coupon-parity.css','text/css'],
+  ['points.js','text/javascript'],['points.css','text/css'],
+  ['coupon-workbook.js','text/javascript'],['metric-library.js','text/javascript'],['setup-rules.js','text/javascript'],
+  ['operations.js','text/javascript'],['operations.css','text/css'],['segments.js','text/javascript']
+]);
+const port = Number(process.argv[2] || 4178);
+const server = http.createServer(async (request,response) => {
+  const url = new URL(request.url || '/', 'http://localhost');
+  const {pathname} = url;
+  if (pathname === '/api/auth/login' && request.method === 'POST') {
+    const localOrigins = ['http://localhost:'+port, 'http://127.0.0.1:'+port];
+    if (!localOrigins.includes(request.headers.origin)) {
+      response.writeHead(403).end();
+      return;
+    }
+    response.setHeader('Cache-Control','private, no-store');
+    await handleAuthLogin(request,response);
+    return;
+  }
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    response.writeHead(405,{Allow:'GET, HEAD'}).end();
+    return;
+  }
+  if (pathname === '/brand/protein-bars') {
+    await serveProteinSeries(request,response,url);
+    return;
+  }
+  if (pathname === '/api/preview/quikr-destinations' && request.method === 'GET') {
+    await serveQuikrDiscovery(request,response,url);
+    return;
+  }
+  if (pathname === '/login' || /^\/dashboard-assets\/login-[A-Z0-9]+\.js$/.test(pathname) ||
+      pathname === '/styles/styles.css' || pathname === '/assets/hommio-logo.png') {
+    if (!await serveStatic(pathname,response)) response.writeHead(404).end();
+    return;
+  }
+  const filename = pathname.slice(1);
+  if(pathname==='/' || pathname==='/index.html' || pathname.startsWith('/brand/')){
+    const html=(await readFile(new URL('index.html',import.meta.url),'utf8')).replace('<head>', '<head>\n  <base href="/">');
+    response.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}).end(html);
+    return;
+  }
+  const type=assets.get(filename);
+  if(!type){response.writeHead(404).end();return;}
+  try{
+    const data=await readFile(new URL(filename,import.meta.url));
+    response.writeHead(200,{'Content-Type':type,'Cache-Control':'no-cache'}).end(data);
+  }catch{response.writeHead(404).end();}
+});
+void primeSessionVerification();
+server.listen(port,'127.0.0.1',()=>console.log('Brand Hub V1.1 preview at http://127.0.0.1:'+server.address().port+'/brand/dashboard'));

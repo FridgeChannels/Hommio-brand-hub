@@ -72,7 +72,7 @@ function BrandCampaignsPage({ channel = "dtc", review = false, onOpenEditor }) {
       <div className="cfg-page brand-inserts-page">
         <CfgSection
           title={review ? "Preview & Publish" : "Campaign"}
-          desc={review ? `Review ${channelLabel} audiences, delivery windows and content before publishing from the editor. Consumer simulation and version history are unavailable in this release.` : `${channelLabel} campaigns. A card sees this content when it matches the audience and the window.`}
+          desc={review ? `Review ${channelLabel} audiences, delivery windows and content before publishing from the editor.` : `${channelLabel} campaigns. A card sees this content when it matches the audience and the window.`}
           action={(
             <button type="button" className="btn accent" onClick={() => onOpenEditor?.()}>
               {review ? "Open publish editor" : "New campaign"}

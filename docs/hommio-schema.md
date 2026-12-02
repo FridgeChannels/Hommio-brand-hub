@@ -209,7 +209,7 @@ Batches 首次解析品牌时，从已验证用户对应的 `customer` 嵌入订
 
 ### hommio_box
 
-一个订单下的一个箱子。`box_code` 是给人看的箱子编号。箱规可以和同订单的其他箱子不同。
+每行对应订单里的一箱，也是品牌逐箱配置的一个 batch。`box_code` 是给人看的箱号，默认内容通过 `hommio_content_block.owner_id = hommio_box.id` 和 `owner_type = default` 关联。箱规可以和同订单的其他箱子不同。
 
 | 字段 | 类型 | 必填 | 用法 |
 | --- | --- | --- | --- |
@@ -506,6 +506,8 @@ Amazon 券上的 ASIN。一张券可以有多个。Shopify 和 Toki 不写。
 
 圈人用 `hommio_audience_rule`，`owner_type = survey`，和 Campaign 读同一份维度库。
 
+4178 原型的问卷启停保存在当前渠道的浏览器资源 `resource-surveys`。配置保留原问卷 ID，以 `status` 记录 Draft、采用排期的 Active 或手动 Paused，结合 `startsAt`、`endsAt` 得到列表生效状态。原型从独立的 `survey-response-history-<问卷 ID>` 读取样例答卷汇总（`at`、`cards`、`questions`），内置 SUR-001 样例为 64 张卡。编辑权限检查该 ID 是否有历史答卷，本期展示再看汇总对应时间。副本使用新 ID。此结构只用于原型，本轮无数据库迁移。
+
 同一张卡不是永远只能填一次。品牌在问卷上设定 `repeat_days`：这么多天内这张卡只能交一次，过了天数且问卷仍在进行中可以再交。`repeat_days` 为 0 时一张卡只交一次。`20261201260000_hommio_feature_fields.sql` 已把 `repeat_days`、题目 `options`、一次提交的 `submission_id` 应用到 fridgechannel。
 
 ### hommio_survey
@@ -737,3 +739,26 @@ Shopify 已绑定且 Toki 已接上时，某一档可以有自己的每次得分
 会员不建等级表。前提是品牌的 Shopify 已绑定，并且持卡人在该卡连接了自己的 Shopify 账号，品牌也已接 Toki。当前等级再写成 `hommio_dimension_value` 的 `membership_tier`。某一档自己的分值在 `hommio_action_tier_reward`。查询字段到来之前不写向 Toki 取等级的实现。对接见 `docs/membership-consumer.md`。
 
 品牌的 Logo、颜色、字体、官网仍在 `magnet_brand_param`。Campaign 的首屏、推荐商品和优惠不写进那张表。
+
+### DATA01 · Trailform 蛋白棒系列
+
+预览账号的两渠道系列写入原业务表。商品用 `hommio_product.external_id` 的 TFPB- 系列编号，价格录为美元。Amazon 行是预览目录中待上架的本地货号，ASIN 为空。订单使用数据库序列和独立的 `order_no`，`order_item` 记录磁卡购买数量和金额；沿订单渠道、箱、卡外键追到 SN。活动、批次受众和内容块写入已有活动表；券保留为草稿；问卷带起止日与单选题，不制造消费者答卷。新建数据不产生支付或第三方同步。
+
+4178 的蛋白棒系列按会话中的用户和所选渠道读取，页面展示已存的商品、订单、箱卡、活动、券及问卷题目。商品、订单及券按 TFPB- 编号归集，活动和问卷按 Trailform · 标题前缀归集。共用账号已有的其他记录保留。数据脚本及只读核对分别见 `supabase/scripts/seed_trailform_preview.sql`、`supabase/scripts/verify_trailform_preview.sql`。
+
+
+## D22 · 4178 体验当前配置（2026-12-02）
+
+以下是原型浏览器存储结构，不新增数据库表。`mx.batch.<batchId>` 使用 `published: boolean`、`values` 和 `updated`；`mx.batchdraft.<batchId>` 独立保存待发布字段。发布替换当前 values，设置 published=true，不累计历史记录。旧记录读取时从 v>0 推导 published，剔除 v/history；下次保存写入新结构。
+
+`mx.campaigns` 及 `mx.draft.<campaignId>` 沿用活动 status、受众、排期和 overrides，读取和保存均剔除旧 v/history。Setup Status 根据 Scheduled/Active/Paused 判断存在已发布活动。渠道沿用当前 Hub 存储隔离。D22 不迁移旧 Reorder 的发布表。
+
+## Points V2 · 4178 浏览器存储（2026-12-02）
+
+Points 在 DTC 原型中原子保存 `points-settings`。动作继续保存到该记录的 `resource-points`，新增可空的 `maxCompletionsPerDay`。旧 `limit` 仍是每日得分上限，`action-caps` 继续保存每卡上限和会员等级覆盖。`points-mode` 复用现有 Hommio／Loyalty 值。旧分项键仍可读。
+
+`survey-earning` 保存 `scope`、`surveyIds` 和按 Survey ID 保存的 `overrides`。首次读取时从旧 Survey 行的独立 `points` 建立覆盖。Points 读取问卷是否启用、提交间隔和旧 `maxPoints`，Survey 内容保存继续保留旧字段。
+
+`coupon-unlocks` 保存以 Coupon ID 唯一的 `couponId`、`requiredPoints` 和 `enabled`。首次读取保留旧 `points`、全员积分条件或数字门槛说明，并读取先前的 `points-reward` 引用。与优惠券清单按 ID 关联。库存、有效期、券可领取状态和码池留在既有资源记录中。Coupons 读取 Points 门槛和启停状态。
+
+这些是原型浏览器字段。生产 `hommio_action`、`hommio_survey`、`hommio_coupon_unlock` 和积分账本仍按上文定义。

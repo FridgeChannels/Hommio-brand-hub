@@ -28,7 +28,7 @@
 | 04 Analytics | Data Output | Overview、Conversion、Quikr、Utility、Belonging、Rewards、Business |
 | 05 Settings | System Setup | Brand Identity、Integrations。账号、授权、连接状态和 Tracking 在设置内 |
 
-Amazon 资源使用 Amazon 商品和券，积分和会员配置仅在 DTC 提供。Analytics 的 Rewards 指标属于 DTC。Preview & Publish 提供当前受众、时间、内容和发布编辑器。消费者模拟和历史版本另行交付。
+Amazon 资源使用 Amazon 商品和券，积分和会员配置仅在 DTC 提供。Analytics 的 Rewards 指标属于 DTC。Preview & Publish 提供当前受众、时间、内容和发布编辑器。消费者模拟另行交付。体验配置不做历史版本管理（D22）。
 
 全局 Setup Status 在侧栏列出当前渠道的配置任务、状态、影响和入口。检查来源和验收步骤见 `docs/this-version.md` 和 `docs/development-list.md` 的 S06。
 
