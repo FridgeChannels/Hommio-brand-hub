@@ -1,12 +1,13 @@
+import { readDashboard } from "../lib/page-data.js";
 // ============================================================
 // FC Brand Dashboard — brand configuration (API + Shopify Admin)
 // ============================================================
 const { useState: useStateBC, useEffect: useEffectBC, useCallback: useCallbackBC, useRef: useRefBC } = React;
 
 const API = {
-  async getConfig(customerId) {
-    const q = customerId ? `?customerId=${customerId}` : "";
-    const res = await fetch(`/api/brand-config${q}`);
+  async getConfig(customerId, integrationsOnly = false) {
+    const q = integrationsOnly ? "?view=integrations" : customerId ? `?customerId=${customerId}` : "";
+    const res = await readDashboard(`/api/brand-config${q}`);
     if (!res.ok) throw new Error((await res.json()).error || "Failed to load");
     return res.json();
   },
@@ -1693,7 +1694,7 @@ function BrandConfigPage({ section = "shopify", readOnly = false, onSkip = null,
     setLoading(true);
     setError(null);
     try {
-      const data = await API.getConfig();
+      const data = await API.getConfig(undefined, section === "shopify" || section === "klaviyo");
       const local = apiToLocal(data);
       setConfig(local);
       setShopifySavedBaseline(serializeShopifyForCompare(local.shopify));
@@ -1703,7 +1704,7 @@ function BrandConfigPage({ section = "shopify", readOnly = false, onSkip = null,
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [section]);
 
   useEffectBC(() => { loadConfig(); }, [loadConfig]);
 
@@ -2533,4 +2534,5 @@ function BrandConfigPage({ section = "shopify", readOnly = false, onSkip = null,
   );
 }
 
+window.ConfirmModal = ConfirmModal;
 window.BrandConfigPage = BrandConfigPage;

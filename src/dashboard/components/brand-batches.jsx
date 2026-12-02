@@ -1,7 +1,8 @@
+import { readDashboard } from "../lib/page-data.js";
 // Boxes for the logged-in FridgeChannel Admin. Brands can view capacity. Hommio changes it.
 const { useState: useStateBrandBatches, useEffect: useEffectBrandBatches } = React;
 
-function BrandBatchesPage({ channel = "dtc" }) {
+function BrandBatchesPage({ channel = "dtc", onLoaded }) {
   const [data, setData] = useStateBrandBatches(null);
   const [loading, setLoading] = useStateBrandBatches(true);
   const [error, setError] = useStateBrandBatches("");
@@ -15,7 +16,7 @@ function BrandBatchesPage({ channel = "dtc" }) {
     let cancelled = false;
     setLoading(true);
     setError("");
-    fetch(`/api/admin/batches?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" })
+    readDashboard(`/api/admin/batches?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error || "Failed to load batches");
@@ -32,6 +33,7 @@ function BrandBatchesPage({ channel = "dtc" }) {
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
+        onLoaded?.(true);
       });
     return () => { cancelled = true; };
   }, [channel, focusOrder]);
@@ -43,7 +45,7 @@ function BrandBatchesPage({ channel = "dtc" }) {
     setSnError("");
     setSnResult(null);
     try {
-      const res = await fetch(`/api/admin/batches/sn?sn=${encodeURIComponent(sn)}`, { credentials: "same-origin" });
+      const res = await readDashboard(`/api/admin/batches/sn?sn=${encodeURIComponent(sn)}`, { credentials: "same-origin" });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || "Lookup failed");
       setSnResult(body);

@@ -74,6 +74,8 @@
 
 * { box-sizing: border-box; }
 html, body {
+  /* Preserve the spelling of labels, acronyms, and identifiers throughout the dashboard. */
+  text-transform: none;
   margin: 0;
   background: var(--bg);
   color: var(--ink);
@@ -565,7 +567,6 @@ main {
   padding: 3px 8px;
   border-radius: 4px;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .module-tier-badge.upgrade {
   color: var(--accent-ink);
@@ -787,7 +788,6 @@ main {
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
-  text-transform: uppercase;
 }
 .discount-connection-copy h3 {
   margin: 0 0 6px;
@@ -847,7 +847,6 @@ main {
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
-  text-transform: uppercase;
 }
 .segment-empty-state.sync-required .segment-empty-kicker {
   color: var(--pos);
@@ -950,7 +949,6 @@ main {
   letter-spacing: 0.04em;
   padding: 4px 10px;
   border-radius: 999px;
-  text-transform: uppercase;
   pointer-events: auto;
   cursor: pointer;
 }
@@ -998,7 +996,6 @@ main {
   border-radius: 4px;
   margin-bottom: 12px;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .locked-module p { color: var(--ink-3); margin: 0 0 14px; max-width: 44ch; }
 .locked-module ul {
@@ -1046,7 +1043,6 @@ table.data th, table.data td {
 table.data th {
   font-weight: 600;
   font-size: var(--font-caption);
-  text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--ink-2);
   background: var(--bg-sunken);
@@ -1829,7 +1825,6 @@ table.data td.tag {
   font-family: var(--font-mono);
   font-size: 12px;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
   padding: 3px 8px;
   border-radius: 4px;
   border: 1px solid var(--line);
@@ -2309,7 +2304,6 @@ select.cfg-input-sm {
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 .cfg-modal-subtitle {
   margin: 4px 0 0;
@@ -2731,7 +2725,6 @@ select.cfg-input-sm {
   font-size: var(--font-overline);
   font-weight: 600;
   letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--ink-2);
   padding: 0 10px 8px;
 }
@@ -3117,7 +3110,6 @@ select.cfg-input-sm {
   font-weight: 600;
   color: var(--pos);
   letter-spacing: 0.02em;
-  text-transform: uppercase;
 }
 
 /* Survey campaigns admin */
@@ -3261,7 +3253,6 @@ select.cfg-input-sm {
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--ink-3);
   margin-bottom: 8px;
 }
@@ -3934,7 +3925,6 @@ input:checked + .survey-slider:before {
   font-size: 10px;
   font-weight: 750;
   letter-spacing: 0.1em;
-  text-transform: uppercase;
 }
 .survey-review-section-head h3 {
   margin: 0;
@@ -3980,7 +3970,6 @@ input:checked + .survey-slider:before {
   font-size: 10px;
   font-weight: 650;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .survey-information-item strong {
   display: block;
@@ -4532,7 +4521,6 @@ input:checked + .survey-slider:before {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.045em;
-  text-transform: uppercase;
 }
 .bd-active-order-heading h2 {
   margin: 0;
@@ -5262,7 +5250,7 @@ input:checked + .survey-slider:before {
 .metric-chart-card .module-sub, .metric-summary-card .module-sub { margin: 6px 0 0; max-width: 420px; }
 .metric-library-toolbar { display: flex; justify-content: space-between; gap: 16px; align-items: center; margin-bottom: 20px; }
 .metric-boards { display: grid; gap: 28px; }
-.metric-board > h3 { margin: 0 0 12px; font-size: 12px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
+.metric-board > h3 { margin: 0 0 12px; font-size: 12px; font-weight: 650; letter-spacing: 0.08em; color: var(--ink-3); }
 .metric-board-numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .metric-board-panels { display: grid; gap: 12px; margin-top: 12px; }
 .metric-board-numbers + .metric-board-panels { margin-top: 12px; }
@@ -5439,7 +5427,6 @@ button.brand-list-card { appearance: none; }
   color: var(--ink-3);
   font-size: 11px;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .brand-list-card-facts dd {
   margin: 3px 0 0;
@@ -5469,7 +5456,7 @@ button.brand-list-card { appearance: none; }
   border: 1px solid var(--line);
   border-radius: 8px;
 }
-.brand-order-designs figcaption { margin-top: 6px; font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-3); }
+.brand-order-designs figcaption { margin-top: 6px; font-size: 12px; letter-spacing: 0.04em; color: var(--ink-3); }
 .brand-default-capacity { margin: 0 0 16px; }
 .brand-sn-lookup { display: flex; gap: 8px; align-items: end; margin: 0 0 16px; }
 .brand-sn-lookup label { display: grid; gap: 6px; flex: 1; font-size: 13px; }
@@ -5515,4 +5502,51 @@ button.brand-list-card { appearance: none; }
 @media (max-width: 720px) {
   .brand-campaign-times,
   .brand-campaign-blocks li { grid-template-columns: 1fr; }
+}
+
+/* Brand Hub navigation */
+.hub-sidebar .admin-sidebar-brand { flex-direction: row; align-items: center; gap: 12px; }
+.hub-sidebar .hub-menu-toggle { display: none; }
+.hub-sidebar .hub-nav { gap: 4px; padding: 16px 0; }
+.hub-group-head, .hub-setup-link {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 10px;
+  color: var(--ink); border: 0; border-radius: var(--radius-sm); background: transparent;
+  font: inherit; text-align: left; text-decoration: none; cursor: pointer;
+}
+.hub-group-head:hover, .hub-setup-link:hover { background: var(--bg-elev); }
+.hub-nav-number, .setup-caption { font-size: 12px; color: var(--ink-3); }
+.hub-nav-number { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.hub-nav-name { font-weight: 600; font-size: 14px; }
+.hub-chevron, .hub-setup-link > span:last-child { margin-left: auto; color: var(--ink-3); }
+.hub-chevron { transform: rotate(-90deg); }
+.hub-chevron.open { transform: none; }
+.hub-subnav { margin: 2px 0 6px 17px; padding-left: 12px; border-left: 1px solid var(--line); }
+.hub-subnav .admin-nav-item { min-height: 32px; padding: 6px 10px; font-size: 13px; color: var(--ink-2); }
+.hub-sidebar [aria-current="page"] { color: var(--accent-ink); background: var(--accent-soft); font-weight: 600; }
+.hub-setup-link { flex: 0 0 auto; margin-top: 4px; border: 1px solid var(--line); background: var(--bg-elev); font-size: 14px; font-weight: 600; }
+.admin-content.setup-status-page { flex: 1; max-width: none; }
+.setup-status-page .cfg-page { max-width: 940px; }
+.setup-next { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-sunken); }
+.setup-next > div { display: grid; gap: 4px; }
+.setup-tasks { width: 100%; border-collapse: collapse; font-size: 14px; text-align: left; }
+.setup-tasks :is(th,td) { padding: 14px 12px; border-bottom: 1px solid var(--line); }
+.setup-tasks thead th { color: var(--ink-3); font-size: 12px; font-weight: 500; }
+.setup-tasks tbody th { font-weight: 550; }
+.setup-tasks th a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.setup-tasks th a:hover { color: var(--accent-ink); }
+.setup-tasks td:last-child { color: var(--ink-2); }
+.setup-tasks .cfg-pill { white-space: nowrap; }
+@media (max-width: 900px) {
+  .hub-sidebar { max-height: none; }
+  .hub-sidebar .hub-menu-toggle { display: inline-flex; margin-left: auto; }
+  .hub-sidebar .hub-nav { flex: 0 0 auto; display: none; max-height: 50vh; }
+  .hub-sidebar .hub-nav.is-open { display: flex; flex-direction: column; }
+  .hub-sidebar .admin-sidebar-brand { padding-bottom: 12px; }
+}
+@media (max-width: 640px) {
+  .setup-tasks thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .setup-tasks, .setup-tasks tbody { display: block; }
+  .setup-tasks tr { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .setup-tasks :is(th,td) { padding: 0; border: 0; }
+  .setup-tasks td:last-child { grid-column: 1 / -1; }
 }

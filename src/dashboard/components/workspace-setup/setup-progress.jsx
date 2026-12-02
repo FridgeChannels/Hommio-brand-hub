@@ -1,3 +1,4 @@
+import { readDashboard } from "../../lib/page-data.js";
 // ============================================================
 // Workspace Setup — progress fetch, compute, React hook
 // ============================================================
@@ -47,20 +48,20 @@ function buildSetupProgress(brandInfo, connections) {
 }
 
 function computeNextSetupSection(brandInfo, connections, dashboardSectionId) {
-  if (!brandInfo.complete) return SETUP_SECTION_IDS.brand;
   if (!connections.shopifyReady) return SETUP_SECTION_IDS.shopify;
   if (!connections.klaviyoReady) return SETUP_SECTION_IDS.klaviyo;
+  if (!brandInfo.complete) return SETUP_SECTION_IDS.brand;
   return dashboardSectionId;
 }
 
-function useSetupProgress({ authLoading, authUser }) {
+function useSetupProgress({ authLoading, authUser, needsBrand = true }) {
   const [connections, setConnections] = useState({ shopifyReady: false, klaviyoReady: false });
   const [brandInfo, setBrandInfo] = useState({ completedFields: 0, complete: false });
   const [setupLoaded, setSetupLoaded] = useState({ brand: false, connections: false });
 
   const refreshConnections = useCallback(async () => {
     try {
-      const res = await fetch("/api/brand-config");
+      const res = await readDashboard("/api/brand-config?view=integrations");
       if (res.ok) {
         const data = await res.json();
         setConnections(computeConnections(data));
@@ -74,7 +75,7 @@ function useSetupProgress({ authLoading, authUser }) {
 
   const loadBrandInfoStatus = useCallback(async () => {
     try {
-      const res = await fetch("/api/config");
+      const res = await readDashboard("/api/config?view=brand");
       if (res.ok) {
         const { brand: remoteBrand } = await res.json();
         setBrandInfo(computeBrandInfoStatus(remoteBrand || localBrandInfo()));
@@ -96,8 +97,8 @@ function useSetupProgress({ authLoading, authUser }) {
   }, [authLoading, authUser, refreshConnections]);
 
   useEffect(() => {
-    if (!authLoading && authUser) loadBrandInfoStatus();
-  }, [authLoading, authUser, loadBrandInfoStatus]);
+    if (!authLoading && authUser && needsBrand) loadBrandInfoStatus();
+  }, [authLoading, authUser, needsBrand, loadBrandInfoStatus]);
 
   useEffect(() => {
     window.addEventListener(BRAND_INFO_SAVED_EVENT, loadBrandInfoStatus);

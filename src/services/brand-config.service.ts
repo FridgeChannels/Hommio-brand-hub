@@ -107,16 +107,6 @@ function normalizeShopDomain(domain: string): string {
     .replace(/\/$/, "");
 }
 
-async function resolveKlaviyoHasOAuthToken(
-  oauthTokenRef: string | null | undefined,
-): Promise<boolean> {
-  if (!oauthTokenRef) return false;
-  if (oauthTokenRef.startsWith("KLAVIYO_")) {
-    return hasSecret(oauthTokenRef);
-  }
-  return true;
-}
-
 function buildKlaviyoDefaults() {
   return {
     oauthAppConfigured: Boolean(env.klaviyoClientId && env.klaviyoClientSecret),
@@ -228,42 +218,39 @@ async function maybeRefreshKlaviyoProfile(
   }
 }
 
-export async function getBrandConfig(customerId: number): Promise<BrandConfigResponse> {
-  const couponSettingsPromise = couponSettingsRepo.getCouponSettings(customerId);
-  const [brandName, shopifyConfig, klaviyoConfig, couponSettings, campaigns] = await Promise.all([
+export async function getIntegrationConfig(customerId: number): Promise<Omit<BrandConfigResponse, "campaigns" | "couponModes">> {
+  // The normal references are deterministic. Start their existence checks alongside the settings rows.
+  // Custom references from older accounts still use the stored value.
+  const checks = new Map<string, Promise<{ present: boolean } | { error: unknown }>>();
+  const check = (ref: string) => {
+    const result = hasSecret(ref).then(present => ({ present }), error => ({ error }));
+    checks.set(ref, result);
+    return result;
+  };
+  for (const ref of [shopifyAccessTokenRef(customerId), shopifyCustomerAccountClientSecretRef(customerId), klaviyoOauthTokenRef(customerId)]) check(ref);
+  const present = async (ref: string) => {
+    const result = await (checks.get(ref) ?? check(ref));
+    if ("error" in result) throw result.error;
+    return result.present;
+  };
+  const [brandName, shopifyConfig, klaviyoConfig] = await Promise.all([
     getBrandName(customerId),
     shopifyConfigRepo.getShopifyConfigByCustomerId(customerId),
     klaviyoConfigRepo.getKlaviyoConfigByCustomerId(customerId),
-    couponSettingsPromise,
-    couponSettingsPromise.then((settings) =>
-      listCampaignSummariesForCustomer(customerId, settings),
-    ),
   ]);
-
-  const defaultMode = couponSettings.default_mode;
-  const modes = Object.fromEntries(
-    (Object.keys(couponSettings.modes) as CouponModeId[]).map((id) => [
-      id,
-      {
-        enabled: couponSettings.modes[id]?.enabled ?? false,
-        default: id === defaultMode,
-      },
-    ]),
-  ) as Record<CouponModeId, { enabled: boolean; default: boolean }>;
-
   const klaviyoTokenRef =
     klaviyoConfig?.oauth_token_ref ?? (klaviyoConfig ? klaviyoOauthTokenRef(customerId) : null);
 
   const [hasAccessToken, hasShopifyCustomerAccountClientSecret, klaviyoHasOAuthToken] =
     await Promise.all([
-      shopifyConfig ? hasSecret(shopifyConfig.access_token_ref) : Promise.resolve(false),
+      shopifyConfig ? present(shopifyConfig.access_token_ref) : Promise.resolve(false),
       shopifyConfig
-        ? hasSecret(
+        ? present(
             shopifyConfig.shopify_customer_account_client_secret_ref ??
               shopifyCustomerAccountClientSecretRef(customerId),
           )
         : Promise.resolve(false),
-      resolveKlaviyoHasOAuthToken(klaviyoTokenRef),
+      klaviyoTokenRef?.startsWith("KLAVIYO_") ? present(klaviyoTokenRef) : Boolean(klaviyoTokenRef),
     ]);
 
   if (shopifyConfig) {
@@ -306,10 +293,28 @@ export async function getBrandConfig(customerId: number): Promise<BrandConfigRes
     shopifyOAuthAppConfigured: isShopifyOAuthAppConfigured(),
     shopify,
     klaviyo,
-    couponModes: { defaultMode, modes },
-    campaigns,
     shopifyConnection: null,
   };
+}
+
+export async function getBrandConfig(customerId: number): Promise<BrandConfigResponse> {
+  const settings = couponSettingsRepo.getCouponSettings(customerId);
+  const [integration, couponSettings, campaigns] = await Promise.all([
+    getIntegrationConfig(customerId), settings,
+    settings.then(value => listCampaignSummariesForCustomer(customerId, value)),
+  ]);
+  const defaultMode = couponSettings.default_mode;
+  const modes = Object.fromEntries(
+    (Object.keys(couponSettings.modes) as CouponModeId[]).map((id) => [
+      id,
+      {
+        enabled: couponSettings.modes[id]?.enabled ?? false,
+        default: id === defaultMode,
+      },
+    ]),
+  ) as Record<CouponModeId, { enabled: boolean; default: boolean }>;
+
+  return { ...integration, couponModes: { defaultMode, modes }, campaigns };
 }
 
 export async function saveBrandConfig(input: SaveBrandConfigInput): Promise<BrandConfigResponse> {

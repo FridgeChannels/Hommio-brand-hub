@@ -19,9 +19,9 @@ const SETUP_SECTION_IDS = {
 };
 
 const SETUP_STEPS = [
-  { id: SETUP_STEP_IDS.brand, label: "Brand Info", sectionId: SETUP_SECTION_IDS.brand },
   { id: SETUP_STEP_IDS.shopify, label: "Connect Shopify", sectionId: SETUP_SECTION_IDS.shopify },
   { id: SETUP_STEP_IDS.klaviyo, label: "Connect Klaviyo", sectionId: SETUP_SECTION_IDS.klaviyo },
+  { id: SETUP_STEP_IDS.brand, label: "Brand Identity", sectionId: SETUP_SECTION_IDS.brand },
 ];
 
 const BRAND_INFO_REQUIRED_FIELDS = [

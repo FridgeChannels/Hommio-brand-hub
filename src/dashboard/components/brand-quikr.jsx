@@ -1,3 +1,4 @@
+import { readDashboard } from "../lib/page-data.js";
 // Quikr for the logged-in FridgeChannel Admin.
 // Candidates come from the Hommio guide, the catalog, a published campaign for a card, and brand links.
 // A search never leaves this page. The admin connection does not cancel a subscription.
@@ -31,7 +32,7 @@ function BrandQuikrPage({ channel = "dtc" }) {
     setLoading(true);
     setError("");
     setAnswer(null);
-    fetch(`/api/admin/quikr?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" })
+    readDashboard(`/api/admin/quikr?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error || "Failed to load Quikr");
@@ -62,7 +63,7 @@ function BrandQuikrPage({ channel = "dtc" }) {
     setSaving(true);
     setError("");
     try {
-      const res = await fetch("/api/admin/quikr", {
+      const res = await readDashboard("/api/admin/quikr", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -99,7 +100,7 @@ function BrandQuikrPage({ channel = "dtc" }) {
     setSearching(true);
     setError("");
     try {
-      const res = await fetch("/api/admin/quikr", {
+      const res = await readDashboard("/api/admin/quikr", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -115,7 +116,7 @@ function BrandQuikrPage({ channel = "dtc" }) {
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || "Could not match that intent");
       if (body.autoNavigate) throw new Error("Quikr must not open a page on its own");
-      setData(body);
+      setData((current) => ({ ...current, document: body.document }));
       setAnswer({
         found: body.found === true,
         explanation: typeof body.explanation === "string" && body.explanation

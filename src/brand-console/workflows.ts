@@ -28,6 +28,7 @@ export interface OrderRecord {
 }
 
 export interface WorkspaceProduct {
+  url?: string | null;
   id: string;
   channel: Channel;
   title: string;
@@ -253,13 +254,17 @@ export function createWorkspace(): Workspace {
   return workspace;
 }
 
-export function ordersFor(workspace: Workspace, channel: Channel): OrderRecord[] {
+export function ordersFor(workspace: Pick<Workspace, "orders">, channel: Channel): OrderRecord[] {
   return workspace.orders.filter((order) => order.channel === channel);
 }
 
 export function orderDetail(workspace: Workspace, orderId: string) {
   const order = workspace.orders.find((item) => item.id === orderId);
   if (!order) throw new Error("找不到订单");
+  return detailForOrder(order);
+}
+
+export function detailForOrder(order: OrderRecord) {
   const locked = order.designStatus === "approved" || LOCKED.has(order.stage);
   return {
     ...order,

@@ -57,6 +57,24 @@ describe("listSegmentCouponConfig presence mode", () => {
     ]);
   });
 
+  it("reads an established presence default without rewriting either saved row", async () => {
+    vi.mocked(customerPackageService.usesPresenceSegmentMode).mockResolvedValue(true);
+    vi.mocked(segmentConfigRepo.listConfigsByCustomerId).mockResolvedValue([{
+      config_id: "cfg-all", customer_id: 7, segment_id: SYNTHETIC_SEGMENT_ALL_ID,
+      discount_type: "percentage", is_active: true, is_default: true,
+      min_discount_ratio: null, max_discount_ratio: null, default_discount_ratio: null,
+      currency_code: null, priority: null, notes: "saved", created_at: "", updated_at: "",
+    }]);
+
+    const result = await listSegmentCouponConfig(7);
+
+    expect(result.items[0]?.config).toMatchObject({ isDefault: true, notes: "saved" });
+    expect(klaviyoSegmentRepo.ensureSyntheticAllSegment).not.toHaveBeenCalled();
+    expect(segmentConfigRepo.clearDefaultSegmentCouponConfig).not.toHaveBeenCalled();
+    expect(segmentConfigRepo.upsertSegmentCouponConfig).not.toHaveBeenCalled();
+    expect(segmentConfigRepo.listConfigsByCustomerId).toHaveBeenCalledTimes(1);
+  });
+
   it("returns only All and all_only mode for presence packages", async () => {
     vi.mocked(customerPackageService.usesPresenceSegmentMode).mockResolvedValue(true);
 

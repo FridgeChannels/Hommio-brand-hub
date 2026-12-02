@@ -276,7 +276,7 @@ describe("Admin Surveys page", () => {
     expect(admin).not.toContain("<SurveyCampaignsPage");
     expect(admin).not.toContain("/console");
     expect(nav).toContain('id: "survey-campaigns"');
-    expect(nav).toContain('label: "Surveys"');
+    expect(nav).toContain('label: "Survey Content"');
     expect(nav).not.toContain("Connect Klaviyo before running surveys");
     expect(routeSource).toContain("handleAdminSurveysApi");
     expect(routeSource).toContain("/api/admin/surveys");

@@ -1,9 +1,10 @@
+import { readDashboard } from "../lib/page-data.js";
 // ============================================================
 // Brand Collect — API client & shared utilities
 // ============================================================
 
 function bcRequestApi(path, options = {}) {
-  return fetch(path, options).then(async (response) => {
+  return readDashboard(path, options).then(async (response) => {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       throw new Error(data.message || data.error || "请求失败");
@@ -82,8 +83,8 @@ function bcEscapeAttr(value) {
 }
 
 const BrandCollectApi = {
-  async fetchConfiguredInfo() {
-    return bcRequestApi("/api/config");
+  async fetchConfiguredInfo(brandOnly = false) {
+    return bcRequestApi(brandOnly ? "/api/config?view=brand" : "/api/config");
   },
   async fetchBrandColors(url, options = {}) {
     return bcRequestApi("/api/brand-colors", {

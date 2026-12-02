@@ -1,5 +1,5 @@
 // Orders for the logged-in FridgeChannel Admin. Channel comes from AdminApp.
-// Sample workspace until hommio order tables are applied. Quantity and price are fixed.
+// Quantity and price are fixed at purchase.
 const { useState: useStateBrandOrders, useEffect: useEffectBrandOrders } = React;
 
 const BRAND_ORDER_STAGE_LABELS = {
@@ -28,7 +28,7 @@ function brandOrderMoney(amount) {
   }).format(value);
 }
 
-function BrandOrdersPage({ channel = "dtc", onOpenBatches }) {
+function BrandOrdersPage({ channel = "dtc", onLoaded, onOpenBatches }) {
   const [data, setData] = useStateBrandOrders(null);
   const [selectedId, setSelectedId] = useStateBrandOrders(null);
   const [loading, setLoading] = useStateBrandOrders(true);
@@ -56,9 +56,10 @@ function BrandOrdersPage({ channel = "dtc", onOpenBatches }) {
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
+        onLoaded?.(true);
       });
     return () => { cancelled = true; };
-  }, [channel]);
+  }, [channel, onLoaded]);
 
   const channelLabel = channel === "amazon" ? "Amazon" : "DTC";
   const orders = data?.orders || [];

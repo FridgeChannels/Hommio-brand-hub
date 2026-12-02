@@ -1,5 +1,6 @@
 import {
   ensureCouponSeed,
+  hasCouponSeeds,
   listCouponCatalog,
   saveCouponUnlock,
   syncCouponFacts,
@@ -8,8 +9,12 @@ import { applyCouponCatalog, type Workspace } from "../brand-console/workflows.j
 
 /** Coupons 页的清单以 hommio_coupon 为准。 */
 export async function loadCouponCatalog(workspace: Workspace, customerId: number): Promise<void> {
-  await ensureCouponSeed(customerId);
-  applyCouponCatalog(workspace, await listCouponCatalog(customerId));
+  let rows = await listCouponCatalog(customerId);
+  if (!hasCouponSeeds(rows)) {
+    await ensureCouponSeed(customerId);
+    rows = await listCouponCatalog(customerId);
+  }
+  applyCouponCatalog(workspace, rows);
 }
 
 export async function storeCouponUnlock(

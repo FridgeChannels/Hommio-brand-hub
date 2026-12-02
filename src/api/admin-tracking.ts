@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { openTracking } from "../brand-console/admin-tracking.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
-import { freshWorkspace } from "./brand-store.js";
+import { loadTracking, freshWorkspace } from "./brand-store.js";
 import { errorJson, json, toErrorMessage } from "./http.js";
 import { getRequestCustomerId } from "./tenant-context.js";
 
@@ -28,7 +28,7 @@ export async function handleAdminTrackingApi(
   }
 
   try {
-    const workspace = await freshWorkspace(customerId);
+    const workspace = await freshWorkspace(customerId, loadTracking);
     if (req.method === "GET") {
       json(res, 200, openTracking(workspace, channelOf(url.searchParams.get("channel"))));
       return true;

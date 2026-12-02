@@ -1,7 +1,8 @@
+import { preloadDashboardPage, readDashboard } from "../lib/page-data.js";
 // ============================================================
 // FC Admin — sidebar navigation + configuration panels
 // ============================================================
-const { useState: useStateAdmin, useEffect: useEffectAdmin, useRef: useRefAdmin } = React;
+const { useState: useStateAdmin, useEffect: useEffectAdmin } = React;
 
 const {
   ONBOARDING_SECTION,
@@ -10,7 +11,6 @@ const {
   useSetupProgress,
   openOnboarding,
   ensureOnboardingBackTarget,
-  buildOnboardingNavGroup,
   computeNextSetupSection,
   stepIdForSection,
   isOnboardingRoute,
@@ -30,7 +30,7 @@ const DASHBOARD_PRE_SECTION = {
   label: "dashboard_pre",
 };
 
-const BRAND_COLLECT_SECTION = { id: "brand-collect", label: "Brand" };
+const BRAND_COLLECT_SECTION = { id: "brand-collect", label: "Brand Identity" };
 const PRODUCT_ADD_SECTION = { id: "product-add", label: "Products" };
 
 const COUPON_CAMPAIGNS_SECTION = { id: "discounts", label: "Coupons" };
@@ -47,25 +47,6 @@ const TRACKING_SECTION = { id: "tracking", label: "Tracking" };
 
 function brandNav() {
   return window.BrandAdminNav;
-}
-
-function withNavIcons(items) {
-  return items.map((item) => ({
-    ...item,
-    icon: item.iconKey && I[item.iconKey] ? I[item.iconKey] : null,
-  }));
-}
-
-function buildNavGroups(conn, setupProgress, channel) {
-  const groups = brandNav().buildBrandAdminNavGroups({
-    channel: channel === "amazon" ? "amazon" : "dtc",
-    connections: conn,
-    onboardingGroups: buildOnboardingNavGroup(setupProgress),
-  });
-  return groups.map((group) => ({
-    ...group,
-    items: withNavIcons(group.items),
-  }));
 }
 
 function isPlaceholderSection(section) {
@@ -104,83 +85,51 @@ function ChannelToggle({ channel, onChange }) {
   );
 }
 
-function AdminNavItem({ item, active, onSelect }) {
-  const className = `admin-nav-item${active ? " active" : ""}${item.locked ? " locked" : ""}${item.blocker ? " blocker" : ""}${item.indent ? " indent" : ""}`;
-  const content = (
-    <>
-      {item.icon && <span className="admin-nav-icon" aria-hidden="true">{item.icon()}</span>}
-      <span className="admin-nav-label">{item.label}</span>
-      {item.progress && <span className="admin-nav-progress">{item.progress}</span>}
-      {item.status && (
-        <span
-          className={`admin-nav-status ${item.status}`}
-          aria-label={item.statusLabel}
-        />
-      )}
-    </>
-  );
-  if (item.href) {
-    return (
-      <a
-        className={className}
-        href={item.href}
-        title={item.locked ? item.lockHint : (item.statusLabel || undefined)}
-      >
-        {content}
-      </a>
-    );
-  }
-  return (
-    <button
-      type="button"
-      className={className}
-      title={item.locked ? item.lockHint : (item.statusLabel || undefined)}
-      aria-disabled={item.locked || undefined}
-      onClick={() => onSelect(item.id)}
-    >
-      {content}
-    </button>
-  );
-}
+function AdminSidebar({ section, onSectionChange, channel, onChannelChange }) {
+  const groups = brandNav().buildBrandAdminNavGroups({ channel });
+  const matches = item => item.id === section || item.activeMatch?.includes(section);
+  const [collapsedGroups, setCollapsedGroups] = useStateAdmin({});
+  const [mobileOpen, setMobileOpen] = useStateAdmin(true);
 
-function AdminSidebar({ section, onSectionChange, connections, setupProgress, productLine, channel, onChannelChange }) {
-  const groups = buildNavGroups(
-    { ...connections, productLine: productLine || "both" },
-    setupProgress,
-    channel,
-  );
+  const toggleGroup = label => {
+    setCollapsedGroups(current => ({ ...current, [label]: !current[label] }));
+  };
+
+  const link = (event, id) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    onSectionChange(id);
+  };
   return (
-    <aside className="admin-sidebar">
+    <aside className="admin-sidebar hub-sidebar">
       <div className="admin-sidebar-brand">
-        <img className="admin-sidebar-logo" src="assets/hommio-logo.png" alt="hommio" />
-        <div className="admin-sidebar-sub">Admin</div>
+        <img className="admin-sidebar-logo" src="assets/hommio-logo.png" alt="hommio Brand Hub" />
+        <button className="btn hub-menu-toggle" aria-expanded={mobileOpen} aria-controls="hub-nav" onClick={() => setMobileOpen(!mobileOpen)}>Menu</button>
       </div>
       <ChannelToggle channel={channel} onChange={onChannelChange} />
-
-      <nav className="admin-nav" aria-label="Admin navigation">
-        {groups.map((group, gi) => (
-          <div
-            key={group.label || `group-${gi}`}
-            className={`admin-nav-group${group.settings ? " settings" : ""}`}
-          >
-            {group.label && <div className="admin-nav-group-label">{group.label}</div>}
-            {group.items.map((item) => (
-              <AdminNavItem
-                key={item.id}
-                item={item}
-                active={
-                  item.id === ONBOARDING_SECTION.id
-                    ? section === ONBOARDING_SECTION.id
-                    : item.activeMatch
-                      ? item.activeMatch.includes(section)
-                      : section === item.id
-                }
-                onSelect={onSectionChange}
-              />
-            ))}
-          </div>
-        ))}
+      <nav id="hub-nav" className={`admin-nav hub-nav${mobileOpen ? " is-open" : ""}`} aria-label="Admin navigation">
+        {groups.map((group, index) => {
+          const direct = group.items.length === 1;
+          const open = !collapsedGroups[group.label];
+          const heading = <>
+            <span className="hub-nav-number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+            <span className="hub-nav-name">{group.label}</span>
+            {!direct && <span className={`hub-chevron${open ? " open" : ""}`} aria-hidden="true"><I.chevDown /></span>}
+          </>;
+          return <div key={group.label} role="group" aria-label={group.label} className="hub-group">
+            {direct ? <a className="hub-group-head" href={pathForSection(group.items[0].id)} aria-current={matches(group.items[0]) ? "page" : undefined}
+              onClick={event => link(event, group.items[0].id)}>{heading}</a>
+              : <button type="button" className="hub-group-head" aria-label={group.label} aria-expanded={open} aria-controls={`nav-${group.label}`}
+                onClick={() => toggleGroup(group.label)}>{heading}</button>}
+            {!direct && <div className="hub-subnav" id={`nav-${group.label}`} hidden={!open}>
+              {group.items.map(item => <a key={item.id} className="admin-nav-item" href={pathForSection(item.id)}
+                aria-current={matches(item) ? "page" : undefined} onClick={event => link(event, item.id)}>{item.label}</a>)}
+            </div>}
+          </div>;
+        })}
       </nav>
+      <a className="hub-setup-link" href="/setup-status" aria-current={section === "setup-status" ? "page" : undefined}
+        onClick={event => link(event, "setup-status")}><I.navSurveys /><span>Setup Status</span><span aria-hidden="true">›</span></a>
     </aside>
   );
 }
@@ -193,10 +142,11 @@ function SettingsPage({ section, user, connections, onSubChange, onLogout, readO
     ? SETTINGS_CONNECTIONS_SECTION.id
     : section;
   const [tokiReady, setTokiReady] = useStateAdmin(false);
-  const [amazonReady, setAmazonReady] = useStateAdmin(false);
+  const [amazonReady, setAmazonReady] = useStateAdmin(null);
   useEffectAdmin(() => {
     let stopped = false;
-    fetch("/api/admin/connections", { credentials: "same-origin" })
+    if (channel === "amazon") return;
+    readDashboard("/api/admin/connections", { credentials: "same-origin" })
       .then(async (res) => {
         if (!res.ok) return null;
         return res.json();
@@ -206,18 +156,19 @@ function SettingsPage({ section, user, connections, onSubChange, onLogout, readO
       })
       .catch(() => {});
     return () => { stopped = true; };
-  }, [resolvedSection]);
+  }, [resolvedSection, channel]);
   useEffectAdmin(() => {
     if (channel !== "amazon") return undefined;
     let stopped = false;
-    fetch("/api/reorder/amazon-setup", { credentials: "same-origin" })
+    readDashboard("/api/reorder/amazon-setup", { credentials: "same-origin" })
       .then(async (res) => (res.ok ? res.json() : null))
       .then((body) => {
-        if (stopped || !body) return;
+        if (stopped) return;
+        if (!body) { setAmazonReady("unknown"); return; }
         const accounts = Array.isArray(body.sellingAccounts) ? body.sellingAccounts : [];
         setAmazonReady(accounts.some((account) => String(account.seller_id || account.sellerId || "").trim()));
       })
-      .catch(() => {});
+      .catch(() => { if (!stopped) setAmazonReady("unknown"); });
     return () => { stopped = true; };
   }, [channel]);
   const subItem = (sec, label, status, icon = null) => (
@@ -235,9 +186,8 @@ function SettingsPage({ section, user, connections, onSubChange, onLogout, readO
   return (
     <div className="accounts-layout">
       <aside className="accounts-subnav" aria-label="Settings navigation">
-        {subItem(BRAND_COLLECT_SECTION.id, "Brand")}
-        <div className="admin-nav-group-label">Connections</div>
-        {subItem(SETTINGS_CONNECTIONS_SECTION.id, "Connections")}
+        {subItem(BRAND_COLLECT_SECTION.id, "Brand Identity")}
+        {subItem(SETTINGS_CONNECTIONS_SECTION.id, "Integrations")}
         {channel !== "amazon" && subItem(
           SHOPIFY_SECTION.id,
           "Shopify",
@@ -251,7 +201,7 @@ function SettingsPage({ section, user, connections, onSubChange, onLogout, readO
           <I.klaviyo height={12} />,
         )}
         {channel !== "amazon" && subItem(TOKI_SECTION.id, "Toki", tokiReady ? "online" : "offline", <I.toki size={18} />)}
-        {channel === "amazon" && subItem(AMAZON_CONNECTION_SECTION.id, "Amazon", amazonReady ? "online" : "offline")}
+        {channel === "amazon" && subItem(AMAZON_CONNECTION_SECTION.id, "Amazon", amazonReady === true ? "online" : "offline")}
         {subItem(ACCOUNT_SECTION.id, "Account")}
         {subItem(TRACKING_SECTION.id, "Tracking")}
       </aside>
@@ -318,19 +268,24 @@ function AdminApp() {
   const [section, setSection] = useStateAdmin(parseSection);
   const [channel, setChannel] = useStateAdmin(() => brandNav().getStoredChannel());
   const [auth, setAuth] = useStateAdmin({ loading: true, user: null });
+  const [insertsReady, setInsertsReady] = useStateAdmin(() =>
+    (section !== ORDERS_DELIVERY_SECTION.id && section !== "batches") || new URLSearchParams(window.location.search).has("code")
+  );
   const [setupSkipped, setSetupSkipped] = useStateAdmin({});
-  const setupAutoHandled = useRefAdmin(section === ONBOARDING_SECTION.id);
   const access = auth.user?.access ?? {};
-  const configReadOnly = auth.loading ? false : access.canWriteConfig === false;
+  const configReadOnly = auth.loading || access.canWriteConfig === false;
   const brandInfoReadOnly = auth.loading ? false : access.canWriteBrandInfo === false;
 
   const {
     connections,
     brandInfo,
-    setupLoaded,
     setupProgress,
     refresh: refreshSetup,
-  } = useSetupProgress({ authLoading: auth.loading, authUser: auth.user });
+  } = useSetupProgress({
+    authLoading: auth.loading,
+    needsBrand: section === ONBOARDING_SECTION.id,
+    authUser: section === ONBOARDING_SECTION.id || brandNav().SETTINGS_SECTION_IDS.has(section) ? auth.user : null,
+  });
 
   useEffectAdmin(() => {
     if (section === ONBOARDING_SECTION.id) setSetupSkipped({});
@@ -357,6 +312,8 @@ function AdminApp() {
       return;
     }
 
+    // Inserts verify the session and load the first rows together. Read onboarding status afterwards.
+    if (!insertsReady) return;
     let cancelled = false;
     (async () => {
       try {
@@ -370,13 +327,18 @@ function AdminApp() {
           return;
         }
         const user = await res.json();
-        if (!cancelled) setAuth({ loading: false, user });
+        if (cancelled) return;
+        if (user.isFirstLogin && parseSection() === DASHBOARD_SECTION.id) {
+          window.history.replaceState({}, "", pathForSection(SETTINGS_CONNECTIONS_SECTION.id));
+          setSection(SETTINGS_CONNECTIONS_SECTION.id);
+        }
+        setAuth({ loading: false, user });
       } catch {
         if (!cancelled) window.location.href = "/login";
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [insertsReady]);
 
   useEffectAdmin(() => {
     if (auth.loading || !auth.user) return;
@@ -386,13 +348,14 @@ function AdminApp() {
   const nextSetupSection = computeNextSetupSection(brandInfo, connections, DASHBOARD_SECTION.id);
 
   useEffectAdmin(() => {
-    if (!setupLoaded.brand || !setupLoaded.connections) return;
-    if (!auth.user?.isFirstLogin || setupAutoHandled.current) return;
-    setupAutoHandled.current = true;
-    if (setupProgress.complete || section === ONBOARDING_SECTION.id) return;
-    setSection(ONBOARDING_SECTION.id);
-    openOnboarding(stepIdForSection(nextSetupSection));
-  }, [auth.user?.isFirstLogin, section, setupLoaded.brand, setupLoaded.connections, setupProgress.complete, nextSetupSection]);
+    if (channel === "amazon" && ["points", "membership", "analytics-rewards"].includes(section)) {
+      window.history.replaceState({}, "", pathForSection(DASHBOARD_SECTION.id));
+      setSection(DASHBOARD_SECTION.id);
+    } else if (section === ONBOARDING_SECTION.id && channel === "amazon") {
+      window.history.replaceState({}, "", pathForSection(SETTINGS_CONNECTIONS_SECTION.id));
+      setSection(SETTINGS_CONNECTIONS_SECTION.id);
+    }
+  }, [channel, section]);
 
   const handleSectionChange = (nextSection) => {
     if (nextSection === ONBOARDING_SECTION.id) {
@@ -401,14 +364,16 @@ function AdminApp() {
       return;
     }
     setSection(nextSection);
-    window.history.replaceState({}, "", pathForSection(nextSection));
+    if (window.location.pathname + window.location.search !== pathForSection(nextSection)) {
+      window.history.pushState({}, "", pathForSection(nextSection));
+    }
   };
 
   const handleChannelChange = (nextChannel) => {
     const normalized = nextChannel === "amazon" ? "amazon" : "dtc";
     brandNav().setStoredChannel(normalized);
     setChannel(normalized);
-    if (normalized === "amazon" && (section === "points" || section === "membership")) {
+    if (normalized === "amazon" && (section === "points" || section === "membership" || section === "analytics-rewards")) {
       handleSectionChange(DASHBOARD_SECTION.id);
     } else if (normalized === "amazon" && (section === "shopify" || section === "klaviyo" || section === "toki")) {
       handleSectionChange(SETTINGS_CONNECTIONS_SECTION.id);
@@ -448,7 +413,8 @@ function AdminApp() {
     setSetupSkipped((current) => ({ ...current, [step]: true }));
   };
 
-  if (auth.loading) {
+  const verifiesPageRead = [ORDERS_DELIVERY_SECTION.id, "batches", SEGMENT_CONFIG_SECTION.id].includes(section);
+  if (auth.loading && (!verifiesPageRead || new URLSearchParams(window.location.search).has("code"))) {
     return (
       <div className="admin-app">
         <main className="admin-main admin-main-loading">
@@ -477,21 +443,20 @@ function AdminApp() {
       <AdminSidebar
         section={section}
         onSectionChange={handleSectionChange}
-        connections={connections}
-        setupProgress={setupProgress}
-        productLine={auth.user?.customer?.product_line || "both"}
         channel={channel}
         onChannelChange={handleChannelChange}
       />
       <div className="admin-main">
-        {section === DASHBOARD_SECTION.id
-          ? <BrandDashboardPage channel={channel} />
+        {section === "setup-status"
+          ? <BrandSetupStatusPage key={channel} channel={channel} onNavigate={handleSectionChange} />
+          : brandNav().analyticsBoard(section)
+          ? <BrandDashboardPage key={channel} channel={channel} board={brandNav().analyticsBoard(section)} />
           : section === ORDERS_DELIVERY_SECTION.id
-          ? <BrandOrdersPage channel={channel} onOpenBatches={openOrderBatches} />
+          ? <BrandOrdersPage key={channel} channel={channel} onLoaded={setInsertsReady} onOpenBatches={openOrderBatches} />
           : section === "batches"
-          ? <BrandBatchesPage channel={channel} />
-          : section === "campaigns"
-          ? <BrandCampaignsPage channel={channel} onOpenEditor={openCampaignEditor} />
+          ? <BrandBatchesPage key={channel} channel={channel} onLoaded={setInsertsReady} />
+          : section === "campaigns" || section === "preview-publish"
+          ? <BrandCampaignsPage key={channel} channel={channel} review={section === "preview-publish"} onOpenEditor={openCampaignEditor} />
           : section === "campaign-editor"
           ? <BrandCampaignEditorPage channel={channel} onOpenCampaigns={openCampaigns} />
           : section === "recipes"
@@ -552,6 +517,7 @@ function bootAdminApp() {
     return;
   }
   ensureOnboardingBackTarget();
+  if (!new URLSearchParams(location.search).has("code")) preloadDashboardPage(parseSection(), brandNav().getStoredChannel());
   ReactDOM.createRoot(document.getElementById("root")).render(<AdminApp />);
 }
 bootAdminApp();

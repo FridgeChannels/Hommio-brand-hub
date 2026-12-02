@@ -1,3 +1,4 @@
+import { handleSetupStatus } from "./api/admin-setup-status.js";
 import { createServer, type ServerResponse } from "node:http";
 import { env } from "./config/env.js";
 import { dispatchShopifyWebhook } from "./api/webhooks/dispatch.js";
@@ -89,6 +90,7 @@ import { handleAdminCouponsApi } from "./api/admin-coupons.js";
 import { handleAdminPointsApi } from "./api/admin-points.js";
 import { handleAdminConnectionsApi } from "./api/admin-connections.js";
 import { handleAdminDashboardMetricsApi } from "./api/admin-dashboard-metrics.js";
+import { primeSessionVerification } from "./lib/auth/getCurrentCustomer.js";
 import { serveStatic } from "./api/serve-static.js";
 import { serveFcStatic } from "./api/serve-fc-static.js";
 import { serveReorderStatic } from "./api/serve-reorder-static.js";
@@ -223,6 +225,11 @@ const server = createServer(async (req, res) => {
   ) {
     const handled = await handleAdminInsertsApi(req, res, pathname, url);
     if (handled) return;
+  }
+
+  if (pathname === "/api/admin/setup-status") {
+    await handleSetupStatus(req, res, url);
+    return;
   }
 
   if (pathname === "/api/admin/tracking") {
@@ -973,6 +980,8 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(env.port, () => {
+  void primeSessionVerification();
+  setInterval(primeSessionVerification, 9 * 60_000).unref();
   console.log(`FC service listening on http://localhost:${env.port}`);
   if (env.nodeEnv === "production" && !env.apiKey) {
     console.warn("WARNING: API_KEY is not set; M2M coupon endpoints will reject all requests.");

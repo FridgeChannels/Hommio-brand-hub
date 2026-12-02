@@ -1,3 +1,5 @@
+const { fmtMoney, fmtNum, fmtInt } = window.FCFmt;
+
 const { useState: useS } = React;
 
 function RevenueModule({ tier, dateRange = "30day", num = "01" }) {
@@ -133,21 +135,21 @@ function RetentionModule({ tier, dateRange = "30day", num = "02" }) {
           {d.lifecycle.slice(0, 5).map((s, i) => (
             <div key={i} className="smx" style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "12px 13px", background: "var(--bg-elev)" }}>
               <div style={{ fontSize: 11.5, color: "var(--ink-2)", fontWeight: 500, marginBottom: 8, height: 28, lineHeight: 1.2 }}>{s.stage}</div>
-              <div className="mono" style={{ fontSize: 10, color: "var(--ink-3)" }}>HOUSEHOLDS</div>
+              <div className="mono" style={{ fontSize: 10, color: "var(--ink-3)" }}>Households</div>
               <div className="serif" style={{ fontSize: 22, letterSpacing: "-0.01em", lineHeight: 1.1, marginBottom: 8 }}>{fmtNum(s.households)}</div>
               
               <div className="mono" style={{ fontSize: 9.5, color: "var(--ink-4)", display: "flex", justifyContent: "space-between", marginBottom: 3 }}>
-                <span>C2 HABIT</span><span>{(s.active * 100).toFixed(0)}%</span>
+                <span>C2 Habit</span><span>{(s.active * 100).toFixed(0)}%</span>
               </div>
               <div style={{ height: 6, background: "var(--bg-sunken)", borderRadius: 999, marginBottom: 12, overflow: "hidden" }}>
                 <div style={{ width: `${s.active * 100}%`, height: "100%", background: "var(--accent)" }} />
               </div>
               
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, fontSize: 11 }}>
-                <div><div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>C1 STICKING</div><div className="mono">{(s.sticking*100).toFixed(1)}%</div></div>
-                <div><div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>C3 TAPS/WK</div><div className="mono">{s.taps.toFixed(1)}×</div></div>
+                <div><div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>C1 Sticking</div><div className="mono">{(s.sticking*100).toFixed(1)}%</div></div>
+                <div><div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>C3 Taps/wk</div><div className="mono">{s.taps.toFixed(1)}×</div></div>
                 <div><div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>C4 CTR</div><div className="mono">{(s.ctr*100).toFixed(1)}%</div></div>
-                <div><div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>C5 TAKE</div><div className="mono">{(s.take*100).toFixed(0)}%</div></div>
+                <div><div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>C5 Take</div><div className="mono">{(s.take*100).toFixed(0)}%</div></div>
               </div>
             </div>
           ))}
@@ -156,21 +158,21 @@ function RetentionModule({ tier, dateRange = "30day", num = "02" }) {
           {d.lifecycle.slice(5).map((s, i) => (
             <div key={i} className="smx" style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "12px 13px", background: "var(--bg-elev)" }}>
               <div style={{ fontSize: 11.5, color: "var(--ink-2)", fontWeight: 500, marginBottom: 8, height: 28, lineHeight: 1.2 }}>{s.stage}</div>
-              <div className="mono" style={{ fontSize: 10, color: "var(--ink-3)" }}>HOUSEHOLDS</div>
+              <div className="mono" style={{ fontSize: 10, color: "var(--ink-3)" }}>Households</div>
               <div className="serif" style={{ fontSize: 22, letterSpacing: "-0.01em", lineHeight: 1.1, marginBottom: 8 }}>{fmtNum(s.households)}</div>
               
               <div className="mono" style={{ fontSize: 9.5, color: "var(--ink-4)", display: "flex", justifyContent: "space-between", marginBottom: 3 }}>
-                <span>C2 HABIT</span><span>{(s.active * 100).toFixed(0)}%</span>
+                <span>C2 Habit</span><span>{(s.active * 100).toFixed(0)}%</span>
               </div>
               <div style={{ height: 6, background: "var(--bg-sunken)", borderRadius: 999, marginBottom: 12, overflow: "hidden" }}>
                 <div style={{ width: `${s.active * 100}%`, height: "100%", background: "var(--accent)" }} />
               </div>
               
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, fontSize: 11 }}>
-                <div><div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>C1 STICKING</div><div className="mono">{(s.sticking*100).toFixed(1)}%</div></div>
-                <div><div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>C3 TAPS/WK</div><div className="mono">{s.taps.toFixed(1)}×</div></div>
+                <div><div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>C1 Sticking</div><div className="mono">{(s.sticking*100).toFixed(1)}%</div></div>
+                <div><div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>C3 Taps/wk</div><div className="mono">{s.taps.toFixed(1)}×</div></div>
                 <div><div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>C4 CTR</div><div className="mono">{(s.ctr*100).toFixed(1)}%</div></div>
-                <div><div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>C5 TAKE</div><div className="mono">{(s.take*100).toFixed(0)}%</div></div>
+                <div><div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>C5 Take</div><div className="mono">{(s.take*100).toFixed(0)}%</div></div>
               </div>
             </div>
           ))}

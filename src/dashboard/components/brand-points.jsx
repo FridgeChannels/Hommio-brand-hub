@@ -1,3 +1,4 @@
+import { readDashboard } from "../lib/page-data.js";
 // Actions for the logged-in FridgeChannel Admin. DTC only. Amazon has no actions page.
 const { useState: useStateBrandPoints, useEffect: useEffectBrandPoints } = React;
 
@@ -57,7 +58,7 @@ function BrandPointsPage({ channel = "dtc", view }) {
     let cancelled = false;
     setLoading(true);
     setError("");
-    fetch(`/api/admin/points?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" })
+    readDashboard(`/api/admin/points?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error || "Failed to load actions");
@@ -76,7 +77,7 @@ function BrandPointsPage({ channel = "dtc", view }) {
   }, [channel, view]);
 
   const postPoints = async (payload) => {
-    const res = await fetch("/api/admin/points", {
+    const res = await readDashboard("/api/admin/points", {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
@@ -157,7 +158,7 @@ function BrandPointsPage({ channel = "dtc", view }) {
     return (
       <main className="admin-content">
         <div className="cfg-page brand-inserts-page">
-          <CfgSection title="Actions" desc="Actions belong to DTC rewards.">
+          <CfgSection title="Points" desc="Actions belong to DTC rewards.">
             <p data-points-available="false">Actions are not available for Amazon.</p>
           </CfgSection>
         </div>
@@ -171,7 +172,7 @@ function BrandPointsPage({ channel = "dtc", view }) {
     <main className="admin-content">
       <div className="cfg-page brand-inserts-page" data-points-editable={screen ? "true" : ""}>
         <CfgSection
-          title="Actions"
+          title="Points"
           desc="Hommio keeps this list. Turn an action on, then set the points and the most one card can earn."
         >
           {(loading || !screen) && !error && <PageLoading />}

@@ -4,6 +4,7 @@ import * as campaignSegmentRepo from "../repositories/coupon-campaign-segment.re
 import * as segmentConfigRepo from "../repositories/segment-coupon-config.repo.js";
 import {
   SYNTHETIC_SEGMENT_ALL_ID,
+  SYNTHETIC_SEGMENT_ALL_NAME,
 } from "../constants/package-segment.js";
 import { usesPresenceSegmentMode } from "./customer-package.service.js";
 import {
@@ -245,20 +246,45 @@ export async function listSegmentCouponConfig(
   customerId: number,
   discountType: SegmentDiscountType = "percentage",
 ): Promise<SegmentCouponConfigListResponse> {
-  const presenceMode = await usesPresenceSegmentMode(customerId);
-  const [segments, configs, campaigns, bindings] = await Promise.all([
-    loadConfigurableSegments(customerId, presenceMode),
+  const [presenceMode, segments, configs, campaigns, bindings] = await Promise.all([
+    usesPresenceSegmentMode(customerId),
+    klaviyoSegmentRepo.listKlaviyoSegmentsByCustomerId(customerId, { includeSynthetic: true }),
     segmentConfigRepo.listConfigsByCustomerId(customerId, discountType),
     listSegmentBindableCampaignsForCustomer(customerId),
     campaignSegmentRepo.listCampaignSegmentsByCustomerId(customerId),
   ]);
 
-  const resolvedConfigs = presenceMode
-    ? await (async () => {
-        await ensurePresenceAllDefault(customerId, discountType);
-        return segmentConfigRepo.listConfigsByCustomerId(customerId, discountType);
-      })()
-    : await reconcileKlaviyoModeDefaults(customerId, discountType, configs);
+  return resolveSegmentCouponRows(customerId, discountType, { presenceMode, segments, configs, campaigns, bindings });
+}
+
+export interface SegmentCouponRows {
+  presenceMode: boolean;
+  segments: KlaviyoSegmentRow[];
+  configs: SegmentCouponConfigRow[];
+  campaigns: SegmentBindableCampaignSummary[];
+  bindings: Pick<campaignSegmentRepo.CouponCampaignSegmentRow, "status" | "klaviyo_segment_id" | "campaign_id">[];
+}
+
+export async function resolveSegmentCouponRows(
+  customerId: number,
+  discountType: SegmentDiscountType,
+  { presenceMode, segments: savedSegments, configs, campaigns, bindings }: SegmentCouponRows,
+): Promise<SegmentCouponConfigListResponse> {
+  let segments = savedSegments;
+  let resolvedConfigs = configs;
+  if (presenceMode) {
+    const defaults = configs.filter(config => config.is_default);
+    const established = defaults.length === 1 && defaults[0].segment_id === SYNTHETIC_SEGMENT_ALL_ID && defaults[0].is_active;
+    const all = savedSegments.find(segment => segment.segment_id === SYNTHETIC_SEGMENT_ALL_ID);
+    const ready = all?.is_active && all.is_processing === false && all.name === SYNTHETIC_SEGMENT_ALL_NAME;
+    segments = [established && ready ? all : await klaviyoSegmentRepo.ensureSyntheticAllSegment(customerId)];
+    if (!established) {
+      await ensurePresenceAllDefault(customerId, discountType);
+      resolvedConfigs = await segmentConfigRepo.listConfigsByCustomerId(customerId, discountType);
+    }
+  } else {
+    resolvedConfigs = await reconcileKlaviyoModeDefaults(customerId, discountType, configs);
+  }
 
   const configBySegment = new Map(resolvedConfigs.map((c) => [c.segment_id, c]));
   const selectableCampaignIds = new Set(campaigns.map((campaign) => campaign.id));

@@ -126,6 +126,12 @@ flowchart TB
 
 ## 每个功能的读写
 
+后台接口按页面读取。Orders 从订单嵌入读取渠道、明细、交付阶段和设计图。首次解析客户时，用认证用户 ID 过滤 customer，再沿其订单外键读取同一组字段；服务端按 customer_id 复用最多 30 秒的结果。Batches 读订单、渠道、箱子、卡和默认箱规。Campaign 清单读活动和对应的规则、内容块，编辑器另外读取圈人和优惠选项。问卷仅在提交时加载卡号关系。已有两渠道追踪配置和完整样例券时，读取直接使用现有行。Quikr 匹配只读当前品牌和渠道保存的说明。
+
+Batches 首次解析品牌时，从已验证用户对应的 `customer` 嵌入订单、订单渠道、`hommio_box`、`hommio_card.sn` 和 `hommio_brand_setting.default_box_capacity`。箱子与卡的关联包含 `customer_id`。问卷页按问卷嵌入题目和提交记录，分析页沿同一关系取题目、答案和提交时间。菜谱读取本品牌的搭配，社区帖子通过商品外键取同品牌的商品标题。会员页单独查询本品牌 `hommio_integration` 的 `provider = toki`、`status`。
+
+设置页按既有配置账号权限读取 Shopify、Klaviyo 配置及对应凭证的存在状态。品牌资料单独读品牌字段。旧版 Segment Coupons 首次读取按已验证用户关联 `customer_packages`、`klaviyo_segment`、`fc_segment_coupon_config`、`fc_coupon_campaign` 和 `fc_coupon_campaign_segments`。只读账号继续使用既有的演示配置。Presence 已有有效默认分组时直接使用已保存的行。
+
 | 功能 | 读 | 写 |
 | --- | --- | --- |
 | 订单、箱子 | `order`、`order_item`、`fc_order_fulfillment`、`hommio_order_channel`、`hommio_order_design`、`hommio_box`、`hommio_card`、`hommio_brand_setting` | 默认箱规写入 `hommio_brand_setting`。改一只箱子写入 `hommio_box.capacity`。加箱子写入 `hommio_box`，订单号必须是已有的 `order.id`。购买数量不能改 |
@@ -141,6 +147,12 @@ flowchart TB
 | Quikr | `hommio_quikr_link`、`hommio_product`、`hommio_coupon`、`hommio_campaign`、`hommio_quikr_document` | 新链接写入 `hommio_quikr_link`。说明和条目写入 `hommio_quikr_document` |
 | Dashboard | `hommio_event`、`hommio_attribution_report`、`hommio_point_ledger`、`hommio_action_report`、`hommio_community_post`、`hommio_survey_response` | 样例同步写入带 `sample` 的行。真实埋点和归因导入还没接 |
 | 会员前提 | `customer_shopify` 配置、`hommio_integration` | 不在这里写等级。Toki 查询字段还没有 |
+
+### Setup Status
+
+`GET /api/admin/setup-status?channel=dtc|amazon` 只读。登录身份决定品牌，渠道来自当前选择。店铺连接沿用设置页的配置账号范围。DTC 检查 `customer_shopify_config.shop_domain`、`access_token_ref` 和凭证是否存在，Amazon 检查 `reorder_selling_account.seller_id`。DTC 的 Loyalty 读当前品牌 `hommio_integration` 的 Toki 状态。Recharge 使用 Quikr 的手工链接路径。
+
+资源检查按当前品牌和渠道读取 `hommio_product.external_id` 和当前券来源的 `hommio_coupon.external_id`。种子单列为 Sample data，有其他条目显示 Catalog available。订单的渠道和 `hommio_box.order_id` 用于判断有无箱子，旧订单缺少渠道行时归入 DTC。Batches available 表示已有箱子。Published 表示该渠道存在 `hommio_campaign.status = published` 的活动。失败的检查返回空值，界面显示 Unknown。检查过程不补种子、不保存状态。
 
 ## 和现行规格还没对齐的地方
 
@@ -689,7 +701,7 @@ Shopify 已绑定且 Toki 已接上时，某一档可以有自己的每次得分
 
 ## Quikr
 
-品牌进入 Quikr 只维护这一渠道的链接。说明本身不能改。打开页面、保存链接、商品目录变化时，服务端按当前渠道重写一份说明。材料是 `hommio_product` 里这一渠道的商品、`hommio_coupon` 里当前来源可用的券、`hommio_campaign` 里已发布的活动、`hommio_quikr_link` 里这一渠道的链接。问卷不进入。活动保存、券变化、商品刷新和链接保存都会重写这一渠道的说明。
+品牌进入 Quikr 只维护这一渠道的链接。说明本身不能改。打开页面时，服务端同时读取该渠道已保存的说明和用于生成说明的目录，只在说明或条目发生变化时写入。材料是 `hommio_product` 里这一渠道的商品、`hommio_coupon` 里当前来源可用的券、`hommio_campaign` 里已发布的活动、`hommio_quikr_link` 里这一渠道的链接。问卷不进入。活动保存、券变化、商品刷新和链接保存都会重写这一渠道的说明。
 
 匹配只读这一行已经存好的 `entries`。有 `GROQ_API_KEY` 时，Groq 上的 `openai/gpt-oss-20b` 用严格枚举回答其中一个编号或 `none`。没有密钥时不调用模型。编号不在 `entries` 里就回答 `Not found`。服务端只用存好的地址，不采用模型写出的地址、券码或折扣。
 

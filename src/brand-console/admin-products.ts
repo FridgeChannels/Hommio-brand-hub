@@ -112,8 +112,6 @@ export const AMAZON_AUTHORIZED_CATALOG: readonly AmazonCatalogProduct[] = [
   },
 ];
 
-const productUrls = new Map<string, string>();
-
 export function productMatchTerms(product: Pick<WorkspaceProduct, "channel" | "title" | "tags" | "productType" | "productTypes" | "classifications">): string[] {
   if (product.channel === "amazon") {
     return uniqueLower([
@@ -160,11 +158,6 @@ export function refreshDtcProducts(workspace: Workspace): ProductsView {
   return openProducts(workspace, "dtc");
 }
 
-export function rememberProductUrl(id: string, url: string): void {
-  if (!url.trim()) return;
-  productUrls.set(id, httpUrl(url));
-}
-
 export function openStoredProducts(workspace: Workspace, channel: Channel): ProductsView {
   const tracking = openTracking(workspace, channel);
   const source = channel === "dtc" ? "shopify" as const : "amazon-sp-api" as const;
@@ -208,7 +201,7 @@ export function recommendedProductJump(workspace: Workspace, channel: Channel, p
   const product = workspace.products.find((item) => item.id === productId && item.channel === channel);
   if (!product) throw new Error("找不到商品");
   const tracking = openTracking(workspace, channel).value;
-  const url = withTracking(destinationFor(product.id), tracking);
+  const url = withTracking(destinationFor(product), tracking);
   if (channel === "dtc" && !/[?&]utm_/.test(url)) throw new Error("DTC 跳转必须带上 UTM");
   if (channel === "amazon" && !/[?&]tag=/.test(url)) throw new Error("Amazon 跳转必须带上 Attribution tag");
   return url;
@@ -247,9 +240,9 @@ function upsertShopify(workspace: Workspace, item: ShopifyCatalogProduct): void 
   const title = item.title.trim();
   if (!id || !title) throw new Error("商品缺少编号或名称");
   const destination = httpUrl(item.url);
-  productUrls.set(id, destination);
   const row: WorkspaceProduct = {
     id,
+    url: destination,
     channel: "dtc",
     title,
     tags: [...item.tags],
@@ -279,9 +272,9 @@ function upsertAmazon(workspace: Workspace, item: AmazonCatalogProduct): void {
   const asin = item.asin.trim();
   if (!id || !title || !asin) throw new Error("商品缺少编号或名称");
   const destination = httpUrl(item.url);
-  productUrls.set(id, destination);
   const row: WorkspaceProduct = {
     id,
+    url: destination,
     channel: "amazon",
     title,
     tags: [],
@@ -305,8 +298,9 @@ function upsertAmazon(workspace: Workspace, item: AmazonCatalogProduct): void {
   workspace.products.push(row);
 }
 
-function destinationFor(productId: string): string {
-  const known = productUrls.get(productId)
+function destinationFor(product: WorkspaceProduct): string {
+  const productId = product.id;
+  const known = product.url
     ?? SHOPIFY_PRODUCT_SEED.find((item) => item.id === productId)?.url
     ?? AMAZON_AUTHORIZED_CATALOG.find((item) => item.id === productId)?.url;
   if (!known) throw new Error("找不到商品链接");

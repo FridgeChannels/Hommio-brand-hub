@@ -1,3 +1,4 @@
+import { supabaseFetch } from '../../clients/supabase.client.js';
 import { createClient } from '@supabase/supabase-js';
 
 let client;
@@ -23,6 +24,7 @@ export function getSupabase() {
   }
 
   client = createClient(url, key, {
+    global: { fetch: supabaseFetch },
     auth: { persistSession: false, autoRefreshToken: false },
   });
 

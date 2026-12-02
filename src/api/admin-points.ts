@@ -1,3 +1,4 @@
+import { bindMembershipPremises } from "./membership-premises.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   configureBrandAction,
@@ -6,7 +7,7 @@ import {
 } from "../brand-console/admin-rewards.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
-import { freshWorkspace } from "./brand-store.js";
+import { loadActions, freshWorkspace } from "./brand-store.js";
 import { saveBrandActionRow } from "../repositories/hommio-brand.repo.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { getRequestCustomerId } from "./tenant-context.js";
@@ -33,7 +34,7 @@ export async function handleAdminPointsApi(
   }
 
   try {
-    const workspace = await freshWorkspace(customerId);
+    const workspace = await freshWorkspace(customerId, loadActions, bindMembershipPremises);
     if (req.method === "GET" && pathname === "/api/admin/points") {
       const channel = channelOf(url.searchParams.get("channel"));
       const view = pointsAdminView(workspace, channel);

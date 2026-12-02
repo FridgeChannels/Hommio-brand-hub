@@ -1,3 +1,4 @@
+import { readDashboard } from "../lib/page-data.js";
 // ============================================================
 // FC Admin — Klaviyo Segment coupon configuration
 // ============================================================
@@ -5,12 +6,12 @@ const { useState: useStateSC, useEffect: useEffectSC, useCallback: useCallbackSC
 
 const SegmentAPI = {
   async list(discountType = "percentage") {
-    const res = await fetch(`/api/segment-coupon-config?discountType=${discountType}`);
+    const res = await readDashboard(`/api/segment-coupon-config?discountType=${discountType}`);
     if (!res.ok) throw new Error((await res.json()).error || "Failed to load");
     return res.json();
   },
   async getKlaviyoConnection() {
-    const res = await fetch("/api/brand-config");
+    const res = await readDashboard("/api/brand-config?view=integrations");
     if (!res.ok) throw new Error((await res.json()).error || "Failed to load integration status");
     const data = await res.json();
     return {
@@ -18,7 +19,7 @@ const SegmentAPI = {
     };
   },
   async save(payload) {
-    const res = await fetch("/api/segment-coupon-config", {
+    const res = await readDashboard("/api/segment-coupon-config", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -27,7 +28,7 @@ const SegmentAPI = {
     return res.json();
   },
   async setDefault(segmentId, discountType = "percentage") {
-    const res = await fetch("/api/segment-coupon-config/default", {
+    const res = await readDashboard("/api/segment-coupon-config/default", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ segmentId, discountType }),
@@ -307,15 +308,16 @@ function SegmentConfigPage({ readOnly = false } = {}) {
     setLoading(true);
     setError(null);
     try {
-      const [data, klaviyoConnection] = await Promise.all([
-        SegmentAPI.list("percentage"),
-        SegmentAPI.getKlaviyoConnection(),
-      ]);
+      const data = await SegmentAPI.list("percentage");
       const mode = data.segmentMode === "all_only" ? "all_only" : "klaviyo";
-      setRows(apiToLocalRows(data.items, mode));
+      const visibleRows = apiToLocalRows(data.items, mode);
+      if (mode === "klaviyo" && !visibleRows.length) {
+        const connection = await SegmentAPI.getKlaviyoConnection();
+        setKlaviyoConnected(connection.connected);
+      }
+      setRows(visibleRows);
       setCampaigns(data.campaigns ?? []);
       setSegmentMode(mode);
-      setKlaviyoConnected(klaviyoConnection.connected);
       setSaved(false);
     } catch (err) {
       setError(err.message);

@@ -24,8 +24,9 @@ function readonlyError(): AuthError {
 export async function getRequestCustomerId(
   req: IncomingMessage,
   res: ServerResponse,
+  lookupCustomer?: Parameters<typeof getCurrentCustomer>[2],
 ): Promise<number> {
-  const current = await getCurrentCustomer(req, res);
+  const current = await getCurrentCustomer(req, res, lookupCustomer);
   if (!current) {
     throw new AuthError("Unauthorized");
   }
@@ -40,11 +41,16 @@ export async function getRequestCustomerId(
 export async function getRequestConfigCustomerId(
   req: IncomingMessage,
   res: ServerResponse,
+  lookupCustomer?: Parameters<typeof getCurrentCustomer>[2],
 ): Promise<number> {
-  const current = await getCurrentCustomer(req, res);
+  const current = await getCurrentCustomer(req, res, lookupCustomer);
   if (!current) {
     throw new AuthError("Unauthorized");
   }
+  return configCustomerIdFor(current);
+}
+
+export function configCustomerIdFor(current: CurrentCustomer): number {
   return isReadonlyConfigStatus(customerStatus(current))
     ? READONLY_CONFIG_CUSTOMER_ID
     : Number(current.customer.id);

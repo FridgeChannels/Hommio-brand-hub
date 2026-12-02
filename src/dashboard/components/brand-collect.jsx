@@ -95,7 +95,7 @@ function BrandCollectPage({ readOnly = false, onSkip = null, skipLabel = "Skip f
     let cancelled = false;
     (async () => {
       try {
-        const { brand } = await BrandCollectApi.fetchConfiguredInfo();
+        const { brand } = await BrandCollectApi.fetchConfiguredInfo(true);
         if (!cancelled) applyServerConfig(brand || readLocalBrandInfo());
       } catch (err) {
         console.warn("Failed to load brand config:", err);
@@ -227,7 +227,7 @@ function BrandCollectPage({ readOnly = false, onSkip = null, skipLabel = "Skip f
     <main className="admin-content">
       <div className="cfg-page">
         <CfgSection
-          title="Brand Info"
+          title="Brand Identity"
           desc="Enter brand details and extract primary colors from your website."
         >
           {notice && (

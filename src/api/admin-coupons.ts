@@ -1,15 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { configureCoupon, couponSourceFor, openCoupons, type CouponSettings } from "../brand-console/admin-coupons.js";
-import { createWorkspace, type Workspace } from "../brand-console/workflows.js";
+import { createWorkspace } from "../brand-console/workflows.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { getRequestCustomerId } from "./tenant-context.js";
-import { bindMembershipPremises } from "./membership-premises.js";
+import { loadTokiStatus } from "./membership-premises.js";
 import { loadCouponCatalog, storeCouponSync, storeCouponUnlock } from "./coupon-catalog.js";
 import { loadQuikrLibrary, storeQuikrDocument } from "./quikr-library.js";
-
-let workspace: Workspace = createWorkspace();
 
 function channelOf(value: unknown): Channel {
   return value === "amazon" ? "amazon" : "dtc";
@@ -43,8 +41,8 @@ export async function handleAdminCouponsApi(
   }
 
   try {
-    await bindMembershipPremises(workspace, customerId);
-    await loadCouponCatalog(workspace, customerId);
+    const workspace = createWorkspace();
+    await Promise.all([loadTokiStatus(workspace, customerId), loadCouponCatalog(workspace, customerId)]);
     if (req.method === "GET" && pathname === "/api/admin/coupons") {
       json(res, 200, openCoupons(workspace, channelOf(url.searchParams.get("channel"))));
       return true;
@@ -54,7 +52,6 @@ export async function handleAdminCouponsApi(
       const channel = channelOf(body.channel ?? url.searchParams.get("channel"));
       if (body.action === "sync") {
         await storeCouponSync(customerId, couponSourceFor(workspace, channel));
-        await loadCouponCatalog(workspace, customerId);
         await loadQuikrLibrary(workspace, customerId);
         await storeQuikrDocument(workspace, customerId, channel);
         json(res, 200, openCoupons(workspace, channel));
@@ -67,7 +64,6 @@ export async function handleAdminCouponsApi(
       const settings = settingsFrom(body);
       configureCoupon(workspace, channel, settings);
       await storeCouponUnlock(customerId, settings.id, settings.enabled, settings.stock, settings.points);
-      await loadCouponCatalog(workspace, customerId);
       await loadQuikrLibrary(workspace, customerId);
       await storeQuikrDocument(workspace, customerId, channel);
       json(res, 200, openCoupons(workspace, channel));

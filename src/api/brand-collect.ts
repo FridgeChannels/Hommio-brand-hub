@@ -149,7 +149,7 @@ export async function handleGetBrandCollectConfig(
     const brandInfoContext = await getRequestBrandInfoContext(req, res);
     const config = await getConfiguredInfo(
       brandInfoContext.customerId,
-      { customerScopedBrandInfo: brandInfoContext.customerScopedBrandInfo },
+      { customerScopedBrandInfo: brandInfoContext.customerScopedBrandInfo, brandOnly: new URL(req.url ?? "/", "http://localhost").searchParams.get("view") === "brand" },
     );
     json(res, 200, config);
   } catch (err) {

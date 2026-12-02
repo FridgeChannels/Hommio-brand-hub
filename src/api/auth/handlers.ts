@@ -32,7 +32,12 @@ function clearPostLoginRedirectCookie(res: ServerResponse): void {
   ]);
 }
 
+// A first-login claim can only succeed once. Older databases may lack the migration.
+const seenDashboardCustomers = new Set<number>();
+let retryFirstLoginColumnAt = 0;
+
 async function claimFirstDashboardLogin(customerId: number): Promise<boolean> {
+  if (seenDashboardCustomers.has(customerId) || Date.now() < retryFirstLoginColumnAt) return false;
   const { data, error } = await getSupabase()
     .from("customer")
     .update({ setup_first_login_seen_at: new Date().toISOString() })
@@ -46,11 +51,14 @@ async function claimFirstDashboardLogin(customerId: number): Promise<boolean> {
       (error.code === "42703" || error.code === "PGRST204")
       && error.message.includes("setup_first_login_seen_at");
     if (missingSetupColumn) {
+      retryFirstLoginColumnAt = Date.now() + 60_000;
       console.warn("[auth] setup first-login migration is pending; continuing without automatic setup");
       return false;
     }
     throw error;
   }
+  if (seenDashboardCustomers.size >= 2048) seenDashboardCustomers.delete(seenDashboardCustomers.values().next().value!);
+  seenDashboardCustomers.add(customerId);
   return Boolean(data);
 }
 

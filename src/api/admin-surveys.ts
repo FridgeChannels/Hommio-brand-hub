@@ -1,3 +1,5 @@
+import { bindMembershipPremises } from "./membership-premises.js";
+import { loadDimensionLibrary } from "./dimension-library.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   saveSurvey,
@@ -7,7 +9,7 @@ import {
 } from "../brand-console/admin-surveys.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
-import { freshWorkspace, persistSurvey } from "./brand-store.js";
+import { loadSurveys, loadAudienceBatches, loadCards, loadActions, freshWorkspace, persistSurvey } from "./brand-store.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { getRequestCustomerId } from "./tenant-context.js";
 import { isUuid, saveBrandActionRow, saveSurveySubmission } from "../repositories/hommio-brand.repo.js";
@@ -34,7 +36,9 @@ export async function handleAdminSurveysApi(
   }
 
   try {
-    const workspace = await freshWorkspace(customerId);
+    const workspace = await freshWorkspace(customerId, loadSurveys, loadAudienceBatches, loadDimensionLibrary, bindMembershipPremises);
+    if (pathname.endsWith("/submit")) await loadCards(workspace, customerId);
+    if (pathname.endsWith("/reward") || pathname.endsWith("/submit")) await loadActions(workspace, customerId);
     if (req.method === "GET" && pathname === "/api/admin/surveys") {
       json(res, 200, surveyAdminView(workspace, channelOf(url.searchParams.get("channel"))));
       return true;

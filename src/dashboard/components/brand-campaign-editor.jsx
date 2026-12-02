@@ -1,3 +1,4 @@
+import { readDashboard } from "../lib/page-data.js";
 // Campaign editor for the logged-in FridgeChannel Admin. Publishes on save. No card preview.
 const { useState: useStateBrandCampaignEditor, useEffect: useEffectBrandCampaignEditor } = React;
 
@@ -31,8 +32,8 @@ function BrandCampaignEditorPage({ channel = "dtc", onOpenCampaigns }) {
     setError("");
     const id = new URLSearchParams(window.location.search).get("id");
     Promise.all([
-      fetch(`/api/admin/campaigns/editor?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" }),
-      fetch(`/api/admin/campaigns?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" }),
+      readDashboard(`/api/admin/campaigns/editor?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" }),
+      readDashboard(`/api/admin/campaigns?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" }),
     ])
       .then(async ([editorRes, listRes]) => {
         const editorBody = await editorRes.json().catch(() => ({}));
@@ -143,7 +144,7 @@ function BrandCampaignEditorPage({ channel = "dtc", onOpenCampaigns }) {
         ],
       };
       if (campaignId) payload.id = campaignId;
-      const res = await fetch("/api/admin/campaigns", {
+      const res = await readDashboard("/api/admin/campaigns", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },

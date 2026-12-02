@@ -259,7 +259,7 @@ function SurveyCampaignDashboardPage({ campaign, onBack }) {
             <button type="button" className="icon-btn survey-back-btn" onClick={onBack}
               aria-label="Back to survey list" title="Back to survey list">←</button>
             <div>
-              <div className="muted" style={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase" }}>Survey Results</div>
+              <div className="muted" style={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.04em" }}>Survey Results</div>
               <h2 className="module-title survey-detail-title">{campaignName}</h2>
             </div>
           </div>

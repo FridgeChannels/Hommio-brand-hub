@@ -8,6 +8,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY tsconfig.json ./
+COPY scripts/build-dashboard.mjs ./scripts/build-dashboard.mjs
 COPY src/ ./src/
 RUN npm run build
 

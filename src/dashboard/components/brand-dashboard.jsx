@@ -1,3 +1,4 @@
+import { readDashboard } from "../lib/page-data.js";
 // ============================================================
 // Brand Dashboard — 收入优先版（按 docs/礼包版本dashboard PRD 实现）
 // 1 时间筛选 / 2 收入概览 / 3 物理触点表现 / 4 优惠券收入漏斗 / 5 优惠券表现 / 6 收入趋势
@@ -677,7 +678,7 @@ function HouseholdArea({ series }) {
   );
 }
 
-function MetricLibraryPanel({ channel }) {
+function MetricLibraryPanel({ channel, boardName }) {
   const lib = () => window.MetricLibrary;
   const [layout, setLayout] = useStateBD(() => lib().readStoredLayout(channel, localStorage));
   const [open, setOpen] = useStateBD(false);
@@ -689,7 +690,7 @@ function MetricLibraryPanel({ channel }) {
 
   const loadMetrics = () => {
     setMetrics((current) => ({ ...current, loading: true }));
-    return fetch(`/api/admin/dashboard-metrics?channel=${channel === "amazon" ? "amazon" : "dtc"}`, { credentials: "same-origin" })
+    return readDashboard(`/api/admin/dashboard-metrics?channel=${channel === "amazon" ? "amazon" : "dtc"}`, { credentials: "same-origin" })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error || "Failed to load metrics");
@@ -714,7 +715,7 @@ function MetricLibraryPanel({ channel }) {
 
   const syncSample = () => {
     const version = metrics.sampleVersion === 1 ? 2 : 1;
-    fetch(`/api/admin/dashboard-metrics?channel=${channel === "amazon" ? "amazon" : "dtc"}`, {
+    readDashboard(`/api/admin/dashboard-metrics?channel=${channel === "amazon" ? "amazon" : "dtc"}`, {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
@@ -724,11 +725,16 @@ function MetricLibraryPanel({ channel }) {
 
   function readingText(metric) {
     const reading = readingByKey[metric.key];
-    if (!reading || metrics.loading) return "Loading…";
+    if (metrics.loading) return "Loading…";
+    if (!reading) return "Unavailable";
     if (reading.state === "no_report") return "No report yet";
     if (reading.state === "no_activity") return "No activity yet";
     return reading.display;
   }
+
+  const overview = boardName === "Overview";
+  const boardKeys = catalog.filter(metric => metric.board === boardName).map(metric => metric.key);
+  const visibleKeys = overview ? layout : [...new Set([...layout.filter(key => boardKeys.includes(key)), ...boardKeys])];
 
   return (
     <section className="metric-library-panel" aria-label="Dashboard metrics">
@@ -736,9 +742,9 @@ function MetricLibraryPanel({ channel }) {
         <p className="module-sub">
           {channel === "amazon" ? "Amazon" : "DTC"} metrics for this month. Counts come from Hommio activity. Revenue comes from the attribution report and is not tied to a card.
         </p>
-        <button type="button" className="btn" onClick={() => { setDraft(layout); setOpen(true); }}>
+        {overview && <button type="button" className="btn" onClick={() => { setDraft(layout); setOpen(true); }}>
           Metric library
-        </button>
+        </button>}
         <button type="button" className="btn" data-sync-sample="" onClick={syncSample}>
           {metrics.sample ? "Run scheduled update" : "Load sample data"}
         </button>
@@ -747,7 +753,7 @@ function MetricLibraryPanel({ channel }) {
         <p className="module-sub" data-sample-banner="">Sample data. This is not from a connected store or from card holders.</p>
       )}
       <div className="metric-boards">
-        {lib().layoutBoards(layout, catalog).map((board) => (
+        {lib().layoutBoards(visibleKeys, catalog).map((board) => (
           <section key={board.board} className="metric-board" aria-label={board.board}>
             <h3>{board.board}</h3>
             {(() => {
@@ -873,20 +879,20 @@ function MetricLibraryPanel({ channel }) {
   );
 }
 
-function BrandDashboardPage({ channel = "dtc" }) {
+function BrandDashboardPage({ channel = "dtc", board = "Overview" }) {
   return (
     <main className="admin-content survey-dashboard-page brand-dashboard-page">
       <header className="survey-dashboard-head">
         <div className="survey-dashboard-head-meta">
           <div className="survey-dashboard-head-context">
             <div>
-              <h2 className="module-title survey-detail-title">Dashboard</h2>
-              <span className="module-sub">Metrics for this channel. Choose and arrange them from the metric library.</span>
+              <h2 className="module-title survey-detail-title">{board}</h2>
+
             </div>
           </div>
         </div>
       </header>
-      <MetricLibraryPanel channel={channel} />
+      <MetricLibraryPanel channel={channel} boardName={board} />
     </main>
   );
 }

@@ -10,6 +10,81 @@ S01 的规则测试已通过（`tests/hommio/brand-console.test.ts`、`tests/hom
 | --- | --- | --- |
 | S01 | 库表与箱规、维度、优惠、积分、指标规则 | 已完成。2026-12-01 已应用到线上项目 fridgechannel。字段和流转见 `docs/hommio-schema.md`。Admin 页面仍读内存 |
 | S02 | 订单、Batches、Campaigns、商品、券、问卷、购物清单、社区、积分、会员、Quikr、Dashboard、设置 | 页面已接到 Admin。消费者项目要接的接口和表在 `docs/consumer-integration.md`。`/api/hommio/*` 不是那套接口。Community 由 Hommio 打开后，品牌才能开关同步，并选择默认好评或自选渠道和标签。邮件不落库。抓取规则见 `docs/this-version.md`，抓取尚未实现。Products / Coupons 两层见同一文件。Membership 的前提是 Shopify 已绑定。Campaign 和问卷用同一份维度库，按条件显示。问卷由品牌设定同一张卡多少天内只能填一次。Coupons 进来是当前来源的清单；解锁单独成行，这一版只保存所有人的积分。接上 Toki 后不在这里改价。`hommio_coupon` 三张表已应用到 fridgechannel，Coupons 页和 Campaign 优惠选项读写它们。还没有真实来源拉取。消费者对接见 `docs/membership-consumer.md`。向 Toki 取等级的查询字段到来之前不写。Klaviyo 同步后再圈人仍是联动测试。 |
+| S03 | 品牌后台文字大小写 | 已完成。品牌打开 Orders 并查看订单时，导航分组、订单字段和设计图注按文案原有大小写显示。所有后台页面沿用这条排版规则。 |
+| S04 | 后台加载性能 | 已完成。后台按页面读取数据。本地浏览器在 DTC 渠道直接打开 Orders 至订单数量可见用时 4.89 秒（此前 12.03 秒），从 Batches 切回用时 2.29 秒（此前 10.28 秒）。同次操作中 Batches 用时 1.23 秒、Campaigns 用时 2.62 秒、Community 用时 1.15 秒。以上均为单次观测。 |
+| S05 | 有订单的品牌打开 Orders | 已完成。本地已登录品牌首次打开 DTC Orders，在服务已预取公开验签密钥、还没有缓存订单时，0.86 秒看到真实订单数量。从 Batches 切回、命中订单缓存时为 0.20 秒。两项各为单次测量，目标均为 1 秒。测试覆盖身份与渠道隔离、30 秒过期及真实数量和设计字段。 |
+| S06 | Brand Hub 导航、首次使用和 Setup Status | 已完成。品牌在当前渠道按 Orders、Resources、Magnets、Analytics、Settings 访问原有功能，首次从首页进入 Integrations，在任一后台页面可查看配置任务、状态、影响和下一步。 |
+| S07 | 后台各页打开与侧栏切换 | 已完成本地优化。已登录账号有业务数据或配置的页面，独立打开和导航切换本轮实测均在 1 秒内。部分页面的真实非空数据仍待验，见 S07 验收。 |
+| S08 | 左侧导航默认展开，移除导航副标题 | 导航已完成。品牌在桌面或手机打开后台时直接看到当前渠道的全部菜单项，各组可独立收起和展开。 |
+
+### S08 验收
+
+1. 直接打开 Analytics 的 Quikr，检查所有分组同时展开、当前入口高亮。左栏一级标题只显示名称，设置侧栏中也没有说明性小标题。
+2. 手动收起一个分组，其他分组仍展开。进入另一个页面、切换渠道后保持手动选择，刷新恢复默认全部展开。手机首次进入时菜单同样展开。
+3. 共享导航复用现有业务读取。在本地已登录 DTC 浏览器中，分别测量直达和实际点击后 Quikr 的 Search volume、设置中 Account 的已保存邮箱可见的耗时。指标是样例或空状态时注明。
+
+2026-12-02 本地 Chrome 验收。改前浏览器在 Quikr 直达时只有 Analytics 展开，导航副标题测试同时失败。改后通过桌面 1400×920、手机 390×844 的直接进入、独立折叠、跨组跳转、刷新和渠道切换。另在当前已登录的 Integrations 页面刷新，确认四个有子项的组全部展开，Orders 直接可点，两处侧栏均无副标题。
+
+`npm test -- tests/dashboard/admin-shell-nav.test.ts tests/dashboard/brand-admin-nav.test.ts` 通过 8 项；`npm run typecheck`、`node scripts/build-dashboard.mjs` 通过。
+
+| 本地 localhost:8080，已登录 DTC 品牌 | 无业务结果缓存直接打开 | 点击切换 |
+| --- | ---: | ---: |
+| 设置 Account，已保存的账号邮箱 | 48 ms | 30 ms |
+| Analytics → Quikr，Search volume 的服务端确认空状态 | 服务重新构建后首测 1707 ms；新浏览器上下文复测 701 ms | 981 ms |
+
+Quikr 直达首测超出 1 秒。复测时指标请求在 52 ms 发出、668 ms 收完；该测试品牌没有真实搜索记录，非空搜索量仍待验。
+
+### 后续功能的性能验收
+
+S05、S07 的性能目标长期适用于全项目。以后每个涉及业务页面的开发项，在验收栏写明首屏应看到的真实字段，分别记录首次打开和点击切换到该字段可见的耗时，两项均须在 1 秒内。样例或空状态单独记录。完整口径见 [项目标准](../AGENTS.md#业务数据在-1-秒内可见)。下文 S07 表保留本次本地实测结果。
+
+### S06 验收
+
+1. 在 DTC 展开各组并打开资源、发布检查和七个分析入口。资源与分析的 Quikr、Rewards 各自进入不同页面，刷新保留位置，原有订单、编辑器和设置深链接仍可用。
+2. 首次登录从首页进入当前渠道的 Integrations，再从侧栏打开 Setup Status。回访首页进入 Overview。显式打开的业务深链接优先。
+3. 分别查看未准备、仅有样例、已有资源和读取失败的状态，点击对应入口并返回。切到 Amazon 后只展示该渠道的任务和指标。状态检查是只读操作。
+
+2026-12-02 验收记录。修改前，导航分组和问卷命名断言失败，Setup Status 界面规则及接口模块缺失。实现后执行 `npm test -- tests/dashboard/{admin-shell-nav,brand-admin-nav,admin-surveys,metric-library,setup-status,setup-status-api}.test.ts`，27 项通过；`npm run typecheck` 和 `npm run build` 通过。
+
+Chrome 内使用本地测试品牌登录，走通 Orders、七个 DTC 资源、三个 Magnets 入口、发布编辑器、七个分析页和设置；刷新 Business 后仍显示该看板。DTC、Amazon 状态页分别显示 7、5 行；打开样例目录后状态显示 Sample data。390 像素宽度下从 Menu 进入 Batches，状态表无横向溢出。首次登录、返回首页、读取失败、重试和已有发布的分支使用受控响应完成浏览器验收，无需修改真实品牌的首次登录标记或发布活动。
+
+### S07 验收
+
+2026-12-02，在本机 `localhost:8080` 已登录的浏览器测量。首次打开从新文档导航开始，切换从实际点击开始，截止于目标记录、字段或经服务端确认的状态出现在可绘制的页面。表内单位为毫秒。每格依次为直接打开、切换。包含二级设置和编辑器的页内入口。测量沿用浏览器和服务正常的连接、静态资源缓存，各页取本轮验收观测值。
+
+| 页面 | DTC 打开 / 切换 | Amazon 打开 / 切换 |
+| --- | ---: | ---: |
+| Batches | 812 / 423 | 377 / 327 |
+| Products | 914 / 451 | 372 / 316 |
+| Quikr | 517 / 396 | 682 / 328 |
+| Survey Content | 418 / 597 | 419 / 363 |
+| Community | 370 / 453 | 367 / 329 |
+| Points | 345 / 626 | 无入口 |
+| Rewards | 372 / 496 | 346 / 326 |
+| Membership | 355 / 529 | 无入口 |
+| Campaign | 704 / 854 | 652 / 624 |
+| Preview & Publish | 662 / 28 | 806 / 25 |
+| Campaign Editor | 676 / 761 | 677 / 695 |
+| Setup Status | 951 / 966 | 349 / 331 |
+| Brand Identity | 918 / 853 | 780 / 762 |
+| Integrations | 754 / 629 | 322 / 25 |
+| Shopify / Klaviyo / Toki | 648 / 331、630 / 29、341 / 328 | 无入口 |
+| Amazon 连接 | 无入口 | 405 / 26 |
+| Account | 54 / 29 | 55 / 29 |
+| Tracking | 339 / 329 | 357 / 328 |
+| 分析 Overview | 404 / 484 | 400 / 325 |
+| 分析 Conversion | 488 / 28 | 341 / 27 |
+| 分析 Quikr | 388 / 28 | 372 / 28 |
+| 分析 Utility | 357 / 28 | 342 / 28 |
+| 分析 Belonging | 338 / 28 | 372 / 29 |
+| 分析 Rewards | 328 / 28 | 无入口 |
+| 分析 Business | 359 / 27 | 362 / 28 |
+
+旧深链接只测直接进入。Recipes 在 DTC、Amazon 分别为 359、365 毫秒。Onboarding 的 Shopify、Klaviyo、品牌资料分别为 377、564、775 毫秒。Segment Coupons 的 12 条已保存分组从 4160 降至 469 毫秒。
+
+数据范围：分析看板显示数据库内带样例标记的指标，部分资源目录也包含种子行。Survey Content 在本次账号返回空清单，Community 返回当前授权状态。Amazon 的商品和活动列表为空，Batches 只验证到该品牌的默认箱规。实际订单批次、已保存活动、配置字段和分组行按页面显示的值计时。纯占位入口没有业务数据终点。测量未覆盖生产访问延迟或这些缺少记录的页面在真实大数据量下的耗时。
+
+定向测试使用 `npm test -- tests/dashboard/page-first-data.test.ts tests/dashboard/membership-page-read.test.ts`、`npm test -- tests/dashboard/page-loading.test.ts -t 'batch membership|first Batches'`、`npm test -- tests/segment-coupon-config/segment-coupon-config.service.test.ts` 和 `npm test -- tests/segment-coupon-config/first-read.test.ts` 中对应的用例。覆盖首读、同页请求合并、保存后更新、多渠道、会员品牌归属、只读配置及旧分组。首读和分组的新增回归均先复现失败，再验证修复。`npm run build` 通过。
 
 改代码只针对上面「可开发」的项。下面旧表里的「可开发」不再作为写代码的依据。
 

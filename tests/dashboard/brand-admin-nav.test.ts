@@ -2,6 +2,8 @@ import { describe, expect, it, beforeEach, vi } from "vitest";
 import {
   buildBrandAdminNavGroups,
   collectNavItemIds,
+  pathForAdminSection,
+  parseAdminSectionPath,
   CHANNEL_STORAGE_KEY,
   getStoredChannel,
   setStoredChannel,
@@ -46,13 +48,21 @@ describe("Brand admin navigation", () => {
     expect(ids).toContain("membership");
   });
 
-  it("groups navigation like the brand console demo", () => {
-    const groups = buildBrandAdminNavGroups({ channel: "dtc", connections: baseConn, onboardingGroups: [] });
-    const labels = groups.map((g) => g.label).filter(Boolean);
-    expect(labels).toContain("Inserts Management");
-    expect(labels).toContain("Campaign Management");
-    expect(labels).toContain("Resources");
-    expect(labels).toContain("Settings");
+  it("groups the Brand Hub destinations in business order", () => {
+    const groups = buildBrandAdminNavGroups({ channel: "dtc" });
+    expect(groups.map(group => group.label)).toEqual(["Orders", "Resources", "Magnets", "Analytics", "Settings"]);
+    expect(groups.map(group => group.items.map(item => item.label))).toEqual([
+      ["Orders"],
+      ["Products", "Quikr", "Survey Content", "Community", "Points", "Rewards", "Membership"],
+      ["Batches", "Campaign", "Preview & Publish"],
+      ["Overview", "Conversion", "Quikr", "Utility", "Belonging", "Rewards", "Business"],
+      ["Brand Identity", "Integrations"],
+    ]);
+    for (const id of [...collectNavItemIds(groups), "setup-status", "campaign-editor", "recipes", "tracking"]) {
+      const url = new URL(pathForAdminSection(id), "http://localhost");
+      expect(parseAdminSectionPath(url.pathname, url.searchParams)).toBe(id);
+    }
+    expect(new Set(collectNavItemIds(groups)).size).toBe(collectNavItemIds(groups).length);
   });
 
   it("persists channel in localStorage", () => {

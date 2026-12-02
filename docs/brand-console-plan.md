@@ -18,6 +18,23 @@
 
 ## 登录后的菜单
 
+2026-12-02 确认。品牌进入 Brand Hub 后按 DTC / Amazon 切换。首次从首页进入 Settings 下的 Integrations，回访首页进入可自选指标的 Overview。
+
+| 一级菜单 | 用途 | 入口 |
+| --- | --- | --- |
+| 01 Orders | Business Input | 订单列表和详情，包括模板、购买模块、数量和交付状态 |
+| 02 Resources | Data Foundation | Products、Quikr、Survey Content、Community、Points、Rewards、Membership |
+| 03 Magnets | Experience Layer | Batches、Campaign、Preview & Publish |
+| 04 Analytics | Data Output | Overview、Conversion、Quikr、Utility、Belonging、Rewards、Business |
+| 05 Settings | System Setup | Brand Identity、Integrations。账号、授权、连接状态和 Tracking 在设置内 |
+
+Amazon 资源使用 Amazon 商品和券，积分和会员配置仅在 DTC 提供。Analytics 的 Rewards 指标属于 DTC。Preview & Publish 提供当前受众、时间、内容和发布编辑器。消费者模拟和历史版本另行交付。
+
+全局 Setup Status 在侧栏列出当前渠道的配置任务、状态、影响和入口。检查来源和验收步骤见 `docs/this-version.md` 和 `docs/development-list.md` 的 S06。
+
+<details>
+<summary>2026-12-01 菜单草案与讨论记录</summary>
+
 - 状态：待确认
 - 第一眼：概览、订单、磁卡、资源、分析、设置。
 - 磁卡下面：箱子、活动。
@@ -77,6 +94,8 @@
 | Tracking | UTM | Attribution tag |
 
 Orders、Batches、Campaigns、Surveys、Shopping List、Quikr、Dashboard 两个渠道都有。Campaigns 在 Amazon 里能用来圈人的维度更少。
+
+</details>
 
 ---
 

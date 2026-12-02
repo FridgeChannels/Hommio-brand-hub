@@ -1,3 +1,4 @@
+import { readDashboard } from "../lib/page-data.js";
 // Products for the logged-in FridgeChannel Admin.
 // DTC lists Shopify products and can refresh now. Tags are Shopify tags.
 // Amazon lists authorized product info. The tag line is openTracking: read-only.
@@ -12,7 +13,7 @@ function BrandProductsPage({ channel = "dtc" }) {
   const loadProducts = (activeChannel, cancelled) => {
     setLoading(true);
     setError("");
-    return fetch(`/api/admin/products?channel=${encodeURIComponent(activeChannel)}`, { credentials: "same-origin" })
+    return readDashboard(`/api/admin/products?channel=${encodeURIComponent(activeChannel)}`, { credentials: "same-origin" })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error || "Failed to load products");
@@ -41,7 +42,7 @@ function BrandProductsPage({ channel = "dtc" }) {
     setRefreshing(true);
     setError("");
     try {
-      const res = await fetch("/api/admin/products", {
+      const res = await readDashboard("/api/admin/products", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },

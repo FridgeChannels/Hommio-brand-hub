@@ -1,9 +1,10 @@
+import { readDashboard } from "../lib/page-data.js";
 // Connections for the logged-in Hommio Admin.
 // Shopify and Klaviyo stay on their existing settings pages.
 // Toki becomes Connected only after a probe accepts the pasted API key.
 const { useState: useStateBrandConnections, useEffect: useEffectBrandConnections } = React;
 
-function BrandConnectionsPage({ section = "settings-connections", channel = "dtc", shopifyReady = false, klaviyoReady = false, amazonReady = false, onTokiConnected }) {
+function BrandConnectionsPage({ section = "settings-connections", channel = "dtc", shopifyReady = false, klaviyoReady = false, amazonReady = null, onTokiConnected }) {
   const [data, setData] = useStateBrandConnections(null);
   const [loading, setLoading] = useStateBrandConnections(true);
   const [error, setError] = useStateBrandConnections("");
@@ -14,7 +15,7 @@ function BrandConnectionsPage({ section = "settings-connections", channel = "dtc
   const loadConnections = (cancelled) => {
     setLoading(true);
     setError("");
-    return fetch("/api/admin/connections", { credentials: "same-origin" })
+    return readDashboard("/api/admin/connections", { credentials: "same-origin" })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error || "Failed to load connections");
@@ -34,9 +35,10 @@ function BrandConnectionsPage({ section = "settings-connections", channel = "dtc
   };
 
   useEffectBrandConnections(() => {
+    if (channel === "amazon") return;
     let stopped = false;
     loadConnections(() => stopped);
-    fetch("/api/brand-config", { credentials: "same-origin" })
+    readDashboard("/api/brand-config?view=integrations", { credentials: "same-origin" })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error || "Failed to load store status");
@@ -57,14 +59,14 @@ function BrandConnectionsPage({ section = "settings-connections", channel = "dtc
         }
       });
     return () => { stopped = true; };
-  }, []);
+  }, [channel]);
 
   const submit = async (action, extra) => {
     if (busy) return;
     setBusy(action);
     setError("");
     try {
-      const res = await fetch("/api/admin/connections", {
+      const res = await readDashboard("/api/admin/connections", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -152,11 +154,11 @@ function BrandConnectionsPage({ section = "settings-connections", channel = "dtc
     return (
       <div className="cfg-page brand-inserts-page">
         <CfgSection
-          title="Connections"
+          title="Integrations"
           desc="This channel connects Amazon."
         >
           <div className="brand-insert-list">
-            <article className="brand-list-card is-static" data-connection="amazon" data-connected={amazonReady ? "true" : "false"}>
+            <article className="brand-list-card is-static" data-connection="amazon" data-connected={typeof amazonReady === "boolean" ? String(amazonReady) : ""}>
               <header className="brand-list-card-head">
                 <h3 className="brand-list-card-title">Amazon</h3>
                 <a href="/reorder/settings/amazon">Open Amazon setup</a>
@@ -164,7 +166,7 @@ function BrandConnectionsPage({ section = "settings-connections", channel = "dtc
               <dl className="brand-list-card-facts">
                 <div>
                   <dt>Status</dt>
-                  <dd>{amazonReady ? "Connected" : "Not connected"}</dd>
+                  <dd>{amazonReady === null ? "Checking…" : amazonReady === "unknown" ? "Unavailable" : statusLabel(amazonReady)}</dd>
                 </div>
                 <div>
                   <dt>Used for</dt>
@@ -196,7 +198,7 @@ function BrandConnectionsPage({ section = "settings-connections", channel = "dtc
   return (
     <div className="cfg-page brand-inserts-page">
       <CfgSection
-        title="Connections"
+        title="Integrations"
         desc="Shopify, Klaviyo, and Toki each have a settings page. Connected appears only after Hommio accepts the connection."
       >
         {loading && !data && <PageLoading />}

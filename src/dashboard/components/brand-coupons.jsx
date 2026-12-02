@@ -1,3 +1,4 @@
+import { readDashboard } from "../lib/page-data.js";
 // Coupons for the logged-in FridgeChannel Admin.
 // The page opens on this channel's current source. Sync refreshes that source.
 // DTC without Toki: open one Shopify coupon to set availability, stock, and points for everyone.
@@ -40,7 +41,7 @@ function BrandCouponsPage({ channel = "dtc" }) {
   const loadCoupons = (activeChannel, cancelled) => {
     setLoading(true);
     setError("");
-    return fetch(`/api/admin/coupons?channel=${encodeURIComponent(activeChannel)}`, { credentials: "same-origin" })
+    return readDashboard(`/api/admin/coupons?channel=${encodeURIComponent(activeChannel)}`, { credentials: "same-origin" })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error || "Failed to load coupons");
@@ -82,7 +83,7 @@ function BrandCouponsPage({ channel = "dtc" }) {
     setSaving(true);
     setError("");
     try {
-      const res = await fetch("/api/admin/coupons", {
+      const res = await readDashboard("/api/admin/coupons", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -111,7 +112,7 @@ function BrandCouponsPage({ channel = "dtc" }) {
     setSyncing(true);
     setError("");
     try {
-      const res = await fetch("/api/admin/coupons", {
+      const res = await readDashboard("/api/admin/coupons", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -148,7 +149,7 @@ function BrandCouponsPage({ channel = "dtc" }) {
         data-coupon-source={view?.source || ""}
       >
         <CfgSection
-          title="Coupons"
+          title="Rewards"
           desc={description}
           action={view ? (
             <button

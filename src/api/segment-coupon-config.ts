@@ -5,9 +5,15 @@ import {
   getRequestConfigCustomerId,
   getRequestCustomerId,
 } from "./tenant-context.js";
+import { getSupabase } from "../clients/supabase.client.js";
+import { CUSTOMER_SELECT } from "../lib/auth/getCurrentCustomer.js";
+import type { CustomerRecord } from "../lib/auth/types.js";
+import { PACKAGE_PRESENCE_CODE } from "../constants/package-segment.js";
 import { AuthError } from "../lib/auth/errors.js";
 import {
   listSegmentCouponConfig,
+  resolveSegmentCouponRows,
+  type SegmentCouponRows,
   saveSegmentCouponConfig,
   setDefaultSegmentCouponConfig,
   type SaveSegmentCouponConfigInput,
@@ -28,15 +34,53 @@ function parseDiscountType(url: URL): SegmentDiscountType {
   return raw as SegmentDiscountType;
 }
 
+type SegmentCustomer = CustomerRecord & Omit<SegmentCouponRows, "presenceMode"> & {
+  packages: { plan: { code: string } }[];
+};
+
+async function readSegmentCustomer(authUserId: string, discountType: SegmentDiscountType) {
+  const { data, error } = await getSupabase().from("customer")
+    .select([
+      CUSTOMER_SELECT,
+      "packages:customer_packages(plan:packages!inner(code))",
+      "segments:klaviyo_segment!klaviyo_segment_customer_id_fkey(segment_id,name,is_active,is_processing,synced_at)",
+      "configs:fc_segment_coupon_config(*)",
+      "campaigns:fc_coupon_campaign(id:campaign_id,key:campaign_key,name,discountType:discount_type,value,minPurchaseAmount:min_purchase_amount,startsAt:starts_at,endsAt:ends_at,status)",
+      "bindings:fc_coupon_campaign_segments(status,klaviyo_segment_id,campaign_id)",
+    ].join(","))
+    .eq("auth_user_id", authUserId)
+    .eq("packages.is_active", true)
+    .or("ends_at.is.null,ends_at.gt.now()", { referencedTable: "packages" })
+    .eq("configs.discount_type", discountType)
+    .eq("campaigns.status", "active")
+    .order("created_at", { referencedTable: "campaigns", ascending: false })
+    .order("priority", { referencedTable: "bindings", ascending: false })
+    .maybeSingle<SegmentCustomer>();
+  if (error) throw error;
+  return data;
+}
+
 export async function handleGetSegmentCouponConfig(
   req: IncomingMessage,
   res: ServerResponse,
   url: URL,
 ): Promise<void> {
   try {
-    const customerId = await getRequestConfigCustomerId(req, res);
     const discountType = parseDiscountType(url);
-    const data = await listSegmentCouponConfig(customerId, discountType);
+    let rows: SegmentCouponRows | undefined;
+    const customerId = await getRequestConfigCustomerId(req, res, async authId => {
+      const data = await readSegmentCustomer(authId, discountType);
+      if (!data) return null;
+      const { packages, segments, configs, campaigns, bindings, ...customer } = data;
+      // Read-only accounts show the configured demo workspace. Resolve that scope before using any rows.
+      if (Number(customer.status) === 1) {
+        if (packages.length > 1) throw new Error("More than one active package");
+        rows = { presenceMode: !packages.length || packages[0].plan.code === PACKAGE_PRESENCE_CODE, segments, configs, campaigns, bindings };
+      }
+      return customer;
+    });
+    const data = rows ? await resolveSegmentCouponRows(customerId, discountType, rows)
+      : await listSegmentCouponConfig(customerId, discountType);
     json(res, 200, data);
   } catch (err) {
     const status = err instanceof AuthError ? 401 : 400;

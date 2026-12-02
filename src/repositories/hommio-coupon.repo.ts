@@ -29,6 +29,12 @@ interface CouponJoin {
   hommio_coupon_unlock: UnlockJoin[] | null;
 }
 
+export function hasCouponSeeds(rows: CouponCatalogRow[]): boolean {
+  return rows.some((row) => row.source === "shopify" && row.externalId === "shopify-welcome")
+    && rows.some((row) => row.source === "toki" && row.externalId === "toki-reward-1")
+    && rows.some((row) => row.source === "amazon" && row.externalId === "amz-coupon-1" && row.asins.includes(AMAZON_ASIN));
+}
+
 /** 这个品牌还没有券时，放入三条来源样例。已有的行不改。 */
 export async function ensureCouponSeed(customerId: number): Promise<void> {
   const now = new Date().toISOString();

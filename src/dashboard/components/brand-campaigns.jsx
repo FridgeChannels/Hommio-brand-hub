@@ -1,3 +1,4 @@
+import { readDashboard } from "../lib/page-data.js";
 // Campaign list for the logged-in FridgeChannel Admin. One channel at a time.
 const { useState: useStateBrandCampaigns, useEffect: useEffectBrandCampaigns } = React;
 
@@ -36,7 +37,7 @@ function campaignWhen(value) {
   return date.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 }
 
-function BrandCampaignsPage({ channel = "dtc", onOpenEditor }) {
+function BrandCampaignsPage({ channel = "dtc", review = false, onOpenEditor }) {
   const [data, setData] = useStateBrandCampaigns(null);
   const [loading, setLoading] = useStateBrandCampaigns(true);
   const [error, setError] = useStateBrandCampaigns("");
@@ -45,7 +46,7 @@ function BrandCampaignsPage({ channel = "dtc", onOpenEditor }) {
     let cancelled = false;
     setLoading(true);
     setError("");
-    fetch(`/api/admin/campaigns?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" })
+    readDashboard(`/api/admin/campaigns?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error || "Failed to load campaigns");
@@ -70,11 +71,11 @@ function BrandCampaignsPage({ channel = "dtc", onOpenEditor }) {
     <main className="admin-content">
       <div className="cfg-page brand-inserts-page">
         <CfgSection
-          title="Campaigns"
-          desc={`${channelLabel} campaigns. A card sees this content when it matches the audience and the window.`}
+          title={review ? "Preview & Publish" : "Campaign"}
+          desc={review ? `Review ${channelLabel} audiences, delivery windows and content before publishing from the editor. Consumer simulation and version history are unavailable in this release.` : `${channelLabel} campaigns. A card sees this content when it matches the audience and the window.`}
           action={(
             <button type="button" className="btn accent" onClick={() => onOpenEditor?.()}>
-              New campaign
+              {review ? "Open publish editor" : "New campaign"}
             </button>
           )}
         >
@@ -97,7 +98,7 @@ function BrandCampaignsPage({ channel = "dtc", onOpenEditor }) {
                   <header className="brand-list-card-head">
                     <h3 className="brand-list-card-title">{campaign.name}</h3>
                     <button type="button" className="btn" onClick={() => onOpenEditor?.(campaign.id)}>
-                      Edit
+                      {review ? "Review in editor" : "Edit"}
                     </button>
                   </header>
                   <dl className="brand-list-card-facts">

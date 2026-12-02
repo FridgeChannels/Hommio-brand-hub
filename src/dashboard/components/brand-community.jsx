@@ -1,3 +1,4 @@
+import { readDashboard } from "../lib/page-data.js";
 // Community for the logged-in FridgeChannel Admin.
 // Hommio turns the feature on after the brand's email. The brand then sets sync.
 const { useState: useStateBrandCommunity, useEffect: useEffectBrandCommunity } = React;
@@ -40,7 +41,7 @@ function BrandCommunityPage({ channel = "dtc", view = null }) {
     let cancelled = false;
     setLoading(true);
     setError("");
-    fetch(`/api/admin/community?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" })
+    readDashboard(`/api/admin/community?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error || "Failed to load community");
@@ -65,7 +66,7 @@ function BrandCommunityPage({ channel = "dtc", view = null }) {
     setSaving(true);
     setError("");
     try {
-      const res = await fetch("/api/admin/community", {
+      const res = await readDashboard("/api/admin/community", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -101,7 +102,7 @@ function BrandCommunityPage({ channel = "dtc", view = null }) {
     setSaving(true);
     setError("");
     try {
-      const sourcesRes = await fetch("/api/admin/community", {
+      const sourcesRes = await readDashboard("/api/admin/community", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -109,7 +110,7 @@ function BrandCommunityPage({ channel = "dtc", view = null }) {
       });
       const sourcesBody = await sourcesRes.json().catch(() => ({}));
       if (!sourcesRes.ok) throw new Error(sourcesBody.error || "Could not save channels");
-      const tagsRes = await fetch("/api/admin/community", {
+      const tagsRes = await readDashboard("/api/admin/community", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },

@@ -9,9 +9,7 @@ export async function shopifyIsBound(customerId: number): Promise<boolean> {
   return Boolean(config?.shop_domain?.trim() && config.access_token_ref?.trim());
 }
 
-/** 会员等级圈人的前提：Shopify 已绑定，Toki 以 hommio_integration 的 ready 为准。 */
-export async function bindMembershipPremises(workspace: Workspace, customerId: number): Promise<void> {
-  workspace.shopifyConnected = await shopifyIsBound(customerId);
+export async function loadTokiStatus(workspace: Workspace, customerId: number): Promise<void> {
   const { data, error } = await getSupabase()
     .from("hommio_integration")
     .select("status")
@@ -20,6 +18,15 @@ export async function bindMembershipPremises(workspace: Workspace, customerId: n
     .maybeSingle();
   if (error) throw new Error(error.message);
   workspace.console.tokiConnected = data?.status === "ready";
-  const klaviyo = await getKlaviyoConfigByCustomerId(customerId);
+}
+
+/** 会员等级圈人的前提：Shopify 已绑定，Toki 以 hommio_integration 的 ready 为准。 */
+export async function bindMembershipPremises(workspace: Workspace, customerId: number): Promise<void> {
+  const [shopify, klaviyo] = await Promise.all([
+    shopifyIsBound(customerId),
+    getKlaviyoConfigByCustomerId(customerId),
+    loadTokiStatus(workspace, customerId),
+  ]);
+  workspace.shopifyConnected = shopify;
   workspace.klaviyoConnected = Boolean(klaviyo?.oauth_token_ref?.trim());
 }

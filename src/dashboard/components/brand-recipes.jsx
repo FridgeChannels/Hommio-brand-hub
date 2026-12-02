@@ -1,3 +1,4 @@
+import { readDashboard } from "../lib/page-data.js";
 // Brand recipe and Mate config. Shopping list stays on. Card lists stay on the SN.
 const { useState: useStateBrandRecipes, useEffect: useEffectBrandRecipes } = React;
 
@@ -14,7 +15,7 @@ function BrandRecipesPage({ channel = "dtc" }) {
     let cancelled = false;
     setLoading(true);
     setError("");
-    fetch(`/api/admin/recipes?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" })
+    readDashboard(`/api/admin/recipes?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error || "Failed to load recipes");
@@ -44,7 +45,7 @@ function BrandRecipesPage({ channel = "dtc" }) {
     setSaving(true);
     setError("");
     try {
-      const res = await fetch("/api/admin/recipes", {
+      const res = await readDashboard("/api/admin/recipes", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },

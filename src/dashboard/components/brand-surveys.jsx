@@ -1,3 +1,4 @@
+import { readDashboard } from "../lib/page-data.js";
 // Surveys for the logged-in FridgeChannel Admin.
 // DTC points and the most one card can earn are set on that survey.
 // Results are totals. The page does not list answers for one card.
@@ -49,7 +50,7 @@ function BrandSurveysPage({ channel = "dtc" }) {
     let cancelled = false;
     setLoading(true);
     setError("");
-    fetch(`/api/admin/surveys?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" })
+    readDashboard(`/api/admin/surveys?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error || "Failed to load surveys");
@@ -186,7 +187,7 @@ function BrandSurveysPage({ channel = "dtc" }) {
         payload.maxPoints = maxPoints;
       }
       if (editingId) payload.id = editingId;
-      const res = await fetch("/api/admin/surveys", {
+      const res = await readDashboard("/api/admin/surveys", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -207,7 +208,7 @@ function BrandSurveysPage({ channel = "dtc" }) {
     <main className="admin-content">
       <div className="cfg-page brand-inserts-page">
         <CfgSection
-          title="Surveys"
+          title="Survey Content"
           desc={`What you do here: create ${channelLabel} surveys for matching cards, then review totals. Individual card answers are not shown.`}
           action={!loading && data && !composing ? (
             <button type="button" className="btn accent" data-new-survey="" onClick={startNewSurvey}>

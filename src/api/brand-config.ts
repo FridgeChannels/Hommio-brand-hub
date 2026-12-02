@@ -8,6 +8,7 @@ import {
 import { AuthError } from "../lib/auth/errors.js";
 import {
   getBrandConfig,
+  getIntegrationConfig,
   saveBrandConfig,
   type SaveBrandConfigInput,
 } from "../services/brand-config.service.js";
@@ -19,7 +20,8 @@ export async function handleGetBrandConfig(
 ): Promise<void> {
   try {
     const customerId = await getRequestConfigCustomerId(_req, res);
-    const config = await getBrandConfig(customerId);
+    const config = _url.searchParams.get("view") === "integrations"
+      ? await getIntegrationConfig(customerId) : await getBrandConfig(customerId);
     json(res, 200, config);
   } catch (err) {
     const status = err instanceof AuthError ? 401 : 500;

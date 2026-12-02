@@ -3,12 +3,16 @@ import {
   changeBox,
   changeBrandCapacity,
   orderDetail,
+  detailForOrder,
   ordersFor,
   type Workspace,
 } from "./workflows.js";
 
 export function openOrder(workspace: Workspace, orderId: string) {
-  const detail = orderDetail(workspace, orderId);
+  return orderCard(orderDetail(workspace, orderId));
+}
+
+function orderCard(detail: ReturnType<typeof orderDetail>) {
   return {
     id: detail.id,
     channel: detail.channel,
@@ -24,10 +28,10 @@ export function openOrder(workspace: Workspace, orderId: string) {
   };
 }
 
-export function openOrders(workspace: Workspace, channel: Channel) {
+export function openOrders(workspace: Pick<Workspace, "orders">, channel: Channel) {
   return {
     channel,
-    orders: ordersFor(workspace, channel).map((order) => openOrder(workspace, order.id)),
+    orders: ordersFor(workspace, channel).map((order) => orderCard(detailForOrder(order))),
   };
 }
 

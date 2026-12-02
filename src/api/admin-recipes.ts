@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { openRecipes, saveBrandRecipe } from "../brand-console/admin-recipes.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
-import { freshWorkspace, persistRecipe } from "./brand-store.js";
+import { loadRecipes, loadProducts, freshWorkspace, persistRecipe } from "./brand-store.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { getRequestCustomerId } from "./tenant-context.js";
 
@@ -28,7 +28,7 @@ export async function handleAdminRecipesApi(
   }
 
   try {
-    const workspace = await freshWorkspace(customerId);
+    const workspace = await freshWorkspace(customerId, loadRecipes, loadProducts);
     if (req.method === "GET") {
       json(res, 200, openRecipes(workspace, channelOf(url.searchParams.get("channel"))));
       return true;

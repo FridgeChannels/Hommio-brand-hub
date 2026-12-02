@@ -23,10 +23,8 @@ function OnboardingPage({ progress, skipped, onSkipStep, onExit, onRefresh, bran
   }));
 
   const valid = new Set(stepsWithProgress.map((step) => step.id));
-  // Always walk Brand → Shopify → Klaviyo. Do not jump ahead just because
-  // demo/shared config (e.g. status=3 → customer=5) already looks connected.
   const [stepId, setStepId] = useState(
-    initialStepFromUrl(valid, SETUP_STEP_IDS.brand),
+    initialStepFromUrl(valid, SETUP_STEP_IDS.shopify),
   );
   const [wizardDone, setWizardDone] = useState(false);
   const current = stepsWithProgress.find((step) => step.id === stepId) || stepsWithProgress[0];
@@ -46,11 +44,11 @@ function OnboardingPage({ progress, skipped, onSkipStep, onExit, onRefresh, bran
     const params = new URLSearchParams(window.location.search);
     if (params.get("shopify_oauth") === "success") {
       onRefresh();
+      go(SETUP_STEP_IDS.klaviyo);
     }
     if (params.get("klaviyo_oauth") === "success") {
-      window.sessionStorage.setItem(SESSION_KEY_COMPLETION_PENDING, "1");
       onRefresh();
-      finishWizard();
+      go(SETUP_STEP_IDS.brand);
     }
   }, []);
 
@@ -68,10 +66,10 @@ function OnboardingPage({ progress, skipped, onSkipStep, onExit, onRefresh, bran
     return (
       <div className="onboarding-shell">
         <div className="onboarding-frame">
-          <span>Setup complete</span>
-          <h1>Your workspace is ready</h1>
-          <p>You’ll land on Dashboard, where revenue, coupons, and FC orders appear once connected.</p>
-          <button type="button" className="btn primary" onClick={onExit}>Go to Dashboard</button>
+          <h1>Workspace setup</h1>
+          <p>Check the status of your connections and resources at any time.</p>
+          <a className="btn primary" href="/setup-status">Setup Status</a>
+          <button type="button" className="btn" onClick={onExit}>Go to Overview</button>
         </div>
       </div>
     );
@@ -80,7 +78,7 @@ function OnboardingPage({ progress, skipped, onSkipStep, onExit, onRefresh, bran
   return (
     <div className="onboarding-shell">
       <div className="onboarding-frame">
-        <header className="onboarding-header"><h1>Set up your workspace</h1></header>
+        <header className="onboarding-header"><h1>Set up your workspace</h1><a href="/setup-status">Setup Status</a></header>
         <ol className="onboarding-progress-list">
           {stepsWithProgress.map((step, index) => (
             <li
@@ -101,7 +99,7 @@ function OnboardingPage({ progress, skipped, onSkipStep, onExit, onRefresh, bran
                 onSkip={handleSkip}
                 onSaved={() => {
                   onRefresh();
-                  go(SETUP_STEP_IDS.shopify);
+                  finishWizard();
                 }}
               />
             )
@@ -126,7 +124,7 @@ function OnboardingPage({ progress, skipped, onSkipStep, onExit, onRefresh, bran
                   onSkip={handleSkip}
                   onSaved={() => {
                     onRefresh();
-                    finishWizard();
+                    go(SETUP_STEP_IDS.brand);
                   }}
                   skipLabel="Skip for now"
                   onboardingReturnTo={onboardingPath(stepId)}

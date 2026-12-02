@@ -22,68 +22,41 @@ export function collectNavItemIds(groups) {
   return groups.flatMap((group) => group.items.map((item) => item.id));
 }
 
-function topLevel(channel) {
-  return [
-    { id: "dashboard", label: "Dashboard", iconKey: "navDashboard" },
-    { id: "hommio-intelligence", label: "hommio Intelligence", iconKey: "sparkle" },
-  ];
+export const ANALYTICS_BOARDS = ["Overview", "Conversion", "Quikr", "Utility", "Belonging", "Rewards", "Business"];
+
+function boardSection(board) {
+  return board === "Overview" ? "dashboard" : `analytics-${board.toLowerCase()}`;
 }
 
-function insertsManagement() {
-  return [
-    { id: "orders-delivery", label: "Orders", iconKey: "navOrders" },
-    { id: "batches", label: "Batches", iconKey: "navProduct" },
-  ];
+export function analyticsBoard(section) {
+  return ANALYTICS_BOARDS.find(board => boardSection(board) === section);
 }
 
-function campaignManagement() {
-  return [
-    { id: "campaigns", label: "Campaigns", iconKey: "navCoupons" },
-    { id: "campaign-editor", label: "Campaign Editor", iconKey: "navSurveys" },
+export function buildBrandAdminNavGroups({ channel }) {
+  const resources = [
+    { id: "product-add", label: "Products" },
+    { id: "quikr", label: "Quikr" },
+    { id: "survey-campaigns", label: "Survey Content" },
+    { id: "community", label: "Community" },
+    { id: "points", label: "Points" },
+    { id: "discounts", label: "Rewards" },
+    { id: "membership", label: "Membership" },
   ];
-}
-
-function resources(channel) {
-  const items = [
-    { id: "product-add", label: "Products", iconKey: "navProduct" },
-    { id: "discounts", label: "Coupons", iconKey: "navCoupons" },
-    { id: "survey-campaigns", label: "Surveys", iconKey: "navSurveys" },
-    { id: "recipes", label: "Recipes", iconKey: "navBrand" },
-    { id: "community", label: "Community", iconKey: "navSegments" },
-    { id: "points", label: "Actions", iconKey: "navDashboard" },
-    { id: "membership", label: "Membership", iconKey: "navAccounts" },
-    { id: "quikr", label: "Quikr", iconKey: "settings" },
-  ];
-  if (channel === "amazon") {
-    return items.filter((item) => !DTC_ONLY_SECTIONS.has(item.id));
-  }
-  return items;
-}
-
-function settingsGroup() {
   return [
-    { id: "brand-collect", label: "Brand", iconKey: "navBrand" },
-    {
-      id: "settings-connections",
-      label: "Connections",
-      iconKey: "navAccounts",
-      activeMatch: ["settings-connections", "shopify", "klaviyo", "toki", "amazon", "account"],
-    },
-    { id: "tracking", label: "Tracking", iconKey: "settings" },
-  ];
-}
-
-/**
- * @param {{ channel: 'dtc' | 'amazon', connections: object, onboardingGroups?: object[] }} options
- */
-export function buildBrandAdminNavGroups({ channel, onboardingGroups = [] }) {
-  return [
-    ...onboardingGroups,
-    { label: null, items: topLevel(channel) },
-    { label: "Inserts Management", items: insertsManagement() },
-    { label: "Campaign Management", items: campaignManagement() },
-    { label: "Resources", items: resources(channel) },
-    { label: "Settings", items: settingsGroup(), settings: true },
+    { label: "Orders", items: [{ id: "orders-delivery", label: "Orders" }] },
+    { label: "Resources", items: resources.filter(item => channel !== "amazon" || !DTC_ONLY_SECTIONS.has(item.id)) },
+    { label: "Magnets", items: [
+      { id: "batches", label: "Batches" },
+      { id: "campaigns", label: "Campaign", activeMatch: ["campaigns", "campaign-editor"] },
+      { id: "preview-publish", label: "Preview & Publish" },
+    ] },
+    { label: "Analytics", items: ANALYTICS_BOARDS
+      .filter(board => channel !== "amazon" || board !== "Rewards")
+      .map(board => ({ id: boardSection(board), label: board })) },
+    { label: "Settings", items: [
+      { id: "brand-collect", label: "Brand Identity" },
+      { id: "settings-connections", label: "Integrations", activeMatch: ["settings-connections", "shopify", "klaviyo", "toki", "amazon", "account", "tracking"] },
+    ] },
   ];
 }
 
@@ -107,6 +80,9 @@ export const PLACEHOLDER_SECTION_META = {
 
 export function pathForAdminSection(section) {
   if (section === "dashboard") return "/";
+  const board = analyticsBoard(section);
+  if (board) return `/analytics?board=${board.toLowerCase()}`;
+  if (section === "setup-status" || section === "preview-publish") return `/${section}`;
   if (section === "brand-collect") return "/brand-collect";
   if (section === "orders-delivery") return "/orders-delivery";
   if (section === "segment-config") return "/segment-config";
@@ -141,7 +117,13 @@ export function pathForAdminSection(section) {
 export function parseAdminSectionPath(pathname, searchParams, options = {}) {
   const { isOnboardingRoute } = options;
   if (isOnboardingRoute?.()) return "onboarding";
+  if (pathname === "/analytics") {
+    const board = ANALYTICS_BOARDS.find(item => item.toLowerCase() === searchParams.get("board"));
+    return board ? boardSection(board) : "dashboard";
+  }
   const pathMap = {
+    "/setup-status": "setup-status",
+    "/preview-publish": "preview-publish",
     "/": "dashboard",
     "/dashboard": "dashboard",
     "/orders-delivery": "orders-delivery",
@@ -201,6 +183,7 @@ if (typeof window !== "undefined") {
     getStoredChannel,
     setStoredChannel,
     collectNavItemIds,
+    analyticsBoard,
     buildBrandAdminNavGroups,
     SETTINGS_SECTION_IDS,
     PLACEHOLDER_SECTION_META,

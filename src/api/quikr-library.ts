@@ -1,3 +1,5 @@
+import { loadTracking } from "./brand-store.js";
+import { loadTokiStatus } from "./membership-premises.js";
 import { replacePublishedCampaigns } from "../brand-console/admin-campaigns.js";
 import { openQuikr, quikrEntries, refreshProducts } from "../brand-console/admin-quikr.js";
 import { loadCouponCatalog } from "./coupon-catalog.js";
@@ -13,11 +15,16 @@ import type { Workspace } from "../brand-console/workflows.js";
 
 /** Quikr 页的链接、商品和券以库里的行为准。说明按当前渠道重写。 */
 export async function loadQuikrLibrary(workspace: Workspace, customerId: number): Promise<void> {
-  await loadCouponCatalog(workspace, customerId);
-  const products = await listStoredProducts(customerId);
+  const [products, campaigns, rows] = await Promise.all([
+    listStoredProducts(customerId),
+    listStoredCampaigns(customerId),
+    listQuikrLinks(customerId),
+    loadCouponCatalog(workspace, customerId),
+    loadTracking(workspace, customerId),
+    loadTokiStatus(workspace, customerId),
+  ]);
   refreshProducts(workspace, "dtc", products.filter((product) => product.channel === "dtc"));
   refreshProducts(workspace, "amazon", products.filter((product) => product.channel === "amazon"));
-  const campaigns = await listStoredCampaigns(customerId);
   replacePublishedCampaigns(workspace, campaigns.map((row) => ({
     id: row.id,
     channel: row.channel,
@@ -28,7 +35,6 @@ export async function loadQuikrLibrary(workspace: Workspace, customerId: number)
     audience: [],
     blocks: [],
   })));
-  const rows = await listQuikrLinks(customerId);
   workspace.links = rows.map((row) => ({
     channel: row.channel,
     purpose: row.purpose,

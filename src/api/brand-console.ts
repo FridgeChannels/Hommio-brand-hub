@@ -1,10 +1,14 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { addBrandRecipe, addListItem, brandView, createWorkspace, importKlaviyoEvent, membership, quikrMatch, setMembershipMount } from "../brand-console/workflows.js";
 import type { Channel } from "../hommio/brand-console.js";
+import { getRequestCustomerId } from "./tenant-context.js";
+import { loadTokiStatus } from "./membership-premises.js";
+import { AuthError } from "../lib/auth/errors.js";
 import { adminConnectionsWorkspace } from "./admin-connections.js";
 
 export const brandConsoleWorkspace = createWorkspace();
 const workspace = brandConsoleWorkspace;
+const walletMounts = new Map<number, { shopDomain: string | null; membershipDesignId: string | null }>();
 
 function json(res: ServerResponse, status: number, body: unknown) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
@@ -46,8 +50,31 @@ function withLinkedToki(channel: Channel, run: () => void) {
 
 export async function handleBrandConsoleApi(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
   if (pathname !== "/api/brand-console") return false;
+  const url = new URL(req.url ?? "/", "http://localhost");
+  if (url.searchParams.get("view") === "membership") {
+    try {
+      const id = await getRequestCustomerId(req, res);
+      const current = createWorkspace();
+      Object.assign(current, walletMounts.get(id));
+      await loadTokiStatus(current, id);
+      let channel = channelOf(url.searchParams.get("channel"));
+      if (req.method === "POST") {
+        const body = JSON.parse(await readBody(req));
+        if (body.action !== "set-membership-mount") throw new Error("Unknown membership action");
+        channel = channelOf(body.channel);
+        setMembershipMount(current, { shopDomain: String(body.shopDomain ?? ""), designId: body.designId ?? null });
+        walletMounts.set(id, { shopDomain: current.shopDomain, membershipDesignId: current.membershipDesignId });
+      } else if (req.method !== "GET") {
+        json(res, 405, { error: "Method not allowed" });
+        return true;
+      }
+      json(res, 200, { membership: membership(current, channel) });
+    } catch (error) {
+      json(res, error instanceof AuthError ? error.statusCode : 400, { error: error instanceof Error ? error.message : "Could not load membership" });
+    }
+    return true;
+  }
   if (req.method === "GET") {
-    const url = new URL(req.url ?? "/", "http://localhost");
     const channel = channelOf(url.searchParams.get("channel"));
     const view = brandView(workspace, channel);
     view.membership = linkedMembership(channel);

@@ -1,11 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { User } from "@supabase/supabase-js";
+import type { JWK, User } from "@supabase/supabase-js";
+import { supabaseFetch } from "../../clients/supabase.client.js";
+import { env } from "../../config/env.js";
 import { createSupabaseServer } from "../supabase/server.js";
 import { getSupabase } from "../supabase/admin.js";
 import { ensureCurrentCustomer } from "./ensureCurrentCustomer.js";
 import type { CurrentCustomer, CustomerRecord } from "./types.js";
 
-const CUSTOMER_SELECT = "id, auth_user_id, nickname, email, avatar_url, status, product_line";
+export const CUSTOMER_SELECT = "id, auth_user_id, nickname, email, avatar_url, status, product_line";
 const AUTH_CACHE_TTL_MS = 20_000;
 const SESSION_REFRESH_SKEW_MS = 15_000;
 
@@ -16,6 +18,24 @@ type CachedIdentity = {
 };
 
 const identityCache = new Map<string, CachedIdentity>();
+let signingKeys: { keys: JWK[]; expires: number } | undefined;
+
+// Only public verification keys are warmed. The SDK handles rotation, misses and outages.
+export async function primeSessionVerification(): Promise<void> {
+  try {
+    const url = new URL("/auth/v1/.well-known/jwks.json", env.supabaseUrl());
+    const response = await supabaseFetch(url, { signal: AbortSignal.timeout(4000) });
+    if (!response.ok) return;
+    const { keys } = await response.json() as { keys?: JWK[] };
+    const maxAge = /(?:^|,)[ ]*max-age=(\d+)/i.exec(response.headers.get("cache-control") ?? "");
+    if (Array.isArray(keys) && keys.length && maxAge) {
+      const seconds = Math.min(600, Number(maxAge[1])) - Number(response.headers.get("age") ?? 0);
+      signingKeys = { keys, expires: Date.now() + seconds * 1000 };
+    }
+  } catch {
+    // Verification still runs through getClaims when the public endpoint is unavailable.
+  }
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -47,7 +67,17 @@ function rememberIdentity(req: IncomingMessage, authUser: User, customer: Custom
   });
 }
 
-async function loadCustomer(authUserId: string): Promise<CustomerRecord | null> {
+const customerReads = new Map<string, Promise<CustomerRecord | null>>();
+
+function loadCustomer(authUserId: string): Promise<CustomerRecord | null> {
+  const pending = customerReads.get(authUserId);
+  if (pending) return pending;
+  const read = fetchCustomer(authUserId).finally(() => customerReads.delete(authUserId));
+  customerReads.set(authUserId, read);
+  return read;
+}
+
+async function fetchCustomer(authUserId: string): Promise<CustomerRecord | null> {
   if (!authUserId) return null;
 
   const { data, error } = await getSupabase()
@@ -66,7 +96,9 @@ async function resolveAuthUser(
   const { data: { session } } = await supabase.auth.getSession();
   const expiresAtMs = (session?.expires_at ?? 0) * 1000;
   if (session?.user?.id && expiresAtMs > Date.now() + SESSION_REFRESH_SKEW_MS) {
-    return session.user;
+    const options = signingKeys && signingKeys.expires > Date.now() ? { jwks: { keys: signingKeys.keys } } : undefined;
+    const { data, error } = await supabase.auth.getClaims(session.access_token, options);
+    return !error && data?.claims.sub === session.user.id ? session.user : null;
   }
   const {
     data: { user },
@@ -82,6 +114,7 @@ async function resolveAuthUser(
 export async function getCurrentCustomer(
   req: IncomingMessage,
   res: ServerResponse,
+  lookupCustomer: (authUserId: string) => Promise<CustomerRecord | null> = loadCustomer,
 ): Promise<CurrentCustomer | null> {
   const supabase = createSupabaseServer(req, res);
   const cached = cachedIdentity(req);
@@ -96,10 +129,10 @@ export async function getCurrentCustomer(
   const user = await resolveAuthUser(supabase);
   if (!user?.id) return null;
 
-  let customer = await loadCustomer(user.id);
+  let customer = await lookupCustomer(user.id);
   if (!customer) {
     await sleep(150);
-    customer = await loadCustomer(user.id);
+    customer = await lookupCustomer(user.id);
   }
   if (!customer) {
     customer = await ensureCurrentCustomer(user);

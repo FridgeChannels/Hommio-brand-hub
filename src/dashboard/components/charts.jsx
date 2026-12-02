@@ -378,7 +378,7 @@ function LifecycleSmallMultiple({ stages }) {
         <div key={i} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "12px 13px", background: "var(--bg-elev)" }}>
           <div style={{ fontSize: 11.5, color: "var(--ink-2)", fontWeight: 500, marginBottom: 8, height: 28, lineHeight: 1.2 }}>{s.stage}</div>
 
-          <div className="mono" style={{ fontSize: 10, color: "var(--ink-3)" }}>HOUSEHOLDS</div>
+          <div className="mono" style={{ fontSize: 10, color: "var(--ink-3)" }}>Households</div>
           <div className="serif" style={{ fontSize: 22, letterSpacing: "-0.01em", lineHeight: 1.1, marginBottom: 6 }}>{window.FCFmt.fmtNum(s.households)}</div>
           <div className="seg-gauge" style={{ marginBottom: 10 }}>
             <div className="fill" style={{ width: `${(s.households/maxHH)*100}%` }} />
@@ -386,11 +386,11 @@ function LifecycleSmallMultiple({ stages }) {
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, fontSize: 11 }}>
             <div>
-              <div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>ACTIVE</div>
+              <div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>Active</div>
               <div className="mono" style={{ color: "var(--ink-2)" }}>{(s.active*100).toFixed(0)}%</div>
             </div>
             <div>
-              <div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>TAPS/W</div>
+              <div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>Taps/w</div>
               <div className="mono" style={{ color: "var(--ink-2)" }}>{s.taps.toFixed(1)}</div>
             </div>
             <div>
@@ -398,13 +398,13 @@ function LifecycleSmallMultiple({ stages }) {
               <div className="mono" style={{ color: "var(--ink-2)" }}>{(s.ctr*100).toFixed(1)}%</div>
             </div>
             <div>
-              <div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>TAKE</div>
+              <div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>Take</div>
               <div className="mono" style={{ color: "var(--ink-2)" }}>{(s.take*100).toFixed(0)}%</div>
             </div>
           </div>
 
           <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px dashed var(--line)" }}>
-            <div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>REVENUE</div>
+            <div className="mono" style={{ color: "var(--ink-4)", fontSize: 9.5 }}>Revenue</div>
             <div className="mono" style={{ color: "var(--ink)", fontSize: 13, fontWeight: 500 }}>{window.FCFmt.fmtMoney(s.revenue)}</div>
             <div style={{ height: 4, background: "var(--bg-sunken)", borderRadius: 999, marginTop: 4, overflow: "hidden" }}>
               <div style={{ width: `${(s.revenue/maxRev)*100}%`, height: "100%", background: "var(--accent)" }} />

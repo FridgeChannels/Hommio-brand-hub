@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { openStoredProducts, refreshDtcProducts } from "../brand-console/admin-products.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
-import { freshWorkspace } from "./brand-store.js";
+import { loadProducts, loadTracking, freshWorkspace } from "./brand-store.js";
 import { upsertProductRows } from "../repositories/hommio-brand.repo.js";
 import { loadQuikrLibrary, storeQuikrDocument } from "./quikr-library.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
@@ -32,9 +32,9 @@ function productWrites(workspace: Awaited<ReturnType<typeof freshWorkspace>>, ch
     brand: product.brand,
     productTypes: product.productTypes,
     classifications: product.classifications,
-    url: product.channel === "dtc"
+    url: product.url ?? (product.channel === "dtc"
       ? `https://brand.example/products/${product.handle || product.id}`
-      : `https://www.amazon.com/dp/${product.asin || product.id}`,
+      : `https://www.amazon.com/dp/${product.asin || product.id}`),
   }));
 }
 
@@ -56,7 +56,7 @@ export async function handleAdminProductsApi(
   }
 
   try {
-    const workspace = await freshWorkspace(customerId);
+    const workspace = await freshWorkspace(customerId, loadProducts, loadTracking);
     if (req.method === "GET") {
       json(res, 200, openStoredProducts(workspace, channelOf(url.searchParams.get("channel"))));
       return true;

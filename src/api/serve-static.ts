@@ -5,6 +5,8 @@ import type { ServerResponse } from "node:http";
 
 const DASHBOARD_ROOT = resolve(process.cwd(), "src/dashboard");
 
+const BUILT_DASHBOARD = resolve(process.cwd(), "dist/dashboard");
+
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -36,6 +38,8 @@ export async function serveStatic(
     pathname === "/dashboard" ||
     pathname === "/campaigns" ||
     pathname === "/analytics" ||
+    pathname === "/setup-status" ||
+    pathname === "/preview-publish" ||
     pathname === "/magnets" ||
     pathname === "/customers" ||
     pathname === "/customer-intelligence" ||
@@ -58,9 +62,12 @@ export async function serveStatic(
     pathname === "/discounts"
   ) relativePath = "/admin.html";
   const safePath = normalize(relativePath).replace(/^(\.\.[/\\])+/, "");
-  const filePath = join(DASHBOARD_ROOT, safePath);
+  const bundle = /^\/dashboard-assets\/((?:admin|login)-[A-Z0-9]+\.js)$/.exec(pathname);
+  const compiled = bundle || safePath === "/admin.html" || safePath === "/login.html";
+  const root = compiled ? BUILT_DASHBOARD : DASHBOARD_ROOT;
+  const filePath = join(root, bundle ? bundle[1] : safePath);
 
-  if (!filePath.startsWith(DASHBOARD_ROOT)) {
+  if (!filePath.startsWith(root + "/")) {
     res.writeHead(403);
     res.end("Forbidden");
     return true;
@@ -76,7 +83,9 @@ export async function serveStatic(
   const ext = extname(filePath);
   const contentType = MIME_TYPES[ext] ?? "application/octet-stream";
   const headers: Record<string, string> = { "Content-Type": contentType };
-  if (ext === ".html" || ext === ".jsx" || ext === ".js") {
+  if (bundle) {
+    headers["Cache-Control"] = "public, max-age=31536000, immutable";
+  } else if (ext === ".html" || ext === ".jsx" || ext === ".js") {
     headers["Cache-Control"] = "no-store";
   }
   res.writeHead(200, headers);

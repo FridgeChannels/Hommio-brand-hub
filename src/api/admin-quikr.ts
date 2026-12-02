@@ -3,6 +3,7 @@ import {
   addBrandLink,
   createAdminQuikr,
   openQuikr,
+  quikrEntries,
   refreshProducts,
   type CatalogProduct,
 } from "../brand-console/admin-quikr.js";
@@ -13,8 +14,6 @@ import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { getRequestCustomerId } from "./tenant-context.js";
 import { readQuikrDocument } from "../repositories/hommio-quikr.repo.js";
 import { loadQuikrLibrary, storeQuikrDocument, storeQuikrLink } from "./quikr-library.js";
-
-const session = createAdminQuikr();
 
 function channelOf(value: unknown): Channel {
   return value === "amazon" ? "amazon" : "dtc";
@@ -57,12 +56,20 @@ export async function handleAdminQuikrApi(
     return true;
   }
 
+  const session = createAdminQuikr();
   try {
     if (req.method === "GET") {
       const channel = channelOf(url.searchParams.get("channel"));
-      await loadQuikrLibrary(session.workspace, customerId);
-      await storeQuikrDocument(session.workspace, customerId, channel);
-      json(res, 200, { ...openQuikr(session.workspace, channel), ...quikrModelState() });
+      const [stored] = await Promise.all([
+        readQuikrDocument(customerId, channel),
+        loadQuikrLibrary(session.workspace, customerId),
+      ]);
+      const view = openQuikr(session.workspace, channel);
+      const entries = quikrEntries(session.workspace, channel);
+      if (stored.body !== view.document || JSON.stringify(stored.entries) !== JSON.stringify(entries)) {
+        await storeQuikrDocument(session.workspace, customerId, channel);
+      }
+      json(res, 200, { ...view, ...quikrModelState() });
       return true;
     }
     if (req.method === "POST") {
@@ -91,6 +98,7 @@ export async function handleAdminQuikrApi(
         return true;
       }
       if (body.action === "refresh-products") {
+        await loadQuikrLibrary(session.workspace, customerId);
         refreshProducts(session.workspace, channel, catalogFrom(body.products));
         await storeQuikrDocument(session.workspace, customerId, channel);
         json(res, 200, { ...openQuikr(session.workspace, channel), ...quikrModelState() });
@@ -103,10 +111,9 @@ export async function handleAdminQuikrApi(
           String(body.text ?? ""),
           process.env.GROQ_API_KEY ?? "",
         );
-        const screen = openQuikr(session.workspace, channel);
         json(res, 200, {
-          ...screen,
-          document: stored.body || screen.document,
+          channel,
+          document: stored.body,
           found: matched.found,
           explanation: matched.explanation,
           result: matched.result,

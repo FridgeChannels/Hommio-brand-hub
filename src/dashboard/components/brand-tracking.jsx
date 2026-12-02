@@ -1,3 +1,4 @@
+import { readDashboard } from "../lib/page-data.js";
 // Tracking for the logged-in FridgeChannel Admin. Brands can view the tag. Hommio sets it.
 const { useState: useStateBrandTracking, useEffect: useEffectBrandTracking } = React;
 
@@ -10,7 +11,7 @@ function BrandTrackingPage({ channel = "dtc" }) {
     let cancelled = false;
     setLoading(true);
     setError("");
-    fetch(`/api/admin/tracking?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" })
+    readDashboard(`/api/admin/tracking?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error || "Failed to load tracking");

@@ -97,7 +97,7 @@ function ExecutiveSummary({ tier }) {
     <section className="summary-wrap">
       <div className="intro">
         <div>
-          <span className="module-num">EXECUTIVE SUMMARY</span>
+          <span className="module-num">Executive summary</span>
           <h1>In-home retention performance</h1>
         </div>
         <p>{activeTier.blurb} Same dashboard structure, different data depth.</p>

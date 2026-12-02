@@ -5,8 +5,8 @@
   "description": "FC DTC Dashboard — 品牌看板前端 + Shopify 发券服务",
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "tsc",
+    "dev": "tsx watch --include \"src/dashboard/**/*\" scripts/dev.mjs",
+    "build": "tsc && node scripts/build-dashboard.mjs",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -23,10 +23,14 @@
     "exceljs": "^4.4.0",
     "node-vibrant": "^4.0.4",
     "playwright": "^1.61.0",
-    "sharp": "^0.35.1"
+    "sharp": "^0.35.1",
+    "undici": "^7.30.2"
   },
   "devDependencies": {
-    "@types/node": "^22.15.21",
+    "@types/node": "^25.9.12",
+    "esbuild": "0.28.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
     "tsx": "^4.19.4",
     "typescript": "^5.8.3",
     "vitest": "^3.1.4"

@@ -1,3 +1,4 @@
+import { readDashboard } from "../lib/page-data.js";
 // Membership for the logged-in FridgeChannel Admin. DTC only.
 // Tiers, the membership card, and benefits stay inside Toki's published wallet.
 const { useState: useStateBrandMembership, useEffect: useEffectBrandMembership } = React;
@@ -51,7 +52,7 @@ function BrandMembershipPage({ channel = "dtc", view }) {
     let cancelled = false;
     setLoading(true);
     setError("");
-    fetch(`/api/brand-console?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" })
+    readDashboard(`/api/brand-console?channel=${encodeURIComponent(channel)}&view=membership`, { credentials: "same-origin" })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error || "Failed to load membership");
@@ -74,7 +75,7 @@ function BrandMembershipPage({ channel = "dtc", view }) {
     setSaving(true);
     setError("");
     try {
-      const res = await fetch("/api/brand-console", {
+      const res = await readDashboard("/api/brand-console?view=membership", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },

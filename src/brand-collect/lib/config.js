@@ -9,7 +9,7 @@ export async function getConfiguredInfo(customerId, options = {}) {
     options.customerScopedBrandInfo
       ? getFirstBrandConfigByCustomerId(customerId)
       : getCurrentBrandConfig(customerId),
-    listProducts({ limit: 1 }),
+    options.brandOnly ? [] : listProducts({ limit: 1 }),
   ]);
 
   return {

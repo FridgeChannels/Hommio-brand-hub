@@ -14,23 +14,21 @@ export async function loadDashboardFacts(customerId: number): Promise<DashboardF
     supabase.from("hommio_point_ledger").select("points, action_key, created_at").eq("customer_id", customerId),
     supabase.from("hommio_action_report").select("action_key, reported_at").eq("customer_id", customerId),
     supabase.from("hommio_integration").select("status").eq("customer_id", customerId).eq("provider", "toki").maybeSingle(),
-    supabase.from("hommio_survey").select("id, channel").eq("customer_id", customerId),
+    supabase.from("hommio_survey").select("id, channel, hommio_survey_question(id,prompt), hommio_survey_response(question_id,answer,created_at)").eq("customer_id", customerId),
   ]);
   for (const result of [events, reports, posts, points, actions, integration, surveys]) {
     if (result.error) throw result.error;
   }
   const surveyRows = surveys.data ?? [];
-  const surveyIds = surveyRows.map((row) => row.id);
-  const questions = surveyIds.length
-    ? await supabase.from("hommio_survey_question").select("id, survey_id, prompt").in("survey_id", surveyIds)
-    : { data: [], error: null };
-  if (questions.error) throw questions.error;
-  const responses = surveyIds.length
-    ? await supabase.from("hommio_survey_response").select("survey_id, question_id, answer, created_at").in("survey_id", surveyIds)
-    : { data: [], error: null };
-  if (responses.error) throw responses.error;
-  const surveyChannel = new Map(surveyRows.map((row) => [row.id, row.channel]));
-  const questionPrompt = new Map((questions.data ?? []).map((row) => [row.id, row.prompt]));
+  const surveyAnswers = surveyRows.flatMap(survey => {
+    const prompts = new Map(survey.hommio_survey_question.map(question => [question.id, question.prompt]));
+    return survey.hommio_survey_response.map(response => ({
+      channel: survey.channel === "amazon" ? "amazon" as const : "dtc" as const,
+      prompt: prompts.get(response.question_id) || "Question",
+      answer: response.answer,
+      createdAt: response.created_at,
+    }));
+  });
 
   return {
     events: (events.data ?? []).map((row) => ({
@@ -66,12 +64,7 @@ export async function loadDashboardFacts(customerId: number): Promise<DashboardF
       reportedAt: row.reported_at,
     })),
     tokiConnected: integration.data?.status === "ready",
-    surveyAnswers: (responses.data ?? []).map((row) => ({
-      channel: surveyChannel.get(row.survey_id) === "amazon" ? "amazon" as const : "dtc" as const,
-      prompt: questionPrompt.get(row.question_id) || "Question",
-      answer: row.answer,
-      createdAt: row.created_at,
-    })),
+    surveyAnswers,
   };
 }
 

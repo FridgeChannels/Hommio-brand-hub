@@ -325,7 +325,7 @@ function LockedModule({ title, requiredTier, description, metrics, ctaLabel = "U
           </svg>
         )}
         <div className="scrim" />
-        <div style={{ position: "absolute", top: 14, left: 14, display: "inline-flex", alignItems: "center", gap: 6, background: "var(--ink)", color: "white", padding: "4px 10px", borderRadius: 999, fontSize: 11, fontFamily: "var(--font-mono)", letterSpacing: "0.04em", textTransform: "uppercase" }}>
+        <div style={{ position: "absolute", top: 14, left: 14, display: "inline-flex", alignItems: "center", gap: 6, background: "var(--ink)", color: "white", padding: "4px 10px", borderRadius: 999, fontSize: 11, fontFamily: "var(--font-mono)", letterSpacing: "0.04em" }}>
           <I.lock /> Preview
         </div>
       </div>
@@ -378,7 +378,7 @@ function ModuleHead({ num, title, sub, tierState, action }) {
   return (
     <div className="module-head">
       <div className="titles">
-        {num != null && num !== "" && <span className="module-num">MODULE {num}</span>}
+        {num != null && num !== "" && <span className="module-num">Module {num}</span>}
         {title && <h2 className="module-title">{title}</h2>}
         {sub && <span className="module-sub">{sub}</span>}
       </div>
@@ -415,7 +415,7 @@ function Panel({ title, sub, action, children, locked, requiredTier, lockedNote 
       {locked && (
         <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", background: "linear-gradient(180deg, oklch(1 0 0 / 0.4), oklch(1 0 0 / 0.85))", borderRadius: "var(--radius)" }}>
           <div style={{ textAlign: "center", maxWidth: 320 }}>
-            <span className="tag" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--accent-ink)", background: "var(--accent-soft)", padding: "3px 9px", borderRadius: 4, marginBottom: 10, letterSpacing: "0.04em", textTransform: "uppercase" }}>
+            <span className="tag" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--accent-ink)", background: "var(--accent-soft)", padding: "3px 9px", borderRadius: 4, marginBottom: 10, letterSpacing: "0.04em" }}>
               <I.lock /> {requiredTier === "retention_moat" ? "Retention Moat" : "LTV Lift"}
             </span>
             <div style={{ fontFamily: "var(--font-serif)", fontSize: 20, marginBottom: 4 }}>{title}</div>

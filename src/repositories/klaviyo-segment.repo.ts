@@ -14,6 +14,7 @@ export interface KlaviyoSegmentRow {
 
 export async function listKlaviyoSegmentsByCustomerId(
   customerId: number,
+  { includeSynthetic = false } = {},
 ): Promise<KlaviyoSegmentRow[]> {
   const { data, error } = await getSupabase()
     .from("klaviyo_segment")
@@ -23,7 +24,7 @@ export async function listKlaviyoSegmentsByCustomerId(
 
   if (error) throw error;
   return ((data ?? []) as KlaviyoSegmentRow[]).filter(
-    (row) => row.segment_id !== SYNTHETIC_SEGMENT_ALL_ID,
+    (row) => includeSynthetic || row.segment_id !== SYNTHETIC_SEGMENT_ALL_ID,
   );
 }
 
