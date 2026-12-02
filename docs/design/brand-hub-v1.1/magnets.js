@@ -884,12 +884,12 @@
   function bannerImage(products) {
     if(!products.length || typeof document.createElement!=='function')return '';
     const canvas=document.createElement('canvas');
-    canvas.width=640;canvas.height=320;
+    canvas.width=480;canvas.height=640;
     const ctx=canvas.getContext('2d');
     if(!ctx)return '';
-    ctx.fillStyle='#eee7d8';ctx.fillRect(0,0,640,320);
-    const columns=Math.min(products.length,4),rows=Math.ceil(products.length/columns);
-    const width=600/columns,height=288/rows;
+    ctx.fillStyle='#eee7d8';ctx.fillRect(0,0,canvas.width,canvas.height);
+    const columns=Math.min(products.length,2),rows=Math.ceil(products.length/columns);
+    const width=(canvas.width-40)/columns,height=(canvas.height-32)/rows;
     ctx.textAlign='center';
     products.forEach((product,index)=>{
       const x=20+width*(index%columns+.5),y=16+height*Math.floor(index/columns);
@@ -930,7 +930,7 @@
   }
   function bannerEditor() {
     const key=(H.channel?.()||'dtc')+'/'+ui.cKey;
-    if(ui.bannerEdit?.key!==key)ui.bannerEdit={key,step:1,prompt:'',busy:'',error:'',aiOpen:false};
+    if(ui.bannerEdit?.key!==key)ui.bannerEdit={key,step:1,busy:'',error:''};
     return ui.bannerEdit;
   }
   function openBannerStep(step,c) {
@@ -974,23 +974,19 @@
       catch {throw new Error('This image could not be read. Choose another file.');}
       try {
         const canvas=document.createElement('canvas');
-        canvas.width=640;canvas.height=320;
+        canvas.width=480;canvas.height=640;
         const ctx=canvas.getContext('2d');
         const ratio=Math.min(canvas.width/photo.width,canvas.height/photo.height);
         const width=photo.width*ratio,height=photo.height*ratio;
-        ctx.fillStyle='#f7f5ef';ctx.fillRect(0,0,640,320);
-        ctx.drawImage(photo,(640-width)/2,(320-height)/2,width,height);
+        ctx.fillStyle='#f7f5ef';ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.drawImage(photo,(canvas.width-width)/2,(canvas.height-height)/2,width,height);
         return canvas.toDataURL('image/png');
       } finally {photo.close();}
     });
   });
-  H.action('mx-banner-prompt',el=>{bannerEditor().prompt=el.value});
   H.action('mx-banner-ai',()=>{
-    const editor=bannerEditor(), prompt=editor.prompt.trim();
-    editor.aiOpen=true;
-    if(!prompt){editor.error='Describe the image you want to generate.';H.render();return;}
     void applyBannerImage('Generating image…',async()=>{
-      const response=await fetch('/api/preview/campaigns/banner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt})});
+      const response=await fetch('/api/preview/campaigns/banner',{method:'POST'});
       const result=await response.json().catch(()=>({}));
       if(!response.ok||typeof result.imageUrl!=='string'||!result.imageUrl.startsWith('data:image/png;base64,')) {
         throw new Error(result.error||'Image generation is unavailable. You can still upload a Banner image.');
@@ -1002,9 +998,7 @@
     const disabled=editor.busy?' disabled':'';
     return '<div class="mx-banner-actions"><label class="btn secondary mx-banner-upload">Upload image'+
       '<input type="file" data-change="mx-banner-upload" aria-label="Upload Banner image" accept="image/png,image/jpeg,image/webp"'+disabled+'></label>'+
-      '<details class="mx-banner-ai"'+(editor.aiOpen?' open':'')+'><summary>Generate with AI</summary><div class="mx-banner-prompt">'+
-      field('Image description','<textarea rows="3" maxlength="1000" data-input="mx-banner-prompt"'+disabled+'>'+h(editor.prompt)+'</textarea>')+
-      btn('Generate image','mx-banner-ai',disabled,'secondary')+'</div></details></div>'+
+      btn('Generate with AI','mx-banner-ai',disabled,'secondary')+'</div>'+
       (editor.busy?'<p role="status" class="muted">'+h(editor.busy)+'</p>':'')+
       (editor.error?'<p role="alert" class="mx-validation">'+h(editor.error)+'</p>':'');
   }

@@ -6,7 +6,7 @@ const { serveProteinSeries } = await import('./protein-series.mjs');
 const { handleAuthLogin } = await import('../../../src/api/auth/handlers.ts');
 const { primeSessionVerification } = await import('../../../src/lib/auth/getCurrentCustomer.ts');
 const { serveStatic } = await import('../../../src/api/serve-static.ts');
-const { errorJson, json, readJsonBody } = await import('../../../src/api/http.ts');
+const { errorJson, json } = await import('../../../src/api/http.ts');
 const { generateBannerArtwork } = await import('../../../src/services/campaign-banner.service.ts');
 import { readFile } from 'node:fs/promises';
 
@@ -44,8 +44,7 @@ const server = http.createServer(async (request,response) => {
     }
     response.setHeader('Cache-Control','private, no-store');
     try {
-      const {prompt}=await readJsonBody(request,8192);
-      const image=await generateBannerArtwork(prompt,640);
+      const image=await generateBannerArtwork(480);
       json(response,200,{imageUrl:'data:image/png;base64,'+image.toString('base64')});
     } catch(error) {
       errorJson(response,400,error instanceof Error?error.message:'Could not generate the Banner.');

@@ -529,3 +529,10 @@
 - 失败测试：Brand identity 的 Use Coupons 可见；同一地址的 Campaign 画面加载 Banner 后，浏览器找不到 More Mosh。
 - 实现与实际操作：消费者项目的 `CampaignDelivery.tsx`、`Recommendation.tsx`、`mosh.css` 和入口将开发预览 Banner 嵌到正常 For You 首页。直接在用户当前的 4178 Amazon `CMP-013` 确认 La Mesa single origin 与 MOSH 商品主图、Buy it now、Use Coupons 和 More Mosh 同时显示。
 - 验证：`node --test --test-name-pattern='Campaign and Brand identity Live Preview use the same consumer link' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 通过 1 项，用户页面的样例内容另行实际确认。1161px 下样例活动匹配条件直达 120 ms、列表点击 97 ms。消费者项目 `npm run build` 通过。
+
+## 2026-12-02 · Campaign Banner 一键生成和 3:4
+
+- 需求与规格：按图片生成入口的批注登记。取代「Campaign Banner 支持上传与 AI 生成」中品牌填图像描述的做法。平台使用服务端预设提示词，点击后结果直接替换当前图。上传、生成和预览采用 3:4 竖图。
+- 失败测试：4178 上传图实际宽高比为 2，专项要求 0.75；服务端测试在省略用户描述时拒绝生成。
+- 实现：4178 和正式编辑器的 Generate with AI 直接调用服务端。`campaign-banner.service.ts` 使用内置提示词，可由 `CAMPAIGN_BANNER_AI_PROMPT` 覆盖；上传、生成和消费者轮播统一为 3:4，已有横图完整显示。4178 服务已重启。
+- 实际操作与验证：4178 Amazon 样例上传横图后得到 3:4 文件，单次点击替换图，模拟失败后保留当前图片与链接。真实消费者 iframe 显示 3:4。已保存活动名直达 70 ms、列表点击 33 ms；样例匹配条件直达 126 ms、列表点击 114 ms。`node --test --test-name-pattern='Campaign Banner uploads and generates 3:4 artwork|Campaign and Brand identity Live Preview use the same consumer link' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 通过 2 项；`npm run build` 及 `npm test -- tests/dashboard/campaign-banner.test.ts` 通过。真实生成待配置 `OPENAI_API_KEY`，本轮使用受控响应。

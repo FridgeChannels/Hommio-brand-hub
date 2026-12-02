@@ -397,7 +397,7 @@ Campaign 和问卷共用。`owner_type` 决定 `owner_id` 指向哪张表。迁�
 
 ### hommio_campaign_banner_asset
 
-上传和生成的图按 `customer_id`、`channel`、`image_url` 登记，保存 `product_ids` 和 `alt`。上传与 AI 图的 `product_ids` 为空数组，原商品合图保留登记的商品顺序。发布只接受当前品牌与渠道已登记的图片。图片文件存入既有对象存储。记录启用 RLS，由服务端访问。
+上传和生成的图按 `customer_id`、`channel`、`image_url` 登记，保存 `product_ids` 和 `alt`。上传和生成均存储为 3:4 图片。上传与 AI 图的 `product_ids` 为空数组，原商品合图保留登记的商品顺序。发布只接受当前品牌与渠道已登记的图片。图片文件存入既有对象存储。记录启用 RLS，由服务端访问。
 
 ### hommio_store_promotion
 

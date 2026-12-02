@@ -7,43 +7,43 @@ import type { Channel } from "../hommio/brand-console.js";
 const imageHosts = new Set(["cdn.shopify.com", "m.media-amazon.com", "images-na.ssl-images-amazon.com"]);
 const maxImageBytes = 4 * 1024 * 1024;
 export const maxBannerUploadBytes = 8 * 1024 * 1024;
+const bannerWidth = 960;
+const defaultPrompt = "Create one premium 3:4 portrait campaign image for a consumer brand. Use an editorial studio still life, soft directional light, and an uncluttered composition. Keep the main subject in the central 80% of the image. Omit text and logos.";
 
-async function normalizeBanner(image: Buffer, width: number) {
+async function normalizeBanner(image: Buffer, width: number, fit: "contain" | "cover" = "contain") {
   const input = sharp(image, { limitInputPixels: 24_000_000 });
   const { format } = await input.metadata();
   if (!format || !["png", "jpeg", "webp"].includes(format)) throw new Error("Choose a PNG, JPEG or WebP image");
-  return input.rotate().resize(width, width / 2, { fit: "contain", background: "#f7f5ef" }).png().toBuffer();
+  return input.rotate().resize(width, Math.round(width * 4 / 3), { fit, background: "#f7f5ef" }).png().toBuffer();
 }
 
-export async function generateBannerArtwork(description: unknown, width = 960): Promise<Buffer> {
-  const prompt = typeof description === "string" ? description.trim() : "";
-  if (!prompt || prompt.length > 1000) throw new Error("Enter an image description of up to 1,000 characters.");
+export async function generateBannerArtwork(width = bannerWidth): Promise<Buffer> {
+  const prompt = process.env.CAMPAIGN_BANNER_AI_PROMPT?.trim() || defaultPrompt;
   const key = process.env.OPENAI_API_KEY;
   if (!key) throw new Error("AI image generation is unavailable. You can still upload a Banner image.");
   const response = await fetch("https://api.openai.com/v1/images/generations", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: "gpt-image-1-mini", size: "1536x1024", quality: "medium", output_format: "webp",
-      prompt: `Create one landscape marketing banner. Keep the main art within the center of the frame, with room along the edges. ${prompt}` }),
+    body: JSON.stringify({ model: "gpt-image-1-mini", size: "1024x1536", quality: "medium", output_format: "webp", prompt }),
     signal: AbortSignal.timeout(120_000),
   });
   if (!response.ok) throw new Error("Image generation failed. Try again or upload an image.");
   const result = await response.json() as { data?: { b64_json?: string }[] };
   const encoded = result.data?.[0]?.b64_json;
   if (!encoded || typeof encoded !== "string") throw new Error("The image service did not return an image. Try again.");
-  return normalizeBanner(Buffer.from(encoded, "base64"), width);
+  return normalizeBanner(Buffer.from(encoded, "base64"), width, "cover");
 }
 
 export async function prepareCampaignBanner(
   input: Record<string, unknown>, channel: Channel, customerId: number,
 ) {
   const alt = typeof input.alt === "string" && input.alt.trim() ? input.alt.trim().slice(0, 160) : "Campaign Banner";
-  if (input.source === "ai") return storeBanner(await generateBannerArtwork(input.prompt), alt, [], channel, customerId);
+  if (input.source === "ai") return storeBanner(await generateBannerArtwork(), alt, [], channel, customerId);
   const encoded = typeof input.image === "string" && /^data:image\/(png|jpeg|webp);base64,([a-z0-9+/=]+)$/i.exec(input.image)?.[2];
   if (!encoded || encoded.length > Math.ceil(maxBannerUploadBytes / 3) * 4) throw new Error("Choose a PNG, JPEG or WebP image under 8 MB.");
   let image: Buffer;
   try {
-    image = await normalizeBanner(Buffer.from(encoded, "base64"), 960);
+    image = await normalizeBanner(Buffer.from(encoded, "base64"), bannerWidth);
   } catch {
     throw new Error("This image could not be read. Choose another PNG, JPEG or WebP image.");
   }
@@ -83,8 +83,8 @@ export async function generateCampaignBanner(catalog: WorkspaceProduct[], channe
   }
   const products = selection.map(id => catalog.find(row => row.id === id && row.channel === channel));
   if (!products.every((product): product is WorkspaceProduct => Boolean(product))) throw new Error("Choose products from this channel");
-  const width = 960, height = 480;
-  const columns = Math.min(products.length, Math.ceil(Math.sqrt(products.length * 1.8)));
+  const width = bannerWidth, height = width * 4 / 3;
+  const columns = Math.ceil(Math.sqrt(products.length * .75));
   const rows = Math.ceil(products.length / columns);
   const cellWidth = Math.floor((width - 48) / columns);
   const cellHeight = Math.floor((height - 48) / rows);

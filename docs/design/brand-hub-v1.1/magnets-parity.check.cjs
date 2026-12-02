@@ -263,7 +263,13 @@ test('Campaign and Brand identity Live Preview use the same consumer link',()=>c
   const fromList=await painted()-await page.evaluate(()=>window.sharedPreviewClick);
   assert.ok([direct,fromList].every(value=>value>=0&&value<1000),[direct,fromList].join(' / ')+' ms');
   assert.equal(await reviewFrame(page).getAttribute('src'),consumerUrl);
-  await preview.getByRole('img',{name:'Daybreak blend',exact:true}).waitFor({timeout:6000});
+  const featuredBanner=preview.getByRole('img',{name:'Daybreak blend',exact:true});
+  await featuredBanner.waitFor({timeout:6000});
+  const ratio=await featuredBanner.evaluate(img=>{
+    const bounds=img.getBoundingClientRect();
+    return bounds.width/bounds.height;
+  });
+  assert.ok(Math.abs(ratio-3/4)<0.01,'the consumer preview uses the same 3:4 Banner area');
   const recommendations=preview.locator('main.recommendation');
   await recommendations.getByRole('heading',{name:'More Mosh',exact:true}).waitFor();
   await recommendations.getByRole('region',{name:'Campaign Banners'}).waitFor();
@@ -445,15 +451,15 @@ test('Campaign Audience shows the selected attribute source beside its filter',(
   assert.equal(await source.count(),0);
   assert.equal(await main.getByLabel('Value',{exact:true}).inputValue(),'Subscriber');
 },1161));
-test('Campaign Banner can upload a finished image or replace it with AI artwork',()=>check(async page=>{
+test('Campaign Banner uploads and generates 3:4 artwork in one click',()=>check(async page=>{
   const campaigns=localOrigin+'/brand/magnets/campaigns';
   const uploaded=await bannerPng('#334755');
-  const generated='data:image/png;base64,'+(await bannerPng('#aa7045')).toString('base64');
+  const generated='data:image/png;base64,'+(await require('sharp')({create:{width:480,height:640,channels:3,background:'#aa7045'}}).png().toBuffer()).toString('base64');
   const name='Seasonal Banner';
   let calls=0;
   await page.route('**/api/preview/campaigns/banner',async route=>{
     calls++;
-    assert.equal(route.request().postDataJSON().prompt,'A cup of coffee on a copper tray');
+    assert.equal(route.request().postData(),null);
     await route.fulfill({status:calls===1?200:503,json:calls===1?{imageUrl:generated}:{error:'Image generation is temporarily unavailable.'}});
   });
   await page.goto(campaigns+'/new?channel=amazon');
@@ -466,6 +472,16 @@ test('Campaign Banner can upload a finished image or replace it with AI artwork'
   await preview.waitFor();
   const uploadUrl=await preview.getAttribute('src');
   assert.ok(uploadUrl.startsWith('data:image/png;base64,'));
+  async function assertPortrait(){
+    const dimensions=await preview.evaluate(async image=>{
+      await image.decode();
+      const box=image.getBoundingClientRect();
+      return {file:image.naturalWidth/image.naturalHeight,display:box.width/box.height};
+    });
+    assert.equal(dimensions.file,3/4);
+    assert.ok(Math.abs(dimensions.display-3/4)<0.01);
+  }
+  await assertPortrait();
   await page.getByRole('button',{name:'Continue to Banner link',exact:true}).click();
   await experience.getByLabel('Banner link',{exact:true}).fill('https://example.com/seasonal');
   await page.getByRole('button',{name:'Save draft',exact:true}).click();
@@ -473,11 +489,12 @@ test('Campaign Banner can upload a finished image or replace it with AI artwork'
   await page.reload();
   await page.getByRole('button',{name:'03 Experience',exact:true}).click();
   assert.equal(await preview.getAttribute('src'),uploadUrl);
-  await experience.getByText('Generate with AI',{exact:true}).click();
-  await experience.getByLabel('Image description',{exact:true}).fill('A cup of coffee on a copper tray');
-  await experience.getByRole('button',{name:'Generate image',exact:true}).click();
+  assert.equal(await experience.getByLabel('Image description',{exact:true}).count(),0);
+  await experience.getByRole('button',{name:'Generate with AI',exact:true}).click();
   await experience.locator('img[src="'+generated+'"]').waitFor();
-  await experience.getByRole('button',{name:'Generate image',exact:true}).click();
+  assert.equal(calls,1);
+  await assertPortrait();
+  await experience.getByRole('button',{name:'Generate with AI',exact:true}).click();
   await experience.getByRole('alert').getByText('Image generation is temporarily unavailable.').waitFor();
   assert.equal(await preview.getAttribute('src'),generated);
   await page.getByRole('button',{name:'Continue to Banner link',exact:true}).click();

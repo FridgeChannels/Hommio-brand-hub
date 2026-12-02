@@ -27,7 +27,6 @@ function BrandCampaignEditorPage({ channel = "dtc", onOpenCampaigns }) {
   const [reward, setReward] = useStateBrandCampaignEditor(null);
   const [preparing, setPreparing] = useStateBrandCampaignEditor("");
   const [imageError, setImageError] = useStateBrandCampaignEditor("");
-  const [prompt, setPrompt] = useStateBrandCampaignEditor("");
   const imageRequest = useRefBrandCampaignEditor(null);
   const [saved, setSaved] = useStateBrandCampaignEditor("");
 
@@ -37,7 +36,6 @@ function BrandCampaignEditorPage({ channel = "dtc", onOpenCampaigns }) {
     setError("");
     setImageError("");
     setPreparing("");
-    setPrompt("");
     const id = new URLSearchParams(window.location.search).get("id");
     Promise.all([
       readDashboard(`/api/admin/campaigns/editor?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" }),
@@ -91,10 +89,6 @@ function BrandCampaignEditorPage({ channel = "dtc", onOpenCampaigns }) {
 
   async function prepareBanner(source, file) {
     setImageError("");
-    if (source === "ai" && !prompt.trim()) {
-      setImageError("Describe the image you want to generate.");
-      return;
-    }
     if (file && (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024)) {
       setImageError("Choose a PNG, JPEG or WebP image up to 8 MB.");
       return;
@@ -108,7 +102,7 @@ function BrandCampaignEditorPage({ channel = "dtc", onOpenCampaigns }) {
         reader.onload = () => resolve(reader.result);
         reader.onerror = () => reject(new Error("This image could not be read."));
         reader.readAsDataURL(file);
-      }) } : { prompt: prompt.trim() };
+      }) } : {};
       const result = await readDashboard("/api/admin/campaigns/banner", {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         signal: request.signal, body: JSON.stringify({ channel, source, alt: name.trim(), ...sourceData }),
@@ -259,7 +253,7 @@ function BrandCampaignEditorPage({ channel = "dtc", onOpenCampaigns }) {
               </fieldset>
               <fieldset className="brand-campaign-offer" data-block-type="banner">
                 <legend>Banner</legend>
-                {bannerReady && <img src={image.imageUrl} alt={image.alt} style={{ display: "block", maxWidth: "100%", width: 480 }} />}
+                {bannerReady && <img src={image.imageUrl} alt={image.alt} style={{ display: "block", maxWidth: "100%", width: 320, aspectRatio: "3 / 4", objectFit: "contain", background: "#f7f5ef" }} />}
                 <label className="cfg-field">
                   <span className="cfg-label">Upload Banner image</span>
                   <input className="cfg-input" type="file" accept="image/png,image/jpeg,image/webp" disabled={Boolean(preparing) || saving}
@@ -269,15 +263,7 @@ function BrandCampaignEditorPage({ channel = "dtc", onOpenCampaigns }) {
                       if (file) void prepareBanner("upload", file);
                     }} />
                 </label>
-                <details>
-                  <summary>Generate with AI</summary>
-                  <label className="cfg-field">
-                    <span className="cfg-label">Image description</span>
-                    <textarea className="cfg-input" rows="3" maxLength="1000" value={prompt} disabled={Boolean(preparing) || saving}
-                      onChange={(event) => setPrompt(event.target.value)} />
-                  </label>
-                  <button type="button" className="btn" disabled={Boolean(preparing) || saving} onClick={() => void prepareBanner("ai")}>Generate image</button>
-                </details>
+                <button type="button" className="btn" disabled={Boolean(preparing) || saving} onClick={() => void prepareBanner("ai")}>Generate with AI</button>
                 {preparing && <p role="status">{preparing}</p>}
                 {imageError && <p role="alert">{imageError}</p>}
                 <label className="cfg-field">
