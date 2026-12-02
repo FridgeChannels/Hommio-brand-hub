@@ -598,7 +598,7 @@ function ActiveFcOrderSummary({ summary }) {
       <div className="bd-active-order-heading">
         <div>
           <span className="bd-active-order-kicker">Active FC Order</span>
-          <h2 id="active-fc-order-title">{order.packageName || "FridgeChannel order"}</h2>
+          <h2 id="active-fc-order-title">{order.packageName || "hommio order"}</h2>
         </div>
         <span className="bd-active-order-stage">{bdOrderStageLabel(order)}</span>
       </div>
@@ -643,44 +643,237 @@ function ActiveFcOrderSummary({ summary }) {
   );
 }
 
-function BrandDashboardPage() {
-  const [dateRange, setDateRange] = useStateBD("30day");
-  const [dashboard, setDashboard] = useStateBD(null);
-  const [loading, setLoading] = useStateBD(true);
-  const [error, setError] = useStateBD(null);
-  const [activeOrderSummary, setActiveOrderSummary] = useStateBD(null);
+function HouseholdArea({ series }) {
+  const data = series.map((point) => point.value);
+  const max = Math.max(1, ...data);
+  const width = 720;
+  const height = 168;
+  const padL = 28;
+  const padR = 12;
+  const padT = 12;
+  const padB = 24;
+  const innerW = width - padL - padR;
+  const innerH = height - padT - padB;
+  const xs = (index) => padL + (index / Math.max(1, data.length - 1)) * innerW;
+  const ys = (value) => padT + innerH - (value / max) * innerH;
+  const line = data.map((value, index) => `${index === 0 ? "M" : "L"} ${xs(index)} ${ys(value)}`).join(" ");
+  const area = `${line} L ${xs(data.length - 1)} ${ys(0)} L ${xs(0)} ${ys(0)} Z`;
+  const labelEvery = Math.max(1, Math.floor(data.length / 5));
+  const ticks = Array.from({ length: max + 1 }, (_, value) => value);
+  return (
+    <svg className="metric-area" viewBox={`0 0 ${width} ${height}`} role="img">
+      {ticks.map((tick) => (
+        <g key={tick}>
+          <line x1={padL} y1={ys(tick)} x2={width - padR} y2={ys(tick)} stroke="var(--line)" strokeWidth="1" strokeDasharray={tick === 0 ? undefined : "2 3"} />
+          <text x={padL - 6} y={ys(tick) + 4} fontSize="11" fill="var(--ink-3)" textAnchor="end">{tick}</text>
+        </g>
+      ))}
+      <path d={area} fill="var(--accent)" opacity="0.14" />
+      <path d={line} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+      {series.map((point, index) => (index % labelEvery === 0 || index === series.length - 1) ? (
+        <text key={point.date} x={xs(index)} y={height - 6} fontSize="11" fill="var(--ink-3)" textAnchor="middle">{point.date.slice(8)}</text>
+      ) : null)}
+    </svg>
+  );
+}
 
-  const loadData = useCallbackBD(async () => {
-    setLoading(true); setError(null);
-    try {
-      const res = await fetch(buildBrandDashboardUrl(dateRange));
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to load dashboard");
-      setDashboard(data.dashboard);
-    } catch (err) {
-      setError(err.message); setDashboard(null);
-    } finally { setLoading(false); }
-  }, [dateRange]);
+function MetricLibraryPanel({ channel }) {
+  const lib = () => window.MetricLibrary;
+  const [layout, setLayout] = useStateBD(() => lib().readStoredLayout(channel, localStorage));
+  const [open, setOpen] = useStateBD(false);
+  const [draft, setDraft] = useStateBD(layout);
+  const [metrics, setMetrics] = useStateBD({ loading: true, sample: false, sampleVersion: null, readings: [] });
+  const catalog = lib().catalogFor(channel);
+  const byKey = Object.fromEntries(catalog.map((metric) => [metric.key, metric]));
+  const readingByKey = Object.fromEntries(metrics.readings.map((reading) => [reading.key, reading]));
 
-  useEffectBD(() => { loadData(); }, [loadData]);
+  const loadMetrics = () => {
+    setMetrics((current) => ({ ...current, loading: true }));
+    return fetch(`/api/admin/dashboard-metrics?channel=${channel === "amazon" ? "amazon" : "dtc"}`, { credentials: "same-origin" })
+      .then(async (res) => {
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || "Failed to load metrics");
+        return body;
+      })
+      .then((body) => setMetrics({
+        loading: false,
+        sample: Boolean(body.sample),
+        sampleVersion: body.sampleVersion ?? null,
+        readings: Array.isArray(body.readings) ? body.readings : [],
+      }))
+      .catch(() => setMetrics({ loading: false, sample: false, sampleVersion: null, readings: [] }));
+  };
 
   useEffectBD(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch("/api/fc-orders/active-summary");
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!cancelled) setActiveOrderSummary(data);
-      } catch {
-        // 订单摘要独立降级，不影响收入 Dashboard。
-      }
-    })();
-    return () => { cancelled = true; };
-  }, []);
+    const next = lib().readStoredLayout(channel, localStorage);
+    setLayout(next);
+    setDraft(next);
+    setOpen(false);
+    loadMetrics();
+  }, [channel]);
 
-  const rangeLabel = BD_DATE_RANGES.find((r) => r.id === dateRange)?.label || "Last 30 days";
+  const syncSample = () => {
+    const version = metrics.sampleVersion === 1 ? 2 : 1;
+    fetch(`/api/admin/dashboard-metrics?channel=${channel === "amazon" ? "amazon" : "dtc"}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "sync-sample", version }),
+    }).then(() => loadMetrics());
+  };
 
+  function readingText(metric) {
+    const reading = readingByKey[metric.key];
+    if (!reading || metrics.loading) return "Loading…";
+    if (reading.state === "no_report") return "No report yet";
+    if (reading.state === "no_activity") return "No activity yet";
+    return reading.display;
+  }
+
+  return (
+    <section className="metric-library-panel" aria-label="Dashboard metrics">
+      <div className="metric-library-toolbar">
+        <p className="module-sub">
+          {channel === "amazon" ? "Amazon" : "DTC"} metrics for this month. Counts come from Hommio activity. Revenue comes from the attribution report and is not tied to a card.
+        </p>
+        <button type="button" className="btn" onClick={() => { setDraft(layout); setOpen(true); }}>
+          Metric library
+        </button>
+        <button type="button" className="btn" data-sync-sample="" onClick={syncSample}>
+          {metrics.sample ? "Run scheduled update" : "Load sample data"}
+        </button>
+      </div>
+      {metrics.sample && (
+        <p className="module-sub" data-sample-banner="">Sample data. This is not from a connected store or from card holders.</p>
+      )}
+      <div className="metric-boards">
+        {lib().layoutBoards(layout, catalog).map((board) => (
+          <section key={board.board} className="metric-board" aria-label={board.board}>
+            <h3>{board.board}</h3>
+            {(() => {
+              const chartKeys = new Set(["active_household", "revenue_household"]);
+              const summaryKeys = new Set(["cumulative_revenue"]);
+              const charts = board.numbers.filter((metric) => chartKeys.has(metric.key));
+              const summaries = board.numbers.filter((metric) => summaryKeys.has(metric.key));
+              const figures = board.numbers.filter((metric) => !chartKeys.has(metric.key) && !summaryKeys.has(metric.key));
+              return (
+                <>
+                  {charts.length > 0 && (
+                    <div className="metric-chart-grid">
+                      {charts.map((metric) => {
+                        const reading = readingByKey[metric.key];
+                        const series = reading && reading.state === "value" && Array.isArray(reading.series) ? reading.series : null;
+                        return (
+                          <article key={metric.key} className="metric-chart-card" data-metric-chart={metric.key}>
+                            <div className="metric-chart-head">
+                              <div>
+                                <h3>{metric.label}</h3>
+                                <p className="module-sub">{reading?.note || "Each day this month"}</p>
+                              </div>
+                              <p className="metric-chart-value">{readingText(metric)}</p>
+                            </div>
+                            {series ? <HouseholdArea series={series} /> : null}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {summaries.map((metric) => (
+                    <article key={metric.key} className="metric-summary-card">
+                      <div>
+                        <h3>{metric.label}</h3>
+                        <p className="module-sub">{readingByKey[metric.key]?.note || metric.description}</p>
+                      </div>
+                      <p className="metric-chart-value">{readingText(metric)}</p>
+                    </article>
+                  ))}
+                  {figures.length > 0 && (
+                    <div className="metric-board-numbers">
+                      {figures.map((metric) => (
+                        <article key={metric.key} className="metric-library-card">
+                          <h3>{metric.label}</h3>
+                          <p className="metric-value">{readingText(metric)}</p>
+                          {readingByKey[metric.key]?.note && <p className="module-sub">{readingByKey[metric.key].note}</p>}
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+            {board.panels.length > 0 && (
+              <div className="metric-board-panels">
+                {board.panels.map((metric) => (
+                  <article key={metric.key} className="metric-panel">
+                    <div>
+                      <h3>{metric.label}</h3>
+                      <p>{metric.description}</p>
+                    </div>
+                    <p className="metric-panel-empty">{readingText(metric)}</p>
+                    {readingByKey[metric.key]?.note && <p className="module-sub">{readingByKey[metric.key].note}</p>}
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        ))}
+      </div>
+      {open && (
+        <div className="metric-library-dialog" role="dialog" aria-labelledby="metric-library-title">
+          <div className="metric-library-dialog-card">
+            <h2 id="metric-library-title">Dashboard metric library</h2>
+            <p>Choose the metrics and their display order for {channel === "amazon" ? "Amazon" : "DTC"}.</p>
+            <div className="metric-library-dialog-body">
+            {["Overview", "Conversion", "Quikr", "Utility", "Belonging", "Rewards", "Business"].filter((board) => catalog.some((metric) => metric.board === board)).map((board) => (
+              <div key={board}>
+                <h3>{board}</h3>
+                <ul>
+                  {catalog.filter((metric) => metric.board === board).map((metric) => {
+                    const selected = draft.includes(metric.key);
+                    const boardKeys = draft.filter((key) => byKey[key]?.board === metric.board);
+                    const index = boardKeys.indexOf(metric.key);
+                    return (
+                      <li key={metric.key}>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={selected}
+                            onChange={() => setDraft(lib().toggleMetric(draft, metric.key))}
+                          />
+                          <span>
+                            <strong>{metric.label}</strong>
+                            <small>{metric.description}</small>
+                          </span>
+                        </label>
+                        {selected && (
+                          <span>
+                            <button type="button" className="btn" disabled={index <= 0} onClick={() => setDraft(lib().moveMetric(draft, metric.key, "earlier", catalog))}>Earlier</button>
+                            <button type="button" className="btn" disabled={index === boardKeys.length - 1} onClick={() => setDraft(lib().moveMetric(draft, metric.key, "later", catalog))}>Later</button>
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+            </div>
+            <div className="metric-library-dialog-actions">
+              <button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button>
+              <button type="button" className="btn primary" onClick={() => {
+                lib().writeStoredLayout(channel, draft, localStorage);
+                setLayout(draft);
+                setOpen(false);
+              }}>Save metrics</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function BrandDashboardPage({ channel = "dtc" }) {
   return (
     <main className="admin-content survey-dashboard-page brand-dashboard-page">
       <header className="survey-dashboard-head">
@@ -688,50 +881,12 @@ function BrandDashboardPage() {
           <div className="survey-dashboard-head-context">
             <div>
               <h2 className="module-title survey-detail-title">Dashboard</h2>
-              <span className="module-sub">Brand operating overview. Magnet funnel and allocation live in Reorder.</span>
+              <span className="module-sub">Metrics for this channel. Choose and arrange them from the metric library.</span>
             </div>
-          </div>
-          <div className="survey-dashboard-head-actions">
-            <a className="btn" href="/reorder">Open Reorder</a>
-            <select className="cfg-input" value={dateRange} onChange={(e) => setDateRange(e.target.value)} aria-label="Date range">
-              {BD_DATE_RANGES.map((opt) => (<option key={opt.id} value={opt.id}>{opt.label}</option>))}
-            </select>
-            <button type="button" className="btn" disabled={!dashboard || !dashboard.hasActivity}
-              onClick={() => dashboard && exportBrandDashboardPdf(rangeLabel)}>
-              <I.download /> Export PDF
-            </button>
           </div>
         </div>
       </header>
-
-      <ActiveFcOrderSummary summary={activeOrderSummary} />
-
-      {error && (<div className="cfg-alert warn" style={{ marginBottom: 16 }}><I.info /> {error}</div>)}
-
-      {loading ? (<PageLoading />) :
-        !dashboard ? null :
-        !dashboard.shopifyConnected ? (
-          // §9.5 / §13.13：未连接 Shopify 只展示连接提示，不展示订单和收入假数据
-          <EmptyState
-            title="Connect Shopify to see revenue"
-            note="Connect Shopify to track coupon usage, orders, and revenue. No order or revenue data is shown until Shopify is connected."
-          />
-        ) : !dashboard.hasActivity ? (
-          // §9.1
-          <EmptyState
-            title="No activity yet"
-            note="Once devices become active and users join the challenge, revenue and coupon data will appear here."
-          />
-        ) : (
-          <>
-            <RevenueOverview overview={dashboard.overview} />
-            <PhysicalTouchpointPerformance touchpoints={dashboard.touchpoints} />
-            <CouponRevenueFunnel funnel={dashboard.funnel} />
-            <CouponPerformanceTable rows={dashboard.couponPerformance} />
-            <SegmentCouponPerformanceTable rows={dashboard.segmentCouponPerformance} />
-            <RevenueTrend trend={dashboard.revenueTrend} />
-          </>
-        )}
+      <MetricLibraryPanel channel={channel} />
     </main>
   );
 }

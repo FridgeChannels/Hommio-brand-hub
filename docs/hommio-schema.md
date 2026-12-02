@@ -1,0 +1,727 @@
+# 品牌后台库表
+
+2026-12-01。字段以这些迁移为准：
+
+- `supabase/migrations/20261130200000_hommio_order_box_card.sql`
+- `supabase/migrations/20261201120000_hommio_brand_console.sql`
+- `supabase/migrations/20261201170000_hommio_community_post_fields.sql`
+- `supabase/migrations/20261201180000_hommio_community_setting.sql`
+- `supabase/migrations/20261201193000_hommio_dimension_library.sql`
+- `supabase/migrations/20261201190000_hommio_action_rewards.sql`
+- `supabase/migrations/20261201200000_hommio_coupon.sql`
+- `supabase/migrations/20261201210000_hommio_survey_points.sql`
+- `supabase/migrations/20261201220000_hommio_quikr_document_channel.sql`
+- `supabase/migrations/20261201230000_hommio_quikr_document_entries.sql`
+- `supabase/migrations/20261201240000_hommio_dashboard_facts.sql`
+- `supabase/migrations/20261201250000_hommio_attribution_report_sample.sql`
+- `supabase/migrations/20261201260000_hommio_feature_fields.sql`
+
+2026-12-01 已应用到线上项目 fridgechannel（`vggkiumpajbvaxiflrtu`）。`20261201260000` 给商品补上渠道目录字段，给问卷补上 `repeat_days`、题目 `options` 和答卷 `submission_id`。`20261201190000` 给动作补上 `enabled`、`max_points` 和 `hommio_action_tier_reward`。品牌后台这些页面按当前登录品牌读写库，不再用进程内存当保存结果：订单和箱子、Campaign、问卷、动作、Community 开关、商品、追踪串、菜谱、Toki 连接、优惠券、Quikr、Dashboard。Shopify、Klaviyo、Amazon 连接仍用原来的配置表。真实的 Shopify 商品拉取、Amazon SP-API、Toki 等级查询、社区抓取、归因导入还没接。没有行时，商品、追踪串、菜谱和店铺活动会按已定形状补一行样例。订单和箱子只读已经入库的 `order`、`hommio_box`、`hommio_card`。
+
+改 `hommio_` 迁移、复用表的用法，或功能读写的字段时，同一轮更新本文。文档和迁移不一致时，以迁移文件为准，并立刻把本文改到和迁移一致。
+
+`public."order"`、`fc_coupon_*`、`magnet_sn` 的建表不在这几份迁移里。本文只写品牌后台用到的关系，不补造迁移里没出现的列。
+
+## 流转
+
+一张卡从订单出来。活动、问卷、清单、积分都挂在这张卡的 SN 上。社区和商品按品牌、渠道另走一条线。
+
+```mermaid
+flowchart TB
+  customer[customer]
+  order["order"]
+  fulfillment[fc_order_fulfillment]
+  channel[hommio_order_channel]
+  design[hommio_order_design]
+  setting[hommio_brand_setting]
+  box[hommio_box]
+  card[hommio_card]
+  dimValue[hommio_dimension_value]
+  event[hommio_event]
+  campaign[hommio_campaign]
+  audience[hommio_audience_rule]
+  block[hommio_content_block]
+  product[hommio_product]
+  tracking[hommio_tracking]
+  post[hommio_community_post]
+  commSet[hommio_community_setting]
+  action[hommio_brand_action]
+  ledger[hommio_point_ledger]
+  report[hommio_action_report]
+
+  customer --> order
+  customer --> setting
+  order --> fulfillment
+  order --> channel
+  order --> design
+  order --> box
+  setting -->|"建箱时抄入 capacity"| box
+  box --> card
+  card --> dimValue
+  card --> event
+  campaign --> audience
+  audience -->|"kind = batch"| box
+  audience -->|"kind = dimension"| dimValue
+  campaign --> block
+  block -->|"recommended_products / offer"| product
+  customer --> product
+  customer --> tracking
+  customer --> commSet
+  commSet -->|"enabled 且 sync 开着才允许写入"| post
+  product --> post
+  tracking -->|"拼进 product_url"| post
+  customer --> action
+  card --> ledger
+  card --> report
+  action --> ledger
+  action --> report
+```
+
+社区不建邮件表。Hommio 读到邮件后，把 `hommio_community_setting.enabled` 写成 true。抓取尚未实现。
+
+```mermaid
+flowchart LR
+  email["书面授权邮件，不入库"]
+  setting[hommio_community_setting]
+  product[hommio_product]
+  post[hommio_community_post]
+  email -->|"Hommio 打开品牌"| setting
+  setting -->|"default：只收 4 到 5 星评价"| post
+  setting -->|"DTC custom：按 sources 和 tags"| post
+  product -->|"恰好一款才写入 product_id"| post
+```
+
+积分按有没有接 Toki 分叉。Toki 连接记在 `hommio_integration`，不记在动作表上。
+
+```mermaid
+flowchart TB
+  def[hommio_action_def]
+  brand[hommio_brand_action]
+  toki[hommio_integration provider = toki]
+  ledger[hommio_point_ledger]
+  report[hommio_action_report]
+  def -->|"active 的动作才给品牌选"| brand
+  brand -->|"没接 Toki：记分"| ledger
+  brand -->|"接了 Toki：只上报"| report
+  toki --> report
+```
+
+优惠券按当前来源读清单。同步只改 `hommio_coupon` 上的名称、状态和时间。品牌点开 Shopify 券保存时，才写 `enabled`、`claim_limit` 和 `hommio_coupon_unlock`。接上 Toki 后清单只读 `source = toki` 的行，不写解锁。Amazon 只读券和 ASIN。发码仍走 `fc_coupon_campaign` / `fc_coupon_code`，这一轮没有接上真实的 Shopify、Toki、Amazon 拉取，打开页面时按这三套形状给该品牌补样例行。
+
+```mermaid
+flowchart TB
+  page[Coupons 页]
+  campaign[Campaign 优惠选项]
+  coupon[hommio_coupon]
+  asin[hommio_coupon_asin]
+  unlock[hommio_coupon_unlock]
+  codes[fc_coupon_code]
+  page -->|"当前来源的清单"| coupon
+  page -->|"同步：只改名称、状态、时间"| coupon
+  page -->|"Shopify 点开保存"| unlock
+  coupon -->|"source = amazon"| asin
+  coupon -->|"campaign_id，可空"| codes
+  campaign -->|"同一张清单里、当前来源、可用的券"| coupon
+```
+
+## 每个功能的读写
+
+| 功能 | 读 | 写 |
+| --- | --- | --- |
+| 订单、箱子 | `order`、`order_item`、`fc_order_fulfillment`、`hommio_order_channel`、`hommio_order_design`、`hommio_box`、`hommio_card`、`hommio_brand_setting` | 默认箱规写入 `hommio_brand_setting`。改一只箱子写入 `hommio_box.capacity`。加箱子写入 `hommio_box`，订单号必须是已有的 `order.id`。购买数量不能改 |
+| Campaign | `hommio_campaign`、`hommio_audience_rule`、`hommio_content_block`，圈人名单读 `hommio_dimension_def`，优惠读 `hommio_coupon` | 保存时写活动、圈人和三块内容。发布后重写该渠道的 `hommio_quikr_document`。不写 `magnet_brand_param` |
+| 问卷 | `hommio_survey`、`hommio_survey_question`、`hommio_survey_response`、`hommio_audience_rule` | 保存写 `repeat_days`、`points`、`max_points` 和题目 `options`。交卷用同一个 `submission_id` 写入各题。`repeat_days` 为 0 时一张卡只交一次 |
+| Actions | `hommio_action_def`、`hommio_brand_action`、`hommio_action_tier_reward` | 开关、每人分值、最多分值和会员档写入这两张配置表。Toki 是否接上看 `hommio_integration` |
+| Community | `hommio_community_setting`、`hommio_community_post`、`hommio_product` | 开关、同步、模式、渠道和标签写入 `hommio_community_setting`。帖子只读。邮件不入库 |
+| Products | `hommio_product`、`hommio_tracking` | 没有商品时按 Shopify / Amazon 的字段形状补样例。DTC 刷新覆盖这些样例行，并重写 Quikr 说明。品牌不能在这里改追踪串 |
+| Tracking | `hommio_tracking` | 没有行时补 DTC 的 `utm_source=hommio` 和 Amazon 的 `tag=hommio-20`。已有的串不覆盖 |
+| Recipes | `hommio_recipe`、`hommio_pairing` | 没有菜谱时补一条 Hommio 的 Yogurt bowl。品牌新增写入 `owner = brand` 的菜谱和搭配 |
+| Connections | Shopify、Klaviyo 用原配置表。Toki 读 `hommio_integration` | Toki 探测通过后写 `provider = toki`、`status = ready`、`secret_ref = toki`。API key 不入库。断开写成 `missing_secret` |
+| Coupons | `hommio_coupon`、`hommio_coupon_asin`、`hommio_coupon_unlock` | 同步改来源事实。点开 Shopify 券写可用、库存和解锁。保存后重写 Quikr 说明 |
+| Quikr | `hommio_quikr_link`、`hommio_product`、`hommio_coupon`、`hommio_campaign`、`hommio_quikr_document` | 新链接写入 `hommio_quikr_link`。说明和条目写入 `hommio_quikr_document` |
+| Dashboard | `hommio_event`、`hommio_attribution_report`、`hommio_point_ledger`、`hommio_action_report`、`hommio_community_post`、`hommio_survey_response` | 样例同步写入带 `sample` 的行。真实埋点和归因导入还没接 |
+| 会员前提 | `customer_shopify` 配置、`hommio_integration` | 不在这里写等级。Toki 查询字段还没有 |
+
+## 和现行规格还没对齐的地方
+
+这些是迁移文件里的现状，不是待办清单之外的新需求。
+
+| 功能 | 迁移里的现状 |
+| --- | --- |
+| Products | `hommio_product` 已有 handle、product_type、vendor、status、image_url、price、asin、brand、product_types、classifications。页面读写这张表。还没有真实的 Shopify 或 SP-API 拉取，没有行时补同形状样例 |
+| Coupons | 三张表已应用。DTC 的码仍用 `fc_coupon_campaign` / `fc_coupon_code`。还没有真实来源拉取 |
+| Surveys | `repeat_days`、题目 `options`、答卷 `submission_id` 已在 2026-12-01 应用到 fridgechannel。问卷页保存和交卷写入这些列 |
+| Points | `enabled`、`max_points`、`hommio_action_tier_reward` 已应用。Actions 页写入这些列。没有「是否奖励券」 |
+| Community | `origin` 仍必填，只允许 `official` 或 `unofficial`。现行内容用 `source` 和 `kind`。开关写入 `hommio_community_setting`。抓取还没做 |
+
+## 订单与箱子
+
+`customer` 是品牌。订单沿用 `public."order"`，外键用 `(id, customer_id)`。数量、金额、模块、模板、地址在订单表上，这几份迁移没有改那些列。
+
+`fc_order_fulfillment` 一条订单一行。品牌后台读 `status` 当交付阶段。`design_approved` 以及之后的阶段才给出设计图。状态枚举保持原样，不在这里加新状态。
+
+### hommio_order_channel
+
+一个订单在一个品牌下只有一个渠道。列表按这个字段切 DTC / Amazon。
+
+| 字段 | 类型 | 必填 | 用法 |
+| --- | --- | --- | --- |
+| order_id | bigint | 是 | 连同 `customer_id` 指向 `order` |
+| customer_id | bigint | 是 | 品牌 |
+| channel | text | 是 | `dtc` 或 `amazon` |
+
+主键 `(order_id, customer_id)`。
+
+### hommio_order_design
+
+设计锁定后的正反面图。没到 `design_approved` 时，页面不读这些行。
+
+| 字段 | 类型 | 必填 | 用法 |
+| --- | --- | --- | --- |
+| order_id | bigint | 是 | 订单 |
+| customer_id | bigint | 是 | 品牌 |
+| side | text | 是 | `front` 或 `back` |
+| image_url | text | 是 | 该面的图 |
+| locked_at | timestamptz | 否 | 锁定时间 |
+
+主键 `(order_id, customer_id, side)`。
+
+### hommio_brand_setting
+
+每个品牌一行。Hommio 改默认箱规，品牌只读。改默认值不回溯已经建好的箱子。
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| customer_id | bigint | 是 | - | 主键，指向 `customer` |
+| default_box_capacity | integer | 是 | 1000 | 新建箱子时抄入 `hommio_box.capacity`。必须大于 0 |
+
+### hommio_box
+
+一个订单下的一个箱子。`box_code` 是给人看的箱子编号。箱规可以和同订单的其他箱子不同。
+
+| 字段 | 类型 | 必填 | 用法 |
+| --- | --- | --- | --- |
+| id | uuid | 是 | 主键。`hommio_card.box_id`、圈人规则的 `box_id` 指这里 |
+| customer_id | bigint | 是 | 品牌。和 `id` 一起唯一，给卡的外键用 |
+| order_id | bigint | 是 | 所属订单 |
+| box_code | text | 是 | 品牌内唯一的箱子编号，1 到 80 个字符 |
+| capacity | integer | 是 | 这箱的容量。2026-12-01 起只要求大于 0，不再限制 500 或 1000 |
+| created_at | timestamptz | 是 | 创建时间 |
+
+### hommio_card
+
+箱子里的一张卡。SN 全局唯一。给定箱子列出 `box_id` 下的 SN；给定 SN 反查箱子。编号可以沿用现有 `magnet_sn` 的值，从属关系以这张表为准。
+
+| 字段 | 类型 | 必填 | 用法 |
+| --- | --- | --- | --- |
+| customer_id | bigint | 是 | 品牌 |
+| sn | text | 是 | 卡号。主键的一部分，另外全局唯一。形式是 4 到 80 位大写字母、数字或连字符 |
+| box_id | uuid | 是 | 所属箱子 |
+| created_at | timestamptz | 是 | 创建时间 |
+
+主键 `(customer_id, sn)`。
+
+### hommio_integration
+
+Toki 的连接状态。只存凭证引用，不存明文。表上仍允许 `recharge`，这一版不写、不读。
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| customer_id | bigint | 是 | - | 品牌 |
+| provider | text | 是 | - | `toki` 或 `recharge` |
+| status | text | 是 | `missing_secret` | `missing_secret`、`ready`、`rejected` |
+| secret_ref | text | 否 | - | 凭证引用 |
+| checked_at | timestamptz | 否 | - | 最近一次检查 |
+
+主键 `(customer_id, provider)`。`provider = toki` 且 `status = ready` 时，积分走上报，券走 Toki。会员不从这里读等级。
+
+## 维度、事件、指标
+
+维度是一份库。Campaign 和问卷读同一份，不各写名单。停用、新增或改一行的出现条件，所有圈人的地方一起变。出现条件在 `requires`。`20261201193000_hommio_dimension_library.sql` 已于 2026-12-01 应用到 fridgechannel。后台圈人从 `hommio_dimension_def` 读取。
+
+### hommio_dimension_def
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| key | text | 是 | - | 主键。圈人规则和值表都用这个 key |
+| label | text | 是 | - | 给人看的名称 |
+| channels | text[] | 是 | - | 哪些渠道能用这行。值是 `dtc`、`amazon` |
+| grain | text | 是 | - | `sn`、`box` 或 `customer`。Batch 的粒度是 `box` |
+| filterable | boolean | 是 | true | false 时不能拿来圈人。没有稳定来源的行先关着 |
+| value_type | text | 是 | `text` | 值的类型说明。判断代码不靠这个字段分支 |
+| requires | text | 是 | `always` | `always`、`shopify_and_toki`、`klaviyo`。品牌没满足条件时，Campaign 和问卷都不显示这行。2026-12-01 已应用到 fridgechannel |
+
+已写入的 key：`batch`、`shopping_ingredient`、`survey_answer`、`city`、`device`、`visited`、`product_click`、`visit_time`、`hommio_action`、`membership_tier`。`grain = box` 的 `batch` 仍用箱子勾选，不在维度输入框里再出现一次。`device`、`visited`、`product_click`、`visit_time`、`hommio_action`、`survey_answer` 先关着，不参与圈人。`membership_tier` 的条件是 `shopify_and_toki`，只给 DTC。Klaviyo 同步来的事件以后按事件名再插行，条件是 `klaviyo`。
+
+### hommio_dimension_value
+
+一张卡在某个维度上的一个值。购物清单食材、问卷答案写入后，Campaign 才能筛到。
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| id | uuid | 是 | 随机 | 主键 |
+| customer_id | bigint | 是 | - | 品牌 |
+| sn | text | 是 | - | 哪张卡。没有指向 `hommio_card` 的外键 |
+| dimension_key | text | 是 | - | 指向 `hommio_dimension_def.key` |
+| value | text | 是 | - | 观察到的值 |
+| observed_at | timestamptz | 是 | now() | 观察到的时间 |
+
+索引 `(customer_id, sn, dimension_key)`。
+
+### hommio_event
+
+消费者行为的原始行。消费者项目调用埋点接口，由服务端写入。见 `docs/consumer-integration.md`。指标要哪个事件名、哪个 `properties` 字段，见 `docs/dashboard-metrics.md`。`20261201240000_hommio_dashboard_facts.sql` 给 `(customer_id, channel, name, occurred_at)` 加了索引。没有这些事件时，行为指标不显示成 0。
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| id | uuid | 是 | 随机 | 主键 |
+| customer_id | bigint | 是 | - | 品牌 |
+| sn | text | 否 | - | 哪张卡。没有卡的事件可以空 |
+| channel | text | 是 | - | `dtc` 或 `amazon` |
+| name | text | 是 | - | 事件名。指标按这个名字取行 |
+| occurred_at | timestamptz | 是 | - | 发生时间 |
+| properties | jsonb | 是 | `{}` | 事件附带数据 |
+
+### hommio_metric_def
+
+指标库。`channels` 里没有的渠道，Dashboard 不提供这个指标。积分发放、积分动作完成、券漏斗只在 `dtc`。
+
+| 字段 | 类型 | 必填 | 用法 |
+| --- | --- | --- | --- |
+| key | text | 是 | 主键 |
+| label | text | 是 | 给人看的名称 |
+| board | text | 是 | 分组：`overview`、`conversion`、`quikr`、`utility`、`belonging`、`rewards`、`business` |
+| channels | text[] | 是 | `dtc`、`amazon` 或两边 |
+| basis | text | 是 | `event`、`estimate` 或 `report`。`20261201240000` 加上。默认 `event` |
+
+已写入的 key 见 `20261201120000_hommio_brand_console.sql` 末尾的 insert。`revenue_household` 和 `repurchase_rate` 是 `estimate`。`cumulative_revenue`、`verified_attributed_sales`、`revenue_report` 是 `report`。其余是 `event`。口径见 `docs/dashboard-metrics.md`。
+
+### hommio_attribution_report
+
+品牌归因平台按周期交来的合计。DTC 来自 Shopify 归因，Amazon 来自 Amazon Attribution。一行是一个品牌、一个渠道、一个来源、一个闭合周期。没有 SN。估算出来的复购家庭不写进这张表。
+
+定时更新按自然月覆盖同一行。唯一键是 `(customer_id, channel, source, period_start, period_end)`。拉取任务还没做。
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| id | uuid | 是 | 随机 | 主键 |
+| customer_id | bigint | 是 | - | 品牌 |
+| channel | text | 是 | - | `dtc` 或 `amazon` |
+| source | text | 是 | - | `shopify` 或 `amazon_attribution`。Shopify 只能配 DTC，Amazon Attribution 只能配 Amazon |
+| period_start | date | 是 | - | 周期开始，含当天 |
+| period_end | date | 是 | - | 周期结束，含当天。不能早于开始 |
+| currency | text | 是 | - | 币种 |
+| attributed_revenue | numeric(14, 2) | 是 | - | 这一周期归因到 Hommio 的金额。不为负 |
+| attributed_orders | integer | 否 | - | 同一周期的订单数。可以空。不为负 |
+| imported_at | timestamptz | 是 | now() | 这次写入的时间 |
+| sample | boolean | 是 | false | `20261201250000` 加上。样例同步写入 true。真实报告是 false |
+
+### hommio_dashboard_layout
+
+品牌在一个渠道上把指标排成什么顺序。DTC 和 Amazon 各排各的。
+
+| 字段 | 类型 | 必填 | 用法 |
+| --- | --- | --- | --- |
+| customer_id | bigint | 是 | 品牌 |
+| channel | text | 是 | `dtc` 或 `amazon` |
+| metric_key | text | 是 | 指向 `hommio_metric_def.key` |
+| position | integer | 是 | 从小到大排列 |
+
+主键 `(customer_id, channel, metric_key)`。
+
+## Campaign
+
+活动内容不写进 `magnet_brand_param`。
+
+### hommio_campaign
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| id | uuid | 是 | 随机 | 主键。内容块和圈人规则的 `owner_id` 指这里 |
+| customer_id | bigint | 是 | - | 品牌 |
+| channel | text | 是 | - | `dtc` 或 `amazon` |
+| name | text | 是 | - | 活动名 |
+| starts_at | timestamptz | 是 | - | 开始。区间外的卡看默认内容 |
+| ends_at | timestamptz | 是 | - | 结束 |
+| status | text | 是 | `draft` | `draft` 或 `published`。只有已发布的活动进入 Quikr 和卡面 |
+
+### hommio_audience_rule
+
+Campaign 和问卷共用。`owner_type` 决定 `owner_id` 指向哪张表。迁移里 `owner_id`、`box_id` 没有外键。
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| id | uuid | 是 | 随机 | 主键 |
+| customer_id | bigint | 是 | - | 品牌 |
+| owner_type | text | 是 | - | `campaign` 或 `survey` |
+| owner_id | uuid | 是 | - | 活动或问卷的 id |
+| kind | text | 是 | - | `batch` 用箱子，`dimension` 用维度 |
+| box_id | uuid | 否 | - | `kind = batch` 时是 `hommio_box.id` |
+| dimension_key | text | 否 | - | `kind = dimension` 时指向维度定义 |
+| operator | text | 是 | `eq` | 比较方式。现在只用等于 |
+| value | text | 否 | - | 维度要等于的值 |
+
+`kind = batch` 时，箱子里的 SN 在活动期内看到活动内容。`kind = dimension` 时，`hommio_dimension_value` 对得上、并且维度定义 `filterable` 且渠道匹配，这张卡才命中。
+
+### hommio_content_block
+
+活动或默认内容的一块。`block_type` 是文本，加新类型不改表。现在用 `hero`、`recommended_products`、`offer`。
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| id | uuid | 是 | 随机 | 主键 |
+| customer_id | bigint | 是 | - | 品牌 |
+| owner_type | text | 是 | - | `campaign` 或 `default` |
+| owner_id | uuid | 是 | - | 活动 id。默认内容时也用这个 uuid 指默认那一组 |
+| block_type | text | 是 | - | 块类型 |
+| payload | jsonb | 是 | - | 块的内容 |
+| sort | integer | 是 | 0 | 同一主人下的顺序 |
+
+`offer` 的 payload 是 `{ "kind": "coupon" }` 或 `{ "kind": "store_promotion" }`。`recommended_products` 指向商品。Coupons 页的券见下方「优惠券」，不写进这个 payload。
+
+### hommio_store_promotion
+
+店铺活动。可以被 Campaign 的 offer 选中。它不是 Coupons 页的 Shopify / Toki / Amazon 券。
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| id | uuid | 是 | 随机 | 主键 |
+| customer_id | bigint | 是 | - | 品牌 |
+| channel | text | 是 | - | `dtc` 或 `amazon` |
+| title | text | 是 | - | 名称 |
+| url | text | 是 | - | 跳转地址 |
+| enabled | boolean | 是 | true | 是否还能被选中 |
+
+## 商品与追踪
+
+### hommio_product
+
+一个品牌、一个渠道、一个外部编号一行。DTC 的外部编号是 Shopify 商品 id 或 handle。Amazon 的外部编号是 ASIN。社区只在对上恰好这一行时写入 `product_id`。
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| id | uuid | 是 | 随机 | 主键。社区 `product_id` 指向这里 |
+| customer_id | bigint | 是 | - | 品牌 |
+| channel | text | 是 | - | `dtc` 或 `amazon` |
+| external_id | text | 是 | - | 渠道里的商品编号 |
+| title | text | 是 | - | 商品名。帖子和评价用它做整词匹配 |
+| tags | text[] | 是 | `{}` | DTC 商品标签。社区自选模式要求命中其中的标签 |
+| url | text | 否 | - | 商品自己的地址。社区链接用它，不用原文地址 |
+| handle | text | 否 | - | DTC 的 Shopify handle |
+| product_type | text | 否 | - | DTC 的 productType。Quikr 匹配词用它 |
+| vendor | text | 否 | - | DTC 的 vendor |
+| status | text | 否 | - | DTC 的 active、draft 或 archived。刷新只保留 active |
+| image_url | text | 否 | - | 图片 |
+| price | text | 否 | - | DTC 价格原文 |
+| asin | text | 否 | - | Amazon ASIN。外部编号也用它 |
+| brand | text | 否 | - | Amazon brand |
+| product_types | text[] | 是 | `{}` | Amazon productTypes |
+| classifications | text[] | 是 | `{}` | Amazon classifications |
+
+唯一 `(customer_id, channel, external_id)`。页面把 `external_id` 当作商品编号。没有行时按这两个渠道的形状补样例。还没有真实的 Shopify Admin 或 SP-API 拉取。
+
+### hommio_tracking
+
+每个品牌每个渠道一个追踪串。品牌角色不能改。商品跳转和社区的 `product_url` 附上这个串。
+
+| 字段 | 类型 | 必填 | 用法 |
+| --- | --- | --- | --- |
+| customer_id | bigint | 是 | 品牌 |
+| channel | text | 是 | `dtc` 或 `amazon` |
+| tag | text | 是 | DTC 是 UTM 查询串。Amazon 是 Attribution tag |
+
+主键 `(customer_id, channel)`。
+
+## 优惠券
+
+`20261201200000_hommio_coupon.sql` 已于 2026-12-01 应用到 fridgechannel。Coupons 页打开时按当前登录品牌读取 `hommio_coupon`。这个品牌还没有行时，补 Shopify、Toki、Amazon 各一条样例，已有的行不覆盖。同步更新当前来源的名称、状态、时间和 `synced_at`。点开 Shopify 券保存时更新 `enabled`、`claim_limit`，并写入解锁行 `points` / `everyone` / `writable = true`。Campaign 的优惠选项读同一张清单里、当前来源、且可用的券。DTC 发码继续用 `fc_coupon_campaign` 和 `fc_coupon_code`，Toki 和 Amazon 不另做一套码。还没有接上真实的 Shopify、Toki、Amazon 拉取。
+
+清单只显示当前来源。DTC 没接 Toki 时是 `shopify`。接上 Toki 后是 `toki`，已经同步过的 Shopify 行留着，不出现在清单上。Amazon 只显示 `amazon`。
+
+### hommio_coupon
+
+一张已同步的券。同一个外部编号只留一行。
+
+| 字段 | 类型 | 必填 | 用法 |
+| --- | --- | --- | --- |
+| id | uuid | 是 | 主键 |
+| customer_id | bigint | 是 | 品牌 |
+| channel | text | 是 | `dtc` 或 `amazon` |
+| source | text | 是 | `shopify`、`toki`、`amazon` |
+| external_id | text | 是 | Shopify discount node id、Toki 的券 id，或 Amazon `promotionId` |
+| title | text | 是 | 清单上的名称 |
+| status | text | 否 | 来源给的状态。Shopify 的可用与否看 `enabled`，不把来源状态当成可用开关 |
+| starts_at | timestamptz | 否 | Shopify 的开始时间 |
+| ends_at | timestamptz | 否 | Shopify 的结束时间 |
+| schedule | text | 否 | Amazon 的档期原文 |
+| enabled | boolean | 否 | 只有 Shopify 由品牌写入。Toki 和 Amazon 为空 |
+| claim_limit | integer | 否 | 只有 Shopify。这张券在 Hommio 上最多可兑的次数。空表示还没设置 |
+| campaign_id | uuid | 否 | 对上的 `fc_coupon_campaign`。只有 Shopify 可能有。发码仍走那套码表 |
+| synced_at | timestamptz | 是 | 最近一次同步。同步只改来源字段，不改 `enabled`、`claim_limit` 和解锁行 |
+
+唯一约束 `(customer_id, source, external_id)`。`channel` 必须和来源一致：`amazon` 来源只能是 Amazon 渠道，另外两个来源只能是 DTC。
+
+### hommio_coupon_asin
+
+Amazon 券上的 ASIN。一张券可以有多个。Shopify 和 Toki 不写。
+
+| 字段 | 类型 | 必填 | 用法 |
+| --- | --- | --- | --- |
+| coupon_id | uuid | 是 | 指向 `hommio_coupon` |
+| asin | text | 是 | 跳转用 `https://www.amazon.com/dp/{asin}` |
+
+主键 `(coupon_id, asin)`。
+
+### hommio_coupon_unlock
+
+一行是一个解锁条件。不在 `hommio_coupon` 上放积分列。
+
+| 字段 | 类型 | 必填 | 用法 |
+| --- | --- | --- | --- |
+| coupon_id | uuid | 是 | 指向 `hommio_coupon` |
+| condition_key | text | 是 | 这一版只有 `points`。以后另一种条件是另一行，不改这张表 |
+| audience | text | 是 | 这一版只有 `everyone`。以后某一会员档是另一行，audience 写成档名 |
+| points | integer | 是 | `condition_key = points` 时，这一行人要多少分。0 或正整数 |
+| writable | boolean | 是 | 品牌在页面上写的为 true。以后从 Toki 同步来的只读价格为 false。同步不得覆盖 `writable = true` 的行 |
+
+主键 `(coupon_id, condition_key, audience)`。
+
+这一版只有 Shopify 来源、且 Toki 还没接上时，品牌点开保存才会插入一行：`points` / `everyone` / `writable = true`。Toki 来源和 Amazon 来源不插入。会员档要等 Toki 接上才知道，而接上之后清单不再编辑 Shopify 券的价格，所以这一版不插入档位行。
+
+## 问卷
+
+`points` 和 `max_points` 已由 `20261201210000_hommio_survey_points.sql` 于 2026-12-01 加到 fridgechannel 的 `hommio_survey`。Amazon 这两列必须为空。问卷页保存时写入 `hommio_survey`、`hommio_survey_question` 和 `hommio_audience_rule`。交卷写入 `hommio_survey_response`。
+
+圈人用 `hommio_audience_rule`，`owner_type = survey`，和 Campaign 读同一份维度库。
+
+同一张卡不是永远只能填一次。品牌在问卷上设定 `repeat_days`：这么多天内这张卡只能交一次，过了天数且问卷仍在进行中可以再交。`repeat_days` 为 0 时一张卡只交一次。`20261201260000_hommio_feature_fields.sql` 已把 `repeat_days`、题目 `options`、一次提交的 `submission_id` 应用到 fridgechannel。
+
+### hommio_survey
+
+| 字段 | 类型 | 必填 | 用法 |
+| --- | --- | --- | --- |
+| id | uuid | 是 | 主键 |
+| customer_id | bigint | 是 | 品牌 |
+| channel | text | 是 | `dtc` 或 `amazon` |
+| title | text | 是 | 问卷标题 |
+| starts_at | timestamptz | 否 | 有效期开始 |
+| ends_at | timestamptz | 否 | 有效期结束。和 `starts_at` 一起算出未开始、进行中、已结束 |
+| repeat_days | integer | 是 | 0 | 同一张卡两次提交至少间隔这么多天。0 表示只能交一次 |
+| points | integer | 否 | - | 这一份问卷交一次得到的分。Amazon 必须为空 |
+| max_points | integer | 否 | - | 同一张卡从这一份问卷最多拿到的分。Amazon 必须为空 |
+
+### hommio_survey_question
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| id | uuid | 是 | 随机 | 主键 |
+| survey_id | uuid | 是 | - | 所属问卷，问卷删除时级联 |
+| prompt | text | 是 | - | 题干 |
+| required | boolean | 是 | false | 是否必答 |
+| position | integer | 是 | 0 | 题目顺序 |
+| options | text[] | 是 | `{}` | 单选的固定选项，至少两个。持卡人每题选其中一个 |
+
+### hommio_survey_response
+
+品牌页面按当前周期汇总人数，不按 SN 打开答卷。同一张卡过了 `repeat_days` 可以再交，所以同一题会有多行。一次提交用同一个 `submission_id` 把各题答卷收在一起。旧行可以没有这个编号。
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| id | uuid | 是 | 随机 | 主键 |
+| survey_id | uuid | 是 | - | 问卷 |
+| question_id | uuid | 是 | - | 题目 |
+| sn | text | 是 | - | 哪张卡提交的 |
+| answer | text | 是 | - | 选中的答案文本 |
+| created_at | timestamptz | 是 | now() | 提交时间 |
+| submission_id | uuid | 否 | - | 同一次交卷的各题共用。新交卷必写。旧行可以空 |
+
+## 购物清单
+
+清单没有品牌开关。默认菜谱和品牌菜谱用 `owner` 区分。
+
+### hommio_recipe
+
+| 字段 | 类型 | 必填 | 用法 |
+| --- | --- | --- | --- |
+| id | uuid | 是 | 主键 |
+| customer_id | bigint | 否 | 品牌。Hommio 默认菜谱可以不绑品牌 |
+| owner | text | 是 | `hommio` 或 `brand` |
+| title | text | 是 | 菜谱名 |
+| body | text | 是 | 做法 |
+
+### hommio_pairing
+
+一道菜谱上的一个搭配。品牌页面把自己产品的搭配写成 `owner = brand`。
+
+| 字段 | 类型 | 必填 | 用法 |
+| --- | --- | --- | --- |
+| id | uuid | 是 | 主键 |
+| customer_id | bigint | 否 | 品牌 |
+| owner | text | 是 | `hommio` 或 `brand` |
+| ingredient_name | text | 是 | 食材或搭配名 |
+| recipe_id | uuid | 是 | 所属菜谱，菜谱删除时级联 |
+
+### hommio_list_item
+
+持卡人写在自己卡上的一项。另一张卡读不到。写入后，同一 SN 在 `hommio_dimension_value` 增加 `dimension_key = shopping_ingredient` 的行，Campaign 才能拿食材圈人。
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| id | uuid | 是 | 随机 | 主键 |
+| customer_id | bigint | 是 | - | 品牌 |
+| sn | text | 是 | - | 哪张卡 |
+| label | text | 是 | - | 持卡人写的内容 |
+| created_at | timestamptz | 是 | now() | 写入时间 |
+
+## 社区
+
+邮件不入库，没有授权表。
+
+### hommio_community_setting
+
+一个品牌一个渠道一行。`enabled` 是品牌级开关：Hommio 打开时，DTC 和 Amazon 两行写成同一个值。品牌不能自己把 `enabled` 改成 true。
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| customer_id | bigint | 是 | - | 品牌 |
+| channel | text | 是 | - | `dtc` 或 `amazon` |
+| enabled | boolean | 是 | false | Hommio 打开后才允许品牌改下面的列，才允许写入内容 |
+| sync_enabled | boolean | 是 | false | 该渠道是否继续收集。关掉后已写入的帖子仍留在列表 |
+| mode | text | 是 | `default` | `default` 是 Hommio 找好评。`custom` 只用 DTC |
+| sources | text[] | 是 | `{}` | 自选渠道：`instagram`、`x`、`product_review`。默认模式忽略它 |
+| tags | text[] | 是 | `{}` | 自选的商品标签。默认模式忽略它。Amazon 不能改成 custom |
+
+`default`：DTC 只收 `product_review`，Amazon 只收 `amazon_review`。`custom`：来源或标签为空则不收集。评价仍要 4 到 5 星和正文，并且对上恰好一款商品。
+
+### hommio_community_post
+
+已经对上唯一商品的一条帖子或评价。同一品牌、同一渠道、同一个 `source_url` 只留一行。
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| id | uuid | 是 | 随机 | 主键 |
+| customer_id | bigint | 是 | - | 品牌 |
+| channel | text | 是 | - | `dtc` 或 `amazon`。页面只读当前渠道 |
+| origin | text | 是 | - | 旧约束：`official` 或 `unofficial`。现行展示不再用它区分卡片 |
+| source | text | 否 | - | `instagram`、`x`、`product_review`、`amazon_review`。空值仍被允许 |
+| kind | text | 是 | `post` | `post` 或 `review` |
+| rating | smallint | 否 | - | 帖子必须为空。评价必须是 4 或 5 |
+| author | text | 否 | - | 作者 |
+| body | text | 否 | - | 正文。评价没有正文则不写入 |
+| image_url | text | 否 | - | 图片。空则页面不画图片 |
+| commentary | text | 否 | - | 旧的点评字段。现行卡片不用它 |
+| source_url | text | 否 | - | 原文链接 |
+| preview_url | text | 否 | - | 旧的预览图。现行卡片用 `image_url` |
+| product_id | uuid | 否 | - | 对上的 `hommio_product.id`。对上零款或多款则不插入 |
+| product_url | text | 否 | - | 商品自己的 `url`，附上该渠道的 `hommio_tracking.tag` |
+| published_at | timestamptz | 否 | - | 旧的时间列 |
+| posted_at | timestamptz | 否 | - | 现行排序用的发布时间，新的在前 |
+
+`instagram` 和 `x` 只进 DTC，`kind = post`。`amazon_review` 只进 Amazon。
+
+## 积分
+
+动作库由 Hommio 维护。品牌不能自己加动作，只能把库里的动作打开并设置分值。Amazon 没有 Actions 页。事实表仍按 SN 记，不按渠道分表。Actions 页读写 `hommio_brand_action` 和 `hommio_action_tier_reward`。`20261201190000_hommio_action_rewards.sql` 已于 2026-12-01 应用到 fridgechannel。
+
+### hommio_action_def
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| key | text | 是 | - | 主键 |
+| label | text | 是 | - | 给人看的名称 |
+| active | boolean | 是 | true | false 后所有品牌都不再看到这个动作 |
+
+已写入的 key：`open_card`、`complete_survey`、`add_shopping_item`、`click_recommended_product`、`claim_coupon`。
+
+### hommio_brand_action
+
+品牌对一个动作的设置。默认 `enabled = false`，页面上这一行是关的。打开后填写所有人的每次得分和最多得分。
+
+| 字段 | 类型 | 必填 | 用法 |
+| --- | --- | --- | --- |
+| customer_id | bigint | 是 | 品牌 |
+| action_key | text | 是 | 指向动作库 |
+| points | integer | 否 | 所有人每次完成得到的分。接了 Toki 后页面仍可改，账本以 Toki 为准 |
+| cap | integer | 否 | 问卷仍用的完成次数。Actions 页不用它当上限 |
+| enabled | boolean | 是 | 品牌是否打开这个动作。默认 false |
+| max_points | integer | 否 | 没有会员档的人，同一张卡从这个动作最多拿到的分 |
+
+主键 `(customer_id, action_key)`。没有奖励券列。
+
+### hommio_action_tier_reward
+
+Shopify 已绑定且 Toki 已接上时，某一档可以有自己的每次得分和最多得分。没有这一档的人用 `hommio_brand_action` 上的所有人那一行。
+
+| 字段 | 类型 | 必填 | 用法 |
+| --- | --- | --- | --- |
+| customer_id | bigint | 是 | 品牌 |
+| action_key | text | 是 | 和品牌动作同一行 |
+| tier | text | 是 | 会员档名称 |
+| points | integer | 是 | 这一档每次完成得到的分 |
+| max_points | integer | 是 | 这一档同一张卡从这个动作最多拿到的分 |
+
+主键 `(customer_id, action_key, tier)`。外键指向 `hommio_brand_action`。
+
+### hommio_point_ledger
+
+没接 Toki 时，积分以这里为准。同一张卡同一动作累计达到 `max_points`（或该档自己的 `max_points`）后不再插入。问卷次数仍看 `cap`。余额是该 SN 的 `points` 合计，没有单独余额表。
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| id | uuid | 是 | 随机 | 主键 |
+| customer_id | bigint | 是 | - | 品牌 |
+| sn | text | 是 | - | 哪张卡 |
+| action_key | text | 是 | - | 哪个动作 |
+| points | integer | 是 | - | 这一次记入的分 |
+| created_at | timestamptz | 是 | now() | 记入时间 |
+
+### hommio_action_report
+
+接了 Toki 时只插入这里，不插入 `hommio_point_ledger`。Hommio 里的余额不变。
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| id | uuid | 是 | 随机 | 主键 |
+| customer_id | bigint | 是 | - | 品牌 |
+| sn | text | 是 | - | 哪张卡 |
+| action_key | text | 是 | - | 上报的动作 |
+| reported_at | timestamptz | 是 | now() | 上报时间 |
+
+## Quikr
+
+品牌进入 Quikr 只维护这一渠道的链接。说明本身不能改。打开页面、保存链接、商品目录变化时，服务端按当前渠道重写一份说明。材料是 `hommio_product` 里这一渠道的商品、`hommio_coupon` 里当前来源可用的券、`hommio_campaign` 里已发布的活动、`hommio_quikr_link` 里这一渠道的链接。问卷不进入。活动保存、券变化、商品刷新和链接保存都会重写这一渠道的说明。
+
+匹配只读这一行已经存好的 `entries`。有 `GROQ_API_KEY` 时，Groq 上的 `openai/gpt-oss-20b` 用严格枚举回答其中一个编号或 `none`。没有密钥时不调用模型。编号不在 `entries` 里就回答 `Not found`。服务端只用存好的地址，不采用模型写出的地址、券码或折扣。
+
+### hommio_quikr_document
+
+一个品牌、一个渠道一份生成说明。2026-12-01 已按 `20261201220000` 应用到 fridgechannel。主键是 `(customer_id, channel)`。
+
+| 字段 | 类型 | 必填 | 默认 | 用法 |
+| --- | --- | --- | --- | --- |
+| customer_id | bigint | 是 | - | 品牌。和 `channel` 一起做主键 |
+| channel | text | 是 | - | `dtc` 或 `amazon` |
+| body | text | 是 | - | 这一渠道的说明正文。只写标题，不写地址 |
+| entries | jsonb | 是 | `[]` | 匹配可用的条目。每条有 `id`、`source`、`title`、`url`。2026-12-01 由 `20261201230000` 加上 |
+| updated_at | timestamptz | 是 | now() | 最近一次重写 |
+
+### hommio_quikr_link
+
+品牌自己维护的链接。订阅、退订、购物车，以及品牌再加的用途，都是这张表的一行。
+
+| 字段 | 类型 | 必填 | 用法 |
+| --- | --- | --- | --- |
+| id | uuid | 是 | 主键 |
+| customer_id | bigint | 是 | 品牌 |
+| channel | text | 是 | `dtc` 或 `amazon` |
+| purpose | text | 是 | 用途，例如 `subscribe`、`unsubscribe`。不限制枚举，品牌可以再加 |
+| title | text | 是 | 给人看的名称 |
+| url | text | 是 | 候选地址 |
+
+这一版不写入、不读取 `provider = recharge` 的行。订阅、退订、跳过用 `hommio_quikr_link` 里品牌填写的地址。Toki 的凭证引用仍放在这张表，`provider = toki`。
+
+## 会员与外观
+
+会员不建等级表。前提是品牌的 Shopify 已绑定，并且持卡人在该卡连接了自己的 Shopify 账号，品牌也已接 Toki。当前等级再写成 `hommio_dimension_value` 的 `membership_tier`。某一档自己的分值在 `hommio_action_tier_reward`。查询字段到来之前不写向 Toki 取等级的实现。对接见 `docs/membership-consumer.md`。
+
+品牌的 Logo、颜色、字体、官网仍在 `magnet_brand_param`。Campaign 的首屏、推荐商品和优惠不写进那张表。

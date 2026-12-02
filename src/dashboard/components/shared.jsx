@@ -56,6 +56,16 @@ const I = {
       className="klaviyo-brand-icon"
     />
   ),
+  toki: ({ size = 18 } = {}) => (
+    <img
+      src="assets/toki-icon.svg"
+      alt=""
+      width={size}
+      height={size}
+      aria-hidden="true"
+      className="toki-brand-icon"
+    />
+  ),
   // ---- 侧边导航图标（统一 16 视框、线性风格）----
   navDashboard: ({ size = 16 } = {}) => (
     <svg viewBox="0 0 16 16" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round">

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Hommio</title>
+<style>
+  :root { color-scheme: light; --ink:#17211b; --muted:#5d6b62; --line:#e4ebe6; --paper:#f7f6f2; --panel:#fff; --accent:#1f6b45; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 "Avenir Next", "Segoe UI", sans-serif; color: var(--ink); background: var(--paper); }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  h1 { font-size: 18px; margin: 0; }
+  .channels { display: flex; gap: 8px; }
+  button, .nav button { font: inherit; }
+  .channels button, .nav button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+  .channels button[aria-pressed="true"], .nav button[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .layout { display: grid; grid-template-columns: 220px 1fr; min-height: calc(100vh - 58px); }
+  nav { padding: 16px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+  main { padding: 24px; }
+  section { display: none; }
+  section.active { display: block; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+  a { color: var(--accent); }
+  .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Hommio</h1>
+  <div class="channels">
+    <button type="button" id="dtc" aria-pressed="true">DTC</button>
+    <button type="button" id="amazon" aria-pressed="false">Amazon</button>
+  </div>
+</header>
+<div class="layout">
+  <nav class="nav" id="nav"></nav>
+  <main id="main"></main>
+</div>
+<script>
+const pages = ["Dashboard", "Orders", "Batches", "Campaigns", "Products", "Coupons", "Surveys", "Shopping List", "Community", "Points", "Membership", "Quikr", "Settings"];
+let channel = "dtc";
+let page = "Dashboard";
+let view = null;
+
+function card(title, body) {
+  return `<article class="card"><h2>${title}</h2>${body}</article>`;
+}
+
+function render() {
+  document.getElementById("dtc").setAttribute("aria-pressed", String(channel === "dtc"));
+  document.getElementById("amazon").setAttribute("aria-pressed", String(channel === "amazon"));
+  document.getElementById("nav").innerHTML = pages.map((name) => {
+    if ((name === "Points" || name === "Membership") && channel === "amazon") return "";
+    return `<button type="button" data-page="${name}" aria-pressed="${page === name}">${name}</button>`;
+  }).join("");
+  const v = view;
+  const blocks = {
+    Dashboard: card("Dashboard", `<p class="muted">Metrics are read from PostHog. Purchase-backed numbers stay empty until those events arrive.</p>` + v.metrics.map((metric) => `<p><strong>${metric.key}</strong> ${metric.reading.state === "no_purchase_data" ? "No purchase data yet" : metric.reading.state}</p>`).join("")),
+    Orders: v.orders.map((order) => card(order.id, `<p>${order.stage} · Qty ${order.quantity} · ${order.amount}</p><p>${order.modules.join(", ")} · ${order.template}</p><p>${order.address}</p>` + (order.designs.length ? order.designs.map((design) => `<p><a href="${design.imageUrl}">${design.side} design</a></p>`).join("") : `<p class="muted">Design is not locked yet.</p>`))).join(""),
+    Batches: v.boxes.map((box) => card(box.id, `<p>Capacity ${box.capacity}. Brand default ${v.defaultBoxCapacity}.</p><p>${box.sns.join(", ") || "No cards"}</p>`)).join(""),
+    Campaigns: card("Campaigns", `<p>Audience uses the current dimension list.</p><ul>${v.dimensions.map((item) => `<li>${item.key}</li>`).join("")}</ul><p>Offers can be a coupon or a store promotion in this channel.</p>`),
+    Products: v.products.map((product) => card(product.title, `<p>${product.tags.join(", ")}</p>`)).join("") || card("Products", "<p>No products in this channel.</p>"),
+    Coupons: v.coupons.map((coupon) => card(coupon.id, `<p>${coupon.source}${coupon.points == null ? "" : ` · ${coupon.points} points`}${coupon.pointsEditable ? "" : " · points are read only"}</p>`)).join("") + v.promotions.map((item) => card(item.title, "<p>Store promotion</p>")).join(""),
+    Surveys: v.survey.map((survey) => card(survey.id, `<p>${survey.summary.filled} responses</p>` + survey.summary.options.map((option) => `<p>${option.answer}: ${option.count}</p>`).join(""))).join("") || card("Surveys", "<p>No survey in this channel.</p>"),
+    "Shopping List": card("Recipes", v.recipes.map((recipe) => `<p>${recipe.title} · ${recipe.owner}</p>`).join("") + `<form id="recipe"><input name="title" placeholder="Add a recipe" required /><button>Save</button></form>`),
+    Community: card("Community", `<p><a href="${v.community.instagramUrl}">Connect Instagram</a></p><p><a href="${v.community.xUrl}">Connect X</a></p><p class="muted">Official posts are pulled after the brand authorizes the account.</p>`),
+    Points: v.points ? card("Points", v.points.map((action) => `<p>${action.actionKey}</p>`).join("")) : "",
+    Membership: v.membership ? card("Membership", v.membership.tier ? "" : `<p>${v.membership.shopifyLogin ? "Shopify login only. Hommio does not provide a membership program." : "Membership stays in Toki until the same elements can be shown here."}</p>`) : "",
+    Quikr: card("Quikr", `<form id="quikr"><input name="text" placeholder="What does the customer want?" required /><button>Match</button></form><div id="candidates"></div>`),
+    Settings: card("Settings", `<p>Tracking: ${v.tracking}</p><p class="muted">UTM and Attribution tags are maintained by Hommio.</p><p>Shopify, Klaviyo, Toki, and Recharge use their existing connections.</p>`),
+  };
+  document.getElementById("main").innerHTML = blocks[page] || "";
+  document.querySelectorAll("[data-page]").forEach((button) => button.addEventListener("click", () => { page = button.dataset.page; render(); }));
+  const recipe = document.getElementById("recipe");
+  if (recipe) recipe.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    view = await post({ action: "add-recipe", channel, title: new FormData(recipe).get("title") });
+    render();
+  });
+  const quikr = document.getElementById("quikr");
+  if (quikr) quikr.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const result = await post({ action: "quikr", channel, text: new FormData(quikr).get("text") });
+    document.getElementById("candidates").innerHTML = result.candidates.length ? result.candidates.map((item) => `<p>${item.title}</p>`).join("") : `<p class="muted">No matching page.</p>`;
+  });
+}
+
+async function post(body) {
+  const response = await fetch("/api/brand-console", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return response.json();
+}
+
+async function load() {
+  const response = await fetch(`/api/brand-console?channel=${channel}`);
+  view = await response.json();
+  render();
+}
+
+document.getElementById("dtc").onclick = () => { channel = "dtc"; if (page === "Points" || page === "Membership") page = "Dashboard"; load(); };
+document.getElementById("amazon").onclick = () => { channel = "amazon"; if (page === "Points" || page === "Membership") page = "Dashboard"; load(); };
+load();
+</script>
+</body>
+</html>

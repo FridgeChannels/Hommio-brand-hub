@@ -45,7 +45,17 @@ export async function serveStatic(
     pathname === "/segment-config" ||
     pathname === "/survey-campaigns" ||
     pathname === "/brand-collect" ||
-    pathname === "/product-add"
+    pathname === "/product-add" ||
+    pathname === "/hommio-intelligence" ||
+    pathname === "/batches" ||
+    pathname === "/campaign-editor" ||
+    pathname === "/recipes" ||
+    pathname === "/community" ||
+    pathname === "/points" ||
+    pathname === "/membership" ||
+    pathname === "/quikr" ||
+    pathname === "/tracking" ||
+    pathname === "/discounts"
   ) relativePath = "/admin.html";
   const safePath = normalize(relativePath).replace(/^(\.\.[/\\])+/, "");
   const filePath = join(DASHBOARD_ROOT, safePath);

@@ -1,0 +1,396 @@
+export type DashboardChannel = "dtc" | "amazon";
+export type MetricBasis = "event" | "estimate" | "report";
+
+export interface FactEvent {
+  sn: string | null;
+  channel: DashboardChannel;
+  name: string;
+  occurredAt: string;
+  properties: Record<string, unknown>;
+}
+
+export interface FactReport {
+  channel: DashboardChannel;
+  source: "shopify" | "amazon_attribution";
+  periodStart: string;
+  periodEnd: string;
+  currency: string;
+  attributedRevenue: number;
+  attributedOrders: number | null;
+  importedAt: string;
+  sample: boolean;
+}
+
+export interface DashboardFacts {
+  events: FactEvent[];
+  reports: FactReport[];
+  surveyAnswers: Array<{ channel: DashboardChannel; prompt: string; answer: string; createdAt: string }>;
+  posts: Array<{ channel: DashboardChannel; source: string; createdAt: string }>;
+  points: Array<{ points: number; actionKey: string; createdAt: string }>;
+  actionReports: Array<{ actionKey: string; reportedAt: string }>;
+  tokiConnected: boolean;
+}
+
+export interface MetricReading {
+  key: string;
+  basis: MetricBasis;
+  state: "value" | "no_activity" | "no_report";
+  display: string | null;
+  note: string;
+  sample: boolean;
+  series: Array<{ date: string; value: number }> | null;
+}
+
+const DTC_KEYS = [
+  "active_household",
+  "revenue_household",
+  "cumulative_revenue",
+  "product_impressions",
+  "recommendation_clicks",
+  "dtc_jump",
+  "product_ranking",
+  "search_volume",
+  "top_search_terms",
+  "no_result_searches",
+  "search_hit_rate",
+  "search_jump_rate",
+  "tool_usage",
+  "survey_completion",
+  "survey_results",
+  "synced_posts",
+  "related_product_clicks",
+  "points_issued",
+  "points_action_completion",
+  "coupon_funnel",
+  "verified_attributed_sales",
+  "repurchase_rate",
+  "revenue_report",
+] as const;
+
+const AMAZON_KEY_LIST = [
+  "active_household",
+  "revenue_household",
+  "cumulative_revenue",
+  "product_impressions",
+  "recommendation_clicks",
+  "amazon_jump",
+  "product_ranking",
+  "search_volume",
+  "top_search_terms",
+  "no_result_searches",
+  "search_hit_rate",
+  "search_jump_rate",
+  "tool_usage",
+  "survey_completion",
+  "survey_results",
+  "synced_posts",
+  "related_product_clicks",
+  "verified_attributed_sales",
+  "repurchase_rate",
+  "revenue_report",
+];
+
+function inTime(value: string, from: string, to: string): boolean {
+  return value >= from && value <= to;
+}
+
+function dateOf(value: string): string {
+  return value.slice(0, 10);
+}
+
+function eachDay(from: string, to: string): string[] {
+  const days: string[] = [];
+  const cursor = new Date(`${dateOf(from)}T00:00:00.000Z`);
+  const end = new Date(`${dateOf(to)}T00:00:00.000Z`);
+  while (cursor <= end) {
+    days.push(cursor.toISOString().slice(0, 10));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return days;
+}
+
+function overlaps(report: FactReport, from: string, to: string): boolean {
+  return report.periodEnd >= dateOf(from) && report.periodStart <= dateOf(to);
+}
+
+function isSample(properties: Record<string, unknown>): boolean {
+  return properties.sample === true;
+}
+
+function money(currency: string, amount: number): string {
+  return `${currency} ${amount.toFixed(2)}`;
+}
+
+function countLine(rows: Array<{ label: string; count: number }>): string {
+  return rows.map((row) => `${row.label} · ${row.count}`).join("\n");
+}
+
+function grouped(labels: string[]): string {
+  const counts = new Map<string, number>();
+  for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+  return countLine([...counts].map(([label, count]) => ({ label, count })));
+}
+
+export function readDashboardFacts(input: {
+  channel: DashboardChannel;
+  from: string;
+  to: string;
+  boxCode?: string;
+  facts: DashboardFacts;
+}): MetricReading[] {
+  const { channel, from, to, boxCode, facts } = input;
+  const events = facts.events.filter((event) => {
+    if (event.channel !== channel || !inTime(event.occurredAt, from, to)) return false;
+    if (!boxCode) return true;
+    return event.properties.box_code === boxCode;
+  });
+  const reports = facts.reports.filter((report) => report.channel === channel && overlaps(report, from, to));
+  const named = (name: string) => events.filter((event) => event.name === name);
+  const opens = named("open_card").filter((event) => event.sn);
+  const active = new Set(opens.map((event) => event.sn));
+  const repurchase = new Set<string>();
+  for (const sn of active) {
+    const claims = events.filter((event) => event.sn === sn && event.name === "claim_coupon");
+    const jumps = events.filter((event) => event.sn === sn && event.name === "outbound_jump");
+    const matched = claims.some((claim) => jumps.some((jump) => jump.occurredAt >= claim.occurredAt));
+    if (matched && sn) repurchase.add(sn);
+  }
+  const eventSample = events.some((event) => isSample(event.properties));
+  const reportSample = reports.some((report) => report.sample);
+  const activity = (key: string, display: string | null, sample: boolean, series: MetricReading["series"] = null): MetricReading => ({
+    key,
+    basis: "event",
+    state: display === null ? "no_activity" : "value",
+    display,
+    note: display === null ? "No activity yet" : "Counted from Hommio activity.",
+    sample,
+    series,
+  });
+  const estimate = (key: string, display: string | null, sample: boolean, series: MetricReading["series"] = null): MetricReading => ({
+    key,
+    basis: "estimate",
+    state: display === null ? "no_activity" : "value",
+    display,
+    note: display === null
+      ? "No activity yet"
+      : "Estimated. A card claimed a coupon and then left Hommio. This is not an order.",
+    sample,
+    series,
+  });
+  const reportReading = (key: string, display: string | null, sample: boolean): MetricReading => ({
+    key,
+    basis: "report",
+    state: display === null ? "no_report" : "value",
+    display,
+    note: display === null
+      ? "No report yet"
+      : "From the attribution report for this channel. Not tied to a card.",
+    sample,
+    series: null,
+  });
+
+  const days = eachDay(from, to);
+  const activeSeries = active.size === 0 ? null : days.map((date) => ({
+    date,
+    value: new Set(opens.filter((event) => dateOf(event.occurredAt) === date).map((event) => event.sn)).size,
+  }));
+  const repurchaseOn = new Map<string, string>();
+  for (const sn of repurchase) {
+    const claims = events.filter((event) => event.sn === sn && event.name === "claim_coupon");
+    const jumpAt = events
+      .filter((event) => event.sn === sn && event.name === "outbound_jump" && claims.some((claim) => event.occurredAt >= claim.occurredAt))
+      .map((event) => event.occurredAt)
+      .sort()[0];
+    if (jumpAt && sn) repurchaseOn.set(sn, dateOf(jumpAt));
+  }
+  const repurchaseSeries = active.size === 0 ? null : days.map((date) => ({
+    date,
+    value: [...repurchaseOn.values()].filter((day) => day === date).length,
+  }));
+
+  const currency = reports[0]?.currency;
+  const sameCurrency = reports.every((report) => report.currency === currency);
+  const revenueTotal = sameCurrency ? reports.reduce((sum, report) => sum + report.attributedRevenue, 0) : null;
+  const revenueDisplay = reports.length > 0 && currency && revenueTotal !== null ? money(currency, revenueTotal) : null;
+  const activeDisplay = active.size > 0 ? String(active.size) : null;
+  const repurchaseDisplay = active.size > 0 ? String(repurchase.size) : null;
+  const rateDisplay = active.size > 0 ? `${Math.round((repurchase.size / active.size) * 100)}%` : null;
+  const impressions = named("product_impression");
+  const clicks = named("recommendation_click");
+  const jumps = named("outbound_jump");
+  const searches = named("quikr_search");
+  const hits = searches.filter((event) => event.properties.outcome === "hit");
+  const misses = searches.filter((event) => event.properties.outcome === "none");
+  const opensSearch = named("quikr_open");
+  const tools = named("tool_use");
+  const surveys = named("complete_survey");
+  const communityClicks = named("community_product_click");
+  const claims = named("claim_coupon");
+  const couponJumps = jumps.filter((event) => event.properties.coupon_id);
+  const answers = facts.surveyAnswers.filter((row) => row.channel === channel && inTime(row.createdAt, from, to));
+  const posts = facts.posts.filter((row) => row.channel === channel && inTime(row.createdAt, from, to));
+  const points = facts.points.filter((row) => inTime(row.createdAt, from, to));
+  const reportedActions = facts.actionReports.filter((row) => inTime(row.reportedAt, from, to));
+
+  const productIds = new Set<string>();
+  for (const event of [...impressions, ...clicks, ...jumps]) {
+    const productId = event.properties.product_id;
+    if (typeof productId === "string" && productId) productIds.add(productId);
+  }
+  const ranking = [...productIds].map((productId) => {
+    const impressionCount = impressions.filter((event) => event.properties.product_id === productId).length;
+    const clickCount = clicks.filter((event) => event.properties.product_id === productId).length;
+    const jumpCount = jumps.filter((event) => event.properties.product_id === productId).length;
+    return `${productId} · ${impressionCount} impressions · ${clickCount} clicks · ${jumpCount} jumps`;
+  }).join("\n");
+
+  const values: Record<string, MetricReading> = {
+    active_household: activity("active_household", activeDisplay, eventSample, activeSeries),
+    revenue_household: estimate("revenue_household", repurchaseDisplay, eventSample, repurchaseSeries),
+    cumulative_revenue: reportReading("cumulative_revenue", revenueDisplay, reportSample),
+    product_impressions: activity("product_impressions", impressions.length ? String(impressions.length) : null, eventSample),
+    recommendation_clicks: activity("recommendation_clicks", clicks.length ? String(clicks.length) : null, eventSample),
+    dtc_jump: activity("dtc_jump", channel === "dtc" && jumps.length ? String(jumps.length) : null, eventSample),
+    amazon_jump: activity("amazon_jump", channel === "amazon" && jumps.length ? String(jumps.length) : null, eventSample),
+    product_ranking: activity("product_ranking", ranking || null, eventSample),
+    search_volume: activity("search_volume", searches.length ? String(searches.length) : null, eventSample),
+    top_search_terms: activity("top_search_terms", searches.length ? grouped(searches.map((event) => String(event.properties.query || "Unknown"))) : null, eventSample),
+    no_result_searches: activity("no_result_searches", misses.length ? grouped(misses.map((event) => String(event.properties.query || "Unknown"))) : null, eventSample),
+    search_hit_rate: activity("search_hit_rate", searches.length ? `${Math.round((hits.length / searches.length) * 100)}%` : null, eventSample),
+    search_jump_rate: activity("search_jump_rate", searches.length ? `${Math.round((opensSearch.length / searches.length) * 100)}%` : null, eventSample),
+    tool_usage: activity("tool_usage", tools.length ? grouped(tools.map((event) => String(event.properties.tool || "Tool"))) : null, eventSample),
+    survey_completion: activity("survey_completion", surveys.length ? String(surveys.length) : null, eventSample),
+    survey_results: activity("survey_results", answers.length ? grouped(answers.map((row) => `${row.prompt}: ${row.answer}`)) : null, eventSample),
+    synced_posts: activity("synced_posts", posts.length ? grouped(posts.map((row) => row.source)) : null, eventSample),
+    related_product_clicks: activity("related_product_clicks", communityClicks.length ? String(communityClicks.length) : null, eventSample),
+    points_issued: facts.tokiConnected
+      ? activity("points_issued", null, false)
+      : activity("points_issued", points.length ? String(points.reduce((sum, row) => sum + row.points, 0)) : null, false),
+    points_action_completion: activity(
+      "points_action_completion",
+      (facts.tokiConnected ? reportedActions : points).length
+        ? grouped((facts.tokiConnected ? reportedActions : points).map((row) => row.actionKey))
+        : null,
+      false,
+    ),
+    coupon_funnel: activity(
+      "coupon_funnel",
+      claims.length || couponJumps.length ? `Claimed ${claims.length}\nLeft with a coupon ${couponJumps.length}` : null,
+      eventSample,
+    ),
+    verified_attributed_sales: reportReading("verified_attributed_sales", revenueDisplay, reportSample),
+    repurchase_rate: estimate("repurchase_rate", rateDisplay, eventSample),
+    revenue_report: reportReading(
+      "revenue_report",
+      reports.length
+        ? reports.map((report) => {
+          const orders = report.attributedOrders === null ? "orders not included" : `${report.attributedOrders} orders`;
+          return `${report.periodStart} to ${report.periodEnd} · ${money(report.currency, report.attributedRevenue)} · ${orders}`;
+        }).join("\n")
+        : null,
+      reportSample,
+    ),
+  };
+
+  const keys = channel === "amazon" ? AMAZON_KEY_LIST : DTC_KEYS;
+  if (values.active_household.state === "value") {
+    values.active_household.note = "Each card is counted once this month. The line is how many opened on that day.";
+  }
+  if (values.revenue_household.state === "value") {
+    values.revenue_household.note = "Estimated. The line is the day a card claimed a coupon and then left. This is not an order.";
+  }
+  return keys.map((key) => values[key]);
+}
+
+function monthOf(at: Date): { periodStart: string; periodEnd: string; occurredAt: string } {
+  const periodStart = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)).toISOString().slice(0, 10);
+  const periodEnd = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+  const occurredAt = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 15, 12, 0, 0)).toISOString();
+  return { periodStart, periodEnd, occurredAt };
+}
+
+function event(
+  channel: DashboardChannel,
+  sn: string,
+  name: string,
+  occurredAt: string,
+  properties: Record<string, unknown>,
+  version: 1 | 2,
+): FactEvent {
+  return { sn, channel, name, occurredAt, properties: { ...properties, sample: true, sample_version: version } };
+}
+
+function onDay(periodStart: string, day: number, hour = 12): string {
+  const [year, month] = periodStart.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day, hour, 0, 0)).toISOString();
+}
+
+export function buildSampleFacts(version: 1 | 2, at: Date): DashboardFacts {
+  const month = monthOf(at);
+  const day = (date: number, hour = 12) => onDay(month.periodStart, date, hour);
+  const dtcCards = version === 1 ? ["sample-a", "sample-b"] : ["sample-a", "sample-b", "sample-c"];
+  const openDays = version === 1 ? [4, 12] : [4, 12, 21];
+  const repurchaseDays: Record<string, number> = version === 1 ? { "sample-a": 9 } : { "sample-a": 9, "sample-b": 19 };
+  const events: FactEvent[] = [];
+  dtcCards.forEach((sn, index) => {
+    events.push(event("dtc", sn, "open_card", day(openDays[index]), { box_code: "BOX-A" }, version));
+  });
+  for (const sn of Object.keys(repurchaseDays)) {
+    events.push(event("dtc", sn, "claim_coupon", day(repurchaseDays[sn], 11), { coupon_id: "sample-coupon" }, version));
+    events.push(event("dtc", sn, "outbound_jump", day(repurchaseDays[sn], 16), { tag: "utm_source=hommio", coupon_id: "sample-coupon", product_id: "sample-product" }, version));
+  }
+  events.push(event("dtc", "sample-a", "product_impression", day(10), { product_id: "sample-product" }, version));
+  events.push(event("dtc", "sample-a", "recommendation_click", day(10, 13), { product_id: "sample-product" }, version));
+  events.push(event("dtc", "sample-a", "quikr_search", day(11), { query: "strawberry", outcome: "hit" }, version));
+  events.push(event("dtc", "sample-b", "quikr_search", day(14), { query: "unsubscribe", outcome: "none" }, version));
+  events.push(event("dtc", "sample-a", "quikr_open", day(11, 15), { query: "strawberry", candidate_id: "sample-product" }, version));
+  events.push(event("dtc", "sample-a", "tool_use", day(6), { tool: "shopping_list" }, version));
+  events.push(event("dtc", "sample-a", "complete_survey", day(17), { survey_id: "sample-survey" }, version));
+  events.push(event("dtc", "sample-a", "community_product_click", day(18), { post_id: "sample-post", product_id: "sample-product" }, version));
+  events.push(event("amazon", "sample-amz", "open_card", day(7), { box_code: "BOX-A" }, version));
+  if (version === 2) {
+    events.push(event("amazon", "sample-amz", "claim_coupon", day(16, 11), { coupon_id: "sample-coupon" }, version));
+    events.push(event("amazon", "sample-amz", "outbound_jump", day(16, 16), { tag: "amazon-attribution", coupon_id: "sample-coupon", product_id: "sample-product" }, version));
+  }
+  const dtcRevenue = version === 1 ? 128.4 : 240;
+  const dtcOrders = version === 1 ? 2 : 4;
+  const amazonRevenue = version === 1 ? 80 : 150;
+  const amazonOrders = version === 1 ? 1 : 2;
+  return {
+    events,
+    reports: [
+      {
+        channel: "dtc",
+        source: "shopify",
+        periodStart: month.periodStart,
+        periodEnd: month.periodEnd,
+        currency: "USD",
+        attributedRevenue: dtcRevenue,
+        attributedOrders: dtcOrders,
+        importedAt: at.toISOString(),
+        sample: true,
+      },
+      {
+        channel: "amazon",
+        source: "amazon_attribution",
+        periodStart: month.periodStart,
+        periodEnd: month.periodEnd,
+        currency: "USD",
+        attributedRevenue: amazonRevenue,
+        attributedOrders: amazonOrders,
+        importedAt: at.toISOString(),
+        sample: true,
+      },
+    ],
+    surveyAnswers: [
+      { channel: "dtc", prompt: "Flavor", answer: version === 1 ? "Strawberry" : "Vanilla", createdAt: month.occurredAt },
+    ],
+    posts: [
+      { channel: "dtc", source: "instagram", createdAt: month.occurredAt },
+      { channel: "amazon", source: "amazon_review", createdAt: month.occurredAt },
+    ],
+    points: [{ points: version === 1 ? 25 : 40, actionKey: "complete_survey", createdAt: month.occurredAt }],
+    actionReports: [],
+    tokiConnected: false,
+  };
+}

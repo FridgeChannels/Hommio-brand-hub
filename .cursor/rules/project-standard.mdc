@@ -1,0 +1,15 @@
+---
+description: 这一版按目的、调研结论和失败测试推进，不扩展旧流程
+alwaysApply: true
+---
+
+# 项目标准
+
+改产品行为前先读 `docs/this-version.md` 和 `AGENTS.md`。规格里没有的行为不做。
+
+- 调研只更新 `docs/this-version.md` 的可执行性表。该行未通过时，不写对应实现。
+- 先写会失败的测试并跑一次确认失败，再写实现。不改测试、不跳过、不删除来换通过。
+- 完成要有证据：命令和结果。界面要按规格里的测试步骤实际操作。
+- 新的箱子、Campaign、购物清单、社区格式、Quikr 不扩展 reorder 批次规则，也不把 Campaign 写进 `magnet_brand_param`。
+- 改 `hommio_` 迁移或功能读写的字段时，同一轮更新 `docs/hommio-schema.md`。
+- 不顺手做 Toki 深度会员、按画像人群投放、Recharge、非官方评价抓取。

@@ -258,7 +258,7 @@ function OrderListRow({ order, selected, onSelect }) {
     >
       <span className="od-order-row-main">
         <span className="od-order-number">{order.orderNumber}</span>
-        <span className="od-order-package">{order.packageName || "FridgeChannel order"}</span>
+        <span className="od-order-package">{order.packageName || "hommio order"}</span>
       </span>
       <span className="od-order-row-meta">
         <OrderStatus status={order.fulfillmentStatus} />
@@ -507,7 +507,7 @@ function OrderDetail({ detail, loading, error, onRetry, onBack }) {
             <span className="od-eyebrow">Order {order.orderNumber}</span>
             <OrderStatus status={order.fulfillmentStatus} />
           </div>
-          <h2>{order.packageName || "FridgeChannel order"}</h2>
+          <h2>{order.packageName || "hommio order"}</h2>
           <p>Placed {formatOrderDate(order.orderedAt)} · {order.quantity} {Number(order.quantity) === 1 ? "unit" : "units"}</p>
           <OrderStatusSummary status={order.fulfillmentStatus} />
         </div>
@@ -642,7 +642,7 @@ function OrdersDeliveryPage() {
           <header className="od-page-header">
             <div>
               <h1>Orders &amp; Delivery</h1>
-              <p>Purchase and fulfillment for FridgeChannel orders. Allocate magnets into Batches in Reorder.</p>
+              <p>Purchase and fulfillment for hommio orders. Allocate magnets into Batches in Reorder.</p>
             </div>
           </header>
 

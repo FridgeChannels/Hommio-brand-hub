@@ -75,6 +75,20 @@ import {
   handleAuthLogout,
   handleAuthMe,
 } from "./api/auth/handlers.js";
+import { handleHommioApi } from "./api/hommio.js";
+import { handleBrandConsoleApi } from "./api/brand-console.js";
+import { handleAdminInsertsApi } from "./api/admin-inserts.js";
+import { handleAdminTrackingApi } from "./api/admin-tracking.js";
+import { handleAdminRecipesApi } from "./api/admin-recipes.js";
+import { handleAdminCommunityApi } from "./api/admin-community.js";
+import { handleAdminCampaignsApi } from "./api/admin-campaigns.js";
+import { handleAdminSurveysApi } from "./api/admin-surveys.js";
+import { handleAdminQuikrApi } from "./api/admin-quikr.js";
+import { handleAdminProductsApi } from "./api/admin-products.js";
+import { handleAdminCouponsApi } from "./api/admin-coupons.js";
+import { handleAdminPointsApi } from "./api/admin-points.js";
+import { handleAdminConnectionsApi } from "./api/admin-connections.js";
+import { handleAdminDashboardMetricsApi } from "./api/admin-dashboard-metrics.js";
 import { serveStatic } from "./api/serve-static.js";
 import { serveFcStatic } from "./api/serve-fc-static.js";
 import { serveReorderStatic } from "./api/serve-reorder-static.js";
@@ -191,6 +205,81 @@ const server = createServer(async (req, res) => {
   }
 
   // ---- API 路由 ----
+  if (pathname.startsWith("/api/hommio")) {
+    const handled = await handleHommioApi(req, res, pathname);
+    if (handled) return;
+  }
+
+  if (pathname === "/api/brand-console") {
+    const handled = await handleBrandConsoleApi(req, res, pathname);
+    if (handled) return;
+  }
+
+  if (
+    pathname === "/api/admin/orders"
+    || pathname === "/api/admin/orders/quantity"
+    || pathname === "/api/admin/batches"
+    || pathname === "/api/admin/batches/sn"
+  ) {
+    const handled = await handleAdminInsertsApi(req, res, pathname, url);
+    if (handled) return;
+  }
+
+  if (pathname === "/api/admin/tracking") {
+    const handled = await handleAdminTrackingApi(req, res, pathname, url);
+    if (handled) return;
+  }
+
+  if (pathname === "/api/admin/recipes") {
+    const handled = await handleAdminRecipesApi(req, res, pathname, url);
+    if (handled) return;
+  }
+
+  if (pathname === "/api/admin/community") {
+    const handled = await handleAdminCommunityApi(req, res, pathname, url);
+    if (handled) return;
+  }
+
+  if (pathname.startsWith("/api/admin/campaigns")) {
+    const handled = await handleAdminCampaignsApi(req, res, pathname, url);
+    if (handled) return;
+  }
+
+  if (pathname.startsWith("/api/admin/surveys")) {
+    const handled = await handleAdminSurveysApi(req, res, pathname, url);
+    if (handled) return;
+  }
+
+  if (pathname.startsWith("/api/admin/quikr")) {
+    const handled = await handleAdminQuikrApi(req, res, pathname, url);
+    if (handled) return;
+  }
+
+  if (pathname === "/api/admin/products" || pathname.startsWith("/api/admin/products/")) {
+    const handled = await handleAdminProductsApi(req, res, pathname, url);
+    if (handled) return;
+  }
+
+  if (pathname === "/api/admin/coupons" || pathname.startsWith("/api/admin/coupons/")) {
+    const handled = await handleAdminCouponsApi(req, res, pathname, url);
+    if (handled) return;
+  }
+
+  if (pathname === "/api/admin/points" || pathname.startsWith("/api/admin/points/")) {
+    const handled = await handleAdminPointsApi(req, res, pathname, url);
+    if (handled) return;
+  }
+
+  if (pathname === "/api/admin/connections") {
+    const handled = await handleAdminConnectionsApi(req, res, pathname);
+    if (handled) return;
+  }
+
+  if (pathname === "/api/admin/dashboard-metrics") {
+    const handled = await handleAdminDashboardMetricsApi(req, res, pathname, url);
+    if (handled) return;
+  }
+
   if (req.method === "GET" && url.pathname === "/health") {
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ status: "ok" }));
@@ -835,6 +924,30 @@ const server = createServer(async (req, res) => {
       );
       return;
     }
+  }
+
+  if ((req.method === "GET" || req.method === "HEAD") && pathname === "/console") {
+    const { createReadStream } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    if (req.method === "HEAD") {
+      res.end();
+      return;
+    }
+    createReadStream(resolve(process.cwd(), "src/brand-console-ui/index.html")).pipe(res);
+    return;
+  }
+
+  if ((req.method === "GET" || req.method === "HEAD") && pathname === "/hommio") {
+    const { createReadStream } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    if (req.method === "HEAD") {
+      res.end();
+      return;
+    }
+    createReadStream(resolve(process.cwd(), "src/hommio-ui/index.html")).pipe(res);
+    return;
   }
 
   // ---- 静态前端（消费者 FC 页，独立于 dashboard）----

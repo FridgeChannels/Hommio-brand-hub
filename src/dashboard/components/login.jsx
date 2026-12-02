@@ -62,9 +62,9 @@ function LoginPage() {
     <div className="auth-page">
       <div className="auth-card">
         <div className="auth-brand">
-          <span className="module-num">FRIDGECHANNEL</span>
+          <img className="auth-brand-logo" src="assets/hommio-logo.png" alt="hommio" />
           <h1>Brand sign in</h1>
-          <p>Sign in to manage coupons and configuration.</p>
+          <p>Sign in to manage your brand console.</p>
         </div>
 
         {error && <div className="cfg-alert warn"><span>{error}</span></div>}

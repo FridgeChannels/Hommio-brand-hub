@@ -30,106 +30,78 @@ const DASHBOARD_PRE_SECTION = {
   label: "dashboard_pre",
 };
 
-const BRAND_COLLECT_SECTION = { id: "brand-collect", label: "Brand Info" };
-const PRODUCT_ADD_SECTION = { id: "product-add", label: "Add Product" };
+const BRAND_COLLECT_SECTION = { id: "brand-collect", label: "Brand" };
+const PRODUCT_ADD_SECTION = { id: "product-add", label: "Products" };
 
-// 营销活动（对外投放）
 const COUPON_CAMPAIGNS_SECTION = { id: "discounts", label: "Coupons" };
-const SURVEY_CAMPAIGNS_SECTION = { id: "survey-campaigns", label: "Brand surveys" };
-
-// 受众与规则
+const SURVEY_CAMPAIGNS_SECTION = { id: "survey-campaigns", label: "Surveys" };
 const SEGMENT_CONFIG_SECTION = { id: "segment-config", label: "Segment Coupons" };
 
-// Accounts 区（底部）：FC Account + 集成 Shopify / Klaviyo
-const ACCOUNT_SECTION = { id: "account", label: "FC Account" };
+const ACCOUNT_SECTION = { id: "account", label: "Account" };
 const SHOPIFY_SECTION = { id: "shopify", label: "Shopify" };
 const KLAVIYO_SECTION = { id: "klaviyo", label: "Klaviyo" };
+const TOKI_SECTION = { id: "toki", label: "Toki" };
+const AMAZON_CONNECTION_SECTION = { id: "amazon", label: "Amazon" };
+const SETTINGS_CONNECTIONS_SECTION = { id: "settings-connections", label: "Connections" };
+const TRACKING_SECTION = { id: "tracking", label: "Tracking" };
 
-// section 属于 Accounts 区时，底部 Accounts 保持展开/高亮
-const ACCOUNT_MATCH = [ACCOUNT_SECTION.id, SHOPIFY_SECTION.id, KLAVIYO_SECTION.id, BRAND_COLLECT_SECTION.id];
+function brandNav() {
+  return window.BrandAdminNav;
+}
 
-const ALL_SECTIONS = [
-  DASHBOARD_SECTION,
-  ONBOARDING_SECTION,
-  ORDERS_DELIVERY_SECTION,
-  BRAND_COLLECT_SECTION,
-  PRODUCT_ADD_SECTION,
-  COUPON_CAMPAIGNS_SECTION,
-  SURVEY_CAMPAIGNS_SECTION,
-  SEGMENT_CONFIG_SECTION,
-  ACCOUNT_SECTION,
-  SHOPIFY_SECTION,
-  KLAVIYO_SECTION,
-];
+function withNavIcons(items) {
+  return items.map((item) => ({
+    ...item,
+    icon: item.iconKey && I[item.iconKey] ? I[item.iconKey] : null,
+  }));
+}
 
-function buildNavGroups(conn, setupProgress) {
-  const shopifyReady = conn.shopifyReady;
-  const klaviyoReady = conn.klaviyoReady;
-  const productLine = conn.productLine || "both";
-  return [
-    ...buildOnboardingNavGroup(setupProgress),
-    {
-      label: "Overview",
-      items: [
-        { ...DASHBOARD_SECTION, icon: I.navDashboard },
-        { ...ORDERS_DELIVERY_SECTION, icon: I.navOrders },
-      ],
-    },
-    {
-      label: "Grow",
-      items: [
-        { ...REORDER_SECTION, icon: I.navProduct, locked: productLine === "dtc", lockHint: "ASIN Plus is not enabled for this account." },
-        {
-          ...COUPON_CAMPAIGNS_SECTION,
-          label: "Coupons",
-          icon: I.navCoupons,
-          locked: productLine === "asin_plus" || !shopifyReady,
-          lockHint: productLine === "asin_plus" ? "Coupons are part of DTC. This account is ASIN Plus only." : "Connect Shopify before creating coupons.",
-        },
-        {
-          ...SEGMENT_CONFIG_SECTION,
-          label: "Segments",
-          icon: I.navSegments,
-          locked: productLine === "asin_plus" || !klaviyoReady,
-          lockHint: productLine === "asin_plus" ? "Segments are part of DTC. This account is ASIN Plus only." : "Connect Klaviyo and sync segments before configuring coupons.",
-        },
-        {
-          ...SURVEY_CAMPAIGNS_SECTION,
-          icon: I.navSurveys,
-          locked: productLine === "asin_plus" || !klaviyoReady,
-          lockHint: productLine === "asin_plus" ? "Brand surveys are part of DTC. Use Reorder Surveys for ASIN Plus." : "Connect Klaviyo before running surveys.",
-        },
-      ],
-    },
-  ];
+function buildNavGroups(conn, setupProgress, channel) {
+  const groups = brandNav().buildBrandAdminNavGroups({
+    channel: channel === "amazon" ? "amazon" : "dtc",
+    connections: conn,
+    onboardingGroups: buildOnboardingNavGroup(setupProgress),
+  });
+  return groups.map((group) => ({
+    ...group,
+    items: withNavIcons(group.items),
+  }));
+}
+
+function isPlaceholderSection(section) {
+  return Object.prototype.hasOwnProperty.call(brandNav().PLACEHOLDER_SECTION_META, section);
 }
 
 function parseSection() {
   const params = new URLSearchParams(window.location.search);
-  if (isOnboardingRoute()) return ONBOARDING_SECTION.id;
-  if (window.location.pathname === "/" || window.location.pathname === "/dashboard") return DASHBOARD_SECTION.id;
-  if (window.location.pathname === "/orders-delivery") return ORDERS_DELIVERY_SECTION.id;
-  if (window.location.pathname === "/dashboard-pre") return DASHBOARD_PRE_SECTION.id;
-  if (window.location.pathname === "/brand-collect") return BRAND_COLLECT_SECTION.id;
-  if (window.location.pathname === "/product-add") return PRODUCT_ADD_SECTION.id;
-  if (window.location.pathname === "/segment-config") return SEGMENT_CONFIG_SECTION.id;
-  if (window.location.pathname === "/survey-campaigns") return SURVEY_CAMPAIGNS_SECTION.id;
-  const fromQuery = params.get("section");
-  if (fromQuery === "coupon-modes") return "shopify";
-  if (fromQuery === "campaigns") return COUPON_CAMPAIGNS_SECTION.id;
-  if (ALL_SECTIONS.some((s) => s.id === fromQuery)) return fromQuery;
-  return SHOPIFY_SECTION.id;
+  return brandNav().parseAdminSectionPath(window.location.pathname, params, { isOnboardingRoute });
 }
 
 function pathForSection(section) {
-  if (section === DASHBOARD_SECTION.id) return "/";
-  if (section === BRAND_COLLECT_SECTION.id) return "/brand-collect";
-  if (section === SHOPIFY_SECTION.id || section === KLAVIYO_SECTION.id) return `/brand-config?section=${section}`;
-  if (section === SEGMENT_CONFIG_SECTION.id) return "/segment-config";
-  if (section === SURVEY_CAMPAIGNS_SECTION.id) return "/survey-campaigns";
-  if (section === ORDERS_DELIVERY_SECTION.id) return "/orders-delivery";
-  if (section === ACCOUNT_SECTION.id) return "/brand-config?section=account";
-  return `/brand-config?section=${section}`;
+  return brandNav().pathForAdminSection(section);
+}
+
+function ChannelToggle({ channel, onChange }) {
+  return (
+    <div className="admin-channel-toggle" role="group" aria-label="Sales channel">
+      <button
+        type="button"
+        className={`admin-channel-toggle-btn${channel === "dtc" ? " active" : ""}`}
+        aria-pressed={channel === "dtc"}
+        onClick={() => onChange("dtc")}
+      >
+        DTC
+      </button>
+      <button
+        type="button"
+        className={`admin-channel-toggle-btn${channel === "amazon" ? " active" : ""}`}
+        aria-pressed={channel === "amazon"}
+        onClick={() => onChange("amazon")}
+      >
+        Amazon
+      </button>
+    </div>
+  );
 }
 
 function AdminNavItem({ item, active, onSelect }) {
@@ -171,23 +143,19 @@ function AdminNavItem({ item, active, onSelect }) {
   );
 }
 
-function AdminSidebar({ section, onSectionChange, connections, setupProgress, productLine }) {
+function AdminSidebar({ section, onSectionChange, connections, setupProgress, productLine, channel, onChannelChange }) {
   const groups = buildNavGroups(
     { ...connections, productLine: productLine || "both" },
     setupProgress,
+    channel,
   );
-  const accountsActive = ACCOUNT_MATCH.includes(section);
   return (
     <aside className="admin-sidebar">
       <div className="admin-sidebar-brand">
-        <div className="brand-glyph">
-          <img src="assets/fc-logo.png" alt="FridgeChannel" />
-        </div>
-        <div>
-          <div className="admin-sidebar-title">FridgeChannel</div>
-          <div className="admin-sidebar-sub">Admin</div>
-        </div>
+        <img className="admin-sidebar-logo" src="assets/hommio-logo.png" alt="hommio" />
+        <div className="admin-sidebar-sub">Admin</div>
       </div>
+      <ChannelToggle channel={channel} onChange={onChannelChange} />
 
       <nav className="admin-nav" aria-label="Admin navigation">
         {groups.map((group, gi) => (
@@ -213,26 +181,49 @@ function AdminSidebar({ section, onSectionChange, connections, setupProgress, pr
           </div>
         ))}
       </nav>
-
-      <div className="admin-sidebar-foot">
-        <button
-          type="button"
-          className={`admin-nav-item${accountsActive ? " active" : ""}`}
-          onClick={() => onSectionChange(SHOPIFY_SECTION.id)}
-        >
-          <span className="admin-nav-icon" aria-hidden="true">{I.navAccounts()}</span>
-          <span className="admin-nav-label">Accounts</span>
-        </button>
-      </div>
     </aside>
   );
 }
 
-function AccountsPage({ section, user, connections, onSubChange, onLogout, readOnly, brandInfoReadOnly }) {
+function SettingsPage({ section, user, connections, onSubChange, onLogout, readOnly, brandInfoReadOnly, channel }) {
+  const dtcConnectionSections = new Set([SHOPIFY_SECTION.id, KLAVIYO_SECTION.id, TOKI_SECTION.id]);
+  const resolvedSection = channel === "amazon" && dtcConnectionSections.has(section)
+    ? SETTINGS_CONNECTIONS_SECTION.id
+    : channel !== "amazon" && section === AMAZON_CONNECTION_SECTION.id
+    ? SETTINGS_CONNECTIONS_SECTION.id
+    : section;
+  const [tokiReady, setTokiReady] = useStateAdmin(false);
+  const [amazonReady, setAmazonReady] = useStateAdmin(false);
+  useEffectAdmin(() => {
+    let stopped = false;
+    fetch("/api/admin/connections", { credentials: "same-origin" })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return res.json();
+      })
+      .then((body) => {
+        if (!stopped && body) setTokiReady(Boolean(body.toki && body.toki.connected));
+      })
+      .catch(() => {});
+    return () => { stopped = true; };
+  }, [resolvedSection]);
+  useEffectAdmin(() => {
+    if (channel !== "amazon") return undefined;
+    let stopped = false;
+    fetch("/api/reorder/amazon-setup", { credentials: "same-origin" })
+      .then(async (res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        if (stopped || !body) return;
+        const accounts = Array.isArray(body.sellingAccounts) ? body.sellingAccounts : [];
+        setAmazonReady(accounts.some((account) => String(account.seller_id || account.sellerId || "").trim()));
+      })
+      .catch(() => {});
+    return () => { stopped = true; };
+  }, [channel]);
   const subItem = (sec, label, status, icon = null) => (
     <button
       type="button"
-      className={`admin-nav-item${sec === section ? " active" : ""}${status ? " indent" : ""}`}
+      className={`admin-nav-item${sec === resolvedSection ? " active" : ""}${status ? " indent" : ""}`}
       onClick={() => onSubChange(sec)}
     >
       {icon && <span className="accounts-nav-brand-icon">{icon}</span>}
@@ -243,34 +234,60 @@ function AccountsPage({ section, user, connections, onSubChange, onLogout, readO
 
   return (
     <div className="accounts-layout">
-      <aside className="accounts-subnav" aria-label="Accounts navigation">
-        <div className="admin-nav-group-label">Setup</div>
-        {subItem(BRAND_COLLECT_SECTION.id, "Brand Info")}
-        <div className="admin-nav-group-label">Accounts</div>
-        {subItem(ACCOUNT_SECTION.id, "Account")}
-        <div className="admin-nav-group-label">Integration</div>
-        {subItem(
+      <aside className="accounts-subnav" aria-label="Settings navigation">
+        {subItem(BRAND_COLLECT_SECTION.id, "Brand")}
+        <div className="admin-nav-group-label">Connections</div>
+        {subItem(SETTINGS_CONNECTIONS_SECTION.id, "Connections")}
+        {channel !== "amazon" && subItem(
           SHOPIFY_SECTION.id,
           "Shopify",
           connections.shopifyReady ? "online" : "offline",
           <I.shopify size={18} />,
         )}
-        {subItem(
+        {channel !== "amazon" && subItem(
           KLAVIYO_SECTION.id,
           "Klaviyo",
           connections.klaviyoReady ? "online" : "offline",
           <I.klaviyo height={12} />,
         )}
+        {channel !== "amazon" && subItem(TOKI_SECTION.id, "Toki", tokiReady ? "online" : "offline", <I.toki size={18} />)}
+        {channel === "amazon" && subItem(AMAZON_CONNECTION_SECTION.id, "Amazon", amazonReady ? "online" : "offline")}
+        {subItem(ACCOUNT_SECTION.id, "Account")}
+        {subItem(TRACKING_SECTION.id, "Tracking")}
       </aside>
       <main className="admin-content accounts-body">
-        {section === BRAND_COLLECT_SECTION.id
+        {resolvedSection === BRAND_COLLECT_SECTION.id
           ? <BrandCollectPage readOnly={brandInfoReadOnly} />
-          : section === ACCOUNT_SECTION.id
+          : resolvedSection === ACCOUNT_SECTION.id
           ? <FcAccountView user={user} onLogout={onLogout} />
-          : <BrandConfigPage section={section} readOnly={readOnly} />}
+          : resolvedSection === TRACKING_SECTION.id
+          ? <BrandTrackingPage channel={channel} />
+          : resolvedSection === SETTINGS_CONNECTIONS_SECTION.id || resolvedSection === AMAZON_CONNECTION_SECTION.id
+          ? <BrandConnectionsPage
+              section={resolvedSection === AMAZON_CONNECTION_SECTION.id ? "amazon" : "settings-connections"}
+              channel={channel}
+              amazonReady={amazonReady}
+              shopifyReady={Boolean(connections && connections.shopifyReady)}
+              klaviyoReady={Boolean(connections && connections.klaviyoReady)}
+              onTokiConnected={setTokiReady}
+            />
+          : resolvedSection === TOKI_SECTION.id
+          ? <BrandConnectionsPage
+              section="toki"
+              channel={channel}
+              shopifyReady={Boolean(connections && connections.shopifyReady)}
+              klaviyoReady={Boolean(connections && connections.klaviyoReady)}
+              onTokiConnected={setTokiReady}
+            />
+          : <BrandConfigPage section={resolvedSection} readOnly={readOnly} />}
       </main>
     </div>
   );
+}
+
+function placeholderTitle(sectionId) {
+  const meta = brandNav().PLACEHOLDER_SECTION_META[sectionId];
+  return meta?.title || sectionId;
 }
 
 function FcAccountView({ user, onLogout }) {
@@ -278,7 +295,7 @@ function FcAccountView({ user, onLogout }) {
   const email = user?.customer?.email || user?.authUser?.email || "—";
   return (
     <div className="cfg-page">
-      <CfgSection title="Account" desc="FridgeChannel sign-in. Amazon selling accounts are configured in Reorder → Amazon setup.">
+      <CfgSection title="Account" desc="hommio sign-in. Amazon selling accounts are configured in Reorder → Amazon setup.">
         <div className="cfg-form grid grid-2">
           <label className="cfg-field">
             <span className="cfg-label">Name</span>
@@ -299,6 +316,7 @@ function FcAccountView({ user, onLogout }) {
 
 function AdminApp() {
   const [section, setSection] = useStateAdmin(parseSection);
+  const [channel, setChannel] = useStateAdmin(() => brandNav().getStoredChannel());
   const [auth, setAuth] = useStateAdmin({ loading: true, user: null });
   const [setupSkipped, setSetupSkipped] = useStateAdmin({});
   const setupAutoHandled = useRefAdmin(section === ONBOARDING_SECTION.id);
@@ -383,36 +401,42 @@ function AdminApp() {
       return;
     }
     setSection(nextSection);
-    if (nextSection === DASHBOARD_SECTION.id) {
-      window.history.replaceState({}, "", pathForSection(DASHBOARD_SECTION.id));
-      return;
-    }
-    if (nextSection === ORDERS_DELIVERY_SECTION.id) {
-      window.history.replaceState({}, "", pathForSection(ORDERS_DELIVERY_SECTION.id));
-      return;
-    }
-    if (nextSection === BRAND_COLLECT_SECTION.id) {
-      window.history.replaceState({}, "", pathForSection(BRAND_COLLECT_SECTION.id));
-      return;
-    }
-    if (nextSection === PRODUCT_ADD_SECTION.id) {
-      window.history.replaceState({}, "", pathForSection(PRODUCT_ADD_SECTION.id));
-      return;
-    }
-    if (nextSection === SEGMENT_CONFIG_SECTION.id) {
-      window.history.replaceState({}, "", pathForSection(SEGMENT_CONFIG_SECTION.id));
-      return;
-    }
-    if (nextSection === SURVEY_CAMPAIGNS_SECTION.id) {
-      window.history.replaceState({}, "", pathForSection(SURVEY_CAMPAIGNS_SECTION.id));
-      return;
-    }
     window.history.replaceState({}, "", pathForSection(nextSection));
+  };
+
+  const handleChannelChange = (nextChannel) => {
+    const normalized = nextChannel === "amazon" ? "amazon" : "dtc";
+    brandNav().setStoredChannel(normalized);
+    setChannel(normalized);
+    if (normalized === "amazon" && (section === "points" || section === "membership")) {
+      handleSectionChange(DASHBOARD_SECTION.id);
+    } else if (normalized === "amazon" && (section === "shopify" || section === "klaviyo" || section === "toki")) {
+      handleSectionChange(SETTINGS_CONNECTIONS_SECTION.id);
+    } else if (normalized === "dtc" && section === AMAZON_CONNECTION_SECTION.id) {
+      handleSectionChange(SETTINGS_CONNECTIONS_SECTION.id);
+    }
   };
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
     window.location.href = "/login";
+  };
+
+  const openOrderBatches = (orderId) => {
+    const id = String(orderId || "");
+    window.history.replaceState({}, "", id ? `/batches?order=${encodeURIComponent(id)}` : "/batches");
+    setSection("batches");
+  };
+
+  const openCampaigns = () => {
+    window.history.replaceState({}, "", "/campaigns");
+    setSection("campaigns");
+  };
+
+  const openCampaignEditor = (campaignId) => {
+    const id = String(campaignId || "");
+    window.history.replaceState({}, "", id ? `/campaign-editor?id=${encodeURIComponent(id)}` : "/campaign-editor");
+    setSection("campaign-editor");
   };
 
   const dismissSetup = () => {
@@ -456,41 +480,78 @@ function AdminApp() {
         connections={connections}
         setupProgress={setupProgress}
         productLine={auth.user?.customer?.product_line || "both"}
+        channel={channel}
+        onChannelChange={handleChannelChange}
       />
       <div className="admin-main">
         {section === DASHBOARD_SECTION.id
-          ? <BrandDashboardPage />
+          ? <BrandDashboardPage channel={channel} />
           : section === ORDERS_DELIVERY_SECTION.id
-          ? <OrdersDeliveryPage />
+          ? <BrandOrdersPage channel={channel} onOpenBatches={openOrderBatches} />
+          : section === "batches"
+          ? <BrandBatchesPage channel={channel} />
+          : section === "campaigns"
+          ? <BrandCampaignsPage channel={channel} onOpenEditor={openCampaignEditor} />
+          : section === "campaign-editor"
+          ? <BrandCampaignEditorPage channel={channel} onOpenCampaigns={openCampaigns} />
+          : section === "recipes"
+          ? <BrandRecipesPage channel={channel} />
+          : section === "community"
+          ? <BrandCommunityPage channel={channel} />
+          : section === SURVEY_CAMPAIGNS_SECTION.id
+          ? <BrandSurveysPage channel={channel} />
+          : section === COUPON_CAMPAIGNS_SECTION.id
+          ? <BrandCouponsPage channel={channel} />
+          : section === "points"
+          ? <BrandPointsPage channel={channel} />
+          : section === "membership"
+          ? <BrandMembershipPage channel={channel} />
+          : section === "quikr"
+          ? <BrandQuikrPage channel={channel} />
           : section === DASHBOARD_PRE_SECTION.id
           ? <DashboardPage />
           : section === PRODUCT_ADD_SECTION.id
-              ? <ProductAddPage readOnly={configReadOnly} />
-              : ACCOUNT_MATCH.includes(section)
-            ? (
-              <AccountsPage
-                section={section}
-                user={auth.user}
-                connections={connections}
-                onSubChange={handleSectionChange}
-                onLogout={handleLogout}
-                readOnly={configReadOnly}
-                brandInfoReadOnly={brandInfoReadOnly}
-              />
-            )
-            : (
-              <main className="admin-content">
-                {section === SEGMENT_CONFIG_SECTION.id
-                  ? <SegmentConfigPage readOnly={configReadOnly} />
-                  : section === SURVEY_CAMPAIGNS_SECTION.id
-                    ? <SurveyCampaignsPage readOnly={configReadOnly} />
-                    : <BrandConfigPage section={section} readOnly={configReadOnly} />}
-              </main>
-            )}
+          ? <BrandProductsPage channel={channel} />
+          : brandNav().SETTINGS_SECTION_IDS.has(section)
+          ? (
+            <SettingsPage
+              section={section}
+              user={auth.user}
+              connections={connections}
+              onSubChange={handleSectionChange}
+              onLogout={handleLogout}
+              readOnly={configReadOnly}
+              brandInfoReadOnly={brandInfoReadOnly}
+              channel={channel}
+            />
+          )
+          : isPlaceholderSection(section)
+          ? (
+            <AdminPlaceholderPage
+              title={placeholderTitle(section)}
+              channel={channel}
+              sectionId={section}
+              lead={section === "hommio-intelligence" ? brandNav().PLACEHOLDER_SECTION_META["hommio-intelligence"].lead : undefined}
+            />
+          )
+          : (
+            <main className="admin-content">
+              {section === SEGMENT_CONFIG_SECTION.id
+                ? <SegmentConfigPage readOnly={configReadOnly} />
+                : <BrandConfigPage section={section} readOnly={configReadOnly} />}
+            </main>
+          )}
       </div>
     </div>
   );
 }
 
-ensureOnboardingBackTarget();
-ReactDOM.createRoot(document.getElementById("root")).render(<AdminApp />);
+function bootAdminApp() {
+  if (!window.BrandAdminNav) {
+    window.requestAnimationFrame(bootAdminApp);
+    return;
+  }
+  ensureOnboardingBackTarget();
+  ReactDOM.createRoot(document.getElementById("root")).render(<AdminApp />);
+}
+bootAdminApp();

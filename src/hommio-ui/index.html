@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Hommio 检查</title>
+<style>
+  body { margin: 0; font-family: Georgia, serif; color: #1f2933; background: #f7f6f3; }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 28px; font-weight: 500; margin: 0 0 8px; }
+  h2 { font-size: 18px; font-weight: 500; margin: 28px 0 8px; }
+  p, li { line-height: 1.5; }
+  .note { color: #52606d; }
+  section { border-top: 1px solid #d9e2ec; padding-top: 8px; }
+  label { display: block; margin: 8px 0; }
+  input, button { font: inherit; }
+  button, .link { margin-right: 8px; }
+  .card { background: #fff; border: 1px solid #d9e2ec; padding: 16px; margin-top: 12px; }
+  .error { color: #9b1c1c; }
+</style>
+</head>
+<body>
+<main>
+  <h1>这一版检查</h1>
+  <p id="note" class="note"></p>
+  <section id="order"></section>
+  <section id="settings"></section>
+  <section id="community"></section>
+  <section id="analytics"></section>
+  <h2>打开一张卡</h2>
+  <label>SN <input id="sn" value="SN-A1" /></label>
+  <label>时间
+    <select id="when">
+      <option value="2026-11-01T00:00:00.000Z">活动前</option>
+      <option value="2026-12-01T00:00:00.000Z" selected>活动中</option>
+      <option value="2026-12-20T00:00:00.000Z">活动后</option>
+    </select>
+  </label>
+  <button id="open" type="button">打开这张卡</button>
+  <div id="card"></div>
+  <p id="error" class="error"></p>
+</main>
+<script>
+const errorNode = document.getElementById("error");
+function showError(text) { errorNode.textContent = text || ""; }
+async function read(url, options) {
+  const response = await fetch(url, options);
+  const text = await response.text();
+  if (!response.ok) { showError(text); throw new Error(text); }
+  return JSON.parse(text);
+}
+function renderState(state) {
+  document.getElementById("note").textContent = state.fixtureNote;
+  document.getElementById("order").innerHTML = "<h2>订单 " + state.order.id + "</h2>" + state.order.boxes.map((box) =>
+    "<p>" + box.code + " · " + box.capacity + " 张 · " + box.sns.join("、") + "</p>"
+  ).join("");
+  const names = { shopify: "Shopify", klaviyo: "Klaviyo", toki: "Toki", recharge: "Recharge" };
+  document.getElementById("settings").innerHTML = "<h2>" + state.brand.name + "</h2><p>官网 " + state.brand.website + "</p>" +
+    Object.entries(state.integrations).map(([key, value]) => "<p>" + names[key] + "：" + (value === "connected" ? "已连接" : "未连接") + "</p>").join("");
+  document.getElementById("community").innerHTML = "<h2>社区</h2>" + state.posts.map((post) =>
+    "<article class='card'><p>" + (post.origin === "official" ? "官方" : "非官方") + " · " + post.author + "</p><p>" + post.body + "</p>" +
+    (post.imageUrl ? "<p>图片</p>" : "") +
+    "<p><a href='" + post.productUrl + "'>" + post.productName + "</a></p></article>"
+  ).join("");
+  document.getElementById("analytics").innerHTML = "<h2>分析</h2><p>Active Household " + state.analytics.activeHouseholds + "</p><p>Revenue Household " + state.analytics.revenueHouseholds + "</p><p>" + state.analytics.revenueLabel + "</p><p class='note'>" + state.analytics.note + "</p>";
+}
+async function openCard() {
+  showError("");
+  const sn = document.getElementById("sn").value.trim();
+  const when = document.getElementById("when").value;
+  const card = await read("/api/hommio/cards/" + encodeURIComponent(sn) + "?at=" + encodeURIComponent(when));
+  const root = document.getElementById("card");
+  const coupons = card.coupons.map((coupon) => "<p>" + coupon.title + (coupon.claimed ? " 已领取" : " 未领取") + " <button type='button' data-coupon='" + coupon.id + "'>领取</button> <a href='" + coupon.useUrl + "'>去使用</a></p>").join("");
+  root.innerHTML = "<article class='card'><p>" + card.phase + " · " + card.boxCode + "</p><h2>" + card.heroTitle + "</h2><p>" + card.heroBody + "</p><p><a id='buy' href='" + card.productUrl + "'>" + card.productName + "</a></p><p>" + card.offerText + "</p><p>积分 " + (card.points.balance === null ? card.points.note : card.points.balance) + "</p><p><a href='" + card.membership.jumpUrl + "'>会员入口</a></p><div id='coupons'><h3>优惠券</h3>" + coupons + "</div><div id='shopping'></div><div id='survey'></div><div id='quikr'></div></article>";
+  document.getElementById("buy").onclick = async (event) => {
+    event.preventDefault();
+    await read("/api/hommio/cards/" + encodeURIComponent(sn) + "/purchase-click", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cents: 1200 }) });
+    window.open(card.productUrl);
+    read("/api/hommio/state").then(renderState);
+  };
+  root.querySelectorAll("[data-coupon]").forEach((button) => {
+    button.onclick = async () => {
+      const result = await read("/api/hommio/cards/" + encodeURIComponent(sn) + "/coupons/" + button.dataset.coupon + "/claim", { method: "POST" });
+      if (result.error) showError(result.error);
+      openCard();
+    };
+  });
+  const shopping = document.createElement("div");
+  shopping.innerHTML = "<h3>购物清单</h3>" + card.shopping.map((item) => "<p>" + item.label + "</p>").join("") + "<input id='item' /><button id='add' type='button'>加入</button>";
+  root.querySelector("#shopping").replaceWith(shopping);
+  document.getElementById("add").onclick = async () => {
+    await read("/api/hommio/cards/" + encodeURIComponent(sn) + "/shopping", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label: document.getElementById("item").value }) });
+    openCard();
+  };
+  const survey = document.createElement("div");
+  survey.innerHTML = "<h3>问卷</h3>" + card.survey.map((question) => "<p>" + question.prompt + (question.answer ? " 已回答：" + question.answer : "") + "</p><input id='answer' /><button id='submit' type='button'>提交</button><button id='points' type='button'>完成问卷动作</button>").join("");
+  root.querySelector("#survey").replaceWith(survey);
+  const submit = document.getElementById("submit");
+  if (submit) submit.onclick = async () => {
+    const result = await read("/api/hommio/cards/" + encodeURIComponent(sn) + "/survey", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ questionId: card.survey[0].id, answer: document.getElementById("answer").value }) });
+    if (result.error) showError(result.error);
+    else openCard();
+  };
+  const points = document.getElementById("points");
+  if (points) points.onclick = async () => {
+    await read("/api/hommio/cards/" + encodeURIComponent(sn) + "/actions/survey", { method: "POST" });
+    openCard();
+  };
+  const quikr = document.createElement("div");
+  quikr.innerHTML = "<h3>Quikr</h3><input id='intent' /><button id='match' type='button'>匹配</button><div id='candidates'></div>";
+  root.querySelector("#quikr").replaceWith(quikr);
+  document.getElementById("match").onclick = async () => {
+    const result = await read("/api/hommio/quikr/match", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: document.getElementById("intent").value }) });
+    const box = document.getElementById("candidates");
+    box.innerHTML = result.candidates.length ? "" : "<p>不自动跳转</p>";
+    for (const page of result.candidates) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = page.title;
+      button.onclick = () => window.open(page.url);
+      box.appendChild(button);
+    }
+  };
+}
+document.getElementById("open").onclick = () => openCard().catch((error) => showError(error.message));
+read("/api/hommio/state").then(renderState).catch((error) => showError(error.message));
+</script>
+</body>
+</html>

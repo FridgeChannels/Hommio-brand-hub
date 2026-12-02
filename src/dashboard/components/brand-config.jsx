@@ -147,7 +147,7 @@ function buildShopifyDisconnectManualSteps({ shopDomain, hasCustomerAccount }) {
   const steps = [
     {
       detail:
-        "Settings → Apps and sales channels: uninstall the FridgeChannel app (or the custom app used for Connect Shopify).",
+        "Settings → Apps and sales channels: uninstall the hommio app (or the custom app used for Connect Shopify).",
       href: shopifyAdminSettingsUrl(shopDomain, "/settings/apps"),
     },
   ];
@@ -155,7 +155,7 @@ function buildShopifyDisconnectManualSteps({ shopDomain, hasCustomerAccount }) {
   if (hasCustomerAccount) {
     steps.push({
       detail:
-        "Sales channels → Headless → Customer Account API: remove the FridgeChannel callback URL and Javascript origin if consumer Shopify sign-in is no longer needed.",
+        "Sales channels → Headless → Customer Account API: remove the hommio callback URL and Javascript origin if consumer Shopify sign-in is no longer needed.",
       href: shopifyAdminSettingsUrl(shopDomain, "/settings/customer_accounts"),
     });
   }
@@ -1909,7 +1909,7 @@ function BrandConfigPage({ section = "shopify", readOnly = false, onSkip = null,
       setShopifySavedBaseline(serializeShopifyForCompare(local.shopify));
       setOauthNotice({
         tone: "pos",
-        text: "Shopify connection removed on FridgeChannel. Order sync and coupon management are disabled until you connect again.",
+        text: "Shopify connection removed on hommio. Order sync and coupon management are disabled until you connect again.",
         manualSteps: buildShopifyDisconnectManualSteps({
           shopDomain,
           hasCustomerAccount,
@@ -2147,7 +2147,7 @@ function BrandConfigPage({ section = "shopify", readOnly = false, onSkip = null,
       <div className="cfg-page">
         <CfgSection
           title="Step 1 Authorization"
-          desc="Connect your store via Admin OAuth. FridgeChannel uses this to manage coupons."
+          desc="Connect your store via Admin OAuth. hommio uses this to manage coupons."
         >
           {shopify.hasAccessToken && (
             <div className="cfg-alert pos" style={{ marginBottom: 16 }}>
@@ -2293,7 +2293,7 @@ function BrandConfigPage({ section = "shopify", readOnly = false, onSkip = null,
           title="Klaviyo OAuth"
           desc={(
             <>
-              Authorize FridgeChannel to access the following Klaviyo scopes:
+              Authorize hommio to access the following Klaviyo scopes:
               <ul style={{ margin: "8px 0 0", paddingLeft: "1.25rem" }}>
                 <li>
                   <span className="mono">accounts:read</span>
@@ -2509,7 +2509,7 @@ function BrandConfigPage({ section = "shopify", readOnly = false, onSkip = null,
       {showDisconnectConfirm && (
         <ConfirmModal
           title="Disconnect Shopify"
-          message="FridgeChannel will remove the saved access token. You must also uninstall the app in Shopify Admin."
+          message="hommio will remove the saved access token. You must also uninstall the app in Shopify Admin."
           confirmLabel="Disconnect"
           cancelLabel="Cancel"
           confirming={disconnecting}
@@ -2521,7 +2521,7 @@ function BrandConfigPage({ section = "shopify", readOnly = false, onSkip = null,
       {showKlaviyoDisconnectConfirm && (
         <ConfirmModal
           title="Disconnect Klaviyo"
-          message="FridgeChannel will remove the saved OAuth tokens. Segment sync and quiz targeting will be disabled until you connect again."
+          message="hommio will remove the saved OAuth tokens. Segment sync and quiz targeting will be disabled until you connect again."
           confirmLabel="Disconnect"
           cancelLabel="Cancel"
           confirming={klaviyoDisconnecting}

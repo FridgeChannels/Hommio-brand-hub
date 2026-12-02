@@ -1,0 +1,156 @@
+# Dashboard 指标的底数
+
+2026-12-01。指标名单仍是 `hommio_metric_def`。这一页只说明每个数用什么底数、存在哪、能不能落到一张卡上。页面还不算这些数。没有底数时不显示 0。
+
+一张卡是一个家庭。家庭数用 SN 去重。
+
+三类口径，记在 `hommio_metric_def.basis`：
+
+| basis | 含义 |
+| --- | --- |
+| `event` | 数 Hommio 自己记到的行为，或数已经落库的业务行 |
+| `estimate` | 用卡上的动作猜测买过。不是订单 |
+| `report` | 品牌归因平台按周期交来的金额。只到品牌和渠道，不到 SN |
+
+## 写入和读取
+
+只有两条写入。Dashboard 不自己造数，只读已经写入的表。
+
+消费者端在动作发生时写入。品牌后台不来轮询卡片。
+
+| 持卡人做的事 | 写入 |
+| --- | --- |
+| 打开卡片 | `hommio_event`，`open_card` |
+| 看到推荐商品 | `hommio_event`，`product_impression`，带 `product_id` |
+| 点击推荐商品 | `hommio_event`，`recommendation_click`，带 `product_id` |
+| 从 Hommio 离开，去店铺、商品、券或链接 | `hommio_event`，`outbound_jump`，带该渠道的追踪串 |
+| 兑换一张券 | `hommio_event`，`claim_coupon`，带 `coupon_id` |
+| 在 Quikr 搜索 | `hommio_event`，`quikr_search`，带搜索词和有没有命中 |
+| 点开一条搜索结果 | `hommio_event`，`quikr_open` |
+| 使用购物清单或其他工具 | `hommio_event`，`tool_use`，带工具名 |
+| 点社区里的商品 | `hommio_event`，`community_product_click` |
+| 交卷 | `hommio_event`，`complete_survey`。选项另写 `hommio_survey_response` |
+| 得到积分，且 Toki 未接 | `hommio_point_ledger` |
+| 完成动作，且 Toki 已接 | `hommio_action_report`。积分合计仍不在这里 |
+
+品牌后台按天同步外部平台。同步只覆盖当月，过去的月份不动。
+
+| 来源 | 写入 | 渠道 |
+| --- | --- | --- |
+| Shopify 归因 | `hommio_attribution_report`，`source = shopify` | DTC |
+| Amazon Attribution | `hommio_attribution_report`，`source = amazon_attribution` | Amazon |
+| 已同步的社区内容 | `hommio_community_post` | 各自渠道 |
+| Klaviyo | 维度行，不进 Dashboard | 不进这些数 |
+| Toki 积分合计 | 还没有查询，不定时拉取 | DTC 的积分合计因此空着 |
+
+样例同步走同一条写入，行上 `sample = true`。它代替还没接上的 Shopify、Amazon Attribution 和消费者埋点。真实来源接上之后，仍写入这些表，Dashboard 不用改。
+
+打开 Dashboard 时按当前渠道和本自然月读取。行为数现算。归因金额加总本月报告。样例再同步一次，下一次读取用新写入的行，数字跟着变。
+
+## 四条来源各自能给什么
+
+Shopify 给出 DTC 的归因报告：这一段时间里，归因到 Hommio 这套追踪的成交金额和订单数。报告进 `hommio_attribution_report`，`channel = dtc`，`source = shopify`。Shopify 订单本身不能拆到 SN，因为归因发生在 Shopify 的归因里，不在卡上。
+
+Amazon Attribution 给出 Amazon 的同一类报告。`channel = amazon`，`source = amazon_attribution`。同样不能拆到 SN。
+
+Klaviyo 同步来的事件只写成维度行，给 Campaign 和问卷圈人。它不进入 Dashboard 的金额，也不进入家庭数。
+
+Toki 接上之后，动作记在 `hommio_action_report`，积分余额不在 Hommio。Rewards 里「发出的积分」因此空着，直到 Toki 给出一份可核对的积分合计。这一版不写向 Toki 取数的查询。Toki 没接上时，积分仍读 `hommio_point_ledger`。
+
+Hommio 自己的埋点写 `hommio_event`。消费者项目调用 `docs/consumer-integration.md` 里的埋点接口，由服务端写入。事件带 `customer_id`、`channel`、`name`、`occurred_at`，能对上卡时带 `sn`。附带字段放 `properties`。
+
+## 归因金额存在哪
+
+`hommio_attribution_report`。一行是一个品牌、一个渠道、一个来源、一个闭合周期的合计。没有 SN 列。
+
+定时更新按自然月写一行。同一个月再次导入，靠唯一键 `(customer_id, channel, source, period_start, period_end)` 覆盖，不另插一行。`imported_at` 是这次写入的时间。`attributed_revenue` 用 `numeric(14, 2)`，币种在 `currency`。订单数可以空，金额不能空，且不能为负。
+
+DTC 只接受 `shopify`。Amazon 只接受 `amazon_attribution`。
+
+累计总收入、可验证归因成交、收入报表都读这张表里、落在所选时间范围内的月份，把金额相加。月份还没导入时，这三个数空着，不显示 0，也不用跳转次数去填。
+
+这张表不存估算。兑换了券再跳走，不会在这里变成一行订单。
+
+## 复购家庭怎么估
+
+`revenue_household` 和 `repurchase_rate` 的 basis 是 `estimate`。
+
+在所选时间范围里，同一品牌、同一渠道、同一张卡，先有 `claim_coupon`，之后又有 `outbound_jump`，这张卡算一个复购家庭。它已经算在 Active Household 里，这里再算一次复购。两次都要有 `sn`。对不上卡的跳转不猜。
+
+复购率是这个范围内的复购家庭数，除以 Active Household。Active Household 为 0 时，比率空着，不显示 0。
+
+这个猜测不写回 `hommio_attribution_report`，也不写成购买事件。下次打开 Dashboard 时按事件重算。
+
+## 行为事件
+
+消费者项目按这些名字写入 `hommio_event`。`properties` 里缺了下面的字段，对应指标就空着，不用别的事件代替。
+
+| name | properties | 用来算 |
+| --- | --- | --- |
+| `open_card` | 无 | Active Household |
+| `product_impression` | `product_id` | 商品曝光、商品排名 |
+| `recommendation_click` | `product_id` | 推荐点击、商品排名 |
+| `outbound_jump` | `tag`，以及 `product_id`、`coupon_id`、`link_id` 里实际有的那些 | DTC jump、Amazon jump、复购猜测、商品排名 |
+| `claim_coupon` | `coupon_id` | 券漏斗、复购猜测 |
+| `quikr_search` | `query`，`outcome` 为 `hit` 或 `none` | 搜索量、热门词、无结果、命中率 |
+| `quikr_open` | `query`，`candidate_id` | 搜索跳转率 |
+| `tool_use` | `tool` | 工具使用 |
+| `community_product_click` | `post_id`，`product_id` | 社区关联商品点击 |
+| `complete_survey` | `survey_id` | 问卷完成。答卷明细仍读 `hommio_survey_response` |
+
+`outbound_jump` 的 `tag` 是该渠道 `hommio_tracking.tag`。DTC 是 UTM，Amazon 是 Attribution tag。跳转次数是 Hommio 数到的离开，不是归因平台认下的订单。
+
+商品排名只用曝光、点击、跳转。跳转除以点击可以当排名里的转化。这个转化不是归因金额，因为金额没有商品、也没有 SN。
+
+## 每个指标
+
+| 指标 | 渠道 | basis | 底数 | 存在哪 |
+| --- | --- | --- | --- | --- |
+| Active Household | 两边 | event | 范围内 `open_card` 的 SN 数 | `hommio_event` |
+| Revenue Household | 两边 | estimate | 先 `claim_coupon` 再 `outbound_jump` 的 SN 数 | 由 `hommio_event` 现算 |
+| Cumulative revenue | 两边 | report | 范围内各月 `attributed_revenue` 之和 | `hommio_attribution_report` |
+| Product impressions | 两边 | event | `product_impression` 行数 | `hommio_event` |
+| Recommendation clicks | 两边 | event | `recommendation_click` 行数 | `hommio_event` |
+| DTC jump | DTC | event | DTC 的 `outbound_jump` 行数 | `hommio_event` |
+| Amazon jump | Amazon | event | Amazon 的 `outbound_jump` 行数 | `hommio_event` |
+| Product ranking | 两边 | event | 按 `product_id` 汇总曝光、点击、跳转 | `hommio_event` |
+| Search volume | 两边 | event | `quikr_search` 行数 | `hommio_event` |
+| Top search terms | 两边 | event | 按 `query` 汇总 `quikr_search` | `hommio_event` |
+| No-result searches | 两边 | event | `outcome = none` 的搜索 | `hommio_event` |
+| Search hit rate | 两边 | event | `outcome = hit` 的搜索，除以全部搜索 | `hommio_event` |
+| Search jump rate | 两边 | event | `quikr_open`，除以全部搜索 | `hommio_event` |
+| Tool usage | 两边 | event | 按 `tool` 汇总 `tool_use` | `hommio_event` |
+| Survey completion | 两边 | event | `complete_survey` 的行数 | `hommio_event` |
+| Survey results | 两边 | event | 按题目和答案汇总 | `hommio_survey_response` |
+| Synced posts | 两边 | event | 按来源数已写入的帖子 | `hommio_community_post` |
+| Related product clicks | 两边 | event | `community_product_click` 行数 | `hommio_event` |
+| Points issued | DTC | event | Toki 未接时，账本 `points` 之和。Toki 已接时为空 | `hommio_point_ledger` |
+| Points action completion | DTC | event | Toki 未接时读账本。Toki 已接时按动作数上报行 | `hommio_point_ledger` 或 `hommio_action_report` |
+| Coupon funnel | DTC | event | `claim_coupon`，以及带 `coupon_id` 的 `outbound_jump` | `hommio_event` |
+| Verified attributed sales | 两边 | report | 与累计收入同一批月份金额 | `hommio_attribution_report` |
+| Repurchase rate | 两边 | estimate | 复购家庭数除以 Active Household | 由 `hommio_event` 现算 |
+| Revenue report | 两边 | report | 同一批月份，按月列出金额、订单数、导入时间 | `hommio_attribution_report` |
+
+问卷完成和问卷结果是两件事。完成看有没有交卷。结果看每题选了什么，读已经存在的答卷表。答卷表还没有 `submission_id`，所以一次交卷里的多题现在还不能收成一份提交。完成数先以 `complete_survey` 为准。
+
+券漏斗不读 Shopify 或 Toki 的核销。核销不在 Hommio。漏斗只数卡上的领取，和领取后的跳走。
+
+积分两个指标只在 DTC。Amazon 的指标库里没有它们。
+
+## 更新频次
+
+行为事件在消费者做出动作时写入 `hommio_event`。Dashboard 打开时按所选时间范围现算，不另做小时汇总。
+
+归因报告每天拉取一次，只覆盖当月这一行。已过去的月份留着上次导入的数；平台以后更正某个月时，再覆盖那一行。存储粒度仍是自然月，所以一天内多拉几次不会得到更细的金额。当月还没有第一次成功导入时，金额空着。
+
+问卷答卷、社区帖子、积分账本沿用各自已经写库的时机，不跟着这条归因任务走。Klaviyo 不进入这条更新。Toki 的积分合计还没有查询，不定时拉取。
+
+## 页面上怎么区分
+
+有底数时三类看起来不一样。`event` 显示数出来的次数或人数。Active Household 和 Revenue Household 同时画出本月每一天，总数仍是整月去重后的人数。`estimate` 显示人数，并标明是估算，不标成订单。`report` 显示金额、所含月份和 `imported_at`，并写明这是归因到 Hommio 的合计，不对应某张卡。金额没有按天的曲线，因为归因报告只到一个月。
+
+没有底数时不显示 0。行为指标显示还没有活动。归因金额显示还没有报告。
+
+## 还没有接上的外部来源
+
+消费者项目还没有把真实动作写进 `hommio_event`。Shopify 归因和 Amazon Attribution 的每天导入还没有接上。样例同步已经按上面的写入规则把样例放进同一批表，Dashboard 读取这些表。Klaviyo 不参与这些数。Toki 的积分合计等 reference，不在这张表里预留一列。
