@@ -1,6 +1,6 @@
 import { readDashboard } from "../lib/page-data.js";
-// Campaign editor for the logged-in FridgeChannel Admin. Publishes on save. No card preview.
-const { useState: useStateBrandCampaignEditor, useEffect: useEffectBrandCampaignEditor } = React;
+// Campaign drafts and publishing for the logged-in brand.
+const { useState: useStateBrandCampaignEditor, useEffect: useEffectBrandCampaignEditor, useRef: useRefBrandCampaignEditor } = React;
 
 function campaignLocalInput(iso) {
   if (!iso) return "";
@@ -21,15 +21,23 @@ function BrandCampaignEditorPage({ channel = "dtc", onOpenCampaigns }) {
   const [endsAt, setEndsAt] = useStateBrandCampaignEditor("");
   const [batchIds, setBatchIds] = useStateBrandCampaignEditor([]);
   const [dimensionValues, setDimensionValues] = useStateBrandCampaignEditor({});
-  const [hero, setHero] = useStateBrandCampaignEditor("");
-  const [products, setProducts] = useStateBrandCampaignEditor("");
-  const [offerKind, setOfferKind] = useStateBrandCampaignEditor("coupon");
-  const [offerId, setOfferId] = useStateBrandCampaignEditor("");
+  const [priority, setPriority] = useStateBrandCampaignEditor(3);
+  const [image, setImage] = useStateBrandCampaignEditor(null);
+  const [targetUrl, setTargetUrl] = useStateBrandCampaignEditor("");
+  const [reward, setReward] = useStateBrandCampaignEditor(null);
+  const [preparing, setPreparing] = useStateBrandCampaignEditor("");
+  const [imageError, setImageError] = useStateBrandCampaignEditor("");
+  const [prompt, setPrompt] = useStateBrandCampaignEditor("");
+  const imageRequest = useRefBrandCampaignEditor(null);
+  const [saved, setSaved] = useStateBrandCampaignEditor("");
 
   useEffectBrandCampaignEditor(() => {
     let cancelled = false;
     setLoading(true);
     setError("");
+    setImageError("");
+    setPreparing("");
+    setPrompt("");
     const id = new URLSearchParams(window.location.search).get("id");
     Promise.all([
       readDashboard(`/api/admin/campaigns/editor?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" }),
@@ -46,36 +54,24 @@ function BrandCampaignEditorPage({ channel = "dtc", onOpenCampaigns }) {
         if (cancelled) return;
         setOptions(editorBody);
         const campaign = (listBody.campaigns || []).find((item) => item.id === id) || null;
-        if (!campaign) {
-          setCampaignId("");
-          setName("");
-          setStartsAt("");
-          setEndsAt("");
-          setBatchIds([]);
-          setDimensionValues({});
-          setHero("");
-          setProducts("");
-          setOfferKind("coupon");
-          setOfferId(editorBody.coupons?.[0]?.id || "");
-          return;
-        }
-        const heroBlock = (campaign.blocks || []).find((block) => block.block_type === "hero");
-        const productBlock = (campaign.blocks || []).find((block) => block.block_type === "recommended_products");
-        const offerBlock = (campaign.blocks || []).find((block) => block.block_type === "offer");
+        const config = campaign?.draft || campaign;
+        const banner = config?.blocks?.find((block) => block.block_type === "banner")?.payload;
+        const surveyReward = config?.blocks?.find((block) => block.block_type === "survey_coupon_reward")?.payload;
         const values = {};
-        for (const rule of campaign.audience || []) {
+        for (const rule of config?.audience || []) {
           if (rule.kind === "dimension" && rule.dimensionKey) values[rule.dimensionKey] = rule.value || "";
         }
-        setCampaignId(campaign.id);
-        setName(campaign.name || "");
-        setStartsAt(campaignLocalInput(campaign.startsAt));
-        setEndsAt(campaignLocalInput(campaign.endsAt));
-        setBatchIds((campaign.audience || []).filter((rule) => rule.kind === "batch").map((rule) => rule.boxId));
+        setCampaignId(campaign?.id || "");
+        setName(config?.name || "");
+        setStartsAt(campaignLocalInput(config?.startsAt));
+        setEndsAt(campaignLocalInput(config?.endsAt));
+        setPriority(config?.priority ?? 3);
+        setBatchIds((config?.audience || []).filter((rule) => rule.kind === "batch").map((rule) => rule.boxId));
         setDimensionValues(values);
-        setHero(heroBlock?.payload?.title || "");
-        setProducts(Array.isArray(productBlock?.payload?.products) ? productBlock.payload.products.join("\n") : "");
-        setOfferKind(offerBlock?.payload?.kind === "store_promotion" ? "store_promotion" : "coupon");
-        setOfferId(offerBlock?.payload?.id || "");
+        setImage(banner?.imageUrl ? banner : null);
+        setTargetUrl(banner?.targetUrl || "");
+        setReward(surveyReward || null);
+        setSaved("");
       })
       .catch((err) => {
         if (!cancelled) setError(err.message || "Failed to load the editor");
@@ -83,29 +79,57 @@ function BrandCampaignEditorPage({ channel = "dtc", onOpenCampaigns }) {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; imageRequest.current?.abort(); };
   }, [channel]);
 
   const channelLabel = channel === "amazon" ? "Amazon" : "DTC";
   const batches = options?.batches || [];
   const dimensions = options?.dimensions || [];
-  const coupons = options?.coupons || [];
-  const promotions = options?.promotions || [];
-  const offerChoices = offerKind === "store_promotion" ? promotions : coupons;
+  const surveys = options?.surveys || [];
+  const coupons = options?.rewardCoupons || [];
+  const bannerReady = Boolean(image?.imageUrl);
 
-  const chooseOfferKind = (nextKind) => {
-    setOfferKind(nextKind);
-    const choices = nextKind === "store_promotion" ? promotions : coupons;
-    setOfferId(choices[0]?.id || "");
-  };
+  async function prepareBanner(source, file) {
+    setImageError("");
+    if (source === "ai" && !prompt.trim()) {
+      setImageError("Describe the image you want to generate.");
+      return;
+    }
+    if (file && (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024)) {
+      setImageError("Choose a PNG, JPEG or WebP image up to 8 MB.");
+      return;
+    }
+    const request = new AbortController();
+    imageRequest.current = request;
+    setPreparing(source === "ai" ? "Generating image…" : "Uploading image…");
+    try {
+      const sourceData = file ? { image: await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("This image could not be read."));
+        reader.readAsDataURL(file);
+      }) } : { prompt: prompt.trim() };
+      const result = await readDashboard("/api/admin/campaigns/banner", {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        signal: request.signal, body: JSON.stringify({ channel, source, alt: name.trim(), ...sourceData }),
+      });
+      const body = await result.json().catch(() => ({}));
+      if (!result.ok || !body.imageUrl) throw new Error(body.error || "Could not prepare the Banner image.");
+      if (!request.signal.aborted) setImage(body);
+    } catch (err) {
+      if (!request.signal.aborted) setImageError(err.message);
+    } finally {
+      if (!request.signal.aborted) setPreparing("");
+    }
+  }
 
-  const publish = async (event) => {
-    event.preventDefault();
+  const save = async (publish) => {
     setError("");
+    setSaved("");
     const starts = new Date(startsAt);
     const ends = new Date(endsAt);
-    if (!name.trim() || Number.isNaN(starts.getTime()) || Number.isNaN(ends.getTime())) {
-      setError("Enter a name, a start, and an end.");
+    if (!name.trim()) {
+      setError("Enter a campaign name.");
       return;
     }
     const audience = [
@@ -114,35 +138,26 @@ function BrandCampaignEditorPage({ channel = "dtc", onOpenCampaigns }) {
         .filter(([, value]) => String(value || "").trim())
         .map(([dimensionKey, value]) => ({ kind: "dimension", dimensionKey, value: String(value).trim() })),
     ];
-    if (audience.length === 0) {
-      setError("Choose a batch or enter a dimension value.");
+    if (publish && (Number.isNaN(starts.getTime()) || Number.isNaN(ends.getTime()) || !audience.length)) {
+      setError("Enter a start and an end, and choose an audience.");
       return;
     }
-    if (!offerId) {
-      setError(offerKind === "store_promotion"
-        ? "This channel has no store promotion."
-        : "This channel has no coupon.");
+    if (publish && (!bannerReady || !targetUrl.trim() || reward && (!reward.surveyId || !reward.couponId))) {
+      setError("Choose a Banner image and add its link. A survey reward needs a survey and a coupon.");
       return;
     }
     setSaving(true);
     try {
       const payload = {
-        channel,
-        name: name.trim(),
-        startsAt: starts.toISOString(),
-        endsAt: ends.toISOString(),
-        audience,
+        channel, name: name.trim(), priority: Number(priority), audience,
+        startsAt: Number.isNaN(starts.getTime()) ? "" : starts.toISOString(),
+        endsAt: Number.isNaN(ends.getTime()) ? "" : ends.toISOString(),
         blocks: [
-          { block_type: "hero", payload: { title: hero.trim() } },
-          {
-            block_type: "recommended_products",
-            payload: {
-              products: products.split("\n").map((line) => line.trim()).filter(Boolean),
-            },
-          },
-          { block_type: "offer", payload: { kind: offerKind, id: offerId } },
+          { block_type: "banner", payload: { productIds: image?.productIds || [], imageUrl: image?.imageUrl || "", alt: image?.alt || "", targetUrl: targetUrl.trim() } },
+          ...(reward ? [{ block_type: "survey_coupon_reward", payload: reward }] : []),
         ],
       };
+      if (!publish) payload.action = "save-draft";
       if (campaignId) payload.id = campaignId;
       const res = await readDashboard("/api/admin/campaigns", {
         method: "POST",
@@ -151,10 +166,17 @@ function BrandCampaignEditorPage({ channel = "dtc", onOpenCampaigns }) {
         body: JSON.stringify(payload),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Could not publish the campaign");
-      onOpenCampaigns?.();
+      if (!res.ok) throw new Error(body.error || "Could not save the campaign");
+      if (publish) onOpenCampaigns?.();
+      else {
+        setCampaignId(body.campaign.id);
+        const url = new URL(location.href);
+        url.searchParams.set("id", body.campaign.id);
+        history.replaceState(history.state, "", url);
+        setSaved("Draft saved.");
+      }
     } catch (err) {
-      setError(err.message || "Could not publish the campaign");
+      setError(err.message || "Could not save the campaign");
     } finally {
       setSaving(false);
     }
@@ -175,7 +197,8 @@ function BrandCampaignEditorPage({ channel = "dtc", onOpenCampaigns }) {
           {loading && <PageLoading />}
           {error && <p role="alert">{error}</p>}
           {!loading && options && (
-            <form className="brand-campaign-form" onSubmit={publish}>
+            <form className="brand-campaign-form" onSubmit={(event) => { event.preventDefault(); save(true); }}>
+              {saved && <p role="status">{saved}</p>}
               <label className="cfg-field">
                 <span className="cfg-label">Name</span>
                 <input className="cfg-input" value={name} onChange={(event) => setName(event.target.value)} />
@@ -190,6 +213,10 @@ function BrandCampaignEditorPage({ channel = "dtc", onOpenCampaigns }) {
                   <input className="cfg-input" type="datetime-local" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} />
                 </label>
               </div>
+              <label className="cfg-field">
+                <span className="cfg-label">Priority</span>
+                <input className="cfg-input" type="number" min="1" max="99" value={priority} onChange={(event) => setPriority(event.target.value)} />
+              </label>
               <fieldset className="brand-campaign-audience">
                 <legend>Audience</legend>
                 <p className="brand-campaign-note">A card must match every batch and every dimension value you set.</p>
@@ -230,42 +257,56 @@ function BrandCampaignEditorPage({ channel = "dtc", onOpenCampaigns }) {
                   </label>
                 ))}
               </fieldset>
-              <label className="cfg-field" data-block-type="hero">
-                <span className="cfg-label">Hero</span>
-                <input className="cfg-input" value={hero} onChange={(event) => setHero(event.target.value)} />
-              </label>
-              <label className="cfg-field" data-block-type="recommended_products">
-                <span className="cfg-label">Recommended products</span>
-                <textarea
-                  className="cfg-input"
-                  rows={4}
-                  value={products}
-                  onChange={(event) => setProducts(event.target.value)}
-                  placeholder="One product per line"
-                />
-              </label>
-              <fieldset className="brand-campaign-offer" data-block-type="offer">
-                <legend>Offer</legend>
+              <fieldset className="brand-campaign-offer" data-block-type="banner">
+                <legend>Banner</legend>
+                {bannerReady && <img src={image.imageUrl} alt={image.alt} style={{ display: "block", maxWidth: "100%", width: 480 }} />}
                 <label className="cfg-field">
-                  <span className="cfg-label">Type</span>
-                  <select className="cfg-input" data-offer-kind value={offerKind} onChange={(event) => chooseOfferKind(event.target.value)}>
-                    <option value="coupon">Coupon</option>
-                    <option value="store_promotion">Store promotion</option>
-                  </select>
+                  <span className="cfg-label">Upload Banner image</span>
+                  <input className="cfg-input" type="file" accept="image/png,image/jpeg,image/webp" disabled={Boolean(preparing) || saving}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (file) void prepareBanner("upload", file);
+                    }} />
                 </label>
+                <details>
+                  <summary>Generate with AI</summary>
+                  <label className="cfg-field">
+                    <span className="cfg-label">Image description</span>
+                    <textarea className="cfg-input" rows="3" maxLength="1000" value={prompt} disabled={Boolean(preparing) || saving}
+                      onChange={(event) => setPrompt(event.target.value)} />
+                  </label>
+                  <button type="button" className="btn" disabled={Boolean(preparing) || saving} onClick={() => void prepareBanner("ai")}>Generate image</button>
+                </details>
+                {preparing && <p role="status">{preparing}</p>}
+                {imageError && <p role="alert">{imageError}</p>}
                 <label className="cfg-field">
-                  <span className="cfg-label">{offerKind === "store_promotion" ? "Store promotion" : "Coupon"}</span>
-                  <select className="cfg-input" data-offer-id value={offerId} onChange={(event) => setOfferId(event.target.value)}>
-                    {offerChoices.length === 0 && <option value="">None on this channel</option>}
-                    {offerChoices.map((item) => (
-                      <option key={item.id} value={item.id}>{item.title || item.id}</option>
-                    ))}
-                  </select>
+                  <span className="cfg-label">Banner link</span>
+                  <input type="url" className="cfg-input" value={targetUrl} onChange={(event) => setTargetUrl(event.target.value)} />
                 </label>
               </fieldset>
+              <fieldset className="brand-campaign-offer" data-block-type="survey_coupon_reward">
+                <legend>Survey reward</legend>
+                <label className="brand-campaign-check">
+                  <input type="checkbox" checked={Boolean(reward)} disabled={!coupons.length && !reward}
+                    onChange={(event) => setReward(event.target.checked ? { surveyId: "", couponId: "" } : null)} />
+                  <span>Enable automatic coupon</span>
+                </label>
+                {!coupons.length && <p className="brand-campaign-note">No issuable coupons on this channel.</p>}
+                {reward && [["Survey", "surveyId", surveys], ["Coupon", "couponId", coupons]].map(([label, key, choices]) => (
+                  <label key={key} className="cfg-field">
+                    <span className="cfg-label">{label}</span>
+                    <select className="cfg-input" value={reward[key]} onChange={(event) => setReward({ ...reward, [key]: event.target.value })}>
+                      <option value="">Select {label.toLowerCase()}</option>
+                      {choices.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+                    </select>
+                  </label>
+                ))}
+              </fieldset>
               <CfgActions>
-                <button type="submit" className="btn accent" disabled={saving}>
-                  {saving ? "Publishing…" : "Publish"}
+                <button type="button" className="btn" disabled={saving || Boolean(preparing)} onClick={() => save(false)}>Save draft</button>
+                <button type="submit" className="btn accent" disabled={saving || Boolean(preparing)}>
+                  {saving ? "Saving…" : "Publish"}
                 </button>
               </CfgActions>
             </form>

@@ -1,6 +1,7 @@
 import type { Channel } from "../hommio/brand-console.js";
 import { snHitsCampaign } from "../hommio/brand-console.js";
 import { couponCatalogSource, dimensionAvailable, publishOffer, syncMembershipTier, type Workspace } from "./workflows.js";
+import { campaignSurveyAvailable, surveyAdminView } from "./admin-surveys.js";
 
 export interface CampaignBlock {
   block_type: string;
@@ -26,9 +27,37 @@ export interface CampaignRecord {
   name: string;
   startsAt: string;
   endsAt: string;
-  status: "published";
+  priority?: number;
+  status: "draft" | "published";
+  draft?: Record<string, unknown> | null;
   audience: AudienceRule[];
   blocks: CampaignBlock[];
+}
+
+export interface CampaignBanner {
+  productIds: string[];
+  imageUrl: string;
+  alt: string;
+  targetUrl: string;
+}
+
+export interface CampaignSurveyReward {
+  surveyId: string;
+  couponId: string;
+}
+
+function content<T>(campaign: CampaignRecord, type: string): T | undefined {
+  return campaign.blocks.find(block => block.block_type === type)?.payload as T | undefined;
+}
+
+export function httpCampaignUrl(value: unknown): string {
+  if (typeof value !== "string") return "";
+  try {
+    const url = new URL(value);
+    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password ? url.href : "";
+  } catch {
+    return "";
+  }
 }
 
 const PURCHASED_KEYS = new Set([
@@ -81,7 +110,9 @@ function present(campaign: CampaignRecord): CampaignRecord {
     name: campaign.name,
     startsAt: campaign.startsAt,
     endsAt: campaign.endsAt,
+    priority: campaign.priority ?? 3,
     status: campaign.status,
+    ...(campaign.draft ? { draft: structuredClone(campaign.draft) } : {}),
     audience: copyAudience(campaign.audience),
     blocks: copyBlocks(campaign.blocks),
   };
@@ -154,6 +185,21 @@ function parseBlocks(workspace: Workspace, channel: Channel, value: unknown): Ca
     const payload = "payload" in block ? (block as { payload: unknown }).payload : null;
     return { block_type: blockType.trim(), payload };
   });
+  if (blocks.some(block => block.block_type === "banner" || block.block_type === "survey_coupon_reward")) {
+    const banner = blocks.find(block => block.block_type === "banner")?.payload as CampaignBanner | undefined;
+    const reward = blocks.find(block => block.block_type === "survey_coupon_reward")?.payload as CampaignSurveyReward | undefined;
+    if (blocks.length !== (reward ? 2 : 1) || !banner || !Array.isArray(banner.productIds) ||
+      new Set(banner.productIds).size !== banner.productIds.length ||
+      !banner.productIds.every(id => workspace.products.some(product => product.channel === channel && product.id === id)) ||
+      !httpCampaignUrl(banner.imageUrl) || !httpCampaignUrl(banner.targetUrl) || typeof banner.alt !== "string" || !banner.alt.trim()) {
+      throw new Error("Campaign needs one Banner image and one link");
+    }
+    if (reward && (!surveyAdminView(workspace, channel).surveys.some(survey => survey.id === reward.surveyId) ||
+      !workspace.coupons.some(coupon => coupon.id === reward.couponId && coupon.channel === channel && coupon.enabled))) {
+      throw new Error("Choose both a survey and an available coupon");
+    }
+    return copyBlocks(blocks);
+  }
   for (const required of REQUIRED_BLOCKS) {
     if (!blocks.some((block) => block.block_type === required)) {
       throw new Error("Campaign needs a hero, recommended products, and an offer");
@@ -223,16 +269,24 @@ export function saveCampaign(workspace: Workspace, channel: Channel, input: obje
   const startsAt = requireTime(body.startsAt, "start");
   const endsAt = requireTime(body.endsAt, "end");
   if (Date.parse(endsAt) < Date.parse(startsAt)) throw new Error("Campaign end is before the start");
+  const priority = body.priority ?? 3;
+  if (typeof priority !== "number" || !Number.isInteger(priority) || priority < 1 || priority > 99) throw new Error("Priority must be between 1 and 99");
   const audience = parseAudience(workspace, channel, body.audience);
   const blocks = parseBlocks(workspace, channel, body.blocks);
   const rows = campaignsOf(workspace);
   const requestedId = typeof body.id === "string" ? body.id : "";
+  const reward = blocks.find(block => block.block_type === "survey_coupon_reward")?.payload as CampaignSurveyReward | undefined;
+  const conflict = reward && rows.find(row => row.id !== requestedId && row.channel === channel && row.status === "published" &&
+    row.startsAt <= endsAt && row.endsAt >= startsAt && content<CampaignSurveyReward>(row, "survey_coupon_reward")?.surveyId === reward.surveyId);
+  if (conflict) throw new Error(`This survey is already linked to ${conflict.name} during this window`);
   if (requestedId) {
     const existing = rows.find((item) => item.id === requestedId);
     if (!existing || existing.channel !== channel) throw new Error("Campaign is not on this channel");
     existing.name = body.name.trim();
     existing.startsAt = startsAt;
     existing.endsAt = endsAt;
+    existing.priority = priority;
+    existing.draft = null;
     existing.audience = audience;
     existing.blocks = blocks;
     existing.status = "published";
@@ -244,6 +298,7 @@ export function saveCampaign(workspace: Workspace, channel: Channel, input: obje
     name: body.name.trim(),
     startsAt,
     endsAt,
+    priority,
     status: "published",
     audience,
     blocks,
@@ -282,6 +337,29 @@ function inWindow(campaign: CampaignRecord, at: Date): boolean {
   const time = at.getTime();
   if (Number.isNaN(time)) return false;
   return time >= Date.parse(campaign.startsAt) && time <= Date.parse(campaign.endsAt);
+}
+
+export function matchingCampaignsForCard(workspace: Workspace, sn: string, at: Date) {
+  const box = boxForSn(workspace, sn);
+  return campaignsOf(workspace).filter(campaign => campaign.status === "published" && inWindow(campaign, at) && matches(workspace, campaign, sn, box?.id ?? null));
+}
+
+export function campaignBannersForCard(workspace: Workspace, sn: string, at: Date) {
+  return matchingCampaignsForCard(workspace, sn, at).flatMap(campaign => {
+    const banner = content<CampaignBanner>(campaign, "banner");
+    return banner ? [{ ...banner, campaignId: campaign.id, priority: campaign.priority ?? 3 }] : [];
+  }).sort((a, b) => a.priority - b.priority || a.campaignId.localeCompare(b.campaignId)).slice(0, 5);
+}
+
+export function campaignSurveyReward(campaign: CampaignRecord) {
+  return content<CampaignSurveyReward>(campaign, "survey_coupon_reward");
+}
+
+export function campaignSurveyForCard(workspace: Workspace, sn: string, at: Date) {
+  return matchingCampaignsForCard(workspace, sn, at).flatMap(campaign => {
+    const reward = campaignSurveyReward(campaign);
+    return reward && campaignSurveyAvailable(workspace, reward.surveyId, sn, at) ? [{ ...reward, campaignId: campaign.id }] : [];
+  });
 }
 
 export function openCampaignCard(workspace: Workspace, sn: string, at: Date) {

@@ -6,6 +6,8 @@ const { serveProteinSeries } = await import('./protein-series.mjs');
 const { handleAuthLogin } = await import('../../../src/api/auth/handlers.ts');
 const { primeSessionVerification } = await import('../../../src/lib/auth/getCurrentCustomer.ts');
 const { serveStatic } = await import('../../../src/api/serve-static.ts');
+const { errorJson, json, readJsonBody } = await import('../../../src/api/http.ts');
+const { generateBannerArtwork } = await import('../../../src/services/campaign-banner.service.ts');
 import { readFile } from 'node:fs/promises';
 
 const assets = new Map([
@@ -22,17 +24,32 @@ const assets = new Map([
   ['operations.js','text/javascript'],['operations.css','text/css'],['segments.js','text/javascript']
 ]);
 const port = Number(process.argv[2] || 4178);
+const localOrigins = ['http://localhost:'+port, 'http://127.0.0.1:'+port];
 const server = http.createServer(async (request,response) => {
   const url = new URL(request.url || '/', 'http://localhost');
   const {pathname} = url;
   if (pathname === '/api/auth/login' && request.method === 'POST') {
-    const localOrigins = ['http://localhost:'+port, 'http://127.0.0.1:'+port];
     if (!localOrigins.includes(request.headers.origin)) {
       response.writeHead(403).end();
       return;
     }
     response.setHeader('Cache-Control','private, no-store');
     await handleAuthLogin(request,response);
+    return;
+  }
+  if (pathname === '/api/preview/campaigns/banner' && request.method === 'POST') {
+    if (!localOrigins.includes(request.headers.origin)) {
+      response.writeHead(403).end();
+      return;
+    }
+    response.setHeader('Cache-Control','private, no-store');
+    try {
+      const {prompt}=await readJsonBody(request,8192);
+      const image=await generateBannerArtwork(prompt,640);
+      json(response,200,{imageUrl:'data:image/png;base64,'+image.toString('base64')});
+    } catch(error) {
+      errorJson(response,400,error instanceof Error?error.message:'Could not generate the Banner.');
+    }
     return;
   }
   if (request.method !== 'GET' && request.method !== 'HEAD') {

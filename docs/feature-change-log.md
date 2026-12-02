@@ -453,3 +453,79 @@
 - 实现：`insights.js` 从共用追踪面板删除按钮及容器。`settings-parity.check.cjs` 核对桌面和手机的两种导航方式，并验证两条 Shopify 配置链接及旧书签。
 - 浏览器验收：4178 的 Chromium 新上下文中，桌面 1280×900、手机 390×844 均验证按钮已删除且只读样例值 `utm_source=hommio` 可见。直达／从 Integrations 点击到绘制分别为 91／47 毫秒、86／36 毫秒。已检查商家授权与消费者登录配置入口地址，旧 Tracking 书签保留查询参数，浏览器后退可返回。Amazon 面板也复验了只读归因标签、无按钮和原工作区入口。真实商户数据待验。
 - 命令：`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node docs/design/brand-hub-v1.1/settings-parity.check.cjs --browser`、`node docs/design/brand-hub-v1.1/settings-parity.check.cjs`、两份脚本的 `node --check` 及 `git diff --check` 均通过。
+
+## 2026-12-02 · D05 Campaign Experience 的 Banner 文案
+
+- 需求与规格：按 4178 的 CMP-013 产品推荐标题批注，将 Campaign Experience 中的 Product Recommendation 显示为 Banner。复用 D05/D06 的多商品覆盖，已登记开发清单和本版范围。此轮验收以活动名及已有商品名为可见字段。
+- 红灯：本地 4178 Chromium 由活动列表进入 Morning ritual，再切到 Experience。1161px、390px 两个新增断言均因 Banner 标题数量为 0 失败。
+- 实现：magnets.js 在 Campaign 的商品覆盖行使用 Banner 作标题，沿用 product 键、原商品选择器和批次标题。magnets-parity.check.cjs 核对活动的显示名、草稿及既有多商品流程。
+- 浏览器验收：Chromium 4178 的 Morning ritual 样例。1161×930 活动名直达 95 ms、从列表点击 45 ms，Experience 点击至 Daybreak blend 绘制 33 ms。390×930 分别为 87、46、32 ms。两种宽度确认 Banner、原覆盖勾选和原选商品。DTC 多商品、审核预览和发布，以及 Amazon 商品与优惠选择用例也通过。真实目录留待对应环境验收。
+- 命令：`BRAND_HUB_PREVIEW_URL=http://127.0.0.1:4178 node --test --test-name-pattern='campaign Experience shows Banner|campaign saves exact minute|Amazon campaign phones' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 4/4。`npm test -- --run tests/dashboard/admin-campaigns.test.ts` 11/11。`npm run typecheck`、Node 语法检查和 `git diff --check` 通过。
+- Analytics 筛选验收：4178 DTC、Amazon 样例及手机宽度操作通过。逐箱核对近 7 天的活跃家庭数之和等于全部批次；核对单日首尾包含、无活动、失效批次、自定义起止颠倒、渠道级收入、指标库变更后继续沿用筛选，以及刷新、重置、浏览器后退。
+- Analytics 首屏：1161px Chromium 本月 Active Household，DTC 262 直达／侧栏 189／59ms，Amazon 243 为 86／43ms。直接打开 DTC 指定 BATCH-1048-01 近 7 天到 37 户绘制为 86ms。390px 完成 Amazon 批次筛选，无整页横向溢出。当前为非空样例，真实品牌数据待验。
+- 命令：`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/analyse-restore.check.cjs` 6/6。settings-parity.check.cjs、insights.check.cjs、`npm run typecheck`、JS 语法和 `git diff --check` 通过。
+
+## 2026-12-02 · Campaign 的 Banner 排序与问卷发券
+
+- 规格确认：用户确认同一持卡人命中的生效 Campaign 按活动优先级排入 5 个 Banner 位置，以及持卡人完成指定问卷后自动发券、与兑换分开。开发清单和本版范围已记录 Banner 与问卷发券两组配置，取代 D05 六项均可单独覆盖的活动设计。单活动配置一张图和一个跳转链接，问卷与券成组选择。本轮只记录业务规则，展示与用户旅程待讨论。
+- 开发方案：梳理 4178 编辑器、正式 Campaign API、消费端轮播、开发态预览桥接、问卷提交与既有券码池。实施提案写入 docs/plans/2026-12-02-campaign-banner-survey-coupon.md，开发清单和本版范围已链接。方案保留已确认规则，注明同优先级、同问卷多活动及跨次发放口径待确认。
+
+## 2026-12-02 · Campaign Banner 与问卷自动发券实施
+
+- 需求与规格：用户确认按开发方案开发，开发清单登记可开发。先验证 4178 草稿、实时预览与发布校验，再接正式 Campaign、消费者显示、问卷单次提交和既有券码池。已核对 D05、D21、D22 与最新发券规则。
+- 红灯：4178 Chromium 专项进入 Experience 后找不到 Survey reward。旧编辑器仍展示独立覆盖项，无法完成问卷与券的成组配置。
+- 4178：Campaign 编辑器已接入商品合图、单链接及问卷券绑定，发布校验覆盖成组填写和同问卷排期冲突。专项浏览器用例已从红转绿，实际保存草稿并重开核对。已有批次编辑使用原入口。
+- 正式后台红灯：新增前五 Banner 和重叠问卷用例，旧服务拒绝只有 Banner 的内容。领域用例已通过，正式持久化、消费者接口和发券联调继续实施。
+
+## 2026-12-02 · Campaign Banner 支持上传与 AI 生成
+
+- 需求与规格：按 Campaign Experience 图片批注更新开发清单和本版范围。取代「Campaign Banner 与问卷自动发券实施」中的商品自动合图编辑流程。运营可上传成图或从描述生成，预览区展示当前选定的一张图。已有图和单链接继续使用。
+- 失败测试：在 4178 的 Amazon Campaign 进入 Experience，新增专项用例等待 Upload Banner image 时失败，旧区域只有选商品入口。
+- 实现：4178 图片区新增 Upload image 和 Generate with AI，上传和 AI 结果复用同一张预览图。正式 Campaign 编辑器与图片接口复用既有资产表和归属校验，支持有图、无目录商品的发布。预览服务已重启以加载本地 AI 路由。
+- 实际操作：4178 Amazon 样例上传、保存并刷新，确认图片恢复；用受控 AI 返回替换，模拟失败后仍保留新图和原链接。发布后 Banner 图直达 57 ms、活动清单点击 30 ms。原 DTC 商品图在桌面和手机切到 Experience 后各 32 ms 可见。真实品牌数据、正式后台存储操作及真实 AI 提供方待验，本机未配置 `OPENAI_API_KEY`。
+- 验证：`node --test --test-name-pattern='Campaign Banner can upload a finished image|campaign Experience shows the saved legacy Banner' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 通过 3 项。`npm run typecheck` 和 `npm test -- --run tests/dashboard/admin-campaigns.test.ts -t 'orders the first five eligible Banners'` 通过。
+
+## 2026-12-02 · Campaign Audience 条件来源
+
+- 需求与规格：按用户确认，4178 Campaign Audience 移除原独立来源状态卡片，运营从 Attribute 旁核对当前条件的来源。保留右侧受众估算与既有属性可选范围。已登记开发清单和本版范围。
+- 失败测试：4178 Chromium 从 Amazon 已保存活动进入 Audience，独立来源卡片仍出现，专项断言预期 0 张，实际 1 张。
+- 实现与实际操作：`magnets.js` 从现有属性定义读取来源，在 Attribute 旁显示。4178 Chromium 实际打开 Amazon 活动，确认显示 Hommio behavioral data 与受众估算。切到 DTC 的 Klaviyo 样例属性后，来源随选项更新。
+- 验证：`node --test --test-name-pattern='Campaign Audience shows the selected attribute source' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 1 项通过。1161px 下 Amazon 已保存条件直达 177 ms、列表点击 79 ms，切到 Audience 后来源与匹配户数 64 ms。数据为 4178 非空样例。相关文件 `git diff --check` 通过。
+
+## 2026-12-02 · Campaigns 列表显示 Banner 顺位
+
+- 规格：按用户圈选的 Priority 表头更新开发清单与本版范围，沿用已确定的 Banner 相对顺序和已保存的数值。
+
+## 2026-12-02 · Campaign Banner 两步向导
+
+- 需求与规格：按 4178 图片区批注，已登记可开发。取代「Campaign Banner 支持上传与 AI 生成」中的左右栏布局，将 Banner 标题和图片放在同一列，先配图片再配链接。沿用图片预览、草稿与发布校验。
+- 失败测试：4178 Chromium 进入 Experience 后找不到 Banner steps 导航和第 1 步，证明旧布局没有顺序配置。
+- 实现与实际操作：`magnets.js` 和 `magnets.css` 把标题、步骤导航和图片预览对齐在同列。实际选择图片后进入链接步骤，返回时查看已附链接的图片，保存重开后两步的内容及所选券均能恢复。手机专项走通图片、链接及问卷券配置。AI 替换使用受控响应。
+- 验证：`node --test --test-name-pattern='Campaign Banner wizard walks through image and link|Campaign Banner can upload a finished image|Amazon campaign phones can choose a Banner image' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 3 项通过，相关文件 `git diff --check` 通过。4178 Amazon 桌面样例的已保存活动名称直达 57 ms、列表点击 31 ms，Banner 图和链接切换各 32 ms。验证使用 4178 样例。
+
+## 2026-12-02 · Banner 图片步骤移除重复顺序列表
+
+- 需求与规格：按图片区列表行批注登记开发清单及本版范围，删除「Campaign Banner 两步向导」第 1 步底部重复列出的活动名称与优先级，继续显示对应图片的顺位提示。
+- 失败测试：4178 Amazon 样例的 Banner 图片步骤包含 2 个活动顺序列表项，专项预期为 0。
+- 实现与验证：`magnets.js` 移除列表渲染，`magnets.css` 移除对应样式。4178 Chromium 从活动列表进入样例草稿，确认图片步骤仍显示顺位提示，重复行已移除，并走通链接步骤。`node --test --test-name-pattern='Campaign Banner wizard walks through image and link' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 1 项通过，相关文件 `git diff --check` 通过。1161px 下活动名直达 58 ms、列表点击 32 ms，图片和保存链接切换各 32 ms。
+
+## 2026-12-02 · Campaign Review 内嵌消费者预览
+
+- 需求与规格：按 Review & Publish 的两处批注登记可开发。取代原 Review 的 Experience summary、固定 Validation 清单与独立预览入口，直接嵌入可操作的预览。保留基本信息、受众摘要及点击发布时的现有检查。
+- 失败测试：4178 Chromium 打开已保存 Amazon 活动，Review 仍出现一张 Validation 卡片，新增断言预期 0 张。
+- 实现：`magnets.js` 将 Basic information、Audience summary 和预览放到同一页，`consumer-preview.js` 复用 9:16 消费者 iframe 的内嵌模式。`magnets.css` 更新同列布局并移除旧清单样式。图片、链接和奖励仍随活动草稿读取。
+- 实际操作：4178 Amazon 样例从已保存活动和草稿进入 Review，同页切换样例卡，在 5173 的消费者画面内操作两张 Banner 的轮播。缺少链接时点击 Publish campaign 会给出缺项；手机完成样例券配对后能打开发布确认。1161px 下已保存匹配条件直达 191 ms、列表点击 138 ms，受众人数在切到 Review 后 51 ms 可见。验证数据为 4178 样例。
+- 验证：`CAMPAIGN_LIVE_PREVIEW=1 node --test --test-name-pattern='Campaign Review embeds an interactive consumer preview' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 通过 1 项。相同设置下运行 `campaign saves exact minute|Campaign Banner wizard walks|Campaign Banner can upload|scheduled campaigns can choose|equal-priority household campaigns|Amazon campaign phones` 通过 6 项。相关文件 `git diff --check` 通过。
+
+## 2026-12-02 · Campaign 与 Brand identity 共用消费者预览地址
+
+- 需求与规格：按 Campaign 内嵌消费者画面批注登记。取代活动预览单独选用环回地址的做法，直接复用 Brand identity Live preview 已使用的消费者首页。当前开发机已确认该首页可读。
+- 失败测试：4178 Amazon 浏览器测试对比两个画面的实际地址，Campaign 为 `http://127.0.0.1:5173/`，Brand identity 为 `http://192.168.8.192:5173/`。
+- 实现与验证：`consumer-preview.js` 让内嵌画面、Open consumer app 与重连使用同一消费者首页。4178 桌面 Amazon 样例核对两个地址一致，在 Campaign 看到样例 Banner，并从预览内切换到 Community。已保存匹配条件直达 139 ms、列表点击 99 ms。`node --test --test-name-pattern='Campaign and Brand identity Live Preview use the same consumer link' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 1 项通过。
+
+## 2026-12-02 · Campaign 预览保留完整 For You 首页
+
+- 需求与规格：用户反馈画面没有变化。实际检查 Amazon `CMP-013` 与 Brand identity，确认两处地址相同；前者收到活动 Banner 后移除了商品主图、购买按钮、优惠券和推荐。登记在现有消费者首页中预览活动 Banner，补充上一条仅核对入口的验收。
+- 失败测试：Brand identity 的 Use Coupons 可见；同一地址的 Campaign 画面加载 Banner 后，浏览器找不到 More Mosh。
+- 实现与实际操作：消费者项目的 `CampaignDelivery.tsx`、`Recommendation.tsx`、`mosh.css` 和入口将开发预览 Banner 嵌到正常 For You 首页。直接在用户当前的 4178 Amazon `CMP-013` 确认 La Mesa single origin 与 MOSH 商品主图、Buy it now、Use Coupons 和 More Mosh 同时显示。
+- 验证：`node --test --test-name-pattern='Campaign and Brand identity Live Preview use the same consumer link' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 通过 1 项，用户页面的样例内容另行实际确认。1161px 下样例活动匹配条件直达 120 ms、列表点击 97 ms。消费者项目 `npm run build` 通过。

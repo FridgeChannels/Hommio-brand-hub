@@ -135,7 +135,7 @@ Batches 首次解析品牌时，从已验证用户对应的 `customer` 嵌入订
 | 功能 | 读 | 写 |
 | --- | --- | --- |
 | 订单、箱子 | `order`、`order_item`、`fc_order_fulfillment`、`hommio_order_channel`、`hommio_order_design`、`hommio_box`、`hommio_card`、`hommio_brand_setting` | 默认箱规写入 `hommio_brand_setting`。改一只箱子写入 `hommio_box.capacity`。加箱子写入 `hommio_box`，订单号必须是已有的 `order.id`。购买数量不能改 |
-| Campaign | `hommio_campaign`、`hommio_audience_rule`、`hommio_content_block`，圈人名单读 `hommio_dimension_def`，优惠读 `hommio_coupon` | 保存时写活动、圈人和三块内容。发布后重写该渠道的 `hommio_quikr_document`。不写 `magnet_brand_param` |
+| Campaign | `hommio_campaign`、`hommio_audience_rule`、`hommio_content_block`，圈人名单读 `hommio_dimension_def`，商品、问卷和券来自当前渠道目录 | 草稿保存在 `draft_payload`。发布原子更新活动、圈人、Banner 和可选问卷奖励，再刷新该渠道的 `hommio_quikr_document`。生成图记录在 `hommio_campaign_banner_asset` |
 | 问卷 | `hommio_survey`、`hommio_survey_question`、`hommio_survey_response`、`hommio_audience_rule` | 保存写 `repeat_days`、`points`、`max_points` 和题目 `options`。交卷用同一个 `submission_id` 写入各题。`repeat_days` 为 0 时一张卡只交一次 |
 | Actions | `hommio_action_def`、`hommio_brand_action`、`hommio_action_tier_reward` | 开关、每人分值、最多分值和会员档写入这两张配置表。Toki 是否接上看 `hommio_integration` |
 | Community | `hommio_community_setting`、`hommio_community_post`、`hommio_product` | 开关、同步、模式、渠道和标签写入 `hommio_community_setting`。帖子只读。邮件不入库 |
@@ -343,7 +343,7 @@ Toki 的连接状态。只存凭证引用，不存明文。表上仍允许 `rech
 
 ## Campaign
 
-活动内容不写进 `magnet_brand_param`。
+活动使用下面的独立表。`20261202211000_hommio_campaign_delivery.sql` 定义 Banner、自动发券和发布校验。上线时需要先应用该迁移。
 
 ### hommio_campaign
 
@@ -356,6 +356,8 @@ Toki 的连接状态。只存凭证引用，不存明文。表上仍允许 `rech
 | starts_at | timestamptz | 是 | - | 开始。区间外的卡看默认内容 |
 | ends_at | timestamptz | 是 | - | 结束 |
 | status | text | 是 | `draft` | `draft` 或 `published`。只有已发布的活动进入 Quikr 和卡面 |
+| priority | integer | 是 | 3 | 正整数。数字较小的活动优先展示，优先级相同时按开始时间和活动 ID 排序 |
+| draft_payload | jsonb | 否 | - | 编辑器保存的工作副本。更新工作副本时保留线上活动及受众。发布成功后清空 |
 
 ### hommio_audience_rule
 
@@ -377,7 +379,7 @@ Campaign 和问卷共用。`owner_type` 决定 `owner_id` 指向哪张表。迁�
 
 ### hommio_content_block
 
-活动或默认内容的一块。`block_type` 是文本，加新类型不改表。现在用 `hero`、`recommended_products`、`offer`。
+活动或默认内容的一块。新版 Campaign 发布一条 `banner`，可再发布一条 `survey_coupon_reward`。早期的 `hero`、`recommended_products`、`offer` 仍可读取。
 
 | 字段 | 类型 | 必填 | 默认 | 用法 |
 | --- | --- | --- | --- | --- |
@@ -389,7 +391,13 @@ Campaign 和问卷共用。`owner_type` 决定 `owner_id` 指向哪张表。迁�
 | payload | jsonb | 是 | - | 块的内容 |
 | sort | integer | 是 | 0 | 同一主人下的顺序 |
 
-`offer` 的 payload 是 `{ "kind": "coupon" }` 或 `{ "kind": "store_promotion" }`。`recommended_products` 指向商品。Coupons 页的券见下方「优惠券」，不写进这个 payload。
+- `banner.payload` 保存 `productIds`、`imageUrl`、`alt` 和 `targetUrl`。消费者只取匹配卡、渠道和时段的前五条。正式链接由服务端附上现有渠道归因。
+- `survey_coupon_reward.payload` 保存一对 `surveyId`、`couponId`。`hommio_save_campaign` 串行校验同一品牌、同一渠道内的已发布排期。任意时段重叠时，同一份问卷只能发布一个绑定。
+- 早期 `offer.payload.kind` 为 `coupon` 或 `store_promotion`。早期活动补齐 Banner 后可进入新版轮播。
+
+### hommio_campaign_banner_asset
+
+上传和生成的图按 `customer_id`、`channel`、`image_url` 登记，保存 `product_ids` 和 `alt`。上传与 AI 图的 `product_ids` 为空数组，原商品合图保留登记的商品顺序。发布只接受当前品牌与渠道已登记的图片。图片文件存入既有对象存储。记录启用 RLS，由服务端访问。
 
 ### hommio_store_promotion
 
@@ -537,7 +545,7 @@ Amazon 券上的 ASIN。一张券可以有多个。Shopify 和 Toki 不写。
 
 ### hommio_survey_response
 
-品牌页面按当前周期汇总人数，不按 SN 打开答卷。同一张卡过了 `repeat_days` 可以再交，所以同一题会有多行。一次提交用同一个 `submission_id` 把各题答卷收在一起。旧行可以没有这个编号。
+品牌页面按当前周期汇总人数。普通问卷沿用 `repeat_days`。Campaign 奖励问卷按 SN 和 Survey ID 只交一次，既有正式答卷也计入。一次提交用同一个 `submission_id` 把各题答卷收在一起。旧行可以没有这个编号。
 
 | 字段 | 类型 | 必填 | 默认 | 用法 |
 | --- | --- | --- | --- | --- |
@@ -548,6 +556,12 @@ Amazon 券上的 ASIN。一张券可以有多个。Shopify 和 Toki 不写。
 | answer | text | 是 | - | 选中的答案文本 |
 | created_at | timestamptz | 是 | now() | 提交时间 |
 | submission_id | uuid | 否 | - | 同一次交卷的各题共用。新交卷必写。旧行可以空 |
+
+### hommio_campaign_survey_completion
+
+主键是 `customer_id`、`channel`、`sn`、`survey_id`。`campaign_id`、`coupon_id`、`fc_user_id` 固定为首次提交的活动、券和已验证身份。唯一的 `submission_id` 关联答卷，`submitted_at` 留下首次提交时间。`issue_state` 为 `pending`、`issued` 或 `failed`。发券成功后 `assignment_id` 指向 `fc_coupon_assignment`。
+
+`hommio_submit_campaign_survey` 在同一事务记录答卷和待发奖励，复用共享或独享码的发券函数。库存不足保留已提交答卷，重试继续发这笔奖励。旧答卷写入入口受触发器约束，以免绕过已开始的绑定或正式提交记录。这条路径只写答卷、发放记录和现有券码分配。积分与兑换仍走各自流程。表启用 RLS，由服务端访问。
 
 ## 购物清单
 

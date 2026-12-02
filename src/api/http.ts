@@ -1,9 +1,15 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-export async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
+export async function readJsonBody<T>(req: IncomingMessage, maxBytes = Infinity): Promise<T> {
   const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    chunks.push(chunk as Buffer);
+  let size = 0;
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > maxBytes) {
+      req.resume();
+      throw new Error("Request is too large.");
+    }
+    chunks.push(chunk);
   }
   const raw = Buffer.concat(chunks).toString("utf8");
   if (!raw) return {} as T;

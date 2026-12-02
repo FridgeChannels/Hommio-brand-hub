@@ -25,6 +25,7 @@ interface CouponJoin {
   schedule: string | null;
   enabled: boolean | null;
   claim_limit: number | null;
+  campaign_id: string | null;
   hommio_coupon_asin: { asin: string }[] | null;
   hommio_coupon_unlock: UnlockJoin[] | null;
 }
@@ -91,7 +92,7 @@ export async function ensureCouponSeed(customerId: number): Promise<void> {
 export async function listCouponCatalog(customerId: number): Promise<CouponCatalogRow[]> {
   const { data, error } = await getSupabase()
     .from("hommio_coupon")
-    .select("id, channel, source, external_id, title, status, starts_at, ends_at, schedule, enabled, claim_limit, hommio_coupon_asin(asin), hommio_coupon_unlock(condition_key, audience, points, writable)")
+    .select("id, channel, source, external_id, title, status, starts_at, ends_at, schedule, enabled, claim_limit, campaign_id, hommio_coupon_asin(asin), hommio_coupon_unlock(condition_key, audience, points, writable)")
     .eq("customer_id", customerId)
     .order("external_id");
   if (error) throw error;
@@ -100,6 +101,7 @@ export async function listCouponCatalog(customerId: number): Promise<CouponCatal
     channel: row.channel,
     source: row.source,
     externalId: row.external_id,
+    campaignId: row.campaign_id,
     title: row.title,
     status: row.status,
     startsAt: row.starts_at,

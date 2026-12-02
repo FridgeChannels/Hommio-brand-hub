@@ -361,6 +361,12 @@ function cardMatches(workspace: Workspace, survey: StoredSurvey, sn: string): bo
   );
 }
 
+export function campaignSurveyAvailable(workspace: Workspace, surveyId: string, sn: string, at: Date) {
+  const survey = surveysOf(workspace).find(row => row.id === surveyId);
+  return Boolean(survey && inWindow(survey, at) && cardMatches(workspace, survey, sn) &&
+    !responsesOf(workspace).some(row => row.surveyId === surveyId && row.sn === sn));
+}
+
 export function submitSurveyCard(
   workspace: Workspace,
   input: { surveyId: string; sn: string; answers: { questionId: string; option: string }[] },

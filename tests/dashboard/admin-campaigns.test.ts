@@ -4,8 +4,11 @@ import {
   audienceOptions,
   listCampaigns,
   openCampaignCard,
+  campaignBannersForCard,
+  campaignSurveyForCard,
   saveCampaign,
 } from "../../src/brand-console/admin-campaigns.js";
+import { saveSurvey, submitSurveyCard } from "../../src/brand-console/admin-surveys.js";
 import { createWorkspace, importKlaviyoEvent } from "../../src/brand-console/workflows.js";
 import { addBox, addDimension, connectToki } from "../../src/hommio/brand-console.js";
 import type { Workspace } from "../../src/brand-console/workflows.js";
@@ -68,6 +71,27 @@ function draft(
 }
 
 describe("Admin Campaigns", () => {
+  it("orders the first five eligible Banners and rejects overlapping survey rewards", () => {
+    const workspace = createWorkspace();
+    const { boxA } = withBoxB(workspace);
+    const product = workspace.products.find(item => item.channel === "dtc")!;
+    const survey = saveSurvey(workspace, "dtc", { title: "Tasting", startsAt: STARTS, endsAt: ENDS,
+      audience: [{ kind: "batch", boxId: boxA.id }], questions: [{ prompt: "Loved it?", required: true, options: ["Yes", "No"] }] });
+    const make = (priority: number, reward = false) => ({ name: `Tasting ${priority}`, startsAt: STARTS, endsAt: ENDS, priority,
+      audience: [{ kind: "batch", boxId: boxA.id }], blocks: [
+        { block_type: "banner", payload: { productIds: priority % 2 === 0 ? [product.id] : [], imageUrl: "https://example.com/banner.png", alt: "Banner", targetUrl: "https://example.com/product" } },
+        ...(reward ? [{ block_type: "survey_coupon_reward", payload: { surveyId: survey.id, couponId: "c-dtc" } }] : []),
+      ] });
+    for (const priority of [6, 3, 1, 5, 4, 2]) saveCampaign(workspace, "dtc", make(priority, priority === 1));
+    expect(campaignBannersForCard(workspace, "SN-A1", DURING).map(banner => banner.priority)).toEqual([1, 2, 3, 4, 5]);
+    expect(campaignBannersForCard(workspace, "SN-A1", DURING)[0].productIds).toEqual([]);
+    expect(campaignBannersForCard(workspace, "SN-B1", DURING)).toEqual([]);
+    expect(campaignBannersForCard(workspace, "SN-A1", AFTER)).toEqual([]);
+    expect(() => saveCampaign(workspace, "dtc", make(7, true))).toThrow(/survey.*linked/i);
+    expect(campaignSurveyForCard(workspace, "SN-A1", DURING)).toEqual([{ campaignId: "camp-3", surveyId: survey.id, couponId: "c-dtc" }]);
+    submitSurveyCard(workspace, { surveyId: survey.id, sn: "SN-A1", answers: [{ questionId: survey.questions[0].id, option: "Yes" }] }, DURING);
+    expect(campaignSurveyForCard(workspace, "SN-A1", DURING)).toEqual([]);
+  });
   it("hits campaign content for a box A serial during the window, and default content for box B", () => {
     const workspace = createWorkspace();
     const { boxA } = withBoxB(workspace);
@@ -303,9 +327,8 @@ describe("Admin Campaigns pages", () => {
     expect(campaignsPage).toContain("data-campaign-id");
     expect(campaignsPage).toContain("data-block-type");
     expect(campaignsPage).toContain("data-offer-kind");
-    expect(editorPage).toContain('data-block-type="hero"');
-    expect(editorPage).toContain('data-block-type="recommended_products"');
-    expect(editorPage).toContain('data-block-type="offer"');
+    expect(editorPage).toContain('data-block-type="banner"');
+    expect(editorPage).toContain('data-block-type="survey_coupon_reward"');
     expect(editorPage).toContain("data-audience-batch");
     expect(editorPage).toContain("data-audience-dimension");
     expect(editorPage).not.toContain("Purchased modules");

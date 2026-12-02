@@ -422,6 +422,7 @@ export interface CouponCatalogRow {
   channel: string;
   source: string;
   externalId: string;
+  campaignId?: string | null;
   title: string;
   status: string | null;
   startsAt: string | null;

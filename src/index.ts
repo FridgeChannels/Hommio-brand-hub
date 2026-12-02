@@ -78,6 +78,7 @@ import {
 } from "./api/auth/handlers.js";
 import { handleHommioApi } from "./api/hommio.js";
 import { handleBrandConsoleApi } from "./api/brand-console.js";
+import { handleConsumerCampaigns } from "./api/consumer-campaigns.js";
 import { handleAdminInsertsApi } from "./api/admin-inserts.js";
 import { handleAdminTrackingApi } from "./api/admin-tracking.js";
 import { handleAdminRecipesApi } from "./api/admin-recipes.js";
@@ -337,6 +338,8 @@ const server = createServer(async (req, res) => {
     await handleConsumerMe(req, res);
     return;
   }
+
+  if (await handleConsumerCampaigns(req, res, pathname)) return;
 
   if (req.method === "POST" && pathname === "/api/internal/reorder/batches") {
     await handleCreateReorderBatchFromOps(req, res);

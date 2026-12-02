@@ -203,7 +203,7 @@ export async function loadProducts(workspace: Workspace, customerId: number): Pr
   workspace.products = rows.length ? rows : await readProducts(customerId);
 }
 
-async function readProducts(customerId: number): Promise<WorkspaceProduct[]> {
+export async function readProducts(customerId: number): Promise<WorkspaceProduct[]> {
   const { data, error } = await getSupabase()
     .from("hommio_product")
     .select("external_id, channel, title, tags, url, handle, product_type, vendor, status, image_url, price, asin, brand, product_types, classifications")
@@ -293,12 +293,14 @@ export async function loadTracking(workspace: Workspace, customerId: number): Pr
   }
 }
 
-export async function loadCampaigns(workspace: Workspace, customerId: number): Promise<void> {
+export async function loadCampaigns(workspace: Workspace, customerId: number, delivery?: { channel: Channel; at: string }): Promise<void> {
   const supabase = getSupabase();
-  const { data, error } = await supabase
+  let query = supabase
     .from("hommio_campaign")
-    .select("id, channel, name, starts_at, ends_at, status")
+    .select("id, channel, name, starts_at, ends_at, status, priority, draft_payload")
     .eq("customer_id", customerId);
+  if (delivery) query = query.eq("channel", delivery.channel).eq("status", "published").lte("starts_at", delivery.at).gte("ends_at", delivery.at);
+  const { data, error } = await query;
   fail(error);
   const ids = (data ?? []).map((row) => String(row.id));
   const [audience, blocks] = await Promise.all([
@@ -309,14 +311,16 @@ export async function loadCampaigns(workspace: Workspace, customerId: number): P
   fail(blocks.error);
   const records: CampaignRecord[] = (data ?? []).flatMap((row) => {
     if (row.channel !== "dtc" && row.channel !== "amazon") return [];
-    if (row.status !== "published") return [];
+    if (row.status !== "published" && row.status !== "draft") return [];
     return [{
       id: String(row.id),
       channel: row.channel,
       name: String(row.name),
       startsAt: String(row.starts_at),
       endsAt: String(row.ends_at),
-      status: "published" as const,
+      priority: Number(row.priority),
+      status: row.status,
+      draft: row.draft_payload,
       audience: (audience.data ?? []).flatMap((rule) => audienceFrom(rule, String(row.id))),
       blocks: (blocks.data ?? [])
         .filter((block) => String(block.owner_id) === String(row.id))
@@ -327,14 +331,25 @@ export async function loadCampaigns(workspace: Workspace, customerId: number): P
   replacePublishedCampaigns(workspace, records);
 }
 
-export async function loadSurveys(workspace: Workspace, customerId: number): Promise<void> {
+export async function loadSurveys(workspace: Workspace, customerId: number, scope?: { ids: string[]; sn?: string }): Promise<void> {
   const supabase = getSupabase();
+  if (scope && !scope.ids.length) {
+    replaceStoredSurveys(workspace, []);
+    replaceStoredResponses(workspace, []);
+    return;
+  }
+  let surveyQuery = supabase.from("hommio_survey")
+    .select("id, channel, title, starts_at, ends_at, points, max_points, repeat_days, hommio_survey_question(id,prompt,required,position,options), hommio_survey_response(question_id,sn,answer,created_at,submission_id)")
+    .eq("customer_id", customerId);
+  let audienceQuery = supabase.from("hommio_audience_rule").select("owner_id, kind, box_id, dimension_key, value")
+    .eq("customer_id", customerId).eq("owner_type", "survey");
+  if (scope) {
+    surveyQuery = surveyQuery.in("id", scope.ids);
+    surveyQuery = scope.sn ? surveyQuery.eq("hommio_survey_response.sn", scope.sn) : surveyQuery.limit(0, { referencedTable: "hommio_survey_response" });
+    audienceQuery = audienceQuery.in("owner_id", scope.ids);
+  }
   const [surveys, audience] = await Promise.all([
-    supabase.from("hommio_survey")
-      .select("id, channel, title, starts_at, ends_at, points, max_points, repeat_days, hommio_survey_question(id,prompt,required,position,options), hommio_survey_response(question_id,sn,answer,created_at,submission_id)")
-      .eq("customer_id", customerId),
-    supabase.from("hommio_audience_rule").select("owner_id, kind, box_id, dimension_key, value")
-      .eq("customer_id", customerId).eq("owner_type", "survey"),
+    surveyQuery, audienceQuery,
   ]);
   fail(surveys.error);
   fail(audience.error);

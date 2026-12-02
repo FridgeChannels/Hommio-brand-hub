@@ -15,15 +15,15 @@
 | 解除登录 | GET | `/auth/shopify/customer/unlink?sn=` | 解除这张卡上的 Shopify 顾客 |
 | 当前登录 | GET | `/api/consumer/me` | 未登录是 401。已登录返回 `loggedIn`、`shopifyCustomerId`、`email`、`shopDomain`、`magnetId`。没有会员等级 |
 
-## 明天按这个形状做的接口
+## 消费者接口
 
-这些路径还没有。消费者项目按这个请求和响应对接。本仓库落地时写入后面列出的表，不另造一套字段。
+卡片 Banner 和 Campaign 问卷已在代码中接入。其余小节为待接接口约定。
 
 所有路径里的 `:sn` 是卡号。服务端拒绝不存在的 SN。消费者不传 `customer_id`。
 
 ### 1. 打开卡片
 
-持卡人打开这张卡。活动期内、并且这张卡命中已发布活动时，看到活动的首屏、推荐商品、优惠。否则看到默认内容。
+持卡人打开这张卡时，首页按优先级显示该卡当前命中的已发布 Banner，每个 Campaign 一张图和一个链接，最多五条。`banners` 为空时继续使用原首页内容。
 
 `GET /api/consumer/cards/:sn`
 
@@ -34,20 +34,15 @@
   "sn": "CARD-1",
   "channel": "dtc",
   "boxCode": "BOX-A",
-  "contentSource": "campaign",
-  "blocks": [
-    { "blockType": "hero", "payload": {} },
-    { "blockType": "recommended_products", "payload": {} },
-    { "blockType": "offer", "payload": { "kind": "coupon" } }
+  "banners": [
+    { "campaignId": "…", "priority": 1, "imageUrl": "https://…", "alt": "…", "targetUrl": "https://…" }
   ]
 }
 ```
 
-`contentSource` 是 `campaign` 或 `default`。`offer.payload.kind` 只有 `coupon` 或 `store_promotion`。商品地址由服务端附上该渠道的 `hommio_tracking.tag` 之后再返回。消费者不再自己拼 UTM 或 Attribution tag。
+`targetUrl` 由服务端附上该渠道的 `hommio_tracking.tag`。
 
-读：`hommio_card`、`hommio_box`、`hommio_campaign`、`hommio_audience_rule`、`hommio_content_block`、`hommio_product`、`hommio_tracking`。
-
-写：一行 `hommio_event`，`name = open_card`。
+读取 `hommio_card`、`hommio_box`、`hommio_order_channel`、`hommio_campaign`、`hommio_audience_rule`、`hommio_content_block`、`hommio_dimension_value` 和 `hommio_tracking`。此处只读取配置，`open_card` 随埋点接口接入。
 
 ### 2. 埋点
 
@@ -63,7 +58,7 @@
 
 | 持卡人做的事 | name | properties |
 | --- | --- | --- |
-| 打开卡片 | `open_card` | 无。打开接口里已经写，页面不要再写一次 |
+| 打开卡片 | `open_card` | 无 |
 | 看到推荐商品 | `product_impression` | `product_id` |
 | 点击推荐商品 | `recommendation_click` | `product_id` |
 | 离开去店铺、商品、券或链接 | `outbound_jump` | `tag`，以及实际有的 `product_id`、`coupon_id`、`link_id` |
@@ -120,25 +115,25 @@
 
 ### 5. 问卷
 
-只列出这张卡在当前渠道、当前时间里能看到的进行中问卷。同一张卡在品牌设定的天数内只能交一次。
+仅列出该卡当前命中的 Campaign 奖励问卷。一次正式提交后，同一个 SN 和 Survey ID 的入口会收起。正式提交使用该卡上已验证的 Shopify 顾客会话。
 
 `GET /api/consumer/cards/:sn/surveys`
+
+返回 `surveys`（问卷的 `id`、`title`、`questions` 和 `couponTitle`）、`pending`（当前登录用户待发券的问卷 ID）和 `rewards`（该用户已发的券及 `surveyId`）。每道题包含 `id`、`prompt`、`required` 和 `options`。
 
 `POST /api/consumer/cards/:sn/surveys/:surveyId`
 
 ```json
-{ "answers": [{ "questionId": "...", "answer": "Strawberry" }] }
+{ "answers": [{ "questionId": "...", "option": "Strawberry" }] }
 ```
 
-读：`hommio_survey`、`hommio_survey_question`、`hommio_audience_rule`。
+返回 `state`（`issued`、`failed` 或 `completed`）。已记录 Campaign 提交的重试可发送空对象，沿用该次答卷和应发的券。成功发放后从 `rewards` 回读券钱包。
 
-写：`hommio_survey_response`，并写 `complete_survey`。DTC 且 Toki 未接时，按问卷上的 `points` 写 `hommio_point_ledger`。Toki 已接时不写账本，改写 `hommio_action_report`。
-
-`repeat_days`、题目 `options`、一次提交的 `submission_id` 还没进迁移。接口落地前要先补这三列，否则无法判断「几天内只能交一次」和「一次交卷」。
+写入 `hommio_survey_response` 和 `hommio_campaign_survey_completion`，通过既有 FC 券码池发放并关联 `fc_coupon_assignment`。这条路径的动作是自动发券。第 6 节的兑换接口独立处理兑换。
 
 ### 6. 优惠
 
-卡面上的优惠来自打开接口的 `offer`。兑换时：
+已有兑换使用独立入口。
 
 `POST /api/consumer/cards/:sn/coupons/:couponId/claim`
 

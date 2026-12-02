@@ -3,6 +3,8 @@ import { readDashboard } from "../lib/page-data.js";
 const { useState: useStateBrandCampaigns, useEffect: useEffectBrandCampaigns } = React;
 
 function campaignBlockLabel(blockType) {
+  if (blockType === "banner") return "Banner";
+  if (blockType === "survey_coupon_reward") return "Survey reward";
   if (blockType === "hero") return "Hero";
   if (blockType === "recommended_products") return "Recommended products";
   if (blockType === "offer") return "Offer";
@@ -11,6 +13,8 @@ function campaignBlockLabel(blockType) {
 
 function campaignBlockSummary(block) {
   const payload = block?.payload;
+  if (block?.block_type === "banner") return payload?.alt || "—";
+  if (block?.block_type === "survey_coupon_reward") return "Automatic coupon after survey completion";
   if (block?.block_type === "hero") return payload?.title || "—";
   if (block?.block_type === "recommended_products") {
     const products = Array.isArray(payload?.products) ? payload.products : [];

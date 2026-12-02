@@ -307,7 +307,7 @@ function destinationFor(product: WorkspaceProduct): string {
   return known;
 }
 
-function withTracking(destination: string, tracking: string): string {
+export function withTracking(destination: string, tracking: string): string {
   const url = new URL(httpUrl(destination));
   for (const [key, value] of new URLSearchParams(tracking).entries()) {
     if (key) url.searchParams.set(key, value);

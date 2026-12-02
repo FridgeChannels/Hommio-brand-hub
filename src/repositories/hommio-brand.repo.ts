@@ -14,57 +14,21 @@ function fail(error: { message: string } | null): void {
 }
 
 export async function saveCampaignRow(customerId: number, campaign: CampaignRecord): Promise<CampaignRecord> {
-  const supabase = getSupabase();
-  const fields = {
-    customer_id: customerId,
-    channel: campaign.channel,
-    name: campaign.name,
-    starts_at: campaign.startsAt,
-    ends_at: campaign.endsAt,
-    status: campaign.status,
-  };
-  let id = campaign.id;
-  if (isUuid(id)) {
-    const { error } = await supabase.from("hommio_campaign").update(fields).eq("id", id).eq("customer_id", customerId);
-    fail(error);
-  } else {
-    const { data, error } = await supabase.from("hommio_campaign").insert(fields).select("id").single();
-    fail(error);
-    id = String(data?.id ?? "");
-    if (!isUuid(id)) throw new Error("Campaign was not stored");
-  }
-  const { error: dropAudience } = await supabase.from("hommio_audience_rule").delete().eq("customer_id", customerId).eq("owner_id", id);
-  fail(dropAudience);
-  const { error: dropBlocks } = await supabase.from("hommio_content_block").delete().eq("customer_id", customerId).eq("owner_id", id);
-  fail(dropBlocks);
-  if (campaign.audience.length) {
-    const { error } = await supabase.from("hommio_audience_rule").insert(campaign.audience.map((rule) => {
-      if (rule.kind === "batch" && !isUuid(rule.boxId)) throw new Error("箱子还没有入库");
-      return {
-        customer_id: customerId,
-        owner_type: "campaign",
-        owner_id: id,
-        kind: rule.kind,
-        box_id: rule.kind === "batch" ? rule.boxId : null,
-        dimension_key: rule.kind === "dimension" ? rule.dimensionKey : null,
-        operator: "eq",
-        value: rule.kind === "dimension" ? rule.value : null,
-      };
-    }));
-    fail(error);
-  }
-  if (campaign.blocks.length) {
-    const { error } = await supabase.from("hommio_content_block").insert(campaign.blocks.map((block, index) => ({
-      customer_id: customerId,
-      owner_type: "campaign",
-      owner_id: id,
-      block_type: block.block_type,
-      payload: block.payload ?? {},
-      sort: index,
-    })));
-    fail(error);
-  }
-  return { ...campaign, id };
+  const { data, error } = await getSupabase().rpc("hommio_save_campaign", {
+    p_customer_id: customerId,
+    p_id: isUuid(campaign.id) ? campaign.id : null,
+    p_channel: campaign.channel,
+    p_name: campaign.name,
+    p_starts_at: campaign.startsAt,
+    p_ends_at: campaign.endsAt,
+    p_priority: campaign.priority ?? 3,
+    p_audience: campaign.audience,
+    p_blocks: campaign.blocks,
+    p_draft: campaign.draft ?? null,
+  });
+  fail(error);
+  if (typeof data !== "string" || !isUuid(data)) throw new Error("Campaign was not stored");
+  return { ...campaign, id: data };
 }
 
 export interface StoredSurveyRow {
