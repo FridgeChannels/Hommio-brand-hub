@@ -39,6 +39,7 @@ export async function serveStatic(
     res.writeHead(200, { "Content-Type": MIME_TYPES[".html"], "Cache-Control": "no-store" });
     const route = pathname.replace(/\/$/, "");
     const firstRead = (["/brand/resources/products", "/brand/resources/quikr", "/brand/resources/community", "/brand/analytics"].includes(route)
+      || /^\/brand\/magnets\/campaigns(?:\/|$)/.test(route)
       || route.startsWith("/brand/analytics/"))
       ? `<script src="${BRAND_UI_ASSETS}first-resource-read.js"></script>` : "";
     res.end(html.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}">${firstRead}`)

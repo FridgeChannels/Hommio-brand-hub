@@ -157,7 +157,7 @@ Batches 首次解析品牌时，从已验证用户对应的 `customer` 嵌入订
 | 功能 | 读 | 写 |
 | --- | --- | --- |
 | 订单、箱子 | `order`、`order_item`、`fc_order_fulfillment`、`hommio_order_channel`、`hommio_order_design`、`hommio_box`、`hommio_card`、`hommio_brand_setting` | 默认箱规写入 `hommio_brand_setting`。改一只箱子写入 `hommio_box.capacity`。加箱子写入 `hommio_box`，订单号必须是已有的 `order.id`。购买数量不能改 |
-| Campaign | `hommio_campaign`、`hommio_audience_rule`、`hommio_content_block`，圈人名单读 `hommio_dimension_def`，商品、问卷和券来自当前渠道目录 | 草稿保存在 `draft_payload`。发布原子更新活动、圈人、Banner 和可选问卷奖励，再刷新该渠道的 `hommio_quikr_document`。生成图记录在 `hommio_campaign_banner_asset` |
+| Campaign | `hommio_campaign`、`hommio_audience_rule`、`hommio_content_block`，圈人名单读 `hommio_dimension_def`，商品、问卷和券来自当前渠道目录 | 新版通过 `hommio_change_campaign` 原子写活动、圈人和唯一 `hero` Banner。可选问卷奖励写独立的 `survey_coupon_reward`。保存草稿只更新 `draft_payload`；上传或生成图片写 `hommio_campaign_banner_asset` |
 | 问卷 | `hommio_survey`、`hommio_survey_question`、`hommio_survey_response`、`hommio_audience_rule` | 保存写 `repeat_days`、`points`、`max_points` 和题目 `options`。交卷用同一个 `submission_id` 写入各题。`repeat_days` 为 0 时一张卡只交一次 |
 | Actions | `hommio_action_def`、`hommio_brand_action`、`hommio_action_tier_reward` | 开关、每人分值、最多分值和会员档写入这两张配置表。Toki 是否接上看 `hommio_integration` |
 | Community | `hommio_community_setting`、`hommio_visible_community_post`、`hommio_community_post`、`hommio_product`、`hommio_community_save` | 新版按登录品牌和当前渠道从设置表读授权及采集偏好。品牌保存 `sync_enabled`、`mode`、`sources`、`tags`，仅更新已启用的同渠道行。DTC 来源与商品标签一起写入，商品标签来自本渠道目录。品牌和消费者通过同一视图读当前可见帖，消费者收藏以品牌、卡和帖子入库。品牌的帖子审核与关联商品修改暂无正式写入口。 |
@@ -366,7 +366,7 @@ Toki 的连接状态。只存凭证引用，不存明文。表上仍允许 `rech
 
 ## Campaign
 
-活动使用下面的独立表。`20261202211000_hommio_campaign_delivery.sql` 定义 Banner、自动发券和发布校验。上线时需要先应用该迁移。
+活动使用下面的独立表。共享库已应用 `20261202211000_hommio_campaign_delivery.sql`、`20261203031215_hommio_campaign_lifecycle_v11.sql` 和 `20261202220000_hommio_campaign_matching_indexes.sql`。新版列表和预览按登录品牌及所选渠道读；按 SN 的正式 Banner 复用 `hommio_home`，草稿预览根据同卡当前事实计算。
 
 ### hommio_campaign
 
@@ -378,9 +378,13 @@ Toki 的连接状态。只存凭证引用，不存明文。表上仍允许 `rech
 | name | text | 是 | - | 活动名 |
 | starts_at | timestamptz | 是 | - | 开始。区间外的卡看默认内容 |
 | ends_at | timestamptz | 是 | - | 结束 |
-| status | text | 是 | `draft` | `draft` 或 `published`。只有已发布的活动进入 Quikr 和卡面 |
-| priority | integer | 是 | 既有正式库为 0 | 新版编辑器允许 1–99。上游 Campaign Banner 预览按升序，现行正式首页按降序，双入口排序需单独验收 |
-| draft_payload | jsonb | 否 | - | 上游迁移新增编辑器工作副本。保存副本保留已发布活动，发布后清空 |
+| status | text | 是 | `draft` | `draft`、`published`、`paused`、`ended`。只有有效期内的 `published` 活动进入 Quikr 和卡面 |
+| priority | integer | 是 | 3 | 新版编辑器允许 1–99。正式首页和按 SN 预览均依优先级降序 |
+| draft_payload | jsonb | 否 | - | 编辑器工作副本。保存副本保留已发布活动，发布后清空 |
+| description | text | 否 | - | 发布后的活动说明 |
+| revision | integer | 是 | 0 | 拒绝覆盖其他运营同事的保存，写入时递增 |
+| updated_at | timestamptz | 否 | - | 新生命周期写入时记录更新时间 |
+| creation_key | uuid | 否 | - | 登录品牌及渠道内的新建请求去重标识 |
 
 ### hommio_audience_rule
 
@@ -404,7 +408,7 @@ Campaign 和问卷共用。`owner_type` 决定 `owner_id` 指向哪张表。迁�
 
 ### hommio_content_block
 
-活动或默认内容的一块。新版 Campaign 发布一条 `banner`，可再发布一条 `survey_coupon_reward`。早期的 `hero`、`recommended_products`、`offer` 仍可读取。
+活动或默认内容的一块。新版 Campaign 发布一条 `hero`，可再发布一条 `survey_coupon_reward`。For You 的独立产品列表来自 `hommio_product_list_item`。
 
 | 字段 | 类型 | 必填 | 默认 | 用法 |
 | --- | --- | --- | --- | --- |

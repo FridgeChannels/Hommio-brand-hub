@@ -251,3 +251,5 @@ Amazon 不调用这个接口。
 DTC 的 `GET /api/consumer/cards/:sn/earn-surveys` 返回当前卡可答的普通问卷 `{surveys:[{id,title,questions,points}]}`。点问卷用同卡 `POST /earn-surveys/:surveyId` 传 `{operationId,answers:[{questionId,option}]}`。服务端重新校验品牌、渠道、排期、人群、重填间隔和选项，成功返回 `{state:"completed",points}`。同一提交重试返回既有结果。问卷提交后重新读取问卷和积分。Campaign 的「问卷＋自动发券」保留独立交付合同。
 
 账号任务按同卡 `GET /me` 的当前设备连接状态决定。已连接则收起；未连接点击打开账号面板，能力可用时由原 `GET /connect` 启动 Shopify，未配置回跳时面板显示状态。访客答卷独立可用。Earn points 不显示记忆游戏，不给账号连接承诺分值。
+
+新版 Brand Hub Campaigns 按当前登录品牌及渠道写活动。按 SN 预览的当前结果复用已登记卡的 `hommio_home`，并在独立商品区旁展示每个命中活动的一张 Banner。保存草稿暂存变更，暂停或结束后消费者下次打开或返回 For You 即退出该活动，恢复后的有效活动重新进入。草稿预览使用读操作，实卡入口单独打开。

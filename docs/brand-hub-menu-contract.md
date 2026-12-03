@@ -276,3 +276,11 @@
 
 - **Analytics。** 登录品牌使用原 V1.1 菜单和 Metric library。服务器按当前品牌、渠道和本月从 `hommio_event(customer_id,channel,name,sn,occurred_at,properties.sample)` 去重统计活跃卡；收入只读 `hommio_attribution_report(period_start,period_end,currency,attributed_revenue,attributed_orders,sample)`。领券后跳转仍按既有估算定义。指标布局仍由现有浏览器偏好保存。
 - **真实对账。** MOSH QA 824 DTC 在 178 条开卡行里排除 2 条样例，其余 176 次开卡归到同一张卡，页面结果 1；Amazon 的一条样例不计入。两渠道均没有正式归因报告。桌面 Chrome DTC 首个真实字段直达／侧栏 748／430 ms；Amazon 旧深链无活动状态 432 ms。其余指标继续核对问卷、积分、采集、Quikr 搜索等正式来源，实际 Shopify／Amazon 归因需有非空已授权报告复验。
+
+### 2026-12-03 · Campaigns 与按 SN 预览
+
+- 运营配置 → Campaigns 保留新版列表、状态操作、四步向导与独立预览入口。实际读写 `hommio_campaign`、`hommio_audience_rule`、`hommio_content_block` 和 `hommio_campaign_banner_asset`。圈选读取当前渠道已登记的箱、卡与真实维度；范围为空须由运营明确选择整个渠道。
+- For You 和品牌的当前 SN 预览均调用 `hommio_home`，有效活动按优先级降序分别显示 Banner。草稿预览只读同卡当前事实，不向正式卡写访客、领券或其他事件。独立商品区保持按品牌渠道配置。
+- 共享库已补 Campaign 交付依赖、生命周期和匹配索引。隔离 PostgreSQL 已验证重复创建、草稿与已发布互不覆盖、全渠道与箱选、事实退出、两个 Banner、商品与活动地址、暂停/恢复/结束、跨品牌/渠道及旧修订写保护。
+- Chrome 390×844 使用 QA 824 的 DTC 实卡 `MOSH-QA-2125139D866E6555`。两条测试活动分别写一个活动页和一个目录商品。两条各有一个 Banner，轮播均绘制实际素材，后台同 SN 预览一致。暂停 A 后只退出 A，恢复 A 后重新显示。Amazon QA 实卡 `MOSH-AMZ-QA-20261203-01` 无 DTC 图，DTC 预览拒绝 Amazon 卡及未登记 SN。两条测试活动已暂停。
+- 本机浏览器 Brand Hub 活动名称直达／切换 447／86 ms。消费者 For You 首图完成解码和绘制直达／从 Shopping List 切换 3292／1408 ms。QA DTC 的追踪只有系统默认值，现行出站校验未给实卡下发两个 CTA 地址。

@@ -316,7 +316,8 @@ export async function loadCampaigns(workspace: Workspace, customerId: number, de
   const supabase = getSupabase();
   let query = supabase
     .from("hommio_campaign")
-    .select("id, channel, name, starts_at, ends_at, status, priority, draft_payload")
+    // Draft metadata may not be present until the delivery migration is installed.
+    .select("*")
     .eq("customer_id", customerId);
   if (delivery) query = query.eq("channel", delivery.channel).eq("status", "published").lte("starts_at", delivery.at).gte("ends_at", delivery.at);
   const { data, error } = await query;

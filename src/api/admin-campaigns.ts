@@ -2,6 +2,7 @@ import { bindMembershipPremises } from "./membership-premises.js";
 import { loadDimensionLibrary } from "./dimension-library.js";
 import { loadQuikrLibrary, storeQuikrDocument } from "./quikr-library.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { handleLiveCampaigns } from "./admin-campaigns-live.js";
 import { audienceOptions, listCampaigns, saveCampaign } from "../brand-console/admin-campaigns.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
@@ -26,13 +27,20 @@ export async function handleAdminCampaignsApi(
   url: URL,
 ): Promise<boolean> {
   if (!pathname.startsWith("/api/admin/campaigns")) return false;
+  const live = url.searchParams.get("view") === "live";
+  if (live) res.setHeader("Cache-Control", "private, no-store");
 
-  let customerId = 0;
+  let customerId: number;
   try {
     customerId = await getRequestCustomerId(req, res);
   } catch (error) {
     const status = error instanceof AuthError ? error.statusCode : 401;
     errorJson(res, status, toErrorMessage(error, "Unauthorized"));
+    return true;
+  }
+
+  if (live) {
+    await handleLiveCampaigns(req, res, pathname, url, customerId);
     return true;
   }
 
