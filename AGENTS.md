@@ -1,5 +1,9 @@
 # 项目标准
 
+## 工作目录
+
+只在 `/Users/ln/Documents/HommioBrandHub` 主目录修改和运行本项目。未经用户新的明确要求，不创建额外 worktree、clone 或项目工作目录。当前本地只使用4180，一个进程同时提供当前页面和完整后端；4178、8082停用。在主目录用 `npm run dev` 启动，不另起后端端口。
+
 两个仓库一起开时，先读 `docs/session-handoff.md`。品牌后台在本仓库，消费者端在 `HommioUserExperience`。对接以 `docs/consumer-integration.md` 为准。
 
 生产级 AI 开发的共同做法是：人先定可检验的目的，代理按规格实现，用失败过的测试和真实操作证明行为，而不是用「代码看起来合理」当完成。本仓库按这个顺序工作。

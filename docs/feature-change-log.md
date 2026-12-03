@@ -1128,3 +1128,25 @@
 - 设置验证。QA 824 在桌面和手机读回实际配置，并在手机退出后回到原页登录。第三方授权、断开、凭据写入与外观写入验证均使用受控数据。店铺域名、渠道状态及有条件才能完成的非空验收详见菜单合同。
 - 性能。Shopify 域名桌面直达曾为 1268 毫秒。追加失败用例后，将首次按已验证身份查品牌和取该品牌已保存店铺改成一次查询，仍单独核验凭据。6 个新登录会话直达到真实域名 420–847 毫秒、实际切换 346–510 毫秒。
 - 最后复测。9 个相关测试文件的 76 项用例通过，npm run typecheck 通过。可联网的完整本机测试 666 项通过、5 项失败，与上述旧基线中的 API key、领券替身、券目录、Campaign 发布及 Reorder 问卷 5 个用例相同。另两项之前超时的问卷用例在此次运行通过。
+## 2026-12-03 · Integrations删除四张服务卡片
+
+- 需求与决定。用户标注Instagram、X、TikTok、Other supported integrations整卡删除。核对「Community与Integrations增加TikTok」旧决定，开发清单及本版范围登记当前要求取代总览展示，Community六平台和旧连接数据保持。只过滤总览卡片集合，保留已有深链兼容，DTC其他四项及Amazon卡片不变。
+- 失败测试与实现。insights.check.cjs新增四标题不得出现断言，运行后以“Integrations omits Instagram”失败。最初按data-provider定位在简化mock中不适用，已改为实际卡片标题断言后复现失败。insights.js仅在总览过滤四项，原平台目录、连接存储和Community代码保持。
+- 验证。`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4180 node --test docs/design/brand-hub-v1.1/integration-cards.check.cjs docs/design/brand-hub-v1.1/insights.check.cjs`2/2；首次浏览器断言误用Shopify详情标题，按既有“Shopify settings”实际标题修正后走完两种宽度。`npm run typecheck`、JS语法及diff检查通过。1161px/390px验证四卡删除、Shopify设置刷新及侧栏回流、Amazon卡/店铺设置、Community六平台保留。Shopify已保存样例Connected冷直达／侧栏201／66ms、124／79ms。IAB视觉复核剩余四卡正常。真实数据分支待验，未提交。
+
+## 2026-12-03 · 本地服务与目录清理
+
+- 用户授权。将8082后端迁回主目录、停4178、删除upstream，此后只在主目录修改且不新建其他目录。取代此前另一个聊天自行创建worktree和切换4178服务的运行安排；保留4180和当前Integrations未提交修改。规格登记可开发，AGENTS.md新增明确目录/端口约束。
+- 清理前核对。upstream HEAD 801a332已包含于主目录6214baf，无独有提交、未提交源码或非忽略新文件。忽略项仅.env软链接、node_modules和dist。旧8082 PID23922及其esbuild子进程、4178 PID23319来自upstream，4180 PID31056来自主目录。
+- 失败检查及迁移。8082 cwd为主目录的断言先失败；npm run build通过。保存旧服务健康/页面/API返回基线，停止旧8082并以相同Node运行时、8082端口及127.0.0.1绑定从主目录启动PID35413。迁后/health、/login、/brand/resources/community均200，未登录Community API维持401；Amazon测试卡仍为Amazon渠道、2件商品、1张Banner，新主目录静态资源正常。
+- 清理及最终核对。停止4178 PID23319，确认旧API子进程已退出，再执行git worktree remove删除upstream（不需要force）。目录已不存在、worktree列表仅主目录；8082和4180 cwd均主目录，4180 PID31056未重启。主.env原文件及既有未提交修改保留。AGENTS.md与session-handoff.md写明禁止自行新建工作目录。未改业务行为、未写数据库、未创建commit。
+
+## 2026-12-03 · 本地单端口4180
+
+- 需求与规格。用户进一步要求只保留一个端口；取代上条8082/4180双端口约定。4180保留当前页面，复用完整后端请求处理，校验接口与页面后关闭8082。开发清单登记可开发；不通过代理保留隐藏后端端口，不创建新目录，不修改业务规格或库数据。
+- 红测与实现。single-port.check.cjs先复现4180 /health为404而非200。src/index.ts导出同一请求处理和显式startServer，直接运行仍自动启动，scripts/dev.mjs显式启动；导入路由不会另开监听。serve.mjs将非预览请求交给同一后端，保留当前页面、资源及既有Origin检查，默认端口改4180。不代理到8082。
+- 默认启动收敛。scripts/dev.mjs改为构建后启动统一serve.mjs，使npm run dev也只开4180；保留src/index.ts正式直接启动方式。消费者5173原有两个Vite进程的代理目标仍8082，合并为同端口一个Vite进程并以运行时环境变量指向4180，不修改消费者目录中的文件。后续重启命令条件写入session-handoff。
+- 验证。npm run build通过；npx vitest run的admin-connections、admin-quikr、admin-campaigns、admin-surveys、FC隔离、Reorder安全和e2e共53项通过。node --test docs/design/brand-hub-v1.1/single-port.check.cjs 2/2，通过实际HTTP鉴权/Origin/静态资源与1161px/390px页面操作。显式导入src/index.ts无新监听。测试卡在旧8082及新4180均返回Amazon、2件商品/1张Banner。
+- 运行结果。8082已停止，消费者5173运行时代理4180，关闭8082后两入口测试卡仍200且内容数量相同。再以npm run dev实际启动统一服务并复跑2项检查通过；启动脚本最后一次lsof快照短暂未捕获监听，后续独立进程/监听核对及完整HTTP/浏览器复测通过。当前4180 PID36496、npm PID36474，主目录运行；4178/8082无监听。AGENTS.md和交接文档只保留4180启动约定，未创建新目录或commit。
+- 推送与远程合并。用户明确要求push。fetch发现远程758c093新增统一新版入口及真实菜单接入，先在主目录stash保留本地修改，快进远程后恢复。源码自动合并；三份规格/日志追加冲突保留双方全部记录。远程新版导航、原书签映射、真实设置与新资源保留，本地四卡删除、同进程4180和禁止新建目录约束保留。不应用新增共享迁移，不强推。
+- 合并后验证。npm run build通过（含类型检查）；11个Vitest文件97/97通过，覆盖新版入口、构建、相关后台路由及消费者Community；single-port/integration-cards/insights三文件4/4通过，桌面/手机页面与同端口鉴权、旧端口停用保持。diff无冲突/空白错误。按用户本次push授权提交上述本地改动并正常推送main。

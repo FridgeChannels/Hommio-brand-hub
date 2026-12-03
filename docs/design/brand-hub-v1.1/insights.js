@@ -632,7 +632,7 @@
       if(view)return view;
     }
     const requested=q.get('provider'), back=returnUrl(q);
-    const cards=providers.filter(inChannel).sort((a,b)=>Number(b.id===requested)-Number(a.id===requested));
+    const cards=providers.filter(p=>inChannel(p)&&!['instagram','x','tiktok','other'].includes(p.id)).sort((a,b)=>Number(b.id===requested)-Number(a.id===requested));
     const ret=back?H.link(back.includes('/resources/')?'Back to resource':'Return to previous page',back,{variant:'secondary',icon:'arrow-left'}):'';
     return H.head({crumb:'Settings',title:'Integrations',desc:'Manage data sources and the capabilities each provider makes available.',actions:ret})+
       '<div class="in-providers">'+cards.map(p=>integrationCard(p,p.id===requested)).join('')+'</div>';

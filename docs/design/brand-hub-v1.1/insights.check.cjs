@@ -38,7 +38,8 @@ for(const label of ['Brand logo','Primary color','Secondary color','Website URL'
 assert.doesNotMatch(identityPage, /id="in-font"|id="in-preview-cta"/, 'Use the consumer app’s typography and actual experience')
 assert.ok(identityPage.includes('<iframe'), 'Brand identity embeds the consumer experience')
 
-for(const label of ['Shopify','Toki','Klaviyo','Recharge','Instagram','Products sync','Coupons / discounts sync']) assert.ok(page('/brand/settings/integrations').includes(label),label)
+for(const label of ['Shopify','Toki','Klaviyo','Recharge','Products sync','Coupons / discounts sync']) assert.ok(page('/brand/settings/integrations').includes(label),label)
+for(const label of ['Instagram','X','TikTok','Other supported integrations']) assert.ok(!page('/brand/settings/integrations').includes('<h2>'+label+'</h2>'),'Integrations omits '+label)
 assert.equal(mock.connected('shopify'),true)
 mock.setConnection('shopify',false)
 assert.equal(mock.connected('shopify'),false)

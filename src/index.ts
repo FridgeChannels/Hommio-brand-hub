@@ -1,5 +1,6 @@
 import { handleSetupStatus } from "./api/admin-setup-status.js";
-import { createServer, type ServerResponse } from "node:http";
+import { createServer, type RequestListener, type ServerResponse } from "node:http";
+import { pathToFileURL } from "node:url";
 import { env } from "./config/env.js";
 import { dispatchShopifyWebhook } from "./api/webhooks/dispatch.js";
 import { parseShopifyWebhookRoute } from "./api/webhooks/shopify-webhook.routes.js";
@@ -191,7 +192,7 @@ function normalizePathname(pathname: string): string {
     : collapsed;
 }
 
-const server = createServer(async (req, res) => {
+export const handleRequest: RequestListener = async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
   const pathname = normalizePathname(url.pathname);
 
@@ -970,19 +971,25 @@ const server = createServer(async (req, res) => {
 
   res.writeHead(404);
   res.end("Not Found");
-});
+};
 
-server.listen(env.port, () => {
+export function startServer(port = env.port, host?: string) {
+ const server = createServer(handleRequest);
+ server.listen({port, ...(host ? {host} : {})}, () => {
   void primeSessionVerification();
   setInterval(primeSessionVerification, 9 * 60_000).unref();
-  console.log(`FC service listening on http://localhost:${env.port}`);
+  console.log(`FC service listening on http://localhost:${port}`);
   if (env.nodeEnv === "production" && !env.apiKey) {
     console.warn("WARNING: API_KEY is not set; M2M coupon endpoints will reject all requests.");
   }
-  console.log(`  • Dashboard:  http://localhost:${env.port}/`);
-  console.log(`  • FC Tap:     http://localhost:${env.port}/tap/YOUR_MAGNET_SN`);
-  console.log(`  • Health:     http://localhost:${env.port}/health`);
+  console.log(`  • Dashboard:  http://localhost:${port}/`);
+  console.log(`  • FC Tap:     http://localhost:${port}/tap/YOUR_MAGNET_SN`);
+  console.log(`  • Health:     http://localhost:${port}/health`);
   console.log(
-    `  • Webhook:    http://localhost:${env.port}/webhooks/shopify/{tenantKey}/orders-payment`,
+    `  • Webhook:    http://localhost:${port}/webhooks/shopify/{tenantKey}/orders-payment`,
   );
-});
+ });
+ return server;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) startServer();

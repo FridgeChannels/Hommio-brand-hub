@@ -981,3 +981,24 @@ Coupons 菜单的 Segment coupons 保留入口和分群列表，读取已登录�
 状态：可开发。品牌运营在 Brand Hub 只使用 V1.1。菜单、页尾、抽屉及设置不提供切回旧 Admin/Reorder 的入口。原网址及登录回跳转到对应的新版页面，保留能映射的订单、活动、渠道和设置上下文。真实授权、账户退出及已接库操作继续沿用现有接口。用实际浏览器检查 DTC/Amazon、旧收藏、登录和新版菜单操作，并计时到首个真实字段。
 
 本机统一入口已交付，QA 824 的 39 个页面与渠道组合走查通过，旧订单号进入新版真实订单详情。Amazon 卖家资源的非空资料、品牌外观可写磁贴及第三方授权变更仍待相应条件。设置耗时和各项验证范围见[菜单合同](brand-hub-menu-contract.md#12-月-3-日--单一-brand-hub-界面)。
+### Integrations · 移除四张服务卡片（已完成）
+
+2026-12-03，用户标注删除Instagram、X、TikTok、Other supported integrations四张卡片。Integrations总览只保留当前渠道其他现有卡片：DTC为Shopify、Toki / Loyalty、Recharge、Klaviyo；Amazon仍为Amazon。此项取代「Community · TikTok 官方账号与集成」中总览必须展示社交平台卡片的决定，不改变Community发现平台、筛选和已保存连接状态，也不删除旧服务深链兼容能力。可执行性通过：仅过滤insights.js总览卡片集合，样例和正式总览使用相同规则，不改数据读写或库表。
+
+先写失败断言，再改总览过滤。1161px/390px浏览器核对四张删除、剩余服务设置入口、刷新、DTC/Amazon切换及Community六平台。首屏字段为Shopify已保存连接状态，冷直达及侧栏Integrations点击到绘制各小于1秒；4180仅样例状态，真实非空分支待验。本项未要求创建commit。
+
+验收结果：`integration-cards.check.cjs`和`insights.check.cjs`2/2通过；类型、语法及diff检查通过。4180 Chromium在1161px/390px实际打开Shopify设置、刷新、侧栏回总览、切Amazon并进入店铺设置、再回DTC Community六平台。Shopify样例Connected直达／侧栏绘制201／66ms、124／79ms。IAB截图确认仅剩四张卡且排版正常。真实连接状态分支待验，未创建commit。
+
+### 本地运行环境 · 收敛到主目录（已完成）
+
+2026-12-03，用户明确要求8082完整后端迁到主目录，停止4178，移除HommioBrandHub-upstream，并禁止再自行新建工作目录。先验证upstream无独有提交及未提交源码、识别运行进程，主目录构建成功后切换8082并校验健康/原有API/后台静态页，保留4180及所有本地改动。验证通过后停止4178并用git worktree remove移除已确认的额外worktree。仅删除upstream生成的依赖/构建及指向主.env的软链接，不删除主.env，不改库数据或业务行为。运行目录约束写入AGENTS.md，未要求commit。
+
+验收结果：先以8082进程cwd必须为主目录的断言复现失败。npm run build通过；迁回主目录后健康、登录、品牌Community均200，未登录正式Community API仍401，Amazon测试卡仍返回Amazon渠道/2件商品/1张Banner。8082 PID35413及4180 PID31056均从主目录运行，4178无监听。git worktree remove成功，额外目录已不存在且git worktree list仅主目录。主.env仍为原文件，原Integrations未提交修改保留。AGENTS.md及session-handoff.md记录只用主目录，未创建commit；没有修改业务页面或数据库。
+
+### 本地服务 · 页面与后端统一4180（已完成）
+
+2026-12-03，用户要求只保留一个端口。统一4180，保留当前独立页面和浏览器本地数据，原8082的完整后端路由复用到同一HTTP服务，验证后关闭8082；4178保持停用。只在主目录修改。可执行性通过：从src/index.ts导出可复用请求处理及显式启动函数，原正式直接启动继续工作；dev入口统一到4180。serve.mjs保留现有页面/样例资源/预览接口，将其他请求交给同一后端处理，不代理到另一个监听端口。保留已有预览写操作Origin检查及正式API鉴权。无需迁移或新目录。
+
+先复现4180缺health/完整API，再实现。验收同端口health、正式未登录鉴权、消费者测试卡、登录和后台静态资源，以及桌面/手机DTC六平台、Amazon样例、四张集成卡片删除。4180/8082消费者测试卡读取结果对照；正式启动模块导入不隐式监听。此项不改变业务页面数据读取规则和样例标记，不将mockdata自动转为正式评价。若其他本地消费者代理仍指8082，仅切其目标至4180并记录，不扩展消费者功能。不创建commit。
+
+验收结果：npm run build通过；完整路由相关7文件53项Vitest通过；single-port.check.cjs 2/2通过，并在实际npm run dev启动后再次2/2通过。导入src/index.ts直接退出且不监听。4180 health/登录/正式静态资源200，正式API GET/POST无登录仍401，预览登录外部Origin仍403，当前页面base=/及Amazon样例保持。桌面/手机实际DTC发现、内容库、切Amazon八评价与四项Integrations验证。原8082与新4180测试卡同为Amazon、2商品/1Banner；关闭8082后4180及消费者5173代理仍读回相同结果。默认npm run dev构建并启动同一4180；最终监听PID36496，cwd主目录；4178/8082无监听，仅一个worktree。消费者仅改运行环境覆盖，未编辑其他目录文件；未创建commit或写库。

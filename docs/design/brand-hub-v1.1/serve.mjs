@@ -1,7 +1,10 @@
-// Serve only the public design assets, with the V1.1 paths available on refresh.
+// Serve the current design and complete backend through one local HTTP listener.
 import 'tsx/esm';
 import http from 'node:http';
 import {serveQuikrDiscovery} from './quikr-discovery.mjs';
+const port = Number(process.argv[2] || process.env.PORT || 4180);
+process.env.PORT = String(port);
+const { handleRequest } = await import('../../../src/index.ts');
 const { serveProteinSeries } = await import('./protein-series.mjs');
 const { handleAdminProductsApi } = await import('../../../src/api/admin-products.ts');
 const { handleAdminRecipesApi } = await import('../../../src/api/admin-recipes.ts');
@@ -45,12 +48,15 @@ const assets = new Map([
   ['coupon-workbook.js','text/javascript'],['metric-library.js','text/javascript'],['setup-rules.js','text/javascript'],
   ['operations.js','text/javascript'],['operations.css','text/css'],['segments.js','text/javascript']
 ]);
-const port = Number(process.argv[2] || 4178);
 const localOrigins = ['http://localhost:'+port, 'http://127.0.0.1:'+port];
 const signInAssets = new Set(['/brand-ui-assets/hub.css','/brand-ui-assets/login.css','/brand-ui-assets/hommio.png']);
 const server = http.createServer(async (request,response) => {
   const url = new URL(request.url || '/', 'http://localhost');
   const {pathname} = url;
+  if ((pathname === '/' || pathname === '/login') && (url.searchParams.has('code') || url.searchParams.has('token_hash'))) {
+    await handleRequest(request,response);
+    return;
+  }
   if (pathname === '/api/auth/login' && request.method === 'POST') {
     if (!localOrigins.includes(request.headers.origin)) {
       response.writeHead(403).end();
@@ -89,7 +95,7 @@ const server = http.createServer(async (request,response) => {
     return;
   }
   if (request.method !== 'GET' && request.method !== 'HEAD') {
-    response.writeHead(405,{Allow:'GET, HEAD'}).end();
+    await handleRequest(request,response);
     return;
   }
   if (pathname === '/brand/protein-bars') {
@@ -111,11 +117,12 @@ const server = http.createServer(async (request,response) => {
     return;
   }
   const type=assets.get(filename);
-  if(!type){response.writeHead(404).end();return;}
+  if(!type){await handleRequest(request,response);return;}
   try{
     const data=await readFile(new URL(filename,import.meta.url));
     response.writeHead(200,{'Content-Type':type,'Cache-Control':'no-cache'}).end(data);
   }catch{response.writeHead(404).end();}
 });
 void primeSessionVerification();
-server.listen(port,'127.0.0.1',()=>console.log('Brand Hub V1.1 preview at http://127.0.0.1:'+server.address().port+'/brand/dashboard'));
+setInterval(primeSessionVerification,9*60_000).unref();
+server.listen(port,'127.0.0.1',()=>console.log('Brand Hub pages and backend at http://127.0.0.1:'+server.address().port+'/brand/dashboard'));
