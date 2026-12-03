@@ -770,3 +770,103 @@ Batches 总列表使用批次号及序列号搜索，移除 All statuses 下拉�
 ### Community · DTC Discovery 作为正式设置（2026-12-03）
 
 DTC 按现有新版 Discovery 操作保存平台、关键词、标签和账号，刷新回显。Start Discovery 用该配置提交采集。取代旧 DTC Collection settings 入口及模拟发现。入库后 Library、Preview、已登记 DTC 卡共用可见内容。外部采集 AI 的任务协议和版本化提示词交付给采集方，运营页仅显示业务状态。Amazon 的独立展现及评价约束继续适用。验收与权限见开发清单。
+
+### Points · 券门槛入口
+
+正式 Points 的 Coupon Unlock Rules 移除 Add Coupon Reward，现有规则从行内 Edit 维护。
+
+### Quikr 与 Points · 编辑状态
+
+Quikr 正式页提供可保存的订阅和查件地址编辑，保留只读关键词。Points 的方案、不可写动作规则与券状态使用只读展示。已接通结算且有配置权限的动作可行内编辑，并可与券门槛一起发布，审核显示券门槛的前后值。
+
+### Quikr · 请求路由配置 V1.0
+
+Resources → Quikr 使用四列表格和按路由的编辑弹窗。正式页继续读取渠道目录和现有正式快捷入口，用原接口保存或确认清除订阅、物流和售后的 HTTPS 链接，保留磁贴可用提示。独立样例验收 Chip、可编辑名称、HTTPS／Hommio 相对路径、按目标覆盖及恢复系统默认。正式的关键词和独立覆盖没有现有接口支持，相关配置和消费者语义验收待对接。库表、旧后台及消费者端按当前合同运行。
+
+### Quikr · 正式页按路由编辑
+
+正式 Resources → Quikr 为可写管理员提供完整的按路由编辑弹窗。关键词及原接口不支持的覆盖明确保存为浏览器草稿。支持单独发布符合现有接口的服务地址，其他配置待正式共享接口。DTC 优惠保留两个独立的草稿编辑入口，后台以文本展示登记卡上的目的地。正式 Amazon 无 Find offers。沿用渠道权限、资源可用状态及消费者合同。
+
+### Quikr · Capability 文本展示
+
+编辑弹窗用静态标签和值展示系统固定的 Capability，关键词仍为首次键盘焦点。
+
+### Campaigns · Date filter 英文日期
+
+总列表的 From date 和 Through date 使用 YYYY/MM/DD，日历和错误文案固定为英文。沿用原范围筛选和清除行为。
+
+### 2026-12-03 · Campaign Audience Builder V1
+
+准入 F14 的 Audience Builder V1，接入正式 V1.1 的 Audience 及必要的 Experience、Review 和发布交接。画像筛选以本项记录的生产资格和实际证据为限。旧 Campaign、旧后台和 Reorder 沿用各自入口。实施顺序为红测、证据与匹配、API 与发布事务、向导及桌面实测。
+
+### Campaigns · 向导步骤按钮
+
+相邻主步骤的底部按钮使用带前置左箭头的 Previous 和带后置右箭头的 Next。
+
+### 2026-12-03 · Audience 20 个筛选维度全部可选
+
+F14 Custom Audience 的包含与排除下拉始终提供 PRD 五类、20 个可选维度及完整固定预设。品牌可搭建证据待补的条件，预览和发布仍由正式数据校验。
+
+### 2026-12-03 · Audience 移除排除条件编辑
+
+F14 向导第二步去掉 Exclude Households、相关新增入口和独立计数。保留 20 项 Filters 选择与原预览，历史规则继续约束旧分组。
+
+### 2026-12-03 · Audience Builder 来源单选
+
+F14 的推荐、自定义、已保存、剩余家庭统一为 Audience Source 单选。设置随选择在原 Builder 内展开，保存模板和编辑已确认组继续使用原操作。
+
+### 2026-12-03 · Audience Builder 浏览器演示
+
+F14 分组 Audience、Experience 和 Review 先做纯前端，用样例数据演示匹配和分组配置，按品牌与渠道存到浏览器。本版暂停分组功能的数据库对接、数据库迁移和正式投放。
+
+### 2026-12-03 · 下拉只列出可选值
+
+Brand Hub V1.1 原生单选下拉统一将提示占位改为空白且不可选择。实际筛选值、可清除值与默认值沿用既有含义。
+
+### 2026-12-03 · Audience 左右工作区与实时汇总
+
+F14 的 Audience Builder 和分组居左，Audience Summary 居右并在编辑时实时预览。窄桌面回落单列。未确认组以预览状态展示，确认后才进入草稿；继续用浏览器样例计算。
+
+### 2026-12-03 · Audience Batch 筛选
+
+F14 演示的 Custom Audience 新增 Batch 维度。Value 从样例批次列表单选，计入实时预览及浏览器草稿。
+
+### 2026-12-03 · Household Conditions 默认使用 Audience Builder
+
+F14 既有活动进入 Audience 时原位自动打开 Custom Audience，显示 20 个标准维度及 Batch。样例按独立浏览器草稿保存。原正式条件仍可从显式入口编辑。
+
+### 2026-12-03 · Household Conditions 仅用 Audience Builder
+
+取代上项的正式旧条件编辑入口。Household Conditions 统一由 Audience Builder 编辑，历史正式条件继续只读展示。
+
+### 2026-12-03 · 直接选择 Audience Source 新增组
+
+F14 移除 Add Audience Group。确认一组后可直接从 Audience Source 继续创建下一组。
+
+### 2026-12-03 · Selected Group 标题
+
+F14 的 Audience 编辑步骤使用 Selected Group 作为分组区标题。
+
+### 2026-12-03 · Campaign Audience V1.2
+
+按 V1.2 PRD，默认直接编辑 Audience 1，可添加并排序其他组。手动预览筛选并按顺序分配，汇总展示最终人数。20 个维度、排除与按组 Experience 使用浏览器样例；保留旧浏览器草稿和现有正式活动。
+
+### 2026-12-03 · 移除 V1.2 Exclude 编辑区
+
+Audience 人群卡删除 Exclude 和 Add Exclusion；已有草稿的排除规则继续参加预览。
+
+### 2026-12-03 · 恢复右侧 Audience Summary 指标
+
+Audience 右栏恢复去重人数、总匹配人数、去重重叠人数和样例数据更新时间，汇总以当前有效预览为准。
+
+### 2026-12-03 · 紧凑人群卡布局
+
+Audience 人群卡将名称、人数及对应操作集中，保持筛选和预览交互。
+
+### 2026-12-03 · 人群全匹配
+
+Audience 不再按优先级独占家庭。各组可独立匹配同一批家庭，右栏总覆盖去重。当前为浏览器样例预览。
+
+### 2026-12-03 · Audience 右栏仅保留汇总
+
+Audience 编辑步骤移除右侧 Audience Segments。各组人数在左卡，右栏保留 Audience Summary。

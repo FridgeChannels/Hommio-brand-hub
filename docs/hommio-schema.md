@@ -802,6 +802,8 @@ Shopify 已绑定且 Toki 已接上时，某一档可以有自己的每次得分
 
 这一版不写入、不读取 `provider = recharge` 的行。订阅、退订、跳过用 `hommio_quikr_link` 里品牌填写的地址。Toki 的凭证引用仍放在这张表，`provider = toki`。
 
+2026-12-03 Quikr 请求路由配置页并行读取当前品牌、渠道的 `hommio_product` 目录和 `hommio_quikr_link` 快捷入口。订阅、物流、售后继续用 `(customer_id, channel, shortcut)` 更新现有链接行的 `purpose`、`title` 和 `url`，其中 `title` 沿用原按钮文案，清除链接时 `url` 为 NULL。独立样例的配置和正式页尚未发布的草稿使用浏览器存储。
+
 ## 会员与外观
 
 会员不建等级表。前提是品牌的 Shopify 已绑定，并且持卡人在该卡连接了自己的 Shopify 账号，品牌也已接 Toki。当前等级再写成 `hommio_dimension_value` 的 `membership_tier`。某一档自己的分值在 `hommio_action_tier_reward`。查询字段到来之前不写向 Toki 取等级的实现。对接见 `docs/membership-consumer.md`。
@@ -890,3 +892,20 @@ hommio_product.quikr_details 为商品公开详情和规格行，quikr_source �
 ### DTC Community Discovery 迁移（20261203075225）
 
 `hommio_community_setting.enabled` 仍由 Hommio 管理书面授权。已有 `sync_enabled`、`mode`、`sources`、`tags` 继续存留，Discovery 的账号和话题独立保存在 `discovery_criteria`，不会把旧商品标签转换为社交条件。任务表保存 `criteria_revision`、`criteria`、`prompt_version`、`status`、`attempts`、`lease_token`、`lease_until`、`created_at`、`finished_at`、`inserted_count`。设置表、帖子表和任务表启用行级安全，应用经同品牌渠道的后端接口读写。只向服务端角色授权任务读写和三个 RPC。帖子来源扩展到 Instagram、TikTok、YouTube、X、Facebook、Reddit，原有商品评价与收藏照常读写。
+
+### F14 · Audience Builder V1（待应用迁移）
+
+`20261203130000_hommio_audience_builder.sql` 定义下列正式配置与快照。品牌通过已登录的 Campaign API 读取可用维度、规则和聚合数量。配置写入使用既有品牌权限，所有新表启用 RLS，仅由服务角色访问。
+
+| 表或字段 | 用途 |
+| --- | --- |
+| `hommio_audience_household` | 一张真实登记卡对应一条随机 UUID。按品牌、渠道维护生产、演示、旧活动分类及 `eligible_since`、`revoked_at`。需由平台核实并登记资格，迁移不回填历史卡。 |
+| `hommio_audience_filter`、`hommio_audience_setting` | 20 个标准维度的标签类型、运算符、可用值及缺数据状态。平台统一设置 14 天意向、30 天行为／沉睡、7 天新访客以及每组最低 10 户发布门槛。 |
+| `hommio_audience_evidence` | 由受信任的来源写入去标识化标签及证据类型、可信度、次数、首末观察、有效期、环境及撤回状态。匹配只接收当前有效、可信度至少 0.7、生产资格生效后且已授权的证据。 |
+| `hommio_event.properties` | 正式卡事件记录 `source=registered_card`，入库时按已登记资格附环境。消费者券包的领取事件沿用券 ID 并按同一资格附环境。画像只读取显式生产且非样例的事件。 |
+| `hommio_list_item`、`hommio_list_operation` | 生效后未购条目只通过渠道正式商品匹配公开目录名称作为清单标签。至少相隔 7 天的同项添加记录可生成补货预测。原始清单文字留在已有应用内。 |
+| `hommio_product.product_type/product_types`、`hommio_community_save` | 商品类别从有效商品互动和清单获得。已收藏且当前可见的帖子按平台标准分类提供内容兴趣。实卡打开产生 UTC 活跃时间、活跃度和首末访问时间。 |
+| `hommio_saved_audience` | 按品牌和渠道维护规则和排除、名称、描述、创建及更新时间。保存可复制或按更新时间更新。加载时重新计算。 |
+| `hommio_campaign.audience_groups/audience_summary`、`hommio_audience_assignment` | 分组草稿写 `draft_payload`。发布事务重新求值，写分组规则及 Group ID 对应的产品／内容／服务／券配置、统计和去标识化归属。主键 `(campaign_id,household_id)` 保证一次分配。组按数组顺序优先，剩余组始终最后。快照随此活动重新发布原子替换。 |
+
+`hommio_home` 按活动期和当前资格读归属快照。各组共用已验证 Banner 素材，读取对应的体验目的地及文案。旧活动沿用当前动态匹配。分组 DTC 券复用 `hommio_card_coupon_offers`、原库存及限领校验；Amazon 选券时校验商品 ASIN 授权和可用状态，由已绑定商品页承接。Preview 的重叠只统计排除后的候选，Excluded 统计任一组明确排除过的去重家庭。响应只回品牌汇总和 Group ID。资格撤回屏蔽对应的正式卡投放，行为变化保留已发布归属。

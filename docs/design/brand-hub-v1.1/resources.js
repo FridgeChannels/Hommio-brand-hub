@@ -243,6 +243,7 @@
     if(!response.ok)throw new Error(body.error||'Could not read the product catalog.');
     return body;
   }
+  H.readProductCatalog = () => catalogRequest();
   H.page(base+'products',(path,q)=>{
     if(!liveData||storedProducts)return catalog('products',q);
     const sellingAccounts=H.channel()==='amazon'?H.amazonResources:null;
@@ -437,7 +438,7 @@
   let returnFromResults = null;
   let editorBaseline = null;
   let scheduleTimer;
-  const surveyPurposes = ['', 'Preference', 'Reward preference', 'Product discovery', 'Feedback', 'Vote', 'Other'];
+  const surveyPurposes = ['Preference', 'Reward preference', 'Product discovery', 'Feedback', 'Vote', 'Other'];
   const newQuestion = () => ({ prompt: '', options: ['', ''] });
   const surveyListLink = () => H.link('Survey list', surveyPath);
   const surveyPhase = row => row.status==='Unscheduled'?'Unscheduled':H.resourceOps?.phase(row) || row.status;
@@ -645,9 +646,11 @@
         button('Remove question','res-remove-question',{variant:'danger'})) + '</div></div></fieldset>';
   }
   function configFields(row) {
+    const purpose=surveyPurposes.includes(row.purpose)?row.purpose:'';
     const information = field('Survey name', input('res-survey-name',row.name),rowTag('surveys',row,['name']))
       + (row.status==='Paused' ? kv('Status','Paused') : field('Status','<select id="res-survey-status">' + opt('Draft', row.status==='Unscheduled'?'Draft':row.status) + opt('Active',row.status,'Use schedule') + '</select>',rowTag('surveys',row,['status'])))
-      + field('Survey purpose','<select id="survey-purpose">' + surveyPurposes.map(p => opt(p,row.purpose,p || 'Select purpose')).join('') + '</select>')
+      + field('Survey purpose','<select id="survey-purpose">' + (purpose?'':H.emptySelectOption()) + surveyPurposes.map(p => opt(p,purpose)).join('') +
+        opt('none',purpose,'No purpose') + '</select>')
       + field('Internal notes','<textarea id="survey-notes" rows="2">' + h(row.notes) + '</textarea>');
     return panel('Survey information','<div class="grid-2">' + information + '</div>') + (H.resourceOps?.surveyControls(row) || '')
       + panel('Completion conditions', field('Mark complete when',select('res-completion',['All questions answered','At least one question answered',...(row.completion==='Required questions answered'?[row.completion]:[])],row.completion),rowTag('surveys',row,['completion'])));
@@ -755,8 +758,9 @@
   }
   function surveyDraft() {
     const id = editor().dataset.id;
-    const previous = find('surveys',id);
-    return {...(previous && surveyRecord(previous)),...H.resourceOps?.surveyDraft(),id, name:val('res-survey-name'), purpose:val('survey-purpose'),notes:val('survey-notes'),
+    const previous = find('surveys',id), purpose=val('survey-purpose');
+    return {...(previous && surveyRecord(previous)),...H.resourceOps?.surveyDraft(),id, name:val('res-survey-name'),
+      purpose:purpose==='none'?'':purpose,notes:val('survey-notes'),
       status:val('res-survey-status') || editorBaseline?.status || 'Draft', completion:val('res-completion'), questions:[...questionList().children].map(readQuestion),updated:stamp()};
   }
   function rememberDraft() {

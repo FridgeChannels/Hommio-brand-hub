@@ -13,7 +13,7 @@
   const value = id => document.getElementById(id)?.value.trim() || '';
   const fact = (label, text) => `<div class="res-kv"><span>${h(label)}</span><strong>${h(text || '—')}</strong></div>`;
   const option = (id, label, selected) => `<option value="${h(id)}" ${id === selected ? 'selected' : ''}>${h(label)}</option>`;
-  const select = (id, options, selected, action = '') => `<select id="${id}" ${action ? `data-change="${action}"` : ''}>${option('', 'Select', selected)}${options.map(entry => option(...entry, selected)).join('')}</select>`;
+  const select = (id, options, selected, action = '') => `<select id="${id}" ${action ? `data-change="${action}"` : ''}>${options.some(([value])=>value===selected)?'':H.emptySelectOption()}${options.map(entry => option(...entry, selected)).join('')}</select>`;
   const box = (id, label, yes = false, attrs = '') => `<label class="cp-tick"><input id="${id}" type="checkbox" ${yes ? 'checked' : ''} ${attrs}><span>${h(label)}</span></label>`;
   const errorBox = '<p id="amz-resource-error" class="res-error" role="alert" hidden></p>';
   const errorText = text => {
@@ -273,7 +273,7 @@
   H.action('amz-promo-start', el => perform(el, couponsPath, openPromotion));
   H.action('amz-promo-choices', el => {
     draft.accountId = el.value;
-    document.getElementById('amz-promo-product').innerHTML = option('', 'Select', '')+
+    document.getElementById('amz-promo-product').innerHTML = H.emptySelectOption()+
       draft.products.filter(item => item.selling_account_id === el.value).map(row => option(row.id,`${row.product_name} · ${row.asin}`)).join('');
   });
   H.action('amz-promo-mode', el => {

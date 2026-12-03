@@ -7,6 +7,79 @@ const root = '/brand/resources/';
 const button = (scope,name) => scope.getByRole('button',{name,exact:true});
 const dialog = page => page.getByRole('dialog');
 
+test('Hosted Points shows saved rules and stages only writable coupon thresholds for review', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1259, height: 886 } });
+    let canWriteConfig=true;
+    let points=25, writes=0, finishAttempt;
+    const firstAttempt=new Promise(resolve=>{finishAttempt=resolve;});
+    await page.route('**/api/auth/me?*', route=>route.fulfill({json:{customer:{nickname:'Test brand'},access:{canWriteConfig}}}));
+    await page.route('**/api/admin/points?*', async route => {
+      if(route.request().method()==='POST'){
+        assert.deepEqual(route.request().postDataJSON(),{action:'publish-thresholds',thresholds:[{id:'coupon-1',expected:25,points:30}]});
+        if(++writes===1){
+          await firstAttempt;
+          return route.fulfill({status:503,json:{error:'Could not publish coupon thresholds.'}});
+        }
+        points=30;
+        return route.fulfill({json:{updated:1}});
+      }
+      return route.fulfill({ json: {
+        balanceSource: 'hommio', actions: [{key:'open_card',label:'Tap a card',points:8,enabled:true}], coupons: [{ id: 'coupon-1', title: 'Existing coupon', enabled: true,
+          unlocks: [{ conditionKey: 'points', audience: 'everyone', points, writable: true }] }],
+      } });
+    });
+    await page.goto('http://127.0.0.1:4180' + root + 'points?channel=dtc');
+    const section = page.locator('#points-coupons');
+    const row = section.getByRole('row').filter({ hasText: 'Existing coupon' });
+    await row.getByText('25 pts', { exact: true }).waitFor({ timeout: 5000 });
+    assert.equal(await button(section, 'Add Coupon Reward').count(), 0);
+    assert.equal(await page.locator('main .points-section input').count(), 0);
+    assert.equal(await page.locator('main .points-save-bar').isVisible(), false);
+    await button(row, 'Edit Existing coupon').press('Enter');
+    const required = dialog(page).getByLabel('Required Points', { exact: true });
+    assert.equal(await required.inputValue(), '25');
+    assert.equal(await dialog(page).getByRole('checkbox',{name:'Active',exact:true}).count(),0);
+    assert.equal(await button(dialog(page),'Apply').isDisabled(),true);
+    await required.fill('30');
+    await button(dialog(page), 'Apply').click();
+    await row.getByText('30 pts', { exact: true }).waitFor();
+    await row.getByText('Pending publication',{exact:true}).waitFor();
+    await button(page,'Review changes').click();
+    await dialog(page).getByText('Existing coupon',{exact:true}).waitFor();
+    await dialog(page).getByText('25 pts → 30 pts',{exact:true}).waitFor();
+    const publish=button(dialog(page),'Publish changes');
+    await publish.click();
+    const busy=button(dialog(page),'Publishing…');
+    await busy.waitFor();
+    assert.equal(await busy.isDisabled(),true);
+    assert.equal(await button(dialog(page),'Cancel').isDisabled(),true);
+    await page.keyboard.press('Escape');
+    assert.equal(await dialog(page).isVisible(),true);
+    finishAttempt();
+    await dialog(page).getByRole('alert').getByText('Could not publish coupon thresholds.').waitFor();
+    await button(dialog(page),'Cancel').click();
+    await button(page, 'Discard').click();
+    await row.getByText('25 pts', { exact: true }).waitFor();
+    assert.equal(await page.locator('main .points-save-bar').isVisible(), false);
+    await button(row,'Edit Existing coupon').click();
+    await required.fill('30');
+    await button(dialog(page),'Apply').click();
+    await button(page,'Review changes').click();
+    await publish.click();
+    await row.getByText('Pending publication',{exact:true}).waitFor({state:'hidden'});
+    await row.getByText('30 pts',{exact:true}).waitFor();
+    assert.equal(await row.getByText('Pending publication',{exact:true}).count(),0);
+    canWriteConfig=false;
+    await page.reload();
+    await row.getByText('30 pts',{exact:true}).waitFor();
+    assert.equal(await button(row,'Edit Existing coupon').count(),0);
+  } finally {
+    await browser.close();
+  }
+});
+
 async function withPage(run, width=1440) {
   const browser=await chromium.launch();
   try {

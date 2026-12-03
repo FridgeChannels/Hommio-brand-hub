@@ -283,7 +283,7 @@ function ingredientFields(row, index, count) {
     h(editor.assets.get(ingredientKey(row.name))?.message || '') + '</small>' +
     '<div class="recipe-field-pair">' + generic('quantity', 'Quantity', 'type="number" min="0" step="any" aria-required="true"', true) +
     field(id + '-unit', 'Unit', '<select id="' + id + '-unit" data-recipe-field="unit" ' + labelAttrs(id + '-unit', 'Unit', 'aria-required="true"') + '>' +
-      option('', 'Select unit', other ? 'Other' : row.unit) + Object.keys(recipeUnits).map(unit => option(unit, unit, other ? 'Other' : row.unit)).join('') +
+      (row.unit ? '' : H.emptySelectOption()) + Object.keys(recipeUnits).map(unit => option(unit, unit, other ? 'Other' : row.unit)).join('') +
       option('Other', 'Other', other ? 'Other' : row.unit) + '</select>', true) + '</div>' +
     (other ? generic('unit', 'Custom Unit', 'maxlength="50" placeholder="Enter custom unit" aria-required="true"', true)
       .replaceAll(id + '-unit', id + '-custom-unit') : '') +

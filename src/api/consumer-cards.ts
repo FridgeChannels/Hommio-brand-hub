@@ -243,7 +243,7 @@ export async function handleConsumerCards(
         errorJson(res, 400, "Invalid activity.");
         return true;
       }
-      const properties: Record<string, string> = {};
+      const properties: Record<string, string> = { source: "registered_card" };
       for (const key of [
         "product_id",
         "coupon_id",

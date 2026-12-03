@@ -1484,3 +1484,222 @@
 
 - 推送前远端新增 `dbc1dcd`。重放尚未发布的提交，合并搜索和列表规格、Analytics 的正式商品曝光数据和本地积分来源，并保留双方的测试与功能记录。
 - 重放后类型检查、70 项定向测试和 3 项 Chrome Analytics 用例通过。4180 受控活跃家庭数直达／侧栏切换为 DTC 374／64 ms、Amazon 178／63 ms。
+
+## 2026-12-03 · Points 移除 Add Coupon Reward
+
+- 需求与规格。按 Coupon Unlock Rules 批注，移除正式 Points 标出的 Add Coupon Reward。正式规则兼容既有券门槛的编辑权限与保存，独立样例仍用于演示新增流程。开发清单及本版范围已登记。
+- 红测。4180 正式页面已加载门槛数据，浏览器仍找到一个 Add Coupon Reward，断言按预期失败。
+- 实现与验证。`points.js` 在正式页省略新增按钮，现有行的 Edit 沿用原事件和权限。4180 已登录 DTC 的真实 QA pantry 门槛 25 pts 直达／从 Coupons 点击 373／404ms；实际打开抽屉读到 25 并取消。1259px Chromium 验证编辑、Apply 和 Discard 恢复，正式 Points Vitest 3/3、脚本语法和 diff 检查通过。
+
+## 2026-12-03 · Quikr 与 Points 编辑状态
+
+- 需求与规格。已登录 4180 实操复现 Quikr 有无法保存的 Edit、服务关键词仍取焦点。Points 把只读规则渲染成 12 个禁用输入，干净页面仍有禁用保存栏，变更审核没有列出前后值。保留原字段权限、批量发布与独立样例。已登记开发清单和本版范围。
+- 红测。正式 Chromium 中 Quikr 带 `edit=support` 仍显示编辑表单；Points 只读区仍包含四个控件。两条可执行断言按预期失败。
+- 实现。`quikr-destinations.js` 按账号权限和可保存字段显示编辑入口，订阅和查件在用途摘要下编辑地址，并统一校验、保存中和返回焦点。`points.js` 用文本呈现只读设置，券门槛先应用到草稿、标记待发布，再列出分值变化供确认。发布失败保留草稿。样式与受控浏览器用例在各自模块同步更新。
+- 实际页面验收。4180 登录 DTC 后，Quikr 已保存的查件链接直达 465 ms，从 Account 经侧栏点击 508 ms。打开编辑后修改草稿再取消，焦点回到 Edit。Points 已保存的 QA pantry 券门槛 25 pts 直达 376 ms，从 Quikr 经侧栏点击 799 ms。应用草稿显示 30 pts 和待发布，审核显示 25 pts → 30 pts，取消并放弃后恢复 25 pts。真实账号操作到审核和取消为止。
+- 自动验收。Quikr Chromium 5/5，正式 Points Chromium 1/1，独立 Points 样例以 Chromium HTTP 路由载入后 7/7。受控正式用例覆盖无配置权限、失败重试和发布后重新读取。`npm test -- tests/dashboard/live-points.test.ts tests/dashboard/quikr-delivery-api.test.ts tests/dashboard/quikr-shortcuts.test.ts tests/dashboard/admin-quikr.test.ts` 16/16，`npm run typecheck`、`npm run build` 和 `git diff --check` 通过。
+
+## 2026-12-03 · Quikr 请求路由配置 V1.0
+
+- 需求与可执行性。按 PRD 更新 Resources → Quikr，取代前条正式链接内联编辑。核对快捷入口保存、正式目录、渠道及消费者链接合同。现有接口支持订阅、物流和售后 HTTPS，未提供品牌关键词、独立目的地名称或商品和优惠覆盖字段。开发清单和本版范围已登记正式交付与独立样例验收。先写浏览器测试，再实现表格、弹窗及保存和失败状态。
+- 红测。4180 受控正式页未显示加载骨架，独立样例也没有带四个列标题的语义表格与路由级弹窗。两个新增浏览器用例按预期失败。
+- 实现与首次实操。正式页已使用语义表格、快捷入口读写、只读权限、局部错误、弹窗校验与取消确认。独立样例持久化 Chip、名称和地址覆盖。已登录 MOSH QA 打开物流弹窗，编辑草稿并放弃，原地址保留。真实 DTC 的五个商品逐行占用过多首屏高度，补充浏览器用例覆盖首个商品、查看更多和服务链接同时可见。
+- 红测与修正。1280×850 受控正式目录含六个商品时，已保存查件地址跌出视口。正式商品列折叠次要目的地，保留首条和展开入口。另一项红测允许 Find offers 的第二条路由加入已由第一条使用的 WALLET。统一按当前能力对新关键词做去重，存量样例与恢复默认仍保留既有关键词。
+- 正式实操。已登录 Chrome，4180、1920×1080、MOSH QA DTC。首屏为已保存的 `https://moshlife.com/pages/order-tracking`。工具计时上界直达 632 ms、Account 侧栏切回 962 ms。实点展开后看到第五个商品。Amazon 该账号显示渠道无可用商品、无钱包，服务无地址时显示 Needs link。正式账号只操作到编辑、取消与确认放弃，保存和清除用受控接口验证。
+- 自动验收。Quikr 专项 Chromium 7/7，覆盖 809、1440、1920px 和 768px／150% 缩放。独立样例商品名称与地址直达／侧栏分别为 68–74／41–45 ms。Quikr 与 Survey 混合回归按 Survey 当前 Actions 入口提交，Quikr 相关操作 2/2。Admin、快捷入口、卡端交付及模型 Vitest 17/17。类型、构建、脚本语法与 diff 检查通过。正式品牌关键词、独立名称和受限路由覆盖尚无法持久化，消费者语义联动待验。
+
+## 2026-12-03 · Quikr 正式页补齐 PRD 交互
+
+- 需求与规格。重新逐节核对 PRD。取代上一条把关键词与独立目的地表单限于样例的决定。正式页按路由开放编辑，按现有账号权限启用表单。原快捷接口可发布的字段保持读写，缺少接口的字段明确保存为当前浏览器草稿。数据库和消费者 AI 实现不纳入前端范围。
+- 红测。正式 4180 浏览器已读到 Find offers 的 My coupons 行，找不到 Edit；新增的两条优惠路由编辑用例按预期失败。
+- 实现。正式页每条可用路由进入统一表单，包括 Find offers 两条优惠和展开后的逐个商品。Capability 只读。增加关键词 Chip 与校验、允许覆盖的名称和地址、恢复与放弃确认。真实服务链接继续走现有快捷接口。其他改动写入当前账号和渠道的浏览器草稿，同次混改不发布部分字段。列表标明草稿和原已发布地址。
+- 实操。4180、已登录 MOSH QA、1259×886。实点 My coupons 输入并保存中文关键词，刷新读回草稿，Available offers 保持独立。删除测试关键词，第二条编辑相对路径并放弃，仍显示已发布的 `/me?tab=earn`。以真实查件地址可见计时，直达 916 ms、从 Account 点击 937 ms，均为工具计时上界。
+- 自动验收。Quikr 浏览器专项 9/9，Quikr 混合回归 2/2，相关 Vitest 17/17，类型、构建、语法及 diff 检查通过。受控覆盖数据加载、局部重试、只读权限、路径校验、重复词、清空、恢复、保存失败保留输入及品牌／渠道隔离。跨浏览器发布和消费者语义路由待正式接口。
+
+## 2026-12-03 · Quikr 弹窗的 Capability 文本展示
+
+- 需求与规格。按 Quikr 弹窗批注，将系统固定的 Capability 从只读文本框改为静态标签和值，继续使用同一能力名称。开发清单和本版范围已登记。
+- 红测。正式 4180 的 Quikr 浏览器用例已打开物流弹窗，仍找到一个名为 Capability 的文本框，缺失断言按预期失败。
+- 实现。共享 Quikr 弹窗用静态文本对呈现 Capability 和能力名。描述项位于表单控件区上方，复用全局字体和间距。浏览器断言覆盖商品、优惠和物流弹窗中的名称和文本语义。
+- 实操与验收。4180 已登录的 MOSH QA DTC 打开 Manage subscription，看到静态能力名称。焦点在 Keywords，按 Tab 到 Destination Name，取消后返回列表。1280×720 的真实订阅链接在视口内可见，直达／Account 侧栏切入上界 705／418 ms。Quikr 浏览器专项 9/9，相关操作回归 2/2，类型、脚本语法和 diff 检查通过。
+
+## 2026-12-03 · Campaigns 日期筛选英文格式
+
+- 需求与规格。按 Campaigns 列表的 From date 批注，将中文浏览器的日期年月日和日历文字固定为英文。沿用 Campaigns 原日期区间比较、日历入口和清除行为。开发清单和本版范围已登记。
+- 红测。4180 的中文 Chromium 打开 Campaigns Date filter 后，From date 没有 YYYY/MM/DD 格式提示，新增的两字段筛选用例按预期失败。
+
+
+- 回填红测。先打开真实日期筛选，再返回延迟的活动匹配数，日历被整页重绘关闭。受控 Chromium 在收到新匹配数后复现了同一问题。
+- 实现。Campaigns 的两个日期框固定 YYYY/MM/DD，日历的月份、星期、日期名称、按钮和验证提示固定为英文。选择或输入日期仍转换为原 ISO 值。匹配数异步回填只刷新对应单元格，保留日期面板、日历与焦点。
+- 实操与验收。4180 已登录 MOSH QA DTC 在 1280×720 查看英文占位和日历，选择 2026/12/03，输入起始日得到无匹配，再清除并恢复清单。首条真实活动 MOSH QA · Peanut Butter Cup 直达／Account 侧栏切入上界为 396／101 ms。中文 Chromium 日期范围、无效日期、匹配数回填、键盘和清除测试通过，相关浏览器 5/5、Vitest 19/19，类型、脚本语法和差异检查通过。
+
+## 2026-12-03 · Campaign 向导步骤按钮
+
+- 需求与规格。按 Audience 底部两条批注，统一相邻主步骤的 Previous 和 Next，图标分别向左和向下。核对四步向导、Banner 内部步骤及现有校验。开发清单和本版范围已登记。
+- 红测。4180 浏览器进入 Audience 后，底部仍为 Back to Basic Information 和 Continue to Experience，新文案断言按预期失败。
+- 实现。Campaign 的相邻主步骤复用 Hub 左箭头和下箭头，底部显示 Previous／Next。保留 Banner 子步骤、现有校验、草稿及发布事件。正式和独立样例的受影响测试选择器切换到新文案。
+- 实操。4180 已登录 MOSH QA，1280×720，打开 Lemon White Chocolate Crunch 的编辑向导。该活动打开时 Priority 为 -3，验收临时在独立标签页填入有效值并关闭，未保存。实点 Audience 的 Previous 退回 Basic Information，再用 Next 回 Audience 并进入 Experience。真实活动名直达／从列表进入的可见上界为 362／119 ms。
+- 自动验收。正式 Campaign 浏览器专项 3/3，涵盖 809px／1440px 图标位置及步骤跳转。原型在 Chromium HTTP 路由中加载后，分钟校验、Banner 向导和受众来源回归 3/3。类型、脚本语法与差异检查通过。旧跨页面组合测试在进入 Campaign 前等待原批次 Preview 按钮超时，旧 VM 样例另有早于正文的布局断言未通过。
+
+## 2026-12-03 · Campaign Audience Builder V1
+
+- 需求与规格。按 Audience 批注登记 F14 V1。核对新版 Campaigns 正式全流程和「正式卡 · 活动期内按当前事实匹配」。对新分组活动采用按优先级冻结的发布快照，现有活动继续沿用其动态规则。开发清单明确生产证据资格、不可用维度、独立体验以及首屏验收字段。
+- 红测。专项 Vitest 3 项按预期失败，分别确认正式预览接口仍返回 405、分组发布仍走旧事务、快照迁移缺失。
+- 浏览器红测。4180 的活动详情打开后找不到 Audience Groups，新增 Chromium 路径按预期失败。
+- 实现。正式 Campaign 第二步接入 Audience Groups、推荐、自定义组合与排除、优先级、预览及保存规则。Experience 按 Group ID 配置商品、内容／服务和现有券，Review 点击后重新校验，发布在同一事务冻结去重归属和投放体验。证据与环境资格、字段写入、资格撤回和消费者读法已记入库表文档。
+- 隔离 PostgreSQL 验收。实际执行迁移，覆盖 20 维度、真实结构事件、推荐组、组内 AND／组间 OR、排除、重叠、兜底、缺失与过期标签、跨品牌／环境／渠道、模板更新及发布的最小组规模。实测行为删除不改快照，撤回资格后停止 Banner，DTC 券只对有该组券资格的测试卡显示。
+- 4180 Chromium 受控非空数据。完成推荐与自定义、预览失败重试、修改条件后过期、键盘与拖拽优先级、保存和加载、分组配置、审核、确认发布并读回。809／1440／1920px 和 1150px／150% 缩放下，已保存组人数直达 71–81 ms、切换 25–30 ms；Experience 已保存组 URL 直达 66–75 ms、切换 27–42 ms；Review 发布快照直达 36–40 ms、切换 30–42 ms。
+- 4180 已登录 MOSH QA DTC、1259×886。旧活动已保存箱条件直达上界 381 ms、从 Review 切入上界 326 ms。同一页打开新版 Audience Builder 和 Custom Audience，正式接口反馈共享库尚缺迁移。生产资格、真实非空分组与 Experience、正式发布和实际券库存的验收仍待部署。本次未保存或发布测试活动到共享库。
+- 定向 Vitest 7 文件 30 项通过，带隔离数据的 PostgreSQL 1/1、浏览器 2/2、类型检查与构建、脚本语法和 diff 检查通过。另运行旧独立原型 magnets.check，4 项通过、7 项失败。在同一组测试上加载 Git 基线复现相同 7 项，涉及旧批次历史、旧 Banner 流程及跨页面 Preview。
+- 最终复测。按稳定的 Audience 深链接及桌面尺寸复跑：组人数直达／切换 69–83／29–30 ms，组 Experience URL 68–74／28–32 ms，Review 快照 36–37／29–40 ms。包含商品分类、Community 收藏、明确环境事件及分组券的迁移集成再次通过。
+
+## 2026-12-03 · Audience 20 个筛选维度全部可选
+
+- 需求与规格。按用户复核取代 F14 V1 把没有证据的 Attribute 设为不可选的界面决定。20 个维度可配置，固定值在数据未就绪时仍提供，匹配继续校验证据。开发清单与本版范围已登记。
+- 红测。4180 模拟当前共享库返回 503 时，Custom Audience 已打开，Attribute 的五个选项组实际为零，新验收按预期失败。
+- 实现。Audience Builder 在浏览器按五类提供 20 个可配置选择及固定预设。实时证据只更新可用状态和实有值。动态商品、品类和清单选项按需读取同渠道正式商品目录，输入筛选值不会创建标签。前端补足选项，现有预览仍由服务端按证据验证。
+- 4180 实操。已登录 MOSH QA DTC、1259×886，逐项核对五类 20 项均可选，实际勾选 Flavor Preference → Chocolate，另在排除条件选 Subscription Interest → Active Subscriber。Specific Product 从真实目录读到 Chocolate Sea Salt，选择维度到选项载入上界 747 ms；点 Custom Audience 到 20 项出现上界 547 ms。Custom Audience 为向导内编辑入口，旧活动没有单独直达此编辑状态。旧活动外层冷开这次工具上界 1390 ms。未写入活动，真实人群预览仍待共享库迁移。
+- 自动验收。Chromium 专项 3/3，覆盖缺迁移与部分证据、五类全部可选、固定值、真实目录结构的商品与品类值、排除选项、预览拒绝及既有发布流程。受控非空组人数直达／切换 70–95／24–36 ms，四档桌面尺寸和缩放均通过。Campaign 定向 Vitest 8/8，类型、脚本语法及 diff 检查通过。
+
+## 2026-12-03 · Audience 移除排除条件编辑
+
+- 需求与规格。按 Exclude Households 批注精简 Audience Builder，更新 F14 V1 和上一项 20 个维度的排除编辑范围。当前向导不再新增或编辑排除，历史配置继续生效。开发清单及本版范围已登记。
+- 红测。4180 Chromium 已加载五类 20 项选项，编辑器仍找到一处 Exclude Households，新增缺失断言按预期失败。
+- 实现。Audience Builder 只渲染 Filters，移除排除字段的编辑、按钮及预览和汇总中的独立人数。新组随原接口提交空的排除集合，历史草稿与模板保留已保存的排除规则及其组摘要。数据库结构与已有归属读取沿用同一兼容路径。
+- 实操。4180 已登录 MOSH QA DTC，在独立标签进入原活动。真实已保存箱条件直达／Review 切换可见上界 543／98 ms。进入 Custom Audience 后实选 Chocolate，Attribute 有 20 项，排除区块为零，预览入口仍可见。验收未保存活动。
+- 自动验收。浏览器专项 4/4，覆盖缺迁移、旧规则读回预览、所有 20 项及原发布流程。非空受控组人数直达／切换 77–98／26–40 ms，覆盖 809、1440、1920px 和 1150px／150% 缩放。
+
+## 2026-12-03 · Audience Builder 来源单选
+
+- 需求与规格。按四个来源入口批注，将原来两枚动作按钮和两枚切换按钮合为单选下拉。每次只编辑一种来源，各自配置在原面板内呈现。开发清单和本版范围已登记。
+- 红测。4180 Chromium 已显示 Audience Groups，找不到 Audience Source 单选控件，新增断言按预期失败。
+- 实现。Audience Builder 用一个原生 Audience Source 下拉切换四种来源。已保存人群在原面板里选择，按需读取模板及错误重试。切换后只显示当前来源的配置，回切可以读回已填内容，计算仍需重新预览。
+- 实操。4180 已登录 MOSH QA DTC，在独立标签核对四个下拉项，默认推荐。勾选 Chocolate 后切入剩余家庭，Filters 隐藏。选择已保存人群时，原面板内显示共享库待迁移及重试。切回自定义仍勾选 Chocolate。真实已保存箱条件直达／从 Review 切换可见上界 743／98 ms。未写入该活动。
+- 自动验收。Chromium 4/4，覆盖原生键盘按首字母选择、四种来源互斥、回切保留、内联模板读回、已存在剩余组时禁用重复选项及缺迁移处理。受控非空组人数直达／切换 70–96／26–44 ms，覆盖窄窗、常规桌面、大屏及 150% 缩放。Campaign 定向 Vitest 8/8，类型、脚本语法与 diff 检查通过。
+
+## 2026-12-03 · Audience Builder 浏览器演示
+
+- 需求与规格。按数据重试按钮批注，F14 分组向导改为仅浏览器演示。先完成单选来源、条件、样例预览、保存及分组体验，暂缓原 V1 数据接入、真实 SN 预览与发布。开发清单及本版范围已更新。
+- 红测。4180 浏览器阻断受众及分组写接口时，页面找不到 Sample data 标记也无法选中推荐人群，新增离线流程验收按预期失败。
+- 实现。分组界面的推荐、规则计算、优先级和模板改用本地样例。按已登录品牌与渠道保存草稿和模板。体验改用样例商品、优惠券和浏览器图片，Review 可保存本地预览。新建和已保存的浏览器草稿直达也不读取正式活动数据，正式活动仍可从原列表打开。此前编写的数据库代码本轮未应用。
+- 实操。4180 已登录 MOSH QA DTC，从原活动打开 Builder。在 268 ms 工具计时上界内选择 High Purchase Intent 并绘制 18 个样例家庭。实际配置样例 Banner、Chocolate Protein Bar 和 15% off，进入 Review 看见对应组合及 Save preview。无数据库重试入口，未在账号写入草稿或预览。
+- 自动验收。Chromium 3/3，阻断 Campaign、商品、优惠券与旧图片接口后完成推荐、自定义、优先级、保存／刷新／复用模板、剩余组、样例图片、分组券及 Review，确认浏览器草稿跨品牌与渠道隔离。受控非空样例下，Audience 组人数直达／切换 73–82／27–36 ms，Experience 已保存目标 47–57／66–110 ms，Review 目标 37–48／35–38 ms。8 项定向 Vitest、类型、脚本语法和 diff 检查通过。
+
+## 2026-12-03 · 下拉只列出可选值
+
+- 需求与规格。按 Audience Attribute 批注核对 DS01。正式 Brand Hub V1.1 及同版演示的下拉展开时只显示实际选项，字段未选时留空，保留业务默认值和可清除值。开发清单和本版范围已登记。
+- 红测。4180 Chromium 在自定义人群中读取到 Attribute 当前值为空，但首项仍为可选择的 Select attribute。新增断言按预期失败。
+- 实现。`hub.js` 提供原生下拉共用的空白状态。Campaign、Recipes、Survey 和 Amazon 相关选择器仅在未选时使用该状态，菜单保留实际选项。Survey 可选用途通过 No purpose 清空，保存时仍为原来的空字符串。修改仅涉及前端渲染及表单逻辑。
+- 实操。4180 已打开独立的新建 Campaign，选择 Custom Audience 并展开 Attribute。当前值为空，首项为 Product Category，共有 20 个维度。选择 Purchase History 后 Value 首项为 First-time，选入 Repeat Buyer 后显示该值。未保存测试草稿或修改原活动。
+- 自动验收。4180 受控非空样例 Chromium 4/4。验证空白选中项从菜单隐藏、业务值可选、Survey 目的清空后提交空值、Amazon 切换卖家后产品重新待选，以及样例分组向导在数据接口被阻断时可完成。Campaign 业务字段直达／切换耗时为 Audience 组人数 90–103／34–39 ms、Experience 已保存目标 52–63／89–106 ms、Review 目标 41–50／35–42 ms，覆盖窄窗、常规桌面、大屏及 150% 缩放。1280 px 下 Recipes 首条食谱 85／55 ms、Survey 首条问卷 56／134 ms、Amazon 促销默认卖家 64／388 ms。Recipes、Survey 和 Amazon 的正式非空数据分支待验。定向 Vitest 22/22，类型、脚本语法和 diff 检查通过。
+
+## 2026-12-03 · Audience 左右工作区与实时汇总
+
+- 需求与规格。按 Audience 标题批注应用 UI UX Pro Max，恢复左侧 Builder、右侧实时 Summary。F14 增补布局、预览与已确认统计、纯前端计算和桌面验收，引用此前「Audience Builder 浏览器演示」。
+- 红测。4180 Chromium 打开新版 Audience，找不到作为独立侧栏的 Audience Summary，新增浏览器断言按预期失败。
+- 实现。`audience-builder.js` 和 `audience-builder.css` 以左侧 Builder、分组表和右侧 Summary 重排工作区。推荐卡合并人数和选择操作，分组表保留优先级与组操作。右栏区分活动总数与正在编辑的组，随完整筛选条件自动计算，保留手动预览和确认。窄工作区按 Builder、Summary 和 Groups 依次排列。计算继续使用浏览器样例。
+- 实操。4180 MOSH QA DTC 独立标签打开批注活动的 Builder，确认 High Purchase Intent 后去重人数为 18。勾选 Active Time 的 Morning 后，右栏自动显示 24 个去重家庭、6 个重叠家庭，新组最终 6 个。向下滚动核对右栏保持可见，取消后恢复已确认的 18。未保存或发布测试草稿，原标签页保留未保存编辑。
+- 自动验收。`BRAND_TEST_CHROME=… node --test docs/design/brand-hub-v1.1/audience-builder.check.cjs` 4/4。覆盖双栏、窄窗及 150% 缩放、自动预览、零匹配、输入焦点、取消与确认、优先级重算及样例分组向导原流程。4180 Chromium 809、1440、1920 px 以及 1150 px／150% 缩放下，已存组人数直达 72–97 ms、从 Review 切换 26–42 ms，页面无横向溢出。`npm test -- tests/dashboard/audience-builder.test.ts tests/dashboard/live-campaigns-read.test.ts` 8/8，`npm run typecheck`、脚本语法和 `git diff --check` 通过。本阶段业务人数来自样例。
+
+## 2026-12-03 · Audience Batch 筛选
+
+- 需求与规格。按用户要求在 F14 Custom Audience 增加 Batch，Value 使用批次列表。继续沿用此前「Audience Builder 浏览器演示」的样例数据范围，更新开发清单和本版范围。
+- 红测。4180 Chromium 进入 Custom Audience，Attribute 缺少 Batch 选项，新增批次流程测试按预期失败。
+- 实现。`audience-builder.js` 把 Batch 放入 Household Profile，复用单选 Value、运算符和草稿规则。`audience-sample.js` 给现有 48 个样例家庭分别分配三个批次，列表由同一批次归属数据生成。
+- 实操。4180 独立的新建活动标签选择 Custom Audience → Batch，Value 显示三个批次编号。选 SAMPLE-BATCH-002 后右栏显示 15 个样例家庭，关闭测试标签，未保存草稿。
+- 自动验收。4180 Chromium 5/5。批次专项验证 Value 未选时留空、切换批次后人数由 12 更新到 15、确认保存、重新打开与编辑恢复。1259 px 已存批次组人数直达／切换 58／33 ms，桌面宽度回归通过。定向 Vitest 8/8，类型、脚本语法和 diff 检查通过。
+
+## 2026-12-03 · 现有活动 Attribute 补齐标准选项
+
+- 需求与规格。批注定位到旧活动的 Household conditions，核对 F14 的 20 个维度原先只在样例 Builder 展示。两个入口共用目录，选到样例维度时直接配置它，正式条件与写入沿用现有路径。开发清单及本版范围已更新。
+- 需求更正。按随后明确的「Audience Builder 就是 Household Condition」，取代上一条合并下拉的方案。既有活动的原区域默认展示 Custom Audience Builder。保留显式的旧卡条件编辑入口，预览以新浏览器草稿隔离。开发清单和本版范围已更正。
+- 红测。4180 Chromium 在既有活动直达 Audience，Attribute 只显示两个正式配置选项，未看到 20 个标准维度与 Batch，默认 Builder 验收按预期失败。
+- 实现。`magnets.js` 在既有活动打开 Audience 步骤时直接进入同一区域的 Custom Audience，移除中间入口确认框。`audience-builder.js` 复用现有 Attribute、筛选和右侧汇总，并为这类预览提供原卡条件入口。样例保存生成独立浏览器草稿，隐藏原卡规则并保留源活动的编辑副本。保留旧条件的导航回归，测试显式选择旧卡条件模式。
+- 实操。4180 独立标签直达批注活动 MOSH QA 824 · Banner A 8429652，默认已显示 Custom Audience。读取 Attribute 的 20 个标准维度及 Batch，选择 Purchase Intent → High 后右栏自动显示 18 个样例家庭。从 Basic 返回 Audience 时原选择仍在。未保存或发布测试草稿，原标签页未重载。
+- 自动验收。`BRAND_TEST_CHROME=… node --test docs/design/brand-hub-v1.1/audience-builder.check.cjs` 6/6，含既有活动直达、步骤切换、独立草稿保存与重载、原卡条件恢复及零 API 写入。4180 受控 1259 px Chromium 中既有活动 Attribute 直达／切换 112／46 ms，样例组人数保存后直达 43 ms。`node --test --test-name-pattern='Campaign wizard uses Previous|Campaign entity Actions' docs/design/brand-hub-v1.1/design-system.check.cjs` 2/2；Audience 和 Campaign 定向 Vitest 8/8，类型、脚本语法与 diff 检查通过。
+
+## 2026-12-03 · Household Conditions 仅用 Audience Builder
+
+- 需求与规格。按用户明确要求，取代「现有活动 Attribute 补齐标准选项」中的旧条件编辑入口。移除入口、旧查询参数切换和正式旧条件表单。样例草稿隔离与历史读回保留，开发清单和本版范围已更新。
+- 红测。4180 Chromium 在既有活动的 Audience Builder 仍找到一个 Edit saved card conditions 按钮，新增单入口断言按预期失败。
+- 实现。`magnets.js` 删除旧正式编辑表单、入口事件与 `audience=cards` 分支，并保留只读历史条件。`audience-builder.js` 删除右上角切换按钮。活动向导回归改为从 Builder 确认分组后进入 Experience。
+- 实操。4180 独立标签打开批注活动的旧 `audience=cards` 链接，页面仍显示 Builder，右上角无旧入口，Attribute 有 21 个选项。选择 Batch 的 SAMPLE-BATCH-002，右栏预览为 15 个样例家庭。未保存测试草稿。
+- 自动验收。`audience-builder.check.cjs` 6/6，Campaign 导航及管理专项 2/2，`npm test -- tests/dashboard/audience-builder.test.ts tests/dashboard/live-campaigns-read.test.ts` 8/8。4180 受控 Chromium 1259 px 的既有活动 Attribute 直达／切换为 101／42 ms，已存样例首组人数直达 75 ms。类型、脚本语法及 diff 检查通过。
+
+## 2026-12-03 · Campaign Next 右箭头
+
+- 需求与规格。按 Audience 的 Next 批注，向导相邻主步骤的 Next 改用后置右箭头，取代「Campaign 向导步骤按钮」的下箭头。开发清单和本版范围已更新。
+- 红测。4180 Chromium 检查到 Next 仍渲染下箭头 SVG，右箭头断言按预期失败。
+- 实现。`magnets.js` 的共享向导底栏改用 Hub 的 `arrow-right` 图标，右箭头仍在 Next 文案后。
+- 实操。4180 独立标签打开批注活动，确认推荐样例人群后核对 Next 右箭头，点击成功进入 Experience，未保存测试草稿。
+- 自动验收。`node --test --test-name-pattern='Campaign wizard uses Previous' docs/design/brand-hub-v1.1/design-system.check.cjs` 1/1，覆盖 809 和 1440 px 的箭头方向及位置、键盘和步骤切换。Audience 既有活动专项 1/1，4180 受控 1259 px 环境下 Attribute 直达／切换 166／96 ms，已存组人数直达 72 ms。类型、脚本语法与 diff 检查通过。
+
+## 2026-12-03 · 直接选择 Audience Source 新增组
+
+- 需求与规格。按 Audience Builder 的 Add Audience Group 批注，取代此前的独立新增按钮。直接在 Audience Source 选择创建方式，更新开发清单与本版范围。
+- 红测。4180 Chromium 确认首个推荐组后仍找到 Add Audience Group，按钮数量断言按预期失败。
+- 实现。`audience-builder.js` 移除面板标题的独立按钮和对应事件。每组确认后清空来源，将焦点移回可用的 Audience Source。
+- 实操。4180 独立标签打开批注活动，先确认 High Purchase Intent，再从自动聚焦的 Audience Source 直接选择 Custom Audience，按 SAMPLE-BATCH-002 确认第二组，两组均显示于列表。未保存测试草稿。
+- 自动验收。`BRAND_TEST_CHROME=… node --test docs/design/brand-hub-v1.1/audience-builder.check.cjs` 6/6。窄窗、常规桌面、大屏及 150% 缩放下，已存样例组人数直达 75–108 ms、切换 27–37 ms。脚本语法、类型和 diff 检查通过。
+
+## 2026-12-03 · Selected Group 标题
+
+- 需求与规格。按 Audience 分组区标题批注，编辑步骤的分组区改为 Selected Group。开发清单和本版范围已更新。
+- 红测。4180 Chromium 确认首组后未找到 Selected Group，新增标题断言按预期失败。
+- 实现。`audience-builder.js` 在 Audience 编辑步骤的空列表和已确认列表使用 Selected Group 标题。
+- 实操。4180 独立标签进入批注活动，确认标题为 Selected Group。选择 High Purchase Intent 后标题仍显示 Selected Group，组人数为 18。未保存测试草稿。
+- 自动验收。`audience-builder.check.cjs` 对应浏览器专项 2/2，4180 受控桌面宽度和 150% 缩放下，已存组人数直达 69–112 ms、切换 30–39 ms。类型、脚本语法和 diff 检查通过。
+
+## 2026-12-03 · Campaign Audience V1.2
+
+- 需求与规格。按 V1.2 PRD 取代来源菜单、确认组、重叠指标和自动预览。默认直编、手动计算、按顺序分配及 Experience 门槛写入开发清单和本版范围。继续在 4180 使用浏览器样例，保留旧草稿。
+- 红测。4180 Chromium 进入 Audience 后找不到默认 Audience 1 区域，V1.2 多组端到端验收按预期失败。
+- 实现。`audience-builder.js` 和 `audience-builder.css` 改为直接编辑各组、单层 AND 与多值 OR、组内排除、手动预览及双栏汇总。`audience-sample.js` 按当前顺序去重，对缺证据保留未知状态。`magnets.js` 校验各组预览和 Experience 后才进入对应步骤。保留已有草稿的组 ID、条件和体验。
+- 实操。4180 已登录 MOSH DTC，独立标签直达批注活动并实看默认双栏。两组同时配置 Purchase Intent = High，手动预览后为 18／0 户；提升第二组后变为 0／18 户。进入 Experience，第二组缺配置时 Review 被阻止，分别加两张样例券后进入 Review。未保存或发布测试活动。
+- 自动验收。`audience-builder.check.cjs` 7/7，覆盖 AND、OR、排除、启用状态、预览失败重试、零匹配、组顺序、前序修改、确认删除、品牌和渠道隔离、旧 Batch 及稳定体验关联。4180 Chromium 样例复测覆盖 809、1440、1920 px 和 1150 px／150% 缩放。Audience 已存组人数直达／切换 74–132／27–38 ms，Experience 目的地 53–81／71–106 ms，Review 目标 54–66／31–44 ms。正式活动 Review、管理动作和步骤导航专项 3/3，定向 Vitest 8/8。`npm run typecheck`、脚本语法及 diff 检查通过。生产标签和正式投放未在本阶段验收。
+
+## 2026-12-03 · 移除 V1.2 Exclude 编辑区
+
+- 需求与规格。按 Exclude 区块批注取代 V1.2 的排除编辑范围。删除区块及新增按钮，保留历史规则匹配，开发清单和本版范围已更新。
+- 红测。4180 Chromium 打开有历史排除的草稿仍可见 Exclude 标题，无编辑区断言按预期失败。
+- 实现。`audience-builder.js` 删除排除区块及编辑路径；旧排除规则保留，只显示简短状态。移除 `audience-builder.css` 对相邻排除区的专用样式。
+- 实操。4180 独立标签打开批注活动，确认 Exclude 与 Add Exclusion 都已移除；Purchase Intent = High 的样例预览显示 18 户。未保存测试草稿。
+- 自动验收。`audience-builder.check.cjs` 7/7，包含旧排除继续影响结果及修改普通筛选后重新算人数。4180 受控桌面宽度及 150% 缩放下，已存组人数直达 73–97 ms、切换 34–41 ms。类型、脚本语法和 diff 检查通过。
+
+## 2026-12-03 · 恢复右侧 Audience Summary 指标
+
+- 需求与规格。按用户反馈恢复旧版 Audience 右侧统计，取代 V1.2 隐藏汇总重叠数的决定。保留手动预览与顺序分配。开发清单和本版范围已更新。
+- 红测。4180 Chromium 打开已有三组的草稿，右侧缺少 Unique Households，恢复指标断言按预期失败。
+- 实现。`audience-builder.js` 右栏恢复主去重指标、总匹配、重叠与更新时间，失效预览从汇总移除。`audience-sample.js` 按家庭累计去重重叠数，旧浏览器草稿缺字段时按有效预览补算。
+- 实操。4180 独立标签打开标注活动，预览两个匹配相同的人群。右栏显示去重 18、总匹配 36、重叠 18，带有样例数据更新时间。未保存测试草稿。
+- 自动验收。`audience-builder.check.cjs` 8/8，覆盖三组重复命中仍只计算一次重叠、旧草稿读回、失效及重算。4180 受控桌面宽度和 150% 缩放下，右侧已存去重人数直达 80–90 ms、切换 29–41 ms。脚本语法、类型和 diff 检查通过。
+
+## 2026-12-03 · 紧凑人群卡布局
+
+- 需求与规格。按 Audience 1 批注使用 UI UX Pro Max 的表单标签与视觉层级指导，收拢组名、人数、筛选及底栏动作。开发清单和本版范围已更新。
+- 红测。4180 Chromium 测到空卡的人数区仍在筛选下方，首行并列布局断言按预期失败。
+- 实现。`audience-builder.js`、`audience-builder.css` 将名称与人数放入卡片首行，把 Add Filter 放到筛选标题行，预览和删除放在同一底栏。保留原生预览详情、已存规则提示和异常状态。
+- 实操。4180 独立标签打开标注活动，默认人群卡实测约 310 px 高。选择 Purchase Intent、增加 Product Category 后预览 12 户，展开详情可见人数与时间；移除第二条重新预览为 18 户。未保存测试草稿。
+- 自动验收。`audience-builder.check.cjs` 8/8，追加名称同步与新增条件焦点断言后相关专项 1/1。Campaign 导航专项 1/1。4180 Chromium 窄窗、常规桌面、大屏及 150% 缩放下，已存去重人数直达 72–79 ms、切换 31–34 ms，页面无横向溢出。类型、脚本语法和 diff 检查通过。
+
+## 2026-12-03 · 人群全匹配
+
+- 需求与规格。按 Audience Segments 箭头批注，取代 V1.2 互斥分配和顺序优先，删去排序控件，各组完整匹配并保留右栏去重覆盖。更新开发清单和本版范围。
+- 红测。4180 Chromium 配置两个相同的受众组，第二组未显示预期的 18 户，全匹配验收按预期失败。
+- 实现。`audience-sample.js` 按各组自身规则返回完整匹配，右栏聚合去重。`audience-builder.js` 删除箭头和优先级说明，按组独立维护有效预览并重算旧互斥草稿。历史剩余人群仍取所有其他条件的补集。
+- 实操。4180 独立标签打开批注活动，先预览 Audience 2，再预览同条件的 Audience 1，两组均显示 18 户，右栏总匹配 36、去重 18、重叠 18，无排序控件。后续可进入两个组的 Experience，未保存或发布测试活动。
+- 自动验收。`audience-builder.check.cjs` 9/9，包含相同条件全匹配、独立预览、旧草稿升级、历史剩余组和双券配置。Campaign 导航与正式 Review 专项 2/2、定向 Vitest 8/8。4180 受控桌面及 150% 缩放下，已存去重人数直达 69–168 ms、切换 28–37 ms。类型、脚本语法和 diff 检查通过。
+
+## 2026-12-03 · Audience 右栏仅保留汇总
+
+- 需求与规格。按用户要求移除右栏重复的 Audience Segments，左卡显示各组人数、右栏显示总汇总。更新开发清单和本版范围。
+- 红测。4180 Chromium 的 Audience 右栏仍包含两个标题，仅汇总断言按预期失败。
+- 实现。`audience-builder.js` 去掉右侧分组卡和改名时的重复渲染。`audience-builder.css` 清除对应样式，Review 分组清单继续使用原组件。
+- 实操。4180 独立标签打开标注活动并预览两组，左侧人数各为 18，右栏只显示 Audience Summary，去重人数为 18。未保存测试草稿。
+- 自动验收。`audience-builder.check.cjs` 9/9，涵盖左侧更名、两组人数、右侧单卡和 Review 分组清单。4180 受控桌面及 150% 缩放下，右侧已存去重人数直达 74–107 ms、切换 25–34 ms。类型、脚本语法和 diff 检查通过。
+
+## 2026-12-03 · 同步 Brand Hub main 并合并 33 个本地文件
+
+- 按用户确认，以远端 `918602a` 为基线恢复已确认的 33 个文件。解决 Points、Quikr 和四份规格及记录的冲突，保留双方的迁移和行为记录。
+- Points 继续发布有权限的动作规则，并在同一次审核中显示券门槛的原分值和新分值。Quikr 保留 DTC 优惠草稿编辑，登记卡目的地在后台显示为文本，正式 Amazon 隐藏该能力。同步更新开发清单、本版范围和对应测试。
+- 合并复验。`npm run typecheck` 通过，Audience、Campaign、Points、Quikr 和登记卡定向 Vitest 39/39。4180 Chromium 的 Points、Quikr、Audience 与 Campaign 专项共 22/22。隔离 PGlite 的 Audience SQL 迁移 1/1。受控 DTC 数据在 1259 × 886 窗口下，Points 券门槛直达／侧栏切换为 77／105 ms，Quikr 查件地址为 63／125 ms。Audience 样例组人数在 809–1920 px 及 150% 缩放下为 59–68／25–30 ms。合并后的正式品牌数据读回与发布仍待真实环境复验。

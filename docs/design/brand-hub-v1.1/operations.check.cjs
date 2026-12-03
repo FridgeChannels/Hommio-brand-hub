@@ -104,10 +104,12 @@ test('the offline design directs recipe maintenance to the signed-in Brand Hub',
 }));
 test('Quikr saves a subscription destination and surveys keep timing and card limits',()=>check(async page=>{
   await page.goto(destination('resources/quikr'));
-  const subscription=page.getByRole('region',{name:'Manage subscription'});
+  const subscription=page.getByRole('rowgroup',{name:'Manage subscription'});
   await subscription.getByRole('button',{name:'Edit'}).click();
-  await subscription.getByLabel('Destination link').fill('https://fieldwork.example/manage');
-  await subscription.getByRole('button',{name:'Save',exact:true}).click();
+  const editor=page.getByRole('dialog',{name:'Edit Request Configuration'});
+  await editor.getByRole('button',{name:'Override',exact:true}).click();
+  await editor.getByLabel('Destination URL').fill('https://fieldwork.example/manage');
+  await editor.getByRole('button',{name:'Save Changes',exact:true}).click();
   assert.equal(await subscription.getByRole('link').getAttribute('href'),'https://fieldwork.example/manage');
   await page.goto(destination('resources/surveys/SUR-002'));
   await page.evaluate(()=>{
@@ -116,6 +118,7 @@ test('Quikr saves a subscription destination and surveys keep timing and card li
   });
   await page.getByLabel('Days between submissions').fill('18');
   await page.getByRole('link',{name:'Manage in Points',exact:true}).waitFor();
+  await page.locator('.page-head').getByRole('button',{name:/^Actions for /}).click();
   await page.getByRole('button',{name:'Save survey',exact:true}).click();await page.locator('#feedback.visible').filter({hasText:'Survey saved'}).waitFor();await page.reload();
   assert.equal(await page.getByLabel('Days between submissions').inputValue(),'18');
   const retained=await page.evaluate(()=>Hub.resources('surveys').find(row=>row.id==='SUR-002'));

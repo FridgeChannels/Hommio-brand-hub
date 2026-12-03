@@ -8,6 +8,7 @@
 .mx-wizard-foot{margin-top:18px}
 .mx-wizard-foot{flex-wrap:wrap;justify-content:flex-end}
 .mx-wizard-foot>:first-child{margin-right:auto}
+.mx-wizard-foot .primary[data-do="mx-step"]>.icon{order:1}
 .mx-review-layout>*{min-width:0}
 .mx-review-layout>.in-identity-preview{position:static}
 .mx-review-controls{padding:0 var(--space-5) 14px}
@@ -45,6 +46,22 @@ tr[data-do=mx-go],tr[data-do=mx-card-detail]{cursor:pointer}.mx-meta{display:blo
 .mx-filter{position:relative;display:flex;gap:var(--space-2);flex-wrap:wrap;align-items:center}.mx-filter select{width:auto}
 .mx-dates{position:relative}.mx-dates summary{list-style:none;padding:var(--space-2) 11px}.mx-dates summary::-webkit-details-marker{display:none}
 .mx-dates>div{display:grid;gap:10px;padding:var(--space-3);position:absolute;z-index:4;min-width:180px;top:calc(100% + 5px);right:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-sm)}
+.mx-dates>div:has(.mx-date-calendar:not([hidden])){width:228px}
+.mx-date-control{position:relative}
+.mx-date-control input{padding-inline-end:40px;font-variant-numeric:tabular-nums}
+.mx-date-control .icon-btn{position:absolute;inset-inline-end:4px;top:50%;transform:translateY(-50%);width:32px;height:32px}
+.mx-date-error{margin:0;color:var(--error);font-size:var(--text-caption);font-weight:400}
+.mx-date-calendar{padding-top:var(--space-2);border-top:1px solid var(--line)}
+.mx-calendar-header,.mx-calendar-footer{display:flex;align-items:center;justify-content:space-between;gap:var(--space-1)}
+.mx-calendar-header .icon-btn{width:30px;height:30px}
+.mx-calendar-header strong{font-size:var(--text-small);font-weight:600}
+.mx-calendar-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;margin-block:var(--space-2)}
+.mx-calendar-days>:is(span,button){display:grid;place-items:center;min-width:0;height:27px;padding:0;font:inherit;font-size:var(--text-caption)}
+.mx-calendar-days span{color:var(--muted)}
+.mx-calendar-days button{border:0;border-radius:var(--radius-sm);color:var(--ink);background:transparent;cursor:pointer}
+.mx-calendar-days button:hover{background:var(--soft)}
+.mx-calendar-days button[aria-pressed=true]{background:var(--selected-background);color:var(--accent-deep)}
+.mx-calendar-footer .btn{min-height:30px;padding-block:4px}
 .mx-page{padding:var(--space-3) 18px;flex-wrap:wrap;border-top:1px solid var(--line);font-size:var(--text-small);color:var(--muted)}
 .mx-page>div{gap:var(--space-2)}.mx-page .btn{font-size:var(--text-caption)}
 .mx-issues{padding-left:18px;line-height:1.7}

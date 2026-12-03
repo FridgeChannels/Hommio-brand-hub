@@ -17,7 +17,9 @@
   const path = location.pathname.replace(/\/$/, '');
   const page = ['/brand/magnets/campaigns', '/brand/analytics', '/brand/resources/surveys', '/brand/resources/community'].find(route=>path.startsWith(route+'/')) ?? path;
   if (path === '/brand/resources/community/analytics') return;
-  const requested = new URLSearchParams(location.search).get('channel');
+  const query = new URLSearchParams(location.search);
+  if (path === '/brand/magnets/campaigns/new' || (page === '/brand/magnets/campaigns' && query.get('preview') === 'local')) return;
+  const requested = query.get('channel');
   let stored;
   try { stored = localStorage.getItem('hommio.brand.v11.sales-channel') || localStorage.getItem('hommio-admin-channel'); } catch { /* Browser can block storage. */ }
   const channel = (['dtc', 'amazon'].includes(requested) ? requested : stored) === 'amazon' ? 'amazon' : 'dtc';

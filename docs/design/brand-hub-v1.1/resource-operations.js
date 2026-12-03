@@ -116,7 +116,7 @@
         + '<input id="' + h(includeId) + '" type="checkbox" data-survey-dimension="' + h(key) + '" aria-label="Include ' + h(label) + '" '
         + (Object.hasOwn(selected,key) ? 'checked' : '') + '><span>' + h(label) + '</span></label>'
         + '<label class="survey-dimension-value"><span>' + h(label) + ' value</span><select id="' + h(id) + '" data-survey-dimension-value="' + h(key) + '" aria-label="' + h(label) + ' value">'
-        + opt('', 'Select ' + label, current) + choices.map(option => opt(option.value, option.label, current)).join('') + '</select></label></div>';
+        + (current ? '' : H.emptySelectOption()) + choices.map(option => opt(option.value, option.label, current)).join('') + '</select></label></div>';
     }).join('');
     const audience = '<fieldset class="survey-audience"><legend>Audience dimensions</legend>'
       + '<p class="survey-audience-hint">Choose one or more dimensions. Selected conditions must all match.</p>'

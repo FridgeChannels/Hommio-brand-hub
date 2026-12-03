@@ -11,6 +11,7 @@ import { cardContext, consumerOrigin } from "./registered-card.js";
 import { assertRequestCanWriteConfig } from "./tenant-context.js";
 
 const endpoint = "/api/admin/campaigns";
+const audienceEndpoint = endpoint + "/audience";
 
 async function campaignOptions(customerId: number, channel: Channel) {
   const db = getSupabase();
@@ -46,7 +47,11 @@ async function preview(req: IncomingMessage, res: ServerResponse, customerId: nu
   }
   const db = getSupabase();
   const rules = Array.isArray(body.audience) && body.audience.length <= 50 ? body.audience : null;
-  const matchingDraft = body.audienceMode === "all" || (body.audienceMode === "conditions" && rules?.length)
+  const candidate = body.candidate as Record<string,unknown> | undefined;
+  const grouped = candidate?.audienceMode === "groups";
+  const matchingDraft = grouped ? db.rpc("hommio_audience_preview_card", {
+    p_customer: customerId, p_channel: channel, p_sn: card.sn, p_groups: candidate.audienceGroups,
+  }) : body.audienceMode === "all" || (body.audienceMode === "conditions" && rules?.length)
     ? db.rpc("hommio_campaign_v11_matches", {
       p_customer: customerId, p_channel: channel, p_sn: card.sn, p_box: card.box_id, p_rules: body.audienceMode === "all" ? [] : rules,
     }) : null;
@@ -60,14 +65,14 @@ async function preview(req: IncomingMessage, res: ServerResponse, customerId: nu
     campaignId: ids[index] ?? null, title: banner.title, imageUrl: publicUrl(banner.imageUrl), alt: banner.alt,
     url: outbound(banner.url),
   }));
-  const candidate = body.candidate as Record<string,unknown> | undefined;
   let projectedBanners: typeof banners | null = null;
   const now = Date.now();
   const priority = Number(candidate?.priority);
   if (matched?.data && candidate && typeof candidate.name === "string" &&
       Date.parse(String(candidate.startsAt)) <= now && now <= Date.parse(String(candidate.endsAt)) &&
       Number.isInteger(priority) && priority >= 1 && priority <= 99) {
-    const banner = candidate.banner as Record<string,unknown> | undefined;
+    const base = candidate.banner as Record<string,unknown> | undefined;
+    const banner = grouped ? { ...base, ...matched.data } : base;
     const imageUrl = publicUrl(banner?.imageUrl);
     if (banner && imageUrl) {
       const [ranked, asset, product] = await Promise.all([
@@ -86,7 +91,7 @@ async function preview(req: IncomingMessage, res: ServerResponse, customerId: nu
         const id = typeof candidate.id === "string" && isUuid(candidate.id) ? candidate.id : "~";
         projectedBanners = [
           ...banners.filter(row => row.campaignId && row.campaignId !== id),
-          {campaignId:id,title:candidate.name,imageUrl,alt:asset.data.alt,url:outbound(destination)},
+          {campaignId:id,title:banner.title || candidate.name,imageUrl,alt:asset.data.alt,url:outbound(destination)},
         ].sort((a,b) => (ranks.get(b.campaignId!) ?? priority) - (ranks.get(a.campaignId!) ?? priority) ||
           a.campaignId!.localeCompare(b.campaignId!));
       }
@@ -95,18 +100,52 @@ async function preview(req: IncomingMessage, res: ServerResponse, customerId: nu
   let consumerUrl: string | null = null;
   try { consumerUrl = consumerOrigin() + "/p/" + encodeURIComponent(card.sn); } catch { /* Preview data works without an external consumer origin. */ }
   json(res, 200, {
-    sn: card.sn, brand: card.brand, channel, draftMatches: matched?.data ?? null, campaignIds: ids,
+    sn: card.sn, brand: card.brand, channel, draftMatches: grouped ? Boolean(matched?.data) : matched?.data ?? null, campaignIds: ids,
     banners: banners.slice(0, MAX_BANNER_POSITIONS),
     projectedBanners: projectedBanners?.slice(0, MAX_BANNER_POSITIONS) ?? null, consumerUrl,
     products: (delivery.data?.products ?? []).map((row: Record<string,unknown>) => ({title:row.title,imageUrl:publicUrl(row.imageUrl)})),
   });
 }
 
+async function handleAudience(req: IncomingMessage, res: ServerResponse, pathname: string, url: URL, customerId: number, channel: Channel) {
+  const db = getSupabase();
+  const scope = { p_customer: customerId, p_channel: channel };
+  const resource = pathname.slice(audienceEndpoint.length);
+  if (req.method === "GET") {
+    if (resource === "" || resource === "/saved" || resource === "/coupons") {
+      const starts = url.searchParams.get("startsAt");
+      const time = starts ? Date.parse(starts) : Date.now();
+      if (!Number.isFinite(time)) throw new Error("Choose a valid campaign start date.");
+      const result = resource === "/coupons"
+        ? await db.rpc("hommio_audience_coupons", { ...scope, p_at: new Date(Math.max(time, Date.now())).toISOString() })
+        : await db.rpc(resource === "/saved" ? "hommio_audience_templates" : "hommio_audience_catalog", scope);
+      if (result.error) throw result.error;
+      json(res, 200, result.data);
+      return;
+    }
+  }
+  if (req.method === "POST" && ["/preview", "/review", "/saved"].includes(resource)) {
+    if (resource === "/saved") await assertRequestCanWriteConfig(req, res);
+    const body = await readJsonBody<Record<string, unknown>>(req, 64_000);
+    const result = resource === "/preview"
+      ? await db.rpc("hommio_audience_preview", { ...scope, p_groups: body.groups })
+      : resource === "/review"
+        ? await db.rpc("hommio_audience_review_summary", { ...scope, p_data: body })
+        : await db.rpc("hommio_audience_save_template", { ...scope, p_template: body });
+    if (result.error) throw result.error;
+    json(res, 200, result.data);
+    return;
+  }
+  errorJson(res, 405, "Method not allowed");
+}
+
 export async function handleLiveCampaigns(req: IncomingMessage, res: ServerResponse, pathname: string, url: URL, customerId: number) {
   const channel = url.searchParams.get("channel") === "amazon" ? "amazon" : "dtc";
   const db = getSupabase();
   try {
-    if (req.method === "GET" && pathname === endpoint) {
+    if (pathname === audienceEndpoint || pathname.startsWith(audienceEndpoint + "/")) {
+      await handleAudience(req, res, pathname, url, customerId, channel);
+    } else if (req.method === "GET" && pathname === endpoint) {
       const {data, error} = await db.rpc("hommio_campaign_v11_list", {p_customer:customerId,p_channel:channel});
       if (error) throw error;
       json(res, 200, {channel, campaigns:data ?? []});
@@ -142,7 +181,9 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         errorJson(res, 400, "Check the campaign action and revision.");
         return;
       }
-      const { data, error } = await db.rpc("hommio_change_campaign", {
+      const payload = body.data as Record<string, unknown> | undefined;
+      const grouped = payload?.audienceMode === "groups" && ["draft", "publish"].includes(body.action);
+      const { data, error } = await db.rpc(grouped ? "hommio_change_group_campaign" : "hommio_change_campaign", {
         p_customer:customerId,p_channel:channel,p_action:body.action,p_id:body.id??null,p_revision:body.revision??null,p_data:body.data??{},
       });
       if (error) throw error;
@@ -157,7 +198,8 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
     else if (code === "55000") errorJson(res, 409, toErrorMessage(error, "The campaign changed."));
     else if (["22023","P0001"].includes(String(code))) errorJson(res, 400, toErrorMessage(error, "Check the campaign configuration."));
     else if (["22P02","22007","23514"].includes(String(code))) errorJson(res, 400, "Check the campaign configuration.");
-    else if (code === "PGRST202") errorJson(res, 503, "Campaigns requires the database update.");
+    else if (code === "PGRST202") errorJson(res, 503, pathname.startsWith(audienceEndpoint)
+      ? "Audience Builder requires the database update." : "Campaigns requires the database update.");
     else if (error instanceof Error) errorJson(res, 400, error.message);
     else errorJson(res, 503, "Could not load or save the campaign.");
   }

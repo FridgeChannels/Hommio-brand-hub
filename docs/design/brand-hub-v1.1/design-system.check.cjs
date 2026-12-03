@@ -1042,3 +1042,137 @@ test('page-level list search sits beside the title and filters its original reco
     }
   }
 });
+
+test('Campaigns date filter shows English dates and calendar in Chinese browsers', async () => {
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 809, height: 749 } });
+  const records = [
+    { id: 'previous', name: 'Previous campaign', startsAt: '2026-10-01T00:00:00Z', endsAt: '2026-11-30T23:59:59Z' },
+    { id: 'overlap', name: 'Overlapping campaign', startsAt: '2026-11-29T00:00:00Z', endsAt: '2026-12-04T23:59:59Z' },
+    { id: 'following', name: 'Following campaign', startsAt: '2026-12-16T00:00:00Z', endsAt: '2027-01-02T23:59:59Z' },
+  ].map(row => ({ priority: 1, status: 'active', audienceMode: 'all', audience: [], blocks: [], ...row }));
+  let releaseCounts;
+  const countsPending = new Promise(resolve => { releaseCounts = resolve; });
+  try {
+    await page.clock.setFixedTime(new Date('2026-12-03T12:00:00Z'));
+    await page.route('**/api/**', route => {
+      const pathname = new URL(route.request().url()).pathname;
+      if (pathname === '/api/admin/campaigns') return route.fulfill({ json: { campaigns: records } });
+      if (pathname === '/api/admin/campaigns/counts') {
+        return countsPending.then(() => route.fulfill({ json: { counts: { overlap: 17 } } }));
+      }
+      return route.fulfill({ status: 401, json: { error: 'Sign in' } });
+    });
+    await page.goto(origin + '/brand/magnets/campaigns?channel=dtc');
+    const main = page.getByRole('main');
+    await main.getByRole('link', { name: 'Overlapping campaign', exact: true }).waitFor();
+    await main.getByText('Date filter', { exact: true }).click();
+    const from = main.getByLabel('From date', { exact: true });
+    const through = main.getByLabel('Through date', { exact: true });
+    for (const date of [from, through]) {
+      assert.equal(await date.getAttribute('placeholder'), 'YYYY/MM/DD');
+      assert.equal(await date.inputValue(), '');
+    }
+
+    const names = () => main.locator('tbody td:first-child a').allTextContents();
+    await from.fill('2026/12/01');
+    await from.press('Enter');
+    assert.equal(await from.inputValue(), '2026/12/01');
+    assert.deepEqual((await names()).sort(), ['Following campaign', 'Overlapping campaign']);
+
+    await main.getByRole('button', { name: 'Open Through date calendar', exact: true }).click();
+    const calendar = main.getByRole('group', { name: 'Through date calendar', exact: true });
+    await calendar.getByText('December 2026', { exact: true }).waitFor();
+    releaseCounts();
+    await main.getByRole('cell', { name: '17', exact: true }).waitFor();
+    assert.equal(await calendar.isVisible(), true, 'The counts response must leave the calendar open');
+    await calendar.getByRole('button', { name: 'Previous month', exact: true }).click();
+    await calendar.getByText('November 2026', { exact: true }).waitFor();
+    await calendar.getByRole('button', { name: 'Next month', exact: true }).click();
+    await calendar.getByRole('button', { name: 'Wednesday, December 2, 2026', exact: true }).press('ArrowRight');
+    await page.keyboard.press('Enter');
+    assert.equal(await through.inputValue(), '2026/12/03');
+    assert.deepEqual(await names(), ['Overlapping campaign']);
+
+    await through.fill('2026/02/30');
+    await through.press('Enter');
+    await main.getByRole('alert').getByText('Enter a valid date in YYYY/MM/DD format.', { exact: true }).waitFor();
+    assert.deepEqual(await names(), ['Overlapping campaign']);
+    await main.getByRole('button', { name: 'Open Through date calendar', exact: true }).click();
+    await calendar.getByRole('button', { name: 'Clear', exact: true }).click();
+    assert.equal(await through.inputValue(), '');
+    assert.equal(await from.inputValue(), '2026/12/01');
+    assert.deepEqual((await names()).sort(), ['Following campaign', 'Overlapping campaign']);
+    await main.locator('.mx-filter').getByRole('button', { name: 'Clear filters', exact: true }).click();
+    assert.equal((await names()).length, 3);
+    await main.getByText('Date filter', { exact: true }).click();
+    assert.equal(await from.inputValue(), '');
+    assert.equal(await through.inputValue(), '');
+  } finally {
+    releaseCounts();
+    await page.close();
+  }
+});
+
+test('Campaign wizard uses Previous and Next with directional icons and keeps the step flow', async () => {
+  const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
+  page.setDefaultTimeout(3500);
+  const path = '/brand/magnets/campaigns';
+  const id = 'wizard-arrows';
+  const record = {
+    id, name: 'Wizard navigation fixture', status: 'draft', startsAt: '2026-12-01T00:00:00Z',
+    endsAt: '2027-01-01T00:00:00Z', priority: 4, audienceMode: 'all', audience: [], blocks: [],
+  };
+  try {
+    await page.route('**/api/**', route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === '/api/admin/campaigns') return route.fulfill({ json: { campaigns: [record] } });
+      if (pathname === '/api/admin/campaigns/counts') return route.fulfill({ json: { counts: {} } });
+      if (pathname === '/api/admin/campaigns/editor') return route.fulfill({ json: { batches: [], dimensions: [] } });
+      return route.fulfill({ status: 401, json: { error: 'Sign in' } });
+    });
+    await page.goto(origin + path + '/' + id + '?channel=dtc');
+    const main = page.getByRole('main');
+    const navigation = main.getByRole('navigation', { name: 'Campaign steps' });
+    const current = navigation.locator('[aria-current="step"]');
+    const footer = main.locator('.mx-wizard-foot');
+    const previous = footer.getByRole('button', { name: 'Previous', exact: true });
+    const next = footer.getByRole('button', { name: 'Next', exact: true });
+    const placement = button => button.evaluate(el => {
+      const text = Array.from(el.childNodes).find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const label = range.getBoundingClientRect();
+      const icon = el.querySelector('svg').getBoundingClientRect();
+      return icon.right <= label.left ? 'before' : icon.left >= label.right ? 'after' : 'overlapping';
+    });
+    await navigation.getByRole('button', { name: /Audience/ }).click();
+    assert.match(await current.innerText(), /Audience/);
+    assert.deepEqual(await footer.getByRole('button').allTextContents(), ['Previous', 'Next']);
+    for (const width of [809, 1440]) {
+      await page.setViewportSize({ width, height: 850 });
+      assert.equal(await previous.locator('svg path').getAttribute('d'), 'M20 12H5m6-6-6 6 6 6');
+      assert.equal(await next.locator('svg path').getAttribute('d'), 'M4 12h15m-6-6 6 6-6 6');
+      assert.equal(await placement(previous), 'before');
+      assert.equal(await placement(next), 'after');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+
+    await previous.press('Enter');
+    assert.match(await current.innerText(), /Basic Information/);
+    await footer.getByRole('link', { name: 'Back to campaigns', exact: true }).waitFor();
+    await next.press('Enter');
+    assert.match(await current.innerText(), /Audience/);
+    const audience=main.getByRole('region',{name:'Audience 1',exact:true});
+    await audience.getByRole('combobox',{name:'Attribute',exact:true}).selectOption('purchase_intent');
+    await audience.getByRole('combobox',{name:'Value',exact:true}).selectOption('High');
+    await audience.getByRole('button',{name:'Preview Audience',exact:true}).click();
+    await audience.locator('.ab-result > dl dd').filter({hasText:/^18$/}).waitFor();
+    await next.click();
+    assert.match(await current.innerText(), /Experience/);
+    await main.getByRole('heading',{name:'Audience 1',exact:true}).waitFor();
+    await previous.click();
+    assert.match(await current.innerText(), /Audience/);
+  } finally {
+    await page.close();
+  }
+});

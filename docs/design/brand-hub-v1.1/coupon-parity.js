@@ -708,7 +708,7 @@
   function drawAmazon(){
     if(channel()!=='amazon')return;
     const d=amazonDraft,available=H.amazonAccounts();
-    const select='<select id="cp-account" data-change="cp-account"><option value="">Choose a selling account</option>'+available.map(a=>'<option value="'+h(a.id)+'" '+(d.accountId===a.id?'selected':'')+'>'+h(a.name+' · '+a.marketplace)+'</option>').join('')+'</select>';
+    const select='<select id="cp-account" data-change="cp-account">'+options(available.map(a=>[a.id,a.name+' · '+a.marketplace]),d.accountId)+'</select>';
     let body=field('Selling Account / Marketplace',select)+mock('Example selling account and marketplace.')+
       field('Amazon Coupon file','<input id="cp-amazon-file" type="file" accept=".xlsx" data-change="cp-workbook" '+(!d.accountId?'disabled':'')+'>');
     if(d.parsed){
@@ -786,11 +786,12 @@
   }
   H.action('cp-promotions',showPromotions);
   const modeLabels={none:'None',group:'Shared group code',single_use:'Single-use codes'};
-  const options=(pairs,v)=>pairs.map(([key,label])=>'<option value="'+h(key)+'" '+(key===v?'selected':'')+'>'+h(label)+'</option>').join('');
+  const options=(pairs,v)=>(pairs.some(([key])=>key===v)?'':H.emptySelectOption())+
+    pairs.map(([key,label])=>'<option value="'+h(key)+'" '+(key===v?'selected':'')+'>'+h(label)+'</option>').join('');
   function editPromotion(){
     const d=promotionDraft,amazon=channel()==='amazon';
     const scope=amazon?field('Selling Account / Marketplace','<select id="cp-pro-account" data-change="cp-pro-switch">'+options(H.amazonAccounts().map(a=>[a.id,a.name+' · '+a.marketplace]),d.accountId)+'</select>')+
-      field('Amazon Catalog Item','<select id="cp-pro-product"><option value="">Choose catalog item</option>'+options(H.amazonCatalog().filter(p=>p.accountId===d.accountId).map(p=>[p.id,p.name+' · '+p.asin]),d.productIds[0])+'</select>'):'';
+      field('Amazon Catalog Item','<select id="cp-pro-product">'+options(H.amazonCatalog().filter(p=>p.accountId===d.accountId).map(p=>[p.id,p.name+' · '+p.asin]),d.productIds[0])+'</select>'):'';
     const codeMode=amazon?field('Claim code mode','<select id="cp-mode" data-change="cp-pro-switch">'+options(Object.entries(modeLabels),d.mode)+'</select>'):'';
     const group=d.mode==='group'?field('Group claim code',input('cp-group',d.group)):'';
     const pool=d.mode==='single_use'?field('Import single-use code file','<input id="cp-new-codes" type="file" accept=".txt,.csv,.xlsx" data-change="cp-new-pool">')+(d.newReport?'<p role="status" class="callout">'+reportLabel(d.newReport)+'</p>':''):'';

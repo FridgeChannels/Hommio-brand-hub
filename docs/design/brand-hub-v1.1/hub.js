@@ -254,7 +254,8 @@
     returnFocus=null;
   });
   overlay.addEventListener('click',e=>{if(e.target===overlay){const r=overlay.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();}});
-  const H=window.Hub={ctx,h,get,set,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,actionMenu,head,pageSearch,badge,mockTag,empty,render,go,href,toast,close,
+  const emptySelectOption = () => '<option value="" disabled hidden selected></option>';
+  const H=window.Hub={ctx,h,get,set,emptySelectOption,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,actionMenu,head,pageSearch,badge,mockTag,empty,render,go,href,toast,close,
     dialog:(...args)=>displayOverlay('modal',...args),drawer:(...args)=>displayOverlay('drawer',...args),
     beforeNavigate:fn=>{navigationGuard=fn;},
     action:(name,fn)=>actions.set(name,fn),page:(prefix,fn)=>routes.set(prefix,fn),afterRender:fn=>hooks.push(fn)};

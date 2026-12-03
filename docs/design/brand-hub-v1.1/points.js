@@ -55,15 +55,22 @@
     return 'Available';
   };
   const unlockCopy = 'Reaching the threshold unlocks this coupon. Points stay in your balance.';
+  const programDescriptions = {
+    [hommio]:'Hommio manages household balances, earning rules and point transactions.',
+    [loyalty]:'Use your loyalty provider to manage household points and rewards.'
+  };
   let snapshot, initial, draft;
   let livePoints;
+  let liveCanEdit=false;
   let pointReadError='';
+  const canEditThreshold=rule=>liveCanEdit && rule?.enabled && rule.writable;
 
   function readSettings() {
     if(hostedPoints&&H.ctx.path===route&&livePoints)return {
       'points-mode':livePoints.balanceSource==='toki'?loyalty:hommio,
       'resource-points':livePoints.actions.map(action=>({id:action.key,actionKey:action.key,name:action.label,value:action.points,
-        enabled:action.enabled,maxCompletionsPerDay:action.maxCompletionsPerDay??null,writable:action.writable,mockFields:[]})),
+        enabled:action.enabled,maxCompletionsPerDay:action.maxCompletionsPerDay??null,
+        writable:action.writable&&(liveCanEdit||!H.readWorkspaceAccount),mockFields:[]})),
       'action-caps':Object.fromEntries(livePoints.actions.map(action=>[action.key,{cap:action.maxPoints}])),
       'survey-earning':{scope:'all',surveyIds:[],overrides:{}},
       'coupon-unlocks':pointCoupons().flatMap(coupon=>coupon.unlocks.filter(rule=>rule.conditionKey==='points'&&rule.audience==='everyone')
@@ -128,8 +135,10 @@
   function updateStatus() {
     const status = byId('points-status');
     if(hostedPoints){
-      status.textContent=dirty()?'Unsaved changes':'Saved configuration';
-      for(const id of ['points-discard','points-save'])byId(id).disabled=!dirty();
+      const pending=dirty();
+      status.innerHTML=pending?badge('Changes pending publication','amber'):'Saved configuration';
+      byId('points-save-bar')?.toggleAttribute('hidden',!pending);
+      for(const id of ['points-discard','points-save'])byId(id).disabled=!pending;
       byId('res-points-error').hidden=true;
       return;
     }
@@ -142,10 +151,15 @@
     byId('res-points-error').hidden = true;
   }
 
-  function programChoice(mode,description) {
+  function programChoice(mode) {
     const label = settingLabel(mode);
     return '<label class="points-program-choice"><input type="radio" name="points-program" value="'+h(mode)+'" aria-label="'+label+'" data-change="points-program" '+(draft.mode===mode?'checked':'')+
-      (hostedPoints?' disabled':'')+'><span><strong>'+label+'</strong><small>'+description+'</small></span></label>';
+      '><span><strong>'+label+'</strong><small>'+h(programDescriptions[mode])+'</small></span></label>';
+  }
+
+  function pointProgram() {
+    if(hostedPoints)return '<p><strong>'+settingLabel(draft.mode)+'</strong></p><p class="muted">'+h(programDescriptions[draft.mode])+'</p>';
+    return '<div class="points-program-options" role="radiogroup" aria-label="Points Program">'+programChoice(hommio)+programChoice(loyalty)+'</div>';
   }
 
   function providerDetails() {
@@ -184,17 +198,19 @@
     const {id,name} = row;
     const marker = hostedPoints?'':H.mockTag(H.resourceMockScope('points',row,['value','enabled']));
     const surveyManaged = hostedPoints&&isSurvey(row);
-    const disabled = hostedPoints&&!row.writable?' disabled':'';
+    const readOnly = hostedPoints&&!row.writable;
     const summary = surveyManaged ? link('Manage survey rewards',base+'surveys',{variant:'ghost'}) : h(actionSummary(row));
     const number = (field,idPrefix,label,placeholder='') => amount(idPrefix+id,row[field],label+' for '+name,
-      'data-input="points-action" data-id="'+h(id)+'" data-field="'+field+'"'+placeholder+disabled);
+      'data-input="points-action" data-id="'+h(id)+'" data-field="'+field+'"'+placeholder);
+    const enabled = surveyManaged ? 'Per survey' : readOnly ? (row.enabled?'Enabled':'Disabled') :
+      '<input type="checkbox" id="res-enabled-'+h(id)+'" aria-label="Enable '+h(name)+'" data-input="points-action" data-id="'+h(id)+'" data-field="enabled" '+(row.enabled?'checked':'')+'>';
+    const value = surveyManaged ? 'Set in Survey' : readOnly ? h(row.value??'—') : number('value','res-value-','Points');
     return '<tr class="points-action-row"><td><strong>'+h(name)+'</strong>'+ (marker?' '+marker:'')+
       '<small id="points-meta-'+h(id)+'">'+summary+'</small></td>'+
-      '<td data-caption="Enabled">'+(surveyManaged?'Per survey':
-        '<input type="checkbox" id="res-enabled-'+h(id)+'" aria-label="Enable '+h(name)+'" data-input="points-action" data-id="'+h(id)+'" data-field="enabled" '+(row.enabled?'checked':'')+disabled+'>')+'</td>'+
-      '<td data-caption="Points per Action">'+(surveyManaged?'Set in Survey':number('value','res-value-','Points'))+'</td>'+
+      '<td data-caption="Enabled">'+enabled+'</td>'+
+      '<td data-caption="Points per Action">'+value+'</td>'+
       '<td data-caption="'+(isSurvey(row)?'Frequency Limit':'Max Completions per Day')+'">'+(isSurvey(row)?'<span>Per eligible completion</span>':
-        hostedPoints&&!row.writable?'<span>—</span>':hostedPoints&&row.actionKey==='open_card'?'<span>1</span>':
+        readOnly?'<span>'+h(row.maxCompletionsPerDay??'—')+'</span>':hostedPoints&&row.actionKey==='open_card'?'<span>1</span>':
           number('maxCompletionsPerDay','res-completions-','Max Completions per Day',' placeholder="No limit"'))+'</td></tr>';
   }
 
@@ -210,8 +226,8 @@
     }).join('');
     const intro = hostedPoints
       ? (draft.actions.some(row=>row.writable)
-        ? '<p>Set points per action and daily limits per card. Use Save Changes to review and publish.</p>'
-        : '<p>View earning rules for your brand.</p>')
+        ? '<p>Set points per action and daily limits per card. Use Review changes to confirm and publish.</p>'
+        : '<p class="muted">Current earning rules for eligible households.</p>')
       : '<p>Configure how many points households earn through different interactions with your brand.</p>'+
         '<p class="muted small">These rules apply to all eligible households.</p>';
     return intro+
@@ -244,14 +260,16 @@
     });
     const columns = hasClaimLimit ? [...couponColumns,claimLimitColumn] : couponColumns;
     const headers = ['Coupon','Required Points','Status',...columns.map(column=>column.label),'Actions'];
+    const pending=new Set(hostedPoints?changedThresholds().map(change=>change.id):[]);
     const rows = draft.rules.map(rule=>{
       const coupon=byId.get(rule.couponId), name=coupon?.name??rule.couponId, state=availability(coupon);
       const status=badge(rule.enabled?'Active':'Inactive',rule.enabled?'green':'neutral')+
         (state==='Available'?'':' '+badge(state,'amber'));
-      const edit=button('Edit','points-coupon-open',{attrs:{'data-id':rule.couponId,'aria-label':'Edit '+name,
-        disabled:hostedPoints&&(!rule.enabled||!rule.writable)}});
+      const edit=hostedPoints&&!canEditThreshold(rule)?'<span class="muted">Read only</span>':
+        button('Edit','points-coupon-open',{attrs:{'data-id':rule.couponId,'aria-label':'Edit '+name}});
       return '<tr data-coupon-rule><th scope="row">'+h(name)+'</th>'+
-        '<td><strong>'+h(rule.requiredPoints==null?'Set points':rule.requiredPoints+' pts')+'</strong></td>'+
+        '<td><strong>'+h(rule.requiredPoints==null?'Set points':rule.requiredPoints+' pts')+'</strong>'+
+        (pending.has(rule.couponId)?'<small class="points-pending">Pending publication</small>':'')+'</td>'+
         '<td><div class="points-rule-status">'+status+'</div></td>'+
         columns.map(({value})=>'<td>'+h(coupon?(value(coupon)??'—'):'—')+'</td>').join('')+
         '<td>'+edit+'</td></tr>';
@@ -264,7 +282,7 @@
     if(draft.mode===loyalty) return '<p>Coupon unlocks are managed by Toki.</p>'+link('View provider coupons',base+'rewards');
     const coupons=pointCoupons();
     return '<div class="points-rule-intro"><p>Set the number of points required for households to unlock each coupon.</p>'+
-      button('Add Coupon Reward','points-coupon-open',{icon:'plus',attrs:{disabled:hostedPoints||!coupons.length}})+'</div>'+
+      (hostedPoints?'':button('Add Coupon Reward','points-coupon-open',{icon:'plus',attrs:{disabled:!coupons.length}}))+'</div>'+
       couponRuleTable(coupons)+
       (!coupons.length?'<p class="muted">No imported coupons. '+link('Open Coupons',base+'rewards')+'</p>':'');
   }
@@ -275,32 +293,32 @@
     loadDraft();
     return H.head({title:'Points',desc:'Manage how households earn points and unlock coupon rewards.',
       actions:'<div class="points-status" id="points-status" role="status" tabindex="-1"></div>'})+
-      '<div class="points-page stack">'+section('Points Program',
-        '<div class="points-program-options" role="radiogroup" aria-label="Points Program">'+
-        programChoice(hommio,'Hommio manages household balances, earning rules and point transactions.')+
-        programChoice(loyalty,'Use your loyalty provider to manage household points and rewards.')+'</div><div id="points-provider">'+providerDetails()+'</div>')+
+      '<div class="points-page stack">'+section('Points Program',pointProgram()+'<div id="points-provider">'+providerDetails()+'</div>')+
       section('Points Earning Rules',earningRules(),'points-earning')+
       section('Coupon Unlock Rules',couponRules(),'points-coupons')+
-      '<footer class="points-save-bar">'+errors('res-points-error')+'<div class="points-buttons">'+
+      '<footer id="points-save-bar" class="points-save-bar"'+(hostedPoints?' hidden':'')+'>'+errors('res-points-error')+'<div class="points-buttons">'+
       button('Discard','points-discard',{attrs:{id:'points-discard'}})+
-      button('Save Changes','points-review',{variant:'primary',attrs:{id:'points-save'}})+'</div></footer></div>';
+      button(hostedPoints?'Review changes':'Save Changes','points-review',{variant:'primary',attrs:{id:'points-save'}})+'</div></footer></div>';
   });
 
   H.action('points-retry',()=>{pointReadError='';H.render();});
   H.afterRender(({path})=>{
-    if(path!==route){if(hostedPoints){livePoints=undefined;pointReadError='';draft=null;}return;}
+    if(path!==route){if(hostedPoints){livePoints=undefined;liveCanEdit=false;pointReadError='';draft=null;}return;}
     if(byId('points-status'))updateStatus();
     const pending=byId('points-live-loading');
     if(!pending)return;
     void (async()=>{
       const url='/api/admin/points?view=live&channel='+encodeURIComponent(H.channel());
+      const accountRead=H.readWorkspaceAccount?.().catch(()=>null);
       const early=window.takeInitialBrandRead?.(url);
       const response=(early&&await early)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
       if(response.status===401)throw new Error('Sign in to view Points.');
       if(!response.ok)throw new Error('Could not load Points from the database.');
       const body=await response.json();
+      const account=await accountRead;
       if(!pending.isConnected)return;
       livePoints=body;
+      liveCanEdit=account?.access?.canWriteConfig===true;
       draft=null;
       H.render();
     })().catch(err=>{if(pending.isConnected){pointReadError=err.message;H.render();}});
@@ -314,6 +332,7 @@
   });
   H.action('points-action',el=>{
     const row = findAction(el.dataset.id);
+    if(!row || (hostedPoints&&!row.writable))return;
     row[el.dataset.field] = el.type==='checkbox' ? el.checked : el.validity.badInput ? 'Invalid' : numeric(el.value);
     updateStatus();
   });
@@ -343,7 +362,7 @@
 
   H.action('points-coupon-open',el=>{
     const rule = draft.rules.find(item=>item.couponId===el.dataset.id);
-    if(hostedPoints&&(!rule?.enabled||!rule.writable))return;
+    if(hostedPoints&&!canEditThreshold(rule))return;
     const coupon = rule && findCoupon(rule.couponId);
     const choices = rule ? [] : H.pointsCoupons().map(coupon=>({
       coupon,state:availability(coupon),duplicate:draft.rules.some(item=>item.couponId===coupon.id)
@@ -353,12 +372,14 @@
     const details = rule
       ? '<h3>'+h(coupon?.name??rule.couponId)+'</h3>'+badge(availability(coupon),availability(coupon)==='Available'?'green':'amber')+couponFacts(coupon)
       : couponSelector(choices)+empty;
+    const inputAttrs=hostedPoints?'autofocus data-input="points-threshold-input" data-saved-value="'+h(rule.requiredPoints)+'"':rule?'autofocus':'';
+    const editStatus=hostedPoints?'<p class="muted small">Apply stages this threshold for review. It takes effect after publishing.</p>':
+      '<label class="points-check"><input type="checkbox" id="points-coupon-active" '+(rule?.enabled!==false?'checked':'')+'> Active</label>';
     openDrawer(rule?'Edit Coupon Reward':'Add Coupon Reward','<div class="res-form">'+details+
-      field('Required Points',amount('points-required',rule?.requiredPoints,'Required Points',rule?'autofocus':''))+
-      '<p class="muted small">'+unlockCopy+'</p><label class="points-check"><input type="checkbox" id="points-coupon-active" '+
-      (rule?.enabled!==false?'checked':'')+(hostedPoints?' disabled':'')+'> Active</label>'+errors('points-drawer-error')+'</div>',
+      field('Required Points',amount('points-required',rule?.requiredPoints,'Required Points',inputAttrs))+
+      '<p class="muted small">'+unlockCopy+'</p>'+editStatus+errors('points-drawer-error')+'</div>',
       closeButton()+button(rule?'Apply':'Add Reward','points-coupon-apply',{variant:'primary',
-        attrs:{'data-id':rule?.couponId,disabled:!rule&&!canAdd}}));
+        attrs:{'data-id':rule?.couponId,disabled:hostedPoints||!rule&&!canAdd}}));
     if(!rule) byId('points-coupon-search').addEventListener('keydown',event=>{
       if(event.key!=='Escape') return;
       // Chromium clears a populated search field before it dismisses the dialog.
@@ -367,15 +388,22 @@
     });
   });
 
+  H.action('points-threshold-input',el=>{
+    const apply=byId('overlay').querySelector('[data-do="points-coupon-apply"]');
+    apply.disabled=numeric(el.value.trim())===numeric(el.dataset.savedValue) && !el.validity.badInput;
+    byId('points-drawer-error').hidden=true;
+  });
+
   H.action('points-coupon-apply',el=>{
     const existing = el.dataset.id;
     const id = existing || document.querySelector('input[name="points-coupon"]:checked')?.value;
-    const required = inputValue('points-required'), enabled = byId('points-coupon-active').checked;
+    const required = inputValue('points-required');
     const fail = message=>error('points-drawer-error',message);
     if(!id) return fail('Select an available imported coupon.');
     if(!whole(required)) return fail('Enter a non-negative whole number for required points.');
     const previous = draft.rules.find(rule=>rule.couponId===id);
-    if(hostedPoints&&(!previous?.enabled||!previous.writable))return fail('This coupon threshold is read-only.');
+    if(hostedPoints&&!canEditThreshold(previous))return fail('This coupon threshold is read-only.');
+    const enabled = hostedPoints ? previous.enabled : byId('points-coupon-active').checked;
     if(!existing && previous) return fail('This coupon already has an unlock rule.');
     const state = availability(findCoupon(id));
     if((!previous || enabled && !previous.enabled) && state!=='Available') return fail('This coupon is unavailable: '+state+'.');
@@ -426,14 +454,18 @@
   H.action('points-review',()=>{
     const problem = validationError();
     if(problem) return error('res-points-error',problem);
+    const thresholds = hostedPoints ? changedThresholds() : [];
+    const thresholdSummary = thresholds.length ? '<ul class="points-review-thresholds">'+thresholds.map(change=>
+      '<li><strong>'+h(findCoupon(change.id)?.name??change.id)+'</strong><span class="muted">'+
+      h((change.expected==null?'No threshold':change.expected+' pts')+' → '+change.points+' pts')+'</span></li>').join('')+'</ul>' : '';
     const details = hostedPoints
       ? changedActions().map(({key})=>key==='add_shopping_item'?'<p>The shopping list rule applies to items added after publishing.</p>':
         '<p>'+h(initial.actions.find(saved=>saved.id===key).name)+' applies to eligible activity after publishing.</p>').join('')+
-        (changedThresholds().length?'<p>'+unlockCopy+'</p>':'')
+        (thresholds.length?thresholdSummary+'<p>'+unlockCopy+'</p>':'')
       : '<p>'+(draft.mode===loyalty?'Toki will provide balances and rewards.':unlockCopy)+'</p>';
     H.dialog('Review Points changes','<div class="res-form"><p><strong>'+settingLabel(draft.mode)+'</strong></p>'+
       '<p>All eligible households in this brand’s DTC channel.</p>'+
-      (hostedPoints?'':'<p>Effective immediately in this preview workspace.</p>')+
+      (hostedPoints?'<p>Changes apply when published.</p>':'<p>Effective immediately in this preview workspace.</p>')+
       details+errors('points-publish-error')+'</div>',
       closeButton()+button('Publish changes','points-publish',{variant:'primary'}));
   });
@@ -460,18 +492,42 @@
     const problem = validationError();
     if(problem) return error('points-publish-error',problem);
     if(hostedPoints){
+      const actions=changedActions(), thresholds=changedThresholds();
+      const payload=actions.length ? {action:'publish',actions,thresholds} : {action:'publish-thresholds',thresholds};
+      const confirmation=el.closest('dialog');
+      const dismissButtons=confirmation.querySelectorAll('[data-do="shell-close"]');
+      const blockDismiss=event=>{
+        if(event.type!=='cancel'&&event.target!==confirmation)return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      };
+      confirmation.addEventListener('cancel',blockDismiss);
+      confirmation.addEventListener('click',blockDismiss,true);
+      dismissButtons.forEach(control=>{control.disabled=true;});
       el.disabled=true;
+      el.textContent='Publishing…';
+      el.setAttribute('aria-busy','true');
+      el.setAttribute('data-busy-label','');
+      byId('points-publish-error').hidden=true;
       try {
         const response=await fetch('/api/admin/points?view=live&channel=dtc',{method:'POST',credentials:'same-origin',
-          headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'publish',actions:changedActions(),thresholds:changedThresholds()})});
+          headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
         const result=await response.json();
         if(!response.ok)throw new Error(result.error||'Could not publish Points settings.');
         if(H.ctx.path===route){
           livePoints=undefined;draft=null;
           H.close();H.render();H.toast('Points settings saved');
         }
-      }catch(err){if(byId('points-publish-error'))error('points-publish-error',err.message);}
-      finally{el.disabled=false;}
+      }catch(err){if(el.isConnected)error('points-publish-error',err.message);}
+      finally{
+        confirmation.removeEventListener('cancel',blockDismiss);
+        confirmation.removeEventListener('click',blockDismiss,true);
+        dismissButtons.forEach(control=>{control.disabled=false;});
+        if(el.isConnected){
+          el.disabled=false;el.textContent='Publish changes';
+          el.removeAttribute('aria-busy');el.removeAttribute('data-busy-label');
+        }
+      }
       return;
     }
     const originals = new Map(initial.actions.map(row=>[row.id,row]));

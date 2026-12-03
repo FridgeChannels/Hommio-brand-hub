@@ -43,6 +43,9 @@
 }
 .points-coupon-table tbody tr:last-child th { border-bottom:0; }
 .points-coupon-table td:nth-child(2) { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.points-pending { display:block; color:var(--warning); font-size:var(--text-caption); }
+.points-review-thresholds { display:grid; gap:var(--space-2); margin:0; padding:0; list-style:none; }
+.points-review-thresholds li { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:var(--space-1) var(--space-3); }
 .points-coupon-table :is(th,td):last-child { text-align:right; }
 .points-rule-status { display:flex; flex-wrap:wrap; gap:var(--space-1); }
 .points-coupon-facts dt { color:var(--muted); font-size:var(--text-caption); }

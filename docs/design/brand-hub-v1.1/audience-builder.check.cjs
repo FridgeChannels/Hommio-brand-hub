@@ -1,0 +1,551 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+
+const origin = 'http://127.0.0.1:4180';
+const start = origin + '/brand/magnets/campaigns/';
+const id = 'dae97e40-c11d-4065-be78-0ecd12f64cbb';
+const storageKey = 'hommio.brand.v11.audience.sample.824.campaigns';
+const audience = (page,name) => page.getByRole('region',{name,exact:true});
+const metricValue = (scope,label) => scope.locator('dl > div').filter({has:scope.page().getByText(label,{exact:true})}).locator('dd');
+const finalHouseholds = scope => metricValue(scope,'Final Households');
+const preview = scope => scope.getByRole('button',{name:'Preview Audience',exact:true}).click();
+const browserForTest = () => chromium.launch({executablePath:process.env.BRAND_TEST_CHROME});
+
+async function assertBlankSelection(select,firstChoice=null){
+  const state=await select.evaluate(element=>{
+    const selected=element.selectedOptions[0];
+    const first=[...element.options].find(option=>!option.hidden);
+    return {value:element.value,label:selected?.text,hidden:selected?.hidden,disabled:selected?.disabled,first:first?.text??null};
+  });
+  assert.deepEqual(state,{value:'',label:'',hidden:true,disabled:true,first:firstChoice});
+}
+
+async function visibleTime(locator,op,value){
+  const before=performance.now();
+  await op();
+  await locator.waitFor({state:'visible',timeout:3000});
+  if(value)assert.equal(await locator.inputValue(),value);
+  return Math.round(performance.now()-before);
+}
+
+async function blockDataRequests(page,account=()=>824){
+  const blocked=[];
+  await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{id:account(),nickname:'Preview QA'},access:{canWriteConfig:true}}}));
+  for(const endpoint of ['**/api/admin/campaigns**','**/api/admin/products**','**/api/admin/coupons**','**/api/preview/campaigns**']){
+    await page.route(endpoint,route=>{
+      blocked.push([route.request().method(),new URL(route.request().url()).pathname]);
+      return route.abort();
+    });
+  }
+  return blocked;
+}
+
+function localDraft(groups,summary){
+  return {id,name:'Saved preview campaign',description:'',localOnly:true,priority:3,start:'2026-12-01',startTime:'00:00',
+    end:'2031-12-31',endTime:'00:00',conditions:[],audienceMode:'groups',audienceGroups:groups,audienceSummary:summary,
+    bannerArtwork:'/brand-ui-assets/community-samples/brownie-hero.webp',status:'Draft'};
+}
+
+const summaryFor = groups => ({matching:18,unique:18,overlapping:0,eligible:48,lastUpdated:'2026-12-03T00:00:00Z',
+  groups:groups.map((group,index)=>({id:group.id,priority:index+1,matching:index?0:18,final:index?0:18,covered:48}))});
+
+test('audiences preview all matches independently without group priority', async () => {
+  const browser=await browserForTest();
+  try {
+    const page=await browser.newPage({viewport:{width:1259,height:886}});
+    page.setDefaultTimeout(3000);
+    let account=824;
+    const blocked=await blockDataRequests(page,()=>account);
+    await page.goto(start+'new?channel=dtc');
+    await page.getByRole('textbox',{name:'Campaign name',exact:true}).fill('Browser audience test');
+    await page.getByRole('button',{name:'Next',exact:true}).click();
+    const first=audience(page,'Audience 1'),second=audience(page,'Audience 2');
+    await first.waitFor();
+    const summary=page.getByRole('complementary',{name:'Audience Summary'});
+    assert.deepEqual(await summary.getByRole('heading').allTextContents(),['Audience Summary']);
+    assert.equal(await page.getByRole('combobox',{name:'Audience Source',exact:true}).count(),0);
+    const attribute=first.getByRole('combobox',{name:'Attribute',exact:true});
+    const [nameBox,countBox,filterBox,addBox,removeBox,previewBox,cardBox]=await Promise.all([
+      first.getByRole('textbox',{name:'Audience Name',exact:true}).boundingBox(),finalHouseholds(first).boundingBox(),attribute.boundingBox(),
+      first.getByRole('button',{name:'Add Filter',exact:true}).boundingBox(),first.getByRole('button',{name:'Remove Audience',exact:true}).boundingBox(),
+      first.getByRole('button',{name:'Preview Audience',exact:true}).boundingBox(),first.boundingBox(),
+    ]);
+    assert.ok(countBox.y<filterBox.y&&countBox.x>nameBox.x+nameBox.width,'The name and count should share the card header');
+    assert.ok(addBox.y<filterBox.y,'Add Filter should sit above the filter rows');
+    assert.ok(previewBox.x-(removeBox.x+removeBox.width)<=16&&removeBox.y===previewBox.y,'The footer actions should sit together');
+    assert.ok(cardBox.height<370,'The initial card should use a compact height');
+    await first.getByRole('textbox',{name:'Audience Name',exact:true}).fill('Interested shoppers');
+    await audience(page,'Interested shoppers').getByRole('textbox',{name:'Audience Name',exact:true}).fill('Audience 1');
+    await assertBlankSelection(attribute,'Product Category');
+    assert.deepEqual(await attribute.locator('optgroup').evaluateAll(groups=>groups.map(group=>group.children.length)),[6,6,3,3,2]);
+    await preview(first);
+    await first.getByText('Select at least one filter',{exact:true}).waitFor();
+    assert.equal(await attribute.getAttribute('aria-invalid'),'true');
+    await attribute.selectOption('purchase_intent');
+    await first.getByRole('combobox',{name:'Value',exact:true}).selectOption('High');
+    assert.equal(await finalHouseholds(first).textContent(),'—');
+    await preview(first);
+    await finalHouseholds(first).getByText('18',{exact:true}).waitFor();
+
+    await page.getByRole('button',{name:'Add Another Audience',exact:true}).click();
+    await second.getByRole('combobox',{name:'Attribute',exact:true}).selectOption('purchase_intent');
+    await second.getByRole('combobox',{name:'Value',exact:true}).selectOption('High');
+    await preview(second);
+    await finalHouseholds(second).getByText('18',{exact:true}).waitFor();
+    await second.getByText('Preview details',{exact:true}).click();
+    assert.equal(await second.getByText('Already Assigned',{exact:true}).count(),0);
+    assert.deepEqual(await summary.getByRole('heading').allTextContents(),['Audience Summary']);
+    assert.equal(await metricValue(summary,'Unique Households').textContent(),'18');
+    assert.equal(await metricValue(summary,'Total Matching Households').textContent(),'36');
+    assert.equal(await metricValue(summary,'Overlapping Households').textContent(),'18');
+    assert.equal(await summary.getByRole('button',{name:/Move Audience/}).count(),0);
+    assert.equal(await finalHouseholds(first).textContent(),'18');
+    await attribute.selectOption('price_preference');
+    await preview(second);
+    await finalHouseholds(second).getByText('18',{exact:true}).waitFor();
+    assert.equal(await finalHouseholds(first).textContent(),'—');
+    await attribute.selectOption('purchase_intent');
+    await first.getByRole('combobox',{name:'Value',exact:true}).selectOption('High');
+    await preview(first);
+    await finalHouseholds(first).getByText('18',{exact:true}).waitFor();
+    await second.getByRole('combobox',{name:'Value',exact:true}).selectOption('Low');
+    assert.equal(await finalHouseholds(first).textContent(),'18');
+    assert.equal(await finalHouseholds(second).textContent(),'—');
+    await preview(second);
+    await finalHouseholds(second).getByText('15',{exact:true}).waitFor();
+    await finalHouseholds(first).getByText('18',{exact:true}).waitFor();
+
+    await second.getByRole('button',{name:'Add Filter',exact:true}).click();
+    const category=second.getByRole('combobox',{name:'Attribute',exact:true}).nth(1);
+    assert.equal(await category.evaluate(el=>el===document.activeElement),true);
+    await category.selectOption('product_category');
+    await second.getByRole('checkbox',{name:'Protein Bars',exact:true}).check();
+    await preview(second);
+    await finalHouseholds(second).getByText('10',{exact:true}).waitFor();
+    await second.getByRole('checkbox',{name:'Snacks',exact:true}).check();
+    await preview(second);
+    await finalHouseholds(second).getByText('15',{exact:true}).waitFor();
+    await second.getByRole('button',{name:'Remove filter 2',exact:true}).click();
+    await second.getByRole('combobox',{name:'Value',exact:true}).selectOption('High');
+    await preview(second);
+    await finalHouseholds(second).getByText('18',{exact:true}).waitFor();
+
+    await page.getByRole('button',{name:'Save draft',exact:true}).click();
+    await page.getByRole('status').filter({hasText:'Draft saved in this browser.'}).waitFor();
+    const localUrl=page.url();
+    await page.reload();
+    await finalHouseholds(first).getByText('18',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Next',exact:true}).click();
+    await page.getByRole('button',{name:'Use sample image',exact:true}).click();
+    const firstExperience=page.locator('section.panel').filter({has:page.getByRole('heading',{name:'Audience 1',exact:true})});
+    const otherExperience=page.locator('section.panel').filter({has:page.getByRole('heading',{name:'Audience 2',exact:true})});
+    await firstExperience.getByRole('combobox',{name:'Coupon',exact:true}).selectOption({label:'15% off'});
+    await page.getByRole('button',{name:'Next',exact:true}).click();
+    await page.getByRole('alert').filter({hasText:'Audience 2'}).waitFor();
+    await otherExperience.getByRole('combobox',{name:'Coupon',exact:true}).selectOption({label:'$5 off'});
+    await page.getByRole('button',{name:'Next',exact:true}).click();
+    const experiences=page.getByRole('heading',{name:'Group Experiences',exact:true});
+    await experiences.waitFor();
+    await page.getByRole('heading',{name:'Audience Segments',exact:true}).waitFor();
+    await page.getByText('15% off',{exact:true}).waitFor();
+    await page.getByText('$5 off',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Save preview',exact:true}).click();
+    await page.getByRole('status').filter({hasText:'Preview saved in this browser.'}).waitFor();
+    await page.getByRole('button',{name:'02 Audience',exact:true}).click();
+    await finalHouseholds(first).getByText('18',{exact:true}).waitFor();
+    await finalHouseholds(second).getByText('18',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Next',exact:true}).click();
+    assert.equal(await firstExperience.getByRole('combobox',{name:'Coupon',exact:true}).inputValue(),'sample-coupon-15');
+    assert.equal(await otherExperience.getByRole('combobox',{name:'Coupon',exact:true}).inputValue(),'sample-coupon-5');
+    await page.getByRole('button',{name:'02 Audience',exact:true}).click();
+    await second.getByRole('button',{name:'Remove Audience',exact:true}).click();
+    const removeDialog=page.getByRole('dialog',{name:'Remove Audience?',exact:true});
+    await removeDialog.getByRole('button',{name:'Cancel',exact:true}).click();
+    await second.waitFor();
+    await second.getByRole('button',{name:'Remove Audience',exact:true}).click();
+    await removeDialog.getByRole('button',{name:'Remove Audience',exact:true}).click();
+    await second.waitFor({state:'hidden'});
+    await finalHouseholds(first).getByText('18',{exact:true}).waitFor();
+
+    const otherChannel=new URL(localUrl);
+    otherChannel.searchParams.set('channel','amazon');
+    await page.goto(otherChannel.href);
+    await page.getByRole('heading',{name:'Browser draft could not be found',exact:true}).waitFor();
+    account=825;
+    await page.goto(localUrl);
+    await page.getByRole('heading',{name:'Browser draft could not be found',exact:true}).waitFor();
+    assert.deepEqual(blocked,[]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('right summary restores distinct overlaps for a saved draft and drops stale results', async () => {
+  const browser=await browserForTest();
+  try {
+    const page=await browser.newPage({viewport:{width:1259,height:886}});
+    const blocked=await blockDataRequests(page);
+    const groups=Array.from({length:3},(_,index)=>({id:'existing-'+index,name:'Audience '+(index+1),type:'custom',
+      filters:[[{filter:'purchase_intent',operator:'is',values:['High']}]],exclusions:[]}));
+    const report={matching:54,unique:18,lastUpdated:'2026-12-03T00:00:00Z',groups:groups.map((group,index)=>
+      ({id:group.id,matching:18,final:index?0:18,alreadyAssigned:index?18:0}))};
+    const fixture=localDraft(groups,report);
+    await page.addInitScript(({key,fixture})=>localStorage.setItem(key,JSON.stringify({[fixture.id]:fixture})),{key:storageKey,fixture});
+    await page.goto(start+id+'?step=audience&channel=dtc&preview=local');
+    const summary=page.getByRole('complementary',{name:'Audience Summary'});
+    await summary.waitFor();
+    const unique=metricValue(summary,'Unique Households');
+    const matching=metricValue(summary,'Total Matching Households');
+    const overlap=metricValue(summary,'Overlapping Households');
+    assert.equal(await summary.getByText('Unique Households',{exact:true}).count(),1);
+    await overlap.getByText('18',{exact:true}).waitFor();
+    assert.equal(await unique.textContent(),'18');
+    assert.equal(await matching.textContent(),'54');
+    await summary.getByText(/Sample data updated.*Dec 3, 2026/).waitFor();
+    const third=audience(page,'Audience 3');
+    await preview(third);
+    await finalHouseholds(third).getByText('18',{exact:true}).waitFor();
+    assert.equal(await overlap.textContent(),'18');
+    const second=audience(page,'Audience 2');
+    await second.getByRole('combobox',{name:'Value',exact:true}).selectOption('Low');
+    assert.equal(await matching.textContent(),'36');
+    assert.equal(await overlap.textContent(),'18');
+    await preview(second);
+    await unique.getByText('33',{exact:true}).waitFor();
+    assert.equal(await matching.textContent(),'51');
+    assert.equal(await overlap.textContent(),'18');
+    assert.deepEqual(blocked,[]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('old remaining audiences exclude matches from all other groups regardless of position', async () => {
+  const browser=await browserForTest();
+  try {
+    const page=await browser.newPage({viewport:{width:1259,height:886}});
+    const blocked=await blockDataRequests(page);
+    const groups=[{id:'remaining',name:'Remaining households',type:'remaining',filters:[],exclusions:[]},
+      {id:'other',name:'High intent',type:'custom',filters:[[{filter:'purchase_intent',operator:'is',values:['High']}]],exclusions:[]}];
+    const fixture=localDraft(groups,null);
+    await page.addInitScript(({key,fixture})=>localStorage.setItem(key,JSON.stringify({[fixture.id]:fixture})),{key:storageKey,fixture});
+    await page.goto(start+id+'?step=audience&channel=dtc&preview=local');
+    const remaining=audience(page,groups[0].name),other=audience(page,groups[1].name);
+    await preview(remaining);
+    await finalHouseholds(remaining).getByText('30',{exact:true}).waitFor();
+    await preview(other);
+    await finalHouseholds(other).getByText('18',{exact:true}).waitFor();
+    const summary=page.getByRole('complementary',{name:'Audience Summary'});
+    assert.equal(await metricValue(summary,'Unique Households').textContent(),'48');
+    assert.equal(await metricValue(summary,'Overlapping Households').textContent(),'0');
+    await other.getByRole('combobox',{name:'Value',exact:true}).selectOption('Low');
+    assert.equal(await finalHouseholds(remaining).textContent(),'—');
+    await preview(remaining);
+    await finalHouseholds(remaining).getByText('33',{exact:true}).waitFor();
+    assert.deepEqual(blocked,[]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('existing campaigns use only the Audience Builder to edit Household Conditions', async t => {
+  const browser=await browserForTest();
+  try {
+    const page=await browser.newPage({viewport:{width:1259,height:886}});
+    page.setDefaultTimeout(3000);
+    const name='Existing campaign with card targeting';
+    const campaign={id,name,status:'draft',priority:4,startsAt:'2026-01-01T00:00:00Z',endsAt:'2099-01-01T00:00:00Z',
+      audienceMode:'conditions',audience:[{kind:'batch',boxId:'box-original'}],blocks:[]};
+    const writes=[];
+    let editorReads=0;
+    await page.route('**/api/**',route=>{
+      const request=route.request(),path=new URL(request.url()).pathname;
+      if(request.method()!=='GET')writes.push(path);
+      if(path==='/api/auth/me')return route.fulfill({json:{customer:{id:824,nickname:'Preview QA'},access:{canWriteConfig:true}}});
+      if(path==='/api/admin/campaigns')return route.fulfill({json:{campaigns:[campaign]}});
+      if(path==='/api/admin/campaigns/counts')return route.fulfill({json:{counts:{[id]:7}}});
+      if(path==='/api/admin/campaigns/editor')editorReads++;
+      return route.fulfill({status:401,json:{error:'Sign in'}});
+    });
+    const url=start+id+'?channel=dtc';
+    const attribute=page.getByRole('combobox',{name:'Attribute',exact:true});
+    const direct=await visibleTime(attribute,()=>page.goto(url+'&step=audience',{waitUntil:'domcontentloaded'}));
+    assert.equal(await attribute.locator('option:not([hidden])').count(),20);
+    await audience(page,'Audience 1').waitFor();
+    await page.getByRole('heading',{name,exact:true}).waitFor();
+    await page.getByRole('complementary',{name:'Audience Summary'}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Build Audience Groups',exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Edit saved card conditions',exact:true}).count(),0);
+
+    await page.goto(url+'&step=basic');
+    const switched=await visibleTime(attribute,()=>page.getByRole('button',{name:'02 Audience',exact:true}).click());
+    t.diagnostic(`Existing campaign Attribute direct ${direct} ms, step switch ${switched} ms`);
+    assert.ok(direct<=1000&&switched<=1000);
+    await attribute.selectOption('purchase_intent');
+    await page.getByRole('combobox',{name:'Value',exact:true}).selectOption('High');
+    const group=audience(page,'Audience 1');
+    await preview(group);
+    await finalHouseholds(group).getByText('18',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Save draft',exact:true}).click();
+    await page.getByRole('status').filter({hasText:'Draft saved in this browser.'}).waitFor();
+    assert.notEqual(new URL(page.url()).pathname,new URL(url).pathname);
+    assert.equal(new URL(page.url()).searchParams.get('preview'),'local');
+    const previewDirect=await visibleTime(finalHouseholds(group).getByText('18',{exact:true}),()=>page.reload({waitUntil:'domcontentloaded'}));
+    t.diagnostic(`Saved browser preview group count direct ${previewDirect} ms`);
+    assert.ok(previewDirect<=1000);
+    await page.goto(url+'&step=audience&audience=cards');
+    await audience(page,'Audience 1').waitFor();
+    assert.equal(await attribute.locator('option:not([hidden])').count(),20);
+    assert.equal(await page.getByRole('heading',{name:'Household conditions',exact:true}).count(),0);
+    await page.goto(url+'&step=review');
+    await page.getByText('box-original',{exact:true}).waitFor();
+    assert.equal(editorReads,0);
+    assert.deepEqual(writes,[]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('saved Batch filters are still usable in existing browser drafts', async () => {
+  const browser=await browserForTest();
+  try {
+    const page=await browser.newPage({viewport:{width:1259,height:886}});
+    page.setDefaultTimeout(3000);
+    const blocked=await blockDataRequests(page);
+    const group={id,name:'Saved Batch audience',type:'custom',filters:[[{filter:'batch',operator:'is',values:['SAMPLE-BATCH-001']}]],exclusions:[]};
+    const fixture=localDraft([group],null);
+    await page.addInitScript(({key,fixture})=>localStorage.setItem(key,JSON.stringify({[fixture.id]:fixture})),{key:storageKey,fixture});
+    await page.goto(start+id+'?step=audience&channel=dtc&preview=local');
+    const card=audience(page,group.name);
+    const attribute=card.getByRole('combobox',{name:'Attribute',exact:true});
+    assert.equal(await attribute.inputValue(),'batch');
+    const value=card.getByRole('combobox',{name:'Value',exact:true});
+    await preview(card);
+    await finalHouseholds(card).getByText('12',{exact:true}).waitFor();
+    await value.selectOption('SAMPLE-BATCH-002');
+    assert.equal(await finalHouseholds(card).textContent(),'—');
+    await preview(card);
+    await finalHouseholds(card).getByText('15',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Add Another Audience',exact:true}).click();
+    assert.equal(await audience(page,'Audience 2').getByRole('combobox',{name:'Attribute',exact:true}).locator('option[value="batch"]').count(),0);
+    assert.deepEqual(blocked,[]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('browser draft counts and experiences paint within one second across desktop widths', async t => {
+  const browser=await browserForTest();
+  const groups=[{id,name:'Existing browser audience group',type:'recommended',recommendation:'high_intent',filters:[],exclusions:[],
+    experience:{destinationType:'activity',url:'https://shop.example.test/saved-group',title:'Saved experience'}}];
+  const fixture=localDraft(groups,summaryFor(groups));
+  try {
+    for(const [width,zoom] of [[809,1],[1440,1],[1920,1],[1150,1.5]]){
+      const page=await browser.newPage({viewport:{width,height:886}});
+      await page.addInitScript(({key,fixture,zoom})=>{
+        localStorage.setItem(key,JSON.stringify({[fixture.id]:fixture}));
+        if(zoom!==1)document.addEventListener('DOMContentLoaded',()=>{document.documentElement.style.zoom=zoom;});
+      },{key:storageKey,fixture,zoom});
+      const blocked=await blockDataRequests(page);
+      const url=start+id+'?channel=dtc&preview=local';
+      const navigate=step=>page.goto(url+'&step='+step,{waitUntil:'domcontentloaded'});
+      const openStep=name=>page.getByRole('button',{name,exact:true}).click();
+      const summary=page.getByRole('complementary',{name:'Audience Summary'});
+      const count=metricValue(summary,'Unique Households').getByText('18',{exact:true});
+      const experience=page.getByRole('textbox',{name:'Content or service URL'});
+      const review=page.getByText('https://shop.example.test/saved-group',{exact:true});
+      const timings={
+        audienceDirect:await visibleTime(count,()=>navigate('audience')),
+        expSwitch:await visibleTime(experience,()=>openStep('03 Experience'),groups[0].experience.url),
+        expDirect:await visibleTime(experience,()=>navigate('experience'),groups[0].experience.url),
+        reviewSwitch:await visibleTime(review,()=>openStep('04 Review')),
+        reviewDirect:await visibleTime(review,()=>navigate('review')),
+        audienceSwitch:await visibleTime(count,()=>openStep('02 Audience'))
+      };
+      t.diagnostic(`${width}px at ${Math.round(zoom*100)}% zoom: ${JSON.stringify(timings)} ms`);
+      for(const [key,value] of Object.entries(timings)) assert.ok(value<=1000,`${key} took ${value} ms`);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      const summaryBox=await summary.boundingBox();
+      const builderBox=await audience(page,groups[0].name).boundingBox();
+      const sticky=await summary.evaluate(el=>getComputedStyle(el).position);
+      if(width===809||zoom>1){
+        assert.ok(summaryBox.y>builderBox.y);
+        assert.equal(sticky,'static');
+      }else{
+        assert.ok(summaryBox.x>builderBox.x+builderBox.width);
+        assert.equal(sticky,'sticky');
+      }
+      assert.deepEqual(blocked,[]);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('saved exclusions still apply without an exclusion editor', async () => {
+  const browser=await browserForTest();
+  try {
+    const page=await browser.newPage({viewport:{width:1280,height:820}});
+    const group={id,name:'Saved morning shoppers',type:'custom',
+      filters:[[{filter:'active_time',operator:'any',values:['Morning']}]],
+      exclusions:[[{filter:'subscription_interest',operator:'is',values:['Active Subscriber']}]]};
+    const fixture=localDraft([group],null);
+    await page.addInitScript(({key,fixture})=>localStorage.setItem(key,JSON.stringify({[fixture.id]:fixture})),{key:storageKey,fixture});
+    const blocked=await blockDataRequests(page);
+    await page.goto(start+id+'?step=audience&channel=dtc&preview=local');
+    const card=audience(page,group.name);
+    await card.waitFor();
+    assert.equal(await card.getByRole('heading',{name:'Exclude',exact:true}).count(),0);
+    assert.equal(await card.getByRole('button',{name:'Add Exclusion',exact:true}).count(),0);
+    assert.equal(await card.getByRole('combobox',{name:'Attribute',exact:true}).count(),1);
+    await preview(card);
+    await finalHouseholds(card).getByText('8',{exact:true}).waitFor();
+    await card.getByRole('checkbox',{name:'Morning',exact:true}).uncheck();
+    await card.getByRole('checkbox',{name:'Evening',exact:true}).check();
+    assert.equal(await finalHouseholds(card).textContent(),'—');
+    await preview(card);
+    await finalHouseholds(card).getByText('8',{exact:true}).waitFor();
+    assert.deepEqual(blocked,[]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('unavailable evidence blocks previews and calculation errors leave filters ready to retry', async () => {
+  const browser=await browserForTest();
+  try {
+    const page=await browser.newPage({viewport:{width:1259,height:886}});
+    page.setDefaultTimeout(3000);
+    const group={id,name:'Saved pricing audience',type:'custom',
+      filters:[[{filter:'price_preference',operator:'is_not',values:['Premium']}]],exclusions:[]};
+    const fixture=localDraft([group],summaryFor([group]));
+    await page.addInitScript(({key,fixture})=>localStorage.setItem(key,JSON.stringify({[fixture.id]:fixture})),{key:storageKey,fixture});
+    const blocked=await blockDataRequests(page);
+    await page.route('**/audience-sample.js*',async route=>{
+      const response=await route.fetch();
+      const script=await response.text();
+      await route.fulfill({response,body:script+
+        '\n(() => { const create=window.createAudienceSample; window.createAudienceSample=H=>{\n'+
+        '  const sample=create(H); sample.catalog.filters.find(filter=>filter.id==="price_preference").available=false;\n'+
+        '  let failOnce=true; const preview=sample.preview; sample.preview=groups=>{\n'+
+        '    if(failOnce){failOnce=false;throw Error("Preview failed. Try again.");} return preview(groups); }; return sample;\n'+
+        '}; })();'});
+    });
+    await page.goto(start+id+'?step=audience&channel=dtc&preview=local');
+    const card=audience(page,group.name);
+    const attribute=card.getByRole('combobox',{name:'Attribute',exact:true});
+    assert.equal(await attribute.locator('option[value="price_preference"]').getAttribute('disabled'),'');
+    assert.equal(await finalHouseholds(card).textContent(),'—');
+    await preview(card);
+    await card.getByRole('alert').getByText('Not enough data to calculate this audience',{exact:true}).waitFor();
+    await attribute.selectOption('specific_product');
+    await card.getByRole('checkbox',{name:'Chocolate Protein Bar',exact:true}).check();
+    await card.getByRole('button',{name:'Add Filter',exact:true}).click();
+    await card.getByRole('combobox',{name:'Attribute',exact:true}).nth(1).selectOption('product_category');
+    await card.getByRole('checkbox',{name:'Snacks',exact:true}).check();
+    await preview(card);
+    await card.getByRole('alert').getByText('Preview failed. Try again.',{exact:true}).waitFor();
+    assert.equal(await card.getByRole('checkbox',{name:'Snacks',exact:true}).isChecked(),true);
+    await preview(card);
+    await card.getByText('No households match your filters',{exact:true}).waitFor();
+    assert.equal(await finalHouseholds(card).textContent(),'0');
+    assert.deepEqual(blocked,[]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('other Brand Hub forms keep real dropdown values and omit instructions from the menus', async t => {
+  const browser=await browserForTest();
+  try {
+    const page=await browser.newPage({viewport:{width:1280,height:820}});
+    page.setDefaultTimeout(2600);
+    await page.route('**/api/**',route=>{
+      const req=route.request(),url=new URL(req.url()),path=url.pathname;
+      if(path.endsWith('/admin/surveys')){
+        if(req.method()==='POST')return route.fulfill({json:{id:'survey-test'}});
+        if(url.searchParams.get('view')==='options'){
+          return route.fulfill({json:{dimensions:[{key:'shopping_ingredient',label:'Shopping list ingredient',values:['Coffee']}]}});
+        }
+        return route.fulfill({json:{surveys:[{id:'survey-test',title:'Taste survey',purpose:'Preference',lifecycleState:'draft',
+          questions:[{id:'flavor',prompt:'Pick a flavor',options:['Vanilla','Chocolate'],required:true}],audience:[]}]}});
+      }
+      if(path.endsWith('/admin/recipes')&&req.method()==='GET'){
+        return route.fulfill({json:{recipes:[{id:'oats',title:'Morning oats',enabled:true,updatedAt:'2026-12-03T00:00:00Z'}]}});
+      }
+      if(path==='/api/reorder/discounts')return route.fulfill({json:{discounts:[],canWrite:true}});
+      if(path==='/api/reorder/amazon-setup'){
+        return route.fulfill({json:{sellingAccounts:[
+          {id:'us',label:'US Store',marketplace_code:'US',status:'active'},
+          {id:'ca',label:'Canada Store',marketplace_code:'CA',status:'active'},
+        ]}});
+      }
+      if(path==='/api/reorder/products'){
+        return route.fulfill({json:{products:[
+          {id:'oats-us',selling_account_id:'us',asin:'B000000001',product_name:'Morning oats'},
+          {id:'tea-ca',selling_account_id:'ca',asin:'B000000002',product_name:'Evening tea'},
+        ]}});
+      }
+      return route.fulfill({status:401,json:{error:'Sign in'}});
+    });
+    const timings={};
+    const open=path=>page.goto(origin+path,{waitUntil:'domcontentloaded'});
+    const sidebar=label=>page.locator('#sidebar').getByRole('link',{name:label,exact:true}).click();
+    const recipe=page.getByRole('link',{name:'Morning oats',exact:true});
+    const survey=page.getByRole('button',{name:'Taste survey',exact:true});
+    timings.recipeDirect=await visibleTime(recipe,()=>open('/brand/resources/recipes?channel=dtc'));
+    const status=page.getByRole('combobox',{name:'Status',exact:true});
+    assert.equal(await status.locator('option').first().textContent(),'All statuses');
+    await status.selectOption('published');
+    await status.selectOption('');
+    await recipe.waitFor();
+    timings.surveySwitch=await visibleTime(survey,()=>sidebar('Survey'));
+    timings.surveyDirect=await visibleTime(survey,()=>open('/brand/resources/surveys?channel=dtc'));
+    timings.recipeSwitch=await visibleTime(recipe,()=>sidebar('Recipes'));
+
+    await page.goto(origin+'/brand/resources/recipes/new?channel=dtc');
+    const units=page.getByRole('combobox',{name:'Unit',exact:true});
+    if(await units.count()===0)await page.getByRole('button',{name:'Add Ingredient',exact:true}).click();
+    const unit=units.first();
+    await assertBlankSelection(unit,'Cup');
+    await unit.selectOption('Cup');
+    assert.equal(await unit.inputValue(),'Cup');
+
+    await page.goto(origin+'/brand/resources/surveys/new?channel=dtc');
+    await page.locator('#res-questions [data-prompt]').first().fill('What would you pick?');
+    const options=page.locator('#res-questions [data-option]');
+    await options.nth(0).fill('Vanilla');
+    await options.nth(1).fill('Chocolate');
+    await page.getByRole('button',{name:'Continue to configuration',exact:true}).click();
+    const purpose=page.locator('#survey-purpose');
+    await assertBlankSelection(purpose,'Preference');
+    await purpose.selectOption('Feedback');
+    await purpose.selectOption({label:'No purpose'});
+    await assertBlankSelection(page.getByRole('combobox',{name:'Shopping list ingredient value',exact:true}),'Coffee');
+    await page.locator('#res-survey-name').fill('Optional purpose survey');
+    await page.getByRole('button',{name:'Review survey',exact:true}).click();
+    const savedSurvey=page.waitForRequest(req=>req.method()==='POST'&&new URL(req.url()).pathname.endsWith('/admin/surveys'));
+    await page.getByRole('button',{name:'Save survey',exact:true}).click();
+    assert.equal((await savedSurvey).postDataJSON().data.purpose,'');
+
+    const account=page.getByRole('combobox',{name:'Selling Account / Marketplace',exact:true});
+    const product=page.getByRole('combobox',{name:'Amazon Catalog Item',exact:true});
+    timings.promotionDirect=await visibleTime(account,()=>open('/brand/resources/rewards?channel=amazon&create=promotion'),'us');
+    await assertBlankSelection(product,'Morning oats · B000000001');
+    await product.selectOption('oats-us');
+    await account.selectOption('ca');
+    await assertBlankSelection(product,'Evening tea · B000000002');
+    await product.selectOption('tea-ca');
+    assert.equal(await product.inputValue(),'tea-ca');
+    await page.getByText('Close',{exact:true}).click();
+    await page.getByRole('button',{name:'Manage promotions',exact:true}).click();
+    const record=page.getByRole('button',{name:'Record Amazon promotion',exact:true});
+    timings.promotionSwitch=await visibleTime(account,()=>record.click(),'us');
+    t.diagnostic(`${JSON.stringify(timings)} ms`);
+    for(const [key,value] of Object.entries(timings))assert.ok(value<=1000,`${key} took ${value} ms`);
+  } finally {
+    await browser.close();
+  }
+});
