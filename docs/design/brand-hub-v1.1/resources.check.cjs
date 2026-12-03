@@ -182,7 +182,7 @@ async function checkBrowser() {
     await nav('products?setup=1');
     await b('Sync products').click();await b('Review import').click();await b('Confirm import').click();
     await q('main').getByText('Northbank filter',{exact:true}).waitFor();
-    await page.getByRole('link',{name:'Back to Dashboard'}).waitFor();
+    await page.getByRole('link',{name:'Back to Analytics'}).waitFor();
     scene('Shopify import → return to Dashboard');
     await nav('rewards?setup=1');
     await b('Import coupons').click();await page.getByRole('link',{name:'Excel',exact:true}).click();

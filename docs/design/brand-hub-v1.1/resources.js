@@ -52,10 +52,17 @@
   const defaultTag=(key,scope)=>H.get(key,null)===null?tag(scope):'';
   const liveData=location.protocol!=='file:';
   const hostedBrandHub=typeof document!=='undefined'&&new URL(document.baseURI).pathname==='/brand-ui-assets/';
+  const communityPath=base+'community';
+  const communityRoute=path=>path===communityPath||path.startsWith(communityPath+'/');
+  const communityDiscovery=path=>path===communityPath||path===communityPath+'/discovery';
   const surveyPath=base+'surveys';
   const surveyRoute=path=>path===surveyPath||path?.startsWith(surveyPath+'/');
   let storedProducts=null;
   let storedCommunity=null;
+  let communityRead;
+  let communityWrite=false;
+  let storefrontRead;
+  let communityStorefronts;
   let storedSurveys=null;
   let surveyReadError='';
   let liveSurveyDraft;
@@ -117,7 +124,7 @@
     : `<span class="res-pack res-pack-${h(row.color||'olive')}" role="img" aria-label="${h(row.name)} coffee bag"><i></i></span>`;
   const productLabel = row=>`<span class="res-item">${resourcePhoto(row)}<strong>${h(row.name)}</strong></span>`;
   const pill = text=>`<span class="res-chip">${h(text)}</span>`;
-  const backToDashboard = type=>H.ctx.query.get('setup')==='1' && H.get('setup-'+type,false) ? `<div class="res-return">${badge('Import complete','green')}${H.link('Back to Dashboard','/brand/dashboard')}</div>` : '';
+  const backToAnalytics = type=>H.ctx.query.get('setup')==='1' && H.get('setup-'+type,false) ? `<div class="res-return">${badge('Import complete','green')}${H.link('Back to Analytics','/brand/analytics')}</div>` : '';
   function openRef(ref) {return `<button type="button" aria-label="${h(ref.name)}" class="res-ref" data-do="resource-follow" data-path="${h(ref.path)}">${h(ref.name)} ${tag(ref.mockScope)} ${icon('arrow-right',14)}</button>`;}
   function refs(type,id) {
     const list = H.resourceReferences?.(type,id) || [];
@@ -174,7 +181,7 @@
     autoDetail(type,query);
     const actions=(conn('shopify')?'':connectLink('shopify','Connect Shopify'))+button(isProduct?'Sync products':'Import coupons','res-import',{variant:'primary',icon:'upload',attrs:`data-type="${type}"`});
     const title = isProduct?'Product catalog':'Coupon inventory';
-    return head(labels[type],isProduct?'Manage the products available to card experiences and Quikr.':'Manage coupon inventory, unlock conditions and destinations.',actions)+backToDashboard(type)+table(type,title,
+    return head(labels[type],isProduct?'Manage the products available to card experiences and Quikr.':'Manage coupon inventory, unlock conditions and destinations.',actions)+backToAnalytics(type)+table(type,title,
       isProduct?['Product','SKU','Price','Tags','Purchase URL','Sync status','Last updated']:['Coupon','Code','Source','Inventory','Validity','Unlock conditions','Status'],
       rows(type), row=>isProduct?[productLabel(row),h(row.sku),productPrice(row),row.tags.split(',').map(s=>pill(s.trim())).join(' '),badge(row.url?'Ready':'Missing',row.url?'green':'amber'),badge(row.sync,'neutral'),h(row.updated)]:[
         `<strong>${h(row.name)}</strong>`, `<code>${h(row.code)}</code>`,h(row.source),String(Number(row.inventory).toLocaleString('en-US')),h(row.expires),h(row.condition),badge(row.inventory>0 && row.expires>=stamp()?'Available':'Unavailable',row.inventory>0 && row.expires>=stamp()?'green':'amber')
@@ -358,7 +365,7 @@
     H.set('resource-rewards',list,{requirePersistence:true});
   }
   H.rewardTools={
-    table, refs, backToDashboard, closeDetail, readWorkbook, importCoupons,
+    table, refs, backToAnalytics, closeDetail, readWorkbook, importCoupons,
     mockFields:row=>mockFields('rewards',row), seed:()=>seeds.rewards,
     shopifyCoupons:()=>[...seeds.rewards,...catalogFeed.rewards],
     exampleCoupon:()=>({...exampleCoupon,mockFields:Object.keys(exampleCoupon)})
@@ -1030,16 +1037,11 @@
     document.getElementById('res-survey-preview-status').textContent=missing===0?'Survey complete. Thank you for sharing your preferences.':`Answer ${missing} more question${missing===1?'':'s'} to complete the survey.`;
   });
   function postDrawer(row) {
-    const p=hostedBrandHub?null:find('products',row.product);
-    const published=row.postedAt || (!hostedBrandHub && seeds.community.find(post=>post.id===row.id)?.postedAt);
+    if (hostedBrandHub) return H.openLiveCommunityDetail(row);
+    const p=find('products',row.product);
+    const published=row.postedAt || seeds.community.find(post=>post.id===row.id)?.postedAt;
     const posted=published&&!Number.isNaN(Date.parse(published))?'<time datetime="'+h(published)+'">'+h(new Date(published).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'}))+' UTC</time>':'';
     const photo=validUrl(row.imageUrl)?'<figure><img style="max-width:100%;height:auto" src="'+h(row.imageUrl)+'" alt="'+h(row.imageAlt||'Image from the original post')+'"></figure>':'';
-    if(hostedBrandHub){
-      const link=(url,label)=>validUrl(url)?`<a href="${h(url)}" target="_blank" rel="noopener noreferrer">${h(label)} ↗</a>`:'';
-      const unavailable={attrs:{disabled:true}};
-      H.drawer(row.name,`<div class="res-form"><article class="res-post"><strong>${h(row.author||'—')}</strong> ${posted} ${Number.isInteger(row.rating)?badge(row.rating+' stars','neutral'):''}<p>${h(row.content)}</p>${photo}</article>${kv('Original source',row.source)}${link(row.url,'Open original source')}${field('Display status',select('res-post-status',['Visible','In review','Hidden'],row.status,'disabled'))}<div><h3>Matched product</h3><div class="res-selection">${h(row.productTitle||'—')}${button('Select product','res-post-product',unavailable)}${link(row.productUrl,'Open product')}</div></div><p class="muted">Post moderation and product reassignment are unavailable.</p></div>`,button('Close','res-clear-detail')+button('Save changes','res-post-save',{...unavailable,variant:'primary'}));
-      return;
-    }
     const productUrl=p&&H.resourceOps?.jumpUrl(p);
     H.drawer(row.name,`<div class="res-form"><article class="res-post">${rowTag('community',row,['author','content','source','url','postedAt','rating','imageUrl'])}<strong>${h(row.author)}</strong> ${posted} ${Number.isInteger(row.rating)?badge(row.rating+' stars','neutral'):''}<p>${h(row.content)}</p>${photo}</article>${kv('Original source',row.source)}<a href="${h(row.url)}" target="_blank" rel="noopener noreferrer">Open original source ↗</a>
       ${field('Display status',select('res-post-status',['Visible','In review','Hidden'],row.status),rowTag('community',row,['status']))}<div><h3>Matched product</h3><div class="res-selection"><span id="res-post-product" data-id="${h(row.product)}">${selectedResource('products',p,'No product matched')}</span>${button('Select product','res-post-product',{attrs:`data-id="${h(row.id)}"`})}${productUrl?'<a class="btn ghost" target="_blank" rel="noopener noreferrer" href="'+h(productUrl)+'">Open product</a>':''}</div></div></div>`,button('Cancel','res-clear-detail')+button('Save changes','res-post-save',{variant:'primary',attrs:`data-id="${h(row.id)}"`}));
@@ -1063,68 +1065,105 @@
   }
   const communitySources={instagram:'Instagram',x:'X',product_review:'Product review',amazon_review:'Amazon review'};
   const sourceName=source=>Object.hasOwn(communitySources,source)?communitySources[source]:source;
-  function communityFeed(items){
-    return table('community','Unified post feed',['Post','Original source','Product match','Display status','Published'],items,
-      row=>[`<strong>${h(row.name)}</strong>`,h(row.source),h(row.productTitle||'—'),badge(row.status,'green'),h(row.postedAt?.slice(0,10)||'—')],
-      row=>[row.name,row.author,row.source,row.status,row.productTitle].join(' '));
-  }
   const communityRequestUrl=()=>'/api/admin/community?view=live&channel='+encodeURIComponent(H.channel());
   if(hostedBrandHub)H.saveCommunityCollection=async (payload,message,afterSave)=>{
     const form=document.getElementById('ops-community-settings');
-    if(!form||form.disabled)return false;
+    if(!form||communityWrite)return false;
+    const pending=storedCommunity;
+    communityWrite=true;
     form.disabled=true;
     try {
       const response=await fetch(communityRequestUrl(),{method:'POST',credentials:'same-origin',cache:'no-store',
         headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       const settings=await response.json();
       if(!response.ok)throw new Error(settings.error||'Could not save Community settings.');
-      if(form.isConnected){
+      if(storedCommunity===pending){
         storedCommunity={...storedCommunity,...settings};
         afterSave?.();
-        H.render();
-        H.toast(message);
+        if(communityDiscovery(H.ctx.path)){
+          H.render();
+          H.toast(message);
+        }
       }
       return true;
     } catch(err) {
       if(form.isConnected)error('ops-community-error',err.message);
       return false;
-    } finally {form.disabled=false;}
+    } finally {form.disabled=false;communityWrite=false;}
   };
-  function liveCommunity(q){
-    const title=head('Community','Manage approved posts and the products they feature.');
-    if(!storedCommunity)return title+`<div id="live-community-status" aria-live="polite">${communityReadFailed?`<p role="alert">${h(communityReadFailed)}</p>${button('Try again','res-community-retry')}`:'<p>Loading Community…</p>'}</div>`;
-    const {enabled,posts}=storedCommunity;
-    if(enabled)autoDetail('community',q);
-    const extra=enabled&&storedCommunity.channel==='dtc'?`<div class="grid-2">${panel('Official account','<p>Instagram account authorization is unavailable here.</p>')}${panel('Collection rules','<p>Post approval rules are unavailable here.</p>')}</div>`:'';
-    return title+`<div class="stack">${H.resourceOps.communityConfig(storedCommunity)}${extra}${enabled?communityFeed(posts):panel('Written authorization','<p>Send written authorization to Hommio. The post feed becomes available when Hommio grants access.</p>')}</div>`;
+  function liveCommunity(path,q){
+    if(path===communityPath+'/analytics'){
+      const query = new URLSearchParams(q);
+      query.set('section','belonging');
+      queueMicrotask(()=>{
+        if(H.ctx.path!==path)return;
+        history.replaceState(history.state,'',H.href('/brand/analytics?'+query));
+        H.render();
+      });
+      return '';
+    }
+    const status=storedCommunity?'':'<section class="community-surface" aria-live="polite">'+
+      (communityReadFailed==='auth'?'<p>Sign in to view Community.</p>'+H.settingsSignIn():
+        communityReadFailed?'<p role="alert">'+h(communityReadFailed)+'</p>'+button('Try again','res-community-retry'):'<p>Loading Community…</p>')+'</section>';
+    const id=q.get('detail');
+    if(storedCommunity?.enabled && id)queueMicrotask(()=>{
+      if(H.ctx.path===path && H.ctx.query.get('detail')===id)showDetail('community',id);
+    });
+    return H.renderLiveCommunity(path,q,storedCommunity,status,communityStorefronts);
   }
   H.action('res-community-retry',()=>{communityReadFailed='';H.render();});
+  if(hostedBrandHub)H.action('community-detail',el=>showDetail('community',el.dataset.id));
   H.afterRender(()=>{
-    if(H.ctx.path!==base+'community'){
+    if(!hostedBrandHub)return;
+    if(!communityRoute(H.ctx.path)){
       storedCommunity=null;
+      communityRead=undefined;
       communityReadFailed='';
+      storefrontRead=undefined;
+      communityStorefronts=undefined;
       return;
     }
-    const status=document.getElementById('live-community-status');
-    if(!status||communityReadFailed)return;
+    const path=H.ctx.path;
+    if(path===communityPath+'/analytics')return;
+    if(H.channel()==='amazon' && communityDiscovery(path) && !storefrontRead && !communityStorefronts && !communityReadFailed && storedCommunity?.enabled!==false){
+      const read=H.settingsRequest('/api/reorder/amazon-setup?view=brand-hub');
+      storefrontRead=read;
+      const finish=value=>{
+        if(storefrontRead!==read)return;
+        communityStorefronts=value;
+        if(communityDiscovery(H.ctx.path))H.render();
+      };
+      read.then(body=>finish({accounts:body.sellingAccounts||[]}),()=>finish({error:true}));
+    }
+    if(storedCommunity||communityRead||communityReadFailed)return;
     const url=communityRequestUrl();
-    (async()=>{
-      const early=window.takeInitialBrandRead?.(url);
-      const response=(early&&await early)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
-      if(response.status===401)throw new Error('Sign in to view Community.');
+    const read=(async()=>{
+      const response=(await window.takeInitialBrandRead?.(url))||await fetch(url,{credentials:'same-origin',cache:'no-store'});
+      if(response.status===401)return null;
       if(!response.ok)throw new Error('Could not read Community from the database.');
-      const body=await response.json();
-      if(!status.isConnected)return;
+      return response.json();
+    })();
+    communityRead=read;
+    read.then(body=>{
+      if(communityRead!==read)return;
+      if(!body){communityRead=undefined;communityReadFailed='auth';H.render();return;}
       storedCommunity={...body,posts:body.posts.map(post=>({
-        id:post.id,name:post.title?.trim()||post.author?.trim()||'Untitled post',author:post.author,
+        id:String(post.id),name:post.title?.trim()||post.author?.trim()||'Untitled post',author:post.author,
         content:post.body,source:sourceName(post.source),url:post.source_url,imageUrl:post.image_url,
-        postedAt:post.posted_at,rating:post.rating,productTitle:post.product_title,productUrl:post.product_url,status:'Visible',
+        platform:post.source==='amazon_review'?'Amazon':sourceName(post.source),postedAt:post.posted_at,rating:post.rating,
+        productId:post.product_id,productTitle:post.product_title,productUrl:post.product_url,productImage:post.product_image,status:'Visible',
       }))};
+      communityRead=undefined;
       H.render();
-    })().catch(err=>{if(status.isConnected){communityReadFailed=err.message;H.render();}});
+    }).catch(()=>{
+      if(communityRead!==read)return;
+      communityRead=undefined;
+      communityReadFailed='Could not read Community from the database.';
+      H.render();
+    });
   });
   H.page(base+'community',(path,q)=>{
-    if(hostedBrandHub)return liveCommunity(q);
+    if(hostedBrandHub)return liveCommunity(path,q);
     if(H.get('community-authorized',true)===false)return head('Community','Written authorization')+panel('Written authorization','<p>Send written authorization to Hommio. Your brand can manage collection after Hommio grants access.</p>');
     autoDetail('community',q);
     const rules=H.get('community-rule','Manually approved posts');

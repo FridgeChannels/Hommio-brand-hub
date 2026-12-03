@@ -130,14 +130,14 @@ test('legacy Quikr matching still requires an eligible card and stays outside th
   assert.equal(campaign(await matches('morning ritual','SN-unassigned')),false);
   assert.ok((await matches('roast','')).length>=2);
 }));
-test('Amazon onboarding can confirm the catalog and continue from the next dashboard step',()=>check(async page=>{
-  await page.goto(destination('dashboard?channel=amazon'));
-  await page.getByRole('link',{name:'Review Amazon catalog'}).click();
+test('Amazon onboarding confirms the catalog and returns to Analytics',()=>check(async page=>{
+  await page.goto(destination('resources/products?setup=1&channel=amazon'));
   await page.getByRole('button',{name:'Confirm catalog'}).click();
-  await page.getByRole('link',{name:'Back to Dashboard'}).click();
-  await page.getByText('1 of 3 complete').waitFor();
+  await page.getByRole('link',{name:'Back to Analytics'}).click();
+  await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>Hub.get('setup-products',false)),true);
 }));
-test('First entry at the HTTP workspace root opens integrations once and honors the channel',()=>check(async page=>{
+test('First entry at the HTTP workspace root opens Analytics and honors the channel',()=>check(async page=>{
   const {spawn}=require('node:child_process');
   const {once}=require('node:events');
   const server=spawn(process.execPath,[resolve(__dirname,'serve.mjs'),'0'],{stdio:['ignore','pipe','inherit']});
@@ -146,10 +146,10 @@ test('First entry at the HTTP workspace root opens integrations once and honors 
     const url=new URL(String(message).match(/http:\/\/\S+/)[0]);
     assert.ok(Number(url.port)>0);
     await page.goto(url.origin+'/?channel=amazon');
-    await page.getByRole('heading',{name:'Integrations',exact:true}).waitFor();
+    await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();
     assert.equal(await page.getByLabel('Sales channel').inputValue(),'amazon');
     await page.goto(url.origin+'/');
-    await page.getByRole('heading',{name:'Brand overview',exact:true}).waitFor();
+    await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();
     await page.goto(url.origin+'/brand/orders?channel=dtc');
     await page.getByRole('heading',{name:'Orders',exact:true}).waitFor();
   }finally{server.kill();}

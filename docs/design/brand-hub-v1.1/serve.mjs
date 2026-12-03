@@ -1,10 +1,13 @@
-// Serve the current design and complete backend through one local HTTP listener.
+// The dev entry serves the live workspace. Run this file directly for the design preview.
 import 'tsx/esm';
 import http from 'node:http';
+import {pathToFileURL} from 'node:url';
 import {serveQuikrDiscovery} from './quikr-discovery.mjs';
+const preview = Boolean(process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url);
 const port = Number(process.argv[2] || process.env.PORT || 4180);
 process.env.PORT = String(port);
 const { handleRequest } = await import('../../../src/index.ts');
+const { brandWorkspaceDestination } = await import('../../../src/api/brand-workspace-routes.ts');
 const { serveProteinSeries } = await import('./protein-series.mjs');
 const { handleAdminProductsApi } = await import('../../../src/api/admin-products.ts');
 const { handleAdminRecipesApi } = await import('../../../src/api/admin-recipes.ts');
@@ -38,7 +41,7 @@ const assets = new Map([
 
   ['quikr-destinations.js','text/javascript'],
   ['protein-series.css','text/css'],['hub.js','text/javascript'],['resources.js','text/javascript'],['magnets.js','text/javascript'],['order-record.js','text/javascript'],
-  ['insights.js','text/javascript'],['settings-native.js','text/javascript'],['dashboard.js','text/javascript'],['hub.css','text/css'],
+  ['insights.js','text/javascript'],['settings-native.js','text/javascript'],['hub.css','text/css'],
   ['resources.css','text/css'],['magnets.css','text/css'],['insights.css','text/css'],
   ['hommio.png','image/png'],['fieldwork-cards.webp','image/webp'],['shopify-logo.png','image/png'],
   ['identity-colors.js','text/javascript'],['identity-colors.css','text/css'],['palette/color-tools.js','text/javascript'],
@@ -53,10 +56,6 @@ const signInAssets = new Set(['/brand-ui-assets/hub.css','/brand-ui-assets/login
 const server = http.createServer(async (request,response) => {
   const url = new URL(request.url || '/', 'http://localhost');
   const {pathname} = url;
-  if ((pathname === '/' || pathname === '/login') && (url.searchParams.has('code') || url.searchParams.has('token_hash'))) {
-    await handleRequest(request,response);
-    return;
-  }
   if (pathname === '/api/auth/login' && request.method === 'POST') {
     if (!localOrigins.includes(request.headers.origin)) {
       response.writeHead(403).end();
@@ -65,6 +64,18 @@ const server = http.createServer(async (request,response) => {
     response.setHeader('Cache-Control','private, no-store');
     await handleAuthLogin(request,response);
     return;
+  }
+  if (!preview) {
+    await handleRequest(request,response);
+    return;
+  }
+  if ((pathname === '/' || pathname === '/login') && (url.searchParams.has('code') || url.searchParams.has('token_hash'))) {
+    await handleRequest(request,response);
+    return;
+  }
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    const destination=brandWorkspaceDestination(pathname,url.searchParams);
+    if(destination){response.writeHead(302,{Location:destination,'Cache-Control':'no-store'}).end();return;}
   }
   if (pathname === '/api/preview/campaigns/banner' && request.method === 'POST') {
     if (!localOrigins.includes(request.headers.origin)) {
@@ -125,4 +136,4 @@ const server = http.createServer(async (request,response) => {
 });
 void primeSessionVerification();
 setInterval(primeSessionVerification,9*60_000).unref();
-server.listen(port,'127.0.0.1',()=>console.log('Brand Hub pages and backend at http://127.0.0.1:'+server.address().port+'/brand/dashboard'));
+server.listen(port,'127.0.0.1',()=>console.log('Brand Hub pages and backend at http://127.0.0.1:'+server.address().port+'/brand/analytics'));

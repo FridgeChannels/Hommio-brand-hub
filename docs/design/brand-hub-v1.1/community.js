@@ -1,6 +1,6 @@
 (function communityWorkspace() {
   'use strict';
-  if (new URL(document.baseURI).pathname === '/brand-ui-assets/') return;
+  const hosted = new URL(document.baseURI).pathname === '/brand-ui-assets/';
   const H = window.Hub;
   const {h} = H;
   const base = '/brand/resources/community';
@@ -31,7 +31,7 @@
   function draft() {
     const channel = H.channel();
     if (!drafts.has(channel)) {
-      const source = saved().criteria || {platforms: []};
+      const source = (!hosted && saved().criteria) || {platforms: []};
       const criteria = {...source};
       for (const key of criteriaKeys) {
         criteria[key] = [];
@@ -100,19 +100,30 @@
   function photo(row) { return mediaUrl(row.imageUrl) || './fieldwork-cards.webp'; }
   function button(label, action, attrs = {}) { return H.button(label, action, {attrs}); }
   function link(label, view) { return H.link(label, base + '/' + view); }
+  function workspace(index, body, headings = titles, summaries = descriptions, className = '') {
+    return '<div class="community-workspace' + className + '"><nav class="community-navigation" aria-label="Community workspaces">' +
+      views.map((title, position) => '<a href="' + h(H.href(base + '/' + slugs[position])) + '" aria-current="' +
+        (position === index ? 'page' : 'false') + '">' + title + '</a>').join('') +
+      '</nav><header class="community-heading"><h1>' + headings[index] + '</h1><p>' + summaries[index] + '</p></header>' + body + '</div>';
+  }
+  function originalLink(url, label) {
+    const target = safeUrl(url);
+    return target ? '<a href="' + h(target) + '" target="_blank" rel="noopener noreferrer">' + label + ' ↗</a>' : '';
+  }
   function related(row, editable = false) {
-    const catalog = products();
-    const items = row.productIds.map(id => catalog.find(item => item.id === id)).filter(Boolean);
+    const catalog = hosted ? [] : products();
+    const items = hosted ? (row.productTitle ? [{name:row.productTitle, imageUrl:row.productImage}] : []) :
+      row.productIds.map(id => catalog.find(item => item.id === id)).filter(Boolean);
     const edit = editable ? button('Edit', 'community-edit-products', {'data-id': row.id, 'aria-label': 'Edit related products for ' + row.name}) : '';
     return '<div class="community-related"><div class="community-related-header"><span>Related Product</span>' + edit + '</div>' + (items.length
       ? '<div class="community-related-products" role="list" aria-label="Related products for ' + h(row.name) + '"' + (items.length > 1 ? ' tabindex="0"' : '') + '>' + items.map(item =>
-        '<div class="community-related-product" role="listitem"><img src="' + h(mediaUrl(item.imageUrl) || './fieldwork-cards.webp') + '" alt=""><strong>' + h(item.name) + '</strong></div>').join('') + '</div>'
+        '<div class="community-related-product" role="listitem">' + (hosted && !safeUrl(item.imageUrl) ? '' :
+          '<img src="' + h(hosted ? safeUrl(item.imageUrl) : mediaUrl(item.imageUrl) || './fieldwork-cards.webp') + '" alt="">') + '<strong>' + h(item.name) + '</strong></div>').join('') + '</div>'
       : '<strong>No product matched</strong>') + '</div>';
   }
-  function discovery() {
+  function discovery(settings = '') {
     const criteria = draft();
-    const job = jobs.get(H.channel());
-    const valid = ready(criteria);
+    const job = hosted ? null : jobs.get(H.channel());
     const fields = [
       {key: 'keywords', label: 'Keywords', prefix: '', example: 'Mosh, Protein Bar or a URL', hint: 'Add a brand, product, keyword or URL. Press Enter to add more.'},
       {key: 'hashtags', label: 'Hashtags', prefix: '#', example: 'MoshProtein', hint: 'Use hashtags such as #MoshProtein. Press Enter to add more.'},
@@ -136,32 +147,45 @@
           (job.failed?.length ? '<p role="status">' + h(job.failed.join(', ')) + ' returned no sample results. Available platform results have been kept.</p>' : '') +
           (job.count ? link('View Content Library', 'library') : button('Load mockdata', 'community-load-sample'))) + '</section>';
     }
+    const availability = hosted ? '<p id="community-discovery-availability">Social discovery is currently unavailable.</p>' : '';
     return '<div class="community-discovery"><section class="community-surface"><h2>Select Platforms</h2><div class="community-platforms">' + platforms.map(name =>
       '<button type="button" data-do="community-platform" data-platform="' + name + '" aria-pressed="' + criteria.platforms.includes(name) + '"' + (job?.running ? ' disabled' : '') + '><span class="community-platform-mark" aria-hidden="true"><img src="./platform-icons/' + name.toLowerCase() + '.svg" alt="" width="24" height="24"></span><strong>' + name + '</strong><span class="community-check" aria-hidden="true">' + (criteria.platforms.includes(name) ? '✓' : '') + '</span></button>').join('') +
-      '</div><h2 class="community-criteria-heading">Search Criteria</h2>' + fields + '<div class="community-start">' + button(job?.running ? 'Discovering…' : 'Start Discovery', 'community-discover', {disabled: !valid || job?.running}) + '</div></section>' + result + '</div>';
+      '</div><h2 class="community-criteria-heading">Search Criteria</h2>' + fields + '<div class="community-start">' + availability +
+      button(job?.running ? 'Discovering…' : 'Start Discovery', 'community-discover', {
+        disabled: hosted || !ready(criteria) || job?.running,
+        'aria-describedby': hosted ? 'community-discovery-availability' : undefined
+      }) + '</div></section>' + result + settings + '</div>';
+  }
+  function collectionSettings(data) {
+    const open = document.getElementById('community-collection-settings')?.open;
+    return '<details class="community-collection-settings" id="community-collection-settings"' + (open ? ' open' : '') +
+      '><summary>Collection settings</summary><div class="community-collection-settings-body">' +
+      H.resourceOps.communityConfig(data, {embedded: true}) + '</div></details>';
   }
   function card(row, preview = false) {
-    const media = '<img src="' + h(photo(row)) + '" alt="' + h(row.name || 'Community post') + '" loading="lazy">';
-    if (preview) return '<article data-preview-post><div class="community-preview-media">' + media + '</div><h3>' + h(row.name) + '</h3><p>' + h(row.author) + ' · ' + h(row.platform) + '</p>' + related(row) + (product(row) && safeUrl(product(row).url) ? '<a href="' + h(safeUrl(product(row).url)) + '" target="_blank" rel="noopener">View product ↗</a>' : '') + '</article>';
+    const image = hosted ? safeUrl(row.imageUrl) : photo(row);
+    const media = image ? '<img src="' + h(image) + '" alt="' + h(row.name || 'Community post') + '" loading="lazy">' : '';
+    if (preview) return '<article data-preview-post>' + (media ? '<div class="community-preview-media">' + media + '</div>' : '') + '<h3>' + h(row.name) + '</h3><p>' + h(row.author) + ' · ' + h(row.platform) + '</p>' +
+      (hosted ? '<p>' + h(row.content) + '</p>' : '') + related(row) + originalLink(hosted ? row.productUrl : product(row)?.url, 'View product') + '</article>';
     const source = '<span class="community-source" role="img" aria-label="' + h(row.platform) + '" title="' + h(row.platform) + '">' + (platforms.includes(row.platform) ? '<img src="./platform-icons/' + row.platform.toLowerCase() + '.svg" alt="" aria-hidden="true" width="20" height="20">' : h(row.platform)) + '</span>';
     const action = row.state === 'hidden' ? button('恢复显示', 'community-show', {'data-id': row.id}) : button('不展示', 'community-hide', {'data-id': row.id});
-    const cover = '<div class="community-card-cover"><button type="button" class="community-media" data-do="community-detail" data-id="' + h(row.id) + '" aria-label="Open content ' + h(row.name) + '">' + media + source + (row.video ? '<span class="community-video" aria-label="Video">▶</span>' : '') + '</button><div class="community-card-actions">' + action + '</div></div>';
-    return '<article class="community-card" data-community-card="' + h(row.id) + '">' + cover + '<div class="community-card-body"><div class="community-creator"><strong>' + h(row.author || 'Unknown creator') + '</strong><time>' + h(String(row.postedAt || row.updated || '').slice(0, 10)) + '</time></div><p class="community-caption">' + h(row.content || row.name) + '</p>' + related(row, true) + '</div></article>';
+    const cover = '<div class="community-card-cover"><button type="button" class="community-media' + (!media ? ' community-media-text' : '') + '" data-do="community-detail" data-id="' + h(row.id) + '" aria-label="Open content ' + h(row.name) + '">' + (media || '<strong>' + h(row.name) + '</strong>') + source + (row.video ? '<span class="community-video" aria-label="Video">▶</span>' : '') + '</button>' +
+      (hosted ? '' : '<div class="community-card-actions">' + action + '</div>') + '</div>';
+    return '<article class="community-card" data-community-card="' + h(row.id) + '">' + cover + '<div class="community-card-body"><div class="community-creator"><strong>' + h(row.author || 'Unknown creator') + '</strong><time>' + h(String(row.postedAt || row.updated || '').slice(0, 10)) + '</time></div><p class="community-caption">' + h(row.content || row.name) + '</p>' + related(row, !hosted) + '</div></article>';
   }
-  function library(q) {
-    const all = rows();
-    if (q.get('tab') === 'selected') {
+  function library(q, all = rows()) {
+    if (!hosted && q.get('tab') === 'selected') {
       q.set('tab', 'all');
       history.replaceState(history.state, '', H.href(base + '/library?' + q));
     }
-    const tab = q.get('tab') === 'hidden' ? 'hidden' : 'all';
+    const tab = !hosted && q.get('tab') === 'hidden' ? 'hidden' : 'all';
     const names = [...new Set([...platforms, ...all.map(row => row.platform)])];
     const platform = names.includes(q.get('platform')) ? q.get('platform') : '';
     const scoped = all.filter(row => tab === 'hidden' ? row.state === 'hidden' : row.state !== 'hidden');
     const visible = scoped.filter(row => !platform || row.platform === platform);
     const url = (name = platform, view = tab) => {
       const query = new URLSearchParams(q);
-      query.set('tab', view);
+      if (!hosted) query.set('tab', view);
       if (name) query.set('platform', name); else query.delete('platform');
       return h(H.href(base + '/library?' + query));
     };
@@ -177,9 +201,10 @@
       (undo?.channel === H.channel() ? '<div class="community-undo" role="status">Content hidden. ' + button('Undo', 'community-undo') + '</div>' : '') +
       (visible.length ? '<div class="community-grid">' + visible.map(row => card(row)).join('') + '</div>' : '<div class="community-empty"><h2>' + emptyTitle + '</h2>' + emptyAction + '</div>');
   }
-  function preview() {
-    const visible = rows().filter(row => row.state !== 'hidden');
-    return visible.length ? '<div class="community-phone" aria-label="Comments consumer preview"><div class="community-phone-header"><strong>' + h(H.get('identity', {}).name || 'Hommio') + '</strong><span>Comments</span></div><div class="community-consumer-feed">' + visible.map(row => card(row, true)).join('') + '</div></div>' : '<div class="community-empty"><h2>No visible content yet.</h2><p>Discover content or restore hidden content from Content Library.</p>' + link('Go to Content Library', 'library') + '</div>';
+  function preview(visible = rows().filter(row => row.state !== 'hidden')) {
+    const name = hosted ? '' : H.get('identity', {}).name;
+    return visible.length ? '<div class="community-phone" aria-label="Comments consumer preview"><div class="community-phone-header"><strong>' + h(name || 'Hommio') + '</strong><span>Comments</span></div><div class="community-consumer-feed">' + visible.map(row => card(row, true)).join('') + '</div></div>' : '<div class="community-empty"><h2>No visible content yet.</h2>' +
+      (hosted ? '' : '<p>Discover content or restore hidden content from Content Library.</p>') + link('Go to Content Library', 'library') + '</div>';
   }
   function performance(row, index) {
     return {impressions: row.impressions ?? (index + 1) * 1240, clicks: row.clicks ?? (index + 1) * 112, productClicks: row.productClicks ?? (index + 1) * 32};
@@ -200,29 +225,18 @@
       return '<tr><th><img src="' + h(photo(row)) + '" alt="">' + h(row.name) + '</th><td>' + h(row.platform) + '</td><td>' + h(product(row)?.name || 'No product matched') + '</td><td>' + values.impressions.toLocaleString() + '</td><td>' + values.clicks + '</td><td>' + (values.impressions ? values.clicks / values.impressions * 100 : 0).toFixed(1) + '%</td><td>' + values.productClicks + '</td></tr>';
     }).join('') + '</tbody></table></div></section><section class="community-surface"><h2>Product Performance</h2>' + (productPerformance.map(item => '<div class="community-product-bar"><span>' + h(item.name) + '</span><meter min="0" max="' + max + '" value="' + item.clicks + '" aria-label="' + h(item.name) + ' product clicks"></meter><strong>' + item.clicks + '</strong></div>').join('') || '<p>No product clicks yet.</p>') + '</section>';
   }
-  H.communityAnalytics = () => H.get('community-authorized', true) === false ? '' : amazon() ? amazon().analytics() :
-    '<div class="community-workspace community-analytics">' + analytics() + '</div>';
-  H.page(base, (path, q) => {
-    if (H.get('community-authorized', true) === false) return H.head({title: 'Community'}) + H.empty('Written authorization', 'Send written authorization to Hommio to access Community.');
-    if (path === base + '/analytics') {
-      const query = new URLSearchParams(q);
-      query.set('section', 'belonging');
-      queueMicrotask(() => {
-        history.replaceState(history.state, '', H.href('/brand/analytics?' + query));
-        H.render();
-      });
-      return '';
+  function updateWorkspacePresentation() {
+    document.body.classList.toggle('community-page', H.ctx.path.startsWith(base));
+    if (H.ctx.path.startsWith('/brand/analytics') && H.ctx.query.get('section') === 'belonging') {
+      requestAnimationFrame(() => document.getElementById('analytics-belonging')?.scrollIntoView({block: 'start'}));
     }
-    if (amazon()) return amazon().page(path, q, {undoHtml: undo?.channel === H.channel() ? '<div class="community-undo" role="status">Review hidden. ' + button('Undo', 'community-undo') + '</div>' : ''});
-    const index = Math.max(0, slugs.indexOf(path.slice(base.length + 1)));
-    return '<div class="community-workspace"><nav class="community-navigation" aria-label="Community workspaces">' + views.map((title, position) => '<a href="' + h(H.href(base + '/' + slugs[position])) + '" aria-current="' + (position === index ? 'page' : 'false') + '">' + title + '</a>').join('') + '</nav><header class="community-heading"><h1>' + titles[index] + '</h1><p>' + descriptions[index] + '</p></header><p class="community-sample">' + H.mockTag('Discovery, AI analysis, media and analytics use local sample content. All discovered posts are visible by default. Hidden posts are excluded from preview.') + ' Sample workspace</p>' + (error ? '<p role="alert">' + h(error) + '</p>' : '') + [discovery, () => library(q), preview][index]() + '</div>';
-  });
+  }
   H.action('community-platform', el => {
     if (amazon()) return;
     const criteria = draft();
     const name = el.dataset.platform;
     criteria.platforms = criteria.platforms.includes(name) ? criteria.platforms.filter(value => value !== name) : [...criteria.platforms, name];
-    persist({criteria});
+    if (!hosted) persist({criteria});
     H.render();
     document.querySelector('[data-platform="' + name + '"]')?.focus();
   });
@@ -240,7 +254,7 @@
     }
     pending()[key] = body;
     const start = document.querySelector('[data-do="community-discover"]');
-    if (start) start.disabled = !ready(draft()) || Boolean(jobs.get(H.channel())?.running);
+    if (!hosted && start) start.disabled = !ready(draft()) || Boolean(jobs.get(H.channel())?.running);
   }
   document.addEventListener('input', updateCriteriaInput);
   document.addEventListener('compositionend', updateCriteriaInput);
@@ -249,16 +263,55 @@
     if (!criteriaKeys.includes(key) || event.key !== 'Enter' || event.isComposing) return;
     event.preventDefault();
     if (!normalizeTag(key, event.target.value)) return;
-    addTag(draft(), key, event.target.value);
-    if (persist({criteria: draft()})) pending()[key] = '';
+    const criteria = draft();
+    addTag(criteria, key, event.target.value);
+    if (hosted || persist({criteria})) pending()[key] = '';
     H.render();
     document.getElementById('community-' + key)?.focus();
   });
   H.action('community-remove-tag', el => {
-    draft()[el.dataset.key].splice(Number(el.dataset.index), 1);
-    persist({criteria: draft()});
+    const criteria = draft();
+    criteria[el.dataset.key].splice(Number(el.dataset.index), 1);
+    if (!hosted) persist({criteria});
     H.render();
     document.getElementById('community-' + el.dataset.key)?.focus();
+  });
+  if (hosted) {
+    H.renderLiveCommunity = (path, query, data, status, storefront) => {
+      const index = Math.max(0, slugs.indexOf(path.slice(base.length + 1)));
+      const gate = status || (!data.enabled ? '<section class="community-empty"><h2>Awaiting written authorization</h2><p>Send written authorization to Hommio to access Community.</p></section>' : '');
+      if (H.channel() === 'amazon') return H.renderAmazonCommunity(index, query, data, gate, storefront, workspace);
+      const body = gate || [() => discovery(collectionSettings(data)),
+        () => library(query, data.posts), () => preview(data.posts)][index]();
+      return workspace(index, body, titles, ['Choose platforms and search criteria for your brand.', 'Browse published community content.', descriptions[2]]);
+    };
+    H.openLiveCommunityDetail = row => {
+      if (H.channel() === 'amazon') return H.openAmazonReview(row);
+      const image = safeUrl(row.imageUrl);
+      H.drawer(row.name, '<div class="community-detail"><section><h3>Original Content</h3>' + (image ? '<img class="community-detail-photo" src="' + h(image) + '" alt="">' : '') +
+        '<strong>' + h(row.author || 'Unknown creator') + '</strong><p>' + h(row.source) + ' · ' + h(row.postedAt?.slice(0, 10) || '') + '</p><p>' + h(row.content) +
+        '</p>' + originalLink(row.url, 'Original Post Link') + '</section><section>' + related(row) + originalLink(row.productUrl, 'Product Link') + '</section></div>',
+        H.ctx.query.has('detail') ? button('Back to Community', 'res-clear-detail') : '');
+    };
+    H.afterRender(updateWorkspacePresentation);
+    return;
+  }
+  H.communityAnalytics = () => H.get('community-authorized', true) === false ? '' : amazon() ? amazon().analytics() :
+    '<div class="community-workspace community-analytics">' + analytics() + '</div>';
+  H.page(base, (path, q) => {
+    if (H.get('community-authorized', true) === false) return H.head({title: 'Community'}) + H.empty('Written authorization', 'Send written authorization to Hommio to access Community.');
+    if (path === base + '/analytics') {
+      const query = new URLSearchParams(q);
+      query.set('section', 'belonging');
+      queueMicrotask(() => {
+        history.replaceState(history.state, '', H.href('/brand/analytics?' + query));
+        H.render();
+      });
+      return '';
+    }
+    if (amazon()) return amazon().page(path, q, {undoHtml: undo?.channel === H.channel() ? '<div class="community-undo" role="status">Review hidden. ' + button('Undo', 'community-undo') + '</div>' : ''});
+    const index = Math.max(0, slugs.indexOf(path.slice(base.length + 1)));
+    return workspace(index, '<p class="community-sample">' + H.mockTag('Discovery, AI analysis, media and analytics use local sample content. All discovered posts are visible by default. Hidden posts are excluded from preview.') + ' Sample workspace</p>' + (error ? '<p role="alert">' + h(error) + '</p>' : '') + [discovery, () => library(q), preview][index]());
   });
   H.action('community-load-sample', () => {
     if (amazon()) return;
@@ -410,11 +463,6 @@
     const analysis = row.analysis || {category: 'Community story', relevance: 'Sample assessment', sentiment: 'Sample positive', summary: 'Sample content associated with this brand. Live AI analysis is awaiting integration.'};
     H.drawer(row.name, '<div class="community-detail"><section><h3>Original Content</h3><img class="community-detail-photo" src="' + h(photo(row)) + '" alt="' + h(row.name) + '"><strong>' + h(row.author) + '</strong><p>' + h(row.platform) + ' · ' + h(String(row.postedAt || row.updated || '').slice(0, 10)) + '</p><p>' + h(row.content) + '</p>' + (original ? '<a href="' + h(original) + '" target="_blank" rel="noopener">Original Post Link ↗</a>' : '') + '</section><section><h3>AI Analysis</h3><dl>' + [['Content Category', analysis.category], ['Brand Relevance', analysis.relevance], ['Product Match', item?.name || 'No product matched'], ['Sentiment', analysis.sentiment], ['AI Summary', analysis.summary]].map(([key, value]) => '<div><dt>' + key + '</dt><dd>' + h(value || 'Unavailable') + '</dd></div>').join('') + '</dl></section><section>' + related(row) + (item && safeUrl(item.url) ? '<a href="' + h(safeUrl(item.url)) + '" target="_blank" rel="noopener">Product Link ↗</a>' : '') + '</section></div>');
   });
-  H.afterRender(() => {
-    document.body.classList.toggle('community-page', H.ctx.path.startsWith(base));
-    if (H.ctx.path.startsWith('/brand/analytics') && H.ctx.query.get('section') === 'belonging') {
-      requestAnimationFrame(() => document.getElementById('analytics-belonging')?.scrollIntoView({block: 'start'}));
-    }
-  });
+  H.afterRender(updateWorkspacePresentation);
   if (H.ctx.path.startsWith(base) || H.ctx.path.startsWith('/brand/analytics')) H.render();
 })();

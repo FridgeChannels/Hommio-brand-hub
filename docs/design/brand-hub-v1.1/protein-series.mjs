@@ -59,7 +59,7 @@ export async function serveProteinSeries(req, res, url) {
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(`<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${heading} · 蛋白棒系列 · Hommio Brand Hub</title><link rel="stylesheet" href="/protein-series.css"></head>
-<body><header><a href="/brand/dashboard"><img src="/hommio.png" alt="Hommio Brand Hub"></a><span>${escape(view.account)}</span></header>
+<body><header><a href="/brand/analytics"><img src="/hommio.png" alt="Hommio Brand Hub"></a><span>${escape(view.account)}</span></header>
 <main><div class="heading"><h1>蛋白棒系列</h1><nav class="channels" aria-label="销售渠道">${channelsNav}</nav></div>
 <nav class="sections" aria-label="业务分类">${sectionsNav}</nav><section aria-label="${heading}"><h2>${heading}</h2>${content(section,view.records)}</section></main></body></html>`);
   } catch (err) {

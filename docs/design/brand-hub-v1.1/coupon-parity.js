@@ -109,7 +109,7 @@
     }
     const title=amazon?'Amazon coupon inventory':'Coupon inventory';
     const source='<div class="cp-source">Current source <strong>'+h(providers[src])+'</strong></div>';
-    return intro+R.backToDashboard('rewards')+(amazon?amazonResources?.status(route)||'':'')+R.table('rewards',title,cols,rows,row=>row.cells,
+    return intro+R.backToAnalytics('rewards')+(amazon?amazonResources?.status(route)||'':'')+R.table('rewards',title,cols,rows,row=>row.cells,
       row=>[row.title,row.externalId,...row.asins].join(' '),source);
   }
   function formalDetail(id) {
@@ -559,7 +559,7 @@
       if(src==='Toki')return [first,h(src),H.badge(sourceStatus(r)),h(r.expires)];
       return [first,'<code>'+h(r.code)+'</code>',h(r.source),h(r.inventory),h(r.expires),h(unlockSummary(r,rules.get(r.id))),H.badge(sourceStatus(r),live(r)?'green':'neutral')];
     };
-    return intro+R.backToDashboard('rewards')+R.table('rewards',title,columns,list,displayed,r=>[r.name,r.code,r.id,r.asins?.join(' ')].join(' '),toolbar);
+    return intro+R.backToAnalytics('rewards')+R.table('rewards',title,columns,list,displayed,r=>[r.name,r.code,r.id,r.asins?.join(' ')].join(' '),toolbar);
   }
   function showDetail(id){
     if(hosted){formalCode=null;formalDetail(id);return;}

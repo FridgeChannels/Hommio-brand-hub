@@ -1,4 +1,4 @@
-const dashboard = "/brand/dashboard";
+const home = "/brand/analytics";
 const integrations = "/brand/settings/integrations";
 const campaigns = "/brand/magnets/campaigns";
 const batches = "/brand/magnets/batches";
@@ -7,8 +7,8 @@ const rewards = "/brand/resources/rewards";
 const analytics = "/brand/analytics";
 
 const oldPages = new Map(Object.entries({
-  "/": dashboard, "/brand": dashboard, "/admin.html": dashboard, "/console": dashboard,
-  "/hommio": dashboard, "/dashboard": dashboard, "/dashboard-pre": dashboard,
+  "/": home, "/brand": home, "/admin.html": home, "/console": home,
+  "/hommio": home, "/dashboard": home, "/dashboard-pre": home,
   "/setup-status": "/brand/setup-status", "/preview-publish": "/brand/magnets/publications",
   "/campaigns": campaigns, "/magnets": batches, "/batches": batches, "/orders-delivery": orders,
   "/product-add": "/brand/resources/products", "/segment-config": "/brand/resources/segments",
@@ -17,7 +17,7 @@ const oldPages = new Map(Object.entries({
   "/membership": "/brand/resources/membership", "/quikr": "/brand/resources/quikr",
   "/brand-collect": "/brand/settings/identity", "/tracking": "/brand/settings/tracking",
   "/analytics": analytics, "/customer-intelligence": analytics, "/customer-insights": analytics,
-  "/customers": analytics, "/hommio-intelligence": dashboard,
+  "/customers": analytics, "/hommio-intelligence": home,
 }));
 const reorderMenus = new Map(Object.entries({
   analytics, overview: analytics, orders, batches, products: "/brand/resources/products",
@@ -26,6 +26,9 @@ const reorderMenus = new Map(Object.entries({
 
 /** Translate bookmarked brand screens. Only parameters understood by the destination survive. */
 export function brandWorkspaceDestination(pathname: string, query: URLSearchParams): string | null {
+  if (pathname.replace(/\/$/, "") === "/brand/dashboard") {
+    return analytics + (query.size ? "?" + query : "");
+  }
   let page = oldPages.get(pathname);
   let channel = query.get("channel");
   const next = new URLSearchParams();

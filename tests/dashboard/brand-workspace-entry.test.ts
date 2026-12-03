@@ -6,11 +6,12 @@ import { handleShopifyOAuthCallback } from "../../src/api/shopify-oauth.js";
 
 describe("one Brand Hub workspace", () => {
   it.each([
-    ["/", "/brand/dashboard"],
-    ["/brand", "/brand/dashboard"],
-    ["/admin.html", "/brand/dashboard"],
-    ["/console", "/brand/dashboard"],
-    ["/hommio", "/brand/dashboard"],
+    ["/", "/brand/analytics"],
+    ["/brand", "/brand/analytics"],
+    ["/admin.html", "/brand/analytics"],
+    ["/console", "/brand/analytics"],
+    ["/hommio", "/brand/analytics"],
+    ["/brand/dashboard?channel=amazon&days=7", "/brand/analytics?channel=amazon&days=7"],
     ["/orders-delivery", "/brand/orders"],
     ["/orders-delivery?order=QA-120&channel=dtc", "/brand/orders?order=QA-120&channel=dtc"],
     ["/campaign-editor?id=abc-12", "/brand/magnets/campaigns/abc-12"],

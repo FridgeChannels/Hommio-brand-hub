@@ -560,7 +560,8 @@
   }
   function providerSettings(p,q){
     const live=liveSettings(),yes=!live&&H.connected(p.id),attr='data-provider="'+p.id+'"',state=yes?'Connected':'Disconnected';
-    const actions=H.link('Integrations',base+'/settings/integrations',{icon:'arrow-left'});
+    const back=live&&p.id==='amazon'&&returnUrl(q)==='/brand/resources/community';
+    const actions=H.link(back?'Back to Community':'Integrations',back?returnUrl(q):base+'/settings/integrations',{icon:'arrow-left'});
     let sections='';
     const section=(title,body,action='',attrs='')=>'<section class="panel"'+attrs+'><div class="panel-head"><h2>'+h(title)+'</h2></div><div class="panel-body stack">'+body+(action?'<div class="in-provider-buttons">'+action+'</div>':'')+'</div></section>';
     const providerAttrs=live?' data-integration-id="'+p.id+'" data-integration-detail':'';

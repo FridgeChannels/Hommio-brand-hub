@@ -4,7 +4,7 @@ const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
 
-test('Dashboard, Orders, Batches and Setup Status stay in the V1.1 workspace', async () => {
+test('Analytics, Orders, Batches and Setup Status stay in the V1.1 workspace', async () => {
   const browser = await chromium.launch({ channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 1400, height: 950 } });
@@ -21,16 +21,16 @@ test('Dashboard, Orders, Batches and Setup Status stay in the V1.1 workspace', a
       }
     }
     const nav = page.getByRole('navigation', { name: 'Main navigation' });
-    const dashboardTitle = page.getByRole('heading', { name: 'Brand overview', exact: true });
+    const analyticsTitle = page.getByRole('heading', { name: 'Analytics', exact: true });
     const noOriginalWorkspace = async () => {
       assert.equal(await page.locator('.ops-original').count(), 0, 'Original workspace footer must be absent');
       assert.equal(await page.evaluate(() => 'classicLink' in Hub), false);
     };
 
     await page.goto(entryUrl.href);
-    await dashboardTitle.waitFor({ timeout: 4000 });
+    await analyticsTitle.waitFor({ timeout: 4000 });
     await noOriginalWorkspace();
-    await page.getByRole('link', { name: 'View orders', exact: true }).click();
+    await nav.getByRole('link', { name: 'Order list', exact: true }).click();
     await page.waitForURL('**/brand/orders');
     await noOriginalWorkspace();
     await nav.getByRole('link', { name: 'Batches', exact: true }).click();
@@ -43,9 +43,9 @@ test('Dashboard, Orders, Batches and Setup Status stay in the V1.1 workspace', a
     await page.getByLabel('Sales channel').selectOption('amazon');
     await page.waitForURL('**/brand/setup-status?channel=amazon');
     await noOriginalWorkspace();
-    await page.getByRole('link', { name: 'Hommio Brand Hub dashboard' }).click();
-    await page.waitForURL('**/brand/dashboard?channel=amazon');
-    await dashboardTitle.waitFor({ timeout: 4000 });
+    await page.getByRole('link', { name: 'Hommio Brand Hub Analytics' }).click();
+    await page.waitForURL('**/brand/analytics?channel=amazon');
+    await analyticsTitle.waitFor({ timeout: 4000 });
     await noOriginalWorkspace();
     assert.deepEqual(errors, []);
   } finally {

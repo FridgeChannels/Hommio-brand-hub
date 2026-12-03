@@ -48,7 +48,8 @@ export async function serveStatic(
       || route === "/brand/magnets/publications" || route === "/brand/resources/recipes" || route === "/brand/resources/rewards"
       || /^\/brand\/magnets\/campaigns(?:\/|$)/.test(route)
       || /^\/brand\/settings\/(?:integrations(?:\/(?:shopify|klaviyo|toki|amazon))?|tracking)$/.test(route)
-      || route.startsWith("/brand/analytics/") || route.startsWith("/brand/resources/surveys/"))
+      || route.startsWith("/brand/analytics/") || route.startsWith("/brand/resources/surveys/")
+      || /^\/brand\/resources\/community\/(?:discovery|library|preview)$/.test(route))
       ? `<script src="${BRAND_UI_ASSETS}first-resource-read.js"></script>` : "";
     res.end(html.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}">${firstRead}`)
       .replace('href="#content"', `href="${pathname}#content"`));

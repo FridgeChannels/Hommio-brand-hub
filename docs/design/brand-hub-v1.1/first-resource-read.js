@@ -14,7 +14,8 @@
     '/brand/settings/integrations': '/api/admin/integration-status',
   };
   const path = location.pathname.replace(/\/$/, '');
-  const page = ['/brand/magnets/campaigns', '/brand/analytics', '/brand/resources/surveys'].find(route=>path.startsWith(route+'/')) ?? path;
+  const page = ['/brand/magnets/campaigns', '/brand/analytics', '/brand/resources/surveys', '/brand/resources/community'].find(route=>path.startsWith(route+'/')) ?? path;
+  if (path === '/brand/resources/community/analytics') return;
   const requested = new URLSearchParams(location.search).get('channel');
   let stored;
   try { stored = localStorage.getItem('hommio.brand.v11.sales-channel') || localStorage.getItem('hommio-admin-channel'); } catch { /* Browser can block storage. */ }

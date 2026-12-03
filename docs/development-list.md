@@ -1002,3 +1002,37 @@ Coupons 菜单的 Segment coupons 保留入口和分群列表，读取已登录�
 先复现4180缺health/完整API，再实现。验收同端口health、正式未登录鉴权、消费者测试卡、登录和后台静态资源，以及桌面/手机DTC六平台、Amazon样例、四张集成卡片删除。4180/8082消费者测试卡读取结果对照；正式启动模块导入不隐式监听。此项不改变业务页面数据读取规则和样例标记，不将mockdata自动转为正式评价。若其他本地消费者代理仍指8082，仅切其目标至4180并记录，不扩展消费者功能。不创建commit。
 
 验收结果：npm run build通过；完整路由相关7文件53项Vitest通过；single-port.check.cjs 2/2通过，并在实际npm run dev启动后再次2/2通过。导入src/index.ts直接退出且不监听。4180 health/登录/正式静态资源200，正式API GET/POST无登录仍401，预览登录外部Origin仍403，当前页面base=/及Amazon样例保持。桌面/手机实际DTC发现、内容库、切Amazon八评价与四项Integrations验证。原8082与新4180测试卡同为Amazon、2商品/1Banner；关闭8082后4180及消费者5173代理仍读回相同结果。默认npm run dev构建并启动同一4180；最终监听PID36496，cwd主目录；4178/8082无监听，仅一个worktree。消费者仅改运行环境覆盖，未编辑其他目录文件；未创建commit或写库。
+
+### 导航 · Analytics作为首页，移除Dashboard（已完成）
+
+2026-12-03，用户要求点击Hommio Logo直接进入Analytics，删除/brand/dashboard页面。取代此前Brand overview首页与首页订单/批次摘要交付；Orders和Batches原菜单保留。Logo、根入口、登录默认/无效回跳、设置完成返回和无效页面返回统一Analytics。旧/brand/dashboard保留原查询参数重定向Analytics，其他旧首页书签保留渠道映射；兼容文件模式/hash、浏览器历史和DTC/Amazon切换。不删除业务数据或改变Analytics指标定义。
+
+可执行性通过：复用现有Analytics路由，统一壳默认地址、服务端旧地址映射与本地单端口入口，删除dashboard.js及其加载/静态映射，将壳初始化移到DOMContentLoaded。先失败测试，1161px/390px实际点击Logo、旧地址/根入口直达、刷新、后退、渠道切换及旧返回入口；正式Analytics用受控非空接口验证新入口，不触发被删除Dashboard的订单/批次请求。首屏字段为Active Household数值，直达/Logo点击至绘制各小于1秒；样例与受控响应分别记录，真实账号待验。本项不创建commit。
+
+验收：npm run build通过（含类型）；3套相关Vitest 40/40通过。入口/登录回跳、旧摘要替代、导航、导入与外观返回、根入口、单端口及集成卡片共12项相关浏览器用例分次验证通过。1161px/390px，DTC样例Active Household直达/Logo为220/112ms、140/94ms；Amazon为128/65ms、126/79ms。受控正式接口Active Household=37为220/112ms、143/98ms，切Amazon读12且未发旧Dashboard订单/批次请求；真实品牌非空接口分支待验。IAB从旧Dashboard进入Analytics，再从Integrations点击Logo实际返回，视觉正常。Coupons旧助手调用回归已修复；语法/diff检查通过，未创建commit。
+
+### 本地服务 · 4180 默认进入正式 V1.1（可开发）
+
+2026-12-03，用户指出 4180 的 Account 仍显示 Fieldwork 样例邮箱和 mockdata。取代「页面与后端统一4180」中默认保留独立预览页面的决定。主目录 `npm run dev` 让标准 `/brand/` 路由复用正式 V1.1 与现有登录会话，页面保留渠道并从同一后端取数。Account 登录后显示当前会话邮箱，未登录显示登录入口。Amazon Survey 使用该渠道的正式清单或实际空状态。独立设计稿仍可用于原型验收。
+
+可执行性通过：同一进程已有 `handleRequest` 和正式静态入口，无需新增端口、鉴权或数据库读写。先用 4180 浏览器复现未登录时的样例账号，再验证账号未登录提示、登录邮箱直达与侧栏切换、Amazon Survey 同渠道正式接口、健康检查和本地登录的来源校验。Account 首屏字段为登录邮箱，Survey 为首条问卷标题。冷开与切换各 1 秒，分别记录受控响应和可用的真实非空数据。
+
+验收结果：4180 桌面 1161 px 和手机 390 px 的 Chromium 在受控正式接口响应下，Account 的邮箱直达／侧栏绘制分别为 65／64 ms 和 64／41 ms，Amazon Survey 的首条问卷为 125／64 ms 和 100／63 ms。实际应用内浏览器的 Account 会话未登录，显示 Sign in 并保留回跳地址。真实已登录邮箱及真实品牌的非空 Amazon 问卷仍待验。42 项入口和 Survey 单测、正式设置浏览器回归和类型检查通过。
+
+### Community · 将新版界面接入正式 V1.1（可开发）
+
+2026-12-03，用户要求正式 V1.1 使用刚调整的 Community。取代「独立原型与正式后台」中正式入口继续使用旧界面的安排。正式版沿用新版 Discovery、Content Library、Consumer Preview、平台筛选、帖子详情与 Amazon 星级评价卡。Amazon Discovery 固定 Amazon、全商品、4–5 星，显示当前品牌已保存的有效店铺并链接正式设置；Library 按真实关联商品筛选，Preview 读取同一批可见评价。DTC 保留正式采集偏好，内容库继续按平台筛选。旧详情和 Analytics 入口兼容。
+
+可执行性通过：复用正式 Community 读取与采集偏好写入，Amazon 店铺复用既有 Amazon Setup 读取。无授权显示授权状态，无数据显示空态；采集与帖子修改缺可写契约，界面呈现实际可用操作。独立原型的模拟任务、样例媒体和本地写入留在原型。先用 4180 浏览器复现旧表格，再核对 DTC 与 Amazon、品牌与渠道隔离、移动端及 1 秒业务字段。以 Amazon 已保存店铺、首条评价以及 DTC 首条帖子在直达和切换时可见为计时终点。未连接或缺真实非空数据时单独登记待验。
+
+4180 实测。登录 MOSH QA 后，以无业务结果缓存的页面直达和真实菜单点击验收。DTC Discovery 已保存同步开关为关，直达／侧栏可见为 803／500 ms。Library 与 Consumer Preview 均读回三条已入库 QA 帖子，首条正文直达／页内切换分别为 490／90 ms 和 476／69 ms。应用内浏览器还核对了原帖详情。实际 Amazon 渠道处于 Awaiting written authorization，真实店铺和非空评价待授权后复验。
+
+受控正式接口使用非空店铺、两件商品、4–5 星评价和 DTC 帖子。1161 px／390 px 的首屏及切换均在一秒内，完整数字见功能记录。复测覆盖授权缺失、无店铺和空库、旧详情与旧 Analytics 地址、店铺设置返回、渠道隔离以及切页期间采集设置保存。
+
+### Community · 正式 DTC Discovery 对齐独立预览（可开发）
+
+2026-12-03，用户标注正式 DTC Discovery，要求按独立预览的效果展示。取代上条用 Collection settings 充当 Discovery 主内容的安排。已授权品牌在根入口和 Discovery 子路由看到同一套六平台卡片、平台图标、Keywords、Hashtags、Accounts 标签输入和 Start Discovery 按钮。采集设置收进默认折叠的 Collection settings，展开后展示和保存当前品牌的既有配置。
+
+可执行性已核对。共用独立预览的表单、样式和标签操作。正式发现服务当前未接通，Start Discovery 显示不可用提示，表单编辑仅存在于当前页面会话。保留登录和授权拦截。先在 4180 复现旧设置占主区，再用桌面和手机验证真实入口、与预览表单对照、平台和标签操作、采集设置展开和保存回读。以已保存的采集模式或同步状态可见为业务字段，分别记录直达和点击进入后的展开耗时。
+
+验收结果。4180 桌面 1194 px 和手机 390 px 的 Chromium 对照独立文件预览，平台名称、图标和三类字段一致。实际操作选平台、Enter 加标签、移除、展开采集设置、保存、切回读到新值。受控响应的已保存同步开关直达／点击进入并展开分别为 88／65 ms、90／65 ms。MOSH QA 正式 DTC 页面用键盘展开，浏览器操作上界为直达 392–718 ms、侧栏进入 927 ms，读到真实自选采集模式及关闭的同步。鼠标自动滚到折叠区再展开时测得 1758／1668 ms，包含滚动及自动化等待。已在用户标注的页刷新复核首屏六平台和搜索表单。

@@ -47,7 +47,7 @@
   const routes=new Map(), actions=new Map(), hooks=[];
   const memory=new Map();
   const keyPrefix='hommio.brand.v11.';
-  const baseRoute='/brand/dashboard';
+  const baseRoute='/brand/analytics';
   const fileMode=location.protocol==='file:' || !(location.pathname==='/'||location.pathname.startsWith('/brand/'));
   function readLocation(){
     const raw=location.hash.startsWith('#/brand/') ? location.hash.slice(1) : location.pathname.startsWith('/brand/') ? location.pathname+location.search : baseRoute+location.search;
@@ -111,14 +111,13 @@
   }
   function href(path,explicit=false){
     const u=new URL(path,'https://prototype.local');
+    if(u.pathname==='/brand/dashboard')u.pathname=baseRoute;
     if(currentChannel==='amazon'||explicit)u.searchParams.set('channel',currentChannel);
     return (fileMode?'#':'')+u.pathname+u.search;
   }
-  // Apply the original first-visit rule only at the implicit workspace entrance.
+  // Analytics is the workspace home, including a first visit.
   if(!fileMode && location.pathname==='/' && !location.hash){
-    const first=!get('workspace-entered',false);
-    set('workspace-entered',true);
-    history.replaceState({hubChannel:currentChannel},'',href(first?'/brand/settings/integrations':baseRoute));
+    history.replaceState({hubChannel:currentChannel},'',href(baseRoute+location.search));
     Object.assign(ctx,readLocation());
   }
   function allowed(path){
@@ -224,7 +223,7 @@
       }).join('');
       return '<div class="nav-group"><button class="nav-parent" data-do="shell-nav-group" data-group="'+key+'" aria-controls="nav-'+key+'" aria-expanded="'+isOpen+'">'+icon(key,17)+'<span>'+label+'</span>'+icon('chevron-down',13)+'</button><div class="nav-children" id="nav-'+key+'" '+(isOpen?'':'hidden')+'>'+children+'</div></div>';
     }).join('');
-    sidebar.innerHTML='<div class="wordmark"><a aria-label="Hommio Brand Hub dashboard" href="'+href(baseRoute)+'"><img alt="Hommio Brand Hub" src="./hommio.png"></a><button type="button" class="icon-btn mobile-close" aria-label="Close navigation" data-do="shell-menu-close">'+icon('close')+'</button></div><nav aria-label="Main navigation">'+groupHTML+'</nav><a class="setup-status-link" href="'+href('/brand/setup-status')+'">'+icon('layers',16)+'Setup Status</a>'+(hostedWorkspace?'':'<div class="sidebar-foot">Sample workspace '+mockTag('Sections with simulated data are labeled throughout the workspace.')+'</div>');
+    sidebar.innerHTML='<div class="wordmark"><a aria-label="Hommio Brand Hub Analytics" href="'+href(baseRoute,true)+'"><img alt="Hommio Brand Hub" src="./hommio.png"></a><button type="button" class="icon-btn mobile-close" aria-label="Close navigation" data-do="shell-menu-close">'+icon('close')+'</button></div><nav aria-label="Main navigation">'+groupHTML+'</nav><a class="setup-status-link" href="'+href('/brand/setup-status')+'">'+icon('layers',16)+'Setup Status</a>'+(hostedWorkspace?'':'<div class="sidebar-foot">Sample workspace '+mockTag('Sections with simulated data are labeled throughout the workspace.')+'</div>');
     sidebar.querySelector('nav').scrollTop=oldScroll;
   }
   function brandNameTag(){return hostedWorkspace?'':mockTag(H.isMockIdentityField?.('name')?'Example workspace name':'');}
@@ -233,7 +232,7 @@
     const def=groups.find(g=>g[1]===group);
     const name=def?.[2]?.find(item=>'/brand/'+item[1]===ctx.path||ctx.path.startsWith('/brand/'+item[1]+'/'))?.[0];
     const leafLabel=ctx.path==='/brand/magnets/publications'?'Preview & publish':name||'Consumer preview';
-    const crumbs=group==='setup-status'?['Setup Status']:group==='dashboard'?['Dashboard']:def&&!def[2]?[def[0]]:[def?.[0]||'Brand Hub',leafLabel];
+    const crumbs=group==='setup-status'?['Setup Status']:def&&!def[2]?[def[0]]:[def?.[0]||'Brand Hub',leafLabel];
     const orderDetail = group==='orders' && leaf;
     if(detail) crumbs.push(detail==='new'?(leaf==='surveys'?'New survey':'New campaign'):detail);
     const divider='<span class="top-separator">/</span>';
@@ -243,6 +242,10 @@
   }
   function render(){
     Object.assign(ctx,readLocation());
+    if(ctx.path==='/brand/dashboard'){
+      history.replaceState({hubChannel:currentChannel},'',href(baseRoute+'?'+ctx.query));
+      Object.assign(ctx,readLocation());
+    }
     if(ctx.path==='/brand/settings/tracking'){
       const provider=currentChannel==='amazon'?'amazon':'shopify';
       history.replaceState(history.state,'',href('/brand/settings/integrations/'+provider+'?'+ctx.query));
@@ -255,8 +258,8 @@
     const found=[...routes.keys()].filter(p=>ctx.path===p||ctx.path.startsWith(p+'/')).sort((a,b)=>b.length-a.length)[0];
     renderSidebar();renderTop();
     const content=document.getElementById('content');
-    content.innerHTML=found?routes.get(found)(ctx.path,ctx.query):empty('Page unavailable','Return to your brand overview to continue.',link('Dashboard',baseRoute));
-    document.title=(content.querySelector('h1')?.textContent||'Dashboard')+' · Hommio Brand Hub';
+    content.innerHTML=found?routes.get(found)(ctx.path,ctx.query):empty('Page unavailable','Return to Analytics to continue.',link('Analytics',baseRoute));
+    document.title=(content.querySelector('h1')?.textContent||'Analytics')+' · Hommio Brand Hub';
     hooks.forEach(fn=>fn(ctx));
   }
   function go(path){
@@ -285,4 +288,5 @@
       }
     });
   }
+  document.addEventListener('DOMContentLoaded',render,{once:true});
 })();

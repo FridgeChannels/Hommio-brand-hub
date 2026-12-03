@@ -54,7 +54,7 @@ async function readLiveCommunity(customerId: number, channel: Channel, res: Serv
     db.from("hommio_community_setting").select("enabled, sync_enabled, mode, sources, tags")
       .eq("customer_id", customerId).eq("channel", channel).maybeSingle(),
     db.from("hommio_visible_community_post")
-      .select("id, title, author, body, source, source_url, rating, image_url, posted_at, product_title, product_url")
+      .select("id, title, author, body, source, source_url, rating, image_url, posted_at, product_id, product_title, product_url, product_image")
       .eq("customer_id", customerId).eq("channel", channel)
       .order("posted_at", { ascending: false, nullsFirst: false }).order("id").limit(100),
     channel === "dtc" ? catalogTags(customerId, channel) : null,

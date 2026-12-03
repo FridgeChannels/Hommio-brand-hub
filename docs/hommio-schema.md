@@ -168,7 +168,7 @@ Batches 首次解析品牌时，从已验证用户对应的 `customer` 嵌入订
 | V1.1 Survey | `hommio_survey`、`hommio_survey_question`、`hommio_survey_response`、`hommio_audience_rule` | 按品牌和渠道读取问卷和排期，分页读取所属正式答卷。本期每张卡采用其最后一次提交。`hommio_change_survey` 原子保存草稿、复制和变更生效状态，按品牌、渠道、修订和历史校验。试答只在界面产生预览。 |
 | V1.1 Points | `hommio_action_def`、`hommio_brand_action`、`hommio_integration`、`hommio_coupon`、`hommio_coupon_unlock` | DTC 读取正式积分来源、动作及券门槛。`hommio_publish_point_thresholds` 同一事务更新现有启用 Shopify 券的可写 `points/everyone` 门槛，核对原值，保留库存、券启用状态和其他受众规则。 |
 | Actions | `hommio_action_def`、`hommio_brand_action`、`hommio_action_tier_reward` | 开关、每人分值、最多分值和会员档写入这两张配置表。Toki 是否接上看 `hommio_integration` |
-| Community | `hommio_community_setting`、`hommio_visible_community_post`、`hommio_community_post`、`hommio_product`、`hommio_community_save` | 新版按登录品牌和当前渠道从设置表读授权及采集偏好。品牌保存 `sync_enabled`、`mode`、`sources`、`tags`，仅更新已启用的同渠道行。DTC 来源与商品标签一起写入，商品标签来自本渠道目录。品牌和消费者通过同一视图读当前可见帖，消费者收藏以品牌、卡和帖子入库。品牌的帖子审核与关联商品修改暂无正式写入口。 |
+| Community | `hommio_community_setting`、`hommio_visible_community_post`、`hommio_community_post`、`hommio_product`、`hommio_community_save`、`reorder_selling_account` | 新版按登录品牌和当前渠道从设置表读授权及采集偏好。品牌保存 `sync_enabled`、`mode`、`sources`、`tags`，仅更新已启用的同渠道行。DTC 来源与商品标签一起写入，商品标签来自本渠道目录。品牌和消费者从同一视图读可见帖。新版内容库及预览读取视图已有的 `product_id` 和 `product_image`，对应商品筛选及展示。Amazon Discovery 通过 Brand Hub 范围的 Amazon 设置接口读取当前登录品牌的活跃账户及 `storefront_url`。消费者收藏以品牌、卡和帖子入库。品牌的帖子审核与关联商品修改暂无正式写入口。 |
 | Products | `hommio_product`、`hommio_tracking` | 没有商品时按 Shopify / Amazon 的字段形状补样例。DTC 刷新覆盖这些样例行，并重写 Quikr 说明。品牌不能在这里改追踪串 |
 | Tracking | `hommio_tracking` | 没有行时补 DTC 的 `utm_source=hommio` 和 Amazon 的 `tag=hommio-20`。已有的串不覆盖 |
 | Recipes | `hommio_recipe`、`hommio_pairing` | 没有菜谱时补一条 Hommio 的 Yogurt bowl。品牌新增写入 `owner = brand` 的菜谱和搭配 |

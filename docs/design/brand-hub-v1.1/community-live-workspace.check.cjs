@@ -1,0 +1,288 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { join } = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { chromium } = require('playwright');
+
+const origin = process.env.HUB_LIVE_ORIGIN || 'http://127.0.0.1:4180';
+const base = '/brand/resources/community';
+const storefront = 'https://www.amazon.com/stores/page/ACCEPTANCE';
+const review = 'The honey oat bars stayed fresh all week.';
+const socialPost = 'An oat bar for the long ride.';
+const url = (channel, view = '') => origin + base + view + '?channel=' + channel;
+
+async function visibleAt(locator) {
+  await locator.waitFor({ state: 'visible' });
+  return locator.evaluate(() => new Promise(resolve => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())));
+  }));
+}
+
+async function navigateWithin(page, link) {
+  await link.evaluate(element => element.addEventListener('click', () => {
+    window.communityClickTime = performance.now();
+  }, { once: true }));
+  await link.click();
+  return page.evaluate(() => window.communityClickTime);
+}
+
+test('Hosted Amazon Community uses the revised storefront, review library and preview', async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const width of [1161, 390]) {
+      const context = await browser.newContext({ viewport: { width, height: 960 } });
+      await context.addInitScript(() => {
+        localStorage.setItem('hommio.brand.v11.amazon.community-amazon-source', '{"url":"https://mock.example"}');
+        localStorage.setItem('hommio.brand.v11.amazon.community-authorized', 'false');
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(3000);
+      const changes = [];
+      const reads = [];
+      let sync = true;
+      let beforeSaveResponse;
+      await page.route('**/api/admin/community?*', async route => {
+        const request = route.request();
+        const channel = new URL(request.url()).searchParams.get('channel');
+        assert.equal(new URL(request.url()).searchParams.get('view'), 'live');
+        reads.push(channel);
+        if (request.method() === 'POST') {
+          changes.push(request.postDataJSON());
+          sync = request.postDataJSON().sync;
+          await beforeSaveResponse;
+          return route.fulfill({ json: { sync } });
+        }
+        return route.fulfill({ json: {
+          channel, enabled: true, sync, mode: 'default', sources: [], tags: [], availableTags: [],
+          posts: channel === 'amazon' ? [
+            { id: '1', title: 'Great on a long day', author: 'A. Review', body: review, source: 'amazon_review', rating: 5,
+              posted_at: '2026-12-02T12:00:00Z', product_title: 'Honey oat bars',
+              product_url: 'https://www.amazon.com/dp/B000000001', source_url: 'https://www.amazon.com/gp/customer-reviews/R1' },
+            { id: '2', title: 'Another good flavor', author: 'B. Review', body: 'Chocolate makes a good afternoon snack.',
+              source: 'amazon_review', rating: 4, product_title: 'Chocolate bars', product_url: 'https://www.amazon.com/dp/B000000002' },
+          ] : [{ id: '3', title: 'Out on a ride', author: 'B. Social', body: socialPost, source: 'instagram',
+            product_title: 'Honey oat bars', product_url: 'https://shop.example.test/oats' }],
+        } });
+      });
+      await page.route('**/api/reorder/amazon-setup?*', route => {
+        assert.equal(new URL(route.request().url()).searchParams.get('view'), 'brand-hub');
+        return route.fulfill({ json: {
+          sellingAccounts: [{ id: 1, label: 'US shop', marketplace_code: 'US', marketplace_domain: 'amazon.com',
+            storefront_url: storefront, status: 'active' }],
+        } });
+      });
+      const main = page.locator('main');
+      const nav = page.getByRole('navigation', { name: 'Community workspaces' });
+      const storeField = main.getByText(storefront, { exact: true });
+      const reviewField = main.getByText(review, { exact: true });
+      const go = (channel, view) => page.goto(url(channel, view), { waitUntil: 'domcontentloaded' });
+
+      await go('amazon');
+      await main.getByRole('heading', { name: 'Amazon Community', exact: true }).waitFor();
+      const storefrontDirect = await visibleAt(storeField);
+      assert.deepEqual(await main.locator('[data-platform]').allTextContents(), ['Amazon✓']);
+      await main.getByText('All products', { exact: true }).waitFor();
+      await main.getByText('4–5 star reviews', { exact: true }).waitFor();
+      const settings = new URL(await main.getByRole('link', { name: 'Storefront settings', exact: true }).getAttribute('href'), origin);
+      assert.equal(settings.pathname, '/brand/settings/integrations/amazon');
+      assert.equal(settings.searchParams.get('channel'), 'amazon');
+      assert.equal(settings.searchParams.get('returnTo'), base);
+      await main.getByRole('checkbox', { name: 'Sync incoming posts' }).uncheck();
+      await page.getByText('Sync setting saved', { exact: true }).waitFor();
+      assert.deepEqual(changes, [{ action: 'set-sync', sync: false }]);
+      assert.doesNotMatch(await main.innerText(), /mockdata|Unified post feed|sample reviews/i);
+
+      const libraryClick = await navigateWithin(page, nav.getByRole('link', { name: 'Content Library', exact: true }));
+      const libraryClicked = await visibleAt(reviewField) - libraryClick;
+      assert.equal(await main.locator('[data-review-rating="5"]').count(), 1);
+      await main.getByRole('combobox', { name: 'Product', exact: true }).selectOption({ label: 'Chocolate bars' });
+      await main.getByText('Chocolate makes a good afternoon snack.', { exact: true }).waitFor();
+      assert.equal(await reviewField.count(), 0);
+      await main.getByRole('button', { name: 'Read review', exact: true }).click();
+      await page.getByRole('heading', { name: 'Original Review', exact: true }).waitFor();
+
+      await go('amazon', '/library');
+      const libraryDirect = await visibleAt(reviewField);
+      assert.equal(await main.getByRole('button', { name: '不展示', exact: true }).count(), 0);
+      const previewClick = await navigateWithin(page, nav.getByRole('link', { name: 'Consumer Preview', exact: true }));
+      const previewClicked = await visibleAt(reviewField) - previewClick;
+      await go('amazon', '/preview');
+      const previewDirect = await visibleAt(reviewField);
+      const discoveryClick = await navigateWithin(page, nav.getByRole('link', { name: 'Discovery', exact: true }));
+      const storefrontClicked = await visibleAt(storeField) - discoveryClick;
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await main.getByRole('link', { name: 'Storefront settings', exact: true }).click();
+      await main.getByRole('link', { name: 'Back to Community', exact: true }).click();
+      await storeField.waitFor();
+      await page.goto(url('amazon') + '&detail=1');
+      await page.getByRole('heading', { name: 'Original Review', exact: true }).waitFor();
+      await page.getByRole('dialog').getByRole('button', { name: 'Back to Community', exact: true }).click();
+      assert.equal(new URL(page.url()).searchParams.get('detail'), null);
+      let finishSave;
+      beforeSaveResponse = new Promise(resolve => { finishSave = resolve; });
+      const saved = page.waitForResponse(response =>
+        response.url().includes('/api/admin/community?') && response.request().method() === 'POST');
+      await main.getByRole('checkbox', { name: 'Sync incoming posts' }).check();
+      await nav.getByRole('link', { name: 'Content Library', exact: true }).click();
+      finishSave();
+      await saved;
+      await nav.getByRole('link', { name: 'Discovery', exact: true }).click();
+      assert.equal(await main.getByRole('checkbox', { name: 'Sync incoming posts' }).isChecked(), true);
+
+      await go('dtc', '/library');
+      const dtc = main.getByText(socialPost, { exact: true });
+      const dtcDirect = await visibleAt(dtc);
+      assert.equal(await reviewField.count(), 0);
+      await main.getByRole('navigation', { name: 'Content platforms' }).getByRole('link', { name: /Instagram/ }).click();
+      await dtc.waitFor();
+      await nav.getByRole('link', { name: 'Discovery', exact: true }).click();
+      await main.getByText('Collection settings', { exact: true }).click();
+      await main.getByRole('combobox', { name: 'Collection mode' }).waitFor();
+      const dtcClick = await navigateWithin(page, nav.getByRole('link', { name: 'Content Library', exact: true }));
+      const dtcClicked = await visibleAt(dtc) - dtcClick;
+      assert.ok(reads.includes('amazon') && reads.includes('dtc'));
+      for (const [label, direct, clicked] of [
+        ['storefront', storefrontDirect, storefrontClicked], ['review library', libraryDirect, libraryClicked],
+        ['preview', previewDirect, previewClicked], ['DTC post', dtcDirect, dtcClicked],
+      ]) {
+        assert.ok(direct < 1000 && clicked >= 0 && clicked < 1000, label + ' ' + direct + '/' + clicked + ' ms');
+        console.log(width + 'px ' + label + ' ' + Math.round(direct) + '/' + Math.round(clicked) + ' ms');
+      }
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Hosted Community retains its navigation and shows authentication without loading sample content', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(3000);
+    await page.goto(url('amazon', '/library'));
+    await page.getByRole('navigation', { name: 'Community workspaces' }).waitFor();
+    await page.getByRole('link', { name: 'Sign in', exact: true }).waitFor();
+    assert.doesNotMatch(await page.locator('main').innerText(), /mockdata|sample reviews/i);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Hosted Amazon Community shows empty and awaiting-authorization states from the official read', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(3000);
+    let enabled = false;
+    await page.route('**/api/admin/community?*', route => route.fulfill({ json: {
+      enabled, channel: 'amazon', mode: null, sync: false, sources: [], tags: [], availableTags: [], posts: [],
+    } }));
+    await page.route('**/api/reorder/amazon-setup?view=brand-hub', route => route.fulfill({ json: { sellingAccounts: [] } }));
+    await page.goto(url('amazon', '/library'));
+    await page.getByRole('heading', { name: 'Awaiting written authorization', exact: true }).waitFor();
+    enabled = true;
+    await page.reload();
+    await page.getByRole('heading', { name: 'No reviews to display.', exact: true }).waitFor();
+    await page.getByRole('link', { name: 'Discovery', exact: true }).click();
+    await page.getByText('No storefront configured', { exact: true }).waitFor();
+    await page.goto(url('amazon', '/analytics'));
+    await page.waitForURL(next => next.pathname === '/brand/analytics');
+    assert.equal(new URL(page.url()).searchParams.get('section'), 'belonging');
+    assert.equal(new URL(page.url()).searchParams.get('channel'), 'amazon');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Hosted DTC Discovery matches the standalone platform and search form', async () => {
+  const browser = await chromium.launch();
+  const previewUrl = pathToFileURL(join(__dirname, 'index.html')).href + '#' + base;
+  const expectedPlatforms = ['Instagram', 'TikTok', 'YouTube', 'X', 'Facebook', 'Reddit'];
+  const sampleKey = 'hommio.brand.v11.dtc.community-workspace';
+  const sampleState = JSON.stringify({criteria:{platforms:['X'], keywords:['sample only']}});
+  try {
+    for (const width of [1194, 390]) {
+      const context = await browser.newContext({ viewport: { width, height: 886 } });
+      const page = await context.newPage();
+      page.setDefaultTimeout(3000);
+      await page.addInitScript(({key,value})=>{
+        if (location.protocol !== 'file:') localStorage.setItem(key,value);
+      }, {key:sampleKey,value:sampleState});
+      let sync = false;
+      const updates = [];
+      await page.route('**/api/admin/community?*', route => {
+        if (route.request().method() === 'POST') {
+          updates.push(route.request().postDataJSON());
+          sync = route.request().postDataJSON().sync;
+          return route.fulfill({ json:{sync} });
+        }
+        return route.fulfill({ json:{
+          channel:'dtc',enabled:true,sync,mode:'custom',sources:['instagram'],tags:['oats'],availableTags:['oats'],posts:[],
+        } });
+      });
+      await page.goto(previewUrl);
+      await page.getByRole('heading', { name:'Select Platforms', exact:true }).waitFor();
+      const standalone = await page.locator('.community-surface').first().locator('button[data-platform]').evaluateAll(
+        buttons => buttons.map(button => [button.dataset.platform,new URL(button.querySelector('img').src).pathname.split('/').pop()]),
+      );
+      assert.deepEqual(standalone.map(([name])=>name),expectedPlatforms);
+      const previewFields = await page.locator('.community-field label').allTextContents();
+      await page.getByRole('button',{name:'Instagram',exact:true}).click();
+      await page.getByLabel('Keywords',{exact:true}).fill('oat bars');
+      await page.getByLabel('Keywords',{exact:true}).press('Enter');
+      assert.equal(await page.getByRole('button',{name:'Start Discovery',exact:true}).isEnabled(),true);
+
+      await page.goto(url('dtc'), { waitUntil:'domcontentloaded' });
+      const main = page.locator('main');
+      const platforms = main.locator('button[data-platform]');
+      await main.getByRole('heading', { name:'Select Platforms',exact:true }).waitFor();
+      assert.deepEqual(await platforms.evaluateAll(buttons =>
+        buttons.map(button => [button.dataset.platform,new URL(button.querySelector('img').src).pathname.split('/').pop()]),
+      ),standalone);
+      assert.deepEqual(await main.locator('.community-field label').allTextContents(),previewFields);
+      assert.ok(await platforms.locator('img').evaluateAll(images=>images.every(image=>image.complete && image.naturalWidth>0)));
+      const settings = main.getByText('Collection settings',{exact:true});
+      const syncSetting = main.getByRole('checkbox',{name:'Sync incoming posts'});
+      assert.equal(await syncSetting.count(),0,'Saved settings are collapsed on entry');
+      const start = main.getByRole('button',{name:'Start Discovery',exact:true});
+      assert.equal(await start.isEnabled(),false);
+      assert.equal(await main.getByRole('button',{name:'X',exact:true}).getAttribute('aria-pressed'),'false');
+      const instagram = main.getByRole('button',{name:'Instagram',exact:true});
+      await instagram.click();
+      assert.equal(await instagram.getAttribute('aria-pressed'),'true');
+      for (const [label,input,tag] of [['Keywords','oat bars','oat bars'],['Hashtags','#morning','#morning'],['Accounts','@example','@example']]) {
+        const field = main.getByLabel(label,{exact:true});
+        await field.fill(input);
+        await field.press('Enter');
+        await main.getByRole('button',{name:'Remove '+tag,exact:true}).waitFor();
+      }
+      await main.getByRole('button',{name:'Remove #morning',exact:true}).click();
+      assert.equal(await main.getByRole('button',{name:'Remove #morning',exact:true}).count(),0);
+      assert.equal(await start.isEnabled(),false);
+      assert.deepEqual(updates,[]);
+      assert.equal(await page.evaluate(key=>localStorage.getItem(key),sampleKey),sampleState);
+      assert.doesNotMatch(await main.innerText(),/mockdata|sample workspace|sample only/i);
+
+      await page.reload({waitUntil:'domcontentloaded'});
+      await settings.click();
+      const direct = await visibleAt(syncSetting);
+      assert.equal(await syncSetting.isChecked(),false);
+      await syncSetting.check();
+      await page.getByText('Sync setting saved',{exact:true}).waitFor();
+      assert.equal(await syncSetting.isChecked(),true,'Settings stay open after save');
+      await page.getByRole('link',{name:'Content Library',exact:true}).click();
+      const clicked = await navigateWithin(page,page.getByRole('link',{name:'Discovery',exact:true}));
+      await settings.click();
+      const switched = await visibleAt(syncSetting)-clicked;
+      assert.equal(await syncSetting.isChecked(),true,'Saved value survives switching views');
+      assert.deepEqual(updates,[{action:'set-sync',sync:true}]);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      assert.ok(direct<1000 && switched>=0 && switched<1000,`${width}px DTC settings ${direct}/${switched} ms`);
+      console.log(`${width}px DTC saved sync visible ${Math.round(direct)}/${Math.round(switched)} ms (direct/menu and expand)`);
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});

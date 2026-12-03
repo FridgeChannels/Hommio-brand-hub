@@ -1150,3 +1150,39 @@
 - 运行结果。8082已停止，消费者5173运行时代理4180，关闭8082后两入口测试卡仍200且内容数量相同。再以npm run dev实际启动统一服务并复跑2项检查通过；启动脚本最后一次lsof快照短暂未捕获监听，后续独立进程/监听核对及完整HTTP/浏览器复测通过。当前4180 PID36496、npm PID36474，主目录运行；4178/8082无监听。AGENTS.md和交接文档只保留4180启动约定，未创建新目录或commit。
 - 推送与远程合并。用户明确要求push。fetch发现远程758c093新增统一新版入口及真实菜单接入，先在主目录stash保留本地修改，快进远程后恢复。源码自动合并；三份规格/日志追加冲突保留双方全部记录。远程新版导航、原书签映射、真实设置与新资源保留，本地四卡删除、同进程4180和禁止新建目录约束保留。不应用新增共享迁移，不强推。
 - 合并后验证。npm run build通过（含类型检查）；11个Vitest文件97/97通过，覆盖新版入口、构建、相关后台路由及消费者Community；single-port/integration-cards/insights三文件4/4通过，桌面/手机页面与同端口鉴权、旧端口停用保持。diff无冲突/空白错误。按用户本次push授权提交上述本地改动并正常推送main。
+
+## 2026-12-03 · Logo进入Analytics并删除Dashboard
+
+- 需求与决定。用户标注Logo要求直达Analytics，删除/brand/dashboard。核对旧首页引导、真实订单/箱卡摘要和统一新版入口决定，本次取消Brand overview展示，保留对应原菜单及Setup Status。开发清单/本版范围登记可开发，统一默认/旧地址/登录/完成返回，保留渠道和查询，不改库表或指标定义。
+- 红测与实现。brand-workspace-entry单元测试6项按预期失败（默认仍Dashboard及旧Dashboard返回200），新浏览器用例同样复现200而非302。删除dashboard.js及加载/服务映射；hub.js在DOMContentLoaded初始化，并兼容旧hash、统一Logo/默认/回退至Analytics。服务端/独立入口共用旧地址映射，旧Dashboard保留原查询；登录默认和设置/导入完成返回一并更新。
+- 旧用例更新及回归修正。原Dashboard订单/箱卡摘要和首页引导用例按用户删除需求改为Analytics首页、原菜单与设置返回验收，新增受控正式Analytics数值与禁止旧摘要请求断言，不跳过测试。导入回流回归发现Coupons仍引用重命名前的backToDashboard，导致页面报错；补齐coupon-parity.js两处调用，保留原优惠券逻辑。蛋白棒独立页Logo及启动提示同样改为Analytics。
+- 验证完成。npm run build通过；npx vitest run tests/dashboard/brand-workspace-entry.test.ts tests/dashboard/live-analytics.test.ts tests/dashboard/dashboard-build.test.ts 40/40。analytics-entry 3项、旧Dashboard替代1项、journeys2项、navigation-v11 1项、operations相关2项、single-port2项、integration-cards1项均通过（分次执行）。覆盖Logo、302旧地址、首次根入口、文件hash、登录默认/拒绝外部回跳、刷新/后退、渠道和设置完成返回。
+- 字段与实操。4180 Chromium 1161×960/390×960，DTC样例Active Household直达/Logo220/112、140/94ms；Amazon128/65、126/79ms。受控正式接口37的直达/Logo220/112、143/98ms，切Amazon读12，旧订单/箱卡摘要请求为0。真实品牌数据分支未登录实测，保留待验。IAB确认旧地址自动到Analytics，从Integrations点Logo返回成功，截图核对正常。语法及diff检查通过，无库表变更、未创建commit。
+
+## 2026-12-03 · 4180 默认进入正式 V1.1
+
+- 需求与定位。用户指出 Account 仍显示 Jamie 样例邮箱及 mockdata。实际 4180 `/brand/settings/account` 载入独立设计稿，资源以根路径为 base，`insights.js` 由此选择样例身份。取代「本地单端口4180」中默认保留预览页面的安排，开发清单与本版范围登记为同端口复用正式 V1.1 路由和现有鉴权。
+- 红测。新增 `local-live-entry.check.cjs`，在默认 4180 真浏览器跑出两项失败。未登录 Account 绘制 Jamie、样例邮件和 mockdata，Amazon Survey 未读取受控正式接口的问卷。
+- 实现。`serve.mjs` 由常规 dev 入口加载时交给现有正式请求处理，直接运行该文件时仍可做独立原型验收。本地登录来源校验继续在同一监听处理，更新交接约定。
+- 浏览器验证。首轮复测发现测试把问卷标题按钮误定位为链接，按实际可访问角色修正。 `node --test docs/design/brand-hub-v1.1/local-live-entry.check.cjs` 2/2 通过。实际 4180 下 Account 未登录引导和原页登录回跳通过。桌面／手机用受控响应走完 Amazon Survey 与 Account 直达及相互切换，Account 65／64 ms 和 64／41 ms，Survey 125／64 ms 和 100／63 ms（直达／侧栏）。应用内浏览器实页显示 Sign in，真实非空业务数据待有登录会话后验证。
+- 回归。 `npx vitest run tests/dashboard/brand-workspace-entry.test.ts tests/dashboard/admin-surveys.test.ts` 42/42、`npm run typecheck` 及以 4180 运行的 `settings-native.check.cjs` 通过。4180 单独监听，4178、4280、8082 无监听。
+
+## 2026-12-03 · 正式 V1.1 使用新版 Community
+
+- 需求与定位。用户要求把刚改的新版 Community 用在正式入口。核对「Community 四工作区设计」「Amazon Community mockdata实施」及「独立原型与正式后台」记录，现有新版脚本在正式路径避开样例状态，同时保留了旧正式表格。登记可开发，保留独立原型并把已核实的新界面接正式数据。
+- 红测。默认 4180 上的 `community-live-workspace.check.cjs` 两项均失败。Amazon 入口没有新版 Amazon Community 标题，未登录直达 Library 没有新版工作区导航。
+- 实现。正式路由复用 Community 三页导航、DTC 卡片和 Amazon 评价卡，接现有按会话与渠道读取及采集偏好保存。Amazon Discovery 的店铺从 `view=brand-hub` 的 Amazon Setup 读取，避免使用旧 Reorder 配置帐号的回退范围。首屏只在 Discovery 并行读取店铺设置，Library 和 Preview 共用已读可见内容。更新视图已有商品字段和店铺读取的库表说明。
+- 验收。默认 4180 Chromium 的 `community-live-workspace.check.cjs` 3/3。桌面／手机受控正式响应的直达及切换毫秒数为店铺 176／49、99／48；首条评价 91／48、60／31；评价预览 66／29、66／31；DTC 首帖 76／48、74／32。实点商品筛选、详情、预览、旧书签、店铺设置回流与采集开关，保存响应到达前切页仍会读回新值。原型正式隔离 2/2、统一入口浏览器回归 2/2、正式设置浏览器回归、相关 Vitest 48/48、类型检查以及 `git diff --check` 通过。
+- 正式数据实操。MOSH QA 应用内浏览器在 4180 显示 DTC 已保存同步状态和 3 条库内 QA 帖子。冷直达／点击到字段可见的浏览器操作上界为 Discovery 803／500 ms、Library 490／90 ms、Preview 476／69 ms；实际打开首条原帖详情。Amazon 显示 Awaiting written authorization，非空店铺、真实评价及 Amazon 来源采集待相应条件。未写共享库或创建提交。
+
+## 2026-12-03 · 正式 DTC Discovery 对齐独立预览
+
+- 需求与规格。用户在正式 DTC Discovery 标注主区应按独立预览显示。核对「Community 四工作区设计」「搜索条件按社交格式展示」和「正式 V1.1 使用新版 Community」。取代上条将 Collection settings 作为主区的安排。复用原表单；正式采集设置通过默认折叠入口保留，正式搜索暂按不可用显示。
+- 红测和实现。浏览器先验证独立预览存在 Select Platforms，再在正式 DTC 入口等待同一标题超时。随后 `community.js` 两个入口复用 Discovery 表单和标签动作，正式表单使用页面会话中的条件，启动按钮标明服务不可用。`resource-operations.js` 复用原采集表单，配合 `community.css` 收进默认折叠区，保存后保持当前展开状态。
+- 复验。 `node --test docs/design/brand-hub-v1.1/community-live-workspace.check.cjs` 4/4。1194 px／390 px 对照独立预览验证六平台与图标、三类标签输入，以及正式按钮不可用状态和无样例存储写入；受控采集开关展开、保存、切换读回通过。11 项 Community 单测、两项预览隔离检查、类型、语法和 diff 检查通过。
+- 正式账号实操。4180 的 MOSH QA 会话刷新用户原标签页，首屏显示预览式六平台和搜索条件，采集设置默认折叠。展开后看到已存自选模式、同步关闭。键盘展开操作上界为直达 392–718 ms、侧栏 927 ms。鼠标自动滚到折叠区再展开的操作上界为 1758／1668 ms。未改共享库配置。
+
+## 2026-12-03 · 正式入口与 Community 提交
+
+- 用户授权提交并推送当前工作。正式 Community 的首屏渲染依赖新版壳在 DOMContentLoaded 初始化，和 Analytics 首页调整一起提交当前已验证版本。
+- 推送前验证。远端 main 与本地起点同为 `08fef93`。`npm run build` 及相关 Vitest 55/55 通过。4180 正式入口和 Community 浏览器回归 6/6。合并验证先复现 Analytics 入口测试沿用独立预览的假设，正式未登录会话显示空指标。补上正式接口的受控非空响应并等待数值绘制，保留原路由和性能断言，Analytics 入口与摘要替代回归复跑 4/4 通过。

@@ -11,15 +11,15 @@ function isEmailNotConfirmedError(message) {
 
 function LoginPage() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
-  const rawReturn = params.get("redirectedFrom") || params.get("next") || "/brand/dashboard";
+  const rawReturn = params.get("redirectedFrom") || params.get("next") || "/brand/analytics";
   const redirectedFrom = useMemo(() => {
     try {
       const target = new URL(rawReturn, window.location.origin);
       if (rawReturn.startsWith("/") && target.origin === window.location.origin && target.pathname !== "/login") {
         return target.pathname + target.search + target.hash;
       }
-    } catch { /* Fall back to the brand dashboard for incomplete links. */ }
-    return "/brand/dashboard";
+    } catch { /* Fall back to Analytics for incomplete links. */ }
+    return "/brand/analytics";
   }, [rawReturn]);
   const initialError = params.get("error");
 

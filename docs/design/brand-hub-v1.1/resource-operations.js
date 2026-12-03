@@ -26,7 +26,7 @@
   function amazonProducts(q){
     const products=H.resources('products');
     const setup=q.get('setup')==='1';
-    const setupAction=!setup?'':H.get('setup-products',false)?H.link('Back to Dashboard','/brand/dashboard'):H.button('Confirm catalog','op-confirm-catalog',{variant:'primary',attrs:{disabled:!products.length}});
+    const setupAction=!setup?'':H.get('setup-products',false)?H.link('Back to Analytics','/brand/analytics'):H.button('Confirm catalog','op-confirm-catalog',{variant:'primary',attrs:{disabled:!products.length}});
     const render=()=>H.head({title:'Products',desc:'Browse the authorized Amazon catalog for each selling account.',actions:setupAction+(H.amazonResources?.catalogActions()||'')})+
       panel('Amazon catalog items','<label class="res-search">'+H.icon('search')+'<input type="search" aria-label="Search Amazon products" data-input="op-catalog-search" placeholder="Search by product or ASIN"></label><div class="table-scroll"><table class="data-table"><thead><tr><th>Product</th><th>ASIN</th><th>Marketplace</th><th>Brand</th><th>Product types</th></tr></thead><tbody>'+
         products.map(row=>'<tr data-catalog-row="'+h([row.name,row.asin,row.accountId].filter(Boolean).join(' ').toLowerCase())+'"><td>'+H.button(row.name,'op-amazon-product',{variant:'ghost',attrs:{'data-id':row.id}})+'</td><td>'+h(row.asin||'—')+'</td><td>'+h(row.marketplace||'—')+'</td><td>'+h(row.brand||(location.protocol==='file:'?'Fieldwork Coffee':'—'))+'</td><td>'+h(row.productTypes?.join(', ')||'—')+'</td></tr>').join('')+'</tbody></table><p id="op-catalog-empty" '+(products.length?'hidden':'')+'>No matching catalog items.</p></div>',location.protocol==='file:'?marker('Local Amazon selling accounts and sample catalog items'):'')+
@@ -426,7 +426,7 @@
   let collectionDraft;
   const collectionDefaults={sync:true,mode:'Default',sources:['Instagram'],tags:[]};
   const dtcSources={instagram:'Instagram',x:'X',product_review:'Product reviews'};
-  function communityConfig(live){
+  function communityConfig(live,{embedded=false}={}){
     if(live&&!live.enabled) return panel('Collection settings','<div class="res-kv"><span>Authorization</span><strong>Awaiting written authorization</strong></div>');
     const stored=live?{...live,mode:live.mode==='custom'?'Custom':'Default'}:H.get('community-collection',collectionDefaults);
     const settings={...stored,...collectionDraft};
@@ -435,12 +435,13 @@
     const options=field('Collection mode','<select id="ops-community-mode" data-change="op-community-mode">'+opt('Default','Hommio finds good reviews',settings.mode)+opt('Custom','Choose channels and product tags',settings.mode)+'</select>');
     const custom='<div id="ops-community-custom" '+(settings.mode==='Custom'?'':'hidden')+'>'+checks('Channels','op-source',sources,settings.sources,live?dtcSources:{})+checks('Product tags','op-tag',tags,settings.tags)+(tags.length?'':'<p>No product tags on this channel.</p>')+H.button('Save collection settings','op-community-save')+'</div>';
     const authorization=live?'<div class="res-kv"><span>Authorization</span><strong>Enabled</strong></div>':'';
-    return panel('Collection settings',authorization+'<fieldset id="ops-community-settings" class="stack" aria-label="Collection preferences"><label><input type="checkbox" data-change="op-community-sync" '+(settings.sync?'checked':'')+'> Sync incoming posts</label>'+
-      '<p>Published reviews include text, a four- or five-star rating and a matched product.</p>'+(amazon()?'':options+custom)+'</fieldset>'+errorBox('ops-community-error'));
+    const content=authorization+'<fieldset id="ops-community-settings" class="stack" aria-label="Collection preferences"><label><input type="checkbox" data-change="op-community-sync" '+(settings.sync?'checked':'')+'> Sync incoming posts</label>'+
+      '<p>Published reviews include text, a four- or five-star rating and a matched product.</p>'+(amazon()?'':options+custom)+'</fieldset>'+errorBox('ops-community-error');
+    return embedded?content:panel('Collection settings',content);
   }
   function checks(title,name,options,selected,labels={}){return '<fieldset><legend>'+h(title)+'</legend><div class="ops-checks">'+options.map(s=>'<label><input type="checkbox" name="'+name+'" value="'+h(s)+'" data-change="op-community-draft" '+(selected.includes(s)?'checked':'')+'>'+h(Object.hasOwn(labels,s)?labels[s]:s)+'</label>').join('')+'</div></fieldset>';}
   function writeCommunity(patch){H.set('community-collection',{...collectionDefaults,...H.get('community-collection',{}),...patch});}
-  H.afterRender(ctx=>{if(ctx.path!==base+'community')collectionDraft=undefined;});
+  H.afterRender(ctx=>{if(![base+'community',base+'community/discovery'].includes(ctx.path))collectionDraft=undefined;});
   H.action('op-community-sync',async el=>{
     if(H.saveCommunityCollection){if(!await H.saveCommunityCollection({action:'set-sync',sync:el.checked},'Sync setting saved'))el.checked=!el.checked;return;}
     writeCommunity({sync:el.checked});H.toast('Sync setting saved');
