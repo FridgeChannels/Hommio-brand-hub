@@ -65,62 +65,65 @@ function resolveSellingAccount(
   return matches.length === 1 ? matches[0] : null;
 }
 
+function listingFields(
+  input: CreateReorderProductInput,
+  account: { marketplace_domain: string; seller_id: string },
+  brandHub: boolean,
+) {
+  if (brandHub) {
+    const productName = typeof input.productName === "string" ? input.productName.trim() : "";
+    if (!productName) throw new ReorderValidationError("Enter a product name");
+    const asin = normalizeAsin(typeof input.asin === "string" ? input.asin : "");
+    const amazonSellerPdpUrl = validateSellerPdpUrl(input.amazonSellerPdpUrl, "Seller-specific Amazon URL", {
+      marketplaceDomain: account.marketplace_domain,
+      sellerId: account.seller_id,
+      asin,
+    });
+    if (input.listingConfirmed !== true) throw new ReorderValidationError("Confirm this listing is correct");
+    return { productName, asin, amazonSellerPdpUrl, listingConfirmed: input.listingConfirmed };
+  }
+
+  const asin = String(input.asin || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").padEnd(10, "0").slice(0, 10);
+  return {
+    productName: String(input.productName || "").trim() || "Untitled Amazon Catalog Item",
+    asin,
+    amazonSellerPdpUrl: String(input.amazonSellerPdpUrl || "").trim() || "https://www.amazon.com/",
+    listingConfirmed: true,
+  };
+}
+
 export async function createReorderProduct(
   customerId: number,
   input: CreateReorderProductInput,
-  options: { allowMissingImage?: boolean } = {},
+  { brandHub = false } = {},
 ) {
   const accounts = await amazonRepo.listSellingAccounts(customerId);
-  const account = resolveSellingAccount(accounts, input)
+  const selected = resolveSellingAccount(accounts, input);
+  if (brandHub && (!input.sellingAccountId || !selected)) {
+    throw new ReorderValidationError("Select an active Selling Account");
+  }
+  const account = selected
     || accounts.find((item) => item.status === "active")
     || accounts[0];
   if (!account) {
     throw new ReorderValidationError("Select a Marketplace and Seller ID from Amazon setup");
   }
 
-  // TEMP: skip listing confirmation, PDP/ASIN/image required checks. Restore before launch.
-  // if (!input.listingConfirmed) {
-  //   throw new ReorderValidationError("Confirm this listing is correct");
-  // }
-  // const asin = normalizeAsin(input.asin);
-  // const amazonSellerPdpUrl = validateSellerPdpUrl(
-  //   input.amazonSellerPdpUrl,
-  //   "Seller-specific Amazon URL",
-  //   { marketplaceDomain: account.marketplace_domain, sellerId: account.seller_id, asin },
-  // );
-  // const imageUrl = input.imageUrl?.trim() || null;
-  // if (!imageUrl && !options.allowMissingImage) {
-  //   throw new ReorderValidationError("Amazon Catalog Item image is required");
-  // }
-
-  const asinRaw = String(input.asin || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-  const asin = asinRaw.length >= 10 ? asinRaw.slice(0, 10) : (asinRaw + "0000000000").slice(0, 10);
-  const amazonSellerPdpUrl = String(input.amazonSellerPdpUrl || "").trim() || "https://www.amazon.com/";
-  const imageUrl = input.imageUrl?.trim() || null;
-  void options;
-  void normalizeAsin;
-  void validateSellerPdpUrl;
-  const attributionUrl = amazonSellerPdpUrl;
-  const productName = String(input.productName || "").trim() || "Untitled Amazon Catalog Item";
-  const sku = String(input.sku || "").trim() || "";
-  const variantSize = String(input.variantSize || "").trim() || null;
+  const listing = listingFields(input, account, brandHub);
 
   return productRepo.createProductVersion({
     customerId,
     sellingAccountId: account.id,
-    productName,
-    sku: sku,
-    variantSize,
-    imageUrl,
-    asin,
-    amazonSellerPdpUrl,
-    attributionUrl,
+    ...listing,
+    sku: String(input.sku || "").trim(),
+    variantSize: String(input.variantSize || "").trim() || null,
+    imageUrl: input.imageUrl?.trim() || null,
+    attributionUrl: listing.amazonSellerPdpUrl,
     sellerOfferAvailable: input.sellerOfferAvailable !== false,
-    listingConfirmed: true,
   });
 }
 
-export async function importReorderProducts(customerId: number, csv: unknown) {
+export async function importReorderProducts(customerId: number, csv: unknown, { brandHub = false } = {}) {
   const rows = parseReorderProductCsv(csv);
   const accounts = await amazonRepo.listSellingAccounts(customerId);
   const results: Array<{
@@ -156,7 +159,7 @@ export async function importReorderProducts(customerId: number, csv: unknown) {
         amazonSellerPdpUrl: row.amazonSellerPdpUrl,
         sellerOfferAvailable: true,
         listingConfirmed: true,
-      }, { allowMissingImage: true });
+      }, { brandHub });
       results.push({ rowNumber: row.rowNumber, productName: row.productName, productId: product.id });
     } catch (error) {
       results.push({

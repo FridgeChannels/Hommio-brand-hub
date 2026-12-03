@@ -19,8 +19,31 @@ export async function handleGetBrandConfig(
   _url: URL,
 ): Promise<void> {
   try {
+    const view = _url.searchParams.get("view");
+    if (view === "brand-hub-integrations") {
+      res.setHeader("Cache-Control", "private, no-store");
+      const customerId = await getRequestCustomerId(_req, res);
+      const config = await getIntegrationConfig(customerId, { refreshProfiles: false });
+      const shop = config.shopify;
+      json(res, 200, {
+        legacyCustomerCallbackUrl: config.webhookPublicBaseUrl ? `${config.webhookPublicBaseUrl}/shopify/customer/callback` : null,
+        consumerCustomerCallbackUrl: config.consumerCustomerCallbackUrl,
+        shopifyOAuthAppConfigured: config.shopifyOAuthAppConfigured,
+        shopify: shop && {
+          shopDomain: shop.shopDomain,
+          apiVersion: shop.apiVersion,
+          scopes: shop.scopes,
+          status: shop.status,
+          hasAccessToken: shop.hasAccessToken,
+          shopifyCustomerAccountClientId: shop.shopifyCustomerAccountClientId,
+          hasShopifyCustomerAccountClientSecret: shop.hasShopifyCustomerAccountClientSecret,
+        },
+        klaviyo: { oauthAppConfigured: config.klaviyo.oauthAppConfigured, hasOAuthToken: config.klaviyo.hasOAuthToken },
+      });
+      return;
+    }
     const customerId = await getRequestConfigCustomerId(_req, res);
-    const config = _url.searchParams.get("view") === "integrations"
+    const config = view === "integrations"
       ? await getIntegrationConfig(customerId) : await getBrandConfig(customerId);
     json(res, 200, config);
   } catch (err) {

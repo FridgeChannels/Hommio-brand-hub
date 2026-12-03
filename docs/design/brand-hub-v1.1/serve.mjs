@@ -35,18 +35,19 @@ const assets = new Map([
 
   ['quikr-destinations.js','text/javascript'],
   ['protein-series.css','text/css'],['hub.js','text/javascript'],['resources.js','text/javascript'],['magnets.js','text/javascript'],['order-record.js','text/javascript'],
-  ['insights.js','text/javascript'],['dashboard.js','text/javascript'],['hub.css','text/css'],
+  ['insights.js','text/javascript'],['settings-native.js','text/javascript'],['dashboard.js','text/javascript'],['hub.css','text/css'],
   ['resources.css','text/css'],['magnets.css','text/css'],['insights.css','text/css'],
   ['hommio.png','image/png'],['fieldwork-cards.webp','image/webp'],['shopify-logo.png','image/png'],
   ['identity-colors.js','text/javascript'],['identity-colors.css','text/css'],['palette/color-tools.js','text/javascript'],
   ['consumer-preview.js','text/javascript'],
-  ['resource-operations.js','text/javascript'],['coupon-parity.js','text/javascript'],['coupon-parity.css','text/css'],
+  ['amazon-resources.js','text/javascript'],['resource-operations.js','text/javascript'],['coupon-parity.js','text/javascript'],['coupon-parity.css','text/css'],
   ['points.js','text/javascript'],['points.css','text/css'],
   ['coupon-workbook.js','text/javascript'],['metric-library.js','text/javascript'],['setup-rules.js','text/javascript'],
   ['operations.js','text/javascript'],['operations.css','text/css'],['segments.js','text/javascript']
 ]);
 const port = Number(process.argv[2] || 4178);
 const localOrigins = ['http://localhost:'+port, 'http://127.0.0.1:'+port];
+const signInAssets = new Set(['/brand-ui-assets/hub.css','/brand-ui-assets/login.css','/brand-ui-assets/hommio.png']);
 const server = http.createServer(async (request,response) => {
   const url = new URL(request.url || '/', 'http://localhost');
   const {pathname} = url;
@@ -99,8 +100,7 @@ const server = http.createServer(async (request,response) => {
     await serveQuikrDiscovery(request,response,url);
     return;
   }
-  if (pathname === '/login' || /^\/dashboard-assets\/login-[A-Z0-9]+\.js$/.test(pathname) ||
-      pathname === '/styles/styles.css' || pathname === '/assets/hommio-logo.png') {
+  if (pathname === '/login' || signInAssets.has(pathname) || /^\/dashboard-assets\/login-[A-Z0-9]+\.js$/.test(pathname)) {
     if (!await serveStatic(pathname,response)) response.writeHead(404).end();
     return;
   }

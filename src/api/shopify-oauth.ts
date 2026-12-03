@@ -1,3 +1,4 @@
+import { isProviderSetupReturn, providerReturnPage } from "./brand-oauth-return.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { env } from "../config/env.js";
@@ -19,19 +20,8 @@ import { disconnectShopifyAuthorization } from "../services/brand-config.service
 
 const oauthStates = new Map<
   string,
-  { customerId: number; shop: string; createdAt: number; returnTo: string | null }
+  { customerId: number; shop: string; createdAt: number; setup: boolean }
 >();
-
-function onboardingReturnTo(value: unknown): string | null {
-  return typeof value === "string" && value.startsWith("/onboarding?") ? value : null;
-}
-
-function callbackDestination(returnTo: string | null, key: string, value: string): string {
-  if (!returnTo) return `/brand-config?${key}=${value}&section=shopify`;
-  const target = new URL(returnTo, "http://local");
-  target.searchParams.set(key, value);
-  return `${target.pathname}?${target.searchParams.toString()}`;
-}
 
 function normalizeShopDomain(shop: string): string {
   return shop
@@ -158,7 +148,7 @@ export async function handleShopifyOAuthStart(
     }
 
     const state = randomBytes(24).toString("hex");
-    oauthStates.set(state, { customerId, shop, createdAt: Date.now(), returnTo: onboardingReturnTo(body.returnTo) });
+    oauthStates.set(state, { customerId, shop, createdAt: Date.now(), setup: isProviderSetupReturn("shopify", body.returnTo) });
 
     const redirectUri = `${env.shopifyAppHost}/api/shopify/oauth/callback`;
     const params = new URLSearchParams({
@@ -181,36 +171,41 @@ export async function handleShopifyOAuthCallback(
   res: ServerResponse,
   url: URL,
 ): Promise<void> {
-  let returnTo: string | null = null;
+  let setup = false;
   try {
     const shop = normalizeShopDomain(url.searchParams.get("shop") ?? "");
     const code = url.searchParams.get("code");
     const state = url.searchParams.get("state");
 
+    const savedState = state ? oauthStates.get(state) : undefined;
+    if (state) oauthStates.delete(state);
+    const validState = savedState && Date.now() - savedState.createdAt <= 10 * 60 * 1000;
+    setup = Boolean(validState && savedState.setup);
+    const failure = url.searchParams.get("error");
+    if (failure) {
+      redirect(res, providerReturnPage("shopify", setup, failure === "access_denied" ? "denied" : "failed"));
+      return;
+    }
     if (!isValidShopDomain(shop) || !code || !state) {
-      redirect(res, "/brand-config?shopify_oauth=invalid_callback");
+      redirect(res, providerReturnPage("shopify", setup, "invalid_callback"));
       return;
     }
 
-    const savedState = oauthStates.get(state);
-    oauthStates.delete(state);
-
-    if (!savedState || Date.now() - savedState.createdAt > 10 * 60 * 1000) {
-      redirect(res, "/brand-config?shopify_oauth=invalid_state");
+    if (!validState) {
+      redirect(res, providerReturnPage("shopify", setup, "invalid_state"));
       return;
     }
 
     if (savedState.shop !== shop) {
-      redirect(res, "/brand-config?shopify_oauth=invalid_shop");
+      redirect(res, providerReturnPage("shopify", setup, "invalid_shop"));
       return;
     }
-    returnTo = savedState.returnTo;
 
     const customerId = savedState.customerId;
     const oauthConfig = await getOAuthAppConfig(customerId);
 
     if (!verifyShopifyOAuthHmac(url, oauthConfig.clientSecret)) {
-      redirect(res, "/brand-config?shopify_oauth=invalid_hmac");
+      redirect(res, providerReturnPage("shopify", setup, "invalid_hmac"));
       return;
     }
 
@@ -262,10 +257,10 @@ export async function handleShopifyOAuthCallback(
       status: "active",
     });
 
-    redirect(res, callbackDestination(returnTo, "shopify_oauth", "success"));
+    redirect(res, providerReturnPage("shopify", setup, "success"));
   } catch (err) {
     console.error(err);
-    redirect(res, callbackDestination(returnTo, "shopify_oauth", "failed"));
+    redirect(res, providerReturnPage("shopify", setup, "failed"));
   }
 }
 

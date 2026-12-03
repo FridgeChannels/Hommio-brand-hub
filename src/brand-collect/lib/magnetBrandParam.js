@@ -252,15 +252,20 @@ function mapBrandParamRow(row) {
   };
 }
 
-export async function getCurrentBrandConfig(customerId) {
+export async function getCurrentBrandConfig(customerId, { writableOnly = false } = {}) {
   const supabase = getSupabase();
   const magnetIds = await getMagnetIdsForCustomer(customerId);
 
   let query = supabase
     .from('magnet_brand_param')
-    .select(BRAND_PARAM_SELECT)
-    .not('brand_name', 'is', null)
-    .neq('brand_name', '');
+    .select(BRAND_PARAM_SELECT);
+
+  if (writableOnly) {
+    if (!magnetIds?.length) return null;
+    query = query.in('magnet_sn', BRAND_INFO_MAGNET_SNS);
+  } else {
+    query = query.not('brand_name', 'is', null).neq('brand_name', '');
+  }
 
   if (magnetIds) {
     if (!magnetIds.length) {
@@ -278,7 +283,7 @@ export async function getCurrentBrandConfig(customerId) {
     throw new Error(error.message);
   }
 
-  if (!data?.brand_name) {
+  if (!data || (!writableOnly && !data.brand_name)) {
     return null;
   }
 

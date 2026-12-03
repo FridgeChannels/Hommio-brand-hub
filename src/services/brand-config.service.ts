@@ -220,7 +220,10 @@ async function maybeRefreshKlaviyoProfile(
   }
 }
 
-export async function getIntegrationConfig(customerId: number): Promise<Omit<BrandConfigResponse, "campaigns" | "couponModes">> {
+export async function getIntegrationConfig(
+  customerId: number,
+  { refreshProfiles = true } = {},
+): Promise<Omit<BrandConfigResponse, "campaigns" | "couponModes">> {
   // The normal references are deterministic. Start their existence checks alongside the settings rows.
   // Custom references from older accounts still use the stored value.
   const checks = new Map<string, Promise<{ present: boolean } | { error: unknown }>>();
@@ -255,7 +258,7 @@ export async function getIntegrationConfig(customerId: number): Promise<Omit<Bra
       klaviyoTokenRef?.startsWith("KLAVIYO_") ? present(klaviyoTokenRef) : Boolean(klaviyoTokenRef),
     ]);
 
-  if (shopifyConfig) {
+  if (refreshProfiles && shopifyConfig) {
     if (!shopifyConfig.webhook_tenant_key) {
       void shopifyConfigRepo.ensureWebhookTenantKey(customerId, shopifyConfig).catch(() => {});
     }
@@ -264,7 +267,7 @@ export async function getIntegrationConfig(customerId: number): Promise<Omit<Bra
     }
   }
 
-  if (klaviyoConfig && klaviyoHasOAuthToken && !klaviyoConfig.account_name && !klaviyoConfig.account_email) {
+  if (refreshProfiles && klaviyoConfig && klaviyoHasOAuthToken && !klaviyoConfig.account_name && !klaviyoConfig.account_email) {
     void maybeRefreshKlaviyoProfile(customerId, klaviyoConfig).catch(() => {});
   }
 

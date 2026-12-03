@@ -29,6 +29,12 @@ export interface SurveyView {
   points: number | null;
   maxPoints: number | null;
   repeatDays: number;
+  lifecycleState?: "draft" | "scheduled" | "paused";
+  revision?: number;
+  updatedAt?: string;
+  purpose?: string;
+  notes?: string;
+  hasHistory?: boolean;
   audience: AudienceRule[];
   questions: SurveyQuestionView[];
   summary: {
@@ -50,7 +56,7 @@ export interface SurveyAdminView {
   surveys: SurveyView[];
 }
 
-interface StoredSurvey {
+interface StoredSurvey extends Pick<SurveyView, "lifecycleState" | "revision" | "updatedAt" | "purpose" | "notes"> {
   id: string;
   channel: Channel;
   title: string;
@@ -147,8 +153,19 @@ function optionCounts(
   }, questionId).options;
 }
 
-function present(workspace: Workspace, survey: StoredSurvey): SurveyView {
-  const rows = responsesOf(workspace).filter((row) => row.surveyId === survey.id);
+function present(workspace: Workspace, survey: StoredSurvey, currentPeriodOnly = false): SurveyView {
+  let rows = responsesOf(workspace).filter((row) => row.surveyId === survey.id);
+  const hasHistory = rows.length > 0;
+  if (currentPeriodOnly) {
+    const latest = new Map<string, StoredResponse>();
+    for (const row of rows) {
+      const submitted = Date.parse(row.submittedAt);
+      if (!inPeriod(survey, new Date(submitted))) continue;
+      const previous = latest.get(row.sn);
+      if (!previous || submitted >= Date.parse(previous.submittedAt)) latest.set(row.sn, row);
+    }
+    rows = [...latest.values()];
+  }
   return {
     id: survey.id,
     channel: survey.channel,
@@ -158,6 +175,8 @@ function present(workspace: Workspace, survey: StoredSurvey): SurveyView {
     points: survey.points,
     maxPoints: survey.maxPoints,
     repeatDays: survey.repeatDays,
+    ...(currentPeriodOnly && { lifecycleState: survey.lifecycleState, revision: survey.revision ?? 0,
+      updatedAt: survey.updatedAt, purpose: survey.purpose, notes: survey.notes, hasHistory }),
     audience: copyAudience(survey.audience),
     questions: survey.questions.map(copyQuestion),
     summary: {
@@ -289,6 +308,10 @@ export function surveyAdminView(workspace: Workspace, channel: Channel): SurveyA
   };
 }
 
+export function surveyPeriodResults(workspace: Workspace, channel: Channel): SurveyView[] {
+  return surveysOf(workspace).filter(survey => survey.channel === channel).map(survey => present(workspace, survey, true));
+}
+
 export function saveSurvey(workspace: Workspace, channel: Channel, input: object): SurveyView {
   const body = input as Record<string, unknown>;
   const title = typeof body.title === "string" ? body.title.trim() : "";
@@ -307,6 +330,7 @@ export function saveSurvey(workspace: Workspace, channel: Channel, input: object
   const requestedId = typeof body.id === "string" ? body.id : "";
   const existing = requestedId ? rows.find((item) => item.id === requestedId) : undefined;
   if (requestedId && (!existing || existing.channel !== channel)) throw new Error("Survey is not on this channel");
+  if (existing?.lifecycleState) throw new Error("Use Brand Hub Survey to edit this survey.");
   const id = existing?.id ?? `survey-${rows.length + 1}`;
   const questions = parseQuestions(id, body.questions, existing?.questions ?? []);
   if (existing) {
@@ -336,10 +360,15 @@ function boxForSn(workspace: Workspace, sn: string) {
   return workspace.console.boxes.find((box) => box.id === boxId) ?? null;
 }
 
-function inWindow(survey: StoredSurvey, at: Date): boolean {
+function inPeriod(survey: StoredSurvey, at: Date): boolean {
   const time = at.getTime();
   if (Number.isNaN(time)) return false;
   return time >= Date.parse(survey.startsAt) && time <= Date.parse(survey.endsAt);
+}
+
+function inWindow(survey: StoredSurvey, at: Date): boolean {
+  return survey.lifecycleState !== "draft" && survey.lifecycleState !== "paused" && inPeriod(survey, at) &&
+    (survey.lifecycleState !== "scheduled" || at.getTime() < Date.parse(survey.endsAt));
 }
 
 function cardMatches(workspace: Workspace, survey: StoredSurvey, sn: string): boolean {

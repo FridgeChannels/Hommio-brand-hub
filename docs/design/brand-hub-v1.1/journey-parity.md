@@ -1,6 +1,6 @@
 # 原后台任务与 V1.1 用户旅程对照
 
-这份清单供品牌运营在 4178 原型逐项走查。先在顶栏 **Sales channel** 选 DTC 或 Amazon，再按表里的英文入口操作。表中“如何核验”列写的是可以观察到的业务结果。原型保存浏览器内的操作与样例记录。原 Admin 与 Reorder 的入口和运行环境列在文末。验收范围见 [D06 开发清单](../../development-list.md) 与 [本版范围](../../this-version.md)。
+这份清单供品牌运营在 4178 原型逐项走查。先在顶栏 **Sales channel** 选 DTC 或 Amazon，再按表里的英文入口操作。表中“如何核验”列写的是可以观察到的业务结果。原型保存浏览器内的操作与样例记录。Brand Hub 服务对旧收藏的处理见文末。验收范围见 [D06 开发清单](../../development-list.md) 与 [本版范围](../../this-version.md)。
 
 ## 优惠券和促销
 
@@ -58,22 +58,9 @@
 
 复核入口见 [Analyse 恢复验收](analyse-restore.check.cjs) 和 [指标库、来源、渠道与账号检查](settings-parity.check.cjs)。
 
-## 原工作区入口与数据环境
+## 当前品牌入口
 
-展开 **Open original workspace** 可进入原 Admin 或 Reorder。已核对 20 个 DTC 导航项、17 个 Amazon 导航项及 36 个原工作区地址。本机 Admin 会在未登录时跳到登录页并记住目标地址，进入后沿用 Admin 自己选定的渠道。本机 Reorder（8080）自动使用演示数据。真实发券、生产发布、履约、OAuth 和第三方写入须在部署环境用获授权的账号验收。
-
-| 从新界面出发 | 原工作区入口及任务 |
-| --- | --- |
-| Dashboard 或 Setup Status | Channel dashboard、Workspace onboarding、Setup Status，继续原有首次配置及渠道任务。 |
-| Orders 或 Batches | Order fulfilment、Reorder orders & batches、Batch and SN inventory，处理真实订单履约、分箱及卡库存。 |
-| Campaigns 或 Preview & publish | Campaigns、Campaign editor、Preview & Publish，进入原编辑、预览及发布操作。 |
-| Products 或 Coupons | Channel catalog、Amazon catalog、Channel coupons、Amazon discounts & promotions。DTC 的 Segment coupon assignment 保留旧有分群发券入口。 |
-| Survey、Community 或 Shopping list | Survey audience and results、Reorder surveys、Community access and collection、Shopping list recipes。 |
-| Points 或 Membership | Loyalty action rules、Membership and card identity，进入真实积分、会员与卡身份工作区。 |
-| Analytics | Admin Dashboard、Reorder analytics，使用各自的入口查看已授权数据与报表。 |
-| Settings 各页 | Brand profiles and identity、Provider authorizations、Workspace onboarding、Account and sign out、Channel tracking，对接真实品牌、授权、账号及追踪配置。 |
-
-页面与原路由的逐项映射见 [工作区入口实现](operations.js)。
+品牌使用同一套 V1.1 菜单和品牌会话。保存的旧订单单号会在当前品牌和渠道内定位到新版订单详情。原 Amazon 优惠及卖家设置的收藏会进入新版 Amazon 渠道。资源和设置的具体接库状态见[菜单验收清单](../../brand-hub-menu-contract.md)，兼容的旧地址见[路由映射](../../../src/api/brand-workspace-routes.ts)。
 
 ## 本机验收记录
 

@@ -71,24 +71,65 @@
     });
   });
   const publicationsPath='/brand/magnets/publications';
+  let publicationBatches=null, publicationBatchError='', publicationRead=null;
+  H.action('ops-retry-publication-batches',()=>{publicationBatchError='';H.render();});
+  H.afterRender(({path})=>{
+    if(!liveSetup)return;
+    if(path!==publicationsPath){
+      publicationRead?.abort();
+      publicationRead=publicationBatches=null;
+      publicationBatchError='';
+      return;
+    }
+    if(publicationBatches||publicationRead||publicationBatchError)return;
+    const pending=publicationRead=new AbortController();
+    void fetch('/api/admin/batches?channel='+encodeURIComponent(H.channel()),{
+      signal:pending.signal,credentials:'same-origin',cache:'no-store'
+    }).then(async response=>{
+      if(response.status===401)throw new Error('Sign in to view registered batches.');
+      if(!response.ok)throw new Error('Could not load registered batches.');
+      const data=await response.json();
+      if(publicationRead===pending){
+        publicationBatches=data.orders.flatMap(order=>order.boxes.map(box=>({
+          id:box.id,name:'Order '+order.id,status:box.sns.length?'Registered':'No cards registered'
+        })));
+      }
+    }).catch(error=>{
+      if(publicationRead===pending)publicationBatchError=error.message;
+    }).finally(()=>{
+      if(publicationRead!==pending)return;
+      publicationRead=null;H.render();
+    });
+  });
   const publicationTabs=[['campaigns','Campaigns'],['batches','Batch experiences']];
   H.page(publicationsPath,(_path,query)=>{
     const selected=query.get('tab')==='batches'?'batches':'campaigns';
     const tabs=publicationTabs.map(([key,label])=>
       '<button type="button" role="tab" id="publication-tab-'+key+'" aria-controls="publication-list-'+key+'" aria-selected="'+(key===selected)+'" tabindex="'+(key===selected?'0':'-1')+'" class="tab'+(key===selected?' active':'')+'" data-do="ops-publication-tab" data-tab="'+key+'">'+label+'</button>'
     ).join('');
-    const rows=H.publicationEntries(selected).map(item=>{
+    let entries, status='';
+    if(!liveSetup)entries=H.publicationEntries(selected);
+    else if(selected==='campaigns'){
+      const campaigns=H.publicationCampaigns();
+      entries=campaigns.rows;
+      if(campaigns.error||!entries)status=campaigns.status;
+    }else{
+      entries=publicationBatches;
+      status=publicationBatchError?'<div class="panel-body"><p role="alert">'+h(publicationBatchError)+'</p>'+
+        H.button('Try again','ops-retry-publication-batches')+'</div>':!entries?'<p class="panel-body" role="status">Loading registered batches…</p>':'';
+    }
+    const rows=(entries||[]).map(item=>{
       const path='/brand/magnets/'+selected+'/'+encodeURIComponent(item.id)+(selected==='batches'?'?tab=Experience':'');
       return '<a class="live-row" href="'+h(H.href(path))+'"><div class="live-name"><strong>'+h(item.name)+'</strong><small>'+h(item.id)+'</small></div>'+H.badge(item.status)+'</a>';
     }).join('');
-    const empty=selected==='batches'?'No batch experiences yet.':'No campaigns yet.';
+    const empty=selected==='batches'?(liveSetup?'No registered batches in this channel.':'No batch experiences yet.'):liveSetup?'No campaigns in this channel.':'No campaigns yet.';
     const panels=publicationTabs.map(([key])=>{
       const active=key===selected;
-      const content=active ? rows||'<p class="muted">'+empty+'</p>' : '';
+      const content=active ? status||rows||'<p class="muted">'+empty+'</p>' : '';
       return '<div class="live-list" role="tabpanel" id="publication-list-'+key+'" aria-labelledby="publication-tab-'+key+'"'+(active?'':' hidden')+'>'+content+'</div>';
     }).join('');
-    return H.head({title:'Preview & publish',desc:'Open a campaign to review its audience, or a batch to review its default experience.'})+
-      '<section class="panel"><div class="ops-publication-head"><div class="tabs" role="tablist" aria-label="Preview &amp; publish">'+tabs+'</div>'+H.mockTag('Sample publication records')+'</div>'+panels+'</section>';
+    return H.head({title:'Preview & publish',desc:liveSetup?'Open a campaign to review its audience or open a registered batch.':'Open a campaign to review its audience, or a batch to review its default experience.'})+
+      '<section class="panel"><div class="ops-publication-head"><div class="tabs" role="tablist" aria-label="Preview &amp; publish">'+tabs+'</div>'+(liveSetup?'':H.mockTag('Sample publication records'))+'</div>'+panels+'</section>';
   });
   H.action('ops-publication-tab',tab=>{
     if(tab.getAttribute('aria-selected')==='true')return;
@@ -108,33 +149,4 @@
     });
   });
 
-  // Local Admin and Reorder keep their own routing and session behavior.
-  const originalTools={
-    dashboard:[['Channel dashboard','/'],['Workspace onboarding','/onboarding'],['Setup Status','/setup-status']],
-    orders:[['Order fulfilment','/orders-delivery'],['Reorder orders & batches','/reorder/orders']],
-    batches:[['Batch and SN inventory','/batches'],['Reorder orders & batches','/reorder/orders']],
-    campaigns:[['Campaigns','/campaigns'],['Campaign editor','/campaign-editor'],['Preview & Publish','/preview-publish']],
-    publications:[['Preview & Publish','/preview-publish']],preview:[['Preview & Publish','/preview-publish']],
-    products:[['Channel catalog','/product-add'],['Amazon catalog','/reorder/products']],
-    rewards:[['Channel coupons','/discounts'],['Amazon discounts & promotions','/reorder/discounts'],['Segment coupon assignment','/segment-config']],
-    segments:[['Segment coupon assignment','/segment-config']],surveys:[['Survey audience and results','/survey-campaigns'],['Reorder surveys','/reorder/surveys']],
-    community:[['Community access and collection','/community']],recipes:[['Shopping list recipes','/recipes']],
-    points:[['Loyalty action rules','/points']],membership:[['Membership and card identity','/membership']],
-    identity:[['Brand profiles and identity','/brand-collect']],integrations:[['Provider authorizations','/brand-config?section=settings-connections'],['Workspace onboarding','/onboarding']],
-    account:[['Account and sign out','/brand-config?section=account']],
-    'setup-status':[['Setup Status','/setup-status'],['Workspace onboarding','/onboarding']],
-  };
-  H.afterRender(({path})=>{
-    const [, ,group,section]=path.split('/');
-    const key=group==='orders'?group:section||group;
-    const links=group==='analytics'?
-      [['Channel report',section==='overview'?'/':'/analytics?board='+encodeURIComponent(section)],['Reorder analytics','/reorder/analytics']]:
-      originalTools[key];
-    if(!links?.length)return;
-    const entries=links.filter(([,original])=>original!=='/segment-config'||H.channel()==='dtc');
-    if(path==='/brand/settings/integrations/amazon' && H.channel()==='amazon')entries.push(['Channel tracking','/tracking']);
-    const html=entries.map(([label,original])=>H.classicLink(label,original,{variant:'ghost'})).join('');
-    const scope='Admin uses its own sign-in and selected channel.'+(entries.some(([,url])=>url.startsWith('/reorder/'))?' Reorder opens the local demo.':'');
-    document.getElementById('content').insertAdjacentHTML('beforeend','<details class="ops-original"><summary>Open original workspace</summary><p>'+scope+'</p><div>'+html+'</div></details>');
-  });
 })();

@@ -1,9 +1,8 @@
+import { brandWorkspaceDestination } from "./brand-workspace-routes.js";
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
-import { join, normalize, extname, resolve } from "node:path";
+import { join, extname, resolve } from "node:path";
 import type { ServerResponse } from "node:http";
-
-const DASHBOARD_ROOT = resolve(process.cwd(), "src/dashboard");
 
 const BRAND_UI_ROOT = resolve(process.cwd(), "docs/design/brand-hub-v1.1");
 const BRAND_UI_ASSETS = "/brand-ui-assets/";
@@ -33,64 +32,37 @@ const MIME_TYPES: Record<string, string> = {
 export async function serveStatic(
   pathname: string,
   res: ServerResponse,
+  query = new URLSearchParams(),
 ): Promise<boolean> {
+  const destination = brandWorkspaceDestination(pathname, query);
+  if (destination) {
+    res.writeHead(302, { Location: destination, "Cache-Control": "no-store" });
+    res.end();
+    return true;
+  }
   if (/^\/brand(?:\/[a-z0-9_-]+)*\/?$/i.test(pathname)) {
     const html = await readFile(join(BRAND_UI_ROOT, "index.html"), "utf8");
     res.writeHead(200, { "Content-Type": MIME_TYPES[".html"], "Cache-Control": "no-store" });
     const route = pathname.replace(/\/$/, "");
-    const firstRead = (["/brand/resources/products", "/brand/resources/quikr", "/brand/resources/community", "/brand/analytics"].includes(route)
+    const firstRead = (["/brand/resources/products", "/brand/resources/quikr", "/brand/resources/community", "/brand/resources/surveys", "/brand/resources/points", "/brand/resources/segments", "/brand/analytics"].includes(route)
+      || route === "/brand/magnets/publications" || route === "/brand/resources/recipes" || route === "/brand/resources/rewards"
       || /^\/brand\/magnets\/campaigns(?:\/|$)/.test(route)
-      || route.startsWith("/brand/analytics/"))
+      || /^\/brand\/settings\/(?:integrations(?:\/(?:shopify|klaviyo|toki|amazon))?|tracking)$/.test(route)
+      || route.startsWith("/brand/analytics/") || route.startsWith("/brand/resources/surveys/"))
       ? `<script src="${BRAND_UI_ASSETS}first-resource-read.js"></script>` : "";
     res.end(html.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}">${firstRead}`)
       .replace('href="#content"', `href="${pathname}#content"`));
     return true;
   }
   const brandAsset = pathname.startsWith(BRAND_UI_ASSETS)
-    ? /^(?:palette\/)?[a-z0-9_-]+\.(?:js|css|webp|png)$/i.exec(pathname.slice(BRAND_UI_ASSETS.length))
+    ? /^(?:(?:palette\/)?[a-z0-9_-]+\.(?:js|css|webp|png)|platform-icons\/[a-z0-9_-]+\.svg|community-samples\/[a-z0-9_-]+\.webp)$/i.exec(pathname.slice(BRAND_UI_ASSETS.length))
     : null;
-  let relativePath = pathname;
-  if (pathname === "/login") relativePath = "/login.html";
-  else if (
-    pathname === "/" ||
-    pathname === "/onboarding" ||
-    pathname === "/dashboard" ||
-    pathname === "/campaigns" ||
-    pathname === "/analytics" ||
-    pathname === "/setup-status" ||
-    pathname === "/preview-publish" ||
-    pathname === "/magnets" ||
-    pathname === "/customers" ||
-    pathname === "/customer-intelligence" ||
-    pathname === "/customer-insights" ||
-    pathname === "/orders-delivery" ||
-    pathname === "/brand-config" ||
-    pathname === "/segment-config" ||
-    pathname === "/survey-campaigns" ||
-    pathname === "/brand-collect" ||
-    pathname === "/product-add" ||
-    pathname === "/hommio-intelligence" ||
-    pathname === "/batches" ||
-    pathname === "/campaign-editor" ||
-    pathname === "/recipes" ||
-    pathname === "/community" ||
-    pathname === "/points" ||
-    pathname === "/membership" ||
-    pathname === "/quikr" ||
-    pathname === "/tracking" ||
-    pathname === "/discounts"
-  ) relativePath = "/admin.html";
-  const safePath = normalize(relativePath).replace(/^(\.\.[/\\])+/, "");
-  const bundle = /^\/dashboard-assets\/((?:admin|login)-[A-Z0-9]+\.js)$/.exec(pathname);
-  const compiled = bundle || safePath === "/admin.html" || safePath === "/login.html";
-  const root = brandAsset ? BRAND_UI_ROOT : compiled ? BUILT_DASHBOARD : DASHBOARD_ROOT;
-  const filePath = join(root, brandAsset?.[0] ?? (bundle ? bundle[1] : safePath));
-
-  if (!filePath.startsWith(root + "/")) {
-    res.writeHead(403);
-    res.end("Forbidden");
-    return true;
-  }
+  const bundle = /^\/dashboard-assets\/(login-[A-Z0-9]+\.js)$/.exec(pathname);
+  const loginPage = pathname === "/login" || pathname === "/login.html";
+  if (!loginPage && !bundle && !brandAsset) return false;
+  const filePath = brandAsset
+    ? join(BRAND_UI_ROOT, brandAsset[0])
+    : join(BUILT_DASHBOARD, bundle?.[1] ?? "login.html");
 
   try {
     const fileStat = await stat(filePath);

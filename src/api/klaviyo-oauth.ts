@@ -1,3 +1,4 @@
+import { isProviderSetupReturn, providerReturnPage } from "./brand-oauth-return.js";
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { env } from "../config/env.js";
@@ -27,19 +28,8 @@ const OAUTH_SESSION_TTL_MS = 10 * 60 * 1000;
 
 const oauthSessions = new Map<
   string,
-  { customerId: number; codeVerifier: string; createdAt: number; returnTo: string | null }
+  { customerId: number; codeVerifier: string; createdAt: number; setup: boolean }
 >();
-
-function onboardingReturnTo(value: unknown): string | null {
-  return typeof value === "string" && value.startsWith("/onboarding?") ? value : null;
-}
-
-function callbackDestination(returnTo: string | null, value: string): string {
-  if (!returnTo) return `/brand-config?klaviyo_oauth=${value}&section=klaviyo`;
-  const target = new URL(returnTo, "http://local");
-  target.searchParams.set("klaviyo_oauth", value);
-  return `${target.pathname}?${target.searchParams.toString()}`;
-}
 
 function redirect(res: ServerResponse, location: string): void {
   res.writeHead(302, { Location: location });
@@ -140,7 +130,7 @@ export async function handleKlaviyoOAuthStart(
     const codeChallenge = generateCodeChallenge(codeVerifier);
     const state = randomBytes(24).toString("hex");
 
-    oauthSessions.set(state, { customerId, codeVerifier, createdAt: Date.now(), returnTo: onboardingReturnTo(body.returnTo) });
+    oauthSessions.set(state, { customerId, codeVerifier, createdAt: Date.now(), setup: isProviderSetupReturn("klaviyo", body.returnTo) });
 
     const params = new URLSearchParams({
       response_type: "code",
@@ -165,31 +155,31 @@ export async function handleKlaviyoOAuthCallback(
   res: ServerResponse,
   url: URL,
 ): Promise<void> {
-  let returnTo: string | null = null;
+  let setup = false;
   try {
     const oauthError = url.searchParams.get("error");
     const state = url.searchParams.get("state");
     const code = url.searchParams.get("code");
 
+    const session = state ? oauthSessions.get(state) : undefined;
+    if (state) oauthSessions.delete(state);
+    const validSession = session && Date.now() - session.createdAt <= OAUTH_SESSION_TTL_MS;
+    setup = Boolean(validSession && session.setup);
     if (oauthError) {
       const status = oauthError === "access_denied" ? "denied" : "failed";
-      redirect(res, `/brand-config?klaviyo_oauth=${status}&section=klaviyo`);
+      redirect(res, providerReturnPage("klaviyo", setup, status));
       return;
     }
 
     if (!code || !state) {
-      redirect(res, "/brand-config?klaviyo_oauth=invalid_callback&section=klaviyo");
+      redirect(res, providerReturnPage("klaviyo", setup, "invalid_callback"));
       return;
     }
 
-    const session = oauthSessions.get(state);
-    oauthSessions.delete(state);
-
-    if (!session || Date.now() - session.createdAt > OAUTH_SESSION_TTL_MS) {
-      redirect(res, "/brand-config?klaviyo_oauth=invalid_state&section=klaviyo");
+    if (!validSession) {
+      redirect(res, providerReturnPage("klaviyo", setup, "invalid_state"));
       return;
     }
-    returnTo = session.returnTo;
 
     const tokenData = await exchangeCodeForTokens(code, session.codeVerifier);
     const customerId = session.customerId;
@@ -230,10 +220,10 @@ export async function handleKlaviyoOAuthCallback(
       accountEmail,
     });
 
-    redirect(res, callbackDestination(returnTo, "success"));
+    redirect(res, providerReturnPage("klaviyo", setup, "success"));
   } catch (err) {
     console.error(err);
-    redirect(res, callbackDestination(returnTo, "failed"));
+    redirect(res, providerReturnPage("klaviyo", setup, "failed"));
   }
 }
 

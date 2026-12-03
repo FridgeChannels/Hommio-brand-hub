@@ -67,6 +67,12 @@ export async function handleGetSegmentCouponConfig(
 ): Promise<void> {
   try {
     const discountType = parseDiscountType(url);
+    if (url.searchParams.get("view") === "live") {
+      const customerId = await getRequestCustomerId(req,res);
+      res.setHeader("Cache-Control","private, no-store");
+      json(res,200,await listSegmentCouponConfig(customerId,discountType,{persistDefaults:false}));
+      return;
+    }
     let rows: SegmentCouponRows | undefined;
     const customerId = await getRequestConfigCustomerId(req, res, async authId => {
       const data = await readSegmentCustomer(authId, discountType);

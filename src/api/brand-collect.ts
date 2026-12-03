@@ -11,6 +11,8 @@ import { extractBrandColors, extractPageHtml } from "../brand-collect/lib/brandC
 import { getConfiguredInfo } from "../brand-collect/lib/config.js";
 import { saveBrandInfo } from "../brand-collect/lib/saveBrandInfo.js";
 import {
+  getCurrentBrandConfig,
+  getFirstBrandConfigByCustomerId,
   updateBrandInfoMagnetBrandParams,
   updateCustomerBrandInfoMagnetBrandParams,
 } from "../brand-collect/lib/magnetBrandParam.js";
@@ -147,9 +149,18 @@ export async function handleGetBrandCollectConfig(
 
   try {
     const brandInfoContext = await getRequestBrandInfoContext(req, res);
+    const view = new URL(req.url ?? "/", "http://localhost").searchParams.get("view");
+    if (view === "brand-hub") {
+      res.setHeader("Cache-Control", "private, no-store");
+      const { customerId, status } = brandInfoContext;
+      const brand = status === 1 ? await getCurrentBrandConfig(customerId, { writableOnly: true })
+        : status === 3 ? await getFirstBrandConfigByCustomerId(customerId) : null;
+      json(res, 200, { brand });
+      return;
+    }
     const config = await getConfiguredInfo(
       brandInfoContext.customerId,
-      { customerScopedBrandInfo: brandInfoContext.customerScopedBrandInfo, brandOnly: new URL(req.url ?? "/", "http://localhost").searchParams.get("view") === "brand" },
+      { customerScopedBrandInfo: brandInfoContext.customerScopedBrandInfo, brandOnly: view === "brand" },
     );
     json(res, 200, config);
   } catch (err) {

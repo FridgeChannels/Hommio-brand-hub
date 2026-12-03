@@ -16,6 +16,7 @@ import { tokiWalletMount } from "../integrations/toki-storefront.js";
 
 export interface OrderRecord {
   id: string;
+  orderNumber?: string | null;
   channel: Channel;
   quantity: number;
   amount: string;

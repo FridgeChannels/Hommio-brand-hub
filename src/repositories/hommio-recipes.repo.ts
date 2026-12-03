@@ -40,16 +40,18 @@ export function recipePublication(body: Record<string, unknown>) {
   if (!Array.isArray(body.ingredients) || body.ingredients.length < 1 || body.ingredients.length > 30)
     throw new Error("Enter at least one ingredient, up to 30");
   const ingredients = body.ingredients.map((line) => {
-    if (!line || typeof line !== "object") throw new Error("Invalid ingredient");
-    const productId = line.productId || null;
+    if (!line || typeof line !== "object" || Array.isArray(line)) throw new Error("Invalid ingredient");
+    const productId = line.productId === "" ? null : line.productId ?? null;
     if (productId !== null && (typeof productId !== "string" || !uuid.test(productId))) throw new Error("Invalid Mate product");
     if (!Array.isArray(line.aliases) || line.aliases.length > 12) throw new Error("Enter up to 12 aliases");
+    const hint = recipeText(line.hint, "pairing message", 250);
+    if (hint && !productId) throw new Error("Choose a product before adding a pairing message");
     return {
       name: recipeText(line.name, "ingredient name", 160, true),
       amount: recipeText(line.amount, "ingredient amount", 80),
       aliases: line.aliases.map((alias: unknown) => recipeText(alias, "ingredient alias", 160, true)),
       productId,
-      hint: recipeText(line.hint, "pairing message", 250),
+      hint,
     };
   });
   return {

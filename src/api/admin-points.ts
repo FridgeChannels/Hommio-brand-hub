@@ -1,4 +1,5 @@
-import { bindMembershipPremises } from "./membership-premises.js";
+import { bindMembershipPremises, shopifyIsBound } from "./membership-premises.js";
+import { getSupabase } from "../clients/supabase.client.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   configureBrandAction,
@@ -9,8 +10,9 @@ import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { loadActions, freshWorkspace } from "./brand-store.js";
 import { saveBrandActionRow } from "../repositories/hommio-brand.repo.js";
+import { listCouponCatalog } from "../repositories/hommio-coupon.repo.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
-import { getRequestCustomerId } from "./tenant-context.js";
+import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
 
 function channelOf(value: unknown): Channel {
   return value === "amazon" ? "amazon" : "dtc";
@@ -23,6 +25,8 @@ export async function handleAdminPointsApi(
   url: URL,
 ): Promise<boolean> {
   if (!pathname.startsWith("/api/admin/points")) return false;
+  const live = pathname === "/api/admin/points" && url.searchParams.get("view") === "live";
+  if (live) res.setHeader("Cache-Control", "private, no-store");
 
   let customerId = 0;
   try {
@@ -34,6 +38,23 @@ export async function handleAdminPointsApi(
   }
 
   try {
+    if (live) {
+      const channel = channelOf(url.searchParams.get("channel"));
+      if (req.method === "GET") {
+        json(res, 200, channel === "amazon" ? { channel, available: false } : await readLivePoints(customerId));
+      } else if (req.method === "POST" && channel === "dtc") {
+        await assertRequestCanWriteConfig(req, res);
+        const body = await readJsonBody<Record<string, unknown>>(req, 32_000);
+        if (body.action !== "publish-thresholds" || !Array.isArray(body.thresholds)) {
+          errorJson(res, 400, "Choose coupon thresholds to publish.");
+          return true;
+        }
+        const { data, error } = await getSupabase().rpc("hommio_publish_point_thresholds", { p_customer: customerId, p_changes: body.thresholds });
+        if (error) throw error;
+        json(res, 200, { updated: data });
+      } else errorJson(res, 405, "Method not allowed");
+      return true;
+    }
     const workspace = await freshWorkspace(customerId, loadActions, bindMembershipPremises);
     if (req.method === "GET" && pathname === "/api/admin/points") {
       const channel = channelOf(url.searchParams.get("channel"));
@@ -87,9 +108,39 @@ export async function handleAdminPointsApi(
     errorJson(res, 404, "Not found");
     return true;
   } catch (error) {
-    errorJson(res, 400, toErrorMessage(error, "Request failed"));
+    if (live) {
+      const code = error && typeof error === "object" && "code" in error ? error.code : null;
+      if (error instanceof AuthError) errorJson(res, error.statusCode, error.message);
+      else if (code === "55000") errorJson(res, 409, toErrorMessage(error, "The coupon threshold changed."));
+      else if (code === "22023" || code === "22P02") errorJson(res, 400, "Check the coupon thresholds and try again.");
+      else if (code === "PGRST202") errorJson(res, 503, "Points publishing is unavailable until the database update is installed.");
+      else errorJson(res, 503, "Could not load or save Points.");
+    }
+    else errorJson(res, 400, toErrorMessage(error, "Request failed"));
     return true;
   }
+}
+
+async function readLivePoints(customerId: number) {
+  const db = getSupabase();
+  const [definitions, settings, toki, shopifyConnected, coupons] = await Promise.all([
+    db.from("hommio_action_def").select("key,label").eq("active", true),
+    db.from("hommio_brand_action").select("action_key,points,max_points,enabled").eq("customer_id", customerId),
+    db.from("hommio_integration").select("status").eq("customer_id", customerId).eq("provider", "toki").maybeSingle(),
+    shopifyIsBound(customerId),
+    listCouponCatalog(customerId, "dtc"),
+  ]);
+  if (definitions.error || settings.error || toki.error) throw definitions.error || settings.error || toki.error;
+  const configured = new Map((settings.data ?? []).map(row => [row.action_key, row]));
+  const tokiConnected = toki.data?.status === "ready";
+  return {
+    channel: "dtc", available: true, balanceSource: tokiConnected ? "toki" : "hommio", tokiConnected, shopifyConnected,
+    actions: (definitions.data ?? []).map(({ key, label }) => ({
+      key, label, points: configured.get(key)?.points ?? null, maxPoints: configured.get(key)?.max_points ?? null,
+      enabled: configured.get(key)?.enabled === true,
+    })),
+    coupons: coupons.filter(coupon => coupon.channel === "dtc" && coupon.source === "shopify" && coupon.externalId !== "shopify-welcome"),
+  };
 }
 
 async function storeAction(customerId: number, workspace: Awaited<ReturnType<typeof freshWorkspace>>, key: string): Promise<void> {

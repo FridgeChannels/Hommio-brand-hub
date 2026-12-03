@@ -154,8 +154,6 @@
       ticks+'<path class="in-area" d="'+area+'"/><path class="in-line" d="'+line+'"/>'+point+labels+'</svg>';
   }
   const library=window.MetricLibrary;
-  const classic=(label,path,options={})=>H.classicLink?.(label,path,{variant:'secondary',...options}) ||
-    '<a class="btn '+h(options.variant||'secondary')+'" target="_blank" rel="noopener" href="http://localhost:8080'+h(path)+'">'+h(label)+'</a>';
   const rawDescription={
     revenue_household:'Estimate from households that claimed a coupon and then visited the store.',
     repurchase_rate:'Estimated returning households as a share of active households.',
@@ -477,13 +475,17 @@
     const targets=[...document.querySelectorAll('[data-integration-id]')];
     if(targets.length)readIntegrationStatus(targets);
   });
-  async function readIntegrationStatus(targets){
-    const selected=channel(), params=new URLSearchParams({channel:selected});
+  async function readIntegrationStatus(targets,{fullShopify=false}={}){
+    const selected=channel(), params=new URLSearchParams();
     const detail=targets.find(target=>target.hasAttribute('data-integration-detail'));
+    const shopOnly=detail?.dataset.integrationId==='shopify'&&!fullShopify;
     if(detail)params.set('provider',detail.dataset.integrationId);
+    if(shopOnly)params.set('view','shop');
+    params.set('channel',selected);
     let facts={}, signIn=false;
     try {
-      const response=await fetch('/api/admin/integration-status?'+params,{credentials:'same-origin',cache:'no-store'});
+      const url='/api/admin/integration-status?'+params;
+      const response=await window.takeInitialBrandRead?.(url) || await fetch(url,{credentials:'same-origin',cache:'no-store'});
       if(response.status===401)signIn=true;
       if(response.ok){
         const result=await response.json();
@@ -496,7 +498,11 @@
       if(!target.isConnected)continue;
       const id=target.dataset.integrationId, fact=facts[id]||{};
       const status=target.querySelector('[data-integration-status]');
-      status.innerHTML=connectionBadge(fact.status)+(signIn?' '+H.link('Sign in','/login'):'');
+      if(!shopOnly||!status.hasAttribute('data-status-verified')){
+        status.innerHTML=connectionBadge(shopOnly&&fact.status==='unknown'&&fact.shop?'loading':fact.status)+
+          (signIn?' '+(H.settingsSignIn?.()||H.link('Sign in','/login')):'');
+        if(fullShopify)status.setAttribute('data-status-verified','');
+      }
       const config=target.querySelector('[data-integration-config]');
       if(config){
         const value=id==='amazon'?(fact.configured===true?'Configured':fact.configured===false?'Not configured':''):
@@ -505,6 +511,16 @@
       }
     }
   }
+  H.updateShopifyAuthorization=(target,state)=>{
+    const status=target.closest('[data-integration-detail]')?.querySelector('[data-integration-status]');
+    if(!status)return;
+    status.innerHTML=connectionBadge(state);
+    status.setAttribute('data-status-verified','');
+  };
+  H.readShopifyAuthorization=target=>{
+    const section=target.closest('[data-integration-detail]');
+    if(section)readIntegrationStatus([section],{fullShopify:true});
+  };
   function trackingPanel(){
     const selected=channel(),amazon=selected==='amazon';
     const live=liveSettings();
@@ -530,7 +546,7 @@
       });
       if(!target.isConnected)return;
       if(response.status===401){
-        target.innerHTML='Sign in to view tracking settings. '+H.link('Sign in','/login');
+        target.innerHTML='Sign in to view tracking settings. '+(H.settingsSignIn?.()||H.link('Sign in','/login'));
         return;
       }
       if(!response.ok)throw Error('Could not read tracking settings.');
@@ -548,24 +564,24 @@
     let sections='';
     const section=(title,body,action='',attrs='')=>'<section class="panel"'+attrs+'><div class="panel-head"><h2>'+h(title)+'</h2></div><div class="panel-body stack">'+body+(action?'<div class="in-provider-buttons">'+action+'</div>':'')+'</div></section>';
     const providerAttrs=live?' data-integration-id="'+p.id+'" data-integration-detail':'';
+    const editor=provider=>H.settingsEditor?.(provider)||'';
     const statusFact=label=>settingsFact(label,live?'Checking…':state,live?' data-integration-status aria-live="polite"':'');
     const configFact=(label,example)=>settingsFact(label,live?'—':example,live?' data-integration-config="'+p.id+'"':'');
     const facts=(body,example)=>'<dl class="in-facts">'+body+(live?settingsFact('Last sync','—',' data-integration-sync'):'')+'</dl>'+(live?'':mockTag(example));
     switch(p.id){
       case 'shopify':
-        sections=section('Merchant Admin OAuth','<p>Authorize the store to sync its catalog, discounts and orders.</p>'+facts(configFact('Shop',yes?'fieldwork-coffee.myshopify.com':'Disconnected')+statusFact('Authorization'),'Sample shop and merchant authorization.'),classic('Manage merchant authorization','/brand-config?section=shopify'),providerAttrs)+
-        trackingPanel()+section('Customer Account API','<p>Consumer sign-in on a magnet uses the Customer Account API. In Shopify Headless, register the callback URL for this brand. Then save the Customer Account client ID and client secret in Admin.</p>',
-          classic('Configure consumer sign-in','/brand-config?section=shopify#:~:text=Customer%20Account%20API'));
+        sections=section('Merchant Admin OAuth','<p>Authorize the store to sync its catalog, discounts and orders.</p>'+facts(configFact('Shop',yes?'fieldwork-coffee.myshopify.com':'Disconnected')+statusFact('Authorization'),'Sample shop and merchant authorization.')+editor('shopify'),'',providerAttrs)+
+        trackingPanel()+section('Customer Account API','<p>Consumer sign-in on a magnet uses the Customer Account API. In Shopify Headless, register the callback URL and copy the Customer Account credentials.</p>'+editor('customer'));
         break;
       case 'klaviyo':
-        sections=section('Klaviyo OAuth','<p>Authorize the account for profile attributes, segments and audience events.</p>'+facts(statusFact('Authorization')+configFact('Account',yes?'Fieldwork Coffee':'—'),'Sample Klaviyo connection and account.'),
-          classic('Manage Klaviyo authorization','/brand-config?section=klaviyo')+classic('Configure segment coupons','/segment-config'),providerAttrs);
+        sections=section('Klaviyo OAuth','<p>Authorize the account for profile attributes, segments and audience events.</p>'+facts(statusFact('Authorization')+configFact('Account',yes?'Fieldwork Coffee':'—'),'Sample Klaviyo connection and account.')+editor('klaviyo'),
+          H.link('Configure segment coupons',base+'/resources/segments'),providerAttrs);
         break;
       case 'toki':
-        sections=section('Loyalty API key','<p>Check the provider key in Admin to connect the loyalty ledger, coupon source and membership levels. The saved live key stays in the signed-in workspace.</p>'+facts(statusFact('Connection'),'Sample loyalty connection.'),classic('Check Toki connection','/brand-config?section=toki'),providerAttrs);
+        sections=section('Loyalty API key','<p>Check the provider key to connect the loyalty ledger, coupon source and membership levels.</p>'+facts(statusFact('Connection'),'Sample loyalty connection.')+editor('toki'),'',providerAttrs);
         break;
       case 'amazon':
-        sections=section('Selling accounts and marketplaces','<p>Manage seller IDs, marketplace codes, storefronts and Amazon Attribution readiness for this channel.</p>'+facts(settingsFact('Channel','Amazon')+statusFact(live?'Authorization':'Connection')+(live?configFact('Selling account setup','—'):''),'Sample Amazon connection.'),classic('Open Amazon setup','/reorder/settings/amazon'),providerAttrs)+trackingPanel()+(live?'':H.amazonCommunity?.settings()||'');
+        sections=section('Selling accounts and marketplaces','<p>Manage seller IDs, marketplace codes, storefronts and Amazon Attribution readiness for this channel.</p>'+facts(settingsFact('Channel','Amazon')+statusFact(live?'Authorization':'Connection')+(live?configFact('Selling account setup','—'):''),'Sample Amazon connection.')+editor('amazon'),'',providerAttrs)+trackingPanel()+(live?'':H.amazonCommunity?.settings()||'');
         break;
       default:return '';
     }
@@ -578,8 +594,7 @@
   }
   function accountFacts(name,email,role){
     return '<dl class="in-facts">'+settingsFact('Name',name)+settingsFact('Email',email)+settingsFact('Role',role)+'</dl>'+
-      '<div><p class="muted">Open your authenticated account to view the signed-in email or select Log out.</p>'+
-      classic('Log out','/brand-config?section=account',{variant:'danger',externalIcon:false})+'</div>';
+      (liveSettings()?'<div>'+H.button('Log out','in-logout',{variant:'danger'})+'</div>':'');
   }
   H.page(base+'/settings/account',()=>{
     const live=liveSettings();
@@ -591,16 +606,23 @@
   H.afterRender(()=>{
     const target=document.getElementById('in-live-account');
     if(!target)return;
-    fetch('/api/auth/me?view=account',{credentials:'same-origin',cache:'no-store'}).then(async response=>{
+    H.readWorkspaceAccount().then(result=>{
       if(!target.isConnected)return;
-      if(response.status===401){target.innerHTML='<p>Sign in to view your workspace account.</p>'+H.link('Sign in','/login');return;}
-      if(!response.ok)throw Error('Could not read your workspace account.');
-      const result=await response.json();
+      if(!result){target.innerHTML='<p>Sign in to view your workspace account.</p>'+(H.settingsSignIn?.()||H.link('Sign in','/login'));return;}
       const {customer,authUser,access}=result;
       if(!target.isConnected)return;
       target.innerHTML=accountFacts(customer.nickname||'—',authUser.email||customer.email||'—',
         access.canWriteConfig?'Brand administrator':'Restricted access');
     }).catch(err=>{if(target.isConnected)target.innerHTML='<p role="alert">'+h(err.message)+'</p>';});
+  });
+  H.action('in-logout',async el=>{
+    el.disabled=true;
+    try {
+      await H.settingsRequest('/api/auth/logout','POST');
+      location.assign('/login?next='+encodeURIComponent(location.pathname+location.search));
+    } catch(error) {
+      if(el.isConnected){el.disabled=false;H.toast(error.message);}
+    }
   });
   H.page(base+'/settings/integrations',(path,q)=>{
     const detailId=path.slice((base+'/settings/integrations').length+1),detail=providerFor(detailId);
@@ -683,11 +705,13 @@
     return String(name).trim().split(/\s+/).map(s=>s[0]).slice(0,2).join('').toUpperCase()||'FC';
   }
   function logoTag(d) {
-    return safeLogo(d.logo)?'<img src="'+h(d.logo)+'" alt="'+h(d.name)+' logo">':h(wordmark(d.name));
+    const source=safeLogo(d.logo)||(/^https:\/\//i.test(d.logo||'')?d.logo:'');
+    return source?'<img src="'+h(source)+'" alt="'+h(d.name)+' logo">':h(wordmark(d.name));
   }
   function identityPreview(d) {return H.consumerPreview(d);}
   function field(label,html,hint='') {return '<label class="field in-field"><span>'+label+'</span>'+html+(hint?'<small class="muted">'+h(hint)+'</small>':'')+'</label>';}
   let identityDraft;
+  let canSaveLiveIdentity=false;
   function brandField(key,control) {
     const visible=usesExample(identityDraft,key);
     return '<div class="field in-field">'+control+'<span id="in-example-'+key+'"'+(visible?'':' hidden')+'>'+mockTag(brandFieldExamples[key])+'</span></div>';
@@ -701,22 +725,49 @@
       if(initials)initials.hidden=!usesExample(identityDraft,'logo');
     }
   }
-  H.page(base+'/settings/identity',(_path,q)=>{
-    identityDraft=identity();
-    const d=identityDraft,fromSetup=q.get('setup')==='1',saved=Boolean(H.get('identity',null)||H.get('setup-identity',false));
-    const back=fromSetup?H.link('Back to dashboard',base+'/dashboard',{variant:'ghost',icon:'arrow-left'}):'';
+  function identityAppearance(d,{saved,canSave,canExtract,label='Sample settings',note=''}){
     const photo='<div class="in-logo-upload"><div id="in-current-logo">'+logoTag(d)+'</div>'+
       '<label class="in-upload">Choose image<input type="file" accept="image/png,image/jpeg,image/webp" data-change="in-upload" aria-label="Upload brand logo"></label>'+
       H.button('Use initials','in-initials',{variant:'ghost'})+'</div>';
-    return H.head({crumb:'Settings',title:'Brand identity',desc:'Set how your brand appears when a household taps a card.',actions:back})+
-      '<div class="in-identity"><section class="panel"><div class="panel-head"><h2>Brand appearance</h2>'+H.badge(saved?'Saved':'Sample settings',saved?'green':'neutral')+'</div><div class="panel-body stack">'+
+    return '<div class="in-identity"><section class="panel"><div class="panel-head"><h2>Brand appearance</h2>'+H.badge(saved?'Saved':label,saved?'green':'neutral')+'</div><div class="panel-body stack">'+
+      (note?'<p class="muted">'+h(note)+'</p>':'')+
       brandField('logo','<div class="field in-field"><span>Brand logo</span>'+photo+'<small class="muted">PNG, JPEG or WebP. Up to 800 KB.</small></div>')+
       brandField('name',field('Brand name','<input id="in-name" maxlength="60" required value="'+h(d.name)+'" data-input="in-preview">'))+
       brandField('primaryColor',H.colorField('primary','Primary color',d.primaryColor,'Colors the pack-size badge and the selected item in the bottom navigation.'))+
       brandField('secondaryColor',H.colorField('secondary','Secondary color',d.secondaryColor,'Colors the background of the Use Coupons strip below the product poster.'))+
       brandField('website',field('Website URL','<input id="in-site" type="url" required value="'+h(d.website)+'" data-input="in-preview">'))+
-      '<div class="in-form-actions">'+classic('Extract website colors in Admin','/brand-collect#:~:text=Extract%20colors')+H.button('Save brand identity','in-save-identity',{variant:'primary'})+'</div></div></section>'+identityPreview(d)+'</div>';
+      '<div class="in-form-actions">'+(canExtract?H.button('Extract website colors','in-extract-website'):'')+
+      (canSave?H.button('Save brand identity','in-save-identity',{variant:'primary'}):'')+'</div></div></section>'+identityPreview(d)+'</div>';
+  }
+  H.page(base+'/settings/identity',(_path,q)=>{
+    const back=q.get('setup')==='1'?H.link('Back to dashboard',base+'/dashboard',{variant:'ghost',icon:'arrow-left'}):'';
+    const header=H.head({crumb:'Settings',title:'Brand identity',desc:'Set how your brand appears when a household taps a card.',actions:back});
+    canSaveLiveIdentity=false;
+    if(liveSettings())return header+'<div data-live-identity><p role="status">Loading brand identity…</p></div>';
+    identityDraft=identity();
+    return header+identityAppearance(identityDraft,{saved:Boolean(H.get('identity',null)||H.get('setup-identity',false)),canSave:true});
   });
+  H.afterRender(()=>{
+    const target=document.querySelector('[data-live-identity]');
+    if(target)readLiveIdentity(target);
+  });
+  async function readLiveIdentity(target){
+    try {
+      const account=await H.readWorkspaceAccount();
+      if(!target.isConnected)return;
+      if(!account){target.innerHTML=H.settingsSignIn();return;}
+      if(!account.access.canWriteBrandInfo){target.innerHTML='<p>Brand identity is read only for this account.</p>';return;}
+      const {brand}=await H.settingsRequest('/api/config?view=brand-hub');
+      if(!target.isConnected)return;
+      canSaveLiveIdentity=Boolean(brand);
+      identityDraft={name:brand?.brandName||account.customer.nickname||'',website:brand?.website||'',logo:brand?.brandLogo||'',
+        primaryColor:savedColor(brand?.primaryColor,''),secondaryColor:savedColor(brand?.secondaryColor,''),mockFields:[]};
+      const note=brand?'Saving updates the eligible cards owned by this brand.':
+        'This brand has no card that can receive these settings. Changes stay in this preview.';
+      target.innerHTML=identityAppearance(identityDraft,{saved:Boolean(brand?.brandName),canSave:canSaveLiveIdentity,
+        canExtract:true,label:'Preview only',note});
+    } catch(error){if(target.isConnected)target.innerHTML='<p role="alert">'+h(error.message)+'</p>';}
+  }
   const element=id=>document.getElementById(id);
   H.identityLogo=()=>identityDraft?.logo || '';
   function updatePreview(input) {
@@ -747,6 +798,26 @@
   };
   H.action('in-preview',updatePreview);
   H.action('in-initials',()=>changeLogo(''));
+  H.action('in-extract-website',async el=>{
+    const input=element('in-site');
+    input.setCustomValidity('');
+    if(!/^https?:\/\//i.test(input.value.trim()))input.setCustomValidity('Enter a website address starting with https:// or http://.');
+    if(!input.reportValidity())return;
+    const url=input.value.trim();
+    el.disabled=true;el.textContent='Extracting colors…';
+    try {
+      const result=await H.settingsRequest('/api/brand-colors','POST',{url});
+      if(!el.isConnected||input.value.trim()!==url)return;
+      const choices={primary:result.colors?.primary||result.primaryColor,secondary:result.colors?.secondary||result.colors?.accent||result.secondaryColor||result.accentColor};
+      let applied=false;
+      for(const [key,value] of Object.entries(choices)){
+        const color=savedColor(value,null);
+        if(color){H.setIdentityColor(key,color);applied=true;}
+      }
+      H.toast(applied?'Website colors applied.':'No usable website colors were found.');
+    } catch(error){if(el.isConnected)H.toast(error.message);}
+    finally{if(el.isConnected){el.disabled=false;el.textContent='Extract website colors';}}
+  });
   H.action('in-upload',el=>{
     const file=el.files?.[0]; if(!file) return;
     if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>800*1024) {
@@ -758,7 +829,9 @@
     reader.onerror=()=>H.toast('The image could not be read. Choose another file.');
     reader.readAsDataURL(file);
   });
-  H.action('in-save-identity',()=>{
+  H.action('in-save-identity',async el=>{
+    const live=liveSettings();
+    if(live&&!canSaveLiveIdentity)return;
     updatePreview();
     for (const id of ['in-name','in-site']) {
       const input=element(id);
@@ -777,7 +850,21 @@
       }
       identityDraft[key+'Color']=hex;
     }
-    // Keep the legacy single-color field readable by existing prototype views.
+    if(live){
+      const d=identityDraft;
+      el.disabled=true;
+      try {
+        const result=await H.settingsRequest('/api/brand','POST',{brandName:d.name,brandWebsite:d.website,brandLogo:d.logo,
+          primaryColor:d.primaryColor,secondaryColor:d.secondaryColor});
+        if(!el.isConnected)return;
+        if(!(result.updatedCount>0)){H.toast('No eligible cards were updated.');return;}
+        if(H.ctx.query.get('setup')==='1')H.go(base+'/dashboard');else H.render();
+        H.toast('Brand identity saved to '+result.updatedCount+(result.updatedCount===1?' card.':' cards.'));
+      } catch(error){if(el.isConnected)H.toast(error.message);}
+      finally{if(el.isConnected)el.disabled=false;}
+      return;
+    }
+    // Keep the single-color field readable in the standalone preview.
     H.set('identity',{...identityDraft,color:identityDraft.primaryColor});
     H.set('setup-identity',true);
     if(H.ctx.query.get('setup')==='1')H.go(base+'/dashboard');else H.render();

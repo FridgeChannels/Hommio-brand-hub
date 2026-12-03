@@ -8,9 +8,11 @@ import {
 import { generateRandomSuffix, isFcCreatedCouponCampaign } from "./generate-code.js";
 import {
   fetchAllShopifyCodeDiscountSnapshots,
+  fetchShopifyCodeDiscountSnapshotsByNodeIds,
   type ShopifyCampaignSnapshot,
 } from "../shopify/discount-sync.api.js";
 import * as campaignRepo from "../repositories/coupon-campaign.repo.js";
+import { getShopifyConfigByCustomerId } from "../repositories/customer-shopify-config.repo.js";
 import { getConnectedShopifyConfig } from "../lib/shopify-connected-config.js";
 
 export interface SyncCampaignsResult {
@@ -201,4 +203,43 @@ export async function syncCampaignsFromShopify(
   }
 
   return { imported, updated, unchanged, notFoundInShopify, pausedLocally, skipped };
+}
+
+async function readAuthorizedStore(customerId: number) {
+  const config = await getShopifyConfigByCustomerId(customerId);
+  if (config?.status !== "active" || !config.access_token_ref) throw new Error("Connect the store before reading its discounts.");
+  try {
+    return {domain:config.shop_domain, token:await resolveSecret(config.access_token_ref)};
+  } catch {
+    throw new Error("Shopify authorization is incomplete. Reconnect the store to load discounts.");
+  }
+}
+
+export async function previewShopifyCodeDiscounts(customerId: number) {
+  const {domain,token} = await readAuthorizedStore(customerId);
+  return (await fetchAllShopifyCodeDiscountSnapshots(domain,token)).snapshots;
+}
+
+export async function importSelectedShopifyCodeDiscounts(customerId: number,nodeIds: string[]):
+  Promise<{campaign:FcCouponCampaign; snapshot:ShopifyCampaignSnapshot}[]> {
+  const {domain,token} = await readAuthorizedStore(customerId);
+  const snapshots = await fetchShopifyCodeDiscountSnapshotsByNodeIds(domain,token,nodeIds);
+  if (snapshots.size !== nodeIds.length) throw new Error("One or more discounts are unavailable in your connected store.");
+  const imported: {campaign:FcCouponCampaign; snapshot:ShopifyCampaignSnapshot}[] = [];
+  for (const [nodeId,snapshot] of snapshots) {
+    let campaign = await campaignRepo.findCampaignByShopifyNodeId(customerId,nodeId);
+    if (!campaign) {
+      try {
+        campaign = await campaignRepo.insertCampaignFromShopifySnapshot(
+          customerId, await resolveImportCampaignKey(customerId,nodeId), snapshot,
+        );
+      } catch (error) {
+        if (!error || typeof error !== "object" || !("code" in error) || error.code !== "23505") throw error;
+        campaign = await campaignRepo.findCampaignByShopifyNodeId(customerId,nodeId);
+        if (!campaign) throw error;
+      }
+    }
+    imported.push({campaign,snapshot});
+  }
+  return imported;
 }

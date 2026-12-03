@@ -26,21 +26,21 @@
 ### 品牌后台首页与 Orders
 
 - [ ] **Dashboard / Setup Status。** 新品牌的实卡能解析到正确渠道并打开可用功能。品牌只读检查订单、已登记卡、目录、活动及连接，分别取 `order`、`hommio_box`、`hommio_card`、`hommio_product`、`hommio_campaign` 与实际连接配置。验证未连接、空目录、读取失败和真实可用四种状态，检查刷新及页面访问未新增业务行。
-- [ ] **Orders → Order list / details。** 消费者入口要能把登记磁贴归到正确渠道。品牌在 `/orders-delivery` 查看真实购买数量、签样与交付；正式读 `order.quantity`、`order_item`、`hommio_order_channel.channel`、`hommio_order_design` 与 `fc_order_fulfillment.status`。品牌在此只读，履约维护另有权限。拿订单、箱、卡实际关系核对，另测缺渠道的兼容订单与跨品牌订单。
+- [ ] **Orders → Order list / details。** 消费者入口要能把登记磁贴归到正确渠道。品牌在 `/brand/orders` 查看真实购买数量、签样与交付；正式读 `order.quantity`、`order_item`、`hommio_order_channel.channel`、`hommio_order_design` 与 `fc_order_fulfillment.status`。品牌在此只读，履约维护另有权限。拿订单、箱、卡实际关系核对，另测缺渠道的兼容订单与跨品牌订单。
 
 ### 运营配置
 
-- [ ] **Batches / Show SN。** 手机凭 SN 确定归属与功能；选中一个或多个箱可作为 Campaign 条件。品牌在 `/batches` 看箱号、容量及 SN，履约按权限登记，写 `hommio_box.capacity`、`hommio_card.box_id/magnet_id/sn` 和 `hommio_card_import`。运营圈箱写活动的 `hommio_audience_rule.box_id`。验同箱命中、同渠道其他箱未命中、跨品牌或渠道登记被拒、无 ASIN 的 Amazon 卡可识别。
-- [ ] **Campaigns。** For You 根据当前渠道、有效期和这张卡的事实展示全部命中活动，每条一张图、一个商品或 HTTPS 活动页。品牌在 `/campaigns` 创建并发布，写 `hommio_campaign.channel/starts_at/ends_at/status/priority`、`hommio_audience_rule`、`hommio_content_block.payload`；购物项变化由消费者写 `hommio_list_item` 并维护 `hommio_dimension_value`。核对条件圈选、整个渠道、首页独立选品、跳转、边界和读回。（QA 824 已验 DTC coffee 条件发布、已购及移除后变化；全渠道配置入口、跨品牌/渠道真卡与 1 秒仍待验。）
+- [ ] **Batches / Show SN。** 手机凭 SN 确定归属与功能；选中一个或多个箱可作为 Campaign 条件。品牌在 `/brand/magnets/batches` 看箱号、容量及 SN，履约按权限登记，写 `hommio_box.capacity`、`hommio_card.box_id/magnet_id/sn` 和 `hommio_card_import`。运营圈箱写活动的 `hommio_audience_rule.box_id`。验同箱命中、同渠道其他箱未命中、跨品牌或渠道登记被拒、无 ASIN 的 Amazon 卡可识别。
+- [ ] **Campaigns。** For You 根据当前渠道、有效期和这张卡的事实展示全部命中活动，每条一张图、一个商品或 HTTPS 活动页。品牌在 `/brand/magnets/campaigns` 创建并发布，写 `hommio_campaign.channel/starts_at/ends_at/status/priority`、`hommio_audience_rule`、`hommio_content_block.payload`；购物项变化由消费者写 `hommio_list_item` 并维护 `hommio_dimension_value`。核对条件圈选、整个渠道、首页独立选品、跳转、边界和读回。（QA 824 已验 DTC coffee 条件发布、已购及移除后变化；全渠道配置入口、跨品牌/渠道真卡与 1 秒仍待验。）
 - [ ] **Preview & publish / Consumer preview。** 品牌指定 SN 后，应预览到该卡按同一规则会显示的活动、商品和导航。查看读取与正式卡相同的活动、规则、内容块、商品和渠道默认配置；确认发布才写活动事务。验预览前后 `hommio_event`、领券分配和购物清单均无新增；对照实卡截图和目标链接，并验证未授权 SN。（现有正式页能复核已存配置，按 SN 的预览和草稿隔离待验。）
 
 ### Resources
 
 - [ ] **Products。** 手机显示同品牌同渠道的实际商品、图片、价格和可用购买去向。品牌同步目录写 `hommio_product.external_id/title/image_url/price` 等；保存首页选品与顺序写 `hommio_product_list`、`hommio_product_list_item.product_id/position`；默认图与公开 Shopify 店铺设置写 `hommio_channel_content` 及渠道默认内容。验授权同步、重试无重复、撤架、人工排序保留、另一渠道不串商品。（QA 卡已读到独立商品列表；真实同步、失败保留和 Amazon 目录未验。）
-- [ ] **Quikr。** 持卡人看到当前渠道的快捷入口，搜索结果可确认再跳；Amazon 无券入口。品牌在 `/quikr` 保存 `hommio_quikr_link.shortcut/purpose/title/url`，索引读取或更新 `hommio_quikr_document.entries`。实际搜索与跳出分别核对 `hommio_event.name/properties`。验改链接后同卡读回、无目标状态、品牌预览与实卡一致。
-- [ ] **Survey。** 符合受众的手机可答有效问卷，重复提交按规则处理。品牌在 `/survey-campaigns` 保存 `hommio_survey`、`hommio_survey_question`、`hommio_audience_rule`；消费者回答写 `hommio_survey_response.submission_id/question_id/sn/answer`，Results 回读原题和原答。先验已答原卷保护、复制和并发，再验正式消费者入口及 DTC 奖励。（已在隔离库复现旧编辑会删除答案。）
+- [ ] **Quikr。** 持卡人看到当前渠道的快捷入口，搜索结果可确认再跳；Amazon 无券入口。品牌在 `/brand/resources/quikr` 保存 `hommio_quikr_link.shortcut/purpose/title/url`，索引读取或更新 `hommio_quikr_document.entries`。实际搜索与跳出分别核对 `hommio_event.name/properties`。验改链接后同卡读回、无目标状态、品牌预览与实卡一致。
+- [ ] **Survey。** 符合受众的手机可答有效问卷，重复提交按规则处理。品牌在 `/brand/resources/surveys` 保存 `hommio_survey`、`hommio_survey_question`、`hommio_audience_rule`；消费者回答写 `hommio_survey_response.submission_id/question_id/sn/answer`，Results 回读原题和原答。先验已答原卷保护、复制和并发，再验正式消费者入口及 DTC 奖励。（已在隔离库复现旧编辑会删除答案。）
 - [ ] **Community。** 手机读取本渠道帖子并可按卡收藏；Amazon 只展示本品牌 Amazon 商品的合规好评。品牌开关及来源写 `hommio_community_setting.enabled/sync_enabled/mode/sources/tags`；授权内容写 `hommio_community_post.product_id` 等；收藏写 `hommio_community_save.sn/post_id`。验关闭同步后的页面结果、不同手机读同卡收藏、其他卡无收藏、关联错商品时不展示。
-- [ ] **Points（DTC）。** 手机完成合格动作后能看到账本余额变化。品牌在 `/points` 保存 `hommio_brand_action` 的开关、分值与上限，适用档位读 `hommio_action_tier_reward`；实际结算写 `hommio_point_ledger` 或有合同的外部动作报告。以同一个操作 ID 对回事件、积分和券包，验重试、封顶、Amazon 无积分入口。
+- [ ] **Points（DTC）。** 手机完成合格动作后能看到账本余额变化。品牌在 `/brand/resources/points` 保存 `hommio_brand_action` 的开关、分值与上限，适用档位读 `hommio_action_tier_reward`；实际结算写 `hommio_point_ledger` 或有合同的外部动作报告。以同一个操作 ID 对回事件、积分和券包，验重试、封顶、Amazon 无积分入口。
 - [ ] **Coupons / Segment coupons。** DTC 访客同卡查看券和门槛；符合条件时领取，另一张卡不能继承。同渠道维护 `hommio_coupon`、`hommio_coupon_unlock.points` 与钱包设置；真实码和状态读写 `fc_coupon_campaign/code/assignment/redemption` 四张表。逐项验库存、门槛、幂等领取和真实核销。个人分群另验证 Klaviyo 和本机授权。Amazon 后台若保留旧运营入口，仍需验正式 Amazon 卡四项导航及券深链回退。
 - [ ] **Membership（DTC）。** 访客能使用卡记录，可选 Shopify 登录只给本手机、本卡增加本人身份。品牌在 Integrations 配店铺及顾客客户端，读写 `customer_shopify_config`，登录写 `hommio_device_oauth/session`；Toki 状态另读 `hommio_integration`。双手机验同卡记录共享、身份隔离、取消、退出和换卡。会员等级与挂载等外部合同确认后再验。
 - [ ] **Shopping list。** 手机可读写本卡真实清单；菜谱可共用，商品搭配按品牌和渠道。品牌菜单写 `hommio_recipe`、`hommio_recipe_ingredient`、`hommio_recipe_channel` 和 `hommio_recipe_product_pairing`。搭配引用同品牌同渠道的真实目录商品。消费者添加、勾选和移除写 `hommio_list_item`、`hommio_list_operation` 并更新当前食材维度。验双手机、修订冲突、同名商品、跨渠道隔离及从清单返回 For You。（已在隔离 PostgreSQL 用正式页面验证发布、别名匹配、按钮和回写；共享库迁移及真实 QA 824 菜谱待验。）
@@ -277,6 +277,22 @@
 - **Analytics。** 登录品牌使用原 V1.1 菜单和 Metric library。服务器按当前品牌、渠道和本月从 `hommio_event(customer_id,channel,name,sn,occurred_at,properties.sample)` 去重统计活跃卡；收入只读 `hommio_attribution_report(period_start,period_end,currency,attributed_revenue,attributed_orders,sample)`。领券后跳转仍按既有估算定义。指标布局仍由现有浏览器偏好保存。
 - **真实对账。** MOSH QA 824 DTC 在 178 条开卡行里排除 2 条样例，其余 176 次开卡归到同一张卡，页面结果 1；Amazon 的一条样例不计入。两渠道均没有正式归因报告。桌面 Chrome DTC 首个真实字段直达／侧栏 748／430 ms；Amazon 旧深链无活动状态 432 ms。其余指标继续核对问卷、积分、采集、Quikr 搜索等正式来源，实际 Shopify／Amazon 归因需有非空已授权报告复验。
 
+### 2026-12-03 · Survey 正式读取验收
+
+- **Resources → Survey。** 查询按登录品牌和当前渠道读取 `hommio_survey(customer_id,channel,title,starts_at,ends_at,repeat_days,points,max_points)`、`hommio_survey_question(position,prompt,required,options)` 以及 `hommio_audience_rule(owner_type,owner_id,kind,box_id,dimension_key,value)`。正式结果从 `hommio_survey_response(survey_id,sn,submission_id,created_at,question_id,answer)` 分页取数，只统计本期每卡的最后一份正式提交。
+- QA 824 DTC 后台读到 1 份正式库内问卷，Amazon 为 0。隔离测试的同品牌 DTC 卡重复作答只贡献 1 张，早于排期的卡和历史样例答卷没有进入结果；其它品牌记录与另一渠道隔离。Chrome 验证品牌操作预览未写答卷。共享 QA 冷开 DTC 标题 1202 ms、Amazon 空态 476 ms。隔离数据的首条标题直达／切换 407／62 ms，首题 97／79 ms，结果人数 114／43 ms。
+- **未接写入。** 新版原型的草稿、复制、暂停和恢复须有独立于排期的可持久化状态，实卡列表和交卷都要重验。现有写入只能表示题目、受众与有效期，直接复用无法保证草稿／暂停不开放。历史答卷事务保持之前的隔离验收，待共享库迁移及实卡写回复验。
+
+### 2026-12-03 · Survey 发布生命周期验收
+
+- 按原 New survey 向导保存草稿，刷新读回，从 Status 发布、暂停和恢复，用 More 复制独立草稿。数据库合成数据另验未来排期、撤回、重复新建抵抗、旧修订、已答暂停卷编辑拒绝、品牌渠道隔离。状态写入 `hommio_survey.lifecycle_state/revision/updated_at`，继续复用题目、受众和正式答卷表。
+- 共享 QA 824 的隔离 DTC 箱复核只包含 `MOSH-QA-2125139D866E6555`。QA 原卷 `217d9417-abae-4fa7-bc68-96825711e47c` 发布后消费者直达 Earn points 726 ms；暂停时已打开的手机表单交卷 409，恢复后原表单交卷 200。品牌结果显示 1，数据库对应 1 份答卷、1 条答案、1 条完成事件；本测零分。验收后原卷暂停，副本 `68e9ba77-1e22-48ad-86f1-cf9f33ea73c5` 保持草稿、零答卷。共享库已安装 Survey 生命周期迁移；前后端代码仅在本机服务运行。
+
+### 2026-12-03 · Points 现有券门槛验收
+
+- 保留 DTC Points 原三块布局和 Edit → Apply → Save Changes → Publish changes。页面从 `hommio_action_def`、`hommio_brand_action`、`hommio_integration` 和同品牌 DTC 券配置读取。既存已启用 Shopify 券的可写 `hommio_coupon_unlock(coupon_id,condition_key=points,audience=everyone,points,writable)` 门槛，经数据库事务保存，不改券启用、库存或其他规则。
+- 隔离 Chrome 保存 50→55 刷新读回，同券专用受众门槛 32 保留，另验跨品牌和历史样例拒绝、冲突整批回滚。QA 824 实际首个 25 分门槛直达／侧栏 784／429 ms。共享库 Points 写入和实卡解锁仍待验证。积分来源切换、按日次数、按行为计算和规则启停仍需正式数据及消费者逻辑；新版保留入口并避免假成功。
+
 ### 2026-12-03 · Campaigns 与按 SN 预览
 
 - 运营配置 → Campaigns 保留新版列表、状态操作、四步向导与独立预览入口。实际读写 `hommio_campaign`、`hommio_audience_rule`、`hommio_content_block` 和 `hommio_campaign_banner_asset`。圈选读取当前渠道已登记的箱、卡与真实维度；范围为空须由运营明确选择整个渠道。
@@ -284,3 +300,46 @@
 - 共享库已补 Campaign 交付依赖、生命周期和匹配索引。隔离 PostgreSQL 已验证重复创建、草稿与已发布互不覆盖、全渠道与箱选、事实退出、两个 Banner、商品与活动地址、暂停/恢复/结束、跨品牌/渠道及旧修订写保护。
 - Chrome 390×844 使用 QA 824 的 DTC 实卡 `MOSH-QA-2125139D866E6555`。两条测试活动分别写一个活动页和一个目录商品。两条各有一个 Banner，轮播均绘制实际素材，后台同 SN 预览一致。暂停 A 后只退出 A，恢复 A 后重新显示。Amazon QA 实卡 `MOSH-AMZ-QA-20261203-01` 无 DTC 图，DTC 预览拒绝 Amazon 卡及未登记 SN。两条测试活动已暂停。
 - 本机浏览器 Brand Hub 活动名称直达／切换 447／86 ms。消费者 For You 首图完成解码和绘制直达／从 Shopping List 切换 3292／1408 ms。QA DTC 的追踪只有系统默认值，现行出站校验未给实卡下发两个 CTA 地址。
+
+### 2026-12-03 · Preview & publish 正式读取
+
+- 本机新版保留两栏及原详情链接。活动取当前品牌渠道实际名称和发布状态；箱子取订单渠道、箱 ID 和已登记 SN 状态。两栏分别显示空记录、读取中和失败。此页只读。批次的登记状态不能作为投放状态。
+- 用 MOSH QA 824 开启活动和箱详情，核对 Amazon 有一只登记箱且无 DTC 对象。首条活动名称直达／侧栏 924／87 ms，箱编号直达／侧栏 924／872 ms。没有写入测试数据。
+
+### 2026-12-03 · Shopping List 三道菜谱和 Amazon Products
+
+- 在 MOSH QA 824 品牌端发布 Raspberry chocolate yogurt bowl、Peanut butter banana toast、Blueberry overnight oats。三条 `hommio_recipe_channel` 都已按 DTC 启用。Amazon 实卡未读到 DTC 菜谱。Chrome 逐项打开封面和做法，验证 Milk 的测试别名出现对应菜谱与 Blueberry Almond Crunch 搭配，勾选后数据库读回已购且搭配退出。清理本轮新增清单项，三道菜谱保留可预览。QA 默认 DTC 追踪未形成购买链接。
+- Amazon Products 读取已落地的真实目录。Chrome 验证搜索、详情与 DTC 商品隔离，移除误用的样例标签。真实商品名直达／侧栏 905／826 ms。市场和 ASIN 未给出时沿页面空值口径。
+
+### 2026-12-03 · Amazon 实卡导航
+
+- `MOSH-AMZ-QA-20261203-01` 用登记 SN 返回的 `channel` 控制四个底栏入口，首页和 Quikr 不显示券，旧券包网址回到当前卡。Chrome 同场验证 DTC 卡仍有 Coupons，Quikr 接口两渠道返回各自的入口。Amazon 首条真实商品直达／切换 3588／1889 ms，均未过 1 秒。受影响前后端修改仅本机。
+
+### 2026-12-03 · Coupons 与登录品牌名
+
+- 品牌顶栏读取同源只读会话接口，显示 `customer.nickname` 或登录邮箱。QA 824 显示真实昵称，访客显示 Brand Hub。Coupons 只读当前品牌渠道实际目录，忽略历史样例。DTC 的三张 QA 券有两条可用唯一兑换码，Amazon 不读取 DTC 记录。
+- 通过新版详情保存 `hommio_coupon.claim_limit` 再刷新读回。停用一张 QA 券后实卡 `/records` 移除该优惠，码池数量一致。验收后恢复 `enabled` 和 `claim_limit`，未领取、撤回或核销任何实际码。
+- Shopify 导入使用授权店铺的真实折扣。QA 测试店的管理凭据无法解析，页面提示重新授权。本次未完成真实折扣导入、增加码及核销。Excel 需确定是把已有有效码绑定到折扣，还是在店铺创建新折扣。此项当时由旧工作区提供。12 月 3 日更新后，Amazon 优惠维护统一从新版 Resources → Coupons 进入。
+- Segment coupons 按当前账号套餐只读实际分群和绑定。QA 的 All shoppers 与已落库三项候选读回；后台切换实测 850 ms。新保存须先保证原子替换，旧实现先删后插。
+
+### 12 月 3 日 · 单一 Brand Hub 界面
+
+| 业务入口 | 新版内的操作 | 验证范围 |
+| --- | --- | --- |
+| 首页、Orders、Batches、Campaign、资源、报表及设置 | 所有菜单共用 V1.1；原 Admin 和 Reorder 收藏进入同渠道新版，旧订单业务单号以同品牌、同渠道解析。 | 8081 登录 MOSH QA 824，Chrome 走查 DTC 22、Amazon 17 个页面与渠道组合，各页加载成功，页面内未发现旧管理页链接。订单 150 的数量为 1,000，跨渠道找不到同一订单。 |
+| Resources → Coupons、Products（Amazon） | 亚马逊卖家优惠导入、ASIN 匹配、促销、补码以及卖家商品新增和 CSV 导入均使用新版表格与弹窗。卖家目录和实卡商品目录各读自己的记录。 | QA 824 的实卡目录有 2 项，首项 Chocolate Sea Salt 直达 455、切换 862 毫秒并可打开详情。独立的卖家账户、卖家商品和优惠均为空，管理入口显示实际配置条件。非空写入和失败反馈通过受控浏览器回归，尚待有卖家资料的授权账号实测。 |
+| Resources → Coupons → Segment coupons（DTC） | 在新版读取当前品牌可用人群及已分配优惠。正式分配维持只读。 | QA 824 实际读到 All shoppers 和 3 张可选券；刷新一致。直达和菜单切换到业务字段分别 604、847 毫秒。 |
+| Settings → Integrations、Brand identity、Account | 在新版查看当前商户配置、操作授权、核对资料可写范围及退出。OAuth 结果回到对应提供方的 DTC 页面。登录后回到原页和渠道。 | 已确认实际 QA 品牌会话及同页返回，和隔离条件下的配置、权限与回调反馈。第三方真实授权和核销单独验收。 |
+
+设置实测使用 QA 824。桌面／手机各测首次直达和从 Integrations 切换，单位为毫秒。
+
+| 业务字段 | 桌面直达／切换 | 手机直达／切换 |
+| --- | --- | --- |
+| Shopify 已保存的测试店域名（每种屏宽 3 个新会话） | 427–599／477–510 | 420–847／346–483 |
+| Klaviyo 实际连接状态 | 464／328 | 493／415 |
+| Toki 实际连接状态 | 360／414 | 361／812 |
+| Amazon 卖家未配置状态 | 427／346 | 414／465 |
+
+手机 Account 的实际登录邮箱直达 61 毫秒，退出后可从新版登录页回到原设置。Brand identity 按原有写入条件读取本品牌磁贴，QA 824 暂无符合条件的磁贴；桌面／手机直达空状态分别为 1470／881 毫秒。此账号无法验收外观的非空品牌字段或真实保存。
+
+Shopify 首轮直达／切换在桌面为 1268／514 毫秒，手机为 707／409 毫秒。合并身份和域名查询后，桌面直达／切换三次为 599／478、451／510、427／477 毫秒，手机为 847／483、443／428、420／346 毫秒。凭据核验在域名绘制后独立完成。

@@ -311,6 +311,7 @@
       matchCount:liveCampaign.data.counts?.[row.id],updated:campaignTime(row.updatedAt).slice(0,10)};
   }
   const campaigns = () => liveFulfillment ? (liveCampaign.data?.campaigns||[]).map(liveCampaignRow) : H.get('mx.campaigns',seedCampaigns()).map(currentExperience);
+  H.publicationCampaigns = () => ({rows:liveCampaign.data?campaigns():null,status:liveLoading('load'),error:liveCampaign.error});
   function seedNameScope(c) {
     return !liveFulfillment && !c.userNamed && seedCampaigns().some(s=>s.id===c.id && s.name===c.name)
       ? 'This campaign name belongs to a seeded campaign.' : '';
@@ -510,10 +511,19 @@
     updated?.setSelectionRange?.(value.length,value.length);
   }
   H.action('mx-search',el=>{const f=getFilters(el.dataset.kind); f.query=el.value; f.page=0; keepTyping('[data-input="mx-search"]',el.value)});
-  H.page(ordersPath,(path)=>{
+  H.page(ordersPath,(path,query)=>{
     if(!fulfillmentReady)return H.head({crumb:'Orders',title:'Orders',desc:'Track your magnet orders from purchase to delivery.'})+sourceWait();
     const id=path.slice(ordersPath.length+1);
     if (id) return orderDetail(id);
+    const bookmarked = query.get('order');
+    if (bookmarked) {
+      const order = orders.find(row => row.orderNumber === bookmarked) || orders.find(row => row.id === bookmarked);
+      if (!order) return notFound('Order',ordersPath,'View orders');
+      const canonical = ordersPath+'/'+encodeURIComponent(order.id);
+      history.replaceState(history.state,'',H.href(canonical,true));
+      queueMicrotask(H.render);
+      return orderDetail(order.id);
+    }
     const rows=filterRows('orders',orders,o=>[o.id,o.template,(boxesByOrder.get(o.id)||[]).map(box=>box.id).join(' '),stages[currentStage(o)],shippingAddressLine(o.shippingAddress)].join(' ')),f=getFilters('orders');
     return H.head({crumb:'Orders',title:'Orders',desc:'Track your magnet orders from purchase to delivery.'})+
       '<section class="panel">'+filterBar('orders',[...new Set(orders.map(o=>o.status))])+

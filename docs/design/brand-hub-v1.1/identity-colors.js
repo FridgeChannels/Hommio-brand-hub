@@ -46,6 +46,7 @@
     H.onIdentityColorChange?.(key,value);
   }
   H.action('identity-hex-edit',input=>update(input.dataset.colorKey,input.value));
+  H.setIdentityColor=(key,value)=>update(key,value,{setText:true});
   document.addEventListener('focusout',event=>{
     const input=event.target;
     if(!input.matches?.('.identity-hex'))return;

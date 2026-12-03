@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { openRecipes, saveBrandRecipe } from "../brand-console/admin-recipes.js";
 import { getSupabase } from "../clients/supabase.client.js";
-import { listCampaignProducts } from "../repositories/hommio-brand.repo.js";
+import { isUuid, listCampaignProducts } from "../repositories/hommio-brand.repo.js";
 import { recipeLibrary, recipePublication } from "../repositories/hommio-recipes.repo.js";
 import { cardMediaUrl } from "./card-outbound.js";
 import type { Channel } from "../hommio/brand-console.js";
@@ -32,20 +32,60 @@ export async function handleAdminRecipesApi(
   }
 
   try {
-    if (url.searchParams.get("view") === "published" && (req.method === "GET" || req.method === "POST")) {
-      let channel = channelOf(url.searchParams.get("channel"));
-      if (req.method === "POST") {
-        await assertRequestCanWriteConfig(req, res);
-        const body = await readJsonBody<Record<string, unknown>>(req);
-        channel = channelOf(body.channel);
-        const publication = recipePublication(body);
-        if (publication.p_image_url && !cardMediaUrl(publication.p_image_url))
-          throw new Error("Enter an HTTPS cover image URL or a supported /media/ asset");
-        const { error } = await getSupabase().rpc("hommio_save_recipe_publication", {
-          ...publication, p_customer: customerId, p_channel: channel,
-        });
-        if (error?.code === "23503") throw new Error("Choose a product on this brand and channel");
+    if (url.searchParams.get("view") === "published") {
+      const channel = url.searchParams.get("channel") ?? "dtc";
+      if (channel !== "dtc" && channel !== "amazon") {
+        errorJson(res, 400, "Choose a valid sales channel");
+        return true;
+      }
+      res.setHeader("Cache-Control", "private, no-store");
+      if (req.method === "GET") {
+        const [recipes, products] = await Promise.all([
+          recipeLibrary(customerId, channel, true),
+          listCampaignProducts(customerId, channel),
+        ]);
+        json(res, 200, { recipes, products });
+        return true;
+      }
+      if (req.method !== "POST") {
+        errorJson(res, 405, "Method not allowed");
+        return true;
+      }
+      await assertRequestCanWriteConfig(req, res);
+      const body = await readJsonBody<Record<string, unknown>>(req, 128 * 1024);
+      if (!body || typeof body !== "object" || Array.isArray(body) || body.channel !== channel)
+        throw new Error("The recipe must be saved on the channel selected in the editor");
+      const receiptOnly = url.searchParams.get("response") === "receipt";
+      if (body.action === "unpublish") {
+        if (typeof body.id !== "string" || !isUuid(body.id)) throw new Error("Invalid recipe");
+        const { data, error } = await getSupabase().from("hommio_recipe_channel")
+          .update({ enabled: false }).eq("customer_id", customerId)
+          .eq("channel", channel).eq("recipe_id", body.id).select("recipe_id").maybeSingle();
         if (error) throw error;
+        if (!data) {
+          errorJson(res, 404, "Recipe is unavailable on this channel");
+          return true;
+        }
+        json(res, 200, { id: data.recipe_id });
+        return true;
+      }
+      const publication = recipePublication(body);
+      if (publication.p_image_url && !cardMediaUrl(publication.p_image_url))
+        throw new Error("Enter an HTTPS cover image URL or a supported /media/ asset");
+      if (publication.p_ingredients.some(row => row.productId)) {
+        const products = await listCampaignProducts(customerId, channel);
+        const eligible = new Set(products.map(product => product.id));
+        if (publication.p_ingredients.some(row => row.productId && !eligible.has(row.productId)))
+          throw new Error("Choose an available product on this brand and channel");
+      }
+      const { data: id, error } = await getSupabase().rpc("hommio_save_recipe_publication", {
+        ...publication, p_customer: customerId, p_channel: channel,
+      });
+      if (error?.code === "23503") throw new Error("Choose an available product on this brand and channel");
+      if (error) throw error;
+      if (receiptOnly) {
+        json(res, 200, { id });
+        return true;
       }
       const [recipes, products] = await Promise.all([
         recipeLibrary(customerId, channel, true),
@@ -79,6 +119,11 @@ export async function handleAdminRecipesApi(
     errorJson(res, 405, "Method not allowed");
     return true;
   } catch (error) {
+    if (error && typeof error === "object" && "code" in error &&
+        ["PGRST202", "PGRST205", "42883", "42P01"].includes(String(error.code))) {
+      errorJson(res, 503, "Recipe publishing is unavailable on this deployment. Contact your Brand Hub administrator.");
+      return true;
+    }
     errorJson(res, error instanceof AuthError ? error.statusCode : 400, toErrorMessage(error, "Request failed"));
     return true;
   }

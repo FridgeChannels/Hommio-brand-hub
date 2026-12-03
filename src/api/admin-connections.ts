@@ -9,7 +9,7 @@ import { createWorkspace, type Workspace } from "../brand-console/workflows.js";
 import type { Actor } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
-import { getRequestCustomerId } from "./tenant-context.js";
+import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
 import { bindMembershipPremises } from "./membership-premises.js";
 import { saveTokiConnection } from "./brand-store.js";
 
@@ -36,6 +36,7 @@ export async function handleAdminConnectionsApi(
 
   let customerId = 0;
   try {
+    if (req.method === "POST") await assertRequestCanWriteConfig(req, res);
     customerId = await getRequestCustomerId(req, res);
   } catch (error) {
     const status = error instanceof AuthError ? error.statusCode : 401;

@@ -252,4 +252,8 @@ DTC 的 `GET /api/consumer/cards/:sn/earn-surveys` 返回当前卡可答的普�
 
 账号任务按同卡 `GET /me` 的当前设备连接状态决定。已连接则收起；未连接点击打开账号面板，能力可用时由原 `GET /connect` 启动 Shopify，未配置回跳时面板显示状态。访客答卷独立可用。Earn points 不显示记忆游戏，不给账号连接承诺分值。
 
+2026-12-03 Earn points 首屏。直达 `?tab=earn` 优先发起 `GET /earn-surveys`，真实问卷先显示；该读取返回或出错后，再读取券包和当前浏览器的 Shopify 状态。Coupons 页切换按同一卡重新发起读取。Brand Hub 用 `hommio_card_earn_page` 一次请求核对登记渠道并读取问卷，HTTP 合同保持原形状。
+
 新版 Brand Hub Campaigns 按当前登录品牌及渠道写活动。按 SN 预览的当前结果复用已登记卡的 `hommio_home`，并在独立商品区旁展示每个命中活动的一张 Banner。保存草稿暂存变更，暂停或结束后消费者下次打开或返回 For You 即退出该活动，恢复后的有效活动重新进入。草稿预览使用读操作，实卡入口单独打开。
+
+Amazon 登记 SN 的底栏为 For You、Shopping List、Quikr、Community。首页和 Quikr 都省略券包入口，旧 `/coupons` 或 `/me` 链接返回该 SN 的 For You。资格以服务端解析的渠道为准，DTC 仍按原规则显示钱包。

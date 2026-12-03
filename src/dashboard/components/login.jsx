@@ -11,7 +11,16 @@ function isEmailNotConfirmedError(message) {
 
 function LoginPage() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
-  const redirectedFrom = params.get("redirectedFrom") || "/";
+  const rawReturn = params.get("redirectedFrom") || params.get("next") || "/brand/dashboard";
+  const redirectedFrom = useMemo(() => {
+    try {
+      const target = new URL(rawReturn, window.location.origin);
+      if (rawReturn.startsWith("/") && target.origin === window.location.origin && target.pathname !== "/login") {
+        return target.pathname + target.search + target.hash;
+      }
+    } catch { /* Fall back to the brand dashboard for incomplete links. */ }
+    return "/brand/dashboard";
+  }, [rawReturn]);
   const initialError = params.get("error");
 
   useEffect(() => {
@@ -33,7 +42,7 @@ function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(initialError ? decodeURIComponent(initialError) : null);
+  const [error, setError] = useState(initialError);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -50,7 +59,7 @@ function LoginPage() {
         throw new Error(data.error || "Request failed");
       }
 
-      window.location.href = redirectedFrom.startsWith("/") ? redirectedFrom : "/";
+      window.location.href = redirectedFrom;
     } catch (err) {
       setError(err.message);
     } finally {
@@ -59,15 +68,15 @@ function LoginPage() {
   };
 
   return (
-    <div className="auth-page">
+    <main className="auth-page">
       <div className="auth-card">
         <div className="auth-brand">
-          <img className="auth-brand-logo" src="assets/hommio-logo.png" alt="hommio" />
+          <img className="auth-brand-logo" src="/brand-ui-assets/hommio.png" alt="Hommio Brand Hub" />
           <h1>Brand sign in</h1>
-          <p>Sign in to manage your brand console.</p>
+          <p>Sign in to your Brand Hub.</p>
         </div>
 
-        {error && <div className="cfg-alert warn"><span>{error}</span></div>}
+        {error && <div className="cfg-alert warn" role="alert"><span>{error}</span></div>}
 
         <form className="auth-form" onSubmit={handleSubmit}>
           <label className="cfg-field">
@@ -98,7 +107,7 @@ function LoginPage() {
           </button>
         </form>
       </div>
-    </div>
+    </main>
   );
 }
 

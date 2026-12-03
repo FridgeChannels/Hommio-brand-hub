@@ -351,40 +351,89 @@ export async function loadCampaigns(workspace: Workspace, customerId: number, de
   replacePublishedCampaigns(workspace, records);
 }
 
-export async function loadSurveys(workspace: Workspace, customerId: number, scope?: { ids: string[]; sn?: string }): Promise<void> {
+const surveyAnswerFields = "question_id,sn,answer,created_at,submission_id";
+type SurveyAnswerRow = { question_id: string; sn: string; answer: string; created_at: string; submission_id: string | null };
+type SurveyDatabaseRow = {
+  id: string; channel: string; title: string; starts_at: string | null; ends_at: string | null;
+  points: number | null; max_points: number | null; repeat_days: number;
+  lifecycle_state?: "draft" | "scheduled" | "paused" | null; revision?: number; updated_at?: string | null;
+  purpose?: string | null; internal_notes?: string | null;
+  hommio_survey_question: { id: string; prompt: string; required: boolean; position: number; options: string[] | null }[];
+  hommio_survey_response: SurveyAnswerRow[];
+};
+
+async function readChannelSurveyAnswers(customerId: number, channel: Channel) {
+  const answers = getSupabase().from("hommio_survey_response")
+    .select(`survey_id,${surveyAnswerFields},hommio_survey!inner(customer_id,channel)`)
+    .eq("hommio_survey.customer_id", customerId).eq("hommio_survey.channel", channel)
+    .order("created_at").order("id");
+  const pageSize = 500;
+  const first = await answers.range(0, pageSize - 1);
+  fail(first.error);
+  const rows = first.data ?? [];
+  let size = rows.length;
+  while (size === pageSize) {
+    const page = await answers.range(rows.length, rows.length + pageSize - 1);
+    fail(page.error);
+    const next = page.data ?? [];
+    rows.push(...next);
+    size = next.length;
+  }
+  return rows;
+}
+
+export async function loadSurveys(workspace: Workspace, customerId: number, scope?: { ids: string[]; sn?: string } | { channel: Channel }): Promise<void> {
   const supabase = getSupabase();
-  if (scope && !scope.ids.length) {
+  const selection = scope && "ids" in scope ? scope : null;
+  const channel = scope && "channel" in scope ? scope.channel : null;
+  if (selection && !selection.ids.length) {
     replaceStoredSurveys(workspace, []);
     replaceStoredResponses(workspace, []);
     return;
   }
   let surveyQuery = supabase.from("hommio_survey")
-    .select("id, channel, title, starts_at, ends_at, points, max_points, repeat_days, hommio_survey_question(id,prompt,required,position,options), hommio_survey_response(question_id,sn,answer,created_at,submission_id)")
+    .select(`*, hommio_survey_question(id,prompt,required,position,options), hommio_survey_response(${surveyAnswerFields})`)
     .eq("customer_id", customerId);
   let audienceQuery = supabase.from("hommio_audience_rule").select("owner_id, kind, box_id, dimension_key, value")
     .eq("customer_id", customerId).eq("owner_type", "survey");
-  if (scope) {
-    surveyQuery = surveyQuery.in("id", scope.ids);
-    surveyQuery = scope.sn ? surveyQuery.eq("hommio_survey_response.sn", scope.sn) : surveyQuery.limit(0, { referencedTable: "hommio_survey_response" });
-    audienceQuery = audienceQuery.in("owner_id", scope.ids);
+  if (selection) {
+    surveyQuery = surveyQuery.in("id", selection.ids);
+    surveyQuery = selection.sn ? surveyQuery.eq("hommio_survey_response.sn", selection.sn) : surveyQuery.limit(0, { referencedTable: "hommio_survey_response" });
+    audienceQuery = audienceQuery.in("owner_id", selection.ids);
   }
-  const [surveys, audience] = await Promise.all([
-    surveyQuery, audienceQuery,
+  if (channel) {
+    surveyQuery = surveyQuery.eq("channel", channel).order("starts_at", { ascending: false, nullsFirst: false }).order("id")
+      .limit(0, { referencedTable: "hommio_survey_response" });
+  }
+  const [surveys, audience, liveAnswers] = await Promise.all([
+    surveyQuery.returns<SurveyDatabaseRow[]>(), audienceQuery, channel ? readChannelSurveyAnswers(customerId, channel) : null,
   ]);
   fail(surveys.error);
   fail(audience.error);
   const data = surveys.data ?? [];
-  replaceStoredSurveys(workspace, (data ?? []).flatMap((row) => {
-    if ((row.channel !== "dtc" && row.channel !== "amazon") || !row.starts_at || !row.ends_at) return [];
+  const responses = liveAnswers ?? data.flatMap(survey => survey.hommio_survey_response.map(answer => ({ ...answer, survey_id: survey.id })));
+  const samples = new Set<string>();
+  const answered = new Set<string>();
+  if (channel) for (const answer of responses) {
+    (answer.sn.startsWith("sample-") ? samples : answered).add(answer.survey_id);
+  }
+  replaceStoredSurveys(workspace, data.flatMap((row) => {
+    if (row.channel !== "dtc" && row.channel !== "amazon") return [];
+    if (!channel && (!row.starts_at || !row.ends_at)) return [];
+    if (channel && row.title === "Sample survey" && !row.starts_at && !row.ends_at && samples.has(row.id) && !answered.has(row.id)) return [];
     return [{
       id: String(row.id),
       channel: row.channel as Channel,
       title: String(row.title),
-      startsAt: String(row.starts_at),
-      endsAt: String(row.ends_at),
+      startsAt: row.starts_at ?? "",
+      endsAt: row.ends_at ?? "",
       points: typeof row.points === "number" ? row.points : null,
       maxPoints: typeof row.max_points === "number" ? row.max_points : null,
       repeatDays: typeof row.repeat_days === "number" ? row.repeat_days : 0,
+      ...("lifecycle_state" in row && {
+        lifecycleState: row.lifecycle_state ?? undefined, revision: row.revision,
+        updatedAt: row.updated_at ?? undefined, purpose: row.purpose ?? undefined, notes: row.internal_notes ?? undefined,
+      }),
       audience: (audience.data ?? []).flatMap((rule) => audienceFrom(rule, String(row.id))),
       questions: row.hommio_survey_question
         .sort((a, b) => Number(a.position) - Number(b.position))
@@ -397,9 +446,9 @@ export async function loadSurveys(workspace: Workspace, customerId: number, scop
     }];
   }));
   const grouped = new Map<string, { surveyId: string; sn: string; submittedAt: string; answers: { questionId: string; option: string }[] }>();
-  const responses = data.flatMap(survey => survey.hommio_survey_response.map(answer => ({ ...answer, survey_id: survey.id })));
   for (const row of responses) {
-    const key = String(row.submission_id ?? `${row.survey_id}:${row.sn}:${row.created_at}`);
+    if (channel && row.sn.startsWith("sample-")) continue;
+    const key = `${row.survey_id}:${row.sn}:${row.submission_id ?? row.created_at}`;
     const current = grouped.get(key) ?? {
       surveyId: String(row.survey_id),
       sn: String(row.sn),

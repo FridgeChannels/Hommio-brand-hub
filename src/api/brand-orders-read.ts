@@ -5,11 +5,12 @@ import type { CustomerRecord } from "../lib/auth/types.js";
 import type { OrderRecord } from "../brand-console/workflows.js";
 import { getRequestCustomerId } from "./tenant-context.js";
 
-const ORDER_SELECT = "id, quantity, amount, shipping_address, hommio_order_channel(channel), order_item(id,item_name,item_type), fc_order_fulfillment(status), hommio_order_design(side,image_url)";
+const ORDER_SELECT = "id, order_no, quantity, amount, shipping_address, hommio_order_channel(channel), order_item(id,item_name,item_type), fc_order_fulfillment(status), hommio_order_design(side,image_url)";
 const LOCKED = new Set(["design_approved", "production", "quality_check", "ready_to_ship", "shipped", "delivered", "completed"]);
 
 type JoinedOrder = {
   id: number;
+  order_no: string | null;
   quantity: number;
   amount: number | string | null;
   shipping_address: string | null;
@@ -24,6 +25,7 @@ function orderRecord(row: JoinedOrder): OrderRecord {
   const approved = LOCKED.has(stage);
   return {
     id: String(row.id),
+    orderNumber: row.order_no,
     quantity: Number(row.quantity) || 0,
     amount: String(row.amount ?? ""),
     address: row.shipping_address ?? "",

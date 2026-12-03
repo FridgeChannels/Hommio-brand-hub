@@ -12,7 +12,7 @@ const app = readFileSync("src/reorder-dashboard/components/app.jsx", "utf8");
 const css = readFileSync("src/reorder-dashboard/assets/reorder.css", "utf8");
 const indexRoutes = readFileSync("src/index.ts", "utf8");
 const dashboardStatic = readFileSync("src/api/serve-static.ts", "utf8");
-const reorderStatic = readFileSync("src/api/serve-reorder-static.ts", "utf8");
+
 const tapStatic = readFileSync("src/api/serve-fc-static.ts", "utf8");
 
 function coverage(sourceKind: CoverageManifest["sourceKind"], overrides: Partial<CoverageManifest> = {}): CoverageManifest {
@@ -125,16 +125,13 @@ describe("Reorder v1.8 regression path", () => {
 });
 
 describe("Reorder isolation and accessibility contracts", () => {
-  it("keeps the existing Dashboard and legacy tap hosts separate from Reorder", () => {
-    expect(dashboardStatic).toContain('pathname === "/"');
-    expect(dashboardStatic).toContain("src/dashboard");
-    expect(reorderStatic).toContain('pathname !== "/reorder"');
-    expect(reorderStatic).toContain("src/reorder-dashboard");
+  it("keeps consumer taps and Reorder APIs independent of the current brand workspace", () => {
+    expect(dashboardStatic).toContain("brandWorkspaceDestination");
     expect(tapStatic).toContain("tapSnMatch");
     expect(tapStatic).toContain('pathname !== "/tap"');
-    expect(indexRoutes).toContain("serveStatic");
-    expect(indexRoutes).toContain("serveReorderStatic");
     expect(indexRoutes).toContain("serveFcStatic");
+    expect(indexRoutes).toContain('pathname === "/api/reorder/discounts"');
+    expect(indexRoutes).not.toContain("serveReorderStatic");
   });
 
   it("keeps a compact accessible Brand Console shell", () => {

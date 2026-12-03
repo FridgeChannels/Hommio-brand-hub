@@ -59,8 +59,22 @@ import {
   assertRequestCanWriteConfig,
   getRequestConfigCustomerId,
   getRequestCustomerId,
+  requireCurrentCustomer,
 } from "./tenant-context.js";
 import { errorJson, json, readJsonBody } from "./http.js";
+
+function isBrandHubResource(req: IncomingMessage): boolean {
+  return new URL(req.url || "/", "http://localhost").searchParams.get("view") === "brand-hub";
+}
+
+async function reorderResourceScope(req: IncomingMessage, res: ServerResponse) {
+  if (!isBrandHubResource(req)) {
+    return { customerId: await getRequestConfigCustomerId(req, res) };
+  }
+  res.setHeader("Cache-Control", "private, no-store");
+  const { customer } = await requireCurrentCustomer(req, res);
+  return { customerId: Number(customer.id), canWrite: Number(customer.status) === 1 };
+}
 
 function handleError(res: ServerResponse, error: unknown, fallback: string): void {
   if (error instanceof AuthError) {
@@ -289,8 +303,8 @@ export async function handleGetReorderAmazonSetup(
   res: ServerResponse,
 ): Promise<void> {
   try {
-    const customerId = await getRequestConfigCustomerId(req, res);
-    json(res, 200, await getReorderAmazonSetup(customerId));
+    const { customerId, canWrite } = await reorderResourceScope(req, res);
+    json(res, 200, { ...await getReorderAmazonSetup(customerId), canWrite });
   } catch (error) {
     handleError(res, error, "Failed to load Amazon setup");
   }
@@ -315,8 +329,8 @@ export async function handleListReorderProducts(
   res: ServerResponse,
 ): Promise<void> {
   try {
-    const customerId = await getRequestConfigCustomerId(req, res);
-    json(res, 200, { products: await listReorderProducts(customerId) });
+    const { customerId, canWrite } = await reorderResourceScope(req, res);
+    json(res, 200, { products: await listReorderProducts(customerId), canWrite });
   } catch (error) {
     handleError(res, error, "Failed to load Amazon Catalog Items");
   }
@@ -330,7 +344,7 @@ export async function handleCreateReorderProduct(
     const input = await readJsonBody<CreateReorderProductInput>(req);
     await assertRequestCanWriteConfig(req, res);
     const customerId = await getRequestCustomerId(req, res);
-    json(res, 201, await createReorderProduct(customerId, input));
+    json(res, 201, await createReorderProduct(customerId, input, { brandHub: isBrandHubResource(req) }));
   } catch (error) {
     handleError(res, error, "Failed to create Amazon Catalog Item");
   }
@@ -344,7 +358,7 @@ export async function handleImportReorderProducts(
     const input = await readJsonBody<{ csv?: unknown }>(req);
     await assertRequestCanWriteConfig(req, res);
     const customerId = await getRequestCustomerId(req, res);
-    json(res, 200, await importReorderProducts(customerId, input.csv));
+    json(res, 200, await importReorderProducts(customerId, input.csv, { brandHub: isBrandHubResource(req) }));
   } catch (error) {
     handleError(res, error, "Failed to import Amazon Catalog Items");
   }
@@ -360,7 +374,7 @@ export async function handleGetReorderProduct(
     if (!/^[0-9a-f-]{36}$/i.test(id)) {
       throw new ReorderValidationError("Invalid Amazon Catalog Item ID");
     }
-    const customerId = await getRequestConfigCustomerId(req, res);
+    const { customerId } = await reorderResourceScope(req, res);
     const product = await getReorderProduct(customerId, id);
     if (!product) {
       errorJson(res, 404, "Amazon Catalog Item not found");
@@ -599,8 +613,8 @@ export async function handleListReorderProductBatches(
 
 export async function handleListReorderDiscounts(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
-    const customerId = await getRequestConfigCustomerId(req, res);
-    json(res, 200, { discounts: await listReorderDiscounts(customerId) });
+    const { customerId, canWrite } = await reorderResourceScope(req, res);
+    json(res, 200, { discounts: await listReorderDiscounts(customerId), canWrite });
   } catch (error) {
     handleError(res, error, "Failed to load Discounts");
   }
@@ -612,7 +626,7 @@ export async function handleGetReorderDiscount(
   rawDiscountId: string,
 ): Promise<void> {
   try {
-    const customerId = await getRequestConfigCustomerId(req, res);
+    const { customerId } = await reorderResourceScope(req, res);
     const discount = await getReorderDiscount(customerId, decodeUuid(rawDiscountId, "Discount ID"));
     if (!discount) return errorJson(res, 404, "Discount not found");
     json(res, 200, discount);
@@ -624,7 +638,8 @@ export async function handleGetReorderDiscount(
 export async function handlePreviewReorderCoupons(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
     const input = await readDiscountFileBody<{ sellingAccountId?: unknown; fileName?: unknown; fileBase64?: unknown }>(req);
-    const customerId = await getRequestConfigCustomerId(req, res);
+    const { customerId, canWrite } = await reorderResourceScope(req, res);
+    if (canWrite === false) await assertRequestCanWriteConfig(req, res);
     json(res, 200, await previewAmazonCouponImport(customerId, input));
   } catch (error) {
     handleError(res, error, "Failed to preview Amazon Coupons");

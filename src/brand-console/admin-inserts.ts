@@ -15,6 +15,7 @@ export function openOrder(workspace: Workspace, orderId: string) {
 function orderCard(detail: ReturnType<typeof orderDetail>) {
   return {
     id: detail.id,
+    orderNumber: detail.orderNumber,
     channel: detail.channel,
     quantity: detail.quantity,
     amount: detail.amount,

@@ -85,6 +85,27 @@ export async function handleConsumerCards(
       errorJson(res, 405, "Method not allowed.");
       return true;
     }
+    if (action === "earn-surveys") {
+      const page = await getSupabase().rpc("hommio_card_earn_page", {p_sn: sn});
+      if (!page.error) {
+        if (page.data === null) errorJson(res, 404, "Earning tasks are unavailable on this card.");
+        else json(res, 200, page.data);
+        return true;
+      }
+      if (page.error.code !== "PGRST202" && page.error.code !== "42883") throw page.error;
+      // Older schemas can serve the same contract during a staggered rollout.
+      const [card, result] = await Promise.all([
+        cardContext(sn),
+        getSupabase().rpc("hommio_earn_surveys", {p_sn: sn}),
+      ]);
+      if (card?.channel !== "dtc") {
+        errorJson(res, 404, "Earning tasks are unavailable on this card.");
+        return true;
+      }
+      if (result.error) throw result.error;
+      json(res, 200, {surveys: result.data ?? []});
+      return true;
+    }
     const card = await cardContext(sn);
     if (!card) {
       errorJson(res, 404, "This card has not been registered.");
@@ -138,9 +159,10 @@ export async function handleConsumerCards(
       const result = await getRegisteredQuikrShortcuts(sn);
       if (result) {
         const resolveOutbound = await cardOutbound(card);
-        json(res, 200, { shortcuts: result.shortcuts.map((shortcut) => ({
-          ...shortcut, url: resolveOutbound(shortcut.url),
-        })) });
+        const shortcuts = result.shortcuts
+          .filter(shortcut => card.channel === "dtc" || shortcut.id !== "coupons")
+          .map(shortcut => ({ ...shortcut, url: resolveOutbound(shortcut.url) }));
+        json(res, 200, { shortcuts });
       } else errorJson(res, 404, "This card has not been registered.");
       return true;
     }
@@ -159,14 +181,8 @@ export async function handleConsumerCards(
         errorJson(res, 404, "Earning tasks are unavailable on this card.");
         return true;
       }
-      const surveyId = match![4];
+      const surveyId = match![4]!;
       const db = getSupabase();
-      if (!surveyId) {
-        const {data, error} = await db.rpc("hommio_earn_surveys", {p_sn: sn});
-        if (error) throw error;
-        json(res, 200, {surveys: data ?? []});
-        return true;
-      }
       const value = await body(req);
       if (!uuid.test(surveyId) || typeof value.operationId !== "string" ||
           !uuid.test(value.operationId) || !Array.isArray(value.answers)) {

@@ -1,11 +1,13 @@
 import { bindMembershipPremises } from "./membership-premises.js";
 import { loadDimensionLibrary } from "./dimension-library.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { getSupabase } from "../clients/supabase.client.js";
 import {
   saveSurvey,
   setSurveyCompletionReward,
   submitSurveyCard,
   surveyAdminView,
+  surveyPeriodResults,
 } from "../brand-console/admin-surveys.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
@@ -28,7 +30,10 @@ export async function handleAdminSurveysApi(
 ): Promise<boolean> {
   if (!pathname.startsWith("/api/admin/surveys")) return false;
 
-  const savingConfig = req.method === "POST" && pathname === "/api/admin/surveys";
+  const view = pathname === "/api/admin/surveys" ? url.searchParams.get("view") : null;
+  const live = view === "live" || view === "options";
+  const savingConfig = req.method === "POST" && pathname === "/api/admin/surveys" && view !== "options";
+  if (live) res.setHeader("Cache-Control", "private, no-store");
   let customerId = 0;
   try {
     customerId = await getRequestCustomerId(req, res);
@@ -40,6 +45,41 @@ export async function handleAdminSurveysApi(
   }
 
   try {
+    if (live) {
+      if (req.method !== "GET" && !(view === "live" && req.method === "POST")) {
+        errorJson(res, 405, "Method not allowed");
+        return true;
+      }
+      const channel = channelOf(url.searchParams.get("channel"));
+      if (view === "options") {
+        const { data, error } = await getSupabase().rpc("hommio_survey_target_options", { p_customer: customerId, p_channel: channel });
+        if (error) throw error;
+        json(res, 200, { channel, dimensions: data ?? [] });
+        return true;
+      }
+      if (req.method === "POST") {
+        const body = await readJsonBody<Record<string, unknown>>(req, 256_000);
+        const id = typeof body.id === "string" && isUuid(body.id) ? body.id : null;
+        if (typeof body.action !== "string" || !["save", "copy", "publish", "withdraw", "pause", "resume"].includes(body.action)) {
+          errorJson(res, 400, "Invalid survey action.");
+          return true;
+        }
+        if ((body.id != null && !id) || (id && (!Number.isSafeInteger(body.revision) || Number(body.revision) < 0))) {
+          errorJson(res, 400, "Invalid survey or revision.");
+          return true;
+        }
+        const operation = await getSupabase().rpc("hommio_change_survey", {
+          p_customer: customerId, p_channel: channel, p_action: body.action, p_id: id,
+          p_revision: id ? body.revision : null, p_data: body.data ?? {},
+        });
+        if (operation.error) throw operation.error;
+        json(res, 200, operation.data);
+        return true;
+      }
+      const workspace = await freshWorkspace(customerId, (record, id) => loadSurveys(record, id, { channel }));
+      json(res, 200, { channel, surveys: surveyPeriodResults(workspace, channel) });
+      return true;
+    }
     const workspace = await freshWorkspace(customerId, loadSurveys, loadAudienceBatches, loadDimensionLibrary, bindMembershipPremises);
     if (pathname.endsWith("/submit")) await loadCards(workspace, customerId);
     if (pathname.endsWith("/reward") || pathname.endsWith("/submit")) await loadActions(workspace, customerId);
@@ -101,7 +141,16 @@ export async function handleAdminSurveysApi(
     errorJson(res, 404, "Not found");
     return true;
   } catch (error) {
-    if (error instanceof SurveyHistoryConflict) errorJson(res, 409, error.message);
+    if (live) {
+      const code = error && typeof error === "object" && "code" in error ? error.code : null;
+      if (code === "PGRST202") errorJson(res, 503, "Survey editing is unavailable until the database update is installed.");
+      else if (code === "55000") errorJson(res, 409, toErrorMessage(error, "This survey changed."));
+      else if (code === "P0002") errorJson(res, 404, "Survey was not found in this channel.");
+      else if (code === "22023" || code === "22P02" || code === "23514") {
+        errorJson(res, 400, code === "22023" ? toErrorMessage(error, "Check the survey configuration.") : "Check the survey settings and audience.");
+      } else errorJson(res, 503, "Could not load or save Survey.");
+    }
+    else if (error instanceof SurveyHistoryConflict) errorJson(res, 409, error.message);
     else if (error instanceof SurveySaveUnavailable) errorJson(res, 503, error.message);
     else errorJson(res, 400, toErrorMessage(error, "Request failed"));
     return true;

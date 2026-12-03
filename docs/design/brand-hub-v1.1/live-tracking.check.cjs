@@ -15,6 +15,7 @@ async function run() {
       for (const channel of ['dtc', 'amazon']) {
         const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 } });
         const page = await context.newPage();
+        page.setDefaultTimeout(5000);
         const requests = [];
         let status = 200;
         let value = values[channel];
@@ -47,7 +48,7 @@ async function run() {
           }, { capture: true, once: true }));
           const destinationLink = channel === 'dtc'
             ? page.locator('main').getByRole('link', { name: 'Shopify settings', exact: true })
-            : page.locator('main').getByRole('link', { name: 'Tracking', exact: true });
+            : page.locator('main').getByRole('link', { name: 'Amazon settings', exact: true });
           await destinationLink.click();
           await waitForValue(value);
           const switched = await paintTime() - await page.evaluate(() => performance.getEntriesByName('tracking-navigation')[0].startTime);

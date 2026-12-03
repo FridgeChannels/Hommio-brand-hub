@@ -1,7 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { hasSecret, klaviyoOauthTokenRef } from "../clients/secrets.client.js";
 import { getSupabase } from "../clients/supabase.client.js";
+import type { CustomerShopifyConfig } from "../coupons/coupon.types.js";
 import { AuthError } from "../lib/auth/errors.js";
+import { CUSTOMER_SELECT } from "../lib/auth/getCurrentCustomer.js";
+import type { CustomerRecord } from "../lib/auth/types.js";
 import { getKlaviyoConfigByCustomerId } from "../repositories/customer-klaviyo-config.repo.js";
 import { getShopifyConfigByCustomerId } from "../repositories/customer-shopify-config.repo.js";
 import { listSellingAccounts } from "../repositories/reorder-amazon.repo.js";
@@ -15,11 +18,41 @@ interface ConnectionFact {
   configured?: boolean;
 }
 
-async function shopify(customerId: number): Promise<ConnectionFact> {
-  const config = await getShopifyConfigByCustomerId(customerId);
+type ShopifyProfile = Pick<CustomerShopifyConfig, "shop_domain" | "status" | "access_token_ref">;
+const SHOPIFY_PROFILE_SELECT = "shop_domain,status,access_token_ref";
+
+async function shopifyFact(config: ShopifyProfile | null, verifyToken: boolean): Promise<ConnectionFact> {
   const shop = config?.shop_domain?.trim() ?? "";
-  const connected = config?.status === "active" && shop && config.access_token_ref && await hasSecret(config.access_token_ref);
-  return { status: connected ? "connected" : "disconnected", shop };
+  if (config?.status !== "active" || !shop || !config.access_token_ref) return { status: "disconnected", shop };
+  if (!verifyToken) return { status: "unknown", shop };
+  return { status: await hasSecret(config.access_token_ref) ? "connected" : "disconnected", shop };
+}
+
+async function shopify(customerId: number): Promise<ConnectionFact> {
+  return shopifyFact(await getShopifyConfigByCustomerId(customerId), true);
+}
+
+async function loadShopifyProfile(req: IncomingMessage, res: ServerResponse): Promise<ConnectionFact> {
+  let profile: ShopifyProfile | null | undefined;
+  const customerId = await getRequestCustomerId(req, res, async authUserId => {
+    const { data, error } = await getSupabase().from("customer")
+      .select(`${CUSTOMER_SELECT}, customer_shopify_config(${SHOPIFY_PROFILE_SELECT})`)
+      .eq("auth_user_id", authUserId)
+      .maybeSingle<CustomerRecord & { customer_shopify_config: ShopifyProfile | null }>();
+    if (error) throw error;
+    if (!data) return null;
+    const { customer_shopify_config, ...customer } = data;
+    profile = customer_shopify_config;
+    return customer;
+  });
+  // A session with an already verified brand skips the identity lookup, so read its live settings by ID.
+  if (profile === undefined) {
+    const { data, error } = await getSupabase().from("customer_shopify_config").select(SHOPIFY_PROFILE_SELECT)
+      .eq("customer_id", customerId).maybeSingle<ShopifyProfile>();
+    if (error) throw error;
+    profile = data;
+  }
+  return shopifyFact(profile, false);
 }
 
 async function klaviyo(customerId: number): Promise<ConnectionFact> {
@@ -52,10 +85,16 @@ export async function handleIntegrationStatus(req: IncomingMessage, res: ServerR
   if (req.method !== "GET") return errorJson(res, 405, "Method not allowed");
 
   try {
-    const customerId = await getRequestCustomerId(req, res);
     const channel = url.searchParams.get("channel");
-    if (channel !== "dtc" && channel !== "amazon") return errorJson(res, 400, "Invalid channel");
     const provider = url.searchParams.get("provider");
+    const shopOnly = url.searchParams.get("view") === "shop";
+    if (shopOnly && channel === "dtc" && provider === "shopify") {
+      const profile = await loadShopifyProfile(req, res);
+      return json(res, 200, { channel, providers: { shopify: profile } });
+    }
+    const customerId = await getRequestCustomerId(req, res);
+    if (channel !== "dtc" && channel !== "amazon") return errorJson(res, 400, "Invalid channel");
+    if (shopOnly && provider !== "shopify") return errorJson(res, 400, "Shopify provider required");
     const selected = channelProviders[channel].filter(id => !provider || id === provider);
     if (!selected.length) return errorJson(res, 400, "Provider unavailable in this channel");
 

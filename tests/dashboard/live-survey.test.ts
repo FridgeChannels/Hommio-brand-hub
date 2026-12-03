@@ -1,0 +1,104 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { createClient } from "@supabase/supabase-js";
+import { beforeEach, expect, it, vi } from "vitest";
+import { handleAdminSurveysApi } from "../../src/api/admin-surveys.js";
+
+const mocks = vi.hoisted(() => ({ identify: vi.fn(), db: vi.fn() }));
+vi.mock("../../src/api/tenant-context.js", () => ({
+  getRequestCustomerId: mocks.identify,
+  assertRequestCanWriteConfig: vi.fn(),
+}));
+vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: mocks.db }));
+
+const path = "/api/admin/surveys";
+const item = {
+  id: "734edd8d-5529-4c44-bb8b-12dd464851de", customer_id: 824, channel: "dtc", title: "QA stored survey",
+  starts_at: "2026-12-01T00:00:00Z", ends_at: "2026-12-31T23:59:59Z", points: 12, max_points: 24, repeat_days: 0,
+  hommio_survey_question: [{ id: "q1", prompt: "Which bar?", required: true, position: 0, options: ["Almond", "Berry"] }],
+  hommio_survey_response: [
+    { question_id: "q1", sn: "QA-1", answer: "Almond", created_at: "2026-12-02T01:00:00Z", submission_id: "sub-1" },
+    { question_id: "q1", sn: "QA-1", answer: "Berry", created_at: "2026-12-02T02:00:00Z", submission_id: "sub-2" },
+    { question_id: "q1", sn: "QA-3", answer: "Almond", created_at: "2026-11-29T01:00:00Z", submission_id: "sub-3" },
+    { question_id: "q1", sn: "sample-a", answer: "Almond", created_at: "2026-12-02T01:00:00Z", submission_id: "sub-4" },
+  ],
+};
+const rows = [
+  item,
+  { ...item, id: "different-brand", customer_id: 999, title: "Other brand" },
+  { ...item, id: "amazon", channel: "amazon", title: "Amazon QA form", hommio_survey_response: [] },
+  { ...item, id: "unscheduled", title: "Unscheduled QA form", starts_at: null, ends_at: null, hommio_survey_response: [] },
+  { ...item, id: "historic-sample", title: "Sample survey", starts_at: null, ends_at: null, hommio_survey_response: [item.hommio_survey_response[3]] },
+];
+let hits: { table: string; method: string | undefined }[];
+let extraAnswers: (typeof item.hommio_survey_response)[number][];
+beforeEach(() => {
+  hits = [];
+  extraAnswers = [];
+  mocks.identify.mockReset().mockResolvedValue(824);
+  mocks.db.mockReturnValue(createClient("https://testing.supabase.co", "test", {
+    global: { fetch: async (input, init) => {
+      const url = new URL(String(input));
+      const table = url.pathname.split("/").at(-1) ?? "";
+      hits.push({ table, method: init?.method });
+      const tenant = url.searchParams.get("customer_id");
+      if (table === "hommio_audience_rule" && tenant === "eq.824") return Response.json([
+        { owner_id: item.id, kind: "dimension", dimension_key: "shopping_ingredient", value: "almond" },
+      ]);
+      if (table === "hommio_survey_response") {
+        const all = rows.filter(row => url.searchParams.get("hommio_survey.customer_id") === `eq.${row.customer_id}` &&
+          url.searchParams.get("hommio_survey.channel") === `eq.${row.channel}`).flatMap(row =>
+          [...row.hommio_survey_response, ...(row.id === item.id ? extraAnswers : [])]
+            .map(answer => ({ ...answer, survey_id: row.id })));
+        const start = Number(url.searchParams.get("offset"));
+        return Response.json(all.slice(start, start + Number(url.searchParams.get("limit"))));
+      }
+      if (table !== "hommio_survey") return Response.json({ message: "Unexpected table" }, { status: 404 });
+      return Response.json(rows.filter(row => tenant === `eq.${row.customer_id}` && url.searchParams.get("channel") === `eq.${row.channel}`));
+    } },
+  }));
+});
+
+it("reads answer pages without silently dropping cards above the REST page limit", async () => {
+  extraAnswers = Array.from({ length: 510 }, (_, index) => ({
+    ...item.hommio_survey_response[1], sn: `QA-EXTRA-${index}`, submission_id: `extra-${index}`,
+  }));
+  const result = await request();
+  expect(result.code).toBe(200);
+  expect(result.body).toMatchObject({ surveys: [{ summary: {
+    filled: 511, questions: [{ options: [{ answer: "Almond", count: 0 }, { answer: "Berry", count: 511 }] }],
+  } }, { title: "Unscheduled QA form" }] });
+  expect(hits.filter(hit => hit.table === "hommio_survey_response")).toHaveLength(2);
+});
+
+async function request(channel = "dtc", method = "GET") {
+  let code = 0;
+  let body: unknown;
+  const setHeader = vi.fn();
+  const res = { setHeader, writeHead(status: number) { code = status; }, end(text: string) { body = JSON.parse(text); } } as unknown as ServerResponse;
+  await handleAdminSurveysApi({ method } as IncomingMessage, res, path,
+    new URL(`http://localhost${path}?view=live&channel=${channel}&customer_id=999`));
+  return { code, body, setHeader };
+}
+
+it("reads only this brand/channel's actual surveys and counts the most recent in-period answer per card", async () => {
+  const result = await request();
+  expect(result.code).toBe(200);
+  expect(result.body).toMatchObject({
+    channel: "dtc",
+    surveys: [{
+      title: "QA stored survey", points: 12,
+      audience: [{ kind: "dimension", dimensionKey: "shopping_ingredient", value: "almond" }],
+      summary: { filled: 1, questions: [{ options: [{ answer: "Almond", count: 0 }, { answer: "Berry", count: 1 }] }] },
+    }, { title: "Unscheduled QA form", startsAt: "", endsAt: "" }],
+  });
+  expect(result.setHeader).toHaveBeenCalledWith("Cache-Control", "private, no-store");
+  expect((await request("amazon")).body).toMatchObject({ surveys: [{title:"Amazon QA form"}] });
+  expect(hits.every(hit=>hit.method==="GET")).toBe(true);
+});
+
+it("refuses to create mock records or read data without a brand session", async () => {
+  expect((await request("dtc", "PUT")).code).toBe(405);
+  mocks.identify.mockRejectedValueOnce(new Error("No session"));
+  expect((await request()).code).toBe(401);
+  expect(hits).toEqual([]);
+});

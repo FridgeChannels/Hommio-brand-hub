@@ -35,7 +35,7 @@ assert.match(shopifySettings,/UTM/);
 assert.ok(shopifySettings.includes('utm_source=hommio'),'Shopify settings show the DTC tracking value');
 assert.doesNotMatch(shopifySettings,/View live tracking/,'Shopify settings omits the live tracking action');
 assert.doesNotMatch(view('settings/integrations'),/settings\/tracking/);
-assert.match(view('settings/account'),/Log out/);
+assert.doesNotMatch(view('settings/account'),/Log out|brand-config/);
 for(const [id,required] of [['shopify','Customer Account API'],['klaviyo','OAuth'],['toki','API key']]){
   assert.ok(view('settings/integrations/'+id).includes(required),id);
 }
@@ -124,10 +124,9 @@ async function runBrowser(){
       await amazonCard.getByText(operation==='Connect'?'Connected':'Disconnected',{exact:true}).waitFor();
     }
     await page.getByRole('link',{name:'Amazon settings',exact:true}).click();
-    assert.match(await page.getByRole('link',{name:'Open Amazon setup'}).getAttribute('href'),/reorder\/settings\/amazon/);
+    assert.equal(await page.getByRole('link',{name:'Open Amazon setup'}).count(),0);
     await checkTracking(page,'tag=hommio-20');
-    await page.getByText('Open original workspace',{exact:true}).click();
-    assert.equal(await page.getByRole('link',{name:'Channel tracking',exact:true}).getAttribute('href'),'http://localhost:8080/tracking');
+    assert.equal(await page.getByText('Open original workspace',{exact:true}).count(),0);
     await direct('settings/account?channel=amazon');
     await direct('settings/tracking?channel=amazon&returnTo=%2Fbrand%2Fdashboard');
     await checkTracking(page,'tag=hommio-20');
@@ -146,15 +145,13 @@ async function runBrowser(){
     assert.equal(await page.getByRole('link',{name:'Tracking',exact:true}).count(),0);
     await page.getByRole('link',{name:'Shopify settings',exact:true}).click();
     await checkTracking(page,'utm_source=hommio');
-    const merchantLink=page.getByRole('link',{name:'Manage merchant authorization',exact:true});
-    assert.match(await merchantLink.getAttribute('href'),/brand-config\?section=shopify$/);
+    assert.equal(await page.getByRole('link',{name:'Manage merchant authorization',exact:true}).count(),0);
     await page.getByRole('heading',{name:'Customer Account API',exact:true}).waitFor();
-    const realLink=page.getByRole('link',{name:'Configure consumer sign-in',exact:true});
-    assert.match(await realLink.getAttribute('href'),/brand-config.*shopify/);
+    assert.equal(await page.getByRole('link',{name:'Configure consumer sign-in',exact:true}).count(),0);
     assert.equal(await page.locator('input[type="password"]').count(),0);
     await direct('settings/account');
     assert.match(await page.locator('main').innerText(),/@/);
-    assert.match(await page.getByRole('link',{name:'Log out',exact:true}).getAttribute('href'),/section=account/);
+    assert.equal(await page.getByRole('link',{name:'Log out',exact:true}).count(),0);
     await direct('settings/tracking?channel=dtc&returnTo=%2Fbrand%2Fdashboard');
     await checkTracking(page,'utm_source=hommio');
     assert.match(page.url(),/\/settings\/integrations\/shopify\?/);
@@ -185,7 +182,7 @@ async function runBrowser(){
         const checkTimedTracking=async()=>{
           if(field!=='[data-tracking-value]')return;
           await checkTracking(fresh,amazonTracking?'tag=hommio-20':'utm_source=hommio');
-          if(amazonTracking)assert.equal(await fresh.getByText('Open original workspace',{exact:true}).isVisible(),true);
+          if(amazonTracking)assert.equal(await fresh.getByText('Open original workspace',{exact:true}).count(),0);
         };
         const paint=()=>fresh.locator(field).first().evaluate(el=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
           const rect=el.getBoundingClientRect();

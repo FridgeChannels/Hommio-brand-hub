@@ -32,7 +32,9 @@ beforeEach(() => {
         requests.push({ table, url, method: init?.method });
         if (table === unavailableTable) return Response.json({ message: "Fixture unavailable" }, { status: 400 });
         return Response.json((rows[table] ?? []).filter(row =>
-          url.searchParams.get("customer_id") === "eq." + row.customer_id &&
+          (table === "customer"
+            ? url.searchParams.get("auth_user_id") === "eq." + row.auth_user_id
+            : url.searchParams.get("customer_id") === "eq." + row.customer_id) &&
           (!url.searchParams.has("provider") || url.searchParams.get("provider") === "eq." + row.provider)
         ));
       },
@@ -116,4 +118,32 @@ it("rejects unauthorized reads and mutations before accessing provider records",
   expect((await read()).status).toBe(401);
   expect((await read("channel=dtc", "POST")).status).toBe(405);
   expect(requests).toHaveLength(0);
+});
+
+it("reads the persisted Shopify domain independently of the credential store on the first screen", async () => {
+  rows.customer_shopify_config = [{ customer_id: 824, shop_domain: "current.myshopify.com", access_token_ref: "access-ref", status: "active" }];
+  const result = await read("channel=dtc&provider=shopify&view=shop");
+  expect(result.body).toEqual({ channel: "dtc", providers: { shopify: { status: "unknown", shop: "current.myshopify.com" } } });
+  expect(hasSecret).not.toHaveBeenCalled();
+  expect(requests.map(({ table }) => table)).toEqual(["customer_shopify_config"]);
+});
+
+it("joins the stored Shopify domain to the verified brand identity in the first database request", async () => {
+  const customer = { id: 824, auth_user_id: "verified-824", nickname: "QA 824", email: null, avatar_url: null, status: 1 };
+  rows.customer = [
+    { customer_id: 824, ...customer, customer_shopify_config: { shop_domain: "ours.myshopify.com", access_token_ref: "internal", status: "active" } },
+    { customer_id: 5, id: 5, auth_user_id: "other-auth", customer_shopify_config: { shop_domain: "other.myshopify.com" } },
+  ];
+  authorize.mockImplementationOnce(async (_req, _res, lookup) => {
+    if (!lookup) return customer.id;
+    const result = await lookup(customer.auth_user_id);
+    expect(result?.auth_user_id).toBe(customer.auth_user_id);
+    expect(result).not.toHaveProperty("customer_shopify_config");
+    return result.id;
+  });
+  const result = await read("channel=dtc&provider=shopify&view=shop&auth_user_id=other-auth");
+  expect(result.body).toEqual({ channel: "dtc", providers: { shopify: { status: "unknown", shop: "ours.myshopify.com" } } });
+  expect(hasSecret).not.toHaveBeenCalled();
+  expect(requests.map(({ table }) => table)).toEqual(["customer"]);
+  expect(requests[0].url.searchParams.get("select")).toContain("customer_shopify_config(shop_domain,status,access_token_ref)");
 });

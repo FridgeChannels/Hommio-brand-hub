@@ -76,7 +76,11 @@ test('V1.1 Setup Status reads authenticated facts for the selected channel on en
     unauthorized = true;
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
     await expectStatus('Product Sync', 'Unknown');
-    await page.getByRole('link', { name: 'Sign in', exact: true }).waitFor({ timeout: 3500 });
+    const signIn = page.getByRole('link', { name: 'Sign in', exact: true });
+    await signIn.waitFor({ timeout: 3500 });
+    const signInTarget = new URL(await signIn.getAttribute('href'), origin);
+    assert.equal(signInTarget.pathname, '/login');
+    assert.equal(signInTarget.searchParams.get('redirectedFrom'), '/brand/setup-status?channel=amazon');
     assert.equal(await page.getByText('Published', { exact: true }).count(), 0);
     assert.equal(await page.getByText('Next step', { exact: true }).count(), 0);
   } finally {

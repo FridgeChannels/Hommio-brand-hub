@@ -1,10 +1,11 @@
+import { handleLiveCoupons } from "./admin-coupons-live.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { configureCoupon, couponSourceFor, openCoupons, type CouponSettings } from "../brand-console/admin-coupons.js";
 import { createWorkspace } from "../brand-console/workflows.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
-import { getRequestCustomerId, requireCurrentCustomer } from "./tenant-context.js";
+import { assertRequestCanWriteConfig, getRequestCustomerId, requireCurrentCustomer } from "./tenant-context.js";
 import { readWalletSettings, saveWalletSettings } from "../repositories/wallet-settings.repo.js";
 import { loadTokiStatus } from "./membership-premises.js";
 import { loadCouponCatalog, storeCouponSync, storeCouponUnlock } from "./coupon-catalog.js";
@@ -31,6 +32,11 @@ export async function handleAdminCouponsApi(
   url: URL,
 ): Promise<boolean> {
   if (pathname !== "/api/admin/coupons" && !pathname.startsWith("/api/admin/coupons/")) return false;
+
+  if (url.searchParams.get("view") === "live") {
+    await handleLiveCoupons(req, res, pathname, url);
+    return true;
+  }
 
   if (pathname === "/api/admin/coupons/wallet-settings") {
     res.setHeader("Cache-Control", "private, no-store");
@@ -71,6 +77,7 @@ export async function handleAdminCouponsApi(
       return true;
     }
     if (req.method === "POST" && pathname === "/api/admin/coupons") {
+      await assertRequestCanWriteConfig(req, res);
       const body = await readJsonBody<Record<string, unknown>>(req);
       const channel = channelOf(body.channel ?? url.searchParams.get("channel"));
       if (body.action === "sync") {
@@ -95,7 +102,7 @@ export async function handleAdminCouponsApi(
     errorJson(res, 405, "Method not allowed");
     return true;
   } catch (error) {
-    errorJson(res, 400, toErrorMessage(error, "Request failed"));
+    errorJson(res, error instanceof AuthError ? error.statusCode : 400, toErrorMessage(error, "Request failed"));
     return true;
   }
 }

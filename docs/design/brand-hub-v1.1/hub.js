@@ -56,7 +56,10 @@
   }
   const ctx=readLocation();
   const channelKey=keyPrefix+'sales-channel';
-  function storedChannel(){try{return localStorage.getItem(channelKey);}catch{return null;}}
+  function storedChannel(){
+    try { return localStorage.getItem(channelKey) || localStorage.getItem('hommio-admin-channel'); }
+    catch { return null; }
+  }
   function validChannel(value){return value==='amazon'||value==='dtc';}
   const requestedChannel=ctx.query.get('channel');
   let currentChannel=(validChannel(requestedChannel)?requestedChannel:storedChannel())==='amazon'?'amazon':'dtc';
@@ -121,13 +124,6 @@
   function allowed(path){
     return currentChannel!=='amazon'||!['/brand/resources/points','/brand/resources/membership','/brand/resources/segments'].some(p=>p===path||path.startsWith(p+'/'));
   }
-  function classicLink(label,path,opts={}){
-    const origin=new URL(document.baseURI).pathname==='/brand-ui-assets/'?location.origin:'http://localhost:8080';
-    const dest=new URL(path,origin);
-    if(dest.origin!==origin)return '';
-    const hint=dest.pathname.startsWith('/reorder/')?'Local Reorder demo':'Admin uses its own sign-in and selected channel';
-    return '<a aria-description="'+h(hint)+'" title="'+h(hint)+'" class="btn '+h(opts.variant||'secondary')+'" href="'+h(dest.href)+'" target="_blank" rel="noopener noreferrer" '+attrs(opts.attrs)+'>'+h(label)+(opts.externalIcon===false?'':icon('arrow-up-right',14))+'</a>';
-  }
   function switchChannel(value){
     if(!validChannel(value)||value===currentChannel)return;
     currentChannel=value;rememberChannel();
@@ -156,7 +152,10 @@
     return '<button type="button" class="btn '+h(o.variant||'secondary')+'" data-do="'+h(action)+'" '+attrs(o.attrs)+'>'+(o.icon?icon(o.icon,16):'')+h(label)+'</button>';
   }
   function link(label,path,o={}){
-    return '<a class="btn '+h(o.variant||'secondary')+'" href="'+h(href(path))+'" '+attrs(o.attrs)+'>'+(o.icon?icon(o.icon,16):'')+h(label)+'</a>';
+    const target=path==='/login'&&location.protocol!=='file:'
+      ? '/login?'+new URLSearchParams({redirectedFrom:href(ctx.path+'?'+ctx.query,true).replace(/^#/, '')})
+      : href(path);
+    return '<a class="btn '+h(o.variant||'secondary')+'" href="'+h(target)+'" '+attrs(o.attrs)+'>'+(o.icon?icon(o.icon,16):'')+h(label)+'</a>';
   }
   const badge=(label,tone='neutral')=>'<span class="badge '+h(tone)+'"><i></i>'+h(label)+'</span>';
   function mockTag(scope){
@@ -179,7 +178,7 @@
   function toast(message){const el=document.getElementById('feedback');el.textContent=message;el.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('visible'),4200);}
   overlay.addEventListener('close',()=>{if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true});returnFocus=null;});
   overlay.addEventListener('click',e=>{if(e.target===overlay){const r=overlay.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();}});
-  const H=window.Hub={ctx,h,get,set,saveBatchRecords,channel:()=>currentChannel,switchChannel,classicLink,icon,button,link,head,badge,mockTag,empty,render,go,href,toast,close,
+  const H=window.Hub={ctx,h,get,set,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,head,badge,mockTag,empty,render,go,href,toast,close,
     dialog:(...args)=>displayOverlay('modal',...args),drawer:(...args)=>displayOverlay('drawer',...args),
     action:(name,fn)=>actions.set(name,fn),page:(prefix,fn)=>routes.set(prefix,fn),afterRender:fn=>hooks.push(fn)};
   H.action('shell-close',close);
@@ -193,7 +192,25 @@
     groupOpen.set(el.dataset.group,!expanded);
   });
   const groupOpen=new Map();
-  function brandName(){return get('identity',{}).name||'Fieldwork Coffee';}
+  const hostedWorkspace = new URL(document.baseURI).pathname === '/brand-ui-assets/';
+  let accountRead;
+  let accountName;
+  H.readWorkspaceAccount = () => accountRead ??= fetch('/api/auth/me?view=account',{credentials:'same-origin',cache:'no-store'})
+    .then(async response=>{
+      if(response.status===401)return null;
+      if(!response.ok)throw Error('Could not read your workspace account.');
+      return response.json();
+    }).catch(error=>{accountRead=null;throw error;});
+  if(hostedWorkspace){
+    void H.readWorkspaceAccount().then(account=>{
+      accountName=account?.customer?.nickname?.trim()||account?.authUser?.email||account?.customer?.email;
+      const name=document.querySelector('#topbar .workspace-name');
+      if(name)name.textContent=brandName();
+    }).catch(()=>{});
+  }
+  function brandName(){
+    return hostedWorkspace ? accountName||'Brand Hub' : get('identity',{}).name||'Fieldwork Coffee';
+  }
   function renderSidebar(){
     const sidebar=document.getElementById('sidebar'), oldScroll=sidebar.querySelector('nav')?.scrollTop||0;
     const groupHTML=groups.map(([label,key,items])=>{
@@ -207,10 +224,10 @@
       }).join('');
       return '<div class="nav-group"><button class="nav-parent" data-do="shell-nav-group" data-group="'+key+'" aria-controls="nav-'+key+'" aria-expanded="'+isOpen+'">'+icon(key,17)+'<span>'+label+'</span>'+icon('chevron-down',13)+'</button><div class="nav-children" id="nav-'+key+'" '+(isOpen?'':'hidden')+'>'+children+'</div></div>';
     }).join('');
-    sidebar.innerHTML='<div class="wordmark"><a aria-label="Hommio Brand Hub dashboard" href="'+href(baseRoute)+'"><img alt="Hommio Brand Hub" src="./hommio.png"></a><button type="button" class="icon-btn mobile-close" aria-label="Close navigation" data-do="shell-menu-close">'+icon('close')+'</button></div><nav aria-label="Main navigation">'+groupHTML+'</nav><a class="setup-status-link" href="'+href('/brand/setup-status')+'">'+icon('layers',16)+'Setup Status</a><div class="sidebar-foot">Sample workspace '+mockTag('Sections with simulated data are labeled throughout the workspace.')+'</div>';
+    sidebar.innerHTML='<div class="wordmark"><a aria-label="Hommio Brand Hub dashboard" href="'+href(baseRoute)+'"><img alt="Hommio Brand Hub" src="./hommio.png"></a><button type="button" class="icon-btn mobile-close" aria-label="Close navigation" data-do="shell-menu-close">'+icon('close')+'</button></div><nav aria-label="Main navigation">'+groupHTML+'</nav><a class="setup-status-link" href="'+href('/brand/setup-status')+'">'+icon('layers',16)+'Setup Status</a>'+(hostedWorkspace?'':'<div class="sidebar-foot">Sample workspace '+mockTag('Sections with simulated data are labeled throughout the workspace.')+'</div>');
     sidebar.querySelector('nav').scrollTop=oldScroll;
   }
-  function brandNameTag(){return mockTag(H.isMockIdentityField?.('name')?'Example workspace name':'');}
+  function brandNameTag(){return hostedWorkspace?'':mockTag(H.isMockIdentityField?.('name')?'Example workspace name':'');}
   function renderTop(){
     const [group,leaf,detail]=ctx.path.split('/').slice(2);
     const def=groups.find(g=>g[1]===group);
@@ -222,7 +239,7 @@
     const divider='<span class="top-separator">/</span>';
     const trail=orderDetail ? divider+'<a href="'+href('/brand/orders')+'">Order list</a>' : crumbs.map((c,i)=>
       divider+(i===1 && i<crumbs.length-1 && name ? '<a href="'+href('/brand/'+def[2].find(x=>x[0]===name)[1])+'">'+h(c)+'</a>' : '<span>'+h(c)+'</span>')).join('');
-    document.getElementById('topbar').innerHTML='<button class="icon-btn mobile-open" aria-label="Open navigation" data-do="shell-menu-open">'+icon('menu')+'</button><div class="bread"><span class="brand-mini">'+icon('coffee',14)+'</span><a class="workspace-name" href="'+href('/brand/settings/identity')+'">'+h(brandName())+'</a>'+brandNameTag()+trail+'</div><label class="channel-select"><span>Channel</span><select aria-label="Sales channel" data-change="shell-channel"><option value="dtc" '+(currentChannel==='dtc'?'selected':'')+'>DTC</option><option value="amazon" '+(currentChannel==='amazon'?'selected':'')+'>Amazon</option></select></label>';
+    document.getElementById('topbar').innerHTML='<button class="icon-btn mobile-open" aria-label="Open navigation" data-do="shell-menu-open">'+icon('menu')+'</button><div class="bread"><span class="brand-mini">'+icon(hostedWorkspace?'layers':'coffee',14)+'</span><a class="workspace-name" href="'+href('/brand/settings/identity')+'">'+h(brandName())+'</a>'+brandNameTag()+trail+'</div><label class="channel-select"><span>Channel</span><select aria-label="Sales channel" data-change="shell-channel"><option value="dtc" '+(currentChannel==='dtc'?'selected':'')+'>DTC</option><option value="amazon" '+(currentChannel==='amazon'?'selected':'')+'>Amazon</option></select></label>';
   }
   function render(){
     Object.assign(ctx,readLocation());

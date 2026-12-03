@@ -16,7 +16,290 @@
   const kv=(label,content)=>'<div class="res-kv"><span>'+h(label)+'</span><strong>'+h(content??'—')+'</strong></div>';
   const mock=label=>H.mockTag?.(label)||'';
   const urlLink=(label,url)=>{try{const u=new URL(url);return ['http:','https:'].includes(u.protocol)?'<a class="btn secondary" target="_blank" rel="noopener noreferrer" href="'+h(u.href)+'">'+h(label)+'</a>':'';}catch{return '';}};
-  const original=(text,path)=>H.classicLink?.(text,path,{variant:'ghost'})||'';
+  let formalCatalog, formalError='', formalRead, formalImport, formalCode, enteredCouponPage=false;
+  const hosted = new URL(document.baseURI).pathname === '/brand-ui-assets/';
+  const providers = {shopify:'Shopify',toki:'Toki',amazon:'Amazon'};
+  const formalUrl=(suffix='')=>'/api/admin/coupons'+suffix+'?view=live&channel='+channel();
+  async function formalRequest(suffix='', payload, query='') {
+    const url=formalUrl(suffix)+query;
+    const initial=!suffix&&!payload?window.takeInitialBrandRead?.(url):null;
+    const response=(initial&&await initial)||await fetch(url,{
+      credentials:'same-origin',cache:'no-store',
+      ...(payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{})
+    });
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw Error(response.status===401?'Sign in to view coupons.':data.error||'Could not complete the coupon request.');
+    return data;
+  }
+  async function refreshFormalCatalog() {
+    if(formalRead)return formalRead;
+    formalRead=formalRequest().then(data=>{
+      formalCatalog=data;formalError='';
+      if(H.ctx.path===route)H.render();
+      if(data.source!=='shopify'||!data.coupons.some(row=>row.campaignId))return;
+      void formalRequest('/inventory').then(({counts})=>{
+        if(formalCatalog!==data)return;
+        data.inventory=counts;
+        document.querySelectorAll('[data-coupon-inventory]').forEach(el=>{
+          const id=el.dataset.couponInventory;
+          el.textContent=Object.hasOwn(counts,id)?String(counts[id]):'—';
+        });
+        document.querySelectorAll('[data-coupon-state]').forEach(el=>{
+          const row=data.coupons.find(item=>item.id===el.dataset.couponState);
+          if(row)el.innerHTML=H.badge(formalStatus(row));
+        });
+      }).catch(()=>{
+        if(formalCatalog===data)document.querySelectorAll('[data-coupon-inventory]').forEach(el=>el.textContent='Unavailable');
+      });
+    }).catch(error=>{formalError=error.message;if(H.ctx.path===route)H.render();}).finally(()=>{formalRead=null;});
+    return formalRead;
+  }
+  H.action('cp-formal-retry',()=>{formalError='';H.render();});
+  function formalStatus(row) {
+    const now=Date.now();
+    if(row.enabled===false||row.claimLimit===0)return 'Unavailable';
+    if(Date.parse(row.endsAt)<now)return 'Expired';
+    if(Date.parse(row.startsAt)>now)return 'Scheduled';
+    if(row.source==='shopify'&&!row.shopifyLinked)return 'Shopify discount not linked';
+    if(row.source==='shopify'&&row.campaignStatus!=='active')return 'Unavailable';
+    if(row.source==='shopify'&&formalCatalog?.inventory?.[row.campaignId]===0)return 'Out of stock';
+    return row.source==='shopify'?'Available':row.status||'—';
+  }
+  function formalDay(value) {return value?value.slice(0,10):'—';}
+  function threshold(row) {
+    const rule=row.unlocks.find(item=>item.audience==='everyone'&&item.conditionKey==='points');
+    return rule?rule.points+' points':'Set in Points';
+  }
+  function inventoryCell(row) {
+    if(!row.campaignId)return '—';
+    const count=formalCatalog?.inventory?.[row.campaignId];
+    return '<span data-coupon-inventory="'+h(row.campaignId)+'">'+h(count??'—')+'</span>';
+  }
+  function formalPage(q) {
+    const amazon=channel()==='amazon';
+    const amazonResources=H.amazonResources;
+    const actions=amazon?(amazonResources?.couponActions()||''):
+      importMenu()+H.link('Segment coupons','/brand/resources/segments');
+    const intro=H.head({title:'Coupons',desc:'Manage the coupons and store promotions available on this channel.',actions});
+    if(formalError)return intro+'<div role="alert"><p>'+h(formalError)+'</p>'+btn('Try again','cp-formal-retry')+
+      (formalError.startsWith('Sign in')?H.link('Sign in','/login'):'')+'</div>';
+    if(!formalCatalog)return intro+'<p role="status" data-real-coupons>Loading coupons…</p>';
+    const src=formalCatalog.source;
+    const detail=q.get('detail');
+    if(detail&&(!amazon||formalCatalog.coupons.some(row=>row.id===detail)||amazonResources?.discount(detail)))
+      queueMicrotask(()=>{if(H.ctx.path===route&&H.ctx.query.get('detail')===detail&&!element('overlay').open)formalDetail(detail);});
+    const cols=amazon?['Coupon','Promotion ID','Status','Schedule','Eligible ASINs','FC display']:
+      src==='toki'?['Coupon','Source','Status','Validity']:['Coupon','Discount reference','Source','Available codes','Validity','Unlock conditions','Status'];
+    const amazonDiscounts=amazon?(amazonResources?.couponRows()||[]):[];
+    const rows=formalCatalog.coupons.filter(row=>!amazonDiscounts.some(discount=>discount.id===row.externalId||discount.id===row.id)).map(row=>{
+      const header='<strong>'+h(row.title)+'</strong>';
+      const status='<span data-coupon-state="'+h(row.id)+'">'+H.badge(formalStatus(row))+'</span>';
+      const cells=amazon?[header,h(row.externalId),status,h(row.schedule||'—'),h(row.asins.join(', ')||'—'),'—']:
+        src==='toki'?[header,'Toki',status,formalDay(row.endsAt)]:
+        [header,h(row.shopifyLinked?row.externalId.split('/').at(-1):'—'),'Shopify',inventoryCell(row),formalDay(row.endsAt),h(threshold(row)),status];
+      return {...row,name:row.title,mockFields:[],cells};
+    });
+    for(const discount of amazonDiscounts){
+      const allow=discount.is_visible_on_fc===true;
+      const cells=['<strong>'+h(discount.title)+'</strong>',h(discount.amazon_reference||discount.id),
+        H.badge(discount.issue?.label||'Recorded'),h(discount.amazon_period||'—'),h(discount.eligible_asins.join(', ')||'—'),
+        H.badge(allow?'Shown':'Hidden',allow?'green':'neutral')];
+      rows.push({id:discount.id,title:discount.title,name:discount.title,externalId:discount.amazon_reference||discount.id,
+        asins:discount.eligible_asins,mockFields:[],cells});
+    }
+    const title=amazon?'Amazon coupon inventory':'Coupon inventory';
+    const source='<div class="cp-source">Current source <strong>'+h(providers[src])+'</strong></div>';
+    return intro+R.backToDashboard('rewards')+(amazon?amazonResources?.status(route)||'':'')+R.table('rewards',title,cols,rows,row=>row.cells,
+      row=>[row.title,row.externalId,...row.asins].join(' '),source);
+  }
+  function formalDetail(id) {
+    if(channel()==='amazon'&&H.amazonResources?.discount(id)){
+      void H.amazonResources.showOffer(id).catch(error=>H.dialog('Coupon unavailable','<p>'+h(error.message)+'</p>',btn('Close','cp-close')));
+      return;
+    }
+    const row=formalCatalog?.coupons.find(item=>item.id===id);
+    if(!row){H.dialog('Coupon unavailable','<p>Check the active channel and coupon source.</p>',btn('Back to list','cp-close'));return;}
+    let body=kv('Source',providers[row.source])+kv('Starts',formalDay(row.startsAt))+kv('Valid through',formalDay(row.endsAt));
+    let actions=btn('Close','cp-close');
+    if(row.source==='shopify'){
+      const edit=formalCatalog.canWrite;
+      body+=kv('Available codes',formalCatalog.inventory?.[row.campaignId]??'—')+
+        tick('cp-enabled','Available for redeem',row.enabled!==false,edit?'':'disabled')+
+        field('Hommio claim limit',input('cp-stock',row.claimLimit,'number','min="0" step="1" placeholder="No limit" '+(edit?'':'disabled')))+
+        kv('Unlock threshold',threshold(row))+H.link('Manage in Points','/brand/resources/points')+
+        kv('Checkout link',row.shopifyLinked?'Generated from the connected store and issued code.':'No linked Shopify discount.');
+      actions=(row.shopifyLinked&&formalCatalog.shop?btn('Sync codes','cp-formal-open-codes',{'data-id':id}):'')+
+        btn('Cancel','cp-close')+(edit?btn('Save changes','cp-formal-save',{'data-id':id},'primary'):'');
+    }else if(row.source==='amazon'){
+      body+=kv('Eligible ASINs',row.asins.join(', ')||'—')+kv('Schedule',row.schedule||'—');
+    }
+    H.drawer(row.title,'<div class="res-form">'+body+errors+'</div>',actions);
+  }
+  H.action('cp-formal-save',async el=>{
+    const raw=value('cp-stock');
+    if(raw&&!/^\d+$/.test(raw))return msg('Enter a non-negative whole number.');
+    el.disabled=true;
+    try{
+      await formalRequest('',{action:'save',id:el.dataset.id,enabled:check('cp-enabled'),claimLimit:raw===''?null:Number(raw)});
+      close();await refreshFormalCatalog();H.toast('Coupon saved.');
+    }catch(error){msg(error.message);}finally{el.disabled=false;}
+  });
+  H.afterRender(({path})=>{
+    if(!hosted)return;
+    const isCouponPage=path===route;
+    const navigation=isCouponPage&&!enteredCouponPage;
+    enteredCouponPage=isCouponPage;
+    if(isCouponPage&&!formalError&&!formalRead&&(navigation||!formalCatalog))void refreshFormalCatalog();
+    if(path===importRoot+'/shopify'&&element('cp-formal-import')&&!formalImport)void loadFormalImport();
+    if(!path.startsWith(importRoot+'/'))formalImport=null;
+  });
+  async function loadFormalImport(refresh=false) {
+    const state = formalImport={loading:true,rows:[],canWrite:false,selected:new Set(),error:''};
+    if(H.ctx.path===importRoot+'/shopify')H.render();
+    try {
+      const payload=await formalRequest('/imports',refresh?{action:'refresh'}:undefined);
+      state.rows=payload.campaigns;state.canWrite=payload.canWrite??formalCatalog?.canWrite??true;
+    }catch(error){state.error=error.message;}
+    finally{state.loading=false;if(H.ctx.path===importRoot+'/shopify'&&formalImport===state)H.render();}
+  }
+  function hostedImport(path) {
+    const suffix=path.split('/').at(-1);
+    const provider=importSources.find(source=>source.toLowerCase()===suffix);
+    const header=H.head({title:'Import from '+(provider||'Shopify'),actions:H.link('Cancel',route)});
+    if(channel()!=='dtc')return header+'<p>Open coupon inventory for Amazon imports.</p>'+H.link('Coupon inventory',route);
+    if(suffix==='excel')return header+'<section class="panel"><div class="panel-body"><p>A workbook does not identify which Shopify discount can redeem its codes.</p>'+H.link('Open coupon inventory',route)+'</div></section>';
+    if(suffix==='toki')return header+'<section class="panel"><div class="panel-body"><p>Read saved Toki coupons in the inventory. A live import needs an authorized Toki coupon source.</p>'+
+      H.link('Open Toki integration','/brand/settings/integrations/toki')+'</div></section>';
+    const state=formalImport;
+    return header+'<section class="panel" id="cp-formal-import"><div class="panel-body">'+
+      (!state||state.loading?'<p role="status">Loading Shopify discounts…</p>':state.error?
+        '<p role="alert">'+h(state.error)+'</p>'+btn('Try again','cp-formal-import-retry')+H.link('Shopify integration','/brand/settings/integrations/shopify'):
+        (state.rows.length?'<label class="field"><span>Search coupons</span><input type="search" data-input="cp-formal-import-search"></label><div>'+
+          state.rows.map(row=>'<label class="cp-tick cp-real-discount"><input type="checkbox" data-change="cp-formal-select" data-id="'+h(row.id)+'" '+
+          (state.selected.has(row.id)?'checked ':'')+(row.imported||!state.canWrite?'disabled':'')+'>'+
+          '<span>'+h(row.title)+'</span><small>'+h(row.imported?'Already imported':row.status)+'</small></label>').join('')+'</div>':
+          '<p>No synced Shopify discounts are available.</p>')+
+        (state.canWrite?btn('Refresh from Shopify','cp-formal-import-refresh')+btn('Confirm import','cp-formal-import', {disabled:!state.selected.size},'primary'):'')+
+        H.link('Shopify integration','/brand/settings/integrations/shopify')+errors)+
+      '</div></section>';
+  }
+  H.action('cp-formal-import-retry',()=>loadFormalImport());
+  H.action('cp-formal-import-refresh',()=>loadFormalImport(true));
+  H.action('cp-formal-import-search',el=>{
+    const query=el.value.trim().toLowerCase();
+    document.querySelectorAll('.cp-real-discount').forEach(row=>row.hidden=!row.textContent.toLowerCase().includes(query));
+  });
+  H.action('cp-formal-select',el=>{
+    if(el.checked)formalImport.selected.add(el.dataset.id);else formalImport.selected.delete(el.dataset.id);
+    document.querySelector('[data-do="cp-formal-import"]').disabled=!formalImport.selected.size;
+  });
+  H.action('cp-formal-import',async el=>{
+    el.disabled=true;
+    try{
+      const {imported}=await formalRequest('/imports',{action:'import',ids:[...formalImport.selected]});
+      formalCatalog=null;H.go(route);H.toast(imported+' coupons imported.');
+    }catch(error){msg(error.message);}finally{el.disabled=false;}
+  });
+  async function readFormalCodes() {
+    const state=formalCode;
+    const args=new URLSearchParams({id:state.id,filter:state.filter,...state.pages.at(-1)});
+    H.drawer('Sync codes · '+state.title,'<p role="status">Loading Shopify codes…</p>',btn('Back to coupon','cp-detail',{'data-id':state.id}));
+    try{
+      const result=await formalRequest('/codes',undefined,'&'+args);
+      if(formalCode!==state||!element('overlay').open)return;
+      state.result=result;
+      state.key=args.toString();
+      const pendingEdit=state.edits.get(state.key);
+      state.original=pendingEdit?.original??
+        new Set(result.codes.filter(row=>row.synced&&row.fcStatus!=='disabled').map(row=>row.redeemCodeId));
+      state.selected=pendingEdit?.selected??new Set(state.original);
+      renderFormalCodes();
+    }catch(error){
+      if(formalCode!==state||!element('overlay').open)return;
+      H.drawer('Sync codes · '+state.title,'<p role="alert">'+h(error.message)+'</p>',btn('Back to coupon','cp-detail',{'data-id':state.id})+
+        btn('Refresh codes','cp-formal-open-codes',{'data-id':state.id}));
+    }
+  }
+  H.action('cp-formal-open-codes',el=>{
+    const row=formalCatalog?.coupons.find(item=>item.id===el.dataset.id);
+    if(!row?.shopifyLinked)return;
+    formalCode={id:row.id,title:row.title,filter:'all',pages:[{}],edits:new Map()};
+    return readFormalCodes();
+  });
+  const codeEditable=row=>!row.synced||(row.fcStatus==='available'&&row.fcUsageMode==='unique');
+  function recordCodeEdit(state){
+    state.edits.set(state.key,{filter:state.filter,...state.pages.at(-1),original:state.original,selected:state.selected});
+  }
+  function renderFormalCodes(){
+    const s=formalCode,{codes,pageInfo,distributionMode}=s.result, canWrite=formalCatalog.canWrite;
+    const rows=codes.map(row=>{
+      const editable=canWrite&&codeEditable(row);
+      return '<label class="cp-code-row"><input type="checkbox" aria-label="'+h(row.code)+'" data-change="cp-formal-code" data-id="'+h(row.redeemCodeId)+'" '+
+        (s.selected.has(row.redeemCodeId)?'checked ':'')+(editable?'':'disabled')+'><code>'+h(row.code)+'</code>'+
+        H.badge(row.synced?row.fcStatus:'Not synced')+'</label>';
+    }).join('');
+    const controls=(canWrite&&codes.some(codeEditable)?btn('Select editable codes on this page','cp-formal-code-all'):'')+btn('All codes','cp-formal-code-filter',{'data-filter':'all'})+btn('Not synced','cp-formal-code-filter',{'data-filter':'pending'})+
+      (s.pages.length>1?btn('Previous codes','cp-formal-code-page',{'data-next':'no'}):'')+
+      (pageInfo.hasNextPage?btn('Next codes','cp-formal-code-page',{'data-next':'yes'}):'');
+    const generate=canWrite&&distributionMode==='unique_pool'?'<details class="cp-generate"><summary>Generate unique codes</summary>'+
+      field('Quantity',input('cp-quantity',1,'number','min="1" max="500"'))+btn('Generate codes','cp-formal-code-generate')+'</details>':'';
+    H.drawer('Sync codes · '+s.title,'<div class="res-form">'+controls+(rows||'<p>No Shopify codes on this page.</p>')+generate+
+      (s.feedback?'<p role="status">'+h(s.feedback)+'</p>':'')+errors+'</div>',
+      btn('Back to coupon','cp-detail',{'data-id':s.id})+btn('Refresh codes','cp-formal-open-codes',{'data-id':s.id})+
+      (canWrite?btn('Apply code changes','cp-formal-code-save',{},'primary'):''));
+  }
+  H.action('cp-formal-code-filter',el=>{formalCode.filter=el.dataset.filter;formalCode.pages=[{}];return readFormalCodes();});
+  H.action('cp-formal-code-page',el=>{
+    const s=formalCode, page=s.result.pageInfo;
+    if(el.dataset.next==='yes')s.pages.push({after:page.endCursor||'',resumeAfter:page.resumeAfter||''});
+    else if(s.pages.length>1)s.pages.pop();
+    return readFormalCodes();
+  });
+  H.action('cp-formal-code',el=>{
+    const state=formalCode;
+    if(el.checked)state.selected.add(el.dataset.id);else state.selected.delete(el.dataset.id);
+    recordCodeEdit(state);
+  });
+  H.action('cp-formal-code-all',()=>{
+    const state=formalCode, editable=state.result.codes.filter(codeEditable);
+    const choose=editable.some(row=>!state.selected.has(row.redeemCodeId));
+    editable.forEach(row=>choose?state.selected.add(row.redeemCodeId):state.selected.delete(row.redeemCodeId));
+    recordCodeEdit(state);
+    renderFormalCodes();
+  });
+  async function writeFormalCodes(el, payload){
+    const s=formalCode;
+    el.disabled=true;
+    try{
+      const {summary}=await formalRequest('/codes',{id:s.id,filter:s.filter,...s.pages.at(-1),...payload});
+      s.feedback=summary.added+' generated; '+summary.failed.length+' failed.';
+      if(formalCode===s)await readFormalCodes();
+      await refreshFormalCatalog();
+    }catch(error){msg(error.message);}finally{el.disabled=false;}
+  }
+  H.action('cp-formal-code-save',async el=>{
+    const state=formalCode, totals={imported:0,removed:0,skipped:0,failed:0};
+    if(!state.edits.size)return msg('There are no code changes to apply.');
+    el.disabled=true;
+    try{
+      for(const [key,{selected,original,...page}] of state.edits){
+        const add=[...selected].filter(id=>!original.has(id));
+        const withdraw=[...original].filter(id=>!selected.has(id));
+        const {summary}=await formalRequest('/codes',{action:'sync',id:state.id,...page,add,withdraw});
+        totals.imported+=summary.imported;totals.removed+=summary.removed;
+        totals.skipped+=summary.skipped;totals.failed+=summary.failed.length;
+        if(!summary.failed.length)state.edits.delete(key);
+      }
+      state.feedback=totals.imported+' imported; '+totals.removed+' withdrawn; '+totals.skipped+' skipped; '+totals.failed+' failed.';
+      if(formalCode===state)await readFormalCodes();
+      await refreshFormalCatalog();
+    }catch(error){msg(error.message+' Changes applied before this error were saved.');}finally{el.disabled=false;}
+  });
+  H.action('cp-formal-code-generate',el=>{
+    const count=Number(value('cp-quantity'));
+    if(!Number.isSafeInteger(count)||count<1||count>500)return msg('Choose between 1 and 500 codes.');
+    return writeFormalCodes(el,{action:'generate',count});
+  });
   const accounts=[{id:'US',name:'Fieldwork US',marketplace:'US',domain:'www.amazon.com'},{id:'CA',name:'Fieldwork Canada',marketplace:'CA',domain:'www.amazon.ca'}];
   const sampleCatalog=[
     ['AMZ-US-1','Daybreak blend','B0DH4T156M','US'],['AMZ-US-2','La Mesa single origin','B012345678','US'],
@@ -34,6 +317,7 @@
   const alternate=source=>H.get('coupon-library-'+source,[source==='Toki'?seedToki:seedAmazon]);
   const promotions=()=>H.get('coupon-promotions',[seedPromo()]);
   H.couponRows=(type,saved)=>{
+    if(hosted)return type==='rewards'?(formalCatalog?.coupons||[]).map(row=>({...row,name:row.title,source:providers[row.source],expires:row.endsAt,mockFields:[]})):[];
     if(type==='promotions')return promotions();
     const source=H.couponSource();
     if(source!=='Shopify')return alternate(source);
@@ -64,7 +348,7 @@
   const importPath = source => importRoot + '/' + source.toLowerCase() + setupQuery();
   function importDestination(source) {
     const path = importPath(source);
-    if (source === 'Excel' || H.connected(source.toLowerCase())) return path;
+    if (hosted || source === 'Excel' || H.connected(source.toLowerCase())) return path;
     return '/brand/settings/integrations/' + source.toLowerCase() + '?returnTo=' + encodeURIComponent(path);
   }
   function importMenu() {
@@ -97,6 +381,7 @@
     ? rule.requiredPoints+' points'+(rule.enabled?'':' · Inactive')
     : row.source==='Excel' && !/^\d+\s+points?$/i.test(row.condition?.trim()||'') && row.condition || 'Set in Points';
   function selectionPage(path) {
+    if(hosted)return hostedImport(path);
     const source = importSources.find(name => path === importRoot + '/' + name.toLowerCase());
     const back = route + setupQuery();
     const destination = channel() !== 'dtc' || !source ? back : importDestination(source);
@@ -253,6 +538,7 @@
   });
 
   function page(q){
+    if(hosted)return formalPage(q);
     const src=H.couponSource();
     if(src==='Amazon')resumeAmazonReview();
     const title=src==='Amazon'?'Amazon coupon inventory':'Coupon inventory';
@@ -276,6 +562,7 @@
     return intro+R.backToDashboard('rewards')+R.table('rewards',title,columns,list,displayed,r=>[r.name,r.code,r.id,r.asins?.join(' ')].join(' '),toolbar);
   }
   function showDetail(id){
+    if(hosted){formalCode=null;formalDetail(id);return;}
     const row=find(id);
     if(!row){H.dialog('Coupon unavailable','<p>Check the active channel and coupon source.</p>',btn('Back to list','cp-close'));return;}
     const src=H.couponSource();
@@ -493,7 +780,7 @@
   function showPromotions(){
     const amazon=channel()==='amazon',list=promotions();
     const rows=list.map(p=>'<button class="res-choice" aria-label="Open '+h(p.name)+'" data-do="cp-promo" data-id="'+h(p.id)+'"><strong>'+h(p.name)+' '+(p.sample?mock('Sample store promotion.'):'')+'</strong><span>'+h(p.benefitSummary)+' · '+(p.visible?'Shown':'Hidden')+'</span></button>').join('');
-    H.drawer('Store promotions','<div class="res-form">'+rows+(amazon?original('Open Reorder discounts','/reorder/discounts'):'')+'</div>',btn('Close','cp-close')+btn(amazon?'Record Amazon promotion':'Add store promotion','cp-promo-new',{},'primary'));
+    H.drawer('Store promotions','<div class="res-form">'+rows+'</div>',btn('Close','cp-close')+btn(amazon?'Record Amazon promotion':'Add store promotion','cp-promo-new',{},'primary'));
   }
   H.action('cp-promotions',showPromotions);
   const modeLabels={none:'None',group:'Shared group code',single_use:'Single-use codes'};

@@ -95,7 +95,6 @@ import { handleAdminDashboardMetricsApi } from "./api/admin-dashboard-metrics.js
 import { primeSessionVerification } from "./lib/auth/getCurrentCustomer.js";
 import { serveStatic } from "./api/serve-static.js";
 import { serveFcStatic } from "./api/serve-fc-static.js";
-import { serveReorderStatic } from "./api/serve-reorder-static.js";
 import {
   handleCreateReorderProduct,
   handleGetReorderAmazonSetup,
@@ -948,30 +947,6 @@ const server = createServer(async (req, res) => {
     }
   }
 
-  if ((req.method === "GET" || req.method === "HEAD") && pathname === "/console") {
-    const { createReadStream } = await import("node:fs");
-    const { resolve } = await import("node:path");
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    if (req.method === "HEAD") {
-      res.end();
-      return;
-    }
-    createReadStream(resolve(process.cwd(), "src/brand-console-ui/index.html")).pipe(res);
-    return;
-  }
-
-  if ((req.method === "GET" || req.method === "HEAD") && pathname === "/hommio") {
-    const { createReadStream } = await import("node:fs");
-    const { resolve } = await import("node:path");
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    if (req.method === "HEAD") {
-      res.end();
-      return;
-    }
-    createReadStream(resolve(process.cwd(), "src/hommio-ui/index.html")).pipe(res);
-    return;
-  }
-
   const magnetEntry = /^\/(p|t|tap)\/([a-z0-9-]{4,80})$/i.exec(pathname);
   if (req.method === "GET" && magnetEntry && process.env.HOMMIO_CONSUMER_ORIGIN) {
     try {
@@ -988,15 +963,8 @@ const server = createServer(async (req, res) => {
     if (fcHandled) return;
   }
 
-  // ---- FC Reorder Brand Console（与现有 dashboard 前端隔离）----
   if (req.method === "GET" || req.method === "HEAD") {
-    const reorderHandled = await serveReorderStatic(pathname, res);
-    if (reorderHandled) return;
-  }
-
-  // ---- 静态前端（dashboard）----
-  if (req.method === "GET" || req.method === "HEAD") {
-    const handled = await serveStatic(pathname, res);
+    const handled = await serveStatic(pathname, res, url.searchParams);
     if (handled) return;
   }
 

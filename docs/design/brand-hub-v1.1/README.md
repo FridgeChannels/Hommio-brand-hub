@@ -1,12 +1,14 @@
 # Hommio Brand Hub V1.1 · UI 评审
 
-[打开本地预览](http://127.0.0.1:4178/brand/dashboard) 或用浏览器打开同目录的 [index.html](index.html)。本地预览服务可从仓库根目录用 `node docs/design/brand-hub-v1.1/serve.mjs` 启动。服务支持附件的完整路径和刷新。离线文件用 URL 片段保留相同路径。
+品牌运营从[本机 Brand Hub](http://127.0.0.1:8081/brand/dashboard) 打开当前账号和渠道的工作区。
+
+[打开独立设计预览](http://127.0.0.1:4178/brand/dashboard) 或用浏览器打开同目录的 [index.html](index.html)。本地预览服务可从仓库根目录用 `node docs/design/brand-hub-v1.1/serve.mjs` 启动。服务支持附件的完整路径和刷新。离线文件用 URL 片段保留相同路径。
 
 [蛋白棒系列](http://127.0.0.1:4178/brand/protein-bars) 使用项目登录及线上业务表，已为现有预览账号创建 DTC 和 Amazon 两套渠道记录。侧栏也可进入。全新工作区先运行 `npm run build` 生成共用登录页。
 
 独立设计稿使用 Fieldwork Coffee 的示例目录、订单、卡片和归因记录。导入、授权、暂停和发布都作用于该浏览器下的样例。初始日期为 2026-12-02，新浏览器配置或无痕窗口可以从头评审首次进入的状态。
 
-完整的原功能、对应入口与实测见 [原后台与 V1.1 旅程对照](journey-parity.md)。原工作区链接打开本机 8080 服务，Admin 使用独立登录会话与渠道选择，Reorder 在本机使用演示数据。
+完整的原功能、对应入口与实测见 [原后台与 V1.1 旅程对照](journey-parity.md)。品牌菜单、资源抽屉和设置页均在 V1.1 内操作。Brand Hub 服务将旧收藏导向对应新版菜单。
 
 ## 建议实际走的四条旅程
 

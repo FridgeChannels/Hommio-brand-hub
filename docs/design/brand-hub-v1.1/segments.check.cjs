@@ -15,12 +15,12 @@ const Hub = {
     {id:'pending',name:'Pending promotion',source:'Shopify',status:'Draft'},{id:'wrong',name:'Amazon checkout',source:'Amazon'}]}
 };
 const file=path.join(__dirname,'segments.js');
-if(fs.existsSync(file))vm.runInNewContext(fs.readFileSync(file,'utf8'),{window:{Hub},URLSearchParams,document:{}});
+if(fs.existsSync(file))vm.runInNewContext(fs.readFileSync(file,'utf8'),{window:{Hub},URL,URLSearchParams,document:{baseURI:'file:///index.html'}});
 assert.ok(pages.has(route),'A native segment coupon allocation page must be registered.');
 const view=()=>pages.get(route)(route,Hub.ctx.query);
 assert.match(view(),/Repeat buyers/);
 assert.match(view(),/Morning ritual/);
-assert.match(view(),/\/segment-config/);
+assert.doesNotMatch(view(),/\/segment-config/);
 assert.doesNotMatch(view(),/Pending promotion|Amazon checkout/);
 actions.get('seg-package')({value:'all'});
 assert.match(view(),/All shoppers/);
@@ -62,8 +62,7 @@ async function browser(){
     await page.goto(entry+route+'?access=view');
     await page.reload();
     assert.ok(await page.getByRole('button',{name:'Save allocation'}).isDisabled());
-    const href=await page.getByRole('link',{name:'Open segment configuration in Admin'}).getAttribute('href');
-    assert.match(href,/\/segment-config$/);
+    assert.equal(await page.getByRole('link',{name:'Open segment configuration in Admin'}).count(),0);
     await page.goto(entry+route);await page.reload();
     await page.getByRole('button',{name:'Refresh'}).click();
     await page.setViewportSize({width:390,height:844});

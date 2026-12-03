@@ -2,6 +2,20 @@
   'use strict';
   const H = window.Hub, {h} = H;
   const route = '/brand/resources/segments';
+  const hosted=new URL(document.baseURI).pathname==='/brand-ui-assets/';
+  let actual, pending, failure;
+  async function readActual() {
+    pending=true;failure='';H.render();
+    try{
+      const url='/api/segment-coupon-config?view=live&channel=dtc';
+      const initial=window.takeInitialBrandRead?.(url);
+      const response=(initial&&await initial)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)throw Error(response.status===401?'Sign in to view allocations.':data.error||'Could not load allocations.');
+      actual=data;
+    }catch(error){failure=error.message;}
+    finally{pending=false;if(H.ctx.path===route)H.render();}
+  }
   const sampleSegments = [
     {id:'new',name:'New subscribers',status:'Active'},
     {id:'repeat',name:'Repeat buyers',status:'Active'},
@@ -10,12 +24,15 @@
   ];
   const all = {id:'fc:all',name:'All shoppers',status:'Active'};
   const drafts = new Map();
-  const mode = () => H.get('segment-sample-package','klaviyo') === 'all' ? 'all' : 'klaviyo';
-  const readOnly = () => H.ctx.query.get('access') === 'view';
+  const mode = () => hosted?(actual?.segmentMode==='all_only'?'all':'klaviyo'):H.get('segment-sample-package','klaviyo') === 'all' ? 'all' : 'klaviyo';
+  const readOnly = () => hosted || H.ctx.query.get('access') === 'view';
   const scope = () => H.channel() === 'dtc' && H.ctx.path === route;
   const mock = value => H.mockTag(value);
-  const audiences = () => mode() === 'all' ? [all] : H.get('segment-synced-audiences',H.connected('klaviyo') ? sampleSegments : []);
+  const audiences = () => hosted ? (actual?.items??[]).map(row=>({
+    id:row.segmentId,name:row.segmentId===all.id?all.name:row.name||row.segmentId,status:row.isProcessing?'Processing':row.segmentActive?'Active':'Inactive',config:row.config
+  })) : mode() === 'all' ? [all] : H.get('segment-synced-audiences',H.connected('klaviyo') ? sampleSegments : []);
   function couponOptions() {
+    if(hosted)return actual?.campaigns||[];
     // The original picker reads active DTC coupon campaigns independently of the loyalty provider.
     return H.get('resource-rewards',H.rewardTools.seed()).filter(row =>
       ['Shopify','Excel'].includes(row.source) && row.enabled !== false &&
@@ -23,13 +40,14 @@
     );
   }
   function selection(segment, coupons) {
+    if(hosted)return segment.config.campaignIds.filter(id=>coupons.some(row=>row.id===id));
     const records = H.get('segment-bindings-'+mode(),{});
     const fallback = [all.id,'repeat'].includes(segment.id) ? ['RWD-001'] : [];
     const ids = drafts.get(segment.id) ?? records[segment.id] ?? fallback;
     return ids.filter(id=>coupons.some(coupon=>coupon.id===id));
   }
   function summary(ids,coupons) {
-    if (!ids.length) return 'Select coupons';
+    if (!ids.length) return hosted?'No saved coupons':'Select coupons';
     if (ids.length===1) return coupons.find(coupon=>coupon.id===ids[0]).name;
     return ids.length+' coupons selected';
   }
@@ -47,24 +65,29 @@
   function page() {
     if (H.channel()!=='dtc') return H.empty('DTC channel','Audience coupon allocation is available in the DTC workspace.');
     const currentMode=mode(), segments=audiences(), coupons=couponOptions();
-    const defaultId=H.get('segment-default',segments[0]?.id);
+    const defaultId=hosted?segments.find(row=>row.config.isDefault)?.id:H.get('segment-default',segments[0]?.id);
     const sections=H.head({title:'Segment coupons',desc:'Choose the coupons each audience can receive.',
-      actions:H.link('Coupon inventory','/brand/resources/rewards')+H.classicLink('Open segment configuration in Admin','/segment-config',{variant:'secondary'})});
-    const packageSelect='<label class="field"><span>Sample package '+mock('Switch between examples of the original package-based audience modes.')+'</span><select aria-label="Sample package" data-change="seg-package">'+
+      actions:H.link('Coupon inventory','/brand/resources/rewards')});
+    if(hosted&&!actual)return sections+'<div data-segment-catalog>'+(
+      failure?'<p role="alert">'+h(failure)+'</p>'+H.button('Try again','seg-refresh'):'<p role="status">Loading audience allocations…</p>')+'</div>';
+    const packageSelect=hosted?'':'<label class="field"><span>Sample package '+mock('Switch between examples of the original package-based audience modes.')+'</span><select aria-label="Sample package" data-change="seg-package">'+
       '<option value="klaviyo" '+(currentMode==='klaviyo'?'selected':'')+'>IHRA / PPM · Klaviyo segments</option><option value="all" '+(currentMode==='all'?'selected':'')+'>Presence · All shoppers</option></select></label>';
     const search=segments.length>1?'<label class="field"><span>Find an audience</span><input type="search" data-input="seg-find-audience" aria-label="Find an audience" placeholder="Search audiences"></label>':'';
-    const info=readOnly()?'<p class="callout">View-only access. Saved allocations are available to review.</p>':'';
+    const info=hosted?'<p class="callout">Saved allocations are available to review.</p>':readOnly()?'<p class="callout">View-only access. Saved allocations are available to review.</p>':'';
     const table=segments.map(segment=>row(segment,coupons,defaultId)).join('');
     const connect=H.link('Connect Klaviyo','/brand/settings/integrations?provider=klaviyo&return='+encodeURIComponent(route));
-    const empty=segments.length?'':H.connected('klaviyo')?'<p>No segments synced yet.</p>':'<p>Connect Klaviyo to load segments.</p>'+connect;
-    const actions=H.button('Refresh','seg-refresh')+(segments.length?H.button('Save allocation','seg-save',{variant:'primary',attrs:{disabled:readOnly()}}):'');
-    return sections+info+'<section class="panel"><header class="panel-head"><h2>Audience allocation</h2>'+mock('Sample audience names, statuses and initial coupon assignments. Saves apply to this browser.')+'</header><div class="panel-body stack">'+
+    const empty=segments.length?'':hosted?'<p>No synced segments are available for this account.</p>'+connect:H.connected('klaviyo')?'<p>No segments synced yet.</p>':'<p>Connect Klaviyo to load segments.</p>'+connect;
+    const actions=H.button('Refresh','seg-refresh')+(segments.length&&!hosted?H.button('Save allocation','seg-save',{variant:'primary',attrs:{disabled:readOnly()}}):'');
+    return sections+info+'<section class="panel"><header class="panel-head"><h2>Audience allocation</h2>'+(hosted?'':mock('Sample audience names, statuses and initial coupon assignments. Saves apply to this browser.'))+'</header><div class="panel-body stack">'+
       '<div class="seg-toolbar">'+packageSelect+search+'</div><div class="seg-rows">'+table+'</div>'+empty+'<p data-seg-no-results hidden>No matching audiences.</p>'+
       '<div class="seg-footer"><span class="small muted" role="status" data-seg-message></span><div>'+actions+'</div></div></div></section>';
   }
   H.segmentCoupons=page;
   H.page(route,page);
-  H.afterRender(ctx=>{if(ctx.path!==route)drafts.clear();});
+  H.afterRender(ctx=>{
+    if(ctx.path!==route){drafts.clear();return;}
+    if(hosted&&!actual&&!pending&&!failure)void readActual();
+  });
   const note = text => {const node=document.querySelector('[data-seg-message]');if(node) node.textContent=text;};
   function syncRow(article, ids) {
     const coupons=couponOptions();
@@ -109,6 +132,7 @@
   });
   H.action('seg-refresh',()=>{
     if(!scope())return;
+    if(hosted){actual=null;return readActual();}
     audiences().forEach(segment=>drafts.delete(segment.id));
     if(mode()==='klaviyo'&&H.connected('klaviyo'))H.set('segment-synced-audiences',sampleSegments);
     H.render();note('Sample allocation refreshed');

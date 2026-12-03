@@ -30,7 +30,7 @@ RUN npm ci --omit=dev \
   && chown -R nodejs:nodejs /app /ms-playwright
 
 COPY --from=builder /app/dist ./dist
-COPY src/dashboard ./src/dashboard
+COPY docs/design/brand-hub-v1.1 ./docs/design/brand-hub-v1.1
 COPY src/fc ./src/fc
 
 USER nodejs

@@ -74,7 +74,7 @@ test('V1.1 Dashboard shows selected-channel orders and batch cards from the live
 
     failOrders = true;
     await page.goto(origin + '/brand/setup-status?channel=dtc');
-    await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
+    await page.getByRole('link', { name: 'Hommio Brand Hub dashboard', exact: true }).click();
     await wait(orders.getByRole('alert').getByText('Could not load orders.'));
     await wait(batch);
     assert.equal(await row.count(), 0);

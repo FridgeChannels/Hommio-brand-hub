@@ -3,12 +3,7 @@ const { chromium } = require('playwright');
 
 const origin = process.env.HUB_LIVE_ORIGIN || 'http://127.0.0.1:8081';
 const settings = '/brand/settings/integrations';
-const paths = {
-  shopify: '/brand-config?section=shopify',
-  klaviyo: '/brand-config?section=klaviyo',
-  toki: '/brand-config?section=toki',
-  amazon: '/reorder/settings/amazon',
-};
+const oldLinks='main a[href*="/brand-config"], main a[href*="/reorder/settings"]';
 const result = {
   dtc: {
     shopify: { status: 'connected', shop: 'tracking-test.myshopify.com' },
@@ -30,7 +25,7 @@ async function run() {
         let status = 200;
         await page.route('**/api/admin/integration-status?*', route => {
           const url = new URL(route.request().url());
-          requests.push([route.request().method(), url.searchParams.get('channel')]);
+          requests.push([route.request().method(), url.searchParams.get('channel'), url.searchParams.get('view')]);
           const provider = url.searchParams.get('provider');
           const providers = provider ? { [provider]: result[channel][provider] } : result[channel];
           return route.fulfill({ status, json: { channel, providers } });
@@ -42,12 +37,14 @@ async function run() {
         await page.goto(origin + direct, { waitUntil: 'domcontentloaded' });
         assert.doesNotMatch(await page.locator('main').innerText(), /fieldwork-coffee|Sample workspace connection|mockdata/i);
         await field.getByText(value, { exact: true }).waitFor({ timeout: 5000 });
+        assert.equal(requests.length,1,'each first screen uses a single scoped status request');
+        if(channel==='dtc')assert.equal(requests[0][2],'shop');
         const paintTime = () => field.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
           const bounds = el.getBoundingClientRect();
           resolve(bounds.top >= 0 && bounds.bottom <= innerHeight ? performance.now() : Infinity);
         }))));
         const directMs = await paintTime();
-        assert.equal(await page.locator('main a[href="' + origin + paths[id] + '"]').count(), 1);
+        assert.equal(await page.locator(oldLinks).count(), 0);
 
         await page.locator('main').getByRole('link', { name: 'Integrations', exact: true }).click();
         for (const [provider, label] of Object.entries(channel === 'dtc'
@@ -72,7 +69,7 @@ async function run() {
           for (const [provider, name] of [['klaviyo', 'Klaviyo'], ['toki', 'Toki / Loyalty']]) {
             await page.locator('main').getByRole('link', { name: 'Integrations', exact: true }).click();
             await page.getByRole('link', { name: name + ' settings', exact: true }).click();
-            assert.equal(await page.locator('main a[href="' + origin + paths[provider] + '"]').count(), 1);
+            assert.equal(await page.locator(oldLinks).count(), 0);
           }
           await page.goto(origin + direct);
         }
@@ -80,7 +77,7 @@ async function run() {
         status = 503;
         await page.reload();
         await page.locator('[data-integration-status]').getByText('Unknown', { exact: true }).waitFor();
-        assert.equal(await page.locator('main a[href="' + origin + paths[id] + '"]').count(), 1);
+        assert.equal(await page.locator(oldLinks).count(), 0);
         if (channel === 'dtc') {
           status = 401;
           await page.reload();

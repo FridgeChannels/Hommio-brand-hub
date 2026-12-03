@@ -245,6 +245,7 @@ async function ensurePresenceAllDefault(
 export async function listSegmentCouponConfig(
   customerId: number,
   discountType: SegmentDiscountType = "percentage",
+  options?: {persistDefaults?:boolean},
 ): Promise<SegmentCouponConfigListResponse> {
   const [presenceMode, segments, configs, campaigns, bindings] = await Promise.all([
     usesPresenceSegmentMode(customerId),
@@ -254,7 +255,7 @@ export async function listSegmentCouponConfig(
     campaignSegmentRepo.listCampaignSegmentsByCustomerId(customerId),
   ]);
 
-  return resolveSegmentCouponRows(customerId, discountType, { presenceMode, segments, configs, campaigns, bindings });
+  return resolveSegmentCouponRows(customerId, discountType, { presenceMode, segments, configs, campaigns, bindings }, options);
 }
 
 export interface SegmentCouponRows {
@@ -269,10 +270,14 @@ export async function resolveSegmentCouponRows(
   customerId: number,
   discountType: SegmentDiscountType,
   { presenceMode, segments: savedSegments, configs, campaigns, bindings }: SegmentCouponRows,
+  {persistDefaults=true}: {persistDefaults?:boolean}={},
 ): Promise<SegmentCouponConfigListResponse> {
   let segments = savedSegments;
   let resolvedConfigs = configs;
-  if (presenceMode) {
+  if (presenceMode && !persistDefaults) {
+    const all = savedSegments.find(segment => segment.segment_id === SYNTHETIC_SEGMENT_ALL_ID);
+    segments = [all ?? {segment_id:SYNTHETIC_SEGMENT_ALL_ID,name:SYNTHETIC_SEGMENT_ALL_NAME,is_active:true,is_processing:false,synced_at:null}];
+  } else if (presenceMode) {
     const defaults = configs.filter(config => config.is_default);
     const established = defaults.length === 1 && defaults[0].segment_id === SYNTHETIC_SEGMENT_ALL_ID && defaults[0].is_active;
     const all = savedSegments.find(segment => segment.segment_id === SYNTHETIC_SEGMENT_ALL_ID);
@@ -282,7 +287,7 @@ export async function resolveSegmentCouponRows(
       await ensurePresenceAllDefault(customerId, discountType);
       resolvedConfigs = await segmentConfigRepo.listConfigsByCustomerId(customerId, discountType);
     }
-  } else {
+  } else if (persistDefaults) {
     resolvedConfigs = await reconcileKlaviyoModeDefaults(customerId, discountType, configs);
   }
 

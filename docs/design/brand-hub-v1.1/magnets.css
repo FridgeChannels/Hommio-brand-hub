@@ -77,7 +77,6 @@ tr[data-do=mx-go],tr[data-do=mx-card-detail]{cursor:pointer}.mx-meta{display:blo
   max-width: 1120px;
   margin-inline: auto;
 }
-.order-sheet + .ops-original { max-width: 1120px; margin-inline: auto; }
 .order-heading { margin-bottom: 24px; }
 .order-heading h1 {
   margin: 0; font: 500 clamp(32px, 3vw, 44px)/1.1 var(--serif);
