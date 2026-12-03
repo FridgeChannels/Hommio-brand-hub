@@ -13,7 +13,30 @@ function fail(error: { message: string } | null): void {
   if (error) throw new Error(error.message);
 }
 
+export async function listCampaignProducts(customerId: number, channel: Channel) {
+  const { data, error } = await getSupabase()
+    .from("hommio_product")
+    .select("id,title,asin")
+    .eq("customer_id", customerId)
+    .eq("channel", channel)
+    .or("status.is.null,status.not.in.(draft,archived)")
+    .ilike("url", "https://%")
+    .order("title")
+    .order("id");
+  fail(error);
+  return data ?? [];
+}
+
 export async function saveCampaignRow(customerId: number, campaign: CampaignRecord): Promise<CampaignRecord> {
+  const banner = campaign.blocks.find(block => block.block_type === "banner");
+  const blocks = [...campaign.blocks];
+  if (banner && !blocks.some(block => block.block_type === "hero")) {
+    const payload = banner.payload as { imageUrl: string; alt: string; targetUrl: string };
+    blocks.push({
+      block_type: "hero",
+      payload: { title: campaign.name, imageUrl: payload.imageUrl, alt: payload.alt, destinationType: "activity", url: payload.targetUrl },
+    });
+  }
   const { data, error } = await getSupabase().rpc("hommio_save_campaign", {
     p_customer_id: customerId,
     p_id: isUuid(campaign.id) ? campaign.id : null,
@@ -23,7 +46,7 @@ export async function saveCampaignRow(customerId: number, campaign: CampaignReco
     p_ends_at: campaign.endsAt,
     p_priority: campaign.priority ?? 3,
     p_audience: campaign.audience,
-    p_blocks: campaign.blocks,
+    p_blocks: blocks,
     p_draft: campaign.draft ?? null,
   });
   fail(error);
@@ -44,62 +67,36 @@ export interface StoredSurveyRow {
   questions: { id: string; prompt: string; required: boolean; options: string[] }[];
 }
 
+export class SurveyHistoryConflict extends Error {}
+export class SurveySaveUnavailable extends Error {}
+
 export async function saveSurveyRow(customerId: number, survey: StoredSurveyRow): Promise<StoredSurveyRow> {
-  const supabase = getSupabase();
-  const fields = {
-    customer_id: customerId,
-    channel: survey.channel,
-    title: survey.title,
-    starts_at: survey.startsAt,
-    ends_at: survey.endsAt,
-    points: survey.channel === "amazon" ? null : survey.points,
-    max_points: survey.channel === "amazon" ? null : survey.maxPoints,
-    repeat_days: survey.repeatDays,
-  };
-  let id = survey.id;
-  if (isUuid(id)) {
-    const { error } = await supabase.from("hommio_survey").update(fields).eq("id", id).eq("customer_id", customerId);
-    fail(error);
-  } else {
-    const { data, error } = await supabase.from("hommio_survey").insert(fields).select("id").single();
-    fail(error);
-    id = String(data?.id ?? "");
-    if (!isUuid(id)) throw new Error("Survey was not stored");
+  if (survey.audience.some((rule) => rule.kind === "batch" && !isUuid(rule.boxId))) {
+    throw new Error("箱子还没有入库");
   }
-  const { error: dropAudience } = await supabase.from("hommio_audience_rule").delete().eq("customer_id", customerId).eq("owner_id", id);
-  fail(dropAudience);
-  const { error: dropQuestions } = await supabase.from("hommio_survey_question").delete().eq("survey_id", id);
-  fail(dropQuestions);
-  if (survey.audience.length) {
-    const { error } = await supabase.from("hommio_audience_rule").insert(survey.audience.map((rule) => {
-      if (rule.kind === "batch" && !isUuid(rule.boxId)) throw new Error("箱子还没有入库");
-      return {
-        customer_id: customerId,
-        owner_type: "survey",
-        owner_id: id,
-        kind: rule.kind,
-        box_id: rule.kind === "batch" ? rule.boxId : null,
-        dimension_key: rule.kind === "dimension" ? rule.dimensionKey : null,
-        operator: "eq",
-        value: rule.kind === "dimension" ? rule.value : null,
-      };
-    }));
-    fail(error);
+  const { data, error } = await getSupabase().rpc("hommio_save_survey", {
+    p_customer_id: customerId,
+    p_id: isUuid(survey.id) ? survey.id : null,
+    p_channel: survey.channel,
+    p_title: survey.title,
+    p_starts_at: survey.startsAt,
+    p_ends_at: survey.endsAt,
+    p_points: survey.channel === "amazon" ? null : survey.points,
+    p_max_points: survey.channel === "amazon" ? null : survey.maxPoints,
+    p_repeat_days: survey.repeatDays,
+    p_audience: survey.audience,
+    p_questions: survey.questions.map(({ prompt, required, options }) => ({ prompt, required, options })),
+  });
+  if (error?.code === "55000") throw new SurveyHistoryConflict(error.message);
+  if (error?.code === "PGRST202") {
+    throw new SurveySaveUnavailable("Survey saving is unavailable until the database update is installed.");
   }
-  let questions = survey.questions;
-  if (survey.questions.length) {
-    const { data, error } = await supabase.from("hommio_survey_question").insert(survey.questions.map((question, index) => ({
-      survey_id: id,
-      prompt: question.prompt,
-      required: question.required,
-      position: index,
-      options: question.options,
-    }))).select("id, position");
-    fail(error);
-    const ids = new Map((data ?? []).map((row) => [Number(row.position), String(row.id)]));
-    questions = survey.questions.map((question, index) => ({ ...question, id: ids.get(index) || question.id }));
+  fail(error);
+  const saved = data as Pick<StoredSurveyRow, "id" | "questions"> | null;
+  if (typeof saved?.id !== "string" || !isUuid(saved.id) || !Array.isArray(saved.questions)) {
+    throw new Error("Survey was not stored");
   }
-  return { ...survey, id, questions };
+  return { ...survey, id: saved.id, questions: saved.questions };
 }
 
 export async function saveSurveySubmission(
@@ -195,6 +192,8 @@ export interface ProductWrite {
   productTypes: string[];
   classifications: string[];
   url: string | null;
+  sku?: string | null;
+  catalogSavedAt?: string;
 }
 
 export async function upsertProductRows(customerId: number, products: ProductWrite[]): Promise<void> {
@@ -216,6 +215,8 @@ export async function upsertProductRows(customerId: number, products: ProductWri
     brand: product.brand,
     product_types: product.productTypes,
     classifications: product.classifications,
+    ...(product.sku !== undefined && { shopify_sku: product.sku }),
+    ...(product.catalogSavedAt && { catalog_saved_at: product.catalogSavedAt }),
   })), { onConflict: "customer_id,channel,external_id" });
   fail(error);
 }

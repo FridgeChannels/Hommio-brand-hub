@@ -643,7 +643,7 @@ test('Brands edit related products from their channel catalog with save, cancel 
    await dialog.getByRole('button',{name:'Save changes',exact:true}).click();
    assert.equal(await page.locator('[data-community-card="EDIT-HIDDEN"]').count(),1,'editing keeps hidden state');
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-   const storedCatalog=await page.evaluate(()=>Hub.resources('products'));
+   const storedCatalog=await page.evaluate(()=>Hub.get('resource-products'));
    assert.equal(storedCatalog.length,3);
    await page.goto(origin+'/brand/resources/community/library?channel=amazon');
    await page.evaluate(()=>{Hub.set('amazon-catalog',[]);Hub.set('community-workspace',{posts:[{id:'EDIT-POST',name:'Amazon story',author:'@amazon',platform:'TikTok'}],states:{}});});
@@ -898,4 +898,15 @@ test('Related products scroll horizontally and selection is limited to three',as
    await context.close();
   }
  }finally{await browser.close();}
+});
+
+
+test('Standalone Community module preserves the hosted live Community route',()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const registered=[];
+ const Hub={h:String,get:(_key,value)=>value,page:(path)=>registered.push(path),action:()=>{},afterRender:()=>{},render:()=>{},ctx:{path:'/brand/resources/community'}};
+ const sandbox={URL,URLSearchParams,document:{baseURI:'https://brand.example/brand-ui-assets/',addEventListener:()=>{}},window:{Hub},Map,Set};
+ vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname,'community.js'),'utf8'),sandbox);
+ assert.deepEqual(registered,[]);
+ assert.equal(Hub.communityAnalytics,undefined);
 });

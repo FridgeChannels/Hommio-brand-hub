@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { env } from "../config/env.js";
 import { errorJson, json } from "./http.js";
+import { registeredCardUrl } from "./registered-card.js";
 import {
   shopifyCustomerAccountClientSecretRef,
   hasSecret,
@@ -230,7 +231,7 @@ async function resolveTapEntry(input: {
   };
 }
 
-async function getCustomerOAuthAppConfig(shop: string): Promise<{
+export async function getCustomerOAuthAppConfig(shop: string): Promise<{
   customerId: number;
   clientId: string;
   clientSecret: string | null;
@@ -273,6 +274,11 @@ export async function handleShopifyCustomerOAuthStart(
       tagId,
       magnetIdParam,
     });
+    const cardUrl = await registeredCardUrl(entry.magnetSn);
+    if (cardUrl) {
+      redirect(res, cardUrl + "/me");
+      return;
+    }
     await assertMagnetAvailableForBinding(req, entry.magnetId, redirectedFrom);
     const shop = entry.shop;
     const oauthApp = await getCustomerOAuthAppConfig(shop);
@@ -393,6 +399,11 @@ export async function handleShopifyCustomerOAuthCallback(
       return;
     }
 
+    const cardUrl = await registeredCardUrl(session.magnetSn);
+    if (cardUrl) {
+      redirect(res, cardUrl + "/me");
+      return;
+    }
     const shop = session.shopDomain;
     const oauthApp = await getCustomerOAuthAppConfig(shop);
     const openIdConfig = await discoverOpenIdConfiguration(shop);
@@ -575,6 +586,11 @@ export async function handleShopifyCustomerUnlink(
       throw new Error(magnetSnParam ? "magnet_not_found" : "invalid_magnet_sn");
     }
 
+    const cardUrl = await registeredCardUrl(magnet.sn);
+    if (cardUrl) {
+      redirect(res, cardUrl + "/me");
+      return;
+    }
     if (!fcUserId) {
       redirectToShopifyLoginThenUnlink(magnet.sn);
       return;

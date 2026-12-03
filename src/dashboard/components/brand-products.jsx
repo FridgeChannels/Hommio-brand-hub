@@ -1,4 +1,6 @@
 import { readDashboard } from "../lib/page-data.js";
+import { FeaturedProductList } from "./featured-product-list.jsx";
+import { PublicStorefrontSetting } from "./public-storefront-setting.jsx";
 // Products for the logged-in FridgeChannel Admin.
 // DTC lists Shopify products and can refresh now. Tags are Shopify tags.
 // Amazon lists authorized product info. The tag line is openTracking: read-only.
@@ -67,6 +69,8 @@ function BrandProductsPage({ channel = "dtc" }) {
   return (
     <main className="admin-content">
       <div className="cfg-page brand-inserts-page" data-product-source={view?.source || ""}>
+        <FeaturedProductList key={channel} channel={channel}/>
+        {channel === "dtc" && <PublicStorefrontSetting/>}
         <CfgSection
           title="Products"
           desc={channel === "amazon"

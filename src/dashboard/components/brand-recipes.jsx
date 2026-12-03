@@ -1,229 +1,176 @@
 import { readDashboard } from "../lib/page-data.js";
-// Brand recipe and Mate config. Shopping list stays on. Card lists stay on the SN.
-const { useState: useStateBrandRecipes, useEffect: useEffectBrandRecipes } = React;
+const { useEffect: useRecipeEffect, useState: useRecipeState } = React;
+
+function newRecipeIngredient() {
+  return { name: "", amount: "", aliases: "", productId: "", hint: "" };
+}
+
+function recipeDraft(recipe) {
+  return recipe ? {
+    ...recipe,
+    imageUrl: recipe.imageUrl ?? "",
+    ingredients: recipe.ingredients.map(row => ({
+      ...row, aliases: row.aliases.join(", "), productId: row.product?.id ?? "", hint: row.hint ?? "",
+    })),
+  } : { title: "", body: "", imageUrl: "", enabled: true, ingredients: [newRecipeIngredient()] };
+}
 
 function BrandRecipesPage({ channel = "dtc" }) {
-  const [data, setData] = useStateBrandRecipes(null);
-  const [loading, setLoading] = useStateBrandRecipes(true);
-  const [error, setError] = useStateBrandRecipes("");
-  const [title, setTitle] = useStateBrandRecipes("");
-  const [mate, setMate] = useStateBrandRecipes("");
-  const [saving, setSaving] = useStateBrandRecipes(false);
-  const [adding, setAdding] = useStateBrandRecipes(false);
+  const [data, setData] = useRecipeState(null);
+  const [error, setError] = useRecipeState("");
+  const [draft, setDraft] = useRecipeState(null);
+  const [saving, setSaving] = useRecipeState(false);
+  const [saved, setSaved] = useRecipeState("");
+  const endpoint = "/api/admin/recipes?view=published&channel=" + channel;
 
-  useEffectBrandRecipes(() => {
-    let cancelled = false;
-    setLoading(true);
+  async function read(options) {
+    const response = await readDashboard(endpoint, options);
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || "Could not load recipes");
+    return body;
+  }
+
+  useRecipeEffect(() => {
+    let current = true;
+    setData(null);
+    setDraft(null);
+    setSaved("");
     setError("");
-    readDashboard(`/api/admin/recipes?channel=${encodeURIComponent(channel)}`, { credentials: "same-origin" })
-      .then(async (res) => {
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body.error || "Failed to load recipes");
-        return body;
-      })
-      .then((body) => {
-        if (!cancelled) setData(body);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err.message || "Failed to load recipes");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => { cancelled = true; };
+    void read().then(result => { if (current) setData(result); })
+      .catch(err => { if (current) setError(err.message); });
+    return () => { current = false; };
   }, [channel]);
 
-  const saveRecipe = async (event) => {
-    event.preventDefault();
-    if (saving) return;
-    const nextTitle = title.trim();
-    const nextMate = mate.trim();
-    if (!nextTitle || !nextMate) {
-      setError("Enter a recipe title and a Mate product.");
-      return;
-    }
-    setSaving(true);
+  function editRecipe(recipe) {
+    setDraft(recipeDraft(recipe));
     setError("");
+    setSaved("");
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    setError("");
+    setSaving(true);
     try {
-      const res = await readDashboard("/api/admin/recipes", {
+      const result = await read({
         method: "POST",
-        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "add-recipe",
+          ...draft,
           channel,
-          title: nextTitle,
-          mate: nextMate,
+          ingredients: draft.ingredients.map(row => ({
+            name: row.name, amount: row.amount, hint: row.hint, productId: row.productId,
+            aliases: row.aliases.split(",").map(alias => alias.trim()).filter(Boolean),
+          })),
         }),
       });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Could not save the recipe");
-      setData(body);
-      setTitle("");
-      setMate("");
-      setAdding(false);
+      setData(result);
+      setDraft(null);
+      setSaved(draft.enabled ? "Recipe published to this channel." : "Recipe saved as a draft.");
     } catch (err) {
-      setError(err.message || "Could not save the recipe");
+      setError(err.message);
     } finally {
       setSaving(false);
     }
-  };
+  }
 
-  const channelLabel = channel === "amazon" ? "Amazon" : "DTC";
-  const recipes = data?.recipes || [];
-  const pairings = data?.pairings || [];
-  const products = data?.products || [];
-  const hommioRecipes = recipes.filter((recipe) => recipe.owner === "hommio");
-  const brandRecipes = recipes.filter((recipe) => recipe.owner === "brand");
+  function editIngredient(index, key, value) {
+    setDraft(current => ({
+      ...current,
+      ingredients: current.ingredients.map((row, i) => i === index ? { ...row, [key]: value } : row),
+    }));
+  }
 
-  const recipeCard = (recipe) => {
-    const mates = pairings.filter((item) => item.recipeId === recipe.id);
+  function showRecipes(recipes, heading) {
     return (
-      <article
-        key={recipe.id}
-        role="listitem"
-        className="brand-list-card is-static"
-        data-recipe-id={recipe.id}
-        data-recipe-owner={recipe.owner}
-      >
-        <header className="brand-list-card-head">
-          <h3 className="brand-list-card-title">{recipe.title}</h3>
-          <span>{recipe.owner === "hommio" ? "Included for every brand" : "Your recipe"}</span>
-        </header>
-        <dl className="brand-list-card-facts">
-          <div>
-            <dt>Owner</dt>
-            <dd>{recipe.owner === "hommio" ? "Hommio" : "Brand"}</dd>
-          </div>
-          <div>
-            <dt>Mate count</dt>
-            <dd>{mates.length}</dd>
-          </div>
-          <div>
-            <dt>Mate product</dt>
-            <dd>
-              {mates.length > 0
-                ? mates.map((item) => item.ingredient).join(", ")
-                : "No product mate"}
-            </dd>
-          </div>
-        </dl>
-      </article>
+      <section className="brand-task-panel">
+        <h3>{heading}</h3>
+        {recipes.length === 0 && <p>No recipes on this channel yet.</p>}
+        <div className="brand-insert-list">
+          {recipes.map(recipe => (
+            <article className="brand-list-card is-static" key={recipe.id} data-recipe-id={recipe.id}>
+              <header className="brand-list-card-head">
+                <h4 className="brand-list-card-title">{recipe.title}</h4>
+                <button type="button" className="btn" onClick={() => editRecipe(recipe)}>Edit</button>
+              </header>
+              <dl className="brand-list-card-facts">
+                <div><dt>Status</dt><dd>{recipe.enabled ? "Published" : "Draft"}</dd></div>
+                <div><dt>Ingredients</dt><dd>{recipe.ingredients.length}</dd></div>
+                <div><dt>Mate product</dt><dd>{recipe.ingredients.map(row => row.product?.title).filter(Boolean).join(", ") || "None"}</dd></div>
+              </dl>
+            </article>
+          ))}
+        </div>
+      </section>
     );
-  };
+  }
 
+  const label = channel === "amazon" ? "Amazon" : "DTC";
   return (
     <main className="admin-content">
       <div className="cfg-page brand-inserts-page">
-        <CfgSection
-          title="Recipes"
-          desc={`What you do here: keep shopping-list recipes for ${channelLabel}. Hommio defaults stay on. You only add recipes that pair with your own products.`}
-          action={!loading && data && !adding ? (
-            <button type="button" className="btn accent" data-add-recipe="" onClick={() => setAdding(true)}>
-              Add recipe
-            </button>
-          ) : null}
-        >
-          <p className="brand-task-lead" data-shopping-list-enabled="true">
-            Shopping list is always on for cardholders. This page only manages recipes.
-          </p>
-          {loading && <PageLoading />}
+        <CfgSection title="Shopping List" desc={`Manage the recipes and product pairings visible on ${label} cards.`}
+          action={data && !draft && <button type="button" className="btn accent" data-add-recipe="" onClick={() => editRecipe()}>Add recipe</button>}>
+          <p className="brand-task-lead" data-shopping-list-enabled="true">Shopping list is always on. Publish recipes to show them on this channel.</p>
+          {!data && !error && <PageLoading />}
           {error && <p role="alert">{error}</p>}
-          {!loading && data && (
+          {saved && <p role="status">{saved}</p>}
+          {data && draft && (
+            <form className="brand-campaign-form" data-recipe-compose="" onSubmit={save}>
+              <label className="cfg-field">Recipe title
+                <input className="cfg-input" data-recipe-title="" required maxLength={160} value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} />
+              </label>
+              <label className="cfg-field">Cover image URL
+                <input className="cfg-input" inputMode="url" maxLength={1500} value={draft.imageUrl} onChange={e => setDraft({ ...draft, imageUrl: e.target.value })} />
+              </label>
+              <label className="cfg-field">Instructions
+                <textarea className="cfg-input" required rows={4} maxLength={5000} value={draft.body} onChange={e => setDraft({ ...draft, body: e.target.value })} />
+              </label>
+              {draft.ingredients.map((row, index) => (
+                <fieldset className="brand-task-panel" key={index}>
+                  <legend>Ingredient {index + 1}</legend>
+                  <label className="cfg-field">Name
+                    <input className="cfg-input" required maxLength={160} value={row.name} onChange={e => editIngredient(index, "name", e.target.value)} />
+                  </label>
+                  <label className="cfg-field">Amount
+                    <input className="cfg-input" placeholder="1 cup" maxLength={80} value={row.amount} onChange={e => editIngredient(index, "amount", e.target.value)} />
+                  </label>
+                  <label className="cfg-field">Other names, separated by commas
+                    <input className="cfg-input" value={row.aliases} onChange={e => editIngredient(index, "aliases", e.target.value)} />
+                  </label>
+                  <label className="cfg-field">Mate product
+                    <select className="cfg-input" data-recipe-mate="" value={row.productId} onChange={e => editIngredient(index, "productId", e.target.value)}>
+                      <option value="">No product pairing</option>
+                      {row.productId && !data.products.some(product => product.id === row.productId) &&
+                        <option value={row.productId}>{row.product?.title ?? "Unavailable product"}</option>}
+                      {data.products.map(product => <option key={product.id} value={product.id}>{product.title}</option>)}
+                    </select>
+                  </label>
+                  {row.productId && <label className="cfg-field">Pairing message
+                    <input className="cfg-input" maxLength={250} value={row.hint} onChange={e => editIngredient(index, "hint", e.target.value)} />
+                  </label>}
+                  {draft.ingredients.length > 1 && <button type="button" className="btn" onClick={() => setDraft({ ...draft, ingredients: draft.ingredients.filter((_, i) => i !== index) })}>Remove ingredient</button>}
+                </fieldset>
+              ))}
+              <button type="button" className="btn" disabled={draft.ingredients.length >= 30} onClick={() => setDraft({ ...draft, ingredients: [...draft.ingredients, newRecipeIngredient()] })}>Add ingredient</button>
+              <label className="cfg-field">Publication
+                <select className="cfg-input" value={draft.enabled ? "published" : "draft"}
+                  onChange={e => setDraft({ ...draft, enabled: e.target.value === "published" })}>
+                  <option value="published">Published on {label}</option>
+                  <option value="draft">Draft</option>
+                </select>
+              </label>
+              <CfgActions>
+                <button className="btn accent" disabled={saving}>{saving ? "Saving…" : "Save recipe"}</button>
+                <button type="button" className="btn" disabled={saving} onClick={() => setDraft(null)}>Cancel</button>
+              </CfgActions>
+            </form>
+          )}
+          {data && !draft && (
             <>
-              <section className="brand-task-panel" data-recipe-defaults="">
-                <h3>Hommio defaults</h3>
-                <p className="brand-campaign-note">These stay available for every brand. You do not edit them here.</p>
-                {hommioRecipes.length === 0 ? (
-                  <p>No Hommio defaults in this workspace.</p>
-                ) : (
-                  <div className="brand-insert-list" role="list">
-                    {hommioRecipes.map(recipeCard)}
-                  </div>
-                )}
-              </section>
-
-              <section className="brand-task-panel" data-recipe-brand="">
-                <header className="brand-task-panel-head">
-                  <div>
-                    <h3>Your recipes</h3>
-                    <p className="brand-campaign-note">Each recipe needs a Mate: the product it pairs with on the card.</p>
-                  </div>
-                </header>
-                {brandRecipes.length === 0 && !adding && (
-                  <div className="brand-empty-state" data-recipe-empty="">
-                    <p>You have not added a brand recipe yet.</p>
-                    <button type="button" className="btn accent" onClick={() => setAdding(true)}>
-                      Add your first recipe
-                    </button>
-                  </div>
-                )}
-                {brandRecipes.length > 0 && (
-                  <div className="brand-insert-list" role="list">
-                    {brandRecipes.map(recipeCard)}
-                  </div>
-                )}
-              </section>
-
-              {adding && (
-                <section className="brand-task-panel is-active" data-recipe-compose="">
-                  <header className="brand-task-panel-head">
-                    <div>
-                      <h3>Add a recipe</h3>
-                      <p className="brand-campaign-note">
-                        Mate means the product this recipe pairs with (pick from your catalog or type a name).
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
-                        setAdding(false);
-                        setTitle("");
-                        setMate("");
-                        setError("");
-                      }}
-                    >
-                      Cancel
-                    </button>
-                  </header>
-                  <form className="brand-recipe-form" onSubmit={saveRecipe}>
-                    <label htmlFor="brand-recipe-title">
-                      Recipe title
-                      <input
-                        id="brand-recipe-title"
-                        className="cfg-input"
-                        data-recipe-title=""
-                        value={title}
-                        onChange={(event) => setTitle(event.target.value)}
-                        autoComplete="off"
-                        placeholder="e.g. Strawberry bar bowl"
-                      />
-                    </label>
-                    <label htmlFor="brand-recipe-mate">
-                      Mate product
-                      <input
-                        id="brand-recipe-mate"
-                        className="cfg-input"
-                        data-recipe-mate=""
-                        list="brand-recipe-products"
-                        value={mate}
-                        onChange={(event) => setMate(event.target.value)}
-                        placeholder="Your product name"
-                        autoComplete="off"
-                      />
-                    </label>
-                    <datalist id="brand-recipe-products">
-                      {products.map((product) => (
-                        <option key={product.id} value={product.title} />
-                      ))}
-                    </datalist>
-                    <button type="submit" className="btn accent" data-save-recipe="">
-                      {saving ? "Saving…" : "Save recipe"}
-                    </button>
-                  </form>
-                </section>
-              )}
+              {showRecipes(data.recipes.filter(recipe => recipe.owner !== "hommio"), "Your recipes")}
+              {data.recipes.some(recipe => recipe.owner === "hommio") &&
+                showRecipes(data.recipes.filter(recipe => recipe.owner === "hommio"), "Hommio defaults")}
             </>
           )}
         </CfgSection>

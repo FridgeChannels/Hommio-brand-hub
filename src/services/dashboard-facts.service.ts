@@ -1,5 +1,5 @@
 import { buildSampleFacts, readDashboardFacts, type DashboardChannel, type DashboardFacts, type MetricReading } from "../hommio/dashboard-facts.js";
-import { loadDashboardFacts, replaceSampleFacts } from "../repositories/hommio-dashboard-facts.repo.js";
+import { loadDashboardFacts, loadLiveDashboardFacts, replaceSampleFacts } from "../repositories/hommio-dashboard-facts.repo.js";
 
 export function monthRange(at = new Date()): { from: string; to: string } {
   const from = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)).toISOString();
@@ -32,6 +32,19 @@ export async function readBrandDashboard(customerId: number, channel: DashboardC
     sampleVersion: sampleVersion(facts),
     readings,
   };
+}
+
+const LIVE_METRICS = new Set([
+  "active_household", "revenue_household", "cumulative_revenue", "recommendation_clicks",
+  "dtc_jump", "amazon_jump", "related_product_clicks", "verified_attributed_sales", "repurchase_rate", "revenue_report",
+]);
+
+export async function readLiveBrandDashboard(customerId: number, channel: DashboardChannel, at = new Date()) {
+  const { from } = monthRange(at);
+  const nextMonth = Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1);
+  const to = new Date(Math.min(nextMonth - 1, at.getTime())).toISOString();
+  const facts = await loadLiveDashboardFacts(customerId, channel, from, new Date(nextMonth).toISOString());
+  return { from, to, readings: readDashboardFacts({ channel, from, to, facts }).filter(reading => LIVE_METRICS.has(reading.key)) };
 }
 
 export async function syncSampleDashboard(customerId: number, version: 1 | 2, at = new Date()): Promise<void> {

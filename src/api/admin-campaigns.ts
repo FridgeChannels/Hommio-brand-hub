@@ -2,6 +2,7 @@ import { bindMembershipPremises } from "./membership-premises.js";
 import { loadDimensionLibrary } from "./dimension-library.js";
 import { loadQuikrLibrary, storeQuikrDocument } from "./quikr-library.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { handleLiveCampaigns } from "./admin-campaigns-live.js";
 import { audienceOptions, listCampaigns, saveCampaign } from "../brand-console/admin-campaigns.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
@@ -13,6 +14,7 @@ import { isUuid, saveCampaignRow } from "../repositories/hommio-brand.repo.js";
 import { generateCampaignBanner, maxBannerUploadBytes, prepareCampaignBanner } from "../services/campaign-banner.service.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { getRequestCustomerId } from "./tenant-context.js";
+import { listCampaignProducts } from "../repositories/hommio-brand.repo.js";
 
 function channelOf(value: unknown): Channel {
   return value === "amazon" ? "amazon" : "dtc";
@@ -25,8 +27,10 @@ export async function handleAdminCampaignsApi(
   url: URL,
 ): Promise<boolean> {
   if (!pathname.startsWith("/api/admin/campaigns")) return false;
+  const live = url.searchParams.get("view") === "live";
+  if (live) res.setHeader("Cache-Control", "private, no-store");
 
-  let customerId = 0;
+  let customerId: number;
   try {
     customerId = await getRequestCustomerId(req, res);
   } catch (error) {
@@ -35,11 +39,16 @@ export async function handleAdminCampaignsApi(
     return true;
   }
 
+  if (live) {
+    await handleLiveCampaigns(req, res, pathname, url, customerId);
+    return true;
+  }
+
   try {
     if (req.method === "GET" && pathname === "/api/admin/campaigns") {
       const channel = channelOf(url.searchParams.get("channel"));
       const workspace = await freshWorkspace(customerId, loadCampaigns);
-      json(res, 200, { channel, campaigns: listCampaigns(workspace, channel) });
+      json(res, 200, { channel, campaigns: listCampaigns(workspace, channel, { includeDrafts: true }) });
       return true;
     }
     if (req.method === "POST" && pathname === "/api/admin/campaigns/banner") {
@@ -95,6 +104,7 @@ export async function handleAdminCampaignsApi(
       if (surveys?.error) throw new Error(surveys.error.message);
       const options = audienceOptions(workspace, channel);
       json(res, 200, { ...options,
+        products: await listCampaignProducts(customerId, channel),
         surveys: surveys?.data ?? [],
         rewardCoupons: coupons.filter(coupon => coupon.channel === channel && canIssue(coupon)).map(({ id, title }) => ({ id, title })),
       });

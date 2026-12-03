@@ -30,12 +30,14 @@ async function check<T>(read: Promise<T>): Promise<T | null> {
   }
 }
 
-async function storeConnected(configId: number, channel: Channel) {
+async function storeConnected(configId: number, channel: Channel, live: boolean) {
   if (channel === "amazon") {
     const accounts = await listSellingAccounts(configId);
-    return accounts.some(account => account.seller_id?.trim());
+    const hasSeller = accounts.some(account => account.seller_id?.trim());
+    // A saved seller ID establishes a catalog scope, not external authorization.
+    return live && hasSeller ? null : hasSeller;
   }
-  const shop = await getShopifyConfigByCustomerId(configId);
+  const shop = await getShopifyConfigByCustomerId(configId, { activeOnly: live });
   return Boolean(shop?.shop_domain?.trim() && shop.access_token_ref && await hasSecret(shop.access_token_ref));
 }
 
@@ -58,14 +60,14 @@ async function hasPublication(customerId: number, channel: Channel) {
   return data.length > 0;
 }
 
-async function readSetupFacts(customerId: number, configId: number, channel: Channel) {
+async function readSetupFacts(customerId: number, configId: number, channel: Channel, live: boolean) {
   const workspace = createWorkspace();
   const loyaltyCheck = channel === "dtc"
     ? check(loadTokiStatus(workspace, customerId).then(() => workspace.console.tokiConnected))
     : Promise.resolve(null);
   const productSamples = channel === "dtc" ? SHOPIFY_PRODUCT_SEED : AMAZON_AUTHORIZED_CATALOG;
   const [store, loyalty, products, rewards, batches, published] = await Promise.all([
-    check(storeConnected(configId, channel)),
+    check(storeConnected(configId, channel, live)),
     loyaltyCheck,
     check(catalogState(customerId, channel, productSamples.map(item => item.id))),
     check(loyaltyCheck.then(connected => {
@@ -86,7 +88,9 @@ export async function handleSetupStatus(req: IncomingMessage, res: ServerRespons
   try {
     const current = await requireCurrentCustomer(req, res);
     const channel = url.searchParams.get("channel") === "amazon" ? "amazon" : "dtc";
-    json(res, 200, await readSetupFacts(Number(current.customer.id), configCustomerIdFor(current), channel));
+    const customerId = Number(current.customer.id);
+    const live = url.searchParams.get("view") === "live";
+    json(res, 200, await readSetupFacts(customerId, live ? customerId : configCustomerIdFor(current), channel, live));
   } catch (err) {
     errorJson(res, err instanceof AuthError ? err.statusCode : 500, err instanceof AuthError ? err.message : "Could not check setup");
   }

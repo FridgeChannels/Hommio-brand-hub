@@ -3,6 +3,22 @@
   const H = window.Hub;
   const {h,button} = H;
   const route = '/brand/resources/quikr';
+  const live = new URL(document.baseURI).pathname === '/brand-ui-assets/';
+  const serviceIds = new Set(['subscription','tracking']);
+  let liveRows = null;
+  let liveError = '';
+  async function shortcutRequest(channel, payload) {
+    const path = '/api/admin/quikr?view=shortcuts&delivery=1&channel='+encodeURIComponent(channel);
+    const early = payload ? null : window.takeInitialBrandRead?.(path);
+    const response = (early && await early) || await fetch(path, {
+      credentials:'same-origin', cache:'no-store',
+      ...(payload ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)} : {}),
+    });
+    if(response.status===401) throw new Error('Sign in to view your Quikr settings.');
+    const result = await response.json();
+    if(!response.ok) throw new Error(result.error || 'Could not read Quikr settings.');
+    return result.shortcuts;
+  }
   const names = {products:'Find products',offers:'Find offers',subscription:'Manage subscription',tracking:'Track an order',support:'Order support'};
   const serviceTerms = {subscription:'manage subscription, cancel, skip delivery',tracking:'track order, where is my order',support:'refund, return, arrived damaged'};
   const defaultSites = {
@@ -55,7 +71,7 @@
       }).catch(()=>{ /* Keep the most recently saved defaults when the site is unavailable. */ });
   }
   function groups(ctx) {
-    const defaults = serviceDefaults(ctx);
+    const defaults = live ? {} : serviceDefaults(ctx);
     const catalog = H.resources('products').filter(row=>{
       if(row.brandId!=null) return String(row.brandId)===String(ctx.brand.id ?? ctx.brand.brandId);
       const sample = H.resourceMockScope?.('products',row,['name','url']);
@@ -67,7 +83,7 @@
       id:'product:'+row.id,name:row.name,product:row,keywords:[row.name,row.tags,...(row.productTypes || [])].filter(Boolean).join(', '),
       url:parseLink(row.url,'products'),sample:H.resourceMockScope?.('products',row,['name','url'])
     }));
-    if(!products.length && ctx.channel==='dtc' && ctx.host==='moshlife.com') {
+    if(!live && !products.length && ctx.channel==='dtc' && ctx.host==='moshlife.com') {
       products.push({id:'product:mosh-peanut-butter-cup',name:'Peanut Butter Cup',product:{id:'mosh-peanut-butter-cup'},
         keywords:'peanut butter, peanut butter cup',url:'https://moshlife.com/products/peanut-butter-cup',
         sample:'MOSH reference product from the Quikr specification. Its official product page has been verified.'});
@@ -77,17 +93,23 @@
       {id:'earn',name:'Available offers',keywords:'earn, unlock offers',url:'/me?tab=earn'}
     ]};
     for(const [id,keywords] of Object.entries(serviceTerms))
-      result[id] = [{id,keywords,url:defaults[id] || '',sample:ctx.host==='fieldwork.example' && defaults[id] ? 'Sample brand website destination.' : ''}];
+      result[id] = [{id,keywords,url:defaults[id] || '',sample:!live && ctx.host==='fieldwork.example' && defaults[id] ? 'Sample brand website destination.' : ''}];
     return result;
   }
   function fields(target,overrides) {
+    if(live && serviceIds.has(target.id)) {
+      const row = liveRows?.find(item=>item.id===target.id);
+      return {keywords:target.keywords,url:row?.url || '',override:Boolean(row?.url)};
+    }
     const saved = overrides[target.id] || {};
     return {keywords:saved.keywords ?? target.keywords,url:saved.url || target.url,override:Boolean(saved.url)};
   }
   function summary(kind,target,overrides) {
     const {keywords,url,override} = fields(target,overrides);
     const effective = url && target.product && H.resourceOps ? H.resourceOps.jumpUrl({...target.product,url}) : url;
-    const source = override ? 'Brand override' : effective ? 'Hommio default' : 'Needs link';
+    const blocked = live && serviceIds.has(target.id) && url &&
+      liveRows?.find(item=>item.id===target.id)?.cardUrl === null;
+    const source = blocked ? 'Saved · unavailable on the card' : override ? 'Brand override' : effective ? 'Hommio default' : 'Needs link';
     const href = effective?.startsWith('/') ? H.consumerUrl(effective) : effective;
     const link = href ? '<a class="qk-url" href="'+h(href)+'" target="_blank" rel="noopener noreferrer">'+h(effective)+'</a>' : '';
     const tag = target.sample && (!override || target.product) ? H.mockTag?.(target.sample) || '' : '';
@@ -107,8 +129,8 @@
     const state = fields(target,overrides);
     const draft = productDrafts.get(target.id);
     const words = draft?.keywords ?? state.keywords, url = draft?.url ?? state.url;
-    const restore = state.override ? button('Use Hommio default','qk-restore',{variant:'ghost'}) : '';
-    const previous = !state.override && legacyLink(kind,ctx);
+    const restore = state.override ? button(live ? 'Clear saved link' : 'Use Hommio default','qk-restore',{variant:'ghost'}) : '';
+    const previous = !live && !state.override && legacyLink(kind,ctx);
     const usePrevious = previous ? button('Use previous link','qk-fill',{variant:'ghost',attrs:{'data-value':previous}}) : '';
     const suggest = term ? button('Add “'+term+'”','qk-term',{variant:'ghost',attrs:{'data-value':term}}) : '';
     return '<fieldset data-qk-target="'+h(target.id)+'" data-initial-url="'+h(state.url)+'" data-initial-keywords="'+h(state.keywords)+'">'+
@@ -129,13 +151,17 @@
   }
   function page(path,q) {
     productDrafts.clear();
-    const ctx = context(), all = groups(ctx), saved = H.get(ctx.key,{});
+    if(live && !liveRows) return H.head({title:'Quikr'})+
+      '<div id="quikr-live-status" aria-live="polite">'+(liveError
+        ? '<p role="alert">'+h(liveError)+'</p>'+H.link('Sign in','/login')+button('Try again','qk-reload')
+        : '<p>Loading Quikr settings…</p>')+'</div>';
+    const ctx = context(), all = groups(ctx), saved = live ? {} : H.get(ctx.key,{});
     const term = q.get('term') || '';
     const old = q.has('intent') && H.resources('quikr').find(rule=>rule.id===q.get('intent'));
     const editing = q.get('edit') || (old ? 'products' : '');
     const productId = q.get('product') || old?.product;
     const product = all.products.find(t=>t.product.id===productId) || all.products[0];
-    if(typeof document!=='undefined') queueMicrotask(()=>discover(ctx));
+    if(!live && typeof document!=='undefined') queueMicrotask(()=>discover(ctx));
     const rows = Object.entries(names).map(([kind,name])=>{
       const targets = all[kind], visible = kind==='products' && product ? [product] : targets;
       const isEditing = kind===editing && targets.length;
@@ -150,6 +176,18 @@
       '<div class="panel qk-list"><div aria-hidden="true" class="qk-line qk-labels"><span>Capability</span><span>Keywords</span><span>Destination link</span></div>'+rows+'</div>';
   }
   H.page(route,page);
+  H.action('qk-reload',()=>{ liveError=''; H.render(); });
+  H.afterRender(()=>{
+    if(!live)return;
+    if(H.ctx.path!==route){ liveRows=null; liveError=''; return; }
+    const status=document.getElementById('quikr-live-status');
+    if(!status || liveError)return;
+    shortcutRequest(context().channel).then(rows=>{
+      if(status.isConnected){ liveRows=rows; H.render(); }
+    }).catch(error=>{
+      if(status.isConnected){ liveError=error.message; H.render(); }
+    });
+  });
   function navigate(kind) {
     productDrafts.clear();
     const q = new URLSearchParams(H.ctx.query);
@@ -195,7 +233,7 @@
   document.addEventListener('input',event=>{
     if(event.target.matches('.qk-editor [name=url]')) event.target.closest('fieldset').dataset.restore='';
   });
-  document.addEventListener('submit',event=>{
+  document.addEventListener('submit',async event=>{
     const form=event.target;
     if(!form.matches('.qk-editor')) return;
     event.preventDefault();
@@ -203,6 +241,28 @@
     const drafts=new Map(kind==='products'?productDrafts:[]);
     for(const block of form.querySelectorAll('fieldset')) drafts.set(block.dataset.qkTarget,readDraft(block));
     const error=form.querySelector('[role=alert]');
+    if(live){
+      const fail=message=>{error.textContent=message;error.hidden=false;};
+      if(!serviceIds.has(kind)) return fail('This capability does not yet have a live save operation.');
+      const draft=drafts.get(kind);
+      const row=liveRows.find(item=>item.id===kind);
+      if(!draft || !row)return fail('Could not read the saved shortcut.');
+      if(draft.keywords!==draft.initialKeywords)return fail('Keyword changes are not available for this shortcut yet.');
+      const url=draft.restore?'':draft.url;
+      const parsed=parseLink(url,kind);
+      if(url && !parsed.startsWith('https://'))return fail('Enter a public HTTPS destination.');
+      const submit=form.querySelector('[type=submit]');
+      if(submit.disabled)return;
+      submit.disabled=true;
+      try{
+        const rows=await shortcutRequest(ctx.channel,{action:'save-shortcut',channel:ctx.channel,id:kind,label:row.label,url});
+        if(!form.isConnected)return;
+        liveRows=rows;
+        navigate('');H.toast('Quikr settings saved');
+      }catch(err){if(form.isConnected)fail(err.message);}
+      finally{submit.disabled=false;}
+      return;
+    }
     for(const [id,draft] of drafts) {
       const target=targets.find(t=>t.id===id);
       if(!target) continue;

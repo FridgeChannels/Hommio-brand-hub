@@ -1,6 +1,6 @@
 alter table public.hommio_campaign
-  add column priority integer not null default 3 check (priority between 1 and 99),
-  add column draft_payload jsonb;
+  add column if not exists priority integer not null default 3 check (priority between 1 and 99),
+  add column if not exists draft_payload jsonb;
 
 create index hommio_campaign_delivery_idx
   on public.hommio_campaign (customer_id, channel, starts_at, ends_at)

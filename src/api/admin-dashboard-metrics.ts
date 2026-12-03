@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AuthError } from "../lib/auth/errors.js";
 import type { DashboardChannel } from "../hommio/dashboard-facts.js";
-import { readBrandDashboard, syncSampleDashboard } from "../services/dashboard-facts.service.js";
+import { readBrandDashboard, readLiveBrandDashboard, syncSampleDashboard } from "../services/dashboard-facts.service.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { getRequestCustomerId } from "./tenant-context.js";
 
@@ -16,6 +16,8 @@ export async function handleAdminDashboardMetricsApi(
   url: URL,
 ): Promise<boolean> {
   if (pathname !== "/api/admin/dashboard-metrics") return false;
+  const live = url.searchParams.get("view") === "live-overview";
+  if (live) res.setHeader("Cache-Control", "private, no-store");
   let customerId: number;
   try {
     customerId = await getRequestCustomerId(req, res);
@@ -25,6 +27,11 @@ export async function handleAdminDashboardMetricsApi(
     return true;
   }
   try {
+    if (live) {
+      if (req.method === "GET") json(res, 200, await readLiveBrandDashboard(customerId, channelOf(url.searchParams.get("channel"))));
+      else errorJson(res, 405, "Method not allowed");
+      return true;
+    }
     if (req.method === "POST") {
       const body = await readJsonBody<{ action?: string; version?: number }>(req);
       if (body.action !== "sync-sample") {
@@ -42,7 +49,8 @@ export async function handleAdminDashboardMetricsApi(
     errorJson(res, 405, "Method not allowed");
     return true;
   } catch (error) {
-    errorJson(res, 400, toErrorMessage(error, "Failed to read dashboard metrics"));
+    if (live) errorJson(res, 503, "Could not read Analytics from the database.");
+    else errorJson(res, 400, toErrorMessage(error, "Failed to read dashboard metrics"));
     return true;
   }
 }

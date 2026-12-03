@@ -69,8 +69,6 @@ const PURCHASED_KEYS = new Set([
   "product_template",
 ]);
 
-const REQUIRED_BLOCKS = ["hero", "recommended_products", "offer"];
-
 const DEFAULT_BLOCKS: CampaignBlock[] = [
   { block_type: "hero", payload: { title: "Default" } },
   { block_type: "recommended_products", payload: { products: [] } },
@@ -165,10 +163,16 @@ function parseAudience(workspace: Workspace, channel: Channel, value: unknown): 
     }
     if (record.kind === "dimension") {
       const dimensionKey = typeof record.dimensionKey === "string" ? record.dimensionKey : "";
-      const ruleValue = typeof record.value === "string" ? record.value.trim() : "";
+      let ruleValue = typeof record.value === "string" ? record.value.trim() : "";
       const dimension = workspace.console.dimensions.find((item) => item.key === dimensionKey);
       if (!dimension || !dimensionAvailable(workspace, dimension, channel) || !ruleValue) {
         throw new Error("Audience dimension is not available");
+      }
+      if (dimensionKey === "amazon_asin") {
+        if (channel !== "amazon" || !/^[a-z0-9]{10}$/i.test(ruleValue)) {
+          throw new Error("Enter a valid Amazon ASIN");
+        }
+        ruleValue = ruleValue.toUpperCase();
       }
       return { kind: "dimension", dimensionKey, value: ruleValue };
     }
@@ -176,7 +180,7 @@ function parseAudience(workspace: Workspace, channel: Channel, value: unknown): 
   });
 }
 
-function parseBlocks(workspace: Workspace, channel: Channel, value: unknown): CampaignBlock[] {
+function parseBlocks(workspace: Workspace, channel: Channel, value: unknown, requireDestination: boolean): CampaignBlock[] {
   if (!Array.isArray(value)) throw new Error("Campaign needs content blocks");
   const blocks: CampaignBlock[] = value.map((block) => {
     if (!block || typeof block !== "object") throw new Error("Campaign block needs a block_type");
@@ -200,11 +204,8 @@ function parseBlocks(workspace: Workspace, channel: Channel, value: unknown): Ca
     }
     return copyBlocks(blocks);
   }
-  for (const required of REQUIRED_BLOCKS) {
-    if (!blocks.some((block) => block.block_type === required)) {
-      throw new Error("Campaign needs a hero, recommended products, and an offer");
-    }
-  }
+  const banners = blocks.filter(block => block.block_type === "hero");
+  if (banners.length !== 1) throw new Error("Campaign needs exactly one banner");
   for (const block of blocks) {
     if (block.block_type !== "offer") continue;
     const payload = block.payload;
@@ -220,11 +221,25 @@ function parseBlocks(workspace: Workspace, channel: Channel, value: unknown): Ca
       throw new Error("Offer must belong to this channel");
     }
   }
-  const hero = blocks.find((block) => block.block_type === "hero");
-  const title = hero && hero.payload && typeof hero.payload === "object" && "title" in hero.payload
-    ? (hero.payload as { title: unknown }).title
-    : "";
-  if (typeof title !== "string" || !title.trim()) throw new Error("Campaign needs a hero");
+  const payload = banners[0]!.payload;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("Campaign needs a banner title");
+  }
+  const hero = asRecord(payload);
+  if (typeof hero.title !== "string" || !hero.title.trim()) throw new Error("Campaign needs a banner title");
+  if (hero.destinationType === "product") {
+    if (typeof hero.productId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(hero.productId) || hero.url) {
+      throw new Error("Choose one product from this channel");
+    }
+  } else if (hero.destinationType === "activity") {
+    const url = typeof hero.url === "string" ? URL.parse(hero.url.trim()) : null;
+    if (url?.protocol !== "https:" || url.username || url.password || hero.productId) {
+      throw new Error("Enter one public HTTPS activity destination");
+    }
+    banners[0]!.payload = { ...hero, url: url.href };
+  } else if (requireDestination || hero.destinationType !== undefined) {
+    throw new Error("Choose a product or an activity page as the banner destination");
+  }
   return copyBlocks(blocks);
 }
 
@@ -253,8 +268,10 @@ export function audienceOptions(workspace: Workspace, channel: Channel) {
   };
 }
 
-export function listCampaigns(workspace: Workspace, channel: Channel): CampaignRecord[] {
-  return campaignsOf(workspace).filter((item) => item.channel === channel).map(present);
+export function listCampaigns(workspace: Workspace, channel: Channel, { includeDrafts = false } = {}): CampaignRecord[] {
+  return campaignsOf(workspace)
+    .filter((item) => item.channel === channel && (includeDrafts || item.status === "published"))
+    .map(present);
 }
 
 export function replacePublishedCampaigns(workspace: Workspace, records: CampaignRecord[]): void {
@@ -262,17 +279,21 @@ export function replacePublishedCampaigns(workspace: Workspace, records: Campaig
   rows.splice(0, rows.length, ...records.map(present));
 }
 
-export function saveCampaign(workspace: Workspace, channel: Channel, input: object): CampaignRecord {
+export function saveCampaign(workspace: Workspace, channel: Channel, input: object, { requireDestination = false } = {}): CampaignRecord {
   rejectPurchasedEdits(input);
   const body = asRecord(input);
   if (typeof body.name !== "string" || !body.name.trim()) throw new Error("Campaign needs a name");
   const startsAt = requireTime(body.startsAt, "start");
   const endsAt = requireTime(body.endsAt, "end");
   if (Date.parse(endsAt) < Date.parse(startsAt)) throw new Error("Campaign end is before the start");
-  const priority = body.priority ?? 3;
-  if (typeof priority !== "number" || !Number.isInteger(priority) || priority < 1 || priority > 99) throw new Error("Priority must be between 1 and 99");
   const audience = parseAudience(workspace, channel, body.audience);
-  const blocks = parseBlocks(workspace, channel, body.blocks);
+  const blocks = parseBlocks(workspace, channel, body.blocks, requireDestination);
+  const usesNewBanner = blocks.some(block => block.block_type === "banner");
+  const priority = body.priority ?? (usesNewBanner ? 3 : 0);
+  if (typeof priority !== "number" || !Number.isSafeInteger(priority) ||
+      (usesNewBanner ? priority < 1 || priority > 99 : Math.abs(priority) > 1_000_000)) {
+    throw new Error(usesNewBanner ? "Priority must be between 1 and 99" : "Invalid priority");
+  }
   const rows = campaignsOf(workspace);
   const requestedId = typeof body.id === "string" ? body.id : "";
   const reward = blocks.find(block => block.block_type === "survey_coupon_reward")?.payload as CampaignSurveyReward | undefined;
@@ -282,6 +303,9 @@ export function saveCampaign(workspace: Workspace, channel: Channel, input: obje
   if (requestedId) {
     const existing = rows.find((item) => item.id === requestedId);
     if (!existing || existing.channel !== channel) throw new Error("Campaign is not on this channel");
+    if (existing.blocks.filter((block) => block.block_type === "hero").length > 1) {
+      throw new Error("Split this older campaign before editing its banners");
+    }
     existing.name = body.name.trim();
     existing.startsAt = startsAt;
     existing.endsAt = endsAt;
@@ -318,7 +342,7 @@ function matches(workspace: Workspace, campaign: CampaignRecord, sn: string, box
     return false;
   }
   const batchRules = campaign.audience.filter((rule): rule is BatchAudience => rule.kind === "batch");
-  if (!batchRules.every((rule) => rule.boxId === boxId)) return false;
+  if (batchRules.length && !batchRules.some((rule) => rule.boxId === boxId)) return false;
   const dimensionRules = campaign.audience
     .filter((rule): rule is DimensionAudience => rule.kind === "dimension")
     .map((rule) => ({ dimension: rule.dimensionKey, value: rule.value }));
@@ -369,9 +393,10 @@ export function openCampaignCard(workspace: Workspace, sn: string, at: Date) {
     && inWindow(campaign, at)
     && matches(workspace, campaign, sn, box?.id ?? null)
   ));
-  const campaign = hits[hits.length - 1];
+  const ordered = hits.sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || a.id.localeCompare(b.id));
+  const campaign = ordered[0];
   if (!campaign) {
     return { phase: "default" as const, campaignId: null, blocks: copyBlocks(DEFAULT_BLOCKS) };
   }
-  return { phase: "campaign" as const, campaignId: campaign.id, blocks: copyBlocks(campaign.blocks) };
+  return { phase: "campaign" as const, campaignId: campaign.id, campaignIds: ordered.map(row=>row.id), blocks: copyBlocks(campaign.blocks) };
 }

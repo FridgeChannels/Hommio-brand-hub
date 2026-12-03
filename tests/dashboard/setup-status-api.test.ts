@@ -10,14 +10,14 @@ vi.mock("../../src/clients/secrets.client.js", () => ({ hasSecret: async () => t
 vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: () => db }));
 const calls: URL[] = [];
 let failProducts = false;
+let hasSellerAccount = false;
 const db = createClient("http://localhost:54321", "test-key", { global: { fetch: async (input, init) => {
   const url = new URL(String(input));
   expect(init?.method).toBe("GET");
-  expect(url.searchParams.get("customer_id")).toBe("eq.71");
   calls.push(url);
   const table = url.pathname.split("/").pop();
   const data: Record<string, unknown> = {
-    customer_shopify_config: { shop_domain: "shop.example", access_token_ref: "test" }, reorder_selling_account: [],
+    customer_shopify_config: { shop_domain: "shop.example", access_token_ref: "test" }, reorder_selling_account: hasSellerAccount ? [{ seller_id: "A12345" }] : [],
     hommio_product: [{ external_id: "p-strawberry" }], hommio_coupon: [{ external_id: "live-coupon" }],
     hommio_campaign: [], hommio_integration: { status: "ready" },
     order: [{ id: 1 }, { id: 2 }], hommio_box: [{ id: "a", order_id: 1 }], hommio_order_channel: [{ order_id: 2, channel: "amazon" }],
@@ -31,17 +31,19 @@ const db = createClient("http://localhost:54321", "test-key", { global: { fetch:
   return Response.json(data[table!] ?? []);
 } } });
 
-async function read(channel: string) {
+async function read(channel: string, view = "") {
   calls.length = 0;
   const res = { writeHead: vi.fn(), end: vi.fn(), setHeader: vi.fn() };
-  await handleSetupStatus({ method: "GET" } as IncomingMessage, res as unknown as ServerResponse, new URL("http://localhost/api/admin/setup-status?channel=" + channel));
+  await handleSetupStatus({ method: "GET" } as IncomingMessage, res as unknown as ServerResponse, new URL("http://localhost/api/admin/setup-status?channel=" + channel + view));
   return { code: res.writeHead.mock.calls[0][0], body: JSON.parse(res.end.mock.calls[0][0]) };
 }
 
 it("only reads saved facts for the signed-in brand, selected channel and current reward source", async () => {
   expect(await read("dtc")).toMatchObject({ code: 200, body: { store: true, products: "sample", rewards: "available", loyalty: true, batches: true, published: false } });
+  expect(calls.every(u => u.searchParams.get("customer_id") === "eq.71")).toBe(true);
   expect(calls.find(u => u.pathname.endsWith("/hommio_coupon"))?.searchParams.get("source")).toBe("eq.toki");
   expect((await read("amazon")).body.batches).toBe(false);
+  expect(calls.every(u => u.searchParams.get("customer_id") === "eq.71")).toBe(true);
   for (const table of ["hommio_coupon", "hommio_product", "hommio_campaign"]) {
     expect(calls.find(u => u.pathname.endsWith("/" + table))?.searchParams.get("channel")).toBe("eq.amazon");
   }
@@ -70,4 +72,19 @@ it("checks batch existence at the database without truncating large brands to a 
   expect(orders?.get("select")).toContain("hommio_box!inner");
   expect(orders?.get("amazon.channel")).toBe("eq.amazon");
   expect(orders?.get("amazon")).toBe("is.null");
+});
+
+it("uses the signed-in brand's connection in the V1.1 live status view, including for a read-only account", async () => {
+  auth.mockResolvedValueOnce({ customer: { id: 71, status: 2 } });
+  expect(await read("dtc", "&view=live")).toMatchObject({ code: 200, body: { store: true } });
+  expect(calls.find(url => url.pathname.endsWith("/customer_shopify_config"))?.searchParams.get("customer_id")).toBe("eq.71");
+});
+
+it("does not represent a saved Amazon seller ID as authorization", async () => {
+  hasSellerAccount = true;
+  try {
+    expect((await read("amazon", "&view=live")).body.store).toBeNull();
+  } finally {
+    hasSellerAccount = false;
+  }
 });

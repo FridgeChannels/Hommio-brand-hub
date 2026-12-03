@@ -90,6 +90,7 @@ import { handleAdminProductsApi } from "./api/admin-products.js";
 import { handleAdminCouponsApi } from "./api/admin-coupons.js";
 import { handleAdminPointsApi } from "./api/admin-points.js";
 import { handleAdminConnectionsApi } from "./api/admin-connections.js";
+import { handleIntegrationStatus } from "./api/admin-integration-status.js";
 import { handleAdminDashboardMetricsApi } from "./api/admin-dashboard-metrics.js";
 import { primeSessionVerification } from "./lib/auth/getCurrentCustomer.js";
 import { serveStatic } from "./api/serve-static.js";
@@ -172,6 +173,10 @@ import {
   handleShopifyCustomerOAuthStart,
 } from "./api/shopify-customer-oauth.js";
 import { handleGetTapContext } from "./api/tap-context.js";
+import { handleConsumerCards } from "./api/consumer-cards.js";
+import { adminForYou } from "./api/admin-for-you.js";
+import { adminStorefront } from "./api/admin-storefront.js";
+import { registeredCardUrl } from "./api/registered-card.js";
 import { handleGetFcExperience } from "./api/fc-experience.js";
 import { requireApiKey } from "./lib/auth/api-key.js";
 
@@ -208,6 +213,9 @@ const server = createServer(async (req, res) => {
   }
 
   // ---- API 路由 ----
+  if (pathname.startsWith("/api/consumer/") && await handleConsumerCards(req,res,url)) return;
+  if (pathname === "/api/admin/for-you") {await adminForYou(req,res,url);return;}
+  if (pathname === "/api/admin/storefront") {await adminStorefront(req,res);return;}
   if (pathname.startsWith("/api/hommio")) {
     const handled = await handleHommioApi(req, res, pathname);
     if (handled) return;
@@ -283,6 +291,10 @@ const server = createServer(async (req, res) => {
     if (handled) return;
   }
 
+  if (pathname === "/api/admin/integration-status") {
+    return await handleIntegrationStatus(req, res, url);
+  }
+
   if (pathname === "/api/admin/dashboard-metrics") {
     const handled = await handleAdminDashboardMetricsApi(req, res, pathname, url);
     if (handled) return;
@@ -305,7 +317,7 @@ const server = createServer(async (req, res) => {
   }
 
   if (req.method === "GET" && url.pathname === "/api/auth/me") {
-    await handleAuthMe(req, res);
+    await handleAuthMe(req, res, { readOnly: url.searchParams.get("view") === "account" });
     return;
   }
 
@@ -960,6 +972,16 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  const magnetEntry = /^\/(p|t|tap)\/([a-z0-9-]{4,80})$/i.exec(pathname);
+  if (req.method === "GET" && magnetEntry && process.env.HOMMIO_CONSUMER_ORIGIN) {
+    try {
+      const cardUrl = await registeredCardUrl(magnetEntry[2]);
+      if (cardUrl) {
+        redirect(res, cardUrl);
+        return;
+      }
+    } catch { res.writeHead(503); res.end("Card service temporarily unavailable."); return; }
+  }
   // ---- 静态前端（消费者 FC 页，独立于 dashboard）----
   if (req.method === "GET" || req.method === "HEAD") {
     const fcHandled = await serveFcStatic(pathname, res);

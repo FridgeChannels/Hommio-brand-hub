@@ -20,7 +20,7 @@ const joined = [
 ];
 const rows: Record<string, unknown[]> = {
   order: [{ id: 1, quantity: 7, amount: "25" }, { id: 2, quantity: 3, amount: "10" }],
-  hommio_order_channel: [{ order_id: 2, channel: "amazon" }],
+  hommio_order_channel: [{ order_id: 1, channel: "dtc" }, { order_id: 2, channel: "amazon" }],
   hommio_box: [{ id: "box-a", order_id: 1, capacity: 800 }],
   hommio_card: [{ sn: "card-a", box_id: "box-a" }],
   hommio_tracking: [{ channel: "dtc", tag: "saved" }, { channel: "amazon", tag: "tag=abc" }],
@@ -35,7 +35,8 @@ const db = createClient("http://localhost:54321", "test-key", {
     const selection = url.searchParams.get("select") ?? "";
     if (table === "customer" && selection.includes("hommio_box(")) {
       return Response.json({ id: 44, auth_user_id: "verified-user", hommio_brand_setting: { default_box_capacity: 700 }, orders: [
-        { id: 10, hommio_order_channel: null, hommio_box: [{ id: "existing-box", capacity: 700, hommio_card: [{sn:"existing-sn"}] }] },
+        { id: 11, hommio_order_channel: null, hommio_box: [{ id: "unassigned-box", capacity: 700, hommio_card: [] }] },
+        { id: 10, hommio_order_channel: { channel: "dtc" }, hommio_box: [{ id: "existing-box", capacity: 700, hommio_card: [{sn:"existing-sn"}] }] },
       ] });
     }
     const relations = ["hommio_order_channel", "order_item", "fc_order_fulfillment", "hommio_order_design"];
@@ -124,6 +125,7 @@ it("returns real boxes and SNs in the verified customer lookup on the first Batc
     return record.id;
   });
   const page = await read(handleAdminInsertsApi, "/api/admin/batches?channel=dtc");
+  expect(page.orders.map((order: {id: string}) => order.id)).toEqual(["10"]);
   expect(page.orders[0].boxes[0].sns).toEqual(["existing-sn"]);
   expect(requests).toHaveLength(1);
   expect(requests[0].searchParams.get("auth_user_id")).toBe("eq.verified-user");

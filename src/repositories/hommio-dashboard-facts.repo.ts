@@ -1,8 +1,48 @@
 import { getSupabase } from "../clients/supabase.client.js";
-import type { DashboardFacts, FactEvent, FactReport } from "../hommio/dashboard-facts.js";
+import type { DashboardChannel, DashboardFacts, FactEvent, FactReport } from "../hommio/dashboard-facts.js";
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+async function allRows<Row>(page: (start: number, end: number) => PromiseLike<{ data: Row[] | null; error: unknown }>) {
+  const rows: Row[] = [];
+  const size = 500;
+  for (let start = 0; ; start += size) {
+    const { data, error } = await page(start, start + size - 1);
+    if (error) throw error;
+    rows.push(...(data ?? []));
+    if (!data || data.length < size) return rows;
+  }
+}
+
+export async function loadLiveDashboardFacts(customerId: number, channel: DashboardChannel, from: string, nextMonth: string): Promise<DashboardFacts> {
+  const db = getSupabase();
+  const [events, reports] = await Promise.all([
+    allRows((start, end) => db.from("hommio_event").select("sn, name, occurred_at, properties")
+      .eq("customer_id", customerId).eq("channel", channel).gte("occurred_at", from).lt("occurred_at", nextMonth)
+      .in("name", ["open_card", "claim_coupon", "outbound_jump", "recommendation_click", "community_product_click"])
+      .or("properties->>sample.is.null,properties->>sample.neq.true")
+      .order("occurred_at").order("id").range(start, end)),
+    allRows((start, end) => db.from("hommio_attribution_report")
+      .select("source, period_start, period_end, currency, attributed_revenue, attributed_orders, imported_at, sample")
+      .eq("customer_id", customerId).eq("channel", channel).eq("sample", false)
+      .lt("period_start", nextMonth.slice(0, 10)).gte("period_end", from.slice(0, 10))
+      .order("period_start").order("id").range(start, end)),
+  ]);
+  return {
+    events: events.flatMap(row => {
+      const properties = asRecord(row.properties);
+      if (String(properties.sample) === "true" || row.sn?.startsWith("sample-")) return [];
+      return [{ sn: row.sn, channel, name: row.name, occurredAt: new Date(row.occurred_at).toISOString(), properties }];
+    }),
+    reports: reports.filter(row => !row.sample).map(row => ({
+      channel, source: row.source, periodStart: row.period_start, periodEnd: row.period_end,
+      currency: row.currency, attributedRevenue: Number(row.attributed_revenue),
+      attributedOrders: row.attributed_orders, importedAt: row.imported_at, sample: false,
+    })),
+    posts: [], points: [], actionReports: [], surveyAnswers: [], tokiConnected: false,
+  };
 }
 
 export async function loadDashboardFacts(customerId: number): Promise<DashboardFacts> {

@@ -1,6 +1,7 @@
 import type { ServerResponse } from "node:http";
 import { env } from "../config/env.js";
 import { errorJson, json } from "./http.js";
+import { registeredCardUrl } from "./registered-card.js";
 import {
   resolveTapContextBySn,
   TapContextError,
@@ -16,6 +17,12 @@ export async function handleGetTapContext(
       return;
     }
 
+    const cardUrl = await registeredCardUrl(sn);
+    if (cardUrl) {
+      res.setHeader("Cache-Control", "private, no-store");
+      json(res, 409, { error: "Open this card in the registered experience.", url: cardUrl });
+      return;
+    }
     const context = await resolveTapContextBySn(sn);
     json(res, 200, {
       sn: context.sn,

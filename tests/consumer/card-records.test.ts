@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { assignedOffer } from "../../src/repositories/card-records.repo.js";
+
+const row = {
+  assignment_id: "assignment-a",
+  campaign_id: "campaign-a",
+  campaign: {
+    name: "Welcome offer",
+    status: "active",
+    starts_at: null,
+    ends_at: null,
+  },
+  ticket: {
+    campaign_id: "campaign-a",
+    status: "assigned",
+    usage_mode: "unique",
+    code: "WELCOME",
+    expires_at: null,
+  },
+  redemptions: [],
+};
+const now = Date.parse("2026-12-02T00:00:00Z");
+describe("coupons assigned to a magnet", () => {
+  it("returns the usable issued code and excludes inconsistent campaign references", () => {
+    expect(assignedOffer(row, now)[0]).toMatchObject({
+      state: "ready",
+      code: "WELCOME",
+    });
+    expect(
+      assignedOffer(
+        { ...row, ticket: { ...row.ticket, campaign_id: "other" } },
+        now,
+      ),
+    ).toEqual([]);
+  });
+  it("handles a shared code's redemption per assignment and omits unavailable codes", () => {
+    const shared = {
+      ...row,
+      ticket: { ...row.ticket, usage_mode: "shared", status: "available" },
+    };
+    expect(assignedOffer(shared, now)[0]?.state).toBe("ready");
+    const redeemed = assignedOffer(
+      { ...shared, redemptions: [{ assignment_id: row.assignment_id }] },
+      now,
+    )[0];
+    expect(redeemed?.state).toBe("used");
+    expect(redeemed).not.toHaveProperty("code");
+    const expired = assignedOffer(
+      {
+        ...row,
+        campaign: { ...row.campaign, ends_at: new Date(now).toISOString() },
+      },
+      now,
+    )[0];
+    expect(expired?.state).toBe("expired");
+    expect(expired).not.toHaveProperty("code");
+    const paused = assignedOffer(
+      { ...row, campaign: { ...row.campaign, status: "paused" } },
+      now,
+    )[0];
+    expect(paused?.state).toBe("unavailable");
+    expect(paused).not.toHaveProperty("code");
+  });
+});

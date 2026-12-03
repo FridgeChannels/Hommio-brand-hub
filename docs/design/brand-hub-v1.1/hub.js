@@ -122,7 +122,7 @@
     return currentChannel!=='amazon'||!['/brand/resources/points','/brand/resources/membership','/brand/resources/segments'].some(p=>p===path||path.startsWith(p+'/'));
   }
   function classicLink(label,path,opts={}){
-    const origin='http://localhost:8080';
+    const origin=new URL(document.baseURI).pathname==='/brand-ui-assets/'?location.origin:'http://localhost:8080';
     const dest=new URL(path,origin);
     if(dest.origin!==origin)return '';
     const hint=dest.pathname.startsWith('/reorder/')?'Local Reorder demo':'Admin uses its own sign-in and selected channel';

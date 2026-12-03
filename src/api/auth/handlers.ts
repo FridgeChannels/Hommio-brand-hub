@@ -115,6 +115,7 @@ export async function handleAuthLogout(
 export async function handleAuthMe(
   req: IncomingMessage,
   res: ServerResponse,
+  options?: { readOnly?: boolean },
 ): Promise<void> {
   try {
     const current = await getCurrentCustomer(req, res);
@@ -123,7 +124,8 @@ export async function handleAuthMe(
       return;
     }
 
-    const isFirstLogin = await claimFirstDashboardLogin(Number(current.customer.id));
+    res.setHeader("Cache-Control", "private, no-store");
+    const isFirstLogin = options?.readOnly ? false : await claimFirstDashboardLogin(Number(current.customer.id));
 
     json(res, 200, {
       authUser: {

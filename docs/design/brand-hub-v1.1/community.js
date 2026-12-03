@@ -1,5 +1,6 @@
 (function communityWorkspace() {
   'use strict';
+  if (new URL(document.baseURI).pathname === '/brand-ui-assets/') return;
   const H = window.Hub;
   const {h} = H;
   const base = '/brand/resources/community';
@@ -85,7 +86,7 @@
     });
   }
   function products() {
-    return [...new Map([...(saved().sampleProducts || []), ...H.resources('products')].map(item => [item.id, item])).values()];
+    return [...new Map([...(saved().sampleProducts || []), ...H.resources('products', {localSample: true})].map(item => [item.id, item])).values()];
   }
   function product(row) { return products().find(item => item.id === row.product); }
   function mediaUrl(value) {

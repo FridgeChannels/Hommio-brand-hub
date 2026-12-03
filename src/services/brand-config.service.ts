@@ -20,6 +20,7 @@ import * as couponSettingsRepo from "../repositories/customer-coupon-settings.re
 import { listCampaignSummariesForCustomer } from "./coupon-campaign.service.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import { env } from "../config/env.js";
+import { registeredCustomerCallback } from "../api/registered-card.js";
 import { isShopifyOAuthAppConfigured } from "../lib/shopify-oauth-app.js";
 import type { CouponModeId } from "../repositories/customer-coupon-settings.repo.js";
 import type { CustomerShopifyConfig, CustomerKlaviyoConfig } from "../coupons/coupon.types.js";
@@ -28,6 +29,7 @@ export interface BrandConfigResponse {
   customerId: number;
   brandName: string;
   webhookPublicBaseUrl: string;
+  consumerCustomerCallbackUrl: string | null;
   /** 服务端 SHOPIFY_CLIENT_ID / SHOPIFY_CLIENT_SECRET 是否已配置（全租户共用） */
   shopifyOAuthAppConfigured: boolean;
   shopify: {
@@ -290,6 +292,7 @@ export async function getIntegrationConfig(customerId: number): Promise<Omit<Bra
     customerId,
     brandName,
     webhookPublicBaseUrl: env.shopifyAppHost.replace(/\/$/, ""),
+    consumerCustomerCallbackUrl: registeredCustomerCallback(),
     shopifyOAuthAppConfigured: isShopifyOAuthAppConfigured(),
     shopify,
     klaviyo,

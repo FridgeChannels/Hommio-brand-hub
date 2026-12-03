@@ -53,7 +53,7 @@ describe("Brand admin navigation", () => {
     expect(groups.map(group => group.label)).toEqual(["Orders", "Resources", "Magnets", "Analytics", "Settings"]);
     expect(groups.map(group => group.items.map(item => item.label))).toEqual([
       ["Orders"],
-      ["Products", "Quikr", "Survey Content", "Community", "Points", "Rewards", "Membership"],
+      ["Products", "Quikr", "Survey Content", "Community", "Points", "Rewards", "Membership", "Shopping List"],
       ["Batches", "Campaign", "Preview & Publish"],
       ["Overview", "Conversion", "Quikr", "Utility", "Belonging", "Rewards", "Business"],
       ["Brand Identity", "Integrations"],
