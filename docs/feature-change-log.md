@@ -993,3 +993,25 @@
 - 合并验证完成。`npm run typecheck`通过；独立Community完整回归、Analytics、正式Setup Status和Toki浏览器合计25/25通过，`operations.check.cjs`9/9、`settings-parity.check.cjs`通过。Community样例与正式入口隔离、原商品选择/三件横滑/隐藏/预览、日期批次和真实Setup读取均已验证。相关JS语法及差异检查通过。
 - 全量单元测试。合并后`npm test`594通过、5失败：auth/api-key开发环境；coupons/coupon-lookup的hasSecret mock；dashboard/admin-coupons源码loadCouponCatalog断言；reorder/consumer-survey已完成问卷；hommio/brand-persistence的Campaign RPC断言。与origin/main比较，src/tests仅多删除Campaign调用冗余channel参数，其余失败来源保持远程版本；本轮不扩展修改这些业务行为。
 - 推送准备。保留本地社区界面提交6db4a34并合并远程两个提交，密钥检查未发现私钥或访问令牌。.env.example仅合并原有远程的注释说明，未提交.env。将以正常main推送保留两边历史，不强制覆盖。
+
+## 2026-12-03 · Amazon Community 页面与功能方案
+
+- 需求。用户确认前述Community为DTC，本轮要求列明Amazon版本完整页面与功能改动，平台仅Amazon且默认选中，以品牌frontstore下全部商品为范围。用户进一步明确全部商品仍仅展示4–5星。当前仅整理方案，不写实现或创建commit。
+- 现状核对。独立community.js目前两渠道共用六平台发现及关键词；正式admin-community.ts与可见视图已有Amazon渠道/商品隔离和4–5星过滤，但后台仅返回前100条。消费者已有按卡读取及收藏。仓库存在amazon_frontstore和selling account storefront_url两处店铺配置，单条真实外部评价来源仍待接入；进入实施前需统一有效来源，不能将店铺URL等同评论接口。
+
+- 范围澄清。用户已回复“覆盖全部商品，仍只展示4–5星”，保留现有评分约束，不将1–3星纳入。计划建议Amazon评论固定原商品ASIN映射，DTC三件关联规则独立保留；该建议及配置来源需实施前落为确定规格。
+- 方案产物。新增docs/specs/2026-12-03-amazon-community.md，列出收集页、内容库、详情、预览、Belonging、Amazon设置及完整同步/去重/隐藏/消费者流程；记录现有后台100条上限、双店铺配置来源、真实评价来源缺口与分页/权限验收。开发清单与本版范围均登记方案状态。本轮仅文档，不运行代码/迁移、不创建commit。
+
+## 2026-12-03 · Amazon Community mockdata实施
+
+- 授权与规格。用户批准按Amazon方案开始，仅mockdata跑通，DTC保持。核对原方案、渠道隔离、三商品/隐藏/预览记录，新增本轮可开发范围。Amazon原商品锁定、独立同步和商品筛选，不改变DTC社交流程；正式入口继续隔离。采用新Amazon专属模块，通过原Community壳及共享隐藏/Undo动作分派。
+- 视觉决定。沿用现有紫色/白色平面组件和44px操作。收集页以店铺及覆盖状态为主，评价卡以星级/正文/原商品为主，无媒体不留海报占位。样例来源、同步及统计持续标注mockdata。
+
+- 失败测试。实施前运行Amazon专用浏览器主流程，Amazon渠道仍出现6个平台，预期固定1个，按预期失败。
+- 实现。新增community-amazon.js，独立样例工作区/店铺配置、三商品及8条合格评价、来源去重过滤、同步场景与126条分页、锁定原商品、详情、预览样例收藏及零互动统计。community.js仅在Amazon渠道分派并共享既有隐藏/Undo，DTC原路径保留；Amazon settings接入独立样例配置区。CSS新样式均以Amazon前缀为主，正式入口仍提前退出。
+- 店铺切换负例。新增A→B→A真实页面保存/返回用例，复现回到A时自动同步被本页去重缓存挡住，4秒内仍无评价。保存店铺时清除任务尝试缓存，并按店铺范围读取最后成功时间/结果，避免显示上一店铺的完成状态。原DTC回归只替换被本轮Amazon专属流程取代的跨渠道断言，其余DTC筛选、商品编辑、三件上限及可见性断言保留。
+- 冷开设置负例。性能检查复现直接打开Amazon settings时不显示样例店铺输入框（点击进入可见）；初次壳渲染早于新模块注册。将Amazon模块移到insights和首次渲染之前加载，保持正式入口提前退出，补齐直接导航和刷新设置闭环。
+- 授权负例。关闭原型授权后，虽显示授权提示，afterRender仍启动样例收集，测试复现8条而非0条。样例任务在启动及完成前均检查原Community授权，关闭同步保留旧值；正式授权实现未改动。
+- 推送授权。用户在实施中明确要求“push to git”，本轮允许创建当前改动的commit并正常推送main，取代本轮最初“不创建commit”的执行限制。
+- 验证完成。`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4180 node --test docs/design/brand-hub-v1.1/community-amazon.check.cjs` 6/6；同入口`community-redesign.check.cjs`17/17，加载顺序调整后4项受影响DTC/正式隔离复测通过；`insights.check.cjs`通过。`npx vitest run tests/dashboard/admin-community.test.ts tests/dashboard/live-community.test.ts tests/consumer/card-community.test.ts tests/dashboard/live-analytics.test.ts`16/16，`npm run typecheck`、JS语法及diff检查通过。未执行与本次改动无关的全仓失败用例。
+- 实操及耗时。4180 Chromium 1161×960、390×960，默认三商品8条评价、126条完整分页、部分/失败/空/未配置/未连接、关闭同步/授权、保存失败/重试、商品筛选、只读详情、隐藏Undo/刷新和样例收藏均走通。IAB另核对Amazon文字/媒体卡，实际隐藏后从兼容恢复页还原该测试评价。新页面字段直达81–111ms、点击65–115ms，详细表见方案；这是本地样例数据源，真实接口与实卡消费者一致性继续待验。

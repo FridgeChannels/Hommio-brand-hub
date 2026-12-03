@@ -21,3 +21,7 @@ https://about.meta.com/brand/resources/facebook/logo
 
 Reddit
 https://www.redditinc.com/brand
+
+Amazon
+https://cdn.jsdelivr.net/npm/simple-icons@13.21.0/icons/amazon.svg
+Original SVG path and title, CC0-1.0 package.

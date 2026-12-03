@@ -89,18 +89,16 @@ test('Community preserves channels, saved states, error recovery and one-second 
    assert.equal(await page.locator('[data-community-card="'+firstId+'"]').count(),0);
    await page.getByLabel('Sales channel',{exact:true}).selectOption('amazon');
    await page.waitForURL(/channel=amazon/);
-   await page.locator('[data-community-card="AMAZON-ISOLATED"]').waitFor();
-   assert.equal(await page.locator('[data-community-card="AMAZON-ISOLATED"]').count(),1,'Amazon retains its own visible content');
+   await page.locator('[data-review-rating]').first().waitFor();
+   assert.equal(await page.locator('[data-community-card="AMAZON-ISOLATED"]').count(),0,'Legacy social samples do not become Amazon reviews');
+   assert.equal(await page.locator('[data-community-card="'+firstId+'"]').count(),0,'DTC posts stay isolated');
    await page.getByRole('navigation',{name:'Community workspaces'}).getByRole('link',{name:'Discovery',exact:true}).click();
-   assert.equal(await page.getByRole('button',{name:'Instagram',exact:true}).getAttribute('aria-pressed'),'false');
-   await page.getByRole('button',{name:'Instagram',exact:true}).click();
-   await page.getByLabel('Keywords',{exact:true}).fill('no matching sample content zzz');
-   await page.getByLabel('Keywords',{exact:true}).press('Enter');
-   await page.getByRole('button',{name:'Start Discovery',exact:true}).click();
-   await page.getByText('No relevant content found.',{exact:true}).waitFor();
-   await page.evaluate(()=>{Hub.set('community-workspace',{posts:[],states:{}});});
+   assert.equal(await page.getByRole('button',{name:'Amazon',exact:true}).getAttribute('aria-pressed'),'true');
+   assert.equal(await page.getByLabel('Keywords',{exact:true}).count(),0);
+   await page.getByLabel('Mockdata scenario',{exact:true}).selectOption('empty');
+   await page.getByRole('heading',{name:'No eligible reviews found.',exact:true}).waitFor();
    await page.getByRole('link',{name:'Consumer Preview',exact:true}).click();
-   await page.getByRole('heading',{name:'No visible content yet.',exact:true}).waitFor();
+   await page.getByRole('heading',{name:'No visible reviews yet.',exact:true}).waitFor();
    await page.evaluate(()=>Hub.set('community-authorized',false));await page.reload();
    await page.getByRole('heading',{name:'Written authorization',exact:true}).waitFor();
    await context.close();
@@ -276,10 +274,13 @@ test('Community analytics live in the main Belonging region and legacy links ret
    assert.equal(await count.innerText(),'0');
    await page.getByLabel('Sales channel',{exact:true}).selectOption('amazon');
    await page.waitForURL(/channel=amazon/);
-   assert.ok(Number(await count.innerText())>0);
+   assert.equal(await count.innerText(),'0','Amazon has no sample reviews until Community first syncs');
+   await page.goto(origin+'/brand/resources/community?channel=amazon');
+   await page.getByRole('heading',{name:'Sample reviews are ready.',exact:true}).waitFor();
    await page.goto(origin+'/brand/resources/community/analytics?channel=amazon');
    await page.waitForURL(/\/brand\/analytics\?/);
    assert.equal(new URL(page.url()).searchParams.get('channel'),'amazon');
+   assert.equal(await count.innerText(),'8');
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await context.close();
   }
@@ -329,7 +330,9 @@ test('Load mockdata demonstrates successful discovery and six media cards with r
    await page.goto(origin+'/brand/resources/community/preview');
    await page.getByLabel('Sales channel',{exact:true}).selectOption('amazon');await page.waitForURL(/channel=amazon/);
    await page.getByRole('link',{name:'Content Library',exact:true}).click();
-   assert.ok(await page.locator('[data-community-card]').count()<6);
+   await page.locator('[data-review-rating]').first().waitFor();
+   assert.equal(await page.locator('[data-community-card]').count(),6,'Amazon reviews paginate independently of the DTC sample');
+   assert.equal(await page.locator('.community-media').count(),0,'Amazon text reviews do not reuse DTC social covers');
    await context.close();
   }
  }finally{await browser.close();}
@@ -529,17 +532,16 @@ test('Content Library filters by platform without changing customer visibility',
     {id:'CHANNEL-AMAZON',name:'Amazon review',author:'@amazon-review',platform:'Amazon'}
    ],states:{}}));
    await page.reload();
-   assert.equal(await filters.getByRole('link').count(),8,'existing additional sources remain filterable');
-   assert.equal(await author.innerText(),'@amazon-tiktok');
-   await filters.getByRole('link',{name:'Amazon 1',exact:true}).click();
+   await page.locator('[data-review-rating]').first().waitFor();
+   assert.equal(await filters.count(),0,'Amazon uses products instead of social platform filters');
+   assert.equal(await page.locator('[data-community-card^="CHANNEL-"]').count(),0);
+   await page.getByLabel('Product',{exact:true}).selectOption('AMAZON-MOCK-BROWNIE');
    assert.equal(new URL(page.url()).searchParams.get('channel'),'amazon');
-   assert.equal(await author.innerText(),'@amazon-review');
-   await filters.getByRole('link',{name:'Instagram 0',exact:true}).click();
-   await page.getByRole('heading',{name:'No content from Instagram yet.',exact:true}).waitFor();
+   assert.ok(await page.locator('[data-community-card]').evaluateAll(els=>els.every(el=>el.dataset.product==='AMAZON-MOCK-BROWNIE')));
    await page.getByLabel('Sales channel',{exact:true}).selectOption('dtc');
-   await page.locator('[data-community-card="FILTER-0"]').waitFor();
-   assert.equal(await page.locator('[data-community-card]').count(),2);
-   assert.equal(new URL(page.url()).searchParams.get('platform'),'Instagram');
+   await page.locator('[data-community-card="FILTER-1"]').waitFor();
+   assert.equal(await page.locator('[data-community-card]').count(),1);
+   assert.equal(new URL(page.url()).searchParams.get('platform'),'TikTok');
    await context.close();
   }
  }finally{await browser.close();}
@@ -648,10 +650,9 @@ test('Brands edit related products from their channel catalog with save, cancel 
    await page.goto(origin+'/brand/resources/community/library?channel=amazon');
    await page.evaluate(()=>{Hub.set('amazon-catalog',[]);Hub.set('community-workspace',{posts:[{id:'EDIT-POST',name:'Amazon story',author:'@amazon',platform:'TikTok'}],states:{}});});
    await page.reload();
-   await page.getByRole('button',{name:'Edit related products for Amazon story',exact:true}).click();
-   await dialog.getByText('No products available in this channel.',{exact:true}).waitFor();
-   assert.equal(await dialog.getByRole('link',{name:'Go to Products',exact:true}).count(),1);
-   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+   await page.locator('[data-review-rating]').first().waitFor();
+   assert.equal(await page.getByRole('button',{name:/Edit related products/}).count(),0,'Amazon original reviewed products are locked');
+   assert.ok(await page.locator('.amazon-review-product').count()>0);
    await page.goto(origin+'/brand/resources/community/library?channel=dtc');
    await card.getByText('No product matched',{exact:true}).waitFor();
    await context.close();

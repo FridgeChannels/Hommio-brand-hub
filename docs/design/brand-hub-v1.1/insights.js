@@ -565,7 +565,7 @@
         sections=section('Loyalty API key','<p>Check the provider key in Admin to connect the loyalty ledger, coupon source and membership levels. The saved live key stays in the signed-in workspace.</p>'+facts(statusFact('Connection'),'Sample loyalty connection.'),classic('Check Toki connection','/brand-config?section=toki'),providerAttrs);
         break;
       case 'amazon':
-        sections=section('Selling accounts and marketplaces','<p>Manage seller IDs, marketplace codes, storefronts and Amazon Attribution readiness for this channel.</p>'+facts(settingsFact('Channel','Amazon')+statusFact(live?'Authorization':'Connection')+(live?configFact('Selling account setup','—'):''),'Sample Amazon connection.'),classic('Open Amazon setup','/reorder/settings/amazon'),providerAttrs)+trackingPanel();
+        sections=section('Selling accounts and marketplaces','<p>Manage seller IDs, marketplace codes, storefronts and Amazon Attribution readiness for this channel.</p>'+facts(settingsFact('Channel','Amazon')+statusFact(live?'Authorization':'Connection')+(live?configFact('Selling account setup','—'):''),'Sample Amazon connection.'),classic('Open Amazon setup','/reorder/settings/amazon'),providerAttrs)+trackingPanel()+(live?'':H.amazonCommunity?.settings()||'');
         break;
       default:return '';
     }

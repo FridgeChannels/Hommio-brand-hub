@@ -4,6 +4,7 @@
   const H = window.Hub;
   const {h} = H;
   const base = '/brand/resources/community';
+  const amazon = () => H.channel() === 'amazon' && H.amazonCommunity;
   const platforms = ['Instagram', 'TikTok', 'YouTube', 'X', 'Facebook', 'Reddit'];
   const maxRelatedProducts = 3;
   const views = ['Discovery', 'Content Library', 'Consumer Preview'];
@@ -26,7 +27,7 @@
     try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) ? url.href : ''; }
     catch { return ''; }
   };
-  function saved() { return H.get('community-workspace', {}); }
+  function saved() { return amazon() ? amazon().saved() : H.get('community-workspace', {}); }
   function draft() {
     const channel = H.channel();
     if (!drafts.has(channel)) {
@@ -64,6 +65,7 @@
     return criteria.platforms.length > 0 && criteriaKeys.some(key => criteria[key].length || normalizeTag(key, pending()[key]));
   }
   function persist(patch) {
+    if (amazon()) return amazon().persist(patch);
     try {
       H.set('community-workspace', {...saved(), ...patch}, {requirePersistence: true});
       error = '';
@@ -74,6 +76,7 @@
     }
   }
   function rows() {
+    if (amazon()) return amazon().rows();
     const source = saved().posts || H.resources('community');
     const states = saved().states || {};
     const overrides = saved().productOverrides || {};
@@ -86,6 +89,7 @@
     });
   }
   function products() {
+    if (amazon()) return amazon().products();
     return [...new Map([...(saved().sampleProducts || []), ...H.resources('products', {localSample: true})].map(item => [item.id, item])).values()];
   }
   function product(row) { return products().find(item => item.id === row.product); }
@@ -196,7 +200,7 @@
       return '<tr><th><img src="' + h(photo(row)) + '" alt="">' + h(row.name) + '</th><td>' + h(row.platform) + '</td><td>' + h(product(row)?.name || 'No product matched') + '</td><td>' + values.impressions.toLocaleString() + '</td><td>' + values.clicks + '</td><td>' + (values.impressions ? values.clicks / values.impressions * 100 : 0).toFixed(1) + '%</td><td>' + values.productClicks + '</td></tr>';
     }).join('') + '</tbody></table></div></section><section class="community-surface"><h2>Product Performance</h2>' + (productPerformance.map(item => '<div class="community-product-bar"><span>' + h(item.name) + '</span><meter min="0" max="' + max + '" value="' + item.clicks + '" aria-label="' + h(item.name) + ' product clicks"></meter><strong>' + item.clicks + '</strong></div>').join('') || '<p>No product clicks yet.</p>') + '</section>';
   }
-  H.communityAnalytics = () => H.get('community-authorized', true) === false ? '' :
+  H.communityAnalytics = () => H.get('community-authorized', true) === false ? '' : amazon() ? amazon().analytics() :
     '<div class="community-workspace community-analytics">' + analytics() + '</div>';
   H.page(base, (path, q) => {
     if (H.get('community-authorized', true) === false) return H.head({title: 'Community'}) + H.empty('Written authorization', 'Send written authorization to Hommio to access Community.');
@@ -209,10 +213,12 @@
       });
       return '';
     }
+    if (amazon()) return amazon().page(path, q, {undoHtml: undo?.channel === H.channel() ? '<div class="community-undo" role="status">Review hidden. ' + button('Undo', 'community-undo') + '</div>' : ''});
     const index = Math.max(0, slugs.indexOf(path.slice(base.length + 1)));
     return '<div class="community-workspace"><nav class="community-navigation" aria-label="Community workspaces">' + views.map((title, position) => '<a href="' + h(H.href(base + '/' + slugs[position])) + '" aria-current="' + (position === index ? 'page' : 'false') + '">' + title + '</a>').join('') + '</nav><header class="community-heading"><h1>' + titles[index] + '</h1><p>' + descriptions[index] + '</p></header><p class="community-sample">' + H.mockTag('Discovery, AI analysis, media and analytics use local sample content. All discovered posts are visible by default. Hidden posts are excluded from preview.') + ' Sample workspace</p>' + (error ? '<p role="alert">' + h(error) + '</p>' : '') + [discovery, () => library(q), preview][index]() + '</div>';
   });
   H.action('community-platform', el => {
+    if (amazon()) return;
     const criteria = draft();
     const name = el.dataset.platform;
     criteria.platforms = criteria.platforms.includes(name) ? criteria.platforms.filter(value => value !== name) : [...criteria.platforms, name];
@@ -255,6 +261,7 @@
     document.getElementById('community-' + el.dataset.key)?.focus();
   });
   H.action('community-load-sample', () => {
+    if (amazon()) return;
     const image = name => './community-samples/' + name + '.webp';
     const sampleProducts = [
       {id: 'MOCK-MOSH-PEANUT', name: 'Peanut Butter Cup', imageUrl: image('peanut-cup-bar'), url: 'https://moshlife.com/products/peanut-butter-cup'},
@@ -280,6 +287,7 @@
     document.querySelector('.community-result')?.scrollIntoView({block: 'center'});
   });
   H.action('community-discover', async () => {
+    if (amazon()) return;
     if (jobs.get(H.channel())?.running || !ready(draft())) return;
     const criteria = structuredClone(draft());
     for (const key of criteriaKeys) addTag(criteria, key, pending()[key]);
@@ -350,6 +358,7 @@
     });
   }
   H.action('community-edit-products', el => {
+    if (amazon()) return;
     const row = rows().find(item => item.id === el.dataset.id);
     if (!row) return;
     const catalog = products();
@@ -395,6 +404,7 @@
   H.action('community-detail', el => {
     const row = rows().find(item => item.id === el.dataset.id);
     if (!row) return;
+    if (amazon()) return amazon().detail(row);
     const item = product(row);
     const original = safeUrl(row.url);
     const analysis = row.analysis || {category: 'Community story', relevance: 'Sample assessment', sentiment: 'Sample positive', summary: 'Sample content associated with this brand. Live AI analysis is awaiting integration.'};

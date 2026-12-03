@@ -14,6 +14,8 @@ import { readFile } from 'node:fs/promises';
 
 const assets = new Map([
   ['community.js','text/javascript'],['community.css','text/css'],
+  ['community-amazon.js','text/javascript'],
+  ['platform-icons/amazon.svg','image/svg+xml'],
   ['platform-icons/instagram.svg','image/svg+xml'],
   ['platform-icons/tiktok.svg','image/svg+xml'],
   ['platform-icons/youtube.svg','image/svg+xml'],
