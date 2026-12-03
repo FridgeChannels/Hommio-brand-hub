@@ -11,6 +11,24 @@ const { generateBannerArtwork } = await import('../../../src/services/campaign-b
 import { readFile } from 'node:fs/promises';
 
 const assets = new Map([
+  ['community.js','text/javascript'],['community.css','text/css'],
+  ['platform-icons/instagram.svg','image/svg+xml'],
+  ['platform-icons/tiktok.svg','image/svg+xml'],
+  ['platform-icons/youtube.svg','image/svg+xml'],
+  ['platform-icons/x.svg','image/svg+xml'],
+  ['platform-icons/facebook.svg','image/svg+xml'],
+  ['platform-icons/reddit.svg','image/svg+xml'],
+
+  ['community-samples/peanut-cup-hero.webp','image/webp'],
+  ['community-samples/brownie-hero.webp','image/webp'],
+  ['community-samples/blueberry-hero.webp','image/webp'],
+  ['community-samples/lemon-hero.webp','image/webp'],
+  ['community-samples/peanut-cup-poster.webp','image/webp'],
+  ['community-samples/blueberry-bite.webp','image/webp'],
+  ['community-samples/peanut-cup-bar.webp','image/webp'],
+  ['community-samples/brownie-bar.webp','image/webp'],
+  ['community-samples/blueberry-bar.webp','image/webp'],
+
   ['quikr-destinations.js','text/javascript'],
   ['protein-series.css','text/css'],['hub.js','text/javascript'],['resources.js','text/javascript'],['magnets.js','text/javascript'],['order-record.js','text/javascript'],
   ['insights.js','text/javascript'],['dashboard.js','text/javascript'],['hub.css','text/css'],

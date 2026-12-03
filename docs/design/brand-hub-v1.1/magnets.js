@@ -235,9 +235,13 @@
     const designs = order.proofSides.map(side => ({side, imageUrl:proofImage(order, side==='front')}));
     return {...order, designs};
   };
+  H.magnetBatchOptions = () => boxes.map(box=>({id:box.id,name:box.order.template}));
+  H.magnetBatchForSerial = sn => serials.get(sn)?.id;
+  const batchSummaries = () => batchIds.map(id=>({id,name:ordersByBatch[id].template,quantity:ordersByBatch[id].quantity,status:batch(id).published?'Published':'Needs configuration'}));
+  H.publicationEntries = scope => scope==='batches' ? batchSummaries() : campaigns();
   H.magnetSummary = () => ({
     orders:clone(orders),
-    batches:batchIds.map(id=>({id,name:ordersByBatch[id].template,quantity:ordersByBatch[id].quantity,status:batch(id).published?'Published':'Needs configuration'})),
+    batches:batchSummaries(),
     campaigns:campaigns().map(c=>({...c,matched:audience(c).length,mockScope:seedNameScope(c)}))
   });
   H.resourceReferences = (type,id) => {

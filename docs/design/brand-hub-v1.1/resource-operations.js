@@ -172,8 +172,9 @@
     const settings={...stored,...collectionDraft};
     const tags=[...new Set(H.resources('products').flatMap(row=>String(row.tags||'').split(',').map(tag=>tag.trim())).filter(Boolean))];
     const options=field('Collection mode','<select id="ops-community-mode" data-change="op-community-mode">'+opt('Default','Hommio finds good reviews',settings.mode)+opt('Custom','Choose channels and product tags',settings.mode)+'</select>');
-    const custom='<div id="ops-community-custom" '+(settings.mode==='Custom'?'':'hidden')+'>'+checks('Channels','op-source',['Instagram','X','Product reviews'],settings.sources)+checks('Product tags','op-tag',tags,settings.tags)+(tags.length?'':'<p>No product tags on this channel.</p>')+errorBox('ops-community-error')+H.button('Save collection settings','op-community-save')+'</div>';
-    return panel('Collection settings','<div class="stack"><p>Hommio has approved written authorization for this sample brand. '+marker('Simulated brand authorization')+'</p><label><input type="checkbox" data-change="op-community-sync" '+(settings.sync?'checked':'')+'> Sync incoming posts</label>'+
+    const sources=[...H.communityAccountProviders().map(provider=>provider.name),'Product reviews'];
+    const custom='<div id="ops-community-custom" '+(settings.mode==='Custom'?'':'hidden')+'>'+checks('Channels','op-source',sources,settings.sources)+checks('Product tags','op-tag',tags,settings.tags)+(tags.length?'':'<p>No product tags on this channel.</p>')+errorBox('ops-community-error')+H.button('Save collection settings','op-community-save')+'</div>';
+    return panel('Collection settings','<div class="stack"><label><input type="checkbox" data-change="op-community-sync" '+(settings.sync?'checked':'')+'> Sync incoming posts</label>'+
       '<p>Hommio collects reviews with text and a four- or five-star rating that match one product.</p>'+(amazon()?'':options+custom)+'</div>');
   }
   function checks(title,name,options,selected){return '<fieldset><legend>'+h(title)+'</legend><div class="ops-checks">'+options.map(s=>'<label><input type="checkbox" name="'+name+'" value="'+h(s)+'" data-change="op-community-draft" '+(selected.includes(s)?'checked':'')+'>'+h(s)+'</label>').join('')+'</div></fieldset>';}

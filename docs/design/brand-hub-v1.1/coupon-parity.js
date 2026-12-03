@@ -258,7 +258,7 @@
     const title=src==='Amazon'?'Amazon coupon inventory':'Coupon inventory';
     const intro=H.head({title:'Coupons',desc:'Manage the coupons and store promotions available on this channel.',
       actions:(src==='Amazon'?btn('Import Amazon Coupon','cp-amazon-start',{},'primary'):importMenu())+
-      (src!=='Shopify'?btn('Sync '+src+' coupons','cp-sync'):'')+(channel()==='amazon'?btn('Manage promotions','cp-promotions'):'')+(channel()==='dtc'?H.link('Segment coupons','/brand/resources/segments'):'')});
+      (src!=='Shopify'?btn('Sync '+src+' coupons','cp-sync'):'')+(channel()==='amazon'?btn('Manage promotions','cp-promotions'):'')});
     const detail=q.get('detail');
     if(detail)queueMicrotask(()=>{if(H.ctx.path===route&&H.ctx.query.get('detail')===detail)showDetail(detail);});
     if(q.get('offer')==='promotions')queueMicrotask(()=>{if(H.ctx.path===route&&H.ctx.query.get('offer')==='promotions')showPromotions();});

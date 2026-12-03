@@ -454,6 +454,11 @@
 - 浏览器验收：4178 的 Chromium 新上下文中，桌面 1280×900、手机 390×844 均验证按钮已删除且只读样例值 `utm_source=hommio` 可见。直达／从 Integrations 点击到绘制分别为 91／47 毫秒、86／36 毫秒。已检查商家授权与消费者登录配置入口地址，旧 Tracking 书签保留查询参数，浏览器后退可返回。Amazon 面板也复验了只读归因标签、无按钮和原工作区入口。真实商户数据待验。
 - 命令：`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node docs/design/brand-hub-v1.1/settings-parity.check.cjs --browser`、`node docs/design/brand-hub-v1.1/settings-parity.check.cjs`、两份脚本的 `node --check` 及 `git diff --check` 均通过。
 
+## 2026-12-02 · Analytics 时间段和 Batch 筛选
+
+- 需求与范围：用户在 Analytics 页头要求按时间段和 Batch 查看数据。已核对 Analyse、本月默认口径、物理批次以及渠道归因边界。开发清单和本版范围已登记可开发项，沿用当前样例与指标库。
+- 红灯：开始改实现前单独运行 analyse-restore.check.cjs 的 date range and physical batch 浏览器用例，旧页面找不到 Date range 控件，按预期失败。
+
 ## 2026-12-02 · D05 Campaign Experience 的 Banner 文案
 
 - 需求与规格：按 4178 的 CMP-013 产品推荐标题批注，将 Campaign Experience 中的 Product Recommendation 显示为 Banner。复用 D05/D06 的多商品覆盖，已登记开发清单和本版范围。此轮验收以活动名及已有商品名为可见字段。
@@ -461,6 +466,7 @@
 - 实现：magnets.js 在 Campaign 的商品覆盖行使用 Banner 作标题，沿用 product 键、原商品选择器和批次标题。magnets-parity.check.cjs 核对活动的显示名、草稿及既有多商品流程。
 - 浏览器验收：Chromium 4178 的 Morning ritual 样例。1161×930 活动名直达 95 ms、从列表点击 45 ms，Experience 点击至 Daybreak blend 绘制 33 ms。390×930 分别为 87、46、32 ms。两种宽度确认 Banner、原覆盖勾选和原选商品。DTC 多商品、审核预览和发布，以及 Amazon 商品与优惠选择用例也通过。真实目录留待对应环境验收。
 - 命令：`BRAND_HUB_PREVIEW_URL=http://127.0.0.1:4178 node --test --test-name-pattern='campaign Experience shows Banner|campaign saves exact minute|Amazon campaign phones' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 4/4。`npm test -- --run tests/dashboard/admin-campaigns.test.ts` 11/11。`npm run typecheck`、Node 语法检查和 `git diff --check` 通过。
+- 实现：magnets.js 向分析页提供当前渠道实际箱号与 SN 对应关系；insights.js/css 在看板顶部增加日期、批次及应用操作，按筛选后的事件计算总数、逐日趋势与选配指标。渠道收入只随日期变化，自定义日期及批次写入 URL。首次浏览器复测发现原生下拉框的标签文本包含选项，已给两个控件明确可访问名称。
 - Analytics 筛选验收：4178 DTC、Amazon 样例及手机宽度操作通过。逐箱核对近 7 天的活跃家庭数之和等于全部批次；核对单日首尾包含、无活动、失效批次、自定义起止颠倒、渠道级收入、指标库变更后继续沿用筛选，以及刷新、重置、浏览器后退。
 - Analytics 首屏：1161px Chromium 本月 Active Household，DTC 262 直达／侧栏 189／59ms，Amazon 243 为 86／43ms。直接打开 DTC 指定 BATCH-1048-01 近 7 天到 37 户绘制为 86ms。390px 完成 Amazon 批次筛选，无整页横向溢出。当前为非空样例，真实品牌数据待验。
 - 命令：`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/analyse-restore.check.cjs` 6/6。settings-parity.check.cjs、insights.check.cjs、`npm run typecheck`、JS 语法和 `git diff --check` 通过。
@@ -470,12 +476,41 @@
 - 规格确认：用户确认同一持卡人命中的生效 Campaign 按活动优先级排入 5 个 Banner 位置，以及持卡人完成指定问卷后自动发券、与兑换分开。开发清单和本版范围已记录 Banner 与问卷发券两组配置，取代 D05 六项均可单独覆盖的活动设计。单活动配置一张图和一个跳转链接，问卷与券成组选择。本轮只记录业务规则，展示与用户旅程待讨论。
 - 开发方案：梳理 4178 编辑器、正式 Campaign API、消费端轮播、开发态预览桥接、问卷提交与既有券码池。实施提案写入 docs/plans/2026-12-02-campaign-banner-survey-coupon.md，开发清单和本版范围已链接。方案保留已确认规则，注明同优先级、同问卷多活动及跨次发放口径待确认。
 
+## 2026-12-02 · D23 移除 DTC Coupons 页头的 Segment coupons
+
+- 需求与规格：按用户标记删除 DTC Coupons 页头的 Segment coupons 链接，取代 D23 先前保留该链接的决定。已更新开发清单和本版范围；本次仅涉及入口，验收导入菜单、库存清单和首条券名的可见时间。
+- 失败测试：在 coupon-parity.check.cjs 为 DTC 页头添加精确链接断言。对 4178 实跑时找到 1 个 Segment coupons 链接，预期为 0，测试按预期失败。
+- 实现：coupon-parity.js 删除生成该链接的分支，复用现有的导入、列表与详情交互。
+- 浏览器走查：`COUPON_CHECK_ORIGIN=http://127.0.0.1:4178 node docs/design/brand-hub-v1.1/coupon-parity.check.cjs` 通过。DTC 页头已无该链接，实点 Import coupons 进入 Excel 导入，点击库存清单可打开详情。Chromium 桌面下，首条样例券 Morning ritual · 10% off 直达 66ms、侧栏进入 30ms。真实品牌非空数据待验。类型检查 `npm run typecheck` 和 `git diff --check` 通过。
+- 规则更正：用户要求在配置侧防止同一问卷同时参与多个活动，并让问卷只填写一次。开发清单、本版范围和开发方案按 Campaign 问卷登记，同品牌、同渠道的同一问卷在活动时间重叠时阻止重复绑定发布。同一 SN 按 Survey ID 只接受一次正式答卷，完成后收起入口，发券重试复用该提交。取代开发方案原先按优先级发券和按券限额允许跨次发放的建议。
+
 ## 2026-12-02 · Campaign Banner 与问卷自动发券实施
 
 - 需求与规格：用户确认按开发方案开发，开发清单登记可开发。先验证 4178 草稿、实时预览与发布校验，再接正式 Campaign、消费者显示、问卷单次提交和既有券码池。已核对 D05、D21、D22 与最新发券规则。
 - 红灯：4178 Chromium 专项进入 Experience 后找不到 Survey reward。旧编辑器仍展示独立覆盖项，无法完成问卷与券的成组配置。
 - 4178：Campaign 编辑器已接入商品合图、单链接及问卷券绑定，发布校验覆盖成组填写和同问卷排期冲突。专项浏览器用例已从红转绿，实际保存草稿并重开核对。已有批次编辑使用原入口。
 - 正式后台红灯：新增前五 Banner 和重叠问卷用例，旧服务拒绝只有 Banner 的内容。领域用例已通过，正式持久化、消费者接口和发券联调继续实施。
+
+## 2026-12-02 · Analytics 替换侧栏 Dashboard
+
+- 需求与规格：按 Amazon Coupons 的批注更新开发清单和本版范围，调整此前 Analyse 单一入口的位置。主菜单首项为 Analytics，两个渠道共用导航配置，保留原 Dashboard 地址与设置旅程。
+- 失败测试：在 4178 运行 analyse-restore.check.cjs 的桌面 DTC、Amazon 和手机菜单用例。三项均报告第一项实际为 Dashboard，预期 Analytics。
+- 实现：hub.js 将既有 Analytics 菜单配置移至首项，删除单独拼接的 Dashboard 菜单。journeys.check.cjs 改由品牌标识返回旧 Dashboard；identity.journey.check.cjs 改从 Analytics 回到品牌设置。
+- 实际操作：4178 Chromium 从 DTC、Amazon Coupons 点击首项 Analytics，确认选中状态和渠道业务值。1161×960 下，本月 Active Household 样例 DTC 262 户，直达／侧栏 182／73 ms；Amazon 243 户，97／48 ms。390×844 展开菜单并点击首项后字段可见。真实品牌数据待验。
+- 命令：`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/analyse-restore.check.cjs` 通过 6 项；`node --test --test-name-pattern='Dashboard offers setup destinations' docs/design/brand-hub-v1.1/journeys.check.cjs` 通过 1 项；`npm run typecheck`、`git diff --check` 通过。
+
+## 2026-12-02 · Preview & publish 清单改为两个标签
+
+- 需求与规格：依据 Amazon Preview & publish 的页面批注，在开发清单和本版范围登记可开发项。更新 D01/D06 发布入口的展示方式，共用一块区域切换活动与批次，复用既有详情和发布流程。
+- 失败测试：在 operations.check.cjs 增加 Amazon 桌面、DTC 手机两个真实浏览器用例。改实现前在 4178 运行，两项均在标签数量检查处失败，实际 0，预期 2。
+- 实现：operations.js、operations.css 使用现有标签样式和清单行，增加选中态、方向键切换及 URL 恢复。magnets.js 复用原有活动和批次记录，按选中的类型取数，打开本页无需计算投放人群。
+
+- 首轮验收：operations.check.cjs 的 8 项浏览器用例、类型检查和差异格式检查通过。Amazon 样例首条活动名直达 158 ms、侧栏 30 ms、切换到批次编号 31 ms；DTC 手机批次直达 106 ms、侧栏活动名 41 ms、切换批次 30 ms。单独对照 magnets.check.cjs，该套件在已提交版本与本地均有同样的 9 项失败，包括历史版本断言和预览测试替身缺少方法。
+
+## 2026-12-02 · 从运营配置侧栏移除 Preview & publish
+
+- 需求与规格：用户圈选侧栏子项。已在开发清单与本版范围更新 D08 及上一条双标签清单的侧栏入口约定，保留既有发布地址、面包屑和 Setup Status 发布任务。
+- 失败测试：operations.check.cjs 等待运营配置菜单可见后检查完整子项，4178 桌面与手机实际均多出第三项 Preview & publish。
 
 ## 2026-12-02 · Campaign Banner 支持上传与 AI 生成
 
@@ -484,6 +519,13 @@
 - 实现：4178 图片区新增 Upload image 和 Generate with AI，上传和 AI 结果复用同一张预览图。正式 Campaign 编辑器与图片接口复用既有资产表和归属校验，支持有图、无目录商品的发布。预览服务已重启以加载本地 AI 路由。
 - 实际操作：4178 Amazon 样例上传、保存并刷新，确认图片恢复；用受控 AI 返回替换，模拟失败后仍保留新图和原链接。发布后 Banner 图直达 57 ms、活动清单点击 30 ms。原 DTC 商品图在桌面和手机切到 Experience 后各 32 ms 可见。真实品牌数据、正式后台存储操作及真实 AI 提供方待验，本机未配置 `OPENAI_API_KEY`。
 - 验证：`node --test --test-name-pattern='Campaign Banner can upload a finished image|campaign Experience shows the saved legacy Banner' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 通过 3 项。`npm run typecheck` 和 `npm test -- --run tests/dashboard/admin-campaigns.test.ts -t 'orders the first five eligible Banners'` 通过。
+- 实现与走查：hub.js 从共用侧栏移除发布清单，并为原地址保留面包屑。桌面 Amazon、手机 DTC 实际确认菜单只列 Batches 和 Campaigns；从 Setup Status 进入发布清单、切换标签、打开两类详情、后退及刷新均通过。
+- 首屏和命令：4178 非空样例，1161px Amazon 直达活动 Morning ritual 173 ms、点击发布任务 31 ms、切换到批次编号 31 ms；390px DTC 直达批次 BATCH-1048-01 为 94 ms、点击发布任务到活动名 31 ms、切换批次 32 ms。真实品牌待验。`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/operations.check.cjs` 8/8；`npm run typecheck` 和 `git diff --check` 通过。
+
+## 2026-12-02 · D09 Amazon 集成卡片与 Tracking
+
+- 需求与规格：按 4178 Amazon Integrations 的两处批注，已在开发清单和本版范围登记。使用 DTC 同款卡片布局，把只读 Tracking 并入 Amazon settings，取代此前 D09 保留 Amazon 独立 Tracking 页入口的决定。两渠道既有归因值、旧书签及连接流程继续可用。
+- 失败测试：settings-parity.check.cjs 在 4178 浏览器实测时，Amazon 卡片标题贴边，卡片内边距断言失败。另运行页面测试，Amazon settings 缺少 Attribution tag，断言按预期失败。
 
 ## 2026-12-02 · Campaign Audience 条件来源
 
@@ -536,3 +578,211 @@
 - 失败测试：4178 上传图实际宽高比为 2，专项要求 0.75；服务端测试在省略用户描述时拒绝生成。
 - 实现：4178 和正式编辑器的 Generate with AI 直接调用服务端。`campaign-banner.service.ts` 使用内置提示词，可由 `CAMPAIGN_BANNER_AI_PROMPT` 覆盖；上传、生成和消费者轮播统一为 3:4，已有横图完整显示。4178 服务已重启。
 - 实际操作与验证：4178 Amazon 样例上传横图后得到 3:4 文件，单次点击替换图，模拟失败后保留当前图片与链接。真实消费者 iframe 显示 3:4。已保存活动名直达 70 ms、列表点击 33 ms；样例匹配条件直达 126 ms、列表点击 114 ms。`node --test --test-name-pattern='Campaign Banner uploads and generates 3:4 artwork|Campaign and Brand identity Live Preview use the same consumer link' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 通过 2 项；`npm run build` 及 `npm test -- tests/dashboard/campaign-banner.test.ts` 通过。真实生成待配置 `OPENAI_API_KEY`，本轮使用受控响应。
+
+## 2026-12-03 · Toki 连接后显示设置入口
+
+- 拉取与规格：品牌后台 `main` 快进至 `origin/main` 的 `828cd58`，逐个核对当前工作文件保持原样。按 Integrations 批注登记 Toki 连接后才出现设置入口，补充「D17 Integrations 移除重复重连入口」。
+- 失败测试：在 4178 的 DTC 样例从未连接状态打开 Integrations，仍存在 1 个 Toki / Loyalty settings 链接，专项预期为 0。
+- 实现与验证：`insights.js` 依据已有连接状态显示 Toki 设置入口。4178 Chromium 实际完成 Connect、打开 Settings、Disconnect，断开后恢复为仅显示 Connect。DTC 样例状态 1161px 直达 173 ms、侧栏点击 33 ms。`node --test docs/design/brand-hub-v1.1/toki-settings.check.cjs` 1 项通过，相关文件 `git diff --check` 通过。
+
+## 2026-12-03 · Community 列出可绑定官方账户
+
+- 需求与规格：按 Community 官方账户区域批注登记可开发。DTC 卡片列出已定义的 Instagram 和 X，未连接显示 Connect，已连接显示账户或状态。4178 复用 Integrations 的模拟连接，与已有书面授权和渠道规则相衔接。
+- 失败测试：4178 Chromium 打开 DTC Community，旧 Official account 面板内的 X 数量为 0，预期为 1。
+- 实现与验证：`resources.js` 读取 `insights.js` 的官方账户平台与现有连接状态，`resources.css` 支持两行及操作换行。4178 Chromium 从 Community 连接 X、刷新保留连接、从 Integrations 断开并返回，确认恢复 Connect。Amazon 样例继续显示评价。DTC 已绑定 Instagram 账号在 1161px 直达 173 ms、侧栏进入 63 ms。`node --test docs/design/brand-hub-v1.1/community-accounts.check.cjs` 1 项通过，相关文件 `git diff --check` 通过。连接为本地模拟。
+
+## 2026-12-03 · Community 与 Integrations 增加 TikTok
+
+- 需求与规格：用户在 Community 的 X 行批注要求两页加入 TikTok。已核对上条「Community 列出可绑定官方账户」和共享平台目录，在开发清单与本版范围登记可开发。本条扩展原 Instagram、X 平台范围，并将 TikTok 纳入同一目录的自选收集渠道。验收覆盖桌面、手机及两处连接状态往返；4178 使用本地模拟连接，真实授权及账号数据待接入。
+- 失败测试：实现前执行 `HUB_PREVIEW_ORIGIN=http://127.0.0.1:63601 node --test --test-name-pattern='TikTok shares' docs/design/brand-hub-v1.1/community-accounts.check.cjs`。Chromium 在 Integrations 找到 0 张 TikTok 卡片，预期 1 张，按预期失败。
+- 实现：`insights.js` 在共用目录增加初始未连接的 TikTok，沿用 Community 与 Integrations 现有渲染和确认流程。`resource-operations.js` 从同一目录读取自选渠道，保留原收集设置的读取与保存。
+- 测试定位修正：首轮连接、刷新与断开已走通，随后收集模式测试因原控件没有关联 label 而超时。测试改用原有 `#ops-community-mode` 定位，继续验证 TikTok 勾选与刷新持久化。
+- 浏览器验收：`HUB_PREVIEW_ORIGIN=http://127.0.0.1:63601 node --test docs/design/brand-hub-v1.1/community-accounts.check.cjs` 2/2 通过。1161×960 和 390×960 的全新 Chromium 会话均实际从 Integrations 连接 TikTok、刷新、从 Community 管理并断开、取消确认、从 Community 重连；自选 TikTok 与商品标签保存刷新有效。原 Instagram、X 行和 Amazon 评价及渠道隔离通过。视觉核对两处平台名称、Connect 和卡片布局通过。
+- 首屏实测：本机 63601、DTC Fieldwork 样例、无页面业务结果缓存。TikTok 的 Disconnected 状态直达及 Manage TikTok 点击后 Connected 状态绘制，桌面 132／65 ms、手机 135／65 ms。Community 的已绑定 Instagram 账号 `@fieldwork.coffee` 直达及侧栏点击绘制，桌面 94／66 ms、手机 81／79 ms。真实 TikTok 授权及非空账号数据待接入。用户的 4178 地址返回 HTTP 200。
+- 相关检查：`HUB_PREVIEW_ORIGIN=http://127.0.0.1:63601 node docs/design/brand-hub-v1.1/settings-parity.check.cjs --browser`、`npm run typecheck`、改动脚本的 `node --check` 与相关文件 `git diff --check` 通过。
+- 后台回归记录：`npm test -- tests/dashboard/admin-community.test.ts tests/dashboard/admin-connections.test.ts` 10/11 通过。既有 `admin-connections.test.ts:123` 按源码第一个 Amazon 条件截取分支，截入前面的 Toki 表单而失败；`brand-connections.jsx` 与该测试均无工作区改动。本次平台目录的原型浏览器验收通过。
+
+## 2026-12-03 · Community 删除官方账号标题栏
+
+- 需求与规格：用户标注 `Official accounts mockdata` 的 panel-head 并要求 delete。已核对「Community 列出可绑定官方账户」及「Community 与 Integrations 增加 TikTok」，按标注范围在开发清单和本版范围登记可开发。此次取代两条记录中的账号卡标题栏展示，账号卡通过无障碍名称定位，直接显示三行账号及操作。
+- 失败测试：实现前执行 `HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node --test --test-name-pattern='Community lists official accounts' docs/design/brand-hub-v1.1/community-accounts.check.cjs`。Chromium 找到 1 行账号标题栏，预期为 0，按预期失败。
+- 实现：`resources.js` 的官方账号卡直接生成卡片正文，并使用 `aria-label="Official accounts"` 提供区域名称。测试按账号行定位卡片，核对标题行和对应 mockdata 标签已删除。
+- 浏览器与首屏验收：`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/community-accounts.check.cjs` 2/2 通过。Chromium 的 1161×960、390×960 新会话实际完成 X、TikTok 连接、取消、管理返回、断开、刷新及渠道切换。Community 已绑定样例账号 `@fieldwork.coffee` 的直达／侧栏点击到绘制分别为桌面 92／65 ms、手机 98／79 ms。真实品牌非空账号待接入验收。
+- 检查：`npm run typecheck`、`node --check docs/design/brand-hub-v1.1/resources.js`、`node --check docs/design/brand-hub-v1.1/community-accounts.check.cjs` 及相关文件 `git diff --check` 通过。
+
+## 2026-12-03 · Community 删除收集设置授权说明
+
+- 需求与规格：用户标注「Hommio has approved written authorization for this sample brand. mockdata」并要求 delete。已核对原 Community 书面授权与最近两次卡片变更记录，在开发清单和本版范围登记可开发。此次删除共享收集设置中的已授权说明段落，按已保存同步开关值验收两个渠道、桌面和手机。
+- 失败测试：实现前分别运行 `community-accounts.check.cjs` 的 `Community lists official accounts` 与 `Collection settings start` 浏览器用例，二者均找到 1 段已授权说明，预期为 0，按预期失败。
+- 实现：`resource-operations.js` 的共享收集设置正文省去该段落及其模拟授权标签，正文从同步开关开始。
+- 浏览器验收：`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/community-accounts.check.cjs` 3/3 通过。1161×960 与 390×960 的 Chromium 新会话在 DTC、Amazon 都确认该说明与标签已删除，实际关闭同步、刷新并从侧栏返回看到已保存关闭状态；未授权时进入书面授权页。DTC 的 TikTok 来源与标签保存、官方账号连接管理回归通过。
+- 首屏实测：本地 4178、样例品牌、无页面业务结果缓存，以同步开关已保存值绘制为终点。直达为默认开启，从侧栏进入为已保存关闭。1161px DTC 219／66 ms、Amazon 123／65 ms，390px DTC 130／76 ms、Amazon 131／76 ms。真实品牌非空状态待接入验收。
+- 检查：`npm run typecheck`、`node --check docs/design/brand-hub-v1.1/resource-operations.js`、`node --check docs/design/brand-hub-v1.1/community-accounts.check.cjs` 以及相关文件 `git diff --check` 通过。
+
+
+## 2026-12-03 · Community 四工作区设计文档
+
+- 需求与规格。用户要求严格按所附 UX/UI Design Proposal 实施。原文保存到 `docs/design/brand-hub-v1.1/community-proposal.md`，开发清单和本版范围已登记可开发，取代此前 Community 收集设置和账号卡方案。
+- 可执行性。已核对 Hub 路由、渠道存储、帖子字段和消费者 Comments 组件。四页交互采用现有原生控件与抽屉，存量帖子继续读取。真实搜索、AI、流量和消费者同步接口缺失，当前预览明确标为样例演示，真实接入待验。
+- 视觉决定。运营从品牌关键词找到相关帖子、确认关联商品、选择消费者可见内容。按文档采用 #F8F7FA 页面、白色卡片、#6741A5 主色与 #C2A8F0 强调，26/18/14/12px 字级、8px 间距、12px 卡片与44px控件。发现页以平台和条件为焦点，内容库以媒体和关联商品为焦点，预览以手机双列内容为焦点。
+- 失败测试。实施前运行 `HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/community-redesign.check.cjs`，旧页找不到 Community Discovery，浏览器超时，按预期失败。
+- 实现。新增 `community.js`、`community.css`，在原 Community 地址及四个子地址提供文档的工作区。`index.html` 与 `serve.mjs` 加载静态资源。复用 Hub 路由、原生按钮、输入、抽屉和渠道存储；存量 Visible / Hidden 状态映射到新内容库。保存失败显示重试提示，先前已保存状态继续可读。平台选择150ms反馈，隐藏200ms淡出并提供6秒撤销。
+- 入口修正。首轮浏览器发现旧脚本在新模块注册前已执行首次渲染，已在 Community 模块注册完成后刷新当前路由，冷直达可进入 Discovery。Selected 添加显式 aria-label 与 aria-pressed，读屏名称和勾选图标同时正确。
+- 浏览器验收。`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/community-redesign.check.cjs` 3/3 通过。1161×960、390×960 实际完成平台选择、标签Enter、发现、内容选择与隐藏撤销、只读详情、刷新后预览、分析、渠道切换、空发现、空预览、部分平台异常及存储失败重试。新版规格取代 `community-accounts.check.cjs` 中旧配置卡的界面断言，新验收以 community-redesign 为准。
+- 首屏字段。Discovery 是已保存 Instagram 选中状态，Content Library 是首条作者，Consumer Preview 是所选帖标题，Analytics 是 Content Collected 数值。4178 本地 Chromium 样例，无页面业务缓存，直达／点击切换耗时如下。真实社交非空数据及真实消费者页面同步待接入。
+
+| 宽度 | Discovery | Content Library | Consumer Preview | Analytics |
+| --- | --- | --- | --- | --- |
+| 1161px | 120／66 ms | 145／80 ms | 98／66 ms | 98／65 ms |
+| 390px | 107／65 ms | 98／65 ms | 99／64 ms | 99／67 ms |
+
+- 检查。`npm test -- tests/dashboard/admin-community.test.ts` 5/5、`npm run typecheck`、Community 与服务脚本 `node --check` 及相关文件 `git diff --check` 通过。已在桌面截图检查 Discovery 和 Content Library 的层级、媒体比例、商品关联及平面样式；手机无横向溢出。
+- 待接入。发现仅对本地帖子按平台与关键词筛选并按URL去重，AI分析、流量指标与媒体使用标注样例。预览按现有消费者 Comments 的双列和商品结构展示本地所选帖子；真实消费者应用尚无接收所选帖子的接口。
+
+## 2026-12-03 · Discovery 输入后按钮仍禁用
+
+- 需求与定位。用户在已选 Instagram 且三个输入框均有文字时反馈 Start Discovery 不可点击。核对四工作区规格与 community.js，校验仅读取按Enter确认后的标签数组，输入事件未更新按钮。开发清单及本版范围登记可开发，改为按钮即时识别当前文字、点击自动确认。
+- 失败测试。实现前运行 `HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node --test --test-name-pattern='Discovery accepts typed' docs/design/brand-hub-v1.1/community-redesign.check.cjs`，输入 coffee 后切换平台时读到空值，预期 coffee，按预期失败。
+- 实现。`community.js` 为各渠道保存待确认输入，input事件即时更新按钮而不重绘表单。Enter和点击发现共用规范化、去重逻辑，点击先保存三个框的当前值，成功后清空输入再进入发现。保存失败保留输入供重试，平台切换与删除标签恢复原输入。
+- 浏览器验收。完整 `community-redesign.check.cjs` 4/4 通过，1161px和390px实际输入未按Enter的关键词、Hashtag、账号并开始发现，覆盖空白、仅前缀、无平台、清空、平台切换、大小写重复、自动确认、刷新及保存失败重试。原四工作区流程回归通过。
+- 首屏。4178本地Chromium样例，Discovery已保存平台选中状态直达／实际点击，桌面121／66 ms，手机122／66 ms。真实社交搜索仍待接口接入。
+- 检查。`npm run typecheck`、两份脚本 `node --check` 与相关文件 `git diff --check` 通过。
+
+## 2026-12-03 · Community 搜索条件社交格式
+
+- 需求与规格。用户标注三个输入区域，要求按社交平台正常格式展示 Hashtag #、Account @。已核对四工作区与输入即时启用记录，登记可开发。Keywords显示普通文字，输入区和标签使用统一前缀，覆盖旧记录。
+- 失败测试。实现前运行 community-redesign 的 `Search fields display social` 用例，Hashtags 输入区找不到 # 前缀，按预期失败。
+- 实现。community.js 在 Hashtags、Accounts 输入前分别提供固定 #、@，三个字段使用各自示例。输入与粘贴统一剥离重复前缀，Enter和直接发现共用既有规范化；读取旧标签时规范化和去重。community.css 使用输入前缀和整组焦点样式，前缀不作为单独标签。
+- 浏览器验收。`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/community-redesign.check.cjs` 5/5通过。1161px与390px实际输入普通关键词、粘贴##MoshProtein和@@mosh、Enter确认、直接开始、删除、刷新，并读取无前缀及重复前缀的旧记录。规范化后的#和@标签各显示一次。桌面、手机截图确认输入前缀、普通关键词和整体焦点框显示正确。
+- 可见耗时专项。另以带视口检查的 `Search fields display social` 用例复测，先滚至已保存的#legacy标签再以双帧绘制为终点，直达和点击均在一秒内。数值记录见开发清单。真实社交数据待接入。
+- 检查。`npm run typecheck`、两份脚本的 `node --check`、相关文件 `git diff --check`通过。
+
+## 2026-12-03 · Community 分析迁入整体 Belonging
+
+- 需求与规格。用户标注 Community 内 Analytics 要求放到整体 Analytics 的 Belonging。已核对四工作区、整体分析看板和现有Belonging指标，开发清单与本版范围登记可开发。取代四工作区中的独立分析页及入口，报告复用同一数据读取，旧地址定位整体Belonging。
+- 失败测试。实现前运行 community-redesign 的 `Community analytics live` 用例，Community 导航仍找到1个Analytics入口，预期0个，按预期失败。
+- 实现。community.js 提供原有报告渲染给整体分析使用，Community仅列三个工作区。insights.js将报告挂到现有Belonging分组，未选该分组指标时仍提供报告。旧地址按原渠道replace到整体分析并定位区域。报告明确当前内容库存与样例累计互动口径。
+- 手机修正。首轮浏览器发现内容表现表的最小宽度撑开外层Grid。community.css将Belonging轨道限制为minmax(0,1fr)，报告子项允许收缩，表格在自身区域滚动。390px页面滚动宽度复测390px。
+- 浏览器验收。`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/community-redesign.check.cjs docs/design/brand-hub-v1.1/analyse-restore.check.cjs` 12/12通过。桌面、手机实际验证三入口、整体Belonging六项指标及两报告、空库存、旧地址定位、DTC/Amazon隔离及切换；原整体指标增减排序、全选保存、日期与批次过滤、刷新与后退通过。
+- 首屏。4178 Chromium新上下文，本地样例Content Collected=2。直达整体Analytics并滚至字段／从Community侧栏点击Analytics后滚至字段绘制，1161px为135／115 ms，390px为108／97 ms。真实社交互动数据待接入。
+- 检查。`npm run typecheck`、相关脚本的`node --check`和相关文件`git diff --check`通过。桌面、手机截图复核Belonging报告布局，原生表格横向滚动位于报告内。
+
+## 2026-12-03 · Community 展示发现成功mockdata
+
+- 需求与规格。用户希望看到有搜索结果时的样式，并明确允许写mockdata。核对四工作区及Belonging迁移记录，开发清单、本版范围登记可开发。采用六条MOSH样例帖子和工作区专用商品，图片复用现有消费者项目素材，沿用现有卡片及选择流程。
+- 失败测试。实现前运行 `Load mockdata demonstrates` 浏览器用例，空结果区找不到 Load mockdata，按预期失败。
+- 实现。community.js 在空结果中增加样例加载动作，原完成提示显示实际6条样例数量。六条帖子包含六平台、两条已选、一个未匹配商品和一个多商品案例；样例商品仅进入社区工作区专用sampleProducts，供卡片、预览及Belonging商品表现读取。serve.mjs白名单加入9份现有消费者项目图片。
+- 视觉与测试修正。用较清晰的MOSH产品图替换三张低分辨率小图。手机浏览器对远处封面启用懒加载，图片测试逐张滚入视口再验证decode，覆盖整份长清单。
+- 浏览器验收。`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/community-redesign.check.cjs` 7/7通过。1161px与390px实际从空结果加载样例、进入六卡清单、核对两条Selected、解码六张封面、查看关联商品、进入双列预览、刷新及切换Amazon；Belonging显示Content Collected=6和三条商品表现。
+- 首屏。4178 Chromium新会话，加载样例后观察首条作者@mock.morningritual。冷直达／点击Content Library后到滚至作者绘制，桌面95／66ms、手机92／66ms。图片均可加载，页面无横向溢出。所有内容与互动数据为演示样例。
+- 检查。`npm run typecheck`、相关脚本`node --check`、相关文件`git diff --check`通过。
+
+## 2026-12-03 · Belonging 删除两张旧社区指标卡
+
+- 需求与规格。用户框选Related product clicks、Synced posts并要求delete。已核对Belonging迁入及mockdata记录，在开发清单与本版范围登记可开发。取代迁入时同时展示旧卡的决定，指标库同步移除两项，读取旧布局时过滤。
+- 失败测试。实现前运行 `Belonging omits legacy` 浏览器用例，选择全部指标后仍出现1张旧卡，预期0张，按预期失败。
+- 实现。insights.js 的页面指标目录统一过滤 related_product_clicks、synced_posts，旧布局读取、指标库显示、全选、排序和报告渲染共用这份目录。Belonging的新社区报告沿用当前读取。
+- 浏览器验收。`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/community-redesign.check.cjs docs/design/brand-hub-v1.1/analyse-restore.check.cjs` 14/14通过。1161px、390px在DTC和Amazon载入含两项旧指标的布局、打开指标库全选保存、刷新与切换，旧卡及对应选项均已删除，新六项社区指标及两报告正常显示。原指标库、日期、批次与Community流程回归通过。
+- 首屏。4178 Chromium样例Content Collected=2直达／侧栏点击到滚至绘制，桌面108／99ms、手机118／97ms。真实互动数据待接入。
+- 检查。`npm run typecheck`、相关脚本`node --check`、相关文件`git diff --check`通过。
+
+## 2026-12-03 · Community 使用渠道品牌图标
+
+- 需求与规格。用户标注六平台字符图标，要求使用真实渠道icon。已核对Community原设计和现有marks数组，开发清单与本版范围登记可开发。采用固定版本Simple Icons品牌矢量并本地提供，选择与输入行为沿用现有流程。
+- 失败测试。实现前运行 `Discovery uses six local brand` 用例，原按钮内品牌图片数量为0，预期6，按预期失败。
+- 来源与实现。采用Simple Icons 13.21.0六份SVG原始path，根fill使用其品牌色。包元数据核实license为CC0-1.0。源链接及各品牌来源记录于platform-icons/SOURCES.txt。community.js通过本地img加载，community.css统一24px图标和32px容器，serve.mjs增加六个image/svg+xml白名单。
+- 浏览器验收。完整community-redesign浏览器回归9/9通过。1161px、390px确认六图可解码且同源，实际鼠标选择和取消、键盘Space选择、刷新、输入保留及侧栏回到Community。截图复核Instagram、TikTok、YouTube、X、Facebook、Reddit的品牌图形与颜色，两个宽度均无横向溢出。
+- 检查。`npm run typecheck`、相关脚本node --check及相关文件git diff --check通过。图标本地提供，页面加载期间无外部图标依赖。
+- 首屏。4178本地Chromium新会话，已保存Instagram样例选中状态直达／侧栏点击绘制，1161px为110／81ms、390px为141／82ms。真实品牌数据待接入。
+## 2026-12-03 · Community 找到的内容默认全部展示
+
+- 需求与规格。用户明确所有发现内容默认展示，品牌只需隐藏。核对四工作区、mockdata及Belonging记录，开发清单登记可开发，本版范围同步。取代原Select/Selected流程，保留明确隐藏记录和渠道隔离，预览与分析可见数量统一。
+
+
+- 2026-12-03 默认全部展示失败测试。`node --test --test-name-pattern="Discovered content is visible by default" docs/design/brand-hub-v1.1/community-redesign.check.cjs` 按预期失败，旧selected入口只显示1条，预期两条非隐藏内容均展示。
+
+- 2026-12-03 默认展示实现。community.js 将旧new/selected及其他非隐藏记录统一读取为visible，保留明确hidden；移除Selected页签和选择动作，旧入口归All Content，普通卡仅不展示、隐藏卡可恢复。预览读取全部非隐藏内容，Belonging显示Visible Content，同步六条样例默认可见。community.css移除已选按钮样式。原回归按新规格替换逐条选择步骤，保留保存失败、渠道隔离、撤销与空预览覆盖。
+
+- 浏览器回归。`node --test docs/design/brand-hub-v1.1/community-redesign.check.cjs` 中8项通过，另两项暴露测试适配问题。已修正旧选择断言改写时的选择器，并用独立Amazon非空样例验证渠道隔离，等待渠道重载后的实际业务卡片；手机侧栏操作先展开菜单。随后 `node --test --test-name-pattern="Community preserves channels|Discovered content is visible by default" docs/design/brand-hub-v1.1/community-redesign.check.cjs` 中默认可见用例通过，再以 `--test-name-pattern="Community preserves channels"` 复测，渠道、保存失败及刷新用例通过。10项用例最终均通过，未修改新默认可见行为的断言。
+- 实际操作。1161px与390px覆盖旧new/selected自动可见、明确hidden保持、旧selected地址归All Content、隐藏Undo、Hidden恢复、刷新保持、预览一致、分析Visible Content计数和六条mockdata全显。当前用户IAB刷新后All Content 6、Hidden 0，每张卡仅不展示，进入Consumer Preview确认6条，返回内容库供查看。
+- 一秒可见。4178本地Chromium样例，桌面／手机内容库首条作者冷直达与点击分别98／65ms、98／65ms；预览首条标题98／66ms、98／65ms；Belonging Visible Content=2直达与侧栏分别114／65ms、103／66ms。均按实际字段滚入视口后绘制计时，真实社交非空生产及消费者同步保留待验。
+- 检查。`npm run typecheck`通过，community.js和community-redesign.check.cjs的`node --check`通过，相关文档`git diff --check`通过。仅修改4178原型和对应规格、测试、记录，没有创建commit。
+
+## 2026-12-03 · Community 内容库平台筛选
+
+- 需求与规格。用户要求原Content status位置展示不同平台并能筛选。已核对默认全部展示及品牌Logo记录，开发清单登记可开发，本版范围同步。平台单选加全部、包含零条计数，隐藏管理移到独立入口，保留恢复与预览全显。使用原紫色平面标签和本地品牌SVG，条件写入URL。
+
+- 失败测试。实现前运行 `node --test --test-name-pattern="Content Library filters by platform" docs/design/brand-hub-v1.1/community-redesign.check.cjs`，找不到Content platforms平台导航，按预期失败。
+- 实现。community.js按平台与隐藏范围筛选并计数，七个常驻标签复用六个品牌SVG，条件写入URL。Hidden管理移到独立操作，恢复与Undo沿用保存流程。community.css沿用紫色选中反馈、44px可点击区域及窄屏换行。
+
+- 渠道切换失败定位。平台新用例扩展到DTC/Amazon时，切回DTC后出现6条而非Instagram的2条，发现hub.js既有switchChannel仅保留路径、丢弃查询条件。按已登记规格，仅为Community library保留platform/tab参数，其他页面渠道逻辑沿用。截图复核后把Hidden独立放在平台行下方右侧，桌面平台标签获得整行空间。
+
+- 浏览器验收。`node --test docs/design/brand-hub-v1.1/community-redesign.check.cjs` 最终11/11通过。1161px和390px实际筛选Instagram、TikTok、Reddit零条及全部，键盘Enter、刷新、后退、隐藏Undo、按平台查看隐藏并恢复、预览全显、DTC/Amazon切换及追加Amazon来源标签均通过。当前用户IAB已实际点击TikTok只显示1条，再点击All Platforms恢复6条，品牌图标和数量正常。
+- 首屏与切换。4178本地Chromium新会话，用非空样例平台首条作者为终点，冷直达／点击平台筛选至滚入视口绘制，1161px为94／66ms，390px为95／65ms，均小于1秒。真实社交非空分支继续待接入。
+- 检查。`npm run typecheck`通过，community.js、community-redesign.check.cjs及hub.js的`node --check`通过，相关文件`git diff --check`通过。仅修改原型与对应规格、测试、记录，没有创建commit。
+
+## 2026-12-03 · Community 品牌编辑关联商品
+
+- 需求与规格。用户要求Related Product允许品牌从商品列表编辑。已核对四工作区只读详情、样例商品、默认全显和平台筛选记录，开发清单登记可开发，本版范围同步。新增独立搜索多选商品弹窗，保留原只读详情，多商品按首个商品作为主商品及+N展示。手动关联按渠道和帖子保存，不改商品目录和可见状态，保存失败保留草稿。
+
+- 失败测试。实现前运行 `node --test --test-name-pattern="Brands edit related products" docs/design/brand-hub-v1.1/community-redesign.check.cjs`，卡片找不到编辑关联商品入口，按预期失败。
+
+- 实现。community.js在卡片Related Product加入Edit，复用Hub.dialog和res-filter提供带缩略图、名称及SKU的原生多选清单。productOverrides按渠道/帖子保存ID数组，读时覆盖自动匹配，空数组可清空；失败在弹窗提示并保留草稿。相关渲染与统计继续读取同一主商品。community.css补充编辑头、搜索及选择状态，弹窗沿用原生焦点约束。无需库表或迁移变更。
+
+- 浏览器验收。`node --test docs/design/brand-hub-v1.1/community-redesign.check.cjs` 12/12通过。为新用例补充只读详情、Belonging主商品与弹窗宽度断言后，`node --test --test-name-pattern="Brands edit related products" docs/design/brand-hub-v1.1/community-redesign.check.cjs` 在1161px和390px再次通过。实际搜索名称/SKU、多商品保存、取消不写入、保存失败保留草稿并重试、刷新、移除全部关联、隐藏帖子保持隐藏、空目录Products入口及渠道隔离均通过；其他帖子和商品目录保持原值。
+- 视觉实操。在独立后台IAB标签用当前MOSH样例打开Edit、搜索Blueberry、勾选后看到2项，再Cancel确认仍关联Peanut Butter Cup。弹窗缩略图、选中反馈、搜索与保存入口正常，临时验证标签已关闭，用户原页面保持原位置。真实保存及刷新由隔离的桌面/手机浏览器验证。
+- 一秒字段。4178 Chromium本地非空样例，已保存关联商品Blueberry Almond Crunch，冷直达内容库／点击Content Library／点击Edit到选中商品绘制，1161px为107／65／65ms，390px为115／65／66ms。真实商品目录及消费者同步待接口接入。
+- 检查。`npm run typecheck`、community.js与community-redesign.check.cjs的`node --check`及相关文件`git diff --check`通过。变更为4178本地原型及配套规格、测试、记录，无库表迁移，没有创建commit。
+
+## 2026-12-03 · Community 封面平台Logo
+
+- 需求与规格。用户要求帖子封面左上角直接显示平台Logo、省去文字。核对品牌图标、平台筛选及关联商品记录，开发清单登记可开发，本版范围同步。复用六份本地Simple Icons SVG，保留无障碍/悬停名称，不改筛选标签和其他来源回退。
+
+- 失败测试。实现前运行 `node --test --test-name-pattern="Content cards use platform logos" docs/design/brand-hub-v1.1/community-redesign.check.cjs`，封面平台图片为0，预期6，按预期失败。
+- 实现。community.js六平台封面标记读取对应本地SVG，移除可见文字，来源span提供role=img、aria-label和title。community.css使用36px白色底与20px品牌图形，原视频角标及封面按钮保留。平台筛选测试的来源断言同步读取无障碍名称。
+
+- 验证环境变更。五项相关回归在4178均失败，原因是该端口现由PID23319、cwd=/Users/ln/Documents/HommioBrandHub-upstream的服务提供旧页面，未加载本工作区community.js；并非本次卡片实现的运行结果。保留现有服务，在当前工作区启动4180独立预览继续验证，交付明确标明端口。
+
+- 浏览器验收。`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4180 node --test --test-name-pattern="Content cards use platform logos|Content Library filters|Community proposal supports|Load mockdata demonstrates|Brands edit related" docs/design/brand-hub-v1.1/community-redesign.check.cjs` 5/5通过。1161px与390px六个Logo均可解码且20px，来源可见文本为空、aria-label与平台对应，点击角标可开详情，视频标记、筛选、隐藏Undo和商品编辑回归通过。
+- 实际页面与字段耗时。IAB在4180通过Discovery空结果加载六条mockdata后进入内容库，截图确认Instagram、TikTok和YouTube封面角标使用Logo，六平台来源无障碍名称均正确。当前工作区样例首条作者冷直达／内容库点击至绘制，桌面95／66ms、手机104／65ms。预览标签已保留供查看，原4178页面和服务未更改；真实社交数据仍待接入。
+- 检查。`npm run typecheck`、相关脚本`node --check`及文档`git diff --check`通过。改动仅为卡片渲染、样式、浏览器测试与规格记录，没有创建commit。
+
+## 2026-12-03 · Community 删除Hidden入口
+
+- 需求与规格。用户标注Hidden 0要求delete。核对默认全显、平台筛选及隐藏恢复记录，在开发清单登记可开发，本版范围同步。删除工具栏Hidden链接，无论数量；不改隐藏/Undo保存逻辑，保留旧隐藏地址和返回兼容。
+
+- 失败测试。实现前在4180运行 `Content Library removes the Hidden entry`，零条隐藏时仍出现1个入口，预期0，按预期失败。
+- 实现。community.js删除Hidden链接及正常清单中的空管理容器，旧隐藏视图仅保留All Content返回。原隐藏恢复测试改用旧地址进入，按新规格不再依赖已删除入口，其数据与恢复断言保持。
+
+- 浏览器验收。`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4180 node --test --test-name-pattern="Content Library removes|Community keeps successful|Discovered content is visible|Content Library filters|Brands edit related" docs/design/brand-hub-v1.1/community-redesign.check.cjs` 5/5通过。1161px及390px覆盖零/非零隐藏数量无入口、正常视图无空容器、平台筛选、不展示/Undo、刷新保存、预览过滤、旧隐藏地址恢复和商品编辑。IAB实际从6条清单筛到TikTok一条，再回全部，确认没有Hidden入口，预览已保留。
+- 首屏。4180 Chromium本地非空样例，首条作者@first冷直达／点击内容库到绘制，1161px为91／65ms，390px为96／65ms。真实社交非空数据仍待接入。
+- 检查。`npm run typecheck`、community.js及community-redesign.check.cjs的`node --check`、相关文档`git diff --check`通过。4178另一目录的服务保持，没有创建commit。
+
+## 2026-12-03 · Community 不展示移到封面右上角
+
+- 需求与规格。用户要求不展示移到右上角、与渠道同行。核对平台Logo、删除Hidden入口和商品编辑记录，开发清单登记可开发，本版范围同步。封面外包定位容器，隐藏操作与详情button并列，视频角标改到右下角，卡片正文底部不留操作占位。
+
+- 失败测试。实现前在4180运行 `Hide control sits at the cover`，不展示按钮不在封面顶部，按预期失败。
+- 实现。community.js增加封面容器，将原操作按钮移到媒体按钮旁，保持两个独立button；正文删除底部操作占位。community.css将操作置于封面top12/right16，以44px高度与top16/36px平台Logo中心对齐，视频标记移到bottom16/right16。隐藏和恢复动作沿用原逻辑。
+
+- 浏览器验收。`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4180 node --test --test-name-pattern="Hide control sits|Community proposal supports|Content cards use|Content Library removes|Content Library filters|Brands edit related|Load mockdata demonstrates" docs/design/brand-hub-v1.1/community-redesign.check.cjs` 7/7通过。1161px、390px实际校验Logo和隐藏操作垂直中心差不超过2px、操作位于封面右上且高度至少44px、视频角标不重叠、无button嵌套及正文底部占位。键盘Enter隐藏未触发详情，Undo、详情点击、刷新隐藏、消费者预览、恢复显示和商品编辑正常。
+- 实际页面。独立IAB标签截图确认六条样例的白色不展示按钮位于Logo同一行右侧，点击TikTok封面仍可打开只读详情并关闭。未改动用户当前Shopping list页面；临时验证标签已关闭。
+- 首屏。4180 Chromium本地非空样例，首条作者@photo冷直达／点击Content Library至绘制，1161px为90／65ms，390px为94／65ms。真实社交接口分支仍待接入。
+- 检查。`npm run typecheck`、community.js及community-redesign.check.cjs的`node --check`、相关文档`git diff --check`通过。没有创建commit。
+
+## 2026-12-03 · Community 关联商品横向滑动且最多三件
+
+- 需求与规格。用户要求多商品横向滑动、最多关联3件。核对编辑关联商品和封面操作记录，开发清单登记可开发，本版范围同步。取代+N与无限多选，采用原生横向滚动，满三件禁用未选项且取消后恢复；旧记录按原序去重取前三，读取不写回存储，保留报告主商品口径。
+
+- 失败测试。实现前在4180运行 `Related products scroll horizontally`，关联商品列表项为0，预期前三件，按预期失败。
+- 实现。community.js统一商品数组去重及三件上限，Related Product逐件渲染到原生可聚焦横向滚动列表，卡片/详情/预览共用。编辑显示已选/3，满额禁用未选项，取消释放并在动作和保存入口保护上限。community.css增加横向滚动、吸附、下一商品露出和禁用反馈。读取旧数据不写回，保存保留当前最多三件。
+
+- 浏览器验收。`HUB_PREVIEW_ORIGIN=http://127.0.0.1:4180 node --test --test-name-pattern="Related products scroll|Brands edit related|Load mockdata demonstrates|Community proposal supports|Content Library filters|Hide control sits" docs/design/brand-hub-v1.1/community-redesign.check.cjs` 6/6通过。1161px、390px旧四件读取前三但原记录保持四件，选择三件后第四件禁用、取消释放、取消不写入、保存数组最多三件、刷新、横向滚动至末件及键盘滚动均通过。消费者预览和只读详情显示全部三件，单件无溢出、零件沿用未匹配提示。原商品编辑用例更新为检查完整商品名称数组，替代+1断言，保存失败和渠道隔离继续通过。
+- 视觉实操。IAB当前样例编辑显示3 of 3、未选项禁用；取消La Mesa后显示2 of 3并恢复可选，再Cancel保持原关联。卡片去掉+N，逐件显示图片/名称。实际向右滑动至scrollLeft440.5、可视244、总宽685，末件可见；截图确认商品区域独立滚动和下一件露出，临时验证标签关闭。
+- 首屏。4180 Chromium本地非空样例，首个关联商品Peanut bar冷直达／点击内容库到绘制，1161px为91／65ms，390px为106／65ms。真实商品接口与消费者同步仍待接入。
+- 检查。`npm run typecheck`、community.js与community-redesign.check.cjs的`node --check`、相关文档`git diff --check`通过。无新增数据字段或库表迁移，没有创建commit。
+
+## 2026-12-03 · 提交并推送当前工作区
+
+- 用户明确要求push to git，沿用会话指定的FridgeChannels/Hommio-brand-hub main。核对当前改动仅设计原型、配套规格和测试及本地素材，无.env和密钥。远程main已领先两项实时业务接入提交，先保存本地改动再合并远程，避免覆盖其他工作。
+- 提交前基线检查。`npm test`为528通过、6失败（99个文件），失败涉及API key开发环境、coupon lookup mock、Admin连接/券源码断言、Campaign持久化mock、消费者Survey。上述源码及单元测试不在本地待提交改动中，保留实际结果，合并远程后复核。`git diff --check`通过。首次HTTPS fetch遇到TLS连接失败，HTTP/1.1重试成功。

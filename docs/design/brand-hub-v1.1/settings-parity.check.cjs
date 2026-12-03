@@ -30,8 +30,8 @@ assert.match(view('analytics'),/Metric library/);
 assert.match(view('analytics'),/data-analyse-metric="active_household"/);
 assert.match(view('analytics'),/metrics for this month/);
 assert.match(view('analytics'),/Load sample data/);
-assert.match(view('settings/tracking'),/UTM/);
 const shopifySettings=view('settings/integrations/shopify');
+assert.match(shopifySettings,/UTM/);
 assert.ok(shopifySettings.includes('utm_source=hommio'),'Shopify settings show the DTC tracking value');
 assert.doesNotMatch(shopifySettings,/View live tracking/,'Shopify settings omits the live tracking action');
 assert.doesNotMatch(view('settings/integrations'),/settings\/tracking/);
@@ -45,9 +45,11 @@ assert.notDeepEqual(first,Hub.insightTotals());
 assert.match(view('analytics'),/Run scheduled update/);
 channel='amazon';
 assert.equal(Hub.insightTotals(7,3).active,0,'Amazon card activity starts with its first delivered batch on December 1.');
-assert.match(view('settings/tracking'),/Attribution tag/);
-assert.match(view('settings/tracking'),/tag=hommio-20/);
-assert.doesNotMatch(view('settings/tracking'),/View live tracking/,'Amazon Tracking omits the live tracking action');
+const amazonSettings=view('settings/integrations/amazon');
+assert.match(amazonSettings,/Attribution tag/);
+assert.match(amazonSettings,/tag=hommio-20/);
+assert.doesNotMatch(amazonSettings,/View live tracking/,'Amazon Tracking omits the live tracking action');
+assert.doesNotMatch(view('settings/integrations'),/settings\/tracking/);
 assert.match(view('settings/integrations'),/Amazon/);
 assert.doesNotMatch(view('settings/integrations'),/Shopify/);
 assert.match(view('analytics'),/Amazon metrics for this month/);
@@ -97,12 +99,42 @@ async function runBrowser(){
     await direct('settings/integrations?channel=amazon');
     const providers=page.locator('main .in-provider h2');
     assert.deepEqual(await providers.allTextContents(),['Amazon']);
-    assert.equal(await page.locator('#nav-settings').getByRole('link',{name:'Tracking',exact:true}).count(),1);
+    for(const width of [1161,390]){
+      await page.setViewportSize({width,height:width===390?844:960});
+      const cardWidth=async()=>page.locator('.in-provider').first().evaluate(card=>{
+        const rect=card.getBoundingClientRect(), heading=card.querySelector('h2').getBoundingClientRect();
+        return {width:rect.width,gridWidth:card.parentElement.getBoundingClientRect().width,
+          inset:heading.left-rect.left,overflows:document.documentElement.scrollWidth>innerWidth};
+      });
+      await direct('settings/integrations?channel=dtc');
+      const shopify=await cardWidth();
+      await direct('settings/integrations?channel=amazon');
+      const amazon=await cardWidth();
+      assert.ok(amazon.inset>=12,'Provider title has breathing room inside the card');
+      assert.equal(amazon.width,shopify.width,'Amazon and Shopify use the same card width');
+      assert.ok(width===390?amazon.width===amazon.gridWidth:amazon.width<amazon.gridWidth*.75);
+      assert.equal(amazon.overflows,false);
+    }
+    await page.setViewportSize({width:1280,height:900});
+    assert.equal(await page.getByRole('link',{name:'Tracking',exact:true}).count(),0);
+    const amazonCard=page.locator('main article').filter({has:page.getByRole('heading',{name:'Amazon',exact:true})});
+    for(const operation of ['Disconnect','Connect']){
+      await amazonCard.getByRole('button',{name:operation,exact:true}).click();
+      await page.getByRole('dialog').getByRole('button',{name:operation,exact:true}).click();
+      await amazonCard.getByText(operation==='Connect'?'Connected':'Disconnected',{exact:true}).waitFor();
+    }
     await page.getByRole('link',{name:'Amazon settings',exact:true}).click();
     assert.match(await page.getByRole('link',{name:'Open Amazon setup'}).getAttribute('href'),/reorder\/settings\/amazon/);
-    await direct('settings/integrations?channel=amazon');
-    await page.locator('main').getByRole('link',{name:'Tracking',exact:true}).click();
-    assert.equal(await page.locator('[data-tracking-value]').innerText(),'tag=hommio-20');
+    await checkTracking(page,'tag=hommio-20');
+    await page.getByText('Open original workspace',{exact:true}).click();
+    assert.equal(await page.getByRole('link',{name:'Channel tracking',exact:true}).getAttribute('href'),'http://localhost:8080/tracking');
+    await direct('settings/account?channel=amazon');
+    await direct('settings/tracking?channel=amazon&returnTo=%2Fbrand%2Fdashboard');
+    await checkTracking(page,'tag=hommio-20');
+    assert.match(page.url(),/\/settings\/integrations\/amazon\?/);
+    assert.ok(page.url().includes('returnTo=%2Fbrand%2Fdashboard'));
+    await page.goBack();
+    await page.getByRole('heading',{name:'Account',exact:true}).waitFor();
     await changeChannel('dtc');
     await direct('analytics');
     assert.deepEqual(await selected.evaluateAll(els=>els.map(e=>e.dataset.analyseMetric)),['revenue_household','active_household','search_volume']);
@@ -135,8 +167,10 @@ async function runBrowser(){
     }
     const timed=[
       ['settings/integrations','.in-provider:has(.in-logo-image) .badge','settings/integrations/shopify','Integrations'],
-      ['settings/tracking?channel=amazon','[data-tracking-value]','settings/integrations?channel=amazon','Tracking'],
-      ['settings/tracking?channel=amazon','[data-tracking-value]','settings/integrations?channel=amazon','Tracking',390],
+      ['settings/integrations?channel=amazon','.in-provider-top .badge','settings/integrations/amazon?channel=amazon','Integrations'],
+      ['settings/integrations?channel=amazon','.in-provider-top .badge','settings/integrations/amazon?channel=amazon','Integrations',390],
+      ['settings/integrations/amazon?channel=amazon','[data-tracking-value]','settings/integrations?channel=amazon','Amazon settings'],
+      ['settings/integrations/amazon?channel=amazon','[data-tracking-value]','settings/integrations?channel=amazon','Amazon settings',390],
       ['settings/account','.in-facts dd','settings/integrations','Account'],
       ['settings/integrations/shopify?channel=dtc','[data-tracking-value]','settings/integrations?channel=dtc','Shopify settings'],
       ['settings/integrations/shopify?channel=dtc','[data-tracking-value]','settings/integrations?channel=dtc','Shopify settings',390],
@@ -147,7 +181,7 @@ async function runBrowser(){
     for(const [path,field,source,label,width=1280] of timed){
       const c=await browser.newContext({viewport:{width,height:width===390?844:900}});
       try{
-        const fresh=await c.newPage(),amazonTracking=path==='settings/tracking?channel=amazon';
+        const fresh=await c.newPage(),amazonTracking=path==='settings/integrations/amazon?channel=amazon';
         const checkTimedTracking=async()=>{
           if(field!=='[data-tracking-value]')return;
           await checkTracking(fresh,amazonTracking?'tag=hommio-20':'utm_source=hommio');
@@ -161,8 +195,9 @@ async function runBrowser(){
         const first=Math.round(await paint());
         await checkTimedTracking();
         await fresh.goto(entry+'/brand/'+source);
+        if(path==='settings/integrations/toki')await fresh.evaluate(()=>{Hub.setConnection('toki',true);Hub.render();});
         await fresh.evaluate(()=>document.addEventListener('click',()=>{window.metricNavAt=performance.now();},{once:true,capture:true}));
-        const navigation=path==='settings/account'||(amazonTracking&&width===1280)?'#nav-settings':'main';
+        const navigation=path==='settings/account'?'#nav-settings':'main';
         await fresh.locator(navigation).getByRole('link',{name:label,exact:true}).first().click();await fresh.locator(field).first().waitFor();
         const switched=Math.round(await paint()-await fresh.evaluate(()=>window.metricNavAt));
         await checkTimedTracking();

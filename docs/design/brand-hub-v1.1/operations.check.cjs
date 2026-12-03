@@ -15,6 +15,65 @@ async function check(run,viewport={width:1440,height:980}){
     assert.deepEqual(errors,[]);
   }finally{await browser.close();}
 }
+for (const [channel,width] of [['amazon',1161],['dtc',390]]) {
+  test(`Preview & publish tabs show the selected ${channel} list and open its records`,()=>check(async page=>{
+    const origin=process.env.HUB_PREVIEW_ORIGIN || start+'#';
+    const route=origin+'/brand/magnets/publications?channel='+channel;
+    const batchId=(channel==='amazon'?'AMZ-':'')+'BATCH-1048-01';
+    const tabs=page.getByRole('tablist',{name:'Preview & publish'});
+    const campaigns=tabs.getByRole('tab',{name:'Campaigns',exact:true});
+    const batches=tabs.getByRole('tab',{name:'Batch experiences',exact:true});
+    const panel=page.getByRole('tabpanel');
+    async function markClick() {
+      await page.evaluate(()=>document.addEventListener('click',()=>performance.mark('publication-click'),{once:true,capture:true}));
+    }
+    async function verifyPaint(field,via) {
+      const value=panel.getByText(field,{exact:true});
+      const elapsed=await value.evaluate((el,clicked)=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        const rect=el.getBoundingClientRect();
+        const start=clicked?performance.getEntriesByName('publication-click').at(-1).startTime:0;
+        done(rect.width>0 && rect.top>=0 && rect.bottom<=innerHeight?performance.now()-start:Infinity);
+      }))),via!=='direct');
+      assert.ok(elapsed<1000,`${field} must be painted within 1s (${elapsed} ms)`);
+      console.log(`${channel} ${width}px ${via}: ${field} in ${Math.round(elapsed)} ms`);
+    }
+    const directBatch=width===390;
+    await page.goto(route+(directBatch?'&tab=batches':''),{waitUntil:'domcontentloaded'});
+    assert.equal(await tabs.getByRole('tab').count(),2);
+    assert.equal(await page.locator('#topbar .bread span').last().innerText(),'Preview & publish');
+    assert.equal(await (directBatch?batches:campaigns).getAttribute('aria-selected'),'true');
+    await verifyPaint(directBatch?batchId:'Morning ritual','direct');
+    if(directBatch) await campaigns.click();
+    assert.equal(await page.getByRole('link',{name:new RegExp(batchId)}).count(),0);
+    await panel.getByRole('link',{name:/Morning ritual.*CMP-012.*Active/}).click();
+    await page.getByRole('heading',{name:'Morning ritual',exact:true}).waitFor();
+    if(width===390) await page.getByRole('button',{name:'Open navigation'}).click();
+    const operationLinks=page.locator('#nav-magnets').getByRole('link');
+    await operationLinks.first().waitFor();
+    assert.deepEqual(await operationLinks.allTextContents(),['Batches','Campaigns']);
+    await page.getByRole('link',{name:'Setup Status',exact:true}).click();
+    await markClick();
+    await page.getByRole('row').getByRole('link',{name:'Preview & Publish',exact:true}).click();
+    await verifyPaint('Morning ritual','setup task');
+    await markClick();
+    await batches.click();
+    await verifyPaint(batchId,'tab');
+    assert.equal(await panel.count(),1);
+    assert.equal(await panel.getAttribute('aria-labelledby'),await batches.getAttribute('id'));
+    assert.equal(await page.getByRole('link',{name:/Morning ritual.*CMP-012/}).count(),0);
+    await panel.getByRole('link',{name:new RegExp(batchId+'.*Published')}).click();
+    await page.waitForURL(new RegExp('/batches/'+batchId+'\\?tab=Experience'));
+    assert.equal(await page.getByLabel('Sales channel').inputValue(),channel);
+    await page.goBack();
+    await panel.getByText(batchId,{exact:true}).waitFor();
+    await page.reload();
+    assert.equal(await batches.getAttribute('aria-selected'),'true');
+    await batches.press('ArrowLeft');
+    await panel.getByText('Morning ritual',{exact:true}).waitFor();
+    assert.equal(await campaigns.evaluate(el=>el===document.activeElement),true);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  },{width,height:width===390?844:960}));
+}
 test('Sales channel preserves storage, URL and applicable navigation; setup shows original actionable checks',()=>check(async page=>{
   await page.goto(destination('setup-status'));
   const switcher=page.getByRole('combobox',{name:'Sales channel'});

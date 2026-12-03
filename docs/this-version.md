@@ -342,7 +342,7 @@ D19 最新补充移除 4178 DTC 商品列表的详情操作列及行点击。验
 
 ### D23 · 移除 Coupons 页头部促销入口
 
-移除 DTC Coupons 页头部的 Manage promotions 按钮。保留 Import coupons、Segment coupons、优惠券清单。Amazon Coupons 继续显示 Manage promotions，以保留 Amazon 促销管理流程。
+移除 DTC Coupons 页头部的 Manage promotions 和 Segment coupons 入口。用户可使用 Import coupons 和优惠券清单。Amazon Coupons 继续显示 Manage promotions。
 
 ### Points · 动作积分的维度范围（历史规格，已由 Points V2 更新）
 
@@ -360,6 +360,8 @@ Points V2 桌面细化按开发清单实施。四组动作共用列标题，积�
 
 ### Analyse · 恢复早晨拉取的分析看板（4178）
 
+本版将单个 Analytics 入口移到主菜单首位，替换 Dashboard 菜单项。桌面及手机、DTC 及 Amazon 共用此顺序，点击进入当前渠道的分析看板。原 Dashboard 地址与首次设置旅程继续有效。
+
 按开发清单的最新 Analyse 规格，以 `a6fb092` 恢复单一入口、本月看板、默认三项指标、渠道指标库和样例刷新。原型分析深链接进入同一看板。范围限 4178 的分析导航和界面，依照现有原型方式读取样例及按渠道保存指标选择。
 
 ### Points · 三个配置区块（4178）
@@ -373,6 +375,10 @@ Points V2 桌面细化按开发清单实施。四组动作共用列标题，积�
 ### Analytics · 指标库全选（4178）
 
 在当前渠道指标库顶部提供三态全选框，使用已有草稿和 Save metrics 保存流程。
+
+### Analytics · 时间段和批次（4178）
+
+将本月默认值扩展为可选日期段及当前渠道的物理 Batch。筛选影响行为统计与趋势；渠道归因收入按日期汇总并标明范围。沿用原有指标库、保存布局和分析深链接。
 
 ### D05 · Campaign Experience 的 Banner 文案（4178）
 
@@ -402,6 +408,90 @@ Points V2 桌面细化按开发清单实施。四组动作共用列标题，积�
 
 2026-12-02 · Campaign 开发预览在完整 For You 首页顶部显示当前样例 Banner，保留与 Brand identity 一致的商品、购买、优惠券、推荐和底部导航。
 
+### Preview & publish · Campaigns 与 Batch experiences 标签（4178）
+
+将并列的两张清单卡片合为一个标签区，默认打开 Campaigns。切换时显示当前渠道对应清单，活动和批次行沿用各自的详情入口。
+
+从 4178 侧栏运营配置移除 Preview & publish 子项，覆盖 D08 的三个菜单项约定。Batches、Campaigns 继续提供原操作入口，发布清单可由原地址或 Setup Status 任务打开。
+
+### D09 · Amazon 集成布局与 Tracking 归属（4178）
+
+Amazon 与 DTC 共用响应式集成卡布局。Amazon Tracking 按只读归因标签并入 Amazon settings，取代 D09 补充中的独立侧栏和总览入口；原地址转到所属渠道设置，Amazon 卖家设置、原工作区入口及现有授权流程继续可用。
+
+2026-12-03 · 4178 Integrations 的 Toki / Loyalty 卡片先显示 Connect，连接成功后提供 Settings 和 Disconnect。
+
+2026-12-03 · 4178 DTC Community 的 Official accounts 列出 Instagram 和 X。未连接时显示 Connect，已连接时显示账户或连接状态及管理入口。4178 连接状态与 Integrations 共用，正式后台沿用 Community 书面授权范围。
+
+### Community · TikTok 官方账号与集成（4178）
+
+2026-12-03，扩展上条的平台目录，DTC Community 的 Official accounts、Integrations 及 Community 自选收集渠道均提供 TikTok。复用现有模拟连接、取消、断开和按渠道保存流程。桌面及手机验收两处状态互通、刷新、管理返回、自选渠道保存，以及 Community 已绑定 Instagram 样例账号和 Integrations TikTok 状态的直达与点击一秒可见。真实 TikTok 授权及账号读取按后续接入验收。
+
+### Community · 删除官方账号标题栏（4178）
+
+2026-12-03，按标注范围删除账号卡片的 Official accounts 标题栏和该行 mockdata 标签，取代上条的标题栏展示。账号卡直接显示 Instagram、X、TikTok 及对应操作，并提供无障碍名称。桌面和手机验收连接管理、刷新、渠道切换，以及已绑定 Instagram 样例账号的直达和侧栏点击一秒可见。
+
+### Community · 删除收集设置授权说明（4178）
+
+2026-12-03，移除 Collection settings 内已批准授权的样例说明和同一行 mockdata 标签，正文直接显示同步开关。共享的 DTC、Amazon 收集设置按此展示，未授权品牌使用现有书面授权入口。验收桌面、手机的同步开关保存刷新、来源选择及已保存同步状态的直达与侧栏点击一秒可见。
+
 ### Campaigns · Banner 顺位（4178）
 
 活动清单将 Priority 表头改为 Banner position，行内以 # 显示已有顺位。继续沿用活动命中及排序规则。
+
+
+### Community · 四工作区（4178）
+
+按 `docs/design/brand-hub-v1.1/community-proposal.md` 实施完整四页交互及紫色平面视觉，取代原收集设置、账号卡和可编辑帖子抽屉。沿用按渠道隔离的浏览器数据及授权入口。发现和分析标记样例，消费者预览实时读取所选本地帖子并参考现有 Comments 设计。真实社交搜索、AI 判断、埋点及消费者页面数据传递待接口接入。验收和一秒字段目标见开发清单。
+
+### Community · 输入搜索条件即可发现（4178）
+
+Start Discovery 同时识别已确认标签和输入框当前文字，点击时自动确认待输入值。选中平台并有至少一项有效条件即可开始，空白及无平台时禁用。Enter 继续用于多标签，切换平台时保留当前输入。按开发清单覆盖桌面、手机和保存失败恢复。
+
+### Community · 社交搜索条件格式（4178）
+
+Keywords 显示普通文字，Hashtags 与 Accounts 的输入区域分别固定显示 # 和 @；输入、标签和已保存条件统一规范化为一个对应前缀。允许带或不带前缀输入，直接开始和Enter沿用原流程。按开发清单验收桌面、手机、旧记录与一秒可见。
+
+### Community · 分析迁入 Belonging（4178）
+
+Community 三个工作区显示发现、内容库和预览。分析报告使用整体 Analytics 的 Belonging 区域，展示原六项社区指标和两份表现报告。旧分析地址转到整体 Analytics 并定位Belonging。库存与样例累计互动沿用原本地口径，渠道及授权按开发清单验收。
+
+### Community · 发现结果mockdata（4178）
+
+按用户要求提供六条MOSH社区样例及关联样例商品，复用发现成功、内容库和预览流程。空结果通过Load mockdata加载，显示真实的样例数量。帖子、媒体与商品均为样例演示数据，保存在当前渠道的社区工作区，按开发清单验证。
+
+### Analytics · Belonging 删除旧卡（4178）
+
+按标注删除 Related product clicks、Synced posts 旧卡及对应指标库选项，旧保存布局可继续读取并过滤这两项。Belonging展示现有社区报告，验收范围及字段耗时见开发清单。
+
+### Community · 渠道品牌图标（4178）
+
+六个平台的字符标记替换为本地品牌矢量Logo，沿用原按钮、选中反馈与数据。图标采用固定版本Simple Icons资源，按开发清单验收桌面、手机、加载及选择。
+### Community · 默认全部展示（4178）
+
+2026-12-03，发现内容默认全部可见，品牌仅隐藏不想展示的内容。移除Selected标签与Select/Selected卡片操作，保留All Content、Hidden、隐藏撤销和恢复显示。预览、Visible Content及Published Content统一读取非隐藏内容，兼容旧状态及旧入口。此条取代四工作区与mockdata方案里的逐条选择规则。验收见开发清单。
+
+### Community · 内容库按平台筛选（4178）
+
+2026-12-03，将Content Library原状态标签行换成全部和六个社交平台标签，各自显示数量并可点击筛选，平台使用现有品牌Logo。隐藏管理入口独立保留。URL、刷新、历史及销售渠道保持平台条件，零条平台可清除条件。沿用发现内容默认全显，平台筛选不影响消费者预览。按开发清单验收。
+
+### Community · 编辑Related Product（4178）
+
+2026-12-03，内容卡加入Edit关联商品入口，弹窗从当前渠道目录搜索名称/SKU、多选、取消并保存，可清空关联。关系按渠道和帖子保存，卡片、只读详情、预览及Belonging主商品读取一致，原商品目录、帖子可见状态和平台筛选保持。真实接口继续按后续接入验收。
+
+### Community · 封面平台Logo（4178）
+
+2026-12-03，六个社交平台帖子封面的来源文字徽标替换为对应品牌Logo，使用现有本地SVG，保留可访问来源名称及视频标记。筛选标签和预览正文沿用当前展示，按开发清单验收。
+
+2026-12-03补充运行环境。当前工作区在4180独立预览并验证封面Logo，4178由另一个HommioBrandHub-upstream目录服务占用。未修改或停止该服务。
+
+### Community · 删除Hidden入口
+
+2026-12-03，移除内容库平台标签旁的Hidden计数链接及空占位，沿用卡片不展示、撤销和已保存状态。旧tab=hidden地址兼容读取及返回，取代平台筛选方案中的独立Hidden入口。按开发清单在当前工作区4180验收。
+
+### Community · 封面右上角不展示
+
+2026-12-03，将卡片底部不展示操作移到封面右上角，与左侧平台Logo同行。视频标记置于右下角，封面详情和隐藏按钮并列，保留隐藏撤销、旧地址恢复及商品编辑。按开发清单在4180验收。
+
+### Community · 最多三个关联商品横向滑动
+
+2026-12-03，Related Product逐个展示关联商品的图片与名称，多商品原生横向滑动，内容库、详情和预览一致，移除+N。每帖最多三件，编辑满额禁止新增，可取消后再选，保存校验上限，旧超额记录按顺序读取前三件。主商品统计口径、其他状态与渠道隔离保持，按开发清单4180验收。

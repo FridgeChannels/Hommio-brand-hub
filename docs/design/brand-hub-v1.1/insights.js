@@ -12,6 +12,9 @@
   const number = new Intl.NumberFormat('en-US');
   const usd = new Intl.NumberFormat('en-US', {style:'currency',currency:'USD',maximumFractionDigits:0});
   const dateFmt = new Intl.DateTimeFormat('en-US', {month:'short',day:'numeric',timeZone:'UTC'});
+  const sampleDays=90;
+  const isoDay = time => new Date(time).toISOString().slice(0,10);
+  const firstReportDay=isoDay(endDate-(sampleDays-1)*dayMs), lastReportDay=isoDay(endDate);
   const money = x => usd.format(x);
   const count = x => number.format(x);
   const percent = v => (Math.round(v * 1000) / 10).toLocaleString('en-US') + '%';
@@ -46,7 +49,7 @@
     const amazon=channel()==='amazon';
     const random = generator((amazon?142:88)+sampleVersion()*39);
     const rows = [];
-    for (let day = amazon ? 1 : 89; day >= 0; day--) {
+    for (let day = amazon ? 1 : sampleDays-1; day >= 0; day--) {
       const daily = Math.round(120 + (90-day)*0.7 + Math.cos(day * .7)*22 + random()*35);
       for (let i = 0; i < daily; i++) {
         // BAT-021 shipped in August. Later deliveries become visible on their actual dates.
@@ -76,7 +79,8 @@
         const unlock = actions && random()<.36;
         const claim = unlock && random()<.7;
         if(skipLegacySale)random();
-        rows.push({day,household,batchIndex,campaignIndex,productIndex,
+        const sn=(amazon?'AMZ-SN-':'SN-')+String(household).padStart(5,'0');
+        rows.push({day,household,batchId:H.magnetBatchForSerial?.(sn),campaignIndex,productIndex,
           rewardIndex:amazon?0:household % 2,postIndex:amazon?0:household % 2,surveyIndex:0,
           active: +active,
           impression, click,redirect:click && random()<.84 ? 1 : 0,
@@ -134,14 +138,19 @@
   function householdChart(points, key, label) {
     const xStart = 36, xEnd = 506, yStart = 16, yEnd = 105;
     const maximum = Math.max(1, ...points.map(point=>point[key]));
-    const x = index => xStart+(xEnd-xStart)*index/Math.max(1,points.length-1);
+    const x = index => points.length===1?(xStart+xEnd)/2:xStart+(xEnd-xStart)*index/(points.length-1);
     const y = value => yEnd-(yEnd-yStart)*value/maximum;
     const line = points.map((point,index)=>(index?'L':'M')+x(index)+' '+y(point[key])).join(' ');
     const area = line+' L'+x(points.length-1)+' '+yEnd+' L'+xStart+' '+yEnd+' Z';
     const ticks = [0,maximum].map(value=>'<line class="in-guide" x1="'+xStart+'" x2="'+xEnd+'" y1="'+y(value)+'" y2="'+y(value)+'"/><text x="'+(xStart-6)+'" y="'+(y(value)+4)+'" text-anchor="end">'+count(value)+'</text>').join('');
-    const labels = points.map((point,index)=>'<text x="'+x(index)+'" y="125" text-anchor="middle">'+h(dateFmt.format(new Date(point.date)))+'</text>').join('');
+    const tickCount=Math.min(points.length,4);
+    const labels=Array.from({length:tickCount},(_,i)=>{
+      const index=Math.round(i*(points.length-1)/Math.max(1,tickCount-1));
+      return '<text x="'+x(index)+'" y="125" text-anchor="middle">'+h(dateFmt.format(new Date(points[index].date)))+'</text>';
+    }).join('');
+    const point=points.length===1?'<circle cx="'+x(0)+'" cy="'+y(points[0][key])+'" r="3" fill="var(--in-accent)"/>':'';
     return '<svg class="in-household-trend" viewBox="0 0 530 134" role="img" aria-label="'+h(label)+' trend">'+
-      ticks+'<path class="in-area" d="'+area+'"/><path class="in-line" d="'+line+'"/>'+labels+'</svg>';
+      ticks+'<path class="in-area" d="'+area+'"/><path class="in-line" d="'+line+'"/>'+point+labels+'</svg>';
   }
   const library=window.MetricLibrary;
   const classic=(label,path,options={})=>H.classicLink?.(label,path,{variant:'secondary',...options}) ||
@@ -153,14 +162,18 @@
     verified_attributed_sales:'Attributed sales amount reported by the channel platform.',
     revenue_report:'Attributed revenue and orders reported by the channel platform.'
   };
+  const removedCommunityMetrics = new Set(['related_product_clicks', 'synced_posts']);
+  function reportCatalog() {
+    return library.catalogFor(channel()).filter(metric => !removedCommunityMetrics.has(metric.key));
+  }
   let libraryDraft=[];
   function selectedMetrics(){
     if(!library)return [];
-    const catalog=library.catalogFor(channel()),allowed=new Set(catalog.map(m=>m.key));
+    const catalog=reportCatalog(),allowed=new Set(catalog.map(m=>m.key));
     return H.get('overview-metric-layout',library.defaultLayout(channel())).filter(key=>allowed.has(key));
   }
   function renderLibrary(focusKey){
-    const catalog=library.catalogFor(channel());
+    const catalog=reportCatalog();
     const groups=by(catalog,metric=>metric.board);
     const allSelected=catalog.length>0 && libraryDraft.length===catalog.length;
     const content='<div class="in-library"><div class="in-library-toolbar"><p>Choose the metrics and display order for '+channelName()+'.</p>'+
@@ -187,7 +200,7 @@
     renderLibrary();
   });
   H.action('in-library-all',el=>{
-    const available=library.catalogFor(channel()).map(metric=>metric.key);
+    const available=reportCatalog().map(metric=>metric.key);
     libraryDraft=el.checked?[...new Set([...libraryDraft,...available])]:[];
     renderLibrary();
     document.getElementById('in-library-all').focus({preventScroll:true});
@@ -197,7 +210,7 @@
     renderLibrary(el.dataset.key);
   });
   H.action('in-library-move',el=>{
-    libraryDraft=library.moveMetric(libraryDraft,el.dataset.key,el.dataset.direction,library.catalogFor(channel()));
+    libraryDraft=library.moveMetric(libraryDraft,el.dataset.key,el.dataset.direction,reportCatalog());
     renderLibrary(el.dataset.key);
   });
   H.action('in-library-save',()=>{
@@ -234,37 +247,113 @@
       default: return 'Unavailable';
     }
   }
-  function analytics() {
-    const days=new Date(endDate).getUTCDate();
-    const rows=inRange(events(),days,0);
-    const result={...totals(rows),...attributed(days)};
-    const catalog=library.catalogFor(channel());
+  const dateRanges = new Map([
+    ['month','This month'],['7','Last 7 days'],['30','Last 30 days'],['90','Last 90 days'],['custom','Custom dates']
+  ]);
+  const channelMetrics = new Set(['cumulative_revenue','verified_attributed_sales','revenue_report']);
+
+  function reportFilters(query) {
+    const range = dateRanges.has(query.get('days')) ? query.get('days') : 'month';
+    const custom = range==='custom';
+    const presetDays = range==='month' ? new Date(endDate).getUTCDate() : Number(range);
+    const start = custom ? query.get('from')||'' : isoDay(endDate-(presetDays-1)*dayMs);
+    const end = custom ? query.get('to')||'' : lastReportDay;
+    const validDate = value => {
+      const time = Date.parse(value);
+      return value>=firstReportDay && value<=lastReportDay && Number.isFinite(time) && isoDay(time)===value;
+    };
+    return {range,start,end,batch:query.get('batch')||'',valid:validDate(start) && validDate(end) && start<=end};
+  }
+
+  function filterBar(filters) {
+    const {range,start,end,batch} = filters;
+    const batches = H.magnetBatchOptions?.() || [];
+    const option = (value,label,selected)=>'<option value="'+h(value)+'" '+(value===selected?'selected':'')+'>'+h(label)+'</option>';
+    const missing = batch && !batches.some(item=>item.id===batch);
+    const dateInput = (name,label,value,min)=>'<label class="in-field"><span>'+label+'</span><input type="date" name="'+name+
+      '" required min="'+h(min)+'" max="'+lastReportDay+'" value="'+h(value)+'"></label>';
+    return '<form id="in-report-filters" class="in-report-filters" aria-label="Analytics filters">'+
+      '<label class="in-field"><span>Date range</span><select name="days" aria-label="Date range" data-change="in-date-range">'+
+      [...dateRanges].map(([value,label])=>option(value,label,range)).join('')+'</select></label>'+
+      '<fieldset aria-label="Custom dates" '+(range==='custom'?'':'hidden disabled')+'>'+
+      dateInput('from','Start date',start,firstReportDay)+dateInput('to','End date',end,filters.valid?start:firstReportDay)+'</fieldset>'+
+      '<label class="in-field"><span>Batch</span><select name="batch" aria-label="Batch">'+option('','All batches',batch)+
+      (missing?option(batch,batch+' · Unavailable',batch):'')+batches.map(b=>option(b.id,b.id+' · '+b.name,batch)).join('')+'</select></label>'+
+      '<div class="in-filter-actions"><button type="submit" class="btn primary">Apply filters</button>'+
+      (range!=='month'||batch?H.button('Reset filters','in-reset-filters',{variant:'ghost'}):'')+'</div></form>';
+  }
+  function navigateFilters(values) {
+    const query = new URLSearchParams(H.ctx.query);
+    for(const key of ['days','from','to','batch'])query.delete(key);
+    for(const [key,value] of values)if(value && !(key==='days' && value==='month'))query.set(key,value);
+    H.go(H.ctx.path+(query.size?'?'+query:''));
+    document.querySelector('#in-report-filters select')?.focus({preventScroll:true});
+  }
+  H.action('in-date-range',el=>{
+    const dates=el.form.querySelector('fieldset');
+    dates.hidden=dates.disabled=el.value!=='custom';
+  });
+  H.action('in-reset-filters',()=>navigateFilters([]));
+  H.afterRender?.(({path})=>{
+    if(!path.startsWith(base+'/analytics'))return;
+    const form=document.getElementById('in-report-filters');
+    if(!form)return;
+    form.elements.from.addEventListener('input',()=>{form.elements.to.min=form.elements.from.value||firstReportDay;});
+    form.addEventListener('submit',event=>{
+      event.preventDefault();
+      navigateFilters(new FormData(form));
+    });
+  });
+
+  function analytics(path,query=new URLSearchParams()) {
+    const filters=reportFilters(query);
+    const catalog=reportCatalog();
     const boards=library.layoutBoards(selectedMetrics(),catalog);
     const actions=H.button('Metric library','in-library')+
       H.button(sampleVersion()?'Run scheduled update':'Load sample data','in-refresh-sample');
-    const intro=H.head({title:'Analytics',desc:'Metrics for this channel. Choose and arrange them from the metric library.',actions});
-    const source='<p class="in-attribution">'+channelName()+' metrics for this month. Counts come from Hommio activity. Revenue comes from the channel attribution report and is separate from card activity. '+mockTag('Sample household activity and channel attribution reports.')+'</p>';
+    const intro=H.head({title:'Analytics',actions});
+    const controls=filterBar(filters);
+    if(!filters.valid)return intro+'<div class="stack in-report">'+controls+
+      '<p role="alert">Choose a start and end date between '+firstReportDay+' and '+lastReportDay+', with the start on or before the end.</p></div>';
+
+    const offset=(endDate-Date.parse(filters.end))/dayMs;
+    const days=1+(Date.parse(filters.end)-Date.parse(filters.start))/dayMs;
+    const periodRows=inRange(events(),days,offset);
+    const rows=filters.batch?periodRows.filter(row=>row.batchId===filters.batch):periodRows;
+    const result={...totals(rows),...attributed(days,offset)};
+    const period=filters.range==='month'?'this month':filters.start===filters.end?filters.start:filters.start+' – '+filters.end;
+    const source='<p class="in-attribution">'+channelName()+' metrics for '+h(period)+'. '+
+      (filters.batch?'Card activity for '+h(filters.batch)+'. ':'')+'Revenue is the channel total for the selected dates. '+
+      mockTag('Sample household activity and channel attribution reports.')+'</p>';
     const householdKeys=['active_household','revenue_household'];
-    const points=series(rows,days);
+    const points=rows.length?series(rows,days,offset):[];
     function card(metric, type) {
-      const chart=type==='household';
-      const note=metric.key==='active_household'?'Each card counts once this month. The trend shows daily opens.':rawDescription[metric.key]||metric.description;
+      const isChannel=channelMetrics.has(metric.key);
+      const chart=type==='household' && points.length>0;
+      const note=isChannel && filters.batch?'Channel total for the selected dates.':
+        metric.key==='active_household'?'Each card counts once in the selected period. The trend shows daily opens.':rawDescription[metric.key]||metric.description;
+      const reading=rows.length || isChannel || metric.key==='points_issued' && H.connected('toki')
+        ? metricReadout(metric.key,result,rows) : 'No activity';
       return '<article class="panel in-metric-card in-metric-'+type+'" data-analyse-metric="'+metric.key+'">'+
         '<div class="in-metric-heading"><div><h3>'+h(metric.label)+'</h3><p>'+h(note)+'</p></div>'+
-        '<strong>'+h(metricReadout(metric.key,result,rows))+'</strong></div>'+
+        '<strong>'+h(reading)+'</strong></div>'+
         (chart?householdChart(points,countMetrics[metric.key],metric.label):'')+'</article>';
+    }
+    const communityReport=H.communityAnalytics?.()||'';
+    if(communityReport && !boards.some(section=>section.board==='Belonging')) {
+      boards.push({board:'Belonging',numbers:[],panels:[]});
     }
     const sections=boards.map(({board,numbers,panels})=>{
       const households=numbers.filter(metric=>householdKeys.includes(metric.key));
       const summary=numbers.find(metric=>metric.key==='cumulative_revenue');
       const figures=numbers.filter(metric=>!householdKeys.includes(metric.key)&&metric!==summary);
-      return '<section class="in-metric-board" aria-label="'+h(board)+'"><h2>'+h(board)+'</h2>'+
+      return '<section class="in-metric-board"'+(board==='Belonging'?' id="analytics-belonging"':'')+' aria-label="'+h(board)+'"><h2>'+h(board)+'</h2>'+
         (households.length?'<div class="in-household-grid">'+households.map(metric=>card(metric,'household')).join('')+'</div>':'')+
         (summary?card(summary,'summary'):'')+
         (figures.length?'<div class="in-metric-grid">'+figures.map(metric=>card(metric,'number')).join('')+'</div>':'')+
-        panels.map(metric=>card(metric,'detail')).join('')+'</section>';
+        panels.map(metric=>card(metric,'detail')).join('')+(board==='Belonging'?communityReport:'')+'</section>';
     });
-    return intro+'<div class="stack in-report">'+source+(sections.join('')||'<p>Choose metrics from the library to add them here.</p>')+'</div>';
+    return intro+'<div class="stack in-report">'+controls+source+(sections.join('')||'<p>Choose metrics from the library to add them here.</p>')+'</div>';
   }
   H.page(base+'/analytics',analytics);
   const providers = [
@@ -273,11 +362,14 @@
     {id:'toki',name:'Toki / Loyalty',mark:'T',connected:false,capabilities:['Membership levels','Points ledger','Loyalty attributes']},
     {id:'recharge',name:'Recharge',mark:'R',connected:false,capabilities:['Subscription profile attributes']},
     {id:'klaviyo',name:'Klaviyo',mark:'K',connected:true,capabilities:['Audience attributes','Profile tags']},
-    {id:'instagram',name:'Instagram',mark:'◎',connected:true,capabilities:['Official account posts','Community content']},
+    {id:'instagram',name:'Instagram',mark:'◎',connected:true,communityAccount:true,sampleHandle:'@fieldwork.coffee',capabilities:['Official account posts','Community content']},
+    {id:'x',name:'X',mark:'𝕏',connected:false,communityAccount:true,capabilities:['Official account posts','Community content']},
+    {id:'tiktok',name:'TikTok',mark:'♪',connected:false,communityAccount:true,capabilities:['Official account posts','Community content']},
     {id:'other',name:'Other supported integrations',mark:'···',connected:false,capabilities:['Authorized profile attributes']}
   ];
   const providerFor=id=>providers.find(p=>p.id===id);
   const inChannel=p=>Boolean(p && (channel()==='amazon'?p.id==='amazon':p.id!=='amazon'));
+  H.communityAccountProviders=()=>providers.filter(p=>p.communityAccount&&inChannel(p));
   H.connected=id=>inChannel(providerFor(id)) && Boolean(H.get('integration-'+id,providerFor(id)?.connected||false));
   H.setConnection=(id,value)=>{
     if(!inChannel(providerFor(id))) return;
@@ -299,7 +391,8 @@
     const attr='data-provider="'+p.id+'"';
     const action=yes?'':H.button('Connect','in-authorize',{variant:'primary',attrs:attr});
     const disconnect=yes?H.button('Disconnect','in-disconnect',{variant:'ghost',attrs:attr}):'';
-    const settings=['shopify','toki','klaviyo','amazon'].includes(p.id)?H.link(p.name+' settings',base+'/settings/integrations/'+p.id+(H.ctx?.query?.size?'?'+H.ctx.query:''),{variant:'secondary'}):'';
+    const showSettings=p.id==='toki'?yes:['shopify','klaviyo','amazon'].includes(p.id);
+    const settings=showSettings?H.link(p.name+' settings',base+'/settings/integrations/'+p.id+(H.ctx?.query?.size?'?'+H.ctx.query:''),{variant:'secondary'}):'';
     const logo=p.id==='shopify'?'<img class="in-logo-image" src="./shopify-logo.png" alt="">':'<span class="in-logo in-logo-'+p.id+'" aria-hidden="true">'+p.mark+'</span>';
     return '<article class="panel in-provider'+(selected?' in-requested':'')+'"><div class="in-provider-top">'+logo+'<span>'+muted+' '+mockTag(p.name+' connection status is simulated in this workspace.')+'</span></div><h2>'+h(p.name)+'</h2><ul>'+
       p.capabilities.map(c=>'<li>'+h(c)+'</li>').join('')+'</ul><div class="in-sync"><span>Last sync '+mockTag('This is the simulated sync history for '+p.name+'.')+'</span><strong>'+h(syncLabel(p.id))+'</strong></div><div class="in-provider-buttons">'+settings+action+disconnect+'</div></article>';
@@ -332,7 +425,7 @@
         sections=section('Loyalty API key','<p>Check the provider key in Admin to connect the loyalty ledger, coupon source and membership levels. The saved live key stays in the signed-in workspace.</p><dl class="in-facts">'+settingsFact('Connection',state)+'</dl>'+mockTag('Sample loyalty connection.'),classic('Check Toki connection','/brand-config?section=toki'));
         break;
       case 'amazon':
-        sections=section('Selling accounts and marketplaces','<p>Manage seller IDs, marketplace codes, storefronts and Amazon Attribution readiness for this channel.</p><dl class="in-facts">'+settingsFact('Channel','Amazon')+settingsFact('Connection',state)+'</dl>'+mockTag('Sample Amazon connection.'),classic('Open Amazon setup','/reorder/settings/amazon'));
+        sections=section('Selling accounts and marketplaces','<p>Manage seller IDs, marketplace codes, storefronts and Amazon Attribution readiness for this channel.</p><dl class="in-facts">'+settingsFact('Channel','Amazon')+settingsFact('Connection',state)+'</dl>'+mockTag('Sample Amazon connection.'),classic('Open Amazon setup','/reorder/settings/amazon'))+trackingPanel();
         break;
       default:return '';
     }
@@ -340,9 +433,6 @@
     return H.head({crumb:'Settings / Integrations',title:p.name+' settings',desc:'Manage this provider’s connection and capabilities.',actions})+
       '<div class="stack in-settings-detail">'+sections+section('Sample workspace connection',mockTag('This state applies only to the local design sample.')+'<p>Use the sample connection to review downstream configuration changes.</p>',action)+'</div>';
   }
-  H.page(base+'/settings/tracking',()=>{
-    return H.head({crumb:'Settings',title:'Tracking'})+trackingPanel();
-  });
   H.page(base+'/settings/account',()=>{
     return H.head({crumb:'Settings',title:'Account',desc:'View your workspace identity and manage the signed-in Admin session.'})+
       '<section class="panel"><div class="panel-head"><h2>Workspace account</h2>'+mockTag('Example workspace identity.')+'</div><div class="panel-body stack"><dl class="in-facts">'+settingsFact('Name','Jamie Moore')+settingsFact('Email','jamie@fieldwork.example')+settingsFact('Role','Brand administrator')+'</dl>'+
@@ -358,8 +448,7 @@
     const requested=q.get('provider'), back=returnUrl(q);
     const cards=providers.filter(inChannel).sort((a,b)=>Number(b.id===requested)-Number(a.id===requested));
     const ret=back?H.link(back.includes('/resources/')?'Back to resource':'Return to previous page',back,{variant:'secondary',icon:'arrow-left'}):'';
-    const tracking=channel()==='amazon'?H.link('Tracking',base+'/settings/tracking'):'';
-    return H.head({crumb:'Settings',title:'Integrations',desc:'Manage data sources and the capabilities each provider makes available.',actions:ret+tracking})+
+    return H.head({crumb:'Settings',title:'Integrations',desc:'Manage data sources and the capabilities each provider makes available.',actions:ret})+
       '<div class="in-providers">'+cards.map(p=>integrationCard(p,p.id===requested)).join('')+'</div>';
   });
   function confirmConnection(el,connect) {

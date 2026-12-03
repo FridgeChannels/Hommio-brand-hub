@@ -35,6 +35,8 @@
 .res-kv{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:10px 0}
 .res-kv span,.res-post small{color:var(--muted,#69716c);font-size:13px}
 .res-kv strong{text-align:right;font-size:14px}
+.res-community-account{flex-wrap:wrap;gap:8px 12px}
+.res-community-account-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px 12px;margin-inline-start:auto}
 .res-error{padding:12px;border-radius:8px;background:#fff1e8;color:#934725}
 .res-segment{gap:2px;padding:3px;border-radius:8px;background:var(--soft,#eef3ed)}
 .res-segment button{flex:1;padding:8px;border:0;border-radius:6px;background:transparent;cursor:pointer}

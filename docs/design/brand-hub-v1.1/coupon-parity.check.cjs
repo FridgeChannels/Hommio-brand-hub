@@ -45,6 +45,7 @@ async function main(){
     assert.equal(await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Analytics',exact:true}).count(),1);
     await page.getByRole('heading',{name:'Coupons',exact:true}).waitFor();
     assert.equal(await btn('Import coupons').isVisible(),true);
+    assert.equal(await page.locator('.page-head').getByRole('link',{name:'Segment coupons',exact:true}).count(),0,'DTC Coupons header has no Segment coupons link');
     const originalWorkspace=page.locator('.ops-original summary');
     await originalWorkspace.click();
     await page.getByRole('link',{name:'Channel coupons',exact:true}).waitFor();

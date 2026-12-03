@@ -19,7 +19,7 @@ test('Dashboard offers setup destinations, preserves browser history and measure
     await metric.waitFor();
     await page.getByRole('link',{name:'View orders',exact:true}).click();
     await page.getByRole('heading',{name:/Order/i}).first().waitFor();
-    await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Dashboard',exact:true}).click();
+    await page.getByRole('link',{name:'Hommio Brand Hub dashboard',exact:true}).click();
     await metric.waitFor();
     const errors = await page.locator('main').getByText('Page unavailable').count();
     assert.equal(errors, 0);

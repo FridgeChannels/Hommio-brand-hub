@@ -48,7 +48,7 @@ test('legacy brand data survives editing two colors in the real consumer homepag
     await paint(page)
     const opened=await page.evaluate(()=>Math.round(performance.now()))
     const nav=page.getByRole('navigation',{name:'Main navigation'})
-    await nav.getByRole('link',{name:'Dashboard',exact:true}).click()
+    await nav.getByRole('link',{name:'Analytics',exact:true}).click()
     const identityLink=nav.getByRole('link',{name:'Brand identity',exact:true})
     await identityLink.evaluate(el=>el.addEventListener('click',()=>performance.mark('identity-link-click'),{once:true,capture:true}))
     await identityLink.click()

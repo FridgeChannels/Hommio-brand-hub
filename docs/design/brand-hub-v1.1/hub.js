@@ -38,11 +38,11 @@
   const icon = (name,size=18) => '<svg class="icon" aria-hidden="true" width="'+Number(size)+'" height="'+Number(size)+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+(icons[name]||icons.grid)+'</svg>';
   const h = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const groups = [
-    ['Orders','orders',[['Order list','orders']]],
-    ['运营配置','magnets',[['Batches','magnets/batches'],['Campaigns','magnets/campaigns'],['Preview & publish','magnets/publications']]],
-    ['Resources','resources',[['Products','resources/products'],['Quikr','resources/quikr'],['Survey','resources/surveys'],['Community','resources/community'],['Points','resources/points'],['Coupons','resources/rewards'],['Membership','resources/membership'],['Shopping list','resources/recipes']]],
     ['Analytics','analytics',null],
-    ['Settings','settings',[['Brand identity','settings/identity'],['Integrations','settings/integrations'],['Account','settings/account'],['Tracking','settings/tracking','amazon']]]
+    ['Orders','orders',[['Order list','orders']]],
+    ['运营配置','magnets',[['Batches','magnets/batches'],['Campaigns','magnets/campaigns']]],
+    ['Resources','resources',[['Products','resources/products'],['Quikr','resources/quikr'],['Survey','resources/surveys'],['Community','resources/community'],['Points','resources/points'],['Coupons','resources/rewards'],['Membership','resources/membership'],['Shopping list','resources/recipes']]],
+    ['Settings','settings',[['Brand identity','settings/identity'],['Integrations','settings/integrations'],['Account','settings/account']]]
   ];
   const routes=new Map(), actions=new Map(), hooks=[];
   const memory=new Map();
@@ -139,6 +139,11 @@
     if(path.startsWith('/brand/resources/rewards/import/'))path='/brand/resources/rewards';
     if(path.startsWith('/brand/resources/surveys/'))path='/brand/resources/surveys';
     if(path.startsWith('/brand/settings/integrations/'))path='/brand/settings/integrations';
+    if(path==='/brand/resources/community/library'){
+      const query=new URLSearchParams();
+      for(const key of ['platform','tab'])if(ctx.query.has(key))query.set(key,ctx.query.get(key));
+      if(query.size)path+='?'+query;
+    }
     history.pushState({hubChannel:value},'',href(path,true));
     location.reload(); // Reinitialize module-local drafts, selectors and cached metrics in the new channel.
   }
@@ -202,8 +207,7 @@
       }).join('');
       return '<div class="nav-group"><button class="nav-parent" data-do="shell-nav-group" data-group="'+key+'" aria-controls="nav-'+key+'" aria-expanded="'+isOpen+'">'+icon(key,17)+'<span>'+label+'</span>'+icon('chevron-down',13)+'</button><div class="nav-children" id="nav-'+key+'" '+(isOpen?'':'hidden')+'>'+children+'</div></div>';
     }).join('');
-    const active=ctx.path===baseRoute;
-    sidebar.innerHTML='<div class="wordmark"><a aria-label="Hommio Brand Hub dashboard" href="'+href(baseRoute)+'"><img alt="Hommio Brand Hub" src="./hommio.png"></a><button type="button" class="icon-btn mobile-close" aria-label="Close navigation" data-do="shell-menu-close">'+icon('close')+'</button></div><nav aria-label="Main navigation"><a href="'+href(baseRoute)+'" class="dashboard-link'+(active?' selected':'')+'" '+(active?'aria-current="page"':'')+'>'+icon('dashboard',17)+'Dashboard</a>'+groupHTML+'</nav><a class="setup-status-link" href="'+href('/brand/setup-status')+'">'+icon('layers',16)+'Setup Status</a><div class="sidebar-foot">Sample workspace '+mockTag('Sections with simulated data are labeled throughout the workspace.')+'</div>';
+    sidebar.innerHTML='<div class="wordmark"><a aria-label="Hommio Brand Hub dashboard" href="'+href(baseRoute)+'"><img alt="Hommio Brand Hub" src="./hommio.png"></a><button type="button" class="icon-btn mobile-close" aria-label="Close navigation" data-do="shell-menu-close">'+icon('close')+'</button></div><nav aria-label="Main navigation">'+groupHTML+'</nav><a class="setup-status-link" href="'+href('/brand/setup-status')+'">'+icon('layers',16)+'Setup Status</a><div class="sidebar-foot">Sample workspace '+mockTag('Sections with simulated data are labeled throughout the workspace.')+'</div>';
     sidebar.querySelector('nav').scrollTop=oldScroll;
   }
   function brandNameTag(){return mockTag(H.isMockIdentityField?.('name')?'Example workspace name':'');}
@@ -211,7 +215,8 @@
     const [group,leaf,detail]=ctx.path.split('/').slice(2);
     const def=groups.find(g=>g[1]===group);
     const name=def?.[2]?.find(item=>'/brand/'+item[1]===ctx.path||ctx.path.startsWith('/brand/'+item[1]+'/'))?.[0];
-    const crumbs=group==='setup-status'?['Setup Status']:group==='dashboard'?['Dashboard']:def&&!def[2]?[def[0]]:[def?.[0]||'Brand Hub',name||'Consumer preview'];
+    const leafLabel=ctx.path==='/brand/magnets/publications'?'Preview & publish':name||'Consumer preview';
+    const crumbs=group==='setup-status'?['Setup Status']:group==='dashboard'?['Dashboard']:def&&!def[2]?[def[0]]:[def?.[0]||'Brand Hub',leafLabel];
     const orderDetail = group==='orders' && leaf;
     if(detail) crumbs.push(detail==='new'?(leaf==='surveys'?'New survey':'New campaign'):detail);
     const divider='<span class="top-separator">/</span>';
@@ -221,8 +226,9 @@
   }
   function render(){
     Object.assign(ctx,readLocation());
-    if(ctx.path==='/brand/settings/tracking' && currentChannel==='dtc'){
-      history.replaceState(history.state,'',href('/brand/settings/integrations/shopify?'+ctx.query));
+    if(ctx.path==='/brand/settings/tracking'){
+      const provider=currentChannel==='amazon'?'amazon':'shopify';
+      history.replaceState(history.state,'',href('/brand/settings/integrations/'+provider+'?'+ctx.query));
       Object.assign(ctx,readLocation());
     }
     if(!allowed(ctx.path)){

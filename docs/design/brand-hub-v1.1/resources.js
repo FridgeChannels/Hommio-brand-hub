@@ -819,11 +819,21 @@
     replace('community',{...find('community',el.dataset.id),status:val('res-post-status'),product:document.getElementById('res-post-product').dataset.id,updated:stamp()});
     closeDetail();H.toast('Post updated');
   });
+  function officialAccounts() {
+    const accounts=(H.communityAccountProviders?.()||[]).map(({id,name,sampleHandle})=>{
+      const action=conn(id)
+        ? `<strong>${h(sampleHandle||'Connected')}</strong>${connectLink(id,'Manage '+name)}`
+        : button('Connect','in-authorize',{attrs:{'data-provider':id,'aria-label':'Connect '+name}});
+      return `<div class="res-kv res-community-account"><span>${h(name)}</span><div class="res-community-account-actions">${action}</div></div>`;
+    }).join('');
+    return `<section class="panel" aria-label="Official accounts"><div class="panel-body">${accounts}</div></section>`;
+  }
   H.page(base+'community',(path,q)=>{
     if(H.get('community-authorized',true)===false)return head('Community','Written authorization')+panel('Written authorization','<p>Send written authorization to Hommio. Your brand can manage collection after Hommio grants access.</p>');
     autoDetail('community',q);
-    const connected=conn('instagram'), rules=H.get('community-rule','Manually approved posts');
-    return head('Community','Manage approved posts and the products they feature.')+`<div class="stack">${H.resourceOps?.communityConfig()||''}${H.channel?.()==='amazon'?'':`<div class="grid-2">${panel('Official account',kv('Instagram',connected?'@fieldwork.coffee':'Disconnected',tag('Simulated Instagram connection and account.')),connectLink('instagram',connected?'Manage connection':'Authorize Instagram'))}${panel('Collection rules',kv('Non-official content',rules,defaultTag('community-rule','Example collection rule.')),button('Configure','res-rules'))}</div>`}${table('community','Unified post feed',['Post','Original source','Product match','Display status','Last updated'],rows('community'),r=>[`<strong>${h(r.name)}</strong>`,h(r.source),h(find('products',r.product)?.name||'Needs review'),badge(r.status,r.status==='Visible'?'green':'neutral'),h(r.updated)],r=>[r.name,r.source,r.status].join(' '))}</div>`;
+    const rules=H.get('community-rule','Manually approved posts');
+    const accountPanels=H.channel?.()==='amazon'?'':`<div class="grid-2">${officialAccounts()}${panel('Collection rules',kv('Non-official content',rules,defaultTag('community-rule','Example collection rule.')),button('Configure','res-rules'))}</div>`;
+    return head('Community','Manage approved posts and the products they feature.')+`<div class="stack">${H.resourceOps?.communityConfig()||''}${accountPanels}${table('community','Unified post feed',['Post','Original source','Product match','Display status','Last updated'],rows('community'),r=>[`<strong>${h(r.name)}</strong>`,h(r.source),h(find('products',r.product)?.name||'Needs review'),badge(r.status,r.status==='Visible'?'green':'neutral'),h(r.updated)],r=>[r.name,r.source,r.status].join(' '))}</div>`;
   });
   H.action('res-rules',()=>H.dialog('Collection rules',`<div class="res-form">${field('Non-official content',select('res-post-rule',['Manually approved posts','Approved tagged posts','Official account only'],H.get('community-rule','Manually approved posts')),defaultTag('community-rule','Example collection rule.'))}</div>`,button('Cancel','res-close')+button('Save rules','res-save-rule',{variant:'primary'})));
   H.action('res-save-rule',()=>{H.set('community-rule',val('res-post-rule'));H.close();H.render();H.toast('Collection rules saved');});
