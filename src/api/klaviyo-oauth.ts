@@ -1,7 +1,7 @@
 import { isProviderSetupReturn, providerReturnPage } from "./brand-oauth-return.js";
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { env } from "../config/env.js";
+import { getKlaviyoOAuthApp } from "../klaviyo/oauth-app.js";
 import { readJsonBody, json, errorJson } from "./http.js";
 import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
 import { AuthError } from "../lib/auth/errors.js";
@@ -36,25 +36,8 @@ function redirect(res: ServerResponse, location: string): void {
   res.end();
 }
 
-function getRedirectUri(): string {
-  return (
-    env.klaviyoOAuthRedirectUri ||
-    `${env.shopifyAppHost.replace(/\/$/, "")}/api/klaviyo/callback`
-  );
-}
-
 function getBasicAuthorizationHeader(clientId: string, clientSecret: string): string {
   return `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`;
-}
-
-function getKlaviyoOAuthAppCredentials(): { clientId: string; clientSecret: string } {
-  if (!env.klaviyoClientId || !env.klaviyoClientSecret) {
-    throw new Error("Klaviyo OAuth app is not configured");
-  }
-  return {
-    clientId: env.klaviyoClientId,
-    clientSecret: env.klaviyoClientSecret,
-  };
 }
 
 interface KlaviyoTokenResponse {
@@ -68,11 +51,13 @@ interface KlaviyoTokenResponse {
 }
 
 async function exchangeCodeForTokens(
+  customerId: number,
   code: string,
   codeVerifier: string,
 ): Promise<KlaviyoTokenResponse> {
-  const { clientId, clientSecret } = getKlaviyoOAuthAppCredentials();
-  const redirectUri = getRedirectUri();
+  const app = getKlaviyoOAuthApp(customerId);
+  if (!app) throw new Error("Klaviyo OAuth app is not configured");
+  const { clientId, clientSecret, redirectUri } = app;
 
   const res = await fetch(KLAVIYO_TOKEN_URL, {
     method: "POST",
@@ -111,15 +96,9 @@ export async function handleKlaviyoOAuthStart(
     await assertRequestCanWriteConfig(req, res);
     const customerId = await getRequestCustomerId(req, res);
 
-    let appCredentials: ReturnType<typeof getKlaviyoOAuthAppCredentials>;
-    try {
-      appCredentials = getKlaviyoOAuthAppCredentials();
-    } catch {
-      errorJson(
-        res,
-        400,
-        "Klaviyo OAuth app is not configured. Set KLAVIYO_CLIENT_ID and KLAVIYO_CLIENT_SECRET in server environment.",
-      );
+    const app = getKlaviyoOAuthApp(customerId);
+    if (!app) {
+      errorJson(res, 400, "Klaviyo OAuth app is not configured for this brand.");
       return;
     }
 
@@ -134,8 +113,8 @@ export async function handleKlaviyoOAuthStart(
 
     const params = new URLSearchParams({
       response_type: "code",
-      client_id: appCredentials.clientId,
-      redirect_uri: getRedirectUri(),
+      client_id: app.clientId,
+      redirect_uri: app.redirectUri,
       scope: scopes,
       state,
       code_challenge_method: "S256",
@@ -181,7 +160,7 @@ export async function handleKlaviyoOAuthCallback(
       return;
     }
 
-    const tokenData = await exchangeCodeForTokens(code, session.codeVerifier);
+    const tokenData = await exchangeCodeForTokens(session.customerId, code, session.codeVerifier);
     const customerId = session.customerId;
     const oauthTokenRef = klaviyoOauthTokenRef(customerId);
     const oauthRefreshRef = klaviyoOauthRefreshRef(customerId);

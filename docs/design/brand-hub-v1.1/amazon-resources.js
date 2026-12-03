@@ -4,6 +4,7 @@
 
   const H = window.Hub, {h} = H;
   const couponsPath = '/brand/resources/rewards', productsPath = '/brand/resources/products';
+  const adminProducts = '/api/admin/products?channel=amazon&view=';
   const active = path => H.channel() === 'amazon' && H.ctx.path === path;
   const button = (label, action, attrs = {}, variant) => H.button(label, action, {attrs, variant});
   const field = (label, control) => `<label class="field res-field"><span>${h(label)}</span>${control.replace(/^<(input|select|textarea)\b/,
@@ -102,7 +103,8 @@
   }
 
   const catalogActions = () => allowed(productsPath)
-    ? H.actionMenu('Amazon catalog',button('Import catalog CSV','amz-product-import'),button('Add Amazon catalog item','amz-product-add',{},'primary')) : '';
+    ? H.actionMenu('Amazon catalog',button('Sync SP-API catalog','amz-catalog-sync',{},'primary'),
+      button('Import catalog CSV','amz-product-import'),button('Add Amazon catalog item','amz-product-add',{},'primary')) : '';
   function catalog() {
     const rows = list(productsPath)?.products;
     const body = rows ? (rows.length ? `<div class="table-scroll" role="region" tabindex="0" aria-label="Amazon product catalog"><table class="data-table"><thead><tr><th>Product</th><th>ASIN</th><th>Selling account</th></tr></thead><tbody>${rows.map(row => `<tr><td>${button(row.product_name,'amz-catalog-detail',{'data-id':row.id},'ghost')}</td><td>${h(row.asin)}</td><td>${h(row.sellingAccount?.label || '—')}</td></tr>`).join('')}</tbody></table></div>` : '<p>No items have been entered for your selling accounts.</p>') : status(productsPath);
@@ -115,6 +117,33 @@
   }
   const accountOptions = accounts => accounts.map(row => [row.id, `${row.label} · ${row.marketplace_code}`]);
   const setupLink = () => H.link('Manage selling accounts','/brand/settings/integrations/amazon');
+  H.action('amz-catalog-sync',el=>perform(el,productsPath,async ()=>{
+    H.drawer('Sync Amazon catalog','<p role="status" id="amz-sync-loading">Reading selling accounts…</p>'+errorBox,footer());
+    const data=await H.settingsRequest(adminProducts+'amazon-sources');
+    if(!active(productsPath)||!document.getElementById('amz-sync-loading'))return;
+    const connected=data.accounts.filter(account=>account.connected);
+    H.drawer('Sync Amazon catalog','<div class="res-form">'+(connected.length
+      ? field('Selling account and marketplace',select('amz-sync-account',
+          [['','Choose a selling account'],...connected.map(account=>[
+            account.id,account.label+' · '+account.marketplace+' · '+account.sellerId])],connected.length===1?connected[0].id:''))+
+        '<p role="status" id="amz-sync-status"></p>'
+      : '<p>Connect an active selling account with SP-API in Amazon settings.</p>')+errorBox+'</div>',
+      footer()+(connected.length?button('Sync catalog','amz-catalog-sync-confirm',{},'primary'):setupLink()));
+  }));
+  H.action('amz-catalog-sync-confirm',el=>perform(el,productsPath,async ()=>{
+    const accountId=value('amz-sync-account');
+    if(!accountId)return errorText('Choose a selling account and marketplace.');
+    const message=document.getElementById('amz-sync-status');
+    document.getElementById('amz-resource-error').hidden=true;
+    message.textContent='Reading Amazon listings and catalog details…';
+    let result;
+    try {result=await H.settingsRequest(adminProducts+'catalog','POST',{action:'amazon-sync',accountId});}
+    finally {message.textContent='';}
+    if(!active(productsPath))return;
+    close();
+    H.refreshProductCatalog();
+    H.toast(result.count+' products synced'+(result.archived?' · '+result.archived+' no longer available':'')+'.');
+  }));
   async function showCatalogDetail(id) {
     const state = caches.get(productsPath);
     const row = list(productsPath)?.products.find(item => item.id === id) || await request('/products/'+encodeURIComponent(id));

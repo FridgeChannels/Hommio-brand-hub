@@ -161,7 +161,12 @@ const earningLabels: Record<string, string> = {
   add_shopping_item: "Add shopping list item",
   complete_survey: "Complete survey",
   open_card: "Open card",
+  first_nfc_tap: "First NFC Tap",
+  monthly_nfc_goal: "Tap at least 4 times per month",
   click_recommended_product: "Click recommended product",
+  purchase_cta_click: "Purchase CTA Click",
+  complete_recipe: "Content Completion",
+  connect_shopify: "Shopify Integration",
   claim_coupon: "Claim coupon",
 };
 

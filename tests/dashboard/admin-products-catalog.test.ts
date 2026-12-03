@@ -5,6 +5,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 const { readProducts, readShopifyCatalog, persist, requireWrite } = vi.hoisted(() => ({
   readProducts: vi.fn(), readShopifyCatalog: vi.fn(), persist: vi.fn(), requireWrite: vi.fn(),
 }));
+const amazon = vi.hoisted(() => ({ connectAmazonCatalog: vi.fn(), syncAmazonCatalog: vi.fn(), listAmazonCatalogSources: vi.fn() }));
+vi.mock("../../src/services/amazon-catalog.service.js", () => amazon);
 vi.mock("../../src/api/tenant-context.js", () => ({
   getRequestCustomerId: async () => 824,
   assertRequestCanWriteConfig: requireWrite,
@@ -48,4 +50,35 @@ it("reviews without saving, refuses a stale confirmation, then writes the curren
   expect(persist).not.toHaveBeenCalled();
   expect(await call("POST", { action: "import", revision: "shop-current" })).toEqual({ status: 200, json: { count: 1 } });
   expect(persist).toHaveBeenCalledWith(824, [expect.objectContaining({ id: "real-product" })]);
+});
+
+it("accepts authenticated Amazon connection and sync commands only in that channel", async () => {
+  const accountId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const credentials = { clientId: "app", clientSecret: "private", refreshToken: "authorization", brand: "MOSH" };
+  const payload = { action: "amazon-connect", accountId, ...credentials };
+  amazon.connectAmazonCatalog.mockResolvedValue({ connected: true });
+  amazon.syncAmazonCatalog.mockResolvedValue({ count: 2, archived: 1 });
+  expect(await call("POST", payload, "amazon")).toEqual({ status: 200, json: { connected: true } });
+  expect(amazon.connectAmazonCatalog).toHaveBeenCalledWith(824, accountId, credentials);
+  expect(await call("POST", { action: "amazon-sync", accountId }, "amazon")).toEqual({
+    status: 200, json: { count: 2, archived: 1 },
+  });
+  expect(amazon.syncAmazonCatalog).toHaveBeenCalledWith(824, accountId);
+  expect(requireWrite).toHaveBeenCalledTimes(2);
+  expect((await call("POST", payload, "dtc")).status).toBe(405);
+  expect(amazon.connectAmazonCatalog).toHaveBeenCalledTimes(1);
+});
+
+it("imports only selected products from the confirmed Shopify revision", async () => {
+  readShopifyCatalog.mockResolvedValue({ revision: "shop-current", products: [
+    { id: "real-product", title: "Catalog product" },
+    { id: "another-product", title: "Another product" },
+  ] });
+  for (const productIds of [[], ["foreign-product"]]) {
+    expect((await call("POST", { action: "import", revision: "shop-current", productIds })).status).toBe(400);
+  }
+  expect(persist).not.toHaveBeenCalled();
+  expect(await call("POST", { action: "import", revision: "shop-current", productIds: ["another-product"] }))
+    .toEqual({ status: 200, json: { count: 1 } });
+  expect(persist).toHaveBeenCalledWith(824, [expect.objectContaining({ id: "another-product" })]);
 });

@@ -60,6 +60,11 @@ export async function handleConsumerCampaigns(req: IncomingMessage, res: ServerR
       return true;
     }
     const { workspace, customerId, channel, boxCode } = card;
+    if (channel==="dtc" && workspace.console.tokiConnected && surveysRoute) {
+      if (req.method==="GET" && !surveyId) json(res,200,{surveys:[],pending:[],rewards:[]});
+      else errorJson(res,409,"Toki coupon redemption options are unavailable.");
+      return true;
+    }
     if (req.method === "GET" && !surveysRoute) {
       const tracking = await getSupabase().from("hommio_tracking").select("tag").eq("customer_id", customerId).eq("channel", channel).maybeSingle();
       if (tracking.error) throw new Error(tracking.error.message);

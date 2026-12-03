@@ -160,7 +160,7 @@
       completed: run?.inserted_count ? run.inserted_count + ' new posts added to Content Library.' : 'Discovery finished with no new posts.',
       failed: 'Discovery could not finish. Start Discovery to try again.'
     };
-    const message = hosted && (liveError || (!liveDiscovery ? 'Discovery settings are currently unavailable.' : messages[run?.status]));
+    const message = hosted && (liveError || (!liveDiscovery ? 'Discovery requires a database update.' : messages[run?.status]));
     const save = hosted ? button(liveWrite ? 'Saving…' : 'Save settings', 'community-save-discovery', {disabled}) : '';
     return '<div class="community-discovery"><section class="community-surface"><fieldset' + (disabled ? ' disabled' : '') +
       '><h2>Select Platforms</h2><div class="community-platforms">' + platforms.map(name =>

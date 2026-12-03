@@ -16,8 +16,10 @@
   };
   const path = location.pathname.replace(/\/$/, '');
   const page = ['/brand/magnets/campaigns', '/brand/analytics', '/brand/resources/surveys', '/brand/resources/community'].find(route=>path.startsWith(route+'/')) ?? path;
-  if (path === '/brand/resources/community/analytics') return;
   const query = new URLSearchParams(location.search);
+  if (path === '/brand/resources/community/analytics' ||
+      (path === '/brand/resources/membership' && query.get('mode') === 'test' &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname))) return;
   if (path === '/brand/magnets/campaigns/new' || (page === '/brand/magnets/campaigns' && query.get('preview') === 'local')) return;
   const requested = query.get('channel');
   let stored;

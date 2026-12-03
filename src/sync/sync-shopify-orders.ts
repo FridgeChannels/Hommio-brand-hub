@@ -1,4 +1,4 @@
-import { resolveSecret } from "../clients/secrets.client.js";
+import { resolveShopifyAdminToken } from "../shopify/admin-token.js";
 import { fetchOrderById } from "../shopify/order.api.js";
 import { getConnectedShopifyConfig } from "../lib/shopify-connected-config.js";
 import { syncCouponRedemptionFromOrder } from "../coupons/redeem-coupon.js";
@@ -16,7 +16,7 @@ export async function syncShopifyOrderById(
     throw new Error(`Shopify not configured for customer: ${customerId}`);
   }
 
-  const accessToken = await resolveSecret(config.access_token_ref);
+  const accessToken = await resolveShopifyAdminToken(config);
   const order = await fetchOrderById(config.shop_domain, accessToken, orderGid);
 
   if (!order) {

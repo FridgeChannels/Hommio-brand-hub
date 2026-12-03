@@ -23,6 +23,22 @@ it("requires actual Amazon Ads configuration and keeps the destination ASIN and 
   expect(resolve("https://www.amazon.co.uk/dp/B012345678")).toBeNull();
   expect(resolve("https://amzn.to/short")).toBeNull();
 });
+
+it("uses only the saved seller destination for synchronized offers and adds same-market attribution", () => {
+  const available = "https://www.amazon.com/dp/B012345678?smid=SELLER824";
+  const archived = "https://www.amazon.com/dp/B087654321?smid=SELLER824";
+  const amazonOffers = new Map([[available, true], [archived, false]]);
+  expect(outboundResolver({ amazonOffers })(available)).toBe(available);
+  expect(outboundResolver({ amazonOffers })(available.replace("SELLER824", "ANOTHER"))).toBeNull();
+  const resolve = outboundResolver({
+    amazonOffers,
+    amazonTag: "https://amazon.com/dp/B012345678?maas=maas_adg_paid&tag=maas&smid=ANOTHER",
+  });
+  expect(resolve(available)).toBe(available + "&maas=maas_adg_paid&tag=maas");
+  expect(resolve(archived)).toBeNull();
+  expect(outboundResolver({ amazonOffers, amazonTag: "https://www.amazon.ca/dp/B012345678?maas=maas_adg_ca" })(available))
+    .toBe(available);
+});
 it("blocks missing, sample, or deceptive links and only permits direct social originals", () => {
   const resolve = outboundResolver({ dtcTag: "utm_source=hommio", shopOrigins: ["https://brand-a.example"] });
   expect(resolve("https://brand-a.example")).toBeNull();

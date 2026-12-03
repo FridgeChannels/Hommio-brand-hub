@@ -62,3 +62,12 @@ describe("coupons assigned to a magnet", () => {
     expect(paused).not.toHaveProperty("code");
   });
 });
+
+it("ties an issued Shopify discount to the verified shop instead of the wallet landing page", () => {
+  const linked = {...row, campaign:{...row.campaign, shopify_discount_node_id:"gid://shopify/DiscountCodeNode/123"}};
+  expect(assignedOffer(linked, now, "qa-shop.myshopify.com")[0]).toMatchObject({
+    shopUrl: "https://qa-shop.myshopify.com/discount/WELCOME?redirect=%2Fcollections%2Fall",
+  });
+  expect(assignedOffer(linked, now, null)[0]).toMatchObject({shopUrl:null});
+  expect(assignedOffer(row, now, "qa-shop.myshopify.com")[0]).not.toHaveProperty("shopUrl");
+});

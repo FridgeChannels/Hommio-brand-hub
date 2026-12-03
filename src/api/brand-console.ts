@@ -4,7 +4,6 @@ import type { Channel } from "../hommio/brand-console.js";
 import { getRequestCustomerId } from "./tenant-context.js";
 import { loadTokiStatus } from "./membership-premises.js";
 import { AuthError } from "../lib/auth/errors.js";
-import { adminConnectionsWorkspace } from "./admin-connections.js";
 
 export const brandConsoleWorkspace = createWorkspace();
 const workspace = brandConsoleWorkspace;
@@ -23,29 +22,6 @@ async function readBody(req: IncomingMessage): Promise<string> {
 
 function channelOf(value: unknown): Channel {
   return value === "amazon" ? "amazon" : "dtc";
-}
-
-function linkedMembership(channel: Channel) {
-  const previous = workspace.console.tokiConnected;
-  workspace.console.tokiConnected = adminConnectionsWorkspace.console.tokiConnected;
-  try {
-    return membership(workspace, channel);
-  } finally {
-    workspace.console.tokiConnected = previous;
-  }
-}
-
-function withLinkedToki(channel: Channel, run: () => void) {
-  const previous = workspace.console.tokiConnected;
-  workspace.console.tokiConnected = adminConnectionsWorkspace.console.tokiConnected;
-  try {
-    run();
-  } finally {
-    workspace.console.tokiConnected = previous;
-  }
-  const view = brandView(workspace, channel);
-  view.membership = linkedMembership(channel);
-  return view;
 }
 
 export async function handleBrandConsoleApi(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
@@ -77,7 +53,6 @@ export async function handleBrandConsoleApi(req: IncomingMessage, res: ServerRes
   if (req.method === "GET") {
     const channel = channelOf(url.searchParams.get("channel"));
     const view = brandView(workspace, channel);
-    view.membership = linkedMembership(channel);
     json(res, 200, view);
     return true;
   }
@@ -99,9 +74,8 @@ export async function handleBrandConsoleApi(req: IncomingMessage, res: ServerRes
     if (body.action === "import-klaviyo-event" && body.eventName) importKlaviyoEvent(workspace, body.eventName);
     if (body.action === "set-membership-mount") {
       try {
-        json(res, 200, withLinkedToki(channel, () => {
-          setMembershipMount(workspace, { shopDomain: body.shopDomain ?? "", designId: body.designId ?? null });
-        }));
+        setMembershipMount(workspace, { shopDomain: body.shopDomain ?? "", designId: body.designId ?? null });
+        json(res, 200, brandView(workspace, channel));
       } catch (error) {
         json(res, 400, { error: error instanceof Error ? error.message : "Could not save the wallet" });
       }

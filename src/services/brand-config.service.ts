@@ -1,3 +1,4 @@
+import { resolveShopifyAdminToken } from "../shopify/admin-token.js";
 import {
   resolveSecret,
   storeSecret,
@@ -20,8 +21,9 @@ import * as couponSettingsRepo from "../repositories/customer-coupon-settings.re
 import { listCampaignSummariesForCustomer } from "./coupon-campaign.service.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import { env } from "../config/env.js";
+import { getKlaviyoOAuthApp } from "../klaviyo/oauth-app.js";
 import { registeredCustomerCallback } from "../api/registered-card.js";
-import { isShopifyOAuthAppConfigured } from "../lib/shopify-oauth-app.js";
+import { getShopifyOAuthApp } from "../lib/shopify-oauth-app.js";
 import type { CouponModeId } from "../repositories/customer-coupon-settings.repo.js";
 import type { CustomerShopifyConfig, CustomerKlaviyoConfig } from "../coupons/coupon.types.js";
 
@@ -109,9 +111,9 @@ function normalizeShopDomain(domain: string): string {
     .replace(/\/$/, "");
 }
 
-function buildKlaviyoDefaults() {
+function buildKlaviyoDefaults(customerId: number) {
   return {
-    oauthAppConfigured: Boolean(env.klaviyoClientId && env.klaviyoClientSecret),
+    oauthAppConfigured: Boolean(getKlaviyoOAuthApp(customerId)),
     hasOAuthToken: false,
     tokenExpiresAt: null,
     accountName: null,
@@ -127,10 +129,11 @@ function isKlaviyoTokenExpired(tokenExpiresAt: string | null | undefined): boole
 }
 
 function mapKlaviyoConfig(
+  customerId: number,
   klaviyoConfig: Awaited<ReturnType<typeof klaviyoConfigRepo.getKlaviyoConfigByCustomerId>>,
   hasOAuthToken: boolean,
 ) {
-  const defaults = buildKlaviyoDefaults();
+  const defaults = buildKlaviyoDefaults(customerId);
   if (!klaviyoConfig) return defaults;
 
   const accountName = klaviyoConfig.account_name;
@@ -172,7 +175,7 @@ async function maybeRefreshShopProfile(
   if (!(await hasSecret(config.access_token_ref))) return config;
 
   try {
-    const token = await resolveSecret(config.access_token_ref);
+    const token = await resolveShopifyAdminToken(config);
     const shop = await fetchShopInfo(config.shop_domain, token, config.api_version);
     return shopifyConfigRepo.upsertShopifyConfig({
       customerId,
@@ -271,6 +274,7 @@ export async function getIntegrationConfig(
     void maybeRefreshKlaviyoProfile(customerId, klaviyoConfig).catch(() => {});
   }
 
+  const merchantApp = getShopifyOAuthApp(customerId);
   const shopify = shopifyConfig
     ? {
         authType: shopifyConfig.auth_type,
@@ -279,24 +283,24 @@ export async function getIntegrationConfig(
         shopName: shopifyConfig.shop_name,
         shopEmail: shopifyConfig.shop_email,
         shopifyCustomerAccountClientId: shopifyConfig.shopify_customer_account_client_id,
-        oauthAppConfigured: isShopifyOAuthAppConfigured(),
+        oauthAppConfigured: Boolean(merchantApp),
         accessTokenRef: shopifyConfig.access_token_ref,
         apiVersion: shopifyConfig.api_version,
         scopes: shopifyConfig.scopes,
         status: shopifyConfig.status,
-        hasAccessToken,
+        hasAccessToken: hasAccessToken && (!merchantApp?.requiredShop || Boolean(shopifyConfig.shopify_shop_id)),
         hasShopifyCustomerAccountClientSecret,
       }
     : null;
 
-  const klaviyo = mapKlaviyoConfig(klaviyoConfig, klaviyoHasOAuthToken);
+  const klaviyo = mapKlaviyoConfig(customerId, klaviyoConfig, klaviyoHasOAuthToken);
 
   return {
     customerId,
     brandName,
     webhookPublicBaseUrl: env.shopifyAppHost.replace(/\/$/, ""),
     consumerCustomerCallbackUrl: registeredCustomerCallback(),
-    shopifyOAuthAppConfigured: isShopifyOAuthAppConfigured(),
+    shopifyOAuthAppConfigured: Boolean(merchantApp),
     shopify,
     klaviyo,
     shopifyConnection: null,
@@ -328,6 +332,10 @@ export async function saveBrandConfig(input: SaveBrandConfigInput): Promise<Bran
     const s = input.shopify;
     const shopDomain = normalizeShopDomain(s.shopDomain);
 
+    const merchantApp = getShopifyOAuthApp(input.customerId);
+    if (merchantApp?.requiredShop && merchantApp.requiredShop !== shopDomain) {
+      throw new Error("Use the registered development store for this brand.");
+    }
     const accessTokenRef = shopifyAccessTokenRef(input.customerId);
     const customerAccountClientSecretRef = shopifyCustomerAccountClientSecretRef(
       input.customerId,
@@ -343,8 +351,8 @@ export async function saveBrandConfig(input: SaveBrandConfigInput): Promise<Bran
       );
     }
 
-    if (env.shopifyClientSecret && !(await hasSecret(webhookSecretRef))) {
-      await storeSecret(webhookSecretRef, env.shopifyClientSecret);
+    if (merchantApp?.clientSecret && !(await hasSecret(webhookSecretRef))) {
+      await storeSecret(webhookSecretRef, merchantApp.clientSecret);
     }
 
     if (
@@ -362,7 +370,11 @@ export async function saveBrandConfig(input: SaveBrandConfigInput): Promise<Bran
     let shopEmail: string | null | undefined;
     if (await hasSecret(accessTokenRef)) {
       try {
-        const token = await resolveSecret(accessTokenRef);
+        const token = await resolveShopifyAdminToken({
+          customer_id: input.customerId,
+          shop_domain: shopDomain,
+          access_token_ref: accessTokenRef,
+        });
         const shop = await fetchShopInfo(shopDomain, token, s.apiVersion);
         shopifyShopId = shop.id;
         shopName = shop.name;

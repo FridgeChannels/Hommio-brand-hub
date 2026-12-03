@@ -15,6 +15,7 @@ vi.mock("../../src/repositories/customer-shopify-config.repo.js", () => ({
 }));
 
 vi.mock("../../src/clients/secrets.client.js", () => ({
+  hasSecret: vi.fn(),
   resolveSecret: vi.fn(),
 }));
 
@@ -55,6 +56,7 @@ describe("lookupCouponByCode", () => {
       access_token_ref: "secret-ref",
       status: "active",
     } as Awaited<ReturnType<typeof shopifyConfigRepo.getShopifyConfigByCustomerId>>);
+    vi.mocked(secrets.hasSecret).mockResolvedValue(true);
     vi.mocked(secrets.resolveSecret).mockResolvedValue("token");
   });
 
@@ -82,6 +84,14 @@ describe("lookupCouponByCode", () => {
     expect(discountLookupApi.fetchShopifyRedeemCodeStatusByCode).not.toHaveBeenCalled();
     expect(result.status).toBe("redeemed");
     expect(result.validity.isValid).toBe(false);
+  });
+
+  it("keeps assigned codes intact when the store token is unavailable", async () => {
+    vi.mocked(codeRepo.findCouponWithCampaignByCode).mockResolvedValue({ ...baseRow });
+    vi.mocked(secrets.hasSecret).mockResolvedValue(false);
+    await expect(lookupCouponByCode(baseRow.code)).rejects.toMatchObject({ statusCode: 500 });
+    expect(discountLookupApi.fetchShopifyRedeemCodeStatusByCode).not.toHaveBeenCalled();
+    expect(codeRepo.updateCouponCodeStatus).not.toHaveBeenCalled();
   });
 
   it("syncs redeemed status from Shopify for assigned unique codes", async () => {

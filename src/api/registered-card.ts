@@ -6,6 +6,8 @@ export interface CardContext {
   channel: "dtc" | "amazon";
   brand: string;
   box_id: string;
+  toki?: boolean;
+  tier_targeted?: boolean;
 }
 
 export function consumerOrigin() {
@@ -25,9 +27,10 @@ export function consumerOrigin() {
 }
 
 export async function cardContext(sn: string): Promise<CardContext | null> {
-  const { data, error } = await getSupabase()
-    .rpc("hommio_card_context", { p_sn: sn })
-    .maybeSingle<CardContext>();
+  let { data, error } = await getSupabase().rpc("hommio_card_program_context",{p_sn:sn}).maybeSingle<CardContext>();
+  if (error?.code==="PGRST202" || error?.code==="42883") {
+    ({data,error}=await getSupabase().rpc("hommio_card_context",{p_sn:sn}).maybeSingle<CardContext>());
+  }
   if (error) throw error;
   return data;
 }

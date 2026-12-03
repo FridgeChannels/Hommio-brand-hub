@@ -7,7 +7,7 @@ const settings = '/brand/settings/';
 const cases = [
   ['integrations/shopify?channel=dtc', 'Connect Shopify'],
   ['integrations/klaviyo?channel=dtc', 'Connect Klaviyo'],
-  ['integrations/toki?channel=dtc', 'Check connection'],
+  ['integrations/toki?channel=dtc', 'Activate Toki points'],
   ['integrations/amazon?channel=amazon', 'Save Amazon setup'],
   ['identity?channel=dtc', 'Extract website colors'],
   ['account?channel=dtc', 'Log out'],
@@ -102,7 +102,7 @@ async function run() {
     assert.deepEqual(actions.at(-1),['POST','/api/klaviyo/oauth/start',{returnTo:'/brand/settings/integrations/klaviyo'}]);
     await go('integrations/toki?channel=dtc');
     await fill('Toki API key','fixture-key');
-    await click('Check connection');
+    await click('Activate Toki points');
     await page.getByText('Toki rejected this test key.',{exact:true}).waitFor();
     assert.deepEqual(actions.at(-1),['POST','/api/admin/connections',{action:'connect-toki',apiKey:'fixture-key'}]);
     await go('integrations/amazon?channel=amazon');

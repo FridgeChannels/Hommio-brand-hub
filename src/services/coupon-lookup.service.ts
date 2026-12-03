@@ -1,4 +1,4 @@
-import { resolveSecret } from "../clients/secrets.client.js";
+import { resolveShopifyAdminToken } from "../shopify/admin-token.js";
 import type { CouponCodeStatus } from "../coupons/coupon.types.js";
 import * as codeRepo from "../repositories/coupon-code.repo.js";
 import { getConnectedShopifyConfig } from "../lib/shopify-connected-config.js";
@@ -106,7 +106,7 @@ async function syncUniqueCouponStatusFromShopify(
     );
   }
 
-  const accessToken = await resolveSecret(config.access_token_ref);
+  const accessToken = await resolveShopifyAdminToken(config);
   const shopify = await fetchShopifyRedeemCodeStatusByCode(
     config.shop_domain,
     accessToken,

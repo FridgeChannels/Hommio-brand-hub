@@ -41,6 +41,8 @@ it("shows usable actions and management links alongside the live points controls
         actions: [
           { key: "add_shopping_item", label: "Add shopping list item", writable: true, enabled: false, points: null },
           { key: "complete_survey", label: "Complete survey", enabled: false },
+          { key: "catalog_test_action", label: "QA catalog action", writable: false },
+          { key: "first_subscription", label: "Subscription", writable: false },
         ],
         coupons: [],
       }),
@@ -53,6 +55,11 @@ it("shows usable actions and management links alongside the live points controls
   expect(page).toContain("Set points per action and daily limits per card.");
   expect(page).toContain('<a href="/brand/resources/surveys">Manage survey rewards</a>');
   expect(page).toContain('id="res-value-add_shopping_item"');
+  expect(page).toContain("QA catalog action");
+  expect(page).toContain("Automatic earning is unavailable for this action");
+  expect(page).not.toContain('id="res-enabled-catalog_test_action"');
+  expect(page).not.toContain('id="res-value-catalog_test_action"');
+  expect(page).not.toContain("Subscription");
   expect(page).not.toContain('id="res-enabled-complete_survey"');
   expect(page).not.toContain('id="res-value-complete_survey"');
   actions.get("points-action")!({ dataset: { id: "add_shopping_item", field: "value" }, type: "number", value: "4", validity: {} });

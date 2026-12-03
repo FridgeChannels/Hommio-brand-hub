@@ -5,16 +5,21 @@
   const hostedPoints=typeof document!=='undefined'&&new URL(document.baseURI).pathname==='/brand-ui-assets/';
   const hommio = 'Hommio points', loyalty = 'Loyalty points';
   const groups = {
-    'General Actions':['open_card'],
-    Conversion:['click_recommended_product','claim_coupon'],
-    Utility:['add_shopping_item','complete_survey'],
-    Belonging:[]
+    'General Actions':['open_card','first_nfc_tap','monthly_nfc_goal'],
+    Conversion:['click_recommended_product','purchase_cta_click','claim_coupon'],
+    Utility:['add_shopping_item','complete_survey','complete_recipe'],
+    Belonging:['connect_shopify']
   };
   const actionKeys = new Set(Object.values(groups).flat());
   const earningDescriptions = {
     open_card:'Once per card per day (UTC)',
+    first_nfc_tap:'First recorded opening of a card',
+    monthly_nfc_goal:'Four recorded card openings in a UTC calendar month',
     click_recommended_product:'Once per recommended product per card per day (UTC)',
     claim_coupon:'When the card receives a new coupon',
+    purchase_cta_click:'Once per product per card per day (UTC)',
+    complete_recipe:'Five seconds on a recipe, once per recipe per card',
+    connect_shopify:'First successful shopper connection per card',
   };
   const byId = id => document.getElementById(id);
   const inputValue = id => byId(id).value.trim();
@@ -68,9 +73,8 @@
   function readSettings() {
     if(hostedPoints&&H.ctx.path===route&&livePoints)return {
       'points-mode':livePoints.balanceSource==='toki'?loyalty:hommio,
-      'resource-points':livePoints.actions.map(action=>({id:action.key,actionKey:action.key,name:action.label,value:action.points,
-        enabled:action.enabled,maxCompletionsPerDay:action.maxCompletionsPerDay??null,
-        writable:action.writable&&(liveCanEdit||!H.readWorkspaceAccount),mockFields:[]})),
+      'resource-points':livePoints.actions.filter(action=>action.key!=='first_subscription').map(action=>({id:action.key,actionKey:action.key,name:action.label,value:action.points,
+        enabled:action.enabled,maxCompletionsPerDay:action.maxCompletionsPerDay??null,writable:action.writable&&(liveCanEdit||!H.readWorkspaceAccount),unavailableReason:action.unavailableReason,mockFields:[]})),
       'action-caps':Object.fromEntries(livePoints.actions.map(action=>[action.key,{cap:action.maxPoints}])),
       'survey-earning':{scope:'all',surveyIds:[],overrides:{}},
       'coupon-unlocks':pointCoupons().flatMap(coupon=>coupon.unlocks.filter(rule=>rule.conditionKey==='points'&&rule.audience==='everyone')
@@ -110,7 +114,7 @@
 
   H.pointsSurveySummary = row => {
     const saved = readSettings();
-    if(saved['points-mode']===loyalty) return 'Managed by Toki';
+    if(saved['points-mode']===loyalty && !hostedPoints) return 'Managed by Toki';
     const rule = H.resources('points').find(isSurvey);
     if(!rule?.enabled) return 'Survey earning is disabled';
     const scope = surveySettings(saved);
@@ -158,7 +162,10 @@
   }
 
   function pointProgram() {
-    if(hostedPoints)return '<p><strong>'+settingLabel(draft.mode)+'</strong></p><p class="muted">'+h(programDescriptions[draft.mode])+'</p>';
+    if(hostedPoints){
+      const description=draft.mode===loyalty?'Use your loyalty provider to manage signed-in members’ points and rewards.':programDescriptions[draft.mode];
+      return '<p><strong>'+settingLabel(draft.mode)+'</strong></p><p class="muted">'+h(description)+'</p>';
+    }
     return '<div class="points-program-options" role="radiogroup" aria-label="Points Program">'+programChoice(hommio)+programChoice(loyalty)+'</div>';
   }
 
@@ -168,8 +175,8 @@
     const connection = (provider,label) => link(label,'/brand/settings/integrations?provider='+provider+'&returnTo='+encodeURIComponent(route));
     return '<div class="points-provider"><div><strong>Toki</strong> '+badge(toki?'Toki connected':'Toki disconnected',toki?'green':'neutral')+' '+
       (hostedPoints?'':H.mockTag('Sample integration status.'))+'</div><p>'+ (shopify
-        ? 'Households are matched when they sign in to Shopify.'
-        : 'Connect Shopify so households can be matched at sign-in.')+'</p><div class="points-buttons">'+
+        ? 'Members are matched by their signed-in Shopify account.'
+        : 'Connect Shopify to identify signed-in members.')+'</p><div class="points-buttons">'+
       connection('toki',toki?'Manage connection':'Connect Toki')+(!shopify?connection('shopify','Connect Shopify'):'')+'</div></div>';
   }
 
@@ -185,8 +192,13 @@
 
   function actionSummary(row) {
     if(hostedPoints){
-      if(!row.writable)return row.actionKey==='add_shopping_item'?'Publishing is unavailable':'Automatic earning is unavailable for this action';
+      if(!row.writable)return row.unavailableReason || (row.actionKey==='add_shopping_item'?'Publishing is unavailable':'Automatic earning is unavailable for this action');
       const cap=draft.caps[row.id]?.cap;
+      if(draft.mode===loyalty){
+        if(row.actionKey==='first_nfc_tap')return 'First recorded opening by a signed-in member';
+        if(row.actionKey==='claim_coupon')return 'Managed by Toki';
+        return (earningDescriptions[row.actionKey]||'').replaceAll('per card','per member');
+      }
       return [earningDescriptions[row.actionKey],cap==null?null:cap+' points max per card'].filter(Boolean).join(' · ');
     }
     if(isSurvey(row)) return surveyScopeText();
@@ -210,14 +222,17 @@
       '<td data-caption="Enabled">'+enabled+'</td>'+
       '<td data-caption="Points per Action">'+value+'</td>'+
       '<td data-caption="'+(isSurvey(row)?'Frequency Limit':'Max Completions per Day')+'">'+(isSurvey(row)?'<span>Per eligible completion</span>':
-        readOnly?'<span>'+h(row.maxCompletionsPerDay??'—')+'</span>':hostedPoints&&row.actionKey==='open_card'?'<span>1</span>':
+        readOnly?'<span>'+h(row.maxCompletionsPerDay??'—')+'</span>':hostedPoints&&row.actionKey==='open_card'?'<span>1</span>':hostedPoints&&row.actionKey==='connect_shopify'?(draft.mode===loyalty?'<span>Once per member</span>':'<span>Once per card</span>'):
+          hostedPoints&&row.actionKey==='first_nfc_tap'?(draft.mode===loyalty?'<span>Once per member</span>':'<span>Once per card</span>'):
+          hostedPoints&&row.actionKey==='monthly_nfc_goal'?'<span>Once per month</span>':
           number('maxCompletionsPerDay','res-completions-','Max Completions per Day',' placeholder="No limit"'))+'</td></tr>';
   }
 
   function earningRules() {
-    if(draft.mode===loyalty) return '<p>Toki controls earning rates and frequency. Hommio rules are retained for Hommio Points.</p>';
+    if(draft.mode===loyalty && !hostedPoints) return '<p>Toki controls earning rates and frequency. Hommio rules are retained for Hommio Points.</p>';
     const rows = Object.entries(groups).map(([group,keys],index)=>{
       const actions = keys.flatMap(key=>draft.actions.filter(row=>row.actionKey===key));
+      if(hostedPoints&&group==='General Actions')actions.push(...draft.actions.filter(row=>!actionKeys.has(row.actionKey)));
       const id = 'points-group-'+index;
       return '<tbody class="points-group" data-points-group aria-labelledby="'+id+'"><tr class="points-group-title">'+
         '<th scope="rowgroup" colspan="4"><h3 id="'+id+'">'+group+'</h3></th></tr>'+
@@ -230,7 +245,7 @@
         : '<p class="muted">Current earning rules for eligible households.</p>')
       : '<p>Configure how many points households earn through different interactions with your brand.</p>'+
         '<p class="muted small">These rules apply to all eligible households.</p>';
-    return intro+
+    return (hostedPoints && draft.mode===loyalty ? '<p>Set what a signed-in member earns. Toki posts the points to their account.</p>' : intro)+
       '<div class="table-scroll points-earning-table" role="region" tabindex="0" aria-label="Points earning rules"><table class="data-table res-earn" aria-label="Points Earning Rules">'+
       '<thead><tr><th scope="col">Action</th><th scope="col">Enabled</th><th scope="col">Points per Action</th>'+
       '<th scope="col">Max Completions per Day</th></tr></thead>'+
@@ -493,7 +508,8 @@
     if(problem) return error('points-publish-error',problem);
     if(hostedPoints){
       const actions=changedActions(), thresholds=changedThresholds();
-      const payload=actions.length ? {action:'publish',actions,thresholds} : {action:'publish-thresholds',thresholds};
+      const payload=livePoints.balanceSource==='toki' ? {action:'publish-toki',actions,thresholds} :
+        actions.length ? {action:'publish',actions,thresholds} : {action:'publish-thresholds',thresholds};
       const confirmation=el.closest('dialog');
       const dismissButtons=confirmation.querySelectorAll('[data-do="shell-close"]');
       const blockDismiss=event=>{

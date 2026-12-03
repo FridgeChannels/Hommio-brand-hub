@@ -14,7 +14,15 @@ import { listCouponCatalog } from "../repositories/hommio-coupon.repo.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
 
-const additionalEarningActions = new Set(["open_card", "click_recommended_product", "claim_coupon"]);
+const additionalEarningActions = new Set([
+  "open_card", "click_recommended_product", "claim_coupon",
+  "purchase_cta_click", "complete_recipe", "connect_shopify", "first_nfc_tap", "monthly_nfc_goal",
+]);
+const supportedActions = new Set([...additionalEarningActions, "add_shopping_item"]);
+const newActionLabels = new Map([
+  ["first_nfc_tap", "First NFC Tap"], ["monthly_nfc_goal", "Tap at least 4 times per month"],
+  ["purchase_cta_click", "Purchase CTA Click"], ["complete_recipe", "Content Completion"], ["connect_shopify", "Shopify Integration"],
+]);
 
 function channelOf(value: unknown): Channel {
   return value === "amazon" ? "amazon" : "dtc";
@@ -48,14 +56,17 @@ export async function handleAdminPointsApi(
         await assertRequestCanWriteConfig(req, res);
         const body = await readJsonBody<Record<string, unknown>>(req, 32_000);
         const actions = body.action === "publish-thresholds" ? [] : body.actions;
-        if (!["publish", "publish-thresholds"].includes(String(body.action)) ||
+        if (!["publish", "publish-toki", "publish-thresholds"].includes(String(body.action)) ||
             !Array.isArray(actions) || !Array.isArray(body.thresholds) ||
-            (!actions.length && !body.thresholds.length)) {
+            (!actions.length && !body.thresholds.length) ||
+            actions.some(rule => !rule || typeof rule.key !== "string" || !supportedActions.has(rule.key))) {
           errorJson(res, 400, "Choose points rules or coupon thresholds to publish.");
           return true;
         }
         const db = getSupabase();
-        const { data, error } = actions.length
+        const { data, error } = body.action === "publish-toki"
+          ? await db.rpc("hommio_publish_program_points",{p_customer:customerId,p_actions:actions,p_thresholds:body.thresholds,p_toki:true})
+          : actions.length
           ? await db.rpc("hommio_publish_points", { p_customer: customerId, p_actions: actions, p_thresholds: body.thresholds })
           : await db.rpc("hommio_publish_point_thresholds", { p_customer: customerId, p_changes: body.thresholds });
         if (error) throw error;
@@ -141,10 +152,18 @@ async function readLiveActionRules(customerId: number) {
   return { ...previous, data: previous.data?.map(row => ({ ...row, max_completions_per_day: null })), shoppingWritable: false, additionalWritable: false };
 }
 
+async function readActionDefinitions() {
+  const db = getSupabase();
+  const definitions = await db.from("hommio_action_def").select("key,label,active,toki_only").order("key");
+  if (definitions.error?.code !== "42703") return definitions;
+  const legacy = await db.from("hommio_action_def").select("key,label,active").order("key");
+  return { ...legacy, data: legacy.data?.map(row => ({...row,toki_only:false})) };
+}
+
 async function readLivePoints(customerId: number) {
   const db = getSupabase();
   const [definitions, settings, toki, shopifyConnected, coupons] = await Promise.all([
-    db.from("hommio_action_def").select("key,label").eq("active", true),
+    readActionDefinitions(),
     readLiveActionRules(customerId),
     db.from("hommio_integration").select("status").eq("customer_id", customerId).eq("provider", "toki").maybeSingle(),
     shopifyIsBound(customerId),
@@ -153,16 +172,24 @@ async function readLivePoints(customerId: number) {
   if (definitions.error || settings.error || toki.error) throw definitions.error || settings.error || toki.error;
   const configured = new Map((settings.data ?? []).map(row => [row.action_key, row]));
   const tokiConnected = toki.data?.status === "ready";
+  const catalog = (definitions.data ?? []).filter(action => tokiConnected || !action.toki_only);
+  const catalogKeys = new Set(catalog.map(action => action.key));
+  const available = catalog.filter(action => action.active && action.key !== "first_subscription");
+  const unavailable = [...newActionLabels].filter(([key]) => !catalogKeys.has(key)).map(([key, label]) => ({
+    key, label, unavailableReason: "Requires the new earning rules database update.",
+  }));
   return {
     channel: "dtc", available: true, balanceSource: tokiConnected ? "toki" : "hommio", tokiConnected, shopifyConnected,
-    actions: (definitions.data ?? []).map(({ key, label }) => ({
+    actions: [...available.map(({ key, label }) => ({
       key, label, points: configured.get(key)?.points ?? null, maxPoints: configured.get(key)?.max_points ?? null,
       enabled: configured.get(key)?.enabled === true,
       maxCompletionsPerDay: configured.get(key)?.max_completions_per_day ?? null,
-      writable: !tokiConnected && (key === "add_shopping_item"
+      writable: (!tokiConnected || key !== "claim_coupon") && (key === "add_shopping_item"
         ? settings.shoppingWritable
         : additionalEarningActions.has(key) && settings.additionalWritable),
-    })),
+    })), ...unavailable.map(action => ({
+      ...action, points: null, maxPoints: null, enabled: false, maxCompletionsPerDay: null, writable: false,
+    }))],
     coupons: coupons.filter(coupon => coupon.channel === "dtc" && coupon.source === "shopify" && coupon.externalId !== "shopify-welcome"),
   };
 }

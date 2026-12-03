@@ -1,30 +1,20 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import {
-  connectTokiKey,
-  disconnectTokiConnection,
-  openConnections,
-} from "../brand-console/admin-connections.js";
-import { rememberTokiReady } from "../brand-console/admin-connections.js";
-import { createWorkspace, type Workspace } from "../brand-console/workflows.js";
-import type { Actor } from "../hommio/brand-console.js";
+import { openConnections, rememberTokiReady } from "../brand-console/admin-connections.js";
+import { vaultResolveSecret } from "../clients/vault.client.js";
+import type { Workspace } from "../brand-console/workflows.js";
+import { freshWorkspace } from "./brand-store.js";
+import { probeToki, readTokiRedemptionCatalog, TOKI_API_ORIGIN, TokiCatalogAccessError, TokiCatalogShopError } from "../integrations/toki-client.js";
+import { getSupabase } from "../clients/supabase.client.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
+import { getShopifyConfigByCustomerId } from "../repositories/customer-shopify-config.repo.js";
 import { bindMembershipPremises } from "./membership-premises.js";
-import { saveTokiConnection } from "./brand-store.js";
-
-export const adminConnectionsWorkspace: Workspace = createWorkspace();
 
 async function connectionWorkspace(customerId: number): Promise<Workspace> {
-  const workspace = createWorkspace();
-  await bindMembershipPremises(workspace, customerId);
+  const workspace = await freshWorkspace(customerId,bindMembershipPremises);
   rememberTokiReady(workspace);
-  adminConnectionsWorkspace.console.tokiConnected = workspace.console.tokiConnected;
   return workspace;
-}
-
-function actorOf(value: unknown): Actor {
-  return value === "hommio" ? "hommio" : "brand";
 }
 
 export async function handleAdminConnectionsApi(
@@ -51,22 +41,80 @@ export async function handleAdminConnectionsApi(
       return true;
     }
     if (req.method === "POST") {
-      const body = await readJsonBody<Record<string, unknown>>(req);
-      const actor = actorOf(body.actor);
-      if (body.action === "connect-toki") {
-        const apiKey = typeof body.apiKey === "string" ? body.apiKey : "";
-        const view = await connectTokiKey(workspace, apiKey, actor);
-        if (view.toki.connected) await saveTokiConnection(customerId, "ready");
-        else if (apiKey.trim()) await saveTokiConnection(customerId, "rejected");
-        adminConnectionsWorkspace.console.tokiConnected = view.toki.connected;
-        json(res, 200, view);
+      const body = await readJsonBody<Record<string, unknown>>(req,16_384);
+      if (body.action === "check-toki") {
+        if (!workspace.console.tokiConnected) {
+          errorJson(res,409,"This brand has not activated Toki points.");
+          return true;
+        }
+        const key = await vaultResolveSecret("HOMMIO_TOKI_KEY_"+customerId).catch(()=>null);
+        if (!key) {
+          json(res,200,{connected:true,health:"key_missing"});
+          return true;
+        }
+        const config = {apiKey:key,apiUrl:TOKI_API_ORIGIN};
+        const check = await probeToki(config).catch(()=>null);
+        if (!check?.ok) {
+          const health = check?.status===401 || check?.status===403 ? "key_rejected" : "unavailable";
+          json(res,200,{connected:true,health});
+          return true;
+        }
+        const shop = (await getShopifyConfigByCustomerId(customerId,{activeOnly:true}))?.shop_domain?.toLowerCase();
+        if (!shop) {
+          json(res,200,{connected:true,health:"shop_mismatch"});
+          return true;
+        }
+        try {
+          const {walletPublished,entries} = await readTokiRedemptionCatalog(config,shop);
+          json(res,200,{connected:true,health:"available",walletPublished,rewardCount:entries.length});
+        } catch (error) {
+          const health = error instanceof TokiCatalogShopError ? "shop_mismatch" :
+            error instanceof TokiCatalogAccessError ? "catalog_denied" : "unavailable";
+          json(res,200,{connected:true,health});
+        }
         return true;
       }
+      if (body.action === "connect-toki") {
+        const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+        if(!apiKey || !workspace.shopifyConnected) {
+          errorJson(res,400,"Connect the Shopify store and enter a Toki merchant API key."); return true;
+        }
+        const shop = (await getShopifyConfigByCustomerId(customerId,{activeOnly:true}))?.shop_domain?.toLowerCase();
+        if (!shop) {
+          errorJson(res,409,"Connect the Shopify store before activating Toki.");
+          return true;
+        }
+        const started = new Date().toISOString();
+        const config = { apiKey, apiUrl:TOKI_API_ORIGIN };
+        const [keyCheck, catalogCheck] = await Promise.allSettled([
+          probeToki(config), readTokiRedemptionCatalog(config, shop),
+        ]);
+        if (catalogCheck.status === "rejected") {
+          const reason = catalogCheck.reason;
+          if (reason instanceof TokiCatalogShopError) errorJson(res,409,reason.message);
+          else if (reason instanceof TokiCatalogAccessError) errorJson(res,403,"Toki did not authorize Manage API reads for this shop. Check the merchant key and shop permissions.");
+          else errorJson(res,503,"Toki did not return a complete priced redemption directory. Try again.");
+          return true;
+        }
+        if (keyCheck.status === "rejected" || !keyCheck.value.ok) {
+          errorJson(res,422,"Toki could not verify merchant REST permissions for this key.");
+          return true;
+        }
+        const { shopId, entries, storefrontUrl, walletPublished } = catalogCheck.value;
+        const { error } = await getSupabase().rpc("hommio_activate_toki_catalog", {
+          p_customer:customerId, p_key:apiKey, p_shop:shop, p_toki_shop_id:shopId, p_started:started,
+          p_entries:entries, p_storefront_url:storefrontUrl, p_wallet_published:walletPublished,
+        });
+        if(error){
+          errorJson(res,error.code==="55000"?409:503,error.code==="55000"?error.message:"Could not securely activate this loyalty program."); return true;
+        }
+        workspace.console.tokiConnected=true;
+        rememberTokiReady(workspace);
+        json(res,200,{...openConnections(workspace),walletPublished,rewardCount:entries.length}); return true;
+      }
       if (body.action === "disconnect-toki") {
-        const view = disconnectTokiConnection(workspace);
-        await saveTokiConnection(customerId, "missing_secret");
-        adminConnectionsWorkspace.console.tokiConnected = false;
-        json(res, 200, view);
+        if(workspace.console.tokiConnected) errorJson(res,409,"This brand uses Toki points. Update the key for the same program instead.");
+        else json(res,200,openConnections(workspace));
         return true;
       }
       errorJson(res, 400, "Unknown action");

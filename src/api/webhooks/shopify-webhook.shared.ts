@@ -4,6 +4,7 @@ import {
   shopifyWebhookSecretRef,
 } from "../../clients/secrets.client.js";
 import { env } from "../../config/env.js";
+import { getShopifyOAuthApp } from "../../lib/shopify-oauth-app.js";
 import { verifyShopifyWebhookHmacWithAnySecret } from "../../shopify/webhook.verify.js";
 import type { CustomerShopifyConfig, ShopifyOrderPayload } from "../../coupons/coupon.types.js";
 import * as shopifyConfigRepo from "../../repositories/customer-shopify-config.repo.js";
@@ -54,6 +55,12 @@ async function tryResolveSecret(ref: string): Promise<string | null> {
 async function collectWebhookSigningSecretCandidates(
   config: CustomerShopifyConfig,
 ): Promise<Array<{ ref: string; value: string }>> {
+  const app = getShopifyOAuthApp(config.customer_id);
+  if (app?.requiredShop) {
+    return app.requiredShop === normalizeShopDomain(config.shop_domain)
+      ? [{ ref: "env:SHOPIFY_LOCAL_CLIENT_SECRET", value: app.clientSecret }]
+      : [];
+  }
   const canonicalWebhookRef = shopifyWebhookSecretRef(config.customer_id);
 
   const refs = [canonicalWebhookRef];

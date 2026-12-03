@@ -18,11 +18,12 @@ describe("密钥没到时的准备", () => {
     expect(init?.headers).toMatchObject(rechargeHeaders("token"));
   });
 
-  it("Toki 探测把密钥打到可配置地址的 /graphql", async () => {
-    const fetchImpl = vi.fn(async () => new Response("{}", { status: 200 }));
+  it("Toki 使用商家 Bearer 和只读活动端点验证 Key", async () => {
+    const fetchImpl = vi.fn(async () => Response.json({ activities: [] }));
     const result = await probeToki({ apiKey: "key", apiUrl: TOKI_API_ORIGIN }, fetchImpl);
     expect(result.ok).toBe(true);
-    expect(fetchImpl.mock.calls[0][0]).toBe("https://api.buildwithtoki.com/graphql");
+    expect(fetchImpl.mock.calls[0][1]?.headers).toMatchObject({ Authorization: "Bearer key" });
+    expect(fetchImpl.mock.calls[0][0]).toBe("https://api.buildwithtoki.com/external/activities");
   });
 
   it("Quikr 一次便宜模型调用不到一美分，一万次大约两毛五", () => {

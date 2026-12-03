@@ -2,7 +2,7 @@
 
 ## 2026-12-03 本机目录与服务约定
 
-用户明确要求只使用 `/Users/ln/Documents/HommioBrandHub` 主目录，禁止自行创建额外worktree、clone或项目工作目录。主目录运行 `npm run dev`，由 4180 的同一个进程提供正式 V1.1 页面和完整后端；Account 按当前登录会话读取。4178、8082已停止，HommioBrandHub-upstream已删除。日志为 `/tmp/hommio-brand-hub-4180.log`。下方其他机器路径作为历史记录。
+本机主仓库位于 `~/Documents/Hommio/Hommio-brand-hub`，其他开发者使用各自的主仓库路径。只在主仓库工作，禁止自行创建额外worktree、clone或项目工作目录。主目录运行 `npm run dev`，由 4180 的同一个进程提供正式 V1.1 页面和完整后端；Account 按当前登录会话读取。4178、8082已停止，HommioBrandHub-upstream已删除。日志为 `/tmp/hommio-brand-hub-4180.log`。下方其他机器路径作为历史记录。
 
 消费者独立项目5173的当前进程使用 `HOMMIO_API_PROXY_TARGET=http://127.0.0.1:4180` 运行时覆盖，接口已经过4180读取验证。未修改消费者项目文件；以后重启该消费者服务也须带此环境变量，避免其旧本地配置仍指8082。5173属于消费者应用，不是另一个Brand Hub后端。
 

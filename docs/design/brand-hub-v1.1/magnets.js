@@ -1738,7 +1738,7 @@
     if(liveFulfillment){
       const tags=c.audienceMode==='all'?'All cards in this channel':c.conditions.map(liveConditionValue).join(' · ');
       return '<div class="mx-detail-grid mx-review-layout"><div class="stack">'+basicSummary+panel('Audience summary',dl([
-        ['Matching conditions',h(tags)],['Matched cards at last save',c.matchCount==null?'—':number(c.matchCount)],['Data sources','Hommio data']
+        ['Matching conditions',h(tags)],['Matched cards at last save',c.matchCount==null?'—':number(c.matchCount)],['Data sources',c.conditions.some(rule=>rule.attr==='membership_tier')?'Hommio and Toki membership':'Hommio data']
       ]))+'</div>'+livePreviewPanel(livePreviewState('review/'+c.id+'/'+ui.manage),false)+'</div>';
     }
     const group=audience(c);
@@ -1768,7 +1768,7 @@
     const form='<form class="mx-form" data-mx-sn-form>'+field('Registered card SN',
       '<input name="sn" required value="'+h(state.sn)+'" autocomplete="off" autocapitalize="characters">')+
       '<button type="submit" class="btn primary" '+(state.busy?'disabled':'')+'>Preview by SN</button></form>';
-    const matches=result?.draftMatches==null?'':result.draftMatches?'Draft audience matches this card.':'Draft audience does not match this card.';
+    const matches=result?.personalAudience?'Eligibility depends on the signed-in member’s current Toki tier.':result?.draftMatches==null?'':result.draftMatches?'Draft audience matches this card.':'Draft audience does not match this card.';
     const banners=result?.projectedBanners||result?.banners||[];
     const src=result?.consumerUrl;
     const link=src?'<a class="btn ghost" href="'+h(src)+'" target="_blank" rel="noopener">Open consumer app ↗</a>':'';

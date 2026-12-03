@@ -5,10 +5,13 @@
   const cfg='/api/brand-config';
   const providerConfig=cfg+'?view=brand-hub-integrations';
   const amazonApi='/api/reorder/amazon-setup';
+  const amazonSources='/api/admin/products?view=amazon-sources&channel=amazon';
+  const amazonCatalog='/api/admin/products?view=catalog&channel=amazon';
   const tokiApi='/api/admin/connections';
   const disconnectNames={shopify:'Shopify',klaviyo:'Klaviyo',toki:'Toki'};
   const defaultSeller={label:'',marketplaceCode:'US',marketplaceDomain:'amazon.com',marketplaceId:'ATVPDKIKX0DER',sellerId:'',storefrontUrl:'',status:'active'};
   const settingsState=new WeakMap();
+  const amazonAccounts=new WeakMap();
   let shopifyDisconnect;
   const hosted=()=>new URL(document.baseURI).pathname==='/brand-ui-assets/';
   const field=(label,name,value='',attrs='')=>'<label class="field in-field"><span>'+h(label)+'</span><input name="'+name+'" value="'+h(value??'')+'" '+attrs+'></label>';
@@ -77,9 +80,10 @@
     return controls(action+(!available&&!connected?'<p class="muted">The Klaviyo OAuth app is unavailable. Ask your administrator to configure it.</p>':''),oauthNotice('klaviyo'));
   }
   function showToki(root,connected,notice=''){
-    root.innerHTML=controls(connected?button('Disconnect Toki','disconnect',{variant:'danger',attrs:{'data-provider':'toki'}}):
-      field('Toki API key','apiKey','','type="password" autocomplete="new-password" required')+
-      button('Check connection','toki-connect',{variant:'primary'}),notice);
+    root.innerHTML=controls(field(connected?'Replacement Toki API key':'Toki API key','apiKey','','type="password" autocomplete="new-password" required')+
+      button(connected?'Update key':'Activate Toki points','toki-connect',{variant:'primary'})+
+      (connected?button('Check saved key','toki-check'):''),
+      notice || (connected?'After rotating a key in Toki, update it here for the same loyalty program. Points requests during an outage are not replayed.':'Activation selects Toki as the permanent points provider for this brand.'));
   }
   function sellerRow(account,index){
     return '<fieldset class="panel stack panel-body" data-selling-account data-account-id="'+h(account.id||'')+'"><legend>Selling account '+index+'</legend>'+
@@ -87,6 +91,7 @@
       field('Marketplace domain','marketplaceDomain',account.marketplaceDomain,'required')+field('Marketplace ID','marketplaceId',account.marketplaceId)+
       field('Seller ID','sellerId',account.sellerId,'required')+field('Storefront URL','storefrontUrl',account.storefrontUrl,'type="url" required')+
       check('Account active','active',account.status==='active')+
+      (account.id&&account.status==='active'?'<div class="in-provider-buttons" data-sp-api-connection></div>':'')+
       (!account.id?button('Remove unsaved account','amazon-remove'):'')+'</fieldset>';
   }
   function showAmazon(root,data){
@@ -103,6 +108,28 @@
       check('Amazon Attribution ready','attributionReady',settings?.attribution_ready)+check('Brand referral bonus ready','brbReady',settings?.brb_ready)+
       '<div class="stack" data-selling-accounts>'+ (mapped.length?mapped:[defaultSeller]).map((account,index)=>sellerRow(account,index+1)).join('')+'</div>'+
       '<div class="in-provider-buttons">'+button('Add selling account','amazon-add')+button('Save Amazon setup','amazon-save',{variant:'primary'})+'</div>');
+    if(mapped.some(account=>account.status==='active'))void readAmazonConnections(root);
+  }
+
+  async function readAmazonConnections(root){
+    try {
+      const data=await request(amazonSources);
+      if(!root.isConnected)return;
+      amazonAccounts.set(root,new Map(data.accounts.map(account=>[account.id,account])));
+      for(const row of root.querySelectorAll('[data-selling-account]')){
+        const area=row.querySelector('[data-sp-api-connection]');
+        const account=amazonAccounts.get(root).get(row.dataset.accountId);
+        if(!area||!account)continue;
+        area.innerHTML=account.eligible
+          ? '<span class="muted" role="status">'+(account.connected?'SP-API credentials saved':'SP-API authorization required')+'</span>'+
+            button(account.connected?'Replace SP-API credentials':'Connect SP-API','amazon-connect')
+          : '<span class="muted">Save a supported Amazon marketplace and matching Marketplace ID to connect.</span>';
+      }
+    }catch(error){
+      if(root.isConnected)for(const area of root.querySelectorAll('[data-sp-api-connection]')){
+        area.innerHTML=button('Retry SP-API status','amazon-status-retry');
+      }
+    }
   }
 
   async function startEditors(roots){
@@ -211,13 +238,26 @@
     const data=await request('/api/klaviyo/oauth/start','POST',{returnTo:integrationPath+'klaviyo'});
     authorize('klaviyo',data.authorizeUrl);
   }));
+  H.action('native-setting-toki-check',el=>work(el,async root=>{
+    const data=await request(tokiApi,'POST',{action:'check-toki'});
+    if(root.isConnected)message(root,({
+      available:data.walletPublished===false
+        ? 'Toki verified this shop and its rewards. Publish the store’s Wallet before customers redeem.'
+        : 'Toki verified this shop and found '+data.rewardCount+' redemption options.',
+      catalog_denied:'The saved key can reach Toki REST. Ask Toki to enable Manage API read access for this shop.',
+      shop_mismatch:'The saved key did not resolve to the connected Shopify store.',
+      key_missing:'The saved key is missing. Enter the active API key from Toki Integrations.',
+      key_rejected:'Toki rejected the saved key. Copy the active key from Toki Integrations and update it here.',
+      unavailable:'Toki did not confirm access. Check provider availability and try the connection check again.'
+    })[data.health]);
+  }));
   H.action('native-setting-toki-connect',el=>work(el,async root=>{
     const apiKey=value(root,'apiKey');
     if(!apiKey)throw new Error('Enter a Toki API key.');
     const data=await request(tokiApi,'POST',{action:'connect-toki',apiKey});
     if(!root.isConnected)return;
     if(!data.toki?.connected)throw new Error(data.toki?.error||'Toki did not accept this API key.');
-    H.render();H.toast('Toki connection verified.');
+    H.render();H.toast(data.walletPublished===false?'Toki connected. Publish your store’s Wallet to enable redemption.':'Toki connected and redemption options synced.');
   }));
   H.action('native-setting-disconnect',async el=>{
     const provider=el.dataset.provider;
@@ -260,6 +300,39 @@
     row.remove();
     [...list.children].forEach((child,index)=>{child.querySelector('legend').textContent='Selling account '+(index+1);});
   });
+  H.action('native-setting-amazon-status-retry',el=>readAmazonConnections(el.closest('[data-native-setting]')));
+  document.getElementById('overlay')?.addEventListener('close',event=>{
+    if(!event.currentTarget.open)event.currentTarget.querySelector('[data-sp-api-form]')?.remove();
+  });
+  H.action('native-setting-amazon-connect',el=>{
+    const root=el.closest('[data-native-setting]');
+    const account=amazonAccounts.get(root)?.get(el.closest('[data-selling-account]').dataset.accountId);
+    if(!account?.eligible)return;
+    const password='type="password" autocomplete="new-password" required';
+    H.drawer('Amazon SP-API authorization', '<div class="res-form" data-sp-api-form data-account-id="'+h(account.id)+'">'+
+      '<p>'+h(account.label)+' · '+h(account.marketplace)+' · '+h(account.sellerId)+'</p>'+
+      field('Amazon catalog brand','brand','','required')+
+      field('LWA Client ID','clientId','','autocomplete="off" required')+
+      field('LWA Client Secret','clientSecret','',password)+field('LWA Refresh Token','refreshToken','',password)+
+      '<p data-setting-message role="status"></p></div>',
+      H.button('Cancel','shell-close')+button('Verify and save','amazon-credentials-save',{variant:'primary'}));
+  });
+  H.action('native-setting-amazon-credentials-save',el=>work(el,async form=>{
+    const invalid=[...form.querySelectorAll('input')].find(input=>!input.checkValidity());
+    if(invalid){invalid.reportValidity();return;}
+    message(form,'Verifying seller and marketplace with Amazon…');
+    await request(amazonCatalog,'POST',{
+      action:'amazon-connect',accountId:form.dataset.accountId,
+      brand:value(form,'brand'),clientId:value(form,'clientId'),
+      clientSecret:value(form,'clientSecret'),refreshToken:value(form,'refreshToken'),
+    });
+    if(form.closest('dialog')?.open){
+      form.remove();
+      H.close();H.toast('Amazon SP-API credentials saved.');
+      const root=document.querySelector('[data-native-setting="amazon"]');
+      if(root)void readAmazonConnections(root);
+    }
+  },document.querySelector('[data-sp-api-form]')));
   H.action('native-setting-amazon-save',el=>work(el,async root=>{
     const invalid=[...root.querySelectorAll('input')].find(input=>!input.checkValidity());
     if(invalid){invalid.reportValidity();return;}

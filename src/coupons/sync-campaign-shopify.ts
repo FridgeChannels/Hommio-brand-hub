@@ -1,4 +1,4 @@
-import { resolveSecret } from "../clients/secrets.client.js";
+import { resolveShopifyAdminToken } from "../shopify/admin-token.js";
 import {
   discountCodeActivate,
   discountCodeDeactivate,
@@ -58,7 +58,7 @@ export async function syncCampaignToShopify(
     throw new Error("Shopify is not configured or authorization is incomplete");
   }
 
-  const accessToken = await resolveSecret(config.access_token_ref);
+  const accessToken = await resolveShopifyAdminToken(config);
   const shopDomain = config.shop_domain;
 
   const result = await updateDiscountCodeNode(shopDomain, accessToken, {

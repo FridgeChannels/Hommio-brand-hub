@@ -7,7 +7,7 @@ import { CUSTOMER_SELECT } from "../lib/auth/getCurrentCustomer.js";
 import type { CustomerRecord } from "../lib/auth/types.js";
 import { getKlaviyoConfigByCustomerId } from "../repositories/customer-klaviyo-config.repo.js";
 import { getShopifyConfigByCustomerId } from "../repositories/customer-shopify-config.repo.js";
-import { listSellingAccounts } from "../repositories/reorder-amazon.repo.js";
+import { listAmazonCatalogSources } from "../services/amazon-catalog.service.js";
 import { errorJson, json } from "./http.js";
 import { getRequestCustomerId } from "./tenant-context.js";
 
@@ -71,10 +71,10 @@ async function toki(customerId: number): Promise<ConnectionFact> {
 }
 
 async function amazon(customerId: number): Promise<ConnectionFact> {
-  const accounts = await listSellingAccounts(customerId);
-  const configured = accounts.some(account => account.status === "active" && Boolean(account.seller_id?.trim()));
-  // A saved catalog scope does not verify external Amazon authorization.
-  return { status: configured ? "unknown" : "disconnected", configured };
+  const accounts = await listAmazonCatalogSources(customerId);
+  const configured = accounts.some(account => Boolean(account.sellerId?.trim()));
+  const connected = accounts.some(account => account.connected);
+  return { status: connected ? "connected" : configured ? "unknown" : "disconnected", configured };
 }
 
 const readers = { shopify, klaviyo, toki, amazon };
@@ -107,7 +107,13 @@ export async function handleIntegrationStatus(req: IncomingMessage, res: ServerR
         return [id, { status: "unknown" }] as const;
       }
     }));
-    json(res, 200, { channel, providers: Object.fromEntries(facts) });
+    const providers = Object.fromEntries(facts);
+    if (membership && providers.toki?.status==="connected") {
+      const {data,error} = await getSupabase().from("hommio_toki_tier").select("name").eq("customer_id",customerId).order("name");
+      json(res,200,{channel,providers,observedTiers:error ? null : (data??[]).map(row=>row.name)});
+      return;
+    }
+    json(res,200,{channel,providers});
   } catch (error) {
     errorJson(res, error instanceof AuthError ? error.statusCode : 500, "Could not read integration status");
   }

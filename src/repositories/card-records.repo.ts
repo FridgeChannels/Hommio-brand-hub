@@ -32,6 +32,7 @@ interface Assignment {
     status: string;
     starts_at: string | null;
     ends_at: string | null;
+    shopify_discount_node_id?: string | null;
   };
   ticket: {
     campaign_id: string;
@@ -43,7 +44,7 @@ interface Assignment {
   redemptions: { assignment_id: string }[];
 }
 
-export function assignedOffer(row: Assignment, now: number) {
+export function assignedOffer(row: Assignment, now: number, shopDomain?: string | null) {
   const { campaign, ticket } = row;
   if (ticket.campaign_id !== row.campaign_id) return [];
   const end =
@@ -69,6 +70,10 @@ export function assignedOffer(row: Assignment, now: number) {
       : ready
         ? "ready"
         : "unavailable";
+  const hasShopifyDiscount = state === "ready" && Boolean(campaign.shopify_discount_node_id);
+  const shopUrl = hasShopifyDiscount && shopDomain && /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(shopDomain)
+    ? `https://${shopDomain}/discount/${encodeURIComponent(ticket.code)}?redirect=%2Fcollections%2Fall`
+    : null;
   return [
     {
       id: row.assignment_id,
@@ -76,11 +81,12 @@ export function assignedOffer(row: Assignment, now: number) {
       state,
       expiresAt: end,
       ...(state === "ready" ? { code: ticket.code } : {}),
+      ...(hasShopifyDiscount ? { shopUrl } : {}),
     },
   ];
 }
 
-async function issuedCoupons(card: CardContext) {
+async function issuedCoupons(card: CardContext, shop: PromiseLike<{data: {shop_domain: string; shopify_shop_id: string | null} | null}>) {
   const now = Date.now();
   const coupons = [];
   let cursor: string | undefined;
@@ -90,7 +96,7 @@ async function issuedCoupons(card: CardContext) {
       .select(
         `assignment_id,campaign_id,
         magnet:magnet!inner(registration:hommio_card!hommio_card_physical_owner_fk!inner(sn,customer_id)),
-        campaign:fc_coupon_campaign!inner(customer_id,name,status,starts_at,ends_at),
+        campaign:fc_coupon_campaign!inner(customer_id,name,status,starts_at,ends_at,shopify_discount_node_id),
         ticket:fc_coupon_code!inner(customer_id,campaign_id,code,status,usage_mode,expires_at),
         redemptions:fc_coupon_redemption(assignment_id,customer_id)`,
       )
@@ -105,7 +111,8 @@ async function issuedCoupons(card: CardContext) {
     if (cursor) query = query.gt("assignment_id", cursor);
     const { data, error } = await query.returns<Assignment[]>();
     if (error) throw error;
-    for (const row of data) coupons.push(...assignedOffer(row, now));
+    const { data: store } = await shop;
+    for (const row of data) coupons.push(...assignedOffer(row, now, store?.shopify_shop_id ? store.shop_domain : null));
     if (data.length < 500) return coupons;
     cursor = data[data.length - 1]!.assignment_id;
   }
@@ -125,25 +132,23 @@ export async function cardRecords(card: CardContext) {
       shopUrl: null,
       logoUrl: null,
     };
+  const shopRead = db.from("customer_shopify_config").select("shop_domain,shopify_shop_id")
+    .eq("customer_id", card.customer_id).eq("status", "active").maybeSingle()
+    .then(result => result);
   const [coupons, integration, balance, offers, shop, settings] = await Promise.all([
-    issuedCoupons(card),
-    db
+    card.toki ? [] : issuedCoupons(card, shopRead),
+    typeof card.toki === "boolean" ? {data:{status:card.toki ? "ready" : null},error:null} : db
       .from("hommio_integration")
       .select("status")
       .eq("customer_id", card.customer_id)
       .eq("provider", "toki")
       .maybeSingle(),
-    pointsBalance(card),
-    db.rpc("hommio_card_coupon_offers", {
+    card.toki ? null : pointsBalance(card),
+    card.toki ? {data:[],error:null} : db.rpc("hommio_card_coupon_offers", {
       p_customer: card.customer_id,
       p_sn: card.sn,
     }),
-    db
-      .from("customer_shopify_config")
-      .select("shop_domain")
-      .eq("customer_id", card.customer_id)
-      .eq("status", "active")
-      .maybeSingle(),
+    shopRead,
     readWalletSettings(card.customer_id),
   ]);
   if (integration.error || offers.error || shop.error)
@@ -152,9 +157,10 @@ export async function cardRecords(card: CardContext) {
     sn: card.sn,
     brand: card.brand,
     channel: card.channel,
-    coupons,
+    coupons:integration.data?.status === "ready" ? [] : coupons,
+    ...(integration.data?.status === "ready" ? { toki: true } : {}),
     points: integration.data?.status === "ready" ? null : balance,
-    offers: (offers.data ?? []).map(
+    offers: (integration.data?.status === "ready" ? [] : offers.data ?? []).map(
       (row: {
         id: string;
         title: string;

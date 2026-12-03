@@ -1,4 +1,4 @@
-import { env } from "../config/env.js";
+import { getKlaviyoOAuthApp } from "./oauth-app.js";
 import {
   hasSecret,
   resolveSecret,
@@ -27,16 +27,6 @@ function getBasicAuthorizationHeader(clientId: string, clientSecret: string): st
   return `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`;
 }
 
-function getKlaviyoOAuthAppCredentials(): { clientId: string; clientSecret: string } {
-  if (!env.klaviyoClientId || !env.klaviyoClientSecret) {
-    throw new Error("Klaviyo OAuth app is not configured");
-  }
-  return {
-    clientId: env.klaviyoClientId,
-    clientSecret: env.klaviyoClientSecret,
-  };
-}
-
 export function resolveOAuthScopes(_config: CustomerKlaviyoConfig | null): string {
   return KLAVIYO_DEFAULT_SCOPES;
 }
@@ -51,9 +41,12 @@ function isTokenExpired(tokenExpiresAt: string | null | undefined): boolean {
 }
 
 async function requestKlaviyoTokens(
+  customerId: number,
   body: Record<string, string>,
 ): Promise<KlaviyoTokenResponse> {
-  const { clientId, clientSecret } = getKlaviyoOAuthAppCredentials();
+  const app = getKlaviyoOAuthApp(customerId);
+  if (!app) throw new Error("Klaviyo OAuth app is not configured");
+  const { clientId, clientSecret } = app;
   const res = await fetch(KLAVIYO_TOKEN_URL, {
     method: "POST",
     headers: {
@@ -91,7 +84,7 @@ export async function refreshKlaviyoAccessToken(
   }
 
   const refreshToken = await resolveSecret(oauthRefreshRef);
-  const tokenData = await requestKlaviyoTokens({
+  const tokenData = await requestKlaviyoTokens(customerId, {
     grant_type: "refresh_token",
     refresh_token: refreshToken,
   });

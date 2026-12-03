@@ -8,6 +8,7 @@ import { isUuid } from "../repositories/hommio-brand.repo.js";
 import { isHistoricalCouponSample, listCouponCatalog } from "../repositories/hommio-coupon.repo.js";
 import { addCampaignCodesToFc, listCampaignCodesForSync, syncCampaignCodesToFc } from "../services/coupon-code-sync.service.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
+import { readStoredTokiCatalog, syncTokiCatalog } from "./admin-toki-catalog.js";
 import { requireCurrentCustomer } from "./tenant-context.js";
 
 const endpoint = "/api/admin/coupons";
@@ -81,6 +82,12 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
       ]);
       if (connection?.error || toki?.error) throw connection?.error || toki?.error;
       const source = channel === "amazon" ? "amazon" : toki?.data?.status === "ready" ? "toki" : "shopify";
+      if (source === "toki") {
+        const shop = connection?.data?.shop_domain?.toLowerCase() ?? null;
+        const tokiCatalog = await readStoredTokiCatalog(customerId, shop);
+        json(res, 200, { channel, source, coupons: [], shop, canWrite: false, canSync: canWrite && Boolean(shop) && !tokiCatalog.needsMigration, tokiCatalog });
+        return;
+      }
       const byId = new Map(campaigns.map(c => [c.campaign_id,c]));
       const byDiscount = new Map(campaigns.filter(c => c.shopify_discount_node_id).map(c => [c.shopify_discount_node_id,c]));
       const coupons = realCatalog(rows).filter(row => row.source === source).map(row => {
@@ -95,6 +102,22 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
     }
     if (channel !== "dtc") {
       errorJson(res,405,"Manage Amazon coupons in the Amazon workspace.");
+      return;
+    }
+    if (req.method === "POST" && (!canWrite || req.headers["sec-fetch-site"] === "cross-site" ||
+        req.headers["content-type"]?.split(";")[0] !== "application/json")) {
+      errorJson(res,403,"Same-origin requests from a brand administrator are required.");
+      return;
+    }
+    const provider = await db.from("hommio_integration").select("status").eq("customer_id",customerId).eq("provider","toki").maybeSingle();
+    if (provider.error) throw provider.error;
+    if (req.method === "POST" && pathname === endpoint + "/toki-sync") {
+      if (provider.data?.status !== "ready") errorJson(res, 409, "Connect Toki before syncing its redemption catalog.");
+      else await syncTokiCatalog(res, customerId);
+      return;
+    }
+    if (provider.data?.status==="ready") {
+      errorJson(res,409,"Toki manages this brand's redemption options. Manage coupon rules in Toki.");
       return;
     }
     if (req.method === "GET" && pathname === endpoint+"/inventory") {
@@ -127,11 +150,6 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
     }
     if (req.method !== "POST") {
       errorJson(res,405,"Method not allowed.");
-      return;
-    }
-    if (!canWrite || req.headers["sec-fetch-site"] === "cross-site" ||
-        req.headers["content-type"]?.split(";")[0] !== "application/json") {
-      errorJson(res,403,"Same-origin requests from a brand administrator are required.");
       return;
     }
     const body = await readJsonBody<Record<string,unknown>>(req,32_000);

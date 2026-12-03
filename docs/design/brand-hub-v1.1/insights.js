@@ -602,6 +602,7 @@
     if(fact.status==='disconnected')return H.link('Connect',path,{variant:'primary'});
     if(fact.status!=='connected'&&fact.status!=='refresh_required'&&!(provider.id==='amazon'&&fact.configured===true))return '';
     const settings=H.link('Settings',path,{attrs:{'aria-label':provider.name+' settings'}});
+    if(provider.id==='toki')return settings;
     if(provider.id==='amazon'){
       query.set('disconnect','1');
       return H.actionMenu(provider.name,settings,H.link('Disconnect',integrationSettingsPath(provider.id,query),{variant:'danger'}));
@@ -741,7 +742,7 @@
           H.link('Configure segment coupons',base+'/resources/segments'),providerAttrs);
         break;
       case 'toki':
-        sections=section('Loyalty API key','<p>Check the provider key to connect the loyalty ledger, coupon source and membership levels.</p>'+facts(statusFact('Connection'),'Sample loyalty connection.')+editor('toki'),'',providerAttrs);
+        sections=section('Loyalty API key','<p>Verify the merchant key to use Toki balances and membership levels for signed-in customers.</p>'+facts(statusFact('Connection'),'Sample loyalty connection.')+editor('toki'),'',providerAttrs);
         break;
       case 'amazon':
         sections=section('Selling accounts and marketplaces','<p>Manage seller IDs, marketplace codes, storefronts and Amazon Attribution readiness for this channel.</p>'+facts(settingsFact('Channel','Amazon')+statusFact(live?'Authorization':'Connection')+(live?configFact('Selling account setup','—'):''),'Sample Amazon connection.')+editor('amazon'),'',providerAttrs)+trackingPanel()+(live?'':H.amazonCommunity?.settings()||'');

@@ -1,4 +1,5 @@
-import { getShopifyConfig, resolveSecretRef } from './shopifyConfig.js';
+import { resolveShopifyAdminToken } from "../../shopify/admin-token.js";
+import { getShopifyConfig } from './shopifyConfig.js';
 import { productLog, productLogError } from './productDebug.js';
 
 const SHOPIFY_FETCH_TIMEOUT_MS = Number(process.env.SHOPIFY_FETCH_TIMEOUT_MS || 60000);
@@ -40,7 +41,7 @@ async function getShopifyApiContext(customerId, requestId, stepPrefix) {
     tokenRef: config.access_token_ref,
   });
   const tokenElapsed = stepTimer();
-  const accessToken = await resolveSecretRef(config.access_token_ref);
+  const accessToken = await resolveShopifyAdminToken(config);
   productLog(`${stepPrefix} access token 已解析`, {
     requestId,
     durationMs: tokenElapsed(),

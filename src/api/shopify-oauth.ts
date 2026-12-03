@@ -12,10 +12,10 @@ import {
   shopifyAccessTokenRef,
   shopifyWebhookSecretRef,
 } from "../clients/secrets.client.js";
+import { requestShopifyOfflineToken, saveShopifyOfflineToken } from "../shopify/admin-token.js";
 import { fetchShopInfo } from "../shopify/shop.api.js";
 import * as shopifyConfigRepo from "../repositories/customer-shopify-config.repo.js";
-import type { CustomerShopifyConfig } from "../coupons/coupon.types.js";
-import { getShopifyOAuthCredentials } from "../lib/shopify-oauth-app.js";
+import { getShopifyOAuthApp } from "../lib/shopify-oauth-app.js";
 import { disconnectShopifyAuthorization } from "../services/brand-config.service.js";
 
 const oauthStates = new Map<
@@ -58,44 +58,17 @@ function verifyShopifyOAuthHmac(url: URL, clientSecret: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-async function exchangeCodeForAccessToken(
-  shop: string,
-  code: string,
-  clientId: string,
-  clientSecret: string,
-): Promise<string> {
-  const res = await fetch(`https://${shop}/admin/oauth/access_token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      client_id: clientId,
-      client_secret: clientSecret,
-      code,
-    }),
-  });
-
-  if (!res.ok) {
-    throw new Error(`Shopify OAuth token exchange failed: ${res.status} ${await res.text()}`);
+async function getOAuthAppConfig(customerId: number, shop: string) {
+  const app = getShopifyOAuthApp(customerId);
+  if (!app) throw new Error("Shopify OAuth app is not configured for this brand.");
+  if (app.requiredShop && app.requiredShop !== shop) {
+    throw new Error("Use the registered development store for this brand.");
   }
-
-  const json = (await res.json()) as { access_token?: string };
-  if (!json.access_token) {
-    throw new Error("Shopify OAuth token exchange returned no access_token");
-  }
-  return json.access_token;
-}
-
-async function getOAuthAppConfig(customerId: number): Promise<{
-  config: CustomerShopifyConfig;
-  clientId: string;
-  clientSecret: string;
-}> {
-  const { clientId, clientSecret } = getShopifyOAuthCredentials();
   const config = await shopifyConfigRepo.getShopifyConfigByCustomerId(customerId);
   if (!config) {
     throw new Error("Shopify shop is not configured for this customer");
   }
-  return { config, clientId, clientSecret };
+  return { config, ...app };
 }
 
 export async function handleShopifyOAuthStart(
@@ -115,7 +88,7 @@ export async function handleShopifyOAuthStart(
 
     let oauthConfig: Awaited<ReturnType<typeof getOAuthAppConfig>>;
     try {
-      oauthConfig = await getOAuthAppConfig(customerId);
+      oauthConfig = await getOAuthAppConfig(customerId, shop);
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "OAuth setup incomplete.";
@@ -150,11 +123,10 @@ export async function handleShopifyOAuthStart(
     const state = randomBytes(24).toString("hex");
     oauthStates.set(state, { customerId, shop, createdAt: Date.now(), setup: isProviderSetupReturn("shopify", body.returnTo) });
 
-    const redirectUri = `${env.shopifyAppHost}/api/shopify/oauth/callback`;
     const params = new URLSearchParams({
       client_id: oauthConfig.clientId,
-      scope: oauthConfig.config.scopes.join(","),
-      redirect_uri: redirectUri,
+      scope: [...new Set([...oauthConfig.config.scopes, "read_products"])].join(","),
+      redirect_uri: oauthConfig.redirectUri,
       state,
     });
 
@@ -202,7 +174,7 @@ export async function handleShopifyOAuthCallback(
     }
 
     const customerId = savedState.customerId;
-    const oauthConfig = await getOAuthAppConfig(customerId);
+    const oauthConfig = await getOAuthAppConfig(customerId, shop);
 
     if (!verifyShopifyOAuthHmac(url, oauthConfig.clientSecret)) {
       redirect(res, providerReturnPage("shopify", setup, "invalid_hmac"));
@@ -213,15 +185,15 @@ export async function handleShopifyOAuthCallback(
     const accessTokenRef = existing?.access_token_ref ?? shopifyAccessTokenRef(customerId);
     const webhookSecretRef = shopifyWebhookSecretRef(customerId);
     const apiVersion = existing?.api_version ?? env.shopifyApiVersion;
-    const scopes = existing?.scopes ?? [];
+    const { bundle, scopes } = await requestShopifyOfflineToken(shop, oauthConfig, { code, expiring: "1" });
+    if (!scopes.includes("read_products") && !scopes.includes("write_products")) {
+      throw new Error("Shopify did not grant product catalog access.");
+    }
+    const shopInfo = await fetchShopInfo(shop, bundle.accessToken, apiVersion);
+    if (shopInfo.myshopifyDomain.toLowerCase() !== shop) {
+      throw new Error("Shopify returned a different store.");
+    }
 
-    const accessToken = await exchangeCodeForAccessToken(
-      shop,
-      code,
-      oauthConfig.clientId,
-      oauthConfig.clientSecret,
-    );
-    await storeSecret(accessTokenRef, accessToken);
     const legacyWebhookRef = existing?.webhook_secret_ref;
     if (
       legacyWebhookRef &&
@@ -235,8 +207,6 @@ export async function handleShopifyOAuthCallback(
     if (!(await hasSecret(webhookSecretRef)) && oauthConfig.clientSecret) {
       await storeSecret(webhookSecretRef, oauthConfig.clientSecret);
     }
-
-    const shopInfo = await fetchShopInfo(shop, accessToken, apiVersion);
 
     await shopifyConfigRepo.upsertShopifyConfig({
       customerId,
@@ -257,6 +227,7 @@ export async function handleShopifyOAuthCallback(
       status: "active",
     });
 
+    await saveShopifyOfflineToken(accessTokenRef, bundle);
     redirect(res, providerReturnPage("shopify", setup, "success"));
   } catch (err) {
     console.error(err);

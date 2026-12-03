@@ -97,6 +97,18 @@ it("distinguishes an unconfigured Amazon workspace from a saved seller with unkn
   expect(hasSecret).not.toHaveBeenCalled();
 });
 
+it("shows verified Amazon credentials only for the current tenant and marketplace", async () => {
+  rows.reorder_selling_account = [
+    { id: "other", customer_id: 5, status: "active", seller_id: "OTHER1", marketplace_code: "US", marketplace_domain: "amazon.com" },
+    { id: "local", customer_id: 824, status: "active", seller_id: "SELLER824", marketplace_code: "US", marketplace_domain: "amazon.com" },
+  ];
+  expect((await read("channel=amazon")).body).toEqual({ channel: "amazon", providers: {
+    amazon: { status: "connected", configured: true },
+  } });
+  expect(hasSecret).toHaveBeenCalledTimes(1);
+  expect(hasSecret.mock.calls[0]?.[0]).toMatch(/^AMAZON_SP_API_[a-f0-9]{64}$/);
+});
+
 it("isolates provider failures and reads only the requested provider for details", async () => {
   unavailableTable = "customer_klaviyo_config";
   rows.hommio_integration = [{ customer_id: 824, provider: "toki", status: "ready" }];

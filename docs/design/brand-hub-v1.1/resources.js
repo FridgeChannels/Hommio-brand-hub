@@ -111,7 +111,7 @@
   const input = (id,value,type='text',more='')=>`<input id="${id}" type="${type}" value="${h(value)}" ${more}>`;
   const opt = (value,selected,label=value)=>`<option value="${h(value)}" ${value===selected?'selected':''}>${h(label)}</option>`;
   const select = (id,values,selected,more='')=>`<select id="${id}" ${more}>${values.map(x=>opt(x,selected)).join('')}</select>`;
-  const panel = (title,body,actions='')=>`<section class="panel"><div class="panel-head"><h2>${h(title)}</h2>${actions}</div><div class="panel-body">${body}</div></section>`;
+  const panel = (title,body,actions='',named=false)=>`<section class="panel"${named?` aria-label="${h(title)}"`: ''}><div class="panel-head"><h2>${h(title)}</h2>${actions}</div><div class="panel-body">${body}</div></section>`;
   const kv = (label,value,marker='')=>`<div class="res-kv"><span>${h(label)}</span><strong>${h(value)} ${marker}</strong></div>`;
   const val = id=>document.getElementById(id)?.value.trim() || '';
   const checked = id=>Boolean(document.getElementById(id)?.checked);
@@ -253,6 +253,12 @@
         : '<p>Loading products…</p>')+'</div>'+(sellingAccounts?.catalog()||'');
   });
   H.action('res-catalog-retry',()=>{productReadFailed='';H.render();});
+  H.refreshProductCatalog=()=>{
+    storedProducts=null;
+    productReadFailed='';
+    productRead=null;
+    H.render();
+  };
   let productRead;
   H.afterRender(()=>{
     if(H.ctx.path!==base+'products'){
@@ -313,8 +319,11 @@
         if(!el.isConnected||!document.getElementById('overlay').open)return;
         catalogReview=result;
         const list=rows('products');
-        const review=result.products.map(item=>kv(item.title,list.some(row=>row.id===item.id)?'Update existing':'Add to library')).join('');
-        H.dialog('Review import','<div class="res-form"><p>Shopify · '+result.products.length+' products</p>'+review+errorBox('res-import-error')+'</div>',
+        const review=result.products.map(item=>{
+          const description=list.some(row=>row.id===item.id)?'Update existing':'Add to library';
+          return '<label class="res-field"><span><input type="checkbox" data-shopify-product value="'+h(item.id)+'" checked> '+h(item.title)+'</span><small>'+description+'</small></label>';
+        }).join('');
+        H.dialog('Review import','<div class="res-form"><p>Shopify · '+result.products.length+' products</p><fieldset><legend>Products to import</legend>'+review+'</fieldset>'+errorBox('res-import-error')+'</div>',
           button('Back','res-import-back')+button('Confirm import','res-import-commit',{variant:'primary',attrs:{disabled:!result.products.length}}));
       } catch(err) { if(el.isConnected) H.toast(err.message); }
       finally { el.disabled=false; }
@@ -330,7 +339,9 @@
       if(!catalogReview)return;
       el.disabled=true;
       try{
-        const result=await catalogRequest({action:'import',revision:catalogReview.revision});
+        const productIds=Array.from(document.querySelectorAll('#overlay [data-shopify-product]:checked'),input=>input.value);
+        if(!productIds.length)throw new Error('Select at least one product.');
+        const result=await catalogRequest({action:'import',revision:catalogReview.revision,productIds});
         catalogReview=null;
         storedProducts=null;
         H.close();H.render();H.toast(result.count+' products imported');
@@ -1209,10 +1220,107 @@
     return fields.length?tag('Example loyalty '+fields.join(', ')+'.'):'';
   }
   const membershipRoute = base+'membership';
+  const membershipTestAvailable = hostedBrandHub && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  const membershipTestActive = () => membershipTestAvailable && H.channel()==='dtc' &&
+    H.ctx.path===membershipRoute && H.ctx.query.get('mode')==='test';
+  const membershipTestKey = 'hommio-toki-test';
+  const membershipTestStorage = 'membership-local-test';
+  const testTiers = [
+    {id:'member', name:'Member', benefit:'Early access to new products'},
+    {id:'vip', name:'VIP', benefit:'Free shipping'}
+  ];
+  const testCustomers = [
+    {id:'guest', label:'Guest'},
+    {id:'alex', label:'Alex Morgan (VIP)', tierId:'vip'},
+    {id:'sam', label:'Sam Taylor (no level)'}
+  ];
+  const testMembership = () => H.get(membershipTestStorage, {connected:false, customer:'guest'});
+
+  function membershipLevels(tiers, emptyMessage){
+    return panel('Membership levels', tiers.length
+      ? '<div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">Level</th><th scope="col">Benefit</th></tr></thead><tbody>'+
+        tiers.map(({name,benefit})=>'<tr><th scope="row">'+h(name)+'</th><td>'+h(benefit)+'</td></tr>').join('')+'</tbody></table></div>'
+      : '<p>'+h(emptyMessage)+'</p>', '', true);
+  }
+
+  function membershipTestPage(){
+    const {connected,customer,completed={}} = testMembership();
+    const intro = head('Membership','Try connecting Toki and matching a sample Shopify customer.',
+      H.link('Back to Membership',membershipRoute+'?channel=dtc',{icon:'arrow-left'})+H.link('Test Toki coupons',base+'rewards?channel=dtc&mode=toki-test'));
+    const provider = connected
+      ? kv('Toki / Loyalty','Connected')+button('Disconnect Toki','membership-test-disconnect')+errorBox('membership-test-error')
+      : '<form id="membership-test-connect" class="res-form">'+
+        '<p id="membership-test-key-help">Use the test key <code>'+h(membershipTestKey)+'</code>.</p>'+
+        field('Toki API key', input('membership-test-key','','password','required autocomplete="off" aria-describedby="membership-test-key-help membership-test-error"'))+
+        errorBox('membership-test-error')+
+        '<div class="toolbar">'+button('Use test key','membership-test-fill')+
+        '<button class="btn primary" type="submit">Check connection</button></div></form>';
+    const levels = membershipLevels(connected?testTiers:[], 'Connect with the test key to view levels and benefits.');
+    const account = testCustomers.find(item=>item.id===customer);
+    const match = testTiers.find(tier=>tier.id===account?.tierId);
+    const preview = connected ? panel('Test card membership',
+      '<div class="res-form">'+
+      field('Test Shopify customer','<select id="membership-test-customer" data-change="membership-test-customer">'+
+        testCustomers.map(({id,label})=>opt(id,customer,label)).join('')+'</select>')+
+      '<div aria-live="polite">'+kv('Current level',match?.name || (customer==='guest'?'Guest':'No membership level'))+
+        (match?kv('Benefit',match.benefit):'')+
+        (customer==='guest'?'<p>Sign in to earn sample points.</p>':
+          kv('Sample balance',((customer==='alex'?120:20)+(completed[customer]?10:0))+' pts')+
+          (completed[customer]?'<p>Sample survey completed.</p>':button('Complete sample survey (+10 pts)','membership-test-earn')))+
+        '</div></div>', '', true) : '';
+    return intro+'<div class="stack"><p class="setup-reminder"><strong>Local test mode</strong> '+
+      'Sample data for this browser. The Shopify store and customer sign-in are simulated.</p>'+
+      panel('Toki connection',provider)+levels+preview+'</div>';
+  }
+
+  function saveMembershipTest(state, focus){
+    try {
+      H.set(membershipTestStorage,state,{requirePersistence:true});
+    } catch {
+      const customer = document.getElementById('membership-test-customer');
+      if(customer)customer.value=testMembership().customer;
+      error('membership-test-error','Enable browser storage to save Membership test data.');
+      return;
+    }
+    H.render();
+    document.querySelector(focus)?.focus({preventScroll:true});
+  }
+
+  document.addEventListener('submit', event=>{
+    if(event.target.id!=='membership-test-connect'||!membershipTestActive())return;
+    event.preventDefault();
+    const key = document.getElementById('membership-test-key');
+    if(key.value.trim()!==membershipTestKey){
+      key.setAttribute('aria-invalid','true');
+      return error('membership-test-error','Use the test key shown above.');
+    }
+    saveMembershipTest({connected:true,customer:'guest'}, '#membership-test-customer');
+  });
+  H.action('membership-test-fill',()=>{
+    if(!membershipTestActive())return;
+    const key = document.getElementById('membership-test-key');
+    key.value = membershipTestKey;
+    key.removeAttribute('aria-invalid');
+    document.getElementById('membership-test-error').hidden=true;
+    key.focus();
+  });
+  H.action('membership-test-disconnect',()=>{
+    if(membershipTestActive())saveMembershipTest({connected:false,customer:'guest'}, '#membership-test-key');
+  });
+  H.action('membership-test-earn',()=>{
+    const state=testMembership();
+    if(!membershipTestActive()||!state.connected||!['alex','sam'].includes(state.customer)||state.completed?.[state.customer])return;
+    saveMembershipTest({...state,completed:{...state.completed,[state.customer]:true}},'#membership-test-customer');
+  });
+  H.action('membership-test-customer',el=>{
+    if(membershipTestActive()&&testCustomers.some(({id})=>id===el.value))
+      saveMembershipTest({...testMembership(),customer:el.value}, '#membership-test-customer');
+  });
   const membershipRequest = '/api/admin/integration-status?view=membership&channel=dtc';
-  let membershipProviders, membershipError, checkingShopify;
+  let membershipProviders, membershipError, checkingShopify, observedTiers;
   function liveMembership(){
-    const intro=head('Membership','Map loyalty levels to benefits shown on household cards.');
+    const intro=head('Membership','View loyalty levels returned for signed-in store members.',
+      membershipTestAvailable?H.link('Test Membership',membershipRoute+'?channel=dtc&mode=test'):'');
     if(!membershipProviders) return intro+(membershipError
       ? '<p role="alert">'+h(membershipError)+'</p>'+button('Try again','res-membership-retry')
       : '<p id="membership-loading" role="status">Loading Membership…</p>');
@@ -1226,14 +1334,15 @@
         (needsRetry?button('Check again','res-membership-retry'):''));
     const ready=membershipProviders.shopify?.status==='connected'&&membershipProviders.toki?.status==='connected';
     const message=checkingShopify?'Checking the saved Shopify authorization.':
-      needsRetry?'Check the provider status to continue.':ready?'The store and loyalty provider are connected. Membership level and benefit synchronization is unavailable.'
+      needsRetry?'Check the provider status to continue.':ready?(observedTiers===null?'Could not read member levels.':'Levels appear after a signed-in customer opens their membership.')
       :'Connect Shopify and Toki to match loyalty members to household cards.';
-    return intro+'<div class="stack">'+statusPanel+panel('Membership levels','<p>'+h(message)+'</p>')+'</div>';
+    const levels=ready && observedTiers?.length ? panel('Membership levels','<ul>'+observedTiers.map(name=>'<li>'+h(name)+'</li>').join('')+'</ul>') : membershipLevels([],message);
+    return intro+'<div class="stack">'+statusPanel+levels+'</div>';
   }
   H.action('res-membership-retry',()=>{membershipProviders=undefined;membershipError=undefined;H.render();});
   H.afterRender(({path})=>{
     if(!hostedBrandHub)return;
-    if(path!==membershipRoute){membershipProviders=undefined;membershipError=undefined;checkingShopify=false;return;}
+    if(path!==membershipRoute||membershipTestActive()){membershipProviders=undefined;membershipError=undefined;checkingShopify=false;return;}
     const loading=document.getElementById('membership-loading');
     if(!loading)return;
     void (async()=>{
@@ -1243,6 +1352,7 @@
       const result=await response.json();
       if(!loading.isConnected)return;
       const providers=result.providers;
+      observedTiers=result.observedTiers;
       membershipProviders=providers;
       checkingShopify=providers.shopify?.status==='unknown'&&Boolean(providers.shopify.shop);
       H.render();
@@ -1255,7 +1365,7 @@
     })().catch(err=>{if(loading.isConnected){membershipError=err.message;H.render();}});
   });
   H.page(base+'membership',()=>{
-    if(hostedBrandHub)return liveMembership();
+    if(hostedBrandHub)return membershipTestActive()?membershipTestPage():liveMembership();
     if(!conn('shopify'))return head('Membership','Connect Shopify to identify cardholders before matching loyalty tiers.',connectLink('shopify','Connect Shopify'));
     const toki=conn('toki'), tiers=H.get('membership-tiers',[]), synced=H.get('membership-sync','');
     const status=panel('Integration status',kv('Toki / Loyalty',toki?'Deep loyalty connected':'Deep loyalty required',tag('Simulated loyalty integration status.')),connectLink('toki',toki?'Manage connection':'Connect loyalty'));

@@ -1,4 +1,4 @@
-import { resolveSecret } from "../clients/secrets.client.js";
+import { resolveShopifyAdminToken } from "../shopify/admin-token.js";
 import { isShopifyMultiUsePerCodeDiscount } from "../coupons/coupon.types.js";
 import { generateCouponCode, isFcCreatedCouponCampaign } from "../coupons/generate-code.js";
 import {
@@ -162,7 +162,7 @@ export async function listCampaignCodesForSync(
     throw new Error("Shopify is not configured or authorization is incomplete");
   }
 
-  const accessToken = await resolveSecret(config.access_token_ref);
+  const accessToken = await resolveShopifyAdminToken(config);
   const shopifyNodeId = campaign.shopify_discount_node_id as string;
   const pageSize = options.pageSize ?? 25;
   const syncStatus = parseSyncStatusFilter(options.syncStatus);
@@ -415,7 +415,7 @@ export async function addCampaignCodesToFc(
     throw new Error("Shopify is not configured or authorization is incomplete");
   }
 
-  const accessToken = await resolveSecret(config.access_token_ref);
+  const accessToken = await resolveShopifyAdminToken(config);
   const shopifyNodeId = campaign.shopify_discount_node_id as string;
 
   const createdByCode = new Map<string, BulkRedeemCodeCreationItem>();

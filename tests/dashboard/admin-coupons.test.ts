@@ -173,6 +173,7 @@ describe("Admin coupons", () => {
       points: 40,
     });
     expect(api).toContain("loadCouponCatalog");
-    expect(campaignApi).toContain("loadCouponCatalog");
+    expect(campaignApi).toContain("listCouponCatalog(customerId)");
+    expect(campaignApi).toContain("applyCouponCatalog(workspace, coupons)");
   });
 });

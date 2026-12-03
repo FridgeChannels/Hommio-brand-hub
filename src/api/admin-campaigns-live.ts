@@ -31,7 +31,7 @@ async function campaignOptions(customerId: number, channel: Channel) {
     surveys: (surveys?.data ?? []).flatMap(row =>
       ((!row.lifecycle_state || row.lifecycle_state === "scheduled") && row.starts_at && Date.parse(row.ends_at) > Date.now())
         ? [{id:row.id,title:row.title}] : []),
-    rewardCoupons: coupons.filter(row => row.channel === channel && row.source === "shopify" && row.enabled &&
+    rewardCoupons: audience.data?.toki ? [] : coupons.filter(row => row.channel === channel && row.source === "shopify" && row.enabled &&
       row.claimLimit !== 0 && (row.campaignId ? issuerIds.has(row.campaignId) : discountIds.has(row.externalId)))
       .map(({ id, title }) => ({ id, title })),
   };
@@ -49,9 +49,11 @@ async function preview(req: IncomingMessage, res: ServerResponse, customerId: nu
   const rules = Array.isArray(body.audience) && body.audience.length <= 50 ? body.audience : null;
   const candidate = body.candidate as Record<string,unknown> | undefined;
   const grouped = candidate?.audienceMode === "groups";
+  const personalAudience = !grouped && card.toki === true && body.audienceMode === "conditions" &&
+    rules?.some(rule => rule?.kind === "dimension" && rule.dimensionKey === "membership_tier");
   const matchingDraft = grouped ? db.rpc("hommio_audience_preview_card", {
     p_customer: customerId, p_channel: channel, p_sn: card.sn, p_groups: candidate.audienceGroups,
-  }) : body.audienceMode === "all" || (body.audienceMode === "conditions" && rules?.length)
+  }) : !personalAudience && (body.audienceMode === "all" || (body.audienceMode === "conditions" && rules?.length))
     ? db.rpc("hommio_campaign_v11_matches", {
       p_customer: customerId, p_channel: channel, p_sn: card.sn, p_box: card.box_id, p_rules: body.audienceMode === "all" ? [] : rules,
     }) : null;
@@ -100,7 +102,7 @@ async function preview(req: IncomingMessage, res: ServerResponse, customerId: nu
   let consumerUrl: string | null = null;
   try { consumerUrl = consumerOrigin() + "/p/" + encodeURIComponent(card.sn); } catch { /* Preview data works without an external consumer origin. */ }
   json(res, 200, {
-    sn: card.sn, brand: card.brand, channel, draftMatches: grouped ? Boolean(matched?.data) : matched?.data ?? null, campaignIds: ids,
+    sn: card.sn, brand: card.brand, channel, ...(personalAudience ? {personalAudience:true} : {}), draftMatches: grouped ? Boolean(matched?.data) : matched?.data ?? null, campaignIds: ids,
     banners: banners.slice(0, MAX_BANNER_POSITIONS),
     projectedBanners: projectedBanners?.slice(0, MAX_BANNER_POSITIONS) ?? null, consumerUrl,
     products: (delivery.data?.products ?? []).map((row: Record<string,unknown>) => ({title:row.title,imageUrl:publicUrl(row.imageUrl)})),

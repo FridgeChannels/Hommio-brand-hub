@@ -1,5 +1,6 @@
+import { resolveShopifyAdminToken } from "../shopify/admin-token.js";
 import { createHash } from "node:crypto";
-import { hasSecret, resolveSecret } from "../clients/secrets.client.js";
+import { hasSecret } from "../clients/secrets.client.js";
 import { getShopifyConfigByCustomerId } from "./customer-shopify-config.repo.js";
 
 import { shopifyDetails } from "./shopify-details.js";
@@ -49,7 +50,7 @@ export async function shopifyCatalogSource(customerId: number) {
 export async function readShopifyCatalog(customerId: number) {
   const config = await shopifyCatalogSource(customerId);
   if (!config) throw new Error("Connect Shopify to continue");
-  const token = await resolveSecret(config.access_token_ref);
+  const token = await resolveShopifyAdminToken(config);
   const url = `https://${config.shop_domain}/admin/api/${config.api_version}/graphql.json`;
   async function request<T>(query: string, variables: Record<string,unknown>): Promise<T> {
     const response = await fetch(url, {

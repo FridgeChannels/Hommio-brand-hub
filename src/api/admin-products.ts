@@ -7,6 +7,7 @@ import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { loadTracking, freshWorkspace, readProducts } from "./brand-store.js";
 import { upsertProductRows } from "../repositories/hommio-brand.repo.js";
+import { connectAmazonCatalog, listAmazonCatalogSources, syncAmazonCatalog } from "../services/amazon-catalog.service.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
 
@@ -52,6 +53,15 @@ export async function handleAdminProductsApi(
   }
 
   try {
+    if (url.searchParams.get("view") === "amazon-sources" && url.searchParams.get("channel") === "amazon") {
+      if (req.method !== "GET") {
+        errorJson(res, 405, "Method not allowed");
+        return true;
+      }
+      res.setHeader("Cache-Control", "private, no-store");
+      json(res, 200, { accounts: await listAmazonCatalogSources(customerId) });
+      return true;
+    }
     if (url.searchParams.get("view") === "catalog") {
       const channel = channelOf(url.searchParams.get("channel"));
       if (req.method === "GET") {
@@ -61,12 +71,24 @@ export async function handleAdminProductsApi(
         })) });
         return true;
       }
-      if (req.method === "POST" && channel === "dtc") {
+      if (req.method === "POST") {
         if (req.headers["sec-fetch-site"] === "cross-site" || req.headers["content-type"]?.split(";")[0] !== "application/json") {
           errorJson(res, 403, "Same-origin JSON request required.");
           return true;
         }
-        const body = await readJsonBody<Record<string, unknown>>(req);
+        const body = await readJsonBody<Record<string, unknown>>(req, channel === "amazon" ? 16_384 : undefined);
+        if (channel === "amazon" && (body.action === "amazon-connect" || body.action === "amazon-sync")) {
+          await assertRequestCanWriteConfig(req, res);
+          const { accountId, clientId, clientSecret, refreshToken, brand } = body;
+          json(res, 200, body.action === "amazon-connect"
+            ? await connectAmazonCatalog(customerId, accountId, { clientId, clientSecret, refreshToken, brand })
+            : await syncAmazonCatalog(customerId, accountId));
+          return true;
+        }
+        if (channel !== "dtc") {
+          errorJson(res, 405, "Method not allowed");
+          return true;
+        }
         if (body.action === "source") {
           const source = await shopifyCatalogSource(customerId);
           json(res, 200, { shop: source?.shop_name || source?.shop_domain || null });
@@ -80,8 +102,15 @@ export async function handleAdminProductsApi(
             return true;
           }
           if (catalog.revision !== body.revision) throw new Error("The Shopify catalog changed. Review it again before importing.");
-          await saveCatalog(customerId, catalog);
-          json(res, 200, { count: catalog.products.length });
+          const selection = body.productIds;
+          const allProducts = catalog.products;
+          const products = selection === undefined ? allProducts : allProducts.filter(product =>
+            Array.isArray(selection) && selection.includes(product.id));
+          if (selection !== undefined && (!Array.isArray(selection) || !products.length || products.length !== selection.length)) {
+            throw new Error("Select products from the current Shopify preview.");
+          }
+          await saveCatalog(customerId, { ...catalog, products });
+          json(res, 200, { count: products.length });
           return true;
         }
         if (body.action === "edit") {

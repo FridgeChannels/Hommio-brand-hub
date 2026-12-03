@@ -148,3 +148,13 @@ it("serves the first five ordered Banner placements in Card Home and SN preview"
   expect(rpc).toHaveBeenCalledWith("hommio_storefront_home", { p_sn: sn });
   expect(rpc).toHaveBeenCalledWith("hommio_home", { p_sn: sn });
 });
+
+it("does not infer the current customer's membership tier in an SN-only preview",async()=>{
+  mocks.identify.mockResolvedValue(824);
+  mocks.card.mockResolvedValue({sn:"TIER-QA",customer_id:824,channel:"dtc",toki:true});
+  const rpc=vi.fn().mockResolvedValue({data:{brand:"QA",channel:"dtc",banners:[],campaignIds:[],products:[]},error:null});
+  mocks.db.mockReturnValue({rpc});
+  const preview=await getLiveCampaigns(endpoint+"/preview","POST",{sn:"TIER-QA",audienceMode:"conditions",
+    audience:[{kind:"dimension",dimensionKey:"membership_tier",value:"VIP"}]});
+  expect(preview).toMatchObject({status:200,payload:{personalAudience:true,draftMatches:null}});
+});

@@ -15,6 +15,8 @@ let hits: URL[];
 let writes: unknown[];
 let migrated: boolean;
 let allActionsMigrated: boolean;
+let tapActionsMigrated: boolean;
+let extraActionDefinitions: {key:string;label:string;active:boolean}[];
 const coupon = { id:"eligible",channel:"dtc",source:"shopify",title:"Real offer",externalId:"shopify-store-offer",enabled:true,
   unlocks:[{ conditionKey:"points",audience:"everyone",points:50,writable:true }] };
 beforeEach(() => {
@@ -22,6 +24,8 @@ beforeEach(() => {
   writes = [];
   migrated = true;
   allActionsMigrated = true;
+  tapActionsMigrated = false;
+  extraActionDefinitions = [];
   mocks.customer.mockReset().mockResolvedValue(824);
   mocks.writable.mockReset().mockResolvedValue(undefined);
   mocks.shopify.mockReset().mockResolvedValue(false);
@@ -33,7 +37,11 @@ beforeEach(() => {
   mocks.db.mockReturnValue(createClient("https://testing.supabase.co","test",{global:{fetch:async (input,init)=>{
     const url=new URL(String(input));
     hits.push(url);
-    if(url.pathname.endsWith("/hommio_action_def"))return Response.json([{key:"open_card",label:"Tap a card"},{key:"add_shopping_item",label:"Add an item"}]);
+    if(url.pathname.endsWith("/hommio_action_def"))return Response.json([
+      {key:"open_card",label:"Tap a card",active:true},{key:"add_shopping_item",label:"Add an item",active:true},
+      ...extraActionDefinitions,
+      ...(tapActionsMigrated ? [{key:"first_nfc_tap",label:"First NFC Tap",active:true},{key:"monthly_nfc_goal",label:"Tap at least 4 times per month",active:true}] : []),
+    ]);
     if(url.pathname.endsWith("/hommio_brand_action")&&url.searchParams.get("customer_id")==="eq.824"){
       if(!allActionsMigrated&&url.searchParams.get("select")?.includes("earning_points_published_at"))
         return Response.json({code:"42703",message:"column does not exist"},{status:400});
@@ -65,8 +73,8 @@ async function read(channel="dtc",method="GET",body={}){
 it("returns saved points and thresholds while excluding old sample coupons and other channels", async()=>{
   expect(await read()).toMatchObject({status:200,result:{
     channel:"dtc",balanceSource:"hommio",
-    actions:[{key:"open_card",points:8,maxPoints:24,writable:true},
-      {key:"add_shopping_item",points:5,maxPoints:19,enabled:true,maxCompletionsPerDay:2,writable:true}],
+    actions:expect.arrayContaining([expect.objectContaining({key:"open_card",points:8,maxPoints:24,writable:true}),
+      expect.objectContaining({key:"add_shopping_item",points:5,maxPoints:19,enabled:true,maxCompletionsPerDay:2,writable:true})]),
     coupons:[{id:"eligible",title:"Real offer",unlocks:[{points:50}]}],
   }});
   expect(mocks.catalog).toHaveBeenCalledWith(824,"dtc");
@@ -97,7 +105,7 @@ it("publishes action edits and thresholds as one authenticated database write",a
 it("keeps saved rule values visible and prevents editing before the schema update",async()=>{
   migrated=false;
   expect(await read()).toMatchObject({status:200,result:{actions:expect.arrayContaining([
-    {key:"add_shopping_item",label:"Add an item",enabled:true,points:5,maxPoints:19,maxCompletionsPerDay:null,writable:false},
+    expect.objectContaining({key:"add_shopping_item",label:"Add an item",enabled:true,points:5,maxPoints:19,maxCompletionsPerDay:null,writable:false}),
   ])}});
 });
 it("rejects a read-only account before publishing brand settings",async()=>{
@@ -108,10 +116,10 @@ it("rejects a read-only account before publishing brand settings",async()=>{
 
 it("keeps existing shopping edits available while new earning actions await migration",async()=>{
   allActionsMigrated=false;
-  expect(await read()).toMatchObject({status:200,result:{actions:[
-    {key:"open_card",writable:false},
-    {key:"add_shopping_item",writable:true},
-  ]}});
+  expect(await read()).toMatchObject({status:200,result:{actions:expect.arrayContaining([
+    expect.objectContaining({key:"open_card",writable:false}),
+    expect.objectContaining({key:"add_shopping_item",writable:true}),
+  ])}});
 });
 
 it("publishes all three new rules in a single request scoped to the authenticated brand",async()=>{
@@ -120,4 +128,46 @@ it("publishes all three new rules in a single request scoped to the authenticate
   }));
   expect(await read("dtc","POST",{action:"publish",actions,thresholds:[]})).toMatchObject({status:200});
   expect(writes).toEqual([{p_customer:824,p_actions:actions,p_thresholds:[]}]);
+});
+
+it("shows implemented Tap rules awaiting migration and excludes Subscription", async()=>{
+  const result = (await read()).result;
+  expect(result).toMatchObject({actions:expect.arrayContaining([
+    expect.objectContaining({key:"first_nfc_tap",writable:false,unavailableReason:expect.stringContaining("database update")}),
+    expect.objectContaining({key:"monthly_nfc_goal",writable:false,unavailableReason:expect.stringContaining("database update")}),
+  ])});
+  expect(result).not.toMatchObject({actions:expect.arrayContaining([expect.objectContaining({key:"first_subscription"})])});
+  const configured = (await read("dtc","POST",{action:"publish",actions:[{key:"first_subscription"}],thresholds:[]})).status;
+  expect(configured).toBe(400);
+  expect(writes).toEqual([]);
+});
+
+it("makes first and monthly card openings publishable after the updated definitions are installed", async () => {
+  tapActionsMigrated = true;
+  const result = (await read()).result;
+  expect(result).toMatchObject({actions:expect.arrayContaining([
+    expect.objectContaining({key:"first_nfc_tap",writable:true,enabled:false}),
+    expect.objectContaining({key:"monthly_nfc_goal",writable:true,enabled:false}),
+  ])});
+  const actions = ["first_nfc_tap","monthly_nfc_goal"].map(key=>({
+    key, expected:{enabled:false,points:null,maxCompletionsPerDay:null},
+    enabled:true,points:5,maxCompletionsPerDay:null,
+  }));
+  expect(await read("dtc","POST",{action:"publish",actions,thresholds:[]})).toMatchObject({status:200});
+  expect(writes).toEqual([{p_customer:824,p_actions:actions,p_thresholds:[]}]);
+});
+
+it("lists active catalog entries with earning capability and hides inactive and deferred definitions", async () => {
+  extraActionDefinitions = [
+    {key:"first_subscription",label:"Subscription",active:true},
+    {key:"monthly_nfc_goal",label:"Monthly tap goal",active:false},
+    {key:"catalog_test_action",label:"QA catalog action",active:true},
+  ];
+  const {result} = await read();
+  expect(result).toMatchObject({actions:expect.arrayContaining([
+    expect.objectContaining({key:"catalog_test_action",label:"QA catalog action",writable:false}),
+  ])});
+  for(const key of ["monthly_nfc_goal","first_subscription"]) {
+    expect(result).not.toMatchObject({actions:expect.arrayContaining([expect.objectContaining({key})])});
+  }
 });

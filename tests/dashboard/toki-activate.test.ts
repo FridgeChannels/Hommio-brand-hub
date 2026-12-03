@@ -1,0 +1,41 @@
+import { Readable } from "node:stream";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { expect, it, vi } from "vitest";
+import { handleAdminConnectionsApi } from "../../src/api/admin-connections.js";
+import { TokiCatalogShopError } from "../../src/integrations/toki-client.js";
+
+const mock = vi.hoisted(() => ({ catalog: vi.fn(), probe: vi.fn(), rpc: vi.fn() }));
+vi.mock("../../src/api/tenant-context.js", () => ({ getRequestCustomerId: async () => 71, assertRequestCanWriteConfig: async () => {} }));
+vi.mock("../../src/api/membership-premises.js", () => ({
+  bindMembershipPremises: async (w: { shopifyConnected: boolean }) => { w.shopifyConnected = true; },
+}));
+vi.mock("../../src/repositories/customer-shopify-config.repo.js", () => ({
+  getShopifyConfigByCustomerId: async () => ({ shop_domain: "tea.myshopify.com" }),
+}));
+vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: () => ({ rpc: mock.rpc }) }));
+vi.mock("../../src/integrations/toki-client.js", async original => ({
+  ...await original<typeof import("../../src/integrations/toki-client.js")>(),
+  probeToki: mock.probe, readTokiRedemptionCatalog: mock.catalog,
+}));
+async function activate() {
+  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ action: "connect-toki", apiKey: "sample" }))]), {
+    method: "POST", headers: {},
+  });
+  const res = { writeHead: vi.fn(), end: vi.fn(), setHeader: vi.fn() };
+  await handleAdminConnectionsApi(req as unknown as IncomingMessage, res as unknown as ServerResponse, "/api/admin/connections");
+  return { status: res.writeHead.mock.calls[0]?.[0], body: JSON.parse(res.end.mock.calls[0]?.[0]) };
+}
+
+it("confirms same-store catalog access before locking the program and saves a complete priced snapshot", async () => {
+  mock.rpc.mockReset().mockResolvedValue({ error: null });
+  mock.probe.mockResolvedValue({ ok: true, activityIds: ["activity-1"] });
+  mock.catalog.mockRejectedValueOnce(new TokiCatalogShopError("Shop mismatch."));
+  expect(await activate()).toMatchObject({ status: 409 });
+  expect(mock.rpc).not.toHaveBeenCalled();
+  mock.catalog.mockResolvedValueOnce({ shopId: "toki-shop", storefrontUrl: "https://tea.example", walletPublished: true,
+    entries: [{ id: "r1", title: "Tea", points: 120 }] });
+  expect(await activate()).toMatchObject({ status: 200, body: { toki: { connected: true } } });
+  expect(mock.rpc).toHaveBeenCalledExactlyOnceWith("hommio_activate_toki_catalog", expect.objectContaining({
+    p_customer: 71, p_shop: "tea.myshopify.com", p_toki_shop_id: "toki-shop", p_entries: [{ id: "r1", title: "Tea", points: 120 }],
+  }));
+});

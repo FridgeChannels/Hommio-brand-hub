@@ -221,9 +221,13 @@ interface ProductCatalogRow {
   classifications: string[] | null;
   shopify_sku?: string | null;
   catalog_saved_at?: string | null;
+  amazon_marketplace?: string | null;
+  amazon_seller_id?: string | null;
 }
 
-export async function readProducts(customerId: number, channel?: Channel, catalogMetadata = false): Promise<(WorkspaceProduct & { sku?: string | null; updated?: string | null })[]> {
+export async function readProducts(customerId: number, channel?: Channel, catalogMetadata = false): Promise<(WorkspaceProduct & {
+  sku?: string | null; updated?: string | null; marketplace?: string | null; sellerId?: string | null;
+})[]> {
   const db = getSupabase();
   const fields = "external_id, channel, title, tags, url, handle, product_type, vendor, status, image_url, price, asin, brand, product_types, classifications";
   const query = (columns: string) => {
@@ -232,9 +236,20 @@ export async function readProducts(customerId: number, channel?: Channel, catalo
   };
   // During schema rollout the directory can read its own row fields in one request.
   // Only the fields mapped below reach the API response.
-  const { data, error } = await query(catalogMetadata ? "*" : fields);
-  fail(error);
-  return (data ?? []).flatMap((row) => {
+  const rows: ProductCatalogRow[] = [];
+  if (catalogMetadata && channel === "amazon") {
+    for (let start = 0; ; start += 1000) {
+      const { data, error } = await query("*").order("external_id").range(start, start + 999);
+      fail(error);
+      rows.push(...(data ?? []));
+      if (!data || data.length < 1000) break;
+    }
+  } else {
+    const { data, error } = await query(catalogMetadata ? "*" : fields);
+    fail(error);
+    rows.push(...(data ?? []));
+  }
+  return rows.flatMap((row) => {
     if (row.channel !== "dtc" && row.channel !== "amazon") return [];
     return [{
       url: row.url ? String(row.url) : null,
@@ -253,6 +268,9 @@ export async function readProducts(customerId: number, channel?: Channel, catalo
       productTypes: Array.isArray(row.product_types) ? row.product_types.map((item: unknown) => String(item)) : [],
       classifications: Array.isArray(row.classifications) ? row.classifications.map((item: unknown) => String(item)) : [],
       ...(catalogMetadata && { sku: row.shopify_sku ?? null, updated: row.catalog_saved_at ?? null }),
+      ...(catalogMetadata && row.channel === "amazon" && {
+        marketplace: row.amazon_marketplace ?? null, sellerId: row.amazon_seller_id ?? null,
+      }),
     }];
   });
 }

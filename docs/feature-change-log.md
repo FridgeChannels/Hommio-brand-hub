@@ -1703,3 +1703,130 @@
 - 按用户确认，以远端 `918602a` 为基线恢复已确认的 33 个文件。解决 Points、Quikr 和四份规格及记录的冲突，保留双方的迁移和行为记录。
 - Points 继续发布有权限的动作规则，并在同一次审核中显示券门槛的原分值和新分值。Quikr 保留 DTC 优惠草稿编辑，登记卡目的地在后台显示为文本，正式 Amazon 隐藏该能力。同步更新开发清单、本版范围和对应测试。
 - 合并复验。`npm run typecheck` 通过，Audience、Campaign、Points、Quikr 和登记卡定向 Vitest 39/39。4180 Chromium 的 Points、Quikr、Audience 与 Campaign 专项共 22/22。隔离 PGlite 的 Audience SQL 迁移 1/1。受控 DTC 数据在 1259 × 886 窗口下，Points 券门槛直达／侧栏切换为 77／105 ms，Quikr 查件地址为 63／125 ms。Audience 样例组人数在 809–1920 px 及 150% 缩放下为 59–68／25–30 ms。合并后的正式品牌数据读回与发布仍待真实环境复验。
+
+## 2026-12-03 · Points 七条动作核对和可验证规则
+
+- 需求。核对首次 NFC、Survey、Purchase CTA、首次订阅、月碰卡目标、菜谱 5 秒、Shopify 绑定。开发清单和本版范围确认三项新动作的实际触发与观察口径，三项依赖真实 NFC／订阅事实的入口显示原因。共用账本和品牌发布流程。
+- 失败测试。正式 Points API 原回归 8 项通过，新增规则可用性回归失败，因为三个待来源动作未显示，也未在 API 层拦截无事实来源的发布。
+- 实现与隔离数据库测试。原积分发布函数对新动作返回 Check the earning rule。新增三条真实动作、菜谱计时和成功会话触发器，复用多动作原子发布与账本。新迁移在隔离 PostgreSQL 验证普通链接、外品牌商品、Amazon、未发布菜谱、过早完成、重复提交和 Shopify 重连均不会多发积分。三项有效积分 2、3、5 与事件对账；数据库普通角色不得绕过服务接口直接写规则或账本。
+- Community 共享库故障核对。QA 824 的 DTC 授权已开启。共享库缺 Discovery 配置字段和任务表。新版页面在该状态明确显示需要数据库升级。
+
+## 2026-12-03 · Membership 本地测试模式
+
+- 用户接受正式 key 绑定后重启读回及 Shopify 顾客等级匹配标准，要求现在能直接操作有数据的测试。核对「Membership 移除样例等级」与现有正式 Toki 状态，开发清单和本版范围登记独立测试模式。正式页面和外部同步继续按供应商合同推进。
+- Points 验收。37 项定向测试、8 项消费者 Chrome 回归、两个项目构建和差异检查通过。隔离的真实接口、Chrome 和 PostgreSQL 验证运营发布菜谱 4 分、刷新回显、消费者停留后钱包 0→4、重复打开余额不变。Points 首个真实分值直达／侧栏切换为 203／76 ms。Shopify 顾客账号绑定验证了服务端会话入库到积分，仍待 QA 店铺真人授权。Community 与 Points 共享库迁移本轮均未执行。
+- 失败测试。4180 Chrome 的 `membership-test.check.cjs` 在正式 Membership 等待 Test Membership 入口超时，确认功能实现前不可进入。复用当前 Resources 面板、表格、表单和语义状态；用同一等级列表承接受控数据，允许本地刷新重读。
+
+## 2026-12-03 · 页面打开计作 Tap 与自然月累计
+
+- 按用户补充替代「物理 NFC 凭证」要求。以登记卡打开为事实，首开与每月四次分别计分。开发清单和本版范围记录 UTC 自然月、同卡去重、发布生效和既有月内进度。
+- 实现。正式 Membership 增加仅回环地址可打开的 Test Membership。等级和权益沿用页面的正常展示入口，测试 key 只用于浏览器校验。浏览器单独保存连接状态和虚构顾客选项，测试模式跳过正式 Membership 预读。未新增后台写入或数据库迁移。
+- 实操。4180 桌面与手机 Chrome 验证了错误 key、连接、等级及权益、访客和已登录无等级、VIP 命中、刷新或切回读回、断开、正式 Membership 隔离及 Amazon 禁止进入。受控样例 VIP 等级直达／点 Test Membership 绘制为 1161 px 时 123／32 ms，390 px 时 109／32 ms。应用内浏览器已用测试 key 连接并切到 Alex Morgan，刷新后同样显示 VIP 和 Free shipping，保留此页供用户直接试用。
+- 验证。`HUB_CHROME_CHANNEL=chrome node --test docs/design/brand-hub-v1.1/membership-test.check.cjs` 通过；`npm run typecheck`、四个 Membership／连接相关 Vitest 文件的 16 项、JS 语法及 `git diff --check` 通过。正式密钥持久化、重启后真实供应商读取和 Shopify 实卡匹配继续等 Toki API reference 与测试账号。
+- 失败测试。Points API 原八项通过。新增两项因 Tap 仍显示需物理验证，且已有动作定义时仍禁止发布而失败。只读检查确认共享库尚未安装新积分迁移。
+- 验证。原库拒绝发布新增规则。新迁移在隔离库验证首次记录、同一天多次打开、重复事件 ID、样例事件、第四次达标、第五次不重复、月末 UTC 边界、月内已有进度、其他品牌和 Amazon 隔离以及账本对账。旧的 Buy now、菜谱阅读和 Shopify 绑定数据库回归同一版本复测通过。
+- 浏览器实测发现数据库与服务时钟相差约一秒，刚发布后连续打开被标为发布时间前。开卡记录改用数据库同一时钟，发布与事件归入 UTC 自然月的口径一致。旧环境缺开卡 RPC 时继续用旧记录入口。
+- 浏览器闭环。更新使用数据库时间后，Chrome 正式页面发布首开 2 分和月目标 4 分。消费者五次真实打开，钱包读回 2、2、2、6、6。第二张测试卡并发六个请求且包含一次重复，余额增加 10 分，由首开 3 分和月目标 7 分组成。Points 首次／侧栏绘制 131／75 ms。
+
+## 2026-12-03 · F09/F10 · DTC 品牌选择积分系统与 Toki 断线处理（规格讨论）
+
+- 用户确认同卡按动作发生时的登录顾客识别。游客需先登录才可参加积分任务或使用积分。品牌实际启用 Hommio 或 Toki 二者之一，本版不提供切换。Toki 模式下不暂存游客积分、不建故障补发清单、不对账或重放历史发奖。品牌运营维护连接。
+- 已将决定追加到开发清单和本版范围。正式模式的约定取代以 Toki 连接状态自动选择积分来源、以卡代认会员的旧口径。F10 本地模拟的连接和断开继续用于测试。通知渠道、检测频率、修复入口和未确认结果的提示为待评审提案。只更新规格，未做实现或真实 Toki 联调。
+- 官方资料核对。Toki 每个账户同一时间只有一个有效 Key，重新生成会立即使旧 Key 失效；LoyaltyLion 区分访客与已入会顾客；Smile 的同步兑换按外部结果向顾客提示；Shopify Flow 支持合并重复错误通知。拟采用品牌级连接状态、单次故障通知和同店验证恢复，具体方案待评审。[Toki 密钥](https://www.buildwithtoki.com/docs/merchants/integrations/integrations-and-api-key) · [LoyaltyLion 顾客身份](https://help.loyaltylion.com/articles/customer-accounts) · [Smile 奖励状态](https://help.smile.io/en/articles/4036256-understand-reward-issuing) · [Shopify Flow 故障通知](https://help.shopify.com/en/manual/shopify-flow/create/troubleshoot)
+
+## 2026-12-03 · Points 动作库展示、Subscription 暂缓及本机服务对齐
+
+- 用户标注 8081 的规则表缺新增动作，并要求本版移除 Subscription。以同一 MOSH QA 824 DTC 会话对照。8081 进程仍执行旧的编译后台，只显示共享库已有五条；4180 从源码运行，显示新增动作待升级及原 Subscription 占位。两个页面均加载同一正式前端目录。共享库只读核对仍缺新积分迁移。
+
+## 2026-12-03 · Amazon SP-API 商品同步与卖家购买链接
+
+- 需求与规格。用户确认在本机 Brand Hub 主目录实现和验收。补足 LWA 授权、卖家与站点目录同步到 `hommio_product`，以及卡端带卖家参数的购买链接。承接此前真实目录条目。Amazon Featured Offer 由 Amazon 决定，验收独立核对落地页 Sold by。
+- 失败测试。九项原回归通过。三项新增回归分别因订阅仍出现、停用动作仍显示或被当作待升级、未预设分组的动作库条目没有渲染而失败。
+- 实现与复核。正式 Points 读取动作库的启用状态，让未设分组的活跃定义在 General Actions 可见，并只允许已接通事件和结算的动作发布。Subscription 自表格和正式接口移除。25 项定向测试和构建通过。重启 8081 后用 MOSH QA DTC 会话刷新两个端口，确认五个新增动作及待升级提示一致，并无 Subscription。共享库没有执行写入。
+- 失败测试。相关 Vitest 首跑确认 Amazon 商品写入口返回 405，已验证卖家链接在未配置归因时返回空，SP-API 同步服务尚不存在。原有 DTC 导入和外链测试通过。
+- 服务端和界面。Amazon 设置核验 LWA、卖家站点与 Catalog 权限，凭据走既有密钥存储。Products 弹窗按已连接卖家同步，SQL 按卖家站点做事务内写入和下架，消费者 resolver 保留 smid。Chrome 首次验证发现旧共享遮罩在关闭后保留密码输入节点，Amazon 授权弹窗已在关闭时移除表单。
+- 本机隔离 PostgreSQL 16 验证迁移、重复同步保留商品主键、多卖家和多站点的同 ASIN、跨品牌拒绝、旧快照拒绝、空目录下架、复活、停用账号屏蔽链接和角色权限。共享数据库未应用迁移。
+- Chrome 4180 用受控非空 API 响应实操错误凭据、重试、授权保存、关闭后移除凭据输入、选定卖家站点同步、商品重读和打开卖家链接。桌面 1161px 时已保存 Seller ID 直达／页内切换 853／92 ms，同步商品名称直达／侧栏切换 140／96 ms。809px 和 1440px 校验操作可达及页面无横向溢出。消费者 5173 实际点击并核对新窗口保留站点、ASIN、smid 和归因参数，已下架商品没有购买链接。Chrome 2 项、Vitest 定向 65 项、TypeScript、JS 语法和 diff 检查通过。真实 Amazon 卖家、实时非空目录与 Sold by 待授权实测。
+- 线上迁移与归因核对。用户要求线上迁移，在 fridgechannel 应用 Amazon 商品目录迁移，线上版本为 `20261203100259`，本地迁移文件按该版本对齐。核对同步表、四个目录字段、服务端执行权限、匿名与普通登录权限限制以及消费者报价 RPC 读回。既有商品仍为 17 行。线上 Amazon 归因配置 3 行均为旧样例，无品牌真实 Attribution 链接。本次核对的出站 resolver、卡页和商品接口测试共 9 项通过。
+
+## 2026-12-03 · DTC 开发店绑定与成交验收基线
+
+- 目标是由品牌绑定 Shopify 和 Klaviyo，从来源商品、折扣到指定消费卡、测试订单和对账。开发店内创建 HQA-DTC-1203 三款商品和三张限定测试商品的券。两款商品发布到 Online Store 后仍未返回 onlineStoreUrl，第三款保留草稿。开发店仅登记在 QA 品牌 824，商品读取实际返回 Connect Shopify to continue。该品牌当前缺少有效的 Shopify 商家令牌、Klaviyo 授权及公开 HTTPS 顾客回调。
+- 修正 tests/coupons/coupon-lookup.test.ts 的授权模拟并补测缺少令牌时不改写已分配码。tests/dashboard/admin-coupons.test.ts 对应核对活动编辑器从实际品牌目录读取并应用优惠券。消费者项目 tests/card-me.spec.ts 验证旧 DTC 入口回到原卡券包以及另一渠道独立回到其首页。
+- 定向回归后台 79 项、消费者浏览器 27 项通过，消费者类型检查和构建通过。后台全量类型检查在 src/services/amazon-catalog.service.ts 第 112 行读取 access_token 时报 TS2339。真实品牌同步、交易与外部回传待双方授权后复验。
+
+## 2026-12-03 · DTC 开发店商家授权和商品读取
+
+- 824 的旧 Shopify 权限未含 read_products。从品牌页发起旧应用安装被 Shopify 拒绝，店铺为 Hommio Integration Dev。独立 Hommio DTC QA 应用首个版本已在本店所属开发组织发布。
+- tests/shopify/catalog-oauth.test.ts 用旧权限首次复现缺少商品读取，更新后的配置对照通过。src/api/shopify-oauth.ts 在发起时去重补上读取商品权限，保存 Shopify 返回的实际授权范围。src/dashboard/components/brand-config.jsx 和 data.jsx 同步新品牌默认配置。
+- 30 项定向回归、npm run typecheck 和 npm run build 通过。开发店绑定的令牌回写、Shopify 真实同步与后续核销仍须实测。Klaviyo 官方登录已到达，公开回调和本地发起进程不同，后续须从登记的公开品牌服务重新发起。
+- 本机和协作者可以使用各自的主仓库路径。AGENTS.md 与 docs/session-handoff.md 已将本机示例更正为 `~/Documents/Hommio/Hommio-brand-hub`。已核实 4180 从该仓库运行，移除了此前临时创建的短路径链接。
+- Shopify 开发工具已确认登录。开发店 QA 应用已发布指向本机 4180 的版本 `hommio-dtc-qa-4180`。品牌后台的 Shopify 设置页实测仍显示测试店域名和 `Not connected`。当前服务共用一组 Shopify 应用配置，尚未使用 QA 应用取得该品牌的店铺授权。
+
+## 2026-12-03 · Toki 商家 API、动作分值与会员钱包
+
+- 用户授权按结果开发。品牌决定动作分值，会员账本和券兑换价取 Toki。本条更新此前由供应商配置动作分值的提案。
+- 在旧版官方开发者帮助中找到仍在线的 ReDoc 和 TOKI Public API 1.0.0。确认商家 Bearer Key、Shopify 顾客精确查询、个人余额和积分交易；全量兑换目录需要单独可验证的读取合同。[公开规范](https://api.buildwithtoki.com/public/docs)
+- 红测。官方 Bearer 验证与精确会员查询、按配置积分单次入账共四项先失败，旧实现调用未经公开合同确认的 GraphQL 探测。按公开 REST 规范实现这三项；不向客户端返回供应商响应正文。
+- 手机红测。Chrome 实际进入已登记卡券包，受控 Toki 响应带 12.5 分，原页面不显示，测试按预期失败。积分展示复用现有钱包；受控供应商结果用于页面回归。
+
+- 2026-12-03 F09/F10 Toki 圈人和有奖问卷。红测重现同卡游客问卷列表未带登录状态、主页仍使用按卡投放。会员等级取自本次登录顾客；运营可选择本品牌已由 Toki 返回过的等级名称。SN 数量不能推断会员覆盖人数。券目录接口未确认期间禁止为接入品牌新发布 Shopify 发券奖励。
+
+
+## 2026-12-03 · Klaviyo 本地品牌授权
+
+- 更正之前建议从公开 FridgeChannel 页面发起测试的记录。用户确认该页面属于其他版本。本机 MOSH QA 会话有效，旧回调配置会离开 Hommio。Klaviyo 的 Hommio 账户已建立未公开的本地测试应用，登记 4180 回调与账户、资料、分群三项读取权限。
+- 两项新增回归先失败，分别复现 QA 请求选中旧应用和缺少 QA 密钥仍发起授权。设置、授权发起、换取和刷新令牌现按已鉴权品牌选择同一套应用配置。本机覆盖只在开发模式对指定品牌生效。
+
+- 2026-12-03 F09/F10 数据库实测：已在独立 PostgreSQL 库应用迁移，用测试店、两位 Shopify 顾客和同一 SN 验证 21 个断言，包括来源隔离、换 Key、问卷资格、重复行为、等级投放和本地账本保持空。新增锁定迁移保留已启用积分来源；运营“检查已保存的 Key”和本机提交问卷演示分别先复现了未知操作与缺失样例余额。
+- 真实浏览器已从本机品牌页进入 Klaviyo，核对独立测试应用、4180 回调和三项只读权限。实点 Deny 后返回同一页，显示 Authorization was declined、Not connected 和可重试按钮。此轮未授权读取当前关联另一家店的 Klaviyo 账户。
+- 本轮 39 项定向测试、npm run typecheck、npm run build 和变更格式检查通过。成功绑定及账号资料、分群的真实读回仍待确定测试账户。
+
+- 2026-12-03 F09/F10 发现两人同时读同一张卡的菜谱时，原按 SN 的计时凭证会覆盖。隔离库先复现 A 不能完成，再改为会员级凭证；实际等待 5 秒，两人各完成一次。SN 预览新增“按当前 Toki 等级确定资格”的状态，保留卡本身投放计数语义。
+- 2026-12-03 F09/F10 实际 Chrome 操作。4180 测试 Membership 用测试 Key，Alex 的问卷分从 120 到 130，Sam 为 20，访客不可领。桌面 / 手机等级字段直达与入口切换分别为 89/31、77/32 ms。Brand Hub 的 9 分规则读回、改 12 并发布、等级与失效 Key 提示成功，规则直达 / 导航为 141/66 ms。消费者钱包 12.5 的直达 / 导航为 208/115 ms；验证刷新、退出、游客登录提示以及问卷已保存但积分未确认。均在本机使用隔离或模拟数据；真实商家联调和真实网络 SLA 保留待验。
+- 2026-12-03 F09/F10 代码回归。Brand Hub 类型检查、消费者生产构建通过。既有 brand-persistence 的 Campaign RPC 名断言失败：在独立导出的原 HEAD 上同一测试也失败，代码调用 hommio_save_campaign，旧测试期望 hommio_publish_campaign。保留原用例和现行发布契约。
+
+
+## 2026-12-03 · Shopify 与 Klaviyo 同店联测
+
+- 用户要求两者属于同一家店。Shopify API 核实名为 Hommio Integration Dev 的店铺 ID 为 83773882598，域名为 hommio-integration-dev.myshopify.com。当前 Klaviyo 原生 Shopify 集成 Store URL 实际显示 bmyvk3-td.myshopify.com。保留原连接，为开发店单独走开户流程。原生表单需要企业电话，开发店面向买家的店铺地址中未登记电话。
+- 核对 4180 商家授权会读取公共应用并发送旧回调。本机需要按指定品牌和指定店铺发起已登记的 QA 应用授权。
+
+- 2026-12-03 F09/F10 最终复验。隔离库执行 `psql -v ON_ERROR_STOP=1 -d hommio_toki_flow_1203 -f tests/hommio/toki-program.sql`，34 条断言通过。覆盖购物清单、推荐/购买点击、已登录顾客首次连接、首刷及当月第四次打开、两位顾客并行阅读、问卷、品牌和受众隔离。先复现发布规则后历史访客重新开卡误获首刷，再验证仅首次已识别的访问符合资格。数据在测试事务内回滚。
+- 2026-12-03 F09/F10 最终检查。Brand Hub 的 `npm run typecheck` 与消费者 `npm run build` 通过。相关 18 个 Vitest 文件共 79 项，78 通过，1 项为原 HEAD 上复现的旧 Campaign RPC 断言。运营端 `HUB_CHROME_CHANNEL=chrome node --test docs/design/brand-hub-v1.1/{toki-program,membership-test}.check.cjs` 2 项通过，消费者 `PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/card-toki.spec.ts tests/card-me.spec.ts --workers=1` 3 项通过。最终一轮桌面/手机 Membership 等级直达与切换 260/182、460/78 ms，后台动作分值 399/161 ms，消费者余额 276/89 ms。以上均为本地样例。未执行共享数据库迁移或真实商家交易。
+- 商家授权回归先复现两个失败：本地使用旧应用、QA 品牌能向另一店发起连接。本机开发配置现匹配品牌与登记域名后选择 QA 应用，发起和回调验签使用相同应用。
+
+- 实际浏览器完成 Hommio DTC QA 安装，回到 4180 报失败却显示 Connected。真实 Shopify Admin API 用回调保存的凭据返回 403，明确不再接受新应用的长期离线令牌。新设立的 Klaviyo 账户已跳到同一家开发店，官方 Klaviyo 安装需要店主身份验证。
+
+## 2026-12-03 · F09/F10 · Toki 券 GraphQL、OAuth 与 Wallet SDK（调研）
+
+- 重新对照 Toki Manage API 的 `rewards` 文档、下载的 GraphQL SDL、公开 OpenAPI 和 Wallet SDK。确认后台可枚举兑换规则，但只读结果不含 `amountToSpend`。钱包可按顾客查看标价并按规则扣分发券。两份官方文档对同一 GraphQL 地址的认证说明不同，无凭据请求验证 HTTP 401，实际店铺 Key 与 OAuth 授权待验证。更新开发清单、本版范围及消费者接口合同。
+
+- 回调回归先复现未请求 expiring。修复后向 Shopify 请求可续期令牌，核验店铺身份，完成后将同一对令牌保存到既有 Vault 引用。Brand Hub 商品、折扣、订单和商品管理共用读取与续期。
+
+- MOSH QA 4180 实际重试授权成功，连接显示 Hommio Integration Dev。Products 的 Shopify 导入预览真实读到 Cocoa、Oat、Berry 三款测试品。预览按整店导入，也包含其它店铺预置条目，本次保留预览。Coupons 真实刷新显示两张进行中与一张未开始的测试券，只确认导入 ONE10 和 SHARED2，品牌券库回读两条且当前均未配置可用库存与积分门槛。66 项定向测试、类型检查、构建和变更格式检查通过。Klaviyo 官方应用的 Shopify 安装仍需组织身份验证。
+- 补跑续期并发回归。两次同时读取过期凭据只向 Shopify 发一次续期请求，轮换后的访问令牌和续期令牌共同写回，后续读取复用。定向测试最终 67/67。真实令牌自然过期后的跨进程续期待验证。
+
+## 2026-12-03 · F09/F10 · Toki 券目录与钱包联测
+
+- 用户确认开发目录同步、消费者按资格报价、扣分发码与两端样例验收。后台沿用 Coupons 的来源与数据表格，钱包沿用积分余额、券列表及现有确认面板。目录名称与消费者积分价是首屏验收字段。
+
+## 2026-12-03 · DTC 开发店商品、领券和测试订单
+- 用户要求先验收 Shopify，Klaviyo 验证通过后接同一家店。开发店 Test payment gateway 已启用。ONE10 的真实单次码已从 Shopify 同步，Brand Hub 开启领取并设置总量 1。实际卡仍未显示新券，Points 正式版只能编辑已有门槛，新增入口不可用。商品预览含 Shopify 默认目录与 QA 录入商品，本轮须可仅选择 QA 商品。
+- 商品选择的失败测试复现空集合仍执行全量导入。实现选中项校验后，实点只把 Cocoa、Oat、Berry 写到品牌目录，库存品与草稿状态保留。QA 单次券以既有表添加 0 分门槛后实卡领取成功。已领券 Shop now 错跳到钱包通用 MOSH 官网，按品牌配置的 UTM 正确，必须为已绑定的 Shopify 券使用对应店铺和券码。
+
+- 2026-12-03 兑换目录及样例红测。运行 `npm test -- tests/hommio/toki-catalog.test.ts` 两项先失败，Chrome 双端流程先失败于缺少目录同步入口。实现后遇到消费者请求走原代理，通过仅指定样例路由的代理修复。
+- 2026-12-03 Brand Hub 新增 Toki 目录分页读取、按已绑定 Shopify 店铺的数据库快照、旧同步保护和运营 UI。消费者接官方 Wallet SDK 的当前会员核对、积分价、按规则兑换及已发券展示。本机样例支持同步、会员切换、扣分与返码。
+- 2026-12-03 执行 `tests/hommio/toki-catalog.sql`，隔离库的服务角色权限、快照替换、并发顺序、错误店铺和品牌、凭据已变更断言均通过。27 项 Brand Hub 定向 Vitest、`npm run typecheck`、消费者生产构建、4 项消费者 Chrome 回归和 1 项双端实际 Chrome 演示通过。4180 目录券名直达 163 ms、页内切换 55 ms。5173 样例 VIP 的 120 分直达 157 ms、切换 97 ms。样例实际核对 150→30、返码、再次请求返回 409、Sam 余额独立、第二浏览器隔离。真实店铺 Key、GraphQL 权限、后台积分价、Wallet 会话与 Shopify 核销待联调。
+- 实卡出现绑店与钱包首页不同。测试先复现已发券没有同店 URL，修复后实点进入测试店，并在商品列表核对 UTM。消费者 5173 原进程还连旧后端，将注册卡接口默认指向本机 4180，允许环境变量覆盖。Cocoa、Oat 两个 Active 商品的 Shopify 导入仍无 onlineStoreUrl，访问开发店目录后两款均可购买。Berry 草稿仅做目录数据验收。
+- 实卡已领 ONE10 后，Shopify 自动应用券，Cocoa 单条 USD 4.00 实减 0.40，含测试运费模拟支付 USD 11.60。真实订单 #1001，确认号 PDXH1HJDF，Shopify Admin API 读回 test=true、PAID。QA app 查无 webhook 订阅，自动同步未发生。用现存单笔同步读取正式订单两次，只落一条带原领券关联的核销；券包历史实际显示 Used。Shopify 订单的 customerJourneySummary 尚未就绪，暂不能确认交易侧归因。定向 48 项与双端构建和变更格式检查通过。
+- 本地浏览器计至真实数据可见。Products 的 Cocoa 测试商品直达三次 1060／1127／500 毫秒，侧栏 695 毫秒，冷开尚未稳定达标。Coupons 的 ONE10 已保存记录直达 600 毫秒、侧栏 708 毫秒。已发券刷新后从 Coupon history 验证 Used 且未再显示领取入口。第二次查询订单归因仍显示 ready=false。
+
+## 2026-12-03 · F09/F10 · Toki 正式绑定与数据库发布
+
+- 用户要求把 Key 之外可由 Hommio 完成的开发和数据库处理完。共享库只读确认五张 Toki 相关表及连接/同步函数未安装。官方 GraphQL SDL 在 `loyaltySettings` 中提供含价目录，取代仅检查 `rewards` 时的结论。按同店授权、原子绑定、消费者官方兑换入口验收。
+
+## 2026-12-03 · Community Discovery 线上迁移
+
+- 用户授权测试通过后将 Community 迁移应用到线上。17 项定向测试与全新 PostgreSQL 隔离回放通过，核对规则保存、回传时间、去重、可见范围和权限。
+- 线上应用并登记 `20261203075225_hommio_community_discovery`。设置、任务及采集接口就绪，普通数据库角色不能直接读取队列。MOSH QA 824 DTC 在 Brand Hub 保存测试规则及刷新回显后恢复原规则。Library、Consumer Preview、实卡社区接口均读回同三条已有帖子。原有 11 条线上帖子保持，线上任务表仍为空。

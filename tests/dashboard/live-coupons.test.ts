@@ -65,7 +65,10 @@ it("updates only the signed-in brand's DTC Shopify row without altering its poin
   update.mockReturnValue(query);
   eq.mockReturnValue(query);
   query.select.mockReturnValue(query);
-  mocks.database.mockReturnValue({from:vi.fn().mockReturnValue(query)});
+  const program={select:vi.fn(),eq:vi.fn(),maybeSingle:vi.fn().mockResolvedValue({data:null,error:null})};
+  program.select.mockReturnValue(program);
+  program.eq.mockReturnValue(program);
+  mocks.database.mockReturnValue({from:(table:string)=>table==="hommio_integration" ? program : query});
   await expect(request("POST","dtc",{action:"save",id:coupon.id,enabled:false,claimLimit:0,customer_id:999,points:1}))
     .resolves.toMatchObject({status:200,data:{enabled:false,claimLimit:0}});
   expect(update).toHaveBeenCalledWith({enabled:false,claim_limit:0});

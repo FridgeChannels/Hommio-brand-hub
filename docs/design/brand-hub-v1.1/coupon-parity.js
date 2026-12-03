@@ -20,6 +20,62 @@
   const hosted = new URL(document.baseURI).pathname === '/brand-ui-assets/';
   const providers = {shopify:'Shopify',toki:'Toki',amazon:'Amazon'};
   const formalUrl=(suffix='')=>'/api/admin/coupons'+suffix+'?view=live&channel='+channel();
+  const catalogDemoAvailable = hosted && ['localhost','127.0.0.1'].includes(location.hostname);
+  const catalogDemo = () => catalogDemoAvailable && channel()==='dtc' && H.ctx.query.get('mode')==='toki-test';
+  const demoUrl = route+'?channel=dtc&mode=toki-test';
+  let demoCatalog, demoRead, syncMessage = '', syncing = false;
+
+  async function requestDemo(action) {
+    const response = await fetch('/api/consumer/toki-coupon-test', {
+      cache:'no-store', ...(action ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})} : {}),
+    });
+    const data = await response.json();
+    if(!response.ok) throw Error(data.error || 'Could not open the sample directory.');
+    return data;
+  }
+  function catalogTable(catalog, demo) {
+    if(!catalog) return '<p role="status">Loading redemption options…</p>';
+    if(!catalog.entries.length) return '<p>'+(catalog.syncedAt?'No redemption options in this store.':'Sync the directory to see redemption options.')+'</p>';
+    const cell = value => '<td>'+h(value)+'</td>';
+    return '<div class="table-scroll"><table class="data-table" aria-label="Toki redemption directory"><thead><tr>'+
+      ['Coupon','Points','Audience','Availability'].map(column=>'<th scope="col">'+column+'</th>').join('')+
+      '</tr></thead><tbody>'+catalog.entries.map(row=>'<tr>'+
+        cell(row.title)+cell(row.points==null?'View in Toki':row.points+' pts')+
+        cell(row.segment?(demo?row.segment:'Segment '+row.segment):'All members')+
+        cell([...(row.channels??[]),...(row.markets??[]),row.startsAt?.slice(0,10),row.endsAt?.slice(0,10)].filter(Boolean).join(' · ')||'No channel or date restrictions')+
+        '</tr>').join('')+'</tbody></table></div>';
+  }
+  function tokiPage(demo) {
+    const catalog = demo ? demoCatalog : formalCatalog.tokiCatalog;
+    const actions = demo ? H.link('Back to Coupons',route+'?channel=dtc') : catalogDemoAvailable ? H.link('Test Toki coupons',demoUrl) : '';
+    const title = demo ? 'Toki coupon test' : 'Coupons';
+    return H.head({title,actions})+
+      (demo?'<p class="setup-reminder">Sample data for this browser. Sync the directory, then choose a member in the consumer wallet.</p>':'')+
+      '<section class="panel"><div class="panel-head"><h2>Toki redemption directory</h2></div><div class="panel-body stack">'+
+      '<div class="toolbar">'+
+        (demo || formalCatalog.canSync ? btn(demo?'Sync sample directory':'Sync from Toki','cp-toki-sync',{disabled:syncing},'primary') : '')+
+        (demo ? H.link('Open sample wallet','http://'+location.hostname+':5173/p/TOKI-REWARDS-QA/coupons')+
+          btn('Reset sample test','cp-toki-reset',{disabled:syncing}) : H.link('Toki settings','/brand/settings/integrations/toki?channel=dtc'))+
+      '</div>'+
+      '<p role="status">'+h(syncMessage || (catalog?.syncedAt ? 'Last synced '+new Date(catalog.syncedAt).toLocaleString() : ''))+'</p>'+
+      (!demo&&catalog?.walletPublished===false?'<p>Publish the Toki Wallet in your store to let members redeem.</p>':'')+
+      (catalog?.needsMigration?'<p>Install the catalog database migration before syncing.</p>':'')+
+      catalogTable(catalog,demo)+'</div></section>';
+  }
+  async function changeTokiCatalog(action) {
+    if(syncing) return;
+    const demo = catalogDemo(), current = formalCatalog;
+    syncing=true;syncMessage=action==='reset'?'Resetting sample data…':'Syncing redemption options…';H.render();
+    try {
+      const catalog = demo ? await requestDemo(action) : await formalRequest('/toki-sync',{});
+      if(demo) demoCatalog=catalog;
+      else if(current===formalCatalog) formalCatalog.tokiCatalog=catalog;
+      syncMessage=action==='reset'?'Sample data reset.':catalog.entries.length+' redemption options synced.';
+    }catch(error){syncMessage=error.message;}
+    finally{syncing=false;if(H.ctx.path===route&&catalogDemo()===demo)H.render();}
+  }
+  H.action('cp-toki-sync',()=>changeTokiCatalog('sync'));
+  H.action('cp-toki-reset',()=>changeTokiCatalog('reset'));
   async function formalRequest(suffix='', payload, query='') {
     const url=formalUrl(suffix)+query;
     const initial=!suffix&&!payload?window.takeInitialBrandRead?.(url):null;
@@ -76,9 +132,11 @@
     return '<span data-coupon-inventory="'+h(row.campaignId)+'">'+h(count??'—')+'</span>';
   }
   function formalPage(q) {
+    if(catalogDemo())return tokiPage(true);
+    if(formalCatalog?.source==='toki'&&channel()==='dtc')return tokiPage(false);
     const amazon=channel()==='amazon';
     const amazonResources=H.amazonResources;
-    const actions=amazon?(amazonResources?.couponActions()||''):importMenu();
+    const actions=amazon?(amazonResources?.couponActions()||''):importMenu()+(catalogDemoAvailable?H.link('Test Toki coupons',demoUrl):'');
     const title=amazon?'Amazon coupon inventory':'Coupon inventory';
     const search=formalCatalog&&!formalError?R.catalogSearch('rewards',title):'';
     const intro=H.head({title:'Coupons',desc:'Manage the coupons and store promotions available on this channel.',actions,search});
@@ -108,7 +166,8 @@
       rows.push({id:discount.id,title:discount.title,name:discount.title,externalId:discount.amazon_reference||discount.id,
         asins:discount.eligible_asins,mockFields:[],cells});
     }
-    const source='<div class="cp-source">Current source <strong>'+h(providers[src])+'</strong></div>';
+    const source='<div class="cp-source">Current source <strong>'+h(providers[src])+'</strong></div>'+
+      (src==='toki'?'<p>Open Loyalty in Toki to view all redemption options and their points prices. Full catalog sync is unavailable.</p>':'');
     return intro+R.backToAnalytics('rewards')+(amazon?amazonResources?.status(route)||'':'')+R.table('rewards',title,cols,rows,row=>row.cells,
       row=>[row.title,row.externalId,...row.asins].join(' '),source);
   }
@@ -150,6 +209,13 @@
     const isCouponPage=path===route;
     const navigation=isCouponPage&&!enteredCouponPage;
     enteredCouponPage=isCouponPage;
+    if(isCouponPage&&catalogDemo()){
+      if(!demoCatalog&&!demoRead){
+        demoRead=requestDemo().then(data=>{demoCatalog=data;},error=>{syncMessage=error.message;demoCatalog={entries:[]};})
+          .finally(()=>{demoRead=null;if(H.ctx.path===route&&catalogDemo())H.render();});
+      }
+      return;
+    }
     if(isCouponPage&&!formalError&&!formalRead&&(navigation||!formalCatalog))void refreshFormalCatalog();
     if(path===importRoot+'/shopify'&&element('cp-formal-import')&&!formalImport)void loadFormalImport();
     if(!path.startsWith(importRoot+'/'))formalImport=null;
@@ -169,7 +235,7 @@
     const header=H.head({title:'Import from '+(provider||'Shopify'),actions:H.link('Cancel',route)});
     if(channel()!=='dtc')return header+'<p>Open coupon inventory for Amazon imports.</p>'+H.link('Coupon inventory',route);
     if(suffix==='excel')return header+'<section class="panel"><div class="panel-body"><p>A workbook does not identify which Shopify discount can redeem its codes.</p>'+H.link('Open coupon inventory',route)+'</div></section>';
-    if(suffix==='toki')return header+'<section class="panel"><div class="panel-body"><p>Read saved Toki coupons in the inventory. A live import needs an authorized Toki coupon source.</p>'+
+    if(suffix==='toki')return header+'<section class="panel"><div class="panel-body"><p>Use Sync from Toki to refresh the store’s rewards and points prices.</p>'+
       H.link('Open Toki integration','/brand/settings/integrations/toki')+'</div></section>';
     const state=formalImport;
     return header+'<section class="panel" id="cp-formal-import"><div class="panel-body">'+

@@ -1,4 +1,4 @@
-import { resolveSecret } from "../clients/secrets.client.js";
+import { resolveShopifyAdminToken } from "../shopify/admin-token.js";
 import { createDiscountCodeNode } from "../shopify/discount.api.js";
 import { getConnectedShopifyConfig } from "../lib/shopify-connected-config.js";
 import * as campaignRepo from "../repositories/coupon-campaign.repo.js";
@@ -23,7 +23,7 @@ export async function createCouponCampaign(
     throw new Error(`Shopify not configured for customer: ${input.customerId}`);
   }
 
-  const accessToken = await resolveSecret(config.access_token_ref);
+  const accessToken = await resolveShopifyAdminToken(config);
   const seedCode = generateCouponCode(input.campaignKey);
   const startsAt = input.startsAt ?? new Date().toISOString();
 

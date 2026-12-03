@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from "node:crypto";
+import { tokiCardAction } from "./card-loyalty.js";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
 import { getShopifyConfigByCustomerId } from "../repositories/customer-shopify-config.repo.js";
@@ -243,6 +244,7 @@ export async function cardOAuthCallback(
         .eq("customer_id", card.customer_id);
       if (revokeError) throw revokeError;
     }
+    if(card.toki) await tokiCardAction(req,card,"connect_shopify",{id:randomUUID()},hash(raw)).catch(()=>undefined);
     cookie(res, sessionName(card.sn), raw, ttl, "/api/consumer");
     redirect(res, returnTo + "?connect=success");
   } catch {

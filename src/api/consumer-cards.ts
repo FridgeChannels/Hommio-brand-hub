@@ -15,11 +15,21 @@ import { claimCardCoupon } from "./card-coupon-claim.js";
 import { cardOutbound, cardMediaUrl, publicUrl } from "./card-outbound.js";
 import { recipeLibrary } from "../repositories/hommio-recipes.repo.js";
 import { serveRecipePreview } from "./recipe-preview.js";
+import { cardSessionHash, currentTokiMember, sendTokiEarning, tokiCardAction, tokiWallet } from "./card-loyalty.js";
 import { cardRecords } from "../repositories/card-records.repo.js";
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 async function home(sn: string, includeStorefront = false) {
   const { data, error } = await getSupabase().rpc(includeStorefront ? "hommio_storefront_home" : "hommio_home", { p_sn: sn });
+  if (error) throw error;
+  return data;
+}
+async function memberHome(req:IncomingMessage,card:CardContext) {
+  if (!card.toki || !card.tier_targeted) return home(card.sn,true);
+  const identity = await currentTokiMember(req,card).catch(()=>null);
+  const {data,error} = await getSupabase().rpc("hommio_toki_storefront_home", {
+    p_sn:card.sn,p_hash:cardSessionHash(req,card.sn),p_tier:identity?.state==="member" ? identity.member.tier : null,
+  });
   if (error) throw error;
   return data;
 }
@@ -55,7 +65,7 @@ export async function handleConsumerCards(
 ): Promise<boolean> {
   const callback = url.pathname === "/api/consumer/shopify/callback";
   const match =
-    /^\/api\/consumer\/cards\/([a-zA-Z0-9-]{4,80})(?:\/(shopping|connect|disconnect|me|records|community|quikr|events|coupons\/([0-9a-fA-F-]{36})\/claim|earn-surveys(?:\/([0-9a-fA-F-]{36}))?))?$/.exec(
+    /^\/api\/consumer\/cards\/([a-zA-Z0-9-]{4,80})(?:\/(shopping|connect|disconnect|me|records|community|quikr|events|recipe-read|coupons\/([0-9a-fA-F-]{36})\/claim|earn-surveys(?:\/([0-9a-fA-F-]{36}))?))?$/.exec(
       url.pathname,
     );
   if (!callback && !match) return false;
@@ -80,7 +90,7 @@ export async function handleConsumerCards(
       action = match![2] ?? "home";
     if (await serveRecipePreview(req, res, sn, action)) return true;
     const method =
-      match![3] || match![4] || action === "disconnect" || action === "events"
+      match![3] || match![4] || action === "disconnect" || action === "events" || action === "recipe-read"
         ? "POST"
         : "GET";
     if (
@@ -94,7 +104,15 @@ export async function handleConsumerCards(
       const page = await getSupabase().rpc("hommio_card_earn_page", {p_sn: sn});
       if (!page.error) {
         if (page.data === null) errorJson(res, 404, "Earning tasks are unavailable on this card.");
-        else json(res, 200, page.data);
+        else if (page.data.toki) {
+          const hash = cardSessionHash(req,sn);
+          const identity = hash && page.data.tierTargeted ? await currentTokiMember(req,{sn,customer_id:page.data.customer}).catch(()=>null) : null;
+          const {data,error} = await getSupabase().rpc("hommio_toki_earn_surveys",{
+            p_sn:sn,p_id:null,p_hash:hash,p_tier:identity?.state==="member" ? identity.member.tier : null,
+          });
+          if (error) throw error;
+          json(res,200,{surveys:data});
+        } else json(res, 200, page.data);
         return true;
       }
       if (page.error.code !== "PGRST202" && page.error.code !== "42883") throw page.error;
@@ -136,7 +154,7 @@ export async function handleConsumerCards(
     }
     if (voiceRequest) { await serveQuikrVoice(req, res, card.customer_id, sn); return true; }
     if (action === "home") {
-      const [model, resolveOutbound] = await Promise.all([home(sn, true), cardOutbound(card)]);
+      const [model, resolveOutbound] = await Promise.all([memberHome(req,card), cardOutbound(card)]);
       if (!model) {
         errorJson(res, 404, "This card has not been registered.");
         return true;
@@ -213,9 +231,24 @@ export async function handleConsumerCards(
         errorJson(res, 400, "The survey submission is invalid.");
         return true;
       }
-      const {data, error} = await db.rpc("hommio_submit_earn_survey", {
-        p_sn: sn, p_id: surveyId, p_operation: value.operationId, p_answers: value.answers,
-      });
+      const args = {p_sn:sn,p_id:surveyId,p_operation:value.operationId,p_answers:value.answers};
+      const identity = card.toki ? await currentTokiMember(req,card).catch(()=>null) : null;
+      const {data,error} = card.toki ? await db.rpc("hommio_submit_toki_survey", {
+        ...args,p_hash:cardSessionHash(req,sn),p_shopper:identity?.state==="member" ? identity.shopper : null,
+        p_tier:identity?.state==="member" ? identity.member.tier : null,
+      }) : await db.rpc("hommio_submit_earn_survey",args);
+      if (!error && data?.state==="membership_required") {
+        if (!identity) errorJson(res,503,"Membership is temporarily unavailable. Your answers have not been submitted.");
+        else if (identity.state==="unmatched") errorJson(res,409,"No rewards membership was found for this Shopify account.");
+        else errorJson(res,401,"Sign in with your store membership to take this rewarded survey.");
+        return true;
+      }
+      if (!error && card.toki && data?.state==="completed") {
+        const reward = data.requested>0 && identity?.state==="member"
+          ? await sendTokiEarning(identity,"complete_survey",data.requested,value.operationId) : undefined;
+        json(res,200,{state:"completed",points:reward==="credited" ? data.requested : 0,reward});
+        return true;
+      }
       if (error) throw error;
       if (data?.state === "invalid") errorJson(res, 400, "Check your answers and try again.");
       else if (data?.state !== "completed") errorJson(res, 409, "This survey is no longer available for this card.");
@@ -225,8 +258,29 @@ export async function handleConsumerCards(
     if (action === "me" || action === "connect" || action === "disconnect")
       await cardAccount(req, res, card, action);
     else if (action === "records") {
-      const [records, resolveOutbound] = await Promise.all([cardRecords(card), cardOutbound(card)]);
-      json(res, 200, { ...records, outboundPolicy: 1, shopUrl: resolveOutbound(records.shopUrl) });
+      const [records,resolveOutbound,personal] = await Promise.all([
+        cardRecords(card),cardOutbound(card),card.toki ? tokiWallet(req,card) : undefined,
+      ]);
+      const { toki, ...wallet } = records as typeof records & { toki?: boolean };
+      const loyalty = personal ?? (toki ? await tokiWallet(req,card) : undefined);
+      const coupons = wallet.coupons.map(coupon => "shopUrl" in coupon
+        ? { ...coupon, shopUrl: resolveOutbound(coupon.shopUrl) }
+        : coupon);
+      json(res, 200, { ...wallet, coupons, loyalty, outboundPolicy: 1, shopUrl: resolveOutbound(records.shopUrl) });
+    }
+    else if (action === "recipe-read") {
+      const value = await body(req);
+      if (card.channel !== "dtc" || typeof value.recipeId !== "string" || !uuid.test(value.recipeId) ||
+          !(value.attempt === undefined || (typeof value.attempt === "string" && uuid.test(value.attempt)))) {
+        errorJson(res, 400, "Choose a published recipe and a valid reading attempt.");
+        return true;
+      }
+      if(card.toki){json(res,200,(await tokiCardAction(req,card,action,value)) ?? {completed:false}); return true;}
+      const { data, error } = await getSupabase().rpc("hommio_record_recipe_read", {
+        p_sn: card.sn, p_recipe: value.recipeId, p_attempt: value.attempt ?? null,
+      });
+      if (error && error.code !== "PGRST202") throw error;
+      json(res, 200, data ?? { completed: false });
     }
     else if (action === "events") {
       const v = await body(req);
@@ -235,6 +289,7 @@ export async function handleConsumerCards(
         ![
           "open_card",
           "recommendation_click",
+          "purchase_cta_click",
           "community_product_click",
           "outbound_jump",
           "quikr_open",
@@ -242,6 +297,25 @@ export async function handleConsumerCards(
       ) {
         errorJson(res, 400, "Invalid activity.");
         return true;
+      }
+      if (v.name === "purchase_cta_click" && (card.channel !== "dtc" ||
+          typeof v.properties?.product_id !== "string" || !uuid.test(v.properties.product_id))) {
+        errorJson(res, 400, "Choose a valid DTC product for the purchase action.");
+        return true;
+      }
+      if(card.toki && ["open_card","recommendation_click","purchase_cta_click"].includes(v.name)){
+        json(res,200,await tokiCardAction(req,card,action,{id:v.id,name:v.name,product_id:v.properties?.product_id})); return true;
+      }
+      const db = getSupabase();
+      if (v.name === "open_card") {
+        const { error } = await db.rpc("hommio_record_card_open", {
+          p_customer: card.customer_id, p_sn: card.sn, p_event: v.id,
+        });
+        if (!error) {
+          json(res, 200, { recorded: true });
+          return true;
+        }
+        if (error.code !== "PGRST202" && error.code !== "42883") throw error;
       }
       const properties: Record<string, string> = { source: "registered_card" };
       for (const key of [
@@ -255,7 +329,7 @@ export async function handleConsumerCards(
         const val = v.properties?.[key];
         if (typeof val === "string" && val.length <= 500) properties[key] = val;
       }
-      const { error } = await getSupabase()
+      const { error } = await db
         .from("hommio_event")
         .upsert(
           {
@@ -290,7 +364,9 @@ export async function handleConsumerCards(
           errorJson(res, 400, "Invalid shopping item.");
           return true;
         }
-        const { error } = await getSupabase().rpc("hommio_edit_list", {
+        const { error } = card.toki && mode==="add"
+          ? await tokiCardAction(req,card,action,v).then(()=>({error:null}),error=>({error}))
+          : await getSupabase().rpc("hommio_edit_list", {
           p_customer: card.customer_id,
           p_sn: sn,
           p_operation: v.operationId,

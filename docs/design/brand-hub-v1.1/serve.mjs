@@ -7,6 +7,7 @@ const preview = Boolean(process.argv[1] && pathToFileURL(process.argv[1]).href =
 const port = Number(process.argv[2] || process.env.PORT || 4180);
 process.env.PORT = String(port);
 const { handleRequest } = await import('../../../src/index.ts');
+const { handleTokiCouponTest } = await import('../../../src/api/toki-coupon-test.ts');
 const { brandWorkspaceDestination } = await import('../../../src/api/brand-workspace-routes.ts');
 const { serveProteinSeries } = await import('./protein-series.mjs');
 const { handleAdminProductsApi } = await import('../../../src/api/admin-products.ts');
@@ -66,6 +67,7 @@ const server = http.createServer(async (request,response) => {
     return;
   }
   if (!preview) {
+    if (await handleTokiCouponTest(request,response,pathname,port)) return;
     await handleRequest(request,response);
     return;
   }

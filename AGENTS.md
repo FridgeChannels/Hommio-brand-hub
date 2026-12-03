@@ -2,7 +2,7 @@
 
 ## 工作目录
 
-只在 `/Users/ln/Documents/HommioBrandHub` 主目录修改和运行本项目。未经用户新的明确要求，不创建额外 worktree、clone 或项目工作目录。当前本地只使用4180，一个进程同时提供当前页面和完整后端；4178、8082停用。在主目录用 `npm run dev` 启动，不另起后端端口。
+只在当前机器上本项目的主仓库内修改和运行。本机路径为 `~/Documents/Hommio/Hommio-brand-hub`，其他开发者使用各自的主仓库路径。未经用户新的明确要求，不创建额外 worktree、clone 或项目工作目录。当前本地只使用4180，一个进程同时提供当前页面和完整后端；4178、8082停用。在主目录用 `npm run dev` 启动，不另起后端端口。
 
 两个仓库一起开时，先读 `docs/session-handoff.md`。品牌后台在本仓库，消费者端在 `HommioUserExperience`。对接以 `docs/consumer-integration.md` 为准。
 

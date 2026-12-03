@@ -25,7 +25,7 @@ interface CommunityRow {
 export async function serveCardCommunity(
   req: IncomingMessage,
   res: ServerResponse,
-  card: Pick<CardContext, "sn" | "customer_id">,
+  card: Pick<CardContext, "sn" | "customer_id"> & Partial<Pick<CardContext, "channel">>,
   payload: unknown,
 ) {
   const db = getSupabase();

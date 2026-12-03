@@ -21,7 +21,7 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
   const eventNames = ["open_card", "claim_coupon", "outbound_jump"];
   if (!overview) {
     eventNames.push("recommendation_click", "product_impression", "community_product_click", "quikr_search", "complete_survey");
-    if (channel === "dtc") eventNames.push("add_shopping_item");
+    if (channel === "dtc") eventNames.push("add_shopping_item", "purchase_cta_click", "complete_recipe", "connect_shopify", "first_nfc_tap", "monthly_nfc_goal");
   }
   const [events, reports] = await Promise.all([
     allRows((start, end) => db.from("hommio_event").select("sn, name, occurred_at, properties")
@@ -50,7 +50,7 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
     // Each of these server-side events is saved in the same transaction as its award.
     points: channel === "dtc" ? realEvents.flatMap(event => {
       const points = event.properties.points_awarded;
-      if (!event.sn || !["add_shopping_item", "complete_survey", "open_card", "recommendation_click", "claim_coupon"].includes(event.name) ||
+      if (!event.sn || !["add_shopping_item", "complete_survey", "open_card", "recommendation_click", "claim_coupon", "purchase_cta_click", "complete_recipe", "connect_shopify", "first_nfc_tap", "monthly_nfc_goal"].includes(event.name) ||
           typeof points !== "number" || !Number.isSafeInteger(points) || points <= 0) return [];
       return [{ points, actionKey: event.name === "recommendation_click" ? "click_recommended_product" : event.name,
         createdAt: event.occurredAt }];

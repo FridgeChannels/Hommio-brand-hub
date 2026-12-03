@@ -238,7 +238,7 @@ Amazon 不调用这个接口。
 正式卡先由 `hommio_card_context` 解析 SN 的真实品牌和订单渠道。首页、购物清单、社区、券包及 Quikr 的外部目的地由同一个服务端 resolver 处理。首页及券包返回 `outboundPolicy: 1`。客户端只在存在该标记的正式卡上启用商业外链。缺少有效追踪配置、目的地未验证或未知品牌时返回空链接或卡片 404。无正式品牌身份的预览及旧 FC 券包会保留券码，购买链接停用。Shopify Customer Account OAuth 使用既有认证协议与回调。
 
 - Shopify/DTC：目标必须是该品牌已验证的公开店铺 origin 或有效连接的 Shopify 店铺。使用 `hommio_tracking(customer_id, 'dtc').tag`，需要非空 `utm_source`。旧自动样例 `utm_source=hommio` 视为未配置。清除目标上全部旧 UTM（含大小写变体），再附加品牌配置中的 UTM。保留原始折扣、商品路径、变体、同源返回路径和 fragment。
-- Amazon：在 `hommio_tracking(customer_id, 'amazon').tag` 保存 Amazon Ads 导出的完整静态直达归因 URL。必须含 Amazon Attribution 的 `maas`，市场必须一致。仅复制归因参数 `maas`、`ref_`、`aa_*` 和 Amazon Ads 生成的 `tag=maas`。旧 `tag=hommio-20` 以及纯联盟 `tag` 无效。保留目标的 ASIN、卖家、选项和 fragment，不接受短链。带未替换宏的 Amazon Ads URL 需改用静态链接。
+- Amazon：在 `hommio_tracking(customer_id, 'amazon').tag` 保存 Amazon Ads 导出的完整静态直达归因 URL。必须含 Amazon Attribution 的 `maas`，市场必须一致。仅复制归因参数 `maas`、`ref_`、`aa_*` 和 Amazon Ads 生成的 `tag=maas`。旧 `tag=hommio-20` 以及纯联盟 `tag` 无效。保留目标的 ASIN、卖家、选项和 fragment，不接受短链。带未替换宏的 Amazon Ads URL 需改用静态链接。Amazon 卡上经 SP-API 同步且在最近成功同步中对该卖家可购买的商品，是可验证的直达链接；缺少同站点归因时仍可跳转。保留 `smid`，停用卖家账号或下架后停用链接。Amazon 根据买家的地区、配送地址和当时供应决定实际的 Featured Offer。
 - 社区 Instagram/X 原帖使用对应平台的直接帖子链接，并去掉跟踪参数。店内评价和 Amazon 评价用同一个购买归因规则。第三方活动页、第三方 Quikr 服务域以及未知跳转域默认停用，直到有经过验证的发布合同。For You 仅为本品牌已验证店铺的标准 DTC 商品恢复 Shopify 商品组件。Buy now 用当前 Shopify 规格 ID 打开该店铺的 checkout cart permalink，并沿用经过服务端解析的 UTM 和折扣码。带指定 variant、fragment 或其他业务参数的链接照原地址打开，活动页、Amazon 和未配置组件的店铺也按原出站规则处理。
 - `GET /shopping` 及清单写入成功的响应包含 `recommendations`。只推荐本卡当前已命中、以未购买食材为条件并发布了商品 Banner 的活动商品。匹配沿用 Campaign 的 exact `shopping_ingredient`。现有菜谱搭配行只存名称，因此预览菜谱商品不会通过名字推断成正式品牌商品。发布新版 API 前应用 `20261202210000_hommio_shopping_recommendations.sql`。
 
@@ -280,3 +280,46 @@ Recipes V1.0 的正式 `/shopping` 响应保留旧的 `body`、`ingredients[].am
 已登记的 DTC 卡通过 `/api/consumer/cards/:sn/community` 读取 Discovery 入库后的社交内容，按当前 SN 的品牌及渠道选择可见帖。无关联商品时仍显示原文和收藏入口，消费者隐藏商品栏。Amazon 仍只展示对应渠道的本品牌真实高星评价。品牌设置、任务和内容回传见 [采集方交接](community-discovery-worker.md)。
 
 浏览器识别服务不可达时可按品牌开启录音转写。GET /api/consumer/cards/:sn/quikr?view=voice 返回 enabled；已登记品牌须在 QUIKR_VOICE_BRANDS 中启用且服务端可用 GROQ_API_KEY。消费者先结束录音，再明确选择发送至 Groq。POST 同一地址仅接收带 X-Quikr-Recording: 1 的同源请求，支持 WebM、MP4、Ogg。返回的文字仍须用户确认发送。每段最长 20 秒，服务端限大小 1 MiB，设每卡及全局频率与并发上限。录音不入库。基础菜单无需等待语音服务。
+
+### Points · 七条用户动作与数据来源
+
+- Survey 以已发布问卷的实际提交为准，每卷独立设置奖励。
+- Buy now 使用 Shopify 商品面板选中可售规格后的真实结账按钮。普通浏览、推荐点击和外链打开有各自事件。菜谱详情需要前台连续停留 5 秒，返回时重新计时。Shopify 绑定按已验证并写入当前手机和磁贴会话的实际 OAuth 成功判定。积分按本品牌 DTC 卡回写。
+- 按 2026-12-03 补充确认，登记 DTC 磁贴实际打开页面计为一次 Tap，按 `open_card` 的事件 ID 去重。First NFC Tap 每卡首次有记录的打开结算一次。每月 Tap 4 次按 UTC 自然月累计同卡打开，第四次达到目标，每月最多发一次。规则生效后处理新的打开，本月已有的真实进度仍计入。
+- Subscription 需要由店铺授权的数据源提供顾客 ID、唯一订阅合同 ID、首单 ID 和成立状态。推荐用可核验的初次付费订阅合同与原始订单匹配，通过同一 Shopify 店铺的顾客 ID 对应已授权用户。续费、普通订单、只打开链接和无法核验的事件不发分。已有订阅需要来源的历史数据用于确认是否是首次。多张卡绑定同一顾客时，需要订单携带磁贴归因或产品明确唯一收分卡。现有会话仍按手机和卡隔离，对顾客的订阅事实关联仍待授权来源与归因规则。
+
+### Toki DTC 会员流程（2026-12-03）
+
+积分来源由服务端按品牌确定。消费者从 `GET /api/consumer/cards/:sn/records` 读取个人钱包时，新增 `loyalty.provider=toki`。`state=member` 附供应商原始精度的十进制余额字符串与可空等级；`guest` 可跳转既有 Shopify 登录；`unmatched` 指本店顾客未匹配到 Toki 会员；`unavailable` 指供应商或凭证暂不可用。原 Hommio 返回格式继续使用 `points`、`offers` 和卡片持券记录。个人钱包打开、重新进入、从后台恢复、动作成功后重新读取；不在设备上预加分。退出登录清除本页个人显示。
+
+在 Toki 品牌上，同卡每个已登录顾客独立使用购物清单、开卡、首次/月度访问、推荐点击、购买按钮、阅读菜谱、连接 Shopify 和单独的积分问卷。动作通过数据库核验和去重后，服务端携带品牌分值和操作标识提交一次。问卷接口为 `GET /earn-surveys` 与 `POST /earn-surveys/:id`，均位于该卡 API 下；有奖任务对游客标注 `requiresLogin`，游客提交会被拒绝。`reward=unconfirmed` 表示问卷已保存且供应商尚未确认积分，页面只提示状态。未返回会员身份时不发送积分类请求。
+
+Campaign 和 Survey 的等级条件只使用本次顾客的 Toki 等级。品牌可选等级来自本店已观察过的会员；首次开通且尚未读到等级时选择器为空。店铺运营在 Toki 配置兑换成本、分群、可用渠道、次数和有效期。商家 REST 目前没有可核验的全量兑换规则读取；最新版实现按同店身份提供官方钱包入口，前端有已验证的 SDK 会话时在页内兑换。
+
+商家 REST 使用 Bearer Key。`GET /external/users?shopifyCustomerId=…` 核对本店顾客和余额。`POST /external/users/{userId}/transactions` 接收品牌配置的正向分值，使用 `ADDED/manual` 交易，描述中携带动作及操作 ID。`POST /external/coupons` 接收已知券码以及可选的顾客标识。`POST /external/users/{userId}/redeem` 按金额兑换。[Toki 商家 OpenAPI](https://api.buildwithtoki.com/public/schema)
+
+#### Toki 券目录与兑换调研（2026-12-03）
+
+品牌在 Toki 的 Loyalty → Redemption rules settings 创建积分兑换规则，设置奖品、积分价、分群、适用门店及市场、限次和生效日期。会员兑换时由 Toki 扣分和生成对应券码，Shopify Checkout 按折扣条件核销。对于已经在 Shopify 创建的营销券，Toki 的 Save Customer Discount 工作流可将已有券码保存到会员账户。[兑换规则](https://www.buildwithtoki.com/docs/merchants/rewards-program/redemption-options) · [保存现有 Shopify 券码](https://www.buildwithtoki.com/docs/merchants/workflows/workflow-actions#save-customer-discount)
+
+| 场景 | 已核对的接口与验收 |
+| --- | --- |
+| Brand Hub 读取品牌兑换目录 | Manage GraphQL 的 `rewards(activityId: null, tierId: null, first: ..., after: ...)` 分页读取兑换规则，返回规则 ID、类型、配置、分群、渠道、限次与排期。下载的官方 SDL 中 `TokiReward.configuration` 类型为 `TokiRewardConfiguration`，没有 `amountToSpend`。该字段存在于创建、更新兑换项返回的 `TokiRedemptionOption`，该类型目前只由写操作返回。后续复核发现官方 `loyaltySettings` 查询直接包含兑换价，当前实现使用该查询。 |
+| 消费者查看可兑换项 | Toki Wallet SDK 的 `getRedemptionOptions()` 按当前店铺和顾客会话返回适用的规则及 `amountToSpend`，已考虑分群、市场、档期和次数。结合 `getBalance()` 显示是否够分，只有与当前 Hommio Shopify 会话对应的 Toki 会员可以领取。 |
+| 消费者兑换与查看已领券 | 在 Toki Wallet 会话中用 `redeemByRule({ruleId})` 兑换指定规则，免费礼品可能需传 Shopify 变体。由 Toki 复核资格、扣分并返回券码或对应结果，成功后重读余额。用 `getUnusedDiscounts()` 读取该顾客已持有的未用券码。 |
+
+[Manage API 兑换规则](https://www.buildwithtoki.com/docs/manage-api/activities#rewards) · [GraphQL SDL](https://www.buildwithtoki.com/docs/manage-api/schema.graphql) · [Wallet SDK](https://www.buildwithtoki.com/docs/wallet-sdk/points)
+
+认证待实店验收。Manage API 指南将商家 Key 作为 Bearer 凭据，公开 OpenAPI 给同一 `POST /external/graphql` 标注 OAuth 授权码流程，并说明查询需 `api:read`、写入需 `api:write`，另按应用和商家角色判断权限。实测不带凭据时 GraphQL 返回 401，OAuth 授权入口缺参数时返回 400。绑定时用真实店铺 Key 测试同店只读 `loyaltySettings`。若该店须走 OAuth，Hommio 需要 Toki 提供或开通 OAuth 客户端并登记回调，随后品牌管理员授权该店铺的 `api:read`。公开文档未给出第三方客户端的自助登记步骤。[Manage API 认证](https://www.buildwithtoki.com/docs/manage-api#authentication) · [公开 OpenAPI](https://api.buildwithtoki.com/public/schema)
+
+消费者兑换的可验证入口是品牌店铺发布的 Toki Wallet。建议在 Wallet 的 Spend Screen 发布 Spending By Redemption Rules 模块。若要在独立 Hommio 消费者域名内呈现同样的列表和购买体验，须用 Toki 支持的 Headless Wallet 嵌入验证同一 Shopify 顾客会话和店铺市场。现有 Hommio 登录流程尚未验证能建立 Toki Wallet 会话。[Wallet SDK 会话](https://www.buildwithtoki.com/docs/wallet-sdk#customers-and-guests) · [Headless 安装](https://www.buildwithtoki.com/docs/merchants/design/installing-modules#headless-or-non-shopify-sites-html-snippet)
+
+### Toki 券目录和样例联测
+
+商家在 Brand Hub 的 Toki 设置保存 Key 时，服务端并行核验 REST 权限、Manage GraphQL 的 Shopify 当前店铺和完整目录。后续在 Coupons 点 **Sync from Toki** 刷新目录。官方 `loyaltySettings.loyaltySettings.redemptionOptionsSettings.options` 返回规则及 `amountToSpend`，Brand Hub 显示该积分价。同店 Key、连接和目录一起保存。鉴权失败或目录不完整时将返回具体提示。若该账号要求 OAuth，需 Toki 提供注册方式及 `api:read`。
+
+已登录消费者可打开店铺已发布的 Toki Wallet，在该钱包看到可兑券、扣分发码。Hommio 页面上如已加载官方 Headless Wallet SDK，调用 `getCustomer()` 验证该会话与本次 Shopify 登录和 Toki ID 对应，再显示个人兑换项并按 `redeemByRule` 交给官方服务结算。测试需涵盖真实店铺的 Shopify 顾客登录、钱包设计发布与 Shopify Checkout 实际核销。
+
+本机操作入口为 [Brand Hub Toki coupon test](http://127.0.0.1:4180/brand/resources/rewards?channel=dtc&mode=toki-test)。点击 **Sync sample directory** 和 **Open sample wallet**。Sam 有 60 分，只能看到 100 分的 **Free shipping**，余额不足。Alex 有 150 分，还能看到 120 分的 **VIP $15 off**，选择 **Redeem → Confirm redemption** 后余额为 30，券码为 `SAMPLE-VIP15-ALEX`。换成 Sam 或 Guest 验证个人数据。回后台点 **Reset sample test** 可重新开始。两页使用同一浏览器且保持相同主机名。
+
+DTC 的 `/records` 现在可为已发 Shopify 券返回独立的 `coupons[].shopUrl`。存在该字段时消费者使用它，`null` 表示当前不能生成带归因的同店链接。没有该字段的券沿用品牌钱包的 `shopUrl`。

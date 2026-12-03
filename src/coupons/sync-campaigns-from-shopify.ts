@@ -1,4 +1,4 @@
-import { resolveSecret } from "../clients/secrets.client.js";
+import { resolveShopifyAdminToken } from "../shopify/admin-token.js";
 import {
   inferDistributionModeFromShopifyUsageLimit,
   type FcCouponCampaign,
@@ -139,7 +139,7 @@ export async function syncCampaignsFromShopify(
     throw new Error("Shopify is not configured or authorization is incomplete");
   }
 
-  const accessToken = await resolveSecret(config.access_token_ref);
+  const accessToken = await resolveShopifyAdminToken(config);
   const { snapshots: shopifyByNodeId, skipped } = await fetchAllShopifyCodeDiscountSnapshots(
     config.shop_domain,
     accessToken,
@@ -209,7 +209,7 @@ async function readAuthorizedStore(customerId: number) {
   const config = await getShopifyConfigByCustomerId(customerId);
   if (config?.status !== "active" || !config.access_token_ref) throw new Error("Connect the store before reading its discounts.");
   try {
-    return {domain:config.shop_domain, token:await resolveSecret(config.access_token_ref)};
+    return {domain:config.shop_domain, token:await resolveShopifyAdminToken(config)};
   } catch {
     throw new Error("Shopify authorization is incomplete. Reconnect the store to load discounts.");
   }

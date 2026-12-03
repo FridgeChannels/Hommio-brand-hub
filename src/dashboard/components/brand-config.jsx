@@ -207,7 +207,7 @@ function apiToLocal(data) {
     oauthAppConfigured: false,
     accessTokenRef: `SHOPIFY_TOKEN_REF_${data.customerId}`,
     apiVersion: "2025-04",
-    scopes: ["write_discounts", "read_discounts", "read_orders", "read_customers"],
+    scopes: ["read_products", "write_discounts", "read_discounts", "read_orders", "read_customers"],
     status: "active",
     hasAccessToken: false,
     hasShopifyCustomerAccountClientSecret: false,

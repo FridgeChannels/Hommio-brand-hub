@@ -23,24 +23,3 @@ export async function getShopifyConfig(customerId = DEFAULT_CUSTOMER_ID) {
 
   return data;
 }
-
-export async function resolveSecretRef(ref) {
-  if (!ref?.trim()) {
-    throw new Error('Shopify 凭证引用为空');
-  }
-
-  const supabase = getSupabase();
-  const { data, error } = await supabase.rpc('fc_vault_resolve_secret', {
-    ref_name: ref.trim(),
-  });
-
-  if (error) {
-    throw new Error(`读取 Shopify 凭证失败: ${error.message}`);
-  }
-
-  if (!data) {
-    throw new Error(`Supabase Vault 中未找到凭证: ${ref}`);
-  }
-
-  return data;
-}

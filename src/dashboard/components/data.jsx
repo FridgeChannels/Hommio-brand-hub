@@ -388,7 +388,7 @@ const BRAND_CONFIG_DEFAULTS = {
     accessTokenRef: "SHOPIFY_TOKEN_REF_glowhaus",
     webhookSecretRef: "SHOPIFY_WEBHOOK_SECRET_REF_glowhaus",
     apiVersion: "2025-04",
-    scopes: ["write_discounts", "read_discounts", "read_orders", "read_customers"],
+    scopes: ["read_products", "write_discounts", "read_discounts", "read_orders", "read_customers"],
     status: "active",
     installedAt: "2026-06-01T08:00:00Z",
   },

@@ -64,6 +64,7 @@ export function outboundResolver(config: {
   shopOrigins?: (string | undefined | null)[];
   dtcTag?: string | null;
   amazonTag?: string | null;
+  amazonOffers?: ReadonlyMap<string, boolean>;
 }) {
   const origins = new Set(config.shopOrigins?.map((entry) => https(entry)?.origin).filter(Boolean));
   const utm = dtcAttribution(config.dtcTag);
@@ -87,11 +88,12 @@ export function outboundResolver(config: {
       if (resolved.origin !== url.origin) return null;
     }
     const destinationMarket = amazonMarket(url);
-    const params = destinationMarket ? amazon?.attribution : utm;
-    if (!params) return null;
+    const syncedOffer = destinationMarket ? config.amazonOffers?.get(url.href) : undefined;
+    if (syncedOffer === false) return null;
+    const params = destinationMarket && amazon?.market === destinationMarket ? amazon?.attribution : destinationMarket ? null : utm;
+    if (!params && !syncedOffer) return null;
     if (destinationMarket) {
-      if (amazon?.market !== destinationMarket ||
-          !/^\/(?:[^/]+\/)?(?:dp|gp\/product|stores|gp\/customer-reviews|product-reviews)\//i.test(url.pathname))
+      if (!/^\/(?:[^/]+\/)?(?:dp|gp\/product|stores|gp\/customer-reviews|product-reviews)\//i.test(url.pathname))
         return null;
     } else if (!origins.has(url.origin)) {
       return null;
@@ -100,25 +102,28 @@ export function outboundResolver(config: {
       if (utmKey.test(key) || (destinationMarket && (amazonKey.test(key) || key.toLowerCase() === "tag")))
         url.searchParams.delete(key);
     }
-    for (const [key, val] of params) url.searchParams.set(key, val);
+    if (params) for (const [key, val] of params) url.searchParams.set(key, val);
     return url.href;
   };
 }
 
-export async function cardOutbound(card: Pick<CardContext, "customer_id">) {
+export async function cardOutbound(card: Pick<CardContext, "customer_id"> & Partial<Pick<CardContext, "channel">>) {
   const db = getSupabase();
-  const [tags, storefront, shop] = await Promise.all([
+  const [tags, storefront, shop, offers] = await Promise.all([
     db.from("hommio_tracking").select("channel,tag").eq("customer_id", card.customer_id),
     db.from("hommio_channel_content").select("storefront_origin,storefront_shop_domain")
       .eq("customer_id", card.customer_id).eq("channel", "dtc").maybeSingle(),
     db.from("customer_shopify_config").select("shop_domain")
       .eq("customer_id", card.customer_id).eq("status", "active").maybeSingle(),
+    card.channel === "amazon" ? db.rpc("hommio_amazon_catalog_offers", { p_customer: card.customer_id }) : null,
   ]);
   if (tags.error || storefront.error || shop.error)
     throw tags.error ?? storefront.error ?? shop.error;
+  if (offers?.error && offers.error.code !== "PGRST202") throw offers.error;
   return outboundResolver({
     dtcTag: tags.data?.find((row) => row.channel === "dtc")?.tag,
     amazonTag: tags.data?.find((row) => row.channel === "amazon")?.tag,
+    amazonOffers: offers?.data ? new Map(Object.entries<boolean>(offers.data)) : undefined,
     shopOrigins: [
       storefront.data?.storefront_origin,
       storefront.data?.storefront_shop_domain && "https://" + storefront.data.storefront_shop_domain,
