@@ -485,14 +485,18 @@
   const navBack = (title,url) => link(title,url,'ghost');
   const notFound = (kind,list,title) => H.empty(kind+' could not be found','Open the list to choose an available '+kind.toLowerCase()+'.',link(title,list));
   const getFilters = type=>ui.filters[type] ||= {query:'',status:'',from:'',to:'',page:0};
-  function filterBar(type,statuses,dates=false) {
+  function listSearch(type){
     const searchLabel=type==='batches'?'Search batches or serial numbers':'Search '+type;
+    return H.pageSearch(searchLabel,'mx-search',{placeholder:searchLabel+'…',value:getFilters(type).query,attrs:{'data-kind':type}});
+  }
+  function filterBar(type,statuses,dates=false) {
     const f = getFilters(type);
-    return '<div class="toolbar mx-filter"><label class="mx-search">'+H.icon('search',16)+'<input aria-label="'+searchLabel+'" placeholder="'+searchLabel+'…" value="'+h(f.query)+'" data-input="mx-search" data-kind="'+type+'"></label>'+
-      select([['','All statuses'],...statuses],f.status,'aria-label="Filter by status" data-change="mx-filter" data-kind="'+type+'" data-key="status"')+
+    const controls=
+      (statuses?select([['','All statuses'],...statuses],f.status,'aria-label="Filter by status" data-change="mx-filter" data-kind="'+type+'" data-key="status"'):'')+
       (dates?'<details class="mx-dates"><summary>Date filter</summary><div>'+['from','to'].map((k,i)=>field(i?'Through date':'From date',
         '<input aria-label="'+(i?'Through date':'From date')+'" type="date" value="'+h(f[k])+'" data-change="mx-filter" data-kind="'+type+'" data-key="'+k+'">')).join('')+'</div></details>':'')+
-      (f.query||f.status||f.from||f.to?btn('Clear filters','mx-clear','data-kind="'+type+'"','ghost'):'')+((liveFulfillment && ['orders','batches','campaigns'].includes(type))?'':mock(listScope[type]))+'</div>';
+      (f.query||f.status||f.from||f.to?btn('Clear filters','mx-clear','data-kind="'+type+'"','ghost'):'')+((liveFulfillment && ['orders','batches','campaigns'].includes(type))?'':mock(listScope[type]));
+    return controls?'<div class="toolbar mx-filter">'+controls+'</div>':'';
   }
   function paging(type,count) {
     const f = getFilters(type), n = Math.max(1,Math.ceil(count/3));
@@ -530,7 +534,7 @@
       return orderDetail(order.id);
     }
     const rows=filterRows('orders',orders,o=>[o.id,o.template,(boxesByOrder.get(o.id)||[]).map(box=>box.id).join(' '),stages[currentStage(o)],shippingAddressLine(o.shippingAddress)].join(' ')),f=getFilters('orders');
-    return H.head({crumb:'Orders',title:'Orders',desc:'Track your magnet orders from purchase to delivery.'})+
+    return H.head({crumb:'Orders',title:'Orders',desc:'Track your magnet orders from purchase to delivery.',search:listSearch('orders')})+
       '<section class="panel">'+filterBar('orders',[...new Set(orders.map(o=>o.status))])+
       (rows.length?table(['Order ID','Quantity','Product template','Order subtotal','Order date','Order status','Fulfillment stage','Batch ID','Estimated delivery','Ship to'],rows.slice(f.page*3,f.page*3+3).map(o=>
         tr([route(o.id,ordersPath+'/'+o.id),number(o.quantity),h(o.template),(o.live?h(o.amount||'Not recorded'):money(o.quantity*o.unit)),date(o.date),badge(o.status),h(stages[currentStage(o)]),h((boxesByOrder.get(o.id)||[]).map(box=>box.id).join(', ') || 'Pending'),date(o.delivery),h(shippingAddressLine(o.shippingAddress) || 'To be confirmed')],ordersPath+'/'+o.id)).join('')):noResults('orders'))+
@@ -689,7 +693,8 @@
   });
   H.afterRender?.(ctx=>{
     if (ctx.path!==bulkPath) bulk.editorKey='';
-    if (ctx.path!==bulkPath && ctx.path!==batchesPath && !legacyOrders.some(o=>ctx.path===batchesPath+'/'+o.batch)) {
+    const packingOpen=(ctx.path===batchesPath && ctx.query.get('order')) || legacyOrders.some(o=>ctx.path===batchesPath+'/'+o.batch);
+    if (ctx.path!==bulkPath && !packingOpen) {
       bulk.scope=null;
       bulk.selected.clear();
     }
@@ -854,12 +859,12 @@
       const summaries=H.magnetSummary().batches.map(b=>batchDraft(b.id)?{...b,status:'Draft'}:b);
       const rows=filterRows('batches',summaries,b=>
         [b.id,b.name,ordersByBatch[b.id].id,match?.id===b.id ? needle : ''].join(' '));
-      return H.head({title:'Batches'})+'<section class="panel">'+filterBar('batches',['Published','Draft','Needs configuration'])+
-        bulkToolbar('directory',rows.map(b=>b.id))+(rows.length ? table(['Select','Batch ID','Order','Product','Quantity','Delivery','Configuration','Last updated',''],rows.map(b=>{
+      return H.head({title:'Batches',search:listSearch('batches')})+'<section class="panel mx-batch-directory">'+filterBar('batches')+
+        (rows.length ? table(['Batch ID','Order','Product','Quantity','Delivery','Configuration','Last updated'],rows.map(b=>{
           const order=ordersByBatch[b.id];
-          return tr([batchCheckbox(b.id),route(b.id,batchDetailPath(b.id)),route(order.id,ordersPath+'/'+encodeURIComponent(order.id)),h(b.name),number(b.quantity),
-            badge(order.status),badge(b.status),date(batch(b.id).updated),
-            link('Configure',batchConfigurationPath(b.id))]);
+          const detail=batchDetailPath(b.id);
+          return tr([route(b.id,detail),route(order.id,ordersPath+'/'+encodeURIComponent(order.id)),h(b.name),number(b.quantity),
+            badge(order.status),badge(b.status),date(batch(b.id).updated)],detail);
         }).join('')) : noResults('batches'))+'</section>';
     }
     // Old sample bookmarks referred to all boxes in an order.
@@ -927,7 +932,7 @@
       const rows=filterRows('campaigns',campaigns(),c=>[c.name,c.id,...c.conditions.map(r=>r.val)].join(' '))
         .sort((first,second)=>Number(second.status==='Active')-Number(first.status==='Active'));
       const mixedNames=rows.some(c=>!seedNameScope(c));
-      return H.head({crumb:'Magnets / Campaigns',title:'Campaigns',desc:'Banner positions depend on the card. Preview a campaign to see positions #1–#'+maxBannerPositions+'.',actions:link('Create campaign',campaignsPath+'/new','primary')})+
+      return H.head({crumb:'Magnets / Campaigns',title:'Campaigns',desc:'Banner positions depend on the card. Preview a campaign to see positions #1–#'+maxBannerPositions+'.',search:listSearch('campaigns'),actions:link('Create campaign',campaignsPath+'/new','primary')})+
         '<section class="panel">'+filterBar('campaigns',['Active','Scheduled','Draft','Paused','Ended'],true)+
         (rows.length?table(['Campaign','Audience tags','Matched households','Matched cards','Banner position','Start date','End date','Status','Last updated','Manage'],rows.map(c=>{
           const n=liveFulfillment?(c.matchCount==null?'—':number(c.matchCount)):number(audience(c).length);

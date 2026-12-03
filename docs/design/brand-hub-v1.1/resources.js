@@ -94,7 +94,7 @@
   const replace = (type,row) => saveRows(type, rows(type).map(item=>item.id===row.id ? preserveOrigins(type,item,row) : item));
   const conn = provider => H.connected ? H.connected(provider) : H.get('integration-'+provider,provider==='shopify' || provider==='instagram');
   const connectLink = (provider,label) => H.link(label,'/brand/settings/integrations?provider='+provider+'&return='+encodeURIComponent(H.ctx.path+(H.ctx.query.size?'?'+H.ctx.query:'')));
-  const head = (title,desc,actions='') => H.head({crumb:'Resources',title,desc,actions});
+  const head = (title,desc,actions='',search='') => H.head({crumb:'Resources',title,desc,actions,search});
   const button = (label,action,options={})=> H.button(label,action,options);
   const field = (label,control,marker='') => `<label class="field res-field"><span>${h(label)} ${marker?'<span data-res-origin>'+marker+'</span>':''}</span>${control.replace(/^<(input|select|textarea)\b/,tag=>tag+' aria-label="'+h(label)+'"')}</label>`;
   if(typeof document!=='undefined')document.addEventListener('input',event=>{
@@ -147,11 +147,15 @@
   H.action('res-choose',el=>{const row=picker.eligibleRows ? picker.eligibleRows.find(item=>item.id===el.dataset.id) : find(picker.type,el.dataset.id);const cb=picker.callback;H.close();if(row) cb(row);});
   H.action('res-close',()=>H.close());
   H.action('res-filter',el=>{
-    const wrap=el.closest('.res-filterable, .res-picker');
+    const target=el.getAttribute('aria-controls');
+    const wrap=target?document.getElementById(target):el.closest('.res-filterable, .res-picker');
     if(!wrap) return;
     const targets=[...wrap.querySelectorAll('[data-filter-value]')], term=el.value.trim().toLowerCase();
     for(const row of targets) row.hidden=!row.dataset.filterValue.includes(term);
     const empty=wrap.querySelector('[data-empty-filter]');if(empty) empty.hidden=targets.some(row=>!row.hidden);
+  });
+  const catalogSearch=(type,title)=>H.pageSearch('Search '+title,'res-filter',{
+    placeholder:'Search '+title.toLowerCase(),attrs:{'aria-controls':'res-list-'+type}
   });
   function table(type,title,columns,items,renderRow,summary,toolbar='') {
     const displayed={products:['id','name','sku','price','tags','url','sync','updated'],rewards:['name','code','source','inventory','expires','condition'],surveys:['name','questions','status','updated'],community:['name','source','product','status','updated']}[type];
@@ -166,7 +170,7 @@
       return `<tr class="res-row" data-filter-value="${h(summary(row).toLowerCase())}"${detailAttrs}>${cells}${detailCell}</tr>`;
     }).join('');
     const empty=type==='community'&&hostedBrandHub&&!items.length?'No posts are currently visible for this channel.':`No matching ${title.toLowerCase()}. Try another search.`;
-    return `<section class="panel res-filterable"><div class="panel-head"><h2>${h(title)} <span class="res-num">${items.length}</span> ${countTag}</h2><label class="res-search">${icon('search',16)}<input type="search" aria-label="Search ${h(title)}" placeholder="Search ${h(title.toLowerCase())}" data-input="res-filter"></label></div>${toolbar}
+    return `<section id="res-list-${h(type)}" class="panel res-filterable"><div class="panel-head"><h2>${h(title)} <span class="res-num">${items.length}</span> ${countTag}</h2></div>${toolbar}
       <div class="table-scroll" role="region" tabindex="0" aria-label="Resource catalog"><table class="data-table"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table></div><p class="res-table-empty muted" data-empty-filter ${items.length?'hidden':''}>${h(empty)}</p></section>`;
   }
   function autoDetail(type,query) {
@@ -181,7 +185,7 @@
     autoDetail(type,query);
     const actions=(conn('shopify')?'':connectLink('shopify','Connect Shopify'))+button(isProduct?'Sync products':'Import coupons','res-import',{variant:'primary',icon:'upload',attrs:`data-type="${type}"`});
     const title = isProduct?'Product catalog':'Coupon inventory';
-    return head(labels[type],isProduct?'Manage the products available to card experiences and Quikr.':'Manage coupon inventory, unlock conditions and destinations.',actions)+backToAnalytics(type)+table(type,title,
+    return head(labels[type],isProduct?'Manage the products available to card experiences and Quikr.':'Manage coupon inventory, unlock conditions and destinations.',actions,catalogSearch(type,title))+backToAnalytics(type)+table(type,title,
       isProduct?['Product','SKU','Price','Tags','Purchase URL','Sync status','Last updated']:['Coupon','Code','Source','Inventory','Validity','Unlock conditions','Status'],
       rows(type), row=>isProduct?[productLabel(row),h(row.sku),productPrice(row),row.tags.split(',').map(s=>pill(s.trim())).join(' '),badge(row.url?'Ready':'Missing',row.url?'green':'amber'),badge(row.sync,'neutral'),h(row.updated)]:[
         `<strong>${h(row.name)}</strong>`, `<code>${h(row.code)}</code>`,h(row.source),String(Number(row.inventory).toLocaleString('en-US')),h(row.expires),h(row.condition),badge(row.inventory>0 && row.expires>=stamp()?'Available':'Unavailable',row.inventory>0 && row.expires>=stamp()?'green':'amber')
@@ -365,7 +369,7 @@
     H.set('resource-rewards',list,{requirePersistence:true});
   }
   H.rewardTools={
-    table, refs, backToAnalytics, closeDetail, readWorkbook, importCoupons,
+    table, catalogSearch, refs, backToAnalytics, closeDetail, readWorkbook, importCoupons,
     mockFields:row=>mockFields('rewards',row), seed:()=>seeds.rewards,
     shopifyCoupons:()=>[...seeds.rewards,...catalogFeed.rewards],
     exampleCoupon:()=>({...exampleCoupon,mockFields:Object.keys(exampleCoupon)})
@@ -548,8 +552,7 @@
   function surveyList(query) {
     const chosen = query?.get('status') || '';
     const items = rows('surveys').map(surveyRecord).filter(row => !chosen || surveyPhase(row) === chosen);
-    const controls = '<div class="survey-list-tools"><label class="res-search">' + icon('search',16)
-      + '<input type="search" data-input="survey-search" aria-label="Search Surveys" placeholder="Search surveys"></label>'
+    const controls = '<div class="survey-list-tools">'
       + field('Survey status', '<select data-change="op-survey-filter">' + ['', 'Draft', 'Upcoming', 'Active', 'Paused', 'Ended', ...(hostedBrandHub?['Unscheduled']:[])]
         .map(status => opt(status, chosen, status || 'All statuses')).join('') + '</select>') + '</div>';
     const body = items.map((row, index) => {
@@ -564,8 +567,9 @@
           button('Duplicate survey','survey-copy',{attrs:{'data-id':row.id}}),surveyStatusAction(row,phase)) + '</td></tr>';
     }).join('');
     const headers = ['Survey / Purpose', 'Questions', 'Audience', 'Schedule', 'Status', 'Cards filled', 'Last updated', 'Actions'];
-    return head('Survey', 'Manage the questions and audiences for this channel.', button('New survey','res-survey-new',{variant:'primary',icon:'plus'}))
-      + '<section class="panel survey-list"><div class="panel-head"><h2>Surveys</h2>' + controls + '</div><div class="table-scroll" role="region" tabindex="0" aria-label="Surveys"><table class="data-table"><thead><tr>'
+    return head('Survey', 'Manage the questions and audiences for this channel.', button('New survey','res-survey-new',{variant:'primary',icon:'plus'}),
+      H.pageSearch('Search Surveys','survey-search',{placeholder:'Search surveys',attrs:{'aria-controls':'survey-list'}}))
+      + '<section id="survey-list" class="panel survey-list"><div class="panel-head"><h2>Surveys</h2>' + controls + '</div><div class="table-scroll" role="region" tabindex="0" aria-label="Surveys"><table class="data-table"><thead><tr>'
       + headers.map(title => '<th>' + title + '</th>').join('') + '</tr></thead><tbody>' + body + '</tbody></table></div>'
       + errorBox('survey-list-error') + '<p class="res-table-empty muted" data-survey-empty' + (items.length ? ' hidden' : '') + '>No surveys match this view.</p>'
       + '<div class="survey-pager" data-page="1"' + (items.length <= surveyPageSize ? ' hidden' : '') + '>'
@@ -1139,7 +1143,7 @@
     autoDetail('community',q);
     const rules=H.get('community-rule','Manually approved posts');
     const accountPanels=H.channel?.()==='amazon'?'':`<div class="grid-2">${officialAccounts()}${panel('Collection rules',kv('Non-official content',rules,defaultTag('community-rule','Example collection rule.')),button('Configure','res-rules'))}</div>`;
-    return head('Community','Manage approved posts and the products they feature.')+`<div class="stack">${H.resourceOps?.communityConfig()||''}${accountPanels}${table('community','Unified post feed',['Post','Original source','Product match','Display status','Last updated'],rows('community'),r=>[`<strong>${h(r.name)}</strong>`,h(r.source),h(find('products',r.product)?.name||'Needs review'),badge(r.status,r.status==='Visible'?'green':'neutral'),h(r.updated)],r=>[r.name,r.source,r.status].join(' '))}</div>`;
+    return head('Community','Manage approved posts and the products they feature.','',catalogSearch('community','Unified post feed'))+`<div class="stack">${H.resourceOps?.communityConfig()||''}${accountPanels}${table('community','Unified post feed',['Post','Original source','Product match','Display status','Last updated'],rows('community'),r=>[`<strong>${h(r.name)}</strong>`,h(r.source),h(find('products',r.product)?.name||'Needs review'),badge(r.status,r.status==='Visible'?'green':'neutral'),h(r.updated)],r=>[r.name,r.source,r.status].join(' '))}</div>`;
   });
   H.action('res-rules',()=>H.dialog('Collection rules',`<div class="res-form">${field('Non-official content',select('res-post-rule',['Manually approved posts','Approved tagged posts','Official account only'],H.get('community-rule','Manually approved posts')),defaultTag('community-rule','Example collection rule.'))}</div>`,button('Cancel','res-close')+button('Save rules','res-save-rule',{variant:'primary'})));
   H.action('res-save-rule',()=>{H.set('community-rule',val('res-post-rule'));H.close();H.render();H.toast('Collection rules saved');});

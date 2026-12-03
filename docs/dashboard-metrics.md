@@ -100,7 +100,7 @@ DTC 只接受 `shopify`。Amazon 只接受 `amazon_attribution`。
 
 `outbound_jump` 的 `tag` 是该渠道 `hommio_tracking.tag`。DTC 是 UTM，Amazon 是 Attribution tag。跳转次数是 Hommio 数到的离开，不是归因平台认下的订单。
 
-商品排名只用曝光、点击、跳转。跳转除以点击可以当排名里的转化。这个转化不是归因金额，因为金额没有商品、也没有 SN。
+商品排名列出当前品牌、渠道目录的全部商品，按商品主键关联本月的曝光、推荐点击和出站跳转。四个指标列为 Impression、Click、Jump、Conversion rate。转化率为出站跳转数除以推荐点击数，零点击时显示横线；无可关联的曝光事件时曝光列显示横线。归因收入由渠道报告单独提供。
 
 ## 每个指标
 

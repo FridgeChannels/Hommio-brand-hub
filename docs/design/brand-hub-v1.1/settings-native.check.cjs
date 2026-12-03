@@ -122,8 +122,16 @@ async function run() {
     await go('identity?channel=amazon');
     const brandName=page.getByRole('textbox',{name:'Brand name',exact:true});
     const saveIdentity=page.getByRole('button',{name:'Save brand identity',exact:true});
+    const pageHeading=page.locator('main > header.page-head');
     assert.equal(await brandName.inputValue(),'Existing brand title');
-    assert.equal(await saveIdentity.isVisible(),true,'The form submit is visible before opening any menu');
+    assert.equal(await saveIdentity.count(),1);
+    assert.equal(await pageHeading.getByRole('button',{name:'Save brand identity',exact:true}).isVisible(),true,
+      'The only save action belongs to the page heading');
+    const saveBounds=await saveIdentity.boundingBox();
+    const titleBounds=await pageHeading.getByRole('heading',{name:'Brand identity',exact:true}).boundingBox();
+    assert.ok(saveBounds.x>titleBounds.x+titleBounds.width && saveBounds.y+saveBounds.height<749,
+      'Save is to the right of the title in the first viewport');
+    assert.equal(await page.locator('.in-identity').getByRole('button',{name:'Extract website colors',exact:true}).isVisible(),true);
     await fill('Website URL','https://example.test');
     await click('Extract website colors');
     await page.getByText('Website colors applied.',{exact:true}).waitFor();
@@ -148,13 +156,18 @@ async function run() {
     }]);
     await page.reload();
     assert.equal(await primary.inputValue(),'#123456');
+    await go('identity?channel=amazon&setup=1');
+    await pageHeading.getByRole('button',{name:'Save brand identity',exact:true}).waitFor();
+    assert.equal(await pageHeading.getByRole('link',{name:'Back to dashboard',exact:true}).isVisible(),true);
     await page.setViewportSize({width:1440,height:900});
     canSaveIdentity=false;
     await go('identity?channel=dtc');
-    await page.getByText('This brand has no card that can receive these settings. Changes stay in this preview.',{exact:true}).waitFor();
-    assert.equal(await saveIdentity.isVisible(),true);
+    const unavailableNotice=page.getByText('This brand has no card that can receive these settings. Changes stay in this preview.',{exact:true});
+    await unavailableNotice.waitFor();
+    assert.equal(await pageHeading.getByRole('button',{name:'Save brand identity',exact:true}).isVisible(),true);
     assert.equal(await saveIdentity.isDisabled(),true);
-    assert.match(await saveIdentity.getAttribute('aria-describedby'),/in-save-unavailable/);
+    assert.equal(await saveIdentity.getAttribute('aria-describedby'),await unavailableNotice.getAttribute('id'));
+    assert.ok((await unavailableNotice.boundingBox()).y<(await page.locator('.in-identity').boundingBox()).y);
     await go('account?channel=dtc');
     await click('Log out');
     await page.waitForURL(url=>url.pathname==='/login'&&url.searchParams.get('next')==='/brand/settings/account?channel=dtc');

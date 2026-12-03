@@ -10,11 +10,11 @@
 
 | 位置 | 应用 |
 |---|---|
-| Campaigns 和 Batches | 活动详情与表格行，批次行、装箱清单与配置页 |
+| Campaigns 和 Batches | 活动详情与表格行，批次装箱清单与配置页。Batches 总列表整行查看 Overview，Batch ID 提供键盘入口，Order 链接打开所属订单 |
 | Survey | 清单行、只读及编辑页头、单题动作。状态单元呈现当前状态，变更从行操作进入 |
 | Recipes | 清单行、编辑页、食材和步骤、图片及配对商品 |
 | Coupons 和 Amazon Products | Shopify 券详情的码同步和保存，Amazon 优惠详情的显示及关联操作，商品目录的导入和新增 |
-| Settings 与 Membership | 连接卡片、品牌 Logo、会员映射的并列操作。Brand identity 表单直接显示保存，提取网站颜色用于辅助填表 |
+| Settings 与 Membership | 连接卡片、品牌 Logo、会员映射的并列操作。Brand identity 在页头右侧直接显示保存，提取网站颜色跟随 Website URL 字段 |
 | Orders、DTC Products、Quikr、Points、Community、Analytics、Setup Status | 检查现有入口。详情链接、查询筛选、单项命令、内容关联、导入或保存流程按其本身的对象和阶段呈现 |
 
 `Hub.actionMenu(subject, ...commands)` 复用原生按钮和链接。可访问名称会指明对象。显示状态同步 aria-expanded，Enter 或 Space 打开，方向键在可用项之间移动，Esc 返回触发器，点击外部关闭。原生顶层避开表格滚动裁切。执行命令前关闭菜单，确认弹窗沿用已有机制。

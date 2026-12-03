@@ -46,6 +46,13 @@ main{width:100%;max-width:var(--content-max);margin:0 auto;padding:var(--page-to
 .heading-row{flex-wrap:wrap;gap:var(--space-3)}
 .heading-row h1{margin:0;overflow-wrap:anywhere}
 .heading-actions,.toolbar,.chips{flex-wrap:wrap}
+.heading-actions:has(>.page-search){flex:1 1 min(100%,14rem);min-width:0;justify-content:flex-end}
+.page-search{display:flex;align-items:center;gap:var(--space-2);flex:0 1 14rem;min-width:min(100%,11rem);max-width:100%;min-height:var(--control-md);padding-inline:var(--space-3);border:var(--border-width) solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--muted)}
+.page-search svg{flex:none}
+.page-search input{width:100%;min-height:calc(var(--control-md) - 2 * var(--border-width));padding:0;border:0;border-radius:0;background:transparent;color:var(--ink);font:inherit}
+.page-search:focus-within{outline:var(--focus-width) solid var(--interactive-focus);outline-offset:2px}
+.page-search input:focus{outline:0}
+.page-search:has(input:disabled){background:var(--surface-secondary)}
 .page-head>p{font-size:var(--text-body);color:var(--muted);margin:var(--space-2) 0 0;width:100%;line-height:1.55}
 .btn,.icon-btn{
   --button-bg:var(--interactive-default);

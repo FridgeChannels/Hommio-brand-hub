@@ -24,7 +24,7 @@ async function check(work,width=1400){
   try{await work(page);assert.deepEqual(errors,[])}finally{await page.close()}
 }
 
-test('Hosted Batches provides one direct Configure action per directory row', async () => {
+test('Hosted Batches lets operators open a batch from its entire browse-only directory row', async () => {
   const origin = 'http://127.0.0.1:4180';
   for (const [width, channel] of [[809, 'dtc'], [1440, 'amazon']]) {
     await check(async page => {
@@ -71,35 +71,40 @@ test('Hosted Batches provides one direct Configure action per directory row', as
 
       await page.goto(directory, { waitUntil: 'commit' });
       const listDirect = await paint(listValue);
-      await markClick();
-      await listValue.click();
-      const detailVia = await sinceClick(detailValue);
-      await page.goBack();
-      await listValue.waitFor();
-      const configure = row.getByRole('link', { name: 'Configure', exact: true });
-      assert.equal(await configure.isVisible(), true);
+      assert.equal(await page.getByRole('combobox', { name: 'Filter by status', exact: true }).count(), 0);
+      assert.equal(await page.locator('main .mx-bulk-bar').count(), 0);
+      assert.equal(await page.getByRole('columnheader', { name: 'Select', exact: true }).count(), 0);
+      assert.equal(await row.getByRole('checkbox').count(), 0);
+      assert.equal(await row.getByRole('link', { name: 'View', exact: true }).count(), 0);
       assert.equal(await row.locator('.hub-actions').count(), 0);
       assert.equal(await row.getByText('Show SN', { exact: true }).count(), 0);
-      await page.getByLabel('Search batches or serial numbers').fill(sn);
+      const search = page.locator('main > .page-head').getByLabel('Search batches or serial numbers');
+      assert.equal(await search.isVisible(), true, 'The batch search belongs to the page heading');
+      await search.fill('missing-batch');
+      await page.getByText('No matching batches', { exact: true }).waitFor();
+      await search.fill(id);
+      await listValue.waitFor();
+      await search.fill(sn);
       assert.equal(await page.locator('main tbody tr').count(), 1);
       await markClick();
-      await configure.click();
-      await page.getByRole('heading', { name: 'Batch configuration', exact: true }).waitFor();
+      await row.getByRole('cell', { name: 'Sample magnet', exact: true }).click();
+      const detailVia = await sinceClick(detailValue);
+      assert.equal(new URL(page.url()).searchParams.has('edit'), false);
       assert.deepEqual(await batchTabs.getByRole('button').allTextContents(), ['Overview', 'Cards']);
-      const configVia = await sinceClick(configValue);
-      const configUrl = page.url();
-      assert.equal(new URL(configUrl).searchParams.get('tab'), 'Experience');
-      assert.equal(new URL(configUrl).searchParams.get('edit'), '1');
       await page.goBack();
-      await listValue.waitFor();
-      await page.goto(configUrl, { waitUntil: 'commit' });
+      await listValue.press('Enter');
+      await detailValue.waitFor();
+      await page.goBack();
+      await row.getByRole('link', { name: order, exact: true }).click();
+      await page.waitForURL(url => url.pathname === '/brand/orders/' + encodeURIComponent(order));
+      await page.goto(origin + '/brand/magnets/batches/' + id + '?tab=Experience&edit=1&channel=' + channel, { waitUntil: 'commit' });
       const configDirect = await paint(configValue);
       await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Analytics', exact: true }).click();
       await markClick();
       await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Batches', exact: true }).click();
       const listVia = await sinceClick(listValue);
-      for (const elapsed of [detailDirect, detailVia, listDirect, listVia, configDirect, configVia]) assert.ok(elapsed >= 0 && elapsed < 1000, elapsed + ' ms');
-      console.log(`${width}px ${channel} batch details ${Math.round(detailDirect)}/${Math.round(detailVia)} ms, list ${Math.round(listDirect)}/${Math.round(listVia)} ms, configure ${Math.round(configDirect)}/${Math.round(configVia)} ms`);
+      for (const elapsed of [detailDirect, detailVia, listDirect, listVia, configDirect]) assert.ok(elapsed >= 0 && elapsed < 1000, elapsed + ' ms');
+      console.log(`${width}px ${channel} batch details ${Math.round(detailDirect)}/${Math.round(detailVia)} ms, list ${Math.round(listDirect)}/${Math.round(listVia)} ms, configuration direct ${Math.round(configDirect)} ms`);
     }, width);
   }
 });
@@ -158,8 +163,8 @@ test('order stage determines locked artwork; order to batches and global SN look
   assert.equal(await match.count(),1);
   assert.match(await match.innerText(),new RegExp(boxID));
   assert.match(await match.innerText(),/ORD-1048/);
-  await match.getByRole('link',{name:'Configure',exact:true}).click();
-  assert.equal(await page.getByRole('textbox',{name:'Headline'}).isVisible(),true);
+  await match.getByRole('cell',{name:'Daily ritual magnet',exact:true}).click();
+  assert.equal(await page.getByRole('heading',{name:'Batch overview',exact:true}).isVisible(),true);
   await page.goto(start+'magnets/batches');
   await search.fill('absent-serial');
   assert.equal(await page.getByText('No matching batches',{exact:true}).isVisible(),true);
@@ -666,8 +671,8 @@ for(const width of [1161,390]){
 for(const width of [1440,390]){
   test('direct and clicked nonempty order batch, directory and campaign fields paint within one second at '+width+'px',async t=>{
     const paths=[
-      {dest:'/brand/magnets/batches/configure?batch=BATCH-1048-01&batch=BATCH-1048-02',from:'/brand/magnets/batches',selector:'[data-config-batch]',expected:'BATCH-1048-01',link:'a[href*="/batches/configure?"]',choose:true},
-      {dest:'/brand/magnets/batches/BATCH-1048-01?tab=Experience&edit=1',from:'/brand/magnets/batches',selector:'[data-config-batch]',expected:'BATCH-1048-01',link:'a[href*="BATCH-1048-01?tab=Experience"]'},
+      {dest:'/brand/magnets/batches/configure?batch=BATCH-1048-01&batch=BATCH-1048-02&order=ORD-1048',from:'/brand/magnets/batches?order=ORD-1048',selector:'[data-config-batch]',expected:'BATCH-1048-01',link:'a[href*="/batches/configure?"]',choose:true},
+      {dest:'/brand/magnets/batches/BATCH-1048-01',from:'/brand/magnets/batches',selector:'.mx-dl dd',expected:'BATCH-1048-01',link:'main a[data-path$="/BATCH-1048-01"]'},
       {dest:'/brand/magnets/batches?order=ORD-1048&batch=BATCH-1048-01',from:'/brand/magnets/batches',selector:'.mx-box-line strong',expected:'BATCH-1048-01',link:'a[href*="order=ORD-1048"]'},
       {dest:'/brand/magnets/batches',from:'/brand/magnets/batches?order=ORD-1048',selector:'main tbody .mx-textlink',expected:'BATCH-1048-01',link:'nav a[href$="/magnets/batches"]'},
       {dest:'/brand/magnets/campaigns',from:'/brand/magnets/campaigns/CMP-012',selector:'.mx-chip',expected:'Morning brewer',link:'#topbar .bread a[href$="/magnets/campaigns"]'},
@@ -799,12 +804,9 @@ test('bulk configuration edits only chosen fields on the selected batches and su
   await page.goto(bulkStart+'magnets/batches');
   const drafts=()=>page.evaluate(ids=>ids.map(id=>window.Hub.get('mx.batchdraft.'+id,null)),ids);
   await page.evaluate(id=>window.Hub.set('mx.batchdraft.'+id,{screen:'Local message',utility:'existing-survey'}),second);
-  const selectBox=id=>page.getByRole('checkbox',{name:'Select '+id,exact:true}).check();
-  const open=()=>page.getByRole('link',{name:'Configure selected (2)',exact:true}).click();
+  const query=new URLSearchParams([['batch',first],['batch',second]]);
+  const open=()=>page.goto(bulkStart+'magnets/batches/configure?'+query);
   const main=page.getByRole('main');
-  await selectBox(first);
-  await page.getByLabel('Search batches or serial numbers').fill(second);
-  await selectBox(second);
   await open();
   await main.getByRole('heading',{name:'Batch configuration',exact:true}).waitFor();
   assert.equal(await page.getByRole('dialog').count(),0);

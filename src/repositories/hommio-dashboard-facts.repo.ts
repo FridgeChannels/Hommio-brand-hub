@@ -21,7 +21,7 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
   const [events, reports] = await Promise.all([
     allRows((start, end) => db.from("hommio_event").select("sn, name, occurred_at, properties")
       .eq("customer_id", customerId).eq("channel", channel).gte("occurred_at", from).lt("occurred_at", nextMonth)
-      .in("name", ["open_card", "claim_coupon", "outbound_jump", "recommendation_click", "community_product_click", "quikr_search", "complete_survey"])
+      .in("name", ["open_card", "claim_coupon", "outbound_jump", "recommendation_click", "product_impression", "community_product_click", "quikr_search", "complete_survey"])
       .or("properties->>sample.is.null,properties->>sample.neq.true")
       .order("occurred_at").order("id").range(start, end)),
     allRows((start, end) => db.from("hommio_attribution_report")
@@ -43,6 +43,13 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
     })),
     posts: [], points: [], actionReports: [], surveyAnswers: [], tokiConnected: false,
   };
+}
+
+export async function loadLiveDashboardProducts(customerId: number, channel: DashboardChannel) {
+  const db = getSupabase();
+  return allRows((start, end) => db.from("hommio_product").select("id, title")
+    .eq("customer_id", customerId).eq("channel", channel)
+    .order("title").order("id").range(start, end).retry(false));
 }
 
 export async function loadLiveCommunityInventory(customerId: number, channel: DashboardChannel) {

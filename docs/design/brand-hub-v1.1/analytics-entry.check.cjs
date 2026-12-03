@@ -78,7 +78,8 @@ test('Hosted Analytics shows KPIs, accurate trend types and sortable reports for
         { label: 'How was it?', kind: 'rating', total: 2, answers: [{ label: '4', value: 1 }, { label: '5', value: 1 }] },
         { label: 'Any feedback?', kind: 'text', total: 1, answers: ['More cocoa'] },
       ] },
-      products: [{ label: 'Cocoa', impressions: 10, clicks: 4, visits: 2 }, { label: 'Cinnamon', impressions: 20, clicks: 7, visits: 3 }],
+      products: [{ label: 'Cocoa', impressions: 10, clicks: 4, visits: 2 }, { label: 'Cinnamon', impressions: 20, clicks: 7, visits: 3 },
+        { label: 'Decaf', impressions: 0, clicks: 0, visits: 0 }],
       tools: [{ label: 'Shopping list', value: 3 }, { label: 'Recipe', value: 1 }],
       points: { total: 15, series: [{ date: '2026-12-02', value: 15 }] },
       actions: [{ label: 'Complete survey', value: 1 }],
@@ -112,9 +113,13 @@ test('Hosted Analytics shows KPIs, accurate trend types and sortable reports for
     await metric('survey_results').locator('.in-rating-chart').waitFor();
     await metric('survey_results').getByText('More cocoa', { exact: true }).waitFor();
     const products = metric('product_ranking').getByRole('table');
-    await products.getByRole('row', { name: /Cocoa.*10.*4.*2.*40%/ }).waitFor();
+    assert.deepEqual(await products.getByRole('columnheader').allTextContents(), ['Product', 'Impression', 'Click', 'Jump', 'Conversion rate']);
+    await products.getByRole('row', { name: /Cocoa.*10.*4.*2.*50%/ }).waitFor();
+    await products.getByRole('row', { name: /Decaf.*0.*0.*0.*—/ }).waitFor();
     assert.match(await products.getByRole('row').nth(1).innerText(), /Cinnamon/);
-    await products.getByRole('button', { name: 'Recommendation clicks', exact: true }).press('Enter');
+    await products.getByRole('button', { name: 'Click', exact: true }).press('Enter');
+    assert.match(await products.getByRole('row').nth(1).innerText(), /Decaf/);
+    await products.getByRole('button', { name: 'Conversion rate', exact: true }).press('Enter');
     assert.match(await products.getByRole('row').nth(1).innerText(), /Cocoa/);
     await metric('tool_usage').getByText('Shopping list', { exact: true }).waitFor();
     await metric('points_issued').locator('[data-chart-kind="bar"]').waitFor();
@@ -140,6 +145,7 @@ test('Hosted Analytics distinguishes loading, zero counts, missing ratios and in
     let releaseFailure;
     const firstResponse = new Promise(resolve => { releaseFailure = resolve; });
     let requests = 0;
+    let productRows = [{ label: 'Cocoa', impressions: null, clicks: 4, visits: 2 }];
     const reports = [
       { source: 'amazon_attribution', start: '2026-12-01', end: '2026-12-02', currency: 'USD', revenue: 25, orders: 1 },
       { source: 'amazon_attribution', start: '2026-12-02', end: '2026-12-03', currency: 'USD', revenue: 20, orders: 1 },
@@ -154,7 +160,7 @@ test('Hosted Analytics distinguishes loading, zero counts, missing ratios and in
           { key: 'active_household', state: 'no_activity', display: null },
         ],
         reports, search: { searches: 0, hits: 0, misses: 0, terms: [], series: [] },
-        products: [{ label: 'Cocoa', impressions: 10, clicks: 4, visits: 2 }],
+        products: productRows,
         community: { enabled: false },
       } });
     });
@@ -177,9 +183,20 @@ test('Hosted Analytics distinguishes loading, zero counts, missing ratios and in
     await metric('cumulative_revenue').getByText('Multiple report currencies', { exact: true }).waitFor();
     assert.equal(await metric('cumulative_revenue').locator('[data-chart-kind]').count(), 0);
     await page.addStyleTag({ content: 'html { zoom: 1.5; }' });
-    const table = metric('product_ranking').locator('.table-scroll');
+    const ranking=metric('product_ranking');
+    const table = ranking.locator('.table-scroll');
     assert.ok(await table.evaluate(el => el.scrollWidth > el.clientWidth));
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+    await ranking.getByText(/No impression data is available/).waitFor();
+    assert.equal(await table.getByRole('button', { name: 'Impression', exact: true }).count(), 0);
+    productRows = null;
+    await page.reload();
+    await ranking.getByText('Could not load the product catalog.', { exact: true }).waitFor();
+    productRows = [];
+    await ranking.getByRole('button', { name: 'Retry product ranking', exact: true }).click();
+    await ranking.getByText('No products in this channel.', { exact: true }).waitFor();
+    assert.equal(await table.getByRole('columnheader').count(), 5);
+    assert.equal(await table.locator('tbody tr').count(), 0);
   } finally {
     await browser.close();
   }

@@ -969,3 +969,76 @@ test('native dropdowns share the arrow inset and keep the Campaign status filter
     await page.close();
   }
 });
+
+test('page-level list search sits beside the title and filters its original records across channels', async () => {
+  const campaign = { id: 'search-campaign', name: 'Searchable campaign', status: 'Draft', lifecycleState: 'draft',
+    priority: 4, audienceMode: 'all', audience: [], blocks: [] };
+  const payloads = {
+    '/api/admin/orders': { orders: [{ id: 'search-order', template: 'Searchable magnet', quantity: 1, stage: 'design_in_progress' }] },
+    '/api/admin/batches': { defaultCapacity: 1000, orders: [{ id: 'search-order', boxes: [{ id: 'search-batch', quantity: 1, sns: ['SEARCH-SN'] }] }] },
+    '/api/admin/campaigns': { campaigns: [campaign] },
+    '/api/admin/campaigns/counts': { counts: {} },
+    '/api/admin/products': { products: [{ id: 'search-product', title: 'Searchable product', tags: [], asin: 'B000000001', sku: 'SEARCH-SKU' }] },
+    '/api/admin/coupons': { coupons: [{ id: 'search-coupon', title: 'Searchable coupon', externalId: 'SEARCH-COUPON', asins: [], unlocks: [] }] },
+    '/api/admin/surveys': { surveys: [{ id: 'search-survey', title: 'Searchable survey', lifecycleState: 'draft', audience: [], questions: [] }] },
+    '/api/admin/recipes': { recipes: [{ id: 'search-recipe', title: 'Searchable recipe', enabled: true }] },
+  };
+  const lists = [
+    ['/orders', 'Order list', 'search-order'], ['/magnets/batches', 'Batches', 'search-batch'],
+    ['/magnets/campaigns', 'Campaigns', 'Searchable campaign'], ['/resources/products', 'Products', 'Searchable product'],
+    ['/resources/rewards', 'Coupons', 'Searchable coupon'], ['/resources/surveys', 'Survey', 'Searchable survey'],
+    ['/resources/recipes', 'Recipes', 'Searchable recipe'],
+  ];
+  for (const [width, channel] of [[809, 'dtc'], [809, 'amazon'], [1440, 'dtc'], [1440, 'amazon']]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    page.setDefaultTimeout(2500);
+    try {
+      await page.route('**/api/**', route => {
+        const { pathname } = new URL(route.request().url());
+        if (pathname === '/api/admin/coupons') {
+          const source = channel === 'amazon' ? 'amazon' : 'shopify';
+          return route.fulfill({ json: { source, coupons: payloads[pathname].coupons.map(row => ({ ...row, source })) } });
+        }
+        return Object.hasOwn(payloads, pathname)
+          ? route.fulfill({ json: payloads[pathname] })
+          : route.fulfill({ status: 401, json: { error: 'Sign in' } });
+      });
+      const main = page.locator('main');
+      const header = main.locator('.page-head');
+      const search = header.getByRole('searchbox');
+      const paint = field => field.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+        const rect = el.getBoundingClientRect();
+        resolve(rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth ? performance.now() : Infinity);
+      }))));
+      for (const [path, menuLabel, fieldLabel] of lists) {
+        const field = main.locator('tbody').getByText(fieldLabel, { exact: true }).first();
+        await page.goto(origin + root + path + '?channel=' + channel, { waitUntil: 'commit' });
+        await field.waitFor();
+        const direct = await paint(field);
+        await search.waitFor();
+        const searchRect = await search.boundingBox();
+        const titleRect = await header.locator('h1').boundingBox();
+        assert.ok(searchRect.x >= titleRect.x + titleRect.width && searchRect.y < titleRect.y + titleRect.height,
+          `${width}px ${channel} ${path} search must sit to the right of the title`);
+        await search.fill('unmatched-search-fixture');
+        await field.waitFor({ state: 'hidden' });
+        assert.ok(await search.evaluate(el => el === document.activeElement), `${path} retains search focus`);
+        await search.fill(fieldLabel);
+        await field.waitFor();
+        assert.equal(await main.getByRole('searchbox').count(), 1);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+        await page.goto(origin + root + '/settings/account?channel=' + channel, { waitUntil: 'domcontentloaded' });
+        const link = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: menuLabel, exact: true });
+        await link.evaluate(el => el.addEventListener('click', () => performance.mark('page-search-nav'), { once: true }));
+        await link.click();
+        await field.waitFor();
+        const viaSidebar = await paint(field) - await page.evaluate(() => performance.getEntriesByName('page-search-nav').at(-1).startTime);
+        assert.ok(direct < 1000 && viaSidebar < 1000, `${width}px ${channel} ${path}: ${direct}/${viaSidebar}ms`);
+        console.log(`${width}px ${channel} ${path}: ${Math.round(direct)}/${Math.round(viaSidebar)}ms`);
+      }
+    } finally {
+      await page.close();
+    }
+  }
+});

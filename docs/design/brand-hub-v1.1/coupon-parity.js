@@ -79,7 +79,9 @@
     const amazon=channel()==='amazon';
     const amazonResources=H.amazonResources;
     const actions=amazon?(amazonResources?.couponActions()||''):importMenu();
-    const intro=H.head({title:'Coupons',desc:'Manage the coupons and store promotions available on this channel.',actions});
+    const title=amazon?'Amazon coupon inventory':'Coupon inventory';
+    const search=formalCatalog&&!formalError?R.catalogSearch('rewards',title):'';
+    const intro=H.head({title:'Coupons',desc:'Manage the coupons and store promotions available on this channel.',actions,search});
     if(formalError)return intro+'<div role="alert"><p>'+h(formalError)+'</p>'+btn('Try again','cp-formal-retry')+
       (formalError.startsWith('Sign in')?H.link('Sign in','/login'):'')+'</div>';
     if(!formalCatalog)return intro+'<p role="status" data-real-coupons>Loading coupons…</p>';
@@ -106,7 +108,6 @@
       rows.push({id:discount.id,title:discount.title,name:discount.title,externalId:discount.amazon_reference||discount.id,
         asins:discount.eligible_asins,mockFields:[],cells});
     }
-    const title=amazon?'Amazon coupon inventory':'Coupon inventory';
     const source='<div class="cp-source">Current source <strong>'+h(providers[src])+'</strong></div>';
     return intro+R.backToAnalytics('rewards')+(amazon?amazonResources?.status(route)||'':'')+R.table('rewards',title,cols,rows,row=>row.cells,
       row=>[row.title,row.externalId,...row.asins].join(' '),source);
@@ -543,6 +544,7 @@
     if(src==='Amazon')resumeAmazonReview();
     const title=src==='Amazon'?'Amazon coupon inventory':'Coupon inventory';
     const intro=H.head({title:'Coupons',desc:'Manage the coupons and store promotions available on this channel.',
+      search:R.catalogSearch('rewards',title),
       actions:(src==='Amazon'?btn('Import Amazon Coupon','cp-amazon-start',{},'primary'):importMenu())+
       (src!=='Shopify'?btn('Sync '+src+' coupons','cp-sync'):'')+(channel()==='amazon'?btn('Manage promotions','cp-promotions'):'')});
     const detail=q.get('detail');

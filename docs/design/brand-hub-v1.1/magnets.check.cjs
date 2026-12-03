@@ -16,7 +16,7 @@ function load() {
     actionMenu: (_label,...items) => items.join(''),
     consumerPreview: () => '',
     previewBrand: () => ({}),
-    head: o => Object.values(o).join(' '), get: (k, d) => store.has(k) ? store.get(k) : d,
+    head: o => Object.values(o).join(' '), pageSearch: label => label, get: (k, d) => store.has(k) ? store.get(k) : d,
     set: (k, v) => store.set(k, JSON.parse(JSON.stringify(v))), toast: s => Hub.feedback=s,
     resources: t => [{id: t+'-1',name:'Sample '+t}], close: () => {},
     dialog: (a,b,c) => {Hub.modal = [a,b,c].join(' ')},
@@ -174,6 +174,7 @@ test('draft surveys cannot be published onto a batch, while the editable selecti
 
 const {pathToFileURL}=require('node:url');
 const {chromium}=require('playwright');
+const {revealAction}=require('./action-menu-test.cjs');
 const url=pathToFileURL(path.join(__dirname,'index.html')).href;
 test('brand operator edits a batch and publishes a household campaign from the desktop and mobile shell', async()=>{
   const browser=await chromium.launch({headless:true});
@@ -191,8 +192,8 @@ test('brand operator edits a batch and publishes a household campaign from the d
     await link('BATCH-1048-01').click();await button('Cards').click();
     await main.getByRole('textbox',{name:'Search cards or households'}).fill('HH-00003');
     await button('CARD-00003').click();assert.match(await modal.innerText(),/HH-00003/);await button('Close',modal).last().click();
-    await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Batches',exact:true}).click();
-    await page.getByRole('row').filter({has:link('BATCH-1048-01')}).getByRole('link',{name:'Configure',exact:true}).click();
+    await page.goto(url+'#/brand/magnets/batches?order=ORD-1048');
+    await (await revealAction(main.locator('[data-box-id="BATCH-1048-01"]'),'link','Configure')).click();
     await main.getByRole('textbox',{name:'Headline'}).fill('A gentler start');
     await button('Choose resource').first().click();await modal.getByRole('button',{name:/La Mesa/}).click();
     await button('Preview').click();assert.match(await main.innerText(),/A gentler start/);
@@ -243,7 +244,7 @@ test('brand operator edits a batch and publishes a household campaign from the d
   } finally{await browser.close();}
 });
 
-test('a legacy batch Experience link opens Overview and Configure still opens configuration', () => {
+test('a legacy batch Experience link opens Overview and the configuration URL still opens configuration', () => {
   const {Hub,act}=load();
   Hub.go('/brand/magnets/batches/BATCH-1048-01');
   act('mx-tab',{tab:'Cards'});

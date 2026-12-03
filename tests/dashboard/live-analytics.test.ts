@@ -24,6 +24,18 @@ const events = [
   { id: "12", customer_id: 42, channel: "dtc", name: "quikr_search", sn: "MOSH-QA-1", properties: { query: " cocoa ", outcome: "none" }, occurred_at: relevantTime },
   { id: "13", customer_id: 42, channel: "dtc", name: "quikr_search", sn: "sample-a", properties: { query: "sample", outcome: "none", sample: true }, occurred_at: relevantTime },
   { id: "14", customer_id: 42, channel: "dtc", name: "complete_survey", sn: "MOSH-QA-1", properties: { survey_id: "survey-1" }, occurred_at: relevantTime },
+  { id: "15", customer_id: 42, channel: "amazon", name: "recommendation_click", sn: "QA-AMZ", properties: { product_id: "product-2" }, occurred_at: relevantTime },
+  { id: "16", customer_id: 42, channel: "amazon", name: "outbound_jump", sn: "QA-AMZ", properties: { product_id: "product-2" }, occurred_at: relevantTime },
+  { id: "17", customer_id: 42, channel: "dtc", name: "product_impression", sn: "MOSH-QA-1", properties: { product_id: "product-1" }, occurred_at: relevantTime },
+  { id: "18", customer_id: 42, channel: "amazon", name: "product_impression", sn: "sample-a", properties: { product_id: "product-2", sample: true }, occurred_at: relevantTime },
+  { id: "19", customer_id: 99, channel: "amazon", name: "outbound_jump", sn: "OTHER", properties: { product_id: "product-2" }, occurred_at: relevantTime },
+  { id: "20", customer_id: 42, channel: "dtc", name: "outbound_jump", sn: "MOSH-QA-1", properties: { product_id: "product-2" }, occurred_at: relevantTime },
+];
+const catalog = [
+  { id: "product-1", customer_id: 42, channel: "dtc", title: "Honey oat bars" },
+  { id: "product-2", customer_id: 42, channel: "amazon", title: "Oat protein mix" },
+  { id: "product-3", customer_id: 42, channel: "amazon", title: "Plain oat bar" },
+  { id: "product-4", customer_id: 99, channel: "amazon", title: "Other brand oat bar" },
 ];
 const communityPosts = [
   { id: "post-1", customer_id: 42, channel: "dtc", title: "Instagram post", source: "instagram", product_id: "product-1", product_title: "Honey oat bars", rating: null },
@@ -37,6 +49,7 @@ const reports = [{
 let queries: URL[];
 let reportRows: typeof reports;
 let communityState: "enabled" | "disabled" | "error";
+let productRows: typeof catalog | null;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -44,6 +57,7 @@ beforeEach(() => {
   queries = [];
   reportRows = structuredClone(reports);
   communityState = "enabled";
+  productRows = catalog.slice();
   mocks.customer.mockReset().mockResolvedValue(42);
   mocks.database.mockReturnValue(createClient("https://testing.supabase.co", "test", {
     global: { fetch: async (input) => {
@@ -62,6 +76,11 @@ beforeEach(() => {
       }
       if (url.pathname.endsWith("/hommio_attribution_report")) {
         return Response.json(reportRows.filter(scope));
+      }
+      if (url.pathname.endsWith("/hommio_product")) {
+        if (!productRows) return Response.json({ message: "Unavailable" }, { status: 503 });
+        const start = Number(params.get("offset"));
+        return Response.json(productRows.filter(scope).slice(start, start + Number(params.get("limit"))));
       }
       if (url.pathname.endsWith("/hommio_community_setting")) {
         if (communityState === "error") return Response.json({ message: "Unavailable" }, { status: 503 });
@@ -97,7 +116,7 @@ it("counts unique real card opens in the period and never presents sample attrib
     expect.objectContaining({ key: "active_household", display: "1", sample: false }),
     expect.objectContaining({ key: "cumulative_revenue", display: null, state: "no_report" }),
   ]) });
-  expect(queries).toHaveLength(4);
+  expect(queries).toHaveLength(5);
   expect(queries.every(url=>url.searchParams.get("customer_id")==="eq.42"&&url.searchParams.get("channel")==="eq.dtc")).toBe(true);
   expect((await read("amazon")).payload).toMatchObject({ readings: expect.arrayContaining([
     expect.objectContaining({ key: "active_household", display: "1", sample: false }),
@@ -149,6 +168,24 @@ it("uses the actual channel report when it exists and ignores sample rows in the
   }]);
 });
 
+it("returns all scoped catalog products, joining only real activity for the same brand and channel", async () => {
+  const amazon = await read("amazon");
+  expect(amazon.payload.products).toEqual([
+    { label: "Oat protein mix", impressions: null, clicks: 1, visits: 1 },
+    { label: "Plain oat bar", impressions: null, clicks: 0, visits: 0 },
+  ]);
+  const dtc = await read();
+  expect(dtc.payload.products).toEqual([{ label: "Honey oat bars", impressions: 1, clicks: 0, visits: 0 }]);
+});
+
+it("pages through the full product catalog and isolates catalog failures", async () => {
+  productRows = Array.from({ length: 501 }, (_, index) => ({ ...catalog[0], id: `product-${index}`, title: `Product ${index}` }));
+  expect((await read()).payload.products).toHaveLength(501);
+  expect((await read("amazon")).payload.products).toEqual([]);
+  productRows = null;
+  expect(await read()).toMatchObject({ status: 200, payload: { products: null, readings: expect.any(Array) } });
+});
+
 it("returns scoped chart counts, rate denominators and independent coupon stages from existing events", async () => {
   const dtc = await read();
   expect(dtc.payload).toMatchObject({
@@ -164,5 +201,5 @@ it("returns scoped chart counts, rate denominators and independent coupon stages
   const amazon = await read("amazon");
   expect(amazon.payload).toMatchObject({ search: { searches: 0, hits: 0, misses: 0, terms: [] }, survey: { completed: 0 } });
   expect(amazon.payload.coupon).toBeUndefined();
-  expect(queries).toHaveLength(8);
+  expect(queries).toHaveLength(10);
 });

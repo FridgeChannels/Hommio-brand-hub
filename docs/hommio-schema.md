@@ -177,6 +177,7 @@ Batches 首次解析品牌时，从已验证用户对应的 `customer` 嵌入订
 | Quikr | `hommio_quikr_link`、`hommio_product`、`hommio_coupon`、`hommio_campaign`、`hommio_quikr_document` | 新链接写入 `hommio_quikr_link`。说明和条目写入 `hommio_quikr_document` |
 | Dashboard | `hommio_event`、`hommio_attribution_report`、`hommio_point_ledger`、`hommio_action_report`、`hommio_community_post`、`hommio_survey_response` | 样例同步写入带 `sample` 的行。真实埋点和归因导入还没接 |
 | V1.1 Analytics | `hommio_event`、`hommio_attribution_report`、`hommio_community_setting`、`hommio_visible_community_post` | 按品牌、渠道和本月读取非样例开卡、领券、跳转、推荐点击、Quikr 搜索、问卷提交与社区商品点击。活跃家庭按 `sn` 去重，Quikr 采纳 `properties.query`、`properties.outcome` 聚合搜索词和命中，问卷按 `complete_survey` 事件计完成数，带 `properties.coupon_id` 的 `outbound_jump` 计带券出站。归因报告使用 `source`、`period_start`、`period_end`、`currency`、`attributed_revenue`、`attributed_orders`，排除样例。Belonging 读取授权 `enabled`、消费者已发布且可见总数和最新 100 条明细。视图字段为 `id`、`title`、`author`、`source`、`rating`、`image_url`、`product_id`、`product_title`，按 `posted_at` 和 `id` 排序。`community_product_click` 按 `properties.post_id`、`properties.product_id` 汇总。社区曝光、内容点击以及按单次搜索去重的跳转率仍待可用数据。 |
+| V1.1 Product ranking | `hommio_product`、`hommio_event` | 目录按已登录 `customer_id` 和 `channel` 分页读取 `id`、`title`，用 `hommio_event.properties.product_id` 与目录主键匹配。读取本月非样例 `product_impression`、`recommendation_click`、`outbound_jump`；无目录曝光记录时曝光列缺数。转化为带商品 ID 的出站数除以推荐点击，点击为零时无转化率。只读。 |
 | 会员前提 | `customer_shopify` 配置、`hommio_integration` | 不在这里写等级。Toki 查询字段还没有 |
 
 ### Setup Status

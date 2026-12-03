@@ -9,6 +9,31 @@ export interface FactEvent {
   properties: Record<string, unknown>;
 }
 
+interface ProductActivity {
+  impressions: number;
+  clicks: number;
+  visits: number;
+}
+
+const productEventFields = new Map<string, keyof ProductActivity>([
+  ["product_impression", "impressions"],
+  ["recommendation_click", "clicks"],
+  ["outbound_jump", "visits"],
+]);
+
+export function countProductActivity(events: FactEvent[]) {
+  const activity = new Map<string, ProductActivity>();
+  for (const event of events) {
+    const field = productEventFields.get(event.name);
+    const productId = event.properties.product_id;
+    if (!field || typeof productId !== "string" || !productId) continue;
+    const counts = activity.get(productId) ?? { impressions: 0, clicks: 0, visits: 0 };
+    counts[field]++;
+    activity.set(productId, counts);
+  }
+  return activity;
+}
+
 export interface FactReport {
   channel: DashboardChannel;
   source: "shopify" | "amazon_attribution";
@@ -233,17 +258,9 @@ export function readDashboardFacts(input: {
   const points = facts.points.filter((row) => inTime(row.createdAt, from, to));
   const reportedActions = facts.actionReports.filter((row) => inTime(row.reportedAt, from, to));
 
-  const productIds = new Set<string>();
-  for (const event of [...impressions, ...clicks, ...jumps]) {
-    const productId = event.properties.product_id;
-    if (typeof productId === "string" && productId) productIds.add(productId);
-  }
-  const ranking = [...productIds].map((productId) => {
-    const impressionCount = impressions.filter((event) => event.properties.product_id === productId).length;
-    const clickCount = clicks.filter((event) => event.properties.product_id === productId).length;
-    const jumpCount = jumps.filter((event) => event.properties.product_id === productId).length;
-    return `${productId} · ${impressionCount} impressions · ${clickCount} clicks · ${jumpCount} jumps`;
-  }).join("\n");
+  const ranking = [...countProductActivity([...impressions, ...clicks, ...jumps])]
+    .map(([productId, counts]) => `${productId} · ${counts.impressions} impressions · ${counts.clicks} clicks · ${counts.visits} jumps`)
+    .join("\n");
 
   const values: Record<string, MetricReading> = {
     active_household: activity("active_household", activeDisplay, eventSample, activeSeries),

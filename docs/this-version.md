@@ -726,4 +726,24 @@ Recipes 新建与编辑页的内嵌预览和弹窗使用相同的消费者手机
 
 ### 2026-12-03 · Brand identity 保存入口
 
-4180 的 Brand identity 表单直接显示 Save brand identity，无可写品牌资料时禁用并就地说明。Extract website colors 保留在辅助操作，沿用当前品牌资料的写入范围、字段校验与预览。覆盖两个渠道的入口与受控保存，实际 QA 的品牌资料为空时验预览分支。
+4180 的 Brand identity 在页头右侧直接显示 Save brand identity，无可写品牌资料时禁用并在表单之前说明。Extract website colors 留在 Website URL 下，沿用当前品牌资料的写入范围、字段校验与预览。覆盖两个渠道的入口与受控保存，实际 QA 的品牌资料为空时验预览分支。
+
+### Analytics · 商品排名表
+
+4180 的 DTC 与 Amazon Analytics 共用商品排名表，读取全部当前渠道目录，按商品显示曝光、推荐点击、出站跳转和出站转化率。无来源和无分母显示横线。只读既有数据，延用当前品牌、渠道、本月和样例隔离。
+
+### Batches · 行入口 View
+
+Batches 总列表每行的单批次入口展示 View，沿用现有目的页。批量及订单内的配置使用各自原文案。
+
+### Batches · 整行查看
+
+Batches 总列表整行进入批次 Overview，Batch ID 支持键盘，Order 链接保留。移除独立 View、勾选列和批量配置栏。订单箱单及已有配置地址继续可用。
+
+### Batches · 列表搜索
+
+Batches 总列表使用批次号及序列号搜索，移除 All statuses 下拉。Orders 与 Campaigns 沿用各自的筛选。
+
+### DS · 页头搜索
+
+后台页面级列表搜索放在主标题右侧，适用于 Orders、Batches、Campaigns、Products、Coupons、Survey、Recipes 及独立样例的旧内容目录。沿用各列表原查询和业务行为，窗口不足时页头操作换行。

@@ -228,7 +228,10 @@
     if(!scope)return '';
     return '<span class="mock-tag" title="'+h(scope)+'" aria-label="'+h('mockdata. '+scope)+'">mockdata</span>';
   }
-  const head=({title,desc,actions=''})=>'<header class="page-head"><div class="heading-row"><h1>'+h(title)+'</h1>'+(actions?'<div class="heading-actions">'+actions+'</div>':'')+'</div>'+(desc?'<p>'+h(desc)+'</p>':'')+'</header>';
+  const pageSearch=(label,action,{placeholder=label,value='',attrs:inputAttrs}={})=>
+    '<label class="page-search">'+icon('search',16)+'<input type="search" aria-label="'+h(label)+
+    '" placeholder="'+h(placeholder)+'" value="'+h(value)+'" data-input="'+h(action)+'" '+attrs(inputAttrs)+'></label>';
+  const head=({title,desc,actions='',search=''})=>'<header class="page-head"><div class="heading-row"><h1>'+h(title)+'</h1>'+((search||actions)?'<div class="heading-actions">'+search+actions+'</div>':'')+'</div>'+(desc?'<p>'+h(desc)+'</p>':'')+'</header>';
   const empty=(title,desc,action='')=>'<section class="empty panel">'+icon('search',24)+'<h2>'+h(title)+'</h2><p>'+h(desc)+'</p>'+action+'</section>';
   const overlay=document.getElementById('overlay');
   let returnFocus=null;
@@ -251,7 +254,7 @@
     returnFocus=null;
   });
   overlay.addEventListener('click',e=>{if(e.target===overlay){const r=overlay.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();}});
-  const H=window.Hub={ctx,h,get,set,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,actionMenu,head,badge,mockTag,empty,render,go,href,toast,close,
+  const H=window.Hub={ctx,h,get,set,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,actionMenu,head,pageSearch,badge,mockTag,empty,render,go,href,toast,close,
     dialog:(...args)=>displayOverlay('modal',...args),drawer:(...args)=>displayOverlay('drawer',...args),
     beforeNavigate:fn=>{navigationGuard=fn;},
     action:(name,fn)=>actions.set(name,fn),page:(prefix,fn)=>routes.set(prefix,fn),afterRender:fn=>hooks.push(fn)};

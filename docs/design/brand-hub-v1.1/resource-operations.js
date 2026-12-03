@@ -27,8 +27,9 @@
     const products=H.resources('products');
     const setup=q.get('setup')==='1';
     const setupAction=!setup?'':H.get('setup-products',false)?H.link('Back to Analytics','/brand/analytics'):H.button('Confirm catalog','op-confirm-catalog',{variant:'primary',attrs:{disabled:!products.length}});
-    const render=()=>H.head({title:'Products',desc:'Browse the authorized Amazon catalog for each selling account.',actions:setupAction+(H.amazonResources?.catalogActions()||'')})+
-      panel('Amazon catalog items','<label class="res-search">'+H.icon('search')+'<input type="search" aria-label="Search Amazon products" data-input="op-catalog-search" placeholder="Search by product or ASIN"></label><div class="table-scroll" role="region" tabindex="0" aria-label="Amazon catalog items"><table class="data-table"><thead><tr><th>Product</th><th>ASIN</th><th>Marketplace</th><th>Brand</th><th>Product types</th></tr></thead><tbody>'+
+    const render=()=>H.head({title:'Products',desc:'Browse the authorized Amazon catalog for each selling account.',actions:setupAction+(H.amazonResources?.catalogActions()||''),
+      search:H.pageSearch('Search Amazon products','op-catalog-search',{placeholder:'Search by product or ASIN',attrs:{'aria-controls':'op-amazon-catalog'}})})+
+      panel('Amazon catalog items','<div id="op-amazon-catalog" class="table-scroll" role="region" tabindex="0" aria-label="Amazon catalog items"><table class="data-table"><thead><tr><th>Product</th><th>ASIN</th><th>Marketplace</th><th>Brand</th><th>Product types</th></tr></thead><tbody>'+
         products.map(row=>'<tr data-catalog-row="'+h([row.name,row.asin,row.accountId].filter(Boolean).join(' ').toLowerCase())+'"><td>'+H.button(row.name,'op-amazon-product',{variant:'ghost',attrs:{'data-id':row.id}})+'</td><td>'+h(row.asin||'—')+'</td><td>'+h(row.marketplace||'—')+'</td><td>'+h(row.brand||(location.protocol==='file:'?'Fieldwork Coffee':'—'))+'</td><td>'+h(row.productTypes?.join(', ')||'—')+'</td></tr>').join('')+'</tbody></table><p id="op-catalog-empty" '+(products.length?'hidden':'')+'>No matching catalog items.</p></div>',location.protocol==='file:'?marker('Local Amazon selling accounts and sample catalog items'):'')+
       (H.amazonResources?.catalog()||'');
     const id=q.get('detail');

@@ -325,11 +325,19 @@
     }).join('');
   }
 
-  function rankedProducts(products) {
-    const sorted=sortedBy(products,'clicks');
-    return H.analyticsTable('Recommended product ranking',
-      [['Product'],['Impressions',true],['Recommendation clicks',true],['Store visits',true],['Recommendation CTR',true]],
-      sorted.map(product=>[product.label,product.impressions,product.clicks,product.visits,percentCell(product.clicks,product.impressions)]),2);
+  function productRanking(products) {
+    const ranked=sortedBy(products||[],'clicks');
+    const sortable=ranked.length>0;
+    const hasImpressions=ranked.some(product=>product.impressions!=null);
+    const columns=[['Product',false,sortable],['Impression',true,hasImpressions],['Click',true,sortable],
+      ['Jump',true,sortable],['Conversion rate',true,sortable]];
+    const table=H.analyticsTable('Product ranking',columns,
+      ranked.map(({label,impressions,clicks,visits})=>[label,impressions,clicks,visits,percentCell(visits,clicks)]),sortable?2:undefined);
+    if(products===null)return {status:'Could not load the product catalog.',
+      content:table+'<div class="in-full-list">'+H.button('Retry product ranking','in-retry-analytics')+'</div>'};
+    if(!sortable)return {status:'No products in this channel.',content:table};
+    const rate='Conversion rate is Jump ÷ Click and is unavailable when a product has no clicks.';
+    return {content:table,note:(hasImpressions?'':'No impression data is available for this period. ')+rate};
   }
 
   function couponStages(coupon) {
@@ -365,7 +373,7 @@
       ...(survey?.questions?{survey_results:survey.questions.length?{content:surveyResults(survey.questions)}:
         {status:'No survey results in this period'}}:{}),
       ...(coupon?{coupon_funnel:{content:couponStages(coupon)}}:{}),
-      ...(products?{product_ranking:products.length?{content:rankedProducts(products)}:{status:'No product activity in this period'}}:{}),
+      ...(products!==undefined?{product_ranking:productRanking(products)}:{}),
       ...(tools?{tool_usage:tools.length?{content:barList(sortedBy(tools,'value'))}:{status:'No tool activity in this period'}}:{}),
       ...(points?{points_issued:points.status?{status:points.status}:{value:count(points.total),unit:'pts',
         content:points.total?trendChart(points.series,'Points issued',{kind:'bar',caption:'Points issued by day'}):''}}:{}),
@@ -881,29 +889,33 @@
       if(initials)initials.hidden=!usesExample(identityDraft,'logo');
     }
   }
-  function identityAppearance(d,{saved,canSave,canExtract,label='Sample settings',note=''}){
+  function identitySaveButton(canSave){
+    return H.button('Save brand identity','in-save-identity',{variant:'primary',
+      attrs:canSave?{}:{disabled:true,'aria-describedby':'in-save-unavailable'}});
+  }
+  function identityAppearance(d,{saved,canExtract,label='Sample settings',note=''}){
     const photo='<div class="in-logo-upload"><div id="in-current-logo">'+logoTag(d)+'</div>'+
       '<input hidden type="file" accept="image/png,image/jpeg,image/webp" data-change="in-upload" aria-label="Upload brand logo" id="in-logo-file">'+
       H.actionMenu('brand logo',H.button('Choose image','in-choose-logo'),H.button('Use initials','in-initials',{variant:'ghost'}))+'</div>';
-    const save=H.button('Save brand identity','in-save-identity',{variant:'primary',
-      attrs:canSave?{}:{disabled:true,'aria-describedby':'in-save-unavailable'}});
     return '<div class="in-identity"><section class="panel"><div class="panel-head"><h2>Brand appearance</h2>'+H.badge(saved?'Saved':label,saved?'green':'neutral')+'</div><div class="panel-body stack">'+
-      (canSave&&note?'<p class="muted">'+h(note)+'</p>':'')+
+      (note?'<p class="muted">'+h(note)+'</p>':'')+
       brandField('logo','<div class="field in-field"><span>Brand logo</span>'+photo+'<small class="muted">PNG, JPEG or WebP. Up to 800 KB.</small></div>')+
       brandField('name',field('Brand name','<input id="in-name" maxlength="60" required value="'+h(d.name)+'" data-input="in-preview">'))+
       brandField('primaryColor',H.colorField('primary','Primary color',d.primaryColor,'Colors the pack-size badge and the selected item in the bottom navigation.'))+
       brandField('secondaryColor',H.colorField('secondary','Secondary color',d.secondaryColor,'Colors the background of the Use Coupons strip below the product poster.'))+
       brandField('website',field('Website URL','<input id="in-site" type="url" required value="'+h(d.website)+'" data-input="in-preview">'))+
-      '<div class="in-form-actions">'+save+(canExtract?H.button('Extract website colors','in-extract-website'):'')+'</div>'+
-      (!canSave?'<p class="muted" id="in-save-unavailable">'+h(note)+'</p>':'')+'</div></section>'+identityPreview(d)+'</div>';
+      (canExtract?'<div class="in-form-actions">'+H.button('Extract website colors','in-extract-website')+'</div>':'')+
+      '</div></section>'+identityPreview(d)+'</div>';
   }
   H.page(base+'/settings/identity',(_path,q)=>{
     const back=q.get('setup')==='1'?H.link('Back to dashboard',base+'/dashboard',{variant:'ghost',icon:'arrow-left'}):'';
-    const header=H.head({crumb:'Settings',title:'Brand identity',desc:'Set how your brand appears when a household taps a card.',actions:back});
+    const live=liveSettings();
+    const save=live?'<span data-identity-save hidden></span>':identitySaveButton(true);
+    const header=H.head({crumb:'Settings',title:'Brand identity',desc:'Set how your brand appears when a household taps a card.',actions:back+save});
     canSaveLiveIdentity=false;
-    if(liveSettings())return header+'<div data-live-identity><p role="status">Loading brand identity…</p></div>';
+    if(live)return header+'<div class="stack" data-live-identity><p role="status">Loading brand identity…</p></div>';
     identityDraft=identity();
-    return header+identityAppearance(identityDraft,{saved:Boolean(H.get('identity',null)||H.get('setup-identity',false)),canSave:true});
+    return header+identityAppearance(identityDraft,{saved:Boolean(H.get('identity',null)||H.get('setup-identity',false))});
   });
   H.afterRender(()=>{
     const target=document.querySelector('[data-live-identity]');
@@ -924,10 +936,13 @@
       canSaveLiveIdentity=Boolean(brand);
       identityDraft={name:brand?.brandName||account.customer.nickname||'',website:brand?.website||'',logo:brand?.brandLogo||'',
         primaryColor:savedColor(brand?.primaryColor,''),secondaryColor:savedColor(brand?.secondaryColor,''),mockFields:[]};
-      const note=brand?'Saving updates the eligible cards owned by this brand.':
-        'This brand has no card that can receive these settings. Changes stay in this preview.';
-      target.innerHTML=identityAppearance(identityDraft,{saved:Boolean(brand?.brandName),canSave:canSaveLiveIdentity,
-        canExtract:true,label:'Preview only',note});
+      const unavailable=canSaveLiveIdentity?'':
+        '<p class="muted" id="in-save-unavailable">This brand has no card that can receive these settings. Changes stay in this preview.</p>';
+      target.innerHTML=unavailable+identityAppearance(identityDraft,{saved:Boolean(brand?.brandName),
+        canExtract:true,label:'Preview only',note:canSaveLiveIdentity?'Saving updates the eligible cards owned by this brand.':''});
+      const save=target.previousElementSibling.querySelector('[data-identity-save]');
+      save.innerHTML=identitySaveButton(canSaveLiveIdentity);
+      save.hidden=false;
     } catch(error){if(target.isConnected)target.innerHTML='<p role="alert">'+h(error.message)+'</p>';}
   }
   const element=id=>document.getElementById(id);

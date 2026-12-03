@@ -37,13 +37,13 @@ async function request(channel, query, payload) {
 }
 
 const listToolbar = () => '<div class="recipe-toolbar">' +
-  '<label class="res-search">' + icon('search', 16) + '<input type="search" aria-label="Search recipes" placeholder="Search recipes" data-input="recipe-filter"></label>' +
   '<label class="field"><span>Status</span><select aria-label="Status" data-change="recipe-filter"><option value="">All statuses</option><option value="draft">Draft</option><option value="published">Published</option></select></label>' +
   '<label class="field"><span>Sort by</span><select aria-label="Sort by" data-change="recipe-filter"><option value="newest">Last updated · newest</option><option value="oldest">Last updated · oldest</option></select></label></div>';
+const listSearch = () => document.querySelector('[data-input="recipe-filter"]');
 
 function listRows() {
   const toolbar = byId('recipe-page').querySelector('.recipe-toolbar');
-  const search = toolbar.querySelector('input').value.trim().toLowerCase();
+  const search = listSearch().value.trim().toLowerCase();
   const [status, order] = [...toolbar.querySelectorAll('select')].map(el => el.value);
   const rows = list.recipes.filter(row => row.title.toLowerCase().includes(search) && (!status || status === (row.enabled ? 'published' : 'draft')));
   rows.sort((a, b) => {
@@ -74,6 +74,9 @@ function loadFailure(root, problem) {
 }
 
 async function loadList(root) {
+  const search = listSearch();
+  search.disabled = true;
+  search.value = '';
   root.innerHTML = reading;
   const channel = H.channel();
   try {
@@ -85,6 +88,7 @@ async function loadList(root) {
       return;
     }
     root.innerHTML = '<section class="panel recipe-list-panel">' + listToolbar() + '<div id="recipe-list-rows"></div></section>';
+    search.disabled = false;
     listRows();
   } catch (problem) {
     if (root.isConnected) loadFailure(root, problem);
@@ -374,7 +378,8 @@ function loadPage() {
 }
 
 H.page(base, path => {
-  if (path === base) return H.head({ title: 'Recipes', desc: 'Create and manage recipes for your customers.', actions: createLink() }) + '<div id="recipe-page"></div>';
+  if (path === base) return H.head({ title: 'Recipes', desc: 'Create and manage recipes for your customers.', actions: createLink(),
+    search: H.pageSearch('Search recipes','recipe-filter',{attrs:{disabled:true,'aria-controls':'recipe-page'}}) }) + '<div id="recipe-page"></div>';
   if (path === base + '/new' || editId(path))
     return H.head({ title: path.endsWith('/new') ? 'Create Recipe' : 'Edit Recipe' }) + '<div id="recipe-page"></div>';
   return H.empty('Recipe unavailable', 'Open an existing recipe or create a new one.', link('Back to Recipes', base));

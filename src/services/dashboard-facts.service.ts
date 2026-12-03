@@ -1,5 +1,5 @@
-import { buildSampleFacts, eachDay, readDashboardFacts, type DashboardChannel, type DashboardFacts, type FactEvent, type MetricReading } from "../hommio/dashboard-facts.js";
-import { loadDashboardFacts, loadLiveCommunityInventory, loadLiveDashboardFacts, replaceSampleFacts } from "../repositories/hommio-dashboard-facts.repo.js";
+import { buildSampleFacts, countProductActivity, eachDay, readDashboardFacts, type DashboardChannel, type DashboardFacts, type FactEvent, type MetricReading } from "../hommio/dashboard-facts.js";
+import { loadDashboardFacts, loadLiveCommunityInventory, loadLiveDashboardFacts, loadLiveDashboardProducts, replaceSampleFacts } from "../repositories/hommio-dashboard-facts.repo.js";
 
 export function monthRange(at = new Date()): { from: string; to: string } {
   const from = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)).toISOString();
@@ -88,19 +88,29 @@ export async function readLiveBrandDashboard(customerId: number, channel: Dashbo
   const { from } = monthRange(at);
   const nextMonth = Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1);
   const to = new Date(Math.min(nextMonth - 1, at.getTime())).toISOString();
-  const [facts, inventory] = await Promise.all([
+  const [facts, inventory, catalog] = await Promise.all([
     loadLiveDashboardFacts(customerId, channel, from, new Date(nextMonth).toISOString()),
     loadLiveCommunityInventory(customerId, channel).catch(() => null),
+    loadLiveDashboardProducts(customerId, channel).catch(() => null),
   ]);
   const readings = readDashboardFacts({ channel, from, to, facts }).filter(reading => LIVE_METRICS.has(reading.key));
   const events = facts.events.filter(event => event.occurredAt >= from && event.occurredAt <= to);
   const { search, survey, coupon } = summarizeLiveActivity(events, from, to);
+  const productActivity = countProductActivity(events);
+  const hasImpressions = catalog?.some(({ id }) => (productActivity.get(id)?.impressions ?? 0) > 0);
+  const rankedProducts = catalog?.map(({ id, title }) => {
+    const counts = productActivity.get(id);
+    return {
+      label: title, impressions: hasImpressions ? counts?.impressions ?? 0 : null,
+      clicks: counts?.clicks ?? 0, visits: counts?.visits ?? 0,
+    };
+  }) ?? null;
   const reports = facts.reports.filter(report => report.periodStart <= to.slice(0, 10) && report.periodEnd >= from.slice(0, 10))
     .map(report => ({
       source: report.source, start: report.periodStart, end: report.periodEnd,
       currency: report.currency, revenue: report.attributedRevenue, orders: report.attributedOrders,
     }));
-  const analytics = { from, to, readings, reports, search, survey, coupon: channel === "dtc" ? coupon : undefined };
+  const analytics = { from, to, readings, reports, search, survey, products: rankedProducts, coupon: channel === "dtc" ? coupon : undefined };
   if (!inventory?.enabled) return { ...analytics, community: inventory };
 
   const clicks = events.filter(event => event.name === "community_product_click");
