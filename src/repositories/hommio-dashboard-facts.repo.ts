@@ -16,12 +16,17 @@ async function allRows<Row>(page: (start: number, end: number) => PromiseLike<{ 
   }
 }
 
-export async function loadLiveDashboardFacts(customerId: number, channel: DashboardChannel, from: string, nextMonth: string): Promise<DashboardFacts> {
+export async function loadLiveDashboardFacts(customerId: number, channel: DashboardChannel, from: string, nextMonth: string, overview = false): Promise<DashboardFacts> {
   const db = getSupabase();
+  const eventNames = ["open_card", "claim_coupon", "outbound_jump"];
+  if (!overview) {
+    eventNames.push("recommendation_click", "product_impression", "community_product_click", "quikr_search", "complete_survey");
+    if (channel === "dtc") eventNames.push("add_shopping_item");
+  }
   const [events, reports] = await Promise.all([
     allRows((start, end) => db.from("hommio_event").select("sn, name, occurred_at, properties")
       .eq("customer_id", customerId).eq("channel", channel).gte("occurred_at", from).lt("occurred_at", nextMonth)
-      .in("name", ["open_card", "claim_coupon", "outbound_jump", "recommendation_click", "product_impression", "community_product_click", "quikr_search", "complete_survey"])
+      .in("name", eventNames)
       .or("properties->>sample.is.null,properties->>sample.neq.true")
       .order("occurred_at").order("id").range(start, end)),
     allRows((start, end) => db.from("hommio_attribution_report")
@@ -30,18 +35,27 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
       .lt("period_start", nextMonth.slice(0, 10)).gte("period_end", from.slice(0, 10))
       .order("period_start").order("id").range(start, end)),
   ]);
+  const realEvents = events.flatMap(row => {
+    const properties = asRecord(row.properties);
+    if (String(properties.sample) === "true" || row.sn?.startsWith("sample-")) return [];
+    return [{ sn: row.sn, channel, name: row.name, occurredAt: new Date(row.occurred_at).toISOString(), properties }];
+  });
   return {
-    events: events.flatMap(row => {
-      const properties = asRecord(row.properties);
-      if (String(properties.sample) === "true" || row.sn?.startsWith("sample-")) return [];
-      return [{ sn: row.sn, channel, name: row.name, occurredAt: new Date(row.occurred_at).toISOString(), properties }];
-    }),
+    events: realEvents,
     reports: reports.filter(row => !row.sample).map(row => ({
       channel, source: row.source, periodStart: row.period_start, periodEnd: row.period_end,
       currency: row.currency, attributedRevenue: Number(row.attributed_revenue),
       attributedOrders: row.attributed_orders, importedAt: row.imported_at, sample: false,
     })),
-    posts: [], points: [], actionReports: [], surveyAnswers: [], tokiConnected: false,
+    // Each of these server-side events is saved in the same transaction as its award.
+    points: channel === "dtc" ? realEvents.flatMap(event => {
+      const points = event.properties.points_awarded;
+      if (!event.sn || !["add_shopping_item", "complete_survey", "open_card", "recommendation_click", "claim_coupon"].includes(event.name) ||
+          typeof points !== "number" || !Number.isSafeInteger(points) || points <= 0) return [];
+      return [{ points, actionKey: event.name === "recommendation_click" ? "click_recommended_product" : event.name,
+        createdAt: event.occurredAt }];
+    }) : [],
+    posts: [], actionReports: [], surveyAnswers: [], tokiConnected: false,
   };
 }
 

@@ -9,7 +9,7 @@ vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: mocks.data
 const path = "/api/admin/dashboard-metrics";
 const relevantTime = "2026-12-03T05:00:00Z";
 const events = [
-  { id: "0", customer_id: 42, channel: "dtc", name: "open_card", sn: "MOSH-QA-1", properties: {}, occurred_at: relevantTime },
+  { id: "0", customer_id: 42, channel: "dtc", name: "open_card", sn: "MOSH-QA-1", properties: { points_awarded: 4 }, occurred_at: relevantTime },
   { id: "1", customer_id: 42, channel: "dtc", name: "open_card", sn: "MOSH-QA-1", properties: {}, occurred_at: relevantTime },
   { id: "2", customer_id: 42, channel: "dtc", name: "open_card", sn: "sample-a", properties: { sample: true }, occurred_at: relevantTime },
   { id: "3", customer_id: 42, channel: "dtc", name: "open_card", sn: "OLD", properties: {}, occurred_at: "2026-11-30T23:59:59Z" },
@@ -18,18 +18,25 @@ const events = [
   { id: "6", customer_id: 42, channel: "dtc", name: "community_product_click", sn: "MOSH-QA-1", properties: { post_id: "post-1", product_id: "product-1" }, occurred_at: relevantTime },
   { id: "7", customer_id: 42, channel: "dtc", name: "community_product_click", sn: "sample-post", properties: { sample: true, post_id: "post-1", product_id: "product-1" }, occurred_at: relevantTime },
   { id: "8", customer_id: 42, channel: "amazon", name: "community_product_click", sn: "QA-AMZ", properties: { post_id: "amz-1", product_id: "product-2" }, occurred_at: relevantTime },
-  { id: "9", customer_id: 42, channel: "dtc", name: "claim_coupon", sn: "MOSH-QA-1", properties: { coupon_id: "first" }, occurred_at: "2026-12-03T04:00:00Z" },
+  { id: "9", customer_id: 42, channel: "dtc", name: "claim_coupon", sn: "MOSH-QA-1", properties: { coupon_id: "first", points_awarded: 2 }, occurred_at: "2026-12-03T04:00:00Z" },
   { id: "10", customer_id: 42, channel: "dtc", name: "outbound_jump", sn: "MOSH-QA-1", properties: { coupon_id: "first" }, occurred_at: relevantTime },
   { id: "11", customer_id: 42, channel: "dtc", name: "quikr_search", sn: "MOSH-QA-1", properties: { query: "Cocoa", outcome: "hit" }, occurred_at: relevantTime },
   { id: "12", customer_id: 42, channel: "dtc", name: "quikr_search", sn: "MOSH-QA-1", properties: { query: " cocoa ", outcome: "none" }, occurred_at: relevantTime },
   { id: "13", customer_id: 42, channel: "dtc", name: "quikr_search", sn: "sample-a", properties: { query: "sample", outcome: "none", sample: true }, occurred_at: relevantTime },
-  { id: "14", customer_id: 42, channel: "dtc", name: "complete_survey", sn: "MOSH-QA-1", properties: { survey_id: "survey-1" }, occurred_at: relevantTime },
+  { id: "14", customer_id: 42, channel: "dtc", name: "complete_survey", sn: "MOSH-QA-1", properties: { survey_id: "survey-1", points_awarded: 10 }, occurred_at: relevantTime },
   { id: "15", customer_id: 42, channel: "amazon", name: "recommendation_click", sn: "QA-AMZ", properties: { product_id: "product-2" }, occurred_at: relevantTime },
   { id: "16", customer_id: 42, channel: "amazon", name: "outbound_jump", sn: "QA-AMZ", properties: { product_id: "product-2" }, occurred_at: relevantTime },
   { id: "17", customer_id: 42, channel: "dtc", name: "product_impression", sn: "MOSH-QA-1", properties: { product_id: "product-1" }, occurred_at: relevantTime },
   { id: "18", customer_id: 42, channel: "amazon", name: "product_impression", sn: "sample-a", properties: { product_id: "product-2", sample: true }, occurred_at: relevantTime },
   { id: "19", customer_id: 99, channel: "amazon", name: "outbound_jump", sn: "OTHER", properties: { product_id: "product-2" }, occurred_at: relevantTime },
   { id: "20", customer_id: 42, channel: "dtc", name: "outbound_jump", sn: "MOSH-QA-1", properties: { product_id: "product-2" }, occurred_at: relevantTime },
+  { id: "21", customer_id: 42, channel: "dtc", name: "add_shopping_item", sn: "MOSH-QA-1", properties: { points_awarded: 4 }, occurred_at: relevantTime },
+  { id: "22", customer_id: 42, channel: "dtc", name: "add_shopping_item", sn: "MOSH-QA-1", properties: { points_awarded: 0 }, occurred_at: relevantTime },
+  { id: "23", customer_id: 99, channel: "dtc", name: "add_shopping_item", sn: "OTHER", properties: { points_awarded: 40 }, occurred_at: relevantTime },
+  { id: "24", customer_id: 42, channel: "amazon", name: "add_shopping_item", sn: "QA-AMZ", properties: { points_awarded: 40 }, occurred_at: relevantTime },
+  { id: "25", customer_id: 42, channel: "dtc", name: "add_shopping_item", sn: "sample-a", properties: { sample: true, points_awarded: 123 }, occurred_at: relevantTime },
+  { id: "26", customer_id: 42, channel: "amazon", name: "quikr_search", sn: "QA-AMZ", properties: { query: "amazon question", outcome: "none" }, occurred_at: relevantTime },
+  { id: "27", customer_id: 42, channel: "dtc", name: "recommendation_click", sn: "MOSH-QA-1", properties: { points_awarded: 3 }, occurred_at: relevantTime },
 ];
 const catalog = [
   { id: "product-1", customer_id: 42, channel: "dtc", title: "Honey oat bars" },
@@ -199,7 +206,40 @@ it("returns scoped chart counts, rate denominators and independent coupon stages
   });
   expect(dtc.payload.readings.find(({ key }: { key: string }) => key === "search_jump_rate")).toBeUndefined();
   const amazon = await read("amazon");
-  expect(amazon.payload).toMatchObject({ search: { searches: 0, hits: 0, misses: 0, terms: [] }, survey: { completed: 0 } });
+  expect(amazon.payload).toMatchObject({ search: { searches: 1, hits: 0, misses: 1, terms: [{ label: "amazon question", searches: 1, misses: 1 }] }, survey: { completed: 0 } });
   expect(amazon.payload.coupon).toBeUndefined();
   expect(queries).toHaveLength(10);
+});
+
+it("reports settled Hommio points by action for only the signed-in brand's DTC activity",async()=>{
+  const dtc=await read();
+  expect(dtc.payload.readings).toEqual(expect.arrayContaining([
+    expect.objectContaining({key:"points_issued",display:"23",sample:false}),
+    expect.objectContaining({key:"points_action_completion",display:expect.stringContaining("Add shopping list item · 1")}),
+  ]));
+  expect(dtc.payload.readings.find((row:{key:string})=>row.key==="points_action_completion").display)
+    .toContain("Click recommended product · 1");
+  const amazon=await read("amazon");
+  expect(amazon.payload.readings.map((row:{key:string})=>row.key)).not.toContain("points_issued");
+});
+
+it("returns actual Quikr search counts and match rates separately by channel",async()=>{
+  const dtc=await read();
+  expect(dtc.payload.readings).toEqual(expect.arrayContaining([
+    expect.objectContaining({key:"search_volume",display:"2",sample:false}),
+    expect.objectContaining({key:"search_hit_rate",display:"50%",sample:false}),
+  ]));
+  expect((await read("amazon")).payload.readings).toEqual(expect.arrayContaining([
+    expect.objectContaining({key:"search_volume",display:"1",sample:false}),
+    expect.objectContaining({key:"search_hit_rate",display:"0%",sample:false}),
+  ]));
+});
+
+it("uses the Dashboard's selected 7, 30 or 90 day UTC range without changing Analytics defaults",async()=>{
+  const dashboard=await read("dtc&days=7");
+  expect(dashboard.payload.from).toBe("2026-11-27T00:00:00.000Z");
+  expect(queries.find(url=>url.pathname.endsWith("/hommio_event"))?.searchParams.get("name")).toBe("in.(open_card,claim_coupon,outbound_jump)");
+  expect((await read()).payload.from).toBe("2026-12-01T00:00:00.000Z");
+  const denied=await read("dtc&days=500");
+  expect(denied.status).toBe(400);
 });

@@ -2,11 +2,13 @@
 
 2026-12-02 最新产品确认。品牌及渠道从卡的正式登记解析，无须 SN 对应 ASIN。选箱和选行为都是 Campaign 的圈人条件；显式“全部卡”涵盖所选渠道的仓内/已发登记卡。Amazon 消费者仅四项：For You、Shopping List、Quikr、Community。去除钱包底栏、找券、账号导向券包的入口，Amazon 社区仅展示本品牌 Amazon 商品的真实好评。菜谱内容可复用，商品搭配读取必须按品牌和卡渠道共同隔离。当前路由、接口差距与待做验收记录在 [菜单合同](brand-hub-menu-contract.md)。
 
-- For You 的 `banners` 按本卡命中的有效 Campaign 的优先级降序返回前五条，每个 Campaign 一条。商品 Banner 带 `destinationType: "product"` 和 `productId`，跳转取当前渠道商品的 `url`。活动页带 `destinationType: "activity"`，跳转取品牌保存的 HTTPS 地址。两种链接均在外部直接打开，独立的 `products` 保留现有购买流程。未命中可展示的活动时使用品牌已配置的渠道默认内容。
+- For You 的 `banners` 按本卡命中的有效 Campaign 的优先级降序返回前五条，每个 Campaign 一条。商品 Banner 带 `destinationType: "product"` 和 `productId`，跳转取当前渠道商品的 `url`。活动页带 `destinationType: "activity"`，跳转取品牌保存的 HTTPS 地址。DTC 的标准商品 Banner 和独立 `products` 先在 Hommio 打开 Shopify 商品组件。活动页和其他目标直接按出站合同打开。未命中可展示的活动时使用品牌已配置的渠道默认内容。
 
 ### 12 月 2 日实卡验收更新
 
 - `GET /api/consumer/cards/:sn/records` 的 `logoUrl` 是积分卡专用图，`shopUrl` 是已领取券的购物入口。品牌在 Resources → Rewards → Wallet settings 配置，两项都允许清空。没有专用图时显示品牌名，有效 Shopify 店可提供缺省购物地址。前往商店不表示测试券已在 Shopify 生效。
+- 搜索对已经通过本卡目的地检查的条目先匹配完整标题。唯一命中直接返回品牌保存的结果，同名需要补充说明，其余请求沿用已配置的匹配服务。
+- 实卡 Quikr 首屏调用 `GET /api/consumer/cards/:sn/quikr?view=menu`。返回正式卡的 sn、brand、channel、outboundPolicy 和 shortcuts（id、label）。Amazon 省略 coupons。选择商品时读取本卡首页目录，选择服务时再读取完整 Quikr 配置并依照当前归因设置解析链接。发布顺序为品牌后台、消费者端。
 - `GET /api/consumer/cards/:sn/quikr` 返回五个快捷入口的 id、label、url。商品和券读取当前卡可访问的内容，订阅、物流、订单帮助读取品牌在对应渠道保存的服务地址。快捷按钮无需模型调用。语音使用浏览器识别，先显示可编辑文字，再由持卡人提交到原 POST 接口。
 - 卡首页提供该品牌 DTC 的 `storefront.domain` 和 `storefront.origin`。后台 Products 的 Shopify product embed 验证公开店铺和主域。消费者购买以本文末尾的出站归因合同为准。结账由 Shopify 接管。
 - 头像请求 `GET /me`。访客响应中的 `canConnect` 取决于该卡品牌的有效店铺、顾客客户端和公开 HTTPS 消费者回调。Shopify 成功、取消或暂不可用均回到本卡券包。后台 Shopify 设置分别给出旧 FC 回调和已登记磁贴的回调；本地 HTTP 入口支持访客和页面测试，真实授权必须从已登记的 HTTPS 消费者站点开始。
@@ -147,6 +149,10 @@
 
 读、写：`hommio_list_item`。写入后再写 `hommio_dimension_value`，`dimension_key = shopping_ingredient`，`value` 是这项文字。
 
+已发布购物清单积分规则时，DTC 卡的成功新增与积分在同一事务提交。重试使用原 `operationId` 不重复计分。钱包仍通过 `GET /records` 读取当前卡余额，修改或删除清单项不产生或撤回积分。Amazon 不产生这项积分。
+
+对于已发布启用的 DTC 活动规则，`POST /events` 的 `open_card` 每卡每个 UTC 日最多计一次，`recommendation_click` 的 `properties.product_id` 必须是当前卡可打开的正式首页商品，同日同商品只计一次。首次正式领券分配和积分在同一事务提交，已有券重试不发分。客户端沿用钱包余额 `GET /records`，积分值由服务端计算。
+
 ### 5. 问卷
 
 仅列出该卡当前命中的 Campaign 奖励问卷。一次正式提交后，同一个 SN 和 Survey ID 的入口会收起。正式提交使用该卡上已验证的 Shopify 顾客会话。
@@ -233,7 +239,7 @@ Amazon 不调用这个接口。
 
 - Shopify/DTC：目标必须是该品牌已验证的公开店铺 origin 或有效连接的 Shopify 店铺。使用 `hommio_tracking(customer_id, 'dtc').tag`，需要非空 `utm_source`。旧自动样例 `utm_source=hommio` 视为未配置。清除目标上全部旧 UTM（含大小写变体），再附加品牌配置中的 UTM。保留原始折扣、商品路径、变体、同源返回路径和 fragment。
 - Amazon：在 `hommio_tracking(customer_id, 'amazon').tag` 保存 Amazon Ads 导出的完整静态直达归因 URL。必须含 Amazon Attribution 的 `maas`，市场必须一致。仅复制归因参数 `maas`、`ref_`、`aa_*` 和 Amazon Ads 生成的 `tag=maas`。旧 `tag=hommio-20` 以及纯联盟 `tag` 无效。保留目标的 ASIN、卖家、选项和 fragment，不接受短链。带未替换宏的 Amazon Ads URL 需改用静态链接。
-- 社区 Instagram/X 原帖使用对应平台的直接帖子链接，并去掉跟踪参数。店内评价和 Amazon 评价用同一个购买归因规则。第三方活动页、第三方 Quikr 服务域以及未知跳转域默认停用，直到有经过验证的发布合同。客户端购买交给原目标，避免 Shopify iframe 的独立结账跳转漏掉 UTM。
+- 社区 Instagram/X 原帖使用对应平台的直接帖子链接，并去掉跟踪参数。店内评价和 Amazon 评价用同一个购买归因规则。第三方活动页、第三方 Quikr 服务域以及未知跳转域默认停用，直到有经过验证的发布合同。For You 仅为本品牌已验证店铺的标准 DTC 商品恢复 Shopify 商品组件。Buy now 用当前 Shopify 规格 ID 打开该店铺的 checkout cart permalink，并沿用经过服务端解析的 UTM 和折扣码。带指定 variant、fragment 或其他业务参数的链接照原地址打开，活动页、Amazon 和未配置组件的店铺也按原出站规则处理。
 - `GET /shopping` 及清单写入成功的响应包含 `recommendations`。只推荐本卡当前已命中、以未购买食材为条件并发布了商品 Banner 的活动商品。匹配沿用 Campaign 的 exact `shopping_ingredient`。现有菜谱搭配行只存名称，因此预览菜谱商品不会通过名字推断成正式品牌商品。发布新版 API 前应用 `20261202210000_hommio_shopping_recommendations.sql`。
 
 ### 正式卡 For You 的事实新鲜度（2026-12-02）
@@ -265,3 +271,12 @@ Recipes V1.0 的正式 `/shopping` 响应保留旧的 `body`、`ingredients[].am
 登录品牌在 `POST /api/admin/recipes?view=published&scope=preview&channel=dtc|amazon` 提交已保存的食谱 ID 或当前编辑快照。响应 `sn` 和 `recipeId`，沿同一消费者项目的 `/p/:sn/shopping/recipes/:recipeId` 路由显示。临时预览号只在当前服务进程存活 5 分钟，读取时仍校验该浏览器已登录同一品牌。只提供首页和购物清单的预览读取，模拟卡为空清单，顾客事件丢弃，清单写入拒绝。购买跳转仅在正式登记卡流程使用。Brand Hub 的手机预览使用品牌后台与消费者同主机的 4180／5173 联调方式。
 
 编辑器的内嵌预览可在相同请求中附带已有的 `previewSn` 更新当前快照，续期时验证原会话的品牌与渠道。弹窗使用独立会话，内嵌区在输入短暂停顿后刷新同一真实食谱路由。
+
+### 2026-12-03 · Quikr 已登记卡品牌知识文档
+登记卡 POST /api/consumer/cards/:sn/quikr 返回 found、explanation、result、results、autoNavigate=false 和 cancelApiCalled=false。results 每项有 id、source、title、url，可带依据 evidence。空 URL 的商品仍可展示规格。只有后台认可的外部地址才有可点击链接。活动使用该卡首页，DTC 券使用本卡券包，订阅及物流交由品牌页面校验身份。菜单 GET ?view=menu 单次读取登记身份和快捷名称。正式消费者构建沿用 VITE_HOMMIO_CARD_ENTRY=true。Shopify 导入保留公开商品描述、全部选项与变体，支持可选公开 hommio.public_specifications 文本规格。
+
+### 登记卡 Community 与 DTC Discovery
+
+已登记的 DTC 卡通过 `/api/consumer/cards/:sn/community` 读取 Discovery 入库后的社交内容，按当前 SN 的品牌及渠道选择可见帖。无关联商品时仍显示原文和收藏入口，消费者隐藏商品栏。Amazon 仍只展示对应渠道的本品牌真实高星评价。品牌设置、任务和内容回传见 [采集方交接](community-discovery-worker.md)。
+
+浏览器识别服务不可达时可按品牌开启录音转写。GET /api/consumer/cards/:sn/quikr?view=voice 返回 enabled；已登记品牌须在 QUIKR_VOICE_BRANDS 中启用且服务端可用 GROQ_API_KEY。消费者先结束录音，再明确选择发送至 Groq。POST 同一地址仅接收带 X-Quikr-Recording: 1 的同源请求，支持 WebM、MP4、Ogg。返回的文字仍须用户确认发送。每段最长 20 秒，服务端限大小 1 MiB，设每卡及全局频率与并发上限。录音不入库。基础菜单无需等待语音服务。

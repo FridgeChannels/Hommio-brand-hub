@@ -7,8 +7,9 @@ import {
 } from "./card-account.js";
 import { cardContext, type CardContext } from "./registered-card.js";
 import { MAX_BANNER_POSITIONS } from "../hommio/brand-console.js";
-import { matchQuikrDocument } from "../hommio/quikr-model.js";
-import { getRegisteredQuikrShortcuts, readQuikrDocumentForSearch } from "./card-quikr-shortcuts.js";
+import { serveQuikrVoice } from "./quikr-voice.js";
+import { containsPrivateQuikrDetails, matchQuikrGuide } from "../hommio/quikr-interpret.js";
+import { registeredQuikrMenu, getRegisteredQuikrShortcuts, readQuikrDocumentForSearch } from "./card-quikr-shortcuts.js";
 import { serveCardCommunity } from "./card-community.js";
 import { claimCardCoupon } from "./card-coupon-claim.js";
 import { cardOutbound, cardMediaUrl, publicUrl } from "./card-outbound.js";
@@ -58,13 +59,14 @@ export async function handleConsumerCards(
       url.pathname,
     );
   if (!callback && !match) return false;
+  const voiceRequest = match?.[2] === "quikr" && url.searchParams.get("view") === "voice";
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("Referrer-Policy", "no-referrer");
   try {
     if (
       req.method === "POST" &&
       (req.headers["sec-fetch-site"] === "cross-site" ||
-        req.headers["content-type"]?.split(";")[0] !== "application/json")
+        (voiceRequest ? req.headers["x-quikr-recording"] !== "1" : req.headers["content-type"]?.split(";")[0] !== "application/json"))
     ) {
       errorJson(res, 403, "Same-origin JSON request required.");
       return true;
@@ -109,11 +111,30 @@ export async function handleConsumerCards(
       json(res, 200, {surveys: result.data ?? []});
       return true;
     }
+    if (action === "quikr" && req.method === "GET" && url.searchParams.get("view") === "menu") {
+      let menu = await registeredQuikrMenu(sn);
+      if (menu === undefined) {
+        const [card, older] = await Promise.all([cardContext(sn), getRegisteredQuikrShortcuts(sn)]);
+        menu = card && older ? {brand: card.brand, channel: card.channel, shortcuts: older.shortcuts} : null;
+      }
+      if (!menu) {
+        errorJson(res, 404, "This card has not been registered.");
+      } else {
+        json(res, 200, {
+          sn, brand: menu.brand, channel: menu.channel, outboundPolicy: 1,
+          shortcuts: menu.shortcuts
+            .filter(item => menu.channel === "dtc" || item.id !== "coupons")
+            .map(({ id, label }) => ({ id, label })),
+        });
+      }
+      return true;
+    }
     const card = await cardContext(sn);
     if (!card) {
       errorJson(res, 404, "This card has not been registered.");
       return true;
     }
+    if (voiceRequest) { await serveQuikrVoice(req, res, card.customer_id, sn); return true; }
     if (action === "home") {
       const [model, resolveOutbound] = await Promise.all([home(sn, true), cardOutbound(card)]);
       if (!model) {
@@ -331,7 +352,12 @@ export async function handleConsumerCards(
         home(sn),
         cardOutbound(card),
       ]);
+      const visibleProducts = new Set((model?.products ?? []).map((item: {id: string}) => "product:" + item.id));
       const candidates = doc.entries.flatMap((entry) => {
+        if (entry.source === "product") return visibleProducts.has(entry.id) ? [{ ...entry, url: resolveOutbound(entry.url) ?? "" }] : [];
+        if (entry.id === "shortcut:products" || entry.id === "shortcut:coupons") {
+          return [{ ...entry, url: "/p/" + sn + (entry.id === "shortcut:coupons" ? "/coupons" : "/quikr") }];
+        }
         if (entry.source === "coupon") return [];
         if (entry.source === "campaign") {
           const id = entry.id.replace(/^campaign:/, "");
@@ -342,11 +368,7 @@ export async function handleConsumerCards(
         const url = resolveOutbound(entry.url);
         return url ? [{ ...entry, url }] : [];
       });
-      const result = await matchQuikrDocument(
-        candidates,
-        v.text.trim(),
-        process.env.GROQ_API_KEY ?? "",
-      );
+      const result = await matchQuikrGuide(doc.body, candidates, v.text.trim(), process.env.GROQ_API_KEY);
       const { error: eventError } = await getSupabase()
         .from("hommio_event")
         .insert({
@@ -356,7 +378,7 @@ export async function handleConsumerCards(
           name: "quikr_search",
           occurred_at: new Date().toISOString(),
           properties: {
-            query: v.text.trim(),
+            query: containsPrivateQuikrDetails(v.text) ? "[private details omitted]" : v.text.trim(),
             outcome: result.found ? "hit" : "none",
           },
         });

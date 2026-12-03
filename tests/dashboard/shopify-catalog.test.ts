@@ -57,3 +57,16 @@ it("rejects GraphQL errors instead of treating them as an empty catalog", async 
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ errors: [{ message: "Denied" }] })));
   await expect(readShopifyCatalog(824)).rejects.toThrow("authorized product catalog");
 });
+
+it("includes labeled nutrition and late variants in the saved catalog revision", async () => {
+  const item = {
+    id:"gid://shopify/Product/7", title:"Catalog item",handle:"item",tags:[],vendor:"Brand",productType:"Food",status:"ACTIVE",
+    onlineStoreUrl:null,featuredImage:null,descriptionHtml:"<p>12 g protein per bar</p><script>unpublished()</script>",
+    options:[{name:"Size",values:["Small","Large"]}], publicSpecs:{type:"multi_line_text_field",value:"Sugar: 2 g per bar"},
+    variants:{nodes:[{title:"Small",sku:"S",price:"2"}],pageInfo:{hasNextPage:true,endCursor:"tail"}},
+  };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({data:{products:{nodes:[item],pageInfo:{hasNextPage:false}}}}))
+    .mockResolvedValueOnce(Response.json({data:{product:{variants:{nodes:[{title:"Large",sku:"L",price:"4"}],pageInfo:{hasNextPage:false}}}}})));
+  const { products } = await readShopifyCatalog(824);
+  expect(products[0]?.quikrDetails).toEqual(["12 g protein per bar","Sugar: 2 g per bar","Size: Small, Large","Small · SKU S","Large · SKU L"]);
+});

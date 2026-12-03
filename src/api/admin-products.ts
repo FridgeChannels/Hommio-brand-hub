@@ -1,13 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { openStoredProducts, refreshDtcProducts } from "../brand-console/admin-products.js";
+import { openStoredProducts } from "../brand-console/admin-products.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import { readShopifyCatalog, shopifyCatalogSource } from "../repositories/shopify-catalog.js";
 import { cardMediaUrl, publicUrl } from "./card-outbound.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
-import { loadProducts, loadTracking, freshWorkspace, readProducts } from "./brand-store.js";
+import { loadTracking, freshWorkspace, readProducts } from "./brand-store.js";
 import { upsertProductRows } from "../repositories/hommio-brand.repo.js";
-import { loadQuikrLibrary, storeQuikrDocument } from "./quikr-library.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
 
@@ -19,25 +18,19 @@ function rejectsTrackingEdit(body: Record<string, unknown>): boolean {
   return body.action === "set-tracking" || "tag" in body || "utm" in body || "attribution" in body;
 }
 
-function productWrites(workspace: Awaited<ReturnType<typeof freshWorkspace>>, channel: Channel) {
-  return workspace.products.filter((product) => product.channel === channel).map((product) => ({
-    id: product.id,
-    channel: product.channel,
-    title: product.title,
-    tags: product.tags,
-    handle: product.handle,
-    productType: product.productType,
-    vendor: product.vendor,
-    status: product.status,
-    imageUrl: product.imageUrl,
-    price: product.price,
-    asin: product.asin,
-    brand: product.brand,
-    productTypes: product.productTypes,
-    classifications: product.classifications,
-    url: product.url ?? (product.channel === "dtc"
-      ? `https://brand.example/products/${product.handle || product.id}`
-      : `https://www.amazon.com/dp/${product.asin || product.id}`),
+async function saveCatalog(customerId: number, catalog: Awaited<ReturnType<typeof readShopifyCatalog>>) {
+  const current = new Map((await readProducts(customerId, "dtc")).map(product => [product.id, product]));
+  const now = new Date().toISOString();
+  await upsertProductRows(customerId, catalog.products.map(product => {
+    const previous = current.get(product.id);
+    return {
+      ...product,
+      title: previous?.title || product.title,
+      tags: previous?.tags ?? product.tags,
+      url: previous?.url ?? product.url,
+      asin: null, brand: null, productTypes: [], classifications: [],
+      catalogSavedAt: now,
+    };
   }));
 }
 
@@ -87,19 +80,7 @@ export async function handleAdminProductsApi(
             return true;
           }
           if (catalog.revision !== body.revision) throw new Error("The Shopify catalog changed. Review it again before importing.");
-          const current = new Map((await readProducts(customerId, channel)).map(product => [product.id, product]));
-          const now = new Date().toISOString();
-          await upsertProductRows(customerId, catalog.products.map(product => {
-            const previous = current.get(product.id);
-            return {
-              ...product,
-              title: previous?.title || product.title,
-              tags: previous?.tags ?? product.tags,
-              url: previous?.url ?? product.url,
-              asin: null, brand: null, productTypes: [], classifications: [],
-              catalogSavedAt: now,
-            };
-          }));
+          await saveCatalog(customerId, catalog);
           json(res, 200, { count: catalog.products.length });
           return true;
         }
@@ -121,7 +102,9 @@ export async function handleAdminProductsApi(
       errorJson(res, 405, "Method not allowed");
       return true;
     }
-    const workspace = await freshWorkspace(customerId, loadProducts, loadTracking);
+    const workspace = await freshWorkspace(customerId, loadTracking, async (workspace, id) => {
+      workspace.products = await readProducts(id);
+    });
     if (req.method === "GET") {
       json(res, 200, openStoredProducts(workspace, channelOf(url.searchParams.get("channel"))));
       return true;
@@ -141,11 +124,15 @@ export async function handleAdminProductsApi(
         errorJson(res, 400, "Amazon products come from authorized product info");
         return true;
       }
-      const view = refreshDtcProducts(workspace);
-      await upsertProductRows(customerId, productWrites(workspace, "dtc"));
-      await loadQuikrLibrary(workspace, customerId);
-      await storeQuikrDocument(workspace, customerId, "dtc");
-      json(res, 200, view);
+      if (req.headers["sec-fetch-site"] === "cross-site" || req.headers["content-type"]?.split(";")[0] !== "application/json") {
+        errorJson(res, 403, "Same-origin JSON request required.");
+        return true;
+      }
+      await assertRequestCanWriteConfig(req, res);
+      const catalog = await readShopifyCatalog(customerId);
+      await saveCatalog(customerId, catalog);
+      workspace.products = await readProducts(customerId);
+      json(res, 200, openStoredProducts(workspace, channel));
       return true;
     }
     errorJson(res, 405, "Method not allowed");

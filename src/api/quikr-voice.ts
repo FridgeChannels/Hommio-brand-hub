@@ -1,0 +1,77 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { errorJson, json } from "./http.js";
+
+const maxBytes = 1024 * 1024;
+const active = new Set<string>();
+const recent = new Map<string,number[]>();
+export function voiceEnabled(customerId: number, brands = process.env.QUIKR_VOICE_BRANDS || "", key = process.env.GROQ_API_KEY || "") {
+  return !!key.trim() && brands.split(",").some(id => id.trim() === String(customerId));
+}
+export function acceptsVoiceType(type: string) {
+  const base = type.split(";")[0]?.trim().toLowerCase();
+  if (base === "audio/webm") return "webm";
+  if (base === "audio/mp4") return "mp4";
+  if (base === "audio/ogg") return "ogg";
+  return null;
+}
+export async function transcribeVoice(blob: Blob, extension: string, key: string, signal: AbortSignal, send: typeof fetch = fetch) {
+  const form = new FormData();
+  form.set("file",blob,"recording." + extension);
+  form.set("model","whisper-large-v3");
+  form.set("response_format","json");
+  const reply = await send("https://api.groq.com/openai/v1/audio/transcriptions", {
+    method:"POST", redirect:"error", headers:{Authorization:"Bearer " + key},body:form,
+    signal:AbortSignal.any([signal,AbortSignal.timeout(15_000)]),
+  });
+  if (!reply.ok) throw new Error("Transcription is temporarily unavailable.");
+  const body = await reply.json() as {text?:unknown};
+  if (typeof body.text !== "string" || !body.text.trim()) throw new Error("No speech detected.");
+  if (body.text.trim().length > 500) throw new Error("Try a shorter request.");
+  return body.text.trim();
+}
+
+function acceptTurn(sn: string) {
+  const now = Date.now();
+  let total = 0;
+  for (const [card,times] of recent) {
+    const current = times.filter(t => now - t < 60_000);
+    if (current.length) recent.set(card,current); else recent.delete(card);
+    total += current.length;
+  }
+  const times = recent.get(sn) ?? [];
+  if (active.has(sn) || times.length >= 4 || active.size >= 8 || total >= 40) return false;
+  active.add(sn);
+  recent.set(sn,[...times,now]);
+  return true;
+}
+export async function serveQuikrVoice(req: IncomingMessage, res: ServerResponse, customerId: number, sn: string) {
+  const enabled = voiceEnabled(customerId);
+  if (req.method === "GET") { json(res,200,{enabled}); return; }
+  if (!enabled) { errorJson(res,503,"Recording transcription is unavailable."); return; }
+  const type = req.headers["content-type"] || "";
+  const ext = acceptsVoiceType(type);
+  if (!ext) { errorJson(res,415,"Unsupported recording format."); return; }
+  if (Number(req.headers["content-length"]) > maxBytes) { errorJson(res,413,"Try a shorter recording."); return; }
+  if (!acceptTurn(sn)) { errorJson(res,429,"Please wait a moment before recording again."); return; }
+  const abort = new AbortController();
+  const close = () => abort.abort();
+  res.once("close",close);
+  const timer = setTimeout(() => { abort.abort(); if (!req.complete && !res.writableEnded) { errorJson(res,408,"Recording upload timed out."); req.destroy(); } },22_000);
+  try {
+    const chunks: Uint8Array<ArrayBuffer>[] = [];
+    let bytes = 0;
+    for await (const chunk of req.iterator({destroyOnReturn:false})) {
+      bytes += chunk.length;
+      if (bytes > maxBytes) { req.resume(); errorJson(res,413,"Try a shorter recording."); return; }
+      chunks.push(Uint8Array.from(chunk));
+    }
+    if (!bytes) { errorJson(res,400,"No recording received."); return; }
+    const text = await transcribeVoice(new Blob(chunks,{type:type.split(";")[0]}),ext,process.env.GROQ_API_KEY!,abort.signal);
+    if (!res.destroyed && !res.writableEnded) json(res,200,{text});
+  } catch (error) {
+    if (res.destroyed || res.writableEnded) return;
+    const message = error instanceof Error ? error.message : "";
+    if (["No speech detected.","Try a shorter request."].includes(message)) errorJson(res,422,message);
+    else errorJson(res,503,"Transcription is temporarily unavailable.");
+  } finally { clearTimeout(timer); res.off("close",close); active.delete(sn); }
+}

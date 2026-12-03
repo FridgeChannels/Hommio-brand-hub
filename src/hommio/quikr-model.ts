@@ -135,6 +135,14 @@ export async function matchQuikrDocument(
   apiKey: string,
   fetchImpl: FetchLike = fetch,
 ): Promise<QuikrDocumentMatch> {
+  const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
+  const title = normalize(text);
+  const exact = entries.filter(entry => title && normalize(entry.title) === title);
+  if (exact.length === 1) return presentQuikrMatch(exact[0]!);
+  if (exact.length > 1) {
+    return { ...presentQuikrMatch(null), explanation: "Several entries share that name. Add a detail to your request." };
+  }
+  if (!entries.length) return presentQuikrMatch(null);
   if (!apiKey.trim()) return presentQuikrMatch(null, true);
   const request = groqQuikrRequest(entries, text);
   const response = await fetchImpl("https://api.groq.com/openai/v1/chat/completions", {
@@ -143,6 +151,7 @@ export async function matchQuikrDocument(
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     },
+    signal: AbortSignal.timeout(7_000),
     body: JSON.stringify(request),
   });
   if (!response.ok) throw new Error(`Groq ${response.status}: ${await response.text()}`);

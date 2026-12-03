@@ -1,0 +1,63 @@
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { expect, it, vi } from "vitest";
+
+it("shows usable actions and management links alongside the live points controls", async () => {
+  const pages = new Map<string, () => string>();
+  const afterRender: Array<(view: { path: string }) => void> = [];
+  const actions = new Map<string, (el?: unknown) => void>();
+  const elements = new Map([
+    ["points-live-loading", { isConnected: true }],
+    ["points-status", {}], ["points-discard", {}], ["points-save", {}], ["res-points-error", {}],
+  ]);
+  const path = "/brand/resources/points";
+  const Hub = {
+    ctx: { path },
+    h: String,
+    badge: (label: string) => label,
+    button: (label: string) => `<button>${label}</button>`,
+    link: (label: string, href: string) => `<a href="${href}">${label}</a>`,
+    get: (_key: string, fallback: unknown) => fallback,
+    head: () => "",
+    resources: () => [],
+    channel: () => "dtc",
+    page: (route: string, render: () => string) => pages.set(route, render),
+    afterRender: (fn: (view: { path: string }) => void) => afterRender.push(fn),
+    action: (name: string, callback: (el?: unknown) => void) => actions.set(name, callback),
+    dialog: vi.fn(),
+    render: vi.fn(),
+  };
+  runInNewContext(readFileSync("docs/design/brand-hub-v1.1/points.js", "utf8"), {
+    URL, structuredClone,
+    document: {
+      baseURI: "http://localhost/brand-ui-assets/",
+      getElementById: (id: string) => elements.get(id) ?? null,
+    },
+    window: { Hub },
+    fetch: async () => ({
+      ok: true,
+      json: async () => ({
+        balanceSource: "hommio",
+        actions: [
+          { key: "add_shopping_item", label: "Add shopping list item", writable: true, enabled: false, points: null },
+          { key: "complete_survey", label: "Complete survey", enabled: false },
+        ],
+        coupons: [],
+      }),
+    }),
+  });
+  for (const callback of afterRender) callback({ path });
+  await vi.waitFor(() => expect(Hub.render).toHaveBeenCalledOnce());
+
+  const page = pages.get(path)!();
+  expect(page).toContain("Set points per action and daily limits per card.");
+  expect(page).toContain('<a href="/brand/resources/surveys">Manage survey rewards</a>');
+  expect(page).toContain('id="res-value-add_shopping_item"');
+  expect(page).not.toContain('id="res-enabled-complete_survey"');
+  expect(page).not.toContain('id="res-value-complete_survey"');
+  actions.get("points-action")!({ dataset: { id: "add_shopping_item", field: "value" }, type: "number", value: "4", validity: {} });
+  actions.get("points-review")!();
+  const review = Hub.dialog.mock.calls[0][1];
+  expect(review).toContain("The shopping list rule applies to items added after publishing.");
+  expect(review).not.toContain("Reaching the threshold");
+});

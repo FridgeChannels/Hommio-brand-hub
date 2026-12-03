@@ -39,7 +39,7 @@
 - [ ] **Products。** 手机显示同品牌同渠道的实际商品、图片、价格和可用购买去向。品牌同步目录写 `hommio_product.external_id/title/image_url/price` 等；保存首页选品与顺序写 `hommio_product_list`、`hommio_product_list_item.product_id/position`；默认图与公开 Shopify 店铺设置写 `hommio_channel_content` 及渠道默认内容。验授权同步、重试无重复、撤架、人工排序保留、另一渠道不串商品。（QA 卡已读到独立商品列表；真实同步、失败保留和 Amazon 目录未验。）
 - [ ] **Quikr。** 持卡人看到当前渠道的快捷入口，搜索结果可确认再跳；Amazon 无券入口。品牌在 `/brand/resources/quikr` 保存 `hommio_quikr_link.shortcut/purpose/title/url`，索引读取或更新 `hommio_quikr_document.entries`。实际搜索与跳出分别核对 `hommio_event.name/properties`。验改链接后同卡读回、无目标状态、品牌预览与实卡一致。
 - [ ] **Survey。** 符合受众的手机可答有效问卷，重复提交按规则处理。品牌在 `/brand/resources/surveys` 保存 `hommio_survey`、`hommio_survey_question`、`hommio_audience_rule`；消费者回答写 `hommio_survey_response.submission_id/question_id/sn/answer`，Results 回读原题和原答。先验已答原卷保护、复制和并发，再验正式消费者入口及 DTC 奖励。（已在隔离库复现旧编辑会删除答案。）
-- [ ] **Community。** 手机读取本渠道帖子并可按卡收藏；Amazon 只展示本品牌 Amazon 商品的合规好评。品牌开关及来源写 `hommio_community_setting.enabled/sync_enabled/mode/sources/tags`；授权内容写 `hommio_community_post.product_id` 等；收藏写 `hommio_community_save.sn/post_id`。验关闭同步后的页面结果、不同手机读同卡收藏、其他卡无收藏、关联错商品时不展示。
+- [ ] **Community。** 手机读取本渠道帖子并可按卡收藏；Amazon 只展示本品牌 Amazon 商品的合规好评。DTC Discovery 写 `hommio_community_setting.discovery_criteria/discovery_revision` 并生成 `hommio_community_discovery_run`，Hommio 管理 `enabled`。回传写 `hommio_community_post`，收藏写 `hommio_community_save.sn/post_id`。验保存回显、内容回传、重复与跨品牌渠道隔离、同卡收藏及错误商品不关联。
 - [ ] **Points（DTC）。** 手机完成合格动作后能看到账本余额变化。品牌在 `/brand/resources/points` 保存 `hommio_brand_action` 的开关、分值与上限，适用档位读 `hommio_action_tier_reward`；实际结算写 `hommio_point_ledger` 或有合同的外部动作报告。以同一个操作 ID 对回事件、积分和券包，验重试、封顶、Amazon 无积分入口。
 - [ ] **Coupons / Segment coupons。** DTC 访客同卡查看券和门槛；符合条件时领取，另一张卡不能继承。同渠道维护 `hommio_coupon`、`hommio_coupon_unlock.points` 与钱包设置；真实码和状态读写 `fc_coupon_campaign/code/assignment/redemption` 四张表。逐项验库存、门槛、幂等领取和真实核销。个人分群另验证 Klaviyo 和本机授权。Amazon 后台若保留旧运营入口，仍需验正式 Amazon 卡四项导航及券深链回退。
 - [ ] **Membership（DTC）。** 访客能使用卡记录，可选 Shopify 登录只给本手机、本卡增加本人身份。品牌在 Integrations 配店铺及顾客客户端，读写 `customer_shopify_config`，登录写 `hommio_device_oauth/session`；Toki 状态另读 `hommio_integration`。双手机验同卡记录共享、身份隔离、取消、退出和换卡。会员等级与挂载等外部合同确认后再验。
@@ -74,7 +74,7 @@
 | Resources → Products，`resources/products`。DTC 同步、检查、确认导入；Amazon 按账户、站点查 ASIN | 正式目录 hommio_product；店铺授权或经核对的 Amazon 目录可作为生产来源。按稳定来源 ID 幂等更新。一项可售商品与一张实物 SN 各自独立 | 原型的导入确认只更新浏览器。DTC 直接列表和深链详情按 D19；批量同步保留人工推荐排序。Amazon 多卖家/站点同 ASIN 的归属在现 (品牌,渠道,external_id) 键下不够，需补卖家站点映射或确认单账户范围。首页选品保留旧工作区独立编辑入口 |
 | Resources → Quikr，`resources/quikr`。找商品、找券、订阅、查物流、售后；维护关键词与覆盖值，恢复自动结果 | hommio_quikr_link 保存品牌渠道链接，hommio_quikr_document 存可检索条目；商品、券分别回读当前卡可见数据 | 原型对单目标区分自动发现值、人工覆盖、关键词；实表只有 title/url/purpose/shortcut。补目标键、来源、人工关键词、可选覆盖、验证与发现时间；清空覆盖只回退该目标。原型售后允许邮件草稿，现正式服务链接只收 HTTPS，邮箱渠道待选。Amazon 去掉找券 |
 | Resources → Survey（列表、编辑、预览、Results），`resources/surveys[/…]` | hommio_survey + question + audience_rule，正式回答写 response；以 submission_id 区分提交，以 SN 统计填写卡。DTC 奖励读该问卷的策略，Amazon 无积分 | 预览存本地草稿、用途/内部备注、五态、完成条件；现表欠明确生命周期/完成条件等。Active 只读，有答卷的问卷复制成新 ID 后编辑；生产需原子保存，保护原题及答卷。试答不计入统计 |
-| Resources → Community，`resources/community`。配置来源与采集、审核内容、选关联商品 | hommio_community_setting 管策略，hommio_community_post 存来源和 product_id；hommio_visible_community_post 投影至消费者，hommio_community_save 只由持卡人写 | 原型有审批/隐藏和换关联商品，正式帖子缺对应审核状态。若保留审核按钮，需持久化并让消费者查询执行。Amazon 只显示本品牌 Amazon 商品、有正文的真实高星评价，禁止将跨平台评价写入这一渠道 |
+| Resources → Community，`resources/community`。Discovery、Content Library、Consumer Preview | `hommio_community_setting` 管授权和 DTC 规则，`hommio_community_discovery_run` 保存任务，`hommio_community_post` 存来源和可选商品，`hommio_visible_community_post` 投影至消费者，`hommio_community_save` 由持卡人写 | 正式 DTC 按规则接口回传；品牌手工审核、隐藏和变更关联商品另需正式写入规格。Amazon 只显示本品牌 Amazon 商品、有正文的真实高星评价 |
 | Resources → Points（DTC），`resources/points`。编辑计分方式、动作规则、问卷得分范围和券积分门槛，统一发布 | hommio_action_def → hommio_brand_action / hommio_action_tier_reward；问卷积分归 hommio_survey；券门槛归 hommio_coupon_unlock；实际发分用 ledger 或外部动作报告 | 保留最新三块布局。单日完成次数、单日积分、每卡总积分为三个口径，现字段无法全表达。补日限字段、时区与一次结算键；一键发布须原子保存。Coupons/Survey 的入口应读取同一份策略，避免双写覆盖 |
 | Resources → Coupons（前台 DTC），`resources/rewards`。Shopify/Excel 导入、码池同步、撤回、生成、设置额度 | hommio_coupon 是来源目录；fc_coupon_campaign/code/assignment/redemption 管真实码、分配和核销；门槛读写 hommio_coupon_unlock；额度与真实码库存分别核算 | 正式 source 枚举尚无 Excel。明确 Excel 是来源券码导入还是新建券；不得把导入行自动等同店铺可核销折扣。分配过的码是否可撤回要保护在用户钱包中已可用的权益；已核销绝不覆盖 |
 | Coupons → Segment coupons，`resources/segments`；Amazon 后台 Import / Manage promotions | DTC 全店/分群配置沿用 customer_packages、klaviyo_segment、fc_segment_coupon_config、fc_coupon_campaign_segments 与 FC 活动。Amazon 旧运营的账号、目录版本、优惠导入及码池在 reorder_selling_account/product_version、reorder_discount/import/product、reorder_claim_code（完整表名见字典） | 全店券可按 SN 解锁；个人分群适用条件需绑定本机身份核验。Amazon 后台运营是否保留可与消费者分开，任何 Show on FC 控件本版均不得向 Amazon 正式磁贴发布券 |
@@ -110,7 +110,7 @@
 | Magnets → Preview & Publish，`/preview-publish`，[页面](../src/dashboard/components/brand-campaigns.jsx) | 查看发布内容、时间和范围，进入编辑器 | 读与 Campaign 相同的主表/规则/内容块；从编辑器发布才写上述事务 | 当前是配置复核。真正“输入 SN 看此时看到几张”应复用首页查询；V1.1 已取消历史版本管理。读取草稿不能改变线上投放 |
 | Resources → Quikr，`/quikr`，[候选生成](../src/api/quikr-library.ts) | 维护渠道服务链接、快捷入口文案，预览匹配 | hommio_quikr_link(purpose,title,url,shortcut) → 结合商品、已发布活动和券目录生成 hommio_quikr_document(body,entries,updated_at)。工作区快捷入口直接按渠道读取链接 | DTC 商品、券入口读本卡，订阅/物流/帮助用品牌地址；文本/可编辑语音搜索需用户点击才跳。真实卡按 campaignIds 再筛活动。卡端文本排除券候选，活动结果目前回首页；需与品牌预览明确差别。Amazon 须同时移除找券入口 |
 | Resources → Survey Content，`/survey-campaigns`，[问卷接口](../src/api/admin-surveys.ts) | 配题目、可选项、必答、投放和复填周期，DTC 配奖励 | hommio_survey + hommio_survey_question + hommio_audience_rule(owner_type=survey)。一次提交的各题共用 hommio_survey_response.submission_id。积分策略与实际发分分别追踪 | 当前有后台表单及管理员提交路径；正式卡 API 尚无问卷列表或交卷路由。修改问卷时实现删除重建题目，而线上答卷对题为 ON DELETE CASCADE，须先保护历史答卷 |
-| Resources → Community，`/community`，[配置](../src/api/admin-community.ts) | Hommio 开通后，品牌设置采集开关、DTC 来源/标签，查看已入库帖子 | hommio_community_setting(enabled,sync_enabled,mode,sources,tags)；合法来源导入 hommio_community_post，以 product_id 对应 hommio_product；消费者收藏写 hommio_community_save(customer_id,sn,post_id) | 正式卡按渠道读视图，按主题/收藏筛。Amazon 只显示同品牌 Amazon 商品的 Amazon 好评（现有评价规则 4–5 星、正文、对应商品），无需卡绑定该商品。DTC 的社交来源不能进入 Amazon；自动采集未交付 |
+| Resources → Community，`/community`，[配置](../src/api/admin-community.ts) | Hommio 开通后，DTC 运营可保存平台、关键词、标签、账号，启动 Discovery，并在 Library 和 Consumer Preview 读回内容 | `hommio_community_setting(enabled,discovery_criteria,discovery_revision)`；授权采集任务写 `hommio_community_discovery_run`，结果导入 `hommio_community_post`，按当前品牌渠道核对可选商品。消费者收藏写 `hommio_community_save(customer_id,sn,post_id)` | 正式卡按渠道读视图，按主题或收藏筛。Amazon 只显示同品牌 Amazon 商品的 4–5 星、带正文的评价。平台采集由指定 AI 接入，[交接约定](community-discovery-worker.md) |
 | Resources → Points（仅 DTC），`/points`，[配置](../src/api/admin-points.ts) | 在动作库内启用项目、设置分值、上限及可用档位 | 读 hommio_action_def；写 hommio_brand_action(enabled,points,max_points) 与 hommio_action_tier_reward。卡余额按 hommio_point_ledger.points 求和，外部模式走 hommio_action_report | 可读到余额。通用事件写入与每项自动计分之间未形成完整闭环；应按动作防重、封顶、可追溯。仅有账本行不能证明完成任务就会加分 |
 | Resources → Rewards，`/discounts`，[目录及保存](../src/api/admin-coupons.ts) | 查看来源券，设置 DTC 券是否启用、Hommio 领取上限、积分门槛；配置钱包标志和 Shop Now | hommio_coupon + hommio_coupon_unlock；DTC 发码经 hommio_coupon.campaign_id → fc_coupon_campaign → fc_coupon_code/assignment；核销读 fc_coupon_redemption。钱包设置写 hommio_brand_setting.wallet_logo_url/wallet_shop_url | DTC 访客可见，门槛达标领券，当前领取保留积分。来源同步仍会补样例。Amazon 后台有 hommio_coupon_asin 结构，本版消费者没有券入口，无需向 Amazon 卡发券 |
 | Resources → Membership（仅 DTC），`/membership`，[挂载设置](../src/api/brand-console.ts) | 查看连接前提，配置外部钱包店域和 design ID | Toki 状态读 hommio_integration；挂载值当前在进程内的 walletMounts。若本版开放该按钮，建议独立设置表，以品牌+渠道+供应商为键，存已校验的标识和更新时间 | 服务重启会丢挂载；未取得真实等级合同。当前手机登录使用 Shopify 设备会话，钱包积分与领券可匿名使用 |
@@ -234,6 +234,8 @@
 - **Community。** `hommio_community_setting`、`hommio_community_post`、`hommio_community_save` 映射信息流、商品和收藏。审核／隐藏缺品牌可写的审核状态。Amazon 需合法同品牌评价来源，其他平台帖子不能替代。
 - **Survey。** `hommio_survey`、题目、受众、回答、奖励映射。正式旧保存有删题导致答卷级联风险，复制原卷、已答锁定和并发安全验证是发布门槛。受众、复填和 Shopify 答卷权益仍按原菜单核对。
 - **Coupons / Points / Membership。** 券来源、库存分配、领取与核销由 `hommio_coupon`、`hommio_coupon_unlock` 和现有 FC 券表承担。Excel 码池的撤回语义、积分的日限与去重结算、Toki 真实等级及权益字段分别待确认。卡共享券包与手机 Shopify 身份继续区分。
+
+  12 月 3 日更新。Points 已接购物清单新增的正式日限与去重。QA 824 以 `89c30e39-feb5-449b-8d61-1f2e27d0926b` 对照 DTC 购物清单新增、事件与 4 分账本。钱包 45→49，Analytics Rewards 10→14，Amazon 无积分。同日续验打开实卡、推荐点击和首次领券，三笔分别得 2／3／5 分，钱包 49→59、Rewards 14→24。只分配一张 QA 测试券。外部等级及外部积分仍待供应商合同。
 - **Analytics。** `hommio_event` 及来源归因报告与消费者动作对账。没有报告时真实收入缺数；配置指标布局须先确认品牌公共与个人布局的归属。
 - **Settings。** Brand identity 的公开名当前来自 `customer.nickname`，品牌资料保存使用 `magnet_brand_param`，需确认唯一维护来源。Integrations 需区分商家授权、当前手机顾客账户、顾客同步以及供应商来源；Account 和 Tracking 用已登录客户及已有品牌渠道配置。
 
@@ -343,3 +345,16 @@
 手机 Account 的实际登录邮箱直达 61 毫秒，退出后可从新版登录页回到原设置。Brand identity 按原有写入条件读取本品牌磁贴，QA 824 暂无符合条件的磁贴；桌面／手机直达空状态分别为 1470／881 毫秒。此账号无法验收外观的非空品牌字段或真实保存。
 
 Shopify 首轮直达／切换在桌面为 1268／514 毫秒，手机为 707／409 毫秒。合并身份和域名查询后，桌面直达／切换三次为 599／478、451／510、427／477 毫秒，手机为 847／483、443／428、420／346 毫秒。凭据核验在域名绘制后独立完成。
+
+### 12 月 3 日 · Points、Membership、Analytics 与 Dashboard 接库回归
+
+| 菜单 | QA 824 实测 | 待验 |
+| --- | --- | --- |
+| Points | 行内保存购物清单、打开卡、推荐点击及领券分值，实际手机钱包先 45→49，再 49→59，后台最终 24 分。重试、超日限、Amazon 均未发额外积分。三项新增规则的牌面分值直达 417–1033 毫秒，切换 381–423 毫秒。 | DTC 的部分冷开超过 1 秒，Toki 外部积分待供应商合同。 |
+| Membership | 实际 Toki 状态可见，Shopify 授权单独核验，Amazon 无入口。Toki 状态直达／切换多次有高于 1 秒的样本。 | Toki 等级、权益映射及同步。 |
+| Analytics → Quikr | DTC 3→4 次，Amazon 0→1 次。两个试验查询各自落库并分别读回，命中率分别 25%、0%。DTC 指标直达／切换 1001／814 毫秒，Amazon 391／830 毫秒。 | 搜索与打开结果缺同一操作 ID，暂不能按搜索对账跳转率。 |
+| Dashboard | 维持原日期、设置、Campaign 和履约入口。报告更新为真实范围活动、已登记卡、估算收入家庭及已报告收入。QA DTC 有真实活动，Amazon 空活动样式已走查。提前读后的直达／切换 DTC 1023／456 毫秒，Amazon 444／415 毫秒。 | DTC 冷开仍有超过 1 秒样本。Brand identity 的消费者预览仍使用独立样例页，真实预览需选中同品牌同渠道的实卡。 |
+
+### 2026-12-03 · DTC Community Discovery
+
+Resources → Community 的 DTC 设置入口为 Discovery。品牌运营保存所选平台、关键词、标签与账号，写 `hommio_community_setting.discovery_criteria/discovery_revision`。启动后在 `hommio_community_discovery_run` 留任务快照；受托采集服务完成条目写入 `hommio_community_post`。Content Library、Consumer Preview 和同期登记卡读 `hommio_visible_community_post`。关联商品按同品牌 DTC 验证，可为空。Amazon 仅显示该品牌 Amazon 商品的真实高星评价。旧 DTC Collection settings 验收为历史记录。外部流程见 [采集方交接](community-discovery-worker.md)。

@@ -14,6 +14,8 @@ import { listCouponCatalog } from "../repositories/hommio-coupon.repo.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
 
+const additionalEarningActions = new Set(["open_card", "click_recommended_product", "claim_coupon"]);
+
 function channelOf(value: unknown): Channel {
   return value === "amazon" ? "amazon" : "dtc";
 }
@@ -45,11 +47,17 @@ export async function handleAdminPointsApi(
       } else if (req.method === "POST" && channel === "dtc") {
         await assertRequestCanWriteConfig(req, res);
         const body = await readJsonBody<Record<string, unknown>>(req, 32_000);
-        if (body.action !== "publish-thresholds" || !Array.isArray(body.thresholds)) {
-          errorJson(res, 400, "Choose coupon thresholds to publish.");
+        const actions = body.action === "publish-thresholds" ? [] : body.actions;
+        if (!["publish", "publish-thresholds"].includes(String(body.action)) ||
+            !Array.isArray(actions) || !Array.isArray(body.thresholds) ||
+            (!actions.length && !body.thresholds.length)) {
+          errorJson(res, 400, "Choose points rules or coupon thresholds to publish.");
           return true;
         }
-        const { data, error } = await getSupabase().rpc("hommio_publish_point_thresholds", { p_customer: customerId, p_changes: body.thresholds });
+        const db = getSupabase();
+        const { data, error } = actions.length
+          ? await db.rpc("hommio_publish_points", { p_customer: customerId, p_actions: actions, p_thresholds: body.thresholds })
+          : await db.rpc("hommio_publish_point_thresholds", { p_customer: customerId, p_changes: body.thresholds });
         if (error) throw error;
         json(res, 200, { updated: data });
       } else errorJson(res, 405, "Method not allowed");
@@ -111,8 +119,8 @@ export async function handleAdminPointsApi(
     if (live) {
       const code = error && typeof error === "object" && "code" in error ? error.code : null;
       if (error instanceof AuthError) errorJson(res, error.statusCode, error.message);
-      else if (code === "55000") errorJson(res, 409, toErrorMessage(error, "The coupon threshold changed."));
-      else if (code === "22023" || code === "22P02") errorJson(res, 400, "Check the coupon thresholds and try again.");
+      else if (code === "55000") errorJson(res, 409, toErrorMessage(error, "The points rules changed."));
+      else if (code === "22023" || code === "22P02" || code === "22003") errorJson(res, 400, "Check the points rules and coupon thresholds and try again.");
       else if (code === "PGRST202") errorJson(res, 503, "Points publishing is unavailable until the database update is installed.");
       else errorJson(res, 503, "Could not load or save Points.");
     }
@@ -121,11 +129,23 @@ export async function handleAdminPointsApi(
   }
 }
 
+async function readLiveActionRules(customerId: number) {
+  const fields = "action_key,points,max_points,enabled";
+  const db = getSupabase();
+  const dailyFields = `${fields},max_completions_per_day`;
+  const full = await db.from("hommio_brand_action").select(`${dailyFields},earning_points_published_at`).eq("customer_id", customerId);
+  if (full.error?.code !== "42703") return { ...full, shoppingWritable: !full.error, additionalWritable: !full.error };
+  const settings = await db.from("hommio_brand_action").select(dailyFields).eq("customer_id", customerId);
+  if (settings.error?.code !== "42703") return { ...settings, shoppingWritable: !settings.error, additionalWritable: false };
+  const previous = await db.from("hommio_brand_action").select(fields).eq("customer_id", customerId);
+  return { ...previous, data: previous.data?.map(row => ({ ...row, max_completions_per_day: null })), shoppingWritable: false, additionalWritable: false };
+}
+
 async function readLivePoints(customerId: number) {
   const db = getSupabase();
   const [definitions, settings, toki, shopifyConnected, coupons] = await Promise.all([
     db.from("hommio_action_def").select("key,label").eq("active", true),
-    db.from("hommio_brand_action").select("action_key,points,max_points,enabled").eq("customer_id", customerId),
+    readLiveActionRules(customerId),
     db.from("hommio_integration").select("status").eq("customer_id", customerId).eq("provider", "toki").maybeSingle(),
     shopifyIsBound(customerId),
     listCouponCatalog(customerId, "dtc"),
@@ -138,6 +158,10 @@ async function readLivePoints(customerId: number) {
     actions: (definitions.data ?? []).map(({ key, label }) => ({
       key, label, points: configured.get(key)?.points ?? null, maxPoints: configured.get(key)?.max_points ?? null,
       enabled: configured.get(key)?.enabled === true,
+      maxCompletionsPerDay: configured.get(key)?.max_completions_per_day ?? null,
+      writable: !tokiConnected && (key === "add_shopping_item"
+        ? settings.shoppingWritable
+        : additionalEarningActions.has(key) && settings.additionalWritable),
     })),
     coupons: coupons.filter(coupon => coupon.channel === "dtc" && coupon.source === "shopify" && coupon.externalId !== "shopify-welcome"),
   };

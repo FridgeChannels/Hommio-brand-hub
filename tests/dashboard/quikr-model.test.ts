@@ -140,3 +140,12 @@ describe("Quikr closed-set model", () => {
     expect(apiSource).toContain("openai/gpt-oss-20b");
   });
 });
+
+it("resolves only a unique exact saved title locally and asks for detail on a tie", async () => {
+  const offline = async () => { throw new Error("Unexpected model call"); };
+  const only = await matchQuikrDocument(BOTTOM_UP, " bottom   UP ", "", offline);
+  expect(only.result).toEqual(BOTTOM_UP[0]);
+  const tied = await matchQuikrDocument([...BOTTOM_UP, { ...BOTTOM_UP[0]!, id: "another" }], "bottom up", "", offline);
+  expect(tied.result).toBeNull();
+  expect(tied.explanation).toContain("Add a detail");
+});

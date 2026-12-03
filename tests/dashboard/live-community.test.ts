@@ -11,8 +11,9 @@ vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: database }
 
 const path = "/api/admin/community";
 const tables = {
+  hommio_community_discovery_run: [{ customer_id: 42, channel: "dtc", criteria_revision: 1, status: "completed", inserted_count: 1 }],
   hommio_community_setting: [
-    { customer_id: 42, channel: "dtc", enabled: true, sync_enabled: false, mode: "custom", sources: ["instagram"], tags: ["almond"] },
+    { customer_id: 42, channel: "dtc", enabled: true, sync_enabled: false, mode: "custom", sources: ["instagram"], tags: ["almond"], discovery_revision: 1, discovery_criteria: { platforms: ["TikTok"], keywords: ["Protein bar"], hashtags: ["#MOSH"], accounts: ["@mosh"] } },
     { customer_id: 99, channel: "dtc", enabled: true, sync_enabled: false, mode: "default", sources: [], tags: [] },
   ],
   hommio_visible_community_post: [
@@ -78,8 +79,10 @@ it("reads the saved configuration and the same brand/channel feed as the card, w
     { table: "hommio_community_setting", method: "GET" },
     { table: "hommio_visible_community_post", method: "GET" },
     { table: "hommio_product", method: "GET" },
+    { table: "hommio_community_discovery_run", method: "GET" },
   ]));
-  expect(requests).toHaveLength(3);
+  expect(requests).toHaveLength(4);
+  expect(response.body).toMatchObject({ discovery: { revision: 1, criteria: { platforms: ["TikTok"], accounts: ["@mosh"] }, run: { status: "completed", inserted_count: 1 } } });
 });
 
 it("shows an unconfigured channel without carrying over another channel’s authorization or posts", async () => {
@@ -115,4 +118,26 @@ it("rejects fake authorization and cannot replace settings using a foreign tag, 
 it("connects the hosted V1.1 Community page to the real read", () => {
   const source = readFileSync(new URL("../../docs/design/brand-hub-v1.1/resources.js", import.meta.url), "utf8");
   expect(source).toContain("/api/admin/community?view=live");
+});
+
+it("saves an authorized Discovery revision for the session brand and queues only on explicit start", async () => {
+  const rpc = vi.fn().mockResolvedValue({ data: { revision: 2, criteria: { platforms: ["TikTok"], keywords: ["Protein bar"], hashtags: ["#MOSH"], accounts: ["@mosh"] }, run: null }, error: null });
+  database.mockReturnValueOnce({ rpc });
+  const criteria = { platforms: ["TikTok"], keywords: [" Protein bar "], hashtags: ["MOSH", "#mosh"], accounts: ["mosh"] };
+  expect(await request("dtc", "POST", { action: "save-discovery", customerId: 99, revision: 1, criteria })).toMatchObject({
+    status: 200, body: { discovery: { revision: 2 } },
+  });
+  expect(rpc).toHaveBeenCalledWith("hommio_save_community_discovery", {
+    p_customer: 42, p_revision: 1, p_start: false, p_prompt_version: 1,
+    p_criteria: { platforms: ["TikTok"], keywords: ["Protein bar"], hashtags: ["#MOSH"], accounts: ["@mosh"] },
+  });
+  expect((await request("amazon", "POST", { action: "start-discovery", revision: 1, criteria })).status).toBe(400);
+  expect((await request("dtc", "POST", { action: "start-discovery", revision: 1, criteria: { ...criteria, platforms: [] } })).status).toBe(400);
+});
+
+it("makes Discovery the sole hosted DTC editor and connects it to persisted settings", () => {
+  const source = readFileSync(new URL("../../docs/design/brand-hub-v1.1/community.js", import.meta.url), "utf8");
+  expect(source).not.toContain("community-collection-settings");
+  expect(source).toContain("save-discovery");
+  expect(source).toContain("start-discovery");
 });

@@ -37,6 +37,8 @@ export async function readBrandDashboard(customerId: number, channel: DashboardC
 const LIVE_METRICS = new Set([
   "active_household", "revenue_household", "cumulative_revenue", "recommendation_clicks",
   "dtc_jump", "amazon_jump", "related_product_clicks", "verified_attributed_sales", "repurchase_rate", "revenue_report",
+  "points_issued", "points_action_completion",
+  "search_volume", "search_hit_rate",
 ]);
 
 function summarizeLiveActivity(events: FactEvent[], from: string, to: string) {
@@ -84,7 +86,14 @@ function summarizeLiveActivity(events: FactEvent[], from: string, to: string) {
   };
 }
 
-export async function readLiveBrandDashboard(customerId: number, channel: DashboardChannel, at = new Date()) {
+export async function readLiveBrandDashboard(customerId: number, channel: DashboardChannel, at = new Date(), days?: number) {
+  if (days !== undefined) {
+    const today = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate());
+    const from = new Date(today - (days - 1) * 86_400_000).toISOString();
+    const to = at.toISOString();
+    const facts = await loadLiveDashboardFacts(customerId, channel, from, new Date(today + 86_400_000).toISOString(), true);
+    return { from, to, readings: readDashboardFacts({ channel, from, to, facts }).filter(reading => LIVE_METRICS.has(reading.key)) };
+  }
   const { from } = monthRange(at);
   const nextMonth = Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1);
   const to = new Date(Math.min(nextMonth - 1, at.getTime())).toISOString();

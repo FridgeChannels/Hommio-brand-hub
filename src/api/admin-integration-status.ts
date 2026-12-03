@@ -28,8 +28,8 @@ async function shopifyFact(config: ShopifyProfile | null, verifyToken: boolean):
   return { status: await hasSecret(config.access_token_ref) ? "connected" : "disconnected", shop };
 }
 
-async function shopify(customerId: number): Promise<ConnectionFact> {
-  return shopifyFact(await getShopifyConfigByCustomerId(customerId), true);
+async function shopify(customerId: number, verifyToken = true): Promise<ConnectionFact> {
+  return shopifyFact(await getShopifyConfigByCustomerId(customerId), verifyToken);
 }
 
 async function loadShopifyProfile(req: IncomingMessage, res: ServerResponse): Promise<ConnectionFact> {
@@ -88,6 +88,7 @@ export async function handleIntegrationStatus(req: IncomingMessage, res: ServerR
     const channel = url.searchParams.get("channel");
     const provider = url.searchParams.get("provider");
     const shopOnly = url.searchParams.get("view") === "shop";
+    const membership = url.searchParams.get("view") === "membership";
     if (shopOnly && channel === "dtc" && provider === "shopify") {
       const profile = await loadShopifyProfile(req, res);
       return json(res, 200, { channel, providers: { shopify: profile } });
@@ -95,12 +96,13 @@ export async function handleIntegrationStatus(req: IncomingMessage, res: ServerR
     const customerId = await getRequestCustomerId(req, res);
     if (channel !== "dtc" && channel !== "amazon") return errorJson(res, 400, "Invalid channel");
     if (shopOnly && provider !== "shopify") return errorJson(res, 400, "Shopify provider required");
-    const selected = channelProviders[channel].filter(id => !provider || id === provider);
+    if (membership && (channel !== "dtc" || provider)) return errorJson(res, 400, "Membership is only available for DTC.");
+    const selected = channelProviders[channel].filter(id => membership ? id === "shopify" || id === "toki" : !provider || id === provider);
     if (!selected.length) return errorJson(res, 400, "Provider unavailable in this channel");
 
     const facts = await Promise.all(selected.map(async id => {
       try {
-        return [id, await readers[id](customerId)] as const;
+        return [id, id === "shopify" ? await shopify(customerId, !membership) : await readers[id](customerId)] as const;
       } catch {
         return [id, { status: "unknown" }] as const;
       }

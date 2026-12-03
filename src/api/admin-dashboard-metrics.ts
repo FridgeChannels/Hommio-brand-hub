@@ -28,8 +28,10 @@ export async function handleAdminDashboardMetricsApi(
   }
   try {
     if (live) {
-      if (req.method === "GET") json(res, 200, await readLiveBrandDashboard(customerId, channelOf(url.searchParams.get("channel"))));
-      else errorJson(res, 405, "Method not allowed");
+      const days = url.searchParams.get("days");
+      if (req.method !== "GET") errorJson(res, 405, "Method not allowed");
+      else if (days !== null && !["7", "30", "90"].includes(days)) errorJson(res, 400, "Choose a valid reporting period.");
+      else json(res, 200, await readLiveBrandDashboard(customerId, channelOf(url.searchParams.get("channel")), new Date(), days === null ? undefined : Number(days)));
       return true;
     }
     if (req.method === "POST") {

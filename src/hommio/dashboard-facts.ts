@@ -157,6 +157,14 @@ function grouped(labels: string[]): string {
   return countLine([...counts].map(([label, count]) => ({ label, count })));
 }
 
+const earningLabels: Record<string, string> = {
+  add_shopping_item: "Add shopping list item",
+  complete_survey: "Complete survey",
+  open_card: "Open card",
+  click_recommended_product: "Click recommended product",
+  claim_coupon: "Claim coupon",
+};
+
 export function readDashboardFacts(input: {
   channel: DashboardChannel;
   from: string;
@@ -274,7 +282,8 @@ export function readDashboardFacts(input: {
     search_volume: activity("search_volume", searches.length ? String(searches.length) : null, eventSample),
     top_search_terms: activity("top_search_terms", searches.length ? grouped(searches.map((event) => String(event.properties.query || "Unknown"))) : null, eventSample),
     no_result_searches: activity("no_result_searches", misses.length ? grouped(misses.map((event) => String(event.properties.query || "Unknown"))) : null, eventSample),
-    search_hit_rate: activity("search_hit_rate", searches.length ? `${Math.round((hits.length / searches.length) * 100)}%` : null, eventSample),
+    search_hit_rate: activity("search_hit_rate", hits.length + misses.length
+      ? `${Math.round((hits.length / (hits.length + misses.length)) * 100)}%` : null, eventSample),
     search_jump_rate: activity("search_jump_rate", searches.length ? `${Math.round((opensSearch.length / searches.length) * 100)}%` : null, eventSample),
     tool_usage: activity("tool_usage", tools.length ? grouped(tools.map((event) => String(event.properties.tool || "Tool"))) : null, eventSample),
     survey_completion: activity("survey_completion", surveys.length ? String(surveys.length) : null, eventSample),
@@ -287,7 +296,8 @@ export function readDashboardFacts(input: {
     points_action_completion: activity(
       "points_action_completion",
       (facts.tokiConnected ? reportedActions : points).length
-        ? grouped((facts.tokiConnected ? reportedActions : points).map((row) => row.actionKey))
+        ? grouped((facts.tokiConnected ? reportedActions : points).map(({actionKey}) =>
+          earningLabels[actionKey] ?? actionKey))
         : null,
       false,
     ),

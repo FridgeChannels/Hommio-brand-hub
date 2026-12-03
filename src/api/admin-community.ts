@@ -7,6 +7,7 @@ import {
   type CommunitySource,
 } from "../brand-console/admin-community.js";
 import type { Channel } from "../hommio/brand-console.js";
+import { discoveryCriteria, discoveryPromptVersion } from "../hommio/community-discovery.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import { loadCommunity } from "./brand-store.js";
@@ -50,20 +51,31 @@ function distinctTags(rows: { tags: unknown }[] | null): string[] {
 
 async function readLiveCommunity(customerId: number, channel: Channel, res: ServerResponse) {
   const db = getSupabase();
-  const [setting, feed, catalog] = await Promise.all([
-    db.from("hommio_community_setting").select("enabled, sync_enabled, mode, sources, tags")
-      .eq("customer_id", customerId).eq("channel", channel).maybeSingle(),
+  const settingFields = "enabled, sync_enabled, mode, sources, tags";
+  const readSetting = (fields: string) => db.from("hommio_community_setting").select(fields)
+    .eq("customer_id", customerId).eq("channel", channel).maybeSingle();
+  const [current, feed, catalog, latestRun] = await Promise.all([
+    readSetting(channel === "dtc" ? settingFields + ", discovery_criteria, discovery_revision" : settingFields),
     db.from("hommio_visible_community_post")
       .select("id, title, author, body, source, source_url, rating, image_url, posted_at, product_id, product_title, product_url, product_image")
       .eq("customer_id", customerId).eq("channel", channel)
       .order("posted_at", { ascending: false, nullsFirst: false }).order("id").limit(100),
     channel === "dtc" ? catalogTags(customerId, channel) : null,
+    channel === "dtc" ? db.from("hommio_community_discovery_run").select("criteria_revision, status, inserted_count")
+      .eq("customer_id", customerId).eq("channel", channel)
+      .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle() : null,
   ]);
-  if (setting.error || feed.error || catalog?.error) {
+  const beforeMigration = channel === "dtc" && current.error?.code === "42703";
+  const setting = beforeMigration ? await readSetting(settingFields) : current;
+  if (setting.error || feed.error || catalog?.error || (!beforeMigration && latestRun?.error)) {
     errorJson(res, 503, "Could not read Community from the database.");
     return;
   }
-  const saved = setting.data;
+  const saved = setting.data as {
+    enabled: boolean; sync_enabled: boolean; mode: string; sources: string[]; tags: string[];
+    discovery_criteria?: ReturnType<typeof discoveryCriteria>; discovery_revision?: number;
+  } | null;
+  const run = latestRun?.data;
   json(res, 200, {
     channel,
     enabled: saved?.enabled === true,
@@ -72,12 +84,40 @@ async function readLiveCommunity(customerId: number, channel: Channel, res: Serv
     sources: saved?.sources ?? [],
     tags: saved?.tags ?? [],
     availableTags: saved?.enabled ? distinctTags(catalog?.data ?? null) : [],
+    discovery: saved?.enabled && saved.discovery_criteria ? {
+      criteria: saved.discovery_criteria,
+      revision: saved.discovery_revision,
+      run: run && run.criteria_revision === saved.discovery_revision ? { status: run.status, inserted_count: run.inserted_count } : null,
+    } : null,
     posts: saved?.enabled ? feed.data ?? [] : [],
   });
 }
 
+async function saveDiscovery(res: ServerResponse, customerId: number, channel: Channel, body: Record<string, unknown>) {
+  if (channel !== "dtc") return errorJson(res, 400, "Social Discovery is available for DTC.");
+  const criteria = discoveryCriteria(body.criteria);
+  const revision = body.revision;
+  if (typeof revision !== "number" || !Number.isInteger(revision) || revision < 0 || revision > 2147483647) {
+    return errorJson(res, 400, "Refresh Discovery to load the current settings.");
+  }
+  const start = body.action === "start-discovery";
+  if (start && (!criteria.platforms.length || !(criteria.keywords.length || criteria.hashtags.length || criteria.accounts.length))) {
+    return errorJson(res, 400, "Select at least one platform and enter a search criterion.");
+  }
+  const { data, error } = await getSupabase().rpc("hommio_save_community_discovery", {
+    p_customer: customerId, p_criteria: criteria, p_revision: revision, p_start: start, p_prompt_version: discoveryPromptVersion,
+  });
+  if (error || !data) return errorJson(res, 503, "Discovery settings are unavailable.");
+  if (data.error === "authorization") return errorJson(res, 403, "Community requires written authorization.");
+  if (data.error === "revision") return errorJson(res, 409, "Another session changed Discovery settings. Refresh before saving again.");
+  json(res, 200, { discovery: data });
+}
+
 async function saveLiveCollection(req: IncomingMessage, res: ServerResponse, customerId: number, channel: Channel) {
   const body = await readJsonBody<Record<string, unknown>>(req, 16_384);
+  if (body.action === "save-discovery" || body.action === "start-discovery") {
+    return saveDiscovery(res, customerId, channel, body);
+  }
   let patch;
   if (body.action === "set-sync" && typeof body.sync === "boolean") {
     patch = { sync_enabled: body.sync };

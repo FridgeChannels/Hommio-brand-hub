@@ -16,8 +16,8 @@ interface CommunityRow {
   rating: number | null;
   topics: string[];
   saved: boolean;
-  product_id: string;
-  product_title: string;
+  product_id: string | null;
+  product_title: string | null;
   product_price: string | null;
   product_image: string | null;
   product_url: string | null;
@@ -49,15 +49,15 @@ export async function serveCardCommunity(
     else json(res, 200, { postId: body.postId, saved: data });
     return;
   }
-  const { data, error } = await db.rpc("hommio_card_community", {
-    p_sn: card.sn,
-  });
+  const [{ data, error }, resolveOutbound] = await Promise.all([
+    db.rpc("hommio_card_community", { p_sn: card.sn }),
+    cardOutbound(card),
+  ]);
   if (error) throw error;
   if (!data) {
     errorJson(res, 404, "This card has not been registered.");
     return;
   }
-  const resolveOutbound = await cardOutbound(card);
   const posts = (data.posts as CommunityRow[]).map((row) => ({
     id: row.id,
     title: row.title?.trim() || null,

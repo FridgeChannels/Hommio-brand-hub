@@ -168,7 +168,7 @@ Batches 首次解析品牌时，从已验证用户对应的 `customer` 嵌入订
 | V1.1 Survey | `hommio_survey`、`hommio_survey_question`、`hommio_survey_response`、`hommio_audience_rule` | 按品牌和渠道读取问卷和排期，分页读取所属正式答卷。本期每张卡采用其最后一次提交。`hommio_change_survey` 原子保存草稿、复制和变更生效状态，按品牌、渠道、修订和历史校验。试答只在界面产生预览。 |
 | V1.1 Points | `hommio_action_def`、`hommio_brand_action`、`hommio_integration`、`hommio_coupon`、`hommio_coupon_unlock` | DTC 读取正式积分来源、动作及券门槛。`hommio_publish_point_thresholds` 同一事务更新现有启用 Shopify 券的可写 `points/everyone` 门槛，核对原值，保留库存、券启用状态和其他受众规则。 |
 | Actions | `hommio_action_def`、`hommio_brand_action`、`hommio_action_tier_reward` | 开关、每人分值、最多分值和会员档写入这两张配置表。Toki 是否接上看 `hommio_integration` |
-| Community | `hommio_community_setting`、`hommio_visible_community_post`、`hommio_community_post`、`hommio_product`、`hommio_community_save`、`reorder_selling_account` | 新版按登录品牌和当前渠道从设置表读授权及采集偏好。品牌保存 `sync_enabled`、`mode`、`sources`、`tags`，仅更新已启用的同渠道行。DTC 来源与商品标签一起写入，商品标签来自本渠道目录。品牌和消费者从同一视图读可见帖。新版内容库及预览读取视图已有的 `product_id` 和 `product_image`，对应商品筛选及展示。Amazon Discovery 通过 Brand Hub 范围的 Amazon 设置接口读取当前登录品牌的活跃账户及 `storefront_url`。消费者收藏以品牌、卡和帖子入库。品牌的帖子审核与关联商品修改暂无正式写入口。 |
+| Community | `hommio_community_setting`、`hommio_community_discovery_run`、`hommio_visible_community_post`、`hommio_community_post`、`hommio_product`、`hommio_community_save`、`reorder_selling_account` | DTC Discovery 按登录品牌与渠道保存 `discovery_criteria`（platforms、keywords、hashtags、accounts）及 `discovery_revision`。Start Discovery 保存规则快照、修订和提示词版本及任务状态，一次只保留一个活跃任务。回传在有效租约、当前授权与规则修订下入库，由 `discovery_run_id` 记录来源，原帖 URL 在同品牌渠道去重。DTC 社交帖可无关联商品，有商品则必须同品牌同渠道。Library、Preview 与登记卡读 `hommio_visible_community_post`，消费者收藏写入 `hommio_community_save`。Amazon 的店铺配置及同品牌同渠道商品真实 4–5 星评价条件继续独立。详见 [采集方交接](community-discovery-worker.md)。 |
 | Products | `hommio_product`、`hommio_tracking` | 没有商品时按 Shopify / Amazon 的字段形状补样例。DTC 刷新覆盖这些样例行，并重写 Quikr 说明。品牌不能在这里改追踪串 |
 | Tracking | `hommio_tracking` | 没有行时补 DTC 的 `utm_source=hommio` 和 Amazon 的 `tag=hommio-20`。已有的串不覆盖 |
 | Recipes | `hommio_recipe`、`hommio_pairing` | 没有菜谱时补一条 Hommio 的 Yogurt bowl。品牌新增写入 `owner = brand` 的菜谱和搭配 |
@@ -720,8 +720,15 @@ Amazon 券上的 ASIN。一张券可以有多个。Shopify 和 Toki 不写。
 | cap | integer | 否 | 问卷仍用的完成次数。Actions 页不用它当上限 |
 | enabled | boolean | 是 | 品牌是否打开这个动作。默认 false |
 | max_points | integer | 否 | 没有会员档的人，同一张卡从这个动作最多拿到的分 |
+| max_completions_per_day | integer | 否 | 每张卡的 UTC 每日动作次数上限，可空。打开卡每天最多一次 |
+| shopping_points_published_at | timestamptz | 否 | 新版成功发布购物清单动作的时间；旧动作未激活为空 |
+| earning_points_published_at | timestamptz | 否 | 新版发布打开实卡、推荐点击或领券规则的时间。空值表示旧配置尚未发布 |
 
 主键 `(customer_id, action_key)`。没有奖励券列。
+
+Point 规则发布可同一事务更新 `hommio_coupon_unlock` 现有全员门槛。清单事务插入 `hommio_list_operation` 后，对同品牌 DTC 已发布规则中的成功新增结算。新增高于每日限制时写 0 分事件；Toki 已接时只报告动作及 0 分事件。所有正分写入 `hommio_point_ledger.operation_id` 并与 `hommio_event.properties.operation_id` 关联。钱包读取品牌及 SN 的账本累计，Rewards 按本月正式清单和问卷结算事件的 `points_awarded` 统计。
+
+同一发布还可写入三项 DTC 活动规则。`hommio_event` 成功插入后，按已发布规则核验真实卡、同渠道的首页推荐或领券分配，写 `properties.earning_action`、`earning_subject`、`points_awarded`、`operation_id`。正分在同事务写账本，账本操作 ID 等于事件主键。推荐商品日内去重以商品 ID 为准，领券以 `fc_coupon_assignment.assignment_id` 去重。品牌 Rewards 汇总这些结算的正分。
 
 ### hommio_action_tier_reward
 
@@ -876,3 +883,10 @@ Survey 保护迁移兼容未安装 Campaign 交付表的数据库。有 `hommio_
 V1.0 沿用 `hommio_save_recipe_publication`。新版在原 `hommio_recipe.body` 使用版本标记与 JSON 保存描述、原始份数、分钟、步骤、保存时间、封面缩略图和带准备备注的食材编辑值。封面仍写入 `image_url`，原始列表用量的显示文本和别名仍写入食材表，商品继续使用原渠道关系。未发布菜谱的空食材行使用内部占位名称，没有食材时写入一个内部占位行，读取草稿恢复原表单输入。已发布菜谱向消费者返回兼容的正文和用量，以及附加的结构化字段。旧正文保持原格式。该实现无数据库变更。
 
 Recipes 的消费者弹窗预览仅复用当前品牌和渠道已经授权的菜谱读取或编辑校验。预览快照在服务进程内短期保留，无真实卡、清单、事件或菜谱表的写入。
+
+### 2026-12-03 · Quikr 已登记卡品牌知识文档
+hommio_product.quikr_details 为商品公开详情和规格行，quikr_source 保存来源。Shopify 预览后的导入写入这两个字段。hommio_quikr_guide 按品牌与渠道读取商品、有效期内已发布活动的公开 hero 字段和品牌链接；活动内部备注、草稿及顾客记录不进入文档。Amazon 补充规格只读取同品牌、已确认且生效的卖家记录，核对 ASIN 与卖家商品链接。品牌文档保存于 hommio_quikr_document，实卡查询按当前发布数据生成，随后按该卡商品与活动可见性过滤。hommio_card_quikr_menu 只向服务端返回登记渠道、品牌及快捷名称。
+
+### DTC Community Discovery 迁移（20261203075225）
+
+`hommio_community_setting.enabled` 仍由 Hommio 管理书面授权。已有 `sync_enabled`、`mode`、`sources`、`tags` 继续存留，Discovery 的账号和话题独立保存在 `discovery_criteria`，不会把旧商品标签转换为社交条件。任务表保存 `criteria_revision`、`criteria`、`prompt_version`、`status`、`attempts`、`lease_token`、`lease_until`、`created_at`、`finished_at`、`inserted_count`。设置表、帖子表和任务表启用行级安全，应用经同品牌渠道的后端接口读写。只向服务端角色授权任务读写和三个 RPC。帖子来源扩展到 Instagram、TikTok、YouTube、X、Facebook、Reddit，原有商品评价与收藏照常读写。

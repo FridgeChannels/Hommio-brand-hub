@@ -111,11 +111,12 @@
       liveRows?.find(item=>item.id===target.id)?.cardUrl === null;
     const source = blocked ? 'Saved · unavailable on the card' : override ? 'Brand override' : effective ? 'Hommio default' : 'Needs link';
     const href = effective?.startsWith('/') ? H.consumerUrl(effective) : effective;
-    const link = href ? '<a class="qk-url" href="'+h(href)+'" target="_blank" rel="noopener noreferrer">'+h(effective)+'</a>' : '';
+    const onCard = live && kind==='offers';
+    const link = href&&!onCard ? '<a class="qk-url" href="'+h(href)+'" target="_blank" rel="noopener noreferrer">'+h(effective)+'</a>' : '';
     const tag = target.sample && (!override || target.product) ? H.mockTag?.(target.sample) || '' : '';
     return '<div class="qk-keywords">'+h(keywords)+'</div><div class="qk-destination">'+
       (target.name ? '<strong>'+h(target.name)+'</strong>' : '')+link+
-      '<small class="qk-source">'+h(source)+' '+tag+'</small></div>';
+      '<small class="qk-source">'+h(onCard?'Opens on the registered DTC card':source)+' '+tag+'</small></div>';
   }
   function legacyLink(kind,ctx) {
     const purposes = {subscription:/^(subscribe|unsubscribe|subscription)$/i,tracking:/^(tracking|track order)$/i};
@@ -162,10 +163,11 @@
     const productId = q.get('product') || old?.product;
     const product = all.products.find(t=>t.product.id===productId) || all.products[0];
     if(!live && typeof document!=='undefined') queueMicrotask(()=>discover(ctx));
-    const rows = Object.entries(names).map(([kind,name])=>{
+    const rows = Object.entries(names).filter(([kind])=>!live||ctx.channel!=='amazon'||kind!=='offers').map(([kind,name])=>{
       const targets = all[kind], visible = kind==='products' && product ? [product] : targets;
-      const isEditing = kind===editing && targets.length;
-      const edit = targets.length && !isEditing ? button('Edit','qk-edit',{attrs:{'data-kind':kind}}) : '';
+      const canEdit=targets.length&&(!live||kind!=='offers');
+      const isEditing = kind===editing && canEdit;
+      const edit = canEdit && !isEditing ? button('Edit','qk-edit',{attrs:{'data-kind':kind}}) : '';
       const lines = visible.map((t,index)=>'<div class="qk-line">'+(index?'':('<h2>'+name+'</h2>'))+
         summary(kind,t,saved)+(index?'':('<div class="qk-edit">'+edit+'</div>'))+'</div>').join('');
       return '<section class="qk-row" aria-label="'+name+'">'+(lines || '<h2>'+name+'</h2><p class="muted">No products in this channel.</p>')+

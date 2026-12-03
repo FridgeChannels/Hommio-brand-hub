@@ -1,6 +1,7 @@
+import { readAmazonGuideDetails } from "../repositories/quikr-amazon.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import type { Channel } from "../hommio/brand-console.js";
-import { readQuikrDocument } from "../repositories/hommio-quikr.repo.js";
+import { renderGuide, type GuideEntry } from "../hommio/quikr-guide.js";
 
 const defaults = {
   products: "Find a product",
@@ -57,6 +58,14 @@ export function parseQuikrShortcut(input: Record<string, unknown>) {
     throw new Error("Enter a public HTTPS page without credentials.");
   return { shortcut: id, purpose: id, title: label, url };
 }
+export async function registeredQuikrMenu(sn: string) {
+  const { data, error } = await getSupabase().rpc("hommio_card_quikr_menu", {p_sn: sn});
+  if (error?.code === "PGRST202" || error?.code === "42883") return undefined;
+  if (error) throw error;
+  if (!data) return null;
+  return { brand: data.brand as string, channel: data.channel as Channel, shortcuts: buildQuikrShortcuts(data.rows) };
+}
+
 export async function getRegisteredQuikrShortcuts(sn: string) {
   const { data, error } = await getSupabase().rpc("hommio_card_quikr_links", {
     p_sn: sn,
@@ -77,29 +86,21 @@ export async function getCardQuikrShortcuts(
   if (error) throw error;
   return buildQuikrShortcuts(data ?? []);
 }
-// Operational links come directly from the same channel rows as the buttons, so clearing
-// a published target removes it from typed search without waiting for a document rebuild.
-export async function readQuikrDocumentForSearch(
-  customerId: number,
-  channel: Channel,
-) {
-  const [document, shortcuts] = await Promise.all([
-    readQuikrDocument(customerId, channel),
+// A current brand/channel document. Access to an individual card is applied before matching.
+export async function readQuikrDocumentForSearch(customerId: number, channel: Channel) {
+  const [{data, error}, shortcuts] = await Promise.all([
+    getSupabase().rpc("hommio_quikr_guide", {p_customer: customerId, p_channel: channel}),
     getCardQuikrShortcuts(customerId, channel),
   ]);
-  const services = shortcuts.flatMap((item) =>
-    item.url
-      ? [
-          {
-            id: "shortcut:" + item.id,
-            source: "link" as const,
-            title: item.label,
-            url: item.url,
-          },
-        ]
-      : [],
-  );
-  return { body: document.body, entries: [...document.entries, ...services] };
+  if (error) throw error;
+  const entries: GuideEntry[] = (data ?? []).map((row: GuideEntry) => ({ ...row, url: row.url || "" }));
+  if (channel === "amazon") await readAmazonGuideDetails(customerId, entries);
+  for (const item of shortcuts) {
+    if (item.id === "products" || (item.id === "coupons" && channel === "dtc")) {
+      entries.push({ id: "shortcut:" + item.id, title: item.label, source: "link", url: "", details: [] });
+    }
+  }
+  return { entries, body: renderGuide(channel, entries) };
 }
 export async function saveQuikrShortcut(
   customerId: number,

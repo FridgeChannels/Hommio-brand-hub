@@ -1,5 +1,6 @@
 import { getSupabase } from "../clients/supabase.client.js";
 import type { Channel } from "../hommio/brand-console.js";
+import { communitySocialUrl } from "../hommio/community-discovery.js";
 import type { CardContext } from "./registered-card.js";
 
 function https(value: unknown): URL | null {
@@ -75,6 +76,8 @@ export function outboundResolver(config: {
       const direct = url.origin + url.pathname;
       if (socialDestinations[source!]!.test(direct)) return direct;
     }
+    const social = source && communitySocialUrl(value, source);
+    if (social) return social;
     for (const [key, target] of url.searchParams) {
       if (!redirectKey.test(key)) continue;
       if (!/^\/(?!\/)[^\\\s%]*$/.test(target) ||

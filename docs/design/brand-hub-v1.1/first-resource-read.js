@@ -10,6 +10,7 @@
     '/brand/resources/community': '/api/admin/community?view=live',
     '/brand/resources/surveys': '/api/admin/surveys?view=live',
     '/brand/resources/points': '/api/admin/points?view=live',
+    '/brand/resources/membership': '/api/admin/integration-status?view=membership',
     '/brand/analytics': '/api/admin/dashboard-metrics?view=live-overview',
     '/brand/settings/integrations': '/api/admin/integration-status',
   };

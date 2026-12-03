@@ -3,35 +3,19 @@ import {
   addBrandLink,
   createAdminQuikr,
   openQuikr,
-  quikrEntries,
-  refreshProducts,
-  type CatalogProduct,
 } from "../brand-console/admin-quikr.js";
 import type { Channel } from "../hommio/brand-console.js";
-import { matchQuikrDocument } from "../hommio/quikr-model.js";
+import { matchQuikrGuide as matchQuikrDocument } from "../hommio/quikr-interpret.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
 import { getCardQuikrShortcuts, readQuikrDocumentForSearch, saveQuikrShortcut } from "./card-quikr-shortcuts.js";
 import { cardOutbound } from "./card-outbound.js";
-import { readQuikrDocument } from "../repositories/hommio-quikr.repo.js";
-import { loadQuikrLibrary, storeQuikrDocument, storeQuikrLink } from "./quikr-library.js";
+import { readQuikrDocument, saveQuikrDocument } from "../repositories/hommio-quikr.repo.js";
+import { loadQuikrLibrary, storeQuikrLink } from "./quikr-library.js";
 
 function channelOf(value: unknown): Channel {
   return value === "amazon" ? "amazon" : "dtc";
-}
-
-function catalogFrom(value: unknown): CatalogProduct[] {
-  if (!Array.isArray(value)) return [];
-  return value.map((item) => {
-    const row = item && typeof item === "object" ? item as Record<string, unknown> : {};
-    return {
-      id: String(row.id ?? ""),
-      title: String(row.title ?? ""),
-      tags: Array.isArray(row.tags) ? row.tags.map((tag) => String(tag)) : [],
-      url: row.url == null ? undefined : String(row.url),
-    };
-  });
 }
 
 function quikrModelState() {
@@ -74,16 +58,14 @@ export async function handleAdminQuikrApi(
         json(res, 200, { shortcuts: await shortcutsFor(channel) });
         return true;
       }
-      const [stored] = await Promise.all([
+      const [stored, guide] = await Promise.all([
         readQuikrDocument(customerId, channel),
+        readQuikrDocumentForSearch(customerId, channel),
         loadQuikrLibrary(session.workspace, customerId),
       ]);
       const view = openQuikr(session.workspace, channel);
-      const entries = quikrEntries(session.workspace, channel);
-      if (stored.body !== view.document || JSON.stringify(stored.entries) !== JSON.stringify(entries)) {
-        await storeQuikrDocument(session.workspace, customerId, channel);
-      }
-      json(res, 200, { ...view, ...quikrModelState() });
+      if (stored.body !== guide.body) await saveQuikrDocument(customerId, channel, guide.body, guide.entries);
+      json(res, 200, { ...view, document: guide.body, ...quikrModelState() });
       return true;
     }
     if (req.method === "POST") {
@@ -97,6 +79,7 @@ export async function handleAdminQuikrApi(
         return true;
       }
       if (body.action === "add-link") {
+        await assertRequestCanWriteConfig(req, res);
         await loadQuikrLibrary(session.workspace, customerId);
         const link = {
           channel,
@@ -114,21 +97,23 @@ export async function handleAdminQuikrApi(
             url: added.url,
           });
         }
-        await storeQuikrDocument(session.workspace, customerId, channel);
-        json(res, 200, { ...openQuikr(session.workspace, channel), ...quikrModelState() });
+        const guide = await readQuikrDocumentForSearch(customerId, channel);
+        await saveQuikrDocument(customerId, channel, guide.body, guide.entries);
+        json(res, 200, { ...openQuikr(session.workspace, channel), document: guide.body, ...quikrModelState() });
         return true;
       }
       if (body.action === "refresh-products") {
         await loadQuikrLibrary(session.workspace, customerId);
-        refreshProducts(session.workspace, channel, catalogFrom(body.products));
-        await storeQuikrDocument(session.workspace, customerId, channel);
-        json(res, 200, { ...openQuikr(session.workspace, channel), ...quikrModelState() });
+        await assertRequestCanWriteConfig(req, res);
+        const guide = await readQuikrDocumentForSearch(customerId, channel);
+        await saveQuikrDocument(customerId, channel, guide.body, guide.entries);
+        json(res, 200, { ...openQuikr(session.workspace, channel), document: guide.body, ...quikrModelState() });
         return true;
       }
       if (body.action === "match") {
         const stored = await readQuikrDocumentForSearch(customerId, channel);
         const matched = await matchQuikrDocument(
-          stored.entries,
+          stored.body, stored.entries,
           String(body.text ?? ""),
           process.env.GROQ_API_KEY ?? "",
         );
@@ -138,6 +123,7 @@ export async function handleAdminQuikrApi(
           found: matched.found,
           explanation: matched.explanation,
           result: matched.result,
+          results: matched.results,
           autoNavigate: matched.autoNavigate,
           cancelApiCalled: matched.cancelApiCalled,
           ...quikrModelState(),

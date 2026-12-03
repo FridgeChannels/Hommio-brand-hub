@@ -2,7 +2,13 @@ import { createHash } from "node:crypto";
 import { hasSecret, resolveSecret } from "../clients/secrets.client.js";
 import { getShopifyConfigByCustomerId } from "./customer-shopify-config.repo.js";
 
+import { shopifyDetails } from "./shopify-details.js";
+
+type Variants = { nodes: { title?: string; sku: string | null; price: string }[]; pageInfo?: { hasNextPage: boolean; endCursor: string | null } };
 interface ShopifyProduct {
+  descriptionHtml: string;
+  options: { name: string; values: string[] }[];
+  publicSpecs: { type: string; value: string } | null;
   id: string;
   title: string;
   handle: string;
@@ -12,7 +18,7 @@ interface ShopifyProduct {
   status: string;
   onlineStoreUrl: string | null;
   featuredImage: { url: string } | null;
-  variants: { nodes: { sku: string | null; price: string }[] };
+  variants: Variants;
 }
 
 interface ShopifyPage {
@@ -21,11 +27,13 @@ interface ShopifyPage {
 }
 
 const query = `query CatalogForImport($cursor: String) {
-  products(first: 100, after: $cursor, sortKey: ID) {
+  products(first: 25, after: $cursor, sortKey: ID) {
     nodes {
       id title handle tags vendor productType status onlineStoreUrl
       featuredImage { url }
-      variants(first: 1) { nodes { sku price } }
+      descriptionHtml options { name values }
+      publicSpecs: metafield(namespace: "hommio", key: "public_specifications") { type value }
+      variants(first: 15) { nodes { title sku price } pageInfo { hasNextPage endCursor } }
     }
     pageInfo { hasNextPage endCursor }
   }
@@ -43,23 +51,41 @@ export async function readShopifyCatalog(customerId: number) {
   if (!config) throw new Error("Connect Shopify to continue");
   const token = await resolveSecret(config.access_token_ref);
   const url = `https://${config.shop_domain}/admin/api/${config.api_version}/graphql.json`;
-  const nodes: ShopifyProduct[] = [];
-  let cursor: string | null = null;
-  for (let count = 0; count < 25; count++) {
+  async function request<T>(query: string, variables: Record<string,unknown>): Promise<T> {
     const response = await fetch(url, {
       method: "POST",
       redirect: "error",
       headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": token },
-      body: JSON.stringify({ query, variables: { cursor } }),
+      body: JSON.stringify({ query, variables }),
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) throw new Error("Shopify product read failed. Check the store connection and product access.");
-    const result = await response.json() as { data?: { products?: ShopifyPage }; errors?: unknown[] };
-    const page = result.data?.products;
-    if (result.errors?.length || !page || !Array.isArray(page.nodes)) throw new Error("Shopify did not return an authorized product catalog.");
-    nodes.push(...page.nodes);
+    const result = await response.json() as { data?: T; errors?: unknown[] };
+    if (result.errors?.length || !result.data) throw new Error("Shopify did not return an authorized product catalog.");
+    return result.data;
+  }
+  const nodes: ShopifyProduct[] = [];
+  let cursor: string | null = null;
+  for (let count = 0; count < 100; count++) {
+    const {products: page}: {products: ShopifyPage} = await request(query, {cursor});
+    if (!page || !Array.isArray(page.nodes)) throw new Error("Shopify did not return an authorized product catalog.");
+    for (const product of page.nodes) {
+      let tail = product.variants.pageInfo;
+      const seen = new Set<string>();
+      while (tail?.hasNextPage) {
+        if (!tail.endCursor || seen.has(tail.endCursor)) throw new Error("Shopify returned an incomplete variant list.");
+        seen.add(tail.endCursor);
+        const next = await request<{product: {variants: Variants} | null}>(`query MoreVariants($id: ID!, $cursor: String!) {
+          product(id: $id) { variants(first: 100, after: $cursor) { nodes { title sku price } pageInfo { hasNextPage endCursor } } }
+        }`, {id: product.id, cursor: tail.endCursor});
+        if (!next.product?.variants.pageInfo) throw new Error("The Shopify product changed. Preview again.");
+        product.variants.nodes.push(...next.product.variants.nodes);
+        tail = next.product.variants.pageInfo;
+      }
+      nodes.push(product);
+    }
     if (!page.pageInfo.hasNextPage) break;
-    if (!page.pageInfo.endCursor || count === 24) throw new Error("Shopify catalog exceeds the size of this import.");
+    if (!page.pageInfo.endCursor || count === 99) throw new Error("Shopify catalog exceeds the size of this import.");
     cursor = page.pageInfo.endCursor;
   }
   const products = nodes.map(product => ({
@@ -69,6 +95,8 @@ export async function readShopifyCatalog(customerId: number) {
     status: product.status.toLowerCase(),
     tags: product.tags,
     url: product.onlineStoreUrl,
+    quikrDetails: shopifyDetails(product),
+    quikrSource: `https://${config.shop_domain}/products/${encodeURIComponent(product.handle)}`,
     handle: product.handle,
     vendor: product.vendor,
     productType: product.productType,

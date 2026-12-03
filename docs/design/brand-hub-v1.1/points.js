@@ -11,6 +11,11 @@
     Belonging:[]
   };
   const actionKeys = new Set(Object.values(groups).flat());
+  const earningDescriptions = {
+    open_card:'Once per card per day (UTC)',
+    click_recommended_product:'Once per recommended product per card per day (UTC)',
+    claim_coupon:'When the card receives a new coupon',
+  };
   const byId = id => document.getElementById(id);
   const inputValue = id => byId(id).value.trim();
   const error = (id,message) => {
@@ -58,7 +63,7 @@
     if(hostedPoints&&H.ctx.path===route&&livePoints)return {
       'points-mode':livePoints.balanceSource==='toki'?loyalty:hommio,
       'resource-points':livePoints.actions.map(action=>({id:action.key,actionKey:action.key,name:action.label,value:action.points,
-        enabled:action.enabled,maxCompletionsPerDay:null,mockFields:[]})),
+        enabled:action.enabled,maxCompletionsPerDay:action.maxCompletionsPerDay??null,writable:action.writable,mockFields:[]})),
       'action-caps':Object.fromEntries(livePoints.actions.map(action=>[action.key,{cap:action.maxPoints}])),
       'survey-earning':{scope:'all',surveyIds:[],overrides:{}},
       'coupon-unlocks':pointCoupons().flatMap(coupon=>coupon.unlocks.filter(rule=>rule.conditionKey==='points'&&rule.audience==='everyone')
@@ -165,7 +170,11 @@
   }
 
   function actionSummary(row) {
-    if(hostedPoints)return isSurvey(row)?'Individual surveys set their reward':draft.caps[row.id]?.cap==null?'':draft.caps[row.id].cap+' points max per card';
+    if(hostedPoints){
+      if(!row.writable)return row.actionKey==='add_shopping_item'?'Publishing is unavailable':'Automatic earning is unavailable for this action';
+      const cap=draft.caps[row.id]?.cap;
+      return [earningDescriptions[row.actionKey],cap==null?null:cap+' points max per card'].filter(Boolean).join(' · ');
+    }
     if(isSurvey(row)) return surveyScopeText();
     const count = draft.caps[row.id]?.tiers?.length;
     return count && canUseTiers() ? count+(count===1?' tier rule':' tier rules') : '';
@@ -174,14 +183,19 @@
   function actionRow(row) {
     const {id,name} = row;
     const marker = hostedPoints?'':H.mockTag(H.resourceMockScope('points',row,['value','enabled']));
+    const surveyManaged = hostedPoints&&isSurvey(row);
+    const disabled = hostedPoints&&!row.writable?' disabled':'';
+    const summary = surveyManaged ? link('Manage survey rewards',base+'surveys',{variant:'ghost'}) : h(actionSummary(row));
     const number = (field,idPrefix,label,placeholder='') => amount(idPrefix+id,row[field],label+' for '+name,
-      'data-input="points-action" data-id="'+h(id)+'" data-field="'+field+'"'+placeholder+(hostedPoints?' disabled':''));
+      'data-input="points-action" data-id="'+h(id)+'" data-field="'+field+'"'+placeholder+disabled);
     return '<tr class="points-action-row"><td><strong>'+h(name)+'</strong>'+ (marker?' '+marker:'')+
-      '<small id="points-meta-'+h(id)+'">'+h(actionSummary(row))+'</small></td>'+
-      '<td data-caption="Enabled"><input type="checkbox" id="res-enabled-'+h(id)+'" aria-label="Enable '+h(name)+'" data-input="points-action" data-id="'+h(id)+'" data-field="enabled" '+(row.enabled?'checked':'')+(hostedPoints?' disabled':'')+'></td>'+
-      '<td data-caption="Points per Action">'+number('value','res-value-','Points')+'</td>'+
+      '<small id="points-meta-'+h(id)+'">'+summary+'</small></td>'+
+      '<td data-caption="Enabled">'+(surveyManaged?'Per survey':
+        '<input type="checkbox" id="res-enabled-'+h(id)+'" aria-label="Enable '+h(name)+'" data-input="points-action" data-id="'+h(id)+'" data-field="enabled" '+(row.enabled?'checked':'')+disabled+'>')+'</td>'+
+      '<td data-caption="Points per Action">'+(surveyManaged?'Set in Survey':number('value','res-value-','Points'))+'</td>'+
       '<td data-caption="'+(isSurvey(row)?'Frequency Limit':'Max Completions per Day')+'">'+(isSurvey(row)?'<span>Per eligible completion</span>':
-        hostedPoints?'<span>—</span>':number('maxCompletionsPerDay','res-completions-','Max Completions per Day',' placeholder="No limit"'))+'</td></tr>';
+        hostedPoints&&!row.writable?'<span>—</span>':hostedPoints&&row.actionKey==='open_card'?'<span>1</span>':
+          number('maxCompletionsPerDay','res-completions-','Max Completions per Day',' placeholder="No limit"'))+'</td></tr>';
   }
 
   function earningRules() {
@@ -194,8 +208,13 @@
         (actions.length ? actions.map(actionRow).join('') :
           '<tr class="points-group-empty"><td colspan="4">No supported actions in this dimension.</td></tr>')+'</tbody>';
     }).join('');
-    return '<p>Configure how many points households earn through different interactions with your brand.</p>'+
-      '<p class="muted small">These rules apply to all eligible households.</p>'+
+    const intro = hostedPoints
+      ? (draft.actions.some(row=>row.writable)
+        ? '<p>Set points per action and daily limits per card. Use Save Changes to review and publish.</p>'
+        : '<p>View earning rules for your brand.</p>')
+      : '<p>Configure how many points households earn through different interactions with your brand.</p>'+
+        '<p class="muted small">These rules apply to all eligible households.</p>';
+    return intro+
       '<div class="table-scroll points-earning-table" role="region" tabindex="0" aria-label="Points earning rules"><table class="data-table res-earn" aria-label="Points Earning Rules">'+
       '<thead><tr><th scope="col">Action</th><th scope="col">Enabled</th><th scope="col">Points per Action</th>'+
       '<th scope="col">Max Completions per Day</th></tr></thead>'+
@@ -262,7 +281,7 @@
         programChoice(loyalty,'Use your loyalty provider to manage household points and rewards.')+'</div><div id="points-provider">'+providerDetails()+'</div>')+
       section('Points Earning Rules',earningRules(),'points-earning')+
       section('Coupon Unlock Rules',couponRules(),'points-coupons')+
-      '<footer class="points-save-bar">'+(hostedPoints?'<p class="muted">Existing coupon thresholds can be edited here.</p>':'')+errors('res-points-error')+'<div class="points-buttons">'+
+      '<footer class="points-save-bar">'+errors('res-points-error')+'<div class="points-buttons">'+
       button('Discard','points-discard',{attrs:{id:'points-discard'}})+
       button('Save Changes','points-review',{variant:'primary',attrs:{id:'points-save'}})+'</div></footer></div>';
   });
@@ -370,7 +389,16 @@
 
   function validationError() {
     if(!same(snapshot,readSettings())) return 'Points settings changed in another tab. Reload to edit the latest settings.';
-    if(hostedPoints)return changedThresholds().length?'':'Edit a coupon threshold before publishing.';
+    if(hostedPoints){
+      const actions=changedActions();
+      for(const action of actions){
+        if((action.enabled||action.points!==null) && (!whole(action.points)||action.points>2147483647))
+          return 'Enter non-negative whole-number points for each edited action.';
+        if(action.maxCompletionsPerDay!==null && (!whole(action.maxCompletionsPerDay)||action.maxCompletionsPerDay<1||action.maxCompletionsPerDay>2147483647))
+          return 'Enter a positive whole-number daily limit or leave it blank.';
+      }
+      return actions.length||changedThresholds().length?'':'Edit an earning rule or coupon threshold before publishing.';
+    }
     if(draft.mode===loyalty && !canUseTiers()) return H.connected('toki')
       ? 'Connect Shopify for household matching before saving Integrated Loyalty.'
       : 'Connect Toki before saving Integrated Loyalty.';
@@ -398,9 +426,15 @@
   H.action('points-review',()=>{
     const problem = validationError();
     if(problem) return error('res-points-error',problem);
+    const details = hostedPoints
+      ? changedActions().map(({key})=>key==='add_shopping_item'?'<p>The shopping list rule applies to items added after publishing.</p>':
+        '<p>'+h(initial.actions.find(saved=>saved.id===key).name)+' applies to eligible activity after publishing.</p>').join('')+
+        (changedThresholds().length?'<p>'+unlockCopy+'</p>':'')
+      : '<p>'+(draft.mode===loyalty?'Toki will provide balances and rewards.':unlockCopy)+'</p>';
     H.dialog('Review Points changes','<div class="res-form"><p><strong>'+settingLabel(draft.mode)+'</strong></p>'+
-      '<p>All eligible households in this brand’s DTC channel.</p><p>'+ (hostedPoints?'Changes apply when published.':'Effective immediately in this preview workspace.')+'</p>'+
-      '<p>'+ (draft.mode===loyalty?'Toki will provide balances and rewards.':unlockCopy)+'</p>'+errors('points-publish-error')+'</div>',
+      '<p>All eligible households in this brand’s DTC channel.</p>'+
+      (hostedPoints?'':'<p>Effective immediately in this preview workspace.</p>')+
+      details+errors('points-publish-error')+'</div>',
       closeButton()+button('Publish changes','points-publish',{variant:'primary'}));
   });
 
@@ -413,6 +447,15 @@
     });
   }
 
+  function changedActions(){
+    const rule = row => ({enabled:row.enabled,points:row.value,maxCompletionsPerDay:row.maxCompletionsPerDay});
+    return draft.actions.filter(row=>row.writable).flatMap(row=>{
+      const expected=rule(initial.actions.find(saved=>saved.id===row.id));
+      const next=rule(row);
+      return same(expected,next)?[]:[{key:row.actionKey,expected,...next}];
+    });
+  }
+
   H.action('points-publish',async el=>{
     const problem = validationError();
     if(problem) return error('points-publish-error',problem);
@@ -420,12 +463,12 @@
       el.disabled=true;
       try {
         const response=await fetch('/api/admin/points?view=live&channel=dtc',{method:'POST',credentials:'same-origin',
-          headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'publish-thresholds',thresholds:changedThresholds()})});
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'publish',actions:changedActions(),thresholds:changedThresholds()})});
         const result=await response.json();
-        if(!response.ok)throw new Error(result.error||'Could not publish coupon thresholds.');
+        if(!response.ok)throw new Error(result.error||'Could not publish Points settings.');
         if(H.ctx.path===route){
           livePoints=undefined;draft=null;
-          H.close();H.render();H.toast('Coupon thresholds saved');
+          H.close();H.render();H.toast('Points settings saved');
         }
       }catch(err){if(byId('points-publish-error'))error('points-publish-error',err.message);}
       finally{el.disabled=false;}

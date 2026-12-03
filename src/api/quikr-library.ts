@@ -1,7 +1,8 @@
+import { readQuikrDocumentForSearch } from "./card-quikr-shortcuts.js";
 import { loadTracking } from "./brand-store.js";
 import { loadTokiStatus } from "./membership-premises.js";
 import { replacePublishedCampaigns } from "../brand-console/admin-campaigns.js";
-import { openQuikr, quikrEntries, refreshProducts } from "../brand-console/admin-quikr.js";
+import { refreshProducts } from "../brand-console/admin-quikr.js";
 import { loadCouponCatalog } from "./coupon-catalog.js";
 import type { Channel } from "../hommio/brand-console.js";
 import {
@@ -51,10 +52,10 @@ export async function storeQuikrLink(
 }
 
 export async function storeQuikrDocument(
-  workspace: Workspace,
+  _workspace: Workspace,
   customerId: number,
   channel: Channel,
 ): Promise<void> {
-  const view = openQuikr(workspace, channel);
-  await saveQuikrDocument(customerId, channel, view.document, quikrEntries(workspace, channel));
+  const guide = await readQuikrDocumentForSearch(customerId, channel);
+  await saveQuikrDocument(customerId, channel, guide.body, guide.entries);
 }

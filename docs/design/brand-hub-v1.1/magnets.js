@@ -306,6 +306,7 @@
     if(row.status==='paused')return 'Paused';
     return Date.parse(row.startsAt)>Date.now()?'Scheduled':'Active';
   }
+  H.campaignDisplayStatus=liveCampaignStatus;
   function liveCampaignRow(row) {
     const block=row.blocks.find(b=>b.block_type==='hero'||b.block_type==='banner')?.payload;
     const fields={...row,banner:block&&{...block,url:block.url||block.targetUrl},surveyReward:row.blocks.find(b=>b.block_type==='survey_coupon_reward')?.payload};

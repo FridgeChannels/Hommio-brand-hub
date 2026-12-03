@@ -3,6 +3,7 @@ const { test } = require('node:test');
 const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
+const launch = () => chromium.launch({ channel: process.env.HUB_CHROME_CHANNEL });
 
 const origin = process.env.HUB_LIVE_ORIGIN || 'http://127.0.0.1:4180';
 const base = '/brand/resources/community';
@@ -27,7 +28,7 @@ async function navigateWithin(page, link) {
 }
 
 test('Hosted Amazon Community uses the revised storefront, review library and preview', async () => {
-  const browser = await chromium.launch();
+  const browser = await launch();
   try {
     for (const width of [1161, 390]) {
       const context = await browser.newContext({ viewport: { width, height: 960 } });
@@ -136,8 +137,8 @@ test('Hosted Amazon Community uses the revised storefront, review library and pr
       await main.getByRole('navigation', { name: 'Content platforms' }).getByRole('link', { name: /Instagram/ }).click();
       await dtc.waitFor();
       await nav.getByRole('link', { name: 'Discovery', exact: true }).click();
-      await main.getByText('Collection settings', { exact: true }).click();
-      await main.getByRole('combobox', { name: 'Collection mode' }).waitFor();
+      await main.getByRole('heading', { name: 'Select Platforms', exact: true }).waitFor();
+      assert.equal(await main.getByText('Collection settings', { exact: true }).count(), 0);
       const dtcClick = await navigateWithin(page, nav.getByRole('link', { name: 'Content Library', exact: true }));
       const dtcClicked = await visibleAt(dtc) - dtcClick;
       assert.ok(reads.includes('amazon') && reads.includes('dtc'));
@@ -156,7 +157,7 @@ test('Hosted Amazon Community uses the revised storefront, review library and pr
 });
 
 test('Hosted Community retains its navigation and shows authentication without loading sample content', async () => {
-  const browser = await chromium.launch();
+  const browser = await launch();
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(3000);
@@ -170,7 +171,7 @@ test('Hosted Community retains its navigation and shows authentication without l
 });
 
 test('Hosted Amazon Community shows empty and awaiting-authorization states from the official read', async () => {
-  const browser = await chromium.launch();
+  const browser = await launch();
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(3000);
@@ -196,7 +197,7 @@ test('Hosted Amazon Community shows empty and awaiting-authorization states from
 });
 
 test('Hosted DTC Discovery matches the standalone platform and search form', async () => {
-  const browser = await chromium.launch();
+  const browser = await launch();
   const previewUrl = pathToFileURL(join(__dirname, 'index.html')).href + '#' + base;
   const expectedPlatforms = ['Instagram', 'TikTok', 'YouTube', 'X', 'Facebook', 'Reddit'];
   const sampleKey = 'hommio.brand.v11.dtc.community-workspace';
@@ -209,17 +210,17 @@ test('Hosted DTC Discovery matches the standalone platform and search form', asy
       await page.addInitScript(({key,value})=>{
         if (location.protocol !== 'file:') localStorage.setItem(key,value);
       }, {key:sampleKey,value:sampleState});
-      let sync = false;
+      let discovery = {revision:1, criteria:{platforms:['YouTube'],keywords:['saved topic'],hashtags:[],accounts:[]},run:null};
       const updates = [];
       await page.route('**/api/admin/community?*', route => {
         if (route.request().method() === 'POST') {
-          updates.push(route.request().postDataJSON());
-          sync = route.request().postDataJSON().sync;
-          return route.fulfill({ json:{sync} });
+          const payload = route.request().postDataJSON();
+          updates.push(payload);
+          discovery = {revision:discovery.revision+1,criteria:payload.criteria,
+            run:payload.action==='start-discovery'?{status:'queued',inserted_count:null}:null};
+          return route.fulfill({json:{discovery}});
         }
-        return route.fulfill({ json:{
-          channel:'dtc',enabled:true,sync,mode:'custom',sources:['instagram'],tags:['oats'],availableTags:['oats'],posts:[],
-        } });
+        return route.fulfill({json:{channel:'dtc',enabled:true,discovery,posts:[]}});
       });
       await page.goto(previewUrl);
       await page.getByRole('heading', { name:'Select Platforms', exact:true }).waitFor();
@@ -242,11 +243,9 @@ test('Hosted DTC Discovery matches the standalone platform and search form', asy
       ),standalone);
       assert.deepEqual(await main.locator('.community-field label').allTextContents(),previewFields);
       assert.ok(await platforms.locator('img').evaluateAll(images=>images.every(image=>image.complete && image.naturalWidth>0)));
-      const settings = main.getByText('Collection settings',{exact:true});
-      const syncSetting = main.getByRole('checkbox',{name:'Sync incoming posts'});
-      assert.equal(await syncSetting.count(),0,'Saved settings are collapsed on entry');
+      assert.equal(await main.getByText('Collection settings',{exact:true}).count(),0);
       const start = main.getByRole('button',{name:'Start Discovery',exact:true});
-      assert.equal(await start.isEnabled(),false);
+      assert.equal(await start.isEnabled(),true);
       assert.equal(await main.getByRole('button',{name:'X',exact:true}).getAttribute('aria-pressed'),'false');
       const instagram = main.getByRole('button',{name:'Instagram',exact:true});
       await instagram.click();
@@ -258,28 +257,27 @@ test('Hosted DTC Discovery matches the standalone platform and search form', asy
         await main.getByRole('button',{name:'Remove '+tag,exact:true}).waitFor();
       }
       await main.getByRole('button',{name:'Remove #morning',exact:true}).click();
-      assert.equal(await main.getByRole('button',{name:'Remove #morning',exact:true}).count(),0);
-      assert.equal(await start.isEnabled(),false);
       assert.deepEqual(updates,[]);
       assert.equal(await page.evaluate(key=>localStorage.getItem(key),sampleKey),sampleState);
       assert.doesNotMatch(await main.innerText(),/mockdata|sample workspace|sample only/i);
 
+      await main.getByRole('button',{name:'Save settings',exact:true}).click();
+      await page.getByText('Discovery settings saved.',{exact:true}).waitFor();
       await page.reload({waitUntil:'domcontentloaded'});
-      await settings.click();
-      const direct = await visibleAt(syncSetting);
-      assert.equal(await syncSetting.isChecked(),false);
-      await syncSetting.check();
-      await page.getByText('Sync setting saved',{exact:true}).waitFor();
-      assert.equal(await syncSetting.isChecked(),true,'Settings stay open after save');
+      const tag = main.getByRole('button',{name:'Remove @example',exact:true});
+      const direct = await visibleAt(tag);
       await page.getByRole('link',{name:'Content Library',exact:true}).click();
       const clicked = await navigateWithin(page,page.getByRole('link',{name:'Discovery',exact:true}));
-      await settings.click();
-      const switched = await visibleAt(syncSetting)-clicked;
-      assert.equal(await syncSetting.isChecked(),true,'Saved value survives switching views');
-      assert.deepEqual(updates,[{action:'set-sync',sync:true}]);
+      const switched = await visibleAt(tag)-clicked;
+      await start.click();
+      await page.getByText('Discovery is queued.',{exact:true}).waitFor();
+      assert.equal(await start.isEnabled(),false);
+      assert.deepEqual(updates.map(update=>[update.action,update.revision]),
+        [['save-discovery',1],['start-discovery',2]]);
+      assert.deepEqual(updates[0].criteria,{platforms:['YouTube','Instagram'],keywords:['saved topic','oat bars'],hashtags:[],accounts:['@example']});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       assert.ok(direct<1000 && switched>=0 && switched<1000,`${width}px DTC settings ${direct}/${switched} ms`);
-      console.log(`${width}px DTC saved sync visible ${Math.round(direct)}/${Math.round(switched)} ms (direct/menu and expand)`);
+      console.log(`${width}px DTC saved criteria visible ${Math.round(direct)}/${Math.round(switched)} ms (direct/tab)`);
       await context.close();
     }
   } finally {

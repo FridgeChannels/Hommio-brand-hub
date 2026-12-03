@@ -83,6 +83,7 @@ import { handleConsumerCampaigns } from "./api/consumer-campaigns.js";
 import { handleAdminInsertsApi } from "./api/admin-inserts.js";
 import { handleAdminTrackingApi } from "./api/admin-tracking.js";
 import { handleAdminRecipesApi } from "./api/admin-recipes.js";
+import { handleInternalCommunityDiscovery } from "./api/internal-community-discovery.js";
 import { handleAdminCommunityApi } from "./api/admin-community.js";
 import { handleAdminCampaignsApi } from "./api/admin-campaigns.js";
 import { handleAdminSurveysApi } from "./api/admin-surveys.js";
@@ -249,6 +250,11 @@ export const handleRequest: RequestListener = async (req, res) => {
   if (pathname === "/api/admin/recipes") {
     const handled = await handleAdminRecipesApi(req, res, pathname, url);
     if (handled) return;
+  }
+
+  if (pathname === "/api/internal/community/discovery") {
+    await handleInternalCommunityDiscovery(req, res);
+    return;
   }
 
   if (pathname === "/api/admin/community") {

@@ -143,7 +143,7 @@ function entriesFrom(value: unknown): QuikrEntry[] {
     const id = typeof row.id === "string" ? row.id : "";
     const title = typeof row.title === "string" ? row.title : "";
     const url = typeof row.url === "string" ? row.url : "";
-    if (!id || !title || !url) return [];
+    if (!id || !title) return [];
     return [{ id, source, title, url }];
   });
 }

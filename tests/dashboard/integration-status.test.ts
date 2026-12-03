@@ -120,6 +120,19 @@ it("rejects unauthorized reads and mutations before accessing provider records",
   expect(requests).toHaveLength(0);
 });
 
+it("reads only the real Shopify and Toki prerequisites for the DTC Membership workspace", async () => {
+  rows.customer_shopify_config = [
+    { customer_id: 824, shop_domain: "qa.myshopify.com", access_token_ref: "current-ref", status: "active" },
+  ];
+  rows.hommio_integration = [{ customer_id: 5, provider: "toki", status: "ready" }];
+  expect((await read("channel=dtc&view=membership")).body).toEqual({ channel: "dtc", providers: {
+    shopify: { status: "unknown", shop: "qa.myshopify.com" }, toki: { status: "disconnected" },
+  } });
+  expect(requests.map(({table})=>table).sort()).toEqual(["customer_shopify_config","hommio_integration"]);
+  expect(hasSecret).not.toHaveBeenCalled();
+  expect((await read("channel=amazon&view=membership")).status).toBe(400);
+});
+
 it("reads the persisted Shopify domain independently of the credential store on the first screen", async () => {
   rows.customer_shopify_config = [{ customer_id: 824, shop_domain: "current.myshopify.com", access_token_ref: "access-ref", status: "active" }];
   const result = await read("channel=dtc&provider=shopify&view=shop");
