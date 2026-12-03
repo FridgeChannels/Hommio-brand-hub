@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
-import type { Channel } from "../hommio/brand-console.js";
+import { MAX_BANNER_POSITIONS, type Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { isUuid, listCampaignProducts } from "../repositories/hommio-brand.repo.js";
 import { listCouponCatalog } from "../repositories/hommio-coupon.repo.js";
@@ -95,7 +95,9 @@ async function preview(req: IncomingMessage, res: ServerResponse, customerId: nu
   let consumerUrl: string | null = null;
   try { consumerUrl = consumerOrigin() + "/p/" + encodeURIComponent(card.sn); } catch { /* Preview data works without an external consumer origin. */ }
   json(res, 200, {
-    sn: card.sn, brand: card.brand, channel, draftMatches: matched?.data ?? null, campaignIds: ids, banners, projectedBanners, consumerUrl,
+    sn: card.sn, brand: card.brand, channel, draftMatches: matched?.data ?? null, campaignIds: ids,
+    banners: banners.slice(0, MAX_BANNER_POSITIONS),
+    projectedBanners: projectedBanners?.slice(0, MAX_BANNER_POSITIONS) ?? null, consumerUrl,
     products: (delivery.data?.products ?? []).map((row: Record<string,unknown>) => ({title:row.title,imageUrl:publicUrl(row.imageUrl)})),
   });
 }
@@ -108,6 +110,18 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
       const {data, error} = await db.rpc("hommio_campaign_v11_list", {p_customer:customerId,p_channel:channel});
       if (error) throw error;
       json(res, 200, {channel, campaigns:data ?? []});
+    } else if (req.method === "GET" && pathname === endpoint+"/banner-page") {
+      const productId = url.searchParams.get("productId");
+      if (!productId || !isUuid(productId)) {
+        errorJson(res, 400, "Choose a valid Banner product.");
+        return;
+      }
+      const {data, error} = await db.from("hommio_product").select("title,url")
+        .eq("customer_id", customerId).eq("channel", channel).eq("id", productId)
+        .or("status.is.null,status.not.in.(draft,archived)").maybeSingle();
+      if (error) throw error;
+      const destination = publicUrl(data?.url);
+      json(res, 200, {page: data && destination ? {title:data.title,url:destination} : null});
     } else if (req.method === "GET" && pathname === endpoint+"/counts") {
       const {data, error} = await db.rpc("hommio_campaign_v11_counts", {p_customer:customerId,p_channel:channel});
       if (error) throw error;

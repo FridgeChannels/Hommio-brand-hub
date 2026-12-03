@@ -4,6 +4,187 @@ const {chromium}=require('playwright');
 const {pathToFileURL}=require('node:url');
 const {join}=require('node:path');
 const origin=process.env.HUB_PREVIEW_ORIGIN||'http://127.0.0.1:4180';
+
+test('Analytics omits the Business section and keeps Overview revenue for both channels', async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const [width, channel, expected] of [[809, 'dtc', '37'], [1440, 'amazon', '12']]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      page.setDefaultTimeout(2500);
+      await page.route('**/api/admin/dashboard-metrics?*', route => route.fulfill({ json: {
+        readings: [{ key: 'active_household', display: expected }, { key: 'repurchase_rate', display: '50%' }],
+        reports: [{ source: channel === 'dtc' ? 'shopify' : 'amazon_attribution', start: '2026-12-01', end: '2026-12-02',
+          currency: 'USD', revenue: 25, orders: 2 }],
+        community: { enabled: false },
+      } }));
+      const main = page.locator('main');
+      const active = main.locator('[data-analyse-metric="active_household"] strong').getByText(expected, { exact: true });
+      const nav = page.getByRole('navigation', { name: 'Main navigation' });
+      async function verify() {
+        await active.waitFor();
+        const time = await active.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+          const rect = el.getBoundingClientRect();
+          resolve(rect.top >= 0 && rect.bottom <= innerHeight ? performance.now() : Infinity);
+        }))));
+        assert.equal(await main.getByRole('region', { name: 'Business', exact: true }).count(), 0);
+        assert.equal(await main.locator('[data-analyse-metric="repurchase_rate"],[data-analyse-metric="revenue_report"]').count(), 0);
+        assert.equal(await main.getByRole('region', { name: 'Overview', exact: true }).getByText('USD 25.00', { exact: true }).count(), 1);
+        assert.equal(await main.getByRole('region', { name: 'Conversion', exact: true }).count(), 1);
+        return time;
+      }
+      await page.goto(origin + '/brand/analytics/business?channel=' + channel, { waitUntil: 'commit' });
+      const direct = await verify();
+      if (await page.getByRole('button', { name: 'Open navigation', exact: true }).isVisible())
+        await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+      await nav.getByRole('link', { name: 'Products', exact: true }).click();
+      await page.getByRole('heading', { name: 'Products', exact: true }).waitFor();
+      if (await page.getByRole('button', { name: 'Open navigation', exact: true }).isVisible())
+        await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+      await page.evaluate(() => document.addEventListener('click', event => { window.analyticsStart = event.timeStamp; }, { once: true, capture: true }));
+      await nav.getByRole('link', { name: 'Analytics', exact: true }).click();
+      const viaSidebar = await verify() - await page.evaluate(() => window.analyticsStart);
+      assert.ok(direct < 1000 && viaSidebar >= 0 && viaSidebar < 1000, `${direct}/${viaSidebar}ms`);
+      console.log(`${width}px ${channel} Active Household ${expected}: ${Math.round(direct)}ms direct / ${Math.round(viaSidebar)}ms sidebar`);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Hosted Analytics shows KPIs, accurate trend types and sortable reports for sourced data', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(2000);
+    const series = [{ date: '2026-12-01', value: 2 }, { date: '2026-12-02', value: 5 }];
+    await page.route('**/api/admin/dashboard-metrics?*', route => route.fulfill({ json: {
+      from: '2026-12-01T00:00:00Z', to: '2026-12-03T00:00:00Z',
+      readings: [
+        { key: 'active_household', display: '6', series },
+        { key: 'revenue_household', display: '3', series: series.map(point => ({ ...point, value: 1 })) },
+        { key: 'recommendation_clicks', display: '13' },
+        { key: 'dtc_jump', display: '15' },
+      ],
+      reports: [
+        { source: 'shopify', start: '2026-12-01', end: '2026-12-01', currency: 'USD', revenue: 75, orders: 3 },
+        { source: 'shopify', start: '2026-12-02', end: '2026-12-02', currency: 'USD', revenue: 25, orders: null },
+      ],
+      search: { searches: 7, hits: 5, misses: 2, series, terms: [
+        { label: 'Cocoa', searches: 6, misses: 1 }, { label: 'Cinnamon', searches: 1, misses: 1 },
+      ] },
+      survey: { completed: 2, series: [{ date: '2026-12-02', value: 2 }], questions: [
+        { label: 'Which flavor?', kind: 'choice', total: 2, answers: [{ label: 'Cocoa', value: 1 }, { label: 'Cinnamon', value: 1 }] },
+        { label: 'How was it?', kind: 'rating', total: 2, answers: [{ label: '4', value: 1 }, { label: '5', value: 1 }] },
+        { label: 'Any feedback?', kind: 'text', total: 1, answers: ['More cocoa'] },
+      ] },
+      products: [{ label: 'Cocoa', impressions: 10, clicks: 4, visits: 2 }, { label: 'Cinnamon', impressions: 20, clicks: 7, visits: 3 }],
+      tools: [{ label: 'Shopping list', value: 3 }, { label: 'Recipe', value: 1 }],
+      points: { total: 15, series: [{ date: '2026-12-02', value: 15 }] },
+      actions: [{ label: 'Complete survey', value: 1 }],
+      coupon: { claims: 3, storeVisits: 4 },
+      community: { enabled: true, total: 2, productClicks: 4, products: [{ title: 'Cocoa', clicks: 4 }],
+        posts: [
+          { title: 'Cocoa post', source: 'instagram', productTitle: 'Cocoa', productClicks: 1 },
+          { title: 'Cinnamon post', source: 'instagram', productTitle: 'Cinnamon', productClicks: 3 },
+        ] },
+    } }));
+    await page.goto(origin + '/brand/analytics?channel=dtc');
+    await page.getByRole('heading', { name: 'Coupon-to-store households', exact: true }).waitFor();
+    const metric = key => page.locator('[data-analyse-metric="' + key + '"]');
+    assert.equal(await metric('verified_attributed_sales').count(), 0);
+    await metric('cumulative_revenue').getByText('USD 100.00', { exact: true }).waitFor();
+    await metric('cumulative_revenue').locator('[data-chart-kind="line"]').waitFor();
+    await metric('revenue_household').locator('[data-chart-kind="bar"]').waitFor();
+    const active = metric('active_household');
+    await active.locator('[data-chart-kind="line"]').waitFor();
+    const latest = active.getByRole('button', { name: /Dec 2, 2026.*5/ });
+    await latest.focus();
+    await latest.press('ArrowLeft');
+    assert.match(await active.locator('output').innerText(), /Dec 1, 2026.*2/);
+    await latest.hover();
+    assert.match(await active.locator('output').innerText(), /Dec 2, 2026.*5/);
+    await metric('search_hit_rate').getByText('5 / 7 searches', { exact: true }).waitFor();
+    await metric('search_jump_rate').getByText('Awaiting data source', { exact: true }).waitFor();
+    await metric('no_result_searches').getByRole('table').getByRole('row', { name: /Cinnamon.*1.*1.*100%/ }).waitFor();
+    await metric('survey_completion').locator('[data-chart-kind="bar"]').waitFor();
+    await metric('survey_results').getByText('1 · 50%', { exact: true }).first().waitFor();
+    await metric('survey_results').locator('.in-rating-chart').waitFor();
+    await metric('survey_results').getByText('More cocoa', { exact: true }).waitFor();
+    const products = metric('product_ranking').getByRole('table');
+    await products.getByRole('row', { name: /Cocoa.*10.*4.*2.*40%/ }).waitFor();
+    assert.match(await products.getByRole('row').nth(1).innerText(), /Cinnamon/);
+    await products.getByRole('button', { name: 'Recommendation clicks', exact: true }).press('Enter');
+    assert.match(await products.getByRole('row').nth(1).innerText(), /Cocoa/);
+    await metric('tool_usage').getByText('Shopping list', { exact: true }).waitFor();
+    await metric('points_issued').locator('[data-chart-kind="bar"]').waitFor();
+    await metric('points_action_completion').getByText('Complete survey', { exact: true }).waitFor();
+    await metric('coupon_funnel').getByText('Store visits with a coupon', { exact: true }).waitFor();
+    assert.equal(await metric('coupon_funnel').locator('[data-chart-kind="funnel"]').count(), 0);
+    const belonging = page.getByRole('region', { name: 'Belonging', exact: true });
+    await belonging.getByText('Published & visible content', { exact: true }).waitFor();
+    assert.equal(await belonging.locator('[data-community-metric]').count(), 4);
+    const content = belonging.getByRole('table');
+    await content.getByRole('button', { name: 'Product Clicks', exact: true }).click();
+    assert.match(await content.getByRole('row').nth(1).innerText(), /Cinnamon post/);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Hosted Analytics distinguishes loading, zero counts, missing ratios and incompatible attribution', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 768, height: 900 } });
+    page.setDefaultTimeout(2500);
+    let releaseFailure;
+    const firstResponse = new Promise(resolve => { releaseFailure = resolve; });
+    let requests = 0;
+    const reports = [
+      { source: 'amazon_attribution', start: '2026-12-01', end: '2026-12-02', currency: 'USD', revenue: 25, orders: 1 },
+      { source: 'amazon_attribution', start: '2026-12-02', end: '2026-12-03', currency: 'USD', revenue: 20, orders: 1 },
+    ];
+    await page.route('**/api/admin/dashboard-metrics?*', async route => {
+      if (++requests === 1) {
+        await firstResponse;
+        return route.fulfill({ status: 503, json: {} });
+      }
+      return route.fulfill({ json: {
+        readings: [
+          { key: 'active_household', state: 'no_activity', display: null },
+        ],
+        reports, search: { searches: 0, hits: 0, misses: 0, terms: [], series: [] },
+        products: [{ label: 'Cocoa', impressions: 10, clicks: 4, visits: 2 }],
+        community: { enabled: false },
+      } });
+    });
+    const metric = key => page.locator('[data-analyse-metric="' + key + '"]');
+    await page.goto(origin + '/brand/analytics?channel=amazon', { waitUntil: 'domcontentloaded' });
+    await metric('active_household').locator('.in-value-skeleton').waitFor();
+    assert.equal(await metric('active_household').locator('strong').count(), 0);
+    releaseFailure();
+    await page.getByRole('alert').getByText('Could not read Analytics from the database.').waitFor();
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+    await metric('active_household').getByText('0', { exact: true }).waitFor();
+    await metric('search_hit_rate').getByText('—', { exact: true }).waitFor();
+    await metric('cumulative_revenue').getByText('Overlapping report periods', { exact: true }).waitFor();
+    assert.equal(await metric('cumulative_revenue').locator('strong').count(), 0);
+    await page.getByText('Awaiting written authorization for Community.').waitFor();
+    assert.equal(await page.getByRole('region', { name: 'Rewards', exact: true }).count(), 0);
+
+    reports[1].currency = 'CAD';
+    await page.reload();
+    await metric('cumulative_revenue').getByText('Multiple report currencies', { exact: true }).waitFor();
+    assert.equal(await metric('cumulative_revenue').locator('[data-chart-kind]').count(), 0);
+    await page.addStyleTag({ content: 'html { zoom: 1.5; }' });
+    const table = metric('product_ranking').locator('.table-scroll');
+    assert.ok(await table.evaluate(el => el.scrollWidth > el.clientWidth));
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+  } finally {
+    await browser.close();
+  }
+});
+
 test('Logo and retired Dashboard open Analytics with the current channel',async()=>{
  const browser=await chromium.launch();
  try{for(const width of [1161,390])for(const channel of ['dtc','amazon']){
@@ -65,4 +246,149 @@ test('Login defaults and rejected external return addresses lead to Analytics',a
   await page.waitForURL('**/brand/analytics');await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();
   await context.close();
  }}finally{await browser.close();}
+});
+
+test('Hosted Analytics always renders the complete channel catalog without metric preferences', async () => {
+  const { catalogFor, layoutBoards } = await import('../../../src/dashboard/lib/metric-library.js');
+  const browser = await chromium.launch();
+  const liveOrigin = process.env.HUB_LIVE_ORIGIN || 'http://127.0.0.1:4180';
+  try {
+    for (const width of [1194, 390]) {
+      const context = await browser.newContext({ viewport: { width, height: 886 } });
+      await context.addInitScript(() => {
+        localStorage.setItem('hommio.brand.v11.overview-metric-layout', '["search_volume","revenue_household"]');
+        localStorage.setItem('hommio.brand.v11.amazon.overview-metric-layout', '[]');
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(3500);
+      await page.route('**/api/admin/dashboard-metrics?*', route => {
+        const channel = new URL(route.request().url()).searchParams.get('channel');
+        return route.fulfill({ json: { readings: [
+          { key: 'active_household', display: channel === 'amazon' ? '12' : '37', series: [] },
+          { key: 'cumulative_revenue', note: 'No report yet' },
+        ] } });
+      });
+      async function verify(channel) {
+        const pageMain = page.locator('main');
+        await pageMain.getByRole('heading', { name: 'Analytics', exact: true }).waitFor();
+        const catalog = catalogFor(channel).filter(metric => !['Belonging', 'Business'].includes(metric.board));
+        const expected = layoutBoards(catalog.map(metric => metric.key), catalog)
+          .flatMap(({ numbers, panels }) => [...numbers, ...panels].map(metric => metric.key));
+        const cards = pageMain.locator('[data-analyse-metric]');
+        assert.deepEqual(await cards.evaluateAll(elements => elements.map(el => el.dataset.analyseMetric)), expected);
+        assert.equal(await pageMain.getByRole('button', { name: 'Metric library', exact: true }).count(), 0);
+        assert.equal(await page.locator('[data-do^="in-library"],[data-change^="in-library"]').count(), 0);
+        assert.doesNotMatch(await pageMain.innerText(), /choose and arrange|save metrics/i);
+        await pageMain.locator('[data-analyse-metric="active_household"] strong')
+          .getByText(channel === 'amazon' ? '12' : '37', { exact: true }).waitFor();
+        await pageMain.locator('[data-analyse-metric="cumulative_revenue"]').getByText('No report yet', { exact: true }).waitFor();
+        await pageMain.locator('[data-analyse-metric="tool_usage"]').getByText('Awaiting data source', { exact: true }).waitFor();
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+      await page.goto(liveOrigin + '/brand/analytics?channel=dtc');
+      await verify('dtc');
+      await page.getByLabel('Sales channel', { exact: true }).selectOption('amazon');
+      await page.waitForURL(/channel=amazon/);
+      await verify('amazon');
+      await page.reload();
+      await verify('amazon');
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Hosted Belonging uses the shared CTA palette and keeps the channel inventory visible', async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const width of [768, 1024, 1194, 1440, 1920]) {
+      const context = await browser.newContext({ viewport: { width, height: 886 } });
+      const page = await context.newPage();
+      page.setDefaultTimeout(2500);
+      await page.route('**/api/admin/dashboard-metrics?*', route => {
+        const amazon = new URL(route.request().url()).searchParams.get('channel') === 'amazon';
+        const title = amazon ? 'Amazon review' : 'Instagram post';
+        return route.fulfill({ json: {
+          readings: [{ key: 'active_household', display: amazon ? '12' : '37', series: [] }],
+          community: { enabled: true, total: amazon ? 1 : 3, productClicks: amazon ? 2 : 4,
+            posts: [{ title, source: amazon ? 'amazon_review' : 'instagram', productTitle: 'Honey oat bars', rating: amazon ? 5 : null, productClicks: 2 }],
+            products: [{ title: 'Honey oat bars', clicks: 2 }] },
+        } });
+      });
+      const panel = page.getByRole('region', { name: 'Belonging', exact: true });
+      const cards = panel.locator('[data-community-metric]');
+      async function inventoryPaint(value) {
+        const count = cards.filter({ hasText: 'Published & visible content' }).locator('strong').getByText(value, { exact: true });
+        await count.waitFor();
+        await count.scrollIntoViewIfNeeded();
+        return count.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+          const rect = el.getBoundingClientRect();
+          resolve({ time: performance.now(), visible: rect.top >= 0 && rect.bottom <= innerHeight && rect.width > 0 });
+        }))));
+      }
+      await page.goto(origin + '/brand/analytics?channel=dtc&section=belonging', { waitUntil: 'commit' });
+      const direct = await inventoryPaint('3');
+      assert.deepEqual(await cards.locator('span').allTextContents(), ['Published & visible content', 'Impressions', 'Content Clicks', 'Product Clicks']);
+      const colors = await panel.evaluate(section => {
+        const probe = document.createElement('span');
+        probe.style.color = 'var(--primary)';
+        probe.style.backgroundColor = 'color-mix(in srgb, var(--selected-background) 40%, var(--surface))';
+        document.body.append(probe);
+        const primary = getComputedStyle(probe).color;
+        const tint = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        const color = selector => getComputedStyle(section.querySelector(selector)).color;
+        return {
+          primary, tint,
+          heading: color(':scope > h2'),
+          metric: color('[data-community-metric] strong'),
+          report: getComputedStyle(section.querySelector('.community-analytics')).backgroundColor,
+        };
+      });
+      assert.equal(colors.heading, colors.primary);
+      assert.equal(colors.metric, colors.primary);
+      assert.equal(colors.report, colors.tint);
+      assert.equal(await panel.locator('[data-analyse-metric]').count(), 0);
+      await panel.getByRole('heading', { name: 'Content Performance', exact: true }).waitFor();
+      await panel.getByRole('row', { name: /Instagram post.*Honey oat bars/ }).waitFor();
+      await panel.getByRole('heading', { name: 'Product Performance', exact: true }).waitFor();
+      await panel.getByRole('meter', { name: 'Honey oat bars product clicks' }).waitFor();
+      const unavailable = cards.filter({ hasText: 'Impressions' }).locator('strong');
+      assert.equal(await unavailable.innerText(), 'Awaiting data source');
+      assert.equal(await unavailable.evaluate(el => {
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        return text.getClientRects().length;
+      }), 1);
+      assert.equal(await cards.filter({ hasText: 'Product Clicks' }).locator('strong').innerText(), '4');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+      await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Products', exact: true }).click();
+      await page.getByRole('heading', { name: 'Products', exact: true }).waitFor();
+      const nav = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Analytics', exact: true });
+      await page.evaluate(() => document.addEventListener('click', event => {
+        window.belongingClickedAt = event.timeStamp;
+      }, { capture: true, once: true }));
+      await nav.click();
+      const switched = await inventoryPaint('3');
+      const clickTime = switched.time - await page.evaluate(() => window.belongingClickedAt);
+      assert.ok(direct.visible && switched.visible && direct.time < 1000 && clickTime >= 0 && clickTime < 1000, `${direct.time}/${clickTime}ms`);
+      console.log(`${width}px Belonging published and visible content 3 direct ${Math.round(direct.time)}ms / sidebar and scroll ${Math.round(clickTime)}ms`);
+
+      await page.getByLabel('Sales channel', { exact: true }).selectOption('amazon');
+      await page.waitForURL(/channel=amazon/);
+      await inventoryPaint('1');
+      await panel.getByRole('row', { name: /Amazon review.*Honey oat bars/ }).waitFor();
+      assert.equal(await panel.getByText('Instagram post', { exact: true }).count(), 0);
+      await page.goto(origin + '/brand/resources/community/analytics?channel=amazon');
+      await page.waitForURL(/\/brand\/analytics\?.*section=belonging/);
+      await panel.getByRole('row', { name: /Amazon review.*Honey oat bars/ }).waitFor();
+      await page.reload();
+      await inventoryPaint('1');
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
 });

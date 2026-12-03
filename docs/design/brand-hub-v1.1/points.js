@@ -196,7 +196,7 @@
     }).join('');
     return '<p>Configure how many points households earn through different interactions with your brand.</p>'+
       '<p class="muted small">These rules apply to all eligible households.</p>'+
-      '<div class="table-scroll points-earning-table"><table class="data-table res-earn" aria-label="Points Earning Rules">'+
+      '<div class="table-scroll points-earning-table" role="region" tabindex="0" aria-label="Points earning rules"><table class="data-table res-earn" aria-label="Points Earning Rules">'+
       '<thead><tr><th scope="col">Action</th><th scope="col">Enabled</th><th scope="col">Points per Action</th>'+
       '<th scope="col">Max Completions per Day</th></tr></thead>'+
       rows+'</table></div>';
@@ -237,7 +237,7 @@
         columns.map(({value})=>'<td>'+h(coupon?(value(coupon)??'—'):'—')+'</td>').join('')+
         '<td>'+edit+'</td></tr>';
     }).join('');
-    return '<div class="table-scroll"><table class="data-table points-coupon-table" aria-label="Coupon Unlock Rules">'+
+    return '<div class="table-scroll" role="region" tabindex="0" aria-label="Coupon unlock rules"><table class="data-table points-coupon-table" aria-label="Coupon Unlock Rules">'+
       '<thead><tr>'+headers.map(label=>'<th scope="col">'+label+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
   }
 

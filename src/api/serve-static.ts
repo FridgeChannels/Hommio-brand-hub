@@ -45,7 +45,7 @@ export async function serveStatic(
     res.writeHead(200, { "Content-Type": MIME_TYPES[".html"], "Cache-Control": "no-store" });
     const route = pathname.replace(/\/$/, "");
     const firstRead = (["/brand/resources/products", "/brand/resources/quikr", "/brand/resources/community", "/brand/resources/surveys", "/brand/resources/points", "/brand/resources/segments", "/brand/analytics"].includes(route)
-      || route === "/brand/magnets/publications" || route === "/brand/resources/recipes" || route === "/brand/resources/rewards"
+      || route === "/brand/magnets/publications" || route === "/brand/resources/recipes" || /^\/brand\/resources\/recipes\/[^/]+\/edit$/.test(route) || route === "/brand/resources/rewards"
       || /^\/brand\/magnets\/campaigns(?:\/|$)/.test(route)
       || /^\/brand\/settings\/(?:integrations(?:\/(?:shopify|klaviyo|toki|amazon))?|tracking)$/.test(route)
       || route.startsWith("/brand/analytics/") || route.startsWith("/brand/resources/surveys/")
@@ -56,12 +56,13 @@ export async function serveStatic(
     return true;
   }
   const brandAsset = pathname.startsWith(BRAND_UI_ASSETS)
-    ? /^(?:(?:palette\/)?[a-z0-9_-]+\.(?:js|css|webp|png)|platform-icons\/[a-z0-9_-]+\.svg|community-samples\/[a-z0-9_-]+\.webp)$/i.exec(pathname.slice(BRAND_UI_ASSETS.length))
+    ? /^(?:(?:palette\/)?[a-z0-9_-]+\.(?:js|css|webp|png)|platform-icons\/[a-z0-9_-]+\.svg|(?:community-samples|recipe-ingredients)\/[a-z0-9_-]+\.webp)$/i.exec(pathname.slice(BRAND_UI_ASSETS.length))
     : null;
   const bundle = /^\/dashboard-assets\/(login-[A-Z0-9]+\.js)$/.exec(pathname);
   const loginPage = pathname === "/login" || pathname === "/login.html";
   if (!loginPage && !bundle && !brandAsset) return false;
-  const filePath = brandAsset
+  const recipePresentation = pathname === BRAND_UI_ASSETS + "recipe-presentation.js";
+  const filePath = recipePresentation ? resolve(process.cwd(), process.env.NODE_ENV === "production" ? "dist" : "src", "hommio/recipe-presentation.js") : brandAsset
     ? join(BRAND_UI_ROOT, brandAsset[0])
     : join(BUILT_DASHBOARD, bundle?.[1] ?? "login.html");
 

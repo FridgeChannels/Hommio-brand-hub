@@ -1,0 +1,759 @@
+import { recipeUnits, ingredientAsset, ingredientKey } from './recipe-presentation.js';
+import { recipePhoto, recipeTime } from './recipe-preview.js';
+
+const H = window.Hub;
+const { h, icon, button, link } = H;
+const base = '/brand/resources/recipes';
+const byId = id => document.getElementById(id);
+const createLink = () => link('Create Recipe', base + '/new', { variant: 'primary', icon: 'plus' });
+const option = (value, label, current) => '<option value="' + h(value) + '"' + (value === current ? ' selected' : '') + '>' + h(label) + '</option>';
+const error = (id, message = '') => '<p id="' + h(id) + '" class="recipe-error" role="alert"' + (message ? '' : ' hidden') + '>' + h(message) + '</p>';
+const input = (id, name, value, attrs = '') => '<input id="' + id + '" data-recipe-field="' + name + '" value="' + h(value) + '" ' + attrs + '>';
+const textarea = (id, name, value, attrs = '') => '<textarea id="' + id + '" data-recipe-field="' + name + '" ' + attrs + '>' + h(value) + '</textarea>';
+const field = (id, label, control, required = false) => '<div class="recipe-field"><label class="field" for="' + id + '">' +
+  '<span>' + h(label) + (required ? ' <small aria-hidden="true">Required</small>' : '') + '</span></label>' + control + error(id + '-error') + '</div>';
+const labelAttrs = (id, label, attrs) => 'aria-label="' + label + '" aria-describedby="' + id + '-error" ' + attrs;
+const section = (title, content, footer = '') => '<section class="panel recipe-section"><h2>' + title + '</h2>' + content + footer + '</section>';
+const rowButton = (label, command, row, options = {}) => button(label, command, { ...options, attrs: { ...options.attrs, 'data-key': row.key } });
+
+let editor, list, leave, dialogPreview, dragging, sequence = 0;
+const makeKey = () => 'row-' + ++sequence;
+const blankIngredient = () => ({ key: makeKey(), name: '', quantity: '', unit: '', note: '', aliases: [], productId: '', hint: '', imageUrl: null });
+const step = (description = '') => ({ key: makeKey(), description });
+const editPath = id => base + '/' + encodeURIComponent(id) + '/edit';
+const reading = '<p class="recipe-page-state" role="status">Loading recipes…</p>';
+
+async function request(channel, query, payload) {
+  const url = '/api/admin/recipes?view=published' + query + '&channel=' + encodeURIComponent(channel);
+  const preloaded = payload ? null : window.takeInitialBrandRead?.(url);
+  const response = (preloaded && await preloaded) || await fetch(url, {
+    credentials: 'same-origin', cache: 'no-store',
+    ...(payload && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, channel }) }),
+  });
+  const result = await response.json().catch(() => null);
+  if (response.status === 401) throw new Error('Sign in to manage recipes for your brand.');
+  if (!response.ok || !result) throw new Error(result?.error || 'Could not complete the recipe request. Try again.');
+  return result;
+}
+
+const listToolbar = () => '<div class="recipe-toolbar">' +
+  '<label class="res-search">' + icon('search', 16) + '<input type="search" aria-label="Search recipes" placeholder="Search recipes" data-input="recipe-filter"></label>' +
+  '<label class="field"><span>Status</span><select aria-label="Status" data-change="recipe-filter"><option value="">All statuses</option><option value="draft">Draft</option><option value="published">Published</option></select></label>' +
+  '<label class="field"><span>Sort by</span><select aria-label="Sort by" data-change="recipe-filter"><option value="newest">Last updated · newest</option><option value="oldest">Last updated · oldest</option></select></label></div>';
+
+function listRows() {
+  const toolbar = byId('recipe-page').querySelector('.recipe-toolbar');
+  const search = toolbar.querySelector('input').value.trim().toLowerCase();
+  const [status, order] = [...toolbar.querySelectorAll('select')].map(el => el.value);
+  const rows = list.recipes.filter(row => row.title.toLowerCase().includes(search) && (!status || status === (row.enabled ? 'published' : 'draft')));
+  rows.sort((a, b) => {
+    if (!a.updatedAt) return b.updatedAt ? 1 : a.title.localeCompare(b.title);
+    if (!b.updatedAt) return -1;
+    return (order === 'oldest' ? a.updatedAt.localeCompare(b.updatedAt) : b.updatedAt.localeCompare(a.updatedAt)) || a.title.localeCompare(b.title);
+  });
+  const markup = rows.map(row => {
+    const name = row.title || 'Untitled recipe';
+    const date = row.updatedAt && new Date(row.updatedAt);
+    return '<tr><td><div class="recipe-table-name">' + recipePhoto(row.thumbnailUrl || row.imageUrl, 'recipe-thumb') +
+      '<a class="order-link" href="' + h(H.href(editPath(row.id))) + '">' + h(name) + '</a></div></td>' +
+      '<td>' + h(recipeTime(row.totalTime) || '—') + '</td><td>' + h(row.servings || '—') + '</td><td>' +
+      (date ? '<time datetime="' + h(row.updatedAt) + '">' + h(date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })) + '</time>' : '—') +
+      '</td><td>' + H.badge(row.enabled ? 'Published' : 'Draft', row.enabled ? 'green' : 'neutral') + '</td>' +
+      '<td>' + H.actionMenu(name, link('Edit', editPath(row.id), { size: 'sm', attrs: { 'aria-label': 'Edit ' + name } }),
+        button('Preview', 'recipe-list-preview', { size: 'sm', attrs: { 'data-id': row.id, 'aria-label': 'Preview ' + name } }),
+        row.enabled ? button('Unpublish', 'recipe-unpublish', { variant: 'danger', size: 'sm', attrs: { 'data-id': row.id, 'aria-label': 'Unpublish ' + name } }) : '') + '</td></tr>';
+  }).join('');
+  byId('recipe-list-rows').innerHTML = '<div class="table-scroll" role="region" tabindex="0" aria-label="Recipes">' +
+    '<table class="data-table recipe-table"><thead><tr><th>Recipe name</th><th>Total time</th><th>Servings</th><th>Last updated</th><th>Status</th><th>Actions</th></tr></thead>' +
+    '<tbody>' + markup + '</tbody></table></div><p class="recipe-page-state" role="status"' + (rows.length ? ' hidden' : '') + '>No recipes match these filters.</p>';
+}
+
+function loadFailure(root, problem) {
+  root.innerHTML = '<div class="panel recipe-page-state"><p role="alert">' + h(problem.message) + '</p>' +
+    (problem.message.startsWith('Sign in') ? link('Sign in', '/login') : button('Try again', 'recipe-retry')) + '</div>';
+}
+
+async function loadList(root) {
+  root.innerHTML = reading;
+  const channel = H.channel();
+  try {
+    const data = await request(channel, '&scope=list');
+    if (!root.isConnected || H.channel() !== channel) return;
+    list = { channel, recipes: data.recipes };
+    if (!list.recipes.length) {
+      root.innerHTML = H.empty('No recipes yet', 'Create your first recipe to inspire your customers.', createLink());
+      return;
+    }
+    root.innerHTML = '<section class="panel recipe-list-panel">' + listToolbar() + '<div id="recipe-list-rows"></div></section>';
+    listRows();
+  } catch (problem) {
+    if (root.isConnected) loadFailure(root, problem);
+  }
+}
+
+const fractionValues = { '¼': 0.25, '½': 0.5, '¾': 0.75, '⅛': 0.125, '⅜': 0.375, '⅝': 0.625, '⅞': 0.875, '⅓': 1 / 3, '⅔': 2 / 3 };
+function legacyIngredient(row) {
+  const amount = (row.amount || '').trim();
+  const match = /^(?:(\d+(?:\.\d+)?)\s*)?(?:(\d+)\/(\d+)|([¼½¾⅛⅜⅝⅞⅓⅔]))?\s+(.+)$/.exec(amount);
+  const unit = match?.[5] || '';
+  const singular = Object.entries(recipeUnits).find(([name, plural]) => [name, plural].some(item => item.toLowerCase() === unit.toLowerCase()))?.[0];
+  const quantity = match && (Number(match[1] || 0) + (match[2] ? Number(match[2]) / Number(match[3]) : fractionValues[match[4]] || 0));
+  return { ...blankIngredient(), ...row, quantity: quantity > 0 && Number.isFinite(quantity) ? String(quantity) : '',
+    unit: singular || unit, legacyAmount: amount, productId: row.product?.id || '', hint: row.hint || '' };
+}
+
+function legacyInstructions(body) {
+  if (!body) return [];
+  return body.split(/\n\s*\n/).flatMap(paragraph => paragraph.match(/[\s\S]{1,500}/g) || []).map(step);
+}
+
+function formData(record, creating = false) {
+  const saved = record?.content;
+  const ingredients = saved ? saved.ingredients.map((row, index) => ({
+    ...blankIngredient(), ...row, product: row.product ?? record.ingredients[index]?.product,
+  })) : record?.ingredients.map(legacyIngredient) || [];
+  return { title: record?.title || '', description: saved?.description || '', imageUrl: record?.imageUrl || null,
+    thumbnailUrl: saved?.thumbnailUrl || null, totalTime: saved?.totalTime || '', servings: saved ? saved.servings : '1',
+    ingredients: creating ? [blankIngredient()] : ingredients,
+    instructions: saved ? saved.instructions.map(step) : creating ? [step()] : legacyInstructions(record?.body) };
+}
+
+const readOnlyPreviewNote = 'Preview only. Shopping list changes are disabled.';
+const consumerRecipePath = ({ sn, recipeId }) => '/p/' + encodeURIComponent(sn) + '/shopping/recipes/' + encodeURIComponent(recipeId);
+
+async function requestPreview(channel, payload, brand) {
+  const preview = await request(channel, '&scope=preview', { ...payload, brand: brand.name });
+  if (!preview.sn || !preview.recipeId) throw new Error('Could not open the consumer recipe. Try again.');
+  return preview;
+}
+
+async function syncInlinePreview(context) {
+  if (context !== editor || context.previewPending) return;
+  const payload = recipePayload(context);
+  const snapshot = JSON.stringify(payload);
+  if (snapshot === context.previewSnapshot) return;
+  const target = byId('recipe-inline-preview');
+  const failure = byId('recipe-inline-preview-error');
+  const brand = H.previewBrand();
+  context.previewPending = true;
+  target.setAttribute('aria-busy', 'true');
+  failure.hidden = true;
+  try {
+    const session = await requestPreview(context.channel, { ...payload, previewSn: context.previewSession?.sn }, brand);
+    if (context !== editor || !target.isConnected) return;
+    context.previewSession = session;
+    context.previewSnapshot = snapshot;
+    const path = consumerRecipePath(session);
+    const frame = target.querySelector('iframe[data-consumer-home]');
+    if (frame) frame.src = H.consumerUrl(path + '?revision=' + (++context.previewRevision));
+    else target.innerHTML = H.consumerPreview(brand, 'Consumer Preview', readOnlyPreviewNote, null, { inline: true, path });
+  } catch (problem) {
+    if (context === editor && target.isConnected) {
+      if (!context.previewSession) target.querySelector('[role="status"]')?.remove();
+      failure.innerHTML = '<p role="alert">' + h(problem.message) + '</p>' + button('Try again', 'recipe-inline-retry', { size: 'sm' });
+      failure.hidden = false;
+    }
+  } finally {
+    target.removeAttribute('aria-busy');
+    context.previewPending = false;
+    if (context === editor && !context.previewTimer && snapshot !== JSON.stringify(recipePayload(context))) updatePreview(context, 0);
+  }
+}
+
+function updatePreview(context, delay = 250) {
+  if (context !== editor) return;
+  window.clearTimeout(context.previewTimer);
+  context.previewTimer = window.setTimeout(() => {
+    context.previewTimer = 0;
+    void syncInlinePreview(context);
+  }, delay);
+}
+
+function refreshIngredientImageFeedback(context) {
+  if (context !== editor) return;
+  for (const row of context.data.ingredients) {
+    const status = byId('recipe-' + row.key + '-image-status');
+    if (status) status.textContent = context.assets.get(ingredientKey(row.name))?.message || '';
+  }
+}
+
+function findImages(context) {
+  if (context !== editor) return;
+  refreshIngredientImageFeedback(context);
+  window.clearTimeout(context.assetTimer);
+  context.assetTimer = window.setTimeout(() => {
+    for (const row of context.data.ingredients) {
+      const key = ingredientKey(row.name);
+      if (!key || row.product?.imageUrl || ingredientAsset(row.name) || row.imageUrl || context.assets.has(key)) continue;
+      context.assets.set(key, { message: 'Finding an ingredient image…' });
+      refreshIngredientImageFeedback(context);
+      void request(context.channel, '', { action: 'ingredient-image', name: row.name.trim() }).then(result => {
+        context.assets.set(key, { url: result.imageUrl, message: result.message });
+        if (result.imageUrl) updatePreview(context);
+      }).catch(() => {
+        context.assets.set(key, { message: 'Ingredient image unavailable. A placeholder is shown.' });
+      }).finally(() => refreshIngredientImageFeedback(context));
+    }
+  }, 650);
+}
+
+function recipePayload(context) {
+  const { title, imageUrl, thumbnailUrl, description, totalTime, servings, ingredients, instructions } = context.data;
+  return { id: context.id || null, title, imageUrl, content: {
+    thumbnailUrl, description, totalTime, servings, instructions: instructions.map(row => row.description),
+    ingredients: ingredients.map(({ name, quantity, unit, note, aliases, productId, hint, imageUrl, legacyAmount }) =>
+      ({ name, quantity, unit, note, aliases, productId, hint, legacyAmount,
+        imageUrl: imageUrl || context.assets.get(ingredientKey(name))?.url || null })),
+  } };
+}
+
+function openPreview(channel, payload) {
+  const brand = H.previewBrand();
+  dialogPreview = { channel, payload };
+  H.dialog('Consumer Preview', '<p role="status">Opening consumer preview…</p>', button('Done', 'shell-close'));
+  const overlay = byId('overlay');
+  const body = overlay.querySelector('.overlay-body');
+  overlay.classList.add('recipe-preview-dialog');
+  void requestPreview(channel, payload, brand).then(session => {
+    if (!body.isConnected || !overlay.open) return;
+    body.innerHTML = H.consumerPreview(brand, '', readOnlyPreviewNote, null, { inline: true, path: consumerRecipePath(session) });
+  }).catch(problem => {
+    if (body.isConnected && overlay.open) {
+      body.innerHTML = '<p role="alert">' + h(problem.message) + '</p>' + button('Try again', 'recipe-preview-retry');
+    }
+  });
+}
+
+function editorFields(model) {
+  const desc = field('recipe-description', 'Description', textarea('recipe-description', 'description', model.description,
+    labelAttrs('recipe-description', 'Description', 'rows="3" maxlength="250"')));
+  return section('Recipe information',
+    field('recipe-name', 'Recipe Name', input('recipe-name', 'title', model.title,
+      labelAttrs('recipe-name', 'Recipe Name', 'maxlength="80" placeholder="Enter recipe name" aria-required="true"')), true) +
+    '<div class="recipe-field"><label class="field" for="recipe-image"><span>Recipe Image <small aria-hidden="true">Required</small></span></label>' +
+    '<div id="recipe-image-controls"></div>' + error('recipe-image-error') + '</div>' +
+    '<div class="recipe-description">' + desc + '<div class="recipe-description-actions">' +
+    button('Generate with AI', 'recipe-generate-description', { size: 'sm' }) + '<span id="recipe-description-status" role="status"></span></div>' +
+    error('recipe-ai-error') + '<div id="recipe-ai-suggestion"></div></div>' +
+    '<div class="recipe-field-pair">' +
+    field('recipe-time', 'Total Time (minutes)', input('recipe-time', 'totalTime', model.totalTime,
+      labelAttrs('recipe-time', 'Total Time (minutes)', 'type="number" min="1" step="any" placeholder="e.g. 15" aria-required="true"')), true) +
+    field('recipe-servings', 'Servings', input('recipe-servings', 'servings', model.servings,
+      labelAttrs('recipe-servings', 'Servings', 'type="number" min="1" step="1" aria-required="true"')), true) + '</div>');
+}
+
+function drawImageControls(context) {
+  const root = byId('recipe-image-controls');
+  if (!root || context !== editor) return;
+  const { data, upload } = context;
+  root.innerHTML = '<div class="recipe-upload' + (data.imageUrl ? ' has-image' : '') + '">' +
+    (data.imageUrl ? recipePhoto(data.imageUrl, 'recipe-upload-photo', 'Uploaded recipe image', 'book') : icon('upload', 23)) +
+    '<div><input hidden id="recipe-image" type="file" aria-label="Recipe Image" aria-required="true" aria-describedby="recipe-image-error" accept="image/jpeg,image/png,image/webp"' +
+    (upload.pending ? ' disabled' : '') + '>' + H.actionMenu('recipe image',
+      button(data.imageUrl ? 'Replace image' : 'Upload image','recipe-choose-image',{ size:'sm',attrs:{disabled:upload.pending} }),
+      data.imageUrl ? button('Remove image','recipe-remove-image',{ variant:'danger',size:'sm',attrs:{disabled:upload.pending} }) : '') +
+    '<small>JPG, PNG or WebP · up to 10 MB · 4:3 recommended</small>' +
+    '<div role="status" class="recipe-upload-status">' + (upload.pending ? 'Uploading image…' : upload.success ? 'Image uploaded.' : '') + '</div>' +
+    (upload.file && upload.problem ? button('Retry upload', 'recipe-retry-upload', { size: 'sm' }) + ' ' + button('Dismiss upload error', 'recipe-dismiss-upload', { size: 'sm', variant: 'ghost' }) : '') + '</div></div>';
+  if (upload.problem) setError('recipe-image', upload.problem);
+  updateActions();
+}
+
+function rowHeader(title, key, index, count) {
+  const row = { key };
+  return '<div class="recipe-row-head"><span class="recipe-drag" draggable="true" aria-hidden="true" title="Drag to reorder">⠿</span><strong>' + title + '</strong>' +
+    H.actionMenu(title, rowButton('Move up', 'recipe-up', row, { variant: 'ghost', attrs: { disabled: index === 0, 'aria-label': 'Move ' + title.toLowerCase() + ' up' } }),
+      rowButton('Move down', 'recipe-down', row, { variant: 'ghost', attrs: { disabled: index === count - 1, 'aria-label': 'Move ' + title.toLowerCase() + ' down' } }),
+      rowButton('Remove', 'recipe-delete', row, { variant: 'danger', attrs: { 'aria-label': 'Remove ' + title.toLowerCase() } })) + '</div>';
+}
+
+function ingredientFields(row, index, count) {
+  const id = 'recipe-' + row.key;
+  const generic = (key, label, attrs, required = false) => field(id + '-' + key, label,
+    input(id + '-' + key, key, row[key], labelAttrs(id + '-' + key, label, attrs)), required);
+  const other = row.custom || (row.unit && !Object.hasOwn(recipeUnits, row.unit));
+  return '<div class="recipe-row" data-key="' + row.key + '" data-kind="ingredients">' +
+    rowHeader('Ingredient ' + (index + 1), row.key, index, count) +
+    generic('name', 'Ingredient Name', 'maxlength="160" placeholder="Enter ingredient name" aria-required="true"', true) +
+    '<small class="recipe-ingredient-image-status" id="' + id + '-image-status" role="status">' +
+    h(editor.assets.get(ingredientKey(row.name))?.message || '') + '</small>' +
+    '<div class="recipe-field-pair">' + generic('quantity', 'Quantity', 'type="number" min="0" step="any" aria-required="true"', true) +
+    field(id + '-unit', 'Unit', '<select id="' + id + '-unit" data-recipe-field="unit" ' + labelAttrs(id + '-unit', 'Unit', 'aria-required="true"') + '>' +
+      option('', 'Select unit', other ? 'Other' : row.unit) + Object.keys(recipeUnits).map(unit => option(unit, unit, other ? 'Other' : row.unit)).join('') +
+      option('Other', 'Other', other ? 'Other' : row.unit) + '</select>', true) + '</div>' +
+    (other ? generic('unit', 'Custom Unit', 'maxlength="50" placeholder="Enter custom unit" aria-required="true"', true)
+      .replaceAll(id + '-unit', id + '-custom-unit') : '') +
+    generic('note', 'Preparation Note', 'maxlength="160" placeholder="e.g. Chopped"') +
+    '<div class="recipe-linked">' +
+    (row.productId ? '<span>' + recipePhoto(row.product?.imageUrl, 'recipe-thumb') + h(row.product?.title || 'Linked product') + '</span>' : '') +
+    H.actionMenu('linked product for ingredient ' + (index + 1),
+      rowButton(row.productId ? 'Change product' : 'Link Product', 'recipe-product', row, { size: 'sm' }),
+      row.productId ? rowButton('Unlink', 'recipe-unlink', row, { variant: 'ghost', size: 'sm' }) : '') + '</div>' +
+    (row.aliases?.length || row.hint ? '<details class="recipe-legacy"><summary>Existing matching details</summary>' +
+      field(id + '-aliases', 'Shopping list aliases', input(id + '-aliases', 'aliases', row.aliases.join(', '))) +
+      (row.productId ? generic('hint', 'Pairing note', 'maxlength="250"') : '') + '</details>' : '') + '</div>';
+}
+
+function instructionFields(row, index, count) {
+  const id = 'recipe-' + row.key + '-description';
+  return '<div class="recipe-row" data-key="' + row.key + '" data-kind="instructions">' +
+    rowHeader('Step ' + (index + 1), row.key, index, count) +
+    field(id, 'Step Description', textarea(id, 'description', row.description,
+      labelAttrs(id, 'Step Description', 'rows="3" maxlength="500" aria-required="true"')), true) + '</div>';
+}
+
+function drawRows(kind, focusId) {
+  const root = byId('recipe-' + kind);
+  const rows = editor.data[kind];
+  const render = kind === 'ingredients' ? ingredientFields : instructionFields;
+  root.innerHTML = rows.map((row, index) => render(row, index, rows.length)).join('');
+  if (kind === 'ingredients') byId('recipe-add-ingredient').disabled = rows.length >= 30;
+  if (focusId) byId(focusId)?.focus({ preventScroll: true });
+}
+
+function editorHeader(published) {
+  return '<div id="recipe-editor-actions" class="recipe-editor-actions">' + link('Back to Recipes', base, { icon: 'arrow-left', variant: 'ghost' }) +
+    H.actionMenu('recipe',button(published ? 'Save Changes' : 'Save Draft', 'recipe-save', { variant: published ? 'primary' : 'secondary', attrs: { id: 'recipe-save' } }),
+      button('Preview', 'recipe-open-preview'), published ? '' : button('Publish', 'recipe-publish', { variant: 'primary', attrs: { id: 'recipe-publish' } })) + '</div>';
+}
+
+function mountEditor(root, record, channel) {
+  editor = { root, channel, id: record?.id, published: Boolean(record?.enabled), data: formData(record, !record), upload: {},
+    assets: new Map(), previewRevision: 0, dirty: false, saving: false };
+  root.innerHTML = editorHeader(editor.published) + error('recipe-save-error') +
+    '<div class="recipe-workspace"><form id="recipe-form" novalidate><fieldset id="recipe-fields">' +
+    editorFields(editor.data) +
+    section('Ingredients', error('recipe-ingredients-error') + '<div id="recipe-ingredients" class="recipe-rows"></div>',
+      '<div class="recipe-section-foot">' + button('Add Ingredient', 'recipe-add', { icon: 'plus', attrs: { id: 'recipe-add-ingredient', 'data-kind': 'ingredients' } }) +
+      '<small>Up to 30 ingredients</small></div>') +
+    section('Cooking instructions', error('recipe-instructions-error') + '<div id="recipe-instructions" class="recipe-rows"></div>',
+      '<div class="recipe-section-foot">' + button('Add Step', 'recipe-add', { icon: 'plus', attrs: { 'data-kind': 'instructions' } }) + '</div>') +
+    '</fieldset></form><aside class="recipe-preview-panel">' +
+    '<div id="recipe-inline-preview"><section class="panel"><header class="panel-head"><h2>Consumer Preview</h2></header>' +
+    '<p class="in-preview-note" role="status">Opening consumer preview…</p></section></div>' +
+    '<div id="recipe-inline-preview-error" class="ui-notice error" hidden></div></aside></div>';
+  drawImageControls(editor);
+  drawRows('ingredients');
+  drawRows('instructions');
+  updatePreview(editor, 0);
+  findImages(editor);
+}
+
+async function loadEditor(root, id) {
+  const channel = H.channel();
+  if (!id) return mountEditor(root, null, channel);
+  root.innerHTML = '<p role="status">Loading recipe…</p>';
+  try {
+    const result = await request(channel, '&scope=detail&id=' + encodeURIComponent(id));
+    const record = result.recipe || result.recipes?.find(row => row.id === id);
+    if (!record) throw new Error('Recipe is unavailable on this channel.');
+    if (root.isConnected && H.channel() === channel) mountEditor(root, record, channel);
+  } catch (problem) {
+    if (root.isConnected) loadFailure(root, problem);
+  }
+}
+
+function editId(path) {
+  return /^\/brand\/resources\/recipes\/([^/]+)\/edit$/.exec(path)?.[1];
+}
+
+function loadPage() {
+  const root = byId('recipe-page');
+  if (editor?.root !== root) {
+    window.clearTimeout(editor?.assetTimer);
+    window.clearTimeout(editor?.previewTimer);
+    editor = null;
+  }
+  if (!root) return;
+  if (location.protocol === 'file:') {
+    root.innerHTML = '<p>Open the signed-in Brand Hub to manage recipes.</p>';
+    return;
+  }
+  if (H.ctx.path === base) void loadList(root);
+  else if (H.ctx.path === base + '/new' || editId(H.ctx.path)) void loadEditor(root, editId(H.ctx.path));
+}
+
+H.page(base, path => {
+  if (path === base) return H.head({ title: 'Recipes', desc: 'Create and manage recipes for your customers.', actions: createLink() }) + '<div id="recipe-page"></div>';
+  if (path === base + '/new' || editId(path))
+    return H.head({ title: path.endsWith('/new') ? 'Create Recipe' : 'Edit Recipe' }) + '<div id="recipe-page"></div>';
+  return H.empty('Recipe unavailable', 'Open an existing recipe or create a new one.', link('Back to Recipes', base));
+});
+H.afterRender(loadPage);
+H.action('recipe-retry', loadPage);
+H.action('recipe-filter', listRows);
+H.action('recipe-open-preview', () => openPreview(editor.channel, recipePayload(editor)));
+H.action('recipe-inline-retry', () => updatePreview(editor, 0));
+H.action('recipe-list-preview', el => openPreview(list.channel, { id: el.dataset.id }));
+H.action('recipe-preview-retry', () => {
+  if (dialogPreview) openPreview(dialogPreview.channel, dialogPreview.payload);
+});
+byId('overlay').addEventListener('close', () => {
+  if (byId('overlay').open || !dialogPreview) return;
+  byId('overlay').querySelector('iframe[data-consumer-home]')?.remove();
+  dialogPreview = null;
+});
+
+function setError(id, message) {
+  const target = byId(id);
+  const alert = byId(id + '-error');
+  if (alert) { alert.textContent = message; alert.hidden = !message; }
+  if (target) {
+    if (message) target.setAttribute('aria-invalid', 'true');
+    else target.removeAttribute('aria-invalid');
+  }
+}
+
+function updateActions() {
+  if (!editor) return;
+  const disabled = editor.saving || editor.upload.pending;
+  byId('recipe-save').disabled = disabled;
+  if (byId('recipe-publish')) byId('recipe-publish').disabled = disabled;
+}
+
+function edited() {
+  editor.dirty = true;
+  updatePreview(editor);
+}
+
+function lookupRow(key, editorState = editor) {
+  for (const kind of ['ingredients', 'instructions']) {
+    const index = editorState.data[kind].findIndex(item => item.key === key);
+    if (index !== -1) return { row: editorState.data[kind][index], kind, index, rows: editorState.data[kind] };
+  }
+  return null;
+}
+
+document.addEventListener('input', event => {
+  const el = event.target;
+  const fieldName = el.dataset?.recipeField;
+  if (!editor || !fieldName || el.tagName === 'SELECT') return;
+  const key = el.closest('.recipe-row')?.dataset.key;
+  const model = key ? lookupRow(key).row : editor.data;
+  model[fieldName] = fieldName === 'aliases' ? el.value.split(',').map(item => item.trim()).filter(Boolean) : el.value;
+  if (fieldName === 'name') {
+    model.imageUrl = null;
+    findImages(editor);
+  } else if (fieldName === 'quantity' || fieldName === 'unit') model.legacyAmount = '';
+  setError(el.id, '');
+  edited();
+});
+
+document.addEventListener('change', event => {
+  const el = event.target;
+  if (!editor) return;
+  if (el.id === 'recipe-image' && el.files?.[0]) {
+    void uploadImage(editor, el.files[0]);
+    return;
+  }
+  if (el.tagName !== 'SELECT' || el.dataset.recipeField !== 'unit') return;
+  const row = lookupRow(el.closest('.recipe-row').dataset.key).row;
+  row.custom = el.value === 'Other';
+  row.unit = row.custom ? '' : el.value;
+  row.legacyAmount = '';
+  drawRows('ingredients', 'recipe-' + row.key + (row.custom ? '-custom-unit' : '-unit'));
+  edited();
+});
+
+document.addEventListener('error', event => {
+  const img = event.target;
+  if (img instanceof HTMLImageElement && img.closest('.recipe-photo')) img.hidden = true;
+}, true);
+
+async function uploadImage(context, file) {
+  if (context.upload.pending) return;
+  const upload = context.upload = { file };
+  setError('recipe-image', '');
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
+    upload.problem = 'Choose a JPG, PNG or WebP image up to 10 MB.';
+    upload.file = null;
+    drawImageControls(context);
+    return;
+  }
+  upload.pending = true;
+  context.dirty = true;
+  drawImageControls(context);
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('Could not read this file. Try again.'));
+      reader.readAsDataURL(file);
+    });
+    const media = await request(context.channel, '&asset=cover', { image: dataUrl });
+    if (!media.imageUrl || !media.thumbnailUrl) throw new Error('Image upload did not finish. Try again.');
+    Object.assign(context.data, media);
+    upload.success = true;
+    upload.file = null;
+    updatePreview(context);
+  } catch (problem) {
+    upload.problem = problem.message;
+  } finally {
+    upload.pending = false;
+    drawImageControls(context);
+  }
+}
+
+H.action('recipe-retry-upload', () => void uploadImage(editor, editor.upload.file));
+H.action('recipe-dismiss-upload', () => { editor.upload = {}; setError('recipe-image', ''); drawImageControls(editor); });
+H.action('recipe-choose-image',()=>byId('recipe-image')?.click());
+H.action('recipe-remove-image', () => {
+  editor.data.imageUrl = editor.data.thumbnailUrl = null;
+  editor.upload = {};
+  setError('recipe-image', '');
+  drawImageControls(editor);
+  edited();
+});
+
+H.action('recipe-generate-description', el => {
+  const context = editor;
+  const data = context.data;
+  el.disabled = true;
+  byId('recipe-description-status').textContent = 'Generating…';
+  byId('recipe-ai-error').hidden = true;
+  byId('recipe-ai-suggestion').replaceChildren();
+  void request(context.channel, '', { action: 'description', title: data.title,
+    ingredients: data.ingredients.map(row => row.name), instructions: data.instructions.map(row => row.description) }).then(result => {
+    if (editor !== context) return;
+    if (!result.description) throw new Error('The description service did not return a suggestion. Try again.');
+    context.suggestion = result.description;
+    byId('recipe-ai-suggestion').innerHTML = '<div class="recipe-suggestion"><strong>Suggested description</strong><p>' + h(result.description) + '</p>' +
+      button('Use description', 'recipe-use-description', { size: 'sm' }) + ' ' + button('Dismiss', 'recipe-dismiss-description', { size: 'sm', variant: 'ghost' }) + '</div>';
+  }).catch(problem => {
+    if (editor !== context) return;
+    const alert = byId('recipe-ai-error');
+    alert.textContent = problem.message;
+    alert.hidden = false;
+  }).finally(() => {
+    if (editor !== context) return;
+    byId('recipe-description-status').textContent = '';
+    el.disabled = false;
+  });
+});
+H.action('recipe-dismiss-description', () => { byId('recipe-ai-suggestion').replaceChildren(); byId('recipe-description').focus(); });
+H.action('recipe-use-description', () => {
+  byId('recipe-description').value = editor.data.description = editor.suggestion;
+  byId('recipe-ai-suggestion').replaceChildren();
+  byId('recipe-description').focus();
+  edited();
+});
+
+H.action('recipe-product', el => {
+  const context = editor;
+  const key = el.dataset.key;
+  H.dialog('Select from Products', '<p role="status">Loading products…</p>', button('Cancel', 'shell-close'));
+  const root = byId('overlay').querySelector('.overlay-body');
+  context.products ??= request(context.channel, '&scope=products').then(result => result.products.map(row => ({
+    ...row, name: row.title, imageUrl: row.image_url || row.imageUrl, title: row.title,
+  })));
+  void context.products.then(products => {
+    if (context !== editor || !root.isConnected || !byId('overlay').open) return;
+    const row = lookupRow(key)?.row;
+    if (!row) return;
+    H.pickResource('products', product => {
+      row.product = product;
+      row.productId = product.id;
+      drawRows('ingredients');
+      const productAction=byId('recipe-form').querySelector('[data-do="recipe-product"][data-key="' + key + '"]');
+      (productAction?.closest('.hub-actions-menu')?.previousElementSibling||productAction)?.focus();
+      edited();
+      findImages(context);
+    }, row.productId, null, null, products);
+  }).catch(problem => {
+    context.products = null;
+    if (root.isConnected) root.innerHTML = '<p role="alert">' + h(problem.message) + '</p>';
+  });
+});
+H.action('recipe-unlink', el => {
+  const row = lookupRow(el.dataset.key).row;
+  row.product = null;
+  row.productId = row.hint = '';
+  drawRows('ingredients');
+  edited();
+  findImages(editor);
+});
+
+function reorder(key, destination) {
+  const found = lookupRow(key);
+  if (!found || destination === found.index || destination < 0 || destination >= found.rows.length) return;
+  found.rows.splice(destination, 0, found.rows.splice(found.index, 1)[0]);
+  drawRows(found.kind, 'recipe-' + key + (found.kind === 'ingredients' ? '-name' : '-description'));
+  edited();
+}
+H.action('recipe-up', el => reorder(el.dataset.key, lookupRow(el.dataset.key).index - 1));
+H.action('recipe-down', el => reorder(el.dataset.key, lookupRow(el.dataset.key).index + 1));
+H.action('recipe-add', el => {
+  const kind = el.dataset.kind;
+  const row = kind === 'ingredients' ? blankIngredient() : step();
+  editor.data[kind].push(row);
+  drawRows(kind);
+  byId('recipe-' + row.key + (kind === 'ingredients' ? '-name' : '-description')).focus();
+  edited();
+});
+H.action('recipe-delete', el => {
+  const { kind } = lookupRow(el.dataset.key);
+  const name = kind === 'ingredients' ? 'ingredient' : 'step';
+  H.dialog('Remove ' + name + '?', '<p>This ' + name + ' will be removed from the recipe.</p>',
+    button('Cancel', 'shell-close') + button('Remove', 'recipe-confirm-delete', { variant: 'primary', attrs: { 'data-key': el.dataset.key } }));
+});
+H.action('recipe-confirm-delete', el => {
+  const { rows, index, kind } = lookupRow(el.dataset.key);
+  rows.splice(index, 1);
+  H.close();
+  drawRows(kind);
+  document.querySelector('[data-do="recipe-add"][data-kind="' + kind + '"]')?.focus();
+  edited();
+});
+document.addEventListener('dragstart', event => {
+  const handle = event.target.closest('.recipe-drag');
+  if (!handle || !editor || editor.saving) return;
+  const row = handle.closest('.recipe-row');
+  dragging = row.dataset.key;
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', dragging);
+});
+document.addEventListener('dragover', event => {
+  const row = event.target.closest('.recipe-row');
+  if (!dragging || !row || lookupRow(dragging)?.kind !== row.dataset.kind) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+  byId('recipe-form').querySelector('.recipe-drop-target')?.classList.remove('recipe-drop-target');
+  row.classList.add('recipe-drop-target');
+});
+document.addEventListener('drop', event => {
+  const row = event.target.closest('.recipe-row');
+  if (!dragging || !row || lookupRow(dragging)?.kind !== row.dataset.kind) return;
+  event.preventDefault();
+  reorder(dragging, lookupRow(row.dataset.key).index);
+  row.classList.remove('recipe-drop-target');
+  dragging = null;
+});
+document.addEventListener('dragend', () => {
+  byId('recipe-form')?.querySelector('.recipe-drop-target')?.classList.remove('recipe-drop-target');
+  dragging = null;
+});
+
+function validate(data) {
+  const errors = [];
+  const require = (valid, id, message) => { if (!valid) errors.push([id, message]); };
+  require(data.title.trim() && data.title.length <= 80, 'recipe-name', 'Enter a recipe name of up to 80 characters.');
+  require(data.imageUrl, 'recipe-image', 'Upload a finished recipe image.');
+  for (const [fieldName, id, label] of [['totalTime', 'recipe-time', 'total time in minutes'], ['servings', 'recipe-servings', 'servings']]) {
+    const value = Number(data[fieldName]);
+    const valid = fieldName === "servings" ? Number.isSafeInteger(value) : Number.isFinite(value);
+    require(valid && value >= 1, id, 'Enter ' + label + (fieldName === "servings" ? ' as a whole number of at least 1.' : ' of at least 1.'));
+  }
+  require(data.ingredients.length, 'recipe-ingredients', 'Add at least one ingredient.');
+  for (const row of data.ingredients) {
+    const id = 'recipe-' + row.key;
+    require(row.name.trim(), id + '-name', 'Enter an ingredient name.');
+    require(Number.isFinite(Number(row.quantity)) && Number(row.quantity) > 0, id + '-quantity', 'Enter a quantity greater than zero.');
+    require(row.unit.trim(), id + (row.custom ? '-custom-unit' : '-unit'), 'Choose or enter a unit.');
+  }
+  require(data.instructions.length, 'recipe-instructions', 'Add at least one cooking step.');
+  for (const row of data.instructions)
+    require(row.description.trim() && row.description.length <= 500, 'recipe-' + row.key + '-description', 'Enter a step description of up to 500 characters.');
+  for (const [id, message] of errors) setError(id, message);
+  if (!errors.length) return true;
+  H.close();
+  const target = byId(errors[0][0]);
+  if (!target.matches('input,select,textarea')) target.tabIndex = -1;
+  (byId(target.id + '-error') || target).scrollIntoView({ block: 'center' });
+  target.focus({ preventScroll: true });
+  return false;
+}
+
+function showSaveError(message, focus = true) {
+  const alert = byId('recipe-save-error');
+  alert.hidden = !message;
+  alert.textContent = message;
+  if (message && focus) { alert.tabIndex = -1; alert.focus(); }
+}
+
+async function save(publish, afterSave) {
+  const context = editor;
+  if (!context || context.saving || context.upload.pending) return;
+  const enabled = publish || context.published;
+  showSaveError('');
+  if (enabled && !validate(context.data)) return;
+  if (context.upload.problem && context.upload.file) {
+    H.close();
+    showSaveError('Retry the image upload or choose a new image before saving.');
+    return;
+  }
+  H.close();
+  context.saving = true;
+  updateActions();
+  byId('recipe-fields').disabled = true;
+  const ctl = byId(publish ? 'recipe-publish' : 'recipe-save');
+  const label = ctl.textContent;
+  ctl.textContent = publish ? 'Publishing…' : 'Saving…';
+  ctl.setAttribute('aria-busy', 'true');
+  try {
+    const receipt = await request(context.channel, '&response=receipt', { ...recipePayload(context), enabled });
+    if (!receipt.id) throw new Error('The server did not confirm the save. Try again.');
+    context.dirty = false;
+    context.saving = false;
+    if (editor !== context) return;
+    if (afterSave) afterSave();
+    else H.go(base);
+    H.toast(publish ? 'Recipe published.' : enabled ? 'Recipe changes saved.' : 'Draft saved.');
+  } catch (problem) {
+    if (editor === context) showSaveError(problem.message);
+  } finally {
+    context.saving = false;
+    if (editor === context) {
+      byId('recipe-fields').disabled = false;
+      ctl.textContent = label;
+      ctl.removeAttribute('aria-busy');
+      updateActions();
+    }
+  }
+}
+H.action('recipe-save', () => void save(false));
+H.action('recipe-publish', () => void save(true));
+
+H.beforeNavigate(proceed => {
+  if (!editor?.root.isConnected || !(editor.dirty || editor.saving)) return false;
+  if (editor.saving) { H.toast('Wait for the recipe save to finish.'); return true; }
+  leave = proceed;
+  H.dialog('Unsaved Changes', '<p>Save your recipe edits before leaving?</p>',
+    button('Stay', 'shell-close') + button('Discard', 'recipe-discard') +
+    button('Save', 'recipe-save-leave', { variant: 'primary', attrs: { disabled: editor.upload.pending } }));
+  return true;
+});
+H.action('recipe-discard', () => {
+  editor.dirty = false;
+  const proceed = leave;
+  leave = null;
+  H.close();
+  proceed?.();
+});
+H.action('recipe-save-leave', () => {
+  const proceed = leave;
+  leave = null;
+  void save(false, proceed);
+});
+window.addEventListener('beforeunload', event => {
+  if (editor?.root.isConnected && (editor.dirty || editor.saving)) { event.preventDefault(); event.returnValue = true; }
+});
+
+H.action('recipe-unpublish', el => {
+  const { id } = el.dataset;
+  const name = list.recipes.find(row => row.id === id)?.title || 'This recipe';
+  H.dialog('Unpublish recipe?', '<p>' + h(name) + ' will be hidden from customers on this channel and kept as a draft.</p>' + error('recipe-unpublish-error'),
+    button('Cancel', 'shell-close') + button('Unpublish', 'recipe-confirm-unpublish', { variant: 'primary', attrs: { 'data-id': id } }));
+});
+H.action('recipe-confirm-unpublish', async el => {
+  el.disabled = true;
+  try {
+    await request(list.channel, '&response=receipt', { action: 'unpublish', id: el.dataset.id });
+    H.close();
+    await loadList(byId('recipe-page'));
+    H.toast('Recipe unpublished.');
+  } catch (problem) {
+    const alert = byId('recipe-unpublish-error');
+    if (alert) { alert.hidden = false; alert.textContent = problem.message; }
+    el.disabled = false;
+  }
+});

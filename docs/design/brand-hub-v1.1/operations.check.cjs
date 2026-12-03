@@ -62,7 +62,8 @@ for (const [channel,width] of [['amazon',1161],['dtc',390]]) {
     assert.equal(await panel.getAttribute('aria-labelledby'),await batches.getAttribute('id'));
     assert.equal(await page.getByRole('link',{name:/Morning ritual.*CMP-012/}).count(),0);
     await panel.getByRole('link',{name:new RegExp(batchId+'.*Published')}).click();
-    await page.waitForURL(new RegExp('/batches/'+batchId+'\\?tab=Experience'));
+    await page.waitForURL(new RegExp('/batches/'+batchId+'\\?tab=Experience&edit=1'));
+    await page.getByRole('heading',{name:'Batch configuration',exact:true}).waitFor();
     assert.equal(await page.getByLabel('Sales channel').inputValue(),channel);
     await page.goBack();
     await panel.getByText(batchId,{exact:true}).waitFor();

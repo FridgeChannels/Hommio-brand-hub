@@ -19,19 +19,24 @@ async function normalizeBanner(image: Buffer, width: number, fit: "contain" | "c
 
 export async function generateBannerArtwork(width = bannerWidth): Promise<Buffer> {
   const prompt = process.env.CAMPAIGN_BANNER_AI_PROMPT?.trim() || defaultPrompt;
-  const key = process.env.OPENAI_API_KEY;
+  const image = await generateImageArtwork(prompt, "1024x1536");
+  return normalizeBanner(image, width, "cover");
+}
+
+export async function generateImageArtwork(prompt: string, size: "1024x1536" | "1024x1024") {
+  const key = process.env.OPENAI_API_KEY?.trim();
   if (!key) throw new Error("AI image generation is unavailable. You can still upload a Banner image.");
   const response = await fetch("https://api.openai.com/v1/images/generations", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: "gpt-image-1-mini", size: "1024x1536", quality: "medium", output_format: "webp", prompt }),
+    body: JSON.stringify({ model: "gpt-image-1-mini", size, quality: "medium", output_format: "webp", prompt }),
     signal: AbortSignal.timeout(120_000),
   });
   if (!response.ok) throw new Error("Image generation failed. Try again or upload an image.");
   const result = await response.json() as { data?: { b64_json?: string }[] };
   const encoded = result.data?.[0]?.b64_json;
   if (!encoded || typeof encoded !== "string") throw new Error("The image service did not return an image. Try again.");
-  return normalizeBanner(Buffer.from(encoded, "base64"), width, "cover");
+  return Buffer.from(encoded, "base64");
 }
 
 export async function prepareCampaignBanner(

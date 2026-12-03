@@ -25,10 +25,10 @@
 | 原运营目标 | 新界面入口 | 如何核验 |
 | --- | --- | --- |
 | 查订单及履约阶段，签样后查看设计 | Orders → Order list → 点击订单号 | 按订单核对购买数、单价、小计、收件地址、当前阶段、已记录的付款和运输信息。比较待签样与已锁定设计的订单，查看该订单已记录的正反面设计、签样状态和九阶段进度。[订单字段对照](order-inventory.md) |
-| 从订单追到一箱、一张卡，亦可从 SN 反查订单 | 订单详情 → 箱号 → Cards。也可从运营配置 → Batches 按 SN 搜索，再点 Show SN | 看同一订单的全部箱号、每箱卡数与整箱 SN。输入实际样例 SN 应定位所属箱和原订单，未知或另一渠道的 SN 显示查无记录。 |
-| 配置并核对批次当前体验 | 运营配置 → Batches → 目标箱的 Configure → Preview → 发布 → Experience | 六个模块分别配置默认内容。打开该批次的卡，检查当前配置及消费者预览。品牌拥有全部六个模块，遵循本项目已确认的 D05 权益规则。 |
-| 按家庭标签设置 Campaign，投放到具体时分 | 运营配置 → Campaigns → Create campaign → Audience → Experience → Review & Publish | 验证起止分钟、优先级、AND/OR 条件和命中数；一次选择多个商品、当前渠道可用的券或店铺促销。保留其他批次默认内容。先预览样例家庭，再确认发布、查看状态或管理已发布活动。 |
-| 比较批次默认值与 Campaign 覆盖，定位投放冲突 | 运营配置 → Preview & publish → 选 Campaign 或 Batch experience → Preview experience | 对照命中和未命中家庭、胜出活动、卡所属批次及各字段来源。同优先级冲突时回到活动更正后再发布。 |
+| 从订单追到一箱、一张卡，亦可从 SN 反查订单 | 订单详情 → 箱号 → Cards。也可从Engagement → Batches 按 SN 搜索，再点 Show SN | 看同一订单的全部箱号、每箱卡数与整箱 SN。输入实际样例 SN 应定位所属箱和原订单，未知或另一渠道的 SN 显示查无记录。 |
+| 配置并核对批次当前体验 | Engagement → Batches → 目标箱的 Configure → Preview → 发布 → Experience | 六个模块分别配置默认内容。打开该批次的卡，检查当前配置及消费者预览。品牌拥有全部六个模块，遵循本项目已确认的 D05 权益规则。 |
+| 按家庭标签设置 Campaign，投放到具体时分 | Engagement → Campaigns → Create campaign → Audience → Experience → Review & Publish | 验证起止分钟、优先级、AND/OR 条件和命中数；一次选择多个商品、当前渠道可用的券或店铺促销。保留其他批次默认内容。先预览样例家庭，再确认发布、查看状态或管理已发布活动。 |
+| 比较批次默认值与 Campaign 覆盖，定位投放冲突 | Engagement → Preview & publish → 选 Campaign 或 Batch experience → Preview experience | 对照命中和未命中家庭、胜出活动、卡所属批次及各字段来源。同优先级冲突时回到活动更正后再发布。 |
 
 可按 [订单明细检查](order-detail.check.cjs)、[结算与物流记录检查](order-record.check.cjs)、[批次与活动检查](magnets.check.cjs)、[SN 与投放旅程检查](magnets-parity.check.cjs) 及 [消费者预览检查](consumer-preview.check.cjs) 复核。
 
@@ -51,7 +51,7 @@
 | 原运营目标 | 新界面入口 | 如何核验 |
 | --- | --- | --- |
 | 首次进入并补齐配置，之后查看日常概览 | 首次从 HTTP 工作区根路径进入 Integrations；从 Dashboard 查看推荐操作或打开 Setup Status | 根据当前渠道逐项查看配置状态、业务影响和下一步。Amazon 可确认商品目录，再返回 Dashboard 查看进度。切换 Sales channel 后对照各自的资源和配置。 |
-| 选择并排列经营指标 | Analytics → Metric library → Save metrics | 单一看板显示本月家庭活动和渠道归因。指标可增减和排序，刷新后保留各渠道布局。Load sample data 与 Run scheduled update 可验证本地样例刷新。七个旧报表地址均可进入同一看板。 |
+| 查看经营指标 | Analytics | 单一看板按业务分组显示当前渠道全部指标。Load sample data 与 Run scheduled update 可验证独立预览样例刷新。七个旧报表地址均可进入同一看板。 |
 | 更新品牌资料，预览消费者看到的配色 | Settings → Brand identity → 修改资料与颜色 → 保存 | 核对标识、品牌名称、网站、主色与辅助色，回看消费者预览与持久化的品牌资料。[品牌颜色检查](identity-colors.check.cjs) |
 | 管理店铺商户权限、消费者登录与其他服务 | Settings → Integrations → 选择服务。Shopify 详情另列 Customer Account API → Configure consumer sign-in | DTC 检查 Shopify、Toki、Klaviyo 对应连接状态和授权入口；Amazon 检查本站点授权。可打开真实授权入口，实际 OAuth、密钥与权限需由有权账号验证。 |
 | 查看追踪参数，管理登录账号 | DTC 从 Integrations → Shopify settings 查看；Amazon 从 Settings → Tracking 查看；账号在 Settings → Account | Shopify 设置内核对只读 UTM，Amazon Tracking 显示 attribution tag。账号页可点 Log out in Admin 在原会话操作。 |

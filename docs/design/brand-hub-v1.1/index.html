@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#faf9f6">
+  <meta name="theme-color" content="#ffffff">
   <title>Analytics · Hommio Brand Hub</title>
+  <link rel="stylesheet" href="./tokens.css">
   <link rel="stylesheet" href="./hub.css">
   <link rel="stylesheet" href="./magnets.css">
   <link rel="stylesheet" href="./resources.css">
@@ -19,6 +20,8 @@
   <script defer src="./consumer-preview.js"></script>
   <script defer src="./resource-operations.js"></script>
   <script defer src="./resources.js"></script>
+  <link rel="stylesheet" href="./recipe-editor.css">
+  <script type="module" src="./recipe-editor.js"></script>
   <script defer src="./quikr-destinations.js"></script>
   <script defer src="./coupon-parity.js"></script>
   <script defer src="./amazon-resources.js"></script>
@@ -39,7 +42,7 @@
   <a class="skip" href="#content">Skip to content</a>
   <div id="workspace">
     <aside id="sidebar" aria-label="Sidebar"></aside>
-    <button type="button" id="nav-scrim" data-do="shell-menu-close" aria-label="Close navigation"></button>
+    <button type="button" id="nav-scrim" data-do="shell-menu-close" tabindex="-1" aria-hidden="true"></button>
     <div class="workspace-main">
       <header id="topbar"></header>
       <main id="content" tabindex="-1"></main>

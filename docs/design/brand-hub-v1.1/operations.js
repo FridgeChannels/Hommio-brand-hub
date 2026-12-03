@@ -34,7 +34,7 @@
       : setupError ? '<p role="alert">Could not check setup status. Use Refresh to try again.</p>' : '';
     return heading+message+
       (next?'<div class="setup-reminder"><strong>Next step</strong>'+H.link(next.label,'/brand/'+tasksToPaths[next.section],{variant:'ghost'})+'</div>':'')+
-      '<section class="panel ops-block"><div class="panel-head"><h2>Configuration tasks</h2>'+(liveSetup?'':H.mockTag('Local workspace status and sample data sources'))+'</div><div class="table-scroll"><table class="data-table"><thead><tr><th>Task</th><th>Status</th><th>Impact</th></tr></thead><tbody>'+
+      '<section class="panel ops-block"><div class="panel-head"><h2>Configuration tasks</h2>'+(liveSetup?'':H.mockTag('Local workspace status and sample data sources'))+'</div><div class="table-scroll" role="region" tabindex="0" aria-label="Setup configuration tasks"><table class="data-table"><thead><tr><th>Task</th><th>Status</th><th>Impact</th></tr></thead><tbody>'+
       tasks.map(t=>'<tr data-setup-task><th scope="row"><a class="order-link" href="'+H.href('/brand/'+tasksToPaths[t.section])+'">'+h(t.label)+'</a></th><td>'+H.badge(t.status,t.ready?'green':'neutral')+'</td><td>'+h(t.impact)+'</td></tr>').join('')+'</tbody></table></div></section>';
   }
   H.page(setupPath,statusScreen);
@@ -119,7 +119,7 @@
         H.button('Try again','ops-retry-publication-batches')+'</div>':!entries?'<p class="panel-body" role="status">Loading registered batches…</p>':'';
     }
     const rows=(entries||[]).map(item=>{
-      const path='/brand/magnets/'+selected+'/'+encodeURIComponent(item.id)+(selected==='batches'?'?tab=Experience':'');
+      const path=selected==='batches'?H.batchConfigurationPath(item.id):'/brand/magnets/campaigns/'+encodeURIComponent(item.id);
       return '<a class="live-row" href="'+h(H.href(path))+'"><div class="live-name"><strong>'+h(item.name)+'</strong><small>'+h(item.id)+'</small></div>'+H.badge(item.status)+'</a>';
     }).join('');
     const empty=selected==='batches'?(liveSetup?'No registered batches in this channel.':'No batch experiences yet.'):liveSetup?'No campaigns in this channel.':'No campaigns yet.';
@@ -128,7 +128,7 @@
       const content=active ? status||rows||'<p class="muted">'+empty+'</p>' : '';
       return '<div class="live-list" role="tabpanel" id="publication-list-'+key+'" aria-labelledby="publication-tab-'+key+'"'+(active?'':' hidden')+'>'+content+'</div>';
     }).join('');
-    return H.head({title:'Preview & publish',desc:liveSetup?'Open a campaign to review its audience or open a registered batch.':'Open a campaign to review its audience, or a batch to review its default experience.'})+
+    return H.head({title:'Preview & publish',desc:'Open a campaign to review its audience or a batch to edit its configuration.'})+
       '<section class="panel"><div class="ops-publication-head"><div class="tabs" role="tablist" aria-label="Preview &amp; publish">'+tabs+'</div>'+(liveSetup?'':H.mockTag('Sample publication records'))+'</div>'+panels+'</section>';
   });
   H.action('ops-publication-tab',tab=>{

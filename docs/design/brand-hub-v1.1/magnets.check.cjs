@@ -9,9 +9,13 @@ function load() {
   const views = new Map(), events = new Map(), store = new Map();
   const Hub = {
     page: (key, fn) => views.set(key, fn), action: (key, fn) => events.set(key, fn),
+    afterRender: () => {},
     h: s => String(s ?? ''), icon: () => '', badge: s => s, empty: (...args) => args.join(' '),
     button: (s,a,o={}) => '<button data-do="'+a+'" '+(o.attrs || '')+'>'+s+'</button>',
     link: (s,url) => '<a href="'+url+'">'+s+'</a>',
+    actionMenu: (_label,...items) => items.join(''),
+    consumerPreview: () => '',
+    previewBrand: () => ({}),
     head: o => Object.values(o).join(' '), get: (k, d) => store.has(k) ? store.get(k) : d,
     set: (k, v) => store.set(k, JSON.parse(JSON.stringify(v))), toast: s => Hub.feedback=s,
     resources: t => [{id: t+'-1',name:'Sample '+t}], close: () => {},
@@ -25,9 +29,9 @@ function load() {
       return Hub.html = views.get(route)(u.pathname,u.searchParams);
     }
   };
-  const document = {querySelector: () => null, getElementById:()=>null};
+  const document = {baseURI:'file:///index.html',querySelector: () => null, getElementById:()=>null,addEventListener:()=>{}};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'magnets.js'),'utf8'),
-    {window:{Hub}, Hub, document, URLSearchParams, console, Date, structuredClone, Intl});
+    {window:{Hub}, Hub, document, URL, URLSearchParams, console, Date, structuredClone, Intl});
   const act = (name, data={}, value='') => events.get(name)({dataset:data,value},{type:'click'});
   return {Hub,act};
 }
@@ -71,9 +75,7 @@ test('same-route wizard builds household audience, partial overrides and review 
 
 test('batch default drafts publish through shared preview and retain a previous version', () => {
   const {Hub,act}=load();
-  Hub.go('/brand/magnets/batches/BATCH-1048-01');
-  act('mx-tab',{tab:'Experience'});
-  act('mx-batch-edit');
+  Hub.go(Hub.batchConfigurationPath('BATCH-1048-01'));
   act('mx-input',{field:'screen'},'Hand-brewed favourites');
   act('mx-preview');
   assert.match(Hub.html,/Hand-brewed favourites/);
@@ -102,7 +104,7 @@ test('all six brand modules can be configured on both previously limited batches
   for (const id of ['BATCH-1047-01','BATCH-1045-01']) {
     const overview=Hub.go('/brand/magnets/batches/'+id);
     assert.doesNotMatch(overview,/Purchased modules/);
-    act('mx-batch-edit');
+    Hub.go(Hub.batchConfigurationPath(id));
     for (const field of ['product','utility','belonging','points','rewards']) {
       assert.ok(Hub.html.includes('data-key="'+field+'"'), id+' must let the brand choose '+field);
     }
@@ -120,8 +122,7 @@ test('a saved sparse batch and draft expose new modules and preserve actual sele
   const history={v:1,date:'2026-11-24',title:'Original choices',values:original};
   Hub.set('mx.batch.BAT-022',{v:1,values:original,history:[history],updated:history.date});
   Hub.set('mx.batchdraft.BAT-022',{...original,screen:'My edited welcome'});
-  Hub.go('/brand/magnets/batches/BATCH-1045-01');
-  act('mx-batch-edit');
+  Hub.go(Hub.batchConfigurationPath('BATCH-1045-01'));
   assert.match(Hub.html,/My edited welcome/);
   assert.match(Hub.html,/No resource selected/);
   assert.ok(Hub.html.includes('data-key="belonging"'));
@@ -165,8 +166,8 @@ test('a campaign override reaches cards in previously limited batches and still 
 test('draft surveys cannot be published onto a batch, while the editable selection is kept', () => {
   const {Hub,act}=load();
   Hub.resources=t=>[{id:t+'-1',name:'Sample '+t,status:t==='surveys'?'Draft':undefined}];
-  Hub.go('/brand/magnets/batches/BATCH-1048-01');
-  act('mx-batch-edit');act('mx-publish');
+  Hub.go(Hub.batchConfigurationPath('BATCH-1048-01'));
+  act('mx-publish');
   assert.match(Hub.modal,/Resolve before publishing/);
   assert.match(Hub.modal,/Utility/);
 });
@@ -190,7 +191,8 @@ test('brand operator edits a batch and publishes a household campaign from the d
     await link('BATCH-1048-01').click();await button('Cards').click();
     await main.getByRole('textbox',{name:'Search cards or households'}).fill('HH-00003');
     await button('CARD-00003').click();assert.match(await modal.innerText(),/HH-00003/);await button('Close',modal).last().click();
-    await button('Edit experience').click();
+    await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Batches',exact:true}).click();
+    await page.getByRole('row').filter({has:link('BATCH-1048-01')}).getByRole('link',{name:'Configure',exact:true}).click();
     await main.getByRole('textbox',{name:'Headline'}).fill('A gentler start');
     await button('Choose resource').first().click();await modal.getByRole('button',{name:/La Mesa/}).click();
     await button('Preview').click();assert.match(await main.innerText(),/A gentler start/);
@@ -241,14 +243,18 @@ test('brand operator edits a batch and publishes a household campaign from the d
   } finally{await browser.close();}
 });
 
-test('a reference deep link reopens the exact batch Experience tab even after visiting Cards', () => {
+test('a legacy batch Experience link opens Overview and Configure still opens configuration', () => {
   const {Hub,act}=load();
   Hub.go('/brand/magnets/batches/BATCH-1048-01');
   act('mx-tab',{tab:'Cards'});
   assert.match(Hub.html,/Search cards or households/);
   Hub.go('/brand/orders');
   Hub.go('/brand/magnets/batches/BATCH-1048-01?tab=Experience');
-  assert.match(Hub.html,/These fields apply to cards in this batch/);
+  assert.match(Hub.html,/Batch overview/);
+  assert.doesNotMatch(Hub.html,/>Experience<\/button>|Default experience|Edit experience/);
+  Hub.go(Hub.batchConfigurationPath('BATCH-1048-01'));
+  assert.match(Hub.html,/Batch configuration/);
+  assert.doesNotMatch(Hub.html,/>Experience<\/button>/);
 });
 
 test('each box has its own configuration, preview, publication and card membership', () => {
@@ -258,8 +264,7 @@ test('each box has its own configuration, preview, publication and card membersh
   const batches = Hub.magnetSummary().batches.filter(b => ids.includes(b.id));
   assert.deepEqual(Array.from(batches,b=>b.quantity),[1000,800,600]);
   for (const id of ids) assert.match(Hub.go(directory),new RegExp(id));
-  Hub.go(directory+'/'+ids[1]+'?tab=Experience');
-  act('mx-batch-edit');
+  Hub.go(Hub.batchConfigurationPath(ids[1]));
   act('mx-input',{field:'screen'},'Second batch only');
   act('mx-preview');
   assert.match(Hub.html,/Second batch only/);
@@ -267,9 +272,10 @@ test('each box has its own configuration, preview, publication and card membersh
   act('mx-publish');
   assert.match(Hub.modal,/800/);
   act('mx-confirm');
+  assert.match(Hub.html,/Batch overview/);
   assert.equal(Hub.get('mx.batch.'+ids[1]).values.screen,'Second batch only');
   for (const id of [ids[0],ids[2]]) {
-    assert.doesNotMatch(Hub.go(directory+'/'+id+'?tab=Experience'),/Second batch only/);
+    assert.doesNotMatch(Hub.go(directory+'/'+id+'?tab=Experience&edit=1'),/Second batch only/);
     assert.equal(Hub.get('mx.batch.'+id,null),null);
   }
   assert.match(Hub.go(directory+'/'+ids[1]+'?tab=Cards'),/SN-01001/);

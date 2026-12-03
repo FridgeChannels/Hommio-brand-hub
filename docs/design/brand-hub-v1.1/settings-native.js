@@ -6,6 +6,7 @@
   const providerConfig=cfg+'?view=brand-hub-integrations';
   const amazonApi='/api/reorder/amazon-setup';
   const tokiApi='/api/admin/connections';
+  const disconnectNames={shopify:'Shopify',klaviyo:'Klaviyo',toki:'Toki'};
   const defaultSeller={label:'',marketplaceCode:'US',marketplaceDomain:'amazon.com',marketplaceId:'ATVPDKIKX0DER',sellerId:'',storefrontUrl:'',status:'active'};
   const settingsState=new WeakMap();
   let shopifyDisconnect;
@@ -94,7 +95,9 @@
     const mapped=accounts.map(account=>({id:account.id,label:account.label,marketplaceCode:account.marketplace_code,
       marketplaceDomain:account.marketplace_domain,marketplaceId:account.marketplace_id,sellerId:account.seller_id,
       storefrontUrl:account.storefront_url,status:account.status}));
-    root.innerHTML=controls(field('Brand display name','brandDisplayName',settings?.brand_display_name,'required')+
+    const disconnect=H.ctx.query.get('disconnect')==='1'?
+      '<p>Turn off Account active for the selling accounts you want to disconnect, then save.</p>':'';
+    root.innerHTML=controls(disconnect+field('Brand display name','brandDisplayName',settings?.brand_display_name,'required')+
       field('Brand logo URL','brandLogoUrl',settings?.brand_logo_url,'type="url" required')+
       '<label class="field in-field"><span>Upload brand logo</span><input type="file" accept="image/png,image/jpeg,image/webp" data-change="native-setting-amazon-logo"></label>'+
       check('Amazon Attribution ready','attributionReady',settings?.attribution_ready)+check('Brand referral bonus ready','brbReady',settings?.brb_ready)+
@@ -161,10 +164,11 @@
     if(!root||button.disabled||root.getAttribute('aria-busy')==='true')return;
     root.setAttribute('aria-busy','true');
     button.disabled=true;
+    button.setAttribute('aria-busy','true');
     message(root,'');
     try { await fn(root); }
     catch(error){if(root.isConnected)message(root,error.message);}
-    finally{if(root.isConnected){root.removeAttribute('aria-busy');button.disabled=false;}}
+    finally{if(root.isConnected){root.removeAttribute('aria-busy');button.disabled=false;button.removeAttribute('aria-busy');}}
   }
   function authorize(provider,destination,shop){
     const target=new URL(destination);
@@ -215,25 +219,36 @@
     if(!data.toki?.connected)throw new Error(data.toki?.error||'Toki did not accept this API key.');
     H.render();H.toast('Toki connection verified.');
   }));
-  H.action('native-setting-disconnect',el=>{
+  H.action('native-setting-disconnect',async el=>{
     const provider=el.dataset.provider;
-    const name=({shopify:'Shopify',klaviyo:'Klaviyo',toki:'Toki'})[provider];
-    H.dialog('Disconnect '+name,'<p>Disconnect this provider from this Brand Hub workspace?</p>',
+    if(!Object.hasOwn(disconnectNames,provider))return;
+    const name=disconnectNames[provider];
+    const account=await H.readWorkspaceAccount().catch(()=>null);
+    if(!el.isConnected)return;
+    if(!account?.access?.canWriteConfig){
+      H.dialog('Disconnect '+name,account?'<p>Configuration is read only for this account.</p>':H.settingsSignIn());
+      return;
+    }
+    H.dialog('Disconnect '+name,'<p>Disconnect this provider from this Brand Hub workspace?</p><p role="alert" data-setting-message></p>',
       button('Cancel','close')+button('Disconnect '+name,'confirm-disconnect',{variant:'danger',attrs:{'data-provider':provider}}));
   });
   H.action('native-setting-close',()=>H.close());
   H.action('native-setting-confirm-disconnect',el=>{
     const provider=el.dataset.provider;
-    const root=document.querySelector('[data-native-setting="'+provider+'"]');
+    if(!Object.hasOwn(disconnectNames,provider))return;
+    const root=el.closest('dialog');
     work(el,async()=>{
       if(provider==='toki')await request(tokiApi,'POST',{action:'disconnect-toki'});
       else {
-        const shop=settingsState.get(root)?.shopify;
-        await request('/api/'+provider+'/oauth/disconnect','POST');
-        if(provider==='shopify')shopifyDisconnect={shop:shop?.shopDomain||'',customer:Boolean(shop?.shopifyCustomerAccountClientId||shop?.hasShopifyCustomerAccountClientSecret)};
+        const result=await request('/api/'+provider+'/oauth/disconnect','POST');
+        if(provider==='shopify'){
+          const editor=document.querySelector('[data-native-setting="shopify"]');
+          const shop=result.shopify||settingsState.get(editor)?.shopify;
+          shopifyDisconnect={shop:shop?.shopDomain||'',customer:Boolean(shop?.shopifyCustomerAccountClientId||shop?.hasShopifyCustomerAccountClientSecret)};
+        }
       }
       H.close();H.render();H.toast('Provider disconnected from Brand Hub.');
-    },root).then(()=>{if(root?.isConnected)H.close();});
+    },root);
   });
   H.action('native-setting-amazon-add',el=>{
     const accounts=el.closest('[data-native-setting]').querySelector('[data-selling-accounts]');

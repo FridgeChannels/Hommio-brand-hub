@@ -39,6 +39,7 @@ export interface MetricReading {
   note: string;
   sample: boolean;
   series: Array<{ date: string; value: number }> | null;
+  fraction?: { numerator: number; denominator: number };
 }
 
 const DTC_KEYS = [
@@ -98,7 +99,7 @@ function dateOf(value: string): string {
   return value.slice(0, 10);
 }
 
-function eachDay(from: string, to: string): string[] {
+export function eachDay(from: string, to: string): string[] {
   const days: string[] = [];
   const cursor = new Date(`${dateOf(from)}T00:00:00.000Z`);
   const end = new Date(`${dateOf(to)}T00:00:00.000Z`);
@@ -293,6 +294,7 @@ export function readDashboardFacts(input: {
   };
 
   const keys = channel === "amazon" ? AMAZON_KEY_LIST : DTC_KEYS;
+  values.repurchase_rate.fraction = { numerator: repurchase.size, denominator: active.size };
   if (values.active_household.state === "value") {
     values.active_household.note = "Each card is counted once this month. The line is how many opened on that day.";
   }

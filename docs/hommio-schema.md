@@ -176,7 +176,7 @@ Batches 首次解析品牌时，从已验证用户对应的 `customer` 嵌入订
 | Coupons | `customer.nickname` 来自登录会话。券清单读 `hommio_coupon`、`hommio_coupon_asin`、`hommio_coupon_unlock`，Hommio 码池读 `fc_coupon_campaign`、`fc_coupon_code` | V1.1 只写 Shopify 券的 `enabled` 和 `claim_limit`。真实折扣确认导入写 `hommio_coupon` 和所属 `fc_coupon_campaign`，积分门槛仍由 Points 保存。码池撤回仅将可用的唯一兑换码标为 disabled，保留已分配及已核销记录 |
 | Quikr | `hommio_quikr_link`、`hommio_product`、`hommio_coupon`、`hommio_campaign`、`hommio_quikr_document` | 新链接写入 `hommio_quikr_link`。说明和条目写入 `hommio_quikr_document` |
 | Dashboard | `hommio_event`、`hommio_attribution_report`、`hommio_point_ledger`、`hommio_action_report`、`hommio_community_post`、`hommio_survey_response` | 样例同步写入带 `sample` 的行。真实埋点和归因导入还没接 |
-| V1.1 Analytics | `hommio_event`、`hommio_attribution_report` | 按品牌、渠道和本月读取正式开卡、领券、跳转、推荐点击与社区商品点击，以及非样例归因报告。剔除历史样例。活跃家庭按 `sn` 去重，归因收入只读报告中的 `currency`、`attributed_revenue` 和 `attributed_orders`，未导入时留空。其它来源待接，指标目录选择是现有浏览器偏好。 |
+| V1.1 Analytics | `hommio_event`、`hommio_attribution_report`、`hommio_community_setting`、`hommio_visible_community_post` | 按品牌、渠道和本月读取非样例开卡、领券、跳转、推荐点击、Quikr 搜索、问卷提交与社区商品点击。活跃家庭按 `sn` 去重，Quikr 采纳 `properties.query`、`properties.outcome` 聚合搜索词和命中，问卷按 `complete_survey` 事件计完成数，带 `properties.coupon_id` 的 `outbound_jump` 计带券出站。归因报告使用 `source`、`period_start`、`period_end`、`currency`、`attributed_revenue`、`attributed_orders`，排除样例。Belonging 读取授权 `enabled`、消费者已发布且可见总数和最新 100 条明细。视图字段为 `id`、`title`、`author`、`source`、`rating`、`image_url`、`product_id`、`product_title`，按 `posted_at` 和 `id` 排序。`community_product_click` 按 `properties.post_id`、`properties.product_id` 汇总。社区曝光、内容点击以及按单次搜索去重的跳转率仍待可用数据。 |
 | 会员前提 | `customer_shopify` 配置、`hommio_integration` | 不在这里写等级。Toki 查询字段还没有 |
 
 ### Setup Status
@@ -374,7 +374,7 @@ Toki 的连接状态。只存凭证引用，不存明文。表上仍允许 `rech
 
 ## Campaign
 
-活动使用下面的独立表。共享库已应用 `20261202211000_hommio_campaign_delivery.sql`、`20261203031215_hommio_campaign_lifecycle_v11.sql` 和 `20261202220000_hommio_campaign_matching_indexes.sql`。新版列表和预览按登录品牌及所选渠道读；按 SN 的正式 Banner 复用 `hommio_home`，草稿预览根据同卡当前事实计算。
+活动使用下面的独立表。共享库已应用 `20261202211000_hommio_campaign_delivery.sql`、`20261203031215_hommio_campaign_lifecycle_v11.sql` 和 `20261202220000_hommio_campaign_matching_indexes.sql`。新版列表和预览按登录品牌及所选渠道读；按 SN 的正式 Banner 复用 `hommio_home`，草稿预览根据同卡当前事实计算。 正式首页及 SN 预览从已有的排序结果返回前五张 Banner。完整命中集仍用于问卷、推荐和活动计数。 Review 摘要的商品型 Banner 按已配置的 `productId` 读取同品牌、同渠道且可投放的 `hommio_product.title/url`。活动页型直接展示已保存链接。
 
 ### hommio_campaign
 
@@ -869,3 +869,9 @@ Survey 保护迁移兼容未安装 Campaign 交付表的数据库。有 `hommio_
 保存用现有发布 RPC；新版后台收到保存 ID 后独立刷新菜谱列表。单独下架按 `customer_id/channel/recipe_id` 更新 `hommio_recipe_channel.enabled=false`，之后可重新发布。购物项和清单推荐继续走各自现有接口。目标库需要先应用现有 `20261202230000_hommio_recipe_publication.sql`；后台会提示未部署的发布能力。
 
 `20261203105000_hommio_card_earn_page.sql` 已应用到共享库，新增仅服务角色可执行的只读函数 `hommio_card_earn_page`。在一次数据库请求内验证登记 DTC 磁贴并调用原 `hommio_earn_surveys`。无符合渠道的卡返回 null，已登记 DTC 且暂无问卷返回空数组。未新增表字段或写路径。
+
+#### Recipes 单页编辑
+
+V1.0 沿用 `hommio_save_recipe_publication`。新版在原 `hommio_recipe.body` 使用版本标记与 JSON 保存描述、原始份数、分钟、步骤、保存时间、封面缩略图和带准备备注的食材编辑值。封面仍写入 `image_url`，原始列表用量的显示文本和别名仍写入食材表，商品继续使用原渠道关系。未发布菜谱的空食材行使用内部占位名称，没有食材时写入一个内部占位行，读取草稿恢复原表单输入。已发布菜谱向消费者返回兼容的正文和用量，以及附加的结构化字段。旧正文保持原格式。该实现无数据库变更。
+
+Recipes 的消费者弹窗预览仅复用当前品牌和渠道已经授权的菜谱读取或编辑校验。预览快照在服务进程内短期保留，无真实卡、清单、事件或菜谱表的写入。

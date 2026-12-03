@@ -1186,3 +1186,183 @@
 
 - 用户授权提交并推送当前工作。正式 Community 的首屏渲染依赖新版壳在 DOMContentLoaded 初始化，和 Analytics 首页调整一起提交当前已验证版本。
 - 推送前验证。远端 main 与本地起点同为 `08fef93`。`npm run build` 及相关 Vitest 55/55 通过。4180 正式入口和 Community 浏览器回归 6/6。合并验证先复现 Analytics 入口测试沿用独立预览的假设，正式未登录会话显示空指标。补上正式接口的受控非空响应并等待数值绘制，保留原路由和性能断言，Analytics 入口与摘要替代回归复跑 4/4 通过。
+
+## 2026-12-03 · 正式 Integrations 卡片按连接状态展示操作
+
+- 需求与定位。用户要求未连接仅显示 Connect，连接后显示 Settings、Disconnect。核对 F13、D17、真实集成状态和「Integrations 删除四张服务卡片」记录。正式卡片此前始终显示设置深链。开发清单登记为可开发，复用已有服务确认与品牌权限，Amazon 按卖家停用，Recharge 保留卡片和禁用的连接操作。
+- 红测与实现。 `integration-cta.check.cjs` 先复现三个失败，未连接的 Shopify 只有旧设置深链，Amazon／Toki 的已配置卡片也缺正确操作。 `insights.js` 在正式状态返回后更新各卡片操作；`settings-native.js` 将原断开确认共用于卡片和详情，失败留在确认框，成功重读。Amazon 断开进入原卖家表单，Recharge 禁用 Connect。连接状态读写沿用原接口。
+- 验证。 `node --test docs/design/brand-hub-v1.1/integration-cta.check.cjs` 3/3，现有 live-integrations 与 settings-native 浏览器回归通过，集成状态和配置单测 7/7，类型、语法、diff 检查通过。覆盖桌面和手机的按钮互斥、断开确认或取消、失败重试、刷新读回、只读与未登录、Amazon 按卖家停用。
+- 真实页面。4180 MOSH QA 验证 DTC 三个可连接服务都只给 Connect，实际点击 Shopify Connect 进入已有授权设置，再从侧栏返回。Amazon 真实无卖家配置，卡片显示 Connect。DTC 直达有一次 2394 ms，其后三次 694–707 ms，侧栏 958 ms。Amazon 直达／侧栏 689／425 ms。连接或断开真实账号的写操作未执行。
+
+## 2026-12-03 · Analytics 默认显示全部指标
+
+- 需求与规格。用户标注删除 Metric library，默认采用全选展示。复核「Analytics 指标库全选」「V1.1 Analytics 正式事件和归因」和 Belonging 旧卡处理。取代指标选择及排序保存，沿用每个渠道和运行入口当前的指标目录和分组。
+- 红测与实现。正式 Analytics 的浏览器回归先将 DTC 保存成两项、Amazon 保存成空布局，复现 DTC 只显示两项。 `insights.js` 的正式及预览渲染改为由当前渠道目录生成完整分组，移除选择、排序及保存动作和 UI，清理专用样式。正式 Belonging 分组复用旧深链锚点。旧选择流程的浏览器断言改为全量、旧布局兼容与渠道隔离，日期、批次和样例刷新断言保留。
+- 验证。 `node --test docs/design/brand-hub-v1.1/analytics-entry.check.cjs docs/design/brand-hub-v1.1/dashboard-fulfillment.check.cjs docs/design/brand-hub-v1.1/analyse-restore.check.cjs` 11/11；独立 Belonging 定向回归和设置浏览器回归通过。正式 Analytics 和指标目录单测 9/9，类型、语法及 diff 检查通过。测试跨文件渠道前以独立导航避开 hash 换渠道引发的自动重载。MOSH QA 实际看到 DTC 23 项、Amazon 20 项，Active Household 均为 1，直达／侧栏 390／514 ms 与 374／519 ms。未改库表或提交。
+
+## 2026-12-03 · Brand Hub 项目级设计系统
+
+- 需求与审计。按用户要求使用已安装 UI UX Pro Max，先核对 D01、Community 四工作区、统一新版入口、正式集成卡片及 Analytics 全量指标决定。现行 V1.1、登录、独立资料页和旧网址映射见 `docs/design/hommio-system/01-project-audit.md`。4180 在 360px 复现 Community 与其他页面标题和按钮规格不同。
+- 规格与可执行性。开发清单和本版范围登记 DS01。共享原生样式和组件入口经过核对，覆盖正式、独立预览及正式登录。在 UI UX Pro Max 生成的 Data-Dense Dashboard 建议上保留同一套暖色基调、衬线页面标题，以及已定 Community 区域强调色。实施计划和独立状态表记录组件、键盘行为和验收。
+- 红测。4180 默认正式入口运行 `node --test docs/design/brand-hub-v1.1/design-system.check.cjs`，Analytics 根样式缺少 `--primary`，移动菜单触发器 `aria-expanded` 为 null。先修共享样式与菜单语义，随后跑相同断言。
+- 实现。建立 `tokens.css` 和共有按钮、输入、表头、状态、弹层、反馈及响应式规则。迁移履约、资源、Analytics、设置、Community、登录和独立资料页的样式。Community 使用集中维护的区域紫色，页面标题、表面、间距和控件与全局共享。键盘焦点覆盖窄窗口侧栏、跳过链接、弹层返回及表格容器。保持当前 API、数据字段与权限。
+- 浏览器验收。设计系统初次 Playwright 7/7，覆盖 1440/1280/1024/768/390/360 和 200% 字号；独立样例首字段直达 45–136ms、切换 30–111ms。4180 已登录实操订单、批次、Campaign、DTC/Amazon 商品及详情、券、问卷、Quikr、Points、Shopping List、Community 帖子与预览。真实 QA 大部分受测字段在 1 秒内，Community Preview 一次重载上界 1,070ms，保留待验。详细值及环境见验收报告。
+- 最终检查。构建、类型、CSS/JS 语法、diff 和相关 Vitest 75/75 通过。全量 Vitest 667/672，现有 Tracking、部分旧 Banner/批量发布测试或独立 iframe 仍有前置缺口，报告列明。仓库未配置 lint 命令。无数据库变更，未提交。
+- Tracking 复验。为旧浏览器用例补受控连接响应后，在 390px 复现 Amazon 跟踪值低于首屏。调整 `insights.css` 的事实网格最小列宽，根据可用空间保留两列，加入浏览器回归。1280/390px 的 DTC 和 Amazon 实际深链接及设置入口切换、重试通过，直达 111–207ms，切换 88–114ms。
+- 最终工作目录复验。并行 F03 新编辑器在静态入口注册后仍在实施，`npm run build` 与 `npm run typecheck` 复跑在 `admin-recipes.ts:106` 报 TS2339。DS01 浏览器 6/8，当前两项 Recipes 因新编辑器未就绪待验。全量 Vitest 671/677，新增失败为该编辑器测试缺脚本。保留并行变更。
+
+
+## 2026-12-03 · Brand Hub 电脑端适配范围
+
+- 需求与规格。用户要求品牌后台只适配电脑端，并覆盖不同尺寸的电脑。已在 `AGENTS.md`、开发清单、本版范围和 DS01 响应式规范登记。取代上述 DS01 及历史后台规格中的手机、平板和触控适配要求，电脑窄窗口与缩放仍需验收。本次更新规范，消费者磁贴及消费者端按各自规格验收。
+
+## 2026-12-03 · 正式 Analytics 恢复紫色 Belonging
+
+- 需求与规格。用户框选正式 Analytics 的 Belonging，要求恢复改动前的紫色版本。核对「Community 分析迁入整体 Belonging」「Belonging 删除两张旧社区指标卡」「Analytics 默认显示全部指标」。开发清单和本版范围登记可开发。正式页面采用六项社区指标和两份报告，沿用既有授权、正式库存与商品点击，保留其他分组的全量展示。
+- 失败测试。4180 的 `Hosted Belonging` 浏览器用例等不到 Content Collected；`live-analytics.test.ts` 有 3 项失败，正式接口未读取社区库存、授权及明细。确认正式渲染只读取旧指标目录，原社区报告来自独立预览。
+- 实现。`insights.js` 以紫色报表替换正式 Belonging 的两张旧卡，`community.js` 和 `community.css` 复用报表组件与紫色样式。Analytics 接口并行读取现有 Community 授权和精简可见库存，用当月非样例事件汇总商品点击，库表用法已登记。首轮实测在 1024px 通过；定位 1194px 测试计时监听随导览重绘丢失，移到文档捕获。社区辅助查询遇到 503 直接进入报告的重试入口，避免自动退避拖延其余 Analytics。
+- 验证。`analytics-entry.check.cjs` 与 `analyse-restore.check.cjs` 合计 11/11。修正状态文案换行、指标列排列及表格缩略图对齐后，正式定向用例及独立文件 `Standalone Belonging` 复测通过。旧 HTTP 预览用例仍指向停用的 4178，本轮的独立预览使用本地文件，旧地址在正式 4180 浏览器用例中验收。正式 Analytics、Community 和指标目录单测 17/17，类型、语法和 diff 检查通过。
+- 真实浏览器。4180 的 MOSH QA DTC 账号显示 3 条库存、3 行内容和 0 次商品点击，直达／侧栏并滚动至库存可见为 405／480 ms。Amazon 显示待书面授权，真实非空库存待验。768–1920px 受控响应复测直达 133–208 ms、侧栏 82–100 ms，覆盖 Amazon 非空及正数商品点击。
+
+## 2026-12-03 · F03 Recipes 单页编辑与发布
+
+- 用户要求 Brand Hub 运营在一个页面创建、编辑、预览与发布菜谱。新版以 Recipes 替换列表标题与编辑抽屉，保留 2026-12-02 F03 的已发布渠道隔离、下架、已有搭配和购物清单合同。
+- 可执行性已写入开发清单与本版范围。复用现有发布 RPC、目录、图片存储和模型服务。依据现有事务保留 30 条食材上限。独立消费者项目仍按旧模板读取兼容内容，新增交互需消费附加字段。
+- 红测：`npm test -- tests/dashboard/recipe-editor.test.ts` 的 3 项按预期失败。原写入拒绝空草稿，无结构化发布校验和读取，新编辑器也未注册。
+
+## 2026-12-03 · DS01 页面底色改为纯白
+
+- 需求与决定。按用户指示将整个 Brand Hub 页面的底色改为纯白，取代 DS01 原暖纸底色。同步登记两个规格文件。复用全局 token，保留控件状态颜色及紫色 Belonging 报表。
+- 红测。4180 Recipes 直达时计算后的 body 为 rgb(248, 247, 244)，白底断言失败。
+- 实现与验证。`tokens.css` 的共享页面底色改为 #fff，`index.html` 的主题色同步改为 #ffffff，更新设计原则和色板。白底及对比度浏览器检查 2/2，`git diff --check` 通过。4180 已登录的 1280px 浏览器实际从 Recipes 切入 Analytics 并返回，主区、侧栏和顶栏均为白色。真实 DTC Active Household 趋势显示的操作上界为直达 632ms、切换 518ms。Recipes 显示现有 querySelector 读取错误，真实菜谱字段本次仍待验。
+- 实现：新增 Recipes 列表及新建／编辑路由，复用 Hub 控件与目录选择器；上传、描述确认、排序、草稿、发布校验及实时预览接入当前 Recipes API。现有事务和消费者文本合同得到保留。文档记录结构化输出、30 条上限与消费者端接入边界。
+- 定向单测第一轮 8 项通过。类型检查发现目录查询在条件选择字段时推导失败，已改为两条类型明确的选择分支，待重跑。
+
+## 2026-12-03 · 正式 DTC Coupons 页头移除 Segment coupons
+
+- 需求与规格。按用户页面标注移除该入口，延续 D23 预览的页头决定，并取代「V1.1 Segment coupons 正式读取」中的 Coupons 页头入口。开发清单与本版范围已登记。正式分群深链和 Klaviyo 设置链接继续可用。沿用 UI UX Pro Max 对后台主要操作的建议，范围限该页头的次级链接。
+- 红测。4180 正式 DTC Coupons 页头断言找到 1 个 Segment coupons 链接，预期为 0。
+- 实现与验收。正式 DTC 页头在 `coupon-parity.js` 仅渲染导入菜单。原分群回归经既有 Klaviyo 设置入口切换。Playwright 专项 1/1，通过 809px 受控正式首条券名直达/侧栏 126/65ms、导入菜单、券详情和分群深链。4180 已登录 DTC 实点导入菜单正常，首条 QA 实券直达/侧栏 711/64ms，页头入口计数为 0。类型、语法及 diff 检查通过。未执行真实导入或写入。
+
+## 2026-12-03 · 正式 Campaign Review 移除独立预览入口
+
+- 需求与规格。按浏览器标注删除 Review & Publish 下方的 Open consumer preview，延续 D05 原型将预览放在同页的决定。开发清单和本版范围已登记。采用 UI UX Pro Max 的主要操作建议，同页 Preview by SN 继续使用已有交互和真实卡读取。
+- 红测。4180 正式活动详情的 Review 专项找到 1 个 Open consumer preview 按钮，预期为 0。
+- 实现与验收。只移除 `magnets.js` 正式 Review 的独立按钮。4180 Chromium 专项 1/1，809px 受控正式活动名直达／列表进入 156／75ms，并实提 SN，确认同页呈现返回商品。应用内浏览器已登录 DTC 复核标注活动，真实活动名直达／列表进入 731／66ms，独立按钮为 0，Preview by SN 可见。真实 SN 读回由受控专项覆盖，本次未提交正式 SN。类型、语法和 diff 检查通过。
+- MOSH QA 824 DTC 浏览器实操：发布前必填拦截并定位；保存并恢复不完整草稿；关联真实目录 Chocolate Sea Salt；上传现有 MOSH 食谱成品图，解码为 1200 × 900；生成描述并确认替换；自定义单位、两份用量、步骤重排、手机预览与未保存确认均通过。已有食材图沿用消费者 cutouts 素材。当前环境无图像生成配置，已实测未知食材显示占位与反馈。
+- 正式卡读取到发布后改名的标题、封面、食材用量、做法、商品搭配与原归因。加入购物清单后读回并清理该测试购物项；下架后实卡显示不可用，QA 菜谱保留为草稿。正式消费者模板仍需接入结构化份数、图标与按份数量写入。
+- 4180 真实 QA 可见字段为已保存菜谱名。浏览器自动化测得列表直达 802 ms、侧栏点击 781 ms，编辑页直达 863 ms、列表点击 493 ms。计时含浏览器工具的等待开销。一次列表重载记录 1133 ms，重载复测 407 ms。1280px 本地受控数据通过渲染帧验收。
+- 受控响应 Chromium 用例覆盖保存、上传、AI 失败重试及内容保留，图片替换和删除，食材与步骤拖拽，分数来回换算、排序筛选、渠道切换，以及 1024、1280、1920、760px 布局。正式外部图像模型成功路径待有服务配置后验收。
+- 最终验证：`npm test -- tests/dashboard/recipe-editor.test.ts tests/dashboard/recipe-publication.test.ts tests/dashboard/admin-recipes.test.ts tests/dashboard/campaign-banner.test.ts tests/consumer/card-shopping.test.ts tests/consumer/outbound.test.ts` 通过 14 项；`npm run typecheck`、`npm run build`、`node --test docs/design/brand-hub-v1.1/recipe-editor.check.cjs`、`git diff --check` 通过。1280px 浏览器受控数据绘制耗时分别为列表直达／点击 240／62 ms，编辑直达／点击 80／51 ms。
+
+## 2026-12-03 · Campaigns 默认 Active 优先
+
+- 需求与决定。按用户要求将当前渠道列表里的 Active 活动排在最前。核对正式列表兼容和 Banner 顺位记录，保留组内现有顺序、筛选和消费者 Banner 优先级。开发清单及本版范围登记可开发。复用 UI UX Pro Max 数据表格模式及现有状态字段。
+- 红测。4180 的混合状态列表按来源顺序显示，实际已过期的活动排第一，两个 Active 分散在其中。默认顺序断言按预期失败。
+
+## 2026-12-03 · D08 Engagement 导航名称
+
+- 用户在 Recipes 页批注将侧栏「运营配置」改为 Engagement。取代 2026-12-02 D08 的旧显示名，侧栏与面包屑沿用共享分组配置，子项、路由和展开交互保持。
+- 规格已登记到开发清单和本版范围。更新 `journeys.check.cjs` 后先运行同一导航旅程，新文案断言按预期失败，旧页面匹配到 0 个 Engagement 按钮。
+- 实现：在 `hub.js` 更新共享显示名，侧栏及两类页面的面包屑自动更新。同步更新当前使用说明和旅程对照。
+- 实现与验证。`magnets.js` 只在列表展示时按现有状态稳定排序。4180 的 809px 受控正式数据两项相关浏览器回归及原型 Banner 顺位回归通过。混合状态下首条 Active 直达／侧栏 108／48ms，过期活动排在 Active 组之后，Paused 筛选和清除正常。4180 已登录 DTC 实操确认前五条均为 Active，首条真实活动名直达／侧栏上界 404／70ms，Ended 筛选只显示已结束活动。类型、语法和 diff 检查通过。真实 Amazon 混合状态本次未测。
+- 验证：原导航旅程 1/1、Hub 脚本语法检查和 `git diff --check` 通过。在 4180 的 MOSH QA Recipes 实际展开、收起 Engagement，分别导航至 Batches 与 Campaigns 并核对共享面包屑，再返回 Recipes。本次改动为共享导航文案，未改业务页面的读取。
+
+## 2026-12-03 · DS02 同一对象的并列操作统一用菜单
+
+- 需求与规格。用户标注 Campaign 的 Pause、End、Edit campaign，并将同一对象多个操作的规则扩展到全项目。核对 Campaign 正式管理、问卷状态、集成连接权限、Recipes 编辑及设计系统。开发清单和本版范围已登记。采用 UI UX Pro Max 的数据表格、键盘和焦点建议，复用白色表面和现有状态色。
+- 红测。正式 Campaign Review 的操作区实测有 3 个直接按钮，预期为 1。专项浏览器用例先失败。
+- 实现。Hub 新增共享 Actions 原生浮层，接入 Campaign、批次、问卷、Recipes、优惠券详情、集成卡片、品牌外观和会员映射。问卷状态变更移到行菜单，继续调用同一生命周期动作。新增 Recipes 行菜单红测并确认在变更前直接显示 Preview。Campaign 专项与 Recipes 表格窄窗口测试已通过。
+
+## 2026-12-03 · Analytics 按指标口径展示经营数据
+
+- 需求与规格。用户确认 UI UX Pro Max 审查方案并要求实现。核对 V1.1 正式事件、全量指标及紫色 Belonging 的历史决定。开发清单和本版范围登记可开发。合并重复归因金额及同源社区库存，估算改按事件口径命名。沿用正式月报与已有事件、授权和原型筛选。
+- 红测。正式 4180 浏览器专项无法找到 `Coupon-to-store households`，同一用例锁定趋势、键盘、排序、库存及可见读数。正式接口测试 2 项按预期失败，未提供归因行、分母、Quikr、问卷或优惠券阶段结构。
+- 实现。正式接口在同一次事件查询复用 Quikr 搜索和问卷提交，补回比例分母、独立券阶段及归因周期行。Analytics 与独立样例共用 KPI、键盘趋势、排序表格和率值展示。紫色社区报告用一项合并库存、保留两份报告，库表文档已更新。首轮接口测试与类型检查通过。图表及尚未接入指标使用独立样例验收，正式页面保留缺源状态。
+- 浏览器实操。4180 的 MOSH QA DTC／Amazon 活跃家庭均为 1。1280px 直达／侧栏操作读数上界为 DTC 886／478ms、Amazon 465／373ms。DTC 紫色区显示 3 条内容、0 商品点击，实点表头排序和趋势方向键，Amazon 显示社区待授权。两个渠道均暂无正式归因报告。
+- 验证。`node --test docs/design/brand-hub-v1.1/analytics-entry.check.cjs docs/design/brand-hub-v1.1/analyse-restore.check.cjs` 13/13，通过 768–1920px、150% 缩放、冷启动、渠道切换、回退与过滤、零和缺数、币种和重叠周期、排序及失败重试。768–1920px 受控社区库存直达 129–333ms、侧栏点击并滚到实际字段 82–95ms。最后追加逐题、商品排名、工具和积分图表的受控断言并复跑两项，2/2。正式 Analytics、指标目录、入口和社区的 Vitest 58/58，`npm run typecheck`、`npm run build`、样例渲染、语法与 diff 检查通过。真实平台报告、Amazon 非空社区和待接来源指标保留为待验。
+
+## 2026-12-03 · DS02 操作菜单验收
+
+- 范围与规范。补全菜谱图片、Logo 和 Amazon 商品目录的同对象命令。设计系统 07／08／09 记录公共入口、状态及迁移范围。原有回归通过菜单进入原命令，保留业务断言。
+- 实操。4180 DTC 查看真实 Campaign 三个命令并取消 End，查看问卷结果、批次 SN、菜谱编辑和 Logo 菜单。Campaign 活动名直达／列表 999／66 ms。受影响页面字段、环境、首屏时间和待验项记录在设计系统验收报告。
+- 验证。构建、类型、脚本语法与 diff 检查通过。独立 Actions 3 项、问卷 23 项、设置与连接 5 项、菜谱编辑、Amazon 资源、Logo 与批次 3 项通过。批量发布旧用例对版本号的断言仍失败，以原直接按钮重跑复现相同结果。真实品牌的已连接集成和会员层级待验。
+
+## 2026-12-03 · Campaign Review 显示 Banner page
+
+- 需求与规格。按 4180 Campaign 详情批注，将 Review & Publish 的 Priority 行改为 Banner page，显示 Banner 配置中的跳转目标。沿用 2026-12-02 活动列表 Banner 顺位及 Review 内嵌预览的决定。开发清单和本版范围已登记。沿用 UI UX Pro Max 的语义 HTML、可描述链接和窄窗口长文本处理建议。
+- 红测。4180 Chromium 读到已保存活动数据，Basic information 实际依次显示 Campaign name、Priority、Start / end。新专项断言要求第二项为 Banner page，按预期失败。
+- 实操发现。圈选活动存的是商品目标。初版通过关联商品入口打开后，当前真实目录显示 Resource unavailable。更新规格为直接解析有效商品页面，已移出目录则就地显示不可用。延续原有品牌和渠道读取边界。
+- 补充红测。浏览器证明商品分支仍缺实际链接，API 专项读取商品目的页时收到 405。随后实现按品牌、渠道和商品 ID 的只读查询，不读整个目录。
+- 实现。`magnets.js` 在正式与本地预览共用 Banner page 摘要，活动页直接读取已保存 URL。商品页仅在 Review 通过 `admin-campaigns-live.ts` 查当前已关联商品的有效名称与地址，商品不存在时就地显示不可用。数据库说明和页面模板已同步。
+- 验证。4180 真实圈选活动从直达和列表分别在 810／481 ms 显示 Peanut Butter Cup 的商品链接。809px 受控活动页链接为 124／81 ms。Campaign 浏览器回归 4 项、读取接口测试 4 项、构建、类型及语法检查通过。Amazon 商品链接和不可用分支使用受控数据。
+
+## 2026-12-03 · Campaigns Banner position 最多 #5
+
+- 需求与规格。按 4180 列表 #97 批注，取代 2026-12-02「Campaigns 列表显示 Banner 顺位」中的裸权重显示。确认正式位置按同一卡的有效活动动态排序。列表显示按卡确定或不投放，SN 预览显示 #1–#5。实查现行正式 CardHome 使用服务端返回的全部 Banner，交付边界一并取前五。沿用 UI UX Pro Max 的表格语义和可见说明，开发清单、本版范围已登记。
+- 红测。4180 Chromium 专项读到 Active 行的 #-4，预期 By card。过期记录夹具有 #97。接口专项用六个已按序匹配的 Banner，正式首页原来返回六条，预期五条。
+- 实现。Campaigns 列表改为 By card／—，按 SN 的预览标示实际序号。正式 Card Home 与预览在既有排序后取前五，全部命中集留给已有业务逻辑。消费者接口合同与库表文档已同步。
+- 实操和验证。4180 真实 DTC 列表直达／侧栏 387／67 ms，Ended 筛选的截图行显示 —。真实卡的 SN 预览与首页接口返回相同的五项顺序。809px 浏览器六条夹具验证排除第六项。Chromium 6 项、Vitest 19 项、类型检查、构建和 diff 检查通过。
+
+## 2026-12-03 · Analytics 移除 Business 区块
+
+- 需求与决定。用户框选 Business，要求删除整个区块。核对「Analytics · 按指标口径展示经营数据」中的占比及归因表安排，本次仅取消这两项在 Analytics 的展示。正式与独立样例同用分组目录，首屏归因金额和报告读取仍用现有合同。开发清单与本版范围已登记。
+- 红测。4180 专项已绘制 DTC Active Household 后仍找到 1 个 Business 区域，预期为 0。
+- 实现。正式与独立预览在 `insights.js` 的共享分组中排除 Business，清理两张卡的前端模板，Overview 继续从周期行计算归因收入。更新浏览器目录与排序断言，在商品与社区表格继续验证原排序操作。
+- 验收。应用内浏览器两渠道均未找到 Business，且核对 Overview 归因收入标题。已登录 Active Household = 1 的直达／侧栏为 DTC 356／373ms、Amazon 479／475ms。809px 与 1440px Chromium 使用受控非空报告确认原 Business 地址及侧栏均显示当前渠道的 Analytics，受控金额可见。浏览器 14/14、Vitest 12/12、类型、脚本语法、样例渲染及 diff 检查通过。两渠道真实账号暂无归因金额，金额正例由受控报告验证。
+
+## 2026-12-03 · 后台原生下拉箭头留白
+
+- 需求与规格。按 4180 Campaigns 状态筛选批注统一下拉箭头留白。查过 DS01 控件、区域 CSS 及已有 Actions 规范。原生单选下拉通过共享 token 使用 12px 侧边留白，文字与图标之间预留间距。设计沿用 UI UX Pro Max 原生语义、标签和键盘建议。开发清单和本版范围已登记。
+- 红测。4180 Chromium 的 Campaigns 状态筛选仍使用浏览器默认箭头，计算样式为 appearance:auto。共享箭头和间距专项按预期失败。
+
+## 2026-12-03 · Brand Hub 紫色统一为 CTA 色系
+
+- 需求与规格。用户要求所有后台紫色统一使用现有 CTA 及同色系。核对 DS01、Community 和正式 Belonging 的旧颜色决定，开发清单与本版范围登记可开发。清查区域主题、样例标记、报表、品牌样例及预览默认值；真实自定义品牌色和素材继续使用各自来源。
+- 红测。4180 Belonging 标题为 rgb(103, 65, 165)，预期与系统按钮同为 rgb(156, 67, 45)。Community 交互令牌仍使用紫色覆盖。独立 Brand identity 样例为 #B850D1／#EADBF3，预期 #9C432D／#F4E7DF。三项颜色断言按预期失败。
+- 实现。去掉 `tokens.css` 的区域覆盖，样例标记绑定共享主色、选中底和描边，Belonging 使用主色和由选中底衍生的浅色。移除仅用于局部主题的 body 标记。品牌样例和无配置预览从同一根令牌取值，明确标为样例的旧颜色随默认值更新。设计原则、色板和实现规范已同步。
+- 实操与验证。4180 已登录 DTC 切 Instagram 筛选、打开详情及检查 Belonging，切 Amazon 检查授权态。真实和受控首屏操作上界按开发清单记录，真实内容库一次直达为 1316ms，复测 366–470ms。真实 Brand identity 主色为空，非空自定义色由独立配置验证。Analytics 浏览器 8/8，设计系统专项 4/4，Vitest 47/47，类型、脚本语法、样例渲染、旧紫色色值审计及 diff 检查通过。
+- 实现。tokens.css 定义共享箭头间距，hub.css 统一原生单选下拉的图标和文字区，区域样式调整局部 padding 和背景层以保留共享箭头。无业务读取或请求改动。
+- 实操和验证。4180 已登录 DTC 核对 Campaigns 状态筛选、顶栏渠道和 Recipes 排序的 12px 图标留白，用键盘进入 Ended。真实活动名直达／侧栏为 359／69 ms。下拉专项、基础响应式、键盘导航、缩放、活动筛选与菜谱回归通过。
+
+## 2026-12-03 · Recipes 嵌入真实消费者预览
+
+- 需求与方案。按 Recipes 弹窗批注，延续 D21 与 Brand identity 的真实手机页面，取代 F03 弹窗里的本地重绘。复用同一个 iframe、9:16 手机框与正式消费者详情路由。开发清单及本版范围已登记，沿用 UI UX Pro Max 原生对话框、焦点、加载和窄窗口建议。
+- 红测。Chromium 从已保存食谱打开 Preview 后找不到消费者 iframe。接口专项创建已存草稿和未保存输入的预览均落入保存校验，返回 400。两个入口按预期失败。
+
+## 2026-12-03 · Batches 行操作仅显示 Configure
+
+- 需求与规格。用户框选 Batches 总列表的 Actions，要求移除 Show SN，直接显示 Configure。核对 DS02 及按箱配置记录，开发清单与本版范围登记可开发。范围是总列表每行的动作。
+- 红测。4180 已绘制一条批次记录，浏览器找不到可见的行级 Configure，按预期失败。
+- 实现。总列表行直接渲染原 Experience 配置链接。浏览器断言覆盖两渠道和窄窗口，旧箱单的 SN 验收通过原深链接进入。
+- 实操与验证。4180 已登录 DTC 实点 Configure 进入同一批次的 Experience。真实批次号总列表直达／侧栏 574／50ms，配置直达／行按钮 476／61ms。809px DTC 和 1440px Amazon 受控非空数据均在一秒内。浏览器 4/4、Vitest 8/8、类型复测、脚本语法和 diff 检查通过。
+- 实现。共享消费者 iframe 支持指定路由。Recipes 列表及编辑器弹窗使用真实 5173 食谱路由。4180 为已授权品牌提供短期只读数据，复用原菜谱读取、解析及配对范围。
+- 真实 DTC 实操。列表的 Raspberry yogurt bowl 草稿在消费者 CardShopping 中加载真实标题、图片、食材和步骤，弹窗点击到实际标题 530 ms。编辑器未保存标题预览 505 ms，丢弃后列表保留已保存原名。
+
+## 2026-12-03 · 批次详情移除 Experience 标签
+
+- 需求与规格。用户框选批次详情中的 Experience 标签，要求删除。核对 D20、行级 Configure 及 Preview & publish 的入口规则，开发清单与本版范围登记可开发。详情保留 Overview 与 Cards，配置由显式编辑链接进入。
+- 红测。4180 受控正式批次的旧只读地址实际显示 Overview、Cards 和 Experience，预期只有 Overview 和 Cards。
+- 实现。详情和配置导航共用两个批次标签。旧只读地址按 Overview 渲染，配置及引用统一使用显式编辑地址。Preview 返回相应流程，样例发布后打开 Overview。更新受影响的配置和发布浏览器断言。
+- 实操与验证。4180 已登录 DTC 直达旧地址／总列表鼠标点击到真实批次号 476／77ms，键盘进入 28ms。走通 Cards 和 Configure，配置号点击后 53ms 可见。809px DTC 和 1440px Amazon 受控入口均在一秒内。浏览器 6/6、批次流程单测 3/3、正式订单和批次 Vitest 8/8，类型、语法及 diff 检查通过。
+- 验收。Recipe 编辑器 Chromium 回归在同一消费者 Vite 页面验证列表和当前编辑的实际标题、9:16 手机框、步骤显示及关闭。9 项相关 Vitest 通过，包括跨品牌读拒绝、清单写拒绝及草稿字段不保存。类型检查、构建及语法与 diff 检查通过。
+
+## 2026-12-03 · Recipes 内嵌预览同步真实消费者页面
+
+- 需求与规格。按 Recipes 新建页内嵌 Consumer Preview 批注，取代上一条中保留本地 Draft preview 的决定。延用 D21 和 Recipes 弹窗所用的手机框与真实消费者路由，短暂停止输入后同步快照。两个 iframe 的连接状态分别处理。沿用 UI UX Pro Max 的异步反馈、可访问标签与保留焦点建议。开发清单和本版范围已登记。
+- 红测。Chromium 在新建页内嵌区未找到消费者 iframe。接口独立更新测试发现旧逻辑每次生成新号，未按原会话刷新，均按预期失败。
+
+## 2026-12-03 · 批次详情移除 Edit experience 操作
+
+- 需求与规格。用户明确要求删除批次详情 Actions 中的 Edit experience。核对同一对象操作菜单、批次标签移除及行级 Configure 约定，开发清单和本版范围登记可开发。页头唯一的 Preview 采用 DS02 单操作规则。
+- 红测。4180 专项加载批次详情后，Preview 仍收在 Actions 内，直接可见断言按预期失败。
+- 实现。Overview 和 Cards 的共享页头直接渲染 Preview，移除 Edit experience 命令及其处理。相关测试从总列表 Configure 或正式配置链接进入配置页。
+- 实操与验证。4180 已登录 DTC 点 Preview、切 Cards 并由列表 Configure 进入配置。正式 Preview 显示现有待启用提示。真实批次号直达／点击 462／17ms。809px DTC、1440px Amazon 受控详情均在一秒内。浏览器 4/4、批次流程 3/3、正式订单与批次 Vitest 8/8，类型、语法和 diff 检查通过。
+- 实现与验证。Recipes 内嵌复用真实 iframe 和 9:16 手机框，合并连续输入后更新短期会话。弹窗状态与内嵌独立。真实 4180 新建页从改名到消费者标题显示 351 ms，输入焦点保留，关闭弹窗后仍能再次同步。Chromium 编辑器回归、7 项相关 Vitest、类型与语法检查通过。
+
+## 2026-12-03 · Brand identity 保存入口可见
+
+- 需求与定位。用户标注 Amazon Brand identity 缺少保存。在 4180 的 MOSH QA 实际复现 Preview only 和孤立的 Extract website colors。核对 D02、品牌资料的原生接口及 DS02，补充本表单的保存规则，保留现有实体 Actions 约定与品牌写入范围。开发清单和本版范围已登记。
+- 红测。4180 的 809px Chromium Amazon 受控可写品牌已加载，Save 在菜单关闭时不可见，直属按钮断言按预期失败。
+- 实现。`insights.js` 与 `insights.css` 将 Save brand identity 作为表单主操作直接呈现，取色作为辅助操作。无可写资料时，禁用按钮并关联旁边的说明。请求期间显示 Saving…，沿用原保存校验、失败反馈和读回。登录账号与品牌资料并行读取，未改接口和库表。
+- 实操与验证。4180 已登录 Amazon MOSH QA，实测昵称绘制直达 684ms、从 Account 侧栏进入 683ms，保存可见且说明可读。此前从 Analytics 切入的工具计时为 1083–1103ms。当前 QA 缺可写品牌资料，未写真实品牌。浏览器受控流程验证 809px Amazon 按钮可见、非法颜色聚焦、失败保留输入、保存重试和刷新读回，以及 1440px DTC 无资料禁用和只读账号。`settings-native.check.cjs`、品牌资料 Vitest 2/2、类型、语法、diff 检查通过。

@@ -137,14 +137,14 @@
   }
   H.action('resource-follow',el=>{H.close();H.go(el.dataset.path);});
   let picker;
-  H.pickResource = (type,callback,selectedId,onCancel,onDay)=>{
-    picker={type,callback,selectedId,onCancel};
-    const candidates=H.campaignOffers && ['rewards','promotions'].includes(type) ? H.campaignOffers(type==='rewards'?'coupon':'store_promotion',onDay) : rows(type);
-    const choices = candidates.map(row=>`<button type="button" class="res-choice" data-do="res-choose" data-filter-value="${h(row.name.toLowerCase())}" data-id="${h(row.id)}"><span>${type==='products'?productLabel(row):`<strong>${h(row.name)}</strong>`} <span aria-hidden="true">${rowTag(type,row,['id','name'])}</span></span><span class="muted">${row.id===selectedId?'Selected':h(row.id)}</span></button>`).join('');
+  H.pickResource = (type,callback,selectedId,onCancel,onDay,eligibleRows)=>{
+    const candidates=eligibleRows ?? (H.campaignOffers && ['rewards','promotions'].includes(type) ? H.campaignOffers(type==='rewards'?'coupon':'store_promotion',onDay) : rows(type));
+    picker={type,callback,onCancel,eligibleRows};
+    const choices = candidates.map(row=>`<button type="button" class="res-choice" data-do="res-choose" data-filter-value="${h([row.name,row.asin].filter(Boolean).join(' ').toLowerCase())}" data-id="${h(row.id)}"><span>${type==='products'?productLabel(row):`<strong>${h(row.name)}</strong>`} <span aria-hidden="true">${eligibleRows?'':rowTag(type,row,['id','name'])}</span></span><span class="muted">${row.id===selectedId?'Selected':h(eligibleRows ? row.asin : row.id)}</span></button>`).join('');
     H.dialog('Select from '+(labels[type]||type),`<div class="res-picker"><label class="res-search">${icon('search')}<input type="search" placeholder="Search resources" aria-label="Search resources" data-input="res-filter"></label><div>${choices}</div><p data-empty-filter class="muted" ${choices?'hidden':''}>No matching resources.</p></div>`,button('Cancel','res-picker-cancel'));
   };
   H.action('res-picker-cancel',()=>{const onCancel=picker?.onCancel;H.close();onCancel?.();});
-  H.action('res-choose',el=>{const row=find(picker.type,el.dataset.id);const cb=picker.callback;H.close();if(row) cb(row);});
+  H.action('res-choose',el=>{const row=picker.eligibleRows ? picker.eligibleRows.find(item=>item.id===el.dataset.id) : find(picker.type,el.dataset.id);const cb=picker.callback;H.close();if(row) cb(row);});
   H.action('res-close',()=>H.close());
   H.action('res-filter',el=>{
     const wrap=el.closest('.res-filterable, .res-picker');
@@ -167,7 +167,7 @@
     }).join('');
     const empty=type==='community'&&hostedBrandHub&&!items.length?'No posts are currently visible for this channel.':`No matching ${title.toLowerCase()}. Try another search.`;
     return `<section class="panel res-filterable"><div class="panel-head"><h2>${h(title)} <span class="res-num">${items.length}</span> ${countTag}</h2><label class="res-search">${icon('search',16)}<input type="search" aria-label="Search ${h(title)}" placeholder="Search ${h(title.toLowerCase())}" data-input="res-filter"></label></div>${toolbar}
-      <div class="table-scroll"><table class="data-table"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table></div><p class="res-table-empty muted" data-empty-filter ${items.length?'hidden':''}>${h(empty)}</p></section>`;
+      <div class="table-scroll" role="region" tabindex="0" aria-label="Resource catalog"><table class="data-table"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table></div><p class="res-table-empty muted" data-empty-filter ${items.length?'hidden':''}>${h(empty)}</p></section>`;
   }
   function autoDetail(type,query) {
     const id=query.get('detail');
@@ -498,12 +498,9 @@
       default: return null;
     }
   }
-  function statusControl(row,phase) {
+  function surveyStatusAction(row,phase) {
     const change=surveyTransition(row,phase);
-    if(!change)return badge(phase,'neutral');
-    return '<select class="survey-status" data-change="survey-transition" data-id="'+h(row.id)+'" data-phase="'+phase
-      +'" aria-label="Change status for '+h(row.name)+'"><option value="" selected>'+phase+'</option><option value="'
-      +change.to+'">'+change.label+'</option></select>';
+    return change?button(change.label,'survey-transition',{attrs:{'data-id':row.id,'data-phase':phase,'data-to':change.to}}):'';
   }
   // Editors in separate tabs share a channel's survey collection in local storage.
   function persistSurvey(row,add=false) {
@@ -526,8 +523,7 @@
     }finally{control.disabled=false;}
   }
   H.action('survey-transition',el=>{
-    const to=el.value, expected=el.dataset.phase, id=el.dataset.id;
-    el.value='';
+    const {to,phase:expected,id}=el.dataset;
     if(hostedBrandHub){
       const row=find('surveys',id);
       const operation={Draft:'publish',Upcoming:'withdraw',Active:'pause',Paused:'resume'}[expected];
@@ -563,13 +559,13 @@
         + '<td><button class="survey-title-link" data-do="res-survey-open" data-id="' + h(row.id) + '"><strong>' + h(row.name) + '</strong></button> '
         + rowTag('surveys',row,['name','questions','status','updated']) + '<small>' + h(row.purpose || '—') + '</small></td><td>' + row.questions.length + '</td>'
         + '<td>' + h(audience) + '</td><td class="survey-schedule">' + h(surveyDate(row,row.startsAt,' ')) + '<small>' + h(surveyDate(row,row.endsAt,' ')) + '</small></td>'
-        + '<td>' + statusControl(row,phase) + '</td><td>' + count + '</td><td>' + h(row.updated) + '</td>'
-        + '<td><div class="survey-row-actions">' + surveyAction('View results','survey-results',row.id,'analytics')
-        + surveyAction('Duplicate survey','survey-copy',row.id,'copy') + '</div></td></tr>';
+        + '<td>' + badge(phase,phase==='Active'?'green':'neutral') + '</td><td>' + count + '</td><td>' + h(row.updated) + '</td>'
+        + '<td>' + H.actionMenu(row.name,button('View results','survey-results',{attrs:{'data-id':row.id}}),
+          button('Duplicate survey','survey-copy',{attrs:{'data-id':row.id}}),surveyStatusAction(row,phase)) + '</td></tr>';
     }).join('');
     const headers = ['Survey / Purpose', 'Questions', 'Audience', 'Schedule', 'Status', 'Cards filled', 'Last updated', 'Actions'];
     return head('Survey', 'Manage the questions and audiences for this channel.', button('New survey','res-survey-new',{variant:'primary',icon:'plus'}))
-      + '<section class="panel survey-list"><div class="panel-head"><h2>Surveys</h2>' + controls + '</div><div class="table-scroll"><table class="data-table"><thead><tr>'
+      + '<section class="panel survey-list"><div class="panel-head"><h2>Surveys</h2>' + controls + '</div><div class="table-scroll" role="region" tabindex="0" aria-label="Surveys"><table class="data-table"><thead><tr>'
       + headers.map(title => '<th>' + title + '</th>').join('') + '</tr></thead><tbody>' + body + '</tbody></table></div>'
       + errorBox('survey-list-error') + '<p class="res-table-empty muted" data-survey-empty' + (items.length ? ' hidden' : '') + '>No surveys match this view.</p>'
       + '<div class="survey-pager" data-page="1"' + (items.length <= surveyPageSize ? ' hidden' : '') + '>'
@@ -638,9 +634,9 @@
       + '<div data-question-fields' + (i === 0 ? '' : ' hidden') + '><div class="survey-question-top">' + field('Question text','<input data-prompt placeholder="Question title" value="' + h(q.prompt) + '">')
       + '<span class="res-chip">Single choice</span></div><div><span class="survey-option-label">Answer options</span><div data-option-list>'
       + q.options.map(optionRow).join('') + '</div>' + button('Add option','survey-add-option',{variant:'ghost',icon:'plus'}) + '</div>'
-      + '<div class="survey-card-actions">' + surveyAction('Move up','survey-move-up','','arrow-up')
-      + surveyAction('Move down','survey-move-down','','arrow-down') + button('Duplicate question','survey-copy-question',{variant:'ghost', icon:'copy'})
-      + button('Remove question','res-remove-question',{variant:'ghost'}) + '</div></div></fieldset>';
+      + '<div class="survey-card-actions">' + H.actionMenu('Question '+(i+1),button('Move up','survey-move-up'),
+        button('Move down','survey-move-down'),button('Duplicate question','survey-copy-question'),
+        button('Remove question','res-remove-question',{variant:'danger'})) + '</div></div></fieldset>';
   }
   function configFields(row) {
     const information = field('Survey name', input('res-survey-name',row.name),rowTag('surveys',row,['name']))
@@ -670,11 +666,8 @@
   }
   function viewSurvey(row) {
     const attrs = {'data-id': row.id};
-    const more = '<details class="survey-more"><summary class="btn secondary" role="button">More'
-      + icon('chevron-down',14) + '</summary><div class="survey-more-options">'
-      + button('Preview','res-survey-preview',{variant:'ghost',attrs})
-      + button('Duplicate survey','survey-copy',{variant:'ghost',attrs}) + '</div></details>';
-    const actions = button('View results','survey-results',{variant:'primary',attrs}) + more;
+    const actions = H.actionMenu(row.name,button('View results','survey-results',{attrs}),
+      button('Preview','res-survey-preview',{attrs}),button('Duplicate survey','survey-copy',{attrs}));
     return head(row.name,surveyPhase(row)+' · Read only',actions)
       +'<div class="res-form">'+reviewFields(row,true)+errorBox('res-survey-error')+'</div>';
   }
@@ -686,7 +679,9 @@
       + (i+1 === step ? ' aria-current="step"' : '') + '><span class="survey-wizard-step-num">' + (i+1) + '</span>' + label + '</button>').join('') + '</nav>';
     const preview = button('Preview','res-survey-preview');
     const save = button('Save survey','res-survey-save',{variant:'primary'});
-    const quickActions = fresh ? button('Discard draft','survey-discard',{variant:'ghost'}) + preview : button('View results','survey-results',{attrs:{'data-id':row.id}}) + preview + save;
+    const quickActions = fresh
+      ? H.actionMenu('new survey',preview,button('Discard draft','survey-discard',{variant:'danger'}))
+      : H.actionMenu(row.name,save,preview,button('View results','survey-results',{attrs:{'data-id':row.id}}));
     const steps = (n) => ' data-section="' + n + '"' + (fresh && n !== step ? ' hidden' : '');
     return head(fresh?'New survey':row.name, '', surveyListLink() + quickActions)
       + '<div class="res-form survey-editor" id="res-survey" data-id="' + h(row.id) + '" data-step="' + step + '">' + (fresh ? stepbar : '')
@@ -768,7 +763,9 @@
   function renumberCards() {
     const cards = [...questionList().children];
     cards.forEach((card,i) => {
-      card.querySelector('legend').firstChild.textContent = 'Question ' + (i+1) + ' ';
+      const label='Question ' + (i+1);
+      card.querySelector('legend').firstChild.textContent = label + ' ';
+      card.querySelectorAll('.hub-actions [aria-label^="Actions for Question"]').forEach(el=>el.setAttribute('aria-label','Actions for '+label));
       card.querySelector('[data-do="survey-move-up"]').disabled = i === 0;
       card.querySelector('[data-do="survey-move-down"]').disabled = i === cards.length-1;
       card.querySelector('[data-do="res-remove-question"]').disabled = cards.length === 1;
@@ -791,29 +788,7 @@
     if (editor()) renumberCards();
     if (returnFromResults && H.ctx.path !== openSurvey(returnFromResults.id) + '/results') returnFromResults = null;
     if(H.ctx.path!==surveyPath && !H.ctx.path.startsWith(surveyPath+'/'))return;
-    const more = document.querySelector('.survey-more');
-    if (more) {
-      const closeMore = () => {
-        more.open = false;
-        more.querySelector('summary').focus();
-      };
-      more.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && more.open) {
-          event.preventDefault();
-          closeMore();
-        }
-      });
-      more.addEventListener('click', event => {
-        if (event.target.closest('[data-do]')) closeMore();
-      });
-      more.addEventListener('focusout', event => {
-        if (!more.contains(event.relatedTarget)) more.open = false;
-      });
-    }
     const list=document.querySelector('.survey-list');
-    if(list)list.addEventListener('click',event=>{
-      if(event.target.closest('.survey-status'))event.stopPropagation();
-    });
     // Redraw when a saved schedule crosses its next boundary, including filtered lists.
     const id=decodeURIComponent(H.ctx.path.slice(surveyPath.length+1).split('/')[0]);
     if(id==='new')return;
@@ -917,10 +892,6 @@
     H.action(name,el=>changeQuestion(action,el));
   }
   if (typeof document !== 'undefined') {
-    document.addEventListener('pointerdown', event => {
-      const open = document.querySelector('.survey-more[open]');
-      if (open && !open.contains(event.target)) open.open = false;
-    });
     window.addEventListener('storage',event=>{
       if(H.ctx.path!==surveyPath && !H.ctx.path.startsWith(surveyPath+'/'))return;
       if(!event.key?.endsWith('resource-surveys') && !event.key?.includes('survey-response-history-'))return;
@@ -1185,7 +1156,7 @@
     const toki=conn('toki'), tiers=H.get('membership-tiers',[]), synced=H.get('membership-sync','');
     const status=panel('Integration status',kv('Toki / Loyalty',toki?'Deep loyalty connected':'Deep loyalty required',tag('Simulated loyalty integration status.')),connectLink('toki',toki?'Manage connection':'Connect loyalty'));
     if(!toki || !tiers.length) return head('Membership','Map synced loyalty levels to benefits shown on household cards.')+`<div class="stack">${status}${toki?(H.resourceOps?.wallet()||''):''}${panel('Membership levels',`<p>${toki?'Sync levels from your connected sample loyalty account.':'Connect a loyalty account to sync its levels and map benefits.'}</p>`,toki?button('Sync membership levels','res-tier-sync',{variant:'primary'}):'')}</div>`;
-    return head('Membership','Map synced loyalty levels to benefits shown on household cards.',button('Preview','res-tier-preview')+button('Save mapping','res-tier-save',{variant:'primary'}))+`<div class="stack">${status}${toki?(H.resourceOps?.wallet()||''):''}${panel('Membership levels',kv('Last sync',synced),button('Sync levels','res-tier-sync'))}${panel('Level & benefits mapping',`<div class="table-scroll"><table class="data-table"><thead><tr><th>Source level</th><th>Consumer display name</th><th>Benefit</th></tr></thead><tbody>${tiers.map(t=>`<tr><td>${h(t.level)} ${tierTag(t,['level'])}</td><td data-res-tier-cell>${input('res-tier-name-'+t.id,t.display,'text',`aria-label="${h(t.level)} display name"`)} ${tierTag(t,['display'])}</td><td data-res-tier-cell>${input('res-tier-benefit-'+t.id,t.benefit,'text',`aria-label="${h(t.level)} benefit"`)} ${tierTag(t,['benefit'])}</td></tr>`).join('')}</tbody></table></div>`)}${errorBox('res-tier-error')}</div>`;
+    return head('Membership','Map synced loyalty levels to benefits shown on household cards.',H.actionMenu('membership mapping',button('Preview','res-tier-preview'),button('Save mapping','res-tier-save',{variant:'primary'})))+`<div class="stack">${status}${toki?(H.resourceOps?.wallet()||''):''}${panel('Membership levels',kv('Last sync',synced),button('Sync levels','res-tier-sync'))}${panel('Level & benefits mapping',`<div class="table-scroll" role="region" tabindex="0" aria-label="Membership levels"><table class="data-table"><thead><tr><th>Source level</th><th>Consumer display name</th><th>Benefit</th></tr></thead><tbody>${tiers.map(t=>`<tr><td>${h(t.level)} ${tierTag(t,['level'])}</td><td data-res-tier-cell>${input('res-tier-name-'+t.id,t.display,'text',`aria-label="${h(t.level)} display name"`)} ${tierTag(t,['display'])}</td><td data-res-tier-cell>${input('res-tier-benefit-'+t.id,t.benefit,'text',`aria-label="${h(t.level)} benefit"`)} ${tierTag(t,['benefit'])}</td></tr>`).join('')}</tbody></table></div>`)}${errorBox('res-tier-error')}</div>`;
   });
   H.action('res-tier-sync',()=>{
     if(!conn('toki'))return;

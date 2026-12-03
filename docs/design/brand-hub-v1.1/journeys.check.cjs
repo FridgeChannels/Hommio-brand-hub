@@ -10,6 +10,13 @@ test('Analytics home preserves browser history and the original menu destination
   const page=await browser.newPage({viewport:{width:1440,height:1000}});page.setDefaultTimeout(3500);
   await page.goto(start);await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();
   const nav=page.getByRole('navigation',{name:'Main navigation'});
+  const engagement=nav.getByRole('button',{name:'Engagement',exact:true});
+  assert.equal(await engagement.count(),1,'The shared sidebar uses the approved Engagement label');
+  await engagement.click();
+  assert.equal(await engagement.getAttribute('aria-expanded'),'false');
+  assert.equal(await nav.getByRole('link',{name:'Batches',exact:true}).isVisible(),false);
+  await engagement.click();
+  assert.equal(await engagement.getAttribute('aria-expanded'),'true');
   await nav.getByRole('link',{name:'Products',exact:true}).click();await page.goBack();
   await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();
   await nav.getByRole('link',{name:'Order list',exact:true}).click();
@@ -19,7 +26,7 @@ test('Analytics home preserves browser history and the original menu destination
   for(const label of ['Batches','Campaigns']){
    await page.getByRole('button',{name:'Open navigation',exact:true}).click();
    await nav.getByRole('link',{name:label,exact:true}).click();
-   assert.match(await page.locator('#topbar .bread').innerText(),/运营配置/);
+   assert.match(await page.locator('#topbar .bread').innerText(),/Engagement/);
   }
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  }finally{await browser.close();}

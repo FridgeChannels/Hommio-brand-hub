@@ -2,6 +2,8 @@
 
 验收使用 [Brand Hub 菜单清单](brand-hub-menu-contract.md#以消费者体验为准的-brand-hub-菜单验收清单)。先确认正式消费者体验的结果，再核对对应菜单、权限和库表。订单、履约和账号用对正式体验的前置条件验收。
 
+2026-12-03 · 本版 Brand Hub 界面只做电脑端适配。验收覆盖窄窗口、笔记本、常规桌面和大屏，手机、平板和触控适配移出后台交付范围。消费者磁贴及消费者端按各自规格验收。
+
 本轮产品确认优先于下文的原型历史规格。DTC 和 Amazon 共用按 SN 解析品牌渠道、按实际维度圈人的流程，SN 无需有 ASIN。仓内和已发卡都可被“全部卡”活动覆盖。箱子只用于圈选。所有命中活动按顺序各展示一张 Banner，活动不能覆盖独立商品列表。Amazon 磁贴只有 For You、Shopping List、Quikr 与 Community，社区只展示本品牌 Amazon 商品在 Amazon 的好评；食谱的商品搭配严格按渠道读取。V1.1 与这一合同的差异见 [菜单对照](brand-hub-menu-contract.md)。
 
 12 月 2 日品牌后台复核以指定的 GitHub main 和当前磁贴合同逐菜单对照。数据库定义、已验证的数据流和待决事项见 [菜单合同](brand-hub-menu-contract.md) 及 [字段字典](brand-hub-field-dictionary.md)。
@@ -364,6 +366,8 @@ D19 最新补充移除 4178 DTC 商品列表的详情操作列及行点击。验
 
 移除 DTC Coupons 页头部的 Manage promotions 和 Segment coupons 入口。用户可使用 Import coupons 和优惠券清单。Amazon Coupons 继续显示 Manage promotions。
 
+2026-12-03 补充。正式 DTC Coupons 页头同样只保留 Import coupons。原分群地址与 Klaviyo settings 内的 Configure segment coupons 继续可用。
+
 ### Points · 动作积分的维度范围（历史规格，已由 Points V2 更新）
 
 沿用 Membership 的 DTC 规则。动作积分只有所有人默认值和可选的会员等级例外。Campaign 和问卷里的画像、行为、批次等受众条件不引入积分定价。保留现有动作表，把手填等级改为从已同步等级中选择，分值留在动作内编辑，保存后在行内显示例外数。Apply 仅暂存，Save points 统一保存。未同步时由 Membership 同步，问卷行由 Survey 管理每份问卷奖励。卡主身份确认与实际 Toki 记账沿用 Membership 的对接边界。
@@ -583,6 +587,10 @@ Campaign 正式列表在共享库尚无独立草稿列时继续读取已保存�
 
 新版 Campaigns 原有列表、四步向导、草稿、发布、暂停、恢复、结束和按 SN 预览接正式库。正式卡每个命中活动展示一张 Banner，按实际优先级排列。原型的样例人群数量和同优先级互斥不进入正式投放。
 
+2026-12-03 补充。Campaigns 默认优先展示 Active。两组各自维持原来的相对顺序，状态和日期筛选继续适用。
+
+2026-12-03 补充。正式 Campaign Review 移除标注的 Open consumer preview 按钮，沿用同页 Preview by SN 和原预览深链接。
+
 2026-12-03推送合并兼容：社区新版和日期批次样例筛选用于独立原型，正式/brand-ui-assets保留远程真实读写及报告；合并不把样例路由接入正式后台。
 
 2026-12-03 增加一张 MOSH 824 隔离的 Amazon QA 磁贴，使用测试素材验证正式消费者入口，保留现有 DTC 卡。
@@ -637,3 +645,85 @@ Segment coupons 的原导航和分群表先接真实只读。按套餐选择 All
 ### DTC Community Discovery 对齐独立预览
 
 2026-12-03，按浏览器标注复用独立预览的六平台卡片、三类搜索条件与启动按钮。正式采集配置移至折叠区，按原接口读写。当正式搜索不可用时显示状态。此项仅覆盖 DTC Discovery 的根入口和子路由。
+
+### Integrations 卡片操作跟随连接状态
+
+2026-12-03，按页面批注让正式集成总览在未连接时只给 Connect，在已连接时提供 Settings 及 Disconnect。沿用各服务的授权、权限和保存能力。Amazon 使用已有卖家停用流程，Recharge 的连接入口按现有未开通状态显示。
+
+### Analytics 默认显示全部指标
+
+2026-12-03，按批注移除 Metric library 入口、选择和排序保存。正式 V1.1 与独立预览的 Analytics 自动显示当前渠道目录的全部指标，延续现有分组、数值及缺数状态。旧浏览器布局不再控制显示。
+
+## DS01 · Brand Hub 项目级设计系统（2026-12-03，可开发）
+
+按开发清单 DS01，在主目录完成现有 V1.1、正式登录、独立预览及资料页的审计、共享 token、组件与状态规格、规范迁移和电脑浏览器验收。具体验收字段、执行入口和待验项见 [设计系统](design/hommio-system/README.md)。业务契约继续以现行开发清单及菜单合同为准。
+
+设计系统文件和当前验收结果见 [DS01 验收报告](design/hommio-system/validation.md)。入口在 4180，样例和正式分支各自按报告的行为及数据条件复验。
+
+### Analytics 恢复紫色 Belonging 社区报告
+
+2026-12-03，按页面批注恢复 DTC 和 Amazon 的紫色面板、六项社区指标及两份表现报告，取代正式 Analytics 的两张旧卡。使用正式社区可见库存与当月商品点击。无来源指标显示不可用，其余 Analytics 分组沿用全部指标。电脑端及一秒可见验收见开发清单。
+
+### F03 V1.0 · Recipes 单页创建、预览及发布
+
+按开发清单实施 Resources → Recipes 列表、创建及编辑路由。沿用正式发布事务、购物清单和商品目录，在已有字段承载结构化内容。消费者仓库接入结构化交互列为后续。后台交付按桌面窗口验收，预览同时提供手机尺寸。
+
+### DS01 · 页面底色统一为白色（2026-12-03，可开发）
+
+按开发清单修改共享页面背景及浏览器主题色，覆盖 V1.1 主区、顶栏、侧栏和登录。
+
+### D08 补充 · Engagement 导航名称
+
+Brand Hub 将侧栏「运营配置」及其共享面包屑改为 Engagement，沿用 Batches 和 Campaigns 的入口和地址。
+
+### DS02 · Brand Hub 对象操作菜单（可开发，2026-12-03）
+
+现有工作区把作用于同一对象的并列命令集中到共享 Actions 下拉菜单。保留各角色可执行的动作、原流程导航、筛选和确认。Campaign 详情优先验收，逐模块覆盖见 DS02 设计规范。
+
+### Analytics · 按指标口径展示经营数据（可开发，2026-12-03）
+
+按开发清单实现首屏三个主读数、日趋势、商品／搜索／问卷与积分的适配图表、归因报告表和紫色社区报告。正式页沿用本月鉴权及真实数据，独立样例保留筛选并覆盖待接入图表。验收以 4180 当前渠道 Active Household 实值在冷直达及侧栏进入后各一秒可见为准。
+
+### Campaigns · Review 显示 Banner page（2026-12-03）
+
+Review & Publish 的 Basic information 用 Banner page 显示已保存的活动页链接，或关联商品的名称及页面链接，已移出目录的商品显示不可用。使用已有的 Campaign 和渠道商品数据。测试链接、无目标状态以及已保存值直达和列表进入的一秒验收。
+
+### Campaigns · Banner position 最多 #5（2026-12-03）
+
+列表的有效活动位置显示 By card，未投放活动显示 —。在现有 Preview by SN 里按登记卡显示实际 #1–#5，正式首页和预览均只展示排序前五。活动保存的权重与其它基于命中的功能继续沿用。
+
+### Analytics · 移除 Business 区块（2026-12-03）
+
+按批注从 DTC 与 Amazon 的 Analytics 移除整个 Business 区块。Overview 归因收入和其他报表继续使用原数据与展示方式。正式和独立样例使用同一分组规则。
+
+### Brand Hub · 下拉箭头右侧间距（2026-12-03）
+
+统一后台原生单选下拉箭头的图标框和边线间距 12px。Campaigns 状态筛选、渠道选择和业务单选表单共用同一视觉规则，沿用原生菜单与筛选行为。
+
+### Brand Hub · 全后台统一 CTA 色系（2026-12-03）
+
+现有紫色界面元素统一使用系统 CTA 色系，覆盖 Community、Belonging、样例标签和系统提供的预览默认色。按开发清单验收，品牌已保存配色与素材按各自来源显示。
+
+### F03 · Consumer Preview 使用真实消费者食谱详情（2026-12-03）
+
+Recipes 的 Preview 弹窗复用 Brand identity Live preview 的手机框，直接嵌入消费者 5173 项目的食谱详情。列表用已保存内容，编辑用当前输入。预览为登录品牌内的临时只读展示，正常食谱发布和顾客清单沿用原行为。
+
+### Batches · 列表行直接打开配置（2026-12-03）
+
+按批注移除 Batches 总列表每行的 Show SN 和 Actions 下拉，保留一个直接打开该批次现有配置页的 Configure 按钮。正式和独立样例共用此操作。
+
+### Batches · 批次详情移除 Experience 标签（2026-12-03）
+
+按批注把批次详情导航收为 Overview 和 Cards。旧只读 Experience 地址打开 Overview。Configure 和 Edit experience 继续作为原配置页入口。
+
+### F03 · 编辑页内嵌 Consumer Preview 同步真实食谱（2026-12-03）
+
+Recipes 新建与编辑页的内嵌预览和弹窗使用相同的消费者手机框与真实食谱路由。输入后的同步使用同品牌短期只读预览，内嵌与弹窗互不抢占。
+
+### Batches · 详情页头移除 Edit experience（2026-12-03）
+
+批次详情页头只显示直接可点的 Preview。配置从总列表的 Configure 打开。
+
+### 2026-12-03 · Brand identity 保存入口
+
+4180 的 Brand identity 表单直接显示 Save brand identity，无可写品牌资料时禁用并就地说明。Extract website colors 保留在辅助操作，沿用当前品牌资料的写入范围、字段校验与预览。覆盖两个渠道的入口与受控保存，实际 QA 的品牌资料为空时验预览分支。

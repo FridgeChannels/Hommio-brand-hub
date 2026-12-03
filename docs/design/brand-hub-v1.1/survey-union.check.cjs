@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { pathToFileURL } = require('node:url');
 const { resolve } = require('node:path');
 const { chromium } = require('playwright');
+const { revealAction } = require('./action-menu-test.cjs');
 
 const base = process.env.SURVEY_TEST_ORIGIN || pathToFileURL(resolve(__dirname, 'index.html')).href + '#';
 const path = '/brand/resources/surveys';
@@ -21,18 +22,19 @@ async function browserTest(run, width = 1380) {
 }
 
 const surveyRow = (page,id) => page.locator('tr[data-id="'+id+'"]');
-const statusMenu = (page,id) => surveyRow(page,id).getByRole('combobox');
+const status = (page,id) => surveyRow(page,id).locator('td').nth(4).locator('.badge');
+const surveyAction = async (scope,name) => (await revealAction(scope, 'button', name)).click();
 async function changeStatus(page,id,label,expected) {
-  await statusMenu(page,id).selectOption({label});
-  await surveyRow(page,id).locator('select[data-phase="'+expected+'"]').waitFor();
+  await surveyAction(surveyRow(page,id),label);
+  await status(page,id).getByText(expected,{exact:true}).waitFor();
 }
 async function saveAndWait(page) {
-  await page.getByRole('button',{name:'Save survey',exact:true}).click();
+  await surveyAction(page,'Save survey');
   await page.locator('#feedback.visible').filter({hasText:/^Survey saved$/}).waitFor();
 }
 async function openCopy(page) {
   await page.goto(base + path);
-  await surveyRow(page,'SUR-001').getByRole('button',{name:'Duplicate survey'}).click();
+  await surveyAction(surveyRow(page,'SUR-001'),'Duplicate survey');
   await page.getByLabel('Survey name',{exact:true}).waitFor();
   return page.url().split('/').pop().split('?')[0];
 }
@@ -41,16 +43,16 @@ for (const width of [1161, 390]) {
   test('read-only survey header groups actions and supports keyboard return at '+width+'px', () => browserTest(async (page, button) => {
     await page.goto(base + path + '/SUR-001');
     const header = page.locator('main .page-head');
-    const more = header.getByRole('button', { name: 'More', exact: true });
+    const more = header.getByRole('button', { name: 'Actions for Find your morning brew', exact: true });
     const results = header.getByRole('button', { name: 'View results' });
     const preview = header.getByRole('button', { name: 'Preview' });
     const duplicate = header.getByRole('button', { name: 'Duplicate survey' });
-    assert.equal(await header.getByRole('button').count(), 2);
+    assert.equal(await header.getByRole('button').count(), 1);
     assert.equal(await header.getByRole('link').count(), 0);
-    assert.ok(await results.evaluate(el => el.classList.contains('primary')));
 
     await more.focus();
     await page.keyboard.press('Enter');
+    assert.ok(await results.evaluate(el => el === document.activeElement));
     assert.ok(await duplicate.isVisible());
     const bounds = await duplicate.boundingBox();
     assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width);
@@ -69,6 +71,7 @@ for (const width of [1161, 390]) {
     assert.ok(await preview.isHidden());
     assert.ok(await more.evaluate(el => el === document.activeElement));
 
+    await more.click();
     await results.click();
     assert.equal(await page.locator('[data-filled]').innerText(), '64');
     await page.getByRole('link', { name: 'View survey', exact: true }).click();
@@ -85,29 +88,27 @@ test('lifecycle locks the active original and paused history, preserves results 
   await page.goto(base+path+'/SUR-001');
   assert.equal(await button('Save survey').count(),0);
   assert.equal(await page.getByRole('textbox').count(),0);
-  await button('More').click();
-  await button('Preview').click();
+  await surveyAction(page,'Preview');
   await page.getByRole('dialog').getByRole('radio').nth(0).check();
   await page.getByRole('dialog').getByRole('radio').nth(3).check();
   await button('Complete preview').click();
   await button('Back to survey').click();
   await page.locator('#topbar').getByRole('link',{name:'Survey',exact:true}).click();
   await changeStatus(page,'SUR-001','Pause survey','Paused');
-  assert.equal(await statusMenu(page,'SUR-001').locator('option:checked').innerText(),'Paused');
+  assert.equal(await status(page,'SUR-001').innerText(),'Paused');
   assert.match(await surveyRow(page,'SUR-001').innerText(),/64/);
   await surveyRow(page,'SUR-001').getByRole('button',{name:'Find your morning brew',exact:true}).click();
   assert.equal(await button('Save survey').count(),0);
-  await button('More').click();
-  await button('Duplicate survey').click();
+  await surveyAction(page,'Duplicate survey');
   await page.getByLabel('Survey name',{exact:true}).waitFor();
   assert.doesNotMatch(page.url(),/SUR-001/);
   await page.getByLabel('Survey name',{exact:true}).fill('A different survey');
-  await button('Save survey').click();
-  await button('View results').click();
+  await surveyAction(page,'Save survey');
+  await surveyAction(page,'View results');
   assert.equal(await page.locator('[data-filled]').innerText(),'0');
   await page.getByRole('link',{name:'Survey list',exact:true}).click();
   await changeStatus(page,'SUR-001','Resume survey','Active');
-  await surveyRow(page,'SUR-001').getByRole('button',{name:'View results'}).click();
+  await surveyAction(surveyRow(page,'SUR-001'),'View results');
   assert.equal(await page.locator('[data-filled]').innerText(),'64');
   assert.match(await page.locator('main').innerText(),/31.*48%/);
 }));
@@ -122,8 +123,7 @@ test('lifecycle uses lifetime responses when the current period is empty', () =>
   assert.equal(await page.locator('[data-filled]').innerText(),'0');
   await page.getByRole('link',{name:'View survey'}).click();
   assert.equal(await button('Save survey').count(),0);
-  await button('More').click();
-  assert.equal(await button('Duplicate survey').count(),1);
+  assert.ok(await (await revealAction(page,'button','Duplicate survey')).isVisible());
 }));
 
 test('another survey with formal submission history is locked after pause even when no current-period cards are shown', () => browserTest(async (page,button) => {
@@ -134,11 +134,10 @@ test('another survey with formal submission history is locked after pause even w
   },id);
   await page.reload();
   assert.equal(await button('Save survey').count(),0);
-  await button('View results').click();
+  await surveyAction(page,'View results');
   assert.equal(await page.locator('[data-filled]').innerText(),'0');
   await page.getByRole('link',{name:'View survey'}).click();
-  await button('More').click();
-  await button('Duplicate survey').click();
+  await surveyAction(page,'Duplicate survey');
   await page.getByLabel('Survey name',{exact:true}).waitFor();
   assert.ok(!page.url().endsWith(id));
 }));
@@ -146,7 +145,7 @@ test('another survey with formal submission history is locked after pause even w
 for(const width of [1161,390]){
   test('survey list paints the effective status beside the survey name at '+width+'px',()=>browserTest(async page=>{
     async function painted(){
-      const menu=statusMenu(page,'SUR-001');
+      const menu=status(page,'SUR-001');
       await menu.waitFor();
       const visible=await menu.evaluate(el=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
         const name=el.closest('tr').querySelector('.survey-title-link');
@@ -154,7 +153,7 @@ for(const width of [1161,390]){
           const r=node.getBoundingClientRect();
           return r.width>0 && r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight;
         };
-        resolve(el.selectedOptions[0].text==='Active' && name.textContent==='Find your morning brew' && onScreen(el) && onScreen(name));
+        resolve(el.textContent==='Active' && name.textContent==='Find your morning brew' && onScreen(el) && onScreen(name));
       }))));
       assert.ok(visible);
     }
@@ -185,12 +184,12 @@ test('lifecycle activates, pauses, edits and resumes a zero-response survey unde
   await page.getByLabel('Question text',{exact:true}).first().fill('Changed while paused?');
   await saveAndWait(page);
   await page.goto(base+path);
-  assert.equal(await statusMenu(page,id).locator('option:checked').innerText(),'Paused');
+  assert.equal(await status(page,id).innerText(),'Paused');
   await changeStatus(page,id,'Resume survey','Active');
   await page.goto(base+path+'/'+id);
   await page.getByText('Changed while paused?',{exact:true}).waitFor();
   assert.equal(await button('Save survey').count(),0);
-  await button('View results').click();
+  await surveyAction(page,'View results');
   assert.equal(await page.locator('[data-filled]').innerText(),'0');
 }));
 
@@ -201,16 +200,15 @@ test('lifecycle uses the schedule boundaries and withdraws to the same draft', (
   await page.getByLabel('End time').fill('2026-12-02T12:02');
   await saveAndWait(page);
   await page.goto(base+path);
-  const menu=statusMenu(page,id);
   await changeStatus(page,id,'Schedule survey','Upcoming');
   await changeStatus(page,id,'Withdraw schedule','Draft');
-  assert.equal(await menu.locator('option:checked').innerText(),'Draft');
+  assert.equal(await status(page,id).innerText(),'Draft');
   await changeStatus(page,id,'Schedule survey','Upcoming');
   await page.clock.fastForward(61000);
   await changeStatus(page,id,'Pause survey','Paused');
   await page.clock.fastForward(60000);
   await surveyRow(page,id).getByText('Ended',{exact:true}).waitFor();
-  assert.equal(await menu.count(),0);
+  assert.equal(await surveyRow(page,id).locator('[data-do=survey-transition]').count(),0);
   await page.goto(base+path+'/'+id);
   assert.equal(await button('Save survey').count(),0);
 }));
@@ -224,7 +222,7 @@ test('lifecycle rechecks a stale editor and lets a draft preview without schedul
   await list.goto(base+path);
   await page.getByLabel('Survey name',{exact:true}).fill('Should not replace the live title');
   await changeStatus(list,id,'Activate survey','Active');
-  await button('Save survey').click();
+  await surveyAction(page,'Save survey');
   await page.locator('#feedback').filter({hasText:'The survey changed'}).waitFor();
   await page.reload();
   assert.equal(await button('Save survey').count(),0);
@@ -233,7 +231,7 @@ test('lifecycle rechecks a stale editor and lets a draft preview without schedul
   await page.getByLabel('Question text').fill('Ready to preview?');
   await page.getByLabel('Answer options').fill('Yes');
   await page.getByLabel('Option 2').fill('No');
-  await button('Preview').click();
+  await surveyAction(page,'Preview');
   await page.getByRole('dialog').getByRole('radio',{name:'Yes'}).check();
   await button('Complete preview').click();
   assert.match(await page.locator('#res-survey-preview-status').innerText(),/Survey complete/);
@@ -241,19 +239,18 @@ test('lifecycle rechecks a stale editor and lets a draft preview without schedul
 
 test('lifecycle keeps an invalid or expired draft out of the active audience',()=>browserTest(async page=>{
   await page.goto(base+path);
-  const menu=statusMenu(page,'SUR-002');
-  await menu.selectOption({label:'Activate survey'});
+  await surveyAction(surveyRow(page,'SUR-002'),'Activate survey');
   await page.getByRole('alert').filter({hasText:/dimension/i}).waitFor();
-  assert.equal(await menu.locator('option:checked').innerText(),'Draft');
+  assert.equal(await status(page,'SUR-002').innerText(),'Draft');
   await page.evaluate(()=>{
     Hub.set('resource-surveys',Hub.resources('surveys').map(row=>row.id==='SUR-002'?{
       ...row,startsAt:'2026-11-01T00:00',endsAt:'2026-12-01T00:00',dimensions:{city:'Seattle'}
     }:row));
   });
   await page.reload();
-  await menu.selectOption({label:'Activate survey'});
+  await surveyAction(surveyRow(page,'SUR-002'),'Activate survey');
   await page.getByRole('alert').filter({hasText:/future end/i}).waitFor();
-  assert.equal(await menu.locator('option:checked').innerText(),'Draft');
+  assert.equal(await status(page,'SUR-002').innerText(),'Draft');
 }));
 
 test('Survey module label is concise and first survey name paints under one second for direct and sidebar entry', () => browserTest(async page => {
@@ -308,7 +305,7 @@ for (const width of [1440,390]) {
 test('list opens current-period aggregate results, preserves the original and duplicates into an empty draft', () => browserTest(async (page, button) => {
   await page.goto(base + path);
   const original = page.locator('tr[data-id="SUR-001"]');
-  await original.getByRole('button', { name: 'View results' }).click();
+  await surveyAction(original,'View results');
   await page.getByRole('heading', { name: 'Answer insights' }).waitFor();
   assert.equal(await page.locator('[data-filled]').innerText(), '64');
   assert.match(await page.locator('main').innerText(), /31.*48%/);
@@ -318,10 +315,10 @@ test('list opens current-period aggregate results, preserves the original and du
   await page.getByLabel('Survey status').selectOption('');
   await page.getByLabel('Search Surveys', { exact: true }).fill('morning');
   assert.equal(await page.locator('tbody tr:visible').count(), 1);
-  await original.getByRole('button', { name: 'Duplicate survey' }).click();
+  await surveyAction(original,'Duplicate survey');
   await page.getByLabel('Survey name', { exact: true }).waitFor();
   assert.match(await page.getByLabel('Survey name', { exact: true }).inputValue(), /copy/i);
-  await button('View results').click();
+  await surveyAction(page,'View results');
   assert.equal(await page.locator('[data-filled]').innerText(), '0');
   await page.getByRole('link', { name: 'Survey list', exact: true }).click();
   assert.match(await original.innerText(), /64/);
@@ -336,10 +333,10 @@ test('three-step creation keeps a channel draft, validates choices, previews int
   await page.getByLabel('Option 2', { exact: true }).fill('Large');
   await button('Add option').click();
   await page.getByLabel('Option 3', { exact: true }).fill('Medium');
-  await button('Duplicate question').click();
+  await surveyAction(page,'Duplicate question');
   const cards = page.locator('#res-questions fieldset');
   await cards.nth(1).getByLabel('Question text', { exact: true }).fill('Second question');
-  await cards.nth(1).getByRole('button', { name: 'Move up' }).click();
+  await surveyAction(cards.nth(1),'Move up');
   assert.equal(await cards.first().getByLabel('Question text', { exact: true }).inputValue(), 'Second question');
   await page.reload();
   assert.equal(await cards.count(), 2);
@@ -361,20 +358,20 @@ test('three-step creation keeps a channel draft, validates choices, previews int
   await button('Review survey').click();
   await page.getByRole('heading', { name: 'Review survey' }).waitFor();
   assert.match(await page.locator('[data-survey-review]').innerText(),/Seattle/);
-  await button('Preview').click();
+  await surveyAction(page,'Preview');
   await button('Complete preview').click();
   assert.match(await page.locator('#res-survey-preview-status').innerText(), /Answer 1/);
   await page.getByRole('dialog').getByRole('radio').first().check();
   await button('Complete preview').click();
   assert.match(await page.locator('#res-survey-preview-status').innerText(), /Survey complete/);
   await button('Back to editor').click();
-  await button('Save survey').click();
+  await surveyAction(page,'Save survey');
   await page.waitForURL(/surveys\/SUR-/);
   await page.reload();
   assert.match(await page.locator('main').innerText(), /25 per completion/);
   assert.match(await page.locator('main').innerText(), /After 7 days/);
   assert.match(await page.locator('main').innerText(), /For the December panel/);
-  await button('View results').click();
+  await surveyAction(page,'View results');
   assert.equal(await page.locator('[data-filled]').innerText(), '0');
   await page.getByLabel('Sales channel').selectOption('amazon');
   await page.waitForURL(/surveys\?channel=amazon/);
@@ -392,7 +389,7 @@ test('saved draft stays directly editable and preview leaves saved results intac
   const card = page.locator('#res-questions fieldset').last();
   await card.getByLabel('Question text', { exact: true }).fill('Another question?');
   await card.getByLabel('Answer options', { exact: true }).fill('Yes\nNo');
-  await button('Preview').click();
+  await surveyAction(page,'Preview');
   await button('Complete preview').click();
   assert.match(await page.locator('#res-survey-preview-status').innerText(), /Answer 3/);
   await button('Back to editor').click();
@@ -400,7 +397,7 @@ test('saved draft stays directly editable and preview leaves saved results intac
   await page.reload();
   assert.equal(await page.locator('#res-questions fieldset').count(), 3);
   assert.equal(await page.getByLabel('Days between submissions').inputValue(), '18');
-  await button('View results').click();
+  await surveyAction(page,'View results');
   assert.equal(await page.locator('[data-filled]').innerText(), '0');
   await page.goto(base+path+'/SUR-001/results');
   assert.equal(await page.locator('[data-filled]').innerText(), '64');
@@ -415,7 +412,7 @@ test('selecting a question opens the original inline card, and duplicate or inco
   await second.getByRole('button', {name:'Add option'}).click();
   await second.getByRole('button', {name:'Remove option'}).last().click();
   await second.getByLabel('Option 2').fill('Light');
-  await button('Save survey').click();
+  await surveyAction(page,'Save survey');
   assert.match(await page.getByRole('alert').innerText(), /duplicate/i);
   await page.reload();
   await second.getByRole('button', {name:'Edit question'}).click();
@@ -424,16 +421,16 @@ test('selecting a question opens the original inline card, and duplicate or inco
 test('a saved survey can return from its results without losing edits, while reset only clears the current new draft', () => browserTest(async (page, button) => {
   await openCopy(page);
   await page.getByLabel('Internal notes').fill('Pending review');
-  await button('View results').click();
+  await surveyAction(page,'View results');
   await page.getByRole('link', {name:'Edit survey'}).click();
   assert.equal(await page.getByLabel('Internal notes').inputValue(),'Pending review');
   await page.getByRole('link',{name:'Survey list'}).click();
   await button('New survey').click();
   await page.getByLabel('Question text').fill('Temporary');
-  await button('Discard draft').click();
+  await surveyAction(page.locator('main'),'Discard draft');
   await button('Keep editing').click();
   assert.equal(await page.getByLabel('Question text').inputValue(),'Temporary');
-  await button('Discard draft').click();
+  await surveyAction(page.locator('main'),'Discard draft');
   await page.getByRole('dialog').getByRole('button',{name:'Discard draft'}).click();
   await button('New survey').click();
   assert.equal(await page.getByLabel('Question text').inputValue(),'');
@@ -476,12 +473,12 @@ test('survey publishing uses only selected dimensions, including surveys with le
   assert.doesNotMatch(await page.locator('.survey-audience').innerText(), /batch/i);
   assert.equal(await page.locator('[data-survey-batch]').count(), 0);
   await page.getByLabel('Status',{exact:true}).selectOption('Active');
-  await button('Save survey').click();
+  await surveyAction(page,'Save survey');
   assert.match(await page.getByRole('alert').innerText(),/dimension/i);
   await page.getByLabel('Include City', {exact:true}).check();
   await page.getByLabel('City value', {exact:true}).selectOption('Seattle');
   await page.getByLabel('Include Coffee ritual', {exact:true}).check();
-  await button('Save survey').click();
+  await surveyAction(page,'Save survey');
   assert.match(await page.getByRole('alert').innerText(),/value/i);
   await page.getByLabel('Coffee ritual value', {exact:true}).selectOption('Morning brewer');
   await saveAndWait(page);
@@ -508,7 +505,7 @@ test('survey list, copies and resumed new drafts ignore both legacy batch fields
   const row = page.locator('tr[data-id="SUR-001"]');
   assert.match(await row.innerText(),/Seattle/);
   assert.doesNotMatch(await row.innerText(),/OLD-BATCH/);
-  await row.getByRole('button',{name:'Duplicate survey'}).click();
+  await surveyAction(row,'Duplicate survey');
   await page.waitForURL(/surveys\/SUR-/);
   const copy = await page.evaluate(() => Hub.get('resource-surveys',[])[0]);
   assert.equal(copy.batchIds,undefined);
@@ -517,7 +514,7 @@ test('survey list, copies and resumed new drafts ignore both legacy batch fields
   const summary = await page.locator('[data-survey-review]').innerText();
   assert.match(summary,/Seattle/);
   assert.doesNotMatch(summary,/OLD-BATCH/);
-  await button('Save survey').click();
+  await surveyAction(page,'Save survey');
   await page.waitForURL(/surveys\/SUR-/);
   assert.match(await page.locator('main').innerText(),/Seattle/);
 }));
@@ -532,7 +529,7 @@ test('results retain the answered wording and show zero counts for added choices
     Hub.set('resource-surveys',rows);
   });
   await page.goto(base + path + '/SUR-001');
-  await button('View results').click();
+  await surveyAction(page,'View results');
   const bars = page.locator('.survey-answer-block');
   assert.match(await bars.filter({hasText:'How do you usually brew coffee?'}).innerText(), /Cold brew\s+0 · 0%/);
   assert.match(await bars.filter({hasText:'Favorite cup size?'}).innerText(), /Large\s+0 · 0%/);

@@ -1,24 +1,14 @@
-.channel-select{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:12px;color:var(--muted);flex:none}
-.channel-select select{font-size:12px;min-height:32px;border-color:var(--edge);padding:4px 7px}
-.setup-status-link{display:flex;align-items:center;gap:10px;color:var(--ink);padding:9px 22px;font-size:13px;font-weight:600;border-top:1px solid var(--line)}
+.channel-select{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:var(--text-caption);color:var(--muted);flex:none}
+.channel-select select{font-size:var(--text-caption);min-height:var(--control-sm);padding-block:var(--space-1);padding-inline-start:7px}
+.setup-status-link{display:flex;align-items:center;gap:10px;color:var(--ink);padding:9px 22px;font-size:var(--text-small);font-weight:600;border-top:1px solid var(--line)}
 .setup-status-link:hover{background:var(--soft)}
-.ops-block{margin-top:16px}.ops-block .data-table tbody th{background:var(--surface)}
-.ops-publication-head{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;padding:4px 18px 0;border-bottom:1px solid var(--line)}
+.ops-block{margin-top:var(--space-4)}.ops-block .data-table tbody th{background:var(--surface)}
+.ops-publication-head{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-1) var(--space-3);padding:var(--space-1) 18px 0;border-bottom:1px solid var(--line)}
 .ops-publication-head .tabs{margin:0;border:0}
 .ops-publication-head .mock-tag{margin-left:auto}
 .ops-list{display:grid;gap:10px;list-style:none;padding:0;margin:0}.ops-list li{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.ops-list small{color:var(--muted)}
 .ops-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:14px}
 .ops-checks{display:flex;gap:6px 15px;flex-wrap:wrap}.ops-checks label{display:flex;align-items:center;gap:6px;font-weight:400}
-.ops-extra{margin:12px 0}.ops-extra summary{cursor:pointer;font-weight:570}
-.ops-results{margin-top:12px}
-@media(max-width:760px){.channel-select>span{display:none}.channel-select{margin-left:0}.setup-status-link{min-height:42px}.ops-fields{grid-template-columns:1fr}}
-
-.recipe-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(8rem,12rem);gap:12px;margin-bottom:16px}
-.recipe-list li{padding:14px}
-.recipe-list li[hidden]{display:none}
-.recipe-list li>.stack{flex:1 1 14rem;min-width:0;gap:3px;overflow-wrap:anywhere}
-.recipe-list li>.stack>span,.op-recipe-ingredient [name="catalog-status"]{color:var(--muted)}
-.op-recipe-ingredient{min-width:0;padding:14px}
-.op-recipe-ingredient [name="catalog-status"]:empty{display:none}
-.recipe-ingredient-actions{display:flex;gap:8px;flex-wrap:wrap}
-@media(max-width:560px){.recipe-filters{grid-template-columns:1fr}}
+.ops-extra{margin:var(--space-3) 0}.ops-extra summary{cursor:pointer;font-weight:570}
+.ops-results{margin-top:var(--space-3)}
+@media(max-width:760px){.channel-select>span{display:none}.channel-select{margin-left:0}.channel-select select{min-height:var(--control-touch)}.setup-status-link{min-height:var(--control-touch)}.ops-fields{grid-template-columns:1fr}}

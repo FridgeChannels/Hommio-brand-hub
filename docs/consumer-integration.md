@@ -2,7 +2,7 @@
 
 2026-12-02 最新产品确认。品牌及渠道从卡的正式登记解析，无须 SN 对应 ASIN。选箱和选行为都是 Campaign 的圈人条件；显式“全部卡”涵盖所选渠道的仓内/已发登记卡。Amazon 消费者仅四项：For You、Shopping List、Quikr、Community。去除钱包底栏、找券、账号导向券包的入口，Amazon 社区仅展示本品牌 Amazon 商品的真实好评。菜谱内容可复用，商品搭配读取必须按品牌和卡渠道共同隔离。当前路由、接口差距与待做验收记录在 [菜单合同](brand-hub-menu-contract.md)。
 
-- For You 的 `banners` 每个有效 Campaign 一条。优先级降序组织轮播。商品 Banner 带 `destinationType: "product"` 和 `productId`，跳转取当前渠道商品的 `url`。活动页带 `destinationType: "activity"`，跳转取品牌保存的 HTTPS 地址。两种链接均在外部直接打开，独立的 `products` 保留现有购买流程。未命中可展示的活动时使用品牌已配置的渠道默认内容。
+- For You 的 `banners` 按本卡命中的有效 Campaign 的优先级降序返回前五条，每个 Campaign 一条。商品 Banner 带 `destinationType: "product"` 和 `productId`，跳转取当前渠道商品的 `url`。活动页带 `destinationType: "activity"`，跳转取品牌保存的 HTTPS 地址。两种链接均在外部直接打开，独立的 `products` 保留现有购买流程。未命中可展示的活动时使用品牌已配置的渠道默认内容。
 
 ### 12 月 2 日实卡验收更新
 
@@ -242,7 +242,7 @@ Amazon 不调用这个接口。
 
 ### 正式卡购物清单菜谱（2026-12-02）
 
-`GET/POST /api/consumer/cards/:sn/shopping` 附带所选品牌和渠道已发布的 `recipes`。菜谱给出 `id/title/body/imageUrl` 和 `ingredients[]`，每项给出 `name/amount/aliases/hint/product`，商品链接沿用正式购买合约。旧部署缺少菜谱读取函数时此字段可省略。消费者使用 `/p/:sn/shopping/recipes` 和 `/p/:sn/shopping/recipes/:recipeId` 浏览同卡菜谱。品牌从 **Resources → Shopping List** 管理发布，购物项目仍由持卡人主动写入。
+`GET/POST /api/consumer/cards/:sn/shopping` 附带所选品牌和渠道已发布的 `recipes`。菜谱给出 `id/title/body/imageUrl` 和 `ingredients[]`，每项给出 `name/amount/aliases/hint/product`，商品链接沿用正式购买合约。旧部署缺少菜谱读取函数时此字段可省略。消费者使用 `/p/:sn/shopping/recipes` 和 `/p/:sn/shopping/recipes/:recipeId` 浏览同卡菜谱。品牌从 **Resources → Recipes** 管理发布，购物项目仍由持卡人主动写入。
 
 2026-12-03 V1.1 Quikr 品牌面板读 `/api/admin/quikr?view=shortcuts&delivery=1`，同时查看保存值和现有正式卡外链规则验证后的 `cardUrl`。空的 `cardUrl` 表示当前卡端不能打开。
 
@@ -257,3 +257,11 @@ DTC 的 `GET /api/consumer/cards/:sn/earn-surveys` 返回当前卡可答的普�
 新版 Brand Hub Campaigns 按当前登录品牌及渠道写活动。按 SN 预览的当前结果复用已登记卡的 `hommio_home`，并在独立商品区旁展示每个命中活动的一张 Banner。保存草稿暂存变更，暂停或结束后消费者下次打开或返回 For You 即退出该活动，恢复后的有效活动重新进入。草稿预览使用读操作，实卡入口单独打开。
 
 Amazon 登记 SN 的底栏为 For You、Shopping List、Quikr、Community。首页和 Quikr 都省略券包入口，旧 `/coupons` 或 `/me` 链接返回该 SN 的 For You。资格以服务端解析的渠道为准，DTC 仍按原规则显示钱包。
+
+Recipes V1.0 的正式 `/shopping` 响应保留旧的 `body`、`ingredients[].amount` 与购物清单匹配合同。新版菜谱可附带 `description`、`totalTime`（分钟）、`servings`（原始份数）、`instructions[]`（`description/icon`）、`thumbnailUrl`，食材可附带 `quantity/unit/note/imageUrl`。这些字段对旧菜谱是可选的。菜谱默认的 `amount` 按原始份数输出。客户端支持份数时按原始 `quantity × 选择份数 ÷ servings` 计算展示量，保留原食材名称及别名用于清单匹配。品牌后台入口为 **Resources → Recipes**，渠道发布及正式卡路径沿用原合同。
+
+### Brand Hub 的食谱预览
+
+登录品牌在 `POST /api/admin/recipes?view=published&scope=preview&channel=dtc|amazon` 提交已保存的食谱 ID 或当前编辑快照。响应 `sn` 和 `recipeId`，沿同一消费者项目的 `/p/:sn/shopping/recipes/:recipeId` 路由显示。临时预览号只在当前服务进程存活 5 分钟，读取时仍校验该浏览器已登录同一品牌。只提供首页和购物清单的预览读取，模拟卡为空清单，顾客事件丢弃，清单写入拒绝。购买跳转仅在正式登记卡流程使用。Brand Hub 的手机预览使用品牌后台与消费者同主机的 4180／5173 联调方式。
+
+编辑器的内嵌预览可在相同请求中附带已有的 `previewSn` 更新当前快照，续期时验证原会话的品牌与渠道。弹窗使用独立会话，内嵌区在输入短暂停顿后刷新同一真实食谱路由。

@@ -13,10 +13,10 @@ function fail(error: { message: string } | null): void {
   if (error) throw new Error(error.message);
 }
 
-export async function listCampaignProducts(customerId: number, channel: Channel) {
-  const { data, error } = await getSupabase()
-    .from("hommio_product")
-    .select("id,title,asin")
+export async function listCampaignProducts(customerId: number, channel: Channel, includeImage = false) {
+  const table = getSupabase().from("hommio_product");
+  const query = includeImage ? table.select("id,title,asin,image_url") : table.select("id,title,asin");
+  const { data, error } = await query
     .eq("customer_id", customerId)
     .eq("channel", channel)
     .or("status.is.null,status.not.in.(draft,archived)")

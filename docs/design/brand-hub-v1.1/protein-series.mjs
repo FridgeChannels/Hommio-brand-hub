@@ -12,7 +12,7 @@ const date = value => value ? escape(value.slice(0, 10)) : '—';
 const href = (section, channel) => path + '?section=' + section + '&amp;channel=' + channel;
 const status = value => escape(({ draft:'草稿', published:'已发布', active:'有效' })[value] ?? value);
 function table(columns, rows) {
-  return '<div class="scroll"><table><thead><tr>' + columns.map(c => '<th scope="col">' + c + '</th>').join('') +
+  return '<div class="table-scroll" role="region" tabindex="0" aria-label="业务清单"><table class="data-table"><thead><tr>' + columns.map(c => '<th scope="col">' + c + '</th>').join('') +
     '</tr></thead><tbody>' + rows.map(cells => '<tr>' + cells.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
 }
 function content(section, rows) {
@@ -52,18 +52,18 @@ export async function serveProteinSeries(req, res, url) {
       res.writeHead(302,{Location:'/login?redirectedFrom='+encodeURIComponent(url.pathname+url.search)}).end();
       return;
     }
-    const navLink = (s,c,label,active) => '<a href="'+href(s,c)+'"'+(active?' aria-current="page"':'')+'>'+label+'</a>';
-    const sectionsNav = [...sections].map(([s,label]) => navLink(s,channel,label,s===section)).join('');
-    const channelsNav = ['dtc','amazon'].map(c => navLink(section,c,c==='dtc'?'DTC':'Amazon',c===channel)).join('');
+    const navLink = (style,s,c,label,active) => '<a class="'+style+'" href="'+href(s,c)+'"'+(active?' aria-current="page"':'')+'>'+label+'</a>';
+    const sectionsNav = [...sections].map(([s,label]) => navLink(s===section?'tab active':'tab',s,channel,label,s===section)).join('');
+    const channelsNav = ['dtc','amazon'].map(c => navLink('btn secondary',section,c,c==='dtc'?'DTC':'Amazon',c===channel)).join('');
     const heading = sections.get(section);
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(`<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${heading} · 蛋白棒系列 · Hommio Brand Hub</title><link rel="stylesheet" href="/protein-series.css"></head>
-<body><header><a href="/brand/analytics"><img src="/hommio.png" alt="Hommio Brand Hub"></a><span>${escape(view.account)}</span></header>
-<main><div class="heading"><h1>蛋白棒系列</h1><nav class="channels" aria-label="销售渠道">${channelsNav}</nav></div>
-<nav class="sections" aria-label="业务分类">${sectionsNav}</nav><section aria-label="${heading}"><h2>${heading}</h2>${content(section,view.records)}</section></main></body></html>`);
+<title>${heading} · 蛋白棒系列 · Hommio Brand Hub</title><link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/hub.css"><link rel="stylesheet" href="/protein-series.css"></head>
+<body><header class="series-header"><a href="/brand/analytics"><img src="/hommio.png" alt="Hommio Brand Hub"></a><span>${escape(view.account)}</span></header>
+<main class="series-main"><div class="heading-row"><h1>蛋白棒系列</h1><nav class="heading-actions" aria-label="销售渠道">${channelsNav}</nav></div>
+<nav class="tabs" aria-label="业务分类">${sectionsNav}</nav><section class="panel panel-body" aria-label="${heading}"><h2>${heading}</h2>${content(section,view.records)}</section></main></body></html>`);
   } catch (err) {
     console.error('[protein series]', err?.code ?? err?.name, err?.message);
-    res.writeHead(503,{'Content-Type':'text/html; charset=utf-8'}).end('<meta charset="utf-8"><p>暂时无法读取数据库。</p><a href="'+href(section,channel)+'">重新读取</a>');
+    res.writeHead(503,{'Content-Type':'text/html; charset=utf-8'}).end('<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/hub.css"><main><section class="empty panel"><h1>暂时无法读取数据库</h1><a class="btn secondary" href="'+href(section,channel)+'">重新读取</a></section></main>');
   }
 }

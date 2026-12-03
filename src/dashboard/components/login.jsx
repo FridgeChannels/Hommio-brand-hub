@@ -46,6 +46,7 @@ function LoginPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     setError(null);
     try {
@@ -69,20 +70,19 @@ function LoginPage() {
 
   return (
     <main className="auth-page">
-      <div className="auth-card">
+      <div className="auth-card panel">
         <div className="auth-brand">
           <img className="auth-brand-logo" src="/brand-ui-assets/hommio.png" alt="Hommio Brand Hub" />
           <h1>Brand sign in</h1>
           <p>Sign in to your Brand Hub.</p>
         </div>
 
-        {error && <div className="cfg-alert warn" role="alert"><span>{error}</span></div>}
+        {error && <div className="ui-notice error" role="alert"><span>{error}</span></div>}
 
         <form className="auth-form" onSubmit={handleSubmit}>
-          <label className="cfg-field">
-            <span className="cfg-label">Email</span>
+          <label className="field">
+            <span>Email</span>
             <input
-              className="cfg-input"
               type="email"
               autoComplete="email"
               value={email}
@@ -90,10 +90,9 @@ function LoginPage() {
               required
             />
           </label>
-          <label className="cfg-field">
-            <span className="cfg-label">Password</span>
+          <label className="field">
+            <span>Password</span>
             <input
-              className="cfg-input"
               type="password"
               autoComplete="current-password"
               minLength={6}
@@ -102,7 +101,7 @@ function LoginPage() {
               required
             />
           </label>
-          <button type="submit" className="btn primary auth-submit" disabled={loading}>
+          <button type="submit" className="btn primary lg auth-submit" disabled={loading} aria-busy={loading} data-busy-label>
             {loading ? "Working…" : "Sign in"}
           </button>
         </form>

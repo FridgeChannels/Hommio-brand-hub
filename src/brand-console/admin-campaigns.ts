@@ -1,5 +1,5 @@
 import type { Channel } from "../hommio/brand-console.js";
-import { snHitsCampaign } from "../hommio/brand-console.js";
+import { MAX_BANNER_POSITIONS, snHitsCampaign } from "../hommio/brand-console.js";
 import { couponCatalogSource, dimensionAvailable, publishOffer, syncMembershipTier, type Workspace } from "./workflows.js";
 import { campaignSurveyAvailable, surveyAdminView } from "./admin-surveys.js";
 
@@ -372,7 +372,7 @@ export function campaignBannersForCard(workspace: Workspace, sn: string, at: Dat
   return matchingCampaignsForCard(workspace, sn, at).flatMap(campaign => {
     const banner = content<CampaignBanner>(campaign, "banner");
     return banner ? [{ ...banner, campaignId: campaign.id, priority: campaign.priority ?? 3 }] : [];
-  }).sort((a, b) => a.priority - b.priority || a.campaignId.localeCompare(b.campaignId)).slice(0, 5);
+  }).sort((a, b) => a.priority - b.priority || a.campaignId.localeCompare(b.campaignId)).slice(0, MAX_BANNER_POSITIONS);
 }
 
 export function campaignSurveyReward(campaign: CampaignRecord) {

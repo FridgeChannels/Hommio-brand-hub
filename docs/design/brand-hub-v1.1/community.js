@@ -98,7 +98,7 @@
     return safeUrl(value);
   }
   function photo(row) { return mediaUrl(row.imageUrl) || './fieldwork-cards.webp'; }
-  function button(label, action, attrs = {}) { return H.button(label, action, {attrs}); }
+  function button(label, action, attrs = {}, variant) { return H.button(label, action, {attrs, variant}); }
   function link(label, view) { return H.link(label, base + '/' + view); }
   function workspace(index, body, headings = titles, summaries = descriptions, className = '') {
     return '<div class="community-workspace' + className + '"><nav class="community-navigation" aria-label="Community workspaces">' +
@@ -154,7 +154,7 @@
       button(job?.running ? 'Discovering…' : 'Start Discovery', 'community-discover', {
         disabled: hosted || !ready(criteria) || job?.running,
         'aria-describedby': hosted ? 'community-discovery-availability' : undefined
-      }) + '</div></section>' + result + settings + '</div>';
+      }, 'primary') + '</div></section>' + result + settings + '</div>';
   }
   function collectionSettings(data) {
     const open = document.getElementById('community-collection-settings')?.open;
@@ -209,6 +209,20 @@
   function performance(row, index) {
     return {impressions: row.impressions ?? (index + 1) * 1240, clicks: row.clicks ?? (index + 1) * 112, productClicks: row.productClicks ?? (index + 1) * 32};
   }
+  function analyticsMetrics(metrics) {
+    return '<div class="community-metrics">' + metrics.map(([label, value]) => {
+      const numeric = typeof value === 'number';
+      return '<article data-community-metric><span>' + h(label) + '</span><strong' + (numeric ? '' : ' class="community-metric-status"') +
+        '>' + (numeric ? value.toLocaleString('en-US') : h(value)) + '</strong></article>';
+    }).join('') + '</div>';
+  }
+  function analyticsProducts(products) {
+    const max = Math.max(1, ...products.map(item => item.clicks));
+    const ranked = [...products].sort((a, b) => b.clicks - a.clicks);
+    return '<section class="community-surface"><h2>Product Performance</h2>' + (ranked.map(item =>
+      '<div class="community-product-bar"><span>' + h(item.title) + '</span><meter min="0" max="' + max + '" value="' + item.clicks +
+      '" aria-label="' + h(item.title) + ' product clicks"></meter><strong>' + item.clicks.toLocaleString('en-US') + '</strong></div>').join('') || '<p>No product clicks this month.</p>') + '</section>';
+  }
   function analytics() {
     const posts = rows();
     const visible = posts.filter(row => row.state !== 'hidden');
@@ -218,15 +232,39 @@
       return sum;
     }, {impressions: 0, clicks: 0, productClicks: 0});
     const metrics = [['Content Collected', posts.length], ['Visible Content', visible.length], ['Published Content', visible.length], ['Impressions', totals.impressions], ['Content Clicks', totals.clicks], ['Product Clicks', totals.productClicks]];
-    const productPerformance = products().map(item => ({...item, clicks: posts.reduce((sum, row, index) => sum + (row.product === item.id ? performance(row, index).productClicks : 0), 0)})).filter(item => item.clicks);
-    const max = Math.max(1, ...productPerformance.map(item => item.clicks));
-    return '<p class="community-note">Current channel content inventory and sample lifetime engagement. Published reflects the currently visible sample content.</p><div class="community-metrics">' + metrics.map(([title, value]) => '<article data-community-metric><span>' + title + '</span><strong>' + Number(value).toLocaleString('en-US') + '</strong></article>').join('') + '</div><section class="community-surface"><h2>Content Performance</h2><div class="community-table-scroll"><table><thead><tr>' + ['Content', 'Platform', 'Related Product', 'Impressions', 'Clicks', 'CTR', 'Product Clicks'].map(title => '<th>' + title + '</th>').join('') + '</tr></thead><tbody>' + posts.map((row, index) => {
+    const productPerformance = products().map(item => ({title: item.name, clicks: posts.reduce((sum, row, index) => sum + (row.product === item.id ? performance(row, index).productClicks : 0), 0)})).filter(item => item.clicks);
+    return '<p class="community-note">Current channel content inventory and sample lifetime engagement. Published reflects the currently visible sample content.</p>' + analyticsMetrics(metrics) + '<section class="community-surface"><h2>Content Performance</h2><div class="table-scroll community-table-scroll" role="region" tabindex="0" aria-label="Content performance"><table class="data-table"><thead><tr>' + ['Content', 'Platform', 'Related Product', 'Impressions', 'Clicks', 'CTR', 'Product Clicks'].map(title => '<th>' + title + '</th>').join('') + '</tr></thead><tbody>' + posts.map((row, index) => {
       const values = performance(row, index);
       return '<tr><th><img src="' + h(photo(row)) + '" alt="">' + h(row.name) + '</th><td>' + h(row.platform) + '</td><td>' + h(product(row)?.name || 'No product matched') + '</td><td>' + values.impressions.toLocaleString() + '</td><td>' + values.clicks + '</td><td>' + (values.impressions ? values.clicks / values.impressions * 100 : 0).toFixed(1) + '%</td><td>' + values.productClicks + '</td></tr>';
-    }).join('') + '</tbody></table></div></section><section class="community-surface"><h2>Product Performance</h2>' + (productPerformance.map(item => '<div class="community-product-bar"><span>' + h(item.name) + '</span><meter min="0" max="' + max + '" value="' + item.clicks + '" aria-label="' + h(item.name) + ' product clicks"></meter><strong>' + item.clicks + '</strong></div>').join('') || '<p>No product clicks yet.</p>') + '</section>';
+    }).join('') + '</tbody></table></div></section>' + analyticsProducts(productPerformance);
+  }
+  function liveAnalyticsReport(data) {
+    const open = '<div class="community-workspace community-analytics community-live-analytics">';
+    if (!data) return open + '<p role="alert">Could not read the Community report.</p>' + button('Try again', 'in-retry-analytics') + '</div>';
+    if (!data.enabled) return open + '<p>Awaiting written authorization for Community.</p></div>';
+    const {total, productClicks, posts, products, impressions, contentClicks} = data;
+    const amazonReport = H.channel() === 'amazon';
+    const metrics = [['Published & visible content', total], ['Impressions', impressions ?? 'Awaiting data source'],
+      ['Content Clicks', contentClicks ?? 'Awaiting data source'], ['Product Clicks', productClicks]];
+    const sources = {instagram: 'Instagram', x: 'X', product_review: 'Product review', amazon_review: 'Amazon'};
+    const headings = [[amazonReport ? 'Review' : 'Content'], ['Platform'], ['Related Product'], ...(amazonReport ? [['Rating',true]] : []),
+      ['Impressions',true], ['Content Clicks',true], ['CTR',true], ['Product Clicks',true]];
+    const rows = posts.map(post => {
+      const image = safeUrl(post.imageUrl);
+      const thumbnail = image ? '<img src="' + h(image) + '" alt="" loading="lazy">' : '';
+      const content = {sort:post.title,html:'<span class="community-report-content">' + thumbnail + '<span>' + h(post.title) + '</span></span>'};
+      const rating = post.rating == null ? null : { value:post.rating + ' / 5', sort:post.rating };
+      const ctr = post.impressions > 0 && post.contentClicks != null ? post.contentClicks / post.impressions : null;
+      return [content, sources[post.source] || post.source, post.productTitle || 'No product matched', ...(amazonReport ? [rating] : []),
+        post.impressions, post.contentClicks, ctr == null ? null : { value:(ctr * 100).toFixed(1) + '%', sort:ctr }, post.productClicks];
+    });
+    const table = posts.length ? H.analyticsTable('Content performance', headings, rows) : '<p>No visible community content yet.</p>';
+    return open + '<p class="community-note">Current content inventory · Engagement this month</p>' +
+      analyticsMetrics(metrics) + '<section class="community-surface"><h2>Content Performance</h2>' +
+      (total > posts.length ? '<p>Showing the latest ' + h(posts.length) + ' posts and their products.</p>' : '') + table + '</section>' +
+      analyticsProducts(products) + '</div>';
   }
   function updateWorkspacePresentation() {
-    document.body.classList.toggle('community-page', H.ctx.path.startsWith(base));
     if (H.ctx.path.startsWith('/brand/analytics') && H.ctx.query.get('section') === 'belonging') {
       requestAnimationFrame(() => document.getElementById('analytics-belonging')?.scrollIntoView({block: 'start'}));
     }
@@ -277,6 +315,7 @@
     document.getElementById('community-' + el.dataset.key)?.focus();
   });
   if (hosted) {
+    H.renderLiveCommunityAnalytics = liveAnalyticsReport;
     H.renderLiveCommunity = (path, query, data, status, storefront) => {
       const index = Math.max(0, slugs.indexOf(path.slice(base.length + 1)));
       const gate = status || (!data.enabled ? '<section class="community-empty"><h2>Awaiting written authorization</h2><p>Send written authorization to Hommio to access Community.</p></section>' : '');
@@ -424,7 +463,7 @@
       '<p role="status" data-product-count>' + productSelectionCount(productEditor.ids) + '</p><p role="alert" hidden></p><div class="community-product-options">' + choices + '</div>' +
       '<p data-empty-filter' + (choices ? ' hidden' : '') + '>' + (catalog.length ? 'No matching products.' : 'No products available in this channel.') + '</p>' +
       (!catalog.length ? H.link('Go to Products', '/brand/resources/products') : '') + '</div>',
-      '<div class="community-product-footer">' + button('Cancel', 'community-cancel-products') + button('Save changes', 'community-save-products') + '</div>');
+      '<div class="community-product-footer">' + button('Cancel', 'community-cancel-products') + button('Save changes', 'community-save-products', {}, 'primary') + '</div>');
     updateProductSelection();
     document.querySelector('.community-product-search input')?.focus();
   });

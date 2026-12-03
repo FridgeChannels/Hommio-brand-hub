@@ -102,10 +102,10 @@
   }
 
   const catalogActions = () => allowed(productsPath)
-    ? button('Import catalog CSV','amz-product-import') + button('Add Amazon catalog item','amz-product-add',{},'primary') : '';
+    ? H.actionMenu('Amazon catalog',button('Import catalog CSV','amz-product-import'),button('Add Amazon catalog item','amz-product-add',{},'primary')) : '';
   function catalog() {
     const rows = list(productsPath)?.products;
-    const body = rows ? (rows.length ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Product</th><th>ASIN</th><th>Selling account</th></tr></thead><tbody>${rows.map(row => `<tr><td>${button(row.product_name,'amz-catalog-detail',{'data-id':row.id},'ghost')}</td><td>${h(row.asin)}</td><td>${h(row.sellingAccount?.label || '—')}</td></tr>`).join('')}</tbody></table></div>` : '<p>No items have been entered for your selling accounts.</p>') : status(productsPath);
+    const body = rows ? (rows.length ? `<div class="table-scroll" role="region" tabindex="0" aria-label="Amazon product catalog"><table class="data-table"><thead><tr><th>Product</th><th>ASIN</th><th>Selling account</th></tr></thead><tbody>${rows.map(row => `<tr><td>${button(row.product_name,'amz-catalog-detail',{'data-id':row.id},'ghost')}</td><td>${h(row.asin)}</td><td>${h(row.sellingAccount?.label || '—')}</td></tr>`).join('')}</tbody></table></div>` : '<p>No items have been entered for your selling accounts.</p>') : status(productsPath);
     return `<section class="panel ops-block"><div class="panel-head"><h2>Selling account catalog</h2></div><div class="panel-body">${body}</div></section>`;
   }
 
@@ -315,8 +315,8 @@
       (editable && row.claim_code_mode === 'single_use' ? field('Import more single-use codes','<input type="file" data-change="amz-code-import" accept=".txt,.csv,.xlsx">') : '')+
       (detail.report ? `<p role="status">${h(detail.report.accepted)} accepted · ${h(detail.report.duplicates)} duplicate · ${h(detail.report.rejected)} rejected.</p>`+
         (detail.report.duplicates || detail.report.rejected ? button('Download duplicate / rejected rows','amz-code-download') : '') : '');
-    const actions = editable ? button(row.is_visible_on_fc ? 'Hide on FC' : 'Show on FC','amz-offer-confirm',{},'primary')+
-      (row.unmatched_asins?.length ? button('Match catalog items','amz-offer-map') : '') : '';
+    const actions = editable ? H.actionMenu(row.title,button(row.is_visible_on_fc ? 'Hide on FC' : 'Show on FC','amz-offer-confirm',{},'primary'),
+      row.unmatched_asins?.length ? button('Match catalog items','amz-offer-map') : '') : '';
     H.drawer(row.title,`<div class="res-form">${data}${errorBox}</div>`,footer()+actions);
   }
   async function showOffer(id) {

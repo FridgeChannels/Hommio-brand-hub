@@ -3,10 +3,18 @@ import { Readable } from "node:stream";
 import { createClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
 import { handleAdminCampaignsApi } from "../../src/api/admin-campaigns.js";
+import { handleConsumerCards } from "../../src/api/consumer-cards.js";
 
-const mocks = vi.hoisted(() => ({ identify: vi.fn(), authorizeWrite: vi.fn(), db: vi.fn() }));
+const mocks = vi.hoisted(() => ({ identify: vi.fn(), authorizeWrite: vi.fn(), db: vi.fn(), card: vi.fn() }));
 vi.mock("../../src/api/tenant-context.js", () => ({ getRequestCustomerId: mocks.identify, assertRequestCanWriteConfig: mocks.authorizeWrite }));
 vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: mocks.db }));
+vi.mock("../../src/api/registered-card.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/api/registered-card.js")>(), cardContext: mocks.card,
+}));
+vi.mock("../../src/api/card-outbound.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/api/card-outbound.js")>(),
+  cardOutbound: async () => (url: unknown) => url,
+}));
 
 it("reads saved campaigns on the shared schema before draft metadata has been installed", async () => {
   const requests: URL[] = [];
@@ -46,7 +54,7 @@ it("reads saved campaigns on the shared schema before draft metadata has been in
 });
 
 const endpoint = "/api/admin/campaigns";
-async function getLiveCampaigns(path: string, method = "GET", body?: unknown) {
+async function getLiveCampaigns(path: string, method = "GET", body?: unknown, query = "") {
   const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), { method });
   let status = 0;
   let payload: unknown;
@@ -56,7 +64,7 @@ async function getLiveCampaigns(path: string, method = "GET", body?: unknown) {
     end(value: string) { payload = JSON.parse(value); },
   } as unknown as ServerResponse;
   await handleAdminCampaignsApi(req as unknown as IncomingMessage, response, path,
-    new URL(`http://localhost${path}?view=live&channel=dtc&customer_id=999`));
+    new URL(`http://localhost${path}?view=live&channel=dtc&customer_id=999${query}`));
   return { status, payload };
 }
 
@@ -85,4 +93,58 @@ it("does not read Campaigns before authenticating the session", async () => {
   const calls = mocks.db.mock.calls.length;
   await expect(getLiveCampaigns(endpoint)).resolves.toMatchObject({status:401});
   expect(mocks.db).toHaveBeenCalledTimes(calls);
+});
+
+it("reads a Banner product page only from the selected brand and channel", async () => {
+  const id = "22345678-1234-4234-8234-123456789000";
+  const requests: URL[] = [];
+  let product: { title: string; url: string } | null = { title: "QA granola", url: "https://example.test/qa-granola" };
+  mocks.identify.mockResolvedValue(824);
+  mocks.db.mockReturnValue(createClient("https://testing.supabase.co", "test", {
+    global: { fetch: async (input) => {
+      const url = new URL(String(input));
+      requests.push(url);
+      return Response.json(product ? [product] : []);
+    } },
+  }));
+  const get = () => {
+    const path = endpoint + "/banner-page";
+    return getLiveCampaigns(path, "GET", undefined, "&productId=" + id);
+  };
+  await expect(get()).resolves.toEqual({ status: 200, payload: { page: product } });
+  expect(requests[0].pathname).toBe("/rest/v1/hommio_product");
+  expect(requests[0].searchParams.get("select")).toBe("title,url");
+  expect(requests[0].searchParams.get("customer_id")).toBe("eq.824");
+  expect(requests[0].searchParams.get("channel")).toBe("eq.dtc");
+  expect(requests[0].searchParams.get("id")).toBe("eq." + id);
+  expect(requests[0].searchParams.get("or")).toContain("status.not.in.(draft,archived)");
+  product = null;
+  await expect(get()).resolves.toEqual({ status: 200, payload: { page: null } });
+});
+
+it("serves the first five ordered Banner placements in Card Home and SN preview", async () => {
+  const sn = "QA-PLACEMENTS";
+  const banners = Array.from({ length: 6 }, (_, index) => ({
+    title: "Banner " + (index + 1),
+    imageUrl: "https://example.test/banner.png",
+    url: "https://example.test/activity",
+  }));
+  const ids = banners.map((_, index) => "campaign-" + index);
+  const model = { brand: "Fixture", channel: "dtc", banners, campaignIds: ids, products: [] };
+  const expected = banners.slice(0, 5).map(banner => ({ title: banner.title }));
+  const rpc = vi.fn().mockResolvedValue({ data: model, error: null });
+  mocks.db.mockReturnValue({ rpc });
+  mocks.identify.mockResolvedValue(824);
+  mocks.card.mockResolvedValue({ sn, customer_id: 824, channel: "dtc" });
+  const response = { setHeader: vi.fn(), writeHead: vi.fn(), end: vi.fn() };
+  await handleConsumerCards({ method: "GET", headers: {} } as IncomingMessage,
+    response as unknown as ServerResponse, new URL("https://example.test/api/consumer/cards/" + sn));
+  expect(response.writeHead.mock.calls[0]?.[0]).toBe(200);
+  expect(JSON.parse(response.end.mock.calls[0]?.[0]).banners).toMatchObject(expected);
+  const preview = await getLiveCampaigns(endpoint + "/preview", "POST", { sn });
+  expect(preview).toMatchObject({
+    status: 200, payload: { banners: expected.map((banner, index) => ({ ...banner, campaignId: ids[index] })) },
+  });
+  expect(rpc).toHaveBeenCalledWith("hommio_storefront_home", { p_sn: sn });
+  expect(rpc).toHaveBeenCalledWith("hommio_home", { p_sn: sn });
 });

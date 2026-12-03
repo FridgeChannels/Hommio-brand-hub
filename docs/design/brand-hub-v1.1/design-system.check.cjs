@@ -1,0 +1,971 @@
+const assert = require('node:assert/strict');
+const { test, before, after } = require('node:test');
+const { chromium } = require('playwright');
+const { join } = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const origin = process.env.HUB_LIVE_ORIGIN || 'http://127.0.0.1:4180';
+const widths = [1440, 1280, 1024, 768, 390, 360];
+const root = '/brand';
+const paths = [
+  '/analytics', '/orders', '/magnets/batches', '/magnets/campaigns', '/magnets/publications',
+  '/resources/products', '/resources/quikr', '/resources/surveys', '/resources/community/discovery',
+  '/resources/community/library', '/resources/community/preview', '/resources/points',
+  '/resources/rewards', '/resources/segments', '/resources/membership', '/resources/recipes',
+  '/settings/identity', '/settings/integrations', '/settings/account', '/setup-status',
+];
+let browser;
+before(async () => { browser = await chromium.launch(); });
+after(async () => { await browser?.close(); });
+
+test('V1.1 pages and login use the shared foundations at all six viewport widths', async () => {
+  const context = await browser.newContext();
+  try {
+    // This layout check exercises the formal shell without sending business reads upstream.
+    await context.route('**/api/**', route => route.fulfill({ status: 401, json: { error: 'Sign in' } }));
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const channel of ['dtc', 'amazon']) {
+        for (const path of paths) {
+          await page.goto(origin + root + path + '?channel=' + channel, { waitUntil: 'domcontentloaded' });
+          const style = await page.evaluate(() => {
+            const css = getComputedStyle(document.documentElement);
+            return {
+              token: css.getPropertyValue('--primary').trim(),
+              body: getComputedStyle(document.body).fontFamily,
+              heading: getComputedStyle(document.querySelector('main h1, main h2')).fontFamily,
+              width: document.documentElement.scrollWidth,
+            };
+          });
+          assert.equal(style.token, '#9c432d', path);
+          assert.match(style.body, /Geist/);
+          assert.match(style.heading, /Instrument Serif/, path);
+          assert.ok(style.width <= width + 1, `${channel} ${path} scrolls at ${width}px: ${style.width}`);
+        }
+      }
+      await page.goto(origin + '/login', { waitUntil: 'domcontentloaded' });
+      const signIn = page.getByRole('button', { name: 'Sign in', exact: true });
+      await signIn.waitFor();
+      assert.ok((await signIn.boundingBox()).height >= 44);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('mobile navigation keeps keyboard focus inside, returns it, and focuses the destination', async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 900 } });
+  try {
+    await page.goto(origin + root + '/analytics?channel=dtc', { waitUntil: 'domcontentloaded' });
+    const menu = page.getByRole('button', { name: 'Open navigation', exact: true });
+    const close = page.getByRole('button', { name: 'Close navigation', exact: true });
+    assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+    await menu.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('.mobile-open').getAttribute('aria-expanded'), 'true');
+    assert.equal(await page.evaluate(() => document.activeElement.className), 'icon-btn mobile-close');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Hommio Brand Hub Analytics');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Setup Status');
+    await page.keyboard.press('Escape');
+    await close.waitFor({ state: 'hidden' });
+    assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Open navigation');
+    await page.keyboard.press('Enter');
+    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Account', exact: true }).click();
+    assert.match(page.url(), /settings\/account/);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'content');
+  } finally {
+    await page.close();
+  }
+});
+
+test('shared controls expose focus, contextual choice, disabled state and reduced motion', async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 900 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(3000);
+  await page.route('**/api/admin/community?*', route => route.fulfill({ json: {
+    channel: 'dtc', enabled: true, sync: true, mode: 'default', sources: [], tags: [], availableTags: [], posts: [],
+  } }));
+  try {
+    await page.goto(origin + root + '/resources/community/discovery?channel=dtc', { waitUntil: 'domcontentloaded' });
+    const platform = page.locator('.community-platforms button').first();
+    await platform.focus();
+    let state = await platform.evaluate(button => {
+      const css = getComputedStyle(button);
+      return [css.transitionDuration, css.outlineWidth, button.getBoundingClientRect().height];
+    });
+    assert.equal(state[0], '0s');
+    assert.equal(state[1], '2px');
+    assert.ok(state[2] >= 44);
+    const before = await platform.getAttribute('aria-pressed');
+    await page.keyboard.press('Space');
+    assert.notEqual(await platform.getAttribute('aria-pressed'), before);
+    const palette = await platform.evaluate(button => {
+      const root = getComputedStyle(document.documentElement);
+      const local = getComputedStyle(button);
+      const names = ['primary', 'primary-hover', 'primary-active', 'selected-background', 'interactive-focus'];
+      const read = style => names.map(key => style.getPropertyValue('--' + key).trim());
+      return { root: read(root), local: read(local), sample: ['sample-text', 'sample-background', 'sample-border']
+        .map(key => root.getPropertyValue('--' + key).trim()) };
+    });
+    assert.deepEqual(palette.local, palette.root);
+    assert.deepEqual(palette.sample, [palette.root[1], palette.root[3], palette.root[0]]);
+    const start = page.getByRole('button', { name: 'Start Discovery', exact: true });
+    assert.ok(await start.isDisabled());
+    state = await start.evaluate(button => [getComputedStyle(button).opacity, getComputedStyle(button).cursor]);
+    assert.deepEqual(state, ['1', 'not-allowed']);
+    const pairs = [
+      ['text-primary', 'background', 4.5], ['text-primary', 'surface', 4.5],
+      ['text-secondary', 'surface-secondary', 4.5], ['text-tertiary', 'surface', 4.5],
+      ['text-tertiary', 'background', 4.5], ['text-disabled', 'interactive-disabled', 4.5],
+      ['on-primary', 'primary', 4.5], ['on-primary', 'primary-hover', 4.5],
+      ['on-primary', 'primary-active', 4.5], ['primary-hover', 'selected-background', 4.5],
+      ['border', 'surface', 3], ['border', 'surface-secondary', 3],
+      ['interactive-focus', 'surface', 3], ['interactive-focus', 'background', 3],
+      ['selected-border', 'selected-background', 3],
+      ['success', 'success-background', 4.5], ['warning', 'warning-background', 4.5],
+      ['error', 'error-background', 4.5], ['info', 'info-background', 4.5],
+      ['sample-text', 'sample-background', 4.5], ['on-dark', 'inverse-surface', 4.5],
+    ];
+    for (const surface of [page.locator('html'), page.locator('.community-workspace')]) {
+      const rendered = await surface.evaluate((element, pairs) => {
+        const swatch = document.createElement('span');
+        swatch.hidden = true;
+        element.append(swatch);
+        const colors = pairs.map(([ink, background]) => {
+          swatch.style.color = 'var(--' + ink + ')';
+          swatch.style.backgroundColor = 'var(--' + background + ')';
+          const css = getComputedStyle(swatch);
+          return [css.color, css.backgroundColor];
+        });
+        swatch.remove();
+        return colors;
+      }, pairs);
+      for (const [index, [ink, background, minimum]] of pairs.entries()) {
+        const ratio = contrast(...rendered[index]);
+        assert.ok(ratio >= minimum, `${ink}/${background}: ${ratio.toFixed(2)} < ${minimum}`);
+      }
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test('Brand identity uses CTA colors for samples while preserving a saved palette', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page.setDefaultTimeout(2500);
+  try {
+    await page.route(/^http:\/\/[^/]+:5173\//, route => route.fulfill({ body: '' }));
+    const url = pathToFileURL(join(__dirname, 'index.html')).href + '#/brand/settings/identity';
+    const primary = page.getByRole('textbox', { name: 'Primary color', exact: true });
+    const secondary = page.getByRole('textbox', { name: 'Secondary color', exact: true });
+    const frame = page.locator('iframe[data-consumer-home]');
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    const defaults = await page.evaluate(() => {
+      const style = getComputedStyle(document.documentElement);
+      return ['--primary', '--selected-background'].map(key => style.getPropertyValue(key).trim().toUpperCase());
+    });
+    assert.deepEqual([await primary.inputValue(), await secondary.inputValue()], defaults);
+    assert.equal(await frame.getAttribute('data-accent'), defaults[0]);
+    assert.equal(await frame.getAttribute('data-coupon-tint'), defaults[1]);
+    const paint = () => primary.evaluate(input => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const rect = input.getBoundingClientRect();
+      resolve(input.value && rect.top >= 0 && rect.bottom <= innerHeight ? performance.now() : Infinity);
+    }))));
+    const direct = await paint();
+    const nav = page.getByRole('navigation', { name: 'Main navigation' });
+    await nav.getByRole('link', { name: 'Analytics', exact: true }).click();
+    await page.evaluate(() => document.addEventListener('click', event => { window.identityStart = event.timeStamp; }, { capture: true, once: true }));
+    await nav.getByRole('link', { name: 'Brand identity', exact: true }).click();
+    const switched = await paint() - await page.evaluate(() => window.identityStart);
+    assert.ok(direct < 1000 && switched >= 0 && switched < 1000);
+    console.log(`1280px sample Primary color: ${Math.round(direct)}/${Math.round(switched)}ms direct/sidebar`);
+    await page.evaluate(() => Hub.set('identity', { primaryColor: '#8524A7', secondaryColor: '#F0EAF8', mockFields: ['secondaryColor'] }));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    assert.equal(await primary.inputValue(), '#8524A7');
+    assert.equal(await secondary.inputValue(), defaults[1]);
+    assert.equal(await frame.getAttribute('data-accent'), '#8524A7');
+  } finally {
+    await page.close();
+  }
+});
+
+function contrast(foreground, background) {
+  const brightness = color => {
+    const channels = color.match(/[\d.]+/g).slice(0, 3).map(value => Number(value) / 255);
+    const linear = channels.map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+    return linear[0] * .2126 + linear[1] * .7152 + linear[2] * .0722;
+  };
+  const levels = [brightness(foreground), brightness(background)].sort((a, b) => b - a);
+  return (levels[0] + .05) / (levels[1] + .05);
+}
+
+test('sign-in retains the same button size while busy and reports errors beside the form', async () => {
+  const page = await browser.newPage({ viewport: { width: 360, height: 900 } });
+  page.setDefaultTimeout(3000);
+  let respond;
+  let attempt = 0;
+  const pending = new Promise(resolve => { respond = resolve; });
+  try {
+    await page.route('**/api/auth/login', async route => {
+      attempt++;
+      if (attempt === 1) {
+        await pending;
+        return route.fulfill({ status: 401, json: { error: 'Please check the entered details.' } });
+      }
+      return route.fulfill({ json: { success: true } });
+    });
+    await page.goto(origin + '/login?next=%2Fbrand%2Fsettings%2Faccount%3Fchannel%3Damazon');
+    const email = page.getByRole('textbox', { name: 'Email' });
+    const password = page.getByLabel('Password', { exact: true });
+    const submit = page.getByRole('button', { name: 'Sign in', exact: true });
+    const palette = await submit.evaluate(button => {
+      const css = getComputedStyle(button);
+      const field = getComputedStyle(document.querySelector('[type=email]'));
+      return [[css.color, css.backgroundColor], [field.borderTopColor, field.backgroundColor]];
+    });
+    assert.ok(contrast(...palette[0]) >= 4.5);
+    assert.ok(contrast(...palette[1]) >= 3);
+    await email.fill('operator@example.test');
+    await email.press('Tab');
+    assert.equal(await password.evaluate(field => field.matches(':focus-visible')), true);
+    await password.fill('sample-password');
+    const before = await submit.boundingBox();
+    await submit.click();
+    const busy = page.getByRole('button', { name: 'Working…', exact: true });
+    await busy.waitFor();
+    assert.equal(await busy.getAttribute('aria-busy'), 'true');
+    assert.ok(await busy.isDisabled());
+    const during = await busy.boundingBox();
+    assert.deepEqual([during.width, during.height], [before.width, before.height]);
+    respond();
+    const error = page.getByRole('alert');
+    await error.waitFor();
+    assert.match(await error.innerText(), /Please check the entered details/);
+    assert.equal(await email.inputValue(), 'operator@example.test');
+    assert.equal(await password.inputValue(), 'sample-password');
+    assert.ok(contrast(...await error.evaluate(el => {
+      const css = getComputedStyle(el);
+      return [css.color, css.backgroundColor];
+    })) >= 4.5);
+    await submit.click();
+    await page.waitForURL('**/brand/settings/account?channel=amazon');
+    assert.equal(attempt, 2);
+  } finally {
+    respond();
+    await page.close();
+  }
+});
+
+test('populated preview pages show their business fields without page overflow or delay', async () => {
+  const { pathToFileURL } = require('node:url');
+  const { join } = require('node:path');
+  const file = pathToFileURL(join(__dirname, 'index.html')).href + '#';
+  const fixtures = [
+    ['/orders', 'Order list', '2,400'],
+    ['/magnets/batches', 'Batches', 'BATCH-1048-01'],
+    ['/magnets/campaigns', 'Campaigns', 'Morning ritual'],
+    ['/resources/products', 'Products', 'Daybreak blend'],
+    ['/resources/quikr', 'Quikr', /fieldwork\.example\/products\/daybreak-blend/],
+    ['/resources/rewards', 'Coupons', 'Morning ritual · 10% off'],
+    ['/resources/segments', null, 'New subscribers'],
+    ['/resources/points', 'Points', { input: 'Points for Tap a card' }],
+    ['/settings/identity', 'Brand identity', { selector: '#in-name' }],
+    ['/setup-status', 'Setup Status', 'Sample data'],
+  ];
+  for (const width of [1440, 1280, 1024, 768, 390, 360]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    page.setDefaultTimeout(3000);
+    try {
+      for (const [path, menu, label] of fixtures) {
+        const start = file + root;
+        const main = page.locator('main');
+        const field = label.input ? main.getByLabel(label.input, { exact: true }).first() : label.selector ? main.locator(label.selector) :
+          main.getByText(label, { exact: typeof label === 'string' }).first();
+        const paint = () => field.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+          const bounds = el.getBoundingClientRect();
+          resolve(bounds.top < innerHeight && bounds.bottom > 0 && bounds.left < innerWidth && bounds.right > 0 &&
+            (!(el instanceof HTMLInputElement) || el.value !== '') ? performance.now() : Infinity);
+        }))));
+        await page.goto('about:blank');
+        await page.goto(start + path, { waitUntil: 'domcontentloaded' });
+        await field.waitFor();
+        const direct = await paint();
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${path} at ${width}px`);
+        const clickInto = async link => {
+          await link.evaluate(el => el.addEventListener('click', () => {
+            performance.mark('design-destination');
+          }, { once: true }));
+          await link.click();
+          await field.waitFor();
+          return await paint() - await page.evaluate(() => performance.getEntriesByName('design-destination').at(-1).startTime);
+        };
+        let switched;
+        if (menu) {
+          await page.goto(start + '/analytics');
+          if (width <= 760) await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+          const scope = path === '/setup-status' ? page.locator('#sidebar') : page.getByRole('navigation', { name: 'Main navigation' });
+          switched = await clickInto(scope.getByRole('link', { name: menu, exact: true }));
+        }
+        console.log(`${width}px preview ${path} ${Math.round(direct)}/${switched === undefined ? '—' : Math.round(switched)} ms`);
+        assert.ok(direct < 1000 && (switched === undefined || switched < 1000), `${path} at ${width}px: ${direct}/${switched} ms`);
+      }
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test('zoomed workspace keeps the skip link, scrolling table and action labels accessible', async () => {
+  const { pathToFileURL } = require('node:url');
+  const { join } = require('node:path');
+  const page = await browser.newPage({ viewport: { width: 390, height: 900 }, reducedMotion: 'reduce' });
+  try {
+    const file = pathToFileURL(join(__dirname, 'index.html')).href;
+    await page.goto(file + '#/brand/orders', { waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    const skip = page.getByRole('link', { name: 'Skip to content', exact: true });
+    await page.keyboard.press('Tab');
+    assert.equal(await skip.evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'content');
+    assert.match(await page.locator('main').ariaSnapshot(), /table:|columnheader "Quantity"/);
+    const table = page.getByRole('region', { name: 'Fulfillment records', exact: true });
+    await table.focus();
+    assert.ok(await table.evaluate(el => el.scrollWidth > el.clientWidth));
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.activeElement.scrollLeft > 0);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  } finally {
+    await page.close();
+  }
+});
+
+test('formal recipe and segment views use current records, retain their routes and fit narrow windows', async () => {
+  const recipe = { id: 'recipe-1', title: 'Oat and berry bowl', enabled: true, ingredients: [
+    { name: 'Oats', aliases: ['rolled oats'], amount: '1 cup', product: { id: 'product-1', title: 'Oat bars' } },
+  ] };
+  for (const width of [1280, 390]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    page.setDefaultTimeout(3500);
+    try {
+      await page.route('**/api/**', async route => {
+        const url = new URL(route.request().url());
+        const channel = url.searchParams.get('channel');
+        switch (url.pathname) {
+          case '/api/admin/recipes':
+            return route.fulfill({ json: { recipes: [{ ...recipe, title: channel === 'amazon' ? 'Amazon oat cup' : recipe.title }],
+              products: [{ id: 'product-1', title: 'Oat bars' }] } });
+          case '/api/segment-coupon-config':
+            return route.fulfill({ json: { segmentMode: 'all_only',
+              items: [{ segmentId: 'fc:all', segmentActive: true, config: { isDefault: true, campaignIds: [] } }], campaigns: [] } });
+          case '/api/admin/coupons':
+            return route.fulfill({ json: { channel, coupons: [] } });
+          default:
+            return route.fulfill({ status: 401, json: { error: 'Sign in' } });
+        }
+      });
+      const main = page.locator('main');
+      const goto = suffix => page.goto(origin + root + suffix, { waitUntil: 'domcontentloaded' });
+      const visible = field => field.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+        const bounds = el.getBoundingClientRect();
+        resolve(bounds.top < innerHeight && bounds.bottom > 0 ? performance.now() : Infinity);
+      }))));
+      const clickField = async (link, field) => {
+        await page.evaluate(() => document.addEventListener('click', () => performance.mark('formal-design-click'), { capture: true, once: true }));
+        await link.click();
+        return await visible(field) - await page.evaluate(() => performance.getEntriesByName('formal-design-click').at(-1).startTime);
+      };
+      await goto('/resources/segments?channel=dtc');
+      const segment = main.getByText('All shoppers', { exact: true });
+      const segmentDirect = await visible(segment);
+      await goto('/settings/integrations/klaviyo?channel=dtc');
+      const segmentClick = await clickField(main.getByRole('link', { name: 'Configure segment coupons', exact: true }), segment);
+      for (const channel of ['dtc', 'amazon']) {
+        await goto('/resources/recipes?channel=' + channel);
+        const name = channel === 'amazon' ? 'Amazon oat cup' : recipe.title;
+        const title = main.getByText(name, { exact: true });
+        const cookingDirect = await visible(title);
+        await main.getByRole('searchbox', { name: 'Search recipes' }).fill('absent');
+        await main.getByRole('status').getByText('No recipes match these filters.').waitFor();
+        await main.getByRole('searchbox', { name: 'Search recipes' }).fill('Oats');
+        const edit = main.getByRole('button', { name: 'Edit ' + name });
+        await edit.focus();
+        await page.keyboard.press('Enter');
+        const dialog = page.getByRole('dialog', { name: 'Edit recipe' });
+        assert.equal(await dialog.getByLabel('Recipe title').inputValue(), name);
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'hidden' });
+        assert.equal(await edit.evaluate(button => button === document.activeElement), true);
+        await goto('/analytics?channel=' + channel);
+        if (width === 390) await page.getByRole('button', { name: 'Open navigation' }).click();
+        const cookingClick = await clickField(page.getByRole('navigation', { name: 'Main navigation' })
+          .getByRole('link', { name: 'Shopping list', exact: true }), title);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+        assert.ok(cookingDirect < 1000 && cookingClick < 1000);
+        console.log(`${width}px fixture ${channel} recipe ${Math.round(cookingDirect)}/${Math.round(cookingClick)} ms`);
+      }
+      assert.ok(segmentDirect < 1000 && segmentClick < 1000);
+      console.log(`${width}px fixture DTC segment ${Math.round(segmentDirect)}/${Math.round(segmentClick)} ms`);
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test('Amazon tracking stays in the first viewport in a 390px browser window', async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const destination = 'https://www.amazon.com/dp/B0AAAA0001?maas=maas_tracking_qa&tag=maas';
+  try {
+    await page.route('**/api/admin/integration-status?*', route => route.fulfill({ json: {
+      channel: 'amazon', providers: { amazon: { status: 'unknown', configured: true } },
+    } }));
+    await page.route('**/api/admin/tracking?*', route => route.fulfill({ json: {
+      channel: 'amazon', value: destination, editable: false,
+    } }));
+    await page.goto(origin + '/brand/settings/tracking?channel=amazon', { waitUntil: 'domcontentloaded' });
+    const value = page.locator('[data-tracking-value]').getByText(destination, { exact: true });
+    await value.waitFor();
+    const evidence = await value.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const bounds = el.getBoundingClientRect();
+      resolve({ paintedAt: performance.now(), top: bounds.top, bottom: bounds.bottom, viewport: innerHeight });
+    }))));
+    assert.ok(evidence.top >= 0 && evidence.bottom <= evidence.viewport);
+    assert.ok(evidence.paintedAt < 1000);
+  } finally {
+    await page.close();
+  }
+});
+
+test('Brand Hub uses a white page background on direct entry and sidebar navigation', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await page.route('**/api/**', route => route.fulfill({ status: 401, json: { error: 'Sign in' } }));
+    const white = 'rgb(255, 255, 255)';
+    const background = selector => page.locator(selector).evaluate(el => getComputedStyle(el).backgroundColor);
+    const verifyWorkspace = async () => {
+      for (const selector of ['body', '#sidebar', '#topbar']) {
+        assert.equal(await background(selector), white, selector);
+      }
+      const mainBackground = await background('#content');
+      assert.ok([white, 'rgba(0, 0, 0, 0)'].includes(mainBackground), '#content');
+    };
+    await page.goto(origin + root + '/resources/recipes');
+    await verifyWorkspace();
+    const menu = page.getByRole('navigation', { name: 'Main navigation' });
+    for (const [label, path] of [['Analytics', '/analytics'], ['Community', '/resources/community']]) {
+      await menu.getByRole('link', { name: label, exact: true }).click();
+      await page.waitForURL(origin + root + path);
+      await verifyWorkspace();
+    }
+    await page.goto(origin + '/login');
+    assert.equal(await background('body'), white);
+  } finally {
+    await page.close();
+  }
+});
+
+test('formal DTC Coupons removes the segment header action while retaining import and inventory', async () => {
+  const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
+  try {
+    await page.route('**/api/**', route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === '/api/admin/coupons') {
+        return route.fulfill({ json: { source: 'shopify', canWrite: false, coupons: [
+          { id: 'coupon-1', title: 'QA pantry fixture', source: 'shopify', externalId: '', asins: [], unlocks: [] },
+        ] } });
+      }
+      if (pathname === '/api/segment-coupon-config') {
+        return route.fulfill({ json: { segmentMode: 'all_only', campaigns: [],
+          items: [{ segmentId: 'fc:all', segmentActive: true, config: { isDefault: true, campaignIds: [] } }] } });
+      }
+      return route.fulfill({ status: 401, json: { error: 'Sign in' } });
+    });
+    const main = page.getByRole('main');
+    const field = main.getByText('QA pantry fixture', { exact: true });
+    const verifyHeader = async () => {
+      const header = main.locator('.page-head');
+      await header.getByRole('button', { name: 'Import coupons', exact: true }).waitFor();
+      assert.equal(await header.getByRole('link', { name: 'Segment coupons', exact: true }).count(), 0);
+    };
+    const paintedAt = () => field.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const bounds = el.getBoundingClientRect();
+      resolve(bounds.top < innerHeight && bounds.bottom > 0 ? performance.now() : Infinity);
+    }))));
+    await page.goto(origin + root + '/resources/rewards?channel=dtc');
+    await verifyHeader();
+    const direct = await paintedAt();
+    await main.getByRole('button', { name: 'Import coupons', exact: true }).click();
+    await main.getByRole('link', { name: 'Shopify', exact: true }).waitFor();
+    await main.getByRole('button', { name: 'Import coupons', exact: true }).click();
+    await main.getByRole('button', { name: 'Open QA pantry fixture', exact: true }).click();
+    const detail = page.getByRole('dialog', { name: 'QA pantry fixture' });
+    await detail.waitFor();
+    await page.keyboard.press('Escape');
+    await detail.waitFor({ state: 'hidden' });
+
+    await page.goto(origin + root + '/settings/integrations/klaviyo?channel=dtc');
+    await main.getByRole('link', { name: 'Configure segment coupons', exact: true }).click();
+    await main.getByText('All shoppers', { exact: true }).waitFor();
+    await page.evaluate(() => document.addEventListener('click', () => performance.mark('coupons-sidebar'), { capture: true, once: true }));
+    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Coupons', exact: true }).click();
+    await verifyHeader();
+    const switched = await paintedAt() - await page.evaluate(() => performance.getEntriesByName('coupons-sidebar')[0].startTime);
+    assert.ok(direct < 1000 && switched < 1000, `Coupon title direct/sidebar: ${direct}/${switched} ms`);
+    console.log(`809px formal DTC coupon title: ${Math.round(direct)}/${Math.round(switched)} ms (direct/sidebar)`);
+  } finally {
+    await page.close();
+  }
+});
+
+test('formal Campaign Review keeps the in-page SN preview as its only preview action', async () => {
+  const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
+  const path = '/brand/magnets/campaigns';
+  const name = 'Saved review campaign';
+  const id = '0db96ae6-b6cc-446d-aea7-a976da6211ed';
+  const sn = 'REVIEW-QA-SN';
+  const previewRequests = [];
+  try {
+    await page.route('**/api/**', route => {
+      const request = route.request();
+      switch (new URL(request.url()).pathname) {
+        case '/api/admin/campaigns':
+          return route.fulfill({ json: { campaigns: [{
+            id, name, status: 'ended', startsAt: '2026-12-02T03:30:00Z', endsAt: '2026-12-02T04:16:00Z',
+            audienceMode: 'all', priority: 7, audience: [], blocks: [],
+          }] } });
+        case '/api/admin/campaigns/counts':
+          return route.fulfill({ json: { counts: { [id]: 5 } } });
+        case '/api/admin/campaigns/preview':
+          previewRequests.push([request.method(), request.postDataJSON()]);
+          return route.fulfill({ json: { sn, channel: 'dtc', products: [{ title: 'Saved card product' }] } });
+        default:
+          return route.fulfill({ status: 401, json: { error: 'Sign in' } });
+      }
+    });
+    const review = page.locator('.mx-review-layout');
+    const field = review.getByText(name, { exact: true });
+    const paintedAt = () => field.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const bounds = el.getBoundingClientRect();
+      resolve(bounds.top < innerHeight && bounds.bottom > 0 ? performance.now() : Infinity);
+    }))));
+    await page.goto(origin + path + '/' + id + '?channel=dtc');
+    await field.waitFor();
+    const direct = await paintedAt();
+    assert.equal(await review.getByRole('button', { name: 'Open consumer preview', exact: true }).count(), 0);
+
+    await page.goto(origin + path + '?channel=dtc');
+    const entry = page.getByRole('main').getByRole('link', { name, exact: true });
+    await entry.waitFor();
+    await page.evaluate(() => document.addEventListener('click', () => performance.mark('campaign-review-click'), { capture: true, once: true }));
+    await entry.click();
+    const switched = await paintedAt() - await page.evaluate(() => performance.getEntriesByName('campaign-review-click')[0].startTime);
+    assert.equal(await review.getByRole('button', { name: 'Open consumer preview', exact: true }).count(), 0);
+    await review.getByRole('textbox', { name: 'Registered card SN' }).fill(sn);
+    await review.getByRole('button', { name: 'Preview by SN', exact: true }).click();
+    await review.getByText('Saved card product', { exact: true }).waitFor();
+    assert.deepEqual(previewRequests, [['POST', { sn }]]);
+    assert.equal(new URL(page.url()).pathname, path + '/' + id);
+    assert.ok(direct < 1000 && switched < 1000, `Campaign name direct/list: ${direct}/${switched} ms`);
+    console.log(`809px formal DTC Campaign Review: ${Math.round(direct)}/${Math.round(switched)} ms (direct/list)`);
+  } finally {
+    await page.close();
+  }
+});
+
+test('Campaigns shows Active rows first without changing group order or the status filter', async () => {
+  const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
+  const path = '/brand/magnets/campaigns';
+  const records = [
+    { id: 'review-ended', name: 'Campaign expired', status: 'active', endsAt: '2001-01-01T00:00:00Z' },
+    { id: 'review-active-a', name: 'Campaign active A', status: 'active' },
+    { id: 'review-draft', name: 'Campaign draft', status: 'draft' },
+    { id: 'review-active-b', name: 'Campaign active B', status: 'active' },
+    { id: 'review-paused', name: 'Campaign paused', status: 'paused' },
+  ].map(row => ({
+    startsAt: '2000-01-01T00:00:00Z', endsAt: '2099-01-01T00:00:00Z',
+    priority: 4, audienceMode: 'all', audience: [], blocks: [], ...row,
+  }));
+  const expected = ['Campaign active A', 'Campaign active B', 'Campaign expired', 'Campaign draft', 'Campaign paused'];
+  try {
+    await page.route('**/api/**', route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/api/admin/campaigns') {
+        assert.equal(url.searchParams.get('channel'), 'dtc');
+        return route.fulfill({ json: { campaigns: records } });
+      }
+      if (url.pathname === '/api/admin/campaigns/counts') return route.fulfill({ json: { counts: {} } });
+      return route.fulfill({ status: 401, json: { error: 'Sign in' } });
+    });
+    const main = page.getByRole('main');
+    const firstActive = main.getByRole('link', { name: expected[0], exact: true });
+    const status = main.getByRole('combobox', { name: 'Filter by status' });
+    const names = () => main.locator('tbody td:first-child a').allTextContents();
+    const paintedAt = () => firstActive.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const bounds = el.getBoundingClientRect();
+      resolve(bounds.top < innerHeight && bounds.bottom > 0 ? performance.now() : Infinity);
+    }))));
+    await page.goto(origin + path + '?channel=dtc');
+    await firstActive.waitFor();
+    const direct = await paintedAt();
+    assert.equal(await status.inputValue(), '');
+    assert.deepEqual(await names(), expected);
+
+    await status.selectOption('Paused');
+    assert.deepEqual(await names(), ['Campaign paused']);
+    await main.getByRole('button', { name: 'Clear filters', exact: true }).click();
+    assert.deepEqual(await names(), expected);
+
+    await page.goto(origin + '/brand/analytics?channel=dtc');
+    await page.evaluate(() => document.addEventListener('click', () => performance.mark('campaign-sidebar'), { capture: true, once: true }));
+    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Campaigns', exact: true }).click();
+    const switched = await paintedAt() - await page.evaluate(() => performance.getEntriesByName('campaign-sidebar')[0].startTime);
+    assert.deepEqual(await names(), expected);
+    assert.ok(direct < 1000 && switched < 1000, `First active campaign direct/sidebar: ${direct}/${switched} ms`);
+    console.log(`809px formal DTC first Active campaign: ${Math.round(direct)}/${Math.round(switched)} ms (direct/sidebar)`);
+  } finally {
+    await page.close();
+  }
+});
+
+test('Campaign entity Actions groups the commands and preserves End confirmation', async () => {
+  const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
+  page.setDefaultTimeout(3500);
+  const path = '/brand/magnets/campaigns';
+  const name = 'QA cream-box campaign';
+  const id = '29d3bbaa-6b6f-4b07-b534-bfa3ca15822a';
+  let statusWrites = 0;
+  try {
+    await page.route('**/api/**', route => {
+      const request = route.request();
+      const { pathname } = new URL(request.url());
+      if (request.method() !== 'GET') statusWrites++;
+      if (pathname === '/api/admin/campaigns') return route.fulfill({ json: { campaigns: [{
+        id, name, status: 'active', startsAt: '2026-01-01T00:00:00Z', endsAt: '2099-01-01T00:00:00Z',
+        audienceMode: 'all', priority: 4, audience: [], blocks: [],
+      }] } });
+      if (pathname === '/api/admin/campaigns/counts') return route.fulfill({ json: { counts: { [id]: 7 } } });
+      if (pathname === '/api/admin/campaigns/editor') return route.fulfill({ json: { batches: [], dimensions: [] } });
+      return route.fulfill({ status: 401, json: { error: 'Sign in' } });
+    });
+    const main = page.getByRole('main');
+    const trigger = main.getByRole('button', { name: 'Actions for ' + name, exact: true });
+    const panel = page.getByRole('group', { name: 'Actions for ' + name, exact: true });
+    const state = button => button.evaluate(el => document.activeElement === el);
+    await page.goto(origin + path + '/' + id + '?channel=dtc');
+    await main.locator('.mx-review-layout').getByText(name, { exact: true }).waitFor();
+    assert.equal(await main.locator('.heading-actions').getByRole('button').count(), 1);
+    await trigger.press('Enter');
+    await panel.waitFor();
+    assert.deepEqual(await panel.getByRole('button').allTextContents(), ['Pause', 'End', 'Edit campaign']);
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+    assert.ok(await state(panel.getByRole('button', { name: 'Pause' })));
+    await page.keyboard.press('ArrowDown');
+    assert.ok(await state(panel.getByRole('button', { name: 'End', exact: true })));
+    await page.keyboard.press('Enter');
+    const confirm = page.getByRole('dialog', { name: 'End campaign?', exact: true });
+    await confirm.waitFor();
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await confirm.waitFor({ state: 'hidden' });
+    assert.ok(await state(trigger));
+    assert.equal(statusWrites, 0);
+
+    await trigger.click();
+    await panel.waitFor();
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'hidden' });
+    assert.ok(await state(trigger));
+    await trigger.click();
+    await main.getByRole('heading', { name, exact: true }).click();
+    await panel.waitFor({ state: 'hidden' });
+    await trigger.click();
+    await panel.getByRole('button', { name: 'Edit campaign', exact: true }).click();
+    await main.getByRole('textbox', { name: 'Campaign name', exact: true }).waitFor();
+    assert.equal(statusWrites, 0);
+  } finally {
+    await page.close();
+  }
+});
+
+test('Recipe row Actions stays inside the viewport beyond the table scroll boundary', async () => {
+  const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
+  page.setDefaultTimeout(3500);
+  try {
+    await page.route('**/api/**', route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === '/api/admin/recipes') return route.fulfill({ json: {
+        recipes: [{ id: 'recipe-check', title: 'QA mixed oats', totalTime: 15, servings: 4, enabled: true }],
+      } });
+      return route.fulfill({ status: 401, json: { error: 'Sign in' } });
+    });
+    await page.goto(origin + '/brand/resources/recipes?channel=dtc');
+    const main = page.getByRole('main');
+    const row = main.getByRole('row').filter({ hasText: 'QA mixed oats' });
+    await row.waitFor();
+    assert.equal(await row.getByRole('button', { name: 'Preview QA mixed oats', exact: true }).count(), 0);
+    const trigger = row.getByRole('button', { name: 'Actions for QA mixed oats', exact: true });
+    await trigger.click();
+    const menu = page.getByRole('group', { name: 'Actions for QA mixed oats', exact: true });
+    await menu.waitFor();
+    await menu.getByRole('link', { name: 'Edit QA mixed oats', exact: true }).waitFor();
+    await menu.getByRole('button', { name: 'Preview QA mixed oats', exact: true }).waitFor();
+    await menu.getByRole('button', { name: 'Unpublish QA mixed oats', exact: true }).waitFor();
+    assert.ok(await menu.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      const center = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight && el.contains(center);
+    }));
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+  } finally {
+    await page.close();
+  }
+});
+
+test('Shopify coupon drawer groups code sync and save without moving Cancel', async () => {
+  const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
+  page.setDefaultTimeout(3500);
+  const title = 'QA linked coupon';
+  const coupon = { id: 'linked-coupon', title, source: 'shopify', shopifyLinked: true,
+    externalId: 'gid://shopify/DiscountCodeNode/4488', campaignStatus: 'active', asins: [], unlocks: [], claimLimit: 10 };
+  let saved;
+  let codeReads = 0;
+  try {
+    await page.route('**/api/**', route => {
+      const request = route.request();
+      const { pathname } = new URL(request.url());
+      if (pathname === '/api/admin/coupons/codes') {
+        codeReads++;
+        return route.fulfill({ json: { codes: [], pageInfo: {}, canWrite: true } });
+      }
+      if (pathname === '/api/admin/coupons') {
+        if (request.method() !== 'GET') {
+          saved = request.postDataJSON();
+          coupon.claimLimit = saved.claimLimit;
+        }
+        return route.fulfill({ json: { source: 'shopify', shop: 'fixture.myshopify.com', canWrite: true, coupons: [coupon] } });
+      }
+      return route.fulfill({ status: 401, json: { error: 'Sign in' } });
+    });
+    await page.goto(origin + root + '/resources/rewards?channel=dtc');
+    const openCoupon = page.getByRole('button', { name: 'Open ' + title, exact: true });
+    await openCoupon.click();
+    const drawer = page.getByRole('dialog', { name: title, exact: true });
+    const trigger = drawer.getByRole('button', { name: 'Actions for ' + title });
+    const menu = drawer.getByRole('group', { name: 'Actions for ' + title });
+    assert.ok(await drawer.getByRole('button', { name: 'Cancel', exact: true }).isVisible());
+    assert.equal(await drawer.getByRole('button', { name: 'Sync codes', exact: true }).count(), 0);
+    await trigger.click();
+    assert.deepEqual(await menu.getByRole('button').allTextContents(), ['Sync codes', 'Save changes']);
+    await menu.getByRole('button', { name: 'Sync codes', exact: true }).click();
+    await page.getByText('No Shopify codes on this page.', { exact: true }).waitFor();
+    assert.equal(codeReads, 1);
+    await page.getByRole('button', { name: 'Back to coupon', exact: true }).click();
+    await drawer.getByRole('spinbutton', { name: 'Hommio claim limit' }).fill('12');
+    await trigger.click();
+    await menu.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await page.getByText('Coupon saved.', { exact: true }).waitFor();
+    assert.deepEqual(saved, { action: 'save', id: coupon.id, enabled: true, claimLimit: 12 });
+    await openCoupon.click();
+    assert.equal(await drawer.getByRole('spinbutton', { name: 'Hommio claim limit' }).inputValue(), '12');
+  } finally {
+    await page.close();
+  }
+});
+
+test('Campaign Review shows the saved Banner page in Basic information', async () => {
+  const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
+  page.setDefaultTimeout(3000);
+  const path = root + '/magnets/campaigns';
+  const id = '0db96ae6-b6cc-446d-aea7-a976da6211ed';
+  const productId = 'c9b490ca-5bce-467c-9a90-615e6f91088c';
+  const productCampaign = '29d3bbaa-6b6f-4b07-b534-bfa3ca15822a';
+  const blankCampaign = '22345678-1234-4234-8234-123456789000';
+  const removedCampaign = 'e44c7b66-da4d-488e-9201-6ce4b5acc9ea';
+  const removedProduct = '90564d61-02da-4052-8a71-9a4d6091359b';
+  const productUrl = 'https://example.test/product/qa-granola';
+  const destination = 'https://example.test/campaigns/campaign-banner-with-a-long-path-and-no-spaces?offer=launch';
+  const record = (campaignId, name, banner) => ({
+    id: campaignId, name, status: 'ended', startsAt: '2026-12-02T03:30:00Z', endsAt: '2026-12-02T04:16:00Z',
+    audienceMode: 'all', priority: 97, audience: [], blocks: banner ? [{ block_type: 'hero', payload: banner }] : [],
+  });
+  try {
+    await page.route('**/api/**', route => {
+      const { pathname, searchParams } = new URL(route.request().url());
+      if (pathname === '/api/admin/campaigns') return route.fulfill({ json: { campaigns: [
+        record(id, 'Activity Banner', { destinationType: 'activity', url: destination }),
+        record(productCampaign, 'Product Banner', { destinationType: 'product', productId }),
+        record(removedCampaign, 'Removed Product Banner', { destinationType: 'product', productId: removedProduct }),
+        record(blankCampaign, 'Banner without a page', { destinationType: 'activity', url: 'javascript:void(0)' }),
+      ] } });
+      if (pathname === '/api/admin/campaigns/banner-page') {
+        const page = searchParams.get('productId') === productId && searchParams.get('channel') === 'amazon'
+          ? { title: 'QA granola', url: productUrl } : null;
+        return route.fulfill({ json: { page } });
+      }
+      if (pathname === '/api/admin/campaigns/counts') return route.fulfill({ json: { counts: {} } });
+      return route.fulfill({ status: 401, json: { error: 'Sign in' } });
+    });
+    const basic = page.locator('.mx-review-layout .panel').filter({
+      has: page.getByRole('heading', { name: 'Basic information', exact: true }),
+    });
+    const labels = basic.locator('dt');
+    const bannerPage = basic.locator('dl > div').filter({ has: page.locator('dt').filter({ hasText: /^Banner page$/ }) });
+    const activity = bannerPage.getByRole('link', { name: destination, exact: true });
+    const verifyActivity = async () => {
+      await basic.getByText('Activity Banner', { exact: true }).waitFor();
+      assert.deepEqual(await labels.allTextContents(), ['Campaign name', 'Banner page', 'Start / end']);
+      assert.equal(await activity.getAttribute('href'), destination);
+      const bounds = await activity.boundingBox();
+      assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 809 && bounds.y < 749);
+      return activity.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))));
+    };
+    await page.goto(origin + path + '/' + id + '?channel=dtc');
+    const direct = await verifyActivity();
+    await page.goto(origin + path + '?channel=dtc');
+    await page.evaluate(() => document.addEventListener('click', () => performance.mark('banner-page-list-click'), { capture: true, once: true }));
+    await page.getByRole('link', { name: 'Activity Banner', exact: true }).click();
+    const switched = await verifyActivity() - await page.evaluate(() => performance.getEntriesByName('banner-page-list-click')[0].startTime);
+    assert.ok(direct < 1000 && switched < 1000, `Banner page direct/list: ${direct}/${switched} ms`);
+    console.log(`809px Banner page direct/list: ${Math.round(direct)}/${Math.round(switched)} ms`);
+
+    await page.goto(origin + path + '/' + productCampaign + '?channel=amazon');
+    const product = bannerPage.getByRole('link', { name: 'QA granola', exact: true });
+    assert.equal(await product.getAttribute('href'), productUrl);
+    await page.goto(origin + path + '/' + removedCampaign + '?channel=dtc');
+    await bannerPage.getByText('Product page unavailable', { exact: true }).waitFor();
+    assert.equal(await bannerPage.getByRole('link').count(), 0);
+    await page.goto(origin + path + '/' + blankCampaign + '?channel=dtc');
+    await bannerPage.getByText('Not set', { exact: true }).waitFor();
+    assert.equal(await bannerPage.getByRole('link').count(), 0);
+  } finally {
+    await page.close();
+  }
+});
+
+test('Campaigns hides raw Banner priorities and numbers at most five placements for the selected card', async () => {
+  const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
+  page.setDefaultTimeout(3000);
+  const path = root + '/magnets/campaigns';
+  const active = '29d3bbaa-6b6f-4b07-b534-bfa3ca15822a';
+  const ended = '0db96ae6-b6cc-446d-aea7-a976da6211ed';
+  const sn = 'QA-PLACEMENTS';
+  const names = ['First card Banner', 'Second card Banner', 'Third card Banner',
+    'Fourth card Banner', 'Fifth card Banner', 'Sixth card Banner'];
+  const records = [
+    { id: ended, name: 'Historical campaign', status: 'ended', priority: 97 },
+    { id: active, name: 'Active campaign', status: 'published', priority: -4 },
+  ].map(row => ({
+    startsAt: '2000-01-01T00:00:00Z', endsAt: '2099-01-01T00:00:00Z',
+    audienceMode: 'all', audience: [], blocks: [], ...row,
+  }));
+  try {
+    await page.route('**/api/**', route => {
+      const request = route.request();
+      const { pathname } = new URL(request.url());
+      if (pathname === '/api/admin/campaigns') return route.fulfill({ json: { campaigns: records } });
+      if (pathname === '/api/admin/campaigns/counts') return route.fulfill({ json: { counts: {} } });
+      if (pathname === '/api/admin/campaigns/preview') {
+        assert.deepEqual(request.postDataJSON(), { sn });
+        return route.fulfill({ json: { sn, channel: 'dtc', banners: names.map(title => ({ title })) } });
+      }
+      return route.fulfill({ status: 401, json: { error: 'Sign in' } });
+    });
+    await page.goto(origin + path + '?channel=dtc');
+    const activeLink = page.getByRole('link', { name: 'Active campaign', exact: true });
+    await activeLink.waitFor();
+    const positionIndex = (await page.getByRole('columnheader').allTextContents()).indexOf('Banner position');
+    assert.ok(positionIndex >= 0);
+    const position = name => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) })
+      .getByRole('cell').nth(positionIndex);
+    assert.equal(await position('Active campaign').innerText(), 'By card');
+    assert.equal(await position('Historical campaign').innerText(), '—');
+
+    const status = page.getByRole('combobox', { name: 'Filter by status' });
+    await status.selectOption('Ended');
+    assert.equal(await position('Historical campaign').innerText(), '—');
+    await status.selectOption('');
+    await activeLink.click();
+    const preview = page.locator('.mx-review-layout .panel').filter({
+      has: page.getByRole('heading', { name: 'Consumer experience preview', exact: true }),
+    });
+    await preview.getByRole('textbox', { name: 'Registered card SN' }).fill(sn);
+    await preview.getByRole('button', { name: 'Preview by SN', exact: true }).click();
+    await preview.getByRole('heading', { name: 'Banner placements', exact: true }).waitFor();
+    assert.deepEqual(await preview.locator('ol li span').allTextContents(),
+      names.slice(0, 5).map((name, index) => '#' + (index + 1) + ' · ' + name));
+  } finally {
+    await page.close();
+  }
+});
+
+test('native dropdowns share the arrow inset and keep the Campaign status filter keyboard operable', async () => {
+  const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
+  page.setDefaultTimeout(3000);
+  const path = root + '/magnets/campaigns';
+  const records = [
+    { id: 'active-inset', name: 'Active arrow fixture', status: 'published' },
+    { id: 'ended-inset', name: 'Ended arrow fixture', status: 'ended' },
+  ].map(row => ({
+    startsAt: '2000-01-01T00:00:00Z', endsAt: '2099-01-01T00:00:00Z',
+    priority: 1, audienceMode: 'all', audience: [], blocks: [], ...row,
+  }));
+  try {
+    await page.route('**/api/**', route => {
+      switch (new URL(route.request().url()).pathname) {
+        case '/api/admin/campaigns': return route.fulfill({ json: { campaigns: records } });
+        case '/api/admin/campaigns/counts': return route.fulfill({ json: { counts: {} } });
+        case '/api/admin/recipes': return route.fulfill({ json: { recipes: [
+          { id: 'inset-recipe', title: 'Arrow fixture recipe', enabled: true, updatedAt: '2026-12-03T04:00:00Z' },
+        ] } });
+        default: return route.fulfill({ status: 401, json: { error: 'Sign in' } });
+      }
+    });
+    const read = control => control.evaluate(el => {
+      const css = getComputedStyle(el);
+      return {
+        appearance: css.appearance, image: css.backgroundImage, position: css.backgroundPositionX,
+        size: css.backgroundSize, padding: css.paddingInlineEnd, outline: css.outlineStyle,
+      };
+    });
+    const verify = async control => {
+      const style = await read(control);
+      assert.equal(style.appearance, 'none');
+      assert.notEqual(style.image, 'none');
+      assert.match(style.position, /^(right 12px|calc\(100% - 12px\))$/);
+      assert.equal(style.size, '16px');
+      assert.equal(style.padding, '36px');
+    };
+    await page.goto(origin + path + '?channel=dtc');
+    const filter = page.getByRole('combobox', { name: 'Filter by status', exact: true });
+    const channel = page.getByRole('combobox', { name: 'Sales channel', exact: true });
+    for (const width of [809, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 850 });
+      await verify(filter);
+      await verify(channel);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await filter.focus();
+    assert.equal((await read(filter)).outline, 'solid');
+    await filter.press('e');
+    assert.equal(await filter.inputValue(), 'Ended');
+    assert.equal(await page.getByRole('link', { name: 'Active arrow fixture', exact: true }).count(), 0);
+    await page.getByRole('link', { name: 'Ended arrow fixture', exact: true }).waitFor();
+
+    await page.emulateMedia({ forcedColors: 'active' });
+    const forcedColors = await read(filter);
+    assert.equal(forcedColors.appearance, 'auto');
+    assert.equal(forcedColors.image, 'none');
+    await page.emulateMedia({ forcedColors: 'none' });
+    await page.goto(origin + root + '/resources/recipes?channel=dtc');
+    await verify(page.getByRole('combobox', { name: 'Sort by', exact: true }));
+  } finally {
+    await page.close();
+  }
+});

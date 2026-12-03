@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const {pathToFileURL}=require('node:url');
 const {join}=require('node:path');
 const {chromium}=require('playwright');
+const {revealAction}=require('./action-menu-test.cjs');
 const start=pathToFileURL(join(__dirname,'index.html')).href+'#/brand/';
 let browser;
 before(async()=>{browser=await chromium.launch()});
@@ -23,7 +24,87 @@ async function check(work,width=1400){
   try{await work(page);assert.deepEqual(errors,[])}finally{await page.close()}
 }
 
-test('Campaign list shows the configured Banner position',()=>check(async page=>{
+test('Hosted Batches provides one direct Configure action per directory row', async () => {
+  const origin = 'http://127.0.0.1:4180';
+  for (const [width, channel] of [[809, 'dtc'], [1440, 'amazon']]) {
+    await check(async page => {
+      const order = 'Order ' + channel;
+      const id = 'batch-' + channel;
+      const sn = 'CARD-' + channel.toUpperCase();
+      const directory = origin + '/brand/magnets/batches?channel=' + channel;
+      await page.route('**/api/admin/orders?*', route => route.fulfill({ json: {
+        orders: [{ id: order, template: 'Sample magnet', quantity: 1, stage: 'design_in_progress', createdAt: '2026-12-01' }],
+      } }));
+      await page.route('**/api/admin/batches?*', route => route.fulfill({ json: {
+        defaultCapacity: 1000, orders: [{ id: order, boxes: [{ id, quantity: 1, capacity: 1000, sns: [sn] }] }],
+      } }));
+      const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: id, exact: true }) });
+      const listValue = row.getByRole('link', { name: id, exact: true });
+      const configValue = page.locator('[data-config-batch]').getByText(id, { exact: true });
+      const detailValue = page.locator('.mx-dl').getByText(id, { exact: true });
+      const batchTabs = page.getByRole('navigation', { name: 'Batch details' });
+      const paint = async field => {
+        await field.waitFor();
+        return field.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+          const rect = el.getBoundingClientRect();
+          resolve(rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth ? performance.now() : Infinity);
+        }))));
+      };
+      const markClick = () => page.evaluate(() => document.addEventListener('click', event => { window.batchActionAt = event.timeStamp; }, { capture: true, once: true }));
+      const sinceClick = async field => await paint(field) - await page.evaluate(() => window.batchActionAt);
+
+      await page.goto(origin + '/brand/magnets/batches/' + id + '?tab=Experience&channel=' + channel, { waitUntil: 'commit' });
+      await batchTabs.waitFor();
+      assert.deepEqual(await batchTabs.getByRole('button').allTextContents(), ['Overview', 'Cards']);
+      await page.getByRole('heading', { name: 'Batch overview', exact: true }).waitFor();
+      const detailDirect = await paint(detailValue);
+      const detailActions = page.locator('main .page-head .heading-actions');
+      const preview = detailActions.getByRole('button', { name: 'Preview', exact: true });
+      assert.equal(await preview.isVisible(), true);
+      assert.equal(await detailActions.getByText('Edit experience', { exact: true }).count(), 0);
+      assert.equal(await detailActions.locator('.hub-actions').count(), 0);
+      await preview.click();
+      await page.locator('#feedback').getByText('Batch experience preview awaits the campaign scope decision.').waitFor();
+      await batchTabs.getByRole('button', { name: 'Cards', exact: true }).click();
+      await page.getByRole('button', { name: sn, exact: true }).waitFor();
+      assert.equal(await preview.isVisible(), true);
+
+      await page.goto(directory, { waitUntil: 'commit' });
+      const listDirect = await paint(listValue);
+      await markClick();
+      await listValue.click();
+      const detailVia = await sinceClick(detailValue);
+      await page.goBack();
+      await listValue.waitFor();
+      const configure = row.getByRole('link', { name: 'Configure', exact: true });
+      assert.equal(await configure.isVisible(), true);
+      assert.equal(await row.locator('.hub-actions').count(), 0);
+      assert.equal(await row.getByText('Show SN', { exact: true }).count(), 0);
+      await page.getByLabel('Search batches or serial numbers').fill(sn);
+      assert.equal(await page.locator('main tbody tr').count(), 1);
+      await markClick();
+      await configure.click();
+      await page.getByRole('heading', { name: 'Batch configuration', exact: true }).waitFor();
+      assert.deepEqual(await batchTabs.getByRole('button').allTextContents(), ['Overview', 'Cards']);
+      const configVia = await sinceClick(configValue);
+      const configUrl = page.url();
+      assert.equal(new URL(configUrl).searchParams.get('tab'), 'Experience');
+      assert.equal(new URL(configUrl).searchParams.get('edit'), '1');
+      await page.goBack();
+      await listValue.waitFor();
+      await page.goto(configUrl, { waitUntil: 'commit' });
+      const configDirect = await paint(configValue);
+      await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Analytics', exact: true }).click();
+      await markClick();
+      await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Batches', exact: true }).click();
+      const listVia = await sinceClick(listValue);
+      for (const elapsed of [detailDirect, detailVia, listDirect, listVia, configDirect, configVia]) assert.ok(elapsed >= 0 && elapsed < 1000, elapsed + ' ms');
+      console.log(`${width}px ${channel} batch details ${Math.round(detailDirect)}/${Math.round(detailVia)} ms, list ${Math.round(listDirect)}/${Math.round(listVia)} ms, configure ${Math.round(configDirect)}/${Math.round(configVia)} ms`);
+    }, width);
+  }
+});
+
+test('Campaign list marks Banner position as specific to the card',()=>check(async page=>{
   const origin=process.env.BRAND_HUB_PREVIEW_URL||start.slice(0,-7);
   for(const channel of ['amazon','dtc']){
     const url=path=>origin+'/brand/'+path+'?channel='+channel;
@@ -35,7 +116,7 @@ test('Campaign list shows the configured Banner position',()=>check(async page=>
     await page.goto(url('magnets/campaigns'),{waitUntil:'domcontentloaded'});
     const direct=await paint();
     assert.equal(await page.getByRole('columnheader',{name:'Banner position',exact:true}).count(),1);
-    await page.getByRole('row').filter({has:first}).getByRole('cell',{name:'#2',exact:true}).waitFor();
+    await page.getByRole('row').filter({has:first}).getByRole('cell',{name:'By card',exact:true}).waitFor();
     await page.goto(url('resources/rewards'));
     await page.evaluate(()=>document.addEventListener('click',()=>performance.mark('campaign-open'),{once:true,capture:true}));
     await page.locator('#nav-magnets').getByRole('link',{name:'Campaigns',exact:true}).click();
@@ -59,16 +140,15 @@ test('order stage determines locked artwork; order to batches and global SN look
   await page.goto(start+'orders/ORD-1048');
   assert.deepEqual(await page.locator('[data-design-proof] img').evaluateAll(xs=>xs.map(x=>x.alt)),['Front design','Back design']);
   await page.getByRole('link',{name:'BATCH-1048-01',exact:true}).click();
-  await page.goto(start+'magnets/batches');
-  await page.getByRole('row').filter({hasText:'BATCH-1048-01'}).getByRole('link',{name:'Show SN'}).click();
+  await page.goto(start+'magnets/batches?order=ORD-1048&batch=BATCH-1048-01');
   const boxes=page.locator('[data-packing-order="ORD-1048"] [data-box-id]');
   assert.ok(await boxes.count()>=2);
   const first=boxes.first();
   const boxID=await first.getAttribute('data-box-id');
   assert.equal(boxID,'BATCH-1048-01');
   assert.equal((await page.locator('main').innerText()).match(/ORD-1048/g)?.length,1);
-  await first.getByText('Hide SN',{exact:true}).click();
-  await first.getByText('Show SN',{exact:true}).click();
+  await (await revealAction(first,'button','Hide SN')).click();
+  await (await revealAction(first,'button','Show SN')).click();
   const firstSN=await first.locator('[data-sn]').first().innerText();
   assert.equal(await first.locator('[data-sn]').count(),Number(await first.getAttribute('data-packed')));
   await page.goto(start+'magnets/batches');
@@ -78,7 +158,7 @@ test('order stage determines locked artwork; order to batches and global SN look
   assert.equal(await match.count(),1);
   assert.match(await match.innerText(),new RegExp(boxID));
   assert.match(await match.innerText(),/ORD-1048/);
-  await match.getByRole('link',{name:'Configure'}).click();
+  await match.getByRole('link',{name:'Configure',exact:true}).click();
   assert.equal(await page.getByRole('textbox',{name:'Headline'}).isVisible(),true);
   await page.goto(start+'magnets/batches');
   await search.fill('absent-serial');
@@ -88,7 +168,7 @@ test('order stage determines locked artwork; order to batches and global SN look
 test('filtered fulfillment batches retain legacy links and scope SN lookup to the displayed order',()=>check(async page=>{
   await page.goto(start+'magnets/batches?order=ORD-1048&box=BOX-1048-02');
   const panel=page.locator('main');
-  const open=panel.locator('[data-box-id]').filter({has:page.getByRole('button',{name:'Hide SN'})});
+  const open=panel.locator('[data-box-id]').filter({has:page.getByRole('button',{name:'Hide SN',includeHidden:true})});
   assert.equal(await open.getAttribute('data-box-id'),'BATCH-1048-02');
   assert.equal(await open.locator('[data-sn]').count(),800);
   assert.equal((await panel.innerText()).match(/ORD-1048/g)?.length,1);
@@ -431,7 +511,7 @@ test('Campaign Audience shows the selected attribute source beside its filter',(
   await markClick();
   await main.getByRole('link',{name:'Morning ritual',exact:true}).click();
   const fromList=await visibleAt(rule)-await lastClick();
-  await main.getByRole('button',{name:'Edit campaign',exact:true}).click();
+  await (await revealAction(main,'button','Edit campaign')).click();
   await markClick();
   await main.getByRole('button',{name:'02 Audience',exact:true}).click();
   assert.equal(await main.getByRole('heading',{name:'Available data sources',exact:true}).count(),0);
@@ -573,7 +653,7 @@ for(const width of [1161,390]){
     await startClick();
     await main.getByRole('link',{name:'Morning ritual',exact:true}).click();
     const clicked=await clickedField(name);
-    await main.getByRole('button',{name:'Edit campaign',exact:true}).click();
+    await (await revealAction(main,'button','Edit campaign')).click();
     await startClick();
     await main.getByRole('button',{name:'03 Experience',exact:true}).click();
     const experience=main.getByRole('region',{name:'Campaign experience'});
@@ -651,7 +731,7 @@ test('scheduled campaigns can choose a future survey coupon valid on the effecti
 test('equal-priority household campaigns sharing a date compete only while their minute ranges overlap',()=>check(async page=>{
   await page.goto(start+'magnets/campaigns');
   await page.getByRole('link',{name:'Morning ritual',exact:true}).click();
-  await page.getByRole('button',{name:'Edit campaign',exact:true}).click();
+  await (await revealAction(page,'button','Edit campaign')).click();
   assert.equal(await page.getByLabel('Starts',{exact:true}).inputValue(),'2026-11-20T00:00');
   assert.equal(await page.getByLabel('Ends',{exact:true}).inputValue(),'2026-12-31T23:59');
   await page.getByLabel('Starts',{exact:true}).fill('2026-12-08T08:00');
@@ -746,7 +826,7 @@ test('bulk configuration edits only chosen fields on the selected batches and su
   assert.deepEqual(await drafts(),[null,{screen:'Local message',utility:'existing-survey'},null]);
   await open();
   await main.getByLabel('First Screen',{exact:true}).check();
-  await main.getByRole('button',{name:'Save drafts',exact:true}).click();
+  await (await revealAction(main,'button','Save drafts')).click();
   assert.equal(await main.getByRole('alert').isVisible(),true);
   await main.getByLabel('Headline',{exact:true}).fill('Shared welcome');
   await main.locator('.mx-exp-row').filter({hasText:'Product Recommendation'}).getByRole('button',{name:'Choose resource'}).click();
@@ -754,15 +834,15 @@ test('bulk configuration edits only chosen fields on the selected batches and su
   const product=await productChoice.getAttribute('data-id');
   await productChoice.click();
   assert.equal(await main.getByLabel('Product Recommendation',{exact:true}).isChecked(),true);
-  await main.getByRole('button',{name:'Save drafts',exact:true}).click();
+  await (await revealAction(main,'button','Save drafts')).click();
   await main.getByRole('heading',{name:'Batches',exact:true}).waitFor();
   await page.reload();
   const [a,b,c]=await drafts();
   assert.equal(a.screen,'Shared welcome');assert.equal(a.product,product);
   assert.deepEqual(b,{screen:'Shared welcome',utility:'existing-survey',product});
   assert.equal(c,null);
-  await page.goto(bulkStart+'magnets/batches/'+second+'?tab=Experience');
-  assert.match(await page.locator('main').innerText(),/Shared welcome/);
+  await page.goto(bulkStart+'magnets/batches/'+second+'?tab=Experience&edit=1');
+  assert.equal(await main.getByLabel('Headline',{exact:true}).inputValue(),'Shared welcome');
   await page.goto(bulkStart+'magnets/batches?order=ORD-1048');
   await page.getByLabel('Select all visible batches').check();
   await page.getByRole('link',{name:'Configure selected (3)'}).click();
@@ -783,10 +863,10 @@ test('bulk publish confirms only the selected changes and keeps unrelated drafts
   const main=page.getByRole('main');
   await main.getByLabel('First Screen',{exact:true}).check();
   await main.getByLabel('Headline').fill('Welcome both boxes');
-  await main.getByRole('button',{name:'Review and publish'}).click();
+  await (await revealAction(main,'button','Review and publish')).click();
   await modal.getByRole('button',{name:'Back to edit'}).click();
   assert.equal(await main.getByLabel('Headline').inputValue(),'Welcome both boxes');
-  await main.getByRole('button',{name:'Review and publish'}).click();
+  await (await revealAction(main,'button','Review and publish')).click();
   assert.match(await modal.innerText(),/1,800 cards/);
   assert.match(await modal.innerText(),/Welcome both boxes/);
   assert.doesNotMatch(await modal.innerText(),/My unpublished survey/);

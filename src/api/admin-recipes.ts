@@ -3,7 +3,9 @@ import { openRecipes, saveBrandRecipe } from "../brand-console/admin-recipes.js"
 import { getSupabase } from "../clients/supabase.client.js";
 import { isUuid, listCampaignProducts } from "../repositories/hommio-brand.repo.js";
 import { recipeLibrary, recipePublication } from "../repositories/hommio-recipes.repo.js";
+import { findIngredientImage, maxRecipeImageBytes, suggestRecipeDescription, uploadRecipeCover } from "../services/recipe-media.service.js";
 import { cardMediaUrl } from "./card-outbound.js";
+import { createRecipePreview, editedRecipePreview } from "./recipe-preview.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { loadRecipes, loadProducts, freshWorkspace, persistRecipe } from "./brand-store.js";
@@ -40,6 +42,24 @@ export async function handleAdminRecipesApi(
       }
       res.setHeader("Cache-Control", "private, no-store");
       if (req.method === "GET") {
+        const scope = url.searchParams.get("scope");
+        if (scope === "products") {
+          const products = await listCampaignProducts(customerId, channel, true);
+          json(res, 200, { products });
+          return true;
+        }
+        if (scope === "list" || scope === "detail") {
+          const recipes = await recipeLibrary(customerId, channel, true) ?? [];
+          if (scope === "detail") {
+            const recipe = recipes.find(row => row.id === url.searchParams.get("id"));
+            if (recipe) json(res, 200, { recipe });
+            else errorJson(res, 404, "Recipe is unavailable on this channel.");
+          } else {
+            json(res, 200, { recipes: recipes.map(({ id, title, imageUrl, enabled, thumbnailUrl, updatedAt, servings, totalTime }) =>
+              ({ id, title, imageUrl, enabled, thumbnailUrl, updatedAt, servings, totalTime })) });
+          }
+          return true;
+        }
         const [recipes, products] = await Promise.all([
           recipeLibrary(customerId, channel, true),
           listCampaignProducts(customerId, channel),
@@ -51,10 +71,36 @@ export async function handleAdminRecipesApi(
         errorJson(res, 405, "Method not allowed");
         return true;
       }
+      if (url.searchParams.get("scope") === "preview") {
+        const body = await readJsonBody<Record<string, unknown>>(req, 128 * 1024);
+        if (!body || body.channel !== channel) throw new Error("Choose the recipe’s sales channel");
+        const recipe = body.content ? await editedRecipePreview(body, customerId, channel)
+          : (await recipeLibrary(customerId, channel, true))?.find(row => row.id === body.id);
+        if (!recipe) {
+          errorJson(res, 404, "Recipe is unavailable on this channel.");
+          return true;
+        }
+        const preview = createRecipePreview(customerId, channel,
+          typeof body.brand === "string" ? body.brand.slice(0, 100) || "Brand" : "Brand", recipe,
+          typeof body.previewSn === "string" && body.content ? body.previewSn.toUpperCase() : undefined);
+        if (preview) json(res, 200, preview);
+        else errorJson(res, 404, "Recipe preview is unavailable on this channel.");
+        return true;
+      }
       await assertRequestCanWriteConfig(req, res);
-      const body = await readJsonBody<Record<string, unknown>>(req, 128 * 1024);
+      const cover = url.searchParams.get("asset") === "cover";
+      const body = await readJsonBody<Record<string, unknown>>(req, cover ? Math.ceil(maxRecipeImageBytes / 3) * 4 + 4096 : 128 * 1024);
       if (!body || typeof body !== "object" || Array.isArray(body) || body.channel !== channel)
         throw new Error("The recipe must be saved on the channel selected in the editor");
+      if (cover) {
+        json(res, 200, await uploadRecipeCover(body.image, customerId));
+        return true;
+      }
+      if (body.action === "ingredient-image" || body.action === "description") {
+        const result = body.action === "ingredient-image" ? await findIngredientImage(body.name) : await suggestRecipeDescription(body);
+        json(res, 200, result);
+        return true;
+      }
       const receiptOnly = url.searchParams.get("response") === "receipt";
       if (body.action === "unpublish") {
         if (typeof body.id !== "string" || !isUuid(body.id)) throw new Error("Invalid recipe");

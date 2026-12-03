@@ -2,7 +2,7 @@
   const endpoints = {
     '/brand/magnets/publications': '/api/admin/campaigns?view=live',
     '/brand/magnets/campaigns': '/api/admin/campaigns?view=live',
-    '/brand/resources/recipes': '/api/admin/recipes?view=published',
+    '/brand/resources/recipes': '/api/admin/recipes?view=published&scope=list',
     '/brand/resources/rewards': '/api/admin/coupons?view=live',
     '/brand/resources/segments': '/api/segment-coupon-config?view=live',
     '/brand/resources/products': '/api/admin/products?view=catalog',
@@ -23,7 +23,8 @@
   const provider = /^\/brand\/settings\/integrations\/(shopify|klaviyo|toki|amazon)$/.exec(path)?.[1] ||
     (path === '/brand/settings/tracking' ? (channel === 'amazon' ? 'amazon' : 'shopify') : '');
   if (provider && (provider === 'amazon') !== (channel === 'amazon')) return;
-  const endpoint = provider ? '/api/admin/integration-status?provider=' + provider + (provider === 'shopify' ? '&view=shop' : '') : endpoints[page];
+  const recipeId = /^\/brand\/resources\/recipes\/([^/]+)\/edit$/.exec(path)?.[1];
+  const endpoint = recipeId ? '/api/admin/recipes?view=published&scope=detail&id=' + encodeURIComponent(recipeId) : provider ? '/api/admin/integration-status?provider=' + provider + (provider === 'shopify' ? '&view=shop' : '') : endpoints[page];
   if (!endpoint) return;
   const url = endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + channel;
   const response = fetch(url, { credentials: 'same-origin', cache: 'no-store' }).catch(() => null);

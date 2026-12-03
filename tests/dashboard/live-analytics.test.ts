@@ -15,6 +15,19 @@ const events = [
   { id: "3", customer_id: 42, channel: "dtc", name: "open_card", sn: "OLD", properties: {}, occurred_at: "2026-11-30T23:59:59Z" },
   { id: "4", customer_id: 99, channel: "dtc", name: "open_card", sn: "OTHER", properties: {}, occurred_at: relevantTime },
   { id: "5", customer_id: 42, channel: "amazon", name: "open_card", sn: "QA-AMZ", properties: {}, occurred_at: relevantTime },
+  { id: "6", customer_id: 42, channel: "dtc", name: "community_product_click", sn: "MOSH-QA-1", properties: { post_id: "post-1", product_id: "product-1" }, occurred_at: relevantTime },
+  { id: "7", customer_id: 42, channel: "dtc", name: "community_product_click", sn: "sample-post", properties: { sample: true, post_id: "post-1", product_id: "product-1" }, occurred_at: relevantTime },
+  { id: "8", customer_id: 42, channel: "amazon", name: "community_product_click", sn: "QA-AMZ", properties: { post_id: "amz-1", product_id: "product-2" }, occurred_at: relevantTime },
+  { id: "9", customer_id: 42, channel: "dtc", name: "claim_coupon", sn: "MOSH-QA-1", properties: { coupon_id: "first" }, occurred_at: "2026-12-03T04:00:00Z" },
+  { id: "10", customer_id: 42, channel: "dtc", name: "outbound_jump", sn: "MOSH-QA-1", properties: { coupon_id: "first" }, occurred_at: relevantTime },
+  { id: "11", customer_id: 42, channel: "dtc", name: "quikr_search", sn: "MOSH-QA-1", properties: { query: "Cocoa", outcome: "hit" }, occurred_at: relevantTime },
+  { id: "12", customer_id: 42, channel: "dtc", name: "quikr_search", sn: "MOSH-QA-1", properties: { query: " cocoa ", outcome: "none" }, occurred_at: relevantTime },
+  { id: "13", customer_id: 42, channel: "dtc", name: "quikr_search", sn: "sample-a", properties: { query: "sample", outcome: "none", sample: true }, occurred_at: relevantTime },
+  { id: "14", customer_id: 42, channel: "dtc", name: "complete_survey", sn: "MOSH-QA-1", properties: { survey_id: "survey-1" }, occurred_at: relevantTime },
+];
+const communityPosts = [
+  { id: "post-1", customer_id: 42, channel: "dtc", title: "Instagram post", source: "instagram", product_id: "product-1", product_title: "Honey oat bars", rating: null },
+  { id: "amz-1", customer_id: 42, channel: "amazon", title: "Amazon review", source: "amazon_review", product_id: "product-2", product_title: "Oat protein mix", rating: 5 },
 ];
 const reports = [{
   id: "report-sample", customer_id: 42, channel: "dtc", source: "shopify", sample: true,
@@ -23,12 +36,14 @@ const reports = [{
 }];
 let queries: URL[];
 let reportRows: typeof reports;
+let communityState: "enabled" | "disabled" | "error";
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(relevantTime));
   queries = [];
   reportRows = structuredClone(reports);
+  communityState = "enabled";
   mocks.customer.mockReset().mockResolvedValue(42);
   mocks.database.mockReturnValue(createClient("https://testing.supabase.co", "test", {
     global: { fetch: async (input) => {
@@ -39,12 +54,22 @@ beforeEach(() => {
         params.get("customer_id") === `eq.${row.customer_id}` && params.get("channel") === `eq.${row.channel}`;
       if (url.pathname.endsWith("/hommio_event")) {
         const dates = params.getAll("occurred_at");
+        const names = (params.get("name") ?? "").slice(4, -1).split(",");
         return Response.json(events.filter(row => scope(row) &&
+          names.includes(row.name) &&
           dates.every(date => date.startsWith("gte.") ? Date.parse(row.occurred_at) >= Date.parse(date.slice(4)) :
             Date.parse(row.occurred_at) < Date.parse(date.slice(3)))));
       }
       if (url.pathname.endsWith("/hommio_attribution_report")) {
         return Response.json(reportRows.filter(scope));
+      }
+      if (url.pathname.endsWith("/hommio_community_setting")) {
+        if (communityState === "error") return Response.json({ message: "Unavailable" }, { status: 503 });
+        return Response.json([{ enabled: communityState === "enabled" }]);
+      }
+      if (url.pathname.endsWith("/hommio_visible_community_post")) {
+        const posts = communityPosts.filter(scope);
+        return Response.json(posts, { headers: { 'Content-Range': posts[0]?.channel === "dtc" ? "0-0/104" : "0-0/1" } });
       }
       return Response.json({ message: "Unexpected source" }, { status: 404 });
     } },
@@ -72,11 +97,35 @@ it("counts unique real card opens in the period and never presents sample attrib
     expect.objectContaining({ key: "active_household", display: "1", sample: false }),
     expect.objectContaining({ key: "cumulative_revenue", display: null, state: "no_report" }),
   ]) });
-  expect(queries).toHaveLength(2);
+  expect(queries).toHaveLength(4);
   expect(queries.every(url=>url.searchParams.get("customer_id")==="eq.42"&&url.searchParams.get("channel")==="eq.dtc")).toBe(true);
   expect((await read("amazon")).payload).toMatchObject({ readings: expect.arrayContaining([
     expect.objectContaining({ key: "active_household", display: "1", sample: false }),
   ]) });
+});
+
+it("returns the real scoped Belonging inventory and product activity, excluding samples", async () => {
+  const dtc = await read();
+  expect(dtc.payload).toMatchObject({ community: {
+    enabled: true, total: 104, productClicks: 1,
+    posts: [{ title: "Instagram post", source: "instagram", productTitle: "Honey oat bars", rating: null, productClicks: 1 }],
+    products: [{ title: "Honey oat bars", clicks: 1 }],
+  } });
+  const amazon = await read("amazon");
+  expect(amazon.payload).toMatchObject({ community: {
+    enabled: true, total: 1, productClicks: 1,
+    posts: [{ title: "Amazon review", source: "amazon_review", productTitle: "Oat protein mix", rating: 5, productClicks: 1 }],
+    products: [{ title: "Oat protein mix", clicks: 1 }],
+  } });
+});
+
+it("preserves the rest of Analytics when Community is unauthorized or unavailable", async () => {
+  communityState = "disabled";
+  expect((await read()).payload).toMatchObject({ community: { enabled: false } });
+  communityState = "error";
+  expect(await read()).toMatchObject({ status: 200, payload: {
+    community: null, readings: expect.arrayContaining([expect.objectContaining({ key: "active_household", display: "1" })]),
+  } });
 });
 
 it("rejects mock refresh and loads no facts for a missing session", async () => {
@@ -94,4 +143,26 @@ it("uses the actual channel report when it exists and ignores sample rows in the
     expect.objectContaining({ key: "cumulative_revenue", display: "USD 12.50", state: "value", sample: false }),
     expect.objectContaining({ key: "revenue_report", display: "2026-12-01 to 2026-12-02 · USD 12.50 · 2 orders" }),
   ]) });
+  expect(analytics.payload.reports).toEqual([{
+    source: "shopify", start: "2026-12-01", end: "2026-12-02",
+    currency: "USD", revenue: 12.50, orders: 2,
+  }]);
+});
+
+it("returns scoped chart counts, rate denominators and independent coupon stages from existing events", async () => {
+  const dtc = await read();
+  expect(dtc.payload).toMatchObject({
+    readings: expect.arrayContaining([
+      expect.objectContaining({ key: "repurchase_rate", fraction: { numerator: 1, denominator: 1 } }),
+    ]),
+    search: { searches: 2, hits: 1, misses: 1, terms: [{ label: "Cocoa", searches: 2, misses: 1 }],
+      series: [{ date: "2026-12-01", value: 0 }, { date: "2026-12-02", value: 0 }, { date: "2026-12-03", value: 2 }] },
+    survey: { completed: 1, series: expect.arrayContaining([{ date: "2026-12-03", value: 1 }]) },
+    coupon: { claims: 1, storeVisits: 1 },
+  });
+  expect(dtc.payload.readings.find(({ key }: { key: string }) => key === "search_jump_rate")).toBeUndefined();
+  const amazon = await read("amazon");
+  expect(amazon.payload).toMatchObject({ search: { searches: 0, hits: 0, misses: 0, terms: [] }, survey: { completed: 0 } });
+  expect(amazon.payload.coupon).toBeUndefined();
+  expect(queries).toHaveLength(8);
 });

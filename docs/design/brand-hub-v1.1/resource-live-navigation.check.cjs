@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {readFile} = require('node:fs/promises');
 const {join} = require('node:path');
 const {chromium} = require('playwright');
+const { revealAction } = require('./action-menu-test.cjs');
 
 const origin = process.env.HUB_RESOURCES_ORIGIN || 'http://127.0.0.1:8081';
 const aws = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -91,7 +92,7 @@ test('Amazon offer operations stay inside the V1.1 resources', async () => {
     assert.deepEqual(imported.data.assignments,[{rowNumber:2,productVersionIds:[product]}]);
     assert.equal(imported.data.acknowledgeUnmappedColumns,true);
     await page.getByText('QA Summer Refill',{exact:true}).click();
-    await page.getByRole('button',{name:'Match catalog items',exact:true}).click();
+    await (await revealAction(page, 'button', 'Match catalog items')).click();
     await page.getByRole('checkbox',{name:asin+' · '+item.product_name}).check();
     await page.getByRole('button',{name:'Save matches',exact:true}).click();
     await page.getByRole('button',{name:'Show on FC',exact:true}).click();
@@ -128,7 +129,7 @@ test('Amazon offer operations stay inside the V1.1 resources', async () => {
     console.log(`Fixture paint time: Amazon coupon direct ${couponDirect} ms, Amazon product navigation ${productClick} ms`);
     assert.ok(couponDirect<1000&&productClick<1000);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-    await page.getByRole('button',{name:'Add Amazon catalog item'}).click();
+    await (await revealAction(page, 'button', 'Add Amazon catalog item')).click();
     await page.getByLabel('Product name',{exact:true}).fill('QA vanilla');
     await page.getByLabel('SKU',{exact:true}).fill('QA-824-V');
     await page.getByLabel('ASIN',{exact:true}).fill('B0-123');
@@ -148,7 +149,7 @@ test('Amazon offer operations stay inside the V1.1 resources', async () => {
     const savedProduct=requests.filter(entry=>entry.path==='/api/reorder/products'&&entry.method==='POST').at(-1);
     assert.equal(savedProduct.data.sellingAccountId,aws);
     assert.equal(savedProduct.data.listingConfirmed,true);
-    await page.getByRole('button',{name:'Import catalog CSV'}).click();
+    await (await revealAction(page, 'button', 'Import catalog CSV')).click();
     const csv = ['marketplace,seller id,seller sku,asin,product title,variant / size,seller-specific amazon url',
       `US,${seller},,${asin},Valid,,${pdp}`,`US,${seller},,B0-123,Invalid,,${pdp}`].join('\n');
     await page.getByLabel('Catalog CSV',{exact:true}).setInputFiles({name:'qa.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});

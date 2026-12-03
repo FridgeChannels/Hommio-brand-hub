@@ -26,7 +26,8 @@ function view(relative,query=''){
   Hub.ctx={path:uri,query:new URLSearchParams(query)};
   return pages.get(prefix)(uri,Hub.ctx.query);
 }
-assert.match(view('analytics'),/Metric library/);
+assert.doesNotMatch(view('analytics'),/Metric library/);
+assert.match(view('analytics'),/data-analyse-metric="search_volume"/);
 assert.match(view('analytics'),/data-analyse-metric="active_household"/);
 assert.match(view('analytics'),/metrics for this month/);
 assert.match(view('analytics'),/Load sample data/);
@@ -72,17 +73,12 @@ async function runBrowser(){
     const page=await ctx.newPage(),direct=route=>page.goto(entry+'/brand/'+route);
     page.setDefaultTimeout(4500);
     await direct('analytics');
-    const metricButton=page.getByRole('button',{name:'Metric library',exact:true});
-    await metricButton.click();
-    const dialog=page.getByRole('dialog');
-    await dialog.getByRole('checkbox',{name:'Search volume',exact:true}).check();
-    await dialog.getByRole('checkbox',{name:'Cumulative revenue',exact:true}).uncheck();
-    await dialog.getByRole('button',{name:'Move Revenue Household earlier',exact:true}).click();
-    await dialog.getByRole('button',{name:'Save metrics',exact:true}).click();
-    const selected=page.locator('[data-analyse-metric]');
-    assert.deepEqual(await selected.evaluateAll(els=>els.map(e=>e.dataset.analyseMetric)),['revenue_household','active_household','search_volume']);
+    const cards=page.locator('[data-analyse-metric]');
+    const dtcKeys=await cards.evaluateAll(els=>els.map(e=>e.dataset.analyseMetric));
+    assert.ok(dtcKeys.includes('search_volume')&&dtcKeys.includes('cumulative_revenue')&&dtcKeys.includes('points_issued'));
+    assert.equal(await page.getByRole('button',{name:'Metric library',exact:true}).count(),0);
     await page.reload();
-    assert.equal(await selected.count(),3);
+    assert.deepEqual(await cards.evaluateAll(els=>els.map(e=>e.dataset.analyseMetric)),dtcKeys);
     const channelPick=page.getByRole('combobox',{name:'Sales channel',exact:true});
     const changeChannel=async value=>{
       const previous=await page.evaluate(()=>performance.timeOrigin);
@@ -91,11 +87,8 @@ async function runBrowser(){
     };
     await changeChannel('amazon');
     await page.locator('[data-analyse-metric]').first().waitFor();
-    assert.deepEqual(await selected.evaluateAll(els=>els.map(e=>e.dataset.analyseMetric)),['active_household','revenue_household','cumulative_revenue']);
-    await metricButton.click();
-    assert.equal(await dialog.getByRole('checkbox',{name:'Points issued',exact:true}).count(),0);
-    await dialog.getByRole('checkbox',{name:'Amazon jump',exact:true}).check();
-    await dialog.getByRole('button',{name:'Save metrics',exact:true}).click();
+    const amazonKeys=await cards.evaluateAll(els=>els.map(e=>e.dataset.analyseMetric));
+    assert.ok(amazonKeys.includes('amazon_jump')&&!amazonKeys.includes('dtc_jump')&&!amazonKeys.includes('points_issued'));
     await direct('settings/integrations?channel=amazon');
     const providers=page.locator('main .in-provider h2');
     assert.deepEqual(await providers.allTextContents(),['Amazon']);
@@ -136,7 +129,7 @@ async function runBrowser(){
     await page.getByRole('heading',{name:'Account',exact:true}).waitFor();
     await changeChannel('dtc');
     await direct('analytics');
-    assert.deepEqual(await selected.evaluateAll(els=>els.map(e=>e.dataset.analyseMetric)),['revenue_household','active_household','search_volume']);
+    assert.deepEqual(await cards.evaluateAll(els=>els.map(e=>e.dataset.analyseMetric)),dtcKeys);
     const before=await page.locator('[data-analyse-metric="active_household"] strong').innerText();
     await page.getByRole('button',{name:'Load sample data',exact:true}).click();
     assert.notEqual(await page.locator('[data-analyse-metric="active_household"] strong').innerText(),before);
@@ -202,6 +195,6 @@ async function runBrowser(){
         assert.ok(first<1000&&switched<1000,path+' sample data within 1s');
       }finally{await c.close();}
     }
-    console.log('Browser completed DTC and Amazon metric preferences and authorization routes, sample sync, account and mobile.');
+    console.log('Browser completed DTC and Amazon metric catalogs and authorization routes, sample sync, account and mobile.');
   }finally{await browser.close();}
 }

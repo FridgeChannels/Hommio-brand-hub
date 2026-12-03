@@ -1,5 +1,5 @@
-import { buildSampleFacts, readDashboardFacts, type DashboardChannel, type DashboardFacts, type MetricReading } from "../hommio/dashboard-facts.js";
-import { loadDashboardFacts, loadLiveDashboardFacts, replaceSampleFacts } from "../repositories/hommio-dashboard-facts.repo.js";
+import { buildSampleFacts, eachDay, readDashboardFacts, type DashboardChannel, type DashboardFacts, type FactEvent, type MetricReading } from "../hommio/dashboard-facts.js";
+import { loadDashboardFacts, loadLiveCommunityInventory, loadLiveDashboardFacts, replaceSampleFacts } from "../repositories/hommio-dashboard-facts.repo.js";
 
 export function monthRange(at = new Date()): { from: string; to: string } {
   const from = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)).toISOString();
@@ -39,12 +39,93 @@ const LIVE_METRICS = new Set([
   "dtc_jump", "amazon_jump", "related_product_clicks", "verified_attributed_sales", "repurchase_rate", "revenue_report",
 ]);
 
+function summarizeLiveActivity(events: FactEvent[], from: string, to: string) {
+  const searchesByDay = new Map<string, number>();
+  const completionsByDay = new Map<string, number>();
+  const terms = new Map<string, { label: string; searches: number; misses: number }>();
+  let searches = 0, hits = 0, misses = 0, completed = 0, claims = 0, storeVisits = 0;
+  for (const event of events) {
+    const date = event.occurredAt.slice(0, 10);
+    switch (event.name) {
+      case "quikr_search": {
+        const missed = event.properties.outcome === "none";
+        searches++;
+        hits += Number(event.properties.outcome === "hit");
+        misses += Number(missed);
+        searchesByDay.set(date, (searchesByDay.get(date) ?? 0) + 1);
+        const query = typeof event.properties.query === "string" ? event.properties.query.trim() : "";
+        if (query) {
+          const key = query.toLowerCase();
+          const term = terms.get(key) ?? { label: query, searches: 0, misses: 0 };
+          term.searches++;
+          term.misses += Number(missed);
+          terms.set(key, term);
+        }
+        break;
+      }
+      case "complete_survey":
+        completed++;
+        completionsByDay.set(date, (completionsByDay.get(date) ?? 0) + 1);
+        break;
+      case "claim_coupon":
+        claims++;
+        break;
+      case "outbound_jump":
+        if (event.properties.coupon_id) storeVisits++;
+        break;
+    }
+  }
+  const days = eachDay(from, to);
+  const series = (counts: Map<string, number>) => days.map(date => ({ date, value: counts.get(date) ?? 0 }));
+  return {
+    search: { searches, hits, misses, terms: [...terms.values()], series: series(searchesByDay) },
+    survey: { completed, series: series(completionsByDay) },
+    coupon: { claims, storeVisits },
+  };
+}
+
 export async function readLiveBrandDashboard(customerId: number, channel: DashboardChannel, at = new Date()) {
   const { from } = monthRange(at);
   const nextMonth = Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1);
   const to = new Date(Math.min(nextMonth - 1, at.getTime())).toISOString();
-  const facts = await loadLiveDashboardFacts(customerId, channel, from, new Date(nextMonth).toISOString());
-  return { from, to, readings: readDashboardFacts({ channel, from, to, facts }).filter(reading => LIVE_METRICS.has(reading.key)) };
+  const [facts, inventory] = await Promise.all([
+    loadLiveDashboardFacts(customerId, channel, from, new Date(nextMonth).toISOString()),
+    loadLiveCommunityInventory(customerId, channel).catch(() => null),
+  ]);
+  const readings = readDashboardFacts({ channel, from, to, facts }).filter(reading => LIVE_METRICS.has(reading.key));
+  const events = facts.events.filter(event => event.occurredAt >= from && event.occurredAt <= to);
+  const { search, survey, coupon } = summarizeLiveActivity(events, from, to);
+  const reports = facts.reports.filter(report => report.periodStart <= to.slice(0, 10) && report.periodEnd >= from.slice(0, 10))
+    .map(report => ({
+      source: report.source, start: report.periodStart, end: report.periodEnd,
+      currency: report.currency, revenue: report.attributedRevenue, orders: report.attributedOrders,
+    }));
+  const analytics = { from, to, readings, reports, search, survey, coupon: channel === "dtc" ? coupon : undefined };
+  if (!inventory?.enabled) return { ...analytics, community: inventory };
+
+  const clicks = events.filter(event => event.name === "community_product_click");
+  const clicksByPost = new Map<string, number>();
+  const clicksByProduct = new Map<string, number>();
+  for (const { properties } of clicks) {
+    const { post_id, product_id } = properties;
+    if (typeof post_id === "string") clicksByPost.set(post_id, (clicksByPost.get(post_id) ?? 0) + 1);
+    if (typeof product_id === "string") clicksByProduct.set(product_id, (clicksByProduct.get(product_id) ?? 0) + 1);
+  }
+  const titles = new Map<string, string>();
+  const posts = inventory.posts.map(post => {
+    if (post.product_id && post.product_title) titles.set(post.product_id, post.product_title);
+    return {
+      title: post.title?.trim() || post.author?.trim() || "Untitled post",
+      source: post.source,
+      rating: post.rating,
+      imageUrl: post.image_url,
+      productTitle: post.product_title,
+      productClicks: clicksByPost.get(String(post.id)) ?? 0,
+    };
+  });
+  const products = [...titles].map(([id, title]) => ({ title, clicks: clicksByProduct.get(id) ?? 0 }))
+    .filter(product => product.clicks > 0).sort((a, b) => b.clicks - a.clicks);
+  return { ...analytics, community: { enabled: true, total: inventory.total, productClicks: clicks.length, posts, products } };
 }
 
 export async function syncSampleDashboard(customerId: number, version: 1 | 2, at = new Date()): Promise<void> {

@@ -21,7 +21,7 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
   const [events, reports] = await Promise.all([
     allRows((start, end) => db.from("hommio_event").select("sn, name, occurred_at, properties")
       .eq("customer_id", customerId).eq("channel", channel).gte("occurred_at", from).lt("occurred_at", nextMonth)
-      .in("name", ["open_card", "claim_coupon", "outbound_jump", "recommendation_click", "community_product_click"])
+      .in("name", ["open_card", "claim_coupon", "outbound_jump", "recommendation_click", "community_product_click", "quikr_search", "complete_survey"])
       .or("properties->>sample.is.null,properties->>sample.neq.true")
       .order("occurred_at").order("id").range(start, end)),
     allRows((start, end) => db.from("hommio_attribution_report")
@@ -43,6 +43,22 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
     })),
     posts: [], points: [], actionReports: [], surveyAnswers: [], tokiConnected: false,
   };
+}
+
+export async function loadLiveCommunityInventory(customerId: number, channel: DashboardChannel) {
+  const db = getSupabase();
+  const [setting, feed] = await Promise.all([
+    db.from("hommio_community_setting").select("enabled")
+      .eq("customer_id", customerId).eq("channel", channel).maybeSingle().retry(false),
+    db.from("hommio_visible_community_post")
+      .select("id, title, author, source, rating, image_url, product_id, product_title", { count: "exact" })
+      .eq("customer_id", customerId).eq("channel", channel)
+      .order("posted_at", { ascending: false, nullsFirst: false }).order("id").limit(100).retry(false),
+  ]);
+  if (setting.error) throw setting.error;
+  if (setting.data?.enabled !== true) return { enabled: false } as const;
+  if (feed.error) throw feed.error;
+  return { enabled: true, total: feed.count ?? feed.data.length, posts: feed.data } as const;
 }
 
 export async function loadDashboardFacts(customerId: number): Promise<DashboardFacts> {

@@ -11,12 +11,10 @@
   const endDate = Date.UTC(2026, 11, 2);
   const dayMs = 86400000;
   const number = new Intl.NumberFormat('en-US');
-  const usd = new Intl.NumberFormat('en-US', {style:'currency',currency:'USD',maximumFractionDigits:0});
   const dateFmt = new Intl.DateTimeFormat('en-US', {month:'short',day:'numeric',timeZone:'UTC'});
   const sampleDays=90;
   const isoDay = time => new Date(time).toISOString().slice(0,10);
   const firstReportDay=isoDay(endDate-(sampleDays-1)*dayMs), lastReportDay=isoDay(endDate);
-  const money = x => usd.format(x);
   const count = x => number.format(x);
   const percent = v => (Math.round(v * 1000) / 10).toLocaleString('en-US') + '%';
   const ratio = (a,b) => b ? a / b : 0;
@@ -93,12 +91,16 @@
     }
     return eventCache = rows;
   }
-  function totals(rows) {
-    const claimed=new Set(), repeatHouseholds=new Set();
+  function firstCouponStoreVisits(rows) {
+    const claimed=new Set(), visits=new Map();
     for(const row of rows){
       if(row.claim)claimed.add(row.household);
-      if((row.use || row.redirect || row.searchRedirect) && claimed.has(row.household))repeatHouseholds.add(row.household);
+      if((row.use || row.redirect) && claimed.has(row.household) && !visits.has(row.household))visits.set(row.household,row.day);
     }
+    return visits;
+  }
+  function totals(rows) {
+    const repeatHouseholds=firstCouponStoreVisits(rows);
     const activeCount=unique(rows.filter(r=>r.active),'household');
     const impressions = sum(rows,'impression'), clicks = sum(rows,'click'), searches = sum(rows,'search');
     const starts = sum(rows,'survey'), completions = sum(rows,'completion');
@@ -136,121 +138,275 @@
     });
   }
   H.insightSeries = (days=30,offset=0) => series(inRange(events(),days,offset),days,offset);
-  function householdChart(points, key, label) {
-    const xStart = 36, xEnd = 506, yStart = 16, yEnd = 105;
-    const maximum = Math.max(1, ...points.map(point=>point[key]));
-    const x = index => points.length===1?(xStart+xEnd)/2:xStart+(xEnd-xStart)*index/(points.length-1);
-    const y = value => yEnd-(yEnd-yStart)*value/maximum;
-    const line = points.map((point,index)=>(index?'L':'M')+x(index)+' '+y(point[key])).join(' ');
-    const area = line+' L'+x(points.length-1)+' '+yEnd+' L'+xStart+' '+yEnd+' Z';
-    const ticks = [0,maximum].map(value=>'<line class="in-guide" x1="'+xStart+'" x2="'+xEnd+'" y1="'+y(value)+'" y2="'+y(value)+'"/><text x="'+(xStart-6)+'" y="'+(y(value)+4)+'" text-anchor="end">'+count(value)+'</text>').join('');
-    const tickCount=Math.min(points.length,4);
-    const labels=Array.from({length:tickCount},(_,i)=>{
-      const index=Math.round(i*(points.length-1)/Math.max(1,tickCount-1));
-      return '<text x="'+x(index)+'" y="125" text-anchor="middle">'+h(dateFmt.format(new Date(points[index].date)))+'</text>';
-    }).join('');
-    const point=points.length===1?'<circle cx="'+x(0)+'" cy="'+y(points[0][key])+'" r="3" fill="var(--in-accent)"/>':'';
-    return '<svg class="in-household-trend" viewBox="0 0 530 134" role="img" aria-label="'+h(label)+' trend">'+
-      ticks+'<path class="in-area" d="'+area+'"/><path class="in-line" d="'+line+'"/>'+point+labels+'</svg>';
+  const fullDate = new Intl.DateTimeFormat('en-US', {month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+  const amount = new Intl.NumberFormat('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+  const formatDate = date => fullDate.format(new Date(date));
+  const currencyAmount = (value,currency) => currency+' '+amount.format(value);
+  const dateSpan = (start,end) => start===end ? formatDate(start) : formatDate(start)+' – '+formatDate(end);
+
+  function trendChart(points, label, {kind='line', caption=label, format=count, formatAxis=format}={}) {
+    if(!points?.length) return '';
+    const width=520, top=4, bottom=68;
+    const maximum=Math.max(0,...points.map(point=>point.value));
+    const y=value=>bottom-(bottom-top)*value/(maximum||1);
+    const span=width/points.length;
+    const x=index=>span*(index+.5);
+    const barWidth=Math.min(24,span*.67);
+    const shape=kind==='bar' ? points.map((point,index)=>
+      '<rect class="in-trend-bar" x="'+(x(index)-barWidth/2)+'" y="'+y(point.value)+'" width="'+barWidth+'" height="'+(bottom-y(point.value))+'"/>').join('') :
+      (points.length===1 ? '<line class="in-line" x1="'+(x(0)-2)+'" x2="'+(x(0)+2)+'" y1="'+y(points[0].value)+'" y2="'+y(points[0].value)+'"/>' :
+        '<polyline class="in-line" points="'+points.map((point,index)=>x(index)+','+y(point.value)).join(' ')+'"/>');
+    const pointLabel=point=>formatDate(point.date)+' · '+format(point.value);
+    const latest=points.at(-1);
+    const dates=[...new Set([0,Math.floor((points.length-1)/2),points.length-1])];
+    return '<figure class="in-chart" data-chart-kind="'+kind+'"><figcaption>'+h(caption)+'</figcaption>'+
+      '<div class="in-chart-grid"><div class="in-chart-axis" aria-hidden="true"><span>'+h(formatAxis(maximum))+'</span><span>0</span></div>'+
+      '<div class="in-chart-plot"><svg viewBox="0 0 '+width+' 72" preserveAspectRatio="none" role="img" aria-label="'+h(label)+' trend">'+
+      '<path class="in-guide" d="M0 '+top+'H'+width+' M0 '+bottom+'H'+width+'"/>'+shape+'</svg>'+
+      '<div class="in-chart-targets" role="group" aria-label="'+h(caption)+' data points">'+points.map((point,index)=>
+        '<button type="button" tabindex="'+(index===points.length-1?'0':'-1')+'" aria-label="'+h(pointLabel(point))+
+        '" style="--chart-y:'+(y(point.value)/72*100)+'%"></button>').join('')+'</div></div>'+
+      '<div class="in-chart-dates" aria-hidden="true" style="--date-columns:'+points.length+'">'+dates.map(index=>
+        '<span style="grid-column:'+(index+1)+'">'+h(dateFmt.format(new Date(points[index].date)))+'</span>').join('')+'</div></div>'+
+      '<output aria-live="off">'+h(pointLabel(latest))+'</output></figure>';
+  }
+
+  H.afterRender?.(()=>{
+    document.querySelectorAll('.in-chart').forEach(chart=>{
+      const targets=[...chart.querySelectorAll('button')];
+      const output=chart.querySelector('output');
+      let selected=targets.findIndex(target=>target.tabIndex===0);
+      const show=target=>{
+        chart.querySelector('[data-chart-current]')?.removeAttribute('data-chart-current');
+        target.setAttribute('data-chart-current','');
+        output.value=target.getAttribute('aria-label');
+      };
+      show(targets[selected]);
+      targets.forEach((target,index)=>{
+        target.addEventListener('pointerenter',()=>show(target));
+        target.addEventListener('focus',()=>{
+          targets[selected].tabIndex=-1;
+          selected=index;
+          target.tabIndex=0;
+          show(target);
+        });
+        target.addEventListener('keydown',event=>{
+          const next={ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:targets.length-1}[event.key];
+          if(next===undefined)return;
+          event.preventDefault();
+          targets[Math.max(0,Math.min(targets.length-1,next))].focus();
+        });
+      });
+      chart.addEventListener('pointerleave',()=>show(targets[selected]));
+    });
+  });
+
+  H.action('in-sort-analytics',button=>{
+    const header=button.closest('th');
+    const index=header.cellIndex;
+    const direction=header.getAttribute('aria-sort')==='descending'?'ascending':'descending';
+    const table=button.closest('table');
+    table.querySelector('th[aria-sort]')?.removeAttribute('aria-sort');
+    header.setAttribute('aria-sort',direction);
+    const value=row=>row.cells[index].dataset.sortValue;
+    const numeric=header.dataset.numeric!==undefined;
+    const rows=[...table.tBodies[0].rows];
+    rows.sort((a,b)=>{
+      const first=value(a),second=value(b);
+      if(first==null||second==null)return Number(first==null)-Number(second==null);
+      const order=numeric?Number(first)-Number(second):first.localeCompare(second);
+      return direction==='ascending'?order:-order;
+    });
+    table.tBodies[0].append(...rows);
+  });
+
+  H.analyticsTable=(label,columns,rows,sortIndex)=>'<div class="table-scroll in-analytics-table" role="region" tabindex="0" aria-label="'+h(label)+'">'+
+    '<table class="data-table"><thead><tr>'+columns.map(([title,numeric,sortable=true],index)=>
+      '<th scope="col"'+(numeric?' data-numeric':'')+(index===sortIndex?' aria-sort="descending"':'')+'>'+
+      (sortable?'<button type="button" class="in-sort-trigger" data-do="in-sort-analytics">'+h(title)+'<span aria-hidden="true"></span></button>':h(title))+'</th>').join('')+
+    '</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map((cell,index)=>{
+      const tag=index===0?'th':'td';
+      const value=cell?.value ?? cell;
+      const key=cell?.sort ?? value;
+      return '<'+tag+(index===0?' scope="row"':'')+(columns[index][1]?' data-numeric':'')+
+        (key==null||typeof key==='object'?'':' data-sort-value="'+h(key)+'"')+'>'+
+        (cell?.html ?? (value==null?'—':h(typeof value==='number'?count(value):value)))+'</'+tag+'>';
+    }).join('')+'</tr>').join('')+'</tbody></table></div>';
+
+  function barList(items,format=count) {
+    const max=Math.max(1,...items.map(item=>item.value));
+    return '<ul class="in-rank-bars">'+items.map(item=>'<li><span>'+h(item.label)+'</span>'+
+      '<meter aria-hidden="true" min="0" max="'+max+'" value="'+item.value+'"></meter>'+
+      '<span class="in-bar-value">'+h(format(item.value,item))+'</span></li>').join('')+'</ul>';
   }
   const library=window.MetricLibrary;
-  const rawDescription={
-    revenue_household:'Estimate from households that claimed a coupon and then visited the store.',
-    repurchase_rate:'Estimated returning households as a share of active households.',
-    cumulative_revenue:'Revenue from the channel attribution report for the selected dates.',
-    verified_attributed_sales:'Attributed sales amount reported by the channel platform.',
-    revenue_report:'Attributed revenue and orders reported by the channel platform.'
+  const metricTitles={
+    revenue_household:'Coupon-to-store households',
+    cumulative_revenue:'Attributed revenue',
+    coupon_funnel:'Coupon activity'
+  };
+  const metricNotes={
+    active_household:'One count per card in the period.',
+    revenue_household:'Cards that claimed a coupon and then visited the store.',
+    cumulative_revenue:'Channel attribution report.',
+    survey_completion:'Completed submissions across all surveys.',
+    points_issued:'Points issued from Hommio actions.'
   };
   const removedCommunityMetrics = new Set(['related_product_clicks', 'synced_posts']);
-  function reportCatalog() {
-    return library.catalogFor(channel()).filter(metric => liveSettings() || !removedCommunityMetrics.has(metric.key));
+  function reportBoards() {
+    const live=liveSettings();
+    const catalog=library.catalogFor(channel()).filter(metric=>
+      metric.board!=='Business' && (live||!removedCommunityMetrics.has(metric.key)));
+    return library.layoutBoards(catalog.map(metric=>metric.key),catalog);
   }
-  let libraryDraft=[];
-  function selectedMetrics(){
-    if(!library)return [];
-    const catalog=reportCatalog(),allowed=new Set(catalog.map(m=>m.key));
-    return H.get('overview-metric-layout',library.defaultLayout(channel())).filter(key=>allowed.has(key));
-  }
-  function renderLibrary(focusKey){
-    const catalog=reportCatalog();
-    const groups=by(catalog,metric=>metric.board);
-    const allSelected=catalog.length>0 && libraryDraft.length===catalog.length;
-    const content='<div class="in-library"><div class="in-library-toolbar"><p>Choose the metrics and display order for '+channelName()+'.</p>'+
-      '<label><input id="in-library-all" type="checkbox" data-change="in-library-all" '+(allSelected?'checked ':'')+(catalog.length?'':'disabled')+'> Select all</label></div>'+groups.map(([board,entries])=>{
-      const selected=libraryDraft.filter(key=>entries.some(metric=>metric.key===key));
-      const ordered=[...selected.map(key=>entries.find(item=>item.key===key)),...entries.filter(item=>!selected.includes(item.key))];
-      return '<fieldset><legend>'+h(board)+'</legend>'+ordered.map(metric=>{
-        const order=selected.indexOf(metric.key),checked=order>=0;
-        const movement=checked?['earlier','later'].map(direction=>{
-          const disabled=direction==='earlier'?order===0:order===selected.length-1;
-          const label='Move '+metric.label+' '+direction;
-          return '<button type="button" class="in-move" data-do="in-library-move" data-key="'+metric.key+'" data-direction="'+direction+'" aria-label="'+h(label)+'" title="'+h(label)+'" '+(disabled?'disabled':'')+'>'+H.icon(direction==='earlier'?'arrow-up':'arrow-down',14)+'</button>';
-        }).join(''):'';
-        return '<div class="in-metric-choice"><label><input type="checkbox" data-change="in-library-toggle" data-key="'+metric.key+'" aria-label="'+h(metric.label)+'" '+(checked?'checked':'')+'><span><b>'+h(metric.label)+'</b><small>'+h(rawDescription[metric.key]||metric.description)+'</small></span></label><span>'+movement+'</span></div>';
-      }).join('')+'</fieldset>';
-    }).join('')+'</div>';
-    H.dialog('Dashboard metric library',content,H.button('Cancel','in-close')+H.button('Save metrics','in-library-save',{variant:'primary'}));
-    document.getElementById('in-library-all').indeterminate=libraryDraft.length>0 && !allSelected;
-    if(focusKey)document.querySelector('dialog input[data-key="'+focusKey+'"]')?.focus({preventScroll:true});
-  }
-  H.action('in-library',()=>{
-    if(!library)return;
-    libraryDraft=[...new Set(selectedMetrics())];
-    renderLibrary();
-  });
-  H.action('in-library-all',el=>{
-    const available=reportCatalog().map(metric=>metric.key);
-    libraryDraft=el.checked?[...new Set([...libraryDraft,...available])]:[];
-    renderLibrary();
-    document.getElementById('in-library-all').focus({preventScroll:true});
-  });
-  H.action('in-library-toggle',el=>{
-    libraryDraft=library.toggleMetric(libraryDraft,el.dataset.key);
-    renderLibrary(el.dataset.key);
-  });
-  H.action('in-library-move',el=>{
-    libraryDraft=library.moveMetric(libraryDraft,el.dataset.key,el.dataset.direction,reportCatalog());
-    renderLibrary(el.dataset.key);
-  });
-  H.action('in-library-save',()=>{
-    H.set('overview-metric-layout',libraryDraft.slice());
-    H.close();H.render();H.toast(channelName()+' metric layout saved.');
-  });
   H.action('in-refresh-sample',()=>{
     if(liveSettings())return;
     const version=sampleVersion()===1?2:1;
     H.set('report-sample-version',version);
     H.render();H.toast(channelName()+' sample activity and channel report updated.');
   });
-  const countMetrics = {
-    active_household:'active', revenue_household:'revenueHouseholds', product_impressions:'impressions',
-    recommendation_clicks:'clicks', dtc_jump:'redirects', amazon_jump:'redirects', search_volume:'searches',
-    no_result_searches:'misses', survey_completion:'completions', synced_posts:'posts',
-    related_product_clicks:'postClicks', points_issued:'points', points_action_completion:'actions', tool_usage:'tools'
-  };
-  const rates = {search_hit_rate:'matchRate', search_jump_rate:'redirectRate', repurchase_rate:'repeatRate'};
-  function metricReadout(key, result, rows) {
-    if(key==='points_issued' && H.connected('toki')) return 'Awaiting Toki ledger';
-    if(Object.hasOwn(countMetrics,key)) return count(result[countMetrics[key]]);
-    if(Object.hasOwn(rates,key)){
-      const value=result[rates[key]];
-      return value==null?'No activity yet':percent(value);
+  const providerName=source=>({shopify:'Shopify',amazon_attribution:'Amazon Attribution'})[source]||source;
+  const ratioText=(numerator,denominator)=>denominator>0?percent(numerator/denominator):'—';
+  const sortedBy=(rows,field)=>[...rows].sort((a,b)=>b[field]-a[field] || a.label.localeCompare(b.label));
+  const percentCell=(numerator,denominator)=>denominator>0?
+    {value:ratioText(numerator,denominator),sort:numerator/denominator}:null;
+
+  function reportSummary(reports) {
+    if(!reports.length)return {
+      status:'No report yet',note:providerName(channel()==='dtc'?'shopify':'amazon_attribution')
+    };
+    const ordered=[...reports].sort((a,b)=>a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
+    const currency=ordered[0].currency;
+    const sources=[...new Set(ordered.map(row=>providerName(row.source)))].join(' · ');
+    const mixed=ordered.some(row=>row.currency!==currency);
+    const overlap=ordered.some((row,index)=>index>0 && row.start<=ordered[index-1].end);
+    const contiguous=ordered.every((row,index)=>index===0 || Date.parse(row.start)-Date.parse(ordered[index-1].end)===dayMs);
+    const format=value=>currencyAmount(value,currency);
+    let cents=0;
+    const cumulative=ordered.map(row=>{
+      cents+=Math.round(row.revenue*100);
+      return {date:row.end,value:cents/100};
+    });
+    const coverage=contiguous?dateSpan(ordered[0].start,ordered.at(-1).end):count(ordered.length)+' report periods';
+    return mixed||overlap ? {status:mixed?'Multiple report currencies':'Overlapping report periods',note:sources} :
+      {value:format(cents/100),note:sources+' · '+coverage,
+        content:contiguous&&ordered.length>1?trendChart(cumulative,'Attributed revenue',{caption:'Cumulative by report period',format,formatAxis:count}):''};
+  }
+
+  function searchViews({searches,hits,misses,series,terms,jumps}) {
+    const ranked=sortedBy(terms,'searches');
+    const missed=sortedBy(terms.filter(term=>term.misses>0),'misses');
+    const fraction=(num)=>({value:ratioText(num,searches),note:searches?
+      count(num)+' / '+count(searches)+' searches':'No searches in this period'});
+    const fullList=ranked.length>1?'<details class="in-full-list"><summary>All search terms</summary>'+
+      H.analyticsTable('All search terms',[['Search term'],['Searches',true]],ranked.map(term=>[term.label,term.searches]),1)+'</details>':'';
+    return {
+      search_volume:{value:count(searches),content:searches?trendChart(series,'Search volume',{kind:'bar',caption:'Searches by day'}):''},
+      search_hit_rate:fraction(hits),
+      ...(jumps==null?{}:{search_jump_rate:fraction(jumps)}),
+      top_search_terms:ranked.length ? {content:barList(ranked.slice(0,8).map(term=>({label:term.label,value:term.searches})))+fullList} :
+        {status:searches?'No search terms available':'No searches in this period'},
+      no_result_searches:{value:count(misses),unit:'searches',
+        content:missed.length?H.analyticsTable('No-result search terms',[['Search term'],['No results',true],['Searches',true],['No-result rate',true]],
+          missed.map(term=>[term.label,term.misses,term.searches,percentCell(term.misses,term.searches)]),1):''}
+    };
+  }
+
+  function surveyResults(questions) {
+    return questions.map(question=>{
+      const responses=count(question.total)+' responses';
+      const detail=question.kind==='text' ?
+        '<ul class="in-survey-answers">'+question.answers.map(answer=>'<li>'+h(answer)+'</li>').join('')+'</ul>' :
+        question.kind==='rating' ? '<div class="in-rating-chart" data-chart-kind="bar">'+question.answers.map(answer=>
+          '<div><span>'+h(count(answer.value))+'</span><meter aria-hidden="true" min="0" max="'+Math.max(1,question.total)+'" value="'+answer.value+
+          '"></meter><span>'+h(answer.label)+'</span></div>').join('')+'</div>' :
+          barList(sortedBy(question.answers,'value'),value=>count(value)+' · '+ratioText(value,question.total));
+      return '<section class="in-survey-question"><h4>'+h(question.label)+'</h4><p>'+h(responses)+'</p>'+detail+'</section>';
+    }).join('');
+  }
+
+  function rankedProducts(products) {
+    const sorted=sortedBy(products,'clicks');
+    return H.analyticsTable('Recommended product ranking',
+      [['Product'],['Impressions',true],['Recommendation clicks',true],['Store visits',true],['Recommendation CTR',true]],
+      sorted.map(product=>[product.label,product.impressions,product.clicks,product.visits,percentCell(product.clicks,product.impressions)]),2);
+  }
+
+  function couponStages(coupon) {
+    const stages=[['Unlocked',coupon.unlocks],['Claimed',coupon.claims],['Store visits with a coupon',coupon.storeVisits]];
+    const linked=coupon.linked===true;
+    return '<dl class="in-coupon-stages"'+(linked?' data-chart-kind="funnel"':'')+'>'+stages.map(([label,value],index)=>{
+      const previous=stages[index-1]?.[1];
+      return '<div><dt>'+label+'</dt><dd>'+h(value==null?'Awaiting data source':count(value))+'</dd>'+
+        (linked?'<meter aria-hidden="true" min="0" max="'+Math.max(1,stages[0][1])+'" value="'+value+'"></meter>':'')+
+        (linked&&index>0?'<dd class="in-stage-rate">'+h(ratioText(value,previous))+' of previous stage</dd>':'')+'</div>';
+    }).join('')+'</dl>';
+  }
+
+  function metricViews({readings=[],reports,search,survey,coupon,products,tools,points,actions}={}) {
+    const values=Object.fromEntries(readings.map(reading=>[reading.key,reading.display!=null
+      ? {value:/^\d+$/.test(reading.display)?count(Number(reading.display)):reading.display}
+      : reading.state==='no_activity'?{value:'0'}:{status:reading.note}]));
+    const active=readings.find(reading=>reading.key==='active_household');
+    const store=readings.find(reading=>reading.key==='revenue_household');
+    const exposure=readings.find(reading=>reading.key==='product_impressions');
+    const views={
+      ...values,
+      ...(store?{revenue_household:{...values.revenue_household,estimate:true,
+        content:trendChart(store.series,'Coupon-to-store households',{kind:'bar',caption:'First store visits after claiming, by day'})}}:{}),
+      ...(active?{active_household:{...values.active_household,
+        content:trendChart(active.series,'Active Household',{caption:'Daily active cards'})}}:{}),
+      ...(exposure?{product_impressions:{...values.product_impressions,unit:'impressions',
+        content:trendChart(exposure.series,'Product impressions',{caption:'Impressions by day'})}}:{}),
+      ...(reports?{cumulative_revenue:reportSummary(reports)}:{}),
+      ...(search?searchViews(search):{}),
+      ...(survey?{survey_completion:{value:count(survey.completed),unit:'submissions',
+        content:survey.completed?trendChart(survey.series,'Survey completion',{kind:'bar',caption:'Submissions by day'}):''}}:{}),
+      ...(survey?.questions?{survey_results:survey.questions.length?{content:surveyResults(survey.questions)}:
+        {status:'No survey results in this period'}}:{}),
+      ...(coupon?{coupon_funnel:{content:couponStages(coupon)}}:{}),
+      ...(products?{product_ranking:products.length?{content:rankedProducts(products)}:{status:'No product activity in this period'}}:{}),
+      ...(tools?{tool_usage:tools.length?{content:barList(sortedBy(tools,'value'))}:{status:'No tool activity in this period'}}:{}),
+      ...(points?{points_issued:points.status?{status:points.status}:{value:count(points.total),unit:'pts',
+        content:points.total?trendChart(points.series,'Points issued',{kind:'bar',caption:'Points issued by day'}):''}}:{}),
+      ...(actions?{points_action_completion:actions.length?{content:barList(sortedBy(actions,'value'))}:{status:'No completed actions in this period'}}:{})
+    };
+    const impressions=Number(readings.find(reading=>reading.key==='product_impressions')?.display);
+    const clicks=Number(readings.find(reading=>reading.key==='recommendation_clicks')?.display);
+    if(impressions>0 && Number.isFinite(clicks))views.recommendation_clicks.note=ratioText(clicks,impressions)+' recommendation CTR';
+    return views;
+  }
+
+  function analyticsBoards(metrics,community,{pending=false,error=false}={}) {
+    function card(metric,type) {
+      const key=metric.key;
+      const {value,unit,status,note,content,estimate}=metrics[key]||{};
+      const fallback=pending?'':error?'Could not load':'Awaiting data source';
+      const message=status||(value==null&&!content?fallback:'');
+      const detail=note??metricNotes[key]??(message?metric.description:'');
+      const title=metricTitles[key]||metric.label;
+      return '<article class="panel in-metric-card in-metric-'+type+'" data-analyse-metric="'+key+'">'+
+        '<div class="in-metric-heading"><h3>'+h(title)+'</h3>'+(estimate?'<span class="in-estimate">Estimated</span>':'')+'</div>'+
+        (pending?'<span class="in-value-skeleton" aria-hidden="true"></span>':
+          value!=null?'<div class="in-metric-value"><strong>'+h(value)+'</strong>'+(unit?'<span>'+h(unit)+'</span>':'')+'</div>':'')+
+        (message?'<p class="in-metric-status">'+h(message)+'</p>':'')+
+        (detail?'<p class="in-metric-note">'+h(detail)+'</p>':'')+(content||'')+'</article>';
     }
-    switch(key){
-      case 'cumulative_revenue':
-      case 'verified_attributed_sales': return money(result.revenue);
-      case 'product_ranking': return count(unique(rows.filter(r=>r.impression),'productIndex'))+' products';
-      case 'top_search_terms': return by(rows.filter(r=>r.search),r=>r.term).sort((a,b)=>b[1].length-a[1].length)[0]?.[0]||'No searches';
-      case 'survey_results': return count(result.completions)+' responses';
-      case 'coupon_funnel': return count(result.unlocks)+' unlocks · '+count(result.claims)+' claims · '+count(result.uses)+' uses';
-      case 'revenue_report': return money(result.revenue)+' · '+count(result.orders)+' orders';
-      default: return 'Unavailable';
-    }
+    const boards=reportBoards();
+    if(community&&!boards.some(section=>section.board==='Belonging'))boards.push({board:'Belonging',numbers:[],panels:[]});
+    return boards.map(({board,numbers,panels})=>{
+      const titles='<h2>'+h(board)+'</h2>';
+      if(board==='Belonging')return '<section class="in-metric-board" id="analytics-belonging" aria-label="Belonging">'+titles+community+'</section>';
+      const lead=board==='Overview';
+      return '<section class="in-metric-board" aria-label="'+h(board)+'">'+titles+
+        (numbers.length?'<div class="in-metric-grid'+(lead?' in-overview-grid':'')+'">'+numbers.map(metric=>card(metric,lead?'overview':'number')).join('')+'</div>':'')+
+        (panels.length?'<div class="in-analytics-panels">'+panels.map(metric=>card(metric,'detail')).join('')+'</div>':'')+'</section>';
+    }).join('');
   }
   let liveAnalytics;
   let analyticsError='';
   const analyticsPath=base+'/analytics';
-  H.action('in-retry-analytics',()=>{analyticsError='';H.render();});
+  H.action('in-retry-analytics',()=>{liveAnalytics=undefined;analyticsError='';H.render();});
   H.afterRender(()=>{
     if(H.ctx.path!==analyticsPath&&!H.ctx.path.startsWith(analyticsPath+'/')){
       liveAnalytics=undefined;
@@ -267,53 +423,24 @@
       if(!response.ok)throw new Error('Could not read Analytics from the database.');
       const payload=await response.json();
       if(!pending.isConnected)return;
-      liveAnalytics=new Map(payload.readings.map(reading=>[reading.key,reading]));
+      liveAnalytics=payload;
       H.render();
     })().catch(err=>{if(pending.isConnected){analyticsError=err.message;H.render();}});
   });
   function liveAnalyticsPage() {
-    const live=liveSettings();
-    const days=new Date(endDate).getUTCDate();
-    const rows=live?[]:inRange(events(),days,0);
-    const result=live?null:{...totals(rows),...attributed(days)};
-    const catalog=library.catalogFor(channel());
-    const boards=library.layoutBoards(selectedMetrics(),catalog);
-    const actions=H.button('Metric library','in-library')+
-      (live?'':H.button(sampleVersion()?'Run scheduled update':'Load sample data','in-refresh-sample'));
-    const intro=H.head({title:'Analytics',desc:'Metrics for this channel. Choose and arrange them from the metric library.',actions});
-    const source='<p class="in-attribution">'+channelName()+' metrics for this month. Counts come from Hommio activity. Revenue comes from the channel attribution report and is separate from card activity. '+(live?'':mockTag('Sample household activity and channel attribution reports.'))+'</p>';
-    const householdKeys=['active_household','revenue_household'];
-    const points=live?[]:series(rows,days);
-    function card(metric, type) {
-      const chart=type==='household';
-      const reading=liveAnalytics?.get(metric.key);
-      const chartPoints=live?reading?.series:points;
-      const readout=live?(reading?.display??reading?.note??(liveAnalytics?'Awaiting data source':'—')):metricReadout(metric.key,result,rows);
-      const note=metric.key==='active_household'?'Each card counts once this month. The trend shows daily opens.':rawDescription[metric.key]||metric.description;
-      return '<article class="panel in-metric-card in-metric-'+type+'" data-analyse-metric="'+metric.key+'">'+
-        '<div class="in-metric-heading"><div><h3>'+h(metric.label)+'</h3><p>'+h(note)+'</p></div>'+
-        '<strong>'+h(readout)+'</strong></div>'+
-        (chart&&chartPoints?.length?householdChart(chartPoints,live?'value':countMetrics[metric.key],metric.label):'')+'</article>';
-    }
-    const sections=boards.map(({board,numbers,panels})=>{
-      const households=numbers.filter(metric=>householdKeys.includes(metric.key));
-      const summary=numbers.find(metric=>metric.key==='cumulative_revenue');
-      const figures=numbers.filter(metric=>!householdKeys.includes(metric.key)&&metric!==summary);
-      return '<section class="in-metric-board" aria-label="'+h(board)+'"><h2>'+h(board)+'</h2>'+
-        (households.length?'<div class="in-household-grid">'+households.map(metric=>card(metric,'household')).join('')+'</div>':'')+
-        (summary?card(summary,'summary'):'')+
-        (figures.length?'<div class="in-metric-grid">'+figures.map(metric=>card(metric,'number')).join('')+'</div>':'')+
-        panels.map(metric=>card(metric,'detail')).join('')+'</section>';
-    });
-    const status=live&&!liveAnalytics?(analyticsError?'<div role="alert">'+h(analyticsError)+' '+H.button('Try again','in-retry-analytics')+'</div>':'<p id="in-analytics-pending" role="status">Loading Analytics…</p>'):'';
-    return intro+'<div class="stack in-report">'+source+status+(sections.join('')||'<p>Choose metrics from the library to add them here.</p>')+'</div>';
+    const intro=H.head({title:'Analytics'});
+    const period=liveAnalytics?.from&&liveAnalytics?.to ? ' · '+dateSpan(liveAnalytics.from.slice(0,10),liveAnalytics.to.slice(0,10))+' UTC':'';
+    const source='<p class="in-attribution">'+channelName()+' · This month'+h(period)+'</p>';
+    const pending=!liveAnalytics&&!analyticsError;
+    const status=pending?'<span id="in-analytics-pending" role="status">Loading Analytics…</span>':
+      analyticsError?'<div class="in-load-error" role="alert">'+h(analyticsError)+' '+H.button('Try again','in-retry-analytics')+'</div>':'';
+    const sections=analyticsBoards(metricViews(liveAnalytics),liveAnalytics?H.renderLiveCommunityAnalytics(liveAnalytics.community):'',{pending,error:analyticsError});
+    return intro+'<div class="stack in-report">'+source+status+sections+'</div>';
   }
 
   const dateRanges = new Map([
     ['month','This month'],['7','Last 7 days'],['30','Last 30 days'],['90','Last 90 days'],['custom','Custom dates']
   ]);
-  const channelMetrics = new Set(['cumulative_revenue','verified_attributed_sales','revenue_report']);
-
   function reportFilters(query) {
     const range = dateRanges.has(query.get('days')) ? query.get('days') : 'month';
     const custom = range==='custom';
@@ -367,12 +494,46 @@
     });
   });
 
+  function previewMetricData(rows,days,offset) {
+    const result=totals(rows);
+    const points=series(rows,days,offset);
+    const daily=key=>points.map(point=>({date:point.date,value:point[key]}));
+    const visitsByDay=new Map();
+    for(const day of firstCouponStoreVisits(rows).values())visitsByDay.set(day,(visitsByDay.get(day)||0)+1);
+    const reportSource=channel()==='amazon'?'amazon_attribution':'shopify';
+    const catalog=H.resources?.('products')||[];
+    const completions=rows.filter(row=>row.completion);
+    const couponCount=key=>new Set(rows.filter(row=>row[key]).map(row=>row.household+'/'+row.rewardIndex)).size;
+    return {
+      readings:[
+        {key:'active_household',display:String(result.active),series:result.active?daily('active'):null},
+        {key:'revenue_household',display:String(result.revenueHouseholds),
+          series:result.active?points.map(point=>({date:point.date,value:visitsByDay.get((endDate-Date.parse(point.date))/dayMs)||0})):null},
+        {key:'product_impressions',display:String(result.impressions),series:daily('impressions')},
+        {key:'recommendation_clicks',display:String(result.clicks)},
+        {key:channel()+'_jump',display:String(result.redirects)}
+      ],
+      reports:points.map(point=>({start:point.date,end:point.date,source:reportSource,currency:'USD',revenue:point.revenue,orders:point.orders})),
+      search:{searches:result.searches,hits:sum(rows,'matched'),misses:result.misses,jumps:sum(rows,'searchRedirect'),series:daily('searches'),
+        terms:by(rows.filter(row=>row.search),row=>row.term).map(([label,searches])=>
+          ({label,searches:searches.length,misses:searches.length-sum(searches,'matched')}))},
+      survey:{completed:result.completions,series:daily('completions'),questions:completions.length?[{
+        kind:'choice',label:'How do you brew your coffee?',total:completions.length,
+        answers:by(completions,row=>row.answer).map(([label,answers])=>({label,value:answers.length}))
+      }]:[]},
+      products:by(rows.filter(row=>row.impression),row=>row.productIndex).map(([index,productRows])=>
+        ({label:catalog[index]?.name||'Product '+(index+1),impressions:sum(productRows,'impression'),clicks:sum(productRows,'click'),visits:sum(productRows,'redirect')})),
+      tools:by(rows.filter(row=>row.tool),row=>['Shopping list','Recipes','Survey'][row.productIndex])
+        .map(([label,uses])=>({label,value:uses.length})),
+      points:H.connected('toki')?{status:'Awaiting Toki ledger'}:{total:result.points,series:daily('points')},
+      actions:result.actions?[{label:'Point-earning actions',value:result.actions}]:[],
+      coupon:{unlocks:couponCount('unlock'),claims:couponCount('claim'),storeVisits:couponCount('use'),linked:true}
+    };
+  }
+
   function analytics(path,query=new URLSearchParams()) {
     const filters=reportFilters(query);
-    const catalog=reportCatalog();
-    const boards=library.layoutBoards(selectedMetrics(),catalog);
-    const actions=H.button('Metric library','in-library')+
-      H.button(sampleVersion()?'Run scheduled update':'Load sample data','in-refresh-sample');
+    const actions=H.button(sampleVersion()?'Run scheduled update':'Load sample data','in-refresh-sample');
     const intro=H.head({title:'Analytics',actions});
     const controls=filterBar(filters);
     if(!filters.valid)return intro+'<div class="stack in-report">'+controls+
@@ -382,40 +543,14 @@
     const days=1+(Date.parse(filters.end)-Date.parse(filters.start))/dayMs;
     const periodRows=inRange(events(),days,offset);
     const rows=filters.batch?periodRows.filter(row=>row.batchId===filters.batch):periodRows;
-    const result={...totals(rows),...attributed(days,offset)};
     const period=filters.range==='month'?'this month':filters.start===filters.end?filters.start:filters.start+' – '+filters.end;
     const source='<p class="in-attribution">'+channelName()+' metrics for '+h(period)+'. '+
       (filters.batch?'Card activity for '+h(filters.batch)+'. ':'')+'Revenue is the channel total for the selected dates. '+
       mockTag('Sample household activity and channel attribution reports.')+'</p>';
-    const householdKeys=['active_household','revenue_household'];
-    const points=rows.length?series(rows,days,offset):[];
-    function card(metric, type) {
-      const isChannel=channelMetrics.has(metric.key);
-      const chart=type==='household' && points.length>0;
-      const note=isChannel && filters.batch?'Channel total for the selected dates.':
-        metric.key==='active_household'?'Each card counts once in the selected period. The trend shows daily opens.':rawDescription[metric.key]||metric.description;
-      const reading=rows.length || isChannel || metric.key==='points_issued' && H.connected('toki')
-        ? metricReadout(metric.key,result,rows) : 'No activity';
-      return '<article class="panel in-metric-card in-metric-'+type+'" data-analyse-metric="'+metric.key+'">'+
-        '<div class="in-metric-heading"><div><h3>'+h(metric.label)+'</h3><p>'+h(note)+'</p></div>'+
-        '<strong>'+h(reading)+'</strong></div>'+
-        (chart?householdChart(points,countMetrics[metric.key],metric.label):'')+'</article>';
-    }
-    const communityReport=H.communityAnalytics?.()||'';
-    if(communityReport && !boards.some(section=>section.board==='Belonging')) {
-      boards.push({board:'Belonging',numbers:[],panels:[]});
-    }
-    const sections=boards.map(({board,numbers,panels})=>{
-      const households=numbers.filter(metric=>householdKeys.includes(metric.key));
-      const summary=numbers.find(metric=>metric.key==='cumulative_revenue');
-      const figures=numbers.filter(metric=>!householdKeys.includes(metric.key)&&metric!==summary);
-      return '<section class="in-metric-board"'+(board==='Belonging'?' id="analytics-belonging"':'')+' aria-label="'+h(board)+'"><h2>'+h(board)+'</h2>'+
-        (households.length?'<div class="in-household-grid">'+households.map(metric=>card(metric,'household')).join('')+'</div>':'')+
-        (summary?card(summary,'summary'):'')+
-        (figures.length?'<div class="in-metric-grid">'+figures.map(metric=>card(metric,'number')).join('')+'</div>':'')+
-        panels.map(metric=>card(metric,'detail')).join('')+(board==='Belonging'?communityReport:'')+'</section>';
-    });
-    return intro+'<div class="stack in-report">'+controls+source+(sections.join('')||'<p>Choose metrics from the library to add them here.</p>')+'</div>';
+    const metrics=metricViews(previewMetricData(rows,days,offset));
+    if(filters.batch)metrics.cumulative_revenue.note+=' · Channel total for the selected dates';
+    const sections=analyticsBoards(metrics,H.communityAnalytics?.()||'');
+    return intro+'<div class="stack in-report">'+controls+source+sections+'</div>';
   }
   H.page(base+'/analytics',(path,query)=>liveSettings()?liveAnalyticsPage():analytics(path,query));
   const providers = [
@@ -433,7 +568,7 @@
   const inChannel=p=>Boolean(p && (channel()==='amazon'?p.id==='amazon':p.id!=='amazon'));
   H.communityAccountProviders=()=>providers.filter(p=>p.communityAccount&&inChannel(p));
   const liveProviders=['shopify','klaviyo','toki','amazon'];
-  const connectionLabels={connected:'Connected',disconnected:'Not connected',refresh_required:'Token refresh required',unknown:'Unknown'};
+  const connectionLabels={connected:'Connected',disconnected:'Not connected',refresh_required:'Token refresh required',unknown:'Unknown',unavailable:'Unavailable'};
   H.connected=id=>inChannel(providerFor(id)) && Boolean(H.get('integration-'+id,providerFor(id)?.connected||false));
   H.setConnection=(id,value)=>{
     if(liveSettings() || !inChannel(providerFor(id))) return;
@@ -450,20 +585,37 @@
     const target=q.get('returnTo')||q.get('return')||'';
     return /^\/brand\/(dashboard|resources|magnets)(\/|\?|$)/.test(target)?target:'';
   }
+  function integrationSettingsPath(provider,query) {
+    return base+'/settings/integrations/'+provider+(query.size?'?'+query:'');
+  }
+  function liveIntegrationActions(provider,fact) {
+    const query=new URLSearchParams(H.ctx.query);
+    const path=integrationSettingsPath(provider.id,query);
+    if(fact.status==='disconnected')return H.link('Connect',path,{variant:'primary'});
+    if(fact.status!=='connected'&&fact.status!=='refresh_required'&&!(provider.id==='amazon'&&fact.configured===true))return '';
+    const settings=H.link('Settings',path,{attrs:{'aria-label':provider.name+' settings'}});
+    if(provider.id==='amazon'){
+      query.set('disconnect','1');
+      return H.actionMenu(provider.name,settings,H.link('Disconnect',integrationSettingsPath(provider.id,query),{variant:'danger'}));
+    }
+    return H.actionMenu(provider.name,settings,H.button('Disconnect','native-setting-disconnect',{variant:'danger',attrs:{'data-provider':provider.id}}));
+  }
   function integrationCard(p,selected) {
     const live=liveSettings(), yes=!live&&H.connected(p.id);
-    const muted=live?'<span data-integration-status aria-live="polite">'+connectionBadge(liveProviders.includes(p.id)?'loading':'unknown')+'</span>':
+    const supported=liveProviders.includes(p.id);
+    const muted=live?'<span data-integration-status aria-live="polite">'+connectionBadge(supported?'loading':'unavailable')+'</span>':
       H.badge(yes?'Connected':'Disconnected',yes?'green':'neutral')+' '+mockTag(p.name+' connection status is simulated in this workspace.');
     const attr='data-provider="'+p.id+'"';
     const action=live||yes?'':H.button('Connect','in-authorize',{variant:'primary',attrs:attr});
     const disconnect=!live&&yes?H.button('Disconnect','in-disconnect',{variant:'ghost',attrs:attr}):'';
-    const showSettings=live?liveProviders.includes(p.id):p.id==='toki'?yes:['shopify','klaviyo','amazon'].includes(p.id);
+    const showSettings=!live&&(p.id==='toki'?yes:['shopify','klaviyo','amazon'].includes(p.id));
     const settings=showSettings?H.link(p.name+' settings',base+'/settings/integrations/'+p.id+(H.ctx?.query?.size?'?'+H.ctx.query:''),{variant:'secondary'}):'';
+    const actions=live?(supported?'':'<button type="button" class="btn primary" disabled>Connect</button>'):H.actionMenu(p.name,settings,action,disconnect);
     const logo=p.id==='shopify'?'<img class="in-logo-image" src="./shopify-logo.png" alt="">':'<span class="in-logo in-logo-'+p.id+'" aria-hidden="true">'+p.mark+'</span>';
-    const scope=live&&liveProviders.includes(p.id)?' data-integration-id="'+p.id+'"':'';
+    const scope=live&&supported?' data-integration-id="'+p.id+'"':'';
     const catalog=live&&p.id==='amazon'?'<div class="in-sync"><span>Selling account setup</span><strong data-integration-config="amazon">—</strong></div>':'';
     return '<article class="panel in-provider'+(selected?' in-requested':'')+'" data-provider-card="'+p.id+'"'+scope+'><div class="in-provider-top">'+logo+'<span>'+muted+'</span></div><h2>'+h(p.name)+'</h2><ul>'+
-      p.capabilities.map(c=>'<li>'+h(c)+'</li>').join('')+'</ul>'+catalog+'<div class="in-sync"><span>Last sync '+(live?'':mockTag('This is the simulated sync history for '+p.name+'.'))+'</span><strong data-integration-sync>'+h(live?'—':syncLabel(p.id))+'</strong></div><div class="in-provider-buttons">'+settings+action+disconnect+'</div></article>';
+      p.capabilities.map(c=>'<li>'+h(c)+'</li>').join('')+'</ul>'+catalog+'<div class="in-sync"><span>Last sync '+(live?'':mockTag('This is the simulated sync history for '+p.name+'.'))+'</span><strong data-integration-sync>'+h(live?'—':syncLabel(p.id))+'</strong></div><div class="in-provider-buttons"'+(live?' data-integration-actions':'')+'>'+actions+'</div></article>';
   }
   function settingsFact(label,value,attrs=''){
     return '<div><dt>'+h(label)+'</dt><dd'+attrs+'>'+h(value)+'</dd></div>';
@@ -492,7 +644,7 @@
         if(result.channel===selected)facts=result.providers||{};
       }
     } catch {
-      // Request failures leave the status unknown. Authorization still opens in Admin.
+      // Request failures leave the status unknown.
     }
     for(const target of targets){
       if(!target.isConnected)continue;
@@ -509,6 +661,8 @@
           id==='shopify'?fact.shop:fact.account;
         config.textContent=typeof value==='string'&&value?value:'—';
       }
+      const actions=target.querySelector('[data-integration-actions]');
+      if(actions)actions.innerHTML=liveIntegrationActions(providerFor(id),fact);
     }
   }
   H.updateShopifyAuthorization=(target,state)=>{
@@ -659,7 +813,7 @@
   });
   const defaultIdentity={
     name:'Fieldwork Coffee',website:'https://fieldwork.example',logo:'',
-    primaryColor:'#B850D1',secondaryColor:'#EADBF3'
+    ...H.defaultPreviewColors
   };
   const brandFieldExamples={
     name:'Example brand name supplied by the workspace.',
@@ -677,6 +831,7 @@
     d.secondaryColor=savedColor(saved.secondaryColor,defaultIdentity.secondaryColor);
     if(Array.isArray(saved.mockFields)){
       d.mockFields=saved.mockFields.filter(key=>Object.hasOwn(brandFieldExamples,key));
+      for(const key of ['primaryColor','secondaryColor'])if(d.mockFields.includes(key))d[key]=defaultIdentity[key];
     }else{
       // Earlier saves copied untouched defaults along with any fields the operator changed.
       d.mockFields=Object.keys(brandFieldExamples).filter(key=>d[key]===defaultIdentity[key]);
@@ -728,17 +883,19 @@
   }
   function identityAppearance(d,{saved,canSave,canExtract,label='Sample settings',note=''}){
     const photo='<div class="in-logo-upload"><div id="in-current-logo">'+logoTag(d)+'</div>'+
-      '<label class="in-upload">Choose image<input type="file" accept="image/png,image/jpeg,image/webp" data-change="in-upload" aria-label="Upload brand logo"></label>'+
-      H.button('Use initials','in-initials',{variant:'ghost'})+'</div>';
+      '<input hidden type="file" accept="image/png,image/jpeg,image/webp" data-change="in-upload" aria-label="Upload brand logo" id="in-logo-file">'+
+      H.actionMenu('brand logo',H.button('Choose image','in-choose-logo'),H.button('Use initials','in-initials',{variant:'ghost'}))+'</div>';
+    const save=H.button('Save brand identity','in-save-identity',{variant:'primary',
+      attrs:canSave?{}:{disabled:true,'aria-describedby':'in-save-unavailable'}});
     return '<div class="in-identity"><section class="panel"><div class="panel-head"><h2>Brand appearance</h2>'+H.badge(saved?'Saved':label,saved?'green':'neutral')+'</div><div class="panel-body stack">'+
-      (note?'<p class="muted">'+h(note)+'</p>':'')+
+      (canSave&&note?'<p class="muted">'+h(note)+'</p>':'')+
       brandField('logo','<div class="field in-field"><span>Brand logo</span>'+photo+'<small class="muted">PNG, JPEG or WebP. Up to 800 KB.</small></div>')+
       brandField('name',field('Brand name','<input id="in-name" maxlength="60" required value="'+h(d.name)+'" data-input="in-preview">'))+
       brandField('primaryColor',H.colorField('primary','Primary color',d.primaryColor,'Colors the pack-size badge and the selected item in the bottom navigation.'))+
       brandField('secondaryColor',H.colorField('secondary','Secondary color',d.secondaryColor,'Colors the background of the Use Coupons strip below the product poster.'))+
       brandField('website',field('Website URL','<input id="in-site" type="url" required value="'+h(d.website)+'" data-input="in-preview">'))+
-      '<div class="in-form-actions">'+(canExtract?H.button('Extract website colors','in-extract-website'):'')+
-      (canSave?H.button('Save brand identity','in-save-identity',{variant:'primary'}):'')+'</div></div></section>'+identityPreview(d)+'</div>';
+      '<div class="in-form-actions">'+save+(canExtract?H.button('Extract website colors','in-extract-website'):'')+'</div>'+
+      (!canSave?'<p class="muted" id="in-save-unavailable">'+h(note)+'</p>':'')+'</div></section>'+identityPreview(d)+'</div>';
   }
   H.page(base+'/settings/identity',(_path,q)=>{
     const back=q.get('setup')==='1'?H.link('Back to dashboard',base+'/dashboard',{variant:'ghost',icon:'arrow-left'}):'';
@@ -754,12 +911,16 @@
   });
   async function readLiveIdentity(target){
     try {
-      const account=await H.readWorkspaceAccount();
+      const [session,config]=await Promise.allSettled([
+        H.readWorkspaceAccount(),H.settingsRequest('/api/config?view=brand-hub')
+      ]);
       if(!target.isConnected)return;
+      if(session.status==='rejected')throw session.reason;
+      const account=session.value;
       if(!account){target.innerHTML=H.settingsSignIn();return;}
       if(!account.access.canWriteBrandInfo){target.innerHTML='<p>Brand identity is read only for this account.</p>';return;}
-      const {brand}=await H.settingsRequest('/api/config?view=brand-hub');
-      if(!target.isConnected)return;
+      if(config.status==='rejected')throw config.reason;
+      const {brand}=config.value;
       canSaveLiveIdentity=Boolean(brand);
       identityDraft={name:brand?.brandName||account.customer.nickname||'',website:brand?.website||'',logo:brand?.brandLogo||'',
         primaryColor:savedColor(brand?.primaryColor,''),secondaryColor:savedColor(brand?.secondaryColor,''),mockFields:[]};
@@ -819,6 +980,7 @@
     } catch(error){if(el.isConnected)H.toast(error.message);}
     finally{if(el.isConnected){el.disabled=false;el.textContent='Extract website colors';}}
   });
+  H.action('in-choose-logo',()=>document.getElementById('in-logo-file')?.click());
   H.action('in-upload',el=>{
     const file=el.files?.[0]; if(!file) return;
     if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>800*1024) {
@@ -853,7 +1015,10 @@
     }
     if(live){
       const d=identityDraft;
+      const label=el.textContent;
       el.disabled=true;
+      el.setAttribute('aria-busy','true');
+      el.textContent='Saving…';
       try {
         const result=await H.settingsRequest('/api/brand','POST',{brandName:d.name,brandWebsite:d.website,brandLogo:d.logo,
           primaryColor:d.primaryColor,secondaryColor:d.secondaryColor});
@@ -862,7 +1027,13 @@
         if(H.ctx.query.get('setup')==='1')H.go(base+'/dashboard');else H.render();
         H.toast('Brand identity saved to '+result.updatedCount+(result.updatedCount===1?' card.':' cards.'));
       } catch(error){if(el.isConnected)H.toast(error.message);}
-      finally{if(el.isConnected)el.disabled=false;}
+      finally{
+        if(el.isConnected){
+          el.disabled=false;
+          el.removeAttribute('aria-busy');
+          el.textContent=label;
+        }
+      }
       return;
     }
     // Keep the single-color field readable in the standalone preview.

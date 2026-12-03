@@ -1,4 +1,5 @@
 export type Channel = "dtc" | "amazon";
+export const MAX_BANNER_POSITIONS = 5;
 export type Actor = "hommio" | "brand";
 
 export interface Box {

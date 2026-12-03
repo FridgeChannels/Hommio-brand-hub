@@ -41,7 +41,7 @@ const assets = new Map([
 
   ['quikr-destinations.js','text/javascript'],
   ['protein-series.css','text/css'],['hub.js','text/javascript'],['resources.js','text/javascript'],['magnets.js','text/javascript'],['order-record.js','text/javascript'],
-  ['insights.js','text/javascript'],['settings-native.js','text/javascript'],['hub.css','text/css'],
+  ['insights.js','text/javascript'],['settings-native.js','text/javascript'],['tokens.css','text/css'],['hub.css','text/css'],
   ['resources.css','text/css'],['magnets.css','text/css'],['insights.css','text/css'],
   ['hommio.png','image/png'],['fieldwork-cards.webp','image/webp'],['shopify-logo.png','image/png'],
   ['identity-colors.js','text/javascript'],['identity-colors.css','text/css'],['palette/color-tools.js','text/javascript'],
@@ -52,7 +52,7 @@ const assets = new Map([
   ['operations.js','text/javascript'],['operations.css','text/css'],['segments.js','text/javascript']
 ]);
 const localOrigins = ['http://localhost:'+port, 'http://127.0.0.1:'+port];
-const signInAssets = new Set(['/brand-ui-assets/hub.css','/brand-ui-assets/login.css','/brand-ui-assets/hommio.png']);
+const signInAssets = new Set(['/brand-ui-assets/tokens.css','/brand-ui-assets/hub.css','/brand-ui-assets/login.css','/brand-ui-assets/hommio.png']);
 const server = http.createServer(async (request,response) => {
   const url = new URL(request.url || '/', 'http://localhost');
   const {pathname} = url;
@@ -125,6 +125,10 @@ const server = http.createServer(async (request,response) => {
   if(pathname==='/' || pathname==='/index.html' || pathname.startsWith('/brand/')){
     const html=(await readFile(new URL('index.html',import.meta.url),'utf8')).replace('<head>', '<head>\n  <base href="/">');
     response.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}).end(html);
+    return;
+  }
+  if (/^(?:recipe-(?:editor|preview|presentation)\.(?:js|css)|recipe-ingredients\/[a-z-]+\.webp)$/.test(filename)) {
+    await serveStatic('/brand-ui-assets/' + filename, response);
     return;
   }
   const type=assets.get(filename);

@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
+const { revealAction } = require('./action-menu-test.cjs');
 
 const origin = process.env.HUB_LIVE_ORIGIN || 'http://127.0.0.1:8081';
 const settings = '/brand/settings/';
@@ -19,6 +20,10 @@ async function run() {
     page.setDefaultTimeout(5000);
     let canWrite = true;
     let canSaveIdentity = true;
+    let rejectIdentitySave = false;
+    let savedIdentity = {
+      brandName:'Existing brand title',website:'https://existing.example.test',brandLogo:'',primaryColor:'#112233',secondaryColor:'#B0C0D0'
+    };
     const actions = [];
     await page.route('**/api/auth/me?*', route => route.fulfill({ json: {
       customer: { nickname: 'Acceptance brand' }, authUser: { email: 'qa@example.test' },
@@ -55,11 +60,13 @@ async function run() {
       actions.push([route.request().method(),'/api/brand-colors',route.request().postDataJSON()]);
       return route.fulfill({json:{colors:{primary:'#123456',accent:'#654321'}}});
     });
-    await page.route('**/api/config?view=brand-hub', route => route.fulfill({json:{brand:canSaveIdentity?{
-      brandName:'Existing brand title',website:'https://existing.example.test',brandLogo:'',primaryColor:'#112233',secondaryColor:'#B0C0D0'
-    }:null}}));
+    await page.route('**/api/config?view=brand-hub', route => route.fulfill({json:{brand:canSaveIdentity?savedIdentity:null}}));
     await page.route('**/api/brand', route => {
-      actions.push([route.request().method(),'/api/brand',route.request().postDataJSON()]);
+      const body=route.request().postDataJSON();
+      actions.push([route.request().method(),'/api/brand',body]);
+      if(rejectIdentitySave)return route.fulfill({status:400,json:{error:'Identity save failed. Try again.'}});
+      savedIdentity={brandName:body.brandName,website:body.brandWebsite,brandLogo:body.brandLogo,
+        primaryColor:body.primaryColor,secondaryColor:body.secondaryColor};
       return route.fulfill({json:{updatedCount:2}});
     });
     await page.route('**/api/auth/logout', route => {
@@ -70,9 +77,9 @@ async function run() {
       await page.goto(origin + settings + path);
       const main = page.locator('main');
       assert.equal(await main.locator('a[href*="/brand-config"],a[href*="/brand-collect"],a[href*="/reorder/settings"],a[href*="/segment-config"]').count(), 0, path);
-      await main.getByRole('button', { name: action, exact: true }).waitFor();
+      await revealAction(main, 'button', action);
     }
-    const click=name=>page.getByRole('button',{name,exact:true}).click();
+    const click=async name=>(await revealAction(page,'button',name)).click();
     const fill=(name,value)=>page.getByLabel(name,{exact:true}).fill(value);
     const go=path=>page.goto(origin+settings+path);
     await go('integrations/shopify?channel=dtc');
@@ -111,22 +118,43 @@ async function run() {
     await page.getByText('Amazon setup saved.',{exact:true}).waitFor();
     const amazon = actions.find(([method,path])=>method==='PUT'&&path==='/api/reorder/amazon-setup')[2];
     assert.equal(amazon.sellingAccounts[0].sellerId,'F1234TEST');
-    await go('identity?channel=dtc');
-    assert.equal(await page.getByRole('textbox',{name:'Brand name',exact:true}).inputValue(),'Existing brand title');
+    await page.setViewportSize({width:809,height:749});
+    await go('identity?channel=amazon');
+    const brandName=page.getByRole('textbox',{name:'Brand name',exact:true});
+    const saveIdentity=page.getByRole('button',{name:'Save brand identity',exact:true});
+    assert.equal(await brandName.inputValue(),'Existing brand title');
+    assert.equal(await saveIdentity.isVisible(),true,'The form submit is visible before opening any menu');
     await fill('Website URL','https://example.test');
     await click('Extract website colors');
     await page.getByText('Website colors applied.',{exact:true}).waitFor();
     assert.equal(await page.getByRole('textbox',{name:'Primary color',exact:true}).inputValue(),'#123456');
     assert.equal(await page.getByRole('textbox',{name:'Secondary color',exact:true}).inputValue(),'#654321');
-    await click('Save brand identity');
+    const primary=page.getByRole('textbox',{name:'Primary color',exact:true});
+    await primary.fill('invalid');
+    const requestCount=actions.length;
+    await saveIdentity.click();
+    assert.equal(await primary.evaluate(input=>input===document.activeElement),true);
+    assert.equal(actions.length,requestCount);
+    await primary.fill('#123456');
+    rejectIdentitySave=true;
+    await saveIdentity.click();
+    await page.getByText('Identity save failed. Try again.',{exact:true}).waitFor();
+    assert.equal(await primary.inputValue(),'#123456');
+    rejectIdentitySave=false;
+    await saveIdentity.click();
     await page.getByText('Brand identity saved to 2 cards.',{exact:true}).waitFor();
     assert.deepEqual(actions.at(-1),['POST','/api/brand',{
       brandName:'Existing brand title',brandWebsite:'https://example.test',brandLogo:'',primaryColor:'#123456',secondaryColor:'#654321'
     }]);
+    await page.reload();
+    assert.equal(await primary.inputValue(),'#123456');
+    await page.setViewportSize({width:1440,height:900});
     canSaveIdentity=false;
     await go('identity?channel=dtc');
     await page.getByText('This brand has no card that can receive these settings. Changes stay in this preview.',{exact:true}).waitFor();
-    assert.equal(await page.getByRole('button',{name:'Save brand identity',exact:true}).count(),0);
+    assert.equal(await saveIdentity.isVisible(),true);
+    assert.equal(await saveIdentity.isDisabled(),true);
+    assert.match(await saveIdentity.getAttribute('aria-describedby'),/in-save-unavailable/);
     await go('account?channel=dtc');
     await click('Log out');
     await page.waitForURL(url=>url.pathname==='/login'&&url.searchParams.get('next')==='/brand/settings/account?channel=dtc');
@@ -134,6 +162,9 @@ async function run() {
 
     canWrite=false;
     actions.length=0;
+    await go('identity?channel=dtc');
+    await page.getByText('Brand identity is read only for this account.',{exact:true}).waitFor();
+    assert.equal(await saveIdentity.count(),0);
     for(const path of ['integrations/shopify?channel=dtc','integrations/toki?channel=dtc','integrations/amazon?channel=amazon']){
       await go(path);
       await page.getByText('Configuration is read only for this account.',{exact:true}).first().waitFor();

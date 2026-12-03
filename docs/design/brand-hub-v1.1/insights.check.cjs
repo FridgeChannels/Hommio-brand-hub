@@ -8,6 +8,7 @@ const saved = new Map()
 const mock = {
  colorField: (key,label,value,help) => '<label>'+label+'<input id="identity-hex-'+key+'" value="'+value+'">'+help+'</label>',
  consumerPreview: () => '<iframe data-consumer-home title="Consumer preview"></iframe>',
+ defaultPreviewColors: {primaryColor:'#9C432D',secondaryColor:'#F4E7DF'},
  afterRender: () => {},
  page: (route, fn) => pages.set(route, fn),
  action: (id, fn) => actions.set(id, fn),
@@ -15,6 +16,7 @@ const mock = {
  set: (key, value) => saved.set(key, value),
  h: String, icon: () => '', head: x => [x.title, x.actions, x.desc].join(' '),
  badge: String, button: (label) => label, link: (label, dest) => label + dest,
+ actionMenu: (label, ...items) => label + items.join(' '),
  resources: type => Array.from({length:3},(_,i)=>({id:type+i,name:type+' '+i})),
  magnetSummary: () => ({batches:[{id:'B1',name:'B1'},{id:'B2',name:'B2'}],campaigns:[{id:'C1',name:'C1'},{id:'C2',name:'C2'}]}),
  empty: (title, desc, action) => [title, desc, action].join(' '),
@@ -32,7 +34,7 @@ for(const board of ['overview','conversion','quikr','utility','belonging','rewar
  assert.equal(page('/brand/analytics/'+board),analytics,board+' opens the shared dashboard')
 }
 assert.match(analytics,/Active Household/)
-assert.match(analytics,/Cumulative revenue/)
+assert.match(analytics,/Attributed revenue/)
 const identityPage=page('/brand/settings/identity')
 for(const label of ['Brand logo','Primary color','Secondary color','Website URL']) assert.ok(identityPage.includes(label),'Brand identity missing '+label)
 assert.doesNotMatch(identityPage, /id="in-font"|id="in-preview-cta"/, 'Use the consumer app’s typography and actual experience')

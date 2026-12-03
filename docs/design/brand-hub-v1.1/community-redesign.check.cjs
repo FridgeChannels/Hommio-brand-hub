@@ -338,31 +338,23 @@ test('Load mockdata demonstrates successful discovery and six media cards with r
  }finally{await browser.close();}
 });
 
-test('Belonging omits legacy community cards and metric choices from saved layouts',async()=>{
+test('Standalone Belonging keeps the community report and omits legacy cards despite a saved layout',async()=>{
  const browser=await chromium.launch();
  try{
   for(const width of [1161,390]){
    const context=await browser.newContext({viewport:{width,height:960}});
    const page=await context.newPage();page.setDefaultTimeout(3000);
-   await page.goto(origin+'/brand/analytics?section=belonging');
    for(const channel of ['dtc','amazon']){
+    await page.goto('about:blank');
     await page.goto(origin+'/brand/analytics?section=belonging&channel='+channel);
     await page.evaluate(()=>Hub.set('overview-metric-layout',['active_household','related_product_clicks','synced_posts']));
     await page.reload();
     assert.equal(await page.locator('[data-analyse-metric="related_product_clicks"], [data-analyse-metric="synced_posts"]').count(),0);
-    await page.getByRole('button',{name:'Metric library',exact:true}).click();
-    const dialog=page.getByRole('dialog');
-    const all=dialog.getByRole('checkbox',{name:'Select all',exact:true});
-    await all.check();
-    await dialog.getByRole('button',{name:'Save metrics',exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'Metric library',exact:true}).count(),0);
     const belonging=page.getByRole('region',{name:'Belonging',exact:true});
     assert.equal(await belonging.getByRole('heading',{name:'Related product clicks',exact:true}).count(),0);
     assert.equal(await belonging.getByRole('heading',{name:'Synced posts',exact:true}).count(),0);
     assert.equal(await belonging.locator('[data-community-metric]').count(),6);
-    await page.getByRole('button',{name:'Metric library',exact:true}).click();
-    assert.equal(await dialog.getByRole('checkbox',{name:'Related product clicks',exact:true}).count(),0);
-    assert.equal(await dialog.getByRole('checkbox',{name:'Synced posts',exact:true}).count(),0);
-    await page.keyboard.press('Escape');
     await page.reload();
     assert.equal(await belonging.locator('[data-analyse-metric="synced_posts"], [data-analyse-metric="related_product_clicks"]').count(),0);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

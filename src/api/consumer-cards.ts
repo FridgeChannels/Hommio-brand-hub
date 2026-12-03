@@ -6,12 +6,14 @@ import {
   cardOAuthCallback,
 } from "./card-account.js";
 import { cardContext, type CardContext } from "./registered-card.js";
+import { MAX_BANNER_POSITIONS } from "../hommio/brand-console.js";
 import { matchQuikrDocument } from "../hommio/quikr-model.js";
 import { getRegisteredQuikrShortcuts, readQuikrDocumentForSearch } from "./card-quikr-shortcuts.js";
 import { serveCardCommunity } from "./card-community.js";
 import { claimCardCoupon } from "./card-coupon-claim.js";
 import { cardOutbound, cardMediaUrl, publicUrl } from "./card-outbound.js";
 import { recipeLibrary } from "../repositories/hommio-recipes.repo.js";
+import { serveRecipePreview } from "./recipe-preview.js";
 import { cardRecords } from "../repositories/card-records.repo.js";
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -74,6 +76,7 @@ export async function handleConsumerCards(
     }
     const sn = match![1]!.toUpperCase(),
       action = match![2] ?? "home";
+    if (await serveRecipePreview(req, res, sn, action)) return true;
     const method =
       match![3] || match![4] || action === "disconnect" || action === "events"
         ? "POST"
@@ -123,7 +126,7 @@ export async function handleConsumerCards(
         brand: model.brand,
         channel: model.channel,
         storefront: model.storefront ?? null,
-        banners: model.banners.map((v: Record<string, unknown>) => ({
+        banners: model.banners.slice(0, MAX_BANNER_POSITIONS).map((v: Record<string, unknown>) => ({
           title: v.title,
           destinationType: v.destinationType === "product" || v.destinationType === "activity"
             ? v.destinationType : undefined,
@@ -301,6 +304,7 @@ export async function handleConsumerCards(
           imageUrl: cardMediaUrl(recipe.imageUrl),
           ingredients: recipe.ingredients.map(ingredient => ({
             ...ingredient,
+            ...(ingredient.imageUrl !== undefined && { imageUrl: cardMediaUrl(ingredient.imageUrl) }),
             product: ingredient.product && {
               ...ingredient.product,
               imageUrl: cardMediaUrl(ingredient.product.imageUrl),

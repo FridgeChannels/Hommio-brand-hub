@@ -78,8 +78,7 @@
   function formalPage(q) {
     const amazon=channel()==='amazon';
     const amazonResources=H.amazonResources;
-    const actions=amazon?(amazonResources?.couponActions()||''):
-      importMenu()+H.link('Segment coupons','/brand/resources/segments');
+    const actions=amazon?(amazonResources?.couponActions()||''):importMenu();
     const intro=H.head({title:'Coupons',desc:'Manage the coupons and store promotions available on this channel.',actions});
     if(formalError)return intro+'<div role="alert"><p>'+h(formalError)+'</p>'+btn('Try again','cp-formal-retry')+
       (formalError.startsWith('Sign in')?H.link('Sign in','/login'):'')+'</div>';
@@ -128,8 +127,9 @@
         field('Hommio claim limit',input('cp-stock',row.claimLimit,'number','min="0" step="1" placeholder="No limit" '+(edit?'':'disabled')))+
         kv('Unlock threshold',threshold(row))+H.link('Manage in Points','/brand/resources/points')+
         kv('Checkout link',row.shopifyLinked?'Generated from the connected store and issued code.':'No linked Shopify discount.');
-      actions=(row.shopifyLinked&&formalCatalog.shop?btn('Sync codes','cp-formal-open-codes',{'data-id':id}):'')+
-        btn('Cancel','cp-close')+(edit?btn('Save changes','cp-formal-save',{'data-id':id},'primary'):'');
+      actions=btn('Cancel','cp-close')+H.actionMenu(row.title,
+        row.shopifyLinked&&formalCatalog.shop?btn('Sync codes','cp-formal-open-codes',{'data-id':id}):'',
+        edit?btn('Save changes','cp-formal-save',{'data-id':id},'primary'):'');
     }else if(row.source==='amazon'){
       body+=kv('Eligible ASINs',row.asins.join(', ')||'—')+kv('Schedule',row.schedule||'—');
     }
@@ -588,8 +588,8 @@
         tick('cp-enabled','Available for redeem',row.enabled!==false)+field('Stock',input('cp-stock',row.inventory,'number','min="0" step="1" required'))+
         condition+
         field('Redirect URL',input('cp-url',row.url,'url'));
-      if(row.source==='Shopify')actions+=btn('Sync codes','cp-codes',{'data-id':id});
-      actions+=foot+btn('Save changes','cp-save',{'data-id':id},'primary');
+      actions=foot+H.actionMenu(row.name,row.source==='Shopify'?btn('Sync codes','cp-codes',{'data-id':id}):'',
+        btn('Save changes','cp-save',{'data-id':id},'primary'));
     }
     const tag=row.sample?mock('Example provider record.'):mock(H.resourceMockScope?.('rewards',row));
     H.drawer(row.name,'<div class="res-form">'+tag+content+R.refs('rewards',id)+errors+'</div>',actions);
