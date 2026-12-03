@@ -10,7 +10,7 @@
 .in-metric-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
 .in-metric-heading h3{margin:0;font-size:15px}
 .in-metric-heading p{margin:4px 0 0;font-size:13px;color:var(--muted)}
-.in-metric-heading strong{font-size:20px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.in-metric-heading strong{font-size:20px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;white-space:pre-line}
 .in-metric-household strong,.in-metric-summary strong{font-size:clamp(25px,3vw,34px);line-height:1.05}
 .in-household-trend{display:block;width:100%;height:auto;margin-top:12px}
 .in-household-trend text{fill:var(--in-muted);font:12px system-ui,sans-serif}

@@ -3,6 +3,8 @@ import 'tsx/esm';
 import http from 'node:http';
 import {serveQuikrDiscovery} from './quikr-discovery.mjs';
 const { serveProteinSeries } = await import('./protein-series.mjs');
+const { handleAdminProductsApi } = await import('../../../src/api/admin-products.ts');
+const { handleAdminRecipesApi } = await import('../../../src/api/admin-recipes.ts');
 const { handleAuthLogin } = await import('../../../src/api/auth/handlers.ts');
 const { primeSessionVerification } = await import('../../../src/lib/auth/getCurrentCustomer.ts');
 const { serveStatic } = await import('../../../src/api/serve-static.ts');
@@ -49,6 +51,20 @@ const server = http.createServer(async (request,response) => {
     } catch(error) {
       errorJson(response,400,error instanceof Error?error.message:'Could not generate the Banner.');
     }
+    return;
+  }
+  if (request.method === 'GET' && pathname === '/api/admin/products' && url.searchParams.get('view') === 'catalog') {
+    response.setHeader('Cache-Control','private, no-store');
+    await handleAdminProductsApi(request,response,pathname,url);
+    return;
+  }
+  if (pathname === '/api/admin/recipes' && url.searchParams.get('view') === 'published') {
+    if (request.method === 'POST' && !localOrigins.includes(request.headers.origin)) {
+      response.writeHead(403).end();
+      return;
+    }
+    response.setHeader('Cache-Control','private, no-store');
+    await handleAdminRecipesApi(request,response,pathname,url);
     return;
   }
   if (request.method !== 'GET' && request.method !== 'HEAD') {

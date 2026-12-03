@@ -28,7 +28,7 @@
     const setupAction=!setup?'':H.get('setup-products',false)?H.link('Back to Dashboard','/brand/dashboard'):H.button('Confirm catalog','op-confirm-catalog',{variant:'primary',attrs:{disabled:!products.length}});
     const render=()=>H.head({title:'Products',desc:'Browse the authorized Amazon catalog for each selling account.',actions:setupAction+H.classicLink('Manage Amazon catalog','/reorder/products')})+
       panel('Amazon catalog items','<label class="res-search">'+H.icon('search')+'<input type="search" aria-label="Search Amazon products" data-input="op-catalog-search" placeholder="Search by product or ASIN"></label><div class="table-scroll"><table class="data-table"><thead><tr><th>Product</th><th>ASIN</th><th>Marketplace</th><th>Brand</th><th>Product types</th></tr></thead><tbody>'+
-        products.map(row=>'<tr data-catalog-row="'+h((row.name+' '+row.asin+' '+row.accountId).toLowerCase())+'"><td>'+H.button(row.name,'op-amazon-product',{variant:'ghost',attrs:{'data-id':row.id}})+'</td><td>'+h(row.asin)+'</td><td>'+h(row.marketplace)+'</td><td>'+h(row.brand||'Fieldwork Coffee')+'</td><td>'+h(row.tags)+'</td></tr>').join('')+'</tbody></table><p id="op-catalog-empty" '+(products.length?'hidden':'')+'>No matching catalog items.</p></div>',marker('Local Amazon selling accounts and sample catalog items'));
+        products.map(row=>'<tr data-catalog-row="'+h((row.name+' '+row.asin+' '+row.accountId).toLowerCase())+'"><td>'+H.button(row.name,'op-amazon-product',{variant:'ghost',attrs:{'data-id':row.id}})+'</td><td>'+h(row.asin)+'</td><td>'+h(row.marketplace||'—')+'</td><td>'+h(row.brand||(location.protocol==='file:'?'Fieldwork Coffee':'—'))+'</td><td>'+h(row.tags)+'</td></tr>').join('')+'</tbody></table><p id="op-catalog-empty" '+(products.length?'hidden':'')+'>No matching catalog items.</p></div>',marker('Local Amazon selling accounts and sample catalog items'));
     const id=q.get('detail');
     if(id)queueMicrotask(()=>{if(H.ctx.path===base+'products')amazonProduct(id);});
     return render();
@@ -36,8 +36,8 @@
   function amazonProduct(id){
     const r=H.resources('products').find(x=>x.id===id);
     if(!r){H.dialog('Product unavailable','<p>This item is outside this catalog.</p>',H.button('Close','shell-close'));return;}
-    H.drawer(r.name,'<div class="stack">'+marker('Amazon catalog fixture')+
-      '<div>ASIN <strong>'+h(r.asin)+'</strong></div><div>Marketplace <strong>'+h(r.marketplace)+'</strong></div><div>Classification <strong>'+h(r.tags)+'</strong></div><div>Product type <strong>'+h((r.productTypes||['Grocery']).join(', '))+'</strong></div><div>Attribution tag <strong>hommio-20</strong></div>'+external('Open product',jumpUrl(r))+
+    H.drawer(r.name,'<div class="stack">'+(location.protocol==='file:'?marker('Amazon catalog fixture'):'')+
+      '<div>ASIN <strong>'+h(r.asin)+'</strong></div><div>Marketplace <strong>'+h(r.marketplace)+'</strong></div><div>Classification <strong>'+h(r.tags)+'</strong></div><div>Product type <strong>'+h((r.productTypes||[location.protocol==='file:'?'Grocery':'—']).join(', '))+'</strong></div>'+(location.protocol==='file:'?'<div>Attribution tag <strong>hommio-20</strong></div>':'')+external('Open product',location.protocol==='file:'?jumpUrl(r):r.url)+
 +'</div>',H.button('Done','shell-close'));
   }
   H.action('op-amazon-product',el=>amazonProduct(el.dataset.id));
@@ -45,18 +45,115 @@
   H.action('op-catalog-search',el=>{let visible=0;for(const row of document.querySelectorAll('[data-catalog-row]')){row.hidden=!row.dataset.catalogRow.includes(el.value.trim().toLowerCase());if(!row.hidden)visible++;}document.getElementById('op-catalog-empty').hidden=visible>0;});
   function dtcProduct(row){
     const handle=safeUrl(row.url)?.pathname.split('/').filter(Boolean).at(-1)||'—';
-    return '<details class="ops-extra"><summary>Shopify product information</summary><dl><dt>Product ID</dt><dd>'+h(row.id)+'</dd><dt>Handle</dt><dd>'+h(handle)+'</dd><dt>Product type / vendor / status</dt><dd>'+h([row.productType||'Coffee',row.vendor||'Fieldwork Coffee',row.status||'Active'].join(' · '))+' '+marker('Example Shopify source fields')+'</dd></dl>'+external('Open product',jumpUrl(row))+'</details>';
+    return '<details class="ops-extra"><summary>Shopify product information</summary><dl><dt>Product ID</dt><dd>'+h(row.id)+'</dd><dt>Handle</dt><dd>'+h(handle)+'</dd><dt>Product type / vendor / status</dt><dd>'+h([row.productType||'—',row.vendor||'—',row.status||'—'].join(' · '))+' '+(location.protocol==='file:'?marker('Example Shopify source fields'):'')+'</dd></dl>'+external('Open product',location.protocol==='file:'?jumpUrl(row):row.url)+'</details>';
   }
 
-  const recipeSeed=[{id:'RC-001',owner:'Hommio',title:'Morning pour-over',mate:'Filter coffee'}];
-  H.page(base+'recipes',()=>{
-    const recipes=[...recipeSeed,...H.get('brand-recipes',[])];
-    const list=owner=>'<ul class="ops-list">'+recipes.filter(r=>r.owner===owner).map(r=>'<li><strong>'+h(r.title)+'</strong><span>'+h(r.mate)+'</span></li>').join('')+'</ul>';
-    return H.head({title:'Shopping list',desc:'Shopping lists stay available to cardholders. Each recipe pairs with a Mate product.',actions:H.button('Add recipe','op-recipe',{variant:'primary'})})+
-      panel('Your recipes',recipes.length>1?list('Brand'):'<p>No brand recipes yet.</p>')+panel('Hommio defaults',list('Hommio'),marker('Example default recipe and pairing'));
+  const recipePath=base+'recipes';
+  let recipeData;
+  const recipeEndpoint=()=>'/api/admin/recipes?view=published&channel='+encodeURIComponent(H.channel());
+
+  async function recipeRequest(options){
+    const response=await fetch(recipeEndpoint(),{credentials:'same-origin',cache:'no-store',...options});
+    if(response.status===401)throw new Error('Sign in to manage recipes for your brand.');
+    const result=await response.json();
+    if(!response.ok)throw new Error(result.error||'Could not load recipes.');
+    return result;
+  }
+
+  function recipeSummary(){
+    const rows=recipeData.recipes.map(recipe=>'<li><strong>'+h(recipe.title)+'</strong><span>'+
+      h(recipe.enabled?'Published':'Draft')+' · '+recipe.ingredients.length+' ingredients</span><span>'+
+      h(recipe.ingredients.map(row=>row.product?.title).filter(Boolean).join(', ')||'No product pairing')+'</span>'+
+      H.button('Edit','op-recipe',{attrs:{'data-id':recipe.id,'aria-label':'Edit '+recipe.title}})+'</li>');
+    return panel('Your recipes',rows.length?'<ul class="ops-list">'+rows.join('')+'</ul>':'<p>No recipes have been configured for this channel.</p>',
+      H.button('Add recipe','op-recipe',{variant:'primary'}));
+  }
+
+  H.page(recipePath,()=>H.head({title:'Shopping List',desc:'Publish recipes and product pairings to '+(amazon()?'Amazon':'DTC')+' cards.'})+
+    '<div id="op-live-recipes" aria-live="polite"><p>Loading recipes…</p></div>');
+  H.afterRender(()=>{
+    const container=document.getElementById('op-live-recipes');
+    if(!container)return;
+    recipeData=null;
+    if(location.protocol==='file:'){
+      container.innerHTML='<p>Open the signed-in Brand Hub to manage recipes.</p>';
+      return;
+    }
+    void recipeRequest().then(data=>{
+      if(!container.isConnected)return;
+      recipeData=data;
+      container.innerHTML=recipeSummary();
+    }).catch(error=>{
+      if(!container.isConnected)return;
+      container.innerHTML='<p role="alert">'+h(error.message)+'</p>'+H.link('Sign in','/login')+
+        H.button('Reload recipes','op-reload-recipes');
+    });
   });
-  H.action('op-recipe',()=>H.dialog('Add recipe','<div class="stack">'+field('Recipe title',input('ops-recipe-title'))+field('Mate product',input('ops-recipe-mate','','text','list="ops-mates"'))+'<datalist id="ops-mates">'+H.resources('products').map(p=>'<option value="'+h(p.name)+'"></option>').join('')+'</datalist>'+errorBox('ops-recipe-error')+'</div>',H.button('Cancel','shell-close')+H.button('Save recipe','op-save-recipe',{variant:'primary'})));
-  H.action('op-save-recipe',()=>{const title=read('ops-recipe-title'),mate=read('ops-recipe-mate');if(!title||!mate)return formError('ops-recipe-error','Enter a recipe title and a Mate product.');H.set('brand-recipes',[...H.get('brand-recipes',[]),{id:crypto.randomUUID(),owner:'Brand',title,mate}]);H.close();H.render();H.toast('Recipe saved');});
+  H.action('op-reload-recipes',()=>H.render());
+
+  function ingredientFields(row={},products=[]){
+    const productId=row.product?.id||'';
+    const former=productId&&!products.some(p=>p.id===productId)?opt(productId,row.product.title,productId):'';
+    const choices=opt('','No product pairing',productId)+former+products.map(p=>opt(p.id,p.title,productId)).join('');
+    return '<fieldset class="panel stack op-recipe-ingredient"><legend>Ingredient</legend>'+
+      field('Ingredient name','<input name="ingredient" required maxlength="160" value="'+h(row.name||'')+'">')+
+      field('Amount','<input name="amount" placeholder="1 cup" maxlength="80" value="'+h(row.amount||'')+'">')+
+      field('Other names, separated by commas','<input name="aliases" value="'+h(row.aliases?.join(', ')||'')+'">')+
+      field('Mate product','<select name="product">'+choices+'</select>')+
+      field('Pairing message','<input name="hint" maxlength="250" value="'+h(row.hint||'')+'">')+
+      H.button('Remove ingredient','op-remove-recipe-ingredient')+'</fieldset>';
+  }
+
+  H.action('op-recipe',el=>{
+    if(!recipeData)return;
+    const recipe=recipeData.recipes.find(row=>row.id===el.dataset.id);
+    const ingredients=recipe?.ingredients?.length?recipe.ingredients:[{}];
+    H.drawer(recipe?'Edit recipe':'Add recipe','<form id="op-recipe-form" class="stack" data-recipe-id="'+h(recipe?.id||'')+'">'+
+      '<h3>Recipe</h3>'+field('Recipe title',input('ops-recipe-title',recipe?.title||'','text','required maxlength="160"'))+
+      field('Cover image URL',input('ops-recipe-image',recipe?.imageUrl||'','text','maxlength="1500"'))+
+      field('Instructions','<textarea id="ops-recipe-body" rows="4" required maxlength="5000">'+h(recipe?.body||'')+'</textarea>')+
+      '<h3>Ingredients and product pairings</h3><div id="ops-recipe-ingredients" class="stack">'+ingredients.map(row=>ingredientFields(row,recipeData.products)).join('')+'</div>'+
+      H.button('Add ingredient','op-add-recipe-ingredient')+
+      field('Publication','<select id="ops-recipe-publication">'+opt('published','Published on '+(amazon()?'Amazon':'DTC'),recipe?.enabled===false?'draft':'published')+
+      opt('draft','Draft',recipe?.enabled===false?'draft':'published')+'</select>')+errorBox('ops-recipe-error')+'</form>',
+      H.button('Cancel','shell-close')+H.button('Save recipe','op-save-recipe',{variant:'primary'}));
+  });
+  H.action('op-add-recipe-ingredient',()=>{
+    const rows=document.getElementById('ops-recipe-ingredients');
+    if(rows.childElementCount>=30)return;
+    rows.insertAdjacentHTML('beforeend',ingredientFields({},recipeData.products));
+    rows.lastElementChild.querySelector('input').focus();
+  });
+  H.action('op-remove-recipe-ingredient',el=>{
+    const row=el.closest('fieldset');
+    if(row.parentElement.childElementCount<=1)return;
+    row.remove();
+    document.querySelector('[data-do="op-add-recipe-ingredient"]')?.focus();
+  });
+  H.action('op-save-recipe',async el=>{
+    const form=document.getElementById('op-recipe-form');
+    if(!form.reportValidity()||el.disabled)return;
+    const ingredients=[...form.querySelectorAll('.op-recipe-ingredient')].map(row=>{
+      const value=name=>row.querySelector('[name="'+name+'"]').value.trim();
+      return {name:value('ingredient'),amount:value('amount'),aliases:value('aliases').split(',').map(v=>v.trim()).filter(Boolean),
+        productId:value('product'),hint:value('hint')};
+    });
+    const enabled=read('ops-recipe-publication')==='published';
+    el.disabled=true;
+    try{
+      const data=await recipeRequest({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        id:form.dataset.recipeId||null,channel:H.channel(),title:read('ops-recipe-title'),body:read('ops-recipe-body'),
+        imageUrl:read('ops-recipe-image'),enabled,ingredients,
+      })});
+      const container=document.getElementById('op-live-recipes');
+      if(!container||!form.isConnected)return;
+      recipeData=data;
+      H.close();
+      container.innerHTML=recipeSummary();
+      H.toast(enabled?'Recipe published.':'Recipe saved as a draft.');
+    }catch(error){formError('ops-recipe-error',error.message);}
+    finally{el.disabled=false;}
+  });
 
   function quikrEntries(){
     const products=H.resources('products').map(p=>({id:p.id,title:p.name,kind:'Product',url:jumpUrl(p),terms:[p.name,p.productType,...(p.productTypes||[]),...(p.classifications||[]),...String(p.tags||'').split(',').map(s=>s.trim())]}));
@@ -167,20 +264,32 @@
 
   let collectionDraft;
   const collectionDefaults={sync:true,mode:'Default',sources:['Instagram'],tags:[]};
-  function communityConfig(){
-    const stored=H.get('community-collection',collectionDefaults);
+  const dtcSources={instagram:'Instagram',x:'X',product_review:'Product reviews'};
+  function communityConfig(live){
+    if(live&&!live.enabled) return panel('Collection settings','<div class="res-kv"><span>Authorization</span><strong>Awaiting written authorization</strong></div>');
+    const stored=live?{...live,mode:live.mode==='custom'?'Custom':'Default'}:H.get('community-collection',collectionDefaults);
     const settings={...stored,...collectionDraft};
-    const tags=[...new Set(H.resources('products').flatMap(row=>String(row.tags||'').split(',').map(tag=>tag.trim())).filter(Boolean))];
+    const tags=live?live.availableTags:[...new Set(H.resources('products').flatMap(row=>String(row.tags||'').split(',').map(tag=>tag.trim())).filter(Boolean))];
+    const sources=live?Object.keys(dtcSources):Object.values(dtcSources);
     const options=field('Collection mode','<select id="ops-community-mode" data-change="op-community-mode">'+opt('Default','Hommio finds good reviews',settings.mode)+opt('Custom','Choose channels and product tags',settings.mode)+'</select>');
-    const custom='<div id="ops-community-custom" '+(settings.mode==='Custom'?'':'hidden')+'>'+checks('Channels','op-source',['Instagram','X','Product reviews'],settings.sources)+checks('Product tags','op-tag',tags,settings.tags)+(tags.length?'':'<p>No product tags on this channel.</p>')+errorBox('ops-community-error')+H.button('Save collection settings','op-community-save')+'</div>';
-    return panel('Collection settings','<div class="stack"><p>Hommio has approved written authorization for this sample brand. '+marker('Simulated brand authorization')+'</p><label><input type="checkbox" data-change="op-community-sync" '+(settings.sync?'checked':'')+'> Sync incoming posts</label>'+
-      '<p>Hommio collects reviews with text and a four- or five-star rating that match one product.</p>'+(amazon()?'':options+custom)+'</div>');
+    const custom='<div id="ops-community-custom" '+(settings.mode==='Custom'?'':'hidden')+'>'+checks('Channels','op-source',sources,settings.sources,live?dtcSources:{})+checks('Product tags','op-tag',tags,settings.tags)+(tags.length?'':'<p>No product tags on this channel.</p>')+H.button('Save collection settings','op-community-save')+'</div>';
+    const authorization=live?'<div class="res-kv"><span>Authorization</span><strong>Enabled</strong></div>':'<p>Hommio has approved written authorization for this sample brand. '+marker('Simulated brand authorization')+'</p>';
+    return panel('Collection settings',authorization+'<fieldset id="ops-community-settings" class="stack" aria-label="Collection preferences"><label><input type="checkbox" data-change="op-community-sync" '+(settings.sync?'checked':'')+'> Sync incoming posts</label>'+
+      '<p>Published reviews include text, a four- or five-star rating and a matched product.</p>'+(amazon()?'':options+custom)+'</fieldset>'+errorBox('ops-community-error'));
   }
-  function checks(title,name,options,selected){return '<fieldset><legend>'+h(title)+'</legend><div class="ops-checks">'+options.map(s=>'<label><input type="checkbox" name="'+name+'" value="'+h(s)+'" data-change="op-community-draft" '+(selected.includes(s)?'checked':'')+'>'+h(s)+'</label>').join('')+'</div></fieldset>';}
+  function checks(title,name,options,selected,labels={}){return '<fieldset><legend>'+h(title)+'</legend><div class="ops-checks">'+options.map(s=>'<label><input type="checkbox" name="'+name+'" value="'+h(s)+'" data-change="op-community-draft" '+(selected.includes(s)?'checked':'')+'>'+h(Object.hasOwn(labels,s)?labels[s]:s)+'</label>').join('')+'</div></fieldset>';}
   function writeCommunity(patch){H.set('community-collection',{...collectionDefaults,...H.get('community-collection',{}),...patch});}
   H.afterRender(ctx=>{if(ctx.path!==base+'community')collectionDraft=undefined;});
-  H.action('op-community-sync',el=>{writeCommunity({sync:el.checked});H.toast('Sync setting saved');});
-  H.action('op-community-mode',el=>{
+  H.action('op-community-sync',async el=>{
+    if(H.saveCommunityCollection){if(!await H.saveCommunityCollection({action:'set-sync',sync:el.checked},'Sync setting saved'))el.checked=!el.checked;return;}
+    writeCommunity({sync:el.checked});H.toast('Sync setting saved');
+  });
+  H.action('op-community-mode',async el=>{
+    if(H.saveCommunityCollection){
+      const mode=el.value==='Custom'?'custom':'default';
+      if(!await H.saveCommunityCollection({action:'set-mode',mode},'Collection mode saved',()=>{collectionDraft=undefined;}))el.value=mode==='custom'?'Default':'Custom';
+      return;
+    }
     collectionDraft=undefined;
     writeCommunity(el.value==='Default'?{mode:'Default',sources:[],tags:[]}:{mode:'Custom'});H.render();
   });
@@ -193,6 +302,7 @@
     const selection=selectedCollection();
     if(!selection.sources.length)return formError('ops-community-error','Choose at least one channel.');
     if(!selection.tags.length)return formError('ops-community-error','Choose at least one product tag.');
+    if(H.saveCommunityCollection)return H.saveCommunityCollection({action:'set-custom',...selection},'Collection settings saved',()=>{collectionDraft=undefined;});
     writeCommunity(selection);collectionDraft=undefined;document.getElementById('ops-community-error').hidden=true;H.toast('Collection settings saved');
   });
   function wallet(){

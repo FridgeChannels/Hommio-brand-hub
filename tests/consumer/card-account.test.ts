@@ -1,0 +1,222 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { createHash } from "node:crypto";
+
+// Only the storage transport and Shopify are replaced. Cookie handling, state consumption,
+// tenant checks, callback, session lookup and sign-out run through the real handlers.
+const rows = vi.hoisted(() => ({
+  hommio_device_session: [] as Record<string, any>[],
+  hommio_device_oauth: [] as Record<string, any>[],
+}));
+const shop = vi.hoisted(() => ({
+  customer_id: 1,
+  shop_domain: "first.myshopify.com",
+  shopify_customer_account_client_id: "app",
+}));
+vi.mock("../../src/clients/supabase.client.js", () => ({
+  getSupabase: () => ({
+    rpc: (_name: string, { p_sn }: { p_sn: string }) => ({
+      maybeSingle: () => ({
+        data: { customer_id: 1, sn: p_sn, channel: "dtc" },
+      }),
+    }),
+    from: (table: keyof typeof rows) => {
+      const filters: ((row: Record<string, any>) => boolean)[] = [];
+      let deletion = false;
+      function execute() {
+        const matches = rows[table].filter((r) => filters.every((f) => f(r)));
+        if (deletion)
+          rows[table] = rows[table].filter((r) => !matches.includes(r));
+        return matches;
+      }
+      const q = {
+        insert: (r: Record<string, any>) => {
+          rows[table].push(r);
+          return { error: null };
+        },
+        delete: () => {
+          deletion = true;
+          return q;
+        },
+        select: () => q,
+        eq: (k: string, v: unknown) => {
+          filters.push((r) => r[k] === v);
+          return q;
+        },
+        gt: (k: string, v: string) => {
+          filters.push((r) => r[k] > v);
+          return q;
+        },
+        maybeSingle: () => ({ data: execute()[0] ?? null }),
+        then: (done: (v: unknown) => void) =>
+          done({ data: execute(), error: null }),
+      };
+      return q;
+    },
+  }),
+}));
+vi.mock("../../src/repositories/customer-shopify-config.repo.js", () => ({
+  getShopifyConfigByCustomerId: () => shop,
+}));
+vi.mock("../../src/api/shopify-customer-oauth.js", () => ({
+  getCustomerOAuthAppConfig: () => ({
+    customerId: 1,
+    clientId: "app",
+    clientSecret: null,
+  }),
+}));
+vi.mock("../../src/shopify/customer-account.api.js", async (original) => ({
+  ...(await original<
+    typeof import("../../src/shopify/customer-account.api.js")
+  >()),
+  discoverOpenIdConfiguration: () => ({
+    authorization_endpoint: "https://shop.example/authorize",
+    token_endpoint: "https://shop.example/token",
+  }),
+  discoverCustomerAccountApi: () => ({
+    graphql_api: "https://shop.example/graphql",
+  }),
+  exchangeCustomerAuthorizationCode: ({ code }: { code: string }) => ({
+    access_token: "token-" + code,
+  }),
+  fetchShopifyCustomerProfile: (_: string, token: string) => ({
+    id: token,
+    email: token.slice(6) + "@example.test",
+  }),
+}));
+import {
+  cardAccount,
+  cardOAuthCallback,
+} from "../../src/api/card-account.js";
+import type { CardContext } from "../../src/api/registered-card.js";
+const card: CardContext = {
+  sn: "TEST-1",
+  customer_id: 1,
+  channel: "dtc",
+  brand: "Fixture",
+  box_id: "box",
+};
+function request(cookie = "") {
+  return { headers: { cookie } } as IncomingMessage;
+}
+function response() {
+  const headers = new Map<string, string | string[]>();
+  const result = {
+    status: 0,
+    body: "",
+    getHeader: (k: string) => headers.get(k),
+    setHeader: (k: string, v: string | string[]) => headers.set(k, v),
+    writeHead: (status: number, h: Record<string, string>) => {
+      result.status = status;
+      for (const [k, v] of Object.entries(h)) headers.set(k, v);
+    },
+    end: (v = "") => {
+      result.body = v;
+    },
+    location: () => String(headers.get("Location")),
+    cookies: () =>
+      ((headers.get("Set-Cookie") ?? []) as string[]).map(
+        (v) => v.split(";")[0]!,
+      ),
+  };
+  return { result, res: result as unknown as ServerResponse };
+}
+async function start() {
+  const { result, res } = response();
+  await cardAccount(request(), res, card, "connect");
+  const state = new URL(result.location()).searchParams.get("state")!;
+  return { state, cookie: result.cookies()[0]! };
+}
+async function complete(state: string, cookie: string, code: string) {
+  const { result, res } = response();
+  await cardOAuthCallback(
+    request(cookie),
+    res,
+    new URL(
+      "https://consumer.example/api/consumer/shopify/callback?" +
+        new URLSearchParams({ state, code }),
+    ),
+  );
+  return result;
+}
+async function account(cookie = "", target = card) {
+  const { result, res } = response();
+  await cardAccount(request(cookie), res, target, "me");
+  return JSON.parse(result.body);
+}
+describe("Shopify connection on one browser and one registered card", () => {
+  beforeEach(() => {
+    rows.hommio_device_oauth = [];
+    rows.hommio_device_session = [];
+    vi.stubEnv("HOMMIO_CONSUMER_ORIGIN", "https://consumer.example");
+  });
+  it("requires the browser that started OAuth, consumes state once, and separates two accounts and logout", async () => {
+    const a = await start(),
+      b = await start();
+    expect((await complete(a.state, b.cookie, "alice")).status).toBe(400);
+    expect(rows.hommio_device_oauth).toHaveLength(2);
+    const connectedA = await complete(a.state, a.cookie, "alice");
+    const cookieA = connectedA
+      .cookies()
+      .find((s) => s.startsWith("hommio_session_"))!;
+    expect(cookieA).toBeTruthy();
+    expect(rows.hommio_device_session[0]!.token_hash).toBe(
+      createHash("sha256").update(cookieA.split("=")[1]!).digest("hex"),
+    );
+    expect((await complete(a.state, a.cookie, "replay")).status).toBe(400);
+    expect(await account()).toEqual({ connected: false, canConnect: true });
+    expect(await account(cookieA)).toEqual({
+      connected: true,
+      email: "alice@example.test",
+    });
+    expect(await account(cookieA, { ...card, sn: "TEST-2" })).toEqual({
+      connected: false, canConnect: true,
+    });
+    const cookieB = (await complete(b.state, b.cookie, "bob"))
+      .cookies()
+      .find((s) => s.startsWith("hommio_session_"))!;
+    expect(await account(cookieB)).toEqual({
+      connected: true,
+      email: "bob@example.test",
+    });
+    await cardAccount(request(cookieB), response().res, card, "disconnect");
+    expect(await account(cookieB)).toEqual({ connected: false, canConnect: true });
+    expect(await account(cookieA)).toEqual({
+      connected: true,
+      email: "alice@example.test",
+    });
+  });
+  it("does not bind an expired flow or an Amazon card", async () => {
+    const a = await start();
+    rows.hommio_device_oauth[0]!.expires_at = "2000-01-01T00:00:00Z";
+    expect((await complete(a.state, a.cookie, "alice")).status).toBe(400);
+    const { result, res } = response();
+    await cardAccount(
+      request(),
+      res,
+      { ...card, channel: "amazon" },
+      "connect",
+    );
+    expect(result.status).toBe(404);
+    expect(rows.hommio_device_session).toHaveLength(0);
+  });
+  it("exposes a sign-in action only when both the brand and the consumer callback are ready", async () => {
+    expect(await account()).toMatchObject({ canConnect: true });
+    vi.stubEnv("HOMMIO_CONSUMER_ORIGIN", "http://127.0.0.1:5173");
+    expect(await account()).toMatchObject({ canConnect: false });
+    vi.stubEnv("HOMMIO_CONSUMER_ORIGIN", "https://consumer.example");
+    const original = shop.shopify_customer_account_client_id;
+    try {
+      shop.shopify_customer_account_client_id = "";
+      expect(await account()).toMatchObject({ canConnect: false });
+    } finally {
+      shop.shopify_customer_account_client_id = original;
+    }
+  });
+  it("returns to the card wallet with a visible result after approval or cancellation", async () => {
+    const first = await start();
+    expect((await complete(first.state, first.cookie, "alice")).location()).toBe("/p/TEST-1/coupons?connect=success");
+    const second = await start();
+    expect((await complete(second.state, second.cookie, "")).location()).toBe("/p/TEST-1/coupons?connect=cancelled");
+  });
+});

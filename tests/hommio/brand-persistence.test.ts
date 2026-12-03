@@ -54,7 +54,8 @@ describe("brand features write their tables", () => {
   });
 
   it("saves a campaign with its audience and content blocks", async () => {
-    const seen = calls();
+    const rpc = vi.fn().mockResolvedValue({data:UUID,error:null});
+    getSupabaseMock.mockReturnValue({rpc});
     await saveCampaignRow(7, {
       id: "camp-1",
       channel: "dtc",
@@ -65,17 +66,20 @@ describe("brand features write their tables", () => {
       audience: [{ kind: "dimension", dimensionKey: "city", value: "Austin" }],
       blocks: [{ block_type: "hero", payload: { title: "Hello" } }],
     });
-    expect(seen.some((call) => call.table === "hommio_campaign" && call.method === "insert")).toBe(true);
-    expect(seen.some((call) => call.table === "hommio_audience_rule")).toBe(true);
-    expect(seen.some((call) => call.table === "hommio_content_block")).toBe(true);
-    const campaign = seen.find((call) => call.table === "hommio_campaign");
-    expect(JSON.stringify(campaign?.payload)).toContain("Spring");
-    expect(JSON.stringify(campaign?.payload)).not.toContain("magnet_brand_param");
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_publish_campaign",expect.objectContaining({
+      p_id:null,p_customer:7,p_channel:"dtc",p_name:"Spring",p_rules:[{kind:"dimension",dimensionKey:"city",value:"Austin"}],
+      p_blocks:[{block_type:"hero",payload:{title:"Hello"}}],
+    }));
   });
 
-  it("saves survey repeat days, points, and question options", async () => {
-    const seen = calls();
-    await saveSurveyRow(7, {
+  it("saves survey configuration and questions as one operation", async () => {
+    const from = vi.fn().mockImplementation(() => { throw new Error("Survey requires an atomic write"); });
+    const rpc = vi.fn().mockResolvedValue({
+      data: { id: UUID, questions: [{ id: UUID, prompt: "Fit?", required: true, options: ["Yes", "No"] }] },
+      error: null,
+    });
+    getSupabaseMock.mockReturnValue({ from, rpc });
+    const survey = await saveSurveyRow(7, {
       id: "survey-1",
       channel: "dtc",
       title: "Check-in",
@@ -87,11 +91,16 @@ describe("brand features write their tables", () => {
       audience: [],
       questions: [{ id: "q1", prompt: "Fit?", required: true, options: ["Yes", "No"] }],
     });
-    const survey = seen.find((call) => call.table === "hommio_survey");
-    const question = seen.find((call) => call.table === "hommio_survey_question");
-    expect(JSON.stringify(survey?.payload)).toContain("repeat_days");
-    expect(JSON.stringify(survey?.payload)).toContain("14");
-    expect(JSON.stringify(question?.payload)).toContain("Yes");
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_save_survey", expect.objectContaining({
+      p_customer_id: 7,
+      p_id: null,
+      p_channel: "dtc",
+      p_points: 10,
+      p_repeat_days: 14,
+      p_questions: [{ prompt: "Fit?", required: true, options: ["Yes", "No"] }],
+    }));
+    expect(survey.questions[0]?.id).toBe(UUID);
+    expect(from).not.toHaveBeenCalled();
   });
 
   it("saves an action and its membership tier on the action tables", async () => {

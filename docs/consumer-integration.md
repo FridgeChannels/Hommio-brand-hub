@@ -1,12 +1,46 @@
 # 消费者端对接清单
 
-2026-12-01。品牌后台的功能在 `docs/brand-console-build-plan.md` 和 `docs/development-list.md`。表在 `docs/hommio-schema.md`。会员登录的约定在 `docs/membership-consumer.md`。埋点名字在 `docs/dashboard-metrics.md`。本文只写消费者项目明天要接的功能、接口和表。
+2026-12-02 最新产品确认。品牌及渠道从卡的正式登记解析，无须 SN 对应 ASIN。选箱和选行为都是 Campaign 的圈人条件；显式“全部卡”涵盖所选渠道的仓内/已发登记卡。Amazon 消费者仅四项：For You、Shopping List、Quikr、Community。去除钱包底栏、找券、账号导向券包的入口，Amazon 社区仅展示本品牌 Amazon 商品的真实好评。菜谱内容可复用，商品搭配读取必须按品牌和卡渠道共同隔离。当前路由、接口差距与待做验收记录在 [菜单合同](brand-hub-menu-contract.md)。
+
+- For You 的 `banners` 每个有效 Campaign 一条。优先级降序组织轮播。商品 Banner 带 `destinationType: "product"` 和 `productId`，跳转取当前渠道商品的 `url`。活动页带 `destinationType: "activity"`，跳转取品牌保存的 HTTPS 地址。两种链接均在外部直接打开，独立的 `products` 保留现有购买流程。未命中可展示的活动时使用品牌已配置的渠道默认内容。
+
+### 12 月 2 日实卡验收更新
+
+- `GET /api/consumer/cards/:sn/records` 的 `logoUrl` 是积分卡专用图，`shopUrl` 是已领取券的购物入口。品牌在 Resources → Rewards → Wallet settings 配置，两项都允许清空。没有专用图时显示品牌名，有效 Shopify 店可提供缺省购物地址。前往商店不表示测试券已在 Shopify 生效。
+- `GET /api/consumer/cards/:sn/quikr` 返回五个快捷入口的 id、label、url。商品和券读取当前卡可访问的内容，订阅、物流、订单帮助读取品牌在对应渠道保存的服务地址。快捷按钮无需模型调用。语音使用浏览器识别，先显示可编辑文字，再由持卡人提交到原 POST 接口。
+- 卡首页提供该品牌 DTC 的 `storefront.domain` 和 `storefront.origin`。后台 Products 的 Shopify product embed 验证公开店铺和主域。消费者购买以本文末尾的出站归因合同为准。结账由 Shopify 接管。
+- 头像请求 `GET /me`。访客响应中的 `canConnect` 取决于该卡品牌的有效店铺、顾客客户端和公开 HTTPS 消费者回调。Shopify 成功、取消或暂不可用均回到本卡券包。后台 Shopify 设置分别给出旧 FC 回调和已登记磁贴的回调；本地 HTTP 入口支持访客和页面测试，真实授权必须从已登记的 HTTPS 消费者站点开始。
+
+## 2026-12-02 · 正式磁贴入口与手机会话
+
+新版移动端从 `/p/:sn` 进入，`/t/:sn` 和首页的 `?touchId=` 指向相同体验。品牌服务提供同源 `/api/consumer/cards/:sn`。下方 12 月 1 日关于身份直接绑卡、未来接口形状和 FC 登录的说明是此前的设计。新版以本节为准。
+
+| 方法与相对路径（以卡 API 为根） | 功能与归属 |
+| --- | --- |
+| GET 根路径 | 返回 sn、brand、channel、banners 和独立 products。只返回正式装箱、已指定订单渠道且实体品牌一致的卡。 |
+| GET /shopping · POST /shopping | 全部使用同卡的浏览器共享清单。写入传 operationId、id、action。add 传 label，edit 传 label、purchased、revision，remove 传 revision。成功返回 items，新行 revision 为 1；过期修改返回 409。 |
+| GET /records | My coupons 按正式卡返回品牌、渠道、适用的积分、已发券、可解锁的优惠及店铺地址。读取和领取均无需绑定 Shopify。 |
+| GET /me | 券包右上角头像内的可选 Shopify 账号。只认当前浏览器与这张卡的有效会话。未绑定返回 connected=false，页面继续显示 /records。 |
+| GET /connect | DTC 的 Shopify Customer Account OAuth。完成后回当前卡的券包；Amazon 无此入口。 |
+| POST /disconnect | JSON 请求。只撤销当前浏览器与当前卡的 Hommio 会话。店铺自身的登录由 Shopify 管理。 |
+| POST /coupons/:couponId/claim | 同源 JSON 请求。按品牌、渠道、积分门槛、库存和卡号检查，成功后读取 /records 获取已发券。积分作为门槛，领取后保留余额。 |
+| GET /community · POST /community | 按卡渠道返回帖子、主题、当前卡收藏标记和关联商品图/价/链接。POST 传 postId 和 saved 表示目标状态，同卡跨设备共享。 |
+| POST /quikr | 按正式渠道读品牌说明，返回零或一个可访问结果。 |
+| POST /events | 真实打开、商品与跳转事件。id 使用操作 UUID。渠道由服务端决定。 |
+
+生产部署须让消费者站点的 `/api/consumer/*` 请求到达品牌服务，设置 `HOMMIO_CONSUMER_ORIGIN` 为消费者站点 HTTPS origin，并在该店铺 Customer Account 应用允许 `<origin>/api/consumer/shopify/callback`。开发可使用同源 Vite 代理。普通购买链接没有 Shopify 顾客号、访问令牌或购物者身份。旧 FC 的 OAuth 和钱包由原入口继续负责，旧卡绑定不会转换成新手机会话。
+
+切换已登记卡时应一并启用消费者构建参数 `VITE_HOMMIO_CARD_ENTRY=true` 和品牌端 `HOMMIO_CONSUMER_ORIGIN`。旧 FC 的登录、解绑和已开始的旧授权回调会把已登记卡带回本机账号页；旧 tap 查询不再返回其历史顾客号。旧卡继续使用既有入口。
+
+验证购买跳转时，在手机 A 和 B 分别打开同一 SN。A 登录后 B 可以改清单并打开同一商品。B 在店铺的登录状态取决于 B 浏览器与该店铺已有的会话。刷新、无痕窗口、退出和换卡应分别验收。真实回调需要 Shopify 测试店与已加入允许列表的 HTTPS 回调地址。
+
+2026-12-01。品牌后台的功能在 `docs/brand-console-build-plan.md` 和 `docs/development-list.md`。表在 `docs/hommio-schema.md`。会员登录的约定在 `docs/membership-consumer.md`。埋点名字在 `docs/dashboard-metrics.md`。下文保留此前的设计记录。
 
 消费者项目不连接数据库，也不使用服务端密钥。它只调用下面的 HTTP 接口。服务端根据 SN 找到品牌、渠道和箱子，再读写表。
 
 `/api/hommio/*` 是内存样例，不是这套接口。不要把消费者项目接到那里。
 
-## 已经有的
+## 此前版本的 FC 接口
 
 | 用途 | 方法 | 路径 | 说明 |
 | --- | --- | --- | --- |
@@ -15,9 +49,9 @@
 | 解除登录 | GET | `/auth/shopify/customer/unlink?sn=` | 解除这张卡上的 Shopify 顾客 |
 | 当前登录 | GET | `/api/consumer/me` | 未登录是 401。已登录返回 `loggedIn`、`shopifyCustomerId`、`email`、`shopDomain`、`magnetId`。没有会员等级 |
 
-## 消费者接口
+## 消费者接口历史设计与上游 Campaign 预览
 
-卡片 Banner 和 Campaign 问卷已在代码中接入。其余小节为待接接口约定。
+正式注册磁贴按文首合同读取首页。上游 Banner 预览和问卷发券为独立联调项，下方保留它们的接口设计。
 
 所有路径里的 `:sn` 是卡号。服务端拒绝不存在的 SN。消费者不传 `customer_id`。
 
@@ -192,3 +226,28 @@ Amazon 不调用这个接口。
 4. 购物清单。一张卡能看见自己的项，同箱另一张卡看不见。
 5. Shopify 登录和身份绑定。响应里仍然没有等级。
 6. 问卷、优惠、社区、积分。问卷要等 `repeat_days`、`options`、`submission_id` 进表后再接提交。
+
+## 2026-12-02 · 消费者购买归因
+
+正式卡先由 `hommio_card_context` 解析 SN 的真实品牌和订单渠道。首页、购物清单、社区、券包及 Quikr 的外部目的地由同一个服务端 resolver 处理。首页及券包返回 `outboundPolicy: 1`。客户端只在存在该标记的正式卡上启用商业外链。缺少有效追踪配置、目的地未验证或未知品牌时返回空链接或卡片 404。无正式品牌身份的预览及旧 FC 券包会保留券码，购买链接停用。Shopify Customer Account OAuth 使用既有认证协议与回调。
+
+- Shopify/DTC：目标必须是该品牌已验证的公开店铺 origin 或有效连接的 Shopify 店铺。使用 `hommio_tracking(customer_id, 'dtc').tag`，需要非空 `utm_source`。旧自动样例 `utm_source=hommio` 视为未配置。清除目标上全部旧 UTM（含大小写变体），再附加品牌配置中的 UTM。保留原始折扣、商品路径、变体、同源返回路径和 fragment。
+- Amazon：在 `hommio_tracking(customer_id, 'amazon').tag` 保存 Amazon Ads 导出的完整静态直达归因 URL。必须含 Amazon Attribution 的 `maas`，市场必须一致。仅复制归因参数 `maas`、`ref_`、`aa_*` 和 Amazon Ads 生成的 `tag=maas`。旧 `tag=hommio-20` 以及纯联盟 `tag` 无效。保留目标的 ASIN、卖家、选项和 fragment，不接受短链。带未替换宏的 Amazon Ads URL 需改用静态链接。
+- 社区 Instagram/X 原帖使用对应平台的直接帖子链接，并去掉跟踪参数。店内评价和 Amazon 评价用同一个购买归因规则。第三方活动页、第三方 Quikr 服务域以及未知跳转域默认停用，直到有经过验证的发布合同。客户端购买交给原目标，避免 Shopify iframe 的独立结账跳转漏掉 UTM。
+- `GET /shopping` 及清单写入成功的响应包含 `recommendations`。只推荐本卡当前已命中、以未购买食材为条件并发布了商品 Banner 的活动商品。匹配沿用 Campaign 的 exact `shopping_ingredient`。现有菜谱搭配行只存名称，因此预览菜谱商品不会通过名字推断成正式品牌商品。发布新版 API 前应用 `20261202210000_hommio_shopping_recommendations.sql`。
+
+### 正式卡 For You 的事实新鲜度（2026-12-02）
+
+清单写入返回成功时，未购食材维度已在同一事务内更新。清单中有多个同名未购食材时，只要仍有一项就满足当前食材条件。For You 在直接打开和从别的模块回到首页时读同一 SN 的最新首页。卡端不持有全品牌活动清单或发布日的固定受众。活动期内可动态进入和退出，每一条有效匹配各贡献一张 Banner。持续停留在同一页面的跨设备推送不在本次验收内。菜单与实测记录见[菜单对照](brand-hub-menu-contract.md)。
+
+### 正式卡购物清单菜谱（2026-12-02）
+
+`GET/POST /api/consumer/cards/:sn/shopping` 附带所选品牌和渠道已发布的 `recipes`。菜谱给出 `id/title/body/imageUrl` 和 `ingredients[]`，每项给出 `name/amount/aliases/hint/product`，商品链接沿用正式购买合约。旧部署缺少菜谱读取函数时此字段可省略。消费者使用 `/p/:sn/shopping/recipes` 和 `/p/:sn/shopping/recipes/:recipeId` 浏览同卡菜谱。品牌从 **Resources → Shopping List** 管理发布，购物项目仍由持卡人主动写入。
+
+2026-12-03 V1.1 Quikr 品牌面板读 `/api/admin/quikr?view=shortcuts&delivery=1`，同时查看保存值和现有正式卡外链规则验证后的 `cardUrl`。空的 `cardUrl` 表示当前卡端不能打开。
+
+### 2026-12-03 · 正式磁贴 Earn points
+
+DTC 的 `GET /api/consumer/cards/:sn/earn-surveys` 返回当前卡可答的普通问卷 `{surveys:[{id,title,questions,points}]}`。点问卷用同卡 `POST /earn-surveys/:surveyId` 传 `{operationId,answers:[{questionId,option}]}`。服务端重新校验品牌、渠道、排期、人群、重填间隔和选项，成功返回 `{state:"completed",points}`。同一提交重试返回既有结果。问卷提交后重新读取问卷和积分。Campaign 的「问卷＋自动发券」保留独立交付合同。
+
+账号任务按同卡 `GET /me` 的当前设备连接状态决定。已连接则收起；未连接点击打开账号面板，能力可用时由原 `GET /connect` 启动 Shopify，未配置回跳时面板显示状态。访客答卷独立可用。Earn points 不显示记忆游戏，不给账号连接承诺分值。

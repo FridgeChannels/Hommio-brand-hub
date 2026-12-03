@@ -41,6 +41,7 @@ export function buildBrandAdminNavGroups({ channel }) {
     { id: "points", label: "Points" },
     { id: "discounts", label: "Rewards" },
     { id: "membership", label: "Membership" },
+    { id: "recipes", label: "Shopping List" },
   ];
   return [
     { label: "Orders", items: [{ id: "orders-delivery", label: "Orders" }] },

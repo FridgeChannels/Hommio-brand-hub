@@ -1,9 +1,12 @@
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join, normalize, extname, resolve } from "node:path";
 import type { ServerResponse } from "node:http";
 
 const DASHBOARD_ROOT = resolve(process.cwd(), "src/dashboard");
+
+const BRAND_UI_ROOT = resolve(process.cwd(), "docs/design/brand-hub-v1.1");
+const BRAND_UI_ASSETS = "/brand-ui-assets/";
 
 const BUILT_DASHBOARD = resolve(process.cwd(), "dist/dashboard");
 
@@ -14,6 +17,7 @@ const MIME_TYPES: Record<string, string> = {
   ".jsx": "text/babel; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".png": "image/png",
+  ".webp": "image/webp",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".svg": "image/svg+xml",
@@ -30,6 +34,20 @@ export async function serveStatic(
   pathname: string,
   res: ServerResponse,
 ): Promise<boolean> {
+  if (/^\/brand(?:\/[a-z0-9_-]+)*\/?$/i.test(pathname)) {
+    const html = await readFile(join(BRAND_UI_ROOT, "index.html"), "utf8");
+    res.writeHead(200, { "Content-Type": MIME_TYPES[".html"], "Cache-Control": "no-store" });
+    const route = pathname.replace(/\/$/, "");
+    const firstRead = (["/brand/resources/products", "/brand/resources/quikr", "/brand/resources/community", "/brand/analytics"].includes(route)
+      || route.startsWith("/brand/analytics/"))
+      ? `<script src="${BRAND_UI_ASSETS}first-resource-read.js"></script>` : "";
+    res.end(html.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}">${firstRead}`)
+      .replace('href="#content"', `href="${pathname}#content"`));
+    return true;
+  }
+  const brandAsset = pathname.startsWith(BRAND_UI_ASSETS)
+    ? /^(?:palette\/)?[a-z0-9_-]+\.(?:js|css|webp|png)$/i.exec(pathname.slice(BRAND_UI_ASSETS.length))
+    : null;
   let relativePath = pathname;
   if (pathname === "/login") relativePath = "/login.html";
   else if (
@@ -64,8 +82,8 @@ export async function serveStatic(
   const safePath = normalize(relativePath).replace(/^(\.\.[/\\])+/, "");
   const bundle = /^\/dashboard-assets\/((?:admin|login)-[A-Z0-9]+\.js)$/.exec(pathname);
   const compiled = bundle || safePath === "/admin.html" || safePath === "/login.html";
-  const root = compiled ? BUILT_DASHBOARD : DASHBOARD_ROOT;
-  const filePath = join(root, bundle ? bundle[1] : safePath);
+  const root = brandAsset ? BRAND_UI_ROOT : compiled ? BUILT_DASHBOARD : DASHBOARD_ROOT;
+  const filePath = join(root, brandAsset?.[0] ?? (bundle ? bundle[1] : safePath));
 
   if (!filePath.startsWith(root + "/")) {
     res.writeHead(403);

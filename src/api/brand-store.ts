@@ -107,7 +107,7 @@ export async function loadCommunity(customerId: number): Promise<{ workspace: Wo
 
 export async function persistCampaign(customerId: number, workspace: Workspace, campaign: CampaignRecord): Promise<CampaignRecord> {
   const stored = await saveCampaignRow(customerId, campaign);
-  replacePublishedCampaigns(workspace, [...listCampaigns(workspace, "dtc"), ...listCampaigns(workspace, "amazon")].map((row) => (
+  replacePublishedCampaigns(workspace, [...listCampaigns(workspace, "dtc", { includeDrafts: true }), ...listCampaigns(workspace, "amazon", { includeDrafts: true })].map((row) => (
     row.id === campaign.id && row.channel === campaign.channel ? stored : row
   )));
   return stored;
@@ -152,9 +152,9 @@ async function loadBatchOrders(workspace: Workspace, customerId: number): Promis
   ]);
   fail(channels.error);
   const channelByOrder = new Map((channels.data ?? []).map((row) => [Number(row.order_id), channelOf(row.channel)]));
-  workspace.orders = orders.map((order) => ({
+  workspace.orders = orders.filter(order => channelByOrder.has(order.id)).map((order) => ({
     id: String(order.id),
-    channel: channelByOrder.get(order.id) ?? "dtc",
+    channel: channelByOrder.get(order.id)!,
     quantity: Number(order.quantity) || 0,
     amount: String(order.amount ?? ""),
     modules: [],
@@ -203,11 +203,36 @@ export async function loadProducts(workspace: Workspace, customerId: number): Pr
   workspace.products = rows.length ? rows : await readProducts(customerId);
 }
 
-export async function readProducts(customerId: number): Promise<WorkspaceProduct[]> {
-  const { data, error } = await getSupabase()
-    .from("hommio_product")
-    .select("external_id, channel, title, tags, url, handle, product_type, vendor, status, image_url, price, asin, brand, product_types, classifications")
-    .eq("customer_id", customerId);
+interface ProductCatalogRow {
+  external_id: string;
+  channel: string;
+  title: string;
+  tags: string[] | null;
+  url: string | null;
+  handle: string | null;
+  product_type: string | null;
+  vendor: string | null;
+  status: string | null;
+  image_url: string | null;
+  price: string | null;
+  asin: string | null;
+  brand: string | null;
+  product_types: string[] | null;
+  classifications: string[] | null;
+  shopify_sku?: string | null;
+  catalog_saved_at?: string | null;
+}
+
+export async function readProducts(customerId: number, channel?: Channel, catalogMetadata = false): Promise<(WorkspaceProduct & { sku?: string | null; updated?: string | null })[]> {
+  const db = getSupabase();
+  const fields = "external_id, channel, title, tags, url, handle, product_type, vendor, status, image_url, price, asin, brand, product_types, classifications";
+  const query = (columns: string) => {
+    const request = db.from("hommio_product").select(columns).eq("customer_id", customerId);
+    return (channel ? request.eq("channel", channel) : request).returns<ProductCatalogRow[]>();
+  };
+  // During schema rollout the directory can read its own row fields in one request.
+  // Only the fields mapped below reach the API response.
+  const { data, error } = await query(catalogMetadata ? "*" : fields);
   fail(error);
   return (data ?? []).flatMap((row) => {
     if (row.channel !== "dtc" && row.channel !== "amazon") return [];
@@ -227,6 +252,7 @@ export async function readProducts(customerId: number): Promise<WorkspaceProduct
       brand: row.brand ? String(row.brand) : null,
       productTypes: Array.isArray(row.product_types) ? row.product_types.map((item: unknown) => String(item)) : [],
       classifications: Array.isArray(row.classifications) ? row.classifications.map((item: unknown) => String(item)) : [],
+      ...(catalogMetadata && { sku: row.shopify_sku ?? null, updated: row.catalog_saved_at ?? null }),
     }];
   });
 }
@@ -273,18 +299,11 @@ async function seedProducts(customerId: number): Promise<void> {
 
 export async function loadTracking(workspace: Workspace, customerId: number): Promise<void> {
   const supabase = getSupabase();
-  const readTags = () => supabase.from("hommio_tracking").select("channel, tag").eq("customer_id", customerId);
-  let { data, error } = await readTags();
+  const { data, error } = await supabase.from("hommio_tracking")
+    .select("channel, tag").eq("customer_id", customerId);
   fail(error);
-  if (!data?.some((tag) => tag.channel === "dtc") || !data.some((tag) => tag.channel === "amazon")) {
-    const seeded = await supabase.from("hommio_tracking").upsert([
-      { customer_id: customerId, channel: "dtc", tag: "utm_source=hommio" },
-      { customer_id: customerId, channel: "amazon", tag: "tag=hommio-20" },
-    ], { onConflict: "customer_id,channel", ignoreDuplicates: true });
-    fail(seeded.error);
-    ({ data, error } = await readTags());
-    fail(error);
-  }
+  workspace.tracking.dtc = "";
+  workspace.tracking.amazon = "";
   for (const row of data ?? []) {
     if (row.channel === "dtc" || row.channel === "amazon") {
       const channel: Channel = row.channel;
@@ -316,9 +335,9 @@ export async function loadCampaigns(workspace: Workspace, customerId: number, de
       id: String(row.id),
       channel: row.channel,
       name: String(row.name),
+      priority: Number(row.priority) || 0,
       startsAt: String(row.starts_at),
       endsAt: String(row.ends_at),
-      priority: Number(row.priority),
       status: row.status,
       draft: row.draft_payload,
       audience: (audience.data ?? []).flatMap((rule) => audienceFrom(rule, String(row.id))),

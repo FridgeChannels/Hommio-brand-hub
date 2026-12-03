@@ -217,6 +217,7 @@ function apiToLocal(data) {
     customerId: data.customerId,
     brandName: data.brandName,
     webhookPublicBaseUrl: data.webhookPublicBaseUrl || window.location.origin,
+    consumerCustomerCallbackUrl: data.consumerCustomerCallbackUrl || null,
     shopifyOAuthAppConfigured:
       data.shopifyOAuthAppConfigured ?? data.shopify?.oauthAppConfigured ?? false,
     shopify: {
@@ -2209,13 +2210,13 @@ function BrandConfigPage({ section = "shopify", readOnly = false, onSkip = null,
           desc={(
             <>
               Consumer Shopify sign-in is separate from Admin OAuth above. In Shopify Admin, go to Sales channels → Headless → Customer Account API settings and copy the UUID-format Client ID and Secret.
-              Set the callback URL below in Shopify.
+              Add each callback that your cards use to the allowed callback URLs in Shopify.
             </>
           )}
         >
           <div className="cfg-form grid grid-2">
             <ConfigField
-              label="Callback URL"
+              label="Legacy FC callback URL"
               hint="Paste into Headless → Customer Account API → Application setup → Callback URL"
               mono
               fullRow
@@ -2229,6 +2230,16 @@ function BrandConfigPage({ section = "shopify", readOnly = false, onSkip = null,
                 />
                 <CopyTextButton text={customerAccountCallbackUrl} />
               </div>
+            </ConfigField>
+            <ConfigField label="Registered magnet callback URL" fullRow
+              hint="Used when a consumer connects from My coupons. Set the HTTPS consumer site as a JavaScript origin for a public client.">
+              {config.consumerCustomerCallbackUrl ? (
+                <div className="cfg-copy-row">
+                  <input className="cfg-input mono cfg-copy-text" readOnly value={config.consumerCustomerCallbackUrl}
+                    aria-label="Registered magnet callback URL" />
+                  <CopyTextButton text={config.consumerCustomerCallbackUrl} />
+                </div>
+              ) : <p>Set HOMMIO_CONSUMER_ORIGIN to the public HTTPS consumer site to enable sign-in for registered magnets.</p>}
             </ConfigField>
             <ConfigField
               label="Customer Account Client ID"

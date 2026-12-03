@@ -1,4 +1,5 @@
 import { readDashboard } from "../lib/page-data.js";
+import { QuikrShortcuts } from "./quikr-shortcuts.jsx";
 // Quikr for the logged-in FridgeChannel Admin.
 // Candidates come from the Hommio guide, the catalog, a published campaign for a card, and brand links.
 // A search never leaves this page. The admin connection does not cancel a subscription.
@@ -13,7 +14,7 @@ function quikrPurposeLabel(purpose) {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
-function BrandQuikrPage({ channel = "dtc" }) {
+function BrandQuikrPage({ channel = "dtc", readOnly = false }) {
   const [data, setData] = useStateBrandQuikr(null);
   const [loading, setLoading] = useStateBrandQuikr(true);
   const [error, setError] = useStateBrandQuikr("");
@@ -144,6 +145,7 @@ function BrandQuikrPage({ channel = "dtc" }) {
           title="Quikr"
           desc={`${channelLabel}. You maintain links for this channel: subscribe, cart, unsubscribe, browse, and extras. The guide is rebuilt from this channel's products, usable coupons, published campaigns, and those links. A search stays inside the guide. Not found means nothing opens. This page does not cancel a subscription.`}
         >
+          <QuikrShortcuts key={channel} channel={channel} readOnly={readOnly} />
           {loading && <PageLoading />}
           {error && <p role="alert">{error}</p>}
           {!loading && data && (

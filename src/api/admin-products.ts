@@ -1,12 +1,15 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { openStoredProducts, refreshDtcProducts } from "../brand-console/admin-products.js";
+import { getSupabase } from "../clients/supabase.client.js";
+import { readShopifyCatalog, shopifyCatalogSource } from "../repositories/shopify-catalog.js";
+import { cardMediaUrl, publicUrl } from "./card-outbound.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
-import { loadProducts, loadTracking, freshWorkspace } from "./brand-store.js";
+import { loadProducts, loadTracking, freshWorkspace, readProducts } from "./brand-store.js";
 import { upsertProductRows } from "../repositories/hommio-brand.repo.js";
 import { loadQuikrLibrary, storeQuikrDocument } from "./quikr-library.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
-import { getRequestCustomerId } from "./tenant-context.js";
+import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
 
 function channelOf(value: unknown): Channel {
   return value === "amazon" ? "amazon" : "dtc";
@@ -56,6 +59,68 @@ export async function handleAdminProductsApi(
   }
 
   try {
+    if (url.searchParams.get("view") === "catalog") {
+      const channel = channelOf(url.searchParams.get("channel"));
+      if (req.method === "GET") {
+        const products = await readProducts(customerId, channel, true);
+        json(res, 200, { channel, products: products.map(product => ({
+          ...product, url: publicUrl(product.url), imageUrl: cardMediaUrl(product.imageUrl),
+        })) });
+        return true;
+      }
+      if (req.method === "POST" && channel === "dtc") {
+        if (req.headers["sec-fetch-site"] === "cross-site" || req.headers["content-type"]?.split(";")[0] !== "application/json") {
+          errorJson(res, 403, "Same-origin JSON request required.");
+          return true;
+        }
+        const body = await readJsonBody<Record<string, unknown>>(req);
+        if (body.action === "source") {
+          const source = await shopifyCatalogSource(customerId);
+          json(res, 200, { shop: source?.shop_name || source?.shop_domain || null });
+          return true;
+        }
+        await assertRequestCanWriteConfig(req, res);
+        if (body.action === "preview" || body.action === "import") {
+          const catalog = await readShopifyCatalog(customerId);
+          if (body.action === "preview") {
+            json(res, 200, catalog);
+            return true;
+          }
+          if (catalog.revision !== body.revision) throw new Error("The Shopify catalog changed. Review it again before importing.");
+          const current = new Map((await readProducts(customerId, channel)).map(product => [product.id, product]));
+          const now = new Date().toISOString();
+          await upsertProductRows(customerId, catalog.products.map(product => {
+            const previous = current.get(product.id);
+            return {
+              ...product,
+              title: previous?.title || product.title,
+              tags: previous?.tags ?? product.tags,
+              url: previous?.url ?? product.url,
+              asin: null, brand: null, productTypes: [], classifications: [],
+              catalogSavedAt: now,
+            };
+          }));
+          json(res, 200, { count: catalog.products.length });
+          return true;
+        }
+        if (body.action === "edit") {
+          const title = typeof body.title === "string" && body.title.trim();
+          const productId = typeof body.id === "string" && body.id.trim();
+          const destination = publicUrl(body.url);
+          if (!title || !productId || !destination || !Array.isArray(body.tags) || body.tags.some(tag => typeof tag !== "string"))
+            throw new Error("Enter the product name, tags, and an HTTPS purchase URL.");
+          const { data, error } = await getSupabase().from("hommio_product")
+            .update({ title, tags: body.tags, url: destination, catalog_saved_at: new Date().toISOString() })
+            .eq("customer_id", customerId).eq("channel", channel).eq("external_id", productId).select("id").maybeSingle();
+          if (error) throw error;
+          if (!data) throw new Error("Product does not belong to this channel.");
+          json(res, 200, { id: data.id });
+          return true;
+        }
+      }
+      errorJson(res, 405, "Method not allowed");
+      return true;
+    }
     const workspace = await freshWorkspace(customerId, loadProducts, loadTracking);
     if (req.method === "GET") {
       json(res, 200, openStoredProducts(workspace, channelOf(url.searchParams.get("channel"))));
@@ -86,7 +151,7 @@ export async function handleAdminProductsApi(
     errorJson(res, 405, "Method not allowed");
     return true;
   } catch (error) {
-    errorJson(res, 400, toErrorMessage(error, "Request failed"));
+    errorJson(res, error instanceof AuthError ? error.statusCode : 400, toErrorMessage(error, "Request failed"));
     return true;
   }
 }

@@ -43,6 +43,7 @@ export async function listQuikrLinks(customerId: number): Promise<QuikrLinkRow[]
     .from("hommio_quikr_link")
     .select("channel, purpose, title, url")
     .eq("customer_id", customerId)
+    .is("shortcut", null)
     .order("title", { ascending: true });
   if (error) throw new Error(error.message);
   return (data ?? []).flatMap((row) => {

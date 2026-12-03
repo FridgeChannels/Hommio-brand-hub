@@ -116,7 +116,7 @@ describe("Admin connections", () => {
     expect(admin).toContain('channel !== "amazon"');
     expect(admin).toContain('channel === "amazon" && subItem(AMAZON_CONNECTION_SECTION.id, "Amazon"');
     expect(page).toContain('if (channel === "amazon")');
-    const amazonBranch = page.slice(page.indexOf('if (channel === "amazon")'), page.indexOf('if (section === "toki")'));
+    const amazonBranch = page.slice(page.indexOf('if (channel === "amazon") {'), page.indexOf('if (section === "toki")'));
     expect(amazonBranch).toContain('data-connection="amazon"');
     expect(amazonBranch).not.toContain('data-connection="shopify"');
     expect(amazonBranch).not.toContain('data-connection="klaviyo"');

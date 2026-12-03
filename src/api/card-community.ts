@@ -1,0 +1,82 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { getSupabase } from "../clients/supabase.client.js";
+import { errorJson, json } from "./http.js";
+import { cardOutbound, publicUrl } from "./card-outbound.js";
+import type { CardContext } from "./registered-card.js";
+
+interface CommunityRow {
+  id: string;
+  title: string | null;
+  body: string;
+  author: string | null;
+  source: string;
+  source_url: string | null;
+  image_url: string | null;
+  posted_at: string | null;
+  rating: number | null;
+  topics: string[];
+  saved: boolean;
+  product_id: string;
+  product_title: string;
+  product_price: string | null;
+  product_image: string | null;
+  product_url: string | null;
+}
+export async function serveCardCommunity(
+  req: IncomingMessage,
+  res: ServerResponse,
+  card: Pick<CardContext, "sn" | "customer_id">,
+  payload: unknown,
+) {
+  const db = getSupabase();
+  if (req.method === "POST") {
+    const body = payload as { postId?: unknown; saved?: unknown } | null;
+    if (
+      typeof body?.postId !== "string" ||
+      !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(body.postId) ||
+      typeof body.saved !== "boolean"
+    ) {
+      errorJson(res, 400, "Choose a post and a saved state.");
+      return;
+    }
+    const { data, error } = await db.rpc("hommio_set_community_save", {
+      p_sn: card.sn,
+      p_post: body.postId,
+      p_saved: body.saved,
+    });
+    if (error) throw error;
+    if (data === null) errorJson(res, 404, "This post is unavailable.");
+    else json(res, 200, { postId: body.postId, saved: data });
+    return;
+  }
+  const { data, error } = await db.rpc("hommio_card_community", {
+    p_sn: card.sn,
+  });
+  if (error) throw error;
+  if (!data) {
+    errorJson(res, 404, "This card has not been registered.");
+    return;
+  }
+  const resolveOutbound = await cardOutbound(card);
+  const posts = (data.posts as CommunityRow[]).map((row) => ({
+    id: row.id,
+    title: row.title?.trim() || null,
+    body: row.body,
+    author: row.author,
+    source: row.source,
+    original: resolveOutbound(row.source_url, row.source),
+    imageUrl: publicUrl(row.image_url),
+    time: row.posted_at,
+    rating: row.rating,
+    tags: row.topics.map((tag) => tag.trim()).filter(Boolean),
+    saved: row.saved,
+    product: {
+      id: row.product_id,
+      title: row.product_title,
+      price: row.product_price,
+      imageUrl: publicUrl(row.product_image),
+      url: resolveOutbound(row.product_url),
+    },
+  }));
+  json(res, 200, { posts });
+}

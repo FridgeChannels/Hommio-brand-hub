@@ -37,14 +37,12 @@ test('Sales channel preserves storage, URL and applicable navigation; setup show
   await page.waitForFunction(()=>window.Hub?.channel()==='dtc');
   assert.equal(await page.evaluate(()=>Hub.get('channel-isolation-marker','none')),'DTC draft');
 }));
-test('recipes save a free-text Mate, Quikr saves a subscription destination, surveys keep timing and card limits',()=>check(async page=>{
+test('the offline design directs recipe maintenance to the signed-in Brand Hub',()=>check(async page=>{
   await page.goto(destination('resources/recipes'));
-  await page.getByRole('button',{name:'Add recipe'}).click();
-  await page.getByLabel('Recipe title').fill('Breakfast pairing');
-  await page.getByLabel('Mate product').fill('Daybreak blend');
-  await page.getByRole('button',{name:'Save recipe'}).click();
-  await page.getByText('Breakfast pairing',{exact:true}).waitFor();
-  await page.reload();await page.getByText('Daybreak blend',{exact:true}).first().waitFor();
+  await page.getByText('Open the signed-in Brand Hub to manage recipes.',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Add recipe'}).count(),0);
+}));
+test('Quikr saves a subscription destination and surveys keep timing and card limits',()=>check(async page=>{
   await page.goto(destination('resources/quikr'));
   const subscription=page.getByRole('region',{name:'Manage subscription'});
   await subscription.getByRole('button',{name:'Edit'}).click();

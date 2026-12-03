@@ -1,5 +1,7 @@
 # 项目标准
 
+两个仓库一起开时，先读 `docs/session-handoff.md`。品牌后台在本仓库，消费者端在 `HommioUserExperience`。对接以 `docs/consumer-integration.md` 为准。
+
 生产级 AI 开发的共同做法是：人先定可检验的目的，代理按规格实现，用失败过的测试和真实操作证明行为，而不是用「代码看起来合理」当完成。本仓库按这个顺序工作。
 
 全部功能的目标、测试和状态在 `docs/development-list.md`。今晚允许写代码的范围在 `docs/this-version.md`。两份文件冲突时，以开发清单里的状态为准：只有「可开发」的项能写实现。聊天和画布里的结论要写回这两份文件才算数。

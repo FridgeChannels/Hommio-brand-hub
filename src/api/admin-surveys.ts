@@ -11,8 +11,10 @@ import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { loadSurveys, loadAudienceBatches, loadCards, loadActions, freshWorkspace, persistSurvey } from "./brand-store.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
-import { getRequestCustomerId } from "./tenant-context.js";
-import { isUuid, saveBrandActionRow, saveSurveySubmission } from "../repositories/hommio-brand.repo.js";
+import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
+import {
+  isUuid, saveBrandActionRow, saveSurveySubmission, SurveyHistoryConflict, SurveySaveUnavailable,
+} from "../repositories/hommio-brand.repo.js";
 
 function channelOf(value: unknown): Channel {
   return value === "amazon" ? "amazon" : "dtc";
@@ -26,9 +28,11 @@ export async function handleAdminSurveysApi(
 ): Promise<boolean> {
   if (!pathname.startsWith("/api/admin/surveys")) return false;
 
+  const savingConfig = req.method === "POST" && pathname === "/api/admin/surveys";
   let customerId = 0;
   try {
     customerId = await getRequestCustomerId(req, res);
+    if (savingConfig) await assertRequestCanWriteConfig(req, res);
   } catch (error) {
     const status = error instanceof AuthError ? error.statusCode : 401;
     errorJson(res, status, toErrorMessage(error, "Unauthorized"));
@@ -86,7 +90,7 @@ export async function handleAdminSurveysApi(
       json(res, 200, result);
       return true;
     }
-    if (req.method === "POST" && pathname === "/api/admin/surveys") {
+    if (savingConfig) {
       const body = await readJsonBody<Record<string, unknown>>(req);
       const channel = channelOf(body.channel);
       const survey = saveSurvey(workspace, channel, body);
@@ -97,7 +101,9 @@ export async function handleAdminSurveysApi(
     errorJson(res, 404, "Not found");
     return true;
   } catch (error) {
-    errorJson(res, 400, toErrorMessage(error, "Request failed"));
+    if (error instanceof SurveyHistoryConflict) errorJson(res, 409, error.message);
+    else if (error instanceof SurveySaveUnavailable) errorJson(res, 503, error.message);
+    else errorJson(res, 400, toErrorMessage(error, "Request failed"));
     return true;
   }
 }

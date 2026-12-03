@@ -50,7 +50,16 @@
   }
   H.pointsActionWithOrigins=(previous,next)=>preserveOrigins('points',previous,next);
   const defaultTag=(key,scope)=>H.get(key,null)===null?tag(scope):'';
+  const liveData=location.protocol!=='file:';
+  const hostedBrandHub=typeof document!=='undefined'&&new URL(document.baseURI).pathname==='/brand-ui-assets/';
+  let storedProducts=null;
+  let storedCommunity=null;
+  let communityReadFailed='';
+  let productReadFailed='';
+  let catalogReview=null;
   H.resources = type => {
+    if(liveData && type==='products')return storedProducts||[];
+    if(hostedBrandHub && type==='community')return storedCommunity?.posts||[];
     const isAmazon=H.channel?.()==='amazon';
     if(isAmazon && type==='products' && H.resourceOps)return H.resourceOps.productRows();
     const amazonSeeds={community:[{...seeds.community[0],id:'POST-AMZ-001',name:'Smooth morning brew',source:'Amazon review',author:'A verified buyer',url:'https://www.amazon.com/dp/B0DH4T156M',content:'A smooth cup every morning.',product:'AMZ-US-1',rating:5,mockFields:['name','source','author','url','content','product','status','postedAt','rating']}],
@@ -91,7 +100,12 @@
   const error = (id,msg)=>{ const box=document.getElementById(id); if(box){box.textContent=msg;box.hidden=false;box.focus();} };
   const errorBox = id=>`<p id="${id}" class="res-error" role="alert" tabindex="-1" hidden></p>`;
   const validUrl = value=>{try {return ['https:','http:'].includes(new URL(value).protocol);} catch {return false;}};
-  const resourcePhoto = row=>`<span class="res-pack res-pack-${h(row.color||'olive')}" role="img" aria-label="${h(row.name)} coffee bag"><i></i></span>`;
+  const productPrice=row=>liveData
+    ? h(row.price == null || row.price==='' ? '—' : (/^\d+(?:\.\d+)?$/.test(String(row.price)) && H.channel()==='dtc' ? '$'+Number(row.price).toFixed(2) : row.price))
+    : '$'+Number(row.price).toFixed(2);
+  const resourcePhoto = row=>liveData
+    ? (row.imageUrl?'<img class="res-pack" loading="lazy" src="'+h(row.imageUrl)+'" alt="">':'')
+    : `<span class="res-pack res-pack-${h(row.color||'olive')}" role="img" aria-label="${h(row.name)} coffee bag"><i></i></span>`;
   const productLabel = row=>`<span class="res-item">${resourcePhoto(row)}<strong>${h(row.name)}</strong></span>`;
   const pill = text=>`<span class="res-chip">${h(text)}</span>`;
   const backToDashboard = type=>H.ctx.query.get('setup')==='1' && H.get('setup-'+type,false) ? `<div class="res-return">${badge('Import complete','green')}${H.link('Back to Dashboard','/brand/dashboard')}</div>` : '';
@@ -135,8 +149,9 @@
       const cells=renderRow(row).map((cell,index)=>`<td>${cell}${index===0?' '+rowTag(type,row,displayed):''}</td>`).join('');
       return `<tr class="res-row" data-filter-value="${h(summary(row).toLowerCase())}"${detailAttrs}>${cells}${detailCell}</tr>`;
     }).join('');
+    const empty=type==='community'&&hostedBrandHub&&!items.length?'No posts are currently visible for this channel.':`No matching ${title.toLowerCase()}. Try another search.`;
     return `<section class="panel res-filterable"><div class="panel-head"><h2>${h(title)} <span class="res-num">${items.length}</span> ${countTag}</h2><label class="res-search">${icon('search',16)}<input type="search" aria-label="Search ${h(title)}" placeholder="Search ${h(title.toLowerCase())}" data-input="res-filter"></label></div>${toolbar}
-      <div class="table-scroll"><table class="data-table"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table></div><p class="res-table-empty muted" data-empty-filter ${items.length?'hidden':''}>No matching ${h(title.toLowerCase())}. Try another search.</p></section>`;
+      <div class="table-scroll"><table class="data-table"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table></div><p class="res-table-empty muted" data-empty-filter ${items.length?'hidden':''}>${h(empty)}</p></section>`;
   }
   function autoDetail(type,query) {
     const id=query.get('detail');
@@ -152,7 +167,7 @@
     const title = isProduct?'Product catalog':'Coupon inventory';
     return head(labels[type],isProduct?'Manage the products available to card experiences and Quikr.':'Manage coupon inventory, unlock conditions and destinations.',actions)+backToDashboard(type)+table(type,title,
       isProduct?['Product','SKU','Price','Tags','Purchase URL','Sync status','Last updated']:['Coupon','Code','Source','Inventory','Validity','Unlock conditions','Status'],
-      rows(type), row=>isProduct?[productLabel(row),h(row.sku),'$'+Number(row.price).toFixed(2),row.tags.split(',').map(s=>pill(s.trim())).join(' '),badge(row.url?'Ready':'Missing',row.url?'green':'amber'),badge(row.sync,'neutral'),h(row.updated)]:[
+      rows(type), row=>isProduct?[productLabel(row),h(row.sku),productPrice(row),row.tags.split(',').map(s=>pill(s.trim())).join(' '),badge(row.url?'Ready':'Missing',row.url?'green':'amber'),badge(row.sync,'neutral'),h(row.updated)]:[
         `<strong>${h(row.name)}</strong>`, `<code>${h(row.code)}</code>`,h(row.source),String(Number(row.inventory).toLocaleString('en-US')),h(row.expires),h(row.condition),badge(row.inventory>0 && row.expires>=stamp()?'Available':'Unavailable',row.inventory>0 && row.expires>=stamp()?'green':'amber')
       ],row=>[row.name,row.sku||row.code,row.tags||row.source].join(' '));
   }
@@ -164,7 +179,7 @@
     if(type==='products' && H.channel?.()==='amazon'){H.resourceOps.amazonProduct(id);return;}
     const isProduct=type==='products';
     const body=isProduct?`<div class="res-drawer-intro">${resourcePhoto(row)}<div><strong>${h(row.sku)}</strong><p>${h(row.sync)} from Shopify · ${h(row.updated)}</p></div></div>
-      ${field('Product name',input('res-name',row.name),rowTag(type,row,['name']))}${field('Product tags',input('res-tags',row.tags),rowTag(type,row,['tags']))}${field('Purchase URL',input('res-url',row.url,'url'),rowTag(type,row,['url']))}${kv('Price','$'+Number(row.price).toFixed(2))}`:
+      ${field('Product name',input('res-name',row.name),rowTag(type,row,['name']))}${field('Product tags',input('res-tags',row.tags),rowTag(type,row,['tags']))}${field('Purchase URL',input('res-url',row.url,'url'),rowTag(type,row,['url']))}${kv('Price',liveData?(row.price??'—'):'$'+Number(row.price).toFixed(2))}`:
       `<div class="res-ticket"><strong>${h(row.code)}</strong>${badge(row.source,'neutral')}</div>${kv('Inventory',row.inventory+' codes')}${kv('Valid through',row.expires)}${field('Unlock conditions',input('res-condition',row.condition),rowTag(type,row,['condition']))}${field('Redirect URL',input('res-url',row.url,'url'),rowTag(type,row,['url']))}`;
     H.drawer(row.name,`<div class="res-form">${rowTag(type,row,isProduct?['sku','price','sync','updated']:['name','code','inventory','expires','source'])}${body}${isProduct?(H.resourceOps?.dtcProduct(row)||''):''}${isProduct?'':refs(type,id)}${errorBox('res-drawer-error')}</div>`,button('Cancel','res-clear-detail')+button('Save changes','res-save-detail',{variant:'primary',attrs:`data-type="${type}" data-id="${h(id)}"`}));
   }
@@ -178,21 +193,77 @@
     } else H.render();
   }
   H.action('res-clear-detail',closeDetail);
-  H.action('res-save-detail',el=>{
+  H.action('res-save-detail',async el=>{
     const {type,id}=el.dataset, item=find(type,id);
     if(!item)return;
     if(!validUrl(val('res-url'))) return error('res-drawer-error','Enter a valid http or https destination URL.');
     if(type==='products' && !val('res-name')) return error('res-drawer-error','Enter a product name.');
     if(type==='rewards' && !val('res-condition')) return error('res-drawer-error','Enter an unlock condition.');
     const changes=type==='products'?{name:val('res-name'),tags:val('res-tags')}:{condition:val('res-condition')};
-    replace(type,{...item,...changes,url:val('res-url'),updated:stamp()});
+    if(liveData && type==='products'){
+      el.disabled=true;
+      try {
+        await catalogRequest({action:'edit',id,title:changes.name,tags:changes.tags.split(',').map(v=>v.trim()).filter(Boolean),url:val('res-url')});
+        storedProducts=null;
+      } catch(err) { return error('res-drawer-error',err.message); }
+      finally { el.disabled=false; }
+    } else replace(type,{...item,...changes,url:val('res-url'),updated:stamp()});
     closeDetail();H.toast('Changes saved');
   });
-  H.page(base+'products',(path,q)=>catalog('products',q));
+  async function catalogRequest(payload){
+    const url='/api/admin/products?view=catalog&channel='+encodeURIComponent(H.channel());
+    const early=payload?null:window.takeInitialBrandRead?.(url);
+    const response=(early&&await early)||await fetch(url,{credentials:'same-origin',cache:'no-store',...(payload?{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),
+    }:{})});
+    if(response.status===401)throw new Error('Sign in to view your product catalog.');
+    const body=await response.json();
+    if(!response.ok)throw new Error(body.error||'Could not read the product catalog.');
+    return body;
+  }
+  H.page(base+'products',(path,q)=>{
+    if(!liveData||storedProducts)return catalog('products',q);
+    return head('Products','Manage the products available to card experiences and Quikr.')+
+      '<div id="live-product-status" aria-live="polite">'+(productReadFailed
+        ? '<p role="alert">'+h(productReadFailed)+'</p>'+H.link('Sign in','/login')+button('Try again','res-catalog-retry')
+        : '<p>Loading products…</p>')+'</div>';
+  });
+  H.action('res-catalog-retry',()=>{productReadFailed='';H.render();});
+  H.afterRender(()=>{
+    if(H.ctx.path!==base+'products'){
+      storedProducts=null;
+      productReadFailed='';
+      return;
+    }
+    const container=document.getElementById('live-product-status');
+    if(!liveData||!container||productReadFailed)return;
+    catalogRequest().then(({products})=>{
+      if(!container.isConnected)return;
+      storedProducts=products.map(product=>({
+        ...product,name:product.title,sku:product.sku||product.asin||'—',tags:product.tags.join(', '),
+        sync:product.status||'Saved',updated:product.updated?.slice(0,10)||'—',mockFields:[],
+      }));
+      H.render();
+    }).catch(err=>{if(container.isConnected){productReadFailed=err.message;H.render();}});
+  });
   H.page(base+'rewards',(path,q)=>catalog('rewards',q));
 
 
-  function startProductSync() {
+  async function startProductSync() {
+    if(liveData){
+      H.dialog('Sync products','<p role="status">Checking Shopify…</p>',button('Cancel','res-close'));
+      const bodyNode=document.querySelector('#overlay .overlay-body');
+      try{
+        const {shop}=await catalogRequest({action:'source'});
+        if(!bodyNode.isConnected||!document.getElementById('overlay').open)return;
+        const body=kv('Source',shop||'Shopify')+kv('Connection',shop?'Connected':'Connect to continue')+
+          '<p>Review the authorized Shopify products before importing them into your library.</p>';
+        const next=shop?button('Review import','res-import-review',{variant:'primary'}):connectLink('shopify','Connect Shopify');
+        H.dialog('Sync products','<div class="res-form">'+body+'</div>',button('Cancel','res-close')+next);
+      }catch(err){if(bodyNode.isConnected)bodyNode.innerHTML='<p role="alert">'+h(err.message)+'</p>';}
+      return;
+    }
+
     const connected=conn('shopify');
     const body=kv('Source','Fieldwork Coffee · Shopify',tag('Example Shopify store and simulated catalog feed.'))+
       kv('Connection',connected?'Connected':'Connect to continue',tag('Simulated connection status.'))+
@@ -205,12 +276,40 @@
     else startProductSync();
   });
   H.action('res-import-back',startProductSync);
-  H.action('res-import-review',()=>{
+  H.action('res-import-review',async el=>{
+    if(liveData){
+      el.disabled=true;
+      try {
+        const result=await catalogRequest({action:'preview'});
+        if(!el.isConnected||!document.getElementById('overlay').open)return;
+        catalogReview=result;
+        const list=rows('products');
+        const review=result.products.map(item=>kv(item.title,list.some(row=>row.id===item.id)?'Update existing':'Add to library')).join('');
+        H.dialog('Review import','<div class="res-form"><p>Shopify · '+result.products.length+' products</p>'+review+errorBox('res-import-error')+'</div>',
+          button('Back','res-import-back')+button('Confirm import','res-import-commit',{variant:'primary',attrs:{disabled:!result.products.length}}));
+      } catch(err) { if(el.isConnected) H.toast(err.message); }
+      finally { el.disabled=false; }
+      return;
+    }
+
     const list=rows('products'), items=catalogFeed.products;
     const review=items.map(item=>kv(item.name,list.some(row=>row.sku===item.sku)?'Update existing':'Add to library',rowTag('products',item,['name','sku','price']))).join('');
     H.dialog('Review import','<div class="res-form"><p>Shopify · '+items.length+' products</p>'+review+'</div>',button('Back','res-import-back')+button('Confirm import','res-import-commit',{variant:'primary'}));
   });
-  H.action('res-import-commit',()=>{
+  H.action('res-import-commit',async el=>{
+    if(liveData){
+      if(!catalogReview)return;
+      el.disabled=true;
+      try{
+        const result=await catalogRequest({action:'import',revision:catalogReview.revision});
+        catalogReview=null;
+        storedProducts=null;
+        H.close();H.render();H.toast(result.count+' products imported');
+      }catch(err){error('res-import-error',err.message);}
+      finally{el.disabled=false;}
+      return;
+    }
+
     const list=[...rows('products')], items=catalogFeed.products;
     for (const row of items) {
       const pos=list.findIndex(item=>item.sku===row.sku);
@@ -803,10 +902,16 @@
     document.getElementById('res-survey-preview-status').textContent=answered>=needed?'Survey complete. Thank you for sharing your preferences.':`Answer ${needed-answered} more question${needed-answered===1?'':'s'} to complete the survey.`;
   });
   function postDrawer(row) {
-    const p=find('products',row.product);
-    const published=row.postedAt || seeds.community.find(post=>post.id===row.id)?.postedAt;
+    const p=hostedBrandHub?null:find('products',row.product);
+    const published=row.postedAt || (!hostedBrandHub && seeds.community.find(post=>post.id===row.id)?.postedAt);
     const posted=published&&!Number.isNaN(Date.parse(published))?'<time datetime="'+h(published)+'">'+h(new Date(published).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'}))+' UTC</time>':'';
     const photo=validUrl(row.imageUrl)?'<figure><img style="max-width:100%;height:auto" src="'+h(row.imageUrl)+'" alt="'+h(row.imageAlt||'Image from the original post')+'"></figure>':'';
+    if(hostedBrandHub){
+      const link=(url,label)=>validUrl(url)?`<a href="${h(url)}" target="_blank" rel="noopener noreferrer">${h(label)} ↗</a>`:'';
+      const unavailable={attrs:{disabled:true}};
+      H.drawer(row.name,`<div class="res-form"><article class="res-post"><strong>${h(row.author||'—')}</strong> ${posted} ${Number.isInteger(row.rating)?badge(row.rating+' stars','neutral'):''}<p>${h(row.content)}</p>${photo}</article>${kv('Original source',row.source)}${link(row.url,'Open original source')}${field('Display status',select('res-post-status',['Visible','In review','Hidden'],row.status,'disabled'))}<div><h3>Matched product</h3><div class="res-selection">${h(row.productTitle||'—')}${button('Select product','res-post-product',unavailable)}${link(row.productUrl,'Open product')}</div></div><p class="muted">Post moderation and product reassignment are unavailable.</p></div>`,button('Close','res-clear-detail')+button('Save changes','res-post-save',{...unavailable,variant:'primary'}));
+      return;
+    }
     const productUrl=p&&H.resourceOps?.jumpUrl(p);
     H.drawer(row.name,`<div class="res-form"><article class="res-post">${rowTag('community',row,['author','content','source','url','postedAt','rating','imageUrl'])}<strong>${h(row.author)}</strong> ${posted} ${Number.isInteger(row.rating)?badge(row.rating+' stars','neutral'):''}<p>${h(row.content)}</p>${photo}</article>${kv('Original source',row.source)}<a href="${h(row.url)}" target="_blank" rel="noopener noreferrer">Open original source ↗</a>
       ${field('Display status',select('res-post-status',['Visible','In review','Hidden'],row.status),rowTag('community',row,['status']))}<div><h3>Matched product</h3><div class="res-selection"><span id="res-post-product" data-id="${h(row.product)}">${selectedResource('products',p,'No product matched')}</span>${button('Select product','res-post-product',{attrs:`data-id="${h(row.id)}"`})}${productUrl?'<a class="btn ghost" target="_blank" rel="noopener noreferrer" href="'+h(productUrl)+'">Open product</a>':''}</div></div></div>`,button('Cancel','res-clear-detail')+button('Save changes','res-post-save',{variant:'primary',attrs:`data-id="${h(row.id)}"`}));
@@ -819,7 +924,70 @@
     replace('community',{...find('community',el.dataset.id),status:val('res-post-status'),product:document.getElementById('res-post-product').dataset.id,updated:stamp()});
     closeDetail();H.toast('Post updated');
   });
+  const communitySources={instagram:'Instagram',x:'X',product_review:'Product review',amazon_review:'Amazon review'};
+  const sourceName=source=>Object.hasOwn(communitySources,source)?communitySources[source]:source;
+  function communityFeed(items){
+    return table('community','Unified post feed',['Post','Original source','Product match','Display status','Published'],items,
+      row=>[`<strong>${h(row.name)}</strong>`,h(row.source),h(row.productTitle||'—'),badge(row.status,'green'),h(row.postedAt?.slice(0,10)||'—')],
+      row=>[row.name,row.author,row.source,row.status,row.productTitle].join(' '));
+  }
+  const communityRequestUrl=()=>'/api/admin/community?view=live&channel='+encodeURIComponent(H.channel());
+  if(hostedBrandHub)H.saveCommunityCollection=async (payload,message,afterSave)=>{
+    const form=document.getElementById('ops-community-settings');
+    if(!form||form.disabled)return false;
+    form.disabled=true;
+    try {
+      const response=await fetch(communityRequestUrl(),{method:'POST',credentials:'same-origin',cache:'no-store',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const settings=await response.json();
+      if(!response.ok)throw new Error(settings.error||'Could not save Community settings.');
+      if(form.isConnected){
+        storedCommunity={...storedCommunity,...settings};
+        afterSave?.();
+        H.render();
+        H.toast(message);
+      }
+      return true;
+    } catch(err) {
+      if(form.isConnected)error('ops-community-error',err.message);
+      return false;
+    } finally {form.disabled=false;}
+  };
+  function liveCommunity(q){
+    const title=head('Community','Manage approved posts and the products they feature.');
+    if(!storedCommunity)return title+`<div id="live-community-status" aria-live="polite">${communityReadFailed?`<p role="alert">${h(communityReadFailed)}</p>${button('Try again','res-community-retry')}`:'<p>Loading Community…</p>'}</div>`;
+    const {enabled,posts}=storedCommunity;
+    if(enabled)autoDetail('community',q);
+    const extra=enabled&&storedCommunity.channel==='dtc'?`<div class="grid-2">${panel('Official account','<p>Instagram account authorization is unavailable here.</p>')}${panel('Collection rules','<p>Post approval rules are unavailable here.</p>')}</div>`:'';
+    return title+`<div class="stack">${H.resourceOps.communityConfig(storedCommunity)}${extra}${enabled?communityFeed(posts):panel('Written authorization','<p>Send written authorization to Hommio. The post feed becomes available when Hommio grants access.</p>')}</div>`;
+  }
+  H.action('res-community-retry',()=>{communityReadFailed='';H.render();});
+  H.afterRender(()=>{
+    if(H.ctx.path!==base+'community'){
+      storedCommunity=null;
+      communityReadFailed='';
+      return;
+    }
+    const status=document.getElementById('live-community-status');
+    if(!status||communityReadFailed)return;
+    const url=communityRequestUrl();
+    (async()=>{
+      const early=window.takeInitialBrandRead?.(url);
+      const response=(early&&await early)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
+      if(response.status===401)throw new Error('Sign in to view Community.');
+      if(!response.ok)throw new Error('Could not read Community from the database.');
+      const body=await response.json();
+      if(!status.isConnected)return;
+      storedCommunity={...body,posts:body.posts.map(post=>({
+        id:post.id,name:post.title?.trim()||post.author?.trim()||'Untitled post',author:post.author,
+        content:post.body,source:sourceName(post.source),url:post.source_url,imageUrl:post.image_url,
+        postedAt:post.posted_at,rating:post.rating,productTitle:post.product_title,productUrl:post.product_url,status:'Visible',
+      }))};
+      H.render();
+    })().catch(err=>{if(status.isConnected){communityReadFailed=err.message;H.render();}});
+  });
   H.page(base+'community',(path,q)=>{
+    if(hostedBrandHub)return liveCommunity(q);
     if(H.get('community-authorized',true)===false)return head('Community','Written authorization')+panel('Written authorization','<p>Send written authorization to Hommio. Your brand can manage collection after Hommio grants access.</p>');
     autoDetail('community',q);
     const connected=conn('instagram'), rules=H.get('community-rule','Manually approved posts');

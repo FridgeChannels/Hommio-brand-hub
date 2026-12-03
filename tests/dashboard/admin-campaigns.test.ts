@@ -92,6 +92,30 @@ describe("Admin Campaigns", () => {
     submitSurveyCard(workspace, { surveyId: survey.id, sn: "SN-A1", answers: [{ questionId: survey.questions[0].id, option: "Yes" }] }, DURING);
     expect(campaignSurveyForCard(workspace, "SN-A1", DURING)).toEqual([]);
   });
+  it("rejects two banners in one campaign before replacing published content", () => {
+    const workspace = createWorkspace();
+    const body = draft(workspace.console.boxes[0].id, { kind: "coupon", id: "c-dtc" });
+    const saved = saveCampaign(workspace, "dtc", body);
+    expect(() => saveCampaign(workspace, "dtc", {
+      ...body,
+      id: saved.id,
+      blocks: [...body.blocks, { block_type: "hero", payload: { title: "Second banner" } }],
+    })).toThrow(/exactly one banner/i);
+    expect(listCampaigns(workspace, "dtc")).toEqual([saved]);
+  });
+
+  it("accepts one catalog product or one HTTPS activity URL as the banner destination", () => {
+    const workspace = createWorkspace();
+    const body = draft(workspace.console.boxes[0].id, { kind: "coupon", id: "c-dtc" });
+    const publish = (payload: Record<string, unknown>) => saveCampaign(workspace, "dtc", {
+      ...body, blocks: [{ block_type: "hero", payload: { title: "Banner", ...payload } }],
+    });
+    expect(publish({ destinationType: "activity", url: "https://brand.example/campaigns/summer" }).blocks[0]?.payload)
+      .toMatchObject({ destinationType: "activity", url: "https://brand.example/campaigns/summer" });
+    expect(() => publish({ destinationType: "activity", url: "http://brand.example/" })).toThrow(/destination/i);
+    expect(() => publish({ destinationType: "product", productId: [] })).toThrow(/one product/i);
+  });
+
   it("hits campaign content for a box A serial during the window, and default content for box B", () => {
     const workspace = createWorkspace();
     const { boxA } = withBoxB(workspace);
@@ -183,6 +207,7 @@ describe("Admin Campaigns", () => {
     const promotionCampaign = saveCampaign(workspace, "dtc", {
       ...draft(boxA.id, { kind: "store_promotion", id: "promo-1" }),
       name: "Store promotion launch",
+      priority: 2,
       blocks: [
         { block_type: "hero", payload: { title: "Promotion hero" } },
         { block_type: "recommended_products", payload: { products: ["Strawberry bar"] } },
@@ -329,6 +354,8 @@ describe("Admin Campaigns pages", () => {
     expect(campaignsPage).toContain("data-offer-kind");
     expect(editorPage).toContain('data-block-type="banner"');
     expect(editorPage).toContain('data-block-type="survey_coupon_reward"');
+    expect(editorPage).not.toContain('data-block-type="recommended_products"');
+    expect(readFileSync(new URL("../../src/dashboard/components/featured-product-list.jsx", import.meta.url),"utf8")).toContain("/api/admin/for-you");
     expect(editorPage).toContain("data-audience-batch");
     expect(editorPage).toContain("data-audience-dimension");
     expect(editorPage).not.toContain("Purchased modules");

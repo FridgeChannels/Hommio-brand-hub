@@ -1,4 +1,5 @@
 import { readDashboard } from "../lib/page-data.js";
+import { WalletSettings } from "./wallet-settings.jsx";
 // Coupons for the logged-in FridgeChannel Admin.
 // The page opens on this channel's current source. Sync refreshes that source.
 // DTC without Toki: open one Shopify coupon to set availability, stock, and points for everyone.
@@ -148,6 +149,7 @@ function BrandCouponsPage({ channel = "dtc" }) {
         data-points-settings={view ? (view.pointsSettings ? "true" : "false") : ""}
         data-coupon-source={view?.source || ""}
       >
+        {channel === "dtc" && <WalletSettings />}
         <CfgSection
           title="Rewards"
           desc={description}

@@ -213,7 +213,7 @@ function BrandCampaignEditorPage({ channel = "dtc", onOpenCampaigns }) {
               </label>
               <fieldset className="brand-campaign-audience">
                 <legend>Audience</legend>
-                <p className="brand-campaign-note">A card must match every batch and every dimension value you set.</p>
+                <p className="brand-campaign-note">A card must belong to one of the selected batches and match each dimension value.</p>
                 {batches.length === 0 && <p>No batches on this channel.</p>}
                 <div className="brand-campaign-checks">
                   {batches.map((box) => (

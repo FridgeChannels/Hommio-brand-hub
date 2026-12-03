@@ -90,7 +90,7 @@ export async function handleAdminInsertsApi(
         const { orders, hommio_brand_setting: settings, ...identity } = data;
         firstBatches = {
           channel, defaultCapacity: settings?.default_box_capacity ?? 1000, capacityEditable: false,
-          orders: orders.filter(order => channelOf(order.hommio_order_channel?.channel) === channel).map(order => ({
+          orders: orders.filter(order => order.hommio_order_channel?.channel === channel).map(order => ({
             id: String(order.id), boxes: order.hommio_box.map(box => ({
               id: box.id, orderId: String(order.id), capacity: box.capacity,
               capacityEditable: false, sns: box.hommio_card.map(card => card.sn),

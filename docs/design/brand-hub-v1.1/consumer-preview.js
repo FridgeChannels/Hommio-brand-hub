@@ -1,7 +1,8 @@
 // The live consumer application owns its DOM, routes, data and Vite connection.
 (() => {
   const H=window.Hub;
-  const home='http://192.168.8.192:5173/';
+  const home=new URL(document.baseURI).pathname==='/brand-ui-assets/' && ['localhost','127.0.0.1'].includes(location.hostname)
+    ? 'http://'+location.hostname+':5173/' : 'http://192.168.8.192:5173/';
   H.consumerUrl=path=>new URL(path,home).href;
   const channel='hommio:live-brand-preview';
   const selector='iframe[data-consumer-home]';

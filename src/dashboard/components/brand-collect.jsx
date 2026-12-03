@@ -1,6 +1,7 @@
 // ============================================================
 // Brand Info
 // ============================================================
+import { WalletSettings } from "./wallet-settings.jsx";
 const { useState, useEffect, useCallback } = React;
 const BRAND_INFO_LOCAL_KEY = "fc-brand-info";
 
@@ -351,6 +352,7 @@ function BrandCollectPage({ readOnly = false, onSkip = null, skipLabel = "Skip f
             </div>
           </div>
         </CfgSection>
+        {!onSkip && <WalletSettings />}
       </div>
 
       {overlay.visible && (

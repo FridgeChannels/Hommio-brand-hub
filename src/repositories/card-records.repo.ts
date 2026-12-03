@@ -1,0 +1,174 @@
+import { getSupabase } from "../clients/supabase.client.js";
+import type { CardContext } from "../api/registered-card.js";
+import { readWalletSettings, walletPresentation } from "./wallet-settings.repo.js";
+
+async function pointsBalance(card: CardContext) {
+  const db = getSupabase();
+  let total = 0;
+  let cursor: string | undefined;
+  // Keep historical balances accurate beyond PostgREST's per-request row limit.
+  for (;;) {
+    let query = db
+      .from("hommio_point_ledger")
+      .select("id,points")
+      .eq("customer_id", card.customer_id)
+      .eq("sn", card.sn)
+      .order("id")
+      .limit(500);
+    if (cursor) query = query.gt("id", cursor);
+    const { data, error } = await query;
+    if (error) throw error;
+    for (const row of data) total += row.points;
+    if (data.length < 500) return total;
+    cursor = data[data.length - 1]!.id;
+  }
+}
+
+interface Assignment {
+  assignment_id: string;
+  campaign_id: string;
+  campaign: {
+    name: string;
+    status: string;
+    starts_at: string | null;
+    ends_at: string | null;
+  };
+  ticket: {
+    campaign_id: string;
+    code: string;
+    status: string;
+    usage_mode: string;
+    expires_at: string | null;
+  };
+  redemptions: { assignment_id: string }[];
+}
+
+export function assignedOffer(row: Assignment, now: number) {
+  const { campaign, ticket } = row;
+  if (ticket.campaign_id !== row.campaign_id) return [];
+  const end =
+    [ticket.expires_at, campaign.ends_at]
+      .filter((v): v is string => !!v)
+      .sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
+  const used =
+    row.redemptions.length > 0 ||
+    (ticket.usage_mode !== "shared" && ticket.status === "redeemed");
+  const expired =
+    ticket.status === "expired" ||
+    campaign.status === "expired" ||
+    (end && Date.parse(end) <= now);
+  const ready =
+    campaign.status === "active" &&
+    (!campaign.starts_at || Date.parse(campaign.starts_at) <= now) &&
+    (ticket.status === "assigned" ||
+      (ticket.usage_mode === "shared" && ticket.status === "available"));
+  const state = used
+    ? "used"
+    : expired
+      ? "expired"
+      : ready
+        ? "ready"
+        : "unavailable";
+  return [
+    {
+      id: row.assignment_id,
+      title: campaign.name,
+      state,
+      expiresAt: end,
+      ...(state === "ready" ? { code: ticket.code } : {}),
+    },
+  ];
+}
+
+async function issuedCoupons(card: CardContext) {
+  const now = Date.now();
+  const coupons = [];
+  let cursor: string | undefined;
+  for (;;) {
+    let query = getSupabase()
+      .from("fc_coupon_assignment")
+      .select(
+        `assignment_id,campaign_id,
+        magnet:magnet!inner(registration:hommio_card!hommio_card_physical_owner_fk!inner(sn,customer_id)),
+        campaign:fc_coupon_campaign!inner(customer_id,name,status,starts_at,ends_at),
+        ticket:fc_coupon_code!inner(customer_id,campaign_id,code,status,usage_mode,expires_at),
+        redemptions:fc_coupon_redemption(assignment_id,customer_id)`,
+      )
+      .eq("customer_id", card.customer_id)
+      .eq("magnet.registration.sn", card.sn)
+      .eq("magnet.registration.customer_id", card.customer_id)
+      .eq("campaign.customer_id", card.customer_id)
+      .eq("ticket.customer_id", card.customer_id)
+      .eq("redemptions.customer_id", card.customer_id)
+      .order("assignment_id")
+      .limit(500);
+    if (cursor) query = query.gt("assignment_id", cursor);
+    const { data, error } = await query.returns<Assignment[]>();
+    if (error) throw error;
+    for (const row of data) coupons.push(...assignedOffer(row, now));
+    if (data.length < 500) return coupons;
+    cursor = data[data.length - 1]!.assignment_id;
+  }
+}
+
+export async function cardRecords(card: CardContext) {
+  const db = getSupabase();
+  const dtc = card.channel === "dtc";
+  if (!dtc)
+    return {
+      sn: card.sn,
+      brand: card.brand,
+      channel: card.channel,
+      points: null,
+      coupons: [],
+      offers: [],
+      shopUrl: null,
+      logoUrl: null,
+    };
+  const [coupons, integration, balance, offers, shop, settings] = await Promise.all([
+    issuedCoupons(card),
+    db
+      .from("hommio_integration")
+      .select("status")
+      .eq("customer_id", card.customer_id)
+      .eq("provider", "toki")
+      .maybeSingle(),
+    pointsBalance(card),
+    db.rpc("hommio_card_coupon_offers", {
+      p_customer: card.customer_id,
+      p_sn: card.sn,
+    }),
+    db
+      .from("customer_shopify_config")
+      .select("shop_domain")
+      .eq("customer_id", card.customer_id)
+      .eq("status", "active")
+      .maybeSingle(),
+    readWalletSettings(card.customer_id),
+  ]);
+  if (integration.error || offers.error || shop.error)
+    throw integration.error ?? offers.error ?? shop.error;
+  return {
+    sn: card.sn,
+    brand: card.brand,
+    channel: card.channel,
+    coupons,
+    points: integration.data?.status === "ready" ? null : balance,
+    offers: (offers.data ?? []).map(
+      (row: {
+        id: string;
+        title: string;
+        threshold: number;
+        available: boolean;
+        expires_at: string | null;
+      }) => ({
+        id: row.id,
+        title: row.title,
+        threshold: row.threshold,
+        available: row.available,
+        expiresAt: row.expires_at,
+      }),
+    ),
+    ...walletPresentation(settings, shop.data?.shop_domain),
+  };
+}

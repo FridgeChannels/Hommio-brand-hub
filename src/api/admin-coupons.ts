@@ -4,7 +4,8 @@ import { createWorkspace } from "../brand-console/workflows.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
-import { getRequestCustomerId } from "./tenant-context.js";
+import { getRequestCustomerId, requireCurrentCustomer } from "./tenant-context.js";
+import { readWalletSettings, saveWalletSettings } from "../repositories/wallet-settings.repo.js";
 import { loadTokiStatus } from "./membership-premises.js";
 import { loadCouponCatalog, storeCouponSync, storeCouponUnlock } from "./coupon-catalog.js";
 import { loadQuikrLibrary, storeQuikrDocument } from "./quikr-library.js";
@@ -30,6 +31,28 @@ export async function handleAdminCouponsApi(
   url: URL,
 ): Promise<boolean> {
   if (pathname !== "/api/admin/coupons" && !pathname.startsWith("/api/admin/coupons/")) return false;
+
+  if (pathname === "/api/admin/coupons/wallet-settings") {
+    res.setHeader("Cache-Control", "private, no-store");
+    try {
+      const { customer } = await requireCurrentCustomer(req, res);
+      const customerId = Number(customer.id);
+      const canEdit = [1, 3].includes(Number(customer.status));
+      if (req.method === "GET") {
+        json(res, 200, { ...await readWalletSettings(customerId), canEdit });
+      } else if (req.method === "PUT" && canEdit) {
+        const input = await readJsonBody<Record<string, unknown>>(req);
+        json(res, 200, { ...await saveWalletSettings(customerId, input), canEdit });
+      } else if (req.method === "PUT") {
+        errorJson(res, 403, "This account is read-only");
+      } else {
+        errorJson(res, 405, "Method not allowed");
+      }
+    } catch (error) {
+      errorJson(res, error instanceof AuthError ? error.statusCode : 400, toErrorMessage(error, "Could not load wallet settings"));
+    }
+    return true;
+  }
 
   let customerId = 0;
   try {

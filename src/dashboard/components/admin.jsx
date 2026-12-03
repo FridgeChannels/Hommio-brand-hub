@@ -472,7 +472,7 @@ function AdminApp() {
           : section === "membership"
           ? <BrandMembershipPage channel={channel} />
           : section === "quikr"
-          ? <BrandQuikrPage channel={channel} />
+          ? <BrandQuikrPage channel={channel} readOnly={configReadOnly} />
           : section === DASHBOARD_PRE_SECTION.id
           ? <DashboardPage />
           : section === PRODUCT_ADD_SECTION.id
