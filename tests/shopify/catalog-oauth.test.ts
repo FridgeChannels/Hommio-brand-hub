@@ -136,6 +136,34 @@ it.each([
   }
 });
 
+it("can restrict a local development-store grant to product reads without changing other brands", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("SHOPIFY_LOCAL_BRAND_ID", "824");
+  vi.stubEnv("SHOPIFY_LOCAL_SHOP_DOMAIN", "dev-store.myshopify.com");
+  vi.stubEnv("SHOPIFY_LOCAL_CLIENT_ID", "local-test-app");
+  vi.stubEnv("SHOPIFY_LOCAL_CLIENT_SECRET", "unit-test-only");
+  vi.stubEnv("SHOPIFY_LOCAL_CATALOG_ONLY", "1");
+  vi.stubEnv("SHOPIFY_APP_INSTALL_URL", "");
+  mocks.config.mockResolvedValue(null);
+
+  for (const brand of [824, 827]) {
+    mocks.brand.mockReturnValueOnce(brand);
+    const body = brand === 824 ? {} : { shop: "another-store.myshopify.com" };
+    const response = oauthResponse();
+    await handleShopifyOAuthStart(Readable.from([Buffer.from(JSON.stringify(body))]) as IncomingMessage,
+      response as unknown as ServerResponse);
+    expect(response.writeHead.mock.calls[0][0]).toBe(200);
+    const target = new URL(JSON.parse(response.end.mock.calls[0][0]).authorizeUrl);
+    if (brand === 824) {
+      expect(target.hostname).toBe("dev-store.myshopify.com");
+      expect(target.searchParams.get("scope")).toBe("read_products");
+    } else {
+      expect(target.searchParams.get("scope")?.split(",")).toContain("read_orders");
+    }
+  }
+  expect(mocks.save).not.toHaveBeenCalled();
+});
+
 it("requests an expiring offline grant and does not save an unverified shop as connected", async () => {
   const shop = "dev-store.myshopify.com";
   mocks.config.mockResolvedValue({ shop_domain: shop, scopes: ["read_products"] });

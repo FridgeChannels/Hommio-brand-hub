@@ -10,7 +10,8 @@ it("loads native provider controls without exposing a demo tenant or refreshing 
   current.mockResolvedValue(824);
   demo.mockResolvedValue(5);
   integration.mockResolvedValue({
-    customerId: 824, shopifyOAuthAppConfigured: true, consumerCustomerCallbackUrl: "https://cards.example.test/oauth",
+    customerId: 824, shopifyOAuthAppConfigured: true, shopifyStoreSelectionConfigured: true,
+    consumerCustomerCallbackUrl: "https://cards.example.test/oauth",
     shopify: { shopDomain: "actual.myshopify.com", status: "active", hasAccessToken: true, accessTokenRef: "internal-ref" },
     klaviyo: { oauthAppConfigured: true, hasOAuthToken: false, accountEmail: "private@example.test" },
   });
@@ -22,6 +23,7 @@ it("loads native provider controls without exposing a demo tenant or refreshing 
   expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "private, no-store");
   const data = JSON.parse(res.end.mock.calls[0][0]);
   expect(data.shopify.shopDomain).toBe("actual.myshopify.com");
+  expect(data.shopifyStoreSelectionConfigured).toBe(true);
   expect(data.shopify).not.toHaveProperty("accessTokenRef");
   expect(data.klaviyo).not.toHaveProperty("accountEmail");
 });

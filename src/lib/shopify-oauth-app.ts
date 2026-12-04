@@ -1,5 +1,8 @@
 import { env } from "../config/env.js";
 
+const pilotHost = "https://brandhub.hommio.ai";
+const merchantCallback = "/api/shopify/oauth/callback";
+
 function shopSelectionUrl(): string | null {
   try {
     const url = new URL(process.env.SHOPIFY_APP_INSTALL_URL ?? "");
@@ -13,14 +16,30 @@ function shopSelectionUrl(): string | null {
 }
 
 export function getShopifyOAuthApp(customerId: number) {
-  const local = (process.env.NODE_ENV ?? env.nodeEnv) === "development"
-    && String(customerId) === process.env.SHOPIFY_LOCAL_BRAND_ID;
+  const runtime = process.env.NODE_ENV ?? env.nodeEnv;
+  const brand = String(customerId);
+  const publicHost = env.shopifyAppHost.replace(/\/$/, "");
+
+  if (runtime === "production" && brand === process.env.SHOPIFY_PILOT_BRAND_ID) {
+    const clientId = process.env.SHOPIFY_PILOT_CLIENT_ID?.trim();
+    const clientSecret = process.env.SHOPIFY_PILOT_CLIENT_SECRET?.trim();
+    const requiredShop = process.env.SHOPIFY_PILOT_SHOP_DOMAIN?.trim().toLowerCase();
+    if (publicHost !== pilotHost || !clientId || !clientSecret || !requiredShop ||
+        !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(requiredShop)) return null;
+
+    return { clientId, clientSecret, requiredShop, redirectUri: publicHost + merchantCallback,
+      installUrl: null, requestedScopes: ["read_products", "read_discounts"], apiVersion: "2026-10" };
+  }
+
+  const local = runtime === "development" && brand === process.env.SHOPIFY_LOCAL_BRAND_ID;
   const clientId = local ? process.env.SHOPIFY_LOCAL_CLIENT_ID : env.shopifyClientId;
   const clientSecret = local ? process.env.SHOPIFY_LOCAL_CLIENT_SECRET : env.shopifyClientSecret;
   const requiredShop = local ? process.env.SHOPIFY_LOCAL_SHOP_DOMAIN?.trim().toLowerCase() : null;
   if (!clientId || !clientSecret || (local && !requiredShop)) return null;
 
-  const host = local ? "http://127.0.0.1:4180" : env.shopifyAppHost.replace(/\/$/, "");
-  return { clientId, clientSecret, requiredShop, redirectUri: host + "/api/shopify/oauth/callback",
-    installUrl: local ? null : shopSelectionUrl() };
+  const host = local ? "http://127.0.0.1:4180" : publicHost;
+  return { clientId, clientSecret, requiredShop, redirectUri: host + merchantCallback,
+    installUrl: local ? null : shopSelectionUrl(),
+    requestedScopes: local && process.env.SHOPIFY_LOCAL_CATALOG_ONLY === "1" ? ["read_products"] : null,
+    apiVersion: null };
 }

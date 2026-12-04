@@ -1,0 +1,21 @@
+client_id = "6fe8a9c1e5949704a8000fabc85b2d6e"
+name = "Hommio Brand Hub"
+application_url = "https://brandhub.hommio.ai/api/shopify/oauth/install"
+embedded = false
+
+[access_scopes]
+scopes = "read_products,read_discounts"
+use_legacy_install_flow = true
+
+[auth]
+redirect_urls = [
+  "https://brandhub.hommio.ai/api/shopify/oauth/callback",
+  "https://brandhub.hommio.ai/api/shopify/oauth/public/callback",
+]
+
+[webhooks]
+api_version = "2026-10"
+
+[[webhooks.subscriptions]]
+compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
+uri = "https://brandhub.hommio.ai/webhooks/shopify/privacy"

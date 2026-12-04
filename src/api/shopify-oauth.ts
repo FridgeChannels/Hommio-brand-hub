@@ -18,6 +18,7 @@ import { fetchShopInfo } from "../shopify/shop.api.js";
 import * as shopifyConfigRepo from "../repositories/customer-shopify-config.repo.js";
 import { getShopifyOAuthApp } from "../lib/shopify-oauth-app.js";
 import { disconnectShopifyAuthorization } from "../services/brand-config.service.js";
+import { handleShopifyPublicLaunch } from "./shopify-public-install.js";
 
 const oauthTtl = 10 * 60 * 1000;
 const selectionCookie = "hommio_shopify_install";
@@ -123,7 +124,8 @@ export async function handleShopifyOAuthStart(req: IncomingMessage, res: ServerR
       return;
     }
     const state = issueState(customerId, shop, setup);
-    json(res, 200, { authorizeUrl: authorizationUrl(shop, app, config?.scopes ?? defaultScopes, state) });
+    const scopes = app.requestedScopes ?? config?.scopes ?? defaultScopes;
+    json(res, 200, { authorizeUrl: authorizationUrl(shop, app, scopes, state) });
   } catch (err) {
     errorJson(res, err instanceof AuthError ? 401 : 500, err instanceof Error ? err.message : "Failed to start OAuth");
   }
@@ -132,9 +134,10 @@ export async function handleShopifyOAuthStart(req: IncomingMessage, res: ServerR
 export async function handleShopifyOAuthInstall(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   let setup = false;
   try {
+    const selection = readCookie(req, selectionCookie);
+    if (!selection && handleShopifyPublicLaunch(res, url)) return;
     await assertRequestCanWriteConfig(req, res);
     const customerId = await getRequestCustomerId(req, res);
-    const selection = readCookie(req, selectionCookie);
     const saved = selection ? oauthStates.get(selection) : undefined;
     if (!saved || saved.shop !== null || saved.customerId !== customerId || Date.now() - saved.createdAt > oauthTtl) {
       redirectToProviderPage(res, "shopify", false, "invalid_state");
@@ -226,8 +229,13 @@ export async function handleShopifyOAuthCallback(
     const sameShop = existing?.shop_domain === shop ? existing : null;
     const accessTokenRef = existing?.access_token_ref ?? shopifyAccessTokenRef(customerId);
     const webhookSecretRef = shopifyWebhookSecretRef(customerId);
-    const apiVersion = existing?.api_version ?? env.shopifyApiVersion;
+    const apiVersion = oauthConfig.apiVersion ?? existing?.api_version ?? env.shopifyApiVersion;
     const { bundle, scopes } = await requestShopifyOfflineToken(shop, oauthConfig, { code, expiring: "1" });
+    const requestedScopes = oauthConfig.requestedScopes;
+    if (requestedScopes && (requestedScopes.some(scope => !scopes.includes(scope)) ||
+        scopes.some(scope => !requestedScopes.includes(scope)))) {
+      throw new Error("The granted Shopify permissions do not match the restricted test scope.");
+    }
     if (!scopes.includes("read_products") && !scopes.includes("write_products")) {
       throw new Error("Shopify did not grant product catalog access.");
     }
@@ -257,7 +265,8 @@ export async function handleShopifyOAuthCallback(
       shopName: shopInfo.name,
       shopEmail: shopInfo.email,
       authType: "oauth",
-      shopifyAppClientId: null,
+      shopifyAppClientId: oauthConfig.apiVersion || sameShop?.shopify_app_client_id === oauthConfig.clientId
+        ? oauthConfig.clientId : null,
       shopifyAppClientSecretRef: null,
       shopifyCustomerAccountClientId: sameShop?.shopify_customer_account_client_id,
       shopifyCustomerAccountClientSecretRef:

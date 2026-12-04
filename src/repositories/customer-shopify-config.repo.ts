@@ -161,3 +161,42 @@ export async function getShopifyConfigByShopDomain(
   if (error) throw error;
   return data as CustomerShopifyConfig | null;
 }
+
+/** Claim a new installation without replacing a connection changed since the workspace confirmed it. */
+export async function bindPublicShopifyConfig(input: {
+  customerId: number;
+  shopDomain: string;
+  shopifyShopId: string;
+  shopName: string;
+  shopifyAppClientId: string;
+  accessTokenRef: string;
+  scopes: string[];
+  apiVersion: string;
+}, existing: CustomerShopifyConfig | null): Promise<boolean> {
+  const now = new Date().toISOString();
+  const row = {
+    customer_id: input.customerId,
+    shop_domain: input.shopDomain,
+    shopify_shop_id: input.shopifyShopId,
+    shop_name: input.shopName,
+    auth_type: "oauth",
+    shopify_app_client_id: input.shopifyAppClientId,
+    access_token_ref: input.accessTokenRef,
+    webhook_tenant_key: existing?.webhook_tenant_key ?? generateWebhookTenantKey(),
+    scopes: input.scopes,
+    api_version: input.apiVersion,
+    status: "active",
+    installed_at: now,
+    updated_at: now,
+  };
+  const table = getSupabase().from("customer_shopify_config");
+  const { data, error } = existing
+    ? await table.update(row).eq("customer_id", input.customerId).eq("shop_domain", input.shopDomain)
+      .eq("auth_type", "oauth").eq("shopify_app_client_id", input.shopifyAppClientId)
+      .eq("access_token_ref", existing.access_token_ref).eq("status", existing.status).eq("updated_at", existing.updated_at)
+      .select("customer_id").maybeSingle()
+    : await table.insert(row).select("customer_id").single();
+  if (error?.code === "23505") return false;
+  if (error) throw error;
+  return Boolean(data);
+}

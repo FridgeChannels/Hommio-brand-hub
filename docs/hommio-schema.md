@@ -945,6 +945,8 @@ hommio_product.quikr_details 为商品公开详情和规格行，quikr_source �
 
 Shopify 商家授权继续使用 `customer_shopify_config.access_token_ref` 指向 Vault。新的授权在同一条密文里保存商店域名、应用 ID、离线访问令牌、续期令牌和对应到期时间，续期整条更新。现存只含访问令牌的密文仍可读取。新授权核实 Shopify Shop ID 和域名后写回商家配置，顾客登录凭据仍独立。
 
+Shopify 发起的公开安装仅在 Brand Hub 已登录运营确认店铺及工作区后写入 `customer_shopify_config`。读取当前 `customer` 的会话、权限与业务线，并按 `customer_shopify_config.customer_id` 和 `shop_domain` 查询归属。记下 `shopify_shop_id`、`shop_name`、`auth_type`、`shopify_app_client_id`、`access_token_ref`、`webhook_tenant_key`、实际 `scopes`、`api_version`、`status`、`installed_at` 和 `updated_at`。Vault 服务端先写一次性的新令牌引用，数据库现有品牌主键和店铺域名唯一约束拒绝竞争绑定。只有同品牌、同店、同应用的原连接可更新，并核对旧令牌引用和更新时间；保留原店顾客登录配置。
+
 ### F09/F10 · Toki 商家兑换目录
 
 `hommio_toki_catalog` 以 `(customer_id, shop_domain)` 为主键，保存完整 `entries` 快照、`started_at`、`synced_at`、供应商确认的 `storefront_url` 和钱包设计发布标志 `wallet_published`。条目存规则 ID、名称、类型、积分价、分群、渠道、市场和起止时间。`hommio_refresh_toki_catalog` 核对 Toki 店铺 ID、有效 Shopify 授权和凭据验证时间，较早开始的同步无法覆盖较新的目录。所有读取和写入均由服务端角色完成。已发布的官方钱包随已匹配顾客会话提供入口。独立 Hommio 域名内的当期可兑换项、余额和券码由已匹配的 Wallet SDK 会话提供。只对 Toki 提供的动作标 `hommio_action_def.toki_only`。Hommio 本地动作库后续发布相同动作时清除此标记。
@@ -952,3 +954,16 @@ Shopify 商家授权继续使用 `customer_shopify_config.access_token_ref` 指�
 样例测试在本机 Brand Hub 进程以独立会话保存模拟目录、会员余额和已发码。两个本机应用通过同一个 HTTP-only 浏览器会话读写样例；正式数据源和数据库均不参与。
 
 DTC 测试订单核销沿用 `fc_coupon_redemption`，以 `(customer_id, code, shopify_order_id)` 去重，并关联 `fc_coupon_assignment`。消费者券包读取已发券所属品牌和店铺。当 `fc_coupon_campaign.shopify_discount_node_id` 已登记、券码可用且 `customer_shopify_config` 是已验证店铺时，按绑店生成本张券的跳转链接，再统一读取该品牌的 `hommio_tracking`。
+
+### F06 · Shopify 公开应用隐私请求
+
+`POST /webhooks/shopify/privacy` 使用专为 Hommio 应用配置的 `SHOPIFY_PRIVACY_CLIENT_ID` 和 `SHOPIFY_PRIVACY_CLIENT_SECRET`。在原始正文上验签，并核对签名正文与 Shopify HTTP 头的店铺域名。`hommio_shopify_privacy_request` 由服务端专用账号写入，以 `(app_client_id, shop_id, topic, event_id)` 去重。`topic` 支持 `customers/data_request`、`customers/redact`、`shop/redact`。`event_id` 优先用事件 ID，其次用投递 ID。数据库成功保存才返回 200，重复投递保留原状态。
+
+接收时保存 `shop_domain`、`received_at`、`shopify_request_id`、`subject_customer_id` 或仅有的 `subject_email`、`order_ids`。不存原始正文、电话、令牌或其他顾客字段。新请求为 `pending`，接收接口不写品牌业务表。核实来源后可登记品牌 `customer_id`、可核验的 `installation_reference` 和 `ownership_verified_at`。没有可靠归属的请求标为 `needs_review`。需法定留存时记录工单引用并标为 `retention_hold`。办结置为 `fulfilled` 或经核对无该应用数据后置为 `no_app_data`，记录 `resolution_reference` 和 `resolved_at`，同时清除顾客定位字段和订单 ID。表启用 RLS，品牌网页及消费者接口没有读取权限。
+
+#### 请求处理
+
+1. 运营负责人在受限数据库控制台查询 `pending`、`needs_review` 和 `retention_hold` 请求，按 `received_at` 优先处理最早的。查看候选请求时只选应用、店铺、事件、接收时间和状态。核对单一请求归属后再读取定位字段。顾客请求须在 Shopify 规定期限内处理。店铺擦除按实际卸载时间计时。 [Shopify 隐私回调](https://shopify.dev/docs/apps/build/compliance/privacy-law-compliance)
+2. 用应用 ID、签名正文店铺 ID 和已核实的安装记录确认归属。历史绑定、单一域名匹配及在通知送达前重装的情形，先核对安装记录和数据来源。确认同店同应用及对应安装前，不运行删除。引用中不要记录个人数据。
+3. 顾客数据请求通过已核验的店主渠道送达，不在回调响应中提供数据。删除或导出前核对本次安装涉及的产品 `hommio_product`、券 `hommio_coupon` 与 `fc_coupon_campaign`、券码 `fc_coupon_code`、商户配置和 Vault 凭据。启用了额外顾客或订单权限时，另核对 `fc_coupon_redemption.raw_order`、`fc_coupon_assignment`、`fc_user_identity`、`hommio_device_session`、日志和供应商中的数据。保留与此应用无关的品牌记录。
+4. 核对实际交付或删除结果后再处置请求。受限工单只留必要的审计依据。共享库迁移、负责人、真实回调及分店清除都需在送审前验证。

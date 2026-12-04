@@ -6,6 +6,7 @@ import { dispatchShopifyWebhook } from "./api/webhooks/dispatch.js";
 import { parseShopifyWebhookRoute } from "./api/webhooks/shopify-webhook.routes.js";
 import { handleShopifyOrdersCreateWebhook } from "./api/webhooks/shopify-orders.js";
 import { handleShopifyOrdersPaymentWebhook } from "./api/webhooks/shopify-orders-payment.js";
+import { handleShopifyPrivacyWebhook } from "./api/webhooks/shopify-privacy.js";
 import {
   handleGetBrandConfig,
   handlePutBrandConfig,
@@ -16,6 +17,7 @@ import {
   handleShopifyOAuthInstall,
   handleShopifyOAuthStart,
 } from "./api/shopify-oauth.js";
+import { handleShopifyPublicCallback, handleShopifyPublicConfirm } from "./api/shopify-public-install.js";
 import {
   handleKlaviyoOAuthCallback,
   handleKlaviyoOAuthDisconnect,
@@ -666,6 +668,16 @@ export const handleRequest: RequestListener = async (req, res) => {
     return;
   }
 
+  if (req.method === "GET" && url.pathname === "/api/shopify/oauth/public/callback") {
+    await handleShopifyPublicCallback(req, res, url);
+    return;
+  }
+
+  if ((req.method === "GET" || req.method === "POST") && url.pathname === "/api/shopify/oauth/public/confirm") {
+    await handleShopifyPublicConfirm(req, res);
+    return;
+  }
+
   if (req.method === "GET" && url.pathname === "/api/shopify/oauth/callback") {
     await handleShopifyOAuthCallback(res, url);
     return;
@@ -937,6 +949,10 @@ export const handleRequest: RequestListener = async (req, res) => {
   }
 
   if (req.method === "POST") {
+    if (pathname === "/webhooks/shopify/privacy") {
+      await handleShopifyPrivacyWebhook(req, res);
+      return;
+    }
     const webhookRoute = parseShopifyWebhookRoute(url.pathname);
     if (webhookRoute) {
       const handler =

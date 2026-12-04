@@ -29,6 +29,7 @@ export async function handleGetBrandConfig(
         legacyCustomerCallbackUrl: config.webhookPublicBaseUrl ? `${config.webhookPublicBaseUrl}/shopify/customer/callback` : null,
         consumerCustomerCallbackUrl: config.consumerCustomerCallbackUrl,
         shopifyOAuthAppConfigured: config.shopifyOAuthAppConfigured,
+        shopifyStoreSelectionConfigured: config.shopifyStoreSelectionConfigured,
         shopify: shop && {
           shopDomain: shop.shopDomain,
           apiVersion: shop.apiVersion,
