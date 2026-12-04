@@ -1,5 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { readFile } = require('node:fs/promises');
+const { join } = require('node:path');
 const { chromium } = require('playwright');
 
 const origin = 'http://127.0.0.1:4180';
@@ -31,6 +33,9 @@ async function visibleTime(locator,op,value){
 
 async function blockDataRequests(page,account=()=>824){
   const blocked=[];
+  const html=(await readFile(join(__dirname,'index.html'),'utf8')).replace('<head>','<head><base href="/brand-ui-assets/">');
+  await page.route(url=>url.origin===origin&&url.pathname.startsWith('/brand/'),route=>
+    route.request().resourceType()==='document'?route.fulfill({contentType:'text/html',body:html}):route.continue());
   await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{id:account(),nickname:'Preview QA'},access:{canWriteConfig:true}}}));
   for(const endpoint of ['**/api/admin/campaigns**','**/api/admin/products**','**/api/admin/coupons**','**/api/preview/campaigns**']){
     await page.route(endpoint,route=>{
@@ -47,8 +52,129 @@ function localDraft(groups,summary){
     bannerArtwork:'/brand-ui-assets/community-samples/brownie-hero.webp',status:'Draft'};
 }
 
+async function openNewBrowserDraft(page,groups=[]){
+  const fixture={...localDraft(groups,null),id:'new',creationKey:id,name:''};
+  await page.addInitScript(({key,fixture})=>{
+    if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({new:fixture}));
+  },{key:storageKey,fixture});
+  await page.goto(start+'new?preview=local&channel=dtc');
+  await page.getByText('new · Browser preview',{exact:true}).waitFor();
+}
+
 const summaryFor = groups => ({matching:18,unique:18,overlapping:0,eligible:48,lastUpdated:'2026-12-03T00:00:00Z',
   groups:groups.map((group,index)=>({id:group.id,priority:index+1,matching:index?0:18,final:index?0:18,covered:48}))});
+
+test('Banner first step offers five priority choices and puts Back at the upper left', async () => {
+  const browser=await browserForTest();
+  try {
+    const page=await browser.newPage({viewport:{width:809,height:749}});
+    page.setDefaultTimeout(3500);
+    await blockDataRequests(page);
+    await openNewBrowserDraft(page);
+    const priority=page.getByRole('combobox',{name:'Priority',exact:true});
+    const back=page.getByRole('link',{name:'Back to campaigns',exact:true});
+    const header=page.locator('main .page-head');
+    const footer=page.locator('.mx-wizard-foot');
+    await priority.waitFor();
+    assert.deepEqual(await priority.getByRole('option').allTextContents(),['1','2','3','4','5']);
+    assert.equal(await priority.inputValue(),'3');
+    assert.equal(await header.getByRole('link',{name:'Back to campaigns',exact:true}).count(),1);
+    assert.equal(await footer.getByRole('link',{name:'Back to campaigns',exact:true}).count(),0);
+    for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]){
+      await page.setViewportSize({width,height:850});
+      await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
+      assert.ok(await back.evaluate(el=>el.getBoundingClientRect().right<=el.parentElement.querySelector('h1').getBoundingClientRect().left+1));
+    }
+    await page.getByRole('textbox',{name:'Campaign name',exact:true}).fill('Five positions');
+    await priority.selectOption('5');
+    await footer.getByRole('button',{name:'Next',exact:true}).click();
+    const switched=await visibleTime(priority,()=>footer.getByRole('button',{name:'Previous',exact:true}).click(),'5');
+    await page.getByRole('button',{name:'Save draft',exact:true}).click();
+    await page.getByRole('status').filter({hasText:'Draft saved in this browser.'}).waitFor();
+    const direct=await visibleTime(priority,()=>page.reload({waitUntil:'domcontentloaded'}),'5');
+    assert.ok(direct<1000&&switched<1000,`Saved priority direct/step ${direct}/${switched} ms`);
+    console.log(`Saved Banner priority ${direct}/${switched} ms (direct/step)`);
+    await back.click();
+    assert.equal(new URL(page.url()).pathname,'/brand/magnets/campaigns');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Banner legacy priority requires an explicit new choice before continuing or saving', async () => {
+  const browser=await browserForTest();
+  try {
+    const page=await browser.newPage();
+    page.setDefaultTimeout(3500);
+    await blockDataRequests(page);
+    const fixture={...localDraft([],null),priority:97};
+    await page.addInitScript(({key,fixture})=>localStorage.setItem(key,JSON.stringify({[fixture.id]:fixture})),{key:storageKey,fixture});
+    await page.goto(start+id+'?preview=local&step=basic&channel=dtc');
+    const priority=page.getByRole('combobox',{name:'Priority',exact:true});
+    assert.equal(await priority.inputValue(),'');
+    assert.match(await priority.getAttribute('aria-describedby'),/priority/);
+    await page.getByText(/Saved priority: 97/).waitFor();
+    await page.getByRole('button',{name:'Next',exact:true}).click();
+    const message=page.getByRole('alert').filter({hasText:'Choose a priority from 1 to 5.'});
+    await message.waitFor();
+    await page.getByRole('button',{name:'Save draft',exact:true}).click();
+    await message.waitFor();
+    assert.equal(await page.evaluate(({key,id})=>JSON.parse(localStorage.getItem(key))[id].priority,{key:storageKey,id}),97);
+    await priority.selectOption('2');
+    await page.getByRole('button',{name:'Save draft',exact:true}).click();
+    await page.getByRole('status').filter({hasText:'Draft saved in this browser.'}).waitFor();
+    assert.equal(Number(await page.evaluate(({key,id})=>JSON.parse(localStorage.getItem(key))[id].priority,{key:storageKey,id})),2);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('single-audience Experience omits the redundant group header and keeps the Banner fields', async () => {
+  const browser=await browserForTest();
+  try {
+    const page=await browser.newPage({viewport:{width:809,height:850}});
+    page.setDefaultTimeout(3500);
+    await blockDataRequests(page);
+    await openNewBrowserDraft(page);
+    const next=page.getByRole('button',{name:'Next',exact:true});
+    await page.getByRole('textbox',{name:'Campaign name',exact:true}).fill('Winter Banner');
+    await next.click();
+    const group=audience(page,'Audience 1');
+    await group.getByRole('combobox',{name:'Attribute',exact:true}).selectOption('purchase_intent');
+    await group.getByRole('combobox',{name:'Value',exact:true}).selectOption('High');
+    await preview(group);
+    await finalHouseholds(group).getByText('18',{exact:true}).waitFor();
+    await next.click();
+    const destination=page.getByRole('combobox',{name:'Destination type',exact:true});
+    await destination.waitFor();
+    const fields=page.locator('section.panel').filter({has:destination});
+    assert.equal(await fields.locator('.panel-head').count(),0);
+    await destination.selectOption({label:'Channel product'});
+    const product=fields.getByRole('combobox',{name:'Product',exact:true});
+    await product.selectOption({label:'Vanilla Crunch Bar'});
+    await fields.getByRole('textbox',{name:'Offer title (optional)',exact:true}).fill('Winter offer');
+    await fields.getByRole('combobox',{name:'Coupon',exact:true}).selectOption({label:'15% off'});
+    for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]){
+      await page.setViewportSize({width,height:850});
+      await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
+      assert.ok(await fields.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1));
+      assert.equal(await product.locator('option:checked').textContent(),'Vanilla Crunch Bar');
+    }
+    await page.getByRole('button',{name:'Use sample image',exact:true}).click();
+    await next.click();
+    await page.getByRole('heading',{name:'Group Experiences',exact:true}).waitFor();
+    await page.getByText('Vanilla Crunch Bar · 15% off',{exact:true}).waitFor();
+    const switched=await visibleTime(destination,()=>page.getByRole('button',{name:'03 Experience',exact:true}).click(),'product');
+    await page.getByRole('button',{name:'Save draft',exact:true}).click();
+    await page.getByRole('status').filter({hasText:'Draft saved in this browser.'}).waitFor();
+    const direct=await visibleTime(destination,()=>page.reload({waitUntil:'domcontentloaded'}),'product');
+    assert.ok(direct<1000&&switched<1000,`Saved destination direct/step: ${direct}/${switched} ms`);
+    assert.equal(await fields.locator('.panel-head').count(),0);
+    console.log(`Saved single-group destination ${direct}/${switched} ms (direct/step)`);
+  } finally {
+    await browser.close();
+  }
+});
 
 test('audiences preview all matches independently without group priority', async () => {
   const browser=await browserForTest();
@@ -57,7 +183,7 @@ test('audiences preview all matches independently without group priority', async
     page.setDefaultTimeout(3000);
     let account=824;
     const blocked=await blockDataRequests(page,()=>account);
-    await page.goto(start+'new?channel=dtc');
+    await openNewBrowserDraft(page);
     await page.getByRole('textbox',{name:'Campaign name',exact:true}).fill('Browser audience test');
     await page.getByRole('button',{name:'Next',exact:true}).click();
     const first=audience(page,'Audience 1'),second=audience(page,'Audience 2');

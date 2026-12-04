@@ -50,7 +50,7 @@ for (const [channel,width] of [['amazon',1161],['dtc',390]]) {
     if(width===390) await page.getByRole('button',{name:'Open navigation'}).click();
     const operationLinks=page.locator('#nav-magnets').getByRole('link');
     await operationLinks.first().waitFor();
-    assert.deepEqual(await operationLinks.allTextContents(),['Batches','Campaigns']);
+    assert.deepEqual(await operationLinks.allTextContents(),['Batches','Banner区配置']);
     await page.getByRole('link',{name:'Setup Status',exact:true}).click();
     await markClick();
     await page.getByRole('row').getByRole('link',{name:'Preview & Publish',exact:true}).click();

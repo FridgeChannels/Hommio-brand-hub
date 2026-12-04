@@ -55,7 +55,7 @@ it("reads saved campaigns on the shared schema before draft metadata has been in
 
 const endpoint = "/api/admin/campaigns";
 async function getLiveCampaigns(path: string, method = "GET", body?: unknown, query = "") {
-  const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), { method });
+  const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), { method, headers: {} });
   let status = 0;
   let payload: unknown;
   const response = {
@@ -67,6 +67,25 @@ async function getLiveCampaigns(path: string, method = "GET", body?: unknown, qu
     new URL(`http://localhost${path}?view=live&channel=dtc&customer_id=999${query}`));
   return { status, payload };
 }
+
+it("validates the five Banner priorities before saving or publishing", async () => {
+  const rpc = vi.fn().mockResolvedValue({data:{id:"saved-campaign"},error:null});
+  mocks.identify.mockResolvedValue(824);
+  mocks.authorizeWrite.mockResolvedValue(undefined);
+  mocks.db.mockReturnValue({rpc});
+  for (const action of ["draft","publish"]) {
+    for (const priority of [undefined,-3,0,6,97,2.5,"3"]) {
+      await expect(getLiveCampaigns(endpoint,"POST",{action,data:{priority}})).resolves.toEqual({
+        status:400,payload:{error:"Choose a priority from 1 to 5."},
+      });
+    }
+  }
+  expect(rpc).not.toHaveBeenCalled();
+  await expect(getLiveCampaigns(endpoint,"POST",{action:"draft",data:{priority:1}})).resolves.toMatchObject({status:200});
+  await expect(getLiveCampaigns(endpoint,"POST",{action:"publish",data:{priority:5,audienceMode:"groups"}})).resolves.toMatchObject({status:200});
+  expect(rpc).toHaveBeenNthCalledWith(1,"hommio_change_campaign",expect.objectContaining({p_data:{priority:1}}));
+  expect(rpc).toHaveBeenNthCalledWith(2,"hommio_change_group_campaign",expect.objectContaining({p_data:{priority:5,audienceMode:"groups"}}));
+});
 
 it("uses the authenticated brand and selected channel for the list and atomic status changes", async () => {
   const id = "22345678-1234-4234-8234-123456789000";

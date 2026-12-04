@@ -15,7 +15,7 @@ async function request(path: string, body?: unknown) {
   mock.rpc.mockResolvedValue({ data: { groups: [], unique: 3 }, error: null });
   let status = 0;
   const url = new URL('http://localhost/api/admin/campaigns' + path + '?view=live&channel=amazon&customer_id=999');
-  const req = Object.assign(Readable.from(body == null ? [] : [Buffer.from(JSON.stringify(body))]), { method: body == null ? 'GET' : 'POST' });
+  const req = Object.assign(Readable.from(body == null ? [] : [Buffer.from(JSON.stringify(body))]), { method: body == null ? 'GET' : 'POST', headers: {} });
   const res = { setHeader() {}, writeHead(code: number) { status = code; }, end() {} };
   await handleAdminCampaignsApi(req as IncomingMessage, res as unknown as ServerResponse, url.pathname, url);
   return status;
@@ -30,7 +30,7 @@ it('previews a group only in the authenticated brand and selected channel', asyn
 });
 
 it('uses the audience publishing transaction and checks config permissions', async () => {
-  const data = { audienceMode: 'groups', audienceGroups: [group] };
+  const data = { priority: 3, audienceMode: 'groups', audienceGroups: [group] };
   expect(await request('', { action: 'publish', data })).toBe(200);
   expect(mock.write).toHaveBeenCalledOnce();
   expect(mock.rpc).toHaveBeenCalledWith('hommio_change_group_campaign', { p_customer: 824, p_channel: 'amazon', p_id: null, p_revision: null, p_action: 'publish', p_data: data });

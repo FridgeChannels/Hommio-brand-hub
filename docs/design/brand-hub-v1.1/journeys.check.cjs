@@ -23,7 +23,7 @@ test('Analytics home preserves browser history and the original menu destination
   await page.getByRole('link',{name:'Hommio Brand Hub Analytics',exact:true}).click();
   await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();
   await page.setViewportSize({width:390,height:844});
-  for(const label of ['Batches','Campaigns']){
+  for(const label of ['Batches','Banner区配置']){
    await page.getByRole('button',{name:'Open navigation',exact:true}).click();
    await nav.getByRole('link',{name:label,exact:true}).click();
    assert.match(await page.locator('#topbar .bread').innerText(),/Engagement/);

@@ -7,7 +7,8 @@
 .mx-wizard-foot,.mx-line,.mx-exp-title,.mx-source,.mx-page,.mx-page>div{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3)}
 .mx-wizard-foot{margin-top:18px}
 .mx-wizard-foot{flex-wrap:wrap;justify-content:flex-end}
-.mx-wizard-foot>:first-child{margin-right:auto}
+.mx-wizard-foot>:first-child:not(:only-child){margin-right:auto}
+.mx-wizard-foot>:only-child{margin-left:auto}
 .mx-wizard-foot .primary[data-do="mx-step"]>.icon{order:1}
 .mx-review-layout>*{min-width:0}
 .mx-review-layout>.in-identity-preview{position:static}
@@ -68,7 +69,7 @@ tr[data-do=mx-go],tr[data-do=mx-card-detail]{cursor:pointer}.mx-meta{display:blo
 .mx-validation{margin:0 0 var(--space-4);border:var(--border-width) solid var(--error)}
 .mx-source{align-items:start;flex-direction:column;gap:var(--space-1)}.mx-campaign-source{color:var(--accent)!important}
 @media(max-width:1200px){.mx-builder{grid-template-columns:minmax(0,1.4fr) minmax(210px,1fr)}.mx-condition{grid-template-columns:1fr 1fr}.mx-preview-layout{grid-template-columns:minmax(0,1fr) minmax(230px,1fr)}.mx-preview-layout>.stack:last-child{grid-column:1/-1}.mx-preview-layout>.stack:last-child .panel-body{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2)}}
-@media(max-width:760px){.mx-detail-grid,.mx-builder,.mx-preview-layout{grid-template-columns:1fr}.mx-steps{display:grid;grid-template-columns:1fr 1fr}.mx-step{justify-content:start;padding:10px var(--space-2)}.mx-wizard-foot{justify-content:start}.mx-wizard-foot>:first-child{margin-right:0}.mx-filter input{max-width:100%}.mx-preview-layout>.stack:last-child .panel-body{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.mx-detail-grid,.mx-builder,.mx-preview-layout{grid-template-columns:1fr}.mx-steps{display:grid;grid-template-columns:1fr 1fr}.mx-step{justify-content:start;padding:10px var(--space-2)}.mx-wizard-foot{justify-content:start}.mx-wizard-foot>:first-child:not(:only-child){margin-right:0}.mx-filter input{max-width:100%}.mx-preview-layout>.stack:last-child .panel-body{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){.mx-filter,.mx-page{padding-inline:var(--space-3)}.mx-dl>div{gap:6px}.mx-dates>div{right:auto;left:0}.mx-page>div{flex-wrap:wrap}}
 .mx-fulfillment,.mx-packing{margin-top:18px}
 .mx-stages{list-style:none;padding:0;margin:14px 0 0;display:flex;flex-wrap:wrap;gap:6px}

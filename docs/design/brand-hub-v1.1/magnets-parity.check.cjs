@@ -187,7 +187,7 @@ test('Campaign list marks Banner position as specific to the card',()=>check(asy
     await page.getByRole('row').filter({has:first}).getByRole('cell',{name:'By card',exact:true}).waitFor();
     await page.goto(url('resources/rewards'));
     await page.evaluate(()=>document.addEventListener('click',()=>performance.mark('campaign-open'),{once:true,capture:true}));
-    await page.locator('#nav-magnets').getByRole('link',{name:'Campaigns',exact:true}).click();
+    await page.locator('#nav-magnets').getByRole('link',{name:'Banner区配置',exact:true}).click();
     const switched=await paint()-await page.evaluate(()=>performance.getEntriesByName('campaign-open')[0].startTime);
     assert.ok(direct<1000 && switched<1000);
     console.log(channel+' Morning ritual: '+Math.round(direct)+' ms direct / '+Math.round(switched)+' ms navigation');
@@ -266,7 +266,7 @@ test('campaign saves exact minute, validates a same-day range, uses one Banner i
   await main.getByRole('button',{name:'Next',exact:true}).click();
   assert.match(await main.getByRole('alert').innerText(),/after/i);
   await main.getByLabel('Ends',{exact:true}).fill('2026-12-04T18:43');
-  await main.getByLabel('Priority',{exact:true}).fill('1');
+  await main.getByLabel('Priority',{exact:true}).selectOption('1');
   await main.getByRole('button',{name:'Next',exact:true}).click();
   await main.getByRole('button',{name:'Next',exact:true}).click();
   const experience=main.getByRole('region',{name:'Campaign experience'});
@@ -460,7 +460,7 @@ test('Campaign Review embeds an interactive consumer preview and checks only whe
   const fromList=await clicked(main.getByRole('link',{name:'Morning ritual',exact:true}),savedCondition);
   await page.goto(campaigns+'/new?channel=amazon');
   await main.getByLabel('Campaign name',{exact:true}).fill('Review preview');
-  await main.getByLabel('Priority',{exact:true}).fill('1');
+  await main.getByLabel('Priority',{exact:true}).selectOption('1');
   await main.getByRole('button',{name:'Next',exact:true}).click();
   await main.getByRole('button',{name:'Next',exact:true}).click();
   await uploadBanner(page);
@@ -814,7 +814,7 @@ test('equal-priority household campaigns sharing a date compete only while their
   await page.getByLabel('Campaign name',{exact:true}).fill('Second morning');
   await page.getByLabel('Starts',{exact:true}).fill('2026-12-08T09:01');
   await page.getByLabel('Ends',{exact:true}).fill('2026-12-08T11:00');
-  await page.getByLabel('Priority',{exact:true}).fill('2');
+  await page.getByLabel('Priority',{exact:true}).selectOption('2');
   async function review(first=false){
     await page.getByRole('button',{name:'Next',exact:true}).click();
     await page.getByRole('button',{name:'Next',exact:true}).click();

@@ -37,10 +37,11 @@
   };
   const icon = (name,size=18) => '<svg class="icon" aria-hidden="true" width="'+Number(size)+'" height="'+Number(size)+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+(icons[name]||icons.grid)+'</svg>';
   const h = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const campaignsLabel = 'Banner区配置';
   const groups = [
     ['Analytics','analytics',null],
     ['Orders','orders',[['Order list','orders']]],
-    ['Engagement','magnets',[['Batches','magnets/batches'],['Campaigns','magnets/campaigns']]],
+    ['Engagement','magnets',[['Batches','magnets/batches'],[campaignsLabel,'magnets/campaigns']]],
     ['Resources','resources',[['Products','resources/products'],['Quikr','resources/quikr'],['Survey','resources/surveys'],['Community','resources/community'],['Points','resources/points'],['Coupons','resources/rewards'],['Membership','resources/membership'],['Recipes','resources/recipes']]],
     ['Settings','settings',[['Brand identity','settings/identity'],['Integrations','settings/integrations'],['Account','settings/account']]]
   ];
@@ -291,7 +292,7 @@
   });
   overlay.addEventListener('click',e=>{if(e.target===overlay){const r=overlay.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();}});
   const emptySelectOption = () => '<option value="" disabled hidden selected></option>';
-  const H=window.Hub={ctx,h,get,set,emptySelectOption,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,actionMenu,head,headingTitle,pageSearch,badge,mockTag,empty,render,go,href,toast,close,
+  const H=window.Hub={ctx,h,get,set,emptySelectOption,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,actionMenu,head,headingTitle,pageSearch,badge,mockTag,empty,render,go,href,toast,close,campaignsLabel,
     dialog:(...args)=>displayOverlay('modal',...args),drawer:(...args)=>displayOverlay('drawer',...args),
     beforeNavigate:fn=>{navigationGuard=fn;},
     action:(name,fn)=>actions.set(name,fn),page:(prefix,fn)=>routes.set(prefix,fn),afterRender:fn=>hooks.push(fn)};

@@ -14,6 +14,8 @@
 - `hommio_device_oauth` 按 state 摘要保存十分钟内有效的 PKCE verifier 与独立浏览器校验值摘要；正确浏览器回调时一次性消费。两张身份表启用 RLS，只授予服务角色访问。运维可定期清除两表 expires_at 已过期的行。
 - `hommio_list_item` 按品牌及 SN 共享，新增 purchased 与 revision。旧行保留，新增和更新受卡复合外键约束。`hommio_list_operation` 以同卡操作号防重。清单及 shopping_ingredient 当前值在同事务更新；本轮基础清单使用去首尾空白、小写的条目名称。
 - `hommio_product_list` 每品牌每渠道一份人工排序，`hommio_product_list_item` 同时校验商品与列表归属。`hommio_channel_content` 持有默认 Banner 内容块，`hommio_campaign.priority` 决定多活动展示顺序。品牌发布活动及其规则、内容块时原子生效。
+
+2026-12-04 · Brand Hub Banner 活动的正式保存草稿和发布接口要求 `priority` 为 1 至 5 的整数。保留旧库中已保存的优先级，其读取、投放顺序和状态变化沿用现有字段和事务。
 - 实体与发布相关五份迁移和本日新增的券包、社区收藏迁移均已在 fridgechannel 应用。
 
 2026-12-01。字段以这些迁移为准：

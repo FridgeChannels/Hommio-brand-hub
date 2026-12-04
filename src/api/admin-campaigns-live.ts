@@ -195,10 +195,16 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         errorJson(res, 400, "Check the campaign action and revision.");
         return;
       }
-      if (body.action === "publish" && req.headers?.["x-setup-context"]) finishAttempt = await setupAttempt(req, res, customerId, channel, "publish");
       const payload = body.data as Record<string, unknown> | undefined;
+      const changesConfiguration = body.action === "draft" || body.action === "publish";
+      const priority = payload?.priority;
+      if (changesConfiguration && (typeof priority !== "number" || !Number.isInteger(priority) || priority < 1 || priority > MAX_BANNER_POSITIONS)) {
+        errorJson(res, 400, "Choose a priority from 1 to " + MAX_BANNER_POSITIONS + ".");
+        return;
+      }
+      if (body.action === "publish" && req.headers?.["x-setup-context"]) finishAttempt = await setupAttempt(req, res, customerId, channel, "publish");
       if (finishAttempt) await assertGuidedBatchTargets(customerId, channel, payload);
-      const grouped = payload?.audienceMode === "groups" && ["draft", "publish"].includes(body.action);
+      const grouped = changesConfiguration && payload?.audienceMode === "groups";
       const { data, error } = await db.rpc(grouped ? (payload?.audienceVersion === "sn-v1" ? "hommio_change_sn_campaign" : "hommio_change_group_campaign") : "hommio_change_campaign", {
         p_customer:customerId,p_channel:channel,p_action:body.action,p_id:body.id??null,p_revision:body.revision??null,p_data:body.data??{},
       });

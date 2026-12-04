@@ -29,7 +29,7 @@ async function run(){
     const ing=catalog[0].options.find(o=>o.value.startsWith('item:')&&!o.cards);assert.ok(ing);
     const label=ing.value.slice(5),name='QA SN '+randomUUID().slice(0,8);
     const startsAt=new Date(Date.now()-3600000).toISOString(),endsAt=new Date(Date.now()+3600000).toISOString();
-    const config={name,creationKey:randomUUID(),startsAt,endsAt,priority:99,description:'Registered QA card verification',
+    const config={name,creationKey:randomUUID(),startsAt,endsAt,priority:5,description:'Registered QA card verification',
       audienceMode:'groups',audienceVersion:'sn-v1',audienceGroups:[{id:randomUUID(),name:'QA current list',type:'custom',
       filters:[[{filter:'engagement_level',operator:'is',values:['Dormant']}]],exclusions:[],
       experience:{destinationType:'activity',title:name,url:'https://example.com/qa'}}],

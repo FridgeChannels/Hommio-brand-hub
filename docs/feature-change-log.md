@@ -2004,3 +2004,20 @@
 - 2026-12-04。QA Chrome 实操 `node tests/dashboard/sn-audience-live.check.cjs`（从本机 QA 登录文件读取凭据）。品牌选择香蕉，预览 0 → 1，指定 SN 命中，界面发布 Campaign；Survey 界面保存同一清单条件及家庭人数映射，回读后激活。消费者打开 DTC 首页和 Earn 均看到测试项，Amazon 首页没有该 Campaign，其 Earn 接口为 404。DTC 将香蕉标已购后两项都退出。复验结束并暂停 QA 投放、移除临时清单项。SQL 另验无证据的反向筛选、重填幂等与活动从分组改发全卡。
 - 2026-12-04。QA Chrome `sn-audience-paint.check.cjs` 测有值的已保存条件，从无预存业务结果的直接导航及页内点击到真实字段绘制（毫秒，直达／切换）。1024×768：Campaign 841／53，Survey 452／359。1440×900：682／48，868／372。1920×1080：752／51，367／363。1050×900、页面缩放 125%：734／52，429／725。全页未出现横向溢出。
 - 2026-12-04。受众、现网 Campaign／Survey、消费者与设置引导的定向 Vitest 20 个文件 97 项通过；`npm run typecheck` 与 `git diff --check` 通过。全量 `npm test -- --reporter=dot` 在允许本机回环网络下 833 项通过、3 项失败：开发环境 API key、旧 Campaign 保存函数名断言、Reorder 旧版答卷完成态。这三个失败所指实现及测试均未在本轮修改。
+
+## 2026-12-04 · Banner区配置入口与 Experience 标题
+
+- 需求与规格。按两条页面批注，核对 F14 与 Engagement 共享导航。开发清单和本版范围登记侧栏、面包屑、清单统一改名及 Experience 单组标题栏的移除。多组据标题区分，现有字段和路由继续保留。
+- 红测。4180 受控浏览器读取到清单标题 Campaigns，单组 Experience 的目的地卡仍含一个标题栏。两项断言按预期失败。
+- 实现。`hub.js` 与 `magnets.js` 共用 Banner区配置 名称。`audience-builder.js` 在单组编辑时省略卡片标题栏，用现有面板和字段继续编辑。多组和只读详情仍显示组名。
+- 实际操作。4180 MOSH QA 实际活动名直达／侧栏约 708／70 ms。新建流程进入 Experience，验证单组标题栏消失，选商品与券后 Review 可见。未保存或发布真实工作区测试草稿。受控页面已存样例目的地直达／切入约 48／27 ms。
+- 验证。`node --test` 定向运行 `audience-builder.check.cjs`、`list-presentation.check.cjs`、`journeys.check.cjs`、`magnets-parity.check.cjs` 和 `operations.check.cjs`，八项通过。`npm run typecheck`、脚本语法和 `git diff --check` 通过。`npm test -- tests/dashboard/live-campaigns-read.test.ts tests/dashboard/audience-builder.test.ts` 八项通过，一项既有发布测试的模拟请求缺少 `headers`，在读取 Setup 请求头时报错并返回 400。相关 API 和测试未涉及此次界面修改。
+
+## 2026-12-04 · Banner 优先级五档和首步返回
+
+- 需求与规格。两条批注要求 Priority 从 1 至 5 选择、首步返回放左上角。核对「Campaigns Banner position 最多 #5」及 Campaign 主步骤的 Previous／Next，并在开发清单和本版范围登记历史值、写入校验及按钮位置。
+- 红测。4180 受控浏览器发现新活动与旧优先级草稿仍没有 Priority 下拉。正式 API 红测确认缺少优先级的草稿请求仍会进入写入 RPC 并返回 200。
+- 实现。`magnets.js` 与 `magnets.css` 使用共用下拉和页首返回。新草稿默认 3，越界历史值显示原值提示并等待明确选择，后续步骤按同一规则校验。`admin-campaigns-live.ts` 在保存与发布前验证五档优先级，沿用库字段和正式轮播排序，无数据库迁移。
+- 实际操作。4180 MOSH QA 从新建选择 5，前进后返回核对值，成功从页首回清单。历史记录显示 -3 并阻止推进，未保存测试操作。已保存活动名直达／侧栏约 702／66 ms，受控已存优先级直达／步骤切换约 46／43 ms。
+- 验证。`node --test --test-name-pattern='Banner (first step|legacy priority)|single-audience Experience|audiences preview all matches independently' docs/design/brand-hub-v1.1/audience-builder.check.cjs` 四项通过。用文件原型入口运行 `magnets-parity.check.cjs` 的 `campaign saves exact minute|Campaign Banner wizard walks through image and link` 两项通过。`npm test -- tests/dashboard/live-campaigns-read.test.ts tests/dashboard/audience-builder.test.ts` 十项通过，发布测试补齐正式请求的头与优先级。类型、脚本语法和差异检查通过。
+- 推送前复验。合入登记卡受众的远端版本并保留原有读写分流。候选提交上定向 API 测试 10 项通过，Chrome 受控用例覆盖首次进入、步骤切换、旧优先级及单组与多组 Experience。已保存优先级直达／切换为 48／41 ms，已保存目的地为 51／31 ms。活动清单在 809 px 的样例活动名直达／侧栏切换为 483／61 ms，步骤导航和活动排序断言均通过。正式 QA 登记卡发布脚本的测试优先级改为 5，本次推送前只验证模拟写入。

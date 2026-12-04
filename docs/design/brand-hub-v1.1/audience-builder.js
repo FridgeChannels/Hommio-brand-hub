@@ -378,12 +378,14 @@
 
     function experience(c,readonly=false) {
       selectSource(c);
-      return '<div class="ab-page" data-ab-active>'+groupsOf(c).map(group=>{
+      const groups=groupsOf(c);
+      const showGroupNames=readonly||groups.length>1;
+      return '<div class="ab-page" data-ab-active>'+groups.map(group=>{
         const exp=group.experience||{},addr='data-id="'+h(group.id)+'" ';
         const control=(label,key,type='text',max=100)=>field(label,'<input type="'+type+'" value="'+h(exp[key]||'')+'" maxlength="'+max+'" data-input="ab-experience" '+addr+'data-key="'+key+'">');
         const product=products.find(row=>row.id===exp.productId);
         const selectedCoupon=coupons.find(row=>row.id===exp.couponId);
-        return panel(group.name,readonly?'<dl class="ab-metrics">'+
+        return panel(showGroupNames?group.name:'',readonly?'<dl class="ab-metrics">'+
           metric('Destination',exp.destinationType==='product'?product?.title||exp.productTitle||'Channel product':exp.url||'—')+
           metric('Coupon',selectedCoupon?.title||exp.couponTitle||(exp.couponId?'Assigned coupon':'—'))+
           metric('Offer title',exp.title||'—')+'</dl>':

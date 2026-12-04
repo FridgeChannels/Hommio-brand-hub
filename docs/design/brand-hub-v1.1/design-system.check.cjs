@@ -270,7 +270,7 @@ test('populated preview pages show their business fields without page overflow o
   const fixtures = [
     ['/orders', 'Order list', '2,400'],
     ['/magnets/batches', 'Batches', 'BATCH-1048-01'],
-    ['/magnets/campaigns', 'Campaigns', 'Morning ritual'],
+    ['/magnets/campaigns', 'Banner区配置', 'Morning ritual'],
     ['/resources/products', 'Products', 'Daybreak blend'],
     ['/resources/quikr', 'Quikr', /fieldwork\.example\/products\/daybreak-blend/],
     ['/resources/rewards', 'Coupons', 'Morning ritual · 10% off'],
@@ -640,6 +640,7 @@ test('Campaigns shows Active rows first without changing group order or the stat
   try {
     await page.route('**/api/**', route => {
       const url = new URL(route.request().url());
+      if (url.pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
       if (url.pathname === '/api/admin/campaigns') {
         assert.equal(url.searchParams.get('channel'), 'dtc');
         return route.fulfill({ json: { campaigns: records } });
@@ -668,7 +669,7 @@ test('Campaigns shows Active rows first without changing group order or the stat
 
     await page.goto(origin + '/brand/analytics?channel=dtc');
     await page.evaluate(() => document.addEventListener('click', () => performance.mark('campaign-sidebar'), { capture: true, once: true }));
-    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Campaigns', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Banner区配置', exact: true }).click();
     const switched = await paintedAt() - await page.evaluate(() => performance.getEntriesByName('campaign-sidebar')[0].startTime);
     assert.deepEqual(await names(), expected);
     assert.ok(direct < 1000 && switched < 1000, `First active campaign direct/sidebar: ${direct}/${switched} ms`);
@@ -1029,7 +1030,7 @@ test('page-level list search sits beside the title and filters its original reco
   };
   const lists = [
     ['/orders', 'Order list', 'search-order'], ['/magnets/batches', 'Batches', 'search-batch'],
-    ['/magnets/campaigns', 'Campaigns', 'Searchable campaign'], ['/resources/products', 'Products', 'Searchable product'],
+    ['/magnets/campaigns', 'Banner区配置', 'Searchable campaign'], ['/resources/products', 'Products', 'Searchable product'],
     ['/resources/rewards', 'Coupons', 'Searchable coupon'], ['/resources/surveys', 'Survey', 'Searchable survey'],
     ['/resources/recipes', 'Recipes', 'Searchable recipe'],
   ];
@@ -1167,14 +1168,23 @@ test('Campaign wizard uses Previous and Next with directional icons and keeps th
     endsAt: '2027-01-01T00:00:00Z', priority: 4, audienceMode: 'all', audience: [], blocks: [],
   };
   try {
+    const localDraft = {
+      id, name: record.name, priority: record.priority, localOnly: true,
+      start: '2026-12-01', startTime: '00:00', end: '2027-01-01', endTime: '00:00',
+      conditions: [], status: 'Draft', audienceMode: 'groups', audienceGroups: [],
+    };
+    await page.addInitScript(draft => localStorage.setItem(
+      'hommio.brand.v11.audience.sample.824.campaigns', JSON.stringify({ [draft.id]: draft }),
+    ), localDraft);
     await page.route('**/api/**', route => {
       const { pathname } = new URL(route.request().url());
+      if (pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
       if (pathname === '/api/admin/campaigns') return route.fulfill({ json: { campaigns: [record] } });
       if (pathname === '/api/admin/campaigns/counts') return route.fulfill({ json: { counts: {} } });
       if (pathname === '/api/admin/campaigns/editor') return route.fulfill({ json: { batches: [], dimensions: [] } });
       return route.fulfill({ status: 401, json: { error: 'Sign in' } });
     });
-    await page.goto(origin + path + '/' + id + '?channel=dtc');
+    await page.goto(origin + path + '/' + id + '?preview=local&channel=dtc');
     const main = page.getByRole('main');
     const navigation = main.getByRole('navigation', { name: 'Campaign steps' });
     const current = navigation.locator('[aria-current="step"]');
@@ -1203,7 +1213,8 @@ test('Campaign wizard uses Previous and Next with directional icons and keeps th
 
     await previous.press('Enter');
     assert.match(await current.innerText(), /Basic Information/);
-    await footer.getByRole('link', { name: 'Back to campaigns', exact: true }).waitFor();
+    await main.locator('.page-head').getByRole('link', { name: 'Back to campaigns', exact: true }).waitFor();
+    assert.equal(await footer.getByRole('link', { name: 'Back to campaigns', exact: true }).count(),0);
     await next.press('Enter');
     assert.match(await current.innerText(), /Audience/);
     const audience=main.getByRole('region',{name:'Audience 1',exact:true});
@@ -1213,7 +1224,8 @@ test('Campaign wizard uses Previous and Next with directional icons and keeps th
     await audience.locator('.ab-result > dl dd').filter({hasText:/^18$/}).waitFor();
     await next.click();
     assert.match(await current.innerText(), /Experience/);
-    await main.getByRole('heading',{name:'Audience 1',exact:true}).waitFor();
+    await main.getByRole('combobox',{name:'Destination type',exact:true}).waitFor();
+    assert.equal(await main.getByRole('heading',{name:'Audience 1',exact:true}).count(),0);
     await previous.click();
     assert.match(await current.innerText(), /Audience/);
   } finally {
