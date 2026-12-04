@@ -7,6 +7,7 @@ const { chromium } = require('playwright');
 const origin = 'http://127.0.0.1:4180';
 const start = origin + '/brand/magnets/campaigns/';
 const id = 'dae97e40-c11d-4065-be78-0ecd12f64cbb';
+const catalogProduct={id:'qa-vanilla',title:'Vanilla Crunch Bar',image_url:'/brand-ui-assets/community-samples/brownie-hero.webp'};
 const storageKey = 'hommio.brand.v11.audience.sample.824.campaigns';
 const audience = (page,name) => page.getByRole('region',{name,exact:true});
 const metricValue = (scope,label) => scope.locator('dl > div').filter({has:scope.page().getByText(label,{exact:true})}).locator('dd');
@@ -43,6 +44,7 @@ async function blockDataRequests(page,account=()=>824){
       return route.abort();
     });
   }
+  await page.route('**/api/admin/campaigns/banner-products?*',route=>route.fulfill({json:{products:[catalogProduct]}}));
   return blocked;
 }
 
@@ -52,8 +54,14 @@ function localDraft(groups,summary){
     bannerArtwork:'/brand-ui-assets/community-samples/brownie-hero.webp',status:'Draft'};
 }
 
-async function openNewBrowserDraft(page,groups=[]){
-  const fixture={...localDraft(groups,null),id:'new',creationKey:id,name:''};
+async function confirmUploadedCreative(page){
+  await page.getByLabel('Upload Image',{exact:true}).setInputFiles(join(__dirname,'community-samples','brownie-hero.webp'));
+  await page.getByRole('button',{name:'Use This Image',exact:true}).click();
+  await page.getByText('Selected image',{exact:true}).waitFor();
+}
+
+async function openNewBrowserDraft(page){
+  const fixture={...localDraft([],null),id:'new',creationKey:id,name:''};
   await page.addInitScript(({key,fixture})=>{
     if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({new:fixture}));
   },{key:storageKey,fixture});
@@ -129,7 +137,7 @@ test('Banner legacy priority requires an explicit new choice before continuing o
   }
 });
 
-test('single-audience Experience omits the redundant group header and keeps the Banner fields', async () => {
+test('single-audience Creative combines product selection with image confirmation', async () => {
   const browser=await browserForTest();
   try {
     const page=await browser.newPage({viewport:{width:809,height:850}});
@@ -145,32 +153,25 @@ test('single-audience Experience omits the redundant group header and keeps the 
     await preview(group);
     await finalHouseholds(group).getByText('18',{exact:true}).waitFor();
     await next.click();
-    const destination=page.getByRole('combobox',{name:'Destination type',exact:true});
-    await destination.waitFor();
-    const fields=page.locator('section.panel').filter({has:destination});
-    assert.equal(await fields.locator('.panel-head').count(),0);
-    await destination.selectOption({label:'Channel product'});
-    const product=fields.getByRole('combobox',{name:'Product',exact:true});
-    await product.selectOption({label:'Vanilla Crunch Bar'});
-    await fields.getByRole('textbox',{name:'Offer title (optional)',exact:true}).fill('Winter offer');
-    await fields.getByRole('combobox',{name:'Coupon',exact:true}).selectOption({label:'15% off'});
-    for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]){
-      await page.setViewportSize({width,height:850});
-      await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
-      assert.ok(await fields.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1));
-      assert.equal(await product.locator('option:checked').textContent(),'Vanilla Crunch Bar');
-    }
-    await page.getByRole('button',{name:'Use sample image',exact:true}).click();
+    const product=page.getByRole('combobox',{name:'Product',exact:true});
+    await product.waitFor();
+    assert.equal(await product.count(),1);
+    assert.equal(await page.getByRole('combobox',{name:'Destination type',exact:true}).count(),0);
+    assert.equal(await page.getByRole('combobox',{name:'Coupon',exact:true}).count(),0);
+    assert.equal(await page.getByRole('textbox',{name:/Offer title|Offer details/}).count(),0);
+    await product.selectOption(catalogProduct.id);
+    await confirmUploadedCreative(page);
     await next.click();
-    await page.getByRole('heading',{name:'Group Experiences',exact:true}).waitFor();
-    await page.getByText('Vanilla Crunch Bar · 15% off',{exact:true}).waitFor();
-    const switched=await visibleTime(destination,()=>page.getByRole('button',{name:'03 Experience',exact:true}).click(),'product');
+    await page.getByRole('heading',{name:'Audience Summary',exact:true}).waitFor();
+    await page.getByText(catalogProduct.title,{exact:true}).waitFor();
+    const switched=await visibleTime(product,()=>page.getByRole('button',{name:'03 Creative',exact:true}).click(),catalogProduct.id);
     await page.getByRole('button',{name:'Save draft',exact:true}).click();
     await page.getByRole('status').filter({hasText:'Draft saved in this browser.'}).waitFor();
-    const direct=await visibleTime(destination,()=>page.reload({waitUntil:'domcontentloaded'}),'product');
-    assert.ok(direct<1000&&switched<1000,`Saved destination direct/step: ${direct}/${switched} ms`);
-    assert.equal(await fields.locator('.panel-head').count(),0);
-    console.log(`Saved single-group destination ${direct}/${switched} ms (direct/step)`);
+    const oldUrl=new URL(page.url());
+    oldUrl.searchParams.set('step','experience');
+    const direct=await visibleTime(product,()=>page.goto(oldUrl.href,{waitUntil:'domcontentloaded'}),catalogProduct.id);
+    assert.ok(direct<1000&&switched<1000);
+    console.log(`Saved Banner product ${direct}/${switched} ms (direct/step)`);
   } finally {
     await browser.close();
   }
@@ -263,27 +264,35 @@ test('audiences preview all matches independently without group priority', async
     await page.reload();
     await finalHouseholds(first).getByText('18',{exact:true}).waitFor();
     await page.getByRole('button',{name:'Next',exact:true}).click();
-    await page.getByRole('button',{name:'Use sample image',exact:true}).click();
-    const firstExperience=page.locator('section.panel').filter({has:page.getByRole('heading',{name:'Audience 1',exact:true})});
-    const otherExperience=page.locator('section.panel').filter({has:page.getByRole('heading',{name:'Audience 2',exact:true})});
-    await firstExperience.getByRole('combobox',{name:'Coupon',exact:true}).selectOption({label:'15% off'});
+    const product=page.getByRole('combobox',{name:'Product',exact:true});
+    await product.waitFor();
+    assert.equal(await product.count(),1);
+    await product.selectOption(catalogProduct.id);
+    await confirmUploadedCreative(page);
     await page.getByRole('button',{name:'Next',exact:true}).click();
-    await page.getByRole('alert').filter({hasText:'Audience 2'}).waitFor();
-    await otherExperience.getByRole('combobox',{name:'Coupon',exact:true}).selectOption({label:'$5 off'});
-    await page.getByRole('button',{name:'Next',exact:true}).click();
-    const experiences=page.getByRole('heading',{name:'Group Experiences',exact:true});
+    const experiences=page.getByRole('heading',{name:'Audience Summary',exact:true});
     await experiences.waitFor();
     await page.getByRole('heading',{name:'Audience Segments',exact:true}).waitFor();
-    await page.getByText('15% off',{exact:true}).waitFor();
-    await page.getByText('$5 off',{exact:true}).waitFor();
-    await page.getByRole('button',{name:'Save preview',exact:true}).click();
-    await page.getByRole('status').filter({hasText:'Preview saved in this browser.'}).waitFor();
+    assert.equal(await page.getByText(catalogProduct.title,{exact:true}).count(),1);
+    const review=page.getByRole('region',{name:'Campaign review'});
+    await review.getByText('Overlapping Households',{exact:true}).waitFor();
+    const groups=review.locator('.ab-review-segments li');
+    assert.equal(await groups.count(),2);
+    assert.match(await groups.first().innerText(),/Purchase Intent.*High/i);
+    const actions=page.locator('.page-head .heading-actions');
+    assert.deepEqual(await actions.getByRole('button').allTextContents(),['Save draft','Publish']);
+    assert.equal(await actions.getByRole('button',{name:'Publish',exact:true}).isDisabled(),true);
+    await page.getByText(/Publishing is unavailable for browser previews/).waitFor();
+    await actions.getByRole('button',{name:'Save draft',exact:true}).click();
+    await page.getByRole('status').filter({hasText:'Draft saved in this browser.'}).waitFor();
+    const assigned=await page.evaluate(({key,id})=>JSON.parse(localStorage.getItem(key))[id].audienceGroups.map(group=>group.experience),
+      {key:storageKey,id:new URL(localUrl).pathname.split('/').at(-1)});
+    assert.deepEqual(assigned,[1,2].map(()=>({destinationType:'product',productId:catalogProduct.id,productTitle:catalogProduct.title})));
     await page.getByRole('button',{name:'02 Audience',exact:true}).click();
     await finalHouseholds(first).getByText('18',{exact:true}).waitFor();
     await finalHouseholds(second).getByText('18',{exact:true}).waitFor();
     await page.getByRole('button',{name:'Next',exact:true}).click();
-    assert.equal(await firstExperience.getByRole('combobox',{name:'Coupon',exact:true}).inputValue(),'sample-coupon-15');
-    assert.equal(await otherExperience.getByRole('combobox',{name:'Coupon',exact:true}).inputValue(),'sample-coupon-5');
+    assert.equal(await product.inputValue(),catalogProduct.id);
     await page.getByRole('button',{name:'02 Audience',exact:true}).click();
     await second.getByRole('button',{name:'Remove Audience',exact:true}).click();
     const removeDialog=page.getByRole('dialog',{name:'Remove Audience?',exact:true});
@@ -464,8 +473,8 @@ test('saved Batch filters are still usable in existing browser drafts', async ()
 test('browser draft counts and experiences paint within one second across desktop widths', async t => {
   const browser=await browserForTest();
   const groups=[{id,name:'Existing browser audience group',type:'recommended',recommendation:'high_intent',filters:[],exclusions:[],
-    experience:{destinationType:'activity',url:'https://shop.example.test/saved-group',title:'Saved experience'}}];
-  const fixture=localDraft(groups,summaryFor(groups));
+    experience:{destinationType:'product',productId:catalogProduct.id,productTitle:catalogProduct.title}}];
+  const fixture={...localDraft(groups,summaryFor(groups)),destinationType:'product',productId:catalogProduct.id,productTitle:catalogProduct.title};
   try {
     for(const [width,zoom] of [[809,1],[1440,1],[1920,1],[1150,1.5]]){
       const page=await browser.newPage({viewport:{width,height:886}});
@@ -479,12 +488,12 @@ test('browser draft counts and experiences paint within one second across deskto
       const openStep=name=>page.getByRole('button',{name,exact:true}).click();
       const summary=page.getByRole('complementary',{name:'Audience Summary'});
       const count=metricValue(summary,'Unique Households').getByText('18',{exact:true});
-      const experience=page.getByRole('textbox',{name:'Content or service URL'});
-      const review=page.getByText('https://shop.example.test/saved-group',{exact:true});
+      const experience=page.getByRole('combobox',{name:'Product',exact:true});
+      const review=page.getByText(catalogProduct.title,{exact:true});
       const timings={
         audienceDirect:await visibleTime(count,()=>navigate('audience')),
-        expSwitch:await visibleTime(experience,()=>openStep('03 Experience'),groups[0].experience.url),
-        expDirect:await visibleTime(experience,()=>navigate('experience'),groups[0].experience.url),
+        expSwitch:await visibleTime(experience,()=>openStep('03 Creative'),catalogProduct.id),
+        expDirect:await visibleTime(experience,()=>navigate('experience'),catalogProduct.id),
         reviewSwitch:await visibleTime(review,()=>openStep('04 Review')),
         reviewDirect:await visibleTime(review,()=>navigate('review')),
         audienceSwitch:await visibleTime(count,()=>openStep('02 Audience'))

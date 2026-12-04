@@ -75,3 +75,12 @@
 @media (max-width:740px) {
   .ab-exp-fields { grid-template-columns:minmax(0,1fr); }
 }
+.ab-review-reach{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2)}
+.ab-review-reach .ab-summary-total,.ab-review-reach .ab-summary-details .ab-metric{margin:0;padding:var(--space-2);border-radius:var(--radius-sm);background:var(--surface-secondary)}
+.ab-review-reach .ab-summary-details{display:contents}
+.ab-review-reach .ab-updated{grid-column:1/-1;margin:0}
+.ab-review-reach .ab-metric dd{margin:0;font-size:var(--text-h3);font-variant-numeric:tabular-nums}
+.ab-review-heading{margin:var(--space-4) 0 var(--space-2);font-size:var(--text-h3)}
+.ab-review-counts{display:flex;gap:var(--space-2);margin:0;text-align:right}
+.ab-review-counts dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+.ab-review-counts dt{font-size:var(--text-small);color:var(--muted)}

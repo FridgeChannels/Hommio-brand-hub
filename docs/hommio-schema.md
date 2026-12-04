@@ -439,7 +439,7 @@ Campaign 和问卷共用。`owner_type` 决定 `owner_id` 指向哪张表。迁�
 
 ### hommio_campaign_banner_asset
 
-上传和生成的图按 `customer_id`、`channel`、`image_url` 登记，保存 `product_ids` 和 `alt`。上传和生成均存储为 3:4 图片。上传与 AI 图的 `product_ids` 为空数组，原商品合图保留登记的商品顺序。发布只接受当前品牌与渠道已登记的图片。图片文件存入既有对象存储。记录启用 RLS，由服务端访问。
+上传和生成的图按 `customer_id`、`channel`、`image_url` 登记，保存 `product_ids` 和 `alt`。旧版上传与生成的图片为 3:4。Creative 的新图为 1200×675，使用同品牌与渠道的 `hommio_product.title / image_url / quikr_details / vendor / brand` 和已配置的品牌视觉素材。AI 候选只在明确确认后登记。确认的上传与 AI 图的 `product_ids` 为空数组，原商品合图保留登记的商品顺序。发布只接受当前品牌与渠道已登记的图片。图片文件存入既有对象存储。记录启用 RLS，由服务端访问。
 
 正式磁贴使用每个活动的一张 `hero`，唯一索引校验其数量。新版编辑器保存的 `banner` 在发布事务内同时保存为正式卡的 `hero`。品牌在编辑器配置图片、描述、背景色和按钮文字。商品型 `hero` 的 `payload.destinationType` 为 `product`，`productId` 指本品牌同渠道 `hommio_product.id`，读取时取当前商品链接。商品失效则跳过该 Banner。活动页型使用 `destinationType: "activity"` 和 `payload.url`。原有单 Banner 记录继续按保存的链接展示。下方商品列表由 `hommio_product_list_item` 单独读取。
 

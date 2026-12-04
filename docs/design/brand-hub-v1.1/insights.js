@@ -867,7 +867,7 @@
     }
     const requested=q.get('provider'), back=returnUrl(q);
     const cards=providers.filter(p=>inChannel(p)&&!['instagram','x','tiktok','other'].includes(p.id)).sort((a,b)=>Number(b.id===requested)-Number(a.id===requested));
-    const ret=back?H.link(back.includes('/resources/')?'Back to resource':'Return to previous page',back,{variant:'secondary',icon:'arrow-left'}):'';
+    const ret=back?H.link(back.includes('/resources/')?'Back to resource':'Return to previous page',back,{variant:'secondary',iconOnly:true,icon:'arrow-left'}):'';
     return H.head({crumb:'Settings',title:'Integrations',desc:'Manage data sources and the capabilities each provider makes available.',back:ret})+
       '<div class="in-providers'+(liveSettings()&&channel()==='dtc'?' in-providers-dtc':'')+'">'+cards.map(p=>integrationCard(p,p.id===requested)).join('')+'</div>';
   });
@@ -979,7 +979,7 @@
       '</div></section>'+identityPreview(d)+'</div>';
   }
   H.page(base+'/settings/identity',(_path,q)=>{
-    const back=q.get('setup')==='1'?H.link('Back to dashboard',base+'/dashboard',{variant:'ghost',icon:'arrow-left'}):'';
+    const back=q.get('setup')==='1'?H.link('Back to dashboard',base+'/dashboard',{variant:'ghost',iconOnly:true,icon:'arrow-left'}):'';
     const live=liveSettings();
     const save=live?'<span data-identity-save hidden></span>':identitySaveButton(true);
     const header=H.head({crumb:'Settings',title:'Brand identity',desc:'Set how your brand appears when a household taps a card.',back,actions:save});

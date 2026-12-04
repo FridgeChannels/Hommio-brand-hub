@@ -381,7 +381,7 @@ H.page(base, path => {
   if (path === base) return H.head({ title: 'Recipes', desc: 'Create and manage recipes for your customers.', actions: createLink(),
     search: H.pageSearch('Search recipes','recipe-filter',{attrs:{disabled:true,'aria-controls':'recipe-page'}}) }) + '<div id="recipe-page"></div>';
   if (path === base + '/new' || editId(path))
-    return H.head({ title: path.endsWith('/new') ? 'Create Recipe' : 'Edit Recipe', back: link('Back to Recipes', base, { icon: 'arrow-left', variant: 'ghost' }) }) + '<div id="recipe-page"></div>';
+    return H.head({ title: path.endsWith('/new') ? 'Create Recipe' : 'Edit Recipe', back: link('Back to Recipes', base, { iconOnly: true, icon: 'arrow-left', variant: 'ghost' }) }) + '<div id="recipe-page"></div>';
   return H.empty('Recipe unavailable', 'Open an existing recipe or create a new one.', link('Back to Recipes', base));
 });
 H.afterRender(loadPage);

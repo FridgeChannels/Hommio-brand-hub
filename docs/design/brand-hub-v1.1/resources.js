@@ -128,7 +128,7 @@
   const pill = text=>`<span class="res-chip">${h(text)}</span>`;
   function catalogSetup(type){
     const complete=H.ctx.query.get('setup')==='1'&&H.get('setup-'+type,false);
-    return {back:complete?H.link('Back to Analytics','/brand/analytics',{icon:'arrow-left'}):'',
+    return {back:complete?H.link('Back to Analytics','/brand/analytics',{iconOnly:true,icon:'arrow-left'}):'',
       notice:complete?'<div class="res-return">'+badge('Import complete','green')+'</div>':''};
   }
   function openRef(ref) {return `<button type="button" aria-label="${h(ref.name)}" class="res-ref" data-do="resource-follow" data-path="${h(ref.path)}">${h(ref.name)} ${tag(ref.mockScope)} ${icon('arrow-right',14)}</button>`;}
@@ -460,7 +460,7 @@
   let scheduleTimer;
   const surveyPurposes = ['Preference', 'Reward preference', 'Product discovery', 'Feedback', 'Vote', 'Other'];
   const newQuestion = () => ({ prompt: '', options: ['', ''] });
-  const surveyListLink = () => H.link('Survey list', surveyPath,{icon:'arrow-left'});
+  const surveyListLink = () => H.link('Survey list', surveyPath,{iconOnly:true,icon:'arrow-left'});
   const surveyPhase = row => row.status==='Unscheduled'?'Unscheduled':H.resourceOps?.phase(row) || row.status;
   const sampleAnswers = [
     { id:'sample-brew', prompt: 'How do you usually brew coffee?', options: [['Pour-over', 31], ['Espresso', 22], ['French press', 11]] },
@@ -1259,7 +1259,7 @@
   function membershipTestPage(){
     const {connected,customer,completed={}} = testMembership();
     const intro=H.head({title:'Membership',desc:'Try connecting Toki and matching a sample Shopify customer.',
-      back:H.link('Back to Membership',membershipRoute+'?channel=dtc',{icon:'arrow-left'}),
+      back:H.link('Back to Membership',membershipRoute+'?channel=dtc',{iconOnly:true,icon:'arrow-left'}),
       actions:H.link('Test Toki coupons',base+'rewards?channel=dtc&mode=toki-test')});
     const provider = connected
       ? kv('Toki / Loyalty','Connected')+button('Disconnect Toki','membership-test-disconnect')+errorBox('membership-test-error')

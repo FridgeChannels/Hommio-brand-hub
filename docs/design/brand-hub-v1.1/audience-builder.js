@@ -207,10 +207,9 @@
       return '<dl class="ab-summary-total">'+metric(registered?'Unique cards':showReachDetails?'Unique Households':'Final Households',count(hasResults?report.unique:null))+'</dl>'+
         details+'<p class="small muted ab-updated">'+results.length+' of '+groupsOf(c).length+' audiences previewed</p>'+updated;
     }
-    function sampleNotice() {
-      if(registered)return '';
+    function sampleNotice(message='Preview audience groups and save drafts in this browser.',id='') {
       return '<div class="ab-sample-notice">'+H.badge('Sample data','neutral')+
-        '<span>Preview audience groups and save drafts in this browser.</span></div>';
+        '<span'+(id?' id="'+h(id)+'"':'')+'>'+h(message)+'</span></div>';
     }
     function render(c,readonly=false) {
       current(c);
@@ -376,39 +375,6 @@
       setDraft(c);H.render();
     });
 
-    function experience(c,readonly=false) {
-      selectSource(c);
-      const groups=groupsOf(c);
-      const showGroupNames=readonly||groups.length>1;
-      return '<div class="ab-page" data-ab-active>'+groups.map(group=>{
-        const exp=group.experience||{},addr='data-id="'+h(group.id)+'" ';
-        const control=(label,key,type='text',max=100)=>field(label,'<input type="'+type+'" value="'+h(exp[key]||'')+'" maxlength="'+max+'" data-input="ab-experience" '+addr+'data-key="'+key+'">');
-        const product=products.find(row=>row.id===exp.productId);
-        const selectedCoupon=coupons.find(row=>row.id===exp.couponId);
-        return panel(showGroupNames?group.name:'',readonly?'<dl class="ab-metrics">'+
-          metric('Destination',exp.destinationType==='product'?product?.title||exp.productTitle||'Channel product':exp.url||'—')+
-          metric('Coupon',selectedCoupon?.title||exp.couponTitle||(exp.couponId?'Assigned coupon':'—'))+
-          metric('Offer title',exp.title||'—')+'</dl>':
-          '<div class="ab-exp-fields">'+field('Destination type',select([['product','Channel product'],['activity','Content or service page']],
-            exp.destinationType||'','data-change="ab-experience" '+addr+'data-key="destinationType"'))+
-          (exp.destinationType==='product'?field('Product',select(products.map(row=>[row.id,row.title]),
-            exp.productId||'','data-change="ab-experience" '+addr+'data-key="productId"')):
-            exp.destinationType==='activity'?control('Content or service URL','url','url',2048):'')+
-          control('Offer title (optional)','title')+control('Offer details (optional)','detail','text',120)+
-          field('Coupon',select([['','No coupon'],...(exp.couponId&&!selectedCoupon?[[exp.couponId,'Unavailable coupon']]:[]),
-            ...coupons.map(row=>[row.id,row.title])],exp.couponId||'','data-change="ab-experience" '+addr+'data-key="couponId"'))+'</div>');
-      }).join('')+'</div>';
-    }
-    H.action('ab-experience',el=>{
-      const c=draft(),group=groupsOf(c).find(g=>g.id===el.dataset.id);
-      if(!group)return;
-      const key=el.dataset.key;
-      group.experience={...group.experience,[key]:el.value};
-      if(key==='couponId')group.experience.couponTitle=coupons.find(row=>row.id===el.value)?.title||'';
-      if(key==='productId')group.experience.productTitle=products.find(row=>row.id===el.value)?.title||'';
-      setDraft(c);
-      if(key==='destinationType')H.render();
-    });
     function usable(c) {
       selectSource(c);
       restorePreview(c);
@@ -416,39 +382,37 @@
       return groups.length>0&&groups.length===results.length&&groups.every((group,index)=>
         !groupIssue(group)&&group.id===results[index].id&&!results[index].error);
     }
-    function experienceIssues(c) {
-      selectSource(c);
-      if(!registered)return sample.experienceIssues(groupsOf(c));
-      return groupsOf(c).flatMap(group=>{
-        const e=group.experience||{};
-        const valid=e.destinationType==='product'?products.some(row=>row.id===e.productId):
-          e.destinationType==='activity'&&/^https:\/\/[^\s/@]+(?:[/?#]|$)/i.test(e.url||'');
-        return valid?[]:[group.name+' needs an available destination.'];
-      });
+    const experienceIssues = c => c.destinationType==='product'&&c.productId?[]:['Choose a product for the Banner.'];
+    function reviewSegments(c,showLegacyDestinations=false) {
+      return '<ul class="ab-review-segments">'+groupsOf(c).map((group,index)=>{
+        const exp=group.experience||{};
+        const destination=exp.destinationType==='product'?products.find(row=>row.id===exp.productId)?.title||exp.productTitle:exp.url;
+        const legacy=showLegacyDestinations&&(exp.productId!==c.productId||exp.couponTitle)&&
+          [destination,exp.couponTitle].filter(Boolean).join(' · ');
+        const result=resultFor(c,group.id);
+        return '<li><div><strong>'+h(audienceName(group,index))+'</strong><small>'+h(criteria(group)||'No saved conditions')+'</small>'+
+          (legacy?'<small>'+h(legacy)+'</small>':'')+
+          (result?.error?'<small>'+h(result.error)+'</small>':'')+'</div>'+
+          '<dl class="ab-review-counts">'+metric('Matching',count(result?.error?null:result?.matching))+
+          metric('Final',count(result?.error?null:result?.final))+'</dl></li>';
+      }).join('')+'</ul>';
     }
     function reviewGroups(c) {
-      return panel('Audience Segments','<ul class="ab-review-segments">'+groupsOf(c).map((group,index)=>
-        '<li><div><strong>'+h(audienceName(group,index))+'</strong><small>'+h(criteria(group))+'</small></div>'+
-        '<strong>'+count(resultFor(c,group.id)?.final)+'</strong></li>').join('')+'</ul>');
+      return panel('Audience Segments',reviewSegments(c,true));
     }
     function review(c,readonly) {
       selectSource(c);
       restorePreview(c);
       const issues=readonly?[]:experienceIssues(c);
-      return '<div class="ab-page" data-ab-active>'+reviewGroups(c)+panel('Audience Summary',summary(c))+
-        panel('Group Experiences','<dl class="ab-metrics">'+groupsOf(c).map(group=>{
-          const exp=group.experience||{};
-          const destination=exp.destinationType==='product'?products.find(row=>row.id===exp.productId)?.title||exp.productTitle||(registered?'Channel product':'Sample product'):exp.url;
-          return metric(group.name,[destination,exp.couponTitle].filter(Boolean).join(' · ')||'Choose an experience');
-        }).join('')+'</dl>')+
-        (readonly?'':panel('Group Experience Checks',issues.length?'<ul class="mx-issues">'+
-          issues.map(issue=>'<li>'+h(issue)+'</li>').join('')+'</ul>':'<p role="status">All audience groups are ready for this preview.</p>'))+'</div>';
+      return panel('Audience Summary','<div class="ab-review-reach">'+summary(c,true)+'</div>'+
+        '<h3 class="ab-review-heading">Audience Segments</h3>'+reviewSegments(c,readonly)+
+        (issues.length?'<ul class="mx-issues">'+issues.map(issue=>'<li>'+h(issue)+'</li>').join('')+'</ul>':''));
     }
     function publishCheck(c) {
       const issues=experienceIssues(c);
       if(!usable(c))issues.unshift('Preview each audience before continuing.');
       return [!issues.length,issues.join(' ')];
     }
-    return {render,experience,review,usable,experienceIssues,publishCheck,sampleNotice,startCustom};
+    return {render,review,usable,publishCheck,sampleNotice,startCustom};
   };
 })();

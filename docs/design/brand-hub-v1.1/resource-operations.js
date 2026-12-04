@@ -27,7 +27,7 @@
     const products=H.resources('products');
     const setup=q.get('setup')==='1';
     const confirmed=setup&&H.get('setup-products',false);
-    const back=confirmed?H.link('Back to Analytics','/brand/analytics',{icon:'arrow-left'}):'';
+    const back=confirmed?H.link('Back to Analytics','/brand/analytics',{iconOnly:true,icon:'arrow-left'}):'';
     const setupAction=setup&&!confirmed?H.button('Confirm catalog','op-confirm-catalog',{variant:'primary',attrs:{disabled:!products.length}}):'';
     const render=()=>H.head({title:'Products',desc:'Browse the authorized Amazon catalog for each selling account.',back,actions:setupAction+(H.amazonResources?.catalogActions()||''),
       search:H.pageSearch('Search Amazon products','op-catalog-search',{placeholder:'Search by product or ASIN',attrs:{'aria-controls':'op-amazon-catalog'}})})+

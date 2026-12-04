@@ -14,3 +14,7 @@
 Tooltip 的可操作内容使用可聚焦元素。现有 title 只承担补充说明。表头像、头像、媒体、条形 meter、Skeleton 和 Popover 都遵守状态表的用途，现有平台媒体组件保留结构。
 
 对象的并列命令使用 `Hub.actionMenu(subject, ...commands)`，复用模块原有按钮或链接。覆盖范围见 [对象操作菜单](09-interaction-patterns.md#ds02--对象操作菜单)。
+
+### 页头返回按钮
+
+品牌后台页头的返回按钮放在标题左侧，使用图标按钮显示左箭头。以 `aria-label` 命名返回目的地，支持键盘聚焦与激活。共享渲染器使用 `iconOnly` 表达此模式。

@@ -274,7 +274,7 @@ test('a saved all-card Campaign can publish and return without a batch, includin
     });
     await page.goto(origin+path);
     await page.locator('.setup-next').getByRole('link',{name:'Preview & Publish',exact:true}).click();
-    const publish=page.getByRole('button',{name:'Publish campaign',exact:true});
+    const publish=page.getByRole('button',{name:'Publish',exact:true});
     const confirm=async()=>{
       await publish.click();
       await page.getByRole('button',{name:'Confirm publish',exact:true}).click();
@@ -425,7 +425,7 @@ test('guided Review publishes a server-saved audience group and keeps its existi
       }
     });
     await page.goto(origin+'/brand/magnets/campaigns/'+id+'?step=review&source=setup_checklist&task_id=publish&setup_context='+token);
-    await page.getByRole('button',{name:'Publish campaign',exact:true}).click();
+    await page.getByRole('button',{name:'Publish',exact:true}).click();
     await page.getByRole('button',{name:'Confirm publish',exact:true}).click();
     await page.getByRole('dialog',{name:'Your campaign is live!'}).waitFor();
     assert.equal(published,true);

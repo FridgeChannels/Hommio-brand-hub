@@ -579,6 +579,7 @@ test('formal Campaign Review keeps the in-page SN preview as its only preview ac
     await page.route('**/api/**', route => {
       const request = route.request();
       switch (new URL(request.url()).pathname) {
+        case '/api/auth/me': return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
         case '/api/admin/campaigns':
           return route.fulfill({ json: { campaigns: [{
             id, name, status: 'ended', startsAt: '2026-12-02T03:30:00Z', endsAt: '2026-12-02T04:16:00Z',
@@ -824,7 +825,7 @@ test('Shopify coupon drawer groups code sync and save without moving Cancel', as
   }
 });
 
-test('Campaign Review shows the saved Banner page in Basic information', async () => {
+test('Campaign Review shows the saved Banner destination under Creative', async () => {
   const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
   page.setDefaultTimeout(3000);
   const path = root + '/magnets/campaigns';
@@ -843,6 +844,7 @@ test('Campaign Review shows the saved Banner page in Basic information', async (
   try {
     await page.route('**/api/**', route => {
       const { pathname, searchParams } = new URL(route.request().url());
+      if (pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
       if (pathname === '/api/admin/campaigns') return route.fulfill({ json: { campaigns: [
         record(id, 'Activity Banner', { destinationType: 'activity', url: destination }),
         record(productCampaign, 'Product Banner', { destinationType: 'product', productId }),
@@ -861,14 +863,17 @@ test('Campaign Review shows the saved Banner page in Basic information', async (
       has: page.getByRole('heading', { name: 'Basic information', exact: true }),
     });
     const labels = basic.locator('dt');
-    const bannerPage = basic.locator('dl > div').filter({ has: page.locator('dt').filter({ hasText: /^Banner page$/ }) });
+    const creative = page.locator('.mx-review-layout .panel').filter({
+      has: page.getByRole('heading', { name: 'Creative', exact: true }),
+    });
+    const bannerPage = creative.locator('dl > div').filter({ has: page.locator('dt').filter({ hasText: /^(Banner destination|Product)$/ }) });
     const activity = bannerPage.getByRole('link', { name: destination, exact: true });
     const verifyActivity = async () => {
       await basic.getByText('Activity Banner', { exact: true }).waitFor();
-      assert.deepEqual(await labels.allTextContents(), ['Campaign name', 'Banner page', 'Start / end']);
+      assert.deepEqual(await labels.allTextContents(), ['Campaign name', 'Priority', 'Starts', 'Ends', 'Description']);
       assert.equal(await activity.getAttribute('href'), destination);
       const bounds = await activity.boundingBox();
-      assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 809 && bounds.y < 749);
+      assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 809);
       return activity.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))));
     };
     await page.goto(origin + path + '/' + id + '?channel=dtc');
@@ -1181,6 +1186,7 @@ test('Campaign wizard uses Previous and Next with directional icons and keeps th
       if (pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
       if (pathname === '/api/admin/campaigns') return route.fulfill({ json: { campaigns: [record] } });
       if (pathname === '/api/admin/campaigns/counts') return route.fulfill({ json: { counts: {} } });
+      if (pathname === '/api/admin/campaigns/banner-products') return route.fulfill({ json: { products: [{ id: 'wizard-product', title: 'Preview product' }] } });
       if (pathname === '/api/admin/campaigns/editor') return route.fulfill({ json: { batches: [], dimensions: [] } });
       return route.fulfill({ status: 401, json: { error: 'Sign in' } });
     });
@@ -1223,8 +1229,9 @@ test('Campaign wizard uses Previous and Next with directional icons and keeps th
     await audience.getByRole('button',{name:'Preview Audience',exact:true}).click();
     await audience.locator('.ab-result > dl dd').filter({hasText:/^18$/}).waitFor();
     await next.click();
-    assert.match(await current.innerText(), /Experience/);
-    await main.getByRole('combobox',{name:'Destination type',exact:true}).waitFor();
+    assert.match(await current.innerText(), /Creative/);
+    await main.getByRole('combobox',{name:'Product',exact:true}).selectOption('wizard-product');
+    await main.getByLabel('Upload Image',{exact:true}).waitFor();
     assert.equal(await main.getByRole('heading',{name:'Audience 1',exact:true}).count(),0);
     await previous.click();
     assert.match(await current.innerText(), /Audience/);

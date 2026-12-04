@@ -981,3 +981,27 @@ Campaign、Survey 和后续可自定义画像的入口以[《数据标签维度v
 ### 2026-12-04 · Banner 五档优先级和首步返回
 
 Priority 改用 1 至 5 的下拉。编辑超范围旧值时提示重新选择，正式写入按五档校验。Basic Information 的返回清单位于页首左侧，底部保留 Next。
+
+### 2026-12-04 · 全局页头返回图标
+
+DS01 可开发。品牌后台的页头返回入口统一使用左箭头图标，以当前页原有返回目的地作为可访问名称。
+
+### 2026-12-04 · Step 04 Creative
+
+F14 可开发。正式及浏览器草稿在跳转设置后进入 Creative，共用商品生成、上传裁切、预览和单图确认。正式发布沿用已确认且登记的 Banner 图片。
+
+### 2026-12-04 · 创意与商品合并
+
+F14 可开发。以四步向导取代 Step 04 Creative 规格中的独立 Destination，Creative 共用商品选择，保留已有上传、AI 和图片确认。
+
+- Creative 按照「选择商品 → 生成或上传 Banner 图」展示操作。
+
+- Creative 增加「选择要展示的商品」标题，左侧先选商品及制图，右侧查看预览。
+
+- Creative 图片预览区增加英文标题 Banner Image Preview。
+
+- Creative 移除 Generate with AI 模式按钮，选商品后可直接生成或上传。
+
+- Campaign Review 集中只读展示 Basic Information、Audience、Creative 的已选信息和确认过的图片。
+
+- Campaign Review 页头并排展示 Save draft 与 Publish，沿用正式发布与浏览器预览的业务范围。

@@ -4,7 +4,7 @@ import { MAX_BANNER_POSITIONS, type Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { isUuid, listCampaignProducts } from "../repositories/hommio-brand.repo.js";
 import { listCouponCatalog } from "../repositories/hommio-coupon.repo.js";
-import { maxBannerUploadBytes, prepareCampaignBanner } from "../services/campaign-banner.service.js";
+import { generateProductCreative, maxBannerUploadBytes, prepareCampaignBanner } from "../services/campaign-banner.service.js";
 import { cardOutbound, publicUrl } from "./card-outbound.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { cardContext, consumerOrigin } from "./registered-card.js";
@@ -183,10 +183,20 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
       json(res, 200, await campaignOptions(customerId, channel));
     } else if (req.method === "POST" && pathname === endpoint+"/preview") {
       await preview(req, res, customerId, channel);
+    } else if (req.method === "GET" && pathname === endpoint+"/banner-products") {
+      json(res, 200, { products: await listCampaignProducts(customerId, channel, true) });
     } else if (req.method === "POST" && pathname === endpoint+"/banner") {
       await assertRequestCanWriteConfig(req, res);
       const body = await readJsonBody<Record<string,unknown>>(req, Math.ceil(maxBannerUploadBytes * 4 / 3) + 2048);
-      json(res, 200, await prepareCampaignBanner(body, channel, customerId));
+      if (body.source === "creative-ai") {
+        if (typeof body.productId !== "string" || !isUuid(body.productId)) {
+          errorJson(res, 400, "Choose a valid Banner product.");
+          return;
+        }
+        json(res, 200, await generateProductCreative(body.productId, channel, customerId));
+      } else {
+        json(res, 200, await prepareCampaignBanner(body, channel, customerId));
+      }
     } else if (req.method === "POST" && pathname === endpoint) {
       await assertRequestCanWriteConfig(req, res);
       const body = await readJsonBody<Record<string,unknown>>(req, 64_000);

@@ -47,7 +47,7 @@
   }
   function tokiPage(demo) {
     const catalog = demo ? demoCatalog : formalCatalog.tokiCatalog;
-    const back=demo?H.link('Back to Coupons',route+'?channel=dtc',{icon:'arrow-left'}):'';
+    const back=demo?H.link('Back to Coupons',route+'?channel=dtc',{iconOnly:true,icon:'arrow-left'}):'';
     const actions=demo?'':(catalogDemoAvailable?H.link('Test Toki coupons',demoUrl):'')+importMenu();
     const title = demo ? 'Toki coupon test' : 'Coupons';
     return H.head({title,back,actions})+

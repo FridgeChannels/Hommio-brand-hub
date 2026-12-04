@@ -183,16 +183,21 @@
     if(typeof raw==='string') return raw;
     return Object.entries(raw||{}).filter(([,v])=>v!==undefined&&v!==false).map(([k,v])=>h(k)+'="'+h(v===true?'':v)+'"').join(' ');
   }
+  function controlClass(options){
+    return options.iconOnly?'icon-btn':'btn '+h(options.variant||'secondary')+(options.size?' '+h(options.size):'');
+  }
+  function controlAttrs(label,options){
+    return attrs(options.iconOnly?{'aria-label':label,...options.attrs}:options.attrs);
+  }
   function button(label,action,o={}){
-    const size=o.size?' '+h(o.size):'';
     const busy=o.busy?' disabled aria-busy="true"':'';
-    return '<button type="button" class="btn '+h(o.variant||'secondary')+size+'" data-do="'+h(action)+'"'+busy+' '+attrs(o.attrs)+'>'+(o.icon?icon(o.icon,16):'')+h(label)+'</button>';
+    return '<button type="button" class="'+controlClass(o)+'" data-do="'+h(action)+'"'+busy+' '+controlAttrs(label,o)+'>'+(o.icon?icon(o.icon,16):'')+(o.iconOnly?'':h(label))+'</button>';
   }
   function link(label,path,o={}){
     const target=path==='/login'&&location.protocol!=='file:'
       ? '/login?'+new URLSearchParams({redirectedFrom:href(ctx.path+'?'+ctx.query,true).replace(/^#/, '')})
       : href(path);
-    return '<a class="btn '+h(o.variant||'secondary')+(o.size?' '+h(o.size):'')+'" href="'+h(target)+'" '+attrs(o.attrs)+'>'+(o.icon?icon(o.icon,16):'')+h(label)+'</a>';
+    return '<a class="'+controlClass(o)+'" href="'+h(target)+'" '+controlAttrs(label,o)+'>'+(o.icon?icon(o.icon,16):'')+(o.iconOnly?'':h(label))+'</a>';
   }
   let nextActionMenuId=0;
   function actionMenu(subject,...commands){
