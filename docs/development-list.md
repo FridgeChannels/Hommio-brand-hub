@@ -2088,3 +2088,5 @@ DTC 品牌运营在 Quikr 的 Find offers 看到 My coupons 与 Available offers
 品牌运营在 Creative 从当前品牌和渠道的已导入 Products 中单选一件商品。草稿和归档商品继续排除。缺少有效 HTTPS Purchase URL 的商品仍可选、制作图片和保存草稿，补齐购买链接后可继续进入 Review。真正没有可选商品时提示并提供 Products 入口。既有发布校验沿用。
 
 可执行性通过。复用鉴权和 `hommio_product` 目录，使用内部商品 ID 与目录图片。Tuft & Paw DTC 已导入商品因缺少 URL 被旧查询全部滤掉。4180 以真实商品名称在选择器中可用为准，测量直达和从向导步骤切入。受控 Chromium 实选缺链接商品、保存草稿、补链后返回及验证空目录，覆盖 809／1280／1920 px 及 1150 px／150% 缩放。
+
+4180 当前已登录 MOSH QA DTC。真实商品名称可用耗时约 545 ms（直达已有浏览器草稿）／735 ms（向导步骤首次切入），含自动化开销。浏览器实际选中 Chocolate Brownie Crunch 并确认 Products 提供同一商品。Tuft & Paw DTC 数据库实查 15 件可选商品，均缺有效购买链接。该品牌的登录浏览器流程待验。受控 Chromium 核对缺链、选图与保存草稿、返回重新读取、空目录及桌面尺寸。

@@ -2420,3 +2420,4 @@
 - 需求与实查。按 Creative 商品区批注，补充 F14 商品选择及本版范围。Tuft & Paw DTC 的 Products 可见 16 条目录记录，旧 Banner 查询因要求已保存的 HTTPS URL 返回 0 条。商品仍使用同品牌、同渠道目录与内部 ID，缺链接时允许准备图片及草稿，发布继续校验链接。
 - 红测。Vitest 模拟目录读取，发现缺链接商品被筛掉。Chromium 在返回该商品的受控目录选中它后，等待缺链接指引超时。
 - 实现。`hommio-brand.repo.ts` 与 `admin-campaigns-live.ts` 增加 Creative 专用目录读取和链接状态，`magnets.js` 使用已有单选控件并在返回编辑器时重新读取目录。`hommio-schema.md` 记录读取范围和字段。Tuft & Paw DTC 实库读取 15 件符合状态的商品，均缺有效购买链接。
+- 验收。4180 MOSH QA DTC 在 Creative 与 Products 核对同一实商品并成功选择，直达／切入约 545／735 ms。`npm test -- tests/dashboard/live-campaigns-read.test.ts tests/dashboard/banner-creative.test.ts tests/dashboard/admin-products-catalog.test.ts` 19 项通过，`node --test docs/design/brand-hub-v1.1/banner-creative.check.cjs` 两项通过，涵盖缺链草稿、目录刷新、空目录、图片流程及不同桌面宽度。类型、脚本语法和差异检查通过。Tuft & Paw 实库已查，登录浏览器流程待验。
