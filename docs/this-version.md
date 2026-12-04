@@ -320,9 +320,11 @@ MOSH 配置了真实官网，但此预览账号的 Products 目前仅有 Fieldwo
 
 移除 Jamie Moore 顶栏按钮及其弹窗。品牌导航、DTC / Amazon 渠道切换和侧栏 Settings > Account 页面继续可用。
 
+
 ### D16 · Account 页退出登录按钮
 
 按钮文案改为「Log out」并使用红色实心样式，保持现有 Admin 退出登录地址。
+
 
 ### D17 · 移除 Integrations 的 Reconnect 按钮
 
@@ -332,9 +334,11 @@ MOSH 配置了真实官网，但此预览账号的 Products 目前仅有 Fieldwo
 
 按侧栏批注删除「蛋白棒系列」菜单项。已登录用户仍可通过独立页面地址访问系列。
 
+
 ### D18 · 订单签样使用 9:16 竖版画布
 
 订单详情中的 Front 与 Back 使用竖版签样，缩略图和放大视图保持同一 9:16 比例。
+
 
 ### D19 · Products 详情
 
@@ -346,17 +350,21 @@ D19 补充覆盖 DTC 单个商品编辑，移除 UTM campaign 输入和 Shopify 
 
 D19 最新补充移除 4178 DTC 商品列表的详情操作列及行点击。验证桌面、手机的首条商品和搜索、同步，并走查既有商品详情链接。Amazon 商品目录沿用原交互。
 
+
 ### D20 · 批次详情移除版本历史入口
 
 批次详情和单箱、多箱配置页不显示 Version History 页签、View history 链接、历史列表或版本比较操作。历史深链接回到 Overview。保留发布版本号与内部快照，预览和发布行为不变。本项取代 D05 中“版本历史”可查看入口的要求。
+
 
 ### D21 · 统一真实消费者预览
 
 4178 的批次、活动与 Brand identity 共用真实消费者 iframe、9:16 视口、主辅色和连接状态。删除批次预览右侧自行拼装的手机卡片。保留批次、Household、活动匹配和字段来源核对，提示实时画面显示消费者应用当前内容。使用已有开发态颜色通信，不扩展批次内容到消费者的协议。
 
+
 ### D22 · 取消体验历史版本管理
 
 批次、活动、预览和发布只使用当前配置与草稿。体验版本号、历史快照累计、比较、发布后版本提示全部退出当前品牌后台；D22 取代 D20 中保留版本号和快照的决定。批次改用 published，活动与 Setup Status 使用现有状态。旧本地数据读入时兼容转换，下次保存不再写入 v/history。同步清理品牌发布页的历史版本文案与操作文档。
+
 
 ### D23 · 移除 Coupons 页头部促销入口
 
@@ -457,6 +465,7 @@ Amazon 与 DTC 共用响应式集成卡布局。Amazon Tracking 按只读归因�
 ### Campaigns · Banner 顺位（4178）
 
 活动清单将 Priority 表头改为 Banner position，行内以 # 显示已有顺位。继续沿用活动命中及排序规则。
+
 
 ### Community · 四工作区（4178）
 
@@ -946,6 +955,7 @@ F09/F10 正式发布可开发。绑定时核对 Toki 与 Shopify 同店和含价
 
 正式 Brand Hub 在发送后台页面前验证会话。DTC / Amazon 偏好改存 Cookie，统一旧渠道书签、OAuth 回跳、首屏、导航及浏览器历史。按开发清单走登录回跳、退出、切换渠道与业务字段验收；检查其余商用逻辑并记录证据。
 
+
 ### 2026-12-04 · F06/F13 商家一键授权
 
 新版 Integrations 由 Hommio 自有的 Shopify 与 Klaviyo 授权应用发起连接。Shopify 在供应商侧登录、选择有权限的店铺并同意授权，Brand Hub 通过签名及当前品牌会话校验选择，确认店铺身份后才保存。Klaviyo 跳到对应账号的授权页。未部署相应供应商配置时在设置中说明原因。已保存的连接和消费者 Shopify 顾客登录保持各自的回调。
@@ -1188,6 +1198,8 @@ F14 可开发。以四步向导取代 Step 04 Creative 规格中的独立 Destin
 
 用户确认开发。在 Engagement 下添加 Preview，左侧选择 Campaign 的 Audience Group，右侧复用现有消费者手机框查看对应渠道的内容。现有消费者体验预览入口向该页移交原上下文，删除原页的局部预览。正式预览、浏览器样例和草稿的来源标识、兼容入口以及 4180 验收见开发清单。
 
+- Campaign Review 页头并排展示 Save draft 与 Publish，沿用正式发布与浏览器预览的业务范围。
+
 - Quikr 的 DTC Find offers 省略重复的登记卡说明，两项目的路径与来源继续展示。
 - Quikr 编辑弹窗移除 Destination name 和 Discard link draft。已有名称继续显示，清空草稿 URL 并保存可恢复已发布地址或空态。
 - Quikr 的 Destination URL 打开即可输入，移除 Use Hommio Default、Override 和 Reset to default。改完用 Save changes 提交，清空自定义 URL 并保存时按已有目的地址回显。
@@ -1220,5 +1232,6 @@ F14 可开发。以四步向导取代 Step 04 Creative 规格中的独立 Destin
 
 - F14 Banner 清单没有活动时在空状态显示 Create campaign，有活动但筛选无匹配时保留 Clear filters。
 
+- F03 食谱的商品选择器按食材名模糊匹配本渠道已导入商品，支持浏览全部及单选。
 
 - 合并口径以 F05 Settings → Preview 画像模拟和 F10 Quikr 可配置链接为准。Campaign Review 保留按登记卡 SN 核对，资源编辑保留各自的只读预览。旧 Engagement Audience 多选和 Quikr 固定优惠入口编辑规格由此取代。

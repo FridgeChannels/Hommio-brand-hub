@@ -27,15 +27,18 @@ export async function listCampaignProducts(customerId: number, channel: Channel,
   return data ?? [];
 }
 
-export async function listBannerProducts(customerId: number, channel: Channel) {
+export async function listActiveCatalogProducts(customerId: number, channel: Channel, productIds?: string[]) {
+  if (productIds?.length === 0) return [];
   const db = getSupabase();
   const pageSize = 1000;
   const products = [];
   for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await db.from("hommio_product").select("id,title,image_url,url")
+    const query = db.from("hommio_product").select("id,title,asin,image_url,url")
       .eq("customer_id", customerId)
       .eq("channel", channel)
-      .or("status.is.null,status.not.in.(draft,archived)")
+      .or("status.is.null,status.not.in.(draft,archived)");
+    if (productIds) query.in("id", productIds);
+    const { data, error } = await query
       .order("title")
       .order("id")
       .range(offset, offset + pageSize - 1);

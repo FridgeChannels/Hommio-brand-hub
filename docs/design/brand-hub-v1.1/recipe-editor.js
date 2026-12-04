@@ -1,4 +1,4 @@
-import { recipeUnits, ingredientAsset, ingredientKey } from './recipe-presentation.js';
+import { recipeUnits, ingredientAsset, ingredientKey, rankRecipeProducts } from './recipe-presentation.js';
 import { recipePhoto } from './recipe-preview.js';
 
 const H = window.Hub;
@@ -512,10 +512,11 @@ H.action('recipe-product', el => {
       (productAction?.closest('.hub-actions-menu')?.previousElementSibling||productAction)?.focus();
       edited();
       findImages(context);
-    }, row.productId, null, null, products);
+    }, row.productId, null, null, { rows: products, search: { query: row.name.trim(), rank: rankRecipeProducts } });
   }).catch(problem => {
     context.products = null;
-    if (root.isConnected) root.innerHTML = '<p role="alert">' + h(problem.message) + '</p>';
+    if (root.isConnected && byId('overlay').open) root.innerHTML = '<p role="alert">' + h(problem.message) + '</p>' +
+      button('Try again', 'recipe-product', { attrs: { 'data-key': key } });
   });
 });
 H.action('recipe-unlink', el => {

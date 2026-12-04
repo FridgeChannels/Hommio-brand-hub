@@ -278,11 +278,13 @@
 
 - D15 静态检查：node --check docs/design/brand-hub-v1.1/hub.js 通过；已检查顶栏代码与样式中不再含个人账号按钮、头像、账号弹窗入口。未运行浏览器测试。
 
+
 ## 2026-12-02 · D16 Account 页退出登录按钮
 
 - 需求与规格：按用户批注，按钮简化为「Log out」并使用红色背景，保留当前 Admin 退出地址。D16 已加入开发清单及本版范围。
 
 - D16 实现：insights.js 将按钮改为简洁的「Log out」，采用 hub.css 红色 danger 实心样式。hub.js 允许单个外链按钮隐藏站外箭头；退出地址及新窗口打开方式保留。
+
 
 ## 2026-12-02 · D17 Integrations 移除重复重连入口
 
@@ -307,6 +309,7 @@
 
 - 运行 node --test --test-name-pattern="workspace sidebar|requires a signed-in brand" docs/design/brand-hub-v1.1/protein-bars.check.mjs，2/2 通过。4178 Chromium 实际打开 DTC、Amazon 菜单并检查系列入口已移除。Shopify 设置页样例店铺域名在桌面 1161px 直达 / 点击为 137 / 29ms，手机 390px 为 58 / 111ms。直接访问独立页面仍要求登录。
 
+
 ## 2026-12-02 · D18 订单签样图片比例
 
 - 需求与规格：用户指出订单详情 Front 与 Back 实际为 9:16 竖版。开发清单和本版范围登记为 D18。
@@ -321,6 +324,7 @@
 
 - D18 静态检查：node --check docs/design/brand-hub-v1.1/magnets.js 通过。浏览器中的缩略图和放大比例本轮未实测。
 
+
 ## 2026-12-02 · D19 移除商品详情的批次引用列表
 
 - 需求与规格：按用户批注，Products 详情不需要显示关联批次。仅在产品抽屉隐藏引用列表。
@@ -334,6 +338,7 @@
 ## 2026-12-02 · D07 新问卷的判定
 
 - 用户追问停用后零答卷的问卷修改并再启用是否算新问卷。细化前述 D07 状态讨论：开发清单与本版范围现用 Survey ID 区分新旧，并用历来是否收过正式答卷判断停用后的修改应在原卷或副本进行。此次为权限规格提案。
+
 
 ## 2026-12-02 · D20 批次详情移除版本历史入口
 
@@ -351,6 +356,7 @@
 - 验收：`SURVEY_TEST_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/survey-union.check.cjs` 21/21 通过。DTC 样例清单首条问卷名与 Active 同屏（直达 / 侧栏点击），桌面 1161px 96/120 ms、手机 390px 97/314 ms。详情首题（直达 / 清单点击），桌面 1440px 98/108 ms、手机 390px 112/90 ms。`npm run typecheck`、改动业务脚本的 `node --check`、operations.check.cjs 的 surveys keep timing 及 magnets.check.cjs 的 draft surveys 用例通过。
 - 综合资源检查 `node docs/design/brand-hub-v1.1/resources.check.cjs --browser` 中的问卷编辑、预览及保存已通过；随后商品详情旧断言仍等待 D19 已移除的 Used in references，导致该综合脚本退出 1。生产消费者交卷的状态复核与生产耗时待联调。
 
+
 ## 2026-12-02 · D21 批次预览复用真实消费者应用
 
 - 需求与规格：用户要求 Consumer mobile preview 与 Brand identity 的真实效果一致。已核对 D02、D04 和 D05，开发清单与本版范围登记 D21，取代批次/活动右侧简化手机卡片。
@@ -360,6 +366,7 @@
 - D21 静态检查：consumer-preview.js、magnets.js、insights.js 的 node --check 均通过。刷新 4178 批次预览后，浏览器快照显示真实消费者 iframe 内的 Chocolate Sea Salt 商品、价格及底部导航，原简化手机已替换；这里只证明页面已渲染。
 - D21 待验：两次申请运行已有 consumer-preview.check.cjs 均被自动审批拦截，理由为本次用户未明确要求测试；命令未执行，不能记为通过。导航点击、颜色同步、手机布局、首次/切换一秒耗时仍待用户明确授权验证。测试仅使用本机独立浏览器，当前样例/真实消费者界面均不代表批次业务数据已接通。
 
+
 ## 2026-12-02 · D22 取消体验历史版本管理
 
 - 需求与规格：用户要求项目中所有 Experience version 消失，明确不做历史版本管理。D22 取代 D20 保留内部版本号与快照的决定，覆盖批次、活动、预览、发布确认/提示、Setup Status 及品牌发布页说明。
@@ -368,6 +375,7 @@
 - D22 字段说明：hommio-schema.md 记录浏览器当前配置/草稿结构与旧字段转换方式。本次不修改数据库迁移。
 - D22 测试限制：自动审批拒绝了更新相关回归断言的命令，理由为本次未明确要求修改或运行测试；测试文件未改动、测试命令未执行。既有测试中要求 Version History 和旧 v/history 的断言仍待按 D22 更新。
 - D22 静态检查：magnets.js、operations.js 的 node --check 通过；brand-campaigns.jsx 经 esbuild JSX 解析通过；本次已跟踪文档及 JSX 的 git diff --check 通过。体验运行代码中的 v/history 仅剩旧记录转换读取，不再生成、显示或累加版本。浏览器实操及一秒字段计时未执行。
+
 
 ## 2026-12-02 · D23 移除 Coupons 页 Manage promotions 入口
 
@@ -668,6 +676,7 @@
 - 首屏实测：本地 4178、样例品牌、无页面业务结果缓存，以同步开关已保存值绘制为终点。直达为默认开启，从侧栏进入为已保存关闭。1161px DTC 219／66 ms、Amazon 123／65 ms，390px DTC 130／76 ms、Amazon 131／76 ms。真实品牌非空状态待接入验收。
 - 检查：`npm run typecheck`、`node --check docs/design/brand-hub-v1.1/resource-operations.js`、`node --check docs/design/brand-hub-v1.1/community-accounts.check.cjs` 以及相关文件 `git diff --check` 通过。
 
+
 ## 2026-12-03 · Community 四工作区设计文档
 
 - 需求与规格。用户要求严格按所附 UX/UI Design Proposal 实施。原文保存到 `docs/design/brand-hub-v1.1/community-proposal.md`，开发清单和本版范围已登记可开发，取代此前 Community 收集设置和账号卡方案。
@@ -834,6 +843,7 @@
 
 - 用户明确要求push to git，沿用会话指定的FridgeChannels/Hommio-brand-hub main。核对当前改动仅设计原型、配套规格和测试及本地素材，无.env和密钥。远程main已领先两项实时业务接入提交，先保存本地改动再合并远程，避免覆盖其他工作。
 - 提交前基线检查。`npm test`为528通过、6失败（99个文件），失败涉及API key开发环境、coupon lookup mock、Admin连接/券源码断言、Campaign持久化mock、消费者Survey。上述源码及单元测试不在本地待提交改动中，保留实际结果，合并远程后复核。`git diff --check`通过。首次HTTPS fetch遇到TLS连接失败，HTTP/1.1重试成功。
+
 
 ## 2026-12-02 · 修正 Me 记录归属
 
@@ -1201,6 +1211,7 @@
 - Tracking 复验。为旧浏览器用例补受控连接响应后，在 390px 复现 Amazon 跟踪值低于首屏。调整 `insights.css` 的事实网格最小列宽，根据可用空间保留两列，加入浏览器回归。1280/390px 的 DTC 和 Amazon 实际深链接及设置入口切换、重试通过，直达 111–207ms，切换 88–114ms。
 - 最终工作目录复验。并行 F03 新编辑器在静态入口注册后仍在实施，`npm run build` 与 `npm run typecheck` 复跑在 `admin-recipes.ts:106` 报 TS2339。DS01 浏览器 6/8，当前两项 Recipes 因新编辑器未就绪待验。全量 Vitest 671/677，新增失败为该编辑器测试缺脚本。保留并行变更。
 
+
 ## 2026-12-03 · Brand Hub 电脑端适配范围
 
 - 需求与规格。用户要求品牌后台只适配电脑端，并覆盖不同尺寸的电脑。已在 `AGENTS.md`、开发清单、本版范围和 DS01 响应式规范登记。取代上述 DS01 及历史后台规格中的手机、平板和触控适配要求，电脑窄窗口与缩放仍需验收。本次更新规范，消费者磁贴及消费者端按各自规格验收。
@@ -1439,6 +1450,7 @@
 
 - 2026-12-03 恢复 DTC For You 商品展示与结账。已核对旧归因规则并用 Chrome 重现点击商品直接离站。标准商品 Banner 和商品卡重新打开经验证店铺的 Shopify 商品组件，Buy now 用所选可售规格生成 Shopify checkout permalink，携带服务端已解析的品牌 UTM 和折扣。通过浏览器测试商品展示、规格切换、真实窗口导航到模拟 checkout 地址、缺配置回退和篡改地址拒绝。消费者构建通过。三项账号、导航测试在修改前的版本也失败。实店核销与订单归因未验。
 
+
 ### 2026-12-03 · 登记卡 Quikr 品牌文档检索（可开发）
 按品牌和渠道把商品详情、规格、活动公开内容及入口说明组成 Markdown。只返回本卡可见且能由资料支持的结果。文字和语音使用相同查询，严格比较数值与计量基准，区分资料缺失和无结果。以真实 MOSH 商品、订阅入口和首屏快捷名验收。此项更新此前只按页面标题匹配的范围。
 
@@ -1453,6 +1465,7 @@
 
 - 需求与规格。根据本次补充，替代此前正式 DTC 的 Collection settings 折叠区与仅会话 Discovery。开发清单、本版范围登记保存回显、外部采集交接和三处共用可见内容。保留书面授权与 Amazon 高星评价范围。
 - 失败测试。运行 `npm test -- tests/dashboard/live-community.test.ts`，原有六项通过，两项新增回归因保存返回 400、旧设置仍渲染而失败。
+
 
 ### 2026-12-03 · Quikr 已登记卡品牌知识文档
 先运行新增规格、卡可见性、菜单单次读取及语音候选用例并确认失败。接通当前品牌文档与品牌前台出处后，MOSH QA 五款商品的每条蛋白质已核对。实卡测过中英文严格比较、未命中、品牌入口和归因；口味查询已排除同名活动。后台覆盖商品导入、Amazon 已确认规格与营养计量。启用实卡的正式构建七次无缓存到 Find a bar 为 494/655/421/607/926/790/491 ms；开发服务器仍有超过 1 秒。真人本轮未获得蛋白质问句录音，MOSH Admin 正式读取和私人顾客会话仍待授权验证。
@@ -1759,6 +1772,7 @@
 
 - 2026-12-03 F09/F10 Toki 圈人和有奖问卷。红测重现同卡游客问卷列表未带登录状态、主页仍使用按卡投放。会员等级取自本次登录顾客；运营可选择本品牌已由 Toki 返回过的等级名称。SN 数量不能推断会员覆盖人数。券目录接口未确认期间禁止为接入品牌新发布 Shopify 发券奖励。
 
+
 ## 2026-12-03 · Klaviyo 本地品牌授权
 
 - 更正之前建议从公开 FridgeChannel 页面发起测试的记录。用户确认该页面属于其他版本。本机 MOSH QA 会话有效，旧回调配置会离开 Hommio。Klaviyo 的 Hommio 账户已建立未公开的本地测试应用，登记 4180 回调与账户、资料、分群三项读取权限。
@@ -1771,6 +1785,7 @@
 - 2026-12-03 F09/F10 发现两人同时读同一张卡的菜谱时，原按 SN 的计时凭证会覆盖。隔离库先复现 A 不能完成，再改为会员级凭证；实际等待 5 秒，两人各完成一次。SN 预览新增“按当前 Toki 等级确定资格”的状态，保留卡本身投放计数语义。
 - 2026-12-03 F09/F10 实际 Chrome 操作。4180 测试 Membership 用测试 Key，Alex 的问卷分从 120 到 130，Sam 为 20，访客不可领。桌面 / 手机等级字段直达与入口切换分别为 89/31、77/32 ms。Brand Hub 的 9 分规则读回、改 12 并发布、等级与失效 Key 提示成功，规则直达 / 导航为 141/66 ms。消费者钱包 12.5 的直达 / 导航为 208/115 ms；验证刷新、退出、游客登录提示以及问卷已保存但积分未确认。均在本机使用隔离或模拟数据；真实商家联调和真实网络 SLA 保留待验。
 - 2026-12-03 F09/F10 代码回归。Brand Hub 类型检查、消费者生产构建通过。既有 brand-persistence 的 Campaign RPC 名断言失败：在独立导出的原 HEAD 上同一测试也失败，代码调用 hommio_save_campaign，旧测试期望 hommio_publish_campaign。保留原用例和现行发布契约。
+
 
 ## 2026-12-03 · Shopify 与 Klaviyo 同店联测
 
@@ -1921,6 +1936,7 @@
 - 4180 实机 Chrome。QA 密码登录、保留原业务参数、切换 Cookie、跨标签、DTC 专属菜单、后退、刷新、退出和再次访问均通过。补测业务接口拒绝只读操作时保留登录，移除会话后通过侧栏打开 Survey 自动回登录。DTC 15 个、Amazon 13 个可见侧栏入口全部实际点击，走查期间未观察到后台 API 错误响应。
 - 性能。无浏览器业务结果缓存、已登录 QA，1440px 实库有问卷的两个渠道。DTC 首条标题直达 470ms、侧栏 348ms，Amazon 直达 470ms、侧栏 922ms。真实 Account 邮箱在 1024、1440、1920、760px 的直达／侧栏分别为 95/62、110/94、113/94、97/45ms；同一组受控 Amazon 问卷标题分别为 156/65、152/62、186/46、180/63ms。另验窄窗口、150% 页面缩放下的渠道操作及独立设计预览导航。
 - 最终验证。 `npm test -- tests/dashboard tests/shopify/catalog-oauth.test.ts tests/auth/brand-logout.test.ts` 运行时 55 个文件、275 项通过。`npm run typecheck`、`npm run build`、`git diff --check` 均通过。Chrome 针对 `local-live-entry.check.cjs` 与 `navigation-v11.check.cjs` 的 5 项验收通过，补充的会话失效／只读及最终多标签改动另行复跑对应场景通过。外部供应商真实授权和交易未在本次重复执行。历史浏览器脚本中仍有依赖匿名进入正式页或等待 URL 出现 channel 的旧断言，后续复用这些脚本时需迁移至登录态及 Cookie 断言。
+
 
 ## 2026-12-04 · Integrations 商家一键授权
 
@@ -2586,6 +2602,13 @@
 - 红测。4180 受控清单返回零条活动时，Chromium 等待「No campaigns yet」超时。
 - 实现。`magnets.js` 根据筛选前的当前渠道清单选择空状态，空清单复用页头创建链接，筛选无匹配继续使用共享入口。
 - 验收。两个定向 Chromium 用例通过，已在受控空清单中用键盘打开向导，并覆盖桌面尺寸。4180 MOSH QA DTC 实点 Clear filters 恢复列表。Tuft & Paw DTC 实库为零，当前登录会话为 MOSH QA。首屏耗时见开发清单。类型、脚本语法和差异检查通过。
+
+## 2026-12-04 · F03 食谱食材名称匹配商品
+
+- 需求与实查。食谱商品弹窗按食材名自动模糊匹配，运营只选一件。核对 F03 V1.0 的食材搭配和目录规则。Tuft & Paw DTC 可关联目录共 15 件，旧 HTTPS 筛选返回零条，目录名称没有「鸡蛋」或 Egg。登记无匹配时浏览全部和缺购买链接可关联。
+- 红测。定向 Vitest 模拟已导入商品无 URL，旧目录返回空。受控 Chromium 打开商品弹窗后等待按食材名预填的商品搜索框超时。
+- 实现。食谱编辑器把食材名交给共用商品选择器，`recipe-presentation.js` 对名称和拼写结果排序，共用选择器保留手动搜索与单选。食谱目录读取、预览与保存校验复用当前品牌和渠道的有效目录，继续检查跨品牌商品。`hommio-schema.md` 已更新字段和搭配口径。
+- 验收。4180 MOSH QA DTC 实选 Peanut Butter Cup 并核对 Toast 无匹配时能浏览目录。食谱直达、列表进入及候选显示的实测耗时见开发清单。`node --test docs/design/brand-hub-v1.1/recipe-editor.check.cjs` 三项通过，定向 Vitest 27 项通过，类型、脚本语法和差异检查通过。Tuft & Paw DTC 已读实际目录，该品牌的登录界面待验。
 
 ## 2026-12-04 · 合并 Preview 和 Quikr
 

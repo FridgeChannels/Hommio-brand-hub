@@ -144,12 +144,34 @@
   }
   H.action('resource-follow',el=>{H.close();H.go(el.dataset.path);});
   let picker;
-  H.pickResource = (type,callback,selectedId,onCancel,onDay,eligibleRows)=>{
+  const pickerChoices = (rows,{type,selectedId,eligibleRows}) => rows.map(row=>`<button type="button" class="res-choice" data-do="res-choose" data-filter-value="${h([row.name,row.asin].filter(Boolean).join(' ').toLowerCase())}" data-id="${h(row.id)}"><span>${type==='products'?productLabel(row):`<strong>${h(row.name)}</strong>`} <span aria-hidden="true">${eligibleRows?'':rowTag(type,row,['id','name'])}</span></span><span class="muted">${row.id===selectedId?'Selected':h(eligibleRows ? row.asin : row.id)}</span></button>`).join('');
+  function pickerSearchResults(query,initial=false) {
+    const { candidates,search }=picker;
+    const matches=search.rank(candidates,query);
+    const browseCatalog=initial&&!matches.length&&candidates.length>0;
+    const message=!candidates.length?'No products are available in this channel.':browseCatalog?
+      'No products match this ingredient. Browse all products or search by name.':matches.length?'':'No matching products.';
+    return { message, choices: pickerChoices(browseCatalog?candidates:matches,picker) };
+  }
+  H.pickResource = (type,callback,selectedId,onCancel,onDay,{rows:eligibleRows,search}={})=>{
     const candidates=eligibleRows ?? (H.campaignOffers && ['rewards','promotions'].includes(type) ? H.campaignOffers(type==='rewards'?'coupon':'store_promotion',onDay) : rows(type));
-    picker={type,callback,onCancel,eligibleRows};
-    const choices = candidates.map(row=>`<button type="button" class="res-choice" data-do="res-choose" data-filter-value="${h([row.name,row.asin].filter(Boolean).join(' ').toLowerCase())}" data-id="${h(row.id)}"><span>${type==='products'?productLabel(row):`<strong>${h(row.name)}</strong>`} <span aria-hidden="true">${eligibleRows?'':rowTag(type,row,['id','name'])}</span></span><span class="muted">${row.id===selectedId?'Selected':h(eligibleRows ? row.asin : row.id)}</span></button>`).join('');
+    picker={type,callback,onCancel,eligibleRows,selectedId,candidates,search};
+    if(search){
+      const {message,choices}=pickerSearchResults(search.query,true);
+      H.dialog('Select from '+(labels[type]||type),`<div class="res-picker"><label class="res-search">${icon('search')}<input type="search" value="${h(search.query)}" placeholder="Search products" aria-label="Search products" aria-controls="res-picker-results" data-input="res-picker-search" autofocus></label><div id="res-picker-results"><p role="status" class="muted" data-picker-message ${message?'':'hidden'}>${h(message)}</p><div data-picker-choices>${choices}</div></div></div>`,button('Cancel','res-picker-cancel'));
+      return;
+    }
+    const choices=pickerChoices(candidates,picker);
     H.dialog('Select from '+(labels[type]||type),`<div class="res-picker"><label class="res-search">${icon('search')}<input type="search" placeholder="Search resources" aria-label="Search resources" data-input="res-filter"></label><div>${choices}</div><p data-empty-filter class="muted" ${choices?'hidden':''}>No matching resources.</p></div>`,button('Cancel','res-picker-cancel'));
   };
+  H.action('res-picker-search',el=>{
+    const root=document.getElementById(el.getAttribute('aria-controls'));
+    const {message,choices}=pickerSearchResults(el.value);
+    const status=root.querySelector('[data-picker-message]');
+    status.hidden=!message;
+    status.textContent=message;
+    root.querySelector('[data-picker-choices]').innerHTML=choices;
+  });
   H.action('res-picker-cancel',()=>{const onCancel=picker?.onCancel;H.close();onCancel?.();});
   H.action('res-choose',el=>{const row=picker.eligibleRows ? picker.eligibleRows.find(item=>item.id===el.dataset.id) : find(picker.type,el.dataset.id);const cb=picker.callback;H.close();if(row) cb(row);});
   H.action('res-close',()=>H.close());

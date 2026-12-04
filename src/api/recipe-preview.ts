@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Channel } from "../hommio/brand-console.js";
-import { listCampaignProducts } from "../repositories/hommio-brand.repo.js";
+import { listActiveCatalogProducts } from "../repositories/hommio-brand.repo.js";
 import { readRecipeContent, recipePublication, type RecipeView } from "../repositories/hommio-recipes.repo.js";
 import { cardMediaUrl } from "./card-outbound.js";
 import { errorJson, json } from "./http.js";
@@ -20,15 +20,15 @@ const previews = new Map<string, {
 
 export async function editedRecipePreview(body: Record<string, unknown>, customerId: number, channel: Channel): Promise<RecipeView> {
   const publication = recipePublication({ ...body, id: null, enabled: false });
-  const products = publication.p_ingredients.some(row => row.productId)
-    ? await listCampaignProducts(customerId, channel, true) : [];
+  const productIds = [...new Set(publication.p_ingredients.flatMap(row => row.productId ? [row.productId] : []))];
+  const products = await listActiveCatalogProducts(customerId, channel, productIds);
   const view = readRecipeContent({
     id: "draft", title: publication.p_title || "Untitled recipe", body: publication.p_body,
     imageUrl: publication.p_image_url, enabled: true,
     ingredients: publication.p_ingredients.map(row => {
       const product = products.find(candidate => candidate.id === row.productId);
       return { name: row.name, amount: row.amount, aliases: row.aliases, hint: row.hint,
-        product: product ? { id: product.id, title: product.title, imageUrl: "image_url" in product && typeof product.image_url === "string" ? product.image_url : null, price: null, url: null } : null };
+        product: product ? { id: product.id, title: product.title, imageUrl: product.image_url, price: null, url: null } : null };
     }),
   }, true);
   return { ...view, enabled: false, ingredients: view.ingredients.filter((_, index) => view.content?.ingredients[index]?.name) };

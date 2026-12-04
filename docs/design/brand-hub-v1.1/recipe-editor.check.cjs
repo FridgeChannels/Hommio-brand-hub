@@ -20,6 +20,88 @@ function listFixture(channel) {
   ];
 }
 
+test('Recipe ingredient picker ranks fuzzy product names and saves only the chosen product', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1259, height: 886 } });
+    page.setDefaultTimeout(4000);
+    const html = readFileSync(join(__dirname, 'index.html'), 'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
+    const products = [
+      { id:'salmon',title:'Fresh Salmon' }, { id:'yogurt-plain',title:'Plain Greek Yogurt' },
+      { id:'yogurt',title:'Greek Yogurt' }, { id:'egg',title:'散养鲜鸡蛋' }, { id:'egg-organic',title:'有机鸡蛋' },
+    ];
+    const recipe = { ...record('pairing', 'Pairing fixture', false, '2026-12-04T03:00:00Z'), imageUrl:cover,
+      content:{ totalTime:'10',servings:'1',instructions:['Combine ingredients.'], ingredients:[
+        { name:'Greek Yogurt',quantity:'1',unit:'Cup',productId:'' },
+        { name:'鸡蛋',quantity:'2',unit:'Piece',productId:'' },
+        { name:'Star anise',quantity:'1',unit:'Piece',productId:'' },
+      ] } };
+    let productReads = 0;
+    const saves = [];
+    await page.route(origin + path + '/**', route=>route.fulfill({contentType:'text/html',body:html}));
+    await page.route(origin + '/api/**', route => {
+      const req = route.request();
+      const url = new URL(req.url());
+      const scope = url.searchParams.get('scope');
+      if (url.pathname === '/api/auth/me') return route.fulfill({json:{customer:{id:826},access:{canWriteConfig:true}}});
+      if (url.pathname !== '/api/admin/recipes') return route.fulfill({json:{}});
+      if (scope === 'detail') return route.fulfill({json:{recipe}});
+      if (scope === 'products') {
+        productReads++;
+        assert.equal(url.searchParams.get('channel'),'dtc');
+        return route.fulfill({json:{products}});
+      }
+      const body = req.postDataJSON();
+      if (body?.action === 'ingredient-image') return route.fulfill({json:{status:'fallback'}});
+      saves.push(body);
+      return route.fulfill({json:{id:recipe.id}});
+    });
+    await page.goto(origin + path + '/pairing/edit?channel=dtc');
+    const rows = page.locator('.recipe-row[data-kind="ingredients"]');
+    const dialog = page.getByRole('dialog',{name:'Select from Products',exact:true});
+    const search = dialog.getByRole('searchbox',{name:'Search products',exact:true});
+    const options = dialog.locator('.res-choice');
+    const open = index=>rows.nth(index).getByRole('button',{name:'Link Product',exact:true}).click();
+    await open(0);
+    await search.waitFor();
+    assert.equal(await search.inputValue(),'Greek Yogurt');
+    assert.deepEqual(await options.locator('strong').allTextContents(),['Greek Yogurt','Plain Greek Yogurt']);
+    await search.fill('Grek yougurt');
+    assert.equal(await options.count(),2);
+    await search.fill('a product that is not present');
+    assert.equal(await options.count(),0);
+    await dialog.getByText('No matching products.',{exact:true}).waitFor();
+    await search.clear();
+    assert.equal(await options.count(),5);
+    await dialog.getByRole('button',{name:'Plain Greek Yogurt',exact:true}).press('Enter');
+    await rows.nth(0).getByText('Plain Greek Yogurt',{exact:true}).waitFor();
+    assert.equal(saves.length,0);
+
+    await open(1);
+    assert.equal(await search.inputValue(),'鸡蛋');
+    assert.equal(await options.count(),2);
+    await dialog.getByRole('button',{name:'有机鸡蛋',exact:true}).click();
+    await rows.nth(1).getByText('有机鸡蛋',{exact:true}).waitFor();
+    await open(2);
+    await dialog.getByText('No products match this ingredient. Browse all products or search by name.',{exact:true}).waitFor();
+    assert.equal(await options.count(),5);
+    for (const [width, zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]) {
+      await page.setViewportSize({width,height:886});
+      await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+      assert.ok(await search.isVisible());
+      assert.ok(await dialog.evaluate(el=>{const rect=el.getBoundingClientRect();return rect.left>=0&&rect.right<=innerWidth+1;}));
+    }
+    await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+    assert.equal(await rows.nth(2).getByRole('button',{name:'Link Product',exact:true}).count(),1);
+    assert.equal(productReads,1);
+    await Promise.all([
+      page.waitForResponse(response=>response.url().includes('response=receipt')),
+      page.getByRole('button',{name:'Save Draft',exact:true}).click(),
+    ]);
+    assert.deepEqual(saves[0].content.ingredients.map(row=>row.productId),['yogurt-plain','egg-organic','']);
+  } finally { await browser.close(); }
+});
+
 test('Recipes publishes complete drafts from the list and guides incomplete drafts to the editor', async () => {
   const browser = await chromium.launch();
   try {

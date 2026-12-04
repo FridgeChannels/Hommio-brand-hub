@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { openRecipes, saveBrandRecipe } from "../brand-console/admin-recipes.js";
 import { getSupabase } from "../clients/supabase.client.js";
-import { isUuid, listCampaignProducts } from "../repositories/hommio-brand.repo.js";
+import { isUuid, listActiveCatalogProducts, listCampaignProducts } from "../repositories/hommio-brand.repo.js";
 import { recipeLibrary, recipePublication } from "../repositories/hommio-recipes.repo.js";
 import { findIngredientImage, maxRecipeImageBytes, suggestRecipeDescription, uploadRecipeCover } from "../services/recipe-media.service.js";
 import { cardMediaUrl } from "./card-outbound.js";
@@ -45,8 +45,8 @@ export async function handleAdminRecipesApi(
       if (req.method === "GET") {
         const scope = url.searchParams.get("scope");
         if (scope === "products") {
-          const products = await listCampaignProducts(customerId, channel, true);
-          json(res, 200, { products });
+          const products = await listActiveCatalogProducts(customerId, channel);
+          json(res, 200, { products: products.map(({ id, title, asin, image_url }) => ({ id, title, asin, image_url })) });
           return true;
         }
         if (scope === "list" || scope === "detail") {
@@ -121,10 +121,11 @@ export async function handleAdminRecipesApi(
       const publication = recipePublication(body);
       if (publication.p_image_url && !cardMediaUrl(publication.p_image_url))
         throw new Error("Enter an HTTPS cover image URL or a supported /media/ asset");
-      if (publication.p_ingredients.some(row => row.productId)) {
-        const products = await listCampaignProducts(customerId, channel);
+      const selectedProducts = [...new Set(publication.p_ingredients.flatMap(row => row.productId ? [row.productId] : []))];
+      if (selectedProducts.length) {
+        const products = await listActiveCatalogProducts(customerId, channel, selectedProducts);
         const eligible = new Set(products.map(product => product.id));
-        if (publication.p_ingredients.some(row => row.productId && !eligible.has(row.productId)))
+        if (selectedProducts.some(productId => !eligible.has(productId)))
           throw new Error("Choose an available product on this brand and channel");
       }
       const { data: id, error } = await getSupabase().rpc("hommio_save_recipe_publication", {

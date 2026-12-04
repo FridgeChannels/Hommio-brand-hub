@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
 import { MAX_BANNER_POSITIONS, type Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
-import { isUuid, listBannerProducts, listCampaignProducts } from "../repositories/hommio-brand.repo.js";
+import { isUuid, listActiveCatalogProducts, listCampaignProducts } from "../repositories/hommio-brand.repo.js";
 import { listCouponCatalog } from "../repositories/hommio-coupon.repo.js";
 import { generateProductCreative, maxBannerUploadBytes, prepareCampaignBanner } from "../services/campaign-banner.service.js";
 import { cardOutbound, publicUrl } from "./card-outbound.js";
@@ -195,7 +195,7 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
     } else if (req.method === "POST" && pathname === endpoint+"/preview") {
       await preview(req, res, customerId, channel);
     } else if (req.method === "GET" && pathname === endpoint+"/banner-products") {
-      const products = await listBannerProducts(customerId, channel);
+      const products = await listActiveCatalogProducts(customerId, channel);
       json(res, 200, { products: products.map(({ id, title, image_url, url }) => ({
         id, title, image_url, hasPurchaseUrl: Boolean(publicUrl(url)),
       })) });

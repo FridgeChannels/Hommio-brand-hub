@@ -33,6 +33,35 @@ export function ingredientKey(name) {
   return name.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+const productSearchKey = value => ingredientKey(value ?? "").normalize("NFD").replace(/\p{M}/gu, "")
+  .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+function oneTypo(term, word) {
+  if (term.length < 4 || Math.abs(term.length - word.length) > 1) return false;
+  const [shorter, longer] = term.length <= word.length ? [term, word] : [word, term];
+  let index = 0;
+  while (index < shorter.length && shorter[index] === longer[index]) index++;
+  if (shorter.length < longer.length) return shorter.slice(index) === longer.slice(index + 1);
+  return shorter.slice(index + 1) === longer.slice(index + 1) ||
+    (shorter[index] === longer[index + 1] && shorter[index + 1] === longer[index] && shorter.slice(index + 2) === longer.slice(index + 2));
+}
+
+export function rankRecipeProducts(products, query) {
+  const phrase = productSearchKey(query);
+  if (!phrase) return products;
+  const terms = phrase.split(" ");
+  return products.flatMap(product => {
+    const title = productSearchKey(product.name);
+    const asin = productSearchKey(product.asin);
+    if (title === phrase || asin === phrase) return [{ product, rank: 0 }];
+    if (title.includes(phrase) || asin.startsWith(phrase)) return [{ product, rank: 1 }];
+    const words = title.split(" ");
+    const partial = term => words.some(word => word.includes(term));
+    if (terms.every(partial)) return [{ product, rank: 2 }];
+    return terms.every(term => partial(term) || words.some(word => oneTypo(term, word))) ? [{ product, rank: 3 }] : [];
+  }).sort((first, second) => first.rank - second.rank).map(result => result.product);
+}
+
 /** @type {[RegExp, string][]} */
 const ingredientAssets = [
   [/^(?:plain |unsweetened )?(?:greek )?yogurt$/, "greek-yogurt"], [/^(?:fresh |frozen )?raspberr(?:y|ies)$/, "raspberries"],
