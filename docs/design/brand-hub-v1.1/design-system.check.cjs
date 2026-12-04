@@ -675,12 +675,13 @@ test('Brand Hub hides content panel borders while keeping table lines and contro
   }
 });
 
-test('formal Campaign Review keeps the in-page SN preview as its only preview action', async () => {
+test('formal Campaign Review omits the in-page consumer and SN preview', async () => {
   const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
   const path = '/brand/magnets/campaigns';
   const name = 'Saved review campaign';
   const id = '0db96ae6-b6cc-446d-aea7-a976da6211ed';
-  const sn = 'REVIEW-QA-SN';
+  const groupedId = '2722dfd6-4c8a-4fab-983a-e020c0635a71';
+  const groupId = 'b45f9295-7f9c-4842-ba87-fe2820262efc';
   const previewRequests = [];
   try {
     await routeBrandShell(page);
@@ -689,20 +690,33 @@ test('formal Campaign Review keeps the in-page SN preview as its only preview ac
       switch (new URL(request.url()).pathname) {
         case '/api/auth/me': return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
         case '/api/admin/campaigns':
-          return route.fulfill({ json: { campaigns: [{
-            id, name, status: 'ended', startsAt: '2026-12-02T03:30:00Z', endsAt: '2026-12-02T04:16:00Z',
-            audienceMode: 'all', priority: 7, audience: [], blocks: [],
-          }] } });
+          return route.fulfill({ json: { campaigns: [
+            { id, name, status: 'ended', startsAt: '2026-12-02T03:30:00Z', endsAt: '2026-12-02T04:16:00Z',
+              audienceMode: 'all', priority: 7, audience: [], blocks: [] },
+            { id: groupedId, name: 'Registered audience campaign', status: 'published', startsAt: '2026-12-02T03:30:00Z', endsAt: '2031-12-02T04:16:00Z',
+              audienceMode: 'groups', audienceVersion: 'sn-v1', priority: 3, audience: [], blocks: [],
+              audienceGroups: [{ id: groupId, name: 'Registered audience', cardScope: 'all', filters: [] }],
+              audienceSummary: { unique: 30, total: 30, overlap: 0, groups: [{ id: groupId, matching: 30, final: 30 }] } },
+          ] } });
+        case '/api/admin/campaigns/audience':
+          return route.fulfill({ json: { filters: [], batches: [] } });
         case '/api/admin/campaigns/counts':
           return route.fulfill({ json: { counts: { [id]: 5 } } });
         case '/api/admin/campaigns/preview':
           previewRequests.push([request.method(), request.postDataJSON()]);
-          return route.fulfill({ json: { sn, channel: 'dtc', products: [{ title: 'Saved card product' }] } });
+          return route.fulfill({ json: { channel: 'dtc', products: [{ title: 'Saved card product' }] } });
         default:
           return route.fulfill({ status: 401, json: { error: 'Sign in' } });
       }
     });
-    const review = page.locator('.mx-review-layout');
+    const review = page.getByRole('region', { name: 'Campaign review', exact: true });
+    const verifyReview = async () => {
+      await review.getByRole('heading', { name: 'Creative', exact: true }).waitFor();
+      for (const label of ['Consumer experience preview', 'Registered card SN', 'Preview by SN']) {
+        assert.equal(await page.getByText(label, { exact: true }).count(), 0, label);
+      }
+      assert.equal(await page.locator('main iframe, [data-mx-sn-form]').count(), 0);
+    };
     const field = review.getByText(name, { exact: true });
     const paintedAt = () => field.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
       const bounds = el.getBoundingClientRect();
@@ -711,7 +725,7 @@ test('formal Campaign Review keeps the in-page SN preview as its only preview ac
     await page.goto(origin + path + '/' + id + '?channel=dtc');
     await field.waitFor();
     const direct = await paintedAt();
-    assert.equal(await review.getByRole('button', { name: 'Open consumer preview', exact: true }).count(), 0);
+    await verifyReview();
 
     await page.goto(origin + path + '?channel=dtc');
     const entry = page.getByRole('main').getByRole('link', { name, exact: true });
@@ -719,12 +733,13 @@ test('formal Campaign Review keeps the in-page SN preview as its only preview ac
     await page.evaluate(() => document.addEventListener('click', () => performance.mark('campaign-review-click'), { capture: true, once: true }));
     await entry.click();
     const switched = await paintedAt() - await page.evaluate(() => performance.getEntriesByName('campaign-review-click')[0].startTime);
-    assert.equal(await review.getByRole('button', { name: 'Open consumer preview', exact: true }).count(), 0);
-    await review.getByRole('textbox', { name: 'Registered card SN' }).fill(sn);
-    await review.getByRole('button', { name: 'Preview by SN', exact: true }).click();
-    await review.getByText('Saved card product', { exact: true }).waitFor();
-    assert.deepEqual(previewRequests, [['POST', { sn }]]);
+    await verifyReview();
     assert.equal(new URL(page.url()).pathname, path + '/' + id);
+    await page.goto(origin + path + '/' + groupedId + '?step=review&channel=dtc');
+    await review.getByRole('heading', { name: 'Audience Summary', exact: true }).waitFor();
+    assert.ok(await review.getByText('Registered audience', { exact: true }).isVisible());
+    await verifyReview();
+    assert.deepEqual(previewRequests, []);
     assert.ok(direct < 1000 && switched < 1000, `Campaign name direct/list: ${direct}/${switched} ms`);
     console.log(`809px formal DTC Campaign Review: ${Math.round(direct)}/${Math.round(switched)} ms (direct/list)`);
   } finally {
@@ -983,6 +998,7 @@ test('Campaign Review shows the saved Banner destination under Creative', async 
     audienceMode: 'all', priority: 97, audience: [], blocks: banner ? [{ block_type: 'hero', payload: banner }] : [],
   });
   try {
+    await routeBrandShell(page);
     await page.route('**/api/**', route => {
       const { pathname, searchParams } = new URL(route.request().url());
       if (pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
@@ -1088,10 +1104,9 @@ test('Campaigns hides raw Banner priorities and numbers at most five placements 
     await status.selectOption('Ended');
     assert.equal(await position('Historical campaign').innerText(), '—');
     await status.selectOption('');
-    await activeLink.click();
-    const preview = page.locator('.mx-review-layout .panel').filter({
-      has: page.getByRole('heading', { name: 'Consumer experience preview', exact: true }),
-    });
+    await page.goto(origin + root + '/magnets/preview?mode=campaign&id=' + active + '&live=1&channel=dtc');
+    const preview = page.getByRole('main');
+    await preview.getByRole('heading', { name: 'Live preview', exact: true }).waitFor();
     await preview.getByRole('textbox', { name: 'Registered card SN' }).fill(sn);
     await preview.getByRole('button', { name: 'Preview by SN', exact: true }).click();
     await preview.getByRole('heading', { name: 'Banner placements', exact: true }).waitFor();

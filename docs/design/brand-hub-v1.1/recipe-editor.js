@@ -5,6 +5,7 @@ const H = window.Hub;
 const { h, icon, button, link } = H;
 const base = '/brand/resources/recipes';
 const byId = id => document.getElementById(id);
+const recipeUploadPending = context => context.upload.pending || context.data.ingredients.some(row => row.imageUpload?.pending);
 const createLink = () => link('Create Recipe', base + '/new', { variant: 'primary', icon: 'plus' });
 const option = (value, label, current) => '<option value="' + h(value) + '"' + (value === current ? ' selected' : '') + '>' + h(label) + '</option>';
 const error = (id, message = '') => '<p id="' + h(id) + '" class="recipe-error" role="alert"' + (message ? '' : ' hidden') + '>' + h(message) + '</p>';
@@ -130,8 +131,12 @@ function refreshIngredientImageFeedback(context) {
   if (context !== editor) return;
   for (const row of context.data.ingredients) {
     const status = byId('recipe-' + row.key + '-image-status');
-    if (status) status.textContent = context.assets.get(ingredientKey(row.name))?.message || '';
+    if (status) status.textContent = ingredientImageFeedback(context, row);
   }
+}
+
+function ingredientImageFeedback(context, row) {
+  return row.imageUrl || row.imageRemoved ? '' : context.assets.get(ingredientKey(row.name))?.message || '';
 }
 
 function findImages(context) {
@@ -141,7 +146,7 @@ function findImages(context) {
   context.assetTimer = window.setTimeout(() => {
     for (const row of context.data.ingredients) {
       const key = ingredientKey(row.name);
-      if (!key || row.product?.imageUrl || ingredientAsset(row.name) || row.imageUrl || context.assets.has(key)) continue;
+      if (!key || row.product?.imageUrl || ingredientAsset(row.name) || row.imageUrl || row.imageRemoved || context.assets.has(key)) continue;
       context.assets.set(key, { message: 'Finding an ingredient image…' });
       refreshIngredientImageFeedback(context);
       void request(context.channel, '', { action: 'ingredient-image', name: row.name.trim() }).then(result => {
@@ -157,14 +162,14 @@ function recipePayload(context) {
   const { title, imageUrl, thumbnailUrl, description, totalTime, servings, ingredients, instructions } = context.data;
   return { id: context.id || null, title, imageUrl, content: {
     thumbnailUrl, description, totalTime, servings, instructions: instructions.map(row => row.description),
-    ingredients: ingredients.map(({ name, quantity, unit, note, aliases, productId, hint, imageUrl, legacyAmount }) =>
+    ingredients: ingredients.map(({ name, quantity, unit, note, aliases, productId, hint, imageUrl, imageRemoved, legacyAmount }) =>
       ({ name, quantity, unit, note, aliases, productId, hint, legacyAmount,
-        imageUrl: imageUrl || context.assets.get(ingredientKey(name))?.url || null })),
+        imageUrl: imageRemoved ? null : imageUrl || context.assets.get(ingredientKey(name))?.url || null })),
   } };
 }
 
 function openRecipeDraft() {
-  if (!editor || editor.saving || editor.upload.pending) return;
+  if (!editor || editor.saving || recipeUploadPending(editor)) return;
   const { channel } = editor;
   const payload = recipePayload(editor);
   parkedEditor = { path: H.ctx.path, editor };
@@ -225,6 +230,34 @@ function rowHeader(title, key, index, count, inline = false) {
     actions + '</div>';
 }
 
+function ingredientImageControls(row) {
+  const { pending, problem, file } = row.imageUpload || {};
+  const id = 'recipe-' + row.key + '-image';
+  const photo = row.imageUrl ? recipePhoto(row.imageUrl, 'recipe-ingredient-photo', 'Ingredient image') : icon('upload', 23);
+  return '<div class="recipe-upload recipe-ingredient-upload' + (row.imageUrl ? ' has-image' : '') + '">' + photo +
+    '<div class="recipe-ingredient-upload-fields"><strong>Ingredient image</strong>' +
+    '<input hidden id="' + id + '" data-ingredient-image="' + row.key + '" type="file" aria-label="Ingredient image" aria-describedby="' + id + '-error" accept="image/jpeg,image/png,image/webp"' + (pending ? ' disabled' : '') + '>' +
+    '<div class="recipe-row-actions">' +
+    rowButton(row.imageUrl ? 'Replace ingredient image' : 'Upload ingredient image', 'recipe-choose-ingredient-image', row,
+      { size: 'sm', attrs: { disabled: Boolean(pending) } }) +
+    (row.imageUrl ? rowButton('Remove image', 'recipe-remove-ingredient-image', row,
+      { size: 'sm', variant: 'ghost', attrs: { 'aria-label': 'Remove ingredient image', disabled: Boolean(pending) } }) : '') +
+    (problem && file ? rowButton('Retry upload', 'recipe-retry-ingredient-image', row,
+      { size: 'sm', attrs: { 'aria-label': 'Retry ingredient image upload' } }) : '') + '</div>' +
+    '<div class="recipe-upload-status" role="status" tabindex="-1">' + (pending ? 'Uploading image…' : '') + '</div>' +
+    error(id + '-error', problem) + '</div></div>';
+}
+
+function drawIngredientImage(context, row) {
+  const root = byId('recipe-' + row.key + '-image-controls');
+  if (!root || context !== editor) return;
+  const hadFocus = root.contains(document.activeElement);
+  root.innerHTML = ingredientImageControls(row);
+  if (hadFocus) root.querySelector(row.imageUpload?.pending ? '[role="status"]' : '[data-do="recipe-choose-ingredient-image"]')?.focus({ preventScroll: true });
+  refreshIngredientImageFeedback(context);
+  updateActions();
+}
+
 function ingredientFields(row, index, count) {
   const id = 'recipe-' + row.key;
   const generic = (key, label, attrs, required = false) => field(id + '-' + key, label,
@@ -234,7 +267,7 @@ function ingredientFields(row, index, count) {
     rowHeader('Ingredient ' + (index + 1), row.key, index, count) +
     generic('name', 'Ingredient Name', 'maxlength="160" placeholder="Enter ingredient name" aria-required="true"', true) +
     '<small class="recipe-ingredient-image-status" id="' + id + '-image-status" role="status">' +
-    h(editor.assets.get(ingredientKey(row.name))?.message || '') + '</small>' +
+    h(ingredientImageFeedback(editor, row)) + '</small>' +
     '<div class="recipe-field-pair">' + generic('quantity', 'Quantity', 'type="number" min="0" step="any" aria-required="true"', true) +
     field(id + '-unit', 'Unit', '<select id="' + id + '-unit" data-recipe-field="unit" ' + labelAttrs(id + '-unit', 'Unit', 'aria-required="true"') + '>' +
       (row.unit ? '' : H.emptySelectOption()) + Object.keys(recipeUnits).map(unit => option(unit, unit, other ? 'Other' : row.unit)).join('') +
@@ -242,6 +275,7 @@ function ingredientFields(row, index, count) {
     (other ? generic('unit', 'Custom Unit', 'maxlength="50" placeholder="Enter custom unit" aria-required="true"', true)
       .replaceAll(id + '-unit', id + '-custom-unit') : '') +
     generic('note', 'Preparation Note', 'maxlength="160" placeholder="e.g. Chopped"') +
+    '<div id="' + id + '-image-controls">' + ingredientImageControls(row) + '</div>' +
     '<div class="recipe-linked">' +
     (row.productId ? '<span>' + recipePhoto(row.product?.imageUrl, 'recipe-thumb') + h(row.product?.title || 'Linked product') + '</span>' : '') +
     H.actionMenu('linked product for ingredient ' + (index + 1),
@@ -265,7 +299,10 @@ function drawRows(kind, focusId) {
   const rows = editor.data[kind];
   const render = kind === 'ingredients' ? ingredientFields : instructionFields;
   root.innerHTML = rows.map((row, index) => render(row, index, rows.length)).join('');
-  if (kind === 'ingredients') byId('recipe-add-ingredient').disabled = rows.length >= 30;
+  if (kind === 'ingredients') {
+    byId('recipe-add-ingredient').disabled = rows.length >= 30;
+    updateActions();
+  }
   if (focusId) byId(focusId)?.focus({ preventScroll: true });
 }
 
@@ -361,10 +398,12 @@ function setError(id, message) {
 
 function updateActions() {
   if (!editor) return;
-  const disabled = editor.saving || editor.upload.pending;
+  const disabled = Boolean(editor.saving || recipeUploadPending(editor));
   byId('recipe-save').disabled = disabled;
   byId('recipe-preview').disabled = disabled;
   if (byId('recipe-publish')) byId('recipe-publish').disabled = disabled;
+  const saveOnLeave = document.querySelector('#overlay[open] [data-do="recipe-save-leave"]');
+  if (saveOnLeave) saveOnLeave.disabled = disabled;
 }
 
 function edited() {
@@ -386,10 +425,8 @@ document.addEventListener('input', event => {
   const key = el.closest('.recipe-row')?.dataset.key;
   const model = key ? lookupRow(key).row : editor.data;
   model[fieldName] = fieldName === 'aliases' ? el.value.split(',').map(item => item.trim()).filter(Boolean) : el.value;
-  if (fieldName === 'name') {
-    model.imageUrl = null;
-    findImages(editor);
-  } else if (fieldName === 'quantity' || fieldName === 'unit') model.legacyAmount = '';
+  if (fieldName === 'name') findImages(editor);
+  else if (fieldName === 'quantity' || fieldName === 'unit') model.legacyAmount = '';
   setError(el.id, '');
   edited();
 });
@@ -399,6 +436,11 @@ document.addEventListener('change', event => {
   if (!editor) return;
   if (el.id === 'recipe-image' && el.files?.[0]) {
     void uploadImage(editor, el.files[0]);
+    return;
+  }
+  if (el.dataset?.ingredientImage && el.files?.[0]) {
+    const row = lookupRow(el.dataset.ingredientImage)?.row;
+    if (row) void uploadIngredientImage(editor, row, el.files[0]);
     return;
   }
   if (el.tagName !== 'SELECT' || el.dataset.recipeField !== 'unit') return;
@@ -415,11 +457,22 @@ document.addEventListener('error', event => {
   if (img instanceof HTMLImageElement && img.closest('.recipe-photo')) img.hidden = true;
 }, true);
 
+function readImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Could not read this file. Try again.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+const validUploadImage = file => ['image/jpeg', 'image/png', 'image/webp'].includes(file.type) && file.size <= 10 * 1024 * 1024;
+
 async function uploadImage(context, file) {
   if (context.upload.pending) return;
   const upload = context.upload = { file };
   setError('recipe-image', '');
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
+  if (!validUploadImage(file)) {
     upload.problem = 'Choose a JPG, PNG or WebP image up to 10 MB.';
     upload.file = null;
     drawImageControls(context);
@@ -429,13 +482,7 @@ async function uploadImage(context, file) {
   context.dirty = true;
   drawImageControls(context);
   try {
-    const dataUrl = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(new Error('Could not read this file. Try again.'));
-      reader.readAsDataURL(file);
-    });
-    const media = await request(context.channel, '&asset=cover', { image: dataUrl });
+    const media = await request(context.channel, '&asset=cover', { image: await readImageFile(file) });
     if (!media.imageUrl || !media.thumbnailUrl) throw new Error('Image upload did not finish. Try again.');
     Object.assign(context.data, media);
     upload.success = true;
@@ -447,6 +494,45 @@ async function uploadImage(context, file) {
     drawImageControls(context);
   }
 }
+
+async function uploadIngredientImage(context, row, file) {
+  if (!file || row.imageUpload?.pending || context.saving) return;
+  if (!validUploadImage(file)) {
+    row.imageUpload = { problem: 'Choose a JPG, PNG or WebP image up to 10 MB.' };
+    drawIngredientImage(context, row);
+    return;
+  }
+  const upload = row.imageUpload = { pending: true, file };
+  context.dirty = true;
+  drawIngredientImage(context, row);
+  try {
+    const media = await request(context.channel, '&asset=ingredient', { image: await readImageFile(file) });
+    if (!media.imageUrl) throw new Error('Image upload did not finish. Try again.');
+    row.imageUrl = media.imageUrl;
+    row.imageRemoved = false;
+    upload.file = null;
+  } catch (problem) {
+    upload.problem = problem.message;
+  } finally {
+    upload.pending = false;
+    drawIngredientImage(context, row);
+  }
+}
+
+H.action('recipe-choose-ingredient-image', el => byId('recipe-' + el.dataset.key + '-image')?.click());
+H.action('recipe-retry-ingredient-image', el => {
+  const row = lookupRow(el.dataset.key)?.row;
+  if (row) void uploadIngredientImage(editor, row, row.imageUpload?.file);
+});
+H.action('recipe-remove-ingredient-image', el => {
+  const row = lookupRow(el.dataset.key)?.row;
+  if (!row || row.imageUpload?.pending) return;
+  row.imageUrl = null;
+  row.imageRemoved = true;
+  row.imageUpload = null;
+  edited();
+  drawIngredientImage(editor, row);
+});
 
 H.action('recipe-retry-upload', () => void uploadImage(editor, editor.upload.file));
 H.action('recipe-dismiss-upload', () => { editor.upload = {}; setError('recipe-image', ''); drawImageControls(editor); });
@@ -640,7 +726,7 @@ async function persistRecipe(context, enabled) {
 
 async function save(publish, afterSave) {
   const context = editor;
-  if (!context || context.saving || context.upload.pending) return;
+  if (!context || context.saving || recipeUploadPending(context)) return;
   const enabled = publish || context.published;
   showSaveError('');
   if (enabled && !validate(context.data)) return;
@@ -722,7 +808,7 @@ H.beforeNavigate(proceed => {
   leave = proceed;
   H.dialog('Unsaved Changes', '<p>Save your recipe edits before leaving?</p>',
     button('Stay', 'shell-close') + button('Discard', 'recipe-discard') +
-    button('Save', 'recipe-save-leave', { variant: 'primary', attrs: { disabled: editor.upload.pending } }));
+    button('Save', 'recipe-save-leave', { variant: 'primary', attrs: { disabled: Boolean(recipeUploadPending(editor)) } }));
   return true;
 });
 H.action('recipe-discard', () => {

@@ -12,18 +12,27 @@ async function storeWebp(image: Buffer, folder: string) {
   return url;
 }
 
-export async function uploadRecipeCover(value: unknown, customerId: number) {
+async function readRecipeImage(value: unknown) {
   const encoded = typeof value === "string" && imageFormat.exec(value)?.[1];
   if (!encoded || encoded.length > Math.ceil(maxRecipeImageBytes / 3) * 4)
     throw new Error("Choose a JPG, PNG or WebP image up to 10 MB.");
   const bytes = Buffer.from(encoded, "base64");
   if (bytes.length > maxRecipeImageBytes) throw new Error("Choose an image up to 10 MB.");
-  let cover: Buffer, thumbnail: Buffer;
   try {
     const original = sharp(bytes, { limitInputPixels: 50_000_000 });
     const { format } = await original.metadata();
     if (!format || !["png", "jpeg", "webp"].includes(format)) throw new Error("Unsupported image");
-    const resized = original.rotate().resize(1200, 900, { fit: "cover", position: "attention" });
+    return original.rotate();
+  } catch {
+    throw new Error("Could not read that image. Choose another JPG, PNG or WebP.");
+  }
+}
+
+export async function uploadRecipeCover(value: unknown, customerId: number) {
+  const original = await readRecipeImage(value);
+  let cover: Buffer, thumbnail: Buffer;
+  try {
+    const resized = original.resize(1200, 900, { fit: "cover", position: "attention" });
     cover = await resized.webp({ quality: 84 }).toBuffer();
     thumbnail = await sharp(cover).resize(240, 180).webp({ quality: 78 }).toBuffer();
   } catch {
@@ -35,6 +44,21 @@ export async function uploadRecipeCover(value: unknown, customerId: number) {
     return { imageUrl, thumbnailUrl };
   } catch {
     throw new Error("Could not upload the recipe image. Try again.");
+  }
+}
+
+export async function uploadRecipeIngredientImage(value: unknown, customerId: number) {
+  const original = await readRecipeImage(value);
+  let image: Buffer;
+  try {
+    image = await original.resize(480, 480, { fit: "cover", position: "attention" }).webp({ quality: 82 }).toBuffer();
+  } catch {
+    throw new Error("Could not read that image. Choose another JPG, PNG or WebP.");
+  }
+  try {
+    return { imageUrl: await storeWebp(image, "recipes/" + customerId + "/ingredients") };
+  } catch {
+    throw new Error("Could not upload the ingredient image. Try again.");
   }
 }
 

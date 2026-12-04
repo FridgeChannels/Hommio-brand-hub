@@ -25,6 +25,9 @@
 .recipe-upload small{display:block;margin-top:var(--space-2)}
 .recipe-upload-photo{width:76px;aspect-ratio:4/3;background:var(--surface)}
 .recipe-upload-status:empty,.recipe-upload [role=status]:empty{display:none}
+.recipe-ingredient-upload{padding:var(--space-3);background:var(--surface)}
+.recipe-ingredient-upload-fields{display:grid;gap:var(--space-1);min-width:0}
+.recipe-ingredient-photo{width:64px;aspect-ratio:1}
 .recipe-description-actions{justify-content:space-between}
 .recipe-description-actions>span{color:var(--muted);font-size:var(--text-caption)}
 .recipe-suggestion{padding:var(--space-3);border-radius:var(--radius-sm);background:var(--selected-background)}

@@ -63,14 +63,14 @@ it("renders current unpublished edits, without saving, publishing or showing pla
     channel: "dtc", title: "Unsaved bowl", imageUrl: "https://example.test/yogurt.webp",
     content: { description: "An unsaved description.", totalTime: "", servings: "2", ingredients: [
       { name: "", quantity: "", aliases: [], productId: "" },
-      { name: "Yogurt", quantity: "0.5", unit: "Cup", aliases: [], productId: "" },
+      { name: "Yogurt", quantity: "0.5", unit: "Cup", aliases: [], productId: "", imageUrl: "https://example.test/ingredient.webp" },
     ], instructions: ["Stir thoroughly."] },
   });
   expect(preview.status).toBe(200);
   const shopping = await read(preview.payload.sn, "/shopping");
   expect(shopping).toMatchObject({ status: 200, payload: { recipes: [{
     id: preview.payload.recipeId, title: "Unsaved bowl", body: "An unsaved description.\n\n1. Stir thoroughly.",
-    ingredients: [{ name: "Yogurt", amount: "½ Cup" }],
+    ingredients: [{ name: "Yogurt", amount: "½ Cup", imageUrl: "https://example.test/ingredient.webp" }],
   }] } });
   expect(shopping.payload.recipes[0].ingredients).toHaveLength(1);
   expect(mocks.db).not.toHaveBeenCalled();

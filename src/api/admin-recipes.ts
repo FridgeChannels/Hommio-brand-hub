@@ -3,7 +3,7 @@ import { openRecipes, saveBrandRecipe } from "../brand-console/admin-recipes.js"
 import { getSupabase } from "../clients/supabase.client.js";
 import { isUuid, listActiveCatalogProducts, listCampaignProducts } from "../repositories/hommio-brand.repo.js";
 import { recipeLibrary, recipePublication } from "../repositories/hommio-recipes.repo.js";
-import { findIngredientImage, maxRecipeImageBytes, suggestRecipeDescription, uploadRecipeCover } from "../services/recipe-media.service.js";
+import { findIngredientImage, maxRecipeImageBytes, suggestRecipeDescription, uploadRecipeCover, uploadRecipeIngredientImage } from "../services/recipe-media.service.js";
 import { cardMediaUrl } from "./card-outbound.js";
 import { createRecipePreview, editedRecipePreview } from "./recipe-preview.js";
 import type { Channel } from "../hommio/brand-console.js";
@@ -91,12 +91,13 @@ export async function handleAdminRecipesApi(
         return true;
       }
       await assertRequestCanWriteConfig(req, res);
-      const cover = url.searchParams.get("asset") === "cover";
-      const body = await readJsonBody<Record<string, unknown>>(req, cover ? Math.ceil(maxRecipeImageBytes / 3) * 4 + 4096 : 128 * 1024);
+      const asset = url.searchParams.get("asset");
+      const upload = asset === "cover" ? uploadRecipeCover : asset === "ingredient" ? uploadRecipeIngredientImage : null;
+      const body = await readJsonBody<Record<string, unknown>>(req, upload ? Math.ceil(maxRecipeImageBytes / 3) * 4 + 4096 : 128 * 1024);
       if (!body || typeof body !== "object" || Array.isArray(body) || body.channel !== channel)
         throw new Error("The recipe must be saved on the channel selected in the editor");
-      if (cover) {
-        json(res, 200, await uploadRecipeCover(body.image, customerId));
+      if (upload) {
+        json(res, 200, await upload(body.image, customerId));
         return true;
       }
       if (body.action === "ingredient-image" || body.action === "description") {

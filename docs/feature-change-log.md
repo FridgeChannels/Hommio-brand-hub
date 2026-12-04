@@ -2659,6 +2659,13 @@
 - 实现。食谱编辑器把食材名交给共用商品选择器，`recipe-presentation.js` 对名称和拼写结果排序，共用选择器保留手动搜索与单选。食谱目录读取、预览与保存校验复用当前品牌和渠道的有效目录，继续检查跨品牌商品。`hommio-schema.md` 已更新字段和搭配口径。
 - 验收。4180 MOSH QA DTC 实选 Peanut Butter Cup 并核对 Toast 无匹配时能浏览目录。食谱直达、列表进入及候选显示的实测耗时见开发清单。`node --test docs/design/brand-hub-v1.1/recipe-editor.check.cjs` 三项通过，定向 Vitest 27 项通过，类型、脚本语法和差异检查通过。Tuft & Paw DTC 已读实际目录，该品牌的登录界面待验。
 
+## 2026-12-04 · F03 食材图片上传
+
+- 需求与实查。每个食材提供独立上传。核对 F03 V1.0、现有封面上传及食材选图。Supabase 实库的 `hommio_recipe_ingredient` 没有 `image_url` 列。「西红柿炒鸡蛋」的 `hommio_recipe.body` 已有两个 `ingredients[].imageUrl` 键，值均为空。开发清单登记沿用该路径及图片显示优先级。
+- 红测。Vitest 中食材上传请求被识别为保存食谱并报缺少发布状态。4180 Chromium 等待食材行 Replace ingredient image 超时。
+- 实现。`recipe-editor.js` 将上传、重试和结果绑到食材行，保存时仍提交对应 `imageUrl`。`admin-recipes.ts` 与 `recipe-media.service.ts` 使用既有媒体存储，`hommio-recipes.repo.ts` 让食材图片优先于商品图及内置图。库表文档已记录写入路径。
+- 验收。4180 MOSH QA DTC 的真实食谱三行各显示上传入口，冷直达／列表进入约 487／381 ms。`node --test docs/design/brand-hub-v1.1/recipe-editor.check.cjs` 4 项通过，定向 Vitest 13 项通过。覆盖两张图并发、失败保留原图、重排、保存后重开、移除和预览。类型、脚本语法和差异检查通过。实库只读，上传与保存通过受控媒体和 RPC fixtures 验证。
+
 ## 2026-12-04 · 合并 Preview 和 Quikr
 
 - 用户确认两项以远端代码为主。沿用 Settings → Preview 的画像模拟、Campaign Review 的登记卡 SN 核对和 Quikr 的可配置链接。取代「Engagement 统一消费者预览」「Preview Audience 多选与移除手动 SN」和「Quikr 目的地址取消编辑模式」对冲突入口的决定。已写入开发清单和本版范围。
@@ -2668,3 +2675,17 @@
 - 复验。Quikr 5 项浏览器检查通过，受控物流链接直达／侧栏约 163／47 ms。Campaign Review、前五张 Banner、批次和订单的 5 项复验通过。809 px 受控 Campaign 名称直达／列表进入约 281／74 ms，订单批次数直达／列表进入约 281／32 ms。
 - `20261204121127_hommio_community_discovery_worker_rpc.sql` 已登记并应用共享库。独立隔离 PostgreSQL 回归和 Community 定向 12 项测试通过，覆盖精确领取、失效租约、未勾选平台、伪造来源、去重与直接表权限。线上无效令牌和直接读任务表都返回 401。受限令牌保存在本机钥匙串，数据库中只存摘要。
 - 原有 Codex 定时任务已改为 Supabase Data API，保留原模型、15 分钟节奏和暂停状态。用同一受限连接手动执行 QA 824 的既有任务 `6c7840ff-228e-42c0-b997-1d138a2ee475` 一轮，未改平台配置。Instagram、X、Facebook 搜索未返回合格原帖，TikTok 原帖核验受访问限制，按规则回写 Failed。共享库任务仅领取一次，规则修订保持 5，新增 0 条。线上 DTC 实卡和 Library 保持 3 条，Amazon QA 卡为空，两张实卡均无 Reddit。本轮没有打开定时任务验证自动唤醒。
+
+## 2026-12-04 · F14 Campaign Review 移除 SN 预览区
+
+- 需求与规格。按 Review 中 Consumer experience preview 批注移除整块正式页面内嵌预览。取代「合并 Preview 和 Quikr」保留 Review SN 表单的决定。活动摘要、审批前校验和现有预览入口沿用。
+- 红测。4180 受控正式 Review 检测到一个 Consumer experience preview 标题，预期数量为零。
+- 实现。`magnets.js` 移除正式 Review 两个分支的内嵌预览。SN 表单及处理集中于现有独立预览路由，编辑器的 Open preview 继续打开 Settings → Preview。
+- 验收。4180 MOSH QA DTC 实际打开已保存活动核对 Review 和 Settings → Preview。5 项定向 Chromium、13 项定向 Vitest、类型、脚本语法和差异检查通过。受控流程从 Creative 进入 Review，打开预览并返回，随后确认发布。独立预览仍能按旧链接查看卡片前五条 Banner。
+
+## 2026-12-04 · Community Discovery 主按钮改为 Start
+
+- 需求与规格。按 Discovery 主按钮批注，把正式 DTC 第一步的 Next 改为 Start，包含无障碍名称和重试提示。已登记替代原 Next 文案，沿用采集流程。
+- 红测。`community-steps.check.cjs` 在 4180 找到旧按钮名称 Next to Content Library，预期为零。
+- 实现。`community.js` 使用可见的 Start 作为按钮名称，并同步更新失败重试文案。
+- 验收。4180 MOSH QA DTC 实查按钮可见文字及无障碍名称为 Start，排队时禁用。两份 Chromium 回归中 6 项通过，包括启动和重试。Amazon 预览的帖子定位和 DTC 独立预览的 Audience 定位超时，分别用修改前的资产与测试复现。类型、脚本语法和差异检查通过。

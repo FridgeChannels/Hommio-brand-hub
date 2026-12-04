@@ -2323,6 +2323,14 @@ DTC 品牌运营在 Quikr 的 Find offers 看到 My coupons 与 Available offers
 
 4180 MOSH QA DTC 真实食谱「Peanut butter banana toast」的名称直达／列表进入约 685／498 ms，打开商品弹窗到「Peanut Butter Cup」可选约 689 ms。实选该商品后当前行展示关联，未保存验收编辑；输入带拼写偏差的名称仍找到候选。Toast 无匹配时可浏览七件商品。Tuft & Paw DTC 实库 15 件可选商品，名称无鸡蛋，当前登录会话为 MOSH QA。受控浏览器覆盖中文候选、手动清空、取消、草稿保存及 809／1280／1920 px 和 1150 px／150% 缩放。
 
+### F03 · 食谱每个食材上传图片（可开发，2026-12-04）
+
+运营在每个 Ingredient 的图片区域单独上传、替换或移除选图，可看缩略图及失败后的重试。接受 JPG、PNG、WebP，每张最多 10 MB。食谱保存时把上传后的地址写进对应 `hommio_recipe.body` 的 `ingredients[].imageUrl`，重新打开按食材恢复，调整食材行顺序或名称不会丢失已保存的照片。已选图片在食谱预览和消费者读取时优先于商品图及系统图。未上传时继续使用既有自动匹配和回退。
+
+可执行性通过。复用食谱媒体存储、鉴权、渠道校验及原保存 RPC，无需迁移。独立行可并发上传，照片处理期间禁用保存、发布和预览。失败保留旧图及食材输入，移除后可保存空值。4180 以真实食谱名称、各行缩略图或上传入口验收冷直达和列表进入，受控环境验证不同食材、失败重试、重排、保存重开、预览和 809／1280／1920 px 与 1150 px／150% 缩放。
+
+4180 MOSH QA DTC 的「Peanut butter banana toast」三条食材各有独立上传入口。名称及上传控件冷直达／列表点击约 487／381 ms。受控 Chromium 实际选择文件，完成失败重试、并发上传、改名重排、保存重开与移除，覆盖验收桌面尺寸。后端使用实际图片处理，验证 RPC 的 JSON 内容、后台读回和消费者预览地址。Supabase 实库只读核对字段，未写入真实食谱或真实媒体库。
+
 ### 2026-12-04 · Preview 与 Quikr 合并口径（可开发）
 
 双方并行改动以远端 F05 和 F10 为准。品牌运营从 Settings → Preview 按画像模拟只读 For You，Campaign Review 继续提供登记卡 SN 核对。取代 Engagement 下独立 Audience 多选的入口和交付方式。食谱、社区及其他资源从各自入口查看对应的只读预览。Quikr 配置表只展示可配置的服务与品牌直达链接，消费者的固定商品与优惠入口继续由目录和券包规则提供。取代 Quikr 固定优惠入口可直接编辑地址的决定。
@@ -2330,3 +2338,17 @@ DTC 品牌运营在 Quikr 的 Find offers 看到 My coupons 与 Available offers
 4180 受控 Chromium 以消费者框内 Banner 标题绘制为准，Preview 直达／侧栏切入约 150／65 ms，核对箱子切换、DTC／Amazon 隔离、未保存品牌名称和 809／1280／1920 px 布局。Quikr 受控浏览器实操服务失败后重试、直达链接新建与再次编辑，并确认固定入口及商品请求均为零。正式品牌非空画像数据留待复验。
 
 Quikr 以真实形态的受控物流链接绘制为准，1280 px 直达／侧栏约 163／47 ms。圆角、键盘焦点及滚动范围与 Products 一致。
+
+### F14 · Campaign Review 移除 SN 预览区（可开发，2026-12-04）
+
+按 Campaign Review 批注，品牌运营在正式活动的新建、编辑和只读 Review 中查看 Basic information、Audience Summary 及 Creative，不显示 Consumer experience preview、登记卡 SN 输入和 Preview by SN。此条取代「Preview 与 Quikr 合并口径」中在 Campaign Review 保留 SN 核对的决定。预览使用现有 Open preview 或 Settings → Preview。原独立实卡链接仍可打开，沿用权限和结果。
+
+可执行性通过。仅移除 Review 内嵌渲染及其事件分支，复用审核、草稿、发布和独立预览。4180 以已保存活动名称及受众摘要可见为准，验收直达、列表进入、向导步骤切换和桌面宽度。
+
+4180 MOSH QA DTC 实测已保存的 Chocolate Sea Salt 活动名称直达／列表切入约 389／68 ms，核对三个摘要区和 Settings → Preview。受控 Chromium 验证登记卡分组及历史活动 Review、确认图片后的编辑器跳转、返回 Review、发布确认和旧独立预览的前五条 Banner，覆盖 809／1259／1920 px。
+
+### Community · Discovery 主按钮改为 Start（可开发，2026-12-04）
+
+正式 DTC 第一步主按钮的可见文字与无障碍名称改为 Start，失败提示同步引用 Start。取代「Discovery 的 Next 启动并推进」中的第 1 步文案，沿用现有启动、禁用、重试与进入 Content Library 的逻辑。4180 以已保存的搜索关键词作为首屏业务值，验证直达和侧栏切入，并用受控流程核对 Start 的操作。
+
+4180 MOSH QA DTC 已保存关键词 Mosh 的直达／侧栏切入约 483／516 ms。实际任务仍排队，Start 显示为禁用。受控浏览器验证了开始采集、失败重试和完成后进入内容库。

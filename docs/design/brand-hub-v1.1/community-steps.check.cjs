@@ -58,8 +58,9 @@ async function openCommunity(browser, width, visit, zoom = 1) {
   const step = number => progress.locator('[aria-current="step"]').getByText(steps[number-1], {exact:true});
   const nextLink = label => main.getByRole('link', {name:'Next to '+label,exact:true});
   const nextButton = label => main.getByRole('button', {name:'Next to '+label,exact:true});
+  const startDiscovery = main.getByRole('button', {name:'Start',exact:true});
   const back = label => main.getByRole('link', {name:'Back to '+label,exact:true});
-  try { await visit({page, main, go, step, progress, nextLink, nextButton, back, state}); }
+  try { await visit({page, main, go, step, progress, nextLink, nextButton, startDiscovery, back, state}); }
   finally { await context.close(); }
 }
 
@@ -83,7 +84,7 @@ test('DTC Discovery keeps platform selection in one compact multi-select', async
   const browser = await chromium.launch();
   try {
     for (const [width, zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]) {
-      await openCommunity(browser, width, async ({page,main,go,nextButton,state}) => {
+      await openCommunity(browser, width, async ({page,main,go,startDiscovery,state}) => {
         await go('/discovery');
         const picker = main.getByRole('button',{name:'Select platforms',exact:true});
         const menu = main.getByRole('group',{name:'Platforms',exact:true});
@@ -115,7 +116,7 @@ test('DTC Discovery keeps platform selection in one compact multi-select', async
         await picker.click();
         await main.getByRole('heading',{name:'Community Discovery',exact:true}).click();
         assert.ok(await menu.isHidden());
-        await nextButton('Content Library').click();
+        await startDiscovery.click();
         await main.getByText('Discovery is queued.',{exact:true}).waitFor();
         assert.deepEqual(state.writes[0].criteria.platforms,['Instagram','TikTok','YouTube']);
         await page.reload({waitUntil:'domcontentloaded'});
@@ -129,7 +130,7 @@ test('DTC Discovery keeps platform selection in one compact multi-select', async
 test('DTC Community advances only in sequence as Discovery runs and publishes content', async () => {
   const browser = await chromium.launch();
   try {
-    await openCommunity(browser, 809, async ({page,main,go,step,progress,nextLink,nextButton,back,state}) => {
+    await openCommunity(browser, 809, async ({page,main,go,step,progress,nextLink,startDiscovery,back,state}) => {
       await go('/discovery');
       const keyword = main.getByRole('button', {name:'Remove Mosh',exact:true});
       await keyword.waitFor();
@@ -138,8 +139,9 @@ test('DTC Community advances only in sequence as Discovery runs and publishes co
       assert.deepEqual(await progress.getByRole('listitem').allTextContents(),steps.map((name,index)=>(index+1)+name));
       assert.equal(await progress.getByRole('link').count(),0);
       await step(1).waitFor();
-      assert.equal(await main.getByRole('button',{name:'Start Discovery',exact:true}).count(),0);
-      const nextDiscovery = nextButton('Content Library');
+      assert.equal(await main.getByRole('button',{name:'Next to Content Library',exact:true}).count(),0);
+      const nextDiscovery = startDiscovery;
+      assert.equal(await nextDiscovery.innerText(),'Start');
       assert.ok(await nextDiscovery.isEnabled());
       await go('/preview');
       await page.waitForURL(url => url.pathname === base+'/discovery');
@@ -238,11 +240,11 @@ test('DTC Community advances only in sequence as Discovery runs and publishes co
 test('DTC Community handles empty and failed runs and keeps Amazon navigation', async () => {
   const browser = await chromium.launch();
   try {
-    await openCommunity(browser, 1280, async ({page,main,go,step,nextLink,nextButton,state}) => {
+    await openCommunity(browser, 1280, async ({page,main,go,step,nextLink,nextButton,startDiscovery,state}) => {
       state.discovery.run = {status:'completed',inserted_count:0};
       await go('/discovery');
       await main.getByText('Discovery finished with no new posts.',{exact:true}).waitFor();
-      const nextDiscovery = nextButton('Content Library');
+      const nextDiscovery = startDiscovery;
       await nextDiscovery.click();
       await step(2).waitFor();
       await main.getByRole('heading',{name:'No content yet.',exact:true}).waitFor();
@@ -253,7 +255,7 @@ test('DTC Community handles empty and failed runs and keeps Amazon navigation', 
       state.discovery.run = {status:'failed'};
       await go('/library');
       await page.waitForURL(url=>url.pathname === base+'/discovery');
-      const failure = main.getByText('Discovery could not finish. Select Next to try again.',{exact:true});
+      const failure = main.getByText('Discovery could not finish. Select Start to try again.',{exact:true});
       await failure.waitFor();
       await nextDiscovery.click();
       await main.getByText('Discovery is queued.',{exact:true}).waitFor();
@@ -292,7 +294,7 @@ test('DTC Community opens the shared Preview with visible posts across desktop w
   const browser = await chromium.launch();
   try {
     for (const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]) {
-      await openCommunity(browser, width, async ({page,main,go,step,progress,nextLink,nextButton,back,state}) => {
+      await openCommunity(browser, width, async ({page,main,go,step,progress,nextLink,startDiscovery,back,state}) => {
         state.posts = [post];
         state.discovery.run = {status:'completed',inserted_count:1};
         const longKeyword = 'https://shop.example.test/products/'+'oat-bar-'.repeat(12);
@@ -306,7 +308,7 @@ test('DTC Community opens the shared Preview with visible posts across desktop w
         await go('/discovery');
         const discoveryDirect = await paint(keyword);
         for (const label of steps) assert.ok(await progress.getByText(label,{exact:true}).isVisible());
-        const libraryClick = await paint(library,nextButton('Content Library'));
+        const libraryClick = await paint(library,startDiscovery);
         await back('Discovery').click();
         await main.getByLabel('Keywords',{exact:true}).fill('unsaved keyword');
         await page.goBack();

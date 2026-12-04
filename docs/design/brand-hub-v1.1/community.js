@@ -239,14 +239,14 @@
       queued: 'Discovery is queued.',
       running: 'Discovery is in progress.',
       completed: run?.inserted_count ? run.inserted_count + ' new posts added to Content Library.' : 'Discovery finished with no new posts.',
-      failed: 'Discovery could not finish. Select Next to try again.'
+      failed: 'Discovery could not finish. Select Start to try again.'
     };
     const message = hosted && (liveError || (!liveDiscovery ? 'Discovery requires a database update.' : messages[run?.status]));
     const save = hosted ? button(liveWrite ? 'Saving…' : 'Save settings', 'community-save-discovery', {disabled}) : '';
     const current = hosted ? criteriaWithPending() : criteria;
     const next = hosted
-      ? button('Next', 'community-next-library', {
-        'aria-label': 'Next to Content Library', disabled: !canContinueDiscovery(current) && !canStartDiscovery(current)
+      ? button('Start', 'community-next-library', {
+        disabled: !canContinueDiscovery(current) && !canStartDiscovery(current)
       }, 'primary')
       : button(job?.running ? 'Discovering…' : 'Start Discovery', 'community-discover', {
         disabled: !ready(criteria) || job?.running

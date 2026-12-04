@@ -221,7 +221,9 @@ test('Creative accepts crop or generated candidate and only publishes the confir
     assert.equal(await overview.getByText('All cards in this channel',{exact:true}).count(),1);
     assert.equal(await overview.getByRole('heading',{name:'Creative',exact:true}).count(),1);
     await overview.locator('img[src="'+stored+'"]').waitFor();
-    await page.getByRole('heading',{name:'Consumer experience preview',exact:true}).waitFor();
+    assert.equal(await page.getByRole('heading',{name:'Consumer experience preview',exact:true}).count(),0);
+    assert.equal(await page.getByRole('textbox',{name:'Registered card SN',exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Preview by SN',exact:true}).count(),0);
     await overview.getByRole('link',{name:'Vanilla Bar',exact:true}).waitFor();
     const basicBox=overview.getByRole('heading',{name:'Basic information',exact:true});
     const creativeBox=overview.getByRole('heading',{name:'Creative',exact:true});
@@ -235,6 +237,12 @@ test('Creative accepts crop or generated candidate and only publishes the confir
     const actions=page.locator('.page-head .heading-actions');
     assert.deepEqual(await actions.getByRole('button').allTextContents(),['Open preview','Save draft','Publish']);
     assert.equal(await page.locator('.mx-wizard-foot').getByRole('button',{name:'Publish',exact:true}).count(),0);
+    await actions.getByRole('button',{name:'Open preview',exact:true}).click();
+    await page.waitForURL('**/brand/settings/preview');
+    await page.getByRole('heading',{name:'Cardholder profile',exact:true}).waitFor();
+    assert.equal(await page.getByRole('combobox',{name:'Campaign draft',exact:true}).inputValue(),'editor');
+    await page.goBack();
+    await overview.locator('img[src="'+stored+'"]').waitFor();
     await actions.getByRole('button',{name:'Publish',exact:true}).click();
     await Promise.all([
       page.waitForResponse(response=>response.request().method()==='POST'&&response.url().includes('/api/admin/campaigns?')),

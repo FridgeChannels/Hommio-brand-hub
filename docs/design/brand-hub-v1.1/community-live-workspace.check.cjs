@@ -152,7 +152,7 @@ test('Hosted Amazon Community uses the revised storefront, review library and pr
       await main.getByRole('link', { name: 'Back to Discovery', exact: true }).click();
       await main.getByRole('button', { name: 'Select platforms', exact: true }).waitFor();
       assert.equal(await main.getByText('Collection settings', { exact: true }).count(), 0);
-      const dtcClick = await navigateWithin(page, main.getByRole('button', { name: 'Next to Content Library', exact: true }));
+      const dtcClick = await navigateWithin(page, main.getByRole('button', { name: 'Start', exact: true }));
       const dtcClicked = await visibleAt(dtc) - dtcClick;
       assert.ok(reads.includes('amazon') && reads.includes('dtc'));
       for (const [label, direct, clicked] of [
@@ -265,8 +265,8 @@ test('Hosted DTC Discovery keeps the platform choices and search fields of the s
         return images.every(image=>image.naturalWidth>0);
       }));
       assert.equal(await main.getByText('Collection settings',{exact:true}).count(),0);
-      assert.equal(await main.getByRole('button',{name:'Start Discovery',exact:true}).count(),0);
-      const start = main.getByRole('button',{name:'Next to Content Library',exact:true});
+      assert.equal(await main.getByRole('button',{name:'Next to Content Library',exact:true}).count(),0);
+      const start = main.getByRole('button',{name:'Start',exact:true});
       assert.equal(await start.isEnabled(),true);
       assert.equal(await menu.getByRole('checkbox',{name:'X',exact:true}).isChecked(),false);
       const instagram = menu.getByRole('checkbox',{name:'Instagram',exact:true});

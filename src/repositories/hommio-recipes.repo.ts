@@ -82,7 +82,7 @@ export function readRecipeContent(recipe: PublishedRecipe, admin: boolean): Reci
     if (!ingredient) return row;
     const asset = ingredientAsset(ingredient.name);
     return { ...row, quantity: Number(ingredient.quantity), unit: ingredient.unit, note: ingredient.note,
-      imageUrl: row.product?.imageUrl || (asset ? "/media/recipes/cutouts/" + asset + ".webp" : ingredient.imageUrl) };
+      imageUrl: ingredient.imageUrl || row.product?.imageUrl || (asset ? "/media/recipes/cutouts/" + asset + ".webp" : null) };
   }) : admin ? recipe.ingredients.filter((_, index) => content.ingredients[index]?.name) : [];
   return { ...recipe, body, ingredients, servings: Number(content.servings) || null, totalTime: Number(content.totalTime) || null,
     instructions, description: content.description, thumbnailUrl: content.thumbnailUrl, updatedAt: content.updatedAt,

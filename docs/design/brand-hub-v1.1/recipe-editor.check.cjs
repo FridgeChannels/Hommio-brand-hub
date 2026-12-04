@@ -20,6 +20,95 @@ function listFixture(channel) {
   ];
 }
 
+test('Ingredient photos upload independently and persist on the selected rows', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1259, height: 886 } });
+    page.setDefaultTimeout(4000);
+    const html = readFileSync(join(__dirname, 'index.html'), 'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
+    const edit = origin + path + '/photo-fixture/edit';
+    const old = 'https://recipe-test.invalid/original.webp';
+    const uploaded = ['https://recipe-test.invalid/tomato.webp','https://recipe-test.invalid/egg.webp'];
+    const recipe = { ...record('photo-fixture', 'Ingredient photos', false, '2026-12-04T03:00:00Z'), imageUrl:fixtureCover,
+      content:{ totalTime:'10',servings:'1',instructions:['Combine ingredients.'], ingredients:[
+        { name:'Tomato',quantity:'1',unit:'Piece',imageUrl:old }, { name:'Egg',quantity:'2',unit:'Piece',imageUrl:null },
+      ] } };
+    const saves = [];
+    let uploads = 0;
+    let finishSecond;
+    const secondPending = new Promise(resolve=>{finishSecond=resolve;});
+    await page.route(origin + path + '/**', route=>route.fulfill({contentType:'text/html',body:html}));
+    await page.route('https://recipe-test.invalid/**', async route=>route.fulfill({response:await route.fetch({url:cover})}));
+    await page.route(origin + '/api/**', async route=>{
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.pathname === '/api/auth/me') return route.fulfill({json:{customer:{id:826},access:{canWriteConfig:true}}});
+      if (url.pathname !== '/api/admin/recipes') return route.fulfill({json:{}});
+      if (url.searchParams.get('scope') === 'detail') return route.fulfill({json:{recipe}});
+      if (request.method() === 'GET') return route.fulfill({json:{recipes:[recipe]}});
+      const body = request.postDataJSON();
+      if (url.searchParams.get('asset') === 'ingredient') {
+        uploads++;
+        if (uploads === 1) return route.fulfill({status:503,json:{error:'Could not upload the ingredient image. Try again.'}});
+        const isSecond = body.image.endsWith(Buffer.from('another photo').toString('base64'));
+        if (isSecond) await secondPending;
+        return route.fulfill({json:{imageUrl:uploaded[isSecond?1:0]}});
+      }
+      if (body.action === 'ingredient-image') return route.fulfill({json:{status:'fallback'}});
+      saves.push(body);
+      recipe.content = body.content;
+      return route.fulfill({json:{id:recipe.id}});
+    });
+
+    const rows = page.locator('.recipe-row[data-kind="ingredients"]');
+    const photo = row=>row.locator('img').first();
+    const save = page.getByRole('button',{name:'Save Draft',exact:true});
+    const open = async()=>{
+      await page.goto(edit);
+      await page.getByRole('textbox',{name:'Recipe Name',exact:true}).waitFor();
+    };
+    const saveDraft = async()=>{
+      await Promise.all([page.waitForResponse(response=>response.url().includes('response=receipt')),save.click()]);
+      await page.waitForURL(origin+path);
+    };
+    await open();
+    const swap = rows.nth(0).getByRole('button',{name:'Replace ingredient image',exact:true});
+    const add = rows.nth(1).getByRole('button',{name:'Upload ingredient image',exact:true});
+    await swap.waitFor();
+    await add.waitFor();
+    assert.equal(await photo(rows.nth(0)).getAttribute('src'),old);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'),swap.click()]);
+    await chooser.setFiles(imageFile);
+    await rows.nth(0).getByRole('alert').getByText('Could not upload the ingredient image. Try again.').waitFor();
+    assert.equal(await photo(rows.nth(0)).getAttribute('src'),old);
+    await rows.nth(1).locator('input[type=file]').setInputFiles({...imageFile,buffer:Buffer.from('another photo')});
+    await rows.nth(1).getByText('Uploading image…',{exact:true}).waitFor();
+    assert.equal(await save.isDisabled(),true);
+    await rows.nth(0).getByRole('button',{name:'Retry ingredient image upload',exact:true}).click();
+    await rows.nth(0).locator(`img[src="${uploaded[0]}"]`).waitFor();
+    assert.equal(await save.isDisabled(),true);
+    finishSecond();
+    await rows.nth(1).locator(`img[src="${uploaded[1]}"]`).waitFor();
+    await rows.nth(0).getByRole('textbox',{name:'Ingredient Name',exact:true}).fill('Cherry tomato');
+    await (await revealAction(page,'button','Move ingredient 1 down')).click();
+    assert.deepEqual(await rows.locator('.recipe-ingredient-upload img').evaluateAll(images=>images.map(image=>image.src)),[uploaded[1],uploaded[0]]);
+    for (const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]) {
+      await page.setViewportSize({width,height:900});
+      await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+      assert.ok(await photo(rows.nth(0)).isVisible());
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    }
+    await saveDraft();
+    assert.deepEqual(saves[0].content.ingredients.map(row=>[row.name,row.imageUrl]),[['Egg',uploaded[1]],['Cherry tomato',uploaded[0]]]);
+    await open();
+    assert.equal(await photo(rows.nth(0)).getAttribute('src'),uploaded[1]);
+    assert.equal(await photo(rows.nth(1)).getAttribute('src'),uploaded[0]);
+    await rows.nth(0).getByRole('button',{name:'Remove ingredient image',exact:true}).click();
+    await saveDraft();
+    assert.deepEqual(saves[1].content.ingredients.map(row=>row.imageUrl),[null,uploaded[0]]);
+  } finally { await browser.close(); }
+});
+
 test('Recipe ingredient picker ranks fuzzy product names and saves only the chosen product', async () => {
   const browser = await chromium.launch();
   try {
@@ -354,7 +443,8 @@ test('Recipes preserves edits on failures, supports actual controls and fits des
     await field('Unit').nth(1).selectOption('Other');
     await field('Custom Unit').fill('handful');
     await page.getByText('No matching image. A placeholder is shown.').waitFor();
-    await page.locator('[data-kind="ingredients"] .recipe-drag').nth(1).dragTo(page.locator('.recipe-row[data-kind="ingredients"]').first());
+    await page.locator('[data-kind="ingredients"] .recipe-drag').nth(1).dragTo(
+      page.locator('.recipe-row[data-kind="ingredients"]').first().getByRole('button', { name: 'Link Product', exact: true }));
     assert.equal(await field('Ingredient Name').first().inputValue(), 'Example unmatched ingredient');
     await (await revealAction(page, 'button', 'Remove ingredient 1')).click();
     await page.getByRole('dialog', { name: 'Remove ingredient?' }).getByRole('button', { name: 'Remove', exact: true }).click();

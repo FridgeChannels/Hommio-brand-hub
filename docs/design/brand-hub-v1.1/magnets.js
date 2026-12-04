@@ -2018,10 +2018,9 @@
       const sample=browserAudience(c)&&!readOnly;
       return '<div class="ab-page">'+(sample?campaignAudience.sampleNotice(
         'Save this draft in your browser. Publishing is unavailable for browser previews.','mx-preview-publish-help'):'')+
-        overview+(registeredAudience(c)?livePreviewPanel(livePreviewState('review/'+c.id+'/'+ui.manage),false):'')+'</div>';
+        overview+'</div>';
     }
-    const cardPreview=liveFulfillment?livePreviewPanel(livePreviewState('review/'+c.id+'/'+ui.manage),false):reviewPreview(c,group[0]);
-    return '<div class="stack mx-review-layout">'+overview+cardPreview+'</div>';
+    return '<div class="stack mx-review-layout">'+overview+(liveFulfillment?'':reviewPreview(c,group[0]))+'</div>';
   }
   function reviewPreview(c,firstMatch) {
     const key=c.id+'/'+ui.manage;
@@ -2038,7 +2037,7 @@
     if(ui.livePreview?.key!==key)ui.livePreview={key,sn:'',result:null,error:'',busy:false};
     return ui.livePreview;
   }
-  function livePreviewPanel(state,standalone) {
+  function livePreviewPanel(state) {
     const result=state.result;
     const form='<form class="mx-form" data-mx-sn-form>'+field('Registered card SN',
       '<input name="sn" required value="'+h(state.sn)+'" autocomplete="off" autocapitalize="characters">')+
@@ -2052,7 +2051,7 @@
       '<h3>'+(result.projectedBanners?'Draft Banner placements':'Banner placements')+'</h3>'+(banners.length?bannerPlacements(banners):'<p>No Banner for this card.</p>')+link+
       (result.products?.length?'<h3>Featured products</h3><ol class="mx-banner-preview">'+result.products.map(product=>
         '<li>'+(product.imageUrl?'<img src="'+h(product.imageUrl)+'" alt="">':'')+'<span>'+h(product.title)+'</span></li>').join('')+'</ol>':''):'';
-    return panel(standalone?'Live preview':'Consumer experience preview',form+
+    return panel('Live preview',form+
       (state.error?'<p class="mx-validation" role="alert">'+h(state.error)+'</p>':'')+rendered);
   }
   document.addEventListener('submit',async event=>{
@@ -2061,9 +2060,8 @@
     event.preventDefault();
     const state=ui.livePreview;
     if(!state||state.busy)return;
-    const isWizard=onCampaign(),preview=ui.preview;
-    const candidate=isWizard&&!ui.manage?draft():!isWizard&&preview&&!preview.live
-      ?liveCampaign.drafts.get(preview.id)||campaign(preview.id):null;
+    const preview=ui.preview;
+    const candidate=preview&&!preview.live?liveCampaign.drafts.get(preview.id)||campaign(preview.id):null;
     if(candidate&&browserAudience(candidate))return;
     state.sn=String(new FormData(form).get('sn')).trim();
     state.busy=true;state.error='';state.result=null;H.render();
@@ -2112,7 +2110,7 @@
       if(demo&&browserAudience(demo))return H.head({title:'Campaign preview',actions:link('Review sample campaign',
         campaignsPath+'/'+p.id+'?step=review'+(demo.localOnly?'&preview=local':''))})+campaignAudience.review(demo);
       return H.head({title:'Consumer preview',desc:'Inspect matching campaigns for a registered card.',back})+
-        (!hasCampaignData(p.id)||liveCampaign.error?liveLoading('load'):livePreviewPanel(livePreviewState(p.key),true));
+        (!hasCampaignData(p.id)||liveCampaign.error?liveLoading('load'):livePreviewPanel(livePreviewState(p.key)));
     }
     const c=isC?previewCampaign(p):null;
     if(isC&&!c) return notFound('Campaign',campaignsPath,'View campaigns');

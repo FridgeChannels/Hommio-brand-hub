@@ -1251,4 +1251,10 @@ F14 可开发。以四步向导取代 Step 04 Creative 规格中的独立 Destin
 
 - F03 食谱的商品选择器按食材名模糊匹配本渠道已导入商品，支持浏览全部及单选。
 
+- F03 食谱每个食材单独上传图片，地址随食谱保存进 `ingredients[].imageUrl`。
+
 - 合并口径以 F05 Settings → Preview 画像模拟和 F10 Quikr 可配置链接为准。Campaign Review 保留按登记卡 SN 核对，资源编辑保留各自的只读预览。旧 Engagement Audience 多选和 Quikr 固定优惠入口编辑规格由此取代。
+
+- F14 Campaign Review 移除内嵌 Consumer experience preview 和 SN 表单。此条更新上一版合并口径的 Review 决定。
+
+- DTC Community Discovery 的主按钮改为 Start，错误提示同步更新。
