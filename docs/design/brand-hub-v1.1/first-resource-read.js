@@ -2,8 +2,10 @@
   const endpoints = {
     '/brand/magnets/publications': '/api/admin/campaigns?view=live',
     '/brand/magnets/campaigns': '/api/admin/campaigns?view=live',
+    '/brand/magnets/preview': '/api/admin/campaigns?view=live',
     '/brand/resources/recipes': '/api/admin/recipes?view=published&scope=list',
     '/brand/resources/rewards': '/api/admin/coupons?view=live',
+    '/brand/resources/rewards/import/shopify': '/api/admin/coupons/imports?view=live',
     '/brand/resources/segments': '/api/segment-coupon-config?view=live',
     '/brand/resources/products': '/api/admin/products?view=catalog',
     '/brand/resources/quikr': '/api/admin/quikr?view=shortcuts&delivery=1',
@@ -29,13 +31,18 @@
   const provider = /^\/brand\/settings\/integrations\/(shopify|klaviyo|toki|amazon)$/.exec(path)?.[1] ||
     (path === '/brand/settings/tracking' ? (channel === 'amazon' ? 'amazon' : 'shopify') : '');
   if (provider && (provider === 'amazon') !== (channel === 'amazon')) return;
+  const tokiConnection = channel === 'dtc' && (provider === 'toki' || path === '/brand/resources/rewards/import/toki');
+  if (tokiConnection && window.brandAccount?.access?.canWriteConfig !== true) return;
+  if (path === '/brand/resources/rewards/import/shopify' && channel !== 'dtc') return;
   const needsConfigAccess = provider === 'shopify' || provider === 'klaviyo';
   if (needsConfigAccess && window.brandAccount) return;
   const recipeId = /^\/brand\/resources\/recipes\/([^/]+)\/edit$/.exec(path)?.[1];
   const dtcIntegrationCards = page === '/brand/settings/integrations' && channel === 'dtc';
-  const endpoint = recipeId ? '/api/admin/recipes?view=published&scope=detail&id=' + encodeURIComponent(recipeId) : provider ? '/api/admin/integration-status?provider=' + provider : endpoints[page];
+  const endpoint = tokiConnection ? '/api/admin/connections' :
+    recipeId ? '/api/admin/recipes?view=published&scope=detail&id=' + encodeURIComponent(recipeId) : provider ? '/api/admin/integration-status?provider=' + provider : endpoints[page];
   if (!endpoint) return;
   const url = needsConfigAccess ? '/api/auth/me?view=account' :
+    tokiConnection ? endpoint :
     dtcIntegrationCards ? '/api/admin/setup-status?view=checklist&channel=dtc&scope=preferences' :
     endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + channel;
   const response = fetch(url, { credentials: 'same-origin', cache: 'no-store' }).catch(() => null);

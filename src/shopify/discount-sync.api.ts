@@ -1,4 +1,5 @@
 import { shopifyGraphql } from "../clients/shopify.client.js";
+import { buildShopifyCouponDisplay, type ShopifyCouponDisplay } from "./coupon-display.js";
 import {
   inferDistributionModeFromShopifyUsageLimit,
   type CampaignStatus,
@@ -17,9 +18,17 @@ const COMBINES_WITH_FIELDS = `
     }
 `;
 
+const COUPON_DISPLAY_FIELDS = `
+    codes(first: 2) { nodes { code } pageInfo { hasNextPage } }
+    discountClasses
+    context { __typename }
+    summary
+`;
+
 const CODE_DISCOUNT_FIELDS = `
   __typename
   ... on DiscountCodeBasic {
+    ${COUPON_DISPLAY_FIELDS}
     title
     status
     startsAt
@@ -43,7 +52,7 @@ const CODE_DISCOUNT_FIELDS = `
     minimumRequirement {
       __typename
       ... on DiscountMinimumSubtotal {
-        greaterThanOrEqualToSubtotal { amount }
+        greaterThanOrEqualToSubtotal { amount currencyCode }
       }
       ... on DiscountMinimumQuantity {
         greaterThanOrEqualToQuantity
@@ -51,6 +60,7 @@ const CODE_DISCOUNT_FIELDS = `
     }
   }
   ... on DiscountCodeFreeShipping {
+    ${COUPON_DISPLAY_FIELDS}
     title
     status
     startsAt
@@ -75,7 +85,7 @@ const CODE_DISCOUNT_FIELDS = `
     minimumRequirement {
       __typename
       ... on DiscountMinimumSubtotal {
-        greaterThanOrEqualToSubtotal { amount }
+        greaterThanOrEqualToSubtotal { amount currencyCode }
       }
       ... on DiscountMinimumQuantity {
         greaterThanOrEqualToQuantity
@@ -83,6 +93,7 @@ const CODE_DISCOUNT_FIELDS = `
     }
   }
   ... on DiscountCodeBxgy {
+    ${COUPON_DISPLAY_FIELDS}
     title
     status
     startsAt
@@ -156,6 +167,7 @@ export interface ShopifyCampaignSnapshot {
   startsAt: string | null;
   endsAt: string | null;
   status: CampaignStatus;
+  shopifyDisplay?: ShopifyCouponDisplay;
 }
 
 type ShopifyCustomerGets = {
@@ -333,7 +345,7 @@ function buildSnapshotBase(
   const oncePerCustomer = Boolean(codeDiscount.appliesOncePerCustomer ?? true);
   const shopifyUsageLimit = parseNullableNumber(codeDiscount.usageLimit);
 
-  return {
+  const snapshot: ShopifyCampaignSnapshot = {
     nodeId,
     title: String(codeDiscount.title ?? ""),
     startsAt,
@@ -345,6 +357,7 @@ function buildSnapshotBase(
     combinesWith: parseCombinesWithFromShopify(codeDiscount),
     ...fields,
   };
+  return { ...snapshot, shopifyDisplay: buildShopifyCouponDisplay(snapshot, codeDiscount) };
 }
 
 function parseNullableNumber(value: unknown): number | null {
@@ -448,6 +461,7 @@ type FetchCodeDiscountNodesResponse = {
 const NODE_ID_BATCH_SIZE = 50;
 const LIST_PAGE_SIZE = 50;
 const MAX_LIST_NODES = 500;
+const DISCOUNT_API_VERSION = "2026-10";
 
 type ListCodeDiscountNodesResponse = {
   codeDiscountNodes: {
@@ -473,6 +487,7 @@ export async function fetchAllShopifyCodeDiscountSnapshots(
       accessToken,
       LIST_CODE_DISCOUNT_NODES,
       { first: LIST_PAGE_SIZE, after },
+      DISCOUNT_API_VERSION,
     );
 
     const connection: ListCodeDiscountNodesResponse["codeDiscountNodes"] = data.codeDiscountNodes;
@@ -510,6 +525,7 @@ export async function fetchShopifyCodeDiscountSnapshotsByNodeIds(
       accessToken,
       FETCH_CODE_DISCOUNT_NODES,
       { ids: batch },
+      DISCOUNT_API_VERSION,
     );
 
     for (const node of data.nodes) {

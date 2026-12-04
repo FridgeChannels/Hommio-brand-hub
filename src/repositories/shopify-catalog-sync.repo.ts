@@ -1,0 +1,52 @@
+import { getSupabase } from "../clients/supabase.client.js";
+import type { readShopifyCatalog } from "./shopify-catalog.js";
+
+export interface ShopifyCatalogSyncJob {
+  customer_id: number;
+  shop_domain: string;
+  run_id: string;
+  connection_updated_at: string | null;
+}
+
+type CatalogProduct = Awaited<ReturnType<typeof readShopifyCatalog>>["products"][number];
+
+export async function claimShopifyCatalogSync(): Promise<ShopifyCatalogSyncJob | null> {
+  const { data, error } = await getSupabase().rpc("hommio_claim_shopify_catalog_sync")
+    .maybeSingle<ShopifyCatalogSyncJob>();
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export async function applyShopifyCatalogSync(job: ShopifyCatalogSyncJob, products: CatalogProduct[]): Promise<boolean> {
+  const { data, error } = await getSupabase().rpc("hommio_apply_shopify_catalog_sync", {
+    p_customer_id: job.customer_id,
+    p_shop: job.shop_domain,
+    p_run_id: job.run_id,
+    p_connection_updated_at: job.connection_updated_at,
+    p_products: products.map(product => ({
+      external_id: product.id,
+      title: product.title,
+      tags: product.tags,
+      url: product.url,
+      handle: product.handle,
+      vendor: product.vendor,
+      product_type: product.productType,
+      status: product.status,
+      image_url: product.imageUrl,
+      price: product.price,
+      shopify_sku: product.sku,
+      quikr_details: product.quikrDetails,
+      quikr_source: product.quikrSource,
+    })),
+  });
+  if (error) throw new Error(error.message);
+  return data === true;
+}
+
+export async function readShopifyCatalogNotice(customerId: number) {
+  const { data, error } = await getSupabase().rpc("hommio_read_shopify_catalog_notice", { p_customer_id: customerId })
+    .maybeSingle<{ finished_at: string; added: number; updated: number; removed: number }>();
+  if (error && error.code !== "PGRST202" && error.code !== "42883") throw new Error(error.message);
+  if (!data) return null;
+  return { finishedAt: data.finished_at, added: data.added, updated: data.updated, removed: data.removed };
+}

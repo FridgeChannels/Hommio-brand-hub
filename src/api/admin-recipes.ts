@@ -11,6 +11,7 @@ import { AuthError } from "../lib/auth/errors.js";
 import { loadRecipes, loadProducts, freshWorkspace, persistRecipe } from "./brand-store.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
+import { consumerOrigin } from "./registered-card.js";
 
 function channelOf(value: unknown): Channel {
   return value === "amazon" ? "amazon" : "dtc";
@@ -83,7 +84,9 @@ export async function handleAdminRecipesApi(
         const preview = createRecipePreview(customerId, channel,
           typeof body.brand === "string" ? body.brand.slice(0, 100) || "Brand" : "Brand", recipe,
           typeof body.previewSn === "string" && body.content ? body.previewSn.toUpperCase() : undefined);
-        if (preview) json(res, 200, preview);
+        let origin: string | undefined;
+        try { origin = consumerOrigin(); } catch { /* The preview host handles configuration errors. */ }
+        if (preview) json(res, 200, { ...preview, origin });
         else errorJson(res, 404, "Recipe preview is unavailable on this channel.");
         return true;
       }

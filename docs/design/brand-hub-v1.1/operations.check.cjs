@@ -50,7 +50,7 @@ for (const [channel,width] of [['amazon',1161],['dtc',390]]) {
     if(width===390) await page.getByRole('button',{name:'Open navigation'}).click();
     const operationLinks=page.locator('#nav-magnets').getByRole('link');
     await operationLinks.first().waitFor();
-    assert.deepEqual(await operationLinks.allTextContents(),['Batches','Campaigns']);
+    assert.deepEqual(await operationLinks.allTextContents(),['Banner']);
     await page.getByRole('link',{name:'Setup Status',exact:true}).click();
     await markClick();
     await page.getByRole('row').getByRole('link',{name:'Preview & Publish',exact:true}).click();
@@ -107,7 +107,6 @@ test('Quikr saves a subscription destination and surveys keep timing and card li
   const subscription=page.getByRole('rowgroup',{name:'Manage subscription'});
   await subscription.getByRole('button',{name:'Edit'}).click();
   const editor=page.getByRole('dialog',{name:'Edit request configuration'});
-  await editor.getByRole('button',{name:'Override',exact:true}).click();
   await editor.getByLabel('Destination URL').fill('https://fieldwork.example/manage');
   await editor.getByRole('button',{name:'Save changes',exact:true}).click();
   assert.equal(await subscription.getByRole('link').getAttribute('href'),'https://fieldwork.example/manage');

@@ -1,3 +1,4 @@
+import { startDailyShopifyCatalogSync } from "./services/shopify-catalog-sync.service.js";
 import { handleSetupStatus } from "./api/admin-setup-status.js";
 import { createServer, type RequestListener, type ServerResponse } from "node:http";
 import { pathToFileURL } from "node:url";
@@ -1006,6 +1007,7 @@ export function startServer(port = env.port, host?: string) {
  server.listen({port, ...(host ? {host} : {})}, () => {
   void primeSessionVerification();
   setInterval(primeSessionVerification, 9 * 60_000).unref();
+  if (env.nodeEnv === "production") server.once("close", startDailyShopifyCatalogSync());
   console.log(`FC service listening on http://localhost:${port}`);
   if (env.nodeEnv === "production" && !env.apiKey) {
     console.warn("WARNING: API_KEY is not set; M2M coupon endpoints will reject all requests.");

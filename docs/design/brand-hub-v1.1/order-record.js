@@ -129,7 +129,7 @@
       ? '<a href="'+invoicePdfHref(payment.invoice, orderId, charges, payment, money)+'" target="_blank" rel="noopener noreferrer" aria-label="Open invoice PDF">'+h(payment.invoice)+'</a> <a href="'+invoicePdfHref(payment.invoice, orderId, charges, payment, money)+'" download="'+h(payment.invoice)+'.pdf">Download PDF</a>'
       : h(payment.invoice);
     const receipt = hasPayment ? facts([
-      ['Payment status', !paidInFull && h(payment.status || 'Unknown')], ['Method', h(payment.method || 'Payment method unavailable')],
+      ['Payment status', !paidInFull && H.badge(payment.status || 'Unknown')], ['Method', h(payment.method || 'Payment method unavailable')],
       ['Paid on', time(payment.at)], ['Invoice', invoice]
     ]) : note('Payment details unavailable.');
     return (currency ? '<p class="order-record-muted">' + h(charges.currency) + '</p>' : note('Currency not recorded.')) + totals + receipt;
@@ -180,7 +180,7 @@
     const shipmentState = String(shipment.status || '').toLowerCase().replaceAll('_', ' ');
     const sameStatus = shipmentState === status || shipmentState === String(stage || '').toLowerCase() ||
       (closed && shipmentState === 'delivered');
-    const metadata = facts([['Shipment status', !sameStatus && h(shipment.status)],
+    const metadata = facts([['Shipment status', !sameStatus && shipment.status && H.badge(shipment.status)],
       ['Original delivery estimate', originalWindow], ['Last updated', time(record.updated)]]);
     const guidance = !record.guidanceShownIn && !(closed && record.action) && record.guidance !== reason ? record.guidance : '';
     return (reason ? note(reason) : '') + (guidance ? note(guidance) : '') + history + metadata;

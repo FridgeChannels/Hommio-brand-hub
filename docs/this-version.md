@@ -963,3 +963,191 @@ EC2 并行提供单一 QA 品牌和开发店的只读商品、优惠券验收。
 ### Points · 首开优先、月度累加（2026-12-04）
 
 取代原首开与日常开卡分别结算的约定。一次打开同时满足生效的 First NFC Tap 和 Open card 时，仅获得首开奖励。每月首次达到四次可独立奖励，仍计自然月。选择 Hommio Points 的 DTC 品牌可以发布和结算首次开卡、每月四次、点击购买按钮、完成菜谱阅读、绑定 Shopify 顾客账号五项动作，无需连接 Toki。由本地积分结算迁移开放，验收及共享库状态见开发清单。
+
+### 2026-12-04 · Product catalog 移除 Purchase URL 列
+
+按 D19 补充，DTC 商品列表移除 Purchase URL 表头和 Ready／Missing 标记。保留其他六列、搜索、同步、商品详情和消费者跳转。
+
+### 2026-12-04 · Brand Hub 列表分页设计
+
+已登记[列表分页规格](specs/2026-12-04-brand-hub-list-pagination.md)。DTC 与 Amazon 商品目录采用 25 条／页，业务表、卡片流和导入候选的规格、现状差异及验收入口以该文档为准。现有页面行为已盘点，实现待开发。
+
+### 2026-12-04 · Shopify 目录每日同步
+
+按 F07 / D19，每天同步当前绑定的 Shopify 商家目录，Draft 移出并在恢复 Active 后重新纳入。Products 顶部显示发生变更的最新同步时间和三项计数。复用原手工入口与品牌字段，按开发清单验收数据库事务和首屏实测。
+
+### 2026-12-04 · 主列表标题和分页页脚
+
+按页面批注意见，每个主列表只使用页头标题，移除重复分区标题和顶部条数徽标。条数及翻页放在列表底部。显示页数、控件边界以及独立分区的处理按开发清单和列表分页规格。
+
+4180 已完成列表界面更新。商品目录按每页 25 条展示当前接口返回的结果。当前数据范围与正式环境的验收证据见开发清单。
+
+### 2026-12-04 · 正式 DTC Coupons 移除 Excel 菜单入口
+
+Import coupons 菜单和来源选择页显示 Shopify、Toki。沿用已有券记录、Excel 导入书签和 Amazon 独立入口。
+
+### 2026-12-04 · Active 状态徽标统一绿色
+
+Brand Hub 共用状态徽标以现有绿色样式显示 Active，覆盖 Products 的 Shopify 状态值。按 DS01 补充验收商品列表与原状态文案。
+
+### 2026-12-04 · Shopify 优惠券导入页按钮布局
+
+正式 DTC Import from Shopify 复用 Brand Hub 表单模板。标题左侧返回，页头右侧安排刷新和集成入口，列表下方靠右放取消和确认导入。沿用原导入范围、校验和返回规则。
+
+### 2026-12-04 · 服务途径图标
+
+Coupons 的 Shopify、Toki 选项和其他已明确服务商的选择入口使用 Integrations 共用图标。按开发清单覆盖 Amazon 导入、Membership、Points、Klaviyo 分群和 Setup 入口。沿用现有服务、权限与导入路由。
+
+### 2026-12-04 · Toki 导入页内绑定
+
+正式 DTC Import from Toki 未连接时使用 Integrations 的 Loyalty API key 卡片，可在当前页完成既有绑定流程。已连接时沿用 Toki 设置及 Coupons 兑换目录入口。
+
+### 2026-12-04 · Shopify 优惠券导入候选表格
+
+正式 DTC 导入页沿用 Coupons 表格样式，每行包含选择框、券名、折扣、编号、有效期、折扣状态和导入状态。保留搜索、列表底部条数和分页及已选导入流程。验收见开发清单。
+
+### 2026-12-04 · Shopify 导入页按绑定显示动作
+
+已绑定时隐藏 Shopify integration，管理员看到 Sync coupons。未绑定时保留 Shopify integration 设置入口。候选同步和确认按现有权限与流程执行。
+
+### 2026-12-04 · Coupons 表格来源图标
+
+Coupons 的 Source 列在 Shopify、Toki 名称前显示与导入菜单及 Integrations 相同的图标。Toki 兑换目录同步显示来源。
+
+### 2026-12-04 · 全站服务商图标与名称
+
+Shopify、Toki、Klaviyo、Recharge 共用图标与名称，应用于品牌后台的服务商界面标识。范围及测试见开发清单。
+
+### 2026-12-04 · 全站状态标签
+
+按 DS01 统一状态标签结构和五种语义配色，覆盖 Shopify 导入及其他已显示业务状态的页面。设计系统记录配色、文案、尺寸、应用边界与无障碍规则。
+
+### 2026-12-04 · DTC Shopify 优惠券导入和只读清单
+
+按 D13，读取 Shopify 的 Code、Type、Details。正式 Shopify 来源的 Coupons 只在表格展示这三个字段、Source 和 Unlock conditions。按页面批注取消券行详情抽屉和右箭头。沿用导入选择及确认，解锁规则由 Points 保存。
+
+### 2026-12-04 · Shopify 导入三列与全选
+
+按页面批注，正式 Import from Shopify 的业务列只保留 Code、Type、Details。每行可单独选择，表头可选择或取消全部筛选结果中的可导入项。翻页和筛选均保留已有勾选。
+
+同日 D13 批注补充。Details 后加 Import status，表格上方可筛全部、已导入或未导入。已导入券禁用选择，状态筛选与搜索叠加，分页与全选使用共同的结果。
+
+### 2026-12-04 · Resources 导航顺序
+
+按页面批注，左侧 Resources 将 Coupons 放在 Products 正下方。DTC 和 Amazon 共用此顺序。
+
+### 2026-12-04 · Coupons 来源提示精简
+
+正式 DTC Shopify 券表在 Source 列显示来源和图标，移除上方重复的 Current source 提示。
+
+### 2026-12-04 · Resources 导航分隔线
+
+在 Coupons 和 Quikr 之间加一条分隔线，将目录资源与品牌在 Hommio 配置的消费者功能分开。
+
+### 2026-12-04 · Points 获取与兑换标签页
+
+正式 DTC Points 显示 Points Earning Rules 和 Coupon Redemption Rules 两个平级标签，移除 Points Program。兑换表显示 Coupon、Status、Points required，切换标签保留草稿和既有审核发布流程。
+
+### 2026-12-04 · Quikr 表格圆角统一
+
+Quikr 路由表复用 Products 的共用表格外框和滚动容器，沿用全局表格圆角和裁切。
+
+### 2026-12-04 · Shopify 优惠券同步恢复
+
+按 D13／F06，Shopify 同步失败时保留已加载的候选和勾选，并按错误提供重试或同店重新授权。已配置的工作区重新授权后返回券导入页同步。
+
+### 2026-12-04 · 正式 DTC Community 三步流程
+
+按页面批注和开发清单，将 Discovery、Content Library、Consumer Preview 改为顺序步骤。Next 受采集状态与可见内容约束，Back 返回上一步，地址直达也按步骤校验。沿用正式品牌数据、授权、采集接口及 Amazon 工作区。
+
+同日补充。三步名称和顺序在每页顶部始终可见，当前步骤随流程更新。页首提示不提供跳步操作。
+
+### 2026-12-04 · DTC Consumer Preview 双栏
+
+按页面批注，正式 DTC 第 3 步左侧展示已保存的采集条件，右侧展示现有消费者手机预览。窄工作区按条件、预览顺序排列。沿用三步流程、已保存数据和完整可见帖子。
+
+### 2026-12-04 · DTC Discovery 的 Next
+
+第 1 步的 Next 同时负责提交条件和启动所需采集。排队等待，完成后自动进入 Content Library，已有适用结果时直接继续。
+
+### 2026-12-04 · Ended 问卷禁用积分操作
+
+按 D07，在 DTC Survey 详情的有效状态为 Ended 时禁用 Manage in Points，已保存积分与历史操作继续可读。
+
+### 2026-12-04 · DTC Discovery 平台多选下拉框
+
+正式 DTC Discovery 将平台标题和选择合成单个下拉框，收起显示已选名称，展开可勾选六个平台。沿用 Discovery 已有数据、保存和推进流程。
+
+### 2026-12-04 · Banner区配置导航和 Experience
+
+按 F14 批注，Campaigns 在侧栏、面包屑及清单标题显示 Banner区配置。Experience 单组配置去掉单独的组名标题栏，沿用已有字段与流程。
+
+按后续批注，三处共享名称由 Banner区配置 改为 Banner。
+
+### 2026-12-04 · Orders 侧栏收纳 Batches
+
+D08 补充可开发。Orders 分组内依次显示 Orders、Batches，订单和批次的面包屑使用对应新名称及分组。沿用原路由及当前渠道的导航行为。
+
+按后续批注，侧栏分组按钮改名为 Orders & Batches，子项及面包屑沿用上述规格。
+
+### 2026-12-04 · Banner 五档优先级和首步返回
+
+Priority 改用 1 至 5 的下拉。编辑超范围旧值时提示重新选择，正式写入按五档校验。Basic Information 的返回清单位于页首左侧，底部保留 Next。
+
+### 2026-12-04 · 全局页头返回图标
+
+DS01 可开发。品牌后台的页头返回入口统一使用左箭头图标，以当前页原有返回目的地作为可访问名称。
+
+### 2026-12-04 · Step 04 Creative
+
+F14 可开发。正式及浏览器草稿在跳转设置后进入 Creative，共用商品生成、上传裁切、预览和单图确认。正式发布沿用已确认且登记的 Banner 图片。
+
+### 2026-12-04 · 创意与商品合并
+
+F14 可开发。以四步向导取代 Step 04 Creative 规格中的独立 Destination，Creative 共用商品选择，保留已有上传、AI 和图片确认。
+
+- Creative 按照「选择商品 → 生成或上传 Banner 图」展示操作。
+
+- Creative 增加「选择要展示的商品」标题，左侧先选商品及制图，右侧查看预览。
+
+- Creative 图片预览区增加英文标题 Banner Image Preview。
+
+- Creative 移除 Generate with AI 模式按钮，选商品后可直接生成或上传。
+
+- Campaign Review 集中只读展示 Basic Information、Audience、Creative 的已选信息和确认过的图片。
+
+### 2026-12-04 · Engagement 统一消费者预览方案
+
+用户确认开发。在 Engagement 下添加 Preview，左侧选择 Campaign 的 Audience Group，右侧复用现有消费者手机框查看对应渠道的内容。现有消费者体验预览入口向该页移交原上下文，删除原页的局部预览。正式预览、浏览器样例和草稿的来源标识、兼容入口以及 4180 验收见开发清单。
+
+- Campaign Review 页头并排展示 Save draft 与 Publish，沿用正式发布与浏览器预览的业务范围。
+
+- Quikr 的 DTC Find offers 省略重复的登记卡说明，两项目的路径与来源继续展示。
+- Quikr 编辑弹窗移除 Destination name 和 Discard link draft。已有名称继续显示，清空草稿 URL 并保存可恢复已发布地址或空态。
+- Quikr 的 Destination URL 打开即可输入，移除 Use Hommio Default、Override 和 Reset to default。改完用 Save changes 提交，清空自定义 URL 并保存时按已有目的地址回显。
+
+- Recipes 的 Cooking instructions 将可用的移动与删除按钮摆在 Step 标题旁。
+
+- F03 可开发。Recipes 列表的 Draft 行在 Actions 旁显示 Publish。复用既有发布校验，缺少必填内容时打开编辑器并定位首个待补字段。
+
+- Recipes 新建及编辑页的保存、预览和发布操作直接显示在页头。
+
+- Engagement Preview 始终显示 Audience 多选框，右栏可查看选中的任一人群。移除手动按 SN 预览。
+
+- Recipes 列表移除 Total time 和 Servings 两列，编辑器保留两项。
+
+- Recipes 列表移除 Sort by，固定按最近更新优先，保留状态筛选。
+
+- Batches 详情页头移除 Preview，Cards 表格只显示可打开详情的 Card ID。
+
+- Batches 详情以 Batch ID 为标题，移除 Card distribution 卡片。Setup 的分发确认在 Batch overview 内完成。
+
+- Brand Hub 全站隐藏共享内容面板及同类页面容器的外框，保留表格分隔线、圆角与控件焦点。
+
+- 订单详情的 Batches 默认只显示数量，展开后逐条链接到批次 Overview。
+
+- Batches 总表移除 Product 列。
+
+- DTC Shopify Coupons 为缺少已保存码的旧券按折扣 ID 补读真实兑换码，授权失效时在清单提示。
+
+- F14 Creative 从当前品牌和渠道的已导入 Products 单选商品，缺购买链接仍可选进草稿，并在继续前提示补齐。

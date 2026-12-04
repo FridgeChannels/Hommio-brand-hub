@@ -36,7 +36,7 @@ function view(suffix) {
   return pages.get(key)(route,new URLSearchParams());
 }
 for (const [section,names] of Object.entries({
-  products:['Daybreak blend','SKU','Price','Purchase URL','Sync'],
+  products:['Daybreak blend','SKU','Price','Sync'],
   rewards:['Morning ritual','Inventory','Validity'],
   quikr:['Find products','Find offers','Manage subscription','Track an order','Order support','Destination link'],
   surveys:['Find your morning brew','Questions'],
@@ -85,7 +85,9 @@ async function checkProductEdit(browser) {
       const ms = Date.now()-start;
       assert.ok(visible && ms < 1000, `First catalog product was visible in ${ms} ms`);
       assert.equal(await catalog.locator('.res-forward').count(),0,'Product rows should have no detail buttons');
-      assert.equal(await catalog.getByRole('columnheader').count(),7);
+      assert.deepEqual(await catalog.getByRole('columnheader').allTextContents(),
+        ['Product','SKU','Price','Tags','Sync status','Last updated']);
+      assert.equal(await catalog.locator('tbody tr').first().getByRole('cell').count(),6);
       await first.click();
       assert.equal(await page.getByRole('dialog').count(),0,'Clicking a catalog row should leave the list open');
       const search=page.getByRole('searchbox',{name:'Search Product catalog'});

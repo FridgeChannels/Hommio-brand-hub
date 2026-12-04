@@ -2,8 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { beforeEach, expect, it, vi } from "vitest";
 
-const { readProducts, readShopifyCatalog, persist, requireWrite } = vi.hoisted(() => ({
-  readProducts: vi.fn(), readShopifyCatalog: vi.fn(), persist: vi.fn(), requireWrite: vi.fn(),
+const { readProducts, readShopifyCatalog, readShopifyCatalogNotice, persist, requireWrite } = vi.hoisted(() => ({
+  readProducts: vi.fn(), readShopifyCatalog: vi.fn(), readShopifyCatalogNotice: vi.fn(), persist: vi.fn(), requireWrite: vi.fn(),
 }));
 const amazon = vi.hoisted(() => ({ connectAmazonCatalog: vi.fn(), syncAmazonCatalog: vi.fn(), listAmazonCatalogSources: vi.fn() }));
 vi.mock("../../src/services/amazon-catalog.service.js", () => amazon);
@@ -20,13 +20,14 @@ vi.mock("../../src/repositories/hommio-brand.repo.js", async importOriginal => (
   upsertProductRows: persist,
 }));
 vi.mock("../../src/repositories/shopify-catalog.js", () => ({ readShopifyCatalog }));
+vi.mock("../../src/repositories/shopify-catalog-sync.repo.js", () => ({ readShopifyCatalogNotice }));
 
 import { handleAdminProductsApi } from "../../src/api/admin-products.js";
 
-async function call(method: "GET" | "POST", payload?: unknown, channel = "dtc") {
+async function call(method: "GET" | "POST", payload?: unknown, channel = "dtc", view = "catalog") {
   const req = Object.assign(Readable.from(payload ? [Buffer.from(JSON.stringify(payload))] : []), { method, headers: { "content-type": "application/json" } });
-  const res = { writeHead: vi.fn(), end: vi.fn() };
-  const url = new URL("http://localhost/api/admin/products?view=catalog&channel=" + channel);
+  const res = { setHeader: vi.fn(), writeHead: vi.fn(), end: vi.fn() };
+  const url = new URL("http://localhost/api/admin/products?view=" + view + "&channel=" + channel);
   await handleAdminProductsApi(req as unknown as IncomingMessage, res as unknown as ServerResponse, url.pathname, url);
   return { status: res.writeHead.mock.calls[0][0], json: JSON.parse(res.end.mock.calls[0][0]) };
 }
@@ -34,13 +35,28 @@ async function call(method: "GET" | "POST", payload?: unknown, channel = "dtc") 
 beforeEach(() => {
   vi.clearAllMocks();
   readProducts.mockResolvedValue([]);
+  readShopifyCatalogNotice.mockReset().mockResolvedValue(null);
   readShopifyCatalog.mockResolvedValue({ revision: "shop-current", products: [{ id: "real-product", title: "Catalog product" }] });
 });
 
 it("scopes the real directory read by the authenticated brand and selected channel", async () => {
   expect(await call("GET", undefined, "amazon")).toEqual({ status: 200, json: { channel: "amazon", products: [] } });
   expect(readProducts).toHaveBeenCalledWith(824, "amazon", true);
+  expect(readShopifyCatalogNotice).not.toHaveBeenCalled();
   expect(persist).not.toHaveBeenCalled();
+});
+
+it("reads the active brand's completed daily notice independently from the DTC catalog", async () => {
+  const notice = { finishedAt: "2026-12-04T00:15:00Z", added: 2, updated: 1, removed: 3 };
+  readShopifyCatalogNotice.mockResolvedValueOnce(notice);
+
+  expect(await call("GET")).toEqual({ status: 200, json: { channel: "dtc", products: [] } });
+  expect(readShopifyCatalogNotice).not.toHaveBeenCalled();
+  expect(await call("GET", undefined, "dtc", "daily-sync")).toEqual({ status: 200, json: { dailySyncNotice: notice } });
+  expect(readShopifyCatalogNotice).toHaveBeenCalledExactlyOnceWith(824);
+  expect(await call("GET", undefined, "dtc", "daily-sync")).toEqual({ status: 200, json: { dailySyncNotice: null } });
+  expect(await call("GET", undefined, "amazon", "daily-sync")).toMatchObject({ status: 405 });
+  expect(readShopifyCatalog).not.toHaveBeenCalled();
 });
 
 it("reviews without saving, refuses a stale confirmation, then writes the current brand import", async () => {

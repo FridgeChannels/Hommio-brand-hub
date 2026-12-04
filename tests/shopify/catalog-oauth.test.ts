@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
 import { resolveShopifyAdminToken, saveShopifyOfflineToken } from "../../src/shopify/admin-token.js";
-import { handleShopifyOAuthCallback, handleShopifyOAuthStart, handleShopifyOAuthInstall } from "../../src/api/shopify-oauth.js";
+import { consumeShopifyCouponRecovery, handleShopifyOAuthCallback, handleShopifyOAuthStart, handleShopifyOAuthInstall } from "../../src/api/shopify-oauth.js";
 
 const mocks = vi.hoisted(() => ({ config: vi.fn(), brand: vi.fn(() => 824), save: vi.fn(), storeSecret: vi.fn(), resolveSecret: vi.fn(), guided: new Map<string, any>(), context: vi.fn(),
   complete: vi.fn(), begin: vi.fn(), finish: vi.fn(), sync: vi.fn() }));
@@ -52,6 +52,61 @@ function oauthResponse() {
     writeHead: vi.fn(), end: vi.fn(),
   };
 }
+
+it("reconnects only the saved shop from the coupon importer and returns there after authorization", async () => {
+  const importPath = "/brand/resources/rewards/import/shopify";
+  const shop = "qa-store.myshopify.com";
+  vi.stubEnv("SHOPIFY_APP_INSTALL_URL", "https://apps.shopify.com/hommio-fixture");
+  mocks.config.mockResolvedValue({ shop_domain:shop, status:"active", scopes:["read_products"] });
+  const start = async (origin: string) => {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({returnTo:importPath}))]),{headers:{origin}});
+    const response = oauthResponse();
+    await handleShopifyOAuthStart(req as unknown as IncomingMessage,response as unknown as ServerResponse);
+    return response;
+  };
+  const wrongHost=await start("http://127.0.0.1:4180");
+  expect(wrongHost.writeHead.mock.calls[0][0]).toBe(409);
+  const authorizedTarget = async () => {
+    const response=await start("https://brand.example");
+    expect(response.writeHead.mock.calls[0][0]).toBe(200);
+    return new URL(JSON.parse(response.end.mock.calls[0][0]).authorizeUrl);
+  };
+  const target=await authorizedTarget();
+  expect(target.hostname).toBe(shop);
+  expect(target.searchParams.get("scope")?.split(",").sort()).toEqual(["read_discounts","read_products"]);
+  expect(mocks.save).not.toHaveBeenCalled();
+
+  const callback = async (state: string | null, expected: string, denial = false) => {
+    const url = new URL("http://brand.example/api/shopify/oauth/callback");
+    const signed = `${denial ? "error=access_denied" : "code=fixture"}&shop=${shop}&state=${state}`;
+    url.search=signed+"&hmac="+createHmac("sha256","unit-test-shared").update(signed).digest("hex");
+    const completed=oauthResponse();
+    await handleShopifyOAuthCallback(completed as unknown as ServerResponse,url);
+    expect(completed.writeHead.mock.calls[0][1].Location).toBe(importPath+"?shopify_oauth="+expected);
+    return completed.writeHead.mock.calls[0][1]["Set-Cookie"] as string[];
+  };
+  const token = (scope: string) => Response.json({access_token:"fixture-access",refresh_token:"fixture-refresh",expires_in:3600,
+    refresh_token_expires_in:7776000,scope});
+  const fetchMock=vi.fn().mockResolvedValueOnce(token("read_products"))
+    .mockResolvedValueOnce(token("read_products,read_discounts"))
+    .mockResolvedValueOnce(Response.json({data:{shop:{id:"gid://shopify/Shop/824",name:"QA",myshopifyDomain:shop,plan:{displayName:"QA"}}}}));
+  vi.stubGlobal("fetch",fetchMock);
+  try{
+    await callback(target.searchParams.get("state"),"denied",true);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await callback((await authorizedTarget()).searchParams.get("state"),"missing_discount_scope");
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.storeSecret).not.toHaveBeenCalled();
+    const cookies=await callback((await authorizedTarget()).searchParams.get("state"),"success");
+    const recoveryCookie=cookies.find(value=>value.startsWith("hommio_shopify_coupon_recovery="));
+    expect(recoveryCookie).toContain("; Secure");
+    const recovered={headers:{cookie:recoveryCookie?.split(";")[0]}} as IncomingMessage;
+    expect(consumeShopifyCouponRecovery(recovered,827)).toBe(false);
+    expect(consumeShopifyCouponRecovery(recovered,824)).toBe(true);
+    expect(consumeShopifyCouponRecovery(recovered,824)).toBe(false);
+    expect(mocks.save).toHaveBeenCalledOnce();
+  }finally{vi.unstubAllGlobals();}
+});
 
 it("starts authorization for the saved shop without a typed domain or an early write", async () => {
   vi.stubEnv("SHOPIFY_APP_INSTALL_URL", "");

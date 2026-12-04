@@ -17,10 +17,3 @@ export function recipePhoto(url, className, alt = '', fallbackIcon = 'product') 
   return '<span class="recipe-photo ' + className + '">' + icon(fallbackIcon, 18) +
     (source ? '<img src="' + h(source) + '" alt="' + h(alt) + '" decoding="async">' : '') + '</span>';
 }
-
-export function recipeTime(value) {
-  const minutes = Number(value);
-  if (!Number.isFinite(minutes) || minutes <= 0) return '';
-  const hours = Math.floor(minutes / 60), rest = minutes % 60;
-  return [hours && hours + ' hr', rest && Number(rest.toPrecision(10)) + ' min'].filter(Boolean).join(' ');
-}

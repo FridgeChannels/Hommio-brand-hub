@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { openStoredProducts } from "../brand-console/admin-products.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import { readShopifyCatalog, shopifyCatalogSource } from "../repositories/shopify-catalog.js";
+import { readShopifyCatalogNotice } from "../repositories/shopify-catalog-sync.repo.js";
 import { cardMediaUrl, publicUrl } from "./card-outbound.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
@@ -72,6 +73,15 @@ export async function handleAdminProductsApi(
       }
       res.setHeader("Cache-Control", "private, no-store");
       json(res, 200, { accounts: await listAmazonCatalogSources(customerId) });
+      return true;
+    }
+    if (url.searchParams.get("view") === "daily-sync") {
+      if (req.method !== "GET" || url.searchParams.get("channel") !== "dtc") {
+        errorJson(res, 405, "Method not allowed");
+        return true;
+      }
+      res.setHeader("Cache-Control", "private, no-store");
+      json(res, 200, { dailySyncNotice: await readShopifyCatalogNotice(customerId) });
       return true;
     }
     if (url.searchParams.get("view") === "catalog") {

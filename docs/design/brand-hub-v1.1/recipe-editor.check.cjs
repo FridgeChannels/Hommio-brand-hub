@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { chromium } = require('playwright');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
 const { revealAction } = require('./action-menu-test.cjs');
 
 const origin = 'http://127.0.0.1:4180';
@@ -17,6 +19,88 @@ function listFixture(channel) {
     record('published', 'Morning oats', true, '2026-12-03T04:00:00Z'),
   ];
 }
+
+test('Recipes publishes complete drafts from the list and guides incomplete drafts to the editor', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(3500);
+    const recipes = [...listFixture('dtc'), {
+      ...record('ready', 'Yogurt bowl', false, '2026-12-03T02:00:00Z'), imageUrl: cover,
+      content: { totalTime: '15', servings: '1', ingredients: [{ name: 'Yogurt', quantity: '1', unit: 'cup', aliases: [] }],
+        instructions: ['Stir the yogurt.'] },
+    }];
+    const writes = [];
+    const reads = [];
+    await page.route(origin + '/api/**', async route => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
+      if (url.pathname !== '/api/admin/recipes') return route.fulfill({ json: {} });
+      if (req.method() === 'GET') {
+        const id = url.searchParams.get('id');
+        if (!id) return route.fulfill({ json: { recipes: recipes.map(({ content, ingredients, body, ...row }) => row) } });
+        reads.push(id);
+        return route.fulfill({ json: { recipe: recipes.find(item => item.id === id) } });
+      }
+      const body = req.postDataJSON();
+      writes.push(body);
+      if (writes.length === 1) return route.fulfill({ status: 503, json: { error: 'Could not publish. Try again.' } });
+      recipes.find(item => item.id === body.id).enabled = true;
+      return route.fulfill({ json: { id: body.id } });
+    });
+
+    const openList = async () => {
+      const html = readFileSync(join(__dirname, 'index.html'), 'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
+      await page.goto(origin + '/login', { waitUntil: 'domcontentloaded' });
+      await page.evaluate(({ url, html }) => {
+        history.replaceState(null, '', url);
+        document.open();
+        document.write(html);
+        document.close();
+      }, { url: path + '?channel=dtc', html });
+    };
+    const row = name => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
+    const publish = name => row(name).getByRole('button', { name: 'Publish ' + name, exact: true });
+    await openList();
+    await row('Yogurt bowl').getByRole('button', { name: 'Actions for Yogurt bowl' }).waitFor();
+    assert.deepEqual(await page.getByRole('columnheader').allTextContents(), ['Recipe name', 'Last updated', 'Status', 'Actions']);
+    assert.equal(await row('Yogurt bowl').getByRole('cell').count(), 4);
+    assert.equal(await publish('Yogurt bowl').count(), 1, 'Draft exposes Publish alongside Actions');
+    assert.equal(await publish('Morning oats').count(), 0);
+    assert.deepEqual(reads, []);
+    for (const [width, zoom] of [[809, ''], [1920, ''], [1150, '150%']]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(value => { document.body.style.zoom = value; }, zoom);
+      await publish('Yogurt bowl').scrollIntoViewIfNeeded();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await page.evaluate(() => { document.body.style.zoom = ''; });
+    await publish('Berries').click();
+    await page.waitForURL(url => url.pathname === path + '/draft/edit');
+    await page.getByText('Upload a finished recipe image.', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Upload image');
+    assert.equal(writes.length, 0);
+
+    await page.getByRole('link', { name: 'Back to Recipes' }).click();
+    await publish('Yogurt bowl').click();
+    await page.getByRole('alert').getByText('Could not publish. Try again.').waitFor();
+    await row('Yogurt bowl').getByText('Draft', { exact: true }).waitFor();
+    await publish('Yogurt bowl').click();
+    await row('Yogurt bowl').getByText('Published', { exact: true }).waitFor();
+    assert.equal(new URL(page.url()).pathname, path);
+    assert.equal(await publish('Yogurt bowl').count(), 0);
+    assert.equal(writes.length, 2);
+    for (const write of writes) {
+      assert.equal(write.id, 'ready');
+      assert.equal(write.channel, 'dtc');
+      assert.equal(write.enabled, true);
+      assert.deepEqual(write.content.instructions, ['Stir the yogurt.']);
+    }
+    await openList();
+    await row('Yogurt bowl').getByText('Published', { exact: true }).waitFor();
+  } finally { await browser.close(); }
+});
 
 test('Recipes preserves edits on failures, supports actual controls and fits desktop windows', async () => {
   const browser = await chromium.launch();
@@ -35,6 +119,8 @@ test('Recipes preserves edits on failures, supports actual controls and fits des
     const req = route.request();
     const url = new URL(req.url());
     if (url.origin !== origin || !url.pathname.startsWith('/api/')) return route.continue();
+    if (url.pathname === '/api/auth/me') return route.fulfill({json:{customer:{id:824},access:{canWriteConfig:true}}});
+    if (url.pathname === '/api/admin/campaigns') return route.fulfill({json:{campaigns:[]}});
     if (url.pathname !== '/api/admin/recipes') {
       await route.fulfill({ status: 401, json: { error: 'Sign in' } });
       return;
@@ -95,9 +181,20 @@ test('Recipes preserves edits on failures, supports actual controls and fits des
   });
 
   const button = name => page.getByRole('button', { name, exact: true });
+  const recipeActions = page.locator('#recipe-editor-actions');
+  const recipeAction = name => recipeActions.getByRole('button', { name, exact: true });
   const link = name => page.getByRole('link', { name, exact: true });
   const field = name => page.getByLabel(name, { exact: true });
-  const go = suffix => page.goto(origin + path + suffix, { waitUntil: 'domcontentloaded' });
+  const html = readFileSync(join(__dirname, 'index.html'), 'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
+  async function go(suffix) {
+    await page.goto(origin + '/login', {waitUntil:'domcontentloaded'});
+    await page.evaluate(({url,html})=>{
+      history.replaceState(null,'',url);
+      document.open();
+      document.write(html);
+      document.close();
+    },{url:path+suffix,html});
+  }
   const painted = locator => locator.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
     const rect = el.getBoundingClientRect();
     resolve(rect.top < innerHeight && rect.bottom > 0 ? performance.now() : Infinity);
@@ -112,17 +209,17 @@ test('Recipes preserves edits on failures, supports actual controls and fits des
     await go('?channel=dtc');
     const title = link('Morning oats');
     const listDirect = await painted(title);
+    assert.equal(await field('Sort by').count(), 0);
+    assert.deepEqual(await page.locator('.recipe-table tbody .order-link').allTextContents(), ['Morning oats', 'Berries']);
     await (await revealAction(page, 'button', 'Preview Morning oats')).click();
-    const savedPreview = page.getByRole('dialog', { name: 'Consumer Preview' });
+    const savedPreview = page.locator('[data-ep-result]');
     await savedPreview.locator('.in-preview-screen iframe').waitFor();
     assert.match(await savedPreview.locator('iframe').getAttribute('src'), /:5173\/p\/.+\/shopping\/recipes\/published$/);
     await savedPreview.frameLocator('iframe').getByRole('heading', { name: 'Morning oats', level: 1 }).waitFor();
     const phone = await savedPreview.locator('iframe').boundingBox();
     assert.ok(phone && Math.abs(phone.width / phone.height - 9 / 16) < .01);
     await savedPreview.frameLocator('iframe').locator('.card-published-recipe').waitFor();
-    await savedPreview.getByRole('button', { name: 'Done', exact: true }).click();
-    await field('Sort by').selectOption('oldest');
-    assert.match(await page.locator('.recipe-table tbody tr').first().innerText(), /Berries/);
+    await link('Back to editor').click();
     await field('Status').selectOption('published');
     await link('Berries').waitFor({ state: 'hidden' });
     await field('Search recipes').fill('absent');
@@ -131,6 +228,7 @@ test('Recipes preserves edits on failures, supports actual controls and fits des
     const listClick = await measure(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Recipes', exact: true }), title);
     const editClick = await measure(await revealAction(page, 'link', 'Edit Morning oats'), field('Recipe Name'));
     assert.equal(await field('Recipe Name').inputValue(), 'Morning oats');
+    assert.deepEqual(await recipeActions.getByRole('button').allTextContents(), ['Save Changes', 'Preview']);
     await go('/published/edit?channel=dtc');
     const editDirect = await painted(field('Recipe Name'));
     for (const time of [listDirect, listClick, editClick, editDirect]) assert.ok(time < 1000);
@@ -139,22 +237,15 @@ test('Recipes preserves edits on failures, supports actual controls and fits des
     await page.locator('.heading-title').getByRole('link',{name:'Back to Recipes',exact:true}).click();
     await link('Create Recipe').click();
     await page.getByRole('heading', { name: 'Create Recipe', exact: true }).waitFor();
-    const inlinePreview = page.locator('aside.recipe-preview-panel');
-    await inlinePreview.locator('.in-preview-screen iframe').waitFor();
-    const inlineFrame = inlinePreview.frameLocator('iframe');
-    await inlineFrame.getByRole('heading', { name: 'Untitled recipe', level: 1 }).waitFor();
-    const inlineSn = new URL(await inlinePreview.locator('iframe').getAttribute('src')).pathname.split('/')[2];
-    const inlinePhone = await inlinePreview.locator('iframe').boundingBox();
-    assert.ok(inlinePhone && Math.abs(inlinePhone.width / inlinePhone.height - 9 / 16) < .01);
-    await (await revealAction(page, 'button', 'Publish')).click();
+    assert.deepEqual(await recipeActions.getByRole('button').allTextContents(), ['Save Draft', 'Preview', 'Publish']);
+    assert.equal(await page.locator('iframe').count(),0);
+    await recipeAction('Publish').click();
     assert.equal(await field('Recipe Name').getAttribute('aria-invalid'), 'true');
     assert.equal(await field('Recipe Name').evaluate(el => el === document.activeElement), true);
     await field('Recipe Name').fill('Fresh bowl');
-    await inlineFrame.getByRole('heading', { name: 'Fresh bowl', level: 1 }).waitFor();
     assert.equal(await field('Recipe Name').evaluate(el => el === document.activeElement), true);
-    assert.equal(new URL(await inlinePreview.locator('iframe').getAttribute('src')).pathname.split('/')[2], inlineSn);
     await field('Description').fill('My existing description');
-    await (await revealAction(page, 'button', 'Save Draft')).click();
+    await recipeAction('Save Draft').click();
     await page.getByText('Could not save the recipe. Try again.').waitFor();
     assert.equal(await field('Recipe Name').inputValue(), 'Fresh bowl');
 
@@ -187,12 +278,29 @@ test('Recipes preserves edits on failures, supports actual controls and fits des
     await page.getByRole('dialog', { name: 'Remove ingredient?' }).getByRole('button', { name: 'Remove', exact: true }).click();
     assert.equal(await field('Ingredient Name').count(), 1);
 
+    const stepHeaders = page.locator('#recipe-instructions .recipe-row-head');
+    const stepButtons = index => stepHeaders.nth(index).getByRole('button').allTextContents();
+    assert.deepEqual(await stepButtons(0), ['Remove']);
     await field('Step Description').fill('Stir the yogurt.');
     await button('Add Step').click();
     await field('Step Description').nth(1).fill('Rinse the berries.');
+    assert.deepEqual(await stepButtons(0), ['Move down', 'Remove']);
+    assert.deepEqual(await stepButtons(1), ['Move up', 'Remove']);
+    await button('Move step 1 down').click();
+    assert.equal(await field('Step Description').first().inputValue(), 'Rinse the berries.');
+    await button('Move step 2 up').click();
+    assert.equal(await field('Step Description').first().inputValue(), 'Stir the yogurt.');
+    await button('Add Step').click();
+    assert.deepEqual(await stepButtons(1), ['Move up', 'Move down', 'Remove']);
+    await button('Remove step 3').click();
+    const removeStep = page.getByRole('dialog', { name: 'Remove step?' });
+    await removeStep.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.equal(await field('Step Description').count(), 3);
+    await button('Remove step 3').click();
+    await removeStep.getByRole('button', { name: 'Remove', exact: true }).click();
+    assert.equal(await field('Step Description').count(), 2);
     await page.locator('[data-kind="instructions"] .recipe-drag').nth(1).dragTo(page.locator('.recipe-row[data-kind="instructions"]').first());
     assert.equal(await field('Step Description').first().inputValue(), 'Rinse the berries.');
-    await inlineFrame.locator('.card-recipe-instructions').filter({ hasText: /Rinse the berries.*Stir the yogurt./s }).waitFor();
     await button('Generate with AI').click();
     await page.getByText('Try again or write it manually.', { exact: true }).waitFor();
     assert.equal(await field('Description').inputValue(), 'My existing description');
@@ -201,35 +309,29 @@ test('Recipes preserves edits on failures, supports actual controls and fits des
     assert.equal(await field('Description').inputValue(), 'My existing description');
     await button('Use description').click();
     assert.equal(await field('Description').inputValue(), 'Rinse the berries and stir the yogurt.');
-    await inlineFrame.getByText('· ¾ Cup', { exact: true }).waitFor();
     await field('Servings').fill('2');
-    await expectPreviewServings();
-    async function expectPreviewServings() {
-      await page.waitForEvent('response', response => response.url().includes('scope=preview') &&
-        response.request().postDataJSON()?.content?.servings === '2');
-      assert.equal(previewPayloads.get(inlineSn).content.servings, '2');
-    }
-
     for (const width of [1024, 1280, 1920, 760]) {
       await page.setViewportSize({ width, height: 860 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), width + 'px page overflow');
-      assert.ok(await (await revealAction(page, 'button', 'Publish')).isVisible());
-      await (await revealAction(page, 'button', 'Preview')).click();
-      const preview = page.getByRole('dialog', { name: 'Consumer Preview' }).frameLocator('iframe');
+      assert.ok(await recipeAction('Publish').isVisible());
+      await recipeAction('Preview').click();
+      const preview = page.locator('[data-ep-result]').frameLocator('iframe');
       await preview.getByRole('heading', { name: 'Fresh bowl', level: 1 }).waitFor();
       assert.match(await preview.locator('.card-recipe-instructions').innerText(), /Rinse the berries/);
-      const modalSrc = await page.getByRole('dialog', { name: 'Consumer Preview' }).locator('iframe').getAttribute('src');
-      assert.notEqual(new URL(modalSrc).pathname.split('/')[2], inlineSn);
-      await page.getByRole('dialog', { name: 'Consumer Preview' }).getByText('Connected to the consumer dev server.').waitFor();
-      await button('Done').click();
-      await inlineFrame.getByRole('heading', { name: 'Fresh bowl', level: 1 }).waitFor();
+      await preview.getByText('· ¾ Cup', { exact: true }).waitFor();
+      const src = await page.locator('[data-ep-result] iframe').getAttribute('src');
+      assert.equal(previewPayloads.get(new URL(src).pathname.split('/')[2]).content.servings, '2');
+      await link('Back to editor').click();
+      assert.equal(await field('Recipe Name').inputValue(), 'Fresh bowl');
+      assert.equal(await page.locator('iframe').count(), 0);
+
     }
     await page.locator('.heading-title').getByRole('link',{name:'Back to Recipes',exact:true}).click();
     await page.getByRole('dialog', { name: 'Unsaved Changes' }).getByRole('button', { name: 'Save', exact: true }).click();
     await link('Fresh bowl').waitFor();
     await (await revealAction(page, 'link', 'Edit Fresh bowl')).click();
     assert.equal(await field('Description').inputValue(), 'Rinse the berries and stir the yogurt.');
-    await (await revealAction(page, 'button', 'Publish')).click();
+    await recipeAction('Publish').click();
     await page.getByText('Recipe published.', { exact: true }).waitFor();
     await go('?channel=amazon');
     await link('Amazon toast').waitFor();

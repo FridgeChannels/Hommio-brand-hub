@@ -68,7 +68,7 @@ export async function serveStatic(
     }
     const route = pathname.replace(/\/$/, "");
     const prefetch = (["/brand/resources/products", "/brand/resources/quikr", "/brand/resources/community", "/brand/resources/surveys", "/brand/resources/points", "/brand/resources/segments", "/brand/resources/membership", "/brand/analytics"].includes(route)
-      || route === "/brand/magnets/publications" || route === "/brand/resources/recipes" || /^\/brand\/resources\/recipes\/[^/]+\/edit$/.test(route) || route === "/brand/resources/rewards"
+      || ["/brand/magnets/publications", "/brand/magnets/preview", "/brand/resources/recipes", "/brand/resources/rewards"].includes(route) || /^\/brand\/resources\/recipes\/[^/]+\/edit$/.test(route)
       || /^\/brand\/magnets\/campaigns(?:\/|$)/.test(route)
       || /^\/brand\/settings\/(?:integrations(?:\/(?:shopify|klaviyo|toki|amazon))?|tracking)$/.test(route)
       || route.startsWith("/brand/analytics/") || route.startsWith("/brand/resources/surveys/")
@@ -88,7 +88,7 @@ export async function serveStatic(
     return true;
   }
   const brandAsset = pathname.startsWith(BRAND_UI_ASSETS)
-    ? /^(?:(?:palette\/)?[a-z0-9_-]+\.(?:js|css|webp|png)|platform-icons\/[a-z0-9_-]+\.svg|(?:community-samples|recipe-ingredients)\/[a-z0-9_-]+\.webp)$/i.exec(pathname.slice(BRAND_UI_ASSETS.length))
+    ? /^(?:(?:palette\/)?[a-z0-9_-]+\.(?:js|css|webp|png)|platform-icons\/[a-z0-9_-]+\.(?:svg|png|webp)|(?:community-samples|recipe-ingredients)\/[a-z0-9_-]+\.webp)$/i.exec(pathname.slice(BRAND_UI_ASSETS.length))
     : null;
   const bundle = /^\/dashboard-assets\/(login-[A-Z0-9]+\.js)$/.exec(pathname);
   const loginPage = pathname === "/login" || pathname === "/login.html";

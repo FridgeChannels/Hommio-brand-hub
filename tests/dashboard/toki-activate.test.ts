@@ -4,10 +4,16 @@ import { expect, it, vi } from "vitest";
 import { handleAdminConnectionsApi } from "../../src/api/admin-connections.js";
 import { TokiCatalogShopError } from "../../src/integrations/toki-client.js";
 
-const mock = vi.hoisted(() => ({ catalog: vi.fn(), probe: vi.fn(), rpc: vi.fn() }));
+const mock = vi.hoisted(() => ({
+  catalog: vi.fn(), probe: vi.fn(), rpc: vi.fn(), loadTokiStatus: vi.fn(),
+  bindMembershipPremises: vi.fn(async (workspace: { shopifyConnected: boolean }) => {
+    workspace.shopifyConnected = true;
+  }),
+}));
 vi.mock("../../src/api/tenant-context.js", () => ({ getRequestCustomerId: async () => 71, assertRequestCanWriteConfig: async () => {} }));
 vi.mock("../../src/api/membership-premises.js", () => ({
-  bindMembershipPremises: async (w: { shopifyConnected: boolean }) => { w.shopifyConnected = true; },
+  bindMembershipPremises: mock.bindMembershipPremises,
+  loadTokiStatus: mock.loadTokiStatus,
 }));
 vi.mock("../../src/repositories/customer-shopify-config.repo.js", () => ({
   getShopifyConfigByCustomerId: async () => ({ shop_domain: "tea.myshopify.com" }),
@@ -38,4 +44,18 @@ it("confirms same-store catalog access before locking the program and saves a co
   expect(mock.rpc).toHaveBeenCalledExactlyOnceWith("hommio_activate_toki_catalog", expect.objectContaining({
     p_customer: 71, p_shop: "tea.myshopify.com", p_toki_shop_id: "toki-shop", p_entries: [{ id: "r1", title: "Tea", points: 120 }],
   }));
+});
+
+it("reads the saved Toki connection without loading activation prerequisites", async () => {
+  mock.bindMembershipPremises.mockClear();
+  mock.loadTokiStatus.mockImplementationOnce(async (workspace: { console: { tokiConnected: boolean } }) => {
+    workspace.console.tokiConnected = true;
+  });
+  const req = { method: "GET", headers: {} };
+  const res = { writeHead: vi.fn(), end: vi.fn(), setHeader: vi.fn() };
+  await handleAdminConnectionsApi(req as unknown as IncomingMessage, res as unknown as ServerResponse, "/api/admin/connections");
+  expect(res.writeHead.mock.calls[0]?.[0]).toBe(200);
+  expect(JSON.parse(res.end.mock.calls[0]?.[0])).toMatchObject({ toki: { connected: true, error: null } });
+  expect(mock.loadTokiStatus).toHaveBeenCalledExactlyOnceWith(expect.anything(), 71);
+  expect(mock.bindMembershipPremises).not.toHaveBeenCalled();
 });

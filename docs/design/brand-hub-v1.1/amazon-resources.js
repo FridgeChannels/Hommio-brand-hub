@@ -12,7 +12,7 @@
   const input = (id, type = 'text') => `<input id="${id}" type="${type}">`;
   const checked = id => document.getElementById(id)?.checked === true;
   const value = id => document.getElementById(id)?.value.trim() || '';
-  const fact = (label, text) => `<div class="res-kv"><span>${h(label)}</span><strong>${h(text || '—')}</strong></div>`;
+  const fact = (label, text, format=h) => `<div class="res-kv"><span>${h(label)}</span><strong>${format(text || '—')}</strong></div>`;
   const option = (id, label, selected) => `<option value="${h(id)}" ${id === selected ? 'selected' : ''}>${h(label)}</option>`;
   const select = (id, options, selected, action = '') => `<select id="${id}" ${action ? `data-change="${action}"` : ''}>${options.some(([value])=>value===selected)?'':H.emptySelectOption()}${options.map(entry => option(...entry, selected)).join('')}</select>`;
   const box = (id, label, yes = false, attrs = '') => `<label class="cp-tick"><input id="${id}" type="checkbox" ${yes ? 'checked' : ''} ${attrs}><span>${h(label)}</span></label>`;
@@ -103,12 +103,13 @@
   }
 
   const catalogActions = () => allowed(productsPath)
-    ? H.actionMenu('Amazon catalog',button('Sync SP-API catalog','amz-catalog-sync',{},'primary'),
-      button('Import catalog CSV','amz-product-import'),button('Add Amazon catalog item','amz-product-add',{},'primary')) : '';
+    ? H.actionMenu('Amazon catalog',H.button('Sync SP-API catalog','amz-catalog-sync',{variant:'primary',provider:'amazon'}),
+      H.button('Import catalog CSV','amz-product-import',{provider:'excel'}),
+      H.button('Add Amazon catalog item','amz-product-add',{variant:'primary',provider:'amazon'})) : '';
   function catalog() {
     const rows = list(productsPath)?.products;
-    const body = rows ? (rows.length ? `<div class="table-scroll" role="region" tabindex="0" aria-label="Amazon product catalog"><table class="data-table"><thead><tr><th>Product</th><th>ASIN</th><th>Selling account</th></tr></thead><tbody>${rows.map(row => `<tr><td>${button(row.product_name,'amz-catalog-detail',{'data-id':row.id},'ghost')}</td><td>${h(row.asin)}</td><td>${h(row.sellingAccount?.label || '—')}</td></tr>`).join('')}</tbody></table></div>` : '<p>No items have been entered for your selling accounts.</p>') : status(productsPath);
-    return `<section class="panel ops-block"><div class="panel-head"><h2>Selling account catalog</h2></div><div class="panel-body">${body}</div></section>`;
+    const body = rows ? (rows.length ? `<div class="table-scroll" role="region" tabindex="0" aria-label="Amazon product catalog"><table class="data-table"><thead><tr><th>Product</th><th>ASIN</th><th>Selling account</th></tr></thead><tbody>${rows.map(row => `<tr data-list-item><td>${button(row.product_name,'amz-catalog-detail',{'data-id':row.id},'ghost')}</td><td>${h(row.asin)}</td><td>${h(row.sellingAccount?.label || '—')}</td></tr>`).join('')}</tbody></table></div>` : '<p>No items have been entered for your selling accounts.</p>') : status(productsPath);
+    return `<section class="panel ops-block"><div class="panel-head"><h2>Selling account catalog</h2></div><div class="panel-body">${body}</div>${rows?H.listFooter(rows.length,'product'):''}</section>`;
   }
 
   async function setup() {
@@ -194,7 +195,7 @@
   }));
 
   function couponActions() {
-    return (allowed(couponsPath) ? button('Import Amazon Coupon','amz-coupon-start',{},'primary') : '') +
+    return (allowed(couponsPath) ? H.button('Import Amazon Coupon','amz-coupon-start',{variant:'primary',provider:'amazon'}) : '') +
       (list(couponsPath) ? button('Manage promotions','amz-promotions') : '');
   }
   function couponRows() {
@@ -342,7 +343,7 @@
     const data = fact('Sales account',row.sellingAccount?.label)+fact('Amazon period',row.amazon_period)+
       fact('Eligible ASINs',(row.eligible_asins || []).join(', '))+fact('Benefit',row.benefit_summary)+
       fact('Matched items',(row.products || []).map(product => product.product_name).filter(Boolean).join(', '))+
-      fact('FC display',row.is_visible_on_fc ? 'Shown' : 'Hidden')+(row.issue?.label ? `<p role="status">${h(row.issue.label)}</p>` : '')+
+      fact('FC display',row.is_visible_on_fc ? 'Shown' : 'Hidden',H.badge)+(row.issue?.label ? `<p role="status">${H.badge(row.issue.label)}</p>` : '')+
       (row.codePool ? fact('Available codes',String(row.codePool.available)) + fact('Assigned codes',String(row.codePool.assigned)) : '')+
       (editable && row.claim_code_mode === 'single_use' ? field('Import more single-use codes','<input type="file" data-change="amz-code-import" accept=".txt,.csv,.xlsx">') : '')+
       (detail.report ? `<p role="status">${h(detail.report.accepted)} accepted · ${h(detail.report.duplicates)} duplicate · ${h(detail.report.rejected)} rejected.</p>`+

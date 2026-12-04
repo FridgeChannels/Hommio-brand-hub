@@ -140,7 +140,7 @@
     const status = byId('points-status');
     if(hostedPoints){
       const pending=dirty();
-      status.innerHTML=pending?badge('Changes pending publication','amber'):'Saved configuration';
+      status.innerHTML=badge(pending?'Changes pending publication':'Saved configuration');
       byId('points-save-bar')?.toggleAttribute('hidden',!pending);
       for(const id of ['points-discard','points-save'])byId(id).disabled=!pending;
       byId('res-points-error').hidden=true;
@@ -148,8 +148,8 @@
     }
     const missing = draft.mode===loyalty && !canUseTiers();
     const content = dirty()
-      ? badge('Unsaved changes','amber')+(missing ? ' '+badge('Integration needs attention','amber') : '')
-      : missing ? badge('Integration needs attention','amber') : badge('Published','green');
+      ? badge('Unsaved changes')+(missing ? ' '+badge('Integration needs attention') : '')
+      : badge(missing?'Integration needs attention':'Published');
     if(status.innerHTML!==content) status.innerHTML = content;
     for(const id of ['points-discard','points-save']) byId(id).disabled = !dirty();
     byId('res-points-error').hidden = true;
@@ -157,27 +157,24 @@
 
   function programChoice(mode) {
     const label = settingLabel(mode);
+    const logo = H.providerLogo?.(mode===loyalty?'toki':'hommio')||'';
     return '<label class="points-program-choice"><input type="radio" name="points-program" value="'+h(mode)+'" aria-label="'+label+'" data-change="points-program" '+(draft.mode===mode?'checked':'')+
-      '><span><strong>'+label+'</strong><small>'+h(programDescriptions[mode])+'</small></span></label>';
+      '><span><strong class="points-program-label">'+logo+label+'</strong><small>'+h(programDescriptions[mode])+'</small></span></label>';
   }
 
   function pointProgram() {
-    if(hostedPoints){
-      const description=draft.mode===loyalty?'Use your loyalty provider to manage signed-in members’ points and rewards.':programDescriptions[draft.mode];
-      return '<p><strong>'+settingLabel(draft.mode)+'</strong></p><p class="muted">'+h(description)+'</p>';
-    }
     return '<div class="points-program-options" role="radiogroup" aria-label="Points Program">'+programChoice(hommio)+programChoice(loyalty)+'</div>';
   }
 
   function providerDetails() {
     if(draft.mode!==loyalty) return '';
     const toki = hostedPoints?livePoints.tokiConnected:H.connected('toki'), shopify = hostedPoints?livePoints.shopifyConnected:H.connected('shopify');
-    const connection = (provider,label) => link(label,'/brand/settings/integrations?provider='+provider+'&returnTo='+encodeURIComponent(route));
-    return '<div class="points-provider"><div><strong>Toki</strong> '+badge(toki?'Toki connected':'Toki disconnected',toki?'green':'neutral')+' '+
-      (hostedPoints?'':H.mockTag('Sample integration status.'))+'</div><p>'+ (shopify
+    const connection = (provider,label) => link(label,'/brand/settings/integrations?provider='+provider+'&returnTo='+encodeURIComponent(route),{provider});
+    return '<div class="points-provider"><div><strong>'+H.providerText('Toki')+'</strong> '+badge(toki?'Connected':'Disconnected')+' '+
+      (hostedPoints?'':H.mockTag('Sample integration status.'))+'</div><p>'+ H.providerText(shopify
         ? 'Members are matched by their signed-in Shopify account.'
         : 'Connect Shopify to identify signed-in members.')+'</p><div class="points-buttons">'+
-      connection('toki',toki?'Manage connection':'Connect Toki')+(!shopify?connection('shopify','Connect Shopify'):'')+'</div></div>';
+      connection('toki',toki?'Manage Toki connection':'Connect Toki')+(!shopify?connection('shopify','Connect Shopify'):'')+'</div></div>';
   }
 
   function section(title, body, id='') {
@@ -229,7 +226,7 @@
   }
 
   function earningRules() {
-    if(draft.mode===loyalty && !hostedPoints) return '<p>Toki controls earning rates and frequency. Hommio rules are retained for Hommio Points.</p>';
+    if(draft.mode===loyalty && !hostedPoints) return '<p>'+H.providerText('Toki controls earning rates and frequency. Hommio rules are retained for Hommio Points.')+'</p>';
     const rows = Object.entries(groups).map(([group,keys],index)=>{
       const actions = keys.flatMap(key=>draft.actions.filter(row=>row.actionKey===key));
       if(hostedPoints&&group==='General Actions')actions.push(...draft.actions.filter(row=>!actionKeys.has(row.actionKey)));
@@ -245,7 +242,7 @@
         : '<p class="muted">Current earning rules for eligible households.</p>')
       : '<p>Configure how many points households earn through different interactions with your brand.</p>'+
         '<p class="muted small">These rules apply to all eligible households.</p>';
-    return (hostedPoints && draft.mode===loyalty ? '<p>Set what a signed-in member earns. Toki posts the points to their account.</p>' : intro)+
+    return (hostedPoints && draft.mode===loyalty ? '<p>'+H.providerText('Set what a signed-in member earns. Toki posts the points to their account.')+'</p>' : intro)+
       '<div class="table-scroll points-earning-table" role="region" tabindex="0" aria-label="Points earning rules"><table class="data-table res-earn" aria-label="Points Earning Rules">'+
       '<thead><tr><th scope="col">Action</th><th scope="col">Enabled</th><th scope="col">Points per Action</th>'+
       '<th scope="col">Max Completions per Day</th></tr></thead>'+
@@ -263,38 +260,46 @@
     if(!coupon) return '<p class="muted">Coupon unavailable</p>';
     const columns = claimLimitColumn.value(coupon)==null ? couponColumns : [...couponColumns,claimLimitColumn];
     return '<dl class="points-coupon-facts">'+columns.map(({label,value})=>
-      '<div><dt>'+label+'</dt><dd>'+h(value(coupon)??'—')+'</dd></div>').join('')+'</dl>';
+      '<div><dt>'+label+'</dt><dd>'+(label==='Source'?H.providerText(value(coupon)??'—'):h(value(coupon)??'—'))+'</dd></div>').join('')+'</dl>';
   }
 
   function couponRuleTable(coupons) {
     if(!draft.rules.length) return '<p class="muted">No coupon unlock rules yet.</p>';
     const byId = new Map(coupons.map(coupon=>[coupon.id,coupon]));
-    const hasClaimLimit = draft.rules.some(rule=>{
+    const hasClaimLimit = !hostedPoints&&draft.rules.some(rule=>{
       const coupon=byId.get(rule.couponId);
       return coupon && claimLimitColumn.value(coupon)!=null;
     });
     const columns = hasClaimLimit ? [...couponColumns,claimLimitColumn] : couponColumns;
-    const headers = ['Coupon','Required Points','Status',...columns.map(column=>column.label),'Actions'];
+    const headers = hostedPoints?['Coupon','Status','Points required']:
+      ['Coupon','Required Points','Status',...columns.map(column=>column.label),'Actions'];
     const pending=new Set(hostedPoints?changedThresholds().map(change=>change.id):[]);
     const rows = draft.rules.map(rule=>{
       const coupon=byId.get(rule.couponId), name=coupon?.name??rule.couponId, state=availability(coupon);
-      const status=badge(rule.enabled?'Active':'Inactive',rule.enabled?'green':'neutral')+
-        (state==='Available'?'':' '+badge(state,'amber'));
-      const edit=hostedPoints&&!canEditThreshold(rule)?'<span class="muted">Read only</span>':
-        button('Edit','points-coupon-open',{attrs:{'data-id':rule.couponId,'aria-label':'Edit '+name}});
-      return '<tr data-coupon-rule><th scope="row">'+h(name)+'</th>'+
-        '<td><strong>'+h(rule.requiredPoints==null?'Set points':rule.requiredPoints+' pts')+'</strong>'+
-        (pending.has(rule.couponId)?'<small class="points-pending">Pending publication</small>':'')+'</td>'+
-        '<td><div class="points-rule-status">'+status+'</div></td>'+
-        columns.map(({value})=>'<td>'+h(coupon?(value(coupon)??'—'):'—')+'</td>').join('')+
+      const status=badge(rule.enabled?'Active':'Inactive')+(state==='Available'?'':' '+badge(state));
+      const edit=!hostedPoints||canEditThreshold(rule)?button('Edit','points-coupon-open',{
+        size:hostedPoints?'sm':undefined,attrs:{'data-id':rule.couponId,'aria-label':'Edit '+name}}):'';
+      const nameCell='<th scope="row">'+h(name)+'</th>';
+      const statusCell='<td><div class="points-rule-status">'+status+'</div></td>';
+      const threshold='<strong>'+h(rule.requiredPoints==null?'Set points':rule.requiredPoints+' pts')+'</strong>';
+      if(hostedPoints)return '<tr data-coupon-rule>'+nameCell+statusCell+
+        '<td><div class="points-threshold-control">'+threshold+edit+'</div>'+
+        (pending.has(rule.couponId)?'<small class="points-pending">Pending publication</small>':'')+'</td></tr>';
+      return '<tr data-coupon-rule>'+nameCell+'<td>'+threshold+'</td>'+statusCell+
+        columns.map(({label,value})=>{
+          const text=coupon?(value(coupon)??'—'):'—';
+          return '<td>'+(label==='Source'?H.providerText(text):h(text))+'</td>';
+        }).join('')+
         '<td>'+edit+'</td></tr>';
     }).join('');
-    return '<div class="table-scroll" role="region" tabindex="0" aria-label="Coupon unlock rules"><table class="data-table points-coupon-table" aria-label="Coupon Unlock Rules">'+
+    const label=hostedPoints?'Coupon Redemption Rules':'Coupon Unlock Rules';
+    return '<div class="table-scroll" role="region" tabindex="0" aria-label="'+label+'"><table class="data-table points-coupon-table'+
+      (hostedPoints?' points-redemption-table':'')+'" aria-label="'+label+'">'+
       '<thead><tr>'+headers.map(label=>'<th scope="col">'+label+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
   }
 
   function couponRules() {
-    if(draft.mode===loyalty) return '<p>Coupon unlocks are managed by Toki.</p>'+link('View provider coupons',base+'rewards');
+    if(draft.mode===loyalty) return '<p>'+H.providerText('Coupon unlocks are managed by Toki.')+'</p>'+link('View provider coupons',base+'rewards');
     const coupons=pointCoupons();
     return '<div class="points-rule-intro"><p>Set the number of points required for households to unlock each coupon.</p>'+
       (hostedPoints?'':button('Add Coupon Reward','points-coupon-open',{icon:'plus',attrs:{disabled:!coupons.length}}))+'</div>'+
@@ -302,24 +307,61 @@
       (!coupons.length?'<p class="muted">No imported coupons. '+link('Open Coupons',base+'rewards')+'</p>':'');
   }
 
-  H.page(route,()=>{
+  const pointsTabs=[
+    {key:'earning',label:'Points Earning Rules',contentId:'points-earning',body:()=>providerDetails()+earningRules()},
+    {key:'redemption',label:'Coupon Redemption Rules',contentId:'points-coupons',body:couponRules},
+  ];
+
+  function hostedRules(query) {
+    const selected=query.get('tab')==='redemption'?'redemption':'earning';
+    const tabs=pointsTabs.map(({key,label})=>{
+      const active=key===selected;
+      return '<button type="button" class="tab" role="tab" id="points-tab-'+key+'" aria-controls="points-panel-'+key+'" '+
+        'aria-selected="'+active+'" tabindex="'+(active?0:-1)+'" data-do="points-tab" data-tab="'+key+'">'+label+'</button>';
+    }).join('');
+    const panels=pointsTabs.map(({key,contentId,body})=>{
+      const active=key===selected;
+      return '<section class="panel points-section points-rule-panel" role="tabpanel" id="points-panel-'+key+'" aria-labelledby="points-tab-'+key+'"'+
+        (active?'':' hidden')+'><div class="panel-body" id="'+contentId+'">'+(active?body():'')+'</div></section>';
+    }).join('');
+    return '<div class="tabs points-tabs" id="points-tabs" role="tablist" aria-label="Points rules">'+tabs+'</div>'+panels;
+  }
+
+  H.page(route,(_path,query)=>{
     if(hostedPoints&&!livePoints)return H.head({title:'Points',desc:'Manage how households earn points and unlock coupon rewards.'})+
       (pointReadError?'<p role="alert">'+h(pointReadError)+'</p>'+button('Try again','points-retry'):'<p id="points-live-loading" role="status">Loading Points…</p>');
     loadDraft();
+    const rules=hostedPoints?hostedRules(query):section('Points Program',pointProgram()+'<div id="points-provider">'+providerDetails()+'</div>')+
+      section('Points Earning Rules',earningRules(),'points-earning')+section('Coupon Unlock Rules',couponRules(),'points-coupons');
     return H.head({title:'Points',desc:'Manage how households earn points and unlock coupon rewards.',
       actions:'<div class="points-status" id="points-status" role="status" tabindex="-1"></div>'})+
-      '<div class="points-page stack">'+section('Points Program',pointProgram()+'<div id="points-provider">'+providerDetails()+'</div>')+
-      section('Points Earning Rules',earningRules(),'points-earning')+
-      section('Coupon Unlock Rules',couponRules(),'points-coupons')+
+      '<div class="points-page stack">'+rules+
       '<footer id="points-save-bar" class="points-save-bar"'+(hostedPoints?' hidden':'')+'>'+errors('res-points-error')+'<div class="points-buttons">'+
       button('Discard','points-discard',{attrs:{id:'points-discard'}})+
       button(hostedPoints?'Review changes':'Save Changes','points-review',{variant:'primary',attrs:{id:'points-save'}})+'</div></footer></div>';
   });
 
+  H.action('points-tab',tab=>{
+    if(tab.getAttribute('aria-selected')==='true')return;
+    const query=new URLSearchParams(H.ctx.query);
+    if(tab.dataset.tab==='redemption')query.set('tab','redemption');
+    else query.delete('tab');
+    H.go(route+(query.size?'?'+query:''));
+    byId(tab.id)?.focus({preventScroll:true});
+  });
   H.action('points-retry',()=>{pointReadError='';H.render();});
   H.afterRender(({path})=>{
     if(path!==route){if(hostedPoints){livePoints=undefined;liveCanEdit=false;pointReadError='';draft=null;}return;}
     if(byId('points-status'))updateStatus();
+    byId('points-tabs')?.addEventListener('keydown',event=>{
+      const tab=event.target;
+      if(tab.getAttribute('role')!=='tab')return;
+      const destinations={Home:'earning',End:'redemption',
+        ArrowRight:tab.dataset.tab==='earning'?'redemption':'earning',ArrowLeft:tab.dataset.tab==='earning'?'redemption':'earning'};
+      if(!Object.hasOwn(destinations,event.key))return;
+      event.preventDefault();
+      byId('points-tab-'+destinations[event.key]).click();
+    });
     const pending=byId('points-live-loading');
     if(!pending)return;
     void (async()=>{
@@ -370,8 +412,8 @@
       '<div class="points-coupon-choices">'+coupons.map(({coupon,state,duplicate})=>{
         return '<label class="points-coupon-choice" data-filter-value="'+h([coupon.name,coupon.source,coupon.code].join(' ').toLowerCase())+'">'+
           '<input type="radio" name="points-coupon" value="'+h(coupon.id)+'" aria-label="'+h(coupon.name)+'" '+(duplicate||state!=='Available'?'disabled':'')+'>'+
-          '<span><strong>'+h(coupon.name)+'</strong><small>'+h(coupon.source)+'</small></span>'+
-          badge(duplicate?'Already linked':state,state==='Available' && !duplicate?'green':'neutral')+'</label>';
+          '<span><strong>'+h(coupon.name)+'</strong><small>'+H.providerText(coupon.source)+'</small></span>'+
+          badge(duplicate?'Already linked':state)+'</label>';
       }).join('')+'</div><p class="muted" data-empty-filter hidden>No matching imported coupons.</p></fieldset>';
   }
 
@@ -385,7 +427,7 @@
     const canAdd = choices.some(({state,duplicate})=>state==='Available'&&!duplicate);
     const empty = canAdd ? '' : '<p class="muted">No unlinked coupons are available. '+link('Open Coupons',base+'rewards')+'</p>';
     const details = rule
-      ? '<h3>'+h(coupon?.name??rule.couponId)+'</h3>'+badge(availability(coupon),availability(coupon)==='Available'?'green':'amber')+couponFacts(coupon)
+      ? '<h3>'+h(coupon?.name??rule.couponId)+'</h3>'+badge(availability(coupon))+couponFacts(coupon)
       : couponSelector(choices)+empty;
     const inputAttrs=hostedPoints?'autofocus data-input="points-threshold-input" data-saved-value="'+h(rule.requiredPoints)+'"':rule?'autofocus':'';
     const editStatus=hostedPoints?'<p class="muted small">Apply stages this threshold for review. It takes effect after publishing.</p>':
@@ -477,7 +519,7 @@
       ? changedActions().map(({key})=>key==='add_shopping_item'?'<p>The shopping list rule applies to items added after publishing.</p>':
         '<p>'+h(initial.actions.find(saved=>saved.id===key).name)+' applies to eligible activity after publishing.</p>').join('')+
         (thresholds.length?thresholdSummary+'<p>'+unlockCopy+'</p>':'')
-      : '<p>'+(draft.mode===loyalty?'Toki will provide balances and rewards.':unlockCopy)+'</p>';
+      : '<p>'+H.providerText(draft.mode===loyalty?'Toki will provide balances and rewards.':unlockCopy)+'</p>';
     H.dialog('Review Points changes','<div class="res-form"><p><strong>'+settingLabel(draft.mode)+'</strong></p>'+
       '<p>All eligible households in this brand’s DTC channel.</p>'+
       (hostedPoints?'<p>Changes apply when published.</p>':'<p>Effective immediately in this preview workspace.</p>')+

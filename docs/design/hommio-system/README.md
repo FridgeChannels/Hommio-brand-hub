@@ -4,6 +4,8 @@
 
 [项目审计与入口清单](01-project-audit.md) · [UI UX Pro Max 生成原稿](00-ui-ux-pro-max.md) · [验收报告](validation.md)
 
+[全站状态标签规范](08-component-states.md#状态标签)
+
 1. [Design principles](01-design-principles.md)
 2. [Color system](02-color-system.md)
 3. [Typography](03-typography.md)

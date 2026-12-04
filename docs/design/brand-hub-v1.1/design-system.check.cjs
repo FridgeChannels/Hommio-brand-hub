@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { test, before, after } = require('node:test');
 const { chromium } = require('playwright');
 const { join } = require('node:path');
+const { readFile } = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
 
 const origin = process.env.HUB_LIVE_ORIGIN || 'http://127.0.0.1:4180';
@@ -268,9 +269,9 @@ test('populated preview pages show their business fields without page overflow o
   const { join } = require('node:path');
   const file = pathToFileURL(join(__dirname, 'index.html')).href + '#';
   const fixtures = [
-    ['/orders', 'Order list', '2,400'],
+    ['/orders', 'Orders', '2,400'],
     ['/magnets/batches', 'Batches', 'BATCH-1048-01'],
-    ['/magnets/campaigns', 'Campaigns', 'Morning ritual'],
+    ['/magnets/campaigns', 'Banner', 'Morning ritual'],
     ['/resources/products', 'Products', 'Daybreak blend'],
     ['/resources/quikr', 'Quikr', /fieldwork\.example\/products\/daybreak-blend/],
     ['/resources/rewards', 'Coupons', 'Morning ritual · 10% off'],
@@ -568,17 +569,124 @@ test('formal DTC Coupons removes the segment header action while retaining impor
   }
 });
 
-test('formal Campaign Review keeps the in-page SN preview as its only preview action', async () => {
+async function routeBrandShell(page) {
+  const html = (await readFile(join(__dirname, 'index.html'), 'utf8')).replace('<head>', '<head><base href="/brand-ui-assets/">');
+  await page.route(origin + root + '/**', route => route.fulfill({ contentType: 'text/html', body: html }));
+}
+
+test('Brand Hub hides content panel borders while keeping table lines and controls visible', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page.setDefaultTimeout(3500);
+  const order = { id: '156', template: 'QA magnet', quantity: 6, stage: 'design_in_progress' };
+  const responses = {
+    '/api/auth/me': { customer: { id: 824, nickname: 'Panel fixture' }, access: { canWriteConfig: true } },
+    '/api/admin/orders': { orders: [order, { ...order, id: '157', stage: 'delivered' }] },
+    '/api/admin/batches': { defaultCapacity: 1000, orders: [{ id: order.id, boxes: [{ id: 'QA-BATCH', quantity: 1, sns: ['QA-CARD'] }] }] },
+    '/api/admin/products': { products: [{ id: 'product-1', title: 'QA oats', sku: 'PANEL-OATS', tags: [] }] },
+    '/api/admin/recipes': { recipes: [{ id: 'recipe-1', title: 'QA oat bowl', enabled: true }] },
+    '/api/admin/quikr': { shortcuts: [] },
+    '/api/admin/community': { enabled: true, sync: true, posts: [], availableTags: [], discovery: {
+      revision: 1, criteria: { platforms: ['Instagram'], keywords: ['QA roasted oats'], hashtags: [], accounts: [] }, run: null,
+    } },
+  };
+  try {
+    await routeBrandShell(page);
+    await page.route('**/api/**', route => route.fulfill({ json: responses[new URL(route.request().url()).pathname] || {} }));
+    const main = page.locator('main');
+    const orders = origin + root + '/orders';
+    const orderLink = page.getByRole('link', { name: order.id, exact: true });
+    const orderQuantity = main.getByRole('row').filter({ has: orderLink }).getByRole('cell', { name: '6', exact: true });
+    const sidebar = page.getByRole('navigation', { name: 'Main navigation' });
+    const paint = async field => {
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      return field.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        if (rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth) return performance.now();
+        throw new Error(`${el.textContent} outside the viewport at ${rect.x}, ${rect.y}`);
+      });
+    };
+    const clickAndPaint = async (control, field) => {
+      const start = performance.now();
+      await control.click();
+      await field.waitFor();
+      await paint(field);
+      return performance.now() - start;
+    };
+    const verifyPanels = async label => {
+      const borders = await main.locator(':is(.panel, .order-paper, .community-surface):visible').evaluateAll(panels => panels.map(panel => {
+        const style = getComputedStyle(panel);
+        return [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth];
+      }));
+      assert.ok(borders.length > 0, label + ' has content panels');
+      for (const border of borders) assert.deepEqual(border, ['0px', '0px', '0px', '0px'], label);
+    };
+
+    await page.goto(orders + '?channel=dtc');
+    await orderQuantity.waitFor();
+    const direct = await paint(orderQuantity);
+    await verifyPanels('Orders');
+    const filter = main.getByRole('combobox', { name: 'Filter by status' });
+    const borderWidth = (item, side = 'bottom') => item.evaluate((el, edge) => parseFloat(getComputedStyle(el).getPropertyValue('border-' + edge + '-width')), side);
+    assert.ok(await borderWidth(filter) > 0);
+    assert.ok(await borderWidth(main.locator('tbody tr').first().getByRole('cell').first()) > 0);
+    assert.ok(await borderWidth(main.locator('.list-footer'), 'top') > 0);
+    await filter.selectOption({ label: 'Design In Progress' });
+    assert.equal(await main.locator('tbody tr').count(), 1);
+    await filter.selectOption('');
+    const table = main.getByRole('region', { name: 'Fulfillment records' });
+    for (const [width, zoom] of [[809, ''], [1920, ''], [1150, '150%']]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(value => { document.body.style.zoom = value; }, zoom);
+      await verifyPanels(`Orders ${width}px`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      assert.equal(await table.evaluate(el => getComputedStyle(el).borderTopLeftRadius), '12px');
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.evaluate(() => { document.body.style.zoom = ''; });
+    const detailQuantity = main.locator('.order-items-table').getByRole('cell', { name: '6', exact: true });
+    const detailClick = await clickAndPaint(orderLink, detailQuantity);
+    await verifyPanels('Order detail');
+    await page.goto(orders + '/' + order.id);
+    await detailQuantity.waitFor();
+    const detailDirect = await paint(detailQuantity);
+    const orderClick = await clickAndPaint(sidebar.getByRole('link', { name: 'Orders', exact: true }), orderQuantity);
+    assert.ok([direct, orderClick, detailDirect, detailClick].every(ms => ms >= 0 && ms < 1000));
+    console.log(`1280px Orders direct/sidebar ${Math.round(direct)}/${Math.round(orderClick)} ms, detail direct/row ${Math.round(detailDirect)}/${Math.round(detailClick)} ms`);
+
+    const lists = [
+      ['Batches', '/magnets/batches', main.getByRole('link', { name: 'QA-BATCH', exact: true })],
+      ['Products', '/resources/products', main.getByText('QA oats', { exact: true })],
+      ['Recipes', '/resources/recipes', main.getByRole('link', { name: 'QA oat bowl', exact: true })],
+      ['Quikr', '/resources/quikr', main.getByText('/me?tab=earn', { exact: true })],
+      ['Community', '/resources/community', main.getByRole('button', { name: 'Remove QA roasted oats', exact: true })],
+    ];
+    for (const [name, path, field] of lists) {
+      await page.goto(origin + root + path);
+      await field.waitFor();
+      const first = await paint(field);
+      await verifyPanels(name);
+      await sidebar.getByRole('link', { name: 'Orders', exact: true }).click();
+      const viaSidebar = await clickAndPaint(sidebar.getByRole('link', { name, exact: true }), field);
+      assert.ok(first < 1000 && viaSidebar >= 0 && viaSidebar < 1000, `${name} ${first}/${viaSidebar} ms`);
+      console.log(`${name} direct/sidebar ${Math.round(first)}/${Math.round(viaSidebar)} ms`);
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test('formal Campaign Review opens the shared Audience preview', async () => {
   const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
+  page.setDefaultTimeout(3500);
   const path = '/brand/magnets/campaigns';
   const name = 'Saved review campaign';
   const id = '0db96ae6-b6cc-446d-aea7-a976da6211ed';
-  const sn = 'REVIEW-QA-SN';
-  const previewRequests = [];
   try {
+    await routeBrandShell(page);
     await page.route('**/api/**', route => {
       const request = route.request();
       switch (new URL(request.url()).pathname) {
+        case '/api/auth/me': return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
         case '/api/admin/campaigns':
           return route.fulfill({ json: { campaigns: [{
             id, name, status: 'ended', startsAt: '2026-12-02T03:30:00Z', endsAt: '2026-12-02T04:16:00Z',
@@ -586,9 +694,6 @@ test('formal Campaign Review keeps the in-page SN preview as its only preview ac
           }] } });
         case '/api/admin/campaigns/counts':
           return route.fulfill({ json: { counts: { [id]: 5 } } });
-        case '/api/admin/campaigns/preview':
-          previewRequests.push([request.method(), request.postDataJSON()]);
-          return route.fulfill({ json: { sn, channel: 'dtc', products: [{ title: 'Saved card product' }] } });
         default:
           return route.fulfill({ status: 401, json: { error: 'Sign in' } });
       }
@@ -602,7 +707,7 @@ test('formal Campaign Review keeps the in-page SN preview as its only preview ac
     await page.goto(origin + path + '/' + id + '?channel=dtc');
     await field.waitFor();
     const direct = await paintedAt();
-    assert.equal(await review.getByRole('button', { name: 'Open consumer preview', exact: true }).count(), 0);
+    assert.equal(await review.locator('iframe').count(), 0);
 
     await page.goto(origin + path + '?channel=dtc');
     const entry = page.getByRole('main').getByRole('link', { name, exact: true });
@@ -610,12 +715,13 @@ test('formal Campaign Review keeps the in-page SN preview as its only preview ac
     await page.evaluate(() => document.addEventListener('click', () => performance.mark('campaign-review-click'), { capture: true, once: true }));
     await entry.click();
     const switched = await paintedAt() - await page.evaluate(() => performance.getEntriesByName('campaign-review-click')[0].startTime);
-    assert.equal(await review.getByRole('button', { name: 'Open consumer preview', exact: true }).count(), 0);
-    await review.getByRole('textbox', { name: 'Registered card SN' }).fill(sn);
-    await review.getByRole('button', { name: 'Preview by SN', exact: true }).click();
-    await review.getByText('Saved card product', { exact: true }).waitFor();
-    assert.deepEqual(previewRequests, [['POST', { sn }]]);
-    assert.equal(new URL(page.url()).pathname, path + '/' + id);
+    await review.getByRole('button', { name: 'Preview', exact: true }).click();
+    await page.waitForURL(url => url.pathname === '/brand/magnets/preview' && url.searchParams.get('id') === id);
+    await page.locator('.ep-picker summary').click();
+    await page.getByText('No Audience Groups in this channel.').waitFor();
+    assert.equal(await page.getByRole('textbox', { name: 'Registered card SN' }).count(), 0);
+    await page.getByRole('link', { name: 'Back to editor' }).click();
+    await field.waitFor();
     assert.ok(direct < 1000 && switched < 1000, `Campaign name direct/list: ${direct}/${switched} ms`);
     console.log(`809px formal DTC Campaign Review: ${Math.round(direct)}/${Math.round(switched)} ms (direct/list)`);
   } finally {
@@ -668,7 +774,7 @@ test('Campaigns shows Active rows first without changing group order or the stat
 
     await page.goto(origin + '/brand/analytics?channel=dtc');
     await page.evaluate(() => document.addEventListener('click', () => performance.mark('campaign-sidebar'), { capture: true, once: true }));
-    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Campaigns', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Banner', exact: true }).click();
     const switched = await paintedAt() - await page.evaluate(() => performance.getEntriesByName('campaign-sidebar')[0].startTime);
     assert.deepEqual(await names(), expected);
     assert.ok(direct < 1000 && switched < 1000, `First active campaign direct/sidebar: ${direct}/${switched} ms`);
@@ -772,58 +878,91 @@ test('Recipe row Actions stays inside the viewport beyond the table scroll bound
   }
 });
 
-test('Shopify coupon drawer groups code sync and save without moving Cancel', async () => {
+test('Shopify coupon list displays coupon attributes and unlock rules without opening a drawer', async () => {
   const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
   page.setDefaultTimeout(3500);
   const title = 'QA linked coupon';
   const coupon = { id: 'linked-coupon', title, source: 'shopify', shopifyLinked: true,
-    externalId: 'gid://shopify/DiscountCodeNode/4488', campaignStatus: 'active', asins: [], unlocks: [], claimLimit: 10 };
-  let saved;
-  let codeReads = 0;
+    externalId: 'gid://shopify/DiscountCodeNode/4488', campaignStatus: 'active', asins: [],
+    unlocks: [{conditionKey:'points',audience:'everyone',points:120}],
+    shopifyDisplay: {codes:['MAGNET-SHIP'],type:'Free shipping',classes:['Shipping discount'],
+      details:['All customers','Minimum purchase of $50.00'],hasMoreCodes:false} };
+  const requests = [];
   try {
+    await routeBrandShell(page);
     await page.route('**/api/**', route => {
       const request = route.request();
       const { pathname } = new URL(request.url());
-      if (pathname === '/api/admin/coupons/codes') {
-        codeReads++;
-        return route.fulfill({ json: { codes: [], pageInfo: {}, canWrite: true } });
-      }
+      if (pathname.startsWith('/api/admin/coupons')) requests.push([request.method(),pathname]);
+      if (pathname === '/api/auth/me') return route.fulfill({json:{customer:{nickname:'Coupon QA'},access:{canWriteConfig:true}}});
       if (pathname === '/api/admin/coupons') {
-        if (request.method() !== 'GET') {
-          saved = request.postDataJSON();
-          coupon.claimLimit = saved.claimLimit;
-        }
         return route.fulfill({ json: { source: 'shopify', shop: 'fixture.myshopify.com', canWrite: true, coupons: [coupon] } });
       }
       return route.fulfill({ status: 401, json: { error: 'Sign in' } });
     });
     await page.goto(origin + root + '/resources/rewards?channel=dtc');
-    const openCoupon = page.getByRole('button', { name: 'Open ' + title, exact: true });
-    await openCoupon.click();
-    const drawer = page.getByRole('dialog', { name: title, exact: true });
-    const trigger = drawer.getByRole('button', { name: 'Actions for ' + title });
-    const menu = drawer.getByRole('group', { name: 'Actions for ' + title });
-    assert.ok(await drawer.getByRole('button', { name: 'Cancel', exact: true }).isVisible());
-    assert.equal(await drawer.getByRole('button', { name: 'Sync codes', exact: true }).count(), 0);
-    await trigger.click();
-    assert.deepEqual(await menu.getByRole('button').allTextContents(), ['Sync codes', 'Save changes']);
-    await menu.getByRole('button', { name: 'Sync codes', exact: true }).click();
-    await page.getByText('No Shopify codes on this page.', { exact: true }).waitFor();
-    assert.equal(codeReads, 1);
-    await page.getByRole('button', { name: 'Back to coupon', exact: true }).click();
-    await drawer.getByRole('spinbutton', { name: 'Hommio claim limit' }).fill('12');
-    await trigger.click();
-    await menu.getByRole('button', { name: 'Save changes', exact: true }).click();
-    await page.getByText('Coupon saved.', { exact: true }).waitFor();
-    assert.deepEqual(saved, { action: 'save', id: coupon.id, enabled: true, claimLimit: 12 });
-    await openCoupon.click();
-    assert.equal(await drawer.getByRole('spinbutton', { name: 'Hommio claim limit' }).inputValue(), '12');
+    const list = page.locator('#res-list-rewards table');
+    await list.getByText('MAGNET-SHIP',{exact:true}).waitFor();
+    assert.deepEqual(await list.getByRole('columnheader').allTextContents(), ['Code','Type','Details','Source','Unlock conditions']);
+    await list.getByText('MAGNET-SHIP',{exact:true}).waitFor();
+    await list.getByText('Free shipping',{exact:true}).waitFor();
+    await list.getByText('Minimum purchase of $50.00',{exact:true}).waitFor();
+    await list.getByText('120 points',{exact:true}).waitFor();
+    await page.getByRole('searchbox',{name:'Search Coupon inventory'}).fill('MAGNET-SHIP');
+    assert.equal(await list.locator('tbody tr:visible').count(),1);
+    assert.equal(await list.locator('tbody button, tbody a, tbody [data-do]').count(),0);
+    await list.getByText('MAGNET-SHIP',{exact:true}).click();
+    await list.getByText('All customers',{exact:true}).click();
+    assert.equal(await page.getByRole('dialog').count(),0);
+    assert.deepEqual(requests,[['GET','/api/admin/coupons']]);
   } finally {
     await page.close();
   }
 });
 
-test('Campaign Review shows the saved Banner page in Basic information', async () => {
+test('Shopify coupon list fills missing codes after showing saved rules and reports an expired grant', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page.setDefaultTimeout(3500);
+  const display = { codes: [], type: 'Free shipping', classes: ['Shipping discount'], details: ['All customers'], hasMoreCodes: false };
+  const coupon = { id: 'missing-code', title: 'Internal discount title', source: 'shopify',
+    externalId: 'gid://shopify/DiscountCodeNode/4488', asins: [], unlocks: [], shopifyDisplay: display };
+  let release, expire = false;
+  const reply = new Promise(resolve => { release = resolve; });
+  try {
+    await routeBrandShell(page);
+    await page.route('**/api/**', async route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === '/api/auth/me') return route.fulfill({ json: { customer: { nickname: 'Coupon QA' } } });
+      if (pathname === '/api/admin/coupons') return route.fulfill({ json: { source: 'shopify', coupons: [coupon], needsShopifyCodes: true } });
+      if (pathname === '/api/admin/coupons/shopify-codes') {
+        await reply;
+        return expire ? route.fulfill({ status: 409, json: { code: 'shopify_reauthorization_required' } }) :
+          route.fulfill({ json: { displays: { [coupon.id]: { ...display, codes: ['REAL-CODE'] } } } });
+      }
+      return route.fulfill({ status: 404, json: {} });
+    });
+    await page.goto(origin + root + '/resources/rewards');
+    const table = page.locator('#res-list-rewards table');
+    const code = table.getByText('REAL-CODE', { exact: true });
+    await table.getByText('All customers', { exact: true }).waitFor();
+    const search = page.getByRole('searchbox', { name: 'Search Coupon inventory' });
+    await search.fill('REAL-CODE');
+    release();
+    await code.waitFor();
+    assert.equal(await search.inputValue(), 'REAL-CODE');
+    assert.equal(await search.evaluate(el=>el===document.activeElement), true);
+    expire = true;
+    await page.reload();
+    await page.getByRole('status').getByText(/Shopify authorization.*missing coupon codes/i).waitFor();
+    await table.getByText('All customers', { exact: true }).waitFor();
+    assert.equal(await table.getByText('Internal discount title', { exact: true }).count(), 0);
+  } finally {
+    release();
+    await page.close();
+  }
+});
+
+test('Campaign Review shows the saved Banner destination under Creative', async () => {
   const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
   page.setDefaultTimeout(3000);
   const path = root + '/magnets/campaigns';
@@ -842,6 +981,7 @@ test('Campaign Review shows the saved Banner page in Basic information', async (
   try {
     await page.route('**/api/**', route => {
       const { pathname, searchParams } = new URL(route.request().url());
+      if (pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
       if (pathname === '/api/admin/campaigns') return route.fulfill({ json: { campaigns: [
         record(id, 'Activity Banner', { destinationType: 'activity', url: destination }),
         record(productCampaign, 'Product Banner', { destinationType: 'product', productId }),
@@ -860,14 +1000,17 @@ test('Campaign Review shows the saved Banner page in Basic information', async (
       has: page.getByRole('heading', { name: 'Basic information', exact: true }),
     });
     const labels = basic.locator('dt');
-    const bannerPage = basic.locator('dl > div').filter({ has: page.locator('dt').filter({ hasText: /^Banner page$/ }) });
+    const creative = page.locator('.mx-review-layout .panel').filter({
+      has: page.getByRole('heading', { name: 'Creative', exact: true }),
+    });
+    const bannerPage = creative.locator('dl > div').filter({ has: page.locator('dt').filter({ hasText: /^(Banner destination|Product)$/ }) });
     const activity = bannerPage.getByRole('link', { name: destination, exact: true });
     const verifyActivity = async () => {
       await basic.getByText('Activity Banner', { exact: true }).waitFor();
-      assert.deepEqual(await labels.allTextContents(), ['Campaign name', 'Banner page', 'Start / end']);
+      assert.deepEqual(await labels.allTextContents(), ['Campaign name', 'Priority', 'Starts', 'Ends', 'Description']);
       assert.equal(await activity.getAttribute('href'), destination);
       const bounds = await activity.boundingBox();
-      assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 809 && bounds.y < 749);
+      assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 809);
       return activity.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))));
     };
     await page.goto(origin + path + '/' + id + '?channel=dtc');
@@ -893,15 +1036,12 @@ test('Campaign Review shows the saved Banner page in Basic information', async (
   }
 });
 
-test('Campaigns hides raw Banner priorities and numbers at most five placements for the selected card', async () => {
+test('Campaigns reports Banner positions as card-dependent for active campaigns', async () => {
   const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
   page.setDefaultTimeout(3000);
   const path = root + '/magnets/campaigns';
   const active = '29d3bbaa-6b6f-4b07-b534-bfa3ca15822a';
   const ended = '0db96ae6-b6cc-446d-aea7-a976da6211ed';
-  const sn = 'QA-PLACEMENTS';
-  const names = ['First card Banner', 'Second card Banner', 'Third card Banner',
-    'Fourth card Banner', 'Fifth card Banner', 'Sixth card Banner'];
   const records = [
     { id: ended, name: 'Historical campaign', status: 'ended', priority: 97 },
     { id: active, name: 'Active campaign', status: 'published', priority: -4 },
@@ -910,15 +1050,12 @@ test('Campaigns hides raw Banner priorities and numbers at most five placements 
     audienceMode: 'all', audience: [], blocks: [], ...row,
   }));
   try {
+    await routeBrandShell(page);
     await page.route('**/api/**', route => {
-      const request = route.request();
-      const { pathname } = new URL(request.url());
+      const { pathname } = new URL(route.request().url());
+      if (pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
       if (pathname === '/api/admin/campaigns') return route.fulfill({ json: { campaigns: records } });
       if (pathname === '/api/admin/campaigns/counts') return route.fulfill({ json: { counts: {} } });
-      if (pathname === '/api/admin/campaigns/preview') {
-        assert.deepEqual(request.postDataJSON(), { sn });
-        return route.fulfill({ json: { sn, channel: 'dtc', banners: names.map(title => ({ title })) } });
-      }
       return route.fulfill({ status: 401, json: { error: 'Sign in' } });
     });
     await page.goto(origin + path + '?channel=dtc');
@@ -934,16 +1071,9 @@ test('Campaigns hides raw Banner priorities and numbers at most five placements 
     const status = page.getByRole('combobox', { name: 'Filter by status' });
     await status.selectOption('Ended');
     assert.equal(await position('Historical campaign').innerText(), '—');
+    assert.equal(await activeLink.count(), 0);
     await status.selectOption('');
-    await activeLink.click();
-    const preview = page.locator('.mx-review-layout .panel').filter({
-      has: page.getByRole('heading', { name: 'Consumer experience preview', exact: true }),
-    });
-    await preview.getByRole('textbox', { name: 'Registered card SN' }).fill(sn);
-    await preview.getByRole('button', { name: 'Preview by SN', exact: true }).click();
-    await preview.getByRole('heading', { name: 'Banner placements', exact: true }).waitFor();
-    assert.deepEqual(await preview.locator('ol li span').allTextContents(),
-      names.slice(0, 5).map((name, index) => '#' + (index + 1) + ' · ' + name));
+    assert.equal(await position('Active campaign').innerText(), 'By card');
   } finally {
     await page.close();
   }
@@ -961,8 +1091,10 @@ test('native dropdowns share the arrow inset and keep the Campaign status filter
     priority: 1, audienceMode: 'all', audience: [], blocks: [], ...row,
   }));
   try {
+    await routeBrandShell(page);
     await page.route('**/api/**', route => {
       switch (new URL(route.request().url()).pathname) {
+        case '/api/auth/me': return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
         case '/api/admin/campaigns': return route.fulfill({ json: { campaigns: records } });
         case '/api/admin/campaigns/counts': return route.fulfill({ json: { counts: {} } });
         case '/api/admin/recipes': return route.fulfill({ json: { recipes: [
@@ -1008,7 +1140,7 @@ test('native dropdowns share the arrow inset and keep the Campaign status filter
     assert.equal(forcedColors.image, 'none');
     await page.emulateMedia({ forcedColors: 'none' });
     await page.goto(origin + root + '/resources/recipes?channel=dtc');
-    await verify(page.getByRole('combobox', { name: 'Sort by', exact: true }));
+    await verify(page.getByRole('combobox', { name: 'Status', exact: true }));
   } finally {
     await page.close();
   }
@@ -1028,8 +1160,8 @@ test('page-level list search sits beside the title and filters its original reco
     '/api/admin/recipes': { recipes: [{ id: 'search-recipe', title: 'Searchable recipe', enabled: true }] },
   };
   const lists = [
-    ['/orders', 'Order list', 'search-order'], ['/magnets/batches', 'Batches', 'search-batch'],
-    ['/magnets/campaigns', 'Campaigns', 'Searchable campaign'], ['/resources/products', 'Products', 'Searchable product'],
+    ['/orders', 'Orders', 'search-order'], ['/magnets/batches', 'Batches', 'search-batch'],
+    ['/magnets/campaigns', 'Banner', 'Searchable campaign'], ['/resources/products', 'Products', 'Searchable product'],
     ['/resources/rewards', 'Coupons', 'Searchable coupon'], ['/resources/surveys', 'Survey', 'Searchable survey'],
     ['/resources/recipes', 'Recipes', 'Searchable recipe'],
   ];
@@ -1169,8 +1301,10 @@ test('Campaign wizard uses Previous and Next with directional icons and keeps th
   try {
     await page.route('**/api/**', route => {
       const { pathname } = new URL(route.request().url());
+      if (pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
       if (pathname === '/api/admin/campaigns') return route.fulfill({ json: { campaigns: [record] } });
       if (pathname === '/api/admin/campaigns/counts') return route.fulfill({ json: { counts: {} } });
+      if (pathname === '/api/admin/campaigns/banner-products') return route.fulfill({ json: { products: [{ id: 'wizard-product', title: 'Preview product' }] } });
       if (pathname === '/api/admin/campaigns/editor') return route.fulfill({ json: { batches: [], dimensions: [] } });
       return route.fulfill({ status: 401, json: { error: 'Sign in' } });
     });
@@ -1203,7 +1337,8 @@ test('Campaign wizard uses Previous and Next with directional icons and keeps th
 
     await previous.press('Enter');
     assert.match(await current.innerText(), /Basic Information/);
-    await footer.getByRole('link', { name: 'Back to campaigns', exact: true }).waitFor();
+    await main.locator('.page-head').getByRole('link', { name: 'Back to campaigns', exact: true }).waitFor();
+    assert.equal(await footer.getByRole('link', { name: 'Back to campaigns', exact: true }).count(),0);
     await next.press('Enter');
     assert.match(await current.innerText(), /Audience/);
     const audience=main.getByRole('region',{name:'Audience 1',exact:true});
@@ -1212,8 +1347,10 @@ test('Campaign wizard uses Previous and Next with directional icons and keeps th
     await audience.getByRole('button',{name:'Preview Audience',exact:true}).click();
     await audience.locator('.ab-result > dl dd').filter({hasText:/^18$/}).waitFor();
     await next.click();
-    assert.match(await current.innerText(), /Experience/);
-    await main.getByRole('heading',{name:'Audience 1',exact:true}).waitFor();
+    assert.match(await current.innerText(), /Creative/);
+    await main.getByRole('combobox',{name:'Product',exact:true}).selectOption('wizard-product');
+    await main.getByLabel('Upload Image',{exact:true}).waitFor();
+    assert.equal(await main.getByRole('heading',{name:'Audience 1',exact:true}).count(),0);
     await previous.click();
     assert.match(await current.innerText(), /Audience/);
   } finally {

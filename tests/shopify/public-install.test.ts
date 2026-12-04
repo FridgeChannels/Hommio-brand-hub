@@ -149,6 +149,7 @@ it("starts Shopify authentication before Brand Hub sign-in and binds only on exp
   mock.current.mockResolvedValue(operator());
   const review = await confirm(cookie);
   expect(review.status).toBe(200);
+  expect(review.text).toContain('<img src="/brand-ui-assets/shopify-logo.png" alt="" aria-hidden="true">Shopify');
   expect(review.text).toContain("Brand &lt;QA&gt;");
   expect(review.text).toContain("Shop &lt;QA&gt;");
   expect(review.text).not.toMatch(/private-callback-code|must-stay-private|unit-test-secret/);

@@ -274,7 +274,7 @@ test('a saved all-card Campaign can publish and return without a batch, includin
     });
     await page.goto(origin+path);
     await page.locator('.setup-next').getByRole('link',{name:'Preview & Publish',exact:true}).click();
-    const publish=page.getByRole('button',{name:'Publish campaign',exact:true});
+    const publish=page.getByRole('button',{name:'Publish',exact:true});
     const confirm=async()=>{
       await publish.click();
       await page.getByRole('button',{name:'Confirm publish',exact:true}).click();
@@ -370,12 +370,16 @@ test('registered batch distribution is saved against the selected batch before i
   try{
     const page=await fixturePage(browser);
     const batchId='b8e3cfb1-83ff-4566-b4e6-1222ebea0646';
-    let saved=false, returned=false;
+    let saved=false, returned=false, attempts=0;
     await page.route('**/api/admin/setup-status?**',route=>{
       if(route.request().method()==='POST'){
         const body=route.request().postDataJSON();
         if(body.action==='start')return route.fulfill({json:{token}});
-        if(body.action==='confirm-batch'){assert.equal(body.batchId,batchId);saved=true;}
+        if(body.action==='confirm-batch'){
+          assert.equal(body.batchId,batchId);
+          if(++attempts===1)return route.fulfill({status:503,json:{error:'Could not confirm this batch.'}});
+          saved=true;
+        }
         if(body.action==='return'){assert.ok(saved);assert.equal(body.subject,batchId);returned=true;}
         return route.fulfill({json:{}});
       }
@@ -389,8 +393,14 @@ test('registered batch distribution is saved against the selected batch before i
       orders:[{id:'15',boxes:[{id:batchId,capacity:100,sns:['QA-12345']}]}]}}));
     await page.goto(origin+path);
     await page.getByRole('link',{name:'Batch Configuration',exact:true}).click();
-    await page.getByText('1 registered card is eligible for campaign distribution.',{exact:true}).waitFor();
-    await page.getByRole('button',{name:'Confirm distribution'}).click();
+    const overview=page.getByRole('heading',{name:'Batch overview',exact:true}).locator('xpath=ancestor::section');
+    await overview.waitFor();
+    assert.equal(await page.getByRole('heading',{name:'Card distribution',exact:true}).count(),0);
+    const confirm=overview.getByRole('button',{name:'Confirm distribution',exact:true});
+    await confirm.click();
+    await overview.getByRole('alert').getByText('Could not confirm this batch.',{exact:true}).waitFor();
+    assert.equal(returned,false);
+    await confirm.click();
     await page.getByRole('dialog',{name:'Batch configured!'}).waitFor();
   }finally{await browser.close();}
 });
@@ -425,7 +435,7 @@ test('guided Review publishes a server-saved audience group and keeps its existi
       }
     });
     await page.goto(origin+'/brand/magnets/campaigns/'+id+'?step=review&source=setup_checklist&task_id=publish&setup_context='+token);
-    await page.getByRole('button',{name:'Publish campaign',exact:true}).click();
+    await page.getByRole('button',{name:'Publish',exact:true}).click();
     await page.getByRole('button',{name:'Confirm publish',exact:true}).click();
     await page.getByRole('dialog',{name:'Your campaign is live!'}).waitFor();
     assert.equal(published,true);

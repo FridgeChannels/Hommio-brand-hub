@@ -2,14 +2,15 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
 import { MAX_BANNER_POSITIONS, type Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
-import { isUuid, listCampaignProducts } from "../repositories/hommio-brand.repo.js";
+import { isUuid, listBannerProducts, listCampaignProducts } from "../repositories/hommio-brand.repo.js";
 import { listCouponCatalog } from "../repositories/hommio-coupon.repo.js";
-import { maxBannerUploadBytes, prepareCampaignBanner } from "../services/campaign-banner.service.js";
+import { generateProductCreative, maxBannerUploadBytes, prepareCampaignBanner } from "../services/campaign-banner.service.js";
 import { cardOutbound, publicUrl } from "./card-outbound.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { cardContext, consumerOrigin } from "./registered-card.js";
 import { assertGuidedBatchTargets, setupAttempt } from "./setup-checklist-live.js";
 import { assertRequestCanWriteConfig } from "./tenant-context.js";
+import { openExperiencePreview } from "./experience-preview.js";
 
 const endpoint = "/api/admin/campaigns";
 const audienceEndpoint = endpoint + "/audience";
@@ -149,6 +150,8 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
   try {
     if (pathname === audienceEndpoint || pathname.startsWith(audienceEndpoint + "/")) {
       await handleAudience(req, res, pathname, url, customerId, channel);
+    } else if (req.method === "POST" && pathname === endpoint + "/experience-preview") {
+      await openExperiencePreview(req, res, customerId, channel);
     } else if (req.method === "GET" && pathname === endpoint) {
       const {data, error} = await db.rpc("hommio_campaign_v11_list", {p_customer:customerId,p_channel:channel});
       if (error) throw error;
@@ -173,10 +176,23 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
       json(res, 200, await campaignOptions(customerId, channel));
     } else if (req.method === "POST" && pathname === endpoint+"/preview") {
       await preview(req, res, customerId, channel);
+    } else if (req.method === "GET" && pathname === endpoint+"/banner-products") {
+      const products = await listBannerProducts(customerId, channel);
+      json(res, 200, { products: products.map(({ id, title, image_url, url }) => ({
+        id, title, image_url, hasPurchaseUrl: Boolean(publicUrl(url)),
+      })) });
     } else if (req.method === "POST" && pathname === endpoint+"/banner") {
       await assertRequestCanWriteConfig(req, res);
       const body = await readJsonBody<Record<string,unknown>>(req, Math.ceil(maxBannerUploadBytes * 4 / 3) + 2048);
-      json(res, 200, await prepareCampaignBanner(body, channel, customerId));
+      if (body.source === "creative-ai") {
+        if (typeof body.productId !== "string" || !isUuid(body.productId)) {
+          errorJson(res, 400, "Choose a valid Banner product.");
+          return;
+        }
+        json(res, 200, await generateProductCreative(body.productId, channel, customerId));
+      } else {
+        json(res, 200, await prepareCampaignBanner(body, channel, customerId));
+      }
     } else if (req.method === "POST" && pathname === endpoint) {
       await assertRequestCanWriteConfig(req, res);
       const body = await readJsonBody<Record<string,unknown>>(req, 64_000);
@@ -185,10 +201,16 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         errorJson(res, 400, "Check the campaign action and revision.");
         return;
       }
-      if (body.action === "publish") finishAttempt = await setupAttempt(req, res, customerId, channel, "publish");
       const payload = body.data as Record<string, unknown> | undefined;
+      const changesConfiguration = body.action === "draft" || body.action === "publish";
+      const priority = payload?.priority;
+      if (changesConfiguration && (typeof priority !== "number" || !Number.isInteger(priority) || priority < 1 || priority > MAX_BANNER_POSITIONS)) {
+        errorJson(res, 400, `Choose a priority from 1 to ${MAX_BANNER_POSITIONS}.`);
+        return;
+      }
+      if (body.action === "publish") finishAttempt = await setupAttempt(req, res, customerId, channel, "publish");
       if (finishAttempt) await assertGuidedBatchTargets(customerId, channel, payload);
-      const grouped = payload?.audienceMode === "groups" && ["draft", "publish"].includes(body.action);
+      const grouped = changesConfiguration && payload?.audienceMode === "groups";
       const { data, error } = await db.rpc(grouped ? "hommio_change_group_campaign" : "hommio_change_campaign", {
         p_customer:customerId,p_channel:channel,p_action:body.action,p_id:body.id??null,p_revision:body.revision??null,p_data:body.data??{},
       });

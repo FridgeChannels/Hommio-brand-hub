@@ -5,10 +5,10 @@
   const liveSurveyHost=typeof document!=='undefined'&&new URL(document.baseURI).pathname==='/brand-ui-assets/';
   const read=id=>document.getElementById(id)?.value.trim()||'';
   const marker=t=>H.mockTag(t);
-  const field=(label,control)=>'<label class="field"><span>'+h(label)+'</span>'+control+'</label>';
+  const field=(label,control)=>'<label class="field"><span>'+H.providerText(label)+'</span>'+control+'</label>';
   const input=(id,value='',type='text',attrs='')=>'<input id="'+id+'" type="'+type+'" value="'+h(value)+'" '+attrs+'>';
   const opt=(value,label,current)=>'<option value="'+h(value)+'" '+(value===current?'selected':'')+'>'+h(label)+'</option>';
-  const panel=(title,body,actions='')=>'<section class="panel ops-block"><div class="panel-head"><h2>'+h(title)+'</h2>'+actions+'</div><div class="panel-body">'+body+'</div></section>';
+  const panel=(title,body,actions='')=>'<section class="panel ops-block"><div class="panel-head"><h2>'+H.providerText(title)+'</h2>'+actions+'</div><div class="panel-body">'+body+'</div></section>';
   const safeUrl=value=>{try{const url=new URL(value);return ['https:','http:'].includes(url.protocol)?url:null;}catch{return null;}};
   const external=(label,target)=>{const url=safeUrl(target);return url?'<a class="order-link" href="'+h(url.href)+'" target="_blank" rel="noopener noreferrer">'+h(label)+' '+H.icon('arrow-up-right',13)+'</a>':h(label);};
   const formError=(id,text)=>{const el=document.getElementById(id);if(el){el.hidden=false;el.textContent=text;el.focus();}return false;};
@@ -27,12 +27,13 @@
     const products=H.resources('products');
     const setup=q.get('setup')==='1';
     const confirmed=setup&&H.get('setup-products',false);
-    const back=confirmed?H.link('Back to Analytics','/brand/analytics',{icon:'arrow-left'}):'';
+    const back=confirmed?H.link('Back to Analytics','/brand/analytics',{iconOnly:true,icon:'arrow-left'}):'';
     const setupAction=setup&&!confirmed?H.button('Confirm catalog','op-confirm-catalog',{variant:'primary',attrs:{disabled:!products.length}}):'';
     const render=()=>H.head({title:'Products',desc:'Browse the authorized Amazon catalog for each selling account.',back,actions:setupAction+(H.amazonResources?.catalogActions()||''),
       search:H.pageSearch('Search Amazon products','op-catalog-search',{placeholder:'Search by product or ASIN',attrs:{'aria-controls':'op-amazon-catalog'}})})+
-      panel('Amazon catalog items','<div id="op-amazon-catalog" class="table-scroll" role="region" tabindex="0" aria-label="Amazon catalog items"><table class="data-table"><thead><tr><th>Product</th><th>ASIN</th><th>Marketplace</th><th>Brand</th><th>Product types</th></tr></thead><tbody>'+
-        products.map(row=>'<tr data-catalog-row="'+h([row.name,row.asin,row.sellerId||row.accountId].filter(Boolean).join(' ').toLowerCase())+'"><td>'+H.button(row.name,'op-amazon-product',{variant:'ghost',attrs:{'data-id':row.id}})+(row.status==='archived'?' <span class="muted">Unavailable</span>':'')+'</td><td>'+h(row.asin||'—')+'</td><td>'+h(row.marketplace||'—')+(row.sellerId?' <small class="muted">'+h(row.sellerId)+'</small>':'')+'</td><td>'+h(row.brand||(location.protocol==='file:'?'Fieldwork Coffee':'—'))+'</td><td>'+h(row.productTypes?.join(', ')||'—')+'</td></tr>').join('')+'</tbody></table><p id="op-catalog-empty" '+(products.length?'hidden':'')+'>No matching catalog items.</p></div>',location.protocol==='file:'?marker('Local Amazon selling accounts and sample catalog items'):'')+
+      '<section id="op-amazon-catalog" class="panel ops-block"><div class="table-scroll" role="region" tabindex="0" aria-label="Amazon catalog items"><table class="data-table"><thead><tr><th>Product</th><th>ASIN</th><th>Marketplace</th><th>Brand</th><th>Product types</th></tr></thead><tbody>'+
+        products.map(row=>'<tr data-catalog-row data-list-item="'+h([row.name,row.asin,row.sellerId||row.accountId].filter(Boolean).join(' ').toLowerCase())+'"><td>'+H.button(row.name,'op-amazon-product',{variant:'ghost',attrs:{'data-id':row.id}})+(row.status==='archived'?' <span class="muted">Unavailable</span>':'')+'</td><td>'+h(row.asin||'—')+'</td><td>'+h(row.marketplace||'—')+(row.sellerId?' <small class="muted">'+h(row.sellerId)+'</small>':'')+'</td><td>'+h(row.brand||(location.protocol==='file:'?'Fieldwork Coffee':'—'))+'</td><td>'+h(row.productTypes?.join(', ')||'—')+'</td></tr>').join('')+'</tbody></table></div><p class="res-table-empty muted" data-list-empty '+(products.length?'hidden':'')+'>No matching catalog items.</p>'+
+      (location.protocol==='file:'?marker('Local Amazon selling accounts and sample catalog items'):'')+H.listFooter(products.length,'product')+'</section>'+
       (H.amazonResources?.catalog()||'');
     const id=q.get('detail');
     if(id)queueMicrotask(()=>{if(H.ctx.path===base+'products')amazonProduct(id);});
@@ -46,10 +47,10 @@
   }
   H.action('op-amazon-product',el=>amazonProduct(el.dataset.id));
   H.action('op-confirm-catalog',()=>{if(!H.resources('products').length)return;H.set('setup-products',true);H.render();H.toast('Catalog confirmed');});
-  H.action('op-catalog-search',el=>{let visible=0;for(const row of document.querySelectorAll('[data-catalog-row]')){row.hidden=!row.dataset.catalogRow.includes(el.value.trim().toLowerCase());if(!row.hidden)visible++;}document.getElementById('op-catalog-empty').hidden=visible>0;});
+  H.action('op-catalog-search',el=>H.filterList(document.getElementById('op-amazon-catalog'),el.value));
   function dtcProduct(row){
     const handle=safeUrl(row.url)?.pathname.split('/').filter(Boolean).at(-1)||'—';
-    return '<details class="ops-extra"><summary>Shopify product information</summary><dl><dt>Product ID</dt><dd>'+h(row.id)+'</dd><dt>Handle</dt><dd>'+h(handle)+'</dd><dt>Product type / vendor / status</dt><dd>'+h([row.productType||'—',row.vendor||'—',row.status||'—'].join(' · '))+' '+(location.protocol==='file:'?marker('Example Shopify source fields'):'')+'</dd></dl>'+external('Open product',location.protocol==='file:'?jumpUrl(row):row.url)+'</details>';
+    return '<details class="ops-extra"><summary>'+H.providerText('Shopify product information')+'</summary><dl><dt>Product ID</dt><dd>'+h(row.id)+'</dd><dt>Handle</dt><dd>'+h(handle)+'</dd><dt>Product type / vendor / status</dt><dd>'+h([row.productType||'—',row.vendor||'—',row.status||'—'].join(' · '))+' '+(location.protocol==='file:'?marker('Example Shopify source fields'):'')+'</dd></dl>'+external('Open product',location.protocol==='file:'?jumpUrl(row):row.url)+'</details>';
   }
 
 

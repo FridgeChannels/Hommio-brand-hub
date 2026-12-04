@@ -1,11 +1,48 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { shopifyGraphql } from "../../src/clients/shopify.client.js";
 import {
+  fetchAllShopifyCodeDiscountSnapshots,
+  fetchShopifyCodeDiscountSnapshotsByNodeIds,
   mapShopifyCampaignStatus,
   parseCombinesWithFromShopify,
   parseDiscountTargetFromCustomerGets,
   parseFreeShippingRulesFromShopify,
   parseMinPurchaseQuantity,
 } from "../../src/shopify/discount-sync.api.js";
+
+vi.mock("../../src/clients/shopify.client.js", () => ({ shopifyGraphql: vi.fn() }));
+
+it("reads real Shopify codes, type and structured rules for preview and confirmation", async () => {
+  const id = "gid://shopify/DiscountCodeNode/405";
+  const node = { id, codeDiscount: {
+    __typename: "DiscountCodeFreeShipping", title: "Internal discount name", status: "ACTIVE",
+    codes: { nodes: [{ code: "MOCK-MAGNET-SHIP" }, { code: "MOCK-MAGNET-SHIP-2" }], pageInfo: { hasNextPage: true } },
+    discountClasses: ["SHIPPING"], context: { __typename: "DiscountBuyerSelectionAll" },
+    destinationSelection: { __typename: "DiscountCountries", countries: ["US"] },
+    maximumShippingPrice: { amount: "10.00", currencyCode: "USD" },
+    minimumRequirement: { __typename: "DiscountMinimumSubtotal", greaterThanOrEqualToSubtotal: { amount: "50.00", currencyCode: "USD" } },
+    usageLimit: 20, appliesOncePerCustomer: true, combinesWith: { productDiscounts: false, orderDiscounts: false, shippingDiscounts: false },
+    startsAt: "2026-12-01T00:00:00Z", endsAt: "2026-12-19T00:00:00Z",
+  } };
+  vi.mocked(shopifyGraphql)
+    .mockResolvedValueOnce({codeDiscountNodes:{nodes:[node],pageInfo:{hasNextPage:false}}})
+    .mockResolvedValueOnce({nodes:[node]});
+  const preview = await fetchAllShopifyCodeDiscountSnapshots("qa.myshopify.com", "fixture");
+  const selected = await fetchShopifyCodeDiscountSnapshotsByNodeIds("qa.myshopify.com", "fixture", [id]);
+  for (const snapshot of [preview.snapshots.get(id), selected.get(id)]) {
+    expect(snapshot).toMatchObject({shopifyDisplay:{
+      codes:["MOCK-MAGNET-SHIP", "MOCK-MAGNET-SHIP-2"], hasMoreCodes:true,
+      type:"Free shipping", classes:["Shipping discount"],
+      details:["All customers", "United States", "Exclude shipping rates over $10.00", "Minimum purchase of $50.00",
+        "Limit of 20 uses, one per customer", "Can’t combine with other discounts", "Active from 2026-12-01 to 2026-12-19"],
+    }});
+  }
+  for (const call of vi.mocked(shopifyGraphql).mock.calls) {
+    expect(call[2]).toMatch(/codes\(first: 2\)/);
+    expect(call[2]).toMatch(/discountClasses/);
+    expect(call[2]).toMatch(/context\s*\{\s*__typename/);
+  }
+});
 
 describe("mapShopifyCampaignStatus", () => {
   it("maps ACTIVE to active", () => {

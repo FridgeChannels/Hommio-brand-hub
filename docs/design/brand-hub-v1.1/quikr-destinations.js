@@ -161,14 +161,13 @@
     const href=!onCard && (effective.startsWith('/') ? H.consumerUrl(effective) : effective);
     const link=href ? '<a class="qk-url" href="'+h(href)+'" target="_blank" rel="noopener noreferrer">'+h(effective)+'</a>' :
       onCard && effective ? '<span class="qk-url">'+h(effective)+'</span>' : '';
-    const onCardNote=onCard ? '<small class="qk-source">Opens on the registered DTC card</small>' : '';
     const status=item.override ? H.badge('Brand override') : effective ? H.badge('Hommio default') : H.badge('Needs link','warning');
     const unavailable=item.shortcut?.cardUrl===null && item.published.url
       ? '<small class="qk-source">'+(item.destinationDraft ? 'Published link unavailable on the card' : 'Unavailable on the card')+'</small>' : '';
     const published=item.destinationDraft
       ? '<small class="qk-source">'+(item.published.url ? 'Published link '+h(item.published.url) : 'No published link')+'</small>' : '';
     return '<div class="qk-destination">'+(effective ? '<strong>'+h(item.name)+'</strong>' : '')+link+
-      '<div class="qk-chips">'+status+(item.browserDraft ? H.badge('Browser draft','warning') : '')+'</div>'+published+unavailable+onCardNote+
+      '<div class="qk-chips">'+status+(item.browserDraft ? H.badge('Browser draft','warning') : '')+'</div>'+published+unavailable+
       (item.sample && (!item.override || item.product) ? H.mockTag(item.sample) : '')+'</div>';
   }
 
@@ -229,10 +228,10 @@
     const term=q.get('term');
     return H.head({title:'Quikr',desc:'Review the keywords and links customers use for each request.'})+
       (term ? '<p class="qk-query">Search term from analytics <strong>'+h(term)+'</strong></p>' : '')+feedback+
-      '<p class="muted small qk-note">'+note+'</p><div class="panel table-scroll" role="region" aria-label="Quikr request routing" tabindex="0">'+
+      '<p class="muted small qk-note">'+note+'</p><div class="panel"><div class="table-scroll" role="region" aria-label="Quikr request routing" tabindex="0">'+
       '<table class="data-table qk-list" aria-label="Request configurations"><colgroup><col><col><col><col></colgroup>'+
       '<thead><tr><th scope="col">Capability</th><th scope="col">Keywords</th><th scope="col">Destination Link</th><th scope="col">Action</th></tr></thead>'+
-      rows+'</table></div>';
+      rows+'</table></div></div>';
   }
   H.page(route,page);
 
@@ -315,7 +314,8 @@
   }
 
   function openEditor(item) {
-    draft={item,words:[...item.keywords],mode:item.override ? 'override' : item.url ? 'default' : 'missing',context:context()};
+    draft={item,words:[...item.keywords],context:context()};
+    const removeLink=live && item.override && !item.defaultUrl && !item.destinationDraft;
     editor=dialogNode('qk-editor-title');
     editor.innerHTML='<div class="overlay-head"><h2 id="qk-editor-title">Edit request configuration</h2>'+
       '<button type="button" class="icon-btn" aria-label="Close" data-do="qk-close">'+H.icon('close')+'</button></div>'+
@@ -325,9 +325,9 @@
       '<div class="qk-keyword-field"><div class="qk-chips" data-qk-chips></div>'+
       formField('keywords','Keywords','','qk-keyword-error','autocomplete="off" placeholder="Type a keyword and press Enter" autofocus')+
       (H.ctx.query.get('term') ? button('Add “'+H.ctx.query.get('term')+'”','qk-add-term',{variant:'ghost'}) : '')+'</div>'+
-      '<div class="qk-destination-fields">'+formField('name','Destination name',item.name)+
+      '<div class="qk-destination-fields">'+
       formField('url','Destination URL',item.url,'qk-url-error','inputmode="url" spellcheck="false" maxlength="2048"')+
-      '<div class="qk-destination-controls" data-qk-controls></div></div></fieldset>'+
+      (removeLink ? '<div class="qk-destination-controls">'+button('Remove brand link','qk-remove-link',{variant:'ghost'})+'</div>' : '')+'</div></fieldset>'+
       (live ? '<p class="muted small qk-save-scope" data-qk-save-scope></p>' : '')+
       '<p class="res-error" data-qk-error role="alert" hidden></p></div>'+
       '<footer class="overlay-foot">'+button('Cancel','qk-close')+
@@ -348,7 +348,6 @@
     });
     draft.form.addEventListener('submit',event=>{event.preventDefault(); void saveDraft();});
     updateChips();
-    updateControls();
     updateSave();
     editor.showModal();
   }
@@ -388,40 +387,24 @@
     return true;
   }
 
-  function updateControls() {
-    const {item,mode}=draft;
-    field('name').readOnly=mode==='default';
-    field('url').readOnly=mode==='default';
-    let controls='';
-    if(item.defaultUrl) {
-      controls=mode==='default' ? button('Override','qk-override',{variant:'ghost'}) :
-        button(item.override ? 'Reset to default' : 'Use Hommio Default','qk-reset',{variant:'ghost'});
-    } else if(item.destinationDraft) {
-      controls=button('Discard link draft','qk-reset',{variant:'ghost'});
-    } else if(live && item.override) {
-      controls=button('Remove brand link','qk-reset',{variant:'ghost'});
-    }
-    draft.form.querySelector('[data-qk-controls]').innerHTML=controls;
-  }
-
   function changes() {
-    const {item,words,mode}=draft;
-    const name=field('name').value.trim();
+    const {item,words}=draft;
     const raw=field('url').value.trim();
     const pending=field('keywords').value.trim();
     const keywords=JSON.stringify(words)!==JSON.stringify(item.keywords);
-    const destination=raw!==item.url || name!==item.name || (mode==='default' && item.override);
+    const destination=raw!==item.url;
+    const clearDraft=Boolean(item.destinationDraft && !raw);
     const publishes=Boolean(item.shortcut && !item.destinationDraft && destination && !keywords && !pending &&
-      name===item.shortcut.label && (!raw || validDestination(raw)));
-    return {name,raw,pending,keywords,destination,publishes,dirty:Boolean(pending || keywords || destination)};
+      item.name===item.shortcut.label && (!raw || validDestination(raw)));
+    return {raw,pending,keywords,destination,clearDraft,publishes,dirty:Boolean(pending || keywords || destination)};
   }
 
   function updateSave() {
     const change=changes();
-    draft.form.querySelector('[type=submit]').disabled=Boolean(draft.saving) || !change.dirty;
+    draft.form.querySelector('[type=submit]').disabled=Boolean(draft.saving) || !(change.dirty || change.clearDraft);
     const scope=draft.form.querySelector('[data-qk-save-scope]');
     if(scope) scope.textContent=change.publishes
-      ? 'Saving publishes this service link to Quikr.'
+      ? 'Saving publishes this service link to Quikr.' : change.clearDraft ? 'Saving clears the draft URL.'
       : 'Save as a browser draft. Quikr keeps using the published configuration.';
   }
 
@@ -481,45 +464,16 @@
     updateSave();
     field('keywords').focus();
   });
-  H.action('qk-override',()=>{
-    draft.mode='override';
-    updateControls();
-    field('url').focus();
-  });
-  H.action('qk-reset',()=>{
-    const {item}=draft;
-    if(item.defaultUrl) {
-      confirm('Reset destination to Hommio default?','Cancel','Reset',()=>{
-        draft.mode='default';
-        field('name').value=item.defaultName;
-        field('url').value=item.defaultUrl;
-        fieldError('url','');
-        updateControls();
-        updateSave();
-        draft.form.querySelector('[data-do="qk-override"]').focus();
-      });
-    } else if(item.destinationDraft) {
-      confirm('Discard destination draft?','Cancel','Discard',()=>{
-        draft.mode=item.published.override ? 'override' : 'missing';
-        field('name').value=item.published.name;
-        field('url').value=item.published.url;
-        fieldError('url','');
-        updateControls();
-        updateSave();
-        field('url').focus();
-      });
-    } else {
-      confirm('Remove brand link?','Cancel','Remove',()=>{
-        field('name').value=item.published.name;
-        field('url').value='';
-        void saveDraft();
-      });
-    }
+  H.action('qk-remove-link',()=>{
+    confirm('Remove brand link?','Cancel','Remove',()=>{
+      field('url').value='';
+      void saveDraft();
+    });
   });
 
   function storeDraft(active,change,url) {
-    const {item,context:ctx,mode,words}=active;
-    const name=change.name || item.defaultName;
+    const {item,context:ctx,words}=active;
+    const name=item.name || item.defaultName;
     const saved=H.get(ctx.key,{});
     if(live) {
       const entry={...saved[item.id]};
@@ -527,27 +481,28 @@
         if(words.length) entry.keywords=words;
         else delete entry.keywords;
       }
-      if(change.destination) {
-        if(url===item.published.url && name===item.published.name) delete entry.destination;
+      if(change.destination || change.clearDraft) {
+        if(change.clearDraft || url===item.published.url || (!url && item.defaultUrl)) delete entry.destination;
         else entry.destination={name,url};
       }
       if(Object.keys(entry).length) saved[item.id]=entry;
       else delete saved[item.id];
     } else {
       const entry={keywords:words};
-      if(url && mode!=='default') Object.assign(entry,{url,name});
+      if(url && (change.destination ? url!==item.defaultUrl : item.override)) Object.assign(entry,{url,name});
       saved[item.id]=entry;
     }
     H.set(ctx.key,saved,{requirePersistence:true});
   }
 
   async function saveDraft() {
-    if(draft.saving || !changes().dirty) return;
-    if(changes().pending && !addKeyword()) return;
-    const active=draft, {item,context:ctx,mode,form}=active;
+    const pendingChange=changes();
+    if(draft.saving || !(pendingChange.dirty || pendingChange.clearDraft)) return;
+    if(pendingChange.pending && !addKeyword()) return;
+    const active=draft, {item,context:ctx,form}=active;
     const change=changes();
     const url=validDestination(change.raw,true);
-    if((change.raw && !url) || (!url && (change.name!==item.name || (mode==='override' && Boolean(item.defaultUrl))))) {
+    if(change.raw && !url) {
       fieldError('url','Enter an HTTPS URL or a Hommio path starting with /.');
       return;
     }

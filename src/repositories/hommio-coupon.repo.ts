@@ -1,5 +1,6 @@
 import { getSupabase } from "../clients/supabase.client.js";
 import type { CouponCatalogRow } from "../brand-console/workflows.js";
+import type { ShopifyCouponDisplay } from "../shopify/coupon-display.js";
 
 const historicalExamples = new Set(["shopify-welcome", "toki-reward-1", "amz-coupon-1"]);
 
@@ -60,6 +61,14 @@ export async function listCouponCatalog(customerId: number, channel?: "dtc" | "a
       writable: item.writable,
     })),
   }));
+}
+
+export async function listShopifyCouponDisplays(customerId: number): Promise<Map<string,ShopifyCouponDisplay>> {
+  const {data,error} = await getSupabase().from("hommio_shopify_coupon_display").select("coupon_id,display")
+    .eq("customer_id",customerId);
+  if (error?.code === "42P01" || error?.code === "PGRST205") return new Map();
+  if (error) throw error;
+  return new Map((data ?? []).map(row => [row.coupon_id,row.display as ShopifyCouponDisplay]));
 }
 
 export async function saveCouponUnlock(

@@ -10,7 +10,7 @@ const Hub = {
   get:(key,fallback)=>values.has(key)?values.get(key):fallback,set:(key,value)=>values.set(key,value),
   page:(key,fn)=>pages.set(key,fn),action:(key,fn)=>actions.set(key,fn),afterRender:()=>{},
   head:({title,desc,actions})=>title+desc+actions,link:(label,path)=>label+path,classicLink:(label,path)=>label+path,
-  mockTag:()=> 'mockdata',button:(label)=>label,h:String,badge:String,render:()=>{},toast:()=>{},
+  mockTag:()=> 'mockdata',button:(label)=>label,listFooter:()=>'',h:String,badge:String,render:()=>{},toast:()=>{},
   rewardTools:{seed:()=>[{id:'RWD-001',name:'Morning ritual',source:'Shopify'},{id:'RWD-002',name:'Free standard shipping',source:'Shopify'},
     {id:'pending',name:'Pending promotion',source:'Shopify',status:'Draft'},{id:'wrong',name:'Amazon checkout',source:'Amazon'}]}
 };

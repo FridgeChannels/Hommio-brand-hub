@@ -2800,41 +2800,6 @@ function DiscountDetailPage({ discountId, readOnly }) {
   );
 }
 
-function ConsumerPreviewCanvas({ snapshot, availableDiscounts }) {
-  const [showAll, setShowAll] = useState(false);
-  if (!snapshot?.product || !snapshot.amazon) return <PageState tone="error">Amazon Catalog Item and Amazon context are incomplete.</PageState>;
-  const availableMap = new Map((availableDiscounts || []).map((discount) => [discount.id, discount]));
-  const visibleDiscounts = (snapshot.product.sellerOfferAvailable ? snapshot.discounts || [] : []).filter((discount) => {
-    const source = availableMap.get(discount.id);
-    if (!source) return false;
-    return !(discount.claimCodeMode === "single_use" && !source.availableCodes);
-  });
-  const displayed = visibleDiscounts.length > 1 && !showAll ? visibleDiscounts.slice(0, 1) : visibleDiscounts;
-  return (
-    <div className="reorder-consumer-preview">
-      <div className="reorder-consumer-brand">
-        {snapshot.brand?.logoUrl && <img src={snapshot.brand.logoUrl} alt="" />}
-        <span>{snapshot.brand?.name || "Brand"}</span>
-      </div>
-      {snapshot.product.imageUrl && <img className="reorder-consumer-product-image" src={snapshot.product.imageUrl} alt="" />}
-      <p className="reorder-consumer-kicker">Reorder from {snapshot.amazon.sellerLabel}</p>
-      <h2>{snapshot.product.name}</h2>
-      {displayed.map((discount) => (
-        <div className="reorder-consumer-saving" key={discount.id}>
-          <strong>{discount.benefitSummary}</strong>
-          <span>{discount.kind === "amazon_coupon" ? "Coupon available on Amazon" : discount.title}</span>
-          {discount.claimCodeMode === "group" && <code>{discount.groupClaimCode}</code>}
-          {discount.claimCodeMode === "single_use" && <code>Unique Code assigned on the live page</code>}
-        </div>
-      ))}
-      {visibleDiscounts.length > 1 && <button className="reorder-consumer-link" onClick={() => setShowAll((value) => !value)}>{showAll ? "Show fewer savings" : `View all ${visibleDiscounts.length} savings`}</button>}
-          {snapshot.product.sellerOfferAvailable ? <a className="reorder-consumer-primary" href={snapshot.product.attributionUrl} target="_blank" rel="noreferrer">Buy on Amazon</a> : <p className="reorder-consumer-unavailable">This Seller Offer is currently unavailable.</p>}
-      <a className="reorder-consumer-secondary" href={snapshot.fallback.url || "#"} target="_blank" rel="noreferrer">Visit Seller Storefront</a>
-      {snapshot.survey && <div className="reorder-consumer-survey"><strong>{snapshot.survey.title}</strong><span>{snapshot.survey.description}</span>{snapshot.survey.questions.map((question) => <fieldset key={question.id}><legend>{question.prompt}</legend>{question.options.map((option) => <label key={option.id}><input disabled type={question.type === "multiple_choice" ? "checkbox" : "radio"} name={`consumer-preview-${question.id}`} /> {option.label}</label>)}</fieldset>)}</div>}
-    </div>
-  );
-}
-
 function ConsumerPreviewPage({ readOnly }) {
   const batchId = new URLSearchParams(window.location.search).get("batch") || "";
   const productQueryId = searchProductId();
@@ -2901,7 +2866,7 @@ function ConsumerPreviewPage({ readOnly }) {
   return (
     <div className="reorder-page">
       <PageHeader
-        title="Consumer Preview"
+        title="Batch activation"
         crumbs={previewCrumbs}
       />
       {error && <PageState tone="error">{error}</PageState>}
@@ -2916,7 +2881,10 @@ function ConsumerPreviewPage({ readOnly }) {
           {publishErrors.length > 0 && <section className="reorder-flat-section"><div className="reorder-section-label">Fix before Save</div><div className="reorder-publish-errors">{publishErrors.map((item) => <button key={`${item.code}-${item.field}`} onClick={() => goToError(item)}><strong>{item.message}</strong><span>{item.field} →</span></button>)}</div></section>}
           {!readOnly && <section className="reorder-flat-section"><div className="reorder-section-label">Save</div><p className="reorder-guidance">Saving publishes this consumer page immediately.</p><div className="reorder-publish-actions"><button className="btn primary" disabled={loadingPreview || saving || publishErrors.length > 0} onClick={save}>{saving ? "Saving…" : "Save"}</button></div></section>}
         </div>
-        <ConsumerPreviewCanvas snapshot={preview.snapshot} availableDiscounts={preview.availableDiscounts.filter((discount) => selected?.includes(discount.id))} />
+        <a className="btn secondary" href={`/brand/magnets/preview?${new URLSearchParams([
+          ["mode", "reorder"], ["batch", batchId], ["channel", "amazon"], ["selection", "1"],
+          ...(selected || []).map(id => ["discount", id]),
+        ])}`}>Preview</a>
       </div>}
     </div>
   );

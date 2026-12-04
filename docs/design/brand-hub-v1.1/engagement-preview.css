@@ -1,0 +1,38 @@
+.ep-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.ep-audience { min-width: 0; padding: 6px 0; }
+.ep-audience h2, .ep-empty h2 { margin: 0 0 12px; font-size: 16px; }
+.ep-picker summary {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  min-height: var(--control-md); padding: 8px 12px; list-style: none;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); cursor: pointer;
+}
+.ep-picker summary::-webkit-details-marker { display: none; }
+.ep-picker[open] summary svg { transform: rotate(180deg); }
+.ep-picker summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ep-picker-panel { margin-top: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
+.ep-picker-panel > p { margin: 0; padding: 12px; }
+.ep-picker-panel > .btn { margin: 0 12px 12px; }
+.ep-options { list-style: none; margin: 0; padding: 4px; display: grid; gap: 4px; max-height: 52vh; overflow: auto; }
+.ep-options label {
+  display: flex; align-items: flex-start; min-height: 50px; gap: var(--space-2);
+  padding: 8px; border-radius: var(--radius-xs); cursor: pointer;
+}
+.ep-options label:hover { background: var(--interactive-hover); }
+.ep-options label:has(:checked) { background: var(--selected-background); }
+.ep-options label:focus-within { outline: 2px solid var(--primary); outline-offset: -2px; }
+.ep-options input { margin: 3px 0 0; flex: none; accent-color: var(--primary); }
+.ep-options label > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.ep-options small, .ep-picker-panel > p, .ep-empty p { color: var(--muted); }
+.ep-result { min-width: 0; }
+.ep-result [data-ep-switcher]:not(:empty) { margin-bottom: var(--space-3); }
+.ep-result .in-identity-preview { position: static; }
+.ep-empty { padding: 20px; }
+@media (max-width: 770px) {
+  .ep-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+}

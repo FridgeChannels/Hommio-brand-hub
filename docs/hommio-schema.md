@@ -14,6 +14,8 @@
 - `hommio_device_oauth` 按 state 摘要保存十分钟内有效的 PKCE verifier 与独立浏览器校验值摘要；正确浏览器回调时一次性消费。两张身份表启用 RLS，只授予服务角色访问。运维可定期清除两表 expires_at 已过期的行。
 - `hommio_list_item` 按品牌及 SN 共享，新增 purchased 与 revision。旧行保留，新增和更新受卡复合外键约束。`hommio_list_operation` 以同卡操作号防重。清单及 shopping_ingredient 当前值在同事务更新；本轮基础清单使用去首尾空白、小写的条目名称。
 - `hommio_product_list` 每品牌每渠道一份人工排序，`hommio_product_list_item` 同时校验商品与列表归属。`hommio_channel_content` 持有默认 Banner 内容块，`hommio_campaign.priority` 决定多活动展示顺序。品牌发布活动及其规则、内容块时原子生效。
+
+2026-12-04 · Brand Hub Banner 活动的正式保存草稿和发布接口要求 `priority` 为 1 至 5 的整数。保留旧库中已保存的优先级，其读取、投放顺序和状态变化沿用现有字段和事务。
 - 实体与发布相关五份迁移和本日新增的券包、社区收藏迁移均已在 fridgechannel 应用。
 
 2026-12-01。字段以这些迁移为准：
@@ -122,7 +124,7 @@ flowchart TB
   toki --> report
 ```
 
-优惠券按当前来源读清单。同步只改 `hommio_coupon` 上的名称、状态和时间。品牌点开 Shopify 券保存时，才写 `enabled`、`claim_limit` 和 `hommio_coupon_unlock`。接上 Toki 后清单只读 `source = toki` 的行，不写解锁。Amazon 只读券和 ASIN。发码仍走 `fc_coupon_campaign` / `fc_coupon_code`，这一轮没有接上真实的 Shopify、Toki、Amazon 拉取，打开页面时按这三套形状给该品牌补样例行。
+优惠券按当前来源读清单。正式 DTC Coupons 表格展示 Shopify 折扣属性和已保存的 Hommio 解锁条件。Points 页面负责保存资格门槛。Toki 和 Amazon 按各自目录流程提供来源数据。发码使用 `fc_coupon_campaign` / `fc_coupon_code`。
 
 ```mermaid
 flowchart TB
@@ -175,7 +177,7 @@ Batches 首次解析品牌时，从已验证用户对应的 `customer` 嵌入订
 | Tracking | `hommio_tracking` | 没有行时补 DTC 的 `utm_source=hommio` 和 Amazon 的 `tag=hommio-20`。已有的串不覆盖 |
 | Recipes | `hommio_recipe`、`hommio_pairing` | 没有菜谱时补一条 Hommio 的 Yogurt bowl。品牌新增写入 `owner = brand` 的菜谱和搭配 |
 | Connections | Shopify、Klaviyo 用原配置表。Toki 读 `hommio_integration` | Toki 探测通过后写 `provider = toki`、`status = ready`、`secret_ref = toki`。API key 不入库。断开写成 `missing_secret` |
-| Coupons | `customer.nickname` 来自登录会话。券清单读 `hommio_coupon`、`hommio_coupon_asin`、`hommio_coupon_unlock`，Hommio 码池读 `fc_coupon_campaign`、`fc_coupon_code` | V1.1 只写 Shopify 券的 `enabled` 和 `claim_limit`。真实折扣确认导入写 `hommio_coupon` 和所属 `fc_coupon_campaign`，积分门槛仍由 Points 保存。码池撤回仅将可用的唯一兑换码标为 disabled，保留已分配及已核销记录 |
+| Coupons | `customer.nickname` 来自登录会话。券清单读 `hommio_coupon`、`hommio_coupon_asin`、`hommio_coupon_unlock`，Shopify 展示资料读 `hommio_shopify_coupon_display`，历史码读 `fc_coupon_campaign` 和 `fc_coupon_code` | Shopify 确认导入写入品牌目录和服务端展示资料，关联所属 `fc_coupon_campaign`。正式 DTC 券表只读，积分门槛由 Points 保存。 |
 | Quikr | `hommio_quikr_link`、`hommio_product`、`hommio_coupon`、`hommio_campaign`、`hommio_quikr_document` | 新链接写入 `hommio_quikr_link`。说明和条目写入 `hommio_quikr_document` |
 | Dashboard | `hommio_event`、`hommio_attribution_report`、`hommio_point_ledger`、`hommio_action_report`、`hommio_community_post`、`hommio_survey_response` | 样例同步写入带 `sample` 的行。真实埋点和归因导入还没接 |
 | V1.1 Analytics | `hommio_event`、`hommio_attribution_report`、`hommio_community_setting`、`hommio_visible_community_post` | 按品牌、渠道和本月读取非样例开卡、领券、跳转、推荐点击、Quikr 搜索、问卷提交与社区商品点击。活跃家庭按 `sn` 去重，Quikr 采纳 `properties.query`、`properties.outcome` 聚合搜索词和命中，问卷按 `complete_survey` 事件计完成数，带 `properties.coupon_id` 的 `outbound_jump` 计带券出站。归因报告使用 `source`、`period_start`、`period_end`、`currency`、`attributed_revenue`、`attributed_orders`，排除样例。Belonging 读取授权 `enabled`、消费者已发布且可见总数和最新 100 条明细。视图字段为 `id`、`title`、`author`、`source`、`rating`、`image_url`、`product_id`、`product_title`，按 `posted_at` 和 `id` 排序。`community_product_click` 按 `properties.post_id`、`properties.product_id` 汇总。社区曝光、内容点击以及按单次搜索去重的跳转率仍待可用数据。 |
@@ -437,7 +439,9 @@ Campaign 和问卷共用。`owner_type` 决定 `owner_id` 指向哪张表。迁�
 
 ### hommio_campaign_banner_asset
 
-上传和生成的图按 `customer_id`、`channel`、`image_url` 登记，保存 `product_ids` 和 `alt`。上传和生成均存储为 3:4 图片。上传与 AI 图的 `product_ids` 为空数组，原商品合图保留登记的商品顺序。发布只接受当前品牌与渠道已登记的图片。图片文件存入既有对象存储。记录启用 RLS，由服务端访问。
+上传和生成的图按 `customer_id`、`channel`、`image_url` 登记，保存 `product_ids` 和 `alt`。旧版上传与生成的图片为 3:4。Creative 的新图为 1200×675，使用同品牌与渠道的 `hommio_product.title / image_url / quikr_details / vendor / brand` 和已配置的品牌视觉素材。AI 候选只在明确确认后登记。确认的上传与 AI 图的 `product_ids` 为空数组，原商品合图保留登记的商品顺序。发布只接受当前品牌与渠道已登记的图片。图片文件存入既有对象存储。记录启用 RLS，由服务端访问。
+
+Creative 的商品选择读取 Products 共用的 `hommio_product` 目录，按已授权 `customer_id` 和所选 `channel` 隔离，筛除 `status` 为 `draft` 或 `archived` 的记录。选择器返回内部 `id`、`title`、`image_url` 和由 `url` 算出的 HTTPS 购买链接可用状态。缺链接仍能记录商品 ID 和准备草稿，正式跳转继续读取已验证的商品 URL。
 
 正式磁贴使用每个活动的一张 `hero`，唯一索引校验其数量。新版编辑器保存的 `banner` 在发布事务内同时保存为正式卡的 `hero`。品牌在编辑器配置图片、描述、背景色和按钮文字。商品型 `hero` 的 `payload.destinationType` 为 `product`，`productId` 指本品牌同渠道 `hommio_product.id`，读取时取当前商品链接。商品失效则跳过该 Banner。活动页型使用 `destinationType: "activity"` 和 `payload.url`。原有单 Banner 记录继续按保存的链接展示。下方商品列表由 `hommio_product_list_item` 单独读取。
 
@@ -502,7 +506,9 @@ Campaign 和问卷共用。`owner_type` 决定 `owner_id` 指向哪张表。迁�
 
 ## 优惠券
 
-`20261201200000_hommio_coupon.sql` 已应用到 fridgechannel。V1.1 按登录品牌及选择的渠道读 `hommio_coupon`，跳过历史来源样例。Shopify 扣减实际码池时依赖 `fc_coupon_campaign`、`fc_coupon_code` 和 `fc_coupon_assignment`。领取总上限是 `hommio_coupon.claim_limit`，与可用码数独立。券详情提交 `enabled`、`claim_limit`；单独的 Points 页面负责 `hommio_coupon_unlock` 的门槛。已授权店铺的折扣候选需由运营确认后加入目录。Shopify Admin 凭据缺失时仅回读现有库记录，券码和购买跳转不会由页面样例生成。
+`20261201200000_hommio_coupon.sql` 已应用到 fridgechannel。V1.1 按登录品牌及选择的渠道读 `hommio_coupon`，跳过历史来源样例。Shopify 扣减实际码池时依赖 `fc_coupon_campaign`、`fc_coupon_code` 和 `fc_coupon_assignment`。领取总上限是 `hommio_coupon.claim_limit`，与可用码数独立。正式 DTC Coupons 表格只读，Points 页面负责 `hommio_coupon_unlock` 的门槛。已授权店铺的折扣候选需由运营确认后加入目录。Shopify Admin 凭据不可用时回读现有库记录。
+
+Shopify 导入候选表从 `fc_coupon_campaign` 读取已保存的折扣属性和状态，按当前品牌的 `hommio_coupon` 标记已导入，并读回 `hommio_shopify_coupon_display`。主动同步从 Shopify Admin GraphQL 读取真实兑换码、类型和规则，并仅给已存在的同品牌 Shopify 行更新展示资料。`hommio_import_shopify_coupons` 在同一事务保存所选折扣的品牌目录和展示资料。品牌后台的正式 Coupons 在表内查看这些字段与已保存的解锁条件。历史已关联折扣优先显示 Shopify 已同步到 `fc_coupon_code` 且有 `shopify_redeem_code_id` 的真实码，未关联的历史券显示自身已存的本地码。展示用码不加入 `fc_coupon_code`，也不改变已分配记录。
 
 清单只显示当前来源。DTC 没接 Toki 时是 `shopify`。接上 Toki 后是 `toki`，已经同步过的 Shopify 行留着，不出现在清单上。Amazon 只显示 `amazon`。
 
@@ -528,6 +534,12 @@ Campaign 和问卷共用。`owner_type` 决定 `owner_id` 指向哪张表。迁�
 | synced_at | timestamptz | 是 | 最近一次同步。同步只改来源字段，不改 `enabled`、`claim_limit` 和解锁行 |
 
 唯一约束 `(customer_id, source, external_id)`。`channel` 必须和来源一致：`amazon` 来源只能是 Amazon 渠道，另外两个来源只能是 DTC。
+
+### hommio_shopify_coupon_display
+
+`20261204063000_hommio_shopify_coupon_display.sql` 新增服务端专用表。`coupon_id` 为主键并引用 `hommio_coupon.id`，`customer_id` 用于按当前品牌查询，`display` 是包括 `codes`（至多两个预览兑换码）、`hasMoreCodes`、`type`、`classes`、`details` 的 JSON 对象。历史记录为空时，后台用已保存的活动规则显示可读部分。
+
+DTC Shopify Coupons 首次读取已保存的展示字段。旧券没有快照和已同步的真实码时，`GET /api/admin/coupons/shopify-codes` 按已登录品牌和 DTC 清单筛选目标 `hommio_coupon` 行，使用已连接店铺从 Shopify `codeDiscount.codes.nodes[].code` 读取并填入缺失快照。并发存在展示记录时保留已写入的快照。同步数据仅供品牌清单展示，发券仍读原码池。
 
 ### hommio_coupon_asin
 
@@ -884,6 +896,8 @@ Survey 保护迁移兼容未安装 Campaign 交付表的数据库。有 `hommio_
 
 保存用现有发布 RPC；新版后台收到保存 ID 后独立刷新菜谱列表。单独下架按 `customer_id/channel/recipe_id` 更新 `hommio_recipe_channel.enabled=false`，之后可重新发布。购物项和清单推荐继续走各自现有接口。目标库需要先应用现有 `20261202230000_hommio_recipe_publication.sql`；后台会提示未部署的发布能力。
 
+Recipes 列表的 Publish 按钮读取同品牌、同渠道的已保存草稿，使用和编辑器相同的发布校验与 `hommio_save_recipe_publication` 事务。缺少必填内容的草稿转到编辑器补齐。
+
 `20261203105000_hommio_card_earn_page.sql` 已应用到共享库，新增仅服务角色可执行的只读函数 `hommio_card_earn_page`。在一次数据库请求内验证登记 DTC 磁贴并调用原 `hommio_earn_surveys`。无符合渠道的卡返回 null，已登记 DTC 且暂无问卷返回空数组。未新增表字段或写路径。
 
 #### Recipes 单页编辑
@@ -917,6 +931,8 @@ hommio_product.quikr_details 为商品公开详情和规格行，quikr_source �
 | `hommio_campaign.audience_groups/audience_summary`、`hommio_audience_assignment` | 分组草稿写 `draft_payload`。发布事务重新求值，写分组规则及 Group ID 对应的产品／内容／服务／券配置、统计和去标识化归属。主键 `(campaign_id,household_id)` 保证一次分配。组按数组顺序优先，剩余组始终最后。快照随此活动重新发布原子替换。 |
 
 `hommio_home` 按活动期和当前资格读归属快照。各组共用已验证 Banner 素材，读取对应的体验目的地及文案。旧活动沿用当前动态匹配。分组 DTC 券复用 `hommio_card_coupon_offers`、原库存及限领校验；Amazon 选券时校验商品 ASIN 授权和可用状态，由已绑定商品页承接。Preview 的重叠只统计排除后的候选，Excluded 统计任一组明确排除过的去重家庭。响应只回品牌汇总和 Group ID。资格撤回屏蔽对应的正式卡投放，行为变化保留已发布归属。
+
+Engagement → Preview 从同品牌、同渠道的 `hommio_campaign` 读取当前已发布分组、活动期和 `audience_summary.previewedAt`。按 `hommio_audience_assignment.group_id` 与 `hommio_audience_household` 选择仍具备生产资格的登记卡，经登记卡上下文复核卡的品牌与渠道，再用 `hommio_home` 读取排序后的内容。批次预览从同品牌 `hommio_card.box_id` 找登记卡。社区内容读取同品牌、同渠道的 `hommio_visible_community_post`。五分钟预览会话保存在品牌后台进程内。
 
 ### DTC 积分 · Buy now、菜谱阅读和 Shopify 顾客绑定
 
@@ -953,6 +969,8 @@ Shopify 发起的公开安装仅在 Brand Hub 已登录运营确认店铺及工�
 
 `hommio_toki_catalog` 以 `(customer_id, shop_domain)` 为主键，保存完整 `entries` 快照、`started_at`、`synced_at`、供应商确认的 `storefront_url` 和钱包设计发布标志 `wallet_published`。条目存规则 ID、名称、类型、积分价、分群、渠道、市场和起止时间。`hommio_refresh_toki_catalog` 核对 Toki 店铺 ID、有效 Shopify 授权和凭据验证时间，较早开始的同步无法覆盖较新的目录。所有读取和写入均由服务端角色完成。已发布的官方钱包随已匹配顾客会话提供入口。独立 Hommio 域名内的当期可兑换项、余额和券码由已匹配的 Wallet SDK 会话提供。只对 Toki 提供的动作标 `hommio_action_def.toki_only`。Hommio 本地动作库后续发布相同动作时清除此标记。
 
+Toki 设置和券导入页共用绑定表单。`GET /api/admin/connections` 查询当前品牌 `hommio_integration` 的 Toki 状态，`ready` 显示为已连接。绑定继续通过 `POST /api/admin/connections` 校验凭证和店铺，验证通过后执行现有激活事务。
+
 样例测试在本机 Brand Hub 进程以独立会话保存模拟目录、会员余额和已发码。两个本机应用通过同一个 HTTP-only 浏览器会话读写样例；正式数据源和数据库均不参与。
 
 DTC 测试订单核销沿用 `fc_coupon_redemption`，以 `(customer_id, code, shopify_order_id)` 去重，并关联 `fc_coupon_assignment`。消费者券包读取已发券所属品牌和店铺。当 `fc_coupon_campaign.shopify_discount_node_id` 已登记、券码可用且 `customer_shopify_config` 是已验证店铺时，按绑店生成本张券的跳转链接，再统一读取该品牌的 `hommio_tracking`。
@@ -981,3 +999,9 @@ Excel 券复用 `fc_coupon_campaign`、`fc_coupon_code` 和 `hommio_coupon`。�
 2. 用应用 ID、签名正文店铺 ID 和已核实的安装记录确认归属。历史绑定、单一域名匹配及在通知送达前重装的情形，先核对安装记录和数据来源。确认同店同应用及对应安装前，不运行删除。引用中不要记录个人数据。
 3. 顾客数据请求通过已核验的店主渠道送达，不在回调响应中提供数据。删除或导出前核对本次安装涉及的产品 `hommio_product`、券 `hommio_coupon` 与 `fc_coupon_campaign`、券码 `fc_coupon_code`、商户配置和 Vault 凭据。启用了额外顾客或订单权限时，另核对 `fc_coupon_redemption.raw_order`、`fc_coupon_assignment`、`fc_user_identity`、`hommio_device_session`、日志和供应商中的数据。保留与此应用无关的品牌记录。
 4. 核对实际交付或删除结果后再处置请求。受限工单只留必要的审计依据。共享库迁移、负责人、真实回调及分店清除都需在送审前验证。
+
+### Shopify 商品库每日同步
+
+`20261204062000_hommio_shopify_catalog_sync.sql` 新增 `hommio_shopify_catalog_sync`，以 `customer_id, shop_domain` 保存锁定的店铺、`run_id`、`lease_until`、成功 UTC 日 `synced_on`、`finished_at` 及 `added/updated/removed` 实际计数。仅服务端可执行 claim/apply/read；读取校验该品牌当前仍绑定此店。租约定为一小时，同时作为失败重试的最早时间；生产服务每五分钟检查到期品牌并在启动时补查。
+
+`hommio_product.shopify_source_fields` 保存最近一次日同步的源 title、tags、url，用于区分品牌已改的值与 Shopify 新变化。已有行首次以保存值保守接管；原购买链接缺值时可从源补齐。已有 Draft 通过 `status` 隐藏，恢复 Active 时保留原 `id` 与引用。仅当前店铺真实返回的 Active 和 Draft 参与事务。续期、分页和授权配置校验完成后在同一事务写商品与通知；当日零变更也记录完成并清除旧提醒。DTC 后台目录查询排除 Draft；商品绘制后用 `GET /api/admin/products?view=daily-sync&channel=dtc` 读当前品牌和店铺的变更提醒。

@@ -27,8 +27,8 @@ interface ShopifyPage {
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
 }
 
-const query = `query CatalogForImport($cursor: String) {
-  products(first: 25, after: $cursor, sortKey: ID) {
+const query = `query CatalogForImport($cursor: String, $search: String) {
+  products(first: 25, after: $cursor, sortKey: ID, query: $search) {
     nodes {
       id title handle tags vendor productType status onlineStoreUrl
       featuredImage { url }
@@ -47,9 +47,10 @@ export async function shopifyCatalogSource(customerId: number) {
   return config;
 }
 
-export async function readShopifyCatalog(customerId: number) {
+export async function readShopifyCatalog(customerId: number, { dailyForShop }: { dailyForShop?: string } = {}) {
   const config = await shopifyCatalogSource(customerId);
   if (!config) throw new Error("Connect Shopify to continue");
+  if (dailyForShop && config.shop_domain.toLowerCase() !== dailyForShop) throw new Error("Shopify store changed before the catalog sync.");
   const token = await resolveShopifyAdminToken(config);
   const url = `https://${config.shop_domain}/admin/api/${config.api_version}/graphql.json`;
   async function request<T>(query: string, variables: Record<string,unknown>): Promise<T> {
@@ -68,9 +69,13 @@ export async function readShopifyCatalog(customerId: number) {
   const nodes: ShopifyProduct[] = [];
   let cursor: string | null = null;
   for (let count = 0; count < 100; count++) {
-    const {products: page}: {products: ShopifyPage} = await request(query, {cursor});
+    const {products: page}: {products: ShopifyPage} = await request(query, {cursor, ...(dailyForShop && {search: "status:active,draft"})});
     if (!page || !Array.isArray(page.nodes)) throw new Error("Shopify did not return an authorized product catalog.");
     for (const product of page.nodes) {
+      if (dailyForShop && product.status !== "ACTIVE") {
+        if (product.status === "DRAFT") nodes.push(product);
+        continue;
+      }
       let tail = product.variants.pageInfo;
       const seen = new Set<string>();
       while (tail?.hasNextPage) {
@@ -105,6 +110,8 @@ export async function readShopifyCatalog(customerId: number) {
     price: product.variants.nodes[0]?.price ?? null,
     sku: product.variants.nodes[0]?.sku ?? null,
   }));
+  if (dailyForShop && new Set(products.map(product => product.id)).size !== products.length)
+    throw new Error("Shopify returned duplicate product IDs. Try the catalog sync again.");
   const revision = createHash("sha256").update(JSON.stringify(products)).digest("hex");
   return { products, revision };
 }

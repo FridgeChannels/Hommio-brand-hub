@@ -1,4 +1,5 @@
 import { resolveShopifyAdminToken } from "../shopify/admin-token.js";
+import { ShopifyAdminAuthorizationError } from "../clients/shopify.client.js";
 import {
   inferDistributionModeFromShopifyUsageLimit,
   type FcCouponCampaign,
@@ -205,25 +206,36 @@ export async function syncCampaignsFromShopify(
   return { imported, updated, unchanged, notFoundInShopify, pausedLocally, skipped };
 }
 
-async function readAuthorizedStore(customerId: number) {
+export class ShopifyCouponAuthorizationError extends Error {
+  constructor(readonly shopDomain: string | null) {
+    super("Shopify discount authorization is required.");
+  }
+}
+
+async function readAuthorizedDiscounts<T>(customerId: number, read: (shop: string, token: string) => Promise<T>) {
   const config = await getShopifyConfigByCustomerId(customerId);
-  if (config?.status !== "active" || !config.access_token_ref) throw new Error("Connect the store before reading its discounts.");
+  if (config?.status !== "active") throw new ShopifyCouponAuthorizationError(null);
+  if (!config.access_token_ref) throw new ShopifyCouponAuthorizationError(config.shop_domain);
   try {
-    return {domain:config.shop_domain, token:await resolveShopifyAdminToken(config)};
-  } catch {
-    throw new Error("Shopify authorization is incomplete. Reconnect the store to load discounts.");
+    return await read(config.shop_domain, await resolveShopifyAdminToken(config));
+  } catch (error) {
+    if (error instanceof ShopifyAdminAuthorizationError) throw new ShopifyCouponAuthorizationError(config.shop_domain);
+    throw error;
   }
 }
 
 export async function previewShopifyCodeDiscounts(customerId: number) {
-  const {domain,token} = await readAuthorizedStore(customerId);
-  return (await fetchAllShopifyCodeDiscountSnapshots(domain,token)).snapshots;
+  return (await readAuthorizedDiscounts(customerId,fetchAllShopifyCodeDiscountSnapshots)).snapshots;
+}
+
+export function readShopifyCodeDiscountsByIds(customerId: number, nodeIds: string[]) {
+  return readAuthorizedDiscounts(customerId,(shop,token) =>
+    fetchShopifyCodeDiscountSnapshotsByNodeIds(shop,token,nodeIds));
 }
 
 export async function importSelectedShopifyCodeDiscounts(customerId: number,nodeIds: string[]):
   Promise<{campaign:FcCouponCampaign; snapshot:ShopifyCampaignSnapshot}[]> {
-  const {domain,token} = await readAuthorizedStore(customerId);
-  const snapshots = await fetchShopifyCodeDiscountSnapshotsByNodeIds(domain,token,nodeIds);
+  const snapshots = await readShopifyCodeDiscountsByIds(customerId,nodeIds);
   if (snapshots.size !== nodeIds.length) throw new Error("One or more discounts are unavailable in your connected store.");
   const imported: {campaign:FcCouponCampaign; snapshot:ShopifyCampaignSnapshot}[] = [];
   for (const [nodeId,snapshot] of snapshots) {

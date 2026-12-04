@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { readFile } = require('node:fs/promises');
 const { test } = require('node:test');
 const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -11,6 +12,17 @@ const storefront = 'https://www.amazon.com/stores/page/ACCEPTANCE';
 const review = 'The honey oat bars stayed fresh all week.';
 const socialPost = 'An oat bar for the long ride.';
 const url = (channel, view = '') => origin + base + view + '?channel=' + channel;
+
+async function useSignedInWorkspace(page) {
+  const account = { authUser:{id:'community-operator'}, customer:{id:7,nickname:'Community QA'}, access:{canWriteConfig:true} };
+  const html = (await readFile(join(__dirname, 'index.html'), 'utf8'))
+    .replace('<head>', '<head><base href="/brand-ui-assets/">')
+    .replace('<script src="./workspace-context.js">',
+      '<script id="brand-account" type="application/json">'+JSON.stringify(account)+'</script><script src="./workspace-context.js">');
+  await page.route(origin+'/brand/**', route => route.request().resourceType() === 'document'
+    ? route.fulfill({contentType:'text/html',body:html}) : route.continue());
+  await page.route('**/api/auth/me?*', route => route.fulfill({json:account}));
+}
 
 async function visibleAt(locator) {
   await locator.waitFor({ state: 'visible' });
@@ -38,6 +50,7 @@ test('Hosted Amazon Community uses the revised storefront, review library and pr
       });
       const page = await context.newPage();
       page.setDefaultTimeout(3000);
+      await useSignedInWorkspace(page);
       const changes = [];
       const reads = [];
       let sync = true;
@@ -86,7 +99,7 @@ test('Hosted Amazon Community uses the revised storefront, review library and pr
       await main.getByText('4–5 star reviews', { exact: true }).waitFor();
       const settings = new URL(await main.getByRole('link', { name: 'Storefront settings', exact: true }).getAttribute('href'), origin);
       assert.equal(settings.pathname, '/brand/settings/integrations/amazon');
-      assert.equal(settings.searchParams.get('channel'), 'amazon');
+      assert.equal(settings.searchParams.has('channel'), false);
       assert.equal(settings.searchParams.get('returnTo'), base);
       await main.getByRole('checkbox', { name: 'Sync incoming posts' }).uncheck();
       await page.getByText('Sync setting saved', { exact: true }).waitFor();
@@ -136,10 +149,10 @@ test('Hosted Amazon Community uses the revised storefront, review library and pr
       assert.equal(await reviewField.count(), 0);
       await main.getByRole('navigation', { name: 'Content platforms' }).getByRole('link', { name: /Instagram/ }).click();
       await dtc.waitFor();
-      await nav.getByRole('link', { name: 'Discovery', exact: true }).click();
-      await main.getByRole('heading', { name: 'Select Platforms', exact: true }).waitFor();
+      await main.getByRole('link', { name: 'Back to Discovery', exact: true }).click();
+      await main.getByRole('button', { name: 'Select platforms', exact: true }).waitFor();
       assert.equal(await main.getByText('Collection settings', { exact: true }).count(), 0);
-      const dtcClick = await navigateWithin(page, nav.getByRole('link', { name: 'Content Library', exact: true }));
+      const dtcClick = await navigateWithin(page, main.getByRole('button', { name: 'Next to Content Library', exact: true }));
       const dtcClicked = await visibleAt(dtc) - dtcClick;
       assert.ok(reads.includes('amazon') && reads.includes('dtc'));
       for (const [label, direct, clicked] of [
@@ -156,15 +169,15 @@ test('Hosted Amazon Community uses the revised storefront, review library and pr
   }
 });
 
-test('Hosted Community retains its navigation and shows authentication without loading sample content', async () => {
+test('Hosted Community requires authentication before showing the workspace', async () => {
   const browser = await launch();
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(3000);
     await page.goto(url('amazon', '/library'));
-    await page.getByRole('navigation', { name: 'Community workspaces' }).waitFor();
-    await page.getByRole('link', { name: 'Sign in', exact: true }).waitFor();
-    assert.doesNotMatch(await page.locator('main').innerText(), /mockdata|sample reviews/i);
+    await page.waitForURL(next => next.pathname === '/login');
+    assert.equal(new URL(page.url()).searchParams.get('next'), base+'/library');
+    assert.equal(await page.getByRole('navigation', { name: 'Community workspaces' }).count(),0);
   } finally {
     await browser.close();
   }
@@ -175,6 +188,7 @@ test('Hosted Amazon Community shows empty and awaiting-authorization states from
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(3000);
+    await useSignedInWorkspace(page);
     let enabled = false;
     await page.route('**/api/admin/community?*', route => route.fulfill({ json: {
       enabled, channel: 'amazon', mode: null, sync: false, sources: [], tags: [], availableTags: [], posts: [],
@@ -190,13 +204,14 @@ test('Hosted Amazon Community shows empty and awaiting-authorization states from
     await page.goto(url('amazon', '/analytics'));
     await page.waitForURL(next => next.pathname === '/brand/analytics');
     assert.equal(new URL(page.url()).searchParams.get('section'), 'belonging');
-    assert.equal(new URL(page.url()).searchParams.get('channel'), 'amazon');
+    assert.equal(new URL(page.url()).searchParams.has('channel'), false);
+    assert.equal(await page.getByRole('combobox',{name:'Sales channel'}).inputValue(), 'amazon');
   } finally {
     await browser.close();
   }
 });
 
-test('Hosted DTC Discovery matches the standalone platform and search form', async () => {
+test('Hosted DTC Discovery keeps the platform choices and search fields of the standalone form', async () => {
   const browser = await launch();
   const previewUrl = pathToFileURL(join(__dirname, 'index.html')).href + '#' + base;
   const expectedPlatforms = ['Instagram', 'TikTok', 'YouTube', 'X', 'Facebook', 'Reddit'];
@@ -207,6 +222,7 @@ test('Hosted DTC Discovery matches the standalone platform and search form', asy
       const context = await browser.newContext({ viewport: { width, height: 886 } });
       const page = await context.newPage();
       page.setDefaultTimeout(3000);
+      await useSignedInWorkspace(page);
       await page.addInitScript(({key,value})=>{
         if (location.protocol !== 'file:') localStorage.setItem(key,value);
       }, {key:sampleKey,value:sampleState});
@@ -236,20 +252,27 @@ test('Hosted DTC Discovery matches the standalone platform and search form', asy
 
       await page.goto(url('dtc'), { waitUntil:'domcontentloaded' });
       const main = page.locator('main');
-      const platforms = main.locator('button[data-platform]');
-      await main.getByRole('heading', { name:'Select Platforms',exact:true }).waitFor();
-      assert.deepEqual(await platforms.evaluateAll(buttons =>
-        buttons.map(button => [button.dataset.platform,new URL(button.querySelector('img').src).pathname.split('/').pop()]),
+      const picker = main.getByRole('button',{name:'Select platforms',exact:true});
+      const menu = main.getByRole('group',{name:'Platforms',exact:true});
+      await picker.click();
+      const options = menu.locator('label');
+      assert.deepEqual(await options.evaluateAll(labels => labels.map(label => [label.querySelector('input').dataset.platform,
+        new URL(label.querySelector('img').src).pathname.split('/').pop()]),
       ),standalone);
       assert.deepEqual(await main.locator('.community-field label').allTextContents(),previewFields);
-      assert.ok(await platforms.locator('img').evaluateAll(images=>images.every(image=>image.complete && image.naturalWidth>0)));
+      assert.ok(await options.locator('img').evaluateAll(async images=>{
+        await Promise.all(images.map(image=>image.decode()));
+        return images.every(image=>image.naturalWidth>0);
+      }));
       assert.equal(await main.getByText('Collection settings',{exact:true}).count(),0);
-      const start = main.getByRole('button',{name:'Start Discovery',exact:true});
+      assert.equal(await main.getByRole('button',{name:'Start Discovery',exact:true}).count(),0);
+      const start = main.getByRole('button',{name:'Next to Content Library',exact:true});
       assert.equal(await start.isEnabled(),true);
-      assert.equal(await main.getByRole('button',{name:'X',exact:true}).getAttribute('aria-pressed'),'false');
-      const instagram = main.getByRole('button',{name:'Instagram',exact:true});
-      await instagram.click();
-      assert.equal(await instagram.getAttribute('aria-pressed'),'true');
+      assert.equal(await menu.getByRole('checkbox',{name:'X',exact:true}).isChecked(),false);
+      const instagram = menu.getByRole('checkbox',{name:'Instagram',exact:true});
+      await instagram.check();
+      assert.ok(await instagram.isChecked());
+      await page.keyboard.press('Escape');
       for (const [label,input,tag] of [['Keywords','oat bars','oat bars'],['Hashtags','#morning','#morning'],['Accounts','@example','@example']]) {
         const field = main.getByLabel(label,{exact:true});
         await field.fill(input);
@@ -266,18 +289,20 @@ test('Hosted DTC Discovery matches the standalone platform and search form', asy
       await page.reload({waitUntil:'domcontentloaded'});
       const tag = main.getByRole('button',{name:'Remove @example',exact:true});
       const direct = await visibleAt(tag);
-      await page.getByRole('link',{name:'Content Library',exact:true}).click();
-      const clicked = await navigateWithin(page,page.getByRole('link',{name:'Discovery',exact:true}));
-      const switched = await visibleAt(tag)-clicked;
+      assert.ok(await start.isEnabled());
       await start.click();
       await page.getByText('Discovery is queued.',{exact:true}).waitFor();
       assert.equal(await start.isEnabled(),false);
       assert.deepEqual(updates.map(update=>[update.action,update.revision]),
         [['save-discovery',1],['start-discovery',2]]);
       assert.deepEqual(updates[0].criteria,{platforms:['YouTube','Instagram'],keywords:['saved topic','oat bars'],hashtags:[],accounts:['@example']});
+      discovery = {...discovery,run:{status:'completed',inserted_count:0}};
+      await main.getByRole('heading',{name:'No content yet.',exact:true}).waitFor({timeout:7500});
+      const clicked = await navigateWithin(page,main.getByRole('link',{name:'Back to Discovery',exact:true}));
+      const switched = await visibleAt(tag)-clicked;
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       assert.ok(direct<1000 && switched>=0 && switched<1000,`${width}px DTC settings ${direct}/${switched} ms`);
-      console.log(`${width}px DTC saved criteria visible ${Math.round(direct)}/${Math.round(switched)} ms (direct/tab)`);
+      console.log(`${width}px DTC saved criteria visible ${Math.round(direct)}/${Math.round(switched)} ms (direct/Back)`);
       await context.close();
     }
   } finally {

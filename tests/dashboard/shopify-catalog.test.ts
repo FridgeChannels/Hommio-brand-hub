@@ -70,3 +70,30 @@ it("includes labeled nutrition and late variants in the saved catalog revision",
   const { products } = await readShopifyCatalog(824);
   expect(products[0]?.quikrDetails).toEqual(["12 g protein per bar","Sugar: 2 g per bar","Size: Small, Large","Small · SKU S","Large · SKU L"]);
 });
+
+it("explicitly reads Active and Draft pages for the claimed daily store", async () => {
+  const dailyForShop = "catalog-qa.myshopify.com";
+  const draft = {
+    id: "gid://shopify/Product/12", title: "Draft product", handle: "draft",
+    tags: [], status: "DRAFT", onlineStoreUrl: null, featuredImage: null,
+    variants: { nodes: [], pageInfo: { hasNextPage: true, endCursor: "draft-variant-tail" } },
+  };
+  const active = {
+    ...draft, id: "gid://shopify/Product/13", title: "Active product", handle: "active", status: "ACTIVE",
+    variants: { nodes: [{ sku: "FRESH-1", price: "3.00" }] },
+  };
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ data: { products: { nodes: [draft], pageInfo: { hasNextPage: true, endCursor: "next" } } } }))
+    .mockResolvedValueOnce(Response.json({ data: { products: { nodes: [active], pageInfo: { hasNextPage: false } } } }));
+  vi.stubGlobal("fetch", fetch);
+
+  const { products } = await readShopifyCatalog(824, { dailyForShop });
+  expect(products.map(product => product.status)).toEqual(["draft", "active"]);
+  expect(fetch.mock.calls.map(([, init]) => JSON.parse(init.body).variables)).toEqual([
+    { cursor: null, search: "status:active,draft" },
+    { cursor: "next", search: "status:active,draft" },
+  ]);
+
+  await expect(readShopifyCatalog(824, { dailyForShop: "other.myshopify.com" })).rejects.toThrow("Shopify store changed");
+  expect(fetch).toHaveBeenCalledTimes(2);
+});

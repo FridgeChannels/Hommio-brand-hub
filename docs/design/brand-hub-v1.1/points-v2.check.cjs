@@ -1,5 +1,7 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
+const {readFile} = require('node:fs/promises');
+const {join} = require('node:path');
 const {chromium} = require('playwright');
 
 const origin = process.env.HUB_RESOURCE_ORIGIN || 'http://127.0.0.1:4178';
@@ -11,6 +13,8 @@ test('Hosted Points shows saved rules and stages only writable coupon thresholds
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1259, height: 886 } });
+    const html=(await readFile(join(__dirname,'index.html'),'utf8')).replace('<head>','<head><base href="/brand-ui-assets/">');
+    await page.route('**/brand/resources/points?*',route=>route.fulfill({contentType:'text/html',body:html}));
     let canWriteConfig=true;
     let points=25, writes=0, finishAttempt;
     const firstAttempt=new Promise(resolve=>{finishAttempt=resolve;});
@@ -31,6 +35,7 @@ test('Hosted Points shows saved rules and stages only writable coupon thresholds
       } });
     });
     await page.goto('http://127.0.0.1:4180' + root + 'points?channel=dtc');
+    await page.getByRole('tab',{name:'Coupon Redemption Rules',exact:true}).click();
     const section = page.locator('#points-coupons');
     const row = section.getByRole('row').filter({ hasText: 'Existing coupon' });
     await row.getByText('25 pts', { exact: true }).waitFor({ timeout: 5000 });

@@ -232,12 +232,14 @@ export async function readProducts(customerId: number, channel?: Channel, catalo
   const fields = "external_id, channel, title, tags, url, handle, product_type, vendor, status, image_url, price, asin, brand, product_types, classifications";
   const query = (columns: string) => {
     const request = db.from("hommio_product").select(columns).eq("customer_id", customerId);
-    return (channel ? request.eq("channel", channel) : request).returns<ProductCatalogRow[]>();
+    if (channel) request.eq("channel", channel);
+    if (catalogMetadata && channel === "dtc") request.or("status.is.null,status.neq.draft");
+    return request.returns<ProductCatalogRow[]>();
   };
   // During schema rollout the directory can read its own row fields in one request.
   // Only the fields mapped below reach the API response.
   const rows: ProductCatalogRow[] = [];
-  if (catalogMetadata && channel === "amazon") {
+  if (catalogMetadata && channel) {
     for (let start = 0; ; start += 1000) {
       const { data, error } = await query("*").order("external_id").range(start, start + 999);
       fail(error);

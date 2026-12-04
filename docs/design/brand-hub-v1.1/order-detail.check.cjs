@@ -39,11 +39,13 @@ test('order details show the purchase, delivery and assigned or pending batch', 
     assert.equal(await main.locator('.mock-tag').count(), 1);
     assert.match(await main.locator('header').first().innerText(), /Dec 1, 2026/);
     const detail = await main.innerText();
-    for (const field of ['Delivered', 'Nov 24, 2026', 'Fieldwork Coffee', '18 Alder Street', 'BATCH-1048-01', 'mockdata']) {
+    for (const field of ['Delivered', 'Nov 24, 2026', 'Fieldwork Coffee', '18 Alder Street', '3 batches', 'mockdata']) {
       assert.ok(detail.includes(field), 'Missing order field: ' + field);
     }
     assert.doesNotMatch(detail, /purchased modules/i);
     const batchLink = main.getByRole('link', {name:'BATCH-1048-01', exact:true});
+    assert.equal(await batchLink.count(), 0);
+    await main.locator('.order-delivery summary').click();
     assert.equal(await batchLink.count(), 1);
     await batchLink.click();
     await page.waitForURL(origin + '/brand/magnets/batches/BATCH-1048-01');

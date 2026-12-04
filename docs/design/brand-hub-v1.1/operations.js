@@ -84,12 +84,13 @@
     }
     const rows=(entries||[]).map(item=>{
       const path=selected==='batches'?H.batchConfigurationPath(item.id):'/brand/magnets/campaigns/'+encodeURIComponent(item.id);
-      return '<a class="live-row" href="'+h(H.href(path))+'"><div class="live-name"><strong>'+h(item.name)+'</strong><small>'+h(item.id)+'</small></div>'+H.badge(item.status)+'</a>';
+      return '<a class="live-row" data-list-item href="'+h(H.href(path))+'"><div class="live-name"><strong>'+h(item.name)+'</strong><small>'+h(item.id)+'</small></div>'+H.badge(item.status)+'</a>';
     }).join('');
     const empty=selected==='batches'?(liveSetup?'No registered batches in this channel.':'No batch experiences yet.'):liveSetup?'No campaigns in this channel.':'No campaigns yet.';
     const panels=publicationTabs.map(([key])=>{
       const active=key===selected;
-      const content=active ? status||rows||'<p class="muted">'+empty+'</p>' : '';
+      const footer=selected==='batches'?H.listFooter(entries?.length||0,'batch',{plural:'batches'}):H.listFooter(entries?.length||0,'campaign');
+      const content=active ? status||(rows||'<p class="muted">'+empty+'</p>')+footer : '';
       return '<div class="live-list" role="tabpanel" id="publication-list-'+key+'" aria-labelledby="publication-tab-'+key+'"'+(active?'':' hidden')+'>'+content+'</div>';
     }).join('');
     return H.head({title:'Preview & publish',desc:'Open a campaign to review its audience or a batch to edit its configuration.'})+

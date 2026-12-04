@@ -2,6 +2,9 @@
 .points-section .panel-body { padding-top:var(--space-1); }
 .points-section .panel-body > p { margin:0 0 var(--space-2); }
 .points-section .panel-body > p:last-child { margin-bottom:0; }
+.points-tabs { margin:0; flex-wrap:nowrap; }
+.points-rule-panel .panel-body { padding-top:var(--space-4); }
+.points-rule-panel .points-provider { margin:0 0 var(--space-4); }
 .points-status, .points-buttons { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); }
 .points-program-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-3); }
 .points-program-choice {
@@ -11,6 +14,7 @@
   min-width:0;
 }
 .points-program-choice { display:flex; align-items:baseline; gap:10px; cursor:pointer; }
+.points-program-label { display:flex; align-items:center; gap:var(--space-2); }
 .points-program-choice:has(:checked) { background:var(--accent-soft); border-color:var(--accent); }
 .points-program-choice input, .points-page input[type=checkbox], .points-check input, .points-coupon-choice input {
   flex:none; width:16px; height:16px; margin:0; accent-color:var(--accent);
@@ -43,6 +47,13 @@
 }
 .points-coupon-table tbody tr:last-child th { border-bottom:0; }
 .points-coupon-table td:nth-child(2) { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.points-redemption-table { min-width:25rem; }
+.points-redemption-table thead th:first-child { width:48%; }
+.points-redemption-table thead th:nth-child(2) { width:22%; }
+.points-redemption-table td:nth-child(2) { white-space:normal; }
+.points-redemption-table .badge-label { overflow-wrap:normal; }
+.points-threshold-control { display:flex; justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:var(--space-2); }
+.points-threshold-control strong { font-variant-numeric:tabular-nums; }
 .points-pending { display:block; color:var(--warning); font-size:var(--text-caption); }
 .points-review-thresholds { display:grid; gap:var(--space-2); margin:0; padding:0; list-style:none; }
 .points-review-thresholds li { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:var(--space-1) var(--space-3); }

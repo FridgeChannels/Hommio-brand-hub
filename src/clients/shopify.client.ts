@@ -2,8 +2,10 @@ import { env } from "../config/env.js";
 
 export interface ShopifyGraphqlResponse<T> {
   data?: T;
-  errors?: Array<{ message: string }>;
+  errors?: Array<{ message: string; extensions?: { code?: string } }>;
 }
+
+export class ShopifyAdminAuthorizationError extends Error {}
 
 export async function shopifyGraphql<T>(
   shopDomain: string,
@@ -24,6 +26,9 @@ export async function shopifyGraphql<T>(
     body: JSON.stringify({ query, variables }),
   });
 
+  if (res.status === 401 || res.status === 403) {
+    throw new ShopifyAdminAuthorizationError(`Shopify GraphQL HTTP ${res.status}: ${await res.text()}`);
+  }
   if (!res.ok) {
     throw new Error(`Shopify GraphQL HTTP ${res.status}: ${await res.text()}`);
   }
@@ -31,7 +36,11 @@ export async function shopifyGraphql<T>(
   const json = (await res.json()) as ShopifyGraphqlResponse<T>;
 
   if (json.errors?.length) {
-    throw new Error(`Shopify GraphQL errors: ${json.errors.map((e) => e.message).join(", ")}`);
+    const message = `Shopify GraphQL errors: ${json.errors.map((e) => e.message).join(", ")}`;
+    if (json.errors.some(error => error.extensions?.code === "ACCESS_DENIED")) {
+      throw new ShopifyAdminAuthorizationError(message);
+    }
+    throw new Error(message);
   }
 
   if (!json.data) {

@@ -9,7 +9,7 @@ function load() {
   const views = new Map(), events = new Map(), store = new Map();
   const Hub = {
     page: (key, fn) => views.set(key, fn), action: (key, fn) => events.set(key, fn),
-    afterRender: () => {},
+    afterRender: () => {}, listFooter: () => '',
     h: s => String(s ?? ''), icon: () => '', badge: s => s, empty: (...args) => args.join(' '),
     button: (s,a,o={}) => '<button data-do="'+a+'" '+(o.attrs || '')+'>'+s+'</button>',
     link: (s,url) => '<a href="'+url+'">'+s+'</a>',
@@ -207,11 +207,11 @@ test('brand operator edits a batch and publishes a household campaign from the d
     await button('Open La Mesa single origin').click();
     await button('BATCH-1048-01',modal).click();
     assert.match(await main.innerText(),/These fields apply to cards in this batch/);
-    await nav.getByRole('link',{name:'Campaigns',exact:true}).click();
+    await nav.getByRole('link',{name:'Banner',exact:true}).click();
     await link('Create campaign').click();
     await button('Next').click();
     assert.match(await main.getByRole('alert').innerText(),/Enter a campaign name/);
-    await main.getByRole('textbox',{name:'Campaign name'}).fill('Decaf after dark');await main.getByRole('spinbutton',{name:'Priority'}).fill('1');
+    await main.getByRole('textbox',{name:'Campaign name'}).fill('Decaf after dark');await main.getByRole('combobox',{name:'Priority'}).selectOption('1');
     await button('Save draft').click();
     const route=page.url();
     await page.reload();

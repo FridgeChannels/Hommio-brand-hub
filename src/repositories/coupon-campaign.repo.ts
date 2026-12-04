@@ -53,6 +53,24 @@ export async function listCampaignsByCustomerId(
   return (data ?? []) as FcCouponCampaign[];
 }
 
+export interface CouponDisplayCampaign extends FcCouponCampaign {
+  synced_codes: {code: string}[];
+  local_codes: {code: string}[];
+}
+
+export async function listCouponDisplayCampaigns(customerId: number): Promise<CouponDisplayCampaign[]> {
+  const {data,error} = await getSupabase().from("fc_coupon_campaign")
+    .select("*, synced_codes:fc_coupon_code(code), local_codes:fc_coupon_code(code)")
+    .eq("customer_id",customerId)
+    .eq("synced_codes.customer_id",customerId).not("synced_codes.shopify_redeem_code_id","is",null)
+    .eq("local_codes.customer_id",customerId)
+    .order("coupon_code_id",{referencedTable:"synced_codes"}).limit(3,{referencedTable:"synced_codes"})
+    .order("coupon_code_id",{referencedTable:"local_codes"}).limit(3,{referencedTable:"local_codes"})
+    .order("created_at",{ascending:false});
+  if (error) throw error;
+  return (data ?? []) as CouponDisplayCampaign[];
+}
+
 export async function findFirstActiveCampaign(
   customerId: number,
 ): Promise<FcCouponCampaign | null> {

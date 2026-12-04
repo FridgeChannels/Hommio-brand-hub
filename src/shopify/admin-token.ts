@@ -1,4 +1,5 @@
 import { resolveSecret, storeSecret } from "../clients/secrets.client.js";
+import { ShopifyAdminAuthorizationError } from "../clients/shopify.client.js";
 import type { CustomerShopifyConfig } from "../coupons/coupon.types.js";
 import { getShopifyOAuthApp } from "../lib/shopify-oauth-app.js";
 
@@ -30,7 +31,9 @@ export async function requestShopifyOfflineToken(
     signal: AbortSignal.timeout(12_000),
   });
   if (!response.ok) {
-    throw new Error(`Shopify offline authorization failed (HTTP ${response.status}).`);
+    const message = `Shopify offline authorization failed (HTTP ${response.status}).`;
+    if ([400, 401, 403].includes(response.status)) throw new ShopifyAdminAuthorizationError(message);
+    throw new Error(message);
   }
   const data = await response.json() as Record<string, unknown> | null;
   if (typeof data?.access_token !== "string" || !data.access_token
@@ -59,17 +62,22 @@ export async function saveShopifyOfflineToken(ref: string, bundle: TokenBundle) 
 
 async function readShopifyAdminToken(config: TokenConfig): Promise<string> {
   const ref = config.access_token_ref;
-  const stored = await resolveSecret(ref);
+  const stored = await resolveSecret(ref).catch(error => {
+    if (error instanceof Error && error.message.startsWith("Secret not found for ref:")) {
+      throw new ShopifyAdminAuthorizationError("Reconnect Shopify to restore the store authorization.");
+    }
+    throw error;
+  });
   if (!stored.startsWith(bundlePrefix)) return stored;
   const bundle = JSON.parse(stored.slice(bundlePrefix.length)) as TokenBundle;
   const shop = config.shop_domain.toLowerCase();
-  if (bundle.shop !== shop) throw new Error("Reconnect Shopify for this store.");
+  if (bundle.shop !== shop) throw new ShopifyAdminAuthorizationError("Reconnect Shopify for this store.");
   if (Date.now() + 60_000 < bundle.expiresAt) return bundle.accessToken;
 
   const app = getShopifyOAuthApp(config.customer_id);
   if (!app || app.clientId !== bundle.clientId || Date.now() >= bundle.refreshExpiresAt
       || (app.requiredShop && app.requiredShop !== shop)) {
-    throw new Error("Reconnect Shopify to renew the store authorization.");
+    throw new ShopifyAdminAuthorizationError("Reconnect Shopify to renew the store authorization.");
   }
   const result = await requestShopifyOfflineToken(shop, app, {
     grant_type: "refresh_token",

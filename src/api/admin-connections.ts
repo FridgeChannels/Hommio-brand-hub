@@ -9,10 +9,10 @@ import { AuthError } from "../lib/auth/errors.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
 import { getShopifyConfigByCustomerId } from "../repositories/customer-shopify-config.repo.js";
-import { bindMembershipPremises } from "./membership-premises.js";
+import { bindMembershipPremises, loadTokiStatus } from "./membership-premises.js";
 
-async function connectionWorkspace(customerId: number): Promise<Workspace> {
-  const workspace = await freshWorkspace(customerId,bindMembershipPremises);
+async function connectionWorkspace(customerId: number, statusOnly: boolean): Promise<Workspace> {
+  const workspace = await freshWorkspace(customerId, statusOnly ? loadTokiStatus : bindMembershipPremises);
   rememberTokiReady(workspace);
   return workspace;
 }
@@ -35,7 +35,7 @@ export async function handleAdminConnectionsApi(
   }
 
   try {
-    const workspace = await connectionWorkspace(customerId);
+    const workspace = await connectionWorkspace(customerId, req.method === "GET");
     if (req.method === "GET") {
       json(res, 200, openConnections(workspace));
       return true;

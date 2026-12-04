@@ -1,6 +1,7 @@
 // D06 · purchase, packing and content publication through actual prototype entry points.
 const {test,before,after}=require('node:test');
 const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs');
 const {pathToFileURL}=require('node:url');
 const {join}=require('node:path');
 const {chromium}=require('playwright');
@@ -12,10 +13,19 @@ after(async()=>{await browser?.close()});
 const bannerPng=background=>require('sharp')({create:{width:640,height:320,channels:3,background}}).png().toBuffer();
 const reviewFrame=page=>page.getByRole('region',{name:'Consumer experience preview'}).locator('iframe[data-consumer-home]');
 const reviewBanners=async page=>JSON.parse(await reviewFrame(page).getAttribute('data-campaign-banners'));
+async function chooseBannerProduct(page){
+  const product=page.getByRole('combobox',{name:'Product',exact:true});
+  const id=await product.locator('option:not([hidden])').first().getAttribute('value');
+  await product.selectOption(id);
+  return page.evaluate(id=>Hub.resources('products',{localSample:true}).find(row=>row.id===id).url,id);
+}
 async function uploadBanner(page,background='#334755'){
-  const input=page.getByLabel('Upload Banner image',{exact:true});
-  await input.setInputFiles({name:'banner.png',mimeType:'image/png',buffer:await bannerPng(background)});
-  await page.getByRole('region',{name:'Campaign experience'}).locator('figure img').waitFor();
+  await page.getByRole('button',{name:'03 Creative',exact:true}).click();
+  const destination=await chooseBannerProduct(page);
+  await page.getByLabel('Upload Image',{exact:true}).setInputFiles({name:'banner.png',mimeType:'image/png',buffer:await bannerPng(background)});
+  await page.getByRole('button',{name:'Use This Image',exact:true}).click();
+  await page.getByText('Selected image',{exact:true}).waitFor();
+  return destination;
 }
 async function check(work,width=1400){
   const page=await browser.newPage({viewport:{width,height:930}});
@@ -23,6 +33,69 @@ async function check(work,width=1400){
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   try{await work(page);assert.deepEqual(errors,[])}finally{await page.close()}
 }
+
+test('Hosted order details disclose their batches on demand and link to each batch',()=>check(async page=>{
+  const origin='http://127.0.0.1:4180';
+  const orders=origin+'/brand/orders';
+  const batchIds=['10147058-f20d-499a-8ee7-1a5cbc28f81d','b286384b-0f68-4426-8f92-b3931a68e182','d8afa21e-9062-49d2-93c5-3e7825af6e0d'];
+  const html=readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>','<head><base href="/brand-ui-assets/">');
+  await page.route(origin+'/brand/**',route=>route.fulfill({contentType:'text/html',body:html}));
+  await page.route('**/api/**',route=>{
+    const { pathname }=new URL(route.request().url());
+    const boxes=ids=>ids.map((id,index)=>({id,quantity:2,capacity:1000,sns:['QA-CARD-'+index]}));
+    if(pathname==='/api/auth/me')return route.fulfill({json:{customer:{id:824},access:{canWriteConfig:true}}});
+    if(pathname==='/api/admin/orders')return route.fulfill({json:{orders:['156','157','158'].map(id=>({id,template:'QA magnet',quantity:6,stage:'design_in_progress'}))}});
+    if(pathname==='/api/admin/batches')return route.fulfill({json:{defaultCapacity:1000,orders:[
+      {id:'156',boxes:boxes(batchIds)}, {id:'157',boxes:boxes(['single-batch'])},
+    ]}});
+    return route.fulfill({json:{}});
+  });
+  const delivery=page.locator('.order-delivery');
+  const count=delivery.locator('summary').getByText('3 batches',{exact:true});
+  const links=delivery.getByRole('link');
+  const title=page.locator('main h1');
+  const paint=()=>count.evaluate(el=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    const rect=el.getBoundingClientRect();
+    resolve(rect.top>=0&&rect.bottom<=innerHeight?performance.now():Infinity);
+  }))));
+  await page.goto(orders+'/156?channel=dtc');
+  await delivery.getByRole('heading',{name:'Delivery and batches',exact:true}).waitFor();
+  assert.deepEqual([await count.count(),await links.count()],[1,0]);
+  const direct=await paint();
+  await count.press('Enter');
+  assert.deepEqual(await links.allTextContents(),batchIds);
+  for(const [width,zoom] of [[809,''],[1920,''],[1150,'150%']]){
+    await page.setViewportSize({width,height:930});
+    await page.evaluate(value=>{document.body.style.zoom=value;},zoom);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  await page.setViewportSize({width:1280,height:930});
+  await page.evaluate(()=>{document.body.style.zoom='';});
+  await count.click();
+  assert.equal(await links.count(),0);
+  for(const id of batchIds){
+    await count.click();
+    await delivery.getByRole('link',{name:id,exact:true}).click();
+    await page.waitForURL(origin+'/brand/magnets/batches/'+id);
+    assert.equal(await title.innerText(),id);
+    await page.getByRole('link',{name:'156',exact:true}).click();
+    await count.waitFor();
+    assert.equal(await links.count(),0);
+  }
+  await page.getByRole('link',{name:'All orders',exact:true}).click();
+  const orderLink=page.getByRole('main').getByRole('link',{name:'156',exact:true});
+  await orderLink.evaluate(el=>el.addEventListener('click',()=>performance.mark('batch-order-click'),{once:true}));
+  await orderLink.click();
+  const viaList=await paint()-await page.evaluate(()=>performance.getEntriesByName('batch-order-click')[0].startTime);
+  assert.ok(direct<1000&&viaList<1000);
+  console.log(`Order batch count direct/list ${Math.round(direct)}/${Math.round(viaList)} ms`);
+  await page.goto(orders+'/157');
+  await delivery.locator('summary').getByText('1 batch',{exact:true}).click();
+  assert.deepEqual(await links.allTextContents(),['single-batch']);
+  await page.goto(orders+'/158');
+  await delivery.getByText('No batches assigned',{exact:true}).waitFor();
+  assert.equal(await delivery.locator('summary').count(),0);
+},1280));
 
 test('Hosted order and packing headers return to the correct order or list',()=>check(async page=>{
   const origin='http://127.0.0.1:4180';
@@ -61,40 +134,39 @@ test('Hosted order and packing headers return to the correct order or list',()=>
   console.log(`809px fixture quantity direct/click ${Math.round(direct)}/${Math.round(click)} ms, packing batch direct ${Math.round(packingDirect)} ms`);
 },809));
 
-test('Sample consumer preview returns from the left of the title to its batch or campaign',()=>check(async page=>{
-  const batch='BATCH-1048-01', campaign='CMP-012';
-  const preview=start+'magnets/preview';
+test('Sample batch configuration and Campaign Review still open and return from Engagement Preview',()=>check(async page=>{
   const main=page.locator('main');
-  const group=main.locator('.heading-title');
-  const card=main.getByLabel('Representative card',{exact:true});
-  const visibleAt=async target=>{
-    await target.waitFor();
-    return target.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(performance.now())))));
-  };
-  await page.goto(preview+'?mode=batch&id='+batch);
-  const direct=await visibleAt(card);
-  await group.getByRole('button',{name:'Back to batch',exact:true}).click();
-  assert.match(page.url(),new RegExp('/magnets/batches/'+batch));
-  await page.goto(start+'magnets/batches/'+batch);
-  const open=main.getByRole('button',{name:'Preview',exact:true});
-  await open.evaluate(el=>el.addEventListener('click',()=>performance.mark('open-preview'),{once:true}));
-  await open.click();
-  const click=await visibleAt(card)-await page.evaluate(()=>performance.getEntriesByName('open-preview').at(-1).startTime);
-  assert.ok(direct<1000&&click<1000);
-  await page.goto(preview+'?mode=campaign&id='+campaign+'&live=1');
-  await group.getByRole('button',{name:'Back to campaign',exact:true}).click();
-  assert.match(page.url(),new RegExp('/magnets/campaigns/'+campaign));
-  console.log(`809px sample preview representative card direct/click ${Math.round(direct)}/${Math.round(click)} ms`);
+  const detail=start+'magnets/batches/BATCH-1048-01';
+  await page.goto(detail);
+  await main.getByRole('heading',{name:'Batch overview',exact:true}).waitFor();
+  assert.equal(await main.getByRole('button',{name:'Preview',exact:true}).count(),0);
+  for(const [source,title] of [
+    [detail+'?tab=Experience&edit=1','Sample batch'],
+    [start+'magnets/campaigns/CMP-012','Sample campaign'],
+  ]) {
+    await page.goto(source);
+    await (await revealAction(main,'button','Preview')).click();
+    await page.waitForURL(url=>url.hash.startsWith('#/brand/magnets/preview?context='));
+    await main.getByRole('heading',{name:'Live preview',exact:true}).waitFor();
+    await main.getByText(title,{exact:true}).waitFor();
+    await main.locator('.heading-title').getByRole('link',{name:'Back to editor',exact:true}).click();
+    await page.waitForURL(source);
+  }
 },809));
 
 test('Hosted Batches lets operators open a batch from its entire browse-only directory row', async () => {
   const origin = 'http://127.0.0.1:4180';
+  const html = readFileSync(join(__dirname, 'index.html'), 'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
   for (const [width, channel] of [[809, 'dtc'], [1440, 'amazon']]) {
     await check(async page => {
       const order = 'Order ' + channel;
-      const id = 'batch-' + channel;
+      const id = channel === 'dtc' ? '1327c521-82d4-4bda-8d1c-c2deb722bf72' : '833a9843-81e9-4d1a-a35d-f72a944e71b0';
       const sn = 'CARD-' + channel.toUpperCase();
-      const directory = origin + '/brand/magnets/batches?channel=' + channel;
+      const batches = origin + '/brand/magnets/batches';
+      const directory = batches + '?channel=' + channel;
+      const detail = batches + '/' + id;
+      await page.route(origin + '/brand/**', route => route.fulfill({ contentType: 'text/html', body: html }));
+      await page.route(url => url.origin === origin && url.pathname === '/api/auth/me', route => route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } }));
       await page.route('**/api/admin/orders?*', route => route.fulfill({ json: {
         orders: [{ id: order, template: 'Sample magnet', quantity: 1, stage: 'design_in_progress', createdAt: '2026-12-01' }],
       } }));
@@ -105,7 +177,9 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
       const listValue = row.getByRole('link', { name: id, exact: true });
       const configValue = page.locator('[data-config-batch]').getByText(id, { exact: true });
       const detailValue = page.locator('.mx-dl').getByText(id, { exact: true });
+      const detailTitle = page.locator('main .page-head h1');
       const batchTabs = page.getByRole('navigation', { name: 'Batch details' });
+      const card = page.getByRole('button', { name: sn, exact: true });
       const paint = async field => {
         await field.waitFor();
         return field.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -116,24 +190,60 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
       const markClick = () => page.evaluate(() => document.addEventListener('click', event => { window.batchActionAt = event.timeStamp; }, { capture: true, once: true }));
       const sinceClick = async field => await paint(field) - await page.evaluate(() => window.batchActionAt);
 
-      await page.goto(origin + '/brand/magnets/batches/' + id + '?tab=Experience&channel=' + channel, { waitUntil: 'commit' });
-      await batchTabs.waitFor();
+      await page.goto(detail + '?tab=Experience&channel=' + channel, { waitUntil: 'commit' });
+      await batchTabs.waitFor().catch(async problem => {
+        throw new Error((await page.locator('main').innerText()).slice(0, 300), { cause: problem });
+      });
       assert.deepEqual(await batchTabs.getByRole('button').allTextContents(), ['Overview', 'Cards']);
       await page.getByRole('heading', { name: 'Batch overview', exact: true }).waitFor();
       const detailDirect = await paint(detailValue);
+      assert.deepEqual([await detailTitle.innerText(), await page.getByRole('heading', { name: 'Card distribution', exact: true }).count()], [id, 0]);
+      assert.equal(await page.getByRole('button', { name: 'Confirm distribution', exact: true }).count(), 0);
+      assert.equal(await page.locator('main .page-head').getByText('1 magnet', { exact: true }).count(), 1);
       const detailActions = page.locator('main .page-head .heading-actions');
       const preview = detailActions.getByRole('button', { name: 'Preview', exact: true });
-      assert.equal(await preview.isVisible(), true);
       assert.equal(await detailActions.getByText('Edit experience', { exact: true }).count(), 0);
       assert.equal(await detailActions.locator('.hub-actions').count(), 0);
-      await preview.click();
-      await page.locator('#feedback').getByText('Batch experience preview awaits the campaign scope decision.').waitFor();
+      assert.equal(await preview.count(), 0);
+      await markClick();
       await batchTabs.getByRole('button', { name: 'Cards', exact: true }).click();
-      await page.getByRole('button', { name: sn, exact: true }).waitFor();
-      assert.equal(await preview.isVisible(), true);
+      const cardsVia = await sinceClick(card);
+      assert.equal(await detailTitle.innerText(), id);
+      assert.deepEqual(await page.getByRole('columnheader').allTextContents(), ['Card ID']);
+      assert.equal(await preview.count(), 0);
+      assert.deepEqual(await card.locator('xpath=ancestor::tr').getByRole('cell').allTextContents(), [sn]);
+      const searchCards = page.getByRole('textbox', { name: 'Search cards or households' });
+      await searchCards.fill('missing-card');
+      await page.getByText('No matching cards', { exact: true }).waitFor();
+      await searchCards.fill(sn.toLowerCase());
+      await card.click();
+      const drawer = page.getByRole('dialog');
+      await drawer.getByText('Serial number', { exact: true }).waitFor();
+      await drawer.getByRole('link', { name: id, exact: true }).waitFor();
+      await page.keyboard.press('Escape');
+      await page.goto(detail + '?tab=Cards&channel=' + channel, { waitUntil: 'commit' });
+      const cardsDirect = await paint(card);
+      for (const [nextWidth, zoom] of [[1280, ''], [1920, ''], [1150, '150%']]) {
+        await page.setViewportSize({ width: nextWidth, height: 930 });
+        await page.evaluate(value => { document.body.style.zoom = value; }, zoom);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        assert.equal(await detailTitle.innerText(), id);
+        assert.ok(await card.isVisible());
+      }
+      await page.setViewportSize({ width, height: 930 });
 
       await page.goto(directory, { waitUntil: 'commit' });
       const listDirect = await paint(listValue);
+      assert.deepEqual(await page.getByRole('columnheader').allTextContents(), ['Batch ID', 'Order', 'Quantity', 'Delivery', 'Configuration', 'Last updated']);
+      assert.equal(await row.getByRole('cell').count(), 6);
+      for (const [nextWidth, zoom] of [[1280, ''], [1920, ''], [1150, '150%']]) {
+        await page.setViewportSize({ width: nextWidth, height: 930 });
+        await page.evaluate(value => { document.body.style.zoom = value; }, zoom);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        assert.ok(await listValue.isVisible());
+      }
+      await page.setViewportSize({ width, height: 930 });
+      await page.evaluate(() => { document.body.style.zoom = ''; });
       assert.equal(await page.getByRole('combobox', { name: 'Filter by status', exact: true }).count(), 0);
       assert.equal(await page.locator('main .mx-bulk-bar').count(), 0);
       assert.equal(await page.getByRole('columnheader', { name: 'Select', exact: true }).count(), 0);
@@ -150,7 +260,7 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
       await search.fill(sn);
       assert.equal(await page.locator('main tbody tr').count(), 1);
       await markClick();
-      await row.getByRole('cell', { name: 'Sample magnet', exact: true }).click();
+      await row.getByRole('cell', { name: '1', exact: true }).click();
       const detailVia = await sinceClick(detailValue);
       assert.equal(new URL(page.url()).searchParams.has('edit'), false);
       assert.deepEqual(await batchTabs.getByRole('button').allTextContents(), ['Overview', 'Cards']);
@@ -166,8 +276,9 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
       await markClick();
       await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Batches', exact: true }).click();
       const listVia = await sinceClick(listValue);
-      for (const elapsed of [detailDirect, detailVia, listDirect, listVia, configDirect]) assert.ok(elapsed >= 0 && elapsed < 1000, elapsed + ' ms');
+      for (const elapsed of [detailDirect, detailVia, listDirect, listVia, configDirect, cardsDirect, cardsVia]) assert.ok(elapsed >= 0 && elapsed < 1000, elapsed + ' ms');
       console.log(`${width}px ${channel} batch details ${Math.round(detailDirect)}/${Math.round(detailVia)} ms, list ${Math.round(listDirect)}/${Math.round(listVia)} ms, configuration direct ${Math.round(configDirect)} ms`);
+      console.log(`${width}px ${channel} Card ID direct/tab ${Math.round(cardsDirect)}/${Math.round(cardsVia)} ms`);
     }, width);
   }
 });
@@ -187,7 +298,7 @@ test('Campaign list marks Banner position as specific to the card',()=>check(asy
     await page.getByRole('row').filter({has:first}).getByRole('cell',{name:'By card',exact:true}).waitFor();
     await page.goto(url('resources/rewards'));
     await page.evaluate(()=>document.addEventListener('click',()=>performance.mark('campaign-open'),{once:true,capture:true}));
-    await page.locator('#nav-magnets').getByRole('link',{name:'Campaigns',exact:true}).click();
+    await page.locator('#nav-magnets').getByRole('link',{name:'Banner',exact:true}).click();
     const switched=await paint()-await page.evaluate(()=>performance.getEntriesByName('campaign-open')[0].startTime);
     assert.ok(direct<1000 && switched<1000);
     console.log(channel+' Morning ritual: '+Math.round(direct)+' ms direct / '+Math.round(switched)+' ms navigation');
@@ -207,6 +318,7 @@ test('order stage determines locked artwork; order to batches and global SN look
   assert.equal(await page.locator('[data-design-proof] img').count(),0);
   await page.goto(start+'orders/ORD-1048');
   assert.deepEqual(await page.locator('[data-design-proof] img').evaluateAll(xs=>xs.map(x=>x.alt)),['Front design','Back design']);
+  await page.locator('.order-delivery summary').click();
   await page.getByRole('link',{name:'BATCH-1048-01',exact:true}).click();
   await page.goto(start+'magnets/batches?order=ORD-1048&batch=BATCH-1048-01');
   const boxes=page.locator('[data-packing-order="ORD-1048"] [data-box-id]');
@@ -266,31 +378,31 @@ test('campaign saves exact minute, validates a same-day range, uses one Banner i
   await main.getByRole('button',{name:'Next',exact:true}).click();
   assert.match(await main.getByRole('alert').innerText(),/after/i);
   await main.getByLabel('Ends',{exact:true}).fill('2026-12-04T18:43');
-  await main.getByLabel('Priority',{exact:true}).fill('1');
+  await main.getByLabel('Priority',{exact:true}).selectOption('1');
   await main.getByRole('button',{name:'Next',exact:true}).click();
   await main.getByRole('button',{name:'Next',exact:true}).click();
-  const experience=main.getByRole('region',{name:'Campaign experience'});
-  await uploadBanner(page);
-  await main.getByRole('button',{name:'Continue to Banner link',exact:true}).click();
-  await experience.getByLabel('Banner link').fill('https://example.com/midday');
+  const experience=main.getByRole('region',{name:'Survey reward'});
+  const target=await uploadBanner(page);
   await experience.getByLabel('Enable survey reward').check();
   await experience.getByLabel('Survey',{exact:true}).selectOption('SUR-001');
   await experience.getByLabel('Coupon',{exact:true}).selectOption('RWD-001');
   await main.getByRole('button',{name:'Next',exact:true}).click();
   assert.match(await main.innerText(),/10:17/);
   assert.match(await main.innerText(),/18:43/);
-  assert.match(await main.innerText(),/Find your morning brew → Morning ritual/);
-  assert.deepEqual((await reviewBanners(page)).filter(row=>row.alt==='Midday tasting').map(row=>row.targetUrl),['https://example.com/midday']);
+  const summary=main.getByRole('region',{name:'Campaign review'});
+  await summary.getByText('Find your morning brew',{exact:true}).waitFor();
+  await summary.getByText(/^Morning ritual · 10% off$/).waitFor();
+  assert.deepEqual((await reviewBanners(page)).filter(row=>row.alt==='Midday tasting').map(row=>row.targetUrl),[target]);
   if(process.env.CAMPAIGN_LIVE_PREVIEW==='1'){
     const iframe=reviewFrame(page);
     await page.getByText('Connected to the consumer dev server.',{exact:false}).waitFor({timeout:7000});
     const carousel=page.frameLocator('iframe[data-consumer-home]').getByRole('region',{name:'Campaign Banners'});
     await carousel.getByRole('img',{name:/Midday tasting/}).waitFor();
-    assert.equal(await carousel.getByRole('link').getAttribute('href'),'https://example.com/midday');
+    assert.equal(await carousel.getByRole('link').getAttribute('href'),target);
     const size=await iframe.boundingBox();
     assert.ok(Math.abs(size.width/size.height-9/16)<0.02,`${size.width} × ${size.height}`);
   }
-  await main.getByRole('button',{name:'Publish campaign',exact:true}).click();
+  await main.getByRole('button',{name:'Publish',exact:true}).click();
   await page.locator('dialog[open]').getByRole('button',{name:'Confirm publish',exact:true}).click();
   assert.ok((await main.innerText()).includes('Scheduled'));
   await page.reload();
@@ -336,7 +448,7 @@ test('order list retains purchase amount, shipping address and distinct fulfillm
   assert.doesNotMatch(await page.locator('dialog[open]').innerText(),/Experience batch|Fulfillment batch/);
   await boxLink.click();
   const box=page.locator('[data-box-id="BATCH-1048-02"]');
-  assert.equal(await box.getByRole('button',{name:'Hide SN'}).count(),1);
+  assert.equal(await box.getByRole('button',{name:'Hide SN',includeHidden:true}).count(),1);
   assert.equal(await box.locator('[data-sn]').count(),800);
   assert.ok((await box.locator('[data-sn]').allTextContents()).includes('SN-01005'));
 }));
@@ -460,11 +572,10 @@ test('Campaign Review embeds an interactive consumer preview and checks only whe
   const fromList=await clicked(main.getByRole('link',{name:'Morning ritual',exact:true}),savedCondition);
   await page.goto(campaigns+'/new?channel=amazon');
   await main.getByLabel('Campaign name',{exact:true}).fill('Review preview');
-  await main.getByLabel('Priority',{exact:true}).fill('1');
+  await main.getByLabel('Priority',{exact:true}).selectOption('1');
   await main.getByRole('button',{name:'Next',exact:true}).click();
   await main.getByRole('button',{name:'Next',exact:true}).click();
   await uploadBanner(page);
-  await main.getByRole('button',{name:'Continue to Banner link',exact:true}).click();
   const reviewButton=main.getByRole('button',{name:'Next',exact:true});
   const estimate=main.locator('dd').getByText(/^\d[\d,]* \/ \d[\d,]*$/);
   const reviewAt=await clicked(reviewButton,estimate);
@@ -490,72 +601,30 @@ test('Campaign Review embeds an interactive consumer preview and checks only whe
     await carousel.getByRole('img',{name:'Review preview',exact:true}).waitFor();
   }
   assert.equal(page.url(),url);
-  await main.getByRole('button',{name:'Publish campaign',exact:true}).click();
-  await page.getByRole('dialog',{name:'Resolve before publishing'}).getByText(/enter a valid Banner link/i).waitFor();
+  await main.getByRole('button',{name:'Publish',exact:true}).click();
+  await page.getByRole('dialog',{name:'Publish campaign?'}).waitFor();
 },1161));
-test('Campaign Banner wizard walks through image and link in order',()=>check(async page=>{
-  const campaigns=localOrigin+'/brand/magnets/campaigns';
-  const name='Two-step Banner';
-  const target='https://example.com/seasonal';
+test('Campaign Banner wizard keeps a saved product and confirmed Creative across steps',()=>check(async page=>{
+  const name='Creative round trip';
   const main=page.getByRole('main');
-  const experience=main.getByRole('region',{name:'Campaign experience'});
-  const image=experience.getByRole('img',{name,exact:true});
-  const linkField=experience.getByLabel('Banner link',{exact:true});
-  const linkStep=main.getByRole('button',{name:'Continue to Banner link',exact:true});
-  async function painted(field){
-    return field.evaluate(async el=>{
-      if(el instanceof HTMLImageElement)await el.decode();
-      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-      const rect=el.getBoundingClientRect();
-      return rect.width>0&&rect.bottom>0&&rect.top<innerHeight?performance.now():Infinity;
-    });
-  }
-  async function clickAndPaint(button,field){
-    await page.evaluate(()=>document.addEventListener('click',event=>{window.bannerWizardClick=event.timeStamp},{once:true,capture:true}));
-    await button.click();
-    return await painted(field)-await page.evaluate(()=>window.bannerWizardClick);
-  }
-  await page.goto(campaigns+'/new?channel=amazon');
+  const next=main.getByRole('button',{name:'Next',exact:true});
+  const creative=main.getByRole('button',{name:'03 Creative',exact:true});
+  const product=main.getByRole('combobox',{name:'Product',exact:true});
+  await page.goto(localOrigin+'/brand/magnets/campaigns/new?channel=amazon');
   await main.getByLabel('Campaign name',{exact:true}).fill(name);
-  await main.getByRole('button',{name:'Next',exact:true}).click();
-  await main.getByRole('button',{name:'Next',exact:true}).click();
-  const steps=experience.getByRole('navigation',{name:'Banner steps'});
-  assert.equal(await steps.getByRole('button',{name:'1 Banner image',exact:true}).getAttribute('aria-current'),'step');
-  assert.equal(await linkField.count(),0);
-  await linkStep.click();
-  await experience.getByRole('alert').getByText(/choose a Banner image/i).waitFor();
-  await uploadBanner(page);
-  const titleBounds=await experience.getByRole('heading',{name:'Banner',exact:true}).boundingBox();
-  const imageBounds=await image.boundingBox();
-  assert.ok(Math.abs(titleBounds.x-imageBounds.x)<2 && imageBounds.y>titleBounds.y, 'the image is in the same column beneath Banner');
-  await experience.locator('figcaption').getByText(/Position \d+ of 5/).waitFor();
-  assert.equal(await experience.locator('.mx-banner-preview li').count(),0,'the image step omits the duplicate campaign ranking list');
-  await experience.getByLabel('Enable survey reward').check();
-  await experience.getByLabel('Survey',{exact:true}).selectOption('SUR-001');
-  await experience.getByLabel('Coupon',{exact:true}).selectOption('AMZ-COUPON-01');
-  await linkStep.click();
-  assert.equal(await steps.getByRole('button',{name:'2 Banner link',exact:true}).getAttribute('aria-current'),'step');
-  assert.equal(await experience.getByLabel('Upload Banner image').count(),0);
-  await linkField.fill(target);
-  await main.getByRole('button',{name:'Back to Banner image',exact:true}).click();
-  assert.equal(await image.locator('..').getAttribute('href'),target);
-  await linkStep.click();
-  assert.equal(await linkField.inputValue(),target);
-  assert.equal(await experience.getByLabel('Coupon',{exact:true}).inputValue(),'AMZ-COUPON-01');
+  await next.click();
+  await next.click();
+  assert.equal(await creative.getAttribute('aria-current'),'step');
+  assert.equal(await next.isDisabled(),true);
+  const target=await uploadBanner(page);
+  const productId=await product.inputValue();
   await main.getByRole('button',{name:'Save draft',exact:true}).click();
   await page.waitForURL(/\/CMP-\d+/);
-  const detail=page.url();
-  const heading=main.getByRole('heading',{name,exact:true});
-  await page.goto(detail,{waitUntil:'domcontentloaded'});
-  const direct=await painted(heading);
-  await page.goto(campaigns+'?channel=amazon');
-  const fromList=await clickAndPaint(main.getByRole('link',{name,exact:true}),heading);
-  const imageAt=await clickAndPaint(main.getByRole('button',{name:'03 Experience',exact:true}),image);
-  const linkAt=await clickAndPaint(linkStep,linkField);
-  assert.equal(await linkField.inputValue(),target);
-  assert.ok([direct,fromList,imageAt,linkAt].every(ms=>ms>=0&&ms<1000),[direct,fromList,imageAt,linkAt].join(' / ')+' ms');
-  console.log('Amazon sample Campaign '+Math.round(direct)+' ms direct / '+Math.round(fromList)+' ms list click; Banner image '+Math.round(imageAt)+' ms; saved link '+Math.round(linkAt)+' ms');
-  await main.getByRole('button',{name:'Next',exact:true}).click();
+  await page.reload();
+  await creative.click();
+  await main.getByRole('img',{name,exact:true}).waitFor();
+  assert.equal(await product.inputValue(),productId);
+  await next.click();
   assert.equal((await reviewBanners(page)).find(row=>row.name===name).targetUrl,target);
 },1161));
 test('Campaign Audience shows the selected attribute source beside its filter',()=>check(async page=>{
@@ -599,102 +668,46 @@ test('Campaign Audience shows the selected attribute source beside its filter',(
   assert.equal(await source.count(),0);
   assert.equal(await main.getByLabel('Value',{exact:true}).inputValue(),'Subscriber');
 },1161));
-test('Campaign Banner uploads and generates 3:4 artwork in one click',()=>check(async page=>{
-  const campaigns=localOrigin+'/brand/magnets/campaigns';
-  const uploaded=await bannerPng('#334755');
-  const generated='data:image/png;base64,'+(await require('sharp')({create:{width:480,height:640,channels:3,background:'#aa7045'}}).png().toBuffer()).toString('base64');
+test('Campaign Banner publishes a single confirmed 16:9 upload',()=>check(async page=>{
   const name='Seasonal Banner';
-  let calls=0;
-  await page.route('**/api/preview/campaigns/banner',async route=>{
-    calls++;
-    assert.equal(route.request().postData(),null);
-    await route.fulfill({status:calls===1?200:503,json:calls===1?{imageUrl:generated}:{error:'Image generation is temporarily unavailable.'}});
-  });
-  await page.goto(campaigns+'/new?channel=amazon');
+  await page.goto(localOrigin+'/brand/magnets/campaigns/new?channel=amazon');
   await page.getByLabel('Campaign name',{exact:true}).fill(name);
-  await page.getByRole('button',{name:'Next',exact:true}).click();
-  await page.getByRole('button',{name:'Next',exact:true}).click();
-  const experience=page.getByRole('region',{name:'Campaign experience'});
-  await experience.getByLabel('Upload Banner image',{exact:true}).setInputFiles({name:'seasonal.png',mimeType:'image/png',buffer:uploaded},{timeout:1000});
-  const preview=experience.getByRole('img',{name});
-  await preview.waitFor();
-  const uploadUrl=await preview.getAttribute('src');
-  assert.ok(uploadUrl.startsWith('data:image/png;base64,'));
-  async function assertPortrait(){
-    const dimensions=await preview.evaluate(async image=>{
-      await image.decode();
-      const box=image.getBoundingClientRect();
-      return {file:image.naturalWidth/image.naturalHeight,display:box.width/box.height};
-    });
-    assert.equal(dimensions.file,3/4);
-    assert.ok(Math.abs(dimensions.display-3/4)<0.01);
-  }
-  await assertPortrait();
-  await page.getByRole('button',{name:'Continue to Banner link',exact:true}).click();
-  await experience.getByLabel('Banner link',{exact:true}).fill('https://example.com/seasonal');
-  await page.getByRole('button',{name:'Save draft',exact:true}).click();
-  await page.waitForURL(/\/CMP-\d+/);
-  await page.reload();
-  await page.getByRole('button',{name:'03 Experience',exact:true}).click();
-  assert.equal(await preview.getAttribute('src'),uploadUrl);
-  assert.equal(await experience.getByLabel('Image description',{exact:true}).count(),0);
-  await experience.getByRole('button',{name:'Generate with AI',exact:true}).click();
-  await experience.locator('img[src="'+generated+'"]').waitFor();
-  assert.equal(calls,1);
-  await assertPortrait();
-  await experience.getByRole('button',{name:'Generate with AI',exact:true}).click();
-  await experience.getByRole('alert').getByText('Image generation is temporarily unavailable.').waitFor();
-  assert.equal(await preview.getAttribute('src'),generated);
-  await page.getByRole('button',{name:'Continue to Banner link',exact:true}).click();
-  assert.equal(await experience.getByLabel('Banner link',{exact:true}).inputValue(),'https://example.com/seasonal');
-  await page.getByRole('button',{name:'Next',exact:true}).click();
-  await page.getByRole('button',{name:'Publish campaign',exact:true}).click();
+  const next=page.getByRole('button',{name:'Next',exact:true});
+  await next.click();
+  await next.click();
+  await uploadBanner(page);
+  const preview=page.getByRole('img',{name,exact:true});
+  assert.equal(await preview.evaluate(async image=>{await image.decode();return image.naturalWidth/image.naturalHeight;}),16/9);
+  const imageUrl=await preview.getAttribute('src');
+  await next.click();
+  await page.getByRole('button',{name:'Publish',exact:true}).click();
   await page.getByRole('button',{name:'Confirm publish',exact:true}).click();
-  const url=page.url();
-  const campaignName=page.getByRole('main').getByRole('heading',{name,exact:true});
-  async function painted() {
-    assert.equal((await reviewBanners(page)).find(row=>row.name===name).imageUrl,generated);
-    return campaignName.evaluate(async el=>{
-      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-      const rect=el.getBoundingClientRect();
-      return rect.width>0&&rect.bottom>0&&rect.top<innerHeight?performance.now():Infinity;
-    });
-  }
-  await page.goto(url,{waitUntil:'domcontentloaded'});
-  const direct=await painted();
-  await page.goto(campaigns+'?channel=amazon');
-  await page.evaluate(()=>document.addEventListener('click',event=>{window.bannerClick=event.timeStamp},{once:true,capture:true}));
-  await page.getByRole('link',{name,exact:true}).click();
-  const clicked=await painted()-await page.evaluate(()=>window.bannerClick);
-  assert.ok([direct,clicked].every(ms=>ms>=0&&ms<1000),[direct,clicked].join(' / ')+' ms');
-  console.log('Saved Amazon campaign name: '+Math.round(direct)+' ms direct / '+Math.round(clicked)+' ms from list');
+  assert.deepEqual((await reviewBanners(page)).filter(row=>row.name===name).map(row=>row.imageUrl),[imageUrl]);
 }));
 test('Campaign draft previews one Banner and one complete survey reward',()=>check(async page=>{
   await page.goto(localOrigin+'/brand/magnets/campaigns/new');
   await page.getByLabel('Campaign name',{exact:true}).fill('Tasting reward');
   await page.getByRole('button',{name:'Next',exact:true}).click();
   await page.getByRole('button',{name:'Next',exact:true}).click();
-  const experience=page.getByRole('region',{name:'Campaign experience'});
+  const experience=page.getByRole('region',{name:'Survey reward'});
   await experience.getByRole('heading',{name:'Survey reward',exact:true}).waitFor();
   await uploadBanner(page);
-  const banner=experience.getByRole('img',{name:'Tasting reward',exact:true});
+  const banner=page.getByRole('img',{name:'Tasting reward',exact:true});
   assert.equal(await banner.count(),1);
-  assert.ok((await banner.getAttribute('src')).startsWith('data:image/png'));
-  await page.getByRole('button',{name:'Continue to Banner link',exact:true}).click();
-  await experience.getByLabel('Banner link',{exact:true}).fill('https://example.com/daybreak');
+  assert.ok((await banner.getAttribute('src')).startsWith('data:image/jpeg'));
+  await page.getByRole('button',{name:'03 Creative',exact:true}).click();
   await experience.getByLabel('Enable survey reward').check();
   await experience.getByLabel('Survey',{exact:true}).selectOption('SUR-001');
   await page.getByRole('button',{name:'Next',exact:true}).click();
-  await page.getByRole('button',{name:'Publish campaign',exact:true}).click();
+  await page.getByRole('button',{name:'Publish',exact:true}).click();
   await page.getByRole('dialog').getByText(/choose both a survey and an available coupon/i).waitFor();
   await page.getByRole('button',{name:'Back to edit',exact:true}).last().click();
-  await page.getByRole('button',{name:'03 Experience',exact:true}).click();
+  await page.getByRole('button',{name:'03 Creative',exact:true}).click();
   await experience.getByLabel('Coupon',{exact:true}).selectOption('RWD-001');
   await page.getByRole('button',{name:'Save draft',exact:true}).click();
   await page.reload();
-  await page.getByRole('button',{name:'03 Experience',exact:true}).click();
-  await page.getByRole('button',{name:'Continue to Banner link',exact:true}).click();
-  assert.equal(await experience.getByLabel('Banner link').inputValue(),'https://example.com/daybreak');
+  await page.getByRole('button',{name:'03 Creative',exact:true}).click();
+  assert.ok(await page.getByRole('combobox',{name:'Product',exact:true}).inputValue());
   assert.equal(await experience.getByLabel('Survey',{exact:true}).inputValue(),'SUR-001');
   assert.equal(await experience.getByLabel('Coupon',{exact:true}).inputValue(),'RWD-001');
 }));
@@ -723,10 +736,8 @@ for(const width of [1161,390]){
     const clicked=await clickedField(name);
     await (await revealAction(main,'button','Edit campaign')).click();
     await startClick();
-    await main.getByRole('button',{name:'03 Experience',exact:true}).click();
-    const experience=main.getByRole('region',{name:'Campaign experience'});
-    assert.deepEqual(await experience.getByRole('heading').allTextContents(),['Banner','Survey reward']);
-    const product=await clickedField(experience.getByRole('img',{name:'Daybreak blend',exact:true}));
+    await main.getByRole('button',{name:'03 Creative',exact:true}).click();
+    const product=await clickedField(main.getByRole('img',{name:'Daybreak blend',exact:true}));
     assert.ok([direct,clicked,product].every(ms=>ms>=0&&ms<1000),[direct,clicked,product].join(' / ')+' ms');
     console.log(`${width}px Morning ritual ${Math.round(direct)} ms direct / ${Math.round(clicked)} ms list click; Daybreak blend ${Math.round(product)} ms Experience click`);
   },width));
@@ -788,10 +799,9 @@ test('scheduled campaigns can choose a future survey coupon valid on the effecti
   assert.equal(await coupons.locator('option[value="THISWEEK"]').count(),0);
   await coupons.selectOption('MIDWINTER');
   await uploadBanner(page);
-  await page.getByRole('button',{name:'Continue to Banner link',exact:true}).click();
-  await page.getByLabel('Banner link',{exact:true}).fill('https://example.com/midwinter');
+  await page.getByRole('button',{name:'03 Creative',exact:true}).click();
   await page.getByRole('button',{name:'Next',exact:true}).click();
-  await page.getByRole('button',{name:'Publish campaign',exact:true}).click();
+  await page.getByRole('button',{name:'Publish',exact:true}).click();
   await page.getByRole('button',{name:'Confirm publish',exact:true}).waitFor();
   assert.deepEqual(await page.evaluate(()=>Hub.campaignOffers('coupon').map(x=>x.id)),['THISWEEK']);
 }));
@@ -806,33 +816,32 @@ test('equal-priority household campaigns sharing a date compete only while their
   await page.getByLabel('Ends',{exact:true}).fill('2026-12-08T09:00');
   await page.getByRole('button',{name:'Next',exact:true}).click();
   await page.getByRole('button',{name:'Next',exact:true}).click();
-  await page.getByRole('button',{name:'Continue to Banner link',exact:true}).click();
+  await uploadBanner(page);
   await page.getByRole('button',{name:'Next',exact:true}).click();
-  await page.getByRole('button',{name:'Publish campaign',exact:true}).click();
+  await page.getByRole('button',{name:'Publish',exact:true}).click();
   await page.getByRole('button',{name:'Confirm publish',exact:true}).click();
   await page.goto(start+'magnets/campaigns/new');
   await page.getByLabel('Campaign name',{exact:true}).fill('Second morning');
   await page.getByLabel('Starts',{exact:true}).fill('2026-12-08T09:01');
   await page.getByLabel('Ends',{exact:true}).fill('2026-12-08T11:00');
-  await page.getByLabel('Priority',{exact:true}).fill('2');
+  await page.getByLabel('Priority',{exact:true}).selectOption('2');
   async function review(first=false){
     await page.getByRole('button',{name:'Next',exact:true}).click();
     await page.getByRole('button',{name:'Next',exact:true}).click();
     if(first){
       await uploadBanner(page);
-      await page.getByRole('button',{name:'Continue to Banner link',exact:true}).click();
-      await page.getByLabel('Banner link').fill('https://example.com/morning');
     }
+    await page.getByRole('button',{name:'03 Creative',exact:true}).click();
     await page.getByRole('button',{name:'Next',exact:true}).click();
   }
   await review(true);
-  await page.getByRole('button',{name:'Publish campaign',exact:true}).click();
+  await page.getByRole('button',{name:'Publish',exact:true}).click();
   await page.getByRole('button',{name:'Confirm publish',exact:true}).waitFor();
   await page.getByRole('dialog').getByRole('button',{name:'Back to edit',exact:true}).click();
-  await page.getByRole('main').getByRole('button',{name:'Back to edit',exact:true}).click();
+  await page.getByRole('main').getByRole('button',{name:'01 Basic Information',exact:true}).click();
   await page.getByLabel('Starts',{exact:true}).fill('2026-12-08T09:00');
   await review();
-  await page.getByRole('button',{name:'Publish campaign',exact:true}).click();
+  await page.getByRole('button',{name:'Publish',exact:true}).click();
   await page.getByRole('dialog').getByText(/Equal priority with Morning ritual/).waitFor();
 }));
 
@@ -845,16 +854,15 @@ test('Amazon campaign phones can choose a Banner image and pair a survey with a 
   await page.getByRole('button',{name:'Next',exact:true}).click();
   await page.getByRole('button',{name:'Next',exact:true}).click();
   await uploadBanner(page);
-  await page.getByRole('button',{name:'Continue to Banner link',exact:true}).click();
-  await page.getByLabel('Banner link').fill('https://www.amazon.com/dp/B012345678');
+  await page.getByRole('button',{name:'03 Creative',exact:true}).click();
   await page.getByLabel('Enable survey reward').check();
   await page.getByLabel('Survey',{exact:true}).selectOption('SUR-001');
   const coupons=page.getByLabel('Coupon',{exact:true});
   assert.equal(await coupons.locator('option[value="RWD-001"]').count(),0);
   await coupons.selectOption('AMZ-COUPON-01');
   await page.getByRole('button',{name:'Next',exact:true}).click();
-  await page.getByRole('region',{name:'Consumer experience preview'}).getByText(/Find your morning brew → Daybreak refill coupon/).waitFor();
-  await page.getByRole('button',{name:'Publish campaign',exact:true}).click();
+  await page.getByRole('region',{name:'Campaign review'}).getByText('Daybreak refill coupon',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Publish',exact:true}).click();
   await page.getByRole('button',{name:'Confirm publish',exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
 },390));

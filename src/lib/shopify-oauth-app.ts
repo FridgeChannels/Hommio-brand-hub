@@ -2,6 +2,17 @@ import { env } from "../config/env.js";
 
 const pilotHost = "https://brandhub.hommio.ai";
 const merchantCallback = "/api/shopify/oauth/callback";
+export const shopifyCouponImportPath = "/brand/resources/rewards/import/shopify";
+
+export function canReadShopifyDiscounts(scopes: string[]): boolean {
+  return scopes.includes("read_discounts") || scopes.includes("write_discounts");
+}
+
+export function canReconnectShopifyCoupons(app: ReturnType<typeof getShopifyOAuthApp>, origin: string | undefined, shop: string): boolean {
+  return Boolean(app && origin && app.redirectUri === origin + merchantCallback &&
+    /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shop) && (!app.requiredShop || app.requiredShop === shop) &&
+    (!app.requestedScopes || canReadShopifyDiscounts(app.requestedScopes)));
+}
 
 function shopSelectionUrl(): string | null {
   try {

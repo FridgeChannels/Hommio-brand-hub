@@ -16,6 +16,77 @@ const pdp = `https://www.amazon.com/dp/${asin}?smid=${seller}`;
 const account = {id:aws,label:'QA US',marketplace_code:'US',seller_id:seller,status:'active'};
 const item = {id:product,product_name:'QA Amazon granola',asin,selling_account_id:aws,sellingAccount:account};
 
+test('DTC Product catalog shows daily changes and keeps purchase URLs in details', async () => {
+  const browser = await chromium.launch({channel:process.env.HUB_BROWSER_CHANNEL||'chrome'});
+  try {
+    const page = await browser.newPage({viewport:{width:809,height:749}});
+    page.setDefaultTimeout(3000);
+    const destination = '/brand/resources/products';
+    const catalogHtml = (await readFile(join(__dirname,'index.html'),'utf8'))
+      .replace('<head>','<head><base href="/brand-ui-assets/">');
+    await page.route(url => url.origin === origin && url.pathname.startsWith('/brand/'), route =>
+      route.request().resourceType() === 'document'
+        ? route.fulfill({contentType:'text/html',body:catalogHtml}) : route.continue());
+    await page.route('**/api/auth/me?*', route => route.fulfill({json:{
+      customer:{nickname:'Catalog test brand'},access:{canWriteConfig:true}
+    }}));
+    const saved = {id:product,title:'QA catalog granola',sku:'QA-GRANOLA',tags:['Snacks'],price:'9.00',
+      status:'active',updated:'2026-12-04',url:'https://example.test/products/granola'};
+    const missing = {...saved,id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',title:'QA catalog oat bites',sku:'QA-OAT',status:'Active',url:null};
+    let dailySyncNotice = {finishedAt:'2026-12-04T00:10:00Z',added:2,updated:1,removed:3};
+    let releaseNotice;
+    const noticeReady = new Promise(resolve => { releaseNotice=resolve; });
+    await page.route('**/api/admin/products?*', async route => {
+      const params=new URL(route.request().url()).searchParams;
+      assert.equal(params.get('channel'),'dtc');
+      if(params.get('view')==='daily-sync'){
+        await noticeReady;
+        return route.fulfill({json:{dailySyncNotice}});
+      }
+      return route.fulfill({json:{channel:'dtc',products:[saved,missing]}});
+    });
+    await page.goto(origin+destination);
+    const table = page.locator('#res-list-products table');
+    const rows = table.locator('tbody tr');
+    await rows.getByText(saved.title,{exact:true}).waitFor();
+    const notice = page.getByRole('status').filter({hasText:'Shopify catalog updated'});
+    assert.equal(await notice.count(),0);
+    const activeBadges = rows.locator('.badge').filter({hasText:/^active$/i});
+    assert.equal(await activeBadges.count(),2);
+    assert.deepEqual(await activeBadges.evaluateAll(badges=>{
+      const reference=document.createElement('span');
+      reference.className='badge green';
+      document.body.append(reference);
+      const green=getComputedStyle(reference).backgroundColor;
+      reference.remove();
+      return badges.map(badge=>getComputedStyle(badge).backgroundColor===green);
+    }),[true,true]);
+    releaseNotice();
+    await notice.getByText('2 added · 1 updated · 3 removed',{exact:true}).waitFor();
+    assert.ok((await notice.boundingBox()).y < (await table.boundingBox()).y);
+    await page.reload();
+    await notice.waitFor();
+    dailySyncNotice = null;
+    await page.reload();
+    await rows.getByText(saved.title,{exact:true}).waitFor();
+    assert.equal(await notice.count(),0);
+    assert.deepEqual(await table.getByRole('columnheader').allTextContents(),
+      ['Product','SKU','Price','Tags','Sync status','Last updated']);
+    for (const row of await rows.all()) assert.equal(await row.getByRole('cell').count(),6);
+    assert.equal(await rows.getByText('Missing',{exact:true}).count(),0);
+    assert.equal(await rows.getByText('Ready',{exact:true}).count(),0);
+    await page.getByRole('searchbox',{name:'Search Product catalog'}).fill(missing.sku);
+    assert.equal(await rows.getByText(saved.title,{exact:true}).isVisible(),false);
+    await rows.getByText(missing.title,{exact:true}).waitFor();
+    await page.goto(origin+destination+'?detail='+saved.id);
+    const url = page.getByRole('dialog').getByLabel('Purchase URL',{exact:true});
+    await url.waitFor();
+    assert.equal(await url.inputValue(),saved.url);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('Amazon offer operations stay inside the V1.1 resources', async () => {
   const browser = await chromium.launch({channel:process.env.HUB_BROWSER_CHANNEL||'chrome'});
   try {
@@ -29,6 +100,7 @@ test('Amazon offer operations stay inside the V1.1 resources', async () => {
         return route.fulfill({contentType:'text/html',body:html.replace('<head>','<head><base href="/brand-ui-assets/">')});
       }
       const asset=/^\/brand-ui-assets\/([a-z0-9_/-]+\.(?:js|css|png|webp|svg))$/i.exec(url.pathname)?.[1];
+      if(asset==='recipe-presentation.js')return route.continue();
       if(asset)return route.fulfill({path:join(__dirname,asset)});
       return route.fulfill({status:404});
     });
@@ -80,7 +152,9 @@ test('Amazon offer operations stay inside the V1.1 resources', async () => {
     await page.getByText('QA Summer Refill',{exact:true}).waitFor();
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     const couponDirect=Date.now()-directStart;
-    await page.getByRole('button',{name:'Import Amazon Coupon'}).click();
+    const amazonImport=page.getByRole('button',{name:'Import Amazon Coupon'});
+    await amazonImport.locator('[data-provider-logo="amazon"]').waitFor();
+    await amazonImport.click();
     await page.getByLabel('Coupon workbook',{exact:true}).setInputFiles({name:'qa.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from('isolated fixture')});
     await page.getByText('Imported QA coupon',{exact:false}).waitFor();
     const commit=page.getByRole('button',{name:'Import valid coupons'});
@@ -149,7 +223,9 @@ test('Amazon offer operations stay inside the V1.1 resources', async () => {
     const savedProduct=requests.filter(entry=>entry.path==='/api/reorder/products'&&entry.method==='POST').at(-1);
     assert.equal(savedProduct.data.sellingAccountId,aws);
     assert.equal(savedProduct.data.listingConfirmed,true);
-    await (await revealAction(page, 'button', 'Import catalog CSV')).click();
+    const csvImport=await revealAction(page, 'button', 'Import catalog CSV');
+    assert.equal(await csvImport.locator('[data-provider-logo="excel"]').count(),1);
+    await csvImport.click();
     const csv = ['marketplace,seller id,seller sku,asin,product title,variant / size,seller-specific amazon url',
       `US,${seller},,${asin},Valid,,${pdp}`,`US,${seller},,B0-123,Invalid,,${pdp}`].join('\n');
     await page.getByLabel('Catalog CSV',{exact:true}).setInputFiles({name:'qa.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});

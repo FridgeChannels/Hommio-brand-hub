@@ -59,8 +59,8 @@
       '<details class="seg-picker"><summary>'+h(summary(ids,coupons))+'</summary><div class="seg-options">'+
       '<input type="search" aria-label="Find coupons" placeholder="Find coupons" data-input="seg-find-coupon">'+choices+
       '<small data-seg-empty-choice hidden>No matching coupons.</small>'+H.button('Clear selection','seg-clear',{variant:'ghost',attrs:{disabled:readOnly()}})+'</div></details>';
-    return '<article class="seg-row" data-seg-row="'+h(segment.id)+'"><div class="seg-label"><strong>'+h(segment.name)+'</strong>'+
-      H.badge(segment.status,segment.status==='Active'?'green':segment.status==='Processing'?'amber':'neutral')+'</div>'+radio+picker+'</article>';
+    return '<article class="seg-row" data-seg-row="'+h(segment.id)+'" data-list-item="'+h(segment.name.toLowerCase())+'"><div class="seg-label"><strong>'+h(segment.name)+'</strong>'+
+      H.badge(segment.status)+'</div>'+radio+picker+'</article>';
   }
   function page() {
     if (H.channel()!=='dtc') return H.empty('DTC channel','Audience coupon allocation is available in the DTC workspace.');
@@ -70,17 +70,18 @@
       actions:H.link('Coupon inventory','/brand/resources/rewards')});
     if(hosted&&!actual)return sections+'<div data-segment-catalog>'+(
       failure?'<p role="alert">'+h(failure)+'</p>'+H.button('Try again','seg-refresh'):'<p role="status">Loading audience allocations…</p>')+'</div>';
-    const packageSelect=hosted?'':'<label class="field"><span>Sample package '+mock('Switch between examples of the original package-based audience modes.')+'</span><select aria-label="Sample package" data-change="seg-package">'+
+    const packageSelect=hosted?'':'<label class="field"><span>Sample package '+(currentMode==='klaviyo'?H.providerText('Klaviyo')+' ':'')+mock('Switch between examples of the original package-based audience modes.')+'</span><select aria-label="Sample package" data-change="seg-package">'+
       '<option value="klaviyo" '+(currentMode==='klaviyo'?'selected':'')+'>IHRA / PPM · Klaviyo segments</option><option value="all" '+(currentMode==='all'?'selected':'')+'>Presence · All shoppers</option></select></label>';
     const search=segments.length>1?'<label class="field"><span>Find an audience</span><input type="search" data-input="seg-find-audience" aria-label="Find an audience" placeholder="Search audiences"></label>':'';
-    const info=hosted?'<p class="callout">Saved allocations are available to review.</p>':readOnly()?'<p class="callout">View-only access. Saved allocations are available to review.</p>':'';
+    const segmentSource=actual?.segmentMode==='klaviyo'?H.providerText('Klaviyo')+' · ':'';
+    const info=hosted?'<p class="callout">'+segmentSource+'Saved allocations are available to review.</p>':readOnly()?'<p class="callout">View-only access. Saved allocations are available to review.</p>':'';
     const table=segments.map(segment=>row(segment,coupons,defaultId)).join('');
-    const connect=H.link('Connect Klaviyo','/brand/settings/integrations?provider=klaviyo&return='+encodeURIComponent(route));
+    const connect=H.link('Connect Klaviyo','/brand/settings/integrations?provider=klaviyo&return='+encodeURIComponent(route),{provider:'klaviyo'});
     const empty=segments.length?'':hosted?'<p>No synced segments are available for this account.</p>'+connect:H.connected('klaviyo')?'<p>No segments synced yet.</p>':'<p>Connect Klaviyo to load segments.</p>'+connect;
     const actions=H.button('Refresh','seg-refresh')+(segments.length&&!hosted?H.button('Save allocation','seg-save',{variant:'primary',attrs:{disabled:readOnly()}}):'');
-    return sections+info+'<section class="panel"><header class="panel-head"><h2>Audience allocation</h2>'+(hosted?'':mock('Sample audience names, statuses and initial coupon assignments. Saves apply to this browser.'))+'</header><div class="panel-body stack">'+
-      '<div class="seg-toolbar">'+packageSelect+search+'</div><div class="seg-rows">'+table+'</div>'+empty+'<p data-seg-no-results hidden>No matching audiences.</p>'+
-      '<div class="seg-footer"><span class="small muted" role="status" data-seg-message></span><div>'+actions+'</div></div></div></section>';
+    return sections+info+'<section id="segment-list" class="panel">'+(hosted?'':mock('Sample audience names, statuses and initial coupon assignments. Saves apply to this browser.'))+'<div class="panel-body stack">'+
+      '<div class="seg-toolbar">'+packageSelect+search+'</div><div class="seg-rows">'+table+'</div>'+empty+'<p data-list-empty hidden>No matching audiences.</p>'+
+      '<div class="seg-footer"><span class="small muted" role="status" data-seg-message></span><div>'+actions+'</div></div></div>'+H.listFooter(segments.length,'audience')+'</section>';
   }
   H.segmentCoupons=page;
   H.page(route,page);
@@ -99,11 +100,7 @@
     if(!scope()||!['all','klaviyo'].includes(el.value))return;
     H.set('segment-sample-package',el.value);H.render();
   });
-  H.action('seg-find-audience',el=>{
-    const term=el.value.trim().toLowerCase(), rows=[...document.querySelectorAll('[data-seg-row]')];
-    rows.forEach(node=>{node.hidden=!node.querySelector('strong').textContent.toLowerCase().includes(term);});
-    document.querySelector('[data-seg-no-results]').hidden=rows.some(node=>!node.hidden);
-  });
+  H.action('seg-find-audience',el=>H.filterList(document.getElementById('segment-list'),el.value));
   H.action('seg-find-coupon',el=>{
     const menu=el.closest('.seg-options'), term=el.value.trim().toLowerCase(), rows=[...menu.querySelectorAll('[data-seg-choice]')];
     rows.forEach(node=>{node.hidden=!node.textContent.toLowerCase().includes(term);});

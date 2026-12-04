@@ -11,6 +11,7 @@
 | 警告 | warning / warning-background | #785417 / #faf0d9 |
 | 错误 | error / error-background | #a32820 / #fbece8 |
 | 信息 | info / info-background | #395760 / #e9f0f2 |
+| 状态标签中性 | text-tertiary / surface-secondary | #626358 / #f5f3ef |
 | 交互默认、悬停、按下 | interactive-default / interactive-hover / interactive-active | surface / surface-secondary / #eae6dd |
 | 键盘焦点、禁用 | interactive-focus / interactive-disabled | primary-hover / primary-disabled |
 | 选中 | selected-background / selected-border | #f4e7df / primary |
@@ -18,3 +19,5 @@
 | 反白文字与图标 | on-primary / on-dark | #fff / #fff |
 
 Community、Belonging 和其他后台区域共用 primary、selected 和 focus。Belonging 的浅色面板由选中底和白色表面混合。系统提供的品牌样例以及无配色的消费者预览使用 primary 和 selected-background。照片、第三方 Logo 和已保存的品牌色按各自来源展示。文字与色块配对在浏览器检查，普通文字目标 4.5:1，控件边线及焦点 3:1。Badge 同时展示状态文本，表格和折线提供可读标签。
+
+五组状态语义与 Badge 使用方式见[状态标签](08-component-states.md#状态标签)。

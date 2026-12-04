@@ -41,6 +41,22 @@ Default 为操作可用或内容稳定。Hover 仅在有指针时提示可点击
 | Badge / Tag / Avatar / Divider | 文本徽标、可选缩略图或品牌标记、语义分隔 | 成功/提示/警告/错误使用各色与文本。可移除标签按钮 F。头像无图保留名称或既有缩写。静态元素无伪交互 |
 | Tooltip / Progress / Skeleton / Empty | Tooltip 辅助说明，progress 表示已知进度，Skeleton 保持结构，Empty 有标题和解释 | 可访问 tooltip 触发保留焦点，Escape 收起。未定进度用 status。Skeleton 隐藏装饰并尊重减弱动效。Empty 的动作按页面已有权限与入口，错误单独显示 |
 
+## 状态标签
+
+品牌后台的短业务状态用 `Hub.badge(label)`，放在表格状态列、对象详情字段、卡片或操作结果旁。状态说明、空态、正在加载整页的提示使用原有反馈组件；分类、关键词、来源及可操作筛选保留各自的用途和交互。
+
+| 语义 | 文字／背景 Token | 典型文案 |
+|---|---|---|
+| 已完成、可用 | `success` / `success-background` | `Active`、`Already imported`、`Available`、`Authorized`、`Connected`、`Delivered`、`Imported`、`Paid`、`Published`、`Synced` |
+| 正常等待、计划、进行中 | `info` / `info-background` | `Checking…`、`In progress`、`In review`、`In transit`、`Pending`、`Processing`、`Ready to import`、`Scheduled` |
+| 需要跟进、可恢复的限制 | `warning` / `warning-background` | `Awaiting design approval`、`Could not verify`、`Needs attention`、`Not synced`、`On hold`、`Out of stock`、`Token expired` |
+| 明确失败、拒绝或无效 | `error` / `error-background` | `Denied`、`Error`、`Failed`、`Invalid`、`Rejected` |
+| 默认、未启用或正常结束 | `text-tertiary` / `surface-secondary` | `Cancelled`、`Draft`、`Expired`、`Hidden`、`Inactive`、`Not applicable`、`Not connected`、`Paused`、`Unknown` |
+
+沿用各对象的原业务文案。组件忽略大小写、首尾空格及常见分隔符来匹配已知状态。产品特有状态可传入已有语义 `success`、`info`、`warning`、`error` 或 `neutral`。已登记的常用状态使用统一映射，未登记且无明确语义时使用中性。`Already imported` 只表达导入已完成，是否还能选择由原生复选框的禁用状态表达。
+
+使用 12px caption、550 字重、24px 最小高度、3px 垂直和 8px 水平内距、胶囊圆角。状态点为 5px，随文字色并对辅助技术隐藏。文本与底色对比度至少 4.5:1，保留完整状态文字，必要时换行。静态标签不进入键盘焦点序列。已有动态反馈由外层 live region 宣告一次。菜单、选择和表格操作使用其原有原生语义。
+
 ## Overlay
 
 | 模式 | 打开与焦点 | 关闭 | 滚动与手机 |

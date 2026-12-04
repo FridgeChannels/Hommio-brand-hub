@@ -88,32 +88,38 @@
       paintPreferences();
     },
   };
-  function taskLink(task,text,variant='secondary') {
-    return link(text,task.destination,{variant,attrs:view?.canWrite!==false?{'data-do':'setup-start','data-task':task.id,'data-destination':task.destination}:{}});
+  function taskProvider(id) {
+    if(id==='shopify')return H.channel()==='amazon'?'amazon':'shopify';
+    if(id==='loyalty')return 'toki';
+    return id==='subscription'?'recharge':'';
+  }
+  function taskLink(task,text,variant='secondary',provider='') {
+    return link(text,task.destination,{variant,provider,attrs:view?.canWrite!==false?{'data-do':'setup-start','data-task':task.id,'data-destination':task.destination}:{}});
   }
   function nextStep(step) {
     if(step.id==='additional')return link(step.label,path+'#setup-additional',{variant:'primary',attrs:{'data-do':'setup-additional'}});
     if(step.id==='complete')return link('Go to Dashboard',analytics,{variant:'primary'});
-    return taskLink(step,step.label,'primary');
+    return taskLink(step,step.label,'primary',taskProvider(step.id));
   }
   function statusCell(task) {
-    const tone=task.complete?'green':task.status==='Failed'||task.status==='Needs Attention'?'amber':'neutral';
-    return badge(task.status,tone)+(task.pending?'<small>Pending</small>':'')+
+    return badge(task.status,task.complete?'success':'neutral')+(task.pending?' '+badge('Pending'):'')+
       (task.unavailable?'<small>Could not verify this status.</small>':'');
   }
   function rowHtml(task) {
     const name=label(task.id), content=tasks[task.id];
     const enabled=task.applicable!==false;
-    const nameLink=enabled?taskLink(task,name,'ghost'):link(name,integrations,{variant:'ghost'});
+    const providerName=task.id==='subscription'?'Recharge':task.id==='loyalty'?'Toki':'';
+    const provider=providerName?'':taskProvider(task.id);
+    const nameLink=enabled?taskLink(task,name,'ghost',provider):link(name,integrations,{variant:'ghost',provider});
     return '<tr data-setup-task="'+task.id+'"'+(enabled?' data-do="setup-start" data-task="'+task.id+'" data-destination="'+h(task.destination)+'"':' data-do="setup-review-integration"')+'>'+
       '<th scope="row">'+nameLink+
-      '<small>'+h(content[1])+'</small></th><td class="setup-task-status">'+statusCell(task)+'</td>'+
+      '<small>'+(providerName?H.providerText(providerName)+' · ':'')+h(content[1])+'</small></th><td class="setup-task-status">'+statusCell(task)+'</td>'+
       '<td>'+h(content[2])+'</td><td>'+(enabled?taskLink(task,task.action||'Configure','ghost'):'<span aria-label="Not applicable">—</span>')+'</td></tr>';
   }
   function choices(id,question=questions[id]) {
     const [title,description,positive,noName]=question;
     const snippet='<fieldset class="setup-question"><legend>'+h(title)+'</legend><p>'+h(description)+'</p>'+
-      '<div class="setup-choice">'+button('Yes','setup-choice',{variant:'secondary',attrs:{'data-task':id,'data-value':'true','aria-label':'Yes for '+(id==='loyalty'?'loyalty':'subscriptions')}})+'<span>'+h(positive)+'</span></div>'+
+      '<div class="setup-choice">'+button('Yes','setup-choice',{variant:'secondary',attrs:{'data-task':id,'data-value':'true','aria-label':'Yes for '+(id==='loyalty'?'loyalty':'subscriptions')}})+'<span>'+H.providerText(positive)+'</span></div>'+
       '<div class="setup-choice">'+button('No','setup-choice',{variant:'ghost',attrs:{'data-task':id,'data-value':'false','aria-label':noName}})+'<span>Skip this setup</span></div></fieldset>';
     return snippet;
   }
@@ -145,7 +151,7 @@
       '<strong class="setup-progress-value" data-setup-progress>'+core.completed+' / '+core.total+'</strong><span>Required resources</span>'+
       '<progress value="'+core.completed+'" max="'+core.total+'" aria-label="Core Setup progress"></progress>'+
       (core.complete?badge('Core Setup Complete','green'):'')+'</section>'+
-      '<section class="panel setup-summary"><h2>Launch Readiness</h2><strong>'+h(launch)+'</strong>'+
+      '<section class="panel setup-summary"><h2>Launch Readiness</h2>'+badge(launch)+
       (view.campaign?'<p>'+h(view.campaign.name)+'</p>':'')+(view.needsAttention?badge('Needs Attention','amber'):'')+'</section>'+
       '<section class="panel setup-summary setup-next"><h2>Next Step</h2>'+
       (view.complete?'<strong>Setup Complete</strong>':'<p>'+h(tasks[view.next.id]?.[1]||'Review subscriptions and membership to plan your launch.')+'</p>')+
@@ -312,21 +318,21 @@
       const needsShopify=id==='loyalty'&&!configured&&preferences?.store&&preferences.store!=='connected';
       error.textContent=preferenceError?.message||(unavailable?'Could not verify this integration.':'');
       error.hidden=!error.textContent;
-      hint.textContent=[skipped?'Skipped in setup.':'',needsShopify?'Connect Shopify to verify your Toki program.':''].filter(Boolean).join(' ');
+      hint.innerHTML=H.providerText([skipped?'Skipped in setup.':'',needsShopify?'Connect Shopify to verify your Toki program.':''].filter(Boolean).join(' '));
       hint.hidden=!hint.textContent;
       if(preferenceError||!task){
-        status.innerHTML=badge('Could not verify','warning');
+        status.innerHTML=badge('Could not verify');
         actions.innerHTML=preferenceError?.status===401?H.settingsSignIn():retry;
         continue;
       }
       const state=id==='subscription'?(configured?'Configured':'Not configured'):(configured?'Connected':'Not connected');
-      status.innerHTML=badge(unavailable?'Could not verify':state,unavailable?'warning':configured?'green':'neutral');
+      status.innerHTML=badge(unavailable?'Could not verify':state);
       if(!preferences.canWrite){actions.innerHTML=unavailable?retry:'';continue;}
       const choice=(name,value)=>button(name,'setup-choice',{attrs:{'data-task':id,'data-value':String(value),'aria-label':name+' '+label(id)}});
       const path=card.querySelector('.in-provider-title').getAttribute('href');
       const setupLabel=id==='subscription'?(configured?'Edit portal link':'Configure portal link'):(configured?'Loyalty settings':'Connect Toki');
       actions.innerHTML=H.actionMenu(label(id),link(setupLabel,path),
-        needsShopify?link('Shopify settings',integrations+'/shopify'):'',
+        needsShopify?link('Shopify settings',integrations+'/shopify',{provider:'shopify'}):'',
         unavailable?retry:'',skipped?choice('Resume setup',true):choice('Skip in setup',false));
     }
   }

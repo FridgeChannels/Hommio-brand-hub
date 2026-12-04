@@ -21,7 +21,7 @@ const oldPages = new Map(Object.entries({
 }));
 const reorderMenus = new Map(Object.entries({
   analytics, overview: analytics, orders, batches, products: "/brand/resources/products",
-  discounts: rewards, surveys: "/brand/resources/surveys", preview: "/brand/magnets/publications",
+  discounts: rewards, surveys: "/brand/resources/surveys", preview: "/brand/magnets/preview",
 }));
 
 /** Translate bookmarked brand screens. Only parameters understood by the destination survive. */
@@ -80,7 +80,12 @@ export function brandWorkspaceDestination(pathname: string, query: URLSearchPara
       if (menu === "discounts") next.set("detail", detail);
       if (menu === "products") next.set("sellerProduct", detail);
     }
-    if (menu === "preview") next.set("tab", "batches");
+    if (menu === "preview" && query.has("batch")) {
+      next.set("mode", "reorder");
+      copy("batch");
+      for (const discount of query.getAll("discount").slice(0, 50)) next.append("discount", discount);
+      copy("selection");
+    }
   }
   if (!page) return null;
   if (page === orders && !next.has("order")) copy("order");

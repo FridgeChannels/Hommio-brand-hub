@@ -7,6 +7,7 @@
   const amazonSources='/api/admin/products?view=amazon-sources&channel=amazon';
   const amazonCatalog='/api/admin/products?view=catalog&channel=amazon';
   const tokiApi='/api/admin/connections';
+  const tokiStatusApi='/api/admin/integration-status?provider=toki&channel=dtc';
   const disconnectNames={shopify:'Shopify',klaviyo:'Klaviyo',toki:'Toki'};
   const defaultSeller={label:'',marketplaceCode:'US',marketplaceDomain:'amazon.com',marketplaceId:'ATVPDKIKX0DER',sellerId:'',storefrontUrl:'',status:'active'};
   const settingsState=new WeakMap();
@@ -15,7 +16,7 @@
   const hosted=()=>new URL(document.baseURI).pathname==='/brand-ui-assets/';
   const field=(label,name,value='',attrs='',withError=false)=>{
     const id='setting-error-'+name;
-    return '<label class="field in-field"><span>'+h(label)+'</span><input name="'+name+'" value="'+h(value??'')+'" '+attrs+
+    return '<label class="field in-field"><span>'+H.providerText(label)+'</span><input name="'+name+'" value="'+h(value??'')+'" '+attrs+
       (withError?' aria-describedby="'+id+'"':'')+'></label>'+
       (withError?'<p class="res-error" role="alert" data-setting-field-error id="'+id+'"></p>':'');
   };
@@ -24,12 +25,12 @@
   function message(root,value='',failed=false){
     const status=root.querySelector('[data-setting-message]');
     const error=root.querySelector('[data-setting-error]');
-    if(status)status.textContent=failed?'':value;
-    if(error)error.textContent=failed?value:'';
+    if(status)status.innerHTML=failed?'':H.providerText(value);
+    if(error)error.innerHTML=failed?H.providerText(value):'';
   }
   const controls=(markup,notice='',failed=false)=>markup+
-    '<p class="muted" role="status" data-setting-message>'+h(failed?'':notice)+'</p>'+
-    '<p class="res-error" role="alert" data-setting-error>'+h(failed?notice:'')+'</p>';
+    '<p class="muted" role="status" data-setting-message>'+H.providerText(failed?'':notice)+'</p>'+
+    '<p class="res-error" role="alert" data-setting-error>'+H.providerText(failed?notice:'')+'</p>';
   const fieldValidation=(name,detail)=>Object.assign(new Error(detail),{field:name});
   function showFieldError(input,detail){
     document.getElementById(input.getAttribute('aria-describedby')).textContent=detail;
@@ -43,7 +44,8 @@
   H.settingsSignIn=()=>'<a class="btn secondary" href="/login?next='+encodeURIComponent(currentUrl())+'">Sign in</a>';
 
   async function request(path,method='GET',data,extraHeaders) {
-    const response=await fetch(path,{method,credentials:'same-origin',cache:'no-store',...(data===undefined?{}:{
+    const initial=method==='GET'&&path===tokiApi?window.takeInitialBrandRead?.(path):null;
+    const response=(initial&&await initial)||await fetch(path,{method,credentials:'same-origin',cache:'no-store',...(data===undefined?{}:{
       headers:{'Content-Type':'application/json',...extraHeaders},body:JSON.stringify(data)
     })});
     const result=await response.json().catch(()=>({}));
@@ -56,6 +58,11 @@
   }
   H.settingsRequest=request;
   H.settingsEditor=(provider)=>hosted()?'<div class="stack" data-native-setting="'+provider+'"><p role="status">Loading settings…</p></div>':'';
+  H.tokiConnectionCard=({forImport=false}={})=>'<section class="panel" data-toki-connection-card'+(forImport?' data-toki-coupon-import':'')+'>'+
+    '<div class="panel-head"><h2>Loyalty API key</h2></div><div class="panel-body stack">'+
+    '<p>'+H.providerText('Verify the merchant key to use Toki balances and membership levels for signed-in customers.')+'</p>'+
+    '<dl class="in-facts"><div><dt>Connection</dt><dd data-integration-status aria-live="polite">'+H.badge('Checking…')+'</dd></div>'+
+    '<div><dt>Last sync</dt><dd data-integration-sync>—</dd></div></dl>'+H.settingsEditor('toki')+'</div></section>';
 
   function oauthNotice(provider){
     const result=H.ctx.query.get(provider+'_oauth');
@@ -69,10 +76,9 @@
   }
   const configActions=markup=>'<div class="in-config-actions">'+markup+'</div>';
   function authorizationStatus(connected,expired=false,store=''){
-    if(!connected)return '<p class="in-config-offline" role="status">Not connected</p>';
-    return '<div class="in-config-status'+(expired?' in-config-status-warning':'')+'" role="status">'+
-      '<span class="in-config-pill">'+(expired?'Token expired':'Authorized')+'</span>'+
-      (store?'<span class="in-config-store">'+h(store)+'</span>':'')+'</div>';
+    const state=!connected?'Not connected':expired?'Token expired':'Authorized';
+    return '<div class="in-config-status" role="status">'+H.badge(state)+
+      (connected&&store?'<span class="in-config-store">'+h(store)+'</span>':'')+'</div>';
   }
   function accountDetails(nameLabel,name,emailLabel,email){
     return name||email?'<dl class="in-config-account">'+
@@ -92,15 +98,15 @@
     const tools=authorizationStatus(connected,false,shop?.shopDomain)+
       (connected?accountDetails('Shop name',shop.shopName,'Shop account',shop.maskedShopEmail):'')+
       (shop?.shopDomain?field('Shopify URL','shopDomain',shop.shopDomain,'readonly'):'')+
-      (!available&&!connected?'<p class="muted">'+(appReady?'Shopify store selection has not been configured.':'Shopify authorization has not been configured for this site.')+'</p>':'')+
+      (!available&&!connected?'<p class="muted">'+H.providerText(appReady?'Shopify store selection has not been configured.':'Shopify authorization has not been configured for this site.')+'</p>':'')+
       configActions(connectionAction('shopify',connected,available));
     const notice=shopifyDisconnect;
     if(!notice)return controls(tools,oauthNotice('shopify'),H.ctx.query.get('shopify_oauth')!=='success');
     const shopAdmin=/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(notice.shop)?'https://'+notice.shop+'/admin':'',
-      apps=shopAdmin?'<a href="'+h(shopAdmin+'/settings/apps')+'" target="_blank" rel="noopener noreferrer">Open Shopify apps</a>':'',
-      customer=shopAdmin?'<a href="'+h(shopAdmin+'/settings/customer_accounts')+'" target="_blank" rel="noopener noreferrer">Open Shopify customer accounts</a>':'';
-    return controls(tools+'<div class="stack"><p>Shopify was disconnected from Brand Hub. To remove Shopify access, uninstall the app in Shopify.</p>'+apps+
-      (notice.customer?'<p>Remove the old callback URL and JavaScript origin in Shopify if consumers no longer sign in there.</p>'+customer:'')+'</div>');
+      apps=shopAdmin?'<a href="'+h(shopAdmin+'/settings/apps')+'" target="_blank" rel="noopener noreferrer">'+H.providerText('Open Shopify apps')+'</a>':'',
+      customer=shopAdmin?'<a href="'+h(shopAdmin+'/settings/customer_accounts')+'" target="_blank" rel="noopener noreferrer">'+H.providerText('Open Shopify customer accounts')+'</a>':'';
+    return controls(tools+'<div class="stack"><p>'+H.providerText('Shopify was disconnected from Brand Hub. Uninstall the app from your store to remove its access.')+'</p>'+apps+
+      (notice.customer?'<p>'+H.providerText('Remove the old callback URL and JavaScript origin in Shopify if consumers no longer sign in there.')+'</p>'+customer:'')+'</div>');
   }
   function customerControls(config){
     const shop=config.shopify;
@@ -124,16 +130,28 @@
     const connected=Boolean(klaviyo?.hasOAuthToken), available=klaviyo?.oauthAppConfigured===true;
     return controls(authorizationStatus(connected,klaviyo?.tokenExpired)+
       (connected?accountDetails('Account name',klaviyo.accountName,'Account email',klaviyo.maskedAccountEmail):'')+
-      (klaviyo?.needsReconnectForAccountProfile?'<p class="in-config-status in-config-status-warning">Account details are unavailable. Disconnect, then use Connect Klaviyo to authorize again and load account name and email.</p>':'')+
-      (!available&&!connected?'<p class="muted">The Klaviyo OAuth app is unavailable. Ask your administrator to configure it.</p>':'')+
+      (klaviyo?.needsReconnectForAccountProfile?'<p class="in-config-status in-config-status-warning">'+H.providerText('Account details are unavailable. Disconnect, then use Connect Klaviyo to authorize again and load account name and email.')+'</p>':'')+
+      (!available&&!connected?'<p class="muted">'+H.providerText('The Klaviyo OAuth app is unavailable. Ask your administrator to configure it.')+'</p>':'')+
       configActions(connectionAction('klaviyo',connected,available)),
       oauthNotice('klaviyo'),H.ctx.query.get('klaviyo_oauth')!=='success');
   }
-  function showToki(root,connected,notice=''){
+  function showToki(root,connected){
     root.innerHTML=controls(field(connected?'Replacement Toki API key':'Toki API key','apiKey','','type="password" autocomplete="new-password" required',true)+
       '<div class="in-form-actions">'+button(connected?'Update key':'Activate Toki points','toki-connect',{variant:'primary'})+
       (connected?button('Check saved key','toki-check'):'')+'</div>',
-      notice || (connected?'After rotating a key in Toki, update it here for the same loyalty program. Points requests during an outage are not replayed.':'Activation selects Toki as the permanent points provider for this brand.'));
+      connected?'After rotating a key in Toki, update it here for the same loyalty program. Points requests during an outage are not replayed.':'Activation selects Toki as the permanent points provider for this brand.');
+  }
+  function showTokiConnection(root,connected,canWrite){
+    const card=root.closest('[data-toki-connection-card]');
+    if(connected && card.hasAttribute('data-toki-coupon-import')){
+      card.innerHTML='<div class="panel-body"><p>'+H.providerText('Toki is connected.')+' Use Sync from Toki in Coupons to refresh rewards and points prices.</p>'+
+        H.link('Open Toki integration','/brand/settings/integrations/toki',{provider:'toki'})+'</div>';
+      return;
+    }
+    card.querySelector('[data-integration-status]').innerHTML=H.badge(
+      connected===undefined?'Unknown':connected?'Connected':'Not connected');
+    if(canWrite)showToki(root,connected);
+    else root.innerHTML='<p>Configuration is read only for this account.</p>';
   }
   function sellerRow(account,index){
     return '<fieldset class="panel stack panel-body" data-selling-account data-account-id="'+h(account.id||'')+'"><legend>Selling account '+index+'</legend>'+
@@ -141,7 +159,7 @@
       field('Marketplace domain','marketplaceDomain',account.marketplaceDomain,'required')+field('Marketplace ID','marketplaceId',account.marketplaceId)+
       field('Seller ID','sellerId',account.sellerId,'required')+field('Storefront URL','storefrontUrl',account.storefrontUrl,'type="url" required')+
       check('Account active','active',account.status==='active')+
-      (account.id&&account.status==='active'?'<div class="in-provider-buttons" data-sp-api-connection><span class="muted" role="status">Checking SP-API status…</span></div>':'')+
+      (account.id&&account.status==='active'?'<div class="in-provider-buttons" data-sp-api-connection><span role="status">'+H.badge('Checking SP-API status…','info')+'</span></div>':'')+
       (!account.id?button('Remove unsaved account','amazon-remove'):'')+'</fieldset>';
   }
   function showAmazon(root,data){
@@ -173,7 +191,7 @@
         if(!area)continue;
         const focused=area.contains(document.activeElement);
         area.innerHTML=account?.eligible
-          ? '<span class="muted" role="status">'+(account.connected?'SP-API credentials saved':'SP-API authorization required')+'</span>'+
+          ? '<span role="status">'+H.badge(account.connected?'SP-API credentials saved':'SP-API authorization required')+'</span>'+
             button(account.connected?'Replace SP-API credentials':'Connect SP-API','amazon-connect')
           : '<span class="muted">Save a supported Amazon marketplace and matching Marketplace ID to connect.</span>';
         if(focused)(area.querySelector('button')||row.querySelector('input')).focus();
@@ -188,22 +206,36 @@
   }
 
   async function startEditors(roots){
-    const account=await H.readWorkspaceAccount().catch(()=>null);
-    if(!account?.access?.canWriteConfig){
-      for(const root of roots)if(root.isConnected){
-        root.innerHTML=account?'<p>Configuration is read only for this account.</p>':H.settingsSignIn();
-        H.readConfigStatusFallback?.(root,{fullShopify:Boolean(account)&&root.dataset.nativeSetting==='shopify'});
-      }
-      return;
-    }
     const provider=roots[0].dataset.nativeSetting;
+    const account=await H.readWorkspaceAccount().catch(()=>null);
     try {
+      if(provider==='toki'){
+        const root=roots[0];
+        if(!root.isConnected)return;
+        if(!account){root.innerHTML=H.settingsSignIn();return;}
+        if(!account.access?.canWriteConfig){
+          const data=await request(tokiStatusApi);
+          const status=data.providers?.toki?.status;
+          const connected=status==='connected'?true:status==='disconnected'?false:undefined;
+          if(root.isConnected)showTokiConnection(root,connected,false);
+          return;
+        }
+        const data=await request(tokiApi);
+        if(!root.isConnected)return;
+        if(typeof data.toki?.connected!=='boolean')throw new Error('Could not read Toki connection.');
+        showTokiConnection(root,data.toki.connected,true);
+        return;
+      }
+      if(!account?.access?.canWriteConfig){
+        for(const root of roots)if(root.isConnected){
+          root.innerHTML=account?'<p>Configuration is read only for this account.</p>':H.settingsSignIn();
+          H.readConfigStatusFallback?.(root,{fullShopify:Boolean(account)&&root.dataset.nativeSetting==='shopify'});
+        }
+        return;
+      }
       if(provider==='amazon'){
         const data=await request(amazonApi);
         if(roots[0].isConnected)showAmazon(roots[0],data);
-      }else if(provider==='toki'){
-        const data=await request(tokiApi);
-        if(roots[0].isConnected)showToki(roots[0],data.toki?.connected);
       }else{
         const data=await request(providerConfig);
         for(const root of roots)if(root.isConnected){
@@ -213,6 +245,8 @@
       }
     } catch(error){
       for(const root of roots)if(root.isConnected){
+        const status=root.closest('[data-toki-connection-card]')?.querySelector('[data-integration-status]');
+        if(status)status.innerHTML=H.badge('Unknown');
         root.setAttribute('data-settings-read-failed','');
         root.innerHTML='<p class="res-error" role="alert">'+h(error.message)+'</p>'+
           (error.status===401?H.settingsSignIn():button('Try again','read-retry'));
@@ -273,6 +307,7 @@
     const data=await request('/api/'+provider+'/oauth/start','POST',{returnTo});
     authorize(provider,data.authorizeUrl,data.mode);
   }
+  H.startShopifyCouponReconnect=()=>startProviderAuthorization('shopify','/brand/resources/rewards/import/shopify');
   H.action('integration-oauth-start',el=>work(el,async()=>{
     const account=await H.readWorkspaceAccount();
     if(!account?.access?.canWriteConfig)throw new Error('A workspace administrator is required to connect this provider.');
@@ -327,8 +362,13 @@
     const data=await request(tokiApi,'POST',{action:'connect-toki',apiKey});
     if(!root.isConnected)return;
     if(!data.toki?.connected)throw new Error(data.toki?.error||'Toki did not accept this API key.');
+    root.querySelector('[name="apiKey"]').value='';
     if(await H.setup?.complete('loyalty',undefined,setup))return;
-    H.render();H.toast(data.walletPublished===false?'Toki connected. Publish your store’s Wallet to enable redemption.':'Toki connected and redemption options synced.');
+    if(!root.isConnected)return;
+    const card=root.closest('[data-toki-connection-card]');
+    showTokiConnection(root,true,true);
+    card.querySelector('input, a')?.focus({preventScroll:true});
+    H.toast(data.walletPublished===false?'Toki connected. Publish your store’s Wallet to enable redemption.':'Toki connected and redemption options synced.');
   }));
   H.action('native-setting-disconnect',async el=>{
     const provider=el.dataset.provider;

@@ -1,6 +1,7 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
+const {readFileSync} = require('node:fs');
 const {resolve} = require('node:path');
 const {pathToFileURL} = require('node:url');
 const origin = process.env.BRAND_HUB_PREVIEW_URL;
@@ -9,6 +10,11 @@ const route = '/brand/resources/quikr';
 const groups = ['Find products','Find offers','Manage subscription','Track an order','Order support'];
 
 const liveUrl = 'http://127.0.0.1:4180'+route+'?channel=dtc';
+async function serveLiveFixture(page) {
+  const html=readFileSync(resolve(__dirname,'index.html'),'utf8').replace('<head>','<head><base href="/brand-ui-assets/">');
+  await page.route(url=>url.origin===new URL(liveUrl).origin&&url.pathname===route,
+    request=>request.fulfill({contentType:'text/html',body:html}));
+}
 const modal = page => page.getByRole('dialog',{name:'Edit request configuration'});
 const group = (page,name) => page.getByRole('rowgroup',{name,exact:true});
 const destination = page => modal(page).getByRole('textbox',{name:'Destination URL',exact:true});
@@ -28,6 +34,7 @@ test('Hosted Quikr reads existing values and only saves supported fields through
     const page=await browser.newPage({viewport:{width:809,height:749}});
     page.setDefaultTimeout(3500);
     let canWriteConfig=true, attempts=0, reads=0;
+    await serveLiveFixture(page);
     let shortcuts=[{id:'tracking',label:'Track my order',url:'https://shop.example/track',cardUrl:null},
       {id:'subscription',label:'My subscription',url:null},{id:'support',label:'Order help',url:null}];
     await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{id:824,nickname:'Test brand'},access:{canWriteConfig}}}));
@@ -134,7 +141,10 @@ test('request configurations preserve per-route keywords, validate overrides and
     const add=async value=>{await keyword.fill(value);await keyword.press('Enter');};
     await assertCapability(page,'Find offers');
     assert.equal(await destination(page).inputValue(),'/me?tab=earn');
-    assert.equal(await destination(page).getAttribute('readonly'),'');
+    assert.deepEqual(await Promise.all([
+      destination(page).isEditable(),
+      modal(page).getByRole('button',{name:/^(Override|Use Hommio Default|Reset to default)$/}).count(),
+    ]),[true,0]);
     await add('   ');
     await modal(page).getByText('Enter a keyword.',{exact:true}).waitFor();
     await add(' WALLET ');
@@ -146,9 +156,7 @@ test('request configurations preserve per-route keywords, validate overrides and
     await save(page).click();
     await modal(page).getByText('This keyword is already configured.',{exact:true}).waitFor();
     await keyword.fill('');
-    await modal(page).getByRole('button',{name:'Override',exact:true}).click();
-    const name=modal(page).getByRole('textbox',{name:'Destination name',exact:true});
-    await name.fill('Member deals');
+    assert.equal(await modal(page).getByRole('textbox',{name:'Destination name',exact:true}).count(),0);
     for(const value of ['http://example.com','//example.com','/\\example.com','https://name:secret@example.com','javascript:alert(1)']){
       await destination(page).fill(value);
       await save(page).click();
@@ -158,7 +166,7 @@ test('request configurations preserve per-route keywords, validate overrides and
     await save(page).click();
     await offers.getByRole('link',{name:'/earn-more?program=members',exact:true}).waitFor();
     await page.reload();
-    const edited=offers.getByRole('row').filter({hasText:'Member deals'});
+    const edited=earn;
     await edited.getByText('优惠 券',{exact:true}).waitFor();
     await edited.getByText('LOYALTY bonus',{exact:true}).waitFor();
     await edited.getByText('Brand override',{exact:true}).waitFor();
@@ -173,12 +181,9 @@ test('request configurations preserve per-route keywords, validate overrides and
     await discard.getByRole('button',{name:'Discard changes'}).click();
     assert.equal(await offers.getByText('not saved',{exact:true}).count(),0);
     await edited.getByRole('button',{name:'Edit'}).click();
-    await modal(page).getByRole('button',{name:'Reset to default'}).click();
-    const reset=page.getByRole('dialog',{name:'Reset destination to Hommio default?'});
-    await reset.getByRole('button',{name:'Cancel',exact:true}).click();
     assert.equal(await destination(page).inputValue(),'/earn-more?program=members');
-    await modal(page).getByRole('button',{name:'Reset to default'}).click();
-    await reset.getByRole('button',{name:'Reset',exact:true}).click();
+    assert.equal(await modal(page).getByRole('button',{name:/^(Override|Use Hommio Default|Reset to default)$/}).count(),0);
+    await destination(page).fill('');
     const chips=modal(page).getByRole('button',{name:/^Remove /});
     while(await chips.count()) await chips.first().click();
     await save(page).click();
@@ -254,6 +259,7 @@ test('Hosted Quikr keeps saved service URLs in the first screen with a populated
   const browser=await chromium.launch();
   try {
     const page=await browser.newPage({viewport:{width:1280,height:850}});
+    await serveLiveFixture(page);
     const products=Array.from({length:6},(_,index)=>({id:String(index),title:'Product '+index,url:'https://shop.example/products/'+index}));
     await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{id:824,nickname:'Test brand'},access:{canWriteConfig:true}}}));
     await page.route('**/api/admin/products?*',route=>route.fulfill({json:{products}}));
@@ -298,8 +304,7 @@ test('a newer default stays separate from the saved override until the brand res
     });
     await tracking.getByRole('link',{name:'https://moshlife.com/custom-track',exact:true}).waitFor();
     await edit(page,'Track an order').click();
-    await modal(page).getByRole('button',{name:'Reset to default'}).click();
-    await page.getByRole('dialog',{name:'Reset destination to Hommio default?'}).getByRole('button',{name:'Reset',exact:true}).click();
+    await destination(page).fill('');
     await save(page).click();
     await tracking.getByRole('link',{name:'https://moshlife.com/new-track',exact:true}).waitFor();
     await tracking.getByText('parcel status',{exact:true}).waitFor();
@@ -313,6 +318,7 @@ test('formal page edits each offers route with fixed capabilities, validates, sa
     const page=await browser.newPage({viewport:{width:1280,height:850}});
     page.setDefaultTimeout(3500);
     let customerId=824, canWriteConfig=true, posts=0;
+    await serveLiveFixture(page);
     await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{id:customerId,nickname:'QA Brand'},access:{canWriteConfig}}}));
     await page.route('**/api/admin/products?*',route=>route.fulfill({json:{products:[]}}));
     await page.route('**/api/admin/quikr?*',route=>{
@@ -327,12 +333,14 @@ test('formal page edits each offers route with fixed capabilities, validates, sa
     const wallet=offers.getByRole('row').filter({hasText:'My coupons'});
     const earn=offers.getByRole('row').filter({hasText:'Available offers'});
     const walletEdit=wallet.getByRole('button',{name:'Edit',exact:true});
-    await wallet.getByText('Opens on the registered DTC card',{exact:true}).waitFor();
+    await wallet.getByText('/me',{exact:true}).waitFor();
+    await earn.getByText('/me?tab=earn',{exact:true}).waitFor();
+    assert.equal(await offers.getByText('Opens on the registered DTC card',{exact:true}).count(),0);
     assert.equal(await wallet.getByRole('link',{name:'/me',exact:true}).count(),0);
     await walletEdit.click();
     const configuration=modal(page);
     await assertCapability(page,'Find offers');
-    assert.equal(await destination(page).getAttribute('readonly'),'');
+    assert.equal(await destination(page).isEditable(),true);
     const keyword=configuration.getByRole('textbox',{name:'Keywords',exact:true});
     const add=async value=>{await keyword.fill(value);await keyword.press('Enter');};
     await add('  优惠券  ');
@@ -352,24 +360,21 @@ test('formal page edits each offers route with fixed capabilities, validates, sa
     await configuration.getByText('This keyword is already configured.').waitFor();
     await keyword.fill('');
     await add('earn points');
-    const override=configuration.getByRole('button',{name:'Override',exact:true});
-    await override.click();
-    await configuration.getByRole('textbox',{name:'Destination name',exact:true}).fill('Member offers');
+    assert.equal(await configuration.getByRole('button',{name:/^(Override|Use Hommio Default|Reset to default)$/}).count(),0);
+    assert.equal(await configuration.getByRole('textbox',{name:'Destination name',exact:true}).count(),0);
     await destination(page).fill('javascript:alert(1)');
     await save(page).click();
     assert.equal(await destination(page).getAttribute('aria-invalid'),'true');
     await destination(page).fill('/me?tab=members');
     await save(page).click();
-    const member=offers.getByRole('row').filter({hasText:'Member offers'});
+    const member=earn;
     await member.getByText('Brand override',{exact:true}).waitFor();
     await member.getByText('Browser draft',{exact:true}).waitFor();
     await page.reload();
     await member.getByText('/me?tab=members',{exact:true}).waitFor();
     assert.equal(await member.getByRole('link',{name:'/me?tab=members',exact:true}).count(),0);
     await member.getByRole('button',{name:'Edit',exact:true}).click();
-    await configuration.getByRole('button',{name:'Reset to default'}).click();
-    const reset=page.getByRole('dialog',{name:'Reset destination to Hommio default?'});
-    await reset.getByRole('button',{name:'Reset',exact:true}).click();
+    await destination(page).fill('/me?tab=earn');
     await configuration.getByRole('button',{name:'Remove earn points',exact:true}).click();
     await save(page).click();
     await earn.getByText('No keywords configured',{exact:true}).waitFor();
@@ -397,6 +402,7 @@ test('a formal browser draft preserves input on storage failure and keeps a mixe
   try{
     const page=await browser.newPage({viewport:{width:809,height:800}});
     let requests=0;
+    await serveLiveFixture(page);
     await page.addInitScript(()=>{
       const set=Storage.prototype.setItem;
       Storage.prototype.setItem=function(name,value){
@@ -431,11 +437,35 @@ test('a formal browser draft preserves input on storage failure and keeps a mixe
     await tracking.getByText('Published link https://shop.example/track',{exact:true}).waitFor();
     assert.equal(requests,0);
     await edit(page,'Track an order').click();
-    await modal(page).getByRole('button',{name:'Discard link draft',exact:true}).click();
-    await page.getByRole('dialog',{name:'Discard destination draft?'}).getByRole('button',{name:'Discard',exact:true}).click();
+    assert.deepEqual(await Promise.all([
+      modal(page).getByRole('textbox',{name:'Destination name',exact:true}).count(),
+      modal(page).getByRole('button',{name:'Discard link draft',exact:true}).count(),
+      modal(page).getByRole('button',{name:'Remove brand link',exact:true}).count(),
+    ]),[0,0,0]);
+    await destination(page).fill('');
+    await modal(page).getByText('Saving clears the draft URL.',{exact:true}).waitFor();
     await save(page).click();
     await tracking.getByRole('link',{name:'https://shop.example/track',exact:true}).waitFor();
     await tracking.getByText('包裹到哪儿了',{exact:true}).waitFor();
+    assert.equal(requests,0);
+
+    await page.evaluate(()=>{
+      Hub.set('quikr.request-drafts.824.brand-admin',{
+        subscription:{keywords:['订阅'],destination:{name:'Existing custom name',url:'https://shop.example/draft'}},
+      });
+      Hub.render();
+    });
+    const subscription=group(page,'Manage subscription');
+    await edit(page,'Manage subscription').click();
+    await destination(page).fill('https://shop.example/new-draft');
+    await save(page).click();
+    await subscription.getByText('Existing custom name',{exact:true}).waitFor();
+    await subscription.getByRole('link',{name:'https://shop.example/new-draft',exact:true}).waitFor();
+    await edit(page,'Manage subscription').click();
+    await destination(page).fill('');
+    await save(page).click();
+    await subscription.getByText('Needs link',{exact:true}).waitFor();
+    await subscription.getByText('订阅',{exact:true}).waitFor();
     assert.equal(requests,0);
   }finally{await browser.close();}
 });

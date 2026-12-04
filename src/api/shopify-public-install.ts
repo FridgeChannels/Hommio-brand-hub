@@ -204,7 +204,7 @@ function confirmationPage(res: ServerResponse, claim: Claim, workspace: string, 
   });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connect Shopify · Hommio Brand Hub</title><link rel="stylesheet" href="/brand-ui-assets/tokens.css"><link rel="stylesheet" href="/brand-ui-assets/hub.css"><link rel="stylesheet" href="/brand-ui-assets/login.css"></head>
-<body><main class="auth-page"><section class="auth-card panel"><div class="auth-brand"><img class="auth-brand-logo" src="/brand-ui-assets/hommio.png" alt="Hommio Brand Hub"><h1>Connect Shopify</h1>
+<body><main class="auth-page"><section class="auth-card panel"><div class="auth-brand"><img class="auth-brand-logo" src="/brand-ui-assets/hommio.png" alt="Hommio Brand Hub"><h1>Connect <span class="provider-label"><img src="/brand-ui-assets/shopify-logo.png" alt="" aria-hidden="true">Shopify</span></h1>
 <p>Connect <strong>${html(shopName)}</strong> (${html(claim.shop)}) to <strong>${html(workspace)}</strong>. Hommio can read this store’s products and discounts.</p></div>
 <form class="auth-form" method="post" action="${confirmPath}"><input type="hidden" name="confirmation" value="${token}"><button class="btn primary" type="submit">Connect to this workspace</button><a href="/brand/settings/integrations/shopify">Cancel</a></form></section></main></body></html>`);
 }

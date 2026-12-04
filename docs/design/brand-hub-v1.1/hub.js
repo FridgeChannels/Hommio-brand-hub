@@ -37,11 +37,12 @@
   };
   const icon = (name,size=18) => '<svg class="icon" aria-hidden="true" width="'+Number(size)+'" height="'+Number(size)+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+(icons[name]||icons.grid)+'</svg>';
   const h = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const campaignsLabel = 'Banner';
   const groups = [
     ['Analytics','analytics',null],
-    ['Orders','orders',[['Order list','orders']]],
-    ['Engagement','magnets',[['Batches','magnets/batches'],['Campaigns','magnets/campaigns']]],
-    ['Resources','resources',[['Products','resources/products'],['Quikr','resources/quikr'],['Survey','resources/surveys'],['Community','resources/community'],['Points','resources/points'],['Coupons','resources/rewards'],['Membership','resources/membership'],['Recipes','resources/recipes']]],
+    ['Orders','orders',[['Orders','orders'],['Batches','magnets/batches']],'Orders & Batches'],
+    ['Engagement','magnets',[[campaignsLabel,'magnets/campaigns'],['Preview','magnets/preview']]],
+    ['Resources','resources',[['Products','resources/products'],['Coupons','resources/rewards'],['Quikr','resources/quikr'],['Survey','resources/surveys'],['Community','resources/community'],['Points','resources/points'],['Membership','resources/membership'],['Recipes','resources/recipes']]],
     ['Settings','settings',[['Brand identity','settings/identity'],['Integrations','settings/integrations'],['Account','settings/account']]]
   ];
   const routes=new Map(), actions=new Map(), hooks=[];
@@ -124,7 +125,6 @@
     if(!allowed(path))path=baseRoute;
     if(path.startsWith('/brand/orders/'))path='/brand/orders';
     if(/^\/brand\/magnets\/(campaigns|batches)\//.test(path))path=path.split('/').slice(0,4).join('/');
-    if(path==='/brand/magnets/preview')path='/brand/magnets/publications';
     if(path.startsWith('/brand/resources/rewards/import/'))path='/brand/resources/rewards';
     if(path.startsWith('/brand/resources/recipes/'))path='/brand/resources/recipes';
     if(path.startsWith('/brand/resources/surveys/'))path='/brand/resources/surveys';
@@ -182,17 +182,82 @@
     if(typeof raw==='string') return raw;
     return Object.entries(raw||{}).filter(([,v])=>v!==undefined&&v!==false).map(([k,v])=>h(k)+'="'+h(v===true?'':v)+'"').join(' ');
   }
+  function controlClass(options){
+    return options.iconOnly?'icon-btn':'btn '+h(options.variant||'secondary')+(options.size?' '+h(options.size):'');
+  }
+  function controlAttrs(label,options){
+    return attrs(options.iconOnly?{'aria-label':label,...options.attrs}:options.attrs);
+  }
+  function controlContent(label,options){
+    return leadingIcon(options)+(options.iconOnly?'':options.provider?h(label):providerText(label));
+  }
   function button(label,action,o={}){
-    const size=o.size?' '+h(o.size):'';
     const busy=o.busy?' disabled aria-busy="true"':'';
-    return '<button type="button" class="btn '+h(o.variant||'secondary')+size+'" data-do="'+h(action)+'"'+busy+' '+attrs(o.attrs)+'>'+(o.icon?icon(o.icon,16):'')+h(label)+'</button>';
+    return '<button type="button" class="'+controlClass(o)+'" data-do="'+h(action)+'"'+busy+' '+controlAttrs(label,o)+'>'+controlContent(label,o)+'</button>';
+  }
+  function providerText(value){
+    return h(value).replace(/\b(Shopify|Toki|Klaviyo|Recharge)\b/g,name=>{
+      const logo=window.Hub?.providerLogo?.(name);
+      return logo?'<span class="provider-label">'+logo+'<span>'+name+'</span></span>':name;
+    });
+  }
+  function leadingIcon(options){
+    const logo=options.provider?window.Hub?.providerLogo?.(options.provider):'';
+    return logo||(options.icon?icon(options.icon,16):'');
   }
   function link(label,path,o={}){
     const target=path==='/login'&&location.protocol!=='file:'
       ? '/login?'+new URLSearchParams({redirectedFrom:href(ctx.path+'?'+ctx.query,true).replace(/^#/, '')})
       : href(path);
-    return '<a class="btn '+h(o.variant||'secondary')+(o.size?' '+h(o.size):'')+'" href="'+h(target)+'" '+attrs(o.attrs)+'>'+(o.icon?icon(o.icon,16):'')+h(label)+'</a>';
+    return '<a class="'+controlClass(o)+'" href="'+h(target)+'" '+controlAttrs(label,o)+'>'+controlContent(label,o)+'</a>';
   }
+  const formatListNumber = new Intl.NumberFormat('en-US');
+  function listCount(total, page, size, unit, plural) {
+    const noun = total === 1 ? unit : plural;
+    if (total <= size) return formatListNumber.format(total)+' '+noun;
+    const from = formatListNumber.format(page*size+1);
+    const to = formatListNumber.format(Math.min(total,(page+1)*size));
+    return (from===to?from:from+'–'+to)+' of '+formatListNumber.format(total)+' '+noun;
+  }
+  function listFooter(total, unit, {plural=unit+'s', size=25, page=0, action='list-page', attrs={}}={}) {
+    if (size===null) return '<footer class="list-footer"><span role="status">'+h(listCount(total,0,Infinity,unit,plural))+'</span></footer>';
+    const first = page===0, last = (page+1)*size>=total;
+    const data = action==='list-page' ? ' data-list-size="'+size+'" data-list-unit="'+h(unit)+'" data-list-plural="'+h(plural)+'"' : '';
+    const control = (label, value, disabled) => button(label,action,{size:'sm',attrs:{...attrs,'data-value':value,disabled}});
+    return '<footer class="list-footer"'+data+'><span data-list-count role="status">'+h(listCount(total,page,size,unit,plural))+'</span>'+
+      '<nav aria-label="'+h(plural+' pagination')+'" data-list-controls'+(total<=size?' hidden':'')+'>'+
+      control('Previous',-1,first)+control('Next',1,last)+'</nav></footer>';
+  }
+  function showListPage(footer, requestedPage, term='') {
+    const root = footer.parentElement, {listUnit, listPlural} = footer.dataset;
+    const size = Number(footer.dataset.listSize);
+    const items = [...root.querySelectorAll('[data-list-item]')];
+    const matched = items.filter(item=>item.dataset.listItem.includes(term));
+    const last = Math.max(0,Math.ceil(matched.length/size)-1);
+    const page = Math.min(last,Math.max(0,requestedPage));
+    const shown = new Set(matched.slice(page*size,(page+1)*size));
+    for (const item of items) item.hidden = !shown.has(item);
+    footer.dataset.listPage = page;
+    footer.dataset.listTerm = term;
+    footer.querySelector('[data-list-count]').textContent = listCount(matched.length,page,size,listUnit,listPlural);
+    const controls = footer.querySelector('[data-list-controls]');
+    controls.hidden = last===0;
+    controls.firstElementChild.disabled = page===0;
+    controls.lastElementChild.disabled = page===last;
+    const empty = root.querySelector('[data-list-empty]');
+    if (empty) empty.hidden = matched.length>0;
+  }
+  function filterList(root, value='', page=0) {
+    const footer = root?.querySelector('[data-list-size]');
+    if (!footer) return false;
+    showListPage(footer,page,value.trim().toLowerCase());
+    return true;
+  }
+  actions.set('list-page',control=>{
+    const footer = control.closest('[data-list-size]');
+    showListPage(footer,Number(footer.dataset.listPage)+Number(control.dataset.value),footer.dataset.listTerm);
+    if (control.disabled) footer.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+  });
   let nextActionMenuId=0;
   function actionMenu(subject,...commands){
     const items=commands.filter(Boolean);
@@ -254,7 +319,34 @@
     const menu=document.querySelector('.hub-actions-menu:popover-open');
     if(menu&&!menu.contains(event.target)&&event.target!==actionTrigger(menu))closeActionMenu(menu);
   });
-  const badge=(label,tone='neutral')=>'<span class="badge '+h(tone)+'"><i></i>'+h(label)+'</span>';
+  const badgeStates={
+    success:['active','already imported','already linked','approved','authorized','available','batches available','complete',
+      'completed','configured','connected','core setup complete','delivered','design approved','fulfilled','import complete',
+      'imported','launch complete','paid','paid in full','payment confirmed','published','ready','redeemed','registered',
+      'saved','saved configuration','shown','sp api credentials saved','synced','visible'],
+    info:['assigned','checking','checking authorization','design in progress','distributing','distribution planning','in progress','in review','in transit',
+      'loading','pending','pending remove','pending sync','processing','production','quality check','queued','ready to import',
+      'ready to ship','scheduled','shipped','submitted','syncing'],
+    warning:['awaiting design approval','awaiting payment','blocked','changes pending publication','could not verify',
+      'integration needs attention','needs attention','needs configuration','needs link','needs review','not configured','not ready',
+      'not synced','on hold','out of stock','partially paid','reconnect to continue','shopify discount not linked','sp api authorization required',
+      'token expired','token refresh required','unavailable','unsaved changes'],
+    error:['denied','error','failed','invalid','payment failed','rejected','revoked'],
+    neutral:['archived','browser draft','canceled','cancelled','disabled','disconnected','draft','expired','hidden','inactive',
+      'link only','not applicable','not connected','not published','not started','paused','read only','unknown'],
+  };
+  const statusTones=new Map(Object.entries(badgeStates).flatMap(([tone,labels])=>labels.map(label=>[label,tone])));
+  const legacyBadgeTones=new Map(Object.entries({green:'success',positive:'success',blue:'info',amber:'warning',gold:'warning',red:'error',danger:'error'}));
+  const legacyBadgeColors={success:'green',info:'blue',warning:'amber',error:'red',neutral:''};
+  function badge(label,tone='neutral'){
+    const text=String(label??'').trim();
+    if(!text||text==='—')return '—';
+    const key=text.toLowerCase().replace(/[\s_-]+/g,' ').replace(/[.…]+$/,'');
+    const fallback=legacyBadgeTones.get(tone)||tone;
+    const semantic=statusTones.get(key)||(Object.hasOwn(badgeStates,fallback)?fallback:'neutral');
+    const classes=['badge',semantic,legacyBadgeColors[semantic],tone==='setup-required'?'setup-required':''].filter(Boolean).join(' ');
+    return '<span class="'+classes+'" data-status-tone="'+semantic+'"><i aria-hidden="true"></i><span class="badge-label">'+providerText(label)+'</span></span>';
+  }
   function mockTag(scope){
     if(!scope)return '';
     return '<span class="mock-tag" title="'+h(scope)+'" aria-label="'+h('mockdata. '+scope)+'">mockdata</span>';
@@ -263,18 +355,18 @@
     '<label class="page-search">'+icon('search',16)+'<input type="search" aria-label="'+h(label)+
     '" placeholder="'+h(placeholder)+'" value="'+h(value)+'" data-input="'+h(action)+'" '+attrs(inputAttrs)+'></label>';
   const headingTitle=(title,back='')=>{
-    const heading='<h1>'+h(title)+'</h1>';
+    const heading='<h1>'+providerText(title)+'</h1>';
     return back?'<div class="heading-title">'+back+heading+'</div>':heading;
   };
   const head=({title,desc,back='',actions='',search=''})=>'<header class="page-head"><div class="heading-row">'+headingTitle(title,back)+
-    ((search||actions)?'<div class="heading-actions">'+search+actions+'</div>':'')+'</div>'+(desc?'<p>'+h(desc)+'</p>':'')+'</header>';
-  const empty=(title,desc,action='')=>'<section class="empty panel">'+icon('search',24)+'<h2>'+h(title)+'</h2><p>'+h(desc)+'</p>'+action+'</section>';
+    ((search||actions)?'<div class="heading-actions">'+search+actions+'</div>':'')+'</div>'+(desc?'<p>'+providerText(desc)+'</p>':'')+'</header>';
+  const empty=(title,desc,action='')=>'<section class="empty panel">'+icon('search',24)+'<h2>'+providerText(title)+'</h2><p>'+providerText(desc)+'</p>'+action+'</section>';
   const overlay=document.getElementById('overlay');
   let returnFocus=null;
   function displayOverlay(type,title,body,footer=''){
     if(!overlay.open) returnFocus=document.activeElement;
     overlay.className='overlay '+type;
-    overlay.innerHTML='<header class="overlay-head"><h2 id="overlay-title">'+h(title)+'</h2><button type="button" class="icon-btn" data-do="shell-close" aria-label="Close">'+icon('close')+'</button></header><div class="overlay-body">'+body+'</div>'+(footer?'<footer class="overlay-foot">'+footer+'</footer>':'');
+    overlay.innerHTML='<header class="overlay-head"><h2 id="overlay-title">'+providerText(title)+'</h2><button type="button" class="icon-btn" data-do="shell-close" aria-label="Close">'+icon('close')+'</button></header><div class="overlay-body">'+body+'</div>'+(footer?'<footer class="overlay-foot">'+footer+'</footer>':'');
     const bodyRegion=overlay.querySelector('.overlay-body');
     if(!overlay.open) overlay.showModal();
     else (overlay.querySelector('[autofocus]')||overlay.querySelector('.overlay-head button')).focus({preventScroll:true});
@@ -282,7 +374,7 @@
   }
   function close(){if(overlay.open) overlay.close();}
   let toastTimer;
-  function toast(message){const el=document.getElementById('feedback');el.textContent=message;el.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('visible'),4200);}
+  function toast(message){const el=document.getElementById('feedback');el.innerHTML=providerText(message);el.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('visible'),4200);}
   overlay.addEventListener('close',()=>{
     if(overlay.open)return;
     const target=returnFocus?.isConnected?returnFocus:document.getElementById('content');
@@ -291,7 +383,7 @@
   });
   overlay.addEventListener('click',e=>{if(e.target===overlay){const r=overlay.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();}});
   const emptySelectOption = () => '<option value="" disabled hidden selected></option>';
-  const H=window.Hub={ctx,h,get,set,emptySelectOption,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,actionMenu,head,headingTitle,pageSearch,badge,mockTag,empty,render,go,href,toast,close,
+  const H=window.Hub={ctx,h,get,set,emptySelectOption,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,providerText,listFooter,filterList,actionMenu,head,headingTitle,pageSearch,badge,mockTag,empty,render,go,href,toast,close,campaignsLabel,
     dialog:(...args)=>displayOverlay('modal',...args),drawer:(...args)=>displayOverlay('drawer',...args),
     beforeNavigate:fn=>{navigationGuard=fn;},
     action:(name,fn)=>actions.set(name,fn),page:(prefix,fn)=>routes.set(prefix,fn),afterRender:fn=>hooks.push(fn)};
@@ -351,16 +443,17 @@
     const sidebar=document.getElementById('sidebar'), oldScroll=sidebar.querySelector('nav')?.scrollTop||0;
     const menuOpen=document.body.classList.contains('nav-open');
     const focusedIndex=menuOpen?focusableNavigation().indexOf(document.activeElement):-1;
-    const groupHTML=groups.map(([label,key,items])=>{
+    const groupHTML=groups.map(([label,key,items,sidebarLabel=label])=>{
       if(!items){
         const path='/brand/'+key, active=ctx.path===path||ctx.path.startsWith(path+'/');
-        return '<a href="'+h(href(path))+'" class="dashboard-link'+(active?' selected':'')+'" '+(active?'aria-current="page"':'')+'>'+icon(key,17)+h(label)+'</a>';
+        return '<a href="'+h(href(path))+'" class="dashboard-link'+(active?' selected':'')+'" '+(active?'aria-current="page"':'')+'>'+icon(key,17)+h(sidebarLabel)+'</a>';
       }
       const isOpen=groupOpen.get(key)??true;
       const children=items.filter(([,suffix,channel])=>(!channel||channel===currentChannel)&&allowed('/brand/'+suffix)).map(([name,suffix])=>{const path='/brand/'+suffix, active=ctx.path===path||ctx.path.startsWith(path+'/');
-        return '<a href="'+h(href(path))+'" class="sub-link'+(active?' selected':'')+'" '+(active?'aria-current="page"':'')+'>'+h(name)+'</a>';
+        const divider=suffix==='resources/rewards'?'<hr class="nav-divider">':'';
+        return '<a href="'+h(href(path))+'" class="sub-link'+(active?' selected':'')+'" '+(active?'aria-current="page"':'')+'>'+h(name)+'</a>'+divider;
       }).join('');
-      return '<div class="nav-group"><button class="nav-parent" data-do="shell-nav-group" data-group="'+key+'" aria-controls="nav-'+key+'" aria-expanded="'+isOpen+'">'+icon(key,17)+'<span>'+label+'</span>'+icon('chevron-down',13)+'</button><div class="nav-children" id="nav-'+key+'" '+(isOpen?'':'hidden')+'>'+children+'</div></div>';
+      return '<div class="nav-group"><button class="nav-parent" data-do="shell-nav-group" data-group="'+key+'" aria-controls="nav-'+key+'" aria-expanded="'+isOpen+'">'+icon(key,17)+'<span>'+h(sidebarLabel)+'</span>'+icon('chevron-down',13)+'</button><div class="nav-children" id="nav-'+key+'" '+(isOpen?'':'hidden')+'>'+children+'</div></div>';
     }).join('');
     sidebar.innerHTML='<div class="wordmark"><a aria-label="Hommio Brand Hub Analytics" href="'+href(baseRoute,true)+'"><img alt="Hommio Brand Hub" src="./hommio.png"></a><button type="button" class="icon-btn mobile-close" aria-label="Close navigation" data-do="shell-menu-close">'+icon('close')+'</button></div><nav aria-label="Main navigation">'+groupHTML+'</nav><a class="setup-status-link" href="'+href('/brand/setup-status')+'">'+icon('layers',16)+'Setup Status</a>'+(hostedWorkspace?'':'<div class="sidebar-foot">Sample workspace '+mockTag('Sections with simulated data are labeled throughout the workspace.')+'</div>');
     sidebar.querySelector('nav').scrollTop=oldScroll;
@@ -370,15 +463,21 @@
   function brandNameTag(){return hostedWorkspace?'':mockTag(H.isMockIdentityField?.('name')?'Example workspace name':'');}
   function renderTop(){
     const [group,leaf,detail]=ctx.path.split('/').slice(2);
-    const def=groups.find(g=>g[1]===group);
-    const name=def?.[2]?.find(item=>'/brand/'+item[1]===ctx.path||ctx.path.startsWith('/brand/'+item[1]+'/'))?.[0];
-    const leafLabel=ctx.path==='/brand/magnets/publications'?'Preview & publish':name||'Consumer preview';
-    const crumbs=group==='setup-status'?['Setup Status']:def&&!def[2]?[def[0]]:[def?.[0]||'Brand Hub',leafLabel];
+    const matchesPath=([,suffix])=>{
+      const path='/brand/'+suffix;
+      return ctx.path===path||ctx.path.startsWith(path+'/');
+    };
+    const def=groups.find(([, ,items])=>items?.some(matchesPath))||groups.find(([,key])=>key===group);
+    const item=def?.[2]?.find(matchesPath);
+    const section=def?.[0]||'Brand Hub';
+    const leafLabel=ctx.path==='/brand/magnets/publications'?'Preview & publish':item?.[0]||'Consumer preview';
+    const crumbs=group==='setup-status'?['Setup Status']:
+      (def&&!def[2])||section===leafLabel?[section]:[section,leafLabel];
     const orderDetail = group==='orders' && leaf;
     if(detail) crumbs.push(leaf==='recipes'?(detail==='new'?'Create recipe':'Edit recipe'):detail==='new'?(leaf==='surveys'?'New survey':'New campaign'):detail);
     const divider='<span class="top-separator" aria-hidden="true">/</span>';
-    const trail=orderDetail ? divider+'<a href="'+href('/brand/orders')+'">Order list</a>' : crumbs.map((c,i)=>
-      divider+(i===1 && i<crumbs.length-1 && name ? '<a href="'+href('/brand/'+def[2].find(x=>x[0]===name)[1])+'">'+h(c)+'</a>' : '<span'+(i===crumbs.length-1?' aria-current="page"':'')+'>'+h(c)+'</span>')).join('');
+    const trail=orderDetail ? divider+'<a href="'+href('/brand/orders')+'">'+h(leafLabel)+'</a>' : crumbs.map((c,i)=>
+      divider+(i===1 && i<crumbs.length-1 && item ? '<a href="'+href('/brand/'+item[1])+'">'+h(c)+'</a>' : '<span'+(i===crumbs.length-1?' aria-current="page"':'')+'>'+h(c)+'</span>')).join('');
     document.getElementById('topbar').innerHTML='<button class="icon-btn mobile-open" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="'+document.body.classList.contains('nav-open')+'" data-do="shell-menu-open">'+icon('menu')+'</button><nav class="bread" aria-label="Breadcrumb"><span class="brand-mini">'+icon(hostedWorkspace?'layers':'coffee',14)+'</span><a class="workspace-name" href="'+href('/brand/settings/identity')+'">'+h(brandName())+'</a>'+brandNameTag()+trail+'</nav><label class="channel-select"><span>Channel</span><select aria-label="Sales channel" data-change="shell-channel"><option value="dtc" '+(currentChannel==='dtc'?'selected':'')+'>DTC</option><option value="amazon" '+(currentChannel==='amazon'?'selected':'')+'>Amazon</option></select></label>';
   }
   function render(){
@@ -402,6 +501,7 @@
     renderSidebar();renderTop();
     const content=document.getElementById('content');
     content.innerHTML=found?routes.get(found)(ctx.path,ctx.query):empty('Page unavailable','Return to Analytics to continue.',link('Analytics',baseRoute));
+    content.querySelectorAll('[data-list-size]').forEach(footer=>showListPage(footer,0));
     document.title=(content.querySelector('h1')?.textContent||'Analytics')+' · Hommio Brand Hub';
     hooks.forEach(fn=>fn(ctx));
     if(menuFocus&&!menuFocus.isConnected&&!overlay.open){

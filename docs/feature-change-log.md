@@ -1987,3 +1987,436 @@
 - 按用户确认提交本机工作区改动，合入远端积分提交 `2ea595e`。变更记录同时保留积分验证与本地 Setup Checklist、集成页面的进度。
 - 推送前浏览器回归复现 Checklist 的旧用例未提供页面会话，因会话门槛重定向登录。定向更新 `setup-checklist.check.cjs`，让用例使用同一受控页面与账号响应，正式鉴权继续由现有入口验证。
 - 121 项定向 Vitest、类型检查、4180 Settings 原生浏览器流程和 9 项 Checklist 浏览器用例通过。受控 Shopify Connected 在 809／1440／1920 px 与 1150 px／150% 缩放下直达 95–112 ms，侧栏进入 115–132 ms。合并后的差异格式检查通过。
+
+## 2026-12-04 · Product catalog 移除 Purchase URL 列
+
+- 用户要求删除 DTC Product catalog 中显示 Missing 的 Purchase URL 列。核对 D19 商品目录与深链接约定，开发清单及本版范围登记移除列表表头和单元格，详情字段与消费者购买目标沿用原配置。
+- 红测。4180 Chromium 受控目录包含一条已有购买链接和一条缺链接的商品。列表期望六列，实际仍读到第七列 Purchase URL，按预期失败。
+- 实现。 `resources.js` 一并移除 DTC 商品列表采购地址的表头、状态单元格与示例字段提示。保留详情字段、同步、搜索及 Amazon 目录。更新旧原型预期的表头和列数。
+- 验收。4180 Chrome 实际品牌账号有一条正式商品，809／1280／1920 px 及 1150 px／150% 四组直达 390–959 ms、侧栏进入 314–831 ms。均验证六列、搜索及无整页横向溢出。定向受控用例验证有链接和无链接，以及详情中的原链接。目录 API 4 项、类型、JS 语法和差异检查通过。旧 `resources.check.cjs` 的独立 Node 模拟缺浏览器环境，本轮以 4180 Chromium 专项和真实账号验收。
+
+## 2026-12-04 · Brand Hub 列表分页盘点与设计
+
+- 需求。确认 Product catalog 和正式 Brand Hub 各列表的当前分页行为，为缺分页或仅在已加载记录中翻页的入口补充规格。沿用上条 D19 的商品列、详情和购买跳转约定。
+- 盘点与规格。DTC／Amazon 商品目录一次展示接口返回行。Amazon Community 每次追加 6 条，正式社区接口在两渠道最多返回 100 条。按列表记录现状、默认条数、完整范围搜索、翻页和首屏字段。产品和缺少分页的业务表默认 25 条／页，已有低页数及券码游标沿用，各清单已链接 [分页规格](specs/2026-12-04-brand-hub-list-pagination.md)。
+- 实操与验证。4180 Chrome 1280 px 使用受控数据，DTC 与 Amazon 商品均一次显示 31 条且可搜最后一条。箱列表一次显示 22 条，批次内磁卡 12＋5 条，订单 3→2→3，问卷 8→2 并能搜索后回到第一页，社区 DTC 一次 14 条，Amazon 6→12→14。21 项定向测试和类型检查通过。新分页及真实数据性能验收待开发。
+
+## 2026-12-04 · Shopify 商品库每日同步
+
+- 用户确认正式 DTC 目录每天同步一次，Draft 移出，恢复 Active 后重新加入，仅实际变更时 Products 顶部显示新增、更新及移出数量。核对 F07、手动选择导入、D19 目录及 Setup Checklist 恢复。开发清单及本版范围已登记。
+- 红测。Vitest 找不到每日同步入口。4180 受控浏览器在目录接口提供有效的三项计数后仍找不到顶部提醒，两项均按预期失败。
+
+## 2026-12-04 · 主列表移除重复标题与统一底部条数
+
+- 用户确认移除 Products 的 Product catalog 整行，并统一其他主列表。已查阅 D19 的 Product catalog 列管理和列表分页规格。开发清单与本版范围已登记，复用原搜索、操作、详情、列与数据。
+- 红测。4180 Chrome 的受控目录、Survey 和 Coupons 在期望整个重复标题区域消失时，均仍读到该区域。定位 Amazon 原包裹层后单项复跑，亦按预期失败。
+- 实现。Hub 提供共用列表页脚，短表也有结果数量。Products、Survey、Coupons 和 Segment coupons 移除重复主列表标题，其他主列表及社区卡片流统一把数量放底部。Orders、Cards 和 Survey 沿用原页大小，新增分页以当前接口返回的数据为工作集。订单箱列表支持选中多页批次，并可从 SN 查询跳到其他页。新增用例先复现 Order Batches 重复标题，再验证此流程。
+- 验收。4180 已登录 MOSH QA 实际核对 Products 仅有页头标题、商品 7→1→7 条、底部计数与首条名称直达／侧栏约 834／440 ms。Chrome 列表专项 11 项、正式商品和 Amazon 优惠操作回归 2 项、定向 Vitest 22 项、类型与脚本检查通过。受控窗口及各字段计时记入开发清单。
+- 旧原型专项另有 7 个失败项，使用 HEAD 的旧页面资源和旧用例也复现这些用例失败。新版列表通过上面的 4180 流程验收。
+
+- 实现。新增生产每日检查和数据库店铺租约，复用 Shopify token 续期与分页，明确查询 Active／Draft。按同品牌和有效店铺在事务中保存目录与三项计数，恢复沿用原商品 ID，保留品牌手工字段。Products 首屏独立读商品，目录呈现后再读顶部提醒。Amazon 路径保持现有接口。
+- 实验。首次将提醒与商品同步等候，4180 真账号两次超过一秒。拆分为独立提醒读取后，真实商品名在 809／1280／1920 px 和 1150 px／150% 的直达为 909／441／383／396 ms，侧栏为 814／831／930／362 ms，搜索和窄窗均通过。含迟到提醒、三项计数、刷新和无变化的 4180 受控浏览器专项通过。
+- 命令。29 项目录、同步、授权定向 Vitest，类型检查、脚本语法与差异检查通过。隔离 PostgreSQL 验证每日幂等、租约、失效重试、Draft、恢复、品牌隔离、失败回滚、覆盖保护与权限。Shopify 2026-10 校验通过，现有 featuredImage 有弃用提示。共享库迁移与正式任务尚未发布。
+
+## 2026-12-04 · Active 状态徽标统一绿色
+
+- 用户在 809 px DTC Products 批注，将所有 Active 状态标签用绿色底色。核对 DS01 及其他页面的成功色，开发清单和本版范围登记复用共用徽标颜色。
+- 红测。4180 Chromium 用 `active` 与 `Active` 两条目录记录核对计算后的背景色，实际两条都是灰色，和预期绿色不同。
+- 实现。`hub.js` 的共用状态徽标将 Active（忽略大小写和首尾空格）映射到已有绿色样式，保留显示文字和其他状态原有配色。
+- 验证。4180 已登录 MOSH QA，DTC 商品列表 7 个 Active 标签均为 `rgb(233, 242, 233)`。从重载／Account 侧栏切入到首条商品状态可见分别为 809 px 407／406 ms、1280 px 484／718 ms、1920 px 486／514 ms。1280 和 1920 px 首轮改尺寸后重载测到 1019／1610 ms，复测在一秒内。`resource-live-navigation.check.cjs` 的 DTC Product catalog 定向用例、`node --check` 和 `git diff --check` 通过。
+
+## 2026-12-04 · 正式 DTC Coupons 移除 Excel 菜单入口
+
+- 用户批注删除 Import coupons 的 Excel 选项。核对 D13 原型、D23 正式入口和现有导入路由，登记正式 DTC 的可见来源为 Shopify、Toki，已有书签和记录继续可用。
+- 红测。4180 Chrome 在 809 px 展开正式 DTC 导入菜单，读取 Shopify、Excel、Toki，按预期与仅有 Shopify、Toki 的断言不符。
+- 实现。`coupon-parity.js` 的正式菜单和来源选择页共用可见来源列表。Excel 书签、已有券记录及原型入口仍可访问。
+- 验证。4180 已登录 MOSH QA 核对菜单只有 Shopify 和 Toki，均实点进入。1280 px 首条实际券名直达／侧栏约 611／86 ms。809 px 定向浏览器覆盖两个可见入口和旧 Excel 上传控件，连同券清单、Amazon 导入共 3 项浏览器检查通过。Coupons 定向 Vitest 5 项、类型、脚本语法和差异检查通过。
+
+## 2026-12-04 · Shopify 券导入页按钮布局对齐视觉规范
+
+- 用户要求按视觉规范调整正式 Import from Shopify 的按钮样式及位置，并认可当前流程。核对 D13、D23、DS01、页头返回规范和表单模板。在 4180 已登录页面看到 Refresh、Confirm、Shopify integration 紧邻在候选列表内，Cancel 位于页头右侧。开发清单与本版范围已登记。
+- 红测。809 px Chromium 断言返回入口和主标题同组，旧页实际匹配 0 个书写为 Back to Coupons 的返回控件，按预期失败。
+- 实现。`coupon-parity.js` 和 `coupon-parity.css` 按 UI/UX Pro Max 核对表单动作层级，复用 Hub 表面、按钮状态和间距。刷新和集成入口归页头，返回图标左置，取消和确认归列表下方。确认请求沿用原负载，显示共享忙碌状态。
+- 验证。4180 已登录 MOSH QA 在 1280 px 查看实际候选、禁用确认、标题返回及菜单切入。首条券名直达约 705 ms、菜单切入约 844 ms。受控 Chrome 3 项通过，覆盖 809／1280／1920 px、1150 px／150%、键盘勾选、刷新和确认仅送出选中券。5 项 Coupons Vitest、类型、脚本语法和差异检查通过。
+
+## 2026-12-04 · 选择途径时复用 Integrations 图标
+
+- 用户从 Coupons 批注要求在 Shopify、Toki 选项前显示集成卡片的图标，并同步到其他服务途径入口。核对 D13／D23 导入来源、F13 集成卡片和 DS01 图标规范。开发清单与本版范围已登记。
+- 红测。4180 Chrome 在 809 px 读取 Shopify 集成卡片图标后，导入菜单中的 Shopify 选项实际匹配 0 个共享图标，按预期失败。
+- 实现。Integrations、Coupons 和共享按钮由同一图标入口提供 Shopify、Toki、Klaviyo 和 Amazon 图稿。覆盖导入菜单与来源页、Amazon 导入、Membership、Points、Segment coupons 和 Setup 的相关入口。图标隐藏辅助语义并保留前导位置，渠道、服务路由和选择行为沿用原规则。
+- 验证。4180 已登录 MOSH QA 实点 Shopify、Toki 和 Integrations。受控浏览器 16 项列表及来源、2 项 Setup、1 项 Amazon 流程通过，覆盖桌面及缩放、Logo 一致性和键盘跳转。Coupons Vitest 5 项、类型、脚本语法及差异检查通过。真实券库存与集成状态的耗时达标，Shopify 候选券加载超时的实测值已写入开发清单。
+
+## 2026-12-04 · Toki 导入页复用 Loyalty API key 卡片
+
+- 用户指定 Integrations 的 Loyalty API key 卡片，未连接时在 Import from Toki 原地输入并绑定。核对 D13、F09/F10 来源锁与同店规则，开发清单和本版范围已登记。
+- 红测。4180 Chrome 使用未连接的 DTC 账号响应，Import from Toki 等待卡片内密码输入框超时，按预期失败。
+- 实现。`coupon-parity.js` 和 `insights.js` 复用 `settings-native.js` 的 Loyalty API key 卡片及现有绑定行为。绑定成功后导入页原地切换为已连接入口。只读账号沿用公开集成状态读取，无密钥编辑控件。
+- 首屏优化。4180 连接状态从菜单切入曾测得约 1836 ms。`first-resource-read.js` 预取当前配置权限范围内的连接状态。`toki-activate.test.ts` 先复现 GET 执行全量会员前提，`admin-connections.ts` 再改为 GET 读取当前品牌的持久连接状态，POST 保留原验证路径。
+- 验证。4180 已登录 MOSH QA 在 1280 px 复测，导入页直达／菜单约 746／369 ms，设置页直达／卡片入口约 388／682 ms，均看到已保存的未连接状态和可用输入框。三项定向浏览器检查和六条设置页路径通过，覆盖客户权限、空密钥、拒绝、成功、刷新、重试、Amazon 边界及桌面缩放。真实账号验证未连接，绑定通过受控数据验收。11 项 Vitest、类型和差异检查通过。
+- 验证命令。`node --test --test-name-pattern='Toki coupon import|shared Toki connection card|formal DTC Coupons offers' docs/design/brand-hub-v1.1/list-presentation.check.cjs`，`HUB_LIVE_ORIGIN=http://127.0.0.1:4180 node docs/design/brand-hub-v1.1/settings-native.check.cjs`，`npm test -- tests/dashboard/toki-activate.test.ts tests/dashboard/toki-health.test.ts tests/dashboard/admin-coupons.test.ts tests/dashboard/connection-write-permission.test.ts`，`npm run typecheck` 和 `git diff --check`。
+
+## 2026-12-04 · Shopify 优惠券导入候选表格
+
+- 用户要求把候选优惠券改成与 Coupons 一致的可勾选表格，显示关键属性。核对 D13、DS01 和同日按钮布局记录，开发清单与本版范围已登记。保留按钮位置、导入范围及已导入不可重复选择的规则。
+- 红测。4180 受控 Chrome 等待 Shopify discounts 表格超时。`live-coupons.test.ts` 复现 GET 缺少折扣类型、值和币种。
+- 实现。`coupon-parity.js` 和 `coupon-parity.css` 使用 Coupons 的表格、徽标和分页样式。候选接口返回已有折扣字段，搜索和翻页保留勾选，确认请求仍仅发送所选 ID。`first-resource-read.js` 预取首次候选，GET 并行读取当前品牌的来源限制及候选。
+- 验证。4180 MOSH QA 实测 1280 px 的真实折扣 `USD 2.00 off` 直达复测／菜单约 469／441 ms，服务重载后首次直达约 1139 ms。按编号过滤命中 `10% off`。实点刷新显示当前 Shopify 授权不完整，重试恢复两条已导入候选。五项受控浏览器检查通过，覆盖刷新、仅提交所选 ID、跨页搜索、只读和重试。10 项 Vitest、类型、脚本语法及差异检查通过。
+- 验证命令。`node --test --test-name-pattern='Shopify coupon import uses|Shopify import actions fit|Shopify import table exposes|formal DTC Coupons offers|import sources reuse' docs/design/brand-hub-v1.1/list-presentation.check.cjs`，`npm test -- tests/dashboard/live-coupons.test.ts tests/dashboard/admin-coupons.test.ts`，`npm run typecheck` 和 `git diff --check`。
+
+## 2026-12-04 · Shopify 导入页按绑定显示动作
+
+- 用户批注要求已绑定时隐藏 Shopify integration，并把 Refresh from Shopify 改为 Sync coupons。替代同日“Shopify 券导入页按钮布局对齐视觉规范”中固定展示设置入口和同步按钮旧名称的决定。开发清单和本版范围已登记。
+- 红测。4180 受控 Chrome 在已绑定场景仍匹配到 1 个 Shopify integration 链接。候选接口测试复现响应缺少绑定标志。
+- 实现。`admin-coupons-live.ts` 复用正式 Coupons 的同品牌 Shopify 配置查询，并行返回候选和绑定标志。`coupon-parity.js` 按绑定和配置权限显示页头操作，改用 Sync coupons 文案。
+- 验证。4180 MOSH QA 在 1280 px 实测直达／菜单约 496／471 ms，实点 Sync coupons 触发原授权错误，重试后恢复已保存候选。已绑定时页头没有 Shopify integration。五项受控浏览器检查、10 项 Vitest、类型和脚本语法及差异检查通过。
+- 验证命令。`node --test --test-name-pattern='Shopify coupon import uses|unbound Shopify shop|Shopify import actions fit|Shopify import table exposes|formal DTC Coupons offers' docs/design/brand-hub-v1.1/list-presentation.check.cjs`，`npm test -- tests/dashboard/live-coupons.test.ts tests/dashboard/admin-coupons.test.ts`，`npm run typecheck` 和 `git diff --check`。
+
+## 2026-12-04 · Coupons 表格来源图标
+
+- 用户批注要求 Coupons 表格 Source 单元格显示 Shopify 和 Toki 图标。核对同日“选择途径时复用 Integrations 图标”记录，沿用同组图稿。开发清单与本版范围已登记。
+- 红测。4180 受控 Chrome 在 Shopify 来源单元格找到 0 个 Shopify 图标。
+- 实现。`coupon-parity.js` 共用来源名称和现有服务商图稿，应用到 Coupons 来源列和 Toki 兑换目录。`coupon-parity.css` 让图标与文字同排。
+- 验证。4180 MOSH QA 在 1280 px 核对真实 Shopify 券、搜索、直达及侧栏切入，首条来源直达／切入约 426／54 ms。四项受控浏览器检查通过，包含 Toki 兑换目录、Excel 历史来源、图稿一致性和桌面缩放。10 项 Vitest、类型、脚本语法及差异检查通过。
+- 验证命令。`node --test --test-name-pattern='Coupons source cells display|import sources reuse|Coupons and Segment coupons|formal DTC Coupons offers' docs/design/brand-hub-v1.1/list-presentation.check.cjs`，`npm test -- tests/dashboard/live-coupons.test.ts tests/dashboard/admin-coupons.test.ts`，`npm run typecheck` 和 `git diff --check`。
+
+## 2026-12-04 · 全站服务商图标与名称
+
+- 用户将 Shopify、Toki、Klaviyo、Recharge 的图标和名称扩展至整个品牌后台。核对同日选择途径及 Coupons 来源图标两项，开发清单与本版范围已登记。沿用各服务授权、数据和现有入口。
+- 范围检查。旧后台入口在正式服务重定向到 Brand Hub，构建仅保留登录 React 页面。保留单独的 Shopify 授权确认页。浏览器红测复现集成卡片的图标和名称未同组、详情及导入标题尚未使用共享标识。
+- 实现。共用文字和图标渲染，扩展到集成标题、表单、导入、来源列、设置状态、积分和受众等入口。Recharge 使用官方图稿，Klaviyo 复用项目 Logo 的旗标。安全转义、控件名称和原路由继续沿用。
+- 验证。4180 MOSH QA 实际加载四家图标，实点 Toki 设置、侧栏 Integrations、Setup 和 Coupons。受控 Chrome 覆盖四家图标一致性、列表、菜单、设置及桌面缩放。真实字段耗时见开发清单，Setup 的侧栏切入高于一秒。7 项列表浏览器检查、6 条设置页路径、70 项 Vitest、类型和差异检查通过。
+- 验证命令。`node --test --test-name-pattern='Brand Hub service labels show|Coupons source cells display|import sources reuse|Membership, Points and Segment|formal DTC Coupons offers|Shopify import actions fit|unbound Shopify' docs/design/brand-hub-v1.1/list-presentation.check.cjs`，`HUB_LIVE_ORIGIN=http://127.0.0.1:4180 node docs/design/brand-hub-v1.1/settings-native.check.cjs`，`npm test -- tests/dashboard/live-coupons.test.ts tests/dashboard/setup-status.test.ts tests/dashboard/setup-status-api.test.ts tests/dashboard/brand-workspace-entry.test.ts tests/shopify/public-install.test.ts`，`npm run typecheck` 和 `git diff --check`。
+
+## 2026-12-04 · 全站状态标签规范
+
+- 用户以 Already imported 为例，要求用 UI/UX Pro Max 建立并应用全站状态标签规范。核对 DS01 的 Active 使用绿色和 Shopify 导入表决定。开发清单与本版范围已登记。UI/UX Pro Max 核对了清晰的文字状态、普通文字对比度和窄窗表格处理。沿用 Brand Hub 发布的语义色与现有业务状态。
+- 红测。4180 受控浏览器复现 Already imported 是纯文字，商品状态未按同一语义标记颜色。五组色板及跨页断言按预期失败。
+- 实现。`Hub.badge` 将常用状态统一映射到五组语义色，保留可读文案和旧色名兼容。Shopify 导入、订单履约及支付、集成授权、会员、Setup、积分、菜谱和原有共用徽标使用同一形态。设计系统 02／07／08 同步记录配色、规格及使用边界。
+- 验证。4180 MOSH QA 实走 Shopify 导入、Products、Integrations 和 Setup，真实字段耗时写入开发清单。全量列表浏览器 23 项、集成操作 3 项、Setup 定向 3 项、六条设置路径和 21 项 Vitest 通过。五组状态色的实际文字对比度均至少 4.5:1。集成操作测试补齐受控页面入口，保持原断言。订单详情 6 项通过，历史发票 PDF 缺订单编号在本次改动前的版本即可复现。类型、脚本语法及差异检查通过。
+- 验证命令。`node --test docs/design/brand-hub-v1.1/list-presentation.check.cjs`，`node --test docs/design/brand-hub-v1.1/integration-cta.check.cjs`，`node --test --test-name-pattern='Brand Hub Setup displays|saved checklist status paints|DTC Integrations keeps' docs/design/brand-hub-v1.1/setup-checklist.check.cjs`，`HUB_LIVE_ORIGIN=http://127.0.0.1:4180 node docs/design/brand-hub-v1.1/settings-native.check.cjs`，`node --test docs/design/brand-hub-v1.1/order-record.check.cjs`，`npm test -- tests/dashboard/live-coupons.test.ts tests/dashboard/admin-coupons.test.ts tests/dashboard/setup-status.test.ts tests/dashboard/setup-status-api.test.ts`，`npm run typecheck` 和 `git diff --check`。
+
+## 2026-12-04 · Shopify 优惠券属性与只读清单
+
+- 用户确认将正式 DTC Shopify Coupons 列表改为 Code、Type、Details、Source、Unlock conditions，并移除详情编辑。开发清单 D13 及本版范围已登记。新决定取代原列表券属性、详情编辑及码池更改入口，导入选择及 Points 门槛配置继续用各自流程。
+- 红测。定向 Vitest 复现 Shopify 快照及确认导入缺少展示字段，并复现管理员旧保存请求仍返回 200。初次浏览器运行未进入已登录的目标视图，改用 4180 上受控应用壳补测。
+- 用户在 4180 批注要求去掉整个只读详情抽屉。此决定取代前述保留只读详情的做法，所有内容在五列表格内展示。追加排查 MOSH QA 旧券 Code 显示 `—` 的数据来源。
+- 红测。真实旧样式基线未通过五列表头。用户批注后的浏览器测试又复现行和箭头两个详情触发器。Vitest 复现已有 Shopify 兑换码的旧券仍显示空值。
+- 调研。4180 当前 QA 品牌第一个正式折扣有一条带 `shopify_redeem_code_id` 的历史码，第二个无本地码。当前绑定无法自动续签，直接通过现有 Shopify 服务刷新返回需重新授权。
+- 实现。Shopify GraphQL 读取真实 Code、Type、Details。确认导入用数据库事务保存品牌目录和服务端专用展示记录。历史已同步的真实码直接回读。正式 DTC Coupons 只保留五列和筛选，移除行详情、箭头及券记录写入路由。表、权限和字段写入链路在 `hommio-schema.md` 登记。
+- 实测。4180 MOSH QA 的五条券中四条显示实际存储的兑换码。点击表格不打开抽屉，`SHARED2` 仍需同店授权。Coupons 和 Shopify 导入候选的真实字段直达及切换耗时已写入开发清单。隔离 PostgreSQL 验证私有表权限、同品牌原子导入、错误回滚和重复导入。
+- 验证。33 项定向 Vitest、8 项 Chromium、类型检查、脚本语法和 git diff 检查通过。Shopify Admin 2026-10 的两条 GraphQL 查询通过模式验证，保留现有查询和国家字段的弃用提示。4180 所连数据库已登记 `20261204063000`，读回服务端权限和限权结果，空导入返回 0。MOSH QA 的旧授权所属 Shopify App 与当前应用不一致，未进行依赖重新授权的真实新券导入。
+
+## 2026-12-04 · Shopify 导入三列与全选
+
+- 用户要求导入候选的业务列只保留 Code、Type、Details，支持行勾选和表头全选。D13 及本版范围已登记，取代同日 Shopify 导入候选表格的扩展列决定。已导入禁用、搜索、翻页、所选 ID 提交沿用原规则。
+- 红测。4180 受控 Chromium 复现旧表头含 Coupon、Discount reference 等列，表头缺少全选框。
+- 实现。`coupon-parity.js` 和 `coupon-parity.css` 将业务列收为三列，表头选择框按当前筛选结果跨页选择。提交沿用原接口和每次一百条上限，已确认批次成功后标记对应行，保留失败批次的勾选。没有改变接口或库表。
+- 验证。7 项定向 Chromium、`npm run typecheck`、脚本语法和 `git diff --check` 通过。4180 已登录 MOSH QA 核对三个表头和两条已导入券禁用。受控页面实点单选、全选、清空、分页、搜索、确认及批次重试。真实首条 Shopify Code 直达和从菜单进入的耗时记录在开发清单。
+
+## 2026-12-04 · Resources 导航将 Coupons 放到 Products 下方
+
+- 根据 Shopify 导入页侧栏批注补充 D10 和本版范围。沿用 D10 的 Coupons 命名和路由，只移动 Resources 中的入口顺序。
+- 红测。4180 Chromium 复现 Products 下方仍是 Quikr。
+- 实现与验收。`hub.js` 中移动共用 Resources 导航项。4180 MOSH QA 实点 Products 和 Coupons，顺序、高亮及首条实际 Code 正常。两项定向 Chromium、`npm run typecheck`、`node --check docs/design/brand-hub-v1.1/hub.js` 和 `git diff --check` 通过。实际首屏耗时见开发清单。
+
+## 2026-12-04 · Coupons 移除重复来源提示
+
+- 用户批注要求移除正式 Shopify 券表上方的 Current source。D13 与本版范围已登记，沿用 Source 列和既有来源图标决定。
+- 红测。4180 受控 Chromium 在含 Source 列的 Shopify 券表中仍找到一处 Current source 提示。
+- 实现与验证。`coupon-parity.js` 省去正式 DTC Shopify 表的重复来源提示。三项定向 Chromium、脚本语法与差异检查通过。4180 MOSH QA 实测保留首行来源，顶部提示消失。直达与侧栏耗时见开发清单。
+
+## 2026-12-04 · Resources 导航分隔线
+
+- 用户要求在目录资源和品牌配置之间加分隔线。补充 D10 和本版范围，沿用 Products、Coupons 相邻及两渠道共用导航的决定。
+- 红测。4180 受控 Chromium 找不到 Resources 中的分隔线。
+- 实现与验证。`hub.js` 在 Coupons 后输出分隔线，由 `hub.css` 统一描边和间距。4180 实测分隔线位置及两侧链接跳转，两项 Chromium、脚本语法和差异检查通过。
+
+## 2026-12-04 · Points 获取与兑换标签页
+
+- 四条页面批注已登记至开发清单和本版范围。取代正式 Points 页面三个区块及兑换列表扩展列的布局，沿用 2026-12-03 的只读权限、草稿和统一发布决定。
+- 红测。4180 受控 Chromium 复现正式页面仍显示 Points Program，新的标签导航断言失败。
+- 实现。`points.js`、`points.css` 用共用标签样式切换正式获取与兑换规则。分值单元格内保留可写 Edit，Toki 连接入口随获取规则显示，既有发布请求继续使用同一份草稿。
+- 验证。三项定向 Chromium、`npm run typecheck`、脚本语法和差异检查通过。4180 MOSH QA 实点标签、25 → 30 草稿、审核并撤销，三个表头正确。真实字段计时、各宽度和发布覆盖见开发清单。
+
+## 2026-12-04 · Quikr 表格圆角与 Products 对齐
+
+- 页面批注要求遵循全局表格圆角。开发清单和本版范围登记 DS01。现行 Quikr 把 `.panel` 和 `.table-scroll` 放在同一元素上，滚动容器的继承规则覆盖了表格外框圆角。
+- 红测。4180 受控 Chromium 复现 Quikr 外框和滚动容器四角均为 0 px，Products 对应四角均为 12 px。
+- 实现与验收。`quikr-destinations.js` 复用 Products 的外框和滚动容器结构，设计系统组件库登记共用圆角规则。4180 实测 Products 与 Quikr 四角均为 12 px，查件地址正常读回。四项 Chromium、脚本语法与差异检查通过。
+
+## 2026-12-04 · Shopify 券同步的授权恢复
+
+- 按 Sync coupons 批注登记 D13／F06 和本版范围。4180 复现候选表消失以及 Try again 只取回旧候选。核实 MOSH QA 的 Shopify 授权所属应用与 4180 当前应用不同，当前配置的 OAuth 回调也指向另一站点。恢复入口必须按同店、同工作区回调处理。
+
+## 2026-12-04 · 正式 DTC Community 三步流程
+
+- 需求与规格。用户要求三个页面按照业务顺序通过 Next 前进。核对 2026-12-03「正式 V1.1 使用新版 Community」与「Community Discovery 规则、正式内容与采集交接」。当日开发清单和本版范围登记三步、地址限制与返回，替代正式 DTC 三个平级入口。复用现有正式采集状态和可见内容，保留 Amazon 工作区与独立原型。
+- 红测。4180 上运行 `node --test --test-name-pattern='advances only in sequence' docs/design/brand-hub-v1.1/community-steps.check.cjs`，已保存的 MOSH 关键词绘制后仍找到一组平级 Community workspaces 导航，按预期失败。
+- 实现与实操。`community.js`、`community.css`、`resources.js` 按正式 DTC 采集、已入库内容与当前会话限定动线。4180 MOSH QA 已确认队列仍为排队、Next 禁用、直达 Library／Preview 回到 Discovery。已保存 Mosh 关键词从真实冷直达／Resources 侧栏可见约 462／705 ms。
+- 补充批注。用户要求实时展示三个步骤分别是什么。规格补充有编号的三步名称、当前步骤高亮及 Next／Back 行为。在同一规则发起新采集时清除本标签页的旧预览进度。
+- 补充红测与实现。受控浏览器先确认页首没有具名步骤，再加入只读顺序列表，当前步骤以 aria-current 标记并高亮。最终实际页面看到 1 Discovery、2 Content Library、3 Consumer Preview。三项新 Chromium 回归通过，覆盖四组桌面与缩放尺寸，计时见开发清单。
+- 完成验证。旧正式工作区浏览器测试先在匿名上下文被当前登录保护重定向。补齐签入页面、渠道 Cookie 与新动线前置，保留真实匿名重定向用例。正式工作区四项、分步流程三项 Chromium 回归、四个相关测试文件共 17 项、类型检查、脚本语法和差异检查通过。真实 MOSH QA 仍等待采集回传，完成到预览的验证使用受控帖子。
+
+- Shopify 券同步红测。`list-presentation.check.cjs` 在模拟 503 后确认候选行消失。`catalog-oauth.test.ts` 确认从不匹配的工作区也会返回授权地址。两项按预期失败后开始实现。
+- Shopify 券同步实现。`admin-token.ts`、`shopify.client.ts` 和 `sync-campaigns-from-shopify.ts` 区分失效授权与临时故障。`admin-coupons-live.ts` 与 `shopify-oauth.ts` 校验同一品牌、店铺和回调，成功后只允许当前品牌执行一次自动同步。`coupon-parity.js` 与 `settings-native.js` 保留候选及选择，按原因显示恢复入口。
+- Shopify 券同步验收。4180 MOSH QA 实际点击后保留两条候选，显示当前工作区还不能续授权，移除通用 Try again。首个已保存 Code 直达／菜单切换约 518／586 ms。`npm test -- tests/shopify/catalog-oauth.test.ts tests/shopify/public-install.test.ts tests/shopify/discount-sync-rules.test.ts tests/dashboard/live-coupons.test.ts` 49 项通过，`node --test --test-name-pattern='Shopify import' docs/design/brand-hub-v1.1/list-presentation.check.cjs` 3 项通过，`npm run typecheck` 与 `git diff --check` 通过。真实重新授权与实时刷新待配置兼容应用和回调。
+
+## 2026-12-04 · Shopify 导入状态列和筛选
+
+- 按当前页面批注补充 D13 和本版范围，覆盖同日「Shopify 导入三列与全选」仅显示三列的决定。状态用现有候选接口的 `imported`，支持搜索与状态同时筛选，已导入禁用勾选。
+- 红测。`list-presentation.check.cjs` 先验证新表头，旧页面缺少 Import status，按预期失败。
+- 实现。`coupon-parity.js` 加入右侧状态列与搜索旁的三项筛选，复用共用状态标签、搜索与分页。已导入行禁用，部分批次完成后重新绘制状态和可选结果。`coupon-parity.css` 让筛选窄窗换行，表格滚动留在共用容器内。
+- 验收。4180 MOSH QA DTC 实点三个状态，核对两条已导入、禁用及未导入空结果。首条实际导入状态直达／菜单约 489／451 ms。`node --test --test-name-pattern='Shopify (coupon import|import|select all)' docs/design/brand-hub-v1.1/list-presentation.check.cjs` 五项通过，覆盖四组桌面及缩放尺寸、筛选与搜索交集、跨页全选及部分批次。`npm test -- tests/dashboard/live-coupons.test.ts` 十项通过，`npm run typecheck`、脚本语法和 `git diff --check` 通过。
+
+## 2026-12-04 · DTC Consumer Preview 条件与预览双栏
+
+- 需求与规格。用户标注第 3 步要求左侧显示条件、右侧显示预览。核对当日「正式 DTC Community 三步流程」与「Community Discovery 规则、正式内容与采集交接」，开发清单和本版范围登记只读条件、消费者可见帖及桌面宽度验收。
+- 红测。4180 受控浏览器从内容库进入第 3 步后，帖子已绘制，找不到显示已保存 Mosh 的 Discovery criteria 区域。
+- 实现。community.js 在正式 DTC 第 3 步用已鉴权响应构建只读条件摘要，沿用原有消费者预览；community.css 用双栏配比并按实际工作区宽度回流。无新增请求。
+- 验收。community-steps.check.cjs 三项、community-live-workspace.check.cjs 四项、17 项相关单测、类型检查、脚本语法和差异检查通过。809×749 px Chromium 有图页面验收左右布置；四组尺寸及缩放以两栏的实际字段计时，见开发清单。已登录 MOSH QA 仍显示排队，未修改共享任务或规则。
+
+## 2026-12-04 · DTC Discovery 合并 Next 与启动采集
+
+- 需求与规格。用户批注要求把 Start Discovery 作为 Next。核对同日三步流程和 2026-12-03 Discovery 采集交接，登记单主入口、自动前进、失败重试、即时识别待输入条件、已有结果直达和同条件再次采集。
+- 红测。4180 内真实浏览器渲染正式工作区后，仍找到同时存在的 Start Discovery 与 Next，按预期失败。
+- 实现。正式 DTC 页面用 Next 提交当前条件和决定是否直接前进。沿用原有轮询，在发起采集的浏览器历史条目记录继续意图，刷新后仍可继续，失败留在原处。保留 Save settings 和已完成结果旁的 Run again。同步更新采集交接操作。
+- 实际操作。4180 MOSH QA 在 809 px 刷新真实页，只有一个 Next，排队时禁用。已保存关键词冷直达／侧栏切入约 429／380 ms。受控浏览器通过 Next 发起、排队、刷新、自动推进、重试及读取既有结果。
+- 验证。正式工作区及三步流程共 7 项浏览器回归通过，新条件和离开页面后的行为另行复验通过。17 项相关测试、类型检查、脚本语法和差异检查通过。当前真实任务的完成待采集服务回传。
+
+## 2026-12-04 · Ended 问卷禁用积分操作
+
+- 需求与规格。按页面批注和已有 D07 终态规则，在开发清单和本版范围登记 Ended 的 Manage in Points 置灰禁用，保留已保存积分和历史详情操作。正式清单的选择入口是问卷名称，积分入口在该问卷的 Survey details 中。
+- 红测。4180 受控 Chromium 从真实路由结构打开 Ended 问卷后，仍找到一个可用的 Points 链接，新增断言按预期失败。
+- 实现。`resources.js` 复用详情与清单的现有状态判定。Ended 的积分入口改用共用禁用按钮，已有排期刷新到点后会自动应用。
+- 实际操作。4180 MOSH QA 从 Survey 清单进入两条已结束问卷，均确认按钮禁用。已保存的每份 10 分及历史结果仍可查看。实际首题直达／清单点击约 419／111 ms。
+- 验证。`node --test --test-name-pattern='Survey (disables|, Orders)|other primary lists' docs/design/brand-hub-v1.1/list-presentation.check.cjs` 两项、`node --test --test-name-pattern='read-only survey header|lifecycle uses the schedule boundaries' docs/design/brand-hub-v1.1/survey-union.check.cjs` 三项、`npm test -- tests/dashboard/live-survey.test.ts` 三项通过。类型、脚本语法和差异检查通过。
+
+## 2026-12-04 · DTC Discovery 平台多选下拉框
+
+- 需求与规格。用户要求用一个可多选的下拉替代平铺平台和独立标题。核对「正式 DTC Discovery 对齐独立预览」和现有采集条件，在开发清单和本版范围登记正式 DTC 控件变化及原流程验收。
+- 红测。4180 受控 Chromium 已加载正式 Discovery，找不到合并的 Select platforms 按钮，多选回归按预期失败。
+- 实现。`community.js` 和 `community.css` 加入正式 DTC 平台下拉，展开复用本地平台图标和原生复选框。勾选原地更新摘要及 Next，沿用当前草稿数据和既有写入入口。根据可用视口定位选项，窄窗口和缩放保留选项内部滚动。
+- 实际操作。4180 MOSH QA DTC 读取实际保存的四个平台，浏览器展开六项，增选和取消两项，Escape 收起并读回原选择。未提交测试草稿。实际平台名称冷直达／侧栏切入约 377／365 ms。
+- 验证。`node --test docs/design/brand-hub-v1.1/community-steps.check.cjs` 和 `node --test docs/design/brand-hub-v1.1/community-live-workspace.check.cjs` 各四项通过，覆盖四组桌面尺寸、鼠标键盘、草稿、保存回显及 Next 提交。`npm test -- tests/dashboard/live-community.test.ts` 八项通过，类型、脚本和差异检查通过。
+
+## 2026-12-04 · Banner区配置入口与 Experience 标题
+
+- 需求与规格。按两条页面批注，核对 F14 与 Engagement 共享导航。开发清单和本版范围登记侧栏、面包屑、清单统一改名及 Experience 单组标题栏的移除。多组据标题区分，现有字段和路由继续保留。
+- 红测。4180 受控浏览器读取到清单标题 Campaigns，单组 Experience 的目的地卡仍含一个标题栏。两项断言按预期失败。
+- 实现。`hub.js` 与 `magnets.js` 共用 Banner区配置 名称。`audience-builder.js` 在单组编辑时省略卡片标题栏，用现有面板和字段继续编辑。多组和只读详情仍显示组名。
+- 实际操作。4180 MOSH QA 实际活动名直达／侧栏约 708／70 ms。新建流程进入 Experience，验证单组标题栏消失，选商品与券后 Review 可见。未保存或发布真实工作区测试草稿。受控页面已存样例目的地直达／切入约 48／27 ms。
+- 验证。`node --test` 定向运行 `audience-builder.check.cjs`、`list-presentation.check.cjs`、`journeys.check.cjs`、`magnets-parity.check.cjs` 和 `operations.check.cjs`，八项通过。`npm run typecheck`、脚本语法和 `git diff --check` 通过。`npm test -- tests/dashboard/live-campaigns-read.test.ts tests/dashboard/audience-builder.test.ts` 八项通过，一项既有发布测试的模拟请求缺少 `headers`，在读取 Setup 请求头时报错并返回 400。相关 API 和测试未涉及此次界面修改。
+
+## 2026-12-04 · Banner 优先级五档和首步返回
+
+- 需求与规格。两条批注要求 Priority 从 1 至 5 选择、首步返回放左上角。核对「Campaigns Banner position 最多 #5」及 Campaign 主步骤的 Previous／Next，并在开发清单和本版范围登记历史值、写入校验及按钮位置。
+- 红测。4180 受控浏览器发现新活动与旧优先级草稿仍没有 Priority 下拉。正式 API 红测确认缺少优先级的草稿请求仍会进入写入 RPC 并返回 200。
+- 实现。`magnets.js` 与 `magnets.css` 使用共用下拉和页首返回。新草稿默认 3，越界历史值显示原值提示并等待明确选择，后续步骤按同一规则校验。`admin-campaigns-live.ts` 在保存与发布前验证五档优先级，沿用库字段和正式轮播排序，无数据库迁移。
+- 实际操作。4180 MOSH QA 从新建选择 5，前进后返回核对值，成功从页首回清单。历史记录显示 -3 并阻止推进，未保存测试操作。已保存活动名直达／侧栏约 702／66 ms，受控已存优先级直达／步骤切换约 46／43 ms。
+- 验证。`node --test --test-name-pattern='Banner (first step|legacy priority)|single-audience Experience|audiences preview all matches independently' docs/design/brand-hub-v1.1/audience-builder.check.cjs` 四项通过。用文件原型入口运行 `magnets-parity.check.cjs` 的 `campaign saves exact minute|Campaign Banner wizard walks through image and link` 两项通过。`npm test -- tests/dashboard/live-campaigns-read.test.ts tests/dashboard/audience-builder.test.ts` 十项通过，发布测试补齐正式请求的头与优先级。类型、脚本语法和差异检查通过。
+
+## 2026-12-04 · 全局页头返回图标
+
+- 按新建 Survey 批注，将此前 DS01「页头返回按钮左置」扩展为全局页头返回入口使用图标。沿用已有地址及可访问名称。
+- 红测。Chromium 在 4180 的新建 Survey 页读取到可见文字 Survey list，按预期失败。
+- 实现与复验。共享 `link`、`button` 支持图标模式，Survey、Recipes、订单、Banner、预览及其他同类导航采用左箭头，沿用原返回地址和可访问名称。4180 Chromium 键盘实点从新建 Survey 和 Recipes 回列表，检查 809／1280／1920 px 及 1150 px／150% 缩放。消费者预览样例字段直达／点击 279／98 ms；Survey API 定向 11 项及类型检查通过。旧 Recipes 和订单用例在返回操作前等待各自的列表样例字段超时，真实业务数据计时待验。
+
+## 2026-12-04 · Step 04 Creative
+
+- 按用户 Creative 规格，更新开发清单和本版范围。取代 2026-12-02 的 3:4 自动替换和两步 Banner 子向导。品牌仓负责 16:9 成图和当前消费者卡槽预览，沿用单图正式发布。
+- 红测。Creative 服务测试验证 16:9 用户裁切与原商品像素保留，旧实现缺少支持，2 项按预期失败。
+- 实现。Campaign 第 3、4、5 步分别为 Destination、Creative、Review。已确认新图统一为 1200×675。Creative 候选和已选图分别维护，重复生成或上传失败保留已选图。服务端按品牌与渠道读取商品，原图与可用现有标志合成到 AI 背景；只有确认后才入资产表，发布继续传同一个选定图片 URL。
+- 验证。4180 MOSH QA 真实商品目录无预存业务结果直达约 818 ms，从 Review 切入 Creative 到已发布素材解码约 110 ms，未保存真实活动改动。4180 Chromium 受控数据的已保存商品与素材直达／步骤切换 147／104 ms，验证 809／1280／1920 px 和 1150 px／150% 缩放。覆盖生成等待与防重、失败保留旧图、确认生成图、移除、上传裁切、正式发布请求只带选定图。另通过原型 9 项和浏览器草稿 3 项。定向 Vitest 14 项、类型检查和差异检查通过。真实 AI 请求待环境配置 OpenAI 凭据，消费者独立卡槽仍按 3:4 完整容纳 16:9 图片。
+
+## 2026-12-04 · Creative 合并商品选择
+
+- 五条批注要求移除旧 Destination 表单并考虑合并。用一个商品同时决定跳转和 AI 输入，合并后少一次导航和一次选择。规格登记在 F14 和本版范围。
+- 复核用户补充，删除原第 3 步，而不是把第 3 步的旧表单搬到 Creative。四步浏览器断言针对旧五步实现先失败。
+- 实现和验收。移除独立 Destination 与四个旧字段，旧链接打开第三步 Creative。切换生成或上传继续使用同一个当前渠道商品，多组草稿保存相同商品，正式发布请求使用同一 productId。4180 在 Peanut Butter Cup 真实活动核对旧书签、已选商品与切换上传，未写入活动。真实商品从页内进入 828 ms，受控非空商品直达／切换 66／32 ms。Creative／受众浏览器 4 项、原型 9 项、定向 Vitest 13 项和类型检查通过。
+
+## 2026-12-04 · Creative 先选商品再制作图片
+
+- 按用户补充，选定商品后再显示生成或上传入口，沿用同一 Creative 步骤。
+- 红测。4180 打开已有图片但尚未选商品的草稿，生成按钮仍被渲染，浏览器断言按预期失败。
+- 实现和验证。商品未选时隐藏制作操作，选定后出现生成与上传。4180 Chromium 验证首次进入、选商品、切换上传和发布仍使用同一商品。受控商品直达／切换 101／31 ms，受众单组、向导导航及类型检查通过。
+
+## 2026-12-04 · Creative 商品选择区左置
+
+- 按批注在 Creative 内添加「选择要展示的商品」标题并左置选择区，延续上次的四步向导。
+- 红测。浏览器在商品下拉出现后找不到指定标题，按预期失败。
+- 实现及验收。先渲染带标题的商品与制图区，随后渲染预览。4180 Chromium 验证 1280／1920 px 左右布局、809 px 上下布局及 1150 px／150% 缩放，生成、上传和商品保存两项定向用例通过。受控已保存商品直达／切换为 62／31 ms，差异检查通过。
+
+## 2026-12-04 · Banner 图片预览标题
+
+- 按批注添加英文标题 Banner Image Preview，与商品选择标题使用同级样式。
+- 红测。预览区缺少 Banner Image Preview 标题，浏览器按预期失败。
+- 完成。独立预览标题替代空态的 Consumer preview 标签，裁切、候选和已选提示继续显示。4180 Chromium 受控素材直达／步骤切换为 165／28 ms，预览区域、图片操作及差异检查通过。
+
+## 2026-12-04 · Creative 移除生成模式切换
+
+- 按批注删除 Generate with AI 按钮。保留 Generate Banner 和 Upload Image 两个直接动作。
+- 红测。选定商品后仍存在 Generate with AI，浏览器断言失败。
+- 实现。移除模式状态，选中商品后生成按钮和文件选择器同时可用。4180 Chromium 验证生成、重试、直接打开文件选择器、确认与发布，受控商品直达／切换 182／33 ms。Creative／受众 3 项、导航 1 项与原型 8 项通过。390 px 的旧预览原型要求整张图片首屏可见，当前较窄尺寸需要滚动。脚本及差异检查通过。
+
+## 2026-12-04 · Campaign Review 汇总前三步
+
+- 依据 UI UX Pro Max 的视觉层级、响应式布局和图片缩放规范，复用现有面板、文字及间距，左侧展示基础与受众信息，右侧展示商品和确认图片。
+- 红测。原 Review 没有统一汇总区域，浏览器断言按预期失败。
+
+## 2026-12-04 · Engagement 统一消费者预览
+
+- 需求。品牌运营在 Engagement → Preview 左侧选择 Audience，右侧沿用 Live preview 手机框查看该人群的内容。用户要求本轮先给开发方案。
+- 盘点。`consumer-preview.js` 的公开面板有 5 处调用，涉及 Brand identity、Recipes 和 Campaign／Batch 原型分支。当前 4180 的 Campaign 实卡核对由 `magnets.js` 单独渲染。另核对 D02、D21、F03、F14 及 Community 的独立流程。方案已记入开发清单和本版范围，待确认旧入口迁移及代表卡口径，尚未做运行时验收。
+- 实现。Review 统一为 Basic information、Audience summary、Creative。合并受众计数与分组条件，紧凑显示确认图，商品目标及已配问卷奖励集中在 Creative。原实卡预览留在汇总后。
+- 验收。4180 MOSH QA Peanut Butter Cup 已保存商品直达／步骤切换约 863／410 ms，核对历史优先级、时间、正式受众及图片。受控草稿所选商品在 809／1440／1920 px 和 1150 px／150% 下，直达 40–47 ms、切换 30–33 ms。浏览器草稿及正式 6 项、原型 4 项、Vitest 10 项、类型和差异检查通过。
+
+## 2026-12-04 · Review 页头放 Save draft 和 Publish
+
+- 按页面批注调整两项操作的布局。延续 F14 的浏览器样例隔离决定，禁止样例受众进入正式发布。
+
+## 2026-12-04 · Orders 侧栏收纳 Batches
+
+- 需求与规格。按订单详情侧栏批注，将 Order list 改为 Orders，Batches 移到其正下方。更新 2026-12-03 D08 中批次的导航及面包屑归属，沿用现有地址。已在开发清单和本版范围登记。
+- 红测。`node --test docs/design/brand-hub-v1.1/navigation-v11.check.cjs` 复现 Orders 分组只有 Order list，预期依次为 Orders、Batches。
+- 实现。`hub.js` 重排共享菜单，面包屑按实际所属菜单查找，订单列表只显示一层 Orders。浏览器回归按新入口验证目录、订单返回和菜单折叠。
+- 实际操作。4180 已登录 MOSH QA DTC 从订单 150 切到 Orders、Batches，核对 URL、高亮、独立折叠和批次面包屑，再回到订单详情。1259 × 886 直达／侧栏见首条订单购买数量约 507／635 ms，见首个批次编号约 805／529 ms。809 和 1920 px 入口可用，页面无横向溢出。
+- 验证。`navigation-v11`、`journeys`、`operations`、`list-presentation` 的五项定向 Chromium 检查通过，包含 1150 px／150% 及 Amazon 样例。`npm test -- tests/dashboard/brand-workspace-entry.test.ts tests/dashboard/admin-orders-batches.test.ts tests/dashboard/page-loading.test.ts` 通过 59 项。`npm run typecheck`、脚本语法及 `git diff --check` 通过。Amazon 真实非空字段未实测。
+- 红测。Review 页头只有 Save draft，浏览器断言按预期失败。
+- 实现与验收。可编辑 Review 页头显示次按钮 Save draft 和主按钮 Publish，页尾 Previous 左置。浏览器样例可保存草稿且禁用正式发布。正式发布保留确认、错误重试及 Setup 回跳，沿用未改动的服务端草稿，包括历史活动页目标。4180 受控商品直达／切换 230／33 ms；草稿与正式浏览器 2 项、Setup 2 项、原型 4 项及 Vitest 10 项通过。
+
+## 2026-12-04 · 开发 Engagement 统一消费者预览
+
+- 用户确认 Preview 的 Audience 与手机框双栏，补充删除原页局部消费者预览。开发清单已标为可开发，取代 D02、D21、F03、F14 及 Community 既有的消费者画面位置。原入口通过 Campaign、批次、当前编辑快照或资源上下文进入 Preview。
+- 红测。Chromium 首先复现 Engagement 侧栏没有 Preview。后端测试首先复现创建临时预览号返回 405。随后实现 `engagement-preview.js` 的双栏、上下文和切组，以及 `experience-preview.ts` 的临时只读消费者读取。
+- 迁移。移除 Campaign Review、Creative 的已选图画面、Brand identity、Recipes、Community、问卷和会员原页的消费者预览。Creative 的候选图编辑仍可裁切与确认，Recipes 和 Brand identity 返回时恢复草稿，旧 Reorder 书签进入统一页。保留 Campaign 发布的素材检查并验证回到 Review 后发布。
+- 浏览器及后端。Chromium 验证 4180 侧栏、旧链接、切组、无匹配卡、授权前 Community 步骤、原页草稿保留与旧入口。5173 实际消费者前端和受控 Banner 的冷直达／侧栏／切组为 237／413／236 ms。受控社区预览帖子冷直达／从内容库切入为 67–89／60–61 ms。21 项定向 Vitest、类型、语法和差异检查通过。真实非空 Audience 与生产域会话待验。
+
+## 2026-12-04 · 侧栏分组标题 Orders & Batches
+
+- 需求与规格。按订单详情分组按钮批注，将上条 Orders 分组的侧栏标题改为 Orders & Batches。子项仍为 Orders、Batches，沿用面包屑和路由。已补充开发清单和本版范围。
+- 红测。`node --test docs/design/brand-hub-v1.1/navigation-v11.check.cjs` 在订单详情读到旧标题 Orders，预期 Orders & Batches。
+- 实现。`hub.js` 为侧栏分组配置展示标题，复用原折叠按钮及子项。
+- 实操与验证。4180 刷新批注地址，核对 Orders & Batches 标题、收起与展开、子项顺序及 Orders 返回面包屑。809、1259、1920 px 标题完整且页面无横向溢出。当前登录品牌在该地址显示订单未找到，非空订单详情与两个入口由 Chromium 样例覆盖，含 1150 px／150% 缩放。两项导航浏览器回归、`npm run typecheck`、脚本语法和 `git diff --check` 通过。
+
+## 2026-12-04 · Banner 入口名称
+
+- 需求与规格。按侧栏批注，将「Banner区配置」改为 Banner。延续 F14 的共享命名，侧栏、面包屑和清单页头同步，沿用现有地址。已补充开发清单和本版范围。
+- 红测。`navigation-v11.check.cjs` 及 `list-presentation.check.cjs` 分别读到侧栏和页头的旧名称，两个断言按预期失败。
+- 实现。`hub.js` 更新共享名称，浏览器用例按新名称校验同一入口、选中状态、面包屑和列表标题。
+- 实际操作。4180 从批注地址点入 Banner，核对选中状态、面包屑、页头和原地址。初次列表读取报错，实点重试后显示 0 个活动。1259 px 空状态直达／侧栏约 416／1058 ms，809 和 1920 px 的入口完整可见。
+- 验证。7 项 Chromium 定向测试、`npm run typecheck`、脚本语法和 `git diff --check` 通过。4180 受控首条活动名直达／侧栏约 112／66 ms，当前账号无活动，真实非空场景待验。
+
+## 2026-12-04 · Quikr 移除重复登记卡说明
+
+- 需求与规格。按 Available offers 批注，移除 Find offers 的 My coupons 和 Available offers 共用说明「Opens on the registered DTC card」。取代 Analytics 的 Quikr 搜索指标记录中对这行提示的决定，继续在后台显示两项目的路径。
+- 红测。4180 Chromium 在两个目的路径绘制后仍找到两处待删文案，断言预期零处、实得两处。
+- 实现与验证。`quikr-destinations.js` 去掉共用说明。4180 Tuft & Paw DTC 检查两条路径、可打开和取消的 Edit 及零处旧文案。可见 `/me?tab=earn` 的刷新／侧栏约 309／95 ms，包含自动化开销。优惠编辑 Chromium 用例 1 项、Quikr 快捷入口和实卡菜单 Vitest 6 项、脚本语法及差异检查通过。
+
+## 2026-12-04 · Quikr 编辑弹窗移除名称与草稿按钮
+
+- 需求与规格。按 Manage subscription 两处批注，从共享编辑弹窗删除 Destination name 和 Discard link draft，更新 2026-12-03 正式编辑交互。已有名称继续使用，草稿可通过清空 URL 并保存恢复已发布地址或空态。
+- 红测。4180 Chromium 打开已有链接草稿后，断言名称输入框和草稿丢弃按钮均为零处，实际各一处。
+- 实现。`quikr-destinations.js` 移除两处控件，为清空草稿 URL 的保存提示动作结果，沿用现有浏览器草稿和服务链接 API。
+- 验证。4180 Tuft & Paw DTC 已有订阅草稿实测 Edit 与 Cancel，URL 绘制刷新／侧栏约 532／441 ms，含自动化开销。Quikr 专项 9 项及 API／实卡菜单 8 项通过，覆盖已有名称、清除草稿、已发布链接、关键词与权限。脚本语法和差异检查通过。
+
+## 2026-12-04 · Quikr 目的地址取消编辑模式
+
+- 需求与规格。按 Available offers 批注，进入 Edit 即可修改 Destination URL，移除默认与覆盖的模式按钮。取代 2026-12-03 正式编辑交互中的默认地址只读与恢复确认，继续用 Save changes 保存。
+- 红测。Chromium 打开 Available offers，断言地址可编辑且无模式按钮。旧实现实际为只读且有一个按钮。
+- 实现。`quikr-destinations.js` 删除地址编辑模式，保存时根据输入处理默认地址、已发布链接和浏览器草稿；`resources.css` 删除只读输入样式。
+- 验证。4180 Tuft & Paw DTC 在 Available offers 实测直接输入并取消，模式按钮为零处。原地址可见刷新／侧栏约 67／100 ms，含自动化开销。Quikr 专项 9 项、订阅操作浏览器回归 1 项和快捷入口／实卡菜单 8 项通过，脚本语法及差异检查通过。
+
+## 2026-12-04 · Recipes 展开步骤操作
+
+- 需求与规格。按 Cooking instructions 的 Step 1 批注，将可用的移动和删除按钮摆在步骤标题旁，沿用 F03 的排序及删除确认。
+- 红测。4180 Chromium 在单步标题旁只找到 Actions，预期看到可直接点击的 Remove。
+
+## 2026-12-04 · Recipes 列表发布草稿
+
+- 需求与规格。按 Draft 行批注在 Actions 旁直接显示 Publish。对此操作调整 2026-12-03 DS02 的列表展示。已经在开发清单和本版范围登记，沿用 F03 已有校验、权限及渠道发布。待验证草稿缺项、发布失败重试、成功状态及桌面布局。
+- 红测。`recipe-editor.check.cjs` 在 4180 的草稿行找到零个独立 Publish 按钮，预期为一个。
+- 实现。`recipe-editor.js` 在 Draft 行复用既有校验和发布请求。缺项时打开同一菜谱，完整草稿提交后读回列表。首轮实操发现图片校验尝试聚焦隐藏的文件输入，已改为聚焦可访问的图片操作按钮，浏览器断言也以可操作控件为准。
+- 实现。`recipe-editor.js/css` 在步骤标题旁渲染可用方向和 Remove，复用原移动及删除动作。对齐旧测试中的预览入口断言与已交付的 Engagement Preview。
+- 验收。4180 Tuft & Paw DTC 新建页确认两步的移动和删除，打开已有未命名草稿确认单步显示。受控菜谱标题在编辑页直达／列表进入约 131／48 ms，Recipes 列表直达／侧栏约 203／49 ms。浏览器回归、8 项定向 Vitest、脚本语法及差异检查通过。
+
+## 2026-12-04 · Recipes 展开页头操作
+
+- 需求与规格。按新建食谱页批注，将编辑器页头 Actions 里的保存、预览和发布操作直接显示，沿用 F03 各状态及原动作。
+- 红测。4180 Chromium 在已发布食谱的编辑页只看到 Actions，预期直接看到 Save Changes 与 Preview。
+- 实现。`recipe-editor.js/css` 让页头按钮直接可见，沿用主次样式和粘性区域，窄时换行，保存与上传期间预览按钮同步禁用。
+- 验收。Tuft & Paw DTC 新建页核对三个按钮及必填校验；受控编辑名称直达／列表切入约 94／63 ms。页头和统一预览定向浏览器 2 项、Recipes Vitest 8 项、脚本语法及差异检查通过。同文件另有列表行独立 Publish 用例当时仍失败，属于「Recipes 列表发布草稿」交付。
+
+## 2026-12-04 · Recipes 列表发布草稿验收
+
+- 4180 Tuft & Paw DTC 实点未命名草稿的 Publish，按首个缺项定位 Recipe Name，侧栏返回确认仍为 Draft。1259 × 886 下列表实际草稿行刷新／侧栏约 551／810 ms，含自动化开销。完整草稿成功、失败重试、已发布行和刷新读回由受控浏览器覆盖，未发布真实草稿。
+- `node --test docs/design/brand-hub-v1.1/recipe-editor.check.cjs` 通过 2 项。1280px 受控非空菜谱标题直达／侧栏为 127／65 ms，809／1920 px 及 1150 px／150% 布局检查通过。定向 Vitest 8 项、`npm run typecheck`、脚本语法与 `git diff --check` 通过。库表文档已记录列表复用的发布事务。
+
+## 2026-12-04 · Preview Audience 多选与移除手动 SN
+
+- 需求与规格。按两处 Preview 批注，空人群时保留多选框，有人群时可勾选多组并逐组查看。取代原统一预览规格中的手动 SN 核对。
+- 红测。Chromium 进入 Engagement Preview，预期一个 Audience 多选入口且零个按 SN 按钮，旧页实际为零个多选入口和一个按 SN 按钮。
+- 实现。`engagement-preview.js/css` 加入始终可展开的复选列表和右栏人群切换，链接保留选择，取消勾选后回到其他已选人群或清除画面。`experience-preview.ts` 移除手输 SN 请求方式，保留组内正式投放读取。对接合同同步记录在 `consumer-integration.md`。
+- 验收。4180 Tuft & Paw DTC 1259 × 886 实际打开空的多选框，确认可键盘收起和无 SN 输入。以受控 Banner 验证实际消费者页面的直达／侧栏进入／切组约 140／295／239 ms。受控浏览器也覆盖多选刷新、清除、Amazon 隔离、窄窗和缩放。真实非空人群数据待验。
+- 回归。`engagement-preview.check.cjs` 的两项专项检查及 5173 消费者联调通过。`design-system.check.cjs` 的两项 Campaign 检查按现行规格验证共享预览、返回 Review 和列表位置。809 px 下 Review 的活动名称直达／列表进入约 108／48 ms。Banner 前五项与顺序在统一预览 API 中继续验证。三份定向 Vitest 共 16 项，类型和差异检查通过。
+
+## 2026-12-04 · Recipes 移除时间与份数列
+
+- 需求与规格。按 Recipes 两处批注，取代 F03 V1.0 列表上展示 Total time 和 Servings 的决定，范围为列表显示。开发清单与本版范围已登记。
+- 红测。4180 Chromium 校验四列表头时实际读到六列，两列仍可见。
+- 实现。`recipe-editor.js` 移除两个表头及对应单元格，`recipe-preview.js` 删除仅供列表使用的时长格式化函数。
+- 验收。4180 Tuft & Paw DTC 查看实际已发布菜谱，确认四列，进入编辑读回 5 分钟与 1 份，再从侧栏返回。1259 × 886 下菜谱名直达刷新／侧栏约 699／371 ms，含自动化开销。`node --test docs/design/brand-hub-v1.1/recipe-editor.check.cjs` 通过 2 项，涵盖四列、草稿发布、窄窗口、大屏和缩放。`npm run typecheck`、脚本语法及差异检查通过。
+
+## 2026-12-04 · Recipes 移除排序下拉
+
+- 需求与规格。按列表批注移除 Sort by，取代 F03 单页编辑与发布中的手动排序。沿用最近更新优先和状态筛选，已同步开发清单和本版范围。
+- 红测。4180 Chromium 在 Recipes 列表找到一个 Sort by 下拉，预期为零。用乱序返回的两条菜谱验收默认顺序。
+- 实现。`recipe-editor.js` 删除排序控件和反向排序分支。`recipe-editor.css` 将工具栏简化为一列。共享下拉样式用例改为验证 Recipes 的 Status 控件。
+- 验收。4180 Tuft & Paw DTC 实际通过 Draft／Published 切换和侧栏返回查看唯一菜谱，直达／侧栏复测约 957／762 ms，首轮串行侧栏测量约 1237 ms，均含自动化开销。`node --test docs/design/brand-hub-v1.1/recipe-editor.check.cjs` 两项通过，1280 px 受控最新菜谱可见约 169／48 ms，覆盖多条顺序与桌面布局。共享下拉专项、三项 Recipes Vitest、类型和差异检查通过。
+
+## 2026-12-04 · Batches 精简详情页头与 Cards
+
+- 需求与规格。按六处批注去掉批次详情页头 Preview 和 Cards 的五列。取代 2026-12-03 批次详情保留 Preview 的决定，继续在 Card ID 打开详情，保留搜索和现有配置入口。
+- 红测。4180 Chromium 核对只读批次页头，找到一个 Preview 按钮，预期为零。专项还覆盖单列表头、搜索及 Card ID 打开的详情。
+- 实现。`magnets.js` 的只读详情页头删除 Preview，Cards 表头和数据行缩为 Card ID 一列。单箱配置的 Preview 通过现有统一预览进入并返回。`magnets-parity.check.cjs` 更新只读详情与原配置预览的验收，核对卡片详情可继续进入箱单。
+- 验收。4180 Tuft & Paw DTC 的 2 张实卡只显示 Card ID，实点搜索和卡详情。1280 × 720 下首条 Card ID 直达／切换约 532／109 ms，包含自动化开销。DTC 和 Amazon 受控浏览器覆盖单列、返回、窄窗、大屏和缩放，定向 4 项通过。`npm test -- tests/dashboard/admin-orders-batches.test.ts` 8 项、`npm run typecheck`、脚本语法和 `git diff --check` 通过。Amazon 非空数据使用受控响应。
+
+## 2026-12-04 · Batches 详情标题与概览精简
+
+- 需求与规格。按批注将共用标题换为 Batch ID，并移除 Overview 的 Card distribution 卡片。调整 2026-12-04 Setup Checklist 的分发确认位置，沿用原任务条件、提交和反馈。
+- 红测。4180 受控详情读到标题 Sample magnet 和一个 Card distribution 卡片。Setup 专项同样找到旧卡片，两个断言按预期失败。
+- 实现。`magnets.js` 共用页头显示批次编号和数量，Overview 移除独立分发卡片。仅从有登记卡的 Setup 批次流程进入时，在 Batch overview 显示原确认按钮和失败信息。
+- 验收。4180 Tuft & Paw DTC 实点列表进入和 Cards 切换，核对实际 Batch ID 标题和区块移除。首屏概览 Batch ID 直达／列表约 526／108 ms。`magnets-parity.check.cjs` 与 `setup-checklist.check.cjs` 三项专项浏览器回归通过，覆盖 DTC／Amazon 受控数据、809 至 1920 px、150% 缩放、Setup 失败重试与成功返回。定向 Vitest 16 项、类型、语法和差异检查通过。
+
+## 2026-12-04 · DS01 隐藏 Brand Hub 内容面板外框
+
+- 需求与规格。按 Orders 批注隐藏全站同类内容面板的装饰性外框。取代 2026-12-04 Products／Quikr 共用表格可见外框的决定，保留圆角裁切、内部行线、控件和键盘焦点。
+- 红测。4180 受控 Orders 面板四边均为 1px，预期为 0px。
+- 实现。`hub.css` 移除共享面板可见外框，`magnets.css` 和 `community.css` 同步移除对应内容容器外框。更新共享组件规范并保留表格裁切、内部分隔及控件边框。
+- 验收。4180 Tuft & Paw DTC 实点 Orders 状态筛选、侧栏及订单详情，核对订单和列表面板四边为 0px，表头与控件边线为 1px。实测订单数量直达／侧栏约 422／107 ms，其他页面结果见开发清单。四项定向 Chromium 检查、类型、脚本语法和差异检查通过。Products 和 Community 非空状态使用受控响应。
+
+## 2026-12-04 · 订单详情按需展开关联批次
+
+- 需求与规格。按 Batches 字段批注，取代 D05 在订单详情直接展示批次号的规则。复用现有批次数量、记录和逐箱详情链接。
+- 红测。4180 受控订单默认找到三个可见批次链接和零个展开控件，分别预期为零和一个。
+- 实现。`magnets.js` 用原生折叠区显示批次数量与链接列表，`magnets.css` 支持长批次号换行及整行点击。继续使用同一订单已读取的批次和 Overview 路径。
+- 验收。4180 Tuft & Paw DTC 的订单 156 核对默认折叠、键盘展开、收起及三个实批次详情往返。批次数量直达／列表约 517／110 ms，含自动化开销。`magnets-parity.check.cjs` 两项定向浏览器回归通过，包含无批次、单批次、不同桌面宽度及缩放。`npm test -- tests/dashboard/admin-orders-batches.test.ts` 8 项、类型、脚本语法和差异检查通过。
+
+## 2026-12-04 · Batches 总表移除 Product 列
+
+- 需求与规格。按两处总表批注去掉磁卡模板名所在的 Product 列。沿用 2026-12-03 Batches 整行查看、订单链接与搜索行为。
+- 红测。4180 受控 Batches 总表读到七列表头，其中包含 Product，预期六列。
+- 实现。`magnets.js` 移除 Product 表头和对应单元格，复用原批次清单和导航。整行浏览回归从 Quantity 点进详情，仍核对键盘和订单链接。
+- 验收。4180 Tuft & Paw DTC 三个实批次每行六列，批次号搜索和 Quantity 跳转可用。首屏实测及首轮直达超过 1 秒的记录见开发清单。两项定向 Chromium、8 项 Vitest、类型、脚本语法及差异检查通过。
+
+## 2026-12-04 · D13 Shopify Coupons 回填既有折扣码
+
+- 需求与实查。Shopify `DiscountRedeemCode.code` 来自码型折扣的 `codes.nodes`。Tuft & Paw 的三个 Shopify 折扣有本地规则，均没有展示快照或已同步码。店铺保存的 access token 已过期，当前工作区的 OAuth App 与旧授权不匹配。开发清单和本版范围登记列表后补读与授权反馈。
+- 红测。定向 Vitest 复现 Coupons 列表未提示补读及补读地址返回 405。Chromium 在受控 Shopify 返回兑换码后，Code 列仍无值。
+- 实现。`admin-coupons-live.ts` 从当前品牌 DTC 清单识别缺码旧券，`sync-campaigns-from-shopify.ts` 复用按 ID 读取真实折扣。`coupon-parity.js` 在列表可见后补读并提示授权状态，保留搜索及焦点。`hommio-schema.md` 已记录展示快照回填和并发处理。
+- 验收。4180 MOSH QA 五条折扣四条有已保存码，首个真实 Code 在直达／侧栏约 628／113 ms，含自动化开销。两个 Coupons 专项及三个 Shopify 导入 Chromium 回归通过。32 项定向 Vitest、类型、脚本语法和差异检查通过。Tuft & Paw 三条当前仍缺真实码，阻塞为同店 OAuth 授权过期且本机没有可续签的原应用配置。
+
+## 2026-12-04 · F14 Creative 使用已导入商品
+
+- 需求与实查。按 Creative 商品区批注，补充 F14 商品选择及本版范围。Tuft & Paw DTC 的 Products 可见 16 条目录记录，旧 Banner 查询因要求已保存的 HTTPS URL 返回 0 条。商品仍使用同品牌、同渠道目录与内部 ID，缺链接时允许准备图片及草稿，发布继续校验链接。
+- 红测。Vitest 模拟目录读取，发现缺链接商品被筛掉。Chromium 在返回该商品的受控目录选中它后，等待缺链接指引超时。
+- 实现。`hommio-brand.repo.ts` 与 `admin-campaigns-live.ts` 增加 Creative 专用目录读取和链接状态，`magnets.js` 使用已有单选控件并在返回编辑器时重新读取目录。`hommio-schema.md` 记录读取范围和字段。Tuft & Paw DTC 实库读取 15 件符合状态的商品，均缺有效购买链接。

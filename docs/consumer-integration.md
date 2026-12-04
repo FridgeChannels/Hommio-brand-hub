@@ -260,17 +260,21 @@ DTC 的 `GET /api/consumer/cards/:sn/earn-surveys` 返回当前卡可答的普�
 
 2026-12-03 Earn points 首屏。直达 `?tab=earn` 优先发起 `GET /earn-surveys`，真实问卷先显示；该读取返回或出错后，再读取券包和当前浏览器的 Shopify 状态。Coupons 页切换按同一卡重新发起读取。Brand Hub 用 `hommio_card_earn_page` 一次请求核对登记渠道并读取问卷，HTTP 合同保持原形状。
 
-新版 Brand Hub Campaigns 按当前登录品牌及渠道写活动。按 SN 预览的当前结果复用已登记卡的 `hommio_home`，并在独立商品区旁展示每个命中活动的一张 Banner。保存草稿暂存变更，暂停或结束后消费者下次打开或返回 For You 即退出该活动，恢复后的有效活动重新进入。草稿预览使用读操作，实卡入口单独打开。
+新版 Brand Hub Campaigns 按当前登录品牌及渠道写活动。首页通过 `hommio_home` 在独立商品区旁展示每个命中活动的一张 Banner。保存草稿暂存变更，暂停或结束后消费者下次打开或返回 For You 即退出该活动，恢复后的有效活动重新进入。品牌后台从 Engagement → Preview 查看人群或草稿的只读画面。
 
 Amazon 登记 SN 的底栏为 For You、Shopping List、Quikr、Community。首页和 Quikr 都省略券包入口，旧 `/coupons` 或 `/me` 链接返回该 SN 的 For You。资格以服务端解析的渠道为准，DTC 仍按原规则显示钱包。
 
 Recipes V1.0 的正式 `/shopping` 响应保留旧的 `body`、`ingredients[].amount` 与购物清单匹配合同。新版菜谱可附带 `description`、`totalTime`（分钟）、`servings`（原始份数）、`instructions[]`（`description/icon`）、`thumbnailUrl`，食材可附带 `quantity/unit/note/imageUrl`。这些字段对旧菜谱是可选的。菜谱默认的 `amount` 按原始份数输出。客户端支持份数时按原始 `quantity × 选择份数 ÷ servings` 计算展示量，保留原食材名称及别名用于清单匹配。品牌后台入口为 **Resources → Recipes**，渠道发布及正式卡路径沿用原合同。
 
+### Brand Hub · Engagement Preview
+
+登录品牌使用 `POST /api/admin/campaigns/experience-preview?view=live&channel=dtc|amazon` 创建只读会话。左栏可勾选多个 Audience，右栏每次显示一组，切换正式组时提交当前 Campaign ID 与 Group ID。统一页移除了手输 SN 的入口和请求方式。后台核对组内登记卡归属和当前投放期，用 `hommio_home` 生成首页画面。响应 `path` 指向 `/p/PREVIEW-HUB-*`，`origin` 来自现有消费者站点配置。消费者前端沿用注册卡路由。会话保存在品牌后台进程内，五分钟内由同品牌登录会话读取。预览的事件作空响应，其他写请求拒绝，外链和顾客钱包记录不进入预览响应。生产嵌入需要消费者代理能在预览路由转发该品牌会话。
+
 ### Brand Hub 的食谱预览
 
 登录品牌在 `POST /api/admin/recipes?view=published&scope=preview&channel=dtc|amazon` 提交已保存的食谱 ID 或当前编辑快照。响应 `sn` 和 `recipeId`，沿同一消费者项目的 `/p/:sn/shopping/recipes/:recipeId` 路由显示。临时预览号只在当前服务进程存活 5 分钟，读取时仍校验该浏览器已登录同一品牌。只提供首页和购物清单的预览读取，模拟卡为空清单，顾客事件丢弃，清单写入拒绝。购买跳转仅在正式登记卡流程使用。Brand Hub 的手机预览使用品牌后台与消费者同主机的 4180／5173 联调方式。
 
-编辑器的内嵌预览可在相同请求中附带已有的 `previewSn` 更新当前快照，续期时验证原会话的品牌与渠道。弹窗使用独立会话，内嵌区在输入短暂停顿后刷新同一真实食谱路由。
+Recipes 列表打开已保存食谱，编辑器打开当前快照，两者都在 Engagement → Preview 的手机框显示。链接使用临时预览号打开同一个真实食谱路由。编辑器返回时恢复未保存的表单。
 
 ### 2026-12-03 · Quikr 已登记卡品牌知识文档
 登记卡 POST /api/consumer/cards/:sn/quikr 返回 found、explanation、result、results、autoNavigate=false 和 cancelApiCalled=false。results 每项有 id、source、title、url，可带依据 evidence。空 URL 的商品仍可展示规格。只有后台认可的外部地址才有可点击链接。活动使用该卡首页，DTC 券使用本卡券包，订阅及物流交由品牌页面校验身份。菜单 GET ?view=menu 单次读取登记身份和快捷名称。正式消费者构建沿用 VITE_HOMMIO_CARD_ENTRY=true。Shopify 导入保留公开商品描述、全部选项与变体，支持可选公开 hommio.public_specifications 文本规格。
@@ -323,3 +327,5 @@ Campaign 和 Survey 的等级条件只使用本次顾客的 Toki 等级。品牌
 本机操作入口为 [Brand Hub Toki coupon test](http://127.0.0.1:4180/brand/resources/rewards?channel=dtc&mode=toki-test)。点击 **Sync sample directory** 和 **Open sample wallet**。Sam 有 60 分，只能看到 100 分的 **Free shipping**，余额不足。Alex 有 150 分，还能看到 120 分的 **VIP $15 off**，选择 **Redeem → Confirm redemption** 后余额为 30，券码为 `SAMPLE-VIP15-ALEX`。换成 Sam 或 Guest 验证个人数据。回后台点 **Reset sample test** 可重新开始。两页使用同一浏览器且保持相同主机名。
 
 DTC 的 `/records` 现在可为已发 Shopify 券返回独立的 `coupons[].shopUrl`。存在该字段时消费者使用它，`null` 表示当前不能生成带归因的同店链接。没有该字段的券沿用品牌钱包的 `shopUrl`。
+
+2026-12-04。Creative 确认后继续通过原 `banners[].imageUrl` 交付，新增成图为 1200×675 的 16:9。现有 3:4 卡槽采用 contain，能完整显示图像。品牌端 Creative 预览复刻当前卡槽比例。独立消费者仓将卡槽改为 16:9 时仍可读取同一字段，旧图应继续完整展示。

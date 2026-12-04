@@ -397,8 +397,8 @@
         '<div class="in-metric-heading"><h3>'+h(title)+'</h3>'+(estimate?'<span class="in-estimate">Estimated</span>':'')+'</div>'+
         (pending?'<span class="in-value-skeleton" aria-hidden="true"></span>':
           value!=null?'<div class="in-metric-value"><strong>'+h(value)+'</strong>'+(unit?'<span>'+h(unit)+'</span>':'')+'</div>':'')+
-        (message?'<p class="in-metric-status">'+h(message)+'</p>':'')+
-        (detail?'<p class="in-metric-note">'+h(detail)+'</p>':'')+(content||'')+'</article>';
+        (message?'<p class="in-metric-status">'+H.providerText(message)+'</p>':'')+
+        (detail?'<p class="in-metric-note">'+H.providerText(detail)+'</p>':'')+(content||'')+'</article>';
     }
     const boards=reportBoards();
     if(community&&!boards.some(section=>section.board==='Belonging'))boards.push({board:'Belonging',numbers:[],panels:[]});
@@ -573,6 +573,27 @@
     {id:'other',name:'Other supported integrations',mark:'···',connected:false,capabilities:['Authorized profile attributes']}
   ];
   const providerFor=id=>providers.find(p=>p.id===id);
+  const providerAssets = {
+    amazon:'./platform-icons/amazon.svg',
+    hommio:'./hommio.png',
+    shopify:'./shopify-logo.png',
+    klaviyo:'./platform-icons/klaviyo.png',
+    recharge:'./platform-icons/recharge.webp'
+  };
+  H.providerLogo=(id,{card=false}={})=>{
+    const key=String(id??'').trim().toLowerCase();
+    const size=card?'':' in-logo-inline';
+    const attrs=' data-provider-logo="'+h(key)+'" aria-hidden="true"';
+    if(Object.hasOwn(providerAssets,key)){
+      return '<img class="in-logo-image'+size+'" src="'+providerAssets[key]+'" alt=""'+attrs+'>';
+    }
+    const provider=providerFor(key);
+    if(!provider&&key!=='excel')return '';
+    let mark='';
+    if(key==='excel')mark=H.icon('grid',16);
+    else if(key!=='toki')mark=h(provider.mark);
+    return '<span class="in-logo in-logo-'+key+size+'"'+attrs+'>'+mark+'</span>';
+  };
   const inChannel=p=>Boolean(p && (channel()==='amazon'?p.id==='amazon':p.id!=='amazon'));
   H.communityAccountProviders=()=>providers.filter(p=>p.communityAccount&&inChannel(p));
   const liveProviders=['shopify','klaviyo','toki','amazon'];
@@ -615,13 +636,16 @@
   function integrationCard(p,selected) {
     const live=liveSettings(), yes=!live&&H.connected(p.id);
     const conditional=p.id==='recharge'?'subscription':p.id==='toki'?'loyalty':'';
+    const logo=H.providerLogo(p.id,{card:true});
+    const names={shopify:'Shopify',toki:'Toki',recharge:'Recharge',klaviyo:'Klaviyo'};
+    const name=names[p.id];
+    const identity=content=>'<div class="in-provider-identity">'+logo+content+'</div>';
     if(live&&conditional){
       const title=conditional==='loyalty'?'Loyalty Integration':p.name;
       const destination=conditional==='loyalty'?integrationSettingsPath(p.id,H.ctx.query):base+'/resources/quikr?edit=subscription';
-      const symbol=conditional==='loyalty'?p.mark:H.icon('arrow-up-right');
-      const description=conditional==='loyalty'?'Connect Toki for membership tiers, points and loyalty attributes.':'Give customers a link to manage recurring deliveries.';
+      const description=conditional==='loyalty'?'Connect your loyalty program for membership tiers, points and loyalty attributes.':'Give customers a link to manage recurring deliveries.';
       return '<article class="panel in-provider'+(selected?' in-requested':'')+'" data-provider-card="'+p.id+'" data-conditional-integration="'+conditional+'">'+
-        '<div class="in-provider-top"><span class="in-logo in-logo-'+p.id+'" aria-hidden="true">'+symbol+'</span><span data-integration-status role="status">'+connectionBadge('loading')+'</span></div>'+
+        '<div class="in-provider-top">'+identity('<strong>'+h(name)+'</strong>')+'<span data-integration-status role="status">'+connectionBadge('loading')+'</span></div>'+
         '<h2><a class="in-provider-title" href="'+h(H.href(destination))+'">'+h(title)+'</a></h2><p class="muted in-provider-description">'+description+'</p>'+
         '<p class="muted small" data-conditional-hint hidden></p><p class="res-error" role="alert" data-conditional-error hidden></p>'+
         '<div class="in-provider-buttons" data-integration-actions></div></article>';
@@ -635,18 +659,19 @@
     const showSettings=!live&&(p.id==='toki'?yes:['shopify','klaviyo','amazon'].includes(p.id));
     const settings=showSettings?H.link(p.name+' settings',base+'/settings/integrations/'+p.id+(H.ctx?.query?.size?'?'+H.ctx.query:''),{variant:'secondary'}):'';
     const actions=live?(supported?'':'<button type="button" class="btn primary" disabled>Connect</button>'):H.actionMenu(p.name,settings,action,disconnect);
-    const logo=p.id==='shopify'?'<img class="in-logo-image" src="./shopify-logo.png" alt="">':'<span class="in-logo in-logo-'+p.id+'" aria-hidden="true">'+p.mark+'</span>';
     const scope=live&&supported?' data-integration-id="'+p.id+'"':'';
     const catalog=live&&p.id==='amazon'?'<div class="in-sync"><span>Selling account setup</span><strong data-integration-config="amazon">—</strong></div>':'';
-    return '<article class="panel in-provider'+(selected?' in-requested':'')+'" data-provider-card="'+p.id+'"'+scope+'><div class="in-provider-top">'+logo+'<span>'+muted+'</span></div><h2>'+h(p.name)+'</h2><ul>'+
+    const heading='<h2>'+h(p.name)+'</h2>';
+    const inlineHeading=name&&p.id!=='recharge';
+    const cardIdentity=inlineHeading?identity(heading):name?identity('<strong>'+h(name)+'</strong>'):logo;
+    return '<article class="panel in-provider'+(selected?' in-requested':'')+'" data-provider-card="'+p.id+'"'+scope+'><div class="in-provider-top">'+cardIdentity+'<span>'+muted+'</span></div>'+(inlineHeading?'':heading)+'<ul>'+
       p.capabilities.map(c=>'<li>'+h(c)+'</li>').join('')+'</ul>'+catalog+'<div class="in-sync"><span>Last sync '+(live?'':mockTag('This is the simulated sync history for '+p.name+'.'))+'</span><strong data-integration-sync>'+h(live?'—':syncLabel(p.id))+'</strong></div><div class="in-provider-buttons"'+(live?' data-integration-actions':'')+'>'+actions+'</div></article>';
   }
   function settingsFact(label,value,attrs=''){
-    return '<div><dt>'+h(label)+'</dt><dd'+attrs+'>'+h(value)+'</dd></div>';
+    return '<div><dt>'+H.providerText(label)+'</dt><dd'+attrs+'>'+h(value)+'</dd></div>';
   }
   function connectionBadge(status) {
-    const tone={connected:'green',refresh_required:'warning',unknown:'warning',loading:'info'};
-    return H.badge(status==='loading'?'Checking…':connectionLabels[status]||connectionLabels.unknown,tone[status||'unknown']||'neutral');
+    return H.badge(status==='loading'?'Checking…':connectionLabels[status]||connectionLabels.unknown);
   }
   function integrationReadError(text,action){
     return '<span class="in-read-error"><span class="res-error" role="alert">'+h(text)+'</span>'+H.button('Try again',action)+'</span>';
@@ -777,26 +802,26 @@
     const backLabel=fromCommunity?'Back to Community':'Integrations';
     const back='<a class="icon-btn" href="'+h(H.href(backPath))+'" aria-label="'+h(backLabel)+'">'+H.icon('arrow-left',20)+'</a>';
     let sections='';
-    const section=(title,body,action='',attrs='')=>'<section class="panel"'+attrs+'><div class="panel-head"><h2>'+h(title)+'</h2></div><div class="panel-body stack">'+body+(action?'<div class="in-provider-buttons">'+action+'</div>':'')+'</div></section>';
+    const section=(title,body,action='',attrs='')=>'<section class="panel"'+attrs+'><div class="panel-head"><h2>'+H.providerText(title)+'</h2></div><div class="panel-body stack">'+body+(action?'<div class="in-provider-buttons">'+action+'</div>':'')+'</div></section>';
     const providerAttrs=live?' data-integration-id="'+p.id+'" data-integration-detail':'';
     const editor=provider=>H.settingsEditor?.(provider)||'';
     const statusFact=label=>settingsFact(label,live?'Checking…':state,live?' data-integration-status aria-live="polite"':'');
     const configFact=(label,example)=>settingsFact(label,live?'—':example,live?' data-integration-config="'+p.id+'"':'');
     const facts=(body,example)=>'<dl class="in-facts">'+body+(live?settingsFact('Last sync','—',' data-integration-sync'):'')+'</dl>'+(live?'':mockTag(example));
     if(live&&['shopify','klaviyo'].includes(p.id)){
-      const configSection=(title,desc,body,attrs='')=>'<section class="in-config-section"'+attrs+'><header><h2>'+h(title)+'</h2><div class="in-config-desc">'+desc+'</div></header>'+body+'</section>';
+      const configSection=(title,desc,body,attrs='')=>'<section class="in-config-section"'+attrs+'><header><h2>'+H.providerText(title)+'</h2><div class="in-config-desc">'+desc+'</div></header>'+body+'</section>';
       const fallback=(label)=>'<dl class="in-facts" data-config-status hidden>'+statusFact('Authorization')+configFact(label)+'</dl>';
       const attrs=providerAttrs+' data-config-status-fallback';
       if(p.id==='shopify'){
         sections=configSection('Step 1 Authorization','Connect your store via Admin OAuth. Hommio uses this to manage coupons.',
           fallback('Shop')+editor('shopify'),attrs)+
-          configSection('Step 2 Customer Account API','Consumer Shopify sign-in is separate from Admin OAuth above. In Shopify Admin, go to Sales channels → Headless → Customer Account API settings and copy the UUID-format Client ID and Secret. Add each callback your cards use to the allowed callback URLs in Shopify.',editor('customer'))+
+          configSection('Step 2 Customer Account API',H.providerText('Consumer sign-in uses a separate authorization. In Shopify Admin, go to Sales channels → Headless → Customer Account API settings and copy the UUID-format Client ID and Secret. Add each callback your cards use to the allowed callback URLs.'),editor('customer'))+
           trackingPanel();
       }else{
         const scopes='<ul><li><code>accounts:read</code> — Required. Used to retrieve the authorized account and account name.</li>'+
           '<li><code>profiles:read</code> — Required. Used to predict the next order time and check which segments a user belongs to.</li>'+
           '<li><code>segments:read</code> — Required. Used to retrieve the segments list.</li></ul>';
-        sections=configSection('Klaviyo OAuth','Authorize Hommio to access the following Klaviyo scopes:'+scopes,
+        sections=configSection('Klaviyo OAuth','Authorize Hommio to access these scopes:'+scopes,
           fallback('Account')+editor('klaviyo'),attrs);
       }
       return H.head({crumb:'Settings / Integrations',title:p.name+' settings',desc:'Manage this provider’s connection and capabilities.',back})+
@@ -811,7 +836,7 @@
         sections=section('Klaviyo OAuth','<p>Authorize the account for profile attributes, segments and audience events.</p>'+facts(statusFact('Authorization')+configFact('Account',yes?'Fieldwork Coffee':'—'),'Sample Klaviyo connection and account.')+editor('klaviyo'),'',providerAttrs);
         break;
       case 'toki':
-        sections=section('Loyalty API key','<p>Verify the merchant key to use Toki balances and membership levels for signed-in customers.</p>'+facts(statusFact('Connection'),'Sample loyalty connection.')+editor('toki'),'',providerAttrs);
+        sections=live?H.tokiConnectionCard():section('Loyalty API key','<p>Verify the merchant key to use Toki balances and membership levels for signed-in customers.</p>'+facts(statusFact('Connection'),'Sample loyalty connection.'));
         break;
       case 'amazon':
         sections=section('Selling accounts and marketplaces','<p>Manage seller IDs, marketplace codes, storefronts and Amazon Attribution readiness for this channel.</p>'+facts(settingsFact('Channel','Amazon')+statusFact(live?'Authorization':'Connection')+(live?configFact('Selling account setup','—'):''),'Sample Amazon connection.')+editor('amazon'),'',providerAttrs)+trackingPanel()+(live?'':H.amazonCommunity?.settings()||'');
@@ -867,7 +892,7 @@
     }
     const requested=q.get('provider'), back=returnUrl(q);
     const cards=providers.filter(p=>inChannel(p)&&!['instagram','x','tiktok','other'].includes(p.id)).sort((a,b)=>Number(b.id===requested)-Number(a.id===requested));
-    const ret=back?H.link(back.includes('/resources/')?'Back to resource':'Return to previous page',back,{variant:'secondary',icon:'arrow-left'}):'';
+    const ret=back?H.link(back.includes('/resources/')?'Back to resource':'Return to previous page',back,{variant:'secondary',iconOnly:true,icon:'arrow-left'}):'';
     return H.head({crumb:'Settings',title:'Integrations',desc:'Manage data sources and the capabilities each provider makes available.',back:ret})+
       '<div class="in-providers'+(liveSettings()&&channel()==='dtc'?' in-providers-dtc':'')+'">'+cards.map(p=>integrationCard(p,p.id===requested)).join('')+'</div>';
   });
@@ -943,9 +968,8 @@
     const source=safeLogo(d.logo)||(/^https:\/\//i.test(d.logo||'')?d.logo:'');
     return source?'<img src="'+h(source)+'" alt="'+h(d.name)+' logo">':h(wordmark(d.name));
   }
-  function identityPreview(d) {return H.consumerPreview(d);}
   function field(label,html,hint='') {return '<label class="field in-field"><span>'+label+'</span>'+html+(hint?'<small class="muted">'+h(hint)+'</small>':'')+'</label>';}
-  let identityDraft;
+  let identityDraft, parkedIdentity;
   let canSaveLiveIdentity=false;
   function brandField(key,control) {
     const visible=usesExample(identityDraft,key);
@@ -975,17 +999,18 @@
       brandField('primaryColor',H.colorField('primary','Primary color',d.primaryColor,'Colors the pack-size badge and the selected item in the bottom navigation.'))+
       brandField('secondaryColor',H.colorField('secondary','Secondary color',d.secondaryColor,'Colors the background of the Use Coupons strip below the product poster.'))+
       brandField('website',field('Website URL','<input id="in-site" type="url" required value="'+h(d.website)+'" data-input="in-preview">'))+
-      (canExtract?'<div class="in-form-actions">'+H.button('Extract website colors','in-extract-website')+'</div>':'')+
-      '</div></section>'+identityPreview(d)+'</div>';
+      '<div class="in-form-actions">'+(canExtract?H.button('Extract website colors','in-extract-website'):'')+
+      H.button('Preview','in-open-preview',{variant:'secondary'})+'</div></div></section></div>';
   }
   H.page(base+'/settings/identity',(_path,q)=>{
-    const back=q.get('setup')==='1'?H.link('Back to dashboard',base+'/dashboard',{variant:'ghost',icon:'arrow-left'}):'';
+    const back=q.get('setup')==='1'?H.link('Back to dashboard',base+'/dashboard',{variant:'ghost',iconOnly:true,icon:'arrow-left'}):'';
     const live=liveSettings();
     const save=live?'<span data-identity-save hidden></span>':identitySaveButton(true);
     const header=H.head({crumb:'Settings',title:'Brand identity',desc:'Set how your brand appears when a household taps a card.',back,actions:save});
     canSaveLiveIdentity=false;
     if(live)return header+'<div class="stack" data-live-identity><p role="status">Loading brand identity…</p></div>';
-    identityDraft=identity();
+    identityDraft=parkedIdentity || identity();
+    parkedIdentity=null;
     return header+identityAppearance(identityDraft,{saved:Boolean(H.get('identity',null)||H.get('setup-identity',false))});
   });
   H.afterRender(()=>{
@@ -1005,8 +1030,9 @@
       if(config.status==='rejected')throw config.reason;
       const {brand}=config.value;
       canSaveLiveIdentity=Boolean(brand);
-      identityDraft={name:brand?.brandName||account.customer.nickname||'',website:brand?.website||'',logo:brand?.brandLogo||'',
+      identityDraft=parkedIdentity || {name:brand?.brandName||account.customer.nickname||'',website:brand?.website||'',logo:brand?.brandLogo||'',
         primaryColor:savedColor(brand?.primaryColor,''),secondaryColor:savedColor(brand?.secondaryColor,''),mockFields:[]};
+      parkedIdentity=null;
       const unavailable=canSaveLiveIdentity?'':
         '<p class="muted" id="in-save-unavailable">This brand has no card that can receive these settings. Changes stay in this preview.</p>';
       target.innerHTML=unavailable+identityAppearance(identityDraft,{saved:Boolean(brand?.brandName),
@@ -1028,7 +1054,6 @@
       if(!d.logo)element('in-current-logo').textContent=wordmark(d.name);
     }
     if(input?.id==='in-site')userEdited('website');
-    H.updateConsumerFrame(d);
   }
   function changeLogo(logo) {
     identityDraft.logo=logo;
@@ -1045,6 +1070,15 @@
     updatePreview();
   };
   H.action('in-preview',updatePreview);
+  H.action('in-open-preview',()=>{
+    if(!identityDraft)return;
+    updatePreview();
+    const appearance={...identityDraft,primaryColor:H.colorValue('primary')||identityDraft.primaryColor,
+      secondaryColor:H.colorValue('secondary')||identityDraft.secondaryColor};
+    parkedIdentity=appearance;
+    const document=liveSettings()?undefined:'<h1>'+h(appearance.name||'Hommio')+'</h1>';
+    H.openExperiencePreview({mode:'identity',brand:appearance.name,appearance,document,label:'Brand appearance draft'});
+  });
   H.action('in-initials',()=>changeLogo(''));
   H.action('in-extract-website',async el=>{
     const input=element('in-site');

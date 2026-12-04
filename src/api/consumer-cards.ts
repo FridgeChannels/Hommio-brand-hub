@@ -15,6 +15,7 @@ import { claimCardCoupon } from "./card-coupon-claim.js";
 import { cardOutbound, cardMediaUrl, publicUrl } from "./card-outbound.js";
 import { recipeLibrary } from "../repositories/hommio-recipes.repo.js";
 import { serveRecipePreview } from "./recipe-preview.js";
+import { serveExperiencePreview } from "./experience-preview.js";
 import { cardSessionHash, currentTokiMember, sendTokiEarning, tokiCardAction, tokiWallet } from "./card-loyalty.js";
 import { cardRecords } from "../repositories/card-records.repo.js";
 
@@ -89,6 +90,7 @@ export async function handleConsumerCards(
     const sn = match![1]!.toUpperCase(),
       action = match![2] ?? "home";
     if (await serveRecipePreview(req, res, sn, action)) return true;
+    if (await serveExperiencePreview(req, res, sn, action)) return true;
     const method =
       match![3] || match![4] || action === "disconnect" || action === "events" || action === "recipe-read"
         ? "POST"

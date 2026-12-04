@@ -20,25 +20,46 @@ import {
 import { requestShopifyOfflineToken, saveShopifyOfflineToken } from "../shopify/admin-token.js";
 import { fetchShopInfo } from "../shopify/shop.api.js";
 import * as shopifyConfigRepo from "../repositories/customer-shopify-config.repo.js";
-import { getShopifyOAuthApp } from "../lib/shopify-oauth-app.js";
+import { canReadShopifyDiscounts, canReconnectShopifyCoupons, getShopifyOAuthApp, shopifyCouponImportPath } from "../lib/shopify-oauth-app.js";
 import { disconnectShopifyAuthorization } from "../services/brand-config.service.js";
 import { handleShopifyPublicLaunch } from "./shopify-public-install.js";
 
 const oauthTtl = 10 * 60 * 1000;
 const selectionCookie = "hommio_shopify_install";
+const couponRecoveryCookie = "hommio_shopify_coupon_recovery";
+const couponRecoveryTtl = 2 * 60 * 1000;
 const defaultScopes = ["write_discounts", "read_discounts", "read_orders", "read_customers"];
 type OAuthApp = NonNullable<ReturnType<typeof getShopifyOAuthApp>>;
-type OAuthState = { customerId: number; shop: string | null; createdAt: number; setup: boolean; checklist?: SetupReturnContext };
+type OAuthState = { customerId: number; shop: string | null; createdAt: number; setup: boolean; checklist?: SetupReturnContext; couponImport?: boolean };
 const oauthStates = new Map<string, OAuthState>();
+const couponRecoveries = new Map<string, { customerId: number; expiresAt: number }>();
 const completingBrands = new Set<number>();
 
-function issueState(customerId: number, shop: string | null, setup: boolean, checklist?: SetupReturnContext) {
+function issueShopifyCouponRecovery(customerId: number, secure: boolean) {
+  const now = Date.now();
+  for (const [token, recovery] of couponRecoveries) {
+    if (recovery.expiresAt <= now) couponRecoveries.delete(token);
+  }
+  const token = randomBytes(24).toString("hex");
+  couponRecoveries.set(token, { customerId, expiresAt: now + couponRecoveryTtl });
+  return serializeCookie(couponRecoveryCookie, token, {
+    path: "/api/admin/coupons/imports", sameSite: "lax", httpOnly: true, secure, maxAge: couponRecoveryTtl / 1000,
+  });
+}
+
+export function consumeShopifyCouponRecovery(req: IncomingMessage, customerId: number): boolean {
+  const token = readCookie(req, couponRecoveryCookie);
+  const recovery = token && couponRecoveries.get(token);
+  return Boolean(recovery && recovery.customerId === customerId && recovery.expiresAt > Date.now() && couponRecoveries.delete(token));
+}
+
+function issueState(customerId: number, shop: string | null, setup: boolean, options: Pick<OAuthState, "checklist" | "couponImport"> = {}) {
   const createdAt = Date.now();
   for (const [state, entry] of oauthStates) {
     if (createdAt - entry.createdAt > oauthTtl) oauthStates.delete(state);
   }
   const state = randomBytes(24).toString("hex");
-  oauthStates.set(state, { customerId, shop, createdAt, setup, checklist });
+  oauthStates.set(state, { customerId, shop, createdAt, setup, ...options });
   return state;
 }
 
@@ -123,6 +144,19 @@ export async function handleShopifyOAuthStart(req: IncomingMessage, res: ServerR
     await assertRequestCanWriteConfig(req, res);
     const customerId = await getRequestCustomerId(req, res);
     const app = getShopifyOAuthApp(customerId);
+    if (body.returnTo === shopifyCouponImportPath) {
+      const config = await shopifyConfigRepo.getShopifyConfigByCustomerId(customerId);
+      const shop = config?.status === "active" ? config.shop_domain : "";
+      if (!app || !canReconnectShopifyCoupons(app, req.headers.origin, shop)) {
+        errorJson(res, 409, "This workspace cannot renew Shopify discount authorization for the saved store.");
+        return;
+      }
+      const scopes = app.requestedScopes ?? config?.scopes ?? defaultScopes;
+      const discountScopes = canReadShopifyDiscounts(scopes) ? scopes : [...scopes, "read_discounts"];
+      const state = issueState(customerId, shop, false, { couponImport: true });
+      json(res, 200, { authorizeUrl: authorizationUrl(shop, app, discountScopes, state) });
+      return;
+    }
     if (!app) {
       errorJson(res, 400, "Shopify OAuth app is not configured for this brand.");
       return;
@@ -142,7 +176,7 @@ export async function handleShopifyOAuthStart(req: IncomingMessage, res: ServerR
     }
     const requestedShop = typeof body.shop === "string" ? normalizeShopDomain(body.shop) : "";
     if (!requestedShop && app.installUrl) {
-      const state = issueState(customerId, null, setup, checklist);
+      const state = issueState(customerId, null, setup, { checklist });
       appendSetCookies(res, [serializeCookie(selectionCookie, state, {
         path: "/api/shopify/oauth", sameSite: "lax", httpOnly: true,
         secure: app.redirectUri.startsWith("https:"), maxAge: oauthTtl / 1000,
@@ -220,6 +254,19 @@ export async function handleShopifyOAuthCallback(
   let setup = false;
   let checklist: SetupReturnContext | undefined;
   let completingBrand: number | undefined;
+  let couponImport = false;
+  function respond(status: string, redirectUri?: string) {
+    if (!couponImport) return redirectShopifyResult(res, setup, status, checklist);
+    const query = new URLSearchParams({ shopify_oauth: status });
+    const cookies = [brandChannelCookie("dtc")];
+    if (status === "success" && completingBrand !== undefined && redirectUri) {
+      cookies.push(issueShopifyCouponRecovery(completingBrand, redirectUri.startsWith("https:")));
+    }
+    res.writeHead(302, {
+      Location: shopifyCouponImportPath + "?" + query, "Set-Cookie": cookies, "Cache-Control": "private, no-store",
+    });
+    res.end();
+  }
   try {
     const shop = normalizeShopDomain(url.searchParams.get("shop") ?? "");
     const code = url.searchParams.get("code");
@@ -230,43 +277,45 @@ export async function handleShopifyOAuthCallback(
     const validState = savedState && Date.now() - savedState.createdAt <= oauthTtl;
     setup = Boolean(validState && savedState.setup);
     checklist = validState ? savedState.checklist : undefined;
+    couponImport = Boolean(validState && "couponImport" in savedState && savedState.couponImport);
     const failure = url.searchParams.get("error");
     if (failure) {
-      redirectShopifyResult(res, setup, failure === "access_denied" ? "denied" : "failed", checklist);
+      respond(failure === "access_denied" ? "denied" : "failed");
       return;
     }
     if (!isValidShopDomain(shop) || !code || !state) {
-      redirectShopifyResult(res, setup, "invalid_callback", checklist);
+      respond("invalid_callback");
       return;
     }
 
     if (!validState) {
-      redirectShopifyResult(res, setup, "invalid_state", checklist);
+      respond("invalid_state");
       return;
     }
 
     if (savedState.shop !== shop) {
-      redirectShopifyResult(res, setup, "invalid_shop", checklist);
+      respond("invalid_shop");
       return;
     }
 
     const customerId = savedState.customerId;
     const oauthConfig = getShopifyOAuthApp(customerId);
     if (!oauthConfig || !appAllowsShop(oauthConfig, shop) || !verifyShopifyOAuthHmac(url, oauthConfig.clientSecret)) {
-      redirectShopifyResult(res, setup, "invalid_hmac", checklist);
+      respond("invalid_hmac");
       return;
     }
 
     if (completingBrands.has(customerId)) {
-      redirectShopifyResult(res, setup, "in_progress", checklist);
+      respond("in_progress");
       return;
     }
     completingBrands.add(customerId);
     completingBrand = customerId;
 
     const existing = await shopifyConfigRepo.getShopifyConfigByCustomerId(customerId);
-    if (await conflictsWithActiveShop(existing, shop)) {
-      redirectShopifyResult(res, setup, "store_in_use", checklist);
+    if ((couponImport && (existing?.status !== "active" || existing.shop_domain !== shop)) ||
+        await conflictsWithActiveShop(existing, shop)) {
+      respond("store_in_use");
       return;
     }
     const sameShop = existing?.shop_domain === shop ? existing : null;
@@ -274,6 +323,10 @@ export async function handleShopifyOAuthCallback(
     const webhookSecretRef = shopifyWebhookSecretRef(customerId);
     const apiVersion = oauthConfig.apiVersion ?? existing?.api_version ?? env.shopifyApiVersion;
     const { bundle, scopes } = await requestShopifyOfflineToken(shop, oauthConfig, { code, expiring: "1" });
+    if (couponImport && !canReadShopifyDiscounts(scopes)) {
+      respond("missing_discount_scope");
+      return;
+    }
     const requestedScopes = oauthConfig.requestedScopes;
     if (requestedScopes && (requestedScopes.some(scope => !scopes.includes(scope)) ||
         scopes.some(scope => !requestedScopes.includes(scope)))) {
@@ -333,10 +386,10 @@ export async function handleShopifyOAuthCallback(
         console.error("Could not start the guided catalog sync", error);
       }
     }
-    redirectShopifyResult(res, setup, "success", checklist);
+    respond("success", oauthConfig.redirectUri);
   } catch (err) {
     console.error(err);
-    redirectShopifyResult(res, setup, "failed", checklist);
+    respond("failed");
   } finally {
     if (completingBrand !== undefined) completingBrands.delete(completingBrand);
   }

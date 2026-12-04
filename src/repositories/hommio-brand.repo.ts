@@ -27,6 +27,26 @@ export async function listCampaignProducts(customerId: number, channel: Channel,
   return data ?? [];
 }
 
+export async function listBannerProducts(customerId: number, channel: Channel) {
+  const db = getSupabase();
+  const pageSize = 1000;
+  const products = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await db.from("hommio_product").select("id,title,image_url,url")
+      .eq("customer_id", customerId)
+      .eq("channel", channel)
+      .or("status.is.null,status.not.in.(draft,archived)")
+      .order("title")
+      .order("id")
+      .range(offset, offset + pageSize - 1);
+    fail(error);
+    if (!data) break;
+    products.push(...data);
+    if (data.length < pageSize) break;
+  }
+  return products;
+}
+
 export async function saveCampaignRow(customerId: number, campaign: CampaignRecord): Promise<CampaignRecord> {
   const banner = campaign.blocks.find(block => block.block_type === "banner");
   const blocks = [...campaign.blocks];

@@ -54,8 +54,78 @@ it("reads saved campaigns on the shared schema before draft metadata has been in
 });
 
 const endpoint = "/api/admin/campaigns";
+
+it("rejects manually supplied card numbers in the Engagement preview", async () => {
+  mocks.identify.mockResolvedValue(824);
+  mocks.db.mockReturnValue({});
+  mocks.card.mockClear();
+  await expect(getLiveCampaigns(endpoint + "/experience-preview", "POST", { mode: "sn", sn: "PREVIEW-QA-CARD" }))
+    .resolves.toMatchObject({ status: 400 });
+  expect(mocks.card).not.toHaveBeenCalled();
+});
+
+it("opens a draft preview with a temporary read-only consumer card", async () => {
+  mocks.identify.mockResolvedValue(824);
+  mocks.db.mockReturnValue({});
+  const created = await getLiveCampaigns(endpoint + "/experience-preview", "POST", {
+    mode: "draft", brand: "Preview Brand", banner: { title: "Draft creative", imageUrl: "https://example.test/draft.webp" },
+  });
+  expect(created).toMatchObject({ status: 200, payload: { path: expect.stringMatching(/^\/p\/PREVIEW-HUB-/) } });
+  const path = (created.payload as { path: string }).path;
+  await expect(readConsumerPreview(path)).resolves.toMatchObject({ status: 200, payload: { brand: "Preview Brand", banners: [{ title: "Draft creative" }] } });
+  await expect(readConsumerPreview(path + "/shopping", "POST")).resolves.toMatchObject({ status: 403 });
+  await expect(readConsumerPreview(path + "/events", "POST")).resolves.toMatchObject({ status: 204 });
+  mocks.identify.mockResolvedValue(999);
+  await expect(readConsumerPreview(path)).resolves.toMatchObject({ status: 404 });
+});
+
+async function readConsumerPreview(path: string, method = "GET") {
+  let status = 0;
+  let payload: unknown;
+  const res = { setHeader: vi.fn(), writeHead(code: number) { status = code; }, end(data?: string) { if (data) payload = JSON.parse(data); } };
+  await handleConsumerCards({ method, headers: { "content-type": "application/json" } } as IncomingMessage,
+    res as unknown as ServerResponse, new URL("http://localhost" + path.replace("/p/", "/api/consumer/cards/")));
+  return { status, payload };
+}
+
+it("uses only an in-scope registered card assigned to the selected published group", async () => {
+  const campaignId = "8a000000-0000-4000-8000-000000000001";
+  const groupId = "8a000000-0000-4000-8000-000000000002";
+  const cutoff = new Date().toISOString();
+  const banners = Array.from({ length: 6 }, (_, index) => ({ title: `Assigned offer ${index + 1}`, url: "https://example.test/offer" }));
+  const database = createClient("https://testing.supabase.co", "test", { global: { fetch: async (input, init) => {
+    const url = new URL(String(input));
+    const table = url.pathname.split("/").pop();
+    const filter = url.searchParams;
+    if (table === "hommio_home") {
+      expect(JSON.parse(String(init?.body))).toEqual({ p_sn: "CARD-CORRECT" });
+      return Response.json({ brand: "Test Brand", channel: "dtc", banners, products: [] });
+    }
+    expect(filter.get("customer_id")).toBe("eq.824");
+    expect(filter.get("channel")).toBe("eq.dtc");
+    if (table === "hommio_campaign") {
+      expect(filter.get("id")).toBe("eq." + campaignId);
+      expect(filter.get("status")).toBe("eq.published");
+      return Response.json([{ audience_summary: { previewedAt: cutoff }, audience_groups: [{ id: groupId }],
+        starts_at: new Date(Date.now() - 60_000).toISOString(), ends_at: new Date(Date.now() + 60_000).toISOString() }]);
+    }
+    expect(table).toBe("hommio_audience_assignment");
+    expect(filter.get("group_id")).toBe("eq." + groupId);
+    expect(filter.get("household.revoked_at")).toBe("is.null");
+    expect(filter.get("household.eligible_since")).toBe("lte." + cutoff);
+    return Response.json([{ household: { sn: "CARD-WRONG-CHANNEL" } }, { household: { sn: "CARD-CORRECT" } }]);
+  } } });
+  mocks.identify.mockResolvedValue(824);
+  mocks.db.mockReturnValue(database);
+  mocks.card.mockImplementation(async sn => ({ sn, customer_id: 824, channel: sn === "CARD-CORRECT" ? "dtc" : "amazon" }));
+  const created = await getLiveCampaigns(endpoint + "/experience-preview", "POST", { mode: "audience", campaignId, groupId });
+  expect(created).toMatchObject({ status: 200, payload: { path: expect.stringMatching(/^\/p\/PREVIEW-HUB-/) } });
+  expect(JSON.stringify(created)).not.toContain("CARD-CORRECT");
+  const preview = await readConsumerPreview((created.payload as { path: string }).path);
+  expect(preview).toMatchObject({ status: 200, payload: { banners: banners.slice(0, 5).map(banner => ({ title: banner.title, url: null })) } });
+});
 async function getLiveCampaigns(path: string, method = "GET", body?: unknown, query = "") {
-  const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), { method });
+  const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), { method, headers: {} });
   let status = 0;
   let payload: unknown;
   const response = {
@@ -67,6 +137,25 @@ async function getLiveCampaigns(path: string, method = "GET", body?: unknown, qu
     new URL(`http://localhost${path}?view=live&channel=dtc&customer_id=999${query}`));
   return { status, payload };
 }
+
+it("validates the five Banner priorities before saving or publishing", async () => {
+  const rpc = vi.fn().mockResolvedValue({data:{id:"saved-campaign"},error:null});
+  mocks.identify.mockResolvedValue(824);
+  mocks.authorizeWrite.mockResolvedValue(undefined);
+  mocks.db.mockReturnValue({rpc});
+  for (const action of ["draft","publish"]) {
+    for (const priority of [undefined,-3,0,6,97,2.5,"3"]) {
+      await expect(getLiveCampaigns(endpoint,"POST",{action,data:{priority}})).resolves.toEqual({
+        status:400,payload:{error:"Choose a priority from 1 to 5."},
+      });
+    }
+  }
+  expect(rpc).not.toHaveBeenCalled();
+  await expect(getLiveCampaigns(endpoint,"POST",{action:"draft",data:{priority:1}})).resolves.toMatchObject({status:200});
+  await expect(getLiveCampaigns(endpoint,"POST",{action:"publish",data:{priority:5,audienceMode:"groups"}})).resolves.toMatchObject({status:200});
+  expect(rpc).toHaveBeenNthCalledWith(1,"hommio_change_campaign",expect.objectContaining({p_data:{priority:1}}));
+  expect(rpc).toHaveBeenNthCalledWith(2,"hommio_change_group_campaign",expect.objectContaining({p_data:{priority:5,audienceMode:"groups"}}));
+});
 
 it("uses the authenticated brand and selected channel for the list and atomic status changes", async () => {
   const id = "22345678-1234-4234-8234-123456789000";
@@ -93,6 +182,30 @@ it("does not read Campaigns before authenticating the session", async () => {
   const calls = mocks.db.mock.calls.length;
   await expect(getLiveCampaigns(endpoint)).resolves.toMatchObject({status:401});
   expect(mocks.db).toHaveBeenCalledTimes(calls);
+});
+
+it("lists imported Creative products even when their purchase URL is missing", async () => {
+  const ready = { id: "22345678-1234-4234-8234-123456789000", title: "Granola", image_url: null, url: "https://example.test/granola" };
+  const missing = { id: "22345678-1234-4234-8234-123456789001", title: "Oats", image_url: "https://example.test/oats.png", url: null };
+  const invalid = { id: "22345678-1234-4234-8234-123456789002", title: "Seeds", image_url: null, url: "http://example.test/seeds" };
+  const requests: URL[] = [];
+  mocks.identify.mockResolvedValue(824);
+  mocks.db.mockReturnValue(createClient("https://testing.supabase.co", "test", {
+    global: { fetch: async (input) => {
+      const url = new URL(String(input));
+      requests.push(url);
+      return Response.json(url.searchParams.has("url") ? [ready] : [ready, missing, invalid]);
+    } },
+  }));
+  await expect(getLiveCampaigns(endpoint + "/banner-products")).resolves.toEqual({ status: 200, payload: {
+    products: [ready, missing, invalid].map(({ url, ...product }) => ({ ...product, hasPurchaseUrl: url === ready.url })),
+  } });
+  expect(requests).toHaveLength(1);
+  expect(requests[0].pathname).toBe("/rest/v1/hommio_product");
+  expect(requests[0].searchParams.get("customer_id")).toBe("eq.824");
+  expect(requests[0].searchParams.get("channel")).toBe("eq.dtc");
+  expect(requests[0].searchParams.get("or")).toContain("status.not.in.(draft,archived)");
+  expect(requests[0].searchParams.has("url")).toBe(false);
 });
 
 it("reads a Banner product page only from the selected brand and channel", async () => {

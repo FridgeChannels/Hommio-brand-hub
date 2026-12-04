@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
 const { chromium } = require('playwright');
 const { revealAction } = require('./action-menu-test.cjs');
 
@@ -44,6 +46,9 @@ async function connected(page, provider) {
 }
 
 async function fixtures(page) {
+  const shell = readFileSync(join(__dirname, 'index.html'), 'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
+  await page.route(url => url.origin === origin && url.pathname.startsWith('/brand/'), route =>
+    route.request().resourceType() === 'document' ? route.fulfill({ contentType:'text/html', body:shell }) : route.continue());
   const providers = structuredClone(initial);
   const calls = [];
   const state = { canWrite:true, status:200, reject:false };
