@@ -462,6 +462,7 @@ type ListCodeDiscountNodesResponse = {
 export async function fetchAllShopifyCodeDiscountSnapshots(
   shopDomain: string,
   accessToken: string,
+  apiVersion?: string,
 ): Promise<{ snapshots: Map<string, ShopifyCampaignSnapshot>; skipped: number }> {
   const snapshots = new Map<string, ShopifyCampaignSnapshot>();
   let skipped = 0;
@@ -473,6 +474,7 @@ export async function fetchAllShopifyCodeDiscountSnapshots(
       accessToken,
       LIST_CODE_DISCOUNT_NODES,
       { first: LIST_PAGE_SIZE, after },
+      apiVersion,
     );
 
     const connection: ListCodeDiscountNodesResponse["codeDiscountNodes"] = data.codeDiscountNodes;
@@ -499,6 +501,7 @@ export async function fetchShopifyCodeDiscountSnapshotsByNodeIds(
   shopDomain: string,
   accessToken: string,
   nodeIds: string[],
+  apiVersion?: string,
 ): Promise<Map<string, ShopifyCampaignSnapshot>> {
   const snapshots = new Map<string, ShopifyCampaignSnapshot>();
   if (nodeIds.length === 0) return snapshots;
@@ -510,6 +513,7 @@ export async function fetchShopifyCodeDiscountSnapshotsByNodeIds(
       accessToken,
       FETCH_CODE_DISCOUNT_NODES,
       { ids: batch },
+      apiVersion,
     );
 
     for (const node of data.nodes) {

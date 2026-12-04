@@ -308,7 +308,7 @@
     state.edits.set(state.key,{filter:state.filter,...state.pages.at(-1),original:state.original,selected:state.selected});
   }
   function renderFormalCodes(){
-    const s=formalCode,{codes,pageInfo,distributionMode}=s.result, canWrite=formalCatalog.canWrite;
+    const s=formalCode,{codes,pageInfo,distributionMode,canGenerateShopifyCodes}=s.result, canWrite=formalCatalog.canWrite;
     const rows=codes.map(row=>{
       const editable=canWrite&&codeEditable(row);
       return '<label class="cp-code-row"><input type="checkbox" aria-label="'+h(row.code)+'" data-change="cp-formal-code" data-id="'+h(row.redeemCodeId)+'" '+
@@ -318,7 +318,7 @@
     const controls=(canWrite&&codes.some(codeEditable)?btn('Select editable codes on this page','cp-formal-code-all'):'')+btn('All codes','cp-formal-code-filter',{'data-filter':'all'})+btn('Not synced','cp-formal-code-filter',{'data-filter':'pending'})+
       (s.pages.length>1?btn('Previous codes','cp-formal-code-page',{'data-next':'no'}):'')+
       (pageInfo.hasNextPage?btn('Next codes','cp-formal-code-page',{'data-next':'yes'}):'');
-    const generate=canWrite&&distributionMode==='unique_pool'?'<details class="cp-generate"><summary>Generate unique codes</summary>'+
+    const generate=canWrite&&canGenerateShopifyCodes&&distributionMode==='unique_pool'?'<details class="cp-generate"><summary>Generate unique codes</summary>'+
       field('Quantity',input('cp-quantity',1,'number','min="1" max="500"'))+btn('Generate codes','cp-formal-code-generate')+'</details>':'';
     H.drawer('Sync codes · '+s.title,'<div class="res-form">'+controls+(rows||'<p>No Shopify codes on this page.</p>')+generate+
       (s.feedback?'<p role="status">'+h(s.feedback)+'</p>':'')+errors+'</div>',

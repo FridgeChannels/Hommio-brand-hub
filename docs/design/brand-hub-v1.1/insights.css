@@ -113,6 +113,13 @@
 
 /* Original Admin operations use the same panels and controls as the V1.1 reports. */
 .in-settings-detail p{margin:0}
+.in-toki-credentials{display:grid;gap:var(--space-3);max-inline-size:78ch}
+.in-toki-credentials :is(h3,ol,dl,dd){margin:0}
+.in-toki-credentials ol{padding-inline-start:var(--space-5)}
+.in-toki-credentials li+li{margin-block-start:var(--space-1)}
+.in-toki-credentials dl{display:grid;gap:var(--space-3);padding:var(--space-3);background:var(--surface-secondary);border-radius:var(--radius-sm)}
+.in-toki-credentials dt{font-weight:var(--weight-label);margin-block-end:var(--space-1)}
+.in-toki-credentials a{text-decoration:underline;text-underline-offset:.16em}
 :is([data-native-setting],[data-selling-account]) > .btn{align-self:flex-start;max-inline-size:100%}
 [data-selling-account]{min-inline-size:0}
 :is([data-setting-message],[data-setting-error],[data-setting-field-error]):empty{display:none}

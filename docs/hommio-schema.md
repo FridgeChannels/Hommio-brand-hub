@@ -951,6 +951,8 @@ Shopify 商家授权继续使用 `customer_shopify_config.access_token_ref` 指�
 
 Shopify 发起的公开安装仅在 Brand Hub 已登录运营确认店铺及工作区后写入 `customer_shopify_config`。读取当前 `customer` 的会话、权限与业务线，并按 `customer_shopify_config.customer_id` 和 `shop_domain` 查询归属。记下 `shopify_shop_id`、`shop_name`、`auth_type`、`shopify_app_client_id`、`access_token_ref`、`webhook_tenant_key`、实际 `scopes`、`api_version`、`status`、`installed_at` 和 `updated_at`。Vault 服务端先写一次性的新令牌引用，数据库现有品牌主键和店铺域名唯一约束拒绝竞争绑定。只有同品牌、同店、同应用的原连接可更新，并核对旧令牌引用和更新时间；保留原店顾客登录配置。
 
+显式开启 `SHOPIFY_PUBLIC_INSTALL_REVIEW_AUTH_ONLY` 时，未登记店铺经过 Shopify 签名、同一浏览器的状态和实际只读范围验证后，可到达待开通页面。未登记分支不读取 `customer`、`customer_shopify_config`、商品或券，也不写工作区或 Vault。临时 OAuth 状态只保存在内存，十分钟到期，使用过的回调不能重放。
+
 ### F09/F10 · Toki 商家兑换目录
 
 `hommio_toki_catalog` 以 `(customer_id, shop_domain)` 为主键，保存完整 `entries` 快照、`started_at`、`synced_at`、供应商确认的 `storefront_url` 和钱包设计发布标志 `wallet_published`。条目存规则 ID、名称、类型、积分价、分群、渠道、市场和起止时间。`hommio_refresh_toki_catalog` 核对 Toki 店铺 ID、有效 Shopify 授权和凭据验证时间，较早开始的同步无法覆盖较新的目录。所有读取和写入均由服务端角色完成。已发布的官方钱包随已匹配顾客会话提供入口。独立 Hommio 域名内的当期可兑换项、余额和券码由已匹配的 Wallet SDK 会话提供。只对 Toki 提供的动作标 `hommio_action_def.toki_only`。Hommio 本地动作库后续发布相同动作时清除此标记。

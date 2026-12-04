@@ -143,6 +143,7 @@ export async function syncCampaignsFromShopify(
   const { snapshots: shopifyByNodeId, skipped } = await fetchAllShopifyCodeDiscountSnapshots(
     config.shop_domain,
     accessToken,
+    config.api_version,
   );
 
   const localCampaigns = await campaignRepo.listCampaignsByCustomerId(customerId);
@@ -209,21 +210,21 @@ async function readAuthorizedStore(customerId: number) {
   const config = await getShopifyConfigByCustomerId(customerId);
   if (config?.status !== "active" || !config.access_token_ref) throw new Error("Connect the store before reading its discounts.");
   try {
-    return {domain:config.shop_domain, token:await resolveShopifyAdminToken(config)};
+    return {domain:config.shop_domain, token:await resolveShopifyAdminToken(config), apiVersion:config.api_version};
   } catch {
     throw new Error("Shopify authorization is incomplete. Reconnect the store to load discounts.");
   }
 }
 
 export async function previewShopifyCodeDiscounts(customerId: number) {
-  const {domain,token} = await readAuthorizedStore(customerId);
-  return (await fetchAllShopifyCodeDiscountSnapshots(domain,token)).snapshots;
+  const {domain,token,apiVersion} = await readAuthorizedStore(customerId);
+  return (await fetchAllShopifyCodeDiscountSnapshots(domain,token,apiVersion)).snapshots;
 }
 
 export async function importSelectedShopifyCodeDiscounts(customerId: number,nodeIds: string[]):
   Promise<{campaign:FcCouponCampaign; snapshot:ShopifyCampaignSnapshot}[]> {
-  const {domain,token} = await readAuthorizedStore(customerId);
-  const snapshots = await fetchShopifyCodeDiscountSnapshotsByNodeIds(domain,token,nodeIds);
+  const {domain,token,apiVersion} = await readAuthorizedStore(customerId);
+  const snapshots = await fetchShopifyCodeDiscountSnapshotsByNodeIds(domain,token,nodeIds,apiVersion);
   if (snapshots.size !== nodeIds.length) throw new Error("One or more discounts are unavailable in your connected store.");
   const imported: {campaign:FcCouponCampaign; snapshot:ShopifyCampaignSnapshot}[] = [];
   for (const [nodeId,snapshot] of snapshots) {

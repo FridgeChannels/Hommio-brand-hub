@@ -960,6 +960,16 @@ Hommio 自有 Shopify 应用先在本组织独立开发店完成 Connect、回�
 
 EC2 并行提供单一 QA 品牌和开发店的只读商品、优惠券验收。公开分发使用同一 Hommio 应用，补齐 Shopify 发起的安装、隐私通知、审核材料及真实验收环境。My Store 在过审后开展一次正式店验收。
 
+公开首版按具体 Shopify 授权范围展示 Coupons 生成券码入口，服务端拒绝以新应用只读令牌写入 Shopify 商品及折扣。本地目录、优惠券导入和已有品牌授权继续按既有功能验收。
+
+公开首版的 Shopify 商品和优惠券预览与导入使用同一个公开 Free 套餐。
+
+Shopify 送审使用新的 Hommio Review Demo 开发店和隔离 Brand Hub 账号。审核空间和既有 QA 各自固定店铺，两组配置独立保存，作为真实录屏和上架截图的数据来源。核实后发布只涵盖本次 Shopify 应用的隐私政策。
+
+Shopify 送审允许显式开启未登记店铺的签名安装认证。实际 OAuth 完成后显示 Brand Hub 的待开通页面。保留原两组测试工作区的绑定隔离。未登记店铺无业务数据查询、令牌存储或工作区绑定。
+
+用户单独使用新的 Hommio Merchant QA 账号和免费 Shopify 开发店测试一键授权。EC2 发布本机完整 Brand Hub 版本。原审核账号和开发店继续供 Shopify 审核使用。
+
 ### Points · 首开优先、月度累加（2026-12-04）
 
 取代原首开与日常开卡分别结算的约定。一次打开同时满足生效的 First NFC Tap 和 Open card 时，仅获得首开奖励。每月首次达到四次可独立奖励，仍计自然月。选择 Hommio Points 的 DTC 品牌可以发布和结算首次开卡、每月四次、点击购买按钮、完成菜谱阅读、绑定 Shopify 顾客账号五项动作，无需连接 Toki。由本地积分结算迁移开放，验收及共享库状态见开发清单。
@@ -1005,3 +1015,17 @@ F14 可开发。以四步向导取代 Step 04 Creative 规格中的独立 Destin
 - Campaign Review 集中只读展示 Basic Information、Audience、Creative 的已选信息和确认过的图片。
 
 - Campaign Review 页头并排展示 Save draft 与 Publish，沿用正式发布与浏览器预览的业务范围。
+
+### F13 · Toki 商家密钥绑定指引（2026-12-04）
+
+在 `/brand/settings/integrations/toki` 的密钥表单前按商家的实际 Toki 界面说明凭据。External API integrations 中的 Client ID、Client secret、Callback URL 和 Permissions 用于 OAuth。现有 Brand Hub 表单使用商家 API Key。仅有 OAuth 入口时引导找 Toki 确认可用凭据。文案覆盖同店 Shopify 授权、Key 使用范围及 Manage API 读取被拒绝时的处理。验收以品牌的 Connection 状态为首屏字段。详见开发清单 F13 同名补充。
+
+商家 API Key 公开复查。实店页面和官方建钥指南不一致，尚无公开实操报告或变更公告确认入口已迁移。最低套餐和 GraphQL 对该店商家 Key 的接受情况待确认。继续按商家 API Key 跟踪，不以 OAuth 入口推定商家 Key 停用。
+
+### F05 · 按品牌预览当前编辑与真实卡交付（2026-12-04，方案待确认）
+
+拟将正式 Brand identity 的 Live preview 和 Campaign 的预览接入消费者真实页面。Brand identity 使用当前登录品牌、所选渠道的内容和正在编辑的外观。Campaign 默认用当前草稿和所选受众组展示效果，零命中或尚未开始也可查看。指定实卡为可选核对入口，按正式规则展示多活动结果，并可对照同卡套用草稿后的效果。凭证、消费者数据及业务动作按登录品牌和渠道隔离。拟更新 D02／D21 中正式预览依赖本地演示地址的做法，保留 F05 的实卡排期核验目标。拟验收及开发状态以[开发清单同名条目](development-list.md)为准。
+
+### F05 更新 · Settings → Preview 画像模拟（2026-12-04，菜单已确认，交付方案待确认）
+
+在 Brand identity 下方增加同级 Preview，把内部预览移出 Brand identity。左栏使用 Campaign 与 Survey 的正式标签目录，为一个假设画像选择数据值。右栏使用真实消费者渲染，显示当前品牌、渠道、排期下的 For You 和活动命中、顺位及回退。拟先接已发布值及从 Brand identity／Banner区配置带入的单份编辑草稿，预览不要求存在同类 SN。实卡与模拟共用服务端规则和消费者组件，实卡证据与模拟输入各自鉴权。重叠活动、零实卡命中、两个品牌和渠道隔离、无业务副作用及一秒绘制按开发清单验收。此条取代此前将正式 Live preview 留在 Brand identity 页内的入口建议。

@@ -810,9 +810,35 @@
       case 'klaviyo':
         sections=section('Klaviyo OAuth','<p>Authorize the account for profile attributes, segments and audience events.</p>'+facts(statusFact('Authorization')+configFact('Account',yes?'Fieldwork Coffee':'—'),'Sample Klaviyo connection and account.')+editor('klaviyo'),'',providerAttrs);
         break;
-      case 'toki':
-        sections=section('Loyalty API key','<p>Verify the merchant key to use Toki balances and membership levels for signed-in customers.</p>'+facts(statusFact('Connection'),'Sample loyalty connection.')+editor('toki'),'',providerAttrs);
+      case 'toki': {
+        const shopifySettings=h(H.href(integrationSettingsPath('shopify',new URLSearchParams({channel:'dtc'}))));
+        const credentialsGuide=live?`<section class="in-toki-credentials" aria-label="Connect your Toki store">
+          <h3>Connect your Toki store</h3>
+          <ol>
+            <li>Connect the Shopify store where Toki is installed in <a href="${shopifySettings}">Shopify settings</a>.</li>
+            <li>In Shopify Admin, open <strong>Apps → Toki Loyalty → Integrations</strong>. Find the option shown for your store.</li>
+          </ol>
+          <dl>
+            <div>
+              <dt>Toki API Key</dt>
+              <dd>Copy the active merchant API key. If there is no key yet, click <strong>Generate</strong>.
+                This flow has no permissions to select. Paste the key below and select <strong>Activate Toki points</strong> or <strong>Update key</strong>.</dd>
+            </div>
+            <div>
+              <dt>External API integrations → Manage integrations</dt>
+              <dd><strong>Create integration</strong> issues a <strong>Client ID</strong> and <strong>Client secret</strong> for OAuth.
+                Brand Hub currently accepts only a merchant API key. Leave <strong>Callback URL</strong> and <strong>Permissions</strong> unchanged.
+                If this is your only option, use <strong>Chat with us</strong> on Toki’s Integrations page to ask whether a merchant API key is available for your store.</dd>
+            </div>
+          </dl>
+          <p class="muted">If the key check reports that Toki denied catalog access, ask Toki to confirm <strong>Manage API read access</strong> for your store.
+            <a href="https://www.buildwithtoki.com/docs/merchants/integrations/integrations-and-api-key#generate-and-copy-the-key" target="_blank" rel="noopener noreferrer">Toki’s merchant key guide</a></p>
+        </section>`:'';
+        sections=section('Loyalty API key',
+          '<p>Hommio uses the merchant key to look up signed-in customers’ tiers and balances, award eligible points, and sync redemption options and their points costs.</p>'+
+          facts(statusFact('Connection'),'Sample loyalty connection.')+credentialsGuide+editor('toki'),'',providerAttrs);
         break;
+      }
       case 'amazon':
         sections=section('Selling accounts and marketplaces','<p>Manage seller IDs, marketplace codes, storefronts and Amazon Attribution readiness for this channel.</p>'+facts(settingsFact('Channel','Amazon')+statusFact(live?'Authorization':'Connection')+(live?configFact('Selling account setup','—'):''),'Sample Amazon connection.')+editor('amazon'),'',providerAttrs)+trackingPanel()+(live?'':H.amazonCommunity?.settings()||'');
         break;

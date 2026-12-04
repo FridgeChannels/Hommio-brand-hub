@@ -1954,8 +1954,26 @@
 - 2026-12-04。Shopify 后台已激活 `hommio-brand-hub-ec2-pilot`，声明商品及优惠券只读权限。EC2 白名单开发先复现 7 项失败，再通过 35 项定向测试。追加红测复现回跳使用旧 API 版本以及对额外或缺失权限未及时拒绝，修正后试点固定走 2026-10，并在写连接前逐项检查返回的实际权限。
 - 2026-12-04。EC2 候选已加载限定配置，消费者首页仍返回 200。用已登录的 Tuft & Paw 实点，发现设置详情接口漏发 `shopifyStoreSelectionConfigured`，首次 Connect 依然为灰。用红测复现并补回该布尔值。另核对连接成功后保存本次应用 ID，供审核与隐私处理辨别来源。
 - 2026-12-04。线上 Tuft & Paw 实点 Connect，完成 Shopify 回跳，设置显示 `Connected` 和 `hommio-brand-hub-dev.myshopify.com`。Products 预览读到 `The Collection Snowboard: Liquid`，Coupons 实点刷新读到 `FREESHIPPING2026` 及两张暂停的 Shopify 券。预览后留给用户选择导入。公网 DNS 指向 EC2，源站 HTTP 返回 308，HTTPS 域名及证书链验证通过，TapNext 首页仍返回 200。Shopify 定向回归共 76 项通过，公开送审路径、隐私任务迁移与实测仍独立于该试点。
+- 2026-12-04。继续公开送审。复跑隐私与公开安装 20 项测试、隔离库测试和 Shopify CLI 配置校验。已在 EC2 实际连接的共享 Supabase 安装隐私收件队列，登记 `20261204045046`。该表为空，RLS 已启用，匿名不可读、登录角色不可写、仅服务角色可写。仓库迁移名与实际登记版本对齐。Shopify 保存未激活的送审预检版 `hommio-brand-hub-review-preflight`，等待正式 HTTPS 验证。
+- 2026-12-04。送审版已激活，公开安装暂限独立开发店及 Tuft & Paw 测试品牌。EC2 HTTPS 对未签名的隐私回调返回 401。三类签名测试均返回 200，同一擦除通知重发仍仅入一条记录。实点导入一件商品及一张测试券。Shopify 开发店的 Open app 已到达正确的店铺和品牌确认页，现有 `no-referrer` 导致 Chrome 同源表单的 Origin 为空，严格检查因此拒绝提交。修复保持同源校验，且外部链接不发送该页来源。
+- 2026-12-04。浏览器确认修复部署到 EC2，Shopify Admin → Open app → Connect to this workspace 当场回跳显示 `Connected`。刷新 Products 后仍读到 `The Collection Snowboard: Liquid`，Coupons 读回测试券 `FREESHIPPING2026`。20 项安装及隐私回归、类型检查、构建通过。Shopify 最近流量测试结果为 EC2 单 IP 白名单不会阻挡任一近期 Admin API 请求。保存白名单时触发 Shopify 账户持有人验证，启用结果待确认。另备好 1200 像素图标和待审批隐私文案。
+- 2026-12-04。Partner 页面显示注册完成，应用进入 App Store review，仍为 Draft。打开英文上架内容时 Shopify 触发真人验证。复核只读首版权限边界时发现 Coupons 生成按钮只核对 Brand Hub 操作者权限，旧商品 REST 写入也未核对新应用的实际授权。
+- 2026-12-04。先复现只读授权仍可进入旧写入调用，以及券预览未传连接的 API 版本。补上商品、券生成的权限分支和 `2026-10` 版本传递。83 项定向测试、类型检查、构建与差异检查通过。EC2 发布后以同一开发店读取 `FREESHIPPING2026`，返回可预览且无生成 Shopify 券码权限，TapNext 首页保持 HTTP 200。
 - 2026-12-04。公开应用的隐私回调红测先复现三种通知均返回 404。实现 `shopify-privacy.ts` 和服务端持久请求表，覆盖原文验签、应用隔离、只保存必要定位字段、等待持久化再回执。实际数据查找、交付和擦除由核实安装归属后的运营流程处理。
 - 2026-12-04。隐私接收的 7 项路由测试和类型检查通过。隔离 PostgreSQL 先复现未核实安装归属也能标记已处理，新增约束后验证角色权限、同应用同店重试、不同应用或店铺隔离和办结时清除定位字段均通过。共享库和 Shopify 真实投递留待发布验收。
+- 2026-12-04。用户完成 Shopify 真人验证，确认首版商品与券预览和导入免费。实际保存英文上架草稿、三个联系邮箱及公开 Free 套餐，页面回显两项功能说明。图标刷新后读取到 1200 × 1200 原始尺寸，Partner Dashboard 接受自动检查。更新待确认隐私政策，按实际只读权限及隐私通知处理区分数据用途。自动检查结果、无商业账号信息的媒体和专用审核登录仍待复验。
+- 2026-12-04。确认隐私政策主体 REDCASTLE GLOBAL PTE. LTD.。保存 Shopify 紧急联系人并刷新读回。Partner 回显应用无需读取受保护顾客数据。EC2 单地址通过近期流量测试后尝试启用白名单，Shopify 跳转至单独的账号验证。24 项安装、权限边界和隐私回调定向测试及类型检查通过，Shopify 自身的自动检查仍运行。
+- 2026-12-04。用户完成 Shopify 白名单账户验证。保存后 Dev Dashboard 回显 Enabled，仅允许 `18.235.247.207/32`。已在同一组织创建免费的 Hommio Review Demo 开发店，使用 Shopify 虚构种子数据。独立审核登录和两个测试品牌的绑定隔离按开发清单验收。
+- 2026-12-04。双品牌安装失败测试先复现第二家店返回 401。两个独立工作区各绑定指定域名后，两店交叉确认拒绝，第三家店拒绝，配置重复拒绝。39 项定向测试、类型检查和构建通过。EC2 候选服务健康检查通过，本机回路对两家签名测试店返回 302，未登记店返回 401。工作区 827 使用专用密码真实登录返回 200，当前未绑店。现有 QA 实点商品预览仍读到开发店数据。Shopify 组织的新店实读到 `The Collection Snowboard: Liquid` 和 `FREESHIPPING2026`。
+- 2026-12-04。候选端点验证审核账号在商品和券请求中带原 QA 品牌编号仍读回审核空目录，Shopify Connect 可用。上架草稿已保存独立店验收说明。隐私成稿已通过静态解析和无草稿标记检查。生产 Brand Hub 切换和隐私政策线路修改被自动审批拒绝，候选保留且线上路由未动。Supabase 备份设置因管理权限暂未核实。Partner 自动检查仍显示运行中。
+- 2026-12-04。用户明确批准生产切换和隐私政策发布。Caddy 的 Brand Hub 后端切到 18190，原 18189 容器健康且保留切换前 `Caddyfile.before-shopify-review-launch-20261204061106`。TapNext 路由逐字相同，公网返回 200。隐私原路径与 `/privacy` 返回同一已批准文件，Shopify 接受无 Shopify 字样的后者。
+- 2026-12-04。独立审核店真实浏览器确认 Brand Hub Connect 和 Shopify Admin Open app 两条回跳路径。只读范围写入工作区 827。商品 `The Collection Snowboard: Liquid` 与券 `FREESHIPPING2026`、视频用券 `CODE_DISCOUNT_BLACKFRIDAY` 确认导入并刷新读回。商品、券非空字段的刷新分别 2103、2227 毫秒，页内切换 810、57 毫秒。
+- 2026-12-04。实际上传并刷新读回一张主图和三张 1600×900 截图。用独立审核工作区的实操画面剪辑英文字幕视频，公开 HTTPS 视频能播放 208 秒，分段请求返回 206。Shopify 草稿已保存链接，材料页只剩审核账号凭据空缺。Partner 自动检查仍进行中，提交按钮禁用。
+- 2026-12-04。经用户明确授权，专用审核账号填写到 Shopify 非公开审核表单。刷新确认两个字段保存，上架草稿无字段错误。Partner 自动检查首项报告使用临时店铺的安装入口返回 HTTP 401。当前生产候选的未登记店铺签名安装也会返回 401；新增送审认证流程，保持独立工作区和业务数据边界。
+- 2026-12-04。新增失败测试先复现未登记店铺在合法签名时仍返回 401。开启送审认证后，验证新店的 OAuth 回调、签名、同浏览器状态、只读范围和拒绝重放。待开通页面不读写品牌库表、商品、券或 Vault。40 项定向测试、类型校验与生产构建通过。EC2 候选端口验证两间登记店和合成未登记店均跳 Shopify 授权页，未签名请求仍返回 401。
+- 2026-12-04。Caddy 发布三条公开安装与回调路径，保留原 Brand Hub 服务、旧会话路径和 TapNext 配置。生产实测合成未登记签名请求返回 302，未签名仍返回 401。真实审核店从 Shopify Admin 重走 Open app 和工作区确认，读回同店 Connected。Shopify 配置校验通过。Partner 已再次启动自动检查，等待结果。
+- 2026-12-04。Shopify 上架资料和自动检查回显通过。完成官方要求复核并点击 Submit for review，刷新显示 Submitted，Shopify 正在指派审核员。审核结论及商店正式上架待 Shopify 处理。
+- 2026-12-04。用户要求 EC2 发布本机完整版本并开通自己的独立商家测试账号。只读核对生产普通绑定和公开安装入口均使用审核中的同一应用，提交仍为 Submitted。新建 Hommio Merchant QA 免费开发店，保留原测试和审核店的归属。
 
 ## 2026-12-04 · Points 开放新增动作及首开优先
 
@@ -2078,3 +2096,37 @@
 - 红测。Review 页头只有 Save draft，浏览器断言按预期失败。
 - 实现与验收。可编辑 Review 页头显示次按钮 Save draft 和主按钮 Publish，页尾 Previous 左置。浏览器样例可保存草稿且禁用正式发布。正式发布保留确认、错误重试及 Setup 回跳，沿用未改动的服务端草稿，包括历史活动页目标。4180 受控商品直达／切换 230／33 ms；草稿与正式浏览器 2 项、Setup 2 项、原型 4 项及 Vitest 10 项通过。
 - 推送前复验。合入远端正式登记卡受众后，确认商品应用到各受众组，Review 继续显示确认图。窄窗口回归先捕获图片溢出，复用共享圆角并约束图片宽度后通过。4180 Chromium 的返回图标、Creative、Review 与受众共 6 项通过。受控已保存商品直达／步骤切换为 48–124／31–43 ms，受控 Review 直达为 45–49 ms、切换为 36–43 ms。Vitest 的 Banner、受众与列表读取共 14 项通过。发布已通过受控浏览器请求验证，真实消费者发布待验。
+
+## 2026-12-04 · EC2 完整发布与商家独立 Shopify 测试
+
+- 第三个工作区的 Shopify 签名启动红测先复现 HTTP 401。`src/lib/shopify-oauth-app.ts` 和 `src/api/shopify-public-install.ts` 支持品牌 828 和 `hommio-merchant-qa.myshopify.com` 的独立配对，复用送审应用的商品和优惠券只读权限。签名入口覆盖未知店、跨店和重复配置。未增加或调整业务库表。
+- `npm test -- tests/shopify` 涉及的 8 个测试文件 71 项通过；`npm run typecheck`、`git diff --check`、临时目录 TypeScript 和 Dashboard 完整构建通过。全量 `npm test` 为 831 项通过、5 项失败。失败为开发 API key、旧 Campaign 保存函数名断言，以及三项 Reorder Survey 超时。Brand Hub 当前 Products、Coupons、Campaigns 和 Survey 的实际读取接口在新 QA 工作区均返回 200。
+- EC2 使用镜像 `hommio-brand-hub:local-ed5335d-merchant-qa-20261204`。包含当时本机完整前后端及未提交运行改动，依赖锁与复用镜像一致。Brand Hub 普通及 Shopify 入口统一切至 18192，保留原服务和 `/etc/caddy/Caddyfile.hommio-merchant-qa-20261204T074716Z` 供回滚。隐私页、审核视频及 TapNext 可达，TapNext 路由未变。审核状态仍为 Submitted。
+- 线上浏览器使用独立账号登录，点击 Connect Shopify，实际进入 Hommio Merchant QA 的 Install app 页面，显示 Hommio Brand Hub 和 Products, discounts。用该账号指定审核店被拒绝。新店保留未安装，待用户完成安装、回跳和读回。未连接状态直达与页内进入约 3036／1488 ms，均高于 1 秒。真实已连接显示待其安装后验收。
+
+## 2026-12-04 · F13 Toki 商家密钥绑定指引
+
+- 用户已安装 Toki，希望在品牌后台填写密钥前能知道在哪拿密钥、是否需要选权限、授权后 Hommio 用来做什么。已将页面范围和验收步骤写入 `development-list.md` 与 `this-version.md`。
+- 核对 Toki 官方商家文档及 `src/api/admin-connections.ts`。商家密钥由 Toki Integrations 生成或复制，无逐项授权步骤；现有服务核验 REST、同店身份和含价兑换目录，Manage API 读取被拒绝时由 Toki 确认店铺访问。保留 12 月 3 日确定的激活和换钥边界。[Toki 官方建钥说明](https://www.buildwithtoki.com/docs/merchants/integrations/integrations-and-api-key#generate-and-copy-the-key)
+- 用户提供 Chrome 实店。实际路径为 Shopify Admin → Apps → Toki Loyalty → Integrations → External API integrations → Manage integrations；该店 Integrations 底部无 Toki API Key 卡片。已核实页面字段为 Client ID、Client secret、Callback URL 和 Permissions。此事实更新上一条按官方文档推定所有商家可见 Key 卡片的结论。开发清单和本版范围已修订。现有后端无 Toki OAuth 回调和令牌刷新，实店权限不能按复选框名称推断。
+- Chrome 红测 `node --test docs/design/brand-hub-v1.1/toki-credentials.check.cjs` 在 4180 正确绘制当前状态后，因页面缺少 `Connect your Toki store` 指引失败。测试也覆盖权限被拒、同店接受及更换密钥。
+- 实现。`insights.js` 在现有 Connection 状态与密钥输入之间展示两种 Toki 入口、同店 Shopify 链接及权限处理。`insights.css` 沿用设置页间距、表面和强调样式。真实 Chrome 检查页面布局后补足链接下划线。激活接口和表结构无改动。
+- 验证。4180 的 `toki-credentials.check.cjs` 和现有 `settings-native.check.cjs` 通过。三份相关 Vitest 文件 6 项通过，`npm run typecheck` 与 `git diff --check` 通过。Hommio Merchant QA 实际直达并从 Integrations 返回详情，四种桌面布局真实 `Not connected` 绘制为 437–726／335–863 毫秒，无横向溢出。真实商家 OAuth、已连接数据与生产发布仍待验。
+
+## 2026-12-04 · F05 · 按品牌预览当前编辑与真实卡交付
+
+- 需求。品牌运营希望配置后直接看到本品牌消费者效果，并能核对多个 Campaign 对各自受众的实际交付。登记于开发清单及本版范围，方案待确认。
+- 可执行性。核对 D02、D21、D22、Campaign Review 和 Recipes 的已有决定。Brand identity 手机框默认加载开发演示，颜色消息未带品牌数据。当前按 SN 预览校验品牌和渠道，读取正式结果及匹配，但草稿展示仍受 SN 事实和当前时间限制。食谱已具备临时只读预览的品牌访问校验。
+- 方案。正式预览复用消费者渲染，默认从当前编辑对象即时看效果。Campaign 可换受众组查看其草稿，并通过可选 SN 核对发布态、草稿叠加和正式顺位。建议替换 D02／D21 的固定开发地址依赖，沿用 D22 和 F05。当前仅记录规格和来源，正式渲染、生产会话、真实浏览器及一秒指标待验。
+
+## 2026-12-04 · F13 Toki API Key 入口公开复查
+
+- 查阅 Shopify App Store 商家评论、Shopify Community、Reddit、供应商集成教程及 Toki 更新日志。未找到其他商家的同类可核实报告或入口移除公告。Omnisend、Greenspark 的教程使用各自生成的密钥，不构成 Toki 商家 Key 的开通证据。
+- 复核 Toki 商家指南、Manage API 与 `/public/schema`。当天规范返回 HTTP 200，活动读取列 Key 或 OAuth，GraphQL 仅列 OAuth，而 Manage API 指南仍示范商家 Key。公开定价将 Custom integrations 列于 Power，未写商家 Key 的最低套餐。结论补入开发清单和本版范围，实店入口可见条件和实际 GraphQL 权限待确认。[商家指南](https://www.buildwithtoki.com/docs/merchants/integrations/integrations-and-api-key) · [开发者指南](https://www.buildwithtoki.com/docs/manage-api) · [OpenAPI](https://api.buildwithtoki.com/public/schema) · [定价](https://www.buildwithtoki.com/pricing)
+
+## 2026-12-04 · F05 · Preview 独立菜单与画像模拟
+
+- 需求。用户在更新代码后确认将内部预览从 Brand identity 移到其下方同级菜单。左选通用画像标签，右看该画像的消费者体验。取代同日 F05 上条将 Live preview 留在 Brand identity 的入口建议。已把产品决定和拟商用步骤写入开发清单及本版范围。
+- 可执行性。核对 Brand Hub `9316762` 的现行 Settings、固定演示地址、登记卡首页及共用 13 项标签目录。消费者主项目的正式路由已带业务事件，预览须复用展示组件并隔离读写入口。正式目录现有查询附带全卡统计，预览首屏建议独立取轻量目录。当前实现按 SN 和真实证据匹配，模拟事实将作为共用规则的第二种输入。
+- 方案与证据。发布态作为默认基线，允许 Brand identity 或 Banner区配置带入单份当前草稿。显示多个命中活动的生产顺位及未展示原因。真实覆盖人数、外部证据和个人核验独立区分。先交 For You 商用闭环，其他消费者页面逐项接入。交付方案待确认，未修改运行代码，生产消费者渲染、真实实卡对照及一秒耗时待验。
+- 交互示意。使用虚构品牌与活动，在 `docs/design/brand-audience-preview-mockup.html` 展示独立菜单、左侧画像标签和消费者画面。用 Playwright 启动 Chrome 验证多活动叠加、Banner 切换、换标签、切渠道、清空回退，以及 320／736／1024 px 宽度无横向溢出。此验证只覆盖示意，正式功能仍待开发。
