@@ -78,6 +78,13 @@ export async function handleConsumerCampaigns(req: IncomingMessage, res: ServerR
       const reward = campaignSurveyReward(campaign);
       return reward ? [{ ...reward, campaignId: campaign.id }] : [];
     });
+    if (matches.length && surveysRoute) {
+      const {data,error}=await getSupabase().rpc("hommio_sn_reward_surveys",{
+        p_customer:customerId,p_channel:channel,p_sn:sn,p_ids:matches.map(row=>row.surveyId),
+      });
+      if (error) throw error;
+      workspace.surveyEligibility={sn,ids:new Set<string>(data ?? [])};
+    }
     if (req.method === "GET" && surveysRoute && !surveyId) {
       await loadSurveys(workspace, customerId, { ids: matches.map(row => row.surveyId), sn });
       const surveys = surveyAdminView(workspace, channel).surveys;

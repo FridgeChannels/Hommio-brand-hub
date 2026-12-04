@@ -75,6 +75,7 @@ export interface Workspace {
   orders: OrderRecord[];
   cards: { sn: string; boxId: string }[];
   facts: Record<string, Record<string, string>>;
+  surveyEligibility?: {sn: string; ids: Set<string>};
   recipes: { id: string; owner: "hommio" | "brand"; title: string }[];
   pairings: { id: string; owner: "hommio" | "brand"; ingredient: string; recipeId: string }[];
   lists: Record<string, string[]>;

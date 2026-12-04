@@ -21,11 +21,24 @@
   if (path === '/brand/resources/community/analytics' ||
       (path === '/brand/resources/membership' && query.get('mode') === 'test' &&
         ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname))) return;
-  if (path === '/brand/magnets/campaigns/new' || (page === '/brand/magnets/campaigns' && query.get('preview') === 'local')) return;
+  if (page === '/brand/magnets/campaigns' && query.get('preview') === 'local') return;
   if (path === '/brand/setup-status' && query.has('setup_context')) return;
   const channel = window.brandChannel.read();
   if (channel === 'amazon' && ['/brand/resources/membership','/brand/resources/points','/brand/resources/segments'].includes(page)) return;
   if (history.state?.hubChannel && history.state.hubChannel !== channel) return;
+  const audienceUrl=page==='/brand/magnets/campaigns' && path!==page && query.get('step')==='audience'
+    ? '/api/admin/campaigns/audience?view=live&channel='+channel+'&source=sn'
+    : page==='/brand/resources/surveys' && path!==page && !path.endsWith('/results')
+      ? '/api/admin/surveys?view=options&channel='+channel : null;
+  if(audienceUrl){
+    const pending=fetch(audienceUrl,{credentials:'same-origin',cache:'no-store'}).catch(()=>null);
+    window.takeInitialAudienceRead=url=>{
+      if(url!==audienceUrl)return null;
+      delete window.takeInitialAudienceRead;
+      return pending;
+    };
+  }
+  if (path === '/brand/magnets/campaigns/new') return;
   const provider = /^\/brand\/settings\/integrations\/(shopify|klaviyo|toki|amazon)$/.exec(path)?.[1] ||
     (path === '/brand/settings/tracking' ? (channel === 'amazon' ? 'amazon' : 'shopify') : '');
   if (provider && (provider === 'amazon') !== (channel === 'amazon')) return;

@@ -981,3 +981,15 @@ Excel 券复用 `fc_coupon_campaign`、`fc_coupon_code` 和 `hommio_coupon`。�
 2. 用应用 ID、签名正文店铺 ID 和已核实的安装记录确认归属。历史绑定、单一域名匹配及在通知送达前重装的情形，先核对安装记录和数据来源。确认同店同应用及对应安装前，不运行删除。引用中不要记录个人数据。
 3. 顾客数据请求通过已核验的店主渠道送达，不在回调响应中提供数据。删除或导出前核对本次安装涉及的产品 `hommio_product`、券 `hommio_coupon` 与 `fc_coupon_campaign`、券码 `fc_coupon_code`、商户配置和 Vault 凭据。启用了额外顾客或订单权限时，另核对 `fc_coupon_redemption.raw_order`、`fc_coupon_assignment`、`fc_user_identity`、`hommio_device_session`、日志和供应商中的数据。保留与此应用无关的品牌记录。
 4. 核对实际交付或删除结果后再处置请求。受限工单只留必要的审计依据。共享库迁移、负责人、真实回调及分店清除都需在送审前验证。
+
+### 登记卡的 13 项受众维度（2026-12-04）
+
+迁移 [20261204063654_hommio_sn_audience.sql](../supabase/migrations/20261204063654_hommio_sn_audience.sql) 定义共用键、单值／多值、固定选项和来源。服务端通过 `hommio_sn_registered` 按品牌、订单渠道、箱号核对已绑定磁贴且列入该箱导入清单的 SN。`hommio_sn_facts` 从当前清单、渠道商品、领券／商品交互／开卡事件、收藏、菜谱完成阅读和明示问卷答案按需计算。不会向品牌的选值接口列出家庭清单中任意输入的文本；提供品牌菜谱的标准食材与商品目录。商品按同渠道唯一标准化标题关联，重名保留食材文本，不推断 SKU。
+
+`hommio_sn_dimension` 对应 `hommio_dimension_def.key`。`hommio_survey_question.audience_key` 标明题目映射的维度；只有该题选项中有效的标准答案才能作为证据。同一卡同一自报维度取最后一个有效答案。`hommio_recipe_channel.audience_meals` 维护渠道菜谱餐别，默认空。`hommio_audience_rule.sn_filter` 保存问卷运算符和选值，兼容原先的批次、单值和会员资格。证据缺失时正向及否定判断均不匹配。订单和订阅状态值在目录中可见，当前没有输入已核验个人商家事实的适配器。
+
+`hommio_campaign.sn_groups` 保存发布条件与各组体验，`sn_publish_summary` 保存发布时的覆盖数。消费者主页、组券和管理端实时预览按当前证据匹配。有多个命中组时按组顺序返回体验；覆盖卡数及活动 ID 去重。上架时沿用原有素材、资源和渠道检查。旧读取路径使用 `sn_group_gate` 限制访问。已发布问卷在列表和提交时统一走 `hommio_sn_survey_rules`，还要通过对应的排期、重复作答、登录与奖励资格检查。当前通用 Earn 入口属于 DTC 渠道。
+
+直接运行 [sn-audience.sql](../tests/hommio/sn-audience.sql) 会在事务内测试登记的 824 QA 卡并回滚，包括家庭人数自报、资格撤回、重复提交和交叉归属。
+
+[20261204064902_hommio_sn_banner_owners.sql](../supabase/migrations/20261204064902_hommio_sn_banner_owners.sql) 在有分组活动的首页结果中为每个 Banner 返回对应活动 ID，保留去重的活动列表。显式用全卡或批次重新发布后清除旧分组，编辑草稿时仍沿用已发布的条件。

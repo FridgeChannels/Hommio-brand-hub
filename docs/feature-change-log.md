@@ -1987,3 +1987,20 @@
 - 按用户确认提交本机工作区改动，合入远端积分提交 `2ea595e`。变更记录同时保留积分验证与本地 Setup Checklist、集成页面的进度。
 - 推送前浏览器回归复现 Checklist 的旧用例未提供页面会话，因会话门槛重定向登录。定向更新 `setup-checklist.check.cjs`，让用例使用同一受控页面与账号响应，正式鉴权继续由现有入口验证。
 - 121 项定向 Vitest、类型检查、4180 Settings 原生浏览器流程和 9 项 Checklist 浏览器用例通过。受控 Shopify Connected 在 809／1440／1920 px 与 1150 px／150% 缩放下直达 95–112 ms，侧栏进入 115–132 ms。合并后的差异格式检查通过。
+## 2026-12-04 · F14 / Survey 共用圈选维度核对
+
+- 需求。按 Notion《数据标签维度v1.0》的删除线核对 Campaign、Survey 及其他圈选入口，逐项追踪消费者行为能否落到正确 SN 和正式可见性。整组 Product Preferences 与 Purchase Channel 不计入范围。本轮核对规则与证据，生产接入状态另行标明。
+- 规格核对。Notion 原文在 Shopping Behavior、Price & Promotion、Household Profile、Content Interests 共保留 5＋3＋3＋2 项。更新开发清单与本版范围，替代 F14 旧 20 项新建条件口径，保留渠道隔离与既有箱子规则。
+- 数据与入口。沿两个仓库查登记卡清单、开卡与商品埋点、券、社区收藏、菜谱阅读、问卷答案和 Shopify 账号归属。Campaign 新组在浏览器保存；Survey 读正式维度选项。逐项记录已有字段、候选推导及缺口，同时记录发布快照单组分配与已确认多组全匹配的差异。
+- 只读实核。fridgechannel 无 F14 卡资格／证据／目录／分配表和画像函数。QA 824 的 DTC 与 Amazon 各一张登记卡，同一已观测食材以正式 Campaign 函数返回 1 / 0，缺失食材返回 0 / 0。Survey 选项 DTC 为箱和食材，Amazon 仅箱。未发布新内容或变更共享库数据，实际商用覆盖和两端共用 13 项仍待验。
+- 验证。主仓库执行 `npm test -- tests/dashboard/audience-builder.test.ts tests/dashboard/live-survey.test.ts tests/consumer/card-shopping.test.ts tests/consumer/card-open.test.ts tests/consumer/card-earn-read.test.ts`，5 个文件、14 项通过。本次交付为规格与数据核对。
+
+## 2026-12-04 · 正式 SN 受众与消费者可见性
+
+- 用户确认实施。开发清单与本版范围将单纯调研推进为可开发。Campaign、Survey 与共用受众的消费者功能须由服务端判断；沿用历史活动与个人身份边界。
+- 红测。新增 tests/hommio/sn-audience.sql。共享库在回滚事务内按预期报 42883，缺少统一目录函数 hommio_sn_catalog。覆盖真实登记卡、跨渠道、空证据否定条件、分组重叠和去重。
+- 2026-12-04。登记 SN 统一受众。共享库在回滚事务内验证既有 DTC／Amazon 首页、普通与 Toki 问卷返回不变。新活动与问卷共用待购食材，实卡 A 命中，已购后退出，实时覆盖数由 1 变 0；旧规则继续生效。迁移已应用，版本 20261204063654。独立事务验证本卡正式问卷提交家庭人数 3–4 后能匹配，另一卡不继承，重复提交不增加记录。
+- 2026-12-04。同卡同时命中两组的归属断言先失败，原因是管理端按去重后的活动序号推断 Banner 所属。修正后每个 Banner 带独立的活动归属，去重活动数保留；显式重新发布全卡条件时清除旧分组。迁移 20261204064902 已应用，通过完整回滚断言。正式 Survey 的自定义维度与批次、已保存旧条件在编辑器分开显示。
+- 2026-12-04。QA Chrome 实操 `node tests/dashboard/sn-audience-live.check.cjs`（从本机 QA 登录文件读取凭据）。品牌选择香蕉，预览 0 → 1，指定 SN 命中，界面发布 Campaign；Survey 界面保存同一清单条件及家庭人数映射，回读后激活。消费者打开 DTC 首页和 Earn 均看到测试项，Amazon 首页没有该 Campaign，其 Earn 接口为 404。DTC 将香蕉标已购后两项都退出。复验结束并暂停 QA 投放、移除临时清单项。SQL 另验无证据的反向筛选、重填幂等与活动从分组改发全卡。
+- 2026-12-04。QA Chrome `sn-audience-paint.check.cjs` 测有值的已保存条件，从无预存业务结果的直接导航及页内点击到真实字段绘制（毫秒，直达／切换）。1024×768：Campaign 841／53，Survey 452／359。1440×900：682／48，868／372。1920×1080：752／51，367／363。1050×900、页面缩放 125%：734／52，429／725。全页未出现横向溢出。
+- 2026-12-04。受众、现网 Campaign／Survey、消费者与设置引导的定向 Vitest 20 个文件 97 项通过；`npm run typecheck` 与 `git diff --check` 通过。全量 `npm test -- --reporter=dot` 在允许本机回环网络下 833 项通过、3 项失败：开发环境 API key、旧 Campaign 保存函数名断言、Reorder 旧版答卷完成态。这三个失败所指实现及测试均未在本轮修改。

@@ -68,7 +68,7 @@ export async function handleAdminSurveysApi(
           errorJson(res, 400, "Invalid survey or revision.");
           return true;
         }
-        const operation = await getSupabase().rpc("hommio_change_survey", {
+        const operation = await getSupabase().rpc(body.action === "copy" ? "hommio_sn_edit_survey" : "hommio_change_survey", {
           p_customer: customerId, p_channel: channel, p_action: body.action, p_id: id,
           p_revision: id ? body.revision : null, p_data: body.data ?? {},
         });

@@ -503,9 +503,10 @@
   }
   H.surveyIsActive = row => surveyPhase(surveyRecord(row)) === 'Active';
   function audienceText(row) {
+    const describe=value=>typeof value==='object'?value.operator.replaceAll('_',' ')+' '+value.values.join(', '):value;
     if(row.audience)return row.audience.map(rule=>rule.kind==='batch'?'Batch '+rule.boxId:
-      rule.dimensionKey.replaceAll('_',' ')+' = '+rule.value).join(' · ') || 'Audience not set';
-    return Object.values(row.dimensions).filter(Boolean).join(' · ') || 'Audience not set';
+      rule.dimensionKey.replaceAll('_',' ')+' '+describe(rule.snFilter||rule.value)).join(' · ') || 'Audience not set';
+    return Object.values(row.dimensions).filter(Boolean).map(describe).join(' · ') || 'Audience not set';
   }
   const surveyDate=(row,value,separator)=>value?(row.liveSummary?value.slice(0,16).replace('T',separator)+' UTC':value.replace('T',separator)):'—';
   function surveySchedule(row) {
@@ -660,7 +661,7 @@
       + '<button type="button" class="survey-question-summary" data-do="survey-edit-question" aria-label="Edit question"' + (i === 0 ? ' hidden' : '') + '>'
       + '<span class="res-chip">Single choice</span><strong>' + h(q.prompt || 'Question title') + '</strong><span data-summary-options>' + q.options.map(h).join(' · ') + '</span></button>'
       + '<div data-question-fields' + (i === 0 ? '' : ' hidden') + '><div class="survey-question-top">' + field('Question text','<input data-prompt placeholder="Question title" value="' + h(q.prompt) + '">')
-      + '<span class="res-chip">Single choice</span></div><div><span class="survey-option-label">Answer options</span><div data-option-list>'
+      + '<span class="res-chip">Single choice</span></div>'+(hostedBrandHub?'<div data-answer-map-wrap>'+H.resourceOps.answerMapping(q.audienceKey)+'</div>':'')+'<div><span class="survey-option-label">Answer options</span><div data-option-list>'
       + q.options.map(optionRow).join('') + '</div>' + button('Add option','survey-add-option',{variant:'ghost',icon:'plus'}) + '</div>'
       + '<div class="survey-card-actions">' + H.actionMenu('Question '+(i+1),button('Move up','survey-move-up'),
         button('Move down','survey-move-down'),button('Duplicate question','survey-copy-question'),
@@ -713,7 +714,8 @@
       ? H.actionMenu('new survey',preview,button('Discard draft','survey-discard',{variant:'danger'}))
       : H.actionMenu(row.name,save,preview,button('View results','survey-results',{attrs:{'data-id':row.id}}));
     const steps = (n) => ' data-section="' + n + '"' + (fresh && n !== step ? ' hidden' : '');
-    return H.head({title:fresh?'New survey':row.name,back:surveyListLink(),actions:quickActions})
+    return H.head({title:fresh?'New survey':row.name,back:surveyListLink(),actions:quickActions,
+      desc:row.liveSummary&&row.audience?.length?'Saved audience · '+audienceText(row):''})
       + '<div class="res-form survey-editor" id="res-survey" data-id="' + h(row.id) + '" data-step="' + step + '">' + (fresh ? stepbar : '')
       + '<section class="res-form"' + steps(1) + '>' + panel('Question builder','<div id="res-questions" class="res-form">'
         + row.questions.map((q,i)=>questionHtml(q,i,surveyQuestionTag(row.id,q))).join('') + '</div>', button('Add question','res-add-question',{icon:'plus'}))
@@ -775,7 +777,7 @@
   const editor = () => document.getElementById('res-survey');
   const questionList = () => document.getElementById('res-questions');
   function readQuestion(card) {
-    return { id:card.dataset.questionId, ...(hostedBrandHub&&{required:card.dataset.required==='true'}), prompt:card.querySelector('[data-prompt]').value.trim(), options:[...card.querySelectorAll('[data-option]')].map(el=>el.value.trim()) };
+    return { id:card.dataset.questionId, ...(hostedBrandHub&&{required:card.dataset.required==='true',audienceKey:card.querySelector('[data-answer-map]')?.value||undefined}), prompt:card.querySelector('[data-prompt]').value.trim(), options:[...card.querySelectorAll('[data-option]')].map(el=>el.value.trim()) };
   }
   function surveyDraft() {
     const id = editor().dataset.id;
@@ -850,7 +852,7 @@
       storedSurveys=body.surveys.map(({title,startsAt,endsAt,summary,...survey})=>{
         const required=survey.questions.filter(question=>question.required).length;
         const completion=required===0?'At least one question answered':required===survey.questions.length?'All questions answered':'Required questions answered';
-        const dimensions=Object.fromEntries(survey.audience.map(rule=>rule.kind==='batch'?['batch',rule.boxId]:[rule.dimensionKey,rule.value]));
+        const dimensions=Object.fromEntries(survey.audience.map(rule=>rule.kind==='batch'?['batch',rule.boxId]:[rule.dimensionKey,rule.snFilter||rule.value]));
         const status=survey.lifecycleState==='draft'?'Draft':survey.lifecycleState==='paused'?'Paused':startsAt&&endsAt?'Active':'Unscheduled';
         return {...survey,name:title,startsAt:utc(startsAt),endsAt:utc(endsAt),status,dimensions,
           completion,liveSummary:summary,updated:survey.updatedAt?.slice(0,10)||'—',mockFields:[]};
@@ -997,6 +999,7 @@
       const audience=Object.entries(data.dimensions).flatMap(([key,value])=>{
         if(!value)return [];
         if(key==='batch')return [{kind:'batch',boxId:value}];
+        if(typeof value==='object')return [{kind:'dimension',dimensionKey:key,value:value.values[0]||'',snFilter:value}];
         const prior=(baseline.audience||[]).filter(rule=>rule.kind==='dimension'&&rule.dimensionKey===key);
         return prior.length>1&&value===baseline.dimensions[key]?prior:[{kind:'dimension',dimensionKey:key,value}];
       });

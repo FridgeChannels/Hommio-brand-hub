@@ -9,6 +9,7 @@ import {
 import { dimensionAvailable, surveySummary, type Workspace } from "./workflows.js";
 
 export interface SurveyQuestionView {
+  audienceKey?: string;
   id: string;
   prompt: string;
   required: boolean;
@@ -120,13 +121,14 @@ function copyAudience(rules: AudienceRule[]): AudienceRule[] {
   return rules.map((rule) => (
     rule.kind === "batch"
       ? { kind: "batch", boxId: rule.boxId }
-      : { kind: "dimension", dimensionKey: rule.dimensionKey, value: rule.value }
+      : { ...rule }
   ));
 }
 
 function copyQuestion(question: SurveyQuestionView): SurveyQuestionView {
   return {
     id: question.id,
+    ...(question.audienceKey && { audienceKey: question.audienceKey }),
     prompt: question.prompt,
     required: question.required,
     options: [...question.options],
@@ -372,6 +374,7 @@ function inWindow(survey: StoredSurvey, at: Date): boolean {
 }
 
 function cardMatches(workspace: Workspace, survey: StoredSurvey, sn: string): boolean {
+  if (workspace.surveyEligibility?.sn === sn) return workspace.surveyEligibility.ids.has(survey.id);
   const box = boxForSn(workspace, sn);
   if (!box || orderChannel(workspace, box.orderId) !== survey.channel) return false;
   const batchRules = survey.audience.filter((rule): rule is BatchAudience => rule.kind === "batch");
