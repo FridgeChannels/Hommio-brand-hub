@@ -13,17 +13,38 @@
   const amazonAccounts=new WeakMap();
   let shopifyDisconnect;
   const hosted=()=>new URL(document.baseURI).pathname==='/brand-ui-assets/';
-  const field=(label,name,value='',attrs='')=>'<label class="field in-field"><span>'+h(label)+'</span><input name="'+name+'" value="'+h(value??'')+'" '+attrs+'></label>';
+  const field=(label,name,value='',attrs='',withError=false)=>{
+    const id='setting-error-'+name;
+    return '<label class="field in-field"><span>'+h(label)+'</span><input name="'+name+'" value="'+h(value??'')+'" '+attrs+
+      (withError?' aria-describedby="'+id+'"':'')+'></label>'+
+      (withError?'<p class="res-error" role="alert" data-setting-field-error id="'+id+'"></p>':'');
+  };
   const check=(label,name,value)=>'<label><input type="checkbox" name="'+name+'"'+(value?' checked':'')+'> '+h(label)+'</label>';
   const button=(label,name,options={})=>H.button(label,'native-setting-'+name,options);
-  const message=(root,value)=>{ const target=root.querySelector('[data-setting-message]'); if(target)target.textContent=value; };
-  const controls=(markup,notice='')=>markup+'<p class="muted" role="status" data-setting-message>'+h(notice)+'</p>';
+  function message(root,value='',failed=false){
+    const status=root.querySelector('[data-setting-message]');
+    const error=root.querySelector('[data-setting-error]');
+    if(status)status.textContent=failed?'':value;
+    if(error)error.textContent=failed?value:'';
+  }
+  const controls=(markup,notice='',failed=false)=>markup+
+    '<p class="muted" role="status" data-setting-message>'+h(failed?'':notice)+'</p>'+
+    '<p class="res-error" role="alert" data-setting-error>'+h(failed?notice:'')+'</p>';
+  const fieldValidation=(name,detail)=>Object.assign(new Error(detail),{field:name});
+  function showFieldError(input,detail){
+    document.getElementById(input.getAttribute('aria-describedby')).textContent=detail;
+    if(detail){input.setAttribute('aria-invalid','true');input.focus();}
+    else input.removeAttribute('aria-invalid');
+  }
+  document.addEventListener('input',event=>{
+    if(event.target.matches('[data-native-setting] input[aria-invalid="true"]'))showFieldError(event.target,'');
+  });
   const currentUrl=()=>location.pathname+location.search;
   H.settingsSignIn=()=>'<a class="btn secondary" href="/login?next='+encodeURIComponent(currentUrl())+'">Sign in</a>';
 
-  async function request(path,method='GET',data) {
+  async function request(path,method='GET',data,extraHeaders) {
     const response=await fetch(path,{method,credentials:'same-origin',cache:'no-store',...(data===undefined?{}:{
-      headers:{'Content-Type':'application/json'},body:JSON.stringify(data)
+      headers:{'Content-Type':'application/json',...extraHeaders},body:JSON.stringify(data)
     })});
     const result=await response.json().catch(()=>({}));
     if(!response.ok){
@@ -46,17 +67,35 @@
     if(result.startsWith('invalid_'))return 'The authorization session expired or could not be verified. Start authorization again.';
     return 'Authorization could not be completed. Check the provider setup and try again.';
   }
+  const configActions=markup=>'<div class="in-config-actions">'+markup+'</div>';
+  function authorizationStatus(connected,expired=false,store=''){
+    if(!connected)return '<p class="in-config-offline" role="status">Not connected</p>';
+    return '<div class="in-config-status'+(expired?' in-config-status-warning':'')+'" role="status">'+
+      '<span class="in-config-pill">'+(expired?'Token expired':'Authorized')+'</span>'+
+      (store?'<span class="in-config-store">'+h(store)+'</span>':'')+'</div>';
+  }
+  function accountDetails(nameLabel,name,emailLabel,email){
+    return name||email?'<dl class="in-config-account">'+
+      (name?'<div><dt>'+h(nameLabel)+'</dt><dd>'+h(name)+'</dd></div>':'')+
+      (email?'<div><dt>'+h(emailLabel)+'</dt><dd>'+h(email)+'</dd></div>':'')+'</dl>':'';
+  }
+  function connectionAction(provider,connected,available){
+    const name=disconnectNames[provider];
+    return connected?button('Disconnect','disconnect',{attrs:{'data-provider':provider,'data-provider-icon':provider,'aria-label':'Disconnect '+name}}):
+      button('Connect '+name,provider+'-connect',{variant:'primary',attrs:{disabled:!available,'data-provider-icon':provider}});
+  }
   function shopifyControls(config){
     const shop=config.shopify;
     const connected=Boolean(shop?.hasAccessToken&&shop?.status==='active');
     const appReady=config.shopifyOAuthAppConfigured===true;
     const available=appReady&&(config.shopifyStoreSelectionConfigured===true||Boolean(shop?.shopDomain));
-    const tools=(shop?.shopDomain?field('Shopify store','shopDomain',shop.shopDomain,'readonly'):'')+
-      (connected?button('Disconnect Shopify','disconnect',{variant:'danger',attrs:{'data-provider':'shopify'}}):
-        button('Connect Shopify','shopify-connect',{variant:'primary',attrs:{disabled:!available}}))+
-      (!available&&!connected?'<p class="muted">'+(appReady?'Shopify store selection has not been configured.':'Shopify authorization has not been configured for this site.')+'</p>':'');
+    const tools=authorizationStatus(connected,false,shop?.shopDomain)+
+      (connected?accountDetails('Shop name',shop.shopName,'Shop account',shop.maskedShopEmail):'')+
+      (shop?.shopDomain?field('Shopify URL','shopDomain',shop.shopDomain,'readonly'):'')+
+      (!available&&!connected?'<p class="muted">'+(appReady?'Shopify store selection has not been configured.':'Shopify authorization has not been configured for this site.')+'</p>':'')+
+      configActions(connectionAction('shopify',connected,available));
     const notice=shopifyDisconnect;
-    if(!notice)return controls(tools,oauthNotice('shopify'));
+    if(!notice)return controls(tools,oauthNotice('shopify'),H.ctx.query.get('shopify_oauth')!=='success');
     const shopAdmin=/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(notice.shop)?'https://'+notice.shop+'/admin':'',
       apps=shopAdmin?'<a href="'+h(shopAdmin+'/settings/apps')+'" target="_blank" rel="noopener noreferrer">Open Shopify apps</a>':'',
       customer=shopAdmin?'<a href="'+h(shopAdmin+'/settings/customer_accounts')+'" target="_blank" rel="noopener noreferrer">Open Shopify customer accounts</a>':'';
@@ -65,26 +104,35 @@
   }
   function customerControls(config){
     const shop=config.shopify;
-    const callback=(label,name,url)=>field(label,name,url,'readonly')+button('Copy '+label,'copy-callback',{attrs:{'data-field':name}});
+    const hint=copy=>'<small class="in-config-hint">'+h(copy)+'</small>';
+    const callback=(label,name,url,help)=>'<div class="in-config-field"><label for="'+name+'">'+h(label)+'</label>'+
+      '<div class="in-config-copy"><input id="'+name+'" name="'+name+'" value="'+h(url)+'" readonly>'+
+      button('Copy','copy-callback',{attrs:{'data-field':name,'aria-label':'Copy '+label[0].toLowerCase()+label.slice(1)}})+'</div>'+hint(help)+'</div>';
     const legacy=config.legacyCustomerCallbackUrl||(config.webhookPublicBaseUrl?config.webhookPublicBaseUrl+'/shopify/customer/callback':'');
-    return controls((legacy?callback('older card callback URL','legacyCallback',legacy):'')+
-      (config.consumerCustomerCallbackUrl?callback('registered magnet callback URL','registeredCallback',config.consumerCustomerCallbackUrl):
+    const secretHint=shop?.hasShopifyCustomerAccountClientSecret?'Configured · leave blank to keep current value':'From Headless → Customer Account API credentials';
+    return controls((legacy?callback('Older card callback URL','legacyCallback',legacy,'Paste into Headless → Customer Account API → Application setup → Callback URL'):'')+
+      (config.consumerCustomerCallbackUrl?callback('Registered magnet callback URL','registeredCallback',config.consumerCustomerCallbackUrl,'Used when a consumer connects from My coupons. Set the HTTPS consumer site as a JavaScript origin for a public client.'):
       '<p class="muted">Set the public consumer site origin to enable sign-in from registered cards.</p>')+
-      field('Customer Account Client ID','clientId',shop?.shopifyCustomerAccountClientId,'autocomplete="off"')+
-      field('Customer Account Client Secret','clientSecret','','type="password" autocomplete="new-password" placeholder="'+(shop?.hasShopifyCustomerAccountClientSecret?'Configured. Leave blank to keep it.':'')+'"')+
-      button('Save Customer Account credentials','shopify-save',{variant:'primary'}));
+      '<div class="in-config-field">'+field('Customer Account Client ID','clientId',shop?.shopifyCustomerAccountClientId,
+        'autocomplete="off" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"',true)+hint('UUID format — not the 32-character Admin Client ID')+'</div>'+
+      '<div class="in-config-field">'+field('Customer Account Client Secret','clientSecret','','type="password" autocomplete="new-password" placeholder="'+
+        (shop?.hasShopifyCustomerAccountClientSecret?'•••••••• (configured)':'Customer Account client secret')+'"')+hint(secretHint)+'</div>'+
+      configActions(button('Save Customer Account credentials','shopify-save',{variant:'primary'})));
   }
   function klaviyoControls(config){
     const klaviyo=config.klaviyo;
     const connected=Boolean(klaviyo?.hasOAuthToken), available=klaviyo?.oauthAppConfigured===true;
-    const action=connected?button('Disconnect Klaviyo','disconnect',{variant:'danger',attrs:{'data-provider':'klaviyo'}}):
-      button('Connect Klaviyo','klaviyo-connect',{variant:'primary',attrs:{disabled:!available}});
-    return controls(action+(!available&&!connected?'<p class="muted">The Klaviyo OAuth app is unavailable. Ask your administrator to configure it.</p>':''),oauthNotice('klaviyo'));
+    return controls(authorizationStatus(connected,klaviyo?.tokenExpired)+
+      (connected?accountDetails('Account name',klaviyo.accountName,'Account email',klaviyo.maskedAccountEmail):'')+
+      (klaviyo?.needsReconnectForAccountProfile?'<p class="in-config-status in-config-status-warning">Account details are unavailable. Disconnect, then use Connect Klaviyo to authorize again and load account name and email.</p>':'')+
+      (!available&&!connected?'<p class="muted">The Klaviyo OAuth app is unavailable. Ask your administrator to configure it.</p>':'')+
+      configActions(connectionAction('klaviyo',connected,available)),
+      oauthNotice('klaviyo'),H.ctx.query.get('klaviyo_oauth')!=='success');
   }
   function showToki(root,connected,notice=''){
-    root.innerHTML=controls(field(connected?'Replacement Toki API key':'Toki API key','apiKey','','type="password" autocomplete="new-password" required')+
-      button(connected?'Update key':'Activate Toki points','toki-connect',{variant:'primary'})+
-      (connected?button('Check saved key','toki-check'):''),
+    root.innerHTML=controls(field(connected?'Replacement Toki API key':'Toki API key','apiKey','','type="password" autocomplete="new-password" required',true)+
+      '<div class="in-form-actions">'+button(connected?'Update key':'Activate Toki points','toki-connect',{variant:'primary'})+
+      (connected?button('Check saved key','toki-check'):'')+'</div>',
       notice || (connected?'After rotating a key in Toki, update it here for the same loyalty program. Points requests during an outage are not replayed.':'Activation selects Toki as the permanent points provider for this brand.'));
   }
   function sellerRow(account,index){
@@ -93,7 +141,7 @@
       field('Marketplace domain','marketplaceDomain',account.marketplaceDomain,'required')+field('Marketplace ID','marketplaceId',account.marketplaceId)+
       field('Seller ID','sellerId',account.sellerId,'required')+field('Storefront URL','storefrontUrl',account.storefrontUrl,'type="url" required')+
       check('Account active','active',account.status==='active')+
-      (account.id&&account.status==='active'?'<div class="in-provider-buttons" data-sp-api-connection></div>':'')+
+      (account.id&&account.status==='active'?'<div class="in-provider-buttons" data-sp-api-connection><span class="muted" role="status">Checking SP-API status…</span></div>':'')+
       (!account.id?button('Remove unsaved account','amazon-remove'):'')+'</fieldset>';
   }
   function showAmazon(root,data){
@@ -114,6 +162,7 @@
   }
 
   async function readAmazonConnections(root){
+    const areas=[...root.querySelectorAll('[data-sp-api-connection]')];
     try {
       const data=await request(amazonSources);
       if(!root.isConnected)return;
@@ -121,15 +170,19 @@
       for(const row of root.querySelectorAll('[data-selling-account]')){
         const area=row.querySelector('[data-sp-api-connection]');
         const account=amazonAccounts.get(root).get(row.dataset.accountId);
-        if(!area||!account)continue;
-        area.innerHTML=account.eligible
+        if(!area)continue;
+        const focused=area.contains(document.activeElement);
+        area.innerHTML=account?.eligible
           ? '<span class="muted" role="status">'+(account.connected?'SP-API credentials saved':'SP-API authorization required')+'</span>'+
             button(account.connected?'Replace SP-API credentials':'Connect SP-API','amazon-connect')
           : '<span class="muted">Save a supported Amazon marketplace and matching Marketplace ID to connect.</span>';
+        if(focused)(area.querySelector('button')||row.querySelector('input')).focus();
       }
-    }catch(error){
-      if(root.isConnected)for(const area of root.querySelectorAll('[data-sp-api-connection]')){
-        area.innerHTML=button('Retry SP-API status','amazon-status-retry');
+    }catch{
+      if(root.isConnected)for(const area of areas){
+        const focused=area.contains(document.activeElement);
+        area.innerHTML='<p class="res-error" role="alert">Could not read SP-API status.</p>'+button('Retry SP-API status','amazon-status-retry');
+        if(focused)area.querySelector('button').focus();
       }
     }
   }
@@ -139,7 +192,7 @@
     if(!account?.access?.canWriteConfig){
       for(const root of roots)if(root.isConnected){
         root.innerHTML=account?'<p>Configuration is read only for this account.</p>':H.settingsSignIn();
-        if(account&&root.dataset.nativeSetting==='shopify')H.readShopifyAuthorization?.(root);
+        H.readConfigStatusFallback?.(root,{fullShopify:Boolean(account)&&root.dataset.nativeSetting==='shopify'});
       }
       return;
     }
@@ -156,24 +209,33 @@
         for(const root of roots)if(root.isConnected){
           settingsState.set(root,data);
           root.innerHTML=({shopify:shopifyControls,customer:customerControls,klaviyo:klaviyoControls})[root.dataset.nativeSetting](data);
-          if(root.dataset.nativeSetting==='shopify'){
-            const shop=data.shopify;
-            H.updateShopifyAuthorization?.(root,shop?.status==='active'&&shop?.shopDomain&&shop?.hasAccessToken?'connected':'disconnected');
-          }
         }
       }
     } catch(error){
       for(const root of roots)if(root.isConnected){
-        root.replaceChildren();
-        if(root.dataset.nativeSetting==='shopify')H.updateShopifyAuthorization?.(root,'unknown');
-        const alert=document.createElement('p');alert.setAttribute('role','alert');alert.textContent=error.message;root.append(alert);
-        if(error.status===401)root.insertAdjacentHTML('beforeend',H.settingsSignIn());
+        root.setAttribute('data-settings-read-failed','');
+        root.innerHTML='<p class="res-error" role="alert">'+h(error.message)+'</p>'+
+          (error.status===401?H.settingsSignIn():button('Try again','read-retry'));
       }
     }
   }
   H.afterRender(()=>{
     const roots=[...document.querySelectorAll('[data-native-setting]')];
     if(roots.length)startEditors(roots);
+  });
+  H.action('native-setting-read-retry',async el=>{
+    const roots=[...document.querySelectorAll('[data-native-setting][data-settings-read-failed]')];
+    if(el.disabled||!roots.length)return;
+    const origin=el.closest('[data-native-setting]');
+    for(const root of roots){
+      root.removeAttribute('data-settings-read-failed');
+      const retry=root.querySelector('button');
+      if(retry){retry.disabled=true;retry.setAttribute('aria-busy','true');}
+    }
+    await startEditors(roots);
+    if(origin.isConnected&&(document.activeElement===document.body||document.activeElement===el)){
+      origin.querySelector('input:not([readonly]), button:not(:disabled), a')?.focus();
+    }
   });
 
   const value=(root,name)=>root.querySelector('[name="'+name+'"]')?.value.trim()||'';
@@ -190,9 +252,12 @@
     root.setAttribute('aria-busy','true');
     button.disabled=true;
     button.setAttribute('aria-busy','true');
-    message(root,'');
+    message(root);
     try { await fn(root); }
-    catch(error){if(root.isConnected)message(root,error.message);}
+    catch(error){if(root.isConnected){
+      if(error.field)showFieldError(root.querySelector('[name="'+error.field+'"]'),error.message);
+      else message(root,error.message,true);
+    }}
     finally{if(root.isConnected){root.removeAttribute('aria-busy');button.disabled=false;button.removeAttribute('aria-busy');}}
   }
   function authorize(provider,destination,mode){
@@ -215,7 +280,7 @@
   },el.closest('[data-integration-actions]')));
   H.action('native-setting-shopify-connect',el=>work(el,async()=>{
     shopifyDisconnect=undefined;
-    await startProviderAuthorization('shopify',currentUrl());
+    await startProviderAuthorization('shopify',H.setup?.shopifyReturn()||currentUrl());
   }));
   H.action('native-setting-copy-callback',el=>work(el,async root=>{
     const input=root.querySelector('[name="'+el.dataset.field+'"]');
@@ -224,9 +289,9 @@
   }));
   H.action('native-setting-shopify-save',el=>work(el,async root=>{
     const id=value(root,'clientId');
-    if(id&&!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id))throw new Error('Enter the UUID from Shopify Customer Account API settings.');
+    if(id&&!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id))throw fieldValidation('clientId','Enter the UUID from Shopify Customer Account API settings.');
     const secret=value(root,'clientSecret');
-    if(secret&&!id)throw new Error('Enter the Customer Account Client ID before saving a secret.');
+    if(secret&&!id)throw fieldValidation('clientId','Enter the Customer Account Client ID before saving a secret.');
     const config=await request(providerConfig);
     const shop=config.shopify?.shopDomain;
     if(!shop)throw new Error('Save a Shopify store in Merchant Admin OAuth before saving customer credentials.');
@@ -253,14 +318,16 @@
       key_missing:'The saved key is missing. Enter the active API key from Toki Integrations.',
       key_rejected:'Toki rejected the saved key. Copy the active key from Toki Integrations and update it here.',
       unavailable:'Toki did not confirm access. Check provider availability and try the connection check again.'
-    })[data.health]);
+    })[data.health],data.health!=='available');
   }));
   H.action('native-setting-toki-connect',el=>work(el,async root=>{
     const apiKey=value(root,'apiKey');
-    if(!apiKey)throw new Error('Enter a Toki API key.');
+    if(!apiKey)throw fieldValidation('apiKey','Enter a Toki API key.');
+    const setup=H.setup?.capture('loyalty');
     const data=await request(tokiApi,'POST',{action:'connect-toki',apiKey});
     if(!root.isConnected)return;
     if(!data.toki?.connected)throw new Error(data.toki?.error||'Toki did not accept this API key.');
+    if(await H.setup?.complete('loyalty',undefined,setup))return;
     H.render();H.toast(data.walletPublished===false?'Toki connected. Publish your store’s Wallet to enable redemption.':'Toki connected and redemption options synced.');
   }));
   H.action('native-setting-disconnect',async el=>{
@@ -273,7 +340,7 @@
       H.dialog('Disconnect '+name,account?'<p>Configuration is read only for this account.</p>':H.settingsSignIn());
       return;
     }
-    H.dialog('Disconnect '+name,'<p>Disconnect this provider from this Brand Hub workspace?</p><p role="alert" data-setting-message></p>',
+    H.dialog('Disconnect '+name,controls('<p>Disconnect this provider from this Brand Hub workspace?</p>'),
       button('Cancel','close')+button('Disconnect '+name,'confirm-disconnect',{variant:'danger',attrs:{'data-provider':provider}}));
   });
   H.action('native-setting-close',()=>H.close());
@@ -304,7 +371,13 @@
     row.remove();
     [...list.children].forEach((child,index)=>{child.querySelector('legend').textContent='Selling account '+(index+1);});
   });
-  H.action('native-setting-amazon-status-retry',el=>readAmazonConnections(el.closest('[data-native-setting]')));
+  H.action('native-setting-amazon-status-retry',el=>{
+    const root=el.closest('[data-native-setting]');
+    for(const retry of root.querySelectorAll('[data-do="native-setting-amazon-status-retry"]')){
+      retry.disabled=true;retry.setAttribute('aria-busy','true');
+    }
+    return readAmazonConnections(root);
+  });
   document.getElementById('overlay')?.addEventListener('close',event=>{
     if(!event.currentTarget.open)event.currentTarget.querySelector('[data-sp-api-form]')?.remove();
   });
@@ -313,18 +386,18 @@
     const account=amazonAccounts.get(root)?.get(el.closest('[data-selling-account]').dataset.accountId);
     if(!account?.eligible)return;
     const password='type="password" autocomplete="new-password" required';
-    H.drawer('Amazon SP-API authorization', '<div class="res-form" data-sp-api-form data-account-id="'+h(account.id)+'">'+
+    H.drawer('Amazon SP-API authorization', '<div class="res-form" data-sp-api-form data-account-id="'+h(account.id)+'">'+controls(
       '<p>'+h(account.label)+' · '+h(account.marketplace)+' · '+h(account.sellerId)+'</p>'+
       field('Amazon catalog brand','brand','','required')+
       field('LWA Client ID','clientId','','autocomplete="off" required')+
-      field('LWA Client Secret','clientSecret','',password)+field('LWA Refresh Token','refreshToken','',password)+
-      '<p data-setting-message role="status"></p></div>',
+      field('LWA Client Secret','clientSecret','',password)+field('LWA Refresh Token','refreshToken','',password))+'</div>',
       H.button('Cancel','shell-close')+button('Verify and save','amazon-credentials-save',{variant:'primary'}));
   });
   H.action('native-setting-amazon-credentials-save',el=>work(el,async form=>{
     const invalid=[...form.querySelectorAll('input')].find(input=>!input.checkValidity());
     if(invalid){invalid.reportValidity();return;}
     message(form,'Verifying seller and marketplace with Amazon…');
+    const setup=H.setup?.capture('shopify');
     await request(amazonCatalog,'POST',{
       action:'amazon-connect',accountId:form.dataset.accountId,
       brand:value(form,'brand'),clientId:value(form,'clientId'),
@@ -332,7 +405,9 @@
     });
     if(form.closest('dialog')?.open){
       form.remove();
-      H.close();H.toast('Amazon SP-API credentials saved.');
+      H.close();
+      if(await H.setup?.complete('shopify',undefined,setup))return;
+      H.toast('Amazon SP-API credentials saved.');
       const root=document.querySelector('[data-native-setting="amazon"]');
       if(root)void readAmazonConnections(root);
     }

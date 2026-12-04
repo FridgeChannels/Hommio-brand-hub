@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
+import { createClient } from "@supabase/supabase-js";
 import { beforeEach, expect, it, vi } from "vitest";
 import { handleLiveCoupons } from "../../src/api/admin-coupons-live.js";
 
@@ -19,7 +20,7 @@ const coupon = {
   title:"QA coupon",campaignId:"20202020-2020-4020-8020-202020202020",enabled:true,claimLimit:2,unlocks:[],
 };
 const endpoint="/api/admin/coupons";
-async function request(method: "GET" | "POST", channel: string, body?: object) {
+async function request(method: "GET" | "POST", channel: string, body?: object, suffix = "") {
   const req=Object.assign(Readable.from(body?[Buffer.from(JSON.stringify(body))]:[]),{
     method,headers:{"content-type":"application/json"},
   }) as unknown as IncomingMessage;
@@ -30,7 +31,7 @@ async function request(method: "GET" | "POST", channel: string, body?: object) {
     writeHead(value:number){status=value;},
     end(value:string){data=JSON.parse(value);},
   } as unknown as ServerResponse;
-  await handleLiveCoupons(req,res,endpoint,new URL("http://local"+endpoint+"?view=live&channel="+channel+"&customer_id=999"));
+  await handleLiveCoupons(req,res,endpoint+suffix,new URL("http://local"+endpoint+suffix+"?view=live&channel="+channel+"&customer_id=999"));
   return {status,data};
 }
 
@@ -81,4 +82,34 @@ it("rejects Amazon and read-only writes before accessing the catalog", async()=>
   mocks.identify.mockResolvedValue({customer:{id:824,status:2}});
   await expect(request("POST","dtc",{action:"save"})).resolves.toMatchObject({status:403});
   expect(mocks.catalog).not.toHaveBeenCalled();
+});
+
+it("imports Excel into the FC code pool and DTC catalog as the authenticated brand, without Shopify", async () => {
+  const campaignId = "0db96ae6-b6cc-446d-aea7-a976da6211ed";
+  let issuer: Record<string, unknown> | undefined;
+  let codes: { code: string; campaign_id: string }[] = [];
+  const calls: { table: string; method: string; body: any }[] = [];
+  const client = createClient("http://local", "test-key", { global: { fetch: async (input, init) => {
+    const url = new URL(String(input));
+    const table = url.pathname.split("/").at(-1)!;
+    const method = init?.method ?? "GET";
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    calls.push({ table, method, body });
+    if (method === "GET") {
+      expect(url.searchParams.get("customer_id")).toBe("eq.824");
+      return Response.json(table === "fc_coupon_campaign" ? [{ ...issuer, campaign_id: campaignId }] : codes);
+    }
+    if (table === "fc_coupon_campaign") [issuer] = body;
+    if (table === "fc_coupon_code") codes = body;
+    return new Response(null, { status: 201 });
+  } } });
+  mocks.database.mockReturnValue(client);
+  const row = { name:"Independent workbook reward", code:"WORKBOOK20", inventory:20, expires:"2099-01-30" };
+  await expect(request("POST", "dtc", { rows:[row], customerId:999 }, "/imports/excel"))
+    .resolves.toEqual({ status:200, data:{ imported:1 } });
+  expect(calls.filter(call => call.method === "POST").map(call => call.table))
+    .toEqual(["fc_coupon_campaign", "fc_coupon_code", "hommio_coupon"]);
+  expect(issuer).toMatchObject({ customer_id:824, status:"draft", distribution_mode:"shared_code" });
+  expect(codes[0]).toMatchObject({ code:"WORKBOOK20", campaign_id:campaignId, usage_mode:"shared" });
+  expect(calls.at(-1)?.body[0]).toMatchObject({ customer_id:824, channel:"dtc", enabled:false, claim_limit:20, campaign_id:campaignId });
 });

@@ -107,6 +107,7 @@
     const u=new URL(path,'https://prototype.local');
     if(u.pathname==='/brand/dashboard')u.pathname=baseRoute;
     u.searchParams.delete('channel');
+    window.Hub?.setup?.carry(u);
     return (fileMode?'#':'')+u.pathname+u.search;
   }
   // Analytics is the workspace home, including a first visit.
@@ -216,8 +217,10 @@
     const above=trigger.top-bounds.height-gap;
     const top=below+bounds.height<=height-edge||above<edge
       ? Math.max(edge,Math.min(below,height-bounds.height-edge)) : above;
-    menu.style.left=left+'px';
-    menu.style.top=top+'px';
+    // Viewport rectangles include CSS zoom, while the popover's inset uses its own layout units.
+    const zoom=menu.currentCSSZoom||1;
+    menu.style.left=left/zoom+'px';
+    menu.style.top=top/zoom+'px';
   }
   function closeActionMenu(menu,restore=false){
     menu.hidePopover();
@@ -259,7 +262,12 @@
   const pageSearch=(label,action,{placeholder=label,value='',attrs:inputAttrs}={})=>
     '<label class="page-search">'+icon('search',16)+'<input type="search" aria-label="'+h(label)+
     '" placeholder="'+h(placeholder)+'" value="'+h(value)+'" data-input="'+h(action)+'" '+attrs(inputAttrs)+'></label>';
-  const head=({title,desc,actions='',search=''})=>'<header class="page-head"><div class="heading-row"><h1>'+h(title)+'</h1>'+((search||actions)?'<div class="heading-actions">'+search+actions+'</div>':'')+'</div>'+(desc?'<p>'+h(desc)+'</p>':'')+'</header>';
+  const headingTitle=(title,back='')=>{
+    const heading='<h1>'+h(title)+'</h1>';
+    return back?'<div class="heading-title">'+back+heading+'</div>':heading;
+  };
+  const head=({title,desc,back='',actions='',search=''})=>'<header class="page-head"><div class="heading-row">'+headingTitle(title,back)+
+    ((search||actions)?'<div class="heading-actions">'+search+actions+'</div>':'')+'</div>'+(desc?'<p>'+h(desc)+'</p>':'')+'</header>';
   const empty=(title,desc,action='')=>'<section class="empty panel">'+icon('search',24)+'<h2>'+h(title)+'</h2><p>'+h(desc)+'</p>'+action+'</section>';
   const overlay=document.getElementById('overlay');
   let returnFocus=null;
@@ -283,7 +291,7 @@
   });
   overlay.addEventListener('click',e=>{if(e.target===overlay){const r=overlay.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();}});
   const emptySelectOption = () => '<option value="" disabled hidden selected></option>';
-  const H=window.Hub={ctx,h,get,set,emptySelectOption,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,actionMenu,head,pageSearch,badge,mockTag,empty,render,go,href,toast,close,
+  const H=window.Hub={ctx,h,get,set,emptySelectOption,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,actionMenu,head,headingTitle,pageSearch,badge,mockTag,empty,render,go,href,toast,close,
     dialog:(...args)=>displayOverlay('modal',...args),drawer:(...args)=>displayOverlay('drawer',...args),
     beforeNavigate:fn=>{navigationGuard=fn;},
     action:(name,fn)=>actions.set(name,fn),page:(prefix,fn)=>routes.set(prefix,fn),afterRender:fn=>hooks.push(fn)};
@@ -321,7 +329,9 @@
   const hostedWorkspace = new URL(document.baseURI).pathname === '/brand-ui-assets/';
   let accountRead = window.brandAccount ? Promise.resolve(window.brandAccount) : null;
   let accountName;
-  H.readWorkspaceAccount = () => accountRead ??= fetch('/api/auth/me?view=account',{credentials:'same-origin',cache:'no-store'})
+  const workspaceAccountUrl='/api/auth/me?view=account';
+  H.readWorkspaceAccount = () => accountRead ??= Promise.resolve(window.takeInitialBrandRead?.(workspaceAccountUrl))
+    .then(initial=>initial||fetch(workspaceAccountUrl,{credentials:'same-origin',cache:'no-store'}))
     .then(async response=>{
       if(response.status===401)return null;
       if(!response.ok)throw Error('Could not read your workspace account.');

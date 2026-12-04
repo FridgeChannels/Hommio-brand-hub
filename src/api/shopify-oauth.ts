@@ -1,10 +1,14 @@
 import { isProviderSetupReturn, redirectToProviderPage } from "./brand-oauth-return.js";
+import { brandChannelCookie } from "./brand-channel.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { env } from "../config/env.js";
 import { appendSetCookies, readCookie, serializeCookie } from "../lib/supabase/cookies.js";
 import { readJsonBody, json, errorJson } from "./http.js";
-import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
+import { assertRequestCanWriteConfig, getRequestCustomerId, requireCurrentCustomer } from "./tenant-context.js";
+import { consumeGuidedShopifyState, markSetupReturn, readSetupReturn, saveGuidedShopifyState, startSetupAttempt, type SetupReturnContext } from "../repositories/setup-progress.repo.js";
+import { setupPath, setupSource } from "../hommio/setup-checklist.js";
+import { syncAuthorizedShopifyCatalog } from "./admin-products.js";
 import { AuthError } from "../lib/auth/errors.js";
 import {
   hasSecret,
@@ -24,18 +28,41 @@ const oauthTtl = 10 * 60 * 1000;
 const selectionCookie = "hommio_shopify_install";
 const defaultScopes = ["write_discounts", "read_discounts", "read_orders", "read_customers"];
 type OAuthApp = NonNullable<ReturnType<typeof getShopifyOAuthApp>>;
-type OAuthState = { customerId: number; shop: string | null; createdAt: number; setup: boolean };
+type OAuthState = { customerId: number; shop: string | null; createdAt: number; setup: boolean; checklist?: SetupReturnContext };
 const oauthStates = new Map<string, OAuthState>();
 const completingBrands = new Set<number>();
 
-function issueState(customerId: number, shop: string | null, setup: boolean) {
+function issueState(customerId: number, shop: string | null, setup: boolean, checklist?: SetupReturnContext) {
   const createdAt = Date.now();
   for (const [state, entry] of oauthStates) {
     if (createdAt - entry.createdAt > oauthTtl) oauthStates.delete(state);
   }
   const state = randomBytes(24).toString("hex");
-  oauthStates.set(state, { customerId, shop, createdAt, setup });
+  oauthStates.set(state, { customerId, shop, createdAt, setup, checklist });
   return state;
+}
+
+async function issueAuthorizationState(customerId: number, shop: string, setup: boolean, checklist?: SetupReturnContext) {
+  if (!checklist) return issueState(customerId, shop, setup);
+  const state = "g_" + randomBytes(24).toString("hex");
+  await saveGuidedShopifyState(state, customerId, shop, checklist);
+  return state;
+}
+
+function redirectShopifyResult(res: ServerResponse, setup: boolean, status: string, checklist?: SetupReturnContext) {
+  if (!checklist) return redirectToProviderPage(res, "shopify", setup, status);
+  const query = new URLSearchParams({ setup_context: checklist.token });
+  let path = setupPath;
+  if (status !== "success") {
+    path = "/brand/settings/integrations/shopify";
+    query.set("source", setupSource);
+    query.set("task_id", "shopify");
+    query.set("shopify_oauth", status);
+  }
+  res.writeHead(302, {
+    Location: path + "?" + query, "Set-Cookie": brandChannelCookie("dtc"), "Cache-Control": "private, no-store",
+  });
+  res.end();
 }
 
 function authorizationUrl(shop: string, app: OAuthApp, scopes: string[], state: string) {
@@ -101,9 +128,21 @@ export async function handleShopifyOAuthStart(req: IncomingMessage, res: ServerR
       return;
     }
     const setup = isProviderSetupReturn("shopify", body.returnTo);
+    let checklist: SetupReturnContext | undefined;
+    const [returnPath, returnQuery] = typeof body.returnTo === "string" ? body.returnTo.split("?", 2) : [];
+    const requested = new URLSearchParams(returnQuery);
+    if (returnPath === setupPath && requested.get("source") === setupSource && requested.get("task_id") === "shopify") {
+      const current = await requireCurrentCustomer(req, res);
+      const context = await readSetupReturn(customerId, "dtc", current.authUser.id, requested.get("setup_context"));
+      if (context?.task_id !== "shopify") {
+        errorJson(res, 400, "Open Shopify Connection from the Setup Checklist again.");
+        return;
+      }
+      checklist = context;
+    }
     const requestedShop = typeof body.shop === "string" ? normalizeShopDomain(body.shop) : "";
     if (!requestedShop && app.installUrl) {
-      const state = issueState(customerId, null, setup);
+      const state = issueState(customerId, null, setup, checklist);
       appendSetCookies(res, [serializeCookie(selectionCookie, state, {
         path: "/api/shopify/oauth", sameSite: "lax", httpOnly: true,
         secure: app.redirectUri.startsWith("https:"), maxAge: oauthTtl / 1000,
@@ -123,7 +162,7 @@ export async function handleShopifyOAuthStart(req: IncomingMessage, res: ServerR
       errorJson(res, 409, "Disconnect the current Shopify store before connecting another store.");
       return;
     }
-    const state = issueState(customerId, shop, setup);
+    const state = await issueAuthorizationState(customerId, shop, setup, checklist);
     const scopes = app.requestedScopes ?? config?.scopes ?? defaultScopes;
     json(res, 200, { authorizeUrl: authorizationUrl(shop, app, scopes, state) });
   } catch (err) {
@@ -133,6 +172,7 @@ export async function handleShopifyOAuthStart(req: IncomingMessage, res: ServerR
 
 export async function handleShopifyOAuthInstall(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   let setup = false;
+  let checklist: SetupReturnContext | undefined;
   try {
     const selection = readCookie(req, selectionCookie);
     if (!selection && handleShopifyPublicLaunch(res, url)) return;
@@ -144,6 +184,7 @@ export async function handleShopifyOAuthInstall(req: IncomingMessage, res: Serve
       return;
     }
     setup = saved.setup;
+    checklist = saved.checklist;
     const app = getShopifyOAuthApp(customerId);
     const shop = normalizeShopDomain(url.searchParams.get("shop") ?? "");
     const timestamp = Number(url.searchParams.get("timestamp")) * 1000;
@@ -151,24 +192,24 @@ export async function handleShopifyOAuthInstall(req: IncomingMessage, res: Serve
         !isValidShopDomain(shop) || !appAllowsShop(app, shop) || url.searchParams.getAll("shop").length !== 1 ||
         url.searchParams.getAll("timestamp").length !== 1 || url.searchParams.getAll("hmac").length !== 1 ||
         !verifyShopifyOAuthHmac(url, app.clientSecret)) {
-      redirectToProviderPage(res, "shopify", setup, "invalid_install");
+      redirectShopifyResult(res, setup, "invalid_install", checklist);
       return;
     }
     const config = await shopifyConfigRepo.getShopifyConfigByCustomerId(customerId);
     if (await conflictsWithActiveShop(config, shop)) {
-      redirectToProviderPage(res, "shopify", setup, "store_in_use");
+      redirectShopifyResult(res, setup, "store_in_use", checklist);
       return;
     }
     if (!oauthStates.delete(selection!)) {
-      redirectToProviderPage(res, "shopify", setup, "invalid_state");
+      redirectShopifyResult(res, setup, "invalid_state", checklist);
       return;
     }
-    const state = issueState(customerId, shop, setup);
-    res.writeHead(302, { Location: authorizationUrl(shop, app, config?.scopes ?? defaultScopes, state),
+    const state = await issueAuthorizationState(customerId, shop, setup, checklist);
+    res.writeHead(302, { Location: authorizationUrl(shop, app, app.requestedScopes ?? config?.scopes ?? defaultScopes, state),
       "Cache-Control": "private, no-store" });
     res.end();
   } catch {
-    redirectToProviderPage(res, "shopify", setup, "failed");
+    redirectShopifyResult(res, setup, "failed", checklist);
   }
 }
 
@@ -177,45 +218,47 @@ export async function handleShopifyOAuthCallback(
   url: URL,
 ): Promise<void> {
   let setup = false;
+  let checklist: SetupReturnContext | undefined;
   let completingBrand: number | undefined;
   try {
     const shop = normalizeShopDomain(url.searchParams.get("shop") ?? "");
     const code = url.searchParams.get("code");
     const state = url.searchParams.get("state");
 
-    const savedState = state ? oauthStates.get(state) : undefined;
+    const savedState = state ? oauthStates.get(state) ?? await consumeGuidedShopifyState(state) : undefined;
     if (state) oauthStates.delete(state);
     const validState = savedState && Date.now() - savedState.createdAt <= oauthTtl;
     setup = Boolean(validState && savedState.setup);
+    checklist = validState ? savedState.checklist : undefined;
     const failure = url.searchParams.get("error");
     if (failure) {
-      redirectToProviderPage(res, "shopify", setup, failure === "access_denied" ? "denied" : "failed");
+      redirectShopifyResult(res, setup, failure === "access_denied" ? "denied" : "failed", checklist);
       return;
     }
     if (!isValidShopDomain(shop) || !code || !state) {
-      redirectToProviderPage(res, "shopify", setup, "invalid_callback");
+      redirectShopifyResult(res, setup, "invalid_callback", checklist);
       return;
     }
 
     if (!validState) {
-      redirectToProviderPage(res, "shopify", setup, "invalid_state");
+      redirectShopifyResult(res, setup, "invalid_state", checklist);
       return;
     }
 
     if (savedState.shop !== shop) {
-      redirectToProviderPage(res, "shopify", setup, "invalid_shop");
+      redirectShopifyResult(res, setup, "invalid_shop", checklist);
       return;
     }
 
     const customerId = savedState.customerId;
     const oauthConfig = getShopifyOAuthApp(customerId);
     if (!oauthConfig || !appAllowsShop(oauthConfig, shop) || !verifyShopifyOAuthHmac(url, oauthConfig.clientSecret)) {
-      redirectToProviderPage(res, "shopify", setup, "invalid_hmac");
+      redirectShopifyResult(res, setup, "invalid_hmac", checklist);
       return;
     }
 
     if (completingBrands.has(customerId)) {
-      redirectToProviderPage(res, "shopify", setup, "in_progress");
+      redirectShopifyResult(res, setup, "in_progress", checklist);
       return;
     }
     completingBrands.add(customerId);
@@ -223,7 +266,7 @@ export async function handleShopifyOAuthCallback(
 
     const existing = await shopifyConfigRepo.getShopifyConfigByCustomerId(customerId);
     if (await conflictsWithActiveShop(existing, shop)) {
-      redirectToProviderPage(res, "shopify", setup, "store_in_use");
+      redirectShopifyResult(res, setup, "store_in_use", checklist);
       return;
     }
     const sameShop = existing?.shop_domain === shop ? existing : null;
@@ -279,10 +322,21 @@ export async function handleShopifyOAuthCallback(
     });
 
     await saveShopifyOfflineToken(accessTokenRef, bundle);
-    redirectToProviderPage(res, "shopify", setup, "success");
+    if (checklist) {
+      try {
+        await markSetupReturn(customerId, checklist, {});
+        const finish = await startSetupAttempt(customerId, "dtc", "products", checklist.token);
+        void syncAuthorizedShopifyCatalog(customerId, shop)
+          .then(count => finish(count > 0 ? "succeeded" : "failed"), () => finish("failed"))
+          .catch(error => console.error("Could not record setup catalog progress", error));
+      } catch (error) {
+        console.error("Could not start the guided catalog sync", error);
+      }
+    }
+    redirectShopifyResult(res, setup, "success", checklist);
   } catch (err) {
     console.error(err);
-    redirectToProviderPage(res, "shopify", setup, "failed");
+    redirectShopifyResult(res, setup, "failed", checklist);
   } finally {
     if (completingBrand !== undefined) completingBrands.delete(completingBrand);
   }

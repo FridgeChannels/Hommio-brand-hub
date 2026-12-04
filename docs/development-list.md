@@ -1539,6 +1539,81 @@ F06 · 可开发。持卡人已领取 Shopify 已同步的券后，Shop now 使�
 
 2026-12-03。按用户确认，先在全新的隔离 PostgreSQL 重放 `20261203075225_hommio_community_discovery.sql`，验证保存、领取、回传、去重、跨品牌和渠道隔离以及访问权限。17 项定向回归通过后，迁移已应用到线上并按仓库版本登记。使用 MOSH QA 824 DTC 账号保存测试平台和关键词，刷新成功读回，随后恢复原始规则。在线内容库、消费者预览及 QA 登记磁贴接口返回同三条已有内容。线上帖子总数保持 11，未排入测试采集任务。外部采集运行验收另记。
 
+### S06 · Brand Hub Setup Checklist（可开发，2026-12-04）
+
+首次配置和日常运营的品牌管理员从原 Setup Status 查看 Brand Hub Setup，以及当前品牌和渠道的 Core Setup 进度、Launch Readiness 和可执行的 Next Step。Core Resources、Additional Integrations、Launch 三组提供可点击的任务、状态、用途及操作。完成的任务仍可查看和编辑。Refresh 从后端重读。Analytics 作为现有工作台保留状态及返回入口。全部完成默认收起并展示 Launch Complete，配置失效时恢复待处理提示。
+
+| 任务 | 后端证据与任务状态 |
+| --- | --- |
+| Shopify Connection | 授权配置及可用凭证。Not Connected、Connected、Needs Attention。Amazon 使用原 Seller 授权和目录。 |
+| Product Sync | Shopify 实际导入并持久化的正式目录及同步结果。Not Started、Syncing、Synced、Failed。Shopify 授权与目录成功各自确认。 |
+| Coupons Import | Shopify、Excel 或已有适用动态券库的真实导入。Not Started、Importing、Imported、Failed。Excel 可独立导入既有 DTC 券库，沿用原工作簿页面。 |
+| Subscription Portal Link | DTC 有效的已保存订阅 HTTPS 链接。Not Configured、Configured、Not Applicable。沿用 Quikr 的发布链接。 |
+| Loyalty Integration | DTC Shopify 授权及同店 Toki 已核实配置。Not Connected、Connected、Not Applicable。 |
+| Batch Configuration | 原箱配置与同品牌渠道登记卡。Not Started、Draft、Configured。无卡的箱为 Draft。 |
+| Preview & Publish | 实际发布结果和当前可验证的 Campaign 配置。Not Ready、Ready to Publish、Published、Failed。只对 Campaign 使用的资源和实际批次条件判定。 |
+
+DTC 的两个适用性问题可独立跳过或启用。显式 No 保存为 Not Applicable，排除完成率分母。未知保持待确认，Yes 未配成显示 Pending 并保留任务自身状态。已有真实配置可推定适用。Integrations 可重新启用。Amazon 不显示 DTC 专属任务。Core 进度固定统计三项资源。三项完成且额外集成已复核时显示 Core Setup Complete。Launch Readiness 单独反映 Campaign 状态。已保存 Campaign 草稿优先于无关批次，创建 Campaign 无批次前置。实际批次投放才要求对应已配置的批次。Excel 不依赖 Shopify，订阅仅为链接，Loyalty 需 Shopify 和 Toki。
+
+从 Checklist 发起时取得有期限、品牌与渠道绑定的服务端 Return Context，记录 source=setup_checklist、task_id 及唯一允许的返回路径。普通保存成功回到 Checklist 并重读，直接进入配置页沿原成功行为。Shopify 把返回上下文绑定到一次性 OAuth state。Guided 授权成功后启动产品同步，Shopify 与 Product 的反馈分开按真实状态触发。异步进行中回到 Checklist 显示进行中，失败原地显示并可重试。统一 Success Modal 展示所完成任务、动态下一步和 Continue。页面刷新、主动离开和再次进入都能按已保存状态恢复。采用用户指定的七条成功标题，以及首次配置完成的三项摘要与 Go to Dashboard。
+
+| 可执行性 | 结果 |
+| --- | --- |
+| 选择、进行中、失败和返回凭据 | 用现有 `hommio_content_block` JSON 存储受保护的品牌后台元数据，使用专用块类型和按品牌渠道派生的主键。继续复用业务表，保留旧状态接口和原型行为。无数据库结构变更。 |
+| OAuth 与现有配置页 | 复用 Shopify OAuth、产品同步、优惠券库存、Quikr 快捷入口、Toki、箱容量和 Campaign 状态路径。Excel 码复用现有 FC 券活动和库存，明确来源，不查询 Shopify。 |
+| 发布前验证 | 以当前草稿和原发布规则为基准验证所用素材、商品、优惠、问卷、会员、订阅链接及实际批次。原正式发布事务仍是最终确认。 |
+| 单端口和性能 | 使用首屏并行预读及品牌渠道隔离。首个业务可见字段是已读取的真实 Shopify 状态和 Core 进度，目标为 4180 直达和侧栏均一秒内。 |
+
+验收顺序为红测、后端派生与持久化、配置页 Return Handler、最后走真实浏览器流程。受控非空数据覆盖七任务、完成与复开、失效、重复回调、跨品牌渠道、未开始／进行中／失败与重试、Excel 无 Shopify、已有草稿优先、无批次投放与指定批次投放、直接打开页面的原行为。记录 809／1440／1920 px 和 1150 px 150% 下真实字段绘制及行操作。外部 OAuth 与正式数据按当前账号权限另行记录。
+
+### S06 补充 · Setup Status 分组徽标配色（可开发，2026-12-04）
+
+按页面批注，为三个分组标题设置独立颜色。Required 用品牌陶土红，Conditional 用琥珀色，Launch 用信息蓝。各标签沿用项目的浅底及强调文字配色，保留文字含义和任务状态色。可执行性通过，仅修改分组徽标样式。4180 先复现三个徽标同色，再检查已登录页面和桌面缩放下的颜色、对比及实际连接状态。
+
+### F13 补充 · Integrations 详情按钮宽度（可开发，2026-12-04）
+
+品牌管理员打开正式集成详情时，Disconnect Shopify 等表单内的独立操作按钮按内容和内边距决定宽度，并与输入框左侧对齐。长按钮文案可在窄窗内换行。保留输入框宽度、按钮触发区域及原确认流程。可执行性通过，纠正纵向表单对子按钮的横向拉伸，沿用现有按钮样式。4180 先复现 Shopify 已连接时按钮与 URL 输入等宽，再验证 809／1440／1920 px 和 1150 px／150% 缩放。实点断开并取消，核对当前品牌已保存 Shopify URL 的直达及侧栏切换耗时。
+
+### F13 / DS01 · Integrations 视觉规范复核（可开发，2026-12-04）
+
+品牌运营依次检查 DTC 与 Amazon 的集成卡片及操作菜单、Shopify 授权与 Customer Account API、Klaviyo 授权与券分配入口、Toki 密钥、订阅链接编辑、Amazon 卖家及 SP-API、只读追踪和适用性设置。沿用正式配置入口与数据。标题说明占用容器可用宽度，英文文案使用自然大小写，独立按钮含卖家卡内操作按内容定宽。连接需要关注、读取失败和正常未连接有可读状态。读取失败提供重试，表单错误采用共享错误样式和提示，字段错误关联输入，失败保留草稿。确认、编辑和抽屉验证键盘焦点、取消及原有权限。
+
+可执行性通过。复用现行按钮、徽标、表单消息、对话框和读取接口。4180 先复现尺寸、反馈和编辑文案偏差，再按《UI 设计规范》及 DS01 复核。首屏业务字段为总览连接状态、Shopify 已保存店铺、Klaviyo 与 Toki 连接状态、订阅目的地、Amazon 卖家资料及各渠道已保存追踪值。验证桌面直达及对应入口点击后 1 秒内显示，覆盖 809、1280、1920 px 与 1150 px／150% 缩放。登录后实际读取和取消，授权、密钥保存和失效重试使用受控场景。
+
+### DS01 补充 · 页头返回按钮位于标题左侧（可开发，2026-12-04）
+
+品牌运营在 Brand Hub 页面使用已有返回按钮时，在主标题同行左侧找到它。包括各集成设置、带来源的 Integrations、Brand identity、订单及实物批次、消费者预览、问卷编辑及结果、菜谱编辑，以及商品和 Toki 样例配置的现有返回入口。原返回对象、渠道、查询及焦点行为保持。搜索及保存等主操作沿用标题右侧。说明独立全宽，长标题在窄窗口内换行。向导步骤、表单取消、弹窗与页内动作沿用各自布局。
+
+可执行性通过。复用页头结构与原导航控件。先在 4180 复现 Shopify 返回按钮位于右侧，再核对所有服务、Amazon 返回 Community、与保存并存的 Brand identity，以及资源、订单和预览的现有回跳。验证 809／1280／1920 px 与 1150 px／150% 缩放，首屏业务字段沿用各页已保存值或原样例字段，记录直达和现有入口切入耗时。
+
+### F13 补充 · DTC Integrations 保留四张卡片（可开发，2026-12-04）
+
+品牌运营在 DTC Integrations 的同一组网格看到 Shopify、Loyalty Integration、Subscription Portal Link、Klaviyo 四张卡片。取代独立 Setup preferences 区域。两张条件集成各自展示用途、有效状态和操作。未确认显示 Not confirmed，适用但未配置显示 Pending，已核实显示 Configured 或 Connected，显式跳过显示 Not Applicable 并可 Re-enable。每张卡保留原配置直达入口和适用性操作。显式跳过只更新 Checklist 适用性，保留已存链接和 Toki 密钥。读取失败显示可重试状态，保存失败保留卡片状态。只读保留状态及原配置查看入口，Amazon 渠道保留原有卡片。
+
+2026-12-04 展示修订。按用户确认，Integrations 卡片只用已保存配置或授权结果决定主状态。未连接显示 Not connected，未配置显示 Not configured。品牌可直接打开配置，无需 Mark Applicable。取代上段的 Not confirmed、Pending 和 Not Applicable 主徽标。已有跳过选择作为卡内 Skipped in setup 提示，菜单使用 Skip in setup 和 Resume setup，原 Checklist 的适用性规则继续执行。
+
+可执行性通过。复用品牌渠道的适用性接口、Checklist 派生规则、Quikr 链接和同一 Shopify 店铺的 Toki 状态。首屏一次读取四张卡片所需配置，并行查询、共享 Shopify 授权结果。没有新业务模块和数据库迁移。4180 先复现重复区域，再验证四张卡片、独立启用／跳过、刷新、配置回显、读取／保存失败和权限；从 809／1280／1920 px 与 1150 px／150% 缩放检查。冷直达及侧栏切入记录 Shopify 实际连接状态和订阅／Loyalty 状态可见耗时，目标均为一秒内。
+
+### F13 补充 · Shopify 与 Klaviyo 详情对齐 8081（可开发，2026-12-04）
+
+DTC 品牌运营在 4180 的 Shopify 和 Klaviyo 详情看到 8081 主内容区的无卡片配置布局。Shopify 依次展示 Step 1 Authorization 和 Step 2 Customer Account API，已授权状态条、店铺资料双列、回调与 Copy 同行，操作在右侧。Klaviyo 显示三项只读权限说明、真实授权或过期状态与账户资料，操作在右侧。仅此两页更新详情表单的按钮位置，取代 F13 按钮宽度条目的左对齐要求，并保留按内容定宽。Brand Hub 导航、回跳和当前品牌数据沿用现行逻辑。磁贴回调继续显示在第二步，DTC Tracking 移至两步之后，Klaviyo 保留分群券入口。保留连接、断开确认、取消、复制、保存、读写权限与失败重试。
+
+| 可执行性 | 结果 |
+| --- | --- |
+| 两版 UI 和当前动作 | 已登录对照 localhost:8081 和 127.0.0.1:4180。仅复用旧页外观与供应商图标，按钮接当前事件及地址。 |
+| 展示状态与账号信息 | 当前配置读取已有授权、店铺和账户元数据。使用已保存资料，前端只接收已掩码邮箱。保留只读账号的状态读取。 |
+| 桌面布局及耗时 | 先浏览器红测，再核对 809／1280／1920 px 与 1150 px／150% 缩放。首字段为 Shopify 已保存 URL、Klaviyo 已保存账户名或确实未配置时的连接状态。直达及从 Integrations 进入目标各一秒。用受控接口验证写操作，真实会话验证可见数据、复制和断开取消。 |
+
+### F13 / D23 补充 · Klaviyo 设置移除分群券快捷按钮（可开发，2026-12-04）
+
+按页面批注，从 Klaviyo settings 移除 Configure segment coupons 按钮。取代 D23 及上条保留该快捷入口的决定。品牌运营继续在此页读取授权状态并操作 Connect Klaviyo 或 Disconnect Klaviyo。原 Segment coupons 深链接仍可打开。可执行性通过，移除详情里的链接并复用设置与原分群路由。4180 先复现按钮仍存在，再在真实和受控浏览器验收按钮移除、授权操作与返回路径。首屏字段为当前账户名或未连接时的实际授权状态，记录直达与 Integrations 卡片进入耗时。
+
+### F13 / DS01 补充 · Integrations 详情返回图标（可开发，2026-12-04）
+
+按 Shopify 详情批注，各集成详情标题左侧的返回入口仅显示无可见边框的左箭头。沿用原返回地址、渠道、可访问名称及键盘焦点。可执行性通过，复用项目图标按钮样式及现有路由。4180 先复现带文案和边框的返回入口，再验证 809／1280／1920 px 和 1150 px／150% 缩放、键盘返回 Integrations 与 Amazon 返回 Community。首屏计时以 Shopify 已保存店铺直达及卡片进入可见为准。
+
+Shopify 与 Klaviyo 详情还原验收。4180 登录真实品牌后，在独立 Chrome 1280 px 用三轮未缓存业务结果的直达与 Integrations 卡片切入测量。Shopify 已保存域名直达 885／861／872 ms，切入 831／832／831 ms；Klaviyo 已保存账户名直达 840／862／862 ms，切入 831／816／830 ms。两页实际打开断开确认并取消，焦点回原按钮，Shopify 旧卡回调实际复制成功，Klaviyo 实际显示 Token expired。受控浏览器验证权限说明、回调排版、Shopify 保存和校验、OAuth 请求与失败反馈、断开流程、只读权限及追踪读取。真实授权、断开写入和凭据保存使用受控流程验收。
+
 ### Brand Hub 登录门禁与 Cookie 渠道（可开发，2026-12-04）
 
 运营从首页、旧书签、订单或设置深链进入时，服务端先确认品牌会话。游客只收到登录跳转，成功登录返回原业务页及有效筛选。会话失效或退出后再次访问、返回和其他已打开的后台标签页须回到登录。消费者入口、登录资源与授权回调保留各自的访问规则。

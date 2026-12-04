@@ -957,6 +957,18 @@ Shopify 发起的公开安装仅在 Brand Hub 已登录运营确认店铺及工�
 
 DTC 测试订单核销沿用 `fc_coupon_redemption`，以 `(customer_id, code, shopify_order_id)` 去重，并关联 `fc_coupon_assignment`。消费者券包读取已发券所属品牌和店铺。当 `fc_coupon_campaign.shopify_discount_node_id` 已登记、券码可用且 `customer_shopify_config` 是已验证店铺时，按绑店生成本张券的跳转链接，再统一读取该品牌的 `hommio_tracking`。
 
+### Brand Hub Setup Checklist（2026-12-04）
+
+Checklist 继续读取 `customer_shopify_config.status/shop_domain/access_token_ref` 及凭证存在性、`hommio_integration.status/toki_shop_domain/secret_ref`、正式 `hommio_product`／`hommio_coupon`、`hommio_toki_catalog.entries`、`hommio_quikr_link.shortcut/url`、指定渠道的 `hommio_box` 与 `hommio_card`、以及 `hommio_campaign.status/draft_payload/ends_at`。Amazon 工作簿沿用 `reorder_discount.source_import_id` 作为导入证据。发布前检查仅用活动实际选择的资源。首页不写业务数据。
+
+DTC Integrations 的四张卡片复用 `scope=preferences`。适用性读同一品牌的 `brand_setup_applicability`，订阅读已保存的 Quikr 订阅 HTTPS 地址，会员读同店 Shopify 及 Toki 授权。Shopify 状态共用同一次授权查询，Klaviyo 读取原账户及凭据状态。返回实际配置状态与独立的 Checklist 跳过选择，状态读取不查询商品、券、批次或活动。
+
+复用 `hommio_content_block`。五个独立的 `block_type` 为 `brand_setup_applicability`、`brand_setup_attempt`、`brand_setup_return`、`brand_setup_distribution` 和 `brand_setup_oauth`。以 `owner_type='default'`、独立的品牌／渠道 UUID 归属写入，分别保存适用性布尔值、尝试状态与请求 ID、一次引导上下文、已核对的分发批次引用和 Shopify OAuth state 关联。上下文增加登录用户和到期时间绑定。OAuth state 以摘要索引，回调原子消费后校验 Shopify HMAC，记录中无授权码或凭证。消费者 Banner 查询仍按各自 owner 和 hero 筛选。
+
+Excel 券复用 `fc_coupon_campaign`、`fc_coupon_code` 和 `hommio_coupon`。以 `excel:` 开头的稳定标识识别工作簿来源，DTC 发行仍走现有库的来源枚举和卡端库存。管理员界面展示 Excel；不会建立 Shopify 折扣关联。导入保留发行方为草稿且新券禁用，品牌从原券编辑入口启用时同步激活该发行方。批量码的限领值来自工作簿库存。重复导入不回滚已领／已核销状态。无新增表、字段、约束或迁移。
+
+2026-12-04 Shopify 与 Klaviyo 详情展示复用 `customer_shopify_config.shop_name`、`shop_email`，以及 `customer_klaviyo_config.account_name`、`account_email`、`token_expires_at` 和既有授权状态。详情使用 `GET /api/brand-config?view=brand-hub-integrations` 的只读投影，返回已掩码邮箱，跳过供应商资料刷新。复制回调、保存顾客凭据、连接与断开继续走各自原路径。只读账号仍由集成状态接口提供可见状态。
+
 ### F06 · Shopify 公开应用隐私请求
 
 `POST /webhooks/shopify/privacy` 使用专为 Hommio 应用配置的 `SHOPIFY_PRIVACY_CLIENT_ID` 和 `SHOPIFY_PRIVACY_CLIENT_SECRET`。在原始正文上验签，并核对签名正文与 Shopify HTTP 头的店铺域名。`hommio_shopify_privacy_request` 由服务端专用账号写入，以 `(app_client_id, shop_id, topic, event_id)` 去重。`topic` 支持 `customers/data_request`、`customers/redact`、`shop/redact`。`event_id` 优先用事件 ID，其次用投递 ID。数据库成功保存才返回 200，重复投递保留原状态。

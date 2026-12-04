@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { CouponCatalogRow } from "../brand-console/workflows.js";
 import { getSupabase } from "../clients/supabase.client.js";
+import { importCouponWorkbookRows, parseCouponWorkbookRows } from "../coupons/import-workbook.js";
+import { setupAttempt } from "./setup-checklist-live.js";
 import { importSelectedShopifyCodeDiscounts, previewShopifyCodeDiscounts } from "../coupons/sync-campaigns-from-shopify.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { findCampaignById, listCampaignsByCustomerId } from "../repositories/coupon-campaign.repo.js";
@@ -61,6 +63,7 @@ async function shopifyCandidates(customerId: number) {
 
 export async function handleLiveCoupons(req: IncomingMessage, res: ServerResponse, pathname: string, url: URL) {
   res.setHeader("Cache-Control", "private, no-store");
+  let finishAttempt: Awaited<ReturnType<typeof setupAttempt>> = null;
   try {
     const channel = url.searchParams.get("channel");
     if (channel !== "dtc" && channel !== "amazon") {
@@ -93,7 +96,7 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
       const coupons = realCatalog(rows).filter(row => row.source === source).map(row => {
         const campaign = row.source === "shopify" ?
           (row.campaignId ? byId.get(row.campaignId) : byDiscount.get(row.externalId)) : undefined;
-        return {...row,campaignId:campaign?.campaign_id??null,
+        return {...row,importSource:row.externalId.startsWith("excel:")?"excel":undefined,campaignId:campaign?.campaign_id??null,
           shopifyLinked:Boolean(campaign?.shopify_discount_node_id),distributionMode:campaign?.distribution_mode,
           campaignStatus:campaign?.status};
       });
@@ -107,6 +110,14 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
     if (req.method === "POST" && (!canWrite || req.headers["sec-fetch-site"] === "cross-site" ||
         req.headers["content-type"]?.split(";")[0] !== "application/json")) {
       errorJson(res,403,"Same-origin requests from a brand administrator are required.");
+      return;
+    }
+    if (req.method === "POST" && pathname === endpoint + "/imports/excel") {
+      finishAttempt = await setupAttempt(req, res, customerId, channel, "coupons");
+      const body = await readJsonBody<{ rows?: unknown }>(req, 64_000);
+      const imported = await importCouponWorkbookRows(customerId, parseCouponWorkbookRows(body.rows));
+      await finishAttempt?.("succeeded");
+      json(res, 200, { imported });
       return;
     }
     const provider = await db.from("hommio_integration").select("status").eq("customer_id",customerId).eq("provider","toki").maybeSingle();
@@ -173,6 +184,11 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
         errorJson(res,404,"Coupon unavailable on this channel.");
         return;
       }
+      if (row.externalId.startsWith("excel:") && row.campaignId) {
+        const issuer = await db.from("fc_coupon_campaign").update({ status: body.enabled ? "active" : "draft" })
+          .eq("customer_id", customerId).eq("campaign_id", row.campaignId).eq("campaign_key", row.externalId);
+        if (issuer.error) throw issuer.error;
+      }
       json(res,200,{id:row.id,enabled:body.enabled,claimLimit:limit});
       return;
     }
@@ -186,6 +202,7 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
       return;
     }
     if (pathname === endpoint+"/imports" && body.action === "import") {
+      finishAttempt = await setupAttempt(req, res, customerId, channel, "coupons");
       const ids = body.ids;
       if (!Array.isArray(ids) || !ids.length || ids.length > 100 || !ids.every(id =>
           typeof id === "string" && /^gid:\/\/shopify\/Discount(?:Code)?Node\/\d+$/.test(id))) {
@@ -203,9 +220,11 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
           onConflict:"customer_id,source,external_id",ignoreDuplicates:true,
         }).select("id");
         if (error) throw error;
+        await finishAttempt?.("succeeded");
         json(res,200,{imported:data?.length??0});
         return;
       }
+      await finishAttempt?.("succeeded");
       json(res,200,{imported:0});
       return;
     }
@@ -260,6 +279,7 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
     }
     errorJson(res,400,"Check the coupon action.");
   } catch (error) {
+    await finishAttempt?.("failed").catch(() => {});
     const message = toErrorMessage(error,"Could not complete the coupon request.");
     errorJson(res,error instanceof AuthError ? error.statusCode : 400,
       /^Vault resolve failed/i.test(message) ? "Shopify authorization is incomplete. Reconnect the store to continue." : message);

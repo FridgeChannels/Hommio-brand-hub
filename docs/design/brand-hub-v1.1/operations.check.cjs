@@ -106,10 +106,10 @@ test('Quikr saves a subscription destination and surveys keep timing and card li
   await page.goto(destination('resources/quikr'));
   const subscription=page.getByRole('rowgroup',{name:'Manage subscription'});
   await subscription.getByRole('button',{name:'Edit'}).click();
-  const editor=page.getByRole('dialog',{name:'Edit Request Configuration'});
+  const editor=page.getByRole('dialog',{name:'Edit request configuration'});
   await editor.getByRole('button',{name:'Override',exact:true}).click();
   await editor.getByLabel('Destination URL').fill('https://fieldwork.example/manage');
-  await editor.getByRole('button',{name:'Save Changes',exact:true}).click();
+  await editor.getByRole('button',{name:'Save changes',exact:true}).click();
   assert.equal(await subscription.getByRole('link').getAttribute('href'),'https://fieldwork.example/manage');
   await page.goto(destination('resources/surveys/SUR-002'));
   await page.evaluate(()=>{
@@ -137,7 +137,7 @@ test('legacy Quikr matching still requires an eligible card and stays outside th
 test('Amazon onboarding confirms the catalog and returns to Analytics',()=>check(async page=>{
   await page.goto(destination('resources/products?setup=1&channel=amazon'));
   await page.getByRole('button',{name:'Confirm catalog'}).click();
-  await page.getByRole('link',{name:'Back to Analytics'}).click();
+  await page.locator('.heading-title').getByRole('link',{name:'Back to Analytics'}).click();
   await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>Hub.get('setup-products',false)),true);
 }));

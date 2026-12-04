@@ -89,7 +89,8 @@ test('Amazon setup and Products share the verified seller and refresh the saved 
     await drawer.getByLabel('LWA Client Secret').fill('test-client-secret');
     await drawer.getByLabel('LWA Refresh Token').fill('rejected');
     await drawer.getByRole('button', { name: 'Verify and save' }).click();
-    await drawer.getByText('Amazon denied access.').waitFor();
+    await drawer.locator('.res-error[role="alert"]').getByText('Amazon denied access.').waitFor();
+    assert.equal(await drawer.getByLabel('LWA Refresh Token').inputValue(),'rejected');
     await drawer.getByLabel('LWA Refresh Token').fill('accepted-fixture');
     await drawer.getByRole('button', { name: 'Verify and save' }).click();
     await page.getByText('SP-API credentials saved', { exact: true }).waitFor();

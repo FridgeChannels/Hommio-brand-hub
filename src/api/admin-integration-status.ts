@@ -61,7 +61,7 @@ async function loadShopifyProfile(req: IncomingMessage, res: ServerResponse): Pr
   return shopifyFact(profile, false);
 }
 
-async function klaviyo(customerId: number): Promise<ConnectionFact> {
+export async function readKlaviyoConnection(customerId: number): Promise<ConnectionFact> {
   const config = await getKlaviyoConfigByCustomerId(customerId);
   const connected = config && await hasSecret(config.oauth_token_ref ?? klaviyoOauthTokenRef(customerId));
   if (!connected) return { status: "disconnected", account: "", ...(getKlaviyoOAuthApp(customerId) ? { canConnect: true } : {}) };
@@ -83,7 +83,7 @@ async function amazon(customerId: number): Promise<ConnectionFact> {
   return { status: connected ? "connected" : configured ? "unknown" : "disconnected", configured };
 }
 
-const readers = { shopify, klaviyo, toki, amazon };
+const readers = { shopify, klaviyo: readKlaviyoConnection, toki, amazon };
 const channelProviders = { dtc: ["shopify", "klaviyo", "toki"], amazon: ["amazon"] } as const;
 
 export async function handleIntegrationStatus(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {

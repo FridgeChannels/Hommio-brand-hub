@@ -136,7 +136,7 @@ test('Recipes preserves edits on failures, supports actual controls and fits des
     for (const time of [listDirect, listClick, editClick, editDirect]) assert.ok(time < 1000);
     console.log('1280px fixture list direct / click, edit direct / click (ms):', [listDirect, listClick, editDirect, editClick].map(Math.round).join(' / '));
 
-    await link('Back to Recipes').click();
+    await page.locator('.heading-title').getByRole('link',{name:'Back to Recipes',exact:true}).click();
     await link('Create Recipe').click();
     await page.getByRole('heading', { name: 'Create Recipe', exact: true }).waitFor();
     const inlinePreview = page.locator('aside.recipe-preview-panel');
@@ -224,7 +224,7 @@ test('Recipes preserves edits on failures, supports actual controls and fits des
       await button('Done').click();
       await inlineFrame.getByRole('heading', { name: 'Fresh bowl', level: 1 }).waitFor();
     }
-    await link('Back to Recipes').click();
+    await page.locator('.heading-title').getByRole('link',{name:'Back to Recipes',exact:true}).click();
     await page.getByRole('dialog', { name: 'Unsaved Changes' }).getByRole('button', { name: 'Save', exact: true }).click();
     await link('Fresh bowl').waitFor();
     await (await revealAction(page, 'link', 'Edit Fresh bowl')).click();

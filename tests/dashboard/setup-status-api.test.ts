@@ -4,20 +4,22 @@ import { expect, it, vi } from "vitest";
 import { handleSetupStatus } from "../../src/api/admin-setup-status.js";
 import { AuthError } from "../../src/lib/auth/errors.js";
 
-const auth = vi.hoisted(() => vi.fn(async () => ({ customer: { id: 71, status: 1 } })));
+const auth = vi.hoisted(() => vi.fn(async () => ({ customer: { id: 71, status: 1 }, authUser: { id: "brand-owner" } })));
 vi.mock("../../src/lib/auth/getCurrentCustomer.js", () => ({ getCurrentCustomer: auth }));
-vi.mock("../../src/clients/secrets.client.js", () => ({ hasSecret: async () => true }));
+vi.mock("../../src/clients/secrets.client.js", () => ({ hasSecret: async () => true, klaviyoOauthTokenRef: (id: number) => `fixture-${id}` }));
+vi.mock("../../src/clients/vault.client.js", () => ({ vaultHasSecret: async (ref: string) => ref === "toki-fixture" }));
 vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: () => db }));
 const calls: URL[] = [];
 let failProducts = false;
 let hasSellerAccount = false;
+let integrationCards = false;
 const db = createClient("http://localhost:54321", "test-key", { global: { fetch: async (input, init) => {
   const url = new URL(String(input));
   expect(init?.method).toBe("GET");
   calls.push(url);
   const table = url.pathname.split("/").pop();
   const data: Record<string, unknown> = {
-    customer_shopify_config: { shop_domain: "shop.example", access_token_ref: "test" }, reorder_selling_account: hasSellerAccount ? [{ seller_id: "A12345" }] : [],
+    customer_shopify_config: { shop_domain: "shop.example", access_token_ref: "test", status: "active" }, reorder_selling_account: hasSellerAccount ? [{ seller_id: "A12345" }] : [],
     hommio_product: [{ external_id: "p-strawberry" }], hommio_coupon: [{ external_id: "live-coupon" }],
     hommio_campaign: [], hommio_integration: { status: "ready" },
     order: [{ id: 1 }, { id: 2 }], hommio_box: [{ id: "a", order_id: 1 }], hommio_order_channel: [{ order_id: 2, channel: "amazon" }],
@@ -27,6 +29,9 @@ const db = createClient("http://localhost:54321", "test-key", { global: { fetch:
     const withoutAmazon = url.searchParams.get("amazon") === "is.null";
     return Response.json(withoutAmazon ? [{ id: 1 }] : []);
   }
+  if (integrationCards && table === "hommio_integration") return Response.json({ status: "ready", toki_shop_domain: "shop.example", secret_ref: "toki-fixture" });
+  if (integrationCards && table === "hommio_content_block") return Response.json([{ block_type: "brand_setup_applicability", payload: { task: "loyalty", applicable: false } }]);
+  if (integrationCards && table === "hommio_quikr_link") return Response.json([{ shortcut: "subscription", title: "My subscription", url: "https://shop.example/portal" }]);
   if (failProducts && table === "hommio_product") return Response.json({ message: "unavailable" }, { status: 503 });
   return Response.json(data[table!] ?? []);
 } } });
@@ -75,7 +80,7 @@ it("checks batch existence at the database without truncating large brands to a 
 });
 
 it("uses the signed-in brand's connection in the V1.1 live status view, including for a read-only account", async () => {
-  auth.mockResolvedValueOnce({ customer: { id: 71, status: 2 } });
+  auth.mockResolvedValueOnce({ customer: { id: 71, status: 2 }, authUser: { id: "brand-owner" } });
   expect(await read("dtc", "&view=live")).toMatchObject({ code: 200, body: { store: true } });
   expect(calls.find(url => url.pathname.endsWith("/customer_shopify_config"))?.searchParams.get("customer_id")).toBe("eq.71");
 });
@@ -87,4 +92,40 @@ it("does not represent a saved Amazon seller ID as authorization", async () => {
   } finally {
     hasSellerAccount = false;
   }
+});
+
+it("reads the four DTC cards together, shares Shopify verification and keeps a saved skip", async () => {
+  integrationCards = true;
+  try {
+    auth.mockResolvedValueOnce({ customer: { id: 71, status: 2 }, authUser: { id: "brand-owner" } });
+    const result = await read("dtc", "&view=checklist&scope=preferences");
+    expect(result).toMatchObject({ code: 200, body: { channel: "dtc", canWrite: false,
+      providers: { shopify: { status: "connected" }, klaviyo: { status: "disconnected" } },
+      tasks: {
+        subscription: { applicable: true, complete: true, status: "Configured" },
+        loyalty: { applicable: false, configured: true, complete: false, status: "Not Applicable" },
+      },
+    } });
+    expect(calls.map(url => url.pathname.split("/").at(-1)).sort()).toEqual([
+      "customer_klaviyo_config", "customer_shopify_config", "hommio_content_block", "hommio_integration", "hommio_quikr_link",
+    ]);
+    expect(calls.find(url => url.pathname.endsWith("/hommio_content_block"))?.searchParams.get("block_type")).toBe("in.(brand_setup_applicability)");
+    expect(calls.every(url => url.searchParams.get("customer_id") === "eq.71")).toBe(true);
+  } finally {
+    integrationCards = false;
+  }
+});
+
+
+it("derives live checklist statuses from tenant, catalog, saved choices and registered cards", async () => {
+  const result = await read("dtc", "&view=checklist");
+  expect(result.code).toBe(200);
+  expect(result.body.tasks.map(({ id, status }: { id: string; status: string }) => [id, status])).toEqual([
+    ["shopify", "Connected"], ["products", "Synced"], ["coupons", "Imported"], ["subscription", "Not Configured"],
+    ["loyalty", "Not Connected"], ["batch", "Not Started"], ["publish", "Not Ready"],
+  ]);
+  expect(result.body.next.id).toBe("additional");
+  expect(calls.every(url => url.searchParams.get("customer_id") === "eq.71")).toBe(true);
+  expect(calls.some(url => url.pathname.endsWith("/hommio_campaign") && url.searchParams.get("select")?.includes("draft_payload"))).toBe(true);
+  expect(calls.filter(url => url.pathname.endsWith("/order")).some(url => url.searchParams.get("select")?.includes("hommio_card!inner"))).toBe(true);
 });

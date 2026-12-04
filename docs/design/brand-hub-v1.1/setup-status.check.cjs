@@ -1,89 +1,72 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const http = require('node:http');
-const { readFile } = require('node:fs/promises');
-const { join, extname } = require('node:path');
 const { chromium } = require('playwright');
 
-test('V1.1 Setup Status reads authenticated facts for the selected channel on entry and refresh', async () => {
+const origin = 'http://127.0.0.1:4180';
+
+test('Setup Status authenticates, refreshes and reloads the selected channel without any other tenant facts', async () => {
   const requests = [];
   let published = true;
   let unauthorized = false;
-  const files = { '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png' };
-  const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, 'http://localhost');
-    if (url.pathname === '/api/admin/setup-status') {
-      requests.push([req.method, url.searchParams.get('channel'), url.searchParams.get('view')]);
-      res.writeHead(unauthorized ? 401 : 200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify(unauthorized ? { error: 'Unauthorized' } : {
-        store: false, loyalty: null,
-        products: url.searchParams.get('channel') === 'amazon' ? 'empty' : 'available',
-        rewards: 'sample', batches: null, published,
-      }));
-    }
-    if (url.pathname.startsWith('/brand/')) {
-      const html = await readFile(join(__dirname, 'index.html'), 'utf8');
-      res.writeHead(200, { 'Content-Type': 'text/html' });
-      return res.end(html.replace('<head>', '<head><base href="/brand-ui-assets/">'));
-    }
-    if (url.pathname.startsWith('/brand-ui-assets/')) {
-      const path = join(__dirname, url.pathname.slice('/brand-ui-assets/'.length));
-      try {
-        const file = await readFile(path);
-        res.writeHead(200, { 'Content-Type': files[extname(path)] || 'application/octet-stream' });
-        return res.end(file);
-      } catch {}
-    }
-    res.writeHead(404);
-    res.end();
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  let browser;
+  const browser = await chromium.launch();
   try {
-    browser = await chromium.launch({ channel: 'chrome' });
     const page = await browser.newPage();
-    const origin = 'http://127.0.0.1:' + server.address().port;
-    const row = label => page.getByRole('row', { name: new RegExp('^' + label) });
-    const expectStatus = (label, status) => row(label).getByText(status, { exact: true }).waitFor({ timeout: 3500 });
+    await page.route('**/api/admin/setup-status?**', route => {
+      const url = new URL(route.request().url());
+      const channel = url.searchParams.get('channel');
+      requests.push([route.request().method(), channel, url.searchParams.get('view')]);
+      const amazon = channel === 'amazon';
+      const statuses = { shopify: 'Not Connected', products: amazon ? 'Not Started' : 'Synced',
+        coupons: 'Not Started', subscription: 'Not Configured', loyalty: 'Not Connected',
+        batch: 'Draft', publish: published ? 'Published' : 'Not Ready' };
+      const paths = { shopify: '/brand/settings/integrations/'+(amazon?'amazon':'shopify'), products: '/brand/resources/products',
+        coupons: '/brand/resources/rewards', subscription: '/brand/resources/quikr', loyalty: '/brand/settings/integrations/toki',
+        batch: '/brand/magnets/batches', publish: '/brand/magnets/publications' };
+      const tasks = Object.entries(statuses).filter(([id]) => !amazon || !['subscription', 'loyalty'].includes(id))
+        .map(([id,status]) => ({id,status,destination:paths[id],applicable:true,complete:status==='Synced'||status==='Published'}));
+      return route.fulfill({ status: unauthorized ? 401 : 200, json: unauthorized ? { error: 'Unauthorized' } :
+        { tasks, canWrite: false, core: { completed: amazon ? 0 : 1, total: 3 }, additional: { completed: 0, total: 2 },
+          launch: statuses.publish, next: { ...tasks[0], label: amazon ? 'Amazon Connection' : 'Shopify Connection' } } });
+    });
+    const row = id => page.locator('[data-setup-task="'+id+'"]');
+    const expectStatus = (id, status) => row(id).getByText(status, { exact: true }).waitFor({ timeout: 3500 });
     await page.goto(origin + '/brand/setup-status?channel=dtc');
-    await expectStatus('Product Sync', 'Catalog available');
-    await expectStatus('Shopify Connection', 'Not Connected');
-    await expectStatus('Batch Configuration', 'Unknown');
-    await expectStatus('Coupons Import', 'Sample data');
-    await expectStatus('Recharge Connection', 'Link only');
-    assert.deepEqual(requests, [['GET', 'dtc', 'live']]);
+    await expectStatus('products', 'Synced');
+    await expectStatus('shopify', 'Not Connected');
+    await expectStatus('batch', 'Draft');
+    await expectStatus('coupons', 'Not Started');
+    await expectStatus('subscription', 'Not Configured');
+    assert.deepEqual(requests, [['GET', 'dtc', 'checklist']]);
     assert.equal(await page.locator('[data-setup-task]').count(), 7);
-    assert.equal(await row('Product Sync').getByRole('link').getAttribute('href'), '/brand/resources/products');
-    assert.equal(await page.getByRole('link', { name: 'Shopify Connection', exact: true }).first().getAttribute('href'),
-      '/brand/settings/integrations');
+    assert.equal(await row('products').getByRole('link', { name: 'Product Sync', exact: true }).getAttribute('href'), '/brand/resources/products');
+    assert.equal(await row('shopify').getByRole('link', { name: 'Shopify Connection', exact: true }).getAttribute('href'), '/brand/settings/integrations/shopify');
 
-    await row('Product Sync').getByRole('link').click();
-    await page.getByRole('link', { name: 'Setup Status', exact: true }).first().click();
-    await expectStatus('Preview & Publish', 'Published');
-    assert.deepEqual(requests[1], ['GET', 'dtc', 'live']);
+    await row('products').getByRole('link', { name: 'Product Sync', exact: true }).click();
+    await page.getByRole('link', { name: 'Setup Status', exact: true }).click();
+    await expectStatus('publish', 'Published');
+    assert.deepEqual(requests[1], ['GET', 'dtc', 'checklist']);
 
     published = false;
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-    await expectStatus('Preview & Publish', 'Not Published');
-    assert.deepEqual(requests[2], ['GET', 'dtc', 'live']);
+    await expectStatus('publish', 'Not Ready');
+    assert.deepEqual(requests[2], ['GET', 'dtc', 'checklist']);
 
     await page.getByLabel('Sales channel').selectOption('amazon');
-    await expectStatus('Product Sync', 'Not Started');
-    assert.deepEqual(requests[3], ['GET', 'amazon', 'live']);
+    await expectStatus('products', 'Not Started');
+    assert.deepEqual(requests[3], ['GET', 'amazon', 'checklist']);
     assert.equal(await page.locator('[data-setup-task]').count(), 5);
-    assert.equal(await row('Shopify Connection').count(), 0);
+    assert.equal(await page.getByRole('link', { name: 'Shopify Connection', exact: true }).count(), 0);
 
     unauthorized = true;
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-    await expectStatus('Product Sync', 'Unknown');
     const signIn = page.getByRole('link', { name: 'Sign in', exact: true });
     await signIn.waitFor({ timeout: 3500 });
     const signInTarget = new URL(await signIn.getAttribute('href'), origin);
     assert.equal(signInTarget.pathname, '/login');
     assert.equal(signInTarget.searchParams.get('redirectedFrom'), '/brand/setup-status?channel=amazon');
-    assert.equal(await page.getByText('Published', { exact: true }).count(), 0);
-    assert.equal(await page.getByText('Next step', { exact: true }).count(), 0);
+    assert.equal(await page.locator('[data-setup-task]').count(), 0);
+    assert.equal(await page.getByRole('heading', { name: 'Next Step', exact: true }).count(), 0);
   } finally {
-    try { await browser?.close(); } finally { server.close(); }
+    await browser.close();
   }
 });

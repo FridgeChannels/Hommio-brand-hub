@@ -13,6 +13,15 @@ import {
   type SaveBrandConfigInput,
 } from "../services/brand-config.service.js";
 
+function maskIntegrationEmail(email: string | null | undefined): string | null {
+  const address = email?.trim() ?? "";
+  const separator = address.lastIndexOf("@");
+  if (separator <= 0 || separator === address.length - 1) return null;
+  const name = address.slice(0, separator);
+  const maskedName = name.length === 1 ? "*" : name.length === 2 ? `${name[0]}*` : `${name[0]}***${name.at(-1)}`;
+  return maskedName + address.slice(separator);
+}
+
 export async function handleGetBrandConfig(
   _req: IncomingMessage,
   res: ServerResponse,
@@ -36,10 +45,19 @@ export async function handleGetBrandConfig(
           scopes: shop.scopes,
           status: shop.status,
           hasAccessToken: shop.hasAccessToken,
+          shopName: shop.shopName,
+          maskedShopEmail: maskIntegrationEmail(shop.shopEmail),
           shopifyCustomerAccountClientId: shop.shopifyCustomerAccountClientId,
           hasShopifyCustomerAccountClientSecret: shop.hasShopifyCustomerAccountClientSecret,
         },
-        klaviyo: { oauthAppConfigured: config.klaviyo.oauthAppConfigured, hasOAuthToken: config.klaviyo.hasOAuthToken },
+        klaviyo: {
+          oauthAppConfigured: config.klaviyo.oauthAppConfigured,
+          hasOAuthToken: config.klaviyo.hasOAuthToken,
+          tokenExpired: config.klaviyo.tokenExpired,
+          accountName: config.klaviyo.accountName,
+          maskedAccountEmail: maskIntegrationEmail(config.klaviyo.accountEmail),
+          needsReconnectForAccountProfile: config.klaviyo.needsReconnectForAccountProfile,
+        },
       });
       return;
     }

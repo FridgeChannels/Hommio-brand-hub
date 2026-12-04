@@ -137,10 +137,12 @@
     document.getElementById('amz-resource-error').hidden=true;
     message.textContent='Reading Amazon listings and catalog details…';
     let result;
-    try {result=await H.settingsRequest(adminProducts+'catalog','POST',{action:'amazon-sync',accountId});}
+    const setup=H.setup?.capture('products');
+    try {result=await H.settingsRequest(adminProducts+'catalog','POST',{action:'amazon-sync',accountId},H.setup?.headers('products'));}
     finally {message.textContent='';}
     if(!active(productsPath))return;
     close();
+    if(result.count>0&&await H.setup?.complete('products',undefined,setup))return;
     H.refreshProductCatalog();
     H.toast(result.count+' products synced'+(result.archived?' · '+result.archived+' no longer available':'')+'.');
   }));
@@ -266,10 +268,11 @@
   H.action('amz-coupon-commit', el => perform(el, couponsPath, async () => {
     const d = draft;
     if (!ready(d)) return;
+    const setup=H.setup?.capture('coupons');
     const result = await request('/discounts/coupons/import','POST',{...d.file,sellingAccountId:d.accountId,
       assignments:[...d.selected].map(([rowNumber,ids]) => ({rowNumber,productVersionIds:[...ids]})),
       acknowledgeUnmappedColumns:d.ack,isVisibleOnFc:d.visible});
-    if (active(couponsPath)) { close(); await read(couponsPath); H.toast(`${result.imported} coupons imported.`); }
+    if (active(couponsPath)) { close(); if(result.imported>0&&await H.setup?.complete('coupons',undefined,setup))return; await read(couponsPath); H.toast(`${result.imported} coupons imported.`); }
   }));
 
   function promotions() {

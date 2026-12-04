@@ -46,8 +46,8 @@ export function brandWorkspaceDestination(pathname: string, query: URLSearchPara
       page = integrations + "/" + step;
       channel = "dtc";
       copy(step + "_oauth");
-    } else page = integrations;
-    next.set("setup", "1");
+    } else page = "/brand/setup-status";
+    if (page !== "/brand/setup-status") next.set("setup", "1");
   } else if (pathname === "/brand-config") {
     const section = query.get("section") || (query.has("shopify_oauth") ? "shopify" : query.has("klaviyo_oauth") ? "klaviyo" : "");
     if (["shopify", "coupon-modes", "klaviyo", "toki", "amazon"].includes(section)) {

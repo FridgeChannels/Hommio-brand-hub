@@ -58,6 +58,11 @@ async function fixtures(page) {
       channel, providers:Object.fromEntries(keys.map(key => [key,providers[key]])),
     } });
   });
+  await page.route('**/api/admin/setup-status?*', route => route.fulfill({status:state.status,json:{
+    channel:'dtc',providers,canWrite:state.canWrite,store:providers.shopify.status,
+    tasks:{subscription:{applicable:null,complete:false,status:'Not Configured'},
+      loyalty:{applicable:true,complete:providers.shopify.status==='connected',status:providers.shopify.status==='connected'?'Connected':'Not Connected'}},
+  }}));
   await page.route('**/api/brand-config?view=brand-hub-integrations', route => route.fulfill({ json:{
     shopifyOAuthAppConfigured:true, shopify:null, klaviyo:{ oauthAppConfigured:true, hasOAuthToken:false },
   } }));
@@ -70,13 +75,9 @@ async function fixtures(page) {
   for (const provider of ['shopify','klaviyo']) {
     await page.route('**/api/' + provider + '/oauth/disconnect', route => disconnect(route, provider));
   }
-  await page.route('**/api/admin/connections', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json:{
-      toki:{ connected:providers.toki.status === 'connected' },
-    } });
-    assert.deepEqual(route.request().postDataJSON(), { action:'disconnect-toki' });
-    return disconnect(route, 'toki');
-  });
+  await page.route('**/api/admin/connections', route => route.fulfill({ json:{
+    toki:{ connected:providers.toki.status === 'connected' },
+  } }));
   const sellers = [{
     id:'seller-1', label:'US shop', marketplace_code:'US', marketplace_domain:'amazon.com',
     marketplace_id:'ATVPDKIKX0DER', seller_id:'EXAMPLE', storefront_url:'https://www.amazon.com/stores/fixture', status:'active',
@@ -114,10 +115,15 @@ test('Integration cards show only the current connection actions and refresh aft
       const shopifyConnect = await disconnected(page,'shopify');
       const field = card(page,'shopify').getByText('Not connected',{exact:true});
       const direct = await shownAt(field);
-      assert.equal(await card(page,'recharge').getByRole('button',{name:'Connect',exact:true}).isEnabled(),false);
-      const tokiDisconnect = await connected(page,'toki');
+      const portal=card(page,'recharge').getByRole('heading').getByRole('link',{name:'Subscription Portal Link',exact:true});
+      assert.match(await portal.getAttribute('href'),/\/brand\/resources\/quikr\?edit=subscription/);
+      const tokiSettings=card(page,'toki').getByRole('heading').getByRole('link',{name:'Loyalty Integration',exact:true});
+      await tokiSettings.waitFor();
+      const tokiCard=card(page,'toki');
+      await tokiCard.getByText('Not connected',{exact:true}).waitFor();
+      assert.equal(await tokiCard.getByRole('button',{name:'Disconnect',exact:true,includeHidden:true}).count(),0);
       const klaviyoDisconnect = await connected(page,'klaviyo');
-      await card(page,'klaviyo').getByText('Token refresh required',{exact:true}).waitFor();
+      await card(page,'klaviyo').locator('.badge.warning').getByText('Token refresh required',{exact:true}).waitFor();
 
       await shopifyConnect.click();
       await page.getByRole('button',{name:'Connect Shopify',exact:true}).waitFor();
@@ -129,22 +135,19 @@ test('Integration cards show only the current connection actions and refresh aft
       assert.ok(direct<1000 && switched>=0 && switched<1000, direct + '/' + switched + ' ms');
       console.log(width + 'px Shopify direct/sidebar ' + Math.round(direct) + '/' + Math.round(switched) + ' ms');
 
-      await tokiDisconnect.click();
+      await klaviyoDisconnect.click();
       const dialog = page.getByRole('dialog');
       await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
       assert.deepEqual(calls,[]);
-      await tokiDisconnect.click();
+      await klaviyoDisconnect.click();
       state.reject = true;
-      const confirm = dialog.getByRole('button',{name:'Disconnect Toki',exact:true});
+      const confirm = dialog.getByRole('button',{name:'Disconnect Klaviyo',exact:true});
       await confirm.click();
-      await dialog.getByText('Temporarily unavailable. Try again.',{exact:true}).waitFor();
-      assert.deepEqual(calls,['toki']);
-      assert.equal(await tokiDisconnect.count(),1);
+      await dialog.locator('.res-error[role="alert"]').getByText('Temporarily unavailable. Try again.',{exact:true}).waitFor();
+      assert.deepEqual(calls,['klaviyo']);
+      assert.equal(await klaviyoDisconnect.count(),1);
       state.reject = false;
       await confirm.click();
-      await disconnected(page,'toki');
-      await klaviyoDisconnect.click();
-      await dialog.getByRole('button',{name:'Disconnect Klaviyo',exact:true}).click();
       await disconnected(page,'klaviyo');
 
       providers.shopify = { status:'connected',shop:'fixture.myshopify.com' };
@@ -153,9 +156,10 @@ test('Integration cards show only the current connection actions and refresh aft
       await shopifyDisconnect.click();
       await dialog.getByRole('button',{name:'Disconnect Shopify',exact:true}).click();
       await disconnected(page,'shopify');
-      assert.deepEqual(calls,['toki','toki','klaviyo','shopify']);
+      assert.deepEqual(calls,['klaviyo','klaviyo','shopify']);
       await page.reload();
-      for (const provider of ['shopify','klaviyo','toki']) await disconnected(page,provider);
+      for (const provider of ['shopify','klaviyo']) await disconnected(page,provider);
+      await tokiSettings.waitFor();
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await context.close();
     }
@@ -197,9 +201,9 @@ test('Restricted users and unavailable status cannot send a disconnect request',
     const { calls,state } = await fixtures(page);
     state.canWrite = false;
     await page.goto(origin + base + '?channel=dtc');
-    await (await connected(page,'toki')).click();
+    await (await connected(page,'klaviyo')).click();
     await page.getByRole('dialog').getByText('Configuration is read only for this account.',{exact:true}).waitFor();
-    assert.equal(await page.getByRole('dialog').getByRole('button',{name:'Disconnect Toki',exact:true}).count(),0);
+    assert.equal(await page.getByRole('dialog').getByRole('button',{name:'Disconnect Klaviyo',exact:true}).count(),0);
     assert.deepEqual(calls,[]);
     state.status = 503;
     await page.reload();

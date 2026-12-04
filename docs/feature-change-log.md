@@ -1835,6 +1835,84 @@
 - 用户授权测试通过后将 Community 迁移应用到线上。17 项定向测试与全新 PostgreSQL 隔离回放通过，核对规则保存、回传时间、去重、可见范围和权限。
 - 线上应用并登记 `20261203075225_hommio_community_discovery`。设置、任务及采集接口就绪，普通数据库角色不能直接读取队列。MOSH QA 824 DTC 在 Brand Hub 保存测试规则及刷新回显后恢复原规则。Library、Consumer Preview、实卡社区接口均读回同三条已有帖子。原有 11 条线上帖子保持，线上任务表仍为空。
 
+## 2026-12-04 · Brand Hub Setup Checklist
+
+- 按用户十节产品定义启动 S06 扩展，取代早期「Setup Status 只读清单」决定，保留真实状态、当前渠道和现有配置入口。开发清单与本版范围登记七任务、依赖、返回、反馈和验收。
+- 可执行性已核对。正式 Excel 原入口缺持久化，Shopify 授权和目录导入是独立操作，箱子存在不能判定已分发。复用既有数据库表、授权 state、FC 券码、实际登记卡及发布规则，使用专用配置块存适用性与返回元数据。
+- 红测。状态 Vitest 因缺新派生模型失败；4180 Chromium 找不到 Brand Hub Setup 主标题。新增用例覆盖进度、适用性、正式状态、无批次草稿及引导入口。派生模型实现后定向 Vitest 5/5。
+- 实现。原 Setup Status 接入真实状态、适用性、下一步和统一反馈。Checklist 返回上下文和 Shopify OAuth state 使用现有配置块保存，OAuth state 一次消费，授权后独立启动目录同步。Quikr 链接、Toki、券码、批次分发确认和活动发布沿用原入口。DTC Excel 使用现有 FC 码池并保留明确来源，数据库结构无变更。
+- 4180 Chrome 实地只读直达进入 Brand Hub Setup 并显示登录要求，当前浏览器无可用品牌会话，真实非空品牌字段、第三方授权和正式发布留待已登录环境验证。
+- 合并验收。定向 Vitest 42/42，工作台入口和旧书签 Vitest 36/36，`npm run typecheck`、`npm run build`、`git diff --check`通过。4180 的 Setup Checklist、Setup Status、Analytics、Quikr 和 Audience 页面专项 29/29，正式 Integrations 与 Settings 脚本另均通过。受控操作走通条件项重启、订阅返回与直达、Shopify／商品两次反馈、Excel 无 Shopify 导入、指定批次保存、无批次发布、正式分组发布、失败重试和 Dashboard 重开。
+- 首屏验收。4180 受控 DTC 的 Shopify Connected 在 809、1440、1920 px 与 1150 px／150% 缩放下直达 94–111 ms、侧栏 129–132 ms，无整页横向溢出。现有 Analytics 的实值字段 37 在 1161 px 直达／Logo 切换为 142／164 ms。Integrations 的 DTC 已保存商店在 1280 px 单独复测为 241／97 ms，Amazon 已配置账户 140／98 ms。Quikr 样例商品和地址直达 69–74 ms、切换 39–46 ms。真实品牌会话的非空数据及第三方正式写入继续待验。
+
+## 2026-12-04 · Integrations 详情按钮宽度
+
+- 需求与规格。按 809 px Shopify 已连接页面批注，Disconnect Shopify 及同类独立操作按钮以内容决定宽度。核对「正式 Integrations 卡片按连接状态展示操作」记录，保留原权限与确认。开发清单及本版范围已登记。
+- 红测。4180 Chrome 的正式设置回归在 809 px 复现按钮和 Shopify URL 输入框同为 531 px，新增宽度断言按预期失败。
+- 实现。`insights.css` 把集成详情原生表单的直接按钮左对齐并限定在表单宽度内，使用内容宽度。
+- 验证。4180 已登录 MOSH QA 的 Shopify 详情实测按钮 149 px、URL 输入框 531 px，左侧对齐。实点断开后取消，仍显示已连接的断开入口。受控 Chrome 在 809／1440／1920 px 和 1150 px／150% 缩放通过按钮宽度、长保存按钮与溢出检查。DTC 1280 px 已保存 Shopify 店铺字段直达／切入 134／98 ms，Amazon 配置字段 100／98 ms，均为受控数据。带 `HUB_LIVE_ORIGIN=http://127.0.0.1:4180` 的 `settings-native.check.cjs`、`live-integrations.check.cjs` 及 `git diff --check` 通过。
+
+## 2026-12-04 · Integrations 视觉规范复核
+
+- 按用户要求用 UI UX Pro Max 逐项对照《UI 设计规范》及 DS01，查阅 F13 按连接状态展示操作、详情按钮宽度及 Quikr 订阅编辑记录。按 F13 / DS01 在开发清单及本版范围登记状态反馈、卖家按钮及文案修正和验证。
+- 4180 已登录 MOSH QA，809 px 下实点 DTC 的 Shopify 操作菜单及取消确认、Klaviyo 和 Toki 表单、订阅编辑及取消，切 Amazon 实点新增和移除未保存卖家。卖家移除按钮与输入同为 485 px。订阅编辑显示 `Edit Request Configuration` 和 `Save Changes`，项目采用自然大小写。
+- 红测。4180 的设置、连接状态、Quikr 和 Amazon 专项分别复现无关联的 Shopify URL 错误、状态失败无重试、弹窗标题大小写差异，以及 SP-API 校验失败未显示错误提示样式。
+- 扩展红测。适用性读取失败缺少可操作的区块提示。1150 px／150% CSS 缩放下，通用 Actions 菜单将工作区实测坐标再次按缩放绘制，导致 Shopify 菜单项落在视口外。
+- 修正。`insights.js/css`、`settings-native.js` 使用共享语义色和错误组件，增加区块重试、字段关联、内容宽度与空消息收起。`setup-checklist.js` 反馈条件项读取和保存。`quikr-destinations.js` 统一弹窗大小写与忙碌反馈。`hub.js` 将操作菜单的定位坐标换算成浮层布局尺寸，保留菜单原有键盘关闭逻辑。相关正式状态接口与第三方接入方式沿用原实现。
+- 总览截图复核及红测确认订阅入口高于同排卡片主操作。订阅卡的说明沿用次级文字色，按钮与同排卡片底部对齐。
+- 已登录 4180 MOSH QA，809 px。总览页介绍与父容器均为 573 px，订阅和 Klaviyo 按钮底边同为 755 px，无整页横向溢出。键盘打开 Shopify Actions 后焦点进入 Settings，Esc 回原按钮。点断开后取消。进入 Klaviyo 的 Segment coupons，打开订阅弹窗确认保存地址及 Keywords 焦点并取消。Amazon 新增和移除未保存账户，移除按钮由 485 px 变为 187 px，与 485 px 输入左对齐。测试后浏览器停在 DTC Integrations。
+- 已登录首字段上界含浏览器操作与可见性检测耗时。809 px 下 DTC 总览 Shopify Connected 三次复测直达 700–707 ms、侧栏 672–786 ms；Shopify 店铺 377–400／465–475 ms；DTC 已保存 UTM 382–494／473–484 ms；Klaviyo 未连接 689／483 ms，Toki 未连接 396／385 ms，订阅已保存地址 389／467 ms；Amazon 总览未连接 372／394 ms、详情卖家未配置 374／465 ms。首轮 DTC 总览侧栏 1009 ms、追踪切换 1000 ms。该真实账户 Amazon 追踪与卖家均未配置，非空追踪与卖家及授权写入用受控场景。
+- 4180 受控 Chrome 在 809／1280／1920 px 及 1150 px／150% 缩放下通过 `live-integrations.check.cjs`，总览及服务已加载字段直达／入口切换为 64–202／36–178 ms。`settings-native.check.cjs` 验证回调复制、Shopify 校验、Klaviyo 失败重试、Toki 拒绝和验证、Amazon Logo／复选项／卖家、取消及权限；`live-tracking.check.cjs` 两渠道追踪值及失败重读通过。`node --test --test-concurrency=1` 的 `integration-cta`、`amazon-catalog`、`quikr-destinations`、`setup-checklist` 四组共 22 通过，真实实卡样本分支按测试条件跳过。Quikr 操作专项另通过。`npm test --` 定向集成、OAuth、Toki、Quikr、Amazon、追踪和 Checklist 共 41 项通过，`npm run typecheck`、修改脚本 `node --check` 及 `git diff --check` 通过。
+
+## 2026-12-04 · 页头返回按钮左置
+
+- 需求及可执行性。用户在 809 px Shopify 详情指出 Integrations 返回按钮应在标题左侧，并要求统一同类按钮。核对 F13 / DS01、Brand identity 的右侧保存规则与订单、问卷、预览原返回入口。已写入开发清单、本版范围和视觉规范。复用各页原有动作与返回地址。
+- 红测。4180 Chrome 的 `live-integrations.check.cjs` 在 809 px 复现 Integrations 按钮在标题右侧，同排左置断言按预期失败。
+- 实现。`hub.js/css` 以共享标题组渲染 `back`，订单的独立页头复用同一标题组。Integrations、Brand identity、订单、实物批次、消费者预览、Survey、Recipes、商品与 Toki 样例的已有返回入口迁移到该组。Order Batches 的旧书签也可返回对应订单。保留 Brand identity 右侧保存和标题说明全宽。
+- 实操。4180 已登录 MOSH QA，809 px 的 Shopify 返回按钮右边为 339 px，标题左边为 351 px，二者同高居中；说明和页头均为 573 px。键盘 Enter 返回 Integrations，再从 Actions 实点进入，已保存店铺直达／切入 509／794 ms。Klaviyo、Toki 点击回总览，Amazon 点击 Back to Community 后仍为 Amazon 渠道。已保存订单实际购买数量直达／点击 461／706 ms，All orders 返回列表。浏览器停回 DTC Shopify。
+- 验证。`live-integrations.check.cjs` 在 809／1280／1920 px 及 1150 px／150% 通过几何位置、全宽说明及原返回目标。供应商字段直达／切入 64–198／32–120 ms。`settings-native.check.cjs` 通过，含 Brand identity 左返回与右保存。订单数量受控 146／31 ms，Order Batches 首批次 81 ms；消费者预览样例首卡直达／点击 308／53 ms；Amazon 商品样例确认并返回 Analytics。Recipe 受控保存标题直达／点击 82／64 ms，Survey 首题样例 79／96 ms，Membership 样例 VIP 103／31 ms，Toki 样例券名 92／68 ms。
+- 命令结果。Community、Membership、Recipes、Survey 的 `node --test` 29 项通过，订单、实物批次、预览及 Amazon 商品返回定向 3 项通过。`npm test -- tests/dashboard/brand-workspace-entry.test.ts tests/dashboard/integration-status.test.ts` 44 项通过。`npm run typecheck`、JS `node --check` 与 `git diff --check` 通过。旧订单脚本指向停用的 4178，旧综合营销样例依赖直出的 Preview，跨项目 Toki 钱包用例未取得 Sample customer；本轮返回位置和路径已用 4180 和独立样例的定向浏览器操作复核。
+
+## 2026-12-04 · Integrations 四卡片
+
+- 按用户确认采用同一组四张 DTC 卡片。核对 F13 / DS01、Setup Checklist 的适用性和 DS02 对象菜单规则。开发清单及本版范围登记在现有卡片里合并状态、配置和适用性操作，取代独立 Setup preferences。
+- 红测。`node --test` 的 DTC Integrations 专项在 4180 读到四张卡片，同时发现仍有一个独立 Setup preferences 区域，按预期失败。
+- 展示修订。用户指出未连接已经能表达不可用，卡片无需 Mark Applicable。开发清单登记取代初版 Not confirmed／Pending／Not Applicable 主徽标，以实际配置决定主徽标，跳过和恢复沿用已有 Checklist 选择且放在卡内菜单。
+- 红测。未配置订阅卡的菜单仍有 Mark Applicable，更新后的 4180 浏览器用例按预期失败。
+- 实现。`insights.js/css` 保留四张 DTC 卡，订阅和 Loyalty 卡同时承接配置链接、主徽标及 Setup 操作。`setup-checklist.js` 复用 Actions、原保存及错误重试。卡片用 Configured／Not configured 或 Connected／Not connected 表示实际业务状态，菜单保留 Skip in setup／Resume setup。已跳过的配置仍可查看且保留真实状态。Checklist 能独立恢复原适用性判断。
+- 首屏读取。`first-resource-read.js` 预读 DTC 总览现有 `scope=preferences`。`setup-checklist-live.ts` 与 `setup-progress.repo.ts` 合并卡片响应，复用 Shopify 授权、Klaviyo 状态、Quikr 链接、Toki 验证和品牌适用性，只查卡片所需字段，同店核验和显式跳过区分。保留 Amazon 与各服务详情原读取。
+- 实操。4180 已登录 MOSH QA，809 px 确认仅四卡片，无整页横向溢出。订阅已保存链接显示 Configured，Loyalty 显示 Not connected；实际由 Actions 打开订阅编辑并取消，Connect Toki 直接进入原 Toki 设置。菜单显示 Connect Toki 和 Skip in setup。跳过与恢复、写失败、读失败重试及只读权限由受控浏览器覆盖。
+- 首屏耗时。受控 Chrome 覆盖 809／1280／1920 px 与 1150 px／150% 缩放，DTC Shopify 连接状态直达／侧栏 76–89／48–65 ms，订阅 Configured 109–122／82–98 ms。最终 809 px 已登录三轮全卡状态中，直达 685／699／1396 ms，侧栏 683／685／776 ms，含浏览器操作和可见性检测耗时。首次直达超过一秒，后续复测达标。
+- 测试。`npm test -- tests/dashboard/setup-checklist.test.ts tests/dashboard/setup-status-api.test.ts tests/dashboard/integration-status.test.ts` 23 项通过，`npm run typecheck` 通过。`live-integrations.check.cjs`、`live-tracking.check.cjs` 与 `integration-cta`／`setup-checklist` 的 12 项浏览器回归通过。专项覆盖未标记适用即可配置、真实状态与跳过可并存、恢复、错误反馈及 Amazon 渠道隔离。
+
+## 2026-12-04 · Shopify 与 Klaviyo 详情 UI 对齐 8081
+
+- 按用户要求对照两页已登录画面。核对 F13「详情按钮宽度」「Integrations 视觉规范复核」和 DS01「页头返回按钮左置」。只替换两页详情主内容的布局和样式。保留工作区导航、已有功能和状态口径，详情表单操作回到旧版右侧。已登记开发清单及本版范围。
+- 红测。4180 现有正式设置浏览器用例加入参考页断言，Klaviyo 三项权限列表期望非空、实际为空，按预期失败。另覆盖 Shopify 两步顺序、回调复制同排、操作右对齐及真实字段在模板中的呈现。
+
+## 2026-12-04 · 移除 Klaviyo 分群券快捷按钮
+
+- 按 809 px 页面批注删除 Configure segment coupons。核对 D23 与 F13 详情原决定，开发清单及本版范围已登记此次变更。授权、返回与分群深链接沿用现有路径。
+- 红测。4180 浏览器的正式 DTC 回归读到 Klaviyo 设置页仍有一个分群券链接，目标为零，断言按预期失败。
+- 实现。移除 `insights.js` 正式与独立样例 Klaviyo 模板中的快捷链接及专用容器。更新现有浏览器用例为断言无该链接、直接验证原分群路由。
+- 验证。4180 已登录 MOSH QA 在 809 px 验证 Klaviyo 页面无分群快捷按钮、Connect Klaviyo 可用，实点页头返回并从 Klaviyo 卡重进。未连接状态及授权按钮可见的直达／卡片进入为 1527／460 ms，复测 468／454 ms。定向 `design-system.check.cjs` 通过并验证分群深链接；`settings-native.check.cjs` 通过 Klaviyo 授权状态、断开取消及无快捷链接断言，后续停在 Shopify 回调复制按钮选择器。`node --check` 与 `git diff --check` 通过。
+
+## 2026-12-04 · Integrations 详情返回图标
+
+- 按 809 px Shopify 页头批注，移除同类供应商详情返回按钮的可见文字与边框。核对 DS01 标题左置和 F13 详情规格，开发清单、本版范围及 UI 设计规范已登记。复用现有图标按钮和返回路径。
+- 红测。4180 浏览器验证返回入口应仅有图标，实际仍读到可见文字 Integrations，断言按预期失败。
+- 实现。`insights.js` 的共享供应商详情页头使用现有 `.icon-btn` 和左箭头。可访问名称、返回地址和渠道继续由原入口决定。
+- 验证。4180 已登录 MOSH QA，809 px 的 Shopify 页头显示左箭头，点击区域为 40 × 40 px，边框透明，文字为空。用 Enter 返回 Integrations，再从 Shopify 卡进入设置。已保存店铺直达首轮 1005 ms，复测 389／383 ms，卡片进入 470 ms。受控 `design-system.check.cjs` 验证四个供应商在 809／1280／1920 px 及 1150 px／150% 下的左置、无可见边框、键盘焦点和返回目标，Amazon 仍返回原 Community。两项定向浏览器回归、`node --check` 和 `git diff --check` 通过。
+
+## 2026-12-04 · Shopify 与 Klaviyo 详情 UI 对齐 8081 验收
+
+- 实现。正式 Shopify 与 Klaviyo 改用 760 px 无卡片表单，复用旧供应商图标及原事件绑定。Shopify Tracking 移到两步之后，接近可见区域时读取。配置接口复用已保存的供应商名称、掩码邮箱与令牌状态，取消可写详情的重复状态查询。只读账号继续用状态接口。沿用后续页面批注中的左箭头和 Klaviyo 分群券快捷按钮移除决定，保留额外回调与原授权、复制、保存、断开和确认行为。
+- 首轮真实登录。Shopify 已保存店铺可见，复制及断开取消通过；Klaviyo 实际账户名、Token expired 及断开取消通过。Shopify 冷直达为 1365 ms，其后为 861／862 ms；从 Integrations 进入为 815／813／813 ms。接入已有首屏预读，让配置与工作区账号并行，并消费同一配置请求，复验真实字段耗时。
+- 复核发现并行预读配置会让只读账号发出原先不会发出的配置请求。首屏预读改为复用工作区账号检查，确认有写配置权限后只发一次详情读取。只读用例继续验证无配置请求。
+- 只读红测复现轻量 Shopify 状态收到已存域名后停在 Checking。恢复已登录只读用户的完整状态核验，继续使用原状态接口，无配置读取与写入。
+- 最终验收。4180 真实账号 1280 px 桌面，Shopify 已保存店铺直达 885／861／872 ms、卡片进入 831／832／831 ms。Klaviyo 已保存账户名直达 840／862／862 ms、卡片进入 831／816／830 ms。实点两页断开并取消，焦点回到按钮。Shopify 旧卡回调复制成功，DTC Tracking 当前状态可见。实际授权写入、断开提交及凭据保存用受控接口覆盖。
+- 命令。4180 的 `settings-native.check.cjs`、`live-integrations.check.cjs`、`live-tracking.check.cjs`、`design-system.check.cjs` 的返回图标专项与 `integration-cta.check.cjs` 通过。受控覆盖 809、1280、1440、1920 px 和 1150 px／150% 缩放。配置投影、集成状态与 Shopify OAuth 的 Vitest 18 项、`npm run typecheck`、JS 语法和 `git diff --check` 通过。
+
 ## 2026-12-04 · Tuft & Paw DTC 演示数据与真实店铺联测
 
 - 用户确认本次使用 Shopify `bmyvk3-td.myshopify.com`。同店已安装 Klaviyo 和 Toki。Shopify 建立 Really Great Cat Litter、Cove Litter Box、Dock Bowl 三个草稿；逐条读回测试声明、售价及 `READY` 主图，均无公开商品地址。
@@ -1892,3 +1970,20 @@
 - 用 QA 824 登录 4180，确认无 Toki，五项和普通开卡均可在原界面编辑、Review changes、Publish changes、刷新回显。真实分值 7 在 1259 像素窗口的两轮直达／侧栏切换为 865／814 和 868／831 毫秒。完成后恢复原来的停用配置。
 - MOSH QA 824 DTC 物理卡 `MOSH-QA-2125139D866E6555` 在手机尺寸 Chrome 浏览 `Blueberry overnight oats` 满五秒记 3 分，在 `Chocolate Sea Salt` 商品面板实际点击 Buy now 记 2 分，同操作重试未重复发放。老卡已有 370 次当月打开，规则发布后的下一次打开记普通 1 分和月度 4 分。实际券包余额从 59 到 69 分。
 - 首开和第 4 次临界在共享库使用全新 QA 登记与同一实卡的独立回滚事务各验一次。首开只有 7 分，前三次无月度奖励，第 4 次跨 UTC 日后同一原始事件记普通 1 分和月度 4 分，第 5 次与请求重试未重复记账。回滚保留原历史。用该实卡已验证的 Shopify 店铺顾客会话回放两次入库，仅记一次 5 分，亦回滚。本机 5173 无经 Shopify 登记的 HTTPS 回调，刷新态显示 Connect unavailable，入口返回 409。真实顾客重新授权、同卡回跳和持久的 5 分到账仍待打开可用 HTTPS 入口复验。
+
+## 2026-12-04 · 本地 main 同步 21ccb15
+
+- 拉取远端的会话校验、Cookie 渠道和 Shopify 商户授权更新。合并 12 处文件冲突，保留本地 Setup Checklist、两页配置外观及原未提交改动。Shopify 由远端新版流程选择店铺，已确认的 Checklist 上下文随签名授权流回传并触发商品同步。
+- 117 项定向 Vitest、`npm run typecheck`、4180 原生设置浏览器用例与匿名登录保护专项通过。依赖按锁文件安装，当前 Node 22.17.0 低于仓库声明的 Node 25 要求，安装有版本提示。
+
+## 2026-12-04 · Setup Status 分组徽标配色
+
+- 按 809 px 页面批注为 Required、Conditional、Launch 分别配色。核对 S06、项目颜色系统及视觉规范。开发清单和本版范围已登记，复用现有浅底徽标组件与主题色。
+- 红测。4180 的 Setup Checklist 浏览器用例读取 3 个分组徽标，实测只有 1 种底色，按预期失败。
+- 实现与验收。`setup-checklist.js` 为三组指定配色，`operations.css` 用现有品牌文字和浅底定义 Required。4180 已登录 MOSH QA 在 809 px 核对 Required 陶土红、Conditional 琥珀色及 Launch 信息蓝，文字对比度依次为 7.35、6.02、6.73。Shopify Connected 仍显示项目成功色。受控回归覆盖 809／1280／1920 px 与 1150 px／150% 并走通条件项选择、刷新和后续跳转。真实 Shopify 已连接状态首轮直达／侧栏分别为 1364／2100 ms，直达复测 859 ms，含浏览器操作与可见性检测。定向浏览器回归、`node --check`、`git diff --check` 通过。
+
+## 2026-12-04 · 提交并推送 Brand Hub 现有改动
+
+- 按用户确认提交本机工作区改动，合入远端积分提交 `2ea595e`。变更记录同时保留积分验证与本地 Setup Checklist、集成页面的进度。
+- 推送前浏览器回归复现 Checklist 的旧用例未提供页面会话，因会话门槛重定向登录。定向更新 `setup-checklist.check.cjs`，让用例使用同一受控页面与账号响应，正式鉴权继续由现有入口验证。
+- 121 项定向 Vitest、类型检查、4180 Settings 原生浏览器流程和 9 项 Checklist 浏览器用例通过。受控 Shopify Connected 在 809／1440／1920 px 与 1150 px／150% 缩放下直达 95–112 ms，侧栏进入 115–132 ms。合并后的差异格式检查通过。

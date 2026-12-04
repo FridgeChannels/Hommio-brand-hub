@@ -386,7 +386,7 @@ test('formal recipe and segment views use current records, retain their routes a
       const segment = main.getByText('All shoppers', { exact: true });
       const segmentDirect = await visible(segment);
       await goto('/settings/integrations/klaviyo?channel=dtc');
-      const segmentClick = await clickField(main.getByRole('link', { name: 'Configure segment coupons', exact: true }), segment);
+      assert.equal(await main.locator('a[href*="/brand/resources/segments"]').count(), 0);
       for (const channel of ['dtc', 'amazon']) {
         await goto('/resources/recipes?channel=' + channel);
         const name = channel === 'amazon' ? 'Amazon oat cup' : recipe.title;
@@ -411,8 +411,8 @@ test('formal recipe and segment views use current records, retain their routes a
         assert.ok(cookingDirect < 1000 && cookingClick < 1000);
         console.log(`${width}px fixture ${channel} recipe ${Math.round(cookingDirect)}/${Math.round(cookingClick)} ms`);
       }
-      assert.ok(segmentDirect < 1000 && segmentClick < 1000);
-      console.log(`${width}px fixture DTC segment ${Math.round(segmentDirect)}/${Math.round(segmentClick)} ms`);
+      assert.ok(segmentDirect < 1000);
+      console.log(`${width}px fixture DTC segment ${Math.round(segmentDirect)} ms (direct)`);
     } finally {
       await page.close();
     }
@@ -471,6 +471,49 @@ test('Brand Hub uses a white page background on direct entry and sidebar navigat
   }
 });
 
+test('provider settings use icon-only return links on desktop and at 150% zoom', async () => {
+  const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
+  try {
+    await page.route('**/api/**', route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/api/auth/me') return route.fulfill({ json: { customer: { nickname: 'QA brand' }, access: { canWriteConfig: true } } });
+      if (url.pathname === '/api/brand-config') return route.fulfill({ json: { shopify: { shopDomain: 'qa-shop.myshopify.com', hasAccessToken: true, status: 'active' } } });
+      return route.fulfill({ status: 401, json: { error: 'Sign in' } });
+    });
+    for (const [provider, channel, label, destination] of [
+      ['shopify', 'dtc', 'Integrations', '/settings/integrations'], ['klaviyo', 'dtc', 'Integrations', '/settings/integrations'],
+      ['toki', 'dtc', 'Integrations', '/settings/integrations'], ['amazon', 'amazon', 'Back to Community', '/resources/community'],
+    ]) {
+      for (const [width, zoom] of [[809, 1], [1280, 1], [1920, 1], [1150, 1.5]]) {
+        await page.setViewportSize({ width, height: 749 });
+        const params = new URLSearchParams({ channel });
+        if (provider === 'amazon') params.set('returnTo', root + destination);
+        await page.goto(`${origin}${root}/settings/integrations/${provider}?${params}`);
+        await page.evaluate(value => { document.body.style.zoom = value; }, zoom);
+        const heading = page.locator('main .heading-title');
+        const back = heading.getByRole('link', { name: label, exact: true });
+        assert.equal((await back.innerText()).trim(), '', 'the return link displays only its arrow');
+        assert.equal(await back.locator('svg[aria-hidden="true"]').count(), 1);
+        const dimensions = await back.evaluate(el => {
+          const style = getComputedStyle(el);
+          const bounds = el.getBoundingClientRect();
+          return { width: bounds.width, height: bounds.height, right: bounds.right,
+            titleLeft: el.nextElementSibling.getBoundingClientRect().left, border: style.borderTopColor };
+        });
+        assert.equal(dimensions.border, 'rgba(0, 0, 0, 0)');
+        assert.ok(dimensions.width >= 40 && dimensions.height >= 40 && dimensions.right < dimensions.titleLeft);
+        await back.focus();
+        assert.ok(await back.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle === 'solid'));
+        await back.press('Enter');
+        await page.waitForURL(url => url.pathname === root + destination);
+        assert.equal(await page.getByRole('combobox', { name: 'Sales channel' }).inputValue(), channel);
+      }
+    }
+  } finally {
+    await page.close();
+  }
+});
+
 test('formal DTC Coupons removes the segment header action while retaining import and inventory', async () => {
   const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
   try {
@@ -511,7 +554,8 @@ test('formal DTC Coupons removes the segment header action while retaining impor
     await detail.waitFor({ state: 'hidden' });
 
     await page.goto(origin + root + '/settings/integrations/klaviyo?channel=dtc');
-    await main.getByRole('link', { name: 'Configure segment coupons', exact: true }).click();
+    assert.equal(await main.locator('a[href*="/brand/resources/segments"]').count(), 0, 'Klaviyo omits the segment shortcut');
+    await page.goto(origin + root + '/resources/segments?channel=dtc');
     await main.getByText('All shoppers', { exact: true }).waitFor();
     await page.evaluate(() => document.addEventListener('click', () => performance.mark('coupons-sidebar'), { capture: true, once: true }));
     await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Coupons', exact: true }).click();

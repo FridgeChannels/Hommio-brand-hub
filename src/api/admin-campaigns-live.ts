@@ -8,6 +8,7 @@ import { maxBannerUploadBytes, prepareCampaignBanner } from "../services/campaig
 import { cardOutbound, publicUrl } from "./card-outbound.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { cardContext, consumerOrigin } from "./registered-card.js";
+import { assertGuidedBatchTargets, setupAttempt } from "./setup-checklist-live.js";
 import { assertRequestCanWriteConfig } from "./tenant-context.js";
 
 const endpoint = "/api/admin/campaigns";
@@ -144,6 +145,7 @@ async function handleAudience(req: IncomingMessage, res: ServerResponse, pathnam
 export async function handleLiveCampaigns(req: IncomingMessage, res: ServerResponse, pathname: string, url: URL, customerId: number) {
   const channel = url.searchParams.get("channel") === "amazon" ? "amazon" : "dtc";
   const db = getSupabase();
+  let finishAttempt: Awaited<ReturnType<typeof setupAttempt>> = null;
   try {
     if (pathname === audienceEndpoint || pathname.startsWith(audienceEndpoint + "/")) {
       await handleAudience(req, res, pathname, url, customerId, channel);
@@ -183,17 +185,21 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         errorJson(res, 400, "Check the campaign action and revision.");
         return;
       }
+      if (body.action === "publish") finishAttempt = await setupAttempt(req, res, customerId, channel, "publish");
       const payload = body.data as Record<string, unknown> | undefined;
+      if (finishAttempt) await assertGuidedBatchTargets(customerId, channel, payload);
       const grouped = payload?.audienceMode === "groups" && ["draft", "publish"].includes(body.action);
       const { data, error } = await db.rpc(grouped ? "hommio_change_group_campaign" : "hommio_change_campaign", {
         p_customer:customerId,p_channel:channel,p_action:body.action,p_id:body.id??null,p_revision:body.revision??null,p_data:body.data??{},
       });
       if (error) throw error;
+      await finishAttempt?.("succeeded");
       json(res, 200, data);
     } else {
       errorJson(res, 405, "Method not allowed");
     }
   } catch (error) {
+    await finishAttempt?.("failed").catch(() => {});
     const code = error && typeof error === "object" && "code" in error ? error.code : null;
     if (error instanceof AuthError) errorJson(res, error.statusCode, error.message);
     else if (code === "P0002") errorJson(res, 404, "Campaign not found in this channel.");

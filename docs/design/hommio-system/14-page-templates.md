@@ -14,6 +14,8 @@
 
 页面级搜索使用 `Hub.pageSearch`，由 `Hub.head` 放入标题右侧。窄窗口让页头操作换行，表格滚动留在容器中。弹窗选择、详情标签和专用查找保持在所属内容区域。
 
+已有的页面级返回入口使用 `Hub.head` 的 `back` 参数，与主标题在同一组并放在标题左侧。窄窗口保持这组在一起，标题按可用宽度换行。右侧 `actions` 和 `search` 沿用页头的操作区，说明另起全宽行。
+
 Campaign 的 Review & Publish 在 Basic information 里显示 Banner page。活动页使用保存的地址作为链接，商品页使用同渠道商品名作为链接。已选商品无法投放时显示 Product page unavailable，尚无目标时显示 Not set。
 
 Recipes 的 Consumer Preview 弹窗复用 Brand identity 的手机框与真实消费者页面。列表预览已保存内容，编辑器的 Preview 预览点击时的当前输入。编辑页内嵌的 Consumer Preview 复用同一手机框，在编辑短暂停顿后更新；和弹窗分别维护加载及连接状态。

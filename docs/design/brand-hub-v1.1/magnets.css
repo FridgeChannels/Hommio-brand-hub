@@ -97,7 +97,6 @@ tr[data-do=mx-go],tr[data-do=mx-card-detail]{cursor:pointer}.mx-meta{display:blo
   margin: 0; overflow-wrap: anywhere;
 }
 .order-statusline { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); margin: var(--space-2) 0 0; color: var(--muted); }
-.order-back { display: none; }
 .order-paper { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .order-lines, .order-delivery { min-width: 0; padding: 24px var(--order-inset); }
 .order-lines h2, .order-delivery h2 {
@@ -166,8 +165,6 @@ tr[data-do=mx-go],tr[data-do=mx-card-detail]{cursor:pointer}.mx-meta{display:blo
 .order-record-action p { margin: 0; flex-basis: 100%; }
 .order-record-action > span { color: var(--gold); font-size: var(--text-small); }
 @media (max-width: 760px) {
-  .order-back { display: block; margin-bottom: var(--space-2); }
-  .order-back .btn { padding-inline: 0 var(--space-2); }
   .order-sheet { --order-inset: 16px; }
   .order-heading { margin-bottom: var(--space-4); }
   .order-lines, .order-delivery { padding-block: var(--space-4); }
@@ -191,7 +188,6 @@ tr[data-do=mx-go],tr[data-do=mx-card-detail]{cursor:pointer}.mx-meta{display:blo
   .order-artwork .mx-proofs figure { width: 44px; }
 }
 
-.order-batches-title { display:flex; align-items:center; gap:var(--space-3); }
 .order-batches-back { display:grid; place-items:center; width:38px; height:38px; border-radius:50%; color:var(--secondary); text-decoration:none; }
 .order-batches-back:hover { background:var(--soft); color:var(--accent); }
 .order-batches-back:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }

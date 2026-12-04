@@ -317,7 +317,7 @@
   function openEditor(item) {
     draft={item,words:[...item.keywords],mode:item.override ? 'override' : item.url ? 'default' : 'missing',context:context()};
     editor=dialogNode('qk-editor-title');
-    editor.innerHTML='<div class="overlay-head"><h2 id="qk-editor-title">Edit Request Configuration</h2>'+
+    editor.innerHTML='<div class="overlay-head"><h2 id="qk-editor-title">Edit request configuration</h2>'+
       '<button type="button" class="icon-btn" aria-label="Close" data-do="qk-close">'+H.icon('close')+'</button></div>'+
       '<form class="qk-editor" novalidate><div class="overlay-body">'+
       '<dl class="qk-capability"><dt>Capability</dt><dd>'+h(capabilities[item.kind])+'</dd></dl>'+
@@ -325,13 +325,13 @@
       '<div class="qk-keyword-field"><div class="qk-chips" data-qk-chips></div>'+
       formField('keywords','Keywords','','qk-keyword-error','autocomplete="off" placeholder="Type a keyword and press Enter" autofocus')+
       (H.ctx.query.get('term') ? button('Add “'+H.ctx.query.get('term')+'”','qk-add-term',{variant:'ghost'}) : '')+'</div>'+
-      '<div class="qk-destination-fields">'+formField('name','Destination Name',item.name)+
+      '<div class="qk-destination-fields">'+formField('name','Destination name',item.name)+
       formField('url','Destination URL',item.url,'qk-url-error','inputmode="url" spellcheck="false" maxlength="2048"')+
       '<div class="qk-destination-controls" data-qk-controls></div></div></fieldset>'+
       (live ? '<p class="muted small qk-save-scope" data-qk-save-scope></p>' : '')+
       '<p class="res-error" data-qk-error role="alert" hidden></p></div>'+
       '<footer class="overlay-foot">'+button('Cancel','qk-close')+
-      '<button type="submit" class="btn primary">Save Changes</button></footer></form>';
+      '<button type="submit" class="btn primary">Save changes</button></footer></form>';
     draft.form=editor.querySelector('form');
     editor.addEventListener('cancel',event=>{event.preventDefault(); requestClose();});
     editor.addEventListener('click',event=>{if(outside(event)) requestClose();});
@@ -421,7 +421,7 @@
     draft.form.querySelector('[type=submit]').disabled=Boolean(draft.saving) || !change.dirty;
     const scope=draft.form.querySelector('[data-qk-save-scope]');
     if(scope) scope.textContent=change.publishes
-      ? 'Save Changes publishes this service link to Quikr.'
+      ? 'Saving publishes this service link to Quikr.'
       : 'Save as a browser draft. Quikr keeps using the published configuration.';
   }
 
@@ -557,15 +557,16 @@
     form.querySelector('fieldset').disabled=true;
     editor.querySelectorAll('[data-do="qk-close"]').forEach(control=>{control.disabled=true;});
     const submit=form.querySelector('[type=submit]');
-    submit.textContent='Saving…';
     submit.setAttribute('aria-busy','true');
     updateSave();
     try {
       if(change.publishes) {
         const scope=liveState;
+        const setup=H.setup?.capture('subscription');
         const rows=await shortcutRequest(ctx.channel,{action:'save-shortcut',channel:ctx.channel,id:item.id,label:item.shortcut.label,url});
         if(liveState===scope) scope.shortcuts.value=rows;
         if(draft!==active) return;
+        if(item.id==='subscription'&&url&&rows.some(row=>row.id==='subscription'&&row.url===url)&&await H.setup?.complete('subscription',undefined,setup)){closeEditor();return;}
       } else storeDraft(active,change,url);
       closeEditor();
       H.render();
@@ -580,7 +581,6 @@
         active.saving=false;
         form.querySelector('fieldset').disabled=false;
         editor.querySelectorAll('[data-do="qk-close"]').forEach(control=>{control.disabled=false;});
-        submit.textContent='Save Changes';
         submit.removeAttribute('aria-busy');
         updateSave();
         submit.focus({preventScroll:true});

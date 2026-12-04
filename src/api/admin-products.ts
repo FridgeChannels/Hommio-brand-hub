@@ -9,6 +9,7 @@ import { loadTracking, freshWorkspace, readProducts } from "./brand-store.js";
 import { upsertProductRows } from "../repositories/hommio-brand.repo.js";
 import { connectAmazonCatalog, listAmazonCatalogSources, syncAmazonCatalog } from "../services/amazon-catalog.service.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
+import { setupAttempt } from "./setup-checklist-live.js";
 import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
 
 function channelOf(value: unknown): Channel {
@@ -35,6 +36,16 @@ async function saveCatalog(customerId: number, catalog: Awaited<ReturnType<typeo
   }));
 }
 
+export async function syncAuthorizedShopifyCatalog(customerId: number, expectedShop: string) {
+  const catalog = await readShopifyCatalog(customerId);
+  if (!catalog.products.length) return 0;
+  const current = await shopifyCatalogSource(customerId);
+  if (current?.shop_domain !== expectedShop || catalog.products.some(product => new URL(product.quikrSource).hostname !== expectedShop))
+    throw new Error("The authorized Shopify store changed during product sync.");
+  await saveCatalog(customerId, catalog);
+  return catalog.products.length;
+}
+
 export async function handleAdminProductsApi(
   req: IncomingMessage,
   res: ServerResponse,
@@ -52,6 +63,7 @@ export async function handleAdminProductsApi(
     return true;
   }
 
+  let finishAttempt: Awaited<ReturnType<typeof setupAttempt>> = null;
   try {
     if (url.searchParams.get("view") === "amazon-sources" && url.searchParams.get("channel") === "amazon") {
       if (req.method !== "GET") {
@@ -80,9 +92,12 @@ export async function handleAdminProductsApi(
         if (channel === "amazon" && (body.action === "amazon-connect" || body.action === "amazon-sync")) {
           await assertRequestCanWriteConfig(req, res);
           const { accountId, clientId, clientSecret, refreshToken, brand } = body;
-          json(res, 200, body.action === "amazon-connect"
+          if (body.action === "amazon-sync") finishAttempt = await setupAttempt(req, res, customerId, channel, "products");
+          const result = body.action === "amazon-connect"
             ? await connectAmazonCatalog(customerId, accountId, { clientId, clientSecret, refreshToken, brand })
-            : await syncAmazonCatalog(customerId, accountId));
+            : await syncAmazonCatalog(customerId, accountId);
+          await finishAttempt?.("succeeded");
+          json(res, 200, result);
           return true;
         }
         if (channel !== "dtc") {
@@ -96,6 +111,7 @@ export async function handleAdminProductsApi(
         }
         await assertRequestCanWriteConfig(req, res);
         if (body.action === "preview" || body.action === "import") {
+          if (body.action === "import") finishAttempt = await setupAttempt(req, res, customerId, channel, "products");
           const catalog = await readShopifyCatalog(customerId);
           if (body.action === "preview") {
             json(res, 200, catalog);
@@ -110,6 +126,7 @@ export async function handleAdminProductsApi(
             throw new Error("Select products from the current Shopify preview.");
           }
           await saveCatalog(customerId, { ...catalog, products });
+          await finishAttempt?.("succeeded");
           json(res, 200, { count: products.length });
           return true;
         }
@@ -167,6 +184,7 @@ export async function handleAdminProductsApi(
     errorJson(res, 405, "Method not allowed");
     return true;
   } catch (error) {
+    await finishAttempt?.("failed").catch(() => {});
     errorJson(res, error instanceof AuthError ? error.statusCode : 400, toErrorMessage(error, "Request failed"));
     return true;
   }

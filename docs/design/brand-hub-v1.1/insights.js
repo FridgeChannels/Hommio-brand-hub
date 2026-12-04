@@ -443,7 +443,7 @@
     const status=pending?'<span id="in-analytics-pending" role="status">Loading Analytics…</span>':
       analyticsError?'<div class="in-load-error" role="alert">'+h(analyticsError)+' '+H.button('Try again','in-retry-analytics')+'</div>':'';
     const sections=analyticsBoards(metricViews(liveAnalytics),liveAnalytics?H.renderLiveCommunityAnalytics(liveAnalytics.community):'',{pending,error:analyticsError});
-    return intro+'<div class="stack in-report">'+source+status+sections+'</div>';
+    return intro+'<div class="stack in-report">'+(H.setup?.dashboard()||'')+source+status+sections+'</div>';
   }
 
   const dateRanges = new Map([
@@ -565,7 +565,7 @@
     {id:'amazon',name:'Amazon',mark:'a',connected:true,capabilities:['Selling accounts','Marketplace catalog','Amazon coupons','Amazon Attribution']},
     {id:'shopify',name:'Shopify',mark:'S',connected:true,capabilities:['Products sync','Coupons / discounts sync']},
     {id:'toki',name:'Toki / Loyalty',mark:'T',connected:false,capabilities:['Membership levels','Points ledger','Loyalty attributes']},
-    {id:'recharge',name:'Recharge',mark:'R',connected:false,capabilities:['Subscription profile attributes']},
+    {id:'recharge',name:'Subscription Portal Link',mark:'R',connected:false,capabilities:['Recurring delivery management']},
     {id:'klaviyo',name:'Klaviyo',mark:'K',connected:true,capabilities:['Audience attributes','Profile tags']},
     {id:'instagram',name:'Instagram',mark:'◎',connected:true,communityAccount:true,sampleHandle:'@fieldwork.coffee',capabilities:['Official account posts','Community content']},
     {id:'x',name:'X',mark:'𝕏',connected:false,communityAccount:true,capabilities:['Official account posts','Community content']},
@@ -601,7 +601,7 @@
     const path=integrationSettingsPath(provider.id,query);
     if(fact.status==='disconnected')return fact.canConnect===true&&['shopify','klaviyo'].includes(provider.id)
       ? H.button('Connect','integration-oauth-start',{variant:'primary',attrs:{'data-provider':provider.id,'data-return-to':path}})+
-        '<span role="status" data-setting-message></span>'
+        '<span role="status" data-setting-message></span><span class="res-error" role="alert" data-setting-error></span>'
       : H.link('Connect',path,{variant:'primary'});
     if(fact.status!=='connected'&&fact.status!=='refresh_required'&&!(provider.id==='amazon'&&fact.configured===true))return '';
     const settings=H.link('Settings',path,{attrs:{'aria-label':provider.name+' settings'}});
@@ -614,6 +614,18 @@
   }
   function integrationCard(p,selected) {
     const live=liveSettings(), yes=!live&&H.connected(p.id);
+    const conditional=p.id==='recharge'?'subscription':p.id==='toki'?'loyalty':'';
+    if(live&&conditional){
+      const title=conditional==='loyalty'?'Loyalty Integration':p.name;
+      const destination=conditional==='loyalty'?integrationSettingsPath(p.id,H.ctx.query):base+'/resources/quikr?edit=subscription';
+      const symbol=conditional==='loyalty'?p.mark:H.icon('arrow-up-right');
+      const description=conditional==='loyalty'?'Connect Toki for membership tiers, points and loyalty attributes.':'Give customers a link to manage recurring deliveries.';
+      return '<article class="panel in-provider'+(selected?' in-requested':'')+'" data-provider-card="'+p.id+'" data-conditional-integration="'+conditional+'">'+
+        '<div class="in-provider-top"><span class="in-logo in-logo-'+p.id+'" aria-hidden="true">'+symbol+'</span><span data-integration-status role="status">'+connectionBadge('loading')+'</span></div>'+
+        '<h2><a class="in-provider-title" href="'+h(H.href(destination))+'">'+h(title)+'</a></h2><p class="muted in-provider-description">'+description+'</p>'+
+        '<p class="muted small" data-conditional-hint hidden></p><p class="res-error" role="alert" data-conditional-error hidden></p>'+
+        '<div class="in-provider-buttons" data-integration-actions></div></article>';
+    }
     const supported=liveProviders.includes(p.id);
     const muted=live?'<span data-integration-status aria-live="polite">'+connectionBadge(supported?'loading':'unavailable')+'</span>':
       H.badge(yes?'Connected':'Disconnected',yes?'green':'neutral')+' '+mockTag(p.name+' connection status is simulated in this workspace.');
@@ -633,42 +645,66 @@
     return '<div><dt>'+h(label)+'</dt><dd'+attrs+'>'+h(value)+'</dd></div>';
   }
   function connectionBadge(status) {
-    return H.badge(status==='loading'?'Checking…':connectionLabels[status]||connectionLabels.unknown,status==='connected'?'green':'neutral');
+    const tone={connected:'green',refresh_required:'warning',unknown:'warning',loading:'info'};
+    return H.badge(status==='loading'?'Checking…':connectionLabels[status]||connectionLabels.unknown,tone[status||'unknown']||'neutral');
+  }
+  function integrationReadError(text,action){
+    return '<span class="in-read-error"><span class="res-error" role="alert">'+h(text)+'</span>'+H.button('Try again',action)+'</span>';
   }
   H.afterRender(()=>{
-    const targets=[...document.querySelectorAll('[data-integration-id]')];
+    const targets=[...document.querySelectorAll('[data-integration-id]:not([data-config-status-fallback])')];
     if(targets.length)readIntegrationStatus(targets);
   });
-  async function readIntegrationStatus(targets,{fullShopify=false}={}){
+  H.action('in-retry-connection',async el=>{
+    const target=el.closest('[data-integration-id]');
+    el.setAttribute('aria-busy','true');
+    el.disabled=true;
+    await readIntegrationStatus([target],{fullShopify:true,individual:true});
+    if(target.isConnected&&(document.activeElement===document.body||document.activeElement===el)){
+      const status=target.querySelector('[data-integration-status]');
+      const retry=status.querySelector('button');
+      if(retry)retry.focus();
+      else {status.tabIndex=-1;status.focus();}
+    }
+  });
+  async function readIntegrationStatus(targets,{fullShopify=false,individual=false}={}){
     const selected=channel(), params=new URLSearchParams();
     const detail=targets.find(target=>target.hasAttribute('data-integration-detail'));
+    const overview=selected==='dtc'&&!detail&&!individual&&H.ctx.path===base+'/settings/integrations';
     const shopOnly=detail?.dataset.integrationId==='shopify'&&!fullShopify;
-    if(detail)params.set('provider',detail.dataset.integrationId);
+    if(detail||individual)params.set('provider',(detail||targets[0]).dataset.integrationId);
     if(shopOnly)params.set('view','shop');
     params.set('channel',selected);
-    let facts={}, signIn=false;
+    let facts={}, signIn=false, overviewResult, overviewError;
     try {
-      const url='/api/admin/integration-status?'+params;
+      const url=overview?'/api/admin/setup-status?view=checklist&channel=dtc&scope=preferences':'/api/admin/integration-status?'+params;
       const response=await window.takeInitialBrandRead?.(url) || await fetch(url,{credentials:'same-origin',cache:'no-store'});
       if(response.status===401)signIn=true;
-      if(response.ok){
-        const result=await response.json();
-        if(result.channel===selected)facts=result.providers||{};
+      if(response.ok||overview){
+        const result=await response.json().catch(()=>({}));
+        if(response.ok&&result.channel===selected){
+          facts=result.providers||{};
+          if(overview)overviewResult=result;
+        }else if(overview)overviewError={status:response.status,message:result.error||'Could not read integration settings.'};
       }
     } catch {
       // Request failures leave the status unknown.
     }
+    if(overview&&targets.some(target=>target.isConnected))H.setup?.showIntegrationPreferences(overviewResult,overviewError);
     for(const target of targets){
       if(!target.isConnected)continue;
       const id=target.dataset.integrationId, fact=facts[id]||{};
       const status=target.querySelector('[data-integration-status]');
       if(!shopOnly||!status.hasAttribute('data-status-verified')){
-        status.innerHTML=connectionBadge(shopOnly&&fact.status==='unknown'&&fact.shop?'loading':fact.status)+
-          (signIn?' '+(H.settingsSignIn?.()||H.link('Sign in','/login')):'');
+        const checkingShop=shopOnly&&fact.status==='unknown'&&fact.shop;
+        const needsRetry=!fact.status||(fact.status==='unknown'&&!checkingShop&&!fact.configured);
+        const feedback=signIn?' '+(H.settingsSignIn?.()||H.link('Sign in','/login')):
+          needsRetry?integrationReadError('Could not check connection status.','in-retry-connection'):'';
+        status.innerHTML=connectionBadge(checkingShop?'loading':fact.status)+feedback;
         if(fullShopify)status.setAttribute('data-status-verified','');
       }
       const config=target.querySelector('[data-integration-config]');
-      if(config){
+      if(config&&fact.status){
         const value=id==='amazon'?(fact.configured===true?'Configured':fact.configured===false?'Not configured':''):
           id==='shopify'?fact.shop:fact.account;
         config.textContent=typeof value==='string'&&value?value:'—';
@@ -677,15 +713,11 @@
       if(actions)actions.innerHTML=liveIntegrationActions(providerFor(id),fact);
     }
   }
-  H.updateShopifyAuthorization=(target,state)=>{
-    const status=target.closest('[data-integration-detail]')?.querySelector('[data-integration-status]');
-    if(!status)return;
-    status.innerHTML=connectionBadge(state);
-    status.setAttribute('data-status-verified','');
-  };
-  H.readShopifyAuthorization=target=>{
-    const section=target.closest('[data-integration-detail]');
-    if(section)readIntegrationStatus([section],{fullShopify:true});
+  H.readConfigStatusFallback=(target,options)=>{
+    const section=target.closest('[data-config-status-fallback]');
+    if(!section)return;
+    section.querySelector('[data-config-status]').hidden=false;
+    readIntegrationStatus([section],options);
   };
   function trackingPanel(){
     const selected=channel(),amazon=selected==='amazon';
@@ -697,9 +729,23 @@
       '</dt><dd data-tracking-value'+(live?' data-live-tracking="'+selected+'" aria-live="polite"':'')+'>'+value+'</dd></div>'+
       settingsFact('Channel',channelName())+settingsFact('Access','Read only')+'</dl></div></section>';
   }
+  let trackingObserver;
   H.afterRender(()=>{
+    trackingObserver?.disconnect();
     const target=document.querySelector('[data-live-tracking]');
-    if(target)readTracking(target);
+    if(!target)return;
+    if(!target.closest('.in-provider-config')){
+      readTracking(target);
+      return;
+    }
+    const observer=new IntersectionObserver(entries=>{
+      if(entries.some(entry=>entry.isIntersecting)){
+        observer.disconnect();
+        readTracking(target);
+      }
+    },{rootMargin:'160px'});
+    trackingObserver=observer;
+    observer.observe(target);
   });
   H.action('in-retry-tracking',el=>readTracking(el.closest('[data-live-tracking]')));
   async function readTracking(target){
@@ -721,13 +767,15 @@
       if(result.channel!==selected||typeof result.value!=='string')throw Error('Could not read tracking settings.');
       target.textContent=result.value||'Not configured';
     } catch {
-      if(target.isConnected)target.innerHTML='<span role="alert">Could not read tracking settings.</span> '+H.button('Try again','in-retry-tracking');
+      if(target.isConnected)target.innerHTML=integrationReadError('Could not read tracking settings.','in-retry-tracking');
     }
   }
   function providerSettings(p,q){
     const live=liveSettings(),yes=!live&&H.connected(p.id),attr='data-provider="'+p.id+'"',state=yes?'Connected':'Disconnected';
-    const back=live&&p.id==='amazon'&&returnUrl(q)==='/brand/resources/community';
-    const actions=H.link(back?'Back to Community':'Integrations',back?returnUrl(q):base+'/settings/integrations',{icon:'arrow-left'});
+    const fromCommunity=live&&p.id==='amazon'&&returnUrl(q)==='/brand/resources/community';
+    const backPath=fromCommunity?returnUrl(q):base+'/settings/integrations';
+    const backLabel=fromCommunity?'Back to Community':'Integrations';
+    const back='<a class="icon-btn" href="'+h(H.href(backPath))+'" aria-label="'+h(backLabel)+'">'+H.icon('arrow-left',20)+'</a>';
     let sections='';
     const section=(title,body,action='',attrs='')=>'<section class="panel"'+attrs+'><div class="panel-head"><h2>'+h(title)+'</h2></div><div class="panel-body stack">'+body+(action?'<div class="in-provider-buttons">'+action+'</div>':'')+'</div></section>';
     const providerAttrs=live?' data-integration-id="'+p.id+'" data-integration-detail':'';
@@ -735,14 +783,32 @@
     const statusFact=label=>settingsFact(label,live?'Checking…':state,live?' data-integration-status aria-live="polite"':'');
     const configFact=(label,example)=>settingsFact(label,live?'—':example,live?' data-integration-config="'+p.id+'"':'');
     const facts=(body,example)=>'<dl class="in-facts">'+body+(live?settingsFact('Last sync','—',' data-integration-sync'):'')+'</dl>'+(live?'':mockTag(example));
+    if(live&&['shopify','klaviyo'].includes(p.id)){
+      const configSection=(title,desc,body,attrs='')=>'<section class="in-config-section"'+attrs+'><header><h2>'+h(title)+'</h2><div class="in-config-desc">'+desc+'</div></header>'+body+'</section>';
+      const fallback=(label)=>'<dl class="in-facts" data-config-status hidden>'+statusFact('Authorization')+configFact(label)+'</dl>';
+      const attrs=providerAttrs+' data-config-status-fallback';
+      if(p.id==='shopify'){
+        sections=configSection('Step 1 Authorization','Connect your store via Admin OAuth. Hommio uses this to manage coupons.',
+          fallback('Shop')+editor('shopify'),attrs)+
+          configSection('Step 2 Customer Account API','Consumer Shopify sign-in is separate from Admin OAuth above. In Shopify Admin, go to Sales channels → Headless → Customer Account API settings and copy the UUID-format Client ID and Secret. Add each callback your cards use to the allowed callback URLs in Shopify.',editor('customer'))+
+          trackingPanel();
+      }else{
+        const scopes='<ul><li><code>accounts:read</code> — Required. Used to retrieve the authorized account and account name.</li>'+
+          '<li><code>profiles:read</code> — Required. Used to predict the next order time and check which segments a user belongs to.</li>'+
+          '<li><code>segments:read</code> — Required. Used to retrieve the segments list.</li></ul>';
+        sections=configSection('Klaviyo OAuth','Authorize Hommio to access the following Klaviyo scopes:'+scopes,
+          fallback('Account')+editor('klaviyo'),attrs);
+      }
+      return H.head({crumb:'Settings / Integrations',title:p.name+' settings',desc:'Manage this provider’s connection and capabilities.',back})+
+        '<div class="in-settings-detail in-provider-config">'+sections+'</div>';
+    }
     switch(p.id){
       case 'shopify':
         sections=section('Merchant Admin OAuth','<p>Authorize the store to sync its catalog, discounts and orders.</p>'+facts(configFact('Shop',yes?'fieldwork-coffee.myshopify.com':'Disconnected')+statusFact('Authorization'),'Sample shop and merchant authorization.')+editor('shopify'),'',providerAttrs)+
         trackingPanel()+section('Customer Account API','<p>Consumer sign-in on a magnet uses the Customer Account API. In Shopify Headless, register the callback URL and copy the Customer Account credentials.</p>'+editor('customer'));
         break;
       case 'klaviyo':
-        sections=section('Klaviyo OAuth','<p>Authorize the account for profile attributes, segments and audience events.</p>'+facts(statusFact('Authorization')+configFact('Account',yes?'Fieldwork Coffee':'—'),'Sample Klaviyo connection and account.')+editor('klaviyo'),
-          H.link('Configure segment coupons',base+'/resources/segments'),providerAttrs);
+        sections=section('Klaviyo OAuth','<p>Authorize the account for profile attributes, segments and audience events.</p>'+facts(statusFact('Authorization')+configFact('Account',yes?'Fieldwork Coffee':'—'),'Sample Klaviyo connection and account.')+editor('klaviyo'),'',providerAttrs);
         break;
       case 'toki':
         sections=section('Loyalty API key','<p>Verify the merchant key to use Toki balances and membership levels for signed-in customers.</p>'+facts(statusFact('Connection'),'Sample loyalty connection.')+editor('toki'),'',providerAttrs);
@@ -756,7 +822,7 @@
       const action=yes?H.button('Disconnect','in-disconnect',{variant:'ghost',attrs:attr}):H.button('Connect','in-authorize',{variant:'primary',attrs:attr});
       sections+=section('Sample workspace connection',mockTag('This state applies only to the local design sample.')+'<p>Use the sample connection to review downstream configuration changes.</p>',action);
     }
-    return H.head({crumb:'Settings / Integrations',title:p.name+' settings',desc:'Manage this provider’s connection and capabilities.',actions})+
+    return H.head({crumb:'Settings / Integrations',title:p.name+' settings',desc:'Manage this provider’s connection and capabilities.',back})+
       '<div class="stack in-settings-detail">'+sections+'</div>';
   }
   function accountFacts(name,email,role){
@@ -802,8 +868,8 @@
     const requested=q.get('provider'), back=returnUrl(q);
     const cards=providers.filter(p=>inChannel(p)&&!['instagram','x','tiktok','other'].includes(p.id)).sort((a,b)=>Number(b.id===requested)-Number(a.id===requested));
     const ret=back?H.link(back.includes('/resources/')?'Back to resource':'Return to previous page',back,{variant:'secondary',icon:'arrow-left'}):'';
-    return H.head({crumb:'Settings',title:'Integrations',desc:'Manage data sources and the capabilities each provider makes available.',actions:ret})+
-      '<div class="in-providers">'+cards.map(p=>integrationCard(p,p.id===requested)).join('')+'</div>';
+    return H.head({crumb:'Settings',title:'Integrations',desc:'Manage data sources and the capabilities each provider makes available.',back:ret})+
+      '<div class="in-providers'+(liveSettings()&&channel()==='dtc'?' in-providers-dtc':'')+'">'+cards.map(p=>integrationCard(p,p.id===requested)).join('')+'</div>';
   });
   function confirmConnection(el,connect) {
     const id=el.dataset.provider,p=providerFor(id);
@@ -916,7 +982,7 @@
     const back=q.get('setup')==='1'?H.link('Back to dashboard',base+'/dashboard',{variant:'ghost',icon:'arrow-left'}):'';
     const live=liveSettings();
     const save=live?'<span data-identity-save hidden></span>':identitySaveButton(true);
-    const header=H.head({crumb:'Settings',title:'Brand identity',desc:'Set how your brand appears when a household taps a card.',actions:back+save});
+    const header=H.head({crumb:'Settings',title:'Brand identity',desc:'Set how your brand appears when a household taps a card.',back,actions:save});
     canSaveLiveIdentity=false;
     if(live)return header+'<div class="stack" data-live-identity><p role="status">Loading brand identity…</p></div>';
     identityDraft=identity();

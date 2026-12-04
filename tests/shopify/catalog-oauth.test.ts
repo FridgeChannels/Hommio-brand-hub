@@ -5,7 +5,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { resolveShopifyAdminToken, saveShopifyOfflineToken } from "../../src/shopify/admin-token.js";
 import { handleShopifyOAuthCallback, handleShopifyOAuthStart, handleShopifyOAuthInstall } from "../../src/api/shopify-oauth.js";
 
-const mocks = vi.hoisted(() => ({ config: vi.fn(), brand: vi.fn(() => 824), save: vi.fn(), storeSecret: vi.fn(), resolveSecret: vi.fn() }));
+const mocks = vi.hoisted(() => ({ config: vi.fn(), brand: vi.fn(() => 824), save: vi.fn(), storeSecret: vi.fn(), resolveSecret: vi.fn(), guided: new Map<string, any>(), context: vi.fn(),
+  complete: vi.fn(), begin: vi.fn(), finish: vi.fn(), sync: vi.fn() }));
 vi.mock("../../src/repositories/customer-shopify-config.repo.js", () => ({
   getShopifyConfigByCustomerId: mocks.config,
   upsertShopifyConfig: mocks.save,
@@ -13,12 +14,27 @@ vi.mock("../../src/repositories/customer-shopify-config.repo.js", () => ({
 vi.mock("../../src/api/tenant-context.js", () => ({
   assertRequestCanWriteConfig: async () => {},
   getRequestCustomerId: mocks.brand,
+  requireCurrentCustomer: async () => ({ authUser: {id:"owner"} }),
 }));
 vi.mock("../../src/clients/secrets.client.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../src/clients/secrets.client.js")>(),
   hasSecret: async () => true,
   storeSecret: mocks.storeSecret,
   resolveSecret: mocks.resolveSecret,
+}));
+vi.mock("../../src/api/admin-products.js", () => ({ syncAuthorizedShopifyCatalog: mocks.sync }));
+vi.mock("../../src/repositories/setup-progress.repo.js", () => ({
+  readSetupReturn: mocks.context,
+  markSetupReturn: mocks.complete,
+  startSetupAttempt: mocks.begin,
+  saveGuidedShopifyState: async (state: string, customerId: number, shop: string, checklist: object) => {
+    mocks.guided.set(state, { customerId, shop, checklist, createdAt: Date.now(), setup: false });
+  },
+  consumeGuidedShopifyState: async (state: string) => {
+    const stored = mocks.guided.get(state);
+    mocks.guided.delete(state);
+    return stored;
+  },
 }));
 vi.mock("../../src/config/env.js", () => ({ env: {
   nodeEnv: "development",
@@ -228,5 +244,67 @@ it("coalesces competing readers into one refresh and stores the new pair togethe
     vi.unstubAllGlobals();
     mocks.storeSecret.mockReset();
     mocks.resolveSecret.mockReset();
+  }
+});
+
+
+it.each(["saved store", "Shopify store selection"])(
+  "restores the verified guided context once after %s, then starts a separate Shopify catalog sync", async (entry) => {
+  const shop = "qa-store.myshopify.com";
+  const token = "ff8fc94d-bc8a-4de1-94d6-f66c0f92a120";
+  const context = { token, task_id:"shopify" };
+  mocks.context.mockResolvedValue(context);
+  mocks.begin.mockResolvedValue(mocks.finish);
+  mocks.sync.mockResolvedValue(3);
+  mocks.config.mockResolvedValue({ shop_domain:shop, scopes:["read_products"] });
+  const useStoreSelection = entry === "Shopify store selection";
+  vi.stubEnv("SHOPIFY_APP_INSTALL_URL", useStoreSelection ? "https://apps.shopify.com/hommio-fixture" : "");
+  const req = Readable.from([Buffer.from(JSON.stringify({
+    returnTo:"/brand/setup-status?source=setup_checklist&task_id=shopify&setup_context="+token,
+  }))]) as IncomingMessage;
+  const response = oauthResponse();
+  await handleShopifyOAuthStart(req,response as unknown as ServerResponse);
+  let authorization = JSON.parse(response.end.mock.calls[0][0]).authorizeUrl;
+  if (useStoreSelection) {
+    expect(authorization).toBe("https://apps.shopify.com/hommio-fixture");
+    const cookie = (response.getHeader("Set-Cookie") as string[])[0].split(";")[0];
+    const launch = new URL("https://brand.example/api/shopify/oauth/install");
+    const signedLaunch = `shop=${shop}&timestamp=${Math.floor(Date.now() / 1000)}`;
+    launch.search = signedLaunch + "&hmac=" + createHmac("sha256","unit-test-shared").update(signedLaunch).digest("hex");
+    const install = oauthResponse();
+    await handleShopifyOAuthInstall({headers:{cookie}} as IncomingMessage,install as unknown as ServerResponse,launch);
+    authorization = install.writeHead.mock.calls[0][1].Location;
+  }
+  const state = new URL(authorization).searchParams.get("state");
+  expect(state).toMatch(/^g_[0-9a-f]{48}$/);
+  expect(mocks.context).toHaveBeenCalledWith(824,"dtc","owner",token);
+  const callback = new URL("http://127.0.0.1:4180/api/shopify/oauth/callback");
+  const signed = `code=test-code&shop=${shop}&state=${state}`;
+  callback.search = signed + "&hmac=" + createHmac("sha256","unit-test-shared").update(signed).digest("hex");
+  const transport = vi.fn()
+    .mockResolvedValueOnce(Response.json({access_token:"test-access",refresh_token:"test-refresh",
+      expires_in:3600,refresh_token_expires_in:7776000,scope:"read_products"}))
+    .mockResolvedValueOnce(Response.json({data:{shop:{id:"gid://shopify/Shop/1",name:"QA Store",myshopifyDomain:shop,
+      email:"qa@example.test",currencyCode:"USD",plan:{displayName:"Test"}}}}));
+  vi.stubGlobal("fetch",transport);
+  try {
+    const redirect = {writeHead:vi.fn(),end:vi.fn()};
+    await handleShopifyOAuthCallback(redirect as unknown as ServerResponse,callback);
+    expect(redirect.writeHead).toHaveBeenCalledWith(302, expect.objectContaining({
+      Location: "/brand/setup-status?setup_context=" + token,
+      "Set-Cookie": expect.stringContaining("hommio_channel=dtc"),
+      "Cache-Control": "private, no-store",
+    }));
+    expect(mocks.complete).toHaveBeenCalledWith(824,context,{});
+    expect(mocks.begin).toHaveBeenCalledWith(824,"dtc","products",token);
+    expect(mocks.sync).toHaveBeenCalledWith(824,shop);
+    await vi.waitFor(() => expect(mocks.finish).toHaveBeenCalledWith("succeeded"));
+    const replay = {writeHead:vi.fn(),end:vi.fn()};
+    await handleShopifyOAuthCallback(replay as unknown as ServerResponse,callback);
+    expect(replay.writeHead.mock.calls[0][1].Location).toContain("shopify_oauth=invalid_state");
+    expect(mocks.sync).toHaveBeenCalledTimes(1);
+    expect(transport).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
   }
 });

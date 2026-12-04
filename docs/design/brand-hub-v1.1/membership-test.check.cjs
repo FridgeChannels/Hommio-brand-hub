@@ -62,7 +62,7 @@ test('Membership test binds a sample key and previews a Shopify customer indepen
       await preview.getByText('VIP', { exact: true }).waitFor();
       assert.equal(requests.length, requestCount, 'test actions and refresh must not use live membership or consumer APIs');
 
-      await main.getByRole('link', { name: 'Back to Membership', exact: true }).click();
+      await main.locator('.heading-title').getByRole('link', { name: 'Back to Membership', exact: true }).click();
       await main.getByText('Not connected', { exact: true }).first().waitFor();
       assert.equal(await main.getByText('VIP', { exact: true }).count(), 0);
       await start.evaluate(link => link.addEventListener('click', event => { window.membershipClick = event.timeStamp; }, { once: true }));

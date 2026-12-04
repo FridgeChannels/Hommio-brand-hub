@@ -28,7 +28,7 @@ test('sync, sign in on the same sample card, redeem once and keep both wallets i
     await page.reload({waitUntil:'domcontentloaded'});
     await name.waitFor();
     const hubDirect=await painted(name);
-    await page.getByRole('link',{name:'Back to Coupons'}).click();
+    await page.locator('.heading-title').getByRole('link',{name:'Back to Coupons'}).click();
     const testLink=page.getByRole('link',{name:'Test Toki coupons'});
     await recordClick(testLink);
     await testLink.click();

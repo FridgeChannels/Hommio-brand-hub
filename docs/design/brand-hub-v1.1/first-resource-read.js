@@ -12,6 +12,7 @@
     '/brand/resources/points': '/api/admin/points?view=live',
     '/brand/resources/membership': '/api/admin/integration-status?view=membership',
     '/brand/analytics': '/api/admin/dashboard-metrics?view=live-overview',
+    '/brand/setup-status': '/api/admin/setup-status?view=checklist',
     '/brand/settings/integrations': '/api/admin/integration-status',
   };
   const path = location.pathname.replace(/\/$/, '');
@@ -21,16 +22,22 @@
       (path === '/brand/resources/membership' && query.get('mode') === 'test' &&
         ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname))) return;
   if (path === '/brand/magnets/campaigns/new' || (page === '/brand/magnets/campaigns' && query.get('preview') === 'local')) return;
+  if (path === '/brand/setup-status' && query.has('setup_context')) return;
   const channel = window.brandChannel.read();
   if (channel === 'amazon' && ['/brand/resources/membership','/brand/resources/points','/brand/resources/segments'].includes(page)) return;
   if (history.state?.hubChannel && history.state.hubChannel !== channel) return;
   const provider = /^\/brand\/settings\/integrations\/(shopify|klaviyo|toki|amazon)$/.exec(path)?.[1] ||
     (path === '/brand/settings/tracking' ? (channel === 'amazon' ? 'amazon' : 'shopify') : '');
   if (provider && (provider === 'amazon') !== (channel === 'amazon')) return;
+  const needsConfigAccess = provider === 'shopify' || provider === 'klaviyo';
+  if (needsConfigAccess && window.brandAccount) return;
   const recipeId = /^\/brand\/resources\/recipes\/([^/]+)\/edit$/.exec(path)?.[1];
-  const endpoint = recipeId ? '/api/admin/recipes?view=published&scope=detail&id=' + encodeURIComponent(recipeId) : provider ? '/api/admin/integration-status?provider=' + provider + (provider === 'shopify' ? '&view=shop' : '') : endpoints[page];
+  const dtcIntegrationCards = page === '/brand/settings/integrations' && channel === 'dtc';
+  const endpoint = recipeId ? '/api/admin/recipes?view=published&scope=detail&id=' + encodeURIComponent(recipeId) : provider ? '/api/admin/integration-status?provider=' + provider : endpoints[page];
   if (!endpoint) return;
-  const url = endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + channel;
+  const url = needsConfigAccess ? '/api/auth/me?view=account' :
+    dtcIntegrationCards ? '/api/admin/setup-status?view=checklist&channel=dtc&scope=preferences' :
+    endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + channel;
   const response = fetch(url, { credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
   window.takeInitialBrandRead = path => {
     if (path !== url) return null;

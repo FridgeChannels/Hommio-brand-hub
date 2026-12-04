@@ -47,9 +47,10 @@
   }
   function tokiPage(demo) {
     const catalog = demo ? demoCatalog : formalCatalog.tokiCatalog;
-    const actions = demo ? H.link('Back to Coupons',route) : catalogDemoAvailable ? H.link('Test Toki coupons',demoUrl) : '';
+    const back=demo?H.link('Back to Coupons',route+'?channel=dtc',{icon:'arrow-left'}):'';
+    const actions=demo?'':(catalogDemoAvailable?H.link('Test Toki coupons',demoUrl):'')+importMenu();
     const title = demo ? 'Toki coupon test' : 'Coupons';
-    return H.head({title,actions})+
+    return H.head({title,back,actions})+
       (demo?'<p class="setup-reminder">Sample data for this browser. Sync the directory, then choose a member in the consumer wallet.</p>':'')+
       '<section class="panel"><div class="panel-head"><h2>Toki redemption directory</h2></div><div class="panel-body stack">'+
       '<div class="toolbar">'+
@@ -67,10 +68,12 @@
     const demo = catalogDemo(), current = formalCatalog;
     syncing=true;syncMessage=action==='reset'?'Resetting sample data…':'Syncing redemption options…';H.render();
     try {
+      const setup=H.setup?.capture('coupons');
       const catalog = demo ? await requestDemo(action) : await formalRequest('/toki-sync',{});
       if(demo) demoCatalog=catalog;
       else if(current===formalCatalog) formalCatalog.tokiCatalog=catalog;
       syncMessage=action==='reset'?'Sample data reset.':catalog.entries.length+' redemption options synced.';
+      if(!demo&&catalog.entries.length)await H.setup?.complete('coupons',undefined,setup);
     }catch(error){syncMessage=error.message;}
     finally{syncing=false;if(H.ctx.path===route&&catalogDemo()===demo)H.render();}
   }
@@ -81,7 +84,7 @@
     const initial=!suffix&&!payload?window.takeInitialBrandRead?.(url):null;
     const response=(initial&&await initial)||await fetch(url,{
       credentials:'same-origin',cache:'no-store',
-      ...(payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{})
+      ...(payload?{method:'POST',headers:{'Content-Type':'application/json',...H.setup?.headers('coupons')},body:JSON.stringify(payload)}:{})
     });
     const data=await response.json().catch(()=>({}));
     if(!response.ok)throw Error(response.status===401?'Sign in to view coupons.':data.error||'Could not complete the coupon request.');
@@ -116,7 +119,7 @@
     if(row.enabled===false||row.claimLimit===0)return 'Unavailable';
     if(Date.parse(row.endsAt)<now)return 'Expired';
     if(Date.parse(row.startsAt)>now)return 'Scheduled';
-    if(row.source==='shopify'&&!row.shopifyLinked)return 'Shopify discount not linked';
+    if(row.source==='shopify'&&!row.shopifyLinked&&row.importSource!=='excel')return 'Shopify discount not linked';
     if(row.source==='shopify'&&row.campaignStatus!=='active')return 'Unavailable';
     if(row.source==='shopify'&&formalCatalog?.inventory?.[row.campaignId]===0)return 'Out of stock';
     return row.source==='shopify'?'Available':row.status||'—';
@@ -139,7 +142,8 @@
     const actions=amazon?(amazonResources?.couponActions()||''):importMenu()+(catalogDemoAvailable?H.link('Test Toki coupons',demoUrl):'');
     const title=amazon?'Amazon coupon inventory':'Coupon inventory';
     const search=formalCatalog&&!formalError?R.catalogSearch('rewards',title):'';
-    const intro=H.head({title:'Coupons',desc:'Manage the coupons and store promotions available on this channel.',actions,search});
+    const {back,notice}=R.catalogSetup('rewards');
+    const intro=H.head({title:'Coupons',desc:'Manage the coupons and store promotions available on this channel.',back,actions,search});
     if(formalError)return intro+'<div role="alert"><p>'+h(formalError)+'</p>'+btn('Try again','cp-formal-retry')+
       (formalError.startsWith('Sign in')?H.link('Sign in','/login'):'')+'</div>';
     if(!formalCatalog)return intro+'<p role="status" data-real-coupons>Loading coupons…</p>';
@@ -155,7 +159,7 @@
       const status='<span data-coupon-state="'+h(row.id)+'">'+H.badge(formalStatus(row))+'</span>';
       const cells=amazon?[header,h(row.externalId),status,h(row.schedule||'—'),h(row.asins.join(', ')||'—'),'—']:
         src==='toki'?[header,'Toki',status,formalDay(row.endsAt)]:
-        [header,h(row.shopifyLinked?row.externalId.split('/').at(-1):'—'),'Shopify',inventoryCell(row),formalDay(row.endsAt),h(threshold(row)),status];
+        [header,h(row.shopifyLinked?row.externalId.split('/').at(-1):'—'),row.importSource==='excel'?'Excel':'Shopify',inventoryCell(row),formalDay(row.endsAt),h(threshold(row)),status];
       return {...row,name:row.title,mockFields:[],cells};
     });
     for(const discount of amazonDiscounts){
@@ -168,7 +172,7 @@
     }
     const source='<div class="cp-source">Current source <strong>'+h(providers[src])+'</strong></div>'+
       (src==='toki'?'<p>Open Loyalty in Toki to view all redemption options and their points prices. Full catalog sync is unavailable.</p>':'');
-    return intro+R.backToAnalytics('rewards')+(amazon?amazonResources?.status(route)||'':'')+R.table('rewards',title,cols,rows,row=>row.cells,
+    return intro+notice+(amazon?amazonResources?.status(route)||'':'')+R.table('rewards',title,cols,rows,row=>row.cells,
       row=>[row.title,row.externalId,...row.asins].join(' '),source);
   }
   function formalDetail(id) {
@@ -178,7 +182,7 @@
     }
     const row=formalCatalog?.coupons.find(item=>item.id===id);
     if(!row){H.dialog('Coupon unavailable','<p>Check the active channel and coupon source.</p>',btn('Back to list','cp-close'));return;}
-    let body=kv('Source',providers[row.source])+kv('Starts',formalDay(row.startsAt))+kv('Valid through',formalDay(row.endsAt));
+    let body=kv('Source',row.importSource==='excel'?'Excel':providers[row.source])+kv('Starts',formalDay(row.startsAt))+kv('Valid through',formalDay(row.endsAt));
     let actions=btn('Close','cp-close');
     if(row.source==='shopify'){
       const edit=formalCatalog.canWrite;
@@ -234,7 +238,10 @@
     const provider=importSources.find(source=>source.toLowerCase()===suffix);
     const header=H.head({title:'Import from '+(provider||'Shopify'),actions:H.link('Cancel',route)});
     if(channel()!=='dtc')return header+'<p>Open coupon inventory for Amazon imports.</p>'+H.link('Coupon inventory',route);
-    if(suffix==='excel')return header+'<section class="panel"><div class="panel-body"><p>A workbook does not identify which Shopify discount can redeem its codes.</p>'+H.link('Open coupon inventory',route)+'</div></section>';
+    if(path===importRoot)return H.head({title:'Import coupons',actions:H.link('Cancel',route)})+
+      '<section class="panel"><div class="panel-body stack"><p>Choose a source for your coupon inventory.</p><div class="toolbar">'+
+      H.link('Import from Shopify',importPath('Shopify'))+H.link('Import from Excel',importPath('Excel'),{variant:'primary'})+
+      H.link('Sync from Toki',importPath('Toki'))+'</div></div></section>';
     if(suffix==='toki')return header+'<section class="panel"><div class="panel-body"><p>Use Sync from Toki to refresh the store’s rewards and points prices.</p>'+
       H.link('Open Toki integration','/brand/settings/integrations/toki')+'</div></section>';
     const state=formalImport;
@@ -263,8 +270,11 @@
   H.action('cp-formal-import',async el=>{
     el.disabled=true;
     try{
+      const setup=H.setup?.capture('coupons');
       const {imported}=await formalRequest('/imports',{action:'import',ids:[...formalImport.selected]});
-      formalCatalog=null;H.go(route);H.toast(imported+' coupons imported.');
+      formalCatalog=null;
+      if(imported>0&&await H.setup?.complete('coupons',undefined,setup))return;
+      H.go(route);H.toast(imported+' coupons imported.');
     }catch(error){msg(error.message);}finally{el.disabled=false;}
   });
   async function readFormalCodes() {
@@ -448,7 +458,8 @@
     ? rule.requiredPoints+' points'+(rule.enabled?'':' · Inactive')
     : row.source==='Excel' && !/^\d+\s+points?$/i.test(row.condition?.trim()||'') && row.condition || 'Set in Points';
   function selectionPage(path) {
-    if(hosted)return hostedImport(path);
+    if(hosted&&path!==importRoot+'/excel')return hostedImport(path);
+    if(hosted&&channel()!=='dtc')return hostedImport(path);
     const source = importSources.find(name => path === importRoot + '/' + name.toLowerCase());
     const back = route + setupQuery();
     const destination = channel() !== 'dtc' || !source ? back : importDestination(source);
@@ -467,7 +478,7 @@
     const upload = source === 'Excel' ? '<section class="panel cp-import-upload">' +
       field('Excel workbook','<input type="file" id="res-workbook" accept=".xlsx" data-change="cp-import-file" aria-describedby="cp-file-guide">') +
       '<p id="cp-file-guide" class="small muted">Choose an .xlsx file up to 4 MB with Name, Code, Inventory and Validity columns.</p>' +
-      btn('Use example rows','cp-import-example',{},'ghost') + '</section>' : '';
+      (hosted?'':btn('Use example rows','cp-import-example',{},'ghost')) + '</section>' : '';
     return H.head({title:'Import from ' + source, actions:H.link('Cancel',back) +
       btn('Confirm import','cp-import-confirm',{disabled:!selection.selected.size},'primary')}) + upload +
       '<div id="cp-import-message" role="status"></div>' + errors +
@@ -580,12 +591,25 @@
       } else { message.replaceChildren(); msg(error.message || 'Could not read the workbook.'); }
     }
   });
-  H.action('cp-import-confirm', () => {
+  H.action('cp-import-confirm', async el => {
     const d = selection;
     if (!d || !d.selected.size) return;
     const dest = importDestination(d.source);
     if (dest !== importPath(d.source)) { H.go(dest); return; }
     const items = d.rows.filter(row => d.selected.has(couponKey(row)));
+    if(hosted&&d.source==='Excel'){
+      el.disabled=true;
+      try {
+        const setup=H.setup?.capture('coupons');
+        const rows=items.map(({name,code,inventory,expires})=>({name,code,inventory,expires}));
+        const {imported}=await formalRequest('/imports/excel',{rows});
+        formalCatalog=null;
+        if(imported>0&&await H.setup?.complete('coupons',undefined,setup))return;
+        H.go(route);H.toast(imported+' coupons imported.');
+      } catch(problem){msg(problem.message);}
+      finally{if(el.isConnected)el.disabled=false;}
+      return;
+    }
     try {
       if (d.source === 'Toki') {
         const next = new Map(savedCoupons('Toki').map(row => [row.id,row]));
@@ -609,7 +633,8 @@
     const src=H.couponSource();
     if(src==='Amazon')resumeAmazonReview();
     const title=src==='Amazon'?'Amazon coupon inventory':'Coupon inventory';
-    const intro=H.head({title:'Coupons',desc:'Manage the coupons and store promotions available on this channel.',
+    const {back,notice}=R.catalogSetup('rewards');
+    const intro=H.head({title:'Coupons',desc:'Manage the coupons and store promotions available on this channel.',back,
       search:R.catalogSearch('rewards',title),
       actions:(src==='Amazon'?btn('Import Amazon Coupon','cp-amazon-start',{},'primary'):importMenu())+
       (src!=='Shopify'?btn('Sync '+src+' coupons','cp-sync'):'')+(channel()==='amazon'?btn('Manage promotions','cp-promotions'):'')});
@@ -627,7 +652,7 @@
       if(src==='Toki')return [first,h(src),H.badge(sourceStatus(r)),h(r.expires)];
       return [first,'<code>'+h(r.code)+'</code>',h(r.source),h(r.inventory),h(r.expires),h(unlockSummary(r,rules.get(r.id))),H.badge(sourceStatus(r),live(r)?'green':'neutral')];
     };
-    return intro+R.backToAnalytics('rewards')+R.table('rewards',title,columns,list,displayed,r=>[r.name,r.code,r.id,r.asins?.join(' ')].join(' '),toolbar);
+    return intro+notice+R.table('rewards',title,columns,list,displayed,r=>[r.name,r.code,r.id,r.asins?.join(' ')].join(' '),toolbar);
   }
   function showDetail(id){
     if(hosted){formalCode=null;formalDetail(id);return;}

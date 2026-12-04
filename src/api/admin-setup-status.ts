@@ -9,6 +9,7 @@ import { loadTokiStatus } from "./membership-premises.js";
 import { hasSecret } from "../clients/secrets.client.js";
 import { getShopifyConfigByCustomerId } from "../repositories/customer-shopify-config.repo.js";
 import { listSellingAccounts } from "../repositories/reorder-amazon.repo.js";
+import { handleSetupChecklist } from "./setup-checklist-live.js";
 import { configCustomerIdFor, requireCurrentCustomer } from "./tenant-context.js";
 
 async function catalogState(customerId: number, channel: Channel, sampleIds: string[], source?: string) {
@@ -84,10 +85,11 @@ async function readSetupFacts(customerId: number, configId: number, channel: Cha
 
 export async function handleSetupStatus(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   res.setHeader("Cache-Control", "private, no-store");
-  if (req.method !== "GET") return errorJson(res, 405, "Method not allowed");
+  if (req.method !== "GET" && url.searchParams.get("view") !== "checklist") return errorJson(res, 405, "Method not allowed");
   try {
     const current = await requireCurrentCustomer(req, res);
     const channel = url.searchParams.get("channel") === "amazon" ? "amazon" : "dtc";
+    if (url.searchParams.get("view") === "checklist") return await handleSetupChecklist(req, res, url, current, channel);
     const customerId = Number(current.customer.id);
     const live = url.searchParams.get("view") === "live";
     json(res, 200, await readSetupFacts(customerId, live ? customerId : configCustomerIdFor(current), channel, live));

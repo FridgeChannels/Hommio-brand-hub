@@ -89,8 +89,13 @@
 @media(max-width:760px){.in-identity-preview{position:static}.in-preview-stage{padding:10px}.in-preview-viewport{height:570px}}
 .in-form-actions{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 .in-providers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-4)}
+.in-providers-dtc{grid-template-columns:repeat(2,minmax(0,1fr))}
 .in-provider{display:flex;flex-direction:column;gap:14px;padding:18px}
 .in-provider-top,.in-provider-buttons{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
+.in-provider[data-conditional-integration] .in-provider-buttons{margin-top:auto}
+.in-provider-title{color:inherit;text-decoration:none}
+.in-provider-title:hover{text-decoration:underline}
+.in-provider-description,[data-conditional-hint],[data-conditional-error]{margin:0}
 .in-provider [data-integration-actions]{min-height:40px}
 .in-provider-top{justify-content:space-between}
 .in-provider-top>span:last-child{display:inline-flex;align-items:center;flex-wrap:wrap;gap:var(--space-1)}
@@ -108,7 +113,127 @@
 
 /* Original Admin operations use the same panels and controls as the V1.1 reports. */
 .in-settings-detail p{margin:0}
+:is([data-native-setting],[data-selling-account]) > .btn{align-self:flex-start;max-inline-size:100%}
+[data-selling-account]{min-inline-size:0}
+:is([data-setting-message],[data-setting-error],[data-setting-field-error]):empty{display:none}
+:is([data-integration-status],[data-live-tracking]) .in-read-error{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin-top:var(--space-2)}
+.in-read-error .res-error{margin:0;font-weight:400}
 .in-attribution{font-size:var(--text-caption);color:var(--muted);margin:0}.in-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:var(--space-4);margin:0}.in-facts dt{font-size:var(--text-caption);color:var(--muted)}.in-facts dd{font-weight:580;margin:var(--space-1) 0 0;overflow-wrap:anywhere}.in-settings-detail .panel h2{margin:0}.in-logo-amazon{background:var(--warning-background);color:var(--warning)}
+
+/* Shopify and Klaviyo keep the original configuration form inside the Brand Hub workspace. */
+.workspace-main:has(.in-provider-config){min-height:100vh;background:oklch(.985 .005 75)}
+main:has(>.in-provider-config)>.page-head{margin-bottom:20px}
+main:has(>.in-provider-config) .page-head h1{font:600 20px/1.25 var(--sans);letter-spacing:0}
+main:has(>.in-provider-config) .page-head>p{font-size:13px}
+.in-provider-config{
+  --config-ink:oklch(.18 .012 75);
+  --config-secondary:oklch(.36 .012 75);
+  --config-line:oklch(.91 .006 75);
+  --config-paper:oklch(.985 .005 75);
+  --config-sunken:oklch(.965 .006 75);
+  --config-mono:"Geist Mono",ui-monospace,"SF Mono",Menlo,monospace;
+  max-width:760px;
+  min-width:0;
+  color:var(--config-ink);
+  font:400 14px/1.5 var(--sans);
+}
+.in-config-section + .in-config-section,
+.in-provider-config > .panel{
+  margin-top:36px;
+  padding-top:36px;
+  border-top:1px solid var(--config-line);
+}
+.in-config-section > header{margin-bottom:20px}
+.in-config-section h2{margin:0;font-family:inherit;font-size:20px;font-weight:600;line-height:1.25;letter-spacing:0}
+.in-config-desc{margin-top:6px;color:var(--config-secondary)}
+.in-config-desc ul{margin:8px 0 0;padding-inline-start:1.25rem}
+.in-config-desc code,.in-config-hint,.in-config-store,
+.in-config-copy input,.in-config-field input{font-family:var(--config-mono)}
+.in-config-section [data-native-setting]{gap:16px}
+.in-config-section [data-config-status]{margin-bottom:16px}
+.in-config-field,.in-config-section .field{display:grid;gap:6px}
+.in-config-field>label,.in-config-section .field>span,.in-config-account dt{
+  font-size:14px;
+  font-weight:500;
+  color:var(--config-secondary);
+}
+.in-config-section input{
+  width:100%;
+  min-width:0;
+  min-height:36px;
+  padding:8px 12px;
+  border:1px solid var(--config-line);
+  border-radius:8px;
+  background:var(--surface);
+  font-size:14px;
+  font-weight:400;
+  line-height:18px;
+  color:var(--config-ink);
+}
+.in-config-section input:focus{outline:2px solid var(--interactive-focus);outline-offset:1px}
+.in-config-section input[aria-invalid="true"]{border-color:var(--error)}
+.in-config-section input[name="shopDomain"][readonly]{background:var(--config-sunken);color:var(--muted)}
+.in-config-copy{display:flex;align-items:center;gap:10px}
+.in-config-copy input{flex:1;background:var(--config-paper);color:var(--config-secondary)}
+.in-config-hint{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.in-config-actions{display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap;margin-top:4px}
+.in-config-section .btn{
+  --button-bg:var(--surface);
+  --button-ink:var(--config-ink);
+  --button-edge:var(--config-line);
+  --button-hover:var(--config-sunken);
+  --button-hover-edge:var(--muted);
+  --button-pressed:var(--config-line);
+  min-height:36px;
+  padding:8px 14px;
+  font-family:inherit;
+  font-size:14px;
+  font-weight:600;
+  line-height:1.2;
+}
+.in-config-section .btn.primary{
+  --button-bg:var(--config-ink);
+  --button-ink:var(--surface);
+  --button-edge:var(--config-ink);
+  --button-hover:oklch(.1 .012 75);
+  --button-hover-edge:var(--button-hover);
+  --button-pressed:oklch(.08 .012 75);
+}
+.in-config-section [data-provider-icon]::before{content:"";display:block;flex:none;width:16px;height:16px;background:center/contain no-repeat}
+.in-config-section [data-provider-icon="shopify"]::before{background-image:url("./shopify-icon.png")}
+.in-config-section [data-provider-icon="klaviyo"]::before{width:47px;height:14px;background-image:url("./klaviyo-logo.png")}
+.in-config-section .primary[data-provider-icon="klaviyo"]::before{filter:invert(1)}
+.in-config-status{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:12px;
+  padding:10px 12px;
+  border:1px solid oklch(.88 .04 165);
+  border-radius:8px;
+  background:oklch(.93 .04 165);
+  color:oklch(.35 .08 165);
+}
+.in-config-status-warning{border-color:oklch(.92 .04 60);background:oklch(.97 .03 60);color:oklch(.40 .08 60)}
+.in-config-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:3px 8px;
+  border:1px solid transparent;
+  border-radius:4px;
+  font:400 12px/1.5 var(--config-mono);
+  letter-spacing:.04em;
+  text-transform:uppercase;
+}
+.in-config-pill::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+.in-config-status-warning .in-config-pill{border-color:oklch(.94 .04 60);background:oklch(.96 .03 60)}
+.in-config-offline,.in-config-store{color:var(--muted);overflow-wrap:anywhere}
+.in-config-account{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:0}
+.in-config-account dd{margin:6px 0 0;padding:9px 0;color:var(--config-secondary);font-size:15px;overflow-wrap:anywhere}
+.in-provider-config > .panel{border-inline:0;border-bottom:0;border-radius:0;background:transparent}
+.in-provider-config > .panel > :is(.panel-head,.panel-body){padding-inline:0}
+@media(max-width:700px){.in-config-account{grid-template-columns:1fr}}
 
 /* Segment coupon allocation */
 .seg-toolbar,.seg-footer,.seg-footer>div,.seg-label,.seg-default{display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap}

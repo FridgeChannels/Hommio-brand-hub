@@ -24,6 +24,69 @@ async function check(work,width=1400){
   try{await work(page);assert.deepEqual(errors,[])}finally{await page.close()}
 }
 
+test('Hosted order and packing headers return to the correct order or list',()=>check(async page=>{
+  const origin='http://127.0.0.1:4180';
+  const orders=origin+'/brand/orders';
+  const packing=origin+'/brand/magnets/batches?channel=dtc&order=QA-ORDER';
+  await page.route('**/api/admin/orders?*',route=>route.fulfill({json:{orders:[
+    {id:'QA-ORDER',template:'QA magnet',quantity:37,stage:'design_in_progress',createdAt:'2026-12-01'},
+  ]}}));
+  await page.route('**/api/admin/batches?*',route=>route.fulfill({json:{defaultCapacity:1000,orders:[
+    {id:'QA-ORDER',boxes:[{id:'QA-BATCH',quantity:37,capacity:1000,sns:['QA-CARD']}]},
+  ]}}));
+  const main=page.locator('main');
+  const group=main.locator('.heading-title');
+  const field=main.locator('.order-items-table').getByRole('cell',{name:'37',exact:true});
+  const paint=async target=>{
+    await target.waitFor();
+    return target.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(performance.now())))));
+  };
+  const timeClick=target=>target.evaluate(el=>el.addEventListener('click',()=>performance.mark('open-order'),{once:true}));
+  await page.goto(orders+'/QA-ORDER?channel=dtc');
+  const direct=await paint(field);
+  await group.getByRole('link',{name:'All orders',exact:true}).click();
+  const entry=main.getByRole('link',{name:'QA-ORDER',exact:true});
+  await timeClick(entry);
+  await entry.click();
+  const click=await paint(field)-await page.evaluate(()=>performance.getEntriesByName('open-order').at(-1).startTime);
+  assert.ok(direct<1000&&click<1000);
+  await page.goto(packing);
+  const batch=main.locator('[data-box-id="QA-BATCH"]');
+  const packingDirect=await paint(batch);
+  assert.ok(packingDirect<1000);
+  await group.getByRole('link',{name:'Back to order',exact:true}).click();
+  await field.waitFor();
+  assert.equal(new URL(page.url()).pathname,'/brand/orders/QA-ORDER');
+  assert.equal(await page.getByRole('combobox',{name:'Sales channel'}).inputValue(),'dtc');
+  console.log(`809px fixture quantity direct/click ${Math.round(direct)}/${Math.round(click)} ms, packing batch direct ${Math.round(packingDirect)} ms`);
+},809));
+
+test('Sample consumer preview returns from the left of the title to its batch or campaign',()=>check(async page=>{
+  const batch='BATCH-1048-01', campaign='CMP-012';
+  const preview=start+'magnets/preview';
+  const main=page.locator('main');
+  const group=main.locator('.heading-title');
+  const card=main.getByLabel('Representative card',{exact:true});
+  const visibleAt=async target=>{
+    await target.waitFor();
+    return target.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(performance.now())))));
+  };
+  await page.goto(preview+'?mode=batch&id='+batch);
+  const direct=await visibleAt(card);
+  await group.getByRole('button',{name:'Back to batch',exact:true}).click();
+  assert.match(page.url(),new RegExp('/magnets/batches/'+batch));
+  await page.goto(start+'magnets/batches/'+batch);
+  const open=main.getByRole('button',{name:'Preview',exact:true});
+  await open.evaluate(el=>el.addEventListener('click',()=>performance.mark('open-preview'),{once:true}));
+  await open.click();
+  const click=await visibleAt(card)-await page.evaluate(()=>performance.getEntriesByName('open-preview').at(-1).startTime);
+  assert.ok(direct<1000&&click<1000);
+  await page.goto(preview+'?mode=campaign&id='+campaign+'&live=1');
+  await group.getByRole('button',{name:'Back to campaign',exact:true}).click();
+  assert.match(page.url(),new RegExp('/magnets/campaigns/'+campaign));
+  console.log(`809px sample preview representative card direct/click ${Math.round(direct)}/${Math.round(click)} ms`);
+},809));
+
 test('Hosted Batches lets operators open a batch from its entire browse-only directory row', async () => {
   const origin = 'http://127.0.0.1:4180';
   for (const [width, channel] of [[809, 'dtc'], [1440, 'amazon']]) {

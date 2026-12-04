@@ -9,10 +9,10 @@ const route = '/brand/resources/quikr';
 const groups = ['Find products','Find offers','Manage subscription','Track an order','Order support'];
 
 const liveUrl = 'http://127.0.0.1:4180'+route+'?channel=dtc';
-const modal = page => page.getByRole('dialog',{name:'Edit Request Configuration'});
+const modal = page => page.getByRole('dialog',{name:'Edit request configuration'});
 const group = (page,name) => page.getByRole('rowgroup',{name,exact:true});
 const destination = page => modal(page).getByRole('textbox',{name:'Destination URL',exact:true});
-const save = page => modal(page).getByRole('button',{name:'Save Changes',exact:true});
+const save = page => modal(page).getByRole('button',{name:'Save changes',exact:true});
 async function assertCapability(page,name) {
   const editor=modal(page);
   assert.equal(await editor.getByRole('textbox',{name:'Capability',exact:true}).count(),0);
@@ -62,6 +62,8 @@ test('Hosted Quikr reads existing values and only saves supported fields through
     assert.equal(await group(page,'Find offers').getByRole('button',{name:'Edit',exact:true}).count(),2);
     assert.equal(await page.getByRole('button',{name:'Edit',exact:true}).count(),5);
     await edit(page,'Track an order').press('Enter');
+    assert.equal(await page.getByRole('dialog').getByRole('heading').innerText(),'Edit request configuration');
+    assert.equal(await page.getByRole('dialog').getByRole('button',{name:/save changes/i}).innerText(),'Save changes');
     const url=destination(page);
     await url.waitFor();
     await assertCapability(page,'Track an order');
@@ -145,7 +147,7 @@ test('request configurations preserve per-route keywords, validate overrides and
     await modal(page).getByText('This keyword is already configured.',{exact:true}).waitFor();
     await keyword.fill('');
     await modal(page).getByRole('button',{name:'Override',exact:true}).click();
-    const name=modal(page).getByRole('textbox',{name:'Destination Name',exact:true});
+    const name=modal(page).getByRole('textbox',{name:'Destination name',exact:true});
     await name.fill('Member deals');
     for(const value of ['http://example.com','//example.com','/\\example.com','https://name:secret@example.com','javascript:alert(1)']){
       await destination(page).fill(value);
@@ -352,7 +354,7 @@ test('formal page edits each offers route with fixed capabilities, validates, sa
     await add('earn points');
     const override=configuration.getByRole('button',{name:'Override',exact:true});
     await override.click();
-    await configuration.getByRole('textbox',{name:'Destination Name',exact:true}).fill('Member offers');
+    await configuration.getByRole('textbox',{name:'Destination name',exact:true}).fill('Member offers');
     await destination(page).fill('javascript:alert(1)');
     await save(page).click();
     assert.equal(await destination(page).getAttribute('aria-invalid'),'true');

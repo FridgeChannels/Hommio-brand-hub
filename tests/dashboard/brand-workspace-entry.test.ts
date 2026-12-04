@@ -65,6 +65,7 @@ describe("one Brand Hub workspace", () => {
     ["/brand-config?section=account", "/brand/settings/account"],
     ["/brand-config?shopify_oauth=invalid_state", "/brand/settings/integrations/shopify?shopify_oauth=invalid_state&channel=dtc"],
     ["/brand-config?section=klaviyo", "/brand/settings/integrations/klaviyo?channel=dtc"],
+    ["/onboarding", "/brand/setup-status"],
     ["/onboarding?step=brand", "/brand/settings/identity?setup=1"],
     ["/?section=onboarding&step=brand", "/brand/settings/identity?setup=1"],
     ["/brand-config?section=onboarding&step=klaviyo", "/brand/settings/integrations/klaviyo?setup=1&channel=dtc"],

@@ -81,6 +81,8 @@ for (const width of [1161, 390]) {
     await duplicate.click();
     await page.getByLabel('Survey name', { exact: true }).waitFor();
     assert.doesNotMatch(page.url(), /SUR-001/);
+    await header.locator('.heading-title').getByRole('link',{name:'Survey list',exact:true}).click();
+    await surveyRow(page,'SUR-001').waitFor();
   }, width));
 }
 

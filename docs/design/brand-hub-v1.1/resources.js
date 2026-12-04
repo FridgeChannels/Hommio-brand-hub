@@ -126,7 +126,11 @@
     : `<span class="res-pack res-pack-${h(row.color||'olive')}" role="img" aria-label="${h(row.name)} coffee bag"><i></i></span>`;
   const productLabel = row=>`<span class="res-item">${resourcePhoto(row)}<strong>${h(row.name)}</strong></span>`;
   const pill = text=>`<span class="res-chip">${h(text)}</span>`;
-  const backToAnalytics = type=>H.ctx.query.get('setup')==='1' && H.get('setup-'+type,false) ? `<div class="res-return">${badge('Import complete','green')}${H.link('Back to Analytics','/brand/analytics')}</div>` : '';
+  function catalogSetup(type){
+    const complete=H.ctx.query.get('setup')==='1'&&H.get('setup-'+type,false);
+    return {back:complete?H.link('Back to Analytics','/brand/analytics',{icon:'arrow-left'}):'',
+      notice:complete?'<div class="res-return">'+badge('Import complete','green')+'</div>':''};
+  }
   function openRef(ref) {return `<button type="button" aria-label="${h(ref.name)}" class="res-ref" data-do="resource-follow" data-path="${h(ref.path)}">${h(ref.name)} ${tag(ref.mockScope)} ${icon('arrow-right',14)}</button>`;}
   function refs(type,id) {
     const list = H.resourceReferences?.(type,id) || [];
@@ -187,7 +191,9 @@
     autoDetail(type,query);
     const actions=(conn('shopify')?'':connectLink('shopify','Connect Shopify'))+button(isProduct?'Sync products':'Import coupons','res-import',{variant:'primary',icon:'upload',attrs:`data-type="${type}"`});
     const title = isProduct?'Product catalog':'Coupon inventory';
-    return head(labels[type],isProduct?'Manage the products available to card experiences and Quikr.':'Manage coupon inventory, unlock conditions and destinations.',actions,catalogSearch(type,title))+backToAnalytics(type)+table(type,title,
+    const {back,notice}=catalogSetup(type);
+    const desc=isProduct?'Manage the products available to card experiences and Quikr.':'Manage coupon inventory, unlock conditions and destinations.';
+    return H.head({title:labels[type],desc,back,actions,search:catalogSearch(type,title)})+notice+table(type,title,
       isProduct?['Product','SKU','Price','Tags','Purchase URL','Sync status','Last updated']:['Coupon','Code','Source','Inventory','Validity','Unlock conditions','Status'],
       rows(type), row=>isProduct?[productLabel(row),h(row.sku),productPrice(row),row.tags.split(',').map(s=>pill(s.trim())).join(' '),badge(row.url?'Ready':'Missing',row.url?'green':'amber'),badge(row.sync,'neutral'),h(row.updated)]:[
         `<strong>${h(row.name)}</strong>`, `<code>${h(row.code)}</code>`,h(row.source),String(Number(row.inventory).toLocaleString('en-US')),h(row.expires),h(row.condition),badge(row.inventory>0 && row.expires>=stamp()?'Available':'Unavailable',row.inventory>0 && row.expires>=stamp()?'green':'amber')
@@ -236,7 +242,7 @@
     const url='/api/admin/products?view=catalog&channel='+encodeURIComponent(H.channel());
     const early=payload?null:window.takeInitialBrandRead?.(url);
     const response=(early&&await early)||await fetch(url,{credentials:'same-origin',cache:'no-store',...(payload?{
-      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),
+      method:'POST',headers:{'Content-Type':'application/json',...H.setup?.headers('products')},body:JSON.stringify(payload),
     }:{})});
     if(response.status===401)throw new Error('Sign in to view your product catalog.');
     const body=await response.json();
@@ -341,10 +347,13 @@
       try{
         const productIds=Array.from(document.querySelectorAll('#overlay [data-shopify-product]:checked'),input=>input.value);
         if(!productIds.length)throw new Error('Select at least one product.');
+        const setup=H.setup?.capture('products');
         const result=await catalogRequest({action:'import',revision:catalogReview.revision,productIds});
         catalogReview=null;
         storedProducts=null;
-        H.close();H.render();H.toast(result.count+' products imported');
+        H.close();
+        if(result.count>0&&await H.setup?.complete('products',undefined,setup))return;
+        H.render();H.toast(result.count+' products imported');
       }catch(err){error('res-import-error',err.message);}
       finally{el.disabled=false;}
       return;
@@ -383,7 +392,7 @@
     H.set('resource-rewards',list,{requirePersistence:true});
   }
   H.rewardTools={
-    table, catalogSearch, refs, backToAnalytics, closeDetail, readWorkbook, importCoupons,
+    table, catalogSearch, refs, catalogSetup, closeDetail, readWorkbook, importCoupons,
     mockFields:row=>mockFields('rewards',row), seed:()=>seeds.rewards,
     shopifyCoupons:()=>[...seeds.rewards,...catalogFeed.rewards],
     exampleCoupon:()=>({...exampleCoupon,mockFields:Object.keys(exampleCoupon)})
@@ -451,7 +460,7 @@
   let scheduleTimer;
   const surveyPurposes = ['Preference', 'Reward preference', 'Product discovery', 'Feedback', 'Vote', 'Other'];
   const newQuestion = () => ({ prompt: '', options: ['', ''] });
-  const surveyListLink = () => H.link('Survey list', surveyPath);
+  const surveyListLink = () => H.link('Survey list', surveyPath,{icon:'arrow-left'});
   const surveyPhase = row => row.status==='Unscheduled'?'Unscheduled':H.resourceOps?.phase(row) || row.status;
   const sampleAnswers = [
     { id:'sample-brew', prompt: 'How do you usually brew coffee?', options: [['Pour-over', 31], ['Espresso', 22], ['French press', 11]] },
@@ -631,7 +640,8 @@
       }).join('');
       return '<article class="survey-answer-block"><h3>' + (i+1) + '. ' + h(q.prompt) + '</h3><div class="survey-option-bars">' + bars + '</div></article>';
     }).join('');
-    return head(row.name, 'Survey results', surveyListLink() + H.link('View analytics','/brand/analytics') + H.link(canEditSurvey(row)?'Edit survey':'View survey',openSurvey(row.id)))
+    const actions=H.link('View analytics','/brand/analytics')+H.link(canEditSurvey(row)?'Edit survey':'View survey',openSurvey(row.id));
+    return H.head({title:row.name,desc:'Survey results',back:surveyListLink(),actions})
       + '<div class="res-form">' + panel('Current period results', '<div class="survey-overview"><div><strong data-filled>' + filled
         + '</strong><span>Cards filled</span></div><div><strong>' + h(surveyPhase(row)) + '</strong><span>' + h(surveySchedule(row)) + '</span></div></div>',
         row.liveSummary?'':tag('Sample aggregate for the saved survey period. Preview answers are excluded.'))
@@ -703,7 +713,7 @@
       ? H.actionMenu('new survey',preview,button('Discard draft','survey-discard',{variant:'danger'}))
       : H.actionMenu(row.name,save,preview,button('View results','survey-results',{attrs:{'data-id':row.id}}));
     const steps = (n) => ' data-section="' + n + '"' + (fresh && n !== step ? ' hidden' : '');
-    return head(fresh?'New survey':row.name, '', surveyListLink() + quickActions)
+    return H.head({title:fresh?'New survey':row.name,back:surveyListLink(),actions:quickActions})
       + '<div class="res-form survey-editor" id="res-survey" data-id="' + h(row.id) + '" data-step="' + step + '">' + (fresh ? stepbar : '')
       + '<section class="res-form"' + steps(1) + '>' + panel('Question builder','<div id="res-questions" class="res-form">'
         + row.questions.map((q,i)=>questionHtml(q,i,surveyQuestionTag(row.id,q))).join('') + '</div>', button('Add question','res-add-question',{icon:'plus'}))
@@ -715,13 +725,13 @@
   }
   H.page(surveyPath, (path,query) => {
     clearTimeout(scheduleTimer);
-    if(hostedBrandHub&&!storedSurveys)return head('Survey','Manage the questions and audiences for this channel.',surveyListLink())+
+    if(hostedBrandHub&&!storedSurveys)return H.head({title:'Survey',desc:'Manage the questions and audiences for this channel.',back:surveyListLink()})+
       (surveyReadError?`<p role="alert">${h(surveyReadError)}</p>${button('Try again','res-survey-retry')}`:'<p id="live-survey-loading" role="status">Loading Survey…</p>');
     if (path === surveyPath) return surveyList(query);
     const [raw,view] = path.slice(surveyPath.length+1).split('/');
     const id = decodeURIComponent(raw);
     let row = id === 'new' ? (hostedBrandHub?liveSurveyDraft:H.get(newSurveyKey,null)) || newSurvey() : find('surveys',id);
-    if (!row) return head('Survey unavailable','This survey could not be found.',surveyListLink());
+    if(!row)return H.head({title:'Survey unavailable',desc:'This survey could not be found.',back:surveyListLink()});
     row=surveyRecord(row);
     if(view==='results' && id!=='new')return resultPage(row);
     if(id!=='new' && !canEditSurvey(row))return viewSurvey(row);
@@ -1245,8 +1255,9 @@
 
   function membershipTestPage(){
     const {connected,customer,completed={}} = testMembership();
-    const intro = head('Membership','Try connecting Toki and matching a sample Shopify customer.',
-      H.link('Back to Membership',membershipRoute,{icon:'arrow-left'})+H.link('Test Toki coupons',base+'rewards?mode=toki-test'));
+    const intro=H.head({title:'Membership',desc:'Try connecting Toki and matching a sample Shopify customer.',
+      back:H.link('Back to Membership',membershipRoute+'?channel=dtc',{icon:'arrow-left'}),
+      actions:H.link('Test Toki coupons',base+'rewards?channel=dtc&mode=toki-test')});
     const provider = connected
       ? kv('Toki / Loyalty','Connected')+button('Disconnect Toki','membership-test-disconnect')+errorBox('membership-test-error')
       : '<form id="membership-test-connect" class="res-form">'+
