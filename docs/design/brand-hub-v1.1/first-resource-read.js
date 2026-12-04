@@ -21,10 +21,9 @@
       (path === '/brand/resources/membership' && query.get('mode') === 'test' &&
         ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname))) return;
   if (path === '/brand/magnets/campaigns/new' || (page === '/brand/magnets/campaigns' && query.get('preview') === 'local')) return;
-  const requested = query.get('channel');
-  let stored;
-  try { stored = localStorage.getItem('hommio.brand.v11.sales-channel') || localStorage.getItem('hommio-admin-channel'); } catch { /* Browser can block storage. */ }
-  const channel = (['dtc', 'amazon'].includes(requested) ? requested : stored) === 'amazon' ? 'amazon' : 'dtc';
+  const channel = window.brandChannel.read();
+  if (channel === 'amazon' && ['/brand/resources/membership','/brand/resources/points','/brand/resources/segments'].includes(page)) return;
+  if (history.state?.hubChannel && history.state.hubChannel !== channel) return;
   const provider = /^\/brand\/settings\/integrations\/(shopify|klaviyo|toki|amazon)$/.exec(path)?.[1] ||
     (path === '/brand/settings/tracking' ? (channel === 'amazon' ? 'amazon' : 'shopify') : '');
   if (provider && (provider === 'amazon') !== (channel === 'amazon')) return;

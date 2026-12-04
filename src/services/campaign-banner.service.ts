@@ -94,7 +94,7 @@ export async function generateCampaignBanner(catalog: WorkspaceProduct[], channe
   const cellWidth = Math.floor((width - 48) / columns);
   const cellHeight = Math.floor((height - 48) / rows);
   if (cellWidth < 16 || cellHeight < 16) throw new Error("Select fewer products so they fit on the Banner");
-  const overlays: sharp.OverlayOptions[] = [];
+  const overlays: { input: Buffer; left: number; top: number }[] = [];
   const names = products.map(product => product.title);
   const photoHeight = Math.floor(cellHeight * .68);
   // Bounded batches keep a large selection from saturating the image host and worker.

@@ -1,7 +1,6 @@
 (function () {
   'use strict';
   const H=window.Hub, h=H.h;
-  const integrationPath='/brand/settings/integrations/';
   const cfg='/api/brand-config';
   const providerConfig=cfg+'?view=brand-hub-integrations';
   const amazonApi='/api/reorder/amazon-setup';
@@ -42,17 +41,20 @@
     if(!result)return '';
     if(result==='success')return provider==='shopify'?'Shopify authorized.':'Klaviyo authorized.';
     if(result==='denied')return 'Authorization was declined. You can try again.';
+    if(result==='store_in_use')return 'Disconnect the current Shopify store before connecting another store.';
+    if(result==='in_progress')return 'Another Shopify authorization is in progress for this brand. Try again after it finishes.';
     if(result.startsWith('invalid_'))return 'The authorization session expired or could not be verified. Start authorization again.';
     return 'Authorization could not be completed. Check the provider setup and try again.';
   }
   function shopifyControls(config){
     const shop=config.shopify;
     const connected=Boolean(shop?.hasAccessToken&&shop?.status==='active');
-    const available=config.shopifyOAuthAppConfigured===true;
-    const tools=field('Shopify URL','shopDomain',shop?.shopDomain,'placeholder="your-store.myshopify.com" required'+(connected?' readonly':''))+
+    const appReady=config.shopifyOAuthAppConfigured===true;
+    const available=appReady&&(config.shopifyStoreSelectionConfigured===true||Boolean(shop?.shopDomain));
+    const tools=(shop?.shopDomain?field('Shopify store','shopDomain',shop.shopDomain,'readonly'):'')+
       (connected?button('Disconnect Shopify','disconnect',{variant:'danger',attrs:{'data-provider':'shopify'}}):
         button('Connect Shopify','shopify-connect',{variant:'primary',attrs:{disabled:!available}}))+
-      (!available&&!connected?'<p class="muted">The Shopify OAuth app is unavailable. Ask your administrator to configure it.</p>':'');
+      (!available&&!connected?'<p class="muted">'+(appReady?'Shopify store selection has not been configured.':'Shopify authorization has not been configured for this site.')+'</p>':'');
     const notice=shopifyDisconnect;
     if(!notice)return controls(tools,oauthNotice('shopify'));
     const shopAdmin=/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(notice.shop)?'https://'+notice.shop+'/admin':'',
@@ -176,16 +178,12 @@
 
   const value=(root,name)=>root.querySelector('[name="'+name+'"]')?.value.trim()||'';
   const checked=(root,name)=>Boolean(root.querySelector('[name="'+name+'"]')?.checked);
-  const shopDomain=root=>value(root,'shopDomain').replace(/^https?:\/\//i,'').replace(/\/$/,'').toLowerCase();
   function shopifyPayload(config,shop,clientId=config.shopify?.shopifyCustomerAccountClientId||null,secret=''){
     const existing=config.shopify;
     return {shopify:{shopDomain:shop,shopifyCustomerAccountClientId:clientId,
       ...(secret?{shopifyCustomerAccountClientSecret:secret}:{}),
       apiVersion:existing?.apiVersion||'2025-04',scopes:existing?.scopes||['write_discounts','read_discounts','read_orders','read_customers'],
       status:existing?.status||'active'}};
-  }
-  function validShop(shop){
-    if(!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shop))throw new Error('Enter the store’s myshopify.com URL.');
   }
   async function work(button,fn,root=button.closest('[data-native-setting]')){
     if(!root||button.disabled||root.getAttribute('aria-busy')==='true')return;
@@ -197,20 +195,27 @@
     catch(error){if(root.isConnected)message(root,error.message);}
     finally{if(root.isConnected){root.removeAttribute('aria-busy');button.disabled=false;button.removeAttribute('aria-busy');}}
   }
-  function authorize(provider,destination,shop){
+  function authorize(provider,destination,mode){
     const target=new URL(destination);
-    const host=provider==='shopify'?shop:'www.klaviyo.com';
-    const path=provider==='shopify'?'/admin/oauth/authorize':'/oauth/authorize';
-    if(target.protocol!=='https:'||target.host!==host||target.pathname!==path||target.username||target.password)throw new Error('The provider authorization URL was invalid.');
+    const allowed=provider==='klaviyo' ? target.hostname==='www.klaviyo.com'&&target.pathname==='/oauth/authorize' :
+      mode==='choose_shop' ? (target.hostname==='apps.shopify.com'&&/^\/[a-z0-9-]+\/?$/.test(target.pathname)) ||
+        (target.hostname==='admin.shopify.com'&&target.pathname==='/oauth/install_custom_app') :
+        /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(target.hostname)&&target.pathname==='/admin/oauth/authorize';
+    if(target.protocol!=='https:'||!allowed||target.port||target.username||target.password)throw new Error('The provider authorization URL was invalid.');
     location.assign(target.href);
   }
-  H.action('native-setting-shopify-connect',el=>work(el,async root=>{
+  async function startProviderAuthorization(provider,returnTo){
+    const data=await request('/api/'+provider+'/oauth/start','POST',{returnTo});
+    authorize(provider,data.authorizeUrl,data.mode);
+  }
+  H.action('integration-oauth-start',el=>work(el,async()=>{
+    const account=await H.readWorkspaceAccount();
+    if(!account?.access?.canWriteConfig)throw new Error('A workspace administrator is required to connect this provider.');
+    await startProviderAuthorization(el.dataset.provider,el.dataset.returnTo);
+  },el.closest('[data-integration-actions]')));
+  H.action('native-setting-shopify-connect',el=>work(el,async()=>{
     shopifyDisconnect=undefined;
-    const shop=shopDomain(root),config=settingsState.get(root);
-    validShop(shop);
-    if(!config.shopify)await request(cfg,'PUT',shopifyPayload(config,shop));
-    const data=await request('/api/shopify/oauth/start','POST',{shop,returnTo:integrationPath+'shopify'});
-    authorize('shopify',data.authorizeUrl,shop);
+    await startProviderAuthorization('shopify',currentUrl());
   }));
   H.action('native-setting-copy-callback',el=>work(el,async root=>{
     const input=root.querySelector('[name="'+el.dataset.field+'"]');
@@ -235,8 +240,7 @@
     settingsState.set(root,saved);root.innerHTML=customerControls(saved);message(root,'Customer Account credentials saved.');
   }));
   H.action('native-setting-klaviyo-connect',el=>work(el,async()=>{
-    const data=await request('/api/klaviyo/oauth/start','POST',{returnTo:integrationPath+'klaviyo'});
-    authorize('klaviyo',data.authorizeUrl);
+    await startProviderAuthorization('klaviyo',currentUrl());
   }));
   H.action('native-setting-toki-check',el=>work(el,async root=>{
     const data=await request(tokiApi,'POST',{action:'check-toki'});

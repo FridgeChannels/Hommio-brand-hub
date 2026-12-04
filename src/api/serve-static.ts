@@ -2,7 +2,11 @@ import { brandWorkspaceDestination } from "./brand-workspace-routes.js";
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { join, extname, resolve } from "node:path";
-import type { ServerResponse } from "node:http";
+import { workspaceAccount } from "./tenant-context.js";
+import { getCurrentCustomer } from "../lib/auth/getCurrentCustomer.js";
+import { appendSetCookies } from "../lib/supabase/cookies.js";
+import { brandChannelCookie } from "./brand-channel.js";
+import type { IncomingMessage, ServerResponse } from "node:http";
 
 const BRAND_UI_ROOT = resolve(process.cwd(), "docs/design/brand-hub-v1.1");
 const BRAND_UI_ASSETS = "/brand-ui-assets/";
@@ -33,25 +37,53 @@ export async function serveStatic(
   pathname: string,
   res: ServerResponse,
   query = new URLSearchParams(),
+  req?: IncomingMessage,
 ): Promise<boolean> {
   const destination = brandWorkspaceDestination(pathname, query);
-  if (destination) {
-    res.writeHead(302, { Location: destination, "Cache-Control": "no-store" });
-    res.end();
-    return true;
-  }
-  if (/^\/brand(?:\/[a-z0-9_-]+)*\/?$/i.test(pathname)) {
-    const html = await readFile(join(BRAND_UI_ROOT, "index.html"), "utf8");
-    res.writeHead(200, { "Content-Type": MIME_TYPES[".html"], "Cache-Control": "no-store" });
+  if (destination || /^\/brand(?:\/[a-z0-9_-]+)*\/?$/i.test(pathname)) {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Vary", "Cookie");
+    const cleanQuery = new URLSearchParams(query);
+    cleanQuery.delete("channel");
+    const path = destination?.path ?? pathname + (cleanQuery.size ? "?" + cleanQuery : "");
+    const channel = destination?.channel ?? query.get("channel");
+    if (channel === "dtc" || channel === "amazon") appendSetCookies(res, [brandChannelCookie(channel)]);
+    let current;
+    try {
+      current = req && await getCurrentCustomer(req, res);
+      if (!current) {
+        res.writeHead(302, { Location: "/login?" + new URLSearchParams({ next: path }) });
+        res.end();
+        return true;
+      }
+    } catch {
+      res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Brand Hub could not verify your session. Please try again.");
+      return true;
+    }
+    if (destination || query.has("channel")) {
+      res.writeHead(302, { Location: path });
+      res.end();
+      return true;
+    }
     const route = pathname.replace(/\/$/, "");
-    const firstRead = (["/brand/resources/products", "/brand/resources/quikr", "/brand/resources/community", "/brand/resources/surveys", "/brand/resources/points", "/brand/resources/segments", "/brand/resources/membership", "/brand/analytics"].includes(route)
+    const prefetch = (["/brand/resources/products", "/brand/resources/quikr", "/brand/resources/community", "/brand/resources/surveys", "/brand/resources/points", "/brand/resources/segments", "/brand/resources/membership", "/brand/analytics"].includes(route)
       || route === "/brand/magnets/publications" || route === "/brand/resources/recipes" || /^\/brand\/resources\/recipes\/[^/]+\/edit$/.test(route) || route === "/brand/resources/rewards"
       || /^\/brand\/magnets\/campaigns(?:\/|$)/.test(route)
       || /^\/brand\/settings\/(?:integrations(?:\/(?:shopify|klaviyo|toki|amazon))?|tracking)$/.test(route)
       || route.startsWith("/brand/analytics/") || route.startsWith("/brand/resources/surveys/")
-      || /^\/brand\/resources\/community\/(?:discovery|library|preview)$/.test(route))
-      ? `<script src="${BRAND_UI_ASSETS}first-resource-read.js"></script>` : "";
-    res.end(html.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}">${firstRead}`)
+      || /^\/brand\/resources\/community\/(?:discovery|library|preview)$/.test(route));
+    const [html, context, firstRead] = await Promise.all([
+      readFile(join(BRAND_UI_ROOT, "index.html"), "utf8"),
+      readFile(join(BRAND_UI_ROOT, "workspace-context.js"), "utf8"),
+      prefetch ? readFile(join(BRAND_UI_ROOT, "first-resource-read.js"), "utf8") : "",
+    ]);
+    const account = JSON.stringify(workspaceAccount(current)).replace(/</g, "\\u003c");
+    res.writeHead(200, { "Content-Type": MIME_TYPES[".html"] });
+    res.end(html.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}">`)
+      .replace('<script src="./workspace-context.js"></script>', () =>
+        `<script id="brand-account" type="application/json">${account}</script><script>${context}</script>`)
+      .replace("<!-- first business read -->", () => firstRead && `<script>${firstRead}</script>`)
       .replace('href="#content"', `href="${pathname}#content"`));
     return true;
   }

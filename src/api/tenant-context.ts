@@ -56,6 +56,17 @@ export function configCustomerIdFor(current: CurrentCustomer): number {
     : Number(current.customer.id);
 }
 
+/** The account snapshot shared by the authenticated shell and its account endpoint. */
+export function workspaceAccount(current: CurrentCustomer) {
+  const status = customerStatus(current);
+  return {
+    authUser: { id: current.authUser.id, email: current.authUser.email },
+    customer: current.customer,
+    access: { status, configCustomerId: configCustomerIdFor(current),
+      canWriteConfig: status === 1, canWriteBrandInfo: status === 1 || status === 3 },
+  };
+}
+
 /**
  * Brand Info 页面读取/保存用 customer_id：
  * - status=1/3：读取并保存当前登录 customer

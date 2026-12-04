@@ -1825,8 +1825,44 @@
 ## 2026-12-03 · F09/F10 · Toki 正式绑定与数据库发布
 
 - 用户要求把 Key 之外可由 Hommio 完成的开发和数据库处理完。共享库只读确认五张 Toki 相关表及连接/同步函数未安装。官方 GraphQL SDL 在 `loyaltySettings` 中提供含价目录，取代仅检查 `rewards` 时的结论。按同店授权、原子绑定、消费者官方兑换入口验收。
+- `toki-catalog.test.ts`、`toki-activate.test.ts`、`toki-health.test.ts` 先复现旧查询读不到价格、不同店铺仍可绑定、健康检查漏掉目录权限。实现同店 GraphQL 含价目录、绑定时校验及原子写入、保留来源的同店 Key 更换、手动刷新和钱包入口。隔离 PostgreSQL 执行 `tests/hommio/toki-program.sql` 和 `tests/hommio/toki-catalog.sql`，36 项 `PASS`，覆盖身份、问卷、圈选、配置生效、幂等、来源锁、失败回滚及权限。
+- 用户明确授权后，Supabase 将 `20261203125656_hommio_toki_activation_release` 应用到共享项目 `fridgechannel` 并登记。复查五张表的 RLS、服务角色权限、绑定和刷新 RPC，现有积分记录数量和原领券、记分及卡片读取函数的定义保持一致。Brand Hub 4180 对未接入 Toki 的真实 MOSH QA 卡读取首页和钱包均返回 HTTP 200，分别读到原活动和原积分券数据结构。该品牌已锁定 Hommio，且当前未配置 Shopify Customer Accounts。
+- 64 项 Brand Hub 定向 `npm test`、`npm run typecheck`、消费者 `npm run build`、3 项 Brand Hub/双端 Chrome 与 4 项消费者 Chrome 通过。Brand Hub 全量 765/770，5 项失败在发布前的代码版本同样复现，分别为开发 API 鉴权、Campaign 旧 RPC 断言和 3 项 Reorder Survey 超时。
+- 本机 4180 Chrome 样例直达／切换计至业务字段可见。Points 保存的动作分值 240／63 毫秒，Membership 的 Tea VIP 105／63 毫秒，Toki 设置的已存 Key 状态 81／66 毫秒，Coupons 的 Tea club coupon 198／47 毫秒。实点刷价 120.5→100，刷新仍显示 100。双端样例目录 104／29 毫秒，5173 的 VIP 券积分价 147／64 毫秒，消费者独立钱包余额样例 296／114 毫秒。实点验证 Alex 150→30、显示测试券码、同券再次请求受限，Sam 与访客无交叉数据。真实商家非空目录、店铺钱包的登录、扣分、发码、Shopify 核销及真实数据首屏仍待联调。
 
 ## 2026-12-03 · Community Discovery 线上迁移
 
 - 用户授权测试通过后将 Community 迁移应用到线上。17 项定向测试与全新 PostgreSQL 隔离回放通过，核对规则保存、回传时间、去重、可见范围和权限。
 - 线上应用并登记 `20261203075225_hommio_community_discovery`。设置、任务及采集接口就绪，普通数据库角色不能直接读取队列。MOSH QA 824 DTC 在 Brand Hub 保存测试规则及刷新回显后恢复原规则。Library、Consumer Preview、实卡社区接口均读回同三条已有帖子。原有 11 条线上帖子保持，线上任务表仍为空。
+
+## 2026-12-04 · Tuft & Paw DTC 演示数据与真实店铺联测
+
+- 用户确认本次使用 Shopify `bmyvk3-td.myshopify.com`。同店已安装 Klaviyo 和 Toki。Shopify 建立 Really Great Cat Litter、Cove Litter Box、Dock Bowl 三个草稿；逐条读回测试声明、售价及 `READY` 主图，均无公开商品地址。
+- 两张 Shopify 测试码 `DEMO-TUFT-ONE10`、`DEMO-TUFT-SHARED5` 均生效，仅适用于本次三款商品。以 19 美元 Dock Bowl 通过 `draftOrderCalculate` 观察分别减 1.90 和 5.00 美元，未创建订单。实际测试网关当前未启用。
+- Klaviyo 创建两个演示分群，专用属性 `hommio_demo_run=tuft-paw-2026-12` 限定测试档案。会员组读回 1 人，买家组另要求 Shopify `Placed Order` 至少一次，读回 0 人。测试档案无营销订阅。
+- 在同店 Toki 实存并读回 `DEMO Tuft & Paw — Dock Bowl`，100 分兑换白色 Dock Bowl，每人 1 次、合计 3 次，于北京时间 12 月 14 日 09:26 结束。在已发布的 `Hommio Tuft & Paw Demo` 钱包中核对 Spend Screen 的 Spending By Redemption Rules 模块。
+- 主仓库 `npm run dev` 在 4180 启动，Integrations 返回 HTTP 200 且可在浏览器打开。用户准备在新演示品牌手动绑定。该品牌的商品导入、Klaviyo 分群读回和买家入群、Toki 正式接口读回、会员扣分发码和 Shopify 测试结账尚待实测。
+- 用户要求从新账号开始操作。已以既有 Auth 流程建立独立 DTC 测试账号 Tuft & Paw（品牌 826）。本机 4180 实测登录、账号和 Integrations 接口均返回 HTTP 200，Shopify、Klaviyo 与 Toki 初始均未连接。浏览器打开登录后直达 Shopify 设置步骤的入口。当前共享库缺少自动首次跳转所需字段。该新品牌的 Shopify 与 Klaviyo 默认授权回调指向线上，线上登录能识别同一账号，但新版 Integrations 状态接口返回 404，授权回跳尚未验收。
+
+## 2026-12-04 · 登录门禁、渠道 Cookie 与商用逻辑检查
+
+- 需求与规格。用户要求登录后才能看后台，DTC / Amazon 由 Cookie 管理，并检查类似商用逻辑。已对照开发清单、本版范围及旧 Account、Analytics 入口记录。此项取代先显示工作区再在 Account 引导登录、渠道跟随页面 URL 的旧决定。
+- 可执行性通过。4180 正式页面与生产入口同经 serveStatic。页面可复用 getCurrentCustomer 和现有登录回跳。hub.js、首屏预读、历史记录及 OAuth 回跳均需统一。
+- 红测。入口 Vitest 41 项中 24 项失败，复现匿名详情 200、旧 URL 携带渠道及 OAuth 回跳保留参数。4180 上 Chrome 直达 Account 等待登录表单超时。
+- 实现。serveStatic 在品牌 HTML 和旧菜单重定向前验证会话，授权服务异常返回 503。旧书签和 OAuth 回跳设置渠道 Cookie；预读和导航共用 workspace-context.js，换渠道时清理详情与历史上下文。首轮 41/41 项入口 Vitest 已通过。
+- 退出红测。SDK 返回退出错误时旧 handler 仍应答 200，且未限定当前会话。两项回归均失败。按当前浏览器退出和失败可重试的规格修正。
+- 真数据验收发现 DTC 问卷首次直达 1101ms，侧栏 813ms。新增回归先验证失败，再将首屏预读与渠道初始化随已鉴权 HTML 送达，同时复用服务端已读取的 Account，避免额外账号请求和两次串行脚本加载。
+- 问卷计时复核。第二次实测浏览器在 682ms 已收完问卷，定位器等待结束在 1174ms。真实首条问卷改用逐帧检查正确文本及其位于视口的绘制时间，保留一秒断言。另核对旧独立设计预览测试的渠道与地址断言。
+- 多标签换账号回归先失败。已鉴权文档加载时通知同源标签核对身份，身份变化时重新加载；切回标签也向账号接口复核。已确认退出失败及只读操作拒绝不会误报已退出。
+- 商用走查。在开发清单追加五项待处理，涵盖履约写权限、共享演示路由、读空库写样例、旧订单归属不一致，以及鉴权错误码混用。证据均为当前服务端控制流，未以写入真实品牌数据验证这些风险。
+- 4180 实机 Chrome。QA 密码登录、保留原业务参数、切换 Cookie、跨标签、DTC 专属菜单、后退、刷新、退出和再次访问均通过。补测业务接口拒绝只读操作时保留登录，移除会话后通过侧栏打开 Survey 自动回登录。DTC 15 个、Amazon 13 个可见侧栏入口全部实际点击，走查期间未观察到后台 API 错误响应。
+- 性能。无浏览器业务结果缓存、已登录 QA，1440px 实库有问卷的两个渠道。DTC 首条标题直达 470ms、侧栏 348ms，Amazon 直达 470ms、侧栏 922ms。真实 Account 邮箱在 1024、1440、1920、760px 的直达／侧栏分别为 95/62、110/94、113/94、97/45ms；同一组受控 Amazon 问卷标题分别为 156/65、152/62、186/46、180/63ms。另验窄窗口、150% 页面缩放下的渠道操作及独立设计预览导航。
+- 最终验证。 `npm test -- tests/dashboard tests/shopify/catalog-oauth.test.ts tests/auth/brand-logout.test.ts` 运行时 55 个文件、275 项通过。`npm run typecheck`、`npm run build`、`git diff --check` 均通过。Chrome 针对 `local-live-entry.check.cjs` 与 `navigation-v11.check.cjs` 的 5 项验收通过，补充的会话失效／只读及最终多标签改动另行复跑对应场景通过。外部供应商真实授权和交易未在本次重复执行。历史浏览器脚本中仍有依赖匿名进入正式页或等待 URL 出现 channel 的旧断言，后续复用这些脚本时需迁移至登录态及 Cookie 断言。
+
+
+## 2026-12-04 · Integrations 商家一键授权
+
+- EC2 的 Brand Hub 只配置了共享 Supabase 和站点地址，Shopify、Klaviyo 的 Hommio 生产授权应用尚未登记。原 Shopify 设置还要求手填店铺，并在供应商授权前写入配置。用户确认 Hommio 和旧 FridgeChannels 的授权应用分开。
+- 红测复现新品牌选择及已有品牌无输入连接均返回 400。实现 Integrations 直接发起两项 OAuth、Shopify 官方安装入口、受签名和品牌会话保护的店铺回跳。仅在确认 Shopify 返回的店铺身份后保存；授权失败或取消不改既有店铺。
+- 验证。63 项定向测试、类型检查和差异检查通过。EC2 候选版本的 Chrome 390 px 受控验收覆盖两项缺配置提示、总览 Connect 直接跳转、Shopify 首连没有店铺输入或预写，授权后的已选店铺只读展示。模拟供应商回跳核对合法签名、跨品牌会话拒绝及身份验证后保存。
+- Caddy 已切换到 Brand Hub `5ad792f-ec2.4`。新设置脚本上线，未授权的两项 OAuth 接口拒绝请求，消费者同域 API 仍读出 QA 实卡的 5 张 Banner。未接入 FridgeChannels 凭据。仍待在 Hommio 自有的两个开发后台登记应用、配置正式回调和安装入口，再执行真实商户授权验收。

@@ -3,8 +3,9 @@ import { createClient } from "@supabase/supabase-js";
 import { readJsonBody, json, errorJson } from "../http.js";
 import { createSupabaseServer } from "../../lib/supabase/server.js";
 import { getSupabase } from "../../lib/supabase/admin.js";
-import { getCurrentCustomer } from "../../lib/auth/getCurrentCustomer.js";
+import { forgetCurrentCustomer, getCurrentCustomer } from "../../lib/auth/getCurrentCustomer.js";
 import { ensureCurrentCustomer } from "../../lib/auth/ensureCurrentCustomer.js";
+import { workspaceAccount } from "../tenant-context.js";
 import { safeRedirectPath } from "../../lib/auth/safe-redirect.js";
 import { readCookie, serializeCookie, appendSetCookies } from "../../lib/supabase/cookies.js";
 import { requireApiKey } from "../../lib/auth/api-key.js";
@@ -105,7 +106,9 @@ export async function handleAuthLogout(
 ): Promise<void> {
   try {
     const supabase = createSupabaseServer(req, res);
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut({ scope: "local" });
+    if (error) throw error;
+    forgetCurrentCustomer(req);
     json(res, 200, { ok: true });
   } catch (err) {
     errorJson(res, 500, err instanceof Error ? err.message : "Sign-out failed");
@@ -127,24 +130,7 @@ export async function handleAuthMe(
     res.setHeader("Cache-Control", "private, no-store");
     const isFirstLogin = options?.readOnly ? false : await claimFirstDashboardLogin(Number(current.customer.id));
 
-    json(res, 200, {
-      authUser: {
-        id: current.authUser.id,
-        email: current.authUser.email,
-      },
-      customer: current.customer,
-      isFirstLogin,
-      access: {
-        status: Number(current.customer.status),
-        configCustomerId:
-          Number(current.customer.status) === 2 || Number(current.customer.status) === 3
-            ? 5
-            : Number(current.customer.id),
-        canWriteConfig: Number(current.customer.status) === 1,
-        canWriteBrandInfo:
-          Number(current.customer.status) === 1 || Number(current.customer.status) === 3,
-      },
-    });
+    json(res, 200, { ...workspaceAccount(current), isFirstLogin });
   } catch (err) {
     errorJson(res, 500, err instanceof Error ? err.message : "Failed to load user profile");
   }
@@ -187,7 +173,6 @@ export async function handleAuthCallback(
     const code = url.searchParams.get("code");
 
     console.log("[auth/callback] query:", { tokenHash: !!tokenHash, otpType, code: !!code });
-    console.log("[auth/callback] cookies:", req.headers.cookie || "(none)");
 
     if (tokenHash && otpType && EMAIL_OTP_TYPES.has(otpType)) {
       const { error } = await supabase.auth.verifyOtp({

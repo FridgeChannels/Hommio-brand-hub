@@ -3,6 +3,14 @@ const {test} = require('node:test');
 const {chromium} = require('playwright');
 const origin = process.env.HUB_LIVE_ORIGIN || 'http://127.0.0.1:4180';
 const painted = locator => locator.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))));
+const recordClick = link => link.evaluate(el=>el.addEventListener('click',event=>{
+  sessionStorage.setItem('toki-program-click',String(performance.timeOrigin+event.timeStamp));
+},{once:true,capture:true}));
+const elapsedSinceClick = async (page, locator) => await painted(locator)+await page.evaluate(()=>{
+  const clickedAt=sessionStorage.getItem('toki-program-click');
+  if(!clickedAt) throw new Error('Navigation click was not recorded');
+  return performance.timeOrigin-Number(clickedAt);
+});
 
 test('merchant publishes a Toki rate, reads a member tier and checks a rejected key',async()=>{
   const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
@@ -33,22 +41,39 @@ test('merchant publishes a Toki rate, reads a member tier and checks a rejected 
     assert.equal(await rate.inputValue(),'9');
     const direct=await painted(rate);
     await rate.fill('12');
-    await page.getByRole('button',{name:'Save Changes',exact:true}).click();
+    await page.getByRole('button',{name:'Review changes',exact:true}).click();
     await page.getByRole('button',{name:'Publish changes',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('#res-value-open_card')?.value==='12'&&!document.querySelector('[role="dialog"]'));
     await page.goto(origin+'/brand/resources/membership?channel=dtc',{waitUntil:'domcontentloaded'});
-    await page.getByText('Tea VIP',{exact:true}).waitFor();
+    const tier=page.getByText('Tea VIP',{exact:true});
+    await tier.waitFor();
+    const memberDirect=await painted(tier);
     const link=page.getByRole('link',{name:'Points',exact:true}).first();
-    await link.evaluate(el=>el.addEventListener('click',e=>{window.pointsClick=e.timeStamp},{once:true}));
+    await recordClick(link);
     await link.click();
     await rate.waitFor();
     assert.equal(await rate.inputValue(),'12');
-    const via=await painted(rate)-await page.evaluate(()=>window.pointsClick);
-    assert.ok(direct<1000 && via>=0 && via<1000,'Points display '+direct+' / '+via+' ms');
+    const via=await elapsedSinceClick(page,rate);
+    const membership=page.getByRole('link',{name:'Membership',exact:true}).first();
+    await recordClick(membership);
+    await membership.click();
+    await tier.waitFor();
+    const memberVia=await elapsedSinceClick(page,tier);
+    const settings=page.getByRole('link',{name:'Loyalty settings',exact:true});
+    await recordClick(settings);
+    await settings.click();
+    const saved=page.getByRole('button',{name:'Check saved key',exact:true});
+    await saved.waitFor();
+    const settingsVia=await elapsedSinceClick(page,saved);
     await page.goto(origin+'/brand/settings/integrations/toki?channel=dtc');
-    await page.getByRole('button',{name:'Check saved key',exact:true}).click();
+    await saved.waitFor();
+    const settingsDirect=await painted(saved);
+    await saved.click();
     await page.getByText(/Toki rejected the saved key/).waitFor();
-    console.log('Brand Hub Toki rate visible (fixture): '+Math.round(direct)+' ms direct / '+Math.round(via)+' ms via navigation');
+    for(const [label, open, nav] of [['Points',direct,via],['Membership',memberDirect,memberVia],['Toki settings',settingsDirect,settingsVia]]){
+      assert.ok(open>=0 && open<1000 && nav>=0 && nav<1000,label+' display '+open+' / '+nav+' ms');
+      console.log('Brand Hub '+label+' visible (fixture): '+Math.round(open)+' ms direct / '+Math.round(nav)+' ms via navigation');
+    }
   } finally {await browser.close();}
 });
 
@@ -77,7 +102,13 @@ test('merchant reads a priced Toki directory and refreshes the saved price',asyn
     await page.getByRole('cell',{name:'100 pts',exact:true}).waitFor();
     await page.reload();
     await page.getByRole('cell',{name:'100 pts',exact:true}).waitFor();
-    assert.ok(direct<1000,String(direct));
-    console.log('Brand Hub priced Toki directory visible (fixture): '+Math.round(direct)+' ms direct');
+    await page.goto(origin+'/brand/resources/membership?channel=dtc',{waitUntil:'domcontentloaded'});
+    const coupons=page.getByRole('link',{name:'Coupons',exact:true}).first();
+    await recordClick(coupons);
+    await coupons.click();
+    await page.getByRole('cell',{name:'100 pts',exact:true}).waitFor();
+    const via=await elapsedSinceClick(page,coupon);
+    assert.ok(direct<1000 && via>=0 && via<1000,'Coupons display '+direct+' / '+via+' ms');
+    console.log('Brand Hub priced Toki directory visible (fixture): '+Math.round(direct)+' ms direct / '+Math.round(via)+' ms via navigation');
   } finally {await browser.close();}
 });

@@ -6,6 +6,14 @@ const wallet = process.env.HOMMIO_TEST_WALLET || 'http://127.0.0.1:5173';
 const hubPath = '/brand/resources/rewards?channel=dtc&mode=toki-test';
 const walletPath = '/p/TOKI-REWARDS-QA/coupons';
 const painted = el => el.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))));
+const recordClick = link => link.evaluate(el=>el.addEventListener('click',event=>{
+  sessionStorage.setItem('toki-qa-click',String(performance.timeOrigin+event.timeStamp));
+},{once:true,capture:true}));
+const elapsedSinceClick = async (page, locator) => await painted(locator)+await page.evaluate(()=>{
+  const clickedAt=sessionStorage.getItem('toki-qa-click');
+  if(!clickedAt) throw new Error('Navigation click was not recorded');
+  return performance.timeOrigin-Number(clickedAt);
+});
 
 test('sync, sign in on the same sample card, redeem once and keep both wallets independent', async()=>{
   const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL || 'chrome'});
@@ -22,10 +30,10 @@ test('sync, sign in on the same sample card, redeem once and keep both wallets i
     const hubDirect=await painted(name);
     await page.getByRole('link',{name:'Back to Coupons'}).click();
     const testLink=page.getByRole('link',{name:'Test Toki coupons'});
-    await testLink.evaluate(el=>el.addEventListener('click',e=>performance.mark('catalog-click',{startTime:e.timeStamp}),{once:true}));
+    await recordClick(testLink);
     await testLink.click();
     await name.waitFor();
-    const hubSwitch=await painted(name)-await page.evaluate(()=>performance.getEntriesByName('catalog-click')[0].startTime);
+    const hubSwitch=await elapsedSinceClick(page,name);
     const openWallet=page.getByRole('link',{name:'Open sample wallet'});
     assert.equal(new URL(await openWallet.getAttribute('href'),hub).pathname,walletPath);
     await page.goto(wallet+walletPath);
@@ -43,10 +51,10 @@ test('sync, sign in on the same sample card, redeem once and keep both wallets i
     const walletDirect=await painted(vip.getByText('120 points',{exact:true}));
     await page.goto(wallet+'/p/TOKI-REWARDS-QA');
     const nav=page.getByRole('link',{name:'Coupons',exact:true});
-    await nav.evaluate(el=>el.addEventListener('click',e=>performance.mark('wallet-click',{startTime:e.timeStamp}),{once:true}));
+    await recordClick(nav);
     await nav.click();
     await vip.getByText('120 points',{exact:true}).waitFor();
-    const walletSwitch=await painted(vip.getByText('120 points',{exact:true}))-await page.evaluate(()=>performance.getEntriesByName('wallet-click')[0].startTime);
+    const walletSwitch=await elapsedSinceClick(page,vip.getByText('120 points',{exact:true}));
     await vip.getByRole('button',{name:'Redeem'}).click();
     await page.getByRole('dialog').getByRole('button',{name:'Confirm redemption'}).click();
     await page.getByText('SAMPLE-VIP15-ALEX',{exact:true}).waitFor();

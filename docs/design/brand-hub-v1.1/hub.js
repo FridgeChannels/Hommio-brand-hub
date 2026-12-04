@@ -55,16 +55,10 @@
     return {path:u.pathname.replace(/\/$/,'')||baseRoute,query:u.searchParams};
   }
   const ctx=readLocation();
-  const channelKey=keyPrefix+'sales-channel';
-  function storedChannel(){
-    try { return localStorage.getItem(channelKey) || localStorage.getItem('hommio-admin-channel'); }
-    catch { return null; }
-  }
-  function validChannel(value){return value==='amazon'||value==='dtc';}
-  const requestedChannel=ctx.query.get('channel');
-  let currentChannel=(validChannel(requestedChannel)?requestedChannel:storedChannel())==='amazon'?'amazon':'dtc';
-  function rememberChannel(){try{localStorage.setItem(channelKey,currentChannel);}catch{/* The active tab still carries the channel in its URL. */}}
-  rememberChannel();
+  const channels = window.brandChannel;
+  const legacyChannel=ctx.query.get('channel');
+  if(channels.valid(legacyChannel))channels.save(legacyChannel);
+  let currentChannel = channels.read();
   function storageKey(key){
     const global=key==='identity'||key==='setup-identity';
     return keyPrefix+(currentChannel==='amazon' && !global?'amazon.':'')+key;
@@ -109,10 +103,10 @@
     }
     memory.set(k,value);
   }
-  function href(path,explicit=false){
+  function href(path){
     const u=new URL(path,'https://prototype.local');
     if(u.pathname==='/brand/dashboard')u.pathname=baseRoute;
-    if(currentChannel==='amazon'||explicit)u.searchParams.set('channel',currentChannel);
+    u.searchParams.delete('channel');
     return (fileMode?'#':'')+u.pathname+u.search;
   }
   // Analytics is the workspace home, including a first visit.
@@ -124,13 +118,7 @@
     return currentChannel!=='amazon'||!['/brand/resources/points','/brand/resources/membership','/brand/resources/segments'].some(p=>p===path||path.startsWith(p+'/'));
   }
   let navigationGuard;
-  function switchChannel(value, allowedToLeave=false){
-    if(!validChannel(value)||value===currentChannel)return;
-    if(!allowedToLeave&&navigationGuard?.(()=>switchChannel(value,true))){
-      document.querySelector('[data-change="shell-channel"]').value=currentChannel;
-      return;
-    }
-    currentChannel=value;rememberChannel();
+  function channelLanding(ctx){
     let path=ctx.path;
     if(!allowed(path))path=baseRoute;
     if(path.startsWith('/brand/orders/'))path='/brand/orders';
@@ -145,10 +133,50 @@
       for(const key of ['platform','tab'])if(ctx.query.has(key))query.set(key,ctx.query.get(key));
       if(query.size)path+='?'+query;
     }
-    history.pushState({hubChannel:value},'',href(path,true));
-    location.reload(); // Reinitialize module-local drafts, selectors and cached metrics in the new channel.
+    return href(path);
   }
-  history.replaceState({...history.state,hubChannel:currentChannel},'');
+  function reloadChannel(value){
+    currentChannel=value;
+    history.replaceState({hubChannel:value},'',channelLanding(readLocation()));
+    location.reload(); // Discard module-local drafts and cached data from the previous channel.
+  }
+  function switchChannel(value, allowedToLeave=false){
+    if(!channels.valid(value)||value===currentChannel)return;
+    const selector=document.querySelector('[data-change="shell-channel"]');
+    if(!allowedToLeave&&navigationGuard?.(()=>switchChannel(value,true))){
+      selector.value=currentChannel;
+      return;
+    }
+    if(!channels.save(value)){
+      selector.value=currentChannel;
+      toast('Allow cookies to change the sales channel.');
+      return;
+    }
+    window.notifyBrandTabs?.('channel');
+    reloadChannel(value);
+  }
+  function syncChannel(){
+    const saved=channels.read();
+    if(saved===currentChannel)return false;
+    if(!navigationGuard?.(()=>reloadChannel(channels.read())))reloadChannel(saved);
+    return true;
+  }
+  window.addEventListener('brand-channel-change',syncChannel);
+  window.addEventListener('focus',syncChannel);
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='visible')syncChannel();
+  });
+  function normalizeHistory(){
+    const route=readLocation();
+    const old=history.state?.hubChannel;
+    if(route.query.has('channel') || (old && old!==currentChannel)){
+      const target=old && old!==currentChannel ? channelLanding(route) : href(route.path+'?'+route.query);
+      history.replaceState({hubChannel:currentChannel},'',target);
+    } else {
+      history.replaceState({...history.state,hubChannel:currentChannel},'');
+    }
+  }
+  normalizeHistory();
   function attrs(raw){
     if(typeof raw==='string') return raw;
     return Object.entries(raw||{}).filter(([,v])=>v!==undefined&&v!==false).map(([k,v])=>h(k)+'="'+h(v===true?'':v)+'"').join(' ');
@@ -291,7 +319,7 @@
   });
   const groupOpen=new Map();
   const hostedWorkspace = new URL(document.baseURI).pathname === '/brand-ui-assets/';
-  let accountRead;
+  let accountRead = window.brandAccount ? Promise.resolve(window.brandAccount) : null;
   let accountName;
   H.readWorkspaceAccount = () => accountRead ??= fetch('/api/auth/me?view=account',{credentials:'same-origin',cache:'no-store'})
     .then(async response=>{
@@ -386,7 +414,12 @@
   }
   window.addEventListener('popstate',()=>{const destination=readLocation();
     if(navigationGuard?.(()=>go(destination.path+'?'+destination.query,true))){history.pushState({hubChannel:currentChannel},'',href(ctx.path+'?'+ctx.query));return;}
-    const requested=readLocation().query.get('channel')||history.state?.hubChannel;if(validChannel(requested)&&requested!==currentChannel){currentChannel=requested;rememberChannel();location.reload();return;}close();if(document.body.classList.contains('nav-open'))setMobileNavigation(false,{restoreFocus:false});render();});
+    if(syncChannel())return;
+    normalizeHistory();
+    close();
+    if(document.body.classList.contains('nav-open'))setMobileNavigation(false,{restoreFocus:false});
+    render();
+  });
   document.addEventListener('keydown',event=>{
     const menu=event.target.closest('.hub-actions-menu');
     const trigger=event.target.closest('[data-do="shell-actions"]');

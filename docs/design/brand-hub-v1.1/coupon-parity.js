@@ -22,7 +22,7 @@
   const formalUrl=(suffix='')=>'/api/admin/coupons'+suffix+'?view=live&channel='+channel();
   const catalogDemoAvailable = hosted && ['localhost','127.0.0.1'].includes(location.hostname);
   const catalogDemo = () => catalogDemoAvailable && channel()==='dtc' && H.ctx.query.get('mode')==='toki-test';
-  const demoUrl = route+'?channel=dtc&mode=toki-test';
+  const demoUrl = route+'?mode=toki-test';
   let demoCatalog, demoRead, syncMessage = '', syncing = false;
 
   async function requestDemo(action) {
@@ -47,7 +47,7 @@
   }
   function tokiPage(demo) {
     const catalog = demo ? demoCatalog : formalCatalog.tokiCatalog;
-    const actions = demo ? H.link('Back to Coupons',route+'?channel=dtc') : catalogDemoAvailable ? H.link('Test Toki coupons',demoUrl) : '';
+    const actions = demo ? H.link('Back to Coupons',route) : catalogDemoAvailable ? H.link('Test Toki coupons',demoUrl) : '';
     const title = demo ? 'Toki coupon test' : 'Coupons';
     return H.head({title,actions})+
       (demo?'<p class="setup-reminder">Sample data for this browser. Sync the directory, then choose a member in the consumer wallet.</p>':'')+
@@ -55,7 +55,7 @@
       '<div class="toolbar">'+
         (demo || formalCatalog.canSync ? btn(demo?'Sync sample directory':'Sync from Toki','cp-toki-sync',{disabled:syncing},'primary') : '')+
         (demo ? H.link('Open sample wallet','http://'+location.hostname+':5173/p/TOKI-REWARDS-QA/coupons')+
-          btn('Reset sample test','cp-toki-reset',{disabled:syncing}) : H.link('Toki settings','/brand/settings/integrations/toki?channel=dtc'))+
+          btn('Reset sample test','cp-toki-reset',{disabled:syncing}) : H.link('Toki settings','/brand/settings/integrations/toki'))+
       '</div>'+
       '<p role="status">'+h(syncMessage || (catalog?.syncedAt ? 'Last synced '+new Date(catalog.syncedAt).toLocaleString() : ''))+'</p>'+
       (!demo&&catalog?.walletPublished===false?'<p>Publish the Toki Wallet in your store to let members redeem.</p>':'')+

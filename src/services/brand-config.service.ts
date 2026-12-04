@@ -34,6 +34,7 @@ export interface BrandConfigResponse {
   consumerCustomerCallbackUrl: string | null;
   /** 服务端 SHOPIFY_CLIENT_ID / SHOPIFY_CLIENT_SECRET 是否已配置（全租户共用） */
   shopifyOAuthAppConfigured: boolean;
+  shopifyStoreSelectionConfigured: boolean;
   shopify: {
     authType: string;
     shopDomain: string;
@@ -301,6 +302,7 @@ export async function getIntegrationConfig(
     webhookPublicBaseUrl: env.shopifyAppHost.replace(/\/$/, ""),
     consumerCustomerCallbackUrl: registeredCustomerCallback(),
     shopifyOAuthAppConfigured: Boolean(merchantApp),
+    shopifyStoreSelectionConfigured: Boolean(merchantApp?.installUrl || merchantApp?.requiredShop),
     shopify,
     klaviyo,
     shopifyConnection: null,

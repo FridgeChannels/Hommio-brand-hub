@@ -1246,7 +1246,7 @@
   function membershipTestPage(){
     const {connected,customer,completed={}} = testMembership();
     const intro = head('Membership','Try connecting Toki and matching a sample Shopify customer.',
-      H.link('Back to Membership',membershipRoute+'?channel=dtc',{icon:'arrow-left'})+H.link('Test Toki coupons',base+'rewards?channel=dtc&mode=toki-test'));
+      H.link('Back to Membership',membershipRoute,{icon:'arrow-left'})+H.link('Test Toki coupons',base+'rewards?mode=toki-test'));
     const provider = connected
       ? kv('Toki / Loyalty','Connected')+button('Disconnect Toki','membership-test-disconnect')+errorBox('membership-test-error')
       : '<form id="membership-test-connect" class="res-form">'+
@@ -1320,13 +1320,13 @@
   let membershipProviders, membershipError, checkingShopify, observedTiers;
   function liveMembership(){
     const intro=head('Membership','View loyalty levels returned for signed-in store members.',
-      membershipTestAvailable?H.link('Test Membership',membershipRoute+'?channel=dtc&mode=test'):'');
+      membershipTestAvailable?H.link('Test Membership',membershipRoute+'?mode=test'):'');
     if(!membershipProviders) return intro+(membershipError
       ? '<p role="alert">'+h(membershipError)+'</p>'+button('Try again','res-membership-retry')
       : '<p id="membership-loading" role="status">Loading Membership…</p>');
     const status = provider => provider==='shopify'&&checkingShopify?'Checking authorization…':
       ({connected:'Connected',disconnected:'Not connected',refresh_required:'Reconnect to continue'})[membershipProviders[provider]?.status] || 'Could not verify';
-    const manage = (provider,label) => H.link(label,'/brand/settings/integrations/'+provider+'?channel=dtc');
+    const manage = (provider,label) => H.link(label,'/brand/settings/integrations/'+provider);
     const needsRetry=membershipProviders.toki?.status==='unknown'||!checkingShopify&&membershipProviders.shopify?.status==='unknown';
     const statusPanel = panel('Integration status',
       kv('Shopify',status('shopify'))+kv('Toki / Loyalty',status('toki')),

@@ -7,7 +7,7 @@ const rewards = "/brand/resources/rewards";
 const analytics = "/brand/analytics";
 
 const oldPages = new Map(Object.entries({
-  "/": home, "/brand": home, "/admin.html": home, "/console": home,
+  "/": home, "/index.html": home, "/brand": home, "/admin.html": home, "/console": home,
   "/hommio": home, "/dashboard": home, "/dashboard-pre": home,
   "/setup-status": "/brand/setup-status", "/preview-publish": "/brand/magnets/publications",
   "/campaigns": campaigns, "/magnets": batches, "/batches": batches, "/orders-delivery": orders,
@@ -25,9 +25,11 @@ const reorderMenus = new Map(Object.entries({
 }));
 
 /** Translate bookmarked brand screens. Only parameters understood by the destination survive. */
-export function brandWorkspaceDestination(pathname: string, query: URLSearchParams): string | null {
+export function brandWorkspaceDestination(pathname: string, query: URLSearchParams) {
   if (pathname.replace(/\/$/, "") === "/brand/dashboard") {
-    return analytics + (query.size ? "?" + query : "");
+    const next = new URLSearchParams(query);
+    next.delete("channel");
+    return { path: analytics + (next.size ? "?" + next : ""), channel: query.get("channel") };
   }
   let page = oldPages.get(pathname);
   let channel = query.get("channel");
@@ -84,6 +86,5 @@ export function brandWorkspaceDestination(pathname: string, query: URLSearchPara
   if (page === orders && !next.has("order")) copy("order");
   if (page === batches) { copy("order"); copy("batch"); }
   if (page === "/brand/magnets/publications" && query.get("tab") === "batches") next.set("tab", "batches");
-  if (channel === "dtc" || channel === "amazon") next.set("channel", channel);
-  return page + (next.size ? "?" + next : "");
+  return { path: page + (next.size ? "?" + next : ""), channel };
 }

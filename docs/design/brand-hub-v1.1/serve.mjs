@@ -14,12 +14,14 @@ const { handleAdminProductsApi } = await import('../../../src/api/admin-products
 const { handleAdminRecipesApi } = await import('../../../src/api/admin-recipes.ts');
 const { handleAuthLogin } = await import('../../../src/api/auth/handlers.ts');
 const { primeSessionVerification } = await import('../../../src/lib/auth/getCurrentCustomer.ts');
+const { brandChannelCookie } = await import('../../../src/api/brand-channel.ts');
 const { serveStatic } = await import('../../../src/api/serve-static.ts');
 const { errorJson, json } = await import('../../../src/api/http.ts');
 const { generateBannerArtwork } = await import('../../../src/services/campaign-banner.service.ts');
 import { readFile } from 'node:fs/promises';
 
 const assets = new Map([
+  ['workspace-context.js','text/javascript'],
   ['community.js','text/javascript'],['community.css','text/css'],
   ['community-amazon.js','text/javascript'],
   ['platform-icons/amazon.svg','image/svg+xml'],
@@ -77,7 +79,11 @@ const server = http.createServer(async (request,response) => {
   }
   if (request.method === 'GET' || request.method === 'HEAD') {
     const destination=brandWorkspaceDestination(pathname,url.searchParams);
-    if(destination){response.writeHead(302,{Location:destination,'Cache-Control':'no-store'}).end();return;}
+    if(destination){
+      if (['dtc','amazon'].includes(destination.channel)) response.setHeader('Set-Cookie',brandChannelCookie(destination.channel));
+      response.writeHead(302,{Location:destination.path,'Cache-Control':'no-store'}).end();
+      return;
+    }
   }
   if (pathname === '/api/preview/campaigns/banner' && request.method === 'POST') {
     if (!localOrigins.includes(request.headers.origin)) {

@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
 import { resolveShopifyAdminToken, saveShopifyOfflineToken } from "../../src/shopify/admin-token.js";
-import { handleShopifyOAuthCallback, handleShopifyOAuthStart } from "../../src/api/shopify-oauth.js";
+import { handleShopifyOAuthCallback, handleShopifyOAuthStart, handleShopifyOAuthInstall } from "../../src/api/shopify-oauth.js";
 
 const mocks = vi.hoisted(() => ({ config: vi.fn(), brand: vi.fn(() => 824), save: vi.fn(), storeSecret: vi.fn(), resolveSecret: vi.fn() }));
 vi.mock("../../src/repositories/customer-shopify-config.repo.js", () => ({
@@ -27,6 +27,72 @@ vi.mock("../../src/config/env.js", () => ({ env: {
   shopifyAppHost: "https://brand.example",
 } }));
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
+
+function oauthResponse() {
+  const headers = new Map<string, unknown>();
+  return {
+    getHeader: (key: string) => headers.get(key),
+    setHeader: (key: string, value: unknown) => headers.set(key, value),
+    writeHead: vi.fn(), end: vi.fn(),
+  };
+}
+
+it("starts authorization for the saved shop without a typed domain or an early write", async () => {
+  vi.stubEnv("SHOPIFY_APP_INSTALL_URL", "");
+  mocks.config.mockResolvedValue({ shop_domain: "qa-store.myshopify.com", scopes: ["read_products"] });
+  const response = oauthResponse();
+  await handleShopifyOAuthStart(Readable.from([Buffer.from("{}")]) as IncomingMessage, response as unknown as ServerResponse);
+  expect(response.writeHead.mock.calls[0][0]).toBe(200);
+  expect(new URL(JSON.parse(response.end.mock.calls[0][0]).authorizeUrl).hostname).toBe("qa-store.myshopify.com");
+  expect(mocks.save).not.toHaveBeenCalled();
+});
+
+it("hands store selection to Shopify and accepts only a signed launch from the same brand browser", async () => {
+  vi.stubEnv("SHOPIFY_APP_INSTALL_URL", "https://apps.shopify.com/hommio-fixture");
+  mocks.config.mockResolvedValue(null);
+  const response = oauthResponse();
+  await handleShopifyOAuthStart(Readable.from([Buffer.from("{}")]) as IncomingMessage, response as unknown as ServerResponse);
+  expect(response.writeHead.mock.calls[0][0]).toBe(200);
+  expect(JSON.parse(response.end.mock.calls[0][0])).toMatchObject({ mode: "choose_shop", authorizeUrl: "https://apps.shopify.com/hommio-fixture" });
+  const cookie = (response.getHeader("Set-Cookie") as string[])[0].split(";")[0];
+  const launch = new URL("https://brand.example/api/shopify/oauth/install");
+  const signed = `shop=selected-shop.myshopify.com&timestamp=${Math.floor(Date.now() / 1000)}`;
+  launch.search = signed + "&hmac=" + createHmac("sha256", "unit-test-shared").update(signed).digest("hex");
+  for (const [brand, browserCookie] of [[825, cookie], [824, ""]] as const) {
+    mocks.brand.mockReturnValueOnce(brand);
+    const rejected = oauthResponse();
+    await handleShopifyOAuthInstall({ headers: { cookie: browserCookie } } as IncomingMessage, rejected as unknown as ServerResponse, launch);
+    expect(rejected.writeHead.mock.calls[0][1].Location).toContain("shopify_oauth=invalid_state");
+  }
+  const approved = oauthResponse();
+  await handleShopifyOAuthInstall({ headers: { cookie } } as IncomingMessage, approved as unknown as ServerResponse, launch);
+  const target = new URL(approved.writeHead.mock.calls[0][1].Location);
+  expect(target.hostname).toBe("selected-shop.myshopify.com");
+  expect(target.searchParams.get("state")).toBeTruthy();
+  expect(mocks.save).not.toHaveBeenCalled();
+
+  const callback = new URL("https://brand.example/api/shopify/oauth/callback");
+  const grant = `code=test-grant&shop=${target.hostname}&state=${target.searchParams.get("state")}`;
+  callback.search = grant + "&hmac=" + createHmac("sha256", "unit-test-shared").update(grant).digest("hex");
+  vi.stubGlobal("fetch", vi.fn()
+    .mockResolvedValueOnce(Response.json({
+      access_token: "test-access", refresh_token: "test-refresh",
+      expires_in: 3600, refresh_token_expires_in: 7776000, scope: "read_products",
+    }))
+    .mockResolvedValueOnce(Response.json({ data: { shop: {
+      id: "gid://shopify/Shop/824", name: "Selected shop", myshopifyDomain: target.hostname, plan: { displayName: "Test" },
+    } } })));
+  try {
+    const completed = oauthResponse();
+    await handleShopifyOAuthCallback(completed as unknown as ServerResponse, callback);
+    expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      customerId: 824, shopDomain: target.hostname, shopifyShopId: "gid://shopify/Shop/824", status: "active",
+    }));
+    expect(completed.writeHead.mock.calls[0][1].Location).toContain("shopify_oauth=success");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 it.each([
   ["legacy", ["read_orders", "write_discounts"]],

@@ -13,6 +13,7 @@ import {
 import {
   handleShopifyOAuthCallback,
   handleShopifyOAuthDisconnect,
+  handleShopifyOAuthInstall,
   handleShopifyOAuthStart,
 } from "./api/shopify-oauth.js";
 import {
@@ -660,6 +661,11 @@ export const handleRequest: RequestListener = async (req, res) => {
     return;
   }
 
+  if (req.method === "GET" && url.pathname === "/api/shopify/oauth/install") {
+    await handleShopifyOAuthInstall(req, res, url);
+    return;
+  }
+
   if (req.method === "GET" && url.pathname === "/api/shopify/oauth/callback") {
     await handleShopifyOAuthCallback(res, url);
     return;
@@ -971,7 +977,7 @@ export const handleRequest: RequestListener = async (req, res) => {
   }
 
   if (req.method === "GET" || req.method === "HEAD") {
-    const handled = await serveStatic(pathname, res, url.searchParams);
+    const handled = await serveStatic(pathname, res, url.searchParams, req);
     if (handled) return;
   }
 

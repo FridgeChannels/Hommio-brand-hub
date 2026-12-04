@@ -32,7 +32,7 @@ async function run() {
     await page.route('**/api/admin/integration-status?*', route => route.fulfill({ json: {
       channel: new URL(route.request().url()).searchParams.get('channel'), providers: {},
     } }));
-    const config={ shopifyOAuthAppConfigured: true, shopify: null, klaviyo: { oauthAppConfigured: true } };
+    const config={ shopifyOAuthAppConfigured: true, shopifyStoreSelectionConfigured: true, shopify: null, klaviyo: { oauthAppConfigured: true } };
     await page.route('**/api/brand-config*', route => {
       const req=route.request();
       const body=req.postDataJSON();
@@ -83,11 +83,14 @@ async function run() {
     const fill=(name,value)=>page.getByLabel(name,{exact:true}).fill(value);
     const go=path=>page.goto(origin+settings+path);
     await go('integrations/shopify?channel=dtc');
-    await fill('Shopify URL','qa-shop.myshopify.com');
+    assert.equal(await page.getByLabel('Shopify store',{exact:true}).count(),0);
     await click('Connect Shopify');
     await page.getByText('OAuth test challenge.',{exact:true}).waitFor();
-    assert.deepEqual(actions.at(-1),['POST','/api/shopify/oauth/start',{shop:'qa-shop.myshopify.com',returnTo:'/brand/settings/integrations/shopify'}]);
-    await fill('Shopify URL','unsaved-different-shop.myshopify.com');
+    assert.deepEqual(actions.at(-1),['POST','/api/shopify/oauth/start',{returnTo:'/brand/settings/integrations/shopify?channel=dtc'}]);
+    assert.equal(actions.some(([method,path])=>method==='PUT'&&path==='/api/brand-config'),false);
+    config.shopify={shopDomain:'qa-shop.myshopify.com',status:'active',hasAccessToken:true};
+    await go('integrations/shopify?channel=dtc');
+    assert.equal(await page.getByLabel('Shopify store',{exact:true}).evaluate(input=>input.readOnly),true);
     await fill('Customer Account Client ID','27d04da4-6130-4cd7-b507-238cf5473f6c');
     await fill('Customer Account Client Secret','fixture-only');
     await click('Save Customer Account credentials');
@@ -99,7 +102,7 @@ async function run() {
     await page.getByText('Authorization was declined. You can try again.',{exact:true}).waitFor();
     await click('Connect Klaviyo');
     await page.getByText('OAuth test challenge.',{exact:true}).waitFor();
-    assert.deepEqual(actions.at(-1),['POST','/api/klaviyo/oauth/start',{returnTo:'/brand/settings/integrations/klaviyo'}]);
+    assert.deepEqual(actions.at(-1),['POST','/api/klaviyo/oauth/start',{returnTo:'/brand/settings/integrations/klaviyo?channel=dtc&klaviyo_oauth=denied'}]);
     await go('integrations/toki?channel=dtc');
     await fill('Toki API key','fixture-key');
     await click('Activate Toki points');

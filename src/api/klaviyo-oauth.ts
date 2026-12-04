@@ -1,4 +1,4 @@
-import { isProviderSetupReturn, providerReturnPage } from "./brand-oauth-return.js";
+import { isProviderSetupReturn, redirectToProviderPage } from "./brand-oauth-return.js";
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getKlaviyoOAuthApp } from "../klaviyo/oauth-app.js";
@@ -30,11 +30,6 @@ const oauthSessions = new Map<
   string,
   { customerId: number; codeVerifier: string; createdAt: number; setup: boolean }
 >();
-
-function redirect(res: ServerResponse, location: string): void {
-  res.writeHead(302, { Location: location });
-  res.end();
-}
 
 function getBasicAuthorizationHeader(clientId: string, clientSecret: string): string {
   return `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`;
@@ -146,17 +141,17 @@ export async function handleKlaviyoOAuthCallback(
     setup = Boolean(validSession && session.setup);
     if (oauthError) {
       const status = oauthError === "access_denied" ? "denied" : "failed";
-      redirect(res, providerReturnPage("klaviyo", setup, status));
+      redirectToProviderPage(res, "klaviyo", setup, status);
       return;
     }
 
     if (!code || !state) {
-      redirect(res, providerReturnPage("klaviyo", setup, "invalid_callback"));
+      redirectToProviderPage(res, "klaviyo", setup, "invalid_callback");
       return;
     }
 
     if (!validSession) {
-      redirect(res, providerReturnPage("klaviyo", setup, "invalid_state"));
+      redirectToProviderPage(res, "klaviyo", setup, "invalid_state");
       return;
     }
 
@@ -199,10 +194,10 @@ export async function handleKlaviyoOAuthCallback(
       accountEmail,
     });
 
-    redirect(res, providerReturnPage("klaviyo", setup, "success"));
+    redirectToProviderPage(res, "klaviyo", setup, "success");
   } catch (err) {
     console.error(err);
-    redirect(res, providerReturnPage("klaviyo", setup, "failed"));
+    redirectToProviderPage(res, "klaviyo", setup, "failed");
   }
 }
 

@@ -304,7 +304,7 @@ Campaign 和 Survey 的等级条件只使用本次顾客的 Toki 等级。品牌
 
 | 场景 | 已核对的接口与验收 |
 | --- | --- |
-| Brand Hub 读取品牌兑换目录 | Manage GraphQL 的 `rewards(activityId: null, tierId: null, first: ..., after: ...)` 分页读取兑换规则，返回规则 ID、类型、配置、分群、渠道、限次与排期。下载的官方 SDL 中 `TokiReward.configuration` 类型为 `TokiRewardConfiguration`，没有 `amountToSpend`。该字段存在于创建、更新兑换项返回的 `TokiRedemptionOption`，该类型目前只由写操作返回。后续复核发现官方 `loyaltySettings` 查询直接包含兑换价，当前实现使用该查询。 |
+| Brand Hub 读取品牌兑换目录 | Manage GraphQL 的 `loyaltySettings.loyaltySettings.redemptionOptionsSettings.options` 返回兑换规则和 `amountToSpend`。Brand Hub 同一请求核对店铺 ID、Shopify 域名及钱包设计发布状态，目录按店铺保存，保留 Toki 的积分精度、分群、渠道、市场与排期。 |
 | 消费者查看可兑换项 | Toki Wallet SDK 的 `getRedemptionOptions()` 按当前店铺和顾客会话返回适用的规则及 `amountToSpend`，已考虑分群、市场、档期和次数。结合 `getBalance()` 显示是否够分，只有与当前 Hommio Shopify 会话对应的 Toki 会员可以领取。 |
 | 消费者兑换与查看已领券 | 在 Toki Wallet 会话中用 `redeemByRule({ruleId})` 兑换指定规则，免费礼品可能需传 Shopify 变体。由 Toki 复核资格、扣分并返回券码或对应结果，成功后重读余额。用 `getUnusedDiscounts()` 读取该顾客已持有的未用券码。 |
 
@@ -318,7 +318,7 @@ Campaign 和 Survey 的等级条件只使用本次顾客的 Toki 等级。品牌
 
 商家在 Brand Hub 的 Toki 设置保存 Key 时，服务端并行核验 REST 权限、Manage GraphQL 的 Shopify 当前店铺和完整目录。后续在 Coupons 点 **Sync from Toki** 刷新目录。官方 `loyaltySettings.loyaltySettings.redemptionOptionsSettings.options` 返回规则及 `amountToSpend`，Brand Hub 显示该积分价。同店 Key、连接和目录一起保存。鉴权失败或目录不完整时将返回具体提示。若该账号要求 OAuth，需 Toki 提供注册方式及 `api:read`。
 
-已登录消费者可打开店铺已发布的 Toki Wallet，在该钱包看到可兑券、扣分发码。Hommio 页面上如已加载官方 Headless Wallet SDK，调用 `getCustomer()` 验证该会话与本次 Shopify 登录和 Toki ID 对应，再显示个人兑换项并按 `redeemByRule` 交给官方服务结算。测试需涵盖真实店铺的 Shopify 顾客登录、钱包设计发布与 Shopify Checkout 实际核销。
+已登录且匹配到同店 Toki 会员的消费者可打开店铺已发布的 Toki Wallet，在该钱包看到可兑券、扣分发码。运营需在同一家 Shopify 店铺安装或启用官方钱包，并在 Toki 发布兑换规则和钱包设计。同步时读取设计的发布状态，实际店铺的应用嵌入和核销需真实操作确认。Hommio 页面上如已加载官方 Headless Wallet SDK，调用 `getCustomer()` 验证该会话与本次 Shopify 登录和 Toki ID 对应，再显示个人兑换项并按 `redeemByRule` 交给官方服务结算。独立 Hommio 域名的官方 SDK 安装及会话仍需真实店铺联调。
 
 本机操作入口为 [Brand Hub Toki coupon test](http://127.0.0.1:4180/brand/resources/rewards?channel=dtc&mode=toki-test)。点击 **Sync sample directory** 和 **Open sample wallet**。Sam 有 60 分，只能看到 100 分的 **Free shipping**，余额不足。Alex 有 150 分，还能看到 120 分的 **VIP $15 off**，选择 **Redeem → Confirm redemption** 后余额为 30，券码为 `SAMPLE-VIP15-ALEX`。换成 Sam 或 Guest 验证个人数据。回后台点 **Reset sample test** 可重新开始。两页使用同一浏览器且保持相同主机名。
 

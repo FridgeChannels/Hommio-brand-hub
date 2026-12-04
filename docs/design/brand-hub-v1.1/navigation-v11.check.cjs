@@ -41,10 +41,12 @@ test('Analytics, Orders, Batches and Setup Status stay in the V1.1 workspace', a
     await noOriginalWorkspace();
 
     await page.getByLabel('Sales channel').selectOption('amazon');
-    await page.waitForURL('**/brand/setup-status?channel=amazon');
+    await page.waitForFunction(()=>window.Hub?.channel()==='amazon');
+    await page.waitForURL('**/brand/setup-status');
     await noOriginalWorkspace();
     await page.getByRole('link', { name: 'Hommio Brand Hub Analytics' }).click();
-    await page.waitForURL('**/brand/analytics?channel=amazon');
+    await page.waitForURL('**/brand/analytics');
+    assert.equal(await page.getByLabel('Sales channel').inputValue(),'amazon');
     await analyticsTitle.waitFor({ timeout: 4000 });
     await noOriginalWorkspace();
     assert.deepEqual(errors, []);

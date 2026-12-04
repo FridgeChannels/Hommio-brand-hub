@@ -599,7 +599,10 @@
   function liveIntegrationActions(provider,fact) {
     const query=new URLSearchParams(H.ctx.query);
     const path=integrationSettingsPath(provider.id,query);
-    if(fact.status==='disconnected')return H.link('Connect',path,{variant:'primary'});
+    if(fact.status==='disconnected')return fact.canConnect===true&&['shopify','klaviyo'].includes(provider.id)
+      ? H.button('Connect','integration-oauth-start',{variant:'primary',attrs:{'data-provider':provider.id,'data-return-to':path}})+
+        '<span role="status" data-setting-message></span>'
+      : H.link('Connect',path,{variant:'primary'});
     if(fact.status!=='connected'&&fact.status!=='refresh_required'&&!(provider.id==='amazon'&&fact.configured===true))return '';
     const settings=H.link('Settings',path,{attrs:{'aria-label':provider.name+' settings'}});
     if(provider.id==='toki')return settings;
@@ -783,7 +786,8 @@
     el.disabled=true;
     try {
       await H.settingsRequest('/api/auth/logout','POST');
-      location.assign('/login?next='+encodeURIComponent(location.pathname+location.search));
+      window.notifyBrandTabs?.('logout');
+      location.replace('/login?next='+encodeURIComponent(location.pathname+location.search));
     } catch(error) {
       if(el.isConnected){el.disabled=false;H.toast(error.message);}
     }

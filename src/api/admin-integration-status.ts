@@ -5,6 +5,8 @@ import type { CustomerShopifyConfig } from "../coupons/coupon.types.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { CUSTOMER_SELECT } from "../lib/auth/getCurrentCustomer.js";
 import type { CustomerRecord } from "../lib/auth/types.js";
+import { getShopifyOAuthApp } from "../lib/shopify-oauth-app.js";
+import { getKlaviyoOAuthApp } from "../klaviyo/oauth-app.js";
 import { getKlaviyoConfigByCustomerId } from "../repositories/customer-klaviyo-config.repo.js";
 import { getShopifyConfigByCustomerId } from "../repositories/customer-shopify-config.repo.js";
 import { listAmazonCatalogSources } from "../services/amazon-catalog.service.js";
@@ -16,6 +18,7 @@ interface ConnectionFact {
   shop?: string;
   account?: string;
   configured?: boolean;
+  canConnect?: boolean;
 }
 
 type ShopifyProfile = Pick<CustomerShopifyConfig, "shop_domain" | "status" | "access_token_ref">;
@@ -29,7 +32,10 @@ async function shopifyFact(config: ShopifyProfile | null, verifyToken: boolean):
 }
 
 async function shopify(customerId: number, verifyToken = true): Promise<ConnectionFact> {
-  return shopifyFact(await getShopifyConfigByCustomerId(customerId), verifyToken);
+  const fact = await shopifyFact(await getShopifyConfigByCustomerId(customerId), verifyToken);
+  const app = getShopifyOAuthApp(customerId);
+  if (fact.status === "disconnected" && app && (app.installUrl || app.requiredShop || fact.shop)) fact.canConnect = true;
+  return fact;
 }
 
 async function loadShopifyProfile(req: IncomingMessage, res: ServerResponse): Promise<ConnectionFact> {
@@ -58,7 +64,7 @@ async function loadShopifyProfile(req: IncomingMessage, res: ServerResponse): Pr
 async function klaviyo(customerId: number): Promise<ConnectionFact> {
   const config = await getKlaviyoConfigByCustomerId(customerId);
   const connected = config && await hasSecret(config.oauth_token_ref ?? klaviyoOauthTokenRef(customerId));
-  if (!connected) return { status: "disconnected", account: "" };
+  if (!connected) return { status: "disconnected", account: "", ...(getKlaviyoOAuthApp(customerId) ? { canConnect: true } : {}) };
   const expired = config.token_expires_at && Date.parse(config.token_expires_at) <= Date.now();
   return { status: expired ? "refresh_required" : "connected", account: config.account_name ?? "" };
 }

@@ -1,3 +1,6 @@
+import type { ServerResponse } from "node:http";
+import { brandChannelCookie } from "./brand-channel.js";
+
 type Provider = "shopify" | "klaviyo";
 
 export function isProviderSetupReturn(provider: Provider, requested: unknown): boolean {
@@ -8,9 +11,10 @@ export function isProviderSetupReturn(provider: Provider, requested: unknown): b
   return path === "/brand/settings/integrations/" + provider && params.get("setup") === "1";
 }
 
-export function providerReturnPage(provider: Provider, setup: boolean, status: string): string {
-  const query = new URLSearchParams({channel: "dtc"});
+export function redirectToProviderPage(res: ServerResponse, provider: Provider, setup: boolean, status: string): void {
+  const query = new URLSearchParams();
   if (setup) query.set("setup", "1");
   query.set(provider + "_oauth", status);
-  return "/brand/settings/integrations/" + provider + "?" + query;
+  res.writeHead(302, { "Set-Cookie": brandChannelCookie("dtc"), Location: "/brand/settings/integrations/" + provider + "?" + query, "Cache-Control": "private, no-store" });
+  res.end();
 }

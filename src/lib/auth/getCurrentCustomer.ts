@@ -42,7 +42,13 @@ function sleep(ms: number): Promise<void> {
 }
 
 function sessionCookieKey(req: IncomingMessage): string {
-  return String(req.headers.cookie ?? "");
+  // A channel preference can change without changing the authenticated session.
+  return (req.headers.cookie ?? "").split(";").map(part => part.trim())
+    .filter(part => part && !part.startsWith("hommio_channel=")).join("; ");
+}
+
+export function forgetCurrentCustomer(req: IncomingMessage): void {
+  identityCache.delete(sessionCookieKey(req));
 }
 
 function cachedIdentity(req: IncomingMessage): CachedIdentity | null {
