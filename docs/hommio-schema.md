@@ -920,11 +920,13 @@ hommio_product.quikr_details 为商品公开详情和规格行，quikr_source �
 
 ### DTC 积分 · Buy now、菜谱阅读和 Shopify 顾客绑定
 
-`hommio_action_def` 新增 `purchase_cta_click`、`complete_recipe`、`connect_shopify`。品牌通过原发布入口写 `hommio_brand_action.enabled/points/max_completions_per_day/earning_points_published_at`。购买按钮写入已登记 DTC 卡的 `hommio_event`，数据库按所属品牌与 DTC 商品核查。已发布菜谱用 `hommio_recipe_read_attempt(customer_id,sn,recipe_id,token,started_at)` 保存当前阅读计时。服务端等待至少 5 秒并验证该次 ID 后写 `complete_recipe`。`hommio_device_session` 成功写入触发 `connect_shopify`，事件与账本不含顾客邮箱或 Shopify 顾客 ID。有效动作在同事务写 `hommio_point_ledger` 并记录事件积分和操作 ID，供钱包与 Analytics 对账。设置、行为和账本通过服务端账号读写。
+`20261203165900_hommio_confirmed_earning_actions.sql` 将 `purchase_cta_click`、`complete_recipe`、`connect_shopify`、`first_nfc_tap` 和 `monthly_nfc_goal` 登记为 Hommio Points 可用动作（`hommio_action_def.toki_only=false`），品牌无需绑定 Toki。品牌通过原发布入口写 `hommio_brand_action.enabled/points/max_completions_per_day/earning_points_published_at`。购买按钮写入已登记 DTC 卡的 `hommio_event`，数据库按所属品牌与 DTC 商品核查。已发布菜谱用 `hommio_recipe_read_attempt(customer_id,sn,recipe_id,token,started_at)` 保存当前阅读计时。服务端等待至少 5 秒并验证该次 ID 后写 `complete_recipe`。成功绑定顾客并写入 `hommio_device_session` 后触发 `connect_shopify`，事件与账本不含顾客邮箱或 Shopify 顾客 ID。有效动作在同事务写 `hommio_point_ledger` 并记录事件积分和操作 ID，供钱包与 Analytics 对账。设置、行为和账本通过服务端账号读写。
 
 ### DTC 积分 · 首次与月度 Tap
 
-在同一未发布积分迁移新增 `hommio_action_def.first_nfc_tap` 及 `monthly_nfc_goal`。真实 `hommio_event.open_card` 按品牌、SN、渠道及 UTC 时间读取进度，重试由事件主键去重。符合条件时同一事务生成独立积分事件，`properties.tap_event_id` 指向原始打开。月度成功事件用 UTC `YYYY-MM` 作为 `earning_subject`，一张卡同月限一次。同一事件和账本的 `operation_id` 用于 Analytics 对账。
+真实 `hommio_event.open_card` 按品牌、SN、渠道及 UTC 时间读取首次与月度进度，重试由事件主键去重。符合条件时同一事务生成独立积分事件，`properties.tap_event_id` 指向原始打开。月度成功事件用 UTC `YYYY-MM` 作为 `earning_subject`，一张卡同月限一次。同一事件和账本的 `operation_id` 用于 Analytics 对账。
+
+`20261204050310_hommio_tap_priority.sql` 将首开结算排在普通打开之前，普通结算只在同一原始事件没有由 `tap_event_id` 关联的首开结算时写账本。接入 Toki 时，既有会员事件入口为获首开资格的事件只保留首开待发项。月度待发项仍可叠加。普通打开保留每日上限，月度完成凭证及历史账本无需重写。
 
 ### F09/F10 · Toki 个人积分与受众（2026-12-03）
 

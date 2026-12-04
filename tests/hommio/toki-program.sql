@@ -116,9 +116,18 @@ do $$declare k text; req jsonb:='[]'; op uuid:=gen_random_uuid(); result jsonb; 
  perform pg_temp.check_ok((select count(*) from hommio_toki_action_once where customer_id=1 and shopper=actor and action_key='first_nfc_tap')=0,'earlier signed openings never become a first tap after publishing');
  insert into hommio_device_session(token_hash,customer_id,sn,shop_domain,shopify_customer_id,expires_at)
  values(repeat('c',64),1,'SHOP-TEST-1','qa.myshopify.com','gid://shopify/Customer/33',now()+interval '1 hour');
- for i in 1..2 loop
-   result:=hommio_toki_card_action('SHOP-TEST-1',repeat('c',64),'gid://shopify/Customer/33','events',jsonb_build_object('id',gen_random_uuid(),'name','open_card'));
- end loop;
+ result:=hommio_toki_card_action('SHOP-TEST-1',repeat('c',64),'gid://shopify/Customer/33','events',jsonb_build_object('id',gen_random_uuid(),'name','open_card'));
+ perform pg_temp.check_ok(jsonb_array_length(result->'awards')=1 and result#>>'{awards,0,key}'='first_nfc_tap','first opening reserves just the first-tap reward');
+ result:=hommio_toki_card_action('SHOP-TEST-1',repeat('c',64),'gid://shopify/Customer/33','events',jsonb_build_object('id',gen_random_uuid(),'name','open_card'));
+ perform pg_temp.check_ok(jsonb_array_length(result->'awards')=1 and result#>>'{awards,0,key}'='open_card','later opening can reserve the ordinary reward');
  perform pg_temp.check_ok((select count(*) from hommio_toki_action_once where customer_id=1 and shopper='gid://shopify/Customer/33' and action_key='first_nfc_tap')=1,'first signed opening awarded once to a new member');
+ insert into hommio_device_session(token_hash,customer_id,sn,shop_domain,shopify_customer_id,expires_at)
+ values(repeat('d',64),1,'SHOP-TEST-1','qa.myshopify.com','gid://shopify/Customer/44',now()+interval '1 hour');
+ insert into hommio_event(customer_id,sn,channel,name,occurred_at,properties)
+ select 1,'SHOP-TEST-1','dtc','open_card',now(),'{"toki_shopper":"gid://shopify/Customer/44"}'::jsonb from generate_series(1,3);
+ result:=hommio_toki_card_action('SHOP-TEST-1',repeat('d',64),'gid://shopify/Customer/44','events',jsonb_build_object('id',gen_random_uuid(),'name','open_card'));
+ perform pg_temp.check_ok(jsonb_array_length(result->'awards')=2
+   and result#>>'{awards,0,key}'='open_card' and result#>>'{awards,1,key}'='monthly_nfc_goal','fourth opening can reserve ordinary and monthly rewards together');
+
 end $$;
 rollback;

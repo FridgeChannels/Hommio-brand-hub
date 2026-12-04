@@ -12,9 +12,9 @@
   };
   const actionKeys = new Set(Object.values(groups).flat());
   const earningDescriptions = {
-    open_card:'Once per card per day (UTC)',
+    open_card:'Once per card per day (UTC). First NFC Tap takes priority when it applies.',
     first_nfc_tap:'First recorded opening of a card',
-    monthly_nfc_goal:'Four recorded card openings in a UTC calendar month',
+    monthly_nfc_goal:'Four recorded card openings in a UTC calendar month. Can earn alongside another tap reward.',
     click_recommended_product:'Once per recommended product per card per day (UTC)',
     claim_coupon:'When the card receives a new coupon',
     purchase_cta_click:'Once per product per card per day (UTC)',
