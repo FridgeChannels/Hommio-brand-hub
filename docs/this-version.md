@@ -1151,3 +1151,5 @@ F14 可开发。以四步向导取代 Step 04 Creative 规格中的独立 Destin
 - DTC Shopify Coupons 为缺少已保存码的旧券按折扣 ID 补读真实兑换码，授权失效时在清单提示。
 
 - F14 Creative 从当前品牌和渠道的已导入 Products 单选商品，缺购买链接仍可选进草稿，并在继续前提示补齐。
+
+- F14 Banner 清单没有活动时在空状态显示 Create campaign，有活动但筛选无匹配时保留 Clear filters。

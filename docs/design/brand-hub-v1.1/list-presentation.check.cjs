@@ -241,6 +241,50 @@ test('Order Batches keeps the page title and can locate a box from a subsequent 
   await list.locator('[data-box-id="BATCH-26"]').getByText('SN-26-14',{exact:true}).waitFor();
 }));
 
+test('Banner offers creation for an empty channel and clearing for no matching campaigns',()=>openLists(async (page,go)=>{
+  const existing = {id:'campaign-first',name:'First Banner campaign',blocks:[],status:'draft'};
+  await page.route('**/api/admin/campaigns?*',route=>{
+    const channel = new URL(route.request().url()).searchParams.get('channel');
+    return route.fulfill({json:{campaigns:channel==='amazon'?[existing]:[]}});
+  });
+  const empty = page.locator('main .empty');
+  const create = empty.getByRole('link',{name:'Create campaign',exact:true});
+  const createVisibleAt = async ()=>{
+    await create.waitFor({state:'visible'});
+    return create.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(performance.now())))));
+  };
+  await go('magnets/campaigns');
+  await empty.getByRole('heading',{name:'No campaigns yet',exact:true}).waitFor();
+  const direct = await createVisibleAt();
+  await go('resources/products');
+  const nav = page.locator('#nav-magnets').getByRole('link',{name:'Banner',exact:true});
+  await nav.evaluate(element=>element.addEventListener('click',()=>{window.bannerOpenTime=performance.now();},{once:true}));
+  await nav.click();
+  const sidebar = await createVisibleAt()-await page.evaluate(()=>window.bannerOpenTime);
+  assert.ok(direct<=1000&&sidebar<=1000,`Banner empty state ${Math.ceil(direct)}/${Math.ceil(sidebar)} ms`);
+  console.log(`Banner empty state ${Math.ceil(direct)}/${Math.ceil(sidebar)} ms (direct/sidebar)`);
+  assert.equal(await empty.getByRole('button',{name:'Clear filters',exact:true}).count(),0);
+  assert.equal(await page.locator('main .list-footer').innerText(),'0 campaigns');
+  for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]){
+    await page.setViewportSize({width,height:900});
+    await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+    assert.ok(await create.isVisible());
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  await create.press('Enter');
+  await page.waitForURL('**/brand/magnets/campaigns/new');
+  await page.getByRole('textbox',{name:'Campaign name',exact:true}).waitFor();
+
+  await go('magnets/campaigns','amazon');
+  const campaign=page.getByRole('link',{name:existing.name,exact:true});
+  await campaign.waitFor();
+  await page.getByRole('searchbox',{name:'Search campaigns',exact:true}).fill('no matching record');
+  await empty.getByRole('heading',{name:'No matching campaigns',exact:true}).waitFor();
+  assert.equal(await empty.getByRole('link',{name:'Create campaign',exact:true}).count(),0);
+  await empty.getByRole('button',{name:'Clear filters',exact:true}).click();
+  await campaign.waitFor();
+}));
+
 test('Banner, publication lists and Community place quantities below the content',()=>openLists(async (page,go)=>{
   await go('magnets/campaigns');
   await checkList(page,page.locator('main section:has(table)'),{title:'Banner',count:/1–25 of 26 campaigns/,rows:25,

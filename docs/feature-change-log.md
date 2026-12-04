@@ -2421,3 +2421,10 @@
 - 红测。Vitest 模拟目录读取，发现缺链接商品被筛掉。Chromium 在返回该商品的受控目录选中它后，等待缺链接指引超时。
 - 实现。`hommio-brand.repo.ts` 与 `admin-campaigns-live.ts` 增加 Creative 专用目录读取和链接状态，`magnets.js` 使用已有单选控件并在返回编辑器时重新读取目录。`hommio-schema.md` 记录读取范围和字段。Tuft & Paw DTC 实库读取 15 件符合状态的商品，均缺有效购买链接。
 - 验收。4180 MOSH QA DTC 在 Creative 与 Products 核对同一实商品并成功选择，直达／切入约 545／735 ms。`npm test -- tests/dashboard/live-campaigns-read.test.ts tests/dashboard/banner-creative.test.ts tests/dashboard/admin-products-catalog.test.ts` 19 项通过，`node --test docs/design/brand-hub-v1.1/banner-creative.check.cjs` 两项通过，涵盖缺链草稿、目录刷新、空目录、图片流程及不同桌面宽度。类型、脚本语法和差异检查通过。Tuft & Paw 实库已查，登录浏览器流程待验。
+
+## 2026-12-04 · F14 Banner 空列表创建入口
+
+- 需求与规格。按 Banner 列表 Clear filters 批注，在当前渠道没有任何活动时显示 Create campaign。核对「Banner 入口名称」决定，沿用原创建路径及筛选无结果提示。开发清单及本版范围已登记。
+- 红测。4180 受控清单返回零条活动时，Chromium 等待「No campaigns yet」超时。
+- 实现。`magnets.js` 根据筛选前的当前渠道清单选择空状态，空清单复用页头创建链接，筛选无匹配继续使用共享入口。
+- 验收。两个定向 Chromium 用例通过，已在受控空清单中用键盘打开向导，并覆盖桌面尺寸。4180 MOSH QA DTC 实点 Clear filters 恢复列表。Tuft & Paw DTC 实库为零，当前登录会话为 MOSH QA。首屏耗时见开发清单。类型、脚本语法和差异检查通过。

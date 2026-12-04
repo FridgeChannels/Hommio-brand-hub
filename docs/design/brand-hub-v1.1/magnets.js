@@ -1217,10 +1217,14 @@
     if(liveFulfillment&&id!=='new'&&!browserDraft&&(!liveCampaign.data||liveCampaign.error)) return H.head({title:H.campaignsLabel})+liveLoading('load');
     if (!id) {
       ui.cKey='';
-      const rows=filterRows('campaigns',campaigns(),c=>[c.name,c.id,...c.conditions.map(r=>r.val)].join(' '))
+      const channelCampaigns=campaigns();
+      const rows=filterRows('campaigns',channelCampaigns,c=>[c.name,c.id,...c.conditions.map(r=>r.val)].join(' '))
         .sort((first,second)=>Number(second.status==='Active')-Number(first.status==='Active'));
       const mixedNames=rows.some(c=>!seedNameScope(c));
-      return H.head({title:H.campaignsLabel,desc:'Banner positions depend on the card. Preview a campaign to see positions #1–#'+maxBannerPositions+'.',search:listSearch('campaigns'),actions:link('Create campaign',campaignsPath+'/new','primary')})+
+      const createCampaign=link('Create campaign',campaignsPath+'/new','primary');
+      const emptyList=channelCampaigns.length?noResults('campaigns'):
+        H.empty('No campaigns yet','Create a campaign to show a Banner to your audience.',createCampaign);
+      return H.head({title:H.campaignsLabel,desc:'Banner positions depend on the card. Preview a campaign to see positions #1–#'+maxBannerPositions+'.',search:listSearch('campaigns'),actions:createCampaign})+
         '<section class="panel">'+filterBar('campaigns',['Active','Scheduled','Draft','Paused','Ended'],true)+
         (rows.length?table(['Campaign','Audience tags','Matched households','Matched cards','Banner position','Start date','End date','Status','Last updated','Manage'],rows.map(c=>{
           const n=groupedAudience(c)?campaignCountLabel(c.audienceSummary?.unique):liveFulfillment?campaignCountLabel(c.matchCount):number(audience(c).length);
@@ -1231,7 +1235,7 @@
           return tr(['<div>'+route(c.name||'Untitled campaign',path)+(c.localOnly?badge('Browser draft'):'')+
             (mixedNames?mock(seedNameScope(c)):'')+'<small class="mx-meta">'+h(c.id)+'</small></div>',
             tags,liveFulfillment&&!groupedAudience(c)?'—':n,cards,c.status==='Active'?'By card':'—',stamp(edge(c,'start')),stamp(edge(c,'end')),badge(c.status),date(c.updated),H.actionMenu(c.name,...statusButtons(c))],path,true);
-        }).join('')):noResults('campaigns'))+H.listFooter(rows.length,'campaign')+'</section>';
+        }).join('')):emptyList)+H.listFooter(rows.length,'campaign')+'</section>';
     }
     if (id!=='new' && !browserDraft && !campaign(id)) return notFound('Campaign',campaignsPath,'View campaigns');
     if(ui.cKey!==id) {
