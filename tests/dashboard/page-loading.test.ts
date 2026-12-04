@@ -1,4 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 import { handleAdminInsertsApi } from "../../src/api/admin-inserts.js";
@@ -162,4 +164,20 @@ it("returns the saved demo line, charges, delivery, milestones and box label in 
   });
   expect(requests).toHaveLength(1);
   expect((await read(handleAdminInsertsApi, "/api/admin/orders?channel=dtc")).orders[0]).not.toHaveProperty("demo");
+});
+
+it("starts and consumes both cold fulfillment reads for the selected channel", () => {
+  const script = readFileSync("docs/design/brand-hub-v1.1/first-resource-read.js", "utf8");
+  const orders = Promise.resolve({ ok: true });
+  const batches = Promise.resolve({ ok: true });
+  const fetch = vi.fn().mockReturnValueOnce(orders).mockReturnValueOnce(batches);
+  const window = { brandChannel: { read: () => "dtc" }, takeInitialBrandRead: (_url: string) => null as unknown };
+  runInNewContext(script, { window, location: { pathname: "/brand/orders/150", search: "" }, history: {}, URLSearchParams, fetch });
+  const orderPath = "/api/admin/orders?channel=dtc";
+  const batchPath = "/api/admin/batches?channel=dtc";
+  expect(fetch.mock.calls.map(args => args[0])).toEqual([orderPath, batchPath]);
+  expect(window.takeInitialBrandRead("/api/admin/orders?channel=amazon")).toBeNull();
+  expect(window.takeInitialBrandRead(orderPath)).toBeInstanceOf(Promise);
+  expect(window.takeInitialBrandRead(orderPath)).toBeNull();
+  expect(window.takeInitialBrandRead(batchPath)).toBeInstanceOf(Promise);
 });

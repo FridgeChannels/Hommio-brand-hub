@@ -2439,6 +2439,22 @@
 - Chrome 全组第二次测得查件地址直接打开 710 ms、侧栏 40 ms。11 项中 10 项当次通过，服务编辑等待按钮有一次超时，定向复跑服务编辑、品牌链接新增与修改、固定行移除与零商品请求共 3 项全部通过。
 - 54 项定向接口、消费者菜单及后台入口测试通过。全仓 `npm run typecheck` 和 `npm run build` 均在 `campaign-banner.service.ts` 的 `sharp.OverlayOptions` 类型上停止。本机安装 `sharp@0.35.1`，锁定版本为 `0.35.5`。
 
+## 2026-12-04 · F10 · Quikr 自定义动作关键词与订阅模板
+
+- 用户要求可由品牌添加动作链接、设置关键词，并参考 Recharge 订阅顾客可执行的操作。核对官方 Customer portal settings、Accessing the customer portal 和 Affinity 订阅详情。规格允许使用店铺公开门户和品牌自填词，沿用租户、渠道、登录与归因；已经登入个人会话的临时链接不属于配置用途。
+- 红测复现后台响应遗漏 `keywords`，并且明确的取消短语仍返回泛订阅。新增 `hommio_quikr_link.keywords` 迁移、在现有 Markdown 提取匹配短语，在原 Add link／Edit 表单增加词条并提供 DTC 订阅模板。模板不填写地址，从品牌设置获取的出站归因继续由既有解析器处理。
+- 81 项 Vitest 定向回归、`npm run typecheck` 与 `npm run build` 通过。一次性本机 PostgreSQL 测试库应用实际迁移，验证旧行、品牌与渠道隔离、更新／清空及 RPC 权限。4180 Chrome 受控用例验证模板预填、地址留空、关键词保存和刷新读回、编辑清空及固定行继续隐藏。本地 4180 连共享 Supabase，本次仅验证隔离迁移。实店门户登录与订阅操作待真实 Recharge 店铺验收。
+- 4180 恢复后，Chrome 的新增编辑、固定行与商品请求检查通过。首屏用例单独复跑通过，1280px 中非空查件地址直接打开 533 ms、侧栏 45 ms。计时使用受控配置数据，应用内真实账户浏览器连接未恢复。
+
+## 2026-12-04 · F10 · Quikr 共享库迁移与 MOSH QA 门户联测
+
+- 用户明确授权在当前 4180 使用的共享 Supabase 应用已隔离验证的关键词迁移，再用 MOSH QA 正式配置发布取消订阅和跳过配送并从实卡测试搜索、点击。核对项目 `fridgechannel` 的 API 主机与本机配置一致，原目录函数仍为商品详情版，关键词列和同名迁移尚未应用。
+- 共享库应用成功。以 Supabase 生成的版本 `20261204115955` 对齐本机文件名。复查列默认空数组、目录函数带关键词，保留 service_role 执行权限及 anon／authenticated 禁止执行。MOSH QA 卡确认为品牌 824 DTC；库中现有 QA UTM 为 `utm_source=hommio&utm_medium=magnet&utm_campaign=mosh_qa`。品牌已有公开门户 `https://moshlife.com/account`，MOSH 官网 FAQ 确认取消和跳过均使用该账号入口。
+- 4180 使用既有 MOSH QA 品牌管理员会话，校验 824 DTC 后从正式 `save-link` 接口保存两条动作，并刷新读回称呼、关键词及带 QA UTM 的 `cardUrl`。5173 实卡输「Please skip my next delivery」匹配 Skip the next delivery，点击后打开 MOSH 的 Shopify 顾客登录。输「Please cancel my subscription」却命中前端的通用 My subscription。按已有 F10 优先级补消费者回归，修正服务文本绕过品牌搜索的问题。
+- Chrome 红测同步复现没有 Cancel a subscription 链接。消费者 `CardQuikr.tsx` 将文字及确认后的语音具体服务请求送至品牌搜索；原回归要求商品、券包和通用订阅管理的既有问法及五个固定按钮沿用原流程。
+- 实卡修复后，「Please cancel my subscription」匹配 Cancel a subscription，点击进入 MOSH Shopify 登录。两条链接的出站目标均为带 `hommio / magnet / mosh_qa` 的 MOSH 官方账号页。共享库确认已保存 Markdown 含两条动作词，指定实卡各产生 1 条动作点击。登录后的取消与跳过需要 MOSH 正式店的有效订阅顾客，本次验收止于门户登录页。
+- 消费者 Chrome 定向 22/22 通过，覆盖通用订阅、自然语言取消、已配置动作优先和语音提交确认；`npm run build`（含 TypeScript）及两仓 `git diff --check` 通过。4180 恢复后从 5173 正式卡接口复测两句，命中对应结果、现有 UTM，`autoNavigate` 与 `cancelApiCalled` 均为 false。
+
 ## 2026-12-04 · F05 · 独立 Preview 首期开发
 
 - 用户确认实施。品牌后台拉取 ad6361d，保留本地提交并重放到 aedc0eb；解决文档及 Creative 与 Audience 页面冲突。消费者 bab01af 已是远端最新。双方未提交改动保留。
@@ -2447,6 +2463,39 @@
 ## 2026-12-04 · MOSH 与 Tuft & Paw 订单演示补全
 
 - 用户要求两笔测试单及各自的批次尽量使用完整且真实形态的数据。开发清单和本版范围登记 D05 演示数据。核对订单 150 和 156 当前缺少金额、配送与签样，页面正式读取也未透出对应的详情字段。
+- 红测：`npm test -- tests/dashboard/page-loading.test.ts -t 'saved demo line'` 先确认订单接口缺少演示明细。继续使用一次已鉴权的订单读取，补足两笔指定 DTC 演示单的费用、箱号、签样和时间线。
+- 数据：两笔测试单在同一事务补商品行、模拟费用与发票、收件、虚构追踪号、正反两面演示签样和履约事件。通过 demo_payment 事件显示模拟付款，真实付款时间仍为空。MOSH 150 演示签收，Tuft & Paw 156 演示待发货。共享库读回每单 3 批，登记数分别为 10／10／10 和 2／2／2。
+
+## 2026-12-04 · Community Discovery 定时任务和 QA 824 真实交接
+
+- 原生任务 Hommio Community Discovery 已创建，间隔 15 分钟，初始暂停，用户拥有开关。专用认证保存在本机钥匙串和权限 0600 的 Brand Hub 配置，正确令牌通过鉴权，无效令牌被拒，未改生产服务的密钥配置。
+- 本次 QA 暂用 Reddit 单平台及 `chocolate mosh bar`，只操作品牌 824。核验公开原作者、原始发布时间与正文后，通过认证的本机接口领取并写回。首轮在本机服务重新加载时丢失响应，对精确 QA 任务归还租约后重试。共享库记录 `641373d1-7d45-44ba-9749-b798ca9eda86` 完成并新增帖子 `7143fb4f-8f22-4f84-8640-8ee17a0544af`。线上 DTC 实卡读回该帖，Amazon QA 卡未显示该帖。
+- QA 对账：用临时 QA 824 认证会话请求 Content Library 实际使用的接口，返回 DTC 4 帖及任务 Completed／新增 1，帖子编号与线上 DTC 实卡接口一致。浏览器在已登记实卡 Community 看到原帖内容与作者。Amazon 对照卡没有该帖。QA 824 的四平台与关键词 Mosh 已按修订号恢复，验收帖子仍可见。服务端重试及浏览器检查均未泄露令牌。
+- 定时状态：主任务配置复核为每 15 分钟且暂停。包含一次性条件的采集验收未获调度器接受，持续运行的替代验收被自动审核拦截。另建的只读单次探测到点后未回传验证记录。真实入库和两端读回由本轮 Codex 手动调用同一交接流程完成，原生定时自动领取与回写仍待实测。
+
+2026-12-04 · F05 · 隔离库先验证实卡原始首页、多 Campaign／多 Audience、第五与第六位、草稿替换、默认回退及错误输入。接入共享只读函数后，MOSH QA 的 DTC 与 Amazon 实卡原始首页校验和分别仍为 247b4ebdbfbeaa12bb5fcc1cc91ed76f 与 78eb359286d0fc671f06d2027e4d59e6。Chrome 从独立入口操作 DTC、Batch、活跃度、草稿与 Amazon 均已通过，消费者卡 API 请求为零。QA 批次已更名，浏览器用例改以同一箱的稳定 ID 选择。首轮冷开与缩放未达标，继续测量消费者构建入口、后台加载范围及数据库往返。
+- 订单与批次预读复用现有机制，同渠道两项并行且只消费一次。MOSH QA Chrome 实测 1024／1440／1920／800px，订单数量直达 406–895ms、点击 32–64ms，批次号直达 400–871ms、点击 32–64ms，均未出现整页横向溢出。150% 附加走查遇到本机 4180 中途停服。Tuft & Paw Chrome 实点费用、发票入口、正面签样放大以及批次 Cards。定向 Vitest 20/20、类型、脚本语法与差异检查通过。
+
+## 2026-12-04 · Tuft & Paw Community 品牌授权
+
+- 用户要求给 Tuft & Paw QA 826 开启 Community 配置权限。按已有品牌级开关，在 DTC 与 Amazon 两行写入 enabled=true。独立读回两行均已启用，两个渠道的 sync_enabled 均为 false，采集任务数均为 0。
+- 4180 以 Tuft & Paw 登录直达 DTC Community，平台、关键词、标签和账号字段可配置，Save settings 可用，空配置下 Start Discovery 禁用。切换 Amazon 时本机服务断连，Amazon 授权以共享库读回为准。
+
+## 2026-12-04 · Community Discovery 生产执行和 QA 824 纠正
+
+用户指出生产采集应运行在服务器上，并要求只按已选平台验收。上轮为取得真实来源临时把 QA 824 改成 Reddit，恢复原配置后，该 QA 原帖仍已发布。此次仅撤下同一任务 `641373d1-7d45-44ba-9749-b798ca9eda86` 写入的帖子 `7143fb4f-8f22-4f84-8640-8ee17a0544af`，保留审计记录。生产库可见视图和线上 DTC 实卡各读回原有 3 条，测试帖不可见。规则修订仍为 5，平台为 Instagram、TikTok、X、Facebook。
+
+生产 Brand Hub 健康检查返回 200，GET 交接路由返回 405，符合只走 POST 的接口合同。本机 Codex 定时任务仍暂停，没有确认可用的服务器定时任务执行入口，也没有迁移生产凭据。生产执行及按原规则验收见交接文档。
+
+2026-12-04 · F05 · 新增共用的品牌外观与出站读取，先在隔离库以不同商户外观验证，再接入共享库。新增外观没有更改两个 QA 实卡 SQL 首页的校验和。HTTP 对照使用与实卡相同的 Batch 和当前可选事实，验证 DTC 与 Amazon 的 Banner、CTA 目标、商品、品牌、店面与次序。DTC 的一个私人购物条目不在品牌可选目录；单独用全套实卡事实核对底层排序亦一致。以第二个品牌实际打开首页，跨品牌箱和草稿均返回 400。
+2026-12-04 · F05 · Chrome 操作 QA 草稿的两个 Audience、选标签、单组示例填入、发布态／草稿切换、未保存 Campaign 和 Brand identity。iframe 没有发起实卡请求。数据库回归覆盖跨品牌和跨渠道、单活动多组、多活动、第六位、缺字段、未来／生效／结束、草稿不影响实卡。
+2026-12-04 · F05 · 修复首次打开等待整套后台脚本、消费者模块和重复账号读取的问题。直接导航只载入当前后台页和消费者构建，开始认证后的服务端读取并流式送达；菜单沿用页面请求。账号复用仅在已独立验证相同身份后消费一次，五秒失效。此前偶发 1183–1545 毫秒，最终四组直接进入 405–689 毫秒、菜单进入 549–731 毫秒，缩放未出现整页横向滚动。命令为 npm run typecheck、消费者 npm run build、定向 npm test、PGlite profile-preview-db.check.cjs 及 Chrome profile-preview-live.check.cjs 和 profile-preview-paint.check.cjs。
+2026-12-04 · F05 · 最终 Chrome 回归复现了从 Preview 返回后品牌名称会恢复为已保存值；已在 insights.js 保留本次编辑器内存快照，返回同渠道 Brand identity 后可继续修改，离开编辑／预览流程则清除。再次实际输入、往返和切换两个版本通过。早期自动化命令级 Batch 计时为 365–1153 毫秒；消除测试驱动调度开销后，从浏览器 change 事件到新画面实际绘制为 471 毫秒。后台 21 项定向测试、类型检查、消费者生产构建、两仓 diff 检查均通过。
+
+## 2026-12-04 · Community Discovery Codex 直连 Supabase
+
+按用户确认取代服务器定时方案。独立令牌仅可调用受控领取及回传函数，保留现有发布规则和任务租约。品牌只负责入队。本次使用 QA 824 已排队任务及现有 Instagram、TikTok、X、Facebook 快照，禁止验收临时改平台。
+- 隔离 PostgreSQL 先跑新增权限回归，确认缺少受限令牌表及队列 RPC 时测试失败。
 
 ## 2026-12-04 · Orders 侧栏收纳 Batches
 
@@ -2617,3 +2666,5 @@
 - 验收。4180 受控 Chromium 核对画像、箱子、DTC／Amazon、编辑快照及桌面宽度，Banner 标题直达／侧栏约 150／65 ms。Quikr 三项受控浏览器、Creative 两项、食谱只读预览及 Banner 空清单通过。78 项定向 Vitest、类型及差异检查通过。生产画像和共享库变更未在本轮验证。
 
 - 复验。Quikr 5 项浏览器检查通过，受控物流链接直达／侧栏约 163／47 ms。Campaign Review、前五张 Banner、批次和订单的 5 项复验通过。809 px 受控 Campaign 名称直达／列表进入约 281／74 ms，订单批次数直达／列表进入约 281／32 ms。
+- `20261204121127_hommio_community_discovery_worker_rpc.sql` 已登记并应用共享库。独立隔离 PostgreSQL 回归和 Community 定向 12 项测试通过，覆盖精确领取、失效租约、未勾选平台、伪造来源、去重与直接表权限。线上无效令牌和直接读任务表都返回 401。受限令牌保存在本机钥匙串，数据库中只存摘要。
+- 原有 Codex 定时任务已改为 Supabase Data API，保留原模型、15 分钟节奏和暂停状态。用同一受限连接手动执行 QA 824 的既有任务 `6c7840ff-228e-42c0-b997-1d138a2ee475` 一轮，未改平台配置。Instagram、X、Facebook 搜索未返回合格原帖，TikTok 原帖核验受访问限制，按规则回写 Failed。共享库任务仅领取一次，规则修订保持 5，新增 0 条。线上 DTC 实卡和 Library 保持 3 条，Amazon QA 卡为空，两张实卡均无 Reddit。本轮没有打开定时任务验证自动唤醒。

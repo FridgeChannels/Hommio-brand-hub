@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { Readable } from "node:stream";
 import { beforeEach, expect, it, vi } from "vitest";
 import { handleAdminQuikrApi } from "../../src/api/admin-quikr.js";
 
@@ -9,17 +10,23 @@ vi.mock("../../src/api/tenant-context.js", () => ({
   getRequestCustomerId: async () => 824,
   assertRequestCanWriteConfig: vi.fn(),
 }));
-vi.mock("../../src/api/card-quikr-shortcuts.js", () => ({
+vi.mock("../../src/api/card-quikr-shortcuts.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/api/card-quikr-shortcuts.js")>(),
   getCardQuikrShortcuts: shortcuts,
   readQuikrDocumentForSearch: vi.fn(),
   saveQuikrShortcut: vi.fn(),
 }));
-vi.mock("../../src/api/card-outbound.js", () => ({ cardOutbound: resolveOutbound }));
+vi.mock("../../src/api/card-outbound.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/api/card-outbound.js")>(), cardOutbound: resolveOutbound,
+}));
 
 const listLinks = vi.hoisted(() => vi.fn(async () => [
-  {id:"link-a",channel:"dtc",title:"Wholesale",purpose:"Bulk order information",url:"https://qa.example.com/wholesale"},
+  {id:"link-a",channel:"dtc",title:"Wholesale",purpose:"Bulk order information",url:"https://qa.example.com/wholesale",keywords:["buy in bulk"]},
 ]));
-vi.mock("../../src/repositories/hommio-quikr.repo.js", () => ({ listQuikrLinks: listLinks, refreshQuikrSnapshot: vi.fn() }));
+const saveLink = vi.hoisted(() => vi.fn());
+vi.mock("../../src/repositories/hommio-quikr.repo.js", () => ({
+  listQuikrLinks: listLinks, refreshQuikrSnapshot: vi.fn(), invalidateQuikrSnapshot: vi.fn(), saveCustomQuikrLink: saveLink,
+}));
 
 async function request(query: string) {
   const url = new URL("http://localhost/api/admin/quikr?view=shortcuts&" + query);
@@ -61,7 +68,35 @@ it("keeps the original channel-specific shortcut response for existing callers",
 it("includes persisted custom links in the authenticated current-channel configuration", async () => {
   expect(await request("delivery=1&channel=dtc&links=1")).toMatchObject({
     links: [{id:"link-a",title:"Wholesale",description:"Bulk order information",
-      url:"https://qa.example.com/wholesale",cardUrl:"https://qa.example.com/wholesale?utm_source=qa"}],
+      url:"https://qa.example.com/wholesale",cardUrl:"https://qa.example.com/wholesale?utm_source=qa",keywords:["buy in bulk"]}],
   });
   expect(listLinks).toHaveBeenCalledWith(824, "dtc");
+});
+
+const actionId = "49cf2d60-7fa7-45ac-aea6-b583689a9347";
+async function postLink(values: Record<string, unknown>) {
+  const url = new URL("http://localhost/api/admin/quikr?view=shortcuts&links=1");
+  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({
+    action:"save-link",create:false,id:actionId,channel:"dtc",title:"Cancel subscription",description:"Continue in the portal",
+    url:"https://qa.example.com/tools/recurring/login",...values,
+  }))]), {method:"POST"});
+  const response = {writeHead:vi.fn(),end:vi.fn()};
+  await handleAdminQuikrApi(req as unknown as IncomingMessage,response as unknown as ServerResponse,url.pathname,url);
+  return {status:response.writeHead.mock.calls[0]?.[0], body:JSON.parse(response.end.mock.calls[0][0])};
+}
+
+it("writes normalized keywords, supports clearing them and preserves omission for older clients",async()=>{
+  for(const [input,keywords] of [[undefined,undefined],[[],[]],[[" Cancel subscription ","cancel subscription","取消订阅"],["Cancel subscription","取消订阅"]]]) {
+    expect(await postLink({keywords:input})).toMatchObject({status:200});
+    expect(saveLink).toHaveBeenLastCalledWith(824,actionId,expect.objectContaining({channel:"dtc",keywords}),false);
+  }
+});
+
+it.each([
+  [{keywords:["invalid\nphrase"]},/up to 20 keywords/],
+  [{url:"https://qa.example.com/tools/recurring/portal/0123456789abcdef/subscriptions?token=temporary"},/public portal sign-in/],
+  [{url:"https://qa.example.com/tools/recurring/quick_actions/open?code=customer-specific"},/public portal sign-in/],
+])("rejects invalid keywords or a private portal URL: %o",async (values,error)=>{
+  expect(await postLink(values)).toMatchObject({status:400,body:{error:expect.stringMatching(error)}});
+  expect(saveLink).not.toHaveBeenCalled();
 });

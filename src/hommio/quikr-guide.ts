@@ -1,7 +1,7 @@
 import type { Channel } from "./brand-console.js";
 import type { QuikrDocumentEntry } from "./quikr-model.js";
 
-export interface GuideEntry extends QuikrDocumentEntry { details: string[] }
+export interface GuideEntry extends QuikrDocumentEntry { details: string[]; keywords?: string[] }
 type Choice = QuikrDocumentEntry & { evidence?: string };
 const oneLine = (s: string) => s.replace(/\s+/gu, " ").trim();
 const norm = (s: string) => oneLine(s.normalize("NFKC").toLowerCase().replace(/[’‘]/g, "'"));
@@ -19,6 +19,9 @@ export function renderGuide(channel: Channel, entries: GuideEntry[]) {
     lines.push("", "## " + oneLine(entry.title), "Entry: " + encodeURIComponent(entry.id));
     const service = entry.id.startsWith("shortcut:") ? services[entry.id.slice(9)] : "";
     for (const line of new Set([...entry.details, service].filter(Boolean))) lines.push("- " + oneLine(line!));
+    if (entry.id.startsWith("link:")) {
+      for (const keyword of entry.keywords ?? []) lines.push("Match phrase: " + oneLine(keyword));
+    }
     if (entry.url) lines.push("Destination: " + oneLine(entry.url));
   }
   return lines.join("\n");
@@ -31,6 +34,15 @@ const noMatch = () => response([], "I couldn’t find that in this brand’s gui
 const stop = new Set(("a an the do does did can could would will you your i me my we our any some have has had with of and is are there that these those which what where for show find looking look want like please tell about one ones comes come in on it to at this brand mosh products product bars bar options option flavors flavor how much many contains contain made from give available get list than as each per grams gram g got do they offer offers").split(" "));
 const words: Record<string,string> = { ten:"10", eleven:"11", twelve:"12", thirteen:"13", fourteen:"14", fifteen:"15", twenty:"20", five:"5", two:"2", one:"1", zero:"0" };
 const aliases: Record<string,string> = { flavours:"flavor", flavour:"flavor", chocolateflavored:"chocolate", cacao:"cocoa", peanuts:"peanut", shipping:"shipment", packages:"package", chocolatey:"chocolate", chocolaty:"chocolate", berries:"berry", blueberries:"blueberry", nuts:"nut", almonds:"almond", packs:"pack", promos:"campaign", promotions:"campaign", events:"campaign" };
+const phraseFillers = new Set("a an the i me my we our you your please how do can could would will to want like help".split(" "));
+const phrasePrefix = "Match phrase: ";
+
+function phraseKey(text: string) {
+  const phrase = norm(text).replace(/\bi'd\b/g, "i")
+    .replace(/^(?:请问|请帮我|请|我想要?|帮我|能不能|可以)+/u, "")
+    .replace(/(?:可以吗|好吗|吗|谢谢)[。！？!?]*$/u, "");
+  return (phrase.match(/[\p{L}\p{N}]+/gu) ?? []).filter(word => !phraseFillers.has(word)).join(" ");
+}
 function tokens(s: string) {
   return (norm(s).match(/[\p{L}\p{N}]+/gu) ?? []).filter(x => !stop.has(x)).map(x => aliases[x] ?? x);
 }
@@ -118,7 +130,8 @@ export function searchGuide(body: string, allowed: QuikrDocumentEntry[], text: s
     const [,key,...lines] = section.split("\n");
     if (!key?.startsWith("Entry: ")) return [];
     const entry = allowedById.get(decodeURIComponent(key.slice(7)));
-    return entry ? [{ entry, lines: lines.filter(s => s.startsWith("- ")).map(s => s.slice(2)) }] : [];
+    return entry ? [{ entry, lines: lines.filter(s => s.startsWith("- ")).map(s => s.slice(2)),
+      keywords: lines.filter(s => s.startsWith(phrasePrefix)).map(s => s.slice(phrasePrefix.length)) }] : [];
   });
   if (!q || /\b(cure|treat|diagnose|arthritis|instead of|except|without|not|never|don't|avoid|allergic|allergy)\b|不要|治疗|过敏/.test(q)) return noMatch();
   const freeFrom = q.match(/\b([a-z]+)[ -]free\b/);
@@ -140,6 +153,12 @@ export function searchGuide(body: string, allowed: QuikrDocumentEntry[], text: s
   }
   const numeric = nutrition(q, items);
   if (numeric) return numeric;
+  const phrase = phraseKey(q);
+  const actions = items.filter(({entry, keywords}) => entry.id.startsWith("link:") && entry.url &&
+    phrase && keywords.some(keyword => phraseKey(keyword) === phrase)).map(({entry}) => entry);
+  if (actions.length) return response(actions, actions.length === 1
+    ? "Continue on the brand’s site. You may need to sign in."
+    : "More than one brand action matches. Choose the one you want.");
   const exact = items.filter(({entry}) => norm(entry.title) === q.replace(/[.!?]+$/,""));
   if (exact.length === 1) return response([exact[0]!.entry], "Found in the brand’s guide.");
   if (exact.length > 1) return response([], "Several entries share that name. Please add a detail.");

@@ -208,6 +208,8 @@ Batches 首次解析品牌时，从已验证用户对应的 `customer` 嵌入订
 
 `fc_order_fulfillment` 一条订单一行。品牌后台读 `status` 当交付阶段。`design_approved` 以及之后的阶段才给出设计图。状态枚举保持原样，不在这里加新状态。
 
+MOSH QA 订单 150 和 Tuft & Paw QA 订单 156 使用 `order.remark = 'Hommio demo order'` 与 `fc_order_fulfillment.invoice_number` 的 `DEMO-` 前缀标记。后台从 `order` 和 `order_item` 读取模拟汇总和行金额，从履约行和 `fc_order_fulfillment_event` 读取配送及时间线。演示付款使用 `event_type = 'demo_payment'`，金额取演示订单总额，付款时间取该事件。样例箱号和日期分别取对应 `hommio_box.box_code` 与 `created_at`。
+
 ### hommio_order_channel
 
 一个订单在一个品牌下只有一个渠道。列表按这个字段切 DTC / Amazon。
@@ -915,7 +917,9 @@ hommio_product.quikr_details 为商品公开详情和规格行，quikr_source �
 
 `hommio_community_setting.enabled` 仍由 Hommio 管理书面授权。已有 `sync_enabled`、`mode`、`sources`、`tags` 继续存留，Discovery 的账号和话题独立保存在 `discovery_criteria`，不会把旧商品标签转换为社交条件。任务表保存 `criteria_revision`、`criteria`、`prompt_version`、`status`、`attempts`、`lease_token`、`lease_until`、`created_at`、`finished_at`、`inserted_count`。设置表、帖子表和任务表启用行级安全，应用经同品牌渠道的后端接口读写。只向服务端角色授权任务读写和三个 RPC。帖子来源扩展到 Instagram、TikTok、YouTube、X、Facebook、Reddit，原有商品评价与收藏照常读写。
 
-Start Discovery 只写队列。独立采集自动化经 worker 接口调用 `hommio_claim_community_discovery()` 和 `hommio_finish_community_discovery()`。成功回传写入 `discovery_run_id` 并以 `inserted_count` 记录实际新增量。平台无法完成时只结束任务，不写帖子。该调整无需迁移。
+Start Discovery 只写队列。成功回传写入 `discovery_run_id` 并以 `inserted_count` 记录实际新增量。平台无法完成时只结束任务，不写帖子。
+
+`20261204121127_hommio_community_discovery_worker_rpc.sql` 已应用共享库。Codex 直接调用 `hommio_worker_claim_community_discovery` 与 `hommio_worker_finish_community_discovery`。公开函数只有调用权限，有效专用令牌才可进入队列操作；摘要保存在未暴露的 `hommio_discovery_worker_private.credential`。该身份不能直接查询任务、品牌规则或令牌摘要，也不能直接写帖子。领取保留现有租约和规则版本，支持仅领取指定任务。回传验证规范原帖 URL、作者、时间、内容和标签后，复用既有规则校验与发布去重。
 
 ### F14 · Audience Builder V1（待应用迁移）
 
@@ -1025,6 +1029,15 @@ Excel 券复用 `fc_coupon_campaign`、`fc_coupon_code` 和 `hommio_coupon`。�
 编辑器直达 Audience 时，`hommio_campaign_v11_rows(p_customer,p_channel,p_id)` 在当前品牌和渠道中按单个活动 ID 读取组名、范围、草稿与已发布字段。Campaign 列表共用此查询，使用空 ID 读取当前渠道。参见[详情读取迁移](../supabase/migrations/20261204104652_hommio_campaign_audience_detail.sql)。
 
 2026-12-04 · Quikr 自动目录和直达链接。正式表格沿用 `hommio_quikr_link`。自定义链接必须有 HTTPS 地址，`shortcut` 为空，`purpose` 保存用途说明。服务行仍按 `customer_id, channel, shortcut` 更新，`purpose` 存该条路由的换行分隔搜索词，旧用途键及空列表继续兼容。DTC 文档从现有 `hommio_coupon` 读取启用、有效并关联正式活动的 Shopify 券名称，登记卡以 `hommio_card_coupon_offers` 现有资格和库存为准。文档重新生成后按品牌及渠道保存至原表，消费者先按当前可见事实过滤。活跃查询后台间隔检查存档，无需任何新表或迁移。
+
+2026-12-04 · 迁移 `20261204115955_hommio_quikr_link_keywords.sql` 给 `hommio_quikr_link` 增加 `keywords text[] not null default '{}'`，保留自定义链接原有 `purpose` 说明和服务行原搜索词存法。自定义链接通过 `save-link` 写入可选关键词，省略保持原值，传空数组清空。`hommio_quikr_guide` 在同一品牌及渠道响应输出关键词并写入原 Markdown，不新增表、权限或轮询。
+
+### 按画像读取 For You（2026-12-04）
+
+迁移 `20261204113017_hommio_profile_for_you.sql` 将实卡和画像的候选、排期、旧规则和 `sn_groups`、商品校验、排序及渠道回退统一到只读函数 `hommio_for_you_scene`。实卡从 `hommio_card_context`、`hommio_sn_registered`、`hommio_sn_facts` 取得输入；`hommio_profile_preview` 改从品牌会话范围内的渠道、单个箱和 `hommio_sn_catalog` 的可用值取得输入。草稿读取同品牌同渠道的 `hommio_campaign.draft_payload`，或以编辑快照替换同一活动。返回的 placements 保留全部符合资格的顺位及未展示原因，消费者首页截取前五。
+
+迁移 `20261204114745_hommio_for_you_presentation.sql` 按 Brand identity 的现有读取范围解析 `magnet_brand_param.brand_name/primary_color/secondary_color`，与 `hommio_channel_content` 的 storefront、激活店铺、渠道追踪和 Amazon 商品链接策略一起供正式 For You 和画像使用。`hommio_profile_for_you_read` 一次查询返回同一数据快照。上述新增函数仅允许 service_role 执行，预览身份、券、活动和画像均不落表。草稿选项中的活动、组、规则和箱按当前品牌与渠道读取。
+
 ### Shopify 商品库每日同步
 
 `20261204062000_hommio_shopify_catalog_sync.sql` 新增 `hommio_shopify_catalog_sync`，以 `customer_id, shop_domain` 保存锁定的店铺、`run_id`、`lease_until`、成功 UTC 日 `synced_on`、`finished_at` 及 `added/updated/removed` 实际计数。仅服务端可执行 claim/apply/read；读取校验该品牌当前仍绑定此店。租约定为一小时，同时作为失败重试的最早时间；生产服务每五分钟检查到期品牌并在启动时补查。

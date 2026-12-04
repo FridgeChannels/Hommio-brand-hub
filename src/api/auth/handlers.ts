@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { readJsonBody, json, errorJson } from "../http.js";
 import { createSupabaseServer } from "../../lib/supabase/server.js";
 import { getSupabase } from "../../lib/supabase/admin.js";
-import { forgetCurrentCustomer, getCurrentCustomer } from "../../lib/auth/getCurrentCustomer.js";
+import { forgetCurrentCustomer, getCurrentCustomer, rememberLoginCustomer } from "../../lib/auth/getCurrentCustomer.js";
 import { ensureCurrentCustomer } from "../../lib/auth/ensureCurrentCustomer.js";
 import { workspaceAccount } from "../tenant-context.js";
 import { safeRedirectPath } from "../../lib/auth/safe-redirect.js";
@@ -90,6 +90,7 @@ export async function handleAuthLogin(
 
     await sleep(500);
     const customer = await ensureCurrentCustomer(data.user);
+    if (customer.auth_user_id === data.user.id) rememberLoginCustomer(customer);
 
     json(res, 200, {
       authUser: { id: data.user.id, email: data.user.email },

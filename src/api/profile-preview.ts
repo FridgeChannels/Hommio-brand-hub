@@ -3,7 +3,6 @@ import type {IncomingMessage,ServerResponse} from "node:http";
 import {getSupabase} from "../clients/supabase.client.js";
 import {AuthError} from "../lib/auth/errors.js";
 import {isUuid} from "../repositories/hommio-brand.repo.js";
-import {cardOutbound} from "./card-outbound.js";
 import {forYouData} from "./for-you-data.js";
 import {getRequestCustomerId} from "./tenant-context.js";
 import {errorJson,json,readJsonBody,toErrorMessage} from "./http.js";
@@ -25,6 +24,14 @@ export function profileInput(body:unknown) {
   return {channel:channel as "dtc"|"amazon",box,facts,at,draft};
 }
 
+export async function readProfileScene(owner:number,input:ReturnType<typeof profileInput>) {
+  const scene=await getSupabase().rpc("hommio_profile_for_you_read",{p_customer:owner,p_channel:input.channel,p_box:input.box,p_facts:input.facts,p_at:input.at,p_draft:input.draft});
+  if(scene.error)throw scene.error;
+  const view=(data:typeof scene.data)=>({home:forYouData(data,scene.data.presentation),placements:data.placements});
+  return {session:randomUUID(),expiresAt:Date.now()+300_000,at:scene.data.at,
+      published:view(scene.data.published),projected:scene.data.projected?view(scene.data.projected):null,draftIssue:scene.data.draftIssue};
+}
+
 export async function handleProfilePreview(req:IncomingMessage,res:ServerResponse,url:URL) {
   const options=url.pathname==="/api/admin/profile-preview/options";
   res.setHeader("Cache-Control","private, no-store");
@@ -38,20 +45,18 @@ export async function handleProfilePreview(req:IncomingMessage,res:ServerRespons
     if (options) {
       const [catalog,drafts]=await Promise.all([
         db.rpc("hommio_sn_group_editor",scope),
-        db.from("hommio_campaign").select("id,name,updated_at").eq("customer_id",owner).eq("channel",input.channel)
-          .not("draft_payload","is",null).order("updated_at",{ascending:false}),
+        db.from("hommio_campaign").select("id,name,updated_at,draftName:draft_payload->>name,liveGroups:sn_groups,startsAt:draft_payload->>startsAt,endsAt:draft_payload->>endsAt,groups:draft_payload->audienceGroups").eq("customer_id",owner).eq("channel",input.channel)
+          .or("status.eq.published,draft_payload.not.is.null").order("updated_at",{ascending:false}),
       ]);
       if(catalog.error||drafts.error)throw catalog.error||drafts.error;
-      return json(res,200,{...catalog.data,drafts:drafts.data});
+      const rows=drafts.data??[];
+      const rules=(groups:unknown)=>Array.isArray(groups)?groups.map(({id,name,type,cardScope,batchIds,filters,exclusions})=>
+        ({id,name,type,cardScope,batchIds,filters,exclusions})):null;
+      return json(res,200,{...catalog.data,publishedGroups:Object.fromEntries(rows.filter(r=>r.liveGroups).map(r=>[r.id,rules(r.liveGroups)])),
+        drafts:rows.filter(r=>r.draftName!=null).map(r=>({id:r.id,name:r.draftName||r.name,updated_at:r.updated_at,
+          startsAt:r.startsAt,endsAt:r.endsAt,groups:rules(r.groups)}))});
     }
-    const [scene,resolve]=await Promise.all([
-      db.rpc("hommio_profile_preview",{...scope,p_box:input.box,p_facts:input.facts,p_at:input.at,p_draft:input.draft}),
-      cardOutbound({customer_id:owner,channel:input.channel}),
-    ]);
-    if(scene.error)throw scene.error;
-    const view=(data:typeof scene.data)=>({home:forYouData(data,resolve),placements:data.placements});
-    json(res,200,{session:randomUUID(),expiresAt:Date.now()+300_000,at:scene.data.at,
-      published:view(scene.data.published),projected:scene.data.projected?view(scene.data.projected):null,draftIssue:scene.data.draftIssue});
+    json(res,200,await readProfileScene(owner,input));
   } catch(error) {
     const invalid=error instanceof InvalidProfile||error instanceof SyntaxError||object(error)&&error.code==="22023";
     const status=error instanceof AuthError?error.statusCode:invalid?400:500;

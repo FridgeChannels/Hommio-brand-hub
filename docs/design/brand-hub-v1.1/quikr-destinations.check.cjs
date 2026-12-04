@@ -428,28 +428,44 @@ test('Hosted Quikr creates and edits a custom link through the same table', asyn
         assert.equal(p.channel,'dtc');
         assert.equal(p.create,links.length===0);
         if(links.length) assert.equal(p.id,links[0].id);
-        links=[{id:p.id,title:p.title,description:p.description,url:p.url,cardUrl:p.url+'?utm_source=qa'}];
+        links=[{id:p.id,title:p.title,description:p.description,url:p.url,cardUrl:p.url+'?utm_source=qa',
+          keywords:p.keywords ?? links[0]?.keywords ?? []}];
       }
       return r.fulfill({json:{shortcuts,links}});
     });
     await page.goto(liveUrl);
     await page.getByRole('button',{name:'Add link',exact:true}).click();
     let dialog=page.getByRole('dialog',{name:'Add link',exact:true});
+    await dialog.getByRole('combobox',{name:'Subscription template'}).selectOption('skip');
+    assert.equal(await dialog.getByRole('textbox',{name:'Destination name'}).inputValue(),'Skip the next delivery');
+    assert.equal(await dialog.getByRole('textbox',{name:'Destination URL'}).inputValue(),'');
+    await dialog.getByRole('button',{name:'Remove skip next delivery',exact:true}).waitFor();
+    for(const name of ['skip next delivery','skip my next subscription order','skip a shipment']) {
+      await dialog.getByRole('button',{name:'Remove '+name,exact:true}).click();
+    }
     await dialog.getByRole('textbox',{name:'Destination name'}).fill('Wholesale enquiries');
     await dialog.getByRole('textbox',{name:'Description'}).fill('Wholesale orders and bulk enquiries.');
+    const keywords=dialog.getByRole('textbox',{name:'Keywords',exact:true});
+    await keywords.fill('buy in bulk');
+    await keywords.press('Enter');
     await dialog.getByRole('textbox',{name:'Destination URL'}).fill('https://shop.example/wholesale');
     await dialog.getByRole('button',{name:'Save changes'}).click();
     await group(page,'Brand links').getByText('Wholesale enquiries',{exact:true}).waitFor();
+    await group(page,'Brand links').getByText('buy in bulk',{exact:true}).waitFor();
+    assert.deepEqual(links[0].keywords,['buy in bulk']);
     await page.reload();
     await edit(page,'Brand links').click();
     dialog=page.getByRole('dialog',{name:'Edit link',exact:true});
     assert.equal(await dialog.getByRole('textbox',{name:'Description'}).inputValue(),'Wholesale orders and bulk enquiries.');
+    await dialog.getByRole('button',{name:'Remove buy in bulk',exact:true}).click();
     await dialog.getByRole('textbox',{name:'Destination URL'}).fill('https://shop.example/bulk-orders');
     await dialog.getByRole('button',{name:'Save changes'}).click();
     const updated=group(page,'Brand links').getByRole('link',{name:'https://shop.example/bulk-orders',exact:true});
     await updated.waitFor();
     await page.reload();
     await updated.waitFor();
+    assert.deepEqual(links[0].keywords,[]);
+    assert.equal(await group(page,'Brand links').getByText('buy in bulk',{exact:true}).count(),0);
   } finally {
     await browser.close();
   }

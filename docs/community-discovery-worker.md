@@ -4,6 +4,18 @@
 
 运营人员打开 **Resources → Community → Discovery**，选择平台并输入关键词、标签和账号。**Save settings** 保存当前品牌 DTC 的规则，重新打开时从库里回显。**Next** 在需要采集时保存当前输入并排队，完成后进入 **Content Library**。已有适用结果时，点 Next 直接进入。结果旁的 **Run again** 可用同一规则再次采集。内容入库后，可以在内容库按平台查看、打开详情与原始链接，**Consumer Preview** 和已登记的 DTC 磁贴读取同一批可见帖。平台勾选是品牌允许此次任务搜索的平台范围，平台访问授权由采集方单独核实。Hommio 根据书面授权开启 Community，邮件本身无需上传。
 
+## Codex 定时采集
+
+在 Codex 的定时任务中管理 **Hommio Community Discovery**。任务每 15 分钟最多领取一条。队列为空时结束本轮，跳过搜索。暂停期间品牌仍能提交待办，恢复后继续领取。Codex 直接访问共享 Supabase Data API，无需启用 Brand Hub 4180 或另外部署服务器定时任务。
+
+Codex 从 macOS 钥匙串读取 Supabase 公开项目密钥和独立队列令牌。队列令牌只可用于 `hommio_worker_claim_community_discovery` 和 `hommio_worker_finish_community_discovery`，数据库仅保存令牌摘要。定时任务调用 Codex 自己的搜索能力，无需 Grok、OpenAI API 密钥或 Supabase 服务角色密钥。
+
+### 直连和 QA 边界
+
+领取通常只传 `p_secret`，单次验收可加 `p_target_run`，只领取对应待办。回传传 `p_secret`、`p_run`、`p_lease`、`p_failed` 和 `p_posts`。失败须提交空数组。成功结果使用规范化原帖的 `platform`、`source`、`source_url`、`title`、`body`、`author`、`posted_at` 和 `topics` 字段。直接回传不附图片或商品，以原帖链接展示。数据库复用当前任务租约、规则版本、品牌渠道隔离和去重。两个公开 RPC 都要求专用令牌，令牌不授予业务表的读写权限。
+
+QA 读取测试品牌已经保存的规则，使用当次快照。缺少可访问来源时按现有失败规则记录，禁止为了让验收出现新增帖子临时开启原规则之外的平台。
+
 ## 独立的采集自动化
 
 **Start Discovery** 只在 `hommio_community_discovery_run` 保存任务和规则快照，然后立即返回。独立程序通过下节的受保护接口领取和回传。Hommio 不启动采集进程。启用、暂停及恢复由运行该程序的外部调度器控制。

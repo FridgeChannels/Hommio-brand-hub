@@ -44,6 +44,20 @@ export function buildQuikrShortcuts(rows: LinkRow[]) {
     };
   });
 }
+export function parseQuikrKeywords(input: unknown): string[] | undefined {
+  if (input === undefined) return undefined;
+  if (!Array.isArray(input) || input.length > 20 ||
+    input.some(word => typeof word !== "string" || word.length > 60 || !word.trim() || /[\r\n]/.test(word))) {
+    throw new Error("Enter up to 20 keywords, each 1 to 60 characters.");
+  }
+  const keywords = new Map<string, string>();
+  for (const value of input) {
+    const word = value.trim();
+    if (!keywords.has(word.toLowerCase())) keywords.set(word.toLowerCase(), word);
+  }
+  return [...keywords.values()];
+}
+
 export function parseQuikrShortcut(input: Record<string, unknown>) {
   const { id } = input;
   if (!isShortcut(id)) throw new Error("Choose a supported shortcut.");
@@ -58,17 +72,11 @@ export function parseQuikrShortcut(input: Record<string, unknown>) {
   const url = safePage(raw);
   if (raw && (!url || raw.length > 2048))
     throw new Error("Enter a public HTTPS page without credentials.");
-  const inputWords = input.keywords;
-  if (inputWords !== undefined && (!external(id) || !Array.isArray(inputWords) || inputWords.length > 20 ||
-    inputWords.some(word => typeof word !== "string" || word.length > 60 || !word.trim() || /[\r\n]/.test(word)))) {
+  if (input.keywords !== undefined && !external(id)) {
     throw new Error("Enter up to 20 keywords, each 1 to 60 characters.");
   }
-  const keywords = new Map<string, string>();
-  if (Array.isArray(inputWords)) for (const value of inputWords) {
-    const word = value.trim();
-    if (!keywords.has(word.toLowerCase())) keywords.set(word.toLowerCase(), word);
-  }
-  return { shortcut: id, purpose: [...keywords.values()].join("\n") || id, title: label, url };
+  const keywords = parseQuikrKeywords(input.keywords);
+  return { shortcut: id, purpose: keywords?.join("\n") || id, title: label, url };
 }
 export async function registeredQuikrMenu(sn: string) {
   const { data, error } = await getSupabase().rpc("hommio_card_quikr_menu", {p_sn: sn});

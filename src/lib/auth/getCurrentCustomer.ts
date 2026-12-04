@@ -73,6 +73,18 @@ function rememberIdentity(req: IncomingMessage, authUser: User, customer: Custom
   });
 }
 
+// Login has just loaded this customer row. Consume it once after the next
+// request independently verifies the user, then resume the normal lookup.
+const loginCustomers = new Map<string, CustomerRecord>();
+
+export function rememberLoginCustomer(customer: CustomerRecord): void {
+  const id=customer.auth_user_id;
+  loginCustomers.set(id,customer);
+  setTimeout(() => {
+    if(loginCustomers.get(id)===customer) loginCustomers.delete(id);
+  },5000).unref();
+}
+
 const customerReads = new Map<string, Promise<CustomerRecord | null>>();
 
 function loadCustomer(authUserId: string): Promise<CustomerRecord | null> {
@@ -135,7 +147,9 @@ export async function getCurrentCustomer(
   const user = await resolveAuthUser(supabase);
   if (!user?.id) return null;
 
-  let customer = await lookupCustomer(user.id);
+  const fromLogin = loginCustomers.get(user.id);
+  if (fromLogin) loginCustomers.delete(user.id);
+  let customer = fromLogin ?? await lookupCustomer(user.id);
   if (!customer) {
     await sleep(150);
     customer = await lookupCustomer(user.id);

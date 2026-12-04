@@ -1035,13 +1035,14 @@
     const header=H.head({crumb:'Settings',title:'Brand identity',desc:'Set how your brand appears when a household taps a card.',back,actions:save});
     canSaveLiveIdentity=false;
     if(live)return header+'<div class="stack" data-live-identity><p role="status">Loading brand identity…</p></div>';
-    identityDraft=parkedIdentity || identity();
+    identityDraft=parkedIdentity?.channel===H.channel()?parkedIdentity.draft:identity();
     parkedIdentity=null;
     return header+identityAppearance(identityDraft,{saved:Boolean(H.get('identity',null)||H.get('setup-identity',false))});
   });
   H.afterRender(()=>{
     const target=document.querySelector('[data-live-identity]');
     if(target)readLiveIdentity(target);
+    else if(liveSettings()&&H.ctx.path!==base+'/settings/preview')parkedIdentity=null;
   });
   async function readLiveIdentity(target){
     try {
@@ -1056,7 +1057,7 @@
       if(config.status==='rejected')throw config.reason;
       const {brand}=config.value;
       canSaveLiveIdentity=Boolean(brand);
-      identityDraft=parkedIdentity || {name:brand?.brandName||account.customer.nickname||'',website:brand?.website||'',logo:brand?.brandLogo||'',
+      identityDraft=parkedIdentity?.channel===H.channel()?parkedIdentity.draft:{name:brand?.brandName||account.customer.nickname||'',website:brand?.website||'',logo:brand?.brandLogo||'',
         primaryColor:savedColor(brand?.primaryColor,''),secondaryColor:savedColor(brand?.secondaryColor,''),mockFields:[]};
       parkedIdentity=null;
       const unavailable=canSaveLiveIdentity?'':
@@ -1101,7 +1102,7 @@
     updatePreview();
     const appearance={...identityDraft,primaryColor:H.colorValue('primary')||identityDraft.primaryColor,
       secondaryColor:H.colorValue('secondary')||identityDraft.secondaryColor};
-    parkedIdentity=appearance;
+    parkedIdentity={channel:H.channel(),draft:structuredClone(appearance)};
     if(liveSettings()) H.openProfilePreview({appearance});
     else H.openExperiencePreview({appearance,document:'<h1>'+h(appearance.name||'Hommio')+'</h1>',label:'Brand appearance draft'});
   });

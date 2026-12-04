@@ -10,7 +10,7 @@ import { AuthError } from "../lib/auth/errors.js";
 import { isUuid } from "../repositories/hommio-brand.repo.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
-import { getCardQuikrShortcuts, readQuikrDocumentForSearch, saveQuikrShortcut } from "./card-quikr-shortcuts.js";
+import { getCardQuikrShortcuts, parseQuikrKeywords, readQuikrDocumentForSearch, saveQuikrShortcut } from "./card-quikr-shortcuts.js";
 import { cardOutbound, publicUrl } from "./card-outbound.js";
 import { invalidateQuikrSnapshot, listQuikrLinks, readQuikrDocument, refreshQuikrSnapshot, saveCustomQuikrLink, saveQuikrDocument } from "../repositories/hommio-quikr.repo.js";
 import { loadQuikrLibrary, storeQuikrLink } from "./quikr-library.js";
@@ -54,6 +54,7 @@ export async function handleAdminQuikrApi(
       shortcuts: resolve ? shortcuts.map(shortcut => ({ ...shortcut, cardUrl: resolve(shortcut.url) })) : shortcuts,
       ...(links && resolve && { links: links.map(link => ({
         id: link.id, title: link.title, description: link.purpose, url: link.url, cardUrl: resolve(link.url),
+        keywords: link.keywords ?? [],
       })) }),
     };
   }
@@ -105,7 +106,13 @@ export async function handleAdminQuikrApi(
           !purpose || purpose.length > 500 || !url) {
           throw new Error("Enter a name, description and public HTTPS address.");
         }
-        await saveCustomQuikrLink(customerId, id, { channel, title, purpose, url }, body.create);
+        const destination = new URL(url);
+        const recurring = /\/tools\/recurring(?:\/|$)/i.test(destination.pathname);
+        const privateLink = [...destination.searchParams.keys()].some(key => /^(?:token|access_token|customer_hash|rc_campaign_token)$/i.test(key) || recurring && /^code$/i.test(key)) ||
+          recurring && /\/(?:portal|quick_actions)\/[a-f0-9]{16,}(?:\/|$)/i.test(destination.pathname);
+        if (privateLink) throw new Error("Use a public portal sign-in URL. Customer-specific links cannot be published.");
+        const keywords = parseQuikrKeywords(body.keywords);
+        await saveCustomQuikrLink(customerId, id, { channel, title, purpose, url, keywords }, body.create);
         invalidateQuikrSnapshot(customerId, channel);
         json(res, 200, await configuration(channel, true));
         refreshAfterResponse(channel);

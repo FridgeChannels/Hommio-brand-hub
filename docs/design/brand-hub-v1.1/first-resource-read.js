@@ -28,6 +28,18 @@
   const channel = window.brandChannel.read();
   if (channel === 'amazon' && ['/brand/resources/membership','/brand/resources/points','/brand/resources/segments'].includes(page)) return;
   if (history.state?.hubChannel && history.state.hubChannel !== channel) return;
+  if (/^\/brand\/(?:orders|magnets\/batches)(?:\/|$)/.test(path)) {
+    const requests = new Map(['/api/admin/orders', '/api/admin/batches'].map(endpoint => {
+      const url = endpoint + '?channel=' + encodeURIComponent(channel);
+      return [url, fetch(url, {credentials:'same-origin',cache:'no-store'}).catch(() => null)];
+    }));
+    window.takeInitialBrandRead = url => {
+      const pending = requests.get(url);
+      requests.delete(url);
+      return pending || null;
+    };
+    return;
+  }
   const audienceUrl=page==='/brand/magnets/campaigns' && path!==page && query.get('step')==='audience'
     ? '/api/admin/campaigns/audience?view=live&channel='+channel+'&source=sn&scope=groups'
     : page==='/brand/resources/surveys' && path!==page && !path.endsWith('/results')

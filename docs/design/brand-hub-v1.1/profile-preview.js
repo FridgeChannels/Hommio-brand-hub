@@ -1,14 +1,14 @@
 (() => {
   const H=window.Hub, h=H.h, path='/brand/settings/preview', api='/api/admin/profile-preview';
   const sectionKeys={
-    'Product Preferences':['flavor_preference','consumption_occasion'],
-    'Shopping Behavior':['shopping_list_interest','purchase_intent','replenishment_cycle'],
+    'Price & Promotion':['price_preference','price_sensitivity','coupon_engagement'],
+    'Shopping Behavior':['shopping_list_interest','purchase_intent','replenishment_cycle','purchase_history','subscription_interest'],
     'Household Profile':['household_size','active_time','engagement_level'],
     'Content Interests':['content_interest','recipe_interest'],
   };
   let handoff, active;
   H.openProfilePreview=values=>{handoff={...values,channel:H.channel()}; H.go(path);};
-  const field=(name,input)=>'<label class="pp-field"><span>'+h(name)+'</span>'+input+'</label>';
+  const field=(name,input)=>'<label class="pp-field"><span>'+h(name)+'</span>'+input.replace(/^<(select|input)\b/,'<$1 aria-label="'+h(name)+'"')+'</label>';
   const option=(id,label,selected)=>'<option value="'+h(id)+'"'+(id===selected?' selected':'')+'>'+h(label)+'</option>';
   const button=(name,action,extra='')=>'<button type="button" class="btn" data-pp="'+action+'" '+extra+'>'+h(name)+'</button>';
   H.page(path,()=>H.head({crumb:'Settings',title:'Preview',desc:'See For You through the eyes of a cardholder.'})+
@@ -22,6 +22,11 @@
     '<div class="pp-stage"><div class="pp-phone"><iframe title="Consumer For You" sandbox="allow-scripts allow-same-origin" referrerpolicy="origin"></iframe><div class="pp-cover" role="status" data-preview-status>Loading For You…</div></div>'+
     '<div class="pp-delivery" data-pp-delivery></div></div></section></div>');
   async function read(url,body,signal) {
+    if(!body&&window.initialProfileScene&&url===api+'?view=published&channel='+window.initialProfileChannel){
+      const pending=window.initialProfileScene;delete window.initialProfileScene;
+      const scene=await pending;
+      if(scene?.expiresAt>Date.now())return scene;
+    }
     const opts={credentials:'same-origin',cache:'no-store',signal};
     if(body)Object.assign(opts,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const response=await ((!body&&window.takeInitialBrandRead?.(url))||fetch(url,opts));
@@ -35,10 +40,17 @@
     handoff=null;
     const state={channel,box:'',facts:{},tags:[],adding:false,at:'',draft:incoming?.draft||null,
       appearance:incoming?.appearance,mode:incoming?'draft':'published',catalog:null,scene:null,ready:false,index:0,serial:0};
-    const frame=root.querySelector('iframe'), cover=root.querySelector('[data-preview-status]');
+    const placeholder=root.querySelector('iframe'), cover=root.querySelector('[data-preview-status]');
+    const preloaded=document.getElementById('preloaded-for-you');
+    const frame=preloaded||placeholder;
+    if(preloaded){
+      if(placeholder.parentNode.moveBefore)placeholder.parentNode.moveBefore(frame,placeholder);
+      else placeholder.parentNode.insertBefore(frame,placeholder);
+      placeholder.remove();frame.removeAttribute('id');frame.hidden=false;
+    }
     const get=attr=>root.querySelector('[data-pp-'+attr+']');
     const origin=document.querySelector('meta[name="hommio-consumer-origin"]')?.content;
-    let controller, expiry, handshake, currentSession;
+    let controller, expiry, handshake, currentSession, example, catalogPending=false, displayRevision=0;
     const lifetime=new AbortController();
     const live=()=>root.isConnected&&!lifetime.signal.aborted;
     active={root,dispose(){controller?.abort();lifetime.abort();clearTimeout(expiry);clearTimeout(handshake);}};
@@ -51,7 +63,8 @@
       get('drafts').innerHTML=field('Campaign draft','<select data-pp="draft"'+(!catalog||incoming?.appearance?' disabled':'')+'>'+option('','Select a draft',selected)+
         (incoming?.draft?option('editor',(incoming.name||'Campaign')+' · Editor snapshot',selected):'')+
         (catalog?.drafts||[]).map(d=>option(d.id,d.name,selected)).join('')+'</select>')+
-        (incoming?.appearance?'<small>Brand identity · Editor snapshot</small>':'');
+        (incoming?.appearance?'<small>Brand identity · Editor snapshot</small>':
+          draft?'<small>'+h(draft.snapshot?'Current editor snapshot':('Saved '+new Date(catalog?.drafts.find(d=>d.id===draft.id)?.updated_at||Date.now()).toLocaleString()))+'</small>':'');
       tags();
     }
     function tags(){
@@ -68,7 +81,7 @@
       if(state.adding){
         const groups=new Map();
         for(const f of available){
-          const category=f.category||Object.keys(sectionKeys).find(k=>sectionKeys[k].includes(f.key))||'Product Preferences';
+          const category=f.category||Object.keys(sectionKeys).find(k=>sectionKeys[k].includes(f.key))||'Other';
           if(!groups.has(category))groups.set(category,[]);
           groups.get(category).push(option(f.key,f.label));
         }
@@ -83,6 +96,52 @@
         button('With draft','with-draft',(draftAllowed?'':'disabled ')+'aria-pressed="'+(state.mode==='draft')+'"');
     }
     const key=r=>r.campaignId+'/'+(r.groupId||'');
+    function draftGuide(){
+      const record=state.draft?.snapshot||state.catalog?.drafts.find(d=>d.id===state.draft?.id);
+      if(!record||state.mode!=='draft')return '';
+      const groups=record.audienceGroups||record.groups||[], starts=new Date(record.startsAt);
+      let html='<details data-pp-guide><summary>Try this draft’s audience</summary>';
+      if(Number.isFinite(starts.getTime()))html+='<p>Starts '+h(starts.toLocaleString())+'</p>'+button('Use start time','start-time');
+      for(const [index,g] of groups.entries())html+='<div class="pp-guide-row">'+button('Use example for '+g.name,'example','data-group="'+index+'"')+'</div>';
+      return html+'<div data-pp-example></div></details>';
+    }
+    function draftRecord(){return state.draft?.snapshot||state.catalog?.drafts.find(d=>d.id===state.draft?.id);}
+    function groupExample(g) {
+      const catalog=state.catalog;
+      if(!catalog)return {issue:'Profile options are still loading.'};
+      const label=key=>catalog.filters.find(f=>f.key===key)?.label||key;
+      const explain=rules=>rules.map(c=>c.map(r=>label(r.filter)+' '+r.operator+' '+r.values.join(', ')).join(' AND ')).join(' OR ');
+      if(g.type!=='custom'||g.exclusions?.length)return {issue:'Set the profile manually. Exclusions: '+explain(g.exclusions||[])};
+      const box=g.cardScope==='batches'?catalog.batches.find(b=>g.batchIds.includes(b.id)):catalog.batches.find(b=>b.id===state.box);
+      if(g.cardScope==='batches'&&!box)return {issue:'This Audience needs an available Batch.'};
+      for(const clause of g.filters?.length?g.filters:[[]]){
+        const facts={};let ok=true;
+        for(const r of clause){
+          const f=catalog.filters.find(f=>f.key===r.filter);
+          if(!f||!['all','any','is','contains'].includes(r.operator)){ok=false;break;}
+          const chosen=r.operator==='all'?r.values:r.values.slice(0,1);
+          const values=[...new Set([...(facts[r.filter]||[]),...chosen])];
+          if(!chosen.length||(!f.multiple&&values.length!==1)||values.some(v=>!f.options.some(o=>o.value===v))){ok=false;break;}
+          facts[r.filter]=values;
+        }
+        if(ok)return {box:box?.id||'',facts,description:'Batch · '+(box?.label||'Unspecified')+'; '+
+          (Object.entries(facts).map(([k,v])=>label(k)+' · '+v.map(value=>catalog.filters.find(f=>f.key===k)?.options.find(o=>o.value===value)?.label||value).join(', ')).join('; ')||'All tags unknown')+'. Other tags will be cleared.'};
+      }
+      return {issue:'Set the profile manually: '+explain(g.filters||[])};
+    }
+    function matchBasis(row){
+      const record=row.draft?draftRecord():null;
+      const groups=row.draft?(record?.groups||record?.audienceGroups):state.catalog?.publishedGroups[row.campaignId];
+      const group=groups?.find(g=>g.id===row.groupId);
+      if(!group)return '';
+      const catalog=state.catalog;
+      const rules=clauses=>clauses.map(c=>c.map(r=>{
+        const f=catalog?.filters.find(f=>f.key===r.filter);
+        return (f?.label||r.filter)+' '+r.operator+' '+r.values.map(v=>f?.options.find(o=>o.value===v)?.label||v).join(', ');
+      }).join(' AND ')).join(' OR ');
+      return [group.cardScope==='batches'?'Batch · '+(catalog?.batches.find(b=>b.id===state.box)?.label||'unspecified'):'All channel cards',
+        group.filters?.length?rules(group.filters):'',group.exclusions?.length?'Excludes · '+rules(group.exclusions):''].filter(Boolean).join(' · ');
+    }
     function delivery(view) {
       const rows=view?.placements||[],sections=[];
       if(state.mode==='draft'&&state.scene.draftIssue)sections.push('<p role="alert">'+h(state.scene.draftIssue)+'</p>');
@@ -100,10 +159,10 @@
         sections.push('<h3>Banner order</h3>');
         const visible=rows.filter(r=>r.position&&r.position<=5);
         if(!visible.length)sections.push('<p>'+h(view.home.banners.length?'Showing channel defaults.':'No campaign or default Banner for this profile.')+'</p>');
-        for(const r of visible)sections.push('<button type="button" class="pp-placement" data-pp="position" data-index="'+(r.position-1)+'"><b>'+r.position+'</b><span><strong>'+h(r.campaign)+'</strong><small>'+h(r.audience||'Campaign audience')+' · Priority '+h(r.priority)+'</small></span></button>');
+        for(const r of visible)sections.push('<button type="button" class="pp-placement" data-pp="position" data-index="'+(r.position-1)+'"><b>'+r.position+'</b><span><strong>'+h(r.campaign)+'</strong><small>'+h(r.audience||'Campaign audience')+' · Priority '+h(r.priority)+'</small><small>'+h(matchBasis(r))+'</small></span></button>');
         for(const [label,items] of [['Beyond the first five',rows.filter(r=>r.position>5)],['Not shown',rows.filter(r=>r.reason)]])if(items.length)sections.push('<details><summary>'+label+' ('+items.length+')</summary>'+items.map(r=>'<p><strong>'+h(r.campaign)+'</strong><br>'+h([r.audience,r.reason||'Position '+r.position].filter(Boolean).join(' · '))+'</p>').join('')+'</details>');
       }
-      get('delivery').innerHTML=sections.join('')+'<small class="muted">Guest cardholder · No personal coupons</small>';
+      get('delivery').innerHTML=sections.join('')+draftGuide()+'<p class="muted">'+h(new Date(state.scene.at).toLocaleString())+'</p><small class="muted">Guest cardholder · No personal coupons</small>';
     }
     function paint(){
       if(!live()||!state.scene)return;
@@ -111,9 +170,9 @@
       modes();delivery(view);
       if(!view){showCover(state.scene.draftIssue||'Draft unavailable.');return;}
       if(!state.ready)return;
-      currentSession=state.scene.session+'/'+state.mode+'/'+state.index;
+      currentSession=state.scene.session+'/'+state.mode+'/'+(++displayRevision);
       frame.contentWindow.postMessage({type:'hommio-for-you-show',session:currentSession,expiresAt:state.scene.expiresAt,
-        home:view.home,index:state.index,appearance:draft?state.appearance:undefined},origin);
+        home:view.home,index:state.index,appearance:draft&&state.appearance?{name:state.appearance.name,primaryColor:state.appearance.primaryColor,secondaryColor:state.appearance.secondaryColor}:undefined},origin);
     }
     async function refresh(){
       const serial=++state.serial;
@@ -127,24 +186,28 @@
         const result=simple?await read(api+'?view=published&channel='+channel,null,controller.signal):
           await read(api,{channel,box:state.box||null,facts:state.facts,at:state.at?new Date(state.at).toISOString():null,draft:state.draft},controller.signal);
         if(serial!==state.serial||!live())return;
-        state.scene=result;paint();
+        state.scene=result;paint();if(!state.ready||result.draftIssue)options();
         expiry=setTimeout(()=>{if(live()){state.scene=null;currentSession=null;get('delivery').textContent='';showCover('Preview expired.',true);}},Math.max(0,result.expiresAt-Date.now()));
-      }catch(e){if(serial===state.serial&&live())showCover(e.message,true);}
+      }catch(e){if(serial===state.serial&&live()){showCover(e.message,true);options();}}
     }
     async function options(){
+      if(catalogPending||state.catalog||!live())return;
+      catalogPending=true;
       try{state.catalog=await read(api+'/options?channel='+channel,null,lifetime.signal);
-        if(live()){get('options-error').textContent='';catalogControls();}}
+        if(live()){get('options-error').textContent='';catalogControls();if(state.scene)delivery(state.mode==='draft'&&state.draft?state.scene.projected:state.scene.published);}}
       catch(e){if(live())get('options-error').innerHTML=h(e.message)+' '+button('Retry options','options');}
+      finally{catalogPending=false;}
     }
     window.addEventListener('message',e=>{
       if(!live()||e.source!==frame.contentWindow||e.origin!==origin)return;
       if(e.data?.type==='hommio-for-you-ready'){state.ready=true;clearTimeout(handshake);paint();}
-      if(e.data?.type==='hommio-for-you-painted'&&currentSession&&e.data.session===currentSession){cover.hidden=true;root.dataset.readyChannel=channel;}
+      if(e.data?.type==='hommio-for-you-painted'&&currentSession&&e.data.session===currentSession){cover.hidden=true;root.dataset.readyChannel=channel;options();}
     },{signal:lifetime.signal});
-    function loadFrame(){
+    function loadFrame(alreadyLoading=false){
       if(!origin)return;
       state.ready=false;
-      frame.src=origin+'/for-you-preview.html';
+      if(alreadyLoading)frame.contentWindow.postMessage({type:'hommio-for-you-hello'},origin);
+      else frame.src=origin+'/for-you-preview.html';
       clearTimeout(handshake);
       handshake=setTimeout(()=>{if(live()&&!state.ready)showCover('The consumer application could not connect.',true);},10000);
     }
@@ -153,7 +216,7 @@
       if(action==='channel'){H.switchChannel(input.value);return;}
       if(action==='add-key'){if(input.value)state.tags.push(input.value);state.adding=false;tags();return;}
       if(action==='box')state.box=input.value;
-      else if(action==='draft'){state.draft=input.value==='editor'?incoming.draft:input.value?{id:input.value}:null;state.mode=state.draft?'draft':'published';}
+      else if(action==='draft'){state.draft=input.value==='editor'?incoming.draft:input.value?{id:input.value}:null;state.mode=state.draft?'draft':'published';catalogControls();}
       else if(action==='at')state.at=input.value;
       else if(fact){
         const values=input.type==='checkbox'?[...root.querySelectorAll('input[data-fact]:checked')].filter(i=>i.dataset.fact===fact).map(i=>i.value):[input.value].filter(Boolean);
@@ -169,10 +232,26 @@
         case 'options':options();return;
         case 'retry':if(!state.ready)loadFrame();refresh();return;
         case 'published':case 'with-draft':state.mode=el.dataset.pp==='published'?'published':'draft';state.index=0;paint();return;
+        case 'start-time':{
+          const t=new Date(draftRecord()?.startsAt);
+          if(!Number.isFinite(t.getTime()))return;
+          // The input displays local time. Round up so fractional start times are inside the schedule.
+          t.setTime(Math.ceil(t.getTime()/60000)*60000);
+          state.at=new Date(t.getTime()-t.getTimezoneOffset()*60000).toISOString().slice(0,16);
+          root.querySelector('[data-pp="at"]').value=state.at;refresh();return;
+        }
+        case 'example':{
+          const record=draftRecord(),group=(record?.audienceGroups||record?.groups||[])[Number(el.dataset.group)];
+          if(!group)return;
+          example=groupExample(group);get('example').innerHTML='<p>'+h(example.issue||example.description)+'</p>'+(example.issue?'':button('Apply example profile','apply-example'));return;
+        }
+        case 'apply-example':
+          if(!example||example.issue)return;
+          state.box=example.box;state.facts=example.facts;state.tags=Object.keys(example.facts);example=null;catalogControls();refresh();return;
         case 'position':state.index=Number(el.dataset.index);paint();return;
       }
     });
-    catalogControls();loadFrame();refresh();options();
+    catalogControls();loadFrame(Boolean(preloaded));refresh();
   }
   H.afterRender(()=>{const root=document.querySelector('[data-preview-root]');if(active?.root===root)return;active?.dispose();active=null;if(root)mount(root);});
 })();

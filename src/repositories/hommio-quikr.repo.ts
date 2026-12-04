@@ -7,6 +7,7 @@ export interface QuikrLinkRow {
   purpose: string;
   title: string;
   url: string;
+  keywords?: string[];
 }
 
 export interface StoredProductRow {
@@ -40,7 +41,7 @@ export async function listStoredProducts(customerId: number): Promise<StoredProd
 export async function listQuikrLinks(customerId: number, channel?: Channel): Promise<(QuikrLinkRow & { id: string })[]> {
   const supabase = getSupabase();
   const query = supabase.from("hommio_quikr_link")
-    .select("id, channel, purpose, title, url").eq("customer_id", customerId)
+    .select("*").eq("customer_id", customerId)
     .is("shortcut", null).order("title").order("id");
   const { data, error } = await (channel ? query.eq("channel", channel) : query);
   if (error) throw new Error(error.message);
@@ -52,6 +53,7 @@ export async function listQuikrLinks(customerId: number, channel?: Channel): Pro
       purpose: String(row.purpose),
       title: String(row.title),
       url: String(row.url),
+      keywords: Array.isArray(row.keywords) ? row.keywords : [],
     }];
   });
 }
@@ -72,19 +74,22 @@ export async function saveCustomQuikrLink(
   customerId: number, id: string, link: QuikrLinkRow, create: boolean,
 ): Promise<void> {
   const table = getSupabase().from("hommio_quikr_link");
-  const fields = { purpose: link.purpose, title: link.title, url: link.url };
+  const fields = { purpose: link.purpose, title: link.title, url: link.url,
+    ...(link.keywords !== undefined && { keywords: link.keywords }) };
   if (create) {
     const { error } = await table.insert({ id, customer_id: customerId, channel: link.channel, ...fields });
     if (!error) return;
     if (error.code !== "23505") throw error;
   }
   const query = create
-    ? table.select("id").match(fields)
+    ? table.select("*").match({ purpose: link.purpose, title: link.title, url: link.url })
     : table.update(fields).select("id");
   const { data, error } = await query.eq("id", id).eq("customer_id", customerId)
     .eq("channel", link.channel).is("shortcut", null).maybeSingle();
   if (error) throw error;
-  if (!data) throw new Error("This link is unavailable in the current channel.");
+  if (!data || (create && "keywords" in data && JSON.stringify(data.keywords) !== JSON.stringify(link.keywords ?? []))) {
+    throw new Error("This link is unavailable in the current channel.");
+  }
 }
 
 export interface StoredCampaignRow {

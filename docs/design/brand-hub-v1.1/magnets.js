@@ -8,6 +8,7 @@
   let audienceSampleReady = false;
   let fulfillmentReady = !liveFulfillment;
   let fulfillmentError = '';
+  let fulfillmentPending = false;
   const batchesPath = '/brand/magnets/batches';
   const batchDetailPath = id=>batchesPath+'/'+encodeURIComponent(id);
   const batchConfigurationPath = id=>batchDetailPath(id)+'?tab=Experience&edit=1';
@@ -165,22 +166,27 @@
     : '<p>Loading order and batch records…</p>')+'</div>';
   H.action('mx-retry-fulfillment',()=>{fulfillmentError='';H.render();});
   H.afterRender(()=>{
-    const status=document.getElementById('mx-fulfillment-status');
-    if(!status||fulfillmentError)return;
-    const query='?channel='+encodeURIComponent(H.channel());
-    const read=async url=>{
-      const response=await fetch(url+query,{credentials:'same-origin',cache:'no-store'});
+    if(!document.getElementById('mx-fulfillment-status')||fulfillmentError||fulfillmentPending)return;
+    const channel=H.channel();
+    const read=async endpoint=>{
+      const url=endpoint+'?channel='+encodeURIComponent(channel);
+      const response=(await window.takeInitialBrandRead?.(url)) ||
+        await fetch(url,{credentials:'same-origin',cache:'no-store'});
       const result=await response.json();
       if(!response.ok)throw new Error(response.status===401?'Sign in to view order and batch records.':result.error||'Could not load these records.');
       return result;
     };
+    const isCurrent=()=>H.channel()===channel && document.getElementById('mx-fulfillment-status');
+    fulfillmentPending=true;
     Promise.all([read('/api/admin/orders'),read('/api/admin/batches')]).then(([orders,batches])=>{
-      if(!status.isConnected)return;
+      fulfillmentPending=false;
+      if(!isCurrent())return;
       loadFulfillment(orders,batches);
       fulfillmentReady=true;
       H.render();
     }).catch(error=>{
-      if(!status.isConnected)return;
+      fulfillmentPending=false;
+      if(!isCurrent())return;
       fulfillmentError=error.message;
       H.render();
     });

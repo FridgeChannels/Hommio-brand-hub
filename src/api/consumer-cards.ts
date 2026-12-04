@@ -157,12 +157,14 @@ export async function handleConsumerCards(
     }
     if (voiceRequest) { await serveQuikrVoice(req, res, card.customer_id, sn); return true; }
     if (action === "home") {
-      const [model, resolveOutbound] = await Promise.all([memberHome(req,card), cardOutbound(card)]);
+      const [model, presentation] = await Promise.all([memberHome(req,card),
+        getSupabase().rpc("hommio_for_you_presentation",{p_customer:card.customer_id,p_channel:card.channel})]);
+      if(presentation.error)throw presentation.error;
       if (!model) {
         errorJson(res, 404, "This card has not been registered.");
         return true;
       }
-      json(res, 200, {sn,outboundPolicy:1,...forYouData(model,resolveOutbound)});
+      json(res, 200, {sn,outboundPolicy:1,...forYouData(model,presentation.data ?? {})});
       return true;
     }
     if (action === "community") {

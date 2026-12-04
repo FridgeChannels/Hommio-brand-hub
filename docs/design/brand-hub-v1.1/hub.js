@@ -513,6 +513,7 @@
   function go(path, allowedToLeave=false){
     if(typeof path!=='string'||!path.startsWith('/brand/'))return;
     if(!allowedToLeave&&navigationGuard?.(()=>go(path,true)))return;
+    if(document.body.hasAttribute('data-preview-document')&&path.split('?')[0]!=='/brand/settings/preview'){location.assign(href(path));return;}
     const previous=ctx.path;
     const fromMobileMenu=document.body.classList.contains('nav-open');
     close();
@@ -602,5 +603,5 @@
       }
     });
   }
-  document.addEventListener('DOMContentLoaded',render,{once:true});
+  if(!document.body.hasAttribute('data-preview-document'))document.addEventListener('DOMContentLoaded',render,{once:true});
 })();

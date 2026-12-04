@@ -17,6 +17,26 @@
     tracking: ['track order','where is my order'],
     support: ['refund','return','arrived damaged'],
   };
+  const subscriptionTemplates = {
+    cancel: ['Cancel a subscription','Open the subscription portal to check cancellation options.',
+      ['cancel subscription','cancel recurring delivery','stop my subscription','unsubscribe from subscription']],
+    pause: ['Pause a subscription','Open the subscription portal to check available pause options.',
+      ['pause subscription','put my subscription on hold']],
+    skip: ['Skip the next delivery','Open the subscription portal to skip an eligible upcoming delivery.',
+      ['skip next delivery','skip my next subscription order','skip a shipment']],
+    reschedule: ['Reschedule the next delivery','Open the subscription portal to change an eligible upcoming delivery date.',
+      ['reschedule next delivery','change my delivery date','move my next shipment']],
+    frequency: ['Change subscription frequency','Open the subscription portal to check available delivery intervals.',
+      ['change subscription frequency','change how often I get my subscription','change delivery frequency']],
+    swap: ['Swap a subscription product','Open the subscription portal to see the products available to swap.',
+      ['swap subscription product','switch my subscription product','change the product in my subscription']],
+    address: ['Update subscription shipping address','Open the subscription portal to update the shipping address for future deliveries.',
+      ['change subscription shipping address','update my subscription address']],
+    payment: ['Update subscription payment method','Open the subscription portal to update payment details securely.',
+      ['update subscription payment method','change my subscription card']],
+    reactivate: ['Reactivate a subscription','Open the subscription portal to check reactivation options.',
+      ['reactivate subscription','restart my subscription','resume my subscription']],
+  };
   const sampleSites = {
     'fieldwork.example': {subscription:'https://fieldwork.example/account',tracking:'https://fieldwork.example/pages/order-tracking'},
     'moshlife.com': {subscription:'https://moshlife.com/account',tracking:'https://moshlife.com/pages/order-tracking'},
@@ -163,9 +183,10 @@
   }
 
   function summary(item) {
-    const keywords=item.kind==='custom' ? h(item.description) : item.keywords.length ? '<div class="qk-chips">'+item.keywords.map(word=>chip(word)).join('')+'</div>' :
-      '<span class="muted">No keywords configured</span>';
-    return '<td>'+keywords+'</td><td>'+destinationSummary(item)+'</td><td class="qk-edit">'+
+    const description=item.kind==='custom' ? '<p>'+h(item.description)+'</p>' : '';
+    const keywords=item.keywords.length ? '<div class="qk-chips">'+item.keywords.map(word=>chip(word)).join('')+'</div>' :
+      description ? '' : '<span class="muted">No keywords configured</span>';
+    return '<td>'+description+keywords+'</td><td>'+destinationSummary(item)+'</td><td class="qk-edit">'+
       (item.canEdit ? button('Edit','qk-edit',{attrs:{'data-id':item.id}}) : '<span class="muted">—</span>')+'</td>';
   }
 
@@ -209,7 +230,7 @@
     }).join('');
     if(live) {
       const links=(liveState.shortcuts.value?.links ?? []).map(link=>({
-        ...link, id:'link:'+link.id, linkId:link.id, name:link.title, kind:'custom', keywords:[], canEdit,
+        ...link, id:'link:'+link.id, linkId:link.id, name:link.title, kind:'custom', keywords:uniqueKeywords(link.keywords), canEdit,
       }));
       visibleRoutes.push(...links);
       const linkRows=links.map((item,index)=>'<tr>'+
@@ -229,7 +250,7 @@
       (term ? '<p class="qk-query">Search term from analytics <strong>'+h(term)+'</strong></p>' : '')+feedback+
       '<p class="muted small qk-note">'+note+'</p><div class="panel"><div class="table-scroll" role="region" aria-label="Quikr request routing" tabindex="0">'+
       '<table class="data-table qk-list" aria-label="Request configurations"><colgroup><col><col><col><col></colgroup>'+
-      '<thead><tr><th scope="col">Capability</th><th scope="col">'+(live ? 'Keywords or description' : 'Keywords')+'</th><th scope="col">Destination Link</th><th scope="col">Action</th></tr></thead>'+
+      '<thead><tr><th scope="col">Capability</th><th scope="col">'+(live ? 'Keywords and description' : 'Keywords')+'</th><th scope="col">Destination Link</th><th scope="col">Action</th></tr></thead>'+
       rows+'</table></div></div>';
   }
   H.page(route,page);
@@ -298,6 +319,11 @@
   function openEditor(item) {
     const custom=item.kind==='custom';
     draft={item,words:[...item.keywords],mode:custom || item.override ? 'override' : item.url ? 'default' : 'missing',context:context()};
+    const templates=custom && item.create && draft.context.channel==='dtc'
+      ? '<label class="field"><span>Subscription template</span><select name="template" aria-describedby="qk-template-help">'+
+        '<option value="">Custom link</option>'+Object.entries(subscriptionTemplates).map(([key,[label]])=>
+          '<option value="'+key+'">'+h(label)+'</option>').join('')+'</select></label>'+
+        '<p class="muted small" id="qk-template-help">Prefills the name, description and keywords. Enter your store’s public subscription portal URL.</p>' : '';
     editor=dialogNode('qk-editor-title');
     const title=custom ? (item.create ? 'Add link' : 'Edit link') : 'Edit request configuration';
     editor.innerHTML='<div class="overlay-head"><h2 id="qk-editor-title">'+title+'</h2>'+
@@ -305,9 +331,9 @@
       '<form class="qk-editor" novalidate><div class="overlay-body">'+
       '<dl class="qk-capability"><dt>Capability</dt><dd>'+h(capabilities[item.kind])+'</dd></dl>'+
       '<fieldset class="qk-editor-fields">'+
-      (custom ? '' : '<div class="qk-keyword-field"><div class="qk-chips" data-qk-chips></div>'+
-      formField('keywords','Keywords','','qk-keyword-error','autocomplete="off" placeholder="Type a keyword and press Enter" autofocus')+
-      (H.ctx.query.get('term') ? button('Add “'+H.ctx.query.get('term')+'”','qk-add-term',{variant:'ghost'}) : '')+'</div>')+
+      templates+'<div class="qk-keyword-field"><div class="qk-chips" data-qk-chips></div>'+
+      formField('keywords','Keywords','','qk-keyword-error','autocomplete="off" placeholder="Type a keyword and press Enter" '+(custom ? '' : 'autofocus'))+
+      (H.ctx.query.get('term') ? button('Add “'+H.ctx.query.get('term')+'”','qk-add-term',{variant:'ghost'}) : '')+'</div>'+
       '<div class="qk-destination-fields">'+formField('name','Destination name',item.name,'',custom ? 'maxlength="100" required autofocus' : 'maxlength="60" required')+
       (custom ? '<label class="field"><span>Description</span><textarea name="description" rows="3" maxlength="500" required>'+h(item.description)+'</textarea></label>' : '')+
       formField('url','Destination URL',item.url,'qk-url-error','inputmode="url" spellcheck="false" maxlength="2048"')+
@@ -319,6 +345,18 @@
     draft.form=editor.querySelector('form');
     editor.addEventListener('cancel',event=>{event.preventDefault(); requestClose();});
     editor.addEventListener('click',event=>{if(outside(event)) requestClose();});
+    field('template')?.addEventListener('change',event=>{
+      const preset=subscriptionTemplates[event.target.value];
+      if(!preset) return;
+      const [name,description,keywords]=preset;
+      field('name').value=name;
+      field('description').value=description;
+      field('keywords').value='';
+      draft.words=[...keywords];
+      fieldError('keywords','');
+      updateChips();
+      updateSave();
+    });
     draft.form.addEventListener('input',event=>{
       if(event.target.name==='keywords' || event.target.name==='url') fieldError(event.target.name,'');
       draft.form.querySelector('[data-qk-error]').hidden=true;
@@ -537,7 +575,8 @@
         const scope=liveState;
         const setup=H.setup?.capture('subscription');
         const payload=custom
-          ? {action:'save-link',channel:ctx.channel,id:item.linkId,create:item.create===true,title:change.name,description:change.description,url}
+          ? {action:'save-link',channel:ctx.channel,id:item.linkId,create:item.create===true,title:change.name,description:change.description,url,
+            ...(change.keywords&&{keywords:active.words})}
           : {action:'save-shortcut',channel:ctx.channel,id:item.id,label:change.name,url,...(change.keywords&&{keywords:active.words})};
         const config=await configurationRequest(ctx.channel,payload);
         if(liveState===scope) scope.shortcuts.value=config;

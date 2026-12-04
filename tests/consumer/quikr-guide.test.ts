@@ -74,3 +74,22 @@ it("keeps identifying search text out of the interpreter and analytics", async (
   expect(result.explanation).toContain("verify");
   expect(result.found).toBe(false);
 });
+
+it("prefers a published brand action for its phrases, while keeping other questions scoped", () => {
+  const action: GuideEntry = {
+    id:"link:cancel",title:"Manage your plan",source:"link",url:"https://shop.example/subscriptions/manage?utm_source=qa",
+    details:["Sign in to view the subscription."],keywords:["cancel subscription","取消自动续购"],
+  };
+  const entries=[...rows,action];
+  const guide=renderGuide("dtc",entries);
+  const find=(q: string, available=entries)=>searchGuide(guide,available,q);
+  expect(find("Please cancel my subscription")).toMatchObject({
+    result:{id:action.id,url:action.url},autoNavigate:false,cancelApiCalled:false,
+  });
+  expect(find("请帮我取消自动续购").result?.id).toBe(action.id);
+  expect(find("Manage my subscription").result?.id).toBe("shortcut:subscription");
+  expect(find("Don't cancel my subscription").found).toBe(false);
+  expect(find("Please cancel my subscription",rows).result?.id).toBe("shortcut:subscription");
+  expect(find("cancel the order").found).toBe(false);
+  expect(guide).toContain("Match phrase: cancel subscription");
+});

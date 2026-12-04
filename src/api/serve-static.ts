@@ -1,3 +1,4 @@
+import { profileInput, readProfileScene } from "./profile-preview.js";
 import { consumerOrigin } from "./registered-card.js";
 import { brandWorkspaceDestination } from "./brand-workspace-routes.js";
 import { createReadStream } from "node:fs";
@@ -68,9 +69,13 @@ export async function serveStatic(
       return true;
     }
     const route = pathname.replace(/\/$/, "");
-    const prefetch = (["/brand/settings/preview", "/brand/magnets/context-preview", "/brand/resources/products", "/brand/resources/quikr", "/brand/resources/community", "/brand/resources/surveys", "/brand/resources/points", "/brand/resources/segments", "/brand/resources/membership", "/brand/analytics"].includes(route)
+    const previewChannel = /(?:^|;\s*)hommio_channel=amazon(?:;|$)/.test(req?.headers.cookie || "") ? "amazon" : "dtc";
+    const initialPreview = route === "/brand/settings/preview"
+      ? readProfileScene(Number(current.customer.id), profileInput({channel:previewChannel})).catch(() => null) : null;
+    const prefetch = (["/brand/magnets/context-preview", "/brand/resources/products", "/brand/resources/quikr", "/brand/resources/community", "/brand/resources/surveys", "/brand/resources/points", "/brand/resources/segments", "/brand/resources/membership", "/brand/analytics"].includes(route)
       || route === "/brand/magnets/publications" || route === "/brand/resources/recipes" || /^\/brand\/resources\/recipes\/[^/]+\/edit$/.test(route) || route === "/brand/resources/rewards"
       || /^\/brand\/magnets\/campaigns(?:\/|$)/.test(route)
+      || /^\/brand\/(?:orders|magnets\/batches)(?:\/|$)/.test(route)
       || /^\/brand\/settings\/(?:integrations(?:\/(?:shopify|klaviyo|toki|amazon))?|tracking)$/.test(route)
       || route.startsWith("/brand/analytics/") || route.startsWith("/brand/resources/surveys/")
       || /^\/brand\/resources\/community\/(?:discovery|library|preview)$/.test(route));
@@ -83,11 +88,28 @@ export async function serveStatic(
     res.writeHead(200, { "Content-Type": MIME_TYPES[".html"] });
     let previewOrigin = "";
     try { previewOrigin = consumerOrigin(); } catch { /* Preview reports missing deployment configuration. */ }
-    res.end(html.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}"><meta name="hommio-consumer-origin" content="${previewOrigin}">`)
+    // Direct Preview needs only the common shell and its own controls. Other routes
+    // load their complete workspace document via ordinary same-origin navigation.
+    const pageHtml = route === "/brand/settings/preview" ? html
+      .replace(/<script (?:defer|type="module") src="\.\/(?!hub\.js"|profile-preview\.js")[^"]+"><\/script>/g, "")
+      .replace(/<link rel="stylesheet" href="\.\/(?!tokens\.css"|hub\.css"|profile-preview\.css")[^"]+">/g, "")
+      .replace(/<script defer src="\.\/(?:hub|profile-preview)\.js"><\/script>/g,"")
+      .replace("<body>", () => '<body data-preview-document>' + (previewOrigin ?
+        `<iframe id="preloaded-for-you" hidden title="Consumer For You" sandbox="allow-scripts allow-same-origin" referrerpolicy="origin" src="${previewOrigin}/for-you-preview.html"></iframe>` : "")) : html;
+    const shell = pageHtml.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}"><meta name="hommio-consumer-origin" content="${previewOrigin}">`)
       .replace('<script src="./workspace-context.js"></script>', () =>
         `<script id="brand-account" type="application/json">${account}</script><script>${context}</script>`)
       .replace("<!-- first business read -->", () => firstRead && `<script>${firstRead}</script>`)
-      .replace('href="#content"', `href="${pathname}#content"`));
+      .replace('href="#content"', `href="${pathname}#content"`);
+    if(initialPreview){
+      // Warm the real consumer frame and static shell while the one authenticated read is in flight.
+      res.write(shell.slice(0,shell.lastIndexOf("</body>")) +
+        `<script>window.initialProfileChannel="${previewChannel}";window.initialProfileScene=new Promise(resolve=>window.resolveInitialProfile=resolve)</script>` +
+        '<script src="./hub.js"></script><script src="./profile-preview.js"></script><script>window.Hub.render()</script>');
+      const scene=await initialPreview;
+      const data=scene ? JSON.stringify(scene).replace(/</g,"\\u003c") : "";
+      res.end(`<script>window.resolveInitialProfile(${data||"null"});delete window.resolveInitialProfile</script></body></html>`);
+    } else res.end(shell);
     return true;
   }
   const brandAsset = pathname.startsWith(BRAND_UI_ASSETS)
