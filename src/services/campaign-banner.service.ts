@@ -1,4 +1,4 @@
-import sharp, { type OverlayOptions } from "sharp";
+import sharp from "sharp";
 import { getCurrentBrandConfig } from "../brand-collect/lib/magnetBrandParam.js";
 import { uploadImage } from "../brand-collect/lib/storage.js";
 import { getSupabase } from "../clients/supabase.client.js";
@@ -56,7 +56,7 @@ export async function normalizeCreativeUpload(image: Buffer) {
 
 export async function composeBannerCreative(background: Buffer, product: Buffer, logo?: Buffer | null) {
   const photo = await sharp(product).resize(680, 545, { fit: "inside", withoutEnlargement: true }).png().toBuffer();
-  const overlays: OverlayOptions[] = [{ input: photo, gravity: "centre" }];
+  const overlays: Parameters<ReturnType<typeof sharp>["composite"]>[0] = [{ input: photo, gravity: "centre" }];
   if (logo) overlays.push({ input: logo, top: 30, left: 36 });
   return sharp(background, { limitInputPixels: 24_000_000 })
     .resize(creativeSize.width, creativeSize.height, { fit: "cover" }).composite(overlays).png().toBuffer();

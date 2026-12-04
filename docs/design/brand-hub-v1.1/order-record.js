@@ -207,6 +207,6 @@
   H.orderTrackingUrl = trackingUrl;
   H.orderRecord = (order, record = H.orderSnapshot(order.id), currentStage = '', stageLabels = []) =>
     '<div class="order-records">' +
-      disclosure('Charges and payment', finance(record)) +
+      disclosure('Charges and payment', finance(record, order.id)) +
       disclosure('Order timeline', timeline(order, record, currentStage, stageLabels)) + '</div>';
 })();

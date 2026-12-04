@@ -903,6 +903,8 @@ hommio_product.quikr_details 为商品公开详情和规格行，quikr_source �
 
 `hommio_community_setting.enabled` 仍由 Hommio 管理书面授权。已有 `sync_enabled`、`mode`、`sources`、`tags` 继续存留，Discovery 的账号和话题独立保存在 `discovery_criteria`，不会把旧商品标签转换为社交条件。任务表保存 `criteria_revision`、`criteria`、`prompt_version`、`status`、`attempts`、`lease_token`、`lease_until`、`created_at`、`finished_at`、`inserted_count`。设置表、帖子表和任务表启用行级安全，应用经同品牌渠道的后端接口读写。只向服务端角色授权任务读写和三个 RPC。帖子来源扩展到 Instagram、TikTok、YouTube、X、Facebook、Reddit，原有商品评价与收藏照常读写。
 
+Start Discovery 只写队列。独立采集自动化经 worker 接口调用 `hommio_claim_community_discovery()` 和 `hommio_finish_community_discovery()`。成功回传写入 `discovery_run_id` 并以 `inserted_count` 记录实际新增量。平台无法完成时只结束任务，不写帖子。该调整无需迁移。
+
 ### F14 · Audience Builder V1（待应用迁移）
 
 `20261203130000_hommio_audience_builder.sql` 定义下列正式配置与快照。品牌通过已登录的 Campaign API 读取可用维度、规则和聚合数量。配置写入使用既有品牌权限，所有新表启用 RLS，仅由服务角色访问。
@@ -997,3 +999,13 @@ Excel 券复用 `fc_coupon_campaign`、`fc_coupon_code` 和 `hommio_coupon`。�
 直接运行 [sn-audience.sql](../tests/hommio/sn-audience.sql) 会在事务内测试登记的 824 QA 卡并回滚，包括家庭人数自报、资格撤回、重复提交和交叉归属。
 
 [20261204064902_hommio_sn_banner_owners.sql](../supabase/migrations/20261204064902_hommio_sn_banner_owners.sql) 在有分组活动的首页结果中为每个 Banner 返回对应活动 ID，保留去重的活动列表。显式用全卡或批次重新发布后清除旧分组，编辑草稿时仍沿用已发布的条件。
+
+### Campaign 的 Audience 卡范围（2026-12-04）
+
+每个命名组的 UUID、名称、标签和 Experience 随草稿写入 `hommio_campaign.draft_payload.audienceGroups`；发布后的定义保存在 `sn_groups`，覆盖快照保存在 `sn_publish_summary`。同一组的 `cardScope=all` 搭配空 `batchIds`，或 `cardScope=batches` 搭配一个或多个当前品牌及渠道的 `hommio_box.id`。空选箱可暂存草稿，预览和发布要求选齐。旧无范围组沿用其标签条件。
+
+`hommio_sn_group_editor` 按登录品牌和当前渠道返回批次编号和 13 项标签。登记视图 `hommio_sn_registered.box_id` 提供每张卡所属箱。组范围先取所选箱的并集，再应用包含和排除条件。受众计数、按 SN 预览和消费者 `hommio_sn_memberships` 使用同一匹配函数，单组无标签时按范围命中。见[批次范围迁移](../supabase/migrations/20261204103352_hommio_audience_batch_scope.sql)。
+
+编辑器直达 Audience 时，`hommio_campaign_v11_rows(p_customer,p_channel,p_id)` 在当前品牌和渠道中按单个活动 ID 读取组名、范围、草稿与已发布字段。Campaign 列表共用此查询，使用空 ID 读取当前渠道。参见[详情读取迁移](../supabase/migrations/20261204104652_hommio_campaign_audience_detail.sql)。
+
+2026-12-04 · Quikr 自动目录和直达链接。正式表格沿用 `hommio_quikr_link`。自定义链接必须有 HTTPS 地址，`shortcut` 为空，`purpose` 保存用途说明。服务行仍按 `customer_id, channel, shortcut` 更新，`purpose` 存该条路由的换行分隔搜索词，旧用途键及空列表继续兼容。DTC 文档从现有 `hommio_coupon` 读取启用、有效并关联正式活动的 Shopify 券名称，登记卡以 `hommio_card_coupon_offers` 现有资格和库存为准。文档重新生成后按品牌及渠道保存至原表，消费者先按当前可见事实过滤。活跃查询后台间隔检查存档，无需任何新表或迁移。

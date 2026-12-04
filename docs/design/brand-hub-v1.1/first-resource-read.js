@@ -1,12 +1,13 @@
 (() => {
   const endpoints = {
+    '/brand/settings/preview': '/api/admin/profile-preview?view=published',
     '/brand/magnets/publications': '/api/admin/campaigns?view=live',
     '/brand/magnets/campaigns': '/api/admin/campaigns?view=live',
     '/brand/resources/recipes': '/api/admin/recipes?view=published&scope=list',
     '/brand/resources/rewards': '/api/admin/coupons?view=live',
     '/brand/resources/segments': '/api/segment-coupon-config?view=live',
     '/brand/resources/products': '/api/admin/products?view=catalog',
-    '/brand/resources/quikr': '/api/admin/quikr?view=shortcuts&delivery=1',
+    '/brand/resources/quikr': '/api/admin/quikr?view=shortcuts&delivery=1&links=1',
     '/brand/resources/community': '/api/admin/community?view=live',
     '/brand/resources/surveys': '/api/admin/surveys?view=live',
     '/brand/resources/points': '/api/admin/points?view=live',
@@ -27,7 +28,7 @@
   if (channel === 'amazon' && ['/brand/resources/membership','/brand/resources/points','/brand/resources/segments'].includes(page)) return;
   if (history.state?.hubChannel && history.state.hubChannel !== channel) return;
   const audienceUrl=page==='/brand/magnets/campaigns' && path!==page && query.get('step')==='audience'
-    ? '/api/admin/campaigns/audience?view=live&channel='+channel+'&source=sn'
+    ? '/api/admin/campaigns/audience?view=live&channel='+channel+'&source=sn&scope=groups'
     : page==='/brand/resources/surveys' && path!==page && !path.endsWith('/results')
       ? '/api/admin/surveys?view=options&channel='+channel : null;
   if(audienceUrl){
@@ -48,9 +49,11 @@
   const dtcIntegrationCards = page === '/brand/settings/integrations' && channel === 'dtc';
   const endpoint = recipeId ? '/api/admin/recipes?view=published&scope=detail&id=' + encodeURIComponent(recipeId) : provider ? '/api/admin/integration-status?provider=' + provider : endpoints[page];
   if (!endpoint) return;
+  const campaignId=page==='/brand/magnets/campaigns'&&query.get('step')==='audience'&&
+    /^\/brand\/magnets\/campaigns\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(path)?.[1];
   const url = needsConfigAccess ? '/api/auth/me?view=account' :
     dtcIntegrationCards ? '/api/admin/setup-status?view=checklist&channel=dtc&scope=preferences' :
-    endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + channel;
+    endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + channel + (campaignId?'&id='+campaignId:'');
   const response = fetch(url, { credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
   window.takeInitialBrandRead = path => {
     if (path !== url) return null;

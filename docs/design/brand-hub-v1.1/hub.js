@@ -43,7 +43,7 @@
     ['Orders','orders',[['Order list','orders']]],
     ['Engagement','magnets',[['Batches','magnets/batches'],[campaignsLabel,'magnets/campaigns']]],
     ['Resources','resources',[['Products','resources/products'],['Quikr','resources/quikr'],['Survey','resources/surveys'],['Community','resources/community'],['Points','resources/points'],['Coupons','resources/rewards'],['Membership','resources/membership'],['Recipes','resources/recipes']]],
-    ['Settings','settings',[['Brand identity','settings/identity'],['Integrations','settings/integrations'],['Account','settings/account']]]
+    ['Settings','settings',[['Brand identity','settings/identity'],['Preview','settings/preview'],['Integrations','settings/integrations'],['Account','settings/account']]]
   ];
   const routes=new Map(), actions=new Map(), hooks=[];
   const memory=new Map();

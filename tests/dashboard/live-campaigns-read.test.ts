@@ -177,3 +177,13 @@ it("does not infer the current customer's membership tier in an SN-only preview"
     audience:[{kind:"dimension",dimensionKey:"membership_tier",value:"VIP"}]});
   expect(preview).toMatchObject({status:200,payload:{personalAudience:true,draftMatches:null}});
 });
+
+it("reads only the opened Campaign when the Audience editor has its ID", async () => {
+  const id = "22345678-1234-4234-8234-123456789000";
+  const rpc = vi.fn().mockResolvedValue({data:[{id}],error:null});
+  mocks.identify.mockResolvedValue(824);
+  mocks.db.mockReturnValue({rpc});
+  await expect(getLiveCampaigns(endpoint,"GET",undefined,"&id="+id)).resolves.toMatchObject({status:200,payload:{campaigns:[{id}],detailId:id}});
+  expect(rpc).toHaveBeenCalledWith("hommio_campaign_v11_rows",{p_customer:824,p_channel:"dtc",p_id:id});
+  await expect(getLiveCampaigns(endpoint,"GET",undefined,"&id=bad")).resolves.toMatchObject({status:400});
+});

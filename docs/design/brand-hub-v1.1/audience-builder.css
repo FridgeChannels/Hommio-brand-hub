@@ -29,6 +29,7 @@
 .ab-card-footer { display:flex; flex-wrap:wrap; align-items:flex-start; gap:8px 12px; padding-top:12px; border-top:1px solid var(--border-subtle); }
 .ab-card-footer .ab-actions { margin-left:auto; justify-content:flex-end; }
 .ab-clause { gap:8px; border:1px solid var(--border-subtle); padding:10px; border-radius:var(--radius-md,8px); }
+.ab-clause > .btn, .ab-filters > .btn { justify-self:start; }
 .ab-or, .ab-and { font-size:var(--text-xs,12px); font-weight:600; color:var(--muted); }
 .ab-or { display:flex; align-items:center; gap:12px; }
 .ab-or::before, .ab-or::after { content:''; flex:1; border-bottom:1px solid var(--border-divider); }

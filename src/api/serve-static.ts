@@ -1,3 +1,4 @@
+import { consumerOrigin } from "./registered-card.js";
 import { brandWorkspaceDestination } from "./brand-workspace-routes.js";
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
@@ -67,7 +68,7 @@ export async function serveStatic(
       return true;
     }
     const route = pathname.replace(/\/$/, "");
-    const prefetch = (["/brand/resources/products", "/brand/resources/quikr", "/brand/resources/community", "/brand/resources/surveys", "/brand/resources/points", "/brand/resources/segments", "/brand/resources/membership", "/brand/analytics"].includes(route)
+    const prefetch = (["/brand/settings/preview", "/brand/resources/products", "/brand/resources/quikr", "/brand/resources/community", "/brand/resources/surveys", "/brand/resources/points", "/brand/resources/segments", "/brand/resources/membership", "/brand/analytics"].includes(route)
       || route === "/brand/magnets/publications" || route === "/brand/resources/recipes" || /^\/brand\/resources\/recipes\/[^/]+\/edit$/.test(route) || route === "/brand/resources/rewards"
       || /^\/brand\/magnets\/campaigns(?:\/|$)/.test(route)
       || /^\/brand\/settings\/(?:integrations(?:\/(?:shopify|klaviyo|toki|amazon))?|tracking)$/.test(route)
@@ -80,7 +81,9 @@ export async function serveStatic(
     ]);
     const account = JSON.stringify(workspaceAccount(current)).replace(/</g, "\\u003c");
     res.writeHead(200, { "Content-Type": MIME_TYPES[".html"] });
-    res.end(html.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}">`)
+    let previewOrigin = "";
+    try { previewOrigin = consumerOrigin(); } catch { /* Preview reports missing deployment configuration. */ }
+    res.end(html.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}"><meta name="hommio-consumer-origin" content="${previewOrigin}">`)
       .replace('<script src="./workspace-context.js"></script>', () =>
         `<script id="brand-account" type="application/json">${account}</script><script>${context}</script>`)
       .replace("<!-- first business read -->", () => firstRead && `<script>${firstRead}</script>`)

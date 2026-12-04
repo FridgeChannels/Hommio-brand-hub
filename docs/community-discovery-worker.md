@@ -4,9 +4,17 @@
 
 运营人员打开 **Resources → Community → Discovery**，选择平台并输入关键词、标签和账号。**Save settings** 保存当前品牌 DTC 的规则，重新打开时从库里回显。**Start Discovery** 保存当前输入并排队。内容入库后，**Content Library** 可以按平台查看、打开详情与原始链接，**Consumer Preview** 和已登记的 DTC 磁贴读取同一批可见帖。平台勾选是品牌允许此次任务搜索的平台范围，平台访问授权由采集方单独核实。Hommio 根据书面授权开启 Community，邮件本身无需上传。
 
-## 指定采集 AI 的任务
+## 独立的采集自动化
 
-把本页交给指定的采集 AI 开发者。它需要实现一个常驻进程，接入已获准的公开内容来源。生产中由该进程保管平台凭证和交接密钥，模型只接收任务规则与允许访问的工具。采集进程可在无任务时每 15 秒重试，有活跃任务时在租期内完成回传。平台未授权、工具不可用或无法完成全任务时报告失败，真实搜完没有合格内容时提交空数组。可先用 QA 品牌完成合同测试再接平台连接。
+**Start Discovery** 只在 `hommio_community_discovery_run` 保存任务和规则快照，然后立即返回。独立程序通过下节的受保护接口领取和回传。Hommio 不启动采集进程。启用、暂停及恢复由运行该程序的外部调度器控制。
+
+- **调度器模式**。每次调用 `npm run discovery:worker -- --once`，最多领取一个任务。队列为空时直接退出，不调用搜索。需要外部定时器或任务调度平台触发。
+- **常驻模式**。在独立进程运行 `npm run discovery:worker -- --watch`，启动时及每轮结束后约 15 秒检查一次。停止进程后完成已领取的任务，不再领新任务。进程意外终止后由现有数据库租约恢复。暂停期间 Start Discovery 可以继续入队。
+- **独立部署**。构建后可把 `dist/workers/community-discovery.js` 和它引用的 `dist/hommio/community-discovery.js` 按相对路径放到独立执行环境，在 Node.js 25 或更高版本运行 `node dist/workers/community-discovery.js --once` 或 `--watch`。程序不需要运行在 Brand Hub 主机。
+
+在自动化执行环境的密钥管理设置 `HOMMIO_COMMUNITY_HUB_URL`（Brand Hub 的 HTTPS 根地址）、`HOMMIO_COMMUNITY_WORKER_TOKEN` 和 `OPENAI_API_KEY`。Brand Hub 仅需配置同一条 worker token 来验证交接请求。自动化无需 Supabase 服务密钥。启动搜索前可选用 `HOMMIO_COMMUNITY_SEARCH_MODEL` 指定支持网页搜索和结构化输出的推理模型，默认 `gpt-5-mini`。
+
+程序依据每条任务的规则快照和领取时提供的提示词，按所选平台搜索，每个平台最多 8 条。只回传搜索工具实际打开且能核验作者、发布时间和内容的规范化原帖 URL。所有选中平台完成后才提交，平台访问受限则报告失败。真实搜索完成、没有合格内容时，提交空数组。需要额外许可的平台可用经授权的独立采集进程走同一接口。上线先核实 QA 品牌一条真实原帖从领取到内容库及登记卡的全程。
 
 ## 服务接口
 

@@ -69,3 +69,10 @@ describe("channel-specific Quikr shortcuts", () => {
       expect(() => parseQuikrShortcut(input)).toThrow();
   });
 });
+
+it("publishes service search terms without storing a browser-only override", () => {
+  expect(parseQuikrShortcut({
+    id:"tracking", label:"Where’s my shipment?", url:"https://brand.example/track",
+    keywords:[" Delivery lookup ", "delivery LOOKUP", "Parcel status"],
+  })).toMatchObject({purpose:"Delivery lookup\nParcel status"});
+});

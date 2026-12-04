@@ -119,7 +119,8 @@ async function handleAudience(req: IncomingMessage, res: ServerResponse, pathnam
   const resource = pathname.slice(audienceEndpoint.length);
   const registered = url.searchParams.get("source") === "sn";
   if (registered && resource === "" && req.method === "GET") {
-    const {data,error} = await db.rpc("hommio_sn_catalog",scope);
+    const rpc = url.searchParams.get("scope") === "groups" ? "hommio_sn_group_editor" : "hommio_sn_catalog";
+    const {data,error} = await db.rpc(rpc,scope);
     if (error) throw error;
     json(res,200,data);
     return;
@@ -160,9 +161,16 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
     if (pathname === audienceEndpoint || pathname.startsWith(audienceEndpoint + "/")) {
       await handleAudience(req, res, pathname, url, customerId, channel);
     } else if (req.method === "GET" && pathname === endpoint) {
-      const {data, error} = await db.rpc("hommio_campaign_v11_list", {p_customer:customerId,p_channel:channel});
+      const id = url.searchParams.get("id");
+      if (id !== null && !isUuid(id)) {
+        errorJson(res, 400, "Choose a valid Campaign.");
+        return;
+      }
+      const scope = {p_customer:customerId,p_channel:channel};
+      const {data,error} = id ? await db.rpc("hommio_campaign_v11_rows",{...scope,p_id:id})
+        : await db.rpc("hommio_campaign_v11_list",scope);
       if (error) throw error;
-      json(res, 200, {channel, campaigns:data ?? []});
+      json(res, 200, {channel, campaigns:data ?? [], ...(id && {detailId:id})});
     } else if (req.method === "GET" && pathname === endpoint+"/banner-page") {
       const productId = url.searchParams.get("productId");
       if (!productId || !isUuid(productId)) {

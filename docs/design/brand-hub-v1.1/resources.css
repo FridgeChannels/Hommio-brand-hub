@@ -144,7 +144,6 @@
 .qk-list .qk-edit {text-align:right}
 .qk-list thead th:last-child {text-align:right}
 .qk-destination {display:grid;justify-items:start;gap:var(--space-1);min-width:0;overflow-wrap:anywhere}
-.qk-list .qk-more td {padding-block:0 var(--space-2)}
 .qk-save-scope {margin:var(--space-4) 0 0}
 .qk-url {color:var(--accent-deep);text-decoration:underline;text-decoration-color:var(--edge);text-underline-offset:3px}
 .qk-url:hover {text-decoration-color:currentColor}

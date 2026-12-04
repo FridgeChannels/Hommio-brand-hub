@@ -969,7 +969,8 @@
     const source=safeLogo(d.logo)||(/^https:\/\//i.test(d.logo||'')?d.logo:'');
     return source?'<img src="'+h(source)+'" alt="'+h(d.name)+' logo">':h(wordmark(d.name));
   }
-  function identityPreview(d) {return H.consumerPreview(d);}
+  function identityPreview(d) {return liveSettings()?'<section class="panel pp-identity"><div class="panel-head"><h2>Consumer preview</h2></div><div class="panel-body"><p>View this appearance on For You with a simulated card.</p>'+H.button('Open preview','in-profile-preview')+'</div></section>':H.consumerPreview(d);}
+  H.action('in-profile-preview',()=>H.openProfilePreview({appearance:{...identityDraft}}));
   function field(label,html,hint='') {return '<label class="field in-field"><span>'+label+'</span>'+html+(hint?'<small class="muted">'+h(hint)+'</small>':'')+'</label>';}
   let identityDraft;
   let canSaveLiveIdentity=false;
