@@ -104,31 +104,49 @@
     }
     return [...merged.values()];
   }
-  let surveyTargets;
+  let surveyTargets, targetScope;
+  function answerMapping(key=''){
+    if(!liveSurveyHost)return '';
+    const options=(surveyTargets||[]).filter(row=>row.answerChoices?.length);
+    const row=options.find(row=>row.key===key);
+    return '<label class="field"><span>Use answer for card targeting</span><select data-answer-map>'+
+      opt('','Do not use for targeting',key)+options.map(o=>opt(o.key,o.label,key)).join('')+
+      (key&&!row?opt(key,key,key):'')+'</select></label><small class="muted" data-answer-values>'+
+      (row?'Matching answers: '+h(row.answerChoices.join(' / ')):'')+'</small>';
+  }
   function surveyAudience(selected,available){
     const unavailable = Object.entries(selected).filter(([key]) => !available.some(attr => attr.key === key));
     const retained = unavailable.map(([key,value]) =>
       '<li><input type="hidden" data-retained-dimension="' + h(key) + '" value="' + h(value) + '">' + h(key) + ' · ' + h(value) + '</li>').join('');
-    const attributes = available.map(({ key, label, options, values }) => {
+    const visible=available.filter(row=>!liveSurveyHost || row.source || ['batch','membership_tier'].includes(row.key) || Object.hasOwn(selected,row.key));
+    const attribute = ({ key, label, options, values, source, covered, multiple }) => {
       const id = 'ops-survey-dim-' + key;
       const current = selected[key] || '';
       const choices = [...(options??values.map(value=>({value,label:value})))];
-      if(current&&!choices.some(option=>option.value===current))choices.unshift({value:current,label:current});
+      const chosen=typeof current==='object'?current.values:current?[current]:[];
+      chosen.forEach(value=>{if(!choices.some(option=>option.value===value))choices.unshift({value,label:value});});
+      const operator=typeof current==='object'?current.operator:multiple?'any':'is';
+      const operators=multiple?[['any','Any of'],['all','All of'],['none','None of'],['contains','Contains'],['not_contains','Does not contain']]:[['is','Is'],['is_not','Is not']];
+      const operatorField=source?'<label class="field"><span>Match</span><select data-survey-operator="'+h(key)+'">'+operators.map(([value,name])=>opt(value,name,operator)).join('')+'</select></label>':'';
       const includeId = 'ops-survey-include-' + key;
       return '<div class="survey-dimension-row"><label class="survey-dimension-toggle" for="' + h(includeId) + '">'
         + '<input id="' + h(includeId) + '" type="checkbox" data-survey-dimension="' + h(key) + '" aria-label="Include ' + h(label) + '" '
         + (Object.hasOwn(selected,key) ? 'checked' : '') + '><span>' + h(label) + '</span></label>'
-        + '<label class="survey-dimension-value"><span>' + h(label) + ' value</span><select id="' + h(id) + '" data-survey-dimension-value="' + h(key) + '" aria-label="' + h(label) + ' value">'
-        + (current ? '' : H.emptySelectOption()) + choices.map(option => opt(option.value, option.label, current)).join('') + '</select></label></div>';
-    }).join('');
+        + operatorField+'<label class="survey-dimension-value"><span>' + h(label) + ' value</span><select id="' + h(id) + '" data-survey-dimension-value="' + h(key) + '" aria-label="' + h(label) + ' value"'+(source&&multiple?' multiple size="3"':'')+'>'
+        + (chosen.length||source&&multiple ? '' : H.emptySelectOption()) + choices.map(option => opt(option.value, option.label, chosen.includes(option.value)?option.value:'')).join('') + '</select></label>' + (source?'<small class="muted">'+h(source)+' · '+h(String(covered??0))+' cards with evidence</small>':'')+'</div>';
+    };
+    const attributes=visible.filter(row=>!liveSurveyHost||row.source).map(attribute).join('');
+    const existing=liveSurveyHost?visible.filter(row=>!row.source).map(attribute).join(''):'';
     const audience = '<fieldset class="survey-audience"><legend>Audience dimensions</legend>'
       + '<p class="survey-audience-hint">Choose one or more dimensions. Selected conditions must all match.</p>'
       + (liveSurveyHost?'':'<div class="survey-audience-sample"><span class="res-chip">mockdata</span><small>Example audience options for this prototype</small></div>')
       + (liveSurveyHost&&!available.length?'<p>No targeting values are available for this channel.</p>':'')
-      + '<div class="survey-audience-list">' + attributes + '</div></fieldset>';
+      + '<div class="survey-audience-list">' + attributes + '</div></fieldset>'
+      + (existing?'<fieldset class="survey-audience"><legend>Distribution and saved conditions</legend><div class="survey-audience-list">'+existing+'</div></fieldset>':'');
     return audience+(retained ? '<p>'+(liveSurveyHost?'Saved audience conditions without current options':'These saved conditions need their source to match cards.')+'</p><ul>' + retained + '</ul>' : '');
   }
   function surveyControls(row) {
+    if(targetScope!==H.channel()){surveyTargets=undefined;targetScope=H.channel();}
     const dates = field(liveSurveyHost?'Start time (UTC)':'Start time', input('ops-survey-start', row.startsAt?.slice(0,16), 'datetime-local'))
       + field(liveSurveyHost?'End time (UTC)':'End time', input('ops-survey-end', row.endsAt?.slice(0,16), 'datetime-local'))
       + field('Days between submissions', input('ops-survey-repeat', row.repeatDays ?? 0, 'number', 'min="0" step="1"'));
@@ -144,11 +162,13 @@
   async function loadSurveyTargets(container){
     container.dataset.state='loading';
     try {
-      const response=await fetch('/api/admin/surveys?view=options&channel='+encodeURIComponent(H.channel()),{credentials:'same-origin',cache:'no-store'});
+      const url='/api/admin/surveys?view=options&channel='+encodeURIComponent(H.channel());
+      const response=await window.takeInitialAudienceRead?.(url)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
       const body=await response.json();
       if(!response.ok)throw new Error(body.error||'Could not load audience options.');
       if(container.isConnected){
         surveyTargets=body.dimensions;
+        document.querySelectorAll('[data-answer-map-wrap]').forEach(w=>{w.innerHTML=answerMapping(w.querySelector('select')?.value||'');});
         container.innerHTML=surveyAudience(JSON.parse(container.dataset.surveyTargets),surveyTargets);
         container.dataset.state='ready';
       }
@@ -174,7 +194,9 @@
         ...[...document.querySelectorAll('[data-retained-dimension]')].map(el=>[el.dataset.retainedDimension,el.value]),
         ...[...document.querySelectorAll('[data-survey-dimension]:checked')].map(el=>{
           const key=el.dataset.surveyDimension;
-          return [key,read('ops-survey-dim-'+key)];
+          const row=el.closest('.survey-dimension-row'),operator=row.querySelector('[data-survey-operator]')?.value;
+          const values=Array.from(row.querySelector('[data-survey-dimension-value]').selectedOptions,o=>o.value).filter(Boolean);
+          return [key,operator?{filter:key,operator,values}:values[0]||''];
         })
       ])};
   }
@@ -186,8 +208,10 @@
       if(Date.parse(d.endsAt)<=Date.now())return 'Choose a future end time before activating this survey.';
       const values=Object.values(d.dimensions);
       if(!values.length)return 'Choose at least one audience dimension before activating this survey.';
-      if(values.some(value=>!value))return 'Choose a value for each selected audience dimension.';
+      if(values.some(value=>!value||typeof value==='object'&&!value.values.length))return 'Choose a value for each selected audience dimension.';
     }
+    if(Object.values(d.dimensions).some(rule=>rule && typeof rule==='object' &&
+      ['is','is_not','contains','not_contains'].includes(rule.operator)&&rule.values.length>1))return 'Choose one value for this operator.';
     return '';
   }
   H.action('op-survey-filter',el=>{const q=new URLSearchParams(H.ctx.query);if(el.value)q.set('status',el.value);else q.delete('status');H.go(base+'surveys'+(q.size?'?'+q:''));});
@@ -263,5 +287,10 @@
     return true;
   }
   H.action('op-save-wallet',()=>{if(saveWallet())H.toast('Wallet settings saved');});
-  H.resourceOps={amazonProducts,amazonProduct,productRows,dtcProduct,intentMatches,matchedLink,jumpUrl,phase,surveyControls,surveyDraft,validateSurvey,communityConfig,wallet,saveWallet};
+  document.addEventListener('change',event=>{
+    if(!event.target.matches('[data-answer-map]'))return;
+    const row=surveyTargets?.find(r=>r.key===event.target.value);
+    event.target.closest('[data-answer-map-wrap]').querySelector('[data-answer-values]').textContent=row?'Matching answers: '+row.answerChoices.join(' / '):'';
+  });
+  H.resourceOps={answerMapping,amazonProducts,amazonProduct,productRows,dtcProduct,intentMatches,matchedLink,jumpUrl,phase,surveyControls,surveyDraft,validateSurvey,communityConfig,wallet,saveWallet};
 })();

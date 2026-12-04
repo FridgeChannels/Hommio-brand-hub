@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "replay:order-payment": "tsx scripts/replay-order-payment.ts"
+    "replay:order-payment": "tsx scripts/replay-order-payment.ts",
+    "discovery:worker": "node --import tsx src/workers/community-discovery.ts"
   },
   "engines": {
     "node": ">=25"

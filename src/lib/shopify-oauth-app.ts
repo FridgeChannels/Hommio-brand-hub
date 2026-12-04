@@ -31,10 +31,15 @@ export function getShopifyOAuthApp(customerId: number) {
   const brand = String(customerId);
   const publicHost = env.shopifyAppHost.replace(/\/$/, "");
 
-  if (runtime === "production" && brand === process.env.SHOPIFY_PILOT_BRAND_ID) {
+  const testWorkspace = [
+    [process.env.SHOPIFY_PILOT_BRAND_ID, process.env.SHOPIFY_PILOT_SHOP_DOMAIN],
+    [process.env.SHOPIFY_REVIEW_BRAND_ID, process.env.SHOPIFY_REVIEW_SHOP_DOMAIN],
+    [process.env.SHOPIFY_MERCHANT_QA_BRAND_ID, process.env.SHOPIFY_MERCHANT_QA_SHOP_DOMAIN],
+  ].find(([id]) => id === brand);
+  if (runtime === "production" && testWorkspace) {
     const clientId = process.env.SHOPIFY_PILOT_CLIENT_ID?.trim();
     const clientSecret = process.env.SHOPIFY_PILOT_CLIENT_SECRET?.trim();
-    const requiredShop = process.env.SHOPIFY_PILOT_SHOP_DOMAIN?.trim().toLowerCase();
+    const requiredShop = testWorkspace[1]?.trim().toLowerCase();
     if (publicHost !== pilotHost || !clientId || !clientSecret || !requiredShop ||
         !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(requiredShop)) return null;
 

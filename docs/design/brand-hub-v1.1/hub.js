@@ -41,9 +41,9 @@
   const groups = [
     ['Analytics','analytics',null],
     ['Orders','orders',[['Orders','orders'],['Batches','magnets/batches']],'Orders & Batches'],
-    ['Engagement','magnets',[[campaignsLabel,'magnets/campaigns'],['Preview','magnets/preview']]],
+    ['Engagement','magnets',[[campaignsLabel,'magnets/campaigns']]],
     ['Resources','resources',[['Products','resources/products'],['Coupons','resources/rewards'],['Quikr','resources/quikr'],['Survey','resources/surveys'],['Community','resources/community'],['Points','resources/points'],['Membership','resources/membership'],['Recipes','resources/recipes']]],
-    ['Settings','settings',[['Brand identity','settings/identity'],['Integrations','settings/integrations'],['Account','settings/account']]]
+    ['Settings','settings',[['Brand identity','settings/identity'],['Preview','settings/preview'],['Integrations','settings/integrations'],['Account','settings/account']]]
   ];
   const routes=new Map(), actions=new Map(), hooks=[];
   const memory=new Map();

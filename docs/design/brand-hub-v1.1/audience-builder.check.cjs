@@ -60,6 +60,15 @@ async function confirmUploadedCreative(page){
   await page.getByText('Selected image',{exact:true}).waitFor();
 }
 
+async function openNewBrowserDraft(page){
+  const fixture={...localDraft([],null),id:'new',creationKey:id,name:''};
+  await page.addInitScript(({key,fixture})=>{
+    if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({new:fixture}));
+  },{key:storageKey,fixture});
+  await page.goto(start+'new?preview=local&channel=dtc');
+  await page.getByText('new · Browser preview',{exact:true}).waitFor();
+}
+
 const summaryFor = groups => ({matching:18,unique:18,overlapping:0,eligible:48,lastUpdated:'2026-12-03T00:00:00Z',
   groups:groups.map((group,index)=>({id:group.id,priority:index+1,matching:index?0:18,final:index?0:18,covered:48}))});
 
@@ -69,7 +78,7 @@ test('Banner first step offers five priority choices and puts Back at the upper 
     const page=await browser.newPage({viewport:{width:809,height:749}});
     page.setDefaultTimeout(3500);
     await blockDataRequests(page);
-    await page.goto(start+'new?channel=dtc');
+    await openNewBrowserDraft(page);
     const priority=page.getByRole('combobox',{name:'Priority',exact:true});
     const back=page.getByRole('link',{name:'Back to campaigns',exact:true});
     const header=page.locator('main .page-head');
@@ -134,7 +143,7 @@ test('single-audience Creative combines product selection with image confirmatio
     const page=await browser.newPage({viewport:{width:809,height:850}});
     page.setDefaultTimeout(3500);
     await blockDataRequests(page);
-    await page.goto(start+'new?channel=dtc');
+    await openNewBrowserDraft(page);
     const next=page.getByRole('button',{name:'Next',exact:true});
     await page.getByRole('textbox',{name:'Campaign name',exact:true}).fill('Winter Banner');
     await next.click();
@@ -175,7 +184,7 @@ test('audiences preview all matches independently without group priority', async
     page.setDefaultTimeout(3000);
     let account=824;
     const blocked=await blockDataRequests(page,()=>account);
-    await page.goto(start+'new?channel=dtc');
+    await openNewBrowserDraft(page);
     await page.getByRole('textbox',{name:'Campaign name',exact:true}).fill('Browser audience test');
     await page.getByRole('button',{name:'Next',exact:true}).click();
     const first=audience(page,'Audience 1'),second=audience(page,'Audience 2');

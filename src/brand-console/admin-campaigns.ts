@@ -14,6 +14,7 @@ export interface BatchAudience {
 }
 
 export interface DimensionAudience {
+  snFilter?: { filter: string; operator: string; values: string[] };
   kind: "dimension";
   dimensionKey: string;
   value: string;

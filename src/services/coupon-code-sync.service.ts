@@ -11,6 +11,7 @@ import { fetchShopifyRedeemCodesPage } from "../shopify/discount-codes.api.js";
 import * as campaignRepo from "../repositories/coupon-campaign.repo.js";
 import * as codeRepo from "../repositories/coupon-code.repo.js";
 import { getConnectedShopifyConfig } from "../lib/shopify-connected-config.js";
+import { AuthError } from "../lib/auth/errors.js";
 
 export interface CampaignCodeSyncItem {
   redeemCodeId: string;
@@ -28,6 +29,7 @@ export interface CampaignCodesSyncPreview {
   campaignId: string;
   campaignName: string;
   shopifyDiscountNodeId: string;
+  canGenerateShopifyCodes: boolean;
   codes: CampaignCodeSyncItem[];
   pageInfo: {
     hasNextPage: boolean;
@@ -69,6 +71,10 @@ const SHOPIFY_BULK_ADD_BATCH_SIZE = 250;
 const MAX_ADD_CODES_PER_REQUEST = 500;
 const FILTER_SCAN_BATCH_SIZE = 100;
 const MAX_FILTER_SCAN_BATCHES = 100;
+
+function canGenerateShopifyCodes(config: NonNullable<Awaited<ReturnType<typeof getConnectedShopifyConfig>>>): boolean {
+  return config.scopes?.length ? config.scopes.includes("write_discounts") : !config.shopify_app_client_id;
+}
 
 function parseSyncStatusFilter(value: string | undefined): CampaignCodeSyncStatusFilter {
   if (value === "unsynced" || value === "synced") return value;
@@ -166,6 +172,7 @@ export async function listCampaignCodesForSync(
   const shopifyNodeId = campaign.shopify_discount_node_id as string;
   const pageSize = options.pageSize ?? 25;
   const syncStatus = parseSyncStatusFilter(options.syncStatus);
+  const canGenerate = canGenerateShopifyCodes(config);
 
   const fcCodes = await codeRepo.listCouponCodesByCampaignId(customerId, campaignId);
   const lookups = buildFcCodeLookups(fcCodes);
@@ -175,7 +182,7 @@ export async function listCampaignCodesForSync(
       config.shop_domain,
       accessToken,
       shopifyNodeId,
-      { first: pageSize, after: options.after ?? null },
+      { first: pageSize, after: options.after ?? null, apiVersion: config.api_version },
     );
 
     const codes = shopifyPage.codes.map((shopifyCode) =>
@@ -186,6 +193,7 @@ export async function listCampaignCodesForSync(
       campaignId: campaign.campaign_id,
       campaignName: campaign.name,
       shopifyDiscountNodeId: shopifyNodeId,
+      canGenerateShopifyCodes: canGenerate,
       codes,
       pageInfo: {
         ...shopifyPage.pageInfo,
@@ -206,7 +214,7 @@ export async function listCampaignCodesForSync(
       config.shop_domain,
       accessToken,
       shopifyNodeId,
-      { first: FILTER_SCAN_BATCH_SIZE, after: shopifyAfter },
+      { first: FILTER_SCAN_BATCH_SIZE, after: shopifyAfter, apiVersion: config.api_version },
     );
 
     if (!shopifyPage.codes.length) {
@@ -235,6 +243,7 @@ export async function listCampaignCodesForSync(
           campaignId: campaign.campaign_id,
           campaignName: campaign.name,
           shopifyDiscountNodeId: shopifyNodeId,
+          canGenerateShopifyCodes: canGenerate,
           codes,
           pageInfo: {
             hasNextPage,
@@ -262,6 +271,7 @@ export async function listCampaignCodesForSync(
     campaignId: campaign.campaign_id,
     campaignName: campaign.name,
     shopifyDiscountNodeId: shopifyNodeId,
+    canGenerateShopifyCodes: canGenerate,
     codes,
     pageInfo: {
       hasNextPage: false,
@@ -403,17 +413,15 @@ export async function addCampaignCodesToFc(
     throw new Error(`You can add at most ${MAX_ADD_CODES_PER_REQUEST} codes per request`);
   }
 
-  const toAdd = await generateUniqueCampaignCodes(
-    customerId,
-    campaignId,
-    campaign.campaign_key,
-    count,
-  );
-
   const config = await getConnectedShopifyConfig(customerId);
   if (!config) {
     throw new Error("Shopify is not configured or authorization is incomplete");
   }
+  if (!canGenerateShopifyCodes(config)) {
+    throw new AuthError("This Shopify connection does not grant permission to write discounts.", 403);
+  }
+
+  const toAdd = await generateUniqueCampaignCodes(customerId, campaignId, campaign.campaign_key, count);
 
   const accessToken = await resolveShopifyAdminToken(config);
   const shopifyNodeId = campaign.shopify_discount_node_id as string;

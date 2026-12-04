@@ -32,7 +32,7 @@
     subscription:['/brand/resources/quikr'],
     loyalty:[integrations+'/toki'],
     batch:['/brand/magnets/batches'],
-    publish:['/brand/magnets/campaigns','/brand/magnets/publications','/brand/magnets/preview'],
+    publish:['/brand/magnets/campaigns','/brand/magnets/publications','/brand/magnets/preview','/brand/settings/preview'],
   };
   let view,error='',loading=false,scope='',poll,expanded,modalTask,attempting=false,preferences,workingChoice=false;
   const label=id=>id==='shopify'&&H.channel()==='amazon'?'Amazon Connection':tasks[id][0];

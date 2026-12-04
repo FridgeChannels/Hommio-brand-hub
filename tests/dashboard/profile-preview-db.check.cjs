@@ -1,0 +1,73 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {readFileSync,readdirSync}=require('node:fs');
+const {join}=require('node:path');
+const {PGlite}=require(process.env.AUDIENCE_PGLITE_MODULE||'@electric-sql/pglite');
+const dir=join(__dirname,'../../supabase/migrations');
+const read=suffix=>readFileSync(join(dir,readdirSync(dir).find(n=>n.endsWith(suffix))),'utf8');
+const fn=(sql,name)=>sql.match(new RegExp('create (?:or replace )?function public\\.'+name+'\\([\\s\\S]*?\\$\\$;'))[0];
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+test('real For You stays equivalent and simulated profiles share campaign ordering, slots, fallback and draft replacement',async()=>{
+ const db=new PGlite();
+ const q=async(sql,params=[])=>(await db.query(sql,params)).rows[0]?.value;
+ try{
+ await db.exec(`
+ create role anon;create role authenticated;create role service_role;
+ create table customer(id bigint,nickname text);
+ create table hommio_campaign(id uuid,customer_id bigint,channel text,name text,status text,priority integer,sn_groups jsonb,starts_at timestamptz,ends_at timestamptz,draft_payload jsonb);
+ create table hommio_audience_rule(customer_id bigint,owner_type text,owner_id uuid,kind text,box_id uuid,dimension_key text,operator text,value text);
+ create table hommio_dimension_value(customer_id bigint,sn text,dimension_key text,value text);
+ create table hommio_dimension_def(key text,filterable boolean,requires text,channels text[],label text);
+ create table hommio_product(id uuid,customer_id bigint,channel text,title text,status text,url text,image_url text,price text,asin text);
+ create table hommio_content_block(id uuid,customer_id bigint,owner_type text,owner_id uuid,block_type text,payload jsonb,sort int);
+ create table hommio_channel_content(id uuid,customer_id bigint,channel text);
+ create table hommio_product_list_item(customer_id bigint,channel text,product_id uuid,position int);
+ create table hommio_tracking(customer_id bigint,channel text,tag text);
+ create table hommio_box(id uuid,customer_id bigint,order_id int,box_code text);
+ create table hommio_order_channel(customer_id bigint,order_id int,channel text);
+ create table hommio_sn_registered(customer_id bigint,channel text,box_id uuid,sn text);
+ create function hommio_card_context(text) returns table(customer_id bigint,sn text,box_id uuid,channel text,brand text) language sql as $$select customer_id,sn,box_id,channel,'QA' from public.hommio_sn_registered where sn=$1$$;
+ create function hommio_sn_facts(bigint,text,text) returns jsonb language sql as $$select '{"recipe_interest":["Dinner"]}'::jsonb$$;
+ create function hommio_sn_catalog(bigint,text) returns jsonb language sql as $$select '[{"key":"recipe_interest","multiple":true,"options":[{"value":"Dinner"}]}]'::jsonb$$;
+ create table hommio_campaign_banner_asset(customer_id bigint,channel text,image_url text);
+ insert into customer values(1,'QA'),(2,'Other'); insert into hommio_order_channel values(1,1,'dtc');
+ `);
+ const batch=read('_hommio_audience_batch_scope.sql'),base=read('_hommio_sn_audience.sql');
+ for(const [sql,name] of [[base,'hommio_sn_matches'],[batch,'hommio_sn_group_match'],[base,'hommio_sn_banner'],[batch,'hommio_sn_memberships'],[batch,'hommio_sn_validate_scope'],[batch,'hommio_sn_group_editor'],[read('_hommio_sn_banner_owners.sql'),'hommio_member_home']])await db.exec(fn(sql,name));
+ await db.query("insert into hommio_sn_registered values(1,'dtc',$1,'QA')",[id(8)]);
+ await db.query("insert into hommio_box values($1,1,1,'B01')",[id(8)]);
+ const group=n=>({id:id(n),name:'G'+n,type:'custom',cardScope:'batches',batchIds:[id(8)],filters:[[{filter:'recipe_interest',operator:'any',values:['Dinner']}]],exclusions:[],experience:{title:'Dinner '+n,destinationType:'activity',url:'https://example.com/dinner'}});
+ const hero={title:'Welcome',imageUrl:'https://example.com/image.png',destinationType:'activity',url:'https://example.com'};
+ await db.query("insert into hommio_campaign_banner_asset values(1,'dtc',$1)",[hero.imageUrl]);
+ for(const [n,priority,groups] of [[1,5,[group(21),group(22)]],[2,4,null],[3,3,null],[4,2,null],[5,1,null]]){
+ await db.query("insert into hommio_campaign values($1,1,'dtc',$2,'published',$3,$4,now()-interval '1 day',now()+interval '2 days',null)",[id(n),'Activity '+n,priority,groups?JSON.stringify(groups):null]);
+ await db.query("insert into hommio_content_block values($1,1,'campaign',$2,'hero',$3,0)",[id(40+n),id(n),JSON.stringify(hero)]);
+ }
+ await db.query("insert into hommio_channel_content values($1,1,'amazon')",[id(80)]);
+ await db.query("insert into hommio_content_block values($1,1,'default',$2,'hero',$3,0)",[id(81),id(80),JSON.stringify({...hero,title:'Amazon default'})]);
+ const real=()=>q("select hommio_member_home('QA',null) value");
+ const before=await real();assert.equal(before.banners.length,6);
+ await db.exec(read('_hommio_profile_for_you.sql'));
+ assert.deepEqual(await real(),before);
+ const scene=(channel,box,facts,draft=null)=>q('select hommio_for_you_scene(1,$1,\'QA\',null,$2,null,$3,now(),$4) value',[channel,box,JSON.stringify(facts),draft&&JSON.stringify(draft)]);
+ const facts={recipe_interest:['Dinner']};
+ const view=await scene('dtc',id(8),facts);
+ assert.deepEqual(view.banners,before.banners);
+ assert.equal(view.placements.filter(p=>p.position>0).length,6);
+ assert.equal((await scene('dtc',null,facts)).banners.length,4);
+ assert.equal((await scene('amazon',null,{})).banners[0].title,'Amazon default');
+ const draft={id:id(2),name:'Updated',priority:5,startsAt:'2000-01-01',endsAt:'2099-01-01',audienceMode:'all',banner:{...hero,title:'Draft content'}};
+ const overlay=await scene('dtc',id(8),facts,draft);
+ assert.equal(overlay.banners.length,6);assert.equal(overlay.banners[2].title,'Draft content');
+ assert.deepEqual(await real(),before);
+ const profile=(ch,box,tags,d)=>q("select hommio_profile_preview(1,$1,$2,$3,null,$4) value",[ch,box,JSON.stringify(tags),d&&JSON.stringify(d)]);
+ const saved={...draft,creationKey:id(2)};
+ await db.query("update hommio_campaign set draft_payload=$1 where id=$2",[JSON.stringify(saved),id(2)]);
+ const both=await profile('dtc',id(8),facts,{id:id(2)});
+ assert.deepEqual(both.published.banners,before.banners);assert.equal(both.projected.banners[2].title,'Updated');
+ await assert.rejects(profile('amazon',id(8),facts,null));
+ await assert.rejects(profile('amazon',null,{}, {id:id(2)}));
+ await assert.rejects(profile('dtc',null,{foreign:['x']},null));
+ assert.equal((await profile('dtc',null,{}, {id:id(2),snapshot:{...saved,startsAt:''}})).projected,null);
+ }finally{await db.close();}
+});

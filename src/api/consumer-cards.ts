@@ -6,7 +6,7 @@ import {
   cardOAuthCallback,
 } from "./card-account.js";
 import { cardContext, type CardContext } from "./registered-card.js";
-import { MAX_BANNER_POSITIONS } from "../hommio/brand-console.js";
+import { forYouData } from "./for-you-data.js";
 import { serveQuikrVoice } from "./quikr-voice.js";
 import { containsPrivateQuikrDetails, matchQuikrGuide } from "../hommio/quikr-interpret.js";
 import { registeredQuikrMenu, getRegisteredQuikrShortcuts, readQuikrDocumentForSearch } from "./card-quikr-shortcuts.js";
@@ -17,6 +17,7 @@ import { recipeLibrary } from "../repositories/hommio-recipes.repo.js";
 import { serveRecipePreview } from "./recipe-preview.js";
 import { serveExperiencePreview } from "./experience-preview.js";
 import { cardSessionHash, currentTokiMember, sendTokiEarning, tokiCardAction, tokiWallet } from "./card-loyalty.js";
+import { refreshQuikrSnapshot } from "../repositories/hommio-quikr.repo.js";
 import { cardRecords } from "../repositories/card-records.repo.js";
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -161,38 +162,7 @@ export async function handleConsumerCards(
         errorJson(res, 404, "This card has not been registered.");
         return true;
       }
-      json(res, 200, {
-        sn,
-        outboundPolicy: 1,
-        brand: model.brand,
-        channel: model.channel,
-        storefront: model.storefront ?? null,
-        banners: model.banners.slice(0, MAX_BANNER_POSITIONS).map((v: Record<string, unknown>) => ({
-          title: v.title,
-          destinationType: v.destinationType === "product" || v.destinationType === "activity"
-            ? v.destinationType : undefined,
-          productId: v.destinationType === "product" && typeof v.productId === "string"
-            ? v.productId : undefined,
-          imageUrl: publicUrl(v.imageUrl),
-          alt: v.alt,
-          ctaLabel: typeof v.ctaLabel === "string" ? v.ctaLabel.slice(0, 80) : null,
-          detail: typeof v.detail === "string" ? v.detail.slice(0, 120) : null,
-          detailCaption: typeof v.detailCaption === "string" ? v.detailCaption.slice(0, 120) : null,
-          url: resolveOutbound(v.url),
-          background:
-            typeof v.background === "string" &&
-            /^#[0-9a-f]{6}$/i.test(v.background)
-              ? v.background
-              : null,
-        })),
-        products: model.products.map((p: Record<string, unknown>) => ({
-          id: p.id,
-          title: p.title,
-          price: typeof p.price === "string" ? p.price : null,
-          imageUrl: publicUrl(p.imageUrl),
-          url: resolveOutbound(p.url),
-        })),
-      });
+      json(res, 200, {sn,outboundPolicy:1,...forYouData(model,resolveOutbound)});
       return true;
     }
     if (action === "community") {
@@ -425,18 +395,29 @@ export async function handleConsumerCards(
         errorJson(res, 400, "Enter a short question.");
         return true;
       }
-      const [doc, model, resolveOutbound] = await Promise.all([
+      const [doc, model, resolveOutbound, offers] = await Promise.all([
         readQuikrDocumentForSearch(card.customer_id, card.channel),
-        home(sn),
+        card.toki && card.tier_targeted ? memberHome(req, card) : home(sn),
         cardOutbound(card),
+        card.channel === "dtc" && !card.toki ? getSupabase().rpc("hommio_card_coupon_offers", {
+          p_customer: card.customer_id, p_sn: sn,
+        }) : undefined,
       ]);
+      if (offers?.error) console.error("[Quikr] card offers unavailable");
+      const availableOffers = new Set((offers?.data ?? []).filter((offer: { available: boolean }) => offer.available)
+        .map((offer: { id: string }) => "coupon:" + offer.id));
+      refreshQuikrSnapshot(card.customer_id, card.channel, async () => doc);
       const visibleProducts = new Set((model?.products ?? []).map((item: {id: string}) => "product:" + item.id));
       const candidates = doc.entries.flatMap((entry) => {
         if (entry.source === "product") return visibleProducts.has(entry.id) ? [{ ...entry, url: resolveOutbound(entry.url) ?? "" }] : [];
         if (entry.id === "shortcut:products" || entry.id === "shortcut:coupons") {
           return [{ ...entry, url: "/p/" + sn + (entry.id === "shortcut:coupons" ? "/coupons" : "/quikr") }];
         }
-        if (entry.source === "coupon") return [];
+        if (entry.source === "coupon") {
+          return availableOffers.has(entry.id)
+            ? [{ ...entry, url: "/p/" + sn + "/coupons?tab=earn&offer=" + encodeURIComponent(entry.id.slice(7)) }]
+            : [];
+        }
         if (entry.source === "campaign") {
           const id = entry.id.replace(/^campaign:/, "");
           return model?.campaignIds?.includes(id)

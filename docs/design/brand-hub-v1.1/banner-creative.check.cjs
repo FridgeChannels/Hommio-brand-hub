@@ -220,12 +220,8 @@ test('Creative accepts crop or generated candidate and only publishes the confir
     assert.equal(await overview.getByText('Priority',{exact:true}).count(),1);
     assert.equal(await overview.getByText('All cards in this channel',{exact:true}).count(),1);
     assert.equal(await overview.getByRole('heading',{name:'Creative',exact:true}).count(),1);
-    assert.equal(await overview.locator('img[src="'+stored+'"]').count(),0);
-    await overview.getByText('Banner image selected.',{exact:true}).waitFor();
-    await page.getByRole('button',{name:'Preview',exact:true}).click();
-    await page.frameLocator('iframe').getByRole('heading',{name:'Creative fixture'}).waitFor();
-    await page.getByRole('link',{name:'Back to editor'}).click();
-    await overview.getByRole('heading',{name:'Creative',exact:true}).waitFor();
+    await overview.locator('img[src="'+stored+'"]').waitFor();
+    await page.getByRole('heading',{name:'Consumer experience preview',exact:true}).waitFor();
     await overview.getByRole('link',{name:'Vanilla Bar',exact:true}).waitFor();
     const basicBox=overview.getByRole('heading',{name:'Basic information',exact:true});
     const creativeBox=overview.getByRole('heading',{name:'Creative',exact:true});
@@ -237,7 +233,7 @@ test('Creative accepts crop or generated candidate and only publishes the confir
       else assert.ok(creativeBounds.x>basicBounds.x);
     }
     const actions=page.locator('.page-head .heading-actions');
-    assert.deepEqual(await actions.getByRole('button').allTextContents(),['Save draft','Publish']);
+    assert.deepEqual(await actions.getByRole('button').allTextContents(),['Open preview','Save draft','Publish']);
     assert.equal(await page.locator('.mx-wizard-foot').getByRole('button',{name:'Publish',exact:true}).count(),0);
     await actions.getByRole('button',{name:'Publish',exact:true}).click();
     await Promise.all([

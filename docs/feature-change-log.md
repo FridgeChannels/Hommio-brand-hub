@@ -278,13 +278,11 @@
 
 - D15 静态检查：node --check docs/design/brand-hub-v1.1/hub.js 通过；已检查顶栏代码与样式中不再含个人账号按钮、头像、账号弹窗入口。未运行浏览器测试。
 
-
 ## 2026-12-02 · D16 Account 页退出登录按钮
 
 - 需求与规格：按用户批注，按钮简化为「Log out」并使用红色背景，保留当前 Admin 退出地址。D16 已加入开发清单及本版范围。
 
 - D16 实现：insights.js 将按钮改为简洁的「Log out」，采用 hub.css 红色 danger 实心样式。hub.js 允许单个外链按钮隐藏站外箭头；退出地址及新窗口打开方式保留。
-
 
 ## 2026-12-02 · D17 Integrations 移除重复重连入口
 
@@ -309,7 +307,6 @@
 
 - 运行 node --test --test-name-pattern="workspace sidebar|requires a signed-in brand" docs/design/brand-hub-v1.1/protein-bars.check.mjs，2/2 通过。4178 Chromium 实际打开 DTC、Amazon 菜单并检查系列入口已移除。Shopify 设置页样例店铺域名在桌面 1161px 直达 / 点击为 137 / 29ms，手机 390px 为 58 / 111ms。直接访问独立页面仍要求登录。
 
-
 ## 2026-12-02 · D18 订单签样图片比例
 
 - 需求与规格：用户指出订单详情 Front 与 Back 实际为 9:16 竖版。开发清单和本版范围登记为 D18。
@@ -324,7 +321,6 @@
 
 - D18 静态检查：node --check docs/design/brand-hub-v1.1/magnets.js 通过。浏览器中的缩略图和放大比例本轮未实测。
 
-
 ## 2026-12-02 · D19 移除商品详情的批次引用列表
 
 - 需求与规格：按用户批注，Products 详情不需要显示关联批次。仅在产品抽屉隐藏引用列表。
@@ -338,7 +334,6 @@
 ## 2026-12-02 · D07 新问卷的判定
 
 - 用户追问停用后零答卷的问卷修改并再启用是否算新问卷。细化前述 D07 状态讨论：开发清单与本版范围现用 Survey ID 区分新旧，并用历来是否收过正式答卷判断停用后的修改应在原卷或副本进行。此次为权限规格提案。
-
 
 ## 2026-12-02 · D20 批次详情移除版本历史入口
 
@@ -356,7 +351,6 @@
 - 验收：`SURVEY_TEST_ORIGIN=http://127.0.0.1:4178 node --test docs/design/brand-hub-v1.1/survey-union.check.cjs` 21/21 通过。DTC 样例清单首条问卷名与 Active 同屏（直达 / 侧栏点击），桌面 1161px 96/120 ms、手机 390px 97/314 ms。详情首题（直达 / 清单点击），桌面 1440px 98/108 ms、手机 390px 112/90 ms。`npm run typecheck`、改动业务脚本的 `node --check`、operations.check.cjs 的 surveys keep timing 及 magnets.check.cjs 的 draft surveys 用例通过。
 - 综合资源检查 `node docs/design/brand-hub-v1.1/resources.check.cjs --browser` 中的问卷编辑、预览及保存已通过；随后商品详情旧断言仍等待 D19 已移除的 Used in references，导致该综合脚本退出 1。生产消费者交卷的状态复核与生产耗时待联调。
 
-
 ## 2026-12-02 · D21 批次预览复用真实消费者应用
 
 - 需求与规格：用户要求 Consumer mobile preview 与 Brand identity 的真实效果一致。已核对 D02、D04 和 D05，开发清单与本版范围登记 D21，取代批次/活动右侧简化手机卡片。
@@ -366,7 +360,6 @@
 - D21 静态检查：consumer-preview.js、magnets.js、insights.js 的 node --check 均通过。刷新 4178 批次预览后，浏览器快照显示真实消费者 iframe 内的 Chocolate Sea Salt 商品、价格及底部导航，原简化手机已替换；这里只证明页面已渲染。
 - D21 待验：两次申请运行已有 consumer-preview.check.cjs 均被自动审批拦截，理由为本次用户未明确要求测试；命令未执行，不能记为通过。导航点击、颜色同步、手机布局、首次/切换一秒耗时仍待用户明确授权验证。测试仅使用本机独立浏览器，当前样例/真实消费者界面均不代表批次业务数据已接通。
 
-
 ## 2026-12-02 · D22 取消体验历史版本管理
 
 - 需求与规格：用户要求项目中所有 Experience version 消失，明确不做历史版本管理。D22 取代 D20 保留内部版本号与快照的决定，覆盖批次、活动、预览、发布确认/提示、Setup Status 及品牌发布页说明。
@@ -375,7 +368,6 @@
 - D22 字段说明：hommio-schema.md 记录浏览器当前配置/草稿结构与旧字段转换方式。本次不修改数据库迁移。
 - D22 测试限制：自动审批拒绝了更新相关回归断言的命令，理由为本次未明确要求修改或运行测试；测试文件未改动、测试命令未执行。既有测试中要求 Version History 和旧 v/history 的断言仍待按 D22 更新。
 - D22 静态检查：magnets.js、operations.js 的 node --check 通过；brand-campaigns.jsx 经 esbuild JSX 解析通过；本次已跟踪文档及 JSX 的 git diff --check 通过。体验运行代码中的 v/history 仅剩旧记录转换读取，不再生成、显示或累加版本。浏览器实操及一秒字段计时未执行。
-
 
 ## 2026-12-02 · D23 移除 Coupons 页 Manage promotions 入口
 
@@ -676,7 +668,6 @@
 - 首屏实测：本地 4178、样例品牌、无页面业务结果缓存，以同步开关已保存值绘制为终点。直达为默认开启，从侧栏进入为已保存关闭。1161px DTC 219／66 ms、Amazon 123／65 ms，390px DTC 130／76 ms、Amazon 131／76 ms。真实品牌非空状态待接入验收。
 - 检查：`npm run typecheck`、`node --check docs/design/brand-hub-v1.1/resource-operations.js`、`node --check docs/design/brand-hub-v1.1/community-accounts.check.cjs` 以及相关文件 `git diff --check` 通过。
 
-
 ## 2026-12-03 · Community 四工作区设计文档
 
 - 需求与规格。用户要求严格按所附 UX/UI Design Proposal 实施。原文保存到 `docs/design/brand-hub-v1.1/community-proposal.md`，开发清单和本版范围已登记可开发，取代此前 Community 收集设置和账号卡方案。
@@ -843,7 +834,6 @@
 
 - 用户明确要求push to git，沿用会话指定的FridgeChannels/Hommio-brand-hub main。核对当前改动仅设计原型、配套规格和测试及本地素材，无.env和密钥。远程main已领先两项实时业务接入提交，先保存本地改动再合并远程，避免覆盖其他工作。
 - 提交前基线检查。`npm test`为528通过、6失败（99个文件），失败涉及API key开发环境、coupon lookup mock、Admin连接/券源码断言、Campaign持久化mock、消费者Survey。上述源码及单元测试不在本地待提交改动中，保留实际结果，合并远程后复核。`git diff --check`通过。首次HTTPS fetch遇到TLS连接失败，HTTP/1.1重试成功。
-
 
 ## 2026-12-02 · 修正 Me 记录归属
 
@@ -1211,7 +1201,6 @@
 - Tracking 复验。为旧浏览器用例补受控连接响应后，在 390px 复现 Amazon 跟踪值低于首屏。调整 `insights.css` 的事实网格最小列宽，根据可用空间保留两列，加入浏览器回归。1280/390px 的 DTC 和 Amazon 实际深链接及设置入口切换、重试通过，直达 111–207ms，切换 88–114ms。
 - 最终工作目录复验。并行 F03 新编辑器在静态入口注册后仍在实施，`npm run build` 与 `npm run typecheck` 复跑在 `admin-recipes.ts:106` 报 TS2339。DS01 浏览器 6/8，当前两项 Recipes 因新编辑器未就绪待验。全量 Vitest 671/677，新增失败为该编辑器测试缺脚本。保留并行变更。
 
-
 ## 2026-12-03 · Brand Hub 电脑端适配范围
 
 - 需求与规格。用户要求品牌后台只适配电脑端，并覆盖不同尺寸的电脑。已在 `AGENTS.md`、开发清单、本版范围和 DS01 响应式规范登记。取代上述 DS01 及历史后台规格中的手机、平板和触控适配要求，电脑窄窗口与缩放仍需验收。本次更新规范，消费者磁贴及消费者端按各自规格验收。
@@ -1450,7 +1439,6 @@
 
 - 2026-12-03 恢复 DTC For You 商品展示与结账。已核对旧归因规则并用 Chrome 重现点击商品直接离站。标准商品 Banner 和商品卡重新打开经验证店铺的 Shopify 商品组件，Buy now 用所选可售规格生成 Shopify checkout permalink，携带服务端已解析的品牌 UTM 和折扣。通过浏览器测试商品展示、规格切换、真实窗口导航到模拟 checkout 地址、缺配置回退和篡改地址拒绝。消费者构建通过。三项账号、导航测试在修改前的版本也失败。实店核销与订单归因未验。
 
-
 ### 2026-12-03 · 登记卡 Quikr 品牌文档检索（可开发）
 按品牌和渠道把商品详情、规格、活动公开内容及入口说明组成 Markdown。只返回本卡可见且能由资料支持的结果。文字和语音使用相同查询，严格比较数值与计量基准，区分资料缺失和无结果。以真实 MOSH 商品、订阅入口和首屏快捷名验收。此项更新此前只按页面标题匹配的范围。
 
@@ -1465,7 +1453,6 @@
 
 - 需求与规格。根据本次补充，替代此前正式 DTC 的 Collection settings 折叠区与仅会话 Discovery。开发清单、本版范围登记保存回显、外部采集交接和三处共用可见内容。保留书面授权与 Amazon 高星评价范围。
 - 失败测试。运行 `npm test -- tests/dashboard/live-community.test.ts`，原有六项通过，两项新增回归因保存返回 400、旧设置仍渲染而失败。
-
 
 ### 2026-12-03 · Quikr 已登记卡品牌知识文档
 先运行新增规格、卡可见性、菜单单次读取及语音候选用例并确认失败。接通当前品牌文档与品牌前台出处后，MOSH QA 五款商品的每条蛋白质已核对。实卡测过中英文严格比较、未命中、品牌入口和归因；口味查询已排除同名活动。后台覆盖商品导入、Amazon 已确认规格与营养计量。启用实卡的正式构建七次无缓存到 Find a bar 为 494/655/421/607/926/790/491 ms；开发服务器仍有超过 1 秒。真人本轮未获得蛋白质问句录音，MOSH Admin 正式读取和私人顾客会话仍待授权验证。
@@ -1772,7 +1759,6 @@
 
 - 2026-12-03 F09/F10 Toki 圈人和有奖问卷。红测重现同卡游客问卷列表未带登录状态、主页仍使用按卡投放。会员等级取自本次登录顾客；运营可选择本品牌已由 Toki 返回过的等级名称。SN 数量不能推断会员覆盖人数。券目录接口未确认期间禁止为接入品牌新发布 Shopify 发券奖励。
 
-
 ## 2026-12-03 · Klaviyo 本地品牌授权
 
 - 更正之前建议从公开 FridgeChannel 页面发起测试的记录。用户确认该页面属于其他版本。本机 MOSH QA 会话有效，旧回调配置会离开 Hommio。Klaviyo 的 Hommio 账户已建立未公开的本地测试应用，登记 4180 回调与账户、资料、分群三项读取权限。
@@ -1785,7 +1771,6 @@
 - 2026-12-03 F09/F10 发现两人同时读同一张卡的菜谱时，原按 SN 的计时凭证会覆盖。隔离库先复现 A 不能完成，再改为会员级凭证；实际等待 5 秒，两人各完成一次。SN 预览新增“按当前 Toki 等级确定资格”的状态，保留卡本身投放计数语义。
 - 2026-12-03 F09/F10 实际 Chrome 操作。4180 测试 Membership 用测试 Key，Alex 的问卷分从 120 到 130，Sam 为 20，访客不可领。桌面 / 手机等级字段直达与入口切换分别为 89/31、77/32 ms。Brand Hub 的 9 分规则读回、改 12 并发布、等级与失效 Key 提示成功，规则直达 / 导航为 141/66 ms。消费者钱包 12.5 的直达 / 导航为 208/115 ms；验证刷新、退出、游客登录提示以及问卷已保存但积分未确认。均在本机使用隔离或模拟数据；真实商家联调和真实网络 SLA 保留待验。
 - 2026-12-03 F09/F10 代码回归。Brand Hub 类型检查、消费者生产构建通过。既有 brand-persistence 的 Campaign RPC 名断言失败：在独立导出的原 HEAD 上同一测试也失败，代码调用 hommio_save_campaign，旧测试期望 hommio_publish_campaign。保留原用例和现行发布契约。
-
 
 ## 2026-12-03 · Shopify 与 Klaviyo 同店联测
 
@@ -1937,7 +1922,6 @@
 - 性能。无浏览器业务结果缓存、已登录 QA，1440px 实库有问卷的两个渠道。DTC 首条标题直达 470ms、侧栏 348ms，Amazon 直达 470ms、侧栏 922ms。真实 Account 邮箱在 1024、1440、1920、760px 的直达／侧栏分别为 95/62、110/94、113/94、97/45ms；同一组受控 Amazon 问卷标题分别为 156/65、152/62、186/46、180/63ms。另验窄窗口、150% 页面缩放下的渠道操作及独立设计预览导航。
 - 最终验证。 `npm test -- tests/dashboard tests/shopify/catalog-oauth.test.ts tests/auth/brand-logout.test.ts` 运行时 55 个文件、275 项通过。`npm run typecheck`、`npm run build`、`git diff --check` 均通过。Chrome 针对 `local-live-entry.check.cjs` 与 `navigation-v11.check.cjs` 的 5 项验收通过，补充的会话失效／只读及最终多标签改动另行复跑对应场景通过。外部供应商真实授权和交易未在本次重复执行。历史浏览器脚本中仍有依赖匿名进入正式页或等待 URL 出现 channel 的旧断言，后续复用这些脚本时需迁移至登录态及 Cookie 断言。
 
-
 ## 2026-12-04 · Integrations 商家一键授权
 
 - EC2 的 Brand Hub 只配置了共享 Supabase 和站点地址，Shopify、Klaviyo 的 Hommio 生产授权应用尚未登记。原 Shopify 设置还要求手填店铺，并在供应商授权前写入配置。用户确认 Hommio 和旧 FridgeChannels 的授权应用分开。
@@ -1954,8 +1938,26 @@
 - 2026-12-04。Shopify 后台已激活 `hommio-brand-hub-ec2-pilot`，声明商品及优惠券只读权限。EC2 白名单开发先复现 7 项失败，再通过 35 项定向测试。追加红测复现回跳使用旧 API 版本以及对额外或缺失权限未及时拒绝，修正后试点固定走 2026-10，并在写连接前逐项检查返回的实际权限。
 - 2026-12-04。EC2 候选已加载限定配置，消费者首页仍返回 200。用已登录的 Tuft & Paw 实点，发现设置详情接口漏发 `shopifyStoreSelectionConfigured`，首次 Connect 依然为灰。用红测复现并补回该布尔值。另核对连接成功后保存本次应用 ID，供审核与隐私处理辨别来源。
 - 2026-12-04。线上 Tuft & Paw 实点 Connect，完成 Shopify 回跳，设置显示 `Connected` 和 `hommio-brand-hub-dev.myshopify.com`。Products 预览读到 `The Collection Snowboard: Liquid`，Coupons 实点刷新读到 `FREESHIPPING2026` 及两张暂停的 Shopify 券。预览后留给用户选择导入。公网 DNS 指向 EC2，源站 HTTP 返回 308，HTTPS 域名及证书链验证通过，TapNext 首页仍返回 200。Shopify 定向回归共 76 项通过，公开送审路径、隐私任务迁移与实测仍独立于该试点。
+- 2026-12-04。继续公开送审。复跑隐私与公开安装 20 项测试、隔离库测试和 Shopify CLI 配置校验。已在 EC2 实际连接的共享 Supabase 安装隐私收件队列，登记 `20261204045046`。该表为空，RLS 已启用，匿名不可读、登录角色不可写、仅服务角色可写。仓库迁移名与实际登记版本对齐。Shopify 保存未激活的送审预检版 `hommio-brand-hub-review-preflight`，等待正式 HTTPS 验证。
+- 2026-12-04。送审版已激活，公开安装暂限独立开发店及 Tuft & Paw 测试品牌。EC2 HTTPS 对未签名的隐私回调返回 401。三类签名测试均返回 200，同一擦除通知重发仍仅入一条记录。实点导入一件商品及一张测试券。Shopify 开发店的 Open app 已到达正确的店铺和品牌确认页，现有 `no-referrer` 导致 Chrome 同源表单的 Origin 为空，严格检查因此拒绝提交。修复保持同源校验，且外部链接不发送该页来源。
+- 2026-12-04。浏览器确认修复部署到 EC2，Shopify Admin → Open app → Connect to this workspace 当场回跳显示 `Connected`。刷新 Products 后仍读到 `The Collection Snowboard: Liquid`，Coupons 读回测试券 `FREESHIPPING2026`。20 项安装及隐私回归、类型检查、构建通过。Shopify 最近流量测试结果为 EC2 单 IP 白名单不会阻挡任一近期 Admin API 请求。保存白名单时触发 Shopify 账户持有人验证，启用结果待确认。另备好 1200 像素图标和待审批隐私文案。
+- 2026-12-04。Partner 页面显示注册完成，应用进入 App Store review，仍为 Draft。打开英文上架内容时 Shopify 触发真人验证。复核只读首版权限边界时发现 Coupons 生成按钮只核对 Brand Hub 操作者权限，旧商品 REST 写入也未核对新应用的实际授权。
+- 2026-12-04。先复现只读授权仍可进入旧写入调用，以及券预览未传连接的 API 版本。补上商品、券生成的权限分支和 `2026-10` 版本传递。83 项定向测试、类型检查、构建与差异检查通过。EC2 发布后以同一开发店读取 `FREESHIPPING2026`，返回可预览且无生成 Shopify 券码权限，TapNext 首页保持 HTTP 200。
 - 2026-12-04。公开应用的隐私回调红测先复现三种通知均返回 404。实现 `shopify-privacy.ts` 和服务端持久请求表，覆盖原文验签、应用隔离、只保存必要定位字段、等待持久化再回执。实际数据查找、交付和擦除由核实安装归属后的运营流程处理。
 - 2026-12-04。隐私接收的 7 项路由测试和类型检查通过。隔离 PostgreSQL 先复现未核实安装归属也能标记已处理，新增约束后验证角色权限、同应用同店重试、不同应用或店铺隔离和办结时清除定位字段均通过。共享库和 Shopify 真实投递留待发布验收。
+- 2026-12-04。用户完成 Shopify 真人验证，确认首版商品与券预览和导入免费。实际保存英文上架草稿、三个联系邮箱及公开 Free 套餐，页面回显两项功能说明。图标刷新后读取到 1200 × 1200 原始尺寸，Partner Dashboard 接受自动检查。更新待确认隐私政策，按实际只读权限及隐私通知处理区分数据用途。自动检查结果、无商业账号信息的媒体和专用审核登录仍待复验。
+- 2026-12-04。确认隐私政策主体 REDCASTLE GLOBAL PTE. LTD.。保存 Shopify 紧急联系人并刷新读回。Partner 回显应用无需读取受保护顾客数据。EC2 单地址通过近期流量测试后尝试启用白名单，Shopify 跳转至单独的账号验证。24 项安装、权限边界和隐私回调定向测试及类型检查通过，Shopify 自身的自动检查仍运行。
+- 2026-12-04。用户完成 Shopify 白名单账户验证。保存后 Dev Dashboard 回显 Enabled，仅允许 `18.235.247.207/32`。已在同一组织创建免费的 Hommio Review Demo 开发店，使用 Shopify 虚构种子数据。独立审核登录和两个测试品牌的绑定隔离按开发清单验收。
+- 2026-12-04。双品牌安装失败测试先复现第二家店返回 401。两个独立工作区各绑定指定域名后，两店交叉确认拒绝，第三家店拒绝，配置重复拒绝。39 项定向测试、类型检查和构建通过。EC2 候选服务健康检查通过，本机回路对两家签名测试店返回 302，未登记店返回 401。工作区 827 使用专用密码真实登录返回 200，当前未绑店。现有 QA 实点商品预览仍读到开发店数据。Shopify 组织的新店实读到 `The Collection Snowboard: Liquid` 和 `FREESHIPPING2026`。
+- 2026-12-04。候选端点验证审核账号在商品和券请求中带原 QA 品牌编号仍读回审核空目录，Shopify Connect 可用。上架草稿已保存独立店验收说明。隐私成稿已通过静态解析和无草稿标记检查。生产 Brand Hub 切换和隐私政策线路修改被自动审批拒绝，候选保留且线上路由未动。Supabase 备份设置因管理权限暂未核实。Partner 自动检查仍显示运行中。
+- 2026-12-04。用户明确批准生产切换和隐私政策发布。Caddy 的 Brand Hub 后端切到 18190，原 18189 容器健康且保留切换前 `Caddyfile.before-shopify-review-launch-20261204061106`。TapNext 路由逐字相同，公网返回 200。隐私原路径与 `/privacy` 返回同一已批准文件，Shopify 接受无 Shopify 字样的后者。
+- 2026-12-04。独立审核店真实浏览器确认 Brand Hub Connect 和 Shopify Admin Open app 两条回跳路径。只读范围写入工作区 827。商品 `The Collection Snowboard: Liquid` 与券 `FREESHIPPING2026`、视频用券 `CODE_DISCOUNT_BLACKFRIDAY` 确认导入并刷新读回。商品、券非空字段的刷新分别 2103、2227 毫秒，页内切换 810、57 毫秒。
+- 2026-12-04。实际上传并刷新读回一张主图和三张 1600×900 截图。用独立审核工作区的实操画面剪辑英文字幕视频，公开 HTTPS 视频能播放 208 秒，分段请求返回 206。Shopify 草稿已保存链接，材料页只剩审核账号凭据空缺。Partner 自动检查仍进行中，提交按钮禁用。
+- 2026-12-04。经用户明确授权，专用审核账号填写到 Shopify 非公开审核表单。刷新确认两个字段保存，上架草稿无字段错误。Partner 自动检查首项报告使用临时店铺的安装入口返回 HTTP 401。当前生产候选的未登记店铺签名安装也会返回 401；新增送审认证流程，保持独立工作区和业务数据边界。
+- 2026-12-04。新增失败测试先复现未登记店铺在合法签名时仍返回 401。开启送审认证后，验证新店的 OAuth 回调、签名、同浏览器状态、只读范围和拒绝重放。待开通页面不读写品牌库表、商品、券或 Vault。40 项定向测试、类型校验与生产构建通过。EC2 候选端口验证两间登记店和合成未登记店均跳 Shopify 授权页，未签名请求仍返回 401。
+- 2026-12-04。Caddy 发布三条公开安装与回调路径，保留原 Brand Hub 服务、旧会话路径和 TapNext 配置。生产实测合成未登记签名请求返回 302，未签名仍返回 401。真实审核店从 Shopify Admin 重走 Open app 和工作区确认，读回同店 Connected。Shopify 配置校验通过。Partner 已再次启动自动检查，等待结果。
+- 2026-12-04。Shopify 上架资料和自动检查回显通过。完成官方要求复核并点击 Submit for review，刷新显示 Submitted，Shopify 正在指派审核员。审核结论及商店正式上架待 Shopify 处理。
+- 2026-12-04。用户要求 EC2 发布本机完整版本并开通自己的独立商家测试账号。只读核对生产普通绑定和公开安装入口均使用审核中的同一应用，提交仍为 Submitted。新建 Hommio Merchant QA 免费开发店，保留原测试和审核店的归属。
 
 ## 2026-12-04 · Points 开放新增动作及首开优先
 
@@ -1987,6 +1989,23 @@
 - 按用户确认提交本机工作区改动，合入远端积分提交 `2ea595e`。变更记录同时保留积分验证与本地 Setup Checklist、集成页面的进度。
 - 推送前浏览器回归复现 Checklist 的旧用例未提供页面会话，因会话门槛重定向登录。定向更新 `setup-checklist.check.cjs`，让用例使用同一受控页面与账号响应，正式鉴权继续由现有入口验证。
 - 121 项定向 Vitest、类型检查、4180 Settings 原生浏览器流程和 9 项 Checklist 浏览器用例通过。受控 Shopify Connected 在 809／1440／1920 px 与 1150 px／150% 缩放下直达 95–112 ms，侧栏进入 115–132 ms。合并后的差异格式检查通过。
+## 2026-12-04 · F14 / Survey 共用圈选维度核对
+
+- 需求。按 Notion《数据标签维度v1.0》的删除线核对 Campaign、Survey 及其他圈选入口，逐项追踪消费者行为能否落到正确 SN 和正式可见性。整组 Product Preferences 与 Purchase Channel 不计入范围。本轮核对规则与证据，生产接入状态另行标明。
+- 规格核对。Notion 原文在 Shopping Behavior、Price & Promotion、Household Profile、Content Interests 共保留 5＋3＋3＋2 项。更新开发清单与本版范围，替代 F14 旧 20 项新建条件口径，保留渠道隔离与既有箱子规则。
+- 数据与入口。沿两个仓库查登记卡清单、开卡与商品埋点、券、社区收藏、菜谱阅读、问卷答案和 Shopify 账号归属。Campaign 新组在浏览器保存；Survey 读正式维度选项。逐项记录已有字段、候选推导及缺口，同时记录发布快照单组分配与已确认多组全匹配的差异。
+- 只读实核。fridgechannel 无 F14 卡资格／证据／目录／分配表和画像函数。QA 824 的 DTC 与 Amazon 各一张登记卡，同一已观测食材以正式 Campaign 函数返回 1 / 0，缺失食材返回 0 / 0。Survey 选项 DTC 为箱和食材，Amazon 仅箱。未发布新内容或变更共享库数据，实际商用覆盖和两端共用 13 项仍待验。
+- 验证。主仓库执行 `npm test -- tests/dashboard/audience-builder.test.ts tests/dashboard/live-survey.test.ts tests/consumer/card-shopping.test.ts tests/consumer/card-open.test.ts tests/consumer/card-earn-read.test.ts`，5 个文件、14 项通过。本次交付为规格与数据核对。
+
+## 2026-12-04 · 正式 SN 受众与消费者可见性
+
+- 用户确认实施。开发清单与本版范围将单纯调研推进为可开发。Campaign、Survey 与共用受众的消费者功能须由服务端判断；沿用历史活动与个人身份边界。
+- 红测。新增 tests/hommio/sn-audience.sql。共享库在回滚事务内按预期报 42883，缺少统一目录函数 hommio_sn_catalog。覆盖真实登记卡、跨渠道、空证据否定条件、分组重叠和去重。
+- 2026-12-04。登记 SN 统一受众。共享库在回滚事务内验证既有 DTC／Amazon 首页、普通与 Toki 问卷返回不变。新活动与问卷共用待购食材，实卡 A 命中，已购后退出，实时覆盖数由 1 变 0；旧规则继续生效。迁移已应用，版本 20261204063654。独立事务验证本卡正式问卷提交家庭人数 3–4 后能匹配，另一卡不继承，重复提交不增加记录。
+- 2026-12-04。同卡同时命中两组的归属断言先失败，原因是管理端按去重后的活动序号推断 Banner 所属。修正后每个 Banner 带独立的活动归属，去重活动数保留；显式重新发布全卡条件时清除旧分组。迁移 20261204064902 已应用，通过完整回滚断言。正式 Survey 的自定义维度与批次、已保存旧条件在编辑器分开显示。
+- 2026-12-04。QA Chrome 实操 `node tests/dashboard/sn-audience-live.check.cjs`（从本机 QA 登录文件读取凭据）。品牌选择香蕉，预览 0 → 1，指定 SN 命中，界面发布 Campaign；Survey 界面保存同一清单条件及家庭人数映射，回读后激活。消费者打开 DTC 首页和 Earn 均看到测试项，Amazon 首页没有该 Campaign，其 Earn 接口为 404。DTC 将香蕉标已购后两项都退出。复验结束并暂停 QA 投放、移除临时清单项。SQL 另验无证据的反向筛选、重填幂等与活动从分组改发全卡。
+- 2026-12-04。QA Chrome `sn-audience-paint.check.cjs` 测有值的已保存条件，从无预存业务结果的直接导航及页内点击到真实字段绘制（毫秒，直达／切换）。1024×768：Campaign 841／53，Survey 452／359。1440×900：682／48，868／372。1920×1080：752／51，367／363。1050×900、页面缩放 125%：734／52，429／725。全页未出现横向溢出。
+- 2026-12-04。受众、现网 Campaign／Survey、消费者与设置引导的定向 Vitest 20 个文件 97 项通过；`npm run typecheck` 与 `git diff --check` 通过。全量 `npm test -- --reporter=dot` 在允许本机回环网络下 833 项通过、3 项失败：开发环境 API key、旧 Campaign 保存函数名断言、Reorder 旧版答卷完成态。这三个失败所指实现及测试均未在本轮修改。
 
 ## 2026-12-04 · Product catalog 移除 Purchase URL 列
 
@@ -2214,6 +2233,7 @@
 - 实现。`magnets.js` 与 `magnets.css` 使用共用下拉和页首返回。新草稿默认 3，越界历史值显示原值提示并等待明确选择，后续步骤按同一规则校验。`admin-campaigns-live.ts` 在保存与发布前验证五档优先级，沿用库字段和正式轮播排序，无数据库迁移。
 - 实际操作。4180 MOSH QA 从新建选择 5，前进后返回核对值，成功从页首回清单。历史记录显示 -3 并阻止推进，未保存测试操作。已保存活动名直达／侧栏约 702／66 ms，受控已存优先级直达／步骤切换约 46／43 ms。
 - 验证。`node --test --test-name-pattern='Banner (first step|legacy priority)|single-audience Experience|audiences preview all matches independently' docs/design/brand-hub-v1.1/audience-builder.check.cjs` 四项通过。用文件原型入口运行 `magnets-parity.check.cjs` 的 `campaign saves exact minute|Campaign Banner wizard walks through image and link` 两项通过。`npm test -- tests/dashboard/live-campaigns-read.test.ts tests/dashboard/audience-builder.test.ts` 十项通过，发布测试补齐正式请求的头与优先级。类型、脚本语法和差异检查通过。
+- 推送前复验。合入登记卡受众的远端版本并保留原有读写分流。候选提交上定向 API 测试 10 项通过，Chrome 受控用例覆盖首次进入、步骤切换、旧优先级及单组与多组 Experience。已保存优先级直达／切换为 48／41 ms，已保存目的地为 51／31 ms。活动清单在 809 px 的样例活动名直达／侧栏切换为 483／61 ms，步骤导航和活动排序断言均通过。正式 QA 登记卡发布脚本的测试优先级改为 5，本次推送前只验证模拟写入。
 
 ## 2026-12-04 · 全局页头返回图标
 
@@ -2273,6 +2293,144 @@
 ## 2026-12-04 · Review 页头放 Save draft 和 Publish
 
 - 按页面批注调整两项操作的布局。延续 F14 的浏览器样例隔离决定，禁止样例受众进入正式发布。
+- 红测。Review 页头只有 Save draft，浏览器断言按预期失败。
+- 实现与验收。可编辑 Review 页头显示次按钮 Save draft 和主按钮 Publish，页尾 Previous 左置。浏览器样例可保存草稿且禁用正式发布。正式发布保留确认、错误重试及 Setup 回跳，沿用未改动的服务端草稿，包括历史活动页目标。4180 受控商品直达／切换 230／33 ms；草稿与正式浏览器 2 项、Setup 2 项、原型 4 项及 Vitest 10 项通过。
+- 推送前复验。合入远端正式登记卡受众后，确认商品应用到各受众组，Review 继续显示确认图。窄窗口回归先捕获图片溢出，复用共享圆角并约束图片宽度后通过。4180 Chromium 的返回图标、Creative、Review 与受众共 6 项通过。受控已保存商品直达／步骤切换为 48–124／31–43 ms，受控 Review 直达为 45–49 ms、切换为 36–43 ms。Vitest 的 Banner、受众与列表读取共 14 项通过。发布已通过受控浏览器请求验证，真实消费者发布待验。
+
+## 2026-12-04 · EC2 完整发布与商家独立 Shopify 测试
+
+- 第三个工作区的 Shopify 签名启动红测先复现 HTTP 401。`src/lib/shopify-oauth-app.ts` 和 `src/api/shopify-public-install.ts` 支持品牌 828 和 `hommio-merchant-qa.myshopify.com` 的独立配对，复用送审应用的商品和优惠券只读权限。签名入口覆盖未知店、跨店和重复配置。未增加或调整业务库表。
+- `npm test -- tests/shopify` 涉及的 8 个测试文件 71 项通过；`npm run typecheck`、`git diff --check`、临时目录 TypeScript 和 Dashboard 完整构建通过。全量 `npm test` 为 831 项通过、5 项失败。失败为开发 API key、旧 Campaign 保存函数名断言，以及三项 Reorder Survey 超时。Brand Hub 当前 Products、Coupons、Campaigns 和 Survey 的实际读取接口在新 QA 工作区均返回 200。
+- EC2 使用镜像 `hommio-brand-hub:local-ed5335d-merchant-qa-20261204`。包含当时本机完整前后端及未提交运行改动，依赖锁与复用镜像一致。Brand Hub 普通及 Shopify 入口统一切至 18192，保留原服务和 `/etc/caddy/Caddyfile.hommio-merchant-qa-20261204T074716Z` 供回滚。隐私页、审核视频及 TapNext 可达，TapNext 路由未变。审核状态仍为 Submitted。
+- 线上浏览器使用独立账号登录，点击 Connect Shopify，实际进入 Hommio Merchant QA 的 Install app 页面，显示 Hommio Brand Hub 和 Products, discounts。用该账号指定审核店被拒绝。新店保留未安装，待用户完成安装、回跳和读回。未连接状态直达与页内进入约 3036／1488 ms，均高于 1 秒。真实已连接显示待其安装后验收。
+
+## 2026-12-04 · F13 Toki 商家密钥绑定指引
+
+- 用户已安装 Toki，希望在品牌后台填写密钥前能知道在哪拿密钥、是否需要选权限、授权后 Hommio 用来做什么。已将页面范围和验收步骤写入 `development-list.md` 与 `this-version.md`。
+- 核对 Toki 官方商家文档及 `src/api/admin-connections.ts`。商家密钥由 Toki Integrations 生成或复制，无逐项授权步骤；现有服务核验 REST、同店身份和含价兑换目录，Manage API 读取被拒绝时由 Toki 确认店铺访问。保留 12 月 3 日确定的激活和换钥边界。[Toki 官方建钥说明](https://www.buildwithtoki.com/docs/merchants/integrations/integrations-and-api-key#generate-and-copy-the-key)
+- 用户提供 Chrome 实店。实际路径为 Shopify Admin → Apps → Toki Loyalty → Integrations → External API integrations → Manage integrations；该店 Integrations 底部无 Toki API Key 卡片。已核实页面字段为 Client ID、Client secret、Callback URL 和 Permissions。此事实更新上一条按官方文档推定所有商家可见 Key 卡片的结论。开发清单和本版范围已修订。现有后端无 Toki OAuth 回调和令牌刷新，实店权限不能按复选框名称推断。
+- Chrome 红测 `node --test docs/design/brand-hub-v1.1/toki-credentials.check.cjs` 在 4180 正确绘制当前状态后，因页面缺少 `Connect your Toki store` 指引失败。测试也覆盖权限被拒、同店接受及更换密钥。
+- 实现。`insights.js` 在现有 Connection 状态与密钥输入之间展示两种 Toki 入口、同店 Shopify 链接及权限处理。`insights.css` 沿用设置页间距、表面和强调样式。真实 Chrome 检查页面布局后补足链接下划线。激活接口和表结构无改动。
+- 验证。4180 的 `toki-credentials.check.cjs` 和现有 `settings-native.check.cjs` 通过。三份相关 Vitest 文件 6 项通过，`npm run typecheck` 与 `git diff --check` 通过。Hommio Merchant QA 实际直达并从 Integrations 返回详情，四种桌面布局真实 `Not connected` 绘制为 437–726／335–863 毫秒，无横向溢出。真实商家 OAuth、已连接数据与生产发布仍待验。
+
+## 2026-12-04 · F05 · 按品牌预览当前编辑与真实卡交付
+
+- 需求。品牌运营希望配置后直接看到本品牌消费者效果，并能核对多个 Campaign 对各自受众的实际交付。登记于开发清单及本版范围，方案待确认。
+- 可执行性。核对 D02、D21、D22、Campaign Review 和 Recipes 的已有决定。Brand identity 手机框默认加载开发演示，颜色消息未带品牌数据。当前按 SN 预览校验品牌和渠道，读取正式结果及匹配，但草稿展示仍受 SN 事实和当前时间限制。食谱已具备临时只读预览的品牌访问校验。
+- 方案。正式预览复用消费者渲染，默认从当前编辑对象即时看效果。Campaign 可换受众组查看其草稿，并通过可选 SN 核对发布态、草稿叠加和正式顺位。建议替换 D02／D21 的固定开发地址依赖，沿用 D22 和 F05。当前仅记录规格和来源，正式渲染、生产会话、真实浏览器及一秒指标待验。
+
+## 2026-12-04 · F13 Toki API Key 入口公开复查
+
+- 查阅 Shopify App Store 商家评论、Shopify Community、Reddit、供应商集成教程及 Toki 更新日志。未找到其他商家的同类可核实报告或入口移除公告。Omnisend、Greenspark 的教程使用各自生成的密钥，不构成 Toki 商家 Key 的开通证据。
+- 复核 Toki 商家指南、Manage API 与 `/public/schema`。当天规范返回 HTTP 200，活动读取列 Key 或 OAuth，GraphQL 仅列 OAuth，而 Manage API 指南仍示范商家 Key。公开定价将 Custom integrations 列于 Power，未写商家 Key 的最低套餐。结论补入开发清单和本版范围，实店入口可见条件和实际 GraphQL 权限待确认。[商家指南](https://www.buildwithtoki.com/docs/merchants/integrations/integrations-and-api-key) · [开发者指南](https://www.buildwithtoki.com/docs/manage-api) · [OpenAPI](https://api.buildwithtoki.com/public/schema) · [定价](https://www.buildwithtoki.com/pricing)
+
+## 2026-12-04 · F05 · Preview 独立菜单与画像模拟
+
+- 需求。用户在更新代码后确认将内部预览从 Brand identity 移到其下方同级菜单。左选通用画像标签，右看该画像的消费者体验。取代同日 F05 上条将 Live preview 留在 Brand identity 的入口建议。已把产品决定和拟商用步骤写入开发清单及本版范围。
+- 可执行性。核对 Brand Hub `9316762` 的现行 Settings、固定演示地址、登记卡首页及共用 13 项标签目录。消费者主项目的正式路由已带业务事件，预览须复用展示组件并隔离读写入口。正式目录现有查询附带全卡统计，预览首屏建议独立取轻量目录。当前实现按 SN 和真实证据匹配，模拟事实将作为共用规则的第二种输入。
+- 方案与证据。发布态作为默认基线，允许 Brand identity 或 Banner区配置带入单份当前草稿。显示多个命中活动的生产顺位及未展示原因。真实覆盖人数、外部证据和个人核验独立区分。先交 For You 商用闭环，其他消费者页面逐项接入。交付方案待确认，未修改运行代码，生产消费者渲染、真实实卡对照及一秒耗时待验。
+- 交互示意。使用虚构品牌与活动，在 `docs/design/brand-audience-preview-mockup.html` 展示独立菜单、左侧画像标签和消费者画面。用 Playwright 启动 Chrome 验证多活动叠加、Banner 切换、换标签、切渠道、清空回退，以及 320／736／1024 px 宽度无横向溢出。此验证只覆盖示意，正式功能仍待开发。
+
+## 2026-12-04 · F13 · Toki OAuth 工期评估
+
+- 按用户要求核对逐店 OAuth 的改动范围。现有 Klaviyo 接入可参考授权回调和刷新，Toki 激活、连接复查、目录同步及消费者会员查询共用长期凭据的假设。现有 Toki 业务请求已使用 Bearer，店铺核验、目录解析和积分去重逻辑可复用。
+- 开发清单和本版范围已记录条件估算。范围覆盖新旧凭据共存与实店读写回归。店铺 OAuth 授权、权限勾选和刷新仍待实测，本次仅核对接口规范和现有代码。
+
+## 2026-12-04 · F13 · Toki 商家 API 和 OAuth 字段对照
+
+- 用户要求先确定两种凭据调用哪些接口及其请求、响应字段。重新下载 Toki 公开 OpenAPI 与 Manage GraphQL 字段定义，按 HTTP 方法和路径计得 45 个双凭据 REST 操作和一个 GraphQL 入口。
+- 对照 `src/integrations/toki-client.ts` 的三个 REST 操作及目录查询的完整字段路径，核出会员余额是字符串、兑换积分价是浮点数、规则 ID 官方允许为空而现有解析要求非空。接口明细写入 `docs/consumer-integration.md`，并同步开发清单与本版范围。仅调研，未用真实凭据读取会员或发分。
+
+## 2026-12-04 · F10 · 消费者 Quikr 手机语音
+
+- 需求与规格。用户反馈手机点击 Speak 时 Listening 闪现即消失。核对 12 月 2 日实卡语音确认及 12 月 3 日共享 Type／Speak、备用录音记录，并把状态、补救操作和验收写入开发清单及本版范围。浏览器提供开始收音事件，可用现有语音钩子和操作区完成。真机触发事件待复验。
+- 红测。消费者 Chromium 320 × 568 触控下的四条新用例均失败。启动时页面未收到收音事件已显示 Listening，提前结束误报 No speech，拒绝麦克风后自动显示输入框，浏览器中断后直接回到 Speak 且无原因。
+- 实现。`useVoiceInput.ts` 按浏览器收音事件更新状态，区分中断、启动失败与收音后无语音。`CardQuikr.tsx` 把语音反馈放在操作旁，只在主动打开打字入口时聚焦输入框，继续让消费者先审阅草稿再搜索。旧预览的共享语音视图也同步显示等待状态。
+- 补充规格与红测。旧预览的独立收音页在失败时仍会自动跳回会话并聚焦键盘，也符合闪回表现。开发清单补充旧预览留在收音页并显式选择重试、打字或返回。权限失败和浏览器不支持的两条留屏断言均按预期失败。
+- 旧预览修正。`Quikr.tsx` 和 `VoiceCapture.tsx` 在失败时保留收音页和操作，停止失败状态下的动画。用户可重试、不支持时可切换打字，也可取消返回。
+- 回归。消费者 Chromium 的 Quikr 实卡及旧预览 22/22 通过，包含 320 × 568 触控下等待、听写、中断、拒绝权限、静默结束、取消及重试。原有草稿纠正、显式搜索和备用录音分别确认通过。`VITE_HOMMIO_CARD_ENTRY=true npm run build` 及两仓库 `git diff --check` 通过。Brand Hub Quikr 菜单及快捷 API 定向 4/4，类型检查通过。
+- 真实首屏。登记的 MOSH QA DTC 卡经 4180 读取真实快捷菜单。消费者正式构建在 Chromium 触控新会话以 Find a bar 出现在视口的绘制帧计时，320、390、430 px 的冷开／从已加载 For You 切入分别为 528／911、410／313、408／459 ms，菜单每次一条请求。早期由测试端轮询判断元素可见时，320 px 曾记录冷开 1004 ms、切入 1347–1450 ms，包含轮询及部分首页未加载下的等待。iOS／Android 真机权限与真人录音仍待复验。
+- 窄屏操作。320 × 568 Chromium 打开真实 MOSH 测试卡，在模拟权限拒绝后，提示、Type、Try voice again 和底部导航均在同一视口内可见，输入框保持关闭。
+- EC2 发布。消费者仓库 `main` 已推送 `7ed893d`，登记卡生产构建以 `hommio-tapnext:7ed893d` 上线。TapNext 静态流量切到 18193，同域消费者 API 沿用已验证的路由。保留 18181 容器和 `Caddyfile.before-tapnext-7ed893d-20261204T103236Z` 供回滚。公网构建 SHA-256 与本地一致，TapNext 和 Brand Hub 健康入口均返回 200。线上 Chromium 320 × 568 用真实 MOSH 菜单与模拟麦克风事件走通等待、收音、权限拒绝、重试及草稿，并验证旧预览报错时停在收音页，主动切换才进入打字。真机语音仍待复验。
+- 真机反馈。18:34 录屏为 Android Chrome 的 `tapnext.hommio.ai` 实卡。两次点击后显示 Voice input was interrupted，证明新版提示已上线，但浏览器识别持续中断。当前线上实卡 `view=voice` 为 false；现有备用录音也不会在 aborted 后启用。开发清单及本版范围补充同一 Speak 入口使用品牌已启用的录音、保留两次确认与线上 MOSH QA 配置。
+- 真机修正的红测和实现。Android、无浏览器识别及识别被中断的三条录音入口断言先失败。`CardQuikr.tsx` 使用现有能力接口选择录音，`VoiceRecording.tsx` 复用 MediaRecorder 和发送确认，触控按钮增加可点击面积。24 项相关 Playwright 用例、实卡正式构建及差异检查通过。
+- 线上切换。消费者 `main` 推送并部署 `bab01af`。EC2 18194 仅承接消费者的 Quikr `view=voice`，只开启 MOSH QA 824；消费者静态构建切至 18195。候选用合成英文音频通过真实 Groq 转写。公网资源校验值一致，实卡能力返回 enabled，两站健康入口返回 200。保留 18193 容器和 `Caddyfile.before-tapnext-bab01af-20261204T104139Z` 供回滚。
+- 公网操作。Android 规格 Chromium 注入合成音轨，由真实 MediaRecorder 录制。点击 Speak 后显示 Recording，结束后仅在点击发送时上传一次，真实 Groq 转写进入可编辑草稿，未提交搜索。录屏音频未用于转写。本机 Chromium 虚拟设备停在等待麦克风，实际手机的麦克风权限仍待复验。Brand Hub 转写定向测试 3/3。
+- 公网首屏。Chromium 320、390、430 px 新会话分别在 8143／2679／7786 ms 冷开绘制真实 MOSH 快捷名称，从已加载 For You 切入分别为 512／762／523 ms。直达菜单请求为 376–473 ms，公网冷开未达到一秒目标。
+
+## 2026-12-04 · F14 历史圈人页面与当前受众存储核对
+
+- 用户要求先还原昨晚最后一次 Bayro 提交及全卡／Batch 的来源，确认选人后再讨论品牌 Preview。Git 本地历史记录作者为 beril-dotcom，12 月 3 日北京时间 21:05:04 的 55dc08c 直接继承 918602a。其历史回归明确断言新建组没有 Audience Source 和 Batch 选项，已存 Batch 可编辑。当前普通新建默认走 sn-v1 分组，Setup 发布向导另有全部登记卡和指定单批次选择。
+- 两份离线页从对应提交提取原向导、控件、样式及相关样例脚本，包装层负责离线样例读取、文件跳转、定位 Audience 和版本标识。Chrome 中在 55dc08c 选择 Purchase Intent = High 两组，各匹配样例 18，总匹配 36、去重 18。918602a 实际切换全部卡、按条件、添加两个样例箱和食材。两份截图记录对应操作后的状态。
+- 对 fridgechannel 的 public 目录执行只读查询。hommio_campaign.sn_groups、draft_payload、hommio_audience_rule 和 13 个标签定义已存在。3 条 Campaign 有带 name 的 sn_groups。hommio_saved_audience 和旧 assignment 表的 to_regclass 均为空。已有 fc_segment.name、fc_segment_version.rules 等独立分群结构。推荐范围写入开发清单及本版范围，等用户看页确认。
+
+## 2026-12-04 · F14 每组 Batch 与正式标签
+
+- 用户确认每个 Audience 单独选卡范围，默认全部登记卡，可选多个 Batch 及 13 项正式标签，沿昨晚命名组体验。核对 55dc08c、918602a 与现行 sn-v1 后，已更新开发清单、本版范围。用户授权隔离通过后应用共享库并验实卡。
+
+- F14 独立范围红测：隔离 PostgreSQL 复现旧函数拒绝无标签命名组（22023），编辑器测试复现新组 cardScope 缺失。新增 sn-audience-batch-db 与 sn-audience-batch-editor 检查。
+- F14 数据库：新增组范围校验、限定渠道批次目录、草稿校验与登记卡范围匹配。5 张隔离样例卡覆盖正反例，核对共享库待替换函数与仓库基线的摘要一致。
+
+## 2026-12-04 · Community Discovery 后台自动采集
+
+按用户启动的 QA 824 DTC 任务核对待办和规则快照，并补上持续领取、公共来源核实及租约回传。规格记入开发清单和本版范围。沿用 2026-12-03 确认的全部所选平台完成后提交、真实零结果允许完成和源不可用时报失败。
+- F14 编辑器已接入本渠道批次和 13 项正式标签，分四类选择；支持组内 AND、OR 条件，切范围使历史预览失效。草稿、逐卡预览、投放共享相同组标识；编辑器红测转绿。
+- F14 隔离测试通过后，按授权将迁移 20261204103352 应用到 fridgechannel；已核对迁移历史。消费者合同与库表文档补充字段流向。
+
+- 首轮测试：`npm test -- tests/dashboard/community-discovery-automation.test.ts` 已失败，提示后台自动采集模块尚未实现。测试覆盖按快照搜原帖、来源失败、空结果和持续轮询。
+- 实现：`src/services/community-discovery-worker.ts` 通过原子领取 RPC 和现有租约定时消费。每个已选平台独立搜索，原帖必须在搜索工具打开过。不会复制图片或猜商品关联。外部采集接口保留，内部轮询在明确启用且凭证齐全时启动，复用 4180，无新迁移。
+- 线上实操：QA 824 DTC 的任务 `3fa5fd71-07a3-4879-b0a4-cc02c7b35334` 从 queued 领取一次并结束为 Failed。搜索发现第三方样本索引，但无法完成选中平台的原帖核验，未提交帖子。共享库回查该任务新增 0、原 Library 仍为 3。本机 4180 真实登记磁贴接口同样返回 3 条，单次接口耗时 2.12 秒（非页面绘制计时）。浏览器打开线上和本机 Community 时登录的是其他品牌，此轮未完成 QA 824 页面绘制计时。真实采集器成功路径仍待配置服务端搜索密钥并通过原帖验收。
+- 验证：Community 自动采集、交接 API、正式 Library 和消费者接口共 22 项定向测试通过。 `npm run typecheck` 与 `git diff --check` 通过。
+- F14 实卡验收：品牌 824 的同一 QA 登记卡在全渠道组与多箱标签组各命中一次，覆盖去重为 1。仅从第二组移除所属箱后，按 SN 的预览由两组变为一组。发布后，消费者页面实际显示第一组的活动，Amazon 实卡未收到。QA 发布已结束；保留一份单独的未发布草稿供查看。
+- F14 交互细节：红测发现编辑早先的 OR 分支会把 AND 规则加到最后一个分支，已修正为在对应分支添加。数据库逐一接受 13 个标签的实际选值；该 QA SN 在这一组对照中命中 5 项，与 13 组汇总一致。
+- F14 性能：复测中直达曾用 1554 ms、切换曾用 3049 ms。定位到已保存配置等待标签选项和整渠道 Campaign 列表。编辑页先显示已保存的组名、范围及数量，后台按品牌、渠道、活动 ID 单条读取详情，并跳过无关的全渠道计数。API 和独立 PostgreSQL 红测转绿后，更新共享库迁移 20261204104652。
+- F14 最终验收（本机 4180、共享 fridgechannel、品牌 824 DTC）：保存草稿 b56f43da-7c1a-4b1f-a439-4903a1c81ecc，冷开与从 Basic 点击 Audience，实测已保存首组名及卡范围从导航／点击到绘制。1024×768 为 887/92 ms，1440×900 为 654/247 ms，1920×1080 为 715/74 ms，1024×900、125% 为 793/46 ms。四种窗口页面横向溢出均为 0；浏览器实际操作覆盖列表新建、默认全卡、独立双箱、空选校验、13 标签四类、两个 OR 分支、指定分支加 AND、保存重开、每组 Experience、指定 SN 和消费者轮播。
+- F14 最终命令：`npm run typecheck` 通过；`npm test -- tests/dashboard/audience-builder.test.ts tests/dashboard/live-campaigns-read.test.ts tests/dashboard/admin-campaigns.test.ts tests/dashboard/setup-checklist.test.ts` 32/32；以 AUDIENCE_PGLITE_MODULE 指向独立 PGlite 运行 `node --test tests/dashboard/sn-audience-batch-{db,editor}.check.cjs`，3/3；旧样例 Batch 与排除的 Chrome 回归 2/2。使用 HOMMIO_QA_LOGIN_FILE 运行 `node tests/dashboard/sn-audience-batch-live.check.cjs` 与 `node tests/dashboard/sn-audience-batch-paint.check.cjs b56f43da-7c1a-4b1f-a439-4903a1c81ecc 'Channel members'` 均通过。最终实卡活动 cdcf18b8-6c06-4c95-a9c5-d9c52b69fd80 验收后已结束。
+
+## 2026-12-04 · F10 · Quikr 自动目录与品牌直达链接
+- 用户要求核对旧版配置。当前正式表格的商品和优惠只保存浏览器草稿。旧页和接口已有 Add link，正式页缺入口。已登记本轮固定商品／优惠、服务发布及自定义入口。现有 SQL 铺入产品、活动、服务和普通链接，没有优惠名称。实卡继续按当前品牌和渠道的已发布事实过滤。
+
+## 2026-12-04 · F05 · 独立 Preview 的交互与消费者接入评审
+
+- 需求：沿用本日已验收的 F14 Audience，以当前登录品牌、渠道、单张模拟卡所属 Batch 和 13 项画像事实预览消费者页面。本轮交付交互、草稿对照与跨仓接入方案，状态为待评审。
+- 核对 F14 批次匹配函数、首页 Banner 合成和五位上限，以及消费者 CardLayout、CardHome 和开发态预览。规格补齐单箱与空箱的语义、草稿/发布切换、未来时间、真实排序、同优先级稳定标识、同活动多组命中和分模块验收。记录在 development-list.md、this-version.md。本轮仅审阅接口与源码并交付规格，消费者并版、共享库与浏览器功能验收留待实施。
+- 红测确认现有配置读取没有自定义链接，服务关键词不会写入。当前表格保留四列和服务弹窗，商品／优惠仅显示同步来源和目的地；正式新增、编辑自定义链接和服务配置都使用现有表。受控 Chrome 覆盖新增保存、刷新编辑、权限、服务发布失败后保留输入和重试。实机 Tuft & Paw 查看已入库商品与两个固定钱包入口，点击 Add link 和查件 Edit 后取消，未修改该品牌。
+
+## 2026-12-04 · Community Discovery 独立采集自动化
+
+用户明确 Start Discovery 只入队，搜索和回写由 Hommio 外部自动化执行，外部启停由用户掌控。本条取代前一条「Community Discovery 后台自动采集」中的服务内启动方案。已更新开发清单和本版范围。
+- 失败测试：`npm test -- tests/dashboard/community-discovery-external.test.ts` 因独立 worker 不存在而失败。用例覆盖服务进程不启动采集、空队列不调用 AI、使用原租约回传及过期租约停止回传。
+- 4180 真实 Tuft & Paw DTC、1280px，以首个同步商品 The Minimal Snowboard 可见计，直达 573／492 ms，侧栏切入 784 ms。首开同时请求正式配置与商品目录。MOSH QA 实卡实搜「Which bars have more than 10 g of protein per bar?」返回五款带 12 g／20 g 每条证据的现有商品。实搜 QA reward coupon，实际点击打开同一 SN 券包的优惠弹窗，显示 69／100 分及锁定状态。读回 QA 文档含 7 商品、4 优惠、5 活动和 5 固定入口。该 QA 无既有自定义链接，当前登录的实际品牌只验表单和取消，自定义发布／重读以受控 Chrome 验收。
+- 品牌后台定向 49 项、消费者 Chromium 21 项、Brand Hub 类型检查和两个仓库构建通过。新接口沿用已有表和租户鉴权。
+- Brand Hub Quikr Chrome 10 项行为和布局均覆盖。一秒断言在并行构建时有一次 1358 ms，单独复跑通过。809／1440／1920／768px（窄窗含缩放）独立页面的直达 189–350 ms、侧栏 92–111 ms。
+- 实现：移除 Brand Hub 启动时的 worker 钩子。新增 `src/workers/community-discovery.ts` 作为独立入口，使用现有 HTTPS 交接接口，不读取数据库凭据。用户通过外部调度器或进程启停控制，测试覆盖空队列跳过 AI、任务快照搜索、原租约回传及停止后不再领取。
+- 验证：26 项 Community 定向回归、`npm run typecheck`、`git diff --check` 通过。实际执行 `--help` 正常，清空独立凭证后执行 `--once` 以配置错误退出。本机未配置独立 worker 地址和两把密钥。线上自动化未启用，当前会话缺少 Codex 自动化编辑入口。未执行线上领取探测，等待独立执行环境配置后再验收。
+
+## 2026-12-04 · F05 · 直接嵌入消费者应用的边界核对
+
+- 用户要求复核以画像替代 SN 取证、由同一个消费者页面展示的思路。核对 CardLayout 的开卡事件、CardHome 的券记录读取以及服务端品牌和渠道校验。开发清单和本版范围补入部分画像、个人状态、同版本部署及新增数据依赖的验收口径。此步为方案评审。
+
+## 2026-12-04 · MOSH 与 Tuft & Paw 测试 SN 补登记
+
+- 用户报告刚建立的批次 SN 在消费者端显示 This card has not been registered。线上 TapNext 用 MOSH 订单 150 和 Tuft & Paw 订单 156 各一张新卡复现。共享库确认原 MOSH 实卡已关联同品牌 magnet，新测试 SN 当时只写入 hommio_card。
+- 修复：在共享库为 MOSH 29 个及 Tuft & Paw 6 个测试 SN 补同品牌 magnet 记录，Tuft & Paw 使用该品牌专用的测试磁卡配置。六个批次按原 SN 清单调用 hommio_register_box，事务内验证每张卡的订单渠道和消费者上下文。
+- 验证：提交后逐箱重查，订单 150 的三批各 10 张、订单 156 的三批各 2 张全部可解析。线上 TapNext 重开原报错的两张卡，MOSH 显示 Chocolate Sea Salt 活动，Tuft & Paw 显示品牌首页和未精选商品的空态。
+
+## 2026-12-04 · F10 · Quikr 配置表只显示动作链接
+- 用户复核后明确固定 Find products／Find offers 无需占配置行。取代上一条只读展示决定。Brand Hub 保留可编辑服务和新增、编辑自定义直达链接；消费者固定入口和 Markdown 的自动数据源照常按原合同提供。
+- 回归先在 Chrome 复现正式页面仍有 Find products 行（期望 0、实际 1）。更新 `quikr-destinations.js`、`first-resource-read.js` 和 `resources.css`，去掉正式配置的两组固定行、相关布局和商品请求，保留既有 Add link、Edit、鉴权和保存。浏览器用例覆盖两渠道、现有服务、品牌链接新建和再次编辑。
+- 在本机 4180 的 Tuft & Paw DTC 浏览器会话确认两组固定入口消失，Add link 显示名称、说明和 URL，查件行 Edit 可打开并取消。本账号的查件配置为 Needs link，未写真实品牌记录。1280px Chrome 测试配置以已存查件 URL 绘制为计时终点，直接打开 488 ms，侧栏切换 88 ms。
+- Chrome 全组第二次测得查件地址直接打开 710 ms、侧栏 40 ms。11 项中 10 项当次通过，服务编辑等待按钮有一次超时，定向复跑服务编辑、品牌链接新增与修改、固定行移除与零商品请求共 3 项全部通过。
+- 54 项定向接口、消费者菜单及后台入口测试通过。全仓 `npm run typecheck` 和 `npm run build` 均在 `campaign-banner.service.ts` 的 `sharp.OverlayOptions` 类型上停止。本机安装 `sharp@0.35.1`，锁定版本为 `0.35.5`。
+
+## 2026-12-04 · F05 · 独立 Preview 首期开发
+
+- 用户确认实施。品牌后台拉取 ad6361d，保留本地提交并重放到 aedc0eb；解决文档及 Creative 与 Audience 页面冲突。消费者 bab01af 已是远端最新。双方未提交改动保留。
+- 红测先复现了预览接口缺失及无 SN 的首页函数缺失。新首页 SQL 在隔离 PostgreSQL 对照原首页原始 JSON 通过，覆盖多个活动、同活动两组、六个顺位、无批次、默认回退和草稿替换。已收到共享库接入及实卡复核授权。
+
+## 2026-12-04 · MOSH 与 Tuft & Paw 订单演示补全
+
+- 用户要求两笔测试单及各自的批次尽量使用完整且真实形态的数据。开发清单和本版范围登记 D05 演示数据。核对订单 150 和 156 当前缺少金额、配送与签样，页面正式读取也未透出对应的详情字段。
 
 ## 2026-12-04 · Orders 侧栏收纳 Batches
 
@@ -2428,3 +2586,11 @@
 - 红测。4180 受控清单返回零条活动时，Chromium 等待「No campaigns yet」超时。
 - 实现。`magnets.js` 根据筛选前的当前渠道清单选择空状态，空清单复用页头创建链接，筛选无匹配继续使用共享入口。
 - 验收。两个定向 Chromium 用例通过，已在受控空清单中用键盘打开向导，并覆盖桌面尺寸。4180 MOSH QA DTC 实点 Clear filters 恢复列表。Tuft & Paw DTC 实库为零，当前登录会话为 MOSH QA。首屏耗时见开发清单。类型、脚本语法和差异检查通过。
+
+## 2026-12-04 · 合并 Preview 和 Quikr
+
+- 用户确认两项以远端代码为主。沿用 Settings → Preview 的画像模拟、Campaign Review 的登记卡 SN 核对和 Quikr 的可配置链接。取代「Engagement 统一消费者预览」「Preview Audience 多选与移除手动 SN」和「Quikr 目的地址取消编辑模式」对冲突入口的决定。已写入开发清单和本版范围。
+- 实现。合入远端 `profile-preview`、登记卡受众和 Quikr。品牌与活动编辑使用远端预览，食谱、社区及其他资源从原入口打开各自的只读预览。为避免与远端活动预览路由冲突，资源预览使用 `/brand/magnets/context-preview`。保留本地 Banner 空清单、Creative 缺链接商品、订单、Shopify 同步和优惠券回填。
+- 验收。4180 受控 Chromium 核对画像、箱子、DTC／Amazon、编辑快照及桌面宽度，Banner 标题直达／侧栏约 150／65 ms。Quikr 三项受控浏览器、Creative 两项、食谱只读预览及 Banner 空清单通过。78 项定向 Vitest、类型及差异检查通过。生产画像和共享库变更未在本轮验证。
+
+- 复验。Quikr 5 项浏览器检查通过，受控物流链接直达／侧栏约 163／47 ms。Campaign Review、前五张 Banner、批次和订单的 5 项复验通过。809 px 受控 Campaign 名称直达／列表进入约 281／74 ms，订单批次数直达／列表进入约 281／32 ms。

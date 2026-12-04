@@ -114,6 +114,7 @@ async function readConditionalConfiguration(customerId: number, storeRead: Promi
 function draftBatchIds(draft: Record<string, unknown>) {
   const legacy = array(draft.audience).filter(rule => rule.kind === "batch").map(rule => rule.boxId);
   const grouped = array(draft.audienceGroups).flatMap(group => {
+    if (group.cardScope === "batches" && Array.isArray(group.batchIds)) return group.batchIds;
     const rules = Array.isArray(group.filters) ? array(group.filters.flat()) : [];
     return rules.flatMap(rule => rule.filter === "batch" && rule.operator === "is" && Array.isArray(rule.values) ? rule.values : []);
   });

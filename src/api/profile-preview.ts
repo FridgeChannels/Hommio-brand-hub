@@ -1,0 +1,60 @@
+import {randomUUID} from "node:crypto";
+import type {IncomingMessage,ServerResponse} from "node:http";
+import {getSupabase} from "../clients/supabase.client.js";
+import {AuthError} from "../lib/auth/errors.js";
+import {isUuid} from "../repositories/hommio-brand.repo.js";
+import {cardOutbound} from "./card-outbound.js";
+import {forYouData} from "./for-you-data.js";
+import {getRequestCustomerId} from "./tenant-context.js";
+import {errorJson,json,readJsonBody,toErrorMessage} from "./http.js";
+
+class InvalidProfile extends Error {}
+const object=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==="object"&&!Array.isArray(value);
+
+export function profileInput(body:unknown) {
+  if (!object(body)||Object.keys(body).some(k=>!["channel","box","facts","at","draft"].includes(k))) throw new InvalidProfile("Invalid profile.");
+  const {channel,box=null,facts={},at=null,draft=null}=body;
+  if (channel!=="dtc"&&channel!=="amazon") throw new InvalidProfile("Choose a channel.");
+  if (box!==null&&(typeof box!=="string"||!isUuid(box))) throw new InvalidProfile("Choose one batch.");
+  if (!object(facts)||Object.keys(facts).length>13||Object.values(facts).some(v=>!Array.isArray(v)||!v.length||v.length>100||
+    v.some(x=>typeof x!=="string"||!x.trim()||x.length>260))) throw new InvalidProfile("Choose valid profile facts.");
+  if (at!==null&&(typeof at!=="string"||!Number.isFinite(Date.parse(at)))) throw new InvalidProfile("Choose a preview time.");
+  if (draft!==null&&(!object(draft)||Object.keys(draft).some(k=>!["id","snapshot"].includes(k))||
+    (draft.id!=null&&(typeof draft.id!=="string"||!isUuid(draft.id)))||(draft.snapshot!=null&&!object(draft.snapshot))||
+    (!draft.id&&!draft.snapshot))) throw new InvalidProfile("Choose one draft.");
+  return {channel:channel as "dtc"|"amazon",box,facts,at,draft};
+}
+
+export async function handleProfilePreview(req:IncomingMessage,res:ServerResponse,url:URL) {
+  const options=url.pathname==="/api/admin/profile-preview/options";
+  res.setHeader("Cache-Control","private, no-store");
+  try {
+    const owner=await getRequestCustomerId(req,res);
+    if (!(req.method==="GET"||(!options&&req.method==="POST"))) return errorJson(res,405,"Method not allowed.");
+    if (req.method==="POST"&&(req.headers["sec-fetch-site"]==="cross-site"||req.headers["content-type"]?.split(";")[0]!=="application/json"))
+      return errorJson(res,403,"A same-origin JSON request is required.");
+    const input=profileInput(req.method==="GET"?{channel:url.searchParams.get("channel")}:await readJsonBody(req,200_000));
+    const db=getSupabase(),scope={p_customer:owner,p_channel:input.channel};
+    if (options) {
+      const [catalog,drafts]=await Promise.all([
+        db.rpc("hommio_sn_group_editor",scope),
+        db.from("hommio_campaign").select("id,name,updated_at").eq("customer_id",owner).eq("channel",input.channel)
+          .not("draft_payload","is",null).order("updated_at",{ascending:false}),
+      ]);
+      if(catalog.error||drafts.error)throw catalog.error||drafts.error;
+      return json(res,200,{...catalog.data,drafts:drafts.data});
+    }
+    const [scene,resolve]=await Promise.all([
+      db.rpc("hommio_profile_preview",{...scope,p_box:input.box,p_facts:input.facts,p_at:input.at,p_draft:input.draft}),
+      cardOutbound({customer_id:owner,channel:input.channel}),
+    ]);
+    if(scene.error)throw scene.error;
+    const view=(data:typeof scene.data)=>({home:forYouData(data,resolve),placements:data.placements});
+    json(res,200,{session:randomUUID(),expiresAt:Date.now()+300_000,at:scene.data.at,
+      published:view(scene.data.published),projected:scene.data.projected?view(scene.data.projected):null,draftIssue:scene.data.draftIssue});
+  } catch(error) {
+    const invalid=error instanceof InvalidProfile||error instanceof SyntaxError||object(error)&&error.code==="22023";
+    const status=error instanceof AuthError?error.statusCode:invalid?400:500;
+    errorJson(res,status,status===500?"Preview could not load. Try again.":toErrorMessage(error,"Preview unavailable."));
+  }
+}

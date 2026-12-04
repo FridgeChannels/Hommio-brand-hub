@@ -46,33 +46,55 @@
   const valueLabel = (id,value) => id==='purchase_history'&&value==='First-time'?'First-time Buyer':value;
   const knownValue = (filter,value) => filter.values.some(available=>available.toLowerCase()===value.trim().toLowerCase());
   const audienceName = (group,index) => group.name.trim()||'Audience '+(index+1);
-  const newGroup = groups => ({
-    id:crypto.randomUUID(),type:'custom',filters:[[emptyRule()]],exclusions:[],
+  const newGroup = (groups,registered) => ({
+    id:crypto.randomUUID(),type:'custom',exclusions:[],
+    ...(registered?{cardScope:'all',batchIds:[],filters:[]}:{filters:[[emptyRule()]]}),
     name:'Audience '+(1+Math.max(0,...groups.map((group,index)=>Number(/^Audience (\d+)$/.exec(group.name)?.[1])||index+1))),
   });
   const issueText={
     empty:'Select at least one filter',
+    batches:'Select at least one batch.',
     incomplete:'Complete the highlighted filters.',
     unavailable:'Not enough data to calculate this audience',
     name:'Enter an audience name.',
   };
 
-  window.createCampaignAudience = ({sample,draft,setDraft,panel,btn,field,select,active}) => {
+  window.createCampaignAudience = ({sample,draft,setDraft,panel,btn,field,select,active,live}) => {
     const {catalog}=sample;
+    let products=sample.products,coupons=sample.coupons,registered=false;
+    let filterSections=standardFilters;
     let state;
-    const filters=new Map([...standardFilters.flatMap(([,items])=>items),['batch','Batch','single']].map(([id,label,type])=>{
+    const sampleFilters=new Map([...standardFilters.flatMap(([,items])=>items),['batch','Batch','single']].map(([id,label,type])=>{
       const evidence=catalog.filters.find(row=>row.id===id);
       return [id,{label,type,operators:operatorsByType[type],values:evidence?.values||[],available:Boolean(evidence?.available)}];
     }));
 
+    let filters=sampleFilters;
+    function selectSource(c) {
+      registered=live.enabled(c);
+      if(!registered){
+        filters=sampleFilters;filterSections=standardFilters;products=sample.products;coupons=sample.coupons;
+        return;
+      }
+      const rows=live.catalog()||[];
+      filters=new Map(rows.map(row=>{
+        const type=row.multiple?'multi':'single';
+        return [row.key,{label:row.label,type,operators:operatorsByType[type],available:true,source:row.source,
+          options:row.options,values:row.options.map(option=>option.value)}];
+      }));
+      filterSections=standardFilters.map(([category,items])=>[category,items.filter(([id])=>filters.has(id))])
+        .filter(([,items])=>items.length);
+      products=live.products();coupons=live.coupons();
+    }
     function current(c) {
+      selectSource(c);
       const key=H.channel()+'/'+c.id;
       if(state?.key!==key)state={key,checked:new Set(),job:null,feedback:null};
       return state;
     }
     function startCustom(c) {
       if(!groupsOf(c).length){
-        c.audienceGroups=[newGroup([])];
+        c.audienceGroups=[newGroup([],live.enabled(c))];
         setDraft(c);
       }
     }
@@ -88,7 +110,12 @@
     function groupIssue(group) {
       if(!group.name.trim())return 'name';
       const includes=group.filters?.flat()||[];
-      if(group.type==='custom'&&(!includes.length||includes.every(rule=>!rule.filter)))return 'empty';
+      if(registered&&group.cardScope==='batches'){
+        const choices=new Set(live.batches().map(box=>box.id));
+        if(!group.batchIds?.length||group.batchIds.some(id=>!choices.has(id)))return 'batches';
+      }
+      const scopeOnly=registered&&['all','batches'].includes(group.cardScope)&&group.filters?.length===0;
+      if(group.type==='custom'&&!scopeOnly&&(!includes.length||includes.every(rule=>!rule.filter)))return 'empty';
       const issues=[...includes,...(group.exclusions?.flat()||[])].map(ruleIssue).filter(Boolean);
       if(issues.includes('unavailable'))return 'unavailable';
       return issues.length?'incomplete':'';
@@ -107,7 +134,9 @@
       const includes=group.type==='remaining'?'All other eligible households':
         group.type==='recommended'?group.criteria||'Saved recommendation':describe(group.filters);
       const excludes=describe(group.exclusions);
-      return [includes,excludes?'Exclude '+excludes:''].filter(Boolean).join(' · ');
+      const scope=registered?(group.cardScope==='batches'?'Batches · '+(group.batchIds||[]).map(id=>
+        live.batches().find(box=>box.id===id)?.label||id).join(', '):'All registered cards in this channel'):'';
+      return [scope,includes,excludes?'Exclude '+excludes:''].filter(Boolean).join(' · ');
     }
     function ruleAddress(id,i,j,key) {
       return 'data-id="'+h(id)+'" data-clause="'+i+'" data-rule="'+j+'" data-key="'+key+'"';
@@ -117,7 +146,7 @@
       const issue=ruleIssue(rule);
       const invalid=state.checked.has(group.id)&&issue;
       const invalidAttr=invalid&&(!filter||!filter.available)?' aria-invalid="true"':'';
-      const normalOptions=standardFilters.map(([category,items])=>'<optgroup label="'+h(category)+'">'+items.map(([id,label])=>
+      const normalOptions=filterSections.map(([category,items])=>'<optgroup label="'+h(category)+'">'+items.map(([id,label])=>
         '<option value="'+h(id)+'"'+(id===rule.filter?' selected':'')+(filters.get(id).available?'':' disabled')+'>'+
         h(label)+(filters.get(id).available?'':' · Data Not Available')+'</option>').join('')+'</optgroup>').join('');
       const legacyOption=rule.filter&&(rule.filter==='batch'||!filter)?
@@ -130,19 +159,37 @@
       const valueAttrs='data-change="ab-rule" '+ruleAddress(group.id,i,j,'value')+
         (invalid&&filter?.available?' aria-invalid="true"':'');
       const values=filter?[...new Set([...filter.values,...rule.values])]:[];
-      const choiceLabel=value=>valueLabel(rule.filter,value)+(knownValue(filter,value)?'':' · Data Not Available');
+      const choiceLabel=value=>filter.options?.find(option=>option.value===value)?.label||valueLabel(rule.filter,value)+(knownValue(filter,value)?'':' · Data Not Available');
       const valueControl=filter?.available&&filter.type==='multi'&&!legacyOperators.has(rule.operator)?
         '<fieldset class="ab-value-checks"'+(invalid?' aria-invalid="true"':'')+'><legend>Value</legend>'+values.map(value=>'<label><input type="checkbox" '+
           valueAttrs+' value="'+h(value)+'"'+(rule.values.includes(value)?' checked':'')+'>'+h(choiceLabel(value))+'</label>').join('')+'</fieldset>':
         field('Value',select(values.map(value=>[value,choiceLabel(value)]),rule.values[0]||'',valueAttrs+(filter?.available?'':' disabled')));
-      return '<div class="ab-filter-row">'+field('Attribute',attribute)+field('Operator',operator)+valueControl+
+      const source=filter?.source?'<small class="muted">'+h(filter.source)+'</small>':'';
+      return '<div class="ab-filter-row">'+field('Attribute',attribute+source)+field('Operator',operator)+valueControl+
         btn('Remove','ab-remove-rule',ruleAddress(group.id,i,j,'remove')+' aria-label="Remove filter '+(j+1)+'"','ghost')+'</div>';
     }
     function rules(group) {
-      return (group.filters||[]).map((clause,i)=>(i?'<span class="ab-or">OR</span>':'')+
-        '<div class="ab-clause">'+clause.map((rule,j)=>(j?'<span class="ab-and">AND</span>':'')+ruleRow(group,rule,i,j)).join('')+'</div>').join('');
+      return (group.filters||[]).map((clause,i)=>{
+        const add=registered&&group.filters.length>1?H.button('Add AND filter','ab-add-rule',{variant:'ghost',size:'sm',icon:'plus',
+          attrs:'data-id="'+h(group.id)+'" data-clause="'+i+'"'+(clause.length>=13?' disabled':'')}):'';
+        return (i?'<span class="ab-or">OR</span>':'')+'<div class="ab-clause">'+clause.map((rule,j)=>
+          (j?'<span class="ab-and">AND</span>':'')+ruleRow(group,rule,i,j)).join('')+add+'</div>';
+      }).join('');
     }
-    function groupCard(c,group,index) {
+    function cardScope(group,checked,loading) {
+      if(!registered)return '';
+      const attrs='data-id="'+h(group.id)+'"';
+      const selected=group.cardScope==='batches';
+      const range=field('Card range',select([['all','All registered cards in this channel'],['batches','Selected batches']],
+        selected?'batches':'all','data-change="ab-scope" '+attrs+(loading?' disabled':'')));
+      if(!selected||loading)return range;
+      const batches=live.batches();
+      const options=batches.map(box=>'<label><input type="checkbox" data-change="ab-batch" '+attrs+' value="'+h(box.id)+'"'+
+        (group.batchIds?.includes(box.id)?' checked':'')+'>'+h(box.label)+'</label>').join('');
+      return range+'<fieldset class="ab-value-checks"'+(checked&&!group.batchIds?.length?' aria-invalid="true"':'')+
+        '><legend>Batches</legend>'+(options||'<p class="muted">No batches in this channel.</p>')+'</fieldset>';
+    }
+    function groupCard(c,group,index,loading) {
       const address='data-id="'+h(group.id)+'"';
       const clauses=group.filters||[];
       const result=resultFor(c,group.id);
@@ -152,23 +199,26 @@
       let notice='';
       if(state.job)notice='<p class="small muted" role="status">Calculating…</p>';
       else if(feedback||result?.error||(checked&&issue))notice='<p class="mx-validation" role="alert">'+h(feedback||result?.error||issueText[issue])+'</p>';
-      else if(result&&result.matching===(result.excluded||0))notice='<p class="small muted" role="status">No households match your filters</p>';
+      else if(result&&result.matching===(result.excluded||0))notice='<p class="small muted" role="status">'+(registered?'No registered cards match your filters':'No households match your filters')+'</p>';
       else if(!result&&issue==='unavailable')notice='<p class="small muted">Data Not Available</p>';
 
       const nameInput=field('Audience Name','<input maxlength="100" data-input="ab-name" '+address+
-        ' value="'+h(group.name)+'"'+(checked&&issue==='name'?' aria-invalid="true"':'')+'>');
-      const previewTotal='<div class="ab-result" aria-live="polite"><dl>'+metric('Final Households',count(result?.error?null:result?.final))+'</dl></div>';
+        ' value="'+h(group.name)+'"'+(loading?' readonly':'')+(checked&&issue==='name'?' aria-invalid="true"':'')+'>');
+      const previewTotal='<div class="ab-result" aria-live="polite"><dl>'+metric(registered?'Matching cards':'Final Households',count(result?.error?null:result?.final))+'</dl></div>';
+      if(loading)return '<section class="panel ab-audience-card" aria-label="'+h(audienceName(group,index))+'" data-audience-card="'+h(group.id)+'">'+
+        '<div class="ab-editor"><div class="ab-card-head">'+nameInput+previewTotal+'</div>'+cardScope(group,false,true)+'</div></section>';
       const previewDetails=result&&!result.error?'<details class="ab-preview-details"><summary>Preview details</summary><dl class="ab-summary-details">'+
-        metric('Matching Households',count(result.matching))+
+        metric(registered?'Matching cards':'Matching Households',count(result.matching))+
         metric('Last Updated',stamp(c.audienceSummary.lastUpdated))+'</dl></details>':'';
+      const addFilter=registered&&clauses.length>1?'':H.button('Add Filter','ab-add-rule',{variant:'ghost',size:'sm',icon:'plus',
+        attrs:address+(clauses.flat().length>=(registered?13:12)?' disabled':'')});
       const includes=group.type==='custom'?
-        '<div class="ab-filters"><div class="ab-filter-head"><h4>Filters</h4>'+H.button('Add Filter','ab-add-rule',{
-          variant:'ghost',size:'sm',icon:'plus',attrs:address+(clauses.flat().length>=12?' disabled':''),
-        })+'</div>'+rules(group)+'</div>':
+        '<div class="ab-filters"><div class="ab-filter-head"><h4>Filters</h4>'+addFilter+'</div>'+rules(group)+(registered&&clauses.length&&clauses.length<8?
+          btn('Add OR group','ab-add-clause',address,'ghost'):'')+'</div>':
         '<p class="muted ab-saved-rule">'+h(group.type==='remaining'?'All other eligible households':group.criteria||'Saved recommendation')+'</p>';
       const name=audienceName(group,index);
       return '<section class="panel ab-audience-card" aria-label="'+h(name)+'" data-audience-card="'+h(group.id)+'">'+
-        '<div class="ab-editor"><div class="ab-card-head">'+nameInput+previewTotal+'</div>'+includes+
+        '<div class="ab-editor"><div class="ab-card-head">'+nameInput+previewTotal+'</div>'+cardScope(group,checked)+includes+
         (group.exclusions?.some(clause=>clause.length)?'<p class="small muted">Saved exclusions still apply.</p>':'')+notice+
         '<div class="ab-card-footer">'+previewDetails+'<div class="ab-actions">'+btn('Remove Audience','ab-delete',address,'ghost')+
         btn('Preview Audience','ab-preview',address+(state.job?' disabled':''),'primary')+'</div></div></div></section>';
@@ -179,30 +229,30 @@
       const hasResults=results.length>0;
       let details='';
       if(showReachDetails){
-        details='<dl class="ab-summary-details">'+metric('Total Matching Households',count(hasResults?report.matching:null))+
-          metric('Overlapping Households',count(hasResults?report.overlapping:null))+'</dl>';
+        details='<dl class="ab-summary-details">'+metric(registered?'Group matches':'Total Matching Households',count(hasResults?report.matching:null))+
+          metric(registered?'Cards in multiple groups':'Overlapping Households',count(hasResults?report.overlapping:null))+'</dl>';
       }
       const updated=showReachDetails&&hasResults&&report.lastUpdated?
-        '<p class="small muted ab-updated">Sample data updated · '+h(stamp(report.lastUpdated))+'</p>':'';
-      return '<dl class="ab-summary-total">'+metric(showReachDetails?'Unique Households':'Final Households',count(hasResults?report.unique:null))+'</dl>'+
+        '<p class="small muted ab-updated">'+(registered?'Last checked':'Sample data updated')+' · '+h(stamp(report.lastUpdated))+'</p>':'';
+      return '<dl class="ab-summary-total">'+metric(registered?'Unique cards':showReachDetails?'Unique Households':'Final Households',count(hasResults?report.unique:null))+'</dl>'+
         details+'<p class="small muted ab-updated">'+results.length+' of '+groupsOf(c).length+' audiences previewed</p>'+updated;
     }
     function sampleNotice(message='Preview audience groups and save drafts in this browser.',id='') {
       return '<div class="ab-sample-notice">'+H.badge('Sample data','neutral')+
         '<span'+(id?' id="'+h(id)+'"':'')+'>'+h(message)+'</span></div>';
     }
-    function render(c,readonly=false) {
+    function render(c,readonly=false,loading='') {
       current(c);
       if(!readonly)startCustom(c);
       if(restorePreview(c)&&!readonly)setDraft(c);
       const groups=groupsOf(c);
       const heading='<header class="ab-heading"><div class="ab-heading-title"><h2>Audience</h2>'+
-        (readonly?'':H.badge('Sample data','neutral'))+'</div><p class="muted">Select the households you want to reach using behavioral and preference-based filters.</p></header>';
+        (readonly||registered?'':H.badge('Sample data','neutral'))+'</div><p class="muted">'+(registered?'Choose which registered cards can see this campaign.':'Select the households you want to reach using behavioral and preference-based filters.')+'</p></header>';
       if(readonly)return '<div class="ab-page">'+heading+reviewGroups(c)+'</div>';
       return '<div class="ab-page ab-audience" data-ab-active>'+heading+'<div class="ab-workspace">'+
         '<section class="ab-build" aria-labelledby="ab-selection"><h2 id="ab-selection">Audience Selection</h2>'+
-        groups.map((group,index)=>groupCard(c,group,index)).join('')+
-        btn('Add Another Audience','ab-add-audience',groups.length>=20?'disabled':'','secondary')+'</section>'+
+        groups.map((group,index)=>groupCard(c,group,index,loading)).join('')+loading+
+        btn('Add Another Audience','ab-add-audience',groups.length>=20||loading?'disabled':'','secondary')+'</section>'+
         '<aside class="ab-summary" aria-label="Audience Summary">'+panel('Audience Summary','<div aria-live="polite">'+summary(c,true)+'</div>')+
         '</aside></div></div>';
     }
@@ -218,7 +268,7 @@
     }
     function restorePreview(c) {
       const report=c.audienceSummary;
-      if(!report)return false;
+      if(!report||registered)return false;
       const ready=previewableGroups(c), ids=previewIds(c);
       if(report.allMatches&&ids.every(id=>ready.some(group=>group.id===id)))return false;
       updatePreview(c,ids,ready);
@@ -230,7 +280,8 @@
       const affected=[id];
       // Saved catch-all audiences depend on the filters in the other groups.
       affected.push(...groupsOf(c).filter(group=>group.type==='remaining').map(group=>group.id));
-      if(ids.some(id=>affected.includes(id)))updatePreview(c,ids.filter(id=>!affected.includes(id)));
+      if(registered)c.audienceSummary=null;
+      else if(ids.some(id=>affected.includes(id)))updatePreview(c,ids.filter(id=>!affected.includes(id)));
       state.job=null;
       state.feedback=null;
     }
@@ -250,15 +301,25 @@
       H.render();
       await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
       if(state!==model||model.job!==job)return;
-      model.job=null;
       if(!active(c)||model.key!==H.channel()+'/'+c.id)return;
       const latest=draft();
       try {
-        updatePreview(latest,[...previewIds(latest),id]);
-        setDraft(latest);
+        if(registered){
+          const ids=new Set([...previewIds(latest),id]);
+          const groups=previewableGroups(latest).filter(group=>ids.has(group.id));
+          const report=await live.preview(groups);
+          if(state!==model||model.job!==job||!active(c))return;
+          const updated=draft();
+          updated.audienceSummary=report;
+          setDraft(updated);
+        }else{
+          updatePreview(latest,[...previewIds(latest),id]);
+          setDraft(latest);
+        }
       }catch(error){
+        if(state!==model||model.job!==job)return;
         model.feedback={id,message:error.message||'Preview failed. Try again.'};
-      }
+      }finally{if(model.job===job)model.job=null;}
       if(document.querySelector('.ab-audience'))H.render();
     }
     H.action('ab-name',el=>{
@@ -273,11 +334,33 @@
     H.action('ab-add-audience',()=>{
       const c=draft(),groups=groupsOf(c);
       if(groups.length>=20)return;
-      const group=newGroup(groups);
+      const group=newGroup(groups,live.enabled(c));
       groups.push(group);
       invalidate(c,group.id);
       setDraft(c);H.render();
       document.querySelector('[data-audience-card="'+CSS.escape(group.id)+'"] [data-input="ab-name"]')?.focus();
+    });
+    H.action('ab-scope',el=>{
+      const c=draft(),group=groupsOf(c)[groupIndex(c,el)];
+      group.cardScope=el.value;
+      group.batchIds=[];
+      invalidate(c,group.id);
+      setDraft(c);H.render();
+    });
+    H.action('ab-batch',el=>{
+      const c=draft(),group=groupsOf(c)[groupIndex(c,el)];
+      group.batchIds=el.checked?[...new Set([...group.batchIds,el.value])]:group.batchIds.filter(id=>id!==el.value);
+      invalidate(c,group.id);
+      setDraft(c);H.render();
+      document.querySelector('[data-change="ab-batch"][data-id="'+CSS.escape(group.id)+'"][value="'+CSS.escape(el.value)+'"]')?.focus({preventScroll:true});
+    });
+    H.action('ab-add-clause',el=>{
+      const c=draft(),group=groupsOf(c)[groupIndex(c,el)];
+      if(group.filters.length>=8)return;
+      group.filters.push([emptyRule()]);
+      invalidate(c,group.id);
+      setDraft(c);H.render();
+      focusRule({dataset:{id:group.id,clause:String(group.filters.length-1),rule:'0',key:'filter'}});
     });
     H.action('ab-rule',el=>{
       const c=draft(), index=groupIndex(c,el);
@@ -299,17 +382,21 @@
       const c=draft(), index=groupIndex(c,el), group=groupsOf(c)[index];
       const clauses=group.filters||=[];
       if(!clauses.length)clauses.push([]);
-      clauses.at(-1).push(emptyRule());
+      const clauseIndex=Number(el.dataset.clause??clauses.length-1),clause=clauses[clauseIndex];
+      if(!clause||clause.length>=(registered?13:12))return;
+      if(registered&&!group.cardScope)Object.assign(group,{cardScope:'all',batchIds:[]});
+      clause.push(emptyRule());
       invalidate(c,group.id);
       setDraft(c);H.render();
-      focusRule({dataset:{id:group.id,clause:String(clauses.length-1),rule:String(clauses.at(-1).length-1),key:'filter'}});
+      focusRule({dataset:{id:group.id,clause:String(clauseIndex),rule:String(clause.length-1),key:'filter'}});
     });
     H.action('ab-remove-rule',el=>{
       const c=draft(), index=groupIndex(c,el);
       const {clause,rule}=el.dataset;
-      const clauses=groupsOf(c)[index].filters;
+      const group=groupsOf(c)[index],clauses=group.filters;
       clauses[Number(clause)].splice(Number(rule),1);
       if(!clauses[Number(clause)].length)clauses.splice(Number(clause),1);
+      if(registered&&!clauses.length&&!group.cardScope)Object.assign(group,{cardScope:'all',batchIds:[]});
       invalidate(c,el.dataset.id);
       setDraft(c);H.render();
     });
@@ -345,6 +432,7 @@
     });
 
     function usable(c) {
+      selectSource(c);
       restorePreview(c);
       const groups=groupsOf(c), results=c.audienceSummary?.groups||[];
       return groups.length>0&&groups.length===results.length&&groups.every((group,index)=>
@@ -354,7 +442,7 @@
     function reviewSegments(c,showLegacyDestinations=false) {
       return '<ul class="ab-review-segments">'+groupsOf(c).map((group,index)=>{
         const exp=group.experience||{};
-        const destination=exp.destinationType==='product'?exp.productTitle:exp.url;
+        const destination=exp.destinationType==='product'?products.find(row=>row.id===exp.productId)?.title||exp.productTitle:exp.url;
         const legacy=showLegacyDestinations&&(exp.productId!==c.productId||exp.couponTitle)&&
           [destination,exp.couponTitle].filter(Boolean).join(' · ');
         const result=resultFor(c,group.id);
@@ -369,6 +457,7 @@
       return panel('Audience Segments',reviewSegments(c,true));
     }
     function review(c,readonly) {
+      selectSource(c);
       restorePreview(c);
       const issues=readonly?[]:experienceIssues(c);
       return panel('Audience Summary','<div class="ab-review-reach">'+summary(c,true)+'</div>'+

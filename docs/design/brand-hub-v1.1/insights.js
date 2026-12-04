@@ -835,9 +835,35 @@
       case 'klaviyo':
         sections=section('Klaviyo OAuth','<p>Authorize the account for profile attributes, segments and audience events.</p>'+facts(statusFact('Authorization')+configFact('Account',yes?'Fieldwork Coffee':'—'),'Sample Klaviyo connection and account.')+editor('klaviyo'),'',providerAttrs);
         break;
-      case 'toki':
-        sections=live?H.tokiConnectionCard():section('Loyalty API key','<p>Verify the merchant key to use Toki balances and membership levels for signed-in customers.</p>'+facts(statusFact('Connection'),'Sample loyalty connection.'));
+      case 'toki': {
+        const shopifySettings=h(H.href(integrationSettingsPath('shopify',new URLSearchParams({channel:'dtc'}))));
+        const credentialsGuide=live?`<section class="in-toki-credentials" aria-label="Connect your Toki store">
+          <h3>Connect your Toki store</h3>
+          <ol>
+            <li>Connect the Shopify store where Toki is installed in <a href="${shopifySettings}">Shopify settings</a>.</li>
+            <li>In Shopify Admin, open <strong>Apps → Toki Loyalty → Integrations</strong>. Find the option shown for your store.</li>
+          </ol>
+          <dl>
+            <div>
+              <dt>Toki API Key</dt>
+              <dd>Copy the active merchant API key. If there is no key yet, click <strong>Generate</strong>.
+                This flow has no permissions to select. Paste the key below and select <strong>Activate Toki points</strong> or <strong>Update key</strong>.</dd>
+            </div>
+            <div>
+              <dt>External API integrations → Manage integrations</dt>
+              <dd><strong>Create integration</strong> issues a <strong>Client ID</strong> and <strong>Client secret</strong> for OAuth.
+                Brand Hub currently accepts only a merchant API key. Leave <strong>Callback URL</strong> and <strong>Permissions</strong> unchanged.
+                If this is your only option, use <strong>Chat with us</strong> on Toki’s Integrations page to ask whether a merchant API key is available for your store.</dd>
+            </div>
+          </dl>
+          <p class="muted">If the key check reports that Toki denied catalog access, ask Toki to confirm <strong>Manage API read access</strong> for your store.
+            <a href="https://www.buildwithtoki.com/docs/merchants/integrations/integrations-and-api-key#generate-and-copy-the-key" target="_blank" rel="noopener noreferrer">Toki’s merchant key guide</a></p>
+        </section>`:'';
+        sections=live?credentialsGuide+H.tokiConnectionCard():section('Loyalty API key',
+          '<p>Hommio uses the merchant key to look up signed-in customers’ tiers and balances, award eligible points, and sync redemption options and their points costs.</p>'+
+          facts(statusFact('Connection'),'Sample loyalty connection.')+credentialsGuide+editor('toki'),'',providerAttrs);
         break;
+      }
       case 'amazon':
         sections=section('Selling accounts and marketplaces','<p>Manage seller IDs, marketplace codes, storefronts and Amazon Attribution readiness for this channel.</p>'+facts(settingsFact('Channel','Amazon')+statusFact(live?'Authorization':'Connection')+(live?configFact('Selling account setup','—'):''),'Sample Amazon connection.')+editor('amazon'),'',providerAttrs)+trackingPanel()+(live?'':H.amazonCommunity?.settings()||'');
         break;
@@ -1000,7 +1026,7 @@
       brandField('secondaryColor',H.colorField('secondary','Secondary color',d.secondaryColor,'Colors the background of the Use Coupons strip below the product poster.'))+
       brandField('website',field('Website URL','<input id="in-site" type="url" required value="'+h(d.website)+'" data-input="in-preview">'))+
       '<div class="in-form-actions">'+(canExtract?H.button('Extract website colors','in-extract-website'):'')+
-      H.button('Preview','in-open-preview',{variant:'secondary'})+'</div></div></section></div>';
+      H.button('Open preview','in-open-preview',{variant:'secondary'})+'</div></div></section></div>';
   }
   H.page(base+'/settings/identity',(_path,q)=>{
     const back=q.get('setup')==='1'?H.link('Back to dashboard',base+'/dashboard',{variant:'ghost',iconOnly:true,icon:'arrow-left'}):'';
@@ -1076,8 +1102,8 @@
     const appearance={...identityDraft,primaryColor:H.colorValue('primary')||identityDraft.primaryColor,
       secondaryColor:H.colorValue('secondary')||identityDraft.secondaryColor};
     parkedIdentity=appearance;
-    const document=liveSettings()?undefined:'<h1>'+h(appearance.name||'Hommio')+'</h1>';
-    H.openExperiencePreview({mode:'identity',brand:appearance.name,appearance,document,label:'Brand appearance draft'});
+    if(liveSettings()) H.openProfilePreview({appearance});
+    else H.openExperiencePreview({appearance,document:'<h1>'+h(appearance.name||'Hommio')+'</h1>',label:'Brand appearance draft'});
   });
   H.action('in-initials',()=>changeLogo(''));
   H.action('in-extract-website',async el=>{

@@ -28,6 +28,9 @@ async function getShopifyApiContext(customerId, requestId, stepPrefix) {
   productLog(`${stepPrefix} 读取 Shopify 配置`, { requestId, customerId });
   const configElapsed = stepTimer();
   const config = await getShopifyConfig(customerId);
+  if (config.auth_type === 'oauth' && config.shopify_app_client_id && !config.scopes?.includes('write_products')) {
+    throw new Error('This Shopify connection does not grant permission to write products.');
+  }
   productLog(`${stepPrefix} Shopify 配置已加载`, {
     requestId,
     durationMs: configElapsed(),
@@ -45,7 +48,6 @@ async function getShopifyApiContext(customerId, requestId, stepPrefix) {
   productLog(`${stepPrefix} access token 已解析`, {
     requestId,
     durationMs: tokenElapsed(),
-    tokenPrefix: accessToken.slice(0, 8) + '...',
   });
 
   const apiVersion = config.api_version || '2025-04';

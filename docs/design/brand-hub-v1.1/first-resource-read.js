@@ -1,14 +1,14 @@
 (() => {
   const endpoints = {
+    '/brand/settings/preview': '/api/admin/profile-preview?view=published',
     '/brand/magnets/publications': '/api/admin/campaigns?view=live',
     '/brand/magnets/campaigns': '/api/admin/campaigns?view=live',
-    '/brand/magnets/preview': '/api/admin/campaigns?view=live',
     '/brand/resources/recipes': '/api/admin/recipes?view=published&scope=list',
     '/brand/resources/rewards': '/api/admin/coupons?view=live',
     '/brand/resources/rewards/import/shopify': '/api/admin/coupons/imports?view=live',
     '/brand/resources/segments': '/api/segment-coupon-config?view=live',
     '/brand/resources/products': '/api/admin/products?view=catalog',
-    '/brand/resources/quikr': '/api/admin/quikr?view=shortcuts&delivery=1',
+    '/brand/resources/quikr': '/api/admin/quikr?view=shortcuts&delivery=1&links=1',
     '/brand/resources/community': '/api/admin/community?view=live',
     '/brand/resources/surveys': '/api/admin/surveys?view=live',
     '/brand/resources/points': '/api/admin/points?view=live',
@@ -23,11 +23,24 @@
   if (path === '/brand/resources/community/analytics' ||
       (path === '/brand/resources/membership' && query.get('mode') === 'test' &&
         ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname))) return;
-  if (path === '/brand/magnets/campaigns/new' || (page === '/brand/magnets/campaigns' && query.get('preview') === 'local')) return;
+  if (page === '/brand/magnets/campaigns' && query.get('preview') === 'local') return;
   if (path === '/brand/setup-status' && query.has('setup_context')) return;
   const channel = window.brandChannel.read();
   if (channel === 'amazon' && ['/brand/resources/membership','/brand/resources/points','/brand/resources/segments'].includes(page)) return;
   if (history.state?.hubChannel && history.state.hubChannel !== channel) return;
+  const audienceUrl=page==='/brand/magnets/campaigns' && path!==page && query.get('step')==='audience'
+    ? '/api/admin/campaigns/audience?view=live&channel='+channel+'&source=sn&scope=groups'
+    : page==='/brand/resources/surveys' && path!==page && !path.endsWith('/results')
+      ? '/api/admin/surveys?view=options&channel='+channel : null;
+  if(audienceUrl){
+    const pending=fetch(audienceUrl,{credentials:'same-origin',cache:'no-store'}).catch(()=>null);
+    window.takeInitialAudienceRead=url=>{
+      if(url!==audienceUrl)return null;
+      delete window.takeInitialAudienceRead;
+      return pending;
+    };
+  }
+  if (path === '/brand/magnets/campaigns/new') return;
   const provider = /^\/brand\/settings\/integrations\/(shopify|klaviyo|toki|amazon)$/.exec(path)?.[1] ||
     (path === '/brand/settings/tracking' ? (channel === 'amazon' ? 'amazon' : 'shopify') : '');
   if (provider && (provider === 'amazon') !== (channel === 'amazon')) return;
@@ -41,10 +54,12 @@
   const endpoint = tokiConnection ? '/api/admin/connections' :
     recipeId ? '/api/admin/recipes?view=published&scope=detail&id=' + encodeURIComponent(recipeId) : provider ? '/api/admin/integration-status?provider=' + provider : endpoints[page];
   if (!endpoint) return;
+  const campaignId=page==='/brand/magnets/campaigns'&&query.get('step')==='audience'&&
+    /^\/brand\/magnets\/campaigns\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(path)?.[1];
   const url = needsConfigAccess ? '/api/auth/me?view=account' :
     tokiConnection ? endpoint :
     dtcIntegrationCards ? '/api/admin/setup-status?view=checklist&channel=dtc&scope=preferences' :
-    endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + channel;
+    endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + channel + (campaignId?'&id='+campaignId:'');
   const response = fetch(url, { credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
   window.takeInitialBrandRead = path => {
     if (path !== url) return null;

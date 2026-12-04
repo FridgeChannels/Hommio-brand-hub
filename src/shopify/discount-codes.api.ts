@@ -74,7 +74,7 @@ export async function fetchShopifyRedeemCodesPage(
   shopDomain: string,
   accessToken: string,
   discountNodeId: string,
-  options: { first?: number; after?: string | null } = {},
+  options: { first?: number; after?: string | null; apiVersion?: string } = {},
 ): Promise<ShopifyRedeemCodesPage> {
   const first = Math.min(
     Math.max(options.first ?? DEFAULT_LIST_PAGE_SIZE, 1),
@@ -87,6 +87,7 @@ export async function fetchShopifyRedeemCodesPage(
     accessToken,
     DISCOUNT_REDEEM_CODES,
     { id: discountNodeId, first, after },
+    options.apiVersion,
   );
 
   const node = data.codeDiscountNode;

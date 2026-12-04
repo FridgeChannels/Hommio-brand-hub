@@ -7,11 +7,12 @@ import {
 import type { Channel } from "../hommio/brand-console.js";
 import { matchQuikrGuide as matchQuikrDocument } from "../hommio/quikr-interpret.js";
 import { AuthError } from "../lib/auth/errors.js";
+import { isUuid } from "../repositories/hommio-brand.repo.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
 import { getCardQuikrShortcuts, readQuikrDocumentForSearch, saveQuikrShortcut } from "./card-quikr-shortcuts.js";
-import { cardOutbound } from "./card-outbound.js";
-import { readQuikrDocument, saveQuikrDocument } from "../repositories/hommio-quikr.repo.js";
+import { cardOutbound, publicUrl } from "./card-outbound.js";
+import { invalidateQuikrSnapshot, listQuikrLinks, readQuikrDocument, refreshQuikrSnapshot, saveCustomQuikrLink, saveQuikrDocument } from "../repositories/hommio-quikr.repo.js";
 import { loadQuikrLibrary, storeQuikrLink } from "./quikr-library.js";
 
 function channelOf(value: unknown): Channel {
@@ -42,12 +43,23 @@ export async function handleAdminQuikrApi(
     return true;
   }
 
-  async function shortcutsFor(channel: Channel) {
-    if (url.searchParams.get("delivery") !== "1") return getCardQuikrShortcuts(customerId, channel);
-    const [shortcuts, resolve] = await Promise.all([
-      getCardQuikrShortcuts(customerId, channel), cardOutbound({ customer_id: customerId }),
+  async function configuration(channel: Channel, withLinks = url.searchParams.get("links") === "1") {
+    const resolveDelivery = withLinks || url.searchParams.get("delivery") === "1";
+    const [shortcuts, resolve, links] = await Promise.all([
+      getCardQuikrShortcuts(customerId, channel),
+      resolveDelivery ? cardOutbound({ customer_id: customerId }) : undefined,
+      withLinks ? listQuikrLinks(customerId, channel) : undefined,
     ]);
-    return shortcuts.map(shortcut => ({ ...shortcut, cardUrl: resolve(shortcut.url) }));
+    return {
+      shortcuts: resolve ? shortcuts.map(shortcut => ({ ...shortcut, cardUrl: resolve(shortcut.url) })) : shortcuts,
+      ...(links && resolve && { links: links.map(link => ({
+        id: link.id, title: link.title, description: link.purpose, url: link.url, cardUrl: resolve(link.url),
+      })) }),
+    };
+  }
+
+  function refreshAfterResponse(channel: Channel) {
+    setImmediate(() => refreshQuikrSnapshot(customerId, channel, () => readQuikrDocumentForSearch(customerId, channel)));
   }
 
   const session = createAdminQuikr();
@@ -55,7 +67,8 @@ export async function handleAdminQuikrApi(
     if (req.method === "GET") {
       const channel = channelOf(url.searchParams.get("channel"));
       if (url.searchParams.get("view") === "shortcuts") {
-        json(res, 200, { shortcuts: await shortcutsFor(channel) });
+        json(res, 200, await configuration(channel));
+        if (url.searchParams.get("links") === "1") refreshAfterResponse(channel);
         return true;
       }
       const [stored, guide] = await Promise.all([
@@ -75,7 +88,27 @@ export async function handleAdminQuikrApi(
         await assertRequestCanWriteConfig(req, res);
         if (body.channel !== "dtc" && body.channel !== "amazon") throw new Error("Choose DTC or Amazon.");
         await saveQuikrShortcut(customerId, channel, body);
-        json(res, 200, { shortcuts: await shortcutsFor(channel) });
+        invalidateQuikrSnapshot(customerId, channel);
+        json(res, 200, await configuration(channel));
+        refreshAfterResponse(channel);
+        return true;
+      }
+      if (body.action === "save-link") {
+        await assertRequestCanWriteConfig(req, res);
+        if (body.channel !== "dtc" && body.channel !== "amazon") throw new Error("Choose DTC or Amazon.");
+        const id = typeof body.id === "string" ? body.id : "";
+        const title = typeof body.title === "string" ? body.title.trim() : "";
+        const purpose = typeof body.description === "string" ? body.description.trim() : "";
+        const raw = typeof body.url === "string" ? body.url.trim() : "";
+        const url = raw.length <= 2048 && publicUrl(raw);
+        if (!isUuid(id) || typeof body.create !== "boolean" || !title || title.length > 100 ||
+          !purpose || purpose.length > 500 || !url) {
+          throw new Error("Enter a name, description and public HTTPS address.");
+        }
+        await saveCustomQuikrLink(customerId, id, { channel, title, purpose, url }, body.create);
+        invalidateQuikrSnapshot(customerId, channel);
+        json(res, 200, await configuration(channel, true));
+        refreshAfterResponse(channel);
         return true;
       }
       if (body.action === "add-link") {

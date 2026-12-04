@@ -144,6 +144,7 @@ export async function syncCampaignsFromShopify(
   const { snapshots: shopifyByNodeId, skipped } = await fetchAllShopifyCodeDiscountSnapshots(
     config.shop_domain,
     accessToken,
+    config.api_version,
   );
 
   const localCampaigns = await campaignRepo.listCampaignsByCustomerId(customerId);
@@ -212,12 +213,12 @@ export class ShopifyCouponAuthorizationError extends Error {
   }
 }
 
-async function readAuthorizedDiscounts<T>(customerId: number, read: (shop: string, token: string) => Promise<T>) {
+async function readAuthorizedDiscounts<T>(customerId: number, read: (shop: string, token: string, apiVersion?: string) => Promise<T>) {
   const config = await getShopifyConfigByCustomerId(customerId);
   if (config?.status !== "active") throw new ShopifyCouponAuthorizationError(null);
   if (!config.access_token_ref) throw new ShopifyCouponAuthorizationError(config.shop_domain);
   try {
-    return await read(config.shop_domain, await resolveShopifyAdminToken(config));
+    return await read(config.shop_domain, await resolveShopifyAdminToken(config), config.api_version);
   } catch (error) {
     if (error instanceof ShopifyAdminAuthorizationError) throw new ShopifyCouponAuthorizationError(config.shop_domain);
     throw error;
@@ -229,8 +230,8 @@ export async function previewShopifyCodeDiscounts(customerId: number) {
 }
 
 export function readShopifyCodeDiscountsByIds(customerId: number, nodeIds: string[]) {
-  return readAuthorizedDiscounts(customerId,(shop,token) =>
-    fetchShopifyCodeDiscountSnapshotsByNodeIds(shop,token,nodeIds));
+  return readAuthorizedDiscounts(customerId,(shop,token,apiVersion) =>
+    fetchShopifyCodeDiscountSnapshotsByNodeIds(shop,token,nodeIds,apiVersion));
 }
 
 export async function importSelectedShopifyCodeDiscounts(customerId: number,nodeIds: string[]):

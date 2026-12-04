@@ -12,7 +12,7 @@ const defaults = {
 } as const;
 
 type Shortcut = keyof typeof defaults;
-type LinkRow = { shortcut: string | null; title: string; url: string | null };
+type LinkRow = { shortcut: string | null; title: string; url: string | null; purpose?: string };
 
 function isShortcut(id: unknown): id is Shortcut {
   return typeof id === "string" && Object.hasOwn(defaults, id);
@@ -39,6 +39,8 @@ export function buildQuikrShortcuts(rows: LinkRow[]) {
       id,
       label: row?.title?.trim() || label,
       url: external(id) ? safePage(row?.url ?? null) : null,
+      ...(external(id) && row?.purpose && row.purpose !== id
+        ? { keywords: row.purpose.split("\n").filter(Boolean) } : {}),
     };
   });
 }
@@ -56,7 +58,17 @@ export function parseQuikrShortcut(input: Record<string, unknown>) {
   const url = safePage(raw);
   if (raw && (!url || raw.length > 2048))
     throw new Error("Enter a public HTTPS page without credentials.");
-  return { shortcut: id, purpose: id, title: label, url };
+  const inputWords = input.keywords;
+  if (inputWords !== undefined && (!external(id) || !Array.isArray(inputWords) || inputWords.length > 20 ||
+    inputWords.some(word => typeof word !== "string" || word.length > 60 || !word.trim() || /[\r\n]/.test(word)))) {
+    throw new Error("Enter up to 20 keywords, each 1 to 60 characters.");
+  }
+  const keywords = new Map<string, string>();
+  if (Array.isArray(inputWords)) for (const value of inputWords) {
+    const word = value.trim();
+    if (!keywords.has(word.toLowerCase())) keywords.set(word.toLowerCase(), word);
+  }
+  return { shortcut: id, purpose: [...keywords.values()].join("\n") || id, title: label, url };
 }
 export async function registeredQuikrMenu(sn: string) {
   const { data, error } = await getSupabase().rpc("hommio_card_quikr_menu", {p_sn: sn});
@@ -79,7 +91,7 @@ export async function getCardQuikrShortcuts(
 ) {
   const { data, error } = await getSupabase()
     .from("hommio_quikr_link")
-    .select("shortcut,title,url")
+    .select("shortcut,title,url,purpose")
     .eq("customer_id", customerId)
     .eq("channel", channel)
     .not("shortcut", "is", null);
@@ -88,12 +100,25 @@ export async function getCardQuikrShortcuts(
 }
 // A current brand/channel document. Access to an individual card is applied before matching.
 export async function readQuikrDocumentForSearch(customerId: number, channel: Channel) {
-  const [{data, error}, shortcuts] = await Promise.all([
-    getSupabase().rpc("hommio_quikr_guide", {p_customer: customerId, p_channel: channel}),
+  const db = getSupabase();
+  const now = new Date().toISOString();
+  const [{data, error}, shortcuts, offers] = await Promise.all([
+    db.rpc("hommio_quikr_guide", {p_customer: customerId, p_channel: channel}),
     getCardQuikrShortcuts(customerId, channel),
+    channel === "dtc" ? db.from("hommio_coupon").select("id,title")
+      .eq("customer_id", customerId).eq("channel", channel).eq("source", "shopify")
+      .eq("enabled", true).not("campaign_id", "is", null)
+      .or("status.is.null,status.eq.active").or(`starts_at.is.null,starts_at.lte.${now}`)
+      .or(`ends_at.is.null,ends_at.gt.${now}`).order("id") : undefined,
   ]);
-  if (error) throw error;
-  const entries: GuideEntry[] = (data ?? []).map((row: GuideEntry) => ({ ...row, url: row.url || "" }));
+  if (error || offers?.error) throw error || offers?.error;
+  const entries: GuideEntry[] = (data ?? []).map((row: GuideEntry) => ({
+    ...row, url: row.url || "",
+    details: row.id.startsWith("shortcut:") ? row.details.flatMap(line => line.split("\n")) : row.details,
+  }));
+  for (const offer of offers?.data ?? []) {
+    entries.push({ id: "coupon:" + offer.id, title: offer.title, source: "coupon", url: "", details: [] });
+  }
   if (channel === "amazon") await readAmazonGuideDetails(customerId, entries);
   for (const item of shortcuts) {
     if (item.id === "products" || (item.id === "coupons" && channel === "dtc")) {
@@ -108,6 +133,10 @@ export async function saveQuikrShortcut(
   form: Record<string, unknown>,
 ) {
   const shortcut = parseQuikrShortcut(form);
+  if (form.keywords === undefined && external(shortcut.shortcut)) {
+    const saved = (await getCardQuikrShortcuts(customerId, channel)).find(item => item.id === shortcut.shortcut);
+    shortcut.purpose = saved?.keywords?.join("\n") || shortcut.purpose;
+  }
   const { error } = await getSupabase()
     .from("hommio_quikr_link")
     .upsert(

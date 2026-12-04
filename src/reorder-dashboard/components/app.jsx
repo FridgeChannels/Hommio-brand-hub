@@ -2881,7 +2881,7 @@ function ConsumerPreviewPage({ readOnly }) {
           {publishErrors.length > 0 && <section className="reorder-flat-section"><div className="reorder-section-label">Fix before Save</div><div className="reorder-publish-errors">{publishErrors.map((item) => <button key={`${item.code}-${item.field}`} onClick={() => goToError(item)}><strong>{item.message}</strong><span>{item.field} →</span></button>)}</div></section>}
           {!readOnly && <section className="reorder-flat-section"><div className="reorder-section-label">Save</div><p className="reorder-guidance">Saving publishes this consumer page immediately.</p><div className="reorder-publish-actions"><button className="btn primary" disabled={loadingPreview || saving || publishErrors.length > 0} onClick={save}>{saving ? "Saving…" : "Save"}</button></div></section>}
         </div>
-        <a className="btn secondary" href={`/brand/magnets/preview?${new URLSearchParams([
+        <a className="btn secondary" href={`/brand/magnets/context-preview?${new URLSearchParams([
           ["mode", "reorder"], ["batch", batchId], ["channel", "amazon"], ["selection", "1"],
           ...(selected || []).map(id => ["discount", id]),
         ])}`}>Preview</a>

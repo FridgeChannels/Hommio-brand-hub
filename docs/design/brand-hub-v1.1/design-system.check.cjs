@@ -675,12 +675,13 @@ test('Brand Hub hides content panel borders while keeping table lines and contro
   }
 });
 
-test('formal Campaign Review opens the shared Audience preview', async () => {
+test('formal Campaign Review keeps the in-page SN preview as its only preview action', async () => {
   const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
-  page.setDefaultTimeout(3500);
   const path = '/brand/magnets/campaigns';
   const name = 'Saved review campaign';
   const id = '0db96ae6-b6cc-446d-aea7-a976da6211ed';
+  const sn = 'REVIEW-QA-SN';
+  const previewRequests = [];
   try {
     await routeBrandShell(page);
     await page.route('**/api/**', route => {
@@ -694,6 +695,9 @@ test('formal Campaign Review opens the shared Audience preview', async () => {
           }] } });
         case '/api/admin/campaigns/counts':
           return route.fulfill({ json: { counts: { [id]: 5 } } });
+        case '/api/admin/campaigns/preview':
+          previewRequests.push([request.method(), request.postDataJSON()]);
+          return route.fulfill({ json: { sn, channel: 'dtc', products: [{ title: 'Saved card product' }] } });
         default:
           return route.fulfill({ status: 401, json: { error: 'Sign in' } });
       }
@@ -707,7 +711,7 @@ test('formal Campaign Review opens the shared Audience preview', async () => {
     await page.goto(origin + path + '/' + id + '?channel=dtc');
     await field.waitFor();
     const direct = await paintedAt();
-    assert.equal(await review.locator('iframe').count(), 0);
+    assert.equal(await review.getByRole('button', { name: 'Open consumer preview', exact: true }).count(), 0);
 
     await page.goto(origin + path + '?channel=dtc');
     const entry = page.getByRole('main').getByRole('link', { name, exact: true });
@@ -715,13 +719,12 @@ test('formal Campaign Review opens the shared Audience preview', async () => {
     await page.evaluate(() => document.addEventListener('click', () => performance.mark('campaign-review-click'), { capture: true, once: true }));
     await entry.click();
     const switched = await paintedAt() - await page.evaluate(() => performance.getEntriesByName('campaign-review-click')[0].startTime);
-    await review.getByRole('button', { name: 'Preview', exact: true }).click();
-    await page.waitForURL(url => url.pathname === '/brand/magnets/preview' && url.searchParams.get('id') === id);
-    await page.locator('.ep-picker summary').click();
-    await page.getByText('No Audience Groups in this channel.').waitFor();
-    assert.equal(await page.getByRole('textbox', { name: 'Registered card SN' }).count(), 0);
-    await page.getByRole('link', { name: 'Back to editor' }).click();
-    await field.waitFor();
+    assert.equal(await review.getByRole('button', { name: 'Open consumer preview', exact: true }).count(), 0);
+    await review.getByRole('textbox', { name: 'Registered card SN' }).fill(sn);
+    await review.getByRole('button', { name: 'Preview by SN', exact: true }).click();
+    await review.getByText('Saved card product', { exact: true }).waitFor();
+    assert.deepEqual(previewRequests, [['POST', { sn }]]);
+    assert.equal(new URL(page.url()).pathname, path + '/' + id);
     assert.ok(direct < 1000 && switched < 1000, `Campaign name direct/list: ${direct}/${switched} ms`);
     console.log(`809px formal DTC Campaign Review: ${Math.round(direct)}/${Math.round(switched)} ms (direct/list)`);
   } finally {
@@ -746,6 +749,7 @@ test('Campaigns shows Active rows first without changing group order or the stat
   try {
     await page.route('**/api/**', route => {
       const url = new URL(route.request().url());
+      if (url.pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
       if (url.pathname === '/api/admin/campaigns') {
         assert.equal(url.searchParams.get('channel'), 'dtc');
         return route.fulfill({ json: { campaigns: records } });
@@ -1036,12 +1040,17 @@ test('Campaign Review shows the saved Banner destination under Creative', async 
   }
 });
 
-test('Campaigns reports Banner positions as card-dependent for active campaigns', async () => {
+test('Campaigns hides raw Banner priorities and numbers at most five placements for the selected card', async () => {
   const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
   page.setDefaultTimeout(3000);
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
   const path = root + '/magnets/campaigns';
   const active = '29d3bbaa-6b6f-4b07-b534-bfa3ca15822a';
   const ended = '0db96ae6-b6cc-446d-aea7-a976da6211ed';
+  const sn = 'QA-PLACEMENTS';
+  const names = ['First card Banner', 'Second card Banner', 'Third card Banner',
+    'Fourth card Banner', 'Fifth card Banner', 'Sixth card Banner'];
   const records = [
     { id: ended, name: 'Historical campaign', status: 'ended', priority: 97 },
     { id: active, name: 'Active campaign', status: 'published', priority: -4 },
@@ -1052,15 +1061,22 @@ test('Campaigns reports Banner positions as card-dependent for active campaigns'
   try {
     await routeBrandShell(page);
     await page.route('**/api/**', route => {
-      const { pathname } = new URL(route.request().url());
+      const request = route.request();
+      const { pathname } = new URL(request.url());
       if (pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
       if (pathname === '/api/admin/campaigns') return route.fulfill({ json: { campaigns: records } });
       if (pathname === '/api/admin/campaigns/counts') return route.fulfill({ json: { counts: {} } });
+      if (pathname === '/api/admin/campaigns/preview') {
+        assert.deepEqual(request.postDataJSON(), { sn });
+        return route.fulfill({ json: { sn, channel: 'dtc', banners: names.map(title => ({ title })) } });
+      }
       return route.fulfill({ status: 401, json: { error: 'Sign in' } });
     });
     await page.goto(origin + path + '?channel=dtc');
     const activeLink = page.getByRole('link', { name: 'Active campaign', exact: true });
-    await activeLink.waitFor();
+    await activeLink.waitFor().catch(async error => {
+      throw new Error([error.message, ...pageErrors, await page.locator('main').innerText()].join('\n'));
+    });
     const positionIndex = (await page.getByRole('columnheader').allTextContents()).indexOf('Banner position');
     assert.ok(positionIndex >= 0);
     const position = name => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) })
@@ -1071,9 +1087,16 @@ test('Campaigns reports Banner positions as card-dependent for active campaigns'
     const status = page.getByRole('combobox', { name: 'Filter by status' });
     await status.selectOption('Ended');
     assert.equal(await position('Historical campaign').innerText(), '—');
-    assert.equal(await activeLink.count(), 0);
     await status.selectOption('');
-    assert.equal(await position('Active campaign').innerText(), 'By card');
+    await activeLink.click();
+    const preview = page.locator('.mx-review-layout .panel').filter({
+      has: page.getByRole('heading', { name: 'Consumer experience preview', exact: true }),
+    });
+    await preview.getByRole('textbox', { name: 'Registered card SN' }).fill(sn);
+    await preview.getByRole('button', { name: 'Preview by SN', exact: true }).click();
+    await preview.getByRole('heading', { name: 'Banner placements', exact: true }).waitFor();
+    assert.deepEqual(await preview.locator('ol li span').allTextContents(),
+      names.slice(0, 5).map((name, index) => '#' + (index + 1) + ' · ' + name));
   } finally {
     await page.close();
   }
@@ -1299,6 +1322,14 @@ test('Campaign wizard uses Previous and Next with directional icons and keeps th
     endsAt: '2027-01-01T00:00:00Z', priority: 4, audienceMode: 'all', audience: [], blocks: [],
   };
   try {
+    const localDraft = {
+      id, name: record.name, priority: record.priority, localOnly: true,
+      start: '2026-12-01', startTime: '00:00', end: '2027-01-01', endTime: '00:00',
+      conditions: [], status: 'Draft', audienceMode: 'groups', audienceGroups: [],
+    };
+    await page.addInitScript(draft => localStorage.setItem(
+      'hommio.brand.v11.audience.sample.824.campaigns', JSON.stringify({ [draft.id]: draft }),
+    ), localDraft);
     await page.route('**/api/**', route => {
       const { pathname } = new URL(route.request().url());
       if (pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
@@ -1308,7 +1339,7 @@ test('Campaign wizard uses Previous and Next with directional icons and keeps th
       if (pathname === '/api/admin/campaigns/editor') return route.fulfill({ json: { batches: [], dimensions: [] } });
       return route.fulfill({ status: 401, json: { error: 'Sign in' } });
     });
-    await page.goto(origin + path + '/' + id + '?channel=dtc');
+    await page.goto(origin + path + '/' + id + '?preview=local&channel=dtc');
     const main = page.getByRole('main');
     const navigation = main.getByRole('navigation', { name: 'Campaign steps' });
     const current = navigation.locator('[aria-current="step"]');

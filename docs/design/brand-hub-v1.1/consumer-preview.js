@@ -89,7 +89,7 @@
     if(!status)return;
     const state=event.detail?.status;
     if(state==='unavailable')status.innerHTML='Could not connect to the consumer app. '+H.button('Reconnect preview','in-retry-preview',{variant:'ghost'});
-    else if(state==='local-file')status.innerHTML='<a href="http://127.0.0.1:4180/brand/magnets/preview">Open the signed-in Brand Hub ↗</a>';
+    else if(state==='local-file')status.innerHTML='<a href="http://127.0.0.1:4180/brand/settings/preview">Open the signed-in Brand Hub ↗</a>';
     else if(state==='ready'){
       const scope=event.detail.mockScope;
       status.innerHTML=scope?'<div class="in-preview-source">'+H.h(scope)+' '+H.mockTag(scope)+'</div>':'';

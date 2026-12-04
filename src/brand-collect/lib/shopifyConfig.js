@@ -7,7 +7,7 @@ export async function getShopifyConfig(customerId = DEFAULT_CUSTOMER_ID) {
   const { data, error } = await supabase
     .from('customer_shopify_config')
     .select(
-      'customer_id, shop_domain, shopify_shop_id, auth_type, access_token_ref, scopes, api_version, status'
+      'customer_id, shop_domain, shopify_shop_id, shopify_app_client_id, auth_type, access_token_ref, scopes, api_version, status'
     )
     .eq('customer_id', customerId)
     .eq('status', 'active')

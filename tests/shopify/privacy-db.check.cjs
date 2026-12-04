@@ -3,7 +3,7 @@ const { readFileSync } = require('node:fs');
 const { resolve } = require('node:path');
 const { test } = require('node:test');
 
-const migration = resolve(__dirname, '../../supabase/migrations/20261204042918_hommio_shopify_privacy.sql');
+const migration = resolve(__dirname, '../../supabase/migrations/20261204045046_hommio_shopify_privacy.sql');
 const pgliteModule = process.env.SHOPIFY_PRIVACY_PGLITE_MODULE || '@electric-sql/pglite';
 
 test('privacy intake deduplicates per app, shop, topic and event and hides queued customer data', async () => {

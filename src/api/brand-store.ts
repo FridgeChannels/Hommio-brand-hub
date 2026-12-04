@@ -1,3 +1,4 @@
+import type { DimensionAudience } from "../brand-console/admin-campaigns.js";
 import { listCampaigns, replacePublishedCampaigns, type CampaignRecord } from "../brand-console/admin-campaigns.js";
 import { createAdminCommunity, type CommunityState } from "../brand-console/admin-community.js";
 import {
@@ -34,13 +35,13 @@ function channelOf(value: unknown): Channel {
 }
 
 function audienceFrom(
-  rule: { owner_id?: unknown; kind?: unknown; box_id?: unknown; dimension_key?: unknown; value?: unknown },
+  rule: { owner_id?: unknown; kind?: unknown; box_id?: unknown; dimension_key?: unknown; value?: unknown; sn_filter?: DimensionAudience["snFilter"] },
   ownerId: string,
 ): CampaignRecord["audience"] {
   if (String(rule.owner_id) !== ownerId) return [];
   if (rule.kind === "batch" && rule.box_id) return [{ kind: "batch", boxId: String(rule.box_id) }];
   if (rule.kind === "dimension" && rule.dimension_key) {
-    return [{ kind: "dimension", dimensionKey: String(rule.dimension_key), value: String(rule.value ?? "") }];
+    return [{ kind: "dimension", dimensionKey: String(rule.dimension_key), value: String(rule.value ?? ""), ...(rule.sn_filter && {snFilter:rule.sn_filter}) }];
   }
   return [];
 }
@@ -378,7 +379,7 @@ type SurveyDatabaseRow = {
   points: number | null; max_points: number | null; repeat_days: number;
   lifecycle_state?: "draft" | "scheduled" | "paused" | null; revision?: number; updated_at?: string | null;
   purpose?: string | null; internal_notes?: string | null;
-  hommio_survey_question: { id: string; prompt: string; required: boolean; position: number; options: string[] | null }[];
+  hommio_survey_question: { audience_key?: string; id: string; prompt: string; required: boolean; position: number; options: string[] | null }[];
   hommio_survey_response: SurveyAnswerRow[];
 };
 
@@ -412,9 +413,9 @@ export async function loadSurveys(workspace: Workspace, customerId: number, scop
     return;
   }
   let surveyQuery = supabase.from("hommio_survey")
-    .select(`*, hommio_survey_question(id,prompt,required,position,options), hommio_survey_response(${surveyAnswerFields})`)
+    .select(`*, hommio_survey_question(*), hommio_survey_response(${surveyAnswerFields})`)
     .eq("customer_id", customerId);
-  let audienceQuery = supabase.from("hommio_audience_rule").select("owner_id, kind, box_id, dimension_key, value")
+  let audienceQuery = supabase.from("hommio_audience_rule").select("*")
     .eq("customer_id", customerId).eq("owner_type", "survey");
   if (selection) {
     surveyQuery = surveyQuery.in("id", selection.ids);
@@ -460,6 +461,7 @@ export async function loadSurveys(workspace: Workspace, customerId: number, scop
         .map((question) => ({
           id: String(question.id),
           prompt: String(question.prompt),
+          ...(question.audience_key && { audienceKey: question.audience_key }),
           required: question.required !== false,
           options: Array.isArray(question.options) ? question.options.map((option: unknown) => String(option)) : [],
         })),

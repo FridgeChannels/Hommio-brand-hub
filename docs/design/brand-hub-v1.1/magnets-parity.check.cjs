@@ -134,24 +134,18 @@ test('Hosted order and packing headers return to the correct order or list',()=>
   console.log(`809px fixture quantity direct/click ${Math.round(direct)}/${Math.round(click)} ms, packing batch direct ${Math.round(packingDirect)} ms`);
 },809));
 
-test('Sample batch configuration and Campaign Review still open and return from Engagement Preview',()=>check(async page=>{
+test('Sample batch configuration previews from its editor and returns to the same batch',()=>check(async page=>{
   const main=page.locator('main');
   const detail=start+'magnets/batches/BATCH-1048-01';
   await page.goto(detail);
   await main.getByRole('heading',{name:'Batch overview',exact:true}).waitFor();
   assert.equal(await main.getByRole('button',{name:'Preview',exact:true}).count(),0);
-  for(const [source,title] of [
-    [detail+'?tab=Experience&edit=1','Sample batch'],
-    [start+'magnets/campaigns/CMP-012','Sample campaign'],
-  ]) {
-    await page.goto(source);
-    await (await revealAction(main,'button','Preview')).click();
-    await page.waitForURL(url=>url.hash.startsWith('#/brand/magnets/preview?context='));
-    await main.getByRole('heading',{name:'Live preview',exact:true}).waitFor();
-    await main.getByText(title,{exact:true}).waitFor();
-    await main.locator('.heading-title').getByRole('link',{name:'Back to editor',exact:true}).click();
-    await page.waitForURL(source);
-  }
+  await page.goto(detail+'?tab=Experience&edit=1');
+  await (await revealAction(main,'button','Preview')).click();
+  await page.waitForURL(url=>url.hash.startsWith('#/brand/magnets/preview?mode=batch'));
+  await main.getByRole('heading',{name:'Live preview',exact:true}).waitFor();
+  await main.getByRole('button',{name:'Back to batch',exact:true}).click();
+  await page.waitForURL(url=>url.hash.startsWith('#/brand/magnets/batches/BATCH-1048-01'));
 },809));
 
 test('Hosted Batches lets operators open a batch from its entire browse-only directory row', async () => {

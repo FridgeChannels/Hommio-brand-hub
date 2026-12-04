@@ -24,6 +24,7 @@ function orderCard(detail: ReturnType<typeof orderDetail>) {
     shipping: detail.address,
     stage: detail.stage,
     designs: detail.designs.map((design) => ({ side: design.side, imageUrl: design.imageUrl })),
+    ...(detail.demo ? { demo: detail.demo } : {}),
     quantityEditable: detail.quantityEditable,
     priceEditable: false as const,
   };

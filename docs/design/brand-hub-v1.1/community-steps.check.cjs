@@ -185,7 +185,7 @@ test('DTC Community advances only in sequence as Discovery runs and publishes co
       await page.keyboard.press('Enter');
       const preview = main.frameLocator('iframe').getByRole('heading',{name:post.title,exact:true});
       await preview.waitFor();
-      await page.waitForURL(url=>url.pathname === '/brand/magnets/preview');
+      await page.waitForURL(url=>url.pathname === '/brand/magnets/context-preview');
       assert.equal(await main.getByRole('link',{name:/^Next to /}).count(),0);
       await page.reload();
       await preview.waitFor();
@@ -205,7 +205,7 @@ test('DTC Community advances only in sequence as Discovery runs and publishes co
       await step(2).waitFor();
 
       await nextLink('Consumer Preview').click();
-      await page.waitForURL(url=>url.pathname === '/brand/magnets/preview');
+      await page.waitForURL(url=>url.pathname === '/brand/magnets/context-preview');
       await go('/discovery');
       await main.getByRole('button',{name:'Run again',exact:true}).click();
       await main.getByText('Discovery is queued.',{exact:true}).waitFor();
@@ -275,7 +275,7 @@ test('DTC Community handles empty and failed runs and keeps Amazon navigation', 
       await go('/library','amazon');
       const nav = main.getByRole('navigation',{name:'Community workspaces'});
       await nav.getByRole('link',{name:'Consumer Preview',exact:true}).click();
-      await page.waitForURL(url=>url.pathname === '/brand/magnets/preview');
+      await page.waitForURL(url=>url.pathname === '/brand/magnets/context-preview');
       await main.frameLocator('iframe').getByRole('heading',{name:'No visible reviews yet.',exact:true}).waitFor();
 
       state.discovery = null;

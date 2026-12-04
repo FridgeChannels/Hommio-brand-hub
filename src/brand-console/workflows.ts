@@ -14,6 +14,28 @@ import {
 import { matchQuikr } from "../hommio/engine.js";
 import { tokiWalletMount } from "../integrations/toki-storefront.js";
 
+export interface DemoOrderDetails {
+  createdAt: string;
+  recipientName: string | null;
+  updated: string;
+  charges: {
+    currency: string;
+    subtotal: number;
+    shipping: number | null;
+    tax: number | null;
+    total: number;
+    lines: { name: string; kind: string | null; count: number; unit: number; amount: number }[];
+    payment: { status: string; method: string | null; at: string; paid: number; invoice: string } | null;
+  };
+  shipment: {
+    carrier: string | null; number: string | null; shippedAt: string | null;
+    estimatedStart: string | null; estimatedEnd: string | null; deliveredAt: string | null;
+  };
+  action: { title: string | null; description: string | null; due: string | null } | null;
+  productionEvents: { stage: string; at: string }[];
+  boxes: { id: string; code: string; createdAt: string }[];
+}
+
 export interface OrderRecord {
   id: string;
   orderNumber?: string | null;
@@ -26,6 +48,7 @@ export interface OrderRecord {
   stage: string;
   designStatus: "in_progress" | "approved";
   designs: { side: "front" | "back"; imageUrl: string }[];
+  demo?: DemoOrderDetails;
 }
 
 export interface WorkspaceProduct {
@@ -75,6 +98,7 @@ export interface Workspace {
   orders: OrderRecord[];
   cards: { sn: string; boxId: string }[];
   facts: Record<string, Record<string, string>>;
+  surveyEligibility?: {sn: string; ids: Set<string>};
   recipes: { id: string; owner: "hommio" | "brand"; title: string }[];
   pairings: { id: string; owner: "hommio" | "brand"; ingredient: string; recipeId: string }[];
   lists: Record<string, string[]>;

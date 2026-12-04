@@ -37,19 +37,18 @@ export async function listStoredProducts(customerId: number): Promise<StoredProd
   });
 }
 
-export async function listQuikrLinks(customerId: number): Promise<QuikrLinkRow[]> {
+export async function listQuikrLinks(customerId: number, channel?: Channel): Promise<(QuikrLinkRow & { id: string })[]> {
   const supabase = getSupabase();
-  const { data, error } = await supabase
-    .from("hommio_quikr_link")
-    .select("channel, purpose, title, url")
-    .eq("customer_id", customerId)
-    .is("shortcut", null)
-    .order("title", { ascending: true });
+  const query = supabase.from("hommio_quikr_link")
+    .select("id, channel, purpose, title, url").eq("customer_id", customerId)
+    .is("shortcut", null).order("title").order("id");
+  const { data, error } = await (channel ? query.eq("channel", channel) : query);
   if (error) throw new Error(error.message);
   return (data ?? []).flatMap((row) => {
     if (row.channel !== "dtc" && row.channel !== "amazon") return [];
     return [{
       channel: row.channel,
+      id: String(row.id),
       purpose: String(row.purpose),
       title: String(row.title),
       url: String(row.url),
@@ -67,6 +66,25 @@ export async function insertQuikrLink(customerId: number, link: QuikrLinkRow): P
     url: link.url,
   });
   if (error) throw new Error(error.message);
+}
+
+export async function saveCustomQuikrLink(
+  customerId: number, id: string, link: QuikrLinkRow, create: boolean,
+): Promise<void> {
+  const table = getSupabase().from("hommio_quikr_link");
+  const fields = { purpose: link.purpose, title: link.title, url: link.url };
+  if (create) {
+    const { error } = await table.insert({ id, customer_id: customerId, channel: link.channel, ...fields });
+    if (!error) return;
+    if (error.code !== "23505") throw error;
+  }
+  const query = create
+    ? table.select("id").match(fields)
+    : table.update(fields).select("id");
+  const { data, error } = await query.eq("id", id).eq("customer_id", customerId)
+    .eq("channel", link.channel).is("shortcut", null).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("This link is unavailable in the current channel.");
 }
 
 export interface StoredCampaignRow {
@@ -131,6 +149,33 @@ export async function readQuikrDocument(
     body: typeof data?.body === "string" ? data.body : "",
     entries: entriesFrom(data?.entries),
   };
+}
+
+const snapshotInterval = 5 * 60_000;
+const snapshotChecks = new Map<string, number>();
+
+export function invalidateQuikrSnapshot(customerId: number, channel: Channel) {
+  snapshotChecks.delete(`${customerId}:${channel}`);
+}
+
+export function refreshQuikrSnapshot(
+  customerId: number, channel: Channel, load: () => Promise<{ body: string; entries: QuikrEntry[] }>,
+) {
+  const key = `${customerId}:${channel}`;
+  const now = Date.now();
+  if ((snapshotChecks.get(key) ?? 0) > now) return;
+  for (const [scope, until] of snapshotChecks) if (until <= now) snapshotChecks.delete(scope);
+  snapshotChecks.set(key, now + snapshotInterval);
+  void Promise.all([readQuikrDocument(customerId, channel), load()])
+    .then(([stored, guide]) => {
+      if (snapshotChecks.get(key) === now + snapshotInterval && stored.body !== guide.body) {
+        return saveQuikrDocument(customerId, channel, guide.body, guide.entries);
+      }
+    })
+    .catch(() => {
+      if (snapshotChecks.get(key) === now + snapshotInterval) snapshotChecks.delete(key);
+      console.error("[Quikr] document snapshot unavailable");
+    });
 }
 
 function entriesFrom(value: unknown): QuikrEntry[] {

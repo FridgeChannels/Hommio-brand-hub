@@ -21,7 +21,7 @@ const oldPages = new Map(Object.entries({
 }));
 const reorderMenus = new Map(Object.entries({
   analytics, overview: analytics, orders, batches, products: "/brand/resources/products",
-  discounts: rewards, surveys: "/brand/resources/surveys", preview: "/brand/magnets/preview",
+  discounts: rewards, surveys: "/brand/resources/surveys", preview: "/brand/magnets/context-preview",
 }));
 
 /** Translate bookmarked brand screens. Only parameters understood by the destination survive. */

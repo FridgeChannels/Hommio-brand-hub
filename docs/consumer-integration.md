@@ -260,21 +260,21 @@ DTC 的 `GET /api/consumer/cards/:sn/earn-surveys` 返回当前卡可答的普�
 
 2026-12-03 Earn points 首屏。直达 `?tab=earn` 优先发起 `GET /earn-surveys`，真实问卷先显示；该读取返回或出错后，再读取券包和当前浏览器的 Shopify 状态。Coupons 页切换按同一卡重新发起读取。Brand Hub 用 `hommio_card_earn_page` 一次请求核对登记渠道并读取问卷，HTTP 合同保持原形状。
 
-新版 Brand Hub Campaigns 按当前登录品牌及渠道写活动。首页通过 `hommio_home` 在独立商品区旁展示每个命中活动的一张 Banner。保存草稿暂存变更，暂停或结束后消费者下次打开或返回 For You 即退出该活动，恢复后的有效活动重新进入。品牌后台从 Engagement → Preview 查看人群或草稿的只读画面。
+新版 Brand Hub Campaigns 按当前登录品牌及渠道写活动。首页通过 `hommio_home` 在独立商品区旁展示每个命中活动的一张 Banner。保存草稿暂存变更，暂停或结束后消费者下次打开或返回 For You 即退出该活动，恢复后的有效活动重新进入。品牌后台从 Settings → Preview 模拟画像，Campaign Review 中可用登记卡 SN 核对正式投放。
 
 Amazon 登记 SN 的底栏为 For You、Shopping List、Quikr、Community。首页和 Quikr 都省略券包入口，旧 `/coupons` 或 `/me` 链接返回该 SN 的 For You。资格以服务端解析的渠道为准，DTC 仍按原规则显示钱包。
 
 Recipes V1.0 的正式 `/shopping` 响应保留旧的 `body`、`ingredients[].amount` 与购物清单匹配合同。新版菜谱可附带 `description`、`totalTime`（分钟）、`servings`（原始份数）、`instructions[]`（`description/icon`）、`thumbnailUrl`，食材可附带 `quantity/unit/note/imageUrl`。这些字段对旧菜谱是可选的。菜谱默认的 `amount` 按原始份数输出。客户端支持份数时按原始 `quantity × 选择份数 ÷ servings` 计算展示量，保留原食材名称及别名用于清单匹配。品牌后台入口为 **Resources → Recipes**，渠道发布及正式卡路径沿用原合同。
 
-### Brand Hub · Engagement Preview
+### Brand Hub · Settings → Preview
 
-登录品牌使用 `POST /api/admin/campaigns/experience-preview?view=live&channel=dtc|amazon` 创建只读会话。左栏可勾选多个 Audience，右栏每次显示一组，切换正式组时提交当前 Campaign ID 与 Group ID。统一页移除了手输 SN 的入口和请求方式。后台核对组内登记卡归属和当前投放期，用 `hommio_home` 生成首页画面。响应 `path` 指向 `/p/PREVIEW-HUB-*`，`origin` 来自现有消费者站点配置。消费者前端沿用注册卡路由。会话保存在品牌后台进程内，五分钟内由同品牌登录会话读取。预览的事件作空响应，其他写请求拒绝，外链和顾客钱包记录不进入预览响应。生产嵌入需要消费者代理能在预览路由转发该品牌会话。
+品牌运营在 Settings → Preview 选择渠道、箱子和画像标签，查看发布内容或叠加当前编辑草稿。品牌后台通过 `/api/admin/profile-preview` 读取对应品牌的模拟首页，消费者应用在 `/for-you-preview.html` 内接收并绘制只读的 For You 数据，不访问登记卡会话。Campaign Review 的 Preview by SN 继续使用当前登记卡的只读结果。
 
 ### Brand Hub 的食谱预览
 
 登录品牌在 `POST /api/admin/recipes?view=published&scope=preview&channel=dtc|amazon` 提交已保存的食谱 ID 或当前编辑快照。响应 `sn` 和 `recipeId`，沿同一消费者项目的 `/p/:sn/shopping/recipes/:recipeId` 路由显示。临时预览号只在当前服务进程存活 5 分钟，读取时仍校验该浏览器已登录同一品牌。只提供首页和购物清单的预览读取，模拟卡为空清单，顾客事件丢弃，清单写入拒绝。购买跳转仅在正式登记卡流程使用。Brand Hub 的手机预览使用品牌后台与消费者同主机的 4180／5173 联调方式。
 
-Recipes 列表打开已保存食谱，编辑器打开当前快照，两者都在 Engagement → Preview 的手机框显示。链接使用临时预览号打开同一个真实食谱路由。编辑器返回时恢复未保存的表单。
+Recipes 列表打开已保存食谱，编辑器打开当前快照，两者都在各自入口打开的只读手机框显示。链接使用临时预览号打开同一个真实食谱路由。编辑器返回时恢复未保存的表单。
 
 ### 2026-12-03 · Quikr 已登记卡品牌知识文档
 登记卡 POST /api/consumer/cards/:sn/quikr 返回 found、explanation、result、results、autoNavigate=false 和 cancelApiCalled=false。results 每项有 id、source、title、url，可带依据 evidence。空 URL 的商品仍可展示规格。只有后台认可的外部地址才有可点击链接。活动使用该卡首页，DTC 券使用本卡券包，订阅及物流交由品牌页面校验身份。菜单 GET ?view=menu 单次读取登记身份和快捷名称。正式消费者构建沿用 VITE_HOMMIO_CARD_ENTRY=true。Shopify 导入保留公开商品描述、全部选项与变体，支持可选公开 hommio.public_specifications 文本规格。
@@ -283,7 +283,7 @@ Recipes 列表打开已保存食谱，编辑器打开当前快照，两者都在
 
 已登记的 DTC 卡通过 `/api/consumer/cards/:sn/community` 读取 Discovery 入库后的社交内容，按当前 SN 的品牌及渠道选择可见帖。无关联商品时仍显示原文和收藏入口，消费者隐藏商品栏。Amazon 仍只展示对应渠道的本品牌真实高星评价。品牌设置、任务和内容回传见 [采集方交接](community-discovery-worker.md)。
 
-浏览器识别服务不可达时可按品牌开启录音转写。GET /api/consumer/cards/:sn/quikr?view=voice 返回 enabled；已登记品牌须在 QUIKR_VOICE_BRANDS 中启用且服务端可用 GROQ_API_KEY。消费者先结束录音，再明确选择发送至 Groq。POST 同一地址仅接收带 X-Quikr-Recording: 1 的同源请求，支持 WebM、MP4、Ogg。返回的文字仍须用户确认发送。每段最长 20 秒，服务端限大小 1 MiB，设每卡及全局频率与并发上限。录音不入库。基础菜单无需等待语音服务。
+按品牌开启录音转写后，支持录音的 Android 浏览器从 Speak 优先录音，其他浏览器在原生识别不可用或中断时也可从语音按钮录音。GET /api/consumer/cards/:sn/quikr?view=voice 返回 enabled；已登记品牌须在 QUIKR_VOICE_BRANDS 中启用且服务端可用 GROQ_API_KEY。消费者先结束录音，再明确选择发送至 Groq。POST 同一地址仅接收带 X-Quikr-Recording: 1 的同源请求，支持 WebM、MP4、Ogg。返回的文字仍须用户确认发送。每段最长 20 秒，服务端限大小 1 MiB，设每卡及全局频率与并发上限。录音不入库。基础菜单无需等待语音服务。
 
 ### Points · 七条用户动作与数据来源
 
@@ -318,6 +318,35 @@ Campaign 和 Survey 的等级条件只使用本次顾客的 Toki 等级。品牌
 
 消费者兑换的可验证入口是品牌店铺发布的 Toki Wallet。建议在 Wallet 的 Spend Screen 发布 Spending By Redemption Rules 模块。若要在独立 Hommio 消费者域名内呈现同样的列表和购买体验，须用 Toki 支持的 Headless Wallet 嵌入验证同一 Shopify 顾客会话和店铺市场。现有 Hommio 登录流程尚未验证能建立 Toki Wallet 会话。[Wallet SDK 会话](https://www.buildwithtoki.com/docs/wallet-sdk#customers-and-guests) · [Headless 安装](https://www.buildwithtoki.com/docs/merchants/design/installing-modules#headless-or-non-shopify-sites-html-snippet)
 
+#### Toki 商家接口与 OAuth 的字段对照（2026-12-04）
+
+当日下载的 TOKI Public API 1.0.0 在 `paths` 中列出 45 个 REST 操作，逐项以 HTTP 方法和路径计数。每项同时接受商家 Key 与 OAuth，沿用同一个请求及响应定义。15 项要求 OAuth `api:read`，30 项要求 `api:write`。另有一个 GraphQL 入口。以下是官方定义和现有客户端的静态核对，实际店铺的成功返回及权限仍待验证。[REST 与认证规范](https://api.buildwithtoki.com/public/schema) · [GraphQL 开发指南](https://www.buildwithtoki.com/docs/manage-api)
+
+| Hommio 的商家请求 | 当前读取或写入的数据 | OAuth 对照 |
+| --- | --- | --- |
+| `GET /external/activities` | `activities[]` 含字符串 `id`、`name` 和状态 `active` 或 `draft`，其余规则和奖励依活动类型而定。Hommio 检查活动数组并提取 ID。 | `api:read`，同一请求及成功响应。 |
+| `GET /external/users?shopifyCustomerId=…` | `users[]` 包含会员 `id`、可空或缺省的 `shopifyCustomerId`、字符串余额 `balance` 和可空的 `currentTier`。有等级时含 `name` 和 `enteredAt`。还有姓名、邮件、余额到期时间和自定义属性。Hommio 按同一 Shopify 顾客匹配，显示余额及等级。 | `api:read`，同一筛选和字段类型。 |
+| `POST /external/users/{userId}/transactions` | Hommio 提交 `type=ADDED`、`source=manual`、字符串 `amount` 和 `description`。成功响应为 `{"ok":true}`。最新余额须另查会员。 | `api:write`，同一请求体和确认格式。 |
+| `POST /external/graphql` | 同店查询 `shop`、`publishedModuleSettings` 和 `loyaltySettings.loyaltySettings.redemptionOptionsSettings.options`。每条规则取 ID、积分价、名称／文案、类型、分群、渠道、市场和排期。 | OpenAPI 列 OAuth 并要求查询有 `api:read`。开发者指南示范商家 Key。二者指向同一 URL；相同查询选取的字段和层级相同，字段访问还受 integration 权限和商家角色限制。 |
+
+按 Hommio 实际查询逐级核对官方 GraphQL 类型：两种凭据均沿用 `query` 和成功时的 `data` 层级。兑换价 `amountToSpend` 为必填浮点数，规则 `id` 为可空字符串，名称、分群和排期也可空。Hommio 要求每条规则有非空 ID；若店铺确实返回空 ID，现有完整性校验会拒收该批目录。与凭据无关。读不到某个字段时，须检查返回的 `errors`。官方未提供本店用两种凭据访问同一数据的对照。[官方字段定义](https://www.buildwithtoki.com/docs/manage-api/schema.graphql)
+
+**商家 Key 可读的其他 REST 数据。** 下表列出上述 15 个 `api:read` 操作，路径共用 `/external` 前缀。下列字段按成功响应归纳，完整类型和可空性见[官方 OpenAPI](https://api.buildwithtoki.com/public/schema)。
+
+| GET 路径 | 能读到的数据 |
+| --- | --- |
+| `/users`、`/users/{userId}` | 前者返回 `users[]`，后者直接返回一个会员对象，字段见上表。 |
+| `/transactions` | `transactions[]` 中有会员、积分币种、金额、类型、来源、说明、活动名称及时间，附 `pagination`。 |
+| `/activities`、`/activity-completions` | 活动清单；完成记录含活动 ID、会员 ID、时间、审核状态及元数据。 |
+| `/users/{userId}/referral-link`、`/users/{userId}/wishlists` | 可空推荐链接；愿望单名称及其中的商品和变体 ID。 |
+| `/users/{userId}/paid-memberships` | 付费会员计划、价格、状态、下次扣款、到期日和暂停信息。 |
+| 同一会员订阅下的 `/change`、`/pause-configuration` | 升降级预览结果及下次付款或店面操作；能否暂停、原因、时长和次数限制。 |
+| `/exports/orders` | 订单 ID、金额、顾客、订单行、数量和折扣。 |
+| `/exports/users-paid-memberships`、`/exports/users-paid-memberships-actions`、`/exports/paid-memberships-cancellations-history` | 会员订阅明细、订阅动作历史及取消记录，各有会员和计划标识。 |
+| `/webhooks` | 订阅 ID、主题、接收地址及创建／更新时间。 |
+
+另一个 GET 操作 `/users/{userId}/auth-token` 会签发会员令牌，规范列为 `api:write`，已计入 30 个写权限操作。商家 Key 的 REST 规范没有单独列出读取完整兑换规则及其积分标价的 GET 操作，Hommio 用上表的 GraphQL 查询取得该数据。
+
 ### Toki 券目录和样例联测
 
 商家在 Brand Hub 的 Toki 设置保存 Key 时，服务端并行核验 REST 权限、Manage GraphQL 的 Shopify 当前店铺和完整目录。后续在 Coupons 点 **Sync from Toki** 刷新目录。官方 `loyaltySettings.loyaltySettings.redemptionOptionsSettings.options` 返回规则及 `amountToSpend`，Brand Hub 显示该积分价。同店 Key、连接和目录一起保存。鉴权失败或目录不完整时将返回具体提示。若该账号要求 OAuth，需 Toki 提供注册方式及 `api:read`。
@@ -328,4 +357,32 @@ Campaign 和 Survey 的等级条件只使用本次顾客的 Toki 等级。品牌
 
 DTC 的 `/records` 现在可为已发 Shopify 券返回独立的 `coupons[].shopUrl`。存在该字段时消费者使用它，`null` 表示当前不能生成带归因的同店链接。没有该字段的券沿用品牌钱包的 `shopUrl`。
 
+## 品牌条件如何决定一张登记卡的可见内容（2026-12-04）
+
+品牌条件和证据用同一份 13 项目录。正式 Campaign 的编辑、受众覆盖预览、指定 SN 预览、消费者首页和组券，以及 Survey 的可见和提交资格都在服务端核对。卡先从登记清单、箱子和订单确认品牌及渠道，再按 SN 读取共享家庭事实；同卡不同设备观察到相同的清单。不把一个登录顾客的商家购买或订阅历史扩展到整张家庭卡。
+
+| 维度 | 当前可匹配的消费者输入 | 补数和口径 |
+| --- | --- | --- |
+| 购物清单兴趣 | 当前待购条目。标准食材与无歧义别名、同渠道唯一同名商品及其分类分别编码为 item、product、category | 末个匹配条目已购／删除即退出。重名商品不能用标题确定 SKU |
+| 购买意向 | 近 14 天商品交互或近期加入、仍待购的可识别商品。商品推荐／社区商品点击计 1，购买入口／商品外跳计 2；总分 ≥2 为 High，1 分或仅有符合条件的待购商品为 Medium | 当前没有 Low 的可靠输入 |
+| 补货周期 | 显式映射的问卷答案 Weekly、Biweekly、Monthly | 未从零散的重复加购推算周期 |
+| 购买历史 | 待商家输入 | 首购、复购、经核验无购买均须有授权顾客、可靠订单覆盖和身份归属；目前没有订单适配器 |
+| 订阅兴趣 | 映射题目的 Interested 答案 | Active Subscriber 和 Not Subscribed 待商家补已授权账号的订阅状态 |
+| 价格偏好 | 映射问卷的 Budget、Mid-range、Premium | 单一商品标价不足以判定 |
+| 价格敏感度 | 映射问卷的 High、Medium、Low | 当前未从领券行为推断 |
+| 优惠券参与度 | 近 30 天带券 ID 的 DTC 领取事件；1–2 次为 Medium，≥3 次为 High | Low 需可归属的曝光机会；零领取保持未知 |
+| 家庭人数 | 映射问卷的 1、2、3–4、5+ | 写入作答的 SN，共享家庭粒度 |
+| 开卡时段 | 近 30 天 UTC 的开卡时段，可命中多个 | 含通过链接打开；当地时间、实体 NFC 和最常用时段仍未采集或计算 |
+| 活跃度 | 近 30 天开卡 ≥8／3–7／1–2 次对应 Highly Active／Active／Occasional；之前开过但近 30 天未开为 Dormant | 从未打开保留未知 |
+| 内容兴趣 | 近 30 天仍收藏且可见的内容按标准主题／评价来源匹配；有效菜谱阅读可归入 Recipes | 分类缺失时只使用能确认的类型 |
+| 菜谱兴趣 | 已标餐别的菜谱有效阅读，或显式映射的餐别问卷 | 五个餐别都可通过问卷采集；历史无餐别菜谱须补渠道分类，当前后台问卷编辑器可直接配置问答映射 |
+
+每次判断检查当前证据。无证据时，“是”和“不是”都不匹配。一次开卡可命中多个组；总覆盖按唯一 SN 计数，展示仍服从活动排期、优先级和首页五个 Banner 位置。独立问卷另有可重填、登录和奖励限制；普通 Earn 是 DTC 入口。批次分发、现有会员等级限制和 Klaviyo 外部名单有各自的资格约束。新的自定义维度入口复用 `hommio_sn_catalog`、`hommio_sn_matches` 和登记校验。
+
+浏览器用品牌 824 实测选择“待购香蕉”，覆盖从 0 到 1。DTC 卡 `MOSH-QA-2125139D866E6555` 看到本次 Campaign 和 Survey；Amazon 卡 `MOSH-AMZ-QA-20261203-01` 没看到 DTC 活动。原 DTC 卡将香蕉标已购后再次打开，两项均消失。测试活动结束、问卷暂停、临时清单项移除。
+
 2026-12-04。Creative 确认后继续通过原 `banners[].imageUrl` 交付，新增成图为 1200×675 的 16:9。现有 3:4 卡槽采用 contain，能完整显示图像。品牌端 Creative 预览复刻当前卡槽比例。独立消费者仓将卡槽改为 16:9 时仍可读取同一字段，旧图应继续完整展示。
+
+Campaign Audience 自 2026-12-04 起可对各组独立限制 Batch。消费者继续通过当前登记 SN 读取首页与组券，由服务端用品牌、渠道、SN 所属箱和画像条件计算各组 Experience。相同 SN 可命中多组，按既有优先级、组顺序和展位上限展示。接口路径和消费者请求参数沿用现有合同。
+
+2026-12-04 · Quikr 的同步商品及优惠入口固定，商品内容来自正式目录。DTC 搜索可返回本卡当前有资格且可用的已配置优惠，打开同一张卡的券包并定位该优惠。自定义品牌直达链接由 Brand Hub 发布，标题和用途进入本渠道的 Markdown，只有通过统一出站规则的地址会出现在消费者结果中。

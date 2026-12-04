@@ -16,6 +16,11 @@ vi.mock("../../src/api/card-quikr-shortcuts.js", () => ({
 }));
 vi.mock("../../src/api/card-outbound.js", () => ({ cardOutbound: resolveOutbound }));
 
+const listLinks = vi.hoisted(() => vi.fn(async () => [
+  {id:"link-a",channel:"dtc",title:"Wholesale",purpose:"Bulk order information",url:"https://qa.example.com/wholesale"},
+]));
+vi.mock("../../src/repositories/hommio-quikr.repo.js", () => ({ listQuikrLinks: listLinks, refreshQuikrSnapshot: vi.fn() }));
+
 async function request(query: string) {
   const url = new URL("http://localhost/api/admin/quikr?view=shortcuts&" + query);
   const response = { writeHead: vi.fn(), end: vi.fn() };
@@ -51,4 +56,12 @@ it("keeps the original channel-specific shortcut response for existing callers",
   expect(await request("channel=amazon")).toEqual({ shortcuts: stored });
   expect(shortcuts).toHaveBeenCalledWith(824, "amazon");
   expect(resolveOutbound).not.toHaveBeenCalled();
+});
+
+it("includes persisted custom links in the authenticated current-channel configuration", async () => {
+  expect(await request("delivery=1&channel=dtc&links=1")).toMatchObject({
+    links: [{id:"link-a",title:"Wholesale",description:"Bulk order information",
+      url:"https://qa.example.com/wholesale",cardUrl:"https://qa.example.com/wholesale?utm_source=qa"}],
+  });
+  expect(listLinks).toHaveBeenCalledWith(824, "dtc");
 });
