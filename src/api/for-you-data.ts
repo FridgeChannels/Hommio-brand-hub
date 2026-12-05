@@ -1,13 +1,15 @@
 import { MAX_BANNER_POSITIONS, type Channel } from "../hommio/brand-console.js";
 import { outboundResolver, publicUrl } from "./card-outbound.js";
 
+import type { BrandAppearance } from "./brand-identity.js";
+
 export interface ForYouModel {
   brand: string; channel: Channel; storefront?: unknown;
   banners: Record<string, unknown>[]; products: Record<string, unknown>[];
 }
 
 export interface ForYouPresentation {
-  appearance?: {name?:string;primaryColor?:string;secondaryColor?:string} | null;
+  appearance?: BrandAppearance | null;
   dtcTag?:string; amazonTag?:string; shopOrigins?:(string|null)[];
   amazonOffers?:Record<string,boolean>; storefront?:unknown;
 }

@@ -329,7 +329,7 @@ type SurveyDatabaseRow = {
   id: string; channel: string; title: string; starts_at: string | null; ends_at: string | null;
   points: number | null; max_points: number | null; repeat_days: number;
   lifecycle_state?: "draft" | "scheduled" | "paused" | null; revision?: number; updated_at?: string | null;
-  purpose?: string | null; internal_notes?: string | null;
+  purpose?: string | null; internal_notes?: string | null; sn_groups?: Record<string, unknown>[] | null;
   hommio_survey_question: { audience_key?: string; id: string; prompt: string; required: boolean; position: number; options: string[] | null }[];
   hommio_survey_response: SurveyAnswerRow[];
 };
@@ -404,6 +404,7 @@ export async function loadSurveys(workspace: Workspace, customerId: number, scop
       repeatDays: typeof row.repeat_days === "number" ? row.repeat_days : 0,
       ...("lifecycle_state" in row && {
         lifecycleState: row.lifecycle_state ?? undefined, revision: row.revision,
+        ...(row.sn_groups && { audienceGroups: row.sn_groups }),
         updatedAt: row.updated_at ?? undefined, purpose: row.purpose ?? undefined, notes: row.internal_notes ?? undefined,
       }),
       audience: (audience.data ?? []).flatMap((rule) => audienceFrom(rule, String(row.id))),

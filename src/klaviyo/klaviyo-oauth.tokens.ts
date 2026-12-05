@@ -101,7 +101,7 @@ export async function refreshKlaviyoAccessToken(
 
   const updated = await klaviyoConfigRepo.upsertKlaviyoConfig({
     customerId,
-    oauthTokenRef,
+    expectedTokenRef: oauthTokenRef,
     oauthRefreshRef: tokenData.refresh_token ? oauthRefreshRef : config.oauth_refresh_ref,
     tokenExpiresAt,
     scopes: tokenData.scope ?? config.scopes,
@@ -112,6 +112,8 @@ export async function refreshKlaviyoAccessToken(
     config: updated,
   };
 }
+
+const refreshing = new Map<string,ReturnType<typeof refreshKlaviyoAccessToken>>();
 
 export async function ensureKlaviyoAccessToken(
   customerId: number,
@@ -126,7 +128,12 @@ export async function ensureKlaviyoAccessToken(
   }
 
   try {
-    return await refreshKlaviyoAccessToken(customerId, config);
+    let pending = refreshing.get(oauthTokenRef);
+    if (!pending) {
+      pending = refreshKlaviyoAccessToken(customerId, config).finally(() => { refreshing.delete(oauthTokenRef); });
+      refreshing.set(oauthTokenRef,pending);
+    }
+    return await pending;
   } catch (err) {
     console.error("[klaviyo-oauth] failed to refresh access token", err);
     return null;

@@ -6,7 +6,7 @@ import { importCouponWorkbookRows, parseCouponWorkbookRows } from "../coupons/im
 import { setupAttempt } from "./setup-checklist-live.js";
 import { importSelectedShopifyCodeDiscounts, previewShopifyCodeDiscounts, readShopifyCodeDiscountsByIds, ShopifyCouponAuthorizationError } from "../coupons/sync-campaigns-from-shopify.js";
 import { AuthError } from "../lib/auth/errors.js";
-import { canReconnectShopifyCoupons, getShopifyOAuthApp } from "../lib/shopify-oauth-app.js";
+import { canReconnectShopifyCoupons, getShopifyMerchantOAuthApp } from "../lib/shopify-oauth-app.js";
 import { listCampaignsByCustomerId, listCouponDisplayCampaigns, type CouponDisplayCampaign } from "../repositories/coupon-campaign.repo.js";
 import { isHistoricalCouponSample, listCouponCatalog, listShopifyCouponDisplays } from "../repositories/hommio-coupon.repo.js";
 import { buildShopifyCouponDisplay, type ShopifyCouponDisplay } from "../shopify/coupon-display.js";
@@ -269,7 +269,7 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
     if (error instanceof ShopifyCouponAuthorizationError && shopifyImportCustomer !== undefined) {
       const {shopDomain} = error;
       const canReconnect = Boolean(shopDomain &&
-        canReconnectShopifyCoupons(getShopifyOAuthApp(shopifyImportCustomer), req.headers.origin, shopDomain));
+        canReconnectShopifyCoupons(getShopifyMerchantOAuthApp(shopifyImportCustomer, shopDomain), req.headers.origin, shopDomain));
       const message = !shopDomain ? "Connect Shopify to sync coupons." : canReconnect ? "Reconnect Shopify to sync coupons." :
         "Shopify authorization must be renewed. This workspace is not configured for reconnection.";
       json(res,409,{error:message,code:"shopify_reauthorization_required",canReconnect});

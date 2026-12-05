@@ -1,11 +1,8 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { expect,it,vi } from "vitest";
-import { transcribeVoice, acceptsVoiceType, serveQuikrVoice, voiceEnabled } from "../../src/api/quikr-voice.js";
-it("requires the selected brand, a configured key and a supported recording type",()=>{
-  expect(voiceEnabled(824,"825","key")).toBe(false);
-  expect(voiceEnabled(824,"824","")).toBe(false);
-  expect(voiceEnabled(824,"824","key")).toBe(true);
+import { transcribeVoice, acceptsVoiceType, serveQuikrVoice } from "../../src/api/quikr-voice.js";
+it("accepts supported recording formats only",()=>{
   expect(acceptsVoiceType("audio/mp4;codecs=mp4a.40.2")).toBe("mp4");
   expect(acceptsVoiceType("text/html")).toBeNull();
 });
@@ -25,10 +22,9 @@ it("supports continuous turns on one card and tells the client when to retry", a
   const now = Date.now();
   const clock = vi.spyOn(Date, "now").mockReturnValue(now);
   vi.stubEnv("GROQ_API_KEY", "test-key");
-  vi.stubEnv("QUIKR_VOICE_BRANDS", "824");
   vi.stubGlobal("fetch", provider);
   const server = createServer((request, response) => {
-    void serveQuikrVoice(request, response, 824, "QUIKR-CONTINUOUS-TEST");
+    void serveQuikrVoice(request, response, "QUIKR-CONTINUOUS-TEST");
   }).listen(0, "127.0.0.1");
   try {
     await once(server, "listening");

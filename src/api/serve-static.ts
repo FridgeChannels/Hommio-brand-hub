@@ -5,9 +5,10 @@ import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { join, extname, resolve } from "node:path";
 import { workspaceAccount } from "./tenant-context.js";
-import { getCurrentCustomer } from "../lib/auth/getCurrentCustomer.js";
+import { getSupabase } from "../clients/supabase.client.js";
+import { getCurrentCustomer, loadCustomer } from "../lib/auth/getCurrentCustomer.js";
 import { appendSetCookies } from "../lib/supabase/cookies.js";
-import { brandChannelCookie } from "./brand-channel.js";
+import { brandChannelCookie, brandChannels, isBrandChannel } from "./brand-channel.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 const BRAND_UI_ROOT = resolve(process.cwd(), "docs/design/brand-hub-v1.1");
@@ -48,12 +49,29 @@ export async function serveStatic(
     const cleanQuery = new URLSearchParams(query);
     cleanQuery.delete("channel");
     const path = destination?.path ?? pathname + (cleanQuery.size ? "?" + cleanQuery : "");
-    const channel = destination?.channel ?? query.get("channel");
-    if (channel === "dtc" || channel === "amazon") appendSetCookies(res, [brandChannelCookie(channel)]);
+    const requestedChannel = destination?.channel ?? query.get("channel");
+    const route = pathname.replace(/\/$/, "");
+    const savedChannel = /(?:^|;\s*)hommio_channel=([^;]*)/.exec(req?.headers.cookie ?? "")?.[1];
+    const editorChannel = savedChannel === "amazon" ? "amazon" : "dtc";
+    const editorId = !destination && !query.has("channel") && query.get("preview") !== "local" &&
+      ["creative","experience","review"].includes(query.get("step") || "") &&
+      /^\/brand\/magnets\/campaigns\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(route)?.[1];
+    let initialCampaign: {detailId:string; channel:string; campaigns:unknown[]} | undefined;
+    const lookupEditorCustomer = async (authUserId: string) => {
+      const {data,error} = await getSupabase().rpc("hommio_banner_editor_first_read", {
+        p_auth_user:authUserId, p_channel:editorChannel, p_id:editorId,
+      });
+      if(error)return loadCustomer(authUserId);
+      if(data?.customer?.auth_user_id === authUserId && editorId) {
+        initialCampaign = {detailId:editorId, channel:editorChannel, campaigns:data.campaigns};
+      }
+      return data?.customer || null;
+    };
     let current;
     try {
-      current = req && await getCurrentCustomer(req, res);
+      current = req && await getCurrentCustomer(req, res, editorId ? lookupEditorCustomer : undefined);
       if (!current) {
+        if (isBrandChannel(requestedChannel)) appendSetCookies(res, [brandChannelCookie(requestedChannel)]);
         res.writeHead(302, { Location: "/login?" + new URLSearchParams({ next: path }) });
         res.end();
         return true;
@@ -63,15 +81,20 @@ export async function serveStatic(
       res.end("Brand Hub could not verify your session. Please try again.");
       return true;
     }
+    const channels = brandChannels(current.customer.product_line);
+    const bookmarkChannel = isBrandChannel(requestedChannel) && channels.includes(requestedChannel) ? requestedChannel : undefined;
+    const cookieChannel = isBrandChannel(savedChannel) && channels.includes(savedChannel) ? savedChannel : undefined;
+    const activeChannel = bookmarkChannel ?? cookieChannel ?? channels[0];
+    if (activeChannel !== savedChannel && (bookmarkChannel || savedChannel !== undefined || channels.length === 1)) {
+      appendSetCookies(res, [brandChannelCookie(activeChannel)]);
+    }
     if (destination || query.has("channel")) {
       res.writeHead(302, { Location: path });
       res.end();
       return true;
     }
-    const route = pathname.replace(/\/$/, "");
-    const previewChannel = /(?:^|;\s*)hommio_channel=amazon(?:;|$)/.test(req?.headers.cookie || "") ? "amazon" : "dtc";
     const initialPreview = route === "/brand/settings/preview"
-      ? readProfileScene(Number(current.customer.id), profileInput({channel:previewChannel})).catch(() => null) : null;
+      ? readProfileScene(Number(current.customer.id), profileInput({channel:activeChannel})).catch(() => null) : null;
     const prefetch = (["/brand/magnets/context-preview", "/brand/resources/products", "/brand/resources/quikr", "/brand/resources/community", "/brand/resources/surveys", "/brand/resources/points", "/brand/resources/segments", "/brand/resources/membership", "/brand/analytics"].includes(route)
       || route === "/brand/magnets/publications" || route === "/brand/resources/recipes" || /^\/brand\/resources\/recipes\/[^/]+\/edit$/.test(route) || route === "/brand/resources/rewards"
       || /^\/brand\/magnets\/campaigns(?:\/|$)/.test(route)
@@ -84,7 +107,7 @@ export async function serveStatic(
       readFile(join(BRAND_UI_ROOT, "workspace-context.js"), "utf8"),
       prefetch ? readFile(join(BRAND_UI_ROOT, "first-resource-read.js"), "utf8") : "",
     ]);
-    const account = JSON.stringify(workspaceAccount(current)).replace(/</g, "\\u003c");
+    const account = JSON.stringify({ ...workspaceAccount(current), channels }).replace(/</g, "\\u003c");
     res.writeHead(200, { "Content-Type": MIME_TYPES[".html"] });
     let previewOrigin = "";
     try { previewOrigin = consumerOrigin(); } catch { /* Preview reports missing deployment configuration. */ }
@@ -96,15 +119,17 @@ export async function serveStatic(
       .replace(/<script defer src="\.\/(?:hub|profile-preview)\.js"><\/script>/g,"")
       .replace("<body>", () => '<body data-preview-document>' + (previewOrigin ?
         `<iframe id="preloaded-for-you" hidden title="Consumer For You" sandbox="allow-scripts allow-same-origin" referrerpolicy="origin" src="${previewOrigin}/for-you-preview.html"></iframe>` : "")) : html;
+    const initialCampaignScript = initialCampaign?.channel === activeChannel
+      ? `<script id="initial-banner-detail" type="application/json">${JSON.stringify(initialCampaign).replace(/</g,"\\u003c")}</script>` : "";
     const shell = pageHtml.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}"><meta name="hommio-consumer-origin" content="${previewOrigin}">`)
       .replace('<script src="./workspace-context.js"></script>', () =>
         `<script id="brand-account" type="application/json">${account}</script><script>${context}</script>`)
-      .replace("<!-- first business read -->", () => firstRead && `<script>${firstRead}</script>`)
+      .replace("<!-- first business read -->", () => firstRead && `${initialCampaignScript}<script>${firstRead}</script>`)
       .replace('href="#content"', `href="${pathname}#content"`);
     if(initialPreview){
       // Warm the real consumer frame and static shell while the one authenticated read is in flight.
       res.write(shell.slice(0,shell.lastIndexOf("</body>")) +
-        `<script>window.initialProfileChannel="${previewChannel}";window.initialProfileScene=new Promise(resolve=>window.resolveInitialProfile=resolve)</script>` +
+        `<script>window.initialProfileChannel="${activeChannel}";window.initialProfileScene=new Promise(resolve=>window.resolveInitialProfile=resolve)</script>` +
         '<script src="./hub.js"></script><script src="./profile-preview.js"></script><script>window.Hub.render()</script>');
       const scene=await initialPreview;
       const data=scene ? JSON.stringify(scene).replace(/</g,"\\u003c") : "";

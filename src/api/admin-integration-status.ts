@@ -5,7 +5,7 @@ import type { CustomerShopifyConfig } from "../coupons/coupon.types.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { CUSTOMER_SELECT } from "../lib/auth/getCurrentCustomer.js";
 import type { CustomerRecord } from "../lib/auth/types.js";
-import { getShopifyOAuthApp } from "../lib/shopify-oauth-app.js";
+import { getShopifyMerchantOAuthApp } from "../lib/shopify-oauth-app.js";
 import { getKlaviyoOAuthApp } from "../klaviyo/oauth-app.js";
 import { getKlaviyoConfigByCustomerId } from "../repositories/customer-klaviyo-config.repo.js";
 import { getShopifyConfigByCustomerId } from "../repositories/customer-shopify-config.repo.js";
@@ -33,7 +33,7 @@ async function shopifyFact(config: ShopifyProfile | null, verifyToken: boolean):
 
 async function shopify(customerId: number, verifyToken = true): Promise<ConnectionFact> {
   const fact = await shopifyFact(await getShopifyConfigByCustomerId(customerId), verifyToken);
-  const app = getShopifyOAuthApp(customerId);
+  const app = getShopifyMerchantOAuthApp(customerId);
   if (fact.status === "disconnected" && app && (app.installUrl || app.requiredShop || fact.shop)) fact.canConnect = true;
   return fact;
 }
@@ -67,11 +67,14 @@ export async function readKlaviyoConnection(customerId: number): Promise<Connect
   return { status: expired ? "refresh_required" : "connected", account: config.account_name ?? "" };
 }
 
-async function toki(customerId: number): Promise<ConnectionFact> {
-  const { data, error } = await getSupabase().from("hommio_integration").select("status")
-    .eq("customer_id", customerId).eq("provider", "toki").maybeSingle();
-  if (error) throw error;
-  return { status: data?.status === "ready" ? "connected" : "disconnected" };
+async function toki(customerId: number,withShop=false): Promise<ConnectionFact> {
+  const read = (columns: string) => getSupabase().from("hommio_integration").select(columns)
+    .eq("customer_id", customerId).eq("provider", "toki").maybeSingle<{status:string;toki_shop_domain:string|null;toki_reauthorization_required?:boolean}>();
+  let result = await read("status,toki_shop_domain,toki_reauthorization_required");
+  if (result.error && ["42703", "PGRST204"].includes(result.error.code)) result = await read("status,toki_shop_domain");
+  if (result.error) throw result.error;
+  const data = result.data;
+  return { status: data?.toki_reauthorization_required ? "refresh_required" : data?.status === "ready" ? "connected" : "disconnected", ...(withShop && data?.toki_shop_domain ? {shop:data.toki_shop_domain} : {}) };
 }
 
 async function amazon(customerId: number): Promise<ConnectionFact> {
@@ -106,15 +109,22 @@ export async function handleIntegrationStatus(req: IncomingMessage, res: ServerR
 
     const facts = await Promise.all(selected.map(async id => {
       try {
-        return [id, id === "shopify" ? await shopify(customerId, !membership) : await readers[id](customerId)] as const;
+        return [id, id === "shopify" ? await shopify(customerId, !membership) : id === "toki" ? await toki(customerId,membership) : await readers[id](customerId)] as const;
       } catch {
         return [id, { status: "unknown" }] as const;
       }
     }));
     const providers = Object.fromEntries(facts);
     if (membership && providers.toki?.status==="connected") {
-      const {data,error} = await getSupabase().from("hommio_toki_tier").select("name").eq("customer_id",customerId).order("name");
-      json(res,200,{channel,providers,observedTiers:error ? null : (data??[]).map(row=>row.name)});
+      const shop=providers.shopify?.shop?.toLowerCase();
+      if(!shop || shop!==providers.toki.shop?.toLowerCase()){
+        providers.toki={status:"unknown"};
+        json(res,200,{channel,providers,membershipLevels:null,observedTiers:null});
+        return;
+      }
+      const {data,error}=await getSupabase().from("hommio_toki_membership").select("tier_id,name,benefits")
+        .eq("customer_id",customerId).eq("shop_domain",shop).eq("is_active",true).order("sort_order").order("name");
+      json(res,200,{channel,providers,membershipLevels:error?null:(data??[]),observedTiers:error?null:(data??[]).map(tier=>tier.name)});
       return;
     }
     json(res,200,{channel,providers});

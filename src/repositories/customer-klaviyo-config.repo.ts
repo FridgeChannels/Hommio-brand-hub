@@ -19,6 +19,7 @@ export async function getKlaviyoConfigByCustomerId(
 
 export async function upsertKlaviyoConfig(input: {
   customerId: number;
+  expectedTokenRef?: string;
   apiRevision?: string;
   scopes?: string | null;
   oauthTokenRef?: string | null;
@@ -28,43 +29,23 @@ export async function upsertKlaviyoConfig(input: {
   accountEmail?: string | null;
 }): Promise<CustomerKlaviyoConfig> {
   const now = new Date().toISOString();
-  const existing = await getKlaviyoConfigByCustomerId(input.customerId);
-
-  const { data, error } = await getSupabase()
-    .from("customer_klaviyo_config")
-    .upsert(
-      {
-        customer_id: input.customerId,
-        oauth_token_ref:
-          input.oauthTokenRef !== undefined
-            ? input.oauthTokenRef
-            : (existing?.oauth_token_ref ?? null),
-        oauth_refresh_ref:
-          input.oauthRefreshRef !== undefined
-            ? input.oauthRefreshRef
-            : (existing?.oauth_refresh_ref ?? null),
-        token_expires_at:
-          input.tokenExpiresAt !== undefined
-            ? input.tokenExpiresAt
-            : (existing?.token_expires_at ?? null),
-        api_revision: input.apiRevision ?? existing?.api_revision ?? DEFAULT_API_REVISION,
-        scopes: input.scopes ?? existing?.scopes ?? DEFAULT_SCOPES,
-        account_name:
-          input.accountName !== undefined
-            ? input.accountName
-            : (existing?.account_name ?? null),
-        account_email:
-          input.accountEmail !== undefined
-            ? input.accountEmail
-            : (existing?.account_email ?? null),
-        updated_at: now,
-        ...(existing ? {} : { created_at: now }),
-      },
-      { onConflict: "customer_id" },
-    )
-    .select("*")
-    .single();
-
+  const values = {
+    api_revision: input.apiRevision,
+    scopes: input.scopes,
+    oauth_token_ref: input.oauthTokenRef,
+    oauth_refresh_ref: input.oauthRefreshRef,
+    token_expires_at: input.tokenExpiresAt,
+    account_name: input.accountName,
+    account_email: input.accountEmail,
+    updated_at: now,
+  };
+  const db = getSupabase().from("customer_klaviyo_config");
+  const write = input.expectedTokenRef !== undefined
+    ? db.update(values).eq("customer_id",input.customerId).eq("oauth_token_ref",input.expectedTokenRef)
+    : db.upsert({customer_id:input.customerId, ...values,
+        api_revision: input.apiRevision ?? DEFAULT_API_REVISION, scopes: input.scopes ?? DEFAULT_SCOPES},
+      {onConflict:"customer_id",defaultToNull:false});
+  const {data,error} = await write.select("*").single();
   if (error) throw error;
   return data as CustomerKlaviyoConfig;
 }

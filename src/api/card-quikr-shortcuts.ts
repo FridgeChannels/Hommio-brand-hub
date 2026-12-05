@@ -97,7 +97,7 @@ export async function registeredQuikrMenu(sn: string) {
   if (error?.code === "PGRST202" || error?.code === "42883") return undefined;
   if (error) throw error;
   if (!data) return null;
-  return { brand: data.brand as string, channel: data.channel as Channel, shortcuts: buildQuikrShortcuts(data.rows) };
+  return { brand: data.brand as string, appearance:data.appearance, channel: data.channel as Channel, shortcuts: buildQuikrShortcuts(data.rows) };
 }
 
 export async function getRegisteredQuikrShortcuts(sn: string) {

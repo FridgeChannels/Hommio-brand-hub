@@ -1,11 +1,26 @@
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
 const {chromium} = require('playwright');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+async function installFixtureShell(page) {
+  await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{nickname:'QA brand'},authUser:{email:'qa@example.test'},access:{canWriteConfig:true}}}));
+  const html=readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>','<head><base href="/brand-ui-assets/">');
+  await page.route(url=>url.origin===origin && url.pathname.startsWith('/brand/'),route=>
+    route.request().resourceType()==='document'?route.fulfill({contentType:'text/html',body:html}):route.continue());
+}
 const origin = process.env.HUB_LIVE_ORIGIN || 'http://127.0.0.1:4180';
 const painted = locator => locator.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))));
-const recordClick = link => link.evaluate(el=>el.addEventListener('click',event=>{
-  sessionStorage.setItem('toki-program-click',String(performance.timeOrigin+event.timeStamp));
-},{once:true,capture:true}));
+const recordClick = link => link.evaluate(el=>{
+  const target=el.getAttribute('href');
+  // A status response can repaint the sidebar between scheduling and dispatching the click.
+  const capture=event=>{
+    if(event.target.closest('a')?.getAttribute('href')!==target)return;
+    sessionStorage.setItem('toki-program-click',String(performance.timeOrigin+event.timeStamp));
+    document.removeEventListener('click',capture,true);
+  };
+  document.addEventListener('click',capture,true);
+});
 const elapsedSinceClick = async (page, locator) => await painted(locator)+await page.evaluate(()=>{
   const clickedAt=sessionStorage.getItem('toki-program-click');
   if(!clickedAt) throw new Error('Navigation click was not recorded');
@@ -16,6 +31,7 @@ test('merchant publishes a Toki rate, reads a member tier and checks a rejected 
   const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
   try {
     const page=await browser.newPage();
+    await installFixtureShell(page);
     page.setDefaultTimeout(4000);
     let points=9;
     await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{nickname:'QA brand'},authUser:{email:'qa@example.test'},access:{canWriteConfig:true}}}));
@@ -28,25 +44,29 @@ test('merchant publishes a Toki rate, reads a member tier and checks a rejected 
         points=data.actions[0].points;
       }
       await route.fulfill({json:{channel:'dtc',available:true,balanceSource:'toki',tokiConnected:true,shopifyConnected:true,coupons:[],
-        actions:[{key:'open_card',label:'Open card',enabled:true,points,writable:true,maxCompletionsPerDay:null}]}});
+        actions:[{key:'open_card',label:'Open card',enabled:true,points,writable:true,maxCompletionsPerDay:null,tokiSync:points===9?'ready':'pending'}]}});
     });
     await page.route('**/api/admin/integration-status?**',route=>route.fulfill({json:{
-      providers:{shopify:{status:'connected'},toki:{status:'connected'}},observedTiers:['Tea VIP']
+      providers:{shopify:{status:'connected'},toki:{status:'connected'}},observedTiers:['Tea VIP'],membershipLevels:[{tier_id:'gold',name:'Tea VIP',benefits:['Double Tea Points']}]
     }}));
+    await page.route('**/api/toki/settings',route=>route.fulfill({json:{connected:true,usesOAuth:false,shop:'tea.myshopify.com',callbackUrl:origin+'/api/toki/oauth/callback'}}));
     await page.route('**/api/admin/connections',route=>route.fulfill({json:route.request().method()==='GET'?
       {toki:{connected:true}}:{connected:true,health:'key_rejected'}}));
     await page.goto(origin+'/brand/resources/points?channel=dtc',{waitUntil:'domcontentloaded'});
     const rate=page.getByLabel('Points for Open card',{exact:true});
     await rate.waitFor();
     assert.equal(await rate.inputValue(),'9');
+    await page.getByText('Synced with Toki',{exact:true}).waitFor();
     const direct=await painted(rate);
     await rate.fill('12');
     await page.getByRole('button',{name:'Review changes',exact:true}).click();
     await page.getByRole('button',{name:'Publish changes',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('#res-value-open_card')?.value==='12'&&!document.querySelector('[role="dialog"]'));
+    await page.getByText('Waiting for Toki sync',{exact:true}).waitFor();
     await page.goto(origin+'/brand/resources/membership?channel=dtc',{waitUntil:'domcontentloaded'});
     const tier=page.getByText('Tea VIP',{exact:true});
-    await tier.waitFor();
+    await tier.waitFor().catch(async error=>{throw new Error(error.message+' — '+(await page.locator('main').innerText()).slice(-500));});
+    await page.getByText('Double Tea Points',{exact:true}).waitFor();
     const memberDirect=await painted(tier);
     const link=page.getByRole('link',{name:'Points',exact:true}).first();
     await recordClick(link);
@@ -81,6 +101,7 @@ test('merchant reads a priced Toki directory and refreshes the saved price',asyn
   const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
   try {
     const page=await browser.newPage();
+    await installFixtureShell(page);
     page.setDefaultTimeout(3500);
     let price=120.5;
     const catalog=()=>({entries:[{id:'tea',title:'Tea club coupon',points:price,segment:'tea-vip'}],
@@ -111,4 +132,129 @@ test('merchant reads a priced Toki directory and refreshes the saved price',asyn
     assert.ok(direct<1000 && via>=0 && via<1000,'Coupons display '+direct+' / '+via+' ms');
     console.log('Brand Hub priced Toki directory visible (fixture): '+Math.round(direct)+' ms direct / '+Math.round(via)+' ms via navigation');
   } finally {await browser.close();}
+});
+
+test('Toki OAuth setup shows the same callback and saves the exact external redemption destination',async()=>{
+  const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
+  try {
+    for (const width of [840,1280,1920]) {
+      const page=await browser.newPage({viewport:{width,height:900}});
+      await installFixtureShell(page);
+      page.setDefaultTimeout(3000);
+      let destination='https://tea.example/rewards#redeem';
+      await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{nickname:'My Store'},access:{canWriteConfig:true}}}));
+      await page.route('**/api/admin/connections',route=>route.fulfill({json:{toki:{connected:true}}}));
+      await page.route('**/api/admin/integration-status?**',route=>route.fulfill({json:{channel:'dtc',providers:{shopify:{status:'connected'},toki:{status:'connected'},klaviyo:{status:'disconnected'}}}}));
+      await page.route('**/api/toki/settings',async route=>{
+        if(route.request().method()==='POST') destination=route.request().postDataJSON().redemptionUrl;
+        await route.fulfill({json:{connected:true,usesOAuth:true,redemptionUrl:destination,shop:'my-store.myshopify.com',
+          callbackUrl:'https://brandhub.hommio.ai/api/toki/oauth/callback'}});
+      });
+      await page.goto(origin+'/brand/settings/integrations/toki?channel=dtc',{waitUntil:'domcontentloaded'});
+      const field=page.getByLabel('Customer rewards page',{exact:true});
+      assert.equal(await field.inputValue(),destination);
+      const direct=await painted(field);
+      const callback=page.getByLabel('OAuth callback URL',{exact:true});
+      assert.equal(await callback.inputValue(),'https://brandhub.hommio.ai/api/toki/oauth/callback');
+      await field.fill('https://tea.example/club?ref=home#offers');
+      await page.getByRole('button',{name:'Save rewards page'}).click();
+      await page.getByText('Rewards page saved.',{exact:true}).waitFor();
+      await page.reload();
+      assert.equal(await field.inputValue(),'https://tea.example/club?ref=home#offers');
+      assert.equal(await page.getByLabel('Client Secret',{exact:true}).inputValue(),'');
+      await page.goto(origin+'/brand/settings/integrations?channel=dtc');
+      const nav=page.locator('a[href*="/brand/settings/integrations/toki"]').first();
+      await recordClick(nav); await nav.click();
+      assert.equal(await field.inputValue(),destination);
+      const via=await elapsedSinceClick(page,field);
+      console.log('Toki rewards page field '+width+'px: '+Math.round(direct)+' ms direct / '+Math.round(via)+' ms via integrations');
+      assert.ok(direct<1000 && via<1000);
+      await page.close();
+    }
+  } finally {await browser.close();}
+});
+
+test('merchant can identify the earning rule and survey limit that needs correction',async()=>{
+  const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
+  try {
+    for(const [width,zoom] of [[809,1],[1440,1],[1920,1],[1150,1.5]]){
+      const context=await browser.newContext({viewport:{width,height:900}});
+      try {
+        const page=await context.newPage();
+        page.setDefaultTimeout(3500);
+        await installFixtureShell(page);
+        await page.addInitScript(factor=>document.addEventListener('DOMContentLoaded',()=>document.documentElement.style.zoom=factor),zoom);
+        await page.route('**/api/admin/points?**',route=>route.fulfill({json:{channel:'dtc',available:true,balanceSource:'toki',tokiConnected:true,
+          shopifyConnected:true,coupons:[],eventsToReview:1,actions:[
+            {key:'open_card',label:'Open card',enabled:true,points:9,writable:true,tokiSync:'ready'},
+            {key:'complete_survey',label:'Complete a survey',enabled:true,points:5,writable:false,tokiSync:'unsupported'},
+          ]}}));
+        await page.goto(origin+'/brand/resources/points?channel=dtc',{waitUntil:'domcontentloaded'});
+        const field=page.getByLabel('Points for Open card',{exact:true});
+        await field.waitFor();
+        assert.equal(await field.inputValue(),'9');
+        const direct=await painted(field);
+        await page.getByText(/maximum points must be a multiple/i).waitFor();
+        await page.getByText(/1 earning event needs review/i).waitFor();
+        const surveys=page.getByRole('link',{name:'Manage survey rewards',exact:true});
+        await surveys.click();
+        await page.waitForURL(/\/surveys/);
+        const back=page.getByRole('link',{name:'Points',exact:true}).first();
+        await recordClick(back);await back.click();
+        await field.waitFor();
+        const via=await elapsedSinceClick(page,field);
+        assert.ok(direct>=0 && direct<1000 && via>=0 && via<1000,'Points display '+direct+' / '+via+' ms');
+        console.log('Points '+width+'px '+zoom+'x: '+Math.round(direct)+'ms direct / '+Math.round(via)+'ms click');
+      } finally {await context.close();}
+    }
+  } finally {await browser.close();}
+});
+
+test('merchant sees revoked consent and can open reauthorization',async()=>{
+  const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
+  try {
+    const page=await browser.newPage();
+    await installFixtureShell(page);
+    await page.route('**/api/toki/settings',route=>route.fulfill({json:{connected:false,usesOAuth:true,needsReconnect:true,shop:'my-store.myshopify.com',redemptionUrl:'https://tea.example/rewards',callbackUrl:origin+'/api/toki/oauth/callback'}}));
+    await page.route('**/api/admin/integration-status?*',route=>route.fulfill({json:{channel:'dtc',providers:{shopify:{status:'connected'},toki:{status:'refresh_required'}}}}));
+    await page.goto(origin+'/brand/resources/membership?channel=dtc',{waitUntil:'domcontentloaded'});
+    const membershipStatus=page.getByText('Reconnect to continue',{exact:true});
+    const settingsStatus=page.getByText('Reconnect Toki to resume membership updates and points.',{exact:true});
+    const directMembership=await painted(membershipStatus);
+    const settings=page.getByRole('link',{name:'Loyalty settings'});
+    await recordClick(settings); await settings.click();
+    const viaSettings=await elapsedSinceClick(page,settingsStatus);
+    await page.reload({waitUntil:'domcontentloaded'});
+    const directSettings=await painted(settingsStatus);
+    const membership=page.getByRole('link',{name:'Membership',exact:true}).first();
+    await recordClick(membership); await membership.click();
+    const viaMembership=await elapsedSinceClick(page,membershipStatus);
+    await settings.click();
+    for(const [name,first,via] of [['Membership',directMembership,viaMembership],['Toki settings',directSettings,viaSettings]]){
+      console.log(name+' reconnection visible (fixture): '+Math.round(first)+' ms direct / '+Math.round(via)+' ms via navigation');
+      assert.ok(first<1000 && via<1000);
+    }
+    assert.equal(await page.getByLabel('Customer rewards page',{exact:true}).inputValue(),'https://tea.example/rewards');
+    assert.equal(await page.getByRole('button',{name:'Reauthorize Toki'}).isEnabled(),true);
+  } finally {await browser.close();}
+});
+
+test('Toki settings restores a rejected store outcome and links to setup before authorization',async()=>{
+  const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
+  try{
+    const page=await browser.newPage();
+    await installFixtureShell(page);
+    await page.route('**/api/toki/settings',route=>route.fulfill({json:{connected:false,shop:'my-store.myshopify.com',
+      authorizationResult:'shop_mismatch',callbackUrl:origin+'/api/toki/oauth/callback'}}));
+    await page.goto(origin+'/brand/settings/integrations/toki');
+    const error=page.locator('[data-native-setting="toki"] [role="alert"]').getByText(/does not match the Shopify store/);
+    await error.waitFor();
+    assert.equal(await page.getByRole('link',{name:'Open Toki in Shopify',exact:true}).getAttribute('href'),
+      'https://my-store.myshopify.com/admin/apps/toki-loyalty-rewards');
+    assert.equal(await page.getByLabel('OAuth callback URL',{exact:true}).getAttribute('readonly'),'');
+    assert.equal(await page.getByLabel('Customer rewards page',{exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Connect Toki',exact:true}).isEnabled(),true);
+    await page.reload();
+    await error.waitFor();
+  }finally{await browser.close();}
 });

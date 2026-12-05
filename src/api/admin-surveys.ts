@@ -1,3 +1,4 @@
+import { requestTokiRuleSync } from "../integrations/toki-activity-delivery.js";
 import { bindMembershipPremises } from "./membership-premises.js";
 import { loadDimensionLibrary } from "./dimension-library.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -68,11 +69,14 @@ export async function handleAdminSurveysApi(
           errorJson(res, 400, "Invalid survey or revision.");
           return true;
         }
-        const operation = await getSupabase().rpc(body.action === "copy" ? "hommio_sn_edit_survey" : "hommio_change_survey", {
+        const grouped=body.action==="save"&&typeof body.data==="object"&&body.data!==null&&"audienceGroups" in body.data;
+        const writer=grouped?"hommio_change_grouped_survey":body.action==="copy"?"hommio_sn_edit_survey":"hommio_change_survey";
+        const operation = await getSupabase().rpc(writer, {
           p_customer: customerId, p_channel: channel, p_action: body.action, p_id: id,
           p_revision: id ? body.revision : null, p_data: body.data ?? {},
         });
         if (operation.error) throw operation.error;
+        if (channel==="dtc" && ["publish","withdraw","pause","resume"].includes(body.action)) requestTokiRuleSync(customerId);
         json(res, 200, operation.data);
         return true;
       }

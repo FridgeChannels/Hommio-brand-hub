@@ -1,0 +1,31 @@
+import {beforeEach,expect,it,vi} from "vitest";
+import {deliverTokiEvent} from "../../src/integrations/toki-activity-delivery.js";
+const stubs=vi.hoisted(()=>({rpc:vi.fn(),member:vi.fn(),secret:vi.fn(),post:vi.fn(),check:vi.fn()}));
+vi.mock("../../src/clients/supabase.client.js",()=>({getSupabase:()=>({rpc:stubs.rpc})}));
+vi.mock("../../src/integrations/toki-client.js",()=>({TOKI_API_ORIGIN:"https://api.buildwithtoki.com",findTokiMember:stubs.member}));
+vi.mock("../../src/integrations/toki-credentials.js",()=>({resolveTokiSecret:stubs.secret}));
+vi.mock("../../src/integrations/toki-activities.js",()=>({completeActivity:stubs.post,findCompletion:stubs.check,syncActivity:vi.fn()}));
+const base={id:"event",rule_key:"survey:S",lease:"lease",rule_version:1,operation_id:"op",shopper:"17",occurred_at:"2026-01-01T00:00:00Z",activity_id:"A",secret_ref:"grant",customer_id:1,shop_domain:"qa.myshopify.com",receipt:null};
+let job:{verify_only:boolean}&typeof base;
+beforeEach(()=>{
+ vi.resetAllMocks();job={...base,verify_only:false};
+ stubs.rpc.mockImplementation(async(name)=>({data:name==="hommio_claim_toki_event"?[job]:true}));
+ stubs.member.mockResolvedValue({id:"member",email:"a@test.example"});stubs.secret.mockResolvedValue("access");
+ stubs.post.mockResolvedValue("receipt");stubs.check.mockResolvedValue({id:"receipt",verificationStatus:"approved",rewardAmount:8});
+});
+it("returns only the supplier-confirmed amount and stores its receipt",async()=>{
+ expect(await deliverTokiEvent({customerId:1,ruleKey:"survey:S",operation:"op"})).toEqual({state:"confirmed",points:8});
+ expect(stubs.member).toHaveBeenCalledWith(expect.objectContaining({shopDomain:"qa.myshopify.com"}),"17");
+ expect(stubs.rpc).toHaveBeenLastCalledWith("hommio_finish_toki_event",{p_id:"event",p_lease:"lease",p_state:"confirmed",p_receipt:"receipt"});
+});
+it("persists an unknown write then uses only lookup when the lease is retried",async()=>{
+ stubs.post.mockRejectedValueOnce(new Error("timeout"));
+ expect(await deliverTokiEvent()).toEqual({state:"verify",points:0});expect(stubs.post).toHaveBeenCalledTimes(1);
+ job.verify_only=true;
+ expect(await deliverTokiEvent()).toEqual({state:"confirmed",points:8});expect(stubs.post).toHaveBeenCalledTimes(1);
+});
+it("skips the provider write if the shopper cannot be matched or the rule was superseded",async()=>{
+ stubs.member.mockResolvedValueOnce(null);expect(await deliverTokiEvent()).toEqual({state:"queued",points:0});
+ stubs.rpc.mockImplementation(async(name)=>({data:name==="hommio_claim_toki_event"?[job]:false}));
+ expect(await deliverTokiEvent()).toEqual({state:"queued",points:0});expect(stubs.post).not.toHaveBeenCalled();
+});

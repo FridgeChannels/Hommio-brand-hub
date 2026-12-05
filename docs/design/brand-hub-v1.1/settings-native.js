@@ -44,7 +44,7 @@
   H.settingsSignIn=()=>'<a class="btn secondary" href="/login?next='+encodeURIComponent(currentUrl())+'">Sign in</a>';
 
   async function request(path,method='GET',data,extraHeaders) {
-    const initial=method==='GET'&&path===tokiApi?window.takeInitialBrandRead?.(path):null;
+    const initial=method==='GET'&&path==='/api/toki/settings'?window.takeInitialBrandRead?.(path):null;
     const response=(initial&&await initial)||await fetch(path,{method,credentials:'same-origin',cache:'no-store',...(data===undefined?{}:{
       headers:{'Content-Type':'application/json',...extraHeaders},body:JSON.stringify(data)
     })});
@@ -59,16 +59,25 @@
   H.settingsRequest=request;
   H.settingsEditor=(provider)=>hosted()?'<div class="stack" data-native-setting="'+provider+'"><p role="status">Loading settings…</p></div>':'';
   H.tokiConnectionCard=({forImport=false}={})=>'<section class="panel" data-toki-connection-card'+(forImport?' data-toki-coupon-import':'')+'>'+
-    '<div class="panel-head"><h2>Loyalty API key</h2></div><div class="panel-body stack">'+
-    '<p>'+H.providerText('Verify the merchant key to use Toki balances and membership levels for signed-in customers.')+'</p>'+
+    '<div class="panel-head"><h2>Toki authorization</h2></div><div class="panel-body stack">'+
+    '<p>'+H.providerText('Connect your store to show its membership benefits and sync earning activities.')+'</p>'+
     '<dl class="in-facts"><div><dt>Connection</dt><dd data-integration-status aria-live="polite">'+H.badge('Checking…')+'</dd></div>'+
     '<div><dt>Last sync</dt><dd data-integration-sync>—</dd></div></dl>'+H.settingsEditor('toki')+'</div></section>';
 
-  function oauthNotice(provider){
-    const result=H.ctx.query.get(provider+'_oauth');
+  function oauthNotice(provider,result=H.ctx.query.get(provider+'_oauth')){
     if(!result)return '';
-    if(result==='success')return provider==='shopify'?'Shopify authorized.':'Klaviyo authorized.';
+    if(result==='success')return provider==='shopify'?'Shopify authorized.':provider==='toki'?'Toki authorized for this store.':'Klaviyo authorized.';
     if(result==='denied')return 'Authorization was declined. You can try again.';
+    if(provider==='toki'){
+      const messages={
+        shop_mismatch:'The Toki store does not match the Shopify store connected to this workspace. Connect the matching Shopify store before trying again.',
+        token_rejected:'Toki did not confirm the access token. Check the Client ID, Client Secret and exact callback URL in Toki.',
+        membership_unavailable:'Hommio received a Toki token but could not verify this store’s membership levels. Check the connected store and the integration’s read permissions.',
+        connection_changed:'Hommio could not save the authorization. Check the connected Shopify store and the selected points provider.',
+        incomplete:'The previous authorization did not finish connecting Toki. Check that the Shopify stores match before trying again.'
+      };
+      if(Object.hasOwn(messages,result))return messages[result];
+    }
     if(result==='store_in_use')return 'Disconnect the current Shopify store before connecting another store.';
     if(result==='in_progress')return 'Another Shopify authorization is in progress for this brand. Try again after it finishes.';
     if(result.startsWith('invalid_'))return 'The authorization session expired or could not be verified. Start authorization again.';
@@ -125,23 +134,55 @@
         (shop?.hasShopifyCustomerAccountClientSecret?'•••••••• (configured)':'Customer Account client secret')+'"')+hint(secretHint)+'</div>'+
       configActions(button('Save Customer Account credentials','shopify-save',{variant:'primary'})));
   }
+  function segmentDirectoryStatus(directory){
+    if(!directory)return '';
+    const messages={
+      pending:'Waiting for the first segment sync.',
+      running:'Syncing segments.',
+      retry:'Segment sync will retry automatically.',
+      authorization:'Reconnect Klaviyo to resume segment sync.',
+      shop_mismatch:'Verify that the Klaviyo account website matches your connected Shopify store.'
+    };
+    const count=Number.isInteger(directory.count)&&directory.count>=0?directory.count:null;
+    const summary=directory.status==='ready'&&count!==null?count+' segment'+(count===1?'':'s')+' synced.':messages[directory.status];
+    if(!summary)return '';
+    const time=directory.syncedAt?new Date(directory.syncedAt):null;
+    const last=time&&Number.isFinite(time.getTime())?' Last synced '+time.toLocaleString()+'.':'';
+    return '<p class="muted" data-klaviyo-directory role="status">'+h(summary+last)+'</p>';
+  }
   function klaviyoControls(config){
     const klaviyo=config.klaviyo;
     const connected=Boolean(klaviyo?.hasOAuthToken), available=klaviyo?.oauthAppConfigured===true;
     return controls(authorizationStatus(connected,klaviyo?.tokenExpired)+
       (connected?accountDetails('Account name',klaviyo.accountName,'Account email',klaviyo.maskedAccountEmail):'')+
+      (connected?segmentDirectoryStatus(klaviyo.segmentDirectory):'')+
       (klaviyo?.needsReconnectForAccountProfile?'<p class="in-config-status in-config-status-warning">'+H.providerText('Account details are unavailable. Disconnect, then use Connect Klaviyo to authorize again and load account name and email.')+'</p>':'')+
       (!available&&!connected?'<p class="muted">'+H.providerText('The Klaviyo OAuth app is unavailable. Ask your administrator to configure it.')+'</p>':'')+
       configActions(connectionAction('klaviyo',connected,available)),
       oauthNotice('klaviyo'),H.ctx.query.get('klaviyo_oauth')!=='success');
   }
-  function showToki(root,connected){
-    root.innerHTML=controls(field(connected?'Replacement Toki API key':'Toki API key','apiKey','','type="password" autocomplete="new-password" required',true)+
-      '<div class="in-form-actions">'+button(connected?'Update key':'Activate Toki points','toki-connect',{variant:'primary'})+
-      (connected?button('Check saved key','toki-check'):'')+'</div>',
-      connected?'After rotating a key in Toki, update it here for the same loyalty program. Points requests during an outage are not replayed.':'Activation selects Toki as the permanent points provider for this brand.');
+  function showToki(root,connected,settings){
+    const legacy=!settings.usesOAuth?'<details'+(connected?' open':'')+'><summary>Existing merchant key</summary>'+
+      field(connected?'Replacement Toki API key':'Toki API key','apiKey','','type="password" autocomplete="new-password"',true)+
+      button(connected?'Update key':'Activate Toki points','toki-connect')+(connected?button('Check saved key','toki-check'):'')+'</details>':'';
+    const returned=H.ctx.query.get('toki_oauth');
+    const outcome=returned==='success'?(connected?'success':'incomplete'):returned||settings.authorizationResult;
+    const store=/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(settings.shop||'')?settings.shop:null;
+    const setup=store?'<a class="btn secondary" href="https://'+h(store)+'/admin/apps/toki-loyalty-rewards" target="_blank" rel="noopener noreferrer">Open Toki in Shopify</a>'
+      :H.link('Connect Shopify','/brand/settings/integrations/shopify',{provider:'shopify'});
+    root.innerHTML=controls((store?'<p>Connected Shopify store: <strong>'+h(store)+'</strong></p>':'')+
+      (connected?H.link('View membership levels','/brand/resources/membership'):setup)+
+      field('OAuth callback URL','callbackUrl',settings.callbackUrl,'readonly')+
+      field('Client ID','clientId','','autocomplete="off"',true)+
+      field('Client Secret','clientSecret','','type="password" autocomplete="new-password"',true)+
+      (connected||settings.needsReconnect?field('Customer rewards page','redemptionUrl',settings.redemptionUrl||'','type="url" placeholder="https://store.example/rewards"',true):'')+
+      '<div class="in-form-actions">'+button(connected||settings.needsReconnect?'Reauthorize Toki':'Connect Toki','toki-oauth',{variant:'primary',attrs:{disabled:!store}})+
+      (connected?button('Save rewards page','toki-url')+button('Sync membership levels','toki-sync'):'')+'</div>'+legacy,
+      oauthNotice('toki',outcome)||(settings.storeChanged?'This loyalty program belongs to a different connected Shopify store.':settings.needsReconnect?'Reconnect Toki to resume membership updates and points.':settings.oauthAvailable===false?'OAuth setup will be available after the database update.':
+        (connected?'Toki connected.':'Connecting selects Toki as the points provider for this brand.')),Boolean(outcome&&outcome!=='success'));
+    if(settings.oauthAvailable===false)for(const control of root.querySelectorAll('[data-do="native-setting-toki-oauth"],[data-do="native-setting-toki-url"],[data-do="native-setting-toki-sync"]'))control.disabled=true;
   }
-  function showTokiConnection(root,connected,canWrite){
+  function showTokiConnection(root,connected,canWrite,settings={}){
     const card=root.closest('[data-toki-connection-card]');
     if(connected && card.hasAttribute('data-toki-coupon-import')){
       card.innerHTML='<div class="panel-body"><p>'+H.providerText('Toki is connected.')+' Use Sync from Toki in Coupons to refresh rewards and points prices.</p>'+
@@ -149,8 +190,8 @@
       return;
     }
     card.querySelector('[data-integration-status]').innerHTML=H.badge(
-      connected===undefined?'Unknown':connected?'Connected':'Not connected');
-    if(canWrite)showToki(root,connected);
+      settings.needsReconnect?'Reconnect to continue':connected===undefined?'Unknown':connected?'Connected':'Not connected');
+    if(canWrite)showToki(root,connected,settings);
     else root.innerHTML='<p>Configuration is read only for this account.</p>';
   }
   function sellerRow(account,index){
@@ -217,13 +258,13 @@
           const data=await request(tokiStatusApi);
           const status=data.providers?.toki?.status;
           const connected=status==='connected'?true:status==='disconnected'?false:undefined;
-          if(root.isConnected)showTokiConnection(root,connected,false);
+          if(root.isConnected)showTokiConnection(root,connected,false,{needsReconnect:status==='refresh_required'});
           return;
         }
-        const data=await request(tokiApi);
+        const data=await request('/api/toki/settings');
         if(!root.isConnected)return;
-        if(typeof data.toki?.connected!=='boolean')throw new Error('Could not read Toki connection.');
-        showTokiConnection(root,data.toki.connected,true);
+        if(typeof data.connected!=='boolean')throw new Error('Could not read Toki connection.');
+        showTokiConnection(root,data.connected,true,data);
         return;
       }
       if(!account?.access?.canWriteConfig){
@@ -342,6 +383,24 @@
   H.action('native-setting-klaviyo-connect',el=>work(el,async()=>{
     await startProviderAuthorization('klaviyo',currentUrl());
   }));
+  H.action('native-setting-toki-oauth',el=>work(el,async root=>{
+    const clientId=root.querySelector('[name=clientId]').value.trim();
+    const secretInput=root.querySelector('[name=clientSecret]');
+    if(!clientId)throw fieldValidation('clientId','Enter the Client ID from your Toki integration.');
+    if(!secretInput.value.trim())throw fieldValidation('clientSecret','Enter the Client Secret from your Toki integration.');
+    const result=await request('/api/toki/oauth/start','POST',{clientId,clientSecret:secretInput.value,redemptionUrl:root.querySelector('[name=redemptionUrl]')?.value.trim()??''});
+    secretInput.value='';
+    location.assign(result.authorizeUrl);
+  }));
+  H.action('native-setting-toki-url',el=>work(el,async root=>{
+    const input=root.querySelector('[name=redemptionUrl]');
+    const result=await request('/api/toki/settings','POST',{redemptionUrl:input.value.trim()});
+    if(root.isConnected){input.value=result.redemptionUrl||'';message(root,'Rewards page saved.');}
+  }));
+  H.action('native-setting-toki-sync',el=>work(el,async root=>{
+    const result=await request('/api/toki/settings','POST',{action:'sync-memberships'});
+    if(root.isConnected)message(root,'Membership levels synced: '+result.count+'.');
+  }));
   H.action('native-setting-toki-check',el=>work(el,async root=>{
     const data=await request(tokiApi,'POST',{action:'check-toki'});
     if(root.isConnected)message(root,({
@@ -366,7 +425,7 @@
     if(await H.setup?.complete('loyalty',undefined,setup))return;
     if(!root.isConnected)return;
     const card=root.closest('[data-toki-connection-card]');
-    showTokiConnection(root,true,true);
+    showTokiConnection(root,true,true,await request('/api/toki/settings'));
     card.querySelector('input, a')?.focus({preventScroll:true});
     H.toast(data.walletPublished===false?'Toki connected. Publish your store’s Wallet to enable redemption.':'Toki connected and redemption options synced.');
   }));

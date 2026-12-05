@@ -301,7 +301,7 @@ Recipes 列表打开已保存食谱，编辑器打开当前快照，两者都在
 
 已登记的 DTC 卡通过 `/api/consumer/cards/:sn/community` 读取 Discovery 入库后的社交内容，按当前 SN 的品牌及渠道选择可见帖。无关联商品时仍显示原文和收藏入口，消费者隐藏商品栏。Amazon 仍只展示对应渠道的本品牌真实高星评价。品牌设置、任务和内容回传见 [采集方交接](community-discovery-worker.md)。
 
-按品牌开启录音转写后，支持录音的 Android 浏览器从 Speak 优先录音，其他浏览器在原生识别不可用或中断时也可从语音按钮录音。GET /api/consumer/cards/:sn/quikr?view=voice 返回 enabled；已登记品牌须在 QUIKR_VOICE_BRANDS 中启用且服务端可用 GROQ_API_KEY。消费者先结束录音，再明确选择发送至 Groq。POST 同一地址仅接收带 X-Quikr-Recording: 1 的同源请求，支持 WebM、MP4、Ogg。返回的文字仍须用户确认发送。每段最长 20 秒，服务端限大小 1 MiB，设每卡及全局频率与并发上限。录音不入库。基础菜单无需等待语音服务。
+服务端配置 `GROQ_API_KEY` 后，所有已登记卡默认可用录音转写。支持录音的 Android 浏览器从 Speak 优先录音，其他浏览器在原生识别不可用或中断时也可从语音按钮录音。`GET /api/consumer/cards/:sn/quikr?view=voice` 返回 `enabled`，新品牌无需额外配置。消费者先结束录音，再明确选择发送至 Groq。POST 同一地址仅接收带 `X-Quikr-Recording: 1` 的同源请求，支持 WebM、MP4、Ogg。返回的文字仍须用户确认发送。每段最长 20 秒，服务端限大小 1 MiB，设每卡及全局频率与并发上限。录音不入库。基础菜单无需等待语音服务。
 
 ### Points · 七条用户动作与数据来源
 
@@ -414,3 +414,19 @@ Campaign Audience 自 2026-12-04 起可对各组独立限制 Batch。消费者�
 消费者构建包含独立入口 `/for-you-preview.html`，它与实卡页面共用 CardHomeSurface、RecommendationSurface 和底部导航。品牌后台通过 `HOMMIO_CONSUMER_ORIGIN` 选择该构建。跨域生产部署在消费者构建时设置 `VITE_HOMMIO_BRAND_HUB_ORIGIN` 为品牌后台的精确 HTTPS Origin，并在站点的嵌入策略中允许该后台。两端校验消息来源及对应窗口。只向 iframe 发送当前版本的公开首页字段，五分钟后清空。滑动、切换位置在本地完成，购买、购物、会员与事件接口都不从此入口调用。正式卡继续按 SN 及其已核实的个人状态取数。
 
 本机 Brand Hub 仍由 4180 提供前后端。消费者端沿用自己的 5173；开发服务器可直接提供最新构建的 iframe，消费者源文件编辑后自动回到 Vite 模块，下一次构建后再使用产物。
+
+### TOKI 品牌 Coupons 合同（2026-12-05，本机已实现，My Store 待授权）
+
+DTC 登记卡的 `/p/:sn/coupons` 与 `/p/:sn/me` 共用该合同。品牌已接 TOKI 时，个人信息来自当前浏览器已验证的本店 Shopify 顾客。展示供应商返回的积分、主等级、该等级配置的权益和能确认其本人可用的权益。查看可解锁哪些券或礼品、兑换及领取统一跳品牌保存的完整 HTTPS 会员页。未配置地址时展示既有权益；游客可进入登录，未匹配与供应商暂不可用有各自的提示。Earn 保留赚分动作，带 offer 参数的旧链接也须遵守同一规则。未接 TOKI 品牌仍走原券包。
+
+My Store 实店须用 Tuft & Paw（826）测试顾客核对个人信息、实点兑换地址，并检查消费者网络请求未调用券解锁、扣分、发码或内嵌钱包兑换。品牌商家授权回调、消费者 Shopify 登录回调和用户访问的兑换页各有独立用途。[授权与联测计划](specs/2026-12-05-audience-brand-loyalty-plan.md)
+
+### 2026-12-05 · 消费者品牌外观合同
+
+正式首页、DTC 钱包和 Quikr 菜单的 `appearance` 可含 `name`、`logoUrl`、`wordmarkUrl`、`primaryColor`、`secondaryColor`、`websiteUrl`。DTC、Amazon 读同一品牌默认值，已有卡按已核实归属回读旧值。首页品牌官网链接保留所配置的地址，商品、Banner、券和会员兑换各走自己的来源。Settings → Preview 同字段更新单次草稿、禁用出站点击。DTC 钱包用 `appearance.wordmarkUrl` 显示字标，缺失或图片损坏则尝试品牌 Logo、再显示品牌名。`records.logoUrl` 仍是积分卡专用图。品牌编辑器可按需打开 DTC Wallet settings 设置专用图与 Shop Now 地址。
+
+本机正式卡已接入 `loyalty.tierBenefits`（主等级说明）、`availableBenefits`（个人已确认可用）、`benefitsUnavailable`（供应商未能核实权益）及 `walletUrl`（品牌保存的兑换地址）。个人信息读完后再验本机同卡会话，退出时隐藏原账号结果；面向消费者的响应省略用于调用旧兑换 SDK 的供应商顾客号。实测 Coupons、Me 及 Earn 旧链接的浏览器用例通过。
+
+### 2026-12-05 · 打开页面时的个人受众有效期
+
+正式登记卡的个人受众读取使用同源会话和 `Cache-Control: private, no-store`。当登录状态下读取个人受众时，`X-Hommio-Audience-Max-Age-Ms` 返回剩余毫秒数，最长五分钟。已有 Klaviyo 关系缓存按其原始采集时间到期。消费者端在截止时清除定向内容并重新读取，切到后台暂停，回前台和浏览器恢复时复核。同一浏览器的登记卡 Shopify 登录成功、退出或换账号会按 SN 通知其他标签，立即失效该卡的旧响应、预加载和已打开问卷。Quikr 清除旧答案，按同一身份重新查找已过期的结果；换身份时也清除原问题。HTTP 响应不携带供应商账号、邮箱或分群 ID。

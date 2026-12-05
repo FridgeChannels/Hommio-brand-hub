@@ -195,18 +195,32 @@ export async function encodeMobileCampaignHero(original: Buffer): Promise<string
   return null;
 }
 
+export async function editorThumbnail(png: Buffer) {
+  const preview = await sharp(png).resize({ width: 320, height: 320, fit: "inside", withoutEnlargement: true }).webp({ quality: 70 }).toBuffer();
+  return `data:image/webp;base64,${preview.toString("base64")}`;
+}
+
 async function storeBanner(png: Buffer, alt: string, productIds: string[], channel: Channel, customerId: number) {
-  const [imageUrl, mobileHero] = await Promise.all([
+  const [imageUrl, mobileHero, thumbnail] = await Promise.all([
     uploadImage(`data:image/png;base64,${png.toString("base64")}`, `campaign-banners/${customerId}`),
     channel === "dtc" ? encodeMobileCampaignHero(png).catch(() => null) : null,
+    editorThumbnail(png),
   ]);
   if (!imageUrl) throw new Error("Banner was not stored");
   const assets = getSupabase().from("hommio_campaign_banner_asset");
   const asset = { customer_id: customerId, channel, image_url: imageUrl, product_ids: productIds, alt };
-  let { error } = await assets.insert({ ...asset, ...(mobileHero && { consumer_webp_base64: mobileHero }) });
-  if (mobileHero && error?.code === "PGRST204" && error.message.includes("consumer_webp_base64")) {
-    ({ error } = await assets.insert(asset));
+  const editor = { editor_thumbnail: thumbnail };
+  const mobile = mobileHero ? { consumer_webp_base64: mobileHero } : {};
+  let { error } = await assets.insert({ ...asset, ...editor, ...mobile });
+  if (error?.code === "PGRST204" && error.message.includes("consumer_webp_base64")) {
+    ({ error } = await assets.insert({ ...asset, ...editor }));
+  }
+  if (error?.code === "PGRST204" && error.message.includes("editor_thumbnail")) {
+    ({ error } = await assets.insert({ ...asset, ...mobile }));
+    if (error?.code === "PGRST204" && error.message.includes("consumer_webp_base64")) {
+      ({ error } = await assets.insert(asset));
+    }
   }
   if (error) throw new Error(error.message);
-  return { imageUrl, alt, productIds };
+  return { imageUrl, thumbnail, alt, productIds };
 }

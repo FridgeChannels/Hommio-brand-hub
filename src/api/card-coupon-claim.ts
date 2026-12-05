@@ -1,9 +1,12 @@
 import type { CardContext } from "./registered-card.js";
+import type { PersonalAudience } from "./card-audience.js";
 import { getSupabase } from "../clients/supabase.client.js";
 
-export async function claimCardCoupon(card: CardContext, couponId: string) {
+export async function claimCardCoupon(card: CardContext, couponId: string, personal?: PersonalAudience) {
   if (card.toki) return {status:409,body:{error:"Toki redemptions are managed by your store's rewards program."}};
-  const { data, error } = await getSupabase().rpc("hommio_claim_card_coupon", {
+  const { data, error } = personal ? await getSupabase().rpc("hommio_card_personal_action",{
+    ...personal.args,p_action:"claim",p_id:couponId,
+  }) : await getSupabase().rpc("hommio_claim_card_coupon", {
     p_customer: card.customer_id,
     p_sn: card.sn,
     p_coupon: couponId,

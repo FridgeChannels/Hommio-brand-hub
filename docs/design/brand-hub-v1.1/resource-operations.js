@@ -146,13 +146,57 @@
       + (existing?'<fieldset class="survey-audience"><legend>Distribution and saved conditions</legend><div class="survey-audience-list">'+existing+'</div></fieldset>':'');
     return audience+(retained ? '<p>'+(liveSurveyHost?'Saved audience conditions without current options':'These saved conditions need their source to match cards.')+'</p><ul>' + retained + '</ul>' : '');
   }
+  let groupEditor, groupDraft;
+  function refreshSurveyGroups(){
+    const surface=document.querySelector('[data-survey-group-editor]');
+    if(surface&&groupDraft)surface.innerHTML=groupEditor.render(groupDraft);
+  }
+  function createGroupEditor(){
+    return window.createCampaignAudience({survey:true,sample:{catalog:{filters:[]}},
+      draft:()=>groupDraft,setDraft:d=>{groupDraft=d;},active:d=>groupDraft===d&&Boolean(document.querySelector('[data-survey-group-editor]')),
+      renderSurface:refreshSurveyGroups,panel,field,destinationError:()=>'',
+      btn:(label,action,attrs,variant)=>H.button(label,action,{attrs,variant}),
+      select:(choices,current,attrs)=>'<select '+attrs+'>'+(!choices.some(c=>(Array.isArray(c)?c[0]:c)===current)?H.emptySelectOption():'')+
+        choices.map(c=>Array.isArray(c)?opt(c[0],c[1],current):opt(c,c,current)).join('')+'</select>',
+      live:{enabled:()=>true,catalog:()=>surveyTargets.filter(r=>r.source),products:()=>[],coupons:()=>[],
+        batches:()=>(surveyTargets.find(r=>r.key==='batch')?.options||[]).map(o=>({id:o.value,label:o.label})),
+        preview:async groups=>{
+          const response=await fetch('/api/admin/campaigns/audience/preview?view=live&source=sn&channel='+encodeURIComponent(H.channel()),{
+            method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({groups})});
+          const report=await response.json();
+          if(!response.ok)throw Error(report.error||'Audience preview failed.');
+          return report;
+        }}
+    });
+  }
+  function mountSurveyGroups(container){
+    const row=JSON.parse(container.dataset.surveyTargets);
+    const saved=row.retainedRules||row.audience||Object.entries(row.dimensions||{}).map(([key,value])=>key==='batch'?
+      {kind:'batch',boxId:value}:{kind:'dimension',dimensionKey:key,value:typeof value==='object'?value.values[0]:value,snFilter:typeof value==='object'?value:null});
+    const imported=[],batches=[],retained=[];
+    for(const rule of saved){
+      const definition=surveyTargets.find(r=>r.key===rule.dimensionKey&&r.source);
+      if(row.audienceGroups)retained.push(rule);
+      else if(definition)imported.push(rule.snFilter||{filter:definition.key,operator:definition.multiple?'any':'is',values:[rule.value]});
+      else if(rule.kind==='batch'&&saved.filter(r=>r.kind==='batch').length===1)batches.push(rule.boxId);
+      else retained.push(rule);
+    }
+    const groups=row.audienceGroups||[{id:crypto.randomUUID(),name:'Audience 1',type:'custom',cardScope:batches.length?'batches':'all',
+      batchIds:batches,filters:imported.length?[imported]:[],exclusions:[]}];
+    groupDraft={id:row.id||'new',audienceGroups:groups,retained};
+    groupEditor??=createGroupEditor();
+    container.innerHTML='<div data-survey-group-editor></div>'+(retained.length?'<details><summary>Additional saved conditions</summary>'+
+      retained.map(r=>'<p>'+h(r.kind==='batch'?'Batch · '+r.boxId:r.dimensionKey+' · '+r.value)+'</p>').join('')+'</details>':'');
+    refreshSurveyGroups();
+    container.dataset.state='ready';
+  }
   function surveyControls(row) {
     if(targetScope!==H.channel()){surveyTargets=undefined;targetScope=H.channel();}
     const dates = field(liveSurveyHost?'Start time (UTC)':'Start time', input('ops-survey-start', row.startsAt?.slice(0,16), 'datetime-local'))
       + field(liveSurveyHost?'End time (UTC)':'End time', input('ops-survey-end', row.endsAt?.slice(0,16), 'datetime-local'))
       + field('Days between submissions', input('ops-survey-repeat', row.repeatDays ?? 0, 'number', 'min="0" step="1"'));
-    const audience=liveSurveyHost?'<div data-survey-targets="'+h(JSON.stringify(row.dimensions))+'" data-state="'+(surveyTargets?'ready':'pending')+'">'+
-      (surveyTargets?surveyAudience(row.dimensions,surveyTargets):'<p role="status">Loading audience options…</p>')+'</div>':surveyAudience(row.dimensions,dimensions());
+    const initial={id:row.id,audienceGroups:row.audienceGroups,audience:row.audience,dimensions:row.dimensions,retainedRules:row.retainedRules};
+    const audience=liveSurveyHost?'<div data-survey-targets="'+h(JSON.stringify(initial))+'" data-state="pending"><p role="status">Loading audience options…</p></div>':surveyAudience(row.dimensions,dimensions());
     const settings = panel('Availability & audience', '<div class="stack"><div class="ops-fields">' + dates
       + '</div><small>Zero allows one submission per card for the entire survey.</small>'
       + audience + '</div>',liveSurveyHost?'':marker('Multiple audience dimensions are combined using AND.'));
@@ -162,11 +206,12 @@
     const pointField=(label,id,value)=>field(label,input(id,value??'','number','min="0" max="'+maxSurveyPoints+'" step="1"'));
     return settings + panel('Survey points','<div class="ops-fields">'+
       pointField('Points per submission','ops-survey-points',row.points)+
-      pointField('Maximum points per card','ops-survey-max-points',row.maxPoints)+'</div>');
+      pointField('Maximum points per card (optional)','ops-survey-max-points',row.maxPoints)+'</div>');
   }
   async function loadSurveyTargets(container){
     container.dataset.state='loading';
     try {
+      if(surveyTargets){mountSurveyGroups(container);return;}
       const url='/api/admin/surveys?view=options&channel='+encodeURIComponent(H.channel());
       const response=await window.takeInitialAudienceRead?.(url)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
       const body=await response.json();
@@ -174,8 +219,7 @@
       if(container.isConnected){
         surveyTargets=body.dimensions;
         document.querySelectorAll('[data-answer-map-wrap]').forEach(w=>{w.innerHTML=answerMapping(w.querySelector('select')?.value||'');});
-        container.innerHTML=surveyAudience(JSON.parse(container.dataset.surveyTargets),surveyTargets);
-        container.dataset.state='ready';
+        mountSurveyGroups(container);
       }
     }catch(err){
       if(container.isConnected){
@@ -191,12 +235,11 @@
   });
   H.action('op-retry-survey-options',el=>void loadSurveyTargets(el.closest('[data-survey-targets]')));
   function surveyDraft(){
-    const value=id=>read(id)===''?null:Number(read(id));
+    const value=id=>document.getElementById(id)?.validity?.badInput?NaN:read(id)===''?null:Number(read(id));
     const date=id=>{const time=read(id);return liveSurveyHost&&time?time+(time.length===16?':00':'')+'Z':time;};
-    return {startsAt:date('ops-survey-start'),endsAt:date('ops-survey-end'),repeatDays:value('ops-survey-repeat')??0,
+    return {...(liveSurveyHost&&document.querySelector('[data-survey-group-editor]')&&groupDraft?{audienceGroups:groupDraft.audienceGroups,retainedRules:groupDraft.retained}:{}),startsAt:date('ops-survey-start'),endsAt:date('ops-survey-end'),repeatDays:value('ops-survey-repeat')??0,
       ...(amazon()?{points:null,maxPoints:null}:liveSurveyHost?{
-        points:value('ops-survey-points'),maxPoints:value('ops-survey-max-points')
-      }:{}),
+        points:value('ops-survey-points'),maxPoints:value('ops-survey-max-points')}:{}),
       dimensions:Object.fromEntries([
         ...[...document.querySelectorAll('[data-retained-dimension]')].map(el=>[el.dataset.retainedDimension,el.value]),
         ...[...document.querySelectorAll('[data-survey-dimension]:checked')].map(el=>{
@@ -221,7 +264,7 @@
       if(!Number.isFinite(Date.parse(d.startsAt))||!Number.isFinite(Date.parse(d.endsAt)))return 'Choose a start and end time before activating this survey.';
       if(Date.parse(d.endsAt)<=Date.now())return 'Choose a future end time before activating this survey.';
       const values=Object.values(d.dimensions);
-      if(!values.length)return 'Choose at least one audience dimension before activating this survey.';
+      if(!values.length&&!d.audienceGroups?.length)return 'Choose at least one audience dimension before activating this survey.';
       if(values.some(value=>!value||typeof value==='object'&&!value.values.length))return 'Choose a value for each selected audience dimension.';
     }
     if(Object.values(d.dimensions).some(rule=>rule && typeof rule==='object' &&

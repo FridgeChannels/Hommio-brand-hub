@@ -37,3 +37,24 @@ it("uses one registered-card read on upgraded databases", async () => {
   expect(rpc).toHaveBeenCalledTimes(1);
   expect(JSON.parse(res.end.mock.calls[0][0]).shortcuts[0].label).toBe("Find food");
 });
+
+async function readVoiceCapability(customerId: number | null) {
+  cardContext.mockResolvedValue(customerId && { customer_id: customerId, channel: "dtc" });
+  const res = { setHeader: vi.fn(), writeHead: vi.fn(), end: vi.fn() };
+  await handleConsumerCards({ method: "GET", headers: {} } as IncomingMessage, res as unknown as ServerResponse,
+    new URL("https://test.example/api/consumer/cards/QA-VOICE/quikr?view=voice"));
+  return { status: res.writeHead.mock.calls[0][0], body: JSON.parse(res.end.mock.calls[0][0]) };
+}
+
+it("enables recording for every registered brand with a Groq key, even with a legacy list", async () => {
+  vi.stubEnv("GROQ_API_KEY", "test-key");
+  vi.stubEnv("QUIKR_VOICE_BRANDS", "824");
+  try {
+    for (const customerId of [824, 826]) {
+      expect(await readVoiceCapability(customerId)).toEqual({ status: 200, body: { enabled: true } });
+    }
+    expect((await readVoiceCapability(null)).status).toBe(404);
+    vi.stubEnv("GROQ_API_KEY", "");
+    expect(await readVoiceCapability(826)).toEqual({ status: 200, body: { enabled: false } });
+  } finally { vi.unstubAllEnvs(); }
+});

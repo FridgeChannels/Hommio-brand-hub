@@ -59,6 +59,7 @@ export async function handleGetBrandConfig(
           accountName: config.klaviyo.accountName,
           maskedAccountEmail: maskIntegrationEmail(config.klaviyo.accountEmail),
           needsReconnectForAccountProfile: config.klaviyo.needsReconnectForAccountProfile,
+          segmentDirectory: config.klaviyo.segmentDirectory,
         },
       });
       return;

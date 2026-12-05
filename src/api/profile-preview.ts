@@ -11,24 +11,28 @@ class InvalidProfile extends Error {}
 const object=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==="object"&&!Array.isArray(value);
 
 export function profileInput(body:unknown) {
-  if (!object(body)||Object.keys(body).some(k=>!["channel","box","facts","at","draft"].includes(k))) throw new InvalidProfile("Invalid profile.");
-  const {channel,box=null,facts={},at=null,draft=null}=body;
+  if (!object(body)||Object.keys(body).some(k=>!["channel","box","facts","at","draft","previous"].includes(k))) throw new InvalidProfile("Invalid profile.");
+  const {channel,box=null,facts={},at=null,draft=null,previous=null}=body;
   if (channel!=="dtc"&&channel!=="amazon") throw new InvalidProfile("Choose a channel.");
   if (box!==null&&(typeof box!=="string"||!isUuid(box))) throw new InvalidProfile("Choose one batch.");
-  if (!object(facts)||Object.keys(facts).length>13||Object.values(facts).some(v=>!Array.isArray(v)||!v.length||v.length>100||
+  if (!object(facts)||Object.keys(facts).length>15||Object.entries(facts).some(([key,v])=>
+    (channel!=="dtc"&&["toki_tier","klaviyo_segment"].includes(key))||!Array.isArray(v)||(v.length===0&&key!=="klaviyo_segment")||v.length>100||
     v.some(x=>typeof x!=="string"||!x.trim()||x.length>260))) throw new InvalidProfile("Choose valid profile facts.");
   if (at!==null&&(typeof at!=="string"||!Number.isFinite(Date.parse(at)))) throw new InvalidProfile("Choose a preview time.");
   if (draft!==null&&(!object(draft)||Object.keys(draft).some(k=>!["id","snapshot"].includes(k))||
     (draft.id!=null&&(typeof draft.id!=="string"||!isUuid(draft.id)))||(draft.snapshot!=null&&!object(draft.snapshot))||
     (!draft.id&&!draft.snapshot))) throw new InvalidProfile("Choose one draft.");
-  return {channel:channel as "dtc"|"amazon",box,facts,at,draft};
+  if(previous!==null&&(!object(previous)||channel!=="dtc"||Object.keys(previous).some(k=>k!=="surveyId"&&k!=="at")||
+    typeof previous.surveyId!=="string"||!isUuid(previous.surveyId)||typeof previous.at!=="string"||
+    !Number.isFinite(Date.parse(previous.at))||Date.parse(previous.at)>(at===null?Date.now():Date.parse(at))))throw new InvalidProfile("Choose a valid previous submission time.");
+  return {channel:channel as "dtc"|"amazon",box,facts,at,draft,previous};
 }
 
 export async function readProfileScene(owner:number,input:ReturnType<typeof profileInput>) {
-  const scene=await getSupabase().rpc("hommio_profile_for_you_read",{p_customer:owner,p_channel:input.channel,p_box:input.box,p_facts:input.facts,p_at:input.at,p_draft:input.draft});
+  const scene=await getSupabase().rpc(input.previous?"hommio_profile_for_you_history":"hommio_profile_for_you_read",{...(input.previous&&{p_previous:input.previous}),p_customer:owner,p_channel:input.channel,p_box:input.box,p_facts:input.facts,p_at:input.at,p_draft:input.draft});
   if(scene.error)throw scene.error;
   const view=(data:typeof scene.data)=>({home:forYouData(data,scene.data.presentation),placements:data.placements});
-  return {session:randomUUID(),expiresAt:Date.now()+300_000,at:scene.data.at,
+  return {session:randomUUID(),expiresAt:Date.now()+300_000,at:scene.data.at,...(Array.isArray(scene.data.surveys)&&{surveys:scene.data.surveys}),
       published:view(scene.data.published),projected:scene.data.projected?view(scene.data.projected):null,draftIssue:scene.data.draftIssue};
 }
 

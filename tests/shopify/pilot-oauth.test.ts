@@ -8,6 +8,7 @@ import { getShopifyOAuthApp } from "../../src/lib/shopify-oauth-app.js";
 
 const qaBrand = 826;
 const pilotShop = "hommio-brand-hub-dev.myshopify.com";
+const singleStoreShop = "bmyvk3-td.myshopify.com";
 const callback = "https://brandhub.hommio.ai/api/shopify/oauth/callback";
 const mocks = vi.hoisted(() => ({
   env: { nodeEnv: "production", shopifyClientId: "", shopifyClientSecret: "", shopifyAppHost: "https://brandhub.hommio.ai" },
@@ -64,6 +65,13 @@ async function start(body: Record<string, string> = {}) {
   return { status: res.writeHead.mock.calls[0][0], body: JSON.parse(res.end.mock.calls[0][0]) };
 }
 
+function enableSingleStoreApp() {
+  vi.stubEnv("SHOPIFY_SINGLE_STORE_BRAND_ID", String(qaBrand));
+  vi.stubEnv("SHOPIFY_SINGLE_STORE_DOMAIN", singleStoreShop);
+  vi.stubEnv("SHOPIFY_SINGLE_STORE_CLIENT_ID", "qa-my-store-app");
+  vi.stubEnv("SHOPIFY_SINGLE_STORE_CLIENT_SECRET", "qa-my-store-secret");
+}
+
 it("makes Connect available and goes directly to Shopify with a two-scope grant", async () => {
   const res = response();
   await handleIntegrationStatus({ method: "GET" } as IncomingMessage, res as unknown as ServerResponse,
@@ -89,6 +97,21 @@ it("does not use the pilot application for another brand or another shop", async
   mocks.brand.mockResolvedValueOnce(827);
   expect(await start({ shop: pilotShop })).toMatchObject({ status: 400 });
   expect(mocks.save).not.toHaveBeenCalled();
+});
+
+it("uses a dedicated My Store app for the 826 merchant connection without changing the public review app", async () => {
+  enableSingleStoreApp();
+  mocks.config.mockResolvedValue({ shop_domain: pilotShop, status: "revoked" });
+  const result = await start();
+  expect(result.status).toBe(200);
+  const target = new URL(result.body.authorizeUrl);
+  expect(target.hostname).toBe(singleStoreShop);
+  expect(target.searchParams.get("client_id")).toBe("qa-my-store-app");
+  expect(target.searchParams.get("scope")?.split(",").sort()).toEqual(["read_discounts", "read_products"]);
+  expect(getShopifyOAuthApp(qaBrand)).toMatchObject({ clientId: "pilot-app", requiredShop: pilotShop });
+  expect(await start({ shop: "another-store.myshopify.com" })).toMatchObject({ status: 400 });
+  mocks.brand.mockResolvedValueOnce(827);
+  expect(await start({ shop: singleStoreShop })).toMatchObject({ status: 400 });
 });
 
 it("keeps the regular global app available to other brands", () => {
@@ -126,27 +149,34 @@ it("leaves an existing connection to another shop untouched", async () => {
   expect(mocks.save).not.toHaveBeenCalled();
 });
 
-it("exchanges a signed callback with the pilot app and writes only the authorized shop and scopes", async () => {
+it.each([
+  { shop: pilotShop, clientId: "pilot-app", secret: "pilot-secret" },
+  { shop: singleStoreShop, clientId: "qa-my-store-app", secret: "qa-my-store-secret" },
+])("exchanges a signed callback for $shop with the corresponding app", async ({ shop, clientId, secret }) => {
+  if (shop === singleStoreShop) {
+    enableSingleStoreApp();
+    mocks.config.mockResolvedValue({ shop_domain: pilotShop, status: "revoked" });
+  }
   const target = new URL((await start()).body.authorizeUrl);
   const url = new URL(callback);
-  const payload = `code=fixture&shop=${pilotShop}&state=${target.searchParams.get("state")}`;
-  url.search = `${payload}&hmac=${createHmac("sha256", "pilot-secret").update(payload).digest("hex")}`;
+  const payload = `code=fixture&shop=${shop}&state=${target.searchParams.get("state")}`;
+  url.search = `${payload}&hmac=${createHmac("sha256", secret).update(payload).digest("hex")}`;
   const fetchShopify = vi.fn()
     .mockResolvedValueOnce(Response.json({ access_token: "fixture-access", refresh_token: "fixture-refresh",
       expires_in: 3600, refresh_token_expires_in: 7776000, scope: "read_products,read_discounts" }))
     .mockResolvedValueOnce(Response.json({ data: { shop: {
-      id: "gid://shopify/Shop/11", name: "Hommio Brand Hub Dev", myshopifyDomain: pilotShop, plan: { displayName: "Dev" },
+      id: "gid://shopify/Shop/11", name: "Shopify test shop", myshopifyDomain: shop, plan: { displayName: "Dev" },
     } } }));
   vi.stubGlobal("fetch", fetchShopify);
 
   const res = response();
   await handleShopifyOAuthCallback(res as unknown as ServerResponse, url);
   expect(res.writeHead.mock.calls[0][1].Location).toContain("shopify_oauth=success");
-  expect(fetchShopify.mock.calls[0][0]).toBe(`https://${pilotShop}/admin/oauth/access_token`);
-  expect(new URLSearchParams(fetchShopify.mock.calls[0][1].body).get("client_id")).toBe("pilot-app");
-  expect(fetchShopify.mock.calls[1][0]).toBe(`https://${pilotShop}/admin/api/2026-10/graphql.json`);
-  expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ customerId: qaBrand, shopDomain: pilotShop,
-    shopifyAppClientId: "pilot-app", scopes: ["read_products", "read_discounts"], apiVersion: "2026-10", status: "active" }));
+  expect(fetchShopify.mock.calls[0][0]).toBe(`https://${shop}/admin/oauth/access_token`);
+  expect(new URLSearchParams(fetchShopify.mock.calls[0][1].body).get("client_id")).toBe(clientId);
+  expect(fetchShopify.mock.calls[1][0]).toBe(`https://${shop}/admin/api/2026-10/graphql.json`);
+  expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ customerId: qaBrand, shopDomain: shop,
+    shopifyAppClientId: clientId, scopes: ["read_products", "read_discounts"], apiVersion: "2026-10", status: "active" }));
 });
 
 it.each(["read_products", "read_products,read_discounts,write_discounts"])(

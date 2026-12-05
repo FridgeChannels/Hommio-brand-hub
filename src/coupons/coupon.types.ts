@@ -105,6 +105,9 @@ export type ShopifyAuthType = "oauth";
 
 /** Klaviyo 接入（OAuth token 按租户存 Vault；App 凭证在环境变量） */
 export interface CustomerKlaviyoConfig {
+  segment_sync_status?: "pending" | "running" | "ready" | "retry" | "authorization" | "shop_mismatch";
+  segment_synced_at?: string | null;
+  segment_count?: number | null;
   customer_id: number;
   oauth_token_ref: string | null;
   oauth_refresh_ref: string | null;

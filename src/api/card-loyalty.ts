@@ -1,15 +1,17 @@
 import type { IncomingMessage } from "node:http";
 import { createHash } from "node:crypto";
 import { getSupabase } from "../clients/supabase.client.js";
-import { vaultResolveSecret } from "../clients/vault.client.js";
-import { creditTokiAction, findTokiMember, TOKI_API_ORIGIN } from "../integrations/toki-client.js";
+import { resolveTokiSecret } from "../integrations/toki-credentials.js";
+import { readMemberBenefits, readShopperTier } from "../integrations/toki-program.js";
+import { deliverTokiEvent } from "../integrations/toki-activity-delivery.js";
+import { findTokiMember, TokiCatalogShopError, TOKI_API_ORIGIN } from "../integrations/toki-client.js";
 import { readCookie } from "../lib/supabase/cookies.js";
 import type { CardContext } from "./registered-card.js";
 
 type CardOwner = Pick<CardContext, "customer_id" | "sn">;
 export type CardLoyalty =
   | { provider: "toki"; state: "guest" | "unavailable" | "unmatched" }
-  | { provider: "toki"; state: "member"; balance: string; tier: string | null; tokiUserId: string; shopifyCustomerId: string; walletUrl?: string };
+  | { provider: "toki"; state: "member"; balance: string; tier: string | null; walletUrl?: string; tierBenefits: string[]; availableBenefits:string[]; benefitsUnavailable:boolean };
 
 export function cardSessionHash(req: IncomingMessage, sn: string) {
   const cookie = readCookie(req, "hommio_session_" + sn);
@@ -20,7 +22,7 @@ export function currentTokiMember(req: IncomingMessage, card: CardOwner) {
   return memberFromHash(card, cardSessionHash(req, card.sn));
 }
 
-async function memberFromHash(card: CardOwner, sessionHash: string | null) {
+async function memberFromHash(card: CardOwner, sessionHash: string | null,includeWallet=false) {
   if (!sessionHash) return { state: "guest" } as const;
   const db = getSupabase();
   const { data, error } = await db.rpc("hommio_toki_identity", {
@@ -28,30 +30,51 @@ async function memberFromHash(card: CardOwner, sessionHash: string | null) {
   });
   if (error) throw error;
   if (!data) return { state: "guest" } as const;
+  if (data.reauthorizationRequired) throw new Error("Reconnect Toki for this store.");
 
-  const config = { apiUrl: TOKI_API_ORIGIN, apiKey: await vaultResolveSecret(data.secretRef) };
-  const member = await findTokiMember(config, data.shopper);
-  if (!member) return { state: "unmatched" } as const;
-
-  if (member.tier) {
-    // Brand selectors collect tier names without storing a personal tier against a shared card.
-    await db.from("hommio_toki_tier").upsert(
-      { customer_id: card.customer_id, name: member.tier },
-      { onConflict: "customer_id,name", ignoreDuplicates: true },
-    );
+  const shop = typeof data.shop==="string" ? data.shop : null;
+  const config = { apiUrl: TOKI_API_ORIGIN, shopDomain:shop??undefined, apiKey: await resolveTokiSecret(card.customer_id,data.secretRef) };
+  const shopper=String(data.shopper);
+  if(shop && !includeWallet) {
+    try {
+      const tier=await readShopperTier(config,shop,shopper);
+      if(!tier) return {state:"unmatched"} as const;
+      return { state:"member",customerId:card.customer_id,shop,shopper,member:{...tier,balance:null},
+        config,availableBenefits:[] as string[],benefitsUnavailable:false,walletUrl:undefined } as const;
+    } catch(error) {
+      // Older merchant keys may allow only REST. These can still identify a member, but cannot establish a targeting tier ID.
+      if(error instanceof TokiCatalogShopError || data.secretRef==="HOMMIO_TOKI_OAUTH_"+card.customer_id) throw error;
+    }
   }
-  const walletUrl = data.walletPublished && typeof data.storefrontUrl === "string"
-    && /^https:\/\/[a-z0-9][a-z0-9.-]*\.[a-z0-9]+$/i.test(data.storefrontUrl)
-    ? data.storefrontUrl + "/#toki-open" : undefined;
-  return { state: "member", member, config, shopper: String(data.shopper), walletUrl } as const;
+  const member = await findTokiMember(config, shopper);
+  if (!member) return { state: "unmatched" } as const;
+  const details = shop && includeWallet ? await readMemberBenefits(config,shop,member.id).catch(error=>{
+    if(error instanceof TokiCatalogShopError) throw error;
+    return null;
+  }) : null;
+  const walletUrl = typeof data.redemptionUrl==="string" && data.redemptionUrl.startsWith("https://") ? data.redemptionUrl : undefined;
+  return { state:"member",customerId:card.customer_id,shop,member:{...member,tier:details?.tier??(details?null:member.tier),tierId:details?.tierId??null},
+    availableBenefits:details?.availableBenefits??[],benefitsUnavailable:!details,config,shopper,walletUrl } as const;
 }
 
 export async function tokiWallet(req: IncomingMessage, card: CardContext): Promise<CardLoyalty> {
   try {
-    const identity = await currentTokiMember(req, card);
+    const identity = await memberFromHash(card,cardSessionHash(req,card.sn),true);
     if (identity.state !== "member") return { provider: "toki", state: identity.state };
-    return { provider: "toki", state: "member", balance: identity.member.balance, tier: identity.member.tier,
-      walletUrl: identity.walletUrl, tokiUserId: identity.member.id, shopifyCustomerId: identity.shopper.replace(/^gid:\/\/shopify\/Customer\//, "") };
+    if(identity.member.balance===null) throw new Error("Toki balance unavailable.");
+    const [verified,tier] = await Promise.all([
+      getSupabase().rpc("hommio_toki_identity",{p_customer:card.customer_id,p_sn:card.sn,p_hash:cardSessionHash(req,card.sn)}),
+      identity.member.tierId && identity.shop
+      ? getSupabase().from("hommio_toki_membership").select("benefits").eq("customer_id",card.customer_id)
+          .eq("shop_domain",identity.shop).eq("tier_id",identity.member.tierId).eq("is_active",true).maybeSingle()
+      : null,
+    ]);
+    if(verified.error) throw verified.error;
+    if(verified.data?.reauthorizationRequired) return {provider:"toki",state:"unavailable"};
+    if(!verified.data || verified.data.shopper!==identity.shopper || (verified.data.shop??null)!==identity.shop) return {provider:"toki",state:"guest"};
+    return { provider: "toki", state: "member", tierBenefits:tier?.data?.benefits??[],availableBenefits:[...identity.availableBenefits],
+      benefitsUnavailable:identity.benefitsUnavailable || Boolean(identity.member.tierId && !tier?.data), balance: identity.member.balance, tier: identity.member.tier,
+      walletUrl: identity.walletUrl };
   } catch {
     return { provider: "toki", state: "unavailable" };
   }
@@ -59,12 +82,12 @@ export async function tokiWallet(req: IncomingMessage, card: CardContext): Promi
 
 type Member = Extract<Awaited<ReturnType<typeof currentTokiMember>>, { state: "member" }>;
 
-export async function sendTokiEarning(identity: Member, action: string, points: number, operation: string) {
+export async function sendTokiEarning(identity: Member, action: string, operation: string) {
   try {
-    await creditTokiAction(identity.config, identity.member.id, action, points, operation);
-    return "credited";
+    const delivered = await deliverTokiEvent({customerId:identity.customerId,ruleKey:action,operation});
+    return {reward:delivered?.state==="confirmed"?"credited":"unconfirmed",points:delivered?.points??0};
   } catch {
-    return "unconfirmed";
+    return {reward:"unconfirmed",points:0};
   }
 }
 
@@ -74,14 +97,14 @@ export async function tokiCardAction(
 ) {
   const identity = await memberFromHash(card, sessionHash).catch(() => null);
   const member = identity?.state === "member" ? identity : null;
-  const { data: outcome, error } = await getSupabase().rpc("hommio_toki_card_action", {
+  const { data: outcome, error } = await getSupabase().rpc("hommio_toki_native_card_action", {
     p_sn: card.sn, p_hash: sessionHash, p_shopper: member?.shopper ?? null, p_kind: kind,
     p_data: { ...data, memberTier: member?.member.tier ?? null },
   });
   if (error) throw error;
   if (member) {
     for (const award of outcome.awards) {
-      await sendTokiEarning(member, award.key, award.points, award.operation);
+      void sendTokiEarning(member, award.key, award.operation);
     }
   }
   return outcome.result;

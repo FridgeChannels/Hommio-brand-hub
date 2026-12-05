@@ -275,6 +275,7 @@
     liveCampaign.pending=true;
     try {
       const data=await campaignRead('',undefined,id?{id}:{});
+      if(id)data.detailId=id;
       liveCampaign.data=data;liveCampaign.error='';
       const opened=data.detailId&&data.campaigns[0];
       if(opened&&(opened.audienceVersion==='sn-v1'||opened.draft?.audienceVersion==='sn-v1'))return;
@@ -322,7 +323,7 @@
       audienceVersion:fields.audienceVersion, audienceGroups:fields.audienceGroups||null,audienceSummary:fields.audienceSummary||null,
       conditions:(fields.audience||[]).map(rule=>({attr:rule.kind==='batch'?'batch':rule.dimensionKey,op:'is',val:rule.kind==='batch'?rule.boxId:rule.value})),
       bannerArtwork:fields.banner?.imageUrl||'',bannerAlt:fields.banner?.alt||'',bannerUrl:fields.banner?.url||'',
-      destinationType:fields.banner?.destinationType||'activity',productId:fields.banner?.productId||'',surveyReward:fields.surveyReward||null};
+      destinationType:fields.banner?.destinationType||(fields.banner?.url?'activity':'product'),productId:fields.banner?.productId||'',surveyReward:fields.surveyReward?.surveyId&&fields.surveyReward?.couponId?fields.surveyReward:null};
   }
   function liveCampaignStatus(row) {
     if(row.status==='draft')return 'Draft';
@@ -336,7 +337,7 @@
     const fields={...row,banner:block&&{...block,url:block.url||block.targetUrl},surveyReward:row.blocks.find(b=>b.block_type==='survey_coupon_reward')?.payload};
     const savedDraft=row.draft&&Object.hasOwn(row.draft,'audienceMode')?row.draft:null;
     return {...campaignEditorFields(row.status==='draft'&&savedDraft?{...fields,...savedDraft}:fields),
-      id:row.id,status:liveCampaignStatus(row),revision:row.revision,savedDraft,
+      id:row.id,status:liveCampaignStatus(row),revision:row.revision,savedDraft,bannerThumbnails:row.bannerThumbnails,
       matchCount:liveCampaign.data.counts?.[row.id],updated:campaignTime(row.updatedAt).slice(0,10)};
   }
   const campaigns = () => {
@@ -507,20 +508,15 @@
   function liveDraftData(c) {
     const publishedDraft=savedGuidedDraft(c);
     if(publishedDraft)return publishedDraft;
-    if(registeredAudience(c)&&c.productId){
-      for(const group of c.audienceGroups||[]){
-        if(c.productTitle||!group.experience?.destinationType)
-          group.experience={destinationType:'product',productId:c.productId,productTitle:c.productTitle};
-      }
-    }
+    syncAudienceDestination(c);
     return {creationKey:c.creationKey,name:c.name,description:c.description,priority:Number(c.priority),
       startsAt:edge(c,'start')?edge(c,'start')+':00Z':'',endsAt:edge(c,'end')?edge(c,'end')+':00Z':'',
       audienceMode:c.audienceMode,...(registeredAudience(c)&&{audienceVersion:'sn-v1',audienceGroups:c.audienceGroups,audienceSummary:c.audienceSummary}),audience:liveAudienceRules(c),surveyReward:c.surveyReward,
       banner:{imageUrl:c.bannerArtwork,alt:c.bannerAlt||c.name,destinationType:c.destinationType,
-        productId:c.destinationType==='product'?c.productId:null,url:c.destinationType==='activity'?c.bannerUrl:null}};
+        productId:c.destinationType==='product'?c.productId:null,url:c.destinationType==='activity'?(c.bannerUrl||'').trim():null}};
   }
   const campaignAudience=audienceSample?window.createCampaignAudience({
-    sample:audienceSample,draft,setDraft,panel,btn,field,select,
+    sample:audienceSample,draft,setDraft,panel,btn,field,select,destinationError,
     live:{enabled:registeredAudience,catalog:()=>audienceLoad?.catalog?.filters,batches:()=>audienceLoad?.catalog?.batches||[],products:()=>audienceLoad?.resources?.[0]?.products||[],
       coupons:()=>audienceLoad?.resources?.[1]||[],preview:groups=>campaignRead('/audience/preview',{groups},{source:'sn'})},
     active:c=>onCampaign()&&ui.cKey===c.id&&!ui.manage
@@ -541,7 +537,7 @@
     const localCopy=c.id==='new'||Boolean(sourceCardDraft);
     const id=localCopy?c.creationKey:c.id;
     const saved={...preview,id,status:'Draft',localOnly:c.localOnly||localCopy,updated:new Date().toISOString().slice(0,10)};
-    syncAudienceProduct(saved);
+    syncAudienceDestination(saved);
     audienceSample.saveDraft(saved);
     if(sourceCardDraft)liveCampaign.drafts.set(c.id,sourceCardDraft);
     else liveCampaign.drafts.delete(c.id);
@@ -568,7 +564,7 @@
       const saved=await campaignRead('',{action,id:c.id==='new'?null:c.id,revision:c.revision,data:editing?liveDraftData(c):{}});
       for(const id of [c.id,saved.id])liveCampaign.drafts.delete(id);
       if(action==='publish'&&saved.status==='published'&&await H.setup?.complete('publish',saved.id,setup))return;
-      await readLiveCampaigns();
+      await readLiveCampaigns(editing?saved.id:'');
       if(editing){
         if(action==='publish')H.close();
         if(onCampaign()&&ui.cKey===c.id){
@@ -1258,8 +1254,8 @@
       return audienceSampleReady?notFound('Browser draft',campaignsPath,'View campaigns'):
         H.head({title:'Campaign preview'})+'<p role="status">Loading browser draft…</p>';
     }
-    if(liveFulfillment&&id!=='new'&&!browserDraft&&(!hasCampaignData(id)||liveCampaign.error)){
-      const detailId=query.get('step')==='audience'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)?id:'';
+    const detailId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)?id:'';
+    if(liveFulfillment&&id!=='new'&&!browserDraft&&(!hasCampaignData(id)||detailId&&liveCampaign.data?.detailId!==detailId||liveCampaign.error)){
       return H.head({title:H.campaignsLabel})+liveLoading('load',detailId);
     }
     if (!id) {
@@ -1323,7 +1319,8 @@
   function wizard() {
     let c=ui.manage?campaign(ui.cKey):draft();
     let audienceLoading='';
-    if(registeredAudience(c)&&ui.step>=1){
+    const catalogNeeded=ui.step===1||c.audienceGroups?.some(g=>g.cardScope==='batches'||g.filters?.length||g.exclusions?.length);
+    if(registeredAudience(c)&&ui.step>=1&&catalogNeeded){
       audienceLoading=loadAudienceResources(c);
       if(audienceLoading&&(ui.step!==1||ui.manage))return audienceLoading;
     }
@@ -1338,7 +1335,7 @@
       if(error){selectCampaignStep(creativeStep);ui.error=error;}
     }
     const title=c.name||'Create campaign';
-    const saving=liveFulfillment&&liveCampaign.writing;
+    const saving=liveCampaign.writing||Boolean(ui.step===creativeStep&&bannerEditor().busy);
     const previewOnly=browserAudience(c)&&!savedGuidedDraft(c);
     const publishAction=ui.step===reviewStep?H.button('Publish','mx-publish',{variant:'primary',attrs:{
       disabled:saving||previewOnly,'aria-describedby':previewOnly?'mx-preview-publish-help':undefined
@@ -1579,7 +1576,6 @@
   }
   const creativeCatalog = new Map();
   const maxCreativeUpload = 10 * 1024 * 1024;
-  const generationFailure = 'Unable to generate banner. Please try again or upload your own image.';
   const productCatalogPath = '/brand/resources/products';
 
   function rankedBanners(c,profile,at,includeCurrent=true) {
@@ -1601,19 +1597,34 @@
   }
 
 
-  function creativeError(c) {
+  function destinationType(c) {
+    return c.destinationType||(c.bannerUrl&&!c.productId?'activity':'product');
+  }
+  function destinationError(c) {
+    if(destinationType(c)==='activity'){
+      const value=(c.bannerUrl||'').trim();
+      if(/^https:\/\/[^/?#@\s]+(?:[/?#]|$)/i.test(value)&&!/[\s\\]/.test(value)&&httpLink(value)&&!new URL(value).port)return '';
+      return 'Enter an HTTPS activity link without credentials or a custom port.';
+    }
     const catalog=creativeCatalog.get(H.channel());
     const product=catalog?.rows?.find(row=>row.id===c.productId);
-    if(c.destinationType!=='product'||!c.productId||(catalog?.rows&&!product))
-      return 'Choose a product for the Banner.';
+    if(!c.productId||(catalog?.rows&&!product))return 'Choose a product for the Banner.';
     if(product?.hasPurchaseUrl===false)return 'Add an HTTPS purchase URL in Products to continue.';
-    if(!c.bannerArtwork)return 'Confirm a Banner image before continuing.';
     return '';
   }
-  function syncAudienceProduct(c) {
-    if(!groupedAudience(c)||c.destinationType!=='product'||!c.productId)return;
-    for(const group of c.audienceGroups||[])
-      group.experience={destinationType:'product',productId:c.productId,productTitle:c.productTitle};
+  function creativeError(c) {
+    return destinationError(c)||(!c.bannerArtwork?'Confirm a Banner image before continuing.':'');
+  }
+  function syncAudienceDestination(c,replace=false) {
+    if(!groupedAudience(c))return;
+    const activity=destinationType(c)==='activity';
+    const destination=activity?{destinationType:'activity',url:(c.bannerUrl||'').trim()}:
+      {destinationType:'product',productId:c.productId,productTitle:c.productTitle};
+    for(const group of c.audienceGroups||[]){
+      if(!replace&&group.experience?.destinationType)continue;
+      const {productId,productTitle,url,...metadata}=group.experience||{};
+      group.experience={...metadata,...destination};
+    }
   }
   function creativeProducts(){
     return liveFulfillment?creativeCatalog.get(H.channel())?.rows||[]:
@@ -1648,23 +1659,41 @@
       creativeCatalog.clear();
       return;
     }
-    const openingCreative=['creative','experience'].includes(H.ctx.query.get('step'))&&
-      document.querySelector('[data-mx-campaign-load]');
-    if((openingCreative||document.querySelector('[data-creative-products]'))&&!creativeCatalog.has(H.channel()))void loadCreativeProducts();
+    if(document.querySelector('[data-creative-products]')&&!creativeCatalog.has(H.channel()))void loadCreativeProducts();
   });
   H.action('mx-creative-products-retry',()=>{loadCreativeProducts();H.render();});
 
-  async function workOnCreative(task,work,fallback) {
+  async function workOnCreative(task,work) {
     const editor=bannerEditor();
     if(editor.busy)return;
     editor.error='';editor.busy=task;H.render();
     try { await work(editor); }
-    catch(error) { editor.error=fallback||error.message||'Could not prepare the Banner image.'; }
+    catch(error) { editor.error=error.message||'Could not prepare the Banner image.'; }
     finally {
       editor.busy='';
       if(onCampaign()&&ui.step===creativeStep&&bannerEditor()===editor&&!ui.manage)H.render();
     }
   }
+  H.action('mx-creative-destination',el=>{
+    const c=draft();
+    c.destinationType=el.value;
+    c.productId='';c.productTitle='';c.bannerUrl='';
+    syncAudienceDestination(c,true);
+    setDraft(c);
+    ui.error='';H.render();
+    document.querySelector('[data-change="mx-creative-destination"]')?.focus();
+  });
+  H.action('mx-creative-link',el=>{
+    const c=draft();
+    c.bannerUrl=el.value;
+    syncAudienceDestination(c,true);
+    setDraft(c);
+    const error=destinationError(c);
+    el.setAttribute('aria-invalid',String(Boolean(c.bannerUrl&&error)));
+    document.getElementById('mx-link-help').textContent=c.bannerUrl?error:'';
+    const editor=bannerEditor();
+    document.querySelector('.mx-wizard-foot [data-step="3"]').disabled=Boolean(creativeError(c)||editor.candidate||editor.busy);
+  });
   H.action('mx-creative-product',el=>{
     const editor=bannerEditor();
     const product=creativeProducts().find(row=>row.id===el.value);
@@ -1672,21 +1701,11 @@
     const c=draft();
     c.productId=product.id;c.productTitle=product.title;
     c.destinationType='product';c.bannerUrl=liveFulfillment?'':product.url;
-    syncAudienceProduct(c);
+    syncAudienceDestination(c,true);
     setDraft(c);
-    editor.candidate=null;editor.error='';editor.aiGenerated=false;ui.error='';
+    editor.error='';ui.error='';
     H.render();
     document.querySelector('[data-change="mx-creative-product"]')?.focus();
-  });
-  H.action('mx-banner-ai',()=>{
-    const {productId}=draft();
-    if(!productId)return;
-    void workOnCreative('Creating your banner...',async editor=>{
-      const result=await campaignRead('/banner',{source:'creative-ai',productId});
-      if(typeof result.imageUrl!=='string'||!result.imageUrl.startsWith('data:image/png;base64,'))throw new Error(generationFailure);
-      editor.candidate={imageUrl:result.imageUrl,alt:result.alt||'Campaign Banner'};
-      editor.aiGenerated=true;
-    },generationFailure);
   });
   function readImageFile(file) {
     return new Promise((resolve,reject)=>{
@@ -1737,7 +1756,7 @@
     void workOnCreative('Saving image…',async editor=>{
       const candidate=editor.candidate;
       if(!candidate)return;
-      const image=candidate.file?await cropCreative(candidate,editor.crop):candidate.imageUrl;
+      const image=await cropCreative(candidate,editor.crop);
       if(!onCampaign()||bannerEditor()!==editor||draft().id!==current.id)return;
       const local=!liveFulfillment||browserAudience(current);
       const result=local?{imageUrl:image,alt:candidate.alt}:await campaignRead('/banner',{
@@ -1746,6 +1765,7 @@
       if(!onCampaign()||bannerEditor()!==editor||draft().id!==current.id)return;
       const c=draft();
       c.bannerArtwork=result.imageUrl;c.bannerAlt=result.alt;
+      if(result.thumbnail)c.bannerThumbnails={[result.imageUrl]:result.thumbnail};
       setDraft(c,{requirePersistence:true});
       editor.candidate=null;
       ui.error='';
@@ -1769,25 +1789,21 @@
   }
   function creative(c) {
     const editor=bannerEditor(), candidate=editor.candidate;
-    const editImage=candidate?creativePreview(candidate.imageUrl,candidate.alt||c.name,candidate,editor.crop):'';
-    const openPreview=c.bannerArtwork?btn('Preview','mx-preview','','secondary'):'';
-    if(ui.manage)return panel('Creative',openPreview);
+    const image=creativePreview(candidate?.imageUrl||c.bannerThumbnails?.[c.bannerArtwork]||c.bannerArtwork,candidate?.alt||c.bannerAlt||c.name,candidate,editor.crop);
+    if(ui.manage)return panel('Creative',dl([['Banner destination',bannerPage(c)]])+image);
+    const activity=destinationType(c)==='activity';
     const disabled=editor.busy?' disabled':'';
     const catalog=creativeCatalog.get(H.channel());
     const products=creativeProducts();
     const product=products.find(row=>row.id===c.productId);
-    const failed=editor.error===generationFailure;
     const productPicker=liveFulfillment&&(!catalog||catalog.loading)?'<p data-creative-products role="status">Loading products…</p>':
       catalog?.error?'<p role="alert">Could not load products.</p>'+btn('Try again','mx-creative-products-retry'):
       products.length?field('Product',select(products.map(row=>[row.id,row.title]),c.productId,'data-change="mx-creative-product"'+disabled)):
       '<p class="muted">No imported products are available in this channel.</p>'+route('View Products',productCatalogPath);
     const purchaseUrlHelp=product?.hasPurchaseUrl===false?
       '<p class="muted">Add an HTTPS purchase URL in '+route('Products',productCatalogPath)+' to continue.</p>':'';
-    const generate=btn(failed?'Try Again':editor.aiGenerated?'Regenerate':'Generate Banner','mx-banner-ai',product?.image_url?disabled:' disabled','primary');
-    const controls='<div class="mx-creative-actions">'+generate+
-      '<label class="btn secondary mx-banner-upload">Upload Image'+
+    const controls='<div class="mx-creative-actions"><label class="btn secondary mx-banner-upload">Upload Image'+
       '<input type="file" data-change="mx-banner-upload" aria-label="Upload Image" accept="image/jpeg,image/png,image/webp"'+disabled+'></label></div>'+
-      (product&&!product.image_url?'<p class="muted">This product has no catalog image. Upload a Banner image to continue.</p>':'')+
       '<p class="small muted">JPG, PNG or WebP · Up to 10 MB · 16:9 · 1200 × 675 px recommended</p>';
     const crop=needsCrop(candidate)?field(candidate.width*9>candidate.height*16?'Crop position left to right':'Crop position top to bottom',
       '<input type="range" min="0" max="100" value="'+editor.crop+'" data-input="mx-creative-crop"'+disabled+'>'):'';
@@ -1795,41 +1811,22 @@
       btn(c.bannerArtwork?'Keep Selected Image':'Discard Preview','mx-creative-discard',disabled,'ghost'):
       c.bannerArtwork?btn('Remove Image','mx-creative-remove',disabled,'ghost'):'';
     const productPreview=product?.image_url?'<div class="mx-creative-product"><img src="'+h(product.image_url)+'" alt=""><strong>'+h(product.title)+'</strong></div>':'';
-    return panel('Creative','<div class="mx-creative-layout'+(candidate?'':' mx-creative-single')+'">'+
-      '<section class="mx-form mx-creative-controls" aria-labelledby="mx-creative-product-heading">'+
-      '<h3 id="mx-creative-product-heading">选择要展示的商品</h3>'+productPicker+purchaseUrlHelp+
-      (product?productPreview+controls:'')+
+    const linkError=activity&&c.bannerUrl?destinationError(c):'';
+    const target=field('Destination type',select([['product','Channel product'],['activity','HTTPS activity page']],
+      destinationType(c),'data-change="mx-creative-destination"'+disabled));
+    const linkInput=field('Banner link','<input type="url" placeholder="https://" data-input="mx-creative-link" value="'+h(c.bannerUrl||'')+
+      '" aria-describedby="mx-link-scope mx-link-help" aria-invalid="'+Boolean(linkError)+'"'+disabled+'>')+
+      '<small id="mx-link-scope" class="muted">Use a destination approved for this channel. Consumer cards apply your outbound tracking settings.</small>'+
+      '<small id="mx-link-help" aria-live="polite">'+h(linkError)+'</small>';
+    return panel('Creative','<div class="mx-creative-layout"><section class="mx-form mx-creative-controls">'+target+
+      (activity?linkInput:productPicker+purchaseUrlHelp+productPreview)+controls+
       (editor.busy?'<p class="mx-creative-progress" role="status">'+h(editor.busy)+'</p>':'')+
-      (editor.error?'<p role="alert" class="mx-validation">'+h(editor.error)+'</p>':'')+
-      (!candidate&&c.bannerArtwork?'<p class="small muted">Banner image selected.</p><div class="mx-banner-actions">'+openPreview+acceptance+'</div>':'')+'</section>'+
-      (candidate?
+      (editor.error?'<p role="alert" class="mx-validation">'+h(editor.error)+'</p>':'')+'</section>'+
       '<section class="mx-creative-visual stack" aria-labelledby="mx-creative-preview-heading">'+
-      '<h3 id="mx-creative-preview-heading">'+(needsCrop(candidate)?'Crop image':'Review candidate image')+'</h3>'+
-      editImage+crop+'<div class="mx-banner-actions">'+acceptance+'</div></section>':'')+'</div>')+
-      (!groupedAudience(c)?campaignSurveyReward(c):'');
+      '<h3 id="mx-creative-preview-heading">'+(needsCrop(candidate)?'Crop image':'Banner image preview')+'</h3>'+
+      image+crop+(!candidate&&c.bannerArtwork?'<p class="small muted">Banner image selected.</p>':'')+
+      '<div class="mx-banner-actions">'+acceptance+'</div></section></div>');
   }
-  function campaignSurveyReward(c) {
-    if(liveFulfillment&&H.channel()!=='dtc')return '';
-    if(liveFulfillment&&!liveCampaign.options)return liveLoading('options');
-    const reward=c.surveyReward;
-    const choices=rows=>rows.map(row=>[row.id,row.title||row.name]);
-    const surveys=liveFulfillment?liveCampaign.options.surveys:H.resources('surveys');
-    const coupons=liveFulfillment?liveCampaign.options.rewardCoupons:offerOptions('coupon',effectiveDay(c));
-    const conflict=liveFulfillment?'':rewardConflictMessage(c);
-    return '<section class="panel" aria-label="Survey reward"><div class="panel-body mx-campaign-experience">'+
-      '<section class="mx-exp-row"><div class="mx-exp-title"><h2>Survey reward</h2><label class="mx-switch">'+
-      '<input type="checkbox" aria-label="Enable survey reward" data-change="mx-reward-toggle" '+(reward?'checked':'')+'> Enable</label></div>'+
-      (reward?'<div class="grid-2">'+field('Survey',select(choices(surveys),reward.surveyId,'data-change="mx-reward" data-key="surveyId"'))+
-        field('Coupon',select(choices(coupons),reward.couponId,'data-change="mx-reward" data-key="couponId"'))+'</div>'+
-        '<p class="small muted">Complete this survey once to receive the coupon automatically.</p>':'')+
-      (conflict?'<p role="alert" class="mx-validation">'+h(conflict)+'</p>':'')+'</section></div></section>';
-  }
-  H.action('mx-reward-toggle',el=>{
-    const c=draft();c.surveyReward=el.checked?{surveyId:'',couponId:''}:null;setDraft(c);H.render();
-  });
-  H.action('mx-reward',el=>{
-    const c=draft();c.surveyReward[el.dataset.key]=el.value;setDraft(c);H.render();
-  });
   function campaignOffer(value) {
     const kind=offerKind(value),type=kind==='coupon'?'Coupon':'Store promotion';
     return field('Offer type',select([['coupon','Coupon'],['store_promotion','Store promotion']],kind,'data-change="mx-offer-kind"'))+
@@ -1917,12 +1914,11 @@
   function checks(c) {
     if(liveFulfillment){
       if(groupedAudience(c))return [
-        ['Banner',hasBanner(c),'Upload or generate a Banner image.'],
+        ['Banner',hasBanner(c),'Upload and confirm a Banner image.'],
         ['Audience and Experience',...(savedGuidedDraft(c)?[true,'The server will recheck the saved audience before publication.']:campaignAudience.publishCheck(c))],
         ['Time conflicts',!basicError(c)&&Date.parse(edge(c,'end')+'Z')>Date.now(),'Set an end time in the future.']
       ];
-      const hasLink=c.destinationType==='product'?Boolean(c.productId):httpLink(c.bannerUrl).startsWith('https:');
-      return [['Banner',hasBanner(c)&&hasLink,'Upload or generate a Banner and choose one destination.'],
+      return [['Banner',!creativeError(c),creativeError(c)],
         ['Survey reward',!c.surveyReward||Boolean(c.surveyReward.surveyId&&c.surveyReward.couponId),'Choose a published survey and an available coupon.'],
         ['Audience availability',liveAudienceValid(c),'Choose all cards or complete audience conditions with registered cards.'],
         ['Time conflicts',!basicError(c)&&Date.parse(edge(c,'end')+'Z')>Date.now(),'Set an end time in the future.']];
@@ -1974,11 +1970,11 @@
   }
   function reviewCreative(c) {
     const selected=c.bannerArtwork
-      ?{imageUrl:c.bannerArtwork,alt:c.bannerAlt||c.name}
+      ?{imageUrl:c.bannerThumbnails?.[c.bannerArtwork]||c.bannerArtwork,alt:c.bannerAlt||c.name}
       :!liveFulfillment?banner(c):null;
     const bannerTitle=c.productId?'Product':'Banner destination';
-    const legacyDestinations=groupedAudience(c)&&!c.productId&&c.audienceGroups?.some(group=>group.experience?.destinationType);
-    const bannerValue=legacyDestinations?'See audience segments':groupedAudience(c)&&c.productTitle?h(c.productTitle):bannerPage(c);
+    const legacyDestinations=groupedAudience(c)&&!c.productId&&!c.bannerUrl&&c.audienceGroups?.some(group=>group.experience?.destinationType);
+    const bannerValue=legacyDestinations?'See audience segments':browserAudience(c)&&c.productTitle?h(c.productTitle):bannerPage(c);
     const reward=c.surveyReward;
     const rewardRows=reward&&!liveFulfillment?[
       ['Survey',h(reward.surveyId?objectValue('utility',reward.surveyId):'Not selected')],

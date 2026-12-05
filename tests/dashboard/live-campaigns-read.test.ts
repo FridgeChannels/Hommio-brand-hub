@@ -5,7 +5,8 @@ import { expect, it, vi } from "vitest";
 import { handleAdminCampaignsApi } from "../../src/api/admin-campaigns.js";
 import { handleConsumerCards } from "../../src/api/consumer-cards.js";
 
-const mocks = vi.hoisted(() => ({ identify: vi.fn(), authorizeWrite: vi.fn(), db: vi.fn(), card: vi.fn(), outbound: vi.fn() }));
+const mocks = vi.hoisted(() => ({ identify: vi.fn(), authorizeWrite: vi.fn(), db: vi.fn(), card: vi.fn(),
+  outbound:vi.fn(async () => (url:unknown) => url) }));
 vi.mock("../../src/api/tenant-context.js", () => ({ getRequestCustomerId: mocks.identify, assertRequestCanWriteConfig: mocks.authorizeWrite }));
 vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: mocks.db }));
 vi.mock("../../src/api/registered-card.js", async importOriginal => ({
@@ -54,6 +55,24 @@ it("reads saved campaigns on the shared schema before draft metadata has been in
 });
 
 const endpoint = "/api/admin/campaigns";
+
+it("keeps draft activity links and verifies every group destination against card delivery before publication", async () => {
+  const good="https://brand.example/events/summer", blocked="https://unverified.example/activity";
+  const rpc=vi.fn().mockResolvedValue({data:{id:"saved"},error:null});
+  mocks.identify.mockResolvedValue(824);
+  mocks.authorizeWrite.mockResolvedValue(undefined);
+  mocks.db.mockReturnValue({rpc});
+  mocks.outbound.mockResolvedValueOnce(url=>url===good?good:null);
+  const data={priority:3,audienceMode:"groups",audienceVersion:"sn-v1",banner:{destinationType:"activity",url:good},
+    audienceGroups:[{experience:{destinationType:"activity",url:blocked}}]};
+  expect((await getLiveCampaigns(endpoint,"POST",{action:"draft",data})).status).toBe(200);
+  const publish=await getLiveCampaigns(endpoint,"POST",{action:"publish",data});
+  expect(publish.status).toBe(400);
+  expect(publish.payload).toEqual({error:expect.stringContaining(blocked)});
+  expect(rpc).toHaveBeenCalledTimes(1);
+  data.audienceGroups[0].experience.url=good;
+  expect((await getLiveCampaigns(endpoint,"POST",{action:"publish",data})).status).toBe(200);
+});
 
 it("rejects manually supplied card numbers in the Engagement preview", async () => {
   mocks.identify.mockResolvedValue(824);
@@ -311,6 +330,6 @@ it("reads only the opened Campaign when the Audience editor has its ID", async (
   mocks.identify.mockResolvedValue(824);
   mocks.db.mockReturnValue({rpc});
   await expect(getLiveCampaigns(endpoint,"GET",undefined,"&id="+id)).resolves.toMatchObject({status:200,payload:{campaigns:[{id}],detailId:id}});
-  expect(rpc).toHaveBeenCalledWith("hommio_campaign_v11_rows",{p_customer:824,p_channel:"dtc",p_id:id});
+  expect(rpc).toHaveBeenCalledWith("hommio_campaign_editor_rows",{p_customer:824,p_channel:"dtc",p_id:id});
   await expect(getLiveCampaigns(endpoint,"GET",undefined,"&id=bad")).resolves.toMatchObject({status:400});
 });

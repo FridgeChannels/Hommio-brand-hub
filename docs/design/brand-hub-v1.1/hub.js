@@ -478,7 +478,12 @@
     const divider='<span class="top-separator" aria-hidden="true">/</span>';
     const trail=orderDetail ? divider+'<a href="'+href('/brand/orders')+'">'+h(leafLabel)+'</a>' : crumbs.map((c,i)=>
       divider+(i===1 && i<crumbs.length-1 && item ? '<a href="'+href('/brand/'+item[1])+'">'+h(c)+'</a>' : '<span'+(i===crumbs.length-1?' aria-current="page"':'')+'>'+h(c)+'</span>')).join('');
-    document.getElementById('topbar').innerHTML='<button class="icon-btn mobile-open" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="'+document.body.classList.contains('nav-open')+'" data-do="shell-menu-open">'+icon('menu')+'</button><nav class="bread" aria-label="Breadcrumb"><span class="brand-mini">'+icon(hostedWorkspace?'layers':'coffee',14)+'</span><a class="workspace-name" href="'+href('/brand/settings/identity')+'">'+h(brandName())+'</a>'+brandNameTag()+trail+'</nav><label class="channel-select"><span>Channel</span><select aria-label="Sales channel" data-change="shell-channel"><option value="dtc" '+(currentChannel==='dtc'?'selected':'')+'>DTC</option><option value="amazon" '+(currentChannel==='amazon'?'selected':'')+'>Amazon</option></select></label>';
+    const channelLabels={dtc:'DTC',amazon:'Amazon'};
+    const channelControl=channels.available.length===1
+      ? '<div class="channel-select"><span>Channel</span><strong>'+channelLabels[currentChannel]+'</strong></div>'
+      : '<label class="channel-select"><span>Channel</span><select aria-label="Sales channel" data-change="shell-channel">'+
+        channels.available.map(channel=>'<option value="'+channel+'" '+(channel===currentChannel?'selected':'')+'>'+channelLabels[channel]+'</option>').join('')+'</select></label>';
+    document.getElementById('topbar').innerHTML='<button class="icon-btn mobile-open" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="'+document.body.classList.contains('nav-open')+'" data-do="shell-menu-open">'+icon('menu')+'</button><nav class="bread" aria-label="Breadcrumb"><span class="brand-mini">'+icon(hostedWorkspace?'layers':'coffee',14)+'</span><a class="workspace-name" href="'+href('/brand/settings/identity')+'">'+h(brandName())+'</a>'+brandNameTag()+trail+'</nav>'+channelControl;
   }
   function render(){
     const active=document.activeElement;

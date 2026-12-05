@@ -3,6 +3,8 @@
  * Klaviyo 不是券中心，仅用于用户状态判断与营销触达（文档 §1、§8）
  */
 
+import { KlaviyoRequestError } from "../klaviyo/segments-api.js";
+
 const KLAVIYO_API_BASE = "https://a.klaviyo.com";
 
 export interface KlaviyoProfile {
@@ -14,6 +16,7 @@ export interface KlaviyoAccountInfo {
   id: string;
   name: string;
   email: string;
+  website?: string;
 }
 
 interface KlaviyoAccountsResponse {
@@ -21,6 +24,7 @@ interface KlaviyoAccountsResponse {
     id: string;
     attributes?: {
       contact_information?: {
+        website_url?: string;
         organization_name?: string;
         default_sender_name?: string;
         default_sender_email?: string;
@@ -34,6 +38,7 @@ export async function fetchKlaviyoAccountInfo(
   apiRevision = "2026-04-15",
 ): Promise<KlaviyoAccountInfo> {
   const res = await fetch(`${KLAVIYO_API_BASE}/api/accounts`, {
+    redirect: "error", signal: AbortSignal.timeout(8_000),
     headers: {
       Authorization: `Bearer ${accessToken}`,
       revision: apiRevision,
@@ -50,11 +55,11 @@ export async function fetchKlaviyoAccountInfo(
   }
 
   if (!res.ok) {
-    throw new Error(`Klaviyo Accounts API failed: ${raw}`);
+    throw KlaviyoRequestError.from(res);
   }
 
   const account = data.data?.[0];
-  if (!account?.id) {
+  if (data.data?.length !== 1 || !account?.id) {
     throw new Error("Klaviyo Accounts API returned no account");
   }
 
@@ -66,6 +71,7 @@ export async function fetchKlaviyoAccountInfo(
     id: account.id,
     name,
     email,
+    website: contact?.website_url,
   };
 }
 

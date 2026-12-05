@@ -1,11 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
-import { handleKlaviyoOAuthStart } from "../../src/api/klaviyo-oauth.js";
+import { handleKlaviyoOAuthCallback, handleKlaviyoOAuthInstall, handleKlaviyoOAuthStart } from "../../src/api/klaviyo-oauth.js";
+import { AuthError } from "../../src/lib/auth/errors.js";
 
-const { brand } = vi.hoisted(() => ({ brand: vi.fn() }));
+const { brand, requireCustomer } = vi.hoisted(() => ({ brand: vi.fn(), requireCustomer: vi.fn() }));
 vi.mock("../../src/config/env.js", () => ({ env: {
   nodeEnv: "development",
+  shopifyAppHost: "https://brand.example",
   klaviyoClientId: "shared-app",
   klaviyoClientSecret: "unit-test-shared-secret",
   klaviyoOAuthRedirectUri: "https://brand.example/api/klaviyo/callback",
@@ -13,6 +15,7 @@ vi.mock("../../src/config/env.js", () => ({ env: {
 vi.mock("../../src/api/tenant-context.js", () => ({
   assertRequestCanWriteConfig: async () => {},
   getRequestCustomerId: brand,
+  requireCurrentCustomer: requireCustomer,
 }));
 vi.mock("../../src/repositories/customer-klaviyo-config.repo.js", () => ({
   getKlaviyoConfigByCustomerId: async () => null,
@@ -52,4 +55,64 @@ it("stops a partially configured local brand before leaving Hommio", async () =>
   vi.stubEnv("KLAVIYO_LOCAL_BRAND_ID", "824");
   vi.stubEnv("KLAVIYO_LOCAL_CLIENT_SECRET", "");
   expect((await start(824)).status).toBe(400);
+});
+
+it("returns invited operators from login and starts a fresh read-only grant in their own workspace", async () => {
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("KLAVIYO_OAUTH_BRAND_ID", "826");
+  vi.stubEnv("KLAVIYO_MULTI_BRAND_CLIENT_ID", "shared-invite-app");
+  vi.stubEnv("KLAVIYO_MULTI_BRAND_CLIENT_SECRET", "fixture-invite-secret");
+  async function install() {
+    const response = { writeHead: vi.fn(), end: vi.fn() };
+    await handleKlaviyoOAuthInstall({} as IncomingMessage, response as unknown as ServerResponse);
+    return response.writeHead.mock.calls[0];
+  }
+  requireCustomer.mockRejectedValueOnce(new AuthError("Unauthorized"));
+  const [loginStatus, loginHeaders] = await install();
+  expect(loginStatus).toBe(302);
+  expect(new URL(loginHeaders.Location, "https://brand.example").searchParams.get("next")).toBe("/api/klaviyo/oauth/install");
+
+  requireCustomer.mockResolvedValue({ customer: { id: 827, status: 2 } });
+  expect((await install())[0]).toBe(403);
+  requireCustomer.mockResolvedValue({ customer: { id: 826, status: 1 } });
+  const [privateStatus, privateHeaders] = await install();
+  expect(privateStatus).toBe(302);
+  const privateTarget = new URL(privateHeaders.Location);
+  expect(privateTarget.searchParams.get("client_id")).toBe("shared-app");
+  expect(privateTarget.searchParams.get("redirect_uri")).toBe("https://brand.example/api/klaviyo/callback");
+
+  const states = [];
+  for (const id of [827, 828]) {
+    requireCustomer.mockResolvedValue({ customer: { id, status: 1 } });
+    const [status, headers] = await install();
+    expect(status).toBe(302);
+    expect(headers["Cache-Control"]).toBe("no-store");
+    const target = new URL(headers.Location);
+    expect(target.origin + target.pathname).toBe("https://www.klaviyo.com/oauth/authorize");
+    expect(target.searchParams.get("client_id")).toBe("shared-invite-app");
+    expect(target.searchParams.get("redirect_uri")).toBe("https://brand.example/api/klaviyo/callback");
+    expect(target.searchParams.get("scope")).toBe("accounts:read profiles:read segments:read");
+    expect(target.searchParams.get("code_challenge_method")).toBe("S256");
+    states.push(target.searchParams.get("state"));
+  }
+  expect(states[0]).toMatch(/^[a-f0-9]{48}$/);
+  expect(states[1]).not.toBe(states[0]);
+
+  const exchange = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected token exchange"));
+  try {
+    for (const state of [privateTarget.searchParams.get("state")!, states[0]!]) {
+      const response = { writeHead: vi.fn(), end: vi.fn() };
+      const callback = new URL("https://brand.example/api/klaviyo/callback");
+      callback.searchParams.set("code", "fixture-code");
+      callback.searchParams.set("state", state);
+      await handleKlaviyoOAuthCallback(response as unknown as ServerResponse, callback, {} as IncomingMessage);
+      expect(response.writeHead.mock.calls[0][1].Location).toContain("klaviyo_oauth=invalid_state");
+    }
+    expect(exchange).not.toHaveBeenCalled();
+  } finally {
+    exchange.mockRestore();
+  }
+
+  vi.stubEnv("KLAVIYO_MULTI_BRAND_CLIENT_SECRET", "");
+  expect((await install())[0]).toBe(404);
 });

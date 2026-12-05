@@ -59,7 +59,15 @@
     name:'Enter an audience name.',
   };
 
-  window.createCampaignAudience = ({sample,draft,setDraft,panel,btn,field,select,active,live}) => {
+  const actions=new Map();
+  window.createCampaignAudience = ({sample,draft,setDraft,panel,btn,field,select,destinationError=()=>'',active,live,survey=false,renderSurface}) => {
+    const host=window.Hub;
+    const H={...host,render:renderSurface||(()=>host.render()),action(id,callback){
+      const handlers=actions.get(id)||{};
+      handlers[survey?'survey':'banner']=callback;
+      actions.set(id,handlers);
+      host.action(id,(...args)=>(host.ctx?.path?.startsWith('/brand/resources/surveys')?handlers.survey:handlers.banner)?.(...args));
+    }};
     const {catalog}=sample;
     let products=sample.products,coupons=sample.coupons,registered=false;
     let filterSections=standardFilters;
@@ -82,7 +90,8 @@
         return [row.key,{label:row.label,type,operators:operatorsByType[type],available:true,source:row.source,
           options:row.options,values:row.options.map(option=>option.value)}];
       }));
-      filterSections=standardFilters.map(([category,items])=>[category,items.filter(([id])=>filters.has(id))])
+      const memberFilters=[['toki_tier','TOKI membership tier','single'],['klaviyo_segment','Klaviyo segment','multi']];
+      filterSections=[...standardFilters,['Member targeting',memberFilters]].map(([category,items])=>[category,items.filter(([id])=>filters.has(id))])
         .filter(([,items])=>items.length);
       products=live.products();coupons=live.coupons();
     }
@@ -171,7 +180,7 @@
     function rules(group) {
       return (group.filters||[]).map((clause,i)=>{
         const add=registered&&group.filters.length>1?H.button('Add AND filter','ab-add-rule',{variant:'ghost',size:'sm',icon:'plus',
-          attrs:'data-id="'+h(group.id)+'" data-clause="'+i+'"'+(clause.length>=13?' disabled':'')}):'';
+          attrs:'data-id="'+h(group.id)+'" data-clause="'+i+'"'+(clause.length>=15?' disabled':'')}):'';
         return (i?'<span class="ab-or">OR</span>':'')+'<div class="ab-clause">'+clause.map((rule,j)=>
           (j?'<span class="ab-and">AND</span>':'')+ruleRow(group,rule,i,j)).join('')+add+'</div>';
       }).join('');
@@ -199,6 +208,7 @@
       let notice='';
       if(state.job)notice='<p class="small muted" role="status">Calculating…</p>';
       else if(feedback||result?.error||(checked&&issue))notice='<p class="mx-validation" role="alert">'+h(feedback||result?.error||issueText[issue])+'</p>';
+      else if(result?.requiresLogin)notice='<p class="small muted" role="status">Customer sign-in is required to determine coverage.</p>';
       else if(result&&result.matching===(result.excluded||0))notice='<p class="small muted" role="status">'+(registered?'No registered cards match your filters':'No households match your filters')+'</p>';
       else if(!result&&issue==='unavailable')notice='<p class="small muted">Data Not Available</p>';
 
@@ -211,7 +221,7 @@
         metric(registered?'Matching cards':'Matching Households',count(result.matching))+
         metric('Last Updated',stamp(c.audienceSummary.lastUpdated))+'</dl></details>':'';
       const addFilter=registered&&clauses.length>1?'':H.button('Add Filter','ab-add-rule',{variant:'ghost',size:'sm',icon:'plus',
-        attrs:address+(clauses.flat().length>=(registered?13:12)?' disabled':'')});
+        attrs:address+(clauses.flat().length>=(registered?15:12)?' disabled':'')});
       const includes=group.type==='custom'?
         '<div class="ab-filters"><div class="ab-filter-head"><h4>Filters</h4>'+addFilter+'</div>'+rules(group)+(registered&&clauses.length&&clauses.length<8?
           btn('Add OR group','ab-add-clause',address,'ghost'):'')+'</div>':
@@ -247,7 +257,7 @@
       if(restorePreview(c)&&!readonly)setDraft(c);
       const groups=groupsOf(c);
       const heading='<header class="ab-heading"><div class="ab-heading-title"><h2>Audience</h2>'+
-        (readonly||registered?'':H.badge('Sample data','neutral'))+'</div><p class="muted">'+(registered?'Choose which registered cards can see this campaign.':'Select the households you want to reach using behavioral and preference-based filters.')+'</p></header>';
+        (readonly||registered?'':H.badge('Sample data','neutral'))+'</div><p class="muted">'+(registered?(survey?'Choose which registered cards can see this survey.':'Choose which registered cards can see this campaign.'):'Select the households you want to reach using behavioral and preference-based filters.')+'</p></header>';
       if(readonly)return '<div class="ab-page">'+heading+reviewGroups(c)+'</div>';
       return '<div class="ab-page ab-audience" data-ab-active>'+heading+'<div class="ab-workspace">'+
         '<section class="ab-build" aria-labelledby="ab-selection"><h2 id="ab-selection">Audience Selection</h2>'+
@@ -383,7 +393,7 @@
       const clauses=group.filters||=[];
       if(!clauses.length)clauses.push([]);
       const clauseIndex=Number(el.dataset.clause??clauses.length-1),clause=clauses[clauseIndex];
-      if(!clause||clause.length>=(registered?13:12))return;
+      if(!clause||clause.length>=(registered?15:12))return;
       if(registered&&!group.cardScope)Object.assign(group,{cardScope:'all',batchIds:[]});
       clause.push(emptyRule());
       invalidate(c,group.id);
@@ -416,7 +426,7 @@
       const c=draft(), index=groupIndex(c,el);
       const group=groupsOf(c)[index];
       if(!group)return;
-      H.dialog('Remove Audience?','<p>Remove '+h(audienceName(group,index))+' and its Experience from this draft?</p>',
+      H.dialog('Remove Audience?','<p>Remove '+h(audienceName(group,index))+(survey?' from this survey?</p>':' and its Experience from this draft?</p>'),
         btn('Cancel','ab-close','','ghost')+btn('Remove Audience','ab-delete-confirm','data-id="'+h(group.id)+'"','danger'));
     });
     H.action('ab-close',()=>H.close());
@@ -438,12 +448,12 @@
       return groups.length>0&&groups.length===results.length&&groups.every((group,index)=>
         !groupIssue(group)&&group.id===results[index].id&&!results[index].error);
     }
-    const experienceIssues = c => c.destinationType==='product'&&c.productId?[]:['Choose a product for the Banner.'];
     function reviewSegments(c,showLegacyDestinations=false) {
       return '<ul class="ab-review-segments">'+groupsOf(c).map((group,index)=>{
         const exp=group.experience||{};
         const destination=exp.destinationType==='product'?products.find(row=>row.id===exp.productId)?.title||exp.productTitle:exp.url;
-        const legacy=showLegacyDestinations&&(exp.productId!==c.productId||exp.couponTitle)&&
+        const differentDestination=exp.destinationType==='product'?exp.productId!==c.productId:exp.url!==c.bannerUrl;
+        const legacy=showLegacyDestinations&&(differentDestination||exp.couponTitle)&&
           [destination,exp.couponTitle].filter(Boolean).join(' · ');
         const result=resultFor(c,group.id);
         return '<li><div><strong>'+h(audienceName(group,index))+'</strong><small>'+h(criteria(group)||'No saved conditions')+'</small>'+
@@ -459,13 +469,13 @@
     function review(c,readonly) {
       selectSource(c);
       restorePreview(c);
-      const issues=readonly?[]:experienceIssues(c);
+      const issues=readonly?[]:[destinationError(c)].filter(Boolean);
       return panel('Audience Summary','<div class="ab-review-reach">'+summary(c,true)+'</div>'+
         '<h3 class="ab-review-heading">Audience Segments</h3>'+reviewSegments(c,readonly)+
         (issues.length?'<ul class="mx-issues">'+issues.map(issue=>'<li>'+h(issue)+'</li>').join('')+'</ul>':''));
     }
     function publishCheck(c) {
-      const issues=experienceIssues(c);
+      const issues=[destinationError(c)].filter(Boolean);
       if(!usable(c))issues.unshift('Preview each audience before continuing.');
       return [!issues.length,issues.join(' ')];
     }

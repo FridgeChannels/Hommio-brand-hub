@@ -562,6 +562,7 @@
   H.surveyIsActive = row => surveyPhase(surveyRecord(row)) === 'Active';
   function audienceText(row) {
     const describe=value=>typeof value==='object'?value.operator.replaceAll('_',' ')+' '+value.values.join(', '):value;
+    if(row.audienceGroups?.length)return row.audienceGroups.map(g=>g.name).join(', ');
     if(row.audience)return row.audience.map(rule=>rule.kind==='batch'?'Batch '+rule.boxId:
       rule.dimensionKey.replaceAll('_',' ')+' '+describe(rule.snFilter||rule.value)).join(' · ') || 'Audience not set';
     return Object.values(row.dimensions).filter(Boolean).map(describe).join(' · ') || 'Audience not set';
@@ -724,7 +725,7 @@
     const questions='<ol class="survey-review-questions">' + row.questions.map(q => '<li><strong>' + h(q.prompt) + '</strong><p>' + q.options.map(h).join(' · ') + '</p></li>').join('') + '</ol>';
     const phase=surveyPhase(row);
     const points=H.channel?.()==='amazon'?'':hostedBrandHub?
-      (row.points==null?'Not configured':row.points+' points per submission')+(row.maxPoints==null?'':' · '+row.maxPoints+' points max per card'):H.pointsSurveySummary(row);
+      (row.points==null?'Not configured':row.points+' points per submission'+(row.maxPoints==null?'':' · '+row.maxPoints+' points max per card')):H.pointsSurveySummary(row);
     const pointsAction=phase==='Ended'?button('Manage in Points','',{attrs:{disabled:true}}):H.link('Manage in Points',base+'points');
     const facts='<div class="survey-review-facts">' + kv('Survey name',row.name) + kv('Status',phase)
       + kv('Schedule',surveySchedule(row)) + kv('Audience', audienceText(row),row.liveSummary?'':tag('Audience dimensions use sample values in this workspace.')) + kv('Completion',row.completion)
@@ -1042,7 +1043,7 @@
       }
       const fresh=data.id==='new';
       if(fresh&&!liveSurveyCreation)liveSurveyCreation=crypto.randomUUID();
-      const audience=Object.entries(data.dimensions).flatMap(([key,value])=>{
+      const audience=data.retainedRules||Object.entries(data.dimensions).flatMap(([key,value])=>{
         if(!value)return [];
         if(key==='batch')return [{kind:'batch',boxId:value}];
         if(typeof value==='object')return [{kind:'dimension',dimensionKey:key,value:value.values[0]||'',snFilter:value}];
@@ -1053,6 +1054,7 @@
         question.required:data.completion==='All questions answered'}));
       const config={title:data.name, state:data.status==='Active'?'scheduled':'draft', startsAt:data.startsAt, endsAt:data.endsAt,
         points:data.points,maxPoints:data.maxPoints,repeatDays:data.repeatDays,purpose:data.purpose,notes:data.notes,audience,questions,
+        ...(data.audienceGroups&&{audienceGroups:data.audienceGroups}),
         ...(fresh&&{creationKey:liveSurveyCreation})};
       void saveLiveSurvey(el,{action:'save',id:fresh?null:data.id,revision:baseline.revision,data:config},openSurvey,'Survey saved','res-survey-error',()=>{
         if(fresh){liveSurveyDraft=undefined;liveSurveyCreation=undefined;}
@@ -1377,9 +1379,9 @@
       saveMembershipTest({...testMembership(),customer:el.value}, '#membership-test-customer');
   });
   const membershipRequest = '/api/admin/integration-status?view=membership&channel=dtc';
-  let membershipProviders, membershipError, checkingShopify, observedTiers;
+  let membershipProviders, membershipError, checkingShopify, observedTiers, membershipDirectory;
   function liveMembership(){
-    const intro=head('Membership','View loyalty levels returned for signed-in store members.',
+    const intro=head('Membership','View the membership levels and benefits configured in your store.',
       membershipTestAvailable?H.link('Test Membership',membershipRoute+'?mode=test'):'');
     if(!membershipProviders) return intro+(membershipError
       ? '<p role="alert">'+h(membershipError)+'</p>'+button('Try again','res-membership-retry')
@@ -1394,9 +1396,11 @@
         (needsRetry?button('Check again','res-membership-retry'):''));
     const ready=membershipProviders.shopify?.status==='connected'&&membershipProviders.toki?.status==='connected';
     const message=checkingShopify?'Checking the saved Shopify authorization.':
-      needsRetry?'Check the provider status to continue.':ready?(observedTiers===null?'Could not read member levels.':'Levels appear after a signed-in customer opens their membership.')
+      needsRetry?'Check the provider status to continue.':ready?(observedTiers===null?'Could not read member levels.':'Sync membership levels in Loyalty settings.')
       :'Connect Shopify and Toki to match loyalty members to household cards.';
-    const levels=ready && observedTiers?.length ? panel('Membership levels','<ul>'+observedTiers.map(name=>'<li>'+h(name)+'</li>').join('')+'</ul>') : membershipLevels([],message);
+    const tiers=membershipDirectory??(observedTiers||[]).map(name=>({name,benefits:[]}));
+    const levels=ready && tiers.length ? panel('Membership levels','<ul>'+tiers.map(tier=>
+      '<li><strong>'+h(tier.name)+'</strong>'+(tier.benefits?.length?'<ul>'+tier.benefits.map(label=>'<li>'+h(label)+'</li>').join('')+'</ul>':'')+'</li>').join('')+'</ul>') : membershipLevels([],message);
     return intro+'<div class="stack">'+statusPanel+levels+'</div>';
   }
   H.action('res-membership-retry',()=>{membershipProviders=undefined;membershipError=undefined;H.render();});
@@ -1413,6 +1417,7 @@
       if(!loading.isConnected)return;
       const providers=result.providers;
       observedTiers=result.observedTiers;
+      membershipDirectory=result.membershipLevels;
       membershipProviders=providers;
       checkingShopify=providers.shopify?.status==='unknown'&&Boolean(providers.shopify.shop);
       H.render();

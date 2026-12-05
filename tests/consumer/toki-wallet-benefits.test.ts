@@ -1,0 +1,47 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import type { IncomingMessage } from "node:http";
+import type { CardContext } from "../../src/api/registered-card.js";
+import { TokiCatalogShopError } from "../../src/integrations/toki-client.js";
+import { currentTokiMember, tokiWallet } from "../../src/api/card-loyalty.js";
+const mocked=vi.hoisted(()=>({rpc:vi.fn(),rows:vi.fn(),benefits:vi.fn(),tier:vi.fn(),member:vi.fn()}));
+vi.mock("../../src/integrations/toki-credentials.js",()=>({resolveTokiSecret:async()=>"access"}));
+vi.mock("../../src/integrations/toki-program.js",()=>({readMemberBenefits:mocked.benefits,readShopperTier:mocked.tier}));
+vi.mock("../../src/integrations/toki-client.js",async original=>({...await original<typeof import("../../src/integrations/toki-client.js")>(),findTokiMember:mocked.member}));
+vi.mock("../../src/clients/supabase.client.js",()=>({getSupabase:()=>({rpc:mocked.rpc,from:()=>({select(){return this},eq(){return this},maybeSingle:mocked.rows})})}));
+const req={headers:{cookie:"hommio_session_CARD-QA=fixture"}} as IncomingMessage;
+const card={sn:"CARD-QA",customer_id:826} as CardContext;
+const identity={shopper:"123",shop:"qa.myshopify.com",secretRef:"test",redemptionUrl:"https://qa.example/club#rewards"};
+beforeEach(()=>{
+  vi.resetAllMocks();
+  mocked.rpc.mockResolvedValue({data:identity});
+  mocked.rows.mockResolvedValue({data:{benefits:["Double points"]}});
+  mocked.member.mockResolvedValue({id:"user-4",tier:"Other",balance:"12.5"});
+  mocked.benefits.mockResolvedValue({tierId:"vip",tier:"VIP",availableBenefits:["Free shipping"]});
+});
+it("returns customer-facing benefits from their main tier without identifiers used by legacy redemption clients",async()=>{
+  expect(await tokiWallet(req,card)).toEqual({provider:"toki",state:"member",tier:"VIP",balance:"12.5",tierBenefits:["Double points"],availableBenefits:["Free shipping"],
+    walletUrl:identity.redemptionUrl,benefitsUnavailable:false});
+});
+it("does not return the former account's benefits if sign-out completes during the provider read",async()=>{
+  mocked.rpc.mockResolvedValueOnce({data:identity}).mockResolvedValue({data:null});
+  expect(await tokiWallet(req,card)).toEqual({provider:"toki",state:"guest"});
+});
+it("distinguishes unavailable perks from a confirmed empty set and keeps the verified balance",async()=>{
+  mocked.benefits.mockRejectedValue(new Error("unavailable"));
+  expect(await tokiWallet(req,card)).toMatchObject({state:"member",balance:"12.5",benefitsUnavailable:true,availableBenefits:[]});
+});
+
+it("discards personal wallet data after Toki explicitly reports a different shop",async()=>{
+  mocked.benefits.mockRejectedValue(new TokiCatalogShopError());
+  expect(await tokiWallet(req,card)).toEqual({provider:"toki",state:"unavailable"});
+});
+it("does not downgrade a legacy merchant credential to REST after a positively mismatched shop",async()=>{
+  mocked.tier.mockRejectedValue(new TokiCatalogShopError());
+  await expect(currentTokiMember(req,card)).rejects.toBeInstanceOf(TokiCatalogShopError);
+  expect(mocked.member).not.toHaveBeenCalled();
+});
+
+it("withholds an in-flight wallet after a concurrent permanent grant rejection",async()=>{
+  mocked.rpc.mockResolvedValueOnce({data:identity}).mockResolvedValue({data:{...identity,reauthorizationRequired:true}});
+  expect(await tokiWallet(req,card)).toEqual({provider:"toki",state:"unavailable"});
+});

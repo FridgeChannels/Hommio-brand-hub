@@ -1,3 +1,6 @@
+import { handleBrandIdentity } from "./api/brand-identity.js";
+import { startTokiActivityDelivery } from "./integrations/toki-activity-delivery.js";
+import { startKlaviyoDirectorySync } from "./klaviyo/segment-sync.js";
 import { startDailyShopifyCatalogSync } from "./services/shopify-catalog-sync.service.js";
 import { handleSetupStatus } from "./api/admin-setup-status.js";
 import { createServer, type RequestListener, type ServerResponse } from "node:http";
@@ -23,7 +26,9 @@ import { handleShopifyPublicCallback, handleShopifyPublicConfirm } from "./api/s
 import {
   handleKlaviyoOAuthCallback,
   handleKlaviyoOAuthDisconnect,
+  handleKlaviyoOAuthInstall,
   handleKlaviyoOAuthStart,
+  klaviyoInstallPath,
 } from "./api/klaviyo-oauth.js";
 import { handleIssueRealtimeSingleCoupon } from "./api/coupons/realtime-single.js";
 import { handleLookupCoupon } from "./api/coupons/lookup.js";
@@ -97,6 +102,7 @@ import { handleAdminQuikrApi } from "./api/admin-quikr.js";
 import { handleAdminProductsApi } from "./api/admin-products.js";
 import { handleAdminCouponsApi } from "./api/admin-coupons.js";
 import { handleAdminPointsApi } from "./api/admin-points.js";
+import { handleTokiOAuth } from "./api/toki-oauth.js";
 import { handleAdminConnectionsApi } from "./api/admin-connections.js";
 import { handleIntegrationStatus } from "./api/admin-integration-status.js";
 import { handleAdminDashboardMetricsApi } from "./api/admin-dashboard-metrics.js";
@@ -302,6 +308,8 @@ export const handleRequest: RequestListener = async (req, res) => {
     const handled = await handleAdminPointsApi(req, res, pathname, url);
     if (handled) return;
   }
+
+  if (pathname.startsWith("/api/toki/")) return handleTokiOAuth(req,res,url);
 
   if (pathname === "/api/admin/connections") {
     const handled = await handleAdminConnectionsApi(req, res, pathname);
@@ -714,6 +722,10 @@ export const handleRequest: RequestListener = async (req, res) => {
     return;
   }
 
+  if (req.method === "GET" && url.pathname === klaviyoInstallPath) {
+    await handleKlaviyoOAuthInstall(req, res);
+    return;
+  }
   if (req.method === "POST" && url.pathname === "/api/klaviyo/oauth/start") {
     await handleKlaviyoOAuthStart(req, res);
     return;
@@ -728,7 +740,7 @@ export const handleRequest: RequestListener = async (req, res) => {
     (url.pathname === "/api/klaviyo/callback" ||
       url.pathname === "/api/klaviyo/oauth/callback")
   ) {
-    await handleKlaviyoOAuthCallback(res, url);
+    await handleKlaviyoOAuthCallback(res, url, req);
     return;
   }
 
@@ -959,6 +971,11 @@ export const handleRequest: RequestListener = async (req, res) => {
     return;
   }
 
+  if (url.pathname === "/api/brand/identity") {
+    await handleBrandIdentity(req, res);
+    return;
+  }
+
   if (req.method === "POST" && url.pathname === "/api/brand") {
     await handlePostBrand(req, res);
     return;
@@ -1033,6 +1050,10 @@ export function startServer(port = env.port, host?: string) {
   void primeSessionVerification();
   setInterval(primeSessionVerification, 9 * 60_000).unref();
   if (env.nodeEnv === "production") server.once("close", startDailyShopifyCatalogSync());
+  if (env.nodeEnv !== "test") {
+    server.once("close", startKlaviyoDirectorySync());
+    server.once("close", startTokiActivityDelivery());
+  }
   console.log(`FC service listening on http://localhost:${port}`);
   if (env.nodeEnv === "production" && !env.apiKey) {
     console.warn("WARNING: API_KEY is not set; M2M coupon endpoints will reject all requests.");

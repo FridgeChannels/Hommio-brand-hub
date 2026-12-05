@@ -1,3 +1,6 @@
+import { personalAudience } from "./card-audience.js";
+import { cardContext } from "./registered-card.js";
+import { cardSessionHash } from "./card-loyalty.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { campaignBannersForCard, campaignSurveyForCard, campaignSurveyReward, httpCampaignUrl, matchingCampaignsForCard } from "../brand-console/admin-campaigns.js";
 import { submitSurveyCard, surveyAdminView } from "../brand-console/admin-surveys.js";
@@ -74,16 +77,33 @@ export async function handleConsumerCampaigns(req: IncomingMessage, res: ServerR
       json(res, 200, { sn, channel, boxCode, banners });
       return true;
     }
-    const matches = matchingCampaignsForCard(workspace, sn, at).flatMap(campaign => {
+    let matches = matchingCampaignsForCard(workspace, sn, at).flatMap(campaign => {
       const reward = campaignSurveyReward(campaign);
       return reward ? [{ ...reward, campaignId: campaign.id }] : [];
     });
+    const context=matches.length&&surveysRoute&&channel==="dtc"&&cardSessionHash(req,sn)?await cardContext(sn,"reward"):null;
+    const personal=context?.needs&&(context.needs.klaviyo_segment||context.needs.toki_tier)?await personalAudience(req,context,context.needs,false,res):null;
     if (matches.length && surveysRoute) {
-      const {data,error}=await getSupabase().rpc("hommio_sn_reward_surveys",{
-        p_customer:customerId,p_channel:channel,p_sn:sn,p_ids:matches.map(row=>row.surveyId),
-      });
-      if (error) throw error;
-      workspace.surveyEligibility={sn,ids:new Set<string>(data ?? [])};
+      const surveyIds=matches.map(row=>row.surveyId);
+      const db=getSupabase();
+      const options=channel==="dtc"?await db.rpc("hommio_card_personal_action",{
+        ...(personal?.args??{p_sn:sn,p_hash:null,p_facts:{}}),p_action:"reward_options",p_ids:surveyIds,
+      }):undefined;
+      if (options && !options.error) {
+        const eligibleCampaigns=new Set<string>(options.data?.campaigns ?? []);
+        matches=matches.filter(reward=>eligibleCampaigns.has(reward.campaignId));
+        workspace.surveyEligibility={sn,ids:new Set<string>(options.data?.surveys ?? [])};
+      } else {
+        if (options?.error && !["PGRST202","42883"].includes(options.error.code)) throw options.error;
+        const [surveys,home]=await Promise.all([
+          db.rpc("hommio_sn_reward_surveys",{p_customer:customerId,p_channel:channel,p_sn:sn,p_ids:surveyIds}),
+          db.rpc("hommio_home",{p_sn:sn}),
+        ]);
+        if (surveys.error||home.error) throw surveys.error??home.error;
+        const eligibleCampaigns=new Set<string>(home.data?.campaignIds??[]);
+        matches=matches.filter(reward=>eligibleCampaigns.has(reward.campaignId));
+        workspace.surveyEligibility={sn,ids:new Set<string>(surveys.data ?? [])};
+      }
     }
     if (req.method === "GET" && surveysRoute && !surveyId) {
       await loadSurveys(workspace, customerId, { ids: matches.map(row => row.surveyId), sn });
@@ -98,7 +118,8 @@ export async function handleConsumerCampaigns(req: IncomingMessage, res: ServerR
       ]);
       if (completion.error || coupons.error) throw new Error(completion.error?.message || coupons.error?.message);
       const completed = new Set(completion.data?.map(row => row.survey_id));
-      const eligible = campaignSurveyForCard(workspace, sn, at).filter(row => !completed.has(row.surveyId));
+      const visibleCampaigns=new Set(matches.map(row=>row.campaignId));
+      const eligible = campaignSurveyForCard(workspace, sn, at).filter(row => visibleCampaigns.has(row.campaignId) && !completed.has(row.surveyId));
       const mine = completion.data?.filter(row => row.fc_user_id === status?.identity.fc_user_id) ?? [];
       const shopUrl = status?.identity.shop_domain ? httpCampaignUrl(`https://${status.identity.shop_domain}`) : "";
       json(res, 200, {
@@ -142,7 +163,10 @@ export async function handleConsumerCampaigns(req: IncomingMessage, res: ServerR
         }
         submitSurveyCard(workspace, { surveyId, sn, answers: body.answers }, at);
       }
-      const { data, error } = await getSupabase().rpc("hommio_submit_campaign_survey", {
+      const { data, error } = personal?await getSupabase().rpc("hommio_card_personal_action",{
+        ...personal.args,p_action:"reward_submit",p_id:surveyId,p_answers:existing.data?null:body.answers,
+        p_reward:{campaign:reward?.campaignId,coupon:reward?.couponId,actor:actor.identity.fc_user_id,magnet:actor.magnet.id},
+      }):await getSupabase().rpc("hommio_submit_campaign_survey", {
         p_customer_id: customerId, p_channel: channel, p_sn: sn, p_survey_id: surveyId,
         p_campaign_id: reward?.campaignId ?? null, p_coupon_id: reward?.couponId ?? null,
         p_fc_user_id: actor.identity.fc_user_id, p_magnet_id: actor.magnet.id, p_answers: existing.data ? null : body.answers,

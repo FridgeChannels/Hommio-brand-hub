@@ -9,7 +9,7 @@ const settings = '/brand/settings/';
 const cases = [
   ['integrations/shopify?channel=dtc', 'Connect Shopify'],
   ['integrations/klaviyo?channel=dtc', 'Connect Klaviyo'],
-  ['integrations/toki?channel=dtc', 'Activate Toki points'],
+  ['integrations/toki?channel=dtc', 'Connect Toki'],
   ['integrations/amazon?channel=amazon', 'Save Amazon setup'],
   ['identity?channel=dtc', 'Extract website colors'],
   ['account?channel=dtc', 'Log out'],
@@ -55,6 +55,7 @@ async function run() {
         shopifyCustomerAccountClientId:body.shopify.shopifyCustomerAccountClientId};
       return route.fulfill({ json: config });
     });
+    await page.route('**/api/toki/settings', route=>route.fulfill({json:{connected:tokiConnected,usesOAuth:false,callbackUrl:'https://brandhub.hommio.ai/api/toki/oauth/callback'}}));
     await page.route('**/api/admin/connections', route => {
       const req=route.request();
       const body=req.postDataJSON();
@@ -81,8 +82,8 @@ async function run() {
       actions.push([route.request().method(),'/api/brand-colors',route.request().postDataJSON()]);
       return route.fulfill({json:{colors:{primary:'#123456',accent:'#654321'}}});
     });
-    await page.route('**/api/config?view=brand-hub', route => route.fulfill({json:{brand:canSaveIdentity?savedIdentity:null}}));
-    await page.route('**/api/brand', route => {
+    await page.route('**/api/brand/identity', route => {
+      if(route.request().method()==='GET')return route.fulfill({json:{brand:canSaveIdentity?savedIdentity:null}});
       const body=route.request().postDataJSON();
       actions.push([route.request().method(),'/api/brand',body]);
       if(rejectIdentitySave)return route.fulfill({status:400,json:{error:'Identity save failed. Try again.'}});
@@ -197,6 +198,7 @@ async function run() {
     await page.getByText('OAuth test challenge.',{exact:true}).waitFor();
     assert.deepEqual(actions.at(-1),['POST','/api/klaviyo/oauth/start',{returnTo:new URL(page.url()).pathname+new URL(page.url()).search}]);
     await go('integrations/toki?channel=dtc');
+    await page.locator('summary').filter({hasText:'Existing merchant key'}).click();
     await fill('Toki API key','fixture-key');
     await click('Activate Toki points');
     await page.locator('.res-error[role="alert"]').getByText('Toki rejected this test key.',{exact:true}).waitFor();
@@ -267,9 +269,9 @@ async function run() {
     assert.equal(await primary.inputValue(),'#123456');
     rejectIdentitySave=false;
     await saveIdentity.click();
-    await page.getByText('Brand identity saved to 2 cards.',{exact:true}).waitFor();
+    await page.getByText('Brand identity saved.',{exact:true}).waitFor();
     assert.deepEqual(actions.at(-1),['POST','/api/brand',{
-      brandName:'Existing brand title',brandWebsite:'https://example.test',brandLogo:'',primaryColor:'#123456',secondaryColor:'#654321'
+      brandName:'Existing brand title',brandWebsite:'https://example.test',brandLogo:'',brandWordmarkUrl:'',primaryColor:'#123456',secondaryColor:'#654321'
     }]);
     await page.reload();
     assert.equal(await primary.inputValue(),'#123456');
@@ -283,12 +285,8 @@ async function run() {
     await page.setViewportSize({width:1440,height:900});
     canSaveIdentity=false;
     await go('identity?channel=dtc');
-    const unavailableNotice=page.getByText('This brand has no card that can receive these settings. Changes stay in this preview.',{exact:true});
-    await unavailableNotice.waitFor();
-    assert.equal(await pageHeading.getByRole('button',{name:'Save brand identity',exact:true}).isVisible(),true);
-    assert.equal(await saveIdentity.isDisabled(),true);
-    assert.equal(await saveIdentity.getAttribute('aria-describedby'),await unavailableNotice.getAttribute('id'));
-    assert.ok((await unavailableNotice.boundingBox()).y<(await page.locator('.in-identity').boundingBox()).y);
+    await page.getByLabel('Upload brand wordmark',{exact:true}).waitFor({state:'attached'});
+    assert.equal(await saveIdentity.isEnabled(),true,'A brand with no legacy magnet rows can save its first brand identity');
     await go('account?channel=dtc');
     await click('Log out');
     await page.waitForURL(url=>url.pathname==='/login'&&url.searchParams.get('next')==='/brand/settings/account');

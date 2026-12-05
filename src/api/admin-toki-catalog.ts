@@ -1,6 +1,6 @@
 import type { ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
-import { vaultResolveSecret } from "../clients/vault.client.js";
+import { resolveTokiSecret } from "../integrations/toki-credentials.js";
 import { readTokiRedemptionCatalog, TOKI_API_ORIGIN, TokiCatalogAccessError, TokiCatalogShopError } from "../integrations/toki-client.js";
 import { errorJson, json } from "./http.js";
 
@@ -29,7 +29,7 @@ export async function syncTokiCatalog(res: ServerResponse, customerId: number) {
     return;
   }
   const started = new Date().toISOString();
-  const apiKey = await vaultResolveSecret(connection.secret_ref).catch(() => null);
+  const apiKey = await resolveTokiSecret(customerId,connection.secret_ref).catch(() => null);
   if (!apiKey) {
     errorJson(res, 409, "Update the saved Toki key in Integrations.");
     return;

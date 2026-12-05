@@ -242,10 +242,8 @@ tr[data-do=mx-go],tr[data-do=mx-card-detail]{cursor:pointer}.mx-meta{display:blo
 .mx-review-description{grid-column:1/-1}
 .mx-review-description dd{white-space:pre-wrap}
 .mx-review-artwork{margin:var(--space-4) 0 0;border:1px solid var(--line);border-radius:var(--radius-sm);overflow:hidden}
-.mx-review-artwork img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
+.mx-review-artwork img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain}
 .mx-review-reward{border-top:1px solid var(--line);margin-top:var(--space-4);padding-top:var(--space-3)}
 .mx-review-reward h3{margin:0 0 var(--space-3);font-size:var(--text-h3)}
 @media(max-width:1050px){.mx-review-overview{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:580px){.mx-review-fields{grid-template-columns:minmax(0,1fr)}}
-
-.mx-creative-layout.mx-creative-single{grid-template-columns:minmax(0,1fr);max-width:710px}

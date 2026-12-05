@@ -168,6 +168,8 @@ DTC 社区与购物清单从 `hommio_card_program_context` 核实登记卡，再
 
 轻量清单由 `hommio_card_shopping_list(p_sn)` 一次查询完成，复用 `hommio_card_context` 核实箱、磁卡、品牌及渠道，复用 `hommio_for_you_presentation` 的公开展示名，从 `hommio_list_item` 按 `(customer_id,sn,created_at,id)` 读取本卡行。函数仅允许 `service_role` 执行，只读且不引入新表。完整清单及写入路径使用原有合同。
 
+`20261205080529_hommio_kitchen_toki_activity.sql` 将 `hommio_edit_kitchen_batch` 中的 Toki 新增项接到 `hommio_toki_native_card_action`，在同一事务保存购物项、数量和对应的 Toki 活动事件。批次版本检查、重试去重及 Hommio 品牌写入沿用原函数。此次合并在本机隔离数据库验证，共享库尚未应用此文件。
+
 `hommio_card_home_read(p_sn)` 与 `hommio_card_wallet_read(p_sn)` 为 `service_role` 函数。各用一次读请求取 `hommio_card_program_context` 的卡归属。DTC 首页复用 `hommio_storefront_home` 和 `hommio_for_you_presentation`，Hommio 模式同次读取根据本卡的发放、活动和券有效期及核销记录返回 `hasReadyCoupon`。Hommio 券包在已核实品牌及 SN 上聚合 `hommio_point_ledger.points` 与本卡可领券，按 `hommio_card.magnet_id` 读取本品牌 `fc_coupon_assignment`、`fc_coupon_campaign`、`fc_coupon_code` 和 `fc_coupon_redemption`。钱包外观和 Shopify 目的地沿用 `hommio_brand_setting` 与 `customer_shopify_config`。发码、核销和到期仍用服务端既有判定，内部身份及原始券记录不作为响应字段。Toki 会话和 Amazon 复用已有读取。只新增函数，发布时数据库先于应用。
 
 后台接口按页面读取。Orders 从订单嵌入读取渠道、明细、交付阶段和设计图。首次解析客户时，用认证用户 ID 过滤 customer，再沿其订单外键读取同一组字段；服务端按 customer_id 复用最多 30 秒的结果。无 `hommio_order_channel` 行的历史订单仍可在 DTC 查看，显示待登记。Batches、按 SN 查询和实卡归属均要求本品牌订单明确登记渠道。Batches 读订单、渠道、箱子、卡和默认箱规。Campaign 清单读活动和对应的规则、内容块，编辑器另外读取圈人和优惠选项。问卷仅在提交时加载卡号关系。已有两渠道追踪配置和完整样例券时，读取直接使用现有行。Quikr 匹配只读当前品牌和渠道保存的说明。
@@ -457,6 +459,8 @@ Campaign 和问卷共用。`owner_type` 决定 `owner_id` 指向哪张表。迁�
 
 `consumer_webp_base64` 是可为空的 DTC 完整移动 WebP，最大 81,920 个 base64 字符。确认图写入时生成移动版本。`hommio_card_home_with_hero` 复用原登记卡首页函数，按首页实际首张活动图的品牌、渠道和原图 URL 精确读取。函数仅授予服务角色执行权限。普通读取、旧图和需要已登录 Toki 会员专属匹配的首页沿用原图。
 
+素材的可空 `editor_thumbnail text` 保存服务端由同一确认图生成、最长边 320 px 的 WebP 数据地址。单活动详情 `hommio_campaign_editor_rows` 只取本品牌和渠道下草稿及正式 hero 对应的缩略图，旧素材回退原图。列表和消费者继续读取原合同。见[后台素材缩略图迁移](../supabase/migrations/20261205065240_hommio_banner_editor_thumbnail.sql)。
+
 Creative 的商品选择读取 Products 共用的 `hommio_product` 目录，按已授权 `customer_id` 和所选 `channel` 隔离，筛除 `status` 为 `draft` 或 `archived` 的记录。选择器返回内部 `id`、`title`、`image_url` 和由 `url` 算出的 HTTPS 购买链接可用状态。缺链接仍能记录商品 ID 和准备草稿，正式跳转继续读取已验证的商品 URL。
 
 正式磁贴使用每个活动的一张 `hero`，唯一索引校验其数量。新版编辑器保存的 `banner` 在发布事务内同时保存为正式卡的 `hero`。品牌在编辑器配置图片、描述、背景色和按钮文字。商品型 `hero` 的 `payload.destinationType` 为 `product`，`productId` 指本品牌同渠道 `hommio_product.id`，读取时取当前商品链接。商品失效则跳过该 Banner。活动页型使用 `destinationType: "activity"` 和 `payload.url`。原有单 Banner 记录继续按保存的链接展示。下方商品列表由 `hommio_product_list_item` 单独读取。
@@ -588,7 +592,7 @@ Amazon 券上的 ASIN。一张券可以有多个。Shopify 和 Toki 不写。
 
 ## 问卷
 
-`points` 和 `max_points` 已由 `20261201210000_hommio_survey_points.sql` 于 2026-12-01 加到 fridgechannel 的 `hommio_survey`。Amazon 这两列必须为空。问卷页保存时写入 `hommio_survey`、`hommio_survey_question` 和 `hommio_audience_rule`。交卷写入 `hommio_survey_response`。
+`points` 和 `max_points` 已由 `20261201210000_hommio_survey_points.sql` 于 2026-12-01 加到 fridgechannel 的 `hommio_survey`。DTC 在可编辑的单份问卷设置每次分值及每卡上限，留空保存为 null。Amazon 这两列必须为空。问卷页保存时写入 `hommio_survey`、`hommio_survey_question` 和 `hommio_audience_rule`。交卷写入 `hommio_survey_response`。
 
 圈人用 `hommio_audience_rule`，`owner_type = survey`，和 Campaign 读同一份维度库。
 
@@ -1082,3 +1086,87 @@ Excel 券复用 `fc_coupon_campaign`、`fc_coupon_code` 和 `hommio_coupon`。�
 此表由服务端读取和由授权管理员维护。 `member_customer_id` 是经 Auth 登录的独立客户记录，`brand_customer_id` 是可运营品牌的客户记录。两个字段引用 `customer.id`，每个成员只能绑定一个工作区，成员和品牌必须是不同记录。迁移保留 `customer.status=4` 给只读成员，已有同值记录时停止迁移以便核对归属。
 
 开通时在同一事务登记关联并设置成员账户状态 4。撤销时移除关联，保留状态 4，下一次请求会检查关联。只读会话沿用现有 Auth 和品牌查询，使用目标品牌编号以及登录者自己的账号邮箱。旧 2／3 状态仍按既有演示配置处理。注册关联表启用 RLS，浏览器角色没有表权限，服务角色可以读取和维护。
+
+2026-12-05 · F14 Banner。品牌在 Creative 确认上传后，现有图片存储返回 URL，并在 `hommio_campaign_banner_asset` 登记 `customer_id/channel/image_url/alt`。Save draft 将已确认图片与目标保存到 `hommio_campaign.draft_payload.banner`。活动页保存 `destinationType=activity` 和 HTTPS `url`，商品保存 `destinationType=product` 和当前渠道的 `productId`。更换分组投放目标时同一草稿的 `audienceGroups[].experience` 同步更新。发布事务校验素材归属并写入 `hommio_content_block` 的 `hero.payload`，登记卡活动同时写 `hommio_campaign.sn_groups`。编辑器按活动 ID、品牌及渠道从 `hommio_campaign_editor_rows` 读回，消费者继续使用 For You 合同。
+
+2026-12-05 · Banner 直达 Creative／Review 时，若会话需要重新查账户资料，在验证登录 subject 后调用 `hommio_banner_editor_first_read`，一次返回该账户及同品牌、同渠道的单活动详情。函数仅授予 service_role 执行权限。已有有效身份缓存时复用原详情接口。[首屏合并查询](../supabase/migrations/20261205065644_hommio_banner_editor_first_read.sql)
+
+### 2026-12-05 · 品牌级消费者外观
+
+迁移 `20261205074107_hommio_brand_identity.sql` 为 `hommio_brand_setting` 增加 `brand_name`、`brand_logo_url`、`brand_wordmark_url`、`primary_color`、`secondary_color`、`website_url`。Settings → Brand 在 `/api/brand/identity` 校验当前品牌权限与输入，按 `customer_id` 一次 upsert 六项。账户昵称、钱包专用图与店铺跳转地址各自保留。首写无需磁贴参数行，保存的 `brand_name` 标识此品牌已使用新默认值，清空的品牌图片以 NULL 保存。
+
+服务角色 RPC `hommio_brand_appearance(bigint)` 首选已保存的品牌记录；从未保存时，沿用状态 3 的品牌行、状态 1 的两个既有 SN 及其磁贴所有权限制，依旧表主键顺序取一条。DTC/Amazon 共用默认值。`hommio_for_you_presentation` 为实卡与画像预览解析同一外观，Quikr 首屏也按同品牌、同卡读取。`hommio_wallet_brand_settings` 在一个读取中返回外观和 DTC 钱包专用覆盖，横向字标回退到品牌 Logo 和名称；积分卡专用图优先于字标。网站仅作用于公开品牌官网入口。权限及六字段、清空、渠道与品牌隔离在独立 PostgreSQL 的 `tests/hommio/brand-identity.sql` 验证。
+
+### 2026-12-05 · DTC 登录顾客与 Klaviyo 分群
+
+迁移 `20261205074227_hommio_klaviyo_audience.sql`。商家 OAuth 凭据每次重新授权使用独立 Vault 引用。现有 `customer_klaviyo_config` 增加 `segment_account_id`、`segment_shop_domain`、`segment_synced_at`、`segment_next_at`、`segment_run_id`、`segment_sync_status` 和 `segment_count`。后台每次取租约同步一家品牌；校验 Klaviyo 账户官网属于已绑 Shopify 域名或 Shopify 返回的主域名。全部分页成功才按 `customer_id,segment_id` 原子更新 `klaviyo_segment`，保留消失项为停用，保留 `fc:all`。授权更换使旧目录及个人缓存失效。失败状态与最近同步时间独立展示。
+
+`hommio_klaviyo_member_cache` 以品牌、令牌引用、Klaviyo 账号、Shopify 店铺与顾客键隔离，记录 Shopify 登录邮箱摘要、Profile ID、分群 ID 数组及读取时间。服务角色读取有效磁贴会话后按需刷新；已核验空数组代表未加入任何组，超出 5 分钟或来源不可核验时返回未知。后台目录入口为 `hommio_klaviyo_audience_catalog`，顾客入口为 `hommio_klaviyo_card_identity` 与 `hommio_save_klaviyo_membership`。
+
+### 2026-12-05 · TOKI 商家授权与等级权益（迁移 20261205074112）
+
+- `hommio_toki_oauth(customer_id,shop_domain,state_hash,consumed,valid_until,started_at,proposed_url,refresh_owner,refresh_until)` 每品牌一行。服务端发起授权时替换一次性 state 的哈希，回调同时验浏览器 Cookie、写配置权限、品牌及有效期，事务原子消费 state。启动期间的 Client Secret 在 Vault，消费时清除。授权完成事务复核活动店铺、原 TOKI 店铺及永久积分来源，保存 Vault 令牌并同步完整目录。刷新用数据库租约与所有者核对，旧请求不能覆盖新的授权。
+- `hommio_integration.toki_redemption_url` 是商家确认的完整 HTTPS 顾客兑换页，可清空，独立于 OAuth 回调和 Shopify 店域名。`toki_memberships_synced_at` 记录等级目录同步开始时间以拒绝倒序刷新。`secret_ref` 指向服务器 Vault；使用 OAuth 的连接可自动更新访问及刷新令牌，商家密钥的原有引用仍可读取。
+- `hommio_toki_membership(customer_id,shop_domain,tier_id,name,is_active,sort_order,benefits)` 的主键是品牌、店铺及供应商等级 ID。权益为供应商配置的说明文字数组。一次完整同步才停用已消失等级。Membership 和 Audience 读取同一 DTC 品牌当前店铺的有效目录。已验证顾客的主等级与可用权益来自 Manage `user.activeMembership` 和 `userMembershipPerks`；未验证的个人状态不写成卡画像。新表、Vault 引用及写入函数仅对服务角色开放。
+
+同一次品牌迁移在既有 `hommio_brand_setting` 启用 RLS，收回 public、anon、authenticated 的直接访问，服务角色通过当前品牌的授权 API 读写。所影响的旧功能（箱容量和钱包专用设置）均由服务端按租户调用。旧表的其它字段及其记录保留。
+
+### 2026-12-05 · Survey、Banner 与登录顾客的受众
+
+| 表或函数 | 写入、读取与作用范围 |
+| --- | --- |
+| `hommio_survey.sn_groups jsonb` | 按品牌、渠道、问卷保存最多 20 个命名受众。每组沿用 Banner 的 `cardScope/batchIds/filters/exclusions`，任一组命中可显示一份问卷。旧问卷值为 NULL 时按既有 `hommio_audience_rule` 回读。编辑器将可转换的旧调查条件移入一组，保留其余条件共同判断。复制、排期、历史保护及版本检查复用原事务。新编辑器调用 `hommio_change_grouped_survey`，迁移未安装时返回待更新。 |
+| `hommio_survey_response(survey_id,sn,created_at)` | 有奖和无奖 Earn 问卷统一按同卡最新作答决定重填；使用原有时间索引。相同品牌、SN、问卷的事务锁与普通／活动问卷一致。每条答卷的 `toki_shopper` 保留提交者。TOKI 品牌问卷返回配置的赚分活动分值；供应商处理会员限次，个人余额来自其会员服务。 |
+| `hommio_dimension_def`、`hommio_sn_dimension` | DTC 新增 `toki_tier`（个人主等级 ID）及 `klaviyo_segment`（个人 Segment ID 集合），均为 customer 粒度。目录仅显示当前店铺有效的供应商配置。按 SN 的覆盖统计对个人条件返回未知。 |
+| `hommio_card_personal_action`、`hommio_sn_facts` | 业务 RPC 仅供服务端调用。当前请求先核验品牌、SN、Shopify 店铺、token hash 和有效期；同一事务内把两种供应商事实合入当前 SN 的判断。个人事实在 RPC 结束时清除。未登录／不唯一／失效为未知，已核实的空集合可命中“未加入”；规则引用已退役 ID 时不能据此做反向投放。 |
+| `hommio_profile_for_you_read`、`hommio_profile_for_you_history` | 受品牌会话保护的只读模拟使用同一分组、箱及活动状态。DTC 返回调查列表与未显示原因；可模拟一张卡对其中一份调查的上次交卷时间。该输入只用于当次预览。 |
+
+字段与函数分别由迁移 `20261205074117`、`20261205074233`、`20261205074243` 定义。最后一份依赖本版的 TOKI 会员目录及 Klaviyo 分群目录函数。
+
+上线依赖迁移 `20261205071053_vault_server_roles.sql` 收回 Supabase 单独赋予普通客户端角色的 Vault 函数 EXECUTE，保留 service_role。TOKI 迁移另为 `hommio_integration` 启用 RLS，普通客户端只经服务端 API 访问。隔离权限测试只看数据库授权元数据。
+
+权限迁移 `20261205072437` 在卡、箱、订单渠道、活动、内容块、问卷、题目、答卷、受众规则以及维度定义／取值共 11 张业务表启用 RLS，收回 PUBLIC、anon、authenticated 直接表权限。品牌按已鉴权的租户访问后台，消费者通过已登记卡和当前请求会话调用服务端 API。服务角色保留原读写能力。2026-12-05 在共享库检查现有公开角色，没有可执行且直接引用这些表的 SECURITY DEFINER 函数，也没有依赖这些表且可匿名读取的公开视图。
+
+Klaviyo 新投放目录单独保存到 `hommio_klaviyo_directory_snapshot(customer_id,token_ref,account_id,shop_domain,synced_at,entries)`。服务端取得完整分页响应后，在同一事务内更新快照、原有 FC 目录镜像和当前授权同步状态。只有快照与当前品牌授权、Klaviyo 账号、有效 Shopify 店铺和成功同步时间都一致，Audience 才读取其中有效分群。授权引用变更会清理旧快照。原 `klaviyo_segment`、`klaviyo_profile_segment` 继续服务原 FC 流程。两张敏感表 `customer_klaviyo_config`、`hommio_klaviyo_directory_snapshot` 均启用 RLS 并收回公共角色的直接访问。
+- 对购物清单及商品来源的补充核对：`hommio_list_item` 与 `hommio_product` 参与登记卡受众事实计算，迁移 20261205072437 将它们与上述 11 表一起收紧为服务端访问，共 13 表。`hommio_card_personal_action` 在非 TOKI 店铺将同一已登录顾客的 Klaviyo 条件用于关联 Banner、原生优惠券列表及实际领取。TOKI 店铺在该 RPC 返回空优惠列表并拒绝原生领取。
+
+- 2026-12-05，迁移 `20261205074112` 的 `hommio_integration.toki_reauthorization_required` 记录同一品牌当前刷新租约收到的不可恢复授权拒绝。OAuth 兑换返回明确的 invalid_grant 或 invalid_client 时，服务端调用 `hommio_toki_reject_refresh`，后续个人读取和规则同步停止取令牌，Settings 和 Membership 提示重新授权。同店重新授权成功后清除标记；保留原 TOKI 积分归属和兑换地址。过时租约不会影响新授权，临时网络错误可重试。
+
+### 2026-12-05 · TOKI 赚分规则、顾客动作与回执
+
+迁移 `20261205074237_hommio_toki_activity_events.sql` 为已验证的 DTC Shopify 店铺保存以下服务器数据。匿名与普通登录数据库角色均不能读写或执行相关 RPC。
+
+| 表 | 字段与用途 |
+| --- | --- |
+| `hommio_toki_activity_rule` | `customer_id,shop_domain,rule_key` 唯一。普通动作按动作键，问卷按 `survey:<survey UUID>`。已发布的 `hommio_brand_action`、问卷状态／分值和 TOKI 初次连店触发 `desired,version` 更新。`external_id,synced_version` 记录在供应商已读回的规则，`attempted_version,attempted_desired` 保留未知结果供只读复核。`lease,next_at,sync_status` 管理并发、重试和商家提示。 |
+| `hommio_toki_activity_event` | `rule_id,operation_id` 唯一。`rule_version,rule_snapshot,shopper,subject,occurred_at` 固定动作发生时的配置、Shopify 顾客、对象与服务器时间。`activity_id,receipt,state,lease,next_at` 跟踪 TOKI 执行与对账。已核验回执状态包括 `confirmed,pending_provider,denied`。规则上限无法应用时，留存需要处理的 `rule_changed` 记录。 |
+
+新版登记卡写入使用 `hommio_toki_native_card_action` 和 `hommio_submit_native_toki_survey`，个人定向交卷也在事务内标记 native。正确完成的动作证据与待上报事件一并提交。旧运行进程保留既有发送路径，不同时加入该事件队列。首次连接只加入已发布配置。未登录、未匹配或连接前动作不会补发。顾客已发生的动作按旧规则版本送达，之后才能将同一 TOKI 活动改为新分值。
+
+商家 Points 状态由 `hommio_toki_activity_status` 汇总，本店问卷在 Complete a survey 行显示同步或校正状态。TOKI 以完成次数表达问卷奖励上限，固定每次金额不能整除总上限时需商家调整。完成接口发送顾客邮箱、动作 ID、对象和原发生时间；未知结果仅查询同店、同顾客、同活动、同事件的实际回执。消费者端以 TOKI 的余额与实际批准值为准。
+
+活动读回同时识别规则 UUID 的原别名和 TOKI 保存后的无连字符别名。显式返回的 `storeCreditId` 只有与同店 TOKI 设置和币种目录确认的唯一默认币种一致时，才会写入 `external_id` 和 `synced_version`。两个别名分别属于不同活动时保持待确认。
+
+发送自定义活动前从同店目录读取唯一默认积分币种。活动写入携带明确的 `storeCreditId`、TOKI 自定义活动结构和默认展示设置。若币种无法唯一确认，仍保留该品牌的待同步配置。
+
+Klaviyo 资格查询 `hommio_klaviyo_card_identity` 对已核验集合另返回 `expiresAt`，单位为 Unix 毫秒，取 `hommio_klaviyo_member_cache.fetched_at + 5 minutes`。同一缓存再次命中沿用原到期时间，消费者页面可在到期时重新核验。
+
+### 2026-12-05 共享库凭据访问权限（已发布）
+
+共享库四份权限迁移均已按登记的版本核对。应用服务先验证品牌或卡当前会话，再以服务角色访问相应记录。
+
+| 迁移号 | 对象和已复核的结果 |
+| --- | --- |
+| `20261205071053`、`20261205072600` | 现行四个 Vault 接口、共享库旧版读取接口，共五个。匿名及普通登录角色执行数均为 0，服务角色为 5。Vault 密文表及解密视图对这两个客户端角色均无 schema 使用和读表权限。 |
+| `20261205072411` | `fc_user_identity`（顾客令牌）、`graph_apps`（应用密钥）、`customer_shopify_config`、`customer_klaviyo_config`、`hommio_integration`（商家授权引用）、`hommio_brand_setting`（品牌与钱包设置）。六张表均启用 RLS，普通客户端没有直接表或列权限，服务端保有读写。原 Shopify 配置的公开读取策略已移除。 |
+| `20261205072437` | 十三张受众、问卷、卡及商品业务表。共享库逐表复核角色与 RLS，13/13 符合。 |
+
+旧 FC 券函数仍以调用者身份读取身份记录，两仓的正式调用经服务端。仓外直接使用普通客户端访问这些表的旧程序会被拒绝，原有外键与业务行保留。
+
+2026-12-05 · TOKI PKCE（迁移 `20261205075420`）。新增服务端 RPC `hommio_toki_begin_pkce_auth`。每次授权随机生成 verifier，存入原有 `HOMMIO_TOKI_PENDING_<customer_id>` Vault 项，与原有授权票据同事务写入。浏览器只获得 S256 challenge。原 `hommio_toki_take_auth` 只在品牌、state 和有效期匹配时读取并擦除 pending 项。旧票据缺少 verifier 时重新发起授权。令牌交换携带原 verifier，刷新不使用 verifier。
+
+2026-12-05 · TOKI 授权结果（迁移 `20261205080528`）。`hommio_toki_oauth.last_result` 仅保存受控失败类别。服务端按品牌和 state 哈希更新已消耗的票据；新请求在创建票据的事务中清空结果，旧回调无法覆盖。设置接口只读出与当前 Shopify 店匹配的类别，成功以已核验的 `hommio_integration` 行为准。旧记录没有失败阶段，品牌界面显示前次授权未完成。该字段不含代码、Secret 或令牌。
+
+### Brand Hub 的账号渠道入口
+
+工作区用已登录品牌的 `customer.product_line` 确定可见渠道。`dtc` 对应 DTC，`asin_plus` 对应 Amazon，`both` 对应两者。该列默认 `dtc`，历史空值按 DTC 兼容处理。`hommio_channel` 是浏览器偏好，超过账号可用范围时由工作区入口纠正。

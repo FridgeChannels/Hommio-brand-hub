@@ -69,3 +69,15 @@ export async function ensureSyntheticAllSegment(
   if (error) throw error;
   return data as KlaviyoSegmentRow;
 }
+
+/** Current selectable segments for personal audiences, after account and shop verification. */
+export async function listKlaviyoAudienceSegments(customerId: number): Promise<KlaviyoSegmentRow[]> {
+  const rows: KlaviyoSegmentRow[] = [];
+  for (let offset = 0; ; offset += 500) {
+    const {data,error} = await getSupabase().rpc("hommio_klaviyo_audience_catalog",{p_customer:customerId})
+      .order("name").order("segment_id").range(offset,offset+499);
+    if (error) throw error;
+    rows.push(...data as KlaviyoSegmentRow[]);
+    if (data.length < 500) return rows;
+  }
+}

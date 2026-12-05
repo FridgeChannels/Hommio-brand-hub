@@ -45,7 +45,7 @@ export async function editKitchenBatch(req: IncomingMessage, card: CardContext, 
     p_hash: toki ? cardSessionHash(req, card.sn) : null, p_shopper: member?.shopper ?? null, p_tier: member?.member.tier ?? null,
   });
   if (member && !error) {
-    for (const award of data ?? []) await sendTokiEarning(member, award.key, award.points, award.operation);
+    for (const award of data ?? []) await sendTokiEarning(member, award.key, award.operation);
   }
   return error;
 }

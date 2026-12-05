@@ -1,6 +1,8 @@
+import type { BrandAppearance } from "../api/brand-identity.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import type { CardContext } from "../api/registered-card.js";
-import { readWalletSettings, walletPresentation, type WalletSettings } from "./wallet-settings.repo.js";
+import type { PersonalAudience } from "../api/card-audience.js";
+import { readWalletBrandSettings, walletPresentation, type WalletSettings } from "./wallet-settings.repo.js";
 
 async function pointsBalance(card: CardContext) {
   const db = getSupabase();
@@ -107,12 +109,13 @@ export function assignedOffer(row: Assignment, now: number, shopDomain?: string 
   ];
 }
 
-export function hommioWalletRecords(card: CardContext, snapshot: HommioWalletSnapshot) {
+export function hommioWalletRecords(card: CardContext, snapshot: HommioWalletSnapshot, appearance?: BrandAppearance | null) {
   const now = Date.now();
   const shopDomain = snapshot.shop?.shopify_shop_id ? snapshot.shop.shop_domain : null;
   return {
     sn: card.sn,
-    brand: card.brand,
+    brand: appearance?.name || card.brand,
+    ...(appearance && { appearance }),
     channel: card.channel,
     coupons: snapshot.assignments.flatMap(row => assignedOffer(row, now, shopDomain)),
     points: snapshot.points,
@@ -153,7 +156,14 @@ async function issuedCoupons(card: CardContext, shop: PromiseLike<{data: {shop_d
   }
 }
 
-export async function cardRecords(card: CardContext) {
+export async function cardCouponOffers(card: CardContext, audience?: Promise<PersonalAudience | undefined>) {
+  const personal=await audience;
+  return personal
+    ? getSupabase().rpc("hommio_card_personal_action",{...personal.args,p_action:"offers"})
+    : getSupabase().rpc("hommio_card_coupon_offers",{p_customer:card.customer_id,p_sn:card.sn});
+}
+
+export async function cardRecords(card: CardContext, audience?: Promise<PersonalAudience | undefined>) {
   const db = getSupabase();
   const dtc = card.channel === "dtc";
   if (!dtc)
@@ -179,18 +189,16 @@ export async function cardRecords(card: CardContext) {
       .eq("provider", "toki")
       .maybeSingle(),
     card.toki ? null : pointsBalance(card),
-    card.toki ? {data:[],error:null} : db.rpc("hommio_card_coupon_offers", {
-      p_customer: card.customer_id,
-      p_sn: card.sn,
-    }),
+    card.toki ? {data:[],error:null} : cardCouponOffers(card,audience),
     shopRead,
-    readWalletSettings(card.customer_id),
+    readWalletBrandSettings(card.customer_id),
   ]);
   if (integration.error || offers.error || shop.error)
     throw integration.error ?? offers.error ?? shop.error;
   return {
     sn: card.sn,
-    brand: card.brand,
+    brand: settings.appearance?.name || card.brand,
+    ...(settings.appearance && {appearance:settings.appearance}),
     channel: card.channel,
     coupons:integration.data?.status === "ready" ? [] : coupons,
     ...(integration.data?.status === "ready" ? { toki: true } : {}),

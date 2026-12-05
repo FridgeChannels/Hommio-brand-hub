@@ -36,6 +36,7 @@ export interface SurveyView {
   purpose?: string;
   notes?: string;
   hasHistory?: boolean;
+  audienceGroups?: Record<string, unknown>[];
   audience: AudienceRule[];
   questions: SurveyQuestionView[];
   summary: {
@@ -57,7 +58,7 @@ export interface SurveyAdminView {
   surveys: SurveyView[];
 }
 
-interface StoredSurvey extends Pick<SurveyView, "lifecycleState" | "revision" | "updatedAt" | "purpose" | "notes"> {
+interface StoredSurvey extends Pick<SurveyView, "lifecycleState" | "revision" | "updatedAt" | "purpose" | "notes" | "audienceGroups"> {
   id: string;
   channel: Channel;
   title: string;
@@ -177,6 +178,7 @@ function present(workspace: Workspace, survey: StoredSurvey, currentPeriodOnly =
     points: survey.points,
     maxPoints: survey.maxPoints,
     repeatDays: survey.repeatDays,
+    ...(currentPeriodOnly && survey.audienceGroups && {audienceGroups:survey.audienceGroups}),
     ...(currentPeriodOnly && { lifecycleState: survey.lifecycleState, revision: survey.revision ?? 0,
       updatedAt: survey.updatedAt, purpose: survey.purpose, notes: survey.notes, hasHistory }),
     audience: copyAudience(survey.audience),

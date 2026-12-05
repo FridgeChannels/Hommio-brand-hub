@@ -172,3 +172,20 @@ it("joins the stored Shopify domain to the verified brand identity in the first 
   expect(requests.map(({ table }) => table)).toEqual(["customer"]);
   expect(requests[0].url.searchParams.get("select")).toContain("customer_shopify_config(shop_domain,status,access_token_ref)");
 });
+
+it("reads the active same-shop membership directory and exposes configured benefits even before the first member visit",async()=>{
+  rows.customer_shopify_config=[{customer_id:824,shop_domain:"qa.myshopify.com",access_token_ref:"current",status:"active"}];
+  rows.hommio_integration=[{customer_id:824,provider:"toki",status:"ready",toki_shop_domain:"qa.myshopify.com"}];
+  rows.hommio_toki_membership=[{customer_id:824,tier_id:"gold",name:"Gold",benefits:["Free shipping"]}];
+  expect((await read("channel=dtc&view=membership")).body).toMatchObject({membershipLevels:[{tier_id:"gold",name:"Gold",benefits:["Free shipping"]}]});
+  const query=requests.find(r=>r.table==="hommio_toki_membership")?.url.searchParams;
+  expect(query?.get("shop_domain")).toBe("eq.qa.myshopify.com");
+  expect(query?.get("is_active")).toBe("eq.true");
+});
+
+it("reports an authorization renewal to Membership without showing stale tiers",async()=>{
+  rows.customer_shopify_config=[{customer_id:824,shop_domain:"qa.myshopify.com",access_token_ref:"current",status:"active"}];
+  rows.hommio_integration=[{customer_id:824,provider:"toki",status:"ready",toki_shop_domain:"qa.myshopify.com",toki_reauthorization_required:true}];
+  expect((await read("channel=dtc&view=membership")).body.providers.toki.status).toBe("refresh_required");
+  expect(requests.some(row=>row.table==="hommio_toki_membership")).toBe(false);
+});

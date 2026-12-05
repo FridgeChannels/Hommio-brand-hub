@@ -20,7 +20,8 @@ import { serveRecipePreview } from "./recipe-preview.js";
 import { serveExperiencePreview } from "./experience-preview.js";
 import { cardSessionHash, currentTokiMember, sendTokiEarning, tokiCardAction, tokiWallet } from "./card-loyalty.js";
 import { refreshQuikrSnapshot } from "../repositories/hommio-quikr.repo.js";
-import { cardRecords, hommioWalletRecords, type HommioWalletSnapshot } from "../repositories/card-records.repo.js";
+import { personalAudience, type PersonalAudience } from "./card-audience.js";
+import { cardRecords, cardCouponOffers, hommioWalletRecords, type HommioWalletSnapshot } from "../repositories/card-records.repo.js";
 import { bannerMediaPath, preloadPublicBanner, serveCardBannerMedia } from "./card-banner-media.js";
 import { cardHeroDataUrl } from "../hommio/card-hero-image.js";
 
@@ -36,7 +37,7 @@ interface CardHomeRead {
 
 interface CardWalletRead {
   card: CardContext;
-  wallet?: HommioWalletSnapshot & { outbound: Parameters<typeof outboundResolver>[0] };
+  wallet?: HommioWalletSnapshot & { outbound: Parameters<typeof outboundResolver>[0] & Pick<ForYouPresentation, "appearance"> };
 }
 
 async function readCardPage<T>(name: "hommio_card_home_read" | "hommio_card_home_with_hero" | "hommio_card_wallet_read" | "hommio_card_community_read", sn: string): Promise<T | null | undefined> {
@@ -61,7 +62,13 @@ async function home(sn: string, includeStorefront = false) {
   if (error) throw error;
   return data;
 }
-async function memberHome(req:IncomingMessage,card:CardContext) {
+async function memberHome(req:IncomingMessage,card:CardContext,res:ServerResponse,resolved?:Promise<PersonalAudience | undefined>) {
+  if(card.needs&&(card.needs.klaviyo_segment||card.needs.toki_tier)){
+    const {args}=await resolved ?? await personalAudience(req,card,card.needs,card.toki&&card.tier_targeted,res);
+    const {data,error}=await getSupabase().rpc("hommio_card_personal_action",{...args,p_action:"home"});
+    if(error)throw error;
+    return data;
+  }
   if (!card.toki || !card.tier_targeted) return home(card.sn,true);
   const identity = await currentTokiMember(req,card).catch(()=>null);
   const {data,error} = await getSupabase().rpc("hommio_toki_storefront_home", {
@@ -151,7 +158,12 @@ export async function handleConsumerCards(
       const page = await getSupabase().rpc("hommio_card_earn_page", {p_sn: sn});
       if (!page.error) {
         if (page.data === null) errorJson(res, 404, "Earning tasks are unavailable on this card.");
-        else if (page.data.toki) {
+        else if (page.data.needs) {
+          const {args}=await personalAudience(req,{sn,customer_id:page.data.customer},page.data.needs,page.data.toki&&page.data.tierTargeted,res);
+          const {data,error}=await getSupabase().rpc("hommio_card_personal_action",{...args,p_action:"list"});
+          if(error)throw error;
+          json(res,200,{surveys:data});
+        } else if (page.data.toki) {
           const hash = cardSessionHash(req,sn);
           const identity = hash && page.data.tierTargeted ? await currentTokiMember(req,{sn,customer_id:page.data.customer}).catch(()=>null) : null;
           const {data,error} = await getSupabase().rpc("hommio_toki_earn_surveys",{
@@ -180,13 +192,13 @@ export async function handleConsumerCards(
       let menu = await registeredQuikrMenu(sn);
       if (menu === undefined) {
         const [card, older] = await Promise.all([cardContext(sn), getRegisteredQuikrShortcuts(sn)]);
-        menu = card && older ? {brand: card.brand, channel: card.channel, shortcuts: older.shortcuts} : null;
+        menu = card && older ? {brand: card.brand, appearance:null, channel: card.channel, shortcuts: older.shortcuts} : null;
       }
       if (!menu) {
         errorJson(res, 404, "This card has not been registered.");
       } else {
         json(res, 200, {
-          sn, brand: menu.brand, channel: menu.channel, outboundPolicy: 1,
+          sn, brand: menu.brand, appearance:menu.appearance, channel: menu.channel, outboundPolicy: 1,
           shortcuts: menu.shortcuts
             .filter(item => menu.channel === "dtc" || item.id !== "coupons")
             .map(({ id, label }) => ({ id, label })),
@@ -216,20 +228,29 @@ export async function handleConsumerCards(
     const walletRead = action === "records" ? await readCardPage<CardWalletRead>("hommio_card_wallet_read", sn) : undefined;
     const communityRead = action === "community" && req.method === "GET"
       ? await readCardPage<CardCommunityRead>("hommio_card_community_read", sn) : undefined;
+    const searchesQuikr = action==="quikr" && req.method==="POST" && !voiceRequest;
+    const checksCampaigns = action === "home" || searchesQuikr;
+    const targetArea = action === "records" || Boolean(match![3]) ? "reward"
+      : checksCampaigns ? "home" : action.startsWith("earn-surveys") ? "survey" : undefined;
+    const context = homeRead?.card ?? walletRead?.card ?? communityRead?.card;
     const card = homeRead === null || walletRead === null || communityRead === null
-      ? null : homeRead?.card ?? walletRead?.card ?? communityRead?.card ?? await cardContext(sn);
+      ? null : targetArea && cardSessionHash(req,sn)
+        ? await cardContext(sn,targetArea)
+        : context ?? await cardContext(sn);
     if (!card) {
       errorJson(res, 404, "This card has not been registered.");
       return true;
     }
-    if (voiceRequest) { await serveQuikrVoice(req, res, card.customer_id, sn); return true; }
+    const offerAudience = () => !card.toki && card.needs?.klaviyo_segment
+      ? personalAudience(req,card,card.needs,false,res) : undefined;
+    if (voiceRequest) { await serveQuikrVoice(req, res, sn); return true; }
     if (action === "home") {
-      if (homeRead && "home" in homeRead) {
+      if (homeRead && "home" in homeRead && !card.needs?.klaviyo_segment && !card.needs?.toki_tier && !(card.toki && card.tier_targeted)) {
         if (!homeRead.home) errorJson(res, 404, "This card has not been registered.");
         else sendRegisteredHome(res, sn, homeRead.home, homeRead.presentation, homeRead.hasReadyCoupon, homeWithHero?.heroWebp);
         return true;
       }
-      const [model, presentation] = await Promise.all([memberHome(req,card),
+      const [model, presentation] = await Promise.all([memberHome(req,card,res),
         getSupabase().rpc("hommio_for_you_presentation",{p_customer:card.customer_id,p_channel:card.channel})]);
       if(presentation.error)throw presentation.error;
       if (!model) {
@@ -263,7 +284,7 @@ export async function handleConsumerCards(
         errorJson(res, 400, "Invalid coupon.");
         return true;
       }
-      const result = await claimCardCoupon(card, couponId);
+      const result = await claimCardCoupon(card, couponId, await offerAudience());
       json(res, result.status, result.body);
       return true;
     }
@@ -281,8 +302,11 @@ export async function handleConsumerCards(
         return true;
       }
       const args = {p_sn:sn,p_id:surveyId,p_operation:value.operationId,p_answers:value.answers};
-      const identity = card.toki ? await currentTokiMember(req,card).catch(()=>null) : null;
-      const {data,error} = card.toki ? await db.rpc("hommio_submit_toki_survey", {
+      const audience=card.needs&&(card.needs.klaviyo_segment||card.needs.toki_tier)?await personalAudience(req,card,card.needs,card.toki):null;
+      const identity = audience?audience.identity:card.toki?await currentTokiMember(req,card).catch(()=>null):null;
+      const {data,error} = audience ? await db.rpc("hommio_card_personal_action",{
+        ...args,...audience.args,p_action:"submit",
+      }) : card.toki ? await db.rpc("hommio_submit_native_toki_survey", {
         ...args,p_hash:cardSessionHash(req,sn),p_shopper:identity?.state==="member" ? identity.shopper : null,
         p_tier:identity?.state==="member" ? identity.member.tier : null,
       }) : await db.rpc("hommio_submit_earn_survey",args);
@@ -293,9 +317,9 @@ export async function handleConsumerCards(
         return true;
       }
       if (!error && card.toki && data?.state==="completed") {
-        const reward = data.requested>0 && identity?.state==="member"
-          ? await sendTokiEarning(identity,"complete_survey",data.requested,value.operationId) : undefined;
-        json(res,200,{state:"completed",points:reward==="credited" ? data.requested : 0,reward});
+        const result = data.requested>0 && identity?.state==="member"
+          ? await sendTokiEarning(identity,"survey:"+surveyId,value.operationId) : undefined;
+        json(res,200,{state:"completed",points:result?.points??0,reward:result?.reward});
         return true;
       }
       if (error) throw error;
@@ -308,9 +332,11 @@ export async function handleConsumerCards(
       await cardAccount(req, res, card, action);
     else if (action === "records") {
       const snapshot = walletRead?.wallet;
+      const filtered = snapshot && card.needs?.klaviyo_segment ? await cardCouponOffers(card, offerAudience()) : undefined;
+      if (filtered?.error) throw filtered.error;
       const [records, resolveOutbound, personal] = snapshot
-        ? [hommioWalletRecords(card, snapshot), outboundResolver(snapshot.outbound), undefined] as const
-        : await Promise.all([cardRecords(card), cardOutbound(card), card.toki ? tokiWallet(req, card) : undefined]);
+        ? [hommioWalletRecords(card, filtered ? { ...snapshot, offers: filtered.data ?? [] } : snapshot, snapshot.outbound.appearance), outboundResolver(snapshot.outbound), undefined] as const
+        : await Promise.all([cardRecords(card,offerAudience()), cardOutbound(card), card.toki ? tokiWallet(req, card) : undefined]);
       const { toki, ...wallet } = records as typeof records & { toki?: boolean };
       const loyalty = personal ?? (toki ? await tokiWallet(req,card) : undefined);
       const coupons = wallet.coupons.map(coupon => "shopUrl" in coupon
@@ -521,13 +547,12 @@ export async function handleConsumerCards(
         errorJson(res, 400, "Enter a short question.");
         return true;
       }
+      const audience=offerAudience();
       const [doc, model, resolveOutbound, offers] = await Promise.all([
         readQuikrDocumentForSearch(card.customer_id, card.channel),
-        card.toki && card.tier_targeted ? memberHome(req, card) : home(sn),
+        card.tier_targeted || card.needs?.klaviyo_segment || card.needs?.toki_tier ? memberHome(req,card,res,audience) : home(sn),
         cardOutbound(card),
-        card.channel === "dtc" && !card.toki ? getSupabase().rpc("hommio_card_coupon_offers", {
-          p_customer: card.customer_id, p_sn: sn,
-        }) : undefined,
+        card.channel === "dtc" && !card.toki ? cardCouponOffers(card,audience) : undefined,
       ]);
       if (offers?.error) console.error("[Quikr] card offers unavailable");
       const availableOffers = new Set((offers?.data ?? []).filter((offer: { available: boolean }) => offer.available)

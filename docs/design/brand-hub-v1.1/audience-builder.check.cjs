@@ -57,7 +57,8 @@ function localDraft(groups,summary){
 async function confirmUploadedCreative(page){
   await page.getByLabel('Upload Image',{exact:true}).setInputFiles(join(__dirname,'community-samples','brownie-hero.webp'));
   await page.getByRole('button',{name:'Use This Image',exact:true}).click();
-  await page.getByText('Selected image',{exact:true}).waitFor();
+  await page.locator('.mx-creative-frame img[src^="data:image/"]').waitFor();
+  await page.getByText('Banner image selected.',{exact:true}).waitFor();
 }
 
 async function openNewBrowserDraft(page){
@@ -156,7 +157,7 @@ test('single-audience Creative combines product selection with image confirmatio
     const product=page.getByRole('combobox',{name:'Product',exact:true});
     await product.waitFor();
     assert.equal(await product.count(),1);
-    assert.equal(await page.getByRole('combobox',{name:'Destination type',exact:true}).count(),0);
+    assert.equal(await page.getByRole('combobox',{name:'Destination type',exact:true}).inputValue(),'product');
     assert.equal(await page.getByRole('combobox',{name:'Coupon',exact:true}).count(),0);
     assert.equal(await page.getByRole('textbox',{name:/Offer title|Offer details/}).count(),0);
     await product.selectOption(catalogProduct.id);

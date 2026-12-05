@@ -844,23 +844,20 @@
           <h3>Connect your Toki store</h3>
           <ol>
             <li>Connect the Shopify store where Toki is installed in <a href="${shopifySettings}">Shopify settings</a>.</li>
-            <li>In Shopify Admin, open <strong>Apps → Toki Loyalty → Integrations</strong>. Find the option shown for your store.</li>
+            <li>Select <strong>Open Toki in Shopify</strong>. In Toki, go to <strong>Integrations → External API integrations → Manage integrations</strong> and select <strong>Create integration</strong>.</li>
+            <li>Copy the callback URL below into Toki. Under <strong>Permissions</strong>, select the access listed below.</li>
+            <li>Paste the Client ID and Client Secret from Toki here, then select <strong>Connect Toki</strong>. Approve access in Toki and check the connection status here.</li>
           </ol>
-          <dl>
-            <div>
-              <dt>Toki API Key</dt>
-              <dd>Copy the active merchant API key. If there is no key yet, click <strong>Generate</strong>.
-                This flow has no permissions to select. Paste the key below and select <strong>Activate Toki points</strong> or <strong>Update key</strong>.</dd>
-            </div>
-            <div>
-              <dt>External API integrations → Manage integrations</dt>
-              <dd><strong>Create integration</strong> issues a <strong>Client ID</strong> and <strong>Client secret</strong> for OAuth.
-                Brand Hub currently accepts only a merchant API key. Leave <strong>Callback URL</strong> and <strong>Permissions</strong> unchanged.
-                If this is your only option, use <strong>Chat with us</strong> on Toki’s Integrations page to ask whether a merchant API key is available for your store.</dd>
-            </div>
-          </dl>
-          <p class="muted">If the key check reports that Toki denied catalog access, ask Toki to confirm <strong>Manage API read access</strong> for your store.
-            <a href="https://www.buildwithtoki.com/docs/merchants/integrations/integrations-and-api-key#generate-and-copy-the-key" target="_blank" rel="noopener noreferrer">Toki’s merchant key guide</a></p>
+          <section aria-label="Required Toki permissions">
+            <h4>Required Toki permissions</h4>
+            <ul>
+              <li><strong>Rewards program</strong> — Read and Write. Read rewards and points rules, and create or update earning activities from Brand Hub.</li>
+              <li><strong>Members</strong> — Read. Match the signed-in Shopify customer and read their points, primary tier and benefits.</li>
+              <li><strong>Approvals</strong> — Read and Write. Send eligible activity completions and read back their status and rewards.</li>
+              <li><strong>Paid memberships</strong> — Read when you use paid tiers. This lets Hommio display the relevant tiers and benefits.</li>
+            </ul>
+            <p>The Toki consent screen requests <code>api:read</code> and <code>api:write</code>. After changing permissions in Toki, select <strong>Reauthorize Toki</strong> here to refresh the connection.</p>
+          </section>
         </section>`:'';
         sections=live?credentialsGuide+H.tokiConnectionCard():section('Loyalty API key',
           '<p>Hommio uses the merchant key to look up signed-in customers’ tiers and balances, award eligible points, and sync redemption options and their points costs.</p>'+
@@ -959,7 +956,7 @@
     H.toast(providerFor(id).name+(yes?' connected in this prototype.':' disconnected.'));
   });
   const defaultIdentity={
-    name:'Fieldwork Coffee',website:'https://fieldwork.example',logo:'',
+    name:'Fieldwork Coffee',website:'https://fieldwork.example',logo:'',wordmark:'',
     ...H.defaultPreviewColors
   };
   const brandFieldExamples={
@@ -1007,12 +1004,13 @@
   function wordmark(name) {
     return String(name).trim().split(/\s+/).map(s=>s[0]).slice(0,2).join('').toUpperCase()||'FC';
   }
-  function logoTag(d) {
-    const source=safeLogo(d.logo)||(/^https:\/\//i.test(d.logo||'')?d.logo:'');
-    return source?'<img src="'+h(source)+'" alt="'+h(d.name)+' logo">':h(wordmark(d.name));
+  function logoTag(d,key='logo') {
+    const source=safeLogo(d[key])||(/^https:\/\//i.test(d[key]||'')?d[key]:'');
+    return source?'<img src="'+h(source)+'" alt="'+h(d.name)+' '+key+'">':key==='logo'?h(wordmark(d.name)):'—';
   }
   function field(label,html,hint='') {return '<label class="field in-field"><span>'+label+'</span>'+html+(hint?'<small class="muted">'+h(hint)+'</small>':'')+'</label>';}
-  let identityDraft, parkedIdentity;
+  let identityDraft, parkedIdentity, identityOwner;
+  const imageRead={logo:0,wordmark:0};
   let canSaveLiveIdentity=false;
   function brandField(key,control) {
     const visible=usesExample(identityDraft,key);
@@ -1032,16 +1030,18 @@
       attrs:canSave?{}:{disabled:true,'aria-describedby':'in-save-unavailable'}});
   }
   function identityAppearance(d,{saved,canExtract,label='Sample settings',note=''}){
-    const photo='<div class="in-logo-upload"><div id="in-current-logo">'+logoTag(d)+'</div>'+
-      '<input hidden type="file" accept="image/png,image/jpeg,image/webp" data-change="in-upload" aria-label="Upload brand logo" id="in-logo-file">'+
-      H.actionMenu('brand logo',H.button('Choose image','in-choose-logo'),H.button('Use initials','in-initials',{variant:'ghost'}))+'</div>';
+    const imageField=(key,title,remove)=>'<div class="field in-field"><span>'+title+'</span><div class="in-logo-upload"><div id="in-current-'+key+'">'+logoTag(d,key)+'</div>'+
+      '<input hidden type="file" accept="image/png,image/jpeg,image/webp" data-change="in-upload" data-image-key="'+key+'" aria-label="Upload brand '+key+'" id="in-'+key+'-file">'+
+      H.actionMenu('brand '+key,H.button('Choose image','in-choose-'+key),H.button(remove,key==='logo'?'in-initials':'in-remove-wordmark',{variant:'ghost'}))+
+      '</div><small class="muted">PNG, JPEG or WebP. Up to 800 KB.</small></div>';
     return '<div class="in-identity"><section class="panel"><div class="panel-head"><h2>Brand appearance</h2>'+H.badge(saved?'Saved':label,saved?'green':'neutral')+'</div><div class="panel-body stack">'+
       (note?'<p class="muted">'+h(note)+'</p>':'')+
-      brandField('logo','<div class="field in-field"><span>Brand logo</span>'+photo+'<small class="muted">PNG, JPEG or WebP. Up to 800 KB.</small></div>')+
+      brandField('logo',imageField('logo','Brand logo','Use initials'))+
+      imageField('wordmark','Brand wordmark','Remove wordmark')+
       brandField('name',field('Brand name','<input id="in-name" maxlength="60" required value="'+h(d.name)+'" data-input="in-preview">'))+
       brandField('primaryColor',H.colorField('primary','Primary color',d.primaryColor,'Colors the pack-size badge and the selected item in the bottom navigation.'))+
       brandField('secondaryColor',H.colorField('secondary','Secondary color',d.secondaryColor,'Colors the background of the Use Coupons strip below the product poster.'))+
-      brandField('website',field('Website URL','<input id="in-site" type="url" required value="'+h(d.website)+'" data-input="in-preview">'))+
+      brandField('website',field('Website URL','<input id="in-site" type="url" value="'+h(d.website)+'" data-input="in-preview">'))+
       '<div class="in-form-actions">'+(canExtract?H.button('Extract website colors','in-extract-website'):'')+
       H.button('Open preview','in-open-preview',{variant:'secondary'})+'</div></div></section></div>';
   }
@@ -1064,7 +1064,7 @@
   async function readLiveIdentity(target){
     try {
       const [session,config]=await Promise.allSettled([
-        H.readWorkspaceAccount(),H.settingsRequest('/api/config?view=brand-hub')
+        H.readWorkspaceAccount(),H.settingsRequest('/api/brand/identity')
       ]);
       if(!target.isConnected)return;
       if(session.status==='rejected')throw session.reason;
@@ -1073,19 +1073,43 @@
       if(!account.access.canWriteBrandInfo){target.innerHTML='<p>Brand identity is read only for this account.</p>';return;}
       if(config.status==='rejected')throw config.reason;
       const {brand}=config.value;
-      canSaveLiveIdentity=Boolean(brand);
-      identityDraft=parkedIdentity?.channel===H.channel()?parkedIdentity.draft:{name:brand?.brandName||account.customer.nickname||'',website:brand?.website||'',logo:brand?.brandLogo||'',
-        primaryColor:savedColor(brand?.primaryColor,''),secondaryColor:savedColor(brand?.secondaryColor,''),mockFields:[]};
+      canSaveLiveIdentity=config.value.canSave!==false;
+      identityOwner=account.customer.id ?? account.authUser?.email;
+      identityDraft=parkedIdentity?.channel===H.channel() && parkedIdentity.owner===identityOwner?parkedIdentity.draft:{name:brand?.brandName||account.customer.nickname||'',website:brand?.website||'',logo:brand?.brandLogo||'',wordmark:brand?.brandWordmarkUrl||'',
+        primaryColor:savedColor(brand?.primaryColor,'#B850D1'),secondaryColor:savedColor(brand?.secondaryColor,'#EADBF3'),mockFields:[]};
       parkedIdentity=null;
-      const unavailable=canSaveLiveIdentity?'':
-        '<p class="muted" id="in-save-unavailable">This brand has no card that can receive these settings. Changes stay in this preview.</p>';
-      target.innerHTML=unavailable+identityAppearance(identityDraft,{saved:Boolean(brand?.brandName),
-        canExtract:true,label:'Preview only',note:canSaveLiveIdentity?'Saving updates the eligible cards owned by this brand.':''});
+      target.innerHTML=(canSaveLiveIdentity?'':'<p id="in-save-unavailable">Saving brand settings is temporarily unavailable.</p>')+
+        identityAppearance(identityDraft,{saved:Boolean(brand?.brandName),canExtract:true,label:'Not saved'})+
+        (H.channel()==='dtc'?'<details data-wallet-overrides><summary>Wallet settings</summary><div class="stack" data-wallet-fields></div></details>':'');
+      target.querySelector('[data-wallet-overrides]')?.addEventListener('toggle',loadWalletOverrides);
       const save=target.previousElementSibling.querySelector('[data-identity-save]');
       save.innerHTML=identitySaveButton(canSaveLiveIdentity);
       save.hidden=false;
     } catch(error){if(target.isConnected)target.innerHTML='<p role="alert">'+h(error.message)+'</p>';}
   }
+  async function loadWalletOverrides(event){
+    const details=event.currentTarget,box=details.querySelector('[data-wallet-fields]');
+    if(!details.open||box.dataset.loaded)return;
+    box.dataset.loaded='true';
+    box.textContent='Loading wallet settings…';
+    try {
+      const settings=await H.settingsRequest('/api/admin/coupons/wallet-settings');
+      if(!box.isConnected)return;
+      box.innerHTML=field('Points card artwork URL','<input type="url" id="in-wallet-logo" value="'+h(settings.logoUrl||'')+'">')+
+        field('Coupon Shop Now URL','<input type="url" id="in-wallet-shop" value="'+h(settings.shopUrl||'')+'">')+
+        H.button('Save wallet settings','in-save-wallet',{variant:'secondary',attrs:settings.canEdit?{}:{disabled:true}});
+    } catch(error){delete box.dataset.loaded;box.textContent=error.message;}
+  }
+  H.action('in-save-wallet',async el=>{
+    const logo=element('in-wallet-logo'),shop=element('in-wallet-shop');
+    if(!logo.reportValidity()||!shop.reportValidity())return;
+    el.disabled=true;
+    try {
+      await H.settingsRequest('/api/admin/coupons/wallet-settings','PUT',{logoUrl:logo.value.trim(),shopUrl:shop.value.trim()});
+      if(el.isConnected)H.toast('Wallet settings saved.');
+    } catch(error){if(el.isConnected)H.toast(error.message);}
+    finally{if(el.isConnected)el.disabled=false;}
+  });
   const element=id=>document.getElementById(id);
   H.identityLogo=()=>identityDraft?.logo || '';
   function updatePreview(input) {
@@ -1099,11 +1123,12 @@
     }
     if(input?.id==='in-site')userEdited('website');
   }
-  function changeLogo(logo) {
-    identityDraft.logo=logo;
-    userEdited('logo');
-    element('in-current-logo').innerHTML=logoTag(identityDraft);
-    H.refreshIdentitySwatches?.();
+  function changeLogo(logo,key='logo') {
+    imageRead[key]++;
+    identityDraft[key]=logo;
+    if(key==='logo')userEdited('logo');
+    element('in-current-'+key).innerHTML=logoTag(identityDraft,key);
+    if(key==='logo')H.refreshIdentitySwatches?.();
     updatePreview();
   }
   H.onIdentityColorChange=(key,hex)=>{
@@ -1119,7 +1144,7 @@
     updatePreview();
     const appearance={...identityDraft,primaryColor:H.colorValue('primary')||identityDraft.primaryColor,
       secondaryColor:H.colorValue('secondary')||identityDraft.secondaryColor};
-    parkedIdentity={channel:H.channel(),draft:structuredClone(appearance)};
+    parkedIdentity={channel:H.channel(),owner:identityOwner,draft:structuredClone(appearance)};
     if(liveSettings()) H.openProfilePreview({appearance});
     else H.openExperiencePreview({appearance,document:'<h1>'+h(appearance.name||'Hommio')+'</h1>',label:'Brand appearance draft'});
   });
@@ -1144,6 +1169,8 @@
     } catch(error){if(el.isConnected)H.toast(error.message);}
     finally{if(el.isConnected){el.disabled=false;el.textContent='Extract website colors';}}
   });
+  H.action('in-choose-wordmark',()=>element('in-wordmark-file')?.click());
+  H.action('in-remove-wordmark',()=>changeLogo('','wordmark'));
   H.action('in-choose-logo',()=>document.getElementById('in-logo-file')?.click());
   H.action('in-upload',el=>{
     const file=el.files?.[0]; if(!file) return;
@@ -1151,8 +1178,8 @@
       el.value=''; H.toast('Choose a PNG, JPEG or WebP file under 800 KB.'); return;
     }
     const reader=new FileReader();
-    const current=identityDraft;
-    reader.onload=()=>{if(current!==identityDraft||!element('in-name'))return;changeLogo(safeLogo(reader.result));};
+    const current=identityDraft,key=el.dataset.imageKey,revision=++imageRead[key];
+    reader.onload=()=>{if(revision!==imageRead[key]||current!==identityDraft||!el.isConnected)return;changeLogo(safeLogo(reader.result),key);};
     reader.onerror=()=>H.toast('The image could not be read. Choose another file.');
     reader.readAsDataURL(file);
   });
@@ -1164,7 +1191,7 @@
       const input=element(id);
       input.setCustomValidity('');
       if(id==='in-name' && !input.value.trim()) input.setCustomValidity('Enter a brand name.');
-      if(id==='in-site' && !/^https?:\/\//i.test(input.value.trim())) input.setCustomValidity('Enter a website address starting with https:// or http://.');
+      if(id==='in-site' && input.value.trim() && !/^https?:\/\//i.test(input.value.trim())) input.setCustomValidity('Enter a website address starting with https:// or http://.');
       if(!input.reportValidity())return;
     }
     for(const key of ['primary','secondary']){
@@ -1184,12 +1211,11 @@
       el.setAttribute('aria-busy','true');
       el.textContent='Saving…';
       try {
-        const result=await H.settingsRequest('/api/brand','POST',{brandName:d.name,brandWebsite:d.website,brandLogo:d.logo,
+        await H.settingsRequest('/api/brand/identity','POST',{brandName:d.name,brandWebsite:d.website,brandLogo:d.logo,brandWordmarkUrl:d.wordmark,
           primaryColor:d.primaryColor,secondaryColor:d.secondaryColor});
         if(!el.isConnected)return;
-        if(!(result.updatedCount>0)){H.toast('No eligible cards were updated.');return;}
         if(H.ctx.query.get('setup')==='1')H.go(base+'/dashboard');else H.render();
-        H.toast('Brand identity saved to '+result.updatedCount+(result.updatedCount===1?' card.':' cards.'));
+        H.toast('Brand identity saved.');
       } catch(error){if(el.isConnected)H.toast(error.message);}
       finally{
         if(el.isConnected){

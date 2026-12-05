@@ -63,16 +63,20 @@
   if (needsConfigAccess && window.brandAccount) return;
   const recipeId = /^\/brand\/resources\/recipes\/([^/]+)\/edit$/.exec(path)?.[1];
   const dtcIntegrationCards = page === '/brand/settings/integrations' && channel === 'dtc';
-  const endpoint = tokiConnection ? '/api/admin/connections' :
+  const endpoint = tokiConnection ? '/api/toki/settings' :
     recipeId ? '/api/admin/recipes?view=published&scope=detail&id=' + encodeURIComponent(recipeId) : provider ? '/api/admin/integration-status?provider=' + provider : endpoints[page];
   if (!endpoint) return;
-  const campaignId=page==='/brand/magnets/campaigns'&&query.get('step')==='audience'&&
+  const campaignId=page==='/brand/magnets/campaigns'&&
     /^\/brand\/magnets\/campaigns\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(path)?.[1];
   const url = needsConfigAccess ? '/api/auth/me?view=account' :
     tokiConnection ? endpoint :
     dtcIntegrationCards ? '/api/admin/setup-status?view=checklist&channel=dtc&scope=preferences' :
     endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + channel + (campaignId?'&id='+campaignId:'');
-  const response = fetch(url, { credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
+  const embedded = campaignId ? document.getElementById('initial-banner-detail') : null;
+  const detail = embedded && JSON.parse(embedded.textContent);
+  embedded?.remove();
+  const response = detail && detail.detailId===campaignId && detail.channel===channel ? Response.json(detail) :
+    fetch(url, { credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
   window.takeInitialBrandRead = path => {
     if (path !== url) return null;
     delete window.takeInitialBrandRead;

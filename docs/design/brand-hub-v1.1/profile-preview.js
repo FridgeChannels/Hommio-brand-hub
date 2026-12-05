@@ -38,7 +38,7 @@
   function mount(root) {
     const channel=H.channel(), incoming=handoff?.channel===channel?handoff:null;
     handoff=null;
-    const state={channel,box:'',facts:{},tags:[],adding:false,at:'',draft:incoming?.draft||null,
+    const state={channel,box:'',facts:{},previous:null,tags:[],adding:false,at:'',draft:incoming?.draft||null,
       appearance:incoming?.appearance,mode:incoming?'draft':'published',catalog:null,scene:null,ready:false,index:0,serial:0};
     const placeholder=root.querySelector('iframe'), cover=root.querySelector('[data-preview-status]');
     const preloaded=document.getElementById('preloaded-for-you');
@@ -162,7 +162,22 @@
         for(const r of visible)sections.push('<button type="button" class="pp-placement" data-pp="position" data-index="'+(r.position-1)+'"><b>'+r.position+'</b><span><strong>'+h(r.campaign)+'</strong><small>'+h(r.audience||'Campaign audience')+' · Priority '+h(r.priority)+'</small><small>'+h(matchBasis(r))+'</small></span></button>');
         for(const [label,items] of [['Beyond the first five',rows.filter(r=>r.position>5)],['Not shown',rows.filter(r=>r.reason)]])if(items.length)sections.push('<details><summary>'+label+' ('+items.length+')</summary>'+items.map(r=>'<p><strong>'+h(r.campaign)+'</strong><br>'+h([r.audience,r.reason||'Position '+r.position].filter(Boolean).join(' · '))+'</p>').join('')+'</details>');
       }
-      get('delivery').innerHTML=sections.join('')+draftGuide()+'<p class="muted">'+h(new Date(state.scene.at).toLocaleString())+'</p><small class="muted">Guest cardholder · No personal coupons</small>';
+      if(channel==='dtc'&&Array.isArray(state.scene.surveys)){
+        sections.push('<h3>Earn surveys</h3>');
+        const available=state.scene.surveys.filter(s=>!s.reason);
+        sections.push(available.length?'<ul>'+available.map(s=>'<li>'+h(s.title)+'</li>').join('')+'</ul>':'<p>No eligible surveys.</p>');
+        const hidden=state.scene.surveys.filter(s=>s.reason);
+        if(hidden.length)sections.push('<details><summary>Surveys not shown ('+hidden.length+')</summary>'+hidden.map(s=>'<p>'+h(s.title)+' · '+h(s.reason)+'</p>').join('')+'</details>');
+        if(state.scene.surveys.length){
+          const previous=state.previous,chosen=previous?.surveyId||state.scene.surveys[0].id;
+          const value=previous?new Date(Date.parse(previous.at)-new Date(previous.at).getTimezoneOffset()*60000).toISOString().slice(0,16):'';
+          sections.push('<details><summary>Simulate a previous card submission</summary>'+field('Survey','<select data-history-survey>'+
+            state.scene.surveys.map(s=>option(s.id,s.title,chosen)).join('')+'</select>')+
+            field('Previously submitted at','<input type="datetime-local" data-history-at value="'+h(value)+'">')+
+            button('Apply submission time','history')+(previous?button('Clear submission','clear-history'):'')+'</details>');
+        }
+      }
+      get('delivery').innerHTML=sections.join('')+draftGuide()+'<p class="muted">'+h(new Date(state.scene.at).toLocaleString())+'</p><small class="muted">Simulated profile · No personal coupons</small>';
     }
     function paint(){
       if(!live()||!state.scene)return;
@@ -172,7 +187,7 @@
       if(!state.ready)return;
       currentSession=state.scene.session+'/'+state.mode+'/'+(++displayRevision);
       frame.contentWindow.postMessage({type:'hommio-for-you-show',session:currentSession,expiresAt:state.scene.expiresAt,
-        home:view.home,index:state.index,appearance:draft&&state.appearance?{name:state.appearance.name,primaryColor:state.appearance.primaryColor,secondaryColor:state.appearance.secondaryColor}:undefined},origin);
+        home:view.home,index:state.index,appearance:draft&&state.appearance?{name:state.appearance.name,logoUrl:state.appearance.logo,wordmarkUrl:state.appearance.wordmark,websiteUrl:state.appearance.website,primaryColor:state.appearance.primaryColor,secondaryColor:state.appearance.secondaryColor}:undefined},origin);
     }
     async function refresh(){
       const serial=++state.serial;
@@ -182,9 +197,9 @@
       if(!origin){showCover('Set the consumer application origin to open For You.');return;}
       showCover('Loading For You…');
       try{
-        const simple=!state.box&&!state.draft&&!Object.keys(state.facts).length&&!state.at;
+        const simple=!state.box&&!state.draft&&!Object.keys(state.facts).length&&!state.at&&!state.previous;
         const result=simple?await read(api+'?view=published&channel='+channel,null,controller.signal):
-          await read(api,{channel,box:state.box||null,facts:state.facts,at:state.at?new Date(state.at).toISOString():null,draft:state.draft},controller.signal);
+          await read(api,{channel,box:state.box||null,facts:state.facts,at:state.at?new Date(state.at).toISOString():null,draft:state.draft,...(state.previous&&{previous:state.previous})},controller.signal);
         if(serial!==state.serial||!live())return;
         state.scene=result;paint();if(!state.ready||result.draftIssue)options();
         expiry=setTimeout(()=>{if(live()){state.scene=null;currentSession=null;get('delivery').textContent='';showCover('Preview expired.',true);}},Math.max(0,result.expiresAt-Date.now()));
@@ -214,19 +229,27 @@
     root.addEventListener('change',e=>{
       const input=e.target,action=input.dataset.pp,fact=input.dataset.fact;
       if(action==='channel'){H.switchChannel(input.value);return;}
-      if(action==='add-key'){if(input.value)state.tags.push(input.value);state.adding=false;tags();return;}
+      if(action==='add-key'){if(input.value)state.tags.push(input.value);state.adding=false;tags();
+        if(input.value==='klaviyo_segment'){state.facts.klaviyo_segment=[];refresh();}return;}
       if(action==='box')state.box=input.value;
       else if(action==='draft'){state.draft=input.value==='editor'?incoming.draft:input.value?{id:input.value}:null;state.mode=state.draft?'draft':'published';catalogControls();}
-      else if(action==='at')state.at=input.value;
+      else if(action==='at'){state.at=input.value;if(state.previous&&Date.parse(state.previous.at)>(state.at?Date.parse(state.at):Date.now()))state.previous=null;}
       else if(fact){
         const values=input.type==='checkbox'?[...root.querySelectorAll('input[data-fact]:checked')].filter(i=>i.dataset.fact===fact).map(i=>i.value):[input.value].filter(Boolean);
-        if(values.length)state.facts[fact]=values;else delete state.facts[fact];
+        if(values.length||fact==='klaviyo_segment')state.facts[fact]=values;else delete state.facts[fact];
       }else return;
       refresh();
     });
     root.addEventListener('click',e=>{
       const el=e.target.closest('button[data-pp]');if(!el)return;
       switch(el.dataset.pp){
+        case 'history':{
+          const raw=root.querySelector('[data-history-at]'),when=raw.value&&new Date(raw.value);
+          raw.setCustomValidity(!when||!Number.isFinite(when.getTime())||when.getTime()>(state.at?Date.parse(state.at):Date.now())?'Choose a time on or before the preview time.':'');
+          if(!raw.reportValidity())return;
+          state.previous={surveyId:root.querySelector('[data-history-survey]').value,at:when.toISOString()};refresh();return;
+        }
+        case 'clear-history':state.previous=null;refresh();return;
         case 'add':state.adding=true;tags();get('tags').querySelector('[data-pp="add-key"]').focus();return;
         case 'remove':state.tags=state.tags.filter(k=>k!==el.dataset.key);delete state.facts[el.dataset.key];tags();refresh();return;
         case 'options':options();return;

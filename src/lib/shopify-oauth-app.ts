@@ -59,3 +59,20 @@ export function getShopifyOAuthApp(customerId: number) {
     requestedScopes: local && process.env.SHOPIFY_LOCAL_CATALOG_ONLY === "1" ? ["read_products"] : null,
     apiVersion: null };
 }
+
+export function getShopifyMerchantOAuthApp(customerId: number, shop?: string, authorizedClientId?: string) {
+  const regularApp = getShopifyOAuthApp(customerId);
+  if ((process.env.NODE_ENV ?? env.nodeEnv) !== "production" ||
+      String(customerId) !== process.env.SHOPIFY_SINGLE_STORE_BRAND_ID) return regularApp;
+
+  const host = env.shopifyAppHost.replace(/\/$/, "");
+  const requiredShop = process.env.SHOPIFY_SINGLE_STORE_DOMAIN?.trim().toLowerCase();
+  const clientId = process.env.SHOPIFY_SINGLE_STORE_CLIENT_ID?.trim();
+  const clientSecret = process.env.SHOPIFY_SINGLE_STORE_CLIENT_SECRET?.trim();
+  if (host !== pilotHost || !requiredShop || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(requiredShop) ||
+      !clientId || !clientSecret || clientId === regularApp?.clientId) return regularApp;
+  if ((shop && shop !== requiredShop) || (authorizedClientId && authorizedClientId !== clientId)) return regularApp;
+
+  return { clientId, clientSecret, requiredShop, redirectUri: host + merchantCallback,
+    installUrl: null, requestedScopes: ["read_products", "read_discounts"], apiVersion: "2026-10" };
+}

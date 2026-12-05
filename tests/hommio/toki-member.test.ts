@@ -26,3 +26,9 @@ it("submits the configured amount once and does not retry unclear writes", async
   await expect(creditTokiAction(config,"alice","complete_survey",12,"submission-1",failed)).rejects.toThrow();
   expect(failed).toHaveBeenCalledTimes(1);
 });
+
+it("sends the verified Shopify domain in REST requests for a store-scoped credential",async()=>{
+  const fetcher=vi.fn(async()=>Response.json({users:[]}));
+  await findTokiMember({...config,shopDomain:"store-a.myshopify.com"},"17",fetcher);
+  expect(fetcher.mock.calls[0][1].headers).toMatchObject({"X-Shop-Domain":"store-a.myshopify.com"});
+});

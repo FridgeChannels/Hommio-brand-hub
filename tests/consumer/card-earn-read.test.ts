@@ -63,3 +63,26 @@ it("serves member-targeted banners using the current session, and generic banner
   expect(res.writeHead.mock.calls[0]?.[0]).toBe(200);
   expect(rpc).toHaveBeenCalledWith("hommio_toki_storefront_home",{p_sn:"QA-EARN",p_hash:null,p_tier:null});
 });
+
+it("keeps a guest's Klaviyo qualification unknown even for negative and exclusion rules", async()=>{
+  rpc.mockResolvedValueOnce({data:{customer:824,toki:false,needs:{klaviyo_segment:true}},error:null});
+  rpc.mockResolvedValueOnce({data:[],error:null});
+  expect(await read()).toEqual({status:200,body:{surveys:[]}});
+  expect(rpc).toHaveBeenLastCalledWith("hommio_card_personal_action",expect.objectContaining({
+    p_sn:"QA-EARN",p_action:"list",p_hash:null,p_facts:{},
+  }));
+});
+
+it("returns only the remaining verified membership lifetime on a private survey read",async()=>{
+  const res={setHeader:vi.fn(),writeHead:vi.fn(),end:vi.fn()};
+  rpc.mockResolvedValueOnce({data:{customer:824,toki:false,needs:{klaviyo_segment:true}},error:null});
+  rpc.mockResolvedValueOnce({data:{segments:["vip"],expiresAt:Date.now()+18_000},error:null});
+  rpc.mockResolvedValueOnce({data:[],error:null});
+  await handleConsumerCards({method:"GET",headers:{cookie:"hommio_session_QA-EARN=test-session"}} as IncomingMessage,
+    res as unknown as ServerResponse,new URL("https://test.example/api/consumer/cards/QA-EARN/earn-surveys"));
+  expect(res.writeHead.mock.calls[0]?.[0]).toBe(200);
+  expect(res.setHeader).toHaveBeenCalledWith("Cache-Control","private, no-store");
+  const header=res.setHeader.mock.calls.find(([key])=>key==="X-Hommio-Audience-Max-Age-Ms");
+  expect(Number(header?.[1])).toBeGreaterThan(15_000);
+  expect(Number(header?.[1])).toBeLessThanOrEqual(18_000);
+});

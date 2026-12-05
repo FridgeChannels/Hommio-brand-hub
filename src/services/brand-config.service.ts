@@ -23,7 +23,7 @@ import { getSupabase } from "../clients/supabase.client.js";
 import { env } from "../config/env.js";
 import { getKlaviyoOAuthApp } from "../klaviyo/oauth-app.js";
 import { registeredCustomerCallback } from "../api/registered-card.js";
-import { getShopifyOAuthApp } from "../lib/shopify-oauth-app.js";
+import { getShopifyMerchantOAuthApp } from "../lib/shopify-oauth-app.js";
 import type { CouponModeId } from "../repositories/customer-coupon-settings.repo.js";
 import type { CustomerShopifyConfig, CustomerKlaviyoConfig } from "../coupons/coupon.types.js";
 
@@ -86,6 +86,7 @@ export interface BrandConfigResponse {
     accountEmail: string | null;
     tokenExpired: boolean;
     needsReconnectForAccountProfile: boolean;
+    segmentDirectory?: { status: string; count: number | null; syncedAt: string | null } | null;
   };
 }
 
@@ -121,6 +122,7 @@ function buildKlaviyoDefaults(customerId: number) {
     accountEmail: null,
     tokenExpired: false,
     needsReconnectForAccountProfile: false,
+    segmentDirectory: null,
   };
 }
 
@@ -154,6 +156,9 @@ function mapKlaviyoConfig(
     accountEmail,
     tokenExpired,
     needsReconnectForAccountProfile,
+    segmentDirectory: hasOAuthToken && klaviyoConfig.segment_sync_status ? {
+      status: klaviyoConfig.segment_sync_status, count: klaviyoConfig.segment_count ?? null, syncedAt: klaviyoConfig.segment_synced_at ?? null,
+    } : null,
   };
 }
 
@@ -215,6 +220,7 @@ async function maybeRefreshKlaviyoProfile(
     );
     return klaviyoConfigRepo.upsertKlaviyoConfig({
       customerId,
+      expectedTokenRef: config.oauth_token_ref ?? undefined,
       accountName: account.name || null,
       accountEmail: account.email || null,
     });
@@ -275,11 +281,12 @@ export async function getIntegrationConfig(
     void maybeRefreshKlaviyoProfile(customerId, klaviyoConfig).catch(() => {});
   }
 
-  const merchantApp = getShopifyOAuthApp(customerId);
+  const merchantApp = getShopifyMerchantOAuthApp(customerId);
   const shopify = shopifyConfig
     ? {
         authType: shopifyConfig.auth_type,
-        shopDomain: shopifyConfig.shop_domain,
+        shopDomain: shopifyConfig.status === "revoked" && merchantApp?.requiredShop
+          ? merchantApp.requiredShop : shopifyConfig.shop_domain,
         shopifyShopId: shopifyConfig.shopify_shop_id,
         shopName: shopifyConfig.shop_name,
         shopEmail: shopifyConfig.shop_email,
@@ -334,7 +341,7 @@ export async function saveBrandConfig(input: SaveBrandConfigInput): Promise<Bran
     const s = input.shopify;
     const shopDomain = normalizeShopDomain(s.shopDomain);
 
-    const merchantApp = getShopifyOAuthApp(input.customerId);
+    const merchantApp = getShopifyMerchantOAuthApp(input.customerId);
     if (merchantApp?.requiredShop && merchantApp.requiredShop !== shopDomain) {
       throw new Error("Use the registered development store for this brand.");
     }
@@ -482,6 +489,7 @@ export async function disconnectKlaviyoAuthorization(
 
   await klaviyoConfigRepo.upsertKlaviyoConfig({
     customerId,
+    expectedTokenRef: existing.oauth_token_ref,
     oauthTokenRef: null,
     oauthRefreshRef: null,
     tokenExpiresAt: null,

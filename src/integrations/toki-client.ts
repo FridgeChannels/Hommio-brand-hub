@@ -1,6 +1,6 @@
 // Merchant bearer operations in TOKI Public API 1.0.0, https://api.buildwithtoki.com/public/docs
 export const TOKI_API_ORIGIN = "https://api.buildwithtoki.com";
-export type TokiConfig = { apiKey: string; apiUrl: string };
+export type TokiConfig = { apiKey: string; apiUrl: string; shopDomain?: string };
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 export function tokiConfigFromEnv(env: NodeJS.ProcessEnv = process.env): TokiConfig | null {
@@ -12,7 +12,7 @@ export function tokiHeaders(apiKey: string): Record<string, string> {
 }
 function request(config: TokiConfig, path: string, fetcher: FetchLike, body?: object) {
   return fetcher(config.apiUrl + path, {
-    method: body ? "POST" : "GET", headers: tokiHeaders(config.apiKey),
+    method: body ? "POST" : "GET", headers: { ...tokiHeaders(config.apiKey), ...(config.shopDomain ? {"X-Shop-Domain":config.shopDomain} : {}) },
     body: body ? JSON.stringify(body) : undefined, redirect:"error", cache:"no-store",
     signal: AbortSignal.timeout(5000),
   });
@@ -44,7 +44,7 @@ export async function findTokiMember(config: TokiConfig, customerId: string, fet
       !/^-?\d+(?:\.\d+)?$/.test(member.balance)) throw new Error("Invalid Toki member response.");
   // Keep decimal precision from the ledger, while removing insignificant trailing zeroes.
   const balance = member.balance.includes(".") ? member.balance.replace(/0+$/,"").replace(/\.$/,"") : member.balance;
-  return {id:member.id as string, balance, tier:typeof member.currentTier?.name==="string"?member.currentTier.name as string:null};
+  return {id:member.id as string, balance, ...(typeof member.email==="string" && member.email.trim()?{email:member.email.trim() as string}:{}), tier:typeof member.currentTier?.name==="string"?member.currentTier.name as string:null};
 }
 export async function creditTokiAction(config: TokiConfig, memberId: string, action: string, points: number, operation: string, fetcher: FetchLike = fetch) {
   if (!Number.isSafeInteger(points) || points<=0) throw new Error("Invalid earning rate.");

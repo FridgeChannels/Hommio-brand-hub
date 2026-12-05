@@ -6,9 +6,6 @@ const turnWindowMs = 60_000;
 const maxTurnsPerCard = 24;
 const active = new Set<string>();
 const recent = new Map<string,number[]>();
-export function voiceEnabled(customerId: number, brands = process.env.QUIKR_VOICE_BRANDS || "", key = process.env.GROQ_API_KEY || "") {
-  return !!key.trim() && brands.split(",").some(id => id.trim() === String(customerId));
-}
 export function acceptsVoiceType(type: string) {
   const base = type.split(";")[0]?.trim().toLowerCase();
   if (base === "audio/webm") return "webm";
@@ -53,10 +50,10 @@ function reserveTurn(sn: string) {
   recent.set(sn,[...times,now]);
   return 0;
 }
-export async function serveQuikrVoice(req: IncomingMessage, res: ServerResponse, customerId: number, sn: string) {
-  const enabled = voiceEnabled(customerId);
-  if (req.method === "GET") { json(res,200,{enabled}); return; }
-  if (!enabled) { errorJson(res,503,"Recording transcription is unavailable."); return; }
+export async function serveQuikrVoice(req: IncomingMessage, res: ServerResponse, sn: string) {
+  const key = process.env.GROQ_API_KEY?.trim();
+  if (req.method === "GET") { json(res,200,{enabled:Boolean(key)}); return; }
+  if (!key) { errorJson(res,503,"Recording transcription is unavailable."); return; }
   const type = req.headers["content-type"] || "";
   const ext = acceptsVoiceType(type);
   if (!ext) { errorJson(res,415,"Unsupported recording format."); return; }
@@ -81,7 +78,7 @@ export async function serveQuikrVoice(req: IncomingMessage, res: ServerResponse,
       chunks.push(Uint8Array.from(chunk));
     }
     if (!bytes) { errorJson(res,400,"No recording received."); return; }
-    const text = await transcribeVoice(new Blob(chunks,{type:type.split(";")[0]}),ext,process.env.GROQ_API_KEY!,abort.signal);
+    const text = await transcribeVoice(new Blob(chunks,{type:type.split(";")[0]}),ext,key,abort.signal);
     if (!res.destroyed && !res.writableEnded) json(res,200,{text});
   } catch (error) {
     if (res.destroyed || res.writableEnded) return;

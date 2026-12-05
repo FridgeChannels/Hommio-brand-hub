@@ -1,7 +1,7 @@
 import { resolveSecret, storeSecret } from "../clients/secrets.client.js";
 import { ShopifyAdminAuthorizationError } from "../clients/shopify.client.js";
 import type { CustomerShopifyConfig } from "../coupons/coupon.types.js";
-import { getShopifyOAuthApp } from "../lib/shopify-oauth-app.js";
+import { getShopifyMerchantOAuthApp } from "../lib/shopify-oauth-app.js";
 
 type TokenConfig = Pick<CustomerShopifyConfig, "customer_id" | "shop_domain" | "access_token_ref">;
 type TokenBundle = {
@@ -74,7 +74,7 @@ async function readShopifyAdminToken(config: TokenConfig): Promise<string> {
   if (bundle.shop !== shop) throw new ShopifyAdminAuthorizationError("Reconnect Shopify for this store.");
   if (Date.now() + 60_000 < bundle.expiresAt) return bundle.accessToken;
 
-  const app = getShopifyOAuthApp(config.customer_id);
+  const app = getShopifyMerchantOAuthApp(config.customer_id, shop, bundle.clientId);
   if (!app || app.clientId !== bundle.clientId || Date.now() >= bundle.refreshExpiresAt
       || (app.requiredShop && app.requiredShop !== shop)) {
     throw new ShopifyAdminAuthorizationError("Reconnect Shopify to renew the store authorization.");

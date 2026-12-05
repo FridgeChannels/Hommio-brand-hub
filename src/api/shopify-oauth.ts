@@ -20,7 +20,7 @@ import {
 import { requestShopifyOfflineToken, saveShopifyOfflineToken } from "../shopify/admin-token.js";
 import { fetchShopInfo } from "../shopify/shop.api.js";
 import * as shopifyConfigRepo from "../repositories/customer-shopify-config.repo.js";
-import { canReadShopifyDiscounts, canReconnectShopifyCoupons, getShopifyOAuthApp, shopifyCouponImportPath } from "../lib/shopify-oauth-app.js";
+import { canReadShopifyDiscounts, canReconnectShopifyCoupons, getShopifyMerchantOAuthApp, getShopifyOAuthApp, shopifyCouponImportPath } from "../lib/shopify-oauth-app.js";
 import { disconnectShopifyAuthorization } from "../services/brand-config.service.js";
 import { handleShopifyPublicLaunch } from "./shopify-public-install.js";
 
@@ -143,10 +143,10 @@ export async function handleShopifyOAuthStart(req: IncomingMessage, res: ServerR
     const body = await readJsonBody<{ shop?: string; returnTo?: string }>(req);
     await assertRequestCanWriteConfig(req, res);
     const customerId = await getRequestCustomerId(req, res);
-    const app = getShopifyOAuthApp(customerId);
     if (body.returnTo === shopifyCouponImportPath) {
       const config = await shopifyConfigRepo.getShopifyConfigByCustomerId(customerId);
       const shop = config?.status === "active" ? config.shop_domain : "";
+      const app = getShopifyMerchantOAuthApp(customerId, shop, config?.shopify_app_client_id ?? undefined);
       if (!app || !canReconnectShopifyCoupons(app, req.headers.origin, shop)) {
         errorJson(res, 409, "This workspace cannot renew Shopify discount authorization for the saved store.");
         return;
@@ -157,6 +157,7 @@ export async function handleShopifyOAuthStart(req: IncomingMessage, res: ServerR
       json(res, 200, { authorizeUrl: authorizationUrl(shop, app, discountScopes, state) });
       return;
     }
+    const app = getShopifyMerchantOAuthApp(customerId);
     if (!app) {
       errorJson(res, 400, "Shopify OAuth app is not configured for this brand.");
       return;
@@ -299,7 +300,7 @@ export async function handleShopifyOAuthCallback(
     }
 
     const customerId = savedState.customerId;
-    const oauthConfig = getShopifyOAuthApp(customerId);
+    const oauthConfig = getShopifyMerchantOAuthApp(customerId, shop);
     if (!oauthConfig || !appAllowsShop(oauthConfig, shop) || !verifyShopifyOAuthHmac(url, oauthConfig.clientSecret)) {
       respond("invalid_hmac");
       return;

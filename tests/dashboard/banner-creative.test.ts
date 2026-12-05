@@ -72,3 +72,12 @@ it("uses scoped catalog details and brand assets to generate a product creative"
     vi.unstubAllEnvs();
   }
 });
+
+it("derives the editor thumbnail from the confirmed artwork", async () => {
+  const { editorThumbnail } = await import("../../src/services/campaign-banner.service.js");
+  const png = await sharp({create:{width:1200,height:675,channels:3,background:"#008040"}}).png().toBuffer();
+  const url = await editorThumbnail(png);
+  expect(url).toMatch(/^data:image\/webp;base64,/);
+  const thumbnail = Buffer.from(url.split(",")[1], "base64");
+  expect(await sharp(thumbnail).metadata()).toMatchObject({width:320,height:180});
+});

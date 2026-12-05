@@ -15,7 +15,8 @@ it("loads native provider controls without exposing a demo tenant or refreshing 
     shopify: { shopDomain: "actual.myshopify.com", status: "active", hasAccessToken: true,
       shopName: "Actual Shopify store", shopEmail: "owner@example.test", accessTokenRef: "internal-ref" },
     klaviyo: { oauthAppConfigured: true, hasOAuthToken: true, tokenExpired: true,
-      accountName: "Actual Klaviyo account", accountEmail: "private@example.test" },
+      accountName: "Actual Klaviyo account", accountEmail: "private@example.test",
+      segmentDirectory:{status:"ready",count:11,syncedAt:"2026-12-05T06:00:00Z"} },
   });
   const res = { setHeader: vi.fn(), writeHead: vi.fn(), end: vi.fn() };
   await handleGetBrandConfig({ method: "GET" } as IncomingMessage, res as unknown as ServerResponse,
@@ -33,6 +34,7 @@ expect(data.shopifyStoreSelectionConfigured).toBe(true);
   expect(data.shopify).not.toHaveProperty("accessTokenRef");
   expect(data.klaviyo).toMatchObject({
     accountName: "Actual Klaviyo account", maskedAccountEmail: "p***e@example.test", tokenExpired: true,
+    segmentDirectory:{status:"ready",count:11,syncedAt:"2026-12-05T06:00:00Z"},
   });
   expect(data.klaviyo).not.toHaveProperty("accountEmail");
 });

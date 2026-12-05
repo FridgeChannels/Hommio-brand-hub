@@ -1,11 +1,13 @@
 import { isProviderSetupReturn, redirectToProviderPage } from "./brand-oauth-return.js";
-import { randomBytes } from "node:crypto";
+import { requestKlaviyoDirectorySync } from "../klaviyo/segment-sync.js";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { getKlaviyoOAuthApp } from "../klaviyo/oauth-app.js";
+import { getKlaviyoMultiBrandOAuthApp, getKlaviyoOAuthApp } from "../klaviyo/oauth-app.js";
 import { readJsonBody, json, errorJson } from "./http.js";
-import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
+import { assertRequestCanWriteConfig, getRequestCustomerId, requireCurrentCustomer } from "./tenant-context.js";
 import { AuthError } from "../lib/auth/errors.js";
 import {
+  deleteSecret,
   storeSecret,
   klaviyoOauthTokenRef,
   klaviyoOauthRefreshRef,
@@ -24,11 +26,12 @@ import {
 
 const KLAVIYO_AUTHORIZE_URL = "https://www.klaviyo.com/oauth/authorize";
 const KLAVIYO_TOKEN_URL = "https://a.klaviyo.com/oauth/token";
+export const klaviyoInstallPath = "/api/klaviyo/oauth/install";
 const OAUTH_SESSION_TTL_MS = 10 * 60 * 1000;
 
 const oauthSessions = new Map<
   string,
-  { customerId: number; codeVerifier: string; createdAt: number; setup: boolean }
+  { customerId: number; codeVerifier: string; createdAt: number; setup: boolean; verifyWorkspace: boolean }
 >();
 
 function getBasicAuthorizationHeader(clientId: string, clientSecret: string): string {
@@ -98,26 +101,8 @@ export async function handleKlaviyoOAuthStart(
     }
 
     const config = await klaviyoConfigRepo.getKlaviyoConfigByCustomerId(customerId);
-    const scopes = resolveOAuthScopes(config);
-
-    const codeVerifier = generateCodeVerifier();
-    const codeChallenge = generateCodeChallenge(codeVerifier);
-    const state = randomBytes(24).toString("hex");
-
-    oauthSessions.set(state, { customerId, codeVerifier, createdAt: Date.now(), setup: isProviderSetupReturn("klaviyo", body.returnTo) });
-
-    const params = new URLSearchParams({
-      response_type: "code",
-      client_id: app.clientId,
-      redirect_uri: app.redirectUri,
-      scope: scopes,
-      state,
-      code_challenge_method: "S256",
-      code_challenge: codeChallenge,
-    });
-
     json(res, 200, {
-      authorizeUrl: `${KLAVIYO_AUTHORIZE_URL}?${params.toString()}`,
+      authorizeUrl: klaviyoAuthorizeUrl(customerId, app, resolveOAuthScopes(config), isProviderSetupReturn("klaviyo", body.returnTo)),
     });
   } catch (err) {
     const status = err instanceof AuthError ? 401 : 500;
@@ -125,9 +110,64 @@ export async function handleKlaviyoOAuthStart(
   }
 }
 
+function klaviyoAuthorizeUrl(
+  customerId: number,
+  app: { clientId: string; redirectUri: string },
+  scopes: string,
+  setup: boolean,
+  verifyWorkspace = false,
+): string {
+  const codeVerifier = generateCodeVerifier();
+  const state = randomBytes(24).toString("hex");
+  const now = Date.now();
+  for (const [key, session] of oauthSessions) {
+    if (now - session.createdAt <= OAUTH_SESSION_TTL_MS) break;
+    oauthSessions.delete(key);
+  }
+  oauthSessions.set(state, { customerId, codeVerifier, createdAt: now, setup, verifyWorkspace });
+
+  const params = new URLSearchParams({
+    response_type: "code",
+    client_id: app.clientId,
+    redirect_uri: app.redirectUri,
+    scope: scopes,
+    state,
+    code_challenge_method: "S256",
+    code_challenge: generateCodeChallenge(codeVerifier),
+  });
+  return `${KLAVIYO_AUTHORIZE_URL}?${params.toString()}`;
+}
+
+export async function handleKlaviyoOAuthInstall(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  try {
+    const { customer } = await requireCurrentCustomer(req, res);
+    if (Number(customer.status) !== 1) {
+      errorJson(res, 403, "A workspace administrator is required to connect Klaviyo.");
+      return;
+    }
+    const customerId = Number(customer.id);
+    const app = getKlaviyoOAuthApp(customerId);
+    if (!app) {
+      errorJson(res, 404, "The Klaviyo installation link is unavailable for this workspace.");
+      return;
+    }
+    res.writeHead(302, { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+      Location: klaviyoAuthorizeUrl(customerId, app, KLAVIYO_DEFAULT_SCOPES, false, true) });
+    res.end();
+  } catch (err) {
+    if (!(err instanceof AuthError)) {
+      errorJson(res, 503, "Brand Hub could not verify your session. Please try again.");
+      return;
+    }
+    res.writeHead(302, { "Cache-Control": "no-store", Location: "/login?" + new URLSearchParams({ next: klaviyoInstallPath }) });
+    res.end();
+  }
+}
+
 export async function handleKlaviyoOAuthCallback(
   res: ServerResponse,
   url: URL,
+  req?: IncomingMessage,
 ): Promise<void> {
   let setup = false;
   try {
@@ -155,10 +195,22 @@ export async function handleKlaviyoOAuthCallback(
       return;
     }
 
+    if (session.verifyWorkspace || getKlaviyoMultiBrandOAuthApp(session.customerId)) {
+      const current = req && await requireCurrentCustomer(req, res).catch(error => {
+        if (error instanceof AuthError) return null;
+        throw error;
+      });
+      if (Number(current?.customer.id) !== session.customerId || Number(current?.customer.status) !== 1) {
+        redirectToProviderPage(res, "klaviyo", setup, "invalid_state");
+        return;
+      }
+    }
+
     const tokenData = await exchangeCodeForTokens(session.customerId, code, session.codeVerifier);
     const customerId = session.customerId;
-    const oauthTokenRef = klaviyoOauthTokenRef(customerId);
-    const oauthRefreshRef = klaviyoOauthRefreshRef(customerId);
+    const grantId = randomUUID();
+    const oauthTokenRef = klaviyoOauthTokenRef(customerId) + "_" + grantId;
+    const oauthRefreshRef = klaviyoOauthRefreshRef(customerId) + "_" + grantId;
 
     await storeSecret(oauthTokenRef, tokenData.access_token!);
     if (tokenData.refresh_token) {
@@ -188,12 +240,16 @@ export async function handleKlaviyoOAuthCallback(
       apiRevision,
       scopes: tokenData.scope ?? existing?.scopes ?? KLAVIYO_DEFAULT_SCOPES,
       oauthTokenRef,
-      oauthRefreshRef: tokenData.refresh_token ? oauthRefreshRef : existing?.oauth_refresh_ref,
+      oauthRefreshRef: tokenData.refresh_token ? oauthRefreshRef : null,
       tokenExpiresAt,
       accountName,
       accountEmail,
     });
 
+    requestKlaviyoDirectorySync(customerId);
+    for (const ref of [existing?.oauth_token_ref,existing?.oauth_refresh_ref]) {
+      if (ref) await deleteSecret(ref).catch(() => console.warn("[klaviyo-oauth] Superseded grant cleanup pending",customerId));
+    }
     redirectToProviderPage(res, "klaviyo", setup, "success");
   } catch (err) {
     console.error(err);

@@ -8,6 +8,7 @@ export interface CardContext {
   box_id: string;
   toki?: boolean;
   tier_targeted?: boolean;
+  needs?: import("./card-audience.js").PersonalNeeds;
 }
 
 export function consumerOrigin() {
@@ -26,7 +27,12 @@ export function consumerOrigin() {
   return origin.origin;
 }
 
-export async function cardContext(sn: string): Promise<CardContext | null> {
+export async function cardContext(sn: string, area?: "home"|"survey"|"reward"): Promise<CardContext | null> {
+  if(area) {
+    const target=await getSupabase().rpc("hommio_card_target_context",{p_sn:sn,p_area:area});
+    if(!target.error)return target.data as CardContext|null;
+    if(target.error.code!=="PGRST202"&&target.error.code!=="42883")throw target.error;
+  }
   let { data, error } = await getSupabase().rpc("hommio_card_program_context",{p_sn:sn}).maybeSingle<CardContext>();
   if (error?.code==="PGRST202" || error?.code==="42883") {
     ({data,error}=await getSupabase().rpc("hommio_card_context",{p_sn:sn}).maybeSingle<CardContext>());

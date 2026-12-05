@@ -1,3 +1,4 @@
+import { requestTokiRuleSync } from "../integrations/toki-activity-delivery.js";
 import { bindMembershipPremises, shopifyIsBound } from "./membership-premises.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -70,7 +71,8 @@ export async function handleAdminPointsApi(
           ? await db.rpc("hommio_publish_points", { p_customer: customerId, p_actions: actions, p_thresholds: body.thresholds })
           : await db.rpc("hommio_publish_point_thresholds", { p_customer: customerId, p_changes: body.thresholds });
         if (error) throw error;
-        json(res, 200, { updated: data });
+        if (body.action === "publish-toki") requestTokiRuleSync(customerId);
+        json(res, 200, { updated: data, ...(body.action === "publish-toki" ? {tokiSync:"pending"} : {}) });
       } else errorJson(res, 405, "Method not allowed");
       return true;
     }
@@ -162,16 +164,19 @@ async function readActionDefinitions() {
 
 async function readLivePoints(customerId: number) {
   const db = getSupabase();
-  const [definitions, settings, toki, shopifyConnected, coupons] = await Promise.all([
+  const [definitions, settings, toki, shopifyConnected, coupons, delivery] = await Promise.all([
     readActionDefinitions(),
     readLiveActionRules(customerId),
-    db.from("hommio_integration").select("status").eq("customer_id", customerId).eq("provider", "toki").maybeSingle(),
+    db.from("hommio_integration").select("status,toki_shop_domain").eq("customer_id", customerId).eq("provider", "toki").maybeSingle(),
     shopifyIsBound(customerId),
     listCouponCatalog(customerId, "dtc"),
+    db.rpc("hommio_toki_activity_status",{p_customer:customerId}),
   ]);
   if (definitions.error || settings.error || toki.error) throw definitions.error || settings.error || toki.error;
   const configured = new Map((settings.data ?? []).map(row => [row.action_key, row]));
   const tokiConnected = toki.data?.status === "ready";
+  if(tokiConnected && toki.data?.toki_shop_domain && delivery.error)throw delivery.error;
+  const sync=delivery.data as {rules:Record<string,string>;eventsToReview:number}|null;
   const catalog = (definitions.data ?? []).filter(action => tokiConnected || !action.toki_only);
   const catalogKeys = new Set(catalog.map(action => action.key));
   const available = catalog.filter(action => action.active && action.key !== "first_subscription");
@@ -180,8 +185,9 @@ async function readLivePoints(customerId: number) {
   }));
   return {
     channel: "dtc", available: true, balanceSource: tokiConnected ? "toki" : "hommio", tokiConnected, shopifyConnected,
+    ...(tokiConnected?{eventsToReview:sync?.eventsToReview??0}:{}),
     actions: [...available.map(({ key, label }) => ({
-      key, label, points: configured.get(key)?.points ?? null, maxPoints: configured.get(key)?.max_points ?? null,
+      key, label, ...(tokiConnected?{tokiSync:sync?.rules?.[key]??null}:{}), points: configured.get(key)?.points ?? null, maxPoints: configured.get(key)?.max_points ?? null,
       enabled: configured.get(key)?.enabled === true,
       maxCompletionsPerDay: configured.get(key)?.max_completions_per_day ?? null,
       writable: (!tokiConnected || key !== "claim_coupon") && (key === "add_shopping_item"

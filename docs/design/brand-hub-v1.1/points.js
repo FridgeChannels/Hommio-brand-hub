@@ -74,7 +74,7 @@
     if(hostedPoints&&H.ctx.path===route&&livePoints)return {
       'points-mode':livePoints.balanceSource==='toki'?loyalty:hommio,
       'resource-points':livePoints.actions.filter(action=>action.key!=='first_subscription').map(action=>({id:action.key,actionKey:action.key,name:action.label,value:action.points,
-        enabled:action.enabled,maxCompletionsPerDay:action.maxCompletionsPerDay??null,writable:action.writable&&(liveCanEdit||!H.readWorkspaceAccount),unavailableReason:action.unavailableReason,mockFields:[]})),
+        enabled:action.enabled,tokiSync:action.tokiSync??null,maxCompletionsPerDay:action.maxCompletionsPerDay??null,writable:action.writable&&(liveCanEdit||!H.readWorkspaceAccount),unavailableReason:action.unavailableReason,mockFields:[]})),
       'action-caps':Object.fromEntries(livePoints.actions.map(action=>[action.key,{cap:action.maxPoints}])),
       'survey-earning':{scope:'all',surveyIds:[],overrides:{}},
       'coupon-unlocks':pointCoupons().flatMap(coupon=>coupon.unlocks.filter(rule=>rule.conditionKey==='points'&&rule.audience==='everyone')
@@ -138,12 +138,17 @@
   const dirty = () => !same(draft,initial);
   function updateStatus() {
     const status = byId('points-status');
+    if(!status || !draft) return;
     if(hostedPoints){
       if(!initial || !draft)return;
       const pending=dirty();
       const configured=initial.rules.length>0 || initial.actions.some(row=>
         row.enabled || row.value!=null || row.maxCompletionsPerDay!=null || initial.caps[row.id]?.cap!=null);
       status.innerHTML=badge(pending?'Changes pending publication':configured?'Saved configuration':'No rules configured');
+      if(draft.mode===loyalty&&livePoints?.eventsToReview>0){
+        const count=livePoints.eventsToReview;
+        status.append(document.createTextNode(' · '+count+' earning '+(count===1?'event needs':'events need')+' review because Toki could not apply the configured limit.'));
+      }
       byId('points-save-bar')?.toggleAttribute('hidden',!pending);
       for(const id of ['points-discard','points-save'])byId(id).disabled=!pending;
       byId('res-points-error').hidden=true;
@@ -216,9 +221,12 @@
       'data-input="points-action" data-id="'+h(id)+'" data-field="'+field+'"'+placeholder);
     const enabled = surveyManaged ? 'Per survey' : readOnly ? (row.enabled?'Enabled':'Disabled') :
       '<input type="checkbox" id="res-enabled-'+h(id)+'" aria-label="Enable '+h(name)+'" data-input="points-action" data-id="'+h(id)+'" data-field="enabled" '+(row.enabled?'checked':'')+'>';
+    const providerStatus={ready:'Synced with Toki',pending:'Waiting for Toki sync',syncing:'Syncing with Toki',retry:'Toki sync will retry',verify:'Checking the previous Toki update',
+      unsupported:'Check survey rewards. The maximum points must be a multiple of the points per completed survey.'};
+    const syncLabel=hostedPoints&&draft.mode===loyalty&&providerStatus[row.tokiSync];
     const value = surveyManaged ? 'Set in Survey' : readOnly ? h(row.value??'—') : number('value','res-value-','Points');
     return '<tr class="points-action-row"><td><strong>'+h(name)+'</strong>'+ (marker?' '+marker:'')+
-      '<small id="points-meta-'+h(id)+'">'+summary+'</small></td>'+
+      '<small id="points-meta-'+h(id)+'">'+summary+'</small>'+(syncLabel?'<small>'+h(syncLabel)+'</small>':'')+'</td>'+
       '<td data-caption="Enabled">'+enabled+'</td>'+
       '<td data-caption="Points per Action">'+value+'</td>'+
       '<td data-caption="'+(isSurvey(row)?'Frequency Limit':'Max Completions per Day')+'">'+(isSurvey(row)?'<span>Per eligible completion</span>':
@@ -316,7 +324,7 @@
   ];
 
   function hostedRules(query) {
-    const selected=query.get('tab')==='redemption'?'redemption':'earning';
+    const selected=query?.get('tab')==='redemption'?'redemption':'earning';
     const tabs=pointsTabs.map(({key,label})=>{
       const active=key===selected;
       return '<button type="button" class="tab" role="tab" id="points-tab-'+key+'" aria-controls="points-panel-'+key+'" '+
@@ -577,7 +585,7 @@
         if(!response.ok)throw new Error(result.error||'Could not publish Points settings.');
         if(H.ctx.path===route){
           livePoints=undefined;draft=null;
-          H.close();H.render();H.toast('Points settings saved');
+          H.close();H.render();H.toast(result.tokiSync==='pending'?'Saved. Syncing earning rules with Toki.':'Points settings saved');
         }
       }catch(err){if(el.isConnected)error('points-publish-error',err.message);}
       finally{

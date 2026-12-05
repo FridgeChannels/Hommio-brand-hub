@@ -60,3 +60,15 @@ it.each([2, 3])("blocks survey configuration saves for read-only account status 
   expect(rpc).not.toHaveBeenCalled();
   expect(from).not.toHaveBeenCalled();
 });
+
+it("requires the grouped survey write contract so older databases cannot acknowledge discarded groups",async()=>{
+  rpc.mockImplementation(async name=>name==="hommio_change_grouped_survey"
+    ?{error:{code:"PGRST202"},data:null}:{error:null,data:{id:boxId}});
+  const payload={id:boxId,revision:1,action:"save",data:{audience:[],audienceGroups:[{id:boxId}]}};
+  const req=Object.assign(Readable.from([Buffer.from(JSON.stringify(payload))]),{method:"POST"});
+  const res={setHeader:vi.fn(),writeHead:vi.fn(),end:vi.fn()};
+  const url=new URL("http://localhost/api/admin/surveys?view=live&channel=dtc");
+  await handleAdminSurveysApi(req as unknown as IncomingMessage,res as unknown as ServerResponse,url.pathname,url);
+  expect(res.writeHead.mock.calls[0]?.[0]).toBe(503);
+  expect(rpc.mock.calls[0]?.[0]).toBe("hommio_change_grouped_survey");
+});

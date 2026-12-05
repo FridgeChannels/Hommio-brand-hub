@@ -2,8 +2,14 @@
   'use strict';
   const cookieName = 'hommio_channel';
   const legacyKey = 'hommio.brand.v11.sales-channel';
-  const valid = value => value === 'dtc' || value === 'amazon';
   const filePreview = location.protocol === 'file:';
+  const hostedWorkspace = new URL(document.baseURI).pathname === '/brand-ui-assets/';
+  if (hostedWorkspace) {
+    const snapshot = document.getElementById('brand-account');
+    window.brandAccount = snapshot && JSON.parse(snapshot.textContent);
+  }
+  const available = window.brandAccount?.channels ?? ['dtc', 'amazon'];
+  const valid = value => available.includes(value);
 
   function readCookie() {
     return document.cookie.split(';').map(part => part.trim())
@@ -23,17 +29,19 @@
   function read() {
     const cookie = readCookie();
     if (valid(cookie)) return cookie;
+    if (cookie !== undefined) {
+      save(available[0]);
+      return available[0];
+    }
     try {
       const old = localStorage.getItem(legacyKey) || localStorage.getItem('hommio-admin-channel');
       if (valid(old) && (filePreview || save(old))) return old;
     } catch { /* Default for a browser with storage disabled. */ }
-    return 'dtc';
+    return available[0];
   }
-  window.brandChannel = { read, save, valid };
+  window.brandChannel = { available, read, save, valid };
 
-  if (new URL(document.baseURI).pathname !== '/brand-ui-assets/') return;
-  const snapshot = document.getElementById('brand-account');
-  window.brandAccount = snapshot && JSON.parse(snapshot.textContent);
+  if (!hostedWorkspace) return;
   const authUserId = window.brandAccount?.authUser.id;
   let leaving = false;
   function checkIdentity(id) {

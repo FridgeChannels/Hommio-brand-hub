@@ -94,7 +94,7 @@ export function rememberLoginCustomer(customer: CustomerRecord): void {
 
 const customerReads = new Map<string, Promise<CustomerRecord | null>>();
 
-function loadCustomer(authUserId: string): Promise<CustomerRecord | null> {
+export function loadCustomer(authUserId: string): Promise<CustomerRecord | null> {
   const pending = customerReads.get(authUserId);
   if (pending) return pending;
   const read = fetchCustomer(authUserId).finally(() => customerReads.delete(authUserId));

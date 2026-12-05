@@ -1,3 +1,4 @@
+import type { BrandAppearance } from "../api/brand-identity.js";
 import { getSupabase } from "../clients/supabase.client.js";
 
 export interface WalletSettings {
@@ -63,6 +64,15 @@ export async function readWalletSettings(
     logoUrl: data?.wallet_logo_url ?? null,
     shopUrl: data?.wallet_shop_url ?? null,
   };
+}
+
+export async function readWalletBrandSettings(customerId: number): Promise<WalletSettings & {appearance: BrandAppearance | null}> {
+  const {data, error} = await getSupabase().rpc("hommio_wallet_brand_settings", {p_customer:customerId});
+  if (error?.code === "PGRST202" || error?.code === "42883") {
+    return {...await readWalletSettings(customerId), appearance:null};
+  }
+  if (error || !data) throw error ?? new Error("Missing wallet brand settings.");
+  return {logoUrl:data.logoUrl ?? null,shopUrl:data.shopUrl ?? null,appearance:data.appearance ?? null};
 }
 
 export async function saveWalletSettings(

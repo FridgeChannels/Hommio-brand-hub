@@ -7,7 +7,7 @@ import { handleShopifyOAuthCallback } from "../../src/api/shopify-oauth.js";
 
 vi.mock("../../src/lib/auth/getCurrentCustomer.js", () => ({ getCurrentCustomer: vi.fn() }));
 const request = { headers: {}, method: "GET" } as IncomingMessage;
-const identity = { customer: { id: 42 } } as NonNullable<Awaited<ReturnType<typeof getCurrentCustomer>>>;
+const identity = { customer: { id: 42, product_line: "both" }, authUser: { id: "qa" } } as NonNullable<Awaited<ReturnType<typeof getCurrentCustomer>>>;
 
 function response() {
   const res = new ServerResponse(request);
@@ -48,6 +48,41 @@ it("strips invalid channel hints without replacing the preference", async () => 
   await serveStatic("/brand/orders", res, new URLSearchParams("channel=nope&order=20"), request);
   expect(res.getHeader("Location")).toBe("/brand/orders?order=20");
   expect(res.getHeader("Set-Cookie")).toBeUndefined();
+});
+
+describe("account sales channels", () => {
+  it.each([
+    { product_line: "dtc", cookie: "amazon", channels: ["dtc"], correction: "dtc" },
+    { product_line: "asin_plus", cookie: "dtc", channels: ["amazon"], correction: "amazon" },
+    { product_line: "asin_plus", cookie: undefined, channels: ["amazon"], correction: "amazon" },
+    { product_line: "both", cookie: "amazon", channels: ["dtc", "amazon"], correction: undefined },
+    { product_line: null, cookie: "amazon", channels: ["dtc"], correction: "dtc" },
+  ] as const)("uses $product_line for an existing $cookie preference", async ({ product_line, cookie, channels, correction }) => {
+    vi.mocked(getCurrentCustomer).mockResolvedValue({ ...identity, customer: { ...identity.customer, product_line } });
+    const channelRequest = { ...request, headers: cookie ? { cookie: "hommio_channel=" + cookie } : {} } as IncomingMessage;
+    const res = response();
+    await serveStatic("/brand/settings/account", res, new URLSearchParams(), channelRequest);
+    expect(res.statusCode).toBe(200);
+    if (correction) expect(String(res.getHeader("Set-Cookie"))).toContain("hommio_channel=" + correction);
+    else expect(res.getHeader("Set-Cookie")).toBeUndefined();
+    const html = String(vi.mocked(res.end).mock.calls[0][0]);
+    const account = JSON.parse(html.match(/<script id="brand-account" type="application\/json">(.*?)<\/script>/)?.[1] ?? "null");
+    expect(account.channels).toEqual(channels);
+  });
+
+  it.each([
+    ["dtc", "amazon", "/reorder/orders/QA-120", "dtc", "/brand/orders?order=QA-120"],
+    ["asin_plus", "dtc", "/brand/orders?channel=dtc&order=QA-120", "amazon", "/brand/orders?order=QA-120"],
+  ] as const)("redirects a %s account from an unavailable bookmark", async (product_line, cookie, source, correction, destination) => {
+    vi.mocked(getCurrentCustomer).mockResolvedValue({ ...identity, customer: { ...identity.customer, product_line } });
+    const url = new URL(source, "http://localhost");
+    const channelRequest = { ...request, headers: { cookie: "hommio_channel=" + cookie } } as IncomingMessage;
+    const res = response();
+    await serveStatic(url.pathname, res, url.searchParams, channelRequest);
+    expect(res.statusCode).toBe(302);
+    expect(res.getHeader("Location")).toBe(destination);
+    expect(String(res.getHeader("Set-Cookie"))).toContain("hommio_channel=" + correction);
+  });
 });
 
 describe("one Brand Hub workspace", () => {
@@ -149,6 +184,80 @@ it("prefetches the same Amazon channel as the workspace Cookie", async () => {
   runInNewContext(context, browser);
   runInNewContext(prefetch, browser);
   expect(fetch.mock.calls[0][0]).toBe("/api/admin/products?view=catalog&channel=amazon");
+});
+
+it("rejects an unavailable browser preference before the first product read", async () => {
+  const {readFile} = await import("node:fs/promises");
+  const {runInNewContext} = await import("node:vm");
+  const context = await readFile("docs/design/brand-hub-v1.1/workspace-context.js", "utf8");
+  const prefetch = await readFile("docs/design/brand-hub-v1.1/first-resource-read.js", "utf8");
+  const fetch = vi.fn().mockResolvedValue({});
+  const window = Object.assign(new EventTarget(), {fetch});
+  const document = Object.assign(new EventTarget(), {
+    cookie: "hommio_channel=dtc", baseURI: "http://localhost/brand-ui-assets/",
+    getElementById: () => ({ textContent: JSON.stringify({ authUser: { id: "qa" }, channels: ["amazon"] }) }),
+  });
+  const browser = { window, document, history: {state:null}, location: new URL("http://localhost/brand/resources/products"), URL, URLSearchParams, fetch };
+  runInNewContext(context, browser);
+  runInNewContext(prefetch, browser);
+  expect(fetch.mock.calls[0][0]).toBe("/api/admin/products?view=catalog&channel=amazon");
+  expect(document.cookie).toMatch(/^hommio_channel=amazon;/);
+});
+
+it.each([
+  { channels: ["dtc"], initial: "dtc" },
+  { channels: ["amazon"], initial: "amazon" },
+  { channels: ["dtc", "amazon"], initial: "amazon" },
+])("renders and switches only the available sales channels $channels", async ({ channels, initial }) => {
+  const { readFile } = await import("node:fs/promises");
+  const { runInNewContext } = await import("node:vm");
+  const [context, hub] = await Promise.all(["workspace-context.js", "hub.js"].map(file =>
+    readFile(`docs/design/brand-hub-v1.1/${file}`, "utf8")));
+  const topbar = { innerHTML: "" };
+  const sidebar = { querySelector: () => ({ scrollTop: 0 }) };
+  const content = { querySelector: () => null, querySelectorAll: () => [] };
+  const overlay = new EventTarget();
+  const elements = { topbar, sidebar, content, overlay, "brand-account": {
+    textContent: JSON.stringify({ authUser: { id: "qa" }, channels }),
+  } };
+  const selector = { value: initial, getAttribute: (name: string) => name === "data-change" ? "shell-channel" : null };
+  const document = Object.assign(new EventTarget(), {
+    baseURI: "http://localhost/brand-ui-assets/", cookie: "hommio_channel=" + initial,
+    body: { classList: { contains: () => false }, hasAttribute: () => false },
+    getElementById: (id: keyof typeof elements) => elements[id],
+    querySelector: (query: string) => query === '[data-change="shell-channel"]' ? selector : null,
+  });
+  const location = Object.assign(new URL("http://localhost/brand/settings/account"), { reload: vi.fn() });
+  const window = Object.assign(new EventTarget(), { fetch: vi.fn() });
+  const browser = { document, window, location, history: { state: null, replaceState: vi.fn() }, URL,
+    matchMedia: () => Object.assign(new EventTarget(), { matches: false }) };
+  runInNewContext(context, browser);
+
+  function render() {
+    runInNewContext(hub, browser);
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    const options = [...topbar.innerHTML.matchAll(/<option value="([a-z]+)"/g)].map(([, value]) => value);
+    expect(options).toEqual(channels.length === 2 ? channels : []);
+  }
+  function choose(value: string) {
+    selector.value = value;
+    const event = new Event("change");
+    Object.defineProperty(event, "target", { value: { closest: () => selector } });
+    document.dispatchEvent(event);
+  }
+
+  render();
+  if (channels.length === 1) {
+    expect(topbar.innerHTML).toContain(initial === "dtc" ? "<strong>DTC</strong>" : "<strong>Amazon</strong>");
+    choose(initial === "dtc" ? "amazon" : "dtc");
+    expect(location.reload).not.toHaveBeenCalled();
+  } else {
+    choose("dtc");
+    expect(document.cookie).toMatch(/^hommio_channel=dtc;/);
+    choose("amazon");
+    expect(document.cookie).toMatch(/^hommio_channel=amazon;/);
+    expect(location.reload).toHaveBeenCalledTimes(2);
+  }
 });
 
 it("reuses the verified account and starts its first resource read in the HTML response", async () => {

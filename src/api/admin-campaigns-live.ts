@@ -15,6 +15,20 @@ import { openExperiencePreview } from "./experience-preview.js";
 const endpoint = "/api/admin/campaigns";
 const audienceEndpoint = endpoint + "/audience";
 
+async function checkActivityLinks(customerId: number, channel: Channel, payload?: Record<string, unknown>) {
+  const groups = Array.isArray(payload?.audienceGroups) ? payload.audienceGroups : [];
+  const targets = [payload?.banner, ...groups.map(group => group?.experience)];
+  const links = new Set<string>();
+  for (const target of targets) {
+    if (target?.destinationType === "activity" && typeof target.url === "string") links.add(target.url);
+  }
+  if (!links.size) return;
+  const resolve = await cardOutbound({ customer_id: customerId, channel });
+  for (const link of links) {
+    if (!resolve(link)) throw new Error(`This activity link cannot open on a consumer card: ${link}. Check the destination and this channel’s tracking settings.`);
+  }
+}
+
 async function campaignOptions(customerId: number, channel: Channel) {
   const db = getSupabase();
   const [audience, products, surveys, issuing, coupons] = await Promise.all([
@@ -170,7 +184,7 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         return;
       }
       const scope = {p_customer:customerId,p_channel:channel};
-      const {data,error} = id ? await db.rpc("hommio_campaign_v11_rows",{...scope,p_id:id})
+      const {data,error} = id ? await db.rpc("hommio_campaign_editor_rows",{...scope,p_id:id})
         : await db.rpc("hommio_campaign_v11_list",scope);
       if (error) throw error;
       json(res, 200, {channel, campaigns:data ?? [], ...(id && {detailId:id})});
@@ -229,6 +243,7 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         errorJson(res, 400, "Choose a priority from 1 to " + MAX_BANNER_POSITIONS + ".");
         return;
       }
+      if (body.action === "publish") await checkActivityLinks(customerId, channel, payload);
       if (body.action === "publish" && req.headers?.["x-setup-context"]) finishAttempt = await setupAttempt(req, res, customerId, channel, "publish");
       if (finishAttempt) await assertGuidedBatchTargets(customerId, channel, payload);
       const grouped = changesConfiguration && payload?.audienceMode === "groups";
