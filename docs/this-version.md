@@ -1255,6 +1255,8 @@ F14 可开发。以四步向导取代 Step 04 Creative 规格中的独立 Destin
 
 - F03 食谱每个食材单独上传图片，地址随食谱保存进 `ingredients[].imageUrl`。
 
+2026-12-05 · MOSH QA DTC 存量食谱回填。按已发布食谱和对应食材从消费者参考目录匹配图片，上传到 Supabase Storage。使用现有食谱食材图片字段，实卡逐项检查图片加载。
+
 - 合并口径以 F05 Settings → Preview 画像模拟和 F10 Quikr 可配置链接为准。Campaign Review 保留按登记卡 SN 核对，资源编辑保留各自的只读预览。旧 Engagement Audience 多选和 Quikr 固定优惠入口编辑规格由此取代。
 
 - F14 Campaign Review 移除内嵌 Consumer experience preview 和 SN 表单。此条更新上一版合并口径的 Review 决定。

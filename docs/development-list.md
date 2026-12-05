@@ -2333,6 +2333,8 @@ DTC 品牌运营在 Quikr 的 Find offers 看到 My coupons 与 Available offers
 
 4180 MOSH QA DTC 的「Peanut butter banana toast」三条食材各有独立上传入口。名称及上传控件冷直达／列表点击约 487／381 ms。受控 Chromium 实际选择文件，完成失败重试、并发上传、改名重排、保存重开与移除，覆盖验收桌面尺寸。后端使用实际图片处理，验证 RPC 的 JSON 内容、后台读回和消费者预览地址。Supabase 实库只读核对字段，未写入真实食谱或真实媒体库。
 
+2026-12-05 · MOSH QA DTC 存量食谱回填。按已发布食谱和对应食材从消费者参考目录匹配图片，上传到 Supabase Storage。使用现有食谱食材图片字段，实卡逐项检查图片加载。
+
 ### 2026-12-04 · Preview 与 Quikr 合并口径（可开发）
 
 双方并行改动以远端 F05 和 F10 为准。品牌运营从 Settings → Preview 按画像模拟只读 For You，Campaign Review 继续提供登记卡 SN 核对。取代 Engagement 下独立 Audience 多选的入口和交付方式。食谱、社区及其他资源从各自入口查看对应的只读预览。Quikr 配置表只展示可配置的服务与品牌直达链接，消费者的固定商品与优惠入口继续由目录和券包规则提供。取代 Quikr 固定优惠入口可直接编辑地址的决定。
