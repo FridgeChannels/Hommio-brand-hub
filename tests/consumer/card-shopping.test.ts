@@ -1,19 +1,27 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { handleConsumerCards } from "../../src/api/consumer-cards.js";
 
-const { rpc, from } = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }));
+const { rpc, from, cardContext } = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), cardContext: vi.fn() }));
 vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: () => ({ rpc, from }) }));
 vi.mock("../../src/api/registered-card.js", () => ({
-  cardContext: async () => ({ customer_id: 824, sn: "QA-CARD", channel: "dtc" }),
+  cardContext,
 }));
-vi.mock("../../src/api/card-outbound.js", () => ({
+vi.mock("../../src/api/card-outbound.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/api/card-outbound.js")>(),
   cardOutbound: async () => (url: unknown) => url,
-  publicUrl: (url: unknown) => url,
 }));
 
-it("returns authoritative shopping items during a staggered recommendations rollout", async () => {
-  const item = { id: "item", label: "coffee", purchased: false, revision: 1 };
+const item = { id: "item", label: "coffee", purchased: false, revision: 1 };
+const summary = { sn: "QA-CARD", brand: "Current QA", channel: "dtc", outboundPolicy: 1, items: [item], detailsDeferred: true };
+
+beforeEach(() => {
+  rpc.mockReset();
+  from.mockReset();
+  cardContext.mockReset().mockResolvedValue({ customer_id: 824, sn: "QA-CARD", channel: "dtc", brand: "Registered QA" });
+});
+
+function stubItems() {
   const query = {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
@@ -21,13 +29,59 @@ it("returns authoritative shopping items during a staggered recommendations roll
   };
   query.order.mockReturnValueOnce(query).mockResolvedValueOnce({ data: [item] });
   from.mockReturnValue(query);
-  rpc.mockResolvedValue({ data: null, error: { code: "PGRST202" } });
+}
+
+async function getShopping(search = "") {
   const res = { setHeader: vi.fn(), writeHead: vi.fn(), end: vi.fn() };
   await handleConsumerCards(
     { method: "GET" } as IncomingMessage,
     res as unknown as ServerResponse,
-    new URL("https://test.example/api/consumer/cards/QA-CARD/shopping"),
+    new URL("https://test.example/api/consumer/cards/QA-CARD/shopping" + search),
   );
-  expect(res.writeHead.mock.calls[0]?.[0]).toBe(200);
-  expect(JSON.parse(res.end.mock.calls[0]?.[0])).toEqual({ items: [item], recommendations: [] });
+  return { status: res.writeHead.mock.calls[0]?.[0], data: JSON.parse(res.end.mock.calls[0]?.[0]) };
+}
+
+it("returns authoritative shopping items during a staggered recommendations rollout", async () => {
+  stubItems();
+  rpc.mockImplementation((name: string) => Promise.resolve(name === "hommio_for_you_presentation"
+    ? { data: { appearance: { name: "Current QA" } }, error: null }
+    : { data: null, error: { code: "PGRST202" } }));
+  const result = await getShopping();
+  expect(result.status).toBe(200);
+  expect(result.data).toEqual({
+    sn: "QA-CARD", brand: "Current QA", channel: "dtc", outboundPolicy: 1,
+    items: [item], recommendations: [],
+  });
+});
+
+it("keeps the shopping summary available before the scoped RPC reaches the database", async () => {
+  stubItems();
+  rpc.mockImplementation((name: string) => {
+    if (name === "hommio_card_shopping_list") return Promise.resolve({ data: null, error: { code: "PGRST202" } });
+    if (name === "hommio_for_you_presentation") return Promise.resolve({ data: { appearance: { name: "Current QA" } }, error: null });
+    throw Error("Unexpected RPC: " + name);
+  });
+  expect(await getShopping("?view=list")).toEqual({
+    status: 200,
+    data: summary,
+  });
+  expect(rpc.mock.calls).toEqual([
+    ["hommio_card_shopping_list", { p_sn: "QA-CARD" }],
+    ["hommio_for_you_presentation", { p_customer: 824, p_channel: "dtc" }],
+  ]);
+});
+
+it("reads the saved shopping summary with one scoped database request", async () => {
+  rpc.mockResolvedValue({ data: summary, error: null });
+  expect(await getShopping("?view=list")).toEqual({ status: 200, data: summary });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_card_shopping_list", { p_sn: "QA-CARD" });
+  expect(cardContext).not.toHaveBeenCalled();
+  expect(from).not.toHaveBeenCalled();
+});
+
+it("returns the registration error when the scoped read has no card", async () => {
+  rpc.mockResolvedValue({ data: null, error: null });
+  expect(await getShopping("?view=list")).toEqual({ status: 404, data: { error: "This card has not been registered." } });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_card_shopping_list", { p_sn: "QA-CARD" });
+  expect(cardContext).not.toHaveBeenCalled();
 });

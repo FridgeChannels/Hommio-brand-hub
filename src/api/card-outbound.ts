@@ -2,6 +2,9 @@ import { getSupabase } from "../clients/supabase.client.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { communitySocialUrl } from "../hommio/community-discovery.js";
 import type { CardContext } from "./registered-card.js";
+import type { forYouData } from "./for-you-data.js";
+
+type ForYouPresentation = NonNullable<Parameters<typeof forYouData>[1]>;
 
 function https(value: unknown): URL | null {
   if (typeof value !== "string") return null;
@@ -130,4 +133,27 @@ export async function cardOutbound(card: Pick<CardContext, "customer_id"> & Part
       shop.data?.shop_domain && "https://" + shop.data.shop_domain,
     ],
   });
+}
+
+export async function cardPagePresentation(card: CardContext, savedPresentation?: ForYouPresentation) {
+  if (card.channel !== "dtc") return { identity: undefined, resolveOutbound: await cardOutbound(card) };
+
+  let data = savedPresentation;
+  if (data === undefined) {
+    const result = await getSupabase().rpc("hommio_for_you_presentation", {
+      p_customer: card.customer_id,
+      p_channel: card.channel,
+    });
+    const { error } = result;
+    if (error && error.code !== "PGRST202" && error.code !== "42883") throw error;
+    data = result.data ?? undefined;
+  }
+  return {
+    identity: { sn: card.sn, brand: data?.appearance?.name || card.brand, channel: card.channel, outboundPolicy: 1 },
+    resolveOutbound: data ? outboundResolver({
+      shopOrigins: data.shopOrigins,
+      dtcTag: data.dtcTag,
+      amazonTag: data.amazonTag,
+    }) : await cardOutbound(card),
+  };
 }

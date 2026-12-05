@@ -12,7 +12,8 @@ import { containsPrivateQuikrDetails, matchQuikrGuide } from "../hommio/quikr-in
 import { registeredQuikrMenu, getRegisteredQuikrShortcuts, readQuikrDocumentForSearch } from "./card-quikr-shortcuts.js";
 import { serveCardCommunity } from "./card-community.js";
 import { claimCardCoupon } from "./card-coupon-claim.js";
-import { cardOutbound, cardMediaUrl, publicUrl } from "./card-outbound.js";
+import { cardOutbound, cardMediaUrl, cardPagePresentation, publicUrl } from "./card-outbound.js";
+import { editKitchenBatch, validKitchenBatch } from "./card-shopping.js";
 import { recipeLibrary } from "../repositories/hommio-recipes.repo.js";
 import { serveRecipePreview } from "./recipe-preview.js";
 import { serveExperiencePreview } from "./experience-preview.js";
@@ -36,22 +37,30 @@ async function memberHome(req:IncomingMessage,card:CardContext) {
   return data;
 }
 async function items(card: CardContext) {
-  const { data, error } = await getSupabase()
+  const read = (fields: string) => getSupabase()
     .from("hommio_list_item")
-    .select("id,label,purchased,revision")
+    .select(fields)
     .eq("customer_id", card.customer_id)
     .eq("sn", card.sn)
     .order("created_at")
     .order("id");
-  if (error) throw error;
-  return data;
+  const fields = "id,label,purchased,revision";
+  const current = await read(fields + ",kitchen");
+  if (!current.error) {
+    const list = current.data ?? [];
+    return { items: list, ...(list.every(row => Object.hasOwn(row, "kitchen")) && { kitchenVersion: 1 }) };
+  }
+  if (!["42703", "PGRST204"].includes(current.error.code)) throw current.error;
+  const legacy = await read(fields);
+  if (legacy.error) throw legacy.error;
+  return { items: legacy.data ?? [] };
 }
-async function body(req: IncomingMessage) {
+async function body(req: IncomingMessage, limit = 8192) {
   const chunks: Buffer[] = [];
   let length = 0;
   for await (const chunk of req) {
     length += chunk.length;
-    if (length > 8192) throw new Error("invalid_body");
+    if (length > limit) throw new Error("invalid_body");
     chunks.push(chunk);
   }
   try {
@@ -149,6 +158,21 @@ export async function handleConsumerCards(
         });
       }
       return true;
+    }
+    const listView = action === "shopping" && req.method === "GET" && url.searchParams.get("view") === "list";
+    if (listView) {
+      const { data, error } = await getSupabase().rpc("hommio_card_shopping_list", { p_sn: sn });
+      if (error && error.code !== "PGRST202" && error.code !== "42883") throw error;
+      if (!error) {
+        if (data === null) {
+          errorJson(res, 404, "This card has not been registered.");
+          return true;
+        }
+        if (data.channel === "dtc") {
+          json(res, 200, data);
+          return true;
+        }
+      }
     }
     const card = await cardContext(sn);
     if (!card) {
@@ -320,10 +344,16 @@ export async function handleConsumerCards(
       if (error) throw error;
       json(res, 200, { recorded: true });
     } else if (action === "shopping") {
+      if (card.channel === "dtc" && listView) {
+        const [list, { identity }] = await Promise.all([items(card), cardPagePresentation(card)]);
+        json(res, 200, { ...identity, ...list, detailsDeferred: true });
+        return true;
+      }
       if (req.method === "POST") {
-        const v = await body(req),
-          mode = v.action ?? "add";
-        if (
+        const v = await body(req, 64 * 1024);
+        const mode = v.action ?? "add";
+        const batch = mode === "batch";
+        if (batch ? !validKitchenBatch(v) : (
           !uuid.test(v.id) ||
           !uuid.test(v.operationId) ||
           !["add", "edit", "remove"].includes(mode) ||
@@ -334,22 +364,23 @@ export async function handleConsumerCards(
           (mode !== "add" &&
             (!Number.isInteger(v.revision) || v.revision < 1)) ||
           (mode === "edit" && typeof v.purchased !== "boolean")
-        ) {
+        )) {
           errorJson(res, 400, "Invalid shopping item.");
           return true;
         }
-        const { error } = card.toki && mode==="add"
-          ? await tokiCardAction(req,card,action,v).then(()=>({error:null}),error=>({error}))
-          : await getSupabase().rpc("hommio_edit_list", {
-          p_customer: card.customer_id,
-          p_sn: sn,
-          p_operation: v.operationId,
-          p_id: v.id,
-          p_action: mode,
-          p_label: mode === "remove" ? null : v.label.trim(),
-          p_purchased: mode === "edit" ? v.purchased : null,
-          p_revision: mode === "add" ? null : v.revision,
-        });
+        const error = batch ? await editKitchenBatch(req, card, v)
+          : card.toki && mode === "add"
+            ? await tokiCardAction(req, card, action, v).then(() => null, error => error)
+            : (await getSupabase().rpc("hommio_edit_list", {
+              p_customer: card.customer_id,
+              p_sn: sn,
+              p_operation: v.operationId,
+              p_id: v.id,
+              p_action: mode,
+              p_label: mode === "remove" ? null : v.label.trim(),
+              p_purchased: mode === "edit" ? v.purchased : null,
+              p_revision: mode === "add" ? null : v.revision,
+            })).error;
         if (error) {
           if (["40001", "23505"].includes(error.code)) {
             errorJson(res, 409, "The list changed. Please refresh.");
@@ -358,10 +389,10 @@ export async function handleConsumerCards(
           throw error;
         }
       }
-      const [list, recommendations, resolveOutbound, recipes] = await Promise.all([
+      const [list, recommendations, { identity, resolveOutbound }, recipes] = await Promise.all([
         items(card),
         getSupabase().rpc("hommio_shopping_recommendations", { p_sn: sn }),
-        cardOutbound(card),
+        cardPagePresentation(card),
         recipeLibrary(card.customer_id, card.channel, false),
       ]);
       // Recommendation rollout must not interrupt the household list.
@@ -369,10 +400,12 @@ export async function handleConsumerCards(
         throw recommendations.error;
       }
       json(res, 200, {
-        items: list,
+        ...identity,
+        ...list,
         ...(recipes && { recipes: recipes.map(recipe => ({
           ...recipe,
           imageUrl: cardMediaUrl(recipe.imageUrl),
+          ...(recipe.thumbnailUrl !== undefined && { thumbnailUrl: cardMediaUrl(recipe.thumbnailUrl) }),
           ingredients: recipe.ingredients.map(ingredient => ({
             ...ingredient,
             ...(ingredient.imageUrl !== undefined && { imageUrl: cardMediaUrl(ingredient.imageUrl) }),

@@ -30,6 +30,10 @@
 | POST /quikr | 按正式渠道读品牌说明，返回零或一个可访问结果。 |
 | POST /events | 真实打开、商品与跳转事件。id 使用操作 UUID。渠道由服务端决定。 |
 
+DTC 的 `GET /shopping?view=list` 先返回卡片身份和清单。消费者随后通过 `GET /shopping` 获取食谱与商品搭配。
+
+安装 `20261205055600_hommio_card_kitchen.sql` 后，购物清单返回 `kitchenVersion: 1`，条目附带 `kitchen`（手写量、菜谱份量来源和待购顺序）。同一购物 POST 接收 `action: "batch"`、操作 UUID、当前条目 ID 对修订号的 `expected` 映射和 `changes`。各变化继续使用 add、edit、remove；新增和编辑提供当前条目的 `kitchen`。事务核对同卡清单版本后一次提交，冲突返回 409。旧调用方继续使用逐项合同。旧库逐项保存时不持久化菜谱份量来源。
+
 生产部署须让消费者站点的 `/api/consumer/*` 请求到达品牌服务，设置 `HOMMIO_CONSUMER_ORIGIN` 为消费者站点 HTTPS origin，并在该店铺 Customer Account 应用允许 `<origin>/api/consumer/shopify/callback`。开发可使用同源 Vite 代理。普通购买链接没有 Shopify 顾客号、访问令牌或购物者身份。旧 FC 的 OAuth 和钱包由原入口继续负责，旧卡绑定不会转换成新手机会话。
 
 切换已登记卡时应一并启用消费者构建参数 `VITE_HOMMIO_CARD_ENTRY=true` 和品牌端 `HOMMIO_CONSUMER_ORIGIN`。旧 FC 的登录、解绑和已开始的旧授权回调会把已登记卡带回本机账号页；旧 tap 查询不再返回其历史顾客号。旧卡继续使用既有入口。

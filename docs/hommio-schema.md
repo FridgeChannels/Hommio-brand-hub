@@ -666,7 +666,12 @@ Amazon 券上的 ASIN。一张券可以有多个。Shopify 和 Toki 不写。
 | customer_id | bigint | 是 | - | 品牌 |
 | sn | text | 是 | - | 哪张卡 |
 | label | text | 是 | - | 持卡人写的内容 |
+| purchased | boolean | 是 | false | 当前是否已购 |
+| revision | integer | 是 | 1 | 同卡并发保护 |
+| kitchen | jsonb | 否 | - | 手写量、菜谱份量来源数组与待购顺序 |
 | created_at | timestamptz | 是 | now() | 写入时间 |
+
+`hommio_edit_kitchen_batch` 锁定同一张卡，核对清单修订快照，在一个事务复用现有购物条目和积分操作，写入 `kitchen` 并记录批量操作号。旧客户改名时清除原数量来源。卡的轻量读取返回 `kitchenVersion`，作为消费者启用批量操作的标记。
 
 ## 社区
 
