@@ -8,6 +8,7 @@ import { cardMediaUrl } from "./card-outbound.js";
 import { createRecipePreview, editedRecipePreview } from "./recipe-preview.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
+import { isReadonlyWorkspaceRequest } from "../lib/auth/getCurrentCustomer.js";
 import { loadRecipes, loadProducts, freshWorkspace, persistRecipe } from "./brand-store.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
@@ -143,6 +144,10 @@ export async function handleAdminRecipesApi(
         listCampaignProducts(customerId, channel),
       ]);
       json(res, 200, { recipes, products });
+      return true;
+    }
+    if (isReadonlyWorkspaceRequest(req)) {
+      errorJson(res, 403, "This account is read-only");
       return true;
     }
     const workspace = await freshWorkspace(customerId, loadRecipes, loadProducts);

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
 import { json, errorJson } from "./http.js";
@@ -6,22 +7,55 @@ import {
   cardOAuthCallback,
 } from "./card-account.js";
 import { cardContext, type CardContext } from "./registered-card.js";
-import { forYouData } from "./for-you-data.js";
+import { forYouData, type ForYouModel, type ForYouPresentation } from "./for-you-data.js";
 import { serveQuikrVoice } from "./quikr-voice.js";
 import { containsPrivateQuikrDetails, matchQuikrGuide } from "../hommio/quikr-interpret.js";
-import { registeredQuikrMenu, getRegisteredQuikrShortcuts, readQuikrDocumentForSearch } from "./card-quikr-shortcuts.js";
-import { serveCardCommunity } from "./card-community.js";
+import { registeredQuikrMenu, getRegisteredQuikrShortcuts, quikrDeliveryUrl, readQuikrDocumentForSearch } from "./card-quikr-shortcuts.js";
+import { serveCardCommunity, type CardCommunityRead } from "./card-community.js";
 import { claimCardCoupon } from "./card-coupon-claim.js";
-import { cardOutbound, cardMediaUrl, cardPagePresentation, publicUrl } from "./card-outbound.js";
+import { cardOutbound, cardMediaUrl, cardPagePresentation, outboundResolver, publicUrl } from "./card-outbound.js";
 import { editKitchenBatch, validKitchenBatch } from "./card-shopping.js";
 import { recipeLibrary } from "../repositories/hommio-recipes.repo.js";
 import { serveRecipePreview } from "./recipe-preview.js";
 import { serveExperiencePreview } from "./experience-preview.js";
 import { cardSessionHash, currentTokiMember, sendTokiEarning, tokiCardAction, tokiWallet } from "./card-loyalty.js";
 import { refreshQuikrSnapshot } from "../repositories/hommio-quikr.repo.js";
-import { cardRecords } from "../repositories/card-records.repo.js";
+import { cardRecords, hommioWalletRecords, type HommioWalletSnapshot } from "../repositories/card-records.repo.js";
+import { bannerMediaPath, preloadPublicBanner, serveCardBannerMedia } from "./card-banner-media.js";
+import { cardHeroDataUrl } from "../hommio/card-hero-image.js";
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+interface CardHomeRead {
+  card: CardContext;
+  home?: ForYouModel | null;
+  presentation?: ForYouPresentation;
+  hasReadyCoupon?: boolean | null;
+  heroWebp?: string | null;
+}
+
+interface CardWalletRead {
+  card: CardContext;
+  wallet?: HommioWalletSnapshot & { outbound: Parameters<typeof outboundResolver>[0] };
+}
+
+async function readCardPage<T>(name: "hommio_card_home_read" | "hommio_card_home_with_hero" | "hommio_card_wallet_read" | "hommio_card_community_read", sn: string): Promise<T | null | undefined> {
+  const { data, error } = await getSupabase().rpc(name, { p_sn: sn });
+  if (error?.code === "PGRST202" || error?.code === "42883") return undefined;
+  if (error) throw error;
+  return data;
+}
+
+function sendRegisteredHome(res: ServerResponse, sn: string, model: ForYouModel, presentation?: ForYouPresentation,
+  hasReadyCoupon?: boolean | null, heroWebp?: string | null) {
+  const page = forYouData(model, presentation);
+  const first = page.banners[0];
+  const initialHeroImage = page.channel === "dtc" && first?.imageUrl ? cardHeroDataUrl(heroWebp) : undefined;
+  if (page.channel === "dtc" && first?.imageUrl && !initialHeroImage) first.imageUrl = preloadPublicBanner(first.imageUrl);
+  json(res, 200, { sn, outboundPolicy: 1, ...page, ...(initialHeroImage && { initialHeroImage }),
+    ...(typeof hasReadyCoupon === "boolean" && { hasReadyCoupon }) });
+}
+
 async function home(sn: string, includeStorefront = false) {
   const { data, error } = await getSupabase().rpc(includeStorefront ? "hommio_storefront_home" : "hommio_home", { p_sn: sn });
   if (error) throw error;
@@ -74,6 +108,7 @@ export async function handleConsumerCards(
   res: ServerResponse,
   url: URL,
 ): Promise<boolean> {
+  if (url.pathname.startsWith(bannerMediaPath)) return serveCardBannerMedia(req, res, url);
   const callback = url.pathname === "/api/consumer/shopify/callback";
   const match =
     /^\/api\/consumer\/cards\/([a-zA-Z0-9-]{4,80})(?:\/(shopping|connect|disconnect|me|records|community|quikr|events|recipe-read|coupons\/([0-9a-fA-F-]{36})\/claim|earn-surveys(?:\/([0-9a-fA-F-]{36}))?))?$/.exec(
@@ -174,13 +209,26 @@ export async function handleConsumerCards(
         }
       }
     }
-    const card = await cardContext(sn);
+    const wantsHero = action === "home" && req.headers?.["x-hommio-hero"] === "inline";
+    const homeWithHero = wantsHero ? await readCardPage<CardHomeRead>("hommio_card_home_with_hero", sn) : undefined;
+    const homeRead = action === "home" && homeWithHero === undefined
+      ? await readCardPage<CardHomeRead>("hommio_card_home_read", sn) : homeWithHero;
+    const walletRead = action === "records" ? await readCardPage<CardWalletRead>("hommio_card_wallet_read", sn) : undefined;
+    const communityRead = action === "community" && req.method === "GET"
+      ? await readCardPage<CardCommunityRead>("hommio_card_community_read", sn) : undefined;
+    const card = homeRead === null || walletRead === null || communityRead === null
+      ? null : homeRead?.card ?? walletRead?.card ?? communityRead?.card ?? await cardContext(sn);
     if (!card) {
       errorJson(res, 404, "This card has not been registered.");
       return true;
     }
     if (voiceRequest) { await serveQuikrVoice(req, res, card.customer_id, sn); return true; }
     if (action === "home") {
+      if (homeRead && "home" in homeRead) {
+        if (!homeRead.home) errorJson(res, 404, "This card has not been registered.");
+        else sendRegisteredHome(res, sn, homeRead.home, homeRead.presentation, homeRead.hasReadyCoupon, homeWithHero?.heroWebp);
+        return true;
+      }
       const [model, presentation] = await Promise.all([memberHome(req,card),
         getSupabase().rpc("hommio_for_you_presentation",{p_customer:card.customer_id,p_channel:card.channel})]);
       if(presentation.error)throw presentation.error;
@@ -188,20 +236,23 @@ export async function handleConsumerCards(
         errorJson(res, 404, "This card has not been registered.");
         return true;
       }
-      json(res, 200, {sn,outboundPolicy:1,...forYouData(model,presentation.data ?? {})});
+      sendRegisteredHome(res, sn, model, presentation.data ?? {});
       return true;
     }
     if (action === "community") {
-      await serveCardCommunity(req, res, card, req.method === "POST" ? await body(req) : undefined);
+      await serveCardCommunity(req, res, card, req.method === "POST" ? await body(req) : undefined, communityRead ?? undefined);
       return true;
     }
     if (action === "quikr" && req.method === "GET") {
-      const result = await getRegisteredQuikrShortcuts(sn);
+      const [result, dtcOutbound] = await Promise.all([
+        getRegisteredQuikrShortcuts(sn),
+        card.channel === "dtc" ? cardOutbound(card) : undefined,
+      ]);
       if (result) {
-        const resolveOutbound = await cardOutbound(card);
+        const resolveOutbound = dtcOutbound ?? await cardOutbound(card);
         const shortcuts = result.shortcuts
           .filter(shortcut => card.channel === "dtc" || shortcut.id !== "coupons")
-          .map(shortcut => ({ ...shortcut, url: resolveOutbound(shortcut.url) }));
+          .map(shortcut => ({ ...shortcut, url: resolveOutbound(quikrDeliveryUrl(shortcut.url)) }));
         json(res, 200, { shortcuts });
       } else errorJson(res, 404, "This card has not been registered.");
       return true;
@@ -256,9 +307,10 @@ export async function handleConsumerCards(
     if (action === "me" || action === "connect" || action === "disconnect")
       await cardAccount(req, res, card, action);
     else if (action === "records") {
-      const [records,resolveOutbound,personal] = await Promise.all([
-        cardRecords(card),cardOutbound(card),card.toki ? tokiWallet(req,card) : undefined,
-      ]);
+      const snapshot = walletRead?.wallet;
+      const [records, resolveOutbound, personal] = snapshot
+        ? [hommioWalletRecords(card, snapshot), outboundResolver(snapshot.outbound), undefined] as const
+        : await Promise.all([cardRecords(card), cardOutbound(card), card.toki ? tokiWallet(req, card) : undefined]);
       const { toki, ...wallet } = records as typeof records & { toki?: boolean };
       const loyalty = personal ?? (toki ? await tokiWallet(req,card) : undefined);
       const coupons = wallet.coupons.map(coupon => "shopUrl" in coupon
@@ -286,6 +338,7 @@ export async function handleConsumerCards(
         !uuid.test(v.id) ||
         ![
           "open_card",
+          "product_impression",
           "recommendation_click",
           "purchase_cta_click",
           "community_product_click",
@@ -305,6 +358,23 @@ export async function handleConsumerCards(
         json(res,200,await tokiCardAction(req,card,action,{id:v.id,name:v.name,product_id:v.properties?.product_id})); return true;
       }
       const db = getSupabase();
+      if (v.name === "product_impression") {
+        const productId = v.properties?.product_id;
+        if (card.channel !== "dtc" || typeof productId !== "string" || !uuid.test(productId)) {
+          errorJson(res, 400, "Choose a valid DTC recommendation.");
+          return true;
+        }
+        const { data, error } = await db.from("hommio_product_list_item")
+          .select("product_id,hommio_product!inner(id)")
+          .eq("customer_id", card.customer_id).eq("channel", card.channel).eq("product_id", productId)
+          .or("status.is.null,status.not.in.(draft,archived)", { referencedTable: "hommio_product" })
+          .maybeSingle();
+        if (error) throw error;
+        if (!data) {
+          errorJson(res, 404, "This product is no longer featured on the card.");
+          return true;
+        }
+      }
       if (v.name === "open_card") {
         const { error } = await db.rpc("hommio_record_card_open", {
           p_customer: card.customer_id, p_sn: card.sn, p_event: v.id,
@@ -326,6 +396,27 @@ export async function handleConsumerCards(
       ]) {
         const val = v.properties?.[key];
         if (typeof val === "string" && val.length <= 500) properties[key] = val;
+      }
+      if (card.channel === "dtc" && v.name === "quikr_open") {
+        delete properties.query;
+        const searchId = v.properties?.search_id;
+        if (searchId !== undefined) {
+          if (typeof searchId !== "string" || !uuid.test(searchId) || !properties.candidate_id) {
+            errorJson(res, 400, "Choose a valid search result.");
+            return true;
+          }
+          const { data, error } = await db.from("hommio_event").select("properties")
+            .eq("id", searchId).eq("customer_id", card.customer_id).eq("channel", card.channel)
+            .eq("sn", card.sn).eq("name", "quikr_search").maybeSingle();
+          if (error) throw error;
+          const resultIds = data?.properties?.result_ids;
+          if (!Array.isArray(resultIds) || !resultIds.includes(properties.candidate_id)) {
+            errorJson(res, 400, "Choose a valid search result.");
+            return true;
+          }
+          properties.search_id = searchId.toLowerCase();
+          if (typeof data?.properties?.query === "string") properties.query = data.properties.query;
+        }
       }
       const { error } = await db
         .from("hommio_event")
@@ -445,9 +536,8 @@ export async function handleConsumerCards(
       const visibleProducts = new Set((model?.products ?? []).map((item: {id: string}) => "product:" + item.id));
       const candidates = doc.entries.flatMap((entry) => {
         if (entry.source === "product") return visibleProducts.has(entry.id) ? [{ ...entry, url: resolveOutbound(entry.url) ?? "" }] : [];
-        if (entry.id === "shortcut:products" || entry.id === "shortcut:coupons") {
-          return [{ ...entry, url: "/p/" + sn + (entry.id === "shortcut:coupons" ? "/coupons" : "/quikr") }];
-        }
+        if (entry.id === "shortcut:products") return [{ ...entry, url: "/p/" + sn + "/quikr" }];
+        if (entry.id === "shortcut:coupons") return card.channel === "dtc" ? [{ ...entry, url: "/p/" + sn + "/coupons" }] : [];
         if (entry.source === "coupon") {
           return availableOffers.has(entry.id)
             ? [{ ...entry, url: "/p/" + sn + "/coupons?tab=earn&offer=" + encodeURIComponent(entry.id.slice(7)) }]
@@ -463,9 +553,11 @@ export async function handleConsumerCards(
         return url ? [{ ...entry, url }] : [];
       });
       const result = await matchQuikrGuide(doc.body, candidates, v.text.trim(), process.env.GROQ_API_KEY);
+      const searchId = card.channel === "dtc" ? randomUUID() : undefined;
       const { error: eventError } = await getSupabase()
         .from("hommio_event")
         .insert({
+          ...(searchId && { id: searchId }),
           customer_id: card.customer_id,
           sn,
           channel: card.channel,
@@ -474,10 +566,11 @@ export async function handleConsumerCards(
           properties: {
             query: containsPrivateQuikrDetails(v.text) ? "[private details omitted]" : v.text.trim(),
             outcome: result.found ? "hit" : "none",
+            ...(searchId && { result_ids: result.results.map(entry => entry.id) }),
           },
         });
       if (eventError) console.error("[consumer-cards] Quikr event unavailable");
-      json(res, 200, result);
+      json(res, 200, { ...result, ...(searchId && !eventError && { searchId }) });
     }
   } catch (err) {
     if (err instanceof Error && err.message === "invalid_body")

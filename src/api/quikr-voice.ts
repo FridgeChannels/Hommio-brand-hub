@@ -2,6 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { errorJson, json } from "./http.js";
 
 const maxBytes = 1024 * 1024;
+const turnWindowMs = 60_000;
+const maxTurnsPerCard = 24;
 const active = new Set<string>();
 const recent = new Map<string,number[]>();
 export function voiceEnabled(customerId: number, brands = process.env.QUIKR_VOICE_BRANDS || "", key = process.env.GROQ_API_KEY || "") {
@@ -30,19 +32,26 @@ export async function transcribeVoice(blob: Blob, extension: string, key: string
   return body.text.trim();
 }
 
-function acceptTurn(sn: string) {
+function reserveTurn(sn: string) {
   const now = Date.now();
   let total = 0;
+  let oldest = now;
   for (const [card,times] of recent) {
-    const current = times.filter(t => now - t < 60_000);
-    if (current.length) recent.set(card,current); else recent.delete(card);
+    const current = times.filter(t => now - t < turnWindowMs);
+    if (current.length) {
+      recent.set(card, current);
+      oldest = Math.min(oldest, current[0]);
+    } else recent.delete(card);
     total += current.length;
   }
   const times = recent.get(sn) ?? [];
-  if (active.has(sn) || times.length >= 4 || active.size >= 8 || total >= 40) return false;
+  if (active.has(sn) || active.size >= 8) return 1;
+  const secondsRemaining = (first: number) => Math.max(1, Math.ceil((first + turnWindowMs - now) / 1000));
+  if (times.length >= maxTurnsPerCard) return secondsRemaining(times[0]);
+  if (total >= 40) return secondsRemaining(oldest);
   active.add(sn);
   recent.set(sn,[...times,now]);
-  return true;
+  return 0;
 }
 export async function serveQuikrVoice(req: IncomingMessage, res: ServerResponse, customerId: number, sn: string) {
   const enabled = voiceEnabled(customerId);
@@ -52,7 +61,13 @@ export async function serveQuikrVoice(req: IncomingMessage, res: ServerResponse,
   const ext = acceptsVoiceType(type);
   if (!ext) { errorJson(res,415,"Unsupported recording format."); return; }
   if (Number(req.headers["content-length"]) > maxBytes) { errorJson(res,413,"Try a shorter recording."); return; }
-  if (!acceptTurn(sn)) { errorJson(res,429,"Please wait a moment before recording again."); return; }
+  const retryAfter = reserveTurn(sn);
+  if (retryAfter) {
+    req.resume();
+    res.setHeader("Retry-After", retryAfter);
+    errorJson(res, 429, "Transcription is temporarily busy.");
+    return;
+  }
   const abort = new AbortController();
   const close = () => abort.abort();
   res.once("close",close);

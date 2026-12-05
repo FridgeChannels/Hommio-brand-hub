@@ -316,7 +316,9 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  W["Shopify orders/create Webhook"] --> P["提取 discount_codes"]
+  W["Shopify orders/create、orders/updated、orders/paid Webhook"] --> S{"已验签且有付款确认?"}
+  S -->|已确认付款| P["提取 discount_codes"]
+  S -->|仍待付款| I["成功收件，等待后续通知"]
   KE["Klaviyo Placed Order 事件\n（klaviyo_event.discount_codes）"] -.辅助归因.-> P
   P --> Q{"码命中 fc_coupon_code?"}
   Q -->|否| Z["非 FC 券，忽略"]
@@ -330,7 +332,7 @@ flowchart TD
 
 **为什么 Shopify Webhook 为主、Klaviyo 为辅**：
 
-- Shopify 是订单与核销的**事实源**，`orders/create` 携带准确的 `discount_codes` / `total_discounts` / `order_id`。
+- Shopify 是订单与核销的**事实源**。`orders/create` 和 `orders/updated` 按订单支付状态处理，`orders/paid` 本身就是付款确认。DTC 待支付或仅授权订单保留券包原状态，见[待支付订单与券状态](development-list.md#f06f13--hommio-商家一键授权可开发)。
 - Klaviyo 的 `Placed Order` 事件有同步延迟，且只给「码字符串 + 折扣总额」、不区分券类型（见 Klaviyo 文档 2.4 的限制）。
 - 因此 **核销以 Shopify 为准；Klaviyo Event 仅作交叉校验与营销侧归因**。两条来源都通过 `UNIQUE(customer_id, code, shopify_order_id)` 去重，不会重复核销。
 </aside>

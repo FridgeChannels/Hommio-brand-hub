@@ -19,10 +19,11 @@ vi.mock("../../src/api/card-outbound.js", async (importOriginal) => {
 async function call(method: "GET" | "POST", body?: unknown) {
   const writeHead = vi.fn(),
     end = vi.fn();
+  const card = { sn: "TEST-1", customer_id: 31, channel: "dtc" as const, brand: "Registered QA", box_id: "box" };
   await serveCardCommunity(
     { method } as IncomingMessage,
     { writeHead, end } as unknown as ServerResponse,
-    { sn: "TEST-1", customer_id: 31 },
+    card,
     body,
   );
   return {
@@ -34,7 +35,9 @@ const postId = "00000000-0000-4000-8000-000000000001";
 describe("registered community feed and saves", () => {
   beforeEach(() => rpc.mockReset());
   it("projects only public fields and preserves the matched product and tracked URL", async () => {
-    rpc.mockResolvedValue({
+    rpc.mockImplementation((name: string) => Promise.resolve(name === "hommio_for_you_presentation" ? {
+      data: { appearance: { name: "Current QA" }, dtcTag: "utm_source=community&private=skip", shopOrigins: ["https://store.test"] },
+    } : {
       data: {
         posts: [
           {
@@ -59,9 +62,11 @@ describe("registered community feed and saves", () => {
           },
         ],
       },
-    });
+    }));
     const response = await call("GET");
     expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ sn: "TEST-1", brand: "Current QA", channel: "dtc", outboundPolicy: 1 });
+    expect(response.body).not.toHaveProperty("customer_id");
     expect(rpc).toHaveBeenCalledWith("hommio_card_community", {
       p_sn: "TEST-1",
     });

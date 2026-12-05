@@ -49,6 +49,7 @@
   const stageByNumber = {'1048':7,'1047':6,'1046':1,'1045':7,'1040':8};
   const currentStage = order=>order.live ? stages.indexOf(order.stage) : stageByNumber[order.id.split('-').at(-1)];
   const batchRange = order=>batchesPath+'?order='+encodeURIComponent(order.id);
+  const pendingChannelLabel = 'Channel not registered';
   function shippingAddressLine(address) {
     if (!address) return '';
     return address.formattedAddress || [address.street, address.addressLine2, address.city,
@@ -144,10 +145,10 @@
     const byOrder=new Map(intake.map(order=>[order.id,order]));
     for(const group of batches.orders){
       const order=byOrder.get(group.id);
-      if(!order)continue;
+      if(!order || order.channelRegistrationPending)continue;
       const metadata=new Map((order.demo?.boxes || []).map(box=>[box.id,box]));
       const associated=group.boxes.map(box=>({ ...box,order,serials:box.sns,
-        code:metadata.get(box.id)?.code,createdAt:metadata.get(box.id)?.createdAt }));
+        code:box.boxCode || metadata.get(box.id)?.code,createdAt:metadata.get(box.id)?.createdAt }));
       boxesByOrder.set(order.id,associated);
       for(const box of associated){
         boxes.push(box);
@@ -819,7 +820,7 @@
     return H.head({crumb:'Orders',title:'Orders',desc:'Track your magnet orders from purchase to delivery.',search:listSearch('orders')})+
       '<section class="panel">'+filterBar('orders',[...new Set(orders.map(o=>o.status))])+
       (rows.length?table(['Order ID','Quantity','Product template','Order subtotal','Order date','Order status','Fulfillment stage','Batch ID','Estimated delivery','Ship to'],rows.slice(f.page*3,f.page*3+3).map(o=>
-        tr([route(o.id,ordersPath+'/'+o.id),number(o.quantity),h(o.template),(o.live?h(o.amount||'Not recorded'):money(o.quantity*o.unit)),date(o.date),badge(o.status),badge(stages[currentStage(o)]),h((boxesByOrder.get(o.id)||[]).map(box=>box.id).join(', ')) || badge('Pending'),date(o.delivery),h(shippingAddressLine(o.shippingAddress) || 'To be confirmed')],ordersPath+'/'+o.id)).join('')):noResults('orders'))+
+        tr([route(o.id,ordersPath+'/'+o.id),number(o.quantity),h(o.template),(o.live?h(o.amount||'Not recorded'):money(o.quantity*o.unit)),date(o.date),badge(o.status),badge(stages[currentStage(o)]),h((boxesByOrder.get(o.id)||[]).map(box=>box.id).join(', ')) || badge(o.channelRegistrationPending ? pendingChannelLabel : 'Pending'),date(o.delivery),h(shippingAddressLine(o.shippingAddress) || 'To be confirmed')],ordersPath+'/'+o.id)).join('')):noResults('orders'))+
       paging('orders',rows.length)+'</section>';
   });
   function approvedDesigns(order) {
@@ -850,7 +851,7 @@
     const batchInfo = orderBatches.length
       ? '<details class="order-batches"><summary>'+number(orderBatches.length)+(orderBatches.length===1?' batch':' batches')+'</summary>'+
         '<ul role="list">'+orderBatches.map(batch=>'<li>'+route(batch.id,batchDetailPath(batch.id))+'</li>').join('')+'</ul></details>'
-      : 'No batches assigned';
+      : (order.channelRegistrationPending ? pendingChannelLabel : 'No batches assigned');
     const trackingUrl = H.orderTrackingUrl?.(shipment.url);
     const tracking = [h(shipment.carrier), h(shipment.number)].filter(Boolean).join(' · ');
     const trackingInfo = trackingUrl
@@ -1088,6 +1089,8 @@
   const packing={query:'',found:null,error:'',open:'',scope:null,page:0};
   const packingPageFor=(boxes, id)=>Math.floor(Math.max(0,boxes.findIndex(box=>box.id===id))/batchesPerPage);
   function packingView(orderId,boxId='') {
+    const order=orders.find(row=>row.id===orderId);
+    if(order?.channelRegistrationPending)return H.empty(pendingChannelLabel,'Batches become available after the sales channel is registered.');
     const scopeKey=orderId+'/'+boxId;
     const boxes=boxesByOrder.get(orderId)||[];
     if(packing.scope!==scopeKey){
@@ -1097,7 +1100,7 @@
     packing.page=Math.min(packing.page,Math.max(0,Math.ceil(boxes.length/batchesPerPage)-1));
     const first=packing.page*batchesPerPage;
     const visible=boxes.slice(first,first+batchesPerPage);
-    const orderList=orders.filter(o=>o.id===orderId);
+    const orderList=order?[order]:[];
     const example=boxes[0]?.serials[0];
     const controls='<form class="mx-lookup" data-mx-lookup>'+field('Search serial number','<input type="search" id="mx-serial" value="'+h(packing.query)+'" autocomplete="off" placeholder="'+(example?'e.g. '+h(example):'Serial number')+'">')+'<button type="submit" class="btn secondary">Search</button></form>';
     const result=packing.found?'<p data-sn-result>'+h(packing.query)+' is in '+route(packing.found.id,batchesPath+'/'+encodeURIComponent(packing.found.id))+'.</p>':'';

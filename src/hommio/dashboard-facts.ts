@@ -2,6 +2,7 @@ export type DashboardChannel = "dtc" | "amazon";
 export type MetricBasis = "event" | "estimate" | "report";
 
 export interface FactEvent {
+  id?: string;
   sn: string | null;
   channel: DashboardChannel;
   name: string;
@@ -216,13 +217,13 @@ export function readDashboardFacts(input: {
     sample,
     series,
   });
-  const reportReading = (key: string, display: string | null, sample: boolean): MetricReading => ({
+  const reportReading = (key: string, display: string | null, sample: boolean, unavailableNote = "No report yet"): MetricReading => ({
     key,
     basis: "report",
     state: display === null ? "no_report" : "value",
     display,
     note: display === null
-      ? "No report yet"
+      ? unavailableNote
       : "From the attribution report for this channel. Not tied to a card.",
     sample,
     series: null,
@@ -249,7 +250,12 @@ export function readDashboardFacts(input: {
 
   const currency = reports[0]?.currency;
   const sameCurrency = reports.every((report) => report.currency === currency);
-  const revenueTotal = sameCurrency ? reports.reduce((sum, report) => sum + report.attributedRevenue, 0) : null;
+  const ordered = channel === "dtc" ? [...reports].sort((a, b) => a.periodStart.localeCompare(b.periodStart)) : [];
+  const overlapping = ordered.some((report, index) => index > 0 && report.periodStart <= ordered[index - 1]!.periodEnd);
+  let revenueUnavailable;
+  if (channel === "dtc" && !sameCurrency) revenueUnavailable = "Multiple report currencies";
+  else if (overlapping) revenueUnavailable = "Overlapping report periods";
+  const revenueTotal = sameCurrency && !overlapping ? reports.reduce((sum, report) => sum + report.attributedRevenue, 0) : null;
   const revenueDisplay = reports.length > 0 && currency && revenueTotal !== null ? money(currency, revenueTotal) : null;
   const activeDisplay = active.size > 0 ? String(active.size) : null;
   const repurchaseDisplay = active.size > 0 ? String(repurchase.size) : null;
@@ -278,7 +284,7 @@ export function readDashboardFacts(input: {
   const values: Record<string, MetricReading> = {
     active_household: activity("active_household", activeDisplay, eventSample, activeSeries),
     revenue_household: estimate("revenue_household", repurchaseDisplay, eventSample, repurchaseSeries),
-    cumulative_revenue: reportReading("cumulative_revenue", revenueDisplay, reportSample),
+    cumulative_revenue: reportReading("cumulative_revenue", revenueDisplay, reportSample, revenueUnavailable),
     product_impressions: activity("product_impressions", impressions.length ? String(impressions.length) : null, eventSample),
     recommendation_clicks: activity("recommendation_clicks", clicks.length ? String(clicks.length) : null, eventSample),
     dtc_jump: activity("dtc_jump", channel === "dtc" && jumps.length ? String(jumps.length) : null, eventSample),
@@ -311,7 +317,7 @@ export function readDashboardFacts(input: {
       claims.length || couponJumps.length ? `Claimed ${claims.length}\nLeft with a coupon ${couponJumps.length}` : null,
       eventSample,
     ),
-    verified_attributed_sales: reportReading("verified_attributed_sales", revenueDisplay, reportSample),
+    verified_attributed_sales: reportReading("verified_attributed_sales", revenueDisplay, reportSample, revenueUnavailable),
     repurchase_rate: estimate("repurchase_rate", rateDisplay, eventSample),
     revenue_report: reportReading(
       "revenue_report",

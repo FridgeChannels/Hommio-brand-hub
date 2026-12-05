@@ -3,6 +3,7 @@ import { handleSetupStatus } from "./api/admin-setup-status.js";
 import { createServer, type RequestListener, type ServerResponse } from "node:http";
 import { pathToFileURL } from "node:url";
 import { env } from "./config/env.js";
+import { getSupabase } from "./clients/supabase.client.js";
 import { dispatchShopifyWebhook } from "./api/webhooks/dispatch.js";
 import { parseShopifyWebhookRoute } from "./api/webhooks/shopify-webhook.routes.js";
 import { handleShopifyOrdersCreateWebhook } from "./api/webhooks/shopify-orders.js";
@@ -319,6 +320,24 @@ export const handleRequest: RequestListener = async (req, res) => {
   if (req.method === "GET" && url.pathname === "/health") {
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ status: "ok" }));
+    return;
+  }
+
+  if (req.method === "GET" && pathname === "/ready") {
+    let ready = false;
+    try {
+      const { error } = await getSupabase().from("customer")
+        .select("id", { head: true })
+        .limit(1)
+        .retry(false)
+        .abortSignal(AbortSignal.timeout(2500));
+      ready = !error;
+    } catch {
+      // Keep provider details out of the public response.
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.writeHead(ready ? 200 : 503, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ status: ready ? "ready" : "unavailable" }));
     return;
   }
 

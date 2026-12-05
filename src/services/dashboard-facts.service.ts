@@ -45,11 +45,16 @@ function summarizeLiveActivity(events: FactEvent[], from: string, to: string) {
   const searchesByDay = new Map<string, number>();
   const completionsByDay = new Map<string, number>();
   const terms = new Map<string, { label: string; searches: number; misses: number }>();
+  const trackedSearches = new Map<string, { sn: string; resultIds: unknown[] }>();
+  const resultOpens: FactEvent[] = [];
   let searches = 0, hits = 0, misses = 0, completed = 0, claims = 0, storeVisits = 0;
   for (const event of events) {
     const date = event.occurredAt.slice(0, 10);
     switch (event.name) {
       case "quikr_search": {
+        if (event.channel === "dtc" && event.id && event.sn && Array.isArray(event.properties.result_ids)) {
+          trackedSearches.set(event.id, { sn: event.sn, resultIds: event.properties.result_ids });
+        }
         const missed = event.properties.outcome === "none";
         searches++;
         hits += Number(event.properties.outcome === "hit");
@@ -65,6 +70,9 @@ function summarizeLiveActivity(events: FactEvent[], from: string, to: string) {
         }
         break;
       }
+      case "quikr_open":
+        resultOpens.push(event);
+        break;
       case "complete_survey":
         completed++;
         completionsByDay.set(date, (completionsByDay.get(date) ?? 0) + 1);
@@ -77,10 +85,17 @@ function summarizeLiveActivity(events: FactEvent[], from: string, to: string) {
         break;
     }
   }
+  const openedSearches = new Set<string>();
+  for (const { sn, properties: { search_id: searchId, candidate_id: candidateId } } of resultOpens) {
+    if (typeof searchId !== "string" || typeof candidateId !== "string") continue;
+    const search = trackedSearches.get(searchId);
+    if (search && search.sn === sn && search.resultIds.includes(candidateId)) openedSearches.add(searchId);
+  }
+  const jumpRate = trackedSearches.size ? { numerator: openedSearches.size, denominator: trackedSearches.size } : undefined;
   const days = eachDay(from, to);
   const series = (counts: Map<string, number>) => days.map(date => ({ date, value: counts.get(date) ?? 0 }));
   return {
-    search: { searches, hits, misses, terms: [...terms.values()], series: series(searchesByDay) },
+    search: { searches, hits, misses, terms: [...terms.values()], series: series(searchesByDay), ...(jumpRate && { jumpRate }) },
     survey: { completed, series: series(completionsByDay) },
     coupon: { claims, storeVisits },
   };
@@ -102,7 +117,8 @@ export async function readLiveBrandDashboard(customerId: number, channel: Dashbo
     loadLiveCommunityInventory(customerId, channel).catch(() => null),
     loadLiveDashboardProducts(customerId, channel).catch(() => null),
   ]);
-  const readings = readDashboardFacts({ channel, from, to, facts }).filter(reading => LIVE_METRICS.has(reading.key));
+  const readings = readDashboardFacts({ channel, from, to, facts }).filter(reading =>
+    LIVE_METRICS.has(reading.key) || (channel === "dtc" && reading.key === "product_impressions"));
   const events = facts.events.filter(event => event.occurredAt >= from && event.occurredAt <= to);
   const { search, survey, coupon } = summarizeLiveActivity(events, from, to);
   const productActivity = countProductActivity(events);

@@ -139,8 +139,11 @@
   function updateStatus() {
     const status = byId('points-status');
     if(hostedPoints){
+      if(!initial || !draft)return;
       const pending=dirty();
-      status.innerHTML=badge(pending?'Changes pending publication':'Saved configuration');
+      const configured=initial.rules.length>0 || initial.actions.some(row=>
+        row.enabled || row.value!=null || row.maxCompletionsPerDay!=null || initial.caps[row.id]?.cap!=null);
+      status.innerHTML=badge(pending?'Changes pending publication':configured?'Saved configuration':'No rules configured');
       byId('points-save-bar')?.toggleAttribute('hidden',!pending);
       for(const id of ['points-discard','points-save'])byId(id).disabled=!pending;
       byId('res-points-error').hidden=true;

@@ -2,9 +2,7 @@ import { getSupabase } from "../clients/supabase.client.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { communitySocialUrl } from "../hommio/community-discovery.js";
 import type { CardContext } from "./registered-card.js";
-import type { forYouData } from "./for-you-data.js";
-
-type ForYouPresentation = NonNullable<Parameters<typeof forYouData>[1]>;
+import type { ForYouPresentation } from "./for-you-data.js";
 
 function https(value: unknown): URL | null {
   if (typeof value !== "string") return null;

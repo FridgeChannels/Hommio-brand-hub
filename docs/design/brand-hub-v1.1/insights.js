@@ -293,7 +293,7 @@
         content:contiguous&&ordered.length>1?trendChart(cumulative,'Attributed revenue',{caption:'Cumulative by report period',format,formatAxis:count}):''};
   }
 
-  function searchViews({searches,hits,misses,series,terms,jumps}) {
+  function searchViews({searches,hits,misses,series,terms,jumps,jumpRate}) {
     const ranked=sortedBy(terms,'searches');
     const missed=sortedBy(terms.filter(term=>term.misses>0),'misses');
     const fraction=(num)=>({value:ratioText(num,searches),note:searches?
@@ -303,7 +303,10 @@
     return {
       search_volume:{value:count(searches),content:searches?trendChart(series,'Search volume',{kind:'bar',caption:'Searches by day'}):''},
       search_hit_rate:fraction(hits),
-      ...(jumps==null?{}:{search_jump_rate:fraction(jumps)}),
+      ...(jumpRate?{search_jump_rate:{
+        value:ratioText(jumpRate.numerator,jumpRate.denominator),
+        note:count(jumpRate.numerator)+' / '+count(jumpRate.denominator)+' tracked searches'
+      }}:jumps==null?{}:{search_jump_rate:fraction(jumps)}),
       top_search_terms:ranked.length ? {content:barList(ranked.slice(0,8).map(term=>({label:term.label,value:term.searches})))+fullList} :
         {status:searches?'No search terms available':'No searches in this period'},
       no_result_searches:{value:count(misses),unit:'searches',
@@ -876,9 +879,22 @@
     return H.head({crumb:'Settings / Integrations',title:p.name+' settings',desc:'Manage this provider’s connection and capabilities.',back})+
       '<div class="stack in-settings-detail">'+sections+'</div>';
   }
+  let logoutState='idle';
+  function updateAccountLogout(state){
+    logoutState=state;
+    const account=document.getElementById('in-live-account');
+    const control=account?.querySelector('[data-do="in-logout"]');
+    if(control){
+      control.disabled=state==='pending';
+      control.setAttribute('aria-busy',String(state==='pending'));
+    }
+    const error=account?.querySelector('[data-logout-error]');
+    if(error)error.hidden=state!=='failed';
+  }
   function accountFacts(name,email,role){
     return '<dl class="in-facts">'+settingsFact('Name',name)+settingsFact('Email',email)+settingsFact('Role',role)+'</dl>'+
-      (liveSettings()?'<div>'+H.button('Log out','in-logout',{variant:'danger'})+'</div>':'');
+      (liveSettings()?'<div>'+H.button('Log out','in-logout',{variant:'danger',busy:logoutState==='pending'})+
+        '<p class="res-error" role="alert" data-logout-error'+(logoutState==='failed'?'':' hidden')+'>Could not sign out. Try again.</p></div>':'');
   }
   H.page(base+'/settings/account',()=>{
     const live=liveSettings();
@@ -899,14 +915,15 @@
         access.canWriteConfig?'Brand administrator':'Restricted access');
     }).catch(err=>{if(target.isConnected)target.innerHTML='<p role="alert">'+h(err.message)+'</p>';});
   });
-  H.action('in-logout',async el=>{
-    el.disabled=true;
+  H.action('in-logout',async ()=>{
+    if(logoutState==='pending')return;
+    updateAccountLogout('pending');
     try {
       await H.settingsRequest('/api/auth/logout','POST');
       window.notifyBrandTabs?.('logout');
       location.replace('/login?next='+encodeURIComponent(location.pathname+location.search));
-    } catch(error) {
-      if(el.isConnected){el.disabled=false;H.toast(error.message);}
+    } catch {
+      updateAccountLogout('failed');
     }
   });
   H.page(base+'/settings/integrations',(path,q)=>{

@@ -3,16 +3,20 @@ import { runInNewContext } from "node:vm";
 import { expect, it, vi } from "vitest";
 
 it("shows usable actions and management links alongside the live points controls", async () => {
-  const pages = new Map<string, () => string>();
+  type RenderPage = (path: string, query: URLSearchParams) => string;
+  const pages = new Map<string, RenderPage>();
   const afterRender: Array<(view: { path: string }) => void> = [];
   const actions = new Map<string, (el?: unknown) => void>();
+  const status = { innerHTML: "" };
   const elements = new Map([
     ["points-live-loading", { isConnected: true }],
-    ["points-status", {}], ["points-discard", {}], ["points-save", {}], ["res-points-error", {}],
+    ["points-status", status], ["points-discard", {}], ["points-save", {}], ["res-points-error", {}],
   ]);
   const path = "/brand/resources/points";
+  const query = new URLSearchParams("channel=dtc");
+  let savedShoppingPoints: number | null = null;
   const Hub = {
-    ctx: { path },
+    ctx: { path, query },
     h: String,
     badge: (label: string) => label,
     button: (label: string) => `<button>${label}</button>`,
@@ -21,7 +25,8 @@ it("shows usable actions and management links alongside the live points controls
     head: () => "",
     resources: () => [],
     channel: () => "dtc",
-    page: (route: string, render: () => string) => pages.set(route, render),
+    readWorkspaceAccount: async () => ({ access: { canWriteConfig: true } }),
+    page: (route: string, render: RenderPage) => pages.set(route, render),
     afterRender: (fn: (view: { path: string }) => void) => afterRender.push(fn),
     action: (name: string, callback: (el?: unknown) => void) => actions.set(name, callback),
     dialog: vi.fn(),
@@ -39,7 +44,7 @@ it("shows usable actions and management links alongside the live points controls
       json: async () => ({
         balanceSource: "hommio",
         actions: [
-          { key: "add_shopping_item", label: "Add shopping list item", writable: true, enabled: false, points: null },
+          { key: "add_shopping_item", label: "Add shopping list item", writable: true, enabled: false, points: savedShoppingPoints },
           { key: "complete_survey", label: "Complete survey", enabled: false },
           { key: "catalog_test_action", label: "QA catalog action", writable: false },
           { key: "first_subscription", label: "Subscription", writable: false },
@@ -51,7 +56,10 @@ it("shows usable actions and management links alongside the live points controls
   for (const callback of afterRender) callback({ path });
   await vi.waitFor(() => expect(Hub.render).toHaveBeenCalledOnce());
 
-  const page = pages.get(path)!();
+  const page = pages.get(path)!(path, query);
+  elements.delete("points-live-loading");
+  for (const callback of afterRender) callback({ path });
+  expect(status.innerHTML).toBe("No rules configured");
   expect(page).toContain("Set points per action and daily limits per card.");
   expect(page).toContain('<a href="/brand/resources/surveys">Manage survey rewards</a>');
   expect(page).toContain('id="res-value-add_shopping_item"');
@@ -63,8 +71,20 @@ it("shows usable actions and management links alongside the live points controls
   expect(page).not.toContain('id="res-enabled-complete_survey"');
   expect(page).not.toContain('id="res-value-complete_survey"');
   actions.get("points-action")!({ dataset: { id: "add_shopping_item", field: "value" }, type: "number", value: "4", validity: {} });
+  expect(status.innerHTML).toBe("Changes pending publication");
   actions.get("points-review")!();
   const review = Hub.dialog.mock.calls[0][1];
   expect(review).toContain("The shopping list rule applies to items added after publishing.");
   expect(review).not.toContain("Reaching the threshold");
+
+  savedShoppingPoints = 0;
+  elements.delete("points-status");
+  elements.set("points-live-loading", { isConnected: true });
+  for (const callback of afterRender) callback({ path });
+  await vi.waitFor(() => expect(Hub.render).toHaveBeenCalledTimes(2));
+  pages.get(path)!(path, query);
+  elements.delete("points-live-loading");
+  elements.set("points-status", status);
+  for (const callback of afterRender) callback({ path });
+  expect(status.innerHTML).toBe("Saved configuration");
 });

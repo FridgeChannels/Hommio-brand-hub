@@ -4,6 +4,7 @@ export type Actor = "hommio" | "brand";
 
 export interface Box {
   id: string;
+  code?: string;
   orderId: string;
   capacity: number;
 }

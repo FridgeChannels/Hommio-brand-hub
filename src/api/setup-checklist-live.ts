@@ -11,7 +11,7 @@ import { isUuid } from "../repositories/hommio-brand.repo.js";
 import { createSetupReturn, latestSetupReturn, markSetupReturn, readSetupProgress, readSetupReturn, saveSetupBatch, saveSetupChoice, startSetupAttempt } from "../repositories/setup-progress.repo.js";
 import { listAmazonCatalogSources } from "../services/amazon-catalog.service.js";
 import { readKlaviyoConnection } from "./admin-integration-status.js";
-import { getCardQuikrShortcuts } from "./card-quikr-shortcuts.js";
+import { getCardQuikrShortcuts, quikrDeliveryUrl } from "./card-quikr-shortcuts.js";
 import { publicUrl } from "./card-outbound.js";
 import { errorJson, json, readJsonBody } from "./http.js";
 import { requireCurrentCustomer } from "./tenant-context.js";
@@ -104,7 +104,7 @@ async function readConditionalConfiguration(customerId: number, storeRead: Promi
   const credential = loyaltyReady && store?.shop && toki.toki_shop_domain?.toLowerCase() === store.shop ? toki.secret_ref : null;
   const credentialExists = credential ? await read(vaultHasSecret(credential)) : false;
   const loyalty = credentialExists === true;
-  const subscription = shortcuts && shortcuts.some(item => item.id === "subscription" && publicUrl(item.url));
+  const subscription = shortcuts && shortcuts.some(item => item.id === "subscription" && quikrDeliveryUrl(item.url));
   const unavailable: SetupTask[] = [];
   if (subscription === null) unavailable.push("subscription");
   if (!integration || (loyaltyReady && !store) || credentialExists === null) unavailable.push("loyalty");

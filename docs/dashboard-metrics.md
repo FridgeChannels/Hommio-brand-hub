@@ -69,6 +69,8 @@ DTC 只接受 `shopify`。Amazon 只接受 `amazon_attribution`。
 
 累计总收入、可验证归因成交、收入报表都读这张表里、落在所选时间范围内的月份，把金额相加。月份还没导入时，这三个数空着，不显示 0，也不用跳转次数去填。
 
+正式 DTC 的累计总收入和可验证归因成交只有在报告同币种且周期不重叠时才相加。两种冲突显示独立原因，报告明细仍可读。自然月和可选天数的接口使用相同校验。
+
 这张表不存估算。兑换了券再跳走，不会在这里变成一行订单。
 
 ## 复购家庭怎么估
@@ -92,15 +94,19 @@ DTC 只接受 `shopify`。Amazon 只接受 `amazon_attribution`。
 | `recommendation_click` | `product_id` | 推荐点击、商品排名 |
 | `outbound_jump` | `tag`，以及 `product_id`、`coupon_id`、`link_id` 里实际有的那些 | DTC jump、Amazon jump、复购猜测、商品排名 |
 | `claim_coupon` | `coupon_id` | 券漏斗、复购猜测 |
-| `quikr_search` | `query`，`outcome` 为 `hit` 或 `none` | 搜索量、热门词、无结果、命中率 |
-| `quikr_open` | `query`，`candidate_id` | 搜索跳转率 |
+| `quikr_search` | `query`，`outcome` 为 `hit` 或 `none`。DTC 新搜索保存 `result_ids` | 搜索量、热门词、无结果、命中率及 DTC 搜索跳转率的分母 |
+| `quikr_open` | `candidate_id`。DTC 打开搜索结果时保存经核验的 `search_id` 与来源 `query` | DTC 搜索跳转率的分子 |
 | `tool_use` | `tool` | 工具使用 |
 | `community_product_click` | `post_id`，`product_id` | 社区关联商品点击 |
 | `complete_survey` | `survey_id` | 问卷完成。答卷明细仍读 `hommio_survey_response` |
 
 `outbound_jump` 的 `tag` 是该渠道 `hommio_tracking.tag`。DTC 是 UTM，Amazon 是 Attribution tag。跳转次数是 Hommio 数到的离开，不是归因平台认下的订单。
 
+DTC 搜索跳转率按本月同品牌、同渠道和同卡的搜索 ID 去重。分母取已记录候选列表的所有搜索，空列表也计入。分子取同月打开至少一个已返回候选的搜索次数。原有不带候选列表的搜索继续计入搜索量和命中率。分母为空时显示缺源，分母大于零时展示比例及关联读数。
+
 商品排名列出当前品牌、渠道目录的全部商品，按商品主键关联本月的曝光、推荐点击和出站跳转。四个指标列为 Impression、Click、Jump、Conversion rate。转化率为出站跳转数除以推荐点击数，零点击时显示横线；无可关联的曝光事件时曝光列显示横线。归因收入由渠道报告单独提供。
+
+2026-12-05。登记 DTC 卡的 For You 推荐商品达到半张卡片可见时产生曝光。同一次页面停留内，按卡和商品去重。Analytics 的 DTC 曝光指标和排名表使用同一批实际事件。
 
 ## 每个指标
 
@@ -153,4 +159,4 @@ DTC 只接受 `shopify`。Amazon 只接受 `amazon_attribution`。
 
 ## 还没有接上的外部来源
 
-消费者项目还没有把真实动作写进 `hommio_event`。Shopify 归因和 Amazon Attribution 的每天导入还没有接上。样例同步已经按上面的写入规则把样例放进同一批表，Dashboard 读取这些表。Klaviyo 不参与这些数。Toki 的积分合计等 reference，不在这张表里预留一列。
+2026-12-05。登记 DTC 卡的开卡、推荐点击和可见曝光等动作已写入 `hommio_event`。Shopify 定期归因导入仍需用正式报告验证。样例同步沿已有路径写带样例标识的行，正式 Analytics 读取实际事件。Klaviyo 用于受众维度，Toki 积分总数以供应商提供的口径为准。

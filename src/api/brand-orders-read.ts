@@ -81,6 +81,7 @@ function orderRecord(row: JoinedOrder): OrderRecord {
     amount: String(row.amount ?? ""),
     address: row.shipping_address ?? "",
     channel: row.hommio_order_channel?.channel === "amazon" ? "amazon" : "dtc",
+    ...(!row.hommio_order_channel && { channelRegistrationPending: true as const }),
     stage,
     designStatus: approved ? "approved" : "in_progress",
     modules: row.order_item.map(item => item.item_name),
@@ -116,7 +117,7 @@ function remember(customerId: number, rows: Promise<OrderRecord[]>) {
 }
 
 export async function readRequestOrders(req: IncomingMessage, res: ServerResponse) {
-  let joined: JoinedOrder[] | undefined;
+  let joined: { customerId: number; orders: JoinedOrder[] } | undefined;
   const customerId = await getRequestCustomerId(req, res, async authUserId => {
     // A cold session resolves its customer and that customer's orders in the same database read.
     const { data, error } = await getSupabase().from("customer")
@@ -128,10 +129,10 @@ export async function readRequestOrders(req: IncomingMessage, res: ServerRespons
     if (error) throw error;
     if (!data) return null;
     const { orders, ...customer } = data;
-    joined = orders;
+    joined = { customerId: customer.id, orders };
     return customer;
   });
-  if (joined) return remember(customerId, Promise.resolve(joined.map(orderRecord)));
+  if (joined?.customerId === customerId) return remember(customerId, Promise.resolve(joined.orders.map(orderRecord)));
   const entry = snapshots.get(customerId);
   if (entry && entry.expires > Date.now()) return entry.rows;
   return remember(customerId, fetchOrders(customerId));

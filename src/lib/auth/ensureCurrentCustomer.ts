@@ -1,11 +1,10 @@
-import type { User } from "@supabase/supabase-js";
 import { getSupabase } from "../supabase/admin.js";
-import type { CustomerRecord } from "./types.js";
+import type { CustomerRecord, WorkspaceAuthUser } from "./types.js";
 
 /**
  * Trigger 未及时创建 customer 时，用 service role 兜底插入。
  */
-export async function ensureCurrentCustomer(authUser: User): Promise<CustomerRecord> {
+export async function ensureCurrentCustomer(authUser: WorkspaceAuthUser): Promise<CustomerRecord> {
   const admin = getSupabase();
   const { data: existing, error: existingError } = await admin
     .from("customer")

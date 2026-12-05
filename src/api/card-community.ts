@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
 import { errorJson, json } from "./http.js";
-import { cardOutbound, publicUrl } from "./card-outbound.js";
+import { cardPagePresentation, publicUrl } from "./card-outbound.js";
 import type { CardContext } from "./registered-card.js";
+import type { ForYouPresentation } from "./for-you-data.js";
 
 interface CommunityRow {
   id: string;
@@ -22,11 +23,19 @@ interface CommunityRow {
   product_image: string | null;
   product_url: string | null;
 }
+
+export interface CardCommunityRead {
+  card: CardContext;
+  feed?: { posts: CommunityRow[] } | null;
+  presentation?: ForYouPresentation;
+}
+
 export async function serveCardCommunity(
   req: IncomingMessage,
   res: ServerResponse,
-  card: Pick<CardContext, "sn" | "customer_id"> & Partial<Pick<CardContext, "channel">>,
+  card: CardContext,
   payload: unknown,
+  loaded?: CardCommunityRead,
 ) {
   const db = getSupabase();
   if (req.method === "POST") {
@@ -49,9 +58,9 @@ export async function serveCardCommunity(
     else json(res, 200, { postId: body.postId, saved: data });
     return;
   }
-  const [{ data, error }, resolveOutbound] = await Promise.all([
-    db.rpc("hommio_card_community", { p_sn: card.sn }),
-    cardOutbound(card),
+  const [{ data, error }, { identity, resolveOutbound }] = await Promise.all([
+    loaded?.feed !== undefined ? { data: loaded.feed, error: null } : db.rpc("hommio_card_community", { p_sn: card.sn }),
+    cardPagePresentation(card, loaded?.presentation),
   ]);
   if (error) throw error;
   if (!data) {
@@ -78,5 +87,5 @@ export async function serveCardCommunity(
       url: resolveOutbound(row.product_url),
     },
   }));
-  json(res, 200, { posts });
+  json(res, 200, { ...identity, posts });
 }

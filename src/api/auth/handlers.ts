@@ -1,9 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { readJsonBody, json, errorJson } from "../http.js";
 import { createSupabaseServer } from "../../lib/supabase/server.js";
 import { getSupabase } from "../../lib/supabase/admin.js";
-import { forgetCurrentCustomer, getCurrentCustomer, rememberLoginCustomer } from "../../lib/auth/getCurrentCustomer.js";
+import { forgetCurrentCustomer, getCurrentCustomer, rememberLoginCustomer, resolveWorkspaceCustomer } from "../../lib/auth/getCurrentCustomer.js";
+import { WORKSPACE_READONLY_STATUS } from "../../lib/auth/types.js";
 import { ensureCurrentCustomer } from "../../lib/auth/ensureCurrentCustomer.js";
 import { workspaceAccount } from "../tenant-context.js";
 import { safeRedirectPath } from "../../lib/auth/safe-redirect.js";
@@ -13,6 +14,16 @@ import { env } from "../../config/env.js";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function retryTemporaryAuthFailure<T extends { error: unknown }>(request: () => Promise<T>): Promise<T> {
+  let result = await request();
+  for (const delay of [150, 350]) {
+    if (!isAuthRetryableFetchError(result.error)) break;
+    await sleep(delay);
+    result = await request();
+  }
+  return result;
 }
 
 function redirect(res: ServerResponse, location: string): void {
@@ -78,9 +89,10 @@ export async function handleAuthLogin(
     }
 
     const supabase = createSupabaseServer(req, res);
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    const { data, error } = await retryTemporaryAuthFailure(() => supabase.auth.signInWithPassword({ email, password }));
     if (error) {
-      errorJson(res, 401, error.message);
+      if (isAuthRetryableFetchError(error)) errorJson(res, 503, "Sign-in is temporarily unavailable. Try again.");
+      else errorJson(res, 401, error.message);
       return;
     }
     if (!data.user) {
@@ -89,8 +101,14 @@ export async function handleAuthLogin(
     }
 
     await sleep(500);
-    const customer = await ensureCurrentCustomer(data.user);
-    if (customer.auth_user_id === data.user.id) rememberLoginCustomer(customer);
+    const account = await ensureCurrentCustomer(data.user);
+    const customer = await resolveWorkspaceCustomer(account);
+    if (!customer) {
+      await supabase.auth.signOut({ scope: "local" });
+      errorJson(res, 403, "This account has no assigned workspace");
+      return;
+    }
+    if (account.auth_user_id === data.user.id) rememberLoginCustomer(account);
 
     json(res, 200, {
       authUser: { id: data.user.id, email: data.user.email },
@@ -105,14 +123,19 @@ export async function handleAuthLogout(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
+  const message = "Could not sign out. Try again.";
   try {
     const supabase = createSupabaseServer(req, res);
-    const { error } = await supabase.auth.signOut({ scope: "local" });
+    const { error } = await retryTemporaryAuthFailure(() => supabase.auth.signOut({ scope: "local" }));
+    if (isAuthRetryableFetchError(error)) {
+      errorJson(res, 503, message);
+      return;
+    }
     if (error) throw error;
     forgetCurrentCustomer(req);
     json(res, 200, { ok: true });
-  } catch (err) {
-    errorJson(res, 500, err instanceof Error ? err.message : "Sign-out failed");
+  } catch {
+    errorJson(res, 500, message);
   }
 }
 
@@ -129,7 +152,8 @@ export async function handleAuthMe(
     }
 
     res.setHeader("Cache-Control", "private, no-store");
-    const isFirstLogin = options?.readOnly ? false : await claimFirstDashboardLogin(Number(current.customer.id));
+    const isFirstLogin = options?.readOnly || current.customer.status === WORKSPACE_READONLY_STATUS
+      ? false : await claimFirstDashboardLogin(Number(current.customer.id));
 
     json(res, 200, { ...workspaceAccount(current), isFirstLogin });
   } catch (err) {

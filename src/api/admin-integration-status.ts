@@ -39,7 +39,7 @@ async function shopify(customerId: number, verifyToken = true): Promise<Connecti
 }
 
 async function loadShopifyProfile(req: IncomingMessage, res: ServerResponse): Promise<ConnectionFact> {
-  let profile: ShopifyProfile | null | undefined;
+  let profile: { customerId: number; config: ShopifyProfile | null } | undefined;
   const customerId = await getRequestCustomerId(req, res, async authUserId => {
     const { data, error } = await getSupabase().from("customer")
       .select(`${CUSTOMER_SELECT}, customer_shopify_config(${SHOPIFY_PROFILE_SELECT})`)
@@ -48,17 +48,15 @@ async function loadShopifyProfile(req: IncomingMessage, res: ServerResponse): Pr
     if (error) throw error;
     if (!data) return null;
     const { customer_shopify_config, ...customer } = data;
-    profile = customer_shopify_config;
+    profile = { customerId: customer.id, config: customer_shopify_config };
     return customer;
   });
   // A session with an already verified brand skips the identity lookup, so read its live settings by ID.
-  if (profile === undefined) {
-    const { data, error } = await getSupabase().from("customer_shopify_config").select(SHOPIFY_PROFILE_SELECT)
-      .eq("customer_id", customerId).maybeSingle<ShopifyProfile>();
-    if (error) throw error;
-    profile = data;
-  }
-  return shopifyFact(profile, false);
+  if (profile?.customerId === customerId) return shopifyFact(profile.config, false);
+  const { data, error } = await getSupabase().from("customer_shopify_config").select(SHOPIFY_PROFILE_SELECT)
+    .eq("customer_id", customerId).maybeSingle<ShopifyProfile>();
+  if (error) throw error;
+  return shopifyFact(data, false);
 }
 
 export async function readKlaviyoConnection(customerId: number): Promise<ConnectionFact> {

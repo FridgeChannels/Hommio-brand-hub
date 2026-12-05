@@ -1,4 +1,5 @@
 import { syncCouponRedemptionFromOrder } from "../../coupons/redeem-coupon.js";
+import { isPaidFinancialStatus } from "../../services/shopify-order-payment.service.js";
 import {
   authenticateShopifyWebhook,
   parseShopifyOrderPayload,
@@ -19,7 +20,9 @@ export async function handleShopifyOrdersCreateWebhook(
   if (!auth.ok) return auth.result;
 
   const order = parseShopifyOrderPayload(req.rawBody);
-  await syncCouponRedemptionFromOrder(auth.customerId, order, "shopify_webhook");
+  if (typeof order.financial_status === "string" && isPaidFinancialStatus(order.financial_status)) {
+    await syncCouponRedemptionFromOrder(auth.customerId, order, "shopify_webhook");
+  }
 
   return { status: 200, body: "OK" };
 }

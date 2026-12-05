@@ -30,9 +30,17 @@
 | POST /quikr | 按正式渠道读品牌说明，返回零或一个可访问结果。 |
 | POST /events | 真实打开、商品与跳转事件。id 使用操作 UUID。渠道由服务端决定。 |
 
-DTC 的 `GET /shopping?view=list` 先返回卡片身份和清单。消费者随后通过 `GET /shopping` 获取食谱与商品搭配。
+DTC 的清单读取及修改响应、社区读取响应都包含 `sn`、`brand`、`channel`、`outboundPolicy`。核实卡后在本页返回数据，品牌展示和链接归因与首页共用已保存配置。旧环境响应没有卡身份时，消费者用原首页身份读取；现有业务字段可继续单独读取。社区收藏写入响应仍返回 `postId` 和 `saved`。
+
+数据库安装 `hommio_card_community_read` 后，DTC 社区读取一次取得卡归属和可见帖子。服务端仍按原公开合同转换商品链接及标题，老库仍使用现有读取。
+
+DTC 的 `GET /shopping?view=list` 先返回公开卡身份、`items` 及 `detailsDeferred: true`。消费端随后可通过当前卡的 `GET /shopping` 补读菜谱和推荐；所有写入仍走原 POST 路径。旧环境忽略 `view` 时沿用完整响应。
 
 安装 `20261205055600_hommio_card_kitchen.sql` 后，购物清单返回 `kitchenVersion: 1`，条目附带 `kitchen`（手写量、菜谱份量来源和待购顺序）。同一购物 POST 接收 `action: "batch"`、操作 UUID、当前条目 ID 对修订号的 `expected` 映射和 `changes`。各变化继续使用 add、edit、remove；新增和编辑提供当前条目的 `kitchen`。事务核对同卡清单版本后一次提交，冲突返回 409。旧调用方继续使用逐项合同。旧库逐项保存时不持久化菜谱份量来源。
+
+DTC 根路径及 Hommio 的 `GET /records` 使用各自带卡归属的一次数据库读请求，沿用现有公开响应。For You 冷开和底栏切入消费本次真实结果。收到同卡 DTC 首页后提前加载该次首张 Banner 图。存于已配置 Supabase 公开 `product-images` 桶的首图可以走同源 `/api/consumer/banner-media/`，服务端短时复用公开图片字节。Hommio DTC 首页的 `hasReadyCoupon` 用本卡实际可用券决定快捷入口，浏览器点开券包时按现有接口读完整记录。没有该字段的 DTC 响应在图片结束后再查询快捷入口。顾客头像和 Toki 会话使用原有入口。数据库先安装只读读取函数，再发布品牌后台和消费者端。
+
+部署 `hommio_card_shopping_list` 后，服务端以一次数据库查询完成轻量响应。HTTP 字段、排序和 404 保持同一合同。数据库尚未安装函数时走原轻量读取。
 
 生产部署须让消费者站点的 `/api/consumer/*` 请求到达品牌服务，设置 `HOMMIO_CONSUMER_ORIGIN` 为消费者站点 HTTPS origin，并在该店铺 Customer Account 应用允许 `<origin>/api/consumer/shopify/callback`。开发可使用同源 Vite 代理。普通购买链接没有 Shopify 顾客号、访问令牌或购物者身份。旧 FC 的 OAuth 和钱包由原入口继续负责，旧卡绑定不会转换成新手机会话。
 
@@ -91,10 +99,12 @@ DTC 的 `GET /shopping?view=list` 先返回卡片身份和清单。消费者随�
 `POST /api/consumer/cards/:sn/events`
 
 ```json
-{ "name": "outbound_jump", "properties": { "tag": "utm_source=hommio", "product_id": "..." } }
+{ "id": "d92e048e-b9db-4562-8bac-c84fbe77d34e", "name": "product_impression", "properties": { "product_id": "d92e048e-b9db-4562-8bac-c84fbe77d340" } }
 ```
 
 服务端写入 `hommio_event`：`customer_id`、`sn`、`channel`、`name`、`occurred_at`、`properties`。`channel` 由卡决定，请求里不传。
+
+登记 DTC 卡的 For You 推荐商品至少一半进入视口后发送 `product_impression`。同一页面停留内，同一卡及商品只发送一次。服务端按事件 `id` 去重，并核实商品在本品牌已发布的 DTC 推荐名单且状态可以展示。
 
 | 持卡人做的事 | name | properties |
 | --- | --- | --- |
@@ -103,8 +113,8 @@ DTC 的 `GET /shopping?view=list` 先返回卡片身份和清单。消费者随�
 | 点击推荐商品 | `recommendation_click` | `product_id` |
 | 离开去店铺、商品、券或链接 | `outbound_jump` | `tag`，以及实际有的 `product_id`、`coupon_id`、`link_id` |
 | 兑换券 | `claim_coupon` | `coupon_id` |
-| Quikr 搜索 | `quikr_search` | `query`，`outcome` 为 `hit` 或 `none` |
-| 点开一条搜索结果 | `quikr_open` | `query`，`candidate_id` |
+| Quikr 搜索 | `quikr_search` | `query`，`outcome` 为 `hit` 或 `none`。DTC 增加 `result_ids` |
+| 点开一条搜索结果 | `quikr_open` | `candidate_id`。DTC 可带 `search_id`，服务端按核验后的来源补写 `query` |
 | 使用工具 | `tool_use` | `tool` |
 | 点社区商品 | `community_product_click` | `post_id`，`product_id` |
 | 交卷 | `complete_survey` | `survey_id` |
@@ -112,6 +122,8 @@ DTC 的 `GET /shopping?view=list` 先返回卡片身份和清单。消费者随�
 `tag` 用打开接口或跳转接口返回的那个，不由页面另造。
 
 ### 3. Quikr
+
+DTC 的 `POST /api/consumer/cards/:sn/quikr` 成功保存搜索事件后回传 `searchId`，并沿用原搜索响应。点开服务端返回的结果时，旧事件接口增加 `properties.search_id`。服务端核验结果属于该次搜索及已登记卡。展开商品目录时，此次搜索的候选标识沿用商品目录入口，商品跳转继续使用原商品 ID。浏览器无需随打开事件传搜索词。旧响应和直接快捷入口可沿用不带此字段的打开事件。
 
 持卡人说一句话。服务端只在这份渠道说明里选一条。选不中就说找不到。页面展示解释和这一条，等人点了才离开。
 
@@ -244,11 +256,13 @@ Amazon 不调用这个接口。
 - Shopify/DTC：目标必须是该品牌已验证的公开店铺 origin 或有效连接的 Shopify 店铺。使用 `hommio_tracking(customer_id, 'dtc').tag`，需要非空 `utm_source`。旧自动样例 `utm_source=hommio` 视为未配置。清除目标上全部旧 UTM（含大小写变体），再附加品牌配置中的 UTM。保留原始折扣、商品路径、变体、同源返回路径和 fragment。
 - Amazon：在 `hommio_tracking(customer_id, 'amazon').tag` 保存 Amazon Ads 导出的完整静态直达归因 URL。必须含 Amazon Attribution 的 `maas`，市场必须一致。仅复制归因参数 `maas`、`ref_`、`aa_*` 和 Amazon Ads 生成的 `tag=maas`。旧 `tag=hommio-20` 以及纯联盟 `tag` 无效。保留目标的 ASIN、卖家、选项和 fragment，不接受短链。带未替换宏的 Amazon Ads URL 需改用静态链接。Amazon 卡上经 SP-API 同步且在最近成功同步中对该卖家可购买的商品，是可验证的直达链接；缺少同站点归因时仍可跳转。保留 `smid`，停用卖家账号或下架后停用链接。Amazon 根据买家的地区、配送地址和当时供应决定实际的 Featured Offer。
 - 社区 Instagram/X 原帖使用对应平台的直接帖子链接，并去掉跟踪参数。店内评价和 Amazon 评价用同一个购买归因规则。第三方活动页、第三方 Quikr 服务域以及未知跳转域默认停用，直到有经过验证的发布合同。For You 仅为本品牌已验证店铺的标准 DTC 商品恢复 Shopify 商品组件。Buy now 用当前 Shopify 规格 ID 打开该店铺的 checkout cart permalink，并沿用经过服务端解析的 UTM 和折扣码。带指定 variant、fragment 或其他业务参数的链接照原地址打开，活动页、Amazon 和未配置组件的店铺也按原出站规则处理。
-- `GET /shopping` 及清单写入成功的响应包含 `recommendations`。只推荐本卡当前已命中、以未购买食材为条件并发布了商品 Banner 的活动商品。匹配沿用 Campaign 的 exact `shopping_ingredient`。现有菜谱搭配行只存名称，因此预览菜谱商品不会通过名字推断成正式品牌商品。发布新版 API 前应用 `20261202210000_hommio_shopping_recommendations.sql`。
+- `GET /shopping` 及清单写入成功的响应包含 `recommendations`。只推荐本卡当前已命中且有正向待购兴趣条件的已发布商品 Banner。旧规则沿用 Campaign 的 exact `shopping_ingredient`。新版 DTC 商品体验来自实际命中的分组，其中一条满足的筛选分支须有正向 Shopping List Interest。重复商品取最高活动优先级。预览菜谱沿用现有搭配规则。发布前应用 `20261205055800_hommio_dtc_shopping_campaign_recommendations.sql`。
 
 ### 正式卡 For You 的事实新鲜度（2026-12-02）
 
 清单写入返回成功时，未购食材维度已在同一事务内更新。清单中有多个同名未购食材时，只要仍有一项就满足当前食材条件。For You 在直接打开和从别的模块回到首页时读同一 SN 的最新首页。卡端不持有全品牌活动清单或发布日的固定受众。活动期内可动态进入和退出，每一条有效匹配各贡献一张 Banner。持续停留在同一页面的跨设备推送不在本次验收内。菜单与实测记录见[菜单对照](brand-hub-menu-contract.md)。
+
+2026-12-05 · 手机直达登记卡 For You 或点击底栏切回时，可在同源 `GET /api/consumer/cards/:sn` 加 `X-Hommio-Hero: inline`。当前 DTC 首张已匹配活动图有移动版本时，响应多一个可选的 `initialHeroImage`，值为完整的 WebP data URL。消费者用它绘制首张海报，解码失败或字段省略时使用同一活动的 `banners[0].imageUrl`。原图也用于普通读取、其他轮播图、旧素材和旧数据库。先部署 `20261205055200_hommio_dtc_home_hero.sql`。按当前卡归属、活动和渠道读取，品牌预览沿用既有入口。
 
 ### 正式卡购物清单菜谱（2026-12-02）
 
@@ -266,7 +280,7 @@ DTC 的 `GET /api/consumer/cards/:sn/earn-surveys` 返回当前卡可答的普�
 
 新版 Brand Hub Campaigns 按当前登录品牌及渠道写活动。首页通过 `hommio_home` 在独立商品区旁展示每个命中活动的一张 Banner。保存草稿暂存变更，暂停或结束后消费者下次打开或返回 For You 即退出该活动，恢复后的有效活动重新进入。品牌后台从 Settings → Preview 模拟画像，Campaign Review 中可用登记卡 SN 核对正式投放。
 
-Amazon 登记 SN 的底栏为 For You、Shopping List、Quikr、Community。首页和 Quikr 都省略券包入口，旧 `/coupons` 或 `/me` 链接返回该 SN 的 For You。资格以服务端解析的渠道为准，DTC 仍按原规则显示钱包。
+Amazon 登记 SN 的底栏为 For You、Shopping List、Quikr、Community。首页和 Quikr 都省略券包入口，旧 `/coupons` 或 `/me` 链接返回该 SN 的 For You，旧 Earn points 参数随旧地址清除。等待登记渠道时可使用四个共用入口，确认 DTC 后才出现底栏 Coupons。DTC 仍按原规则显示钱包，直接打开 Earn points 时仍可先看到问卷。
 
 Recipes V1.0 的正式 `/shopping` 响应保留旧的 `body`、`ingredients[].amount` 与购物清单匹配合同。新版菜谱可附带 `description`、`totalTime`（分钟）、`servings`（原始份数）、`instructions[]`（`description/icon`）、`thumbnailUrl`，食材可附带 `quantity/unit/note/imageUrl`。这些字段对旧菜谱是可选的。菜谱默认的 `amount` 按原始份数输出。客户端支持份数时按原始 `quantity × 选择份数 ÷ servings` 计算展示量，保留原食材名称及别名用于清单匹配。品牌后台入口为 **Resources → Recipes**，渠道发布及正式卡路径沿用原合同。
 

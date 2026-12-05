@@ -96,16 +96,9 @@ export async function syncCouponRedemptionFromOrder(
     console.log("[coupon-redemption] synced from order", {
       customerId,
       shopifyOrderId,
-      shopifyOrderName: order.name ?? null,
       source,
       redeemedCount,
-      codes: items
-        .filter((item) => item.matched)
-        .map((item) => ({
-          code: item.code,
-          previousStatus: item.previousStatus,
-          alreadyRedeemed: item.alreadyRedeemed,
-        })),
+      alreadyRedeemedCount: items.filter((item) => item.matched && item.alreadyRedeemed).length,
     });
   }
 

@@ -1,18 +1,18 @@
 import { MAX_BANNER_POSITIONS, type Channel } from "../hommio/brand-console.js";
 import { outboundResolver, publicUrl } from "./card-outbound.js";
 
-interface ForYouModel {
+export interface ForYouModel {
   brand: string; channel: Channel; storefront?: unknown;
   banners: Record<string, unknown>[]; products: Record<string, unknown>[];
 }
 
-interface Presentation {
+export interface ForYouPresentation {
   appearance?: {name?:string;primaryColor?:string;secondaryColor?:string} | null;
   dtcTag?:string; amazonTag?:string; shopOrigins?:(string|null)[];
   amazonOffers?:Record<string,boolean>; storefront?:unknown;
 }
 
-export function forYouData(model: ForYouModel, presentation: Presentation = {}) {
+export function forYouData(model: ForYouModel, presentation: ForYouPresentation = {}) {
   const resolveOutbound=outboundResolver({...presentation,
     amazonOffers:presentation.amazonOffers ? new Map(Object.entries(presentation.amazonOffers)) : undefined});
   const appearance=presentation.appearance;

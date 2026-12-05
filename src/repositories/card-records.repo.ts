@@ -1,6 +1,6 @@
 import { getSupabase } from "../clients/supabase.client.js";
 import type { CardContext } from "../api/registered-card.js";
-import { readWalletSettings, walletPresentation } from "./wallet-settings.repo.js";
+import { readWalletSettings, walletPresentation, type WalletSettings } from "./wallet-settings.repo.js";
 
 async function pointsBalance(card: CardContext) {
   const db = getSupabase();
@@ -44,6 +44,27 @@ interface Assignment {
   redemptions: { assignment_id: string }[];
 }
 
+interface Offer {
+  id: string;
+  title: string;
+  threshold: number;
+  available: boolean;
+  expires_at: string | null;
+}
+
+export interface HommioWalletSnapshot extends WalletSettings {
+  assignments: Assignment[];
+  points: number;
+  offers: Offer[];
+  shop: { shop_domain: string; shopify_shop_id: string | null } | null;
+}
+
+function publicOffers(offers: Offer[]) {
+  return offers.map(({ id, title, threshold, available, expires_at }) => ({
+    id, title, threshold, available, expiresAt: expires_at,
+  }));
+}
+
 export function assignedOffer(row: Assignment, now: number, shopDomain?: string | null) {
   const { campaign, ticket } = row;
   if (ticket.campaign_id !== row.campaign_id) return [];
@@ -84,6 +105,20 @@ export function assignedOffer(row: Assignment, now: number, shopDomain?: string 
       ...(hasShopifyDiscount ? { shopUrl } : {}),
     },
   ];
+}
+
+export function hommioWalletRecords(card: CardContext, snapshot: HommioWalletSnapshot) {
+  const now = Date.now();
+  const shopDomain = snapshot.shop?.shopify_shop_id ? snapshot.shop.shop_domain : null;
+  return {
+    sn: card.sn,
+    brand: card.brand,
+    channel: card.channel,
+    coupons: snapshot.assignments.flatMap(row => assignedOffer(row, now, shopDomain)),
+    points: snapshot.points,
+    offers: publicOffers(snapshot.offers),
+    ...walletPresentation(snapshot, snapshot.shop?.shop_domain),
+  };
 }
 
 async function issuedCoupons(card: CardContext, shop: PromiseLike<{data: {shop_domain: string; shopify_shop_id: string | null} | null}>) {
@@ -160,21 +195,7 @@ export async function cardRecords(card: CardContext) {
     coupons:integration.data?.status === "ready" ? [] : coupons,
     ...(integration.data?.status === "ready" ? { toki: true } : {}),
     points: integration.data?.status === "ready" ? null : balance,
-    offers: (integration.data?.status === "ready" ? [] : offers.data ?? []).map(
-      (row: {
-        id: string;
-        title: string;
-        threshold: number;
-        available: boolean;
-        expires_at: string | null;
-      }) => ({
-        id: row.id,
-        title: row.title,
-        threshold: row.threshold,
-        available: row.available,
-        expiresAt: row.expires_at,
-      }),
-    ),
+    offers: publicOffers(integration.data?.status === "ready" ? [] : offers.data ?? []),
     ...walletPresentation(settings, shop.data?.shop_domain),
   };
 }

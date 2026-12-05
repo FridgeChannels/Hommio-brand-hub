@@ -8,6 +8,69 @@ function migration(filename) {
   return readFileSync(resolve(__dirname, '../../supabase/migrations', filename), 'utf8');
 }
 
+test('DTC shopping recommendations use only satisfied shopping-interest branches and keep legacy campaigns', async () => {
+  const db = new PGlite();
+  const product = '00000000-0000-4000-8000-000000000001';
+  const alternative = '00000000-0000-4000-8000-000000000002';
+  const legacy = '00000000-0000-4000-8000-000000000003';
+  const groupId = '00000000-0000-4000-8000-000000000004';
+  const interest = { filter: 'shopping_list_interest', operator: 'any', values: ['item:oats'] };
+  const tap = { filter: 'tap_source', operator: 'is', values: ['nfc'] };
+  const impossible = { filter: 'tap_source', operator: 'is', values: ['qr'] };
+  const legacyId = '00000000-0000-4000-8000-000000000005';
+  const group = (id, filters, exclusions = []) => ({ id: groupId, type: 'custom', filters, exclusions,
+    experience: { destinationType: 'product', productId: id } });
+  const recommendations = async sn => (await db.query('select id from public.hommio_shopping_recommendations($1)', [sn])).rows.map(row => row.id);
+  try {
+    await db.exec(`
+      create role anon; create role authenticated; create role service_role;
+      create table public.hommio_campaign(id uuid default gen_random_uuid() primary key, customer_id bigint,
+        channel text, priority integer, status text, starts_at timestamptz, ends_at timestamptz, sn_groups jsonb);
+      create table public.hommio_product(id uuid, customer_id bigint, channel text, title text, url text, image_url text, price text, status text);
+      create table public.hommio_content_block(customer_id bigint, owner_id uuid, owner_type text, block_type text, payload jsonb);
+      create table public.hommio_audience_rule(customer_id bigint, owner_id uuid, owner_type text, kind text, dimension_key text, operator text, value text);
+      create table public.hommio_list_item(customer_id bigint, sn text, label text, purchased boolean);
+      create function public.hommio_card_context(text) returns table(customer_id bigint,sn text,box_id uuid,channel text)
+      language sql as $$ select case when $1='OTHER' then 8 else 7 end, $1, null::uuid, 'dtc'::text $$;
+      create function public.hommio_home(text) returns jsonb language sql as $$
+        select jsonb_build_object('campaignIds', jsonb_build_array('${legacyId}')) $$;
+      create function public.hommio_sn_facts(bigint,text,text) returns jsonb language sql as $$
+        select jsonb_build_object('tap_source','["nfc"]'::jsonb,'shopping_list_interest',coalesce(
+          (select jsonb_agg('item:' || label) from public.hommio_list_item where customer_id=$1 and sn=$3 and not purchased),'[]')) $$;
+      insert into public.hommio_product values
+        ('${product}',7,'dtc','Featured oat bar','https://store.example/bar',null,null,'active'),
+        ('${alternative}',7,'dtc','Unrelated bar','https://store.example/other',null,null,'active'),
+        ('${legacy}',7,'dtc','Legacy bar','https://store.example/legacy',null,null,'active');
+      insert into public.hommio_list_item values (7,'MATCH','oats',false),(8,'OTHER','oats',false);
+      insert into public.hommio_campaign values ('${legacyId}',7,'dtc',1,'published',now()-interval '1 hour',now()+interval '1 hour',null);
+      insert into public.hommio_content_block values (7,'${legacyId}','campaign','hero','{"destinationType":"product","productId":"${legacy}"}');
+      insert into public.hommio_audience_rule values (7,'${legacyId}','campaign','dimension','shopping_ingredient','eq','oats');
+    `);
+    const snAudience = migration('20261204063654_hommio_sn_audience.sql');
+    await db.exec(snAudience.slice(snAudience.indexOf('create function public.hommio_sn_matches'), snAudience.indexOf('create function public.hommio_sn_group_match')));
+    const batchScope = migration('20261204103352_hommio_audience_batch_scope.sql');
+    await db.exec(batchScope.slice(batchScope.indexOf('create function public.hommio_sn_group_match'), batchScope.indexOf('create or replace function public.hommio_sn_validate_groups')));
+    await db.exec(migration('20261205055800_hommio_dtc_shopping_campaign_recommendations.sql'));
+    for (const [priority, audience] of [
+      [5, group(product, [[interest, tap]])],
+      [4, group(product, [[interest]])],
+      [3, group(alternative, [[interest, impossible], [tap]])],
+      [2, group(alternative, [[interest]], [[tap]])],
+    ]) {
+      const { rows: [campaign] } = await db.query(`insert into public.hommio_campaign(customer_id,channel,priority,status,starts_at,ends_at,sn_groups)
+        values (7,'dtc',$1,'published',now()-interval '1 hour',now()+interval '1 hour',$2::jsonb) returning id`, [priority, JSON.stringify([audience])]);
+      await db.query(`insert into public.hommio_content_block values (7,$1,'campaign','hero','{}')`, [campaign.id]);
+    }
+    assert.deepEqual(await recommendations('MATCH'), [product, legacy]);
+    assert.deepEqual(await recommendations('OTHER'), []);
+    assert.deepEqual(await recommendations('NO-ITEM'), []);
+    await db.exec("update public.hommio_list_item set purchased=true where sn='MATCH'");
+    assert.deepEqual(await recommendations('MATCH'), []);
+  } finally {
+    await db.close();
+  }
+});
+
 test('one registered DTC shopping read preserves brand display, row order, and card ownership', async () => {
   const db = new PGlite();
   const first = '00000000-0000-4000-8000-000000000001';

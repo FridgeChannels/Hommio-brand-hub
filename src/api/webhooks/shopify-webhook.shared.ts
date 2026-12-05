@@ -111,9 +111,7 @@ export async function authenticateShopifyWebhook(
   const configShop = normalizeShopDomain(config.shop_domain);
   if (headerShop !== configShop) {
     console.error("[shopify-webhook] shop domain mismatch", {
-      tenantKey,
       customerId: config.customer_id,
-      headerShop,
       configShop,
     });
     return { ok: false, result: { status: 401, body: "Shop domain mismatch" } };

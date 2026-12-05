@@ -3,6 +3,7 @@
   const H=window.Hub,{h}=H,base='/brand/resources/';
   const amazon=()=>H.channel()==='amazon';
   const liveSurveyHost=typeof document!=='undefined'&&new URL(document.baseURI).pathname==='/brand-ui-assets/';
+  const maxSurveyPoints=2147483647;
   const read=id=>document.getElementById(id)?.value.trim()||'';
   const marker=t=>H.mockTag(t);
   const field=(label,control)=>'<label class="field"><span>'+H.providerText(label)+'</span>'+control+'</label>';
@@ -155,9 +156,13 @@
     const settings = panel('Availability & audience', '<div class="stack"><div class="ops-fields">' + dates
       + '</div><small>Zero allows one submission per card for the entire survey.</small>'
       + audience + '</div>',liveSurveyHost?'':marker('Multiple audience dimensions are combined using AND.'));
-    const points=liveSurveyHost?(row.points==null?'No points configured for this survey.':row.points+' points per submission'):H.pointsSurveySummary(row);
-    return amazon() ? settings : settings + panel('Survey points',
-      '<p>' + h(points) + '</p>', H.link('Manage in Points',base+'points'));
+    if(amazon())return settings;
+    if(!liveSurveyHost)return settings + panel('Survey points',
+      '<p>' + h(H.pointsSurveySummary(row)) + '</p>', H.link('Manage in Points',base+'points'));
+    const pointField=(label,id,value)=>field(label,input(id,value??'','number','min="0" max="'+maxSurveyPoints+'" step="1"'));
+    return settings + panel('Survey points','<div class="ops-fields">'+
+      pointField('Points per submission','ops-survey-points',row.points)+
+      pointField('Maximum points per card','ops-survey-max-points',row.maxPoints)+'</div>');
   }
   async function loadSurveyTargets(container){
     container.dataset.state='loading';
@@ -189,7 +194,9 @@
     const value=id=>read(id)===''?null:Number(read(id));
     const date=id=>{const time=read(id);return liveSurveyHost&&time?time+(time.length===16?':00':'')+'Z':time;};
     return {startsAt:date('ops-survey-start'),endsAt:date('ops-survey-end'),repeatDays:value('ops-survey-repeat')??0,
-      ...(amazon()?{points:null,maxPoints:null}:{}),
+      ...(amazon()?{points:null,maxPoints:null}:liveSurveyHost?{
+        points:value('ops-survey-points'),maxPoints:value('ops-survey-max-points')
+      }:{}),
       dimensions:Object.fromEntries([
         ...[...document.querySelectorAll('[data-retained-dimension]')].map(el=>[el.dataset.retainedDimension,el.value]),
         ...[...document.querySelectorAll('[data-survey-dimension]:checked')].map(el=>{
@@ -203,6 +210,13 @@
   function validateSurvey(d){
     if(d.startsAt&&d.endsAt&&d.endsAt<=d.startsAt)return 'Choose a survey end time after the start.';
     if(d.repeatDays!=null && (!Number.isInteger(d.repeatDays)||d.repeatDays<0))return 'Days between submissions must be a non-negative whole number.';
+    if(liveSurveyHost&&!amazon()){
+      const fields=[['Points per submission','ops-survey-points',d.points],['Maximum points per card','ops-survey-max-points',d.maxPoints]];
+      for(const [label,id,value] of fields){
+        if(document.getElementById(id)?.validity.badInput || value!=null&&(!Number.isInteger(value)||value<0))return label+' must be a non-negative whole number.';
+        if(value>maxSurveyPoints)return label+' must be 2,147,483,647 or fewer.';
+      }
+    }
     if(d.status === 'Active'){
       if(!Number.isFinite(Date.parse(d.startsAt))||!Number.isFinite(Date.parse(d.endsAt)))return 'Choose a start and end time before activating this survey.';
       if(Date.parse(d.endsAt)<=Date.now())return 'Choose a future end time before activating this survey.';

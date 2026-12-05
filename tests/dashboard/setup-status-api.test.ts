@@ -13,6 +13,7 @@ const calls: URL[] = [];
 let failProducts = false;
 let hasSellerAccount = false;
 let integrationCards = false;
+let subscriptionUrl = "https://shop.example/portal";
 const db = createClient("http://localhost:54321", "test-key", { global: { fetch: async (input, init) => {
   const url = new URL(String(input));
   expect(init?.method).toBe("GET");
@@ -31,7 +32,7 @@ const db = createClient("http://localhost:54321", "test-key", { global: { fetch:
   }
   if (integrationCards && table === "hommio_integration") return Response.json({ status: "ready", toki_shop_domain: "shop.example", secret_ref: "toki-fixture" });
   if (integrationCards && table === "hommio_content_block") return Response.json([{ block_type: "brand_setup_applicability", payload: { task: "loyalty", applicable: false } }]);
-  if (integrationCards && table === "hommio_quikr_link") return Response.json([{ shortcut: "subscription", title: "My subscription", url: "https://shop.example/portal" }]);
+  if (integrationCards && table === "hommio_quikr_link") return Response.json([{ shortcut: "subscription", title: "My subscription", url: subscriptionUrl }]);
   if (failProducts && table === "hommio_product") return Response.json({ message: "unavailable" }, { status: 503 });
   return Response.json(data[table!] ?? []);
 } } });
@@ -128,4 +129,18 @@ it("derives live checklist statuses from tenant, catalog, saved choices and regi
   expect(calls.every(url => url.searchParams.get("customer_id") === "eq.71")).toBe(true);
   expect(calls.some(url => url.pathname.endsWith("/hommio_campaign") && url.searchParams.get("select")?.includes("draft_payload"))).toBe(true);
   expect(calls.filter(url => url.pathname.endsWith("/order")).some(url => url.searchParams.get("select")?.includes("hommio_card!inner"))).toBe(true);
+});
+
+it("requires the brand to replace a historical private DTC portal address", async () => {
+  integrationCards = true;
+  subscriptionUrl = "https://shop.example/portal?token=placeholder";
+  try {
+    const result = await read("dtc", "&view=checklist&scope=preferences");
+    expect(result).toMatchObject({ code: 200, body: { tasks: {
+      subscription: { configured: false, complete: false, status: "Not Configured" },
+    } } });
+  } finally {
+    integrationCards = false;
+    subscriptionUrl = "https://shop.example/portal";
+  }
 });

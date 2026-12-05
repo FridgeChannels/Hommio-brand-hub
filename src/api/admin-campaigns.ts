@@ -86,7 +86,7 @@ export async function handleAdminCampaignsApi(
     const rewardBlock = Array.isArray(body.blocks) ? body.blocks.find(block => block?.block_type === "survey_coupon_reward") : null;
     const surveyIds = rewardBlock && isUuid(rewardBlock.payload?.surveyId) ? [rewardBlock.payload.surveyId as string] : [];
     const [workspace, products, coupons, issuance, surveys] = await Promise.all([
-      editor ? freshWorkspace(customerId, loadAudienceBatches, loadDimensionLibrary, bindMembershipPremises) :
+      editor ? freshWorkspace(customerId, loadAudienceBatches, loadDimensionLibrary, bindMembershipPremises, loadPromotions) :
         freshWorkspace(customerId, loadAudienceBatches, loadDimensionLibrary, bindMembershipPremises, loadPromotions, loadCampaigns,
           (workspace, id) => loadSurveys(workspace, id, { ids: surveyIds })),
       editor ? Promise.resolve([]) : readProducts(customerId), listCouponCatalog(customerId),

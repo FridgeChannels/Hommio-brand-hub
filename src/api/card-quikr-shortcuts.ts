@@ -2,6 +2,7 @@ import { readAmazonGuideDetails } from "../repositories/quikr-amazon.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { renderGuide, type GuideEntry } from "../hommio/quikr-guide.js";
+import { publicUrl } from "./card-outbound.js";
 
 const defaults = {
   products: "Find a product",
@@ -30,6 +31,17 @@ function safePage(value: string | null) {
   } catch {
     return null;
   }
+}
+export function quikrDeliveryUrl(value: unknown) {
+  const address = publicUrl(value);
+  if (!address) return null;
+  const url = new URL(address);
+  const recurring = /\/tools\/recurring(?:\/|$)/i.test(url.pathname);
+  const parameters = [...url.searchParams.keys(), ...new URLSearchParams(url.hash.slice(1)).keys()];
+  const privateParameter = parameters.some(key => /^(?:token|access_token|customer_hash|rc_campaign_token)$/i.test(key)
+    || (recurring && /^code$/i.test(key)));
+  const privatePath = recurring && /\/(?:portal|quick_actions)\/[a-f0-9]{16,}(?:\/|$)/i.test(url.pathname);
+  return privateParameter || privatePath ? null : address;
 }
 export function buildQuikrShortcuts(rows: LinkRow[]) {
   return Object.entries(defaults).map(([key, label]) => {
@@ -69,9 +81,11 @@ export function parseQuikrShortcut(input: Record<string, unknown>) {
   const raw = typeof input.url === "string" ? input.url.trim() : "";
   if (raw && !external(id))
     throw new Error("This shortcut opens the card's own page.");
-  const url = safePage(raw);
+  const url = publicUrl(raw);
   if (raw && (!url || raw.length > 2048))
     throw new Error("Enter a public HTTPS page without credentials.");
+  if (url && !quikrDeliveryUrl(url))
+    throw new Error("Use a public portal sign-in URL. Customer-specific links cannot be published.");
   if (input.keywords !== undefined && !external(id)) {
     throw new Error("Enter up to 20 keywords, each 1 to 60 characters.");
   }
@@ -121,7 +135,7 @@ export async function readQuikrDocumentForSearch(customerId: number, channel: Ch
   ]);
   if (error || offers?.error) throw error || offers?.error;
   const entries: GuideEntry[] = (data ?? []).map((row: GuideEntry) => ({
-    ...row, url: row.url || "",
+    ...row, url: (row.source === "link" ? quikrDeliveryUrl(row.url) : row.url) || "",
     details: row.id.startsWith("shortcut:") ? row.details.flatMap(line => line.split("\n")) : row.details,
   }));
   for (const offer of offers?.data ?? []) {

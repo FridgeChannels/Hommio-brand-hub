@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getCurrentCustomer } from "../lib/auth/getCurrentCustomer.js";
 import { AuthError } from "../lib/auth/errors.js";
-import type { CurrentCustomer } from "../lib/auth/types.js";
+import { WORKSPACE_READONLY_STATUS, type CurrentCustomer } from "../lib/auth/types.js";
 
 const READONLY_CONFIG_CUSTOMER_ID = 5;
 
@@ -13,8 +13,15 @@ function isReadonlyConfigStatus(status: number): boolean {
   return status === 2 || status === 3;
 }
 
-function readonlyError(): AuthError {
-  return new AuthError("This account is read-only");
+function readonlyError(status: number): AuthError {
+  return new AuthError("This account is read-only", status === WORKSPACE_READONLY_STATUS ? 403 : 401);
+}
+
+function requireReadonlyMethod(req: IncomingMessage, current: CurrentCustomer): void {
+  if (customerStatus(current) === WORKSPACE_READONLY_STATUS &&
+      req.method && req.method !== "GET" && req.method !== "HEAD") {
+    throw readonlyError(WORKSPACE_READONLY_STATUS);
+  }
 }
 
 /**
@@ -30,13 +37,15 @@ export async function getRequestCustomerId(
   if (!current) {
     throw new AuthError("Unauthorized");
   }
+  requireReadonlyMethod(req, current);
   return Number(current.customer.id);
 }
 
 /**
  * 配置/后台展示读取用 customer_id：
  * - status=1：读取当前登录 customer
- * - status=2/3：读取固定 demo customer=5
+ * - status=2/3：旧演示配置
+ * - 已绑定的只读成员：读取目标品牌
  */
 export async function getRequestConfigCustomerId(
   req: IncomingMessage,
@@ -47,6 +56,7 @@ export async function getRequestConfigCustomerId(
   if (!current) {
     throw new AuthError("Unauthorized");
   }
+  requireReadonlyMethod(req, current);
   return configCustomerIdFor(current);
 }
 
@@ -102,7 +112,7 @@ export async function getRequestBrandInfoContext(
     customerId:
       status === 2 ? READONLY_CONFIG_CUSTOMER_ID : Number(current.customer.id),
     status,
-    customerScopedBrandInfo: status === 3,
+    customerScopedBrandInfo: status === 3 || status === WORKSPACE_READONLY_STATUS,
   };
 }
 
@@ -115,7 +125,7 @@ export async function assertRequestCanWriteConfig(
     throw new AuthError("Unauthorized");
   }
   if (customerStatus(current) !== 1) {
-    throw readonlyError();
+    throw readonlyError(customerStatus(current));
   }
 }
 
@@ -129,7 +139,7 @@ export async function assertRequestCanWriteBrandInfo(
   }
   const status = customerStatus(current);
   if (status !== 1 && status !== 3) {
-    throw readonlyError();
+    throw readonlyError(status);
   }
 }
 
@@ -141,5 +151,6 @@ export async function requireCurrentCustomer(
   if (!current) {
     throw new AuthError("Unauthorized");
   }
+  requireReadonlyMethod(req, current);
   return current;
 }

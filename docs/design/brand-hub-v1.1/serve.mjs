@@ -55,12 +55,17 @@ const assets = new Map([
   ['operations.js','text/javascript'],['operations.css','text/css'],['segments.js','text/javascript']
 ]);
 const localOrigins = ['http://localhost:'+port, 'http://127.0.0.1:'+port];
+const loginOrigins = new Set(localOrigins);
+const qaLoginOrigin = URL.parse(process.env.HOMMIO_DEV_LOGIN_ORIGIN ?? '');
+if (!preview && qaLoginOrigin?.protocol === 'https:' && qaLoginOrigin.href === `${qaLoginOrigin.origin}/`) {
+  loginOrigins.add(qaLoginOrigin.origin);
+}
 const signInAssets = new Set(['/brand-ui-assets/tokens.css','/brand-ui-assets/hub.css','/brand-ui-assets/login.css','/brand-ui-assets/hommio.png']);
 const server = http.createServer(async (request,response) => {
   const url = new URL(request.url || '/', 'http://localhost');
   const {pathname} = url;
   if (pathname === '/api/auth/login' && request.method === 'POST') {
-    if (!localOrigins.includes(request.headers.origin)) {
+    if (!loginOrigins.has(request.headers.origin)) {
       response.writeHead(403).end();
       return;
     }

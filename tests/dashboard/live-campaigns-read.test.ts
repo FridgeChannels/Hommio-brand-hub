@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { handleAdminCampaignsApi } from "../../src/api/admin-campaigns.js";
 import { handleConsumerCards } from "../../src/api/consumer-cards.js";
 
-const mocks = vi.hoisted(() => ({ identify: vi.fn(), authorizeWrite: vi.fn(), db: vi.fn(), card: vi.fn() }));
+const mocks = vi.hoisted(() => ({ identify: vi.fn(), authorizeWrite: vi.fn(), db: vi.fn(), card: vi.fn(), outbound: vi.fn() }));
 vi.mock("../../src/api/tenant-context.js", () => ({ getRequestCustomerId: mocks.identify, assertRequestCanWriteConfig: mocks.authorizeWrite }));
 vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: mocks.db }));
 vi.mock("../../src/api/registered-card.js", async importOriginal => ({
@@ -13,7 +13,7 @@ vi.mock("../../src/api/registered-card.js", async importOriginal => ({
 }));
 vi.mock("../../src/api/card-outbound.js", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/api/card-outbound.js")>(),
-  cardOutbound: async () => (url: unknown) => url,
+  cardOutbound: async (card: unknown) => mocks.outbound(card) ?? ((url: unknown) => url),
 }));
 
 it("reads saved campaigns on the shared schema before draft metadata has been installed", async () => {
@@ -233,6 +233,39 @@ it("reads a Banner product page only from the selected brand and channel", async
   expect(requests[0].searchParams.get("or")).toContain("status.not.in.(draft,archived)");
   product = null;
   await expect(get()).resolves.toEqual({ status: 200, payload: { page: null } });
+});
+
+it("uses the registered DTC card purchase policy for the Review product link", async () => {
+  const id = "22345678-1234-4234-8234-123456789000";
+  const { cardOutbound } = await vi.importActual<typeof import("../../src/api/card-outbound.js")>("../../src/api/card-outbound.js");
+  let tag: string | null = null;
+  let origin: string | null = null;
+  const product = { title: "QA granola", url: "https://verified.example/products/bar?variant=12&discount=QA&utm_SOURCE=old#size" };
+  mocks.identify.mockResolvedValue(824);
+  mocks.outbound.mockImplementation(cardOutbound);
+  mocks.db.mockReturnValue(createClient("https://testing.supabase.co", "test", {
+    global: { fetch: async input => {
+      const url = new URL(String(input));
+      expect(url.searchParams.get("customer_id")).toBe("eq.824");
+      if (url.pathname.endsWith("/hommio_product")) return Response.json([product]);
+      if (url.pathname.endsWith("/hommio_tracking")) return Response.json([{ channel: "dtc", tag }]);
+      if (url.pathname.endsWith("/hommio_channel_content")) return Response.json(origin ? [{ storefront_origin: origin }] : []);
+      return Response.json([]);
+    } },
+  }));
+  const read = () => getLiveCampaigns(endpoint + "/banner-page", "GET", undefined, "&productId=" + id);
+  try {
+    await expect(read()).resolves.toEqual({ status: 200, payload: { page: null } });
+    tag = "utm_source=brand-qa&utm_medium=card";
+    origin = "https://unrelated.example";
+    await expect(read()).resolves.toEqual({ status: 200, payload: { page: null } });
+    origin = "https://verified.example";
+    await expect(read()).resolves.toEqual({ status: 200, payload: { page: {
+      title: product.title, url: "https://verified.example/products/bar?variant=12&discount=QA&utm_source=brand-qa&utm_medium=card#size",
+    } } });
+  } finally {
+    mocks.outbound.mockReset();
+  }
 });
 
 it("serves the first five ordered Banner placements in Card Home and SN preview", async () => {

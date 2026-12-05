@@ -1,10 +1,11 @@
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 
-/** 加载 .env（零依赖，进程启动时执行一次） */
+/** 加载当前环境的配置文件（零依赖，进程启动时执行一次） */
 function loadDotEnv(): void {
-  const envPath = resolve(process.cwd(), ".env");
-  if (!existsSync(envPath)) return;
+  const configuredPath = process.env.HOMMIO_ENV_FILE;
+  const envPath = resolve(process.cwd(), configuredPath ?? ".env");
+  if (!configuredPath && !existsSync(envPath)) return;
   for (const line of readFileSync(envPath, "utf8").split("\n")) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;

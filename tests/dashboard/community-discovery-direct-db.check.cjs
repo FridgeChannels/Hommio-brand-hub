@@ -46,6 +46,7 @@ test("scoped Codex RPCs protect tables, leases, and selected-platform publishing
     await row("select hommio_save_community_discovery(824,0,$1,true,1)", [rules]);
     const { id } = await row("select id from hommio_community_discovery_run where customer_id=824");
     await db.exec(read("_hommio_community_discovery_worker_rpc.sql"));
+    await db.exec(read("_hommio_dtc_community_publication_visibility.sql"));
     await row("insert into hommio_discovery_worker_private.credential (name, token_digest) values ('test', sha256(convert_to($1,'UTF8')))", [token]);
 
     await db.exec("set role anon");
@@ -73,6 +74,21 @@ test("scoped Codex RPCs protect tables, leases, and selected-platform publishing
     await db.exec("reset role");
     assert.deepEqual(await row("select customer_id,source from hommio_visible_community_post"), { customer_id: 824, source: "youtube" });
     assert.deepEqual(await row("select status from hommio_community_discovery_run where customer_id=825"), { status: "queued" });
+
+    const productId = "00000000-0000-4000-8000-000000000825";
+    await row("insert into hommio_product (id,customer_id,channel,title) values ($1,824,'dtc','QA snack')", [productId]);
+    for (const [source, runId] of [["instagram", id], ["x", id], ["instagram", null]]) {
+      const { id: postId } = await row(`insert into hommio_community_post
+        (customer_id,channel,kind,body,source,discovery_run_id,product_id,published_at)
+        values (824,'dtc','post','QA snack', $1,$2,$3,case when $2::uuid is not null then now() end) returning id`,
+      [source, runId, productId]);
+      assert.deepEqual(await row("select product_id from hommio_visible_community_post where id=$1", [postId]), { product_id: productId });
+      if (runId) {
+        await row("update hommio_community_post set published_at=null where id=$1", [postId]);
+        assert.equal(await row("select id from hommio_visible_community_post where id=$1", [postId]), undefined,
+          "unpublished Discovery result must be excluded even with a catalog product");
+      }
+    }
 
     await db.exec("set role authenticated");
     await assert.rejects(claim(token), { code: "42501" });

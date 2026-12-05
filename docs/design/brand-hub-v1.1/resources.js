@@ -513,7 +513,7 @@
 
   const newSurveyKey = 'survey-create-draft';
   const surveyPageSize = 8;
-  let returnFromResults = null;
+  let surveyEditorReturn = null;
   let editorBaseline = null;
   let scheduleTimer;
   const surveyPurposes = ['Preference', 'Reward preference', 'Product discovery', 'Feedback', 'Vote', 'Other'];
@@ -723,13 +723,13 @@
   function reviewFields(row,readOnly=false) {
     const questions='<ol class="survey-review-questions">' + row.questions.map(q => '<li><strong>' + h(q.prompt) + '</strong><p>' + q.options.map(h).join(' · ') + '</p></li>').join('') + '</ol>';
     const phase=surveyPhase(row);
-    const points=H.channel?.()==='amazon'?'':row.liveSummary?
-      (row.points==null?'Not configured':row.points+' points per submission'+(row.maxPoints==null?'':' · '+row.maxPoints+' points max per card')):H.pointsSurveySummary(row);
+    const points=H.channel?.()==='amazon'?'':hostedBrandHub?
+      (row.points==null?'Not configured':row.points+' points per submission')+(row.maxPoints==null?'':' · '+row.maxPoints+' points max per card'):H.pointsSurveySummary(row);
     const pointsAction=phase==='Ended'?button('Manage in Points','',{attrs:{disabled:true}}):H.link('Manage in Points',base+'points');
     const facts='<div class="survey-review-facts">' + kv('Survey name',row.name) + kv('Status',phase)
       + kv('Schedule',surveySchedule(row)) + kv('Audience', audienceText(row),row.liveSummary?'':tag('Audience dimensions use sample values in this workspace.')) + kv('Completion',row.completion)
       + kv('Same card can answer',row.repeatDays ? 'After ' + row.repeatDays + ' days' : 'Once during this survey')
-      + (H.channel?.() === 'amazon' ? '' : kv('Survey points',points) + pointsAction)
+      + (H.channel?.() === 'amazon' ? '' : kv('Survey points',points) + (readOnly||!hostedBrandHub?pointsAction:''))
       + (row.purpose ? kv('Purpose',row.purpose) : '') + (row.notes ? kv('Internal notes',row.notes) : '')
       + '</div>';
     return readOnly
@@ -777,17 +777,21 @@
     if(!row)return H.head({title:'Survey unavailable',desc:'This survey could not be found.',back:surveyListLink()});
     row=surveyRecord(row);
     if(view==='results' && id!=='new')return resultPage(row);
+    const previous=surveyEditorReturn;
+    surveyEditorReturn=null;
     if(id!=='new' && !canEditSurvey(row))return viewSurvey(row);
-    const previous=returnFromResults;
-    returnFromResults=null;
     editorBaseline=row;
-    return editSurvey(previous?.id===id && same(previous.baseline,row) ? previous.draft : row);
+    return editSurvey(previous?.draft.id===id && previous.channel===H.channel() && same(previous.baseline,row) ? previous.draft : row);
   });
   H.action('res-survey-open', el => H.go(openSurvey(el.dataset.id)));
   H.action('res-survey-new', () => H.go(surveyPath + '/new'));
+  function rememberSurveyReturn(draft, via) {
+    surveyEditorReturn={draft,via,baseline:editorBaseline,channel:H.channel()};
+  }
   H.action('survey-results', el => {
-    returnFromResults = editor() ? {id:el.dataset.id,baseline:editorBaseline,draft:surveyDraft()} : null;
-    H.go(openSurvey(el.dataset.id) + '/results');
+    const path=openSurvey(el.dataset.id)+'/results';
+    if(editor())rememberSurveyReturn(surveyDraft(),path);
+    H.go(path);
   });
   H.action('survey-discard', () => H.dialog('Discard this draft?', '<p>Remove the unfinished survey from this channel?</p>',
     button('Keep editing','res-close') + button('Discard draft','survey-discard-confirm',{variant:'primary'})));
@@ -860,7 +864,8 @@
     const pending=document.getElementById('live-survey-loading');
     if(pending)void readLiveSurveys(pending);
     if (editor()) renumberCards();
-    if (returnFromResults && H.ctx.path !== openSurvey(returnFromResults.id) + '/results') returnFromResults = null;
+    if(surveyEditorReturn && (surveyEditorReturn.channel!==H.channel() ||
+      (H.ctx.path!==surveyEditorReturn.via && H.ctx.path!==openSurvey(surveyEditorReturn.draft.id))))surveyEditorReturn=null;
     if(H.ctx.path!==surveyPath && !H.ctx.path.startsWith(surveyPath+'/'))return;
     const list=document.querySelector('.survey-list');
     // Redraw when a saved schedule crosses its next boundary, including filtered lists.
@@ -1069,9 +1074,11 @@
     });
   });
   H.action('res-survey-preview',el=>{
-    const d=editor()?surveyDraft():surveyRecord(find('surveys',el.dataset.id));
+    const editing=editor();
+    const d=editing?surveyDraft():surveyRecord(find('surveys',el.dataset.id));
     const problem=questionProblem(d);
     if(problem)return error('res-survey-error',problem);
+    if(editing && d.id!=='new' && H.channel()==='dtc')rememberSurveyReturn(d,H.previewPath());
     const requireAll=d.completion==='All questions answered';
     const requireSome=d.completion==='Required questions answered'&&d.questions.some(q=>q.required);
     H.openExperiencePreview({ label:'Survey', survey:true, document:`<h1>${h(d.name || 'Survey')}</h1><form data-require-one="${!requireAll&&!requireSome}">${d.questions.map((q,i)=>

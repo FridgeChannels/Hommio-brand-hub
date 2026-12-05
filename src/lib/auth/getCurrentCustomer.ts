@@ -1,24 +1,30 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { JWK, User } from "@supabase/supabase-js";
+import type { JWK } from "@supabase/supabase-js";
 import { supabaseFetch } from "../../clients/supabase.client.js";
 import { env } from "../../config/env.js";
 import { createSupabaseServer } from "../supabase/server.js";
 import { getSupabase } from "../supabase/admin.js";
 import { ensureCurrentCustomer } from "./ensureCurrentCustomer.js";
-import type { CurrentCustomer, CustomerRecord } from "./types.js";
+import type { CurrentCustomer, CustomerRecord, WorkspaceAuthUser } from "./types.js";
+import { WORKSPACE_READONLY_STATUS } from "./types.js";
 
 export const CUSTOMER_SELECT = "id, auth_user_id, nickname, email, avatar_url, status, product_line";
 const AUTH_CACHE_TTL_MS = 20_000;
 const SESSION_REFRESH_SKEW_MS = 15_000;
 
 type CachedIdentity = {
-  authUser: User;
+  authUser: WorkspaceAuthUser;
   customer: CustomerRecord;
   expiresAt: number;
 };
 
 const identityCache = new Map<string, CachedIdentity>();
+const readonlyIdentities = new WeakMap<IncomingMessage, CurrentCustomer>();
 let signingKeys: { keys: JWK[]; expires: number } | undefined;
+
+export function isReadonlyWorkspaceRequest(req: IncomingMessage): boolean {
+  return readonlyIdentities.has(req);
+}
 
 // Only public verification keys are warmed. The SDK handles rotation, misses and outages.
 export async function primeSessionVerification(): Promise<void> {
@@ -63,13 +69,14 @@ function cachedIdentity(req: IncomingMessage): CachedIdentity | null {
   return hit;
 }
 
-function rememberIdentity(req: IncomingMessage, authUser: User, customer: CustomerRecord) {
+function rememberIdentity(req: IncomingMessage, authUser: WorkspaceAuthUser, customer: CustomerRecord, verifiedUntil: number) {
   const key = sessionCookieKey(req);
-  if (!key) return;
+  const now = Date.now();
+  if (!key || verifiedUntil <= now) return;
   identityCache.set(key, {
     authUser,
     customer,
-    expiresAt: Date.now() + AUTH_CACHE_TTL_MS,
+    expiresAt: Math.min(now + AUTH_CACHE_TTL_MS, verifiedUntil),
   });
 }
 
@@ -108,22 +115,44 @@ async function fetchCustomer(authUserId: string): Promise<CustomerRecord | null>
   return data as CustomerRecord | null;
 }
 
+export async function resolveWorkspaceCustomer(account: CustomerRecord): Promise<CustomerRecord | null> {
+  if (account.status !== WORKSPACE_READONLY_STATUS) return account;
+
+  const { data, error } = await getSupabase().from("hommio_brand_readonly_member")
+    .select("workspace:customer!brand_customer_id(id,nickname,avatar_url,status,product_line)")
+    .eq("member_customer_id", account.id)
+    .maybeSingle<{ workspace: Pick<CustomerRecord, "id" | "nickname" | "avatar_url" | "status" | "product_line"> | null }>();
+  if (error) throw error;
+  const workspace = data?.workspace;
+  if (workspace?.status !== 1) return null;
+  const { id, nickname, avatar_url, product_line } = workspace;
+  return { ...account, id, nickname, avatar_url, product_line };
+}
+
 async function resolveAuthUser(
   supabase: ReturnType<typeof createSupabaseServer>,
-): Promise<User | null> {
+): Promise<{ user: WorkspaceAuthUser; verifiedUntil: number } | null> {
   const { data: { session } } = await supabase.auth.getSession();
   const expiresAtMs = (session?.expires_at ?? 0) * 1000;
   if (session?.user?.id && expiresAtMs > Date.now() + SESSION_REFRESH_SKEW_MS) {
     const options = signingKeys && signingKeys.expires > Date.now() ? { jwks: { keys: signingKeys.keys } } : undefined;
     const { data, error } = await supabase.auth.getClaims(session.access_token, options);
-    return !error && data?.claims.sub === session.user.id ? session.user : null;
+    const claims = data?.claims;
+    if (error || !claims || claims.sub !== session.user.id) return null;
+    const verifiedUntil = claims.exp * 1000;
+    if (!Number.isFinite(verifiedUntil) || verifiedUntil <= Date.now()) return null;
+    return { user: {
+      id: claims.sub,
+      email: claims.email,
+      user_metadata: claims.user_metadata ?? {},
+    }, verifiedUntil };
   }
   const {
     data: { user },
     error: userError,
   } = await supabase.auth.getUser();
   if (userError || !user?.id) return null;
-  return user;
+  return { user, verifiedUntil: 0 };
 }
 
 /**
@@ -134,18 +163,25 @@ export async function getCurrentCustomer(
   res: ServerResponse,
   lookupCustomer: (authUserId: string) => Promise<CustomerRecord | null> = loadCustomer,
 ): Promise<CurrentCustomer | null> {
+  const readonly = readonlyIdentities.get(req);
+  if (readonly) return readonly;
   const supabase = createSupabaseServer(req, res);
   const cached = cachedIdentity(req);
   if (cached) {
-    return {
+    const workspace = await resolveWorkspaceCustomer(cached.customer);
+    if (!workspace) return null;
+    const current = {
       authUser: cached.authUser,
-      customer: cached.customer,
+      customer: workspace,
       supabase,
     };
+    if (workspace.status === WORKSPACE_READONLY_STATUS) readonlyIdentities.set(req, current);
+    return current;
   }
 
-  const user = await resolveAuthUser(supabase);
-  if (!user?.id) return null;
+  const verified = await resolveAuthUser(supabase);
+  if (!verified) return null;
+  const { user } = verified;
 
   const fromLogin = loginCustomers.get(user.id);
   if (fromLogin) loginCustomers.delete(user.id);
@@ -162,10 +198,11 @@ export async function getCurrentCustomer(
     throw new Error("Customer record does not match authenticated user");
   }
 
-  rememberIdentity(req, user, customer);
-  return {
-    authUser: user,
-    customer,
-    supabase,
-  };
+  const workspace = await resolveWorkspaceCustomer(customer);
+  if (!workspace) return null;
+  const current = { authUser: user, customer: workspace, supabase };
+  // Cache the authenticated account. Resolve its current read-only binding on each request.
+  rememberIdentity(req, user, customer, verified.verifiedUntil);
+  if (workspace.status === WORKSPACE_READONLY_STATUS) readonlyIdentities.set(req, current);
+  return current;
 }

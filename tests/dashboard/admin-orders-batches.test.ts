@@ -64,6 +64,16 @@ describe("Admin Orders", () => {
 });
 
 describe("Admin Batches", () => {
+  it("returns the saved DTC box code separately from its navigation ID", () => {
+    const workspace = createWorkspace();
+    const original = workspace.console.boxes[0];
+    Object.assign(original, { code: "WAREHOUSE-QA-01" });
+    const boxes = openBatches(workspace, "dtc").orders.flatMap(order => order.boxes);
+    expect(boxes.find(box => box.id === original.id)).toMatchObject({
+      id: original.id, boxCode: "WAREHOUSE-QA-01",
+    });
+  });
+
   it("keeps a box at 800 after the brand default becomes 1200, and new boxes use 1200", () => {
     const workspace = createWorkspace();
     const before = openBatches(workspace, "dtc");

@@ -10,6 +10,11 @@
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:dtc:unit": "vitest run --config vitest.dtc.config.ts",
+    "test:dtc:db": "node --test tests/consumer/card-shopping-db.check.cjs tests/dashboard/campaign-dtc-db.check.cjs tests/dashboard/community-discovery-direct-db.check.cjs tests/ops/dtc-private-order-data.check.cjs tests/shopify/privacy-db.check.cjs",
+    "test:dtc:admin": "node --test docs/design/brand-hub-v1.1/brand-logout.check.cjs docs/design/brand-hub-v1.1/banner-creative.check.cjs docs/design/brand-hub-v1.1/engagement-preview.check.cjs",
+    "test:dtc:consumer": "npm --prefix \"${HOMMIO_QA_CONSUMER_REPO:-../HommioCustomerExperience}\" run test:e2e -- --config \"$PWD/playwright.dtc.config.mjs\"",
+    "test:dtc:browser": "node scripts/qa-dtc-browser.mjs",
     "test:watch": "vitest",
     "replay:order-payment": "tsx scripts/replay-order-payment.ts",
     "discovery:worker": "node --import tsx src/workers/community-discovery.ts"

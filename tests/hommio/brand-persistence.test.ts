@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const getSupabaseMock = vi.hoisted(() => vi.fn());
@@ -9,7 +10,6 @@ vi.mock("../../src/clients/supabase.client.js", () => ({
 
 import {
   saveBrandActionRow,
-  saveBrandCapacity,
   saveCampaignRow,
   saveCommunityState,
   saveSurveyRow,
@@ -56,7 +56,7 @@ describe("brand features write their tables", () => {
   it("saves a campaign with its audience and content blocks", async () => {
     const rpc = vi.fn().mockResolvedValue({data:UUID,error:null});
     getSupabaseMock.mockReturnValue({rpc});
-    await saveCampaignRow(7, {
+    const campaign = await saveCampaignRow(7, {
       id: "camp-1",
       channel: "dtc",
       name: "Spring",
@@ -66,10 +66,19 @@ describe("brand features write their tables", () => {
       audience: [{ kind: "dimension", dimensionKey: "city", value: "Austin" }],
       blocks: [{ block_type: "hero", payload: { title: "Hello" } }],
     });
-    expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_publish_campaign",expect.objectContaining({
-      p_id:null,p_customer:7,p_channel:"dtc",p_name:"Spring",p_rules:[{kind:"dimension",dimensionKey:"city",value:"Austin"}],
-      p_blocks:[{block_type:"hero",payload:{title:"Hello"}}],
-    }));
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_save_campaign", {
+      p_id: null,
+      p_customer_id: 7,
+      p_channel: "dtc",
+      p_name: "Spring",
+      p_starts_at: "2026-12-01T00:00:00.000Z",
+      p_ends_at: "2026-12-31T00:00:00.000Z",
+      p_priority: 3,
+      p_audience: [{ kind: "dimension", dimensionKey: "city", value: "Austin" }],
+      p_blocks: [{ block_type: "hero", payload: { title: "Hello" } }],
+      p_draft: null,
+    });
+    expect(campaign.id).toBe(UUID);
   });
 
   it("saves survey configuration and questions as one operation", async () => {
@@ -173,12 +182,36 @@ describe("brand features write their tables", () => {
     expect(text).not.toContain("secret-key");
   });
 
-  it("saves the brand box default on hommio_brand_setting", async () => {
-    const seen = calls();
-    await saveBrandCapacity(7, 500);
-    const row = seen.find((call) => call.table === "hommio_brand_setting");
-    expect(JSON.stringify(row?.payload)).toContain("500");
-  });
+  it("saves the DTC brand box default through the fulfillment database function", async () => {
+    const db = new PGlite();
+    try {
+      await db.exec(`
+        create role anon;
+        create role authenticated;
+        create role service_role bypassrls;
+        create table customer (id bigint primary key, product_line text, status smallint);
+        create table hommio_brand_setting (customer_id bigint primary key, default_box_capacity integer);
+        create table hommio_order_channel (customer_id bigint, order_id bigint, channel text);
+        create table hommio_box (id uuid, customer_id bigint, order_id bigint, box_code text, capacity integer);
+        create table hommio_card (customer_id bigint, box_id uuid);
+        create function hommio_register_box(bigint, uuid, text, text[], boolean)
+          returns boolean language sql as 'select true';
+        grant select, update on customer to service_role;
+        insert into customer values (7, 'dtc', 1);
+      `);
+      await db.exec(readFileSync(new URL("../../supabase/migrations/20261205055700_hommio_dtc_fulfillment_box_settings.sql", import.meta.url), "utf8"));
+      const access = await db.query(`select has_function_privilege('authenticated',
+        'public.hommio_set_dtc_default_box_capacity(bigint, integer)', 'execute') as can_execute`);
+      expect(access.rows).toEqual([{ can_execute: false }]);
+      await db.exec("set role service_role");
+      const saved = await db.query("select hommio_set_dtc_default_box_capacity(7, 500) as capacity");
+      expect(saved.rows).toEqual([{ capacity: 500 }]);
+      const stored = await db.query("select default_box_capacity from hommio_brand_setting where customer_id = 7");
+      expect(stored.rows).toEqual([{ default_box_capacity: 500 }]);
+    } finally {
+      await db.close();
+    }
+  }, 15_000);
 });
 
 describe("admin routes load and save those tables", () => {

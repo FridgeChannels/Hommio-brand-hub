@@ -2,10 +2,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readJsonBody, json, errorJson } from "./http.js";
 import {
   assertRequestCanWriteConfig,
-  getRequestConfigCustomerId,
+  configCustomerIdFor,
   getRequestCustomerId,
+  requireCurrentCustomer,
 } from "./tenant-context.js";
 import { AuthError } from "../lib/auth/errors.js";
+import { WORKSPACE_READONLY_STATUS } from "../lib/auth/types.js";
 import {
   getBrandConfig,
   getIntegrationConfig,
@@ -61,12 +63,17 @@ export async function handleGetBrandConfig(
       });
       return;
     }
-    const customerId = await getRequestConfigCustomerId(_req, res);
+    const current = await requireCurrentCustomer(_req, res);
+    if (current.customer.status === WORKSPACE_READONLY_STATUS) {
+      errorJson(res, 403, "This account is read-only");
+      return;
+    }
+    const customerId = configCustomerIdFor(current);
     const config = view === "integrations"
       ? await getIntegrationConfig(customerId) : await getBrandConfig(customerId);
     json(res, 200, config);
   } catch (err) {
-    const status = err instanceof AuthError ? 401 : 500;
+    const status = err instanceof AuthError ? err.statusCode : 500;
     errorJson(res, status, err instanceof Error ? err.message : "Failed to load config");
   }
 }
@@ -82,7 +89,7 @@ export async function handlePutBrandConfig(
     const config = await saveBrandConfig({ ...body, customerId });
     json(res, 200, config);
   } catch (err) {
-    const status = err instanceof AuthError ? 401 : 500;
+    const status = err instanceof AuthError ? err.statusCode : 500;
     errorJson(res, status, err instanceof Error ? err.message : "Failed to save config");
   }
 }

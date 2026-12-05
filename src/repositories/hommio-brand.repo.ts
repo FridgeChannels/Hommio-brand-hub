@@ -258,24 +258,6 @@ export async function saveTokiConnection(customerId: number, status: "ready" | "
   fail(error);
 }
 
-export async function saveBrandCapacity(customerId: number, capacity: number): Promise<void> {
-  const { error } = await getSupabase().from("hommio_brand_setting").upsert({
-    customer_id: customerId,
-    default_box_capacity: capacity,
-  }, { onConflict: "customer_id" });
-  fail(error);
-}
-
-export async function saveBoxCapacity(customerId: number, boxId: string, capacity: number): Promise<void> {
-  if (!isUuid(boxId)) throw new Error("箱子还没有入库");
-  const { error } = await getSupabase()
-    .from("hommio_box")
-    .update({ capacity })
-    .eq("customer_id", customerId)
-    .eq("id", boxId);
-  fail(error);
-}
-
 export async function insertBrandRecipe(
   customerId: number,
   title: string,
@@ -298,17 +280,4 @@ export async function insertBrandRecipe(
   }).select("id").single();
   fail(pairingError);
   return { recipeId, pairingId: String(pairing?.id ?? "") };
-}
-
-export async function insertBox(customerId: number, orderId: string, capacity: number): Promise<{ id: string; boxCode: string }> {
-  if (!/^\d+$/.test(orderId)) throw new Error("订单还没有入库");
-  const boxCode = `BOX-${Date.now().toString(36).toUpperCase()}`;
-  const { data, error } = await getSupabase().from("hommio_box").insert({
-    customer_id: customerId,
-    order_id: Number(orderId),
-    box_code: boxCode,
-    capacity,
-  }).select("id, box_code").single();
-  fail(error);
-  return { id: String(data?.id ?? ""), boxCode: String(data?.box_code ?? boxCode) };
 }

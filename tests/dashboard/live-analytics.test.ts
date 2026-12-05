@@ -8,7 +8,9 @@ vi.mock("../../src/api/tenant-context.js", () => ({ getRequestCustomerId: mocks.
 vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: mocks.database }));
 const path = "/api/admin/dashboard-metrics";
 const relevantTime = "2026-12-03T05:00:00Z";
-const events = [
+type EventRow = { id: string; customer_id: number; channel: string; name: string; sn: string;
+  properties: Record<string, unknown>; occurred_at: string };
+const events: EventRow[] = [
   { id: "0", customer_id: 42, channel: "dtc", name: "open_card", sn: "MOSH-QA-1", properties: { points_awarded: 4 }, occurred_at: relevantTime },
   { id: "1", customer_id: 42, channel: "dtc", name: "open_card", sn: "MOSH-QA-1", properties: {}, occurred_at: relevantTime },
   { id: "2", customer_id: 42, channel: "dtc", name: "open_card", sn: "sample-a", properties: { sample: true }, occurred_at: relevantTime },
@@ -57,6 +59,7 @@ let queries: URL[];
 let reportRows: typeof reports;
 let communityState: "enabled" | "disabled" | "error";
 let productRows: typeof catalog | null;
+let eventRows: EventRow[];
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -65,6 +68,7 @@ beforeEach(() => {
   reportRows = structuredClone(reports);
   communityState = "enabled";
   productRows = catalog.slice();
+  eventRows = events.slice();
   mocks.customer.mockReset().mockResolvedValue(42);
   mocks.database.mockReturnValue(createClient("https://testing.supabase.co", "test", {
     global: { fetch: async (input) => {
@@ -76,7 +80,7 @@ beforeEach(() => {
       if (url.pathname.endsWith("/hommio_event")) {
         const dates = params.getAll("occurred_at");
         const names = (params.get("name") ?? "").slice(4, -1).split(",");
-        return Response.json(events.filter(row => scope(row) &&
+        return Response.json(eventRows.filter(row => scope(row) &&
           names.includes(row.name) &&
           dates.every(date => date.startsWith("gte.") ? Date.parse(row.occurred_at) >= Date.parse(date.slice(4)) :
             Date.parse(row.occurred_at) < Date.parse(date.slice(3)))));
@@ -102,6 +106,29 @@ beforeEach(() => {
   }));
 });
 afterEach(() => vi.useRealTimers());
+
+it("counts distinct opened DTC searches against only linkable searches in the same period", async () => {
+  const base = { customer_id: 42, channel: "dtc", sn: "MOSH-QA-1", occurred_at: relevantTime };
+  const search = (id: string, resultIds: string[], extras: Partial<EventRow> = {}): EventRow => ({
+    ...base, id, name: "quikr_search", properties: { query: "New search", outcome: resultIds.length ? "hit" : "none",
+      result_ids: resultIds }, ...extras,
+  });
+  const open = (id: string, searchId: string, candidateId = "A", extras: Partial<EventRow> = {}): EventRow => ({
+    ...base, id, name: "quikr_open", properties: { search_id: searchId, candidate_id: candidateId }, ...extras,
+  });
+  expect((await read()).payload.search.jumpRate).toBeUndefined();
+  eventRows.push(
+    open("open-a", "first"), search("first", ["A", "B"]), open("open-b", "first", "B"),
+    search("empty", []), search("unopened", ["A"]),
+    open("wrong-card", "unopened", "A", { sn: "ANOTHER-CARD" }),
+    open("wrong-brand", "unopened", "A", { customer_id: 99 }),
+    open("wrong-candidate", "unopened", "OTHER"), open("legacy-open", "11"),
+    search("prior", ["A"], { occurred_at: "2026-11-30T23:59:59Z" }), open("after-month-change", "prior"),
+  );
+  expect((await read()).payload.search).toMatchObject({
+    searches: 5, hits: 3, misses: 2, jumpRate: { numerator: 1, denominator: 3 },
+  });
+});
 
 async function read(channel = "dtc", method = "GET") {
   let status = 0;
@@ -154,6 +181,15 @@ it("preserves the rest of Analytics when Community is unauthorized or unavailabl
   } });
 });
 
+it("shows genuine DTC impressions in Analytics and its product ranking", async () => {
+  const dtc = await read();
+  expect(dtc.status).toBe(200);
+  expect(dtc.payload.readings).toEqual(expect.arrayContaining([
+    expect.objectContaining({ key: "product_impressions", basis: "event", display: "1", sample: false }),
+  ]));
+  expect(dtc.payload.products).toEqual([{ label: "Honey oat bars", impressions: 1, clicks: 0, visits: 0 }]);
+});
+
 it("rejects mock refresh and loads no facts for a missing session", async () => {
   expect((await read("dtc", "POST")).status).toBe(405);
   mocks.customer.mockRejectedValueOnce(new Error("No session"));
@@ -173,6 +209,26 @@ it("uses the actual channel report when it exists and ignores sample rows in the
     source: "shopify", start: "2026-12-01", end: "2026-12-02",
     currency: "USD", revenue: 12.50, orders: 2,
   }]);
+});
+
+it("withholds DTC totals for overlap or mixed currencies while keeping the underlying reports", async () => {
+  const first = { ...reports[0], id: "report-a", sample: false, attributed_revenue: 27.25 };
+  const overlapping = { ...first, id: "report-b", period_end: "2026-12-01", attributed_revenue: 30 };
+  reportRows.push(first, overlapping);
+
+  for (const result of await Promise.all([read(), read("dtc&days=7")])) {
+    expect(result.status).toBe(200);
+    expect(result.payload.readings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "cumulative_revenue", display: null, note: "Overlapping report periods" }),
+      expect.objectContaining({ key: "verified_attributed_sales", display: null, note: "Overlapping report periods" }),
+    ]));
+  }
+  expect((await read()).payload.reports).toHaveLength(2);
+
+  reportRows = [first, { ...overlapping, period_start: "2026-12-03", period_end: "2026-12-03", currency: "CAD" }];
+  expect((await read()).payload.readings).toEqual(expect.arrayContaining([
+    expect.objectContaining({ key: "cumulative_revenue", display: null, note: "Multiple report currencies" }),
+  ]));
 });
 
 it("returns all scoped catalog products, joining only real activity for the same brand and channel", async () => {

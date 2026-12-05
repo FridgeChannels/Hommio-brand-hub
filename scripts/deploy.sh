@@ -48,7 +48,7 @@ cmd_build() {
 cmd_up() {
   require_env_file
   docker compose -f "$COMPOSE_FILE" up -d --build
-  echo "服务已启动，健康检查: http://localhost:${PORT:-8080}/health"
+  echo "服务已启动，就绪检查 http://localhost:${PORT:-8080}/ready"
 }
 
 cmd_down() {

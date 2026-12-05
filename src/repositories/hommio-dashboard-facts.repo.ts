@@ -21,10 +21,10 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
   const eventNames = ["open_card", "claim_coupon", "outbound_jump"];
   if (!overview) {
     eventNames.push("recommendation_click", "product_impression", "community_product_click", "quikr_search", "complete_survey");
-    if (channel === "dtc") eventNames.push("add_shopping_item", "purchase_cta_click", "complete_recipe", "connect_shopify", "first_nfc_tap", "monthly_nfc_goal");
+    if (channel === "dtc") eventNames.push("quikr_open", "add_shopping_item", "purchase_cta_click", "complete_recipe", "connect_shopify", "first_nfc_tap", "monthly_nfc_goal");
   }
   const [events, reports] = await Promise.all([
-    allRows((start, end) => db.from("hommio_event").select("sn, name, occurred_at, properties")
+    allRows((start, end) => db.from("hommio_event").select("id, sn, name, occurred_at, properties")
       .eq("customer_id", customerId).eq("channel", channel).gte("occurred_at", from).lt("occurred_at", nextMonth)
       .in("name", eventNames)
       .or("properties->>sample.is.null,properties->>sample.neq.true")
@@ -38,7 +38,7 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
   const realEvents = events.flatMap(row => {
     const properties = asRecord(row.properties);
     if (String(properties.sample) === "true" || row.sn?.startsWith("sample-")) return [];
-    return [{ sn: row.sn, channel, name: row.name, occurredAt: new Date(row.occurred_at).toISOString(), properties }];
+    return [{ id: row.id, sn: row.sn, channel, name: row.name, occurredAt: new Date(row.occurred_at).toISOString(), properties }];
   });
   return {
     events: realEvents,

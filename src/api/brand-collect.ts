@@ -7,6 +7,7 @@ import {
   getRequestCustomerId,
 } from "./tenant-context.js";
 import { AuthError } from "../lib/auth/errors.js";
+import { WORKSPACE_READONLY_STATUS } from "../lib/auth/types.js";
 import { extractBrandColors, extractPageHtml } from "../brand-collect/lib/brandColorExtractor.js";
 import { getConfiguredInfo } from "../brand-collect/lib/config.js";
 import { saveBrandInfo } from "../brand-collect/lib/saveBrandInfo.js";
@@ -152,10 +153,14 @@ export async function handleGetBrandCollectConfig(
     const view = new URL(req.url ?? "/", "http://localhost").searchParams.get("view");
     if (view === "brand-hub") {
       res.setHeader("Cache-Control", "private, no-store");
-      const { customerId, status } = brandInfoContext;
+      const { customerId, status, customerScopedBrandInfo } = brandInfoContext;
       const brand = status === 1 ? await getCurrentBrandConfig(customerId, { writableOnly: true })
-        : status === 3 ? await getFirstBrandConfigByCustomerId(customerId) : null;
+        : customerScopedBrandInfo ? await getFirstBrandConfigByCustomerId(customerId) : null;
       json(res, 200, { brand });
+      return;
+    }
+    if (brandInfoContext.status === WORKSPACE_READONLY_STATUS && view !== "brand") {
+      errorJson(res, 403, "This account is read-only");
       return;
     }
     const config = await getConfiguredInfo(

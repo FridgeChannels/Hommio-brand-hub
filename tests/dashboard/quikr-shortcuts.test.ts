@@ -1,8 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildQuikrShortcuts,
   parseQuikrShortcut,
+  readQuikrDocumentForSearch,
 } from "../../src/api/card-quikr-shortcuts.js";
+
+const guideRows = vi.hoisted(() => vi.fn());
+vi.mock("../../src/clients/supabase.client.js", () => ({
+  getSupabase: () => ({
+    rpc: guideRows,
+    from: () => {
+      const empty = Promise.resolve({ data: [], error: null });
+      const read = { select: () => read, eq: () => read, not: () => read, or: () => read,
+        order: () => empty, then: empty.then.bind(empty) };
+      return read;
+    },
+  }),
+}));
 
 describe("channel-specific Quikr shortcuts", () => {
   it("returns five defaults and uses only explicitly assigned published links", () => {
@@ -75,4 +89,25 @@ it("publishes service search terms without storing a browser-only override", () 
     id:"tracking", label:"Where’s my shipment?", url:"https://brand.example/track",
     keywords:[" Delivery lookup ", "delivery LOOKUP", "Parcel status"],
   })).toMatchObject({purpose:"Delivery lookup\nParcel status"});
+});
+
+it("requires a public sign-in page for fixed subscription destinations", () => {
+  const shortcut = { id: "subscription", label: "Manage subscriptions" };
+  expect(parseQuikrShortcut({ ...shortcut, url: "https://brand.example/tools/recurring/login?lang=en#sign-in" }).url)
+    .toBe("https://brand.example/tools/recurring/login?lang=en#sign-in");
+  expect(() => parseQuikrShortcut({ ...shortcut, url: "https://brand.example/account?token=placeholder" }))
+    .toThrow(/public portal sign-in/);
+});
+
+it("keeps private DTC portal destinations out of the published guide", async () => {
+  guideRows.mockResolvedValue({ data: [
+    { id: "shortcut:subscription", source: "link", title: "My subscription", details: [],
+      url: "https://brand.example/account?token=placeholder" },
+    { id: "link:sign-in", source: "link", title: "Portal sign-in", details: [],
+      url: "https://brand.example/account?lang=en#sign-in" },
+  ], error: null });
+  const guide = await readQuikrDocumentForSearch(824, "dtc");
+  expect(guide.entries[0]?.url).toBe("");
+  expect(guide.body).not.toContain("placeholder");
+  expect(guide.body).toContain("https://brand.example/account?lang=en#sign-in");
 });

@@ -10,8 +10,8 @@ vi.mock("../../src/api/registered-card.js", () => ({
 }));
 
 const eventId = "429cecfd-7af7-4436-97ea-f6eff938ab84";
-async function openCard() {
-  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ id: eventId, name: "open_card" }))]), {
+async function postEvent(name = "open_card", properties?: Record<string, unknown>) {
+  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ id: eventId, name, properties }))]), {
     method: "POST", headers: { "content-type": "application/json" },
   }) as unknown as IncomingMessage;
   const res = { setHeader: vi.fn(), writeHead: vi.fn(), end: vi.fn() };
@@ -24,7 +24,7 @@ beforeEach(() => { rpc.mockReset(); from.mockReset(); });
 
 it("uses the database clock and actual card owner for opening events", async () => {
   rpc.mockResolvedValue({ error: null });
-  expect(await openCard()).toBe(200);
+  expect(await postEvent()).toBe(200);
   expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_record_card_open", {
     p_customer: 824, p_sn: "QA-CARD", p_event: eventId,
   });
@@ -35,10 +35,40 @@ it("retains existing open tracking before the database migration is installed", 
   rpc.mockResolvedValue({ error: { code: "PGRST202" } });
   const upsert = vi.fn().mockResolvedValue({ error: null });
   from.mockReturnValue({ upsert });
-  expect(await openCard()).toBe(200);
+  expect(await postEvent()).toBe(200);
   expect(from).toHaveBeenCalledWith("hommio_event");
   expect(upsert).toHaveBeenCalledWith(
     expect.objectContaining({ id: eventId, name: "open_card", sn: "QA-CARD", customer_id: 824 }),
     { onConflict: "id", ignoreDuplicates: true },
   );
+});
+
+const productId = "d92e048e-b9db-4562-8bac-c84fbe77d34e";
+
+it("records a DTC impression only for a product currently featured by the registered card's brand", async () => {
+  const placement = {
+    select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), or: vi.fn().mockReturnThis(),
+    maybeSingle: vi.fn().mockResolvedValueOnce({ data: { product_id: productId }, error: null })
+      .mockResolvedValueOnce({ data: null, error: null }),
+  };
+  const upsert = vi.fn().mockResolvedValue({ error: null });
+  from.mockImplementation(table => table === "hommio_product_list_item" ? placement : { upsert });
+
+  expect(await postEvent("product_impression", { product_id: productId, customer_id: 99, sample: true })).toBe(200);
+  expect(from).toHaveBeenCalledWith("hommio_product_list_item");
+  expect(placement.eq).toHaveBeenCalledWith("customer_id", 824);
+  expect(placement.eq).toHaveBeenCalledWith("channel", "dtc");
+  expect(placement.eq).toHaveBeenCalledWith("product_id", productId);
+  expect(upsert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    id: eventId, sn: "QA-CARD", customer_id: 824, channel: "dtc", name: "product_impression",
+    properties: { source: "registered_card", product_id: productId },
+  }), { onConflict: "id", ignoreDuplicates: true });
+
+  expect(await postEvent("product_impression", { product_id: productId })).toBe(404);
+  expect(upsert).toHaveBeenCalledTimes(1);
+});
+
+it("does not query or record a DTC impression without a valid product identifier", async () => {
+  expect(await postEvent("product_impression", { product_id: "unfinished" })).toBe(400);
+  expect(from).not.toHaveBeenCalled();
 });

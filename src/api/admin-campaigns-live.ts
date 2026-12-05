@@ -180,11 +180,14 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         errorJson(res, 400, "Choose a valid Banner product.");
         return;
       }
-      const {data, error} = await db.from("hommio_product").select("title,url")
-        .eq("customer_id", customerId).eq("channel", channel).eq("id", productId)
-        .or("status.is.null,status.not.in.(draft,archived)").maybeSingle();
+      const [{ data, error }, resolveDestination] = await Promise.all([
+        db.from("hommio_product").select("title,url")
+          .eq("customer_id", customerId).eq("channel", channel).eq("id", productId)
+          .or("status.is.null,status.not.in.(draft,archived)").maybeSingle(),
+        channel === "dtc" ? cardOutbound({ customer_id: customerId, channel }) : publicUrl,
+      ]);
       if (error) throw error;
-      const destination = publicUrl(data?.url);
+      const destination = resolveDestination(data?.url);
       json(res, 200, {page: data && destination ? {title:data.title,url:destination} : null});
     } else if (req.method === "GET" && pathname === endpoint+"/counts") {
       const {data, error} = await db.rpc("hommio_campaign_v11_counts", {p_customer:customerId,p_channel:channel});

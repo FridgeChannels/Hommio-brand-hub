@@ -17,6 +17,7 @@ function orderCard(detail: ReturnType<typeof orderDetail>) {
     id: detail.id,
     orderNumber: detail.orderNumber,
     channel: detail.channel,
+    ...(detail.channelRegistrationPending && { channelRegistrationPending: true as const }),
     quantity: detail.quantity,
     amount: detail.amount,
     modules: [...detail.modules],
@@ -48,6 +49,7 @@ export function openBatches(workspace: Workspace, channel: Channel) {
         .filter((box) => box.orderId === order.id)
         .map((box) => ({
           id: box.id,
+          boxCode: box.code,
           orderId: box.orderId,
           capacity: box.capacity,
           capacityEditable: false as const,
@@ -57,11 +59,14 @@ export function openBatches(workspace: Workspace, channel: Channel) {
   };
 }
 
-export function lookupSn(workspace: Workspace, sn: string) {
+export function lookupSn(workspace: Workspace, sn: string, channel?: Channel) {
   const cards = workspace.cards.filter((card) => card.sn === sn);
   if (cards.length !== 1) throw new Error("SN 必须对应唯一箱子");
   const box = workspace.console.boxes.find((item) => item.id === cards[0]?.boxId);
   if (!box) throw new Error("找不到箱子");
+  if (channel && !workspace.orders.some(order => order.id === box.orderId && order.channel === channel && !order.channelRegistrationPending)) {
+    throw new Error("Serial number is not registered in this channel");
+  }
   return {
     sn,
     boxId: box.id,

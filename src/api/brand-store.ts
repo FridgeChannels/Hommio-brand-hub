@@ -2,10 +2,6 @@ import type { DimensionAudience } from "../brand-console/admin-campaigns.js";
 import { listCampaigns, replacePublishedCampaigns, type CampaignRecord } from "../brand-console/admin-campaigns.js";
 import { createAdminCommunity, type CommunityState } from "../brand-console/admin-community.js";
 import {
-  AMAZON_AUTHORIZED_CATALOG,
-  SHOPIFY_PRODUCT_SEED,
-} from "../brand-console/admin-products.js";
-import {
   replaceStoredResponses,
   replaceStoredSurveys,
   surveyAdminView,
@@ -18,8 +14,6 @@ import {
   insertBrandRecipe,
   saveCampaignRow,
   saveSurveyRow,
-  upsertProductRows,
-  type ProductWrite,
   type StoredSurveyRow,
 } from "../repositories/hommio-brand.repo.js";
 
@@ -169,12 +163,13 @@ async function loadBatchOrders(workspace: Workspace, customerId: number): Promis
 
 export async function loadAudienceBatches(workspace: Workspace, customerId: number): Promise<void> {
   const [boxes] = await Promise.all([
-    getSupabase().from("hommio_box").select("id, order_id, capacity").eq("customer_id", customerId),
+    getSupabase().from("hommio_box").select("id, box_code, order_id, capacity").eq("customer_id", customerId),
     loadBatchOrders(workspace, customerId),
   ]);
   fail(boxes.error);
   workspace.console.boxes = (boxes.data ?? []).map((row) => ({
     id: String(row.id),
+    code: row.box_code,
     orderId: String(row.order_id),
     capacity: Number(row.capacity),
   }));
@@ -197,11 +192,7 @@ export async function loadBoxSetting(workspace: Workspace, customerId: number): 
 }
 
 export async function loadProducts(workspace: Workspace, customerId: number): Promise<void> {
-  const rows = await readProducts(customerId);
-  if (!rows.length) {
-    await seedProducts(customerId);
-  }
-  workspace.products = rows.length ? rows : await readProducts(customerId);
+  workspace.products = await readProducts(customerId);
 }
 
 interface ProductCatalogRow {
@@ -276,46 +267,6 @@ export async function readProducts(customerId: number, channel?: Channel, catalo
       }),
     }];
   });
-}
-
-async function seedProducts(customerId: number): Promise<void> {
-  const writes: ProductWrite[] = [
-    ...SHOPIFY_PRODUCT_SEED.filter((item) => item.status === "active").map((item) => ({
-      id: item.id,
-      channel: "dtc" as const,
-      title: item.title,
-      tags: [...item.tags],
-      handle: item.handle,
-      productType: item.productType,
-      vendor: item.vendor,
-      status: item.status,
-      imageUrl: item.imageUrl,
-      price: item.price,
-      asin: null,
-      brand: null,
-      productTypes: [],
-      classifications: [],
-      url: item.url,
-    })),
-    ...AMAZON_AUTHORIZED_CATALOG.map((item) => ({
-      id: item.id,
-      channel: "amazon" as const,
-      title: item.title,
-      tags: [],
-      handle: null,
-      productType: null,
-      vendor: null,
-      status: null,
-      imageUrl: item.imageUrl,
-      price: null,
-      asin: item.asin,
-      brand: item.brand,
-      productTypes: [...item.productTypes],
-      classifications: [...item.classifications],
-      url: item.url,
-    })),
-  ];
-  await upsertProductRows(customerId, writes);
 }
 
 export async function loadTracking(workspace: Workspace, customerId: number): Promise<void> {
@@ -506,20 +457,10 @@ export async function loadActions(workspace: Workspace, customerId: number): Pro
 }
 
 export async function loadRecipes(workspace: Workspace, customerId: number): Promise<void> {
-  const supabase = getSupabase();
-  const read = () => supabase.from("hommio_recipe")
+  const { data, error } = await getSupabase().from("hommio_recipe")
     .select("id, owner, title, hommio_pairing(id,customer_id,owner,ingredient_name,recipe_id)").eq("customer_id", customerId)
     .eq("hommio_pairing.customer_id", customerId);
-  let { data, error } = await read();
   fail(error);
-  if (!data?.length) {
-    const { error: seedError } = await supabase.from("hommio_recipe").insert({
-      customer_id: customerId, owner: "hommio", title: "Yogurt bowl", body: "Yogurt bowl",
-    });
-    fail(seedError);
-    ({ data, error } = await read());
-    fail(error);
-  }
   const recipes = data ?? [];
   workspace.recipes = recipes.flatMap((row) => (
     row.owner === "hommio" || row.owner === "brand"
@@ -537,18 +478,7 @@ export async function loadPromotions(workspace: Workspace, customerId: number): 
   const supabase = getSupabase();
   const { data, error } = await supabase.from("hommio_store_promotion").select("id, channel, title").eq("customer_id", customerId);
   fail(error);
-  let rows = data ?? [];
-  if (!rows.length) {
-    const { data: seeded, error: seedError } = await supabase.from("hommio_store_promotion").insert({
-      customer_id: customerId,
-      channel: "dtc",
-      title: "Spring launch",
-      url: "https://brand.example/spring",
-    }).select("id, channel, title");
-    fail(seedError);
-    rows = seeded ?? [];
-  }
-  workspace.promotions = rows.flatMap((row) => (
+  workspace.promotions = (data ?? []).flatMap((row) => (
     row.channel === "dtc" || row.channel === "amazon"
       ? [{ id: String(row.id), channel: row.channel, title: String(row.title) }]
       : []

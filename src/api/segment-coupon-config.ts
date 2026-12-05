@@ -4,10 +4,11 @@ import {
   assertRequestCanWriteConfig,
   getRequestConfigCustomerId,
   getRequestCustomerId,
+  requireCurrentCustomer,
 } from "./tenant-context.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import { CUSTOMER_SELECT } from "../lib/auth/getCurrentCustomer.js";
-import type { CustomerRecord } from "../lib/auth/types.js";
+import { WORKSPACE_READONLY_STATUS, type CustomerRecord } from "../lib/auth/types.js";
 import { PACKAGE_PRESENCE_CODE } from "../constants/package-segment.js";
 import { AuthError } from "../lib/auth/errors.js";
 import {
@@ -86,7 +87,9 @@ export async function handleGetSegmentCouponConfig(
       return customer;
     });
     const data = rows ? await resolveSegmentCouponRows(customerId, discountType, rows)
-      : await listSegmentCouponConfig(customerId, discountType);
+      : await listSegmentCouponConfig(customerId, discountType, {
+        persistDefaults: (await requireCurrentCustomer(req, res)).customer.status !== WORKSPACE_READONLY_STATUS,
+      });
     json(res, 200, data);
   } catch (err) {
     const status = err instanceof AuthError ? 401 : 400;

@@ -76,6 +76,25 @@ it("renders current unpublished edits, without saving, publishing or showing pla
   expect(mocks.db).not.toHaveBeenCalled();
 });
 
+it("shows uploaded ingredient photos in a saved DTC draft preview", async () => {
+  const imageUrl = "https://example.test/uploads/yogurt.webp";
+  const rpc = vi.fn().mockResolvedValue({ data: [{ ...savedRecipe,
+    body: "hommio:recipe:v1\n" + JSON.stringify({ description: "", totalTime: "4", servings: "2", instructions: ["Stir."],
+      ingredients: [{ name: "Yogurt", quantity: "2", unit: "Cup", note: "", aliases: [], imageUrl }],
+    }),
+    ingredients: [{ name: "Yogurt", amount: "2 Cups", aliases: [], hint: null,
+      product: { id: "catalog-yogurt", title: "Yogurt", imageUrl: "https://example.test/catalog.webp", url: null, price: null } }],
+  }], error: null });
+  mocks.customer.mockImplementation(async (req: IncomingMessage) => Number(req.headers["x-test-customer"]));
+  mocks.db.mockReturnValue({ rpc });
+
+  const preview = await create({ channel: "dtc", id: recipeId });
+  expect(preview.status).toBe(200);
+  expect(await read(preview.payload.sn, "/shopping")).toMatchObject({ status: 200, payload: { recipes: [{
+    ingredients: [{ name: "Yogurt", imageUrl }],
+  }] } });
+});
+
 it("refreshes an existing preview without changing a second preview or another brand’s snapshot", async () => {
   const payload = { channel: "dtc", title: "Initial draft",
     content: { ingredients: [], instructions: [] } };

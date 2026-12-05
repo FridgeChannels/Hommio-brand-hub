@@ -40,6 +40,7 @@ export interface OrderRecord {
   id: string;
   orderNumber?: string | null;
   channel: Channel;
+  channelRegistrationPending?: true;
   quantity: number;
   amount: string;
   modules: string[];

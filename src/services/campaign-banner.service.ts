@@ -4,6 +4,7 @@ import { uploadImage } from "../brand-collect/lib/storage.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import type { WorkspaceProduct } from "../brand-console/workflows.js";
 import type { Channel } from "../hommio/brand-console.js";
+import { maxCardHeroBase64Length } from "../hommio/card-hero-image.js";
 
 const imageHosts = new Set(["cdn.shopify.com", "m.media-amazon.com", "images-na.ssl-images-amazon.com"]);
 const maxImageBytes = 4 * 1024 * 1024;
@@ -185,11 +186,27 @@ export async function generateCampaignBanner(catalog: WorkspaceProduct[], channe
   return storeBanner(png, names.join(" · "), selection, channel, customerId);
 }
 
+export async function encodeMobileCampaignHero(original: Buffer): Promise<string | null> {
+  const resized = sharp(original, { limitInputPixels: 24_000_000 }).rotate().resize({ width: 640, withoutEnlargement: true });
+  for (const quality of [78, 68]) {
+    const image = await resized.clone().webp({ quality }).toBuffer();
+    if (image.length <= maxCardHeroBase64Length * 3 / 4) return image.toString("base64");
+  }
+  return null;
+}
+
 async function storeBanner(png: Buffer, alt: string, productIds: string[], channel: Channel, customerId: number) {
-  const imageUrl = await uploadImage(`data:image/png;base64,${png.toString("base64")}`, `campaign-banners/${customerId}`);
+  const [imageUrl, mobileHero] = await Promise.all([
+    uploadImage(`data:image/png;base64,${png.toString("base64")}`, `campaign-banners/${customerId}`),
+    channel === "dtc" ? encodeMobileCampaignHero(png).catch(() => null) : null,
+  ]);
   if (!imageUrl) throw new Error("Banner was not stored");
-  const { error } = await getSupabase().from("hommio_campaign_banner_asset")
-    .insert({ customer_id: customerId, channel, image_url: imageUrl, product_ids: productIds, alt });
+  const assets = getSupabase().from("hommio_campaign_banner_asset");
+  const asset = { customer_id: customerId, channel, image_url: imageUrl, product_ids: productIds, alt };
+  let { error } = await assets.insert({ ...asset, ...(mobileHero && { consumer_webp_base64: mobileHero }) });
+  if (mobileHero && error?.code === "PGRST204" && error.message.includes("consumer_webp_base64")) {
+    ({ error } = await assets.insert(asset));
+  }
   if (error) throw new Error(error.message);
   return { imageUrl, alt, productIds };
 }

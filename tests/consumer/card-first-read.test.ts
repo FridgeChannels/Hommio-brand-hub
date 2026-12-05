@@ -1,0 +1,150 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { handleConsumerCards } from "../../src/api/consumer-cards.js";
+
+const { rpc, cardContext, cardOutbound, supabaseFetch } = vi.hoisted(() => ({
+  rpc: vi.fn(), cardContext: vi.fn(), cardOutbound: vi.fn(), supabaseFetch: vi.fn(),
+}));
+vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: () => ({ rpc }), supabaseFetch }));
+vi.mock("../../src/api/registered-card.js", () => ({ cardContext }));
+vi.mock("../../src/api/card-outbound.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/api/card-outbound.js")>(), cardOutbound,
+}));
+
+const card = { sn: "QA-CARD", customer_id: 824, brand: "QA", channel: "dtc", toki: false };
+const presentation = { appearance: { name: "Saved brand" }, shopOrigins: ["https://shop.example"], dtcTag: "utm_source=card" };
+const home = { brand: card.brand, channel: card.channel, banners: [{ title: "Fresh offer", imageUrl: "https://images.example/hero.webp" }], products: [] };
+const heroWebp = "UklGRjIAAABXRUJQVlA4ICYAAACQAQCdASoCAAIAAUAmJQBOl0AAcwAA/vKpfxbFIbmfELvZAYAAAA==";
+
+async function read(path = "", headers: IncomingMessage["headers"] = {}) {
+  const res = { setHeader: vi.fn(), writeHead: vi.fn(), end: vi.fn() };
+  await handleConsumerCards({ method: "GET", headers } as IncomingMessage, res as unknown as ServerResponse,
+    new URL("https://consumer.example/api/consumer/cards/QA-CARD" + path));
+  return { status: res.writeHead.mock.lastCall?.[0], data: JSON.parse(res.end.mock.lastCall![0]) };
+}
+
+beforeEach(() => {
+  rpc.mockReset();
+  cardContext.mockReset().mockResolvedValue(card);
+  cardOutbound.mockReset();
+  supabaseFetch.mockReset();
+});
+afterEach(() => vi.unstubAllEnvs());
+
+it("reads the registered DTC card's current For You response in a single database request", async () => {
+  rpc.mockResolvedValue({ data: { card, home, presentation, hasReadyCoupon: true }, error: null });
+
+  expect(await read()).toMatchObject({
+    status: 200,
+    data: { sn: card.sn, brand: "Saved brand", hasReadyCoupon: true, banners: [{ title: "Fresh offer", imageUrl: "https://images.example/hero.webp" }] },
+  });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_card_home_read", { p_sn: card.sn });
+  expect(cardContext).not.toHaveBeenCalled();
+});
+
+it("includes the current full DTC mobile hero and keeps the published original on an opted-in read", async () => {
+  rpc.mockResolvedValue({ data: { card, home, presentation, heroWebp }, error: null });
+
+  expect(await read("", { "x-hommio-hero": "inline" })).toMatchObject({
+    status: 200,
+    data: {
+      initialHeroImage: `data:image/webp;base64,${heroWebp}`,
+      banners: [{ title: "Fresh offer", imageUrl: home.banners[0]!.imageUrl }],
+    },
+  });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_card_home_with_hero", { p_sn: card.sn });
+  expect(cardContext).not.toHaveBeenCalled();
+  expect(supabaseFetch).not.toHaveBeenCalled();
+});
+
+it("uses the published original on older databases and on regular DTC home reads", async () => {
+  rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } })
+    .mockResolvedValue({ data: { card, home, presentation, heroWebp }, error: null });
+
+  const fallback = await read("", { "x-hommio-hero": "inline" });
+  expect(fallback).toMatchObject({ status: 200, data: { banners: home.banners } });
+  expect(fallback.data).not.toHaveProperty("initialHeroImage");
+  expect(rpc.mock.calls).toEqual([
+    ["hommio_card_home_with_hero", { p_sn: card.sn }],
+    ["hommio_card_home_read", { p_sn: card.sn }],
+  ]);
+
+  rpc.mockClear();
+  expect((await read()).data).not.toHaveProperty("initialHeroImage");
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_card_home_read", { p_sn: card.sn });
+});
+
+it("reads the DTC community feed and outbound configuration in one scoped request", async () => {
+  rpc.mockResolvedValue({ error: null, data: { card, presentation, feed: { posts: [{
+    id: 'post', title: 'QA published post', body: 'Post content', source: 'product_review', topics: [],
+    saved: true, product_title: 'QA product', product_url: 'https://shop.example/products/item',
+  }] } } });
+
+  const result = await read("/community");
+  expect(result).toMatchObject({ status: 200, data: {
+    sn: card.sn, brand: "Saved brand", channel: "dtc", outboundPolicy: 1,
+    posts: [{ id: "post", title: "QA published post", saved: true, product: {
+      title: "QA product", url: "https://shop.example/products/item?utm_source=card",
+    } }],
+  } });
+  expect(result.data).not.toHaveProperty("presentation");
+  expect(result.data).not.toHaveProperty("card");
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_card_community_read", { p_sn: card.sn });
+  expect(cardContext).not.toHaveBeenCalled();
+});
+
+it("reads the Hommio wallet in one request and preserves ready, used and unavailable coupon states", async () => {
+  const assignment = {
+    assignment_id: "assigned", campaign_id: "offer",
+    campaign: { name: "Merchant discount", status: "active", shopify_discount_node_id: "gid://discount/1" },
+    ticket: { campaign_id: "offer", code: "READY", status: "assigned", usage_mode: "unique" },
+    redemptions: [],
+  };
+  rpc.mockResolvedValue({ data: { card, wallet: {
+    points: 35, offers: [], logoUrl: null, shopUrl: "https://shop.example/collections/all",
+    shop: { shop_domain: "qa-shop.myshopify.com", shopify_shop_id: "1" },
+    outbound: { ...presentation, shopOrigins: [...presentation.shopOrigins, "https://qa-shop.myshopify.com"] },
+    assignments: [assignment, { ...assignment, assignment_id: "used", redemptions: [{ assignment_id: "used" }] },
+      { ...assignment, assignment_id: "blocked", campaign: { ...assignment.campaign, status: "paused" } }],
+  } }, error: null });
+
+  const result = await read("/records");
+  expect(result).toMatchObject({ status: 200, data: {
+    sn: card.sn, brand: card.brand, points: 35, shopUrl: "https://shop.example/collections/all?utm_source=card",
+    coupons: [
+      { id: "assigned", state: "ready", code: "READY", shopUrl: "https://qa-shop.myshopify.com/discount/READY?redirect=%2Fcollections%2Fall&utm_source=card" },
+      { id: "used", state: "used" },
+      { id: "blocked", state: "unavailable" },
+    ],
+  } });
+  expect(result.data.coupons[1]).not.toHaveProperty("code");
+  expect(result.data.coupons[2]).not.toHaveProperty("code");
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_card_wallet_read", { p_sn: card.sn });
+  expect(cardContext).not.toHaveBeenCalled();
+  expect(cardOutbound).not.toHaveBeenCalled();
+});
+
+it.each(["", "/records"])("does not fall back for an unregistered card on %s", async path => {
+  rpc.mockResolvedValue({ data: null, error: null });
+  expect(await read(path)).toMatchObject({ status: 404 });
+  expect(rpc).toHaveBeenCalledOnce();
+  expect(cardContext).not.toHaveBeenCalled();
+});
+
+it("serves the current DTC first Banner from the configured public media bucket on the consumer origin", async () => {
+  vi.stubEnv("SUPABASE_URL", "https://hommio-test.example");
+  const source = "https://hommio-test.example/storage/v1/object/public/product-images/qa/banner.webp";
+  const image = Uint8Array.from([1, 2, 3]);
+  supabaseFetch.mockResolvedValue(new Response(image, { headers: { "Content-Type": "image/webp" } }));
+  rpc.mockResolvedValue({ data: { card, home: { ...home, banners: [{ imageUrl: source }] }, presentation }, error: null });
+  const result = await read();
+  const url = "/api/consumer/banner-media/qa/banner.webp";
+  expect(result.data.banners[0].imageUrl).toBe(url);
+
+  const res = { setHeader: vi.fn(), writeHead: vi.fn(), end: vi.fn() };
+  const request = { method: "GET" } as IncomingMessage;
+  expect(await handleConsumerCards(request, res as unknown as ServerResponse, new URL(url, "https://consumer.example"))).toBe(true);
+  expect(res.writeHead).toHaveBeenCalledWith(200, expect.objectContaining({ "Content-Type": "image/webp" }));
+  expect(res.end).toHaveBeenCalledWith(Buffer.from(image));
+  expect(supabaseFetch).toHaveBeenCalledExactlyOnceWith(source, expect.objectContaining({ redirect: "error" }));
+});

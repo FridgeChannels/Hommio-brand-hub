@@ -17,11 +17,11 @@ export type SeriesSection = keyof typeof sections;
 
 export async function readProteinSeries(req: IncomingMessage, res: ServerResponse, section: SeriesSection, channel: "dtc" | "amazon") {
   const [table, fields, key, pattern] = sections[section];
-  async function read(authUserId: string) {
+  async function read(column: "auth_user_id" | "id", identifier: string | number) {
     const channelField = table === "order" ? "records.hommio_order_channel.channel" : "records.channel";
     const { data, error } = await getSupabase().from("customer")
       .select(`${CUSTOMER_SELECT},records:${table}(${fields})`)
-      .eq("auth_user_id", authUserId)
+      .eq(column, identifier)
       .like(`records.${key}`, pattern)
       .eq(channelField, channel)
       .order(key, { referencedTable: "records" })
@@ -31,15 +31,17 @@ export async function readProteinSeries(req: IncomingMessage, res: ServerRespons
   }
 
   // On a cold session the account lookup also returns the visible business rows.
-  let records: Record<string, unknown>[] | undefined;
+  let preloaded: { customerId: number; records: Record<string, unknown>[] } | undefined;
   const current = await getCurrentCustomer(req, res, async userId => {
-    const row = await read(userId);
+    const row = await read("auth_user_id", userId);
     if (!row) return null;
     const { records: rows, ...customer } = row;
-    records = rows;
+    preloaded = { customerId: customer.id, records: rows };
     return customer;
   });
   if (!current) return null;
-  records ??= (await read(current.authUser.id))?.records ?? [];
+  const customerId = current.customer.id;
+  const records = preloaded?.customerId === customerId ? preloaded.records
+    : (await read("id", customerId))?.records ?? [];
   return { account: current.customer.email ?? current.customer.nickname, records };
 }

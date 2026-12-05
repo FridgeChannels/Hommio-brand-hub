@@ -77,13 +77,14 @@ export function readRecipeContent(recipe: PublishedRecipe, admin: boolean): Reci
   const instructions = content.instructions.filter(Boolean).map(description => ({ description, icon: recipeStepIcon(description) }));
   const body = [content.description, ...instructions.map((step, index) => (index + 1) + ". " + step.description)]
     .filter(Boolean).join("\n\n");
-  const ingredients = recipe.enabled ? recipe.ingredients.map((row, index) => {
+  const ingredients = recipe.enabled || admin ? recipe.ingredients.flatMap((row, index) => {
     const ingredient = content.ingredients[index];
-    if (!ingredient) return row;
+    if (!recipe.enabled && !ingredient?.name) return [];
+    if (!ingredient) return [row];
     const asset = ingredientAsset(ingredient.name);
-    return { ...row, quantity: Number(ingredient.quantity), unit: ingredient.unit, note: ingredient.note,
-      imageUrl: ingredient.imageUrl || row.product?.imageUrl || (asset ? "/media/recipes/cutouts/" + asset + ".webp" : null) };
-  }) : admin ? recipe.ingredients.filter((_, index) => content.ingredients[index]?.name) : [];
+    return [{ ...row, quantity: Number(ingredient.quantity), unit: ingredient.unit, note: ingredient.note,
+      imageUrl: ingredient.imageUrl || row.product?.imageUrl || (asset ? "/media/recipes/cutouts/" + asset + ".webp" : null) }];
+  }) : [];
   return { ...recipe, body, ingredients, servings: Number(content.servings) || null, totalTime: Number(content.totalTime) || null,
     instructions, description: content.description, thumbnailUrl: content.thumbnailUrl, updatedAt: content.updatedAt,
     ...(admin ? { content: { ...content, ingredients: content.ingredients.map((row, index) => ({

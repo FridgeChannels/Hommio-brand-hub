@@ -1,5 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const { resolve } = require('node:path');
 const { chromium } = require('playwright');
@@ -7,6 +8,72 @@ const { revealAction } = require('./action-menu-test.cjs');
 
 const base = process.env.SURVEY_TEST_ORIGIN || pathToFileURL(resolve(__dirname, 'index.html')).href + '#';
 const path = '/brand/resources/surveys';
+
+test('live DTC Survey saves per-survey points and reads back the approved values', async () => {
+  const origin = 'http://127.0.0.1:4180';
+  const shell = readFileSync(resolve(__dirname, 'index.html'), 'utf8')
+    .replace('<head>', '<head><base href="/brand-ui-assets/">');
+  const id = '10000000-0000-4000-8000-000000000001';
+  const browser = await chromium.launch({ channel: process.env.HUB_CHROME_CHANNEL || 'chrome' });
+  let survey;
+  let submitted;
+  try {
+    const page = await browser.newPage({ viewport: { width: 1150, height: 900 } });
+    page.setDefaultTimeout(5000);
+    await page.route(url => url.origin === origin && url.pathname.startsWith(path + '/'), route =>
+      route.fulfill({ contentType: 'text/html', body: shell }));
+    await page.route(origin + '/api/**', route => route.fulfill({ json: {} }));
+    await page.route(origin + '/api/auth/me?*', route => route.fulfill({ json: {
+      customer: { nickname: 'QA Brand' }, authUser: { email: 'operator@example.test' }, access: { canWriteConfig: true },
+    } }));
+    await page.route(origin + '/api/admin/surveys?*', async route => {
+      const url = new URL(route.request().url());
+      assert.equal(url.searchParams.get('channel'), 'dtc');
+      if (url.searchParams.get('view') === 'options') return route.fulfill({ json: { channel: 'dtc', dimensions: [] } });
+      if (route.request().method() === 'GET') {
+        return route.fulfill({ json: { channel: 'dtc', surveys: survey ? [survey] : [] } });
+      }
+      submitted = route.request().postDataJSON();
+      survey = { ...submitted.data, id, revision: 1, lifecycleState: 'draft', summary: { filled: 0, questions: [] } };
+      return route.fulfill({ json: { id, revision: 1, state: 'draft' } });
+    });
+
+    await page.goto(origin + path + '/new');
+    await page.getByLabel('Question text', { exact: true }).fill('Which flavor?');
+    await page.getByLabel('Answer options', { exact: true }).fill('Berry');
+    await page.getByLabel('Option 2', { exact: true }).fill('Vanilla');
+    await page.getByRole('button', { name: 'Continue to configuration' }).click();
+    await page.getByLabel('Survey name', { exact: true }).fill('QA survey points');
+    const points = page.getByLabel('Points per submission', { exact: true });
+    const maxPoints = page.getByLabel('Maximum points per card', { exact: true });
+    await points.fill('-1');
+    await page.getByRole('button', { name: 'Review survey', exact: true }).click();
+    await page.getByRole('alert').filter({ hasText: 'Points per submission must be a non-negative whole number.' }).waitFor();
+    assert.equal(submitted, undefined);
+    await points.fill('');
+    await maxPoints.fill('11');
+    await page.getByRole('button', { name: 'Review survey', exact: true }).click();
+    await page.getByText('Not configured · 11 points max per card', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await points.fill('0');
+    await page.getByRole('button', { name: 'Review survey', exact: true }).click();
+    await page.getByText('0 points per submission · 11 points max per card', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await points.fill('7');
+    await page.getByRole('button', { name: 'Review survey', exact: true }).click();
+    await page.getByText('7 points per submission · 11 points max per card', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Save survey', exact: true }).click();
+    await page.waitForURL(origin + path + '/' + id);
+    await points.waitFor();
+    assert.equal(submitted.action, 'save');
+    assert.equal(submitted.data.points, 7);
+    assert.equal(submitted.data.maxPoints, 11);
+    await page.reload();
+    assert.equal(await points.inputValue(), '7');
+    assert.equal(await maxPoints.inputValue(), '11');
+  } finally { await browser.close(); }
+});
+
 async function browserTest(run, width = 1380) {
   const browser = await chromium.launch();
   try {
@@ -24,6 +91,9 @@ async function browserTest(run, width = 1380) {
 const surveyRow = (page,id) => page.locator('tr[data-id="'+id+'"]');
 const status = (page,id) => surveyRow(page,id).locator('td').nth(4).locator('.badge');
 const surveyAction = async (scope,name) => (await revealAction(scope, 'button', name)).click();
+const surveyPreview = page => page.frameLocator('[data-ep-result] iframe[data-consumer-home]');
+const backToSurvey = page => page.getByRole('link', { name: 'Back to editor', exact: true }).click();
+const completePreview = frame => frame.getByRole('button', { name: 'Complete preview', exact: true }).click();
 async function changeStatus(page,id,label,expected) {
   await surveyAction(surveyRow(page,id),label);
   await status(page,id).getByText(expected,{exact:true}).waitFor();
@@ -67,9 +137,10 @@ for (const width of [1161, 390]) {
     assert.ok(await duplicate.isHidden());
     await more.click();
     await preview.click();
-    await button('Back to survey').click();
+    await surveyPreview(page).getByRole('heading', { name: 'Find your morning brew', exact: true }).waitFor();
+    await backToSurvey(page);
     assert.ok(await preview.isHidden());
-    assert.ok(await more.evaluate(el => el === document.activeElement));
+    assert.ok(await page.locator('#content').evaluate(el => el === document.activeElement));
 
     await more.click();
     await results.click();
@@ -91,10 +162,12 @@ test('lifecycle locks the active original and paused history, preserves results 
   assert.equal(await button('Save survey').count(),0);
   assert.equal(await page.getByRole('textbox').count(),0);
   await surveyAction(page,'Preview');
-  await page.getByRole('dialog').getByRole('radio').nth(0).check();
-  await page.getByRole('dialog').getByRole('radio').nth(3).check();
-  await button('Complete preview').click();
-  await button('Back to survey').click();
+  const frame = surveyPreview(page);
+  await frame.getByRole('radio').nth(0).check();
+  await frame.getByRole('radio').nth(3).check();
+  await completePreview(frame);
+  assert.match(await frame.locator('output').innerText(), /Survey complete/);
+  await backToSurvey(page);
   await page.locator('#topbar').getByRole('link',{name:'Survey',exact:true}).click();
   await changeStatus(page,'SUR-001','Pause survey','Paused');
   assert.equal(await status(page,'SUR-001').innerText(),'Paused');
@@ -234,9 +307,10 @@ test('lifecycle rechecks a stale editor and lets a draft preview without schedul
   await page.getByLabel('Answer options').fill('Yes');
   await page.getByLabel('Option 2').fill('No');
   await surveyAction(page,'Preview');
-  await page.getByRole('dialog').getByRole('radio',{name:'Yes'}).check();
-  await button('Complete preview').click();
-  assert.match(await page.locator('#res-survey-preview-status').innerText(),/Survey complete/);
+  const frame = surveyPreview(page);
+  await frame.getByRole('radio', { name: 'Yes', exact: true }).check();
+  await completePreview(frame);
+  assert.match(await frame.locator('output').innerText(), /Survey complete/);
 }));
 
 test('lifecycle keeps an invalid or expired draft out of the active audience',()=>browserTest(async page=>{
@@ -392,9 +466,17 @@ test('saved draft stays directly editable and preview leaves saved results intac
   await card.getByLabel('Question text', { exact: true }).fill('Another question?');
   await card.getByLabel('Answer options', { exact: true }).fill('Yes\nNo');
   await surveyAction(page,'Preview');
-  await button('Complete preview').click();
-  assert.match(await page.locator('#res-survey-preview-status').innerText(), /Answer 3/);
-  await button('Back to editor').click();
+  const frame = surveyPreview(page);
+  await frame.locator('fieldset').nth(0).getByRole('radio').first().check();
+  await frame.locator('fieldset').nth(1).getByRole('radio').first().check();
+  const finalQuestion = frame.locator('fieldset').nth(2);
+  await completePreview(frame);
+  assert.equal(await frame.locator('output').innerText(), '');
+  assert.ok(await finalQuestion.locator('input:invalid').count() > 0);
+  await finalQuestion.getByRole('radio', { name: 'Yes', exact: true }).check();
+  await completePreview(frame);
+  assert.match(await frame.locator('output').innerText(), /Survey complete/);
+  await backToSurvey(page);
   await saveAndWait(page);
   await page.reload();
   assert.equal(await page.locator('#res-questions fieldset').count(), 3);
@@ -486,7 +568,10 @@ test('survey publishing uses only selected dimensions, including surveys with le
   await saveAndWait(page);
   const saved = await page.evaluate(() => Hub.get('resource-surveys',[]).find(row => row.id === 'SUR-002'));
   assert.equal(saved.batchIds, undefined);
-  assert.deepEqual(saved.dimensions, {city:'Seattle', ritual:'Morning brewer'});
+  assert.deepEqual(saved.dimensions, {
+    city: { filter: 'city', operator: 'is', values: ['Seattle'] },
+    ritual: { filter: 'ritual', operator: 'is', values: ['Morning brewer'] },
+  });
   await page.reload();
   assert.match(await page.locator('main').innerText(),/Seattle/);
   assert.match(await page.locator('main').innerText(),/Morning brewer/);

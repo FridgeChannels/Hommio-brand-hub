@@ -47,7 +47,9 @@ export async function dispatchShopifyWebhook(
     res.writeHead(result.status);
     res.end(result.body);
   } catch (err) {
-    console.error("[shopify-webhook] unhandled error", err);
+    console.error("[shopify-webhook] unhandled error", {
+      kind: err instanceof SyntaxError ? "invalid-payload" : "processing-failure",
+    });
     res.writeHead(500);
     res.end("Internal Server Error");
   }
