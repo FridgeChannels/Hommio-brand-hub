@@ -36,9 +36,6 @@ async function withPage(run, viewport = { width: 1280, height: 800 }) {
     await page.route('**/api/auth/me?*', route => route.fulfill({ json: {
       customer: { id: 826, nickname: 'Survey QA' }, authUser: { email: 'operator@example.test' }, access: { canWriteConfig: true },
     } }));
-    await page.route('**/api/admin/products?*', route => route.fulfill({
-      json: { products: [{ id: 'product-1', title: 'Coastal Coffee', tags: [], status: 'active' }] },
-    }));
     await page.route('**/api/admin/surveys?*', route => {
       if (new URL(route.request().url()).searchParams.get('view') === 'options') {
         return route.fulfill({ json: { dimensions: [{ key: 'household_size', label: 'Household size', answerChoices: ['1', '2'] }] } });
@@ -48,9 +45,11 @@ async function withPage(run, viewport = { width: 1280, height: 800 }) {
       posts.push(submitted);
       const id = submitted.id || '10000000-0000-4000-8000-000000000002';
       const previous = surveys.find(row => row.id === id);
-      const updated = { ...submitted.data, id, revision: (previous?.revision || 0) + 1, lifecycleState: submitted.data.state,
-        questions: submitted.data.questions.map((q, i) => ({ ...q, id: 'server-' + i })),
-        summary: { filled: 0, questions: [] } };
+      const updated = submitted.action === 'publish'
+        ? { ...previous, revision: previous.revision + 1, lifecycleState: 'scheduled' }
+        : { ...submitted.data, id, revision: (previous?.revision || 0) + 1, lifecycleState: submitted.data.state,
+          questions: submitted.data.questions.map((q, i) => ({ ...q, id: 'server-' + i })),
+          summary: { filled: 0, questions: [] } };
       surveys = [...surveys.filter(row => row.id !== id), updated];
       return route.fulfill({ json: { id, revision: updated.revision } });
     });
@@ -62,11 +61,219 @@ async function withPage(run, viewport = { width: 1280, height: 800 }) {
 }
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const library = page => page.getByRole('dialog', { name: 'Add question' });
+const library = page => page.getByRole('dialog', { name: 'Add questions', exact: true });
 const check = (scope, name) => scope.getByRole('checkbox', { name, exact: true });
 const cards = page => page.locator('#res-questions fieldset');
+const surveyDetails = page => page.locator('details').filter({has:page.locator('summary').getByText('Survey details',{exact:true})});
 const isFocused = locator => locator.evaluate(el => el === document.activeElement);
 const cardPrompts = page => cards(page).locator('[data-prompt]').evaluateAll(inputs => inputs.map(input => input.value));
+const paintedAt = async (page, field) => {
+  await field.waitFor();
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  return performance.now();
+};
+
+test('a survey with all four question types can be previewed, saved and reopened', () => withPage(async (page,posts) => {
+  await page.goto(origin+path+'/new');
+  const add = async (prompt,type) => {
+    await button(page,'Add question').click();
+    await button(library(page),'Write your own question').click();
+    const card = cards(page).last();
+    await card.getByLabel('Question text').fill(prompt);
+    await card.getByLabel('Question type').selectOption(type);
+    return card;
+  };
+  const single = await add('Choose one','single_choice');
+  await single.getByLabel('Answer options',{exact:true}).fill('Tea');
+  await single.getByLabel('Option 2').fill('Coffee');
+  const multi = await add('Choose several','multiple_choice');
+  await multi.getByLabel('Answer options',{exact:true}).fill('Recipes');
+  await multi.getByLabel('Option 2').fill('Offers');
+  await multi.getByLabel('Question type').selectOption('text_input');
+  await multi.getByPlaceholder('Short answer text').waitFor();
+  assert.equal(await multi.getByLabel('Answer options',{exact:true}).isVisible(), false);
+  await multi.getByLabel('Question type').selectOption('multiple_choice');
+  assert.equal(await multi.getByLabel('Option 2').inputValue(),'Offers');
+  await add('Leave feedback','text_input');
+  const rating = await add('Rate the experience','rating');
+  await rating.getByLabel('Rating scale').selectOption('7');
+  await (await revealAction(page.getByRole('main'),'button','Preview')).click();
+  const frame = page.frameLocator('[data-ep-result] iframe[data-consumer-home]');
+  await frame.getByRole('radio',{name:'Tea',exact:true}).check();
+  const score = frame.getByRole('radio',{name:'7',exact:true});
+  await score.evaluate(input => input.scrollIntoView({block:'center'}));
+  await score.check();
+  const complete = frame.getByRole('button',{name:'Complete preview'});
+  await complete.click();
+  assert.doesNotMatch(await frame.locator('output').innerText(),/Survey complete/);
+  await frame.getByRole('checkbox',{name:'Recipes',exact:true}).check();
+  await frame.getByRole('checkbox',{name:'Offers',exact:true}).check();
+  await frame.getByRole('textbox',{name:'Leave feedback'}).fill('Great tea');
+  await complete.click();
+  await frame.locator('output').getByText(/Survey complete/).waitFor();
+  await page.getByRole('link',{name:'Back to editor'}).click();
+  await button(page,'Continue to configuration').click();
+  await page.getByLabel('Survey name').fill('Four question types');
+  let start = performance.now();
+  await button(page,'Review survey').click();
+  const review = page.locator('[data-survey-review]');
+  const answers = review.getByRole('region',{name:'Questions & answers',exact:true});
+  const switchedToReview = await paintedAt(page,answers.getByText('Choose one',{exact:true}))-start;
+  const details = surveyDetails(page);
+  const summary = details.locator('summary');
+  await summary.waitFor();
+  assert.equal(await details.getAttribute('open'),null);
+  assert.equal(await details.getByText('Four question types',{exact:true}).isVisible(),false);
+  await summary.press('Enter');
+  await details.getByText('Four question types',{exact:true}).waitFor();
+  assert.deepEqual(await details.getByRole('heading').allTextContents(),['Survey information','Delivery & responses']);
+  assert.deepEqual(await answers.locator('legend').allTextContents(),['Choose one','Choose several','Leave feedback','Rate the experience']);
+  assert.equal(await answers.getByRole('radio',{name:'Tea',exact:true}).isDisabled(),true);
+  assert.equal(await answers.getByRole('radio',{name:'Coffee',exact:true}).isVisible(),true);
+  assert.equal(await answers.getByRole('checkbox',{name:'Recipes',exact:true}).isDisabled(),true);
+  assert.equal(await answers.getByRole('checkbox',{name:'Offers',exact:true}).isVisible(),true);
+  assert.equal(await answers.getByRole('textbox',{name:'Leave feedback'}).isDisabled(),true);
+  assert.equal(await answers.getByRole('group',{name:'Rate the experience'}).getByRole('radio').count(),7);
+  assert.equal(await answers.getByRole('radio',{name:'7',exact:true}).isDisabled(),true);
+  await answers.getByText(/Rating.*1.*7/).waitFor();
+
+  console.log(`Survey review first question visible: ${Math.round(switchedToReview)} ms from configuration`);
+  assert.ok(switchedToReview<=1000);
+  for (const [width,zoom] of [[756,1],[1280,1],[1920,1],[890,1.5]]) {
+    await page.setViewportSize({width,height:900});
+    await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+    const infoBox = await details.boundingBox();
+    const answerBox = await answers.boundingBox();
+    assert.ok(infoBox.y+infoBox.height<=answerBox.y, `information precedes answers at ${width} px and ${zoom*100}%`);
+    assert.ok(await review.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1));
+  }
+  await page.setViewportSize({width:1280,height:800});
+  await page.evaluate(()=>{document.documentElement.style.zoom=1;});
+  await button(page,'Save draft').click();
+  await page.waitForURL(origin+path);
+  await page.getByRole('row',{name:/Four question types/}).getByText('Draft',{exact:true}).waitFor();
+  assert.equal(posts.length,1);
+  assert.equal(posts[0].data.state,'draft');
+  assert.deepEqual(posts[0].data.questions.map(q=>[q.questionType||'single_choice',q.options,q.ratingScale??null]),[
+    ['single_choice',['Tea','Coffee'],null], ['multiple_choice',['Recipes','Offers'],null],
+    ['text_input',[],null], ['rating',[],7],
+  ]);
+  const savedPrompt = cards(page).first().locator('[data-prompt][value="Choose one"]');
+  const entry = button(page,'Four question types');
+  start = performance.now();
+  await entry.click();
+  const viaList = await paintedAt(page,savedPrompt)-start;
+  start = performance.now();
+  await page.reload({waitUntil:'commit'});
+  const direct = await paintedAt(page,savedPrompt)-start;
+  console.log(`Typed Survey editor prompt visible: ${Math.round(direct)} ms direct / ${Math.round(viaList)} ms via list`);
+  assert.ok(direct<=1000 && viaList<=1000);
+  await cards(page).last().getByRole('button',{name:'Edit question'}).click();
+  assert.equal(await cards(page).last().getByLabel('Question type').inputValue(),'rating');
+  const scale = cards(page).last().getByLabel('Rating scale');
+  assert.equal(await scale.inputValue(),'7');
+  for (const [width,zoom] of [[1024,1],[1440,1],[1920,1],[890,1.5]]) {
+    await page.setViewportSize({width,height:900});
+    await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+    assert.ok(await scale.evaluate(el=>el.getBoundingClientRect().right<=innerWidth));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1));
+  }
+}));
+
+for(const [state,startsIn] of [['Active',-3600000],['Upcoming',3600000]]){
+  test('new Survey can publish directly to '+state, () => withPage(async (page,posts) => {
+    const name = 'Direct publish '+state;
+    await page.goto(origin+path+'/new');
+    await button(page,'Add question').click();
+    await button(library(page),'Write your own question').click();
+    await cards(page).last().getByLabel('Question text').fill('How useful was the guide?');
+    await cards(page).last().getByLabel('Question type').selectOption('rating');
+    await button(page,'Continue to configuration').click();
+    await page.getByLabel('Survey name').fill(name);
+    await button(page,'Review survey').click();
+    await button(page,'Publish survey').click();
+    await page.getByRole('alert').getByText(/Choose a start and end time/).waitFor();
+    assert.equal(posts.length,0);
+
+    await button(page,'Back').click();
+    const now = Date.now();
+    await page.getByLabel('Start time (UTC)').fill(new Date(now+startsIn).toISOString().slice(0,16));
+    await page.getByLabel('End time (UTC)').fill(new Date(now+7200000).toISOString().slice(0,16));
+    await button(page,'Review survey').click();
+    await button(page,'Publish survey').click();
+    const dialog = page.getByRole('dialog');
+    const confirm = button(dialog,state==='Active'?'Publish now':'Schedule survey');
+    await confirm.waitFor();
+    await button(dialog,'Cancel').click();
+    assert.equal(posts.length,0);
+
+    if(state==='Active'){
+      await page.route('**/api/admin/surveys?*',route=>route.request().method()==='POST'
+        ? route.fulfill({status:503,json:{error:'Try publishing again.'}}) : route.fallback(),{times:1});
+      await button(page,'Publish survey').click();
+      await confirm.click();
+      await page.getByRole('alert').getByText('Try publishing again.').waitFor();
+      assert.equal(page.url(),origin+path+'/new');
+      await page.getByRole('region',{name:'Questions & answers'}).getByText('How useful was the guide?',{exact:true}).waitFor();
+    }
+    await button(page,'Publish survey').click();
+    let start=performance.now();
+    await confirm.click();
+    await page.waitForURL(origin+path);
+    const row=page.getByRole('row',{name:new RegExp(name)});
+    const listed=await paintedAt(page,row.getByText(state,{exact:true}))-start;
+    assert.equal(posts.length,1);
+    assert.equal(posts[0].action,'save');
+    assert.equal(posts[0].data.state,'scheduled');
+    const question=page.getByRole('region',{name:'Questions & answers'}).getByText('How useful was the guide?',{exact:true});
+    start=performance.now();
+    await button(row,name).click();
+    const detailFromList=await paintedAt(page,question)-start;
+    start=performance.now();
+    await page.reload({waitUntil:'commit'});
+    const detailDirect=await paintedAt(page,question)-start;
+    console.log(`${state} Survey: ${Math.round(listed)} ms to list row; first question ${Math.round(detailDirect)} ms direct / ${Math.round(detailFromList)} ms via list`);
+    assert.ok(Math.max(listed,detailDirect,detailFromList)<1000);
+    const details=surveyDetails(page);
+    assert.equal(await details.getAttribute('open'),null);
+    await details.locator('summary').click();
+    await details.getByText(state,{exact:true}).waitFor();
+    await details.getByText(name,{exact:true}).waitFor();
+  }));
+}
+
+test('formal results display the right count and aggregation for each question type', () => withPage(async page => {
+  const survey = {
+    ...historical, title:'Product feedback', hasHistory:true,
+    questions:[
+      {id:'topics',prompt:'Pick topics',questionType:'multiple_choice',options:['Recipes','Offers'],required:true},
+      {id:'comment',prompt:'What could we improve?',questionType:'text_input',options:[],required:false},
+      {id:'score',prompt:'How was it?',questionType:'rating',ratingScale:5,options:[],required:true},
+    ],
+    summary:{filled:3,questions:[
+      {id:'topics',prompt:'Pick topics',answered:2,options:[{answer:'Recipes',count:2},{answer:'Offers',count:1}]},
+      {id:'comment',prompt:'What could we improve?',answered:2,options:[{answer:'<b>More recipes</b>',count:2}]},
+      {id:'score',prompt:'How was it?',answered:3,average:4,options:[{answer:'3',count:1},{answer:'4',count:1},{answer:'5',count:1}]},
+    ]},
+  };
+  await page.route('**/api/admin/surveys?view=live&*',route=>route.fulfill({json:{surveys:[survey]}}));
+  const result = origin+path+'/'+survey.id+'/results';
+  const option = page.getByText('2 · 100%',{exact:true});
+  let start = performance.now();
+  await page.goto(result,{waitUntil:'commit'});
+  const direct = await paintedAt(page,option)-start;
+  assert.equal(await page.locator('[data-filled]').innerText(),'3');
+  await page.getByText('1 · 50%',{exact:true}).waitFor();
+  await page.getByText('<b>More recipes</b>',{exact:true}).waitFor();
+  await page.getByText('Average 4.0 / 5 · 3 cards answered',{exact:true}).waitFor();
+  await page.locator('#sidebar').getByRole('link',{name:'Survey',exact:true}).click();
+  const resultsAction = await revealAction(page.getByRole('row',{name:/Product feedback/}),'button','View results');
+  start = performance.now();
+  await resultsAction.click();
+  const viaList = await paintedAt(page,option)-start;
+  console.log(`Typed Survey result visible: ${Math.round(direct)} ms direct / ${Math.round(viaList)} ms via list`);
+  assert.ok(direct<=1000 && viaList<=1000);
+}));
 
 async function assertCenteredAddQuestion(page) {
   const trigger = page.locator('[data-do="res-add-question"]');
@@ -81,9 +288,43 @@ async function openLibrary(page) {
   await button(page, 'Add question').click();
   const panel = library(page);
   await panel.waitFor();
-  await check(panel, restock).waitFor();
+  await check(panel, subscription).waitFor();
   return panel;
 }
+
+test('question library stays on the right with its search and actions visible while the list scrolls', () => withPage(async page => {
+  await page.goto(origin + path + '/new');
+  const trigger = button(page, 'Add question');
+  await trigger.click();
+  const panel = page.locator('#survey-question-library');
+  const search = panel.getByRole('searchbox', { name: 'Search questions' });
+  const title = panel.getByRole('heading', { name: 'Add questions', exact: true });
+  await title.waitFor({ timeout: 1200 });
+  assert.equal(await panel.evaluate(el => el.matches(':modal')), true);
+  await check(panel, subscription).waitFor();
+  assert.equal(await isFocused(search), true);
+  await page.setViewportSize({ width: 1158, height: 470 });
+  const list = panel.locator('.survey-library-list');
+  const footer = panel.locator('.survey-library-footer');
+  const custom = button(panel, 'Write your own question');
+  const geometry = await panel.evaluate(async el => {
+    await Promise.all(el.getAnimations().map(animation => animation.finished));
+    const rect = el.getBoundingClientRect();
+    return {top:rect.top,right:rect.right,bottom:rect.bottom,width:document.documentElement.clientWidth,height:innerHeight};
+  });
+  assert.ok(Math.abs(geometry.top) <= 1 && Math.abs(geometry.right - geometry.width) <= 1 &&
+    Math.abs(geometry.bottom - geometry.height) <= 1, 'the drawer fills the right edge '+JSON.stringify(geometry));
+  const searchBefore = await search.boundingBox();
+  const customBefore = await custom.boundingBox();
+  const footerBefore = await footer.boundingBox();
+  assert.ok(await list.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop > 0; }));
+  assert.deepEqual(await search.boundingBox(), searchBefore);
+  assert.deepEqual(await custom.boundingBox(), customBefore);
+  assert.deepEqual(await footer.boundingBox(), footerBefore);
+  await page.mouse.click(20, 220);
+  await panel.waitFor({ state: 'hidden' });
+  assert.equal(await isFocused(trigger), true);
+}));
 
 test('question library searches, appends in seed order, prevents duplicates, and creates custom questions', () => withPage(async page => {
   await page.goto(origin + path + '/new');
@@ -97,62 +338,62 @@ test('question library searches, appends in seed order, prevents duplicates, and
   assert.equal(await cards(page).count(), 0);
   assert.equal(await isFocused(search), true);
   assert.deepEqual(await panel.getByRole('checkbox').evaluateAll(inputs => inputs.map(input =>
-    input.getAttribute('aria-label'))), [restock, subscription, price, sensitivity, household, recipes]);
-  assert.deepEqual(await panel.getByText(/Single choice · \d options/).allTextContents(), [7,5,5,6,5,5].map(n => 'Single choice · ' + n + ' options'));
+    input.getAttribute('aria-label'))), [subscription, price, sensitivity, household, recipes]);
+  assert.deepEqual(await panel.getByText(/Single choice · \d options/).allTextContents(), [5,5,6,5,5].map(n => 'Single choice · ' + n + ' options'));
   assert.equal(await button(panel, 'Add question').isDisabled(), true);
   await search.press('Tab');
-  assert.equal(await isFocused(check(panel, restock)), true);
+  assert.equal(await isFocused(check(panel, subscription)), true);
   await page.keyboard.press('Space');
   await panel.getByText('1 selected', { exact: true }).waitFor();
   await page.keyboard.press('Space');
   await panel.getByText('0 selected', { exact: true }).waitFor();
 
   await check(panel, household).check();
-  await search.fill('PRODUCT RESTOCK');
+  await search.fill('REGULAR SUBSCRIPTION');
   assert.equal(await panel.getByRole('checkbox').count(), 1);
   await search.press('Enter');
   assert.equal(await panel.isVisible(), true);
-  await check(panel, restock).check();
+  await check(panel, subscription).check();
   await search.fill('unmatched search');
   await panel.getByText('No matching questions.', { exact: true }).waitFor();
   await panel.getByText('2 selected', { exact: true }).waitFor();
   assert.equal(await cards(page).count(), 0);
   await button(panel, 'Add 2 questions').click();
   await panel.waitFor({ state: 'hidden' });
-  assert.deepEqual(await cardPrompts(page), [restock, household]);
+  assert.deepEqual(await cardPrompts(page), [subscription, household]);
   await assertCenteredAddQuestion(page);
   assert.deepEqual(await cards(page).first().locator('[data-option]').evaluateAll(inputs => inputs.map(input => input.value)),
-    ['Less than 7 days', 'Every 7–13 days', 'Every 14–29 days', 'Every 30–59 days',
-      'Every 60 days or more', "I don't have a regular schedule", "I'm not sure"]);
+    ['Very interested', 'Somewhat interested', 'Slightly interested', 'Not interested', "I'm not sure"]);
   assert.equal(await cards(page).first().getByLabel('Question text').isEditable(), false);
   assert.equal(await cards(page).first().getByLabel('Use answer for card targeting').count(), 0);
 
   await openLibrary(page);
   assert.equal(await search.inputValue(), '');
-  assert.equal(await check(panel, restock).isDisabled(), true);
+  assert.equal(await check(panel, subscription).isDisabled(), true);
   assert.equal(await panel.getByText('Added', { exact: true }).count(), 2);
-  await check(panel, subscription).check();
+  await check(panel, price).check();
   await button(panel, 'Cancel').click();
   await openLibrary(page);
   await panel.getByText('0 selected', { exact: true }).waitFor();
-  await check(panel, subscription).check();
+  await check(panel, price).check();
   await page.keyboard.press('Escape');
   assert.equal(await isFocused(button(page, 'Add question')), true);
   await openLibrary(page);
-  await check(panel, subscription).check();
-  await page.getByRole('heading', { name: 'New survey' }).click();
+  await check(panel, price).check();
+  await page.mouse.click(20, 220);
   await panel.waitFor({ state: 'hidden' });
-  assert.deepEqual(await cardPrompts(page), [restock, household]);
+  assert.deepEqual(await cardPrompts(page), [subscription, household]);
   await openLibrary(page);
-  await check(panel, subscription).check();
-  await page.locator('[data-do="res-add-question"]').click();
+  await check(panel, price).check();
+  await button(panel, 'Close question picker').click();
   await panel.waitFor({ state: 'hidden' });
+  assert.equal(await isFocused(button(page, 'Add question')), true);
   await openLibrary(page);
   await panel.getByText('0 selected', { exact: true }).waitFor();
-  await check(panel, subscription).check();
+  await check(panel, price).check();
   await search.fill('question of my own');
   await button(panel, 'Add 1 & write your own question').click();
-  assert.deepEqual(await cardPrompts(page), [restock, household, subscription, '']);
+  assert.deepEqual(await cardPrompts(page), [subscription, household, price, '']);
   assert.equal(await isFocused(cards(page).last().getByLabel('Question text')), true);
   assert.equal(await cards(page).last().getByLabel('Use answer for card targeting').count(), 0);
   await openLibrary(page);
@@ -161,7 +402,7 @@ test('question library searches, appends in seed order, prevents duplicates, and
   const write = button(panel, 'Write your own question');
   assert.equal(await isFocused(write), true);
   await page.keyboard.press('Enter');
-  assert.deepEqual(await cardPrompts(page), [restock, household, subscription, '', '']);
+  assert.deepEqual(await cardPrompts(page), [subscription, household, price, '', '']);
   assert.equal(await isFocused(cards(page).last().getByLabel('Question text')), true);
 }));
 
@@ -196,31 +437,100 @@ test('preset conversion confirms first, removal restores availability, and legac
   assert.equal(await legacy.getByLabel('Use answer for card targeting').inputValue(), 'household_size');
 }));
 
-test('product-dependent presets can be saved locally before context, then use the selected product in review', () => withPage(async (page, posts) => {
+test('preset option removal uses the right-hand controls and preserves the remaining answers on save', t => withPage(async (page, posts) => {
   await page.goto(origin + path + '/new');
   const panel = await openLibrary(page);
-  await check(panel, restock).check();
+  await check(panel, household).check();
+  const addStarted = performance.now();
   await button(panel, 'Add question').click();
-  await button(page, 'Continue to configuration').click();
-  await page.getByLabel('Survey name').fill('Restock survey');
-  await button(page, 'Review survey').click();
-  await page.getByText('Choose a product or category before publishing.', { exact: true }).waitFor();
-  await button(page, 'Save survey').click();
-  await page.getByText('Draft saved in this browser.', { exact: true }).waitFor();
-  assert.equal(posts.length, 0);
+  const card = cards(page).first();
+  const options = card.locator('[data-option]');
+  const remove = button(card, 'Remove option');
+  const expected = ['1 person', '3–4 people'];
+  assert.equal(await remove.count(), 5);
+  await card.getByLabel('Answer options',{exact:true}).waitFor();
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const optionsPaintMs = Math.round(performance.now()-addStarted);
+  t.diagnostic('First preset answer and remove button drawn in '+optionsPaintMs+' ms.');
+  assert.ok(optionsPaintMs<1000);
+  for(const [width,zoom] of [[1024,1],[1440,1],[1920,1],[890,1.5]]) {
+    await page.setViewportSize({width,height:900});
+    await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+    assert.ok(await remove.evaluateAll(buttons=>buttons.every(control=>{
+      const box = control.getBoundingClientRect();
+      return box.width>0 && box.right<=innerWidth && box.left>=control.previousElementSibling.getBoundingClientRect().right;
+    })));
+  }
+  await remove.last().press('Enter');
+  await remove.nth(1).click();
+  assert.equal(await isFocused(card.getByLabel('Option 2')),true);
+  await remove.last().click();
+  assert.deepEqual(await options.evaluateAll(inputs=>inputs.map(input=>input.value)),expected);
+  assert.equal(await remove.count(),2);
+  assert.ok((await remove.evaluateAll(buttons=>buttons.every(control=>control.disabled))));
+  assert.equal(await card.getByLabel('Question text').isEditable(),false);
+  assert.ok(await options.evaluateAll(inputs=>inputs.every(input=>input.readOnly)));
+  await openLibrary(page);
+  const libraryRow = panel.locator('label').filter({has:check(page,household)});
+  await libraryRow.getByText('Single choice · 5 options',{exact:true}).waitFor();
+  assert.equal(await check(panel,household).isDisabled(),true);
+  await page.keyboard.press('Escape');
+
+  await (await revealAction(page.locator('main .page-head'),'button','Preview')).click();
+  const frame = page.frameLocator('[data-ep-result] iframe[data-consumer-home]');
+  await frame.getByRole('radio',{name:'3–4 people',exact:true}).waitFor();
+  assert.deepEqual(await frame.locator('label').allTextContents(),expected.map(label=>' '+label));
+  assert.equal(posts.length,0);
+  await page.getByRole('link',{name:'Back to editor',exact:true}).click();
+  await button(page,'Continue to configuration').click();
+  await page.getByLabel('Survey name').fill('Household options survey');
+  await button(page,'Review survey').click();
+  await button(page,'Save draft').click();
+  await page.waitForURL(origin + path);
+  assert.deepEqual(posts[0].data.questions[0].options,expected);
+  await button(page,'Household options survey').click();
   await page.reload();
-  await page.getByText('Choose a product or category before publishing.', { exact: true }).waitFor();
-  await button(page, 'Back').click();
-  await button(page, 'Select product').click();
-  await page.getByRole('button', { name: /Coastal Coffee/ }).click();
-  await button(page, 'Review survey').click();
-  await page.locator('[data-survey-review]').getByText('How often do you typically restock Coastal Coffee?', { exact: true }).waitFor();
-  await button(page, 'Save survey').click();
-  await page.waitForURL(origin + path + '/10000000-0000-4000-8000-000000000002');
-  assert.equal(posts[0].data.questions[0].prompt, 'How often do you typically restock Coastal Coffee?');
-  assert.equal(posts[0].data.questions[0].audienceKey, undefined);
+  await remove.first().waitFor();
+  assert.deepEqual(await options.evaluateAll(inputs=>inputs.map(input=>input.value)),expected);
+  assert.equal(await card.getByLabel('Question text').isEditable(),false);
+}));
+
+test('a legacy browser draft keeps its retired question and can preview and save it directly', () => withPage(async (page, posts) => {
+  const key = 'hommio.brand.v11.question-library-draft-826-new';
+  const options = ['Less than 7 days', 'Every 7–13 days'];
+  await page.addInitScript(({key,prompt,options}) => {
+    if (window !== window.top || localStorage.getItem(key) !== null) return;
+    localStorage.setItem(key,JSON.stringify({ data:{
+      id:'new', name:'Existing restock draft', status:'Draft', completion:'All questions answered',
+      step:3, questionContext:null, dimensions:{}, questions:[{id:'old-restock',prompt,options,required:true,
+        origin:{kind:'preset',presetKey:'replenishment_cycle.default',version:1,requiresContext:true}}],
+    } }));
+  },{key,prompt:restock,options});
+  const start = performance.now();
+  await page.goto(origin + path + '/new',{waitUntil:'commit'});
+  const questionInReview = page.locator('[data-survey-review]').getByText(restock,{exact:true});
+  const directToReview = await paintedAt(page,questionInReview)-start;
+  console.log(`Stored Survey review first question visible: ${Math.round(directToReview)} ms direct`);
+  assert.ok(directToReview<=1000);
+  await button(page,'Back').click();
+  assert.equal(await page.getByLabel('Survey name').inputValue(), 'Existing restock draft');
+  assert.equal(await page.getByRole('heading',{name:'Product context',exact:true}).count(),0);
+  await (await revealAction(page.getByRole('main'),'button','Preview')).click();
+  await page.frameLocator('[data-ep-result] iframe[data-consumer-home]').getByText(restock,{exact:true}).waitFor();
+  await page.getByRole('link',{name:'Back to editor',exact:true}).click();
+  await button(page,'Review survey').click();
+  await page.locator('[data-survey-review]').getByText(restock,{exact:true}).waitFor();
+  await button(page,'Save draft').click();
+  await page.waitForURL(origin + path);
+  assert.equal(posts[0].data.questions[0].prompt,restock);
+  assert.deepEqual(posts[0].data.questions[0].options,options);
+  assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key),null);
+  await button(page,'Existing restock draft').click();
   await page.reload();
-  assert.equal(await cards(page).first().getByLabel('Question text').isEditable(), false);
+  const question = cards(page).first().getByLabel('Question text');
+  await question.waitFor();
+  assert.equal(await question.inputValue(),restock);
+  assert.equal(await question.isEditable(),false);
 }));
 
 test('a missing catalog can retry and the combined action keeps every selection after an add error', () => withPage(async page => {
@@ -258,23 +568,38 @@ test('a missing catalog can retry and the combined action keeps every selection 
   assert.deepEqual(await cardPrompts(page),[household,recipes,'']);
 }));
 
-test('using a category replaces all product-dependent wording and leaves household wording unchanged', () => withPage(async page => {
+test('the retired template is absent and all remaining presets can publish without product context', () => withPage(async (page,posts) => {
   await page.goto(origin + path + '/new');
   const panel = await openLibrary(page);
+  const search = panel.getByRole('searchbox');
+  await search.fill('restock');
+  await panel.getByText('No matching questions.',{exact:true}).waitFor({timeout:1200});
+  await search.clear();
   for(const row of await panel.getByRole('checkbox').all())await row.check();
-  await button(panel,'Add 6 questions').click();
+  const prompts = [subscription,price,sensitivity,household,recipes];
+  await button(panel,'Add 5 questions').click();
+  assert.deepEqual(await cardPrompts(page),prompts);
   await openLibrary(page);
-  assert.equal(await panel.getByText('Added',{exact:true}).count(),6);
+  assert.equal(await panel.getByText('Added',{exact:true}).count(),5);
   assert.equal(await button(panel,'Add question').isDisabled(),true);
   await page.keyboard.press('Escape');
   await button(page,'Continue to configuration').click();
-  await button(page,'Use a category').click();
-  const dialog = page.getByRole('dialog',{name:'Use a category'});
-  await dialog.getByLabel('Product category').fill('Ground coffee');
-  await button(dialog,'Use category').click();
-  await page.getByText('Ground coffee',{exact:true}).waitFor();
-  assert.equal((await cardPrompts(page)).filter(text=>text.includes('Ground coffee')).length,5);
-  assert.equal((await cardPrompts(page))[4],household);
+  for (const name of ['Select product','Use a category']) assert.equal(await button(page,name).count(),0);
+  assert.equal(await page.getByRole('heading',{name:'Product context',exact:true}).count(),0);
+  await page.getByLabel('Survey name').fill('Five preset survey');
+  const now = Date.now();
+  await page.getByLabel('Start time (UTC)').fill(new Date(now-3600000).toISOString().slice(0,16));
+  await page.getByLabel('End time (UTC)').fill(new Date(now+3600000).toISOString().slice(0,16));
+  await button(page,'Review survey').click();
+  const previewPrompts = page.locator('[data-survey-review] legend');
+  assert.deepEqual(await previewPrompts.allTextContents(),prompts);
+  await button(page,'Save draft').click();
+  await page.waitForURL(origin + path);
+  assert.deepEqual(posts[0].data.questions.map(q=>q.prompt),prompts);
+  const row = page.getByRole('row',{name:/Five preset survey/});
+  await (await revealAction(row,'button','Activate survey')).click();
+  await row.getByText('Active',{exact:true}).waitFor();
+  assert.equal(posts.at(-1).action,'publish');
 }));
 
 test('an empty catalog keeps the custom entry and household questions need no product context', () => withPage(async page => {
@@ -312,22 +637,23 @@ for(const [width,height,zoom] of [[1024,768,1],[1440,900,1],[1920,1080,1],[890,7
     await assertCenteredAddQuestion(page);
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     const direct = Math.round(performance.now()-directStart);
-    const geometry = await panel.evaluate(node=>{
-      const popover = node.getBoundingClientRect();
+    const geometry = await panel.evaluate(async node=>{
+      await Promise.all(node.getAnimations().map(animation => animation.finished));
+      const drawer = node.getBoundingClientRect();
       const list = node.querySelector('.survey-library-list');
       const footer = node.querySelector('.survey-library-footer').getBoundingClientRect();
       const search = node.querySelector('.survey-library-search').getBoundingClientRect();
       list.scrollTop = list.scrollHeight;
       return {
-        fits:popover.top>=0 && popover.left>=0 && popover.right<=document.documentElement.clientWidth+1 &&
-          popover.bottom<=document.documentElement.clientHeight+1,
-        footerVisible:footer.bottom<=popover.bottom && footer.top>=list.getBoundingClientRect().bottom-1,
-        searchVisible:search.top>=popover.top && search.bottom<=popover.bottom,
-        scrolls:list.scrollTop>0,
+        fits:Math.abs(drawer.top)<=1 && drawer.left>=0 && Math.abs(drawer.right-document.documentElement.clientWidth)<=1 &&
+          Math.abs(drawer.bottom-document.documentElement.clientHeight)<=1,
+        footerVisible:footer.bottom<=drawer.bottom && footer.top>=list.getBoundingClientRect().bottom-1,
+        searchVisible:search.top>=drawer.top && search.bottom<=drawer.bottom,
+        scrollsIfNeeded:list.scrollHeight<=list.clientHeight+1 || list.scrollTop>0,
         shellFits:document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,
       };
     });
-    assert.deepEqual(geometry,{fits:true,footerVisible:true,searchVisible:true,scrolls:true,shellFits:true});
+    assert.deepEqual(geometry,{fits:true,footerVisible:true,searchVisible:true,scrollsIfNeeded:true,shellFits:true});
     await page.keyboard.press('Escape');
     await page.getByRole('link',{name:'Survey list',exact:true}).click();
     const newSurvey = button(page,'New survey');

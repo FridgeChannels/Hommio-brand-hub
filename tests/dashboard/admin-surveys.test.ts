@@ -74,6 +74,17 @@ function objectKeys(value: unknown, found = new Set<string>()): Set<string> {
 }
 
 describe("Admin Surveys", () => {
+  it("requires at least one answer when every question is optional", () => {
+    const workspace = createWorkspace();
+    const box = workspace.console.boxes[0];
+    const survey = saveSurvey(workspace, "dtc", surveyBody(box.id, {
+      questions: [{ prompt: "How was it?", required: false, options: ["Good", "Okay"] }],
+    }));
+    expect(() => submitSurveyCard(workspace, { surveyId: survey.id, sn: "SN-A1", answers: [] }, DURING))
+      .toThrow("Choose at least one answer");
+    expect(surveyAdminView(workspace, "dtc").surveys[0]?.summary.filled).toBe(0);
+  });
+
   it("stores points on the survey being saved and leaves the list without a shared reward", () => {
     const workspace = createWorkspace();
     const boxA = workspace.console.boxes[0];

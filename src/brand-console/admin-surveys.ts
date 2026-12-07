@@ -7,13 +7,10 @@ import {
   type DimensionAudience,
 } from "./admin-campaigns.js";
 import { dimensionAvailable, surveySummary, type Workspace } from "./workflows.js";
+import { surveyAnswerValues, validateSurveyAnswer, type SurveyAnswer, type SurveyQuestionContent } from "./survey-answers.js";
 
-export interface SurveyQuestionView {
+export interface SurveyQuestionView extends SurveyQuestionContent {
   audienceKey?: string;
-  id: string;
-  prompt: string;
-  required: boolean;
-  options: string[];
 }
 
 export interface SurveyOptionCount {
@@ -41,7 +38,7 @@ export interface SurveyView {
   questions: SurveyQuestionView[];
   summary: {
     filled: number;
-    questions: { id: string; prompt: string; options: SurveyOptionCount[] }[];
+    questions: { id: string; prompt: string; options: SurveyOptionCount[]; answered?: number; average?: number | null }[];
   };
 }
 
@@ -75,7 +72,7 @@ interface StoredResponse {
   surveyId: string;
   sn: string;
   submittedAt: string;
-  answers: { questionId: string; option: string }[];
+  answers: SurveyAnswer[];
 }
 
 const surveysByWorkspace = new WeakMap<Workspace, StoredSurvey[]>();
@@ -130,6 +127,8 @@ function copyQuestion(question: SurveyQuestionView): SurveyQuestionView {
   return {
     id: question.id,
     ...(question.audienceKey && { audienceKey: question.audienceKey }),
+    ...(question.questionType && {questionType:question.questionType}),
+    ...(question.ratingScale && {ratingScale:question.ratingScale}),
     prompt: question.prompt,
     required: question.required,
     options: [...question.options],
@@ -154,6 +153,35 @@ function optionCounts(
     surveys: [{ id: questionId, channel: "dtc", audience: [], options }],
     responses: rows.map((row) => ({ surveyId: questionId, sn: row.sn, answer: row.answer })),
   }, questionId).options;
+}
+
+function questionResults(workspace: Workspace, question: SurveyQuestionView, rows: StoredResponse[]) {
+  const {id,prompt,questionType,ratingScale} = question;
+  const selections = rows.flatMap(row => {
+    const answer = row.answers.find(item => item.questionId === id);
+    return answer ? [{sn:row.sn, answers:surveyAnswerValues(answer)}] : [];
+  });
+  if (!questionType || questionType === "single_choice") {
+    return {id,prompt,options:optionCounts(workspace,id,question.options,
+      selections.flatMap(row => row.answers.map(answer => ({sn:row.sn,answer}))))};
+  }
+  const counts = new Map<string,number>();
+  for (const row of selections) for (const answer of new Set(row.answers)) {
+    counts.set(answer,(counts.get(answer) ?? 0)+1);
+  }
+  const answered = selections.length;
+  if (questionType === "text_input") {
+    return {id,prompt,answered,options:[...counts].map(([answer,count]) => ({answer,count}))
+      .sort((a,b) => b.count-a.count || a.answer.localeCompare(b.answer))};
+  }
+  const labels = questionType === "rating"
+    ? Array.from({length:ratingScale ?? 5},(_,i)=>String(i+1)) : question.options;
+  const options = labels.map(answer=>({answer,count:counts.get(answer) ?? 0}));
+  if (questionType === "rating") {
+    const average = answered ? options.reduce((total,row)=>total+Number(row.answer)*row.count,0)/answered : null;
+    return {id,prompt,answered,options,average};
+  }
+  return {id,prompt,answered,options};
 }
 
 function present(workspace: Workspace, survey: StoredSurvey, currentPeriodOnly = false): SurveyView {
@@ -185,19 +213,7 @@ function present(workspace: Workspace, survey: StoredSurvey, currentPeriodOnly =
     questions: survey.questions.map(copyQuestion),
     summary: {
       filled: new Set(rows.map((row) => row.sn)).size,
-      questions: survey.questions.map((question) => ({
-        id: question.id,
-        prompt: question.prompt,
-        options: optionCounts(
-          workspace,
-          question.id,
-          question.options,
-          rows.flatMap((row) => {
-            const selected = row.answers.find((answer) => answer.questionId === question.id);
-            return selected ? [{ sn: row.sn, answer: selected.option }] : [];
-          }),
-        ),
-      })),
+      questions: survey.questions.map(question => questionResults(workspace,question,rows)),
     },
   };
 }
@@ -274,6 +290,9 @@ function parseQuestions(surveyId: string, value: unknown, previous: SurveyQuesti
   return value.map((question, index) => {
     if (!question || typeof question !== "object") throw new Error("Survey question needs a prompt and options");
     const record = question as Record<string, unknown>;
+    if (record.questionType != null && record.questionType !== "single_choice") {
+      throw new Error("Open the current Survey Builder to save this question type.");
+    }
     const prompt = typeof record.prompt === "string" ? record.prompt.trim() : "";
     if (!prompt) throw new Error("Survey question needs a prompt");
     if (!Array.isArray(record.options)) throw new Error("Survey question needs options");
@@ -403,7 +422,7 @@ export function campaignSurveyAvailable(workspace: Workspace, surveyId: string, 
 
 export function submitSurveyCard(
   workspace: Workspace,
-  input: { surveyId: string; sn: string; answers: { questionId: string; option: string }[] },
+  input: { surveyId: string; sn: string; answers: unknown[] },
   at: Date = new Date(),
 ): { filled: number } {
   const survey = surveysOf(workspace).find((item) => item.id === input.surveyId);
@@ -420,16 +439,17 @@ export function submitSurveyCard(
     }
   }
   if (!Array.isArray(input.answers)) throw new Error("Survey answers are missing");
+  if (!input.answers.length) throw new Error("Choose at least one answer");
   const seen = new Set<string>();
   const answers = input.answers.map((answer) => {
-    if (!answer || typeof answer.questionId !== "string" || typeof answer.option !== "string") {
+    if (!answer || typeof answer !== "object" || !("questionId" in answer) || typeof answer.questionId !== "string") {
       throw new Error("Survey answers are missing");
     }
     if (seen.has(answer.questionId)) throw new Error("Each question is answered once");
     seen.add(answer.questionId);
     const question = survey.questions.find((item) => item.id === answer.questionId);
-    if (!question || !question.options.includes(answer.option)) throw new Error("Answer is not one of the options");
-    return { questionId: answer.questionId, option: answer.option };
+    if (!question) throw new Error("Answer is not one of the options");
+    return validateSurveyAnswer(question, answer as Record<string, unknown>);
   });
   for (const question of survey.questions) {
     if (question.required && !seen.has(question.id)) throw new Error("A required question is not answered");

@@ -77,6 +77,7 @@ tr[data-do=mx-go],tr[data-do=mx-card-detail]{cursor:pointer}.mx-meta{display:blo
 .mx-lookup,.mx-box-line{display:flex;gap:var(--space-3);align-items:end;flex-wrap:wrap}.mx-lookup input{width:min(250px,100%)}.mx-lookup .field{flex:0 1 250px}
 .mx-lookup+p{margin:var(--space-2) 0 13px}.mx-ship-order{margin-top:var(--space-4)}.mx-ship-order h3{margin:0 0 5px}.mx-ship-order article{border-top:1px solid var(--line)}
 .mx-box-line{align-items:center;padding:6px 0;gap:10px}.mx-box-line span{font-size:var(--text-caption);color:var(--muted)}.mx-box-line button{margin-left:auto}
+.mx-box-line > .hub-actions{margin-inline-start:auto}
 .mx-serials{padding:var(--space-3);margin:0 0 var(--space-2);border-radius:var(--radius-sm);background:var(--soft);display:grid;grid-template-columns:repeat(auto-fill,minmax(95px,1fr));list-style:none;max-height:220px;overflow:auto;gap:var(--space-1);font:12px/1.5 monospace}
 .mx-product-list { display:grid; gap:6px; }
 .mx-product-list > .btn { justify-self:start; }

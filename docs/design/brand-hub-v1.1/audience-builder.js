@@ -259,7 +259,7 @@
       const heading='<header class="ab-heading"><div class="ab-heading-title"><h2>Audience</h2>'+
         (readonly||registered?'':H.badge('Sample data','neutral'))+'</div><p class="muted">'+(registered?(survey?'Choose which registered cards can see this survey.':'Choose which registered cards can see this campaign.'):'Select the households you want to reach using behavioral and preference-based filters.')+'</p></header>';
       if(readonly)return '<div class="ab-page">'+heading+reviewGroups(c)+'</div>';
-      return '<div class="ab-page ab-audience" data-ab-active>'+heading+'<div class="ab-workspace">'+
+      return '<div class="ab-page ab-audience" data-ab-active>'+(survey?'':heading)+'<div class="ab-workspace">'+
         '<section class="ab-build" aria-labelledby="ab-selection"><h2 id="ab-selection">Audience Selection</h2>'+
         groups.map((group,index)=>groupCard(c,group,index,loading)).join('')+loading+
         btn('Add Another Audience','ab-add-audience',groups.length>=20||loading?'disabled':'','secondary')+'</section>'+

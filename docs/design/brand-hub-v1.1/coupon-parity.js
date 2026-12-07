@@ -26,7 +26,6 @@
   const formalUrl=(suffix='')=>'/api/admin/coupons'+suffix+'?view=live&channel='+channel();
   const catalogDemoAvailable = hosted && ['localhost','127.0.0.1'].includes(location.hostname);
   const catalogDemo = () => catalogDemoAvailable && channel()==='dtc' && H.ctx.query.get('mode')==='toki-test';
-  const demoUrl = route+'?mode=toki-test';
   let demoCatalog, demoRead, syncMessage = '', syncing = false;
 
   async function requestDemo(action) {
@@ -51,8 +50,8 @@
   }
   function tokiPage(demo) {
     const catalog = demo ? demoCatalog : formalCatalog.tokiCatalog;
-    const back=demo?H.link('Back to Coupons',route+'?channel=dtc',{iconOnly:true,icon:'arrow-left'}):'';
-    const actions=demo?'':(catalogDemoAvailable?H.link('Test Toki coupons',demoUrl):'')+importMenu();
+    const back=demo?H.backLink('Back to Coupons',route):'';
+    const actions=demo?'':importMenu();
     const title = demo ? 'Toki coupon test' : 'Coupons';
     return H.head({title,back,actions})+
       (demo?'<p class="setup-reminder">Sample data for this browser. Sync the directory, then choose a member in the consumer wallet.</p>':'')+
@@ -164,7 +163,7 @@
     if(formalCatalog?.source==='toki'&&channel()==='dtc')return tokiPage(false);
     const amazon=channel()==='amazon';
     const amazonResources=H.amazonResources;
-    const actions=amazon?(amazonResources?.couponActions()||''):importMenu()+(catalogDemoAvailable?H.link('Test Toki coupons',demoUrl):'');
+    const actions=amazon?(amazonResources?.couponActions()||''):importMenu();
     const title=amazon?'Amazon coupon inventory':'Coupon inventory';
     const search=formalCatalog&&!formalError?R.catalogSearch('rewards',title):'';
     const {back,notice}=R.catalogSetup('rewards');
@@ -342,7 +341,7 @@
     const ready=Boolean(state?.loaded);
     const rows=ready?state.rows.filter(row=>!state.statusFilter||Boolean(row.imported)===(state.statusFilter==='imported')):[];
     const canImport=ready&&state.canWrite;
-    const back='<a class="icon-btn" href="'+h(H.href(route))+'" aria-label="Back to Coupons" title="Back to Coupons">'+H.icon('arrow-left',20)+'</a>';
+    const back=H.backLink('Back to Coupons',route);
     const integration=ready&&state.shopifyBound===false?
       H.link('Shopify integration','/brand/settings/integrations/shopify',{variant:'ghost',provider:'shopify'}):'';
     const refresh=canImport&&state.shopifyBound===true?btn('Sync coupons','cp-formal-import-refresh',{

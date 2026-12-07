@@ -56,7 +56,7 @@
       community: '/brand/resources/community/library',
       reorder: '/brand/magnets/batches',
     })[query.get('mode')];
-    return H.head({ title: 'Preview', back: back ? H.link('Back to editor', back, { icon: 'arrow-left', iconOnly: true, variant: 'ghost' }) : '' }) +
+    return H.head({ title: 'Preview', back: back ? H.backLink('Back to editor', back) : '' }) +
       '<div data-ep-result aria-live="polite"></div>';
   }
 
@@ -166,9 +166,6 @@
     }
     start(H.ctx.query);
     paint(target);
-    const back = state.context?.returnTo;
-    const link = document.querySelector('main a[aria-label="Back to editor"]');
-    if (link && back) link.href = H.href(back);
   });
   H.action('ep-retry', () => { if (state?.payload) void open(state.payload); });
   document.addEventListener('keydown', event => {

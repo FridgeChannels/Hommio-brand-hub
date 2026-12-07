@@ -91,20 +91,24 @@ export async function loadDashboardFacts(customerId: number): Promise<DashboardF
     supabase.from("hommio_point_ledger").select("points, action_key, created_at").eq("customer_id", customerId),
     supabase.from("hommio_action_report").select("action_key, reported_at").eq("customer_id", customerId),
     supabase.from("hommio_integration").select("status").eq("customer_id", customerId).eq("provider", "toki").maybeSingle(),
-    supabase.from("hommio_survey").select("id, channel, hommio_survey_question(id,prompt), hommio_survey_response(question_id,answer,created_at)").eq("customer_id", customerId),
+    supabase.from("hommio_survey").select("id, channel, hommio_survey_question(*), hommio_survey_response(question_id,answer,created_at)").eq("customer_id", customerId),
   ]);
   for (const result of [events, reports, posts, points, actions, integration, surveys]) {
     if (result.error) throw result.error;
   }
   const surveyRows = surveys.data ?? [];
   const surveyAnswers = surveyRows.flatMap(survey => {
-    const prompts = new Map(survey.hommio_survey_question.map(question => [question.id, question.prompt]));
-    return survey.hommio_survey_response.map(response => ({
-      channel: survey.channel === "amazon" ? "amazon" as const : "dtc" as const,
-      prompt: prompts.get(response.question_id) || "Question",
-      answer: response.answer,
-      createdAt: response.created_at,
-    }));
+    const questions = new Map(survey.hommio_survey_question.map(question => [question.id, question]));
+    return survey.hommio_survey_response.flatMap(response => {
+      const question = questions.get(response.question_id);
+      if (typeof response.answer !== "string" || question?.question_type === "text_input") return [];
+      return [{
+        channel: survey.channel === "amazon" ? "amazon" as const : "dtc" as const,
+        prompt: question?.prompt || "Question",
+        answer: response.answer,
+        createdAt: response.created_at,
+      }];
+    });
   });
 
   return {

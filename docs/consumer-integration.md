@@ -176,13 +176,22 @@ DTC 的 `POST /api/consumer/cards/:sn/quikr` 成功保存搜索事件后回传 `
 
 `GET /api/consumer/cards/:sn/surveys`
 
-返回 `surveys`（问卷的 `id`、`title`、`questions` 和 `couponTitle`）、`pending`（当前登录用户待发券的问卷 ID）和 `rewards`（该用户已发的券及 `surveyId`）。每道题包含 `id`、`prompt`、`required` 和 `options`。
+返回 `surveys`（问卷的 `id`、`title`、`questions` 和 `couponTitle`）、`pending`（当前登录用户待发券的问卷 ID）和 `rewards`（该用户已发的券及 `surveyId`）。每道题包含 `id`、`prompt`、`required` 和 `options`。`questionType` 取 `single_choice`、`multiple_choice`、`text_input` 或 `rating`。旧单选可省略类型。`ratingScale` 只用于评分题，范围从 1 到所配置的最高分。文本和评分题的 `options` 为空数组。
 
 `POST /api/consumer/cards/:sn/surveys/:surveyId`
 
 ```json
-{ "answers": [{ "questionId": "...", "option": "Strawberry" }] }
+{
+  "answers": [
+    { "questionId": "single-id", "option": "Strawberry" },
+    { "questionId": "multiple-id", "options": ["Recipes", "Offers"] },
+    { "questionId": "text-id", "text": "More seasonal recipes" },
+    { "questionId": "rating-id", "rating": 4 }
+  ]
+}
 ```
+
+每道已回答的题提交一个对象，按题型携带一个答案字段。单选和多选必须来自题目选项，多选至少选一项，评分为范围内的整数，文本去掉前后空白。未答的选答题省略。
 
 返回 `state`（`issued`、`failed` 或 `completed`）。已记录 Campaign 提交的重试可发送空对象，沿用该次答卷和应发的券。成功发放后从 `rewards` 回读券钱包。
 
@@ -273,7 +282,7 @@ Amazon 不调用这个接口。
 
 ### 2026-12-03 · 正式磁贴 Earn points
 
-DTC 的 `GET /api/consumer/cards/:sn/earn-surveys` 返回当前卡可答的普通问卷 `{surveys:[{id,title,questions,points}]}`。点问卷用同卡 `POST /earn-surveys/:surveyId` 传 `{operationId,answers:[{questionId,option}]}`。服务端重新校验品牌、渠道、排期、人群、重填间隔和选项，成功返回 `{state:"completed",points}`。同一提交重试返回既有结果。问卷提交后重新读取问卷和积分。Campaign 的「问卷＋自动发券」保留独立交付合同。
+DTC 的 `GET /api/consumer/cards/:sn/earn-surveys` 返回当前卡可答的普通问卷 `{surveys:[{id,title,questions,points}]}`。点问卷用同卡 `POST /earn-surveys/:surveyId` 传 `{operationId,answers}`。题目字段和四种答案对象与第 5 节一致。服务端重新校验品牌、渠道、排期、人群、重填间隔及答案，成功返回 `{state:"completed",points}`。同一提交重试返回既有结果。问卷提交后重新读取问卷和积分。Campaign 的「问卷＋自动发券」保留独立交付合同。
 
 账号任务按同卡 `GET /me` 的当前设备连接状态决定。已连接则收起；未连接点击打开账号面板，能力可用时由原 `GET /connect` 启动 Shopify，未配置回跳时面板显示状态。访客答卷独立可用。Earn points 不显示记忆游戏，不给账号连接承诺分值。
 

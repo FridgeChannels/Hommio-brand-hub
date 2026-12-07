@@ -663,7 +663,7 @@ test('other Brand Hub forms keep real dropdown values and omit instructions from
     await page.locator('#res-survey-name').fill('Optional purpose survey');
     await page.getByRole('button',{name:'Review survey',exact:true}).click();
     const savedSurvey=page.waitForRequest(req=>req.method()==='POST'&&new URL(req.url()).pathname.endsWith('/admin/surveys'));
-    await page.getByRole('button',{name:'Save survey',exact:true}).click();
+    await page.getByRole('button',{name:'Save draft',exact:true}).click();
     assert.equal((await savedSurvey).postDataJSON().data.purpose,'');
 
     const account=page.getByRole('combobox',{name:'Selling Account / Marketplace',exact:true});

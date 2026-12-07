@@ -289,6 +289,7 @@ test('Hosted DTC Discovery keeps the platform choices and search fields of the s
       await page.reload({waitUntil:'domcontentloaded'});
       const tag = main.getByRole('button',{name:'Remove @example',exact:true});
       const direct = await visibleAt(tag);
+      const discoveryUrl = page.url();
       assert.ok(await start.isEnabled());
       await start.click();
       await page.getByText('Discovery is queued.',{exact:true}).waitFor();
@@ -298,7 +299,8 @@ test('Hosted DTC Discovery keeps the platform choices and search fields of the s
       assert.deepEqual(updates[0].criteria,{platforms:['YouTube','Instagram'],keywords:['saved topic','oat bars'],hashtags:[],accounts:['@example']});
       discovery = {...discovery,run:{status:'completed',inserted_count:0}};
       await main.getByRole('heading',{name:'No content yet.',exact:true}).waitFor({timeout:7500});
-      const clicked = await navigateWithin(page,main.getByRole('link',{name:'Back to Discovery',exact:true}));
+      const clicked = await navigateWithin(page,main.locator('.community-step-actions').getByRole('link'));
+      await page.waitForURL(discoveryUrl);
       const switched = await visibleAt(tag)-clicked;
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       assert.ok(direct<1000 && switched>=0 && switched<1000,`${width}px DTC settings ${direct}/${switched} ms`);

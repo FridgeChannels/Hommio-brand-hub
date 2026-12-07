@@ -11,6 +11,7 @@ import {
   surveyPeriodResults,
 } from "../brand-console/admin-surveys.js";
 import type { Channel } from "../hommio/brand-console.js";
+import type { SurveyAnswer } from "../brand-console/survey-answers.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { loadSurveys, loadAudienceBatches, loadCards, loadActions, freshWorkspace, persistSurvey } from "./brand-store.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
@@ -69,14 +70,18 @@ export async function handleAdminSurveysApi(
           errorJson(res, 400, "Invalid survey or revision.");
           return true;
         }
-        const grouped=body.action==="save"&&typeof body.data==="object"&&body.data!==null&&"audienceGroups" in body.data;
-        const writer=grouped?"hommio_change_grouped_survey":body.action==="copy"?"hommio_sn_edit_survey":"hommio_change_survey";
+        const config=body.action==="save"&&body.data&&typeof body.data==="object" ? body.data as Record<string,unknown> : {};
+        const typed=Array.isArray(config.questions)&&config.questions.some(q=>q?.questionType!=null&&q.questionType!=="single_choice");
+        const writer=typed?"hommio_change_typed_survey":Object.hasOwn(config,"audienceGroups")?"hommio_change_grouped_survey":
+          body.action==="copy"?"hommio_sn_edit_survey":"hommio_change_survey";
         const operation = await getSupabase().rpc(writer, {
           p_customer: customerId, p_channel: channel, p_action: body.action, p_id: id,
           p_revision: id ? body.revision : null, p_data: body.data ?? {},
         });
         if (operation.error) throw operation.error;
-        if (channel==="dtc" && ["publish","withdraw","pause","resume"].includes(body.action)) requestTokiRuleSync(customerId);
+        if (channel==="dtc" && (config.state==="scheduled" || ["publish","withdraw","pause","resume"].includes(body.action))) {
+          requestTokiRuleSync(customerId);
+        }
         json(res, 200, operation.data);
         return true;
       }
@@ -116,7 +121,7 @@ export async function handleAdminSurveysApi(
       const body = await readJsonBody<{
         surveyId?: string;
         sn?: string;
-        answers?: { questionId: string; option: string }[];
+        answers?: SurveyAnswer[];
         at?: string;
       }>(req);
       if (!body.surveyId || !body.sn || !Array.isArray(body.answers)) {

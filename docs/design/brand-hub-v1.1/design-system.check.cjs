@@ -811,10 +811,12 @@ test('Campaign entity Actions groups the commands and preserves End confirmation
   const id = '29d3bbaa-6b6f-4b07-b534-bfa3ca15822a';
   let statusWrites = 0;
   try {
+    await routeBrandShell(page);
     await page.route('**/api/**', route => {
       const request = route.request();
       const { pathname } = new URL(request.url());
       if (request.method() !== 'GET') statusWrites++;
+      if (pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
       if (pathname === '/api/admin/campaigns') return route.fulfill({ json: { campaigns: [{
         id, name, status: 'active', startsAt: '2026-01-01T00:00:00Z', endsAt: '2099-01-01T00:00:00Z',
         audienceMode: 'all', priority: 4, audience: [], blocks: [],
@@ -830,6 +832,7 @@ test('Campaign entity Actions groups the commands and preserves End confirmation
     await page.goto(origin + path + '/' + id + '?channel=dtc');
     await main.locator('.mx-review-layout').getByText(name, { exact: true }).waitFor();
     assert.equal(await main.locator('.heading-actions').getByRole('button').count(), 1);
+    assert.equal((await trigger.innerText()).trim(), 'Actions');
     await trigger.press('Enter');
     await panel.waitFor();
     assert.deepEqual(await panel.getByRole('button').allTextContents(), ['Pause', 'End', 'Edit campaign']);
@@ -866,8 +869,10 @@ test('Recipe row Actions stays inside the viewport beyond the table scroll bound
   const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
   page.setDefaultTimeout(3500);
   try {
+    await routeBrandShell(page);
     await page.route('**/api/**', route => {
       const { pathname } = new URL(route.request().url());
+      if (pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
       if (pathname === '/api/admin/recipes') return route.fulfill({ json: {
         recipes: [{ id: 'recipe-check', title: 'QA mixed oats', totalTime: 15, servings: 4, enabled: true }],
       } });
@@ -879,19 +884,22 @@ test('Recipe row Actions stays inside the viewport beyond the table scroll bound
     await row.waitFor();
     assert.equal(await row.getByRole('button', { name: 'Preview QA mixed oats', exact: true }).count(), 0);
     const trigger = row.getByRole('button', { name: 'Actions for QA mixed oats', exact: true });
-    await trigger.click();
     const menu = page.getByRole('group', { name: 'Actions for QA mixed oats', exact: true });
-    await menu.waitFor();
-    await menu.getByRole('link', { name: 'Edit QA mixed oats', exact: true }).waitFor();
-    await menu.getByRole('button', { name: 'Preview QA mixed oats', exact: true }).waitFor();
-    await menu.getByRole('button', { name: 'Unpublish QA mixed oats', exact: true }).waitFor();
-    assert.ok(await menu.evaluate(el => {
-      const rect = el.getBoundingClientRect();
-      const center = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-      return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight && el.contains(center);
-    }));
-    await page.keyboard.press('Escape');
-    await menu.waitFor({ state: 'hidden' });
+    for (const [width,zoom] of [[809,1],[1130,1],[1920,1],[1150,1.5]]) {
+      await page.setViewportSize({width,height:749});
+      await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+      await trigger.click();
+      await menu.getByRole('link', { name: 'Edit QA mixed oats', exact: true }).waitFor();
+      await menu.getByRole('button', { name: 'Preview QA mixed oats', exact: true }).waitFor();
+      await menu.getByRole('button', { name: 'Unpublish QA mixed oats', exact: true }).waitFor();
+      assert.ok(await menu.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        const center = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight && el.contains(center);
+      }), `menu is visible at ${width} px and ${zoom*100}%`);
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'hidden' });
+    }
   } finally {
     await page.close();
   }

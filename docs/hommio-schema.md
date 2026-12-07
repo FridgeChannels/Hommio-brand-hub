@@ -184,8 +184,8 @@ Batches 首次解析品牌时，从已验证用户对应的 `customer` 嵌入订
 | --- | --- | --- |
 | 订单、箱子 | `order`、`order_item`、`fc_order_fulfillment`、`hommio_order_channel`、`hommio_order_design`、`hommio_box`、`hommio_card`、`hommio_brand_setting` | 履约服务通过 DTC 专用函数写默认箱规、单箱容量和新增箱子。每只箱子归属指定品牌的已登记 DTC 订单。品牌后台只读，购买数量沿用订单原值。 |
 | Campaign | `hommio_campaign`、`hommio_audience_rule`、`hommio_content_block`，圈人名单读 `hommio_dimension_def`，商品、问卷和券来自当前渠道目录。兼容编辑器从 `hommio_store_promotion` 读取同品牌及渠道的店内促销 | 新版通过 `hommio_change_campaign` 原子写活动、圈人和唯一 `hero` Banner。可选问卷奖励写独立的 `survey_coupon_reward`。保存草稿只更新 `draft_payload`；上传或生成图片写 `hommio_campaign_banner_asset` |
-| 问卷 | `hommio_survey`、`hommio_survey_question`、`hommio_survey_response`、`hommio_audience_rule` | 保存写 `repeat_days`、`points`、`max_points` 和题目 `options`。交卷用同一个 `submission_id` 写入各题。`repeat_days` 为 0 时一张卡只交一次 |
-| V1.1 Survey | `hommio_survey`、`hommio_survey_question`、`hommio_survey_response`、`hommio_audience_rule` | 按品牌和渠道读取问卷和排期，分页读取所属正式答卷。本期每张卡采用其最后一次提交。`hommio_change_survey` 原子保存草稿、复制和变更生效状态，按品牌、渠道、修订和历史校验。试答只在界面产生预览。 |
+| 问卷 | `hommio_survey`、`hommio_survey_question`、`hommio_survey_response`、`hommio_audience_rule` | 保存写 `repeat_days`、`points`、`max_points` 及题目的 `question_type`、`options`、`rating_scale`。交卷用同一个 `submission_id` 写入各题。`repeat_days` 为 0 时一张卡只交一次 |
+| V1.1 Survey | `hommio_survey`、`hommio_survey_question`、`hommio_survey_response`、`hommio_audience_rule` | 按品牌和渠道读取问卷和排期，分页读取所属正式答卷。本期每张卡采用其最后一次提交。`hommio_change_survey` 原子保存草稿、复制和变更生效状态，按品牌、渠道、修订和历史校验。含其他题型的草稿从 `hommio_change_typed_survey` 进入。试答只在界面产生预览。 |
 | V1.1 Points | `hommio_action_def`、`hommio_brand_action`、`hommio_integration`、`hommio_coupon`、`hommio_coupon_unlock` | DTC 读取正式积分来源、动作及券门槛。`hommio_publish_point_thresholds` 同一事务更新现有启用 Shopify 券的可写 `points/everyone` 门槛，核对原值，保留库存、券启用状态和其他受众规则。 |
 | Actions | `hommio_action_def`、`hommio_brand_action`、`hommio_action_tier_reward` | 开关、每人分值、最多分值和会员档写入这两张配置表。Toki 是否接上看 `hommio_integration` |
 | Community | `hommio_community_setting`、`hommio_community_discovery_run`、`hommio_visible_community_post`、`hommio_community_post`、`hommio_product`、`hommio_community_save`、`reorder_selling_account` | DTC Discovery 按登录品牌与渠道保存 `discovery_criteria`（platforms、keywords、hashtags、accounts）及 `discovery_revision`。Start Discovery 保存规则快照、修订和提示词版本及任务状态，一次只保留一个活跃任务。回传在有效租约、当前授权与规则修订下入库，由 `discovery_run_id` 记录来源，原帖 URL 在同品牌渠道去重。DTC 社交帖可无关联商品，有商品则必须同品牌同渠道。Library、Preview 与登记卡读 `hommio_visible_community_post`，消费者收藏写入 `hommio_community_save`。Amazon 的店铺配置及同品牌同渠道商品真实 4–5 星评价条件继续独立。详见 [采集方交接](community-discovery-worker.md)。 |
@@ -634,7 +634,9 @@ Amazon 券上的 ASIN。一张券可以有多个。Shopify 和 Toki 不写。
 | prompt | text | 是 | - | 题干 |
 | required | boolean | 是 | false | 是否必答 |
 | position | integer | 是 | 0 | 题目顺序 |
-| options | text[] | 是 | `{}` | 单选的固定选项，至少两个。持卡人每题选其中一个 |
+| options | text[] | 是 | `{}` | 单选和多选保存至少两个互异选项。文本和评分使用空数组 |
+| question_type | text | 是 | `single_choice` | 正式题型，可为 `single_choice`、`multiple_choice`、`text_input`、`rating`。旧题沿用默认值 |
+| rating_scale | integer | 否 | - | 只在评分题设置，值为 3、4、5、7 或 10，最低分为 1 |
 
 ### hommio_survey_response
 
@@ -646,9 +648,14 @@ Amazon 券上的 ASIN。一张券可以有多个。Shopify 和 Toki 不写。
 | survey_id | uuid | 是 | - | 问卷 |
 | question_id | uuid | 是 | - | 题目 |
 | sn | text | 是 | - | 哪张卡提交的 |
-| answer | text | 是 | - | 选中的答案文本 |
+| answer | text | 否 | - | 单选的选项、去掉前后空白的文本答案或评分数字的文本存储 |
+| selected_options | text[] | 否 | - | 多选的非空互异选项数组。每道题仍为一条响应行，与 `answer` 互斥 |
 | created_at | timestamptz | 是 | now() | 提交时间 |
 | submission_id | uuid | 否 | - | 同一次交卷的各题共用。新交卷必写。旧行可以空 |
+
+`20261207120000_hommio_survey_question_types.sql` 增加题型和答卷字段，已于 2026-12-07 应用到 `fridgechannel`。服务角色通过 `hommio_change_typed_survey` 原子保存含非单选题的问卷，旧单选写入保持兼容。复制带出题型及评分范围，发布沿用修订、排期和正式答卷保护。标准人群维度保留原单选映射。Earn points、Toki 和 Campaign 交卷复用题型校验，按已有约束写入答卷和奖励。品牌 View results 以本期各卡最后一次提交为准，为多选按题计作答人数和占比，文本按回答归并计数，评分计算分布及平均值。
+
+新建发布沿用同一个保存事务提交 `state: scheduled`，沿用 `creation_key` 防重复。事务检查排期与受众，成功后更新原 `lifecycle_state` 并唤起 DTC 已有 TOKI 规则同步。清单根据 `starts_at` 和 `ends_at` 显示 Active 或 Upcoming。
 
 ### hommio_campaign_survey_completion
 
@@ -918,6 +925,8 @@ Brand Hub **Resources → Shopping List** 保存时调用 `hommio_save_recipe_pu
 Survey 保护迁移兼容未安装 Campaign 交付表的数据库。有 `hommio_campaign_survey_completion` 时，保存还检查该表并和 Campaign 交卷共用品牌事务锁。旧答卷通过问卷行锁及原有外键保护。
 
 2026-12-03 V1.1 Integrations 用 `/api/admin/integration-status`，按已登录品牌读取 `customer_shopify_config`、`customer_klaviyo_config`、`hommio_integration`、`reorder_selling_account` 及既有凭据存在状态。卖家身份与授权分开；同步时间没有来源时留空。
+
+2026-12-07 Membership 使用 `GET /api/admin/integration-status?view=membership&channel=dtc`。按已登录品牌读取 Shopify 的 `shop_domain`、`status` 和 `access_token_ref`，以及 Toki 的连接状态与店铺域名。确认 Vault 中 Shopify 凭据存在的同时，按品牌与同店域名查询 `hommio_toki_membership` 的有效等级名称和权益。只有两个提供方均已确认连接才返回目录，凭据引用留在服务端。
 
 ### 2026-12-03 · 正式 DTC 卡问卷任务
 

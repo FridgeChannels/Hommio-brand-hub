@@ -896,7 +896,7 @@
     }).join('');
     return `<article class="order-sheet">
       <header class="page-head order-heading">
-        <div class="heading-row">${H.headingTitle(order.id,H.link('All orders',ordersPath,{variant:'ghost',iconOnly:true,icon:'arrow-left'}))}${order.demo?badge('Demo order'):order.live?'':mock('This order and its supporting records are sample data.')}</div>
+        <div class="heading-row">${H.headingTitle(order.id,H.backLink('All orders',ordersPath))}${order.demo?badge('Demo order'):order.live?'':mock('This order and its supporting records are sample data.')}</div>
         <div class="order-statusline"><span${showStage ? ' data-fulfillment-stage' : ''}>${badge(status)}</span>${deliveryDate ? '<span>'+deliveryDate+'</span>' : ''}
           <span>Ordered <time datetime="${h(order.date)}">${date(order.date)}</time></span></div>
         ${action?.title ? `<section class="order-record-action"><strong>${h(action.title)}</strong>
@@ -1106,7 +1106,7 @@
       return '<div class="mx-ship-order" data-packing-order="'+h(o.id)+'">'+
         (visible.length?visible.map(box=>{
           const open=packing.open===box.id;
-          const actions=H.actionMenu(box.id,link('Configure',batchConfigurationPath(box.id),'secondary'),
+          const actions=H.rowActionMenu(box.id,link('Configure',batchConfigurationPath(box.id),'secondary'),
             btn(open?'Hide SN':'Show SN','mx-box-toggle','data-id="'+h(box.id)+'" aria-expanded="'+open+'"','ghost'));
           return '<article data-box-id="'+h(box.id)+'" data-packed="'+box.serials.length+'"><div class="mx-box-line">'+batchCheckbox(box.id)+'<strong>'+h(box.code || box.id)+'</strong><span>'+number(box.quantity ?? box.serials.length)+' packed / '+number(box.capacity)+' capacity</span>'+actions+'</div>'+
             (open?'<ul class="mx-serials">'+box.serials.map(sn=>'<li data-sn>'+h(sn)+'</li>').join('')+'</ul>':'')+'</article>';
@@ -1136,7 +1136,7 @@
   H.action('mx-box-toggle',el=>{packing.open=packing.open===el.dataset.id?'':el.dataset.id;H.render()});
   H.action('mx-packing-page',el=>{packing.page=Math.max(0,packing.page+Number(el.dataset.value));H.render()});
   function orderBatchesHeading(id){
-    const back='<a class="order-batches-back" href="'+H.href(ordersPath+'/'+encodeURIComponent(id))+'" aria-label="Back to order" title="Back to order">'+H.icon('arrow-left',19)+'</a>';
+    const back=H.backLink('Back to order',ordersPath+'/'+encodeURIComponent(id),{className:'order-batches-back'});
     return H.head({title:'Order Batches',desc:id,back});
   }
   H.page(batchesPath,(path,query)=>{
@@ -1276,9 +1276,10 @@
           const tags=groupedAudience(c)?c.audienceGroups.map(group=>chip(group.name)).join(''):
             (liveFulfillment&&c.audienceMode==='all'?chip('All cards'):c.conditions.map(r=>chip(liveFulfillment?liveConditionValue(r):r.val)).join(''));
           const path=campaignsPath+'/'+c.id+(c.localOnly?'?preview=local':'');
+          const sampleId=liveFulfillment?'':'<small class="mx-meta">'+h(c.id)+'</small>';
           return tr(['<div>'+route(c.name||'Untitled campaign',path)+(c.localOnly?badge('Browser draft'):'')+
-            (mixedNames?mock(seedNameScope(c)):'')+'<small class="mx-meta">'+h(c.id)+'</small></div>',
-            tags,liveFulfillment&&!groupedAudience(c)?'—':n,cards,c.status==='Active'?'By card':'—',stamp(edge(c,'start')),stamp(edge(c,'end')),badge(c.status),date(c.updated),H.actionMenu(c.name,...statusButtons(c))],path,true);
+            (mixedNames?mock(seedNameScope(c)):'')+sampleId+'</div>',
+            tags,liveFulfillment&&!groupedAudience(c)?'—':n,cards,c.status==='Active'?'By card':'—',stamp(edge(c,'start')),stamp(edge(c,'end')),badge(c.status),date(c.updated),H.rowActionMenu(c.name,...statusButtons(c))],path,true);
         }).join('')):emptyList)+H.listFooter(rows.length,'campaign')+'</section>';
     }
     if (id!=='new' && !browserDraft && !campaign(id)) return notFound('Campaign',campaignsPath,'View campaigns');
@@ -1344,8 +1345,7 @@
     const actions=ui.manage
       ? H.actionMenu(title,...statusButtons(c),c.status!=='Ended'?btn('Edit campaign','mx-edit','','primary'):'')
       : (liveFulfillment&&!browserAudience(c)?btn('Open preview','mx-profile-preview'):'')+btn('Save draft','mx-save',saving?'disabled':'')+publishAction;
-    const back=!ui.manage&&ui.step===0?H.link('',campaignsPath,{variant:'ghost',iconOnly:true,icon:'arrow-left',
-      attrs:{'aria-label':'Back to campaigns',title:'Back to campaigns'}}):'';
+    const back=!ui.manage&&ui.step===0?H.backLink('Back to campaigns',campaignsPath):'';
     const head=H.head({title,back,desc:c.id+' · '+
       (browserAudience(c)&&!ui.manage&&!savedGuidedDraft(c)?'Browser preview':ui.manage?c.status:'Campaign workspace'),actions});
     const canRead=i=>liveFulfillment&&(i===1||i===creativeStep||i===reviewStep);
@@ -2119,7 +2119,7 @@
     if(!isC&&!ordersByBatch[p.batchId])return notFound('Batch',batchesPath,'View batches');
     const choices=previewCards(isC?households:households.filter(x=>x.batch===p.batchId),c);
     const base=choices.find(x=>x.id===p.household)||(c&&choices.find(x=>matches(x,c)))||choices[0];
-    if(!base) return H.empty('No cards available for preview','This batch has no recorded card serial numbers.',link('Back to batches',batchesPath));
+    if(!base) return H.empty('No cards available for preview','This batch has no recorded card serial numbers.',H.backLink('Back to batches',batchesPath,{iconOnly:false}));
     const profile={...base,...p.sim}, b=batch(base.batch);
     const fallback=isC?b.values:(batchDraft(base.batch)||b.values);
     const day=c && edge(c,'start')>sampleTime?edge(c,'start'):sampleTime;
@@ -2146,6 +2146,7 @@
   H.action('mx-household',el=>{ui.preview.household=el.value;ui.preview.sim={};H.render()});
   H.action('mx-sim',el=>{ui.preview.sim[el.dataset.key]=el.value||null;H.render()});
   H.action('mx-preview-back',()=>{
+    if(H.goBack())return;
     const p=ui.preview;
     if(p.mode==='campaign'){
       ui.cKey=p.id;ui.manage=p.live;ui.step=3;ui.error='';

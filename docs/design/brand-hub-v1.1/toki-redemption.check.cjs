@@ -29,11 +29,10 @@ test('sync, sign in on the same sample card, redeem once and keep both wallets i
     await name.waitFor();
     const hubDirect=await painted(name);
     await page.locator('.heading-title').getByRole('link',{name:'Back to Coupons'}).click();
-    const testLink=page.getByRole('link',{name:'Test Toki coupons'});
-    await recordClick(testLink);
-    await testLink.click();
+    assert.equal(await page.getByRole('link',{name:'Test Toki coupons',exact:true}).count(),0);
+    await page.goto(hub+hubPath,{waitUntil:'domcontentloaded'});
     await name.waitFor();
-    const hubSwitch=await elapsedSinceClick(page,name);
+    const hubReopen=await painted(name);
     const openWallet=page.getByRole('link',{name:'Open sample wallet'});
     assert.equal(new URL(await openWallet.getAttribute('href'),hub).pathname,walletPath);
     await page.goto(wallet+walletPath);
@@ -76,7 +75,7 @@ test('sync, sign in on the same sample card, redeem once and keep both wallets i
     await account.selectOption('sam');
     await page.locator('.member-total').getByText('60',{exact:true}).waitFor();
     assert.equal(await page.getByText('SAMPLE-VIP15-ALEX').count(),0);
-    for (const elapsed of [hubDirect,hubSwitch,walletDirect,walletSwitch]) assert.ok(elapsed>=0&&elapsed<1000,String(elapsed));
-    console.log('Toki samples visible (direct/within app, ms):', [hubDirect,hubSwitch].map(Math.round).join('/'), [walletDirect,walletSwitch].map(Math.round).join('/'));
+    for (const elapsed of [hubDirect,hubReopen,walletDirect,walletSwitch]) assert.ok(elapsed>=0&&elapsed<1000,String(elapsed));
+    console.log('Toki samples visible in Brand Hub (reload/direct return) and wallet (direct/sidebar), ms:', [hubDirect,hubReopen].map(Math.round).join('/'), [walletDirect,walletSwitch].map(Math.round).join('/'));
   } finally { await browser.close(); }
 });

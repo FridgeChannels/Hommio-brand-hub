@@ -803,7 +803,7 @@
     const fromCommunity=live&&p.id==='amazon'&&returnUrl(q)==='/brand/resources/community';
     const backPath=fromCommunity?returnUrl(q):base+'/settings/integrations';
     const backLabel=fromCommunity?'Back to Community':'Integrations';
-    const back='<a class="icon-btn" href="'+h(H.href(backPath))+'" aria-label="'+h(backLabel)+'">'+H.icon('arrow-left',20)+'</a>';
+    const back=H.backLink(backLabel,backPath);
     let sections='';
     const section=(title,body,action='',attrs='')=>'<section class="panel"'+attrs+'><div class="panel-head"><h2>'+H.providerText(title)+'</h2></div><div class="panel-body stack">'+body+(action?'<div class="in-provider-buttons">'+action+'</div>':'')+'</div></section>';
     const providerAttrs=live?' data-integration-id="'+p.id+'" data-integration-detail':'';
@@ -932,7 +932,7 @@
     }
     const requested=q.get('provider'), back=returnUrl(q);
     const cards=providers.filter(p=>inChannel(p)&&!['instagram','x','tiktok','other'].includes(p.id)).sort((a,b)=>Number(b.id===requested)-Number(a.id===requested));
-    const ret=back?H.link(back.includes('/resources/')?'Back to resource':'Return to previous page',back,{variant:'secondary',iconOnly:true,icon:'arrow-left'}):'';
+    const ret=back?H.backLink(back.includes('/resources/')?'Back to resource':'Return to previous page',back):'';
     return H.head({crumb:'Settings',title:'Integrations',desc:'Manage data sources and the capabilities each provider makes available.',back:ret})+
       '<div class="in-providers'+(liveSettings()&&channel()==='dtc'?' in-providers-dtc':'')+'">'+cards.map(p=>integrationCard(p,p.id===requested)).join('')+'</div>';
   });
@@ -1001,16 +1001,16 @@
     return {name:d.name,color:d.primaryColor,primaryColor:d.primaryColor,secondaryColor:d.secondaryColor,
       ink:previewInk(d.primaryColor),font:'system-ui, sans-serif',logo:safeLogo(d.logo)};
   };
-  function wordmark(name) {
+  function logoInitials(name) {
     return String(name).trim().split(/\s+/).map(s=>s[0]).slice(0,2).join('').toUpperCase()||'FC';
   }
-  function logoTag(d,key='logo') {
-    const source=safeLogo(d[key])||(/^https:\/\//i.test(d[key]||'')?d[key]:'');
-    return source?'<img src="'+h(source)+'" alt="'+h(d.name)+' '+key+'">':key==='logo'?h(wordmark(d.name)):'—';
+  function logoTag(d) {
+    const source=safeLogo(d.logo)||(/^https:\/\//i.test(d.logo||'')?d.logo:'');
+    return source?'<img src="'+h(source)+'" alt="'+h(d.name)+' logo">':h(logoInitials(d.name));
   }
   function field(label,html,hint='') {return '<label class="field in-field"><span>'+label+'</span>'+html+(hint?'<small class="muted">'+h(hint)+'</small>':'')+'</label>';}
-  let identityDraft, parkedIdentity, identityOwner;
-  const imageRead={logo:0,wordmark:0};
+  let identityDraft;
+  let logoRead=0;
   let canSaveLiveIdentity=false;
   function brandField(key,control) {
     const visible=usesExample(identityDraft,key);
@@ -1029,37 +1029,44 @@
     return H.button('Save brand identity','in-save-identity',{variant:'primary',
       attrs:canSave?{}:{disabled:true,'aria-describedby':'in-save-unavailable'}});
   }
+  const logoButtonLabel=logo=>logo?'Replace logo':'Upload logo';
+  function identityLogoField(d){
+    const choose=H.button(logoButtonLabel(d.logo),'in-choose-logo',{size:'sm',
+      attrs:{id:'in-logo-choose','aria-describedby':'in-logo-hint'}});
+    const clear=H.button('Use initials','in-initials',
+      {variant:'ghost',size:'sm',attrs:{id:'in-logo-clear',hidden:!d.logo}});
+    return '<div class="field in-field" role="group" aria-labelledby="in-logo-title"><span id="in-logo-title">Brand logo</span>'+
+      '<div class="in-logo-upload"><div id="in-current-logo" aria-live="polite">'+logoTag(d)+'</div>'+
+      '<div class="in-image-controls"><div class="in-image-actions">'+choose+clear+'</div>'+
+      '<small id="in-logo-hint" class="muted">PNG, JPEG or WebP. Up to 800 KB.</small></div>'+
+      '<input hidden type="file" accept="image/png,image/jpeg,image/webp" data-change="in-upload" aria-label="Upload brand logo" id="in-logo-file">'+
+      '</div></div>';
+  }
   function identityAppearance(d,{saved,canExtract,label='Sample settings',note=''}){
-    const imageField=(key,title,remove)=>'<div class="field in-field"><span>'+title+'</span><div class="in-logo-upload"><div id="in-current-'+key+'">'+logoTag(d,key)+'</div>'+
-      '<input hidden type="file" accept="image/png,image/jpeg,image/webp" data-change="in-upload" data-image-key="'+key+'" aria-label="Upload brand '+key+'" id="in-'+key+'-file">'+
-      H.actionMenu('brand '+key,H.button('Choose image','in-choose-'+key),H.button(remove,key==='logo'?'in-initials':'in-remove-wordmark',{variant:'ghost'}))+
-      '</div><small class="muted">PNG, JPEG or WebP. Up to 800 KB.</small></div>';
+    const website='<div class="field in-field"><label for="in-site">Website URL</label><div class="in-website-row">'+
+      '<input id="in-site" type="url" value="'+h(d.website)+'" data-input="in-preview">'+
+      (canExtract?H.button('Extract website colors','in-extract-website',{variant:'primary'}):'')+'</div></div>';
     return '<div class="in-identity"><section class="panel"><div class="panel-head"><h2>Brand appearance</h2>'+H.badge(saved?'Saved':label,saved?'green':'neutral')+'</div><div class="panel-body stack">'+
       (note?'<p class="muted">'+h(note)+'</p>':'')+
-      brandField('logo',imageField('logo','Brand logo','Use initials'))+
-      imageField('wordmark','Brand wordmark','Remove wordmark')+
+      brandField('logo',identityLogoField(d))+
       brandField('name',field('Brand name','<input id="in-name" maxlength="60" required value="'+h(d.name)+'" data-input="in-preview">'))+
       brandField('primaryColor',H.colorField('primary','Primary color',d.primaryColor,'Colors the pack-size badge and the selected item in the bottom navigation.'))+
       brandField('secondaryColor',H.colorField('secondary','Secondary color',d.secondaryColor,'Colors the background of the Use Coupons strip below the product poster.'))+
-      brandField('website',field('Website URL','<input id="in-site" type="url" value="'+h(d.website)+'" data-input="in-preview">'))+
-      '<div class="in-form-actions">'+(canExtract?H.button('Extract website colors','in-extract-website'):'')+
-      H.button('Open preview','in-open-preview',{variant:'secondary'})+'</div></div></section></div>';
+      brandField('website',website)+'</div></section></div>';
   }
   H.page(base+'/settings/identity',(_path,q)=>{
-    const back=q.get('setup')==='1'?H.link('Back to dashboard',base+'/dashboard',{variant:'ghost',iconOnly:true,icon:'arrow-left'}):'';
+    const back=q.get('setup')==='1'?H.backLink('Back to dashboard',base+'/dashboard'):'';
     const live=liveSettings();
     const save=live?'<span data-identity-save hidden></span>':identitySaveButton(true);
     const header=H.head({crumb:'Settings',title:'Brand identity',desc:'Set how your brand appears when a household taps a card.',back,actions:save});
     canSaveLiveIdentity=false;
     if(live)return header+'<div class="stack" data-live-identity><p role="status">Loading brand identity…</p></div>';
-    identityDraft=parkedIdentity?.channel===H.channel()?parkedIdentity.draft:identity();
-    parkedIdentity=null;
+    identityDraft=identity();
     return header+identityAppearance(identityDraft,{saved:Boolean(H.get('identity',null)||H.get('setup-identity',false))});
   });
   H.afterRender(()=>{
     const target=document.querySelector('[data-live-identity]');
     if(target)readLiveIdentity(target);
-    else if(liveSettings()&&H.ctx.path!==base+'/settings/preview')parkedIdentity=null;
   });
   async function readLiveIdentity(target){
     try {
@@ -1074,10 +1081,8 @@
       if(config.status==='rejected')throw config.reason;
       const {brand}=config.value;
       canSaveLiveIdentity=config.value.canSave!==false;
-      identityOwner=account.customer.id ?? account.authUser?.email;
-      identityDraft=parkedIdentity?.channel===H.channel() && parkedIdentity.owner===identityOwner?parkedIdentity.draft:{name:brand?.brandName||account.customer.nickname||'',website:brand?.website||'',logo:brand?.brandLogo||'',wordmark:brand?.brandWordmarkUrl||'',
+      identityDraft={name:brand?.brandName||account.customer.nickname||'',website:brand?.website||'',logo:brand?.brandLogo||'',wordmark:brand?.brandWordmarkUrl||'',
         primaryColor:savedColor(brand?.primaryColor,'#B850D1'),secondaryColor:savedColor(brand?.secondaryColor,'#EADBF3'),mockFields:[]};
-      parkedIdentity=null;
       target.innerHTML=(canSaveLiveIdentity?'':'<p id="in-save-unavailable">Saving brand settings is temporarily unavailable.</p>')+
         identityAppearance(identityDraft,{saved:Boolean(brand?.brandName),canExtract:true,label:'Not saved'})+
         (H.channel()==='dtc'?'<details data-wallet-overrides><summary>Wallet settings</summary><div class="stack" data-wallet-fields></div></details>':'');
@@ -1119,16 +1124,21 @@
     d.website=element('in-site').value.trim();
     if(input?.id==='in-name'){
       userEdited('name');
-      if(!d.logo)element('in-current-logo').textContent=wordmark(d.name);
+      if(!d.logo)element('in-current-logo').textContent=logoInitials(d.name);
     }
     if(input?.id==='in-site')userEdited('website');
   }
-  function changeLogo(logo,key='logo') {
-    imageRead[key]++;
-    identityDraft[key]=logo;
-    if(key==='logo')userEdited('logo');
-    element('in-current-'+key).innerHTML=logoTag(identityDraft,key);
-    if(key==='logo')H.refreshIdentitySwatches?.();
+  function changeLogo(logo) {
+    logoRead++;
+    identityDraft.logo=logo;
+    userEdited('logo');
+    element('in-current-logo').innerHTML=logoTag(identityDraft);
+    const choose=element('in-logo-choose'),clear=element('in-logo-clear');
+    const restoreFocus=!logo&&document.activeElement===clear;
+    choose.textContent=logoButtonLabel(logo);
+    clear.hidden=!logo;
+    if(restoreFocus)choose.focus({preventScroll:true});
+    H.refreshIdentitySwatches?.();
     updatePreview();
   }
   H.onIdentityColorChange=(key,hex)=>{
@@ -1139,15 +1149,6 @@
     updatePreview();
   };
   H.action('in-preview',updatePreview);
-  H.action('in-open-preview',()=>{
-    if(!identityDraft)return;
-    updatePreview();
-    const appearance={...identityDraft,primaryColor:H.colorValue('primary')||identityDraft.primaryColor,
-      secondaryColor:H.colorValue('secondary')||identityDraft.secondaryColor};
-    parkedIdentity={channel:H.channel(),owner:identityOwner,draft:structuredClone(appearance)};
-    if(liveSettings()) H.openProfilePreview({appearance});
-    else H.openExperiencePreview({appearance,document:'<h1>'+h(appearance.name||'Hommio')+'</h1>',label:'Brand appearance draft'});
-  });
   H.action('in-initials',()=>changeLogo(''));
   H.action('in-extract-website',async el=>{
     const input=element('in-site');
@@ -1169,17 +1170,16 @@
     } catch(error){if(el.isConnected)H.toast(error.message);}
     finally{if(el.isConnected){el.disabled=false;el.textContent='Extract website colors';}}
   });
-  H.action('in-choose-wordmark',()=>element('in-wordmark-file')?.click());
-  H.action('in-remove-wordmark',()=>changeLogo('','wordmark'));
   H.action('in-choose-logo',()=>document.getElementById('in-logo-file')?.click());
   H.action('in-upload',el=>{
     const file=el.files?.[0]; if(!file) return;
+    el.value='';
     if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>800*1024) {
-      el.value=''; H.toast('Choose a PNG, JPEG or WebP file under 800 KB.'); return;
+      H.toast('Choose a PNG, JPEG or WebP file under 800 KB.'); return;
     }
     const reader=new FileReader();
-    const current=identityDraft,key=el.dataset.imageKey,revision=++imageRead[key];
-    reader.onload=()=>{if(revision!==imageRead[key]||current!==identityDraft||!el.isConnected)return;changeLogo(safeLogo(reader.result),key);};
+    const current=identityDraft,revision=++logoRead;
+    reader.onload=()=>{if(revision!==logoRead||current!==identityDraft||!el.isConnected)return;changeLogo(safeLogo(reader.result));};
     reader.onerror=()=>H.toast('The image could not be read. Choose another file.');
     reader.readAsDataURL(file);
   });

@@ -138,10 +138,10 @@ it("reads only the real Shopify and Toki prerequisites for the DTC Membership wo
   ];
   rows.hommio_integration = [{ customer_id: 5, provider: "toki", status: "ready" }];
   expect((await read("channel=dtc&view=membership")).body).toEqual({ channel: "dtc", providers: {
-    shopify: { status: "unknown", shop: "qa.myshopify.com" }, toki: { status: "disconnected" },
+    shopify: { status: "connected", shop: "qa.myshopify.com" }, toki: { status: "disconnected" },
   } });
   expect(requests.map(({table})=>table).sort()).toEqual(["customer_shopify_config","hommio_integration"]);
-  expect(hasSecret).not.toHaveBeenCalled();
+  expect(hasSecret).toHaveBeenCalledExactlyOnceWith("current-ref");
   expect((await read("channel=amazon&view=membership")).status).toBe(400);
 });
 
@@ -181,6 +181,40 @@ it("reads the active same-shop membership directory and exposes configured benef
   const query=requests.find(r=>r.table==="hommio_toki_membership")?.url.searchParams;
   expect(query?.get("shop_domain")).toBe("eq.qa.myshopify.com");
   expect(query?.get("is_active")).toBe("eq.true");
+});
+
+it("checks the Shopify credential and reads same-shop levels concurrently in one Membership response", async () => {
+  rows.customer_shopify_config = [{ customer_id: 824, shop_domain: "qa.myshopify.com", access_token_ref: "current", status: "active" }];
+  rows.hommio_integration = [{ customer_id: 824, provider: "toki", status: "ready", toki_shop_domain: "qa.myshopify.com" }];
+  rows.hommio_toki_membership = [{ customer_id: 824, name: "Gold" }];
+  let finishCheck!: (exists: boolean) => void;
+  hasSecret.mockImplementationOnce(() => new Promise<boolean>(resolve => { finishCheck = resolve; }));
+  const response = read("channel=dtc&view=membership");
+  try {
+    await vi.waitFor(() => {
+      expect(hasSecret).toHaveBeenCalledExactlyOnceWith("current");
+      expect(requests.some(({ table }) => table === "hommio_toki_membership")).toBe(true);
+    }, { timeout: 500 });
+  } finally {
+    finishCheck?.(true);
+  }
+  expect((await response).body).toMatchObject({
+    providers: { shopify: { status: "connected" }, toki: { status: "connected" } },
+    membershipLevels: [{ name: "Gold" }],
+  });
+
+  hasSecret.mockResolvedValueOnce(false);
+  const disconnected = (await read("channel=dtc&view=membership")).body;
+  expect(disconnected).toMatchObject({ providers: { shopify: { status: "disconnected" } } });
+  expect(disconnected).not.toHaveProperty("membershipLevels");
+
+  rows.hommio_integration[0].toki_shop_domain = "other.myshopify.com";
+  requests.length = 0;
+  expect((await read("channel=dtc&view=membership")).body).toMatchObject({
+    providers: { shopify: { status: "connected" }, toki: { status: "unknown" } },
+    membershipLevels: null,
+  });
+  expect(requests.some(({ table }) => table === "hommio_toki_membership")).toBe(false);
 });
 
 it("reports an authorization renewal to Membership without showing stale tiers",async()=>{

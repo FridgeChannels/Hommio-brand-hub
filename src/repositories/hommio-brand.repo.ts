@@ -2,6 +2,7 @@ import { getSupabase } from "../clients/supabase.client.js";
 import type { CampaignRecord } from "../brand-console/admin-campaigns.js";
 import type { CommunityMode, CommunitySource } from "../brand-console/admin-community.js";
 import type { Channel } from "../hommio/brand-console.js";
+import { surveyAnswerValues, type SurveyAnswer } from "../brand-console/survey-answers.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -125,7 +126,7 @@ export async function saveSurveyRow(customerId: number, survey: StoredSurveyRow)
 export async function saveSurveySubmission(
   surveyId: string,
   sn: string,
-  answers: { questionId: string; option: string }[],
+  answers: SurveyAnswer[],
   at: string,
 ): Promise<void> {
   if (!answers.length) return;
@@ -134,7 +135,8 @@ export async function saveSurveySubmission(
     survey_id: surveyId,
     question_id: answer.questionId,
     sn,
-    answer: answer.option,
+    ...("options" in answer ? {answer:null,selected_options:answer.options}
+      : {answer:"text" in answer ? answer.text.trim() : surveyAnswerValues(answer)[0]}),
     created_at: at,
     submission_id: submissionId,
   })));

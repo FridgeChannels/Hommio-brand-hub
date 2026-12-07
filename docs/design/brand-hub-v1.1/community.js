@@ -537,9 +537,7 @@
         }
         return stepWorkspace(index, discovery());
       }
-      const back = H.link('Back', base + '/' + slugs[index - 1], {
-        iconOnly: true, icon: 'arrow-left', attrs: {'aria-label': 'Back to ' + views[index - 1]}
-      });
+      const back = H.backLink('Back to ' + views[index - 1], base + '/' + slugs[index - 1]);
       const actions = '<div class="community-step-actions">' + back +
         (index === 1 ? nextStep(2, hasPosts, 'community-next-preview') : '') + '</div>';
       return stepWorkspace(index, library(query, data.posts), actions);

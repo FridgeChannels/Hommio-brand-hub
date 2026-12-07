@@ -82,7 +82,9 @@ test('Hosted order details disclose their batches on demand and link to each bat
     await count.waitFor();
     assert.equal(await links.count(),0);
   }
-  await page.getByRole('link',{name:'All orders',exact:true}).click();
+  await page.getByRole('link',{name:'Back to previous page',exact:true}).click();
+  await page.waitForURL(origin+'/brand/magnets/batches/'+batchIds.at(-1));
+  await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Orders',exact:true}).click();
   const orderLink=page.getByRole('main').getByRole('link',{name:'156',exact:true});
   await orderLink.evaluate(el=>el.addEventListener('click',()=>performance.mark('batch-order-click'),{once:true}));
   await orderLink.click();
@@ -101,6 +103,9 @@ test('Hosted order and packing headers return to the correct order or list',()=>
   const origin='http://127.0.0.1:4180';
   const orders=origin+'/brand/orders';
   const packing=origin+'/brand/magnets/batches?channel=dtc&order=QA-ORDER';
+  const html=readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>','<head><base href="/brand-ui-assets/">');
+  await page.route(origin+'/brand/**',route=>route.fulfill({contentType:'text/html',body:html}));
+  await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{id:824},access:{canWriteConfig:true}}}));
   await page.route('**/api/admin/orders?*',route=>route.fulfill({json:{orders:[
     {id:'QA-ORDER',template:'QA magnet',quantity:37,stage:'design_in_progress',createdAt:'2026-12-01'},
   ]}}));

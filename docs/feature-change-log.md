@@ -3443,3 +3443,176 @@
 - 实现。`magnets.js` 统一滑块轴向和 Canvas 输出比例，`magnets.css` 让候选图及已确认图填满同一 3:4 框，`campaign-banner.service.ts` 校验 3:4 并保存 960×1280。背景色读取确认图。库表文档和消费者合同补记新图与旧素材的交付方式。
 - 浏览器实操。4180 内置浏览器读取 MOSH DTC Chocolate Brownie Crunch 已发布封面，实测 318×424.66 CSS px，直达／从 Audience 步骤切入 399／65 ms。Chrome 在受控活动走完横图左右调整、竖图上下调整、3:4 原图确认、历史横图回读、保存重开和发布请求。核对实际上传图边缘像素及 960×1280，桌面覆盖 809／1280／1920 px 与 1150 px／150% 缩放。
 - 验证。`node --test docs/design/brand-hub-v1.1/banner-creative.check.cjs` 使用本机 Chrome，3 项通过。`npm test -- tests/dashboard/banner-creative.test.ts tests/dashboard/live-campaigns-read.test.ts tests/dashboard/profile-preview.test.ts tests/consumer/card-first-read.test.ts` 34 项通过，`npm run typecheck` 和 `git diff --check` 通过。
+
+### 2026-12-07 · D07 预设题答案选项删除
+
+- 需求与规格。按 Build survey 批注，为已加入可编辑问卷的预设题每个答案在右侧提供删除按钮。更新 12 月 7 日预设只读规则中的选项数量限制，剩余答案文字及题干沿用锁定，并保留题库完整版本。
+- 红测。4180 Chromium 添加含五个答案的家庭人数题，实际读取到零个 Remove option 按钮，新增断言按预期失败。
+- 实现与实操。`resources.js` 让预设题共用答案行右侧的删除操作，`resources.css` 在最少两项时显示禁用样式。4180 Tuft & Paw DTC 新标签验证家庭人数题的五个按钮均在答案右侧，逐项删到剩两个后均禁用。实操使用新建问卷的未保存编辑。
+- 验证。`node --test docs/design/brand-hub-v1.1/survey-question-library.check.cjs` 11 项通过，包含四种宽度下按钮位置、键盘删除、最少两项、问题库仍显示五个默认选项、试答及受控保存后刷新。1280 px 实测点击添加到首条家庭人数答案与删除按钮绘制 65 ms。在 1024／1440／1920 px 及 890 px／150% 下，从新建页直达／清单切入到第一道预设绘制分别为 251／87、252／86、255／95、255／99 ms。两项旧编辑器回归、类型、语法和差异检查通过。
+
+### 2026-12-07 · F10 Membership 移除测试入口
+
+- 需求与规格。按 Membership 页头批注移除 Test Membership 按钮，更新 12 月 3 日 F10 的正式页入口约定。保留会员等级、权益、设置链接及本机测试深链接。
+- 红测。4180 Chromium 在已连接的 Membership 页头读到一个 Test Membership 链接，新增移除断言按预期失败。
+- 实现与实操。`resources.js` 去除正式 Membership 页头的测试链接，既有本机测试用例改从直接地址进入。4180 Tuft & Paw DTC 已实点 Shopify settings、Loyalty settings，并从侧栏返回看到 QA · Curious Cat；页面无测试入口。
+- 验证。`node --test docs/design/brand-hub-v1.1/membership-test.check.cjs` 两项通过，含原测试直达、回读及 Amazon 隔离。在 4180 受控 Chrome，首条等级 Club Gold 直达／侧栏切入分别为 1024×768 的 128／81 ms、1440×900 的 112／65 ms、1920×1080 的 108／81 ms、1150×900／150% 的 107／98 ms。890×900／150% 下可纵向滚动查看首条等级且无横向溢出。真实账号首条等级已可见，内置浏览器外部计时约 1.39／1.60 秒，含控制调用开销，真实页一秒指标待精确复测。`npm test -- tests/dashboard/membership-page-read.test.ts` 一项通过，类型和脚本语法检查通过。
+
+### 2026-12-07 · D07 恢复 Survey 四种题型
+
+- 需求与规格。按 Build survey 批注和用户确认恢复旧 DTC 的单选、多选、文本与评分，含正式发布、消费者答题和结果统计。此条更新 D07 原合集中的单选限制。已在开发清单与本版范围登记可开发。
+- 可执行性。旧版题型可以复用样式和术语。当前问卷题目与答卷分别使用固定选项和每题单值，需扩展数据库和两条消费者交卷契约，兼容旧的单选提交。
+- 红测。4180 新增四题型浏览器回归，旧自定义题找不到 Question type 选择器，按预期失败。
+- 红测。正式 API 的类型写入试验在旧数据库回执下返回 200，混合题型的结果缺少分布。隔离 PostgreSQL 回放中，旧发布函数拒绝没有选项的文本及评分题。对应回归都先复现旧行为。
+
+### 2026-12-07 · F06 Coupons 移除测试入口
+
+- 需求与规格。按 Coupons 页头批注移除 Test Toki coupons。普通券库及 Toki 兑换目录共用该口径，保留原导入菜单、真实券及本机测试直达。
+- 红测。4180 Chromium 从已填充的 Toki 兑换目录读到一个 Test Toki coupons 链接，新增移除断言按预期失败。
+- 实现与实操。`coupon-parity.js` 去除两种正式券库页头的测试链接，原本机测试由直达地址进入。4180 Tuft & Paw DTC 实际看到一条已同步券，Import coupons 展开显示 Shopify、Toki，Toki settings 可见。
+- 验证。`node --test --test-name-pattern='Coupons source cells|formal DTC Coupons|Resources navigation' docs/design/brand-hub-v1.1/list-presentation.check.cjs` 三项通过。受控首条券直达／侧栏切入在 Toki 为 149／113 ms，在 Shopify 为 91／64 ms；核对 809／1280／1920 px 和 1150 px／150% 以及本机测试直达。真实首条券的精确耗时待复测。类型、相关脚本语法及差异检查通过。双端旧测试入口已对齐，当前 5173 未启动，本轮验证覆盖后台测试目录直达。
+
+### 2026-12-07 · D07 四种 Survey 题型联调与验证
+
+- 实现。`resources.js`、`resources.css` 和 `consumer-preview.js` 接入自定义题型、评分范围、试答及对应结果展示。预设题继续以单选添加，历史定向题仍使用标准选项。消费者 `SurveyAnswerFields` 共用四种控件，用于 Earn points 和原 Campaign 奖励问卷。
+- 红测。消费者 Earn 问卷原浏览器测试找不到评分控件。测试也复现了旧内部提交路径接受空交卷，以及概览 Analytics 把多选的空单值和原始文本作为通用指标展示。两处按现有完成条件与详细结果的权限边界修复。
+- 持久化。新增 `20261207120000_hommio_survey_question_types.sql`，类型感知写入与现有排期、复制、资格、次数及奖励事务相接。多选写数组，文本和评分复用答案列。品牌结果从每卡本期最后一次正式提交生成。契约和字段同步到 `consumer-integration.md` 与 `hommio-schema.md`。
+- 浏览器。`node --test docs/design/brand-hub-v1.1/survey-question-library.check.cjs` 13 项通过。4180 Chrome 使用受控非空问卷回执，实点四种控件、必答验证、保存与重开及列表 View results。已保存首题题干直达／列表切入为 144／55 ms，多选首个真实格式的结果占比为 170／57 ms。核对 1024、1440、1920 px 及 890 px 下 150% 缩放。消费者仓 Chrome 单工验证 `card-earn-challenges.spec.ts`、`campaign-delivery.spec.ts` 和 `card-toki.spec.ts` 共 8 项通过，含 390 px 下多选、文本、评分和交卷结果。
+- 服务端。定向、问卷、活动及 Analytics 相关 Vitest 54 项通过，Brand Hub `npm run typecheck` 和消费者 `npm run build` 通过。`node --test` 执行 `survey-question-types-db.check.cjs`、`survey-card-window.check.cjs` 和 `campaign-dtc-db.check.cjs` 共 7 项通过。隔离 PostgreSQL 验证四题型保存、复制、发布、兼容旧答卷、无效答案回滚、重复提交、Earn 积分、Toki 问卷和 Campaign 发券回放。
+- 上线状态。共享数据库本轮未应用迁移。共享环境上的正式混合问卷发布、实际业务结果及首屏耗时仍待验证。
+
+### 2026-12-07 · D07 Survey 共享库迁移和实卡验收
+
+- 需求。按用户指示应用四题型迁移，再验证正式发布、消费者作答和结果统计。用已登记的 QA 品牌和受众完成验收。
+- 发布前核对。4180 绑定项目已有前置的生命周期和活动奖励函数，原有 18 道题与 10 条答卷，目标迁移尚未登记。隔离 PostgreSQL 混合题回归通过。全量 CLI dry-run 的直连提前中断，改走同一目标项目已验证可用的 Supabase SQL 入口，将单一迁移与版本登记放在同一事务。
+- 应用。Supabase `fridgechannel` 已登记 `20261207120000`。核对 `question_type`、`rating_scale`、`selected_options` 在库，`answer` 仍为 `text`，允许多选行留空。迁移前后历史题目与答卷仍为 18／10，匿名角色无新版写入函数权限。
+- 真实浏览器闭环。使用 MOSH QA 的短期登录在 4180 正式入口保存混合草稿并通过 Activate survey 发布。5173 的 390 px 消费者页面无数据拦截或模拟，两张符合条件的 DTC 卡从 Earn points 作答四题并提交，另一张测试卡不可见。共享库保存 8 条答卷明细、2 个提交号，同请求重试后数量仍为 8。问卷不给积分。本次入口计时为 878／398 ms，分别来自两张测试卡的直达。
+- 真实统计。4180 View results 显示两卡作答。单选 1／1，多选 2／1 对应 100%／50%，同一文本显示 2 份，评分为 3 分与 5 分各 1 份、均值 4.0／5。相同首个多选统计字段冷直达与从列表点击分别为 842／63 ms。移除了临时问卷、答卷、完成事件与测试受众数据。`npm run typecheck`、三组问卷 Vitest 19 项和 `git diff --check` 通过。
+
+### 2026-12-07 · D07 问题库右侧抽屉
+
+- 需求与规格。按确认的 UI UX Pro Max 方案将问题库从跟随入口的下拉层改为贴右抽屉，取代 2026-12-07 的定位安排。保留居中棕红入口、题库选择和添加行为。开发清单和本版范围已登记。
+- 红测。4180 Chrome 的抽屉回归在旧浮层找不到可见的 Add questions 标题，按预期失败。
+- 实现。`survey-question-library.js` 与 `resources.css` 复用原生 `dialog` 和后台抽屉样式，增加独立标题、关闭按钮及轻量遮罩。布局固定在右侧，搜索、自定义入口和底部操作栏独立于列表滚动。关闭返还入口焦点，添加定位到新增题。
+- 实操。Tuft & Paw DTC 的 4180 实际页面打开抽屉，搜索 restock、勾选结果、看到 1 selected，再从右上角关闭。浏览器回归另验证 1158×470 短窗口的内部滚动、遮罩关闭和焦点回跳，以及批量添加、已添加状态、重试和四题型保存与重开。
+- 验证。`node --test --test-concurrency=1 docs/design/brand-hub-v1.1/survey-question-library.check.cjs docs/design/brand-hub-v1.1/survey-union.check.cjs` 38 项通过。受控 Chrome 首道真实种子题干直达／列表切入为 1024 px 的 240／101 ms、1440 px 的 237／95 ms、1920 px 的 471／98 ms、890 px 及 150% 的 233／95 ms。受控已存问卷首题为 129／57 ms。`npm run typecheck`、三组问卷 Vitest 19 项、脚本语法及差异检查通过。
+
+### 2026-12-07 · D07 移除补货周期模板和商品上下文
+
+- 需求与规格。按 Configure survey 批注撤回商品／品类选择功能及补货周期模板，取代 2026-12-07 D07 原六题和商品上下文决定。其余五题可按原题干直接使用，保留已经加入旧草稿和旧问卷的题干及答案。
+- 红测。4180 Chrome 确认旧目录仍可搜索补货题，旧本机草稿仍出现 Product context。两项新回归按预期失败。
+- 实现。`survey-question-presets.js` 去掉补货预设和商品／品类变体字段，抽屉使用原题干。`resources.js` 和 `resources.css` 移除 Product context、相关选择器、改写题目及其预览、保存和发布校验。沿用旧浏览器草稿的读取和保存迁移路径。
+- 实操。在 4180 的 Tuft & Paw DTC 浏览器打开既有本机草稿，核对原补货题仍在问卷，Add questions 显示五道且搜索 restock 无结果，Configure survey 已无 Product context 或商品／品类入口。未修改这份草稿。
+- 验证。`node --test --test-concurrency=1 docs/design/brand-hub-v1.1/survey-question-library.check.cjs docs/design/brand-hub-v1.1/survey-union.check.cjs` 38 项通过，覆盖旧草稿重新保存、五题批量添加、发布请求及 150% 缩放。4180 Chrome 受控问卷环境的首道保留种子题直达／列表切入在 1024、1440、1920 px 及 890 px／150% 分别为 289／88、286／103、252／98、276／88 ms。已存题干为 112／55 ms。`npm run typecheck`、问卷相关 Vitest 19 项、脚本语法及差异检查通过。
+
+### 2026-12-07 · D07 在问卷预览后选择状态
+
+- 需求与规格。按 Configure survey 的批注将 Status 移到步骤三的预览摘要之后，既有编辑页对应移到表单末尾。按新位置调整发布条件的校验时机，开发清单和本版范围已登记。
+- 红测。三步向导的浏览器回归在第二步读到可见 Status，按预期失败。
+- 实现。`resources.js` 将状态选择移至新建第三步摘要下方，与 Save survey 同组。现有编辑页移到末尾的 Publishing 区域。进入第三步校验一般配置，保存 Use schedule 时才检查发布排期与受众。返回编辑或试答后读回原选择。
+- 实操。在 4180 Tuft & Paw DTC 的现有浏览器草稿切换第二、三步，核对 Configure survey 不显示 Status，第三步在完整题干之后看到 Draft、Use schedule 以及 Save survey。本次未保存该草稿。
+- 验证。`node --test --test-concurrency=1 docs/design/brand-hub-v1.1/survey-question-library.check.cjs docs/design/brand-hub-v1.1/survey-union.check.cjs` 38 项通过。受控现有问卷首题直达／列表切入 128／55 ms。示例问卷从第二步进入摘要到首题可见在 1380 px、756 px 和 890 px／150% 分别约 100、59、51 ms，状态和保存控件在窄窗与缩放下可达。`npm run typecheck`、问卷相关 Vitest 19 项、脚本语法及差异检查通过。
+
+### 2026-12-07 · D07 Survey purpose 选填说明
+
+- 需求与核对。用途是问卷列表和详情显示的内部标签，列表搜索可匹配。保存采用可空字段。按批注显式标为选填并说明用途，已登记开发清单和本版范围。
+- 红测。4180 的配置回归读到原标签 Survey purpose，缺少可选说明，按预期失败。
+- 实现。`resources.js` 给 Survey purpose 增加 optional 标记、与控件关联的英文说明和可选空值 No purpose。空值沿用原保存合同。
+- 实操。在 4180 Tuft & Paw DTC 的 Configure survey 看到了新标签和英文说明，既有草稿的 Preference 正常显示。受控回归验证新建时默认 No purpose、选择后清空、草稿保存及重开仍为空。
+- 验证。`node --test --test-concurrency=1 docs/design/brand-hub-v1.1/survey-question-library.check.cjs docs/design/brand-hub-v1.1/survey-union.check.cjs` 38 项通过。已有题干在受控 4180 直达／列表切入为 111／67 ms。`npm run typecheck`、问卷相关 Vitest 19 项、脚本语法和差异检查通过。
+
+### 2026-12-07 · D07 Configure survey 四区与填写要求
+
+- 需求与规格。按 Configure survey 批注用四个有边框的区块说明配置范围，标注保存所需、发布所需、选填及默认规则。DTC 积分归入第四区，Amazon 第四区展示完成条件。已在开发清单和本版范围登记。
+- 红测。4180 现有配置页没有四区总数，定向浏览器回归按预期失败。
+- 实现。`resources.js`、`resources.css` 和 `resource-operations.js` 拆出四个有边框的配置区。`audience-builder.js` 在 Survey 内复用区块标题，避免重复显示 Audience。问卷名标为 Required，开始与结束时间和受众标为 Required to publish，选填字段及完成默认值分别提示。
+- 实操。在 4180 Tuft & Paw DTC 的浏览器草稿看到总数提示、四个有边框的区块、两处发布条件和选填积分提示。浏览器回归覆盖 Amazon 第四区、756／1280／1920 px 和 890 px／150% 的边界、留空草稿保存及受众回读。
+- 验证。问题库、问卷向导和受众浏览器回归 40 项通过。受控已存题直达／列表切入 128／54 ms。独立受控的问卷配置积分字段直达为 116–158 ms、列表切入的已存积分及受众名为 58–71 ms，覆盖 809／1280／1920 px 和 1150 px／150%。`npm run typecheck`、问卷相关 Vitest 19 项、脚本语法和差异检查通过。
+
+### 2026-12-07 · D07 Survey 预览分区
+
+- 需求与规格。品牌反馈预览平铺，上方应集中展示基本信息，下方应呈现消费者看到的问题和可选答案。原 `reviewFields` 将设置与以分隔点连接的答案放进同一面板。已在开发清单和本版范围登记两区布局、四种只读控件及预览后选择状态。
+- 红测。4180 四题向导回归在原页面等待 Survey information 分区，按预期失败。
+- 实现。`resources.js` 和 `resources.css` 将向导预览拆为上下两个有边框的区块。上方用自适应列展示设置，下方复用试答的题目渲染，按顺序显示只读单选、多选、文本框和评分刻度。状态与保存留在下方操作栏。
+- 实操。用 4180 的 Tuft & Paw DTC 草稿确认基本信息在上、题目和选项在下。从 Configure survey 切入、打开消费者试答、答完并返回第三步。正式保存回读使用隔离的测试数据。
+- 验证。`node --test --test-concurrency=1 docs/design/brand-hub-v1.1/survey-question-library.check.cjs docs/design/brand-hub-v1.1/survey-union.check.cjs tests/dashboard/survey-audience-editor.check.cjs` 40 项通过。4180 受控 Chromium 中，已有草稿直达第三步和配置切入时的问卷名分别在 177 ms 和 61 ms 绘制。756／1280／1920 px 与 890 px／150% 下两个区块保持上下顺序，无横向溢出。四题试答、保存回读、`npm run typecheck`、问卷相关 Vitest 19 项、脚本语法和差异检查通过。
+
+### 2026-12-07 · D07 统一预览和详情，保存或发布后回清单
+
+- 需求与规格。核对用户标记的保存按钮及 Tuft & Paw 已结束问卷详情。取代「Survey 预览分区」默认展开与「在问卷预览后选择状态」的新建状态下拉方案。两页共用上方默认折叠详情和下方题目，新建用明确的草稿与发布按钮，确认时间后一次性保存并发布。本版范围及开发清单已登记。
+- 红测。4180 四题回归找不到可收起的 Survey details，立即和排期用例均找不到 Publish survey，三项按预期失败。
+- 实现。`resources.js` 和 `resources.css` 让新建预览与已存只读详情共用折叠详情和四种题型控件。新建底部保存草稿或打开发布确认，成功后回清单。沿用现有原子保存、建立幂等键与校验，`admin-surveys.ts` 在 DTC 发布保存后唤起现有 TOKI 规则同步。
+- 实操。在 4180 指定的 Tuft & Paw 正式问卷详情确认默认折叠、展开信息和已结束积分入口。用本地草稿验证预览、缺排期提示、立即发布确认及取消。保存和确认发布用隔离的测试请求验证。
+- 验证。`node --test --test-concurrency=1` 运行问卷题库、向导、受众的 42 项浏览器回归通过，列表套件的 3 项 Survey 相关用例通过。受控 4180 预览首题直达／配置切入为 180／108 ms。已发布详情首题直达 133–168 ms、清单切入 133–134 ms，发布后对应名称和状态在 192–195 ms 绘制。覆盖 756／1280／1920 px、890 px／150%、取消、失败保留预览及重试。`npm run typecheck`、问卷 Vitest 21 项及差异检查通过。扩展列表套件另有 3 项会员与 TOKI 导入断言失败，失败发生在其设置标记和连接卡片，未涉及问卷操作。
+
+### 2026-12-07 · F10 Membership 按连接状态展示
+
+- 需求与规格。按用户要求消除设置与连接状态的重复展示。接续同日 F10 移除测试入口的决定，将常驻 Integration status 改为 Connections 视图。Shopify 与 Toki 就绪时默认读等级和权益，提供页内切换；连接未完成时保留当前状态和下一步。已写入开发清单和本版范围。
+- 红测。4180 Chrome 新增两项回归。既有已连接页面仍在默认等级视图露出 Shopify settings，检查得到 1 个链接；未连接页面找不到 Connect Shopify。两项均在改变实现前失败。
+- 实现。\`resources.js\` 按连接进度渲染一个正式视图。就绪后支持等级、连接视图切换，复用当次读回结果；切换保留键盘焦点。\`resources.css\` 加入可换行的连接行与等级表样式。等级为空时指向原同步入口，读取失败时提供重试。
+- 实操与复测规格。4180 Tuft & Paw DTC 读到 QA · Curious Cat 及两项权益，已实点两个视图和两个设置入口。浏览器绘制计时为直达 1362 ms、侧栏 1234 ms、Connections／等级切换 33／25 ms。两次集成读取先后等待，按开发清单补充同一请求内并行确认凭据及查目录。
+- 首屏红测与实现。\`integration-status.test.ts\` 的两项断言先失败，原 Membership 响应未确认 Shopify 凭据，也未并行读取目录。\`admin-integration-status.ts\` 现以一次服务端读请求并行执行凭据检查与同店目录查询；未验证连接时不返回目录。库表文档已登记读取路径。
+- 验证。4180 Tuft & Paw DTC 已连接，直接打开后绘制真实首条 QA · Curious Cat 为 628／659 ms，侧栏切入为 680 ms。点击 Connections 到 Connected 为 60 ms，切回等级为 58 ms，两次页内切换均无业务请求。直达和侧栏各用一次 Membership 请求。两个设置页均已实点，浏览器内临时计时探针已移除。其他连接状态通过受控浏览器响应验证。
+- 回归。\`node --test docs/design/brand-hub-v1.1/membership-test.check.cjs\` 三项通过。受控非空等级 Club Gold 直达／侧栏／页内切回在 1024×768、1440×900、1920×1080、1150×900／150% 分别为 150／97／46、123／131／54、155／97／54、148／98／52 ms。890 px／150% 测试覆盖窄窗等级和连接操作。\`npm test -- tests/dashboard/integration-status.test.ts tests/dashboard/membership-page-read.test.ts tests/dashboard/page-first-data.test.ts\` 共 17 项通过，\`npm run typecheck\`、脚本语法和 \`git diff --check\` 通过。
+
+### 2026-12-07 · DS01 Brand Hub 页面返回上一页
+
+- 需求与规格。Membership → Shopify settings 的页面返回原先固定跳 Integrations。按用户要求统一页面级返回，优先复用当前标签页的来页历史及原查询，直达使用原入口。替代 12 月 4 日 DS01 关于固定返回目标的决定，已登记开发清单与本版范围。
+- 红测。4180 Chromium 两项回归先失败。Shopify 设置实点返回落到 Integrations，菜谱退出保留了未保存提醒，但确认后丢失了来源查询参数。
+
+### 2026-12-07 · D07 Survey 列表名称列
+
+- 需求与规格。按批注将 Survey / Purpose 列改为 Survey name，删除名称下方的用途文字或空占位。更新同日 Survey purpose 的列表展示约定，沿用用途搜索及详情回读。已登记开发清单和本版范围。
+- 红测。定向浏览器检查找不到 Survey name 列，按预期失败。
+- 实现。`resources.js` 更新首列表头以及行内容，保留原问卷名称入口和用途查询条件。
+- 实操。在 4180 Tuft & Paw DTC 的真实清单看到 Survey name 和两条实际问卷名称，点击首条正常进入详情。受控 Chrome 验证 DTC 和 Amazon 的空值、有用途和按用途搜索。问卷列表相关浏览器回归 3 项通过。1161 px 的清单首条非空名称与状态直达／侧栏切入为 114／109 ms。`npm run typecheck`、相关 Vitest 13 项和 `git diff --check` 通过。
+- 实现。\`hub.js\` 共享页面返回链接和历史回退动作，保留上一页 URL，原目标作为直达回退。集成、资源、批次、订单及预览换用共享动作；Membership 的 Connections 选择写入当前 URL，切换视图沿用当前历史项。菜谱离开时继续走原未保存提示。
+- 实操。4180 已登录 Tuft & Paw，从 Membership → Connections 打开 Shopify settings 和 Loyalty settings。两个页头返回均回到原 Connections 地址；从 Integrations 的 Shopify Actions 进入后返回 Integrations。独立标签直达 Shopify 设置时，页头回 Integrations。浏览器复测店铺域名直达／从 Membership 进入 807／677 ms，返回后真实 Connected 绘制 743 ms。另一轮直达与返回分别测到 3219／1192 ms，1 秒指标存在波动。计时探针已移除。
+- 专项回归。\`back-navigation.check.cjs\` 和 \`membership-test.check.cjs\` 6 项通过，覆盖直接打开、键盘、刷新后返回、浏览器前进、原查询和菜谱取消／丢弃。\`magnets-parity.check.cjs\` 的 Hosted order 与 Sample batch configuration 3 项通过，订单数量直达／列表进入 94／31 ms；\`survey-union.check.cjs\` 的返回与列表专项 4 项通过，\`engagement-preview.check.cjs\` 2 项通过，Community DTC Discovery 1 项通过，已存条件直达／返回 111／31 ms。\`npm test -- tests/dashboard/page-first-data.test.ts tests/dashboard/membership-page-read.test.ts tests/dashboard/integration-status.test.ts\` 17 项通过，类型、脚本语法及差异检查通过。
+- 扩展检查。旧批次／活动套件仍含已停用的 4178 与过时夹具。Amazon Community 在旧脚本基线同样卡在预览内容，发生在返回动作前。两项旧 Coupons 导入检查分别卡在勾选和 Toki key 夹具，未作为通过记录。
+
+### 2026-12-07 · D07 Survey 列表状态、排期与参与数
+
+- 需求与规格。按用户批注提前并加宽 Status，跨天日期也以连接号连接，保留问卷名称首列。核对当前统计按本次排期内的 Magnet SN 去重，表头采用 Magnets with responses，题数单列 Question count。已登记开发清单与本版范围。
+- 红测。4180 的列表浏览器用例找不到 Magnets with responses，按预期失败。
+- 实现。`resources.js` 和 `resources.css` 更新列表列顺序、状态宽度、排期区间及统计标题。问卷行仍用已有逐卡统计，表头提示排期内每张 Magnet 只计一次。
+- 实操。在 4180 Tuft & Paw DTC 的真实两条问卷看到完整 Ended、带连接号的当日排期以及实际参与数 0／1。点击问卷名称进入详情，再从侧栏返回列表。
+- 验证。`node --test --test-concurrency=1 docs/design/brand-hub-v1.1/survey-union.check.cjs` 24 项通过。`list-presentation.check.cjs` 的 4 项清单专项通过，覆盖跨日、同日、缺开始、缺结束、空排期、最长徽标及 809／1130／1280／1920 px 和 890 px／150% 缩放。4180 受控 DTC／Amazon 首条问卷名称直达与侧栏切入为 95／45 ms、93／49 ms。`npm run typecheck`、问卷 Vitest 13 项及 `git diff --check` 通过。
+
+### 2026-12-07 · Brand identity 图片直接上传
+
+- 需求与规格。按 Brand appearance 批注，将 Logo 和 Wordmark 的两个通用 Actions 改成靠近缩略图的直接上传与替换。既有清除操作随图片状态显示，保留原保存流程。已登记开发清单和本版范围。
+- 红测。4180 Chrome 新增断言先失败，空 Logo 行没有可直接操作的 Upload logo 按钮。
+- 实现。\`insights.js\` 将文件选择直接放在两个预览旁，并在选图或清除后更新按钮名称和焦点。\`insights.css\` 对齐两个文件操作列，沿用方形和横向预览。图片输入、限制和保存流程复用现有实现。
+- 实操。在 4180 已登录 Tuft & Paw DTC 的 Brand identity 核对方形首字母、横向 No wordmark、两行对齐的直接上传及页头保存。当前账号显示 Not saved，品牌名称为账号回退值。实际直达重载和侧栏进入到该值可见的外部计时上界约 410／525 ms，真实已保存资料的计时本轮用受控品牌验证。
+- 验证。\`node docs/design/brand-hub-v1.1/brand-identity-defaults.check.cjs\` 通过，Chrome 实点并用键盘操作文件选择、无效文件、替换、恢复首字母、移除、焦点、保存刷新及两渠道预览。809、1280、1920 px 和 1150 px／150% 下核对对齐与横向溢出。受控已保存品牌名直达／侧栏进入为 104／65 ms。\`identity-colors.check.cjs\` 1 项、品牌外观相关 Vitest 5 项、类型、脚本语法和差异检查通过。
+
+### 2026-12-07 · Brand identity 移除 Wordmark 行
+
+- 需求与规格。按选中完整 Brand wordmark 行的删除批注，移除两渠道表单的字标入口，替代同日直接上传条目的对应部分。现有字标继续通过既有品牌数据流程传给保存与预览。已登记开发清单和本版范围。
+- 红测。4180 Chrome 接着上一版 UI 实测，Brand wordmark 仍出现 1 次，移除断言按预期失败。
+- 实现。\`insights.js\` 和 \`insights.css\` 移除字标预览、上传、清除及专用样式，将剩余图片交互收拢到 Logo。已读取的字标继续进入保存与消费者预览。
+- 验证。4180 Tuft & Paw DTC 实际表单的 Brand wordmark 行为 0，Brand logo 及 Upload logo 可见。账号昵称回退显示的直达／侧栏切入外部计时上界 388／405 ms。\`node docs/design/brand-hub-v1.1/brand-identity-defaults.check.cjs\` 通过，覆盖两渠道、809／1280／1920 px 和 1150 px／150% 缩放、Logo 上传和保留现有字标保存，受控已保存品牌名直达／侧栏 122／49 ms。Logo 取色浏览器检查和品牌外观 Vitest 5 项、类型、脚本语法及差异检查通过。
+
+### 2026-12-07 · DS02 列表行操作用三点菜单
+
+- 需求与规格。按 Survey 列表批注，将各列表行末的合并操作改成三点触发器。补充 12 月 3 日 DS02 对象菜单约定，沿用单操作、页头、表单和命令行为。已登记开发清单、本版范围及设计系统的交互规范。
+- 红测。4180 Chromium 的列表专项仍读到触发器中的 Actions，按预期失败。
+- 实现。`hub.js` 让文字版和列表三点版复用同一个菜单。Survey、Banner、Recipes 与订单装箱列表使用三点触发器，保留作用对象的可访问名称。只剩一个命令时显示直接按钮或链接。
+- 实操。在 4180 Tuft & Paw DTC 的正式 Survey 实点三点，检查命令、Esc 返回焦点并进入 Current period results。真实 Recipes 的已发布菜谱用键盘展开及关闭。Banner 实际活动行显示菜单入口；装箱列表以受控数据验证展开 SN。
+- 验证。`list-presentation.check.cjs` 4 项、`design-system.check.cjs` 2 项、`recipe-editor.check.cjs` 发布按钮专项 1 项通过。覆盖键盘、链接、行内命令、页头文字菜单、809／1130／1920 px、1150 px／150% 与表格滚动。4180 受控字段直达／侧栏切入，Survey 94／65 ms，Banner 77／81 ms，Recipes 181／48 ms，订单装箱首个批次直达 166 ms。`npm run typecheck`、问卷 Vitest 13 项、相关脚本语法及 `git diff --check` 通过。
+
+### 2026-12-07 · Brand identity 网址取色入口
+
+- 需求与规格。按三条页面批注确认 Wordmark 行继续隐藏，移除 Brand identity 的 Open preview，将有底色的 Extract website colors 放在网址输入框右侧。更新既有表单位置和 F05 的品牌草稿入口约定。已登记开发清单和本版范围。
+- 红测。4180 Chrome 同一断言复现 Open preview 仍显示、取色仍在输入框下方且与输入框同为白底。Wordmark 缺席断言沿用。
+- 实现。\`insights.js\` 将有底色的取色按钮与带关联标签的 Website URL 输入放在同一行，移除编辑表单的 Open preview 和仅由该按钮使用的草稿暂存。\`insights.css\` 支持窄窗换行。
+- 实操。4180 Tuft & Paw DTC 确认 Wordmark 和 Open preview 数量为 0，取色按钮有品牌底色且与输入框同高、位于右侧。实点空网址出现原校验提示，侧栏 Preview 可见。空品牌资料的账号昵称直达／侧栏切入外部计时上界 538／507 ms。
+- 验证。\`node docs/design/brand-hub-v1.1/brand-identity-defaults.check.cjs\` 通过 DTC 与 Amazon、809／1280／1920 px 及 1150 px／150% 布局，以及受控有效网址的取色、保存和侧栏已发布 Preview。受控已保存品牌名直达／侧栏 123／49 ms。取色浏览器回归、品牌外观 Vitest 5 项、类型、脚本语法及差异检查通过。
+
+### 2026-12-07 · F14 Banner 列表移除内部活动编号
+
+- 需求与规格。Banner 列表活动名下方的长字符串是活动 ID。移除正式列表中的可见编号，复用名称入口、编号搜索和活动操作。已登记开发清单和本版范围。
+- 红测。4180 Chrome 在受控活动的 Campaign 单元格读到名称及 UUID 两行，只有名称的断言按预期失败。
+- 实现与实操。\`magnets.js\` 仅在正式列表隐藏编号文本。4180 Tuft & Paw DTC 确认\`Shop Now!\` 的名称单元格只显示名称，按原编号搜索仍命中同一条，点击名称打开详情。首条真实活动直达／侧栏切入外部计时上界 811／602 ms。
+- 验证。\`list-presentation.check.cjs\` 的 Banner 创建／筛选专项和 \`magnets-parity.check.cjs\` 的 Banner 位置专项均通过，覆盖受控编号搜索和详情导航。\`npm run typecheck\`、脚本语法和差异检查通过。

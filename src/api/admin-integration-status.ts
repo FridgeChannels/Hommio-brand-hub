@@ -31,11 +31,22 @@ async function shopifyFact(config: ShopifyProfile | null, verifyToken: boolean):
   return { status: await hasSecret(config.access_token_ref) ? "connected" : "disconnected", shop };
 }
 
-async function shopify(customerId: number, verifyToken = true): Promise<ConnectionFact> {
-  const fact = await shopifyFact(await getShopifyConfigByCustomerId(customerId), verifyToken);
+async function verifiedShopify(customerId: number, config: ShopifyProfile | null): Promise<ConnectionFact> {
+  const fact = await shopifyFact(config, true);
   const app = getShopifyMerchantOAuthApp(customerId);
   if (fact.status === "disconnected" && app && (app.installUrl || app.requiredShop || fact.shop)) fact.canConnect = true;
   return fact;
+}
+
+async function shopify(customerId: number): Promise<ConnectionFact> {
+  return verifiedShopify(customerId, await getShopifyConfigByCustomerId(customerId));
+}
+
+async function readShopifyProfile(customerId: number): Promise<ShopifyProfile | null> {
+  const { data, error } = await getSupabase().from("customer_shopify_config").select(SHOPIFY_PROFILE_SELECT)
+    .eq("customer_id", customerId).maybeSingle<ShopifyProfile>();
+  if (error) throw error;
+  return data;
 }
 
 async function loadShopifyProfile(req: IncomingMessage, res: ServerResponse): Promise<ConnectionFact> {
@@ -53,10 +64,7 @@ async function loadShopifyProfile(req: IncomingMessage, res: ServerResponse): Pr
   });
   // A session with an already verified brand skips the identity lookup, so read its live settings by ID.
   if (profile?.customerId === customerId) return shopifyFact(profile.config, false);
-  const { data, error } = await getSupabase().from("customer_shopify_config").select(SHOPIFY_PROFILE_SELECT)
-    .eq("customer_id", customerId).maybeSingle<ShopifyProfile>();
-  if (error) throw error;
-  return shopifyFact(data, false);
+  return shopifyFact(await readShopifyProfile(customerId), false);
 }
 
 export async function readKlaviyoConnection(customerId: number): Promise<ConnectionFact> {
@@ -75,6 +83,31 @@ async function toki(customerId: number,withShop=false): Promise<ConnectionFact> 
   if (result.error) throw result.error;
   const data = result.data;
   return { status: data?.toki_reauthorization_required ? "refresh_required" : data?.status === "ready" ? "connected" : "disconnected", ...(withShop && data?.toki_shop_domain ? {shop:data.toki_shop_domain} : {}) };
+}
+
+async function readMembershipStatus(customerId: number) {
+  const unknown: ConnectionFact = { status: "unknown" };
+  const profileRead = readShopifyProfile(customerId).catch(() => undefined);
+  const shopifyCheck = profileRead.then(config => config === undefined ? unknown : verifiedShopify(customerId, config))
+    .catch(() => unknown);
+  const [profile, tokiStatus] = await Promise.all([profileRead, toki(customerId, true).catch(() => unknown)]);
+  if (tokiStatus.status !== "connected") return { providers: { shopify: await shopifyCheck, toki: tokiStatus } };
+
+  const shop = profile?.shop_domain?.trim().toLowerCase();
+  if (!shop || shop !== tokiStatus.shop?.toLowerCase()) {
+    return { providers: { shopify: await shopifyCheck, toki: unknown }, membershipLevels: null, observedTiers: null };
+  }
+  if (profile?.status !== "active" || !profile.access_token_ref) {
+    return { providers: { shopify: await shopifyCheck, toki: tokiStatus } };
+  }
+  // The directory and the credential check both depend on the saved profile, and can run in parallel.
+  const directory = getSupabase().from("hommio_toki_membership").select("tier_id,name,benefits")
+    .eq("customer_id", customerId).eq("shop_domain", shop).eq("is_active", true).order("sort_order").order("name");
+  const [shopifyStatus, { data, error }] = await Promise.all([shopifyCheck, directory]);
+  const providers = { shopify: shopifyStatus, toki: tokiStatus };
+  if (shopifyStatus.status !== "connected") return { providers };
+  const membershipLevels = error ? null : (data ?? []);
+  return { providers, membershipLevels, observedTiers: membershipLevels?.map(tier => tier.name) ?? null };
 }
 
 async function amazon(customerId: number): Promise<ConnectionFact> {
@@ -103,31 +136,21 @@ export async function handleIntegrationStatus(req: IncomingMessage, res: ServerR
     const customerId = await getRequestCustomerId(req, res);
     if (channel !== "dtc" && channel !== "amazon") return errorJson(res, 400, "Invalid channel");
     if (shopOnly && provider !== "shopify") return errorJson(res, 400, "Shopify provider required");
-    if (membership && (channel !== "dtc" || provider)) return errorJson(res, 400, "Membership is only available for DTC.");
-    const selected = channelProviders[channel].filter(id => membership ? id === "shopify" || id === "toki" : !provider || id === provider);
+    if (membership) {
+      if (channel !== "dtc" || provider) return errorJson(res, 400, "Membership is only available for DTC.");
+      return json(res, 200, { channel, ...await readMembershipStatus(customerId) });
+    }
+    const selected = channelProviders[channel].filter(id => !provider || id === provider);
     if (!selected.length) return errorJson(res, 400, "Provider unavailable in this channel");
 
     const facts = await Promise.all(selected.map(async id => {
       try {
-        return [id, id === "shopify" ? await shopify(customerId, !membership) : id === "toki" ? await toki(customerId,membership) : await readers[id](customerId)] as const;
+        return [id, await readers[id](customerId)] as const;
       } catch {
         return [id, { status: "unknown" }] as const;
       }
     }));
-    const providers = Object.fromEntries(facts);
-    if (membership && providers.toki?.status==="connected") {
-      const shop=providers.shopify?.shop?.toLowerCase();
-      if(!shop || shop!==providers.toki.shop?.toLowerCase()){
-        providers.toki={status:"unknown"};
-        json(res,200,{channel,providers,membershipLevels:null,observedTiers:null});
-        return;
-      }
-      const {data,error}=await getSupabase().from("hommio_toki_membership").select("tier_id,name,benefits")
-        .eq("customer_id",customerId).eq("shop_domain",shop).eq("is_active",true).order("sort_order").order("name");
-      json(res,200,{channel,providers,membershipLevels:error?null:(data??[]),observedTiers:error?null:(data??[]).map(tier=>tier.name)});
-      return;
-    }
-    json(res,200,{channel,providers});
+    json(res, 200, { channel, providers: Object.fromEntries(facts) });
   } catch (error) {
     errorJson(res, error instanceof AuthError ? error.statusCode : 500, "Could not read integration status");
   }

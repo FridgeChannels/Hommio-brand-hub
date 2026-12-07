@@ -4,12 +4,13 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { createWorkspace } from "../../src/brand-console/workflows.js";
 import { handleAdminSurveysApi } from "../../src/api/admin-surveys.js";
 
-const { rpc, from, currentCustomer } = vi.hoisted(() => ({
-  rpc: vi.fn(), from: vi.fn(), currentCustomer: vi.fn(),
+const { rpc, from, currentCustomer, syncToki } = vi.hoisted(() => ({
+  rpc: vi.fn(), from: vi.fn(), currentCustomer: vi.fn(), syncToki: vi.fn(),
 }));
 const boxId = "11111111-1111-4111-8111-111111111111";
 
 vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: () => ({ rpc, from }) }));
+vi.mock("../../src/integrations/toki-activity-delivery.js", () => ({ requestTokiRuleSync: syncToki }));
 vi.mock("../../src/lib/auth/getCurrentCustomer.js", () => ({ getCurrentCustomer: currentCustomer }));
 vi.mock("../../src/api/brand-store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/api/brand-store.js")>()),
@@ -71,4 +72,31 @@ it("requires the grouped survey write contract so older databases cannot acknowl
   await handleAdminSurveysApi(req as unknown as IncomingMessage,res as unknown as ServerResponse,url.pathname,url);
   expect(res.writeHead.mock.calls[0]?.[0]).toBe(503);
   expect(rpc.mock.calls[0]?.[0]).toBe("hommio_change_grouped_survey");
+});
+
+it("requires a typed writer for mixed question configurations", async () => {
+  rpc.mockImplementation(async name=>name==="hommio_change_typed_survey"
+    ? {error:{code:"PGRST202"},data:null} : {error:null,data:{id:boxId}});
+  const payload={action:"save",data:{questions:[
+    {prompt:"Choose",required:true,options:["a","b"]},
+    {prompt:"Why?",questionType:"text_input",required:true,options:[]},
+  ]}};
+  const req=Object.assign(Readable.from([Buffer.from(JSON.stringify(payload))]),{method:"POST"});
+  const res={setHeader:vi.fn(),writeHead:vi.fn(),end:vi.fn()};
+  const url=new URL("http://localhost/api/admin/surveys?view=live&channel=dtc");
+  await handleAdminSurveysApi(req as unknown as IncomingMessage,res as unknown as ServerResponse,url.pathname,url);
+  expect(res.writeHead.mock.calls[0]?.[0]).toBe(503);
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(rpc).toHaveBeenCalledWith("hommio_change_typed_survey", expect.objectContaining({p_data:payload.data}));
+});
+
+it.each(["draft", "scheduled"])("wakes DTC reward sync only for a published creation (state: %s)", async (state) => {
+  rpc.mockResolvedValue({ data: { id: boxId, revision: 1 }, error: null });
+  const payload = { action: "save", data: { state } };
+  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(payload))]), { method: "POST" });
+  const res = { setHeader: vi.fn(), writeHead: vi.fn(), end: vi.fn() };
+  const url = new URL("http://localhost/api/admin/surveys?view=live&channel=dtc");
+  await handleAdminSurveysApi(req as unknown as IncomingMessage, res as unknown as ServerResponse, url.pathname, url);
+  expect(res.writeHead.mock.calls[0]?.[0]).toBe(200);
+  expect(syncToki.mock.calls).toEqual(state === "scheduled" ? [[824]] : []);
 });

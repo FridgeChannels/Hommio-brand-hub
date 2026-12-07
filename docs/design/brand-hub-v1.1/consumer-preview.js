@@ -52,8 +52,20 @@
   H.consumerFrame=(d={},banners=null,path='/',origin,snapshot,survey=false)=>{
     if(typeof snapshot==='string'){
       const nonce=survey?(window.crypto.randomUUID?.()||Math.random().toString(36).slice(2)):'';
-      const script=survey?'<script nonce="'+nonce+'">document.querySelector("form").addEventListener("submit",function(event){event.preventDefault();document.querySelector("output").textContent=this.dataset.requireOne==="true"&&!this.querySelector("input:checked")?"Answer one question to complete the survey.":"Survey complete. Thank you for sharing your preferences."})</script>':'';
-      const css='body{font:16px/1.5 system-ui;margin:0;padding:24px;color:#252435;background:#fff}h1{font-size:25px;line-height:1.15}img{display:block;width:100%;height:auto;border-radius:10px}fieldset{border:0;padding:8px 0}label{display:block;margin:8px 0}article{padding:16px 0}button{font:inherit;padding:8px 14px}output{display:block;margin-top:8px}';
+      const script=survey?`<script nonce="${nonce}">
+        document.querySelector("form").addEventListener("submit",function(event){
+          event.preventDefault();
+          const questions=[...this.querySelectorAll("[data-survey-answer]")];
+          const answered=question=>!!question.querySelector("input:checked")||!!question.querySelector("input[type=text]")?.value.trim();
+          const missing=questions.find(question=>question.hasAttribute("data-answer-required")&&!answered(question));
+          document.querySelector("output").textContent=missing?"Answer "+missing.querySelector("legend").textContent+" before continuing.":
+            this.dataset.requireOne==="true"&&!questions.some(answered)?"Answer one question to complete the survey.":
+            "Survey complete. Thank you for sharing your preferences.";
+          if(missing)missing.querySelector("input")?.focus();
+        })
+      </script>`:'';
+      const css='body{font:16px/1.5 system-ui;margin:0;padding:24px;color:#252435;background:#fff}h1{font-size:25px;line-height:1.15}img{display:block;width:100%;height:auto;border-radius:10px}fieldset{border:0;padding:8px 0}label{display:block;margin:8px 0}article{padding:16px 0}button{font:inherit;padding:8px 14px}output{display:block;margin-top:8px}'
+        +(survey?'[data-survey-answer] input[type=text]{box-sizing:border-box;width:100%;padding:8px;font:inherit}[data-survey-answer=rating]>div{display:flex;flex-wrap:wrap;gap:5px}[data-survey-answer=rating] label{display:grid;justify-items:center;align-content:center;gap:3px;margin:0;min-width:30px;min-height:44px;border:1px solid #aaa;border-radius:6px}[data-survey-answer=rating] label:has(:checked){background:#f4e7df;border-color:#9c432d}[data-survey-answer=rating] input{margin:0;accent-color:#9c432d}':'');
       const policy="default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none';"+(nonce?" script-src 'nonce-"+nonce+"'":"");
       const page='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><style>'+css+'</style>'+snapshot+script;
       return '<iframe data-consumer-home title="'+H.h(title(d))+'" sandbox="'+(survey?'allow-scripts allow-forms':'')+'" srcdoc="'+H.h(page)+'" style="display:block;width:100%;height:100%;border:0"></iframe>';

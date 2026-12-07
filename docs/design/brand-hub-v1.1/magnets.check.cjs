@@ -13,6 +13,8 @@ function load() {
     h: s => String(s ?? ''), icon: () => '', badge: s => s, empty: (...args) => args.join(' '),
     button: (s,a,o={}) => '<button data-do="'+a+'" '+(o.attrs || '')+'>'+s+'</button>',
     link: (s,url) => '<a href="'+url+'">'+s+'</a>',
+    backLink: (s,url) => Hub.link(s,url),
+    goBack: () => false,
     actionMenu: (_label,...items) => items.join(''),
     consumerPreview: () => '',
     previewBrand: () => ({}),

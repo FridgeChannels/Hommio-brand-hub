@@ -71,9 +71,15 @@
 .in-coupon-stages dd.in-stage-rate{font-weight:400;color:var(--muted)}
 .in-identity .panel-head h2,.in-provider h2{font-size:var(--text-h3);margin:0;font-weight:600;letter-spacing:-.025em}
 .in-identity{max-width:760px}
-#in-current-logo,#in-current-wordmark{display:grid;place-items:center;width:48px;height:48px;background:var(--surface-secondary);border:1px solid var(--line);border-radius:var(--radius-sm);font-family:Georgia,serif;color:var(--success);overflow:hidden}
-#in-current-wordmark{width:108px}
-#in-current-logo img,#in-current-wordmark img{width:100%;height:100%;object-fit:contain}
+.in-logo-upload{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-3) var(--space-4)}
+.in-image-controls{display:grid;gap:var(--space-1);min-width:0}
+.in-image-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
+.in-image-actions .ghost{color:var(--muted)}
+#in-current-logo{display:grid;place-items:center;flex:0 0 48px;width:48px;height:48px;background:var(--surface-secondary);border:1px solid var(--line);border-radius:var(--radius-sm);font-family:Georgia,serif;color:var(--success);overflow:hidden}
+#in-current-logo img{width:100%;height:100%;object-fit:contain}
+.in-website-row{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
+.in-website-row input{flex:1 1 12rem}
+.in-website-row .btn{flex:none;max-inline-size:100%}
 .in-identity-preview{overflow:hidden;position:sticky;top:16px}
 .in-preview-page{color:var(--muted);font-size:var(--text-caption)}
 .in-preview-stage{display:flex;justify-content:center;padding:14px var(--space-4);background:var(--surface-secondary);border-block:1px solid var(--line)}

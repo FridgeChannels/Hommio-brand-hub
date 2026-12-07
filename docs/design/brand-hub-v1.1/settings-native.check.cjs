@@ -285,7 +285,8 @@ async function run() {
     await page.setViewportSize({width:1440,height:900});
     canSaveIdentity=false;
     await go('identity?channel=dtc');
-    await page.getByLabel('Upload brand wordmark',{exact:true}).waitFor({state:'attached'});
+    await page.getByLabel('Upload brand logo',{exact:true}).waitFor({state:'attached'});
+    assert.equal(await page.getByText('Brand wordmark',{exact:true}).count(),0);
     assert.equal(await saveIdentity.isEnabled(),true,'A brand with no legacy magnet rows can save its first brand identity');
     await go('account?channel=dtc');
     await click('Log out');

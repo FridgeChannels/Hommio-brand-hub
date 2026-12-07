@@ -8,8 +8,15 @@ const db = createClient("http://localhost:54321", "test", { global: { fetch: asy
   requests.push(url);
   const table = url.pathname.split("/").pop();
   const result = ["hommio_integration","customer_shopify_config","customer_klaviyo_config"].includes(table!) ? null : table === "hommio_survey" ? [{
-    id: "s1", channel: "dtc", hommio_survey_question: [{id:"q1",prompt:"Flavor"}],
-    hommio_survey_response: [{question_id:"q1",answer:"Lemon",created_at:"2026-12-01"}],
+    id: "s1", channel: "dtc", hommio_survey_question: [
+      {id:"q1",prompt:"Flavor"}, {id:"q2",prompt:"Topics",question_type:"multiple_choice"},
+      {id:"q3",prompt:"Feedback",question_type:"text_input"},
+    ],
+    hommio_survey_response: [
+      {question_id:"q1",answer:"Lemon",created_at:"2026-12-01"},
+      {question_id:"q2",answer:null,created_at:"2026-12-01"},
+      {question_id:"q3",answer:"A private comment",created_at:"2026-12-01"},
+    ],
   }] : [];
   return Response.json(result);
 } } });

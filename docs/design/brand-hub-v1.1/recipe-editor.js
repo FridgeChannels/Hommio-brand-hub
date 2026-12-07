@@ -60,7 +60,7 @@ function listRows() {
       '</td><td>' + H.badge(row.enabled ? 'Published' : 'Draft') + '</td>' +
       '<td><div class="recipe-list-actions">' + (row.enabled ? '' : button('Publish', 'recipe-list-publish', { variant: 'primary', size: 'sm',
         attrs: { 'data-id': row.id, 'aria-label': 'Publish ' + name, disabled: Boolean(list.publishing) } })) +
-      H.actionMenu(name, link('Edit', editPath(row.id), { size: 'sm', attrs: { 'aria-label': 'Edit ' + name } }),
+      H.rowActionMenu(name, link('Edit', editPath(row.id), { size: 'sm', attrs: { 'aria-label': 'Edit ' + name } }),
         button('Preview', 'recipe-list-preview', { size: 'sm', attrs: { 'data-id': row.id, 'aria-label': 'Preview ' + name } }),
         row.enabled ? button('Unpublish', 'recipe-unpublish', { variant: 'danger', size: 'sm', attrs: { 'data-id': row.id, 'aria-label': 'Unpublish ' + name } }) : '') + '</div></td></tr>';
   }).join('');
@@ -377,8 +377,8 @@ H.page(base, path => {
   if (path === base) return H.head({ title: 'Recipes', desc: 'Create and manage recipes for your customers.', actions: createLink(),
     search: H.pageSearch('Search recipes','recipe-filter',{attrs:{disabled:true,'aria-controls':'recipe-page'}}) }) + '<div id="recipe-page"></div>';
   if (path === base + '/new' || editId(path))
-    return H.head({ title: path.endsWith('/new') ? 'Create Recipe' : 'Edit Recipe', back: link('Back to Recipes', base, { iconOnly: true, icon: 'arrow-left', variant: 'ghost' }) }) + '<div id="recipe-page"></div>';
-  return H.empty('Recipe unavailable', 'Open an existing recipe or create a new one.', link('Back to Recipes', base));
+    return H.head({ title: path.endsWith('/new') ? 'Create Recipe' : 'Edit Recipe', back: H.backLink('Back to Recipes', base) }) + '<div id="recipe-page"></div>';
+  return H.empty('Recipe unavailable', 'Open an existing recipe or create a new one.', H.backLink('Back to Recipes', base, { iconOnly: false }));
 });
 H.afterRender(loadPage);
 H.action('recipe-retry', loadPage);

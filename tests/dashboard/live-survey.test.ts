@@ -22,6 +22,21 @@ const item = {
     { question_id: "q1", sn: "sample-a", answer: "Almond", created_at: "2026-12-02T01:00:00Z", submission_id: "sub-4" },
   ],
 };
+const mixed = {
+  ...item, id:"mixed-survey", title:"Mixed feedback",
+  hommio_survey_question:[
+    {id:"multi",prompt:"Which topics?",required:true,position:0,options:["Recipes","Offers"],question_type:"multiple_choice"},
+    {id:"text",prompt:"What would you change?",required:false,position:1,options:[],question_type:"text_input"},
+    {id:"rate",prompt:"How useful?",required:true,position:2,options:[],question_type:"rating",rating_scale:3},
+  ],
+  hommio_survey_response:[
+    {question_id:"multi",sn:"QA-1",answer:null,selected_options:["Recipes","Offers"],created_at:"2026-12-02T02:00:00Z",submission_id:"sub-1"},
+    {question_id:"rate",sn:"QA-1",answer:"3",created_at:"2026-12-02T02:00:00Z",submission_id:"sub-1"},
+    {question_id:"multi",sn:"QA-2",answer:null,selected_options:["Offers"],created_at:"2026-12-02T02:00:00Z",submission_id:"sub-2"},
+    {question_id:"text",sn:"QA-2",answer:"Better lids",created_at:"2026-12-02T02:00:00Z",submission_id:"sub-2"},
+    {question_id:"rate",sn:"QA-2",answer:"1",created_at:"2026-12-02T02:00:00Z",submission_id:"sub-2"},
+  ],
+};
 const rows = [
   item,
   { ...item, id: "different-brand", customer_id: 999, title: "Other brand" },
@@ -31,9 +46,13 @@ const rows = [
 ];
 let hits: { table: string; method: string | undefined }[];
 let extraAnswers: (typeof item.hommio_survey_response)[number][];
+let includeMixed: boolean;
+let legacySchema: boolean;
 beforeEach(() => {
   hits = [];
   extraAnswers = [];
+  includeMixed = false;
+  legacySchema = false;
   mocks.identify.mockReset().mockResolvedValue(824);
   mocks.db.mockReturnValue(createClient("https://testing.supabase.co", "test", {
     global: { fetch: async (input, init) => {
@@ -41,11 +60,15 @@ beforeEach(() => {
       const table = url.pathname.split("/").at(-1) ?? "";
       hits.push({ table, method: init?.method });
       const tenant = url.searchParams.get("customer_id");
+      const records = includeMixed ? [...rows,mixed] : rows;
       if (table === "hommio_audience_rule" && tenant === "eq.824") return Response.json([
         { owner_id: item.id, kind: "dimension", dimension_key: "shopping_ingredient", value: "almond" },
       ]);
       if (table === "hommio_survey_response") {
-        const all = rows.filter(row => url.searchParams.get("hommio_survey.customer_id") === `eq.${row.customer_id}` &&
+        if (legacySchema && url.searchParams.get("select")?.includes("selected_options")) {
+          return Response.json({code:"42703",message:"column hommio_survey_response.selected_options does not exist"}, {status:400});
+        }
+        const all = records.filter(row => url.searchParams.get("hommio_survey.customer_id") === `eq.${row.customer_id}` &&
           url.searchParams.get("hommio_survey.channel") === `eq.${row.channel}`).flatMap(row =>
           [...row.hommio_survey_response, ...(row.id === item.id ? extraAnswers : [])]
             .map(answer => ({ ...answer, survey_id: row.id })));
@@ -53,7 +76,7 @@ beforeEach(() => {
         return Response.json(all.slice(start, start + Number(url.searchParams.get("limit"))));
       }
       if (table !== "hommio_survey") return Response.json({ message: "Unexpected table" }, { status: 404 });
-      return Response.json(rows.filter(row => tenant === `eq.${row.customer_id}` && url.searchParams.get("channel") === `eq.${row.channel}`));
+      return Response.json(records.filter(row => tenant === `eq.${row.customer_id}` && url.searchParams.get("channel") === `eq.${row.channel}`));
     } },
   }));
 });
@@ -101,4 +124,30 @@ it("refuses to create mock records or read data without a brand session", async 
   mocks.identify.mockRejectedValueOnce(new Error("No session"));
   expect((await request()).code).toBe(401);
   expect(hits).toEqual([]);
+});
+
+it("continues to read historic single-choice answers before the database migration", async () => {
+  legacySchema = true;
+  const result = await request();
+  expect(result.code).toBe(200);
+  expect(result.body).toMatchObject({ surveys: [{ summary: {
+    filled: 1, questions: [{ options: [{ answer: "Almond", count: 0 }, { answer: "Berry", count: 1 }] }],
+  } }, { title: "Unscheduled QA form" }] });
+  expect(hits.filter(hit => hit.table === "hommio_survey_response")).toHaveLength(2);
+});
+
+it("reads typed questions and counts respondents, choices, anonymous text, and rating buckets", async () => {
+  includeMixed = true;
+  const result = await request();
+  expect(result.code).toBe(200);
+  const survey = (result.body as {surveys:{id:string}[]}).surveys.find(item=>item.id===mixed.id);
+  expect(survey).toMatchObject({
+    questions:[{questionType:"multiple_choice"},{questionType:"text_input"},{questionType:"rating",ratingScale:3}],
+    summary:{filled:2,questions:[
+      {answered:2,options:[{answer:"Recipes",count:1},{answer:"Offers",count:2}]},
+      {answered:1,options:[{answer:"Better lids",count:1}]},
+      {answered:2,average:2,options:[{answer:"1",count:1},{answer:"2",count:0},{answer:"3",count:1}]},
+    ]},
+  });
+  expect(JSON.stringify(result.body)).not.toContain("QA-2");
 });

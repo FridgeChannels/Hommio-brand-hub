@@ -28,7 +28,7 @@
     const products=H.resources('products');
     const setup=q.get('setup')==='1';
     const confirmed=setup&&H.get('setup-products',false);
-    const back=confirmed?H.link('Back to Analytics','/brand/analytics',{iconOnly:true,icon:'arrow-left'}):'';
+    const back=confirmed?H.backLink('Back to Analytics','/brand/analytics'):'';
     const setupAction=setup&&!confirmed?H.button('Confirm catalog','op-confirm-catalog',{variant:'primary',attrs:{disabled:!products.length}}):'';
     const render=()=>H.head({title:'Products',desc:'Browse the authorized Amazon catalog for each selling account.',back,actions:setupAction+(H.amazonResources?.catalogActions()||''),
       search:H.pageSearch('Search Amazon products','op-catalog-search',{placeholder:'Search by product or ASIN',attrs:{'aria-controls':'op-amazon-catalog'}})})+
@@ -192,21 +192,21 @@
   }
   function surveyControls(row) {
     if(targetScope!==H.channel()){surveyTargets=undefined;targetScope=H.channel();}
-    const dates = field(liveSurveyHost?'Start time (UTC)':'Start time', input('ops-survey-start', row.startsAt?.slice(0,16), 'datetime-local'))
+    const schedule = '<div class="ops-fields">'
+      + field(liveSurveyHost?'Start time (UTC)':'Start time', input('ops-survey-start', row.startsAt?.slice(0,16), 'datetime-local'))
       + field(liveSurveyHost?'End time (UTC)':'End time', input('ops-survey-end', row.endsAt?.slice(0,16), 'datetime-local'))
-      + field('Days between submissions', input('ops-survey-repeat', row.repeatDays ?? 0, 'number', 'min="0" step="1"'));
+      + field('Days between submissions', input('ops-survey-repeat', row.repeatDays ?? 0, 'number', 'min="0" step="1"')
+        + '<small>Optional · 0 allows one submission per card for the entire survey.</small>')
+      + '</div>';
     const initial={id:row.id,audienceGroups:row.audienceGroups,audience:row.audience,dimensions:row.dimensions,retainedRules:row.retainedRules};
     const audience=liveSurveyHost?'<div data-survey-targets="'+h(JSON.stringify(initial))+'" data-state="pending"><p role="status">Loading audience options…</p></div>':surveyAudience(row.dimensions,dimensions());
-    const settings = panel('Availability & audience', '<div class="stack"><div class="ops-fields">' + dates
-      + '</div><small>Zero allows one submission per card for the entire survey.</small>'
-      + audience + '</div>',liveSurveyHost?'':marker('Multiple audience dimensions are combined using AND.'));
-    if(amazon())return settings;
-    if(!liveSurveyHost)return settings + panel('Survey points',
-      '<p>' + h(H.pointsSurveySummary(row)) + '</p>', H.link('Manage in Points',base+'points'));
+    if(amazon())return {schedule,audience,points:''};
     const pointField=(label,id,value)=>field(label,input(id,value??'','number','min="0" max="'+maxSurveyPoints+'" step="1"'));
-    return settings + panel('Survey points','<div class="ops-fields">'+
+    const points=liveSurveyHost?'<div class="ops-fields">'+
       pointField('Points per submission','ops-survey-points',row.points)+
-      pointField('Maximum points per card (optional)','ops-survey-max-points',row.maxPoints)+'</div>');
+      pointField('Maximum points per card (optional)','ops-survey-max-points',row.maxPoints)+'</div>':
+      '<p>'+h(H.pointsSurveySummary(row))+'</p>'+H.link('Manage in Points',base+'points');
+    return {schedule,audience,points};
   }
   async function loadSurveyTargets(container){
     container.dataset.state='loading';

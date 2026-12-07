@@ -125,7 +125,9 @@ export async function handleConsumerCampaigns(req: IncomingMessage, res: ServerR
       json(res, 200, {
         surveys: eligible.flatMap(reward => {
           const survey = surveys.find(row => row.id === reward.surveyId);
-          return survey ? [{ id: survey.id, title: survey.title, questions: survey.questions.map(({ id, prompt, required, options }) => ({ id, prompt, required, options })), couponTitle: coupons.data?.find(row => row.id === reward.couponId)?.title }] : [];
+          return survey ? [{ id: survey.id, title: survey.title,
+            questions: survey.questions.map(({ id, prompt, required, options, questionType, ratingScale }) => ({ id, prompt, required, options, questionType, ratingScale })),
+            couponTitle: coupons.data?.find(row => row.id === reward.couponId)?.title }] : [];
         }),
         pending: mine.filter(row => row.issue_state !== "issued").map(row => row.survey_id),
         rewards: mine.flatMap(row => {
@@ -143,7 +145,7 @@ export async function handleConsumerCampaigns(req: IncomingMessage, res: ServerR
         errorJson(res, 401, "Sign in on this card to complete the survey");
         return true;
       }
-      const body = await readJsonBody<{ answers?: { questionId: string; option: string }[] }>(req);
+      const body = await readJsonBody<{ answers?: unknown[] }>(req);
       const existing = await getSupabase().from("hommio_campaign_survey_completion").select("submission_id")
         .eq("customer_id", customerId).eq("channel", channel).eq("sn", sn).eq("survey_id", surveyId).maybeSingle();
       if (existing.error) throw new Error(existing.error.message);

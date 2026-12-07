@@ -103,6 +103,94 @@ test('Survey, Orders, Batches and Recipes use bottom controls',()=>openLists(asy
   await checkList(page,page.locator('.recipe-list-panel'),{title:'Recipes',count:/1–25 of 27 recipes/,rows:25,first:'Recipe 01',second:'Recipe 27'});
 }));
 
+test('grouped list row actions show three dots and preserve their keyboard commands',()=>openLists(async (page,go)=>{
+  const painted = name => page.getByRole('main').getByText(name,{exact:true}).first().evaluate(el=>
+    new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      const rect=el.getBoundingClientRect();
+      resolve(rect.width>0&&rect.top>=0&&rect.bottom<=innerHeight?performance.now():Infinity);
+    }))));
+  await page.route('**/api/admin/campaigns?*',route=>route.fulfill({json:{campaigns:[{
+    id:'campaign-active',name:'Active Banner fixture',status:'active',startsAt:'2026-01-01T00:00:00Z',endsAt:'2099-01-01T00:00:00Z',
+    audienceMode:'all',priority:4,audience:[],blocks:[],
+  }]}}));
+  for(const [path,subject,firstRole,firstCommand] of [
+    ['resources/surveys','Survey 1','button','View results'],
+    ['magnets/campaigns','Active Banner fixture','button','Pause'],
+    ['resources/recipes','Recipe 01','link','Edit Recipe 01'],
+    ['magnets/batches?order=ORDER-1','BATCH-1','link','Configure'],
+  ]){
+    await go(path);
+    const direct=await painted(subject);
+    assert.ok(direct<1000,`${subject} visible on direct entry in ${direct} ms`);
+    console.log(`${subject} visible in ${Math.round(direct)} ms direct`);
+    const label='Actions for '+subject;
+    const trigger=page.getByRole('button',{name:label,exact:true});
+    await trigger.waitFor();
+    assert.equal((await trigger.innerText()).trim(),'');
+    assert.equal(await trigger.locator('svg circle').count(),3);
+    const box=await trigger.boundingBox();
+    assert.equal(box.width,box.height);
+    await trigger.press('Enter');
+    const menu=page.getByRole('group',{name:label,exact:true});
+    await menu.waitFor();
+    assert.equal(await trigger.getAttribute('aria-expanded'),'true');
+    assert.ok(await menu.getByRole(firstRole,{name:firstCommand,exact:true}).evaluate(el=>document.activeElement===el));
+    await page.keyboard.press('Escape');
+    await menu.waitFor({state:'hidden'});
+    assert.equal(await trigger.getAttribute('aria-expanded'),'false');
+    assert.ok(await trigger.evaluate(el=>document.activeElement===el));
+  }
+  const box=page.locator('[data-box-id="BATCH-1"]');
+  await box.getByRole('button',{name:'Actions for BATCH-1',exact:true}).click();
+  await box.getByRole('button',{name:'Show SN',exact:true}).click();
+  await box.getByText('SN-1-1',{exact:true}).waitFor();
+  const recipeLink=page.locator('#sidebar').getByRole('link',{name:'Recipes',exact:true});
+  await recipeLink.evaluate(el=>el.addEventListener('click',()=>performance.mark('recipe-sidebar'),{once:true}));
+  await recipeLink.click();
+  const switched=await painted('Recipe 01')-await page.evaluate(()=>performance.getEntriesByName('recipe-sidebar').at(-1).startTime);
+  assert.ok(switched<1000,`first recipe visible from sidebar in ${switched} ms`);
+  console.log(`Recipe 01 visible in ${Math.round(switched)} ms from sidebar`);
+}));
+
+test('Survey lists readable status before the date range and identifies responding Magnets',()=>openLists(async (page,go)=>{
+  await page.clock.setFixedTime(new Date('2026-12-07T00:00:00Z'));
+  const baseSurvey={questions:[{id:'q1',prompt:'Which drink?',options:['Coffee','Tea'],required:true}],audience:[],
+    lifecycleState:'scheduled',summary:{filled:2,questions:[]},updatedAt:'2026-12-07T00:00:00Z'};
+  await page.route('**/api/admin/surveys?*',route=>route.fulfill({json:{surveys:[
+    {...baseSurvey,id:'active',title:'Coffee preferences',startsAt:'2026-12-06T12:31:00Z',endsAt:'2026-12-08T15:00:00Z'},
+    {...baseSurvey,id:'ended',title:'Same-day survey',startsAt:'2026-12-05T12:31:00Z',endsAt:'2026-12-05T15:00:00Z'},
+    {...baseSurvey,id:'unscheduled',title:'Old survey',startsAt:null,endsAt:null},
+    {...baseSurvey,id:'incomplete',title:'Draft schedule',lifecycleState:'draft',startsAt:'2026-12-05T12:31:00Z',endsAt:null},
+    {...baseSurvey,id:'end-only',title:'Draft with an end only',lifecycleState:'draft',startsAt:null,endsAt:'2026-12-08T15:00:00Z'},
+    {...baseSurvey,id:'upcoming',title:'Upcoming survey',startsAt:'2026-12-08T12:00:00Z',endsAt:'2026-12-09T15:00:00Z'},
+  ]}}));
+  await go('resources/surveys');
+  const table=page.getByRole('table');
+  await table.getByRole('columnheader',{name:'Magnets with responses',exact:true}).waitFor({timeout:1200});
+  const headers=await table.getByRole('columnheader').allTextContents();
+  assert.deepEqual(headers,['Survey name','Question count','Audience','Status','Schedule','Magnets with responses','Last updated','Actions']);
+  const cell=(name,column)=>table.getByRole('row').filter({has:page.getByRole('button',{name,exact:true})})
+    .getByRole('cell').nth(headers.indexOf(column));
+  assert.equal(await cell('Coffee preferences','Magnets with responses').innerText(),'2');
+  assert.equal(await cell('Coffee preferences','Question count').innerText(),'1');
+  const schedule=async name=>(await cell(name,'Schedule').innerText()).replace(/\s+/g,' ');
+  assert.equal(await schedule('Coffee preferences'),'2026-12-06 · 12:31 – 2026-12-08 · 15:00 UTC');
+  assert.equal(await schedule('Same-day survey'),'2026-12-05 · 12:31 – 15:00 UTC');
+  assert.equal(await schedule('Old survey'),'No schedule');
+  assert.equal(await schedule('Draft schedule'),'2026-12-05 · 12:31 UTC – End not set');
+  assert.equal(await schedule('Draft with an end only'),'Start not set – 2026-12-08 · 15:00 UTC');
+  for(const [width,zoom] of [[809,1],[1130,1],[1280,1],[1920,1],[890,1.5]]){
+    await page.setViewportSize({width,height:749});
+    await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+    assert.ok(await table.locator('.badge-label').evaluateAll(labels=>labels.every(label=>{
+      const range=document.createRange();
+      range.selectNodeContents(label);
+      return range.getClientRects().length===1;
+    })),`status fits on one line at ${width} px and ${zoom*100}%`);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1));
+  }
+}, {width:1130,height:749}));
+
 test('Survey disables Manage in Points when a published survey has ended',()=>openLists(async (page,go)=>{
   await page.clock.install({time:new Date('2026-12-04T12:00:00Z')});
   const survey={id:'survey-ending',title:'Closing survey',startsAt:'2026-12-04T11:00:00Z',endsAt:'2026-12-04T12:02:00Z',
@@ -115,6 +203,8 @@ test('Survey disables Manage in Points when a published survey has ended',()=>op
   const ended=page.getByRole('row',{name:/Ended survey/});
   await ended.getByText('Ended',{exact:true}).waitFor();
   await ended.getByRole('button',{name:'Ended survey',exact:true}).click();
+  const details=page.locator('.survey-review summary');
+  await details.click();
   const pointsLink=page.getByRole('link',{name:'Manage in Points',exact:true});
   const disabled=page.getByRole('button',{name:'Manage in Points',exact:true});
   assert.equal(await pointsLink.count(),0);
@@ -129,6 +219,7 @@ test('Survey disables Manage in Points when a published survey has ended',()=>op
   }
   await page.locator('#topbar').getByRole('link',{name:'Survey',exact:true}).click();
   await page.getByRole('button',{name:'Closing survey',exact:true}).click();
+  await details.click();
   assert.equal(await pointsLink.getAttribute('href'),'/brand/resources/points');
   await page.clock.fastForward(121_000);
   assert.ok(await disabled.isDisabled());
@@ -294,7 +385,7 @@ test('Order Batches keeps the page title and can locate a box from a subsequent 
 }));
 
 test('Banner offers creation for an empty channel and clearing for no matching campaigns',()=>openLists(async (page,go)=>{
-  const existing = {id:'campaign-first',name:'First Banner campaign',blocks:[],status:'draft'};
+  const existing = {id:'9ee8a493-b53c-4168-bf61-19c0f6811830',name:'First Banner campaign',blocks:[],status:'draft'};
   await page.route('**/api/admin/campaigns?*',route=>{
     const channel = new URL(route.request().url()).searchParams.get('channel');
     return route.fulfill({json:{campaigns:channel==='amazon'?[existing]:[]}});
@@ -330,11 +421,19 @@ test('Banner offers creation for an empty channel and clearing for no matching c
   await go('magnets/campaigns','amazon');
   const campaign=page.getByRole('link',{name:existing.name,exact:true});
   await campaign.waitFor();
-  await page.getByRole('searchbox',{name:'Search campaigns',exact:true}).fill('no matching record');
+  const campaignCell=page.getByRole('cell').filter({has:campaign});
+  assert.equal(await campaignCell.innerText(),existing.name,'The Campaign cell displays its name without the internal ID');
+  const search=page.getByRole('searchbox',{name:'Search campaigns',exact:true});
+  await search.fill(existing.id);
+  await campaign.waitFor();
+  await search.fill('no matching record');
   await empty.getByRole('heading',{name:'No matching campaigns',exact:true}).waitFor();
   assert.equal(await empty.getByRole('link',{name:'Create campaign',exact:true}).count(),0);
   await empty.getByRole('button',{name:'Clear filters',exact:true}).click();
   await campaign.waitFor();
+  await campaign.click();
+  await page.waitForURL('**/brand/magnets/campaigns/'+existing.id);
+  await page.getByRole('textbox',{name:'Campaign name',exact:true}).waitFor();
 }));
 
 test('Banner, publication lists and Community place quantities below the content',()=>openLists(async (page,go)=>{
@@ -805,13 +904,29 @@ test('Coupons source cells display the matching Shopify and Toki artwork',()=>op
   await page.route('**/api/admin/coupons?*',route=>route.fulfill({json:source==='shopify'?
     {source,coupons:[coupon,{...coupon,id:'excel-1',title:'Workbook coupon',importSource:'excel',
       shopifyDisplay:{...shopifyDisplay,codes:['WORKBOOK-CODE']}}]}:
-    {source,coupons:[],tokiCatalog:{entries:[{id:'toki-1',title:'Toki club coupon',points:120}],walletPublished:true}}}));
+    {source,canSync:true,coupons:[],tokiCatalog:{entries:[{id:'toki-1',title:'Toki club coupon',points:120}],walletPublished:true}}}));
 
-  for (const [provider,title] of [['Shopify','SHOPCODE'],['Toki','Toki club coupon']]) {
+  const testEntry=page.getByRole('main').getByRole('link',{name:'Test Toki coupons',exact:true});
+  for (const [provider,title] of [['Toki','Toki club coupon'],['Shopify','SHOPCODE']]) {
     source=provider.toLowerCase();
     await go('resources/rewards');
     const row=page.getByRole('row',{name:new RegExp(title)});
     await row.waitFor();
+    assert.equal(await testEntry.count(),0,provider+' Coupons header must omit the test link');
+    const paint=()=>row.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(performance.now())))));
+    const direct=await paint();
+    await go('resources/products');
+    const entry=page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Coupons',exact:true});
+    await entry.evaluate(el=>el.addEventListener('click',()=>performance.mark('coupon-nav-click'),{once:true}));
+    await entry.click();
+    const sidebar=await paint()-await page.evaluate(()=>performance.getEntriesByName('coupon-nav-click')[0].startTime);
+    assert.ok(direct<1000 && sidebar<1000,provider+' '+direct+' / '+sidebar+' ms');
+    console.log(provider+' first coupon '+Math.round(direct)+' / '+Math.round(sidebar)+' ms (direct/sidebar)');
+    assert.equal(await testEntry.count(),0);
+    if(source==='toki'){
+      assert.ok(await page.getByRole('button',{name:'Sync from Toki',exact:true}).isVisible());
+      assert.equal(await page.getByRole('link',{name:'Toki settings',exact:true}).getAttribute('href'),'/brand/settings/integrations/toki');
+    }
     assert.equal(await page.locator('main').getByText('Current source',{exact:false}).count(),0);
     const cell=row.getByRole('cell',{name:provider,exact:true});
     const mark=cell.locator('[data-provider-logo="'+source+'"]');
@@ -840,6 +955,12 @@ test('Coupons source cells display the matching Shopify and Toki artwork',()=>op
       }));
     }
   }
+  await page.route('**/api/consumer/toki-coupon-test',route=>route.fulfill({json:{
+    entries:[{id:'sample-1',title:'Sample reward',points:100}],
+  }}));
+  await go('resources/rewards?mode=toki-test');
+  await page.getByRole('heading',{name:'Toki coupon test',exact:true}).waitFor();
+  await page.getByRole('cell',{name:'Sample reward',exact:true}).waitFor();
 },{width:809,height:749}));
 
 test('Brand Hub service labels show one shared mark and a visible name across screens',()=>openLists(async (page,go)=>{
