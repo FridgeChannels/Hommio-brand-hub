@@ -22,7 +22,7 @@ async function run(){
         function check(){
           const card=document.querySelector('[data-audience-card]');
           const field=card?.querySelector('[data-input="ab-name"]'),scope=card?.querySelector('[data-change="ab-scope"]');
-          if(field?.value===name&&scope?.selectedOptions[0]?.textContent==='All registered cards in this channel'&&field.getBoundingClientRect().width>0){
+          if(field?.value===name&&scope?.value==='all'&&field.getBoundingClientRect().width>0){
             requestAnimationFrame(()=>{window.audienceMs=Math.round(performance.now()-start);});
           }else requestAnimationFrame(check);
         }
@@ -48,10 +48,10 @@ async function run(){
       await page.goto(url+'?step=basic',{waitUntil:'commit'});
       await page.locator('button.mx-step[data-step="1"]').click();
       const click=await metric();
-      await page.locator('[data-audience-card]').first().getByRole('button',{name:'Preview Audience'}).scrollIntoViewIfNeeded();
+      await page.getByRole('button',{name:'Preview Audience',exact:true}).scrollIntoViewIfNeeded();
       if(width===1440){
         const group=page.locator('[data-audience-card]').nth(1),clauses=group.locator('.ab-clause');
-        await clauses.first().getByRole('button',{name:'Add AND filter'}).click();
+        await clauses.first().getByRole('button',{name:'Add AND condition'}).click();
         assert.equal(await clauses.first().locator('select[data-key="filter"]').count(),2);
         assert.equal(await clauses.last().locator('select[data-key="filter"]').count(),1);
         await page.goto(origin+'/brand/magnets/campaigns');

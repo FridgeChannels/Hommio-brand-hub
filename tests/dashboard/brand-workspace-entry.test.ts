@@ -2,6 +2,7 @@ import { ServerResponse, type IncomingMessage } from "node:http";
 import { describe, expect, it, vi } from "vitest";
 import { getCurrentCustomer } from "../../src/lib/auth/getCurrentCustomer.js";
 import { serveStatic } from "../../src/api/serve-static.js";
+import * as supabase from "../../src/clients/supabase.client.js";
 import { handleKlaviyoOAuthCallback } from "../../src/api/klaviyo-oauth.js";
 import { handleShopifyOAuthCallback } from "../../src/api/shopify-oauth.js";
 
@@ -40,6 +41,31 @@ it("returns no workspace if session verification fails", async () => {
   await serveStatic("/brand/settings/account", res, new URLSearchParams(), request);
   expect(res.statusCode).toBe(503);
   expect(res.getHeader("Cache-Control")).toContain("no-store");
+});
+
+it("reuses the authenticated Banner first read when opening Audience directly", async () => {
+  const id = "11111111-2222-4333-8444-555555555555";
+  const customer = { ...identity.customer, auth_user_id: identity.authUser.id };
+  const campaigns = [{ id, name: "Saved Banner", audienceGroups: [{ name: "All", cardScope: "all" }] }];
+  const rpc = vi.fn().mockResolvedValue({ data: { customer, campaigns }, error: null });
+  const client = vi.spyOn(supabase, "getSupabase").mockReturnValue({ rpc } as never);
+  try {
+    vi.mocked(getCurrentCustomer).mockImplementationOnce(async (_req, _res, lookup) => {
+      if (lookup) await lookup(identity.authUser.id);
+      return identity;
+    });
+    const res = response();
+    await serveStatic("/brand/magnets/campaigns/" + id, res, new URLSearchParams("step=audience"), request);
+    expect(res.statusCode).toBe(200);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_banner_editor_first_read", {
+      p_auth_user: identity.authUser.id, p_channel: "dtc", p_id: id,
+    });
+    const html = String(vi.mocked(res.end).mock.calls[0][0]);
+    const bootstrap = html.match(/<script id="initial-banner-detail" type="application\/json">(.*?)<\/script>/)?.[1];
+    expect(JSON.parse(bootstrap ?? "null")).toEqual({ detailId: id, channel: "dtc", campaigns });
+  } finally {
+    client.mockRestore();
+  }
 });
 
 it("strips invalid channel hints without replacing the preference", async () => {

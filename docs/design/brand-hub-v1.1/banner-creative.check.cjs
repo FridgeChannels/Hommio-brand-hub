@@ -283,7 +283,8 @@ test('activity banner carries the uploaded cover and link through grouped drafts
   const groups=[1,2].map(n=>({id:'10000000-0000-4000-8000-00000000000'+n,name:'Group '+n,type:'custom',cardScope:'all',
     batchIds:[],filters:[],exclusions:[],experience:{destinationType:'product',productId}}));
   const draft={name:'Summer activity',priority:3,startsAt:'2026-12-01T00:00:00Z',endsAt:'2031-01-01T00:00:00Z',
-    audienceMode:'groups',audienceVersion:'sn-v1',audienceGroups:groups,audienceSummary:{groups:groups.map(g=>({id:g.id,final:1,matching:1}))},
+    audienceMode:'groups',audienceVersion:'sn-v1',audienceGroups:groups,audienceSummary:{unique:2,matching:2,overlapping:0,
+      lastUpdated:'2026-12-07T01:44:00Z',groups:groups.map(g=>({id:g.id,final:1,matching:1}))},
     banner:{destinationType:'product',productId}};
   const row={...draft,id:campaignId,status:'draft',revision:1,blocks:[],draft};
   const writes=[];
@@ -349,6 +350,12 @@ test('activity banner carries the uploaded cover and link through grouped drafts
     const destination=review.getByRole('link',{name:target,exact:true});
     await destination.waitFor();
     const reviewSwitch=Math.round(performance.now()-switchStart);
+    assert.equal(await review.getByText(/audiences previewed/i).count(),0);
+    const reach=review.locator('.ab-review-reach');
+    assert.deepEqual(await reach.locator('dd').allTextContents(),['2']);
+    assert.deepEqual(await reach.locator('dt').allTextContents(),['Matched cards']);
+    await reach.getByText(/Last checked.*Dec 7, 2026/).waitFor();
+    await review.getByRole('heading',{name:'Targeting rules',exact:true}).waitFor();
     assert.equal(await destination.getAttribute('href'),target);
     await review.locator('img[src="'+thumbnail+'"]').waitFor();
     await page.getByRole('button',{name:'Save draft'}).click();

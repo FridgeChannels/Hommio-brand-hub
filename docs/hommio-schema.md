@@ -1116,6 +1116,8 @@ Excel 券复用 `fc_coupon_campaign`、`fc_coupon_code` 和 `hommio_coupon`。�
 
 2026-12-05 · Banner 直达 Creative／Review 时，若会话需要重新查账户资料，在验证登录 subject 后调用 `hommio_banner_editor_first_read`，一次返回该账户及同品牌、同渠道的单活动详情。函数仅授予 service_role 执行权限。已有有效身份缓存时复用原详情接口。[首屏合并查询](../supabase/migrations/20261205065644_hommio_banner_editor_first_read.sql)
 
+2026-12-07 · Banner Audience 直达复用上述首屏读取。编辑、预览及保存沿用现有规则与报告，界面以报告的去重数作为 Matched cards。
+
 ### 2026-12-05 · 品牌级消费者外观
 
 迁移 `20261205074107_hommio_brand_identity.sql` 为 `hommio_brand_setting` 增加 `brand_name`、`brand_logo_url`、`brand_wordmark_url`、`primary_color`、`secondary_color`、`website_url`。Settings → Brand 在 `/api/brand/identity` 校验当前品牌权限与输入，按 `customer_id` 一次 upsert 六项。账户昵称、钱包专用图与店铺跳转地址各自保留。首写无需磁贴参数行，保存的 `brand_name` 标识此品牌已使用新默认值，清空的品牌图片以 NULL 保存。

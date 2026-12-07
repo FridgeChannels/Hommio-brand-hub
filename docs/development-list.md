@@ -2879,3 +2879,116 @@ Chrome 实卡积分绘制复测为冷开 660 毫秒，两次切入为 674、362 
 云端执行补充（可开发）。按用户确认将正式每日任务迁到 GPT 云端，沿用北京时间 09:00。优先使用已授权的 Supabase 连接；每日读写只开放给已有管理身份或 Hommio 的服务器身份，普通用户、匿名角色及旧本机令牌无法执行。单次 QA 用既有 MOSH 设置和目标品牌过滤，只检验已选平台上的真实原帖、公开作者名与头像。同一任务在云端实跑并在 Library 核对回写后，视为切换完成。
 
 共享库已通过授权 Supabase 连接部署每日迁移 `20261207105633`。新接口按 MOSH QA 824 原配置读到修订 6。通过同一连接人工验收，核验 YouTube 原帖和 Jacob Zemer 官方头像，经每日回传函数新增 1 条，DTC Library 从 3 条增为 4 条。4180 实际按 YouTube 筛选并打开详情，两处头像已加载。云端调度仍待网页版登录及首轮验收。桌面任务入口拒绝 Cloud 执行环境，原本机任务保持暂停。
+
+### 2026-12-07 · F14 Banner 用规则配置一个 Audience（可开发）
+
+品牌运营在 DTC 和 Amazon 的正式 Banner Audience 中，用同一表单区设置规则名称、卡范围和选填筛选。规则之间明确显示 OR，筛选内沿用 AND 和 OR。所有规则由一个 Preview Audience 操作一起预览，右栏只显示合并后按登记 SN 去重的 Matched cards。编辑后提示重新预览，缺值在所属规则内提示。正式 Audience 与 Review 不显示 Group matches、Cards in multiple groups 及其重复统计，也不以 Groups 命名配置区或操作。共用 Summary 的 Survey 和浏览器样例同样移除总匹配和重叠统计。取代 12 月 3 日「恢复右侧 Audience Summary 指标」的重复统计要求。
+
+| 可执行性 | 结论 |
+| --- | --- |
+| 规则与草稿 | 通过。现有预览可一次接收多条规则并返回去重结果。复用规则 ID、范围、旧条件和已有保存／发布合同。共用问卷和浏览器样例保留原有逐条预览。 |
+| 验收 | 4180 直达及从 Basic 切入，以已保存的规则名和卡范围绘制为终点。用实际 DTC 草稿及受控 DTC／Amazon 数据检查多规则 OR、AND、批次必选、重叠去重、失效重试、草稿保存重开与 Review。检查窄窗、常规桌面、大屏及 150% 缩放。 |
+
+验收记录。4180 Tuft & Paw DTC 的 Shop Now! 规则 All 和全卡范围已读到。编辑中实点两个重叠规则，合并仍为 6 张，Review 显示同一去重数字。浏览器内直达 509–1032 ms，五次有两次略超 1 秒，慢段为详情请求。编辑从 Basic 切入约 191 ms，只读步骤切入约 96 ms。受控 Chromium 覆盖 809／1259／1920 px 和 1150 px／150% 缩放、DTC／Amazon 两渠道、预览失败重试与草稿保存重开。Amazon 真实账号待验。
+
+### 2026-12-07 · F14 Review 移除受众预览进度提示（可开发）
+
+品牌运营在 Banner 的已保存详情或向导 Review 查看 Audience Summary 时，移除「N of M audiences previewed」一行，继续显示匹配指标、Last checked 和 Audience Segments。此条细化 12 月 4 日的 Review 摘要展示规则。Audience 编辑步骤和独立样例预览继续显示预览进度，发布校验沿用既有规则。
+
+| 可执行性 | 结论 |
+| --- | --- |
+| 渲染 | 通过。共用摘要可按所在页面决定是否渲染预览进度，直接复用现有统计。 |
+| 验收 | 先复现 Review 的原提示。验证已有分组数据的指标、时间及分组，检查 Audience 编辑进度。4180 以真实 Unique cards 数字可见计时，直达与列表进入均在一秒内，并验证步骤切换、桌面窄窗、大屏和 150% 缩放。 |
+
+验收记录。4180 Tuft & Paw DTC 的 Shop Now! Review 受众摘要显示 6、6、0，核对 Last checked 和分组明细。Unique cards 的 6 直达 829–842 ms、列表进入 916–919 ms、Audience 切回 84 ms。受控 Chromium 验证正式分组草稿及浏览器草稿的 Review、编辑进度和桌面缩放。
+
+### 2026-12-07 · F14 Banner Card range 的全卡选项文案（可开发）
+
+DTC 和 Amazon 品牌运营在 Banner 的 Audience 步骤查看 Card range 时，值 `all` 显示为 All registered cards。Selected batches 仍可选，全卡覆盖仍由当前品牌和渠道决定。此条细化同日「F14 Banner 用规则配置一个 Audience」的卡范围字段文案。
+
+| 可执行性 | 结论 |
+| --- | --- |
+| 渲染 | 通过。仅修改 Banner 范围控件的选项文字，共用 Survey 的文案沿用现有约定。 |
+| 验收 | 先复现旧标签。在 4180 验证已保存规则的范围、两个选项及批次选择行为。以已保存规则及其选中范围可见计时，直达及从同一 Banner 的相邻步骤切入各一秒内，覆盖桌面窄窗、大屏及 150% 缩放。 |
+
+验收记录。4180 Tuft & Paw DTC 的 Shop Now! 已保存规则在编辑器中选中 All registered cards，打开编辑和从 Basic 切入分别为 332 和 127 ms。当前账号无已保存草稿，已发布只读 Audience 直达为 1155–2263 ms，含浏览器控制开销。受控 DTC／Amazon 已保存草稿的直达／步骤切入为 71–168／33–34 ms，覆盖 809／1259／1920 px 和 1150 px／150% 缩放。
+
+### 2026-12-07 · F14 Banner Card range 收起与展开文案（可开发）
+
+按两处 Card range 批注，正式 Banner Audience 的全量范围在收起时显示 All Batches。展开仅显示 Select Magnets 和 Select Batches，前者对应现有全量范围，后者打开现有批次复选区。此条取代同日「F14 Banner Card range 的全卡选项文案」。预览、保存及渠道匹配沿用原有范围值，共用 Survey 沿用原文案。
+
+可执行性通过。复用原生下拉、块内批次列表及现有范围值。4180 验证已保存范围绘制、两项菜单、选中批次、切回全量与预览，覆盖桌面窄窗、常规桌面、大屏和 150% 缩放。
+
+验收记录。Tuft & Paw DTC 的 Shop Now! 实测选中 B01 匹配 2 张，切回 All Batches 匹配 6 张。只读已保存范围直达 832–938 ms，编辑从 Basic 切入并显示已保存范围约 98 ms，含应用内浏览器控制开销。受控非空草稿直达／切入为 74–211／31–42 ms，覆盖四档桌面及 DTC／Amazon。
+
+### 2026-12-07 · F14 Banner Filters 移除上边线（可开发）
+
+品牌运营编辑 Banner Audience 时，Card range 与 Filters 之间只用留白分隔。Filters 下边线、条件卡片及筛选操作沿用现有规格。此条细化同日「Banner 用规则配置一个 Audience」的规则卡布局。
+
+可执行性通过。调整正式 Banner 的 Filters 样式。4180 以已保存规则名和卡范围为首屏字段，验证直达和切入，并实点 Add Filter 后检查上边线、下边线和筛选操作。覆盖桌面窄窗、大屏和 150% 缩放。
+
+验收记录。4180 Tuft & Paw DTC 的 Shop Now! 实点添加和移除筛选，预览仍匹配 6 张磁贴。真机只读范围直达 943–2113 ms，Basic 切入编辑约 105 ms，含应用内浏览器控制开销。受控 DTC／Amazon 的已保存范围直达／切入为 115–187／33–45 ms，四档桌面上边线均为 0。
+
+### 2026-12-07 · F14 Banner Audience 移除新增规则按钮（可开发）
+
+按 Shop Now! 批注，正式 Banner Audience 移除 Add another rule 按钮。既有规则仍可编辑并按 OR 合并预览。规则内的 Add Filter 与 Add OR condition 沿用现有流程。此条更新同日「Banner 用规则配置一个 Audience」的编辑入口。
+
+可执行性通过。只调整正式 Banner 编辑输出。4180 验证单条和历史多条规则均无该按钮，走通规则内筛选、预览和草稿保存重开。以已有规则名和卡范围验收直达及切入，覆盖窄窗、大屏和缩放。
+
+验收记录。4180 Tuft & Paw DTC 的 Shop Now! 已保存范围直达 472–803 ms，从 Basic 切入编辑约 113 ms。确认按钮移除、Add Filter 与 Add OR condition 可用、预览仍匹配 6 张。受控 DTC／Amazon 验证单条和历史多条规则，以及多规则编辑、合并预览、保存重开和四档桌面布局。
+
+### 2026-12-07 · F14 Banner Audience 移除整条规则删除按钮（可开发）
+
+按 Shop Now! 批注，正式 Banner Audience 移除规则卡片底部的 Remove rule 按钮。筛选行的 Remove 继续移除单条筛选，已有规则仍可编辑和合并预览。此条补充同日「Banner Audience 移除新增规则按钮」的编辑范围。
+
+可执行性通过。只调整正式 Banner 的规则卡渲染。4180 验证实际规则卡无整条删除按钮，实点单条筛选的添加、移除和预览。以已保存规则名和卡范围核对直达及切入，并用受控数据验证单条及历史多条规则、桌面宽度与缩放。
+
+验收记录。4180 Tuft & Paw DTC 的 Shop Now! 编辑器内无 Remove rule。实点添加与移除筛选，规则仍在，预览为 6 张。真实已存范围只读直达 426–1114 ms，Basic 切入编辑 97 ms，含浏览器控制开销。受控 DTC／Amazon 直达／切入为 73–195／31–34 ms，覆盖四档桌面、历史多条规则和保存重开。
+
+### 2026-12-07 · F14 Banner Audience 规则卡移除内部分隔线（可开发）
+
+按标注，正式 Banner 的规则卡内部用留白和 AND／OR 文字区分批次与筛选内容。移除 Filters 底线及规则内 OR 两侧的分隔线，保留输入控件和卡片轮廓。此条取代同日「Banner Filters 移除上边线」中关于底线的约定。
+
+可执行性通过。只调整正式 Banner 规则卡样式。4180 实点选择批次、添加筛选和 OR 条件，检查卡内分隔线和控件，核验已保存范围直达及切入。覆盖桌面窄窗、大屏与缩放。
+
+验收记录。4180 Tuft & Paw DTC 的 Shop Now! 选中 B01 并打开两段筛选后，卡内横线消失，OR 文字及控件边框可见。真实只读直达 907–1448 ms，Basic 切入编辑约 100 ms，含应用内浏览器控制开销。受控 DTC／Amazon 直达／切入为 75–203／31–35 ms。
+
+### 2026-12-07 · F14 Banner 筛选删除改用叉号（可开发）
+
+按两处批注，正式 Banner Audience 的每条筛选行用叉号图标移除该筛选。图标按钮保留可访问名称，继续沿用每行的删除行为。此条细化同日「移除整条规则删除按钮」保留的筛选行操作。
+
+可执行性通过。复用工作区图标按钮及现有事件。4180 实点两条筛选，核对图标显示和键盘或鼠标删除、规则保留及预览。以已有规则名和卡范围核验直达及切入，覆盖桌面窄窗、大屏与缩放。
+
+验收记录。4180 Tuft & Paw DTC 的 Shop Now! 两条筛选均显示叉号，Enter 移除第二条后第一条所选值仍在，鼠标移除第一条后 B01 预览为 2 张。只读范围直达 918–1082 ms，Basic 切入约 106 ms，含浏览器控制开销。受控 DTC／Amazon 直达／切入为 67–180／32–49 ms，覆盖四档桌面。
+
+### 2026-12-07 · F14 Banner 在筛选底部选择 AND 或 OR（可开发）
+
+按 Shop Now! 的 Add Filter 批注，正式 Banner Audience 在筛选列表底部添加第一条。已有筛选时，底部并排显示 Add AND condition 和 Add OR condition。AND 追加到最后一段，OR 新开一段。已有多段时，前面的段仍可添加自身的 AND 条件。此条细化「Banner 用规则配置一个 Audience」的筛选入口。
+
+可执行性通过。复用现有追加、删除、焦点和预览事件。4180 验证空状态、两个并排入口、追加位置、原筛选数据保存重开，以及已保存规则范围直达与切入。覆盖桌面宽度及缩放。
+
+验收记录。4180 Tuft & Paw DTC 的 Shop Now! 实测从首条筛选在底部选择 AND 再选择 OR，两按钮同一行，条件段分别含两条及一条，B01 预览返回 0。只读范围直达 1167–1333 ms，从 Basic 切入编辑约 112 ms，含应用内浏览器控制开销。受控 DTC／Amazon 的直达／切入为 80–217／32–39 ms。
+
+### 2026-12-07 · F14 Banner Card range 默认显示 Select Magnets（可开发）
+
+按 Card range 批注，正式 Banner 新建规则及已保存的全量规则选中并显示 Select Magnets。指定批次选中并显示 Select Batches。此条取代同日「Banner Card range 收起与展开文案」中的 All Batches 状态名。两种范围值、批次选择和预览逻辑沿用现有规格。
+
+可执行性通过。复用原生下拉。4180 验证新建、已有全量与指定批次的显示，实点切换及预览，记录已存范围直达及切入。覆盖桌面窄窗、大屏和缩放。
+
+验收记录。4180 Tuft & Paw DTC 的新建 Banner 和 Shop Now! 均实测默认显示 Select Magnets。选中 B01 预览 2 张，切回 Select Magnets 预览 6 张。真实只读范围直达 878–1198 ms，Basic 切入约 96 ms，含浏览器控制开销。受控 DTC／Amazon 的直达／切入为 78–214／32–33 ms。
+
+### 2026-12-07 · F14 Banner Audience Name 与默认名称（可开发）
+
+按 Shop Now! 两处批注，正式 Banner Audience 的名称字段显示 Audience Name，新建 Banner 的首条人群规则默认填入 Audience 1。已保存的名称继续原样回读，空名称提示与字段一致。此条更新同日「Banner 用规则配置一个 Audience」的名称文案。
+
+可执行性通过。复用现有人群初始化及名称字段。4180 核对新建值、已有名称、修改及草稿回读、空名称校验和预览，记录已保存名称直达及切入。覆盖桌面宽度与缩放。
+
+验收记录。4180 Tuft & Paw DTC 的 Shop Now! 已存名 All 正常回读，清空时提示 Enter an audience name，填回后预览为 6 张。新建 Banner 自动填入 Audience 1。真实已保存名称直达 889–1122 ms，Basic 切入约 110 ms，含浏览器控制开销。受控 DTC／Amazon 直达／切入为 72–198／31–34 ms。
+
+### 2026-12-07 · F14 Banner Audience 移除配置区重复标题（可开发）
+
+按 Shop Now! 的标题区批注，正式 Banner 编辑 Audience 时移除 Targeting rules 及 Cards that match any rule are included.。配置卡片直接接在 Audience 步骤说明下方，审核与已保存只读详情仍使用各自的摘要标题。此条细化同日「Banner 用规则配置一个 Audience」的编辑区呈现。
+
+可执行性通过。调整正式 Banner 的编辑布局。4180 核对配置区、已存名称直达与切入、预览操作以及 Review 摘要，覆盖桌面宽度和缩放。
+
+验收记录。4180 Tuft & Paw DTC 的 Shop Now! 配置卡与 Audience Summary 顶部对齐，已保存名称 All 可见，预览为 6 张。真实名称只读直达 1135–1487 ms，从 Basic 切入编辑约 105 ms，含浏览器控制开销。受控 DTC／Amazon 的直达／切入为 77–182／32–34 ms，覆盖四档桌面及 Review。

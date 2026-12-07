@@ -73,6 +73,198 @@ async function openNewBrowserDraft(page){
 const summaryFor = groups => ({matching:18,unique:18,overlapping:0,eligible:48,lastUpdated:'2026-12-03T00:00:00Z',
   groups:groups.map((group,index)=>({id:group.id,priority:index+1,matching:index?0:18,final:index?0:18,covered:48}))});
 
+test('registered Banner previews OR rules as one audience and shows only the deduplicated reach', async t => {
+  const browser=await browserForTest();
+  const html=(await readFile(join(__dirname,'index.html'),'utf8')).replace('<head>','<head><base href="/brand-ui-assets/">');
+  try {
+    for(const [width,zoom,channel] of [[809,1,'dtc'],[1259,1,'dtc'],[1920,1,'amazon'],[1150,1.5,'dtc']]){
+      const context=await browser.newContext({viewport:{width,height:886}});
+      await context.addInitScript(zoom=>addEventListener('DOMContentLoaded',()=>{document.documentElement.style.zoom=zoom;}),zoom);
+      const page=await context.newPage();
+      page.setDefaultTimeout(3500);
+      const errors=[];
+      page.on('pageerror',error=>errors.push(error.message));
+      const first={id:'b186d1a9-5d87-4be5-82e8-53166fcb9dd8',type:'custom',name:'All',cardScope:'all',batchIds:[],filters:[],exclusions:[]};
+      const batchId='8d675b70-7928-44dc-95d5-903695a02ae7';
+      const report=groups=>({eligible:6,unique:6,matching:groups.length===1?6:8,overlapping:groups.length===1?0:2,
+        lastUpdated:'2026-12-07T01:44:00Z',groups:groups.map((group,index)=>({id:group.id,matching:index?2:6,final:index?2:6}))});
+      let draft={name:'Saved Banner',priority:3,startsAt:'2026-12-01T00:00:00Z',endsAt:'2099-01-01T00:00:00Z',
+        audienceMode:'groups',audienceVersion:'sn-v1',audienceGroups:[first],audienceSummary:report([first]),
+        banner:{imageUrl:origin+'/brand-ui-assets/community-samples/brownie-hero.webp',destinationType:'activity',url:'https://example.com/banner'}};
+      const requests=[];
+      let fail=true, zero=false;
+      await page.route('**/brand/magnets/campaigns/**',route=>route.fulfill({contentType:'text/html',body:html}));
+      await page.route('**/api/**',route=>{
+        const request=route.request(),url=new URL(request.url()),path=url.pathname;
+        if(path==='/api/auth/me')return route.fulfill({json:{customer:{id:826},access:{canWriteConfig:true}}});
+        if(path.endsWith('/audience/preview')){
+          const {groups}=request.postDataJSON();
+          requests.push([url.searchParams.get('channel'),groups]);
+          if(fail){fail=false;return route.fulfill({status:503,json:{error:'Service unavailable'}});}
+          return route.fulfill({json:zero?{...report(groups),unique:0,matching:0,overlapping:0,
+            groups:groups.map(group=>({id:group.id,matching:0,final:0}))}:report(groups)});
+        }
+        if(path.endsWith('/audience'))return route.fulfill({json:{batches:[{id:batchId,label:'Winter Batch'}],filters:[
+          {key:'purchase_intent',label:'Purchase Intent',options:[{value:'High',label:'High'}]},
+          {key:'household_size',label:'Household Size',options:[{value:'2',label:'2'}]},
+        ]}});
+        if(path.endsWith('/campaigns')&&request.method()==='POST'){
+          draft=request.postDataJSON().data;
+          return route.fulfill({json:{id}});
+        }
+        if(path.endsWith('/campaigns'))return route.fulfill({json:{campaigns:[{...draft,id,status:'draft',revision:1,draft,blocks:[]}]}});
+        if(path.endsWith('/editor'))return route.fulfill({json:{products:[],surveys:[],rewardCoupons:[]}});
+        return route.fulfill({json:{}});
+      });
+      const edit=start+id+'?step=audience&channel='+channel;
+      const cards=page.locator('[data-audience-card]'),rule=cards.first(),second=cards.nth(1);
+      const ruleName=rule.getByRole('textbox',{name:'Audience Name',exact:true});
+      const summary=page.getByRole('complementary',{name:'Audience Summary'});
+      const previewButton=summary.getByRole('button',{name:'Preview Audience',exact:true});
+      const absent=/\bgroups?\b|Total Matching|Overlapping|audiences previewed|Preview details/i;
+      const direct=await visibleTime(ruleName,()=>page.goto(edit,{waitUntil:'commit'}),'All');
+      assert.equal(await page.getByRole('heading',{name:'Targeting rules',exact:true}).count(),0);
+      assert.equal(await page.getByText('Cards that match any rule are included.',{exact:true}).count(),0);
+      const range=rule.getByLabel('Card range');
+      const addRule=page.getByRole('button',{name:'Add another rule',exact:true});
+      const removeRule=page.getByRole('button',{name:'Remove rule',exact:true});
+      assert.equal(await range.inputValue(),'all');
+      assert.equal(await addRule.count(),0);
+      assert.equal(await removeRule.count(),0);
+      assert.equal(await range.locator('option:checked').textContent(),'Select Magnets');
+      assert.deepEqual(await range.locator('option').allTextContents(),['Select Magnets','Select Batches']);
+      await range.selectOption({label:'Select Magnets'});
+      assert.equal(await range.locator('option:checked').textContent(),'Select Magnets');
+      assert.equal(await rule.getByRole('button',{name:'Preview Audience',exact:true}).count(),0);
+      assert.equal(await metricValue(summary,'Matched cards').textContent(),'6');
+      assert.doesNotMatch(await page.locator('.ab-page').innerText(),absent);
+      const savedSecond={...first,id:'91fc2c41-9d7c-4ead-97ed-7f4ba9577a2b',name:'Rule 2'};
+      draft={...draft,audienceGroups:[first,savedSecond],audienceSummary:null};
+      await page.goto(edit,{waitUntil:'commit'});
+      const secondName=second.getByRole('textbox',{name:'Audience Name',exact:true});
+      assert.equal(await secondName.inputValue(),savedSecond.name);
+      assert.equal(await addRule.count(),0);
+      assert.equal(await removeRule.count(),0);
+      assert.equal(await page.locator('.ab-build > .ab-or').innerText(),'OR');
+      assert.equal(await metricValue(summary,'Matched cards').textContent(),'—');
+      await secondName.fill('');
+      await previewButton.click();
+      await second.getByRole('alert').filter({hasText:'Enter an audience name.'}).waitFor();
+      await secondName.fill('Winter shoppers');
+      const secondRange=second.getByLabel('Card range');
+      await secondRange.selectOption({label:'Select Batches'});
+      assert.equal(await secondRange.inputValue(),'batches');
+      await previewButton.click();
+      await second.getByRole('alert').filter({hasText:'Select at least one batch.'}).waitFor();
+      assert.equal(requests.length,0);
+      await second.getByLabel('Winter Batch').check();
+      const filterActions=second.locator('.ab-filter-actions');
+      const addFilter=filterActions.getByRole('button',{name:'Add Filter',exact:true});
+      const addAnd=filterActions.getByRole('button',{name:'Add AND condition',exact:true});
+      const addOr=filterActions.getByRole('button',{name:'Add OR condition',exact:true});
+      assert.equal(await second.locator('.ab-filter-head button').count(),0);
+      assert.deepEqual(await filterActions.getByRole('button').allTextContents(),['Add Filter']);
+      await addFilter.click();
+      const [topBorder,bottomBorder,clauseBorder]=await second.locator('.ab-filters').evaluate(el=>{
+        const style=getComputedStyle(el);
+        return [style.borderBlockStartWidth,style.borderBlockEndWidth,getComputedStyle(el.querySelector('.ab-clause')).borderBlockEndWidth];
+      });
+      assert.equal(topBorder,'0px');
+      assert.equal(bottomBorder,'0px');
+      assert.ok(parseFloat(clauseBorder)>0);
+      const attributes=second.getByRole('combobox',{name:'Attribute',exact:true});
+      const values=second.getByRole('combobox',{name:'Value',exact:true});
+      const removeFirst=second.getByRole('button',{name:'Remove filter 1',exact:true});
+      assert.equal(await removeFirst.textContent(),'');
+      assert.equal(await removeFirst.locator('svg path').getAttribute('d'),'m6 6 12 12M6 18 18 6');
+      await removeFirst.click();
+      assert.equal(await attributes.count(),0);
+      assert.equal(await cards.count(),2);
+      await addFilter.click();
+      await attributes.first().selectOption('purchase_intent');
+      await values.first().selectOption('High');
+      assert.deepEqual(await filterActions.getByRole('button').allTextContents(),['Add AND condition','Add OR condition']);
+      assert.equal(await second.getByRole('button',{name:'Add Filter',exact:true}).count(),0);
+      assert.equal(await filterActions.evaluate(el=>getComputedStyle(el).display),'flex');
+      await addAnd.click();
+      assert.equal(await second.locator('.ab-clause').count(),1);
+      assert.equal(await attributes.count(),2);
+      await second.getByRole('button',{name:'Remove filter 2',exact:true}).click();
+      await addOr.click();
+      const innerOr=second.locator('.ab-filters > .ab-or');
+      assert.equal(await innerOr.innerText(),'OR');
+      assert.deepEqual(await innerOr.evaluate(el=>['::before','::after'].map(side=>getComputedStyle(el,side).content)),['none','none']);
+      await attributes.last().selectOption('household_size');
+      await values.last().selectOption('2');
+      const clauses=second.locator('.ab-clause');
+      await addAnd.click();
+      assert.equal(await clauses.first().locator('.ab-filter-row').count(),1);
+      assert.equal(await clauses.last().locator('.ab-filter-row').count(),2);
+      const removeSecond=second.getByRole('button',{name:'Remove filter 2',exact:true});
+      assert.equal(await removeSecond.textContent(),'');
+      assert.equal(await removeSecond.locator('svg path').getAttribute('d'),'m6 6 12 12M6 18 18 6');
+      await removeSecond.press('Enter');
+      assert.deepEqual(await attributes.evaluateAll(controls=>controls.map(control=>control.value)),['purchase_intent','household_size']);
+      await clauses.first().getByRole('button',{name:'Add AND condition',exact:true}).click();
+      await attributes.nth(1).selectOption('household_size');
+      await values.nth(1).selectOption('2');
+      await previewButton.click();
+      await summary.getByRole('alert').filter({hasText:'Preview failed'}).waitFor();
+      await previewButton.click();
+      await metricValue(summary,'Matched cards').getByText('6',{exact:true}).waitFor();
+      assert.equal(requests.length,2);
+      assert.deepEqual(requests[1],requests[0]);
+      const [requestChannel,rules]=requests[1];
+      assert.equal(requestChannel,channel);
+      assert.deepEqual(rules[0],first);
+      assert.deepEqual(rules[1].batchIds,[batchId]);
+      assert.deepEqual(rules[1].filters,[[{filter:'purchase_intent',operator:'is',values:['High']},
+        {filter:'household_size',operator:'is',values:['2']}],[{filter:'household_size',operator:'is',values:['2']}]]);
+      assert.equal(await summary.locator('dt').count(),1);
+      assert.doesNotMatch(await page.locator('.ab-page').innerText(),absent);
+      await page.getByRole('button',{name:'Save draft',exact:true}).click();
+      await page.getByText('Draft saved.',{exact:true}).waitFor();
+      await page.goto(edit,{waitUntil:'commit'});
+      await metricValue(summary,'Matched cards').getByText('6',{exact:true}).waitFor();
+      assert.equal(await secondName.inputValue(),'Winter shoppers');
+      assert.equal(await secondRange.locator('option:checked').textContent(),'Select Batches');
+      assert.equal(await second.getByLabel('Winter Batch').isChecked(),true);
+      await page.getByRole('button',{name:'01 Basic Information',exact:true}).click();
+      const switched=await visibleTime(ruleName,()=>page.getByRole('button',{name:'02 Audience',exact:true}).click(),'All');
+      assert.ok(direct<1000&&switched<1000,`Saved rule ${direct}/${switched} ms`);
+      const noOverflow=await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1);
+      assert.equal(noOverflow,true,`viewport ${width} zoom ${zoom}`);
+      await page.getByRole('button',{name:'Next',exact:true}).click();
+      await page.getByRole('button',{name:'Next',exact:true}).click();
+      const review=page.getByRole('region',{name:'Campaign review'});
+      await metricValue(review,'Matched cards').getByText('6',{exact:true}).waitFor();
+      assert.equal(await review.getByRole('heading',{name:'Targeting rules',exact:true}).count(),1);
+      assert.doesNotMatch(await review.innerText(),absent);
+      await page.getByRole('button',{name:'02 Audience',exact:true}).click();
+      zero=true;
+      await previewButton.click();
+      await metricValue(summary,'Matched cards').getByText('0',{exact:true}).waitFor();
+      await secondRange.selectOption({label:'Select Magnets'});
+      assert.equal(await secondRange.inputValue(),'all');
+      assert.equal(await secondRange.locator('option:checked').textContent(),'Select Magnets');
+      assert.equal(await second.getByLabel('Winter Batch').count(),0);
+      await previewButton.click();
+      await metricValue(summary,'Matched cards').getByText('0',{exact:true}).waitFor();
+      assert.equal(requests.at(-1)[1][1].cardScope,'all');
+      assert.deepEqual(requests.at(-1)[1][1].batchIds,[]);
+      await page.goto(start+'new?step=audience&channel='+channel,{waitUntil:'commit'});
+      assert.equal(await ruleName.inputValue(),'Audience 1');
+      assert.equal(await range.locator('option:checked').textContent(),'Select Magnets');
+      assert.equal(await range.inputValue(),'all');
+      assert.deepEqual(errors,[]);
+      t.diagnostic(`${channel} ${width}px ${zoom}x saved rule direct/step ${direct}/${switched} ms`);
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test('Banner first step offers five priority choices and puts Back at the upper left', async () => {
   const browser=await browserForTest();
   try {
@@ -225,8 +417,7 @@ test('audiences preview all matches independently without group priority', async
     assert.equal(await second.getByText('Already Assigned',{exact:true}).count(),0);
     assert.deepEqual(await summary.getByRole('heading').allTextContents(),['Audience Summary']);
     assert.equal(await metricValue(summary,'Unique Households').textContent(),'18');
-    assert.equal(await metricValue(summary,'Total Matching Households').textContent(),'36');
-    assert.equal(await metricValue(summary,'Overlapping Households').textContent(),'18');
+    assert.deepEqual(await summary.locator('dt').allTextContents(),['Unique Households']);
     assert.equal(await summary.getByRole('button',{name:/Move Audience/}).count(),0);
     assert.equal(await finalHouseholds(first).textContent(),'18');
     await attribute.selectOption('price_preference');
@@ -276,7 +467,8 @@ test('audiences preview all matches independently without group priority', async
     await page.getByRole('heading',{name:'Audience Segments',exact:true}).waitFor();
     assert.equal(await page.getByText(catalogProduct.title,{exact:true}).count(),1);
     const review=page.getByRole('region',{name:'Campaign review'});
-    await review.getByText('Overlapping Households',{exact:true}).waitFor();
+    await metricValue(review,'Unique Households').getByText('18',{exact:true}).waitFor();
+    assert.deepEqual(await review.locator('.ab-review-reach dt').allTextContents(),['Unique Households']);
     const groups=review.locator('.ab-review-segments li');
     assert.equal(await groups.count(),2);
     assert.match(await groups.first().innerText(),/Purchase Intent.*High/i);
@@ -317,7 +509,7 @@ test('audiences preview all matches independently without group priority', async
   }
 });
 
-test('right summary restores distinct overlaps for a saved draft and drops stale results', async () => {
+test('right summary restores deduplicated reach for a saved draft and drops stale results', async () => {
   const browser=await browserForTest();
   try {
     const page=await browser.newPage({viewport:{width:1259,height:886}});
@@ -332,25 +524,19 @@ test('right summary restores distinct overlaps for a saved draft and drops stale
     const summary=page.getByRole('complementary',{name:'Audience Summary'});
     await summary.waitFor();
     const unique=metricValue(summary,'Unique Households');
-    const matching=metricValue(summary,'Total Matching Households');
-    const overlap=metricValue(summary,'Overlapping Households');
     assert.equal(await summary.getByText('Unique Households',{exact:true}).count(),1);
-    await overlap.getByText('18',{exact:true}).waitFor();
-    assert.equal(await unique.textContent(),'18');
-    assert.equal(await matching.textContent(),'54');
+    assert.deepEqual(await summary.locator('dt').allTextContents(),['Unique Households']);
+    await unique.getByText('18',{exact:true}).waitFor();
     await summary.getByText(/Sample data updated.*Dec 3, 2026/).waitFor();
     const third=audience(page,'Audience 3');
     await preview(third);
     await finalHouseholds(third).getByText('18',{exact:true}).waitFor();
-    assert.equal(await overlap.textContent(),'18');
+    assert.equal(await unique.textContent(),'18');
     const second=audience(page,'Audience 2');
     await second.getByRole('combobox',{name:'Value',exact:true}).selectOption('Low');
-    assert.equal(await matching.textContent(),'36');
-    assert.equal(await overlap.textContent(),'18');
+    assert.equal(await unique.textContent(),'18');
     await preview(second);
     await unique.getByText('33',{exact:true}).waitFor();
-    assert.equal(await matching.textContent(),'51');
-    assert.equal(await overlap.textContent(),'18');
     assert.deepEqual(blocked,[]);
   } finally {
     await browser.close();
@@ -374,7 +560,7 @@ test('old remaining audiences exclude matches from all other groups regardless o
     await finalHouseholds(other).getByText('18',{exact:true}).waitFor();
     const summary=page.getByRole('complementary',{name:'Audience Summary'});
     assert.equal(await metricValue(summary,'Unique Households').textContent(),'48');
-    assert.equal(await metricValue(summary,'Overlapping Households').textContent(),'0');
+    assert.deepEqual(await summary.locator('dt').allTextContents(),['Unique Households']);
     await other.getByRole('combobox',{name:'Value',exact:true}).selectOption('Low');
     assert.equal(await finalHouseholds(remaining).textContent(),'—');
     await preview(remaining);
@@ -496,9 +682,11 @@ test('browser draft counts and experiences paint within one second across deskto
         expSwitch:await visibleTime(experience,()=>openStep('03 Creative'),catalogProduct.id),
         expDirect:await visibleTime(experience,()=>navigate('experience'),catalogProduct.id),
         reviewSwitch:await visibleTime(review,()=>openStep('04 Review')),
-        reviewDirect:await visibleTime(review,()=>navigate('review')),
-        audienceSwitch:await visibleTime(count,()=>openStep('02 Audience'))
+        reviewDirect:await visibleTime(review,()=>navigate('review'))
       };
+      assert.equal(await page.getByRole('region',{name:'Campaign review'}).getByText(/audiences previewed/i).count(),0);
+      timings.audienceSwitch=await visibleTime(count,()=>openStep('02 Audience'));
+      await summary.getByText('1 of 1 audiences previewed',{exact:true}).waitFor();
       t.diagnostic(`${width}px at ${Math.round(zoom*100)}% zoom: ${JSON.stringify(timings)} ms`);
       for(const [key,value] of Object.entries(timings)) assert.ok(value<=1000,`${key} took ${value} ms`);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);

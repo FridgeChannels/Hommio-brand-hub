@@ -54,7 +54,7 @@ export async function serveStatic(
     const savedChannel = /(?:^|;\s*)hommio_channel=([^;]*)/.exec(req?.headers.cookie ?? "")?.[1];
     const editorChannel = savedChannel === "amazon" ? "amazon" : "dtc";
     const editorId = !destination && !query.has("channel") && query.get("preview") !== "local" &&
-      ["creative","experience","review"].includes(query.get("step") || "") &&
+      ["audience","creative","experience","review"].includes(query.get("step") || "") &&
       /^\/brand\/magnets\/campaigns\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(route)?.[1];
     let initialCampaign: {detailId:string; channel:string; campaigns:unknown[]} | undefined;
     const lookupEditorCustomer = async (authUserId: string) => {

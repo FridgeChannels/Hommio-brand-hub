@@ -1321,7 +1321,7 @@
   function wizard() {
     let c=ui.manage?campaign(ui.cKey):draft();
     let audienceLoading='';
-    const catalogNeeded=ui.step===1||c.audienceGroups?.some(g=>g.cardScope==='batches'||g.filters?.length||g.exclusions?.length);
+    const catalogNeeded=(ui.step===1&&!ui.manage)||c.audienceGroups?.some(g=>g.cardScope==='batches'||g.filters?.length||g.exclusions?.length);
     if(registeredAudience(c)&&ui.step>=1&&catalogNeeded){
       audienceLoading=loadAudienceResources(c);
       if(audienceLoading&&(ui.step!==1||ui.manage))return audienceLoading;
@@ -1329,7 +1329,7 @@
     if(groupedAudience(c)&&!savedGuidedDraft(c)&&!ui.manage&&ui.step>1){
       if(!campaignAudience.usable(c)){
         selectCampaignStep(1);
-        ui.error='Preview each audience before continuing.';
+        ui.error=registeredAudience(c)?'Preview the audience before continuing.':'Preview each audience before continuing.';
       }
     }
     if(!ui.manage&&ui.step===reviewStep&&!savedGuidedDraft(c)){
@@ -1388,7 +1388,8 @@
     const c=draft();
     ui.error=next>0?basicError(c):'';
     if(!ui.error&&next>1&&(liveFulfillment?!liveAudienceValid(c):!audience(c).length)) ui.error=groupedAudience(c)?
-      'Preview each audience before continuing.':liveFulfillment?'Choose all cards or complete the audience conditions.':'Choose audience conditions that match at least one household.';
+      (registeredAudience(c)?'Preview the audience before continuing.':'Preview each audience before continuing.'):
+      liveFulfillment?'Choose all cards or complete the audience conditions.':'Choose audience conditions that match at least one household.';
     if(!ui.error&&next===reviewStep){
       const editor=bannerEditor();
       ui.error=creativeError(c)||(editor.candidate||editor.busy?'Confirm a Banner image before continuing.':'');
@@ -1473,7 +1474,7 @@
     }
     if(groupedAudience(c))return campaignAudience.render(c,ui.manage);
     return '<div class="ab-page"><header class="ab-heading"><h2>Audience</h2></header>'+
-      panel('Audience Groups','<p class="muted">This campaign uses its saved card conditions.</p>'+dl([
+      panel('Saved card conditions',dl([
       ['Matching conditions',h(c.audienceMode==='all'?'All cards in this channel':c.conditions.map(liveConditionValue).join(' · '))],
       ['Matched cards',campaignCountLabel(c.matchCount)]
     ])+(!ui.manage?btn('Choose card dimensions','mx-use-card-dimensions') : ''))+'</div>';
@@ -1977,7 +1978,8 @@
       :!liveFulfillment?banner(c):null;
     const bannerTitle=c.productId?'Product':'Banner destination';
     const legacyDestinations=groupedAudience(c)&&!c.productId&&!c.bannerUrl&&c.audienceGroups?.some(group=>group.experience?.destinationType);
-    const bannerValue=legacyDestinations?'See audience segments':browserAudience(c)&&c.productTitle?h(c.productTitle):bannerPage(c);
+    const bannerValue=legacyDestinations?(registeredAudience(c)?'See targeting rules':'See audience segments'):
+      browserAudience(c)&&c.productTitle?h(c.productTitle):bannerPage(c);
     const reward=c.surveyReward;
     const rewardRows=reward&&!liveFulfillment?[
       ['Survey',h(reward.surveyId?objectValue('utility',reward.surveyId):'Not selected')],
@@ -2007,7 +2009,7 @@
       ?c.conditions.map(rule=>rule.attr==='batch'?'Batch · '+liveConditionValue(rule):(attrs[rule.attr]?.[0]||rule.attr)+' · '+rule.val)
       :c.conditions.map(r=>[attrs[r.attr]?.[0]||r.attr,r.op,r.val].join(' '));
     const audienceOptions=liveFulfillment&&c.conditions.some(rule=>rule.attr==='batch')&&!liveCampaign.options?liveLoading('options'):'';
-    const audienceSummary=grouped?campaignAudience.review(c,readOnly):panel('Audience summary',dl([
+    const audienceSummary=grouped?campaignAudience.review(c,{readonly:readOnly}):panel('Audience summary',dl([
       ['Matching conditions',h(c.audienceMode==='all'?'All cards in this channel':conditions.join(liveFulfillment?' · ':' '+(c.logic||'AND')+' '))||'—'],
       [liveFulfillment?'Matched cards at last save':'Matched households / cards',
         liveFulfillment?campaignCountLabel(c.matchCount):number(group.length)+' / '+number(group.length)],
@@ -2110,7 +2112,7 @@
     if(liveFulfillment&&isC){
       const demo=H.ctx.query.get('preview')==='local'?audienceSample.getDraft(p.id):liveCampaign.drafts.get(p.id);
       if(demo&&browserAudience(demo))return H.head({title:'Campaign preview',actions:link('Review sample campaign',
-        campaignsPath+'/'+p.id+'?step=review'+(demo.localOnly?'&preview=local':''))})+campaignAudience.review(demo);
+        campaignsPath+'/'+p.id+'?step=review'+(demo.localOnly?'&preview=local':''))})+campaignAudience.review(demo,{showPreviewProgress:true});
       return H.head({title:'Consumer preview',desc:'Inspect matching campaigns for a registered card.',back})+
         (!hasCampaignData(p.id)||liveCampaign.error?liveLoading('load'):livePreviewPanel(livePreviewState(p.key)));
     }

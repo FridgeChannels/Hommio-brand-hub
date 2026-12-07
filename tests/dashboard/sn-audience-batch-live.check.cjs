@@ -25,22 +25,26 @@ async function run(){
     const rows=(await api(list)).campaigns;
     const banner=rows.flatMap(row=>row.blocks).find(b=>b.block_type==='hero'&&b.payload.imageUrl).payload;
     const name='QA batch ranges '+randomUUID().slice(0,8);
+    const audienceGroups=['Saved channel rule','Saved batch rule'].map(name=>({
+      id:randomUUID(),type:'custom',name,cardScope:'all',batchIds:[],filters:[],exclusions:[],
+    }));
     const config={name,description:'Audience range verification',priority:5,creationKey:randomUUID(),
       startsAt:new Date(Date.now()-3600000).toISOString(),endsAt:new Date(Date.now()+3600000).toISOString(),
-      audienceMode:'groups',audienceVersion:'sn-v1',audienceGroups:[],
+      audienceMode:'groups',audienceVersion:'sn-v1',audienceGroups,
       banner:{imageUrl:banner.imageUrl,alt:name,destinationType:'activity',url:'https://example.com/qa'}};
     campaign=(await api(list,{action:'draft',data:config})).id;
     const edit='/brand/magnets/campaigns/'+campaign+'?step=audience';
     await page.goto(origin+edit,{waitUntil:'commit'});
     const cards=page.locator('[data-audience-card]'),first=cards.nth(0),second=cards.nth(1);
     assert.equal(await first.getByLabel('Card range').inputValue(),'all');
+    assert.equal(await page.getByRole('button',{name:'Add another rule',exact:true}).count(),0);
     assert.equal(await first.getByLabel('Attribute',{exact:true}).count(),0);
     const g1='Channel members', g2='Active batch members';
     await first.getByLabel('Audience Name').fill(g1);
-    await page.getByRole('button',{name:'Add Another Audience'}).click();
     await second.getByLabel('Audience Name').fill(g2);
     await second.getByLabel('Card range').selectOption('batches');
-    await second.getByRole('button',{name:'Preview Audience'}).click();
+    const previewButton=page.getByRole('button',{name:'Preview Audience',exact:true});
+    await previewButton.click();
     await second.getByRole('alert').filter({hasText:'Select at least one batch'}).waitFor();
     const qaBox=second.getByLabel('QA-331ceabc-561',{exact:true});
     const boxB=second.getByLabel('MOSH-DTC-QA-150-B02',{exact:true});
@@ -52,18 +56,17 @@ async function run(){
     assert.equal(await attribute.locator('optgroup').count(),4);
     await attribute.selectOption('recipe_interest');
     await second.getByLabel('Dinner',{exact:true}).check();
-    await second.getByRole('button',{name:'Add OR group'}).click();
+    await second.getByRole('button',{name:'Add OR condition'}).click();
     await second.locator('select[data-key="filter"]').last().selectOption('engagement_level');
     await second.locator('select[data-key="value"]').last().selectOption('Highly Active');
-    const preview=async card=>{
+    const preview=async()=>{
       const [r]=await Promise.all([page.waitForResponse(r=>r.url().includes('/audience/preview')&&r.request().method()==='POST'),
-        card.getByRole('button',{name:'Preview Audience'}).click()]);
+        previewButton.click()]);
       assert.equal(r.status(),200);const body=await r.json();
       await page.waitForFunction(n=>document.querySelector('.ab-summary-total dd')?.textContent===String(n),body.unique);
       return body;
     };
-    await preview(first);
-    const report=await preview(second);
+    const report=await preview();
     assert.equal(report.groups.length,2);assert.ok(report.groups[1].final>0);
     assert.equal(report.groups[0].final,report.eligible);assert.equal(report.unique,report.eligible);
     assert.equal(report.overlapping,report.groups[1].final);
@@ -91,7 +94,7 @@ async function run(){
     assert.deepEqual(await byCard(),[g1,g2]);
     // Change only group 2: a known card must immediately drop out of that group's preview.
     await page.locator('button.mx-step[data-step="1"]').click();await qaBox.uncheck();
-    await preview(first);await preview(second);
+    await preview();
     await page.locator('button.mx-step[data-step="3"]').click();
     assert.deepEqual(await byCard(),[g1]);
     await page.locator('[data-do="mx-publish"]').click();

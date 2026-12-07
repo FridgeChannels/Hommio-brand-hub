@@ -1516,3 +1516,29 @@ Brand identity 的 DTC／Amazon 页面移除 Extract website colors 和该入口
 用户确认每日任务改为 GPT 云端运行。每日 RPC 使用已授权的 Supabase 管理连接或 Hommio 服务身份。部署共享库后，按现存 QA 规则实跑一次并从 Library 核对公开作者资料。
 
 共享库部署与 Supabase 连接人工验收已通过。云端任务的创建、启用和定时实际运行待网页版登录后验证。
+
+2026-12-07 · F14 正式 Banner Audience 按可替代规则配置一个人群，用一个入口预览全部规则，汇总只显示合并去重后的 Matched cards。编辑和 Review 去掉 Groups 称呼及重复统计，共用 Survey 和浏览器样例汇总也移除总匹配和重叠统计。沿用既有规则计算、保存及发布合同。
+
+2026-12-07 · F14 从 Banner Review 的 Audience Summary 移除「N of M audiences previewed」一行。摘要指标、Last checked、分组明细和编辑步骤的进度沿用现有规格。
+
+2026-12-07 · F14 Banner Audience 的 Card range 全卡选项简称 All registered cards，沿用当前品牌、渠道及批次的匹配规则。
+
+2026-12-07 · F14 Banner Audience 的 Card range 全量状态显示 All Batches，展开显示 Select Magnets 和 Select Batches。此条更新同日旧范围文案，沿用既有范围值与批次选择。
+
+2026-12-07 · F14 Banner Audience 移除 Filters 上边线，保留底部边线及筛选操作。
+
+2026-12-07 · F14 Banner Audience 移除 Add another rule 按钮。沿用已存规则及其筛选和预览。
+
+2026-12-07 · F14 Banner Audience 移除规则卡片底部的 Remove rule 按钮，保留每条筛选旁的 Remove。
+
+2026-12-07 · F14 Banner Audience 移除规则卡内部的 Filters 底线及 OR 两侧分隔线。此条更新同日 Filters 边线规格。
+
+2026-12-07 · F14 正式 Banner Audience 的每条筛选用叉号按钮移除，沿用可访问名称和删除行为。
+
+2026-12-07 · F14 Banner 的新增筛选入口放在列表底部，已有筛选时并排提供 Add AND condition 和 Add OR condition。
+
+2026-12-07 · F14 Banner Audience 的 Card range 默认显示 Select Magnets，取代此前的 All Batches 状态文案。沿用全量与指定批次的范围值。
+
+2026-12-07 · F14 Banner 的名称字段改为 Audience Name，新建时默认 Audience 1。
+
+2026-12-07 · F14 Banner Audience 编辑区移除 Targeting rules 标题及下方说明。
