@@ -10,6 +10,8 @@ interface CommunityRow {
   title: string | null;
   body: string;
   author: string | null;
+  author_display_name?: string | null;
+  author_avatar_url?: string | null;
   source: string;
   source_url: string | null;
   image_url: string | null;
@@ -72,6 +74,8 @@ export async function serveCardCommunity(
     title: row.title?.trim() || null,
     body: row.body,
     author: row.author,
+    authorDisplayName: row.author_display_name?.trim() || null,
+    authorAvatarUrl: publicUrl(row.author_avatar_url),
     source: row.source,
     original: resolveOutbound(row.source_url, row.source),
     imageUrl: publicUrl(row.image_url),

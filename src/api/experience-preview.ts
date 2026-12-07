@@ -4,7 +4,7 @@ import { getSupabase } from "../clients/supabase.client.js";
 import { MAX_BANNER_POSITIONS, type Channel } from "../hommio/brand-console.js";
 import { isUuid, listCampaignProducts } from "../repositories/hommio-brand.repo.js";
 import { recipeLibrary } from "../repositories/hommio-recipes.repo.js";
-import { cardMediaUrl } from "./card-outbound.js";
+import { cardMediaUrl, publicUrl } from "./card-outbound.js";
 import { registeredQuikrMenu } from "./card-quikr-shortcuts.js";
 import { errorJson, json, readJsonBody } from "./http.js";
 import { cardContext, consumerOrigin, type CardContext } from "./registered-card.js";
@@ -160,11 +160,16 @@ export async function serveExperiencePreview(req: IncomingMessage, res: ServerRe
       ingredients: recipe.ingredients.map(ingredient => ({ ...ingredient, product: ingredient.product && { ...ingredient.product, url: null } })),
     })) });
   } else if (action === "community") {
-    const { data, error } = await getSupabase().from("hommio_visible_community_post")
-      .select("id,title,body,author,source,image_url,posted_at,rating,topics,product_id,product_title,product_image,product_price")
+    const db = getSupabase();
+    const fields = "id,title,body,author,source,image_url,posted_at,rating,topics,product_id,product_title,product_image,product_price";
+    const readPosts = <Columns extends string>(columns: Columns) => db.from("hommio_visible_community_post").select(columns)
       .eq("customer_id", customerId).eq("channel", channel).order("posted_at", { ascending: false, nullsFirst: false }).order("id").limit(100);
+    const profile = channel === "dtc" ? await readPosts(`${fields},author_display_name,author_avatar_url` as const) : null;
+    const { data, error } = !profile || profile.error?.code === "42703" ? await readPosts(fields) : profile;
     if (error) throw error;
     json(res, 200, { posts: (data ?? []).map(post => ({ id: post.id, title: post.title, body: post.body, author: post.author, source: post.source,
+      authorDisplayName: "author_display_name" in post ? text(post.author_display_name) || null : null,
+      authorAvatarUrl: publicUrl("author_avatar_url" in post ? post.author_avatar_url : null),
       imageUrl: cardMediaUrl(post.image_url), time: post.posted_at, rating: post.rating, tags: post.topics ?? [], saved: false,
       product: { id: post.product_id, title: post.product_title, price: post.product_price, imageUrl: cardMediaUrl(post.product_image), url: null },
     })) });

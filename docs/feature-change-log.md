@@ -3396,6 +3396,17 @@
 - 数据库。用 `docker exec -i hommio-shopping-1203-db psql -v ON_ERROR_STOP=1 -U postgres -d hommio_points_priority_1204` 在本机隔离事务先补旧基线的 Toki 活动和商品依赖，再执行当前迁移及 `tests/hommio/earn-actions.sql`。发布开关、UTC 月度日期、两类通知就绪、同店支付归因、重复或乱序通知、退款、清单去重、Toki 待确认和顾客隔离通过。事务回滚。
 - 浏览器。消费者使用 `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e -- tests/card-earn-challenges.spec.ts tests/card-coupon-unlock.spec.ts tests/card-account-panel.spec.ts tests/card-toki.spec.ts tests/card-store.spec.ts --workers=2`，19 项通过。390 px 使用非空模拟接口，以月度任务行实际绘制计时，Hommio 冷开／切入 556／73 ms，Toki 499／65 ms。品牌后台用 `HUB_CHROME_CHANNEL=chrome node --test --test-name-pattern='brand publishes and turns off|merchant publishes a Toki rate' docs/design/brand-hub-v1.1/toki-program.check.cjs`，2 项通过。模拟品牌已存 Toki 分值冷开／侧栏 196／65 ms；Hommio 发布、停用及 1024／1440／1920 px、920 px／150% 操作可达。
 - 真实环境待验。本机 4180 使用的共享连接读取 MOSH QA `/earn-actions` 返回旧库兼容结果 `{tasks:[]}`。新迁移已在隔离库回滚，尚待共享测试环境应用及实际同店购买、退款、Toki 回执和非空页面计时。
+- 共享库迁移开工。按用户要求应用 Earn points 单项迁移。4180 的目标项目为 `fridgechannel`。只读核对 20261207163000 未登记，前置开卡、OAuth、Toki 活动和清单迁移已登记，所需两列在库，三类拟停用的旧积分奖励当前无品牌启用。
+- 共享库迁移。通过 Supabase SQL Editor 在 `fridgechannel` 先执行完整回滚演练，校验 MOSH QA 卡能读回新任务格式、匿名及普通登录角色无执行权限、服务端角色可读、两张新表启用 RLS。演练成功后提交同一份 SQL，并在同一事务登记 `20261207163000`。数据库读回登记号、函数和原 SQL SHA-256 `2bec939f46a318db44baa4d8073cec296a087ec40ed4eae753ae5d1bfe4869fa`，与仓库文件一致。共享库实卡读取 MOSH 为 `ready`，Tuft & Paw 未登录为 `guest`。定向 Vitest 25 项及差异检查通过。
+- 应用层读回。本机以 `npm run dev` 恢复 4180，原 5173 代理继续使用该后端。4180 的 MOSH `earn-actions` 返回 Hommio `ready`、任务为空，Tuft & Paw 返回 Toki `guest`。5173 代理同一 MOSH 卡返回相同 Hommio 结果。此轮未为测试品牌发布新的有奖规则或提交消费者动作。
+
+## 2026-12-07 · F09/F10 · 券包页签和 Get coupon 任务位置
+
+- 开工。按用户补充将已发券与可获取的未领券放回各自页签，积分动作、Shopify 连接和问卷集中到 Get coupon 弹层。取代上面「My coupons 任务开发」条目的 Earn points 页级任务和跨页签优惠列表。沿用真实发券、品牌规则、两种积分来源及金额门槛。
+- 红测。消费者 `card-coupon-unlock.spec.ts` 增加实际已发券、零门槛未领券、未达积分门槛及不可领取券的组合。Chrome 首次按预期失败，在 Coupons 找到待解锁的 Pantry reward。
+- 实现。`CardAccount.tsx` 按 `/records` 的 `coupons` 和 `offers` 渲染两页签。Get coupon 挂载 `EarnChallenges` 后才读取任务和问卷。`CardLayout.tsx` 优先读券包。领券成功返回 Coupons 并从接口读券码；购买详情返回原弹层，Shopify 登录返回先确认账号，关闭账号再回到原券。Toki 继续走品牌店奖励入口。未增加数据库迁移。
+- 实卡验收。本机 5173、4180 及共享库的 MOSH QA DTC 登记卡，操作 Coupons、Earn points、Get coupon。Coupons 显示 0 张；Earn points 显示实际 QA 券与 89 分差额；弹层显示 11/100、月度 4/4 和恢复时间、Shopify 连接及购物清单任务。真实卡当前无可答问卷，问卷展示、作答和领取由浏览器夹具验收。
+- 测试结果。消费者 24 项 Chrome 浏览器用例、消费者构建和 21 项品牌接口测试通过。覆盖零积分领券、实际领券后归位、失效旧链、登录返回原券、问卷资格变化和 Toki 会员权益。实际业务字段耗时和待验范围见开发清单。
 
 ## 2026-12-07 · DTC 券包首读和 Shopify 支付回归夹具
 
@@ -3688,6 +3699,13 @@
 - 验证。`npm test` 五个定向文件 41 项、`npm run typecheck`、消费者 `npm run build` 及 Shopify Storefront 2026-10 查询校验通过。PGlite 验证无 URL 发布及归档、跨品牌和 Amazon 隔离。4180 三条 Chrome 流程及消费者五条定向用例通过。较早的跨页面用例仍在 Shopping List 旧夹具的 Pantry bar 断言失败，定向食谱与搭配用例通过。实店验证和实际首屏时间见开发清单。
 - 兼容性实测。MOSH QA 实卡从 More 点击 Chocolate Sea Salt，从 Banner 点击 Chocolate Brownie Crunch，两条均在 `moshlife.myshopify.com` 的 Shopify 组件加载真实图片、价格、规格和 Buy now。Open store 指向原 `moshlife.com` 商品页并保留归因参数。
 
+## 2026-12-07 · Brand Hub 和 TapNext 公网发布
+
+- 固定已推送的 Brand Hub `f0ce7f8`、TapNext `2836b5e`，两仓构建通过。Brand Hub 定向 Vitest 26 项、类型检查及隔离 For You 数据库回归通过。EC2 复用现有生产依赖和环境变量，由已核对版本的候选镜像启动。
+- 共享库已存在问卷 `20261207120000` 和并行任务的 Earn Actions `20261207163000`，跳过两份。首次回滚演练发现缺少目录同步前置。补入后演练通过，事务登记 `20261204062000`、`20261205140514`、`20261207160000`、`20261207170000`、`20261207180000`，回查七条状态均已登记。
+- 切换。品牌服务、独立 Quikr 语音、TapNext 静态新端口为 18212、18213、18214。候选和公网的 DTC／Amazon 实卡及钱包、商品 ID 详情、问卷、语音和前端产物校验通过。品牌 `/ready` 成功，隐私页内容校验一致。上一版容器仍运行，回滚文件为 `/etc/caddy/Caddyfile.before-f0ce7f8-2836b5e-20261207T102921Z`。
+- 浏览器实测。Tuft & Paw 正式后台 Products 读到已选 Hommio recommendations，可选择价格，评分选项暂不可用。`TUFT-826-0001` 公网 More 显示五件商品，点击 Color Dot Magnet Set 读到详情和价格。该商品未解析到对应店面地址。
+
 ### 2026-12-07 · D02 · 移除 Brand identity 的网站自动取色入口
 
 - 开工。按用户指定移除 4180 Brand identity 的 Extract website colors，并追查其接口和组件。取代 12 月 3 日把按钮放在 Website URL 下的决定。确认按钮调用 `POST /api/brand-colors`，后端由 Playwright 采集官网 HTML，交给 Dify 解析颜色，前端回填草稿。旧版品牌采集与开通向导仍有调用。规格已登记。
@@ -3698,3 +3716,24 @@
 
 - 合并。品牌仓以 `46d8d5e`、消费者仓以 `2b3360f` 为基线。保留远端 Logo 交互、侧栏 Preview、Survey 与 Community 的平台筛选，合入本地移除网站自动取色／独立钱包设置、首页精选规则、积分动作及按商品 ID 查看详情。更新文档中冲突的预览入口描述。
 - 验证。Brand Hub 类型检查、19 项接口与夹具复验及隔离 For You 数据库检查通过。4180 Chrome 验证 Brand identity、三个 Creative 流程、DTC 商品规则／保存及 Hommio 购买积分开关。旧 Reorder 问卷测试仍检查历史上已停用的每个 FC 完成过滤，另有三个 Amazon／Toki 的宽范围浏览器用例未通过。消费者构建及社区、券包、积分、商店定向浏览器用例通过，商店组最后复验 9/9。
+
+## 2026-12-07 · DTC Community 每日采集与作者资料
+
+- 需求与规格。按用户批注整理 Save settings、Next、每日采集及两端作者资料。开发清单和本版范围已登记，取代 12 月 4 日由 Start 或 Next 触发采集的决定。
+- 现状核对。`community.js` 按任务与结果推进，`admin-community.ts` 读取最新任务；帖子、实卡接口和消费者作者区均有 `author`，尚无独立的显示名和头像。已查看本机 Hommio Community Discovery，当前暂停，每 15 分钟领取品牌提交的队列任务。记录改用定时读取已保存条件的接口需求；实际每日调度和两端读回待开发后验收。
+- 开工。用户确认开发，开发清单和本版范围改为可开发。先更新设置、导航、作者回退和定时接口回归。
+- 红测。4180 Chrome 复现旧 Start 按钮；消费者 Chrome 复现显示名缺失；隔离数据库复现每日设置读取／回传迁移缺失。
+- 实现。后台移除手动启动、状态轮询及进库限制，保留独立 Save settings 和 Next。迁移增加作者字段及每日受限 RPC，保留当前发布和收藏。品牌 Library、统一预览和登记卡透出作者资料，旧帖子回退到已有署名和默认头像。现有 Codex 任务改每日 09:00，保持暂停，等待共享库部署。
+- 验收。4180 MOSH QA 实点保存、刷新、Next、Library 卡片及详情。隔离 SQL 验证品牌与渠道、规则修订、无授权、空结果、失败重试、重复回写和作者资料补全。消费者 Chrome 验证列表和详情的作者姓名、头像及失败回退。29 项 Vitest、类型检查、消费者构建、脚本语法和两仓差异检查通过。首屏计时和共享库待验项见开发清单。
+- 浏览器复验。`community-steps.check.cjs` 三项、`community-live-workspace.check.cjs` 四项及消费者 `card-community.spec.ts` 一项通过。共享 Preview 使用正式的 iframe 入口验收，Amazon 商店设置返回、评价筛选和预览通过。
+- 手动试跑排查。12 月 7 日 18:43 的 Hommio Community Discovery 运行日志显示执行环境无法使用本机钥匙串，任务在发出 Supabase 请求前停止。权限外只读元数据检查确认钥匙串条目存在；公开密钥只读探测确认共享库每日设置接口返回 404／`PGRST202`。排查过程中未修改凭据、品牌设置或任务状态。
+- 云端切换开工。用户确认停用本机依赖，新增受已有服务身份保护的每日读写合同。检查到当前工作区的 Supabase 插件尚未安装，Brand Hub 的服务端已连接。共享 SQL Editor 确认每日迁移未登记，旧队列有 2 个活跃任务及 1 个已完成历史任务。MOSH QA 修订 6 的原设置可读。
+- 红测与部署。隔离库复现旧每日函数仍按本机令牌签名，改为仅允许数据库管理连接或既有服务角色。连接建立后通过 Supabase 管理工具部署并登记 `20261207105633`，核对匿名不能调每日读接口、一般登录角色不能写、服务角色可读。类型检查、16 项定向 Vitest、隔离数据库与差异检查通过。
+- 人工验收。每日函数以 MOSH QA 824 原修订 6 回传真实 YouTube 帖 `https://www.youtube.com/watch?v=i0aAQqcy2xk`，新增主键 `2d0be0e7-3d16-4a3e-9bdf-f2ae9d320b5e`，作者 Jacob Zemer 和公开频道头像读回。4180 YouTube 筛选及帖子详情实际加载头像，其他品牌和 Amazon 视图无该条。此轮由当前会话使用授权 Supabase 连接操作。桌面任务工具拒绝 Cloud 模式，网页版需登录后完成正式任务迁移。
+
+## 2026-12-07 · TapNext 公网 Banner 图片路由
+
+- 开工。用户要求为 TapNext 补齐 `/api/consumer/banner-media/*` 的同源转发，保留完整请求路径，并打开 MOSH QA 实卡验收。沿用消费者接口合同的公开图片路由。
+- 失败基线。卡 `MOSH-DTC-QA-150-SN-0002` 首页接口返回 Chocolate Sea Salt 的同源图片路径。公网 TapNext 图片 GET 返回空 404，同路径经公网 Brand Hub 和本地 Vite 均返回 200、`image/webp`、100,972 字节。
+- 线上配置核对。EC2 的 `/etc/caddy/Caddyfile` 中，TapNext 的 `@cardApi` 只匹配卡片及 Shopify 回调，遗漏的图片请求被 `@private` 拦成 404。沿用已指向 Brand Hub 18212 的 `reverse_proxy`，只扩展 `@cardApi` 的匹配路径。
+- 实施。备份到 EC2 `/etc/caddy/Caddyfile.before-tapnext-banner-media-20261207T105950Z`，单行添加路径，经 `caddy validate` 通过后重载。服务器本机通过真实 HTTPS 路由核对，图片从 404 变为 200、`image/webp`、100,972 字节，卡片 JSON 为 200，`/api` 仍为 404。

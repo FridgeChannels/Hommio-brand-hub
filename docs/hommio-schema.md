@@ -192,7 +192,7 @@ Batches 首次解析品牌时，从已验证用户对应的 `customer` 嵌入订
 | V1.1 Survey | `hommio_survey`、`hommio_survey_question`、`hommio_survey_response`、`hommio_audience_rule` | 按品牌和渠道读取问卷和排期，分页读取所属正式答卷。本期每张卡采用其最后一次提交。`hommio_change_survey` 原子保存草稿、复制和变更生效状态，按品牌、渠道、修订和历史校验。含其他题型的草稿从 `hommio_change_typed_survey` 进入。试答只在界面产生预览。 |
 | V1.1 Points | `hommio_action_def`、`hommio_brand_action`、`hommio_integration`、`hommio_coupon`、`hommio_coupon_unlock` | DTC 读取正式积分来源、动作及券门槛。`hommio_publish_point_thresholds` 同一事务更新现有启用 Shopify 券的可写 `points/everyone` 门槛，核对原值，保留库存、券启用状态和其他受众规则。 |
 | Actions | `hommio_action_def`、`hommio_brand_action`、`hommio_action_tier_reward` | 开关、每人分值、最多分值和会员档写入这两张配置表。Toki 是否接上看 `hommio_integration` |
-| Community | `hommio_community_setting`、`hommio_community_discovery_run`、`hommio_visible_community_post`、`hommio_community_post`、`hommio_product`、`hommio_community_save`、`reorder_selling_account` | DTC Discovery 按登录品牌与渠道保存 `discovery_criteria`（platforms、keywords、hashtags、accounts）及 `discovery_revision`。Start Discovery 保存规则快照、修订和提示词版本及任务状态，一次只保留一个活跃任务。回传在有效租约、当前授权与规则修订下入库，由 `discovery_run_id` 记录来源，原帖 URL 在同品牌渠道去重。DTC 社交帖可无关联商品，有商品则必须同品牌同渠道。Library、Preview 与登记卡读 `hommio_visible_community_post`，消费者收藏写入 `hommio_community_save`。Amazon 的店铺配置及同品牌同渠道商品真实 4–5 星评价条件继续独立。详见 [采集方交接](community-discovery-worker.md)。 |
+| Community | `hommio_community_setting`、`hommio_community_discovery_run`、`hommio_visible_community_post`、`hommio_community_post`、`hommio_product`、`hommio_community_save`、`reorder_selling_account` | DTC 品牌按授权保存 `discovery_criteria`（platforms、keywords、hashtags、accounts）及 `discovery_revision`。每日 Codex 读取最新有效规则，回传时复核授权与修订，运行记录按 `scheduled_on` 留痕，帖子按品牌、渠道、原帖 URL 去重。作者账号、显示名和头像来自同一原帖作者。Library、Preview 与登记卡读取可见帖；消费者收藏写入 `hommio_community_save`。Amazon 使用独立评价条件。详见 [采集方交接](community-discovery-worker.md)。 |
 | Products | `hommio_product`、`hommio_tracking`。目录及兼容工作区加载时空目录返回空列表 | DTC 商品从已授权 Shopify 目录导入。授权同步与已保存 Quikr 说明沿用各自流程。品牌不能在这里改追踪串 |
 | Tracking | `hommio_tracking` | 没有行时补 DTC 的 `utm_source=hommio` 和 Amazon 的 `tag=hommio-20`。已有的串不覆盖 |
 | Recipes | `hommio_recipe`、`hommio_pairing`。已认证的兼容入口只读取当前品牌已保存菜谱与搭配，空目录返回空列表 | 品牌新增写入 `owner = brand` 的菜谱和搭配 |
@@ -743,7 +743,9 @@ Amazon 券上的 ASIN。一张券可以有多个。Shopify 和 Toki 不写。
 | source | text | 否 | - | `instagram`、`x`、`product_review`、`amazon_review`。空值仍被允许 |
 | kind | text | 是 | `post` | `post` 或 `review` |
 | rating | smallint | 否 | - | 帖子必须为空。评价必须是 4 或 5 |
-| author | text | 否 | - | 作者 |
+| author | text | 否 | - | 作者账号或历史署名。Discovery 用于按账号匹配 |
+| author_display_name | text | 否 | - | 可核验的公开作者显示名，最长 160 字符 |
+| author_avatar_url | text | 否 | - | 可核验的平台公开 HTTPS 头像，最长 2048 字符。按平台允许域校验 |
 | body | text | 否 | - | 正文。评价没有正文则不写入 |
 | image_url | text | 否 | - | 图片。空则页面不画图片 |
 | commentary | text | 否 | - | 旧的点评字段。现行卡片不用它 |
@@ -965,7 +967,7 @@ Recipes 的消费者弹窗预览仅复用当前品牌和渠道已经授权的菜
 ### 2026-12-03 · Quikr 已登记卡品牌知识文档
 hommio_product.quikr_details 为商品公开详情和规格行，quikr_source 保存来源。Shopify 预览后的导入写入这两个字段。hommio_quikr_guide 按品牌与渠道读取商品、有效期内已发布活动的公开 hero 字段和品牌链接；活动内部备注、草稿及顾客记录不进入文档。Amazon 补充规格只读取同品牌、已确认且生效的卖家记录，核对 ASIN 与卖家商品链接。品牌文档保存于 hommio_quikr_document，实卡查询按当前发布数据生成，随后按该卡商品与活动可见性过滤。hommio_card_quikr_menu 只向服务端返回登记渠道、品牌及快捷名称。
 
-### DTC Community Discovery 迁移（20261203075225）
+### DTC Community Discovery 历史迁移（20261203075225）
 
 2026-12-03 已应用至线上 Supabase，并登记仓库版本。MOSH QA 824 DTC 配置保存与恢复通过，内容库、消费者预览和登记卡接口均读回同三条已有帖子。
 
@@ -1193,3 +1195,9 @@ Klaviyo 资格查询 `hommio_klaviyo_card_identity` 对已核验集合另返回 
 ### Brand Hub 的账号渠道入口
 
 工作区用已登录品牌的 `customer.product_line` 确定可见渠道。`dtc` 对应 DTC，`asin_plus` 对应 Amazon，`both` 对应两者。该列默认 `dtc`，历史空值按 DTC 兼容处理。`hommio_channel` 是浏览器偏好，超过账号可用范围时由工作区入口纠正。
+
+### DTC Community 每日采集迁移（20261207105633）
+
+`hommio_community_discovery_run.scheduled_on` 记录上海日期，历史记录为空。新任务按品牌、渠道、日期唯一；采集器写回完成或失败，重试复用当日失败记录。迁移将存量 queued/running 标为 superseded。设置 RPC 继续按当前修订保存，历史手动启动参数只接受 false。
+
+`hommio_worker_daily_community_settings` 读取经授权且条件完整的 DTC 设置。`hommio_worker_finish_daily_community` 同一事务写运行记录与帖子，复用原帖校验和可见性，回写前锁定品牌设置并复核修订。每日入口只授予已有 Supabase 管理连接及 Hommio 服务角色。旧队列接口继续验证私有 schema 中的令牌摘要。直接表读写权限沿用现有角色。重复原帖可以补空的同账号作者资料，保留原帖 ID、发布状态和收藏。`hommio_visible_community_post` 暴露两个新作者字段，实卡现有 RPC 随视图一并返回。迁移已在隔离库验证并应用到 fridgechannel 共享库。

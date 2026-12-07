@@ -288,7 +288,7 @@ DTC 的 `GET /api/consumer/cards/:sn/earn-surveys` 返回当前卡可答的普�
 
 账号任务按同卡 `GET /me` 的当前设备连接状态决定。已连接则收起；未连接点击打开账号面板，能力可用时由原 `GET /connect` 启动 Shopify，未配置回跳时面板显示状态。访客答卷独立可用。Earn points 不显示记忆游戏，不给账号连接承诺分值。
 
-2026-12-03 Earn points 首屏。直达 `?tab=earn` 优先发起 `GET /earn-surveys`，真实问卷先显示；该读取返回或出错后，再读取券包和当前浏览器的 Shopify 状态。Coupons 页切换按同一卡重新发起读取。Brand Hub 用 `hommio_card_earn_page` 一次请求核对登记渠道并读取问卷，HTTP 合同保持原形状。
+Earn points 的问卷继续由 `hommio_card_earn_page` 核对登记渠道并读取。2026-12-07 起券包两个页签的直达请求优先读取 `/records`。Coupons 使用已发券；Earn points 使用未领取且 `available=true` 的优惠机会，此字段表示券可以获取，是否够分仍比较当前积分和门槛。Get coupon 弹层打开后才读取 `/earn-surveys`、`/earn-actions` 和当前 Shopify 状态。领取成功后切回 Coupons 并读取真实券码。旧弹层链接在原券已无法获取时显示状态。Toki 店铺兑奖从同一层进入品牌的钱包链接。
 
 ### 2026-12-07 · My coupons 积分动作进度
 
@@ -298,7 +298,7 @@ Hommio 的已付款任务使用已发布、同店的 Shopify 商品。店铺先�
 
 新版 Brand Hub Campaigns 按当前登录品牌及渠道写活动。首页通过 `hommio_home` 在独立商品区旁展示每个命中活动的一张 Banner。保存草稿暂存变更，暂停或结束后消费者下次打开或返回 For You 即退出该活动，恢复后的有效活动重新进入。品牌后台从 Settings → Preview 模拟画像，Campaign Review 中可用登记卡 SN 核对正式投放。
 
-Amazon 登记 SN 的底栏为 For You、Shopping List、Quikr、Community。首页和 Quikr 都省略券包入口，旧 `/coupons` 或 `/me` 链接返回该 SN 的 For You，旧 Earn points 参数随旧地址清除。等待登记渠道时可使用四个共用入口，确认 DTC 后才出现底栏 Coupons。DTC 仍按原规则显示钱包，直接打开 Earn points 时仍可先看到问卷。
+Amazon 登记 SN 的底栏为 For You、Shopping List、Quikr、Community。首页和 Quikr 都省略券包入口，旧 `/coupons` 或 `/me` 链接返回该 SN 的 For You，旧 Earn points 参数随旧地址清除。等待登记渠道时可使用四个共用入口，确认 DTC 后才出现底栏 Coupons。
 
 Recipes V1.0 的正式 `/shopping` 响应保留旧的 `body`、`ingredients[].amount` 与购物清单匹配合同。新版菜谱可附带 `description`、`totalTime`（分钟）、`servings`（原始份数）、`instructions[]`（`description/icon`）、`thumbnailUrl`，食材可附带 `quantity/unit/note/imageUrl`。这些字段对旧菜谱是可选的。菜谱默认的 `amount` 按原始份数输出。客户端支持份数时按原始 `quantity × 选择份数 ÷ servings` 计算展示量，保留原食材名称及别名用于清单匹配。品牌后台入口为 **Resources → Recipes**，渠道发布及正式卡路径沿用原合同。
 
@@ -317,7 +317,7 @@ Recipes 列表打开已保存食谱，编辑器打开当前快照，两者都在
 
 ### 登记卡 Community 与 DTC Discovery
 
-已登记的 DTC 卡通过 `/api/consumer/cards/:sn/community` 读取 Discovery 入库后的社交内容，按当前 SN 的品牌及渠道选择可见帖。无关联商品时仍显示原文和收藏入口，消费者隐藏商品栏。Amazon 仍只展示对应渠道的本品牌真实高星评价。品牌设置、任务和内容回传见 [采集方交接](community-discovery-worker.md)。
+已登记的 DTC 卡通过 `/api/consumer/cards/:sn/community` 按 SN 品牌和渠道读取每日采集后发布的内容。每条帖子返回 `author`，并附可空的 `authorDisplayName` 和 `authorAvatarUrl`。统一 Community 预览返回相同的作者资料。信息流和帖子详情优先显示公开显示名，缺值沿用 `author`，头像缺失或载入失败使用默认头像。无关联商品时显示原文和收藏入口。Amazon 读取其渠道同品牌的真实高星评价。品牌设置和回传规则见 [采集方交接](community-discovery-worker.md)。
 
 服务端配置 `GROQ_API_KEY` 后，所有已登记卡默认可用录音转写。支持录音的 Android 浏览器从 Speak 优先录音，其他浏览器在原生识别不可用或中断时也可从语音按钮录音。`GET /api/consumer/cards/:sn/quikr?view=voice` 返回 `enabled`，新品牌无需额外配置。消费者先结束录音，再明确选择发送至 Groq。POST 同一地址仅接收带 `X-Quikr-Recording: 1` 的同源请求，支持 WebM、MP4、Ogg。返回的文字仍须用户确认发送。每段最长 20 秒，服务端限大小 1 MiB，设每卡及全局频率与并发上限。录音不入库。基础菜单无需等待语音服务。
 

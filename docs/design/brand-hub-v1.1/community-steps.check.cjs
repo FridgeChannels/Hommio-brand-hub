@@ -8,7 +8,7 @@ const origin = 'http://127.0.0.1:4180';
 const base = '/brand/resources/community';
 const steps = ['Discovery', 'Content Library', 'Consumer Preview'];
 const post = {
-  id: 'post-1', title: 'An oat bar for the long ride', author: '@oatrides',
+  id: 'post-1', title: 'An oat bar for the long ride', author: '@oatrides', author_display_name: 'Oat Rides', author_avatar_url: 'https://i.ytimg.com/avatar.jpg',
   body: 'A pocket snack for the climb.', source: 'instagram', source_url: 'https://www.instagram.com/p/test/'
 };
 const account = id => ({authUser:{id:'operator-'+id}, customer:{id,nickname:'Community QA'}, access:{canWriteConfig:true}});
@@ -36,14 +36,15 @@ async function openCommunity(browser, width, visit, zoom = 1) {
     if (pathname === '/api/admin/campaigns') return route.fulfill({json:{campaigns:[]}});
     if (pathname === '/api/admin/campaigns/experience-preview') {
       assert.equal(route.request().postDataJSON().mode,'community');
-      return route.fulfill({json:{path:'/p/PREVIEW-COMMUNITY/community'}});
+      const sn = searchParams.get('channel') === 'amazon' ? 'PREVIEW-AMAZON' : 'PREVIEW-COMMUNITY';
+      return route.fulfill({json:{path:'/p/'+sn+'/community'}});
     }
     if (pathname === '/api/reorder/amazon-setup') return route.fulfill({json:{sellingAccounts:[]}});
     if (pathname !== '/api/admin/community') return route.fulfill({status:404,json:{error:'No fixture'}});
     if (route.request().method() === 'POST') {
       const payload = route.request().postDataJSON();
       state.writes.push(payload);
-      state.discovery = {...state.discovery, criteria:payload.criteria, run:{status:'queued'}};
+      state.discovery = {...state.discovery, criteria:payload.criteria, revision:state.discovery.revision + 1};
       return route.fulfill({json:{discovery:state.discovery}});
     }
     const channel = searchParams.get('channel');
@@ -52,15 +53,17 @@ async function openCommunity(browser, width, visit, zoom = 1) {
   });
   await page.route('http://127.0.0.1:5173/p/PREVIEW-COMMUNITY/community', route => route.fulfill({contentType:'text/html',
     body: state.posts.map(item=>'<h1>'+item.title+'</h1>').join('') || '<h1>No visible reviews yet.</h1>'}));
+  await page.route('http://127.0.0.1:5173/p/PREVIEW-AMAZON/community', route => route.fulfill({contentType:'text/html',
+    body:'<h1>No visible reviews yet.</h1>'}));
   const main = page.locator('main');
   const go = (view = '', channel = 'dtc') => page.goto(origin+base+view+'?channel='+channel, {waitUntil:'domcontentloaded'});
   const progress = main.getByRole('list', {name:'Community steps',exact:true});
   const step = number => progress.locator('[aria-current="step"]').getByText(steps[number-1], {exact:true});
   const nextLink = label => main.getByRole('link', {name:'Next to '+label,exact:true});
   const nextButton = label => main.getByRole('button', {name:'Next to '+label,exact:true});
-  const startDiscovery = main.getByRole('button', {name:'Start',exact:true});
+  const nextDiscovery = nextLink('Content Library');
   const back = label => main.getByRole('link', {name:'Back to '+label,exact:true});
-  try { await visit({page, main, go, step, progress, nextLink, nextButton, startDiscovery, back, state}); }
+  try { await visit({page, main, go, step, progress, nextLink, nextButton, nextDiscovery, back, state}); }
   finally { await context.close(); }
 }
 
@@ -81,10 +84,10 @@ async function paint(locator, click, companion) {
 }
 
 test('DTC Discovery keeps platform selection in one compact multi-select', async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: process.env.HUB_CHROME_CHANNEL });
   try {
     for (const [width, zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]) {
-      await openCommunity(browser, width, async ({page,main,go,startDiscovery,state}) => {
+      await openCommunity(browser, width, async ({page,main,go,nextDiscovery,state}) => {
         await go('/discovery');
         const picker = main.getByRole('button',{name:'Select platforms',exact:true});
         const menu = main.getByRole('group',{name:'Platforms',exact:true});
@@ -137,8 +140,8 @@ test('DTC Discovery keeps platform selection in one compact multi-select', async
         await picker.click();
         await main.getByRole('heading',{name:'Community Discovery',exact:true}).click();
         assert.ok(await menu.isHidden());
-        await startDiscovery.click();
-        await main.getByText('Discovery is queued.',{exact:true}).waitFor();
+        await main.getByRole('button',{name:'Save settings',exact:true}).click();
+        await page.getByText('Discovery settings saved.',{exact:true}).waitFor();
         assert.deepEqual(state.writes[0].criteria.platforms,['Instagram','TikTok','YouTube']);
         await page.reload({waitUntil:'domcontentloaded'});
         await picker.waitFor();
@@ -148,191 +151,94 @@ test('DTC Discovery keeps platform selection in one compact multi-select', async
   } finally { await browser.close(); }
 });
 
-test('DTC Community advances only in sequence as Discovery runs and publishes content', async () => {
-  const browser = await chromium.launch();
+test('DTC settings save separately and Next opens the Library with or without posts', async () => {
+  const browser = await chromium.launch({ channel: process.env.HUB_CHROME_CHANNEL });
   try {
-    await openCommunity(browser, 809, async ({page,main,go,step,progress,nextLink,startDiscovery,back,state}) => {
+    await openCommunity(browser, 809, async ({page,main,go,step,progress,nextLink,nextButton,nextDiscovery,back,state}) => {
+      state.discovery.run = {status:'queued'};
       await go('/discovery');
-      const keyword = main.getByRole('button', {name:'Remove Mosh',exact:true});
-      await keyword.waitFor();
-      assert.equal(await main.getByRole('navigation',{name:'Community workspaces'}).count(),0);
-      assert.equal(await progress.count(),1,'the three named steps remain visible above the current page');
+      await main.getByRole('button',{name:'Remove Mosh',exact:true}).waitFor();
+      await step(1).waitFor();
       assert.deepEqual(await progress.getByRole('listitem').allTextContents(),steps.map((name,index)=>(index+1)+name));
       assert.equal(await progress.getByRole('link').count(),0);
-      await step(1).waitFor();
-      assert.equal(await main.getByRole('button',{name:'Next to Content Library',exact:true}).count(),0);
-      const nextDiscovery = startDiscovery;
-      assert.equal(await nextDiscovery.innerText(),'Start');
-      assert.ok(await nextDiscovery.isEnabled());
-      await go('/preview');
-      await page.waitForURL(url => url.pathname === base+'/discovery');
-      await step(1).waitFor();
-      const picker = main.getByRole('button',{name:'Select platforms',exact:true});
-      await picker.click();
-      const instagram = main.getByRole('checkbox',{name:'Instagram',exact:true});
-      await instagram.uncheck();
-      assert.ok(await nextDiscovery.isDisabled());
-      await instagram.check();
-      await page.keyboard.press('Escape');
+      assert.equal(await main.getByRole('button',{name:'Start',exact:true}).count(),0);
+      assert.equal(await main.getByText('Discovery is queued.',{exact:true}).count(),0);
       await main.getByLabel('Keywords',{exact:true}).fill('oat bars');
-      await nextDiscovery.click();
-      await main.getByText('Discovery is queued.',{exact:true}).waitFor();
+      await main.getByRole('button',{name:'Save settings',exact:true}).click();
+      await page.getByText('Discovery settings saved.',{exact:true}).waitFor();
       assert.equal(state.writes.length,1);
-      assert.equal(state.writes[0].action,'start-discovery');
+      assert.equal(state.writes[0].action,'save-discovery');
       assert.deepEqual(state.writes[0].criteria.keywords,['Mosh','oat bars']);
-      assert.ok(await nextDiscovery.isDisabled());
       await page.reload({waitUntil:'domcontentloaded'});
-      await main.getByText('Discovery is queued.',{exact:true}).waitFor();
-      state.posts = [post]; // Previously published content cannot skip an active task.
-      state.discovery.run = {status:'running'};
-      await main.getByText('Discovery is in progress.',{exact:true}).waitFor({timeout:7500});
-      assert.ok(await nextDiscovery.isDisabled());
-      assert.equal(await main.getByText(post.body,{exact:true}).count(),0);
-
-      state.discovery.run = {status:'completed',inserted_count:1};
-      await page.waitForURL(url => url.pathname === base+'/library',{timeout:7500});
-      await step(2).waitFor();
-      assert.equal(state.writes.length,1);
-      await go('/preview');
-      await page.waitForURL(url => url.pathname === base+'/library');
-      await step(2).waitFor();
-      const library = main.getByText(post.body,{exact:true});
-      await library.waitFor();
-      await main.getByRole('navigation',{name:'Content platforms'}).getByRole('link',{name:/Instagram/}).click();
-      await library.waitFor();
-      await back('Discovery').click();
-      await step(1).waitFor();
-      await nextDiscovery.click();
-      assert.equal(state.writes.length,1,'existing results can be opened without another run');
-      await nextLink('Consumer Preview').focus();
-      await page.keyboard.press('Enter');
-      const preview = main.frameLocator('iframe').getByRole('heading',{name:post.title,exact:true});
-      await preview.waitFor();
-      await page.waitForURL(url=>url.pathname === '/brand/magnets/context-preview');
-      assert.equal(await main.getByRole('link',{name:/^Next to /}).count(),0);
-      await page.reload();
-      await preview.waitFor();
-      await main.getByRole('link',{name:'Back to editor',exact:true}).click();
-      await step(2).waitFor();
-      await page.goBack();
-      await preview.waitFor();
-
-      state.accountId = 8;
-      await go('/preview');
-      await page.waitForURL(url=>url.pathname === base+'/library');
-      await step(2).waitFor();
-      state.accountId = 7;
-      state.discovery.revision += 1;
-      await go('/preview');
-      await page.waitForURL(url=>url.pathname === base+'/library');
-      await step(2).waitFor();
-
-      await nextLink('Consumer Preview').click();
-      await page.waitForURL(url=>url.pathname === '/brand/magnets/context-preview');
-      await go('/discovery');
-      await main.getByRole('button',{name:'Run again',exact:true}).click();
-      await main.getByText('Discovery is queued.',{exact:true}).waitFor();
-      state.discovery.run = {status:'completed',inserted_count:0};
-      await go('/preview');
-      await page.waitForURL(url=>url.pathname === base+'/library');
-      await step(2).waitFor();
-
-      await back('Discovery').click();
-      await main.getByLabel('Keywords',{exact:true}).fill('new search');
-      assert.equal(await main.getByRole('button',{name:'Run again',exact:true}).count(),0);
-      await nextDiscovery.click();
-      await main.getByText('Discovery is queued.',{exact:true}).waitFor();
-      assert.equal(state.writes.length,3);
-      assert.deepEqual(state.writes.at(-1).criteria.keywords,['Mosh','oat bars','new search']);
-      const sidebar = page.getByRole('navigation',{name:'Main navigation'});
-      await sidebar.getByRole('link',{name:'Products',exact:true}).click();
-      await page.waitForURL(url=>url.pathname === '/brand/resources/products');
-      state.discovery.run = {status:'completed',inserted_count:1};
-      await sidebar.getByRole('link',{name:'Community',exact:true}).click();
-      await main.getByText('1 new posts added to Content Library.',{exact:true}).waitFor();
-      await step(1).waitFor();
-      await nextDiscovery.click();
-      await step(2).waitFor();
-      assert.equal(state.writes.length,3);
-    });
-  } finally { await browser.close(); }
-});
-
-test('DTC Community handles empty and failed runs and keeps Amazon navigation', async () => {
-  const browser = await chromium.launch();
-  try {
-    await openCommunity(browser, 1280, async ({page,main,go,step,nextLink,nextButton,startDiscovery,state}) => {
-      state.discovery.run = {status:'completed',inserted_count:0};
-      await go('/discovery');
-      await main.getByText('Discovery finished with no new posts.',{exact:true}).waitFor();
-      const nextDiscovery = startDiscovery;
+      await main.getByRole('button',{name:'Remove oat bars',exact:true}).waitFor();
+      await main.getByLabel('Keywords',{exact:true}).fill('unsaved term');
       await nextDiscovery.click();
       await step(2).waitFor();
       await main.getByRole('heading',{name:'No content yet.',exact:true}).waitFor();
       assert.ok(await nextButton('Consumer Preview').isDisabled());
-      await go('/preview');
-      await page.waitForURL(url=>url.pathname === base+'/library');
-      await step(2).waitFor();
-      state.discovery.run = {status:'failed'};
-      await go('/library');
-      await page.waitForURL(url=>url.pathname === base+'/discovery');
-      const failure = main.getByText('Discovery could not finish. Select Start to try again.',{exact:true});
-      await failure.waitFor();
-      await nextDiscovery.click();
-      await main.getByText('Discovery is queued.',{exact:true}).waitFor();
-      state.discovery.run = {status:'failed'};
-      await failure.waitFor({timeout:7500});
-      assert.ok(await nextDiscovery.isEnabled());
       assert.equal(state.writes.length,1);
-      await nextDiscovery.click();
-      await main.getByText('Discovery is queued.',{exact:true}).waitFor();
-      state.discovery.run = {status:'completed',inserted_count:0};
-      await main.getByRole('heading',{name:'No content yet.',exact:true}).waitFor({timeout:7500});
-      assert.equal(state.writes.length,2);
-
-      state.enabled = false;
       await go('/preview');
+      await step(2).waitFor();
+
+      state.posts = [post, {...post,id:'post-2',title:'Older post',author:'@older',author_display_name:null,author_avatar_url:null}];
+      await page.route('https://i.ytimg.com/avatar.jpg',route=>route.abort());
+      await go('/library');
+      await main.getByText('Oat Rides',{exact:true}).waitFor();
+      const older = main.locator('[data-community-card="post-2"]');
+      assert.equal(await older.getByText('@older',{exact:true}).count(),1);
+      assert.equal(await older.locator('.community-author-avatar img').count(),0);
+      await main.getByRole('button',{name:'Open content '+post.title,exact:true}).click();
+      await page.getByRole('dialog').getByText('Oat Rides',{exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await main.getByRole('navigation',{name:'Content platforms'}).getByRole('link',{name:/Instagram/}).click();
+      await main.getByText(post.body,{exact:true}).first().waitFor();
+      await go('/library');
+      await back('Discovery').click();
+      await step(1).waitFor();
+      assert.equal(await main.getByRole('button',{name:'Run again',exact:true}).count(),0);
+      await nextDiscovery.click();
+      assert.equal(state.writes.length,1);
+      await nextLink('Consumer Preview').click();
+      await main.frameLocator('iframe').getByRole('heading',{name:post.title,exact:true}).waitFor();
+      await page.getByRole('link',{name:'Back to editor',exact:true}).click();
+      await step(2).waitFor();
+
+      state.accountId = 8;
+      await go('/preview');
+      await step(2).waitFor();
+      state.enabled = false;
+      await go('/library');
       await main.getByRole('heading',{name:'Awaiting written authorization',exact:true}).waitFor();
-      assert.equal(await nextDiscovery.count(),0);
       state.enabled = true;
       await go('/library','amazon');
       const nav = main.getByRole('navigation',{name:'Community workspaces'});
       await nav.getByRole('link',{name:'Consumer Preview',exact:true}).click();
-      await page.waitForURL(url=>url.pathname === '/brand/magnets/context-preview');
       await main.frameLocator('iframe').getByRole('heading',{name:'No visible reviews yet.',exact:true}).waitFor();
-
-      state.discovery = null;
-      state.posts = [post];
-      await go('/discovery');
-      await nextDiscovery.click();
-      await nextLink('Consumer Preview').click();
-      await main.frameLocator('iframe').getByRole('heading',{name:post.title,exact:true}).waitFor();
     });
   } finally { await browser.close(); }
 });
 
 test('DTC Community opens the shared Preview with visible posts across desktop widths', async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: process.env.HUB_CHROME_CHANNEL });
   try {
     for (const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]) {
-      await openCommunity(browser, width, async ({page,main,go,step,progress,nextLink,startDiscovery,back,state}) => {
+      await openCommunity(browser, width, async ({page,main,go,step,progress,nextLink,nextDiscovery,back,state}) => {
         state.posts = [post];
         state.discovery.run = {status:'completed',inserted_count:1};
         const longKeyword = 'https://shop.example.test/products/'+'oat-bar-'.repeat(12);
         state.discovery.criteria = {platforms:['Instagram','TikTok'],keywords:['Mosh',longKeyword],
           hashtags:['#OatBars'],accounts:['@oatrides']};
         const keyword = main.getByRole('button',{name:'Remove Mosh',exact:true});
-        const library = main.getByText(post.body,{exact:true});
+        const library = main.getByText('Oat Rides',{exact:true});
         const preview = main.frameLocator('iframe').getByRole('heading',{name:post.title,exact:true});
-        const audience = main.getByRole('heading',{name:'Audience',exact:true});
         const phone = main.locator('iframe[data-consumer-home]');
         await go('/discovery');
         const discoveryDirect = await paint(keyword);
         for (const label of steps) assert.ok(await progress.getByText(label,{exact:true}).isVisible());
-        const libraryClick = await paint(library,startDiscovery);
+        const libraryClick = await paint(library,nextDiscovery);
         await back('Discovery').click();
         await main.getByLabel('Keywords',{exact:true}).fill('unsaved keyword');
-        await page.goBack();
+        await nextDiscovery.click();
         await main.getByRole('navigation',{name:'Content platforms'}).getByRole('link',{name:'TikTok',exact:true}).click();
         await main.getByRole('heading',{name:'No content from TikTok yet.',exact:true}).waitFor();
         const clicked = performance.now();
@@ -341,7 +247,7 @@ test('DTC Community opens the shared Preview with visible posts across desktop w
         const previewClick = Math.round(performance.now()-clicked);
         assert.equal(await main.getByRole('region',{name:'Discovery criteria',exact:true}).count(),0);
         assert.deepEqual(state.writes,[]);
-        assert.ok((await audience.boundingBox()).x < (await phone.boundingBox()).x);
+        assert.ok(await phone.isVisible());
         const direct = performance.now();
         await go('/preview');
         await preview.waitFor();

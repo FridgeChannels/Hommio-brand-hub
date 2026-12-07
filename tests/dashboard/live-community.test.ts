@@ -79,10 +79,10 @@ it("reads the saved configuration and the same brand/channel feed as the card, w
     { table: "hommio_community_setting", method: "GET" },
     { table: "hommio_visible_community_post", method: "GET" },
     { table: "hommio_product", method: "GET" },
-    { table: "hommio_community_discovery_run", method: "GET" },
   ]));
-  expect(requests).toHaveLength(4);
-  expect(response.body).toMatchObject({ discovery: { revision: 1, criteria: { platforms: ["TikTok"], accounts: ["@mosh"] }, run: { status: "completed", inserted_count: 1 } } });
+  expect(requests).toHaveLength(3);
+  expect(response.body).toMatchObject({ discovery: { revision: 1, criteria: { platforms: ["TikTok"], accounts: ["@mosh"] } } });
+  expect(response.body.discovery).not.toHaveProperty("run");
 });
 
 it("shows an unconfigured channel without carrying over another channel’s authorization or posts", async () => {
@@ -120,7 +120,7 @@ it("connects the hosted V1.1 Community page to the real read", () => {
   expect(source).toContain("/api/admin/community?view=live");
 });
 
-it("saves an authorized Discovery revision for the session brand and queues only on explicit start", async () => {
+it("saves an authorized Discovery revision for the session brand without accepting a request to start", async () => {
   const rpc = vi.fn().mockResolvedValue({ data: { revision: 2, criteria: { platforms: ["TikTok"], keywords: ["Protein bar"], hashtags: ["#MOSH"], accounts: ["@mosh"] }, run: null }, error: null });
   database.mockReturnValueOnce({ rpc });
   const criteria = { platforms: ["TikTok"], keywords: [" Protein bar "], hashtags: ["MOSH", "#mosh"], accounts: ["mosh"] };
@@ -132,12 +132,13 @@ it("saves an authorized Discovery revision for the session brand and queues only
     p_criteria: { platforms: ["TikTok"], keywords: ["Protein bar"], hashtags: ["#MOSH"], accounts: ["@mosh"] },
   });
   expect((await request("amazon", "POST", { action: "start-discovery", revision: 1, criteria })).status).toBe(400);
-  expect((await request("dtc", "POST", { action: "start-discovery", revision: 1, criteria: { ...criteria, platforms: [] } })).status).toBe(400);
+  expect((await request("dtc", "POST", { action: "start-discovery", revision: 1, criteria })).status).toBe(400);
+  expect(rpc).toHaveBeenCalledTimes(1);
 });
 
 it("makes Discovery the sole hosted DTC editor and connects it to persisted settings", () => {
   const source = readFileSync(new URL("../../docs/design/brand-hub-v1.1/community.js", import.meta.url), "utf8");
   expect(source).not.toContain("community-collection-settings");
   expect(source).toContain("save-discovery");
-  expect(source).toContain("start-discovery");
+  expect(source).not.toContain("start-discovery");
 });

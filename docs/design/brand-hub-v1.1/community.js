@@ -23,7 +23,6 @@
   const jobs = new Map();
   let error = '';
   let liveDiscovery = null;
-  let liveLibraryAvailable = false;
   let liveWrite = false;
   let liveError = '';
   let undo = null;
@@ -129,7 +128,7 @@
   }
   function stepWorkspace(index, body, actions = '') {
     const summaries = [
-      'Choose platforms and search criteria for your brand.',
+      'Choose platforms and search criteria for your daily content sync.',
       'Review the published posts before opening the consumer preview.',
       descriptions[2]
     ];
@@ -142,30 +141,6 @@
       '<ol class="community-progress" role="list" aria-label="Community steps">' + progress + '</ol>' +
       '<h1>' + titles[index] + '</h1><p>' + summaries[index] + '</p></header>' + actions + body + '</div>';
   }
-  function discoveryActive(run) {
-    return ['queued', 'running'].includes(run?.status);
-  }
-  function libraryAvailable(data) {
-    const run = data.discovery?.run;
-    return !discoveryActive(run) && (run?.status === 'completed' || data.posts.length > 0);
-  }
-  function matchesSavedCriteria(criteria) {
-    const savedCriteria = liveDiscovery?.criteria;
-    return ['platforms', ...criteriaKeys].every(key =>
-      JSON.stringify(criteria[key]) === JSON.stringify(savedCriteria?.[key] ?? []));
-  }
-  function canContinueDiscovery(criteria) {
-    if (!liveLibraryAvailable || liveWrite || !matchesSavedCriteria(criteria)) return false;
-    const run = liveDiscovery?.run;
-    return run?.status === 'completed' || (!run && !ready(criteria));
-  }
-  function canStartDiscovery(criteria) {
-    return Boolean(liveDiscovery) && !liveWrite && !discoveryActive(liveDiscovery.run) && ready(criteria);
-  }
-  function canRepeatDiscovery(criteria) {
-    return !liveError && liveDiscovery?.run?.status === 'completed' &&
-      matchesSavedCriteria(criteria) && canStartDiscovery(criteria);
-  }
   function previewScope(revision = liveDiscovery?.revision) {
     const account = window.brandAccount;
     return JSON.stringify([account?.authUser?.id, account?.customer?.id, revision]);
@@ -175,10 +150,13 @@
     if (previewProgress === scope) return true;
     try { return sessionStorage.getItem(previewProgressKey) === scope; } catch { return false; }
   }
-  function clearPreviewProgress() {
-    if (!previewWasOpened()) return;
-    previewProgress = undefined;
-    try { sessionStorage.removeItem(previewProgressKey); } catch { /* In-memory state is cleared. */ }
+  function creator(row) {
+    const name = row.authorDisplayName?.trim() || row.author?.trim() || 'Unknown creator';
+    const image = safeUrl(row.authorAvatarUrl);
+    const initial = Array.from(name.replace(/^@/, ''))[0] || '?';
+    return '<span class="community-author"><span class="community-author-avatar" aria-hidden="true"><span>' +
+      h(initial.toUpperCase()) + '</span>' + (image ? '<img src="' + h(image) + '" alt="" referrerpolicy="no-referrer">' : '') +
+      '</span><strong>' + h(name) + '</strong></span>';
   }
   function originalLink(url, label) {
     const target = safeUrl(url);
@@ -233,34 +211,21 @@
           (job.failed?.length ? '<p role="status">' + h(job.failed.join(', ')) + ' returned no sample results. Available platform results have been kept.</p>' : '') +
           (job.count ? link('View Content Library', 'library') : button('Load mockdata', 'community-load-sample'))) + '</section>';
     }
-    const run = liveDiscovery?.run;
-    const disabled = hosted && (!liveDiscovery || liveWrite);
-    const messages = {
-      queued: 'Discovery is queued.',
-      running: 'Discovery is in progress.',
-      completed: run?.inserted_count ? run.inserted_count + ' new posts added to Content Library.' : 'Discovery finished with no new posts.',
-      failed: 'Discovery could not finish. Select Start to try again.'
-    };
-    const message = hosted && (liveError || (!liveDiscovery ? 'Discovery requires a database update.' : messages[run?.status]));
+    const disabled = hosted && (!liveDiscovery || liveWrite || window.brandAccount?.access?.canWriteConfig === false);
+    const message = hosted && (liveError || (!liveDiscovery ? 'Discovery requires a database update.' : ''));
     const save = hosted ? button(liveWrite ? 'Saving…' : 'Save settings', 'community-save-discovery', {disabled}) : '';
-    const current = hosted ? criteriaWithPending() : criteria;
     const next = hosted
-      ? button('Start', 'community-next-library', {
-        disabled: !canContinueDiscovery(current) && !canStartDiscovery(current)
-      }, 'primary')
+      ? H.link('Next', base + '/library', {variant:'primary', attrs:{'aria-label':'Next to Content Library'}})
       : button(job?.running ? 'Discovering…' : 'Start Discovery', 'community-discover', {
         disabled: !ready(criteria) || job?.running
       }, 'primary');
-    const repeat = run?.status === 'completed'
-      ? button('Run again', 'community-repeat-discovery', {hidden: !canRepeatDiscovery(current)}, 'ghost')
-      : '';
     const platformPicker = hosted ? discoveryPlatformPicker(criteria) : '<h2>Select Platforms</h2><div class="community-platforms">' + platforms.map(name =>
       '<button type="button" data-do="community-platform" data-platform="' + name + '" aria-pressed="' + criteria.platforms.includes(name) + '"' + (job?.running ? ' disabled' : '') + '><span class="community-platform-mark" aria-hidden="true"><img src="./platform-icons/' + name.toLowerCase() + '.svg" alt="" width="24" height="24"></span><strong>' + name + '</strong><span class="community-check" aria-hidden="true">' + (criteria.platforms.includes(name) ? '✓' : '') + '</span></button>').join('') +
       '</div>';
     return '<div class="community-discovery"><section class="community-surface"><fieldset' + (disabled ? ' disabled' : '') +
       '>' + platformPicker + '<h2 class="community-criteria-heading">Search Criteria</h2>' + fields + '</fieldset><div class="community-start">' + save + next + '</div>' +
       (message ? '<div class="community-discovery-status"><p role="' + (liveError ? 'alert' : 'status') + '">' +
-        h(message) + '</p>' + repeat + '</div>' : '') +
+        h(message) + '</p></div>' : '') +
       '</section>' + result + '</div>';
   }
   function card(row) {
@@ -270,7 +235,7 @@
     const action = row.state === 'hidden' ? button('恢复显示', 'community-show', {'data-id': row.id}) : button('不展示', 'community-hide', {'data-id': row.id});
     const cover = '<div class="community-card-cover"><button type="button" class="community-media' + (!media ? ' community-media-text' : '') + '" data-do="community-detail" data-id="' + h(row.id) + '" aria-label="Open content ' + h(row.name) + '">' + (media || '<strong>' + h(row.name) + '</strong>') + source + (row.video ? '<span class="community-video" aria-label="Video">▶</span>' : '') + '</button>' +
       (hosted ? '' : '<div class="community-card-actions">' + action + '</div>') + '</div>';
-    return '<article class="community-card" data-community-card="' + h(row.id) + '">' + cover + '<div class="community-card-body"><div class="community-creator"><strong>' + h(row.author || 'Unknown creator') + '</strong><time>' + h(String(row.postedAt || row.updated || '').slice(0, 10)) + '</time></div><p class="community-caption">' + h(row.content || row.name) + '</p>' + related(row, !hosted) + '</div></article>';
+    return '<article class="community-card" data-community-card="' + h(row.id) + '">' + cover + '<div class="community-card-body"><div class="community-creator">' + (hosted ? creator(row) : '<strong>' + h(row.author || 'Unknown creator') + '</strong>') + '<time>' + h(String(row.postedAt || row.updated || '').slice(0, 10)) + '</time></div><p class="community-caption">' + h(row.content || row.name) + '</p>' + related(row, !hosted) + '</div></article>';
   }
   function library(q, all = rows()) {
     if (!hosted && q.get('tab') === 'selected') {
@@ -294,7 +259,7 @@
     }).join('');
     const emptyTitle = platform ? 'No ' + (tab === 'hidden' ? 'hidden content' : 'content') + ' from ' + h(platform) + ' yet.' : 'No ' + (tab === 'hidden' ? 'hidden content' : 'content') + ' yet.';
     const emptyAction = platform ? '<a href="' + url('') + '">Clear platform filter</a>' : hosted
-      ? '<p>Discover a post to open the consumer preview.</p>'
+      ? '<p>Posts appear here after a scheduled sync.</p>'
       : tab === 'all' ? link('Go to Discovery', 'discovery') : '<p>Your hidden content will appear here.</p>';
     return '<div class="community-library-toolbar"><nav class="community-filters" aria-label="Content platforms">' + filters + '</nav>' +
       (tab === 'hidden' ? '<div class="community-library-management"><a href="' + url(platform, 'all') + '">All Content</a></div>' : '') + '</div>' +
@@ -454,27 +419,20 @@
     H.renderLiveCommunityAnalytics = liveAnalyticsReport;
     H.resetLiveCommunityDraft = () => {
       liveDiscovery = null;
-      liveLibraryAvailable = false;
       liveError = '';
       drafts.delete('dtc');
       pendingInputs.delete('dtc');
     };
-    async function writeDiscovery(action) {
+    async function writeDiscovery() {
       if (!liveDiscovery || liveWrite) return;
       const criteria = criteriaWithPending();
-      const starting = action === 'start-discovery';
-      if (starting && !canStartDiscovery(criteria)) return;
-      const path = H.ctx.path;
       drafts.set('dtc', criteria);
       pendingInputs.delete('dtc');
       liveWrite = true;
       liveError = '';
       H.render();
       try {
-        const saved = await H.writeLiveCommunityDiscovery({action, criteria, revision: liveDiscovery.revision});
-        if (starting && saved && H.ctx.path === path) {
-          history.replaceState({...history.state, communityDiscoveryNext: previewScope(saved.revision)}, '');
-        }
+        await H.writeLiveCommunityDiscovery({action:'save-discovery', criteria, revision: liveDiscovery.revision});
       } catch (error) {
         if (liveDiscovery) liveError = error.message;
       } finally {
@@ -482,14 +440,10 @@
         if (H.ctx.path.startsWith(base)) H.render();
       }
     }
-    H.action('community-save-discovery', () => writeDiscovery('save-discovery'));
-    H.action('community-next-library', () => {
-      if (canContinueDiscovery(criteriaWithPending())) H.go(base + '/library');
-      else void writeDiscovery('start-discovery');
-    });
-    H.action('community-repeat-discovery', () => {
-      if (canRepeatDiscovery(criteriaWithPending())) void writeDiscovery('start-discovery');
-    });
+    H.action('community-save-discovery', writeDiscovery);
+    document.addEventListener('error', event => {
+      if (event.target instanceof HTMLImageElement && event.target.matches('.community-author-avatar img')) event.target.remove();
+    }, true);
     H.action('community-next-preview', () => {
       if (H.ctx.path !== base + '/library') return;
       previewProgress = previewScope();
@@ -503,10 +457,8 @@
       if (gate) return '<div class="community-workspace"><h1>Community</h1>' + gate + '</div>';
       if (data.discovery?.revision !== liveDiscovery?.revision) drafts.delete('dtc');
       liveDiscovery = data.discovery;
-      if (discoveryActive(liveDiscovery?.run)) clearPreviewProgress();
-      liveLibraryAvailable = libraryAvailable(data);
       const hasPosts = data.posts.length > 0;
-      if (index === 2 && liveLibraryAvailable && hasPosts && previewWasOpened()) {
+      if (index === 2 && hasPosts && previewWasOpened()) {
         queueMicrotask(() => {
           if (H.ctx.path !== path) return;
           history.replaceState(history.state, '', H.href(H.previewPath({mode: 'community'})));
@@ -514,29 +466,15 @@
         });
         return '';
       }
-      const lastStep = liveLibraryAvailable ? 1 : 0;
-      if (index > lastStep) {
+      if (index === 2) {
         queueMicrotask(() => {
           if (H.ctx.path !== path) return;
-          history.replaceState(history.state, '', H.href(base + '/' + slugs[lastStep]));
+          history.replaceState(history.state, '', H.href(base + '/library'));
           H.render();
         });
         return '';
       }
-      if (index === 0) {
-        const advance = history.state?.communityDiscoveryNext;
-        const sameRun = advance === previewScope();
-        if (advance && (!sameRun || !discoveryActive(liveDiscovery?.run))) {
-          const {communityDiscoveryNext, ...state} = history.state;
-          history.replaceState(state, '');
-          if (sameRun && liveDiscovery?.run?.status === 'completed' && canContinueDiscovery(criteriaWithPending())) {
-            queueMicrotask(() => {
-              if (H.ctx.path === path) H.go(base + '/library');
-            });
-          }
-        }
-        return stepWorkspace(index, discovery());
-      }
+      if (index === 0) return stepWorkspace(index, discovery());
       const back = H.backLink('Back to ' + views[index - 1], base + '/' + slugs[index - 1]);
       const actions = '<div class="community-step-actions">' + back +
         (index === 1 ? nextStep(2, hasPosts, 'community-next-preview') : '') + '</div>';
@@ -546,7 +484,7 @@
       if (H.channel() === 'amazon') return H.openAmazonReview(row);
       const image = safeUrl(row.imageUrl);
       H.drawer(row.name, '<div class="community-detail"><section><h3>Original Content</h3>' + (image ? '<img class="community-detail-photo" src="' + h(image) + '" alt="">' : '') +
-        '<strong>' + h(row.author || 'Unknown creator') + '</strong><p>' + h(row.source) + ' · ' + h(row.postedAt?.slice(0, 10) || '') + '</p><p>' + h(row.content) +
+        creator(row) + '<p>' + h(row.source) + ' · ' + h(row.postedAt?.slice(0, 10) || '') + '</p><p>' + h(row.content) +
         '</p>' + originalLink(row.url, 'Original Post Link') + '</section><section>' + related(row) + originalLink(row.productUrl, 'Product Link') + '</section></div>',
         H.ctx.query.has('detail') ? button('Back to Community', 'res-clear-detail') : '');
     };

@@ -1,27 +1,25 @@
 # Community Discovery 采集方交接
 
-## 品牌怎样操作
+## 品牌操作
 
-运营人员打开 **Resources → Community → Discovery**，选择平台并输入关键词、标签和账号。**Save settings** 保存当前品牌 DTC 的规则，重新打开时从库里回显。**Next** 在需要采集时保存当前输入并排队，完成后进入 **Content Library**。已有适用结果时，点 Next 直接进入。结果旁的 **Run again** 可用同一规则再次采集。内容入库后，可以在内容库按平台查看、打开详情与原始链接，**Consumer Preview** 和已登记的 DTC 磁贴读取同一批可见帖。平台勾选是品牌允许此次任务搜索的平台范围，平台访问授权由采集方单独核实。Hommio 根据书面授权开启 Community，邮件本身无需上传。
+已书面授权的 DTC 品牌在 **Resources → Community → Discovery** 选择平台并填写关键词、标签和账号。**Save settings** 保存并刷新回显。**Next** 直接进入 **Content Library**。已同步的合格帖子可按平台筛选、打开详情与公开原帖。消费者预览和已登记 DTC 磁贴使用相同的已发布帖子。Amazon 继续读取该品牌该渠道符合要求的 Amazon 评价。
 
-## Codex 定时采集
+## 每日 Codex 采集
 
-在 Codex 的定时任务中管理 **Hommio Community Discovery**。任务每 15 分钟最多领取一条。队列为空时结束本轮，跳过搜索。暂停期间品牌仍能提交待办，恢复后继续领取。Codex 直接访问共享 Supabase Data API，无需启用 Brand Hub 4180 或另外部署服务器定时任务。
+云端 **Hommio Community Discovery** 使用已授权的 Supabase 连接调用共享数据库的专用函数。每日重读当前已授权 DTC 品牌的保存设置。已选平台与关键词、标签或账号是采集范围。每个品牌独立处理，访问受限的平台记入报告，可验证的原帖继续同步。所有已选平台均无法核验时以失败结束该品牌。当日无合格内容时回写空结果。
 
-Codex 从 macOS 钥匙串读取 Supabase 公开项目密钥和独立队列令牌。队列令牌只可用于 `hommio_worker_claim_community_discovery` 和 `hommio_worker_finish_community_discovery`，数据库仅保存令牌摘要。定时任务调用 Codex 自己的搜索能力，无需 Grok、OpenAI API 密钥或 Supabase 服务角色密钥。
+- `hommio_worker_daily_community_settings(p_after_customer, p_target_customer)` 每页最多 50 个品牌，按 ID 排序。返回 `customerId`、`revision`、`criteria`。从 0 开始，处理完一批后以末尾客户 ID 继续，直至空列表。单品牌验收可传目标品牌 ID。已完成的品牌当天跳过。数据库按上海日期划分每日批次。
+- `hommio_worker_finish_daily_community(p_customer, p_revision, p_posts, p_failed)` 原子校验授权和修订并记录完成或失败。同日完成的重复回传直接返回 `already_completed`；失败可在当天重试。每品牌最多 50 条，空结果为 `[]`。回传沿用 `platform`、`source`、`source_url`、`title`、`body`、`author`、`posted_at`、`topics`。新增可空 `author_display_name`、`author_avatar_url`，只使用核验过的原作者资料和平台 HTTPS 头像。头像域限制见迁移。同一品牌、渠道和原帖 URL 去重。同账号的已存帖子可补齐空的作者资料。
+- 每日函数只对已授权的数据库管理连接与 Hommio 服务角色开放。提示词无需配置密钥。QA 使用测试品牌原已保存的规则核验原帖、同名同头像读回和两端渠道隔离。
 
-### 直连和 QA 边界
+共享库已应用 `20261207105633_hommio_community_daily_discovery.sql`。迁移保留历史帖子及任务、结束旧队列待办。正式计划沿用北京时间每日 09:00。
 
-领取通常只传 `p_secret`，单次验收可加 `p_target_run`，只领取对应待办。回传传 `p_secret`、`p_run`、`p_lease`、`p_failed` 和 `p_posts`。失败须提交空数组。成功结果使用规范化原帖的 `platform`、`source`、`source_url`、`title`、`body`、`author`、`posted_at` 和 `topics` 字段。直接回传不附图片或商品，以原帖链接展示。数据库复用当前任务租约、规则版本、品牌渠道隔离和去重。两个公开 RPC 都要求专用令牌，令牌不授予业务表的读写权限。
+## 历史队列与独立程序
 
-QA 读取测试品牌已经保存的规则，使用当次快照。缺少可访问来源时按现有失败规则记录，禁止为了让验收出现新增帖子临时开启原规则之外的平台。
-
-## 独立的采集自动化
-
-**Start Discovery** 只在 `hommio_community_discovery_run` 保存任务和规则快照，然后立即返回。独立程序通过下节的受保护接口领取和回传。Hommio 不启动采集进程。启用、暂停及恢复由运行该程序的外部调度器控制。
+旧版 **Start Discovery** 曾在 `hommio_community_discovery_run` 保存任务和规则快照，然后立即返回。独立程序通过下节的受保护接口领取和回传。Hommio 不启动采集进程。启用、暂停及恢复由运行该程序的外部调度器控制。
 
 - **调度器模式**。每次调用 `npm run discovery:worker -- --once`，最多领取一个任务。队列为空时直接退出，不调用搜索。需要外部定时器或任务调度平台触发。
-- **常驻模式**。在独立进程运行 `npm run discovery:worker -- --watch`，启动时及每轮结束后约 15 秒检查一次。停止进程后完成已领取的任务，不再领新任务。进程意外终止后由现有数据库租约恢复。暂停期间 Start Discovery 可以继续入队。
+- **常驻模式**。在独立进程运行 `npm run discovery:worker -- --watch`，启动时及每轮结束后约 15 秒检查一次。停止进程后完成已领取的任务，不再领新任务。进程意外终止后由现有数据库租约恢复。
 - **独立部署**。构建后可把 `dist/workers/community-discovery.js` 和它引用的 `dist/hommio/community-discovery.js` 按相对路径放到独立执行环境，在 Node.js 25 或更高版本运行 `node dist/workers/community-discovery.js --once` 或 `--watch`。程序不需要运行在 Brand Hub 主机。
 
 在自动化执行环境的密钥管理设置 `HOMMIO_COMMUNITY_HUB_URL`（Brand Hub 的 HTTPS 根地址）、`HOMMIO_COMMUNITY_WORKER_TOKEN` 和 `OPENAI_API_KEY`。Brand Hub 仅需配置同一条 worker token 来验证交接请求。自动化无需 Supabase 服务密钥。启动搜索前可选用 `HOMMIO_COMMUNITY_SEARCH_MODEL` 指定支持网页搜索和结构化输出的推理模型，默认 `gpt-5-mini`。

@@ -47,6 +47,8 @@ describe("registered community feed and saves", () => {
             title: "  Pantry pairings  ",
             source: "instagram",
             author: "Kitchen",
+            author_display_name: "  Test Kitchen  ",
+            author_avatar_url: "https://scontent.cdninstagram.com/avatar.png",
             body: "Oats",
             topics: [" Breakfast "],
             saved: true,
@@ -73,6 +75,9 @@ describe("registered community feed and saves", () => {
     expect(response.body.posts[0]).toMatchObject({
       id: postId,
       title: "Pantry pairings",
+      author: "Kitchen",
+      authorDisplayName: "Test Kitchen",
+      authorAvatarUrl: "https://scontent.cdninstagram.com/avatar.png",
       tags: ["Breakfast"],
       saved: true,
       original: null,

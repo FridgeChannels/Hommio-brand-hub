@@ -92,6 +92,45 @@ test("scoped Codex RPCs protect tables, leases, and selected-platform publishing
 
     await db.exec("set role authenticated");
     await assert.rejects(claim(token), { code: "42501" });
+    await db.exec("reset role");
+    await db.exec(read("_hommio_community_daily_discovery.sql"));
+    const rulesForDay = (after = 0, customer = null) => row("select hommio_worker_daily_community_settings($1,$2) value", [after, customer]);
+    const daily = (customer, revision, posts, failed = false) => row(
+      "select hommio_worker_finish_daily_community($1,$2,$3,$4) value",
+      [customer, revision, JSON.stringify(posts), failed],
+    );
+    await db.exec(`insert into hommio_community_setting (customer_id,channel,enabled) values
+      (824,'amazon',true),(826,'dtc',false),(827,'dtc',true),(828,'dtc',true)`);
+    await row("select hommio_save_community_discovery(828,0,$1,false,1)", [rules]);
+    assert.deepEqual((await row("select hommio_save_community_discovery(828,1,$1,true,1) value", [rules])).value,
+      {error:"settings_only"});
+    assert.equal((await row("select count(*)::int n from hommio_community_discovery_run where customer_id=828")).n, 0);
+    await db.exec("set role anon");
+    await assert.rejects(rulesForDay(), {code:"42501"});
+    await assert.rejects(daily(824,1,[]), {code:"42501"});
+    assert.equal((await claim(token)).value, null);
+    await db.exec("reset role; set role service_role");
+    assert.deepEqual((await rulesForDay()).value.map(setting => setting.customerId), [824,825,828]);
+    assert.deepEqual((await rulesForDay(825)).value.map(setting => setting.customerId), [828]);
+    assert.deepEqual((await rulesForDay(0,824)).value.map(setting => setting.customerId), [824]);
+    assert.equal((await daily(824,0,[post])).value.error, "revision");
+    assert.equal((await daily(826,0,[post])).value.error, "authorization");
+    assert.equal((await daily(827,0,[post])).value.error, "criteria");
+    assert.deepEqual((await daily(825,1,[],true)).value, {status:"failed"});
+    assert.deepEqual((await daily(825,1,[])).value, {status:"completed",insertedCount:0});
+    const withAuthor = {...post,author_display_name:"Real Creator",author_avatar_url:"https://yt3.ggpht.com/creator-avatar"};
+    await assert.rejects(daily(824,1,[{...withAuthor,author_avatar_url:"https://yt3.ggpht.com.example.invalid/avatar"}]),{code:"22023"});
+    assert.deepEqual((await daily(824,1,[withAuthor,withAuthor,wrongPlatform])).value,{status:"completed",insertedCount:0});
+    assert.deepEqual((await daily(824,1,[withAuthor])).value,{status:"already_completed"});
+    assert.deepEqual((await daily(828,1,[withAuthor,withAuthor,wrongPlatform,{...withAuthor,source_url:"https://www.youtube.com/watch?v=ABCDEFGHIJ2",body:"Different",title:"Different"}])).value,{status:"completed",insertedCount:1});
+    assert.deepEqual((await rulesForDay()).value, []);
+    await db.exec("reset role");
+    assert.deepEqual((await db.query(`select customer_id,author,author_display_name,author_avatar_url
+      from hommio_visible_community_post where source='youtube' order by customer_id`)).rows,
+    [824,828].map(customer_id=>({customer_id,author:"@creator",author_display_name:"Real Creator",author_avatar_url:"https://yt3.ggpht.com/creator-avatar"})));
+    await db.exec("set role authenticated");
+    await assert.rejects(rulesForDay(), {code:"42501"});
+    await assert.rejects(daily(824,1,[]), {code:"42501"});
     await db.exec("reset role; delete from hommio_discovery_worker_private.credential; set role anon");
     await assert.rejects(claim(token), { code: "42501" });
   } finally {

@@ -21,7 +21,7 @@ async function useSignedInWorkspace(page) {
       '<script id="brand-account" type="application/json">'+JSON.stringify(account)+'</script><script src="./workspace-context.js">');
   await page.route(origin+'/brand/**', route => route.request().resourceType() === 'document'
     ? route.fulfill({contentType:'text/html',body:html}) : route.continue());
-  await page.route('**/api/auth/me?*', route => route.fulfill({json:account}));
+  await page.route(url => url.pathname === '/api/auth/me', route => route.fulfill({json:account}));
 }
 
 async function visibleAt(locator) {
@@ -32,9 +32,12 @@ async function visibleAt(locator) {
 }
 
 async function navigateWithin(page, link) {
-  await link.evaluate(element => element.addEventListener('click', () => {
-    window.communityClickTime = performance.now();
-  }, { once: true }));
+  await page.evaluate(() => {
+    delete window.communityClickTime;
+    document.addEventListener('click', () => {
+      window.communityClickTime = performance.now();
+    }, { capture: true, once: true });
+  });
   await link.click();
   return page.evaluate(() => window.communityClickTime);
 }
@@ -51,6 +54,10 @@ test('Hosted Amazon Community uses the revised storefront, review library and pr
       const page = await context.newPage();
       page.setDefaultTimeout(3000);
       await useSignedInWorkspace(page);
+      await page.route('**/api/admin/campaigns/experience-preview?*', route =>
+        route.fulfill({json:{path:'/p/PREVIEW-AMAZON/community'}}));
+      await page.route('http://127.0.0.1:5173/p/PREVIEW-AMAZON/community', route =>
+        route.fulfill({contentType:'text/html',body:'<h1>'+review+'</h1>'}));
       const changes = [];
       const reads = [];
       let sync = true;
@@ -89,6 +96,11 @@ test('Hosted Amazon Community uses the revised storefront, review library and pr
       const nav = page.getByRole('navigation', { name: 'Community workspaces' });
       const storeField = main.getByText(storefront, { exact: true });
       const reviewField = main.getByText(review, { exact: true });
+      const previewReview = main.frameLocator('iframe').getByText(review, { exact: true });
+      const paintedPreview = async () => {
+        await previewReview.waitFor();
+        return visibleAt(main.locator('iframe[data-consumer-home]'));
+      };
       const go = (channel, view) => page.goto(url(channel, view), { waitUntil: 'domcontentloaded' });
 
       await go('amazon');
@@ -119,14 +131,15 @@ test('Hosted Amazon Community uses the revised storefront, review library and pr
       const libraryDirect = await visibleAt(reviewField);
       assert.equal(await main.getByRole('button', { name: '不展示', exact: true }).count(), 0);
       const previewClick = await navigateWithin(page, nav.getByRole('link', { name: 'Consumer Preview', exact: true }));
-      const previewClicked = await visibleAt(reviewField) - previewClick;
+      const previewClicked = await paintedPreview() - previewClick;
       await go('amazon', '/preview');
-      const previewDirect = await visibleAt(reviewField);
+      const previewDirect = await paintedPreview();
+      await main.getByRole('link', {name:'Back to editor',exact:true}).click();
       const discoveryClick = await navigateWithin(page, nav.getByRole('link', { name: 'Discovery', exact: true }));
       const storefrontClicked = await visibleAt(storeField) - discoveryClick;
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await main.getByRole('link', { name: 'Storefront settings', exact: true }).click();
-      await main.getByRole('link', { name: 'Back to Community', exact: true }).click();
+      await main.getByRole('link', { name: /^(Back to Community|Back to previous page)$/ }).click();
       await storeField.waitFor();
       await page.goto(url('amazon') + '&detail=1');
       await page.getByRole('heading', { name: 'Original Review', exact: true }).waitFor();
@@ -149,10 +162,11 @@ test('Hosted Amazon Community uses the revised storefront, review library and pr
       assert.equal(await reviewField.count(), 0);
       await main.getByRole('navigation', { name: 'Content platforms' }).getByRole('link', { name: /Instagram/ }).click();
       await dtc.waitFor();
+      await go('dtc', '/library');
       await main.getByRole('link', { name: 'Back to Discovery', exact: true }).click();
       await main.getByRole('button', { name: 'Select platforms', exact: true }).waitFor();
       assert.equal(await main.getByText('Collection settings', { exact: true }).count(), 0);
-      const dtcClick = await navigateWithin(page, main.getByRole('button', { name: 'Start', exact: true }));
+      const dtcClick = await navigateWithin(page, main.getByRole('link', { name: 'Next to Content Library', exact: true }));
       const dtcClicked = await visibleAt(dtc) - dtcClick;
       assert.ok(reads.includes('amazon') && reads.includes('dtc'));
       for (const [label, direct, clicked] of [
@@ -232,8 +246,7 @@ test('Hosted DTC Discovery keeps the platform choices and search fields of the s
         if (route.request().method() === 'POST') {
           const payload = route.request().postDataJSON();
           updates.push(payload);
-          discovery = {revision:discovery.revision+1,criteria:payload.criteria,
-            run:payload.action==='start-discovery'?{status:'queued',inserted_count:null}:null};
+          discovery = {revision:discovery.revision+1,criteria:payload.criteria};
           return route.fulfill({json:{discovery}});
         }
         return route.fulfill({json:{channel:'dtc',enabled:true,discovery,posts:[]}});
@@ -265,9 +278,9 @@ test('Hosted DTC Discovery keeps the platform choices and search fields of the s
         return images.every(image=>image.naturalWidth>0);
       }));
       assert.equal(await main.getByText('Collection settings',{exact:true}).count(),0);
-      assert.equal(await main.getByRole('button',{name:'Next to Content Library',exact:true}).count(),0);
-      const start = main.getByRole('button',{name:'Start',exact:true});
-      assert.equal(await start.isEnabled(),true);
+      assert.equal(await main.getByRole('button',{name:'Start',exact:true}).count(),0);
+      const next = main.getByRole('link',{name:'Next to Content Library',exact:true});
+      assert.equal(await next.isVisible(),true);
       assert.equal(await menu.getByRole('checkbox',{name:'X',exact:true}).isChecked(),false);
       const instagram = menu.getByRole('checkbox',{name:'Instagram',exact:true});
       await instagram.check();
@@ -290,14 +303,9 @@ test('Hosted DTC Discovery keeps the platform choices and search fields of the s
       const tag = main.getByRole('button',{name:'Remove @example',exact:true});
       const direct = await visibleAt(tag);
       const discoveryUrl = page.url();
-      assert.ok(await start.isEnabled());
-      await start.click();
-      await page.getByText('Discovery is queued.',{exact:true}).waitFor();
-      assert.equal(await start.isEnabled(),false);
-      assert.deepEqual(updates.map(update=>[update.action,update.revision]),
-        [['save-discovery',1],['start-discovery',2]]);
+      await next.click();
+      assert.deepEqual(updates.map(update=>[update.action,update.revision]), [['save-discovery',1]]);
       assert.deepEqual(updates[0].criteria,{platforms:['YouTube','Instagram'],keywords:['saved topic','oat bars'],hashtags:[],accounts:['@example']});
-      discovery = {...discovery,run:{status:'completed',inserted_count:0}};
       await main.getByRole('heading',{name:'No content yet.',exact:true}).waitFor({timeout:7500});
       const clicked = await navigateWithin(page,main.locator('.community-step-actions').getByRole('link'));
       await page.waitForURL(discoveryUrl);
