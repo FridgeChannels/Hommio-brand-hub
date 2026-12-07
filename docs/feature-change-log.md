@@ -3386,3 +3386,27 @@
 ## 2026-12-07 · DTC 原生数据库迁移联测
 
 - 按 12 月 5 日已批准的受众、品牌与会员联动范围，用独立 PostgreSQL 17 和早前的正式库纯结构快照，按序重放本地 27 条候选迁移。首轮迁移已全部应用，品牌和读取权限专项已开始；Toki 测试夹具在正式结构的 Shopify 授权记录上漏填 `access_token_ref`，停在业务断言之前。检查同类夹具，将测试店回填为合成引用，使用现行 `status` 字段。业务断言沿用原验收逻辑。
+
+## 2026-12-07 · D07 Survey 问题库前端
+
+- 开工。按用户提供的交互 PRD 和独立六题种子，在 4180 Build survey 增加紧凑的 Add question 浮层。核对 D07 合集和正式保存记录，保留引导步骤、历史题定向配置和编辑资格。开发清单和本版范围已登记。
+- 可执行性。现有品牌 Survey 仅保存题干、选项及旧定向键，现有选项比对不能表达新种子的标准值。沿用题卡与商品选择器，新增前端预设身份和上下文；消费者定向接入留待后端实现。
+- 红测。4180 Chromium 运行 `node --test docs/design/brand-hub-v1.1/survey-question-library.check.cjs`。新建和旧草稿点 Add question 后都直接插入旧空题，未出现 PRD 所要求的对话区域。
+- 实现。问卷编辑器的 Add question 改为紧凑浮层。英文题干、33 个选项和内部值逐项核对与随附种子一致。题卡沿用原布局。新预设题只读，可确认转换。商品复用渠道选择器，品牌可填写品类。前端阻止商品指代不明确的试答和发布，未补全的草稿按品牌及渠道保存在浏览器。
+- 实际操作。4180 内置浏览器用 Tuft & Paw DTC 会话打开新版新建页。搜索 household people 勾选家庭人数，再搜索 restock 勾选补货，批量提交后观察到种子顺序、两张卡和全部默认选项。刷新回到空白新建页，问题库可再次打开。实操未保存或发布问卷。
+- 验证。4180 Chrome 执行 `node --test --test-concurrency=1 docs/design/brand-hub-v1.1/survey-question-library.check.cjs docs/design/brand-hub-v1.1/survey-union.check.cjs`，10 项问题库及 24 项问卷回归通过。用附件题库及受控的问卷和商品接口测试。首条种子题绘制直达／清单切入分别为 1024×768 的 237／101 ms、1440×900 的 230／104 ms、1920×1080 的 435／88 ms、890×720／150% 的 256／88 ms。四种窗口均验证面板边界、列表滚动与操作栏可见。已存题干在原型样例直达／切入 97／80 ms（1440 px），真实非空已存题的计时待验。
+- `npm test -- tests/dashboard/admin-surveys.test.ts tests/dashboard/admin-survey-save.test.ts tests/dashboard/live-survey.test.ts tests/dashboard/survey-points-editor.test.ts` 共 17 项通过。类型检查、脚本语法和差异检查通过。旧 `resources.check.cjs` 在 Node 初始化时缺少 `location`，原始 `HEAD` 的资源模块同样复现。正式答卷映射、Card Targeting 接入和跨设备预设元数据回读留待后端交付。
+
+### 2026-12-07 · D07 Add question 居中
+
+- 需求与规格。按用户的布局调整，将前条问题库的 Add question 从 Question builder 右上移到内容区水平中央，放在空态提示或题卡下方。继续以按钮为问题库的浮层锚点。
+- 红测。4180 Chromium 在 1440×900 实测旧按钮与内容区的中心点不一致，居中断言按预期失败。
+- 实现与实操。`resources.js` 将 Add question 和原浮层移到题卡列表之后，`resources.css` 居中入口和空态文字。4180 的 Tuft & Paw DTC 新标签实测空态及添加家庭人数题后中心偏差均为 0 px，已打开问题库并完成添加操作。保留原浏览器标签中的未保存编辑。
+- 验证。`node --test docs/design/brand-hub-v1.1/survey-question-library.check.cjs` 10 项通过。受控 4180 Chrome 的首条种子题直达／清单切入依次为 1024×768 的 304／78 ms、1440×900 的 267／91 ms、1920×1080 的 279／87 ms、890×720／150% 的 293／92 ms。类型、脚本语法和差异检查通过。
+
+### 2026-12-07 · D07 Add question 棕红色入口
+
+- 需求与规格。按 4180 页面批注，将居中的 Add question 改为与 Continue to configuration 相同的棕红色主按钮。使用现有主题样式，并验证浮层可打开。
+- 红测。4180 Chromium 测到入口背景为白色，Continue to configuration 为棕红色，颜色比较按预期失败。
+- 实现与实操。`survey-question-library.js` 中仅入口改用共用主按钮。4180 Tuft & Paw DTC 的 Build survey 实测背景 #9c432d、文字白色，点击后可看到问题库六题。
+- 验证。`node --test docs/design/brand-hub-v1.1/survey-question-library.check.cjs` 10 项通过，类型、脚本语法和差异检查通过。受控 Chrome 首条种子题直达／清单切入依次为 1024×768 的 247／96 ms、1440×900 的 239／90 ms、1920×1080 的 250／86 ms、890×720／150% 的 250／96 ms。

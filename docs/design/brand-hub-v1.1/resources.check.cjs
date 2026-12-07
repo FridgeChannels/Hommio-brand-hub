@@ -206,6 +206,7 @@ async function checkBrowser() {
     assert.match(await g('Keywords').inputValue(),/iced coffee/);
     await b('Cancel').click();scene('Quikr analytics term → selected product keywords → saved destination');
     await nav('surveys');await q('tr[data-id="SUR-001"]').getByRole('button',{name:'Duplicate survey'}).click();await b('Add question').click();
+    await page.getByRole('dialog',{name:'Add question'}).getByRole('button',{name:'Write your own question',exact:true}).click();
     await q('.res-question').last().getByLabel('Question text').fill('Which size?');
     await q('.res-question').last().getByLabel('Answer options').fill('Small\nLarge');
     await b('Preview').click();await b('Complete preview').click();assert.match(await q('#res-survey-preview-status').innerText(),/Answer 3/);

@@ -46,6 +46,7 @@ const assets = new Map([
   ['protein-series.css','text/css'],['hub.js','text/javascript'],['resources.js','text/javascript'],['magnets.js','text/javascript'],['order-record.js','text/javascript'],
   ['insights.js','text/javascript'],['settings-native.js','text/javascript'],['tokens.css','text/css'],['hub.css','text/css'],
   ['resources.css','text/css'],['magnets.css','text/css'],['insights.css','text/css'],
+  ['survey-question-library.js','text/javascript'],['survey-question-presets.js','text/javascript'],
   ['hommio.png','image/png'],['fieldwork-cards.webp','image/webp'],['shopify-logo.png','image/png'],
   ['identity-colors.js','text/javascript'],['identity-colors.css','text/css'],['palette/color-tools.js','text/javascript'],
   ['consumer-preview.js','text/javascript'],

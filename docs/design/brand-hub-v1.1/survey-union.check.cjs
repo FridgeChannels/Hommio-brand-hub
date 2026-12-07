@@ -39,13 +39,14 @@ test('live DTC Survey saves per-survey points and reads back the approved values
     });
 
     await page.goto(origin + path + '/new');
+    await addCustomQuestion(page);
     await page.getByLabel('Question text', { exact: true }).fill('Which flavor?');
     await page.getByLabel('Answer options', { exact: true }).fill('Berry');
     await page.getByLabel('Option 2', { exact: true }).fill('Vanilla');
     await page.getByRole('button', { name: 'Continue to configuration' }).click();
     await page.getByLabel('Survey name', { exact: true }).fill('QA survey points');
     const points = page.getByLabel('Points per submission', { exact: true });
-    const maxPoints = page.getByLabel('Maximum points per card', { exact: true });
+    const maxPoints = page.getByLabel('Maximum points per card (optional)', { exact: true });
     await points.fill('-1');
     await page.getByRole('button', { name: 'Review survey', exact: true }).click();
     await page.getByRole('alert').filter({ hasText: 'Points per submission must be a non-negative whole number.' }).waitFor();
@@ -53,8 +54,9 @@ test('live DTC Survey saves per-survey points and reads back the approved values
     await points.fill('');
     await maxPoints.fill('11');
     await page.getByRole('button', { name: 'Review survey', exact: true }).click();
-    await page.getByText('Not configured · 11 points max per card', { exact: true }).waitFor();
+    await page.getByText('Not configured', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
+    assert.equal(await maxPoints.inputValue(), '11');
     await points.fill('0');
     await page.getByRole('button', { name: 'Review survey', exact: true }).click();
     await page.getByText('0 points per submission · 11 points max per card', { exact: true }).waitFor();
@@ -94,6 +96,10 @@ const surveyAction = async (scope,name) => (await revealAction(scope, 'button', 
 const surveyPreview = page => page.frameLocator('[data-ep-result] iframe[data-consumer-home]');
 const backToSurvey = page => page.getByRole('link', { name: 'Back to editor', exact: true }).click();
 const completePreview = frame => frame.getByRole('button', { name: 'Complete preview', exact: true }).click();
+async function addCustomQuestion(page) {
+  await page.getByRole('button',{name:'Add question',exact:true}).click();
+  await page.getByRole('dialog',{name:'Add question'}).getByRole('button',{name:'Write your own question',exact:true}).click();
+}
 async function changeStatus(page,id,label,expected) {
   await surveyAction(surveyRow(page,id),label);
   await status(page,id).getByText(expected,{exact:true}).waitFor();
@@ -303,6 +309,7 @@ test('lifecycle rechecks a stale editor and lets a draft preview without schedul
   assert.equal(await button('Save survey').count(),0);
   assert.doesNotMatch(await page.locator('main h1').innerText(),/Should not/);
   await page.goto(base+path+'/new');
+  await addCustomQuestion(page);
   await page.getByLabel('Question text').fill('Ready to preview?');
   await page.getByLabel('Answer options').fill('Yes');
   await page.getByLabel('Option 2').fill('No');
@@ -404,6 +411,7 @@ test('three-step creation keeps a channel draft, validates choices, previews int
   await page.goto(base + path + '/new');
   await button('Continue to configuration').click();
   assert.match(await page.getByRole('alert').innerText(), /question/i);
+  await addCustomQuestion(page);
   await page.getByLabel('Question text', { exact: true }).fill('Select a bag');
   await page.getByLabel('Answer options', { exact: true }).fill('Small');
   await page.getByLabel('Option 2', { exact: true }).fill('Large');
@@ -435,12 +443,13 @@ test('three-step creation keeps a channel draft, validates choices, previews int
   await page.getByRole('heading', { name: 'Review survey' }).waitFor();
   assert.match(await page.locator('[data-survey-review]').innerText(),/Seattle/);
   await surveyAction(page,'Preview');
-  await button('Complete preview').click();
-  assert.match(await page.locator('#res-survey-preview-status').innerText(), /Answer 1/);
-  await page.getByRole('dialog').getByRole('radio').first().check();
-  await button('Complete preview').click();
-  assert.match(await page.locator('#res-survey-preview-status').innerText(), /Survey complete/);
-  await button('Back to editor').click();
+  const frame = surveyPreview(page);
+  await completePreview(frame);
+  assert.match(await frame.locator('output').innerText(), /Answer one question/);
+  await frame.getByRole('radio').first().check();
+  await completePreview(frame);
+  assert.match(await frame.locator('output').innerText(), /Survey complete/);
+  await backToSurvey(page);
   await surveyAction(page,'Save survey');
   await page.waitForURL(/surveys\/SUR-/);
   await page.reload();
@@ -450,10 +459,13 @@ test('three-step creation keeps a channel draft, validates choices, previews int
   await surveyAction(page,'View results');
   assert.equal(await page.locator('[data-filled]').innerText(), '0');
   await page.getByLabel('Sales channel').selectOption('amazon');
-  await page.waitForURL(/surveys\?channel=amazon/);
+  await page.waitForURL(/\/brand\/resources\/surveys$/);
+  await page.getByLabel('Sales channel').waitFor();
+  assert.equal(await page.getByLabel('Sales channel').inputValue(), 'amazon');
   assert.equal(await page.getByText('Size test', { exact: true }).count(), 0);
   await button('New survey').click();
-  assert.equal(await page.getByLabel('Question text', { exact: true }).inputValue(), '');
+  await page.getByText('No questions yet.', { exact: true }).waitFor();
+  assert.equal(await cards.count(), 0);
   assert.equal(await page.getByLabel('Points per completion').count(), 0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }, 390));
@@ -461,7 +473,7 @@ test('three-step creation keeps a channel draft, validates choices, previews int
 test('saved draft stays directly editable and preview leaves saved results intact', () => browserTest(async (page, button) => {
   await openCopy(page);
   await page.getByLabel('Days between submissions').fill('18');
-  await button('Add question').click();
+  await addCustomQuestion(page);
   const card = page.locator('#res-questions fieldset').last();
   await card.getByLabel('Question text', { exact: true }).fill('Another question?');
   await card.getByLabel('Answer options', { exact: true }).fill('Yes\nNo');
@@ -510,6 +522,7 @@ test('a saved survey can return from its results without losing edits, while res
   assert.equal(await page.getByLabel('Internal notes').inputValue(),'Pending review');
   await page.getByRole('link',{name:'Survey list'}).click();
   await button('New survey').click();
+  await addCustomQuestion(page);
   await page.getByLabel('Question text').fill('Temporary');
   await surveyAction(page.locator('main'),'Discard draft');
   await button('Keep editing').click();
@@ -517,7 +530,8 @@ test('a saved survey can return from its results without losing edits, while res
   await surveyAction(page.locator('main'),'Discard draft');
   await page.getByRole('dialog').getByRole('button',{name:'Discard draft'}).click();
   await button('New survey').click();
-  assert.equal(await page.getByLabel('Question text').inputValue(),'');
+  await page.getByText('No questions yet.', { exact: true }).waitFor();
+  assert.equal(await page.getByLabel('Question text').count(),0);
 }));
 
 test('disconnected targeting rules survive a content edit and the Amazon editor offers only appropriate audience and reward fields', () => browserTest(async (page, button) => {
