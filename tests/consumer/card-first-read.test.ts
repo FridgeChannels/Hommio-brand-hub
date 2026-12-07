@@ -93,7 +93,10 @@ it("reads the DTC community feed and outbound configuration in one scoped reques
   expect(cardContext).not.toHaveBeenCalled();
 });
 
-it("reads the Hommio wallet in one request and preserves ready, used and unavailable coupon states", async () => {
+it.each([
+  { label: "the registered brand", appearance: undefined, brand: card.brand },
+  { label: "the saved brand name", appearance: presentation.appearance, brand: presentation.appearance.name },
+])("reads one Hommio wallet with $label and preserves all three coupon states", async ({ appearance, brand }) => {
   const assignment = {
     assignment_id: "assigned", campaign_id: "offer",
     campaign: { name: "Merchant discount", status: "active", shopify_discount_node_id: "gid://discount/1" },
@@ -103,14 +106,14 @@ it("reads the Hommio wallet in one request and preserves ready, used and unavail
   rpc.mockResolvedValue({ data: { card, wallet: {
     points: 35, offers: [], logoUrl: null, shopUrl: "https://shop.example/collections/all",
     shop: { shop_domain: "qa-shop.myshopify.com", shopify_shop_id: "1" },
-    outbound: { ...presentation, shopOrigins: [...presentation.shopOrigins, "https://qa-shop.myshopify.com"] },
+    outbound: { ...presentation, appearance, shopOrigins: [...presentation.shopOrigins, "https://qa-shop.myshopify.com"] },
     assignments: [assignment, { ...assignment, assignment_id: "used", redemptions: [{ assignment_id: "used" }] },
       { ...assignment, assignment_id: "blocked", campaign: { ...assignment.campaign, status: "paused" } }],
   } }, error: null });
 
   const result = await read("/records");
   expect(result).toMatchObject({ status: 200, data: {
-    sn: card.sn, brand: card.brand, points: 35, shopUrl: "https://shop.example/collections/all?utm_source=card",
+    sn: card.sn, brand, points: 35, shopUrl: "https://shop.example/collections/all?utm_source=card",
     coupons: [
       { id: "assigned", state: "ready", code: "READY", shopUrl: "https://qa-shop.myshopify.com/discount/READY?redirect=%2Fcollections%2Fall&utm_source=card" },
       { id: "used", state: "used" },

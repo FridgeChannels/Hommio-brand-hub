@@ -241,8 +241,8 @@ tr[data-do=mx-go],tr[data-do=mx-card-detail]{cursor:pointer}.mx-meta{display:blo
 .mx-review-fields dd{margin:3px 0 0;overflow-wrap:anywhere}
 .mx-review-description{grid-column:1/-1}
 .mx-review-description dd{white-space:pre-wrap}
-.mx-review-artwork{margin:var(--space-4) 0 0;border:1px solid var(--line);border-radius:var(--radius-sm);overflow:hidden}
-.mx-review-artwork img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain}
+.mx-review-artwork{max-width:320px;margin:var(--space-4) 0 0;border:1px solid var(--line);border-radius:var(--radius-sm);overflow:hidden;background:var(--background)}
+.mx-review-artwork img{display:block;width:100%;aspect-ratio:9/16;object-fit:contain}
 .mx-review-reward{border-top:1px solid var(--line);margin-top:var(--space-4);padding-top:var(--space-3)}
 .mx-review-reward h3{margin:0 0 var(--space-3);font-size:var(--text-h3)}
 @media(max-width:1050px){.mx-review-overview{grid-template-columns:minmax(0,1fr)}}

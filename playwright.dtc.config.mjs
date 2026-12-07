@@ -57,6 +57,8 @@ export default {
         /DTC Quikr attaches the saved search to an opened wallet result$/,
         /DTC Quikr keeps the search candidate when a catalog result expands to products$/,
         /voice displays the latest recognition draft and submits only explicitly corrected text$/,
+        /DTC (unsupported|interrupted|android) confirms recording upload and editable search separately$/,
+        /a spoken cancellation offers the published subscription link without navigating$/,
         /browsers without recognition keep keyboard search available$/,
         /cancelling a capture preserves typed words and ignores a late speech result$/,
         /a published product campaign links directly to its product page$/,

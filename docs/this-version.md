@@ -24,6 +24,10 @@ PF-01 手机从底栏切回 For You 同样请求当前第一张已发布移动�
 
 OP-01 候选容器以 `/ready` 检查数据库。保留 `/health` 的进程检查。故障恢复和上一候选回切在隔离 QA 验证。
 
+OP-01／F03。Docker 构建保留 DTC 菜谱编辑器既有的公开默认食材 WebP。核对生产静态路由和浏览器解码。
+
+OP-01 候选单独执行就绪告警检查，向已配置的 HTTP 接收器投递持续故障和恢复。两次失败确认故障，保留失败投递及原事件 ID。隔离演练验证到达收件端，正式部署环境的值守地址和实收证据另验。
+
 候选镜像构建和运行均使用 Node.js 26 LTS，与本轮 Brand Hub 构建和生产应用验证使用的主版本一致。
 
 2026-12-03 · 本版 Brand Hub 界面只做电脑端适配。验收覆盖窄窗口、笔记本、常规桌面和大屏，手机、平板和触控适配移出后台交付范围。消费者磁贴及消费者端按各自规格验收。
@@ -673,6 +677,8 @@ Amazon 登记卡保留四项：For You、Shopping List、Quikr、Community。首
 
 Segment coupons 的原导航和分群表先接真实只读。按套餐选择 All shoppers 或已同步分群；已有应用状态与券绑定如实显示。保存与默认组变更需要原子写入后再开放。
 
+2026-12-05 · BH-12。已登记 DTC 卡的发券资格优先遵循明确分群绑定，旧百分比区间回退只读取未绑定券。默认分群显式绑定、现有库存和防重复逻辑沿用。
+
 ### Amazon Community · 后续改动方案
 
 2026-12-03，本轮只整理Amazon Community方案，未开始实现。平台固定Amazon、默认店铺全部商品、4–5星好评。页面去掉社交搜索条件，改店铺收集、商品筛选和评价展示；正式采集与隐藏写入需来源及接口验收。DTC保持独立。详见[完整方案](specs/2026-12-03-amazon-community.md)，实施状态以开发清单为准。
@@ -1227,6 +1233,8 @@ F14 可开发。以四步向导取代 Step 04 Creative 规格中的独立 Destin
 
 - Campaign Review 集中只读展示 Basic Information、Audience、Creative 的已选信息和确认过的图片。
 
+- 2026-12-07 · F14 Review & Publish 的 Creative 使用 9:16 竖版预览完整显示已确认的 Banner 图片。适用于已保存详情和向导 Review，验收比例、桌面缩放和已保存活动名称的可见耗时。
+
 - Campaign Review 页头并排展示 Save draft 与 Publish，沿用正式发布与浏览器预览的业务范围。
 
 ### F13 · Toki 商家密钥绑定指引（2026-12-04）
@@ -1350,6 +1358,8 @@ F14 可开发。以四步向导取代 Step 04 Creative 规格中的独立 Destin
 - F14 Campaign Review 移除内嵌 Consumer experience preview 和 SN 表单。此条更新上一版合并口径的 Review 决定。
 
 - DTC Community Discovery 的主按钮改为 Start，错误提示同步更新。
+
+- 2026-12-07 · Community 的固定提示使用通用示例。Discovery 显示 BrandName、#BrandName、@BrandHandle，已保存的搜索条件和业务内容按原值显示。
 
 - DTC Community 采集帖统一按正式发布时间判定可见性。隔离 QA 验证 Start、失败重试、空结果、采集入库、消费者预览及跨会话收藏。[验收记录](qa-tech-commercial-acceptance.md#dtc-社区采集发布与收藏)
 

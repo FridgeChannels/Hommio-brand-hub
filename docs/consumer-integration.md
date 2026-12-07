@@ -411,7 +411,7 @@ Campaign Audience 自 2026-12-04 起可对各组独立限制 Batch。消费者�
 
 品牌后台入口为 `/brand/settings/preview`。经品牌会话鉴权，按当前渠道读取选项和首页。传入一张模拟卡的单个 Batch、已知标签值、可选时刻和一个草稿引用或编辑快照。已发布和草稿使用同一时刻。未选择的标签为未知；模拟卡无会员身份和个人券包。
 
-消费者构建包含独立入口 `/for-you-preview.html`，它与实卡页面共用 CardHomeSurface、RecommendationSurface 和底部导航。品牌后台通过 `HOMMIO_CONSUMER_ORIGIN` 选择该构建。跨域生产部署在消费者构建时设置 `VITE_HOMMIO_BRAND_HUB_ORIGIN` 为品牌后台的精确 HTTPS Origin，并在站点的嵌入策略中允许该后台。两端校验消息来源及对应窗口。只向 iframe 发送当前版本的公开首页字段，五分钟后清空。滑动、切换位置在本地完成，购买、购物、会员与事件接口都不从此入口调用。正式卡继续按 SN 及其已核实的个人状态取数。
+消费者构建包含独立入口 `/for-you-preview.html`，它与实卡页面共用 CardHomeSurface、RecommendationSurface 和底部导航。品牌后台通过 `HOMMIO_CONSUMER_ORIGIN` 选择该构建。每个发布构建都应设置 `VITE_HOMMIO_BRAND_HUB_ORIGIN` 为品牌后台的精确 HTTPS Origin，包括两端共用域名的隔离候选。跨域部署还需在站点的嵌入策略中允许该后台。两端校验消息来源及对应窗口。只向 iframe 发送当前版本的公开首页字段，五分钟后清空。滑动、切换位置在本地完成，购买、购物、会员与事件接口都不从此入口调用。正式卡继续按 SN 及其已核实的个人状态取数。
 
 本机 Brand Hub 仍由 4180 提供前后端。消费者端沿用自己的 5173；开发服务器可直接提供最新构建的 iframe，消费者源文件编辑后自动回到 Vite 模块，下一次构建后再使用产物。
 

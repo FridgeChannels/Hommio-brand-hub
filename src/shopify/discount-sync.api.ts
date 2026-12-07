@@ -479,6 +479,7 @@ export async function fetchAllShopifyCodeDiscountSnapshots(
   apiVersion?: string,
 ): Promise<{ snapshots: Map<string, ShopifyCampaignSnapshot>; skipped: number }> {
   const snapshots = new Map<string, ShopifyCampaignSnapshot>();
+  const cursors = new Set<string>();
   let skipped = 0;
   let after: string | null = null;
 
@@ -502,10 +503,14 @@ export async function fetchAllShopifyCodeDiscountSnapshots(
       snapshots.set(node.id, parsed);
     }
 
-    if (!connection.pageInfo.hasNextPage || !connection.pageInfo.endCursor) {
-      break;
+    if (!connection.pageInfo.hasNextPage) break;
+
+    const nextCursor = connection.pageInfo.endCursor;
+    if (!nextCursor || cursors.has(nextCursor)) {
+      throw new Error("Shopify returned an incomplete discount list.");
     }
-    after = connection.pageInfo.endCursor;
+    cursors.add(nextCursor);
+    after = nextCursor;
   }
 
   return { snapshots, skipped };

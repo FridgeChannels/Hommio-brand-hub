@@ -2,7 +2,8 @@
 do $$ begin
   if current_database() <> 'hommio_toki_flow_1203' then raise exception 'Use the local TOKI test database.'; end if;
 end $$;
-insert into public.customer_shopify_config(customer_id,shop_domain,status,is_active) values(1,'qa.myshopify.com','active',true);
+insert into public.customer_shopify_config(customer_id,shop_domain,status,access_token_ref)
+values (1,'qa.myshopify.com','active','fixture-shopify-ref');
 delete from public.hommio_points_provider where customer_id=1;
 select public.hommio_toki_begin_auth(1,'qa.myshopify.com',repeat('1',64),'client','secret','https://tea.example/rewards');
 do $$ declare ticket jsonb; leased jsonb; begin

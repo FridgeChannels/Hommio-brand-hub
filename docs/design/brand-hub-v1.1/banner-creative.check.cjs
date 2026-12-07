@@ -204,20 +204,29 @@ test('Creative previews saved and cropped covers and publishes only the confirme
     assert.equal(await overview.getByText('Priority',{exact:true}).count(),1);
     assert.equal(await overview.getByText('All cards in this channel',{exact:true}).count(),1);
     assert.equal(await overview.getByRole('heading',{name:'Creative',exact:true}).count(),1);
-    await overview.locator('img[src="'+stored+'"]').waitFor();
+    const reviewImage=overview.locator('img[src="'+stored+'"]');
+    await reviewImage.evaluate(image=>image.decode());
     assert.equal(await page.getByRole('heading',{name:'Consumer experience preview',exact:true}).count(),0);
     assert.equal(await page.getByRole('textbox',{name:'Registered card SN',exact:true}).count(),0);
     assert.equal(await page.getByRole('button',{name:'Preview by SN',exact:true}).count(),0);
     await overview.getByRole('link',{name:'Vanilla Bar',exact:true}).waitFor();
     const basicBox=overview.getByRole('heading',{name:'Basic information',exact:true});
     const creativeBox=overview.getByRole('heading',{name:'Creative',exact:true});
-    for(const width of [809,1259,1920]){
+    for(const [width,zoom] of [[809,1],[1259,1],[1920,1],[1150,1.5]]){
       await page.setViewportSize({width,height:886});
+      await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      const imageBounds=await reviewImage.boundingBox();
+      assert.ok(Math.abs(imageBounds.height-imageBounds.width*16/9)<1,
+        `Review image should be 9:16 at ${width}px and ${zoom*100}% zoom, got ${imageBounds.width}×${imageBounds.height}`);
+      const imageStyle=await reviewImage.evaluate(image=>({width:parseFloat(getComputedStyle(image).width),fit:getComputedStyle(image).objectFit}));
+      assert.ok(imageStyle.width<=320);
+      assert.equal(imageStyle.fit,'contain');
       const [basicBounds,creativeBounds]=await Promise.all([basicBox.boundingBox(),creativeBox.boundingBox()]);
       if(width===809)assert.ok(creativeBounds.y>basicBounds.y);
       else assert.ok(creativeBounds.x>basicBounds.x);
     }
+    await page.evaluate(()=>{document.documentElement.style.zoom=1;});
     const actions=page.locator('.page-head .heading-actions');
     assert.deepEqual(await actions.getByRole('button').allTextContents(),['Open preview','Save draft','Publish']);
     assert.equal(await page.locator('.mx-wizard-foot').getByRole('button',{name:'Publish',exact:true}).count(),0);

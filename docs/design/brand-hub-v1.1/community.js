@@ -211,9 +211,9 @@
     const criteria = draft();
     const job = hosted ? null : jobs.get(H.channel());
     const fields = [
-      {key: 'keywords', label: 'Keywords', prefix: '', example: 'Mosh, Protein Bar or a URL', hint: 'Add a brand, product, keyword or URL. Press Enter to add more.'},
-      {key: 'hashtags', label: 'Hashtags', prefix: '#', example: 'MoshProtein', hint: 'Use hashtags such as #MoshProtein. Press Enter to add more.'},
-      {key: 'accounts', label: 'Accounts', prefix: '@', example: 'mosh', hint: 'Use account handles such as @mosh. Press Enter to add more.'}
+      {key: 'keywords', label: 'Keywords', prefix: '', example: 'BrandName', hint: 'Add a brand name, product type, keyword or URL. Press Enter to add more.'},
+      {key: 'hashtags', label: 'Hashtags', prefix: '#', example: 'BrandName', hint: 'Type a hashtag and press Enter to add it.'},
+      {key: 'accounts', label: 'Accounts', prefix: '@', example: 'BrandHandle', hint: 'Type an account handle and press Enter to add it.'}
     ].map(({key, label, prefix, example, hint}) => {
       const tags = criteria[key].map((tag, position) => '<span>' + h(tag) +
         button('×', 'community-remove-tag', {'aria-label': 'Remove ' + tag, 'data-key': key, 'data-index': position}) + '</span>').join('');

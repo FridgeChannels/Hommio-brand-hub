@@ -3,7 +3,8 @@ begin;
 -- For the dedicated fixture DB; inputs match the public columns that the migration uses.
 do $$ begin if current_database() <> 'hommio_klaviyo_20261205' then raise exception 'Use the isolated Klaviyo database'; end if; end $$;
 insert into public.customer_klaviyo_config(customer_id,oauth_token_ref) values (1,'test-1'),(2,'test-2');
-insert into public.customer_shopify_config(customer_id,shop_domain,status) values (1,'a.myshopify.com','active'),(2,'b.myshopify.com','active');
+insert into public.customer_shopify_config(customer_id,shop_domain,status,access_token_ref)
+values (1,'a.myshopify.com','active','fixture-shopify-a'),(2,'b.myshopify.com','active','fixture-shopify-b');
 insert into public.klaviyo_segment(customer_id,segment_id,name,is_active) values (1,'fc:all','All',true);
 do $$
 declare

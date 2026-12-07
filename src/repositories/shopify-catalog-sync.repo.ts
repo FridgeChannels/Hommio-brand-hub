@@ -44,7 +44,7 @@ export async function applyShopifyCatalogSync(job: ShopifyCatalogSyncJob, produc
 }
 
 export async function readShopifyCatalogNotice(customerId: number) {
-  const { data, error } = await getSupabase().rpc("hommio_read_shopify_catalog_notice", { p_customer_id: customerId })
+  const { data, error } = await getSupabase().rpc("hommio_read_shopify_catalog_sync", { p_customer_id: customerId })
     .maybeSingle<{ finished_at: string; added: number; updated: number; removed: number }>();
   if (error && error.code !== "PGRST202" && error.code !== "42883") throw new Error(error.message);
   if (!data) return null;

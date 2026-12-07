@@ -178,6 +178,8 @@ Batches 首次解析品牌时，从已验证用户对应的 `customer` 嵌入订
 
 设置页按既有配置账号权限读取 Shopify、Klaviyo 配置及对应凭证的存在状态。品牌资料单独读品牌字段。旧版 Segment Coupons 首次读取按已验证用户关联 `customer_packages`、`klaviyo_segment`、`fc_segment_coupon_config`、`fc_coupon_campaign` 和 `fc_coupon_campaign_segments`。只读账号继续使用既有的演示配置。Presence 已有有效默认分组时直接使用已保存的行。
 
+迁移 `20261205140514_hommio_dtc_segment_coupon_eligibility.sql` 用 `magnet.sn` 和 `hommio_card_context` 确认同品牌的已登记 DTC 卡。此类卡的两个旧百分比区间回退在读取 `fc_coupon_campaign` 时排除有 `fc_coupon_campaign_segments.status='active'` 的券。明确绑定的匹配和默认分群入口沿用，发放函数仍以同一资格结果决定是否分配 `fc_coupon_code`。无新表或字段。
+
 | 功能 | 读 | 写 |
 | --- | --- | --- |
 | 订单、箱子 | `order`、`order_item`、`fc_order_fulfillment`、`hommio_order_channel`、`hommio_order_design`、`hommio_box`、`hommio_card`、`hommio_brand_setting` | 履约服务通过 DTC 专用函数写默认箱规、单箱容量和新增箱子。每只箱子归属指定品牌的已登记 DTC 订单。品牌后台只读，购买数量沿用订单原值。 |

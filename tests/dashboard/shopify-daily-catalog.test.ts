@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
 import { expect, it, vi } from "vitest";
 
+const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 const { claim, readCatalog, apply } = vi.hoisted(() => ({
   claim: vi.fn(), readCatalog: vi.fn(), apply: vi.fn(),
 }));
@@ -8,8 +11,58 @@ vi.mock("../../src/repositories/shopify-catalog-sync.repo.js", () => ({
   claimShopifyCatalogSync: claim, applyShopifyCatalogSync: apply,
 }));
 vi.mock("../../src/repositories/shopify-catalog.js", () => ({ readShopifyCatalog: readCatalog }));
+vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: () => ({ rpc }) }));
 
 import { runDailyShopifyCatalogSync, startDailyShopifyCatalogSync } from "../../src/services/shopify-catalog-sync.service.js";
+
+it("reads the completed DTC notice from the function installed by the catalog migration", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      set time zone 'UTC';
+      create role anon;
+      create role authenticated;
+      create role service_role;
+      create table public.customer (id bigint primary key);
+      create table public.customer_shopify_config (customer_id bigint, shop_domain text, status text);
+      create table public.hommio_product (id uuid);
+      insert into public.customer values (824), (825);
+      insert into public.customer_shopify_config values
+        (824, 'catalog-qa.myshopify.com', 'active'), (825, 'other-qa.myshopify.com', 'active');
+    `);
+    const migration = new URL("../../supabase/migrations/20261204062000_hommio_shopify_catalog_sync.sql", import.meta.url);
+    await db.exec(readFileSync(migration, "utf8"));
+    await db.exec(`
+      insert into public.hommio_shopify_catalog_sync (customer_id, shop_domain, finished_at, added, updated, removed)
+      values (824, 'catalog-qa.myshopify.com', '2026-12-05T09:00:00Z', 1, 2, 3);
+      set role service_role;
+    `);
+    rpc.mockImplementation((name: string, parameters: { p_customer_id: number }) => ({
+      async maybeSingle() {
+        if (!/^hommio_[a-z_]+$/.test(name)) throw new Error("Unexpected catalog function");
+        try {
+          const result = await db.query<{ notice: unknown }>(
+            `select to_jsonb(notice) as notice from public.${name}($1::bigint) notice`, [parameters.p_customer_id],
+          );
+          return { data: result.rows[0]?.notice ?? null, error: null };
+        } catch (error) {
+          return { data: null, error };
+        }
+      },
+    }));
+    const { readShopifyCatalogNotice } = await vi.importActual<typeof import("../../src/repositories/shopify-catalog-sync.repo.js")>(
+      "../../src/repositories/shopify-catalog-sync.repo.js",
+    );
+
+    expect(await readShopifyCatalogNotice(824)).toEqual({ finishedAt: "2026-12-05T09:00:00+00:00", added: 1, updated: 2, removed: 3 });
+    expect(await readShopifyCatalogNotice(825)).toBeNull();
+    await db.exec("reset role; update public.hommio_shopify_catalog_sync set added = 0, updated = 0, removed = 0; set role service_role;");
+    expect(await readShopifyCatalogNotice(824)).toBeNull();
+  } finally {
+    rpc.mockReset();
+    await db.close();
+  }
+});
 
 it("reads the claimed store and hands a complete Active and Draft snapshot to the transaction", async () => {
   const job = { customer_id: 824, shop_domain: "catalog-qa.myshopify.com", run_id: "run-1", connection_updated_at: null };

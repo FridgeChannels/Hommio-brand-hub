@@ -25,6 +25,7 @@ docs/design/brand-hub-v1.1/*
 !docs/design/brand-hub-v1.1/palette/
 !docs/design/brand-hub-v1.1/platform-icons/
 !docs/design/brand-hub-v1.1/community-samples/
+!docs/design/brand-hub-v1.1/recipe-ingredients/*.webp
 supabase
 scripts/*
 !scripts/build-dashboard.mjs

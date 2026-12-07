@@ -1,7 +1,7 @@
 begin;
 insert into public.customer(id) values (909827);
-insert into public.customer_shopify_config(customer_id,shop_domain,status)
-values (909827,'example.myshopify.com','active');
+insert into public.customer_shopify_config(customer_id,shop_domain,status,access_token_ref)
+values (909827,'example.myshopify.com','active','fixture-shopify-ref');
 select public.hommio_toki_begin_pkce_auth(909827,'example.myshopify.com',repeat('a',64),'fixture-client','fixture-secret',null,repeat('v',43));
 do $$
 begin

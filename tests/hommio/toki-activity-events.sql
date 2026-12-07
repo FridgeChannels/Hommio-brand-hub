@@ -1,7 +1,8 @@
 \set ON_ERROR_STOP on
 begin;
 do $$ begin if current_database() !~ '^hommio_toki_activity_20261205(_[0-9]+)?$' then raise exception 'Use the isolated TOKI activities database';end if; end $$;
-insert into public.customer_shopify_config(customer_id,shop_domain,status) values(1,'qa.myshopify.com','active');
+insert into public.customer_shopify_config(customer_id,shop_domain,status,access_token_ref)
+values (1,'qa.myshopify.com','active','fixture-shopify-ref');
 insert into public.hommio_integration(customer_id,provider,status,secret_ref,toki_shop_domain) values(1,'toki','ready','qa-ref','qa.myshopify.com');
 insert into public.hommio_brand_action(customer_id,action_key,points,enabled,max_completions_per_day,earning_points_published_at)
   values (1,'complete_recipe',10,true,2,now());

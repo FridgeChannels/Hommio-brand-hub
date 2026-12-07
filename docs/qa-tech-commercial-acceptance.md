@@ -41,7 +41,7 @@ P0 用于核心业务、归属、记录完整性和正式发布。P1 用于其�
 | BH-06 消费者预览 | P1 · Cloud + 对账 | 用当前规格对应的预览入口核对品牌、渠道和预览内容。对照同一条件的正式卡。核对预览操作前后清单、发券及真实统计的记录数。 |
 | BH-07 商品源与发布入口 | P0 · Cloud + 对账 | 在测试店同步一项已知商品，核对名称、变体、价格和购买地址。消费者对应渠道看到同一商品。覆盖同步失败后可重试、已失效商品的处理。 |
 | BH-08 Dashboard、设置与品牌资料 | P1 · Cloud | 逐一核对 Setup Status 的已连接、未连接、空配置和读取失败。保存本品牌可编辑资料后刷新读回。消费者使用合同规定的品牌名、标志和券包设置。 |
-| BH-09 桌面布局和导航 | P1 · Cloud + 本地 | 覆盖约 809、1280、1920 px 与 1150 px / 150% 缩放。操作侧栏、主要按钮、表格和键盘焦点。表格横向溢出限制在自身容器。逐菜单检查当前项和旧深链接。 |
+| BH-09 桌面布局和导航 | P1 · Cloud + 本地 | 覆盖约 809、1280、1920 px 与 1150 px 的实际浏览器 150% 缩放。用键盘从订单列表进入对应批次和 Cards，验证搜索、清空、关闭详情与展开箱内 SN。操作侧栏并检查当前项、旧深链接和可见焦点。表格横向滚动限制在自身容器。 |
 | BH-10 Analytics 对账 | P0 · Cloud + 对账 | 用 DTC 卡执行已定义操作并记录操作 ID，在七个 Analytics 入口找对应指标。核对品牌、卡、时间范围、去重与 DTC 过滤。订单归因以正式来源和已有指标口径对账。 |
 | BH-11 DTC 资源配置 | P1 · Cloud + 对账 | 分别打开 Products、Quikr、Survey、Shopping List、Community、Points、Coupons 和 Membership。按已确认的权限测试可编辑字段、取消、保存失败、刷新读回和对应的卡端结果。 |
 | BH-12 DTC 券库与分群 | P0 · Cloud + 对账 | 核对 Shopify 与已连接 Toki 的来源状态、券可用性、库存和上限。用匹配与不匹配的测试顾客核对已启用 Klaviyo 分群的分配结果。 |
@@ -58,6 +58,7 @@ P0 用于核心业务、归属、记录完整性和正式发布。P1 用于其�
 | CE-09 Quikr 与语音 | P1 · Cloud + 真机 | 运行有结果、无结果和服务不可用的路径。核对商品、券、订阅、物流和订单帮助的入口与归因。在两种手机操作麦克风，检查权限拒绝、重试、编辑和确认提交。 |
 | CE-10 Community | P1 · Cloud + 对账 | 在测试品牌执行已有 DTC Discovery 流程，覆盖排队、成功、零结果、失败重试。核对内容库、来源筛选、商品关联、消费者可见内容、收藏及同卡跨设备回读。 |
 | EX-01 商家集成与错误恢复 | P0 · 测试店 + 对账 | 分开验证 Shopify 商家授权与顾客回跳。Klaviyo 和 Toki 分别核对已连接、刷新读回、撤销或外部错误及恢复。测试店按商品、分群、积分或订单对应的已确认合同对账。 |
+| EX-02 Shopify 公开应用隐私通知 | P0 · 测试店 + 对账 | 分别记录三种通知的投递与入库。核对应用、店铺和事件去重，重送时保留结案状态。用合成记录演练待核实、暂缓和结案。真实数据处理先核实安装及记录归属。 |
 | PF-01 业务数据可见耗时 | P0 · 浏览器计时 | 对首发业务页分别冷直达和切入。订单记录首条购买数量，批次记录首个批次号，产品记录首条商品名，设置记录已保存值，卡端各功能按开发清单。分别记录耗时、缓存状态和真实业务字段。 |
 | OP-01 发布与可恢复性 | P0 · 候选环境和运维核对 | 核对目标版本、域名 HTTPS、消费者 API 代理、配置及回调。让预设的 QA 错误进入监控，检验告警可达。用测试环境恢复备份和上一版，确认会话、订单字段与测试卡可读。 |
 
@@ -196,6 +197,14 @@ Cloud Smoke 已覆盖公开入口。专用 QA 品牌和登记测试卡提供低�
 2026-12-05，**CE-02** 在 5173 的两个独立手机尺寸 Chromium 会话执行，经 4180 写入 MOSH QA 品牌的已登记 DTC 测试卡。开跑前核对积分规则关闭、无 Toki 连接。会话 A 添加唯一测试项，会话 B 在同卡看到并标为已购，A 刷新从已购栏读到。另一张 DTC 测试卡的页面和接口都未出现该项。A 通过界面删除，B 刷新读回删除结果。三个写请求均 200，最终核对原有记录与积分余额一致。本轮实际写入仅限新增测试项，应用保有操作审计。iPhone 与 Android 真机复核另记。
 
 同一 QA 卡的只读浏览器检查确认 **CE-09** 实际出现五个 Quikr 快捷项，进入 Find a bar 显示五个可操作商品，返回快捷页成功。**CE-10** 打开真实帖子详情并返回列表成功。**CE-06/07** 打开真实券包账号面板，访客仍可使用券包，本机 Shopify 连接入口不可用。此轮在浏览器拦截写请求，商品支付、语音真机、Community 收藏写回、OAuth 成功及券核销仍有各自的验收步骤。
+
+#### CE-02 DTC 菜谱清单并发、撤销及断线重试
+
+2026-12-05。真实 PostgreSQL 17 复现撤销失效。PostgreSQL `jsonb` 改变来源对象的字段顺序，消费者误判相同内容已发生变化。消费者浏览器回归使用同样字段顺序，修复前 Milk 在点击 Undo 后仍留在清单，修正后通过。现按食谱、食材、份量和单位逐项比较。
+
+Chrome 与 WebKit 两个独立的移动视口会话，通过编译应用及 PostgREST 写入同一登记卡。设备 B 保存改名后，设备 A 的旧批次返回 409，两种食材均未写入。重新读取后同一份配方保存 Milk 2 cups、Rolled oats 1 cup。来源 ID 和数量读回一致。B 将 Milk 标为已购，A 的旧撤销返回 409。重读后成功撤销未改动的 Rolled oats，保留 B 标记的 Milk 和份量。另模拟服务端保存成功后浏览器丢失响应，再次提交只保留一条。原请求重放返回成功，修改内容但沿用同一次操作 ID 返回 409。第二张卡的清单一致，隔离数据库已清理。
+
+消费者相关 Chrome 2/2、Brand Hub 定向单测 4/4、数据库专项 1/1、消费者生产构建和双仓差异检查通过。实体手机和固定发布候选待复验。[浏览器红测](../.git/dtc-full-acceptance-20261205/dtc-shopping-undo-red.log) · [实际双浏览器和数据库结果](../.git/dtc-full-acceptance-20261205/dtc-shopping-conflict-fixed.log)
 
 ### DTC 单测夹具复核
 
@@ -374,6 +383,12 @@ Chrome DTC 浏览器回归 **4/4**。受控数据覆盖游客查看券门槛并�
 
 消费者独立 `/for-you-preview.html` 已出现在生产构建。DTC Chrome **5/5** 通过，覆盖当前活动与价格、配色、到期清空、拒绝未配置父来源、实卡导航、券入口和商品曝光。测试期间消费仓库发生合并冲突，冲突清理后重新构建和执行回归。实际 HTTPS 候选站点需复验配置的父 Origin 和嵌入策略。
 
+#### BH-06 DTC 批次预览与正式卡数据隔离
+
+2026-12-05。Chrome 运行当前编译的 Brand Hub 和消费者候选，连接私有 Unix socket 的 PostgREST 与原生 PostgreSQL 17。两位合成品牌运营通过实际登录接口取得各自签名会话，并分别在真实批次预览入口打开本品牌登记卡的推荐商品。预览商品无购买地址。访客和另一品牌读取前一个预览均返回 404，品牌 A 选择品牌 B 的批次也返回 404。模拟服务端时钟推进五分钟后，原运营会话读取同一个预览也返回 404。
+
+实际在预览 iframe 添加清单项，服务端返回 403 并注明只读，消费者界面显示通用保存失败提示。预览券包为空、余额为 0、顾客身份未连接，问卷为空。服务端拒绝预览提交问卷及领券，开卡事件返回 204 并丢弃。本轮前后的真实卡接口均读到原清单、余额 7 分及原已发券，数据库对账也确认清单、积分、券、答卷、事件和核销保持一致。Settings → Preview 的 For You 另实测画出本品牌已保存商品，浏览器没有消费者卡 API 请求。两种预览的隔离夹具在演练后清理，相关定向单测 3/3。正式发布域的配置及回跳留待验收。[本机隔离验收](../.git/dtc-full-acceptance-20261205/dtc-context-preview.log) · [Settings 预览截图](../.git/dtc-full-acceptance-20261205/dtc-context-profile-read-only.png)
+
 ### Brand Hub Quikr 已保存链接直达和侧栏诊断
 
 使用同一已登录隔离运营身份的会话、1440 × 960 Chrome 新浏览器上下文，等待已保存的 **MOSH QA Help** 链接在首屏可见。冷直达使用带 `channel=dtc` 的深链接，侧栏从真实数量为 25 的 Orders 切入。读取已保存的测试记录。
@@ -414,6 +429,12 @@ Chrome DTC 浏览器回归 **4/4**。受控数据覆盖游客查看券门槛并�
 并发发送同一合成订单的已支付和已支付状态更新，请求均返回 200。重送原付款通知并补送晚到的待支付创建后，数据库始终只保留一条与原发券关联的 `shopify_webhook` 核销。隔离 HTTPS Chrome 手机视口原券可复制，付款后刷新并打开 Coupon history，显示 `Used`，复制按钮消失。临时店铺绑定、券和核销记录已清理。实际支付和 Shopify 直接向候选投递留待开发店授权。[隔离核销输出](../.git/dtc-full-acceptance-20261205/dtc-payment-coupon-check.log)
 
 `npm run test:dtc:unit` 350 项通过，58 项按 DTC 范围过滤。类型检查和差异检查通过。已切换隔离 HTTPS 候选到经测构建，公网 `/ready` 返回 200。
+
+#### CE-06 Shopify 顾客回跳与会话隔离
+
+2026-12-05。390 × 844 Chrome 使用编译后的消费者页面、正式回跳处理函数和独立 QA Supabase，仅 Shopify 的授权、令牌与顾客资料响应由测试控制。成功登录回到原卡券包并显示测试顾客邮箱。另一个浏览器打开同一回跳链接返回 400，原浏览器仍可完成授权。完成后再次打开回跳链接返回 400。同一浏览器打开另一张卡时仍是访客，回跳和会话 Cookie 均为 Secure、HttpOnly、SameSite=Lax。
+
+取消授权和令牌交换失败均回到原卡，显示对应提示并保留访客状态。重试成功后，两个浏览器可以在同一卡各自看到自己的邮箱。一方退出后另一方仍保持登录，两方退出后会话及回跳记录均为零。定向单测 4/4；临时品牌、两张卡及店铺配置已清理。固定 HTTPS 域名上的实店授权和 iPhone、Android 跨应用回跳仍待复验。[浏览器结果](../.git/dtc-full-acceptance-20261205/dtc-customer-oauth.log) · [清理结果](../.git/dtc-full-acceptance-20261205/dtc-customer-oauth-cleanup.log)
 
 ### DTC Campaign 发布与问卷历史回归
 
@@ -495,6 +516,40 @@ DTC 浏览器清单收录 28 条，全部通过。DTC 单测 307 条通过，类
 
 `npm run test:dtc:unit` 345 项通过，58 项按范围跳过。`node --test tests/ops/qa-container.check.cjs` 3/3。`npm run typecheck`、构建和差异检查通过。本机验证覆盖进程探针、配置及实际应用回切。目标 Docker 容器、正式流量回切和告警送达待验。[隔离演练输出](../.git/dtc-full-acceptance-20261205/op01-rollback.log)
 
+#### OP-01 DTC 就绪告警配置
+
+从 Brand Hub 进程外每分钟执行一次以下命令。每个环境由一项定时任务写自己的持久状态文件，调度器等待上次执行结束。`HOMMIO_DTC_ALERT_URL` 指向可接收 JSON POST 的值守服务，通过部署环境变量注入。正式日常运行使用固定候选或发布域名的 `/ready`。
+
+```sh
+HOMMIO_DTC_READINESS_URL=https://candidate.example.test/ready \
+HOMMIO_DTC_ALERT_URL=https://alerts.example.test/hommio \
+HOMMIO_DTC_READINESS_STATE_FILE=/var/lib/hommio-monitor/dtc-candidate.json \
+HOMMIO_DTC_READINESS_TARGET=dtc-candidate \
+node scripts/check-dtc-readiness.mjs
+```
+
+首次连续两次未就绪发 `unavailable`，恢复发 `recovered`。接收端返回 2xx 才确认，拒收会保留事件并用相同 `Idempotency-Key` 重试。下游按该 ID 去重。接收器持续拒收时，探针退出码为 1，调度日志记录待发数量。通知包括目标标识、时间和探针 HTTP 状态。无法连接时 HTTP 状态为 null。
+
+2026-12-05。独立 QA 使用当前编译的 Brand Hub、真实隔离库和本地 HTTP 接收器。仅对演练进程注入数据库读请求 503，`/ready` 从 200 变 503，`/health` 保持 200，恢复真实读取后 `/ready` 200。另一轮通过不可达的私有连接模拟进程断连。每次检查都新启一个探针进程，由状态文件延续事件。接收端共确认四条通知，分别为数据库故障、恢复、无法连接、再次恢复。单次失败和重复探测均无新增通知。接收端首个 HTTP 503 导致命令退出 1，下一次检查复用相同事件 ID 投递成功，最终待发事件为零。记录未包含顾客、订单或内部凭据。正式接收人实收和正式调度待配置后验收。[隔离告警实收输出](../.git/dtc-full-acceptance-20261205/op01-alert-delivery.log)
+
+`npm run test:dtc:unit` 354 项通过、57 项按范围跳过。类型、脚本语法与差异检查通过。
+
+#### OP-01／F03 DTC 发布打包与菜谱图片
+
+2026-12-05。容器配置红测复现 `.dockerignore` 漏掉后台已使用的 `recipe-ingredients` 文件。修复后构建上下文保留既有公开食材 WebP，容器配置专项 4/4，类型和差异检查通过。[Docker 构建上下文规则](https://docs.docker.com/build/concepts/context/)
+
+按照 Docker 的 `COPY` 目录及当前忽略规则重建生产目录，用正式 TypeScript 和登录前端构建、生产模式请求处理器及独立 QA 库验证。旧布局的 Greek yogurt 图片请求返回 404。新布局 `/ready` 返回 200，九张食材图均返回 WebP 且内容与源文件相同。Chrome 从真实登录表单回到 Account，在保存的临时 DTC 菜谱中解码出 280 px 的 Greek yogurt 缩略图。切换旧布局时同一图片无法解码，切回恢复显示。消费卡继续读到原有购物项。测试菜谱已清理。
+
+此轮使用生产目录重建和私有 HTTP 入口，实际 Linux 容器启动待验。本机没有活动 Docker 引擎，开始时文件系统可用约 1.9 GiB。[打包与浏览器输出](../.git/dtc-full-acceptance-20261205/op01-packaging-smoke.log)
+
+下一轮通过 Homebrew 安装 Docker CLI、Buildx 和 Colima。校验 Colima 官方虚拟机镜像 SHA-256，使用稀疏磁盘启动独立 Linux/ARM64 虚拟机。Docker 引擎运行正常。用实际 BuildKit 和仓库的 `.dockerignore` 导出与生产 Dockerfile 相同的界面目录，九张默认食材 WebP 与源文件逐字节一致。另在私有 QA 目录放置无密钥测试文件，确认 Docker 无法将该文件复制进构建产物，随后删除。容器配置专项 4/4。[实际 BuildKit 文件核对](../.git/dtc-full-acceptance-20261205/op01-linux-actual-context.log)
+
+实际应用镜像仍待构建。完成测试虚拟机的 DNS 修复后，Docker Hub 介质清单及认证连接仍报 TLS 中断。默认构建停在 Dockerfile 前端镜像，使用内置前端的诊断构建停在 `node:26-bookworm-slim`。因此未生成应用镜像，容器进程、真实应用登录与健康检查留待实际镜像复验。临时虚拟机停止，既有隔离候选 `/ready` 仍返回 200。[应用镜像构建日志](../.git/dtc-full-acceptance-20261205/op01-linux-image-build.log) · [基础镜像诊断](../.git/dtc-full-acceptance-20261205/op01-linux-image-build-fallback.log)
+
+2026-12-07。Docker Hub 已恢复访问。拉取 Linux ARM64 的 `node:26-bookworm-slim` 后，使用仓库原 Dockerfile 执行 `docker buildx build --load --platform linux/arm64`。构建已安装生产 npm 和 Chromium 的 Debian 依赖，187.2 MiB 的 Chromium 下载到 90% 时，本机当天可用空间降到约 117 MiB，下载和 BuildKit 写入均报告 `EIO`。没有生成镜像，容器启动、登录及健康检查仍待验。已移除此次创建的独立 Colima 虚拟磁盘，本机可用空间恢复到约 1.7 GiB，QA HTTPS 的 `/ready` 仍返回 200。[基础镜像拉取](../.git/dtc-full-acceptance-20261205/cloud-qa-1207-linux-pull.log) · [实际构建输出](../.git/dtc-full-acceptance-20261205/cloud-qa-1207-linux-build-retry.log)
+
+`npm audit --omit=dev --json` 报告 13 项中危和 1 项低危，未报告高危或严重项。中危计数包括由传递依赖连带报告的项目，`exceljs` 和 `node-vibrant` 的自动修复建议会更换主版本。此轮未变更依赖。
+
 #### OP-01 DTC 图片恢复
 
 2026-12-05。独立 QA 的 Brand Hub 上传三份 WebP，分别是 1200 × 900 封面、240 × 180 缩略图和 480 × 480 食材图。正式菜谱发布接口保存同一组 URL。Chrome 在 Brand Hub 编辑器和登记 DTC 卡菜谱实际打开并解码图片。演练使用独立测试菜谱和生成的测试图片。
@@ -524,6 +579,24 @@ QA.tech 使用恢复可访问的隔离 HTTPS 入口复验 BH-13，1/1 通过。�
 隔离 Shopify 导入接口显示未绑定店铺，实际页面显示 Shopify integration 和无已同步折扣。该状态不作为 Shopify 实际导入、付款或 Webhook 核销的通过证据。DTC 后台及钱包定向单测 15 项通过、8 项按现有筛选跳过，消费者领券与券包专项 Chromium 2/2。
 
 QA.tech **1/1** 复验 Shopify、Toki 来源菜单、未连接时的 Shopify 说明与禁用确认按钮，以及旧 Excel 书签仍可打开。已纳入十一条的隔离后台冒烟计划。[QA.tech 来源入口回归](https://app.qa.tech/p/hommio-commercial-qa_WyiL/results/lavwXZ)
+
+#### BH-12 DTC Shopify 优惠券分批导入与异常分页
+
+2026-12-05。Chrome 使用当前编译应用、原生 PostgreSQL 17、PostgREST 和受控 Shopify GraphQL。刷新读完三页 103 张券，数据库尚未新增记录。从候选中跨页选择 102 张。首批提交 100 张，第二批的 Shopify 查询失败后，数据库有 100 张导入券和对应的 100 条展示资料。已导入行禁用，未完成的两张保持勾选。
+
+补测 Shopify 声明有后续页但缺少游标、重复游标的两种失败。旧实现分别返回不完整结果和再次请求同一页，红测均失败。修复后，两种浏览器刷新均在第二页停止，显示 Sync coupons 重试提示，保存的 100 张及待导入的两张保持原状态。恢复正常分页后点击重试，只提交剩余两张。再次提交已导入的测试 ID 返回新增 0。最终有 102 条券记录及 102 条展示资料，未选券未创建，另一品牌的已有券保持一致。导入券默认禁用，消费者券包没有新增券，发券库存和分配数均为零。隔离库在验证后清理。
+
+1280 px Chrome 上，已保存的第一条实际券码冷直达／从 Coupons 菜单打开为 142／92 毫秒。定向 Vitest 25/25，另有 8 条按 DTC 范围过滤；类型检查、生产服务端编译及差异检查通过。真实 Shopify 店铺导入和测试付款闭环仍待验。[回归红测](../.git/dtc-full-acceptance-20261205/dtc-shopify-discount-pagination-red.log) · [浏览器和数据库结果](../.git/dtc-full-acceptance-20261205/dtc-shopify-coupon-batch.log)
+
+#### BH-12 DTC Klaviyo 分群资格与券包
+
+2026-12-05。在独立 QA 用已缓存的合成 Klaviyo 分群、不同顾客及一张访客卡做验收。旧数据库回滚测试复现不同分群的已登记 DTC 卡可通过重叠百分比区间得到 VIP 券。新迁移在已登记 DTC 卡的两处区间回退中排除有启用显式分群绑定的券。匹配分群仍可见专属券，未绑定通用券及明确绑定默认分群的券继续可领。独立 QA 已应用迁移，核对函数执行权限与改前一致。
+
+现行测试候选的服务端发券接口实测，匹配顾客得到 201，另一分群请求专属券得到 400，普通消费卡积分领取入口返回 409。匹配顾客重试返回 409，码池只有一条分配且归该卡。Chrome 在三个独立会话中打开登记卡，匹配卡券包显示 `Ready to use`，另一分群和访客卡都无该券。测试品牌、卡、分群、积分门槛及券码夹具已清理。DTC 数据库专项 **8/8**，类型和差异检查通过。新版正式分群配置继续只读。真实 Klaviyo 同步、实际顾客身份与正式库迁移待验。[隔离发券和浏览器输出](../.git/dtc-full-acceptance-20261205/dtc-segment-wallet.log)
+
+#### BH-12 Klaviyo 授权失败与恢复
+
+2026-12-05。当前隔离候选实测访客读取 Klaviyo 状态返回 401，取消授权及未带授权结果的回跳均返回 Klaviyo 设置并标记原因。托管 QA 登录尝试超时，本轮通过应用的定向测试验证缺失凭据返回 400、指定开发品牌只用专用应用和回调，其他品牌使用各自配置。两项 DTC 浏览器受控场景通过，覆盖令牌待刷新、取消断开不发送请求、断开失败后可以重试，以及只读和状态不可用时的操作限制。真实商户连接、自动刷新和分群同步仍待验。[候选回跳](../.git/dtc-full-acceptance-20261205/dtc-klaviyo-callback.log) · [定向单测](../.git/dtc-full-acceptance-20261205/dtc-klaviyo-unit.log) · [浏览器结果](../.git/dtc-full-acceptance-20261205/dtc-klaviyo-browser.log)
 
 ### DTC Analytics 实际数据只读对账
 
@@ -574,6 +647,22 @@ Chrome 手机视口，以该卡已有的待购食材绘制为终点，隔离公�
 本机 WebKit 手机视口 **2/2**，覆盖购物清单菜谱搭配、商品链接打开、归因事件及勾为已购后撤下推荐。
 
 部署至独立 QA 候选后，QA.tech 消费者冒烟计划 **5/5**，分别通过 For You、Shopping List、Quikr、Community 和 Coupons。清单用例的网络记录只有 GET，读取已保存食材、菜谱及刷新后的原清单。 [QA.tech 消费者回归](https://app.qa.tech/p/hommio-commercial-qa_WyiL/results/LbMJDC)
+
+### BH-07 DTC Shopify 目录每日同步与消费者下架复验
+
+2026-12-05。原应用读不到已保存同步提醒。专项测试实际安装目录同步迁移，写入有变更的同步结果，通过服务角色从应用仓储层读回 `null`。修正应用使用迁移中的 `hommio_read_shopify_catalog_sync` 后，读回三项计数，另一品牌及无变更结果返回空提醒。
+
+用编译后的应用、原生 PostgreSQL 17、PostgREST 和受控 Shopify GraphQL 执行每日任务。商品页一、变体后续页成功后模拟第二个商品页返回 503，确认价格、目录和提醒都保持上次结果。有效租约防止立即重试，过期后两个并发执行中只有一个提交完整目录。Chrome 后台显示 `1 added · 1 updated · 1 removed`，原有商家品名和购买链接保留，价格从 5.00 更新到 9.00。转 Draft 商品从后台可用目录和登记卡退出。次日恢复 Active 时，使用原商品 ID 再次显示在卡片上。重复执行同一 UTC 日无新增请求，下一次无变更时提醒消失。测试数据库已清理。
+
+1280 px Chrome 通过私有入口检查 Products。真实测试商品名称冷直达／侧栏切入为 93／108 毫秒，已保存同步提醒为 127／141 毫秒。消费者 390 px Chrome 实际查看下架和恢复。定向 Vitest 23/23，类型检查、编译及差异检查通过。真实 Shopify 店铺目录及正式环境日任务另验。[红测](../.git/dtc-full-acceptance-20261205/dtc-shopify-catalog-notice-red.log) · [隔离同步和浏览器结果](../.git/dtc-full-acceptance-20261205/dtc-shopify-catalog-native.log) · [后台同步提醒截图](../.git/dtc-full-acceptance-20261205/dtc-shopify-catalog-notice.png)
+
+### BH-07／CE-04 DTC Review 与登记卡购买链接
+
+2026-12-05。隔离候选的旧 Review 为 MOSH QA Protein Bar 返回原始 HTTPS 地址，同一登记卡返回 null。修复后，DTC Review 商品摘要复用已验证店铺及 DTC 归因规则。缺少配置、店铺域名不符或商品不在有效目录时显示 `Product page unavailable`。
+
+在独立 QA 保存和发布一份临时商品 Campaign。草稿能刷新读回，发布后只有匹配的登记卡展示该商品。无有效店铺时，Chrome 中 Review 显示不可用，For You 和购物清单接口的购买地址为空，购物清单显示 Unavailable。装入临时已验证店铺夹具后，Review、For You 和购物清单返回同一个 URL。浏览器从购物清单打开受控店铺，地址保留变体 424242、折扣、同源返回路径和锚点，移除原 UTM 并附上品牌 DTC 配置。数据库读到与该实卡和该商品对应的一条 `outbound_jump`。测试商品、活动、素材、出站事件和临时店铺配置均已清理。
+
+公网隧道曾断连，完整 Chrome 流程改由同一隔离候选的私有连接加载真实页面及接口，商家落地请求在浏览器中受控。桌面 1440×950，Review 已保存商品名链接冷直达 1,637 ms、从列表切入 869 ms；冷直达未达到 1 秒。消费者 390×844。公网 `/ready` 单独确认返回 200。DTC 单测 352 项通过、57 项按范围过滤，Review 相关专项 6/6，类型与差异检查通过。真实 Shopify 商品详情、顾客回跳与测试付款仍待验。[本轮浏览器及对账输出](../.git/dtc-full-acceptance-20261205/dtc-product-review-link.log)
 
 ### DTC Quikr 与问卷非空对账
 
@@ -634,6 +723,12 @@ QA.tech 在当前隔离 HTTPS 候选 **1/1** 通过。MOSH 只读成员在 Accou
 同一隔离品牌的已登录运营会话提交箱子和订单数量写请求，均返回 403。Chrome 打开装箱清单显示真实仓库箱号和 `2 packed / 3 capacity`。展开 Show SN、刷新后再次展开均读到两条登记 SN。从订单进入其关联批次，并在 Cards 栏核对同两张卡。测试订单购买数量保持 7。
 
 1440 × 950 Chrome，本机 4180 应用连接隔离 QA。冷直达绘制实际仓库箱号为 514 毫秒，从订单点击对应批次到绘制 `2 magnets` 为 43 毫秒。DTC 单测 325 项通过，另按范围过滤 59 项。类型检查和差异检查通过。测试订单、箱子和卡已清理并核对为零。正式库迁移与固定 QA.tech 候选复验待发布。
+
+#### BH-09 DTC 订单与箱卡桌面键盘复验
+
+2026-12-05。当前候选界面和编译后的服务端连接私有 Unix socket 的 PostgREST 和原生 PostgreSQL 17。使用有 25 件的合成订单、容量 25 的一只箱和两张已登记卡。Chromium 在 1920 px 和 1150 px 实际浏览器缩放 150% 下通过，后者布局宽度为 767 CSS px。Playwright WebKit 桌面窗口 809 px 和 1280 px 通过。四种环境均从订单表格实际走到订单详情、展开 Batches、打开对应箱、切到 Cards、搜索无结果后清空、打开卡片并按 Esc 关闭。另在订单装箱清单用键盘打开箱子 Actions 和 Show SN，读回两条登记号和 `2 packed / 25 capacity`。
+
+焦点可见且页面未横向溢出。窄窗及 150% 缩放时，订单表格的横向滚动保持在表格容器内。浏览器结束后，数据库再次读回购买数量 25、箱容量 25、登记卡数 2，隔离夹具已清理。定向 DTC 单测 2/2。认证使用本机合成身份及签名的测试会话；WebKit 通过测试转发器传递应用实际签发的会话 Cookie，验收范围是登录后的页面操作。托管 QA 登录超时，本轮未取得对应的公网浏览器结果。[浏览器及数据库日志](../.git/dtc-full-acceptance-20261205/dtc-desktop-orders.log) · [150% Chromium 箱单](../.git/dtc-full-acceptance-20261205/dtc-desktop-chromium-1150px-at-browser-zoom-150-.png) · [809 px WebKit 箱单](../.git/dtc-full-acceptance-20261205/dtc-desktop-webkit-narrow-desktop-809px.png)
 
 ### DTC 新品牌首次读取
 
@@ -704,6 +799,76 @@ CE-02 另用三个独立 Chrome 会话实操可写闭环。会话 A 新建唯一
 CE-01 另验未登记号及临时读取故障。候选真实响应返回 404，页面明确显示 `This card has not been registered.`。登记卡首个读取在浏览器受控返回 503 后显示错误和 Try again，从按钮重试取得真实候选的 200，核对同一 DTC 卡及成功解码海报。
 
 整套 QA.tech **5/5** 进入终态。该轮首页刷新后只有 DOM 取证，390 × 844 Chrome 补拍刷新后海报并核对 640 px 解码及五个导航的名称。QA.tech 随后对 For You 与 Quikr 定向复跑 **2/2**，取证刷新后实际海报、推荐商品、券包导航和未发送草稿。iPhone 13 视口的 WebKit 另核对五个实际页面字段、Quikr 草稿和返回首页后的海报，**5/5**。此处 WebKit 结果为浏览器模拟，真机、Shopify 测试支付及核销继续列为发布验收项。[QA.tech 五页结果](https://app.qa.tech/p/hommio-commercial-qa_WyiL/results/PZ1jLy) · [首页与 Quikr 定向复跑](https://app.qa.tech/p/hommio-commercial-qa_WyiL/results/KpNyjZ)
+
+#### CE-01 DTC 扫码入口、旧链接与登记卡跳转
+
+2026-12-05。以两个不同的测试来源分别提供 Brand Hub 和消费者应用。编译后的 Brand Hub 连接私有 Unix socket 的实际 PostgREST 和 PostgreSQL 17。用 macOS 生成二维码 PNG 后解码，核对原始 URL，再用解码得到的地址打开消费者候选。`/p`、`/t`、`/tap` 三种旧入口均返回一次 302，把小写 SN 带到消费者域名上对应的登记卡。旧 tap 查询对已登记卡返回 409、目标链接及禁止缓存，响应没有历史顾客号。旧登录和解绑书签也转到同卡的设备账号页，数据库原有 FC 绑定保留。旧版未迁移卡对照仍可读取原上下文。
+
+注入一次数据库读失败时，旧链接返回 503。再次打开相同地址成功进入原卡。Pixel 7 视口的 Chromium 和 iPhone 13 视口的 WebKit 分别打开两张登记卡，均显示五个 DTC 导航、各自的已保存清单和访客状态。未知卡显示未登记提示。定向单测 14/14，隔离夹具已清理。本轮解码的是测试 PNG，使用的是移动视口浏览器，仍需用实体手机摄像头和实体 NFC 卡在固定 HTTPS 候选完成同样的进入流程。[跳转与浏览器结果](../.git/dtc-full-acceptance-20261205/dtc-card-entry.log) · [Chromium](../.git/dtc-full-acceptance-20261205/dtc-card-entry-chromium-pixel.png) · [WebKit](../.git/dtc-full-acceptance-20261205/dtc-card-entry-webkit-iphone.png)
+
+### CE-09 Quikr 录音与搜索确认
+
+2026-12-05。390 × 844 Chrome 打开编译后的候选页面，由浏览器夹具提供合成麦克风、录音和转写响应。录音中取消和拒绝麦克风权限的用例均无上传与搜索请求。另一用例只点击 Speak，模拟说话结束，页面自动发出 1 次录音上传和 1 次搜索，两个步骤均未出现确认按钮。两条请求由本地测试拦截，音频和文字均未传出。
+
+F10 开发清单、本版范围及消费者接口合同要求在录音上传前确认，随后允许编辑文字并确认搜索。消费者连续对话提交 `390eac8` 及对应测试预期自动转写和搜索。专项红测已复现这项差异，F10 保留为待验。该轮保留当前交互，实机麦克风与真实转写也仍待验。[Quikr Chrome 红测](../.git/dtc-full-acceptance-20261205/dtc-quikr-voice-confirm.log)
+
+#### DTC 两步确认修复与复验
+
+旧候选的两条定向 Chrome 测试先失败。新构建的 DTC 卡停止录音后释放麦克风，用户可选择 `Send to transcribe` 或舍弃。上传完成后，转写进入原搜索框，允许改字，点击 `Search` 才提交。浏览器直接识别的内容也先进入搜索框。Chrome 21/21、WebKit 6/6 通过，含 Android 优先录音、识别中断后的录音、取消、权限拒绝及按 429 指示重试。旧预览 Quikr 4/4。转写服务单测 4/4。正式 DTC 浏览器清单已纳入新断言。[红测结果](../.git/dtc-full-acceptance-20261205/quikr-consent-red.log) · [Chrome 复跑](../.git/dtc-full-acceptance-20261205/quikr-consent-chrome.log) · [WebKit 复跑](../.git/dtc-full-acceptance-20261205/quikr-consent-webkit.log)
+
+320 × 568 Chrome 在隔离登记卡上使用虚拟麦克风和原生 MediaRecorder，真实转写处理器收到 12,603 字节的 WebM 并向受控转写响应交接。停录后麦克风轨道结束，请求计数为零。确认上传后仅上传一次，改稿并搜索后才出现一次搜索。测试使用合成音频及本地转写和搜索回复，正式候选构建发布、真机与真实 Groq 仍待验。[原生录音验证](../.git/dtc-full-acceptance-20261205/quikr-consent-native.log)
+
+### DTC 消费者候选整合回归
+
+语音修复首次打包遗漏 `VITE_HOMMIO_BRAND_HUB_ORIGIN`，导致 For You Preview 不接受父窗口消息。隔离入口切回上一版后仍可用。按隔离候选的精确 HTTPS Origin 重建并切换，保留上一版目录及旧哈希静态资源。可信父窗口能绘制测试活动、价格及品牌样式，到期清空。非可信父窗口保持空白。公网读到已配置的预览入口，独立候选 `/ready` 返回 200。[切回验证](../.git/dtc-full-acceptance-20261205/voice-candidate-preview-rollback.log) · [切换记录](../.git/dtc-full-acceptance-20261205/voice-candidate-promotion.log)
+
+在新编译产物上按现有 DTC 套件复跑 **40/40**，使用受控数据夹具。另用实际隔离候选和独立数据库核对正式后台登录、查看订单 82401 的 25 件、退出后会话返回 401。Chrome 在登记卡新增一项清单，WebKit 同一卡读回并删除，另一张卡未变化。Quikr 关闭文字输入保留草稿，选择券结果回同卡券包，访客仍看到既有券。Community 可查到已发布评论，显示查询无结果并恢复。返回 For You 后海报实际解码。两张卡的原清单与基线一致，临时条目为零。Brand Hub 类型检查和两个仓库的差异检查通过。[40 项回归输出](../.git/dtc-full-acceptance-20261205/voice-candidate-release-suite.log) · [候选浏览器与数据库结果](../.git/dtc-full-acceptance-20261205/voice-candidate-main-flows.log)
+
+QA.tech 的同一隔离消费者计划本轮启动返回 `payment_required`，组织需恢复额度才能运行。这轮浏览器与数据库证据来自本地测试。正式测试店、真机与正式发布环境继续另验。[QA.tech 计划](https://app.qa.tech/p/hommio-commercial-qa_WyiL/test-plans/RcZGaU)
+
+### QA.tech DTC 隔离发布回归
+
+新建统一发布计划，包含原隔离后台 13 条、消费者冒烟 5 条、菜谱图片 1 条，以及新增的 CE-06 访客券包和 OP-01 就绪检查。CE-10 扩展为检查社区搜索无结果及重新命中后评论、关联商品和收藏状态。QA.tech 读回确认 **21 条均已启用且唯一**，同品牌只读退出到品牌切换的会话依赖仍在。启动时应选择 **Brand Hub Local QA · 4180**，保持同一隔离域名。[隔离发布回归](https://app.qa.tech/p/hommio-commercial-qa_WyiL/test-plans/Nup9z2)
+
+两个新增用例和社区搜索以当前隔离候选的已验证读回为依据。另复验了合并进来的 CE-03。Chrome 打开已发布菜谱，刷新前后都看到 Toasted oats、2 杯用量和成功解码的 480 px 食材图。合并计划使用明确的隔离环境尝试启动，QA.tech 返回 `payment_required`，没有生成运行 ID。全量商用方案仍逐项要求真实第三方、私有测试库和真机证据。[本地菜谱复跑](../.git/dtc-full-acceptance-20261205/qa-release-plan-fixtures.log) · [全功能验收方案](dtc-full-acceptance-plan-2026-12-05.md#按发布候选执行)
+
+#### 2026-12-07 隔离 HTTPS 候选更新
+
+QA.tech 重新成功读取已发布的 21 项 DTC 用例及独立 QA 环境。重新构建 Brand Hub 和消费者，纳入商品同步提醒、优惠券分页和清单撤销修复。先在独立私有 socket 验证候选 `dtc-qa-1207`。后台访客直达后登录成功，实际读回 25 件的订单并退出。Chrome 实际写入清单，WebKit 同卡读回并删除，另一卡数据保持一致。消费者五页读回当前海报、清单、Quikr 草稿、已发券和社区帖子。临时条目为零。
+
+私有检查通过后更新原 QA HTTPS 入口，公网 `/__qa/candidate` 确认 `dtc-qa-1207`，`/ready` 返回 200，上一候选可回切。使用明确选中的独立环境启动 21 项云端计划，QA.tech 拒绝创建运行，返回 `payment_required`，原因是组织已用完额度。本轮没有云端运行 ID。[候选换版](../.git/dtc-full-acceptance-20261205/cloud-qa-1207-release.log) · [隔离候选双浏览器结果](../.git/dtc-full-acceptance-20261205/cloud-qa-1207-smoke.log) · [QA.tech 计划](https://app.qa.tech/p/hommio-commercial-qa_WyiL/test-plans/Nup9z2)
+
+另从公网 HTTPS 实际登录 MOSH 测试品牌，Settings Preview 画出 For You 内容，消费者卡 API 调用为零，退出返回 200。[公网 Preview 实操](../.git/dtc-full-acceptance-20261205/cloud-qa-1207-preview.log)
+
+#### 2026-12-07 DTC 本地回归
+
+`npm run test:dtc:unit` 首次发现 8 项失败。Shopify 支付夹具仍替换旧 OAuth 选择函数，改为用受控配置走真实选择器。原验签、待支付无核销、已支付核销及错误日志断言保留。券包在提供已保存外观时应显示保存名，分开断言保存名和旧登记名回退，两种情况均核对 ready／used／unavailable 及单次数据库读。两文件定向 17/17。全量 DTC 单测复跑 368 通过、58 项按配置排除。仅调整测试夹具和断言，应用代码无改动。[首次失败](../.git/dtc-full-acceptance-20261205/cloud-qa-1207-dtc-unit.log) · [单测复跑](../.git/dtc-full-acceptance-20261205/cloud-qa-1207-dtc-unit-rerun.log)
+
+`npm run test:dtc:db` 8/8，覆盖菜谱批量、Campaign 草稿、Discovery、租户读写权限、分群券和 Shopify 隐私。`npm run test:dtc:admin` 在 4180 的 Chrome 中以受控 API 响应走通创意编辑、登出失败后重试、问卷和菜谱预览，共 6/6。另运行品牌资料、Klaviyo 和 Toki 权限及授权专项 24/24。商户专项使用测试响应。`npm run typecheck` 通过。[数据库](../.git/dtc-full-acceptance-20261205/cloud-qa-1207-dtc-db.log) · [后台浏览器](../.git/dtc-full-acceptance-20261205/cloud-qa-1207-dtc-admin.log) · [商户专项](../.git/dtc-full-acceptance-20261205/cloud-qa-1207-dtc-integration.log)
+
+### OP-01 正式库迁移历史与分群券回切
+
+2026-12-05。以只读事务核对正式库。近期这组 11 条 DTC 迁移已有十条登记，涵盖清单、券包读取、社区可见性、订单数据权限、只读成员、配料和购物推荐。正式订单加行级权限后仅服务端角色可读取，相关 DTC 业务表同样受保护。分群券资格迁移尚未登记，正式库的发券函数体与仓库中上一个版本一致。新文件 `20261205140514_hommio_dtc_segment_coupon_eligibility.sql` 晚于现有正式迁移历史，SQL 沿用先前隔离验收版本。
+
+原生 PostgreSQL 17 通过私有 Unix socket 运行。恢复早前的正式库纯结构快照，仅加入合成品牌、订单、登记卡及购物记录，按顺序应用前十条迁移。用正式库当前的发券与卡片上下文函数定义确认红测。应用分群资格修复后，匹配顾客、访客默认券、库存、重复领取和原执行权限均通过。恢复正式库函数定义后，旧错误按预期重现，再应用后重新通过。服务端仍读到订单数量 25 和原购物项，交易回滚后没有分群测试夹具。DTC 数据库专项 8/8。[原生迁移与回切](../.git/dtc-full-acceptance-20261205/dtc-migration-rehearsal.log) · [数据库专项](../.git/dtc-full-acceptance-20261205/dtc-migration-db-suite.log)
+
+正式库全量历史有 293 个版本，当前仓库有 154 个迁移文件。按编号比对，234 个正式版本在当前检出中无对应文件，95 个本地版本未以同编号出现在正式库。用复制到本地的 293 个历史编号执行 Supabase CLI `db push --dry-run` 已复现版本不一致，历史行数保持 293。发布前须同步和核对实际迁移内容，再确认正式候选计划只包含预期变更。正式库的表、函数和历史均未写入。[Supabase 迁移历史对账](https://supabase.com/docs/guides/deployment/database-migrations)
+
+### EX-02 Shopify 隐私收件与后台处理
+
+2026-12-05。使用当前编译后的应用接收 HTTP 请求，经独立 Unix socket 的实际 PostgREST 将请求写入 PostgreSQL 17。使用仓库隐私迁移、两个合成应用和两个测试店铺。三种通知均成功持久化，门控注入验证数据库写入前没有返回 200。缺少签名返回 401。合成大整数 ID 原样保留，重复订单 ID 去重。有顾客 ID 时邮箱及其他无关字段未落库。重复投递四次仍只保留一条原任务。不同应用或店铺在同一事件值下各自存储。[隔离链路结果](../.git/dtc-full-acceptance-20261205/dtc-shopify-privacy-native.log)
+
+匿名角色读不到任务。受限后台将合成任务置为暂缓，未核实归属时尝试标为已履行被数据库拒绝。按无该应用数据结案后，定位邮箱和订单 ID 清除，重送仍保持结案。模拟一次持久化异常返回 503，公开响应不含底层错误，重试只新增一条任务。合成商家绑定及商品在整个演练中保持一致，队列和工作区夹具均清理。隐私单测 7/7、数据库专项 1/1。
+
+独立托管 QA 的新 TLS 连接失败，本轮使用本机隔离数据库运行。Shopify 平台发起的真实例行通知和真实数据交付仍需证据，正式库及真实商户数据未写入。[隐私接收和处理合同](hommio-schema.md#f06--shopify-公开应用隐私请求)
+
+### BH-13 / CE-07 DTC 会员积分、钱包与重试
+
+2026-12-05。通过当前编译后的 Brand Hub HTTP 入口、真实 PostgREST 和原生 PostgreSQL 17 验证。隔离库用纯结构快照及现有迁移建立，两位合成会员使用同一张登记卡，预置已验证的 Shopify 会话，Toki 返回受控响应。正常读取分别显示 12.5 分 VIP 和 31 分普通会员，访客、过期会话、换卡会话及无匹配会员均无法看到他人的余额。普通 DTC 访客仍可看到已发的测试券。
+
+供应商读取失败时钱包明确提示不可用，恢复后重新读取。五个并发的同一动作只入账一次 9 分；供应商拒绝写入后重送和同日再次开卡均未补发；购买跳转积分成功入账但确认响应丢失时，重复请求保持一笔入账。实际库核对五条活动、三条供应商动作预留、零条 Hommio 积分入账、零张 Shopify 券发给 Toki 品牌。私有数据库在验证结束后清理。[隔离链路 8/8](../.git/dtc-full-acceptance-20261205/dtc-toki-recovery.log)
+
+Chrome 在消费者候选构建通过余额刷新和退出、访客答题引导和积分未确认提示、同一会员身份下的积分标价与模拟兑换。定向单测 10/10，浏览器 3/3。真实 Toki 会员身份、正式店铺入账对账和 Shopify 结账核销仍待实店联测。[定向单测](../.git/dtc-full-acceptance-20261205/dtc-toki-unit.log) · [浏览器结果](../.git/dtc-full-acceptance-20261205/dtc-toki-browser.log)
 
 ## 报告留存
 

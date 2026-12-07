@@ -14,8 +14,11 @@ const mock = vi.hoisted(() => ({
   markRedeemed: vi.fn(),
 }));
 
-vi.mock("../../src/config/env.js", () => ({ env: { shopifyClientSecret: mock.signingSecret } }));
-vi.mock("../../src/lib/shopify-oauth-app.js", () => ({ getShopifyOAuthApp: () => null }));
+vi.mock("../../src/config/env.js", () => ({ env: {
+  shopifyAppHost: "https://brand-hub.example.test",
+  shopifyClientId: "isolated-payment-test-app",
+  shopifyClientSecret: mock.signingSecret,
+} }));
 vi.mock("../../src/clients/secrets.client.js", () => ({
   hasSecret: async () => false,
   resolveSecret: vi.fn(),

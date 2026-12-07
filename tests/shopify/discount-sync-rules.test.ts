@@ -44,6 +44,18 @@ it("reads real Shopify codes, type and structured rules for preview and confirma
   }
 });
 
+it.each([null, "second-page"])("rejects incomplete Shopify discount pagination with continuation %s", async (cursor) => {
+  const graphql = vi.mocked(shopifyGraphql);
+  graphql.mockReset()
+    .mockResolvedValueOnce({ codeDiscountNodes: { nodes: [], pageInfo: { hasNextPage: true, endCursor: "second-page" } } })
+    .mockResolvedValueOnce({ codeDiscountNodes: { nodes: [], pageInfo: { hasNextPage: true, endCursor: cursor } } })
+    .mockRejectedValueOnce(new Error("Requested a third page despite an invalid continuation"));
+
+  await expect(fetchAllShopifyCodeDiscountSnapshots("qa.myshopify.com", "fixture"))
+    .rejects.toThrow("Shopify returned an incomplete discount list.");
+  expect(graphql).toHaveBeenCalledTimes(2);
+});
+
 describe("mapShopifyCampaignStatus", () => {
   it("maps ACTIVE to active", () => {
     expect(mapShopifyCampaignStatus("ACTIVE")).toBe("active");

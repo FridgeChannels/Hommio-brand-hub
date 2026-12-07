@@ -94,6 +94,27 @@ test('DTC Discovery keeps platform selection in one compact multi-select', async
         assert.match(await picker.innerText(),/Instagram/);
         assert.ok(await menu.isHidden());
         const keywords = main.getByLabel('Keywords',{exact:true});
+        const savedKeyword = main.getByRole('button',{name:'Remove Mosh',exact:true});
+        const direct = await paint(savedKeyword);
+        for (const [label, placeholder, hint] of [
+          ['Keywords', 'BrandName', 'Add a brand name, product type, keyword or URL. Press Enter to add more.'],
+          ['Hashtags', 'BrandName', 'Type a hashtag and press Enter to add it.'],
+          ['Accounts', 'BrandHandle', 'Type an account handle and press Enter to add it.'],
+        ]) {
+          const input = main.getByLabel(label,{exact:true});
+          assert.equal(await input.getAttribute('placeholder'),placeholder);
+          const hintId = await input.getAttribute('aria-describedby');
+          assert.equal(await main.locator('#'+hintId).innerText(),hint);
+        }
+        const sidebar = page.getByRole('navigation',{name:'Main navigation'});
+        await sidebar.getByRole('link',{name:'Products',exact:true}).click();
+        await page.waitForURL(url=>url.pathname === '/brand/resources/products');
+        const started = performance.now();
+        await sidebar.getByRole('link',{name:'Community',exact:true}).click();
+        await paint(savedKeyword);
+        const switched = Math.round(performance.now()-started);
+        assert.ok(direct<1000&&switched<1000,`Saved Community keyword direct/sidebar: ${direct}/${switched} ms`);
+        console.log(`${width}px at ${zoom*100}% Community keyword direct/sidebar ${direct}/${switched} ms`);
         await keywords.fill('oat bars');
         await picker.press('Enter');
         await menu.waitFor();

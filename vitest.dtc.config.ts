@@ -38,6 +38,7 @@ const dtcAndSharedFiles = [
   "tests/dashboard/membership-page-read.test.ts",
   "tests/dashboard/orders-session.test.ts",
   "tests/ops/brand-ready.test.ts",
+  "tests/ops/readiness-monitor.test.ts",
   "tests/dashboard/points-workspace-ui.test.ts",
   "tests/dashboard/profile-preview.test.ts",
   "tests/dashboard/quikr-model.test.ts",

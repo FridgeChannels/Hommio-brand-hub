@@ -275,6 +275,8 @@ it("uses the registered DTC card purchase policy for the Review product link", a
   const read = () => getLiveCampaigns(endpoint + "/banner-page", "GET", undefined, "&productId=" + id);
   try {
     await expect(read()).resolves.toEqual({ status: 200, payload: { page: null } });
+    origin = "https://verified.example";
+    await expect(read()).resolves.toEqual({ status: 200, payload: { page: null } });
     tag = "utm_source=brand-qa&utm_medium=card";
     origin = "https://unrelated.example";
     await expect(read()).resolves.toEqual({ status: 200, payload: { page: null } });
