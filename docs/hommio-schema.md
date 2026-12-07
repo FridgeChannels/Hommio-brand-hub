@@ -467,7 +467,7 @@ Campaign 和问卷共用。`owner_type` 决定 `owner_id` 指向哪张表。迁�
 
 素材的可空 `editor_thumbnail text` 保存服务端由同一确认图生成、最长边 320 px 的 WebP 数据地址。单活动详情 `hommio_campaign_editor_rows` 只取本品牌和渠道下草稿及正式 hero 对应的缩略图，旧素材回退原图。列表和消费者继续读取原合同。见[后台素材缩略图迁移](../supabase/migrations/20261205065240_hommio_banner_editor_thumbnail.sql)。
 
-Creative 的商品选择读取 Products 共用的 `hommio_product` 目录，按已授权 `customer_id` 和所选 `channel` 隔离，筛除 `status` 为 `draft` 或 `archived` 的记录。选择器返回内部 `id`、`title`、`image_url` 和由 `url` 算出的 HTTPS 购买链接可用状态。缺链接仍能记录商品 ID 和准备草稿，正式跳转继续读取已验证的商品 URL。
+Creative 的商品选择读取 Products 共用的 `hommio_product` 目录，按已授权 `customer_id` 和所选 `channel` 隔离，筛除 `status` 为 `draft` 或 `archived` 的记录。DTC 选择器返回内部 `id`、`title` 和 `image_url`，选品、Review 和发布使用商品 ID。Amazon 选择器同时返回由 `url` 判断的购买去向状态。
 
 正式磁贴使用每个活动的一张 `hero`，唯一索引校验其数量。新版编辑器保存的 `banner` 在发布事务内同时保存为正式卡的 `hero`。品牌在编辑器配置图片、描述、背景色和按钮文字。商品型 `hero` 的 `payload.destinationType` 为 `product`，`productId` 指本品牌同渠道 `hommio_product.id`，读取时取当前商品链接。DTC 发布及首页排位允许有效目录商品的 `url` 为空，详情读取再按 `external_id`、`handle`、`quikr_source` 与当前 `customer_shopify_config.shop_domain` 查询可公开的店面商品页。商品失效则跳过该 Banner。活动页型使用 `destinationType: "activity"` 和 `payload.url`。原有单 Banner 记录继续按保存的链接展示。下方商品列表由 `hommio_product_list_item` 单独读取。
 

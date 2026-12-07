@@ -40,13 +40,15 @@ export async function readCatalogProductDestination(customerId: number, channel:
     db.from("hommio_product").select("title,url,image_url,price,external_id,quikr_source,handle")
       .eq("customer_id", customerId).eq("channel", channel).eq("id", id)
       .or("status.is.null,status.not.in.(draft,archived)").maybeSingle(),
-    channel === "dtc" ? cardOutbound({ customer_id: customerId, channel }) : publicUrl,
+    channel === "dtc" && resolveLive ? cardOutbound({ customer_id: customerId, channel }) : publicUrl,
   ]);
   if (error) throw error;
   if (!row) return null;
 
+  const details = { id, title: row.title, imageUrl: cardMediaUrl(row.image_url), price: row.price };
   const shopify = channel === "dtc" && shopifyProductId.test(row.external_id ?? "");
-  let lookupStore = false;
+  if (!resolveLive) return { product: { ...details, url: null }, ...(Boolean(publicUrl(row.url) || shopify) && { lookupStore: true }) };
+
   let url = outbound(row.url);
   if (shopify) {
     const { data: binding, error: bindingError } = await db.from("customer_shopify_config").select("shop_domain")
@@ -54,11 +56,7 @@ export async function readCatalogProductDestination(customerId: number, channel:
     if (bindingError) throw bindingError;
     const shop = binding?.shop_domain;
     if (!shop || !shopifyDomain.test(shop) || (row.quikr_source && !row.quikr_source.startsWith(`https://${shop}/products/`))) url = null;
-    else if (!url || !row.quikr_source) {
-      url = resolveLive ? outbound(await publicShopifyProduct(shop, row.external_id, row.handle)) : null;
-      lookupStore = !resolveLive;
-    }
+    else if (!url || !row.quikr_source) url = outbound(await publicShopifyProduct(shop, row.external_id, row.handle));
   }
-  return { product: { id, title: row.title, imageUrl: cardMediaUrl(row.image_url), price: row.price, url },
-    ...(lookupStore && { lookupStore }) };
+  return { product: { ...details, url } };
 }

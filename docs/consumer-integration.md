@@ -13,7 +13,7 @@
 - 实卡 Quikr 首屏调用 `GET /api/consumer/cards/:sn/quikr?view=menu`。返回正式卡的 sn、brand、channel、outboundPolicy 和 shortcuts（id、label）。Amazon 省略 coupons。选择商品时读取本卡首页目录，选择服务时再读取完整 Quikr 配置并依照当前归因设置解析链接。发布顺序为品牌后台、消费者端。
 - `GET /api/consumer/cards/:sn/quikr` 返回五个快捷入口的 id、label、url。商品和券读取当前卡可访问的内容，订阅、物流、订单帮助读取品牌在对应渠道保存的服务地址。快捷按钮无需模型调用。语音使用浏览器识别，先显示可编辑文字，再由持卡人提交到原 POST 接口。
 - 卡首页提供该品牌 DTC 的 `storefront.domain` 和 `storefront.origin`。后台 Products 的 Shopify product embed 验证公开店铺和主域。消费者购买以本文末尾的出站归因合同为准。结账由 Shopify 接管。
-- DTC 产品入口可以使用 `/p/:sn/store?product=<目录 ID>`。缺少商品地址或从该链接直达时，`GET /api/consumer/cards/:sn/product?productId=<目录 ID>` 按登记卡的品牌和渠道查有效商品，返回 `{product: {id, title, imageUrl, price, url}}`。`url` 可为空，商品名称、图片和价格仍可展示。当前绑定店铺可通过公开商品 ID 解析到地址时，沿用店面与归因校验。
+- DTC 产品入口可以使用 `/p/:sn/store?product=<目录 ID>`。缺少商品地址时，`GET /api/consumer/cards/:sn/product?productId=<目录 ID>` 按登记卡的品牌和渠道查有效商品，返回 `{product: {id, title, imageUrl, price, url}}`。`url` 可为空，商品名称、图片和价格先展示。响应有 `lookupStore: true` 时，客户端另用 `view=destination` 按 Shopify 商品 ID 查询当前绑定店铺的公开地址，沿用店面与归因校验。
 - 头像请求 `GET /me`。访客响应中的 `canConnect` 取决于该卡品牌的有效店铺、顾客客户端和公开 HTTPS 消费者回调。Shopify 成功、取消或暂不可用均回到本卡券包。后台 Shopify 设置分别给出旧 FC 回调和已登记磁贴的回调；本地 HTTP 入口支持访客和页面测试，真实授权必须从已登记的 HTTPS 消费者站点开始。
 
 ## 2026-12-02 · 正式磁贴入口与手机会话

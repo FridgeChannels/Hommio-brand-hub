@@ -3684,6 +3684,9 @@
 
 - 开工。用户确认品牌选定商品后须能继续，消费端按 ID 定位。开发清单和本版范围登记为可开发，取代 F14 补商品地址后才进入 Review 的要求。以当前店铺及出站合同解析购买地址，保留无公开地址商品的卡内详情。
 - 红测。Chrome 实选无 URL 商品后仍出现手填提示。API 用已绑定店铺、已知商品 ID 和可用公开地址构造验收数据，Review 仍返回空。
+- 实现。Creative 按 ID 和已确认图稿进入 Review，Products 保存无需 URL。新增 `20261207180000_hommio_dtc_product_destination.sql`，DTC 发布和首页允许有效商品的地址为空。消费者按卡与 ID 读取名称、图和价，后台与消费者共用 Shopify 店面地址查询，消费者先展示目录数据。保留活动页原地址和店面归因校验。
+- 验证。`npm test` 五个定向文件 41 项、`npm run typecheck`、消费者 `npm run build` 及 Shopify Storefront 2026-10 查询校验通过。PGlite 验证无 URL 发布及归档、跨品牌和 Amazon 隔离。4180 三条 Chrome 流程及消费者五条定向用例通过。较早的跨页面用例仍在 Shopping List 旧夹具的 Pantry bar 断言失败，定向食谱与搭配用例通过。实店验证和实际首屏时间见开发清单。
+- 兼容性实测。MOSH QA 实卡从 More 点击 Chocolate Sea Salt，从 Banner 点击 Chocolate Brownie Crunch，两条均在 `moshlife.myshopify.com` 的 Shopify 组件加载真实图片、价格、规格和 Buy now。Open store 指向原 `moshlife.com` 商品页并保留归因参数。
 
 ### 2026-12-07 · D02 · 移除 Brand identity 的网站自动取色入口
 

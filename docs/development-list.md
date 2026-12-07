@@ -2513,6 +2513,8 @@ MOSH QA 的 Cocoa Test Bar 和 Oat Test Bar 已有 Shopify 商品 ID、handle �
 
 可执行性。数据库发布及首页读取以有效 DTC 商品 ID 为准。复用卡详情和出站校验，使用 Shopify 已同步地址及按 ID 的公开商品查询，已有商品授权足够。若无法从 Shopify 获得公开地址，保持卡内详情。实时 Shopify 补查放在点选商品或查看 Review 后，首页与目录首次显示不等待外部查询。验收 4180 直达及步骤切换显示真实商品名，浏览器覆盖桌面尺寸、无 URL 进 Review、发布及实卡点开，隔离 SQL 核对关联、下架、跨品牌和 Amazon。5173 测有效外链、无外链信息回退和原 HTTPS 活动去向。
 
+验收。4180 MOSH QA 实选 HQA-DTC-1203 Cocoa Test Bar，Creative 切入商品选择器约 711 ms，购买链接提示已消失。Chrome 受控直达／步骤切入约 173／27 ms，覆盖 809、1280、1920 px 及 1150 px／150% 缩放，对无 URL 商品走通 Review，并核对 Products 可保存名称和标签。隔离 PostgreSQL 实际发布缺地址的 DTC 商品 Banner 并读回商品 ID，验证归档、跨品牌及 Amazon 限制。5173 实卡按 Cocoa 商品 ID 读到名称和价格，店面购买目标仍未确认，冷开工具观测 1639–2488 ms，尚未达到 1 秒目标。从受控消费者 Banner 和 More 开商品详情并实点经校验的店面链接，食谱、社区和 Quikr 定向复验通过。`TUFT-826-0001` 保留两条精选结果。共享数据库迁移和公开 Shopify 店面端到端验收待进行。
+
 ### F14 · Banner 空列表创建入口（可开发，2026-12-04）
 
 品牌运营打开当前渠道的 Banner 列表。如果清单没有活动，空状态显示「No campaigns yet」和主操作「Create campaign」，点击进入现有新建向导。已有活动但筛选无结果时，继续显示「No matching campaigns」和「Clear filters」。加载、读取失败和非空清单沿用现有状态。
