@@ -3410,3 +3410,11 @@
 - 红测。4180 Chromium 测到入口背景为白色，Continue to configuration 为棕红色，颜色比较按预期失败。
 - 实现与实操。`survey-question-library.js` 中仅入口改用共用主按钮。4180 Tuft & Paw DTC 的 Build survey 实测背景 #9c432d、文字白色，点击后可看到问题库六题。
 - 验证。`node --test docs/design/brand-hub-v1.1/survey-question-library.check.cjs` 10 项通过，类型、脚本语法和差异检查通过。受控 Chrome 首条种子题直达／清单切入依次为 1024×768 的 247／96 ms、1440×900 的 239／90 ms、1920×1080 的 250／86 ms、890×720／150% 的 250／96 ms。
+
+## 2026-12-07 · D08 Campaigns 分组与 Survey 导航
+
+- 需求与规格。按 Toki 设置的两条批注，D08 原 Engagement 改为 Campaigns，D11 的 Survey 入口移到 Banner 正下方。共用侧栏和面包屑配置，保留现有页面地址及渠道。
+- 红测。4180 Chromium 从 Toki 设置读取侧栏时，Campaigns 分组数量为 0，分组名称断言按预期失败。
+- 实现与实操。`hub.js` 更新共享分组名及 Survey 排序，并同步相关浏览器用例。从 4180 Tuft & Paw DTC 的 Toki 设置实点折叠和展开，再分别进入 Banner、Survey。两个入口均正确高亮，面包屑显示 Campaigns。
+- 验证。运行 `node --test --test-name-pattern='Campaigns navigation|Resources navigation' docs/design/brand-hub-v1.1/list-presentation.check.cjs`，2 项通过。受控 1280×900 Chrome 的首条业务名称直达／侧栏切入为 DTC Banner 157／78 ms、Survey 138／64 ms，Amazon Banner 154／60 ms、Survey 102／64 ms。809／1280／1920 px 和 1150 px／150% 均能到达两项且无全页横向溢出。实际账户已验证入口和面包屑，真实非空数据计时待验。
+- `node --test --test-concurrency=1 --test-name-pattern='original menu destinations|Survey module label|survey list paints|V1.1 workspace|Preview.*publish' docs/design/brand-hub-v1.1/journeys.check.cjs docs/design/brand-hub-v1.1/survey-union.check.cjs docs/design/brand-hub-v1.1/navigation-v11.check.cjs docs/design/brand-hub-v1.1/operations.check.cjs` 共 7 项通过。类型、脚本语法和差异检查通过。

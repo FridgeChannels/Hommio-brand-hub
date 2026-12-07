@@ -186,6 +186,58 @@ test('Resources navigation places Coupons immediately after Products in both cha
   assert.equal(await coupons.getAttribute('aria-current'),'page');
 }));
 
+test('Campaigns navigation puts Survey under Banner and opens both original lists',()=>openLists(async (page,go)=>{
+  const nav = page.getByRole('navigation',{name:'Main navigation'});
+  const group = nav.getByRole('button',{name:'Campaigns',exact:true});
+  const links = nav.locator('#nav-magnets').getByRole('link');
+  const crumbs = page.getByRole('navigation',{name:'Breadcrumb'});
+  const destinations = [
+    ['Banner','magnets/campaigns','Campaign 1'],
+    ['Survey','resources/surveys','Survey 1'],
+  ];
+  const painted = name => page.getByRole('main').getByText(name,{exact:true}).evaluate(el=>
+    new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      const rect = el.getBoundingClientRect();
+      resolve(rect.width>0 && rect.top>=0 && rect.bottom<=innerHeight ? performance.now() : Infinity);
+    }))));
+
+  await go('settings/integrations/toki');
+  await nav.waitFor();
+  assert.equal(await group.count(),1);
+  assert.deepEqual(await links.allTextContents(),['Banner','Survey']);
+  assert.equal(await nav.locator('#nav-resources').getByRole('link',{name:'Survey',exact:true}).count(),0);
+  await group.press('Enter');
+  assert.equal(await group.getAttribute('aria-expanded'),'false');
+  assert.equal(await links.count(),0);
+  await group.press('Enter');
+  assert.equal(await group.getAttribute('aria-expanded'),'true');
+
+  for (const channel of ['dtc','amazon']) {
+    for (const [label,path,name] of destinations) {
+      await go(path,channel);
+      const direct = await painted(name);
+      await go(channel==='dtc'?'settings/integrations/toki':'settings/account',channel);
+      const link = nav.locator('#nav-magnets').getByRole('link',{name:label,exact:true});
+      assert.equal(await link.getAttribute('href'),routeBase+path);
+      await link.evaluate(el=>el.addEventListener('click',()=>performance.mark('campaign-nav-click'),{once:true}));
+      await link.click();
+      const switched = await painted(name)-await page.evaluate(()=>performance.getEntriesByName('campaign-nav-click')[0].startTime);
+      assert.ok(direct<1000 && switched<1000);
+      assert.equal(await link.getAttribute('aria-current'),'page');
+      assert.match(await crumbs.innerText(),new RegExp('Campaigns\\s*/\\s*'+label));
+      console.log(channel+' '+label+' first record '+Math.round(direct)+' / '+Math.round(switched)+' ms (direct/sidebar)');
+    }
+  }
+
+  for (const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]) {
+    await page.setViewportSize({width,height:900});
+    await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+    assert.deepEqual(await links.allTextContents(),['Banner','Survey']);
+    assert.ok(await links.last().evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));
+  }
+}, {width:1280,height:900}));
+
 test('Coupons and Segment coupons remove the duplicate heading even on a single page',()=>openLists(async (page,go)=>{
   await go('resources/rewards');
   const coupons = page.locator('#res-list-rewards');

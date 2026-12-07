@@ -2603,3 +2603,13 @@ My Store 的会员验收（可开发）。在现有同店 TOKI 集成登记三�
 2026-12-07 布局补充（可开发）。将 Add question 从 Question builder 右上角移到内容区水平中央。空态下放在提示下方，已有题目时放在题卡之后。验收空态和添加问题后按钮均居中，点击仍能在按钮附近打开问题库。
 
 2026-12-07 按钮样式补充（可开发）。居中的 Add question 入口使用与 Continue to configuration 相同的棕红色主按钮样式。比较两者的实际背景色和文字色，并打开问题库验证入口。
+
+### 2026-12-07 · D08 Campaigns 分组与 Survey 入口（可开发）
+
+品牌运营在 4180 的侧栏把原 Engagement 分组识别为 Campaigns，展开后依次进入 Banner 和 Survey。Survey 从 Resources 移入，两个入口沿用原路由和渠道规则。共享面包屑随侧栏分组显示 Campaigns。此条更新 D08 的分组名称和 D11 的 Survey 入口归属。
+
+| 可执行性 | 处理 |
+| --- | --- |
+| 共享侧栏和面包屑 | 两处共用 `hub.js` 的导航配置，移动 Survey 菜单项即可复用原页面和读取逻辑。 |
+
+验收。从 Toki 设置核对分组名、折叠、Banner 后紧跟 Survey，以及 Resources 中已移走 Survey。实点两个入口并检查当前项和面包屑，核对 DTC 与 Amazon、窄窗口及浏览器缩放。直达和侧栏切入以首条 Banner 或 Survey 名称绘制为计时终点。

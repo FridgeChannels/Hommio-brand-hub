@@ -245,7 +245,7 @@ for(const width of [1161,390]){
     await page.goto(base+'/brand/dashboard');
     if(width<700)await page.getByRole('button',{name:'Open navigation'}).click();
     start=Date.now();
-    await page.locator('#nav-resources').getByRole('link',{name:'Survey',exact:true}).click();
+    await page.locator('#nav-magnets').getByRole('link',{name:'Survey',exact:true}).click();
     await painted();
     const click=Date.now()-start;
     console.log(width+'px survey name and status: direct '+direct+'ms, sidebar '+click+'ms');
@@ -342,17 +342,17 @@ test('Survey module label is concise and first survey name paints under one seco
     const dashboard = base + '/brand/dashboard?channel=' + channel;
     let started = Date.now();
     await page.goto(route);
-    await page.locator('#nav-resources').getByRole('link', { name: 'Survey', exact: true }).waitFor();
-    assert.equal(await page.locator('#nav-resources').getByRole('link', { name: 'Survey content', exact: true }).count(), 0);
+    await page.locator('#nav-magnets').getByRole('link', { name: 'Survey', exact: true }).waitFor();
+    assert.equal(await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Survey content', exact: true }).count(), 0);
     await page.getByRole('heading', { name: 'Survey', exact: true }).waitFor();
-    assert.match(await page.locator('#topbar').innerText(), /Resources\s*\/\s*Survey/);
+    assert.match(await page.locator('#topbar').innerText(), /Campaigns\s*\/\s*Survey/);
     await page.getByText('Find your morning brew', { exact: true }).waitFor();
     const directMs = Date.now() - started;
     assert.ok(directMs <= 1000, channel + ' direct survey name took ' + directMs + 'ms');
 
     await page.goto(dashboard);
     started = Date.now();
-    await page.locator('#nav-resources').getByRole('link', { name: 'Survey', exact: true }).click();
+    await page.locator('#nav-magnets').getByRole('link', { name: 'Survey', exact: true }).click();
     await page.getByText('Find your morning brew', { exact: true }).waitFor();
     const clickedMs = Date.now() - started;
     assert.ok(clickedMs <= 1000, channel + ' sidebar survey name took ' + clickedMs + 'ms');

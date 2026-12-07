@@ -10,26 +10,26 @@ test('Analytics home preserves browser history and the original menu destination
   const page=await browser.newPage({viewport:{width:1440,height:1000}});page.setDefaultTimeout(3500);
   await page.goto(start);await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();
   const nav=page.getByRole('navigation',{name:'Main navigation'});
-  const engagement=nav.getByRole('button',{name:'Engagement',exact:true});
-  assert.equal(await engagement.count(),1,'The shared sidebar uses the approved Engagement label');
+  const campaigns=nav.getByRole('button',{name:'Campaigns',exact:true});
+  assert.equal(await campaigns.count(),1,'The shared sidebar uses the approved Campaigns label');
   const orders=nav.getByRole('button',{name:'Orders & Batches',exact:true});
   const batches=nav.getByRole('link',{name:'Batches',exact:true});
-  await engagement.click();
-  assert.equal(await engagement.getAttribute('aria-expanded'),'false');
+  await campaigns.click();
+  assert.equal(await campaigns.getAttribute('aria-expanded'),'false');
   assert.equal(await batches.isVisible(),true);
   await orders.click();
   assert.equal(await orders.getAttribute('aria-expanded'),'false');
   assert.equal(await batches.isVisible(),false);
   await orders.click();
-  await engagement.click();
-  assert.equal(await engagement.getAttribute('aria-expanded'),'true');
+  await campaigns.click();
+  assert.equal(await campaigns.getAttribute('aria-expanded'),'true');
   await nav.getByRole('link',{name:'Products',exact:true}).click();await page.goBack();
   await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();
   await nav.getByRole('link',{name:'Orders',exact:true}).click();
   await page.getByRole('link',{name:'Hommio Brand Hub Analytics',exact:true}).click();
   await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();
   await page.setViewportSize({width:390,height:844});
-  for(const [label,group] of [['Batches','Orders'],['Banner','Engagement']]){
+  for(const [label,group] of [['Batches','Orders'],['Banner','Campaigns'],['Survey','Campaigns']]){
    await page.getByRole('button',{name:'Open navigation',exact:true}).click();
    await nav.getByRole('link',{name:label,exact:true}).click();
    assert.ok((await page.locator('#topbar .bread').innerText()).includes(group));

@@ -32,7 +32,7 @@ test('Analytics, Orders, Batches and Setup Status stay in the V1.1 workspace', a
     await noOriginalWorkspace();
     const ordersGroup = nav.locator('#nav-orders');
     assert.deepEqual(await ordersGroup.getByRole('link').allTextContents(), ['Orders', 'Batches']);
-    assert.deepEqual(await nav.locator('#nav-magnets').getByRole('link').allTextContents(), ['Banner', 'Preview']);
+    assert.deepEqual(await nav.locator('#nav-magnets').getByRole('link').allTextContents(), ['Banner', 'Survey']);
     const orders = ordersGroup.getByRole('link', { name: 'Orders', exact: true });
     const batches = ordersGroup.getByRole('link', { name: 'Batches', exact: true });
     const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });

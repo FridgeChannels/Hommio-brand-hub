@@ -1424,3 +1424,5 @@ TOKI 赚分规则读回兼容供应商保存后的别名和默认积分标识。
 2026-12-07 · D07 Add question 移到 Question builder 内容区水平中央，位于空态提示或题卡下方。按开发清单验收。
 
 2026-12-07 · D07 居中的 Add question 使用品牌后台棕红色主按钮样式。
+
+2026-12-07 · D08 Brand Hub 侧栏将 Engagement 改为 Campaigns，组内依次为 Banner、Survey。共享面包屑沿用 Campaigns 分组，两个页面沿用原路由。
