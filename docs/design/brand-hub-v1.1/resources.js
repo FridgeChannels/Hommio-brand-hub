@@ -243,7 +243,7 @@
     if(type==='products' && H.channel?.()==='amazon'){H.resourceOps.amazonProduct(id);return;}
     const isProduct=type==='products';
     const body=isProduct?`<div class="res-drawer-intro">${resourcePhoto(row)}<div><strong>${h(row.sku)}</strong><p>${h(row.sync)} from ${H.providerText('Shopify')} · ${h(row.updated)}</p></div></div>
-      ${field('Product name',input('res-name',row.name),rowTag(type,row,['name']))}${field('Product tags',input('res-tags',row.tags),rowTag(type,row,['tags']))}${field('Purchase URL',input('res-url',row.url,'url'),rowTag(type,row,['url']))}${kv('Price',liveData?(row.price??'—'):'$'+Number(row.price).toFixed(2))}`:
+      ${field('Product name',input('res-name',row.name),rowTag(type,row,['name']))}${field('Product tags',input('res-tags',row.tags),rowTag(type,row,['tags']))}${liveData?'':field('Purchase URL',input('res-url',row.url,'url'),rowTag(type,row,['url']))}${kv('Price',liveData?(row.price??'—'):'$'+Number(row.price).toFixed(2))}`:
       `<div class="res-ticket"><strong>${h(row.code)}</strong>${badge(row.source,'neutral')}</div>${kv('Inventory',row.inventory+' codes')}${kv('Valid through',row.expires)}${field('Unlock conditions',input('res-condition',row.condition),rowTag(type,row,['condition']))}${field('Redirect URL',input('res-url',row.url,'url'),rowTag(type,row,['url']))}`;
     H.drawer(row.name,`<div class="res-form">${rowTag(type,row,isProduct?['sku','price','sync','updated']:['name','code','inventory','expires','source'])}${body}${isProduct?(H.resourceOps?.dtcProduct(row)||''):''}${isProduct?'':refs(type,id)}${errorBox('res-drawer-error')}</div>`,button('Cancel','res-clear-detail')+button('Save changes','res-save-detail',{variant:'primary',attrs:`data-type="${type}" data-id="${h(id)}"`}));
   }
@@ -260,15 +260,16 @@
   H.action('res-save-detail',async el=>{
     const {type,id}=el.dataset, item=find(type,id);
     if(!item)return;
-    if(!validUrl(val('res-url'))) return error('res-drawer-error','Enter a valid http or https destination URL.');
+    if((!liveData||type!=='products')&&!validUrl(val('res-url'))) return error('res-drawer-error','Enter a valid http or https destination URL.');
     if(type==='products' && !val('res-name')) return error('res-drawer-error','Enter a product name.');
     if(type==='rewards' && !val('res-condition')) return error('res-drawer-error','Enter an unlock condition.');
     const changes=type==='products'?{name:val('res-name'),tags:val('res-tags')}:{condition:val('res-condition')};
     if(liveData && type==='products'){
       el.disabled=true;
       try {
-        await catalogRequest({action:'edit',id,title:changes.name,tags:changes.tags.split(',').map(v=>v.trim()).filter(Boolean),url:val('res-url')});
+        await catalogRequest({action:'edit',id,title:changes.name,tags:changes.tags.split(',').map(v=>v.trim()).filter(Boolean)});
         storedProducts=null;
+        H.refreshFeaturedProducts?.();
       } catch(err) { return error('res-drawer-error',err.message); }
       finally { el.disabled=false; }
     } else replace(type,{...item,...changes,url:val('res-url'),updated:stamp()});
@@ -300,6 +301,7 @@
     dailySyncNotice=productNoticeRead=undefined;
     productReadFailed='';
     productRead=null;
+    H.refreshFeaturedProducts?.();
     H.render();
   };
   let productRead;
@@ -410,6 +412,7 @@
         const result=await catalogRequest({action:'import',revision:catalogReview.revision,productIds});
         catalogReview=null;
         storedProducts=null;
+        H.refreshFeaturedProducts?.();
         H.close();
         if(result.count>0&&await H.setup?.complete('products',undefined,setup))return;
         H.render();H.toast(result.count+' products imported');

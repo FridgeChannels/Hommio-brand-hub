@@ -58,6 +58,25 @@ it("rejects GraphQL errors instead of treating them as an empty catalog", async 
   await expect(readShopifyCatalog(824)).rejects.toThrow("authorized product catalog");
 });
 
+it("reads standard rating summaries with the product grant and keeps products with no readable rating", async () => {
+  const product = {
+    id: "gid://shopify/Product/11", title: "Catalog item", handle: "item", tags: [],
+    status: "ACTIVE", onlineStoreUrl: null, featuredImage: null, variants: { nodes: [] },
+  };
+  const fetch = vi.fn().mockResolvedValue(Response.json({
+    data: { products: { nodes: [
+      { ...product, reviewRating: { type: "rating", value: '{"value":"4.7","scale_min":"1.0","scale_max":"5.0"}' }, reviewCount: { type: "number_integer", value: "11" } },
+      { ...product, id: "gid://shopify/Product/12", reviewRating: null, reviewCount: null },
+      { ...product, id: "gid://shopify/Product/13", reviewRating: { type: "rating", value: "invalid" }, reviewCount: { type: "number_integer", value: "20" } },
+    ], pageInfo: { hasNextPage: false } } },
+    errors: [{ message: "Rating unavailable", path: ["products", "nodes", 1, "reviewRating"] }],
+  }));
+  vi.stubGlobal("fetch", fetch);
+  const { products } = await readShopifyCatalog(824);
+  expect(JSON.parse(fetch.mock.calls[0][1].body).query).toContain('key: "rating_count"');
+  expect(products.map(row => [row.shopifyRating, row.shopifyRatingCount])).toEqual([[4.7, 11], [null, null], [null, null]]);
+});
+
 it("includes labeled nutrition and late variants in the saved catalog revision", async () => {
   const item = {
     id:"gid://shopify/Product/7", title:"Catalog item",handle:"item",tags:[],vendor:"Brand",productType:"Food",status:"ACTIVE",

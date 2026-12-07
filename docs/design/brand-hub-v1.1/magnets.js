@@ -1612,7 +1612,7 @@
     const catalog=creativeCatalog.get(H.channel());
     const product=catalog?.rows?.find(row=>row.id===c.productId);
     if(!c.productId||(catalog?.rows&&!product))return 'Choose a product for the Banner.';
-    if(product?.hasPurchaseUrl===false)return 'Add an HTTPS purchase URL in Products to continue.';
+    if(H.channel()==='amazon'&&product?.hasPurchaseUrl===false)return 'Choose a product with an available Amazon destination.';
     return '';
   }
   function creativeError(c) {
@@ -1803,8 +1803,8 @@
       catalog?.error?'<p role="alert">Could not load products.</p>'+btn('Try again','mx-creative-products-retry'):
       products.length?field('Product',select(products.map(row=>[row.id,row.title]),c.productId,'data-change="mx-creative-product"'+disabled)):
       '<p class="muted">No imported products are available in this channel.</p>'+route('View Products',productCatalogPath);
-    const purchaseUrlHelp=product?.hasPurchaseUrl===false?
-      '<p class="muted">Add an HTTPS purchase URL in '+route('Products',productCatalogPath)+' to continue.</p>':'';
+    const purchaseUrlHelp=H.channel()==='amazon'&&product?.hasPurchaseUrl===false?
+      '<p class="muted">Choose a product with an available Amazon destination.</p>':'';
     const controls='<div class="mx-creative-actions"><label class="btn secondary mx-banner-upload">Upload Image'+
       '<input type="file" data-change="mx-banner-upload" aria-label="Upload Image" accept="image/jpeg,image/png,image/webp"'+disabled+'></label></div>'+
       '<p class="small muted">JPG, PNG or WebP · Up to 10 MB · 3:4 · 960 × 1280 px recommended</p>';
@@ -1949,13 +1949,12 @@
     if(!summary){bannerProduct=null;return;}
     const productId=summary.dataset.mxBannerProduct;
     if(bannerProduct?.productId===productId)return;
-    const state=bannerProduct={productId,html:bannerProductLoading};
-    summary.textContent=bannerProductLoading;
+    const state=bannerProduct={productId,html:summary.innerHTML};
     void campaignRead('/banner-page',undefined,{productId}).then(({page})=>{
       const url=httpLink(page?.url);
-      state.html=url?bannerPageLink(url,page.title||url):'Product page unavailable';
+      state.html=url?bannerPageLink(url,page.title||url):page?.title?h(page.title):'Product unavailable';
     }).catch(()=>{
-      state.html='Could not load product page. '+btn('Try again','mx-banner-page-retry','','ghost');
+      state.html=(summary.dataset.productTitle?h(summary.dataset.productTitle)+' · ':'')+'Could not load product page. '+btn('Try again','mx-banner-page-retry','','ghost');
     }).finally(()=>{
       const current=document.querySelector('[data-mx-banner-product]');
       if(bannerProduct===state&&current?.dataset.mxBannerProduct===productId)current.innerHTML=state.html;
@@ -1965,8 +1964,9 @@
   function bannerPage(c) {
     if(liveFulfillment&&c.destinationType==='product'){
       if(!c.productId)return 'Not set';
-      const value=bannerProduct?.productId===c.productId?bannerProduct.html:bannerProductLoading;
-      return '<span data-mx-banner-product="'+h(c.productId)+'" aria-live="polite">'+value+'</span>';
+      const title=c.productTitle||creativeProducts().find(product=>product.id===c.productId)?.title||'';
+      const value=bannerProduct?.productId===c.productId?bannerProduct.html:title?h(title):bannerProductLoading;
+      return '<span data-mx-banner-product="'+h(c.productId)+'" data-product-title="'+h(title)+'" aria-live="polite">'+value+'</span>';
     }
     const url=httpLink(c.bannerUrl);
     return url?bannerPageLink(url,c.destinationType==='product'&&c.productTitle||url):'Not set';

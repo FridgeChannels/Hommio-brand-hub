@@ -62,6 +62,7 @@ export default {
         /browsers without recognition keep keyboard search available$/,
         /cancelling a capture preserves typed words and ignores a late speech result$/,
         /a published product campaign links directly to its product page$/,
+        /a published product with no saved URL opens by ID from the Banner and More$/,
         /registered DTC purchase stays in the app, opens its published shop separately and returns$/,
         /a direct store route cannot add its own checkout or override the published destination$/,
         /registered card uses the resolved URL across home, shopping, community, Quikr and coupons$/,

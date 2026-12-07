@@ -77,9 +77,6 @@
 .in-image-actions .ghost{color:var(--muted)}
 #in-current-logo{display:grid;place-items:center;flex:0 0 48px;width:48px;height:48px;background:var(--surface-secondary);border:1px solid var(--line);border-radius:var(--radius-sm);font-family:Georgia,serif;color:var(--success);overflow:hidden}
 #in-current-logo img{width:100%;height:100%;object-fit:contain}
-.in-website-row{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
-.in-website-row input{flex:1 1 12rem}
-.in-website-row .btn{flex:none;max-inline-size:100%}
 .in-identity-preview{overflow:hidden;position:sticky;top:16px}
 .in-preview-page{color:var(--muted);font-size:var(--text-caption)}
 .in-preview-stage{display:flex;justify-content:center;padding:14px var(--space-4);background:var(--surface-secondary);border-block:1px solid var(--line)}

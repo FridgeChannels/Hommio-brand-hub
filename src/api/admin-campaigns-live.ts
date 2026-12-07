@@ -6,6 +6,7 @@ import { isUuid, listActiveCatalogProducts, listCampaignProducts } from "../repo
 import { listCouponCatalog } from "../repositories/hommio-coupon.repo.js";
 import { generateProductCreative, maxBannerUploadBytes, prepareCampaignBanner } from "../services/campaign-banner.service.js";
 import { cardOutbound, publicUrl } from "./card-outbound.js";
+import { readCatalogProductDestination } from "./catalog-product-destination.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { cardContext, consumerOrigin } from "./registered-card.js";
 import { assertGuidedBatchTargets, setupAttempt } from "./setup-checklist-live.js";
@@ -110,9 +111,10 @@ async function preview(req: IncomingMessage, res: ServerResponse, customerId: nu
       ranks.set(candidateId,priority);
       const projected = experiences.flatMap(experience => {
         const banner = {...base,...experience};
-        const dest = banner.destinationType === "activity" ? banner.url : products?.data?.find(row => row.id === banner.productId)?.url;
-        const url = publicUrl(dest);
-        return asset.data && url ? [{campaignId:candidateId,title:banner.title || candidate.name,imageUrl,alt:asset.data.alt,url:outbound(url)}] : [];
+        const product = products?.data?.find(row => row.id === banner.productId);
+        const url = outbound(banner.destinationType === "activity" ? banner.url : product?.url);
+        return asset.data && (url || (channel === "dtc" && banner.destinationType === "product" && product))
+          ? [{campaignId:candidateId,title:banner.title || candidate.name,imageUrl,alt:asset.data.alt,url}] : [];
       });
       if (projected.length) projectedBanners = remaining.concat(projected).sort((a,b) =>
         (ranks.get(b.campaignId!) ?? priority) - (ranks.get(a.campaignId!) ?? priority) || a.campaignId!.localeCompare(b.campaignId!));
@@ -194,15 +196,9 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         errorJson(res, 400, "Choose a valid Banner product.");
         return;
       }
-      const [{ data, error }, resolveDestination] = await Promise.all([
-        db.from("hommio_product").select("title,url")
-          .eq("customer_id", customerId).eq("channel", channel).eq("id", productId)
-          .or("status.is.null,status.not.in.(draft,archived)").maybeSingle(),
-        channel === "dtc" ? cardOutbound({ customer_id: customerId, channel }) : publicUrl,
-      ]);
-      if (error) throw error;
-      const destination = resolveDestination(data?.url);
-      json(res, 200, {page: data && destination ? {title:data.title,url:destination} : null});
+      const result = await readCatalogProductDestination(customerId, channel, productId);
+      const product = result?.product;
+      json(res, 200, {page: product && (channel === "dtc" || product.url) ? {title:product.title,url:product.url} : null});
     } else if (req.method === "GET" && pathname === endpoint+"/counts") {
       const {data, error} = await db.rpc("hommio_campaign_v11_counts", {p_customer:customerId,p_channel:channel});
       if (error) throw error;
@@ -214,7 +210,7 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
     } else if (req.method === "GET" && pathname === endpoint+"/banner-products") {
       const products = await listActiveCatalogProducts(customerId, channel);
       json(res, 200, { products: products.map(({ id, title, image_url, url }) => ({
-        id, title, image_url, hasPurchaseUrl: Boolean(publicUrl(url)),
+        id, title, image_url, ...(channel === "amazon" && {hasPurchaseUrl: Boolean(publicUrl(url))}),
       })) });
     } else if (req.method === "POST" && pathname === endpoint+"/banner") {
       await assertRequestCanWriteConfig(req, res);

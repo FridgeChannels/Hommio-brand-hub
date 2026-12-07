@@ -2,7 +2,7 @@ import type { BrandAppearance } from "../api/brand-identity.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import type { CardContext } from "../api/registered-card.js";
 import type { PersonalAudience } from "../api/card-audience.js";
-import { readWalletBrandSettings, walletPresentation, type WalletSettings } from "./wallet-settings.repo.js";
+import { publicUrl } from "../api/card-outbound.js";
 
 async function pointsBalance(card: CardContext) {
   const db = getSupabase();
@@ -54,7 +54,7 @@ interface Offer {
   expires_at: string | null;
 }
 
-export interface HommioWalletSnapshot extends WalletSettings {
+export interface HommioWalletSnapshot {
   assignments: Assignment[];
   points: number;
   offers: Offer[];
@@ -109,6 +109,20 @@ export function assignedOffer(row: Assignment, now: number, shopDomain?: string 
   ];
 }
 
+function walletPresentation(appearance?: BrandAppearance | null) {
+  return {
+    logoUrl: appearance?.wordmarkUrl || appearance?.logoUrl || null,
+    shopUrl: publicUrl(appearance?.websiteUrl),
+  };
+}
+
+async function readWalletAppearance(customerId: number): Promise<BrandAppearance | null> {
+  const { data, error } = await getSupabase().rpc("hommio_brand_appearance", { p_customer: customerId });
+  if (error?.code === "PGRST202" || error?.code === "42883") return null;
+  if (error) throw error;
+  return data;
+}
+
 export function hommioWalletRecords(card: CardContext, snapshot: HommioWalletSnapshot, appearance?: BrandAppearance | null) {
   const now = Date.now();
   const shopDomain = snapshot.shop?.shopify_shop_id ? snapshot.shop.shop_domain : null;
@@ -120,7 +134,7 @@ export function hommioWalletRecords(card: CardContext, snapshot: HommioWalletSna
     coupons: snapshot.assignments.flatMap(row => assignedOffer(row, now, shopDomain)),
     points: snapshot.points,
     offers: publicOffers(snapshot.offers),
-    ...walletPresentation(snapshot, snapshot.shop?.shop_domain),
+    ...walletPresentation(appearance),
   };
 }
 
@@ -180,7 +194,7 @@ export async function cardRecords(card: CardContext, audience?: Promise<Personal
   const shopRead = db.from("customer_shopify_config").select("shop_domain,shopify_shop_id")
     .eq("customer_id", card.customer_id).eq("status", "active").maybeSingle()
     .then(result => result);
-  const [coupons, integration, balance, offers, shop, settings] = await Promise.all([
+  const [coupons, integration, balance, offers, shop, appearance] = await Promise.all([
     card.toki ? [] : issuedCoupons(card, shopRead),
     typeof card.toki === "boolean" ? {data:{status:card.toki ? "ready" : null},error:null} : db
       .from("hommio_integration")
@@ -191,19 +205,19 @@ export async function cardRecords(card: CardContext, audience?: Promise<Personal
     card.toki ? null : pointsBalance(card),
     card.toki ? {data:[],error:null} : cardCouponOffers(card,audience),
     shopRead,
-    readWalletBrandSettings(card.customer_id),
+    readWalletAppearance(card.customer_id),
   ]);
   if (integration.error || offers.error || shop.error)
     throw integration.error ?? offers.error ?? shop.error;
   return {
     sn: card.sn,
-    brand: settings.appearance?.name || card.brand,
-    ...(settings.appearance && {appearance:settings.appearance}),
+    brand: appearance?.name || card.brand,
+    ...(appearance && { appearance }),
     channel: card.channel,
     coupons:integration.data?.status === "ready" ? [] : coupons,
     ...(integration.data?.status === "ready" ? { toki: true } : {}),
     points: integration.data?.status === "ready" ? null : balance,
     offers: publicOffers(integration.data?.status === "ready" ? [] : offers.data ?? []),
-    ...walletPresentation(settings, shop.data?.shop_domain),
+    ...walletPresentation(appearance),
   };
 }

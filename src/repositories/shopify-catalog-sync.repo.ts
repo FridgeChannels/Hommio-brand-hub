@@ -37,10 +37,25 @@ export async function applyShopifyCatalogSync(job: ShopifyCatalogSyncJob, produc
       shopify_sku: product.sku,
       quikr_details: product.quikrDetails,
       quikr_source: product.quikrSource,
+      shopify_rating: product.shopifyRating,
+      shopify_rating_count: product.shopifyRatingCount,
     })),
   });
   if (error) throw new Error(error.message);
   return data === true;
+}
+
+export async function refreshShopifyFeaturedProducts(customerId: number, products: CatalogProduct[]) {
+  const { error } = await getSupabase().rpc("hommio_refresh_dtc_featured_catalog", {
+    p_customer: customerId,
+    p_products: products.map(product => ({
+      external_id: product.id,
+      quikr_source: product.quikrSource,
+      shopify_rating: product.shopifyRating,
+      shopify_rating_count: product.shopifyRatingCount,
+    })),
+  });
+  if (error && !["PGRST202", "42883"].includes(error.code)) throw new Error(error.message);
 }
 
 export async function readShopifyCatalogNotice(customerId: number) {

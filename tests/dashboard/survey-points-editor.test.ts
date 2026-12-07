@@ -13,7 +13,7 @@ function editor(channel: string, values: Record<string, string> = {}) {
     addEventListener: () => {},
   };
   type Controls = {
-    surveyControls: (row: object) => string;
+    surveyControls: (row: object) => { points: string };
     surveyDraft: () => { points?: number | null; maxPoints?: number | null; status?: string };
     validateSurvey: (row: object) => string;
   };
@@ -34,7 +34,7 @@ function editor(channel: string, values: Record<string, string> = {}) {
 it('edits and reads back the saved points and cap for the current DTC survey', () => {
   const values = { 'ops-survey-points': '10', 'ops-survey-max-points': '10' };
   const form = editor('dtc', values);
-  expect(form.surveyControls({ points: 10, maxPoints: 10 }))
+  expect(form.surveyControls({ points: 10, maxPoints: 10 }).points)
     .toMatch(/id="ops-survey-points"[^>]*value="10"[\s\S]*id="ops-survey-max-points"[^>]*value="10"/);
   expect(form.surveyDraft()).toMatchObject({ points: 10, maxPoints: 10 });
   values['ops-survey-points'] = '';
@@ -49,6 +49,6 @@ it('rejects unsafe point values and excludes reward fields on Amazon', () => {
   }
   expect(form.validateSurvey({ points: 10, maxPoints: 10, dimensions: {} })).toBe('');
   const amazon = editor('amazon', { 'ops-survey-points': '10', 'ops-survey-max-points': '10' });
-  expect(amazon.surveyControls({ points: 10, maxPoints: 10 })).not.toContain('ops-survey-points');
+  expect(amazon.surveyControls({ points: 10, maxPoints: 10 }).points).not.toContain('ops-survey-points');
   expect(amazon.surveyDraft()).toMatchObject({ points: null, maxPoints: null });
 });

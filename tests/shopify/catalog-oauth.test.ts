@@ -160,6 +160,7 @@ it("hands store selection to Shopify and accepts only a signed launch from the s
       customerId: 824, shopDomain: target.hostname, shopifyShopId: "gid://shopify/Shop/824", status: "active",
     }));
     expect(completed.writeHead.mock.calls[0][1].Location).toContain("shopify_oauth=success");
+    expect(mocks.sync).toHaveBeenCalledWith(824, target.hostname);
   } finally {
     vi.unstubAllGlobals();
   }

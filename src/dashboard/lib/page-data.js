@@ -11,9 +11,6 @@ const resources = {
 
 function pageUrls(section, channel) {
   const query = "?channel=" + (channel === "amazon" ? "amazon" : "dtc");
-  if (section === "discounts" && channel !== "amazon") {
-    return ["/api/admin/coupons" + query, "/api/admin/coupons/wallet-settings"];
-  }
   if (section === "quikr") return ["/api/admin/quikr" + query + "&view=shortcuts", "/api/admin/quikr" + query];
   if (section === "recipes") return ["/api/admin/recipes?view=published&channel=" + (channel === "amazon" ? "amazon" : "dtc")];
   if (resources[section]) return ["/api/admin/" + resources[section] + query];
@@ -21,7 +18,7 @@ function pageUrls(section, channel) {
   if (section === "campaign-editor") return ["/api/admin/campaigns/editor" + query, "/api/admin/campaigns" + query];
   if (section === "dashboard" || section.startsWith("analytics-")) return ["/api/admin/dashboard-metrics" + query];
   if (section === "membership") return ["/api/brand-console" + query + "&view=membership"];
-  if (section === "brand-collect") return ["/api/config?view=brand", "/api/admin/coupons/wallet-settings"];
+  if (section === "brand-collect") return ["/api/config?view=brand"];
   if ((section === "settings-connections" || section === "amazon") && channel === "amazon") return ["/api/reorder/amazon-setup"];
   if (["shopify", "klaviyo", "toki", "settings-connections", "amazon"].includes(section)) {
     return ["/api/admin/connections", "/api/brand-config?view=integrations"];

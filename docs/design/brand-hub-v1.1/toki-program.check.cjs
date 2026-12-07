@@ -258,3 +258,53 @@ test('Toki settings restores a rejected store outcome and links to setup before 
     await error.waitFor();
   }finally{await browser.close();}
 });
+
+test('brand publishes and turns off the Hommio completed purchase rule',async()=>{
+  const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
+  try {
+    const page=await browser.newPage({viewport:{width:1280,height:900}});
+    await installFixtureShell(page);
+    let enabled=false, points=null;
+    const writes=[];
+    await page.route('**/api/admin/points?**',async route=>{
+      if(route.request().method()==='POST'){
+        const body=route.request().postDataJSON();
+        assert.equal(body.action,'publish');
+        assert.equal(body.actions[0].key,'purchase_completed');
+        enabled=body.actions[0].enabled;
+        points=body.actions[0].points;
+        writes.push(enabled);
+        return route.fulfill({json:{updated:1}});
+      }
+      await route.fulfill({json:{channel:'dtc',available:true,balanceSource:'hommio',shopifyConnected:true,coupons:[],
+        actions:[{key:'purchase_completed',label:'Completed purchase',enabled,points,writable:true,maxCompletionsPerDay:null}]}});
+    });
+    await page.goto(origin+'/brand/resources/points?channel=dtc',{waitUntil:'domcontentloaded'});
+    const value=page.getByLabel('Points for Completed purchase',{exact:true});
+    const toggle=page.getByLabel('Enable Completed purchase',{exact:true});
+    await value.waitFor();
+    await value.fill('20');
+    await toggle.check();
+    assert.deepEqual(writes,[]);
+    const publish=async()=>{
+      await page.getByRole('button',{name:'Review changes',exact:true}).click();
+      await page.getByRole('button',{name:'Publish changes',exact:true}).click();
+      await page.getByRole('dialog').waitFor({state:'hidden'});
+    };
+    await publish();
+    assert.equal(await value.inputValue(),'20');
+    await toggle.uncheck();
+    await publish();
+    assert.deepEqual(writes,[true,false]);
+    assert.equal(await toggle.isChecked(),false);
+    for(const [width,zoom] of [[1024,1],[1440,1],[1920,1],[920,1.5]]){
+      await page.setViewportSize({width,height:860});
+      await page.evaluate(factor=>{document.documentElement.style.zoom=String(factor);},zoom);
+      await toggle.scrollIntoViewIfNeeded();
+      assert.equal(await toggle.isVisible(),true);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);
+    }
+  } finally {
+    await browser.close();
+  }
+});

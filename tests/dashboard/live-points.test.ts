@@ -51,6 +51,7 @@ beforeEach(() => {
         {action_key:"add_shopping_item",points:5,enabled:true,max_points:19,max_completions_per_day:2}]);
     }
     if(url.pathname.endsWith("/hommio_integration")&&url.searchParams.get("customer_id")==="eq.824")return Response.json([]);
+    if(url.pathname.endsWith("/hommio_points_provider")&&url.searchParams.get("customer_id")==="eq.824")return Response.json([]);
     if(url.pathname.endsWith("/rpc/hommio_publish_point_thresholds")){
       writes.push(JSON.parse(String(init?.body)));
       return Response.json(1);

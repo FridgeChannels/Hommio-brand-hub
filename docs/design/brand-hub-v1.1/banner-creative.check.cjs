@@ -21,7 +21,7 @@ async function checkCreativeFrame(image) {
   assert.equal(fit,'cover');
 }
 
-test('Creative lets an imported product without a purchase URL into the draft', async () => {
+test('Creative lets an imported product without a purchase URL reach Review', async () => {
   const browser = await chromium.launch({executablePath:process.env.BRAND_TEST_CHROME});
   const page = await browser.newPage({ viewport: { width: 1259, height: 886 } });
   page.setDefaultTimeout(3500);
@@ -41,6 +41,7 @@ test('Creative lets an imported product without a purchase URL into the draft', 
       const path=new URL(request.url()).pathname;
       if(path==='/api/auth/me')return route.fulfill({json:{customer:{id:824},access:{canWriteConfig:true}}});
       if(path.endsWith('/banner-products'))return route.fulfill({json:{products}});
+      if(path.endsWith('/banner-page'))return route.fulfill({json:{page:{title:product.title,url:null}}});
       if(path.endsWith('/banner'))return route.fulfill({json:{imageUrl:dataUrl(image),alt:product.title}});
       if(path.endsWith('/campaigns')&&request.method()==='POST'){
         saved=request.postDataJSON();
@@ -56,12 +57,11 @@ test('Creative lets an imported product without a purchase URL into the draft', 
     const next=page.getByRole('button',{name:'Next',exact:true});
     const warning=page.getByText('Add an HTTPS purchase URL in Products to continue.',{exact:true});
     await picker.selectOption({label:product.title});
-    await warning.waitFor();
     assert.equal(await picker.inputValue(),productId);
     for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]){
       await page.setViewportSize({width,height:886});
       await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
-      assert.ok(await warning.isVisible());
+      assert.equal(await warning.count(),0);
       assert.ok(await picker.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1));
     }
     await page.setViewportSize({width:1259,height:886});
@@ -71,7 +71,7 @@ test('Creative lets an imported product without a purchase URL into the draft', 
     assert.equal(await page.getByRole('slider',{name:/Crop position/}).count(),0);
     await page.getByRole('button',{name:'Use This Image',exact:true}).click();
     await page.getByText('Banner image selected.',{exact:true}).waitFor();
-    assert.equal(await next.isDisabled(),true);
+    assert.equal(await next.isEnabled(),true);
     await Promise.all([
       page.waitForResponse(response=>response.request().method()==='POST'&&response.url().includes('/api/admin/campaigns?')),
       page.getByRole('button',{name:'Save draft',exact:true}).click(),
@@ -80,15 +80,12 @@ test('Creative lets an imported product without a purchase URL into the draft', 
     assert.equal(saved.data.banner.productId,productId);
     await page.getByText('Draft saved.',{exact:true}).waitFor();
     await page.goto(creativeUrl);
-    await warning.waitFor();
-    await warning.getByRole('link',{name:'Products'}).click();
-    await page.waitForURL('**/brand/resources/products');
-    products=[{...product,hasPurchaseUrl:true}];
-    await page.goBack();
     await picker.waitFor();
     assert.equal(await picker.inputValue(),productId);
-    assert.equal(await next.isEnabled(),true);
-    assert.equal(await warning.count(),0);
+    await next.click();
+    await page.waitForURL('**?step=review*');
+    await page.getByText(product.title,{exact:true}).first().waitFor();
+    await page.goto(creativeUrl);
     products=[];
     await page.reload();
     await page.getByText('No imported products are available in this channel.',{exact:true}).waitFor();

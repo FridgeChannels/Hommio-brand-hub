@@ -17,7 +17,7 @@ import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-cont
 
 const additionalEarningActions = new Set([
   "open_card", "click_recommended_product", "claim_coupon",
-  "purchase_cta_click", "complete_recipe", "connect_shopify", "first_nfc_tap", "monthly_nfc_goal",
+  "purchase_cta_click", "purchase_completed", "complete_recipe", "connect_shopify", "first_nfc_tap", "monthly_nfc_goal",
 ]);
 const supportedActions = new Set([...additionalEarningActions, "add_shopping_item"]);
 const newActionLabels = new Map([
@@ -164,33 +164,40 @@ async function readActionDefinitions() {
 
 async function readLivePoints(customerId: number) {
   const db = getSupabase();
-  const [definitions, settings, toki, shopifyConnected, coupons, delivery] = await Promise.all([
+  const [definitions, settings, toki, provider, shopifyConnected, coupons, delivery, purchase] = await Promise.all([
     readActionDefinitions(),
     readLiveActionRules(customerId),
     db.from("hommio_integration").select("status,toki_shop_domain").eq("customer_id", customerId).eq("provider", "toki").maybeSingle(),
+    db.from("hommio_points_provider").select("provider").eq("customer_id", customerId).maybeSingle(),
     shopifyIsBound(customerId),
     listCouponCatalog(customerId, "dtc"),
     db.rpc("hommio_toki_activity_status",{p_customer:customerId}),
+    db.rpc("hommio_purchase_ready",{p_customer:customerId}),
   ]);
   if (definitions.error || settings.error || toki.error) throw definitions.error || settings.error || toki.error;
+  if (provider.error && !["PGRST205", "42P01"].includes(provider.error.code)) throw provider.error;
   const configured = new Map((settings.data ?? []).map(row => [row.action_key, row]));
   const tokiConnected = toki.data?.status === "ready";
+  const tokiProgram = provider.data ? provider.data.provider === "toki" : tokiConnected;
   if(tokiConnected && toki.data?.toki_shop_domain && delivery.error)throw delivery.error;
   const sync=delivery.data as {rules:Record<string,string>;eventsToReview:number}|null;
-  const catalog = (definitions.data ?? []).filter(action => tokiConnected || !action.toki_only);
+  const catalog = (definitions.data ?? []).filter(action => tokiProgram || !action.toki_only);
   const catalogKeys = new Set(catalog.map(action => action.key));
   const available = catalog.filter(action => action.active && action.key !== "first_subscription");
   const unavailable = [...newActionLabels].filter(([key]) => !catalogKeys.has(key)).map(([key, label]) => ({
     key, label, unavailableReason: "Requires the new earning rules database update.",
   }));
   return {
-    channel: "dtc", available: true, balanceSource: tokiConnected ? "toki" : "hommio", tokiConnected, shopifyConnected,
+    channel: "dtc", available: true, balanceSource: tokiProgram ? "toki" : "hommio", tokiConnected, shopifyConnected,
     ...(tokiConnected?{eventsToReview:sync?.eventsToReview??0}:{}),
     actions: [...available.map(({ key, label }) => ({
       key, label, ...(tokiConnected?{tokiSync:sync?.rules?.[key]??null}:{}), points: configured.get(key)?.points ?? null, maxPoints: configured.get(key)?.max_points ?? null,
       enabled: configured.get(key)?.enabled === true,
       maxCompletionsPerDay: configured.get(key)?.max_completions_per_day ?? null,
-      writable: (!tokiConnected || key !== "claim_coupon") && (key === "add_shopping_item"
+      ...(key === "purchase_completed" && { unavailableReason: tokiProgram ? "Purchase rewards are managed in Toki."
+        : !purchase.data ? "Waiting for verified Shopify payment and order updates." : undefined }),
+      writable: (!tokiProgram || (tokiConnected && !["claim_coupon","purchase_completed"].includes(key))) &&
+        (key !== "purchase_completed" || purchase.data === true || configured.get(key)?.enabled === true) && (key === "add_shopping_item"
         ? settings.shoppingWritable
         : additionalEarningActions.has(key) && settings.additionalWritable),
     })), ...unavailable.map(action => ({

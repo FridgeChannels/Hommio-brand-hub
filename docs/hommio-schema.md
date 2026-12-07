@@ -19,6 +19,10 @@
 - `hommio_list_item` 按品牌及 SN 共享，新增 purchased 与 revision。旧行保留，新增和更新受卡复合外键约束。`hommio_list_operation` 以同卡操作号防重。清单及 shopping_ingredient 当前值在同事务更新；本轮基础清单使用去首尾空白、小写的条目名称。
 - `hommio_product_list` 每品牌每渠道一份人工排序，`hommio_product_list_item` 同时校验商品与列表归属。`hommio_channel_content` 持有默认 Banner 内容块，`hommio_campaign.priority` 决定多活动展示顺序。品牌发布活动及其规则、内容块时原子生效。
 
+2026-12-07 · Products 的 Featured on For You 读取当前品牌、渠道的 `hommio_product.id/title/status` 和精选项 `product_id/position`。发布通过 `hommio_publish_products` 按提交顺序原子替换名单。默认 Banner 仍由既有渠道配置读写。消费者按位置取有效精选项，过滤 `draft` 和 `archived`。
+
+2026-12-07 · Shopify Featured on For You 规则改存 `hommio_product_list.shopify_rule`。`hommio_product.shopify_rating` 和 `shopify_rating_count` 保存该绑定店铺商品的可选标准评分汇总。目录成功同步后按规则物化最多五个商品 ID 与位置，保存规则和结果使用同一事务。`hommio_dtc_featured_candidates` 按当前绑定店铺和品牌过滤候选。日同步对完整源结果补记移出目录的商品，缺评分不影响目录保存。`hommio_read_dtc_featured` 返回已保存规则、实际生效规则和配置状态，卡首页沿用 `hommio_product_list_item`。Amazon 列表保留已发布数据。
+
 2026-12-04 · Brand Hub Banner 活动的正式保存草稿和发布接口要求 `priority` 为 1 至 5 的整数。保留旧库中已保存的优先级，其读取、投放顺序和状态变化沿用现有字段和事务。
 - 实体与发布相关五份迁移和本日新增的券包、社区收藏迁移均已在 fridgechannel 应用。
 
@@ -154,7 +158,7 @@ flowchart TB
 
 - **新版 Amazon 卖家资源**。Resources → Products 的实卡目录仍读本品牌渠道的 `hommio_product`。同页的卖家目录按 `customer_id / selling_account_id` 管理 `reorder_product_version` 的 `asin / sku / product_name`。Coupons 保存卖家优惠 `reorder_discount`、导入记录 `reorder_discount_import`、匹配关系 `reorder_discount_product` 及单次码 `reorder_claim_code`。Settings → Integrations → Amazon 读取、维护 `reorder_brand_settings` 与 `reorder_selling_account`。管理页操作沿用卖家记录和既有写权限。Amazon 磁贴仍使用四个已确认的消费者入口。
 - **新版品牌资料和提供方设置**。身份页对 `magnet_brand_param` 按与保存相同的账号和磁贴范围读回。Shopify 商户与顾客端配置使用 `customer_shopify_config`，Klaviyo 授权使用 `customer_klaviyo_config`，Toki 的实测连接状态落在 `hommio_integration`。Account 退出仅结束当前品牌后台会话。
-- **券包设置**。Settings → Brand Identity 和 Resources → Rewards 的 Wallet settings 共用 `hommio_brand_setting` 的 `wallet_logo_url` 和 `wallet_shop_url`。服务端按卡所属的 `customer_id` 取值，已领券、积分和设备会话继续使用各自原有的表。
+- **DTC 券包品牌资料**。按卡所属的 `customer_id` 通过 `hommio_brand_appearance` 读取 `hommio_brand_setting.brand_wordmark_url / brand_logo_url / website_url`，尚未保存品牌默认资料时沿用已核实的 `magnet_brand_param`。积分卡优先字标，通用券购物按钮使用已保存的 HTTPS 官网，Shopify 专属券沿用券码入店链接。迁移 `20261207170000_hommio_wallet_brand_appearance` 移除 `hommio_card_wallet_read` 对两个旧钱包字段的读取。旧列 `wallet_logo_url / wallet_shop_url` 保留历史数据，当前后台和消费者路径停用。
 - **Quikr 快捷入口**。`hommio_quikr_link.shortcut` 在同一 `customer_id, channel` 内唯一；缺省文案可覆盖。商品和券的目的地是本卡内容。订阅、物流、订单帮助的 HTTPS 地址允许为空，撤下后立即停止提供该服务链接。普通自由文本链接保持原有非空地址约束。
 - **商品嵌入**。后台验证公开店铺后，将 `storefront_shop_domain` 和 `storefront_origin` 保存到 `hommio_channel_content` 的 DTC 行。服务端 `hommio_storefront_home(p_sn)` 按卡返回公开配置。消费者顾客登录仍用 `customer_shopify_config`、`hommio_device_oauth` 和 `hommio_device_session`。
 
@@ -465,7 +469,7 @@ Campaign 和问卷共用。`owner_type` 决定 `owner_id` 指向哪张表。迁�
 
 Creative 的商品选择读取 Products 共用的 `hommio_product` 目录，按已授权 `customer_id` 和所选 `channel` 隔离，筛除 `status` 为 `draft` 或 `archived` 的记录。选择器返回内部 `id`、`title`、`image_url` 和由 `url` 算出的 HTTPS 购买链接可用状态。缺链接仍能记录商品 ID 和准备草稿，正式跳转继续读取已验证的商品 URL。
 
-正式磁贴使用每个活动的一张 `hero`，唯一索引校验其数量。新版编辑器保存的 `banner` 在发布事务内同时保存为正式卡的 `hero`。品牌在编辑器配置图片、描述、背景色和按钮文字。商品型 `hero` 的 `payload.destinationType` 为 `product`，`productId` 指本品牌同渠道 `hommio_product.id`，读取时取当前商品链接。商品失效则跳过该 Banner。活动页型使用 `destinationType: "activity"` 和 `payload.url`。原有单 Banner 记录继续按保存的链接展示。下方商品列表由 `hommio_product_list_item` 单独读取。
+正式磁贴使用每个活动的一张 `hero`，唯一索引校验其数量。新版编辑器保存的 `banner` 在发布事务内同时保存为正式卡的 `hero`。品牌在编辑器配置图片、描述、背景色和按钮文字。商品型 `hero` 的 `payload.destinationType` 为 `product`，`productId` 指本品牌同渠道 `hommio_product.id`，读取时取当前商品链接。DTC 发布及首页排位允许有效目录商品的 `url` 为空，详情读取再按 `external_id`、`handle`、`quikr_source` 与当前 `customer_shopify_config.shop_domain` 查询可公开的店面商品页。商品失效则跳过该 Banner。活动页型使用 `destinationType: "activity"` 和 `payload.url`。原有单 Banner 记录继续按保存的链接展示。下方商品列表由 `hommio_product_list_item` 单独读取。
 
 2026-12-07 · Creative 的 `creative-upload` 确认接口从最终裁切图读取可识别的边缘背景，返回 `background`（`#RRGGBB` 或 `null`）。Save draft 写入既有 `hommio_campaign.draft_payload.banner.background`，发布事务写入 `hommio_content_block` 的 `hero.payload.background`，分组目的地继续继承同一张图片的背景。更换图片时更新该值，新图没有可信单色或移除图片时省略该值。素材登记表沿用现有列。正式和画像 For You 读取各 Banner 的 `background`，缺值使用消费者默认样式。
 
@@ -753,6 +757,12 @@ Amazon 券上的 ASIN。一张券可以有多个。Shopify 和 Toki 不写。
 `instagram` 和 `x` 只进 DTC，`kind = post`。`amazon_review` 只进 Amazon。`20261203021003_hommio_community_review_visibility.sql` 把 Amazon 可见条目限定为 `kind = review`、4–5 星、正文非空且商品与帖子的品牌和渠道一致，并从两个渠道排除报表样例来源 `https://sample.hommio/`。该视图同时约束消费者收藏。当前迁移在本地隔离库验证，共享库待应用。
 
 ## 积分
+
+### 2026-12-07 · 消费者有奖任务与已付款结算
+
+`hommio_card_earn_actions` 以 `hommio_points_provider` 确定持久化的积分来源，从 `hommio_brand_action` 读启用且已发布的正分规则。Hommio 的状态使用卡的 `hommio_point_ledger`；Toki 使用同店 `hommio_toki_activity_rule` 的发布版本和 `hommio_toki_activity_event` 中签名会话对应会员的回执。开卡进度统一读 `hommio_event`，按卡或当前会员隔离，2027-01-01 UTC 起每个 UTC 日期最多贡献一次月度进度。`hommio_action_def.active=false` 收起推荐点击、购买点击、领券返分，历史事件和账本仍可查询。购物清单奖励默认每日一次，同日归一化条目只得一次，增删操作仍照常持久化。
+
+`hommio_purchase_delivery` 按品牌和店铺记录是否收到字段齐全且已验签的付款和订单更新通知。两者均收到才开放 Hommio 已付款规则。`hommio_purchase_intent` 保存随机 `id`、品牌 `customer_id`、收分卡 `sn`、验证店铺 `shop_domain`、同店顾客 `shopper`、Shopify 商品 `product`、签发及过期时间。验签通知以 `order_id`、`updated_at`、原发 `points`、`reversed` 幂等处理一次合资格支付和一次逆向。`(customer_id, shop_domain, order_id)` 唯一。奖励及冲销以 intent UUID 作账本操作引用，动作 `purchase_completed` 仅用于 Hommio。服务端角色独占两张表及函数。
 
 动作库由 Hommio 维护。品牌不能自己加动作，只能把库里的动作打开并设置分值。Amazon 没有 Actions 页。事实表仍按 SN 记，不按渠道分表。Actions 页读写 `hommio_brand_action` 和 `hommio_action_tier_reward`。`20261201190000_hommio_action_rewards.sql` 已于 2026-12-01 应用到 fridgechannel。
 

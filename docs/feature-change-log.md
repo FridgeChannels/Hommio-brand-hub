@@ -3378,6 +3378,25 @@
 - 浏览器实操。4180 的 Tuft & Paw DTC 账号搜索条件为空；核对三个通用占位符、可见前缀和帮助文案。输入测试关键词、按 Enter 添加再移除；展开平台选择后用 Escape 收起，空态 Start 禁用。未保存测试输入。真实非空条件的首屏计时待补。
 - 验证。`community-steps.check.cjs` 两个定向 Chromium 用例通过，覆盖设置、启动和步骤导航。受控非空关键词的冷直达／侧栏切入绘制时间，809／1280／1920 px 及 1150 px／150% 分别为 217／72、101／161、109／128、97／128 ms。`npm run typecheck`、脚本语法和 `git diff --check` 通过。
 
+## 2026-12-07 · F09/F10 · My coupons 消费者积分任务方案
+
+- 开工。按两条页面批注追查 Points、积分动作和 My coupons，整理消费者任务、进度、Shopify 同店账号连接及 Hommio／Toki 来源。沿用已确认的首开优先、月奖励可叠加和积分来源选择约定。交付范围为规划与页面样例。
+- 定位。浏览器实看 MOSH QA 卡，打开的领券弹层同时显示 0/0 和不可领，关闭后可见连接账号任务及四张优惠。核对消费者 `EarnChallenges.tsx` 的两类入口、`CardAccount.tsx` 的资格分支及 `OfferTasks.jsx` 的进度。`StorePage.tsx` 发送购买点击，品牌支付通知服务当前同步券核销。该 QA 券具体不可用原因待验。
+- 规格。开发清单和本版范围登记待评审条目，[实施计划](my-coupons-earn-points-plan.md)覆盖现有动作库、两种来源、规则改动和红测顺序。月度四个日期、关闭纯点击奖励、订单退款及归属、清单和领券限制是提案。
+- 验证。`npm test -- tests/dashboard/live-points.test.ts tests/consumer/card-earn-read.test.ts tests/consumer/card-first-read.test.ts tests/hommio/toki-activity-delivery.test.ts tests/shopify/orders-payment.test.ts` 38/38，`npm run typecheck` 通过。以无头 Chromium 将 [HTML 样例](design/my-coupons-earn-points-preview.html)作为独立测试页面加载，实点五种状态、答卷、绑店样例、领券、下单资格说明和返回赚分，在 320／390／900／1440／1920 px 验证无横向溢出。真实非空通用任务的一秒计时、实际签约 OAuth、支付积分和退款仍是后续开发验收。
+- 补充确认。品牌在 Points 按动作配置、勾选 Enabled 并发布，消费者才能参加对应有奖任务。核对 Points 现有发布按钮、Hommio 已发布规则检查、Toki 规则同步与回执。将草稿、启停、旧页检查、Hommio 卡账本和 Toki 同店会员结果写入开发清单、本版范围及计划。普通问卷保留逐卷发布。
+
+## 2026-12-07 · F09/F10 · My coupons 任务开发
+
+- 开工。用户要求开发并测试已确认的任务页。开发清单和本版范围登记可开发，沿用品牌发布开关、卡／会员归属、普通问卷和已有消费者入口。购买只在可验证的付款和退款能力就绪时展示奖励。
+- 红测。`npm test -- tests/consumer/card-earn-actions.test.ts` 四项因缺少接口失败。Chrome 先复现月度任务进度不显示和不可领零门槛券仍有进度条。隔离 PostgreSQL 首跑 `tests/hommio/earn-actions.sql` 缺动作函数。购买收分测试先失败于缺少已付款结算入口。
+- 实现。消费者并行读 `/earn-actions` 和普通问卷，展示当前、限额、待确认和已完成的任务；券弹层按资格绘制。注册磁贴和后台 Points 根据保存的来源区分 Hommio 与 Toki。新迁移增加发布任务进度和购买归因，移除裸点击与领取返分的新奖励资格。购物清单默认一天一次有奖新增，同名同日去重；月度从 2027-01-01 UTC 起改为四个不同日期。更新消费者合同和库表文档。
+- 付款可执行性。旧 Shopify cart permalink 可传订单属性。用同店账号的签名会话和已发布商品签发一次性归因；Buy now 只记分析，验签后的完整付款按订单和磁贴记账。Hommio 仅在观察到具有必要字段的付款和订单更新通知后允许品牌发布新规则，撤回全退、取消及退款后无合资格商品的积分。Toki 购买由供应商原生规则运营。已领券的退款处理另待业务决定。[Shopify 属性合同](https://shopify.dev/docs/apps/build/checkout/create-cart-permalinks#step-6-optional-add-conversion-tracking-information)
+- 验证。`npm test -- tests/consumer/card-earn-actions.test.ts tests/consumer/card-earn-read.test.ts tests/consumer/toki-wallet-benefits.test.ts tests/consumer/card-first-read.test.ts tests/dashboard/live-points.test.ts tests/dashboard/points-workspace-ui.test.ts tests/hommio/toki-activity-delivery.test.ts tests/shopify/orders-payment.test.ts tests/shopify/purchase-points.test.ts` 54/54。Brand Hub `npm run typecheck`、消费者 `npm run build`、两仓 `git diff --check` 和 Points 静态脚本语法检查通过。
+- 数据库。用 `docker exec -i hommio-shopping-1203-db psql -v ON_ERROR_STOP=1 -U postgres -d hommio_points_priority_1204` 在本机隔离事务先补旧基线的 Toki 活动和商品依赖，再执行当前迁移及 `tests/hommio/earn-actions.sql`。发布开关、UTC 月度日期、两类通知就绪、同店支付归因、重复或乱序通知、退款、清单去重、Toki 待确认和顾客隔离通过。事务回滚。
+- 浏览器。消费者使用 `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e -- tests/card-earn-challenges.spec.ts tests/card-coupon-unlock.spec.ts tests/card-account-panel.spec.ts tests/card-toki.spec.ts tests/card-store.spec.ts --workers=2`，19 项通过。390 px 使用非空模拟接口，以月度任务行实际绘制计时，Hommio 冷开／切入 556／73 ms，Toki 499／65 ms。品牌后台用 `HUB_CHROME_CHANNEL=chrome node --test --test-name-pattern='brand publishes and turns off|merchant publishes a Toki rate' docs/design/brand-hub-v1.1/toki-program.check.cjs`，2 项通过。模拟品牌已存 Toki 分值冷开／侧栏 196／65 ms；Hommio 发布、停用及 1024／1440／1920 px、920 px／150% 操作可达。
+- 真实环境待验。本机 4180 使用的共享连接读取 MOSH QA `/earn-actions` 返回旧库兼容结果 `{tasks:[]}`。新迁移已在隔离库回滚，尚待共享测试环境应用及实际同店购买、退款、Toki 回执和非空页面计时。
+
 ## 2026-12-07 · DTC 券包首读和 Shopify 支付回归夹具
 
 - 核对 F06／F10 的券包与支付验收，以及 12 月 5 日已批准的品牌六项默认外观。完整 DTC 单测先报 8 项失败。支付夹具在应用选择器更名后未向真实验签流程提供新入口。券包用例同时传入已保存显示名，并期望登记名。保留原登记名回退及券状态断言，补上已保存显示名的正例。支付用例使用真实应用选择器和合成配置，保留签名、核销、状态和日志断言。
@@ -3616,3 +3635,63 @@
 - 红测。4180 Chrome 在受控活动的 Campaign 单元格读到名称及 UUID 两行，只有名称的断言按预期失败。
 - 实现与实操。\`magnets.js\` 仅在正式列表隐藏编号文本。4180 Tuft & Paw DTC 确认\`Shop Now!\` 的名称单元格只显示名称，按原编号搜索仍命中同一条，点击名称打开详情。首条真实活动直达／侧栏切入外部计时上界 811／602 ms。
 - 验证。\`list-presentation.check.cjs\` 的 Banner 创建／筛选专项和 \`magnets-parity.check.cjs\` 的 Banner 位置专项均通过，覆盖受控编号搜索和详情导航。\`npm run typecheck\`、脚本语法和差异检查通过。
+
+## 2026-12-07 · F07 · 恢复 Featured on For You
+
+- 用户要求把选品、排序和发布加回 4180 新版 Products，并用 `TUFT-826-0001` 验证。核对 12 月 4 日测试卡补登记时的空态、D19 目录约定及独立名单合同。开发清单与本版范围已登记。实卡基线为 DTC `products: []`，上方有 Shop Now! Banner。
+- 可执行性通过。沿用当前品牌和渠道的名单发布事务，将精选编辑接到新版 Products。默认 Banner 和活动配置沿用既有逻辑。浏览器失败测试和实卡发布待验。
+- 浏览器红测：`node --test docs/design/brand-hub-v1.1/featured-products.check.cjs` 在新版 Products 等待 Add a product 超时，复现入口缺失。
+- 实现：`featured-products.js`、`resources.js` 和资源页壳接入选品、排序、移除、发布及刷新读回；`admin-for-you.ts` 复用独立发布事务，首读并行。库表文档同步。Chrome 回归通过选品、排序、移除、失败重试、只读、渠道及四种桌面布局。类型检查通过。
+- 实卡：用 Tuft & Paw 品牌账号在 4180 选两件测试店商品、交换顺序并发布。5173 的 `TUFT-826-0001` 在 390 × 844 Chrome 依序显示 Selling Plans Ski Wax、Gift Card，空态消失。发布接口读回一致，默认 Banner 与消费者 Banner 的响应和发布前一致。初轮外部计时有两次侧栏切入超 1 秒，改用浏览器点击与绘制帧复测。
+- 首屏复测：4180 Chrome 新上下文以真实首件精选商品名进入视口绘制为终点，侧栏使用实际点击时间并在来源页加载完成后点击。809／1440／1920 px 及 1150 px 150% 缩放的冷直达／侧栏切入为 333／330、347／330、319／334、354／314 ms，页面均无横向溢出。定向 Vitest 34 项、类型检查和脚本语法通过。早期同时运行整个消费者目录时有两项失败：Amazon seller offer 的现有接口夹具返回 503，Quikr voice 的监听被沙箱拒绝。
+
+## 2026-12-07 · F07 · 更正 Featured on For You 产品方向
+
+- 用户确认品牌配置选品规则，取代上条逐件手选与排序。已将原本机验收保留为历史，在 `development-list.md` 和 `this-version.md` 登记规则方案待评审。当前方案为 Hommio 推荐先用可展示的正式目录生成结果，销量和评分按经验证的渠道数据开放。
+- 可执行性核对：现有按品牌渠道的名单事务和消费者读取可复用。品牌采购订单、Hommio 券核销与 Amazon 可售目录不覆盖整店销量，社区评语的星数只涵盖精选好评。首期可使用目录和现有购买链接校验。新增规则、重算与异常回退尚待实现和实卡验证。
+- 数据来源复核。4180 只读确认 Tuft & Paw QA 的 Shopify 授权记录为 `read_products`、`read_discounts`，Amazon 未配置卖家。Shopify 评分只读探测因当前令牌需要续期未发出。核对 Shopify 和 Amazon 官方文档，已在开发清单与本版范围补记授权、评分来源及 Amazon 退货时效。
+- Shopify 范围收敛。用户要求保持现有商品权限，优先保证商品列表。后台目录 200，16 条商品均有价格，`TUFT-826-0001` 首页 200 并读回原先发布的两件商品。以现有授权执行目录预览返回 400，正常续期路径要求重新连接，未确认评分字段值。开发清单和本版范围登记自动推荐、价格排序和有评分时才开放的评分排序，Shopify 销量退出本轮。
+- 用户确认开发，并明确运营只选规则。承接上条授权核对，用 Shopify 商品读权限同步可选评分，目录同步后自动生成列表。无分商品继续展示。开发清单与本版范围改为可开发，当前共享测试店授权连接待恢复。
+- 规则红测。Shopify 目录专项复现可选评分字段报错时整批拒绝读取。Chrome 复现旧手选面板无法展示按规则返回的目录商品。PGlite 用原目录事务准备无评分正例和同渠道隔离负例。
+- 实现。目录读取和日同步接受可选标准评分。新增 DTC 规则事务，连接后、导入后及成功日同步自动生成名单，App 页面只提交规则，卡继续读取同一正式 `products`。开发清单、本版范围与库表文档同步。
+- 验证。45 项相关 Vitest、TypeScript、Chrome 四种桌面规则测试及 `git diff --check` 通过。Shopify 2026-10 查询校验所需权限为 `read_products`，已有 featuredImage 有弃用提示。PGlite 与 Chrome 组合验证无评分的 Shopify 目录自动发布，实际 Products 选价格后，消费者展示按价格重排。真实 `TUFT-826-0001` Chrome 390 × 844 只读确认两条既有商品仍显示。旧库回退查询合并后，真实后台四种桌面配置首件商品冷直达 353–435 ms，侧栏切入 312–361 ms。共享库未应用此迁移，真实 Shopify 测试店仍需重新连接，实店新同步及新规则读回待验。
+
+## 2026-12-07 · F07 · Featured on For You 只显示规则
+
+- 用户在 4180 MOSH QA Products 批注，区块只应展示规则。取代上一条规则版的只读商品名单。截图中的规则不可用是后端检测到规则迁移未就绪后的兼容状态。开发清单和本版范围已记录，后台业务字段改为当前已保存的规则名。
+- 红测和修复。Chrome 首次运行仍在 Featured on For You 读到 QA granola。删除区块商品名单和旧库名单查询，规则 RPC 仅返回配置，保留正常商品目录及消费者卡名单。共享库旧版本显示 Product order 不可用及重试。
+- 验证。定向 Vitest 21 项、类型检查和 Chrome 回归通过。Chrome 与隔离 SQL 联测保存价格规则，商品只在消费者区块展示；1280 px 的已保存规则直达／切入 200／103 ms。后端对 MOSH QA 的真实规则读取返回 PGRST202。Supabase CLI 没有共享库管理令牌，尚未应用规则迁移。
+
+### 2026-12-07 · D02 / F06 / F10 · DTC 钱包复用品牌资料
+
+- 开工。按用户批注隐藏 Brand wordmark 编辑控件，移除独立钱包设置。开发清单和本版范围已登记。本轮取代 12 月 5 日 Brand 浏览器及最终补测条目中的字标编辑与钱包覆盖规则。积分图改读品牌字标和 Logo；通用券购物地址改读 Website URL，保留 12 月 3 日确认的 Shopify 专属券同店入口。
+- 红测。4180 Chrome 在字标控件仍存在处失败。5173 两条 Chrome 用例仍读到旧钱包图片。四条 Vitest 分别复现旧钱包 GET/PUT 仍处理请求、已有或缺少品牌资料时旧钱包字段仍覆盖响应。
+- 实现。4180 及旧后台组件移除钱包控制项和预取，保存附带已读的隐含字标。服务端从品牌外观映射通用链接与旧客户端图片字段，5173 积分卡和领券详情直接取品牌图片。独立迁移删去钱包聚合 RPC 的旧列读取，既有数据保留。已同步消费者接口和表字典。
+
+## 2026-12-07 · F07/F14 · Banner 商品链接只读复核
+
+- MOSH QA 截图中的 Cocoa Test Bar 及同批 Oat Test Bar 有 Shopify Product GID、handle 和 Active 目录状态，购买 URL 为空。Creative 按 URL 可用性阻止 Review，首页商品列表可继续展示无购买入口。实店当前凭据不可用，Online Store 发布状态未复验。
+- 已对照 Shopify 产品页、Storefront Web Components、规格结账合同及同品牌渠道出站规则，将以商品 ID 关联、服务端共用解析的方案登记为待评审。未修改商品资料、Shopify 发布状态或运行代码。
+- 验证。4180 Chrome 受控数据中品牌名称直达／切入 154／64 毫秒，809、1280、1920px 及 1150px／150% 都能保存并保留已存字标。MOSH QA 的真实品牌名称在 IAB 直达／切入工具观测上界为 484／992 毫秒。5173 实卡核对 69 分、品牌字标、空 Website URL 时两张通用券均无 Shop now。Chrome 受控钱包实点打开官网，验证 Shopify 专属地址和 Logo 回退。四条钱包相关浏览器用例通过，单进程积分值直达／切入 496／126 毫秒，并行测试冷开曾达 1124 毫秒。另一组跨页面回归在 Shopping List 商品链接断言失败，尚未执行到该用例后面的钱包断言。
+- 命令。六个定向 Vitest 文件 27 条、Brand Hub 类型检查、消费者构建及差异检查通过。PGlite 隔离 PostgreSQL 对比原函数和新迁移，确认影子钱包链接从聚合响应移除，保留历史数据、真实字段结构、品牌隔离及原权限。共享数据库尚未应用迁移。
+- 补测。Chrome 以首屏积分绘制为终点，MOSH QA 的 69 分冷开 660 毫秒，两次从 For You 点 Coupons 是 674、362 毫秒。后台保存动作在 1280px 完成，其余尺寸核对布局和保存后的字段回显。MOSH 官网非空后的实际出站仍待该品牌填值，受控端到端已实际点击跳转。
+
+## 2026-12-07 · F07/F14 · 商品购买去向方案审核
+
+- 核对 `admin-products.ts` 与定时目录同步的 URL 保留策略、`for-you-data.ts` 与首页 SQL 的校验顺序、Quikr 和持卡详情的商品读取，以及消费者结账代码。开发清单和本版范围追加来源及失效规则、Banner 排位校验、特殊购买流程和跨入口验收，继续待评审。实店发布状态和方案验收留待后续验证。
+
+## 2026-12-07 · F07/F14/D19 · DTC 商品按 ID 打开
+
+- 开工。用户确认品牌选定商品后须能继续，消费端按 ID 定位。开发清单和本版范围登记为可开发，取代 F14 补商品地址后才进入 Review 的要求。以当前店铺及出站合同解析购买地址，保留无公开地址商品的卡内详情。
+- 红测。Chrome 实选无 URL 商品后仍出现手填提示。API 用已绑定店铺、已知商品 ID 和可用公开地址构造验收数据，Review 仍返回空。
+
+### 2026-12-07 · D02 · 移除 Brand identity 的网站自动取色入口
+
+- 开工。按用户指定移除 4180 Brand identity 的 Extract website colors，并追查其接口和组件。取代 12 月 3 日把按钮放在 Website URL 下的决定。确认按钮调用 `POST /api/brand-colors`，后端由 Playwright 采集官网 HTML，交给 Dify 解析颜色，前端回填草稿。旧版品牌采集与开通向导仍有调用。规格已登记。
+- 红测。Chrome 运行 `brand-identity-defaults.check.cjs` 在 DTC 找到一个 Extract website colors 按钮，新断言预期为零。
+- 实现。移除 `insights.js` 中按钮及点击处理，清理 `identity-colors.js` 中仅供该处理调用的赋值入口。更新两套 Brand identity 浏览器断言，覆盖手动色板、预览、保存及无取色请求。
+
+## 2026-12-07 · 合并两仓最新 main 与本地改动
+
+- 合并。品牌仓以 `46d8d5e`、消费者仓以 `2b3360f` 为基线。保留远端 Logo 交互、侧栏 Preview、Survey 与 Community 的平台筛选，合入本地移除网站自动取色／独立钱包设置、首页精选规则、积分动作及按商品 ID 查看详情。更新文档中冲突的预览入口描述。
+- 验证。Brand Hub 类型检查、19 项接口与夹具复验及隔离 For You 数据库检查通过。4180 Chrome 验证 Brand identity、三个 Creative 流程、DTC 商品规则／保存及 Hommio 购买积分开关。旧 Reorder 问卷测试仍检查历史上已停用的每个 FC 完成过滤，另有三个 Amazon／Toki 的宽范围浏览器用例未通过。消费者构建及社区、券包、积分、商店定向浏览器用例通过，商店组最后复验 9/9。

@@ -94,5 +94,28 @@ test('real For You stays equivalent and simulated profiles share campaign orderi
  await db.query("insert into hommio_box values($1,2,1,'Foreign')",[id(89)]);
  await db.query("insert into hommio_order_channel values(2,1,'dtc')");
  await assert.rejects(profile('dtc',id(89),{},null));
+ await db.exec(read('_hommio_dtc_product_destination.sql'));
+ const productHero={...hero,title:'Catalog product',destinationType:'product',productId:id(90)};
+ delete productHero.url;
+ await db.query("insert into hommio_product values($1,1,'dtc','Catalog product','active',null,null,null,null)",[id(90)]);
+ await db.exec(`alter table hommio_campaign alter column id set default gen_random_uuid(),
+   add column revision integer default 1,add column creation_key uuid,add column description text;
+ alter table hommio_content_block alter column id set default gen_random_uuid();
+ create table hommio_toki_tier(customer_id bigint,name text);
+ create function hommio_toki_program(bigint,text) returns boolean language sql as $$select false$$;`);
+ await db.exec(fn(read('_hommio_campaign_delivery.sql'),'hommio_save_campaign'));
+ const publish=(channel,banner,operation)=>q("select hommio_change_campaign_config(1,$1,'publish',null,null,$2) value",[
+   channel,JSON.stringify({creationKey:id(operation),priority:5,name:'Catalog product',audience:[],audienceMode:'all',
+     startsAt:'2000-01-01',endsAt:'2099-01-01',banner:{...banner,alt:'Catalog product'}})]);
+ assert.equal((await publish('dtc',productHero,91)).status,'published');
+ assert.ok((await real()).banners.some(b=>b?.productId===id(90)&&b.url===null));
+ await db.query("update hommio_product set status='archived' where id=$1",[id(90)]);
+ assert.ok(!(await real()).banners.some(b=>b?.productId===id(90)));
+ await db.query("update hommio_product set status='active',customer_id=2 where id=$1",[id(90)]);
+ assert.ok(!(await real()).banners.some(b=>b?.productId===id(90)));
+ await assert.rejects(publish('dtc',productHero,92),/available product/);
+ await db.query("insert into hommio_campaign_banner_asset values(1,'amazon',$1)",[hero.imageUrl]);
+ await db.query("update hommio_product set customer_id=1,channel='amazon' where id=$1",[id(90)]);
+ await assert.rejects(publish('amazon',productHero,93),/available product/);
  }finally{await db.close();}
 });

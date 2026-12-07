@@ -11,7 +11,7 @@ const cases = [
   ['integrations/klaviyo?channel=dtc', 'Connect Klaviyo'],
   ['integrations/toki?channel=dtc', 'Connect Toki'],
   ['integrations/amazon?channel=amazon', 'Save Amazon setup'],
-  ['identity?channel=dtc', 'Extract website colors'],
+  ['identity?channel=dtc', 'Open preview'],
   ['account?channel=dtc', 'Log out'],
 ];
 
@@ -250,12 +250,9 @@ async function run() {
     const titleBounds=await pageHeading.getByRole('heading',{name:'Brand identity',exact:true}).boundingBox();
     assert.ok(saveBounds.x>titleBounds.x+titleBounds.width && saveBounds.y+saveBounds.height<749,
       'Save is to the right of the title in the first viewport');
-    assert.equal(await page.locator('.in-identity').getByRole('button',{name:'Extract website colors',exact:true}).isVisible(),true);
+    assert.equal(await page.getByRole('button',{name:'Extract website colors',exact:true}).count(),0);
     await fill('Website URL','https://example.test');
-    await click('Extract website colors');
-    await page.getByText('Website colors applied.',{exact:true}).waitFor();
-    assert.equal(await page.getByRole('textbox',{name:'Primary color',exact:true}).inputValue(),'#123456');
-    assert.equal(await page.getByRole('textbox',{name:'Secondary color',exact:true}).inputValue(),'#654321');
+    await page.getByRole('textbox',{name:'Secondary color',exact:true}).fill('#654321');
     const primary=page.getByRole('textbox',{name:'Primary color',exact:true});
     await primary.fill('invalid');
     const requestCount=actions.length;
@@ -273,6 +270,7 @@ async function run() {
     assert.deepEqual(actions.at(-1),['POST','/api/brand',{
       brandName:'Existing brand title',brandWebsite:'https://example.test',brandLogo:'',brandWordmarkUrl:'',primaryColor:'#123456',secondaryColor:'#654321'
     }]);
+    assert.equal(actions.some(([,path])=>path==='/api/brand-colors'),false);
     await page.reload();
     assert.equal(await primary.inputValue(),'#123456');
     await go('identity?channel=amazon&setup=1');

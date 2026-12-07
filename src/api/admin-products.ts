@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { openStoredProducts } from "../brand-console/admin-products.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import { readShopifyCatalog, shopifyCatalogSource } from "../repositories/shopify-catalog.js";
-import { readShopifyCatalogNotice } from "../repositories/shopify-catalog-sync.repo.js";
+import { readShopifyCatalogNotice, refreshShopifyFeaturedProducts } from "../repositories/shopify-catalog-sync.repo.js";
 import { cardMediaUrl, publicUrl } from "./card-outbound.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
@@ -35,6 +35,7 @@ async function saveCatalog(customerId: number, catalog: Awaited<ReturnType<typeo
       catalogSavedAt: now,
     };
   }));
+  await refreshShopifyFeaturedProducts(customerId, catalog.products);
 }
 
 export async function syncAuthorizedShopifyCatalog(customerId: number, expectedShop: string) {
@@ -144,13 +145,15 @@ export async function handleAdminProductsApi(
           const title = typeof body.title === "string" && body.title.trim();
           const productId = typeof body.id === "string" && body.id.trim();
           const destination = publicUrl(body.url);
-          if (!title || !productId || !destination || !Array.isArray(body.tags) || body.tags.some(tag => typeof tag !== "string"))
-            throw new Error("Enter the product name, tags, and an HTTPS purchase URL.");
+          if (!title || !productId || !Array.isArray(body.tags) || body.tags.some(tag => typeof tag !== "string"))
+            throw new Error("Enter the product name and tags.");
+          if (body.url !== undefined && !destination) throw new Error("Enter a valid HTTPS destination.");
           const { data, error } = await getSupabase().from("hommio_product")
-            .update({ title, tags: body.tags, url: destination, catalog_saved_at: new Date().toISOString() })
+            .update({ title, tags: body.tags, ...(destination && {url:destination}), catalog_saved_at: new Date().toISOString() })
             .eq("customer_id", customerId).eq("channel", channel).eq("external_id", productId).select("id").maybeSingle();
           if (error) throw error;
           if (!data) throw new Error("Product does not belong to this channel.");
+          await refreshShopifyFeaturedProducts(customerId, []);
           json(res, 200, { id: data.id });
           return true;
         }

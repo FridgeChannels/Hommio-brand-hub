@@ -3,15 +3,17 @@
 2026-12-02 最新产品确认。品牌及渠道从卡的正式登记解析，无须 SN 对应 ASIN。选箱和选行为都是 Campaign 的圈人条件；显式“全部卡”涵盖所选渠道的仓内/已发登记卡。Amazon 消费者仅四项：For You、Shopping List、Quikr、Community。去除钱包底栏、找券、账号导向券包的入口，Amazon 社区仅展示本品牌 Amazon 商品的真实好评。菜谱内容可复用，商品搭配读取必须按品牌和卡渠道共同隔离。当前路由、接口差距与待做验收记录在 [菜单合同](brand-hub-menu-contract.md)。
 
 - For You 的 `banners` 按本卡命中的有效 Campaign 的优先级降序返回前五条，每个 Campaign 一条。商品 Banner 带 `destinationType: "product"` 和 `productId`，跳转取当前渠道商品的 `url`。活动页带 `destinationType: "activity"`，跳转取品牌保存的 HTTPS 地址。DTC 的标准商品 Banner 和独立 `products` 先在 Hommio 打开 Shopify 商品组件。活动页和其他目标直接按出站合同打开。未命中可展示的活动时使用品牌已配置的渠道默认内容。
+- 应用 Shopify Featured on For You 规则迁移后，Brand Hub 按绑定店铺及当前 DTC 规则自动生成最多五条 `products`。无评分继续用目录产生结果，消费者沿用 `products` 的返回顺序。目录成功同步或规则保存后，下次读取取得新顺序。
 - DTC 和 Amazon 的 For You 及消费者画像预览使用当前 Banner 的 `background`（`#RRGGBB`）绘制图片周围的背景。Brand Hub 在确认上传的裁切图边缘识别代表色，并随 Banner 保存和发布。历史图片或没有可信单色的上传使用消费者原有默认背景。
 
 ### 12 月 2 日实卡验收更新
 
-- `GET /api/consumer/cards/:sn/records` 的 `logoUrl` 是积分卡专用图，`shopUrl` 是已领取券的购物入口。品牌在 Resources → Rewards → Wallet settings 配置，两项都允许清空。没有专用图时显示品牌名，有效 Shopify 店可提供缺省购物地址。前往商店不表示测试券已在 Shopify 生效。
+- `GET /api/consumer/cards/:sn/records` 的 `appearance` 来自 Settings → Brand identity。积分卡优先用 `appearance.wordmarkUrl`，其次 `appearance.logoUrl`，然后显示品牌名。`shopUrl` 是从品牌 HTTPS Website URL 解析的通用已领券购物入口，支持现有归因规则。没有官网时通用券隐藏购物按钮。Shopify 专属券使用下文的券级地址规则。
 - 搜索对已经通过本卡目的地检查的条目先匹配完整标题。唯一命中直接返回品牌保存的结果，同名需要补充说明，其余请求沿用已配置的匹配服务。
 - 实卡 Quikr 首屏调用 `GET /api/consumer/cards/:sn/quikr?view=menu`。返回正式卡的 sn、brand、channel、outboundPolicy 和 shortcuts（id、label）。Amazon 省略 coupons。选择商品时读取本卡首页目录，选择服务时再读取完整 Quikr 配置并依照当前归因设置解析链接。发布顺序为品牌后台、消费者端。
 - `GET /api/consumer/cards/:sn/quikr` 返回五个快捷入口的 id、label、url。商品和券读取当前卡可访问的内容，订阅、物流、订单帮助读取品牌在对应渠道保存的服务地址。快捷按钮无需模型调用。语音使用浏览器识别，先显示可编辑文字，再由持卡人提交到原 POST 接口。
 - 卡首页提供该品牌 DTC 的 `storefront.domain` 和 `storefront.origin`。后台 Products 的 Shopify product embed 验证公开店铺和主域。消费者购买以本文末尾的出站归因合同为准。结账由 Shopify 接管。
+- DTC 产品入口可以使用 `/p/:sn/store?product=<目录 ID>`。缺少商品地址或从该链接直达时，`GET /api/consumer/cards/:sn/product?productId=<目录 ID>` 按登记卡的品牌和渠道查有效商品，返回 `{product: {id, title, imageUrl, price, url}}`。`url` 可为空，商品名称、图片和价格仍可展示。当前绑定店铺可通过公开商品 ID 解析到地址时，沿用店面与归因校验。
 - 头像请求 `GET /me`。访客响应中的 `canConnect` 取决于该卡品牌的有效店铺、顾客客户端和公开 HTTPS 消费者回调。Shopify 成功、取消或暂不可用均回到本卡券包。后台 Shopify 设置分别给出旧 FC 回调和已登记磁贴的回调；本地 HTTP 入口支持访客和页面测试，真实授权必须从已登记的 HTTPS 消费者站点开始。
 
 ## 2026-12-02 · 正式磁贴入口与手机会话
@@ -288,6 +290,12 @@ DTC 的 `GET /api/consumer/cards/:sn/earn-surveys` 返回当前卡可答的普�
 
 2026-12-03 Earn points 首屏。直达 `?tab=earn` 优先发起 `GET /earn-surveys`，真实问卷先显示；该读取返回或出错后，再读取券包和当前浏览器的 Shopify 状态。Coupons 页切换按同一卡重新发起读取。Brand Hub 用 `hommio_card_earn_page` 一次请求核对登记渠道并读取问卷，HTTP 合同保持原形状。
 
+### 2026-12-07 · My coupons 积分动作进度
+
+`GET /api/consumer/cards/:sn/earn-actions` 仅向登记 DTC 卡返回 `{provider,state,tasks}`。任务含 `key`、`state`，并按适用状态提供 `points`、`progress`、`target`、`unit`、`nextEligibleAt` 或购买 `productId`。页面并行读取动作和原问卷，积分余额／领券沿用 `/records`。品牌发布启用的正分动作才入任务，关闭发布后重新读取即移除。Toki 只通过验证会话读取同店会员，规则未同步可标 `syncing`，已受理等待回执标 `pending`。断线时保持原积分来源。月目标 2026 年 12 月按打开次数；从 2027-01-01 UTC 起改为 4 个不同 UTC 日期。达限后不展示可获得的分值。
+
+Hommio 的已付款任务使用已发布、同店的 Shopify 商品。店铺先收到字段齐全且已验签的付款与更新通知，才允许发布该规则。`POST /purchase-intent` 从同卡已验证的顾客会话和 `{productId}` 返回 `{token,shop}`，条件不足返回空对象。消费者只把同店 token 追加到原 Checkout 的 `attributes[_hommio_purchase]`。Buy now 继续记录分析事件。验签的订单通知校验门店、实际付款、同店顾客、商品与一次性结账归属。全退、取消或退款后无合资格商品时冲销，部分退款后仍有合资格商品时保留。Toki 的独立店铺购买奖励由 Toki 管理，Brand Hub 的 Hommio 已付款动作在 Toki 来源不可启用。正式店需验证结账属性回传和取消／退款通知是否订阅及实际送达。[Shopify cart permalink 属性](https://shopify.dev/docs/apps/build/checkout/create-cart-permalinks#step-6-optional-add-conversion-tracking-information)
+
 新版 Brand Hub Campaigns 按当前登录品牌及渠道写活动。首页通过 `hommio_home` 在独立商品区旁展示每个命中活动的一张 Banner。保存草稿暂存变更，暂停或结束后消费者下次打开或返回 For You 即退出该活动，恢复后的有效活动重新进入。品牌后台从 Settings → Preview 模拟画像，Campaign Review 中可用登记卡 SN 核对正式投放。
 
 Amazon 登记 SN 的底栏为 For You、Shopping List、Quikr、Community。首页和 Quikr 都省略券包入口，旧 `/coupons` 或 `/me` 链接返回该 SN 的 For You，旧 Earn points 参数随旧地址清除。等待登记渠道时可使用四个共用入口，确认 DTC 后才出现底栏 Coupons。DTC 仍按原规则显示钱包，直接打开 Earn points 时仍可先看到问卷。
@@ -383,7 +391,7 @@ Campaign 和 Survey 的等级条件只使用本次顾客的 Toki 等级。品牌
 
 本机操作入口为 [Brand Hub Toki coupon test](http://127.0.0.1:4180/brand/resources/rewards?channel=dtc&mode=toki-test)。点击 **Sync sample directory** 和 **Open sample wallet**。Sam 有 60 分，只能看到 100 分的 **Free shipping**，余额不足。Alex 有 150 分，还能看到 120 分的 **VIP $15 off**，选择 **Redeem → Confirm redemption** 后余额为 30，券码为 `SAMPLE-VIP15-ALEX`。换成 Sam 或 Guest 验证个人数据。回后台点 **Reset sample test** 可重新开始。两页使用同一浏览器且保持相同主机名。
 
-DTC 的 `/records` 现在可为已发 Shopify 券返回独立的 `coupons[].shopUrl`。存在该字段时消费者使用它，`null` 表示当前不能生成带归因的同店链接。没有该字段的券沿用品牌钱包的 `shopUrl`。
+DTC 的 `/records` 现在可为已发 Shopify 券返回独立的 `coupons[].shopUrl`。存在该字段时消费者使用它，`null` 表示当前不能生成带归因的同店链接。没有该字段的券使用钱包的 `shopUrl`，其来源为已发布的 Brand identity → Website URL。
 
 ## 品牌条件如何决定一张登记卡的可见内容（2026-12-04）
 
@@ -433,7 +441,7 @@ My Store 实店须用 Tuft & Paw（826）测试顾客核对个人信息、实点
 
 ### 2026-12-05 · 消费者品牌外观合同
 
-正式首页、DTC 钱包和 Quikr 菜单的 `appearance` 可含 `name`、`logoUrl`、`wordmarkUrl`、`primaryColor`、`secondaryColor`、`websiteUrl`。DTC、Amazon 读同一品牌默认值，已有卡按已核实归属回读旧值。首页品牌官网链接保留所配置的地址，商品、Banner、券和会员兑换各走自己的来源。Settings → Preview 同字段更新单次草稿、禁用出站点击。DTC 钱包用 `appearance.wordmarkUrl` 显示字标，缺失或图片损坏则尝试品牌 Logo、再显示品牌名。`records.logoUrl` 仍是积分卡专用图。品牌编辑器可按需打开 DTC Wallet settings 设置专用图与 Shop Now 地址。
+正式首页、DTC 钱包和 Quikr 菜单的 `appearance` 可含 `name`、`logoUrl`、`wordmarkUrl`、`primaryColor`、`secondaryColor`、`websiteUrl`。DTC、Amazon 读同一品牌默认值，已有卡按已核实归属回读旧值。首页品牌官网链接保留所配置的地址，商品、Banner、券和会员兑换各走自己的来源。Settings → Preview 同字段更新单次草稿、禁用出站点击。DTC 钱包页头和积分卡用 `appearance.wordmarkUrl` 显示字标，缺失或图片损坏则尝试品牌 Logo、再显示品牌名。积分领券详情同样优先选择字标或 Logo。`records.logoUrl` 为旧客户端保留，值取品牌字标或 Logo。Brand identity 表单保留存储的字标并隐藏其编辑控件。
 
 本机正式卡已接入 `loyalty.tierBenefits`（主等级说明）、`availableBenefits`（个人已确认可用）、`benefitsUnavailable`（供应商未能核实权益）及 `walletUrl`（品牌保存的兑换地址）。个人信息读完后再验本机同卡会话，退出时隐藏原账号结果；面向消费者的响应省略用于调用旧兑换 SDK 的供应商顾客号。实测 Coupons、Me 及 Earn 旧链接的浏览器用例通过。
 

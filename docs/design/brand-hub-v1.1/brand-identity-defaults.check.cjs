@@ -13,7 +13,8 @@ const {chromium}=require('playwright');
     await page.context().grantPermissions(['local-network-access'],{origin});
     const shell=readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>','<head><base href="/brand-ui-assets/"><meta name="hommio-consumer-origin" content="http://127.0.0.1:5173">');
     await page.route(url=>url.origin===origin && url.pathname.startsWith('/brand/'),r=>r.request().resourceType()==='document'?r.fulfill({contentType:'text/html',body:shell}):r.continue());
-    let brand=null;
+    const savedWordmark='https://brand.example/wordmark.png';
+    let brand={brandWordmarkUrl:savedWordmark};
     await page.route('**/api/auth/me?*',r=>r.fulfill({json:{customer:{id:826,nickname:'Tuft Fixture'},authUser:{email:'qa@example.test'},access:{canWriteConfig:true,canWriteBrandInfo:true}}}));
     await page.route('**/api/brand/identity',r=>{
       if(r.request().method()==='GET')return r.fulfill({json:{brand}});
@@ -21,48 +22,31 @@ const {chromium}=require('playwright');
       brand={brandName:b.brandName,website:b.brandWebsite,brandLogo:b.brandLogo,brandWordmarkUrl:b.brandWordmarkUrl,primaryColor:b.primaryColor,secondaryColor:b.secondaryColor};
       return r.fulfill({json:{saved:true}});
     });
-    const colorRequests=[];
-    await page.route('**/api/brand-colors',r=>{
-      colorRequests.push(r.request().postDataJSON());
-      return r.fulfill({json:{colors:{primary:'#123456',secondary:'#EEDDAA'}}});
-    });
     await page.route('**/api/admin/profile-preview**',r=>{
       if(new URL(r.request().url()).pathname.endsWith('/options'))return r.fulfill({json:{batches:[],drafts:[],filters:[]}});
       return r.fulfill({json:{session:'identity-check',at:new Date().toISOString(),expiresAt:Date.now()+60_000,
         published:{home:{brand:'Published brand',channel:'dtc',banners:[],products:[]},placements:[]}}});
     });
-    let wallet={logoUrl:null,shopUrl:null,canEdit:true},walletReads=0;
-    await page.route('**/api/admin/coupons/wallet-settings',r=>{
-      if(r.request().method()==='GET')walletReads++;
-      else wallet={...wallet,...r.request().postDataJSON()};
-      return r.fulfill({json:wallet});
+    let walletRequests=0, websiteColorRequests=0;
+    page.on('request',r=>{
+      if(r.url().includes('/api/admin/coupons/wallet-settings'))walletRequests++;
+      if(new URL(r.url()).pathname==='/api/brand-colors')websiteColorRequests++;
     });
     const go=channel=>page.goto(origin+'/brand/settings/identity?channel='+channel,{waitUntil:'commit'});
     const name=page.getByRole('textbox',{name:'Brand name',exact:true});
     const website=page.getByRole('textbox',{name:'Website URL',exact:true});
-    const extract=page.getByRole('button',{name:'Extract website colors',exact:true});
-    const openPreview=page.getByRole('button',{name:'Open preview',exact:true});
     const nav=page.getByRole('navigation',{name:'Main navigation'});
-    async function assertWebsiteControls(){
-      const [field,button]=await Promise.all([website.boundingBox(),extract.boundingBox()]);
-      const filled=await extract.evaluate(el=>{
-        const color=getComputedStyle(el).backgroundColor;
-        return color!=='rgba(0, 0, 0, 0)'&&color!==getComputedStyle(document.getElementById('in-site')).backgroundColor;
-      });
-      assert.deepEqual({
-        openPreview:await openPreview.count(),
-        inline:field.x+field.width<=button.x&&Math.abs(field.y+field.height/2-button.y-button.height/2)<2,
-        filled,
-      },{openPreview:0,inline:true,filled:true});
+    async function assertHiddenSettings(){
+      assert.equal(await page.getByText('Brand wordmark',{exact:true}).count(),0);
+      assert.equal(await page.getByLabel('Upload brand wordmark',{exact:true}).count(),0);
+      assert.equal(await page.getByText('Wallet settings',{exact:true}).count(),0);
+      assert.equal(await page.getByRole('button',{name:'Extract website colors',exact:true}).count(),0);
+      assert.equal(await page.getByRole('button',{name:'Open preview',exact:true}).count(),0);
     }
     await go('dtc');
     await name.waitFor();
+    await assertHiddenSettings();
     assert.equal(await name.inputValue(),'Tuft Fixture');
-    await assertWebsiteControls();
-    const wordmarkLabel=page.getByText('Brand wordmark',{exact:true});
-    assert.equal(await wordmarkLabel.count(),0,'The Wordmark row is removed from brand appearance');
-    const wordmarkInput=page.locator('#in-wordmark-file');
-    assert.equal(await wordmarkInput.count(),0);
     const logoRow=page.getByRole('group',{name:'Brand logo',exact:true});
     const uploadLogo=page.getByRole('button',{name:'Upload logo',exact:true});
     const replaceLogo=page.getByRole('button',{name:'Replace logo',exact:true});
@@ -73,16 +57,13 @@ const {chromium}=require('playwright');
     const save=page.getByRole('button',{name:'Save brand identity'});
     assert.ok(await save.isEnabled());
     await name.fill('Shared QA identity');
-    await website.fill('not a URL');
-    await extract.click();
-    assert.equal(await website.evaluate(el=>el.validity.valid),false);
-    assert.equal(colorRequests.length,0);
     await website.fill('https://brand.example/our-story');
-    await extract.press('Enter');
-    await page.getByText('Website colors applied.',{exact:true}).waitFor();
-    assert.deepEqual(colorRequests,[{url:'https://brand.example/our-story'}]);
-    assert.equal(await page.getByRole('textbox',{name:'Primary color',exact:true}).inputValue(),'#123456');
-    assert.equal(await page.getByRole('textbox',{name:'Secondary color',exact:true}).inputValue(),'#EEDDAA');
+    const picker=page.getByRole('button',{name:'Pick primary color',exact:true});
+    await picker.click();
+    await page.locator('hex-color-picker').getByRole('slider').first().waitFor();
+    await picker.click();
+    await page.getByRole('textbox',{name:'Primary color',exact:true}).fill('#123456');
+    await page.getByRole('textbox',{name:'Secondary color',exact:true}).fill('#EEDDAA');
     const texture={name:'brand.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAOiTXhwAAAAASUVORK5CYII=','base64')};
     const pickImage=async(button,file)=>{
       const [chooser]=await Promise.all([page.waitForEvent('filechooser'),button.press('Enter')]);
@@ -104,16 +85,9 @@ const {chromium}=require('playwright');
     await page.getByText('Brand identity saved.',{exact:true}).waitFor();
     assert.match(brand.brandLogo,/^data:image\/png/);
     assert.equal(brand.primaryColor,'#123456');
-    const savedWordmark='https://brand.example/existing-wordmark.png';
-    brand.brandWordmarkUrl=savedWordmark;
-    assert.equal(walletReads,0,'Wallet overrides are deferred until expanded');
-    await page.getByText('Wallet settings',{exact:true}).click();
-    await page.getByRole('textbox',{name:'Points card artwork URL'}).fill('https://brand.example/points.png');
-    await page.getByRole('textbox',{name:'Coupon Shop Now URL'}).fill('https://brand.example/shop');
-    await page.getByRole('button',{name:'Save wallet settings'}).click();
-    await page.getByText('Wallet settings saved.',{exact:true}).waitFor();
-    assert.equal(wallet.logoUrl,'https://brand.example/points.png');
-    await page.getByText('Wallet settings',{exact:true}).click();
+    assert.equal(brand.brandWordmarkUrl,savedWordmark);
+    assert.equal(brand.secondaryColor,'#EEDDAA');
+    assert.equal(brand.website,'https://brand.example/our-story');
     await name.fill('Unsaved preview name');
     await nav.getByRole('link',{name:'Preview',exact:true}).click();
     const preview=page.frameLocator('iframe[title="Consumer For You"]');
@@ -127,9 +101,7 @@ const {chromium}=require('playwright');
       await name.waitFor();
       await page.evaluate(z=>document.body.style.zoom=z,zoom);
       assert.equal(await name.inputValue(),'Shared QA identity');
-      await assertWebsiteControls();
-      assert.equal(await wordmarkLabel.count(),0);
-      assert.equal(await wordmarkInput.count(),0);
+      await assertHiddenSettings();
       const [logoButton,logoPreview]=await Promise.all(
         [replaceLogo,logoRow.locator('img')].map(locator=>locator.boundingBox())
       );
@@ -155,6 +127,8 @@ const {chromium}=require('playwright');
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     const switched=await page.evaluate(()=>Math.round(performance.timeOrigin+performance.now()-Number(sessionStorage.getItem('brand-navigation'))));
     assert.ok(cold<=1000 && switched<=1000,`Direct ${cold} ms, navigation ${switched} ms`);
+    assert.equal(websiteColorRequests,0);
+    assert.equal(walletRequests,0);
     console.log(`Controlled 4180 Brand saved value direct ${cold} ms / navigation ${switched} ms; logo and preserved wordmark checked across both channels.`);
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

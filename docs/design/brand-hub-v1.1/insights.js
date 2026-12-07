@@ -1042,17 +1042,14 @@
       '<input hidden type="file" accept="image/png,image/jpeg,image/webp" data-change="in-upload" aria-label="Upload brand logo" id="in-logo-file">'+
       '</div></div>';
   }
-  function identityAppearance(d,{saved,canExtract,label='Sample settings',note=''}){
-    const website='<div class="field in-field"><label for="in-site">Website URL</label><div class="in-website-row">'+
-      '<input id="in-site" type="url" value="'+h(d.website)+'" data-input="in-preview">'+
-      (canExtract?H.button('Extract website colors','in-extract-website',{variant:'primary'}):'')+'</div></div>';
+  function identityAppearance(d,{saved,label='Sample settings',note=''}){
     return '<div class="in-identity"><section class="panel"><div class="panel-head"><h2>Brand appearance</h2>'+H.badge(saved?'Saved':label,saved?'green':'neutral')+'</div><div class="panel-body stack">'+
       (note?'<p class="muted">'+h(note)+'</p>':'')+
       brandField('logo',identityLogoField(d))+
       brandField('name',field('Brand name','<input id="in-name" maxlength="60" required value="'+h(d.name)+'" data-input="in-preview">'))+
       brandField('primaryColor',H.colorField('primary','Primary color',d.primaryColor,'Colors the pack-size badge and the selected item in the bottom navigation.'))+
       brandField('secondaryColor',H.colorField('secondary','Secondary color',d.secondaryColor,'Colors the background of the Use Coupons strip below the product poster.'))+
-      brandField('website',website)+'</div></section></div>';
+      brandField('website',field('Website URL','<input id="in-site" type="url" value="'+h(d.website)+'" data-input="in-preview">'))+'</div></section></div>';
   }
   H.page(base+'/settings/identity',(_path,q)=>{
     const back=q.get('setup')==='1'?H.backLink('Back to dashboard',base+'/dashboard'):'';
@@ -1084,37 +1081,12 @@
       identityDraft={name:brand?.brandName||account.customer.nickname||'',website:brand?.website||'',logo:brand?.brandLogo||'',wordmark:brand?.brandWordmarkUrl||'',
         primaryColor:savedColor(brand?.primaryColor,'#B850D1'),secondaryColor:savedColor(brand?.secondaryColor,'#EADBF3'),mockFields:[]};
       target.innerHTML=(canSaveLiveIdentity?'':'<p id="in-save-unavailable">Saving brand settings is temporarily unavailable.</p>')+
-        identityAppearance(identityDraft,{saved:Boolean(brand?.brandName),canExtract:true,label:'Not saved'})+
-        (H.channel()==='dtc'?'<details data-wallet-overrides><summary>Wallet settings</summary><div class="stack" data-wallet-fields></div></details>':'');
-      target.querySelector('[data-wallet-overrides]')?.addEventListener('toggle',loadWalletOverrides);
+        identityAppearance(identityDraft,{saved:Boolean(brand?.brandName),label:'Not saved'});
       const save=target.previousElementSibling.querySelector('[data-identity-save]');
       save.innerHTML=identitySaveButton(canSaveLiveIdentity);
       save.hidden=false;
     } catch(error){if(target.isConnected)target.innerHTML='<p role="alert">'+h(error.message)+'</p>';}
   }
-  async function loadWalletOverrides(event){
-    const details=event.currentTarget,box=details.querySelector('[data-wallet-fields]');
-    if(!details.open||box.dataset.loaded)return;
-    box.dataset.loaded='true';
-    box.textContent='Loading wallet settings…';
-    try {
-      const settings=await H.settingsRequest('/api/admin/coupons/wallet-settings');
-      if(!box.isConnected)return;
-      box.innerHTML=field('Points card artwork URL','<input type="url" id="in-wallet-logo" value="'+h(settings.logoUrl||'')+'">')+
-        field('Coupon Shop Now URL','<input type="url" id="in-wallet-shop" value="'+h(settings.shopUrl||'')+'">')+
-        H.button('Save wallet settings','in-save-wallet',{variant:'secondary',attrs:settings.canEdit?{}:{disabled:true}});
-    } catch(error){delete box.dataset.loaded;box.textContent=error.message;}
-  }
-  H.action('in-save-wallet',async el=>{
-    const logo=element('in-wallet-logo'),shop=element('in-wallet-shop');
-    if(!logo.reportValidity()||!shop.reportValidity())return;
-    el.disabled=true;
-    try {
-      await H.settingsRequest('/api/admin/coupons/wallet-settings','PUT',{logoUrl:logo.value.trim(),shopUrl:shop.value.trim()});
-      if(el.isConnected)H.toast('Wallet settings saved.');
-    } catch(error){if(el.isConnected)H.toast(error.message);}
-    finally{if(el.isConnected)el.disabled=false;}
-  });
   const element=id=>document.getElementById(id);
   H.identityLogo=()=>identityDraft?.logo || '';
   function updatePreview(input) {
@@ -1150,26 +1122,6 @@
   };
   H.action('in-preview',updatePreview);
   H.action('in-initials',()=>changeLogo(''));
-  H.action('in-extract-website',async el=>{
-    const input=element('in-site');
-    input.setCustomValidity('');
-    if(!/^https?:\/\//i.test(input.value.trim()))input.setCustomValidity('Enter a website address starting with https:// or http://.');
-    if(!input.reportValidity())return;
-    const url=input.value.trim();
-    el.disabled=true;el.textContent='Extracting colors…';
-    try {
-      const result=await H.settingsRequest('/api/brand-colors','POST',{url});
-      if(!el.isConnected||input.value.trim()!==url)return;
-      const choices={primary:result.colors?.primary||result.primaryColor,secondary:result.colors?.secondary||result.colors?.accent||result.secondaryColor||result.accentColor};
-      let applied=false;
-      for(const [key,value] of Object.entries(choices)){
-        const color=savedColor(value,null);
-        if(color){H.setIdentityColor(key,color);applied=true;}
-      }
-      H.toast(applied?'Website colors applied.':'No usable website colors were found.');
-    } catch(error){if(el.isConnected)H.toast(error.message);}
-    finally{if(el.isConnected){el.disabled=false;el.textContent='Extract website colors';}}
-  });
   H.action('in-choose-logo',()=>document.getElementById('in-logo-file')?.click());
   H.action('in-upload',el=>{
     const file=el.files?.[0]; if(!file) return;

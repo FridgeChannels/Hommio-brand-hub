@@ -16,7 +16,7 @@ const pdp = `https://www.amazon.com/dp/${asin}?smid=${seller}`;
 const account = {id:aws,label:'QA US',marketplace_code:'US',seller_id:seller,status:'active'};
 const item = {id:product,product_name:'QA Amazon granola',asin,selling_account_id:aws,sellingAccount:account};
 
-test('DTC Product catalog shows daily changes and keeps purchase URLs in details', async () => {
+test('DTC Product catalog shows daily changes and saves a product without a purchase URL', async () => {
   const browser = await chromium.launch({channel:process.env.HUB_BROWSER_CHANNEL||'chrome'});
   try {
     const page = await browser.newPage({viewport:{width:809,height:749}});
@@ -34,6 +34,7 @@ test('DTC Product catalog shows daily changes and keeps purchase URLs in details
       status:'active',updated:'2026-12-04',url:'https://example.test/products/granola'};
     const missing = {...saved,id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',title:'QA catalog oat bites',sku:'QA-OAT',status:'Active',url:null};
     let dailySyncNotice = {finishedAt:'2026-12-04T00:10:00Z',added:2,updated:1,removed:3};
+    let submitted;
     let releaseNotice;
     const noticeReady = new Promise(resolve => { releaseNotice=resolve; });
     await page.route('**/api/admin/products?*', async route => {
@@ -42,6 +43,10 @@ test('DTC Product catalog shows daily changes and keeps purchase URLs in details
       if(params.get('view')==='daily-sync'){
         await noticeReady;
         return route.fulfill({json:{dailySyncNotice}});
+      }
+      if(route.request().method()==='POST'){
+        submitted = route.request().postDataJSON();
+        return route.fulfill({json:{id:missing.id}});
       }
       return route.fulfill({json:{channel:'dtc',products:[saved,missing]}});
     });
@@ -78,10 +83,13 @@ test('DTC Product catalog shows daily changes and keeps purchase URLs in details
     await page.getByRole('searchbox',{name:'Search Product catalog'}).fill(missing.sku);
     assert.equal(await rows.getByText(saved.title,{exact:true}).isVisible(),false);
     await rows.getByText(missing.title,{exact:true}).waitFor();
-    await page.goto(origin+destination+'?detail='+saved.id);
-    const url = page.getByRole('dialog').getByLabel('Purchase URL',{exact:true});
-    await url.waitFor();
-    assert.equal(await url.inputValue(),saved.url);
+    await page.goto(origin+destination+'?detail='+missing.id);
+    const drawer = page.getByRole('dialog');
+    await drawer.getByLabel('Product name',{exact:true}).waitFor();
+    assert.equal(await drawer.getByLabel('Purchase URL',{exact:true}).count(),0);
+    await drawer.getByRole('button',{name:'Save changes'}).click();
+    await page.getByText('Changes saved',{exact:true}).waitFor();
+    assert.deepEqual(submitted,{action:'edit',id:missing.id,title:missing.title,tags:missing.tags});
   } finally {
     await browser.close();
   }

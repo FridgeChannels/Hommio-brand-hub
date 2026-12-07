@@ -94,9 +94,12 @@ it("reads the DTC community feed and outbound configuration in one scoped reques
 });
 
 it.each([
-  { label: "the registered brand", appearance: undefined, brand: card.brand },
-  { label: "the saved brand name", appearance: presentation.appearance, brand: presentation.appearance.name },
-])("reads one Hommio wallet with $label and preserves all three coupon states", async ({ appearance, brand }) => {
+  { label: "the registered brand", appearance: undefined, brand: card.brand, artwork: null, shopUrl: null },
+  { label: "the saved brand name", appearance: {
+    ...presentation.appearance, wordmarkUrl: "https://images.example/wordmark.png", logoUrl: "https://images.example/logo.png",
+    websiteUrl: "https://shop.example/collections/all",
+  }, brand: presentation.appearance.name, artwork: "https://images.example/wordmark.png", shopUrl: "https://shop.example/collections/all?utm_source=card" },
+])("reads one Hommio wallet with $label and preserves all three coupon states", async ({ appearance, brand, artwork, shopUrl }) => {
   const assignment = {
     assignment_id: "assigned", campaign_id: "offer",
     campaign: { name: "Merchant discount", status: "active", shopify_discount_node_id: "gid://discount/1" },
@@ -104,7 +107,7 @@ it.each([
     redemptions: [],
   };
   rpc.mockResolvedValue({ data: { card, wallet: {
-    points: 35, offers: [], logoUrl: null, shopUrl: "https://shop.example/collections/all",
+    points: 35, offers: [], logoUrl: "https://images.example/old-wallet.png", shopUrl: "https://shop.example/old-wallet",
     shop: { shop_domain: "qa-shop.myshopify.com", shopify_shop_id: "1" },
     outbound: { ...presentation, appearance, shopOrigins: [...presentation.shopOrigins, "https://qa-shop.myshopify.com"] },
     assignments: [assignment, { ...assignment, assignment_id: "used", redemptions: [{ assignment_id: "used" }] },
@@ -113,7 +116,7 @@ it.each([
 
   const result = await read("/records");
   expect(result).toMatchObject({ status: 200, data: {
-    sn: card.sn, brand, points: 35, shopUrl: "https://shop.example/collections/all?utm_source=card",
+    sn: card.sn, brand, points: 35, logoUrl: artwork, shopUrl,
     coupons: [
       { id: "assigned", state: "ready", code: "READY", shopUrl: "https://qa-shop.myshopify.com/discount/READY?redirect=%2Fcollections%2Fall&utm_source=card" },
       { id: "used", state: "used" },
@@ -125,6 +128,19 @@ it.each([
   expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_card_wallet_read", { p_sn: card.sn });
   expect(cardContext).not.toHaveBeenCalled();
   expect(cardOutbound).not.toHaveBeenCalled();
+});
+
+it("returns the published website for generic coupons when no Shopify or attribution settings are present", async () => {
+  const websiteUrl = "https://brand.example/offers";
+  rpc.mockResolvedValue({ data: { card, wallet: {
+    points: 12, offers: [], shop: null, assignments: [],
+    outbound: { appearance: { websiteUrl, logoUrl: "https://brand.example/logo.png" } },
+  } }, error: null });
+
+  expect(await read("/records")).toMatchObject({
+    status: 200, data: { shopUrl: websiteUrl, logoUrl: "https://brand.example/logo.png" },
+  });
+  expect(rpc).toHaveBeenCalledOnce();
 });
 
 it.each(["", "/records"])("does not fall back for an unregistered card on %s", async path => {

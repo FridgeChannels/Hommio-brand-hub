@@ -7,7 +7,7 @@ it("shows the named Toki permissions and OAuth scopes on the hosted binding page
   const hub = {
     get: (_key: string, fallback: unknown) => fallback,
     page: (path: string, render: (path: string, query: URLSearchParams) => string) => pages.set(path, render),
-    action: () => {}, afterRender: () => {}, h: String, href: String, head: () => "", link: () => "", icon: () => "",
+    action: () => {}, afterRender: () => {}, h: String, href: String, head: () => "", link: () => "", backLink: () => "", icon: () => "",
     tokiConnectionCard: () => "<p>Toki connection form</p>",
   };
   runInNewContext(readFileSync("docs/design/brand-hub-v1.1/insights.js", "utf8"), {

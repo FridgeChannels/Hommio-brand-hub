@@ -14,6 +14,7 @@ import { registeredQuikrMenu, getRegisteredQuikrShortcuts, quikrDeliveryUrl, rea
 import { serveCardCommunity, type CardCommunityRead } from "./card-community.js";
 import { claimCardCoupon } from "./card-coupon-claim.js";
 import { cardOutbound, cardMediaUrl, cardPagePresentation, outboundResolver, publicUrl } from "./card-outbound.js";
+import { readCatalogProductDestination } from "./catalog-product-destination.js";
 import { editKitchenBatch, validKitchenBatch } from "./card-shopping.js";
 import { recipeLibrary } from "../repositories/hommio-recipes.repo.js";
 import { serveRecipePreview } from "./recipe-preview.js";
@@ -55,6 +56,27 @@ function sendRegisteredHome(res: ServerResponse, sn: string, model: ForYouModel,
   if (page.channel === "dtc" && first?.imageUrl && !initialHeroImage) first.imageUrl = preloadPublicBanner(first.imageUrl);
   json(res, 200, { sn, outboundPolicy: 1, ...page, ...(initialHeroImage && { initialHeroImage }),
     ...(typeof hasReadyCoupon === "boolean" && { hasReadyCoupon }) });
+}
+
+async function earnActions(req: IncomingMessage, res: ServerResponse, sn: string) {
+  const hash = cardSessionHash(req, sn);
+  const read = async (shopper: string | null) => {
+    const { data, error } = await getSupabase().rpc("hommio_card_earn_actions", {
+      p_sn: sn, p_hash: hash, p_shopper: shopper,
+    });
+    if (error?.code === "PGRST202" || error?.code === "42883") return { tasks: [] };
+    if (error) throw error;
+    return data;
+  };
+  let model = await read(null);
+  if (model?.state === "verify_member") {
+    const identity = await currentTokiMember(req, { sn, customer_id: model.customer }).catch(() => null);
+    model = identity?.state === "member" ? await read(identity.shopper)
+      : { provider: "toki", state: identity?.state ?? "unavailable", tasks: [] };
+    if (model?.state === "verify_member") model = { provider: "toki", state: "guest", tasks: [] };
+  }
+  if (!model) errorJson(res, 404, "Earning tasks are unavailable on this card.");
+  else json(res, 200, model);
 }
 
 async function home(sn: string, includeStorefront = false) {
@@ -118,7 +140,7 @@ export async function handleConsumerCards(
   if (url.pathname.startsWith(bannerMediaPath)) return serveCardBannerMedia(req, res, url);
   const callback = url.pathname === "/api/consumer/shopify/callback";
   const match =
-    /^\/api\/consumer\/cards\/([a-zA-Z0-9-]{4,80})(?:\/(shopping|connect|disconnect|me|records|community|quikr|events|recipe-read|coupons\/([0-9a-fA-F-]{36})\/claim|earn-surveys(?:\/([0-9a-fA-F-]{36}))?))?$/.exec(
+    /^\/api\/consumer\/cards\/([a-zA-Z0-9-]{4,80})(?:\/(product|shopping|connect|disconnect|me|records|community|quikr|events|recipe-read|earn-actions|purchase-intent|coupons\/([0-9a-fA-F-]{36})\/claim|earn-surveys(?:\/([0-9a-fA-F-]{36}))?))?$/.exec(
       url.pathname,
     );
   if (!callback && !match) return false;
@@ -144,7 +166,7 @@ export async function handleConsumerCards(
     if (await serveRecipePreview(req, res, sn, action)) return true;
     if (await serveExperiencePreview(req, res, sn, action)) return true;
     const method =
-      match![3] || match![4] || action === "disconnect" || action === "events" || action === "recipe-read"
+      match![3] || match![4] || ["disconnect", "events", "recipe-read", "purchase-intent"].includes(action)
         ? "POST"
         : "GET";
     if (
@@ -152,6 +174,24 @@ export async function handleConsumerCards(
       !(["shopping", "community", "quikr"].includes(action) && req.method === "POST")
     ) {
       errorJson(res, 405, "Method not allowed.");
+      return true;
+    }
+    if (action === "earn-actions") {
+      await earnActions(req, res, sn);
+      return true;
+    }
+    if (action === "purchase-intent") {
+      const { productId } = await body(req);
+      const hash = cardSessionHash(req,sn);
+      if (!hash || typeof productId !== "string" || !uuid.test(productId)) {
+        json(res, 200, {});
+        return true;
+      }
+      const { data, error } = await getSupabase().rpc("hommio_create_purchase_intent", {
+        p_sn: sn, p_hash: hash, p_product: productId,
+      });
+      if (error && error.code !== "PGRST202" && error.code !== "42883") throw error;
+      json(res, 200, data ?? {});
       return true;
     }
     if (action === "earn-surveys") {
@@ -239,6 +279,14 @@ export async function handleConsumerCards(
         : context ?? await cardContext(sn);
     if (!card) {
       errorJson(res, 404, "This card has not been registered.");
+      return true;
+    }
+    if (action === "product") {
+      const id = url.searchParams.get("productId");
+      const result = card.channel === "dtc" && id && uuid.test(id)
+        ? await readCatalogProductDestination(card.customer_id, card.channel, id, url.searchParams.get("view") === "destination") : null;
+      if (result) json(res, 200, result);
+      else errorJson(res, 404, "This product is unavailable on this card.");
       return true;
     }
     const offerAudience = () => !card.toki && card.needs?.klaviyo_segment
@@ -342,7 +390,8 @@ export async function handleConsumerCards(
       const coupons = wallet.coupons.map(coupon => "shopUrl" in coupon
         ? { ...coupon, shopUrl: resolveOutbound(coupon.shopUrl) }
         : coupon);
-      json(res, 200, { ...wallet, coupons, loyalty, outboundPolicy: 1, shopUrl: resolveOutbound(records.shopUrl) });
+      const shopUrl = resolveOutbound(wallet.shopUrl) ?? wallet.shopUrl;
+      json(res, 200, { ...wallet, coupons, loyalty, outboundPolicy: 1, shopUrl });
     }
     else if (action === "recipe-read") {
       const value = await body(req);

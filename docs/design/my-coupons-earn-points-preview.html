@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My coupons · Earn points preview</title>
+<style>
+* { box-sizing: border-box; }
+:root { color: #321d3d; background: #eee7ee; font-family: system-ui, sans-serif; }
+body { margin: 0; }
+button, input { font: inherit; }
+button { cursor: pointer; }
+button:focus-visible, summary:focus-visible { outline: 3px solid #9b5ead; outline-offset: 3px; }
+button:disabled { cursor: default; }
+h1, h2, h3, p { margin: 0; }
+.layout { max-width: 980px; margin: 0 auto; padding: 28px 20px; display: grid; grid-template-columns: minmax(230px, 1fr) minmax(330px, 470px); align-items: start; gap: 32px; }
+.controls { padding: 21px; background: #f7f2f7; border: 1px solid #dad0dd; border-radius: 16px; position: sticky; top: 22px; }
+.controls h2 { font-size: 20px; }
+.controls p { font-size: 14px; color: #66566a; line-height: 1.6; margin: 10px 0 16px; }
+.scenarios { display: flex; flex-direction: column; gap: 6px; }
+.scenarios button { text-align: left; border: 1px solid transparent; border-radius: 8px; background: transparent; color: inherit; padding: 9px 10px; }
+.scenarios button[aria-pressed="true"] { background: #ecdfef; color: #482251; border-color: #d8c3de; font-weight: 650; }
+.wallet { background: #fcf9fc; border: 1px solid #d9cedd; border-radius: 22px; padding: 20px; min-width: 0; }
+.wallet-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 14px; }
+h1 { font: 700 29px Georgia, serif; letter-spacing: -.02em; }
+.wordmark { color: #663976; font-weight: 900; font-size: 23px; letter-spacing: -.065em; }
+.balance { background: #4b2d57; color: white; padding: 15px 17px; border-radius: 13px; display: flex; gap: 12px; justify-content: space-between; align-items: center; min-height: 83px; }
+.balance-title, .balance-side { font-size: 13px; color: #f0dff2; }
+.balance-number { display: block; font-size: 24px; font-weight: 720; margin-top: 3px; }
+.balance-side { text-align: right; max-width: 140px; }
+.tabs { display: flex; margin: 14px 0 16px; padding: 3px; background: #eee6ef; border-radius: 11px; }
+.tabs button { flex: 1; padding: 9px; border-radius: 8px; border: 1px solid transparent; font-weight: 650; color: #58475d; background: transparent; }
+.tabs button[aria-pressed="true"] { background: #fcf9fc; color: #492454; border-color: #ded2e1; }
+.section-title { font: 700 21px Georgia, serif; margin: 15px 0 8px; }
+.task { border-top: 1px solid #e6dce8; padding: 12px 1px; }
+.task.feature { background: #f3eaf5; border: 1px solid #e1d1e5; border-radius: 12px; padding: 13px; margin: 0 0 5px; }
+.task-line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.task h3 { font-size: 15px; line-height: 1.35; }
+.task p, .feedback, .account-note { color: #67566b; font-size: 13px; line-height: 1.45; margin-top: 4px; }
+.task .reward { white-space: nowrap; color: #5e326b; font-size: 13px; font-weight: 700; }
+.meters { display: flex; gap: 5px; margin: 10px 0 5px; }
+.meters span { flex: 1; height: 5px; border-radius: 3px; background: #dac9df; }
+.meters .filled { background: #70447e; }
+.cta { margin-top: 8px; min-height: 34px; padding: 6px 12px; border-radius: 8px; border: 1px solid #c8b3ce; background: #fffaff; color: #4f275b; font-weight: 670; font-size: 13px; }
+.cta.primary { border-color: #60346e; background: #60346e; color: white; }
+.cta:disabled { opacity: .6; }
+details { border-top: 1px solid #e6dce8; padding: 12px 0 2px; font-size: 14px; }
+summary { cursor: pointer; font-weight: 650; }
+details .task { margin-top: 7px; }
+.feedback:empty { display: none; }
+.feedback:not(:empty) { padding: 7px 10px; border-radius: 8px; background: #f1e7f4; }
+dialog { max-width: min(420px, calc(100vw - 30px)); width: 100%; border: 1px solid #d9cedd; border-radius: 16px; padding: 18px; color: inherit; background: #fcf9fc; }
+dialog::backdrop { background: #29192f88; }
+dialog h2 { font: 700 22px Georgia, serif; }
+dialog p, legend, label { font-size: 14px; line-height: 1.45; }
+dialog p { margin: 10px 0; }
+fieldset { margin: 8px 0; border-color: #e6dce8; border-radius: 8px; }
+fieldset label { display: block; padding: 4px; }
+.dialog-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 700px) {
+  .layout { padding: 10px; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .controls { position: static; padding: 12px; }
+  .controls p { margin: 5px 0; }
+  .scenarios { flex-flow: row wrap; }
+  .scenarios button { padding: 5px 7px; font-size: 12px; }
+  .wallet { padding: 14px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="controls" lang="zh-CN">
+    <h2>选择预览场景</h2>
+    <p>演示数据。可以填问卷、预览连接账号和查看领券状态。</p>
+    <div class="scenarios" role="group" aria-label="演示场景">
+      <button data-scenario="active" aria-pressed="true">Hommio · 本月还差一天</button>
+      <button data-scenario="limited" aria-pressed="false">Hommio · 今日与本月已达上限</button>
+      <button data-scenario="guest" aria-pressed="false">Toki · 尚未连接账号</button>
+      <button data-scenario="member" aria-pressed="false">Toki · 会员已连接、奖励待确认</button>
+      <button data-scenario="offline" aria-pressed="false">Toki · 服务暂不可用</button>
+    </div>
+  </aside>
+  <main class="wallet">
+    <header class="wallet-header"><h1>My coupons</h1><span class="wordmark" aria-label="MOSH">mosh</span></header>
+    <section class="balance" aria-label="My points">
+      <div><p class="balance-title">My points</p><output class="balance-number" id="balance">18 pts</output></div>
+      <span class="balance-side" id="owner">On this magnet</span>
+    </section>
+    <nav class="tabs" aria-label="My coupons">
+      <button data-tab="coupons" aria-pressed="false">Coupons</button>
+      <button data-tab="earn" aria-pressed="true">Earn points</button>
+    </nav>
+    <p class="feedback" id="feedback" role="status"></p>
+    <div id="panel"></div>
+  </main>
+</div>
+<dialog id="sheet" aria-labelledby="sheet-title">
+  <form id="sheet-form">
+    <h2 id="sheet-title"></h2>
+    <div id="sheet-detail"></div>
+    <div class="dialog-buttons">
+      <button class="cta primary" id="confirm" type="submit"></button>
+      <button class="cta" id="close" type="button">Close</button>
+    </div>
+  </form>
+</dialog>
+<script>
+const panel = document.querySelector('#panel');
+const balance = document.querySelector('#balance');
+const owner = document.querySelector('#owner');
+const feedback = document.querySelector('#feedback');
+const sheet = document.querySelector('#sheet');
+const sheetForm = document.querySelector('#sheet-form');
+const sheetTitle = document.querySelector('#sheet-title');
+const sheetDetail = document.querySelector('#sheet-detail');
+const confirm = document.querySelector('#confirm');
+let scenario = 'active';
+let tab = 'earn';
+let taskAction = '';
+let submitted = false;
+let connected = false;
+let claimed = false;
+
+function task({ title, description, reward = '', action = '', button = '', primary = false, progress = 0 }) {
+  const meter = progress
+    ? '<div class="meters" aria-hidden="true">' + Array.from({ length: 4 }, (_, i) => '<span class="' + (i < progress ? 'filled' : '') + '"></span>').join('') + '</div>'
+    : '';
+  return '<article class="task' + (progress ? ' feature' : '') + '"><div class="task-line"><h3>' + title + '</h3>' +
+    (reward ? '<span class="reward">' + reward + '</span>' : '') + '</div>' + meter + '<p>' + description + '</p>' +
+    (action ? '<button class="cta' + (primary ? ' primary' : '') + '" data-action="' + action + '">' + button + '</button>' : '') + '</article>';
+}
+function section(title, tasks) {
+  return tasks.length ? '<section><h2 class="section-title">' + title + '</h2>' + tasks.join('') + '</section>' : '';
+}
+function demoPoints() {
+  return scenario === 'limited' ? 24 : 18 + (submitted ? 10 : 0);
+}
+function earnView() {
+  if (scenario === 'guest') {
+    return section('Earn points', [task({ title: 'Connect your MOSH account', description: 'Sign in to the MOSH store to see your rewards and start earning.', action: 'connect', button: 'Connect account', primary: true })]);
+  }
+  if (scenario === 'offline') {
+    return section('Earn points', [task({ title: 'Rewards are temporarily unavailable', description: 'Check back to see your balance and earning options.' })]);
+  }
+  if (scenario === 'member') {
+    return section('Waiting for confirmation', [task({ title: 'Pantry habits survey', description: 'Survey submitted. Your points will appear when MOSH rewards confirms them.' })]) +
+      section('Available next', [task({ title: 'Open your magnet', description: 'You earned today’s point. Open again after 4:00 PM.' })]);
+  }
+  const limited = scenario === 'limited';
+  const available = [];
+  if (!limited) {
+    if (!submitted) available.push(task({ title: 'Pantry habits survey', description: 'Answer a short MOSH survey.', reward: '+10 pts', action: 'survey', button: 'Take survey', primary: true }));
+    available.push(task({ title: 'Read a recipe', description: 'Earn points when you spend 5 seconds reading a new recipe.', reward: '+2 pts', action: 'recipe', button: 'See recipe' }));
+    available.push(task({ title: 'Shop eligible products',
+      description: connected ? 'Points appear after payment is confirmed.' : 'Connect your MOSH account to earn points on eligible paid orders.',
+      reward: '+20 pts', action: connected ? 'purchase' : '', button: 'View offer' }));
+    if (!connected) available.push(task({ title: 'Connect your MOSH account', description: 'Link your MOSH store account so eligible orders can be matched.', action: 'connect', button: 'Connect account' }));
+  }
+  const monthly = task({ title: 'Open your magnet on 4 days this month',
+    description: limited ? '4 of 4 days · 5 pts earned this month. Start again Jan 1.' : '3 of 4 days · 1 more day to earn 5 pts. Your next day starts after 4:00 PM.',
+    progress: limited ? 4 : 3 });
+  const next = [
+    task({ title: 'Open your magnet', description: 'You earned today’s point. Open again after 4:00 PM.' }),
+  ];
+  if (limited) {
+    next.push(task({ title: 'Add to your shopping list', description: 'You reached today’s limit. Earn again after 4:00 PM.' }));
+  }
+  const completed = [task({ title: 'First magnet visit', description: '3 points earned.' })];
+  if (submitted) completed.unshift(task({ title: 'Pantry habits survey', description: '10 points earned.' }));
+  return section('Monthly goal', [monthly]) + section('Available now', available) + section('Available next', next) +
+    '<details><summary>Completed tasks</summary>' + completed.join('') + '</details>';
+}
+function couponView() {
+  if (scenario === 'guest') {
+    return section('Coupons', [task({ title: 'Sign in to see your rewards', description: 'Use your MOSH store account.', action: 'connect', button: 'Connect account' })]);
+  }
+  if (scenario === 'offline') return section('Coupons', [task({ title: 'Coupons are temporarily unavailable', description: 'Check back when your rewards account is available.' })]);
+  if (scenario === 'member') return section('Store rewards', [task({ title: 'See rewards at the MOSH store', description: 'Your store account shows current rewards and redemption costs.', action: 'store', button: 'Preview store rewards' })]);
+  const remaining = Math.max(0, 30 - demoPoints());
+  return section('Coupons', [
+    task({ title: 'MOSH welcome coupon', description: claimed ? 'Ready to use' : 'Available now',
+      action: claimed ? '' : 'claim', button: 'Claim coupon', primary: true }),
+    task({ title: 'MOSH pantry coupon', description: remaining ? remaining + ' more points to unlock' : 'Available now',
+      action: 'earn', button: 'See ways to earn' }),
+    task({ title: 'MOSH seasonal coupon', description: 'Currently unavailable',
+      action: 'unavailable', button: 'View details' }),
+  ]);
+}
+function render(message = '') {
+  const states = {
+    active: [demoPoints() + ' pts', 'On this magnet'],
+    limited: [demoPoints() + ' pts', 'On this magnet'],
+    guest: ['Sign in', 'MOSH rewards'],
+    member: ['38 pts', 'MOSH rewards'],
+    offline: ['Unavailable', 'MOSH rewards'],
+  };
+  [balance.textContent, owner.textContent] = states[scenario];
+  panel.innerHTML = tab === 'earn' ? earnView() : couponView();
+  feedback.textContent = message;
+  document.querySelectorAll('[data-scenario]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.scenario === scenario)));
+  document.querySelectorAll('[data-tab]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.tab === tab)));
+}
+const dialogs = {
+  connect: ['Connect your MOSH account', '<p>Sign in with your MOSH store account. You’ll return to this magnet when you’re done.</p>', 'Simulate sign-in'],
+  survey: ['Pantry habits survey', '<fieldset><legend>When do you usually have a snack?</legend><label><input name="snack-time" value="morning" type="radio" required> Morning</label><label><input name="snack-time" value="afternoon" type="radio"> Afternoon</label></fieldset>', 'Submit survey'],
+  claim: ['MOSH welcome coupon', '<p>Available now.</p>', 'Claim coupon'],
+  unavailable: ['MOSH seasonal coupon', '<p>This offer is currently unavailable.</p>', ''],
+  recipe: ['Berry yogurt bowl', '<p>Top yogurt with berries, granola and your favorite MOSH bar.</p><p>Read an eligible recipe to earn points once.</p>', ''],
+  purchase: ['Shop eligible products', '<p>Pay for an eligible order linked to your MOSH account. You’ll see the reward after payment is confirmed.</p>', ''],
+  store: ['MOSH store rewards', '<p>Your store account shows rewards that you can redeem with your current balance.</p>', ''],
+};
+document.querySelector('.scenarios').addEventListener('click', event => {
+  const button = event.target.closest('[data-scenario]');
+  if (!button) return;
+  scenario = button.dataset.scenario;
+  tab = 'earn';
+  submitted = connected = claimed = false;
+  render();
+});
+document.querySelector('.tabs').addEventListener('click', event => {
+  const button = event.target.closest('[data-tab]');
+  if (!button) return;
+  tab = button.dataset.tab;
+  render();
+});
+panel.addEventListener('click', event => {
+  const button = event.target.closest('[data-action]');
+  if (!button) return;
+  taskAction = button.dataset.action;
+  if (taskAction === 'earn') {
+    tab = 'earn';
+    render();
+    document.querySelector('[data-tab="earn"]').focus();
+    return;
+  }
+  const [title, detail, actionLabel] = dialogs[taskAction];
+  sheetTitle.textContent = title;
+  sheetDetail.innerHTML = detail;
+  confirm.textContent = actionLabel;
+  confirm.hidden = !actionLabel;
+  sheet.showModal();
+});
+document.querySelector('#close').addEventListener('click', () => sheet.close());
+sheetForm.addEventListener('submit', event => {
+  event.preventDefault();
+  let message;
+  if (taskAction === 'survey') {
+    submitted = true;
+    message = 'Survey submitted. You earned 10 points.';
+  } else if (taskAction === 'connect') {
+    connected = true;
+    if (scenario === 'guest') scenario = 'member';
+    message = 'Your MOSH account is connected.';
+  } else {
+    claimed = true;
+    message = 'Coupon claimed.';
+  }
+  sheet.close();
+  render(message);
+  document.querySelector('[data-tab="' + tab + '"]').focus();
+});
+render();
+</script>
+</body>
+</html>

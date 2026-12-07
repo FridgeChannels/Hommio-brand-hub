@@ -4,7 +4,7 @@ import type {
   ShopifyOrderPayload,
 } from "../coupons/coupon.types.js";
 
-export const SHOPIFY_ORDER_PAYMENT_TOPICS = ["orders/paid", "orders/updated"] as const;
+export const SHOPIFY_ORDER_PAYMENT_TOPICS = ["orders/paid", "orders/updated", "orders/cancelled"] as const;
 
 const PAID_FINANCIAL_STATUSES = new Set(["paid", "partially_paid"]);
 

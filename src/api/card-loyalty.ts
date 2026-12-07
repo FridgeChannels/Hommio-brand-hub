@@ -60,7 +60,13 @@ async function memberFromHash(card: CardOwner, sessionHash: string | null,includ
 export async function tokiWallet(req: IncomingMessage, card: CardContext): Promise<CardLoyalty> {
   try {
     const identity = await memberFromHash(card,cardSessionHash(req,card.sn),true);
-    if (identity.state !== "member") return { provider: "toki", state: identity.state };
+    if (identity.state !== "member") {
+      if (identity.state === "guest") {
+        const { data, error } = await getSupabase().rpc("hommio_toki_earning_shop", { p_customer: card.customer_id });
+        if (!error && data === null) return { provider: "toki", state: "unavailable" };
+      }
+      return { provider: "toki", state: identity.state };
+    }
     if(identity.member.balance===null) throw new Error("Toki balance unavailable.");
     const [verified,tier] = await Promise.all([
       getSupabase().rpc("hommio_toki_identity",{p_customer:card.customer_id,p_sn:card.sn,p_hash:cardSessionHash(req,card.sn)}),

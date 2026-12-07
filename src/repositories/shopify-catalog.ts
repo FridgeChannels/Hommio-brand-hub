@@ -6,10 +6,13 @@ import { getShopifyConfigByCustomerId } from "./customer-shopify-config.repo.js"
 import { shopifyDetails } from "./shopify-details.js";
 
 type Variants = { nodes: { title?: string; sku: string | null; price: string }[]; pageInfo?: { hasNextPage: boolean; endCursor: string | null } };
+type Metafield = { type: string; value: string } | null;
 interface ShopifyProduct {
   descriptionHtml: string;
   options: { name: string; values: string[] }[];
   publicSpecs: { type: string; value: string } | null;
+  reviewRating?: Metafield;
+  reviewCount?: Metafield;
   id: string;
   title: string;
   handle: string;
@@ -34,11 +37,28 @@ const query = `query CatalogForImport($cursor: String, $search: String) {
       featuredImage { url }
       descriptionHtml options { name values }
       publicSpecs: metafield(namespace: "hommio", key: "public_specifications") { type value }
+      reviewRating: metafield(namespace: "reviews", key: "rating") { type value }
+      reviewCount: metafield(namespace: "reviews", key: "rating_count") { type value }
       variants(first: 15) { nodes { title sku price } pageInfo { hasNextPage endCursor } }
     }
     pageInfo { hasNextPage endCursor }
   }
 }`;
+
+function productRatings({ reviewRating, reviewCount }: ShopifyProduct) {
+  const missing = { shopifyRating: null, shopifyRatingCount: null };
+  if (reviewRating?.type !== "rating" || reviewCount?.type !== "number_integer") return missing;
+  try {
+    const rating = JSON.parse(reviewRating.value) as { value?: unknown; scale_min?: unknown; scale_max?: unknown } | null;
+    const score = Number(rating?.value);
+    const count = Number(reviewCount.value);
+    if (Number(rating?.scale_max) !== 5 || score < 1 || score > 5 || !Number.isFinite(score) ||
+        !Number.isInteger(count) || count < 1 || count > 2147483647) return missing;
+    return { shopifyRating: score, shopifyRatingCount: count };
+  } catch {
+    return missing;
+  }
+}
 
 export async function shopifyCatalogSource(customerId: number) {
   const config = await getShopifyConfigByCustomerId(customerId, { activeOnly: true });
@@ -62,8 +82,11 @@ export async function readShopifyCatalog(customerId: number, { dailyForShop }: {
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) throw new Error("Shopify product read failed. Check the store connection and product access.");
-    const result = await response.json() as { data?: T; errors?: unknown[] };
-    if (result.errors?.length || !result.data) throw new Error("Shopify did not return an authorized product catalog.");
+    const result = await response.json() as { data?: T; errors?: { path?: unknown[] }[] };
+    if (!result.data || result.errors?.some(({ path }) => path?.[0] !== "products" || path[1] !== "nodes" ||
+        (path[3] !== "reviewRating" && path[3] !== "reviewCount"))) {
+      throw new Error("Shopify did not return an authorized product catalog.");
+    }
     return result.data;
   }
   const nodes: ShopifyProduct[] = [];
@@ -109,6 +132,7 @@ export async function readShopifyCatalog(customerId: number, { dailyForShop }: {
     imageUrl: product.featuredImage?.url ?? null,
     price: product.variants.nodes[0]?.price ?? null,
     sku: product.variants.nodes[0]?.sku ?? null,
+    ...productRatings(product),
   }));
   if (dailyForShop && new Set(products.map(product => product.id)).size !== products.length)
     throw new Error("Shopify returned duplicate product IDs. Try the catalog sync again.");

@@ -386,6 +386,9 @@ export async function handleShopifyOAuthCallback(
       } catch (error) {
         console.error("Could not start the guided catalog sync", error);
       }
+    } else if (!couponImport) {
+      void Promise.resolve().then(() => syncAuthorizedShopifyCatalog(customerId, shop))
+        .catch(() => console.warn("[Shopify] Initial catalog sync will retry on the daily schedule.", customerId));
     }
     respond("success", oauthConfig.redirectUri);
   } catch (err) {

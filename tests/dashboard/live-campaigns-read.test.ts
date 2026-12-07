@@ -217,7 +217,7 @@ it("lists imported Creative products even when their purchase URL is missing", a
     } },
   }));
   await expect(getLiveCampaigns(endpoint + "/banner-products")).resolves.toEqual({ status: 200, payload: {
-    products: [ready, missing, invalid].map(({ url, ...product }) => ({ ...product, hasPurchaseUrl: url === ready.url })),
+    products: [ready, missing, invalid].map(({ url, ...product }) => product),
   } });
   expect(requests).toHaveLength(1);
   expect(requests[0].pathname).toBe("/rest/v1/hommio_product");
@@ -245,13 +245,57 @@ it("reads a Banner product page only from the selected brand and channel", async
   };
   await expect(get()).resolves.toEqual({ status: 200, payload: { page: product } });
   expect(requests[0].pathname).toBe("/rest/v1/hommio_product");
-  expect(requests[0].searchParams.get("select")).toBe("title,url");
+  expect(requests[0].searchParams.get("select")).toContain("title,url");
   expect(requests[0].searchParams.get("customer_id")).toBe("eq.824");
   expect(requests[0].searchParams.get("channel")).toBe("eq.dtc");
   expect(requests[0].searchParams.get("id")).toBe("eq." + id);
   expect(requests[0].searchParams.get("or")).toContain("status.not.in.(draft,archived)");
   product = null;
   await expect(get()).resolves.toEqual({ status: 200, payload: { page: null } });
+});
+
+it("resolves the same Shopify product ID for Review and a registered card when the catalog has no URL", async () => {
+  const id = "22345678-1234-4234-8234-123456789000";
+  const shop = "qa-card.myshopify.com";
+  const gid = "gid://shopify/Product/12345";
+  const url = `https://${shop}/products/granola`;
+  const row = { id, title: "QA granola", image_url: null, price: "12", url: null,
+    external_id: gid, quikr_source: url, handle: "granola" };
+  let returnedId = gid;
+  let product: typeof row | null = row;
+  mocks.identify.mockResolvedValue(824);
+  mocks.card.mockResolvedValue({ sn: "CARD-SHOPIFY", customer_id: 824, channel: "dtc" });
+  mocks.db.mockReturnValue(createClient("https://testing.supabase.co", "test", { global: { fetch: async input => {
+    const request = new URL(String(input));
+    expect(request.searchParams.get("customer_id")).toBe("eq.824");
+    if (request.pathname.endsWith("/customer_shopify_config")) return Response.json([{ shop_domain: shop }]);
+    expect(request.searchParams.get("channel")).toBe("eq.dtc");
+    expect(request.searchParams.get("id")).toBe("eq." + id);
+    return Response.json(product ? [product] : []);
+  } } }));
+  const fetchPublic = vi.fn(async (input: URL, init: RequestInit) => {
+    expect(new URL(input).hostname).toBe(shop);
+    expect(JSON.parse(String(init.body)).variables.id).toBe(gid);
+    return Response.json({ data: { product: { id: returnedId, onlineStoreUrl: url } } });
+  });
+  vi.stubGlobal("fetch", fetchPublic);
+  try {
+    const query = "&productId=" + id;
+    await expect(getLiveCampaigns(endpoint + "/banner-page", "GET", undefined, query))
+      .resolves.toEqual({ status: 200, payload: { page: { title: row.title, url } } });
+    const path = "/p/CARD-SHOPIFY/product?productId=" + id;
+    await expect(readConsumerPreview(path)).resolves.toMatchObject({ status: 200,
+      payload: { product: { id, url: null }, lookupStore: true } });
+    expect(fetchPublic).toHaveBeenCalledTimes(1);
+    await expect(readConsumerPreview(path + "&view=destination")).resolves.toEqual({ status: 200,
+      payload: { product: { id, title: row.title, url, imageUrl: null, price: "12" } } });
+    returnedId = "gid://shopify/Product/99999";
+    await expect(readConsumerPreview(path + "&view=destination")).resolves.toMatchObject({ status: 200, payload: { product: { id, url: null } } });
+    product = null;
+    await expect(readConsumerPreview(path)).resolves.toMatchObject({ status: 404 });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("uses the registered DTC card purchase policy for the Review product link", async () => {
@@ -274,12 +318,12 @@ it("uses the registered DTC card purchase policy for the Review product link", a
   }));
   const read = () => getLiveCampaigns(endpoint + "/banner-page", "GET", undefined, "&productId=" + id);
   try {
-    await expect(read()).resolves.toEqual({ status: 200, payload: { page: null } });
+    await expect(read()).resolves.toEqual({ status: 200, payload: { page: { title: product.title, url: null } } });
     origin = "https://verified.example";
-    await expect(read()).resolves.toEqual({ status: 200, payload: { page: null } });
+    await expect(read()).resolves.toEqual({ status: 200, payload: { page: { title: product.title, url: null } } });
     tag = "utm_source=brand-qa&utm_medium=card";
     origin = "https://unrelated.example";
-    await expect(read()).resolves.toEqual({ status: 200, payload: { page: null } });
+    await expect(read()).resolves.toEqual({ status: 200, payload: { page: { title: product.title, url: null } } });
     origin = "https://verified.example";
     await expect(read()).resolves.toEqual({ status: 200, payload: { page: {
       title: product.title, url: "https://verified.example/products/bar?variant=12&discount=QA&utm_source=brand-qa&utm_medium=card#size",

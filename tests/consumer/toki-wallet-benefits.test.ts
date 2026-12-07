@@ -45,3 +45,9 @@ it("withholds an in-flight wallet after a concurrent permanent grant rejection",
   mocked.rpc.mockResolvedValueOnce({data:identity}).mockResolvedValue({data:{...identity,reauthorizationRequired:true}});
   expect(await tokiWallet(req,card)).toEqual({provider:"toki",state:"unavailable"});
 });
+
+it("shows the wallet as temporarily unavailable when the chosen Toki store is disconnected",async()=>{
+  mocked.rpc.mockResolvedValueOnce({data:null});
+  expect(await tokiWallet({headers:{}} as IncomingMessage,card)).toEqual({provider:"toki",state:"unavailable"});
+  expect(mocked.rpc).toHaveBeenCalledExactlyOnceWith("hommio_toki_earning_shop",{p_customer:826});
+});

@@ -28,9 +28,12 @@
   const channel = window.brandChannel.read();
   if (channel === 'amazon' && ['/brand/resources/membership','/brand/resources/points','/brand/resources/segments'].includes(page)) return;
   if (history.state?.hubChannel && history.state.hubChannel !== channel) return;
-  if (/^\/brand\/(?:orders|magnets\/batches)(?:\/|$)/.test(path)) {
-    const requests = new Map(['/api/admin/orders', '/api/admin/batches'].map(endpoint => {
-      const url = endpoint + '?channel=' + encodeURIComponent(channel);
+  const parallelReads = page === '/brand/resources/products' && channel === 'dtc'
+    ? [endpoints[page], '/api/admin/for-you?view=products']
+    : /^\/brand\/(?:orders|magnets\/batches)(?:\/|$)/.test(path) ? ['/api/admin/orders', '/api/admin/batches'] : null;
+  if (parallelReads) {
+    const requests = new Map(parallelReads.map(endpoint => {
+      const url = endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + encodeURIComponent(channel);
       return [url, fetch(url, {credentials:'same-origin',cache:'no-store'}).catch(() => null)];
     }));
     window.takeInitialBrandRead = url => {

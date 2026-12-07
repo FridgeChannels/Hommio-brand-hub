@@ -8,6 +8,7 @@ import {
   handleShopifyOrderPaymentNotification,
   SHOPIFY_ORDER_PAYMENT_TOPICS,
 } from "../../services/shopify-order-payment.service.js";
+import { observeShopifyPurchaseDelivery, settleShopifyPurchasePoints } from "../../services/shopify-purchase-points.js";
 
 /**
  * 处理 Shopify 订单支付状态 Webhook（orders/paid、orders/updated）
@@ -45,6 +46,8 @@ export async function handleShopifyOrdersPaymentWebhook(
     order,
     topic,
   );
+  await settleShopifyPurchasePoints(auth.customerId, auth.shopDomain, order, topic);
+  await observeShopifyPurchaseDelivery(auth.customerId, auth.shopDomain, order, topic);
 
   const couponRedemption = result.redemption
     ? {

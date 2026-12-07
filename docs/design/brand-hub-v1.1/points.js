@@ -6,7 +6,7 @@
   const hommio = 'Hommio points', loyalty = 'Loyalty points';
   const groups = {
     'General Actions':['open_card','first_nfc_tap','monthly_nfc_goal'],
-    Conversion:['click_recommended_product','purchase_cta_click','claim_coupon'],
+    Conversion:['click_recommended_product','purchase_cta_click','purchase_completed','claim_coupon'],
     Utility:['add_shopping_item','complete_survey','complete_recipe'],
     Belonging:['connect_shopify']
   };
@@ -14,10 +14,11 @@
   const earningDescriptions = {
     open_card:'Once per card per day (UTC). First NFC Tap takes priority when it applies.',
     first_nfc_tap:'First recorded opening of a card',
-    monthly_nfc_goal:'Four recorded card openings in a UTC calendar month. Can earn alongside another tap reward.',
+    monthly_nfc_goal:'Four recorded openings in December 2026. From January 2027, open on four different UTC days each month.',
     click_recommended_product:'Once per recommended product per card per day (UTC)',
     claim_coupon:'When the card receives a new coupon',
     purchase_cta_click:'Once per product per card per day (UTC)',
+    purchase_completed:'Paid order for an eligible Shopify product from this magnet. Once per order, with points reversed after cancellation or an ineligible refund.',
     complete_recipe:'Five seconds on a recipe, once per recipe per card',
     connect_shopify:'First successful shopper connection per card',
   };

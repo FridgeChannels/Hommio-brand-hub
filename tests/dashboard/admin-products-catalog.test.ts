@@ -2,8 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { beforeEach, expect, it, vi } from "vitest";
 
-const { readProducts, readShopifyCatalog, readShopifyCatalogNotice, persist, requireWrite } = vi.hoisted(() => ({
-  readProducts: vi.fn(), readShopifyCatalog: vi.fn(), readShopifyCatalogNotice: vi.fn(), persist: vi.fn(), requireWrite: vi.fn(),
+const { readProducts, readShopifyCatalog, readShopifyCatalogNotice, refreshFeatured, persist, requireWrite } = vi.hoisted(() => ({
+  readProducts: vi.fn(), readShopifyCatalog: vi.fn(), readShopifyCatalogNotice: vi.fn(), refreshFeatured: vi.fn(), persist: vi.fn(), requireWrite: vi.fn(),
 }));
 const amazon = vi.hoisted(() => ({ connectAmazonCatalog: vi.fn(), syncAmazonCatalog: vi.fn(), listAmazonCatalogSources: vi.fn() }));
 vi.mock("../../src/services/amazon-catalog.service.js", () => amazon);
@@ -20,7 +20,7 @@ vi.mock("../../src/repositories/hommio-brand.repo.js", async importOriginal => (
   upsertProductRows: persist,
 }));
 vi.mock("../../src/repositories/shopify-catalog.js", () => ({ readShopifyCatalog }));
-vi.mock("../../src/repositories/shopify-catalog-sync.repo.js", () => ({ readShopifyCatalogNotice }));
+vi.mock("../../src/repositories/shopify-catalog-sync.repo.js", () => ({ readShopifyCatalogNotice, refreshShopifyFeaturedProducts: refreshFeatured }));
 
 import { handleAdminProductsApi } from "../../src/api/admin-products.js";
 
@@ -66,6 +66,7 @@ it("reviews without saving, refuses a stale confirmation, then writes the curren
   expect(persist).not.toHaveBeenCalled();
   expect(await call("POST", { action: "import", revision: "shop-current" })).toEqual({ status: 200, json: { count: 1 } });
   expect(persist).toHaveBeenCalledWith(824, [expect.objectContaining({ id: "real-product" })]);
+  expect(refreshFeatured).toHaveBeenCalledExactlyOnceWith(824, [{ id: "real-product", title: "Catalog product" }]);
 });
 
 it("accepts authenticated Amazon connection and sync commands only in that channel", async () => {
