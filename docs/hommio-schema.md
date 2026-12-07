@@ -457,7 +457,7 @@ Campaign 和问卷共用。`owner_type` 决定 `owner_id` 指向哪张表。迁�
 
 ### hommio_campaign_banner_asset
 
-上传和生成的图按 `customer_id`、`channel`、`image_url` 登记，保存 `product_ids` 和 `alt`。旧版上传与生成的图片为 3:4。Creative 的新图为 1200×675，使用同品牌与渠道的 `hommio_product.title / image_url / quikr_details / vendor / brand` 和已配置的品牌视觉素材。AI 候选只在明确确认后登记。确认的上传与 AI 图的 `product_ids` 为空数组，原商品合图保留登记的商品顺序。发布只接受当前品牌与渠道已登记的图片。图片文件存入既有对象存储。记录启用 RLS，由服务端访问。
+上传和生成的图按 `customer_id`、`channel`、`image_url` 登记，保存 `product_ids` 和 `alt`。Creative 自 2026-12-07 起将已确认的上传图保存为 960×1280 的 3:4 竖图。历史 1200×675 横图继续回读。兼容生成入口使用同品牌与渠道的 `hommio_product.title / image_url / quikr_details / vendor / brand` 和已配置的品牌视觉素材。AI 候选只在明确确认后登记。确认的上传与 AI 图的 `product_ids` 为空数组，原商品合图保留登记的商品顺序。发布只接受当前品牌与渠道已登记的图片。图片文件存入既有对象存储。记录启用 RLS，由服务端访问。
 
 `consumer_webp_base64` 是可为空的 DTC 完整移动 WebP，最大 81,920 个 base64 字符。确认图写入时生成移动版本。`hommio_card_home_with_hero` 复用原登记卡首页函数，按首页实际首张活动图的品牌、渠道和原图 URL 精确读取。函数仅授予服务角色执行权限。普通读取、旧图和需要已登录 Toki 会员专属匹配的首页沿用原图。
 
@@ -466,6 +466,8 @@ Campaign 和问卷共用。`owner_type` 决定 `owner_id` 指向哪张表。迁�
 Creative 的商品选择读取 Products 共用的 `hommio_product` 目录，按已授权 `customer_id` 和所选 `channel` 隔离，筛除 `status` 为 `draft` 或 `archived` 的记录。选择器返回内部 `id`、`title`、`image_url` 和由 `url` 算出的 HTTPS 购买链接可用状态。缺链接仍能记录商品 ID 和准备草稿，正式跳转继续读取已验证的商品 URL。
 
 正式磁贴使用每个活动的一张 `hero`，唯一索引校验其数量。新版编辑器保存的 `banner` 在发布事务内同时保存为正式卡的 `hero`。品牌在编辑器配置图片、描述、背景色和按钮文字。商品型 `hero` 的 `payload.destinationType` 为 `product`，`productId` 指本品牌同渠道 `hommio_product.id`，读取时取当前商品链接。商品失效则跳过该 Banner。活动页型使用 `destinationType: "activity"` 和 `payload.url`。原有单 Banner 记录继续按保存的链接展示。下方商品列表由 `hommio_product_list_item` 单独读取。
+
+2026-12-07 · Creative 的 `creative-upload` 确认接口从最终裁切图读取可识别的边缘背景，返回 `background`（`#RRGGBB` 或 `null`）。Save draft 写入既有 `hommio_campaign.draft_payload.banner.background`，发布事务写入 `hommio_content_block` 的 `hero.payload.background`，分组目的地继续继承同一张图片的背景。更换图片时更新该值，新图没有可信单色或移除图片时省略该值。素材登记表沿用现有列。正式和画像 For You 读取各 Banner 的 `background`，缺值使用消费者默认样式。
 
 `hommio_shopping_recommendations` 在 DTC 复用 `hommio_campaign.sn_groups` 中实际匹配卡的商品体验和正向 `shopping_list_interest` 分支，以及旧 `hommio_audience_rule` 的食材条件。通过登记 SN 限定品牌与渠道，再从 `hommio_product` 读取商品并按优先级去重。沿用已发布 `hero`，仅服务角色可读取，服务端继续校验购买地址。
 

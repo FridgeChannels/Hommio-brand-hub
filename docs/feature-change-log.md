@@ -3418,3 +3418,28 @@
 - 实现与实操。`hub.js` 更新共享分组名及 Survey 排序，并同步相关浏览器用例。从 4180 Tuft & Paw DTC 的 Toki 设置实点折叠和展开，再分别进入 Banner、Survey。两个入口均正确高亮，面包屑显示 Campaigns。
 - 验证。运行 `node --test --test-name-pattern='Campaigns navigation|Resources navigation' docs/design/brand-hub-v1.1/list-presentation.check.cjs`，2 项通过。受控 1280×900 Chrome 的首条业务名称直达／侧栏切入为 DTC Banner 157／78 ms、Survey 138／64 ms，Amazon Banner 154／60 ms、Survey 102／64 ms。809／1280／1920 px 和 1150 px／150% 均能到达两项且无全页横向溢出。实际账户已验证入口和面包屑，真实非空数据计时待验。
 - `node --test --test-concurrency=1 --test-name-pattern='original menu destinations|Survey module label|survey list paints|V1.1 workspace|Preview.*publish' docs/design/brand-hub-v1.1/journeys.check.cjs docs/design/brand-hub-v1.1/survey-union.check.cjs docs/design/brand-hub-v1.1/navigation-v11.check.cjs docs/design/brand-hub-v1.1/operations.check.cjs` 共 7 项通过。类型、脚本语法和差异检查通过。
+
+## 2026-12-05 · 合并版 AWS EC2 发布
+
+- 用户要求发布刚合并的版本。已固定 Brand Hub `d5b9aa5`、TapNext `2740e65`，两仓已提交代码作为候选来源，未跟踪材料不进入产物。AWS 当前品牌 API 走 18207，消费者静态资源走 18197，独立 Quikr 语音路由走 18204。开始验证构建、数据库依赖和现有线上路径。
+- 迁移来源按原路径的新增提交核对：`94a5bd8` 2 个、`7f53f5f` 8 个（均为 `beril-dotcom`），`d5b9aa5` 新增 `20261205080529` 1 个。经用户确认后先在生产库事务中演练并回滚，再提交 11 项。回查全部已登记，购物清单批量函数已调用 TOKI 原生动作。两仓构建与后台类型检查通过；购物清单隔离库 3 项和 Quikr 回环复验 4 项通过。全量 Vitest 原次运行 1,000 项通过、13 项失败，另有 PGlite 未安装导致测试套件未收集完毕。全量失败未作为通过记录。
+- AWS 全量镜像构建断开，改用通过依赖版本校验的 Linux 运行镜像加新构建文件。交易后台、独立语音路由和消费者站已切到新容器，保留前一版容器及 Caddy 备份。候选 DTC／Amazon 实卡及钱包读取通过，正式 `/ready`、两类实卡与前端资源返回 200，Klaviyo 和 TOKI 授权相关入口返回预期 302。
+- 发布后在浏览器实卡中读到 Tuft & Paw 品牌标题，从 For You 切到 Shopping List，清单标题、添加入口和 Recipes 入口完成加载。此操作为只读复核。
+- 发布后登录验证 826 与 828，固定链接分别到达原有私有和新的多品牌 Klaviyo 应用，826 的既有连接仍可读为 Connected。
+
+## 2026-12-07 · F14 Banner 上传自动提取背景色
+
+- 需求与规格。按 Creative 批注，保留 12 月 5 日 F14 的裁切、确认、草稿和发布流程。确认上传后用现有 Sharp 从最终图边缘识别底色。开发清单和本版范围已登记。复用 `banner.background`、正式 `hero` 和消费者 For You 配色。Creative 只显示图片。
+- 红测。`banner-creative.test.ts` 三个上传用例缺少响应的 `background`。4180 Chrome 的分组活动回归在草稿／发布请求断言中读到完整封面和链接，但缺少背景字段，按预期失败。
+- 实现。`campaign-banner.service.ts` 确认上传时用 Sharp 读取四角和四边的像素，忽略透明边，区域颜色一致时返回代表色。`magnets.js` 在确认、重开、替换和移除时同步图片与草稿背景字段，裁切时保留 PNG／WebP 的透明边。消费者与画像预览沿用现有颜色渲染。已更新消费者合同与库表文档。
+- 边缘复验。三个角露出蓝色底、主体覆盖其他五处时，首版错误返回红色主体色。补红测后优先采用至少三个角共同支持的颜色，保留边缘分散和透明场景的默认背景。
+- 浏览器实操。4180 Chrome 的三个 Creative 用例通过，包含商品与活动页、保存重开、透明替换清除旧色、发布请求和桌面窗口／缩放。真实 MOSH QA Chocolate Brownie Crunch 已保存封面在内置浏览器直达和向导切步约 395／69 ms。5173 Chrome 以实际图片和计算背景色可见为终点，非空受控 DTC 和 Amazon 的直达／触屏轮播／返回 For You 约 190／50／65 ms、157／50／67 ms。新背景色未发布到共享环境的真实卡。
+- 验证。`npm test -- tests/dashboard/banner-creative.test.ts tests/dashboard/live-campaigns-read.test.ts tests/dashboard/profile-preview.test.ts tests/consumer/card-first-read.test.ts` 34/34，`npm run typecheck` 和 `git diff --check` 通过。`node --test tests/dashboard/campaign-dtc-db.check.cjs` 通过，使用本机已安装的 PGlite 做隔离保存与发布回读。
+
+## 2026-12-07 · F14 Creative 的 3:4 预览与裁切
+
+- 需求与规格。按 Creative 图片批注，标注框约为 3:4，现有候选和确认文件却按 16:9。以 3:4 竖框统一上传裁切、预览和确认图片，取代 12 月 4 日「Step 04 Creative」中的 16:9 上传规则。开发清单和本版范围已登记。继续回读历史素材，保留 Review 的 9:16 预览与背景色流转。
+- 红测。`banner-creative.test.ts` 的 3:4 确认图被服务端以 16:9 限制拒绝。4180 Chrome 上传 3:4 图后，候选图实际为 318×178.875 px，比例断言按预期失败。
+- 实现。`magnets.js` 统一滑块轴向和 Canvas 输出比例，`magnets.css` 让候选图及已确认图填满同一 3:4 框，`campaign-banner.service.ts` 校验 3:4 并保存 960×1280。背景色读取确认图。库表文档和消费者合同补记新图与旧素材的交付方式。
+- 浏览器实操。4180 内置浏览器读取 MOSH DTC Chocolate Brownie Crunch 已发布封面，实测 318×424.66 CSS px，直达／从 Audience 步骤切入 399／65 ms。Chrome 在受控活动走完横图左右调整、竖图上下调整、3:4 原图确认、历史横图回读、保存重开和发布请求。核对实际上传图边缘像素及 960×1280，桌面覆盖 809／1280／1920 px 与 1150 px／150% 缩放。
+- 验证。`node --test docs/design/brand-hub-v1.1/banner-creative.check.cjs` 使用本机 Chrome，3 项通过。`npm test -- tests/dashboard/banner-creative.test.ts tests/dashboard/live-campaigns-read.test.ts tests/dashboard/profile-preview.test.ts tests/consumer/card-first-read.test.ts` 34 项通过，`npm run typecheck` 和 `git diff --check` 通过。

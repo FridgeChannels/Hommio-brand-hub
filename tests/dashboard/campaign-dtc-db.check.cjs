@@ -12,8 +12,8 @@ assert.ok(functionStart >= 0 && functionEnd > functionStart, 'Campaign persisten
 test('DTC Campaign drafts preserve published Banner content until the same brand publishes again', async () => {
   const db = new PGlite();
   const audience = [{ kind: 'dimension', dimensionKey: 'city', value: 'Austin' }];
-  const liveBanner = { title: 'Published DTC Banner', imageUrl: 'https://example.test/first.webp' };
-  const revisedBanner = { title: 'Updated DTC Banner', imageUrl: 'https://example.test/next.webp' };
+  const liveBanner = { title: 'Published DTC Banner', imageUrl: 'https://example.test/first.webp', background: '#246e82' };
+  const revisedBanner = { title: 'Updated DTC Banner', imageUrl: 'https://example.test/next.webp', background: '#b43944' };
   const save = async ({ brand = 7, id = null, name, banner, draft = null }) => {
     const { rows } = await db.query(`select public.hommio_save_campaign(
       $1, $2, 'dtc', $3, '2026-12-01T00:00:00Z', '2026-12-31T00:00:00Z', 3, $4::jsonb, $5::jsonb, $6::jsonb
@@ -49,7 +49,7 @@ test('DTC Campaign drafts preserve published Banner content until the same brand
       );`);
     await db.exec(migration.slice(functionStart, functionEnd));
 
-    const draft = { name: 'Initial DTC Campaign' };
+    const draft = { name: 'Initial DTC Campaign', banner: liveBanner };
     const id = await save({ name: draft.name, banner: liveBanner, draft });
     assert.deepEqual(await read(id), { name: draft.name, status: 'draft', draft_payload: draft, banners: null, cities: null });
 
@@ -57,7 +57,7 @@ test('DTC Campaign drafts preserve published Banner content until the same brand
     const published = { name: 'Live DTC Campaign', status: 'published', draft_payload: null, banners: [liveBanner], cities: ['Austin'] };
     assert.deepEqual(await read(id), published);
 
-    const revision = { name: 'Revised DTC Campaign' };
+    const revision = { name: 'Revised DTC Campaign', banner: revisedBanner };
     await save({ id, name: revision.name, banner: revisedBanner, draft: revision });
     assert.deepEqual(await read(id), { ...published, draft_payload: revision });
 

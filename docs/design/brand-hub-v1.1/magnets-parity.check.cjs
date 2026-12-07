@@ -662,7 +662,7 @@ test('Campaign Audience shows the selected attribute source beside its filter',(
   assert.equal(await source.count(),0);
   assert.equal(await main.getByLabel('Value',{exact:true}).inputValue(),'Subscriber');
 },1161));
-test('Campaign Banner publishes a single confirmed 16:9 upload',()=>check(async page=>{
+test('Campaign Banner publishes a single confirmed 3:4 upload',()=>check(async page=>{
   const name='Seasonal Banner';
   await page.goto(localOrigin+'/brand/magnets/campaigns/new?channel=amazon');
   await page.getByLabel('Campaign name',{exact:true}).fill(name);
@@ -671,7 +671,7 @@ test('Campaign Banner publishes a single confirmed 16:9 upload',()=>check(async 
   await next.click();
   await uploadBanner(page);
   const preview=page.getByRole('img',{name,exact:true});
-  assert.equal(await preview.evaluate(async image=>{await image.decode();return image.naturalWidth/image.naturalHeight;}),16/9);
+  assert.equal(await preview.evaluate(async image=>{await image.decode();return image.naturalWidth/image.naturalHeight;}),3/4);
   const imageUrl=await preview.getAttribute('src');
   await next.click();
   await page.getByRole('button',{name:'Publish',exact:true}).click();

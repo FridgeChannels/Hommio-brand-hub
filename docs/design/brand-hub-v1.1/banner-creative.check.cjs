@@ -11,6 +11,15 @@ const productId = 'b2cd16ec-793e-4784-bc71-893c57ffe1e6';
 const oldProductId = '0cc0f42d-d095-44d5-a712-95bf59d6a5dd';
 const png = (width, height, color) => sharp({create:{width,height,channels:3,background:color}}).png().toBuffer();
 const dataUrl = image => 'data:image/png;base64,' + image.toString('base64');
+async function checkCreativeFrame(image) {
+  await image.waitFor();
+  const {width,height,fit} = await image.evaluate(el=>{
+    const {width,height}=el.getBoundingClientRect();
+    return {width,height,fit:getComputedStyle(el).objectFit};
+  });
+  assert.ok(Math.abs(height-width*4/3)<1.5,`Creative image should fill a 3:4 frame, got ${width}×${height}`);
+  assert.equal(fit,'cover');
+}
 
 test('Creative lets an imported product without a purchase URL into the draft', async () => {
   const browser = await chromium.launch({executablePath:process.env.BRAND_TEST_CHROME});
@@ -20,7 +29,7 @@ test('Creative lets an imported product without a purchase URL into the draft', 
   const draft = { name:'Imported product fixture', priority:3, startsAt:'2026-12-01T00:00:00Z',
     endsAt:'2031-12-31T00:00:00Z', audienceMode:'all' };
   const row = { ...draft, id:campaignId, status:'draft', revision:1, draft, blocks:[] };
-  const image = await png(1200,675,'#ccb394');
+  const image = await png(960,1280,'#ccb394');
   const product = { id:productId, title:'Imported Granola', image_url:dataUrl(image), hasPurchaseUrl:false };
   const creativeUrl = origin+'/brand/magnets/campaigns/'+campaignId+'?step=creative&channel=dtc';
   let products = [product];
@@ -58,6 +67,8 @@ test('Creative lets an imported product without a purchase URL into the draft', 
     await page.setViewportSize({width:1259,height:886});
     await page.evaluate(()=>{document.documentElement.style.zoom=1;});
     await page.getByLabel('Upload Image',{exact:true}).setInputFiles({name:'banner.png',mimeType:'image/png',buffer:image});
+    await checkCreativeFrame(page.locator('[data-creative-image]'));
+    assert.equal(await page.getByRole('slider',{name:/Crop position/}).count(),0);
     await page.getByRole('button',{name:'Use This Image',exact:true}).click();
     await page.getByText('Banner image selected.',{exact:true}).waitFor();
     assert.equal(await next.isDisabled(),true);
@@ -95,13 +106,13 @@ test('Creative previews saved and cropped covers and publishes only the confirme
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   const html = readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
-  const image = dataUrl(await png(1200,675,'#adaff0'));
-  const oldImage = dataUrl(await png(960,1280,'#d687a3'));
+  const image = dataUrl(await png(960,1280,'#adaff0'));
+  const oldImage = dataUrl(await png(1200,675,'#d687a3'));
   const stored = origin + '/creative-test-asset.png';
   const savedDraft = {
     name:'Creative fixture', description:'December launch details', priority:3, startsAt:'2026-12-01T00:00:00Z', endsAt:'2031-12-31T00:00:00Z', audienceMode:'all',
     surveyReward:{surveyId:'',couponId:''},
-    banner:{imageUrl:oldImage,alt:'Saved banner',destinationType:'activity',url:'https://example.com/legacy'},
+    banner:{imageUrl:oldImage,alt:'Saved banner',destinationType:'activity',url:'https://example.com/legacy',background:'#d687a3'},
   };
   const row = {id:campaignId,name:savedDraft.name,status:'draft',revision:1,startsAt:savedDraft.startsAt,
     endsAt:savedDraft.endsAt,priority:3,audienceMode:'all',draft:savedDraft,blocks:[]};
@@ -121,10 +132,13 @@ test('Creative previews saved and cropped covers and publishes only the confirme
       if(path.endsWith('/banner')){
         const body=route.request().postDataJSON();
         assert.equal(body.source,'creative-upload');
-        const meta=await sharp(Buffer.from(body.image.split(',')[1],'base64')).metadata();
-        assert.deepEqual([meta.width,meta.height],[1200,675]);
+        const upload=sharp(Buffer.from(body.image.split(',')[1],'base64'));
+        const meta=await upload.metadata();
+        assert.deepEqual([meta.width,meta.height],[960,1280]);
+        assert.deepEqual([...await upload.clone().extract({left:480,top:10,width:1,height:1}).removeAlpha().raw().toBuffer()],[226,66,18]);
+        assert.deepEqual([...await upload.clone().extract({left:480,top:1270,width:1,height:1}).removeAlpha().raw().toBuffer()],[36,115,104]);
         writes.push(body);
-        return route.fulfill({json:{imageUrl:stored,alt:body.alt}});
+        return route.fulfill({json:{imageUrl:stored,alt:body.alt,background:'#e24212'}});
       }
       if(path.endsWith('/campaigns')&&route.request().method()==='POST'){
         writes.push(route.request().postDataJSON());
@@ -140,7 +154,7 @@ test('Creative previews saved and cropped covers and publishes only the confirme
     await page.goto(origin+'/brand/magnets/campaigns/'+campaignId+'?step=creative&channel=dtc',{waitUntil:'commit'});
     await page.getByRole('button',{name:'03 Creative',exact:true}).waitFor();
     const oldCover=page.getByRole('img',{name:'Saved banner'});
-    await oldCover.waitFor();
+    await checkCreativeFrame(oldCover);
     const direct=Math.round(performance.now()-start);
     assert.equal(await page.getByRole('textbox',{name:'Banner link'}).inputValue(),savedDraft.banner.url);
     assert.equal(await page.locator('iframe').count(),0);
@@ -178,23 +192,28 @@ test('Creative previews saved and cropped covers and publishes only the confirme
       page.getByLabel('Upload Image',{exact:true}).click(),
     ]);
     assert.equal(await page.getByRole('combobox',{name:'Product',exact:true}).inputValue(),productId);
-    await chooser.setFiles({
-      name:'portrait.png',mimeType:'image/png',buffer:await png(400,600,'#e24212'),
-    });
+    const portrait=await sharp(await png(400,600,'#e24212')).composite([
+      {input:await png(400,40,'#adaff0'),left:0,top:0},
+      {input:await png(400,60,'#247368'),left:0,top:540},
+    ]).png().toBuffer();
+    await chooser.setFiles({name:'portrait.png',mimeType:'image/png',buffer:portrait});
     const crop=page.getByRole('slider',{name:'Crop position top to bottom'});
     await crop.waitFor();
     await crop.fill('76');
+    await checkCreativeFrame(page.locator('[data-creative-image]'));
     assert.match(await page.locator('[data-creative-image]').getAttribute('style'),/76%/);
     assert.equal(await next.isDisabled(),true);
     await page.getByRole('button',{name:'Use This Image',exact:true}).click();
     await page.getByText('Banner image selected.',{exact:true}).waitFor();
     assert.equal(writes[0].source,'creative-upload');
+    assert.equal(await page.getByText('#e24212',{exact:true}).count(),0);
+    assert.notEqual(await page.locator('.mx-creative-frame').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(226, 66, 18)');
     for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]){
       await page.setViewportSize({width,height:850});
       await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
       assert.ok(await page.locator('.mx-creative-layout').evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1));
       assert.ok(await type.isVisible());
-      await page.locator('.mx-creative-frame img[src="'+stored+'"]').waitFor();
+      await checkCreativeFrame(page.locator('.mx-creative-frame img[src="'+stored+'"]'));
 
     }
     await next.click();
@@ -246,6 +265,7 @@ test('Creative previews saved and cropped covers and publishes only the confirme
     assert.equal(writes[1].data.banner.imageUrl,stored);
     assert.equal(writes[1].data.banner.productId,productId);
     assert.equal(writes[1].data.banner.destinationType,'product');
+    assert.equal(writes[1].data.banner.background,'#e24212');
   } finally {
     await browser.close();
   }
@@ -256,9 +276,12 @@ test('activity banner carries the uploaded cover and link through grouped drafts
   const page=await browser.newPage({viewport:{width:1280,height:886}});
   page.setDefaultTimeout(3500);
   const html=readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>','<head><base href="/brand-ui-assets/">');
-  const bytes=await png(400,600,'#247368');
+  const bytes=await sharp(await png(1200,640,'#247368')).composite([
+    {input:await png(400,640,'#e24212'),left:0,top:0},
+    {input:await png(400,640,'#adaff0'),left:800,top:0},
+  ]).png().toBuffer();
   const asset=origin+'/confirmed-activity.png';
-  const thumbnail='data:image/webp;base64,'+(await sharp(bytes).resize(320,180).webp().toBuffer()).toString('base64');
+  const thumbnail='data:image/webp;base64,'+(await sharp(bytes).resize(240,320).webp().toBuffer()).toString('base64');
   const target='https://brand.example/events/summer?from=banner';
   const groups=[1,2].map(n=>({id:'10000000-0000-4000-8000-00000000000'+n,name:'Group '+n,type:'custom',cardScope:'all',
     batchIds:[],filters:[],exclusions:[],experience:{destinationType:'product',productId}}));
@@ -280,11 +303,18 @@ test('activity banner carries the uploaded cover and link through grouped drafts
       if(path.endsWith('/banner')){
         const body=req.postDataJSON();
         assert.equal(body.source,'creative-upload');
-        const meta=await sharp(Buffer.from(body.image.split(',')[1],'base64')).metadata();
-        assert.deepEqual([meta.width,meta.height],[1200,675]);
+        const input=sharp(Buffer.from(body.image.split(',')[1],'base64'));
+        const meta=await input.metadata();
+        assert.deepEqual([meta.width,meta.height],[960,1280]);
+        const alpha=await input.clone().extract({left:0,top:0,width:1,height:1}).ensureAlpha().raw().toBuffer();
+        assert.equal(alpha[3],uploads===1?0:255);
+        if(uploads===0){
+          assert.deepEqual([...alpha],[36,115,104,255]);
+          assert.deepEqual([...await input.clone().extract({left:959,top:0,width:1,height:1}).ensureAlpha().raw().toBuffer()],[173,175,240,255]);
+        }
         uploads++;
         row.bannerThumbnails={[asset]:thumbnail};
-        return route.fulfill({json:{imageUrl:asset,thumbnail,alt:body.alt}});
+        return route.fulfill({json:{imageUrl:asset,thumbnail,alt:body.alt,background:uploads===2?null:'#247368'}});
       }
       if(path.endsWith('/campaigns')&&req.method()==='POST'){
         const body=req.postDataJSON();
@@ -301,8 +331,9 @@ test('activity banner carries the uploaded cover and link through grouped drafts
     const next=page.getByRole('button',{name:'Next',exact:true});
     await url.fill('http://brand.example');
     await page.getByLabel('Upload Image',{exact:true}).setInputFiles({name:'cover.png',mimeType:'image/png',buffer:bytes});
-    await page.getByRole('slider').fill('75');
-    assert.match(await page.locator('[data-creative-image]').getAttribute('style'),/75%/);
+    await page.getByRole('slider',{name:'Crop position left to right'}).fill('75');
+    await checkCreativeFrame(page.locator('[data-creative-image]'));
+    assert.match(await page.locator('[data-creative-image]').getAttribute('style'),/75% 50%/);
     await page.getByRole('button',{name:'Use This Image'}).click();
     const cover=page.locator('.mx-creative-frame img[src="'+thumbnail+'"]');
     await cover.waitFor();
@@ -341,15 +372,28 @@ test('activity banner carries the uploaded cover and link through grouped drafts
     const creativeDirect=Math.round(performance.now()-coldStart);
     console.log('Activity fixture paint ms',{creativeDirect,creativeSwitch,reviewDirect,reviewSwitch});
     assert.ok(Math.max(creativeDirect,creativeSwitch,reviewDirect,reviewSwitch)<1000);
+    const transparent=await sharp({create:{width:960,height:1280,channels:4,background:'transparent'}}).png().toBuffer();
+    await page.getByLabel('Upload Image',{exact:true}).setInputFiles({name:'transparent.png',mimeType:'image/png',buffer:transparent});
+    await page.getByRole('button',{name:'Use This Image'}).click();
+    await cover.waitFor();
+    await page.getByRole('button',{name:'Save draft'}).click();
+    await page.getByText('Draft saved.',{exact:true}).waitFor();
+    assert.equal(writes[1].data.banner.background,undefined);
+    await page.goto(address+'creative');
+    await cover.waitFor();
+    await page.getByLabel('Upload Image',{exact:true}).setInputFiles({name:'cover.png',mimeType:'image/png',buffer:bytes});
+    await page.getByRole('button',{name:'Use This Image'}).click();
+    await cover.waitFor();
     await next.click();
     await page.getByRole('button',{name:'Publish',exact:true}).click();
     await page.getByRole('button',{name:'Confirm publish',exact:true}).click();
     await page.getByText('Campaign published.',{exact:true}).waitFor();
-    assert.deepEqual(writes.map(w=>w.action),['draft','publish']);
-    for(const {data} of writes){
-      assert.deepEqual(data.banner,{imageUrl:asset,alt:draft.name,destinationType:'activity',productId:null,url:target});
+    assert.deepEqual(writes.map(w=>w.action),['draft','draft','publish']);
+    for(const [index,{data}] of writes.entries()){
+      const background=index===1?{}:{background:'#247368'};
+      assert.deepEqual(data.banner,{imageUrl:asset,alt:draft.name,destinationType:'activity',productId:null,url:target,...background});
       assert.deepEqual(data.audienceGroups.map(g=>g.experience),groups.map(()=>({destinationType:'activity',url:target})));
     }
-    assert.equal(uploads,1);
+    assert.equal(uploads,3);
   } finally {await browser.close();}
 });

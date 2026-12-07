@@ -10,8 +10,9 @@ const imageHosts = new Set(["cdn.shopify.com", "m.media-amazon.com", "images-na.
 const maxImageBytes = 4 * 1024 * 1024;
 const legacyBannerUploadBytes = 8 * 1024 * 1024;
 export const maxBannerUploadBytes = 10 * 1024 * 1024;
-const creativeSize = { width: 1200, height: 675 };
 const bannerWidth = 960;
+const creativeUploadSize = { width: bannerWidth, height: 1280 };
+const generatedCreativeSize = { width: 1200, height: 675 };
 const defaultPrompt = "Create one premium 3:4 portrait campaign image for a consumer brand. Use an editorial studio still life, soft directional light, and an uncluttered composition. Keep the main subject in the central 80% of the image. Omit text and logos.";
 
 async function normalizeBanner(image: Buffer, width: number, fit: "contain" | "cover" = "contain") {
@@ -49,10 +50,46 @@ export async function normalizeCreativeUpload(image: Buffer) {
   if (!["png", "jpeg", "webp"].includes(info.format ?? "") || (info.pages ?? 1) > 1) {
     throw new Error("Choose a still JPG, PNG or WebP image.");
   }
-  if (info.autoOrient.width * 9 !== info.autoOrient.height * 16) {
-    throw new Error("Confirm a 16:9 crop before using the image.");
+  if (info.autoOrient.width * creativeUploadSize.height !== info.autoOrient.height * creativeUploadSize.width) {
+    throw new Error("Confirm a 3:4 crop before using the image.");
   }
-  return input.rotate().resize(creativeSize.width, creativeSize.height).png().toBuffer();
+  return input.rotate().resize(creativeUploadSize.width, creativeUploadSize.height).png().toBuffer();
+}
+
+type Rgb = [number, number, number];
+
+const median = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
+const medianColor = (pixels: Rgb[]): Rgb => [
+  median(pixels.map(rgb => rgb[0])), median(pixels.map(rgb => rgb[1])), median(pixels.map(rgb => rgb[2])),
+];
+const similarColor = (a: Rgb, b: Rgb) => a.every((value, i) => Math.abs(value - b[i]) <= 18);
+
+async function creativeBackground(image: Buffer) {
+  const { data, info: { width, height } } = await sharp(image)
+    .resize({ width: 160, kernel: "nearest" }).toColourspace("srgb").ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const right = width - 2, bottom = height - 2;
+  const middleX = Math.floor(width / 2), middleY = Math.floor(height / 2);
+  const locations = [[1, 1], [right, 1], [1, bottom], [right, bottom],
+    [middleX, 1], [1, middleY], [right, middleY], [middleX, bottom]];
+  const samples = locations.flatMap(([x, y], index) => {
+    const pixels: Rgb[] = [];
+    for (let row = y - 1; row <= y + 1; row++) {
+      for (let column = x - 1; column <= x + 1; column++) {
+        const offset = (row * width + column) * 4;
+        if (data[offset + 3] >= 245) pixels.push([data[offset], data[offset + 1], data[offset + 2]]);
+      }
+    }
+    if (pixels.length < 5) return [];
+    const color = medianColor(pixels);
+    return pixels.filter(pixel => similarColor(pixel, color)).length >= 5 ? [{ color, corner: index < 4 }] : [];
+  });
+  // A large subject can cover the middle of every edge. Look for agreement across corners first.
+  const groups = samples.map(sample => samples.filter(other => similarColor(sample.color, other.color)))
+    .sort((a, b) => b.length - a.length);
+  const cornerCount = (group: typeof samples) => group.filter(sample => sample.corner).length;
+  const match = groups.find(group => cornerCount(group) >= 3) ??
+    groups.find(group => group.length >= 5 && cornerCount(group) >= 2);
+  return match ? "#" + Buffer.from(medianColor(match.map(sample => sample.color))).toString("hex") : null;
 }
 
 export async function composeBannerCreative(background: Buffer, product: Buffer, logo?: Buffer | null) {
@@ -60,7 +97,7 @@ export async function composeBannerCreative(background: Buffer, product: Buffer,
   const overlays: Parameters<ReturnType<typeof sharp>["composite"]>[0] = [{ input: photo, gravity: "centre" }];
   if (logo) overlays.push({ input: logo, top: 30, left: 36 });
   return sharp(background, { limitInputPixels: 24_000_000 })
-    .resize(creativeSize.width, creativeSize.height, { fit: "cover" }).composite(overlays).png().toBuffer();
+    .resize(generatedCreativeSize.width, generatedCreativeSize.height, { fit: "cover" }).composite(overlays).png().toBuffer();
 }
 
 export async function generateProductCreative(productId: string, channel: Channel, customerId: number) {
@@ -113,7 +150,11 @@ export async function prepareCampaignBanner(
   if (!encoded || encoded.length > Math.ceil(limit / 3) * 4 || Buffer.byteLength(encoded, "base64") > limit) {
     throw new Error(`Choose a PNG, JPEG or WebP image up to ${limit / (1024 * 1024)} MB.`);
   }
-  if (creative) return storeBanner(await normalizeCreativeUpload(Buffer.from(encoded, "base64")), alt, [], channel, customerId);
+  if (creative) {
+    const image = await normalizeCreativeUpload(Buffer.from(encoded, "base64"));
+    const background = await creativeBackground(image);
+    return { ...await storeBanner(image, alt, [], channel, customerId), background };
+  }
   let image: Buffer;
   try {
     image = await normalizeBanner(Buffer.from(encoded, "base64"), bannerWidth);

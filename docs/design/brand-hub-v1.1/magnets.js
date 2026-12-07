@@ -322,7 +322,7 @@
       audienceMode:fields.audienceMode??(fields.audienceGroups?'groups':fields.audience?.length?'conditions':'all'),
       audienceVersion:fields.audienceVersion, audienceGroups:fields.audienceGroups||null,audienceSummary:fields.audienceSummary||null,
       conditions:(fields.audience||[]).map(rule=>({attr:rule.kind==='batch'?'batch':rule.dimensionKey,op:'is',val:rule.kind==='batch'?rule.boxId:rule.value})),
-      bannerArtwork:fields.banner?.imageUrl||'',bannerAlt:fields.banner?.alt||'',bannerUrl:fields.banner?.url||'',
+      bannerArtwork:fields.banner?.imageUrl||'',bannerAlt:fields.banner?.alt||'',bannerUrl:fields.banner?.url||'',bannerBackground:fields.banner?.background||'',
       destinationType:fields.banner?.destinationType||(fields.banner?.url?'activity':'product'),productId:fields.banner?.productId||'',surveyReward:fields.surveyReward?.surveyId&&fields.surveyReward?.couponId?fields.surveyReward:null};
   }
   function liveCampaignStatus(row) {
@@ -513,6 +513,7 @@
       startsAt:edge(c,'start')?edge(c,'start')+':00Z':'',endsAt:edge(c,'end')?edge(c,'end')+':00Z':'',
       audienceMode:c.audienceMode,...(registeredAudience(c)&&{audienceVersion:'sn-v1',audienceGroups:c.audienceGroups,audienceSummary:c.audienceSummary}),audience:liveAudienceRules(c),surveyReward:c.surveyReward,
       banner:{imageUrl:c.bannerArtwork,alt:c.bannerAlt||c.name,destinationType:c.destinationType,
+        ...(c.bannerArtwork&&c.bannerBackground&&{background:c.bannerBackground}),
         productId:c.destinationType==='product'?c.productId:null,url:c.destinationType==='activity'?(c.bannerUrl||'').trim():null}};
   }
   const campaignAudience=audienceSample?window.createCampaignAudience({
@@ -1576,6 +1577,8 @@
   }
   const creativeCatalog = new Map();
   const maxCreativeUpload = 10 * 1024 * 1024;
+  const creativeSize = {width:960,height:1280};
+  const creativeRatio = creativeSize.width / creativeSize.height;
   const productCatalogPath = '/brand/resources/products';
 
   function rankedBanners(c,profile,at,includeCurrent=true) {
@@ -1729,9 +1732,10 @@
       editor.candidate={file,width,height,imageUrl:await readImageFile(file),alt};
     });
   });
-  const needsCrop = candidate=>Boolean(candidate?.file&&candidate.width*9!==candidate.height*16);
+  const needsCrop = candidate=>Boolean(candidate?.file&&candidate.width!==candidate.height*creativeRatio);
+  const isWiderThanCreative = candidate=>candidate.width>candidate.height*creativeRatio;
   function cropPosition(candidate,value){
-    return candidate.width*9>candidate.height*16?value+'% 50%':'50% '+value+'%';
+    return isWiderThanCreative(candidate)?value+'% 50%':'50% '+value+'%';
   }
   H.action('mx-creative-crop',el=>{
     const editor=bannerEditor();
@@ -1742,13 +1746,12 @@
     const image=await createImageBitmap(candidate.file);
     try {
       const canvas=document.createElement('canvas');
-      canvas.width=1200;canvas.height=675;
-      const width=Math.min(image.width,image.height*16/9);
-      const height=width*9/16;
+      canvas.width=creativeSize.width;canvas.height=creativeSize.height;
+      const width=Math.min(image.width,image.height*creativeRatio);
+      const height=width/creativeRatio;
       const context=canvas.getContext('2d');
-      context.fillStyle='#f7f5ef';context.fillRect(0,0,canvas.width,canvas.height);
-      context.drawImage(image,(image.width-width)*value/100,(image.height-height)*value/100,width,height,0,0,1200,675);
-      return canvas.toDataURL('image/jpeg',.94);
+      context.drawImage(image,(image.width-width)*value/100,(image.height-height)*value/100,width,height,0,0,canvas.width,canvas.height);
+      return canvas.toDataURL(candidate.file.type==='image/jpeg'?'image/jpeg':'image/png',.94);
     } finally { image.close(); }
   }
   H.action('mx-creative-confirm',()=>{
@@ -1764,7 +1767,7 @@
       },{channel});
       if(!onCampaign()||bannerEditor()!==editor||draft().id!==current.id)return;
       const c=draft();
-      c.bannerArtwork=result.imageUrl;c.bannerAlt=result.alt;
+      c.bannerArtwork=result.imageUrl;c.bannerAlt=result.alt;c.bannerBackground=result.background||'';
       if(result.thumbnail)c.bannerThumbnails={[result.imageUrl]:result.thumbnail};
       setDraft(c,{requirePersistence:true});
       editor.candidate=null;
@@ -1777,12 +1780,12 @@
   });
   H.action('mx-creative-remove',()=>{
     const c=draft(),editor=bannerEditor();
-    c.bannerArtwork='';c.bannerAlt='';setDraft(c);
+    c.bannerArtwork='';c.bannerAlt='';c.bannerBackground='';setDraft(c);
     editor.candidate=null;editor.error='';H.render();
   });
 
   function creativePreview(imageUrl,alt,candidate=null,crop=50) {
-    return '<div class="mx-creative-frame'+(candidate?' has-candidate':'')+'">'+(imageUrl
+    return '<div class="mx-creative-frame">'+(imageUrl
       ?'<img src="'+h(imageUrl)+'" alt="'+h(alt||'Banner creative')+'" '+(candidate?'data-creative-image ':'')+
         (needsCrop(candidate)?'style="object-position:'+cropPosition(candidate,crop)+'"':'')+'>'
       :'<p>Choose an image to preview your Banner.</p>')+'</div>';
@@ -1804,8 +1807,8 @@
       '<p class="muted">Add an HTTPS purchase URL in '+route('Products',productCatalogPath)+' to continue.</p>':'';
     const controls='<div class="mx-creative-actions"><label class="btn secondary mx-banner-upload">Upload Image'+
       '<input type="file" data-change="mx-banner-upload" aria-label="Upload Image" accept="image/jpeg,image/png,image/webp"'+disabled+'></label></div>'+
-      '<p class="small muted">JPG, PNG or WebP · Up to 10 MB · 16:9 · 1200 × 675 px recommended</p>';
-    const crop=needsCrop(candidate)?field(candidate.width*9>candidate.height*16?'Crop position left to right':'Crop position top to bottom',
+      '<p class="small muted">JPG, PNG or WebP · Up to 10 MB · 3:4 · 960 × 1280 px recommended</p>';
+    const crop=needsCrop(candidate)?field(isWiderThanCreative(candidate)?'Crop position left to right':'Crop position top to bottom',
       '<input type="range" min="0" max="100" value="'+editor.crop+'" data-input="mx-creative-crop"'+disabled+'>'):'';
     const acceptance=candidate?btn('Use This Image','mx-creative-confirm',disabled,'primary')+
       btn(c.bannerArtwork?'Keep Selected Image':'Discard Preview','mx-creative-discard',disabled,'ghost'):

@@ -220,8 +220,7 @@ tr[data-do=mx-go],tr[data-do=mx-card-detail]{cursor:pointer}.mx-meta{display:blo
 .mx-creative-visual,.mx-creative-controls{min-width:0;align-content:start}
 .mx-creative-visual>p{margin:0}
 .mx-creative-frame{display:grid;grid-template-rows:minmax(0,1fr);place-items:center;width:100%;max-width:320px;aspect-ratio:3/4;margin:0;overflow:hidden;background:#f7f5ef;border:1px solid var(--line);border-radius:var(--radius-sm);text-align:center}
-.mx-creative-frame img{display:block;width:100%;height:100%;min-height:0;object-fit:contain}
-.mx-creative-frame.has-candidate img{height:auto;aspect-ratio:16/9;object-fit:cover}
+.mx-creative-frame img{display:block;width:100%;height:100%;min-height:0;object-fit:cover}
 .mx-creative-frame p{padding:var(--space-4);color:var(--muted)}
 .mx-creative-actions{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 .mx-creative-layout h3{margin:0;font-size:var(--text-h3)}

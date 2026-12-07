@@ -1,14 +1,17 @@
 import sharp from "sharp";
 import { afterEach, expect, it, vi } from "vitest";
-import { composeBannerCreative, normalizeCreativeUpload } from "../../src/services/campaign-banner.service.js";
+import { composeBannerCreative, normalizeCreativeUpload, prepareCampaignBanner } from "../../src/services/campaign-banner.service.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("requires a crop for a non-16:9 asset and stores the confirmed landscape image", async () => {
+it("requires a 3:4 portrait crop and stores the confirmed image at 960 by 1280", async () => {
   const square = await sharp({ create: { width: 400, height: 400, channels: 3, background: "#c46443" } }).png().toBuffer();
-  await expect(normalizeCreativeUpload(square)).rejects.toThrow(/16:9/);
-  const approved = await sharp(square).resize(1200, 675).jpeg().toBuffer();
-  expect(await sharp(await normalizeCreativeUpload(approved)).metadata()).toMatchObject({ width: 1200, height: 675 });
+  const landscape = await sharp(square).resize(1200, 675).jpeg().toBuffer();
+  const approved = await sharp(square).resize(600, 800).jpeg().toBuffer();
+  await expect(normalizeCreativeUpload(approved)).resolves.toBeInstanceOf(Buffer);
+  await expect(normalizeCreativeUpload(square)).rejects.toThrow(/3:4/);
+  await expect(normalizeCreativeUpload(landscape)).rejects.toThrow(/3:4/);
+  expect(await sharp(await normalizeCreativeUpload(approved)).metadata()).toMatchObject({ width: 960, height: 1280 });
 });
 
 it("uses the original product pixels over the generated background", async () => {
@@ -23,7 +26,9 @@ it("uses the original product pixels over the generated background", async () =>
 const assets = vi.hoisted(() => ({
   product: vi.fn(),
   brand: vi.fn(),
+  upload: vi.fn(),
 }));
+vi.mock("../../src/brand-collect/lib/storage.js", () => ({ uploadImage: assets.upload }));
 vi.mock("../../src/clients/supabase.client.js", () => ({
   getSupabase: () => ({ from: assets.product }),
 }));
@@ -80,4 +85,29 @@ it("derives the editor thumbnail from the confirmed artwork", async () => {
   expect(url).toMatch(/^data:image\/webp;base64,/);
   const thumbnail = Buffer.from(url.split(",")[1], "base64");
   expect(await sharp(thumbnail).metadata()).toMatchObject({width:320,height:180});
+});
+
+it.each([
+  { name: "a small matching border", background: "#246e82", foreground: "#b43944", expected: "#246e82" },
+  { name: "background exposed in three corners", background: "#246e82", foreground: "#b43944", expected: "#246e82" },
+  { name: "a transparent border", background: "transparent", foreground: "#b43944", expected: null },
+  { name: "four different edges", background: "#246e82", foreground: "#b43944", expected: null },
+])("returns the background for $name on a confirmed upload", async ({ name, background, foreground, expected }) => {
+  const center = await sharp({create:{width:920,height:1240,channels:3,background:foreground}}).png().toBuffer();
+  const edges = await Promise.all(["#aa5040", "#ee9944", "#287438"].map(color =>
+    sharp({create:{width:480,height:640,channels:3,background:color}}).png().toBuffer()));
+  const spots = await sharp({create:{width:30,height:30,channels:3,background:foreground}}).png().toBuffer();
+  const image = await sharp({create:{width:960,height:1280,channels:4,background}})
+    .composite([{input:center,gravity:"centre"}, ...(name === "four different edges" ? [
+      { input:edges[0], left:480, top:0 }, { input:edges[1], left:0, top:640 }, { input:edges[2], left:480, top:640 },
+    ] : []), ...(name === "background exposed in three corners" ? [
+      { input:spots, left:0, top:0 }, { input:spots, left:465, top:0 }, { input:spots, left:465, top:1250 },
+      { input:spots, left:0, top:625 }, { input:spots, left:930, top:625 },
+    ] : [])]).png().toBuffer();
+  const insert = vi.fn().mockResolvedValue({ error:null });
+  assets.product.mockReturnValue({ insert });
+  assets.upload.mockResolvedValue("https://example.test/confirmed-banner.png");
+  const confirmed = await prepareCampaignBanner({source:"creative-upload",image:`data:image/png;base64,${image.toString("base64")}`},"dtc",824);
+  expect(confirmed).toMatchObject({ imageUrl:"https://example.test/confirmed-banner.png", background:expected });
+  expect(insert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({customer_id:824,channel:"dtc"}));
 });

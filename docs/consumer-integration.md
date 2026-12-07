@@ -3,6 +3,7 @@
 2026-12-02 最新产品确认。品牌及渠道从卡的正式登记解析，无须 SN 对应 ASIN。选箱和选行为都是 Campaign 的圈人条件；显式“全部卡”涵盖所选渠道的仓内/已发登记卡。Amazon 消费者仅四项：For You、Shopping List、Quikr、Community。去除钱包底栏、找券、账号导向券包的入口，Amazon 社区仅展示本品牌 Amazon 商品的真实好评。菜谱内容可复用，商品搭配读取必须按品牌和卡渠道共同隔离。当前路由、接口差距与待做验收记录在 [菜单合同](brand-hub-menu-contract.md)。
 
 - For You 的 `banners` 按本卡命中的有效 Campaign 的优先级降序返回前五条，每个 Campaign 一条。商品 Banner 带 `destinationType: "product"` 和 `productId`，跳转取当前渠道商品的 `url`。活动页带 `destinationType: "activity"`，跳转取品牌保存的 HTTPS 地址。DTC 的标准商品 Banner 和独立 `products` 先在 Hommio 打开 Shopify 商品组件。活动页和其他目标直接按出站合同打开。未命中可展示的活动时使用品牌已配置的渠道默认内容。
+- DTC 和 Amazon 的 For You 及消费者画像预览使用当前 Banner 的 `background`（`#RRGGBB`）绘制图片周围的背景。Brand Hub 在确认上传的裁切图边缘识别代表色，并随 Banner 保存和发布。历史图片或没有可信单色的上传使用消费者原有默认背景。
 
 ### 12 月 2 日实卡验收更新
 
@@ -399,7 +400,7 @@ DTC 的 `/records` 现在可为已发 Shopify 券返回独立的 `coupons[].shop
 
 浏览器用品牌 824 实测选择“待购香蕉”，覆盖从 0 到 1。DTC 卡 `MOSH-QA-2125139D866E6555` 看到本次 Campaign 和 Survey；Amazon 卡 `MOSH-AMZ-QA-20261203-01` 没看到 DTC 活动。原 DTC 卡将香蕉标已购后再次打开，两项均消失。测试活动结束、问卷暂停、临时清单项移除。
 
-2026-12-04。Creative 确认后继续通过原 `banners[].imageUrl` 交付，新增成图为 1200×675 的 16:9。现有 3:4 卡槽采用 contain，能完整显示图像。品牌端 Creative 预览复刻当前卡槽比例。独立消费者仓将卡槽改为 16:9 时仍可读取同一字段，旧图应继续完整展示。
+2026-12-07。Creative 确认后继续通过 `banners[].imageUrl` 交付，新上传为 960×1280 的 3:4 竖图。已发布的历史 16:9 图片沿用原素材地址。品牌端 Creative 的 3:4 画框展示新图的实际裁切范围。
 
 Campaign Audience 自 2026-12-04 起可对各组独立限制 Batch。消费者继续通过当前登记 SN 读取首页与组券，由服务端用品牌、渠道、SN 所属箱和画像条件计算各组 Experience。相同 SN 可命中多组，按既有优先级、组顺序和展位上限展示。接口路径和消费者请求参数沿用现有合同。
 
