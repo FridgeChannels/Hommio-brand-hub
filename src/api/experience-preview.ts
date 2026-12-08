@@ -12,6 +12,8 @@ import { getRequestCustomerId } from "./tenant-context.js";
 
 const prefix = "PREVIEW-HUB-";
 const lifetime = 5 * 60 * 1000;
+export const newPreviewCardId = () => prefix + randomUUID().toUpperCase();
+export const previewCardLifetime = lifetime;
 const limit = 128;
 type Row = Record<string, unknown>;
 type Preview = {
@@ -126,7 +128,7 @@ export async function openExperiencePreview(req: IncomingMessage, res: ServerRes
   const now = Date.now();
   for (const [key, preview] of previews) if (preview.expires <= now) previews.delete(key);
   if (previews.size >= limit) previews.delete(previews.keys().next().value!);
-  const sn = prefix + randomUUID().toUpperCase();
+  const sn = newPreviewCardId();
   previews.set(sn, { customerId, channel, brand, card: card ?? undefined, home, expires: now + lifetime });
   let origin: string | undefined;
   try { origin = consumerOrigin(); } catch { /* The host can report a missing consumer origin. */ }
@@ -160,19 +162,23 @@ export async function serveExperiencePreview(req: IncomingMessage, res: ServerRe
       ingredients: recipe.ingredients.map(ingredient => ({ ...ingredient, product: ingredient.product && { ...ingredient.product, url: null } })),
     })) });
   } else if (action === "community") {
-    const db = getSupabase();
-    const fields = "id,title,body,author,source,image_url,posted_at,rating,topics,product_id,product_title,product_image,product_price";
-    const readPosts = <Columns extends string>(columns: Columns) => db.from("hommio_visible_community_post").select(columns)
-      .eq("customer_id", customerId).eq("channel", channel).order("posted_at", { ascending: false, nullsFirst: false }).order("id").limit(100);
-    const profile = channel === "dtc" ? await readPosts(`${fields},author_display_name,author_avatar_url` as const) : null;
-    const { data, error } = !profile || profile.error?.code === "42703" ? await readPosts(fields) : profile;
-    if (error) throw error;
-    json(res, 200, { posts: (data ?? []).map(post => ({ id: post.id, title: post.title, body: post.body, author: post.author, source: post.source,
-      authorDisplayName: "author_display_name" in post ? text(post.author_display_name) || null : null,
-      authorAvatarUrl: publicUrl("author_avatar_url" in post ? post.author_avatar_url : null),
-      imageUrl: cardMediaUrl(post.image_url), time: post.posted_at, rating: post.rating, tags: post.topics ?? [], saved: false,
-      product: { id: post.product_id, title: post.product_title, price: post.product_price, imageUrl: cardMediaUrl(post.product_image), url: null },
-    })) });
+    json(res, 200, { posts: await readPreviewCommunity(customerId, channel) });
   } else errorJson(res, 404, "This section is unavailable in the preview.");
   return true;
+}
+
+export async function readPreviewCommunity(customerId: number, channel: Channel) {
+  const db = getSupabase();
+  const fields = "id,title,body,author,source,image_url,posted_at,rating,topics,product_id,product_title,product_image,product_price";
+  const readPosts = <Columns extends string>(columns: Columns) => db.from("hommio_visible_community_post").select(columns)
+    .eq("customer_id", customerId).eq("channel", channel).order("posted_at", { ascending: false, nullsFirst: false }).order("id").limit(100);
+  const profile = channel === "dtc" ? await readPosts(`${fields},author_display_name,author_avatar_url` as const) : null;
+  const { data, error } = !profile || profile.error?.code === "42703" ? await readPosts(fields) : profile;
+  if (error) throw error;
+  return (data ?? []).map(post => ({ id: post.id, title: post.title, body: post.body, author: post.author, source: post.source,
+    authorDisplayName: "author_display_name" in post ? text(post.author_display_name) || null : null,
+    authorAvatarUrl: publicUrl("author_avatar_url" in post ? post.author_avatar_url : null),
+    imageUrl: cardMediaUrl(post.image_url), time: post.posted_at, rating: post.rating, tags: post.topics ?? [], saved: false,
+    product: { id: post.product_id, title: post.product_title, price: post.product_price, imageUrl: cardMediaUrl(post.product_image), url: null },
+  }));
 }

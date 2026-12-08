@@ -230,7 +230,7 @@ test('a missing destination can gain an HTTPS link and preview changes stay in t
     await support.getByText('Needs link',{exact:true}).waitFor();
     await page.getByLabel('Sales channel').selectOption('dtc');
     await support.getByText('https://fieldwork.example/service',{exact:true}).waitFor();
-    await page.evaluate(()=>{Hub.set('identity',{id:'different-brand',website:'https://empty.example'});Hub.render();});
+    await page.evaluate(()=>{Hub.set('identity',{id:'different-brand'});Hub.set('shopify-url','https://empty.example');Hub.render();});
     await group(page,'Find products').getByText('No products in this channel.',{exact:true}).waitFor();
     await support.getByText('Needs link',{exact:true}).waitFor();
   }finally{await browser.close();}
@@ -241,7 +241,10 @@ test('desktop widths show product name and effective URL within one second on di
   try {
     for(const [width,mosh] of [[809,false],[1440,false],[1920,true],[768,true]]){
       const page=await browser.newPage({viewport:{width,height:900}});
-      if(mosh) await page.addInitScript(()=>localStorage.setItem('hommio.brand.v11.identity',JSON.stringify({name:'Mosh',website:'https://moshlife.com/'})));
+      if(mosh) await page.addInitScript(()=>{
+        localStorage.setItem('hommio.brand.v11.identity',JSON.stringify({name:'Mosh'}));
+        localStorage.setItem('hommio.brand.v11.shopify-url',JSON.stringify('https://moshlife.com/'));
+      });
       const name=mosh?'Peanut Butter Cup':'Daybreak blend';
       const target=mosh?/moshlife\.com\/products\/peanut-butter-cup/:/fieldwork\.example\/products\/daybreak-blend/;
       const product=group(page,'Find products');
@@ -335,7 +338,8 @@ test('a newer default stays separate from the saved override until the brand res
     const page=await browser.newPage();
     await page.goto(locationFor(route));
     await page.evaluate(()=>{
-      Hub.set('identity',{name:'Mosh',website:'https://moshlife.com/'});
+      Hub.set('identity',{name:'Mosh'});
+      Hub.set('shopify-url','https://moshlife.com/');
       Hub.set('quikr.discovered.moshlife.com',{updated:Date.now(),links:{tracking:'https://moshlife.com/old-track'}});
       Hub.set('quikr.settings.moshlife.com',{tracking:{keywords:'parcel status, delivery',url:'https://moshlife.com/custom-track'}});
       Hub.render();

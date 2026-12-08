@@ -985,7 +985,8 @@
     return typeof value==='string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toUpperCase() : fallback;
   }
   function identity() {
-    const {website:retiredWebsite,...saved}=H.get('identity',{}), d={...defaultIdentity,...saved};
+    const saved=H.get('identity',{}), d={...defaultIdentity,...saved};
+    delete d.website;
     d.primaryColor=savedColor(saved.primaryColor,savedColor(saved.color,defaultIdentity.primaryColor));
     d.secondaryColor=savedColor(saved.secondaryColor,defaultIdentity.secondaryColor);
     if(Array.isArray(saved.mockFields)){

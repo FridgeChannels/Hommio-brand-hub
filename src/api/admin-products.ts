@@ -21,35 +21,43 @@ function rejectsTrackingEdit(body: Record<string, unknown>): boolean {
   return body.action === "set-tracking" || "tag" in body || "utm" in body || "attribution" in body;
 }
 
-async function saveCatalog(customerId: number, catalog: Awaited<ReturnType<typeof readShopifyCatalog>>) {
+type ShopifyProducts = Awaited<ReturnType<typeof readShopifyCatalog>>["products"];
+
+function importableProducts(products: ShopifyProducts): ShopifyProducts {
+  return products.filter(product => product.status !== "draft");
+}
+
+async function saveCatalog(customerId: number, products: ShopifyProducts) {
+  const count = products.length;
+  if (!count) return { count: 0, added: 0, updated: 0 };
   const current = new Map((await readProducts(customerId, "dtc")).map(product => [product.id, product]));
   const now = new Date().toISOString();
   let updated = 0;
-  await upsertProductRows(customerId, catalog.products.map(product => {
+  await upsertProductRows(customerId, products.map(product => {
     const previous = current.get(product.id);
-    if (previous && (previous.status !== "draft" || product.status === "draft")) updated++;
+    if (previous && previous.status !== "draft") updated++;
     return {
       ...product,
       title: previous?.title || product.title,
       tags: previous?.tags ?? product.tags,
       url: previous?.url ?? product.url,
+      shopifySourceFields: { url: product.url },
       asin: null, brand: null, productTypes: [], classifications: [],
       catalogSavedAt: now,
     };
   }));
-  await refreshShopifyFeaturedProducts(customerId, catalog.products);
-  const count = catalog.products.length;
+  await refreshShopifyFeaturedProducts(customerId, products);
   return { count, added: count - updated, updated };
 }
 
 export async function syncAuthorizedShopifyCatalog(customerId: number, expectedShop: string) {
   const catalog = await readShopifyCatalog(customerId);
-  if (!catalog.products.length) return 0;
+  const products = importableProducts(catalog.products);
+  if (!products.length) return 0;
   const current = await shopifyCatalogSource(customerId);
-  if (current?.shop_domain !== expectedShop || catalog.products.some(product => new URL(product.quikrSource).hostname !== expectedShop))
+  if (current?.shop_domain !== expectedShop || products.some(product => new URL(product.quikrSource).hostname !== expectedShop))
     throw new Error("The authorized Shopify store changed during product sync.");
-  await saveCatalog(customerId, catalog);
-  return catalog.products.length;
+  return (await saveCatalog(customerId, products)).count;
 }
 
 export async function handleAdminProductsApi(
@@ -137,13 +145,15 @@ export async function handleAdminProductsApi(
           }
           if (catalog.revision !== body.revision) throw new Error("The Shopify catalog changed. Review it again before importing.");
           const selection = body.productIds;
-          const allProducts = catalog.products;
-          const products = selection === undefined ? allProducts : allProducts.filter(product =>
+          const products = selection === undefined ? importableProducts(catalog.products) : catalog.products.filter(product =>
             Array.isArray(selection) && selection.includes(product.id));
           if (selection !== undefined && (!Array.isArray(selection) || !products.length || products.length !== selection.length)) {
             throw new Error("Select products from the current Shopify preview.");
           }
-          const result = await saveCatalog(customerId, { ...catalog, products });
+          if (products.some(product => product.status === "draft")) {
+            throw new Error("Draft Shopify products cannot be imported.");
+          }
+          const result = await saveCatalog(customerId, products);
           await finishAttempt?.("succeeded");
           json(res, 200, result);
           return true;
@@ -196,7 +206,7 @@ export async function handleAdminProductsApi(
       }
       await assertRequestCanWriteConfig(req, res);
       const catalog = await readShopifyCatalog(customerId);
-      await saveCatalog(customerId, catalog);
+      await saveCatalog(customerId, importableProducts(catalog.products));
       workspace.products = await readProducts(customerId);
       json(res, 200, openStoredProducts(workspace, channel));
       return true;

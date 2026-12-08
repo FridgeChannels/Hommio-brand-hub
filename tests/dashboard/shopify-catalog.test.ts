@@ -116,3 +116,24 @@ it("explicitly reads Active and Draft pages for the claimed daily store", async 
   await expect(readShopifyCatalog(824, { dailyForShop: "other.myshopify.com" })).rejects.toThrow("Shopify store changed");
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+it("rejects a repeated page cursor even when a later response claims the snapshot is complete", async () => {
+  const reply = (hasNextPage: boolean) => Response.json({
+    data: { products: { nodes: [], pageInfo: { hasNextPage, endCursor: "same-cursor" } } },
+  });
+  const fetch = vi.fn().mockResolvedValueOnce(reply(true)).mockResolvedValueOnce(reply(true)).mockResolvedValueOnce(reply(false));
+  vi.stubGlobal("fetch", fetch);
+  await expect(readShopifyCatalog(824, { dailyForShop: "catalog-qa.myshopify.com" })).rejects.toThrow(/incomplete/i);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("keeps unlisted Shopify products out of available manual imports", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    data: { products: { nodes: [{
+      id: "gid://shopify/Product/18", title: "Direct link only", handle: "direct-link", tags: [],
+      status: "UNLISTED", onlineStoreUrl: null, featuredImage: null, variants: { nodes: [] },
+    }], pageInfo: { hasNextPage: false } } },
+  })));
+  const { products } = await readShopifyCatalog(824);
+  expect(products).toEqual([expect.objectContaining({ status: "archived" })]);
+});

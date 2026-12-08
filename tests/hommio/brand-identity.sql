@@ -5,6 +5,8 @@ declare
   tenant constant bigint := 826;
   peer constant bigint := 824;
   before_peer jsonb := public.hommio_brand_appearance(peer);
+  shop_url text := (select 'https://'||lower(shop_domain)||'/' from public.customer_shopify_config
+    where customer_id=tenant and status='active' and shop_domain ~* '^[a-z0-9][a-z0-9-]*\.myshopify\.com$');
   appearance jsonb;
 begin
   if not (select relrowsecurity from pg_class where oid='public.hommio_brand_setting'::regclass)
@@ -16,8 +18,9 @@ begin
     on conflict(customer_id) do update set brand_name=excluded.brand_name,brand_logo_url=excluded.brand_logo_url,brand_wordmark_url=excluded.brand_wordmark_url,
       website_url=excluded.website_url,primary_color=excluded.primary_color,secondary_color=excluded.secondary_color,wallet_logo_url=excluded.wallet_logo_url;
   appearance:=public.hommio_brand_appearance(tenant);
-  if appearance is distinct from '{"name":"Brand Identity QA","logoUrl":"https://brand.example/logo.png","wordmarkUrl":"https://brand.example/wordmark.png","websiteUrl":"https://brand.example/about","primaryColor":"#123456","secondaryColor":"#FEDCBA"}'::jsonb then
-    raise exception 'Six saved fields did not round-trip';
+  if (appearance - 'websiteUrl') is distinct from '{"name":"Brand Identity QA","logoUrl":"https://brand.example/logo.png","wordmarkUrl":"https://brand.example/wordmark.png","primaryColor":"#123456","secondaryColor":"#FEDCBA"}'::jsonb or
+     appearance->>'websiteUrl' is distinct from shop_url then
+    raise exception 'Appearance fields or the active Shopify URL did not round-trip';
   end if;
   if public.hommio_for_you_presentation(tenant,'dtc')->'appearance' is distinct from appearance or
      public.hommio_for_you_presentation(tenant,'amazon')->'appearance' is distinct from appearance then raise exception 'Channel mismatch'; end if;

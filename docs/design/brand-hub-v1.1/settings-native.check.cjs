@@ -91,7 +91,7 @@ async function run() {
       const body=route.request().postDataJSON();
       actions.push([route.request().method(),'/api/brand',body]);
       if(rejectIdentitySave)return route.fulfill({status:400,json:{error:'Identity save failed. Try again.'}});
-      savedIdentity={brandName:body.brandName,website:body.brandWebsite,brandLogo:body.brandLogo,
+      savedIdentity={brandName:body.brandName,brandLogo:body.brandLogo,
         primaryColor:body.primaryColor,secondaryColor:body.secondaryColor};
       return route.fulfill({json:{updatedCount:2}});
     });
@@ -255,7 +255,7 @@ async function run() {
     assert.ok(saveBounds.x>titleBounds.x+titleBounds.width && saveBounds.y+saveBounds.height<749,
       'Save is to the right of the title in the first viewport');
     assert.equal(await page.getByRole('button',{name:'Extract website colors',exact:true}).count(),0);
-    await fill('Official Website','https://example.test');
+    assert.equal(await page.getByLabel('Official Website',{exact:true}).count(),0);
     await page.getByRole('textbox',{name:'Secondary color',exact:true}).fill('#654321');
     const primary=page.getByRole('textbox',{name:'Primary color',exact:true});
     await primary.fill('invalid');
@@ -272,7 +272,7 @@ async function run() {
     await saveIdentity.click();
     await page.getByText('Brand identity saved.',{exact:true}).waitFor();
     assert.deepEqual(actions.at(-1),['POST','/api/brand',{
-      brandName:'Existing brand title',brandWebsite:'https://example.test',brandLogo:'',brandWordmarkUrl:'',primaryColor:'#123456',secondaryColor:'#654321'
+      brandName:'Existing brand title',brandLogo:'',brandWordmarkUrl:'',primaryColor:'#123456',secondaryColor:'#654321'
     }]);
     assert.equal(actions.some(([,path])=>path==='/api/brand-colors'),false);
     await page.reload();

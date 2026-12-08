@@ -81,7 +81,8 @@ test('Shopify product sync identifies the connected store and reviews before imp
   let source={shop:'My Store',shopDomain:'example-catalog.myshopify.com'};
   let totalOnly=false;
   const longTitle='New catalog item '+('LongProductName'.repeat(6));
-  let candidates=[{id:'product-1',title:'Catalog item 01'},{id:'shopify-new',title:longTitle}];
+  const draftProduct={id:'shopify-draft',title:'Market Day Mini Magnets',status:'draft'};
+  let candidates=[{id:'product-1',title:'Catalog item 01',status:'active'},{id:'shopify-new',title:longTitle,status:'active'},draftProduct];
   await page.route('**/api/admin/products?*',route=>{
     const request=route.request();
     if(request.method()!=='POST')return route.fallback();
@@ -130,6 +131,13 @@ test('Shopify product sync identifies the connected store and reviews before imp
   for(const header of await headers.all())assert.equal(await header.getByRole('button',{name:/^About /}).count(),1);
   const update=table.locator('.badge').getByText('Update existing',{exact:true});
   const add=table.locator('.badge').getByText('Add to library',{exact:true});
+  const draftRow=table.getByRole('row').filter({hasText:draftProduct.title});
+  const draft=draftRow.getByRole('checkbox',{name:draftProduct.title,exact:true});
+  assert.equal(await draftRow.locator('.badge').getByText('Draft',{exact:true}).count(),1);
+  assert.ok(await draft.isDisabled());
+  assert.equal(await draft.isChecked(),false);
+  await draftRow.getByText(draftProduct.title,{exact:true}).click();
+  assert.equal(await draft.isChecked(),false);
   assert.equal(await update.count(),1);
   assert.equal(await add.count(),1);
   const badgeBackground=badge=>badge.evaluate(label=>getComputedStyle(label.closest('.badge')).backgroundColor);
@@ -176,6 +184,16 @@ test('Shopify product sync identifies the connected store and reviews before imp
   await review.click();
   await preview.getByRole('button',{name:'Confirm import',exact:true}).click();
   await waitForFeedback('2 products imported');
+
+  const originalCandidates=candidates;
+  candidates=[draftProduct];
+  await sync.click();
+  await review.click();
+  await draft.waitFor();
+  assert.ok(await preview.getByRole('button',{name:'Confirm import',exact:true}).isDisabled());
+  await preview.getByRole('button',{name:'Back',exact:true}).click();
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  candidates=originalCandidates;
 
   source={shop:'A long store name for the Brand Hub product catalog preview',shopDomain:'a-very-long-shopify-domain-for-the-product-catalog.myshopify.com'};
   await sync.click();

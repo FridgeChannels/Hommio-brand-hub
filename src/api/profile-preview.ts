@@ -1,10 +1,14 @@
-import {randomUUID} from "node:crypto";
 import type {IncomingMessage,ServerResponse} from "node:http";
 import {getSupabase} from "../clients/supabase.client.js";
 import {AuthError} from "../lib/auth/errors.js";
 import {isUuid} from "../repositories/hommio-brand.repo.js";
+import {recipeLibrary} from "../repositories/hommio-recipes.repo.js";
+import {newPreviewCardId,previewCardLifetime,readPreviewCommunity} from "./experience-preview.js";
+import {getCardQuikrShortcuts,quikrDeliveryUrl,readQuikrDocumentForSearch} from "./card-quikr-shortcuts.js";
+import {matchQuikrGuide} from "../hommio/quikr-interpret.js";
+import {brandChannels} from "./brand-channel.js";
 import {forYouData} from "./for-you-data.js";
-import {getRequestCustomerId} from "./tenant-context.js";
+import {requireCurrentCustomer} from "./tenant-context.js";
 import {errorJson,json,readJsonBody,toErrorMessage} from "./http.js";
 
 class InvalidProfile extends Error {}
@@ -28,39 +32,114 @@ export function profileInput(body:unknown) {
   return {channel:channel as "dtc"|"amazon",box,facts,at,draft,previous};
 }
 
-export async function readProfileScene(owner:number,input:ReturnType<typeof profileInput>) {
+type PreviewSession = {
+  owner: number; actor: string; channel: "dtc"|"amazon"; expiresAt: number;
+  surveyIds: string[]; productIds: Set<string>; campaignIds: Set<string>;
+};
+const sessions=new Map<string,PreviewSession>();
+
+export async function readProfileScene(owner:number,input:ReturnType<typeof profileInput>,actor:string) {
   const scene=await getSupabase().rpc(input.previous?"hommio_profile_for_you_history":"hommio_profile_for_you_read",{...(input.previous&&{p_previous:input.previous}),p_customer:owner,p_channel:input.channel,p_box:input.box,p_facts:input.facts,p_at:input.at,p_draft:input.draft});
   if(scene.error)throw scene.error;
   const view=(data:typeof scene.data)=>({home:forYouData(data,scene.data.presentation),placements:data.placements});
-  return {session:randomUUID(),expiresAt:Date.now()+300_000,at:scene.data.at,...(Array.isArray(scene.data.surveys)&&{surveys:scene.data.surveys}),
-      published:view(scene.data.published),projected:scene.data.projected?view(scene.data.projected):null,draftIssue:scene.data.draftIssue};
+  const session=newPreviewCardId(),now=Date.now(),expiresAt=now+previewCardLifetime;
+  const published=view(scene.data.published),projected=scene.data.projected?view(scene.data.projected):null;
+  const surveys = Array.isArray(scene.data.surveys) ? scene.data.surveys as {id:string;reason:string|null}[] : [];
+  const shown=projected??published;
+  for(const [id,entry] of sessions)if(entry.expiresAt<=now)sessions.delete(id);
+  if(sessions.size>=512)sessions.delete(sessions.keys().next().value!);
+  sessions.set(session,{owner,actor,channel:input.channel,expiresAt,surveyIds:surveys.filter(s=>!s.reason&&isUuid(s.id)).map(s=>s.id),
+    productIds:new Set(shown.home.products.map(p=>"product:"+p.id)),
+    campaignIds:new Set((shown.placements as {campaignId:string;position?:number}[])
+      .filter(p=>p.position&&p.position<=5).map(p=>"campaign:"+p.campaignId))});
+  return {session,expiresAt,at:scene.data.at,...(input.channel==="dtc"&&{surveys}),published,projected,draftIssue:scene.data.draftIssue};
+}
+
+async function readPreviewSection(session:PreviewSession,id:string,page:string|null,question?:string) {
+  const {owner,channel,surveyIds,productIds,campaignIds}=session;
+  if(page==="shopping"){
+    const recipes=await recipeLibrary(owner,channel,false);
+    return {recipes:(recipes??[]).map(recipe=>({...recipe,ingredients:recipe.ingredients.map(ingredient=>({
+      ...ingredient,product:ingredient.product&&{...ingredient.product,url:null},
+    }))}))};
+  }
+  if(page==="community")return {posts:await readPreviewCommunity(owner,channel)};
+  if(page==="quikr"){
+    const shortcuts=await getCardQuikrShortcuts(owner,channel);
+    return {shortcuts:shortcuts.filter(item=>channel==="dtc"||item.id!=="coupons")
+      .map(({id,label,url})=>({id,label,url:quikrDeliveryUrl(url)}))};
+  }
+  if(page==="quikr-search"&&question){
+    const doc=await readQuikrDocumentForSearch(owner,channel);
+    const entries=doc.entries.flatMap(entry=>{
+      if(entry.source==="coupon")return [];
+      if(entry.source==="product")return productIds.has(entry.id)?[entry]:[];
+      if(entry.source==="campaign")return campaignIds.has(entry.id)?[{...entry,url:"/p/"+id}]:[];
+      if(entry.id==="shortcut:products")return [{...entry,url:"/p/"+id+"/quikr"}];
+      if(entry.id==="shortcut:coupons")return channel==="dtc"?[{...entry,url:"/p/"+id+"/coupons"}]:[];
+      return quikrDeliveryUrl(entry.url)?[entry]:[];
+    });
+    return matchQuikrGuide(doc.body,entries,question);
+  }
+  if(page==="surveys"&&channel==="dtc"){
+    if(!surveyIds.length)return {surveys:[]};
+    const {data,error}=await getSupabase().from("hommio_survey")
+      .select("id,title,points,hommio_survey_question(id,prompt,required,options,position,question_type,rating_scale)")
+      .eq("customer_id",owner).eq("channel",channel).in("id",surveyIds);
+    if(error)throw error;
+    return {surveys:surveyIds.flatMap(id=>{
+      const row=data?.find(s=>s.id===id);
+      return row?[{id,title:row.title,points:row.points??0,questions:row.hommio_survey_question
+        .sort((a,b)=>a.position-b.position||a.id.localeCompare(b.id))
+        .map(({id,prompt,required,options,question_type,rating_scale})=>({id,prompt,required,options,
+          questionType:question_type,ratingScale:rating_scale}))}]:[];
+    })};
+  }
+  throw new InvalidProfile("Choose a preview section.");
 }
 
 export async function handleProfilePreview(req:IncomingMessage,res:ServerResponse,url:URL) {
   const options=url.pathname==="/api/admin/profile-preview/options";
+  const section=url.pathname==="/api/admin/profile-preview/section";
   res.setHeader("Cache-Control","private, no-store");
   try {
-    const owner=await getRequestCustomerId(req,res);
-    if (!(req.method==="GET"||(!options&&req.method==="POST"))) return errorJson(res,405,"Method not allowed.");
-    if (req.method==="POST"&&(req.headers["sec-fetch-site"]==="cross-site"||req.headers["content-type"]?.split(";")[0]!=="application/json"))
+    if(req.method==="POST"&&(req.headers["sec-fetch-site"]==="cross-site"||req.headers["content-type"]?.split(";")[0]!=="application/json"))
       return errorJson(res,403,"A same-origin JSON request is required.");
+    const {customer,authUser}=await requireCurrentCustomer(req,res);
+    const owner=Number(customer.id);
+    if(section){
+      const {channel}=profileInput({channel:url.searchParams.get("channel")});
+      if(!brandChannels(customer.product_line).includes(channel))return errorJson(res,403,"This channel is unavailable.");
+      const page=url.searchParams.get("page");
+      if(req.method!==(page==="quikr-search"?"POST":"GET"))return errorJson(res,405,"Method not allowed.");
+      const id=url.searchParams.get("preview")||"",preview=sessions.get(id);
+      if(!preview||preview.expiresAt<=Date.now()||preview.owner!==owner||preview.actor!==authUser.id||preview.channel!==channel)
+        return errorJson(res,404,"This preview expired or is unavailable.");
+      const body=req.method==="POST"?await readJsonBody<{question?:unknown}>(req,4000):null;
+      if(body&&(typeof body.question!=="string"||!body.question.trim()||body.question.length>500))
+        return errorJson(res,400,"Enter a short question.");
+      return json(res,200,await readPreviewSection(preview,id,page,body?.question as string|undefined));
+    }
+    if (!(req.method==="GET"||(!options&&req.method==="POST"))) return errorJson(res,405,"Method not allowed.");
     const input=profileInput(req.method==="GET"?{channel:url.searchParams.get("channel")}:await readJsonBody(req,200_000));
     const db=getSupabase(),scope={p_customer:owner,p_channel:input.channel};
     if (options) {
       const [catalog,drafts]=await Promise.all([
         db.rpc("hommio_sn_group_editor",scope),
-        db.from("hommio_campaign").select("id,name,updated_at,draftName:draft_payload->>name,liveGroups:sn_groups,startsAt:draft_payload->>startsAt,endsAt:draft_payload->>endsAt,groups:draft_payload->audienceGroups").eq("customer_id",owner).eq("channel",input.channel)
+        db.from("hommio_campaign").select("id,name,status,updated_at,draftName:draft_payload->>name,liveGroups:sn_groups,startsAt:draft_payload->>startsAt,endsAt:draft_payload->>endsAt,groups:draft_payload->audienceGroups,legacyRules:draft_payload->audience").eq("customer_id",owner).eq("channel",input.channel)
           .or("status.eq.published,draft_payload.not.is.null").order("updated_at",{ascending:false}),
       ]);
       if(catalog.error||drafts.error)throw catalog.error||drafts.error;
       const rows=drafts.data??[];
       const rules=(groups:unknown)=>Array.isArray(groups)?groups.map(({id,name,type,cardScope,batchIds,filters,exclusions})=>
         ({id,name,type,cardScope,batchIds,filters,exclusions})):null;
-      return json(res,200,{...catalog.data,publishedGroups:Object.fromEntries(rows.filter(r=>r.liveGroups).map(r=>[r.id,rules(r.liveGroups)])),
+      const namedAudiences=rows.filter(r=>r.status==="published"&&r.liveGroups);
+      return json(res,200,{...catalog.data,publishedGroups:Object.fromEntries(namedAudiences.map(r=>[r.id,rules(r.liveGroups)])),
+        publishedNames:Object.fromEntries(namedAudiences.map(r=>[r.id,r.name])),
         drafts:rows.filter(r=>r.draftName!=null).map(r=>({id:r.id,name:r.draftName||r.name,updated_at:r.updated_at,
-          startsAt:r.startsAt,endsAt:r.endsAt,groups:rules(r.groups)}))});
+          startsAt:r.startsAt,endsAt:r.endsAt,groups:rules(r.groups),audience:r.groups?undefined:r.legacyRules}))});
     }
-    json(res,200,await readProfileScene(owner,input));
+    json(res,200,await readProfileScene(owner,input,authUser.id));
   } catch(error) {
     const invalid=error instanceof InvalidProfile||error instanceof SyntaxError||object(error)&&error.code==="22023";
     const status=error instanceof AuthError?error.statusCode:invalid?400:500;

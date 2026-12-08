@@ -221,6 +221,7 @@ export interface ProductWrite {
   catalogSavedAt?: string;
   quikrDetails?: string[];
   quikrSource?: string;
+  shopifySourceFields?: { url: string | null };
 }
 
 export async function upsertProductRows(customerId: number, products: ProductWrite[]): Promise<void> {
@@ -244,6 +245,7 @@ export async function upsertProductRows(customerId: number, products: ProductWri
     classifications: product.classifications,
     ...(product.sku !== undefined && { shopify_sku: product.sku }),
     ...(product.quikrDetails !== undefined && { quikr_details: product.quikrDetails, quikr_source: product.quikrSource }),
+    ...(product.shopifySourceFields && { shopify_source_fields: product.shopifySourceFields }),
     ...(product.catalogSavedAt && { catalog_saved_at: product.catalogSavedAt }),
   })), { onConflict: "customer_id,channel,external_id" });
   fail(error);

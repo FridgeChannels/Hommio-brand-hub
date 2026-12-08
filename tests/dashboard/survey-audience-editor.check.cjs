@@ -78,6 +78,7 @@ test('read-only Preview applies a personal segment and a simulated household sub
   try{
     const ctx=await browser.newContext({viewport:{width:1280,height:900}}),page=await ctx.newPage();
     page.setDefaultTimeout(5000);
+    await ctx.grantPermissions(['local-network-access'],{origin});
     const shell=readFileSync(join(__dirname,'../../docs/design/brand-hub-v1.1/index.html'),'utf8').replace('<head>',
       '<head><base href="/brand-ui-assets/"><meta name="hommio-consumer-origin" content="http://127.0.0.1:5173">');
     await page.route(u=>u.origin===origin&&u.pathname.startsWith('/brand/'),r=>r.request().resourceType()==='document'?r.fulfill({body:shell,contentType:'text/html'}):r.continue());
@@ -86,12 +87,14 @@ test('read-only Preview applies a personal segment and a simulated household sub
     page.on('request',req=>{if(req.url().includes('/api/consumer/cards/'))writes.push(req.url());});
     page.on('pageerror',err=>errors.push(err.message));
     await page.route('**/api/admin/profile-preview/options?*',r=>r.fulfill({json:{filters:[
-      {key:'klaviyo_segment',label:'Klaviyo segment',multiple:true,options:[{label:'VIP customers',value:'vip'}]}],batches:[],drafts:[]}}));
+      {key:'klaviyo_segment',label:'Klaviyo segment',multiple:true,options:[{label:'VIP customers',value:'vip'}]}],batches:[],drafts:[],
+      publishedGroups:{'vip-campaign':[{id:'vip-audience',name:'VIP customers',type:'custom',cardScope:'all',filters:[
+        [{filter:'klaviyo_segment',operator:'any',values:['vip']}]],exclusions:[]}]}}}));
     await page.route(/\/api\/admin\/profile-preview(?:\?|$)/,r=>{
       const body=r.request().method()==='POST'?r.request().postDataJSON():{};
       requests.push(body);
       const reason=body.previous?'Already submitted on this card':body.facts?.klaviyo_segment?.includes('vip')?null:'Audience conditions do not match';
-      return r.fulfill({json:{session:crypto.randomUUID(),at:new Date().toISOString(),expiresAt:Date.now()+300000,
+      return r.fulfill({json:{session:'PREVIEW-HUB-'+crypto.randomUUID().toUpperCase(),at:new Date().toISOString(),expiresAt:Date.now()+300000,
         published:{home:{brand:'Member preview',channel:'dtc',banners:[],products:[]},placements:[]},surveys:[{id:surveyId,title:'VIP coffee survey',repeatDays:0,reason}]}});
     });
     const start=Date.now();
@@ -101,9 +104,7 @@ test('read-only Preview applies a personal segment and a simulated household sub
     await delivery.getByText('Surveys not shown (1)').click();
     await delivery.getByText('VIP coffee survey · Audience conditions do not match').waitFor();
     const cold=Date.now()-start;
-    await page.getByRole('button',{name:'Add profile tag'}).click();
-    await page.getByLabel('Profile tag',{exact:true}).selectOption('klaviyo_segment');
-    await page.getByLabel('VIP customers',{exact:true}).check();
+    await page.getByLabel('Audience',{exact:true}).selectOption({label:'VIP customers'});
     await delivery.getByText('VIP coffee survey',{exact:true}).first().waitFor();
     await delivery.getByText('Simulate a previous card submission').click();
     await delivery.getByLabel('Previously submitted at').fill('2026-12-01T09:00');

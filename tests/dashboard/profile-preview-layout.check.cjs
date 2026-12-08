@@ -34,7 +34,7 @@ async function openPreview(browser, viewport, failures = {}) {
     return route.fulfill({ json: {
       batches: [{ id: 'batch-1', label: 'DTC summer shipment' }],
       filters: [{ key: 'purchase_intent', label: 'Purchase intent', options: [{ value: 'High', label: 'High' }] }],
-      drafts: [{ id: 'draft-1', name: 'Summer draft', updated_at: '2026-12-06T10:00:00Z', startsAt: '2026-12-07T10:00:00Z' }],
+      drafts: [{ id: 'draft-1', name: 'Summer draft', updated_at: '2026-12-06T10:00:00Z', startsAt: '2090-12-07T10:00:00Z', endsAt:'2090-12-08T10:00:00Z', groups:[{name:'Shipment audience',type:'custom',cardScope:'batches',batchIds:['batch-1'],filters:[],exclusions:[]}] }],
       publishedGroups: {},
     } });
   });
@@ -48,7 +48,7 @@ async function openPreview(browser, viewport, failures = {}) {
     if (failures.scene) return route.fulfill({ status: 503, json: { error: 'For You is temporarily unavailable.' } });
     const body = route.request().method() === 'POST' ? route.request().postDataJSON() : {};
     requests.push(body);
-    return route.fulfill({ json: { session: crypto.randomUUID(), at: new Date().toISOString(), expiresAt: Date.now() + 300000,
+    return route.fulfill({ json: { session: 'PREVIEW-HUB-'+crypto.randomUUID().toUpperCase(), at: new Date().toISOString(), expiresAt: Date.now() + 300000,
       published: view([initialTitle, secondTitle]), projected: body.draft ? view([draftTitle], true) : null, surveys: [] } });
   });
   return { page, requests };
@@ -75,10 +75,8 @@ test('Preview uses common controls and keeps the phone and results usable across
     const sidebar = await visibleAt() - await page.evaluate(() => performance.getEntriesByName('preview-sidebar')[0].startTime);
     assert.ok(direct < 1000 && sidebar < 1000, `First banner drawn in ${direct}/${sidebar} ms`);
     console.log(`Fixture banner direct/sidebar ${Math.round(direct)}/${Math.round(sidebar)} ms`);
-    assert.deepEqual(await root.getByLabel('Preview channel', { exact: true }).evaluate(control => ({
-      field: control.closest('label').classList.contains('field'),
-      mode: Boolean(document.querySelector('[data-pp="published"].tab[aria-pressed="true"]')),
-    })), { field: true, mode: true });
+    assert.ok(await root.getByLabel('Audience', { exact: true }).evaluate(control => control.closest('label').classList.contains('field')));
+    assert.equal(await root.getByLabel('Preview channel', { exact: true }).count(),0);
     for (const [width, zoom] of [[809, 1], [1024, 1], [1280, 1], [1440, 1], [1920, 1], [1150, 1.5], [690, 1]]) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(scale => { document.documentElement.style.zoom = scale; }, zoom);
@@ -111,26 +109,19 @@ test('Preview keyboard controls keep focus while changing the banner and draft',
     await frame.getByRole('heading', { name: secondTitle, exact: true }).waitFor();
     assert.equal(await second.getAttribute('aria-pressed'), 'true');
     assert.ok(await second.evaluate(el => el === document.activeElement));
-    await page.getByRole('combobox', { name: 'Batch', exact: true }).selectOption('batch-1');
-    const draft = page.getByRole('combobox', { name: 'Banner draft', exact: true });
+    const draft = page.getByRole('combobox', { name: 'Campaign draft', exact: true });
     await draft.selectOption('draft-1');
     await frame.getByRole('heading', { name: draftTitle, exact: true }).waitFor();
-    const profile = page.getByRole('region', { name: 'Cardholder profile', exact: true });
-    await profile.getByText('Try this draft’s audience', { exact: true }).click();
-    await profile.getByRole('button', { name: 'Use start time', exact: true }).click();
-    await frame.getByRole('heading', { name: draftTitle, exact: true }).waitFor();
-    await page.locator('[data-preview-root][data-ready-channel="dtc"]').waitFor();
-    const published = page.getByRole('button', { name: 'Published', exact: true });
-    await published.press('Enter');
-    await frame.getByRole('heading', { name: initialTitle, exact: true }).waitFor();
-    assert.ok(await published.evaluate(el => el === document.activeElement));
-    assert.equal(await published.getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.getByRole('combobox', {name:'Audience',exact:true}).inputValue(),'0');
+    assert.ok(await page.getByRole('region', {name:'Audience scope'}).getByText('DTC summer shipment',{exact:true}).isVisible());
     assert.ok(requests.some(request => request.box === 'batch-1' && request.draft?.id === 'draft-1'));
-    assert.ok(requests.some(request => request.at === '2026-12-07T10:00:00.000Z'));
-    await page.getByRole('combobox', { name: 'Preview channel', exact: true }).selectOption('amazon');
+    assert.ok(requests.some(request => request.at === '2090-12-07T10:00:00.000Z'));
+    await draft.selectOption('');
+    await frame.getByRole('heading', { name: initialTitle, exact: true }).waitFor();
+    assert.equal(await draft.inputValue(), '');
+    await page.getByRole('combobox', { name: 'Sales channel', exact: true }).selectOption('amazon');
     await page.locator('[data-preview-root][data-ready-channel="amazon"]').waitFor();
     assert.equal(await draft.inputValue(), '');
-    assert.ok(await page.getByRole('button', { name: 'With draft', exact: true }).isDisabled());
   } finally { await browser.close(); }
 });
 
@@ -143,15 +134,15 @@ test('Preview retries the scene and profile options independently', async () => 
     const status = page.locator('[data-preview-status]');
     const options = page.locator('[data-pp-options-error]');
     await status.getByText('For You is temporarily unavailable.', { exact: true }).waitFor();
-    await options.getByText('Could not read profile options.', { exact: true }).waitFor();
+    await options.filter({hasText:'Could not read profile options.'}).waitFor();
     failures.scene = false;
     await status.getByRole('button', { name: 'Retry', exact: true }).click();
     await page.frameLocator('iframe[title="Consumer For You"]').getByRole('heading', { name: initialTitle, exact: true }).waitFor();
     await status.waitFor({ state: 'hidden' });
-    assert.ok(await page.getByRole('combobox', { name: 'Batch', exact: true }).isDisabled());
+    assert.ok(await page.getByRole('combobox', { name: 'Audience', exact: true }).isDisabled());
     failures.options = false;
     await options.getByRole('button', { name: 'Retry options', exact: true }).click();
     await options.waitFor({ state: 'hidden' });
-    assert.ok(await page.getByRole('combobox', { name: 'Batch', exact: true }).isEnabled());
+    assert.ok(await page.getByRole('combobox', { name: 'Audience', exact: true }).isEnabled());
   } finally { await browser.close(); }
 });

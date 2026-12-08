@@ -36,7 +36,8 @@ for(const board of ['overview','conversion','quikr','utility','belonging','rewar
 assert.match(analytics,/Active Household/)
 assert.match(analytics,/Attributed revenue/)
 const identityPage=page('/brand/settings/identity')
-for(const label of ['Brand logo','Primary color','Secondary color','Official Website']) assert.ok(identityPage.includes(label),'Brand identity missing '+label)
+for(const label of ['Brand logo','Primary color','Secondary color']) assert.ok(identityPage.includes(label),'Brand identity missing '+label)
+assert.doesNotMatch(identityPage,/Official Website|id="in-site"/)
 assert.doesNotMatch(identityPage, /id="in-font"|id="in-preview-cta"/, 'Use the consumer app’s typography and actual experience')
 assert.ok(identityPage.includes('<iframe'), 'Brand identity embeds the consumer experience')
 

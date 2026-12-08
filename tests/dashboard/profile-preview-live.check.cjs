@@ -28,59 +28,36 @@ const [,,email,password]=readFileSync(process.env.HOMMIO_QA_LOGIN_FILE,'utf8').s
    const real=await card.json(), {published}=await profile.json();
    for(const key of ['banners','products','brand','storefront','channel'])assert.deepEqual(real[key],published.home[key],channel+' '+key);
  }
- const options=await (await ctx.request.get(origin+'/api/admin/profile-preview/options?channel=dtc')).json();assert.equal(options.filters.length,13);
- await page.evaluate(()=>{
-   document.addEventListener('change',()=>{window.qaBatchStart=performance.now();},{capture:true,once:true});
-   function painted(event){
-     if(!window.qaBatchStart||event.source!==document.querySelector('iframe')?.contentWindow||event.data?.type!=='hommio-for-you-painted')return;
-     requestAnimationFrame(()=>{window.qaBatchPaint=Math.round(performance.now()-window.qaBatchStart);});
-     removeEventListener('message',painted);
+ const options=await (await ctx.request.get(origin+'/api/admin/profile-preview/options?channel=dtc')).json();
+ assert.ok(options.filters.some(f=>f.key==='engagement_level'));
+ const groups=Object.entries(options.publishedGroups).flatMap(([id,groups])=>groups.map((group,index)=>({group,value:id+'/'+index})));
+ const batchAudience=groups.find(({group})=>group.cardScope==='batches'&&group.batchIds.length);
+ if(batchAudience){
+   const audience=page.getByRole('combobox',{name:'Audience',exact:true});
+   await audience.selectOption(batchAudience.value);
+   await page.locator('[data-preview-root][data-ready-channel="dtc"]').waitFor();
+   const scope=page.getByRole('region',{name:'Audience scope'});
+   const labels=batchAudience.group.batchIds.map(id=>options.batches.find(box=>box.id===id)?.label||id);
+   for(const label of labels)assert.ok((await scope.innerText()).includes(label),label);
+   await audience.selectOption('');
+ }
+ const draft=page.getByRole('combobox',{name:'Campaign draft',exact:true});
+ if(options.drafts.length){
+   const [response]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/admin/profile-preview')&&
+      r.request().postDataJSON()?.draft?.id===options.drafts[0].id),
+     draft.selectOption(options.drafts[0].id)]);
+   const scene=await response.json();
+   if(scene.draftIssue)await page.getByText(scene.draftIssue,{exact:true}).first().waitFor();
+   else{
+     const groupId=options.drafts[0].groups?.[0]?.id||null;
+     const position=scene.projected.placements.find(row=>row.draft&&(row.groupId||null)===groupId)?.position;
+     if(position&&position<=5)await frame.getByRole('heading',{name:scene.projected.home.banners[position-1].title,exact:true}).waitFor();
    }
-   addEventListener('message',painted);
- });
- await Promise.all([page.waitForResponse(r=>r.url().includes('profile-preview')&&r.request().method()==='POST'),
-   page.getByLabel('Batch',{exact:true}).selectOption('2a851954-f482-473f-879b-24a9a6a6567d')]);
- await page.waitForFunction(()=>document.querySelector('[data-preview-root]')?.dataset.readyChannel==='dtc');
- await page.waitForFunction(()=>Number.isFinite(window.qaBatchPaint));
- const switchMs=await page.evaluate(()=>window.qaBatchPaint);
- await page.getByRole('button',{name:'Add profile tag'}).click();
- await page.getByLabel('Profile tag',{exact:true}).selectOption('engagement_level');
- await page.getByLabel('Engagement Level',{exact:true}).selectOption({label:'Highly Active'});
- await page.getByLabel('Banner draft',{exact:true}).selectOption({label:'Audience Preview · Batch and interests'});
- await page.getByRole('button',{name:'With draft',exact:true}).click();
- await page.getByText('Active batch members',{exact:false}).first().waitFor();
- await frame.getByRole('heading',{name:/Channel welcome|Selected batch offer/}).waitFor({timeout:22000});
- const suggestion=page.getByRole('button',{name:'Use example for Active batch members'});
- await page.getByText('Try this draft’s audience',{exact:true}).click();
- await suggestion.click();
- await page.getByRole('button',{name:'Apply example profile'}).click();
- await page.getByText('Active batch members',{exact:false}).first().waitFor();
- await page.getByRole('button',{name:'Published',exact:true}).click();
- await frame.getByRole('heading',{name:first,exact:true}).first().waitFor({timeout:22000});
- await page.getByLabel('Preview channel',{exact:true}).selectOption('amazon');
- await page.waitForFunction(()=>document.querySelector('[data-preview-root]')?.dataset.readyChannel==='amazon');
- assert.equal(await page.getByLabel('Batch',{exact:true}).inputValue(),'');
- assert.equal(await page.getByLabel('Banner draft',{exact:true}).inputValue(),'');
- assert.equal(await frame.getByRole('link',{name:'Coupons',exact:true}).count(),0);
- await page.getByLabel('Preview channel',{exact:true}).selectOption('dtc');
- await page.waitForFunction(()=>document.querySelector('[data-preview-root]')?.dataset.readyChannel==='dtc');
- await page.getByRole('link',{name:'Brand identity',exact:true}).click();
- await page.locator('#in-name').fill('Unsaved QA appearance');
- await page.getByRole('button',{name:'Open preview',exact:true}).click();
- await frame.getByRole('heading',{name:'More Unsaved QA appearance'}).waitFor();
- await page.getByRole('button',{name:'Published',exact:true}).click();
- await page.waitForFunction(()=>document.querySelector('[data-pp="published"]')?.getAttribute('aria-pressed')==='true');
- await page.goBack({waitUntil:'commit'});
- await page.locator('#in-name').waitFor();
- assert.equal(await page.locator('#in-name').inputValue(),'Unsaved QA appearance');
- await page.goto(origin+'/brand/magnets/campaigns/new',{waitUntil:'commit'});
- await page.getByLabel('Banner name',{exact:true}).fill('Unsaved proof');
- await page.getByRole('button',{name:'Open preview',exact:true}).click();
- await page.getByText('Unsaved proof · Editor snapshot',{exact:true}).waitFor({state:'attached'});
- await page.locator('[data-preview-status]').getByText(/Choose|Complete/i).waitFor();
- await page.getByRole('button',{name:'Published',exact:true}).click();
- await frame.locator('.recommendation').waitFor();
+   await draft.selectOption('');
+ }
+ await frame.getByRole('heading',{name:first,exact:true}).first().waitFor();
+ assert.equal(await page.getByRole('button',{name:/^(Published|With draft)$/}).count(),0);
  assert.deepEqual(cardWrites,[]);
- console.log('QA passed',JSON.stringify({published:first,channels:['dtc','amazon'],cardRequests:cardWrites.length,switchMs}));
+ console.log('QA passed',JSON.stringify({published:first,channels:['dtc','amazon'],cardRequests:cardWrites.length,savedDrafts:options.drafts.length}));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

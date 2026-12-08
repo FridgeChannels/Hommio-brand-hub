@@ -274,7 +274,7 @@ export const handleRequest: RequestListener = async (req, res) => {
     if (handled) return;
   }
 
-  if (pathname === "/api/admin/profile-preview" || pathname === "/api/admin/profile-preview/options") {
+  if (pathname === "/api/admin/profile-preview" || pathname === "/api/admin/profile-preview/options" || pathname === "/api/admin/profile-preview/section") {
     await handleProfilePreview(req,res,url);
     return;
   }

@@ -8,7 +8,7 @@
 
 ### 12 月 2 日实卡验收更新
 
-- `GET /api/consumer/cards/:sn/records` 的 `appearance` 来自 Settings → Brand identity。积分卡优先用 `appearance.wordmarkUrl`，其次 `appearance.logoUrl`，然后显示品牌名。`shopUrl` 是从品牌 HTTPS Website URL 解析的通用已领券购物入口，支持现有归因规则。没有官网时通用券隐藏购物按钮。Shopify 专属券使用下文的券级地址规则。
+- `GET /api/consumer/cards/:sn/records` 的品牌外观来自 Settings → Brand identity。积分卡优先用 `appearance.wordmarkUrl`，其次 `appearance.logoUrl`，然后显示品牌名。`shopUrl` 是从品牌当前绑定的 Shopify URL 解析的通用已领券购物入口，支持现有归因规则。没有有效 Shopify 绑定时通用券隐藏购物按钮。Shopify 专属券使用下文的券级地址规则。
 - 搜索对已经通过本卡目的地检查的条目先匹配完整标题。唯一命中直接返回品牌保存的结果，同名需要补充说明，其余请求沿用已配置的匹配服务。
 - 实卡 Quikr 首屏调用 `GET /api/consumer/cards/:sn/quikr?view=menu`。返回正式卡的 sn、brand、channel、outboundPolicy 和 shortcuts（id、label）。Amazon 省略 coupons。选择商品时读取本卡首页目录，选择服务时再读取完整 Quikr 配置并依照当前归因设置解析链接。发布顺序为品牌后台、消费者端。
 - `GET /api/consumer/cards/:sn/quikr` 返回五个快捷入口的 id、label、url。商品和券读取当前卡可访问的内容，订阅、物流、订单帮助读取品牌在对应渠道保存的服务地址。快捷按钮无需模型调用。语音使用浏览器识别，先显示可编辑文字，再由持卡人提交到原 POST 接口。
@@ -304,7 +304,7 @@ Recipes V1.0 的正式 `/shopping` 响应保留旧的 `body`、`ingredients[].am
 
 ### Brand Hub · Settings → Preview
 
-品牌运营在 Settings → Preview 选择渠道、箱子和画像标签，查看发布内容或叠加当前编辑草稿。品牌后台通过 `/api/admin/profile-preview` 读取对应品牌的模拟首页，消费者应用在 `/for-you-preview.html` 内接收并绘制只读的 For You 数据，不访问登记卡会话。Campaign Review 的 Preview by SN 继续使用当前登记卡的只读结果。
+品牌运营在 Settings → Preview 继承当前渠道，按已保存的 Audience 查看发布内容或直接应用所选 Banner 草稿。品牌后台通过 `/api/admin/profile-preview` 读取对应品牌的模拟首页，消费者应用在 `/for-you-preview.html` 内接收并绘制只读的 For You 数据，不访问登记卡会话。独立的实卡预览链接继续使用当前登记卡的只读结果。
 
 ### Brand Hub 的食谱预览
 
@@ -391,7 +391,7 @@ Campaign 和 Survey 的等级条件只使用本次顾客的 Toki 等级。品牌
 
 本机操作入口为 [Brand Hub Toki coupon test](http://127.0.0.1:4180/brand/resources/rewards?channel=dtc&mode=toki-test)。点击 **Sync sample directory** 和 **Open sample wallet**。Sam 有 60 分，只能看到 100 分的 **Free shipping**，余额不足。Alex 有 150 分，还能看到 120 分的 **VIP $15 off**，选择 **Redeem → Confirm redemption** 后余额为 30，券码为 `SAMPLE-VIP15-ALEX`。换成 Sam 或 Guest 验证个人数据。回后台点 **Reset sample test** 可重新开始。两页使用同一浏览器且保持相同主机名。
 
-DTC 的 `/records` 现在可为已发 Shopify 券返回独立的 `coupons[].shopUrl`。存在该字段时消费者使用它，`null` 表示当前不能生成带归因的同店链接。没有该字段的券使用钱包的 `shopUrl`，其来源为已发布的 Brand identity → Website URL。
+DTC 的 `/records` 可为已发 Shopify 券返回独立的 `coupons[].shopUrl`。存在该字段时消费者使用它，`null` 表示当前不能生成带归因的同店链接。没有该字段的券使用钱包的 `shopUrl`，其来源为 Settings → Integrations → Shopify 中当前有效绑定的 Shopify URL。
 
 ## 品牌条件如何决定一张登记卡的可见内容（2026-12-04）
 
@@ -427,9 +427,13 @@ Campaign Audience 自 2026-12-04 起可对各组独立限制 Batch。消费者�
 
 ### Settings → Preview 与 For You（2026-12-04）
 
-品牌后台入口为 `/brand/settings/preview`。经品牌会话鉴权，按当前渠道读取选项和首页。传入一张模拟卡的单个 Batch、已知标签值、可选时刻和一个草稿引用或编辑快照。已发布和草稿使用同一时刻。未选择的标签为未知；模拟卡无会员身份和个人券包。
+品牌后台入口为 `/brand/settings/preview`。经品牌会话鉴权，按当前渠道读取选项和首页。2026-12-08 起页面使用已存 Audience，显示其批次和筛选，并从该范围内构造一个模拟箱和已知标签值。选择 Banner 草稿会直接打开该草稿匹配的消费者 Banner；排期外自动按草稿开始时刻查看，界面不提供时间选择。API 仍接收单个 Batch、标签、可选时刻和一个草稿引用或编辑快照。模拟卡无真实会员身份和个人券包。
 
-消费者构建包含独立入口 `/for-you-preview.html`，它与实卡页面共用 CardHomeSurface、RecommendationSurface 和底部导航。品牌后台通过 `HOMMIO_CONSUMER_ORIGIN` 选择该构建。每个发布构建都应设置 `VITE_HOMMIO_BRAND_HUB_ORIGIN` 为品牌后台的精确 HTTPS Origin，包括两端共用域名的隔离候选。跨域部署还需在站点的嵌入策略中允许该后台。两端校验消息来源及对应窗口。只向 iframe 发送当前版本的公开首页字段，五分钟后清空。滑动、切换位置在本地完成，购买、购物、会员与事件接口都不从此入口调用。正式卡继续按 SN 及其已核实的个人状态取数。
+消费者构建包含独立入口 `/for-you-preview.html`，它与实卡页面共用 CardHomeSurface、RecommendationSurface 和底部导航。品牌后台通过 `HOMMIO_CONSUMER_ORIGIN` 选择该构建。每个发布构建都应设置 `VITE_HOMMIO_BRAND_HUB_ORIGIN` 为品牌后台的精确 HTTPS Origin，包括两端共用域名的隔离候选。跨域部署还需在站点的嵌入策略中允许该后台。两端校验消息来源及对应窗口。首次绘制使用当前版本的公开首页字段，五分钟后清空。滑动、切换位置在本地完成，购买、购物、会员与事件接口都不从此入口调用。正式卡继续按 SN 及其已核实的个人状态取数。
+
+手机框走正式消费者的页面和路由。父页用当前 Audience 和草稿生成五分钟的 `PREVIEW-HUB-` 卡会话，消费者的卡请求由 iframe 内的预览处理器接收。当前身份、品牌和渠道通过父页鉴权，使用 `GET /api/admin/profile-preview/section?channel=dtc|amazon&preview=<会话>&page=shopping|community|quikr|surveys` 延迟读取已发布内容。父页经 `hommio-for-you-section` 和 `hommio-for-you-section-result` 校验来源、窗口、当前场景与请求标识。Quikr 文本使用同一端点的 `POST`，取 `page=quikr-search` 和 `{question}`，沿正式品牌指南匹配当前可见商品、活动和快捷入口。
+
+清单、收藏、试答、示例积分与券仅保存在本次 iframe 内存。切换 Audience、草稿或渠道重新创建会话，旧会话的操作状态清空。Earn points 只读取模拟受众命中的问卷。DTC 钱包内的示例状态用于本次验收，Amazon 省略 Coupons。外部购买、登录、语音、实际发券和消费者事件走各自的独立集成验收。
 
 本机 Brand Hub 仍由 4180 提供前后端。消费者端沿用自己的 5173；开发服务器可直接提供最新构建的 iframe，消费者源文件编辑后自动回到 Vite 模块，下一次构建后再使用产物。
 
@@ -441,7 +445,7 @@ My Store 实店须用 Tuft & Paw（826）测试顾客核对个人信息、实点
 
 ### 2026-12-05 · 消费者品牌外观合同
 
-正式首页、DTC 钱包和 Quikr 菜单的 `appearance` 可含 `name`、`logoUrl`、`wordmarkUrl`、`primaryColor`、`secondaryColor`、`websiteUrl`。DTC、Amazon 读同一品牌默认值，已有卡按已核实归属回读旧值。首页品牌官网链接保留所配置的地址，商品、Banner、券和会员兑换各走自己的来源。Settings → Preview 同字段更新单次草稿、禁用出站点击。DTC 钱包页头和积分卡用 `appearance.wordmarkUrl` 显示字标，缺失或图片损坏则尝试品牌 Logo、再显示品牌名。积分领券详情同样优先选择字标或 Logo。`records.logoUrl` 为旧客户端保留，值取品牌字标或 Logo。Brand identity 表单保留存储的字标并隐藏其编辑控件。
+正式首页、DTC 钱包和 Quikr 菜单的 `appearance` 可含 `name`、`logoUrl`、`wordmarkUrl`、`primaryColor`、`secondaryColor`、`websiteUrl`。DTC、Amazon 读同一品牌默认值，已有卡按已核实归属回读外观。`websiteUrl` 取当前有效 Shopify URL 的 HTTPS 根地址，未绑定时省略。商品、Banner、专属券和会员兑换各走自己的来源。Settings → Preview 复用正式消费端外观字段、禁用出站点击。DTC 钱包页头和积分卡用 `appearance.wordmarkUrl` 显示字标，缺失或图片损坏则尝试品牌 Logo、再显示品牌名。积分领券详情同样优先选择字标或 Logo。`records.logoUrl` 为旧客户端保留，值取品牌字标或 Logo。Brand identity 表单保留存储的字标并隐藏其编辑控件。
 
 本机正式卡已接入 `loyalty.tierBenefits`（主等级说明）、`availableBenefits`（个人已确认可用）、`benefitsUnavailable`（供应商未能核实权益）及 `walletUrl`（品牌保存的兑换地址）。个人信息读完后再验本机同卡会话，退出时隐藏原账号结果；面向消费者的响应省略用于调用旧兑换 SDK 的供应商顾客号。实测 Coupons、Me 及 Earn 旧链接的浏览器用例通过。
 

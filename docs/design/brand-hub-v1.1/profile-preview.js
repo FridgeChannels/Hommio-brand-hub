@@ -1,11 +1,9 @@
 (() => {
   const H=window.Hub, h=H.h, path='/brand/settings/preview', api='/api/admin/profile-preview';
-  const sectionKeys={
-    'Price & Promotion':['price_preference','price_sensitivity','coupon_engagement'],
-    'Shopping Behavior':['shopping_list_interest','purchase_intent','replenishment_cycle','purchase_history','subscription_interest'],
-    'Household Profile':['household_size','active_time','engagement_level'],
-    'Content Interests':['content_interest','recipe_interest'],
-  };
+  const allCards='All registered cards in this channel';
+  const operators={is:'Is',is_not:'Is not',any:'Is any of',all:'Is all of',none:'Is none of',
+    contains:'Contains',not_contains:'Does not contain'};
+  const negative=op=>['is_not','none','not_contains'].includes(op);
   let handoff, active;
   H.openProfilePreview=values=>{handoff={...values,channel:H.channel()}; H.go(path);};
   const field=(name,input)=>'<label class="field"><span>'+h(name)+'</span>'+input.replace(/^<(select|input)\b/,'<$1 aria-label="'+h(name)+'"')+'</label>';
@@ -14,22 +12,12 @@
   const spinner='<span class="ui-spinner" aria-hidden="true"></span>';
   const disclosure=(label,content)=>'<details class="pp-disclosure"><summary><span>'+h(label)+'</span>'+H.icon('chevron-down',16)+
     '</summary><div class="pp-disclosure-body">'+content+'</div></details>';
-  H.page(path,()=>H.head({crumb:'Settings',title:'Preview',desc:'Preview the For You experience for a simulated cardholder.'})+
+  H.page(path,()=>H.head({crumb:'Settings',title:'Preview',desc:'See For You through the eyes of a cardholder.'})+
     '<div class="pp-workspace"><div class="pp-layout" data-preview-root><section class="panel pp-profile" aria-labelledby="pp-profile-title">'+
-    '<header class="panel-head"><h2 id="pp-profile-title">Cardholder profile</h2></header><div class="panel-body">'+
-    '<div class="pp-form-section">'+
-    field('Preview channel','<select data-pp="channel">'+option('dtc','DTC',H.channel())+option('amazon','Amazon',H.channel())+'</select>')+
-    '<div data-pp-box></div></div><section class="pp-form-section" aria-labelledby="pp-tags-title"><div><h3 id="pp-tags-title">Profile tags</h3>'+
-    '<p class="small muted">Tags you leave unset are treated as unknown.</p></div><div class="pp-tags" data-pp-tags></div></section>'+
-    '<div class="pp-form-section"><div class="pp-control-group">'+field('Preview time','<input type="datetime-local" data-pp="at" aria-describedby="pp-time-help">')+
-    '<small class="muted" id="pp-time-help">'+h(Intl.DateTimeFormat().resolvedOptions().timeZone)+' · Leave blank to use the current time.</small></div>'+
-    '<div class="pp-control-group" data-pp-drafts></div><div data-pp-draft-guide hidden></div></div>'+
-    '<div class="ui-notice error" data-pp-options-error role="status" hidden></div></div></section>'+
-    '<section class="panel pp-result" aria-labelledby="pp-result-title"><header class="panel-head"><h2 id="pp-result-title">Consumer For You</h2>'+
-    '<div class="tabs pp-modes" role="group" aria-label="Preview version">'+
-    '<button type="button" class="tab active" data-pp="published" aria-pressed="true">Published</button>'+
-    '<button type="button" class="tab" data-pp="with-draft" aria-pressed="false" disabled>With draft</button></div></header>'+
-    '<div class="pp-result-body"><div class="pp-stage"><div class="pp-phone"><iframe title="Consumer For You" sandbox="allow-scripts allow-same-origin" referrerpolicy="origin"></iframe>'+
+    '<header class="panel-head"><h2 id="pp-profile-title">Cardholder profile</h2></header><div class="panel-body stack">'+
+    '<div data-pp-audiences></div><div data-pp-drafts></div><div data-pp-options-error class="ui-notice error" role="status" hidden></div></div></section>'+
+    '<section class="panel pp-result" aria-labelledby="pp-result-title"><header class="panel-head"><h2 id="pp-result-title">Consumer For You</h2></header>'+
+    '<div class="pp-result-body"><div class="pp-stage"><div class="pp-phone"><iframe title="Consumer For You" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="origin"></iframe>'+
     '<div class="pp-cover" role="status" data-preview-status>'+spinner+'<span>Loading For You…</span></div></div></div>'+
     '<aside class="pp-delivery" aria-label="Preview details" data-pp-delivery></aside></div></section></div></div>');
   async function read(url,body,signal) {
@@ -49,8 +37,8 @@
   function mount(root) {
     const channel=H.channel(), incoming=handoff?.channel===channel?handoff:null;
     handoff=null;
-    const state={channel,box:'',facts:{},previous:null,tags:[],adding:false,at:'',draft:incoming?.draft||null,
-      appearance:incoming?.appearance,mode:incoming?'draft':'published',catalog:null,scene:null,ready:false,index:0,serial:0};
+    const state={previous:null,draft:incoming?.draft||null,audience:incoming?.draft?'0':'',publishedAudience:'',
+      appearance:incoming?.appearance||null,catalog:null,scene:null,ready:false,index:0,serial:0};
     const placeholder=root.querySelector('iframe'), cover=root.querySelector('[data-preview-status]');
     const preloaded=document.getElementById('preloaded-for-you');
     const frame=preloaded||placeholder;
@@ -61,120 +49,135 @@
     }
     const get=attr=>root.querySelector('[data-pp-'+attr+']');
     const origin=document.querySelector('meta[name="hommio-consumer-origin"]')?.content;
-    let controller, expiry, handshake, currentSession, example, catalogPending=false, displayRevision=0;
-    let focusMore=H.ctx.query.get('section')==='more';
+    let controller, expiry, handshake, currentSession, catalogPending=false, displayRevision=0;
+    const sectionReads=new Map();
     const lifetime=new AbortController();
     const live=()=>root.isConnected&&!lifetime.signal.aborted;
     active={root,dispose(){controller?.abort();lifetime.abort();clearTimeout(expiry);clearTimeout(handshake);}};
+    let focusMore=H.ctx.query.get('section')==='more';
     function showCover(message,{retry=false,loading=false}={}){
+      frame.inert=true;
       cover.hidden=false;
       cover.innerHTML=(loading?spinner:'')+'<span>'+h(message)+'</span>'+(retry?button('Retry','retry',{size:'sm'}):'');
     }
-    function catalogControls() {
-      const {catalog,box,draft}=state;
-      get('box').innerHTML=field('Batch','<select data-pp="box"'+(!catalog?' disabled':'')+'>'+option('','Unspecified',box)+
-        (catalog?.batches||[]).map(b=>option(b.id,b.label,box)).join('')+'</select>');
-      const selected=draft?.snapshot?'editor':draft?.id||'';
-      const hasDrafts=Boolean(incoming?.draft||catalog?.drafts?.length);
-      const draftPlaceholder=catalog&&!hasDrafts?'No saved drafts':'Select a draft';
-      get('drafts').innerHTML=field('Banner draft','<select data-pp="draft"'+(!catalog||incoming?.appearance||!hasDrafts?' disabled':'')+'>'+option('',draftPlaceholder,selected)+
-        (incoming?.draft?option('editor',(incoming.name||'Banner')+' · Editor snapshot',selected):'')+
-        (catalog?.drafts||[]).map(d=>option(d.id,d.name,selected)).join('')+'</select>')+
-        (incoming?.appearance?'<small class="muted">Brand identity · Editor snapshot</small>':
-          draft?'<small class="muted">'+h(draft.snapshot?'Current editor snapshot':('Saved '+new Date(catalog?.drafts.find(d=>d.id===draft.id)?.updated_at||Date.now()).toLocaleString()))+'</small>':'');
-      tags();
-    }
-    function tags(){
-      const filters=state.catalog?.filters||[];
-      const rows=state.tags.map(key=>{
-        const f=filters.find(f=>f.key===key);if(!f)return '';
-        const values=state.facts[key]||[];
-        const picker=f.multiple?'<fieldset class="pp-checks"><legend>'+h(f.label)+'</legend>'+
-          f.options.map(o=>'<label><input type="checkbox" data-fact="'+h(key)+'" value="'+h(o.value)+'"'+(values.includes(o.value)?' checked':'')+'>'+h(o.label)+'</label>').join('')+'</fieldset>':
-          field(f.label,'<select data-fact="'+h(key)+'">'+option('','Unknown',values[0])+f.options.map(o=>option(o.value,o.label,values[0])).join('')+'</select>');
-        return '<div class="pp-tag">'+picker+button('Remove '+f.label,'remove',{iconOnly:true,icon:'close',size:'sm',attrs:{'data-key':key}})+'</div>';
-      });
-      const available=filters.filter(f=>!state.tags.includes(f.key));
-      if(state.adding){
-        const groups=new Map();
-        for(const f of available){
-          const category=f.category||Object.keys(sectionKeys).find(k=>sectionKeys[k].includes(f.key))||'Other';
-          if(!groups.has(category))groups.set(category,[]);
-          groups.get(category).push(option(f.key,f.label));
-        }
-        rows.push(field('Profile tag','<select data-pp="add-key">'+option('','Choose a tag','')+
-          [...groups].map(([k,opts])=>'<optgroup label="'+h(k)+'">'+opts.join('')+'</optgroup>').join('')+'</select>'));
-      }else rows.push(button('Add profile tag','add',{icon:'plus',size:'sm',attrs:{disabled:!available.length}}));
-      get('tags').innerHTML=rows.join('');
-    }
-    function modes(){
-      const published=root.querySelector('[data-pp="published"]'), draft=root.querySelector('[data-pp="with-draft"]');
-      draft.disabled=!state.draft&&!state.appearance;
-      published.classList.toggle('active',state.mode==='published');
-      published.setAttribute('aria-pressed',state.mode==='published');
-      draft.classList.toggle('active',state.mode==='draft');
-      draft.setAttribute('aria-pressed',state.mode==='draft');
-    }
-    const key=r=>r.campaignId+'/'+(r.groupId||'');
-    function draftGuide(){
-      const record=state.draft?.snapshot||state.catalog?.drafts.find(d=>d.id===state.draft?.id);
-      if(!record||state.mode!=='draft')return '';
-      const groups=record.audienceGroups||record.groups||[], starts=new Date(record.startsAt);
-      let html='';
-      if(Number.isFinite(starts.getTime()))html+='<p class="small muted">Starts '+h(starts.toLocaleString())+'</p>'+button('Use start time','start-time',{size:'sm'});
-      for(const [index,g] of groups.entries())html+=button('Use example for '+g.name,'example',{size:'sm',attrs:{'data-group':index}});
-      return disclosure('Try this draft’s audience',html+'<div data-pp-example hidden></div>');
-    }
     function draftRecord(){return state.draft?.snapshot||state.catalog?.drafts.find(d=>d.id===state.draft?.id);}
-    function groupExample(g) {
-      const catalog=state.catalog;
-      if(!catalog)return {issue:'Profile options are still loading.'};
-      const label=key=>catalog.filters.find(f=>f.key===key)?.label||key;
-      const explain=rules=>rules.map(c=>c.map(r=>label(r.filter)+' '+r.operator+' '+r.values.join(', ')).join(' AND ')).join(' OR ');
-      if(g.type!=='custom'||g.exclusions?.length)return {issue:'Set the profile manually. Exclusions: '+explain(g.exclusions||[])};
-      const box=g.cardScope==='batches'?catalog.batches.find(b=>g.batchIds.includes(b.id)):catalog.batches.find(b=>b.id===state.box);
-      if(g.cardScope==='batches'&&!box)return {issue:'This Audience needs an available Batch.'};
-      for(const clause of g.filters?.length?g.filters:[[]]){
-        const facts={};let ok=true;
-        for(const r of clause){
-          const f=catalog.filters.find(f=>f.key===r.filter);
-          if(!f||!['all','any','is','contains'].includes(r.operator)){ok=false;break;}
-          const chosen=r.operator==='all'?r.values:r.values.slice(0,1);
-          const values=[...new Set([...(facts[r.filter]||[]),...chosen])];
-          if(!chosen.length||(!f.multiple&&values.length!==1)||values.some(v=>!f.options.some(o=>o.value===v))){ok=false;break;}
-          facts[r.filter]=values;
-        }
-        if(ok)return {box:box?.id||'',facts,description:'Batch · '+(box?.label||'Unspecified')+'; '+
-          (Object.entries(facts).map(([k,v])=>label(k)+' · '+v.map(value=>catalog.filters.find(f=>f.key===k)?.options.find(o=>o.value===value)?.label||value).join(', ')).join('; ')||'All tags unknown')+'. Other tags will be cleared.'};
-      }
-      return {issue:'Set the profile manually: '+explain(g.filters||[])};
+    function draftGroups(record) {
+      const groups=record?.audienceGroups||record?.groups;
+      if(groups?.length)return groups;
+      const rules=record?.audience||[];
+      const batchIds=rules.filter(r=>r.kind==='batch'&&r.boxId).map(r=>r.boxId);
+      const filters=rules.filter(r=>r.kind==='dimension'&&typeof r.value==='string').map(r=>{
+        const legacy={membership_tier:'toki_tier',shopping_ingredient:'shopping_list_interest'};
+        const filter=legacy[r.dimensionKey]||r.dimensionKey;
+        let value=r.value;
+        if(r.dimensionKey==='shopping_ingredient')value='item:'+value.toLowerCase();
+        if(r.dimensionKey==='membership_tier')value=filterOptions(filter).find(o=>o.label.toLowerCase()===value.toLowerCase())?.value||value;
+        return {filter,operator:'is',values:[value]};
+      });
+      return [{name:'Campaign audience',type:'custom',cardScope:batchIds.length?'batches':'all',batchIds,filters:filters.length?[filters]:[]}];
     }
-    function matchBasis(row){
-      const record=row.draft?draftRecord():null;
-      const groups=row.draft?(record?.groups||record?.audienceGroups):state.catalog?.publishedGroups[row.campaignId];
-      const group=groups?.find(g=>g.id===row.groupId);
-      if(!group)return '';
-      const catalog=state.catalog;
-      const rules=clauses=>clauses.map(c=>c.map(r=>{
-        const f=catalog?.filters.find(f=>f.key===r.filter);
-        return (f?.label||r.filter)+' '+r.operator+' '+r.values.map(v=>f?.options.find(o=>o.value===v)?.label||v).join(', ');
-      }).join(' AND ')).join(' OR ');
-      return [group.cardScope==='batches'?'Batch · '+(catalog?.batches.find(b=>b.id===state.box)?.label||'unspecified'):'All channel cards',
-        group.filters?.length?rules(group.filters):'',group.exclusions?.length?'Excludes · '+rules(group.exclusions):''].filter(Boolean).join(' · ');
+    function audiences() {
+      if(state.draft)return draftGroups(draftRecord()).map((group,index)=>({group,value:String(index)}));
+      return Object.entries(state.catalog?.publishedGroups||{}).flatMap(([id,groups])=>groups.map((group,index)=>
+        ({group,value:id+'/'+index,campaign:state.catalog.publishedNames?.[id]})));
+    }
+    function catalogControls() {
+      const {catalog,draft}=state;
+      const selected=draft?.snapshot?'editor':draft?.id||'';
+      get('drafts').innerHTML=field('Campaign draft','<select data-pp="draft"'+(!catalog?' disabled':'')+'>'+
+        option('',catalog&&!catalog.drafts.length&&!incoming?.draft?'No saved drafts':'Select a draft',selected)+
+        (incoming?.draft?option('editor',(incoming.name||'Campaign')+' · Editor snapshot',selected):'')+
+        (catalog?.drafts||[]).map(d=>option(d.id,d.name,selected)).join('')+'</select>');
+      audienceControls();
+    }
+    const batchLabel=id=>state.catalog?.batches.find(b=>b.id===id)?.label||id;
+    const filterDef=key=>state.catalog?.filters.find(f=>f.key===key);
+    const filterOptions=key=>filterDef(key)?.options||[];
+    const ruleValue=(rule,value)=>filterOptions(rule.filter).find(o=>o.value===value)?.label||value;
+    const ruleText=rule=>[filterDef(rule.filter)?.label||rule.filter,operators[rule.operator]||rule.operator,
+      (rule.values||[]).map(value=>ruleValue(rule,value)).join(', ')].filter(Boolean).join(' ');
+    const rulesText=rules=>(rules||[]).map(clause=>clause.filter(r=>r.filter).map(ruleText).join(' AND ')).filter(Boolean).join(' OR ');
+    function audienceControls() {
+      const choices=audiences();
+      const selected=choices.find(a=>a.value===state.audience);
+      const names=choices.map(a=>a.group.name);
+      const options=choices.map(({group,value,campaign})=>option(value,
+        campaign&&names.indexOf(group.name)!==names.lastIndexOf(group.name)?group.name+' · '+campaign:group.name,state.audience));
+      get('audiences').innerHTML=field('Audience','<select data-pp="audience"'+(!state.catalog?' disabled':'')+'>'+
+        (state.draft?'':option('',allCards,state.audience))+options.join('')+'</select>')+
+        '<section class="pp-scope" aria-label="Audience scope"'+(!state.catalog?' hidden':'')+' data-pp-scope></section>';
+      audienceScope(selected?.group);
+    }
+    function audienceScope(group) {
+      const batches=group?.cardScope==='batches';
+      const criteria=group?.type==='remaining'?'All other eligible households':group?.type==='recommended'?group.criteria||'Saved recommendation':rulesText(group?.filters);
+      const excludes=rulesText(group?.exclusions);
+      get('scope').innerHTML='<dl><dt>Card range</dt><dd>'+h(batches?'Selected batches':allCards)+'</dd>'+
+        (batches?'<dt>Batches</dt><dd>'+((group.batchIds||[]).map(id=>h(batchLabel(id))).join(', ')||'No batches selected')+'</dd>':'')+
+        '<dt>Filters</dt><dd>'+h(criteria||'No filters')+'</dd>'+
+        (excludes?'<dt>Exclusions</dt><dd>'+h(excludes)+'</dd>':'')+'</dl>';
+    }
+    function matchesRule(values,rule) {
+      if(!values||!rule.values?.length)return false;
+      if(rule.operator==='all')return rule.values.every(v=>values.includes(v));
+      const overlap=rule.values.some(v=>values.includes(v));
+      return negative(rule.operator)?!overlap:overlap;
+    }
+    function exampleFacts(clause,exclusions) {
+      const facts={};
+      const excludedRules=exclusions.flat();
+      const keys=new Set([...clause,...excludedRules].map(r=>r.filter));
+      for(const key of keys) {
+        const field=filterDef(key), rules=clause.filter(r=>r.filter===key);
+        const options=filterOptions(key).map(o=>o.value);
+        if(!field||rules.some(r=>!operators[r.operator]||!r.values?.length||r.values.some(v=>!options.includes(v))))return null;
+        const values=options.filter(v=>rules.every(r=>!negative(r.operator)||!r.values.includes(v)));
+        // Prefer values that keep the example outside saved exclusions.
+        const preferred=values.filter(v=>!excludedRules.some(r=>r.filter===key&&!negative(r.operator)&&r.values.includes(v)));
+        const candidates=[...preferred,...values.filter(v=>!preferred.includes(v))];
+        let chosen;
+        if(!field.multiple) {
+          const value=candidates.find(v=>rules.every(r=>matchesRule([v],r)));
+          if(value)chosen=[value];
+        } else {
+          chosen=[...new Set(rules.filter(r=>r.operator==='all').flatMap(r=>r.values))];
+          for(const rule of rules.filter(r=>!negative(r.operator)&&r.operator!=='all')) {
+            if(!matchesRule(chosen,rule)){
+              const value=candidates.find(v=>rule.values.includes(v));
+              if(value)chosen.push(value);
+            }
+          }
+          if(!chosen.length&&key!=='klaviyo_segment'&&candidates.length)chosen.push(candidates[0]);
+        }
+        if(!chosen||chosen.some(v=>!values.includes(v))||!rules.every(r=>matchesRule(chosen,r)))return null;
+        facts[key]=chosen;
+      }
+      return exclusions.some(c=>c.length&&c.every(r=>matchesRule(facts[r.filter],r)))?null:facts;
+    }
+    function exampleProfile(group) {
+      if(!group)return {box:null,facts:{}};
+      const box=group.cardScope==='batches'?group.batchIds?.find(id=>state.catalog.batches.some(b=>b.id===id)):null;
+      const clauses=group.filters?.length?group.filters:[[]];
+      const facts=group.type==='custom'&&clauses.map(c=>exampleFacts(c,group.exclusions||[])).find(Boolean);
+      const issue=(!facts||(group.cardScope==='batches'&&!box))?'No matching profile could be simulated from the available audience values.':'';
+      return {box:box||null,facts:facts||{},issue};
+    }
+    function evaluationTime(record) {
+      const start=Date.parse(record?.startsAt),end=Date.parse(record?.endsAt),now=Date.now();
+      return start<end&&(now<start||now>end)?new Date(start).toISOString():null;
+    }
+    function matchBasis(row) {
+      const group=(row.draft?draftGroups(draftRecord()):state.catalog?.publishedGroups?.[row.campaignId])?.find(g=>g.id===row.groupId);
+      return group?[group.cardScope==='batches'?'Batches · '+(group.batchIds||[]).map(batchLabel).join(', '):allCards,
+        rulesText(group.filters),group.exclusions?.length?'Exclude '+rulesText(group.exclusions):''].filter(Boolean).join(' · '):'';
     }
     function delivery(view) {
       const rows=view?.placements||[],sections=[];
-      if(state.mode==='draft'&&state.scene.draftIssue)sections.push('<p class="ui-notice error" role="alert">'+h(state.scene.draftIssue)+'</p>');
-      if(state.mode==='draft'&&state.scene.projected){
-        const base=state.scene.published, before=base.placements.filter(r=>r.position<=5), after=rows.filter(r=>r.position<=5);
-        const changes=[];
-        for(const r of after){const prev=before.find(x=>key(x)===key(r));
-          if(!prev)changes.push('Added · '+(r.audience||r.campaign));
-          else if(prev.position!==r.position)changes.push('Moved '+prev.position+' → '+r.position+' · '+(r.audience||r.campaign));
-          if(prev&&JSON.stringify(base.home.banners[prev.position-1])!==JSON.stringify(view.home.banners[r.position-1]))changes.push('Content changed · '+(r.audience||r.campaign));}
-        for(const r of before)if(!after.some(x=>key(x)===key(r)))changes.push('Removed · '+(r.audience||r.campaign));
-        sections.push('<section class="pp-delivery-section"><h3>Draft comparison</h3><p class="small muted">'+
-          h(changes.join(' · ')||'The first five positions are unchanged.')+'</p></section>');
+      if(state.draft&&state.scene.draftIssue)sections.push('<p class="ui-notice error" role="alert">'+h(state.scene.draftIssue)+'</p>');
+      if(state.draft&&view){
+        const groupId=audiences().find(a=>a.value===state.audience)?.group.id;
+        const selected=rows.find(r=>r.draft&&(r.groupId||null)===(groupId||null));
+        if(selected?.reason||selected?.position>5)sections.push('<p role="status">'+h(selected.reason||'Draft Banner is beyond the first five positions.')+'</p>');
       }
       if(view){
         sections.push('<section class="pp-delivery-section" aria-labelledby="pp-banner-order"><h3 id="pp-banner-order">Banner order</h3>');
@@ -211,57 +214,81 @@
       }
       get('delivery').innerHTML=sections.join('')+'<footer class="pp-delivery-meta small muted"><p>Simulated profile · No personal coupons</p><time datetime="'+
         h(state.scene.at)+'">'+h(new Date(state.scene.at).toLocaleString())+'</time></footer>';
-      const guide=get('draft-guide'), guideContent=draftGuide();
-      guide.hidden=!guideContent;
-      guide.innerHTML=guideContent;
     }
     function paint(){
       if(!live()||!state.scene)return;
-      const draft=state.mode==='draft', view=draft&&state.draft?state.scene.projected:state.scene.published;
-      modes();delivery(view);
+      const view=state.draft?state.scene.projected:state.scene.published;
+      delivery(view);
       if(!view){showCover(state.scene.draftIssue||'Draft unavailable.');return;}
       if(!state.ready)return;
-      currentSession=state.scene.session+'/'+state.mode+'/'+(++displayRevision);
-      frame.contentWindow.postMessage({type:'hommio-for-you-show',session:currentSession,expiresAt:state.scene.expiresAt,
+      currentSession=state.scene.session+'/'+(++displayRevision);
+      frame.contentWindow.postMessage({type:'hommio-for-you-show',session:currentSession,cardId:state.scene.session,expiresAt:state.scene.expiresAt,
         ...(focusMore?{section:'more'}:{}),
-        home:view.home,index:state.index,appearance:draft&&state.appearance?{name:state.appearance.name,logoUrl:state.appearance.logo,wordmarkUrl:state.appearance.wordmark,primaryColor:state.appearance.primaryColor,secondaryColor:state.appearance.secondaryColor}:undefined},origin);
+        home:view.home,index:state.index,appearance:state.appearance?{name:state.appearance.name,logoUrl:state.appearance.logo,wordmarkUrl:state.appearance.wordmark,primaryColor:state.appearance.primaryColor,secondaryColor:state.appearance.secondaryColor}:undefined},origin);
     }
     async function refresh(){
       const serial=++state.serial;
       controller?.abort();controller=new AbortController();clearTimeout(expiry);
+      sectionReads.clear();
       state.scene=null;state.index=0;currentSession=null;delete root.dataset.readyChannel;
-      modes();get('delivery').textContent='';get('draft-guide').hidden=true;
+      get('delivery').textContent='';
       if(!origin){showCover('Set the consumer application origin to open For You.');return;}
       showCover('Loading For You…',{loading:true});
+      if(state.draft&&!state.catalog){options();return;}
+      const group=audiences().find(a=>a.value===state.audience)?.group;
+      const {box,facts,issue}=exampleProfile(group);
+      get('scope').querySelector('[data-pp-profile-issue]')?.remove();
+      if(issue)get('scope').insertAdjacentHTML('beforeend','<p data-pp-profile-issue role="status">'+h(issue)+'</p>');
+      const at=evaluationTime(draftRecord());
+      if(state.previous&&Date.parse(state.previous.at)>(at?Date.parse(at):Date.now()))state.previous=null;
       try{
-        const simple=!state.box&&!state.draft&&!Object.keys(state.facts).length&&!state.at&&!state.previous;
+        const simple=!state.audience&&!state.draft&&!state.previous;
         const result=simple?await read(api+'?view=published&channel='+channel,null,controller.signal):
-          await read(api,{channel,box:state.box||null,facts:state.facts,at:state.at?new Date(state.at).toISOString():null,draft:state.draft,...(state.previous&&{previous:state.previous})},controller.signal);
+          await read(api,{channel,box,facts,at,draft:state.draft,...(state.previous&&{previous:state.previous})},controller.signal);
         if(serial!==state.serial||!live())return;
-        state.scene=result;paint();if(!state.ready||result.draftIssue)options();
-        expiry=setTimeout(()=>{if(live()){
-          state.scene=null;currentSession=null;get('delivery').textContent='';get('draft-guide').hidden=true;
-          showCover('Preview expired.',{retry:true});
-        }},Math.max(0,result.expiresAt-Date.now()));
+        state.scene=result;
+        const position=result.projected?.placements.find(r=>r.draft&&(r.groupId||null)===(group?.id||null)&&r.position<=5)?.position;
+        if(position)state.index=position-1;
+        paint();if(!state.ready||result.draftIssue)options();
+        expiry=setTimeout(()=>{if(live()){state.scene=null;currentSession=null;get('delivery').textContent='';showCover('Preview expired.',{retry:true});}},Math.max(0,result.expiresAt-Date.now()));
       }catch(e){if(serial===state.serial&&live()){showCover(e.message,{retry:true});options();}}
     }
     async function options(){
       if(catalogPending||state.catalog||!live())return;
       catalogPending=true;
       try{state.catalog=await read(api+'/options?channel='+channel,null,lifetime.signal);
-        if(live()){get('options-error').hidden=true;catalogControls();if(state.scene)delivery(state.mode==='draft'&&state.draft?state.scene.projected:state.scene.published);}}
+        if(live()){
+          get('options-error').hidden=true;catalogControls();
+          if(state.draft&&!state.scene)refresh();
+          else if(state.scene)delivery(state.draft?state.scene.projected:state.scene.published);
+        }}
       catch(e){if(live()){
-        const notice=get('options-error');
-        notice.innerHTML='<p>'+h(e.message)+'</p>'+button('Retry options','options',{size:'sm'});
-        notice.hidden=false;
+        get('options-error').hidden=false;get('options-error').innerHTML=h(e.message)+' '+button('Retry options','options');
+        if(state.draft&&!state.scene)showCover(e.message,{retry:true});
       }}
       finally{catalogPending=false;}
     }
     window.addEventListener('message',e=>{
       if(!live()||e.source!==frame.contentWindow||e.origin!==origin)return;
       if(e.data?.type==='hommio-for-you-ready'){state.ready=true;clearTimeout(handshake);paint();}
-      if(e.data?.type==='hommio-for-you-painted'&&currentSession&&e.data.session===currentSession){
-        focusMore=false;cover.hidden=true;root.dataset.readyChannel=channel;options();
+      if(e.data?.type==='hommio-for-you-painted'&&currentSession&&e.data.session===currentSession){focusMore=false;frame.inert=false;cover.hidden=true;root.dataset.readyChannel=channel;options();}
+      if(e.data?.type==='hommio-for-you-section'&&currentSession&&e.data.session===currentSession&&state.scene?.expiresAt>Date.now()){
+        const {page,session,request,question}=e.data;
+        if(!['shopping','community','quikr','quikr-search','surveys'].includes(page)||!Number.isSafeInteger(request))return;
+        const search=page==='quikr-search';
+        if(search&&(typeof question!=='string'||!question.trim()||question.length>500))return;
+        const fetchSection=()=>read(api+'/section?'+new URLSearchParams({channel,page,preview:state.scene.session}),
+          search?{question}:null,controller.signal);
+        if(!search&&!sectionReads.has(page)){
+          const pending=fetchSection();
+          sectionReads.set(page,pending);
+          pending.catch(()=>{if(sectionReads.get(page)===pending)sectionReads.delete(page);});
+        }
+        const send=result=>{
+          if(live()&&currentSession===session&&state.scene?.expiresAt>Date.now())frame.contentWindow.postMessage(
+            {type:'hommio-for-you-section-result',session,request,page,...result},origin);
+        };
+        (search?fetchSection():sectionReads.get(page)).then(data=>send({data}),()=>send({error:true}));
       }
     },{signal:lifetime.signal});
     function loadFrame(alreadyLoading=false){
@@ -273,16 +300,15 @@
       handshake=setTimeout(()=>{if(live()&&!state.ready)showCover('The consumer application could not connect.',{retry:true});},10000);
     }
     root.addEventListener('change',e=>{
-      const input=e.target,action=input.dataset.pp,fact=input.dataset.fact;
-      if(action==='channel'){H.switchChannel(input.value);return;}
-      if(action==='add-key'){if(input.value)state.tags.push(input.value);state.adding=false;tags();
-        if(input.value==='klaviyo_segment'){state.facts.klaviyo_segment=[];refresh();}return;}
-      if(action==='box')state.box=input.value;
-      else if(action==='draft'){state.draft=input.value==='editor'?incoming.draft:input.value?{id:input.value}:null;state.mode=state.draft?'draft':'published';catalogControls();}
-      else if(action==='at'){state.at=input.value;if(state.previous&&Date.parse(state.previous.at)>(state.at?Date.parse(state.at):Date.now()))state.previous=null;}
-      else if(fact){
-        const values=input.type==='checkbox'?[...root.querySelectorAll('input[data-fact]:checked')].filter(i=>i.dataset.fact===fact).map(i=>i.value):[input.value].filter(Boolean);
-        if(values.length||fact==='klaviyo_segment')state.facts[fact]=values;else delete state.facts[fact];
+      const input=e.target;
+      if(input.dataset.pp==='audience'){
+        state.audience=input.value;
+        if(!state.draft)state.publishedAudience=input.value;
+        audienceScope(audiences().find(a=>a.value===state.audience)?.group);
+      }else if(input.dataset.pp==='draft'){
+        state.draft=input.value==='editor'?incoming.draft:input.value?{id:input.value}:null;
+        state.audience=state.draft?'0':state.publishedAudience;
+        audienceControls();
       }else return;
       refresh();
     });
@@ -291,38 +317,13 @@
       switch(el.dataset.pp){
         case 'history':{
           const raw=root.querySelector('[data-history-at]'),when=raw.value&&new Date(raw.value);
-          raw.setCustomValidity(!when||!Number.isFinite(when.getTime())||when.getTime()>(state.at?Date.parse(state.at):Date.now())?'Choose a time on or before the preview time.':'');
+          raw.setCustomValidity(!when||!Number.isFinite(when.getTime())||when.getTime()>(Date.parse(evaluationTime(draftRecord()))||Date.now())?'Choose a valid previous submission time.':'');
           if(!raw.reportValidity())return;
           state.previous={surveyId:root.querySelector('[data-history-survey]').value,at:when.toISOString()};refresh();return;
         }
         case 'clear-history':state.previous=null;refresh();return;
-        case 'add':state.adding=true;tags();get('tags').querySelector('[data-pp="add-key"]').focus();return;
-        case 'remove':
-          state.tags=state.tags.filter(k=>k!==el.dataset.key);delete state.facts[el.dataset.key];tags();
-          get('tags').querySelector('button[data-pp]:not(:disabled)')?.focus({preventScroll:true});refresh();return;
         case 'options':options();return;
         case 'retry':if(!state.ready)loadFrame();refresh();return;
-        case 'published':case 'with-draft':state.mode=el.dataset.pp==='published'?'published':'draft';state.index=0;paint();return;
-        case 'start-time':{
-          const t=new Date(draftRecord()?.startsAt);
-          if(!Number.isFinite(t.getTime()))return;
-          // The input displays local time. Round up so fractional start times are inside the schedule.
-          t.setTime(Math.ceil(t.getTime()/60000)*60000);
-          state.at=new Date(t.getTime()-t.getTimezoneOffset()*60000).toISOString().slice(0,16);
-          root.querySelector('[data-pp="at"]').value=state.at;refresh();return;
-        }
-        case 'example':{
-          const record=draftRecord(),group=(record?.audienceGroups||record?.groups||[])[Number(el.dataset.group)];
-          if(!group)return;
-          example=groupExample(group);
-          const result=get('example');
-          result.innerHTML='<p class="small muted">'+h(example.issue||example.description)+'</p>'+
-            (example.issue?'':button('Apply example profile','apply-example',{size:'sm'}));
-          result.hidden=false;return;
-        }
-        case 'apply-example':
-          if(!example||example.issue)return;
-          state.box=example.box;state.facts=example.facts;state.tags=Object.keys(example.facts);example=null;catalogControls();refresh();return;
         case 'position':
           state.index=Number(el.dataset.index);
           paint();

@@ -94,7 +94,7 @@ export async function serveStatic(
       return true;
     }
     const initialPreview = route === "/brand/settings/preview"
-      ? readProfileScene(Number(current.customer.id), profileInput({channel:activeChannel})).catch(() => null) : null;
+      ? readProfileScene(Number(current.customer.id), profileInput({channel:activeChannel}), current.authUser.id).catch(() => null) : null;
     const prefetch = (["/brand/settings/for-you", "/brand/magnets/context-preview", "/brand/resources/products", "/brand/resources/quikr", "/brand/resources/community", "/brand/resources/surveys", "/brand/resources/points", "/brand/resources/segments", "/brand/resources/membership", "/brand/analytics"].includes(route)
       || route === "/brand/magnets/publications" || route === "/brand/resources/recipes" || /^\/brand\/resources\/recipes\/[^/]+\/edit$/.test(route) || route === "/brand/resources/rewards"
       || /^\/brand\/magnets\/campaigns(?:\/|$)/.test(route)
@@ -118,7 +118,7 @@ export async function serveStatic(
       .replace(/<link rel="stylesheet" href="\.\/(?!tokens\.css"|hub\.css"|profile-preview\.css")[^"]+">/g, "")
       .replace(/<script defer src="\.\/(?:hub|profile-preview)\.js"><\/script>/g,"")
       .replace("<body>", () => '<body data-preview-document>' + (previewOrigin ?
-        `<iframe id="preloaded-for-you" hidden title="Consumer For You" sandbox="allow-scripts allow-same-origin" referrerpolicy="origin" src="${previewOrigin}/for-you-preview.html"></iframe>` : "")) : html;
+        `<iframe id="preloaded-for-you" hidden title="Consumer For You" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="origin" src="${previewOrigin}/for-you-preview.html"></iframe>` : "")) : html;
     const initialCampaignScript = initialCampaign?.channel === activeChannel
       ? `<script id="initial-banner-detail" type="application/json">${JSON.stringify(initialCampaign).replace(/</g,"\\u003c")}</script>` : "";
     const shell = pageHtml.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}"><meta name="hommio-consumer-origin" content="${previewOrigin}">`)

@@ -174,3 +174,9 @@
 @container preview-workspace (max-width: 32rem) {
   .pp-layout { grid-template-columns: minmax(0, 1fr); }
 }
+
+.pp-scope { margin-top: var(--space-2); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.pp-scope dl { margin: 0; display: grid; gap: var(--space-1); }
+.pp-scope dt { font-weight: var(--weight-label); }
+.pp-scope dd { margin: 0 0 var(--space-2); }
+.pp-scope dd:last-child { margin-bottom: 0; }

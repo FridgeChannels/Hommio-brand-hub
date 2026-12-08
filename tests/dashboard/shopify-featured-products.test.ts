@@ -6,9 +6,10 @@ const migrations = [
   "20261202141000_hommio_home_publication.sql",
   "20261204062000_hommio_shopify_catalog_sync.sql",
   "20261207160000_hommio_dtc_featured_rules.sql",
+  "20261208032000_hommio_shopify_catalog_availability.sql",
 ];
 
-it("publishes an ordinary Shopify catalog without ratings and refreshes a saved rule as ratings change", async () => {
+it("refreshes the featured catalog as Shopify ratings, availability and store bindings change", async () => {
   const db = new PGlite();
   const call = async <T = unknown>(expression: string) => (await db.query<{ value: T }>(`select ${expression} as value`)).rows[0].value;
   try {
@@ -32,9 +33,16 @@ it("publishes an ordinary Shopify catalog without ratings and refreshes a saved 
         language sql as $$select 1::bigint,'dtc'::text,null::uuid,$1,'Shop'::text$$;
     `);
     for (const file of migrations) {
-      if (file === migrations.at(-1)) await db.exec("insert into hommio_product_list(customer_id,channel) values (2,'amazon')");
+      if (file === "20261207160000_hommio_dtc_featured_rules.sql")
+        await db.exec("insert into hommio_product_list(customer_id,channel) values (2,'amazon')");
+      if (file === "20261208032000_hommio_shopify_catalog_availability.sql") {
+        await db.exec(`insert into hommio_product(customer_id,channel,external_id,title,status,quikr_source) values
+          (1,'dtc','gid://shopify/Product/5','Already switched stores','active','https://former.myshopify.com/products/old'),
+          (1,'dtc','gid://shopify/Product/6','Already unlisted','unlisted','https://store.myshopify.com/products/unlisted')`);
+      }
       await db.exec(readFileSync(new URL(`../../supabase/migrations/${file}`, import.meta.url), "utf8"));
     }
+    expect(await call("(select count(*)::int from hommio_product where status='archived')")).toBe(2);
     const snapshot = (rating: number | null, archived = false) => [
       { external_id: "gid://shopify/Product/1", title: "A granola", price: "14.00", image_url: "https://shop.example/granola.jpg", status: "active" },
       ...(!archived ? [{ external_id: "gid://shopify/Product/2", title: "B oats", price: "9.00", shopify_rating: rating, shopify_rating_count: rating ? 12 : null, status: "active" }] : []),
@@ -75,6 +83,45 @@ it("publishes an ordinary Shopify catalog without ratings and refreshes a saved 
       rule: "recommended", effectiveRule: "recommended", configured: false, ratingAvailable: false,
     });
     expect(await call("has_function_privilege('authenticated','hommio_save_dtc_featured_rule(bigint,text)','execute')")).toBe(false);
+
+    const states = async () => (await db.query<{ title: string; status: string }>(
+      "select title, status from hommio_product order by title",
+    )).rows;
+    const siteProduct = { ...snapshot(null)[0], url: "https://store.example/products/granola" };
+    await sync([siteProduct, ...snapshot(null).slice(1)]);
+    await sync(snapshot(null).map(product => ({ ...product, url: null })));
+    expect.soft(await shown()).toEqual(["B oats"]);
+    await db.exec(`insert into hommio_product(customer_id,channel,external_id,title,status,quikr_source,shopify_source_fields)
+      values(1,'dtc','gid://shopify/Product/1','A granola','active','https://store.myshopify.com/products/1','{"url":null}')
+      on conflict (customer_id,channel,external_id) do update set status=excluded.status, shopify_source_fields=excluded.shopify_source_fields`);
+    expect.soft(await states()).toContainEqual({ title: "A granola", status: "archived" });
+    await sync([siteProduct, ...snapshot(null).slice(1)]);
+    expect(await shown()).toEqual(["A granola", "B oats"]);
+    await db.exec(`insert into hommio_product(customer_id,channel,external_id,title,status) values
+      (1,'dtc','gid://shopify/Product/4','Legacy deleted item','active'),
+      (1,'dtc','manual-item','Manual item','active')`);
+    await sync([siteProduct, ...snapshot(null, true).slice(1)]);
+    expect.soft(await states()).toContainEqual({ title: "Legacy deleted item", status: "archived" });
+    const productId = await call("(select id from hommio_product where title = 'A granola')");
+    await db.exec("update hommio_shopify_catalog_sync set synced_on = null");
+    const job = (await db.query("select * from hommio_claim_shopify_catalog_sync()")).rows[0] as Record<string, string>;
+    await db.exec("update customer_shopify_config set shop_domain='second.myshopify.com', updated_at=clock_timestamp() where customer_id=1");
+    expect.soft(await states()).toContainEqual({ title: "A granola", status: "archived" });
+    expect.soft(await shown()).toEqual([]);
+    expect(await states()).toEqual(expect.arrayContaining([
+      { title: "Manual item", status: "active" }, { title: "Another brand", status: "active" },
+      { title: "Another channel", status: "active" },
+    ]));
+    expect((await db.query("select hommio_apply_shopify_catalog_sync(1,$1,$2,$3,$4::jsonb) applied",
+      [job.shop_domain, job.run_id, job.connection_updated_at, JSON.stringify(snapshot(null))])).rows).toEqual([{ applied: false }]);
+    await expect(db.exec(`insert into hommio_product(customer_id,channel,external_id,title,status,quikr_source)
+      values (1,'dtc','gid://shopify/Product/9','Late import','active','https://store.myshopify.com/products/late')`))
+      .rejects.toThrow(/store changed/i);
+    await db.exec("update customer_shopify_config set shop_domain='store.myshopify.com', updated_at=clock_timestamp() where customer_id=1");
+    await db.exec("update hommio_shopify_catalog_sync set lease_until = now() - interval '1 minute'");
+    await sync([siteProduct, ...snapshot(null, true).slice(1)]);
+    expect(await shown()).toEqual(["A granola"]);
+    expect(await call("(select id from hommio_product where title = 'A granola')")).toBe(productId);
   } finally {
     await db.close();
   }

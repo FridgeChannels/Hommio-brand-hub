@@ -12,6 +12,8 @@
 - 紧接着在实际开始某品牌搜索前调用 `hommio_worker_begin_daily_community(p_customer, p_revision)`。返回 `running` 才继续搜索，并保存返回的 `runId` 和 `lease` 作为本次回传凭据。遇到 `already_running`、`already_completed` 或授权／修订不符，跳过该品牌。每个品牌的尝试从开始起 15 分钟内回传。
 - 用 `hommio_worker_complete_daily_community(p_run, p_lease, p_posts, p_failed)` 回传同一次尝试。成功使用 `p_failed=false`，没有合格内容时传 `[]`。全部所选平台都无法核验时使用 `p_failed=true` 和 `[]`。失败或过期可在当天重新开始，收到 `lease` 错误时结束旧尝试。规则修订变化时从设置接口重新读取再开始。每品牌最多 50 条。回传沿用 `platform`、`source`、`source_url`、`title`、`body`、`author`、`posted_at`、`topics`。新增可空 `author_display_name`、`author_avatar_url`，只使用核验过的原作者资料和平台 HTTPS 头像。头像域限制见迁移。同一品牌、渠道和原帖 URL 去重。同账号的已存帖子可补齐空的作者资料。
 - 每日函数只对已授权的数据库管理连接与 Hommio 服务角色开放。提示词无需配置密钥。QA 使用测试品牌原已保存的规则核验原帖、同名同头像读回和两端渠道隔离。
+- 商品由数据库在每日回写时识别。使用原帖标题和事实摘要中完整出现的商品名，匹配本品牌 DTC 目录。忽略大小写和分隔标点，按词边界匹配，只有唯一匹配才关联，已有商品保留。云任务继续提交有证据的标题、摘要和作者资料，商品 ID 由数据库确定。
+- YouTube 的 DTC 采集帖缺少已存封面时，Library 和实卡使用规范原帖链接对应的官方静态缩略图。任务按原合同提交规范视频链接。其他社交平台和商品评价的媒体按各自连接和来源能力处理。
 
 共享库已应用 `20261207105633_hommio_community_daily_discovery.sql`。迁移保留历史帖子及任务、结束旧队列待办。正式计划沿用北京时间每日 09:00。 `20261208060000_hommio_community_next_rules.sql` 增加明日规则。每次启动前继续使用设置读取接口本次返回的条件和修订。开始后使用同一租约回传，今天的任务及重试继续沿用当天规则。到期的未来规则只在新任务正式开始时转为生效规则。启用上面的开始和回传流程需要先部署 `20261208050000_hommio_community_daily_status.sql`，再让云端每日任务按此流程调用。原 `hommio_worker_finish_daily_community` 保留给旧调用方。
 
