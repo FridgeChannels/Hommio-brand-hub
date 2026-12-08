@@ -251,7 +251,7 @@ async function run() {
     assert.ok(saveBounds.x>titleBounds.x+titleBounds.width && saveBounds.y+saveBounds.height<749,
       'Save is to the right of the title in the first viewport');
     assert.equal(await page.getByRole('button',{name:'Extract website colors',exact:true}).count(),0);
-    await fill('Website URL','https://example.test');
+    await fill('Official Website','https://example.test');
     await page.getByRole('textbox',{name:'Secondary color',exact:true}).fill('#654321');
     const primary=page.getByRole('textbox',{name:'Primary color',exact:true});
     await primary.fill('invalid');

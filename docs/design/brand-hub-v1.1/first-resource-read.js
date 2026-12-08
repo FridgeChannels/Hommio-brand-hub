@@ -1,6 +1,7 @@
 (() => {
   const endpoints = {
     '/brand/settings/preview': '/api/admin/profile-preview?view=published',
+    '/brand/settings/for-you': '/api/admin/for-you?view=products',
     '/brand/magnets/publications': '/api/admin/campaigns?view=live',
     '/brand/magnets/campaigns': '/api/admin/campaigns?view=live',
     '/brand/resources/recipes': '/api/admin/recipes?view=published&scope=list',
@@ -26,11 +27,9 @@
   if (page === '/brand/magnets/campaigns' && query.get('preview') === 'local') return;
   if (path === '/brand/setup-status' && query.has('setup_context')) return;
   const channel = window.brandChannel.read();
-  if (channel === 'amazon' && ['/brand/resources/membership','/brand/resources/points','/brand/resources/segments'].includes(page)) return;
+  if (channel === 'amazon' && ['/brand/settings/for-you','/brand/resources/membership','/brand/resources/points','/brand/resources/segments'].includes(page)) return;
   if (history.state?.hubChannel && history.state.hubChannel !== channel) return;
-  const parallelReads = page === '/brand/resources/products' && channel === 'dtc'
-    ? [endpoints[page], '/api/admin/for-you?view=products']
-    : /^\/brand\/(?:orders|magnets\/batches)(?:\/|$)/.test(path) ? ['/api/admin/orders', '/api/admin/batches'] : null;
+  const parallelReads = /^\/brand\/(?:orders|magnets\/batches)(?:\/|$)/.test(path) ? ['/api/admin/orders', '/api/admin/batches'] : null;
   if (parallelReads) {
     const requests = new Map(parallelReads.map(endpoint => {
       const url = endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + encodeURIComponent(channel);
@@ -59,7 +58,7 @@
   const provider = /^\/brand\/settings\/integrations\/(shopify|klaviyo|toki|amazon)$/.exec(path)?.[1] ||
     (path === '/brand/settings/tracking' ? (channel === 'amazon' ? 'amazon' : 'shopify') : '');
   if (provider && (provider === 'amazon') !== (channel === 'amazon')) return;
-  const tokiConnection = channel === 'dtc' && (provider === 'toki' || path === '/brand/resources/rewards/import/toki');
+  const tokiConnection = channel === 'dtc' && provider === 'toki';
   if (tokiConnection && window.brandAccount?.access?.canWriteConfig !== true) return;
   if (path === '/brand/resources/rewards/import/shopify' && channel !== 'dtc') return;
   const needsConfigAccess = provider === 'shopify' || provider === 'klaviyo';

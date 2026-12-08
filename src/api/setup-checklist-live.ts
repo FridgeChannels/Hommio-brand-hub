@@ -66,14 +66,12 @@ async function couponsSaved(customerId: number, channel: Channel) {
       .not("external_id", "in", "(shopify-welcome,toki-reward-1,amz-coupon-1)").order("synced_at", { ascending: false }).limit(1),
     channel === "amazon" ? db.from("reorder_discount").select("created_at").eq("customer_id", customerId)
       .eq("discount_kind", "amazon_coupon").not("source_import_id", "is", null).order("created_at", { ascending: false }).limit(1).retry(false)
-      : db.from("hommio_toki_catalog").select("synced_at").eq("customer_id", customerId).neq("entries", "[]")
-        .order("synced_at", { ascending: false }).limit(1).retry(false),
+      : null,
   ]);
-  if (catalog.error && alternate.error) throw catalog.error;
-  const latest = record(alternate.data?.[0]);
-  const times = [catalog.data?.[0]?.synced_at, latest.created_at, latest.synced_at]
+  if (catalog.error && (!alternate || alternate.error)) throw catalog.error;
+  const times = [catalog.data?.[0]?.synced_at, alternate?.data?.[0]?.created_at]
     .map(time => Date.parse(String(time))).filter(Number.isFinite);
-  return { available: Boolean(catalog.data?.length || alternate.data?.length), updatedAt: Math.max(...times) };
+  return { available: Boolean(catalog.data?.length || alternate?.data?.length), updatedAt: Math.max(...times) };
 }
 
 async function storeStatus(customerId: number, channel: Channel) {
@@ -94,15 +92,19 @@ async function loyaltyStatus(customerId: number) {
 }
 
 async function readConditionalConfiguration(customerId: number, storeRead: Promise<Awaited<ReturnType<typeof storeStatus>> | null>) {
+  const integrationRead = read(loyaltyStatus(customerId).then(async toki => ({
+    toki,
+    credentialExists: toki?.status === "ready" && toki.secret_ref ? await read(vaultHasSecret(toki.secret_ref)) : false,
+  })));
   const [store, shortcuts, integration] = await Promise.all([
     storeRead,
     read(getCardQuikrShortcuts(customerId, "dtc")),
-    read(loyaltyStatus(customerId).then(toki => ({ toki }))),
+    integrationRead,
   ]);
   const toki = integration?.toki;
   const loyaltyReady = toki?.status === "ready";
-  const credential = loyaltyReady && store?.shop && toki.toki_shop_domain?.toLowerCase() === store.shop ? toki.secret_ref : null;
-  const credentialExists = credential ? await read(vaultHasSecret(credential)) : false;
+  const sameShop = Boolean(store?.shop && toki?.toki_shop_domain?.toLowerCase() === store.shop);
+  const credentialExists = sameShop ? integration?.credentialExists : false;
   const loyalty = credentialExists === true;
   const subscription = shortcuts && shortcuts.some(item => item.id === "subscription" && quikrDeliveryUrl(item.url));
   const unavailable: SetupTask[] = [];
@@ -254,23 +256,25 @@ export async function handleSetupChecklist(req: IncomingMessage, res: ServerResp
   }
   const token = url.searchParams.get("setup_context");
   const overview = url.searchParams.get("scope") === "dashboard";
-  const [store, products, coupons, configuration, batch, publication, draft, progress, context] = await Promise.all([
+  const draftRead = overview ? null : read(scoped("hommio_campaign", "id,name,draft_payload", customerId, channel).eq("status", "draft")
+    .order("updated_at", { ascending: false }).limit(1).maybeSingle().then(checked));
+  const campaignRead = Promise.all([draftRead, conditionalRead]).then(([draft, { subscription, loyalty }]) =>
+    draft ? read(draftReadiness(customerId, channel, draft, subscription, loyalty)) : null);
+  const [store, products, coupons, configuration, batch, publication, draft, campaign, progress, context] = await Promise.all([
     storeRead, read(productsSaved(customerId, channel)), read(couponsSaved(customerId, channel)), conditionalRead,
     read(batchState(customerId, channel)),
     read(scoped("hommio_campaign", "id,name,updated_at", customerId, channel).eq("status", "published")
       .gt("ends_at", new Date().toISOString()).order("updated_at", { ascending: false, nullsFirst: false }).limit(1).then(checked)),
-    overview ? null : read(scoped("hommio_campaign", "id,name,draft_payload", customerId, channel).eq("status", "draft")
-      .order("updated_at", { ascending: false }).limit(1).maybeSingle().then(checked)),
+    draftRead, campaignRead,
     readSetupProgress(customerId, channel),
     overview ? null : token ? readSetupReturn(customerId, channel, actor, token) : read(latestSetupReturn(customerId, channel, actor)),
   ]);
   const { loyalty, subscription } = configuration;
-  const campaign = draft ? await read(draftReadiness(customerId, channel, draft, subscription, loyalty)) : null;
   const choices = { ...progress.choices };
   if (choices.loyalty === null && configuration.loyaltyReady) choices.loyalty = true;
   const unavailable = [...configuration.unavailable];
   if (products === null) unavailable.push("products");
-  if (coupons === null) unavailable.push("coupons");
+  if (coupons === null && !configuration.loyaltyReady) unavailable.push("coupons");
   if (batch === null) unavailable.push("batch");
   if (publication === null) unavailable.push("publish");
   const reads: Partial<Record<SetupTask, number>> = {
@@ -282,7 +286,7 @@ export async function handleSetupChecklist(req: IncomingMessage, res: ServerResp
   const view = deriveSetupChecklist(channel, {
     store: store?.state ?? "attention", products: products?.available ?? null, coupons: coupons?.available ?? null, subscription, loyalty, batch, batchId: batch === "configured" ? progress.batchId : undefined,
     published: publication && publication.length > 0, publication: publication?.[0], campaign: campaign ?? (draft ? { ...draft, ready: false, batchBlocked: false } : null),
-    choices, unavailable, attempts,
+    choices, unavailable, attempts, tokiBound: configuration.loyaltyReady,
   });
   let feedback: SetupTask | null = null;
   if (context?.returned) {

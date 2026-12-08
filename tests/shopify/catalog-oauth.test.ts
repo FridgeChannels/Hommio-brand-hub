@@ -118,11 +118,13 @@ it("starts authorization for the saved shop without a typed domain or an early w
   expect(mocks.save).not.toHaveBeenCalled();
 });
 
-it("hands store selection to Shopify and accepts only a signed launch from the same brand browser", async () => {
+it.each([false,true])("hands store selection to Shopify and returns to the originating flow (coupons: %s)", async couponImport => {
+  const importPath="/brand/resources/rewards/import/shopify";
   vi.stubEnv("SHOPIFY_APP_INSTALL_URL", "https://apps.shopify.com/hommio-fixture");
   mocks.config.mockResolvedValue(null);
   const response = oauthResponse();
-  await handleShopifyOAuthStart(Readable.from([Buffer.from("{}")]) as IncomingMessage, response as unknown as ServerResponse);
+  const body=couponImport?{returnTo:importPath+"?connect=1"}:{};
+  await handleShopifyOAuthStart(Readable.from([Buffer.from(JSON.stringify(body))]) as IncomingMessage, response as unknown as ServerResponse);
   expect(response.writeHead.mock.calls[0][0]).toBe(200);
   expect(JSON.parse(response.end.mock.calls[0][0])).toMatchObject({ mode: "choose_shop", authorizeUrl: "https://apps.shopify.com/hommio-fixture" });
   const cookie = (response.getHeader("Set-Cookie") as string[])[0].split(";")[0];
@@ -148,7 +150,7 @@ it("hands store selection to Shopify and accepts only a signed launch from the s
   vi.stubGlobal("fetch", vi.fn()
     .mockResolvedValueOnce(Response.json({
       access_token: "test-access", refresh_token: "test-refresh",
-      expires_in: 3600, refresh_token_expires_in: 7776000, scope: "read_products",
+      expires_in: 3600, refresh_token_expires_in: 7776000, scope: couponImport?"read_products,read_discounts":"read_products",
     }))
     .mockResolvedValueOnce(Response.json({ data: { shop: {
       id: "gid://shopify/Shop/824", name: "Selected shop", myshopifyDomain: target.hostname, plan: { displayName: "Test" },
@@ -160,6 +162,7 @@ it("hands store selection to Shopify and accepts only a signed launch from the s
       customerId: 824, shopDomain: target.hostname, shopifyShopId: "gid://shopify/Shop/824", status: "active",
     }));
     expect(completed.writeHead.mock.calls[0][1].Location).toContain("shopify_oauth=success");
+    if(couponImport)expect(completed.writeHead.mock.calls[0][1].Location).toBe(importPath+"?shopify_oauth=success");
     expect(mocks.sync).toHaveBeenCalledWith(824, target.hostname);
   } finally {
     vi.unstubAllGlobals();

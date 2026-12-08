@@ -2,19 +2,30 @@
 .in-field>span:first-child{font-weight:600;font-size:var(--text-small)}
 
 .in-field small{font-size:var(--text-caption)}
-.in-report{gap:var(--space-8)}
+.in-report{gap:var(--space-6)}
 #in-analytics-pending{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.in-metric-board{display:grid;gap:var(--space-3);min-width:0}
+.in-metric-board{
+  display:grid;gap:var(--space-3);min-width:0;
+  padding-block-end:var(--space-4);border-block-end:var(--border-width) solid var(--border-divider);
+}
+#analytics-belonging{border-block-end:0}
 .in-metric-board>h2{margin:0;color:var(--ink);font-size:var(--text-h3);font-weight:650}
 .in-metric-grid,.in-analytics-panels{display:grid;gap:var(--space-3);grid-template-columns:minmax(0,1fr)}
 .in-metric-grid:has(> :nth-child(2)){grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
 .in-analytics-panels:has(> :nth-child(2)){grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}
-.in-metric-card{min-width:0;padding:var(--space-4)}
+.in-metric-card,.community-analytics :is(.community-metrics article,.community-surface){
+  min-width:0;padding:var(--space-4);background:var(--surface);
+  border:var(--border-width) solid var(--border-subtle);border-radius:var(--radius-sm);
+}
 .in-metric-heading{display:flex;align-items:baseline;gap:var(--space-2);flex-wrap:wrap}
-.in-metric-heading h3{margin:0;font-size:var(--text-body);font-weight:650}
+.in-metric-heading h3,.community-analytics :is(.community-metrics article>span,.community-surface>h2){
+  margin:0;color:var(--ink);font-size:var(--text-body);font-weight:650;
+}
 .in-estimate{font-size:var(--text-caption);color:var(--muted);background:var(--surface-secondary);border-radius:var(--radius-xs);padding:2px 6px}
 .in-metric-value{display:flex;align-items:baseline;gap:var(--space-2);margin-block-start:var(--space-2);font-variant-numeric:tabular-nums}
-.in-metric-value strong{font-size:var(--text-h2);line-height:var(--leading-numeric);overflow-wrap:anywhere}
+.in-metric-value strong,.community-metrics article>strong{
+  font-size:var(--text-h2);line-height:var(--leading-numeric);overflow-wrap:anywhere;
+}
 .in-metric-overview .in-metric-value strong{font-size:var(--text-numeric)}
 .in-metric-value>span,.in-metric-note,.in-metric-status{font-size:var(--text-small);color:var(--muted)}
 .in-metric-note,.in-metric-status{margin:var(--space-1) 0 0;overflow-wrap:anywhere}
@@ -209,9 +220,7 @@ main:has(>.in-provider-config) .page-head>p{font-size:13px}
 .in-config-section .btn.primary{
   --button-bg:var(--config-ink);
   --button-ink:var(--surface);
-  --button-edge:var(--config-ink);
   --button-hover:oklch(.1 .012 75);
-  --button-hover-edge:var(--button-hover);
   --button-pressed:oklch(.08 .012 75);
 }
 .in-config-section [data-provider-icon]::before{content:"";display:block;flex:none;width:16px;height:16px;background:center/contain no-repeat}

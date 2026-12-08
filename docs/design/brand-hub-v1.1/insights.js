@@ -221,14 +221,16 @@
   });
 
   H.analyticsTable=(label,columns,rows,sortIndex)=>'<div class="table-scroll in-analytics-table" role="region" tabindex="0" aria-label="'+h(label)+'">'+
-    '<table class="data-table"><thead><tr>'+columns.map(([title,numeric,sortable=true],index)=>
-      '<th scope="col"'+(numeric?' data-numeric':'')+(index===sortIndex?' aria-sort="descending"':'')+'>'+
-      (sortable?'<button type="button" class="in-sort-trigger" data-do="in-sort-analytics">'+h(title)+'<span aria-hidden="true"></span></button>':h(title))+'</th>').join('')+
+    '<table class="data-table"><thead><tr>'+columns.map(([title,description,numeric,sortable=true],index)=>
+      H.columnHeader(title,description,{
+        'data-numeric':Boolean(numeric),'aria-sort':index===sortIndex?'descending':undefined,
+        content:sortable?'<button type="button" class="in-sort-trigger" data-do="in-sort-analytics">'+h(title)+'<span aria-hidden="true"></span></button>':h(title)
+      })).join('')+
     '</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map((cell,index)=>{
       const tag=index===0?'th':'td';
       const value=cell?.value ?? cell;
       const key=cell?.sort ?? value;
-      return '<'+tag+(index===0?' scope="row"':'')+(columns[index][1]?' data-numeric':'')+
+      return '<'+tag+(index===0?' scope="row"':'')+(columns[index][2]?' data-numeric':'')+
         (key==null||typeof key==='object'?'':' data-sort-value="'+h(key)+'"')+'>'+
         (cell?.html ?? (value==null?'—':h(typeof value==='number'?count(value):value)))+'</'+tag+'>';
     }).join('')+'</tr>').join('')+'</tbody></table></div>';
@@ -298,8 +300,10 @@
     const missed=sortedBy(terms.filter(term=>term.misses>0),'misses');
     const fraction=(num)=>({value:ratioText(num,searches),note:searches?
       count(num)+' / '+count(searches)+' searches':'No searches in this period'});
+    const searchTerm=['Search term','The query submitted by a shopper in the selected period.'];
+    const searchCount=['Searches','The number of times shoppers submitted this query in the selected period.',true];
     const fullList=ranked.length>1?'<details class="in-full-list"><summary>All search terms</summary>'+
-      H.analyticsTable('All search terms',[['Search term'],['Searches',true]],ranked.map(term=>[term.label,term.searches]),1)+'</details>':'';
+      H.analyticsTable('All search terms',[searchTerm,searchCount],ranked.map(term=>[term.label,term.searches]),1)+'</details>':'';
     return {
       search_volume:{value:count(searches),content:searches?trendChart(series,'Search volume',{kind:'bar',caption:'Searches by day'}):''},
       search_hit_rate:fraction(hits),
@@ -310,7 +314,10 @@
       top_search_terms:ranked.length ? {content:barList(ranked.slice(0,8).map(term=>({label:term.label,value:term.searches})))+fullList} :
         {status:searches?'No search terms available':'No searches in this period'},
       no_result_searches:{value:count(misses),unit:'searches',
-        content:missed.length?H.analyticsTable('No-result search terms',[['Search term'],['No results',true],['Searches',true],['No-result rate',true]],
+        content:missed.length?H.analyticsTable('No-result search terms',[
+          searchTerm,['No results','The number of times this query returned no results.',true],searchCount,
+          ['No-result rate','The percentage of searches for this query that returned no results.',true]
+        ],
           missed.map(term=>[term.label,term.misses,term.searches,percentCell(term.misses,term.searches)]),1):''}
     };
   }
@@ -332,8 +339,13 @@
     const ranked=sortedBy(products||[],'clicks');
     const sortable=ranked.length>0;
     const hasImpressions=ranked.some(product=>product.impressions!=null);
-    const columns=[['Product',false,sortable],['Impression',true,hasImpressions],['Click',true,sortable],
-      ['Jump',true,sortable],['Conversion rate',true,sortable]];
+    const columns=[
+      ['Product','A product in the current channel catalog.',false,sortable],
+      ['Impression','The number of times this product was shown in the report period.',true,hasImpressions],
+      ['Click','The number of clicks on this product in the report period.',true,sortable],
+      ['Jump','The number of recorded visits to the product destination in the report period.',true,sortable],
+      ['Conversion rate','The number of jumps divided by product clicks. It is unavailable when there are no clicks.',true,sortable]
+    ];
     const table=H.analyticsTable('Product ranking',columns,
       ranked.map(({label,impressions,clicks,visits})=>[label,impressions,clicks,visits,percentCell(visits,clicks)]),sortable?2:undefined);
     if(products===null)return {status:'Could not load the product catalog.',
@@ -406,8 +418,11 @@
     const boards=reportBoards();
     if(community&&!boards.some(section=>section.board==='Belonging'))boards.push({board:'Belonging',numbers:[],panels:[]});
     return boards.map(({board,numbers,panels})=>{
+      if(board==='Belonging'){
+        const label=h(H.realVoiceLabel);
+        return '<section class="in-metric-board" id="analytics-belonging" aria-label="'+label+'"><h2>'+label+'</h2>'+community+'</section>';
+      }
       const titles='<h2>'+h(board)+'</h2>';
-      if(board==='Belonging')return '<section class="in-metric-board" id="analytics-belonging" aria-label="Belonging">'+titles+community+'</section>';
       const lead=board==='Overview';
       return '<section class="in-metric-board" aria-label="'+h(board)+'">'+titles+
         (numbers.length?'<div class="in-metric-grid'+(lead?' in-overview-grid':'')+'">'+numbers.map(metric=>card(metric,lead?'overview':'number')).join('')+'</div>':'')+
@@ -802,7 +817,7 @@
     const live=liveSettings(),yes=!live&&H.connected(p.id),attr='data-provider="'+p.id+'"',state=yes?'Connected':'Disconnected';
     const fromCommunity=live&&p.id==='amazon'&&returnUrl(q)==='/brand/resources/community';
     const backPath=fromCommunity?returnUrl(q):base+'/settings/integrations';
-    const backLabel=fromCommunity?'Back to Community':'Integrations';
+    const backLabel=fromCommunity?'Back to '+H.realVoiceLabel:'Integrations';
     const back=H.backLink(backLabel,backPath);
     let sections='';
     const section=(title,body,action='',attrs='')=>'<section class="panel"'+attrs+'><div class="panel-head"><h2>'+H.providerText(title)+'</h2></div><div class="panel-body stack">'+body+(action?'<div class="in-provider-buttons">'+action+'</div>':'')+'</div></section>';
@@ -986,7 +1001,6 @@
   function usesExample(d,key) {
     return d.mockFields.includes(key) && (key!=='logo'||(!d.logo && d.mockFields.includes('name')));
   }
-  H.isMockIdentityField=key=>usesExample(identity(),key);
   function previewInk(color) {
     const channels = color.slice(1).match(/../g).map(pair=>{
       const value=parseInt(pair,16)/255;
@@ -1005,7 +1019,7 @@
     return String(name).trim().split(/\s+/).map(s=>s[0]).slice(0,2).join('').toUpperCase()||'FC';
   }
   function logoTag(d) {
-    const source=safeLogo(d.logo)||(/^https:\/\//i.test(d.logo||'')?d.logo:'');
+    const source=H.brandLogoSource(d.logo);
     return source?'<img src="'+h(source)+'" alt="'+h(d.name)+' logo">':h(logoInitials(d.name));
   }
   function field(label,html,hint='') {return '<label class="field in-field"><span>'+label+'</span>'+html+(hint?'<small class="muted">'+h(hint)+'</small>':'')+'</label>';}
@@ -1047,9 +1061,9 @@
       (note?'<p class="muted">'+h(note)+'</p>':'')+
       brandField('logo',identityLogoField(d))+
       brandField('name',field('Brand name','<input id="in-name" maxlength="60" required value="'+h(d.name)+'" data-input="in-preview">'))+
-      brandField('primaryColor',H.colorField('primary','Primary color',d.primaryColor,'Colors the pack-size badge and the selected item in the bottom navigation.'))+
-      brandField('secondaryColor',H.colorField('secondary','Secondary color',d.secondaryColor,'Colors the background of the Use Coupons strip below the product poster.'))+
-      brandField('website',field('Website URL','<input id="in-site" type="url" value="'+h(d.website)+'" data-input="in-preview">'))+'</div></section></div>';
+      brandField('primaryColor',H.colorField('primary','Primary color',d.primaryColor,'Colors primary actions in Brand Hub and the pack-size badge and selected bottom navigation item on the consumer screen.'))+
+      brandField('secondaryColor',H.colorField('secondary','Secondary color',d.secondaryColor,'Colors supporting surfaces and selections in Brand Hub and the Use Coupons strip on the consumer screen.'))+
+      brandField('website',field('Official Website','<input id="in-site" type="url" value="'+h(d.website)+'" data-input="in-preview">'))+'</div></section></div>';
   }
   H.page(base+'/settings/identity',(_path,q)=>{
     const back=q.get('setup')==='1'?H.backLink('Back to dashboard',base+'/dashboard'):'';
@@ -1068,7 +1082,7 @@
   async function readLiveIdentity(target){
     try {
       const [session,config]=await Promise.allSettled([
-        H.readWorkspaceAccount(),H.settingsRequest('/api/brand/identity')
+        H.readWorkspaceAccount(),H.readBrandIdentity()
       ]);
       if(!target.isConnected)return;
       if(session.status==='rejected')throw session.reason;
@@ -1079,9 +1093,11 @@
       const {brand}=config.value;
       canSaveLiveIdentity=config.value.canSave!==false;
       identityDraft={name:brand?.brandName||account.customer.nickname||'',website:brand?.website||'',logo:brand?.brandLogo||'',wordmark:brand?.brandWordmarkUrl||'',
-        primaryColor:savedColor(brand?.primaryColor,'#B850D1'),secondaryColor:savedColor(brand?.secondaryColor,'#EADBF3'),mockFields:[]};
+        primaryColor:savedColor(brand?.primaryColor,defaultIdentity.primaryColor),
+        secondaryColor:savedColor(brand?.secondaryColor,defaultIdentity.secondaryColor),mockFields:[]};
       target.innerHTML=(canSaveLiveIdentity?'':'<p id="in-save-unavailable">Saving brand settings is temporarily unavailable.</p>')+
         identityAppearance(identityDraft,{saved:Boolean(brand?.brandName),label:'Not saved'});
+      H.refreshIdentitySwatches?.();
       const save=target.previousElementSibling.querySelector('[data-identity-save]');
       save.innerHTML=identitySaveButton(canSaveLiveIdentity);
       save.hidden=false;
@@ -1165,6 +1181,9 @@
       try {
         await H.settingsRequest('/api/brand/identity','POST',{brandName:d.name,brandWebsite:d.website,brandLogo:d.logo,brandWordmarkUrl:d.wordmark,
           primaryColor:d.primaryColor,secondaryColor:d.secondaryColor});
+        H.refreshBrandIdentity();
+        const brandId=window.brandAccount?.customer?.id;
+        if(brandId!=null)window.notifyBrandTabs?.({brandIdentity:brandId});
         if(!el.isConnected)return;
         if(H.ctx.query.get('setup')==='1')H.go(base+'/dashboard');else H.render();
         H.toast('Brand identity saved.');

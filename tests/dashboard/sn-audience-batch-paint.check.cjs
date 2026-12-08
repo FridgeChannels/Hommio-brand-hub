@@ -55,8 +55,8 @@ async function run(){
         assert.equal(await clauses.first().locator('select[data-key="filter"]').count(),2);
         assert.equal(await clauses.last().locator('select[data-key="filter"]').count(),1);
         await page.goto(origin+'/brand/magnets/campaigns');
-        await page.getByRole('link',{name:'Create campaign',exact:true}).click();
-        await page.getByLabel('Campaign name',{exact:true}).fill('Unsaved audience check');
+        await page.getByRole('link',{name:'Create Banner',exact:true}).click();
+        await page.getByLabel('Banner name',{exact:true}).fill('Unsaved audience check');
         await page.locator('button.mx-step[data-step="1"]').click();
         const fresh=page.locator('[data-audience-card]');
         assert.equal(await fresh.getByLabel('Card range').inputValue(),'all');

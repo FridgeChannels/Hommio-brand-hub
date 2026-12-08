@@ -240,7 +240,7 @@ it.each([
   const [context, hub] = await Promise.all(["workspace-context.js", "hub.js"].map(file =>
     readFile(`docs/design/brand-hub-v1.1/${file}`, "utf8")));
   const topbar = { innerHTML: "" };
-  const sidebar = { querySelector: () => ({ scrollTop: 0 }) };
+  const sidebar = Object.assign(new EventTarget(), { innerHTML: "", querySelector: () => ({ scrollTop: 0 }) });
   const content = { querySelector: () => null, querySelectorAll: () => [] };
   const overlay = new EventTarget();
   const elements = { topbar, sidebar, content, overlay, "brand-account": {
@@ -252,10 +252,12 @@ it.each([
     body: { classList: { contains: () => false }, hasAttribute: () => false },
     getElementById: (id: keyof typeof elements) => elements[id],
     querySelector: (query: string) => query === '[data-change="shell-channel"]' ? selector : null,
+    createElement: () => ({ setAttribute: () => {}, matches: () => false, remove: () => {} }),
   });
   const location = Object.assign(new URL("http://localhost/brand/settings/account"), { reload: vi.fn() });
-  const window = Object.assign(new EventTarget(), { fetch: vi.fn() });
-  const browser = { document, window, location, history: { state: null, replaceState: vi.fn() }, URL,
+  const fetch = vi.fn(async () => Response.json({ brand: null }));
+  const window = Object.assign(new EventTarget(), { fetch });
+  const browser = { document, window, location, history: { state: null, replaceState: vi.fn() }, URL, fetch, clearTimeout,
     matchMedia: () => Object.assign(new EventTarget(), { matches: false }) };
   runInNewContext(context, browser);
 
@@ -273,6 +275,7 @@ it.each([
   }
 
   render();
+  expect(sidebar.innerHTML.includes('href="/brand/settings/for-you"')).toBe(initial === "dtc");
   if (channels.length === 1) {
     expect(topbar.innerHTML).toContain(initial === "dtc" ? "<strong>DTC</strong>" : "<strong>Amazon</strong>");
     choose(initial === "dtc" ? "amazon" : "dtc");

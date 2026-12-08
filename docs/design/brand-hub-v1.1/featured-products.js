@@ -3,7 +3,7 @@
   if (new URL(document.baseURI).pathname !== '/brand-ui-assets/') return;
   const H = window.Hub;
   const { h, button } = H;
-  const path = '/brand/resources/products';
+  const path = '/brand/settings/for-you';
   const url = '/api/admin/for-you?view=products&channel=dtc';
   const rules = {
     recommended: 'Hommio recommendations',
@@ -11,6 +11,13 @@
     rating: 'Rating: high to low',
   };
   let state;
+
+  H.page(path, () => H.head({ title: 'For You' }) +
+    `<section class="panel" aria-labelledby="featured-products-title">
+      <div class="panel-head"><h2 id="featured-products-title">More products</h2>
+        ${H.link('Preview on For You', '/brand/settings/preview?section=more')}</div>
+      <div id="featured-products" class="panel-body featured-products-body"></div>
+    </section>`);
 
   function draw(view, focusSelector) {
     const panel = document.getElementById('featured-products');
@@ -30,12 +37,10 @@
         </div>` : data ? `<p>Product order · ${h(rules[data.rule])}</p>` : '';
     const ratings = !data || data.unavailable || data.ratingAvailable ? '' : data.rule === 'rating'
       ? 'Showing Hommio recommendations until ratings are available.' : 'Rating order is available once your products have enough reviews.';
-    panel.innerHTML = `<div class="panel-head"><h2 id="featured-products-title">Featured on For You</h2></div>
-      <div class="panel-body featured-products-body">
+    panel.innerHTML = `<p class="muted">Choose the product order for the More section below the banner.</p>
         ${controls}${ratings ? `<p class="muted">${ratings}</p>` : ''}
         ${error ? `<p role="alert" class="res-error">${h(error)}</p>${!data ? button('Try again', 'featured-retry') : ''}` : ''}
-        ${loading ? '<p role="status">Loading product order…</p>' : notice ? `<p role="status">${h(notice)}</p>` : ''}
-      </div>`;
+        ${loading ? '<p role="status">Loading product order…</p>' : notice ? `<p role="status">${h(notice)}</p>` : ''}`;
     if (focusSelector) panel.querySelector(focusSelector)?.focus({ preventScroll: true });
   }
 
@@ -91,12 +96,8 @@
     }
   });
 
-  H.refreshFeaturedProducts = () => { if (state) void load(state); };
   H.afterRender(({ path: currentPath }) => {
     if (currentPath !== path || H.channel() !== 'dtc') { state = undefined; return; }
-    const heading = document.querySelector('#content > .page-head');
-    if (!heading) return;
-    heading.insertAdjacentHTML('afterend', '<section id="featured-products" class="panel" aria-labelledby="featured-products-title"></section>');
     if (state) draw(state);
     else void load(state = {});
   });

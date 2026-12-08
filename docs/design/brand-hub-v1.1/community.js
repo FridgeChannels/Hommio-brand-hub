@@ -11,7 +11,7 @@
   const previewProgressKey = 'hommio.community.dtc.preview';
   let previewProgress;
   const slugs = ['discovery', 'library', 'preview'];
-  const titles = ['Community Discovery', ...views.slice(1)];
+  const titles = [H.realVoiceLabel, ...views.slice(1)];
   const descriptions = [
     'Discover relevant social content for your brand with AI.',
     'Your AI-curated collection of brand-related social content.',
@@ -114,11 +114,13 @@
   function photo(row) { return mediaUrl(row.imageUrl) || './fieldwork-cards.webp'; }
   function button(label, action, attrs = {}, variant) { return H.button(label, action, {attrs, variant}); }
   function link(label, view) { return H.link(label, base + '/' + view); }
-  function workspace(index, body, headings = titles, summaries = descriptions, className = '') {
-    return '<div class="community-workspace' + className + '"><nav class="community-navigation" aria-label="Community workspaces">' +
+  function workspace(index, body, headings = titles, summaries = descriptions, className = '', controls) {
+    const heading=controls?H.head({title:headings[index],desc:summaries[index],...controls}):
+      '<header class="community-heading"><h1>' + headings[index] + '</h1><p>' + summaries[index] + '</p></header>';
+    return '<div class="community-workspace' + className + '"><nav class="community-navigation" aria-label="' + h(H.realVoiceLabel) + ' workspaces">' +
       views.map((title, position) => '<a href="' + h(H.href(base + '/' + slugs[position])) + '" aria-current="' +
         (position === index ? 'page' : 'false') + '">' + title + '</a>').join('') +
-      '</nav><header class="community-heading"><h1>' + headings[index] + '</h1><p>' + summaries[index] + '</p></header>' + body + '</div>';
+      '</nav>' + heading + body + '</div>';
   }
   function nextStep(index, enabled, action) {
     const attrs = {'aria-label': 'Next to ' + views[index]};
@@ -138,7 +140,7 @@
         '</span><span>' + name + '</span></li>';
     }).join('');
     return '<div class="community-workspace"><header class="community-heading">' +
-      '<ol class="community-progress" role="list" aria-label="Community steps">' + progress + '</ol>' +
+      '<ol class="community-progress" role="list" aria-label="' + h(H.realVoiceLabel) + ' steps">' + progress + '</ol>' +
       '<h1>' + titles[index] + '</h1><p>' + summaries[index] + '</p></header>' + actions + body + '</div>';
   }
   function previewScope(revision = liveDiscovery?.revision) {
@@ -293,22 +295,39 @@
     }, {impressions: 0, clicks: 0, productClicks: 0});
     const metrics = [['Content Collected', posts.length], ['Visible Content', visible.length], ['Published Content', visible.length], ['Impressions', totals.impressions], ['Content Clicks', totals.clicks], ['Product Clicks', totals.productClicks]];
     const productPerformance = products().map(item => ({title: item.name, clicks: posts.reduce((sum, row, index) => sum + (row.product === item.id ? performance(row, index).productClicks : 0), 0)})).filter(item => item.clicks);
-    return '<p class="community-note">Current channel content inventory and sample lifetime engagement. Published reflects the currently visible sample content.</p>' + analyticsMetrics(metrics) + '<section class="community-surface"><h2>Content Performance</h2><div class="table-scroll community-table-scroll" role="region" tabindex="0" aria-label="Content performance"><table class="data-table"><thead><tr>' + ['Content', 'Platform', 'Related Product', 'Impressions', 'Clicks', 'CTR', 'Product Clicks'].map(title => '<th>' + title + '</th>').join('') + '</tr></thead><tbody>' + posts.map((row, index) => {
+    const headers = H.columnHeaders([
+      ['Content','The post being measured.'],
+      ['Platform','The original platform for the post.'],
+      ['Related Product','The catalog product linked to the post.'],
+      ['Impressions','The sample number of times shoppers saw this post.'],
+      ['Clicks','The sample number of clicks on the post itself.'],
+      ['CTR','Clicks on the post divided by its impressions, shown as a percentage.'],
+      ['Product Clicks','The sample number of clicks from the post to its linked product.']
+    ]);
+    return '<p class="community-note">Current channel content inventory and sample lifetime engagement. Published reflects the currently visible sample content.</p>' + analyticsMetrics(metrics) + '<section class="community-surface"><h2>Content Performance</h2><div class="table-scroll community-table-scroll" role="region" tabindex="0" aria-label="Content performance"><table class="data-table"><thead><tr>' + headers + '</tr></thead><tbody>' + posts.map((row, index) => {
       const values = performance(row, index);
       return '<tr><th><img src="' + h(photo(row)) + '" alt="">' + h(row.name) + '</th><td>' + h(row.platform) + '</td><td>' + h(product(row)?.name || 'No product matched') + '</td><td>' + values.impressions.toLocaleString() + '</td><td>' + values.clicks + '</td><td>' + (values.impressions ? values.clicks / values.impressions * 100 : 0).toFixed(1) + '%</td><td>' + values.productClicks + '</td></tr>';
     }).join('') + '</tbody></table></div></section>' + analyticsProducts(productPerformance);
   }
   function liveAnalyticsReport(data) {
     const open = '<div class="community-workspace community-analytics community-live-analytics">';
-    if (!data) return open + '<p role="alert">Could not read the Community report.</p>' + button('Try again', 'in-retry-analytics') + '</div>';
-    if (!data.enabled) return open + '<p>Awaiting written authorization for Community.</p></div>';
+    if (!data) return open + '<p role="alert">Could not read the ' + h(H.realVoiceLabel) + ' report.</p>' + button('Try again', 'in-retry-analytics') + '</div>';
+    if (!data.enabled) return open + '<p>Awaiting written authorization for ' + h(H.realVoiceLabel) + '.</p></div>';
     const {total, productClicks, posts, products, impressions, contentClicks} = data;
     const amazonReport = H.channel() === 'amazon';
     const metrics = [['Published & visible content', total], ['Impressions', impressions ?? 'Awaiting data source'],
       ['Content Clicks', contentClicks ?? 'Awaiting data source'], ['Product Clicks', productClicks]];
     const sources = {instagram: 'Instagram', x: 'X', product_review: 'Product review', amazon_review: 'Amazon'};
-    const headings = [[amazonReport ? 'Review' : 'Content'], ['Platform'], ['Related Product'], ...(amazonReport ? [['Rating',true]] : []),
-      ['Impressions',true], ['Content Clicks',true], ['CTR',true], ['Product Clicks',true]];
+    const headings = [
+      [amazonReport?'Review':'Content','The title of the published post or review.'],
+      ['Platform','The original platform or source of the content.'],
+      ['Related Product','The catalog product associated with the content.'],
+      ...(amazonReport?[['Rating','The rating the reviewer gave the item, out of five stars.',true]]:[]),
+      ['Impressions','The number of recorded views of this content in the report period.',true],
+      ['Content Clicks','The number of recorded clicks on the content in the report period.',true],
+      ['CTR','Content clicks divided by impressions, shown as a percentage.',true],
+      ['Product Clicks','The number of recorded clicks from this content to a product in the report period.',true]
+    ];
     const rows = posts.map(post => {
       const image = safeUrl(post.imageUrl);
       const thumbnail = image ? '<img src="' + h(image) + '" alt="" loading="lazy">' : '';
@@ -452,9 +471,9 @@
     });
     H.renderLiveCommunity = (path, query, data, status, storefront) => {
       const index = Math.max(0, slugs.indexOf(path.slice(base.length + 1)));
-      const gate = status || (!data.enabled ? '<section class="community-empty"><h2>Awaiting written authorization</h2><p>Send written authorization to Hommio to access Community.</p></section>' : '');
+      const gate = status || (!data.enabled ? '<section class="community-empty"><h2>Awaiting written authorization</h2><p>Send written authorization to Hommio to access ' + h(H.realVoiceLabel) + '.</p></section>' : '');
       if (H.channel() === 'amazon') return H.renderAmazonCommunity(index, query, data, gate, storefront, workspace);
-      if (gate) return '<div class="community-workspace"><h1>Community</h1>' + gate + '</div>';
+      if (gate) return '<div class="community-workspace"><h1>' + h(H.realVoiceLabel) + '</h1>' + gate + '</div>';
       if (data.discovery?.revision !== liveDiscovery?.revision) drafts.delete('dtc');
       liveDiscovery = data.discovery;
       const hasPosts = data.posts.length > 0;
@@ -486,7 +505,7 @@
       H.drawer(row.name, '<div class="community-detail"><section><h3>Original Content</h3>' + (image ? '<img class="community-detail-photo" src="' + h(image) + '" alt="">' : '') +
         creator(row) + '<p>' + h(row.source) + ' · ' + h(row.postedAt?.slice(0, 10) || '') + '</p><p>' + h(row.content) +
         '</p>' + originalLink(row.url, 'Original Post Link') + '</section><section>' + related(row) + originalLink(row.productUrl, 'Product Link') + '</section></div>',
-        H.ctx.query.has('detail') ? button('Back to Community', 'res-clear-detail') : '');
+        H.ctx.query.has('detail') ? button('Back to ' + H.realVoiceLabel, 'res-clear-detail') : '');
     };
     H.afterRender(updateWorkspacePresentation);
     return;
@@ -494,7 +513,7 @@
   H.communityAnalytics = () => H.get('community-authorized', true) === false ? '' : amazon() ? amazon().analytics() :
     '<div class="community-workspace community-analytics">' + analytics() + '</div>';
   H.page(base, (path, q) => {
-    if (H.get('community-authorized', true) === false) return H.head({title: 'Community'}) + H.empty('Written authorization', 'Send written authorization to Hommio to access Community.');
+    if (H.get('community-authorized', true) === false) return H.head({title: H.realVoiceLabel}) + H.empty('Written authorization', 'Send written authorization to Hommio to access ' + H.realVoiceLabel + '.');
     if (path === base + '/analytics') {
       const query = new URLSearchParams(q);
       query.set('section', 'belonging');

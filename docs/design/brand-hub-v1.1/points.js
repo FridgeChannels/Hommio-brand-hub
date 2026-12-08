@@ -256,17 +256,23 @@
         '<p class="muted small">These rules apply to all eligible households.</p>';
     return (hostedPoints && draft.mode===loyalty ? '<p>'+H.providerText('Set what a signed-in member earns. Toki posts the points to their account.')+'</p>' : intro)+
       '<div class="table-scroll points-earning-table" role="region" tabindex="0" aria-label="Points earning rules"><table class="data-table res-earn" aria-label="Points Earning Rules">'+
-      '<thead><tr><th scope="col">Action</th><th scope="col">Enabled</th><th scope="col">Points per Action</th>'+
-      '<th scope="col">Max Completions per Day</th></tr></thead>'+
+      '<thead><tr>'+H.columnHeaders([
+        ['Action','The shopper activity that can earn points.'],
+        ['Enabled','Whether this action currently earns points.'],
+        ['Points per Action','The number of points awarded for one eligible completion.'],
+        ['Max Completions per Day','The daily limit on the number of times this action can earn points.']
+      ])+'</tr></thead>'+
       rows+'</table></div>';
   }
 
   const couponColumns = [
-    {label:'Source', value:coupon=>coupon.source},
-    {label:'Inventory', value:coupon=>coupon.inventory==null?'Provider managed':coupon.inventory+' available'},
-    {label:'Valid through', value:coupon=>coupon.expires||'No end date'}
+    {label:'Source', description:'The provider that supplied this coupon.', value:coupon=>coupon.source},
+    {label:'Inventory', description:'The number of redemptions available or whether inventory is managed by the provider.',
+      value:coupon=>coupon.inventory==null?'Provider managed':coupon.inventory+' available'},
+    {label:'Valid through', description:'The recorded expiration date of the coupon.', value:coupon=>coupon.expires||'No end date'}
   ];
-  const claimLimitColumn = {label:'Claims per household', value:coupon=>coupon.claimLimit??coupon.claim_limit};
+  const claimLimitColumn = {label:'Claims per household', description:'The maximum number of times a household can claim this coupon.',
+    value:coupon=>coupon.claimLimit??coupon.claim_limit};
 
   function couponFacts(coupon) {
     if(!coupon) return '<p class="muted">Coupon unavailable</p>';
@@ -283,8 +289,13 @@
       return coupon && claimLimitColumn.value(coupon)!=null;
     });
     const columns = hasClaimLimit ? [...couponColumns,claimLimitColumn] : couponColumns;
-    const headers = hostedPoints?['Coupon','Status','Points required']:
-      ['Coupon','Required Points','Status',...columns.map(column=>column.label),'Actions'];
+    const couponName = ['Coupon','The offer shoppers can unlock with points.'];
+    const statusHeader = ['Status','Whether the redemption rule is active and whether its coupon is available.'];
+    const pointsHeader = [hostedPoints?'Points required':'Required Points','The number of points required to unlock this offer.'];
+    const headers = hostedPoints?[couponName,statusHeader,pointsHeader]:[
+      couponName,pointsHeader,statusHeader,...columns.map(column=>[column.label,column.description]),
+      ['Actions','The available controls for this coupon unlock rule.']
+    ];
     const pending=new Set(hostedPoints?changedThresholds().map(change=>change.id):[]);
     const rows = draft.rules.map(rule=>{
       const coupon=byId.get(rule.couponId), name=coupon?.name??rule.couponId, state=availability(coupon);
@@ -307,11 +318,11 @@
     const label=hostedPoints?'Coupon Redemption Rules':'Coupon Unlock Rules';
     return '<div class="table-scroll" role="region" tabindex="0" aria-label="'+label+'"><table class="data-table points-coupon-table'+
       (hostedPoints?' points-redemption-table':'')+'" aria-label="'+label+'">'+
-      '<thead><tr>'+headers.map(label=>'<th scope="col">'+label+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
+      '<thead><tr>'+H.columnHeaders(headers)+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
   }
 
   function couponRules() {
-    if(draft.mode===loyalty) return '<p>'+H.providerText('Coupon unlocks are managed by Toki.')+'</p>'+link('View provider coupons',base+'rewards');
+    if(draft.mode===loyalty) return '<p>'+H.providerText('Toki manages new rewards.')+'</p>'+link('View membership',base+'membership');
     const coupons=pointCoupons();
     return '<div class="points-rule-intro"><p>Set the number of points required for households to unlock each coupon.</p>'+
       (hostedPoints?'':button('Add Coupon Reward','points-coupon-open',{icon:'plus',attrs:{disabled:!coupons.length}}))+'</div>'+

@@ -3738,6 +3738,237 @@
 - 线上配置核对。EC2 的 `/etc/caddy/Caddyfile` 中，TapNext 的 `@cardApi` 只匹配卡片及 Shopify 回调，遗漏的图片请求被 `@private` 拦成 404。沿用已指向 Brand Hub 18212 的 `reverse_proxy`，只扩展 `@cardApi` 的匹配路径。
 - 实施。备份到 EC2 `/etc/caddy/Caddyfile.before-tapnext-banner-media-20261207T105950Z`，单行添加路径，经 `caddy validate` 通过后重载。服务器本机通过真实 HTTPS 路由核对，图片从 404 变为 200、`image/webp`、100,972 字节，卡片 JSON 为 200，`/api` 仍为 404。
 
+### 2026-12-07 · D08 RealVoice 显示名称
+
+- 需求与规格。按 Analytics 两条批注，将 Belonging 报告和 Resources 的 Community 入口统一显示为 RealVoice。工作区主入口标题、面包屑同步；保留原数据、地址和报告锚点。已登记开发清单和本版范围。
+- 红测。4180 Chromium 读取旧报告深链接，标题和可访问名称仍是 Belonging，侧栏仍是 Community。三个 RealVoice 名称断言按预期失败。
+- 实现。\`hub.js\` 定义共用 RealVoice 显示名，\`insights.js\` 显示同名报告和区域标签，工作区及相关返回入口同步。原 Community 路径与 Belonging 报告锚点继续解析。
+- 实操。4180 Tuft & Paw DTC 打开旧报表地址可见 RealVoice 及当前可见内容数 0；实点 Resources 的 RealVoice 打开同名标题和面包屑。已存搜索条件直达／侧栏切入外部计时上界 440／519 ms；侧栏 Analytics 读到计数 524 ms，含浏览器控制开销。
+- 验证。\`analytics-entry.check.cjs\` RealVoice 专项覆盖 DTC 和 Amazon、旧地址、菜单和面包屑。受控非空库存 3 的旧地址直达／侧栏进入分别为 DTC 221／82 ms、Amazon 134／81 ms，DTC 已保存关键词 182／98 ms。独立报表和正式 DTC Discovery 专项通过。Analytics、Community 及工作区 Vitest 共 77 项通过，类型、脚本语法和差异检查通过。
+
+### 2026-12-07 · S06 Analytics 核心配置提醒
+
+- 需求与规格。按 Analytics 批注，核心资源 3/3 后收起顶部配置卡。4180 Tuft & Paw DTC 旧界面实查 Shopify Connected、商品 Synced、优惠券 Imported，活动已发布。唯一待办为 Subscription Portal Link，显示 Not Configured / Pending。已登记开发清单和本版范围，完整任务留在侧栏 Setup Status。
+- 红测。4180 Chromium 使用已发布、核心 3/3、订阅待配置的响应。旧实现仍渲染 1 个 Brand setup 提示，隐藏断言按预期失败。
+- 实现。\`setup-checklist.js\` 让 Analytics 使用核心任务状态决定是否展示，并列出未完成项目；未读到数据或已完成三项时收起。\`operations.css\` 补充待办列表样式。Checklist 的条件任务和完整状态沿用原流程。
+- 实操。4180 已登录 Tuft & Paw，Analytics 显示 Active Household 1 且顶部配置卡消失，侧栏 Setup Status 仍读回订阅入口的 Not Configured / Pending。真实字段直达／侧栏外部计时上界 505／594 ms。
+- 验证。\`setup-checklist.check.cjs\` 的配置提示、清单和发布返回三项通过，覆盖核心 3/3 与订阅待办并存、全部完成、失败／未开始状态、Amazon 和桌面缩放。Setup Checklist、Setup Status API 和 Analytics 的 Vitest 30 项通过。类型、脚本语法及差异检查通过。
+
+### 2026-12-07 · DS02 列表状态与列宽自适应
+
+- 需求与规格。按用户要求检查所有品牌后台列表，状态完整显示、列宽自适应。核对 Survey 单独状态宽度和 Shopify 导入状态的历史约定，开发清单、本版范围已登记。共享状态徽标当前允许词内断行，Quikr 使用固定列布局，Survey 有单独的状态最小宽度。
+- 红测。4180 Chrome 证实 Orders 的 Awaiting Design Approval 在五档尺寸均发生断行，Batches 与 Products 在窄窗或缩放下断行，Banner 的 Active 在 1440 px 仍断行，Quikr 未按内容分配列宽。
+- 实现。\`hub.css\` 为表格单元格的徽标保留完整文字的自然宽度。Survey、Points 去掉各自的固定状态宽度，Quikr 改为内容驱动列宽，Toki 导入的纯文字状态使用同一滚动容器。请求与状态计算沿用原逻辑。
+- 实操。4180 Tuft & Paw DTC 逐个打开 Orders、Batches、Banner、Survey、Products、Coupons、Quikr、Recipes、Points、Setup Status、Membership、RealVoice。实际看到 Ready To Ship、Published、Active、Ended 以及同格的 Not Configured / Pending 完整显示，整页无横向溢出。Points 当前由 Toki 管兑换，无正式规则状态表；Quikr 当前没有状态徽标。Amazon 优惠券、长状态与多徽标用受控数据验收。
+- 首条真实业务字段直达／侧栏切入外部计时上界。订单编号 795／418 ms，批次编号 385／137 ms，活动名 385／816 ms，问卷名 407／528 ms，商品名 487／527 ms，券名 679／790 ms，Quikr 首条能力 489／128 ms，菜谱名 480／714 ms，积分启用值 738／792 ms。Setup Status 的 Shopify Connected 为 1059／1652 ms，含浏览器控制开销，真实环境尚未验证达到一秒；受控四档为 202–496／86–195 ms。
+- 浏览器受控验证。\`list-presentation.check.cjs\` 覆盖 809／1130／1440／1920 px 和 1150 px／150%，完整状态、表格内部滚动、Amazon 优惠、Shopify 导入、Points 双徽标和原有操作。关键列表首条直达／侧栏为 Orders 132／115 ms、Batches 113／49 ms、Banner 115／49 ms、Survey 98／49 ms、Recipes 98／49 ms、Coupons 82／65 ms。Products 四档为 148–180／80–97 ms，Quikr 已存链接 66／49 ms。已确认真实显示的 DTC 数据和受控数据使用同一套样式。
+- 回归。Chrome／Chromium 浏览器专项 22 项通过，离线 Toki 候选表额外验证四档尺寸与勾选；Vitest 22 项、\`npm run typecheck\`、脚本语法和差异检查通过。\`design-system.check.cjs\` 另有一项旧 Campaign 排序用例超时，未模拟页面登录，未登录直达返回 302 到登录页。已登录实操和有页面登录夹具的 Banner 布局、筛选及菜单测试通过。
+
+### 2026-12-07 · F14 Banner 全流程命名
+
+- 需求与规格。按两条 Banner 列表批注和详情链接，Create campaign 改为 Create Banner，首列表头 Campaign 改为 Banner，批量检查同一对象的后台文案。引用 12 月 7 日 D08 Campaigns 分组与 Survey 导航和当天 F14 列表去除活动编号，分组名更新为 Banners，保留组内顺序、旧地址和已存记录。已登记开发清单及本版范围。
+- 红测。4180 Chrome 在有已存记录的 Banner 清单确认按钮、首列表头、搜索和计数仍分别显示 Create campaign、Campaign、Search campaigns 和 1 campaign，新增断言按预期失败。
+- 实现。更新 Banner 清单、向导和管理动作，以及侧栏、面包屑、发布清单、预览、Quikr 与 Setup Status 的相关显示文案。旧接口错误在 Banner 界面转换称呼，历史链接和已存名称继续读取。一起更新文字断言；设计系统两项恢复真实页面登录夹具，保留原排序／向导验证，草稿返回专项同时检查原来页面与无历史时的列表入口。
+- 实操。4180 Tuft & Paw DTC 打开用户给出的旧地址，已存 Shop Now! 详情显示 Banner name 和 Edit Banner，打开 End Banner 后取消，未修改记录。从侧栏查看 Create Banner、Banner 表头、Search banners 与计数，进入创建再返回。发布清单 Banners 保留原记录链接，设置预览显示 Banner draft，Setup Status 和 Quikr 同步使用新文案。
+- 耗时。用已登录应用内浏览器轮询实际可见的 Shop Now!，列表直达／侧栏切入 364–863／417–433 ms，详情直达／点击列表行 382–492／957–1238 ms。这些外部计时含浏览器控制开销，真实列表进入详情的一秒目标未稳定验证。受控 Chrome 的列表直达／点击列表行／详情直达为 DTC 145／79／81 ms、Amazon 96／47／81 ms。
+- 验证。\`node --test --test-concurrency=1 --test-name-pattern='…'\` 九个相关浏览器套件的 25 项定向用例通过，覆盖 DTC、Amazon、旧地址、列表排序、空态、错误重试、返回、创建、预览、发布与 150% 缩放。\`npm test -- tests/dashboard/setup-checklist.test.ts tests/dashboard/setup-status-api.test.ts tests/dashboard/admin-campaigns.test.ts tests/dashboard/live-campaigns-read.test.ts tests/dashboard/campaign-banner.test.ts\` 45 项通过，类型、脚本语法和差异检查通过。
+
+### 2026-12-07 · F05 Preview 布局与组件统一
+
+- 需求与规格。按用户要求使用 ui-ux-pro-max 审查 Settings → Preview。4180 Tuft & Paw DTC 实查手写表单、绿色版本按钮、手机与投放说明共用底色，手机当前能读取 Shop Now!。比对共用设置和数据组件，选择保留配置／结果双区并分开手机舞台与分析信息，窄窗渐进折行。已登记开发清单、本版范围。
+- 红测。4180 Chrome 使用已发布和草稿的受控画面，旧版频道控件未使用共享 field，Published 未使用共享 tab，两项断言按预期失败。本机 IPv4 服务短暂停止，按原命令恢复 4180 后确认红测来自布局断言。
+- 实现。\`profile-preview.js/css\` 复用 field、panel、tabs、按钮、加载与错误反馈。左栏分组渠道／批次、画像标签、排期／草稿，草稿受众操作放在选择器旁。右栏浅底舞台只放 9:16 消费者画面，白底区域分开展示 Banner、问卷及模拟上下文。窄窗结果移到设备下方，操作保留键盘焦点和当前选中反馈。继续使用原预览请求与握手。
+- 实操。4180 Tuft & Paw DTC 查看真实 Shop Now! 手机画面和已选 Banner 行；Enter 选择位置，切到 TUFT-DTC-20261204-B01，再添加、设置及移除 Purchase Intent。账号无已保存草稿，草稿、Amazon 切换和重试通过受控浏览器完成。真实首条 Banner 直达／侧栏的两次外部计时为 943／479 ms 和 938／525 ms，包含浏览器控制开销。
+- 验证。\`node --test --test-concurrency=1 --test-name-pattern='Preview uses common controls|Preview keyboard controls|Preview retries|read-only Preview applies|Creative previews saved|activity banner carries' tests/dashboard/{profile-preview-layout,survey-audience-editor}.check.cjs docs/design/brand-hub-v1.1/banner-creative.check.cjs\` 6 项通过。覆盖 690／809／1024／1280／1440／1920 px 与 1150 px／150%，布局、真实消费者接入、草稿、按位导航、问卷模拟、独立重试以及无横向溢出。受控 Banner 首条绘制直达／侧栏为 142／81 ms。\`npm test -- tests/dashboard/profile-preview.test.ts tests/dashboard/brand-workspace-entry.test.ts\` 58 项，类型、脚本语法和差异检查通过。
+
+
+### 2026-12-07 · D08 Campaigns 导航分组名称
+
+- 需求与规格。按 4180 Banner 页面侧栏批注，将 Banners 分组名改为 Campaigns。此条取代当天「F14 Banner 全流程命名」中侧栏和面包屑的 Banners 分组名决定，Banner 业务称呼和两个菜单入口沿用原规格。已补充开发清单和本版范围。
+- 红测。运行 `node --test --test-name-pattern="Campaigns navigation" docs/design/brand-hub-v1.1/list-presentation.check.cjs`，4180 Chrome 读取到 0 个 Campaigns 分组，预期为 1，断言按预期失败。
+- 实现。`hub.js` 更新侧栏和面包屑共用的分组名。三个既有浏览器套件同步更新分组名预期，沿用原有路由、折叠和清单可见断言。
+- 实操。4180 已登录的 Tuft & Paw DTC 账户验证 Campaigns 下依次为 Banner 和 Survey，点两项分别看到 Campaigns / Banner 和 Campaigns / Survey，并核对当前项。以各清单实际首条名称可见为终点，Banner 直达／侧栏切入为 515／447 ms，Survey 为 789／405 ms，含应用内浏览器控制开销。
+- 验证。`node --test --test-concurrency=1 --test-name-pattern="Campaigns navigation|original menu destinations|Survey module label" docs/design/brand-hub-v1.1/{list-presentation,journeys,survey-union}.check.cjs` 3 项通过。4180 Chrome 受控非空数据的直达／侧栏切入为 DTC Banner 96／79 ms、Survey 79／49 ms，Amazon Banner 78／49 ms、Survey 77／49 ms。键盘折叠、809／1280／1920 px 和 1150 px／150% 检查通过。Amazon 真实非空数据待验。脚本语法和差异检查通过。
+
+
+### 2026-12-07 · F14 Banner 日期筛选边框
+
+- 需求与规格。按 Banner 清单 Date filter 批注补上可见边框，与 All statuses 控件对齐，沿用「2026-12-03 · Campaigns 日期筛选英文格式」的展开、输入、日历和清除规则。已登记开发清单和本版范围。
+- 红测。4180 Chromium 日期筛选回归先因缺少正式页面会话夹具而未进入清单。补上受控会话后，Date filter 四边为 0 px，All statuses 为 1 px 实线，边框一致断言按预期失败。
+- 实现。`magnets.js` 为 Date filter 的原生 summary 使用现有次要按钮样式；`magnets.css` 删去原局部内边距覆盖，由共享样式提供边框、圆角与高度。
+- 实操。4180 Tuft & Paw DTC 的 Date filter 和 All statuses 都显示同色 1 px 实线、8 px 圆角及 40 px 高度。打开日期面板，输入日期使现有记录退出清单，清除后恢复 Shop Now!。以该真实名称可见为终点，浏览器直达／侧栏切入为 512／94 ms，含浏览器控制开销。
+- 验证。`node --test --test-concurrency=1 --test-name-pattern="date filter shows English dates|Campaigns navigation" docs/design/brand-hub-v1.1/{design-system,list-presentation}.check.cjs` 2 项通过。Chromium 在 DTC 和 Amazon 的 809／1440／1920 px 及 1150 px／150% 核对样式和可达性，日期输入、日历键盘选择、计数回填和清除通过。受控非空 Banner 直达／侧栏切入为 DTC 101／130 ms、Amazon 79／48 ms。真实 Amazon 非空数据待验。`node --check docs/design/brand-hub-v1.1/magnets.js` 和 `git diff --check` 通过。
+
+
+### 2026-12-07 · DS01 Analytics 区块分隔线与卡片边框
+
+- 需求与规格。按 Analytics 两条批注及卡片边框要求，增加各主区块底线和卡片外框。RealVoice 取消外层颜色，用现有 Analytics 卡片留白和中性色。引用「2026-12-04 · DS01 隐藏 Brand Hub 内容面板外框」和此前 Belonging 强调色决定，Analytics 按本条执行。已更新开发清单和本版范围。
+- 红测。4180 Chromium 在非空 Analytics 夹具中读到主区块缺少底部实线，「each primary section has a visible bottom divider」断言按预期失败。
+- 实现。`insights.css` 给主报告区块增加底部分隔线，Analytics 指标、RealVoice 指标和分析卡片共用边框、内距和标题字号。`community.css` 移除 RealVoice 外层底色、外框、额外内距与专用强调色，沿用自适应网格、表格滚动和缺数样式。
+- 实操。4180 Tuft & Paw DTC 核对 Overview、Conversion、Quikr、Utility、RealVoice 和 Rewards 均显示 1 px 底线，Analytics 与 RealVoice 卡片均为白底和中性 1 px 边框。实点 Account 后从侧栏返回 Analytics。Active Household 为 1，直达／侧栏切入为 820／507 ms，含应用内浏览器控制开销。RealVoice 实际库存为 0，已核对两个表现卡的空态。
+- 验证。`node --test --test-concurrency=1 --test-name-pattern="Analytics shows section dividers|RealVoice names the Analytics report" docs/design/brand-hub-v1.1/analytics-entry.check.cjs` 2 项通过。用受控会话和当前渠道 Cookie 验证 DTC／Amazon、旧报表深链接、表格区域内滚动、非空内容和商品数据，覆盖 809／1024／1440／1920 px 及 1150 px／150%。Active Household 直达／切入为 97–125／49 ms，非空 RealVoice 库存直达／切入为 99–149／115–116 ms。真实非空 RealVoice 和真实 Amazon 待验。脚本语法及差异检查通过。
+
+### 2026-12-07 · D08 批次详情精简面包屑
+
+- 需求与规格。按当前批次详情圈选区域，移除 Overview 和 Cards 共用顶部面包屑里的品牌图标、品牌名称链接及其后的斜线。沿用「Orders 收纳 Orders 与 Batches」的导航归属及返回链接。本次范围为批次详情，已登记开发清单和本版范围。
+
+
+### 2026-12-07 · D05 订单详情主栏与配送侧栏
+
+- 需求与规格。按订单 156 及参考图的布局分配，页头依据现有数据，主栏按时间线、商品、付款组织，右栏列配送和批次，窄窗按同一阅读顺序堆叠。核对「D05 · 订单详情重排与品牌模块」、「订单详情按需展开关联批次」和「DS01 隐藏 Brand Hub 内容面板外框」；保留数据、缺失状态和原有操作，采用区块线分隔。已写入开发清单和本版范围。
+- 改动前实查。4180 Tuft & Paw DTC 的订单 156 显示订购量 6 和两张签样，已记录页头、商品、配送、费用和时间线的字段、可用链接和默认折叠状态供改后对照。
+- 红测。4180 Chromium 的批次详情实际在 Orders 前渲染图标、Brand Hub 和斜线，面包屑节点顺序断言按预期失败。测试还覆盖 Cards、键盘返回、清单及编辑页。
+- 实现。共享 `hub.js` 在批次详情不渲染品牌前缀，从第一个业务层级开始连接面包屑。批次清单和配置仍使用原前缀，返回链接和渠道控件沿用现有代码。
+- 红测。`node --test --test-name-pattern="order detail puts the timeline" docs/design/brand-hub-v1.1/order-record.check.cjs` 在原布局复现时间线位于费用之后，新主栏顺序断言按预期失败。
+- 实现。`magnets.js` 重排订单现有区块，`order-record.js` 分别提供原来的时间线和费用折叠区，`magnets.css` 增加随内容宽度切换的双栏、侧栏分隔及数字长值换行。沿用原字段计算、折叠默认值和导航。
+- 实操。4180 已登录的 Tuft & Paw DTC 演示订单 156 实存批次，核对 Overview 和 Cards 的面包屑均从 Orders 开始。实际经 Batches 返回清单，点击原批次进入 Overview，再切到 Cards，看到两条 Card ID。以 Overview 区域的批次编号、Cards 首条 Card ID 可见为终点，应用内浏览器的外部计时为 Overview 直达两次 1026／429 ms、列表切入 694 ms，Cards 直达／标签切入 827／395 ms。计时含浏览器控制开销，Overview 直达一秒目标未稳定验证。只有 DTC 演示订单做了实存数据核对，真实非演示批次和 Amazon 实存非空批次待验。
+- 验证。`node --test --test-name-pattern='Hosted Batches lets operators|Hosted order details disclose|Hosted order and packing' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 3 项通过，覆盖 DTC／Amazon、809／1280／1440／1920 px 及 1150 px／150% 缩放、由键盘从面包屑返回。受控非空数据 Overview 直达／列表切入为 DTC 167／32 ms、Amazon 155／32 ms；Cards 直达／标签切入为 DTC 135／34 ms、Amazon 139／40 ms。`npm run typecheck`、`node --check docs/design/brand-hub-v1.1/hub.js` 和 `git diff --check` 通过。
+- 回归夹具。订单至批次及 SN 用例仍在点击 12 月 4 日已移除的 Product 列，超时停在目录。改用同一匹配行的配送状态单元格，继续验证整行跳转、批次归属及 SN 查找。
+- 实操。4180 Tuft & Paw DTC 的订单 156，页头、商品、配送、费用、时间线五组的文字、日期、图片、链接、按钮和默认折叠状态与改前逐项一致。实点放大正面签样，打开时间线和付款区，键盘展开 3 个批次并打开首个批次，再从 Orders 列表进入同单。实际数量 6 直达／列表切入 973／95 ms，含浏览器控制开销。1280 px 版面主栏 626 px、配送栏 313 px，无整页横向溢出。
+
+### 2026-12-07 · D02 侧栏显示已保存的 Brand logo
+
+- 需求与规格。按批次详情侧栏左上角批注，改用 Brand identity 的 Brand logo，沿用侧栏标识返回 Analytics 的决定和 D08 批次详情面包屑规则。核对 D02 的 Logo 上传、恢复首字母及现有公开外观读取，开发清单与本版范围登记可开发。
+- 验证。`node --test --test-concurrency=1 docs/design/brand-hub-v1.1/order-record.check.cjs` 8 项通过，覆盖 DTC／Amazon 样例、809／1130／1440／1920 px 和 1150 px／150% 缩放、历史发票、付款与欠款、缺值、暂停和取消。4180 短暂不可达后恢复就绪，复跑 `node --test --test-concurrency=1 --test-name-pattern="Hosted order details|Hosted order and packing headers|order stage determines" docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 3 项通过。809 px 受控数量直达／列表切入为 97／30 ms。真实 Amazon 订单及订单 156 缺失的历史财务分支用样例验证。脚本语法和差异检查通过。
+
+### 2026-12-07 · DS01 隐藏 RealVoice 区块底线
+
+- 需求与规格。按 Analytics 的 RealVoice 区块批注，隐藏其底部分隔线。取代「DS01 Analytics 区块分隔线与卡片边框」中 RealVoice 显示底线的决定，沿用其他区块底线和分析卡片边框。开发清单和本版范围已登记。
+- 红测。4180 Chromium 在 `analytics-entry.check.cjs` 复现 RealVoice 底线为 1 px，移除底线的断言按预期失败。
+- 实现。`insights.css` 通过 RealVoice 原有锚点隐藏区块底边，沿用区块留白及报告结构。
+- 实操。4180 应用内浏览器在 1158 × 886 的 Tuft & Paw DTC 会话刷新 Analytics，再由 Account 经侧栏切回。确认 RealVoice 底线为 0 px、相邻区块及卡片边框仍为 1 px，滚动核对 RealVoice 与 Rewards 之间仅有留白。真实 Active Household 为 1，直达／侧栏切入外部计时为 780／505 ms，含浏览器控制开销。RealVoice 实际库存为 0。
+- 验证。`node --test --test-concurrency=1 --test-name-pattern='Analytics shows section dividers|RealVoice names the Analytics report' docs/design/brand-hub-v1.1/analytics-entry.check.cjs` 2/2，覆盖 DTC／Amazon、809／1024／1440／1920 px 及 1150 px／150% 缩放。受控 DTC 的 Active Household 直达／侧栏切入为 95–182／47–66 ms，RealVoice 非空库存为 116–181／114–131 ms。旧报表地址直达／侧栏切入的非空库存为 DTC 269／81 ms、Amazon 130／82 ms。真实非空库存及 Amazon 真实会话待验。脚本语法及差异检查通过。
+- 红测。4180 的受控浏览器经 Brand identity 选择 PNG、成功保存并得到已存 HTTPS Logo 后，侧栏在等待期间仍没有加载该图，`brand-identity-defaults.check.cjs` 的已保存侧栏图片断言按预期失败。
+- 实现。共用 `hub.js` 读已鉴权品牌外观并呈现侧栏图片，`insights.js` 的 Brand identity 复用这次读取并在成功保存后刷新。侧栏保留 Analytics 链接，图片等比例放入原区域，空值或加载失败回退 Hommio 标识。同步更新库表用法说明。
+
+
+### 2026-12-07 · D05 Orders 列表简化与订单总价
+
+- 需求与规格。按 Orders 表头七条批注移除五列，在 Order ID 后加入 TotalPrice，把 Batch ID 改为 Batch count。核对 D05「订单详情主栏与配送侧栏」和 BH-15 历史订单待登记决定。本次只调整列表和总价读取，保留详情及待登记提示。已登记开发清单和本版范围。
+- 权限核对。BH-03 已绑定只读成员也应看到所绑定品牌标识。当前外观接口在读取前拒绝状态 4，补充同品牌 Logo 的最小只读响应与拒绝写入验收。
+- 红测。两项订单接口用例确认冷开和切换渠道的响应缺少 totalAmount/currency。4180 Chromium 读取到原十列表头，新六列断言按预期失败。
+- 实现。`brand-orders-read.ts` 及订单响应从现有查询传出 total_amount 与币种；`magnets.js` 渲染六列，用已读同渠道箱单计数。库表文档同步记录。浏览器旧断言按已批准的新表头更新，金额与地址仍在详情验证。
+- 只读回归。新增 API 测试先复现已绑定只读成员 GET 返回 403，`brand-identity.ts` 改为按已解析的目标品牌仅返回名称和 Logo，保留写入 403。原演示账号沿用现有权限。
+- 实操。4180 Tuft & Paw DTC 的 Brand identity 当前无已上传 Logo，页面显示 T& 与 Upload logo。确认实际侧栏回退图完整加载，点击进入 Analytics，经 Brand identity 和 Batches 返回订单 156 的第一个批次，原批次面包屑仍从 Orders 开始。空 Logo 字段直达／侧栏切入约 387／786 ms，实存批次编号直达／清单切入约 966／494 ms，均含应用内浏览器控制开销。已保存 Logo 的实存品牌及只读账号登录态待验。
+- 验证。`node docs/design/brand-hub-v1.1/brand-identity-defaults.check.cjs` 通过，覆盖 DTC／Amazon、809／1280／1920 px 及 1150 px／150%、正式 URL 回填、替换、清除、未保存草稿、坏图回退和侧栏进入 Analytics。受控 Chrome 实际绘制品牌图直达／侧栏切入约 102／47 ms，已保存品牌名直达／切入约 153／32 ms。批次导航 3 项浏览器回归通过。`npm test -- tests/dashboard/brand-identity-defaults.test.ts tests/dashboard/settings-brand-identity.test.ts tests/auth/first-workspace-read.test.ts` 9 项通过，类型、脚本语法和差异检查通过。
+- 实操。4180 Tuft & Paw DTC 的订单 156，首条清单显示 TotalPrice $38.65、Quantity 6、Batch count 3，与详情保存的 Total 和实际展开的 3 个批次一致。与改前快照比较，原详情五组数据和链接均一致。总价与批次数实际可见的直达／侧栏切入为 419／617 ms，含应用内浏览器控制开销。1280 px 的六列均在视口内，表格无需横向滚动。
+- 验证。`npm test -- tests/dashboard/page-loading.test.ts tests/dashboard/admin-orders-batches.test.ts` 18 项、`npm run typecheck` 通过。list-presentation 和 magnets-parity 的 5 项定向浏览器回归分次通过，覆盖 DTC／Amazon、已存金额与币种、零价、缺总额、零批次、未登记渠道、状态筛选、箱号搜索及详情；包含 809／1130／1440／1920 px 和 1150 px／150%。受控总价及批次数直达／侧栏切入为 DTC 154／64 ms、Amazon 113／63 ms。真实 Amazon 数据待验。脚本语法和差异检查通过。
+
+### 2026-12-07 · D08 全站面包屑移除品牌前缀
+
+- 需求与规格。用户明确上一轮批注适用于所有 Brand Hub 面包屑。取代同日「批次详情精简面包屑」仅限批次详情的范围。侧栏 Logo 沿用 D02，业务返回链路沿用原导航约定。已登记开发清单和本版范围。
+
+
+### 2026-12-07 · D05 移除订单详情 Demo order 徽标
+
+- 需求与规格。按订单 156 页头批注移除 Demo order 徽标。核对「MOSH 与 Tuft & Paw 订单演示补全」和「订单详情主栏与配送侧栏」，继续读取原订单内容，保留独立原型的样例标识。已登记开发清单和本版范围。
+- 红测。`node --test --test-name-pattern="Hosted order details" docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 在正式页的演示订单夹具里仍读到一个 Demo order，缺失断言按预期失败。
+- 实现。`magnets.js` 删除正式订单页头的徽标显示分支，继续使用原订单状态、待办与演示明细。
+- 红测。三项浏览器定向断言按预期失败。4180 的 Banner 和 Batches 清单在第一个业务项前仍渲染品牌图标、名称和斜线，独立设计预览的 Analytics 还带样例标记。
+- 实现。共用 `hub.js` 直接渲染业务面包屑，移除批次详情特殊判断、品牌图标和账户名填充逻辑。清理仅用于该前缀的 `hub.css` 样式及样例名称标记。侧栏图片沿用 D02 的品牌资料读取，已有业务链接及渠道和权限逻辑继续使用。
+- 实操。4180 Tuft & Paw DTC 订单 156 从列表打开并刷新，页头未显示 Demo order。对照改前五个区块，除该徽标文字外，订单资料、待办、设计、费用和配送一致。真实订购量 6 直达／列表进入为 891／110 ms，含浏览器控制开销。
+- 验证。`node --test --test-concurrency=1 --test-name-pattern="Hosted order details|Hosted order and packing headers|historical receipt" docs/design/brand-hub-v1.1/{magnets-parity,order-record}.check.cjs` 3 项通过，覆盖窄窗、桌面、大屏、150% 缩放、演示订单字段及独立原型的 mockdata。809 px 受控数量直达／列表进入 204／32 ms。脚本语法与差异检查通过。
+
+
+### 2026-12-07 · D05 Orders 状态列表头简称
+
+- 需求与规格。按 Orders 表头批注，将「D05 Orders 列表简化与订单总价」中的 Order status 改为 Status。沿用六列次序、状态值与原筛选。已更新开发清单和本版范围。
+- 红测。4180 定向 Chromium 用例读到旧表头 Order status，六列顺序断言按预期失败。
+- 实现。`magnets.js` 更新 Orders 列表的列名字符串。
+- 实操与验证。4180 Tuft & Paw DTC 实际表头显示 Status，选择 Ready To Ship 筛到订单 156，清除后恢复。真实状态直达／侧栏切入为 540／388 ms，含应用内浏览器控制开销。`node --test --test-name-pattern="Orders shows saved total prices" docs/design/brand-hub-v1.1/list-presentation.check.cjs` 通过，覆盖 DTC／Amazon、桌面尺寸及缩放和原筛选。脚本语法与差异检查通过。
+
+
+### 2026-12-07 · D05 Batches 总表三个列名
+
+- 需求与规格。按 Batches 三条批注调整表头为 Magnet Quantity、DeliveryStatus、ConfigurationStatus，细化「Batches 总表移除 Product 列」的六列规格。继续读取当前批次原值及导航入口。已更新开发清单和本版范围。
+- 实操。4180 Tuft & Paw DTC 核对 Analytics、订单 156、Batches 清单和详情、Banner 清单和详情、Survey、Products、Brand identity、Preview、Setup Status 的面包屑。实际从批次及 Banner 详情经面包屑返回清单，再用侧栏切换。右上仍显示 DTC，侧栏标识可见。以已存首个批次编号、Shop Now! 为终点，直达／侧栏切入为 415／419 ms 和 410／533 ms，含应用内浏览器控制开销。Amazon 实存数据待验。
+- 验证。`node --test --test-concurrency=1 --test-name-pattern='Analytics, Orders, Batches and Setup Status|Hosted Batches lets operators|Hosted order details disclose|Hosted order and packing|Campaigns navigation' docs/design/brand-hub-v1.1/{navigation-v11,magnets-parity,list-presentation}.check.cjs` 5 项通过。受控 Chrome DTC／Amazon 覆盖 809、1280、1440、1920 px 和 1150 px／150%，两渠道首个批次和 Banner 直达及侧栏切入均低于一秒。渠道切换 VM 补齐上一轮侧栏 Logo 用到的事件和 fetch 桩后，`npm test -- tests/dashboard/brand-workspace-entry.test.ts tests/auth/first-workspace-read.test.ts` 58 项通过。独立的旧 `insights.check.cjs` 在实现前已因 VM 未定义 `H.providerText` 中止，Settings 面包屑已由 4180 实操验证。
+- 红测。`node --test --test-name-pattern="Hosted Batches lets operators" docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 读到原三个列名，表头断言按预期失败。
+- 实现。`magnets.js` 更新 Batches 总表的三个列头。
+- 实操与验证。4180 Tuft & Paw DTC 实际表头分别为 Magnet Quantity、DeliveryStatus、ConfigurationStatus，首行相应值为 2、Ready To Ship、Published。实际搜索首个批次号得到一行，清除后点击进入 Overview。首条批次号直达／侧栏为 467／421 ms，含应用内浏览器控制开销。`node --test --test-name-pattern="Hosted Batches lets operators" docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 通过，DTC／Amazon 受控清单直达／侧栏分别 149／31、125／32 ms，覆盖 809／1280／1440／1920 px 和 1150 px／150%。脚本语法与差异检查通过。
+
+### 2026-12-07 · D05 批次 Overview 字段说明
+
+- 需求与规格。按 Batch status 与 Configuration status 的两条上下文批注，将悬停说明覆盖当前批次 Overview 的五个字段。核对 D05 和历次批次详情约定，以及 `hommio_box`、`hommio_card` 和订单履约的读法，开发清单与本版范围已登记。英文提示同时写清业务含义与数据来源。
+- 红测。4180 Chromium 打开受控非空批次，Overview 的字段说明角标实际为 0，预期为 5，断言按预期失败。
+- 实现。`magnets.js` 在正式批次 Overview 的五个现有字段旁渲染与说明关联的 info 按钮，`magnets.css` 控制悬停、聚焦和提示层。Escape 可关闭说明，说明内容可悬停阅读，字段值仍由原接口提供。
+- 布局。Chromium 在 150% 缩放时发现最后一行的说明可能超出下缘。提示在可见空间不足时改在角标上方展开，随后通过 809、1280、1440、1920 px 及 1150 px／150% 的边界检查。
+- 实操。4180 Tuft & Paw DTC 打开订单 156 的实存批次，逐个打开五个字段角标并用 Escape 收起，核对 Ready To Ship、Configured 和对应来源，实按 Tab 打开 Configuration status，再切到 Cards 核对独立页面。Overview 批次编号直达／清单切入约 510／92 ms，含应用内浏览器控制开销。Amazon 实存批次待验。
+- 验证。`node --test --test-concurrency=1 --test-name-pattern='Hosted Batches lets operators|Hosted order details disclose|Hosted order and packing|Sample batch configuration previews' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 4 项通过，覆盖两个渠道、悬停并移动到说明中、键盘聚焦、Escape、布局和 Cards 回归。受控非空批次编号直达／清单切入为 DTC 93／32 ms、Amazon 158／32 ms。`npm test -- tests/dashboard/admin-orders-batches.test.ts` 9 项通过，类型、脚本语法和差异检查通过。
+
+### 2026-12-07 · D05 订单详情视觉层次
+
+- 需求与规格。用户批注订单 156 的主体看起来单调。截图里主栏与配送栏处在同一个白底平面，靠连续细线分组，时间线和付款的默认小箭头不突出，商品长标题占了大部分注意力。按 D05 的既有双栏顺序提升 Items，给配送独立浅底，给两个折叠区整行提示。只调整圈选主体的样式，已登记开发清单和本版范围。
+- 红测。Chromium 的既有双栏浏览器检查新增配送区独立浅底、内边距及折叠箭头断言。改动前配送区没有独立表面，断言按预期失败。
+- 实现。`magnets.css` 让货品使用更宽的商品列、简洁标题与略大的既有签样，数量和金额加重。时间线与付款保留原生折叠，使用整行按钮外观和明确方向的箭头。配送用中性浅底和内边距，随内容高度结束。
+- 实操。4180 用 Tuft & Paw DTC 订单 156 核对 1280 × 720 的主栏、独立浅底配送和两张既有签样。实际按 Enter 展开时间线，点击费用区，放大 Front，展开三批并打开首个批次，再从 Orders 清单返回。实存演示订单购买数量 6 的直达／列表切入约 524／101 ms，含应用内浏览器控制开销。真实 Amazon 订单待验。
+- 验证。`node --test --test-concurrency=1 docs/design/brand-hub-v1.1/order-record.check.cjs` 8 项通过，DTC／Amazon 样例覆盖 809、1130、1440、1920 px 和 1150 px／150%。`node --test --test-concurrency=1 --test-name-pattern='Hosted order details disclose|Hosted order and packing|order stage determines' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 3 项通过，受控非空数量直达／列表切入约 142／41 ms。`npm run typecheck` 和差异检查通过。
+
+### 2026-12-07 · D05 费用与付款字段同行显示
+
+- 需求与规格。按订单 156 的 Subtotal 值批注，将 Charges and payment 的费用、付款信息及发票各自改为名称与数据同行。核对 D05 订单详情布局及原付款记录行为，开发清单和本版范围已登记。
+- 红测。在 809 px 的费用回归中，原标签和值上下堆叠，同一行的几何断言按预期失败。
+- 实现。`order-record.js` 标记付款折叠区，`magnets.css` 在名称与数据之间保留列间距，右侧数值和付款信息对齐，长文字在所属栏内折行。原定义列表、条件显示和链接沿用。
+- 实操。4180 Tuft & Paw DTC 订单 156 按 Enter 展开费用，七组字段均与值同行。Subtotal 为 $27.00，Total 为 $38.65，发票链接仍带 DEMO-INV-TUFT-156.pdf。实存演示订单数量 6 直达两次约 1573／754 ms、清单切入约 97 ms，均含应用内浏览器控制开销，直达一秒目标未稳定验证。真实 Amazon 订单待验。
+- 验证。`node --test --test-concurrency=1 docs/design/brand-hub-v1.1/order-record.check.cjs` 8 项通过，含 809／1280／1920 px 和 1150 px／150% 缩放同行、横向溢出及发票 PDF 数据。`node --test --test-name-pattern='Hosted order and packing headers' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 1 项通过，受控非空数量直达／切入约 219／31 ms。类型、脚本语法和差异检查通过。
+
+### 2026-12-07 · D02 Logo 推荐色和选色确认
+
+- 需求与规格。根据 Brand identity 选色器批注增加确认和从 Logo 推荐的主副色。原取色入口只接受未保存的 data URL，已保存 HTTPS Logo 会直接返回空数组。复用已有颜色取样和上传流程，保持页面保存及手输 HEX，已登记开发清单和本版范围。
+- 红测。Chromium 用键盘调整主色，旧选色器没有 Apply color，确认按钮断言按预期失败。
+- 实测取样。Tuft & Paw 已保存的 S3 Logo 可以显示，但浏览器像素取样失败。API 先写失败用例再补同源小图，按已鉴权品牌查找 Logo，只读取当前配置的对象存储 Logo 路径，拒绝重定向并限制字节和图片尺寸。浏览器优先直接取样，失败时才读取同源小图。
+- 交互实现。Logo 上传或回填后取主要及第二色，单色生成注明来源的副色；色板、色块、推荐按钮及屏幕取色都先暂存，Apply color 才更新输入，Cancel 和 Escape 放弃候选。
+- 实操。4180 Tuft & Paw DTC 的已保存 Logo 得到推荐主色 #181818 和副色 #CFCFCF。实点推荐、Cancel 和 Apply color，确认按钮前原值为 #4FE9EB，确认后表单为 #181818，刷新回到已保存的 #4FE9EB。本次未改动账户里已保存的色值。按真实主色计时，直达／侧栏切入约 813／97 ms，含浏览器控制开销。真实 Amazon 品牌待验。
+- 验证。`node --test docs/design/brand-hub-v1.1/identity-colors.check.cjs` 和 `node docs/design/brand-hub-v1.1/brand-identity-defaults.check.cjs` 通过。覆盖双色、单色衍生、透明、清除、键盘、确认取消、跨域小图、受控确认后保存刷新、两渠道、809／1280／1920 px 和 1150 px／150%。`npm test -- tests/dashboard/brand-identity-defaults.test.ts tests/dashboard/settings-brand-identity.test.ts` 7 项通过，类型、脚本语法及差异检查通过。
+
+### 2026-12-07 · F14 Banner 列表移除位置列
+
+- 需求与规格。按 Banner 列表批注，删除 Banner position 表头及对应数据，更新 12 月 3 日「Campaigns Banner position 最多 #5」的列表部分。按 SN 预览继续显示卡上的实际位置。已登记开发清单和本版范围。
+- 红测。正式 4180 列表仍读到 Banner position，独立样例仍有 10 列，预期 9 列。两项 Chromium 测试均按预期失败。
+- 实现。`magnets.js` 在共用列表删除位置表头和对应数据，Start date 紧接 Matched cards，沿用原预览入口及投放顺序。
+- 实操。4180 已登录的 Tuft & Paw DTC 在 1259 px 查看真实 Active 和 Ended 两行，表头与每行各 9 格。用 Ended 筛选、清除筛选、打开 Shop Now! 管理菜单，并从 Survey 侧栏切回。以 Shop Now! 可见为终点，直达复测 627–663 ms，侧栏切入 93 ms，含浏览器控制开销。
+- 验证。`node --test --test-concurrency=1 --test-name-pattern='Banner list omits|Campaigns navigation|the Banner name follows|date filter shows English dates|list status columns fit' docs/design/brand-hub-v1.1/{design-system,magnets-parity,list-presentation}.check.cjs` 六项通过。覆盖五个桌面宽度／缩放组合、两个渠道、日期和状态筛选、管理及按 SN 预览五项上限。受控首条 Banner 直达／侧栏切入为 DTC 102／80 ms、Amazon 106／64 ms，Amazon 真实非空列表待验。`npm test -- tests/dashboard/live-campaigns-read.test.ts` 15 项、`npm run typecheck`、脚本语法与差异检查通过。
+
+### 2026-12-07 · F14 Banner 列表移除开始和结束日期列
+
+- 需求与规格。按 Banner 列表批注，从列表去掉 Start date、End date 两列，更新同日「F14 Banner 列表移除位置列」的列顺序。核对「F14 Banner 日期筛选边框」和详情排期，沿用日期筛选、详情 Starts／Ends 和 Last updated。已登记开发清单和本版范围。
+- 红测。4180 正式列表仍读取到 Start date、End date，独立样例读到 9 列，预期 7 列。两项 Chromium 测试按预期失败。
+- 实现。`magnets.js` 去掉共用表格的两个日期表头及每行对应值，Status 紧接 Matched cards。活动日期继续用于筛选、详情和编辑。
+- 实操。4180 已登录的 Tuft & Paw DTC 在 1280 px 查看两条真实记录，表头及每行各七格。输入 From date 2026/12/07 后只显示 Shop Now!，清除后恢复两行。点进详情读取已保存的 Starts 和 Ends。以 Shop Now! 可见为终点，侧栏切入 721 ms，直达复测 523–730 ms，另有一次为 1194 ms，均含浏览器控制开销。
+- 验证。`node --test --test-concurrency=1 --test-name-pattern='Banner list omits|Campaigns navigation|the Banner name follows|date filter shows English dates|list status columns fit' docs/design/brand-hub-v1.1/{design-system,magnets-parity,list-presentation}.check.cjs` 六项通过。覆盖七列、日期和状态筛选、详情排期、桌面窄窗／大屏和 150% 缩放。受控非空清单首条直达／侧栏切入为 DTC 103／130 ms、Amazon 92／48 ms，Amazon 真实非空列表待验。`npm test -- tests/dashboard/live-campaigns-read.test.ts` 15 项、`npm run typecheck`、脚本语法和差异检查通过。
+
+### 2026-12-07 · F14 Banner 列表显示 Matched Magnet
+
+- 需求与规格。按两条 Banner 列表批注，隐藏 Matched households，将 Matched cards 改为 Matched Magnet。核对两列重复显示分组磁贴数的实现，沿用原计数及缺值规则。此项更新同日「F14 Banner 列表移除开始和结束日期列」的旧表头约定，已登记开发清单和本版范围。
+- 红测。4180 正式列表与独立样例的 Chromium 用例仍读到 Matched households 和 Matched cards，预期只有 Matched Magnet，两项均按预期失败。
+- 实现。`magnets.js` 从共用表格去掉家庭数表头及每行对应数据，将匹配计数表头改为 Matched Magnet。分组计数、异步回填和缺值仍使用现有读法。
+- 实操。4180 Tuft & Paw DTC 在 1280 px 的真实 Banner 列表读到六列表头和两条对齐记录。Shop Now! 的 Matched Magnet 为 6，历史活动显示 —。实测 Ended 筛选、清除及从 Survey 侧栏切回。以 Shop Now! 的数值 6 可见为终点，三次直达为 422／619／422 ms，侧栏切入 104 ms，含浏览器控制开销。
+- 验证。`node --test --test-concurrency=1 --test-name-pattern='Banner list shows one Matched Magnet|Campaigns navigation|date filter shows English dates|list status columns fit' docs/design/brand-hub-v1.1/{design-system,magnets-parity,list-presentation}.check.cjs` 五项通过。修正测试在表格行内定位活动链接的作用域后，确认异步计数 17 回填新列且日历保持打开。覆盖分组计数、缺值、两渠道、独立样例、桌面宽度及 150% 缩放。Amazon 使用受控资料。`npm test -- tests/dashboard/live-campaigns-read.test.ts` 15 项、`npm run typecheck`、脚本语法和差异检查通过。
+
+### 2026-12-07 · DS01／D02 Brand Hub 使用品牌主副色
+
+- 需求与规格。用户要求 Brand identity 的主副色同时影响 Brand Hub 的 CTA 和辅助色系。核对 DS01 的「全后台统一 CTA 色系」、D02 选色确认和现有品牌身份隔离，正式工作区改为保存成功后更新共享主题。已登记开发清单和本版范围。
+- 红测。受控浏览器保存 #4FE9EB 与 #F5F4F5 后，工作区 CTA 仍使用系统颜色，已保存主色主题断言按预期超时。
+- 实现。共享工作区从原 Brand identity 读取已保存色，不增加首屏接口。CTA 使用原色及自动对比文字，链接、焦点和选中使用可读的同色派生；副色经对比度检查用于辅助底色。同品牌标签收到保存通知后按原权限重读。只读会话的品牌资料响应补充主副色，表单和保存权限沿用原规则。
+- 实操。4180 Tuft & Paw DTC 的 Save brand identity 和 Create Banner 均显示已存主色 #4FE9EB，按钮文字为黑色；辅助底色用 #F5F4F5，侧栏选中用混合浅色，状态语义色正常。当前账号未写入新颜色。以已保存 Primary color 绘制为终点，直达／侧栏切入约 768／100 ms，含浏览器控制开销。真实 Amazon 账号待验。
+- 验证。`node docs/design/brand-hub-v1.1/brand-identity-defaults.check.cjs` 通过，覆盖草稿、浅深 CTA、保存、重载、DTC／Amazon 切换、同品牌第二标签页实时更新与 150% 缩放。`node --test --test-concurrency=1 --test-name-pattern='shared controls expose focus|Brand Hub uses a white page background' docs/design/brand-hub-v1.1/design-system.check.cjs` 2 项通过，覆盖 CTA 文字及状态对比度、白色页面底、焦点和语义色。两项原检查补齐认证夹具和正式平台选择入口。`node --test docs/design/brand-hub-v1.1/identity-colors.check.cjs` 1 项通过；品牌外观及工作区 Vitest 62 项、类型、脚本语法与差异检查通过。
+
+### 2026-12-07 · F14 Review 的 Banner 图片填满 9:16
+
+- 需求与规格。按 Shop Now! Review 的图片批注，要求实际图像填满 9:16。取代同日「F14 Campaign Review 的 Banner 图片改为 9:16」中用留边容纳全图的规则，采用居中裁切。核对 Creative 的 3:4 确认规格，已登记开发清单和本版范围。
+- 红测。4180 Chromium 打开已保存横图的 Review，画框为 9:16，顶部实际像素为白色，预期为测试图的粉色，按预期失败。
+- 实现。`magnets.css` 让 Review 封面以 `object-fit: cover` 居中裁切，复用 9:16 画框和 320 px 上限。上传和发布使用原确认图。
+- 实操。4180 Tuft & Paw DTC 打开 Shop Now!，320×180 横版缩略图解码后填满 318×565.33 CSS px 的竖框。实点 Creative 再切回 Review，图片可见用时 111 ms。以已保存的 Banner name 值可见为终点，三次直达为 764／729／837 ms，两次从列表点入为 836／662 ms，含浏览器控制开销。
+- 验证。`node --test docs/design/brand-hub-v1.1/banner-creative.check.cjs` 3 项通过，核对旧横图顶部像素、确认图铺满、809／1259／1920 px 及 1150 px／150% 缩放、草稿和模拟发布。`npm test -- tests/dashboard/banner-creative.test.ts tests/dashboard/live-campaigns-read.test.ts` 23 项、`npm run typecheck` 和 `git diff --check` 通过。
+
+### 2026-12-07 · D05 Orders 列表列顺序
+
+- 需求与规格。按 Orders 表头批注重排列和对应数据。将口述的 bounce count 按现有 Batch count 理解，磁贴数量对应 Quantity。取代「D05 Orders 列表简化与订单总价」的旧顺序，已登记开发清单和本版范围。
+- 红测。4180 Chromium 实际读到总价在第二列、批次数在末列，新表头顺序断言按预期失败。
+- 实现。`magnets.js` 同步重排表头和订单行，Batch count 位于第二列，TotalPrice 位于末列。数据来源、列表筛选和详情链接沿用原流程。
+- 实操。4180 Tuft & Paw DTC 的订单 156 依次显示 156、3、6、Dec 4, 2026、Ready To Ship、$38.65，点击订单后从侧栏返回。实际总价和批次数直达／侧栏切入约 441／107 ms，含应用内浏览器控制开销。Amazon 实存订单待验。
+- 验证。`node --test --test-name-pattern='Orders shows saved total prices' docs/design/brand-hub-v1.1/list-presentation.check.cjs` 通过，覆盖 DTC／Amazon、列顺序及数据、滚动缩放、筛选与详情。受控非空首行直达／侧栏切入为 DTC 149／66 ms、Amazon 97／48 ms。脚本语法及差异检查通过。
+
 ### 2026-12-07 · F14 Banner 用规则配置一个 Audience
 
 - 需求与规格。按 Shop Now! Audience 批注使用 UI UX Pro Max，合并预览入口，以 OR 连接规则并只展示去重后的磁贴数。核对正式 Audience、Review 及共用汇总的重复字段，取代 12 月 3 日「恢复右侧 Audience Summary 指标」对应决定，已登记开发清单和本版范围。
@@ -3763,6 +3994,49 @@
 - 实操。4180 Tuft & Paw DTC 的 Shop Now! 已存规则在编辑器中选中 All registered cards，第二个选项为 Selected batches。打开编辑后范围显示 332 ms，从 Basic 切入 Audience 为 127 ms。该账户的 Draft 筛选为 0，已发布只读 Audience 的保存范围直达观察为 1155–2263 ms，含浏览器控制开销。未保存改动。
 - 验证。`node --test --test-name-pattern='registered Banner previews OR rules' docs/design/brand-hub-v1.1/audience-builder.check.cjs` 四档通过。受控已保存草稿的直达／步骤切入为 71–168／33–34 ms，验证两个精确选项、批次必选及匹配值回读。`node --test --test-name-pattern='merchant opens Survey from its list' tests/dashboard/survey-audience-editor.check.cjs` 通过。`npm test -- tests/dashboard/audience-builder.test.ts tests/dashboard/live-campaigns-read.test.ts` 18 项、类型检查、脚本语法和差异检查通过。
 
+### 2026-12-07 · DS01 列表搜索和筛选同一标题区
+
+- 需求与规格。按 Orders 状态筛选批注盘点 Brand Hub 两渠道。核对 D05 Orders 列顺序、F14 Banner 日期筛选、D07 Survey 列表和 Recipes 状态控件，归并六处配套查询入口及 Batches 清除操作。已登记开发清单和本版范围。
+- 红测。`list-presentation.check.cjs` 通过 4180 Chrome 重现 Orders 有一个状态筛选，但标题区里的数量是 0。新增六处查询布局用例按预期失败。
+- 实现。`hub.js`、`hub.css` 新增共享页头查询组，原有列表筛选与搜索的事件和读取方法复用。Orders／Banner／Batches 在 `magnets.js` 接入，Survey、Recipes、Shopify 导入与 Amazon 评论库分别使用各自的数据和控件。共用组件文档记下排列和换行规则。
+- 实操。4180、1280×720、Tuft & Paw DTC 实点 Orders 状态与订单号、Banner 状态和日期、Survey 状态与问卷名、Recipes 发布状态与菜谱名、Batches 批次号和清除。实际首条可见值为订单 156 数量 6、Shop Now!、Refill timing 问卷、西红柿炒鸡蛋及首批次号。真实站 Shopify 入口提示该品牌由 Toki 管理，当前会话为 DTC，Shopify 候选与 Amazon 评论用受控非空记录验收。
+- 验证。4180 Chrome 定向 `node --test` 在 `list-presentation.check.cjs`、`design-system.check.cjs`、`community-live-workspace.check.cjs`、`recipe-editor.check.cjs` 通过 13 项。独立文件预览实测 Amazon 商品搜索及筛选。既有 Amazon 样例脚本直达 4180 缺正式会话，改用独立样例入口完成实验。Amazon 消费者预览和 Recipes 预览的既有广域回归各在预览阶段超时，替换回更改前模块复现。定向 Vitest 18 项、`npm run typecheck`、脚本语法和 `git diff --check` 通过。首屏耗时和真实数据覆盖情况见开发清单。
+
+### 2026-12-07 · F14 复核 Shop Now! 的 9:16 封面
+
+- 复查。相同活动的新标签页载入 `object-fit: cover`。320×180 图片解码后居中填满 318×565.33 CSS px，实截图顶部和底部都有图像。原来打开的 Banner 标签页仍持有 `object-fit: contain`，刷新后已加载 `cover`。从清单点入真实 Shop Now! 到图片可见约 519 ms，含应用内浏览器控制开销。
+- 验证。`node --test --test-name-pattern='Creative previews saved and cropped covers' docs/design/brand-hub-v1.1/banner-creative.check.cjs` 和 `git diff --check` 通过。沿用同日「F14 Review 的 Banner 图片填满 9:16」的实现。
+
+### 2026-12-07 · D05 移除订单详情 Items 标题
+
+- 需求与规格。按订单 156 的 Items 标题批注，移除商品区可见标题，保留商品表格和签样。已核对「D05 订单详情视觉层次」并登记开发清单和本版范围。
+- 红测。`order-record.check.cjs` 在订单样例中依然找到一个 Items 标题，预期为零，断言按预期失败。
+- 实现。`magnets.js` 移除商品表格上方标题，表格以 Order items 提供可访问名称。`magnets.css` 移除商品区标题选择器。历史预览与当前浏览器测试的断言同步。
+- 实操。4180 Tuft & Paw DTC 订单 156 的商品表直接位于 Order timeline 下方，列标题、数量 6、单价 $4.50、金额 $27.00 和两张签样均可见。1280×720 下数量直达／Orders 列表切入约 388／91 ms，包含应用内浏览器控制开销。
+- 验证。`node --test docs/design/brand-hub-v1.1/order-record.check.cjs` 8 项和 `magnets-parity.check.cjs` 的订单及批次导航专项 2 项通过。覆盖 DTC、Amazon 受控样例、809／1130／1440／1920 px 和 1150 px／150% 缩放。`npm run typecheck`、脚本语法及 `git diff --check` 通过。4178 历史预览已停用，未启动该端口。
+
+### 2026-12-07 · D05 订单商品表列名 Subtotal
+
+- 需求与规格。按订单 156 的 Amount 表头批注，商品表最后一列改为 Subtotal，沿用原商品行金额。已核对「D05 订单详情视觉层次」并登记开发清单和本版范围。
+- 红测。`order-record.check.cjs` 的四列表头断言复现最后一列为 Amount，预期为 Subtotal。
+- 实现。`magnets.js` 更新订单商品表共用表头，保留商品行金额的读取和格式。
+- 实操。4180 Tuft & Paw DTC 在 1280×720 打开订单 156，核对 Item、Quantity、Unit price、Subtotal 的顺序及 $27.00 小计。从清单切入 93 ms，直达为 1025、1141、398 ms，含浏览器控制开销。
+- 验证。`node --test docs/design/brand-hub-v1.1/order-record.check.cjs` 8 项、`npm run typecheck`、`node --check` 和 `git diff --check` 通过。覆盖 DTC 与 Amazon 受控订单和 150% 缩放。
+
+### 2026-12-07 · D05 时间线默认展开与明细缩进
+
+- 需求与规格。按订单 156 四条批注，打开订单时直接显示时间线，两个折叠区的正文向内缩进，已知币种随金额展示。核对「D05 订单详情视觉层次」与「D05 费用与付款字段同行显示」，更新开发清单和本版范围。
+- 红测。受控 Chromium 的两项订单回归分别复现时间线初始折叠及付款区存在单独的 USD 行。
+- 实现。`order-record.js` 让原生时间线折叠区默认展开，移除付款区的独立已知币种代码。`magnets.css` 为两个明细区应用共享 24 px 左右内边距，保留金额内币种、缺值提示与发票字段。
+- 实操。4180 Tuft & Paw DTC 的 156 首次显示 Design Approved，Enter 可收合并重新展开。付款初始折叠，展开后对齐标题、正文偏移 12 px，确认小计 $27.00 与发票入口，独立 USD 已移除。1280×720 下事件和时间可见的两次直达 486／474 ms，从清单切入 92 ms，含应用内浏览器控制开销。
+- 验证。`order-record.check.cjs` 8 项和 `magnets-parity.check.cjs` 的订单与批次专项 3 项通过。受控 DTC 与 Amazon 检查默认展开、键盘、金额与发票币种、缩进和桌面宽度。150% 缩放将首屏验收字段调整为默认显示的时间线，验证可滚动至已存商品数量。`npm run typecheck`、脚本语法与 `git diff --check` 通过。
+
+### 2026-12-07 · D05 订单详情批次列表编号
+
+- 需求与规格。按订单 156 的 Batches 批注，展开列表后在每条批次链接前按原顺序显示从 1 开始的编号。核对「订单详情按需展开关联批次」，已登记开发清单和本版范围。
+- 红测。4180 Chromium 展开三个批次后，新的有序列表断言读到 0 个，预期为 1 个。
+- 实现。`magnets.js` 改用原生有序列表，`magnets.css` 给数字标记留出缩进，复用批次 ID、顺序及链接。
+
 ### 2026-12-07 · F14 Banner Card range 收起与展开文案
 
 - 需求与规格。按两处批注，收起时把全量状态改为 All Batches，菜单只显示 Select Magnets 和 Select Batches。两个菜单项对应现有全量与指定批次，取代同日「Banner Card range 的全卡选项文案」。已登记开发清单和本版范围。
@@ -3770,6 +4044,8 @@
 - 实现。Audience Builder 使用原生下拉将全量状态 All Batches 与两个菜单项各自呈现。沿用现有全量值和批次值。再次选择当前全量范围保留已算出的预览。
 - 实操。4180 Tuft & Paw DTC 的 Shop Now! 展开时只有 Select Magnets 和 Select Batches。选中 B01 后预览匹配 2 张，切回全量后匹配 6 张。未保存活动。只读已保存范围直达 832–938 ms，从 Basic 切入编辑约 98 ms，含浏览器控制开销。
 - 验证。Audience Builder、批次编辑器和 Survey 编辑器定向检查 3/3，通过 809／1259／1920 px 和 1150 px／150% 缩放的已存范围与两向切换。受控 Amazon 与 DTC 草稿直达／切入为 74–211／31–42 ms。定向 Vitest 18/18、类型检查、脚本语法及差异检查通过。
+- 实操。4180 Tuft & Paw DTC 的订单 156 在 1280×720 按 Enter 展开，截图可见 1、2、3 及长批次 ID。逐个链接实点并比对对应详情标题。批次数量直达／列表切入 699／99 ms，展开到第一条可见 18 ms，含应用内浏览器控制开销。
+- 验证。`magnets-parity.check.cjs` 订单批次专项 2 项和 `list-presentation.check.cjs` 的 Orders 清单及详情专项 1 项通过，覆盖 DTC、Amazon 受控订单、单个／多个／无批次、键盘与桌面缩放。`npm run typecheck`、`node --check` 和 `git diff --check` 通过。
 
 ### 2026-12-07 · F14 Banner Filters 移除上边线
 
@@ -3778,12 +4054,18 @@
 - 实现。正式 Banner 的 Filters 样式仅绘制下边线。150% 缩放时 Chromium 将 1 px 边线绘制为约 0.67 CSS px，验收改为按条件卡片的同宽边线核对。在旧样式下重跑，上边线仍按预期失败。
 - 实操与验证。4180 Tuft & Paw DTC 的 Shop Now! 在 1265 px 编辑实点 Add Filter、移除筛选和预览。Filters 上边线消失，底线和条件卡片可见，预览为 6。只读范围直达 1233／2113／943 ms，Basic 切入编辑约 105 ms，含浏览器控制开销。Audience Builder 定向 Chromium 通过，覆盖 DTC／Amazon、809／1259／1920 px 及 1150 px／150% 缩放，类型检查、脚本语法和差异检查通过。
 
+### 2026-12-07 · D08 Orders & Batches 面包屑显示完整层级
+
+- 需求与规格。按 Batches 清单批注，面包屑复用侧栏分组名，订单及批次详情再接到各自编号。核对「Orders 侧栏收纳 Batches」「侧栏分组标题 Orders & Batches」和「全站面包屑移除品牌前缀」，已更新开发清单和本版范围。
+
 ### 2026-12-07 · F14 Banner Audience 移除新增规则按钮
 
 - 需求与规格。按 Shop Now! 的 Add another rule 批注删除按钮。保留已有多条规则的读取和编辑，以及规则内筛选和预览。已登记开发清单与本版范围。
 - 红测。4180 Chromium 在已保存单规则 Banner 仍找到一个 Add another rule，数量断言按预期失败。
 - 实现。Audience Builder 移除正式 Banner 的新增规则按钮。浏览器回归使用预先保存的两条规则覆盖存量编辑与预览。
 - 实操与验证。4180 Tuft & Paw DTC 的 Shop Now! 已存规则只读直达 472／610／803 ms，Basic 切入编辑约 113 ms，含应用内浏览器控制开销。实点 Add Filter 并核对 Add OR condition，移除临时筛选后预览为 6。Banner 与 Survey 的定向 Chromium 2/2，受控 DTC／Amazon 直达／切入 76–124／30–37 ms，定向 Vitest 18/18、类型、脚本语法和差异检查通过。真实页面只做预览，草稿保存重开使用受控数据。
+- 红测。受控浏览器确认 Batches 详情和 Orders 清单仍以 Orders 开头，完整分组名的断言按预期失败。
+- 实现。`hub.js` 统一侧栏和面包屑的分组名，订单详情和批次详情共用清单回跳及末级当前页标记。
 
 ### 2026-12-07 · F14 Banner Audience 移除整条规则删除按钮
 
@@ -3791,6 +4073,8 @@
 - 红测。4180 Chromium 在已保存 Banner 的规则卡仍找到一个 Remove rule，数量断言按预期失败。
 - 实现。正式 Banner 的规则卡省去空底栏，共用 Survey 及浏览器样例沿用自己的操作。规则卡内的筛选行继续可删除。
 - 实操与验证。4180 Tuft & Paw DTC 的 Shop Now! 实点单条筛选添加和 Remove，原规则保留、预览为 6 张。只读范围直达 426／1114／761 ms，Basic 切入编辑 97 ms，含浏览器控制开销。Audience Builder 与 Survey 定向 Chromium 3/3，覆盖历史多规则、删除单条筛选、保存重开、DTC／Amazon 及 150% 缩放。类型、脚本语法和差异检查通过。
+- 实操。4180 Tuft & Paw DTC、1280×720，核对 Orders、Batches 清单及订单 156、批次 Overview 和 Cards 的层级，并从详情面包屑返回两个清单。首屏实测含浏览器控制开销，记录见开发清单。真实 Amazon 待验。
+- 验证。`navigation-v11.check.cjs`、`magnets-parity.check.cjs` 和 `list-presentation.check.cjs` 的 5 项定向浏览器检查通过，覆盖两渠道、批次配置、返回链接、150% 缩放及 Campaigns 导航。`npm run typecheck`、脚本语法及 `git diff --check` 通过。
 
 ### 2026-12-07 · F14 Banner Audience 规则卡移除内部分隔线
 
@@ -3806,12 +4090,20 @@
 - 实现。正式 Banner 筛选行复用全站叉号按钮及可访问名称，窄窗靠右。原筛选行地址和删除事件沿用。
 - 实操与验证。4180 Tuft & Paw DTC 的 Shop Now! 实测 Enter 删除第二条，第一条值保留，再实点第一个叉号，B01 预览为 2 张。只读范围直达 918／972／1082 ms，Basic 切入约 106 ms，含浏览器控制开销。Banner、样例和 Survey 定向 Chromium 3/3，覆盖 DTC／Amazon、窄窗和 150% 缩放，类型、脚本语法及差异检查通过。
 
+### 2026-12-07 · F14 Banner 操作菜单使用 Edit
+
+- 需求与规格。按 Shop Now! 的 Creative 详情批注，Actions 展开后的 Edit Banner 改为 Edit。核对「F14 Banner 全流程命名」，已更新开发清单和本版范围。
+- 红测。4180 受控菜单仍显示 Pause、End、Edit Banner，短标签断言按预期失败。
+- 实现。`magnets.js` 的详情操作菜单用 Edit 作为既有编辑动作的标签，相关浏览器断言同步。
+
 ### 2026-12-07 · F14 Banner 在筛选底部选择 AND 或 OR
 
 - 需求与规格。按 Shop Now! 的 Add Filter 批注移到筛选底部。已有筛选时并排提供 AND 和 OR，前序条件段仍可编辑。已登记开发清单及本版范围。
 - 红测。4180 Chromium 在 Filters 标题行仍找到 Add Filter，预期无新增按钮，断言按预期失败。
 - 实现。正式 Banner 的空筛选在底部放 Add Filter。已有条件时，底部并排放 Add AND condition 与 Add OR condition。前面的条件段继续提供各自的 AND 按钮。
 - 实操与验证。4180 Tuft & Paw DTC 的 Shop Now! 选 B01 追加一条 AND 并新开一条 OR，核对两个段分别为两条和一条，实测预览返回零匹配。只读范围直达 1167／1333／1322 ms，Basic 切入编辑约 112 ms，含应用内浏览器控制开销。Banner、样例和 Survey 定向 Chromium 3/3，覆盖四档桌面、DTC／Amazon、前段追加和保存重开，定向 Vitest 18/18，类型、语法和差异检查通过。
+- 实操。4180 Tuft & Paw DTC 在 Shop Now! Creative 页按 Enter 打开菜单，Edit 正常进入显示同名记录的编辑表单。真实名称直达 496 ms，清单切入初次 1035 ms、复测 495 ms，含应用内浏览器控制开销。未保存或发布活动。
+- 验证。`design-system.check.cjs` 详情操作菜单和 `list-presentation.check.cjs` 的 Banner 清单与详情专项通过，覆盖键盘、窄窗、DTC 及 Amazon 样例。`npm run typecheck`、脚本语法和 `git diff --check` 通过。旧 Audience 检查仍指向已停用的 4178 预览端口，未进入菜单。
 
 ### 2026-12-07 · F14 Banner Card range 默认显示 Select Magnets
 
@@ -3833,3 +4125,135 @@
 - 红测。4180 Chromium 在 Banner 编辑区仍找到 Targeting rules，标题数量断言按预期失败。
 - 实现。删除编辑区重复标题、说明和相应样式，配置卡直接与汇总侧栏对齐。
 - 实操与验证。4180 Tuft & Paw DTC 的 Shop Now! 编辑器核对两处文案均已移除，配置卡与汇总顶部对齐，已保存名称 All 和预览数 6 可见。只读名称直达 1135／1158／1487 ms，Basic 切入约 105 ms，含浏览器控制开销。Audience 和 Review 定向 Chromium 2/2，覆盖四档桌面及 DTC／Amazon。类型、脚本语法和差异检查通过。
+
+### 2026-12-08 · DS01 Brand Hub 一级区块标题
+
+- 需求与规格。按 Survey details 批注审查后台主标题和一级区块标题。4180 DTC 的 17 个主导航页面大标题均直接显示。标注的只读详情和草稿的四个配置区块存在外层卡片。扩展 DS01，并在开发清单及本版范围登记，替代 D07 对 Configure survey 四个区块外框的要求。
+- 红测。4180 Chromium 的 Survey 预览与配置分别在无外框断言失败，确认旧版一级区块仍是卡片。
+- 实现。Survey 详情、预览及配置都用与内容左对齐的一级标题。resources.js 和 resources.css 拆掉外层卡片及标题分隔线，保留原生折叠、内层信息卡和问题卡，并将规则写入共享组件规范。
+- 真实浏览器。4180 Tuft & Paw DTC 验证标注问卷的已保存题干和草稿 TestSurvey1。详情展开后标题、信息卡、题目标题和问题卡左边缘对齐。鼠标、Space、Enter 均能操作折叠，Ended 状态的 Points 操作仍禁用。题干独立直达 503–968 ms、清单切入 85 ms。草稿名称直达 475–491 ms、清单切入 104 ms，含浏览器控制开销。
+- 定向检查。survey-question-library 和 survey-union 的 Chromium 用例 5/5，覆盖四种题型、预览、保存重开、积分回读、立即和未来发布、Amazon 受控配置、756／1280／1920 px 及 890 px 的 150% 缩放。受控预览从配置到首题 59 ms。survey-points-editor Vitest 2/2，类型、语法和差异检查通过。真实 Amazon 工作区本轮使用受控用例覆盖。
+
+### 2026-12-08 · DS01 品牌后台表格英文列说明
+
+- 需求与规格。按 Survey name 的批注盘点两渠道业务表格，核对「D05 批次 Overview 字段说明」和共用表格／筛选布局。为每列提供针对当前表格的英文含义，已登记开发清单和本版范围。
+- 红测。4180 Chrome 首列表头 Survey name 找到零个说明按钮，预期一个，断言按预期失败。
+- 实现。共享表头渲染对应英文说明和键盘可聚焦按钮，提示层在表格滚动边界之外定位。DTC 与 Amazon、各导入分支、窄窗及 150% 缩放沿用原业务数据与表头顺序。
+
+### 2026-12-08 · D07 Survey 结果页移除 View analytics
+
+- 需求与规格。按结果页批注移除 View analytics。此前 QA 从该链接核对月报，本轮改从侧栏进入 Analytics，保留问卷结果与查看／编辑操作。已登记开发清单和本版范围。
+- 红测。Chromium 的结果页回归用例发现页头仍有 1 个 View analytics 链接，按预期失败。
+- 实现。resources.js 删除结果页页头的 Analytics 链接，保留当前问卷的查看／编辑入口。回归用例改从侧栏进入 Analytics。
+- 实操与验证。4180 Tuft & Paw DTC 标注问卷显示 0 张填写卡和已存题干，页头只显示 View survey。点击进入原问卷再通过 View results 返回，题干切入 87 ms，直达刷新 441–497 ms。另一份已存问卷显示 1 张填写卡，直达刷新 393 ms、清单进入 124 ms。侧栏正常打开 Analytics。以上含浏览器控制开销。Chromium 结果回归 2/2，覆盖历史与新增答案、三类聚合及侧栏导航。
+
+### 2026-12-08 · D07 Survey details 默认展开
+
+- 需求与规格。按问卷详情批注将共享 Survey details 默认展开，取代 12 月 7 日 D07 的默认收起。详情与新建预览继续用同一组件。登记开发清单和本版范围，保留原生折叠及排期刷新时的状态。
+- 红测。受控 4180 Chromium 打开预览时，默认可见的问卷名断言按预期失败。
+- 实现。resources.js 为共用原生 details 加上 open，排期刷新时恢复用户收起的状态。调整依赖旧默认收起行为的预览、回读和积分用例。
+- 实操。4180 Tuft & Paw DTC 指定问卷默认显示已保存受众 QA 826 · One shopper，鼠标收起和 Enter 展开均正常。独立直达 402–458 ms、从清单切入 89 ms，含浏览器控制开销。受控 Chromium 从配置进入预览到问卷名绘制 91 ms，并覆盖排期结束时手动收起状态。
+- 实操。4180 Tuft & Paw DTC 核对 Survey 八列的英文提示与键盘操作，实际查看 Orders、Batches、Banner、Recipes、Products、Toki Coupons、Quikr、Membership、Points、Setup Status 和 Analytics 表头。用可见业务字段记录直达和侧栏切入，Membership 和 Setup 首屏耗时波动及样例分支记录在开发清单。
+- 验证。定向浏览器检查通过覆盖 DTC／Amazon、选择和排序、键盘、横向滚动、650 至 1920 px 及 150% 缩放、批次与 Setup。Setup 用例等第一次选择完成再选下一项，批次用例分别核对 Overview 的旧角标和 Cards 的新表头角标。Order record 8 项、定向 Vitest 18 项、类型、脚本语法及差异检查通过。既有 Membership 服务图标用例在关闭角标的对照中仍失败；一项旧 Analytics 浏览器用例缺正式会话，改由带夹具的表头专项验证排序。
+- 验证。题库和问卷套件 40/40，排期刷新与积分入口用例 1/1。问卷列表测试等待实际的名称输入框确认复制完成，展开详情的首屏以已存名称计时，题干可向下滚动查看。类型、脚本语法及差异检查通过。
+
+### 2026-12-08 · F07／D19 商品同步弹窗显示 Shopify 店铺
+
+- 需求与规格。按 Products 的 Sync products 批注，将当前 Shopify 店铺和连接状态放入同一来源卡片。核对「Shopify 商品库每日同步」以及现有手工预览和勾选约定，已登记开发清单和本版范围。
+- 红测。4180 Chrome 读到已有店铺和 Review import，但没有统一的店铺来源卡片，断言按预期失败。
+- 实现。来源卡片复用 Shopify 标识、状态徽标和现有弹窗。商品来源接口同时返回已验证店铺的名称与域名，未连接时显示连接入口。预览、选品及导入继续使用原有动作。已补充库表说明。
+- 实操。4180 Tuft & Paw DTC 显示 Shopify 标识、My Store、已绑定域名和 Connected。Review import 实际显示 9 个候选商品并正常关闭。首个已保存商品直达／侧栏 553／564 ms，店铺来源显示两次 1167／909 ms，含应用内浏览器控制开销。
+- 验证。5 项定向 Chromium 检查通过，覆盖未连接、取消、长名称、预览选品及受控提交、三档桌面宽度和 150% 缩放。18 项定向 Vitest、类型、脚本语法和差异检查通过。
+
+### 2026-12-08 · F07／D19 Shopify 导入预览商品表格
+
+- 需求与规格。按 Review import 批注使用 UI/UX Pro Max 的表格、键盘焦点与对比度指引整理行列和动作标识。复用已有预览和导入合同，保留上一条来源卡片决定。已登记开发清单和本版范围。
+- 红测。4180 Chromium 渲染旧预览后，候选商品表格断言按预期失败，实际仍是字段组内逐项堆叠。
+- 实现。resources.js 使用共享表头与动作徽标渲染原生表格，resources.css 使用 44 px 基准行高、固定的选择和动作列、可换行的商品名。样例复用商品和动作列。默认选中及确认导入继续使用原合同。
+- 实操。4180 Tuft & Paw DTC 实测 9 项，两种徽标和页脚可见，点击商品名取消选中，Back 返回来源并可再次预览。商品名直达／侧栏 455／505 ms，实时预览首条 2659／2666 ms。真实店铺只做预览。
+- 验证。5 项定向 Chromium、18 项 Vitest、类型与差异检查通过，覆盖 809 至 1920 px、150% 缩放、长标题、空预览、英文角标、键盘选择和提交合同。独立样例商品实测成功导入并返回 Analytics。组合 Setup 用例随后在优惠券流程找不到 Back to Analytics，拆开验证定位在优惠券分支。
+
+### 2026-12-08 · D02 Brand identity 官网字段名称
+
+- 需求与规格。按 Brand identity 批注将共享表单的 Website URL 改为 Official Website，细化 12 月 7 日 D02 官网字段约定。已登记开发清单和本版范围。
+- 红测。`brand-identity-defaults.check.cjs` 在 4180 找不到 Official Website 输入框，按预期失败。
+- 实现。`insights.js` 改用 Official Website 作为共享表单的英文标签及输入框可访问名称。更新四处旧标签测试；复用原 URL 输入及保存字段。
+- 实操与验证。4180 Tuft & Paw DTC 已存官网直达／侧栏 708／93 ms，点击标签可聚焦输入框。定向 Chromium 品牌资料检查通过，覆盖 DTC 保存、Amazon 回读、桌面宽度和 150% 缩放。类型、脚本语法及差异检查通过。
+
+### 2026-12-08 · F07／D19 Shopify 手工导入区分新增与更新
+
+- 需求与规格。按导入预览反馈，分别显示 Add to library 和 Update existing 的实际完成数量，补充上一条预览表格的结果反馈。登记开发清单与本版范围，复用原目录读写和手工确认。
+- 红测。手工导入接口三个用例均只收到 count，4180 Chromium 等不到更新提示。大目录用例只读取 1000 条，漏掉下一页 Draft，四处均按预期失败。
+- 实现。`admin-products.ts` 在原商品保存成功后返回新增和更新计数，`brand-store.ts` 分页读取同品牌渠道目录以覆盖旧记录和 Draft。`resources.js` 用同一结果文案处理正式和样例，保留原合计字段与 Setup Status 返回。已补库表口径。
+- 实操。4180 Tuft & Paw DTC 的首条已存商品直达／侧栏 535／507 ms。真实 Shopify 预览 1 项新增、8 项更新，随后关闭。实际提交与提示用受控数据验证，样例重复导入分别看到两条新增和两条更新。
+- 验证。5 项定向 Chromium 与 30 项 Vitest 通过。覆盖仅新增、仅更新、混合、旧接口响应、Setup Status 返回、未选记录、保存失败及第 1001 条历史商品。类型、脚本语法和差异检查通过。
+
+### 2026-12-08 · F09／F10 Coupons 按 Toki 状态展示操作
+
+- 需求与规格。按 Coupons 工具栏批注将并排的同步和设置改为状态对应入口。核对 12 月 4 日的 Toki 优惠券页内绑定及 12 月 7 日的目录工具栏，保留配置位置和已保存目录。已登记开发清单和本版范围。
+- 红测。4180 Chromium 读到已连接时仍同时有 Toki settings，并且配置待处理时没有说明。接口用例确认旧响应缺少配置状态，原 canSync 仅检查 Shopify 域名和目录表状态。
+- 实现。Coupons 复用已存的同店连接判断，按状态只显示同步或配置入口。保留已有兑换项及只读和迁移提示，普通券库仍从 Toki 导入页配置。拒绝授权时切换至配置入口，临时供应商故障可重试。库表说明已更新。
+- 实操。4180 Tuft & Paw DTC 显示已保存的 Dock Bowl 兑换项，真实工具栏只有 Sync from Toki，直达／侧栏 814／89 ms。配置切换和同步使用受控品牌数据。
+- 验证。4 项定向 Chromium、26 项 Vitest、类型、脚本语法和差异检查通过。覆盖 809 至 1920 px 和 150% 缩放、设置入口、同步回读、迁移缺失和旧库 Shopify 券库兼容。一次测试与本机后端重新加载重叠后串行复验通过。
+
+### 2026-12-08 · F07／F05 For You 设置与 More 区预览
+
+- 需求与规格。用户确认方案，将 12 月 7 日 F07 在 Products 编辑精选排序改到 Settings → For You。核对 F05 独立预览和消费者消息合同，沿用现有规则保存与发布数据。登记开发清单和本版范围。
+- 红测。4180 Chromium 打开 Products 仍读到 Product order，产品目录直接打开且无需读规则的断言按预期失败。
+- 实现。Brand Hub 的 hub.js、featured-products.js 和 resources.js 迁移规则与 Products 链接，首读仅在各页面请求本页数据。profile-preview.js 通过现有消息发送 More 定位，消费者主仓的独立 for-you-preview.tsx 在绘制回执前滚动手机内容，实卡页面复用原组件。已更新预览接口合同。
+- 实操。4180 Tuft & Paw DTC 核对 Settings → For You 位于 Preview 上方，Products 仅有一个 For You settings 入口。真实已存规则 Price: low to high 显示，点 Preview on For You 看到 More Tuft & Paw 与首件 Random Fridge Magnet。直达及切入耗时见开发清单，个别测量超过一秒。
+- 验证。9 项 Chromium 检查通过，覆盖真实跨源手机框的 More 定位、普通 Preview 从顶部、空商品、只读、窄窗和 150% 缩放。69 项 Vitest 通过，覆盖渠道限制、入口和各自首读。补齐旧 VM 的 DOM 与计时器夹具后全组选单测试通过。两仓类型检查和差异检查通过。
+
+### 2026-12-08 · F09／F10 Toki 绑定后保留 Shopify 券及历史状态
+
+- 需求与规格。用户确认一次绑定立即生效、保留 Coupons 及原表头，追加状态和已发／已用，已领券仍可用。修订同日 Toki 工具栏和此前积分来源锁定的行为范围。旧券与分配保持原归属，统计缺失显示 —。已登记开发清单与本版范围。
+- 红测。管理接口在已绑定 Toki 时返回空 Shopify 列表，缺少券用量接口。顾客券包回读用例在有真实分配形状的夹具中返回空旧券，三处按预期失败。
+
+### 2026-12-08 · D07 Survey 结果页分区
+
+- 需求与规格。按两处结果页批注，把 Survey results 提为页面标题，问卷名称放在下方。答卷分析上方添加线条，沿用 DS01 的无外框一级标题。已登记开发清单和本版范围。
+- 红测。4180 的受控结果页仍把问卷名称渲染为唯一一级标题，Survey results 主标题断言按预期失败。
+- 实现。resources.js 复用页头并赋予两个分区独立的语义标题。resources.css 对齐内容、收紧标题到内容的间距，并在 Answer insights 上方加一条分隔线。
+- 实操与验证。4180 Tuft & Paw DTC 标注问卷确认主标题、已保存名称、单条分隔线、0 张填写卡和已存题干，并通过 View survey 返回。另一份真实问卷显示 1 张填写卡及对应题干，直达刷新 496–981 ms，清单切入 92 ms，含浏览器控制开销。受控结果页答案分布直达／清单 154／58 ms，验证 756、1130、1920 px 及 890 px 下 150% 缩放。四项定向 Chromium 回归、类型、语法和差异检查通过。
+
+2026-12-08 · F09／F10 Coupons 历史。受控 Chromium 复现表头缺少 Status 与 Issued / Used，Setup 单测复现绑定后仍要求导券；Shopify OAuth 单测复现首次从 Coupons 连接后回错页面。数据库隔离测试以实际 service_role 权限复现来源更新权限不足，修正为仅服务端可执行的受限函数，不开放直接更新来源表权限。
+
+2026-12-08 · F09／F10 Coupons 历史。实现现有 DTC Shopify 清单保留、按绑定状态切换页头操作、延后读取计数，Setup Status 仍能打开历史并标导入不适用。Shopify 授权继续复用已验签、同工作区的既有流程，首次从 Coupons 连接后回导入页。更新 coupon-parity、setup-checklist、Shopify OAuth 与管理 API。
+
+2026-12-08 · F09／F10 Coupons 历史。隔离 PGlite 使用真实 Toki OAuth 事务、原 service_role 访问级别及新迁移，验证成功切换、异常回滚、停止新发、重授权仍拦截、新核销继续写入、去重及品牌渠道隔离。更新 card-records 和消费者 CardAccount 以读取和展示已发券，沿用原券码及链接判定。迁移暂未应用到共享库，真实 Toki 授权和 Shopify 结账均未发起。
+
+2026-12-08 · F09／F10 Coupons 历史。4180 真实 Tuft & Paw DTC，1280×720 显示 3 张已存旧券，首行直达 513 ms，侧栏切入 96 ms。表格保留五个旧列，新增状态、发放及核销列，实库计数未可查的三行显示 —。Setup Status 实际显示 Coupons Import 为 Not Applicable。
+
+### 2026-12-08 · D07 Survey 结果页布局优化
+
+- 需求与规格。按整页批注应用 UI UX Pro Max，把首屏重点放在填写卡数、状态和排期，逐题分析保留票数和比例。零答卷时保留题目和选项，用一个提示替代重复的空图表。已有页头和分区规则沿用，已登记开发清单与本版范围。
+- 红测。旧版缺少概览的状态及排期字段名，零答卷用例仍有 9 条空图轨道，两项断言按预期失败。
+- 实现。resources.js 和 resources.css 将概览改为带字段名的数据条，复用状态标签和同日排期格式，窄窗换行。逐题显示答题卡数，保留真实分布和文本，零答卷用题目与选项清单代替空图。Survey results 和 Answer insights 上方分隔线沿用。
+
+2026-12-08 · F09／F10 Coupons 历史。Setup 取消读取 DTC Toki 兑换目录，并行读取条件配置和既有草稿检查。真实 Coupons Import 状态直达 839–927 ms、侧栏 1165–2061 ms，侧栏仍超目标。Points 的 View membership 直达 937 ms、页内切换 122 ms。5173 受控消费者券包旧券码直达 266 ms、底栏 131 ms，确认原链接、有效期、已用和过期记录。Brand Hub 与消费者端类型检查、相关 Vitest、DTC PGlite 和消费者 Chromium 用例通过。
+- 实操与验证。4180 Tuft & Paw DTC 标注问卷显示 0 张填写卡、Ended、实际排期及两条选项。View survey 返回原问卷。另一份真实问卷显示 1 张填写卡及原题，选项为 1 · 100% 和 0 · 0%。填写卡数清单切入 89 ms，直达刷新六次为 389–600 ms，另一次为 2395 ms，含浏览器控制开销。受控答案分布直达／切入为 225／74 ms。Chromium 结果与排期回归 6/6，检查 809、1130、1920 px 及 890 px 下 150% 缩放，并验证窄窗排期换行。类型、语法和差异检查通过。
+
+### 2026-12-08 · D07 Survey 面包屑名称
+
+- 需求与规格。按结果页批注，用已保存问卷名称替换面包屑内部编号，名称链接回详情，结果页加上 Survey Results。沿用 Campaigns / Survey 导航归属。已登记开发清单和本版范围。
+- 红测。受控 Chromium 结果页仍把内部编号渲染为末级，名称和 Survey Results 顺序断言按预期失败。
+- 实现。hub.js 根据 Survey 子路由构造面包屑并标明当前页，resources.js 从已读问卷取已保存名称，hub.css 让长名称优先收短并保留当前页标签。
+
+### 2026-12-08 · DS01 有底色的按钮隐藏边框
+
+- 需求与规格。用户要求全局有底色的按钮隐藏边框。核对「DS01／D02 Brand Hub 使用品牌主副色」和组件状态矩阵，取消填充按钮的独立描边。白底描边按钮、页签选中线、输入框和焦点环沿用现有样式。已登记开发清单及本版范围。
+
+- 红测。4180 受控 Products 的 #4FE9EB CTA 实际渲染深色描边 rgb(47, 140, 141)，透明边框断言失败。
+- 实现。hub.css 对填充按钮和选中按钮隐藏描边。同步修改 Integrations、Community、Amazon Review 与 Survey 的局部覆盖，移除旧 CTA 描边色变量。透明边框保留原尺寸，键盘仍显示焦点环。
+
+### 2026-12-08 · D07 Survey 面包屑验收
+
+- 实操。4180 Tuft & Paw DTC 的标注结果页显示 Campaigns / Survey / 已保存名称 / Survey Results。点击名称回到原问卷详情，再从 Survey 清单打开结果。面包屑名称直达刷新 483–507 ms，清单切入 122 ms，含浏览器控制开销。
+- 验证。长名称优先截短。可用空间较窄时省略 Campaigns 层，保留 Survey、问卷名称链接和 Survey Results。定向 Chromium 8/8，覆盖 809、1130、1920 px 和 890 px 下 150% 缩放、问卷不可用时的通用标签，以及其他共用导航。受控名称直达／切入 572／104 ms，类型、语法及差异检查通过。
+- 实操与验证。4180 实际打开 Products 同步弹窗并取消，检查 Brand identity 保存按钮。Products 商品直达／侧栏 402／810 ms，Brand identity 主色 394／95 ms。三项定向 Chromium 回归通过，包含亮色主题、按下、禁用、登录忙碌、白底描边和 150% 缩放。同步旧测试中已经由 Next to Content Library 替换的 Start 操作。通过 npm run typecheck 和 git diff --check。
+
+
+### 2026-12-08 · 同步 origin/main 的 RealVoice 每日采集和 Banner Audience
+
+- 拉取。主分支从 62a1512 快进至 39865fb。合并重叠文件时保留本地 RealVoice 和 Banner 命名，采用 12 月 7 日的每日采集、单独保存设置和 Next 流程。合并开发清单、本版范围、功能记录和表结构记录，保留两边的独有条目。
+- 验证。类型检查、关联 Vitest 66 项及隔离的 Community 数据库测试通过。4180 受控 Chromium 的 RealVoice 7 项通过。DTC 已保存关键词直达／侧栏为 92–110／137–179 ms，Library 作者名称为 72–105／47–65 ms，Preview 帖子为 62–75／58–61 ms。Banner 已存 Audience 名称直达／步骤切换为 76–162／33–46 ms。Audience Builder 套件 11 项通过，旧卡条件和新建 Survey 表单两个用例仍未通过，受控会话中分别停在 Saved card conditions 和空问题列表。真实商家数据和云端定时回写待验。

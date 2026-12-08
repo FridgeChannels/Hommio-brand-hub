@@ -74,6 +74,397 @@ async function checkList(page, root, {title, count, rows, first, second}){
   }
 }
 
+const statusViewports = [[809,1],[1130,1],[1440,1],[1920,1],[1150,1.5]];
+
+test('Shopify product sync identifies the connected store and reviews before importing',()=>openLists(async (page,go)=>{
+  const requests=[];
+  let source={shop:'My Store',shopDomain:'example-catalog.myshopify.com'};
+  let totalOnly=false;
+  const longTitle='New catalog item '+('LongProductName'.repeat(6));
+  let candidates=[{id:'product-1',title:'Catalog item 01'},{id:'shopify-new',title:longTitle}];
+  await page.route('**/api/admin/products?*',route=>{
+    const request=route.request();
+    if(request.method()!=='POST')return route.fallback();
+    const payload=request.postDataJSON();
+    requests.push(payload);
+    if(payload.action==='source')return route.fulfill({json:source});
+    if(payload.action==='preview')return route.fulfill({json:{revision:'catalog-rev',products:candidates}});
+    if(payload.action==='import'){
+      if(totalOnly)return route.fulfill({json:{count:payload.productIds.length}});
+      const updated=payload.productIds.includes('product-1')?1:0;
+      return route.fulfill({json:{count:payload.productIds.length,added:payload.productIds.length-updated,updated}});
+    }
+    return route.fallback();
+  });
+  await go('resources/products');
+  await page.getByText('Catalog item 01',{exact:true}).waitFor();
+  const sync=page.getByRole('button',{name:'Sync products',exact:true});
+  const dialog=page.getByRole('dialog',{name:'Sync products',exact:true});
+  const review=dialog.getByRole('button',{name:'Review import',exact:true});
+  const store=dialog.getByRole('group',{name:'Shopify store',exact:true});
+  await sync.click();
+  await review.waitFor();
+  assert.equal(await store.count(),1,'The source and connection share one store card');
+  assert.equal(await store.locator('[data-provider-logo="shopify"]').count(),1);
+  assert.equal(await store.getByText('My Store',{exact:true}).count(),1);
+  assert.equal(await store.getByText('example-catalog.myshopify.com',{exact:true}).count(),1);
+  assert.equal(await store.getByText('Connected',{exact:true}).count(),1);
+  assert.deepEqual(requests,[{action:'source'}]);
+  for(const [width,zoom] of [[809,1],[1259,1],[1920,1],[1150,1.5]]){
+    await page.setViewportSize({width,height:886});
+    await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
+    assert.ok(await store.evaluate(card=>{
+      const rect=card.getBoundingClientRect();
+      return rect.left>=0 && rect.right<=innerWidth && card.scrollWidth<=card.clientWidth+1;
+    }),width+' px / '+zoom*100+'%');
+  }
+  await review.click();
+  const preview=page.getByRole('dialog',{name:'Review import',exact:true});
+  const existing=preview.getByRole('checkbox',{name:/^Catalog item 01/});
+  const newItem=preview.getByRole('checkbox',{name:/^New catalog item/});
+  await existing.waitFor();
+  const table=preview.getByRole('table',{name:'Products to import',exact:true});
+  assert.equal(await table.count(),1,'The review uses a product table');
+  const headers=table.getByRole('columnheader');
+  assert.deepEqual(await Promise.all((await headers.all()).map(header=>header.getAttribute('aria-label'))),['Select','Product','Import action']);
+  for(const header of await headers.all())assert.equal(await header.getByRole('button',{name:/^About /}).count(),1);
+  const update=table.locator('.badge').getByText('Update existing',{exact:true});
+  const add=table.locator('.badge').getByText('Add to library',{exact:true});
+  assert.equal(await update.count(),1);
+  assert.equal(await add.count(),1);
+  const badgeBackground=badge=>badge.evaluate(label=>getComputedStyle(label.closest('.badge')).backgroundColor);
+  assert.notEqual(await badgeBackground(update),await badgeBackground(add));
+  for(const [width,zoom] of [[809,1],[1259,1],[1920,1],[1150,1.5]]){
+    await page.setViewportSize({width,height:720});
+    await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
+    const fits=await table.evaluate(element=>{
+      const dialog=element.closest('dialog');
+      const [first,second]=element.tBodies[0].rows;
+      const firstCells=Array.from(first.cells,cell=>cell.getBoundingClientRect());
+      const secondCells=Array.from(second.cells,cell=>cell.getBoundingClientRect());
+      return firstCells.length===3 && firstCells.every((cell,i)=>cell.left===secondCells[i].left && cell.height>=40) &&
+        firstCells[2].right<dialog.getBoundingClientRect().right &&
+        second.cells[1].scrollWidth<=second.cells[1].clientWidth+1;
+    });
+    assert.ok(fits,width+' px / '+zoom*100+'% review columns stay aligned and inside the dialog');
+  }
+  await headers.last().getByRole('button',{name:'About Import action',exact:true}).hover();
+  assert.match(await preview.getByRole('tooltip').innerText(),/update.*add/i);
+  await page.keyboard.press('Escape');
+  await preview.getByRole('tooltip').waitFor({state:'hidden'});
+  assert.equal(await existing.isChecked(),true);
+  assert.equal(await newItem.isChecked(),true);
+  await newItem.press('Space');
+  assert.equal(await newItem.isChecked(),false);
+  assert.deepEqual(requests,[{action:'source'},{action:'preview'}]);
+  await preview.getByRole('button',{name:'Confirm import',exact:true}).click();
+  await preview.waitFor({state:'hidden'});
+  assert.deepEqual(requests.at(-1),{action:'import',revision:'catalog-rev',productIds:['product-1']});
+  const feedback=page.locator('#feedback.visible');
+  const waitForFeedback=message=>page.getByText(message,{exact:true}).and(feedback).waitFor();
+  await waitForFeedback('1 product updated');
+
+  for(const [onlyNew,message] of [[true,'1 product added to library'],[false,'1 product added to library · 1 product updated']]){
+    await sync.click();
+    await review.click();
+    if(onlyNew)await existing.uncheck();
+    await preview.getByRole('button',{name:'Confirm import',exact:true}).click();
+    await waitForFeedback(message);
+  }
+  totalOnly=true;
+  await sync.click();
+  await review.click();
+  await preview.getByRole('button',{name:'Confirm import',exact:true}).click();
+  await waitForFeedback('2 products imported');
+
+  source={shop:'A long store name for the Brand Hub product catalog preview',shopDomain:'a-very-long-shopify-domain-for-the-product-catalog.myshopify.com'};
+  await sync.click();
+  await review.waitFor();
+  assert.ok(await store.evaluate(card=>card.scrollWidth<=card.clientWidth+1));
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+  assert.ok(await sync.evaluate(el=>el===document.activeElement));
+
+  source={shop:null,shopDomain:null};
+  await sync.click();
+  await dialog.getByRole('link',{name:'Connect Shopify',exact:true}).waitFor();
+  assert.equal(await store.getByText('Not connected',{exact:true}).count(),1);
+  assert.equal(await review.count(),0);
+
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  source={shop:'My Store',shopDomain:'example-catalog.myshopify.com'};
+  candidates=[];
+  await sync.click();
+  await review.click();
+  await preview.getByText('No products available to import.',{exact:true}).waitFor();
+  assert.equal(await preview.getByRole('button',{name:'Confirm import',exact:true}).isDisabled(),true);
+
+  const setupToken='00000000-0000-4000-8000-000000000001';
+  await page.route('**/api/admin/setup-status?*',route=>{
+    if(route.request().method()!=='POST')return route.fallback();
+    assert.deepEqual(route.request().postDataJSON(),{action:'return',token:setupToken});
+    return route.fulfill({json:{}});
+  });
+  totalOnly=false;
+  candidates=[{id:'product-1',title:'Catalog item 01'}];
+  await go('resources/products?source=setup_checklist&task_id=products&setup_context='+setupToken);
+  await sync.click();
+  await review.click();
+  await preview.getByRole('button',{name:'Confirm import',exact:true}).click();
+  await page.waitForURL('**/brand/setup-status?setup_context='+setupToken);
+  await waitForFeedback('1 product updated');
+},{width:1259,height:886}));
+
+test('every business table column exposes contextual help with hover and keyboard access',()=>openLists(async (page,go)=>{
+  const main=page.locator('main');
+  await page.route('**/api/admin/coupons/imports?*',route=>route.fulfill({json:{
+    campaigns:[{id:'discount-1',title:'Shopify discount',status:'Active',shopifyDisplay:{codes:['TEST-HELP'],type:'Free shipping'}}],
+    canWrite:true,shopifyBound:true
+  }}));
+  await page.route('**/api/admin/integration-status?*',route=>route.fulfill({json:{
+    providers:{shopify:{status:'connected'},toki:{status:'connected'}},observedTiers:['Gold']
+  }}));
+  await page.route('**/api/admin/dashboard-metrics?*',route=>route.fulfill({json:{
+    readings:[],products:[{label:'Cocoa', impressions:10, clicks:4, visits:2},{label:'Cinnamon', impressions:20, clicks:7, visits:3}]
+  }}));
+  const routes=[
+    ['resources/surveys','Survey 1'],['orders','ORDER-1'],['magnets/batches','BATCH-1'],
+    ['magnets/batches/BATCH-1?tab=Cards','SN-1-1'],['magnets/campaigns','Campaign 1'],
+    ['resources/products','Catalog item 01'],['resources/rewards','WELCOME'],['resources/recipes','Recipe 01']
+  ];
+  const checkHeaders=async (path,record,channel)=>{
+    await go(path,channel);
+    await main.getByText(record,{exact:true}).first().waitFor();
+    const headers=main.locator('table thead th');
+    assert.ok(await headers.count()>0,path);
+    for(const header of await headers.all()){
+      const help=header.getByRole('button',{name:/^About /});
+      assert.equal(await help.count(),1,path+' '+await header.innerText());
+      assert.match(await help.getAttribute('aria-description'),/^[A-Z].{12,}\.$/);
+    }
+  };
+  for(const channel of ['dtc','amazon']){
+    for(const [path,record] of routes)
+      if(path!=='resources/rewards'||channel==='dtc')await checkHeaders(path,record,channel);
+  }
+  await checkHeaders('resources/membership','Gold','dtc');
+  await checkHeaders('resources/rewards/import/shopify','TEST-HELP','dtc');
+  const selection=main.getByRole('columnheader',{name:'Selection',exact:true});
+  await selection.getByRole('button',{name:'About Selection',exact:true}).hover();
+  assert.equal(await selection.getByRole('checkbox').isChecked(),false);
+  await selection.getByRole('checkbox').check();
+  assert.equal(await main.getByRole('checkbox',{name:'Select Shopify discount',exact:true}).isChecked(),true);
+
+  await checkHeaders('analytics?section=conversion','Cinnamon','dtc');
+  const ranking=main.locator('[data-analyse-metric="product_ranking"] table');
+  const column=ranking.getByRole('columnheader',{name:'Click',exact:true});
+  assert.equal(await column.getAttribute('aria-sort'),'descending');
+  await column.getByRole('button',{name:'About Click',exact:true}).hover();
+  assert.equal(await column.getAttribute('aria-sort'),'descending');
+  await column.getByRole('button',{name:'Click',exact:true}).click();
+  assert.equal(await column.getAttribute('aria-sort'),'ascending');
+  assert.equal(await ranking.locator('tbody tr th').first().textContent(),'Cocoa');
+  await go('resources/surveys');
+  const name=main.getByRole('columnheader',{name:'Survey name',exact:true});
+  const trigger=name.getByRole('button',{name:'About Survey name',exact:true});
+  const tip=page.getByRole('tooltip');
+  await trigger.hover();
+  await tip.waitFor();
+  assert.match(await tip.innerText(),/name assigned to the survey/i);
+  await tip.hover();
+  assert.equal(await tip.isVisible(),true);
+  await page.keyboard.press('Escape');
+  await tip.waitFor({state:'hidden'});
+  await main.getByRole('heading',{name:'Survey',exact:true}).hover();
+  await trigger.focus();
+  await tip.waitFor();
+  await trigger.press('Escape');
+  assert.equal(await tip.isVisible(),false);
+  assert.ok(await trigger.evaluate(button=>button===document.activeElement));
+  for(const [width,zoom] of [[650,1],[809,1],[1259,1],[1920,1],[1150,1.5]]){
+    await page.setViewportSize({width,height:900});
+    await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
+    const actions=main.getByRole('button',{name:'About Actions',exact:true});
+    await main.getByRole('heading',{name:'Survey',exact:true}).hover();
+    await actions.hover();
+    await tip.waitFor();
+    assert.ok(await tip.evaluate(el=>{
+      const rect=el.getBoundingClientRect();
+      return rect.left>=0&&rect.top>=0&&rect.right<=innerWidth&&rect.bottom<=innerHeight&&
+        document.elementFromPoint(rect.left+3,rect.top+3)===el&&document.documentElement.scrollWidth<=innerWidth+1;
+    }),width+' px at '+zoom*100+'%');
+    await page.keyboard.press('Escape');
+  }
+},{width:1259,height:886},true));
+
+test('list search and filters share the title area across desktop widths',()=>openLists(async (page,go)=>{
+  await page.route('**/api/admin/coupons/imports?*',route=>route.fulfill({json:{
+    campaigns:[{id:'discount-1',title:'Available Shopify discount',status:'Active',shopifyDisplay:{codes:['SHIP-FIRST'],type:'Free shipping'}}],
+    canWrite:true,shopifyBound:true
+  }}));
+  const cases=[
+    ['orders','Orders','ORDER-1','Search orders','[data-change="mx-filter"]'],
+    ['magnets/campaigns','Banner','Campaign 1','Search banners','[data-change="mx-filter"], .mx-dates summary'],
+    ['resources/surveys','Survey','Survey 1','Search Surveys','[data-change="op-survey-filter"]'],
+    ['resources/recipes','Recipes','Recipe 01','Search recipes','[data-change="recipe-filter"]'],
+  ];
+  const routes = ['dtc','amazon'].flatMap(channel=>cases.map(entry=>[channel,...entry]));
+  routes.push(
+    ['dtc','resources/rewards/import/shopify','Import from Shopify','SHIP-FIRST','Search coupons','#cp-formal-import-status'],
+    ['amazon','resources/community/library','Amazon Review Library','Community item 1','Search products','[data-change="amazon-community-product"]']
+  );
+  const main=page.locator('main');
+  const directTimes=new Map();
+  const painted=record=>record.evaluate(()=>new Promise(resolve=>
+    requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(performance.now())))));
+  for(const [channel,path,title,record,searchName,filterSelector] of routes){
+    await page.setViewportSize({width:1158,height:900});
+    await go(path,channel);
+    const first=main.getByText(record,{exact:true}).first();
+    await first.waitFor();
+    const direct=await painted(first);
+    directTimes.set(path,Math.ceil(direct));
+    assert.ok(direct<=1000,path+' first record painted in '+Math.ceil(direct)+' ms');
+    const heading=main.getByRole('heading',{level:1,name:title,exact:true});
+    const search=main.getByRole('searchbox',{name:searchName,exact:true});
+    await search.waitFor();
+    assert.equal(await main.locator(filterSelector).count(),path==='magnets/campaigns'?2:1,path+' has each filter once');
+    const header=heading.locator('xpath=ancestor::header[1]');
+    assert.equal(await header.locator(filterSelector).count(),await main.locator(filterSelector).count(),path+' filters are in the title area');
+    assert.equal(await header.getByRole('searchbox',{name:searchName,exact:true}).count(),1,path+' search is in the title area');
+    for(const [width,zoom] of [[809,1],[1158,1],[1280,1],[1920,1],[1150,1.5]]){
+      await page.setViewportSize({width,height:900});
+      await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
+      const searchRect=await search.boundingBox();
+      const centerY=rect=>rect.y+rect.height/2;
+      const headingRect=await heading.boundingBox();
+      const label=channel+' '+path+' at '+width+' px / '+zoom*100+'%';
+      for(const filter of await header.locator(filterSelector).all()){
+        const rect=await filter.boundingBox();
+        assert.ok(rect && Math.abs(centerY(searchRect)-centerY(rect))<=2,
+          label+' search and filter share a row '+JSON.stringify({searchRect,filterRect:rect}));
+      }
+      if(width>=1158)assert.ok(Math.abs(centerY(searchRect)-centerY(headingRect))<=2,label+' title and controls share a row');
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),label+' page fits');
+    }
+  }
+  await page.setViewportSize({width:1280,height:900});
+  await go('resources/community/discovery','amazon');
+  const library=main.getByRole('link',{name:'Content Library',exact:true}).first();
+  await library.evaluate(link=>link.addEventListener('click',()=>{window.queryClick=performance.now();},{once:true}));
+  await library.click();
+  const review=main.getByText('Community item 1',{exact:true});
+  await review.waitFor();
+  const reviewElapsed=await painted(review)-await page.evaluate(()=>window.queryClick);
+  assert.ok(reviewElapsed<=1000,'first Amazon review painted in '+Math.ceil(reviewElapsed)+' ms after clicking');
+  const productSearch=main.getByRole('searchbox',{name:'Search products',exact:true});
+  const productFilter=main.getByRole('combobox',{name:'Product',exact:true});
+  await productSearch.fill('missing ASIN');
+  assert.equal(await productFilter.locator('option[data-product-search][hidden]').count(),1);
+  await productSearch.fill('B000000001');
+  await productFilter.selectOption({label:'Honey oat bars'});
+  await review.waitFor();
+
+  await go('resources/rewards');
+  const shopify=main.getByRole('link',{name:'Import from Shopify',exact:true});
+  await shopify.evaluate(link=>link.addEventListener('click',()=>{window.queryClick=performance.now();},{once:true}));
+  await shopify.click();
+  const firstCode=main.getByText('SHIP-FIRST',{exact:true});
+  await firstCode.waitFor();
+  const importElapsed=await painted(firstCode)-await page.evaluate(()=>window.queryClick);
+  assert.ok(importElapsed<=1000,'first Shopify discount painted in '+Math.ceil(importElapsed)+' ms after clicking');
+  console.log('Amazon Review Library first record (direct / click, ms):',directTimes.get('resources/community/library'),Math.ceil(reviewElapsed));
+  console.log('Shopify import first record (direct / click, ms):',directTimes.get('resources/rewards/import/shopify'),Math.ceil(importElapsed));
+
+  await go('magnets/batches');
+  const batches=main.locator('.page-head');
+  await batches.getByRole('searchbox',{name:'Search batches or serial numbers'}).fill('BATCH-1');
+  await batches.getByRole('button',{name:'Clear filters',exact:true}).click();
+  assert.equal(await batches.getByRole('searchbox').inputValue(),'');
+},{width:1158,height:900},true));
+
+async function statusLayout(table) {
+  return table.evaluate(element=>{
+    const region=element.closest('.table-scroll');
+    const pageOverflow=document.documentElement.scrollWidth>document.documentElement.clientWidth+1;
+    const clipped=[];
+    const badges=[...element.querySelectorAll('tbody .badge')].filter(badge=>badge.getClientRects().length);
+    for(const badge of badges){
+      const label=badge.querySelector('.badge-label');
+      const cell=badge.closest('td,th').getBoundingClientRect();
+      const frame=badge.getBoundingClientRect();
+      const range=document.createRange();
+      range.selectNodeContents(label);
+      const text=range.getBoundingClientRect();
+      const firstLine=Number.parseFloat(getComputedStyle(label).lineHeight)*badge.currentCSSZoom;
+      if(text.height>firstLine+1 || text.right>frame.right+1 || frame.right>cell.right+1){
+        clipped.push(label.textContent.trim());
+      }
+    }
+    if(region.scrollWidth<=region.clientWidth+1)return {clipped,pageOverflow,scrollable:true};
+    region.scrollLeft=region.scrollWidth;
+    const scrollable=region.scrollLeft>0 && element.getBoundingClientRect().right<=region.getBoundingClientRect().right+1;
+    region.scrollLeft=0;
+    return {clipped,pageOverflow,scrollable};
+  });
+}
+
+test('list status columns fit complete labels and share the available table width',()=>openLists(async (page,go)=>{
+  const failures=[];
+  await page.route('**/api/admin/orders?*',route=>route.fulfill({json:{orders:[
+    {id:'ORDER-1',quantity:120,stage:'awaiting_design_approval',createdAt:'2026-12-04',template:'Reusable magnet kit',
+      amount:'$120.00',shipping:'350 Market Street, Suite 200, San Francisco, CA 94105, United States'},
+  ]}}));
+  await page.route('**/api/admin/campaigns?*',route=>route.fulfill({json:{campaigns:[
+    {id:'banner-status',name:'Campaign with an active offer',status:'active',startsAt:'2026-01-01T00:00:00Z',endsAt:'2099-01-01T00:00:00Z',
+      audienceMode:'all',blocks:[]},
+  ]}}));
+  await page.route('**/api/admin/quikr?*',route=>route.fulfill({json:{shortcuts:[
+    {id:'tracking',label:'Track my order',url:'https://shop.example/track',cardUrl:'https://shop.example/track'},
+  ]}}));
+  await page.route('**/api/admin/coupons?*',route=>route.fulfill({json:{channel:'amazon',source:'amazon',coupons:[{
+    id:'amazon-coupon-status',title:'Amazon promotion',externalId:'PROMO-STATUS',source:'amazon',enabled:true,
+    status:'Pending Amazon approval',schedule:'Dec 1 to Dec 31',asins:['B000000001'],
+  }],canWrite:false}}));
+  const lists=[
+    ['orders','ORDER-1','Awaiting Design Approval',1],
+    ['magnets/batches','BATCH-1','Awaiting Design Approval'],
+    ['magnets/campaigns','Campaign with an active offer','Active'],
+    ['resources/surveys','Survey 1','Draft'],
+    ['resources/recipes','Recipe 01','Published'],
+    ['resources/products','Catalog item 01','Saved'],
+    ['resources/quikr','https://shop.example/track','Brand override'],
+    ['resources/rewards','Amazon promotion','Pending Amazon approval',null,'amazon'],
+  ];
+  for(const [path,first,state,statusCount,channel] of lists){
+    await page.setViewportSize({width:1440,height:900});
+    await go(path,channel);
+    const table=page.locator('main .data-table');
+    const subject=table.getByText(first,{exact:true});
+    await subject.waitFor();
+    const direct=await subject.evaluate(el=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      const rect=el.getBoundingClientRect();
+      resolve(rect.width>0&&rect.left>=0&&rect.right<=innerWidth&&rect.bottom<=innerHeight?performance.now():Infinity);
+    }))));
+    assert.ok(direct<1000,`${path} first record directly visible in ${direct} ms`);
+    console.log(`${path} first record directly visible in ${Math.round(direct)} ms`);
+    assert.ok(await table.getByText(state,{exact:true}).count(),`${path} contains ${state}`);
+    if(statusCount)assert.equal(await table.getByText(state,{exact:true}).count(),statusCount);
+    for(const [width,zoom] of statusViewports){
+      await page.setViewportSize({width,height:900});
+      await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+      const actual=await statusLayout(table);
+      if(actual.clipped.length||actual.pageOverflow||!actual.scrollable){
+        failures.push({path,width,zoom,...actual,clipped:[...new Set(actual.clipped)]});
+      }
+    }
+    if(path==='resources/quikr'&&await table.evaluate(el=>getComputedStyle(el).tableLayout)!=='auto'){
+      failures.push({path,layout:'fixed'});
+    }
+  }
+  assert.deepEqual(failures,[]);
+}));
+
 for (const channel of ['dtc','amazon']) {
   test(channel+' catalog uses only the page title, searches all rows and pages from the footer',()=>openLists(async (page,go)=>{
     await go('resources/products',channel);
@@ -91,6 +482,86 @@ for (const channel of ['dtc','amazon']) {
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }));
 }
+
+test('Orders shows saved total prices and batch counts while keeping order navigation',()=>openLists(async (page,go)=>{
+  const ordersFor = channel => {
+    const price = channel === 'dtc' ? '57.25' : '19.30';
+    return [
+      {id:'ORDER-1',quantity:6,amount:'41',totalAmount:price,currency:channel==='dtc'?'USD':'CAD',stage:'ready_to_ship',
+        template:'QA magnet',createdAt:'2026-12-04',shipping:'QA destination'},
+      {id:'ORDER-2',quantity:3,amount:'10',totalAmount:'0',currency:'USD',stage:'design_in_progress'},
+      {id:'ORDER-3',quantity:1,amount:'25',totalAmount:null,currency:'USD',stage:'design_in_progress',
+        channelRegistrationPending:channel==='dtc'},
+    ];
+  };
+  await page.route('**/api/admin/orders?*',route=>{
+    const channel=new URL(route.request().url()).searchParams.get('channel');
+    return route.fulfill({json:{orders:ordersFor(channel)}});
+  });
+  await page.route('**/api/admin/batches?*',route=>route.fulfill({json:{defaultCapacity:1000,orders:[
+    {id:'ORDER-1',boxes:[{id:'QA-BOX-1',sns:['QA-SN-1']},{id:'QA-BOX-2',sns:['QA-SN-2']}]},
+  ]}}));
+  const main=page.getByRole('main');
+  const table=main.getByRole('table');
+  const row=id=>table.getByRole('row').filter({has:page.getByRole('link',{name:id,exact:true})});
+  const nav=page.getByRole('navigation',{name:'Main navigation'});
+  const paint=async total=>{
+    const first=row('ORDER-1');
+    await first.getByRole('cell',{name:total,exact:true}).waitFor();
+    return first.evaluate(el=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      const cells=[el.cells[1],el.cells[5]];
+      const visible=cells.every(cell=>{
+        const rect=cell.getBoundingClientRect();
+        return rect.width>0&&rect.left>=0&&rect.top>=0&&rect.right<=innerWidth&&rect.bottom<=innerHeight;
+      });
+      resolve(visible?performance.now():Infinity);
+    }))));
+  };
+
+  for(const [channel,total] of [['dtc','$57.25'],['amazon','CA$19.30']]){
+    await go('orders',channel);
+    await row('ORDER-1').waitFor();
+    assert.deepEqual(await table.getByRole('columnheader').allTextContents(),[
+      'Order ID','Batch count','Quantity','Order date','Status','TotalPrice',
+    ]);
+    const direct=await paint(total);
+    assert.deepEqual(await row('ORDER-1').getByRole('cell').allTextContents(),[
+      'ORDER-1','2','6','Dec 4, 2026','Ready To Ship',total,
+    ]);
+    assert.equal(await row('ORDER-2').getByRole('cell',{name:'$0.00',exact:true}).count(),1);
+    assert.equal(await row('ORDER-2').getByRole('cell',{name:'0',exact:true}).count(),1);
+    assert.equal(await row('ORDER-3').getByRole('cell',{name:'Not recorded',exact:true}).count(),1);
+    assert.equal(await row('ORDER-3').getByRole('cell',{name:channel==='dtc'?'Channel not registered':'0',exact:true}).count(),1);
+
+    for(const [width,zoom] of statusViewports){
+      await page.setViewportSize({width,height:900});
+      await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+      const layout=await statusLayout(table);
+      assert.deepEqual(layout,{clipped:[],pageOverflow:false,scrollable:true},`${channel} ${width}px at ${zoom}`);
+    }
+    await page.setViewportSize({width:1280,height:900});
+    await page.evaluate(()=>{document.documentElement.style.zoom=1;});
+    const search=main.getByRole('searchbox');
+    await search.fill('QA-BOX-2');
+    assert.equal(await table.locator('tbody tr').count(),1);
+    await search.clear();
+    await main.getByLabel('Filter by status').selectOption({label:'Ready To Ship'});
+    assert.equal(await table.locator('tbody tr').count(),1);
+    await main.getByLabel('Filter by status').selectOption('');
+    await row('ORDER-1').getByRole('link',{name:'ORDER-1',exact:true}).click();
+    await main.getByRole('heading',{name:'Delivery and batches',exact:true}).waitFor();
+    await main.locator('.order-batches summary').getByText('2 batches',{exact:true}).click();
+    assert.deepEqual(await main.locator('.order-batches ol a').allTextContents(),['QA-BOX-1','QA-BOX-2']);
+
+    await go('settings/account',channel);
+    const ordersLink=nav.getByRole('link',{name:'Orders',exact:true});
+    await ordersLink.evaluate(link=>link.addEventListener('click',()=>performance.mark('orders-list-click'),{once:true}));
+    await ordersLink.click();
+    const switched=await paint(total)-await page.evaluate(()=>performance.getEntriesByName('orders-list-click')[0].startTime);
+    assert.ok(direct<1000&&switched>=0&&switched<1000);
+    console.log(`${channel} first order total and batch count ${Math.round(direct)}/${Math.round(switched)} ms (direct/sidebar)`);
+  }
+},{width:1280,height:900}));
 
 test('Survey, Orders, Batches and Recipes use bottom controls',()=>openLists(async (page,go)=>{
   await go('resources/surveys');
@@ -203,8 +674,10 @@ test('Survey disables Manage in Points when a published survey has ended',()=>op
   const ended=page.getByRole('row',{name:/Ended survey/});
   await ended.getByText('Ended',{exact:true}).waitFor();
   await ended.getByRole('button',{name:'Ended survey',exact:true}).click();
-  const details=page.locator('.survey-review summary');
-  await details.click();
+  const details=page.locator('.survey-review-details');
+  await details.waitFor();
+  assert.equal(await details.getAttribute('open'),'');
+  const summary=details.locator('summary');
   const pointsLink=page.getByRole('link',{name:'Manage in Points',exact:true});
   const disabled=page.getByRole('button',{name:'Manage in Points',exact:true});
   assert.equal(await pointsLink.count(),0);
@@ -219,11 +692,15 @@ test('Survey disables Manage in Points when a published survey has ended',()=>op
   }
   await page.locator('#topbar').getByRole('link',{name:'Survey',exact:true}).click();
   await page.getByRole('button',{name:'Closing survey',exact:true}).click();
-  await details.click();
+  await pointsLink.waitFor();
   assert.equal(await pointsLink.getAttribute('href'),'/brand/resources/points');
+  await summary.click();
   await page.clock.fastForward(121_000);
+  await page.getByText('Ended · Read only',{exact:true}).waitFor();
+  assert.equal(await details.getAttribute('open'),null);
+  await summary.click();
+  await disabled.waitFor();
   assert.ok(await disabled.isDisabled());
-  assert.ok(await page.getByText('Ended · Read only',{exact:true}).isVisible());
 }));
 
 test('Quikr table uses the same rounded frame as Products',()=>openLists(async (page,go)=>{
@@ -294,7 +771,7 @@ test('Campaigns navigation puts Survey under Banner and opens both original list
 
   await go('settings/integrations/toki');
   await nav.waitFor();
-  assert.equal(await group.count(),1);
+  assert.equal(await group.count(),1,'the sidebar has a Campaigns group');
   assert.deepEqual(await links.allTextContents(),['Banner','Survey']);
   assert.equal(await nav.locator('#nav-resources').getByRole('link',{name:'Survey',exact:true}).count(),0);
   await group.press('Enter');
@@ -315,7 +792,7 @@ test('Campaigns navigation puts Survey under Banner and opens both original list
       const switched = await painted(name)-await page.evaluate(()=>performance.getEntriesByName('campaign-nav-click')[0].startTime);
       assert.ok(direct<1000 && switched<1000);
       assert.equal(await link.getAttribute('aria-current'),'page');
-      assert.match(await crumbs.innerText(),new RegExp('Campaigns\\s*/\\s*'+label));
+      assert.deepEqual(await crumbs.locator(':scope > *').allTextContents(),['Campaigns','/',label]);
       console.log(channel+' '+label+' first record '+Math.round(direct)+' / '+Math.round(switched)+' ms (direct/sidebar)');
     }
   }
@@ -323,6 +800,7 @@ test('Campaigns navigation puts Survey under Banner and opens both original list
   for (const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]) {
     await page.setViewportSize({width,height:900});
     await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+    assert.ok(await group.isVisible());
     assert.deepEqual(await links.allTextContents(),['Banner','Survey']);
     assert.ok(await links.last().evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));
@@ -342,29 +820,18 @@ test('Coupons and Segment coupons remove the duplicate heading even on a single 
   assert.match(await segments.locator('.list-footer').innerText(),/1 audience/);
 }));
 
-test('formal DTC Coupons offers Shopify and Toki as the visible import sources',()=>openLists(async (page,go)=>{
-  await page.route('**/api/admin/integration-status?provider=toki&channel=dtc',route=>route.fulfill({json:{
-    channel:'dtc',providers:{toki:{status:'connected'}}
-  }}));
+test('unbound DTC Coupons opens the existing Shopify import flow',()=>openLists(async (page,go)=>{
   await page.route('**/api/admin/coupons/imports?*',route=>route.fulfill({json:{
-    campaigns:[{id:'discount-1',title:'Saved Shopify discount',status:'Active',shopifyDisplay:{codes:['SAVED-SHIP'],type:'Free shipping'}}],canWrite:true
+    campaigns:[{id:'discount-1',title:'Saved Shopify discount',status:'Active',shopifyDisplay:{codes:['SAVED-SHIP'],type:'Free shipping'}}],canWrite:true,shopifyBound:true
   }}));
-  const openMenu=async()=>{
-    await page.getByRole('button',{name:'Import coupons',exact:true}).click();
-    return page.getByRole('navigation',{name:'Coupon import sources'});
-  };
   await go('resources/rewards');
   await page.getByText('WELCOME',{exact:true}).waitFor();
-  const menu=await openMenu();
-  assert.deepEqual(await menu.getByRole('link').allTextContents(),['Shopify','Toki']);
-  await menu.getByRole('link',{name:'Shopify',exact:true}).click();
+  await page.getByRole('link',{name:'Import from Shopify',exact:true}).click();
   await page.getByText('SAVED-SHIP',{exact:true}).waitFor();
   await page.getByRole('link',{name:'Cancel',exact:true}).click();
   await page.getByText('WELCOME',{exact:true}).waitFor();
-  await (await openMenu()).getByRole('link',{name:'Toki',exact:true}).click();
-  await page.getByRole('link',{name:'Open Toki integration',exact:true}).waitFor();
   await go('resources/rewards/import');
-  assert.equal(await page.locator('main').getByRole('link',{name:'Import from Excel',exact:true}).count(),0);
+  assert.deepEqual(await page.locator('main').getByRole('link').allTextContents(),['Cancel','Import from Shopify']);
   await go('resources/rewards/import/excel');
   await page.getByLabel('Excel workbook',{exact:true}).waitFor();
 },{width:809,height:749},true));
@@ -384,20 +851,79 @@ test('Order Batches keeps the page title and can locate a box from a subsequent 
   await list.locator('[data-box-id="BATCH-26"]').getByText('SN-26-14',{exact:true}).waitFor();
 }));
 
-test('Banner offers creation for an empty channel and clearing for no matching campaigns',()=>openLists(async (page,go)=>{
+test('the Banner name follows a saved record from list to review, actions and creation',()=>openLists(async (page,go)=>{
+  const id='c3a5ae6f-d78f-4dc9-8a78-6e187fff02e8';
+  const name='Winter welcome';
+  let unavailable=false;
+  await page.route('**/api/admin/campaigns?*',route=>route.fulfill(unavailable?{
+    status:409,json:{error:'This campaign changed. Reload to see your campaigns.'},
+  }:{json:{campaigns:[{id,name,status:'active',startsAt:'2026-01-01T00:00:00Z',endsAt:'2099-01-01T00:00:00Z',
+    audienceMode:'all',blocks:[]}]}}));
+  const main=page.getByRole('main');
+  const entry=main.getByRole('link',{name,exact:true});
+  const paint=locator=>locator.evaluate(node=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    const rect=node.getBoundingClientRect();
+    resolve(rect.width>0&&rect.top>=0&&rect.bottom<=innerHeight?performance.now():Infinity);
+  }))));
+  for(const channel of ['dtc','amazon']){
+    await go('magnets/campaigns',channel);
+    await entry.waitFor();
+    const listTime=await paint(entry);
+    const search=main.getByRole('searchbox');
+    const create=main.locator('.heading-actions a.primary');
+    assert.deepEqual([
+      await create.innerText(),await main.getByRole('columnheader').first().innerText(),
+      await search.getAttribute('aria-label'),await main.locator('.list-footer').innerText(),
+    ],['Create Banner','Banner','Search banners','1 banner']);
+    await entry.evaluate(el=>el.addEventListener('click',()=>performance.mark('banner-entry'),{once:true}));
+    await entry.click();
+    await page.waitForURL('**/brand/magnets/campaigns/'+id);
+    const title=main.getByRole('heading',{name,exact:true});
+    await title.waitFor();
+    const review=main.getByRole('region',{name:'Banner review',exact:true});
+    await review.getByText('Banner name',{exact:true}).waitFor();
+    assert.match(await review.getByText('Starts',{exact:true}).locator('..').locator('dd').innerText(),/Jan 1, 2026/);
+    assert.match(await review.getByText('Ends',{exact:true}).locator('..').locator('dd').innerText(),/Jan 1, 2099/);
+    const clicked=await paint(title)-await page.evaluate(()=>performance.getEntriesByName('banner-entry').at(-1).startTime);
+    await go('magnets/campaigns/'+id,channel);
+    await title.waitFor();
+    const direct=await paint(title);
+    assert.ok([listTime,clicked,direct].every(ms=>ms>=0&&ms<1000));
+    console.log(channel+' saved Banner list / detail via row / direct detail '+[listTime,clicked,direct].map(Math.round).join(' / ')+' ms');
+    await main.getByRole('button',{name:'Actions for '+name,exact:true}).click();
+    await main.getByRole('button',{name:'Edit',exact:true}).waitFor();
+    await main.getByRole('button',{name:'End',exact:true}).click();
+    const dialog=page.getByRole('dialog',{name:'End Banner?',exact:true});
+    await dialog.getByRole('button',{name:'End Banner',exact:true}).waitFor();
+    await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+    await go('magnets/campaigns',channel);
+    await create.click();
+    await page.waitForURL('**/brand/magnets/campaigns/new');
+    await main.getByRole('textbox',{name:'Banner name',exact:true}).waitFor();
+    await main.getByRole('navigation',{name:'Banner steps',exact:true}).waitFor();
+    await main.getByRole('link',{name:'Back to banners',exact:true}).click();
+    await entry.waitFor();
+    assert.doesNotMatch(await main.innerText(),/\bcampaigns?\b/i);
+  }
+  unavailable=true;
+  await go('magnets/campaigns/'+id);
+  await main.getByRole('alert').getByText('This banner changed. Reload to see your banners.').waitFor();
+},{width:1280,height:900}));
+
+test('Banner offers creation for an empty channel and clearing for no matching banners',()=>openLists(async (page,go)=>{
   const existing = {id:'9ee8a493-b53c-4168-bf61-19c0f6811830',name:'First Banner campaign',blocks:[],status:'draft'};
   await page.route('**/api/admin/campaigns?*',route=>{
     const channel = new URL(route.request().url()).searchParams.get('channel');
     return route.fulfill({json:{campaigns:channel==='amazon'?[existing]:[]}});
   });
   const empty = page.locator('main .empty');
-  const create = empty.getByRole('link',{name:'Create campaign',exact:true});
+  const create = empty.getByRole('link',{name:'Create Banner',exact:true});
   const createVisibleAt = async ()=>{
     await create.waitFor({state:'visible'});
     return create.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(performance.now())))));
   };
   await go('magnets/campaigns');
-  await empty.getByRole('heading',{name:'No campaigns yet',exact:true}).waitFor();
+  await empty.getByRole('heading',{name:'No banners yet',exact:true}).waitFor();
   const direct = await createVisibleAt();
   await go('resources/products');
   const nav = page.locator('#nav-magnets').getByRole('link',{name:'Banner',exact:true});
@@ -407,7 +933,7 @@ test('Banner offers creation for an empty channel and clearing for no matching c
   assert.ok(direct<=1000&&sidebar<=1000,`Banner empty state ${Math.ceil(direct)}/${Math.ceil(sidebar)} ms`);
   console.log(`Banner empty state ${Math.ceil(direct)}/${Math.ceil(sidebar)} ms (direct/sidebar)`);
   assert.equal(await empty.getByRole('button',{name:'Clear filters',exact:true}).count(),0);
-  assert.equal(await page.locator('main .list-footer').innerText(),'0 campaigns');
+  assert.equal(await page.locator('main .list-footer').innerText(),'0 banners');
   for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]){
     await page.setViewportSize({width,height:900});
     await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
@@ -416,29 +942,29 @@ test('Banner offers creation for an empty channel and clearing for no matching c
   }
   await create.press('Enter');
   await page.waitForURL('**/brand/magnets/campaigns/new');
-  await page.getByRole('textbox',{name:'Campaign name',exact:true}).waitFor();
+  await page.getByRole('textbox',{name:'Banner name',exact:true}).waitFor();
 
   await go('magnets/campaigns','amazon');
   const campaign=page.getByRole('link',{name:existing.name,exact:true});
   await campaign.waitFor();
   const campaignCell=page.getByRole('cell').filter({has:campaign});
-  assert.equal(await campaignCell.innerText(),existing.name,'The Campaign cell displays its name without the internal ID');
-  const search=page.getByRole('searchbox',{name:'Search campaigns',exact:true});
+  assert.equal(await campaignCell.innerText(),existing.name,'The Banner cell displays its name without the internal ID');
+  const search=page.getByRole('searchbox',{name:'Search banners',exact:true});
   await search.fill(existing.id);
   await campaign.waitFor();
   await search.fill('no matching record');
-  await empty.getByRole('heading',{name:'No matching campaigns',exact:true}).waitFor();
-  assert.equal(await empty.getByRole('link',{name:'Create campaign',exact:true}).count(),0);
+  await empty.getByRole('heading',{name:'No matching banners',exact:true}).waitFor();
+  assert.equal(await empty.getByRole('link',{name:'Create Banner',exact:true}).count(),0);
   await empty.getByRole('button',{name:'Clear filters',exact:true}).click();
   await campaign.waitFor();
   await campaign.click();
   await page.waitForURL('**/brand/magnets/campaigns/'+existing.id);
-  await page.getByRole('textbox',{name:'Campaign name',exact:true}).waitFor();
+  await page.getByRole('textbox',{name:'Banner name',exact:true}).waitFor();
 }));
 
 test('Banner, publication lists and Community place quantities below the content',()=>openLists(async (page,go)=>{
   await go('magnets/campaigns');
-  await checkList(page,page.locator('main section:has(table)'),{title:'Banner',count:/1–25 of 26 campaigns/,rows:25,
+  await checkList(page,page.locator('main section:has(table)'),{title:'Banner',count:/1–25 of 26 banners/,rows:25,
     first:'Campaign 1',second:'Campaign 26'});
   const breadcrumb=page.getByRole('navigation',{name:'Breadcrumb',exact:true});
   assert.equal(await breadcrumb.locator('[aria-current="page"]').innerText(),'Banner');
@@ -446,7 +972,7 @@ test('Banner, publication lists and Community place quantities below the content
   assert.equal(await bannerLink.getAttribute('href'),'/brand/magnets/campaigns');
   assert.equal(await bannerLink.getAttribute('aria-current'),'page');
   await go('magnets/publications');
-  const publications=page.getByRole('tabpanel',{name:'Campaigns'});
+  const publications=page.getByRole('tabpanel',{name:'Banners'});
   await publications.getByText('Campaign 1',{exact:true}).waitFor();
   await publications.getByRole('button',{name:'Next',exact:true}).click();
   await publications.getByText('Campaign 26',{exact:true}).waitFor();
@@ -557,7 +1083,7 @@ test('Shopify coupon import uses standard action placement and submits only the 
   const heading=header.getByRole('heading',{name:'Import from Shopify',exact:true});
   const back=header.getByRole('link',{name:'Back to Coupons',exact:true});
   const refresh=header.getByRole('button',{name:'Sync coupons',exact:true});
-  const integration=header.getByRole('link',{name:'Shopify integration',exact:true});
+  const integration=header.getByRole('link',{name:'Connect Shopify',exact:true});
   const footer=main.locator('.cp-formal-import-actions');
   const confirm=footer.getByRole('button',{name:'Confirm import',exact:true});
   const cancel=footer.getByRole('link',{name:'Cancel',exact:true});
@@ -580,6 +1106,7 @@ test('Shopify coupon import uses standard action placement and submits only the 
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));
 
   await refresh.click();
+  await refresh.and(header.locator('button:enabled')).waitFor();
   await main.getByText('SHIP-FIRST',{exact:true}).waitFor();
   assert.equal(await integration.count(),0);
   const search=main.getByRole('searchbox',{name:'Search coupons',exact:true});
@@ -630,7 +1157,7 @@ test('Shopify import preserves cached selection and distinguishes temporary fail
   });
 
   await go('resources/rewards/import/shopify');
-  const integration=page.getByRole('link',{name:'Shopify integration',exact:true});
+  const integration=page.getByRole('link',{name:'Connect Shopify',exact:true});
   const sync=page.getByRole('button',{name:'Sync coupons',exact:true});
   assert.match(await integration.getAttribute('href'),/\/brand\/settings\/integrations\/shopify/);
   assert.equal(await sync.count(),0);
@@ -678,7 +1205,7 @@ test('Shopify import actions fit desktop and zoom and the first candidate paints
     await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
     const measurements=await page.locator('.cp-shopify-import').evaluate(root=>{
       const panel=root.querySelector('#cp-formal-import').getBoundingClientRect();
-      const actions=[...root.querySelectorAll('.page-head a,.page-head button,.cp-formal-import-actions a,.cp-formal-import-actions button,.cp-discount-search > *')];
+      const actions=[...root.querySelectorAll('.page-head a,.page-head button,.cp-formal-import-actions a,.cp-formal-import-actions button,.heading-query > *')];
       const fits=actions.every(action=>{
         const rect=action.getBoundingClientRect();
         return rect.left>=panel.left-1 && rect.right<=panel.right+1;
@@ -724,6 +1251,13 @@ test('Shopify import table shows import status and selects matching discounts ac
   assert.ok(await choose(2).locator('xpath=../..').getByText('Already imported',{exact:true}).isVisible());
   assert.ok(await choose(2).isDisabled());
   assert.ok(await choose(3).locator('xpath=../..').getByText('Free shipping',{exact:true}).isVisible());
+  for(const [width,zoom] of statusViewports){
+    await page.setViewportSize({width,height:900});
+    await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+    assert.deepEqual(await statusLayout(table),{clipped:[],pageOverflow:false,scrollable:true},`${width}px at ${zoom*100}%`);
+  }
+  await page.setViewportSize({width:809,height:749});
+  await page.evaluate(()=>document.documentElement.style.removeProperty('zoom'));
 
   const footer=page.locator('#cp-formal-import .list-footer');
   const status=page.getByRole('combobox',{name:'Import status',exact:true});
@@ -844,104 +1378,54 @@ test('status badges use one readable palette for business states across screens'
   assert.equal(await published.locator('.badge[data-status-tone="success"]').count(),1);
 }));
 
-test('import sources reuse Integrations artwork and keep their keyboard labels and destinations',()=>openLists(async (page,go)=>{
+test('Shopify import uses the Integrations logo and a keyboard accessible link',()=>openLists(async (page,go)=>{
   const artwork=icon=>icon.evaluate(node=>node.getAttribute('src')||getComputedStyle(node).backgroundImage);
-  const logoIn=scope=>scope.locator('.in-logo, .in-logo-image');
-  const logos={};
   await go('settings/integrations');
-  for(const name of ['Shopify','Toki']){
-    const icon=logoIn(page.locator('[data-provider-card="'+name.toLowerCase()+'"] .in-provider-top')).first();
-    await icon.waitFor();
-    logos[name]=await artwork(icon);
-    assert.notEqual(logos[name],'none');
-  }
-
+  const providerMark=page.locator('[data-provider-card="shopify"] .in-provider-top [data-provider-logo="shopify"]').first();
+  await providerMark.waitFor();
+  const expected=await artwork(providerMark);
   await go('resources/rewards');
-  await page.getByText('WELCOME',{exact:true}).waitFor();
-  const trigger=page.getByRole('button',{name:'Import coupons',exact:true});
-  await trigger.focus();
-  await trigger.press('Enter');
-  const menu=page.getByRole('navigation',{name:'Coupon import sources'});
-  assert.deepEqual(await menu.getByRole('link').allTextContents(),['Shopify','Toki']);
-
-  for(const name of ['Shopify','Toki']){
-    const option=menu.getByRole('link',{name,exact:true});
-    const icon=logoIn(option);
-    assert.equal(await icon.count(),1,name+' source should use a provider logo');
-    assert.equal(await artwork(icon),logos[name]);
-    assert.ok(await option.evaluate(row=>row.firstElementChild.hasAttribute('aria-hidden')));
-    assert.match(await option.getAttribute('href'),new RegExp('/import/'+name.toLowerCase()+'$'));
-  }
-  for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]){
-    await page.setViewportSize({width,height:900});
-    await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
-    const layout=await menu.evaluate(nav=>{
-      const bounds=nav.getBoundingClientRect();
-      const icons=[...nav.querySelectorAll('[data-provider-logo]')];
-      return bounds.left>=0&&bounds.right<=innerWidth&&icons.every(icon=>{
-        const {left,width,height}=icon.getBoundingClientRect();
-        return left>=bounds.left&&width>0&&height>0;
-      });
-    });
-    assert.ok(layout,'import options fit at '+width+'px and '+zoom*100+'%');
-  }
-  await page.keyboard.press('Tab');
-  const shopify=menu.getByRole('link',{name:'Shopify',exact:true});
-  assert.ok(await shopify.evaluate(node=>node===document.activeElement));
-  await shopify.press('Enter');
+  const action=page.getByRole('link',{name:'Import from Shopify',exact:true});
+  const mark=action.locator('[data-provider-logo="shopify"]');
+  assert.equal(await artwork(mark),expected);
+  assert.equal(await mark.getAttribute('aria-hidden'),'true');
+  await action.focus();
+  await action.press('Enter');
   await page.getByRole('heading',{name:'Import from Shopify',exact:true}).waitFor();
-
-  await go('resources/rewards/import');
-  const chooser=page.locator('main');
-  assert.equal(await artwork(logoIn(chooser.getByRole('link',{name:'Import from Shopify',exact:true}))),logos.Shopify);
-  assert.equal(await artwork(logoIn(chooser.getByRole('link',{name:'Sync from Toki',exact:true}))),logos.Toki);
 },{width:809,height:749},true));
 
-test('Coupons source cells display the matching Shopify and Toki artwork',()=>openLists(async (page,go)=>{
-  let source='shopify';
+test('Coupons show history and the existing source artwork for bound and unbound brands',()=>openLists(async (page,go)=>{
+  let tokiBound=false;
   const shopifyDisplay={codes:['SHOPCODE'],type:'Free shipping',classes:['Shipping discount'],details:['All customers']};
   const coupon={id:'coupon-1',title:'Shopify store coupon',externalId:'SHOP',source:'shopify',asins:[],unlocks:[],shopifyDisplay};
-  await page.route('**/api/admin/coupons?*',route=>route.fulfill({json:source==='shopify'?
-    {source,coupons:[coupon,{...coupon,id:'excel-1',title:'Workbook coupon',importSource:'excel',
-      shopifyDisplay:{...shopifyDisplay,codes:['WORKBOOK-CODE']}}]}:
-    {source,canSync:true,coupons:[],tokiCatalog:{entries:[{id:'toki-1',title:'Toki club coupon',points:120}],walletPublished:true}}}));
-
-  const testEntry=page.getByRole('main').getByRole('link',{name:'Test Toki coupons',exact:true});
-  for (const [provider,title] of [['Toki','Toki club coupon'],['Shopify','SHOPCODE']]) {
-    source=provider.toLowerCase();
+  await page.route('**/api/admin/coupons?*',route=>route.fulfill({json:{
+    source:'shopify',tokiBound,shop:'demo.myshopify.com',
+    coupons:[coupon,{...coupon,id:'excel-1',title:'Workbook coupon',importSource:'excel',
+      shopifyDisplay:{...shopifyDisplay,codes:['WORKBOOK-CODE']}}],
+  }}));
+  for (const bound of [true,false]) {
+    tokiBound=bound;
+    await page.setViewportSize({width:1280,height:900});
     await go('resources/rewards');
-    const row=page.getByRole('row',{name:new RegExp(title)});
+    const row=page.getByRole('row',{name:/SHOPCODE/});
     await row.waitFor();
-    assert.equal(await testEntry.count(),0,provider+' Coupons header must omit the test link');
     const paint=()=>row.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(performance.now())))));
     const direct=await paint();
     await go('resources/products');
     const entry=page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Coupons',exact:true});
     await entry.evaluate(el=>el.addEventListener('click',()=>performance.mark('coupon-nav-click'),{once:true}));
     await entry.click();
+    await row.waitFor();
     const sidebar=await paint()-await page.evaluate(()=>performance.getEntriesByName('coupon-nav-click')[0].startTime);
-    assert.ok(direct<1000 && sidebar<1000,provider+' '+direct+' / '+sidebar+' ms');
-    console.log(provider+' first coupon '+Math.round(direct)+' / '+Math.round(sidebar)+' ms (direct/sidebar)');
-    assert.equal(await testEntry.count(),0);
-    if(source==='toki'){
-      assert.ok(await page.getByRole('button',{name:'Sync from Toki',exact:true}).isVisible());
-      assert.equal(await page.getByRole('link',{name:'Toki settings',exact:true}).getAttribute('href'),'/brand/settings/integrations/toki');
-    }
-    assert.equal(await page.locator('main').getByText('Current source',{exact:false}).count(),0);
-    const cell=row.getByRole('cell',{name:provider,exact:true});
-    const mark=cell.locator('[data-provider-logo="'+source+'"]');
-    assert.equal(await mark.count(),1,provider+' source must show its logo');
-    assert.equal(await mark.getAttribute('aria-hidden'),'true');
-    await page.getByRole('button',{name:'Import coupons',exact:true}).click();
-    const menuMark=page.getByRole('navigation',{name:'Coupon import sources'}).getByRole('link',{name:provider,exact:true})
-      .locator('[data-provider-logo="'+source+'"]');
-    const artwork=node=>node.getAttribute('src')||getComputedStyle(node).backgroundImage;
-    assert.equal(await mark.evaluate(artwork),await menuMark.evaluate(artwork));
-    await page.getByRole('button',{name:'Import coupons',exact:true}).click();
-    if(source==='shopify'){
-      const workbook=page.getByRole('row',{name:/WORKBOOK-CODE/}).getByRole('cell',{name:'Excel',exact:true});
-      assert.equal(await workbook.locator('[data-provider-logo]').count(),0);
-    }
+    assert.ok(direct<1000 && sidebar<1000,'first coupon '+direct+' / '+sidebar+' ms');
+    console.log((bound?'Toki bound':'Shopify only')+' first coupon '+Math.round(direct)+' / '+Math.round(sidebar)+' ms (direct/sidebar)');
+    assert.equal(await page.getByRole('link',{name:'Test Toki coupons',exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Sync from Toki',exact:true}).count(),0);
+    assert.equal(await page.getByRole('link',{name:'Import from Shopify',exact:true}).count(),bound?0:1);
+    const cell=row.getByRole('cell',{name:'Shopify',exact:true});
+    assert.equal(await cell.locator('[data-provider-logo="shopify"]').getAttribute('aria-hidden'),'true');
+    const workbook=page.getByRole('row',{name:/WORKBOOK-CODE/}).getByRole('cell',{name:'Excel',exact:true});
+    assert.equal(await workbook.locator('[data-provider-logo]').count(),0);
     for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]){
       await page.setViewportSize({width,height:900});
       await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
@@ -950,8 +1434,9 @@ test('Coupons source cells display the matching Shopify and Toki artwork',()=>op
         const text=document.createRange();
         text.selectNodeContents(node.querySelector('.provider-label').lastElementChild);
         const label=text.getBoundingClientRect();
+        const scroll=node.closest('.table-scroll');
         return icon.width>0&&icon.right<=label.left&&icon.top<label.bottom&&label.top<icon.bottom&&
-          document.documentElement.scrollWidth<=document.documentElement.clientWidth;
+          scroll.getBoundingClientRect().right<=document.documentElement.clientWidth+1;
       }));
     }
   }
@@ -962,6 +1447,20 @@ test('Coupons source cells display the matching Shopify and Toki artwork',()=>op
   await page.getByRole('heading',{name:'Toki coupon test',exact:true}).waitFor();
   await page.getByRole('cell',{name:'Sample reward',exact:true}).waitFor();
 },{width:809,height:749}));
+
+test('Coupons prompts a disconnected Shopify brand and keeps the legacy Toki shortcut in Membership',()=>openLists(async (page,go)=>{
+  await page.route('**/api/admin/coupons?*',route=>route.fulfill({json:{
+    source:'shopify',tokiBound:false,shop:null,coupons:[],
+  }}));
+  await go('resources/rewards');
+  await page.getByText('No coupons imported yet.',{exact:true}).waitFor();
+  const connect=page.getByRole('link',{name:'Connect Shopify',exact:true});
+  assert.equal(await connect.getAttribute('href'),'/brand/settings/integrations/shopify?from=coupon-import');
+  await connect.click();
+  await page.waitForURL('**/brand/settings/integrations/shopify?from=coupon-import');
+  await go('resources/rewards/import/toki');
+  assert.equal(await page.getByRole('link',{name:'View membership',exact:true}).getAttribute('href'),'/brand/resources/membership');
+}));
 
 test('Brand Hub service labels show one shared mark and a visible name across screens',()=>openLists(async (page,go)=>{
   const marks={};
@@ -1025,6 +1524,7 @@ test('Points tabs show three redemption columns and preserve earning and redempt
     reads+=1;
     return route.fulfill({json:{balanceSource:'hommio',actions:[{key:'open_card',label:'Open card',writable:true,points:rate,enabled:true}],coupons:[
       {id:'coupon-1',title:'Existing coupon',enabled:true,unlocks:[{conditionKey:'points',audience:'everyone',points,writable:true}]},
+      {id:'coupon-disabled',title:'Unavailable coupon',enabled:false,unlocks:[{conditionKey:'points',audience:'everyone',points:20}]},
     ]}});
   });
 
@@ -1046,6 +1546,8 @@ test('Points tabs show three redemption columns and preserve earning and redempt
   assert.ok(await redemption.evaluate(node=>node===document.activeElement));
   assert.equal(await earningTable.isVisible(),false);
   assert.deepEqual(await couponTable.getByRole('columnheader').allTextContents(),['Coupon','Status','Points required']);
+  const unavailable=couponTable.getByRole('row').filter({hasText:'Unavailable coupon'});
+  assert.deepEqual(await unavailable.locator('.badge-label').allTextContents(),['Inactive','Coupon disabled']);
   const couponRow=couponTable.getByRole('row').filter({hasText:'Existing coupon'});
   const requiredCell=couponRow.getByRole('cell',{name:/25 pts/});
   await requiredCell.getByRole('button',{name:'Edit Existing coupon',exact:true}).click();
@@ -1057,6 +1559,7 @@ test('Points tabs show three redemption columns and preserve earning and redempt
   for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]){
     await page.setViewportSize({width,height:900});
     await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
+    assert.deepEqual(await statusLayout(couponTable),{clipped:[],pageOverflow:false,scrollable:true},`${width}px at ${zoom*100}%`);
     assert.ok(await redemption.evaluate(tab=>{
       const other=tab.previousElementSibling;
       return tab.getBoundingClientRect().top===other.getBoundingClientRect().top&&document.documentElement.scrollWidth<=document.documentElement.clientWidth;
@@ -1106,107 +1609,41 @@ test('Membership, Points and Segment coupons identify their service destinations
   await verify('Connect Toki','toki',/provider=toki/);
   assert.equal(await page.locator('.points-provider strong [data-provider-logo="toki"]').count(),1);
   await page.getByRole('tab',{name:'Coupon Redemption Rules',exact:true}).click();
-  await page.getByRole('link',{name:'View provider coupons',exact:true}).waitFor();
+  await page.getByRole('link',{name:'View membership',exact:true}).waitFor();
   await go('resources/segments');
   await verify('Connect Klaviyo','klaviyo',/provider=klaviyo/);
   assert.equal(await page.locator('.callout [data-provider-logo="klaviyo"]').count(),1);
 }));
 
-test('Toki coupon import uses the settings card for disconnected brands and activates inline',()=>openLists(async (page,go)=>{
-  let connected=false;
-  let canWrite=true;
-  let readFails=false;
-  let connectionReads=0;
-  const posted=[];
-  await page.route('**/api/auth/me?*',route=>route.fulfill({json:{
-    customer:{nickname:'Import test'},access:{canWriteConfig:canWrite}
-  }}));
+test('legacy Toki import URL sends merchants to Membership without changing the Toki connection',()=>openLists(async (page,go)=>{
+  let connectionRequests=0;
   await page.route('**/api/admin/connections',route=>{
-    const body=route.request().postDataJSON();
-    if(!body)connectionReads+=1;
-    if(!body&&readFails)return route.fulfill({status:503,json:{error:'Could not read Toki status.'}});
-    if(body){
-      posted.push(body);
-      if(body.apiKey!=='accepted-test-key')return route.fulfill({status:422,json:{error:'Test key rejected.'}});
-      connected=true;
-    }
-    return route.fulfill({json:{toki:{connected,error:null}}});
+    connectionRequests++;
+    return route.fulfill({json:{toki:{connected:false}}});
   });
-  await page.route('**/api/admin/integration-status?*',route=>route.fulfill({json:{
-    channel:'dtc',providers:{toki:{status:connected?'connected':'disconnected'}}
-  }}));
-
   await go('resources/rewards/import/toki');
-  const settingsCard=page.locator('main section').filter({has:page.getByRole('heading',{name:'Loyalty API key',exact:true})});
-  const key=settingsCard.getByLabel('Toki API key',{exact:true});
-  const activate=settingsCard.getByRole('button',{name:'Activate Toki points',exact:true});
-  await key.waitFor({timeout:1600});
-  assert.equal(await key.getAttribute('type'),'password');
-  await settingsCard.getByText('Not connected',{exact:true}).waitFor();
-  await settingsCard.getByText(/Activation selects Toki as the permanent points provider/).waitFor();
-  assert.equal(await page.getByRole('link',{name:'Open Toki integration',exact:true}).count(),0);
-  await activate.click();
-  await settingsCard.getByText('Enter a Toki API key.',{exact:true}).waitFor();
-  assert.deepEqual(posted,[]);
-  await key.fill('rejected-test-key');
-  await activate.click();
-  await settingsCard.getByText('Test key rejected.',{exact:true}).waitFor();
-  assert.equal(await key.inputValue(),'rejected-test-key');
-  assert.match(page.url(),/\/rewards\/import\/toki$/);
-  await key.fill('accepted-test-key');
-  await activate.click();
-  await page.getByRole('link',{name:'Open Toki integration',exact:true}).waitFor();
-  await page.getByText('Toki connected and redemption options synced.',{exact:true}).waitFor();
-  assert.equal(await key.count(),0);
-  assert.match(page.url(),/\/rewards\/import\/toki$/);
-  assert.deepEqual(posted,[
-    {action:'connect-toki',apiKey:'rejected-test-key'},{action:'connect-toki',apiKey:'accepted-test-key'}
-  ]);
-  await page.reload();
-  await page.getByRole('link',{name:'Open Toki integration',exact:true}).waitFor();
-  assert.equal(await page.getByRole('button',{name:'Activate Toki points',exact:true}).count(),0);
-  await page.getByRole('link',{name:'Open Toki integration',exact:true}).click();
-  await page.getByLabel('Replacement Toki API key',{exact:true}).waitFor();
-
-  connected=false;
-  canWrite=false;
-  const editorReadsBefore=connectionReads;
-  await go('resources/rewards/import/toki');
-  await page.getByText('Configuration is read only for this account.',{exact:true}).waitFor();
-  assert.equal(await key.count(),0);
-  assert.equal(connectionReads,editorReadsBefore,'a read-only visit does not request the editor configuration');
-  canWrite=true;
-  readFails=true;
-  await go('resources/rewards/import/toki');
-  await page.getByRole('alert').getByText('Could not read Toki status.',{exact:true}).waitFor();
-  assert.equal(await key.count(),0);
-  readFails=false;
-  await page.getByRole('button',{name:'Try again',exact:true}).click();
-  await key.waitFor();
-  await go('resources/rewards/import/toki','amazon');
-  assert.equal(await page.getByRole('heading',{name:'Loyalty API key',exact:true}).count(),0);
+  await page.getByRole('link',{name:'View membership',exact:true}).waitFor();
+  assert.equal(await page.getByLabel('Toki API key',{exact:true}).count(),0);
+  assert.equal(connectionRequests,0);
+  await page.getByRole('link',{name:'View membership',exact:true}).click();
+  await page.waitForURL('**/brand/resources/membership');
 },{width:809,height:749},true));
 
-test('the shared Toki connection card fits desktop widths and zoom',()=>openLists(async (page,go)=>{
-  await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{nickname:'Import test'},access:{canWriteConfig:true}}}));
-  await page.route('**/api/admin/connections',route=>route.fulfill({json:{toki:{connected:false}}}));
-  await go('resources/rewards/import/toki');
-  const card=page.locator('[data-toki-connection-card]');
-  const status=card.getByText('Not connected',{exact:true});
-  await status.waitFor();
-  const direct=await status.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(performance.now())))));
-  assert.ok(direct<=1000,'Toki connection state painted in '+Math.round(direct)+' ms');
-  for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]){
-    await page.setViewportSize({width,height:900});
-    await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
-    const contained=await card.evaluate(el=>{
-      const body=el.getBoundingClientRect();
-      const inputs=[...el.querySelectorAll('input,button')];
-      return inputs.length===2 && inputs.every(input=>{
-        const rect=input.getBoundingClientRect();
-        return rect.left>=body.left&&rect.right<=body.right;
-      }) && document.documentElement.scrollWidth<=document.documentElement.clientWidth;
-    });
-    assert.ok(contained,width+' px at '+zoom*100+'%');
-  }
-},{width:1280,height:900}));
+test('bound Toki Coupons retains Shopify history, status and verified usage',()=>openLists(async (page,go)=>{
+  const coupon={id:'legacy',title:'Welcome',externalId:'WELCOME',source:'shopify',asins:[],unlocks:[],
+    enabled:false,shopifyLinked:true,campaignStatus:'active',shopifyDisplay:{codes:['WELCOME'],details:['10% off']}};
+  await page.route('**/api/admin/coupons?*',route=>route.fulfill({json:{
+    source:'shopify',tokiBound:true,canWrite:false,shop:'demo.myshopify.com',
+    coupons:[coupon,{...coupon,id:'unknown',shopifyLinked:false,shopifyDisplay:{codes:['UNKNOWN']}}],
+  }}));
+  await page.route('**/api/admin/coupons/usage?*',route=>route.fulfill({json:{usage:{legacy:{issued:3,used:1}}}}));
+  await go('resources/rewards');
+  const headers=page.getByRole('columnheader');
+  await page.getByRole('cell',{name:'WELCOME',exact:true}).waitFor();
+  assert.deepEqual(await headers.allTextContents(),['Code','Type','Details','Source','Unlock conditions','Status','Issued / Used']);
+  await page.getByRole('row',{name:/WELCOME/}).getByText('Closed to new claims').waitFor();
+  await page.getByRole('row',{name:/WELCOME/}).getByText('3 / 1',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('row',{name:/UNKNOWN/}).getByRole('cell').last().textContent(),'—');
+  assert.equal(await page.getByRole('link',{name:'Import from Shopify'}).count(),0);
+  await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Coupons',exact:true}).waitFor();
+}));

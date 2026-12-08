@@ -79,6 +79,8 @@ function orderRecord(row: JoinedOrder): OrderRecord {
     orderNumber: row.order_no,
     quantity: Number(row.quantity) || 0,
     amount: String(row.amount ?? ""),
+    totalAmount: row.total_amount == null ? null : String(row.total_amount),
+    currency: row.currency ?? null,
     address: row.shipping_address ?? "",
     channel: row.hommio_order_channel?.channel === "amazon" ? "amazon" : "dtc",
     ...(!row.hommio_order_channel && { channelRegistrationPending: true as const }),

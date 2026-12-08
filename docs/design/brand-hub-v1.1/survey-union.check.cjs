@@ -51,7 +51,11 @@ test('live DTC Survey saves per-survey points and reads back the approved values
     const completion = group('Completion & points');
     assert.equal(await config.locator('[data-survey-config-section]').count(),4);
     for (const section of [info,schedule,audience,completion]) {
-      assert.equal(await section.evaluate(el=>getComputedStyle(el).borderTopStyle),'solid');
+      assert.ok(await section.evaluate(el=>[el,el.querySelector('header')].every(node=>{
+        const css=getComputedStyle(node);
+        return css.borderTopWidth==='0px' && css.borderBottomWidth==='0px' &&
+          css.backgroundColor==='rgba(0, 0, 0, 0)' && css.boxShadow==='none';
+      })), 'configuration headings have no outer card');
     }
     await info.getByText('Required',{exact:true}).waitFor();
     await info.getByText('Optional',{exact:true}).waitFor();
@@ -68,7 +72,7 @@ test('live DTC Survey saves per-survey points and reads back the approved values
       assert.ok(await config.locator('[data-survey-config-section]').evaluateAll(sections=>sections.every(section=>{
         const box=section.getBoundingClientRect();
         return box.left>=0 && box.right<=innerWidth+1 && section.scrollWidth<=section.clientWidth+1;
-      })), `configuration cards fit at ${width} px and ${zoom*100}%`);
+      })), `configuration sections fit at ${width} px and ${zoom*100}%`);
     }
     await page.setViewportSize({width:1150,height:900});
     await page.evaluate(()=>{document.documentElement.style.zoom=1;});
@@ -95,19 +99,15 @@ test('live DTC Survey saves per-survey points and reads back the approved values
     await points.fill('');
     await maxPoints.fill('11');
     await page.getByRole('button', { name: 'Review survey', exact: true }).click();
-    const details = page.locator('[data-survey-review] summary');
-    await details.click();
     await page.getByText('Not configured', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     assert.equal(await maxPoints.inputValue(), '11');
     await points.fill('0');
     await page.getByRole('button', { name: 'Review survey', exact: true }).click();
-    await details.click();
     await page.getByText('0 points per submission · 11 points max per card', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await points.fill('7');
     await page.getByRole('button', { name: 'Review survey', exact: true }).click();
-    await details.click();
     await page.getByText('7 points per submission · 11 points max per card', { exact: true }).waitFor();
     assert.equal(await publication.isVisible(),false);
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
@@ -161,7 +161,7 @@ async function saveAndWait(page) {
 async function openCopy(page) {
   await page.goto(base + path);
   await surveyAction(surveyRow(page,'SUR-001'),'Duplicate survey');
-  await page.getByLabel('Survey name',{exact:true}).waitFor();
+  await page.getByRole('textbox',{name:'Survey name',exact:true}).waitFor();
   return page.url().split('/').pop().split('?')[0];
 }
 
@@ -431,27 +431,33 @@ test('Survey module label is concise and first survey name paints under one seco
 }, 1440));
 
 for (const width of [1440,390]) {
-  test('saved survey question paints within one second on direct and list entry at '+width+'px', () => browserTest(async page => {
-    const readQuestion = async () => {
-      const input = page.getByText('How do you usually brew coffee?',{exact:true});
+  test('saved survey details paint within one second on direct and list entry at '+width+'px', () => browserTest(async page => {
+    const readDetails = async () => {
+      const input = page.locator('.survey-review-details').getByText('Find your morning brew',{exact:true});
       await input.waitFor();
       const onScreen = await input.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
         const rect = el.getBoundingClientRect();
         resolve(rect.top >= 0 && rect.bottom <= innerHeight);
       }))));
-      assert.ok(onScreen,'first question is in the viewport');
+      assert.ok(onScreen,'saved survey name is displayed within the expanded details');
     };
     let started = Date.now();
     await page.goto(base + path + '/SUR-001');
-    await readQuestion();
+    await readDetails();
     const direct = Date.now()-started;
     await page.goto(base + path);
     started = Date.now();
     await page.getByRole('button',{name:'Find your morning brew',exact:true}).click();
-    await readQuestion();
+    await readDetails();
     const click = Date.now()-started;
-    console.log(width+'px sample question: direct '+direct+'ms, list click '+click+'ms');
+    console.log(width+'px saved survey name: direct '+direct+'ms, list click '+click+'ms');
     assert.ok(Math.max(direct,click)<=1000);
+    const firstQuestion=page.getByText('How do you usually brew coffee?',{exact:true});
+    await firstQuestion.scrollIntoViewIfNeeded();
+    assert.ok(await firstQuestion.evaluate(el=>{
+      const box=el.getBoundingClientRect();
+      return box.top>=0 && box.bottom<=innerHeight;
+    }), 'first question remains reachable below the expanded details');
   },width));
 }
 
@@ -469,12 +475,13 @@ test('list opens current-period aggregate results, preserves the original and du
   await page.getByLabel('Search Surveys', { exact: true }).fill('morning');
   assert.equal(await page.locator('tbody tr:visible').count(), 1);
   await surveyAction(original,'Duplicate survey');
-  await page.getByLabel('Survey name', { exact: true }).waitFor();
-  assert.match(await page.getByLabel('Survey name', { exact: true }).inputValue(), /copy/i);
+  const surveyName=page.getByRole('textbox',{name:'Survey name',exact:true});
+  await surveyName.waitFor();
+  assert.match(await surveyName.inputValue(), /copy/i);
   await surveyAction(page,'View results');
   assert.equal(await page.locator('[data-filled]').innerText(), '0');
   await page.getByRole('link', { name: 'Back to previous page', exact: true }).click();
-  await page.getByLabel('Survey name', { exact: true }).waitFor();
+  await surveyName.waitFor();
   await page.locator('#topbar').getByRole('link', { name: 'Survey', exact: true }).click();
   assert.match(await original.innerText(), /64/);
 }));
@@ -526,7 +533,6 @@ test('three-step creation keeps a channel draft, validates choices, previews int
   await page.getByLabel('City value',{exact:true}).selectOption('Seattle');
   await page.getByLabel('Mark complete when').selectOption('At least one question answered');
   await button('Review survey').click();
-  await review.locator('summary').click();
   assert.match(await review.innerText(),/Seattle/);
   await surveyAction(page,'Preview');
   const frame = surveyPreview(page);
@@ -537,7 +543,7 @@ test('three-step creation keeps a channel draft, validates choices, previews int
   assert.match(await frame.locator('output').innerText(), /Survey complete/);
   await backToSurvey(page);
   await publish.waitFor();
-  assert.equal(await review.locator('details').getAttribute('open'),null);
+  assert.equal(await review.locator('details').getAttribute('open'),'');
   for(const [width,height,zoom] of [[756,749,1],[890,720,1.5]]) {
     await page.setViewportSize({width,height});
     await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
@@ -563,7 +569,7 @@ test('three-step creation keeps a channel draft, validates choices, previews int
   await saved.getByText('Active',{exact:true}).waitFor();
   await button('Size test').click();
   await page.reload();
-  await page.locator('.survey-review summary').click();
+  await page.locator('.survey-review-details').waitFor();
   assert.match(await page.locator('main').innerText(), /25 per completion/);
   assert.match(await page.locator('main').innerText(), /After 7 days/);
   assert.match(await page.locator('main').innerText(), /For the December panel/);
@@ -701,7 +707,7 @@ test('survey publishing uses only selected dimensions, including surveys with le
     ritual: { filter: 'ritual', operator: 'is', values: ['Morning brewer'] },
   });
   await page.reload();
-  await page.locator('.survey-review summary').click();
+  await page.locator('.survey-review-details').waitFor();
   assert.match(await page.locator('main').innerText(),/Seattle/);
   assert.match(await page.locator('main').innerText(),/Morning brewer/);
   assert.ok(await page.locator('main .mock-tag').count()>0);
@@ -728,7 +734,6 @@ test('survey list, copies and resumed new drafts ignore both legacy batch fields
   assert.deepEqual(copy.dimensions,{city:'Seattle'});
   await page.goto(base + path + '/new');
   const review = page.locator('[data-survey-review]');
-  await review.locator('summary').click();
   const summary = await review.innerText();
   assert.match(summary,/Seattle/);
   assert.doesNotMatch(summary,/OLD-BATCH/);
@@ -752,7 +757,11 @@ test('results retain the answered wording and show zero counts for added choices
   assert.match(await bars.filter({hasText:'How do you usually brew coffee?'}).innerText(), /Cold brew\s+0 · 0%/);
   assert.match(await bars.filter({hasText:'Favorite cup size?'}).innerText(), /Large\s+0 · 0%/);
   assert.equal(await page.locator('[data-filled]').innerText(),'64');
-  await page.getByRole('link',{name:'View analytics'}).click();
+  const header = page.locator('main .page-head');
+  assert.equal(await header.getByRole('link',{name:'View analytics',exact:true}).count(),0);
+  await header.getByRole('link',{name:'View survey',exact:true}).click();
+  await page.getByText('Questions & answers',{exact:true}).waitFor();
+  await page.locator('#sidebar').getByRole('link',{name:'Analytics',exact:true}).click();
   await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();
   await page.locator('[data-analyse-metric="active_household"] strong').waitFor();
 }));

@@ -42,7 +42,7 @@ test('Brand Hub Setup displays live tasks, saves each applicability choice and f
         destination: id === 'publish' ? '/brand/magnets/campaigns/new' : '/brand/settings/integrations' }));
       return route.fulfill({ json: { tasks, channel: 'dtc', canWrite: true, launch: 'Not Ready',
         core: { completed: 3, total: 3, complete: reviewed }, additional: { completed: 0, total: 0, reviewed },
-        next: reviewed ? { id: 'publish', label: 'Create a Campaign', action: 'Configure', destination: '/brand/magnets/campaigns/new' }
+        next: reviewed ? { id: 'publish', label: 'Create Banner', action: 'Configure', destination: '/brand/magnets/campaigns/new' }
           : { id: 'additional', label: 'Confirm Additional Integrations', action: 'Review' },
       } });
     });
@@ -50,6 +50,7 @@ test('Brand Hub Setup displays live tasks, saves each applicability choice and f
     await page.getByRole('heading', { name: 'Brand Hub Setup', exact: true }).waitFor({ timeout: 5000 });
     await page.getByText('3 / 3', { exact: true }).waitFor();
     assert.equal(await page.locator('[data-setup-task]').count(), 7);
+    assert.equal(await page.locator('.setup-table thead th .column-help').count(), 12);
     const readBadges = () => page.locator('.setup-group-head > .badge').evaluateAll(nodes => nodes.map(el => ({
       label: el.textContent.trim(), foreground: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor,
     })));
@@ -61,10 +62,18 @@ test('Brand Hub Setup displays live tasks, saves each applicability choice and f
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(value => { document.body.style.zoom = value; }, zoom);
       assert.deepEqual(await readBadges(), badges);
+      assert.deepEqual(await page.locator('.setup-task-status .badge-label').evaluateAll(labels=>labels.filter(label=>{
+        const badge=label.closest('.badge');
+        const cell=badge.closest('td').getBoundingClientRect();
+        const rect=badge.getBoundingClientRect();
+        return label.getBoundingClientRect().height>parseFloat(getComputedStyle(label).lineHeight)*badge.currentCSSZoom+1 ||
+          rect.right>cell.right+1;
+      }).map(label=>label.textContent)),[],`${width}px at ${zoom*100}%`);
     }
     await page.setViewportSize({ width: 809, height: 749 });
     await page.evaluate(() => document.body.style.removeProperty('zoom'));
     await page.getByRole('button', { name: 'No for subscriptions' }).click();
+    await page.getByRole('button', { name: 'No for subscriptions' }).waitFor({state:'hidden'});
     await page.getByRole('button', { name: 'No for loyalty' }).click();
     await page.getByText('Core Setup Complete', { exact: true }).waitFor();
     assert.deepEqual(choices, { subscription: false, loyalty: false });
@@ -72,7 +81,7 @@ test('Brand Hub Setup displays live tasks, saves each applicability choice and f
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
     await page.getByText('Core Setup Complete', { exact: true }).waitFor();
     assert.ok(reads > before);
-    await page.getByRole('link', { name: 'Create a Campaign', exact: true }).click();
+    await page.getByRole('link', { name: 'Create Banner', exact: true }).click();
     await page.waitForURL(/\/brand\/magnets\/campaigns\/new\?.*setup_context=ff8fc94d/);
   } finally {
     await browser.close();
@@ -101,6 +110,62 @@ function viewFor({ subscription = 'Not Configured', products = 'Synced', coupons
     next: complete ? { id: 'complete', label: 'Setup Complete' } : { ...tasks[1], label: 'Product Sync' },
   };
 }
+
+test('Analytics lists unfinished core resources and hides setup when the core reaches 3 of 3', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await fixturePage(browser, { viewport: { width: 809, height: 900 } });
+    let current;
+    await page.route('**/api/admin/setup-status?**', route => route.fulfill({ json: current }));
+    await page.route('**/api/admin/dashboard-metrics?*', route => route.fulfill({ json: {
+      readings: [{ key: 'active_household', display: '6' }],
+    } }));
+    const panel = page.getByRole('region', { name: 'Brand setup', exact: true });
+    const sidebar = page.getByRole('link', { name: 'Setup Status', exact: true });
+    const open = async view => {
+      current = view;
+      const response = page.waitForResponse(resp => resp.url().includes('scope=dashboard'));
+      await page.goto(origin + '/brand/analytics?channel=' + view.channel);
+      await response;
+      await page.locator('[data-analyse-metric="active_household"]').getByText('6', { exact: true }).waitFor();
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    };
+
+    const optionalPending = viewFor();
+    Object.assign(optionalPending, { launch: 'Published', needsAttention: true });
+    Object.assign(optionalPending.tasks.find(task => task.id === 'subscription'), { pending: true });
+    await open(optionalPending);
+    assert.equal(await panel.count(), 0, 'A pending subscription does not show a notice after all core items are complete');
+    assert.ok(await sidebar.isVisible());
+
+    await open(viewFor({ complete: true }));
+    assert.equal(await panel.count(), 0);
+
+    await open({ ...viewFor({ products: 'Failed', coupons: 'Not Started' }), needsAttention: true });
+    await panel.getByText('Needs Attention', { exact: true }).waitFor();
+    assert.match(await panel.innerText(), /Product Sync.*Failed/);
+    assert.match(await panel.innerText(), /Coupons Import.*Not Started/);
+    assert.doesNotMatch(await panel.innerText(), /Shopify Connection|Subscription Portal Link|Loyalty Integration|Batch Configuration|Preview & Publish/);
+    for (const [width, zoom] of [[809, 1], [1440, 1], [1920, 1], [1150, 1.5]]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(scale => { document.documentElement.style.zoom = scale; }, zoom);
+      assert.ok(await panel.getByRole('link', { name: 'Open Checklist' }).isVisible());
+      assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
+    }
+    await panel.getByRole('link', { name: 'Open Checklist' }).click();
+    await page.getByRole('heading', { name: 'Brand Hub Setup', exact: true }).waitFor();
+    await page.getByRole('row').filter({ hasText: 'Product Sync' }).getByText('Failed', { exact: true }).waitFor();
+
+    const initialAmazon = viewFor({ channel: 'amazon' });
+    Object.assign(initialAmazon.tasks.find(task => task.id === 'shopify'), { status: 'Not Connected', complete: false });
+    initialAmazon.core.completed = 2;
+    await open(initialAmazon);
+    await panel.getByText('Brand Hub Setup', { exact: true }).waitFor();
+    assert.match(await panel.innerText(), /Amazon Connection.*Not Connected/);
+  } finally {
+    await browser.close();
+  }
+});
 
 test('guided subscription returns only after the link save, while a direct visit stays in Quikr', async () => {
   const browser = await chromium.launch();
@@ -171,7 +236,7 @@ test('Shopify confirmation and asynchronous product completion show separate fee
   }finally{await browser.close();}
 });
 
-test('Excel guide imports a real workbook without requesting Shopify', async () => {
+test('a legacy Excel importer honors the guided context and does not request Shopify', async () => {
   const ExcelJS=require('exceljs');
   const workbook=new ExcelJS.Workbook();
   const sheet=workbook.addWorksheet('Coupons');
@@ -198,7 +263,10 @@ test('Excel guide imports a real workbook without requesting Shopify', async () 
     });
     await page.goto(origin+path);
     await page.getByRole('link',{name:'Coupons Import',exact:true}).click();
-    await page.getByRole('link',{name:'Import from Excel'}).click();
+    await page.getByRole('link',{name:'Import from Shopify',exact:true}).waitFor();
+    const legacyImport=new URL(page.url());
+    legacyImport.pathname+='/excel';
+    await page.goto(legacyImport.href);
     await page.getByLabel('Excel workbook').setInputFiles({name:'coupons.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       buffer:Buffer.from(await workbook.xlsx.writeBuffer())});
     await page.getByRole('checkbox',{name:'Select Workbook reward'}).check();
@@ -280,16 +348,17 @@ test('a saved all-card Campaign can publish and return without a batch, includin
       await page.getByRole('button',{name:'Confirm publish',exact:true}).click();
     };
     await confirm();
-    await page.getByRole('alert').getByText('This campaign changed. Refresh and try again.',{exact:true}).waitFor();
+    await page.getByRole('alert').getByText('This banner changed. Refresh and try again.',{exact:true}).waitFor();
     assert.ok(page.url().includes('/campaigns/'+id));
-    assert.equal(await page.getByRole('dialog',{name:'Your campaign is live!'}).count(),0);
+    assert.equal(await page.getByRole('dialog',{name:'Your banner is live!'}).count(),0);
     await confirm();
-    const success=page.getByRole('dialog',{name:'Your campaign is live!'});
+    const success=page.getByRole('dialog',{name:'Your banner is live!'});
     await success.waitFor();
     assert.equal(await page.locator('.setup-checklist').evaluate(el=>el.open),false);
     await success.getByRole('button',{name:'Go to Dashboard'}).click();
-    await page.locator('[data-setup-dashboard]').getByText('Setup Complete',{exact:true}).waitFor();
-    await page.locator('[data-setup-dashboard]').getByRole('link',{name:'View Checklist'}).click();
+    await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();
+    assert.equal(await page.getByRole('region',{name:'Brand setup',exact:true}).count(),0);
+    await page.getByRole('link',{name:'Setup Status',exact:true}).click();
     await page.getByRole('heading',{name:"You're all set!"}).waitFor();
     assert.equal(writes,2);
   } finally {await browser.close();}
@@ -437,7 +506,7 @@ test('guided Review publishes a server-saved audience group and keeps its existi
     await page.goto(origin+'/brand/magnets/campaigns/'+id+'?step=review&source=setup_checklist&task_id=publish&setup_context='+token);
     await page.getByRole('button',{name:'Publish',exact:true}).click();
     await page.getByRole('button',{name:'Confirm publish',exact:true}).click();
-    await page.getByRole('dialog',{name:'Your campaign is live!'}).waitFor();
+    await page.getByRole('dialog',{name:'Your banner is live!'}).waitFor();
     assert.equal(published,true);
   }finally{await browser.close();}
 });

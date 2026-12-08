@@ -156,9 +156,18 @@ test('Creative previews saved and cropped covers and publishes only the confirme
     assert.equal(await page.getByRole('textbox',{name:'Banner link'}).inputValue(),savedDraft.banner.url);
     assert.equal(await page.locator('iframe').count(),0);
     assert.equal(await page.locator('[aria-current="step"]').innerText(),'03\nCreative');
-    assert.deepEqual(await page.getByRole('navigation',{name:'Campaign steps'}).getByRole('button').allTextContents(),['01Basic Information','02Audience','03Creative','04Review & Publish']);
+    assert.deepEqual(await page.getByRole('navigation',{name:'Banner steps'}).getByRole('button').allTextContents(),['01Basic Information','02Audience','03Creative','04Review & Publish']);
     const next=page.getByRole('button',{name:'Next',exact:true});
     assert.equal(await next.isEnabled(),true);
+    await next.click();
+    const oldReviewCover=page.getByRole('region',{name:'Banner review'}).getByRole('img',{name:'Saved banner'});
+    await oldReviewCover.evaluate(image=>image.decode());
+    const reviewPixels=sharp(await oldReviewCover.screenshot({scale:'css'}));
+    const {width:reviewWidth,height:reviewHeight}=await reviewPixels.metadata();
+    assert.ok(Math.abs(reviewHeight-reviewWidth*16/9)<1.5,'Saved landscape artwork uses a 9:16 Review frame');
+    const topPixel=await reviewPixels.extract({left:Math.floor(reviewWidth/2),top:4,width:1,height:1}).removeAlpha().raw().toBuffer();
+    assert.deepEqual([...topPixel],[214,135,163],'Saved landscape artwork fills the top of the Review frame');
+    await page.getByRole('button',{name:'03 Creative',exact:true}).click();
     const type=page.getByRole('combobox',{name:'Destination type'});
     await type.selectOption('product');
     assert.equal(await next.isEnabled(),false);
@@ -214,7 +223,7 @@ test('Creative previews saved and cropped covers and publishes only the confirme
 
     }
     await next.click();
-    const overview=page.getByRole('region',{name:'Campaign review'});
+    const overview=page.getByRole('region',{name:'Banner review'});
     await overview.getByRole('heading',{name:'Basic information',exact:true}).waitFor();
     assert.equal(await overview.getByText('December launch details',{exact:true}).count(),1);
     assert.equal(await overview.getByText('Priority',{exact:true}).count(),1);
@@ -237,7 +246,7 @@ test('Creative previews saved and cropped covers and publishes only the confirme
         `Review image should be 9:16 at ${width}px and ${zoom*100}% zoom, got ${imageBounds.width}×${imageBounds.height}`);
       const imageStyle=await reviewImage.evaluate(image=>({width:parseFloat(getComputedStyle(image).width),fit:getComputedStyle(image).objectFit}));
       assert.ok(imageStyle.width<=320);
-      assert.equal(imageStyle.fit,'contain');
+      assert.equal(imageStyle.fit,'cover');
       const [basicBounds,creativeBounds]=await Promise.all([basicBox.boundingBox(),creativeBox.boundingBox()]);
       if(width===809)assert.ok(creativeBounds.y>basicBounds.y);
       else assert.ok(creativeBounds.x>basicBounds.x);
@@ -249,7 +258,7 @@ test('Creative previews saved and cropped covers and publishes only the confirme
     await actions.getByRole('button',{name:'Open preview',exact:true}).click();
     await page.waitForURL('**/brand/settings/preview');
     await page.getByRole('heading',{name:'Cardholder profile',exact:true}).waitFor();
-    assert.equal(await page.getByRole('combobox',{name:'Campaign draft',exact:true}).inputValue(),'editor');
+    assert.equal(await page.getByRole('combobox',{name:'Banner draft',exact:true}).inputValue(),'editor');
     await page.goBack();
     await overview.locator('img[src="'+stored+'"]').waitFor();
     await actions.getByRole('button',{name:'Publish',exact:true}).click();
@@ -346,7 +355,7 @@ test('activity banner carries the uploaded cover and link through grouped drafts
     assert.equal(await page.getByText('Survey reward',{exact:true}).count(),0);
     const switchStart=performance.now();
     await next.click();
-    const review=page.getByRole('region',{name:'Campaign review'});
+    const review=page.getByRole('region',{name:'Banner review'});
     const destination=review.getByRole('link',{name:target,exact:true});
     await destination.waitFor();
     const reviewSwitch=Math.round(performance.now()-switchStart);
@@ -391,7 +400,7 @@ test('activity banner carries the uploaded cover and link through grouped drafts
     await next.click();
     await page.getByRole('button',{name:'Publish',exact:true}).click();
     await page.getByRole('button',{name:'Confirm publish',exact:true}).click();
-    await page.getByText('Campaign published.',{exact:true}).waitFor();
+    await page.getByText('Banner published.',{exact:true}).waitFor();
     assert.deepEqual(writes.map(w=>w.action),['draft','draft','publish']);
     for(const [index,{data}] of writes.entries()){
       const background=index===1?{}:{background:'#247368'};

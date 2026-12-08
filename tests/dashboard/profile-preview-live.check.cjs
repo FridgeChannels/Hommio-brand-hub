@@ -46,7 +46,7 @@ const [,,email,password]=readFileSync(process.env.HOMMIO_QA_LOGIN_FILE,'utf8').s
  await page.getByRole('button',{name:'Add profile tag'}).click();
  await page.getByLabel('Profile tag',{exact:true}).selectOption('engagement_level');
  await page.getByLabel('Engagement Level',{exact:true}).selectOption({label:'Highly Active'});
- await page.getByLabel('Campaign draft',{exact:true}).selectOption({label:'Audience Preview · Batch and interests'});
+ await page.getByLabel('Banner draft',{exact:true}).selectOption({label:'Audience Preview · Batch and interests'});
  await page.getByRole('button',{name:'With draft',exact:true}).click();
  await page.getByText('Active batch members',{exact:false}).first().waitFor();
  await frame.getByRole('heading',{name:/Channel welcome|Selected batch offer/}).waitFor({timeout:22000});
@@ -60,7 +60,7 @@ const [,,email,password]=readFileSync(process.env.HOMMIO_QA_LOGIN_FILE,'utf8').s
  await page.getByLabel('Preview channel',{exact:true}).selectOption('amazon');
  await page.waitForFunction(()=>document.querySelector('[data-preview-root]')?.dataset.readyChannel==='amazon');
  assert.equal(await page.getByLabel('Batch',{exact:true}).inputValue(),'');
- assert.equal(await page.getByLabel('Campaign draft',{exact:true}).inputValue(),'');
+ assert.equal(await page.getByLabel('Banner draft',{exact:true}).inputValue(),'');
  assert.equal(await frame.getByRole('link',{name:'Coupons',exact:true}).count(),0);
  await page.getByLabel('Preview channel',{exact:true}).selectOption('dtc');
  await page.waitForFunction(()=>document.querySelector('[data-preview-root]')?.dataset.readyChannel==='dtc');
@@ -74,7 +74,7 @@ const [,,email,password]=readFileSync(process.env.HOMMIO_QA_LOGIN_FILE,'utf8').s
  await page.locator('#in-name').waitFor();
  assert.equal(await page.locator('#in-name').inputValue(),'Unsaved QA appearance');
  await page.goto(origin+'/brand/magnets/campaigns/new',{waitUntil:'commit'});
- await page.getByLabel('Campaign name',{exact:true}).fill('Unsaved proof');
+ await page.getByLabel('Banner name',{exact:true}).fill('Unsaved proof');
  await page.getByRole('button',{name:'Open preview',exact:true}).click();
  await page.getByText('Unsaved proof · Editor snapshot',{exact:true}).waitFor({state:'attached'});
  await page.locator('[data-preview-status]').getByText(/Choose|Complete/i).waitFor();

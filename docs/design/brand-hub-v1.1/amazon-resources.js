@@ -108,7 +108,11 @@
       H.button('Add Amazon catalog item','amz-product-add',{variant:'primary',provider:'amazon'})) : '';
   function catalog() {
     const rows = list(productsPath)?.products;
-    const body = rows ? (rows.length ? `<div class="table-scroll" role="region" tabindex="0" aria-label="Amazon product catalog"><table class="data-table"><thead><tr><th>Product</th><th>ASIN</th><th>Selling account</th></tr></thead><tbody>${rows.map(row => `<tr data-list-item><td>${button(row.product_name,'amz-catalog-detail',{'data-id':row.id},'ghost')}</td><td>${h(row.asin)}</td><td>${h(row.sellingAccount?.label || '—')}</td></tr>`).join('')}</tbody></table></div>` : '<p>No items have been entered for your selling accounts.</p>') : status(productsPath);
+    const body = rows ? (rows.length ? `<div class="table-scroll" role="region" tabindex="0" aria-label="Amazon product catalog"><table class="data-table"><thead><tr>${H.columnHeaders([
+      ['Product','The name of the listing in the Amazon catalog.'],
+      ['ASIN','The Amazon Standard Identification Number for the listing.'],
+      ['Selling account','The connected Amazon selling account that supplied this listing.']
+    ])}</tr></thead><tbody>${rows.map(row => `<tr data-list-item><td>${button(row.product_name,'amz-catalog-detail',{'data-id':row.id},'ghost')}</td><td>${h(row.asin)}</td><td>${h(row.sellingAccount?.label || '—')}</td></tr>`).join('')}</tbody></table></div>` : '<p>No items have been entered for your selling accounts.</p>') : status(productsPath);
     return `<section class="panel ops-block"><div class="panel-head"><h2>Selling account catalog</h2></div><div class="panel-body">${body}</div>${rows?H.listFooter(rows.length,'product'):''}</section>`;
   }
 

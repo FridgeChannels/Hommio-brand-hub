@@ -194,7 +194,8 @@
   });
 
   if (H.live) attrs.batch = ['Batch',batchIds,'Hommio'];
-  const money = n=>n.toLocaleString('en-US',{style:'currency',currency:'USD'});
+  const money = (amount,currency)=>Number.isFinite(amount)&&/^[a-z]{3}$/i.test(currency||'')
+    ? amount.toLocaleString('en-US',{style:'currency',currency}) : 'Not recorded';
   const number = n=>Number(n).toLocaleString('en-US');
   const date = str=>str ? new Date(str+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}) : '—';
   const clone = v=>JSON.parse(JSON.stringify(v));
@@ -258,6 +259,11 @@
   }
   const liveCampaign = {data:null, error:'', pending:false, options:null, optionsError:'', loadingOptions:false, writing:false, drafts:new Map()};
   const campaignEndpoint = '/api/admin/campaigns';
+  function bannerErrorMessage(message){
+    if(typeof message!=='string'||!message)return 'Could not load banners.';
+    return message.replace(/\bcampaign(s)?\b/gi,(word,plural)=>
+      (word[0]==='C'?'Banner':'banner')+(plural?'s':''));
+  }
   async function campaignRead(path='', body, query={}) {
     const url=campaignEndpoint+path+'?'+new URLSearchParams({view:'live',channel:H.channel(),...query});
     const initial=body===undefined && (!path ? window.takeInitialBrandRead?.(url) : window.takeInitialAudienceRead?.(url));
@@ -266,7 +272,7 @@
       ...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json',...H.setup?.headers('publish')},body:JSON.stringify(body)})
     });
     const data=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(response.status===401?'Sign in to view campaigns.':data.error||'Could not load campaigns.');
+    if(!response.ok)throw new Error(response.status===401?'Sign in to view banners.':bannerErrorMessage(data.error));
     return data;
   }
   const campaignCountLabel = count=>count==null?'—':number(count);
@@ -310,7 +316,7 @@
     const options=kind==='options', error=options?liveCampaign.optionsError:liveCampaign.error;
     return '<div data-mx-campaign-'+kind+'="'+h(id)+'" aria-live="polite">'+(error
       ? '<p role="alert">'+h(error)+'</p>'+btn('Try again','mx-campaign-retry')
-      : '<p>Loading '+(options?'campaign resources':'campaigns')+'…</p>')+'</div>';
+      : '<p>Loading '+(options?'banner resources':'banners')+'…</p>')+'</div>';
   }
   function campaignTime(value) {
     return !value||!Number.isFinite(Date.parse(value))?'':new Date(value).toISOString().slice(0,16);
@@ -348,7 +354,7 @@
   H.publicationCampaigns = () => ({rows:hasCampaignData()?campaigns():null,status:liveLoading('load'),error:liveCampaign.error});
   function seedNameScope(c) {
     return !liveFulfillment && !c.userNamed && seedCampaigns().some(s=>s.id===c.id && s.name===c.name)
-      ? 'This campaign name belongs to a seeded campaign.' : '';
+      ? 'This banner name belongs to a sample banner.' : '';
   }
   const mock=scope=>scope && H.mockTag ? H.mockTag(scope) : '';
   function resourceScope(values) {
@@ -362,7 +368,7 @@
   const listScope={
     orders:'The purchase and fulfillment records in this order list are sample records.',
     batches:'Batch IDs, order assignments, quantities and delivery statuses come from sample fulfillment records. Experience publishing reflects local actions.',
-    campaigns:'Seeded campaigns share this list with your saved campaigns. Audience counts and last-updated dates use the sample household snapshot.'
+    campaigns:'Sample banners share this list with your saved banners. Audience counts and last-updated dates use the sample household snapshot.'
   };
   const campaign = id=>campaigns().find(c=>c.id===id);
   const interpret = (p,r) => {
@@ -433,8 +439,30 @@
   const route = (label,path) => '<a class="mx-textlink" data-do="mx-go" data-path="'+h(path)+'" href="'+h(H.href ? H.href(path) : '#'+path)+'">'+h(label)+'</a>';
   const panel = (title,body,extra='')=>'<section class="panel">'+(title?'<div class="panel-head"><h2>'+h(title)+'</h2>'+extra+'</div>':'')+
     '<div class="panel-body">'+body+'</div></section>';
-  const pair = (name,value)=>'<div><dt>'+h(name)+'</dt><dd>'+value+'</dd></div>';
-  const dl = entries=>'<dl class="mx-dl">'+entries.map(([a,b])=>pair(a,b)).join('')+'</dl>';
+  function fieldHelp(name,[description,source]){
+    const id='mx-batch-help-'+name.toLowerCase().replaceAll(' ','-');
+    return '<span class="mx-field-help"><button type="button" class="icon-btn mx-field-help-trigger" aria-label="About '+h(name)+'" aria-describedby="'+id+'">'+
+      H.icon('info',14)+'</button><span id="'+id+'" class="mx-field-tooltip" role="tooltip">'+h(description)+
+      '<code>'+h(source)+'</code></span></span>';
+  }
+  const pair = (name,value,help)=>'<div><dt>'+h(name)+(help?fieldHelp(name,help):'')+'</dt><dd>'+value+'</dd></div>';
+  const dl = (entries,help={})=>'<dl class="mx-dl">'+entries.map(([name,value])=>pair(name,value,help[name])).join('')+'</dl>';
+  H.afterRender(()=>{
+    document.querySelectorAll('.mx-field-help').forEach(help=>{
+      const tip=help.querySelector('.mx-field-tooltip');
+      const show=()=>{
+        help.removeAttribute('data-dismissed');
+        help.removeAttribute('data-show-above');
+        help.toggleAttribute('data-show-above',tip.getBoundingClientRect().bottom>window.innerHeight);
+      };
+      help.addEventListener('pointerenter',show);
+      help.addEventListener('focusin',show);
+    });
+  });
+  document.addEventListener('keydown',event=>{
+    if(event.key!=='Escape')return;
+    document.querySelectorAll('.mx-field-help:is(:hover,:focus-within)').forEach(help=>help.setAttribute('data-dismissed',''));
+  });
   function select(options,val,attrs='') {
     const entries=options.map(option=>Array.isArray(option)?option:[option,option]);
     const hasSelection=entries.some(([value])=>String(val)===String(value));
@@ -447,7 +475,7 @@
     return '<label class="field"><span>'+h(name)+'</span>'+labeled+'</label>';
   }
   const input = (key,val,type='text',extra='')=>'<input type="'+type+'" value="'+h(val)+'" data-input="mx-input" data-field="'+key+'" '+extra+'>';
-  const table = (cols,body)=>'<div class="table-scroll" role="region" tabindex="0" aria-label="Fulfillment records"><table class="data-table"><thead><tr>'+cols.map(v=>'<th scope="col">'+h(v)+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>';
+  const table = (cols,body)=>'<div class="table-scroll" role="region" tabindex="0" aria-label="Fulfillment records"><table class="data-table"><thead><tr>'+H.columnHeaders(cols)+'</tr></thead><tbody>'+body+'</tbody></table></div>';
   const tr = (cells,path='',listItem=false)=>'<tr '+(listItem?'data-list-item ':'')+(path?'data-do="mx-go" data-path="'+h(path)+'"':'')+'>'+cells.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
   const ui = {batchId:'',tab:'Overview',editing:false,cardQuery:'',cardPage:0,cKey:'',step:0,manage:false,
     filters:{},preview:null, error:'', newSession:false};
@@ -494,7 +522,7 @@
         .finally(()=>{current[slot+'Pending']=false;if(current===audienceLoad&&onCampaign())H.render();});
     }
     return current[slot+'Error']?'<p role="alert">'+h(current[slot+'Error'])+'</p>'+btn('Try again','mx-audience-retry'):
-      '<p role="status">Loading '+(resources?'campaign resources':'card audience')+'…</p>';
+      '<p role="status">Loading '+(resources?'banner resources':'card audience')+'…</p>';
   }
   H.action('mx-audience-retry',()=>{audienceLoad=null;H.render();});
   function savedGuidedDraft(c){
@@ -573,7 +601,7 @@
           H.go(campaignsPath+'/'+saved.id);
         }
       }
-      H.toast(({draft:'Draft saved.',publish:'Campaign published.',pause:'Campaign paused.',resume:'Campaign resumed.',end:'Campaign ended.'})[action]);
+      H.toast(({draft:'Draft saved.',publish:'Banner published.',pause:'Banner paused.',resume:'Banner resumed.',end:'Banner ended.'})[action]);
     } catch(error) {
       H.close();
       ui.error=error.message;
@@ -592,8 +620,9 @@
   const setBValues = vals=>{if(!liveFulfillment)H.set('mx.batchdraft.'+ui.batchId,vals);};
   const notFound = (kind,list,title) => H.empty(kind+' could not be found','Open the list to choose an available '+kind.toLowerCase()+'.',link(title,list));
   const getFilters = type=>ui.filters[type] ||= {query:'',status:'',from:'',to:'',page:0};
+  const listNoun = type=>type==='campaigns'?'banners':type;
   function listSearch(type){
-    const searchLabel=type==='batches'?'Search batches or serial numbers':'Search '+type;
+    const searchLabel=type==='batches'?'Search batches or serial numbers':'Search '+listNoun(type);
     return H.pageSearch(searchLabel,'mx-search',{placeholder:searchLabel+'…',value:getFilters(type).query,attrs:{'data-kind':type}});
   }
   const dateFilterLabels = {from:'From date',to:'Through date'};
@@ -770,15 +799,16 @@
     focusFilterDay(calendar);
   });
 
-  function filterBar(type,statuses,dates=false) {
+  function listControls(type,{statuses,dates=false,action=''}={}) {
     const f = getFilters(type);
     const controls=
       (statuses?select([['','All statuses'],...statuses],f.status,'aria-label="Filter by status" data-change="mx-filter" data-kind="'+type+'" data-key="status"'):'')+
-      (dates?'<details class="mx-dates"><summary>Date filter</summary><div>'+
+      (dates?'<details class="mx-dates"><summary class="btn secondary">Date filter</summary><div>'+
         Object.keys(dateFilterLabels).map(key=>campaignDateField(key,f[key])).join('')+
-        '<div id="mx-date-calendar" class="mx-date-calendar" role="group" hidden></div></div></details>':'')+
-      (f.query||f.status||f.from||f.to?btn('Clear filters','mx-clear','data-kind="'+type+'"','ghost'):'')+((liveFulfillment && ['orders','batches','campaigns'].includes(type))?'':mock(listScope[type]));
-    return controls?'<div class="toolbar mx-filter">'+controls+'</div>':'';
+        '<div id="mx-date-calendar" class="mx-date-calendar" role="group" hidden></div></div></details>':'');
+    const clear=f.query||f.status||f.from||f.to?btn('Clear filters','mx-clear','data-kind="'+type+'"','ghost'):'';
+    return {search:listSearch(type),filters:controls?'<div class="mx-filter">'+controls+'</div>':'',
+      actions:clear+(liveFulfillment?'':mock(listScope[type]))+action};
   }
   function paging(type,count) {
     return H.listFooter(count,'order',{size:3,page:getFilters(type).page,action:'mx-page',attrs:{'data-kind':type}});
@@ -788,7 +818,7 @@
     return rows.filter(row=>(!f.status||f.status===row.status) && textFor(row).toLowerCase().includes(needle) &&
       (!f.from||row.end>=f.from) && (!f.to||row.start<=f.to));
   }
-  const noResults = type=>H.empty('No matching '+type,'Try another search term or clear the filters.',btn('Clear filters','mx-clear','data-kind="'+type+'"'));
+  const noResults = type=>H.empty('No matching '+listNoun(type),'Try another search term or clear the filters.',btn('Clear filters','mx-clear','data-kind="'+type+'"'));
   H.action('mx-go',(el,e)=>{e?.preventDefault?.(); H.go(el.dataset.path)});
   H.action('mx-filter',el=>{const f=getFilters(el.dataset.kind); f[el.dataset.key]=el.value; f.page=0; H.render()});
   H.action('mx-clear',el=>{delete ui.filters[el.dataset.kind]; H.render()});
@@ -814,12 +844,32 @@
       return orderDetail(order.id);
     }
     const rows=filterRows('orders',orders,o=>[o.id,o.template,(boxesByOrder.get(o.id)||[]).map(box=>box.code || box.id).join(' '),stages[currentStage(o)],shippingAddressLine(o.shippingAddress)].join(' ')),f=getFilters('orders');
-    return H.head({crumb:'Orders',title:'Orders',desc:'Track your magnet orders from purchase to delivery.',search:listSearch('orders')})+
-      '<section class="panel">'+filterBar('orders',[...new Set(orders.map(o=>o.status))])+
-      (rows.length?table(['Order ID','Quantity','Product template','Order subtotal','Order date','Order status','Fulfillment stage','Batch ID','Estimated delivery','Ship to'],rows.slice(f.page*3,f.page*3+3).map(o=>
-        tr([route(o.id,ordersPath+'/'+o.id),number(o.quantity),h(o.template),(o.live?h(o.amount||'Not recorded'):money(o.quantity*o.unit)),date(o.date),badge(o.status),badge(stages[currentStage(o)]),h((boxesByOrder.get(o.id)||[]).map(box=>box.id).join(', ')) || badge(o.channelRegistrationPending ? pendingChannelLabel : 'Pending'),date(o.delivery),h(shippingAddressLine(o.shippingAddress) || 'To be confirmed')],ordersPath+'/'+o.id)).join('')):noResults('orders'))+
+    return H.head({title:'Orders',desc:'Track your magnet orders from purchase to delivery.',
+      ...listControls('orders',{statuses:[...new Set(orders.map(o=>o.status))]})})+
+      '<section class="panel">'+
+      (rows.length?table([
+        ['Order ID','The unique order identifier. Select it to view the order details.'],
+        ['Batch count','The number of fulfillment batches assigned to the order.'],
+        ['Quantity','The number of magnets purchased on the order.'],
+        ['Order date','The date the order was placed.'],
+        ['Status','The current fulfillment stage of the order.'],
+        ['TotalPrice','The recorded order total in the original currency, including any recorded shipping, tax, and discounts.']
+      ],
+        rows.slice(f.page*3,f.page*3+3).map(order=>{
+          const path=ordersPath+'/'+order.id;
+          const batchCount=order.channelRegistrationPending ? badge(pendingChannelLabel) : number(boxesByOrder.get(order.id)?.length??0);
+          return tr([route(order.id,path),batchCount,number(order.quantity),date(order.date),badge(order.status),h(orderTotalPrice(order))],path);
+        }).join('')):noResults('orders'))+
       paging('orders',rows.length)+'</section>';
   });
+  function orderTotalPrice(order) {
+    if (order.live) {
+      const amount=String(order.totalAmount??'').trim();
+      return money(amount?Number(amount):NaN,order.currency);
+    }
+    const charges=H.orderSnapshot(order.id).charges;
+    return money(charges?.total / 100,charges?.currency);
+  }
   function approvedDesigns(order) {
     if (!order || !(currentStage(order) >= 2)) return [];
     return (order.designs || []).filter(design => ['front','back'].includes(design.side) && design.imageUrl?.trim());
@@ -847,7 +897,7 @@
     const orderBatches = boxesByOrder.get(order.id) || [];
     const batchInfo = orderBatches.length
       ? '<details class="order-batches"><summary>'+number(orderBatches.length)+(orderBatches.length===1?' batch':' batches')+'</summary>'+
-        '<ul role="list">'+orderBatches.map(batch=>'<li>'+route(batch.id,batchDetailPath(batch.id))+'</li>').join('')+'</ul></details>'
+        '<ol>'+orderBatches.map(batch=>'<li>'+route(batch.id,batchDetailPath(batch.id))+'</li>').join('')+'</ol></details>'
       : (order.channelRegistrationPending ? pendingChannelLabel : 'No batches assigned');
     const trackingUrl = H.orderTrackingUrl?.(shipment.url);
     const tracking = [h(shipment.carrier), h(shipment.number)].filter(Boolean).join(' · ');
@@ -894,9 +944,10 @@
         <td>${count == null ? '—' : number(count)}</td><td>${lineMoney(line.unit,currency)}</td><td>${lineMoney(line.amount,currency)}</td>
       </tr>`;
     }).join('');
+    const recordSections = H.orderRecordSections(order, snapshot, stage, stages);
     return `<article class="order-sheet">
       <header class="page-head order-heading">
-        <div class="heading-row">${H.headingTitle(order.id,H.backLink('All orders',ordersPath))}${order.demo?badge('Demo order'):order.live?'':mock('This order and its supporting records are sample data.')}</div>
+        <div class="heading-row">${H.headingTitle(order.id,H.backLink('All orders',ordersPath))}${order.live?'':mock('This order and its supporting records are sample data.')}</div>
         <div class="order-statusline"><span${showStage ? ' data-fulfillment-stage' : ''}>${badge(status)}</span>${deliveryDate ? '<span>'+deliveryDate+'</span>' : ''}
           <span>Ordered <time datetime="${h(order.date)}">${date(order.date)}</time></span></div>
         ${action?.title ? `<section class="order-record-action"><strong>${h(action.title)}</strong>
@@ -904,18 +955,26 @@
           ${action.description ? '<p>'+h(action.description)+'</p>' : ''}</section>` : ''}
       </header>
       <div class="order-paper">
-        <section class="order-lines"><h2>Items</h2>
-          ${charges?.packageName && !items.some(item => item.name === charges.packageName) ? '<p>Package · '+h(charges.packageName)+'</p>' : ''}
-          <table class="order-items-table"><thead><tr><th scope="col">Item</th><th scope="col">Quantity</th><th scope="col">Unit price</th><th scope="col">Amount</th></tr></thead>
-          <tbody>${rows}</tbody></table>
-        </section>
+        <div class="order-main">
+          ${recordSections.timeline}
+          <div class="order-lines">
+            ${charges?.packageName && !items.some(item => item.name === charges.packageName) ? '<p>Package · '+h(charges.packageName)+'</p>' : ''}
+            <table class="order-items-table" aria-label="Order items"><thead><tr>${H.columnHeaders([
+              ['Item','The product or service purchased on this line.'],
+              ['Quantity','The number of units recorded for this order line.'],
+              ['Unit price','The recorded price per unit in the order currency.'],
+              ['Subtotal','The recorded amount for this line, before order-level shipping and tax.']
+            ])}</tr></thead>
+            <tbody>${rows}</tbody></table>
+          </div>
+          ${recordSections.payment}
+        </div>
         <section class="order-delivery"><h2>Delivery and batches</h2><dl>
           ${pair('Ship to',destination)}
           ${pair('Tracking',trackingInfo)}
           ${pair('Batches',batchInfo)}
         </dl></section>
       </div>
-      ${H.orderRecord?.(order,snapshot,stage,stages) || ''}
     </article>`;
   }
   function proofImage(order,front) {
@@ -1032,7 +1091,7 @@
     return true;
   }
   H.action('mx-bulk-review',()=>{
-    if(liveFulfillment)return H.toast('Batch experience publishing awaits the campaign scope decision.');
+    if(liveFulfillment)return H.toast('Batch experience publishing awaits the banner scope decision.');
     if(!validBulkFields(true)) return;
     const ids=[...bulk.selected];
     const count=ids.reduce((sum,id)=>sum+ordersByBatch[id].quantity,0);
@@ -1154,8 +1213,15 @@
       const summaries=H.magnetSummary().batches.map(b=>batchDraft(b.id)?{...b,status:'Draft'}:b);
       const rows=filterRows('batches',summaries,b=>
         [b.id,b.name,ordersByBatch[b.id].id,ordersByBatch[b.id].boxCode,match?.id===b.id ? needle : ''].join(' '));
-      return H.head({title:'Batches',search:listSearch('batches')})+'<section class="panel mx-batch-directory">'+filterBar('batches')+
-        (rows.length ? table(['Batch ID','Order','Quantity','Delivery','Configuration','Last updated'],rows.map(b=>{
+      return H.head({title:'Batches',...listControls('batches')})+'<section class="panel mx-batch-directory">'+
+        (rows.length ? table([
+          ['Batch ID','The unique identifier of this fulfillment batch. Select it to view the batch.'],
+          ['Order','The order associated with the batch. Select its ID to view the order.'],
+          ['Magnet Quantity','The number of magnets assigned to this batch.'],
+          ['DeliveryStatus','The fulfillment status of the associated order. Its batches share the same delivery status.'],
+          ['ConfigurationStatus','The state of the batch experience configuration, such as Draft or Published.'],
+          ['Last updated','The most recent update date recorded for the batch configuration.']
+        ],rows.map(b=>{
           const order=ordersByBatch[b.id];
           const detail=batchDetailPath(b.id);
           return tr([route(b.id,detail),route(order.id,ordersPath+'/'+encodeURIComponent(order.id)),number(b.quantity),
@@ -1185,12 +1251,23 @@
         route(o.id,ordersPath+'/'+encodeURIComponent(o.id)),number(o.quantity)]);
     }).join('');
     const info='<div class="panel mx-config-info"><table class="data-table" aria-label="Batch information"><thead><tr>'+
-      '<th scope="col">Batch</th><th scope="col">Order</th><th scope="col">Cards</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+      H.columnHeaders([
+        ['Batch','The batch ID and magnet template for this configuration.'],
+        ['Order','The order associated with the batch.'],
+        ['Cards','The number of magnets assigned to this batch.']
+      ])+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
     const error=multiple && bulk.error ? '<p data-bulk-error class="res-error" role="alert" tabindex="-1">'+h(bulk.error)+'</p>' : '';
     const nav=multiple?'':batchTabs();
     return H.head({title:'Batch configuration',actions:mock(listScope.batches)+actions})+info+nav+
       panel('Default experience',error+experienceEditor(false,multiple?ids:null));
   }
+  const batchOverviewHelp={
+    'Batch ID':['The unique ID of this box in Hommio.','hommio_box.id'],
+    'Related order':['The order this batch belongs to. Select its ID to open the order.','hommio_box.order_id → order.id'],
+    'Quantity':['The number of magnets in this box, counted by registered serial numbers (SNs).','hommio_card.sn (linked by box_id)'],
+    'Batch status':['The related order’s fulfillment stage. All batches on that order share this stage. If no stage is recorded, it shows Design In Progress.','fc_order_fulfillment.status'],
+    'Configuration status':['Configured means the box has at least one registered serial number (SN). Draft means it has none.','hommio_card.sn (linked by box_id)'],
+  };
   function batchDetail() {
     if(ui.editing) return batchConfiguration([ui.batchId]);
     const o=orderFor();
@@ -1203,7 +1280,8 @@
     const action=setup?btn('Confirm distribution','mx-setup-batch','data-id="'+h(o.batch)+'"','primary'):'';
     const setupError=setup?'<p class="res-error" data-batch-setup-error role="alert" hidden></p>':'';
     return head+panel('Batch overview',dl([['Batch ID',o.batch],['Related order',route(o.id,ordersPath+'/'+o.id)],
-      ['Quantity',quantity],['Batch status',badge(o.status)],['Configuration status',badge(liveFulfillment?(o.quantity?'Configured':'Draft'):b.published?'Published':'Needs configuration')]])+setupError,action);
+      ['Quantity',quantity],['Batch status',badge(o.status)],['Configuration status',badge(liveFulfillment?(o.quantity?'Configured':'Draft'):b.published?'Published':'Needs configuration')]],
+      liveFulfillment?batchOverviewHelp:undefined)+setupError,action);
   }
   H.action('mx-setup-batch',async el=>{
     const setup=H.setup?.capture('batch');
@@ -1222,7 +1300,7 @@
     const list=households.filter(p=>p.batch===ui.batchId && [p.id,p.card,p.sn,p.batch].join(' ').toUpperCase().includes(query));
     const size=12,page=ui.cardPage;
     return '<section class="panel"><div class="toolbar"><input aria-label="Search cards or households" placeholder="Card, SN, batch or household…" value="'+h(ui.cardQuery)+'" data-input="mx-card-search">'+(liveFulfillment?'':mock('Card IDs and counts come from simulated households.'))+'</div>'+
-      (list.length?table(['Card ID'],list.slice(page*size,(page+1)*size).map(p=>{
+      (list.length?table([['Card ID','The identifier of a card assigned to this batch. Select it to see the card details.']],list.slice(page*size,(page+1)*size).map(p=>{
         const action='data-id="'+h(p.id)+'"';
         return '<tr data-do="mx-card-detail" '+action+'><td>'+btn(p.card,'mx-card-detail',action,'ghost')+'</td></tr>';
       }).join('')):H.empty('No matching cards','Try another card, household, serial number or batch.',btn('Clear search','mx-card-clear')))+
@@ -1252,8 +1330,8 @@
     const id=path.slice(campaignsPath.length+1);
     const browserDraft=query.get('preview')==='local'&&audienceSample?.getDraft(id);
     if(liveFulfillment&&id!=='new'&&query.get('preview')==='local'&&!browserDraft){
-      return audienceSampleReady?notFound('Browser draft',campaignsPath,'View campaigns'):
-        H.head({title:'Campaign preview'})+'<p role="status">Loading browser draft…</p>';
+      return audienceSampleReady?notFound('Browser draft',campaignsPath,'View banners'):
+        H.head({title:'Banner preview'})+'<p role="status">Loading browser draft…</p>';
     }
     const detailId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)?id:'';
     if(liveFulfillment&&id!=='new'&&!browserDraft&&(!hasCampaignData(id)||detailId&&liveCampaign.data?.detailId!==detailId||liveCampaign.error)){
@@ -1265,24 +1343,33 @@
       const rows=filterRows('campaigns',channelCampaigns,c=>[c.name,c.id,...c.conditions.map(r=>r.val)].join(' '))
         .sort((first,second)=>Number(second.status==='Active')-Number(first.status==='Active'));
       const mixedNames=rows.some(c=>!seedNameScope(c));
-      const createCampaign=link('Create campaign',campaignsPath+'/new','primary');
+      const createCampaign=link('Create Banner',campaignsPath+'/new','primary');
       const emptyList=channelCampaigns.length?noResults('campaigns'):
-        H.empty('No campaigns yet','Create a campaign to show a Banner to your audience.',createCampaign);
-      return H.head({title:H.campaignsLabel,desc:'Banner positions depend on the card. Preview a campaign to see positions #1–#'+maxBannerPositions+'.',search:listSearch('campaigns'),actions:createCampaign})+
-        '<section class="panel">'+filterBar('campaigns',['Active','Scheduled','Draft','Paused','Ended'],true)+
-        (rows.length?table(['Campaign','Audience tags','Matched households','Matched cards','Banner position','Start date','End date','Status','Last updated','Manage'],rows.map(c=>{
-          const n=groupedAudience(c)?campaignCountLabel(c.audienceSummary?.unique):liveFulfillment?campaignCountLabel(c.matchCount):number(audience(c).length);
-          const cards=liveFulfillment&&!groupedAudience(c)?'<span data-campaign-count="'+h(c.id)+'">'+n+'</span>':n;
-          const tags=groupedAudience(c)?c.audienceGroups.map(group=>chip(group.name)).join(''):
+        H.empty('No banners yet','Create a banner to show on matching cards.',createCampaign);
+      return H.head({title:H.campaignsLabel,desc:'Banner positions depend on the card. Preview a banner to see positions #1–#'+maxBannerPositions+'.',
+        ...listControls('campaigns',{statuses:['Active','Scheduled','Draft','Paused','Ended'],dates:true,action:createCampaign})})+
+        '<section class="panel">'+
+        (rows.length?table([
+          [H.campaignsLabel,'The saved name of the banner. Select it to view the banner.'],
+          ['Audience tags','The saved audience names or criteria that determine which magnets can see this banner.'],
+          ['Matched Magnet','The number of distinct magnets matched by the audience. A magnet matching multiple rules is counted once.'],
+          ['Status','The current publishing state, such as Draft, Scheduled, Active, Paused, or Ended.'],
+          ['Last updated','The most recent recorded update date for this banner.'],
+          ['Manage','The actions available for this banner in its current state.']
+        ],rows.map(c=>{
+          const grouped=groupedAudience(c);
+          const count=grouped?campaignCountLabel(c.audienceSummary?.unique):liveFulfillment?campaignCountLabel(c.matchCount):number(audience(c).length);
+          const matchedMagnets=liveFulfillment&&!grouped?'<span data-campaign-count="'+h(c.id)+'">'+count+'</span>':count;
+          const tags=grouped?c.audienceGroups.map(group=>chip(group.name)).join(''):
             (liveFulfillment&&c.audienceMode==='all'?chip('All cards'):c.conditions.map(r=>chip(liveFulfillment?liveConditionValue(r):r.val)).join(''));
           const path=campaignsPath+'/'+c.id+(c.localOnly?'?preview=local':'');
           const sampleId=liveFulfillment?'':'<small class="mx-meta">'+h(c.id)+'</small>';
-          return tr(['<div>'+route(c.name||'Untitled campaign',path)+(c.localOnly?badge('Browser draft'):'')+
+          return tr(['<div>'+route(c.name||'Untitled banner',path)+(c.localOnly?badge('Browser draft'):'')+
             (mixedNames?mock(seedNameScope(c)):'')+sampleId+'</div>',
-            tags,liveFulfillment&&!groupedAudience(c)?'—':n,cards,c.status==='Active'?'By card':'—',stamp(edge(c,'start')),stamp(edge(c,'end')),badge(c.status),date(c.updated),H.rowActionMenu(c.name,...statusButtons(c))],path,true);
-        }).join('')):emptyList)+H.listFooter(rows.length,'campaign')+'</section>';
+            tags,matchedMagnets,badge(c.status),date(c.updated),H.rowActionMenu(c.name,...statusButtons(c))],path,true);
+        }).join('')):emptyList)+H.listFooter(rows.length,'banner')+'</section>';
     }
-    if (id!=='new' && !browserDraft && !campaign(id)) return notFound('Campaign',campaignsPath,'View campaigns');
+    if (id!=='new' && !browserDraft && !campaign(id)) return notFound(H.campaignsLabel,campaignsPath,'View banners');
     if(ui.cKey!==id) {
       ui.cKey=id;ui.error='';ui.step=0;
       ui.manage=id!=='new' && !browserDraft && campaign(id).status!=='Draft';
@@ -1302,8 +1389,8 @@
   }
   H.action('mx-status',el=>{
     const c=campaign(el.dataset.id),verb=el.dataset.verb;
-    if(verb==='End') H.dialog('End campaign?', (liveFulfillment?'':mock('Ending the campaign changes local delivery to the sample household audience.'))+'<p>'+h(c.name)+' will stop matching households. Its configuration remains available for review.</p>',
-      btn('Cancel','mx-close')+btn('End campaign','mx-status-apply','data-id="'+h(c.id)+'" data-verb="End"','primary'));
+    if(verb==='End') H.dialog('End Banner?', (liveFulfillment?'':mock('Ending the banner changes local delivery to the sample household audience.'))+'<p>'+h(c.name)+' will stop matching households. Its configuration remains available for review.</p>',
+      btn('Cancel','mx-close')+btn('End Banner','mx-status-apply','data-id="'+h(c.id)+'" data-verb="End"','primary'));
     else updateStatus(c,verb);
   });
   H.action('mx-status-apply',el=>{H.close();updateStatus(campaign(el.dataset.id),el.dataset.verb)});
@@ -1316,7 +1403,7 @@
     c.updated=sampleDay;saveCampaign(c);
     const work=H.get('mx.draft.'+c.id,null);
     if(work){work.status=c.status;H.set('mx.draft.'+c.id,currentExperience(work))}
-    H.toast('Campaign '+c.status.toLowerCase()+'.');H.render();
+    H.toast('Banner '+c.status.toLowerCase()+'.');H.render();
   }
   function wizard() {
     let c=ui.manage?campaign(ui.cKey):draft();
@@ -1336,20 +1423,20 @@
       const error=creativeError(c);
       if(error){selectCampaignStep(creativeStep);ui.error=error;}
     }
-    const title=c.name||'Create campaign';
+    const title=c.name||'Create Banner';
     const saving=liveCampaign.writing||Boolean(ui.step===creativeStep&&bannerEditor().busy);
     const previewOnly=browserAudience(c)&&!savedGuidedDraft(c);
     const publishAction=ui.step===reviewStep?H.button('Publish','mx-publish',{variant:'primary',attrs:{
       disabled:saving||previewOnly,'aria-describedby':previewOnly?'mx-preview-publish-help':undefined
     }}):'';
     const actions=ui.manage
-      ? H.actionMenu(title,...statusButtons(c),c.status!=='Ended'?btn('Edit campaign','mx-edit','','primary'):'')
+      ? H.actionMenu(title,...statusButtons(c),c.status!=='Ended'?btn('Edit','mx-edit','','primary'):'')
       : (liveFulfillment&&!browserAudience(c)?btn('Open preview','mx-profile-preview'):'')+btn('Save draft','mx-save',saving?'disabled':'')+publishAction;
-    const back=!ui.manage&&ui.step===0?H.backLink('Back to campaigns',campaignsPath):'';
+    const back=!ui.manage&&ui.step===0?H.backLink('Back to banners',campaignsPath):'';
     const head=H.head({title,back,desc:c.id+' · '+
-      (browserAudience(c)&&!ui.manage&&!savedGuidedDraft(c)?'Browser preview':ui.manage?c.status:'Campaign workspace'),actions});
+      (browserAudience(c)&&!ui.manage&&!savedGuidedDraft(c)?'Browser preview':ui.manage?c.status:'Banner workspace'),actions});
     const canRead=i=>liveFulfillment&&(i===1||i===creativeStep||i===reviewStep);
-    const steps='<div class="mx-steps" role="navigation" aria-label="Campaign steps">'+stepNames.map((s,i)=>
+    const steps='<div class="mx-steps" role="navigation" aria-label="Banner steps">'+stepNames.map((s,i)=>
       '<button type="button" aria-current="'+(ui.step===i?'step':'false')+'" '+(ui.manage&&!canRead(i)?'disabled':'')+' class="mx-step '+(i===ui.step?'active':'')+'" data-do="mx-step" data-step="'+i+'"><span>'+String(i+1).padStart(2,'0')+'</span><b>'+
       (i===reviewStep&&groupedAudience(c)&&!ui.manage?'Review':s)+'</b></button>').join('')+'</div>';
     const sections=[basic,audienceEditor,creative,review];
@@ -1368,16 +1455,16 @@
   }
   function basic(c) {
     const priorityHelp=validCampaignPriority(c.priority)?
-      (liveFulfillment?'Higher values appear first when several campaigns match.':'Priority 1 takes precedence when several campaigns match.'):
+      (liveFulfillment?'Higher values appear first when several banners match.':'Priority 1 takes precedence when several banners match.'):
       'Saved priority: '+h(c.priority)+'. '+campaignPriorityError;
-    return panel('Basic information','<div class="mx-form">'+field('Campaign name',input('name',c.name,'text','placeholder="e.g. Winter welcome" maxlength="100" required'))+
+    return panel('Basic information','<div class="mx-form">'+field('Banner name',input('name',c.name,'text','placeholder="e.g. Winter welcome" maxlength="100" required'))+
       field('Description (optional)','<textarea rows="2" data-input="mx-input" data-field="description">'+h(c.description)+'</textarea>')+
       '<div class="grid-2">'+field('Starts',input('startAt',edge(c,'start'),'datetime-local','required'))+field('Ends',input('endAt',edge(c,'end'),'datetime-local','required'))+'</div><p class="small muted">Workspace time zone · UTC</p>'+
       field('Priority',select(campaignPriorities,c.priority,'id="mx-campaign-priority" data-change="mx-priority" aria-describedby="mx-campaign-priority-hint" required'))+
-      '<p id="mx-campaign-priority-hint" class="small muted">'+priorityHelp+'</p></div>',liveFulfillment?'':mock('Suggested dates and original seeded campaign details are sample values. Edits entered here are your own campaign settings.'));
+      '<p id="mx-campaign-priority-hint" class="small muted">'+priorityHelp+'</p></div>',liveFulfillment?'':mock('Suggested dates and original banner details are sample values. Edits entered here are your own banner settings.'));
   }
   function basicError(c) {
-    if(!String(c.name).trim()) return 'Enter a campaign name to continue.';
+    if(!String(c.name).trim()) return 'Enter a banner name to continue.';
     if(!c.start||!c.end||edge(c,'end')<edge(c,'start')) return 'Set an end time on or after the start time.';
     if(!validCampaignPriority(c.priority)) return campaignPriorityError;
     return '';
@@ -1440,7 +1527,7 @@
   });
   H.action('mx-profile-preview',()=>{
     const c=draft();
-    H.openProfilePreview({name:c.name||'Untitled campaign',draft:{...(c.id!=='new'&&{id:c.id}),snapshot:liveDraftData(structuredClone(c))}});
+    H.openProfilePreview({name:c.name||'Untitled banner',draft:{...(c.id!=='new'&&{id:c.id}),snapshot:liveDraftData(structuredClone(c))}});
   });
   H.action('mx-save',()=>{
     const c=draft();
@@ -1468,7 +1555,7 @@
     if(H.setup?.capture('publish')&&!ui.manage&&!groupedAudience(c)){
       const options=liveCampaign.options?.batches||[];
       const current=c.conditions.find(rule=>rule.attr==='batch')?.val||'';
-      return panel('Audience','<p>Select all registered cards in this channel or limit this campaign to a batch.</p>'+
+      return panel('Audience','<p>Select all registered cards in this channel or limit this banner to a batch.</p>'+
         field('Distribution',select([['all','All registered cards'],['conditions','Specific batch']],c.audienceMode||'all','data-change="mx-setup-audience"'))+
         (c.audienceMode==='conditions'?field('Batch',select([['','Select batch'],...options.map(box=>[box.id,box.label])],current,'data-change="mx-setup-batch-audience"')):''));
     }
@@ -1561,7 +1648,7 @@
     return canvas.toDataURL('image/png');
   }
   function banner(c) {
-    if(c.bannerArtwork) return {campaignId:c.id,name:c.name,priority:Number(c.priority),alt:c.name||'Campaign Banner',
+    if(c.bannerArtwork) return {campaignId:c.id,name:c.name,priority:Number(c.priority),alt:c.name||'Banner',
       imageUrl:c.bannerArtwork,targetUrl:httpLink(c.bannerUrl)};
     const products=productIds(c.overrides.product).map(id=>rowFor('products',id)).filter(Boolean);
     return {campaignId:c.id,name:c.name,priority:Number(c.priority),alt:products.map(p=>p.name).join(' · '),
@@ -1722,7 +1809,7 @@
   H.action('mx-banner-upload',el=>{
     const file=el.files?.[0];
     if(!file)return;
-    const alt=draft().name||'Campaign Banner';
+    const alt=draft().name||'Banner';
     void workOnCreative('Preparing image…',async editor=>{
       if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>maxCreativeUpload)
         throw new Error('Choose a JPG, PNG or WebP image up to 10 MB.');
@@ -1848,8 +1935,8 @@
       }
     }
     const intro=targets?'Edited fields apply to all selected batches.':isCampaign?
-      'Each card starts with its own batch experience. Choose the fields this campaign will override.':
-      'These fields apply to cards in this batch. Published campaigns keep their eligible overrides.';
+      'Each card starts with its own batch experience. Choose the fields this banner will override.':
+      'These fields apply to cards in this batch. Published banners keep their eligible overrides.';
     let html='<p class="mx-editor-intro">'+intro+'</p>';
     const references=resourceScope(vals);
     html+=mock([isCampaign?'Inherited defaults use the sample batches.':'Initial defaults come from the sample batch.',references].filter(Boolean).join(' '));
@@ -1938,7 +2025,7 @@
       ['Banner',validBanner,validBanner?'Banner image and link are ready.':'Choose a product and confirm a Banner image.'],
       ['Survey reward',validReward&&!rewardConflict,rewardConflict||(!validReward?'Choose both a survey and an available coupon.':reward?'Survey and coupon are ready.':'No survey reward selected.')],
       ['Audience availability',group.length>0,number(group.length)+' households · '+number(group.length)+' cards.'],
-      ['Campaign priority conflicts',!ties.length,ties.length?'Equal priority with '+ties.map(x=>x.name).join(', ')+'. Choose a different priority.':conflicts.length?'Overlaps '+conflicts.map(x=>x.name).join(', ')+'. Banners are ordered by priority.':'No overlapping campaign.'],
+      ['Banner priority conflicts',!ties.length,ties.length?'Equal priority with '+ties.map(x=>x.name).join(', ')+'. Choose a different priority.':conflicts.length?'Overlaps '+conflicts.map(x=>x.name).join(', ')+'. Banners are ordered by priority.':'No overlapping banner.'],
       ['Time conflicts',!outdated&&!basicError(c),outdated?'End date has passed for the sample snapshot.':stamp(edge(c,'start'))+' – '+stamp(edge(c,'end'))]
     ];
   }
@@ -1998,7 +2085,7 @@
     const grouped=groupedAudience(c);
     const readOnly=ui.manage||Boolean(savedGuidedDraft(c));
     const basicSummary=panel('Basic information','<dl class="mx-review-fields">'+
-      pair('Campaign name',h(c.name)||'—')+
+      pair('Banner name',h(c.name)||'—')+
       pair('Priority',h(c.priority))+
       pair('Starts',stamp(edge(c,'start')))+
       pair('Ends',stamp(edge(c,'end')))+
@@ -2016,7 +2103,7 @@
       ['Data sources',liveFulfillment?h(c.conditions.some(rule=>rule.attr==='membership_tier')?'Hommio and Toki membership':'Hommio data'):
         h(sourceStatus().filter(r=>r[1]).map(r=>r[0]).join(' · '))]
     ])+audienceOptions,liveFulfillment?'':mock('Audience counts are sample estimates.'));
-    const overview='<section class="mx-review-overview" aria-label="Campaign review"><div class="stack">'+basicSummary+audienceSummary+
+    const overview='<section class="mx-review-overview" aria-label="Banner review"><div class="stack">'+basicSummary+audienceSummary+
       '</div>'+reviewCreative(c)+'</section>';
     if(grouped){
       const sample=browserAudience(c)&&!readOnly;
@@ -2108,16 +2195,16 @@
   }
   H.page(previewPath,(_path,q)=>{
     const p=previewContext(q), isC=p.mode==='campaign';
-    const back=H.button(isC?'Back to campaign':'Back to batch','mx-preview-back',{iconOnly:true,icon:'arrow-left'});
+    const back=H.button(isC?'Back to banner':'Back to batch','mx-preview-back',{iconOnly:true,icon:'arrow-left'});
     if(liveFulfillment&&isC){
       const demo=H.ctx.query.get('preview')==='local'?audienceSample.getDraft(p.id):liveCampaign.drafts.get(p.id);
-      if(demo&&browserAudience(demo))return H.head({title:'Campaign preview',actions:link('Review sample campaign',
+      if(demo&&browserAudience(demo))return H.head({title:'Banner preview',actions:link('Review sample banner',
         campaignsPath+'/'+p.id+'?step=review'+(demo.localOnly?'&preview=local':''))})+campaignAudience.review(demo,{showPreviewProgress:true});
-      return H.head({title:'Consumer preview',desc:'Inspect matching campaigns for a registered card.',back})+
+      return H.head({title:'Consumer preview',desc:'Inspect matching banners for a registered card.',back})+
         (!hasCampaignData(p.id)||liveCampaign.error?liveLoading('load'):livePreviewPanel(livePreviewState(p.key)));
     }
     const c=isC?previewCampaign(p):null;
-    if(isC&&!c) return notFound('Campaign',campaignsPath,'View campaigns');
+    if(isC&&!c) return notFound(H.campaignsLabel,campaignsPath,'View banners');
     if(!isC&&!ordersByBatch[p.batchId])return notFound('Batch',batchesPath,'View batches');
     const choices=previewCards(isC?households:households.filter(x=>x.batch===p.batchId),c);
     const base=choices.find(x=>x.id===p.household)||(c&&choices.find(x=>matches(x,c)))||choices[0];
@@ -2130,18 +2217,18 @@
     const {hits}=resolveCampaign(profile,candidates);
     const identity=H.previewBrand();
     const banners=isC?rankedBanners(c,profile,day,!p.live||campaignInPeriod(c,day)):null;
-    const result=isC?panel('Banner placements',banners.length?bannerPlacements(banners):'<p class="muted">No matching Campaign Banner.</p>'):
+    const result=isC?panel('Banner placements',banners.length?bannerPlacements(banners):'<p class="muted">No matching banners.</p>'):
       panel('Field sources',keys.map(k=>{
         const label=fallback[k]?'Batch Default':'Not configured';
         return '<div class="mx-source"><strong>'+h(fields[k][0])+'</strong><span>'+h(fallback[k]?objectValue(k,fallback[k]):'Not configured')+'</span><small>'+label+'</small></div>';
       }).join(''),mock(['Field sources are resolved using the simulated card and local experience records.',resourceScope(fallback)].filter(Boolean).join(' ')));
-    return H.head({title:'Consumer preview',desc:isC?'Inspect campaign matching and preview the consumer app.':'Inspect the batch settings and preview the consumer app.',back})+
+    return H.head({title:'Consumer preview',desc:isC?'Inspect banner matching and preview the consumer app.':'Inspect the batch settings and preview the consumer app.',back})+
       '<div class="mx-preview-layout"><div class="stack">'+panel(isC?'Household simulator':'Batch preview',
         '<div class="mx-form">'+(!isC?field('Batch',select(batchIds.map(x=>[x,x+' · '+ordersByBatch[x].template]),p.batchId,'data-change="mx-preview-batch"')):'')+
         field(isC?'Household / card':'Representative card',select(choices.map(x=>[x.id,x.id+' · '+x.card]),base.id,'data-change="mx-household"'))+
         (isC?H.audienceAttributes().map(({key,label,values})=>field(label,select(key==='membership_tier'?[['','Unknown'],...values]:values,profile[key]??'','data-change="mx-sim" data-key="'+key+'"'))).join(''):'')+'</div>',(!isC?badge(batchDraft(base.batch)?'Draft':b.published?'Published':'Unpublished'):'')+mock('Household profiles, card assignments and available batch records are simulated.'))+
-      (isC?panel('Campaign matching',dl([['Matching campaigns',h(hits.map(x=>x.name+' · P'+x.priority).join(' / ')||'None')],['Resolved default',h(base.batch)],['Simulation time',stamp(day)]]),mock('Matching uses the sample household and current configuration.')):'')+
-      '</div>'+H.consumerPreview(identity,'Live preview',isC?'Campaign Banners for the selected sample card.':'This live view shows the consumer app’s current content. Batch settings are listed separately.',banners)+
+      (isC?panel('Banner matching',dl([['Matching banners',h(hits.map(x=>x.name+' · P'+x.priority).join(' / ')||'None')],['Resolved default',h(base.batch)],['Simulation time',stamp(day)]]),mock('Matching uses the sample household and current configuration.')):'')+
+      '</div>'+H.consumerPreview(identity,'Live preview',isC?'Banners for the selected sample card.':'This live view shows the consumer app’s current content. Batch settings are listed separately.',banners)+
       '<div class="stack">'+result+'</div></div>';
   });
   H.action('mx-preview-batch',el=>{ui.preview.batchId=el.value;ui.preview.household='';H.render()});
@@ -2164,7 +2251,7 @@
     return Object.keys(vals).filter(k=>!usable(k,vals[k]));
   }
   H.action('mx-publish',()=>{
-    if(liveFulfillment && !onCampaign())return H.toast('Batch experience publishing awaits the campaign scope decision.');
+    if(liveFulfillment && !onCampaign())return H.toast('Batch experience publishing awaits the banner scope decision.');
     const isC=onCampaign(), c=isC?draft():null,b=isC?null:batch(ui.batchId);
     const failed=isC?checks(c).filter(x=>!x[1]).map(x=>x[2]):batchChecks().map(k=>'Choose a value for '+fields[k][0]+'.');
     if(isC&&basicError(c))failed.unshift(basicError(c));
@@ -2175,7 +2262,7 @@
     }
     if(isC&&browserAudience(c)&&!savedGuidedDraft(c))return;
     if(liveFulfillment&&isC){
-      H.dialog('Publish campaign?',dl([['Publishing',h(c.name)],['When it takes effect','Matching cards display this Banner during the campaign dates.']]),
+      H.dialog('Publish Banner?',dl([['Publishing',h(c.name)],['When it takes effect','Matching cards display this banner during its scheduled dates.']]),
         btn('Back to edit','mx-close')+btn('Confirm publish','mx-confirm','','primary'));
       return;
     }
@@ -2184,10 +2271,10 @@
     const before=isC?previous?.overrides||{}:b.values;
     const changed=keys.filter(k=>Object.hasOwn(vals,k)!==Object.hasOwn(before,k)||JSON.stringify(vals[k])!==JSON.stringify(before[k])).map(k=>fields[k][0]);
     const details=isC?['name','description','start','startTime','end','endTime','priority','logic','conditions','bannerUrl','bannerArtwork','surveyReward'].filter(k=>JSON.stringify(previous?.[k])!==JSON.stringify(c[k])):[];
-    const updated = [...(details.length?['Campaign information or audience']:[]),...changed];
+    const updated = [...(details.length?['Banner information or audience']:[]),...changed];
     const scope=isC?number(audience(c).length)+' households · '+number(audience(c).length)+' cards':number(orderFor().quantity)+' cards';
-    const delivery=isC?'During the campaign dates, matching cards show up to five Banners in priority order. A configured survey reward is issued after the first valid submission.':'The new default applies to this batch. Eligible campaign overrides are preserved in the simulation.';
-    H.dialog(isC?'Publish campaign?':'Publish batch experience?',
+    const delivery=isC?'During the scheduled dates, matching cards show up to five banners in priority order. A configured survey reward is issued after the first valid submission.':'The new default applies to this batch. Eligible banner overrides are preserved in the simulation.';
+    H.dialog(isC?'Publish Banner?':'Publish batch experience?',
       dl([['Publishing',h(isC?c.name:ui.batchId)],['Changes',h(updated.join(', ')||'Publish the current configuration')],['Impact',scope+' '+mock(isC?'Projected reach is calculated from the sample household profiles that match your conditions.':'Card quantity comes from the sample batch order.')],['When it takes effect',h(delivery)]])+
       '<p class="small muted">This confirmation updates the local design sample.</p>',btn('Back to edit','mx-close')+btn('Confirm publish','mx-confirm','','primary'));
   });
@@ -2204,7 +2291,7 @@
       c.status=windowStatus(c);c.updated=sampleDay;
       saveCampaign(c);H.set(workKey(),null);H.set('mx.draft.'+c.id,null);
       ui.cKey=c.id;ui.manage=true;ui.step=reviewStep;ui.error='';
-      H.close();H.go(campaignsPath+'/'+c.id);H.toast('Campaign published.');
+      H.close();H.go(campaignsPath+'/'+c.id);H.toast('Banner published.');
     }else{
       if(batchChecks().length){H.close();H.toast('Check the selected resources.');return}
       const id=ui.batchId,b=publishedBatch(batch(id),bValues());

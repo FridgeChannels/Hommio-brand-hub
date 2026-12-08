@@ -105,7 +105,7 @@ export async function openExperiencePreview(req: IncomingMessage, res: ServerRes
   const needsCard = mode === "audience" || mode === "batch";
   const card = needsCard ? await representative(customerId, channel, input) : null;
   if (needsCard && !card) {
-    errorJson(res, 404, mode === "audience" ? "This audience has no eligible households to preview in the current campaign window." : "No matching experience in this brand and channel.");
+    errorJson(res, 404, mode === "audience" ? "This audience has no eligible households to preview in the current banner schedule." : "No matching experience in this brand and channel.");
     return;
   }
   let home = homeView({ banners: input.banner && mode === "draft" ? [input.banner] : [], products: mode === "draft" ? input.products : [] });

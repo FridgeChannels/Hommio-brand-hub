@@ -64,7 +64,7 @@ it("reviews without saving, refuses a stale confirmation, then writes the curren
   expect(persist).not.toHaveBeenCalled();
   expect((await call("POST", { action: "import", revision: "old" })).status).toBe(400);
   expect(persist).not.toHaveBeenCalled();
-  expect(await call("POST", { action: "import", revision: "shop-current" })).toEqual({ status: 200, json: { count: 1 } });
+  expect(await call("POST", { action: "import", revision: "shop-current" })).toEqual({ status: 200, json: { count: 1, added: 1, updated: 0 } });
   expect(persist).toHaveBeenCalledWith(824, [expect.objectContaining({ id: "real-product" })]);
   expect(refreshFeatured).toHaveBeenCalledExactlyOnceWith(824, [{ id: "real-product", title: "Catalog product" }]);
 });
@@ -95,7 +95,28 @@ it("imports only selected products from the confirmed Shopify revision", async (
     expect((await call("POST", { action: "import", revision: "shop-current", productIds })).status).toBe(400);
   }
   expect(persist).not.toHaveBeenCalled();
+  readProducts.mockResolvedValue([{ id: "another-product", title: "Customized name", tags: [] }]);
   expect(await call("POST", { action: "import", revision: "shop-current", productIds: ["another-product"] }))
-    .toEqual({ status: 200, json: { count: 1 } });
-  expect(persist).toHaveBeenCalledWith(824, [expect.objectContaining({ id: "another-product" })]);
+    .toEqual({ status: 200, json: { count: 1, added: 0, updated: 1 } });
+  expect(persist).toHaveBeenCalledWith(824, [expect.objectContaining({ id: "another-product", title: "Customized name" })]);
+});
+
+it("reports mixed results only for selected products, including a product added back from draft", async () => {
+  readProducts.mockResolvedValue([
+    { id: "existing", title: "Customized title", status: "active" },
+    { id: "reactivated", title: "Returning product", status: "draft" },
+  ]);
+  readShopifyCatalog.mockResolvedValue({ revision: "shop-current", products: [
+    { id: "existing", title: "Source title", status: "active" },
+    { id: "reactivated", title: "Returning product", status: "active" },
+    { id: "unselected", title: "Unselected product", status: "active" },
+  ] });
+  const selection = { action: "import", revision: "shop-current", productIds: ["existing", "reactivated"] };
+  expect(await call("POST", selection)).toEqual({ status: 200, json: { count: 2, added: 1, updated: 1 } });
+  expect(persist).toHaveBeenCalledExactlyOnceWith(824, [
+    expect.objectContaining({ id: "existing", title: "Customized title" }),
+    expect.objectContaining({ id: "reactivated", status: "active" }),
+  ]);
+  persist.mockRejectedValueOnce(new Error("Write failed"));
+  expect(await call("POST", selection)).toEqual({ status: 400, json: { error: "Write failed" } });
 });

@@ -8,19 +8,30 @@
   };
   let handoff, active;
   H.openProfilePreview=values=>{handoff={...values,channel:H.channel()}; H.go(path);};
-  const field=(name,input)=>'<label class="pp-field"><span>'+h(name)+'</span>'+input.replace(/^<(select|input)\b/,'<$1 aria-label="'+h(name)+'"')+'</label>';
+  const field=(name,input)=>'<label class="field"><span>'+h(name)+'</span>'+input.replace(/^<(select|input)\b/,'<$1 aria-label="'+h(name)+'"')+'</label>';
   const option=(id,label,selected)=>'<option value="'+h(id)+'"'+(id===selected?' selected':'')+'>'+h(label)+'</option>';
-  const button=(name,action,extra='')=>'<button type="button" class="btn" data-pp="'+action+'" '+extra+'>'+h(name)+'</button>';
-  H.page(path,()=>H.head({crumb:'Settings',title:'Preview',desc:'See For You through the eyes of a cardholder.'})+
-    '<div class="pp-layout" data-preview-root><section class="panel pp-profile"><header class="panel-head"><h2>Cardholder profile</h2></header><div class="panel-body stack">'+
+  const button=(name,action,{attrs,...options}={})=>H.button(name,'',{...options,attrs:{'data-pp':action,...attrs}});
+  const spinner='<span class="ui-spinner" aria-hidden="true"></span>';
+  const disclosure=(label,content)=>'<details class="pp-disclosure"><summary><span>'+h(label)+'</span>'+H.icon('chevron-down',16)+
+    '</summary><div class="pp-disclosure-body">'+content+'</div></details>';
+  H.page(path,()=>H.head({crumb:'Settings',title:'Preview',desc:'Preview the For You experience for a simulated cardholder.'})+
+    '<div class="pp-workspace"><div class="pp-layout" data-preview-root><section class="panel pp-profile" aria-labelledby="pp-profile-title">'+
+    '<header class="panel-head"><h2 id="pp-profile-title">Cardholder profile</h2></header><div class="panel-body">'+
+    '<div class="pp-form-section">'+
     field('Preview channel','<select data-pp="channel">'+option('dtc','DTC',H.channel())+option('amazon','Amazon',H.channel())+'</select>')+
-    '<div data-pp-box></div><div><h3>Profile tags</h3><p class="muted">Unspecified facts are unknown.</p><div data-pp-tags></div></div>'+
-    field('Preview time','<input type="datetime-local" data-pp="at">')+
-    '<small class="muted">Local time · '+h(Intl.DateTimeFormat().resolvedOptions().timeZone)+' · Leave blank for now.</small>'+
-    '<div data-pp-drafts></div><div data-pp-options-error role="status"></div></div></section>'+
-    '<section class="panel pp-result"><header class="panel-head"><h2>Consumer For You</h2><div data-pp-modes></div></header>'+
-    '<div class="pp-stage"><div class="pp-phone"><iframe title="Consumer For You" sandbox="allow-scripts allow-same-origin" referrerpolicy="origin"></iframe><div class="pp-cover" role="status" data-preview-status>Loading For You…</div></div>'+
-    '<div class="pp-delivery" data-pp-delivery></div></div></section></div>');
+    '<div data-pp-box></div></div><section class="pp-form-section" aria-labelledby="pp-tags-title"><div><h3 id="pp-tags-title">Profile tags</h3>'+
+    '<p class="small muted">Tags you leave unset are treated as unknown.</p></div><div class="pp-tags" data-pp-tags></div></section>'+
+    '<div class="pp-form-section"><div class="pp-control-group">'+field('Preview time','<input type="datetime-local" data-pp="at" aria-describedby="pp-time-help">')+
+    '<small class="muted" id="pp-time-help">'+h(Intl.DateTimeFormat().resolvedOptions().timeZone)+' · Leave blank to use the current time.</small></div>'+
+    '<div class="pp-control-group" data-pp-drafts></div><div data-pp-draft-guide hidden></div></div>'+
+    '<div class="ui-notice error" data-pp-options-error role="status" hidden></div></div></section>'+
+    '<section class="panel pp-result" aria-labelledby="pp-result-title"><header class="panel-head"><h2 id="pp-result-title">Consumer For You</h2>'+
+    '<div class="tabs pp-modes" role="group" aria-label="Preview version">'+
+    '<button type="button" class="tab active" data-pp="published" aria-pressed="true">Published</button>'+
+    '<button type="button" class="tab" data-pp="with-draft" aria-pressed="false" disabled>With draft</button></div></header>'+
+    '<div class="pp-result-body"><div class="pp-stage"><div class="pp-phone"><iframe title="Consumer For You" sandbox="allow-scripts allow-same-origin" referrerpolicy="origin"></iframe>'+
+    '<div class="pp-cover" role="status" data-preview-status>'+spinner+'<span>Loading For You…</span></div></div></div>'+
+    '<aside class="pp-delivery" aria-label="Preview details" data-pp-delivery></aside></div></section></div></div>');
   async function read(url,body,signal) {
     if(!body&&window.initialProfileScene&&url===api+'?view=published&channel='+window.initialProfileChannel){
       const pending=window.initialProfileScene;delete window.initialProfileScene;
@@ -51,20 +62,26 @@
     const get=attr=>root.querySelector('[data-pp-'+attr+']');
     const origin=document.querySelector('meta[name="hommio-consumer-origin"]')?.content;
     let controller, expiry, handshake, currentSession, example, catalogPending=false, displayRevision=0;
+    let focusMore=H.ctx.query.get('section')==='more';
     const lifetime=new AbortController();
     const live=()=>root.isConnected&&!lifetime.signal.aborted;
     active={root,dispose(){controller?.abort();lifetime.abort();clearTimeout(expiry);clearTimeout(handshake);}};
-    function showCover(message,retry=false){cover.hidden=false;cover.textContent=message;if(retry)cover.insertAdjacentHTML('beforeend',button('Retry','retry'));}
+    function showCover(message,{retry=false,loading=false}={}){
+      cover.hidden=false;
+      cover.innerHTML=(loading?spinner:'')+'<span>'+h(message)+'</span>'+(retry?button('Retry','retry',{size:'sm'}):'');
+    }
     function catalogControls() {
       const {catalog,box,draft}=state;
       get('box').innerHTML=field('Batch','<select data-pp="box"'+(!catalog?' disabled':'')+'>'+option('','Unspecified',box)+
         (catalog?.batches||[]).map(b=>option(b.id,b.label,box)).join('')+'</select>');
       const selected=draft?.snapshot?'editor':draft?.id||'';
-      get('drafts').innerHTML=field('Campaign draft','<select data-pp="draft"'+(!catalog||incoming?.appearance?' disabled':'')+'>'+option('','Select a draft',selected)+
-        (incoming?.draft?option('editor',(incoming.name||'Campaign')+' · Editor snapshot',selected):'')+
+      const hasDrafts=Boolean(incoming?.draft||catalog?.drafts?.length);
+      const draftPlaceholder=catalog&&!hasDrafts?'No saved drafts':'Select a draft';
+      get('drafts').innerHTML=field('Banner draft','<select data-pp="draft"'+(!catalog||incoming?.appearance||!hasDrafts?' disabled':'')+'>'+option('',draftPlaceholder,selected)+
+        (incoming?.draft?option('editor',(incoming.name||'Banner')+' · Editor snapshot',selected):'')+
         (catalog?.drafts||[]).map(d=>option(d.id,d.name,selected)).join('')+'</select>')+
-        (incoming?.appearance?'<small>Brand identity · Editor snapshot</small>':
-          draft?'<small>'+h(draft.snapshot?'Current editor snapshot':('Saved '+new Date(catalog?.drafts.find(d=>d.id===draft.id)?.updated_at||Date.now()).toLocaleString()))+'</small>':'');
+        (incoming?.appearance?'<small class="muted">Brand identity · Editor snapshot</small>':
+          draft?'<small class="muted">'+h(draft.snapshot?'Current editor snapshot':('Saved '+new Date(catalog?.drafts.find(d=>d.id===draft.id)?.updated_at||Date.now()).toLocaleString()))+'</small>':'');
       tags();
     }
     function tags(){
@@ -75,7 +92,7 @@
         const picker=f.multiple?'<fieldset class="pp-checks"><legend>'+h(f.label)+'</legend>'+
           f.options.map(o=>'<label><input type="checkbox" data-fact="'+h(key)+'" value="'+h(o.value)+'"'+(values.includes(o.value)?' checked':'')+'>'+h(o.label)+'</label>').join('')+'</fieldset>':
           field(f.label,'<select data-fact="'+h(key)+'">'+option('','Unknown',values[0])+f.options.map(o=>option(o.value,o.label,values[0])).join('')+'</select>');
-        return '<div class="pp-tag">'+picker+button('Remove','remove','data-key="'+h(key)+'" aria-label="Remove '+h(f.label)+'"')+'</div>';
+        return '<div class="pp-tag">'+picker+button('Remove '+f.label,'remove',{iconOnly:true,icon:'close',size:'sm',attrs:{'data-key':key}})+'</div>';
       });
       const available=filters.filter(f=>!state.tags.includes(f.key));
       if(state.adding){
@@ -87,23 +104,26 @@
         }
         rows.push(field('Profile tag','<select data-pp="add-key">'+option('','Choose a tag','')+
           [...groups].map(([k,opts])=>'<optgroup label="'+h(k)+'">'+opts.join('')+'</optgroup>').join('')+'</select>'));
-      }else rows.push(button('Add profile tag','add',!available.length?'disabled':''));
+      }else rows.push(button('Add profile tag','add',{icon:'plus',size:'sm',attrs:{disabled:!available.length}}));
       get('tags').innerHTML=rows.join('');
     }
     function modes(){
-      const draftAllowed=Boolean(state.draft||state.appearance);
-      get('modes').innerHTML=button('Published','published','aria-pressed="'+(state.mode==='published')+'"')+
-        button('With draft','with-draft',(draftAllowed?'':'disabled ')+'aria-pressed="'+(state.mode==='draft')+'"');
+      const published=root.querySelector('[data-pp="published"]'), draft=root.querySelector('[data-pp="with-draft"]');
+      draft.disabled=!state.draft&&!state.appearance;
+      published.classList.toggle('active',state.mode==='published');
+      published.setAttribute('aria-pressed',state.mode==='published');
+      draft.classList.toggle('active',state.mode==='draft');
+      draft.setAttribute('aria-pressed',state.mode==='draft');
     }
     const key=r=>r.campaignId+'/'+(r.groupId||'');
     function draftGuide(){
       const record=state.draft?.snapshot||state.catalog?.drafts.find(d=>d.id===state.draft?.id);
       if(!record||state.mode!=='draft')return '';
       const groups=record.audienceGroups||record.groups||[], starts=new Date(record.startsAt);
-      let html='<details data-pp-guide><summary>Try this draft’s audience</summary>';
-      if(Number.isFinite(starts.getTime()))html+='<p>Starts '+h(starts.toLocaleString())+'</p>'+button('Use start time','start-time');
-      for(const [index,g] of groups.entries())html+='<div class="pp-guide-row">'+button('Use example for '+g.name,'example','data-group="'+index+'"')+'</div>';
-      return html+'<div data-pp-example></div></details>';
+      let html='';
+      if(Number.isFinite(starts.getTime()))html+='<p class="small muted">Starts '+h(starts.toLocaleString())+'</p>'+button('Use start time','start-time',{size:'sm'});
+      for(const [index,g] of groups.entries())html+=button('Use example for '+g.name,'example',{size:'sm',attrs:{'data-group':index}});
+      return disclosure('Try this draft’s audience',html+'<div data-pp-example hidden></div>');
     }
     function draftRecord(){return state.draft?.snapshot||state.catalog?.drafts.find(d=>d.id===state.draft?.id);}
     function groupExample(g) {
@@ -144,7 +164,7 @@
     }
     function delivery(view) {
       const rows=view?.placements||[],sections=[];
-      if(state.mode==='draft'&&state.scene.draftIssue)sections.push('<p role="alert">'+h(state.scene.draftIssue)+'</p>');
+      if(state.mode==='draft'&&state.scene.draftIssue)sections.push('<p class="ui-notice error" role="alert">'+h(state.scene.draftIssue)+'</p>');
       if(state.mode==='draft'&&state.scene.projected){
         const base=state.scene.published, before=base.placements.filter(r=>r.position<=5), after=rows.filter(r=>r.position<=5);
         const changes=[];
@@ -153,31 +173,47 @@
           else if(prev.position!==r.position)changes.push('Moved '+prev.position+' → '+r.position+' · '+(r.audience||r.campaign));
           if(prev&&JSON.stringify(base.home.banners[prev.position-1])!==JSON.stringify(view.home.banners[r.position-1]))changes.push('Content changed · '+(r.audience||r.campaign));}
         for(const r of before)if(!after.some(x=>key(x)===key(r)))changes.push('Removed · '+(r.audience||r.campaign));
-        sections.push('<h3>Draft comparison</h3><p>'+h(changes.join(' · ')||'The first five positions are unchanged.')+'</p>');
+        sections.push('<section class="pp-delivery-section"><h3>Draft comparison</h3><p class="small muted">'+
+          h(changes.join(' · ')||'The first five positions are unchanged.')+'</p></section>');
       }
       if(view){
-        sections.push('<h3>Banner order</h3>');
+        sections.push('<section class="pp-delivery-section" aria-labelledby="pp-banner-order"><h3 id="pp-banner-order">Banner order</h3>');
         const visible=rows.filter(r=>r.position&&r.position<=5);
-        if(!visible.length)sections.push('<p>'+h(view.home.banners.length?'Showing channel defaults.':'No campaign or default Banner for this profile.')+'</p>');
-        for(const r of visible)sections.push('<button type="button" class="pp-placement" data-pp="position" data-index="'+(r.position-1)+'"><b>'+r.position+'</b><span><strong>'+h(r.campaign)+'</strong><small>'+h(r.audience||'Campaign audience')+' · Priority '+h(r.priority)+'</small><small>'+h(matchBasis(r))+'</small></span></button>');
-        for(const [label,items] of [['Beyond the first five',rows.filter(r=>r.position>5)],['Not shown',rows.filter(r=>r.reason)]])if(items.length)sections.push('<details><summary>'+label+' ('+items.length+')</summary>'+items.map(r=>'<p><strong>'+h(r.campaign)+'</strong><br>'+h([r.audience,r.reason||'Position '+r.position].filter(Boolean).join(' · '))+'</p>').join('')+'</details>');
+        if(!visible.length)sections.push('<p class="small muted">'+h(view.home.banners.length?'Showing channel defaults.':'No matching or default banners for this profile.')+'</p>');
+        else sections.push('<div class="pp-placements">'+visible.map(r=>{
+          const basis=matchBasis(r),index=r.position-1;
+          return '<button type="button" class="pp-placement" data-pp="position" data-index="'+index+'" aria-pressed="'+(index===state.index)+'">'+
+            '<span class="pp-rank">'+r.position+'</span><span class="pp-placement-text"><strong>'+h(r.campaign)+'</strong><small>'+h(r.audience||'Banner audience')+
+            ' · Priority '+h(r.priority)+'</small>'+(basis?'<small>'+h(basis)+'</small>':'')+'</span></button>';
+        }).join('')+'</div>');
+        for(const [label,items] of [['Beyond the first five',rows.filter(r=>r.position>5)],['Not shown',rows.filter(r=>r.reason)]]){
+          if(items.length)sections.push(disclosure(label+' ('+items.length+')',items.map(r=>'<p class="small"><strong>'+h(r.campaign)+'</strong><br>'+
+            h([r.audience,r.reason||'Position '+r.position].filter(Boolean).join(' · '))+'</p>').join('')));
+        }
+        sections.push('</section>');
       }
       if(channel==='dtc'&&Array.isArray(state.scene.surveys)){
-        sections.push('<h3>Earn surveys</h3>');
+        sections.push('<section class="pp-delivery-section" aria-labelledby="pp-earn-surveys"><h3 id="pp-earn-surveys">Earn surveys</h3>');
         const available=state.scene.surveys.filter(s=>!s.reason);
-        sections.push(available.length?'<ul>'+available.map(s=>'<li>'+h(s.title)+'</li>').join('')+'</ul>':'<p>No eligible surveys.</p>');
+        sections.push(available.length?'<ul class="pp-survey-list">'+available.map(s=>'<li>'+h(s.title)+'</li>').join('')+'</ul>':'<p class="small muted">No eligible surveys.</p>');
         const hidden=state.scene.surveys.filter(s=>s.reason);
-        if(hidden.length)sections.push('<details><summary>Surveys not shown ('+hidden.length+')</summary>'+hidden.map(s=>'<p>'+h(s.title)+' · '+h(s.reason)+'</p>').join('')+'</details>');
+        if(hidden.length)sections.push(disclosure('Surveys not shown ('+hidden.length+')',hidden.map(s=>'<p class="small">'+h(s.title)+' · '+h(s.reason)+'</p>').join('')));
         if(state.scene.surveys.length){
           const previous=state.previous,chosen=previous?.surveyId||state.scene.surveys[0].id;
           const value=previous?new Date(Date.parse(previous.at)-new Date(previous.at).getTimezoneOffset()*60000).toISOString().slice(0,16):'';
-          sections.push('<details><summary>Simulate a previous card submission</summary>'+field('Survey','<select data-history-survey>'+
+          sections.push(disclosure('Simulate a previous card submission',field('Survey','<select data-history-survey>'+
             state.scene.surveys.map(s=>option(s.id,s.title,chosen)).join('')+'</select>')+
             field('Previously submitted at','<input type="datetime-local" data-history-at value="'+h(value)+'">')+
-            button('Apply submission time','history')+(previous?button('Clear submission','clear-history'):'')+'</details>');
+            '<div class="pp-inline-actions">'+button('Apply submission time','history',{size:'sm'})+
+            (previous?button('Clear submission','clear-history',{variant:'ghost',size:'sm'}):'')+'</div>'));
         }
+        sections.push('</section>');
       }
-      get('delivery').innerHTML=sections.join('')+draftGuide()+'<p class="muted">'+h(new Date(state.scene.at).toLocaleString())+'</p><small class="muted">Simulated profile · No personal coupons</small>';
+      get('delivery').innerHTML=sections.join('')+'<footer class="pp-delivery-meta small muted"><p>Simulated profile · No personal coupons</p><time datetime="'+
+        h(state.scene.at)+'">'+h(new Date(state.scene.at).toLocaleString())+'</time></footer>';
+      const guide=get('draft-guide'), guideContent=draftGuide();
+      guide.hidden=!guideContent;
+      guide.innerHTML=guideContent;
     }
     function paint(){
       if(!live()||!state.scene)return;
@@ -187,36 +223,46 @@
       if(!state.ready)return;
       currentSession=state.scene.session+'/'+state.mode+'/'+(++displayRevision);
       frame.contentWindow.postMessage({type:'hommio-for-you-show',session:currentSession,expiresAt:state.scene.expiresAt,
+        ...(focusMore?{section:'more'}:{}),
         home:view.home,index:state.index,appearance:draft&&state.appearance?{name:state.appearance.name,logoUrl:state.appearance.logo,wordmarkUrl:state.appearance.wordmark,websiteUrl:state.appearance.website,primaryColor:state.appearance.primaryColor,secondaryColor:state.appearance.secondaryColor}:undefined},origin);
     }
     async function refresh(){
       const serial=++state.serial;
       controller?.abort();controller=new AbortController();clearTimeout(expiry);
       state.scene=null;state.index=0;currentSession=null;delete root.dataset.readyChannel;
-      modes();get('delivery').textContent='';
+      modes();get('delivery').textContent='';get('draft-guide').hidden=true;
       if(!origin){showCover('Set the consumer application origin to open For You.');return;}
-      showCover('Loading For You…');
+      showCover('Loading For You…',{loading:true});
       try{
         const simple=!state.box&&!state.draft&&!Object.keys(state.facts).length&&!state.at&&!state.previous;
         const result=simple?await read(api+'?view=published&channel='+channel,null,controller.signal):
           await read(api,{channel,box:state.box||null,facts:state.facts,at:state.at?new Date(state.at).toISOString():null,draft:state.draft,...(state.previous&&{previous:state.previous})},controller.signal);
         if(serial!==state.serial||!live())return;
         state.scene=result;paint();if(!state.ready||result.draftIssue)options();
-        expiry=setTimeout(()=>{if(live()){state.scene=null;currentSession=null;get('delivery').textContent='';showCover('Preview expired.',true);}},Math.max(0,result.expiresAt-Date.now()));
-      }catch(e){if(serial===state.serial&&live()){showCover(e.message,true);options();}}
+        expiry=setTimeout(()=>{if(live()){
+          state.scene=null;currentSession=null;get('delivery').textContent='';get('draft-guide').hidden=true;
+          showCover('Preview expired.',{retry:true});
+        }},Math.max(0,result.expiresAt-Date.now()));
+      }catch(e){if(serial===state.serial&&live()){showCover(e.message,{retry:true});options();}}
     }
     async function options(){
       if(catalogPending||state.catalog||!live())return;
       catalogPending=true;
       try{state.catalog=await read(api+'/options?channel='+channel,null,lifetime.signal);
-        if(live()){get('options-error').textContent='';catalogControls();if(state.scene)delivery(state.mode==='draft'&&state.draft?state.scene.projected:state.scene.published);}}
-      catch(e){if(live())get('options-error').innerHTML=h(e.message)+' '+button('Retry options','options');}
+        if(live()){get('options-error').hidden=true;catalogControls();if(state.scene)delivery(state.mode==='draft'&&state.draft?state.scene.projected:state.scene.published);}}
+      catch(e){if(live()){
+        const notice=get('options-error');
+        notice.innerHTML='<p>'+h(e.message)+'</p>'+button('Retry options','options',{size:'sm'});
+        notice.hidden=false;
+      }}
       finally{catalogPending=false;}
     }
     window.addEventListener('message',e=>{
       if(!live()||e.source!==frame.contentWindow||e.origin!==origin)return;
       if(e.data?.type==='hommio-for-you-ready'){state.ready=true;clearTimeout(handshake);paint();}
-      if(e.data?.type==='hommio-for-you-painted'&&currentSession&&e.data.session===currentSession){cover.hidden=true;root.dataset.readyChannel=channel;options();}
+      if(e.data?.type==='hommio-for-you-painted'&&currentSession&&e.data.session===currentSession){
+        focusMore=false;cover.hidden=true;root.dataset.readyChannel=channel;options();
+      }
     },{signal:lifetime.signal});
     function loadFrame(alreadyLoading=false){
       if(!origin)return;
@@ -224,7 +270,7 @@
       if(alreadyLoading)frame.contentWindow.postMessage({type:'hommio-for-you-hello'},origin);
       else frame.src=origin+'/for-you-preview.html';
       clearTimeout(handshake);
-      handshake=setTimeout(()=>{if(live()&&!state.ready)showCover('The consumer application could not connect.',true);},10000);
+      handshake=setTimeout(()=>{if(live()&&!state.ready)showCover('The consumer application could not connect.',{retry:true});},10000);
     }
     root.addEventListener('change',e=>{
       const input=e.target,action=input.dataset.pp,fact=input.dataset.fact;
@@ -251,7 +297,9 @@
         }
         case 'clear-history':state.previous=null;refresh();return;
         case 'add':state.adding=true;tags();get('tags').querySelector('[data-pp="add-key"]').focus();return;
-        case 'remove':state.tags=state.tags.filter(k=>k!==el.dataset.key);delete state.facts[el.dataset.key];tags();refresh();return;
+        case 'remove':
+          state.tags=state.tags.filter(k=>k!==el.dataset.key);delete state.facts[el.dataset.key];tags();
+          get('tags').querySelector('button[data-pp]:not(:disabled)')?.focus({preventScroll:true});refresh();return;
         case 'options':options();return;
         case 'retry':if(!state.ready)loadFrame();refresh();return;
         case 'published':case 'with-draft':state.mode=el.dataset.pp==='published'?'published':'draft';state.index=0;paint();return;
@@ -266,12 +314,19 @@
         case 'example':{
           const record=draftRecord(),group=(record?.audienceGroups||record?.groups||[])[Number(el.dataset.group)];
           if(!group)return;
-          example=groupExample(group);get('example').innerHTML='<p>'+h(example.issue||example.description)+'</p>'+(example.issue?'':button('Apply example profile','apply-example'));return;
+          example=groupExample(group);
+          const result=get('example');
+          result.innerHTML='<p class="small muted">'+h(example.issue||example.description)+'</p>'+
+            (example.issue?'':button('Apply example profile','apply-example',{size:'sm'}));
+          result.hidden=false;return;
         }
         case 'apply-example':
           if(!example||example.issue)return;
           state.box=example.box;state.facts=example.facts;state.tags=Object.keys(example.facts);example=null;catalogControls();refresh();return;
-        case 'position':state.index=Number(el.dataset.index);paint();return;
+        case 'position':
+          state.index=Number(el.dataset.index);
+          paint();
+          root.querySelector('[data-pp="position"][data-index="'+state.index+'"]')?.focus({preventScroll:true});return;
       }
     });
     catalogControls();loadFrame(Boolean(preloaded));refresh();

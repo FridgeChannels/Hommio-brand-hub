@@ -78,7 +78,7 @@ test('Amazon mock scenarios preserve previous results, retry, paginate beyond 10
   const source=page.getByLabel('Community storefront URL',{exact:true});await source.fill('https://example.com/store');
   await page.getByRole('button',{name:'Save storefront',exact:true}).click();await page.getByRole('alert').filter({hasText:'Amazon storefront'}).waitFor();
   await source.fill('https://www.amazon.com/stores/page/DEMO-SECOND-STORE');await page.getByRole('button',{name:'Save storefront',exact:true}).click();
-  await page.getByRole('link',{name:'Back to Community',exact:true}).click();await finished(page);
+  await page.getByRole('link',{name:'Back to RealVoice',exact:true}).click();await finished(page);
   assert.match(await page.locator('[data-amazon-storefront]').innerText(),/DEMO-SECOND-STORE/);
   await scenario.selectOption('large');await finished(page);assert.equal(await page.locator('[data-amazon-total]').innerText(),'126');
   await page.getByRole('link',{name:'View Content Library',exact:true}).click();await showAll(page);assert.equal(await allCards(page).count(),126);
@@ -98,7 +98,7 @@ test('Amazon saved storefront changes reload the right scope and storage failure
    await page.getByRole('link',{name:'Storefront settings',exact:true}).click();
    await page.getByLabel('Community storefront URL',{exact:true}).fill(storefront);
    await page.getByRole('button',{name:'Save storefront',exact:true}).click();
-   await page.getByRole('link',{name:'Back to Community',exact:true}).click();
+   await page.getByRole('link',{name:'Back to RealVoice',exact:true}).click();
    await page.waitForFunction(()=>Hub.amazonCommunity.rows().length===8);
    const ids=await page.evaluate(()=>Hub.amazonCommunity.rows().map(row=>row.id));
    if(storefront!==original)assert.ok(ids.every(id=>!originalIds.includes(id)));

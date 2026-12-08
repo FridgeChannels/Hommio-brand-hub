@@ -153,7 +153,7 @@ async function run() {
         }
         if(channel==='amazon'){
           await page.goto(origin+direct+'&returnTo=%2Fbrand%2Fresources%2Fcommunity');
-          await (await verifyReturnPosition(page,'Back to Community')).click();
+          await (await verifyReturnPosition(page,'Back to RealVoice')).click();
           assert.equal(new URL(page.url()).pathname,'/brand/resources/community');
           assert.equal(await page.getByRole('combobox',{name:'Sales channel'}).inputValue(),'amazon');
         }else{

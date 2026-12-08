@@ -43,6 +43,8 @@ export interface OrderRecord {
   channelRegistrationPending?: true;
   quantity: number;
   amount: string;
+  totalAmount?: string | null;
+  currency?: string | null;
   modules: string[];
   template: string;
   address: string;

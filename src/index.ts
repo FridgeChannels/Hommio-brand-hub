@@ -972,7 +972,7 @@ export const handleRequest: RequestListener = async (req, res) => {
   }
 
   if (url.pathname === "/api/brand/identity") {
-    await handleBrandIdentity(req, res);
+    await handleBrandIdentity(req, res, req.method === "GET" && url.searchParams.get("view") === "logo-sample");
     return;
   }
 

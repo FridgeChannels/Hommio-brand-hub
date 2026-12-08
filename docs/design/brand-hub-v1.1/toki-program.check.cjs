@@ -97,40 +97,36 @@ test('merchant publishes a Toki rate, reads a member tier and checks a rejected 
   } finally {await browser.close();}
 });
 
-test('merchant reads a priced Toki directory and refreshes the saved price',async()=>{
+test('merchant returns to the same Shopify coupon after the loyalty program switches to Toki',async()=>{
   const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
   try {
     const page=await browser.newPage();
     await installFixtureShell(page);
     page.setDefaultTimeout(3500);
-    let price=120.5;
-    const catalog=()=>({entries:[{id:'tea',title:'Tea club coupon',points:price,segment:'tea-vip'}],
-      walletPublished:true,syncedAt:'2026-12-03T10:15:00Z'});
+    let tokiBound=false;
     await page.route('**/api/admin/coupons?**',route=>route.fulfill({json:{
-      channel:'dtc',source:'toki',canSync:true,coupons:[],tokiCatalog:catalog(),
+      channel:'dtc',source:'shopify',canWrite:!tokiBound,tokiBound,shop:'tea.myshopify.com',
+      coupons:[{id:'tea',title:'Tea coupon',externalId:'discount',source:'shopify',asins:[],
+        unlocks:[],campaignStatus:'active',shopifyDisplay:{codes:['TEA-LEGACY']}}],
     }}));
-    await page.route('**/api/admin/coupons/toki-sync?**',route=>{
-      assert.equal(route.request().method(),'POST');
-      price=100;
-      return route.fulfill({json:catalog()});
-    });
+    await page.route('**/api/admin/coupons/usage?**',route=>route.fulfill({json:{usage:{tea:{issued:3,used:1}}}}));
     await page.goto(origin+'/brand/resources/rewards?channel=dtc',{waitUntil:'domcontentloaded'});
-    const coupon=page.getByRole('cell',{name:'Tea club coupon',exact:true});
+    const coupon=page.getByRole('cell',{name:'TEA-LEGACY',exact:true});
     await coupon.waitFor();
     const direct=await painted(coupon);
-    await page.getByRole('cell',{name:'120.5 pts'}).waitFor();
-    await page.getByRole('button',{name:'Sync from Toki',exact:true}).click();
-    await page.getByRole('cell',{name:'100 pts',exact:true}).waitFor();
-    await page.reload();
-    await page.getByRole('cell',{name:'100 pts',exact:true}).waitFor();
+    await page.getByRole('link',{name:'Import from Shopify',exact:true}).waitFor();
     await page.goto(origin+'/brand/resources/membership?channel=dtc',{waitUntil:'domcontentloaded'});
+    tokiBound=true;
     const coupons=page.getByRole('link',{name:'Coupons',exact:true}).first();
     await recordClick(coupons);
     await coupons.click();
-    await page.getByRole('cell',{name:'100 pts',exact:true}).waitFor();
+    await coupon.waitFor();
     const via=await elapsedSinceClick(page,coupon);
+    await page.getByRole('link',{name:'View membership',exact:true}).waitFor();
+    await page.getByText('Closed to new claims',{exact:true}).waitFor();
+    await page.getByRole('cell',{name:'3 / 1',exact:true}).waitFor();
+    assert.equal(await page.getByRole('link',{name:'Import from Shopify',exact:true}).count(),0);
     assert.ok(direct<1000 && via>=0 && via<1000,'Coupons display '+direct+' / '+via+' ms');
-    console.log('Brand Hub priced Toki directory visible (fixture): '+Math.round(direct)+' ms direct / '+Math.round(via)+' ms via navigation');
   } finally {await browser.close();}
 });
 

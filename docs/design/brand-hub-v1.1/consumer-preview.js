@@ -16,8 +16,8 @@
   const color=(input,fallback)=>/^#[a-f0-9]{6}$/i.test(input)?input:fallback;
   const theme=getComputedStyle(document.documentElement);
   const defaults={
-    primaryColor:theme.getPropertyValue('--primary').trim().toUpperCase(),
-    secondaryColor:theme.getPropertyValue('--selected-background').trim().toUpperCase()
+    primaryColor:theme.getPropertyValue('--default-primary').trim().toUpperCase(),
+    secondaryColor:theme.getPropertyValue('--default-selected-background').trim().toUpperCase()
   };
   H.defaultPreviewColors=defaults;
   const timers=new WeakMap();

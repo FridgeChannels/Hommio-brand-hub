@@ -10,13 +10,13 @@ Default 为操作可用或内容稳定。Hover 仅在有指针时提示可点击
 
 | 变体 | Default | Hover | Focus / Focus visible | Pressed | Disabled | Loading | Selected 适用时 |
 |---|---|---|---|---|---|---|---|
-| Primary | P/W/P | PH/W/PH | Default + F | PA/W/PA | D/D/— | Default + spinner | PH/W/PH，aria-pressed |
-| Secondary | S/T/B | SH/T/B | Default + F | SA/T/B | D/D/— | Default + spinner | selected-background/A/selected-border |
-| Tertiary | SH/T/— | SA/T/— | Default + F | SA/T/B | D/D/— | Default + spinner | selected-background/A/selected-border |
-| Ghost | —/A/— | selected-background/A/— | Default + F | SA/A/— | —/D/— | Default + spinner | selected-background/A/selected-border |
-| Destructive | E/W/E | EH/W/EH | Default + F | EA/W/EA | D/D/— | Default + spinner | 单次动作 |
+| Primary | cta/on-cta/— | cta-hover/on-cta/— | Default + F | cta-active/on-cta/— | D/D/— | Default + spinner | selected-background/A/— |
+| Secondary | S/T/B | SH/T/B | Default + F | SA/T/B | D/D/— | Default + spinner | selected-background/A/— |
+| Tertiary | SH/T/— | SA/T/— | Default + F | SA/T/— | D/D/— | Default + spinner | selected-background/A/— |
+| Ghost | —/A/— | selected-background/A/— | Default + F | SA/A/— | —/D/— | Default + spinner | selected-background/A/— |
+| Destructive | E/W/— | EH/W/— | Default + F | EA/W/— | D/D/— | Default + spinner | 单次动作 |
 | Link | —/A/—，下划线 | —/PA/— | Default + F | SA/A/— | —/D/— | Default + spinner | 用当前页语义 |
-| Icon | —/A/— | SH/A/— | Default + F | SA/A/— | D/D/— | Default + spinner | selected-background/A/selected-border |
+| Icon | —/A/— | SH/A/— | Default + F | SA/A/— | D/D/— | Default + spinner | selected-background/A/— |
 
 所有变体 opacity 1，通常 elevation 0。启用操作 cursor pointer、180ms 表面过渡，按下 120ms。禁用 cursor not-allowed，忙碌时 cursor progress，aria-busy 配合禁用守卫，图标和标签继承文字色。加载保留原占位，动画不可用时仍呈现静态状态。sm/md/lg 高 32/40/48px，主要手机操作和图标至少 44px。确认、取消、成功及失败沿现有业务策略。
 

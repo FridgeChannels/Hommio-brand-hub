@@ -49,9 +49,7 @@
 .points-coupon-table td:nth-child(2) { white-space:nowrap; font-variant-numeric:tabular-nums; }
 .points-redemption-table { min-width:25rem; }
 .points-redemption-table thead th:first-child { width:48%; }
-.points-redemption-table thead th:nth-child(2) { width:22%; }
 .points-redemption-table td:nth-child(2) { white-space:normal; }
-.points-redemption-table .badge-label { overflow-wrap:normal; }
 .points-threshold-control { display:flex; justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:var(--space-2); }
 .points-threshold-control strong { font-variant-numeric:tabular-nums; }
 .points-pending { display:block; color:var(--warning); font-size:var(--text-caption); }
@@ -84,8 +82,11 @@
   .points-program-options { gap:var(--space-2); }
   .points-program-choice { padding:10px var(--space-3); }
   .points-page { gap:var(--space-3); }
+}
+@media (max-width:760px) and (hover:none) {
   .points-earning-table .res-earn, .points-group { display:block; width:100%; }
   .points-earning-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .points-earning-table thead .column-help { visibility:hidden; }
   .points-group-title, .points-group-empty { display:block; }
   .points-group-title th, .points-group-empty td { display:block; padding-inline:0; }
   .points-action-row {

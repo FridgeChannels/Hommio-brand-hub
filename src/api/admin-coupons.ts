@@ -63,6 +63,10 @@ export async function handleAdminCouponsApi(
       await assertRequestCanWriteConfig(req, res);
       const body = await readJsonBody<Record<string, unknown>>(req);
       const channel = channelOf(body.channel ?? url.searchParams.get("channel"));
+      if (channel === "dtc" && couponSourceFor(workspace, channel) === "toki") {
+        errorJson(res, 409, "Toki manages new rewards. Previously issued coupons keep their original terms.");
+        return true;
+      }
       if (body.action === "sync") {
         await storeCouponSync(customerId, couponSourceFor(workspace, channel));
         await loadQuikrLibrary(workspace, customerId);

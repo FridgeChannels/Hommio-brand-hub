@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { expect, it, vi } from "vitest";
 import { handleAdminCampaignsApi } from "../../src/api/admin-campaigns.js";
-import { freshWorkspace, loadCommunity, loadProducts, loadPromotions, loadRecipes } from "../../src/api/brand-store.js";
+import { freshWorkspace, loadCommunity, loadProducts, loadPromotions, loadRecipes, readProducts } from "../../src/api/brand-store.js";
 import { openRecipes } from "../../src/brand-console/admin-recipes.js";
 import { openCommunity } from "../../src/brand-console/admin-community.js";
 
@@ -13,6 +13,8 @@ function database(rows: Record<string, unknown[]> = {}) {
   const writes: string[] = [];
   const filters: [table: string, field: string, value: unknown][] = [];
   getSupabase.mockReturnValue({ from: (table: string) => {
+    let start = 0;
+    let end = 999;
     const query = {
       select: () => query,
       eq: (field: string, value: unknown) => {
@@ -21,12 +23,13 @@ function database(rows: Record<string, unknown[]> = {}) {
       },
       returns: () => query,
       order: () => query,
+      range: (from: number, to: number) => { start = from; end = to; return query; },
       or: () => query,
       ilike: () => query,
       maybeSingle: async () => ({ data: null, error: null }),
       insert: () => { writes.push(table); return query; },
       upsert: () => { writes.push(table); return query; },
-      then: (done: (result: { data: unknown[]; error: null }) => void) => done({ data: rows[table] ?? [], error: null }),
+      then: (done: (result: { data: unknown[]; error: null }) => void) => done({ data: (rows[table] ?? []).slice(start, end + 1), error: null }),
     };
     return query;
   } });
@@ -42,6 +45,19 @@ it("opens empty DTC workspaces without storing catalog, recipe or promotion exam
   expect(openRecipes(recipe, "dtc")).toMatchObject({ recipes: [], products: [], pairings: [] });
   expect(recipe.promotions).toEqual([]);
   expect(openCommunity(community.workspace, community.state, "dtc")).toMatchObject({ availableTags: [], posts: [] });
+});
+
+it("reads all existing DTC catalog rows before saving including drafts beyond the first page", async () => {
+  const active = Array.from({ length: 1000 }, (_,index) => ({ external_id: `active-${index}`, channel: "dtc", status: "active" }));
+  const { filters } = database({ hommio_product: [...active, { external_id: "draft", channel: "dtc", status: "draft" }] });
+
+  const products = await readProducts(51, "dtc");
+  expect(products).toHaveLength(1001);
+  expect(products.at(-1)).toMatchObject({ id: "draft", status: "draft" });
+  expect(filters).toEqual([
+    ["hommio_product", "customer_id", 51], ["hommio_product", "channel", "dtc"],
+    ["hommio_product", "customer_id", 51], ["hommio_product", "channel", "dtc"],
+  ]);
 });
 
 it("reads the brand's saved DTC rows and catalog tags without writes", async () => {

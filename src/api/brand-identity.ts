@@ -3,7 +3,9 @@ import sharp from "sharp";
 import { getSupabase } from "../clients/supabase.client.js";
 import { getCurrentBrandConfig, getFirstBrandConfigByCustomerId } from "../brand-collect/lib/magnetBrandParam.js";
 import { uploadImage } from "../brand-collect/lib/storage.js";
+import { managedLogoUrl } from "../brand-collect/lib/s3.js";
 import { AuthError } from "../lib/auth/errors.js";
+import { WORKSPACE_READONLY_STATUS } from "../lib/auth/types.js";
 import { getRequestBrandInfoContext } from "./tenant-context.js";
 import { json, readJsonBody } from "./http.js";
 
@@ -46,20 +48,51 @@ async function imageSource(value: unknown): Promise<string | null> {
   return value;
 }
 
-export async function handleBrandIdentity(req: IncomingMessage, res: ServerResponse) {
+async function serveLogoSample(res: ServerResponse, logoUrl?: string) {
+  const url = managedLogoUrl(logoUrl);
+  if (!url) return json(res,404,{error:"No saved logo sample is available."});
+
+  const response = await fetch(url, {
+    redirect: "error", signal: AbortSignal.timeout(4000), headers: { Range: `bytes=0-${maxImageBytes}` },
+  });
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
+    return json(res,404,{error:"No saved logo sample is available."});
+  }
+  let size = 0;
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of response.body) {
+    size += chunk.byteLength;
+    if (size > maxImageBytes) return json(res,413,{error:"The saved logo is too large to sample."});
+    chunks.push(chunk);
+  }
+  const sample = await sharp(Buffer.concat(chunks), {limitInputPixels:25_000_000})
+    .resize({width:160,height:160,fit:"inside",withoutEnlargement:true}).png().toBuffer();
+  res.writeHead(200,{"Content-Type":"image/png","X-Content-Type-Options":"nosniff"});
+  res.end(sample);
+}
+
+export async function handleBrandIdentity(req: IncomingMessage, res: ServerResponse, logoSample = false) {
   try {
     const {customerId, status} = await getRequestBrandInfoContext(req,res);
     res.setHeader("Cache-Control","private, no-store");
-    if (status !== 1 && status !== 3) return json(res,403,{error:"Brand identity is read only for this account."});
+    const appearanceOnly = status === WORKSPACE_READONLY_STATUS && req.method === "GET";
+    if (status !== 1 && status !== 3 && (!appearanceOnly || logoSample)) return json(res,403,{error:"Brand identity is read only for this account."});
     const db = getSupabase();
     if (req.method === "GET") {
       const {data,error}=await db.rpc("hommio_brand_appearance",{p_customer:customerId});
       if (error?.code === "PGRST202" || error?.code === "42883") {
         const legacy = status === 3 ? await getFirstBrandConfigByCustomerId(customerId) : await getCurrentBrandConfig(customerId,{writableOnly:true});
-        return json(res,200,{brand:legacy,canSave:false});
+        if (logoSample) return await serveLogoSample(res,legacy?.brandLogo);
+        const brand = appearanceOnly && legacy ? {brandName:legacy.brandName,brandLogo:legacy.brandLogo,
+          primaryColor:legacy.primaryColor,secondaryColor:legacy.secondaryColor} : legacy;
+        return json(res,200,{brand,canSave:false});
       }
       if (error) throw error;
       const a: BrandAppearance | null = data;
+      if (logoSample) return await serveLogoSample(res,a?.logoUrl);
+      if (appearanceOnly) return json(res,200,{brand:a && {brandName:a.name,brandLogo:a.logoUrl,
+        primaryColor:a.primaryColor,secondaryColor:a.secondaryColor},canSave:false});
       return json(res,200,{brand:a && {brandName:a.name,brandLogo:a.logoUrl,brandWordmarkUrl:a.wordmarkUrl,website:a.websiteUrl,primaryColor:a.primaryColor,secondaryColor:a.secondaryColor}});
     }
     if (req.method !== "POST") return json(res,405,{error:"Method not allowed."});

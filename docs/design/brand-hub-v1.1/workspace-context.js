@@ -43,6 +43,7 @@
 
   if (!hostedWorkspace) return;
   const authUserId = window.brandAccount?.authUser.id;
+  const brandId = window.brandAccount?.customer?.id;
   let leaving = false;
   function checkIdentity(id) {
     if (!id || !authUserId || id === authUserId || leaving) return;
@@ -62,6 +63,7 @@
     checkIdentity(event.data?.authUserId);
     if (event.data === 'logout') signIn();
     if (event.data === 'channel') window.dispatchEvent(new Event('brand-channel-change'));
+    if (brandId != null && event.data?.brandIdentity === brandId) window.dispatchEvent(new Event('brand-identity-change'));
   });
   if (authUserId) events?.postMessage({authUserId});
   window.notifyBrandTabs = event => events?.postMessage(event);

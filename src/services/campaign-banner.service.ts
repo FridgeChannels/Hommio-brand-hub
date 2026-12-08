@@ -142,7 +142,7 @@ export async function generateProductCreative(productId: string, channel: Channe
 export async function prepareCampaignBanner(
   input: Record<string, unknown>, channel: Channel, customerId: number,
 ) {
-  const alt = typeof input.alt === "string" && input.alt.trim() ? input.alt.trim().slice(0, 160) : "Campaign Banner";
+  const alt = typeof input.alt === "string" && input.alt.trim() ? input.alt.trim().slice(0, 160) : "Banner";
   if (input.source === "ai") return storeBanner(await generateBannerArtwork(), alt, [], channel, customerId);
   const encoded = typeof input.image === "string" && /^data:image\/(png|jpeg|webp);base64,([a-z0-9+/=]+)$/i.exec(input.image)?.[2];
   const creative = input.source === "creative-upload";

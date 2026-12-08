@@ -186,19 +186,20 @@
   const catalogSearch=(type,title)=>H.pageSearch('Search '+title,'res-filter',{
     placeholder:'Search '+title.toLowerCase(),attrs:{'aria-controls':'res-list-'+type}
   });
-  function table(type,title,columns,items,renderRow,summary,toolbar='',{rowDetails=true}={}) {
+  function table(type,title,columns,items,renderRow,summary,toolbar='',{rowDetails=true,emptyMessage}={}) {
     const displayed={products:['id','name','sku','price','tags','sync','updated'],rewards:['name','code','source','inventory','expires','condition'],surveys:['name','questions','status','updated'],community:['name','source','product','status','updated']}[type];
     const countTag=items.some(row=>H.resourceMockScope(type,row,displayed))?tag('This total includes example records.'):'';
     const hasDetailEntry=rowDetails&&type!=='products';
     const action=type==='surveys'?'res-survey-open':'res-detail';
-    const header=columns.map(c=>`<th>${h(c)}</th>`).join('')+(hasDetailEntry?'<th><span class="res-sr">Open</span></th>':'');
+    const header=H.columnHeaders(columns)+(hasDetailEntry?H.columnHeader('Open','Opens the full record for this row.',{content:'<span class="res-sr">Open</span>'}):'');
     const body=items.map(row=>{
       const detailAttrs=hasDetailEntry?` data-do="${action}" data-type="${type}" data-id="${h(row.id)}"`:'';
       const detailCell=hasDetailEntry?`<td><button type="button" class="res-forward" aria-label="Open ${h(row.name)}"${detailAttrs}>${icon('chevron-right',16)}</button></td>`:'';
       const cells=renderRow(row).map((cell,index)=>`<td>${cell}${index===0?' '+rowTag(type,row,displayed):''}</td>`).join('');
       return `<tr class="res-row" data-list-item="${h(summary(row).toLowerCase())}"${detailAttrs}>${cells}${detailCell}</tr>`;
     }).join('');
-    const empty=type==='community'&&hostedBrandHub&&!items.length?'No posts are currently visible for this channel.':`No matching ${title.toLowerCase()}. Try another search.`;
+    const empty=!items.length&&emptyMessage?emptyMessage:type==='community'&&hostedBrandHub&&!items.length?
+      'No posts are currently visible for this channel.':`No matching ${title.toLowerCase()}. Try another search.`;
     return `<section id="res-list-${h(type)}" class="panel res-filterable">${toolbar}${countTag?'<div class="res-table-empty">'+countTag+'</div>':''}
       <div class="table-scroll" role="region" tabindex="0" aria-label="${h(title)}"><table class="data-table"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table></div><p class="res-table-empty muted" data-list-empty ${items.length?'hidden':''}>${h(empty)}</p>${H.listFooter(items.length,({products:'product',rewards:'coupon',surveys:'survey',community:'post'})[type])}</section>`;
   }
@@ -222,14 +223,30 @@
     const isProduct=type==='products';
     if(isProduct && H.channel?.()==='amazon')return H.resourceOps.amazonProducts(query);
     autoDetail(type,query);
-    const actions=(conn('shopify')?'':connectLink('shopify','Connect Shopify'))+button(isProduct?'Sync products':'Import coupons','res-import',{variant:'primary',icon:'upload',attrs:`data-type="${type}"`});
+    const featuredSettings=isProduct&&hostedBrandHub?H.link('For You settings','/brand/settings/for-you'):'';
+    const actions=featuredSettings+(conn('shopify')?'':connectLink('shopify','Connect Shopify'))+button(isProduct?'Sync products':'Import coupons','res-import',{variant:'primary',icon:'upload',attrs:`data-type="${type}"`});
     const title = isProduct?'Product catalog':'Coupon inventory';
     const {back,notice}=catalogSetup(type);
     const desc=isProduct?'Manage the products available to card experiences and Quikr.':'Manage coupon inventory, unlock conditions and destinations.';
     const sync=isProduct&&liveData?productSyncNotice():'';
     const noticeSlot=isProduct&&liveData?'<div data-product-sync-notice '+(sync?'':'hidden')+'>'+sync+'</div>':'';
     return H.head({title:labels[type],desc,back,actions,search:catalogSearch(type,title)})+notice+noticeSlot+table(type,title,
-      isProduct?['Product','SKU','Price','Tags','Sync status','Last updated']:['Coupon','Code','Source','Inventory','Validity','Unlock conditions','Status'],
+      isProduct?[
+        ['Product','The product name in the current catalog.'],
+        ['SKU','The stock-keeping unit used by the connected store to identify the product.'],
+        ['Price','The recorded catalog price in the store currency.'],
+        ['Tags','The catalog tags assigned to this product.'],
+        ['Sync status','The state of this product in the catalog sync.'],
+        ['Last updated','The most recent recorded update date for this product.']
+      ]:[
+        ['Coupon','The name of the coupon in the inventory.'],
+        ['Code','The code shoppers enter to redeem the offer.'],
+        ['Source','The provider or import method that supplied the coupon.'],
+        ['Inventory','The number of available redemptions recorded for the offer.'],
+        ['Validity','The recorded expiration date for the coupon.'],
+        ['Unlock conditions','The requirements a shopper must meet to unlock the coupon.'],
+        ['Status','Whether the coupon is currently available to redeem.']
+      ],
       rows(type), row=>isProduct?[productLabel(row),h(row.sku),productPrice(row),row.tags.split(',').map(s=>pill(s.trim())).join(' '),badge(row.sync),h(row.updated)]:[
         `<strong>${h(row.name)}</strong>`, `<code>${h(row.code)}</code>`,H.providerText(row.source),String(Number(row.inventory).toLocaleString('en-US')),h(row.expires),h(row.condition),badge(row.inventory>0 && row.expires>=stamp()?'Available':'Unavailable',row.inventory>0 && row.expires>=stamp()?'green':'amber')
       ],row=>[row.name,row.sku||row.code,row.tags||row.source].join(' '));
@@ -268,7 +285,6 @@
       try {
         await catalogRequest({action:'edit',id,title:changes.name,tags:changes.tags.split(',').map(v=>v.trim()).filter(Boolean)});
         storedProducts=null;
-        H.refreshFeaturedProducts?.();
       } catch(err) { return error('res-drawer-error',err.message); }
       finally { el.disabled=false; }
     } else replace(type,{...item,...changes,url:val('res-url'),updated:stamp()});
@@ -300,7 +316,6 @@
     dailySyncNotice=productNoticeRead=undefined;
     productReadFailed='';
     productRead=null;
-    H.refreshFeaturedProducts?.();
     H.render();
   };
   let productRead;
@@ -350,33 +365,65 @@
   H.page(base+'rewards',(path,q)=>catalog('rewards',q));
 
 
+  function showProductSyncSource({shop,shopDomain,sample=false}) {
+    const domain=shopDomain&&shopDomain!==shop?'<span>'+h(shopDomain)+'</span>':'';
+    const description=shop
+      ? 'Review and select the products to import into your Brand Hub catalog.'
+      : 'Connect your Shopify store to review and import its products.';
+    const body='<div class="res-product-sync">'+
+      '<div class="res-product-sync-source" role="group" aria-label="Shopify store">'+
+      '<div class="res-product-sync-store"><span class="res-product-sync-logo">'+H.providerLogo('shopify',{card:true})+'</span>'+
+      '<div class="res-product-sync-identity"><strong>'+h(shop||'Shopify store')+'</strong>'+
+      (shop?'<small><span>Shopify</span>'+domain+'</small>':'')+'</div></div>'+
+      badge(shop?'Connected':'Not connected')+'</div><p>'+h(description)+'</p>'+
+      (sample?tag('Example Shopify store and simulated catalog feed.'):'')+'</div>';
+    const next=shop?button('Review import','res-import-review',{variant:'primary'}):connectLink('shopify','Connect Shopify');
+    H.dialog('Sync products',body,button('Cancel','res-close')+next);
+  }
+
   async function startProductSync() {
     if(liveData){
       H.dialog('Sync products','<p role="status">'+H.providerText('Checking Shopify…')+'</p>',button('Cancel','res-close'));
       const bodyNode=document.querySelector('#overlay .overlay-body');
       try{
-        const {shop}=await catalogRequest({action:'source'});
+        const source=await catalogRequest({action:'source'});
         if(!bodyNode.isConnected||!document.getElementById('overlay').open)return;
-        const body=kv('Source',shop||'Shopify')+kv('Connection',shop?'Connected':'Connect to continue')+
-          '<p>'+H.providerText('Review the authorized Shopify products before importing them into your library.')+'</p>';
-        const next=shop?button('Review import','res-import-review',{variant:'primary'}):connectLink('shopify','Connect Shopify');
-        H.dialog('Sync products','<div class="res-form">'+body+'</div>',button('Cancel','res-close')+next);
+        showProductSyncSource(source);
       }catch(err){if(bodyNode.isConnected)bodyNode.innerHTML='<p role="alert">'+h(err.message)+'</p>';}
       return;
     }
 
-    const connected=conn('shopify');
-    const body=kv('Source','Fieldwork Coffee · Shopify',tag('Example Shopify store and simulated catalog feed.'))+
-      kv('Connection',connected?'Connected':'Connect to continue',tag('Simulated connection status.'))+
-      '<p>Preview the sample catalog changes before importing them into your library.</p>';
-    const next=connected?button('Review import','res-import-review',{variant:'primary'}):connectLink('shopify','Connect Shopify');
-    H.dialog('Sync products','<div class="res-form">'+body+'</div>',button('Cancel','res-close')+next);
+    showProductSyncSource({shop:conn('shopify')?'Fieldwork Coffee':null,sample:true});
   }
   H.action('res-import', el => {
     if (el.dataset.type==='rewards') H.go(base+'rewards/import/shopify');
     else startProductSync();
   });
   H.action('res-import-back',startProductSync);
+
+  function showProductImportReview(products,{sample=false}={}) {
+    const existing=new Set(rows('products').map(row=>sample?row.sku:row.id));
+    const columns=[
+      ['Product','The name of the product in the Shopify catalog.'],
+      ['Import action','Whether importing will update an existing product or add it to the Brand Hub catalog.',{class:'res-import-action'}],
+    ];
+    if(!sample)columns.unshift(['Select','Include this product when you confirm the import.',{class:'res-import-select'}]);
+    const productRows=products.map((item,index)=>{
+      const checkboxId='res-import-product-'+index;
+      const isUpdate=existing.has(sample?item.sku:item.id);
+      const action=isUpdate?badge('Update existing','info'):badge('Add to library','success');
+      const selection=sample?'':'<td class="res-import-select"><input id="'+checkboxId+'" type="checkbox" data-shopify-product value="'+h(item.id)+'" checked></td>';
+      const name=sample?h(item.name)+' '+rowTag('products',item,['name','sku','price']):'<label for="'+checkboxId+'">'+h(item.title)+'</label>';
+      return '<tr>'+selection+'<td class="res-import-product">'+name+'</td><td>'+action+'</td></tr>';
+    }).join('');
+    const review=products.length
+      ? '<div class="res-import-table"><table class="data-table" aria-label="Products to import"><thead><tr>'+H.columnHeaders(columns)+'</tr></thead><tbody>'+productRows+'</tbody></table></div>'
+      : '<p class="muted">No products available to import.</p>';
+    const summary='<p class="res-import-summary">'+H.providerText('Shopify')+' · '+products.length+(products.length===1?' product':' products')+'</p>';
+    H.dialog('Review import','<div class="res-form">'+summary+review+errorBox('res-import-error')+'</div>',
+      button('Back','res-import-back')+button('Confirm import','res-import-commit',{variant:'primary',attrs:{disabled:!products.length}}));
+  }
+
   H.action('res-import-review',async el=>{
     if(liveData){
       el.disabled=true;
@@ -384,22 +431,23 @@
         const result=await catalogRequest({action:'preview'});
         if(!el.isConnected||!document.getElementById('overlay').open)return;
         catalogReview=result;
-        const list=rows('products');
-        const review=result.products.map(item=>{
-          const description=list.some(row=>row.id===item.id)?'Update existing':'Add to library';
-          return '<label class="res-field"><span><input type="checkbox" data-shopify-product value="'+h(item.id)+'" checked> '+h(item.title)+'</span><small>'+description+'</small></label>';
-        }).join('');
-        H.dialog('Review import','<div class="res-form"><p>'+H.providerText('Shopify')+' · '+result.products.length+' products</p><fieldset><legend>Products to import</legend>'+review+'</fieldset>'+errorBox('res-import-error')+'</div>',
-          button('Back','res-import-back')+button('Confirm import','res-import-commit',{variant:'primary',attrs:{disabled:!result.products.length}}));
+        showProductImportReview(result.products);
       } catch(err) { if(el.isConnected) H.toast(err.message); }
       finally { el.disabled=false; }
       return;
     }
 
-    const list=rows('products'), items=catalogFeed.products;
-    const review=items.map(item=>kv(item.name,list.some(row=>row.sku===item.sku)?'Update existing':'Add to library',rowTag('products',item,['name','sku','price']))).join('');
-    H.dialog('Review import','<div class="res-form"><p>'+H.providerText('Shopify')+' · '+items.length+' products</p>'+review+'</div>',button('Back','res-import-back')+button('Confirm import','res-import-commit',{variant:'primary'}));
+    showProductImportReview(catalogFeed.products,{sample:true});
   });
+
+  function productImportFeedback({count,added,updated}){
+    const products=quantity=>quantity+(quantity===1?' product':' products');
+    const parts=[];
+    if(added>0)parts.push(products(added)+' added to library');
+    if(updated>0)parts.push(products(updated)+' updated');
+    return parts.join(' · ')||products(count)+' imported';
+  }
+
   H.action('res-import-commit',async el=>{
     if(liveData){
       if(!catalogReview)return;
@@ -411,19 +459,23 @@
         const result=await catalogRequest({action:'import',revision:catalogReview.revision,productIds});
         catalogReview=null;
         storedProducts=null;
-        H.refreshFeaturedProducts?.();
         H.close();
-        if(result.count>0&&await H.setup?.complete('products',undefined,setup))return;
-        H.render();H.toast(result.count+' products imported');
+        const returned=result.count>0&&await H.setup?.complete('products',undefined,setup);
+        if(!returned)H.render();
+        H.toast(productImportFeedback(result));
       }catch(err){error('res-import-error',err.message);}
       finally{el.disabled=false;}
       return;
     }
 
     const list=[...rows('products')], items=catalogFeed.products;
+    let added=0;
     for (const row of items) {
       const pos=list.findIndex(item=>item.sku===row.sku);
-      if(pos===-1) list.push({...row,updated:stamp(),mockFields:mockFields('products',row).filter(key=>key!=='updated')});
+      if(pos===-1) {
+        added++;
+        list.push({...row,updated:stamp(),mockFields:mockFields('products',row).filter(key=>key!=='updated')});
+      }
       else {
         const previous=list[pos];
         const retained=mockFields('products',previous).filter(key=>key!=='price' && key!=='updated');
@@ -431,7 +483,8 @@
         list[pos]={...previous,price:row.price,updated:stamp(),mockFields:retained};
       }
     }
-    saveRows('products',list);H.set('setup-products',true);H.close();H.render();H.toast(items.length+' products imported');
+    saveRows('products',list);H.set('setup-products',true);H.close();H.render();
+    H.toast(productImportFeedback({count:items.length,added,updated:items.length-added}));
   });
 
   function importCoupons(items,source) {
@@ -528,7 +581,8 @@
   const hasQuestionOptions = type => type === 'single_choice' || type === 'multiple_choice';
   const questionOptions = q => hasQuestionOptions(questionType(q)) ? q.options : [];
   const ratingNumbers = scale => Array.from({length:scale || 5},(_,i)=>i+1);
-  const answerDescription = q => questionType(q)==='rating' ? 'Rating · 1–'+(q.ratingScale||5)
+  const ratingDescription = scale => 'Rating · 1–'+(scale||5);
+  const answerDescription = q => questionType(q)==='rating' ? ratingDescription(q.ratingScale)
     : questionType(q)==='text_input' ? 'Short answer text' : q.options.join(' · ');
   const newQuestion = () => ({ id:crypto.randomUUID(), prompt:'', options:['',''], origin:{kind:'custom'} });
   const scopeSurveyKey = (key,id) => key+'-'+surveyDraftOwner+'-'+id;
@@ -604,11 +658,7 @@
       rule.dimensionKey.replaceAll('_',' ')+' '+describe(rule.snFilter||rule.value)).join(' · ') || 'Audience not set';
     return Object.values(row.dimensions).filter(Boolean).map(describe).join(' · ') || 'Audience not set';
   }
-  const surveyDate=(row,value,separator)=>value?(row.liveSummary?value.slice(0,16).replace('T',separator)+' UTC':value.replace('T',separator)):'—';
-  function surveySchedule(row) {
-    return surveyDate(row,row.startsAt,' · ') + ' → ' + surveyDate(row,row.endsAt,' · ');
-  }
-  function surveyListSchedule({startsAt,endsAt,liveSummary}) {
+  function surveySchedule({startsAt,endsAt,liveSummary}) {
     if(!startsAt&&!endsAt)return 'No schedule';
     const dateTime=value=>value.slice(0,16).replace('T',' · ');
     const timezone=liveSummary?' UTC':'';
@@ -683,9 +733,9 @@
   function surveyList(query) {
     const chosen = query?.get('status') || '';
     const items = rows('surveys').map(surveyRecord).filter(row => !chosen || surveyPhase(row) === chosen);
-    const controls = '<div class="survey-list-tools">'
-      + field('Survey status', '<select data-change="op-survey-filter">' + ['', 'Draft', 'Upcoming', 'Active', 'Paused', 'Ended', ...(hostedBrandHub?['Unscheduled']:[])]
-        .map(status => opt(status, chosen, status || 'All statuses')).join('') + '</select>') + '</div>';
+    const filters = '<select aria-label="Survey status" aria-controls="survey-list" data-change="op-survey-filter">'
+      + ['', 'Draft', 'Upcoming', 'Active', 'Paused', 'Ended', ...(hostedBrandHub?['Unscheduled']:[])]
+        .map(status => opt(status, chosen, status || 'All statuses')).join('') + '</select>';
     const body = items.map(row => {
       const count = filledCards(row), phase = surveyPhase(row), audience = audienceText(row);
       const term = [row.name, row.purpose, audience, phase].join(' ').toLowerCase();
@@ -693,16 +743,25 @@
         + '<td><button class="survey-title-link" data-do="res-survey-open" data-id="' + h(row.id) + '"><strong>' + h(row.name) + '</strong></button> '
         + rowTag('surveys',row,['name','questions','status','updated']) + '</td><td>' + row.questions.length + '</td>'
         + '<td>' + h(audience) + '</td><td class="survey-status">' + badge(phase) + '</td>'
-        + '<td class="survey-schedule">' + surveyListSchedule(row) + '</td><td>' + count + '</td><td>' + h(row.updated) + '</td>'
+        + '<td class="survey-schedule">' + surveySchedule(row) + '</td><td>' + count + '</td><td>' + h(row.updated) + '</td>'
         + '<td>' + H.rowActionMenu(row.name,button('View results','survey-results',{attrs:{'data-id':row.id}}),
           button('Duplicate survey','survey-copy',{attrs:{'data-id':row.id}}),surveyStatusAction(row,phase)) + '</td></tr>';
     }).join('');
-    const responseHeader = '<th scope="col" title="Each Magnet that submitted during the scheduled period is counted once.">Magnets <span class="survey-response-label">with responses</span></th>';
-    const headers = ['Survey name', 'Question count', 'Audience', 'Status', 'Schedule'].map(title => '<th scope="col">' + title + '</th>').join('')
-      + responseHeader + '<th scope="col">Last updated</th><th scope="col">Actions</th>';
-    return head('Survey', 'Manage the questions and audiences for this channel.', button('New survey','res-survey-new',{variant:'primary',icon:'plus'}),
-      H.pageSearch('Search Surveys','survey-search',{placeholder:'Search surveys',attrs:{'aria-controls':'survey-list'}}))
-      + '<section id="survey-list" class="panel survey-list">' + controls + '<div class="table-scroll" role="region" tabindex="0" aria-label="Surveys"><table class="data-table"><thead><tr>'
+    const headers = H.columnHeaders([
+      ['Survey name','The name assigned to the survey. Select it to view the survey.'],
+      ['Question count','The total number of questions in the survey.'],
+      ['Audience','The saved audience or targeting criteria used to decide who can see the survey.'],
+      ['Status','The survey lifecycle state, such as Draft, Upcoming, Active, Paused, or Ended.'],
+      ['Schedule','The planned start and end of the survey, shown in UTC when times are available.'],
+      ['Magnets with responses','The number of distinct magnets that submitted during the scheduled period. Each magnet is counted once.',
+        {content:'Magnets <span class="survey-response-label">with responses</span>'}],
+      ['Last updated','The most recent recorded update date for this survey.'],
+      ['Actions','The available actions for this survey, such as viewing results or duplicating it.']
+    ]);
+    return H.head({title:'Survey',desc:'Manage the questions and audiences for this channel.',
+      actions:button('New survey','res-survey-new',{variant:'primary',icon:'plus'}),filters,
+      search:H.pageSearch('Search Surveys','survey-search',{placeholder:'Search surveys',attrs:{'aria-controls':'survey-list'}})})
+      + '<section id="survey-list" class="panel survey-list"><div class="table-scroll" role="region" tabindex="0" aria-label="Surveys"><table class="data-table"><thead><tr>'
       + headers + '</tr></thead><tbody>' + body + '</tbody></table></div>'
       + errorBox('survey-list-error') + '<p class="res-table-empty muted" data-list-empty' + (items.length ? ' hidden' : '') + '>No surveys match this view.</p>'
       + H.listFooter(items.length,'survey',{size:surveyPageSize})+'</section>';
@@ -728,27 +787,45 @@
     const distribution = blocks.map((q,i) => {
       const heading = '<h3>' + (i+1) + '. ' + h(q.prompt) + '</h3>';
       const answered = q.answered ?? q.options.reduce((sum,[,count])=>sum+count,0);
+      const average = q.type==='rating' && q.average!=null ? 'Average '+q.average.toFixed(1)+' / '+q.ratingScale+' · ' : '';
+      const details = answered ? '<p class="muted survey-answer-meta">'+average+answered+(answered===1?' card answered':' cards answered')+'</p>' : '';
+      let content;
       if(q.type==='text_input') {
         const responses = q.options.map(([label,count])=>'<li><span>'+h(label)+'</span><span>'+count+'</span></li>').join('');
-        return '<article class="survey-answer-block">'+heading+'<p class="muted">'+answered+' cards answered</p>'+
-          (responses?'<ul class="survey-text-results">'+responses+'</ul>':'<p class="muted">No text responses.</p>')+'</article>';
+        content = responses ? '<ul class="survey-text-results" role="list">'+responses+'</ul>' : '<p class="muted">No text responses.</p>';
+      } else if (!filled && !answered) {
+        content = q.type==='rating' ? '<p class="muted">'+h(ratingDescription(q.ratingScale))+'</p>' :
+          '<ul class="survey-answer-choices">'+q.options.map(([label])=>'<li>'+h(label)+'</li>').join('')+'</ul>';
+      } else {
+        const bars = q.options.map(([label,count]) => {
+          const pct = answered ? Math.round(count / answered * 100) : 0;
+          const track = answered ? '<div class="survey-option-bar-track" aria-hidden="true"><span style="width:'+pct+'%"></span></div>' : '';
+          return '<li><div class="survey-option-bar-head"><span>'+h(label)+'</span><span class="survey-option-value">'+count+' · '+pct+
+            '%</span></div>'+track+'</li>';
+        }).join('');
+        content = '<ul class="survey-option-bars" role="list">'+bars+'</ul>';
       }
-      const details = q.type==='rating' ? '<p class="muted">'+
-        (q.average==null?'No ratings yet.':'Average '+q.average.toFixed(1)+' / '+q.ratingScale+' · ')+answered+' cards answered</p>'
-        : q.type==='multiple_choice' ? '<p class="muted">'+answered+' cards answered</p>' : '';
-      const bars = q.options.map(([label,count]) => {
-        const pct = answered ? Math.round(count / answered * 100) : 0;
-        return '<div><div class="survey-option-bar-head"><span>' + h(label) + '</span><span>' + count + ' · ' + pct
-          + '%</span></div><div class="survey-option-bar-track"><span style="width:' + pct + '%"></span></div></div>';
-      }).join('');
-      return '<article class="survey-answer-block">'+heading+details+'<div class="survey-option-bars">'+bars+'</div></article>';
+      return '<article class="survey-answer-block">'+heading+details+content+'</article>';
     }).join('');
-    const actions=H.link('View analytics','/brand/analytics')+H.link(canEditSurvey(row)?'Edit survey':'View survey',openSurvey(row.id));
-    return H.head({title:row.name,desc:'Survey results',back:surveyListLink(),actions})
-      + '<div class="res-form">' + panel('Current period results', '<div class="survey-overview"><div><strong data-filled>' + filled
-        + '</strong><span>Cards filled</span></div><div><strong>' + h(surveyPhase(row)) + '</strong><span>' + h(surveySchedule(row)) + '</span></div></div>',
-        row.liveSummary?'':tag('Sample aggregate for the saved survey period. Preview answers are excluded.'))
-      + panel('Answer insights', (filled ? '' : '<p class="muted">No recorded completions in this period.</p>') + distribution, filled&&!row.liveSummary ? tag('Sample results preserve the questions and options as answered.') : '') + '</div>';
+    const actions=H.link(canEditSurvey(row)?'Edit survey':'View survey',openSurvey(row.id));
+    const overviewNote=row.liveSummary?'':tag('Sample aggregate for the saved survey period. Preview answers are excluded.');
+    const insightsNote=filled&&!row.liveSummary?tag('Sample results preserve the questions and options as answered.'):'';
+    return H.head({title:'Survey results',desc:row.name,back:surveyListLink(),actions}) + `
+      <div class="survey-results">
+        <section aria-labelledby="survey-results-overview">
+          <header class="survey-section-heading"><h2 id="survey-results-overview">Current period results</h2>${overviewNote}</header>
+          <dl class="survey-overview">
+            <div><dt>Cards filled</dt><dd data-filled>${filled}</dd></div>
+            <div><dt>Status</dt><dd>${badge(surveyPhase(row))}</dd></div>
+            <div class="survey-overview-schedule"><dt>Schedule</dt><dd>${surveySchedule(row)}</dd></div>
+          </dl>
+        </section>
+        <section aria-labelledby="survey-results-insights">
+          <header class="survey-section-heading"><h2 id="survey-results-insights">Answer insights</h2>${insightsNote}</header>
+          ${filled?'':'<p class="survey-results-empty">'+icon('info',16)+'<span>No recorded completions in this period.</span></p>'}
+          <div>${distribution}</div>
+        </section>
+      </div>`;
   }
 
   const surveyQuestionTag = (id,q) => seeds.surveys.some(s => s.id === id && s.questions.some(seed => seed.prompt === q.prompt && same(seed.options,q.options)))
@@ -787,11 +864,11 @@
   function surveyConfigSection(number,title,body,requirement='') {
     const headingId = 'survey-config-'+number;
     const requirementId = headingId+'-requirement';
-    return '<section class="panel survey-config-card" data-survey-config-section aria-labelledby="'+headingId+'"'+
+    return '<section class="survey-config-section" data-survey-config-section aria-labelledby="'+headingId+'"'+
       (requirement?' aria-describedby="'+requirementId+'"':'')+'>'+
-      '<header class="panel-head"><h2 class="survey-config-title" id="'+headingId+'"><span aria-hidden="true" class="survey-config-number">'+number+
+      '<header class="survey-section-heading"><h2 class="survey-config-title" id="'+headingId+'"><span aria-hidden="true" class="survey-config-number">'+number+
       '</span>'+h(title)+'</h2>'+(requirement?'<span id="'+requirementId+'" class="survey-config-requirement">'+h(requirement)+'</span>':'')+
-      '</header><div class="panel-body">'+body+'</div></section>';
+      '</header><div>'+body+'</div></section>';
   }
   function configFields(row) {
     const purpose=surveyPurposes.includes(row.purpose)?row.purpose:'';
@@ -833,8 +910,8 @@
       + kv('Audience',audienceText(row),row.liveSummary||hostedBrandHub?'':tag('Audience dimensions use sample values in this workspace.')) + kv('Completion',row.completion)
       + kv('Same card can answer',row.repeatDays ? 'After ' + row.repeatDays + ' days' : 'Once during this survey')
       + (H.channel?.() === 'amazon' ? '' : kv('Survey points',points));
-    const details='<details class="panel survey-review-details"><summary class="panel-head"><span>Survey details</span>'+icon('chevron-down',16)+'</summary>'
-      + '<div class="panel-body survey-review-detail-groups"><section><h3>Survey information</h3><div class="survey-review-facts">'+information+'</div></section>'
+    const details='<details class="survey-review-details" open><summary class="survey-section-heading"><span>Survey details</span>'+icon('chevron-down',16)+'</summary>'
+      + '<div class="survey-review-detail-groups"><section><h3>Survey information</h3><div class="survey-review-facts">'+information+'</div></section>'
       + '<section><h3>Delivery &amp; responses</h3><div class="survey-review-facts">'+delivery+'</div>'
       + (H.channel?.() !== 'amazon' && (readOnly||!hostedBrandHub)?'<div class="survey-review-points-action">'+pointsAction+'</div>':'')
       + '</section></div></details>';
@@ -844,8 +921,10 @@
       return '<li><div class="survey-review-question-meta"><span>Question '+(i+1)+'</span><span class="res-chip">'+h(label)+'</span></div>'
         + surveyPreviewQuestion(q,i,{readOnly:true}) + '</li>';
     }).join('');
-    return details + panel('Questions & answers','<ol class="survey-review-answer-list" role="list">'+questions+'</ol>',
-      readOnly?rowTag('surveys',row,['questions']):'',true);
+    return details + '<section class="survey-review-answers" aria-labelledby="survey-review-answers-heading">'
+      + '<header class="survey-section-heading"><h2 id="survey-review-answers-heading">Questions &amp; answers</h2>'
+      + (readOnly?rowTag('surveys',row,['questions']):'')+'</header>'
+      + '<ol class="survey-review-answer-list" role="list">'+questions+'</ol></section>';
   }
   function viewSurvey(row) {
     const attrs = {'data-id': row.id};
@@ -881,6 +960,7 @@
         + '</div></div></section>' : panel('Publishing',surveyStatusField(row)))
       + errorBox('res-survey-error') + '</div>';
   }
+  H.surveyName = id => find('surveys',id)?.name;
   H.page(surveyPath, (path,query) => {
     clearTimeout(scheduleTimer);
     if(hostedBrandHub&&!storedSurveys)return H.head({title:'Survey',desc:'Manage the questions and audiences for this channel.',back:surveyListLink()})+
@@ -1013,9 +1093,9 @@
       }
     }
     if(Number.isFinite(next))scheduleTimer=setTimeout(()=>{
-      const expanded=document.querySelector('.survey-review-details[open]');
+      const collapsed=document.querySelector('.survey-review-details:not([open])');
       H.render();
-      if(expanded)document.querySelector('.survey-review-details')?.setAttribute('open','');
+      if(collapsed)document.querySelector('.survey-review-details')?.removeAttribute('open');
     },Math.min(next-now,2147483647));
   });
   H.action('res-survey-retry',()=>{surveyReadError='';H.render();});
@@ -1415,8 +1495,8 @@
       return '';
     }
     const status=storedCommunity?'':'<section class="community-surface" aria-live="polite">'+
-      (communityReadFailed==='auth'?'<p>Sign in to view Community.</p>'+H.settingsSignIn():
-        communityReadFailed?'<p role="alert">'+h(communityReadFailed)+'</p>'+button('Try again','res-community-retry'):'<p>Loading Community…</p>')+'</section>';
+      (communityReadFailed==='auth'?'<p>Sign in to view '+h(H.realVoiceLabel)+'.</p>'+H.settingsSignIn():
+        communityReadFailed?'<p role="alert">'+h(communityReadFailed)+'</p>'+button('Try again','res-community-retry'):'<p>Loading '+h(H.realVoiceLabel)+'…</p>')+'</section>';
     const view=H.renderLiveCommunity(path,q,storedCommunity,status,communityStorefronts);
     const id=q.get('detail');
     if(storedCommunity?.enabled && id)queueMicrotask(()=>{
@@ -1489,7 +1569,13 @@
     autoDetail('community',q);
     const rules=H.get('community-rule','Manually approved posts');
     const accountPanels=H.channel?.()==='amazon'?'':`<div class="grid-2">${officialAccounts()}${panel('Collection rules',kv('Non-official content',rules,defaultTag('community-rule','Example collection rule.')),button('Configure','res-rules'))}</div>`;
-    return head('Community','Manage approved posts and the products they feature.','',catalogSearch('community','Unified post feed'))+`<div class="stack">${H.resourceOps?.communityConfig()||''}${accountPanels}${table('community','Unified post feed',['Post','Original source','Product match','Display status','Last updated'],rows('community'),r=>[`<strong>${h(r.name)}</strong>`,h(r.source),h(find('products',r.product)?.name||'Needs review'),badge(r.status,r.status==='Visible'?'green':'neutral'),h(r.updated)],r=>[r.name,r.source,r.status].join(' '))}</div>`;
+    return head('Community','Manage approved posts and the products they feature.','',catalogSearch('community','Unified post feed'))+`<div class="stack">${H.resourceOps?.communityConfig()||''}${accountPanels}${table('community','Unified post feed',[
+      ['Post','The title or identifying text of the collected post.'],
+      ['Original source','The original platform or source of the post.'],
+      ['Product match','The catalog product linked to this post.'],
+      ['Display status','Whether the post is currently visible in the consumer experience.'],
+      ['Last updated','The most recent recorded update date for this post.']
+    ],rows('community'),r=>[`<strong>${h(r.name)}</strong>`,h(r.source),h(find('products',r.product)?.name||'Needs review'),badge(r.status,r.status==='Visible'?'green':'neutral'),h(r.updated)],r=>[r.name,r.source,r.status].join(' '))}</div>`;
   });
   H.action('res-rules',()=>H.dialog('Collection rules',`<div class="res-form">${field('Non-official content',select('res-post-rule',['Manually approved posts','Approved tagged posts','Official account only'],H.get('community-rule','Manually approved posts')),defaultTag('community-rule','Example collection rule.'))}</div>`,button('Cancel','res-close')+button('Save rules','res-save-rule',{variant:'primary'})));
   H.action('res-save-rule',()=>{H.set('community-rule',val('res-post-rule'));H.close();H.render();H.toast('Collection rules saved');});
@@ -1520,7 +1606,10 @@
 
   function membershipLevels(tiers, emptyMessage){
     return panel('Membership levels', tiers.length
-      ? '<div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">Level</th><th scope="col">Benefit</th></tr></thead><tbody>'+
+      ? '<div class="table-scroll"><table class="data-table"><thead><tr>'+H.columnHeaders([
+        ['Level','The name of the membership level.'],
+        ['Benefit','The perk available to members at this level.']
+      ])+'</tr></thead><tbody>'+
         tiers.map(({name,benefit})=>'<tr><th scope="row">'+h(name)+'</th><td>'+h(benefit)+'</td></tr>').join('')+'</tbody></table></div>'
       : '<p>'+h(emptyMessage)+'</p>', '', true);
   }
@@ -1647,7 +1736,10 @@
         membershipSettings('toki','Open Loyalty settings'),true);
     }
     return panel('Membership levels','<div class="table-scroll"><table class="data-table membership-levels">'+
-      '<thead><tr><th scope="col">Level</th><th scope="col">Benefits</th></tr></thead><tbody>'+
+      '<thead><tr>'+H.columnHeaders([
+        ['Level','The membership tier configured in the connected store.'],
+        ['Benefits','The perks recorded for that tier in the loyalty program.']
+      ])+'</tr></thead><tbody>'+
       tiers.map(({name,benefits})=>'<tr><th scope="row">'+h(name)+'</th><td>'+
         (benefits?.length?'<ul>'+benefits.map(label=>'<li>'+h(label)+'</li>').join('')+'</ul>':'—')+
         '</td></tr>').join('')+'</tbody></table></div>','',true);
@@ -1711,7 +1803,11 @@
     const toki=conn('toki'), tiers=H.get('membership-tiers',[]), synced=H.get('membership-sync','');
     const status=panel('Integration status',kv('Toki / Loyalty',toki?'Deep loyalty connected':'Deep loyalty required',tag('Simulated loyalty integration status.')),connectLink('toki',toki?'Manage connection':'Connect loyalty'));
     if(!toki || !tiers.length) return head('Membership','Map synced loyalty levels to benefits shown on household cards.')+`<div class="stack">${status}${toki?(H.resourceOps?.wallet()||''):''}${panel('Membership levels',`<p>${toki?'Sync levels from your connected sample loyalty account.':'Connect a loyalty account to sync its levels and map benefits.'}</p>`,toki?button('Sync membership levels','res-tier-sync',{variant:'primary'}):'')}</div>`;
-    return head('Membership','Map synced loyalty levels to benefits shown on household cards.',H.actionMenu('membership mapping',button('Preview','res-tier-preview'),button('Save mapping','res-tier-save',{variant:'primary'})))+`<div class="stack">${status}${toki?(H.resourceOps?.wallet()||''):''}${panel('Membership levels',kv('Last sync',synced),button('Sync levels','res-tier-sync'))}${panel('Level & benefits mapping',`<div class="table-scroll" role="region" tabindex="0" aria-label="Membership levels"><table class="data-table"><thead><tr><th>Source level</th><th>Consumer display name</th><th>Benefit</th></tr></thead><tbody>${tiers.map(t=>`<tr><td>${h(t.level)} ${tierTag(t,['level'])}</td><td data-res-tier-cell>${input('res-tier-name-'+t.id,t.display,'text',`aria-label="${h(t.level)} display name"`)} ${tierTag(t,['display'])}</td><td data-res-tier-cell>${input('res-tier-benefit-'+t.id,t.benefit,'text',`aria-label="${h(t.level)} benefit"`)} ${tierTag(t,['benefit'])}</td></tr>`).join('')}</tbody></table></div>`)}${errorBox('res-tier-error')}</div>`;
+    return head('Membership','Map synced loyalty levels to benefits shown on household cards.',H.actionMenu('membership mapping',button('Preview','res-tier-preview'),button('Save mapping','res-tier-save',{variant:'primary'})))+`<div class="stack">${status}${toki?(H.resourceOps?.wallet()||''):''}${panel('Membership levels',kv('Last sync',synced),button('Sync levels','res-tier-sync'))}${panel('Level & benefits mapping',`<div class="table-scroll" role="region" tabindex="0" aria-label="Membership levels"><table class="data-table"><thead><tr>${H.columnHeaders([
+      ['Source level','The membership tier name from the loyalty provider.'],
+      ['Consumer display name','The tier name shown to cardholders.'],
+      ['Benefit','The description of the membership perk shown to cardholders.']
+    ])}</tr></thead><tbody>${tiers.map(t=>`<tr><td>${h(t.level)} ${tierTag(t,['level'])}</td><td data-res-tier-cell>${input('res-tier-name-'+t.id,t.display,'text',`aria-label="${h(t.level)} display name"`)} ${tierTag(t,['display'])}</td><td data-res-tier-cell>${input('res-tier-benefit-'+t.id,t.benefit,'text',`aria-label="${h(t.level)} benefit"`)} ${tierTag(t,['benefit'])}</td></tr>`).join('')}</tbody></table></div>`)}${errorBox('res-tier-error')}</div>`;
   });
   H.action('res-tier-sync',()=>{
     if(!conn('toki'))return;

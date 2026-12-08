@@ -11,7 +11,7 @@ import { listCampaignsByCustomerId, listCouponDisplayCampaigns, type CouponDispl
 import { isHistoricalCouponSample, listCouponCatalog, listShopifyCouponDisplays } from "../repositories/hommio-coupon.repo.js";
 import { buildShopifyCouponDisplay, type ShopifyCouponDisplay } from "../shopify/coupon-display.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
-import { readStoredTokiCatalog, syncTokiCatalog } from "./admin-toki-catalog.js";
+import { syncTokiCatalog } from "./admin-toki-catalog.js";
 import { consumeShopifyCouponRecovery } from "./shopify-oauth.js";
 import { requireCurrentCustomer } from "./tenant-context.js";
 
@@ -110,39 +110,45 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
     const db = getSupabase();
     const readShopifyBinding = () => db.from("customer_shopify_config").select("shop_domain")
       .eq("customer_id",customerId).eq("status","active").not("access_token_ref","is",null).maybeSingle();
+    const readProvider = () => db.from("hommio_integration").select("status")
+      .eq("customer_id",customerId).eq("provider","toki").maybeSingle();
+    if (req.method === "GET" && pathname === endpoint + "/usage" && channel === "dtc") {
+      const { data, error } = await db.rpc("hommio_shopify_coupon_usage", { p_customer: customerId });
+      if (error && !["PGRST202", "42883"].includes(error.code)) throw error;
+      const rows = (data ?? []) as { coupon_id: string; issued: number; used: number }[];
+      json(res, 200, { usage: Object.fromEntries(rows.map(({ coupon_id, issued, used }) => [coupon_id, { issued, used }])) });
+      return;
+    }
     const hydrateCodes = channel === "dtc" && pathname === endpoint + "/shopify-codes";
     if (req.method === "GET" && (pathname === endpoint || hydrateCodes)) {
       const [rows, campaigns, connection, toki, displays] = await Promise.all([
         listCouponCatalog(customerId,channel),
         channel === "dtc" ? listCouponDisplayCampaigns(customerId) : [],
         channel === "dtc" && !hydrateCodes ? readShopifyBinding() : null,
-        channel === "dtc" ? db.from("hommio_integration").select("status").eq("customer_id",customerId)
-          .eq("provider","toki").maybeSingle() : null,
+        channel === "dtc" ? readProvider() : null,
         channel === "dtc" ? listShopifyCouponDisplays(customerId) : null,
       ]);
       if (connection?.error || toki?.error) throw connection?.error || toki?.error;
-      const source = channel === "amazon" ? "amazon" : toki?.data?.status === "ready" ? "toki" : "shopify";
-      if (source === "toki") {
-        if (hydrateCodes) { json(res,200,{displays:{}}); return; }
-        const shop = connection?.data?.shop_domain?.toLowerCase() ?? null;
-        const tokiCatalog = await readStoredTokiCatalog(customerId, shop);
-        json(res, 200, { channel, source, coupons: [], shop, canWrite: false, canSync: canWrite && Boolean(shop) && !tokiCatalog.needsMigration, tokiCatalog });
-        return;
-      }
+      const tokiBound = toki?.data?.status === "ready";
+      const source = channel === "amazon" ? "amazon" : "shopify";
       const byId = new Map(campaigns.map(c => [c.campaign_id,c]));
-      const byDiscount = new Map(campaigns.filter(c => c.shopify_discount_node_id).map(c => [c.shopify_discount_node_id,c]));
+      const byDiscount = new Map<string, (typeof campaigns)[number] | undefined>();
+      for (const campaign of campaigns) {
+        const id = campaign.shopify_discount_node_id;
+        if (id) byDiscount.set(id, byDiscount.has(id) ? undefined : campaign);
+      }
       const coupons = realCatalog(rows).filter(row => row.source === source).map(row => {
         const campaign = row.source === "shopify" ?
           (row.campaignId ? byId.get(row.campaignId) : byDiscount.get(row.externalId)) : undefined;
         return {...row,shopifyDisplay:displays?.get(row.id) ?? savedDiscountDisplay(campaign),
           importSource:row.externalId.startsWith("excel:")?"excel":undefined,campaignId:campaign?.campaign_id??null,
           shopifyLinked:Boolean(campaign?.shopify_discount_node_id),distributionMode:campaign?.distribution_mode,
-          campaignStatus:campaign?.status};
+          campaignStatus:campaign?.status,campaignStartsAt:campaign?.starts_at,campaignEndsAt:campaign?.ends_at};
       });
       const missing = source === "shopify" ? coupons.filter(row => shopifyDiscountId.test(row.externalId) &&
         !displays?.has(row.id) && !row.shopifyDisplay?.codes.length) : [];
       if (hydrateCodes) {
-        if (!missing.length) { json(res,200,{displays:{}}); return; }
+        if (tokiBound || !missing.length) { json(res,200,{displays:{}}); return; }
         shopifyImportCustomer = customerId;
         refreshingShopify = true;
         const snapshots = await readShopifyCodeDiscountsByIds(customerId,[...new Set(missing.map(row=>row.externalId))]);
@@ -153,7 +159,8 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
         }))});
         return;
       }
-      json(res,200,{channel,source,coupons,canWrite,shop:connection?.data?.shop_domain??null,needsShopifyCodes:missing.length>0});
+      json(res,200,{channel,source,coupons,canWrite:canWrite&&!tokiBound,tokiBound,
+        shop:connection?.data?.shop_domain??null,needsShopifyCodes:!tokiBound&&missing.length>0});
       return;
     }
     if (channel !== "dtc") {
@@ -169,38 +176,35 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
       errorJson(res,405,"Coupons and their codes are read-only.");
       return;
     }
-    if (req.method === "POST" && pathname === endpoint + "/imports/excel") {
-      finishAttempt = await setupAttempt(req, res, customerId, channel, "coupons");
-      const body = await readJsonBody<{ rows?: unknown }>(req, 64_000);
-      const imported = await importCouponWorkbookRows(customerId, parseCouponWorkbookRows(body.rows));
-      await finishAttempt?.("succeeded");
-      json(res, 200, { imported });
-      return;
-    }
-    const readProvider = () => db.from("hommio_integration").select("status")
-      .eq("customer_id",customerId).eq("provider","toki").maybeSingle();
     if (req.method === "GET" && pathname === endpoint+"/imports") {
       const [provider,campaigns,connection] = await Promise.all([
         readProvider(),shopifyCandidates(customerId),readShopifyBinding(),
       ]);
       if (provider.error) throw provider.error;
       if (provider.data?.status === "ready") {
-        errorJson(res,409,"Toki manages this brand's redemption options. Manage coupon rules in Toki.");
+        errorJson(res,409,"Toki manages new rewards. Previously issued coupons keep their original terms.");
       } else {
         const shopifyBound = connection.error ? null : Boolean(connection.data?.shop_domain?.trim());
         json(res,200,{campaigns,canWrite,shopifyBound});
       }
       return;
     }
-    const provider = await readProvider();
-    if (provider.error) throw provider.error;
     if (req.method === "POST" && pathname === endpoint + "/toki-sync") {
-      if (provider.data?.status !== "ready") errorJson(res, 409, "Connect Toki before syncing its redemption catalog.");
-      else await syncTokiCatalog(res, customerId);
+      await syncTokiCatalog(res, customerId);
       return;
     }
+    const provider = await readProvider();
+    if (provider.error) throw provider.error;
     if (provider.data?.status==="ready") {
-      errorJson(res,409,"Toki manages this brand's redemption options. Manage coupon rules in Toki.");
+      errorJson(res,409,"Toki manages new rewards. Previously issued coupons keep their original terms.");
+      return;
+    }
+    if (req.method === "POST" && pathname === endpoint + "/imports/excel") {
+      finishAttempt = await setupAttempt(req, res, customerId, channel, "coupons");
+      const body = await readJsonBody<{ rows?: unknown }>(req, 64_000);
+      const imported = await importCouponWorkbookRows(customerId, parseCouponWorkbookRows(body.rows));
+      await finishAttempt?.("succeeded");
+      json(res, 200, { imported });
       return;
     }
     if (req.method === "GET" && pathname === endpoint+"/inventory") {

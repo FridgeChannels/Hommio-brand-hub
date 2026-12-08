@@ -62,7 +62,7 @@ test('legacy brand data survives editing two colors in the real consumer homepag
     const secondaryBefore=(await secondary.inputValue()).toLowerCase()
     assert.match(secondaryBefore,/^#[0-9a-f]{6}$/)
     assert.equal(await page.getByLabel('Brand name',{exact:true}).inputValue(),legacy.name)
-    assert.equal(await page.getByLabel('Website URL',{exact:true}).inputValue(),legacy.website)
+    assert.equal(await page.getByLabel('Official Website',{exact:true}).inputValue(),legacy.website)
     assert.ok(await page.locator('main img').evaluateAll((images,logo)=>images.some(img=>img.src===logo && img.complete && img.naturalWidth>0),logo))
     assert.equal(await page.getByLabel('Brand font').count(),0)
     const frameSrc=new URL(await page.locator('iframe[data-consumer-home]').getAttribute('src'),page.url())

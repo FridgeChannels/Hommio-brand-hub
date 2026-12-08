@@ -1,6 +1,8 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
+const {pathToFileURL}=require('node:url');
+const {join}=require('node:path');
 const origin=process.env.HUB_PREVIEW_ORIGIN||'http://127.0.0.1:4178';
 async function openLegacyHidden(page){
  const url=new URL(page.url());url.searchParams.set('tab','hidden');
@@ -13,7 +15,7 @@ test('Community proposal supports discovery, curation, undo, preview and analyti
    const context=await browser.newContext({viewport:{width,height:960}});
    const page=await context.newPage();page.setDefaultTimeout(3000);
    await page.goto(origin+'/brand/resources/community');
-   await page.getByRole('heading',{name:'Community Discovery',exact:true}).waitFor();
+   await page.getByRole('heading',{name:'RealVoice',exact:true}).waitFor();
    const start=page.getByRole('button',{name:'Start Discovery',exact:true});
    assert.equal(await start.isEnabled(),false);
    await page.getByRole('button',{name:'Instagram',exact:true}).click();
@@ -70,7 +72,7 @@ test('Community preserves channels, saved states, error recovery and one-second 
     await page.goto(origin+'/brand/resources/community/discovery');
     if(slug==='discovery')await page.goto(origin+'/brand/resources/community/library');
     await page.evaluate(()=>document.addEventListener('click',e=>window.communityStart=e.timeStamp,{once:true,capture:true}));
-    await page.getByRole('navigation',{name:'Community workspaces'}).getByRole('link',{name:label,exact:true}).click();
+    await page.getByRole('navigation',{name:'RealVoice workspaces'}).getByRole('link',{name:label,exact:true}).click();
     const switched=await paint(selector)-await page.evaluate(()=>window.communityStart);
     assert.ok(direct<1000&&switched>=0&&switched<1000);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -92,7 +94,7 @@ test('Community preserves channels, saved states, error recovery and one-second 
    await page.locator('[data-review-rating]').first().waitFor();
    assert.equal(await page.locator('[data-community-card="AMAZON-ISOLATED"]').count(),0,'Legacy social samples do not become Amazon reviews');
    assert.equal(await page.locator('[data-community-card="'+firstId+'"]').count(),0,'DTC posts stay isolated');
-   await page.getByRole('navigation',{name:'Community workspaces'}).getByRole('link',{name:'Discovery',exact:true}).click();
+   await page.getByRole('navigation',{name:'RealVoice workspaces'}).getByRole('link',{name:'Discovery',exact:true}).click();
    assert.equal(await page.getByRole('button',{name:'Amazon',exact:true}).getAttribute('aria-pressed'),'true');
    assert.equal(await page.getByLabel('Keywords',{exact:true}).count(),0);
    await page.getByLabel('Mockdata scenario',{exact:true}).selectOption('empty');
@@ -226,7 +228,7 @@ test('Search fields display social prefixes consistently for input, chips and sa
    const direct=await paint();
    await page.getByRole('link',{name:'Content Library',exact:true}).click();
    await page.evaluate(()=>document.addEventListener('click',e=>window.prefixEntryStart=e.timeStamp,{once:true,capture:true}));
-   await page.getByRole('navigation',{name:'Community workspaces'}).getByRole('link',{name:'Discovery',exact:true}).click();
+   await page.getByRole('navigation',{name:'RealVoice workspaces'}).getByRole('link',{name:'Discovery',exact:true}).click();
    const switched=await paint()-await page.evaluate(()=>window.prefixEntryStart);
    assert.ok(direct<1000&&switched>=0&&switched<1000);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -243,11 +245,11 @@ test('Community analytics live in the main Belonging region and legacy links ret
    const context=await browser.newContext({viewport:{width,height:960}});
    const page=await context.newPage();page.setDefaultTimeout(3000);
    await page.goto(origin+'/brand/resources/community');
-   const nav=page.getByRole('navigation',{name:'Community workspaces'});
+   const nav=page.getByRole('navigation',{name:'RealVoice workspaces'});
    assert.equal(await nav.getByRole('link',{name:'Analytics',exact:true}).count(),0);
    assert.equal(await nav.getByRole('link').count(),3);
    await page.goto(origin+'/brand/analytics?section=belonging&channel=dtc');
-   const belonging=page.getByRole('region',{name:'Belonging',exact:true});
+   const belonging=page.getByRole('region',{name:'RealVoice',exact:true});
    const count=belonging.locator('[data-community-metric]').filter({hasText:'Content Collected'}).locator('strong');
    const paint=async()=>{
     await count.scrollIntoViewIfNeeded();
@@ -324,7 +326,7 @@ test('Load mockdata demonstrates successful discovery and six media cards with r
    assert.equal(await page.locator('[data-preview-post]').count(),6);
    await page.reload();assert.equal(await page.locator('[data-preview-post]').count(),6);
    await page.goto(origin+'/brand/analytics?section=belonging');
-   const belonging=page.getByRole('region',{name:'Belonging',exact:true});
+   const belonging=page.getByRole('region',{name:'RealVoice',exact:true});
    assert.equal(await belonging.locator('[data-community-metric]').filter({hasText:'Content Collected'}).locator('strong').innerText(),'6');
    assert.equal(await belonging.locator('meter').count(),3);
    await page.goto(origin+'/brand/resources/community/preview');
@@ -340,18 +342,19 @@ test('Load mockdata demonstrates successful discovery and six media cards with r
 
 test('Standalone Belonging keeps the community report and omits legacy cards despite a saved layout',async()=>{
  const browser=await chromium.launch();
+ const shell=pathToFileURL(join(__dirname,'index.html')).href;
  try{
   for(const width of [1161,390]){
    const context=await browser.newContext({viewport:{width,height:960}});
    const page=await context.newPage();page.setDefaultTimeout(3000);
    for(const channel of ['dtc','amazon']){
     await page.goto('about:blank');
-    await page.goto(origin+'/brand/analytics?section=belonging&channel='+channel);
+    await page.goto(shell+'#/brand/analytics?section=belonging&channel='+channel);
     await page.evaluate(()=>Hub.set('overview-metric-layout',['active_household','related_product_clicks','synced_posts']));
     await page.reload();
     assert.equal(await page.locator('[data-analyse-metric="related_product_clicks"], [data-analyse-metric="synced_posts"]').count(),0);
     assert.equal(await page.getByRole('button',{name:'Metric library',exact:true}).count(),0);
-    const belonging=page.getByRole('region',{name:'Belonging',exact:true});
+    const belonging=page.getByRole('region',{name:'RealVoice',exact:true});
     assert.equal(await belonging.getByRole('heading',{name:'Related product clicks',exact:true}).count(),0);
     assert.equal(await belonging.getByRole('heading',{name:'Synced posts',exact:true}).count(),0);
     assert.equal(await belonging.locator('[data-community-metric]').count(),6);
@@ -397,7 +400,7 @@ test('Discovery uses six local brand logos and preserves mouse and keyboard sele
    await page.goto(origin+'/brand/resources/products');
    if(width===390)await page.getByRole('button',{name:'Open navigation',exact:true}).click();
    await page.evaluate(()=>document.addEventListener('click',e=>window.brandIconEntry=e.timeStamp,{once:true,capture:true}));
-   await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Community',exact:true}).click();
+   await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'RealVoice',exact:true}).click();
    const switched=await paint()-await page.evaluate(()=>window.brandIconEntry);
    assert.ok(direct<1000&&switched>=0&&switched<1000);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -448,7 +451,7 @@ test('Discovered content is visible by default and brands only hide or restore i
    assert.equal(await metric.innerText(),'2');
    assert.equal(await page.getByText('Selected Content',{exact:true}).count(),0);
    if(width===390)await page.getByRole('button',{name:'Open navigation',exact:true}).click();
-   await page.getByRole('link',{name:'Community',exact:true}).click();
+   await page.getByRole('link',{name:'RealVoice',exact:true}).click();
    if(width===390)await page.getByRole('button',{name:'Open navigation',exact:true}).click();
    await page.evaluate(()=>document.addEventListener('click',event=>window.visibleMetricStart=event.timeStamp,{once:true,capture:true}));
    await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Analytics',exact:true}).click();

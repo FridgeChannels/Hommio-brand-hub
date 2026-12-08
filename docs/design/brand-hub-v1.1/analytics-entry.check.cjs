@@ -1,9 +1,77 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
+const {readFileSync}=require('node:fs');
 const {pathToFileURL}=require('node:url');
 const {join}=require('node:path');
 const origin=process.env.HUB_PREVIEW_ORIGIN||'http://127.0.0.1:4180';
+
+test('RealVoice names the Analytics report and the Resources entry on both channels', async () => {
+  const browser = await chromium.launch();
+  try {
+    const shell = readFileSync(join(__dirname, 'index.html'), 'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
+    for (const [channel, width] of [['dtc', 809], ['amazon', 1600]]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      page.setDefaultTimeout(3500);
+      await page.route(origin + '/brand/**', route => route.request().resourceType() === 'document'
+        ? route.fulfill({ contentType: 'text/html', body: shell }) : route.continue());
+      await page.route(origin + '/api/**', route => {
+        const { pathname } = new URL(route.request().url());
+        const fixtures = {
+          '/api/auth/me': { customer: { id: 824, nickname: 'QA brand' }, access: { canWriteConfig: true } },
+          '/api/admin/dashboard-metrics': { readings: [], community: { enabled: true, total: 3, productClicks: 0, posts: [], products: [] } },
+          '/api/admin/community': { channel, enabled: true, posts: [], discovery: {
+            revision: 1, criteria: { platforms: ['Instagram'], keywords: ['RealVoice fixture'], hashtags: [], accounts: [] }, run: null,
+          } },
+          '/api/reorder/amazon-setup': { sellingAccounts: [] },
+        };
+        return route.fulfill({ json: fixtures[pathname] || {} });
+      });
+      await page.goto(origin + '/brand/resources/community/analytics?channel=' + channel);
+      await page.waitForURL(/\/brand\/analytics\?.*section=belonging/);
+      const report = page.locator('#analytics-belonging');
+      const inventory = report.locator('[data-community-metric]').filter({ hasText: 'Published & visible content' }).getByText('3', { exact: true });
+      async function painted(locator) {
+        await locator.waitFor();
+        await locator.scrollIntoViewIfNeeded();
+        return locator.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))));
+      }
+      async function clickAndPaint(link, field) {
+        await page.evaluate(() => document.addEventListener('click', () => performance.mark('realvoice-navigation'), { once: true, capture: true }));
+        await link.click();
+        return await painted(field) - await page.evaluate(() => performance.getEntriesByName('realvoice-navigation').at(-1).startTime);
+      }
+      const reportDirect = await painted(inventory);
+      const entry = page.locator('#nav-resources a[href="/brand/resources/community"]');
+      assert.deepEqual({
+        report: await report.getByRole('heading', { level: 2 }).first().innerText(),
+        accessibleName: await report.getAttribute('aria-label'),
+        entry: await entry.innerText(),
+      }, { report: 'RealVoice', accessibleName: 'RealVoice', entry: 'RealVoice' });
+      await entry.click();
+      await page.waitForURL(origin + '/brand/resources/community');
+      await page.getByRole('main').getByRole('heading', { name: 'RealVoice', exact: true, level: 1 }).waitFor();
+      await page.getByRole('navigation', { name: 'Breadcrumb' }).getByText('RealVoice', { exact: true }).waitFor();
+      assert.equal(await entry.getAttribute('aria-current'), 'page');
+      const savedKeyword = page.getByRole('button', { name: 'Remove RealVoice fixture', exact: true });
+      if (channel === 'dtc') await savedKeyword.waitFor();
+      const analytics = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Analytics', exact: true });
+      const reportClick = await clickAndPaint(analytics, inventory);
+      assert.ok(reportDirect < 1000 && reportClick >= 0 && reportClick < 1000, `Analytics ${reportDirect}/${reportClick} ms`);
+      console.log(`${channel} RealVoice report inventory ${Math.round(reportDirect)}/${Math.round(reportClick)} ms (legacy URL/sidebar)`);
+      if (channel === 'dtc') {
+        const resourceClick = await clickAndPaint(entry, savedKeyword);
+        await page.reload({ waitUntil: 'commit' });
+        const resourceDirect = await painted(savedKeyword);
+        assert.ok(resourceClick >= 0 && resourceClick < 1000 && resourceDirect < 1000, `Discovery ${resourceDirect}/${resourceClick} ms`);
+        console.log(`DTC RealVoice saved keyword ${Math.round(resourceDirect)}/${Math.round(resourceClick)} ms (direct/sidebar)`);
+      }
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
 
 test('Analytics omits the Business section and keeps Overview revenue for both channels', async () => {
   const browser = await chromium.launch();
@@ -126,7 +194,7 @@ test('Hosted Analytics shows KPIs, accurate trend types and sortable reports for
     await metric('points_action_completion').getByText('Complete survey', { exact: true }).waitFor();
     await metric('coupon_funnel').getByText('Store visits with a coupon', { exact: true }).waitFor();
     assert.equal(await metric('coupon_funnel').locator('[data-chart-kind="funnel"]').count(), 0);
-    const belonging = page.getByRole('region', { name: 'Belonging', exact: true });
+    const belonging = page.getByRole('region', { name: 'RealVoice', exact: true });
     await belonging.getByText('Published & visible content', { exact: true }).waitFor();
     assert.equal(await belonging.locator('[data-community-metric]').count(), 4);
     const content = belonging.getByRole('table');
@@ -175,7 +243,7 @@ test('Hosted Analytics distinguishes loading, zero counts, missing ratios and in
     await metric('search_hit_rate').getByText('—', { exact: true }).waitFor();
     await metric('cumulative_revenue').getByText('Overlapping report periods', { exact: true }).waitFor();
     assert.equal(await metric('cumulative_revenue').locator('strong').count(), 0);
-    await page.getByText('Awaiting written authorization for Community.').waitFor();
+    await page.getByText('Awaiting written authorization for RealVoice.').waitFor();
     assert.equal(await page.getByRole('region', { name: 'Rewards', exact: true }).count(), 0);
 
     reports[1].currency = 'CAD';
@@ -316,13 +384,25 @@ test('Hosted Analytics always renders the complete channel catalog without metri
   }
 });
 
-test('Hosted Belonging uses the shared CTA palette and keeps the channel inventory visible', async () => {
+test('Analytics shows section dividers and consistent RealVoice cards on both channels', async () => {
   const browser = await chromium.launch();
   try {
-    for (const width of [768, 1024, 1194, 1440, 1920]) {
+    const shell = readFileSync(join(__dirname, 'index.html'), 'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
+    for (const [width, zoom] of [[809, 1], [1024, 1], [1440, 1], [1920, 1], [1150, 1.5]]) {
       const context = await browser.newContext({ viewport: { width, height: 886 } });
       const page = await context.newPage();
       page.setDefaultTimeout(2500);
+      await page.route(origin + '/brand/**', route => route.request().resourceType() === 'document'
+        ? route.fulfill({ contentType: 'text/html', body: shell }) : route.continue());
+      await page.route(origin + '/api/**', route => {
+        const { pathname } = new URL(route.request().url());
+        const fixtures = {
+          '/api/auth/me': { customer: { id: 824, nickname: 'Analytics layout fixture' }, access: { canWriteConfig: true } },
+          '/api/admin/products': { products: [] },
+        };
+        return route.fulfill({ json: fixtures[pathname] || {} });
+      });
+      await page.addInitScript(value => { document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.zoom = value; }); }, zoom);
       await page.route('**/api/admin/dashboard-metrics?*', route => {
         const amazon = new URL(route.request().url()).searchParams.get('channel') === 'amazon';
         const title = amazon ? 'Amazon review' : 'Instagram post';
@@ -333,7 +413,7 @@ test('Hosted Belonging uses the shared CTA palette and keeps the channel invento
             products: [{ title: 'Honey oat bars', clicks: 2 }] },
         } });
       });
-      const panel = page.getByRole('region', { name: 'Belonging', exact: true });
+      const panel = page.getByRole('region', { name: 'RealVoice', exact: true });
       const cards = panel.locator('[data-community-metric]');
       async function inventoryPaint(value) {
         const count = cards.filter({ hasText: 'Published & visible content' }).locator('strong').getByText(value, { exact: true });
@@ -344,28 +424,64 @@ test('Hosted Belonging uses the shared CTA palette and keeps the channel invento
           resolve({ time: performance.now(), visible: rect.top >= 0 && rect.bottom <= innerHeight && rect.width > 0 });
         }))));
       }
+      const activeHouseholds = page.locator('[data-analyse-metric="active_household"]').getByText('37', { exact: true });
+      async function activeHouseholdPaint() {
+        await activeHouseholds.waitFor();
+        return activeHouseholds.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+          const rect = el.getBoundingClientRect();
+          resolve(rect.top >= 0 && rect.bottom <= innerHeight ? performance.now() : Infinity);
+        }))));
+      }
+      await page.goto(origin + '/brand/analytics?channel=dtc', { waitUntil: 'commit' });
+      const activeDirect = await activeHouseholdPaint();
       await page.goto(origin + '/brand/analytics?channel=dtc&section=belonging', { waitUntil: 'commit' });
       const direct = await inventoryPaint('3');
       assert.deepEqual(await cards.locator('span').allTextContents(), ['Published & visible content', 'Impressions', 'Content Clicks', 'Product Clicks']);
-      const colors = await panel.evaluate(section => {
-        const probe = document.createElement('span');
-        probe.style.color = 'var(--primary)';
-        probe.style.backgroundColor = 'color-mix(in srgb, var(--selected-background) 40%, var(--surface))';
-        document.body.append(probe);
-        const primary = getComputedStyle(probe).color;
-        const tint = getComputedStyle(probe).backgroundColor;
-        probe.remove();
-        const color = selector => getComputedStyle(section.querySelector(selector)).color;
-        return {
-          primary, tint,
-          heading: color(':scope > h2'),
-          metric: color('[data-community-metric] strong'),
-          report: getComputedStyle(section.querySelector('.community-analytics')).backgroundColor,
-        };
-      });
-      assert.equal(colors.heading, colors.primary);
-      assert.equal(colors.metric, colors.primary);
-      assert.equal(colors.report, colors.tint);
+      async function verifyLayout() {
+        const styles = await panel.evaluate(section => {
+          const report = section.closest('.in-report');
+          const overview = report.querySelector('[aria-label="Overview"]');
+          const realVoice = section.querySelector('.community-analytics');
+          const overviewCard = overview.querySelector('.in-metric-card');
+          const boardDividers = [...report.querySelectorAll(':scope > .in-metric-board')].filter(board => board !== section).map(board => {
+            const style = getComputedStyle(board);
+            return style.borderBottomStyle === 'solid' && parseFloat(style.borderBottomWidth) > 0;
+          });
+          const cardStyle = card => {
+            const style = getComputedStyle(card);
+            return {
+              visibleBorder: ['Top', 'Right', 'Bottom', 'Left'].every(side =>
+                style['border' + side + 'Style'] === 'solid' && parseFloat(style['border' + side + 'Width']) > 0),
+              border: style.borderTopColor,
+              background: style.backgroundColor,
+              padding: style.padding,
+              radius: style.borderRadius,
+            };
+          };
+          return {
+            boardDividers,
+            realVoiceBorderWidth: getComputedStyle(section).borderBottomWidth,
+            overviewCard: cardStyle(overviewCard),
+            cards: [...report.querySelectorAll('.in-metric-card, .community-analytics [data-community-metric], .community-analytics .community-surface')].map(cardStyle),
+            heading: getComputedStyle(section.querySelector(':scope > h2')).color,
+            overviewHeading: getComputedStyle(overview.querySelector(':scope > h2')).color,
+            reportBackground: getComputedStyle(realVoice).backgroundColor,
+            reportPadding: getComputedStyle(realVoice).paddingInlineStart,
+            tableContained: [...section.querySelectorAll('.table-scroll')].every(table =>
+              table.getBoundingClientRect().right <= section.getBoundingClientRect().right + 1),
+          };
+        });
+        assert.equal(styles.realVoiceBorderWidth, '0px', 'RealVoice has no bottom divider');
+        assert.ok(styles.boardDividers.length >= 4 && styles.boardDividers.every(Boolean), 'other primary sections have visible bottom dividers');
+        assert.ok(styles.overviewCard.visibleBorder, 'the Analytics cards have visible borders');
+        for (const card of styles.cards) assert.deepEqual(card, styles.overviewCard, 'the cards share the same surface, border and padding');
+        assert.equal(styles.heading, styles.overviewHeading);
+        assert.equal(styles.reportBackground, 'rgba(0, 0, 0, 0)');
+        assert.equal(styles.reportPadding, '0px');
+        assert.ok(styles.tableContained);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+      await verifyLayout();
       assert.equal(await panel.locator('[data-analyse-metric]').count(), 0);
       await panel.getByRole('heading', { name: 'Content Performance', exact: true }).waitFor();
       await panel.getByRole('row', { name: /Instagram post.*Honey oat bars/ }).waitFor();
@@ -388,14 +504,20 @@ test('Hosted Belonging uses the shared CTA palette and keeps the channel invento
         window.belongingClickedAt = event.timeStamp;
       }, { capture: true, once: true }));
       await nav.click();
+      const activeSwitched = await activeHouseholdPaint();
       const switched = await inventoryPaint('3');
-      const clickTime = switched.time - await page.evaluate(() => window.belongingClickedAt);
-      assert.ok(direct.visible && switched.visible && direct.time < 1000 && clickTime >= 0 && clickTime < 1000, `${direct.time}/${clickTime}ms`);
-      console.log(`${width}px Belonging published and visible content 3 direct ${Math.round(direct.time)}ms / sidebar and scroll ${Math.round(clickTime)}ms`);
+      const clickedAt = await page.evaluate(() => window.belongingClickedAt);
+      const activeClick = activeSwitched - clickedAt;
+      const clickTime = switched.time - clickedAt;
+      assert.ok(activeDirect < 1000 && activeClick >= 0 && activeClick < 1000, `Active Household ${activeDirect}/${activeClick}ms`);
+      assert.ok(direct.visible && switched.visible && direct.time < 1000 && clickTime >= 0 && clickTime < 1000, `RealVoice ${direct.time}/${clickTime}ms`);
+      console.log(`${width}px @ ${zoom}: Active Household ${Math.round(activeDirect)}/${Math.round(activeClick)}ms, RealVoice content ${Math.round(direct.time)}/${Math.round(clickTime)}ms (direct/sidebar)`);
 
-      await page.getByLabel('Sales channel', { exact: true }).selectOption('amazon');
-      await page.waitForURL(/channel=amazon/);
+      const channelPicker = page.getByLabel('Sales channel', { exact: true });
+      await channelPicker.selectOption('amazon');
       await inventoryPaint('1');
+      assert.equal(await channelPicker.inputValue(), 'amazon');
+      await verifyLayout();
       await panel.getByRole('row', { name: /Amazon review.*Honey oat bars/ }).waitFor();
       assert.equal(await panel.getByText('Instagram post', { exact: true }).count(), 0);
       await page.goto(origin + '/brand/resources/community/analytics?channel=amazon');

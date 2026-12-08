@@ -41,8 +41,7 @@ export async function uploadToS3(buffer, { mimeType, folder, extension }) {
   }
 
   const bucket = process.env.S3_BUCKET;
-  const prefix = (process.env.S3_KEY_PREFIX || 'brand-colors').replace(/\/$/, '');
-  const key = `${prefix}/${folder}/${randomUUID()}.${extension}`;
+  const key = `${keyPrefix()}/${folder}/${randomUUID()}.${extension}`;
 
   await getS3Client().send(
     new PutObjectCommand({
@@ -54,6 +53,20 @@ export async function uploadToS3(buffer, { mimeType, folder, extension }) {
   );
 
   return buildPublicUrl(bucket, key);
+}
+
+function keyPrefix() {
+  return (process.env.S3_KEY_PREFIX || 'brand-colors').replace(/\/$/, '');
+}
+
+/** Return only URLs produced by the managed logo upload in this workspace. */
+export function managedLogoUrl(source) {
+  const bucket = process.env.S3_BUCKET;
+  if (!bucket || typeof source !== 'string') return null;
+  const base = buildPublicUrl(bucket, `${keyPrefix()}/logos/`);
+  if (!base.startsWith('https://') || !source.startsWith(base)) return null;
+  const filename = source.slice(base.length);
+  return /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.(png|jpeg|webp)$/i.test(filename) ? source : null;
 }
 
 function buildPublicUrl(bucket, key) {

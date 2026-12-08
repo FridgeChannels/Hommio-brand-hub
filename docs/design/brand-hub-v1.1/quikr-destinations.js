@@ -242,15 +242,20 @@
     const feedback=errors.length ? '<div class="callout qk-notice"><div role="alert">'+errors.map(error=>'<p>'+h(error)+'</p>').join('')+
       '</div>'+button('Retry','qk-retry')+'</div>' : '';
     const note=live
-      ? 'Quikr updates its guide from your product catalog, offers, campaigns and published links.'
+      ? 'Quikr updates its guide from your product catalog, offers, banners and published links.'
       : 'Sample workspace. Changes are saved in this browser.';
     const term=q.get('term');
     return H.head({title:'Quikr',desc:live ? 'Manage the action links customers can open from Quikr.' : 'Review the keywords and links customers use for each request.',
       actions:live&&canEdit&&liveState.shortcuts.value ? button('Add link','qk-add-link',{variant:'primary',icon:'plus'}) : ''})+
       (term ? '<p class="qk-query">Search term from analytics <strong>'+h(term)+'</strong></p>' : '')+feedback+
       '<p class="muted small qk-note">'+note+'</p><div class="panel"><div class="table-scroll" role="region" aria-label="Quikr request routing" tabindex="0">'+
-      '<table class="data-table qk-list" aria-label="Request configurations"><colgroup><col><col><col><col></colgroup>'+
-      '<thead><tr><th scope="col">Capability</th><th scope="col">'+(live ? 'Keywords and description' : 'Keywords')+'</th><th scope="col">Destination Link</th><th scope="col">Action</th></tr></thead>'+
+      '<table class="data-table qk-list" aria-label="Request configurations">'+
+      '<thead><tr>'+H.columnHeaders([
+        ['Capability','The type of request this Quikr shortcut handles.'],
+        [live?'Keywords and description':'Keywords','The words and context Quikr uses to match a request to this shortcut.'],
+        ['Destination Link','The page or experience a shopper opens from this shortcut.'],
+        ['Action','The available controls for this shortcut or brand link.']
+      ])+'</tr></thead>'+
       rows+'</table></div></div>';
   }
   H.page(route,page);

@@ -236,7 +236,7 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       assert.equal(noOverflow,true,`viewport ${width} zoom ${zoom}`);
       await page.getByRole('button',{name:'Next',exact:true}).click();
       await page.getByRole('button',{name:'Next',exact:true}).click();
-      const review=page.getByRole('region',{name:'Campaign review'});
+      const review=page.getByRole('region',{name:'Banner review'});
       await metricValue(review,'Matched cards').getByText('6',{exact:true}).waitFor();
       assert.equal(await review.getByRole('heading',{name:'Targeting rules',exact:true}).count(),1);
       assert.doesNotMatch(await review.innerText(),absent);
@@ -273,20 +273,20 @@ test('Banner first step offers five priority choices and puts Back at the upper 
     await blockDataRequests(page);
     await openNewBrowserDraft(page);
     const priority=page.getByRole('combobox',{name:'Priority',exact:true});
-    const back=page.getByRole('link',{name:'Back to campaigns',exact:true});
+    const back=page.getByRole('link',{name:'Back to banners',exact:true});
     const header=page.locator('main .page-head');
     const footer=page.locator('.mx-wizard-foot');
     await priority.waitFor();
     assert.deepEqual(await priority.getByRole('option').allTextContents(),['1','2','3','4','5']);
     assert.equal(await priority.inputValue(),'3');
-    assert.equal(await header.getByRole('link',{name:'Back to campaigns',exact:true}).count(),1);
-    assert.equal(await footer.getByRole('link',{name:'Back to campaigns',exact:true}).count(),0);
+    assert.equal(await header.getByRole('link',{name:'Back to banners',exact:true}).count(),1);
+    assert.equal(await footer.getByRole('link',{name:'Back to banners',exact:true}).count(),0);
     for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]){
       await page.setViewportSize({width,height:850});
       await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
       assert.ok(await back.evaluate(el=>el.getBoundingClientRect().right<=el.parentElement.querySelector('h1').getBoundingClientRect().left+1));
     }
-    await page.getByRole('textbox',{name:'Campaign name',exact:true}).fill('Five positions');
+    await page.getByRole('textbox',{name:'Banner name',exact:true}).fill('Five positions');
     await priority.selectOption('5');
     await footer.getByRole('button',{name:'Next',exact:true}).click();
     const switched=await visibleTime(priority,()=>footer.getByRole('button',{name:'Previous',exact:true}).click(),'5');
@@ -295,6 +295,8 @@ test('Banner first step offers five priority choices and puts Back at the upper 
     const direct=await visibleTime(priority,()=>page.reload({waitUntil:'domcontentloaded'}),'5');
     assert.ok(direct<1000&&switched<1000,`Saved priority direct/step ${direct}/${switched} ms`);
     console.log(`Saved Banner priority ${direct}/${switched} ms (direct/step)`);
+    await header.getByRole('link',{name:'Back to previous page',exact:true}).click();
+    await page.waitForURL(url=>url.pathname==='/brand/magnets/campaigns/new');
     await back.click();
     assert.equal(new URL(page.url()).pathname,'/brand/magnets/campaigns');
   } finally {
@@ -338,7 +340,7 @@ test('single-audience Creative combines product selection with image confirmatio
     await blockDataRequests(page);
     await openNewBrowserDraft(page);
     const next=page.getByRole('button',{name:'Next',exact:true});
-    await page.getByRole('textbox',{name:'Campaign name',exact:true}).fill('Winter Banner');
+    await page.getByRole('textbox',{name:'Banner name',exact:true}).fill('Winter Banner');
     await next.click();
     const group=audience(page,'Audience 1');
     await group.getByRole('combobox',{name:'Attribute',exact:true}).selectOption('purchase_intent');
@@ -378,7 +380,7 @@ test('audiences preview all matches independently without group priority', async
     let account=824;
     const blocked=await blockDataRequests(page,()=>account);
     await openNewBrowserDraft(page);
-    await page.getByRole('textbox',{name:'Campaign name',exact:true}).fill('Browser audience test');
+    await page.getByRole('textbox',{name:'Banner name',exact:true}).fill('Browser audience test');
     await page.getByRole('button',{name:'Next',exact:true}).click();
     const first=audience(page,'Audience 1'),second=audience(page,'Audience 2');
     await first.waitFor();
@@ -466,7 +468,7 @@ test('audiences preview all matches independently without group priority', async
     await experiences.waitFor();
     await page.getByRole('heading',{name:'Audience Segments',exact:true}).waitFor();
     assert.equal(await page.getByText(catalogProduct.title,{exact:true}).count(),1);
-    const review=page.getByRole('region',{name:'Campaign review'});
+    const review=page.getByRole('region',{name:'Banner review'});
     await metricValue(review,'Unique Households').getByText('18',{exact:true}).waitFor();
     assert.deepEqual(await review.locator('.ab-review-reach dt').allTextContents(),['Unique Households']);
     const groups=review.locator('.ab-review-segments li');
@@ -684,7 +686,7 @@ test('browser draft counts and experiences paint within one second across deskto
         reviewSwitch:await visibleTime(review,()=>openStep('04 Review')),
         reviewDirect:await visibleTime(review,()=>navigate('review'))
       };
-      assert.equal(await page.getByRole('region',{name:'Campaign review'}).getByText(/audiences previewed/i).count(),0);
+      assert.equal(await page.getByRole('region',{name:'Banner review'}).getByText(/audiences previewed/i).count(),0);
       timings.audienceSwitch=await visibleTime(count,()=>openStep('02 Audience'));
       await summary.getByText('1 of 1 audiences previewed',{exact:true}).waitFor();
       t.diagnostic(`${width}px at ${Math.round(zoom*100)}% zoom: ${JSON.stringify(timings)} ms`);

@@ -195,7 +195,7 @@ export async function cardRecords(card: CardContext, audience?: Promise<Personal
     .eq("customer_id", card.customer_id).eq("status", "active").maybeSingle()
     .then(result => result);
   const [coupons, integration, balance, offers, shop, appearance] = await Promise.all([
-    card.toki ? [] : issuedCoupons(card, shopRead),
+    issuedCoupons(card, shopRead),
     typeof card.toki === "boolean" ? {data:{status:card.toki ? "ready" : null},error:null} : db
       .from("hommio_integration")
       .select("status")
@@ -214,7 +214,7 @@ export async function cardRecords(card: CardContext, audience?: Promise<Personal
     brand: appearance?.name || card.brand,
     ...(appearance && { appearance }),
     channel: card.channel,
-    coupons:integration.data?.status === "ready" ? [] : coupons,
+    coupons,
     ...(integration.data?.status === "ready" ? { toki: true } : {}),
     points: integration.data?.status === "ready" ? null : balance,
     offers: publicOffers(integration.data?.status === "ready" ? [] : offers.data ?? []),

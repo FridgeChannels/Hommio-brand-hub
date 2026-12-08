@@ -132,7 +132,7 @@
       ['Payment status', !paidInFull && H.badge(payment.status || 'Unknown')], ['Method', h(payment.method || 'Payment method unavailable')],
       ['Paid on', time(payment.at)], ['Invoice', invoice]
     ]) : note('Payment details unavailable.');
-    return (currency ? '<p class="order-record-muted">' + h(charges.currency) + '</p>' : note('Currency not recorded.')) + totals + receipt;
+    return (currency ? '' : note('Currency not recorded.')) + totals + receipt;
   }
 
   const deliveredStates = new Set(['delivered', 'completed', 'distribution planning', 'distributing']);
@@ -196,8 +196,8 @@
       return url.protocol === 'https:' && !url.username && !url.password && trackingHosts.has(url.hostname) ? url.href : '';
     } catch { return ''; }
   }
-  function disclosure(title, body) {
-    return '<details><summary>' + h(title) +
+  function disclosure(title, body, {extraClass = '', open = false} = {}) {
+    return '<details class="order-record' + (extraClass ? ' ' + extraClass : '') + '"' + (open ? ' open' : '') + '><summary>' + h(title) +
       '</summary><div class="order-record-body">' + body + '</div></details>';
   }
 
@@ -205,8 +205,8 @@
   H.orderSnapshot = id => Object.hasOwn(records, id) ? records[id] : {};
   H.orderTime = time;
   H.orderTrackingUrl = trackingUrl;
-  H.orderRecord = (order, record = H.orderSnapshot(order.id), currentStage = '', stageLabels = []) =>
-    '<div class="order-records">' +
-      disclosure('Charges and payment', finance(record, order.id)) +
-      disclosure('Order timeline', timeline(order, record, currentStage, stageLabels)) + '</div>';
+  H.orderRecordSections = (order, record = H.orderSnapshot(order.id), currentStage = '', stageLabels = []) => ({
+    payment: disclosure('Charges and payment', finance(record, order.id), {extraClass:'order-record-payment'}),
+    timeline: disclosure('Order timeline', timeline(order, record, currentStage, stageLabels), {open:true}),
+  });
 })();

@@ -10,18 +10,19 @@
   const tasks={
     shopify:['Shopify Connection','Connect your store','Authorizes product imports','Shopify connected!','Sync your products','Your store authorized Brand Hub to read its catalog.'],
     products:['Product Sync','Import your product catalog','Enables product recommendations','Products synced!','Import your coupons','Your product catalog is ready for recommendations.'],
-    coupons:['Coupons Import','Import your coupon inventory','Enables coupon rewards','Coupons imported!','Continue with your setup','Your coupon inventory is ready to use in Campaigns.'],
+    coupons:['Coupons Import','Import your coupon inventory','Enables coupon rewards','Coupons imported!','Continue with your setup','Your coupon inventory is ready to use with banners.'],
     subscription:['Subscription Portal Link','Configure subscription management','Enables subscription management','Subscription link configured!','Continue with your setup','Your saved portal link is available to subscription experiences.'],
     loyalty:['Loyalty Integration','Connect your membership program','Enables membership tiers','Loyalty connected!','Continue with your setup','Your Shopify store and Toki program are connected.'],
-    batch:['Batch Configuration','Configure card distribution','Defines eligible households','Batch configured!','Continue to campaign setup','Your registered household cards are ready for batch-based distribution.'],
-    publish:['Preview & Publish','Review and publish your campaign','Activates the campaign experience','Your campaign is live!','Go to Dashboard','Your published experience is available to matching households in its scheduled window.'],
+    batch:['Batch Configuration','Configure card distribution','Defines eligible households','Batch configured!','Continue to banner setup','Your registered household cards are ready for batch-based distribution.'],
+    publish:['Preview & Publish','Review and publish your banner','Activates the banner experience','Your banner is live!','Go to Dashboard','Your published experience is available to matching households in its scheduled window.'],
   };
   const questions={
     subscription:['Does your brand offer subscriptions?','Let us know if customers can subscribe to recurring deliveries.','Configure Recharge','No for subscriptions'],
     loyalty:['Does your brand use a tier-based loyalty program?','Connect your membership provider to enable tier-based membership experiences.','Connect Loyalty','No for loyalty'],
   };
+  const coreTasks=['shopify','products','coupons'];
   const groups=[
-    ['01','Connect & Prepare Resources','Required','setup-required',['shopify','products','coupons']],
+    ['01','Connect & Prepare Resources','Required','setup-required',coreTasks],
     ['02','Additional Integrations','Conditional','warning',['subscription','loyalty']],
     ['03','Launch','Launch','info',['batch','publish']],
   ];
@@ -80,7 +81,7 @@
       }
     },
     confirmBatch(batchId){return request({action:'confirm-batch',batchId});},
-    dashboard(){return '<div data-setup-dashboard></div>';},
+    dashboard(){return '<div data-setup-dashboard hidden></div>';},
     showIntegrationPreferences(data,problem){
       if(preferenceRead)return;
       preferences=data;
@@ -108,6 +109,9 @@
   function rowHtml(task) {
     const name=label(task.id), content=tasks[task.id];
     const enabled=task.applicable!==false;
+    if(task.id==='coupons'&&!enabled)return '<tr data-setup-task="coupons"><th scope="row">'+
+      link(name,'/brand/resources/rewards',{variant:'ghost'})+'<small>View existing Shopify coupons</small></th>'+
+      '<td class="setup-task-status">'+statusCell(task)+'</td><td>New rewards are managed in Toki</td><td>—</td></tr>';
     const providerName=task.id==='subscription'?'Recharge':task.id==='loyalty'?'Toki':'';
     const provider=providerName?'':taskProvider(task.id);
     const nameLink=enabled?taskLink(task,name,'ghost',provider):link(name,integrations,{variant:'ghost',provider});
@@ -135,7 +139,12 @@
       (subtitle?'<small>'+h(subtitle)+'</small>':'')+'</div>'+badge(type,tone)+'</div>'+
       (options?'<div class="setup-questions">'+options+'</div>':'')+
       '<div class="table-scroll" role="region" tabindex="0" aria-label="'+h(title)+'"><table class="data-table setup-table"><thead>'+
-      '<tr><th scope="col">Task</th><th scope="col">Status</th><th scope="col">Why it matters</th><th scope="col">Action</th></tr></thead>'+
+      '<tr>'+H.columnHeaders([
+        ['Task','The setup step to review or complete.'],
+        ['Status','Whether this setup step is complete, pending, or needs attention.'],
+        ['Why it matters','The capability this setup step enables for the brand.'],
+        ['Action','The available link or command to review or complete this step.']
+      ])+'</tr></thead>'+
       '<tbody>'+items.map(rowHtml).join('')+'</tbody></table></div></section>';
   }
   function prettyLaunch(launch) {
@@ -157,7 +166,7 @@
       (view.complete?'<strong>Setup Complete</strong>':'<p>'+h(tasks[view.next.id]?.[1]||'Review subscriptions and membership to plan your launch.')+'</p>')+
       nextStep(view.next)+'</section></div>';
     const finish=view.complete?'<section class="panel setup-finish"><h2>You&#39;re all set!</h2><p>Your brand setup is complete. You&#39;re ready to manage your Hommio experience.</p>'+
-      '<dl><div><dt>Core Setup</dt><dd>Complete</dd></div><div><dt>Additional Integrations</dt><dd>Reviewed</dd></div><div><dt>Campaign Launch</dt><dd>Published</dd></div></dl>'+
+      '<dl><div><dt>Core Setup</dt><dd>Complete</dd></div><div><dt>Additional Integrations</dt><dd>Reviewed</dd></div><div><dt>Banner Launch</dt><dd>Published</dd></div></dl>'+
       link('Go to Dashboard',analytics,{variant:'primary'})+'</section>':'';
     return header+failure+summary+finish+'<details class="setup-checklist"'+((expanded??!view.complete)?' open':'')+'><summary>Setup Checklist</summary>'+
       '<div class="stack">'+groups.map(groupContent).join('')+'</div></details>';
@@ -221,7 +230,7 @@
     const title=task==='shopify'&&H.channel()==='amazon'?'Amazon connected!':content[3];
     H.dialog(title,'<div class="stack setup-success"><p>'+h(content[5])+'</p><div class="setup-success-row"><strong>'+h(label(task))+'</strong>'+badge('Completed','green')+'</div>'+
       '<h3>Up next</h3><strong>'+h(task==='publish'?'Dashboard':next?.label||content[4])+'</strong>'+
-      '<p>'+h(task==='publish'?'Manage your live campaign and brand setup.':tasks[next?.id]?.[1]||content[4])+'</p></div>',
+      '<p>'+h(task==='publish'?'Manage your live banner and brand setup.':tasks[next?.id]?.[1]||content[4])+'</p></div>',
       button('Close','shell-close')+button(task==='publish'?'Go to Dashboard':'Continue','setup-feedback-next',{variant:'primary',attrs:{'data-task':task}}));
     overlay.addEventListener('close',()=>{
       modalTask=null;
@@ -269,9 +278,18 @@
   function paintDashboard(){
     const node=document.querySelector('[data-setup-dashboard]');
     if(!node)return;
-    node.innerHTML='<section class="setup-health" aria-label="Brand setup"><div><strong>'+h(dashboard?.complete?'Setup Complete':dashboard?.needsAttention?'Needs Attention':'Brand Hub Setup')+'</strong>'+
-      (dashboard?'<span>'+dashboard.core.completed+' / '+dashboard.core.total+' core resources</span>':'')+'</div>'+
-      link(dashboard?.complete?'View Checklist':'Open Checklist',path,{variant:'ghost'})+'</section>';
+    const core=dashboard?.core;
+    const pending=core&&core.completed<core.total
+      ? dashboard.tasks.filter(task=>coreTasks.includes(task.id)&&task.applicable!==false&&!task.complete):[];
+    node.hidden=!pending.length;
+    if(node.hidden)node.replaceChildren();
+    else {
+      const attention=pending.some(task=>task.unavailable||['Failed','Needs Attention'].includes(task.status));
+      const items=pending.map(task=>'<li>'+H.providerText(label(task.id))+' · '+h(task.unavailable?'Could not verify':task.status)+'</li>').join('');
+      node.innerHTML='<section class="setup-health" aria-label="Brand setup"><div><strong>'+(attention?'Needs Attention':'Brand Hub Setup')+'</strong>'+
+        '<span>'+core.completed+' / '+core.total+' core resources</span><ul class="setup-health-tasks">'+items+'</ul></div>'+
+        link('Open Checklist',path,{variant:'ghost'})+'</section>';
+    }
     if(!dashboard&& !dashboardRead){
       const pending=dashboardRead=request(null,'&scope=dashboard');
       pending.then(data=>{if(dashboardRead===pending){dashboard=data;paintDashboard();}}).catch(()=>{});

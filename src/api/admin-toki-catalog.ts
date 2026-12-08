@@ -2,7 +2,36 @@ import type { ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
 import { resolveTokiSecret } from "../integrations/toki-credentials.js";
 import { readTokiRedemptionCatalog, TOKI_API_ORIGIN, TokiCatalogAccessError, TokiCatalogShopError } from "../integrations/toki-client.js";
+import { TokiRefreshRejected } from "../integrations/toki-program.js";
 import { errorJson, json } from "./http.js";
+
+interface TokiCatalogConnection {
+  status: string;
+  secret_ref?: string | null;
+  toki_shop_domain?: string | null;
+  toki_provider_shop_id?: string | null;
+  toki_reauthorization_required?: boolean;
+  checked_at?: string | null;
+}
+
+export async function readTokiCatalogConnection(customerId: number): Promise<TokiCatalogConnection | null> {
+  const db = getSupabase();
+  const fields = "status,secret_ref,toki_shop_domain,toki_provider_shop_id,checked_at";
+  const read = (columns: string) => db.from("hommio_integration").select(columns)
+    .eq("customer_id", customerId).eq("provider", "toki").maybeSingle<TokiCatalogConnection>();
+  const missingField = (code?: string) => code === "42703" || code === "PGRST204";
+  let result = await read(fields + ",toki_reauthorization_required");
+  if (missingField(result.error?.code)) result = await read(fields);
+  if (missingField(result.error?.code)) result = await read("status");
+  if (result.error) throw result.error;
+  return result.data;
+}
+
+export function hasTokiCatalogConnection(connection: TokiCatalogConnection | null, shop: string | null):
+  connection is TokiCatalogConnection & { secret_ref: string } {
+  return Boolean(shop && connection?.status === "ready" && shop === connection.toki_shop_domain?.toLowerCase() &&
+    connection.secret_ref && connection.toki_provider_shop_id && !connection.toki_reauthorization_required);
+}
 
 export async function readStoredTokiCatalog(customerId: number, shop: string | null) {
   if (!shop) return { entries: [], syncedAt: null };
@@ -15,23 +44,27 @@ export async function readStoredTokiCatalog(customerId: number, shop: string | n
 
 export async function syncTokiCatalog(res: ServerResponse, customerId: number) {
   const db = getSupabase();
-  const [integration, store] = await Promise.all([
-    db.from("hommio_integration").select("status,secret_ref,toki_shop_domain,toki_provider_shop_id,checked_at")
-      .eq("customer_id", customerId).eq("provider", "toki").maybeSingle(),
+  const [connection, store] = await Promise.all([
+    readTokiCatalogConnection(customerId),
     db.from("customer_shopify_config").select("shop_domain").eq("customer_id", customerId)
-      .eq("status", "active").maybeSingle(),
+      .eq("status", "active").not("access_token_ref", "is", null).maybeSingle(),
   ]);
-  if (integration.error || store.error) throw integration.error || store.error;
-  const shop = store.data?.shop_domain?.toLowerCase();
-  const connection = integration.data;
-  if (!shop || connection?.status !== "ready" || shop !== connection.toki_shop_domain || !connection.secret_ref || !connection.toki_provider_shop_id) {
-    errorJson(res, 409, "Connect Toki to the current Shopify shop before syncing rewards.");
+  if (store.error) throw store.error;
+  const shop = store.data?.shop_domain?.toLowerCase() ?? null;
+  if (!shop || !hasTokiCatalogConnection(connection, shop)) {
+    json(res, 409, { code: "toki_setup_required", error: "Connect or reauthorize Toki for the current Shopify shop." });
     return;
   }
   const started = new Date().toISOString();
-  const apiKey = await resolveTokiSecret(customerId,connection.secret_ref).catch(() => null);
-  if (!apiKey) {
-    errorJson(res, 409, "Update the saved Toki key in Integrations.");
+  let apiKey: string;
+  try {
+    apiKey = await resolveTokiSecret(customerId, connection.secret_ref);
+  } catch (error) {
+    if (error instanceof TokiRefreshRejected) {
+      json(res, 409, { code: "toki_setup_required", error: "Reauthorize Toki in Integrations." });
+    } else {
+      errorJson(res, 409, "Update the saved Toki key in Integrations.");
+    }
     return;
   }
   let catalog;
@@ -39,9 +72,9 @@ export async function syncTokiCatalog(res: ServerResponse, customerId: number) {
     catalog = await readTokiRedemptionCatalog({ apiKey, apiUrl: TOKI_API_ORIGIN }, shop);
   } catch (error) {
     if (error instanceof TokiCatalogAccessError) {
-      errorJson(res, 403, "Toki did not authorize this catalog. Check the merchant key and Manage API read access for this shop.");
+      json(res, 403, { code: "toki_setup_required", error: "Toki did not authorize this catalog. Check the merchant key and Manage API read access for this shop." });
     } else if (error instanceof TokiCatalogShopError) {
-      errorJson(res, 409, error.message);
+      json(res, 409, { code: "toki_setup_required", error: error.message });
     } else {
       errorJson(res, 502, "Toki did not return a complete catalog. The last synced catalog is still available.");
     }

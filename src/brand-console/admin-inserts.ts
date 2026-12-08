@@ -20,6 +20,8 @@ function orderCard(detail: ReturnType<typeof orderDetail>) {
     ...(detail.channelRegistrationPending && { channelRegistrationPending: true as const }),
     quantity: detail.quantity,
     amount: detail.amount,
+    totalAmount: detail.totalAmount,
+    currency: detail.currency,
     modules: [...detail.modules],
     template: detail.template,
     shipping: detail.address,

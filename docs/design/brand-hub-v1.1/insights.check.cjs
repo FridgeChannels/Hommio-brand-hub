@@ -36,7 +36,7 @@ for(const board of ['overview','conversion','quikr','utility','belonging','rewar
 assert.match(analytics,/Active Household/)
 assert.match(analytics,/Attributed revenue/)
 const identityPage=page('/brand/settings/identity')
-for(const label of ['Brand logo','Primary color','Secondary color','Website URL']) assert.ok(identityPage.includes(label),'Brand identity missing '+label)
+for(const label of ['Brand logo','Primary color','Secondary color','Official Website']) assert.ok(identityPage.includes(label),'Brand identity missing '+label)
 assert.doesNotMatch(identityPage, /id="in-font"|id="in-preview-cta"/, 'Use the consumer app’s typography and actual experience')
 assert.ok(identityPage.includes('<iframe'), 'Brand identity embeds the consumer experience')
 
@@ -73,7 +73,7 @@ async function runBrowser() {
    await page.getByRole('button',{name:'Save brand identity'}).click()
    await page.reload()
    assert.equal(await page.getByLabel('Brand name',{exact:true}).inputValue(),'Fieldwork Studio')
-   assert.equal(await page.locator('#topbar .workspace-name').innerText(),'Fieldwork Studio')
+   assert.deepEqual(await page.getByRole('navigation',{name:'Breadcrumb'}).locator(':scope > *').allTextContents(),['Settings','/','Brand identity'])
    await setup('settings/integrations?provider=toki&return=%2Fbrand%2Fresources%2Fmembership','.in-provider')
    const toki=page.locator('.in-provider').filter({has:page.getByRole('heading',{name:'Toki / Loyalty'})})
    await toki.getByRole('button',{name:'Connect',exact:true}).click()

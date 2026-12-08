@@ -84,6 +84,60 @@ it("reads the signed-in brand's catalog without seeding it or reporting a local 
   expect(from.mock.calls).toEqual([["customer_shopify_config"],["hommio_integration"]]);
 });
 
+it("returns the saved Shopify history for a Toki brand and gates historical imports", async () => {
+  mocks.database.mockReturnValue(createClient("http://local", "test-key", { global: { fetch: async input => {
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith("/hommio_integration")) return Response.json({ status: "ready" });
+    return Response.json(null);
+  } } }));
+  await expect(request("GET", "dtc")).resolves.toMatchObject({ status: 200, data: { source: "shopify", tokiBound: true,
+    canWrite: false, coupons: [{ id: coupon.id, title: coupon.title }] } });
+  await expect(request("POST", "dtc", { action: "import", ids: [] }, "/imports")).resolves.toMatchObject({ status: 409 });
+  await expect(request("POST", "dtc", { rows: [] }, "/imports/excel")).resolves.toMatchObject({ status: 409 });
+  expect(mocks.importSelected).not.toHaveBeenCalled();
+});
+
+it("reads aggregate usage by the authenticated brand and tolerates an unavailable count", async () => {
+  const rpc = vi.fn().mockResolvedValueOnce({ data: [{ coupon_id: coupon.id, issued: 3, used: 1 }], error: null })
+    .mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
+  mocks.database.mockReturnValue({ rpc });
+  await expect(request("GET", "dtc", undefined, "/usage")).resolves.toEqual({ status: 200,
+    data: { usage: { [coupon.id]: { issued: 3, used: 1 } } } });
+  expect(rpc).toHaveBeenCalledWith("hommio_shopify_coupon_usage", { p_customer: 824 });
+  await expect(request("GET", "dtc", undefined, "/usage")).resolves.toEqual({ status: 200, data: { usage: {} } });
+});
+
+it("keeps the Shopify history read-only even when Toki needs attention", async()=>{
+  const shop="qa.myshopify.com";
+  const connection={status:"ready",toki_shop_domain:shop,toki_provider_shop_id:"active-store",secret_ref:"internal-ref"};
+  let provider={...connection,toki_reauthorization_required:false};
+  mocks.database.mockReturnValue(createClient("http://local","test-key",{global:{fetch:async(input)=>{
+    const url=new URL(String(input));
+    expect(url.searchParams.get("customer_id")).toBe("eq.824");
+    if(url.pathname.endsWith("/customer_shopify_config"))return Response.json({shop_domain:shop});
+    if(url.pathname.endsWith("/hommio_integration")){
+      return Response.json(url.searchParams.get("select")==="status"?{status:provider.status}:provider);
+    }
+    throw Error("The Coupons page should not load the Toki directory");
+  }}}));
+  const catalog=()=>request("GET","dtc");
+  const expectBound=()=>expect(catalog()).resolves.toMatchObject({
+    status:200,data:{source:"shopify",tokiBound:true,canWrite:false,coupons:[{id:coupon.id}]},
+  });
+  await expectBound();
+  expect(JSON.stringify(await catalog())).not.toContain(connection.secret_ref);
+  provider={...provider,toki_shop_domain:"different-shop.myshopify.com"};
+  await expectBound();
+  provider={...connection,toki_reauthorization_required:true};
+  await expectBound();
+  await expect(request("POST","dtc",{},"/toki-sync")).resolves.toMatchObject({
+    status:409,data:{code:"toki_setup_required"},
+  });
+  await expect(request("GET","dtc",undefined,"/imports")).resolves.toMatchObject({status:409});
+  provider={...connection,status:"disconnected",toki_reauthorization_required:false};
+  await expect(catalog()).resolves.toMatchObject({status:200,data:{source:"shopify",tokiBound:false,canWrite:true}});
+});
+
 it("displays previously synchronized Shopify codes without using the discount title as its code", async()=>{
   const client = createClient("http://local", "test-key", {global:{fetch:async () => Response.json(null)}});
   mocks.database.mockReturnValue(client);

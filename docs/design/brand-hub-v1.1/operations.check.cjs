@@ -21,7 +21,7 @@ for (const [channel,width] of [['amazon',1161],['dtc',390]]) {
     const route=origin+'/brand/magnets/publications?channel='+channel;
     const batchId=(channel==='amazon'?'AMZ-':'')+'BATCH-1048-01';
     const tabs=page.getByRole('tablist',{name:'Preview & publish'});
-    const campaigns=tabs.getByRole('tab',{name:'Campaigns',exact:true});
+    const campaigns=tabs.getByRole('tab',{name:'Banners',exact:true});
     const batches=tabs.getByRole('tab',{name:'Batch experiences',exact:true});
     const panel=page.getByRole('tabpanel');
     async function markClick() {
@@ -127,7 +127,7 @@ test('legacy Quikr matching still requires an eligible card and stays outside th
   await page.goto(destination('resources/quikr'));
   assert.equal(await page.getByLabel('Card SN (optional)').count(),0);
   const matches=(term,sn)=>page.evaluate(([text,card])=>Hub.resourceOps.intentMatches(text,card),[term,sn]);
-  const campaign=rows=>rows.some(row=>row.kind==='Campaign');
+  const campaign=rows=>rows.some(row=>row.kind==='Banner');
   assert.equal(campaign(await matches('morning ritual','')),false);
   assert.equal(campaign(await matches('morning ritual','SN-00001')),true);
   assert.equal(campaign(await matches('morning ritual','SN-unassigned')),false);

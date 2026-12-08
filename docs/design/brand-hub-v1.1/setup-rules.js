@@ -63,21 +63,21 @@ var BrandHubSetup = (() => {
       catalogTask("Coupons Import", facts.rewards, "discounts", {
         available: "Review imported coupons and their availability in Coupons.",
         sample: "Only sample coupons are available in Coupons.",
-        empty: "Campaigns need a coupon catalog before you can select a reward."
+        empty: "A coupon catalog is needed to select a banner reward."
       }),
       {
         label: "Batch Configuration",
         section: "batches",
         status: facts.batches == null ? "Unknown" : facts.batches ? "Batches available" : "Not Started",
         ready: facts.batches === true,
-        impact: "Batches identify the cards that can receive a campaign."
+        impact: "Batches identify the cards that can receive a banner."
       },
       {
         label: "Preview & Publish",
         section: "preview-publish",
         status: facts.published == null ? "Unknown" : facts.published ? "Published" : "Not Published",
         ready: facts.published === true,
-        impact: facts.published ? "Published campaigns apply to matching cards during their scheduled window." : "Publish a campaign to update the experience for its audience."
+        impact: facts.published ? "Published banners apply to matching cards during their scheduled window." : "Publish a banner to update the experience for its audience."
       }
     ];
   }

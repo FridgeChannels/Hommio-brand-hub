@@ -57,7 +57,7 @@ async function openCommunity(browser, width, visit, zoom = 1) {
     body:'<h1>No visible reviews yet.</h1>'}));
   const main = page.locator('main');
   const go = (view = '', channel = 'dtc') => page.goto(origin+base+view+'?channel='+channel, {waitUntil:'domcontentloaded'});
-  const progress = main.getByRole('list', {name:'Community steps',exact:true});
+  const progress = main.getByRole('list', {name:'RealVoice steps',exact:true});
   const step = number => progress.locator('[aria-current="step"]').getByText(steps[number-1], {exact:true});
   const nextLink = label => main.getByRole('link', {name:'Next to '+label,exact:true});
   const nextButton = label => main.getByRole('button', {name:'Next to '+label,exact:true});
@@ -113,7 +113,7 @@ test('DTC Discovery keeps platform selection in one compact multi-select', async
         await sidebar.getByRole('link',{name:'Products',exact:true}).click();
         await page.waitForURL(url=>url.pathname === '/brand/resources/products');
         const started = performance.now();
-        await sidebar.getByRole('link',{name:'Community',exact:true}).click();
+        await sidebar.getByRole('link',{name:'RealVoice',exact:true}).click();
         await paint(savedKeyword);
         const switched = Math.round(performance.now()-started);
         assert.ok(direct<1000&&switched<1000,`Saved Community keyword direct/sidebar: ${direct}/${switched} ms`);
@@ -138,7 +138,7 @@ test('DTC Discovery keeps platform selection in one compact multi-select', async
         assert.ok(await picker.evaluate(el=>document.activeElement===el));
         assert.match(await picker.innerText(),/Instagram, TikTok, YouTube/);
         await picker.click();
-        await main.getByRole('heading',{name:'Community Discovery',exact:true}).click();
+        await main.getByRole('heading',{name:'RealVoice',exact:true}).click();
         assert.ok(await menu.isHidden());
         await main.getByRole('button',{name:'Save settings',exact:true}).click();
         await page.getByText('Discovery settings saved.',{exact:true}).waitFor();
@@ -159,6 +159,8 @@ test('DTC settings save separately and Next opens the Library with or without po
       await go('/discovery');
       await main.getByRole('button',{name:'Remove Mosh',exact:true}).waitFor();
       await step(1).waitFor();
+      assert.equal(await main.getByRole('navigation',{name:'RealVoice workspaces'}).count(),0);
+      assert.equal(await progress.count(),1,'the three named steps remain visible above the current page');
       assert.deepEqual(await progress.getByRole('listitem').allTextContents(),steps.map((name,index)=>(index+1)+name));
       assert.equal(await progress.getByRole('link').count(),0);
       assert.equal(await main.getByRole('button',{name:'Start',exact:true}).count(),0);
@@ -211,7 +213,7 @@ test('DTC settings save separately and Next opens the Library with or without po
       await main.getByRole('heading',{name:'Awaiting written authorization',exact:true}).waitFor();
       state.enabled = true;
       await go('/library','amazon');
-      const nav = main.getByRole('navigation',{name:'Community workspaces'});
+      const nav = main.getByRole('navigation',{name:'RealVoice workspaces'});
       await nav.getByRole('link',{name:'Consumer Preview',exact:true}).click();
       await main.frameLocator('iframe').getByRole('heading',{name:'No visible reviews yet.',exact:true}).waitFor();
     });

@@ -5,27 +5,32 @@ const { join } = require('node:path');
 const { chromium } = require('playwright');
 
 const origin = 'http://127.0.0.1:4180';
-const path = '/brand/resources/products';
+const productsPath = '/brand/resources/products';
+const settingsPath = '/brand/settings/for-you';
+const consumer = 'http://127.0.0.1:5173';
 const granola = { id: 'e87bbc7b-59bd-4664-aee1-649440efaffa', title: 'QA granola' };
 const oats = { id: '35b17cae-e108-401b-b889-d06bac3dc99d', title: 'QA oat bites' };
 
-test('Shopify Products shows and saves rules without displaying a featured product list', async () => {
+test('Shopify product rules live in For You settings and preview the More section', async () => {
   const browser = await chromium.launch({ channel: process.env.HUB_BROWSER_CHANNEL || 'chrome' });
   try {
-    let rule = 'recommended', rated = false, canWriteConfig = true, rejectSave = true, unavailable = false;
+    let rule = 'recommended', rated = false, canWriteConfig = true, rejectSave = true, unavailable = false, showProducts = true;
     const writes = [];
+    let reads = 0;
     const data = () => {
       const effectiveRule = rule === 'rating' && !rated ? 'recommended' : rule;
       return { rule, effectiveRule, configured: true, ratingAvailable: rated,
         products: effectiveRule === 'recommended' ? [granola, oats] : [oats, granola] };
     };
     const html = (await readFile(join(__dirname, 'index.html'), 'utf8'))
-      .replace('<head>', '<head><base href="/brand-ui-assets/">');
+      .replace('<head>', '<head><base href="/brand-ui-assets/"><meta name="hommio-consumer-origin" content="' + consumer + '">');
     const page = await browser.newPage({ viewport: { width: 809, height: 900 } });
+    await page.context().grantPermissions(['local-network-access'], { origin });
     page.setDefaultTimeout(3500);
     await page.route('**/*', async route => {
       const request = route.request();
       const url = new URL(request.url());
+      if (url.origin === consumer) return route.continue();
       if (url.origin !== origin) return route.abort();
       if (request.isNavigationRequest()) return route.fulfill({ contentType: 'text/html', body: html });
       const asset = /^\/brand-ui-assets\/([a-z0-9_/-]+\.(?:js|css|png|webp|svg))$/i.exec(url.pathname)?.[1];
@@ -37,24 +42,42 @@ test('Shopify Products shows and saves rules without displaying a featured produ
       if (url.pathname === '/api/admin/for-you') {
         assert.equal(url.searchParams.get('view'), 'products');
         assert.equal(channel, 'dtc');
-        if (request.method() === 'GET') return route.fulfill({ json: unavailable ? { unavailable: true, products: [granola, oats] } : data() });
+        if (request.method() === 'GET') {
+          reads++;
+          return route.fulfill({ json: unavailable ? { unavailable: true, products: [granola, oats] } : data() });
+        }
         const body = request.postDataJSON();
         writes.push(body);
         if (rejectSave) return route.fulfill({ status: 503, json: { error: 'Could not save the rule.' } });
         rule = body.rule;
         return route.fulfill({ json: data() });
       }
+      if (url.pathname === '/api/admin/profile-preview') return route.fulfill({ json: {
+        session: 'for-you-qa', at: new Date().toISOString(), expiresAt: Date.now() + 300000,
+        published: { home: { brand: 'QA Store', channel, banners: [{ title: 'QA campaign', imageUrl: origin + '/brand-ui-assets/hommio.png' }],
+          products: showProducts ? data().products : [] }, placements: [] },
+      } });
+      if (url.pathname === '/api/admin/profile-preview/options') return route.fulfill({ json: { batches: [], filters: [], drafts: [] } });
       return route.fulfill({ json: {} });
     });
 
-    await page.goto(origin + path);
-    const panel = page.getByRole('region', { name: 'Featured on For You' });
+    await page.goto(origin + productsPath);
+    await page.getByRole('region', { name: 'Product catalog' }).getByText(granola.title, { exact: true }).waitFor();
+    const panel = page.getByRole('region', { name: 'More products', exact: true });
+    assert.equal(await page.getByLabel('Product order').count(), 0, 'Products opens straight to the catalog');
+    assert.equal(reads, 0, 'Products does not read the rule');
+    const settingsLink = page.getByRole('link', { name: 'For You settings', exact: true });
+    assert.equal(await settingsLink.count(), 1);
+    const settingsNav = page.locator('#nav-settings').getByRole('link');
+    const labels = await settingsNav.allTextContents();
+    assert.deepEqual(labels.slice(0, 3), ['Brand identity', 'For You', 'Preview']);
+    await settingsLink.click();
+    await page.waitForURL(origin + settingsPath);
     const selector = panel.getByLabel('Product order');
     const save = panel.getByRole('button', { name: 'Save rule' });
     await selector.waitFor();
     assert.equal(await selector.inputValue(), 'recommended');
     assert.equal(await panel.getByText(granola.title, { exact: true }).count(), 0);
-    await page.getByRole('region', { name: 'Product catalog' }).getByText(granola.title, { exact: true }).waitFor();
     assert.equal(await selector.locator('option[value="rating"]').evaluate(option => option.disabled), true);
     assert.equal(await panel.getByLabel('Add a product').count(), 0);
     await selector.selectOption('price');
@@ -84,7 +107,7 @@ test('Shopify Products shows and saves rules without displaying a featured produ
         document.documentElement.style.zoom = factor;
         return section.scrollWidth <= section.clientWidth &&
           document.documentElement.scrollWidth <= document.documentElement.clientWidth;
-      }, zoom), `Products overflows at ${width}px and ${zoom}× zoom`);
+      }, zoom), `For You settings overflow at ${width}px and ${zoom}× zoom`);
     }
     canWriteConfig = false;
     await page.reload();
@@ -103,10 +126,40 @@ test('Shopify Products shows and saves rules without displaying a featured produ
     await retry.click();
     await selector.locator('option[value="rating"]').waitFor({ state: 'attached' });
     assert.equal(await selector.inputValue(), 'rating');
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.evaluate(() => { document.documentElement.style.zoom = ''; });
+    const previewLink = panel.getByRole('link', { name: 'Preview on For You', exact: true });
+    await previewLink.click();
+    await page.waitForURL(origin + '/brand/settings/preview?section=more');
+    const frame = page.frameLocator('iframe[title="Consumer For You"]');
+    const more = frame.getByRole('heading', { name: 'More QA Store', exact: true });
+    await more.waitFor({ timeout: 10000 });
+    await page.locator('[data-preview-root][data-ready-channel="dtc"]').waitFor();
+    const inPhoneView = (locator, scrolled = true) => locator.evaluate((element, scrolled) => {
+      const scroller = element.closest('.page-content');
+      const { top, bottom } = element.getBoundingClientRect();
+      return (!scrolled || scroller.scrollTop > 0) && top >= scroller.getBoundingClientRect().top && bottom < scroller.getBoundingClientRect().bottom;
+    }, scrolled);
+    assert.ok(await inPhoneView(more), 'The real phone frame opens with More in view');
+    assert.ok(await inPhoneView(frame.getByText(granola.title, { exact: true })), 'The first product is in view');
+    await page.locator('#nav-settings').getByRole('link', { name: 'Preview', exact: true }).click();
+    await page.waitForURL(origin + '/brand/settings/preview');
+    await more.waitFor();
+    await page.locator('[data-preview-root][data-ready-channel="dtc"]').waitFor();
+    assert.equal(await more.evaluate(heading => heading.closest('.page-content').scrollTop), 0);
+
+    showProducts = false;
+    await page.goto(origin + '/brand/settings/preview?section=more');
+    await page.locator('[data-preview-root][data-ready-channel="dtc"]').waitFor();
+    assert.ok(await inPhoneView(frame.getByText('No products have been featured yet.', { exact: true }), false));
+
     await page.evaluate(() => window.brandChannel.save('amazon'));
-    await page.reload();
+    await page.goto(origin + productsPath);
     await page.getByRole('heading', { name: 'Products', exact: true }).waitFor();
     assert.equal(await panel.count(), 0);
+    assert.equal(await settingsLink.count(), 0);
+    assert.equal(await settingsNav.getByText('For You', { exact: true }).count(), 0);
   } finally {
     await browser.close();
   }

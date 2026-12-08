@@ -19,6 +19,18 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
+async function routeThemeWorkspace(page, brand) {
+  const template = await readFile(join(__dirname, 'index.html'), 'utf8');
+  const shell = template.replace('<head>', '<head><base href="/brand-ui-assets/">');
+  await page.route(url => url.origin === origin && url.pathname.startsWith('/brand/'), route =>
+    route.request().resourceType() === 'document'
+      ? route.fulfill({ contentType: 'text/html', body: shell }) : route.continue());
+  await page.route('**/api/auth/me?*', route => route.fulfill({ json: {
+    customer: { id: 826 }, authUser: { id: 'theme-fixture' }, access: { canWriteConfig: true },
+  } }));
+  await page.route('**/api/brand/identity', route => route.fulfill({ json: { brand } }));
+}
+
 test('V1.1 pages and login use the shared foundations at all six viewport widths', async () => {
   const context = await browser.newContext();
   try {
@@ -87,15 +99,17 @@ test('mobile navigation keeps keyboard focus inside, returns it, and focuses the
   }
 });
 
-test('shared controls expose focus, contextual choice, disabled state and reduced motion', async () => {
+test('shared controls expose focus, contextual choice, navigation and reduced motion', async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 900 }, reducedMotion: 'reduce' });
   page.setDefaultTimeout(3000);
+  await routeThemeWorkspace(page, { primaryColor: '#4FE9EB', secondaryColor: '#F5F4F5' });
   await page.route('**/api/admin/community?*', route => route.fulfill({ json: {
     channel: 'dtc', enabled: true, sync: true, mode: 'default', sources: [], tags: [], availableTags: [], posts: [],
+    discovery: { revision: 1, criteria: { platforms: [], keywords: [], hashtags: [], accounts: [] }, run: null },
   } }));
   try {
     await page.goto(origin + root + '/resources/community/discovery?channel=dtc', { waitUntil: 'domcontentloaded' });
-    const platform = page.locator('.community-platforms button').first();
+    const platform = page.getByRole('button', { name: 'Select platforms', exact: true });
     await platform.focus();
     let state = await platform.evaluate(button => {
       const css = getComputedStyle(button);
@@ -104,9 +118,12 @@ test('shared controls expose focus, contextual choice, disabled state and reduce
     assert.equal(state[0], '0s');
     assert.equal(state[1], '2px');
     assert.ok(state[2] >= 44);
-    const before = await platform.getAttribute('aria-pressed');
-    await page.keyboard.press('Space');
-    assert.notEqual(await platform.getAttribute('aria-pressed'), before);
+    await platform.press('Enter');
+    const choice = page.getByRole('group',{name:'Platforms',exact:true}).getByRole('checkbox',{name:'Instagram',exact:true});
+    assert.equal(await choice.isChecked(),false);
+    await choice.press('Space');
+    assert.equal(await choice.isChecked(),true);
+    await page.keyboard.press('Escape');
     const palette = await platform.evaluate(button => {
       const root = getComputedStyle(document.documentElement);
       const local = getComputedStyle(button);
@@ -117,14 +134,14 @@ test('shared controls expose focus, contextual choice, disabled state and reduce
     });
     assert.deepEqual(palette.local, palette.root);
     assert.deepEqual(palette.sample, [palette.root[1], palette.root[3], palette.root[0]]);
-    const start = page.getByRole('button', { name: 'Start Discovery', exact: true });
-    assert.ok(await start.isDisabled());
-    state = await start.evaluate(button => [getComputedStyle(button).opacity, getComputedStyle(button).cursor]);
-    assert.deepEqual(state, ['1', 'not-allowed']);
+    const next = page.getByRole('link', { name: 'Next to Content Library', exact: true });
+    assert.ok(await next.isEnabled());
+    assert.equal(await next.getAttribute('href'), '/brand/resources/community/library');
     const pairs = [
       ['text-primary', 'background', 4.5], ['text-primary', 'surface', 4.5],
       ['text-secondary', 'surface-secondary', 4.5], ['text-tertiary', 'surface', 4.5],
       ['text-tertiary', 'background', 4.5], ['text-disabled', 'interactive-disabled', 4.5],
+      ['on-cta', 'cta', 4.5], ['on-cta', 'cta-hover', 4.5], ['on-cta', 'cta-active', 4.5],
       ['on-primary', 'primary', 4.5], ['on-primary', 'primary-hover', 4.5],
       ['on-primary', 'primary-active', 4.5], ['primary-hover', 'selected-background', 4.5],
       ['border', 'surface', 3], ['border', 'surface-secondary', 3],
@@ -214,6 +231,7 @@ test('sign-in retains the same button size while busy and reports errors beside 
   let attempt = 0;
   const pending = new Promise(resolve => { respond = resolve; });
   try {
+    await routeThemeWorkspace(page, { name: 'Sign-in QA' });
     await page.route('**/api/auth/login', async route => {
       attempt++;
       if (attempt === 1) {
@@ -233,6 +251,7 @@ test('sign-in retains the same button size while busy and reports errors beside 
     });
     assert.ok(contrast(...palette[0]) >= 4.5);
     assert.ok(contrast(...palette[1]) >= 3);
+    assert.equal(await submit.evaluate(button => getComputedStyle(button).borderTopColor), 'rgba(0, 0, 0, 0)');
     await email.fill('operator@example.test');
     await email.press('Tab');
     assert.equal(await password.evaluate(field => field.matches(':focus-visible')), true);
@@ -243,6 +262,7 @@ test('sign-in retains the same button size while busy and reports errors beside 
     await busy.waitFor();
     assert.equal(await busy.getAttribute('aria-busy'), 'true');
     assert.ok(await busy.isDisabled());
+    assert.equal(await busy.evaluate(button => getComputedStyle(button).borderTopColor), 'rgba(0, 0, 0, 0)');
     const during = await busy.boundingBox();
     assert.deepEqual([during.width, during.height], [before.width, before.height]);
     respond();
@@ -448,6 +468,7 @@ test('Brand Hub uses a white page background on direct entry and sidebar navigat
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   try {
     await page.route('**/api/**', route => route.fulfill({ status: 401, json: { error: 'Sign in' } }));
+    await routeThemeWorkspace(page, { primaryColor: '#123456', secondaryColor: '#664433' });
     const white = 'rgb(255, 255, 255)';
     const background = selector => page.locator(selector).evaluate(el => getComputedStyle(el).backgroundColor);
     const verifyWorkspace = async () => {
@@ -460,7 +481,7 @@ test('Brand Hub uses a white page background on direct entry and sidebar navigat
     await page.goto(origin + root + '/resources/recipes');
     await verifyWorkspace();
     const menu = page.getByRole('navigation', { name: 'Main navigation' });
-    for (const [label, path] of [['Analytics', '/analytics'], ['Community', '/resources/community']]) {
+    for (const [label, path] of [['Analytics', '/analytics'], ['RealVoice', '/resources/community']]) {
       await menu.getByRole('link', { name: label, exact: true }).click();
       await page.waitForURL(origin + root + path);
       await verifyWorkspace();
@@ -483,7 +504,7 @@ test('provider settings use icon-only return links on desktop and at 150% zoom',
     });
     for (const [provider, channel, label, destination] of [
       ['shopify', 'dtc', 'Integrations', '/settings/integrations'], ['klaviyo', 'dtc', 'Integrations', '/settings/integrations'],
-      ['toki', 'dtc', 'Integrations', '/settings/integrations'], ['amazon', 'amazon', 'Back to Community', '/resources/community'],
+      ['toki', 'dtc', 'Integrations', '/settings/integrations'], ['amazon', 'amazon', 'Back to RealVoice', '/resources/community'],
     ]) {
       for (const [width, zoom] of [[809, 1], [1280, 1], [1920, 1], [1150, 1.5]]) {
         await page.setViewportSize({ width, height: 749 });
@@ -518,11 +539,14 @@ test('provider settings use icon-only return links on desktop and at 150% zoom',
 test('formal DTC Coupons removes the segment header action while retaining import and inventory', async () => {
   const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
   try {
+    await routeThemeWorkspace(page, {name:'Coupon QA'});
     await page.route('**/api/**', route => {
       const { pathname } = new URL(route.request().url());
+      if (pathname === '/api/auth/me' || pathname === '/api/brand/identity') return route.fallback();
       if (pathname === '/api/admin/coupons') {
         return route.fulfill({ json: { source: 'shopify', canWrite: false, coupons: [
-          { id: 'coupon-1', title: 'QA pantry fixture', source: 'shopify', externalId: '', asins: [], unlocks: [] },
+          { id: 'coupon-1', title: 'QA pantry fixture', source: 'shopify', externalId: '', asins: [], unlocks: [],
+            shopifyDisplay: { codes: ['PANTRY-QA'] } },
         ] } });
       }
       if (pathname === '/api/segment-coupon-config') {
@@ -532,10 +556,10 @@ test('formal DTC Coupons removes the segment header action while retaining impor
       return route.fulfill({ status: 401, json: { error: 'Sign in' } });
     });
     const main = page.getByRole('main');
-    const field = main.getByText('QA pantry fixture', { exact: true });
+    const field = main.getByText('PANTRY-QA', { exact: true });
     const verifyHeader = async () => {
       const header = main.locator('.page-head');
-      await header.getByRole('button', { name: 'Import coupons', exact: true }).waitFor();
+      await header.getByRole('link', { name: 'Import from Shopify', exact: true }).waitFor();
       assert.equal(await header.getByRole('link', { name: 'Segment coupons', exact: true }).count(), 0);
     };
     const paintedAt = () => field.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -545,14 +569,8 @@ test('formal DTC Coupons removes the segment header action while retaining impor
     await page.goto(origin + root + '/resources/rewards?channel=dtc');
     await verifyHeader();
     const direct = await paintedAt();
-    await main.getByRole('button', { name: 'Import coupons', exact: true }).click();
-    await main.getByRole('link', { name: 'Shopify', exact: true }).waitFor();
-    await main.getByRole('button', { name: 'Import coupons', exact: true }).click();
-    await main.getByRole('button', { name: 'Open QA pantry fixture', exact: true }).click();
-    const detail = page.getByRole('dialog', { name: 'QA pantry fixture' });
-    await detail.waitFor();
-    await page.keyboard.press('Escape');
-    await detail.waitFor({ state: 'hidden' });
+    assert.match(await main.getByRole('link', { name: 'Import from Shopify', exact: true }).getAttribute('href'), /\/import\/shopify$/);
+    assert.equal(await main.getByRole('columnheader', { name: 'Issued / Used' }).count(), 1);
 
     await page.goto(origin + root + '/settings/integrations/klaviyo?channel=dtc');
     assert.equal(await main.locator('a[href*="/brand/resources/segments"]').count(), 0, 'Klaviyo omits the segment shortcut');
@@ -709,7 +727,7 @@ test('formal Campaign Review omits the in-page consumer and SN preview', async (
           return route.fulfill({ status: 401, json: { error: 'Sign in' } });
       }
     });
-    const review = page.getByRole('region', { name: 'Campaign review', exact: true });
+    const review = page.getByRole('region', { name: 'Banner review', exact: true });
     const verifyReview = async () => {
       await review.getByRole('heading', { name: 'Creative', exact: true }).waitFor();
       for (const label of ['Consumer experience preview', 'Registered card SN', 'Preview by SN']) {
@@ -762,6 +780,7 @@ test('Campaigns shows Active rows first without changing group order or the stat
   }));
   const expected = ['Campaign active A', 'Campaign active B', 'Campaign expired', 'Campaign draft', 'Campaign paused'];
   try {
+    await routeBrandShell(page);
     await page.route('**/api/**', route => {
       const url = new URL(route.request().url());
       if (url.pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 824 }, access: { canWriteConfig: true } } });
@@ -835,13 +854,13 @@ test('Campaign entity Actions groups the commands and preserves End confirmation
     assert.equal((await trigger.innerText()).trim(), 'Actions');
     await trigger.press('Enter');
     await panel.waitFor();
-    assert.deepEqual(await panel.getByRole('button').allTextContents(), ['Pause', 'End', 'Edit campaign']);
+    assert.deepEqual(await panel.getByRole('button').allTextContents(), ['Pause', 'End', 'Edit']);
     assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
     assert.ok(await state(panel.getByRole('button', { name: 'Pause' })));
     await page.keyboard.press('ArrowDown');
     assert.ok(await state(panel.getByRole('button', { name: 'End', exact: true })));
     await page.keyboard.press('Enter');
-    const confirm = page.getByRole('dialog', { name: 'End campaign?', exact: true });
+    const confirm = page.getByRole('dialog', { name: 'End Banner?', exact: true });
     await confirm.waitFor();
     await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
     await confirm.waitFor({ state: 'hidden' });
@@ -857,8 +876,8 @@ test('Campaign entity Actions groups the commands and preserves End confirmation
     await main.getByRole('heading', { name, exact: true }).click();
     await panel.waitFor({ state: 'hidden' });
     await trigger.click();
-    await panel.getByRole('button', { name: 'Edit campaign', exact: true }).click();
-    await main.getByRole('textbox', { name: 'Campaign name', exact: true }).waitFor();
+    await panel.getByRole('button', { name: 'Edit', exact: true }).click();
+    await main.getByRole('textbox', { name: 'Banner name', exact: true }).waitFor();
     assert.equal(statusWrites, 0);
   } finally {
     await page.close();
@@ -1035,7 +1054,7 @@ test('Campaign Review shows the saved Banner destination under Creative', async 
     const activity = bannerPage.getByRole('link', { name: destination, exact: true });
     const verifyActivity = async () => {
       await basic.getByText('Activity Banner', { exact: true }).waitFor();
-      assert.deepEqual(await labels.allTextContents(), ['Campaign name', 'Priority', 'Starts', 'Ends', 'Description']);
+      assert.deepEqual(await labels.allTextContents(), ['Banner name', 'Priority', 'Starts', 'Ends', 'Description']);
       assert.equal(await activity.getAttribute('href'), destination);
       const bounds = await activity.boundingBox();
       assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 809);
@@ -1064,7 +1083,7 @@ test('Campaign Review shows the saved Banner destination under Creative', async 
   }
 });
 
-test('Campaigns hides raw Banner priorities and numbers at most five placements for the selected card', async () => {
+test('Banner list shows one Matched Magnet column and the selected card preview numbers at most five placements', async () => {
   const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
   page.setDefaultTimeout(3000);
   const pageErrors = [];
@@ -1077,9 +1096,10 @@ test('Campaigns hides raw Banner priorities and numbers at most five placements 
     'Fourth card Banner', 'Fifth card Banner', 'Sixth card Banner'];
   const records = [
     { id: ended, name: 'Historical campaign', status: 'ended', priority: 97 },
-    { id: active, name: 'Active campaign', status: 'published', priority: -4 },
+    { id: active, name: 'Active campaign', status: 'published', priority: -4, audienceMode: 'groups',
+      audienceGroups: [{ name: 'All' }], audienceSummary: { unique: 6 } },
   ].map(row => ({
-    startsAt: '2000-01-01T00:00:00Z', endsAt: '2099-01-01T00:00:00Z',
+    startsAt: '2000-01-01T00:00:00Z', endsAt: '2099-01-01T00:00:00Z', updatedAt: '2024-02-03T00:00:00Z',
     audienceMode: 'all', audience: [], blocks: [], ...row,
   }));
   try {
@@ -1101,16 +1121,24 @@ test('Campaigns hides raw Banner priorities and numbers at most five placements 
     await activeLink.waitFor().catch(async error => {
       throw new Error([error.message, ...pageErrors, await page.locator('main').innerText()].join('\n'));
     });
-    const positionIndex = (await page.getByRole('columnheader').allTextContents()).indexOf('Banner position');
-    assert.ok(positionIndex >= 0);
-    const position = name => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) })
-      .getByRole('cell').nth(positionIndex);
-    assert.equal(await position('Active campaign').innerText(), 'By card');
-    assert.equal(await position('Historical campaign').innerText(), '—');
+    const headers = ['Banner', 'Audience tags', 'Matched Magnet', 'Status', 'Last updated', 'Manage'];
+    assert.deepEqual(await page.getByRole('columnheader').allTextContents(), headers);
+    const row = name => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
+    const checkCells = async (name, matched, status) => {
+      const cells = row(name).getByRole('cell');
+      assert.equal(await cells.count(), headers.length);
+      assert.equal(await cells.nth(headers.indexOf('Matched Magnet')).innerText(), matched);
+      assert.equal(await cells.nth(headers.indexOf('Status')).innerText(), status);
+      assert.match(await cells.nth(headers.indexOf('Last updated')).innerText(), /2024/);
+    };
+    await checkCells('Active campaign', '6', 'Active');
+    await checkCells('Historical campaign', '—', 'Ended');
 
     const status = page.getByRole('combobox', { name: 'Filter by status' });
     await status.selectOption('Ended');
-    assert.equal(await position('Historical campaign').innerText(), '—');
+    await row('Historical campaign').waitFor();
+    assert.equal(await row('Active campaign').count(), 0);
+    await checkCells('Historical campaign', '—', 'Ended');
     await status.selectOption('');
     await page.goto(origin + root + '/magnets/preview?mode=campaign&id=' + active + '&live=1&channel=dtc');
     const preview = page.getByRole('main');
@@ -1267,6 +1295,7 @@ test('page-level list search sits beside the title and filters its original reco
 
 test('Campaigns date filter shows English dates and calendar in Chinese browsers', async () => {
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 809, height: 749 } });
+  page.setDefaultTimeout(3500);
   const records = [
     { id: 'previous', name: 'Previous campaign', startsAt: '2026-10-01T00:00:00Z', endsAt: '2026-11-30T23:59:59Z' },
     { id: 'overlap', name: 'Overlapping campaign', startsAt: '2026-11-29T00:00:00Z', endsAt: '2026-12-04T23:59:59Z' },
@@ -1275,19 +1304,51 @@ test('Campaigns date filter shows English dates and calendar in Chinese browsers
   let releaseCounts;
   const countsPending = new Promise(resolve => { releaseCounts = resolve; });
   try {
+    await routeBrandShell(page);
     await page.clock.setFixedTime(new Date('2026-12-03T12:00:00Z'));
     await page.route('**/api/**', route => {
       const pathname = new URL(route.request().url()).pathname;
+      if (pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 824, nickname: 'Date filter fixture' }, access: { canWriteConfig: true } } });
       if (pathname === '/api/admin/campaigns') return route.fulfill({ json: { campaigns: records } });
       if (pathname === '/api/admin/campaigns/counts') {
         return countsPending.then(() => route.fulfill({ json: { counts: { overlap: 17 } } }));
       }
       return route.fulfill({ status: 401, json: { error: 'Sign in' } });
     });
-    await page.goto(origin + '/brand/magnets/campaigns?channel=dtc');
     const main = page.getByRole('main');
-    await main.getByRole('link', { name: 'Overlapping campaign', exact: true }).waitFor();
-    await main.getByText('Date filter', { exact: true }).click();
+    const dateFilter = main.getByText('Date filter', { exact: true });
+    for (const channel of ['amazon', 'dtc']) {
+      await page.goto(origin + '/brand/magnets/campaigns?channel=' + channel);
+      await main.getByRole('link', { name: 'Overlapping campaign', exact: true }).waitFor();
+      for (const [width, zoom] of [[809, 1], [1440, 1], [1920, 1], [1150, 1.5]]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.evaluate(value => { document.documentElement.style.zoom = value; }, zoom);
+        const controls = await dateFilter.evaluate(summary => {
+          const status = summary.closest('.mx-filter').querySelector('select');
+          const border = element => {
+            const style = getComputedStyle(element);
+            return [
+              ...['Top', 'Right', 'Bottom', 'Left'].map(side => [
+                style['border' + side + 'Width'],
+                style['border' + side + 'Style'],
+                style['border' + side + 'Color'],
+              ]),
+              style.borderRadius,
+            ];
+          };
+          return {
+            dateBorder: border(summary),
+            statusBorder: border(status),
+            heightDifference: Math.abs(summary.getBoundingClientRect().height - status.getBoundingClientRect().height),
+            withinViewport: summary.getBoundingClientRect().right <= innerWidth,
+          };
+        });
+        assert.deepEqual(controls.dateBorder, controls.statusBorder, 'Date filter uses the status filter border');
+        assert.ok(controls.heightDifference <= 1, 'The two filter controls have the same height');
+        assert.ok(controls.withinViewport, 'Date filter remains visible in the toolbar');
+      }
+    }
+    await dateFilter.press('Enter');
     const from = main.getByLabel('From date', { exact: true });
     const through = main.getByLabel('Through date', { exact: true });
     for (const date of [from, through]) {
@@ -1305,7 +1366,10 @@ test('Campaigns date filter shows English dates and calendar in Chinese browsers
     const calendar = main.getByRole('group', { name: 'Through date calendar', exact: true });
     await calendar.getByText('December 2026', { exact: true }).waitFor();
     releaseCounts();
-    await main.getByRole('cell', { name: '17', exact: true }).waitFor();
+    const countColumn = (await main.getByRole('columnheader').allTextContents()).indexOf('Matched Magnet');
+    assert.ok(countColumn >= 0);
+    const matchingRow = main.getByRole('row').filter({ has: page.getByRole('link', { name: 'Overlapping campaign', exact: true }) });
+    await matchingRow.getByRole('cell').nth(countColumn).getByText('17', { exact: true }).waitFor();
     assert.equal(await calendar.isVisible(), true, 'The counts response must leave the calendar open');
     await calendar.getByRole('button', { name: 'Previous month', exact: true }).click();
     await calendar.getByText('November 2026', { exact: true }).waitFor();
@@ -1324,7 +1388,7 @@ test('Campaigns date filter shows English dates and calendar in Chinese browsers
     assert.equal(await through.inputValue(), '');
     assert.equal(await from.inputValue(), '2026/12/01');
     assert.deepEqual((await names()).sort(), ['Following campaign', 'Overlapping campaign']);
-    await main.locator('.mx-filter').getByRole('button', { name: 'Clear filters', exact: true }).click();
+    await main.locator('.page-head').getByRole('button', { name: 'Clear filters', exact: true }).click();
     assert.equal((await names()).length, 3);
     await main.getByText('Date filter', { exact: true }).click();
     assert.equal(await from.inputValue(), '');
@@ -1345,6 +1409,7 @@ test('Campaign wizard uses Previous and Next with directional icons and keeps th
     endsAt: '2027-01-01T00:00:00Z', priority: 4, audienceMode: 'all', audience: [], blocks: [],
   };
   try {
+    await routeBrandShell(page);
     const localDraft = {
       id, name: record.name, priority: record.priority, localOnly: true,
       start: '2026-12-01', startTime: '00:00', end: '2027-01-01', endTime: '00:00',
@@ -1364,7 +1429,7 @@ test('Campaign wizard uses Previous and Next with directional icons and keeps th
     });
     await page.goto(origin + path + '/' + id + '?preview=local&channel=dtc');
     const main = page.getByRole('main');
-    const navigation = main.getByRole('navigation', { name: 'Campaign steps' });
+    const navigation = main.getByRole('navigation', { name: 'Banner steps' });
     const current = navigation.locator('[aria-current="step"]');
     const footer = main.locator('.mx-wizard-foot');
     const previous = footer.getByRole('button', { name: 'Previous', exact: true });
@@ -1391,8 +1456,8 @@ test('Campaign wizard uses Previous and Next with directional icons and keeps th
 
     await previous.press('Enter');
     assert.match(await current.innerText(), /Basic Information/);
-    await main.locator('.page-head').getByRole('link', { name: 'Back to campaigns', exact: true }).waitFor();
-    assert.equal(await footer.getByRole('link', { name: 'Back to campaigns', exact: true }).count(),0);
+    await main.locator('.page-head').getByRole('link', { name: 'Back to banners', exact: true }).waitFor();
+    assert.equal(await footer.getByRole('link', { name: 'Back to banners', exact: true }).count(),0);
     await next.press('Enter');
     assert.match(await current.innerText(), /Audience/);
     const audience=main.getByRole('region',{name:'Audience 1',exact:true});
@@ -1407,6 +1472,80 @@ test('Campaign wizard uses Previous and Next with directional icons and keeps th
     assert.equal(await main.getByRole('heading',{name:'Audience 1',exact:true}).count(),0);
     await previous.click();
     assert.match(await current.innerText(), /Audience/);
+  } finally {
+    await page.close();
+  }
+});
+
+test('filled buttons keep their backgrounds and hide their borders in Brand Hub', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(4000);
+  try {
+    await routeThemeWorkspace(page, { name: 'Button QA', primaryColor: '#4FE9EB', secondaryColor: '#CFCCCC' });
+    await page.route('**/api/admin/products?*', route => route.fulfill({ json: {
+      products: [{ id: 'qa-product', title: 'Button QA product', price: '10.00', tags: [] }], canWrite: true,
+    } }));
+    await page.goto(origin + root + '/resources/products?channel=dtc');
+    await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--cta').trim() === '#4FE9EB');
+    const sync = page.getByRole('button', { name: 'Sync products', exact: true });
+    const paint = locator => locator.evaluate(element => {
+      const css = getComputedStyle(element);
+      return { border: css.borderTopColor, background: css.backgroundColor, outline: css.outlineStyle, height: element.getBoundingClientRect().height };
+    });
+    const initial = await paint(sync);
+    assert.equal(initial.background, 'rgb(79, 233, 235)');
+    assert.equal(initial.border, 'rgba(0, 0, 0, 0)');
+    await sync.focus();
+    assert.equal((await paint(sync)).outline, 'solid');
+    await sync.hover();
+    const hover = await paint(sync);
+    assert.notEqual(hover.background, initial.background);
+    assert.equal(hover.border, initial.border);
+    await page.mouse.down();
+    const pressed = await paint(sync);
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+    assert.notEqual(pressed.background, hover.background);
+    assert.equal(pressed.border, initial.border);
+    assert.equal(pressed.height, initial.height);
+
+    await page.evaluate(() => {
+      const section = document.createElement('section');
+      section.setAttribute('aria-label', 'Button variants');
+      section.innerHTML = `
+        <button class="btn danger">Destructive</button>
+        <button class="btn tertiary">Tertiary</button>
+        <button class="btn primary" disabled>Disabled CTA</button>
+        <button class="btn secondary" aria-pressed="true">Selected</button>
+        <button class="btn secondary">Outlined</button>
+        <input aria-label="Filter results">
+        <div class="in-provider-config"><div class="in-config-section"><button class="btn primary">Connect integration</button></div></div>
+        <div class="amazon-sync-actions"><button class="btn secondary">Refresh reviews</button></div>
+        <div class="community-platforms"><button aria-pressed="true">Selected platform</button></div>
+        <button class="survey-wizard-step" aria-current="step">Current survey step</button>
+      `;
+      document.body.append(section);
+    });
+    const variants = page.getByRole('region', { name: 'Button variants' });
+    for (const label of ['Destructive', 'Tertiary', 'Disabled CTA', 'Selected', 'Connect integration', 'Refresh reviews', 'Selected platform', 'Current survey step']) {
+      const state = await paint(variants.getByRole('button', { name: label, exact: true }));
+      assert.equal(state.border, initial.border, label);
+      assert.notEqual(state.background, initial.border, label);
+    }
+    const disabled = variants.getByRole('button', { name: 'Disabled CTA' });
+    assert.ok(await disabled.isDisabled());
+    assert.deepEqual(await disabled.evaluate(button => {
+      const css = getComputedStyle(button);
+      return [css.opacity, css.cursor];
+    }), ['1', 'not-allowed']);
+    assert.notEqual((await paint(variants.getByRole('button', { name: 'Outlined' }))).border, initial.border);
+    assert.notEqual((await paint(variants.getByRole('textbox', { name: 'Filter results' }))).border, initial.border);
+    for (const [width, zoom] of [[809, 1], [1920, 1], [1150, 1.5]]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(value => { document.documentElement.style.zoom = value; }, zoom);
+      assert.equal((await paint(sync)).border, initial.border);
+      assert.ok(await sync.evaluate(button => button.getBoundingClientRect().right <= innerWidth));
+    }
   } finally {
     await page.close();
   }

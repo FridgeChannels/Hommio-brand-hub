@@ -37,12 +37,13 @@ async function request(channel, query, payload) {
   return result;
 }
 
-const listToolbar = () => '<div class="recipe-toolbar">' +
-  '<label class="field"><span>Status</span><select aria-label="Status" data-change="recipe-filter"><option value="">All statuses</option><option value="draft">Draft</option><option value="published">Published</option></select></label></div>';
+const statusFilter = '<select aria-label="Status" aria-controls="recipe-page" data-change="recipe-filter" disabled>' +
+  '<option value="">All statuses</option><option value="draft">Draft</option><option value="published">Published</option></select>';
 const listSearch = () => document.querySelector('[data-input="recipe-filter"]');
+const listStatus = () => document.querySelector('[data-change="recipe-filter"]');
 
 function listRows() {
-  const status = byId('recipe-page').querySelector('select[data-change="recipe-filter"]').value;
+  const status = listStatus().value;
   const search = listSearch().value.trim().toLowerCase();
   const rows = list.recipes.filter(row => row.title.toLowerCase().includes(search) && (!status || status === (row.enabled ? 'published' : 'draft')));
   rows.sort((a, b) => {
@@ -66,7 +67,12 @@ function listRows() {
   }).join('');
   const results = byId('recipe-list-rows');
   results.innerHTML = '<div class="table-scroll" role="region" tabindex="0" aria-label="Recipes">' +
-    '<table class="data-table recipe-table"><thead><tr><th>Recipe name</th><th>Last updated</th><th>Status</th><th>Actions</th></tr></thead>' +
+    '<table class="data-table recipe-table"><thead><tr>'+H.columnHeaders([
+      ['Recipe name','The saved title of the recipe. Select it to edit the recipe.'],
+      ['Last updated','The most recent recorded update date for the recipe.'],
+      ['Status','Whether the recipe is published to customers or saved as a draft.'],
+      ['Actions','The available recipe controls, such as editing, previewing, or publishing.']
+    ])+'</tr></thead>' +
     '<tbody>' + markup + '</tbody></table></div><p class="recipe-page-state" role="status"' + (rows.length ? ' hidden' : '') + '>No recipes match these filters.</p>' + H.listFooter(rows.length,'recipe');
   H.filterList(results);
 }
@@ -78,8 +84,11 @@ function loadFailure(root, problem) {
 
 async function loadList(root) {
   const search = listSearch();
+  const status = listStatus();
   search.disabled = true;
   search.value = '';
+  status.disabled = true;
+  status.value = '';
   root.innerHTML = reading;
   const channel = H.channel();
   try {
@@ -91,8 +100,9 @@ async function loadList(root) {
         H.listFooter(0,'recipe',{size:null});
       return;
     }
-    root.innerHTML = '<section class="panel recipe-list-panel">' + listToolbar() +
+    root.innerHTML = '<section class="panel recipe-list-panel">' +
       '<div id="recipe-list-publish-error" class="recipe-error" role="alert" hidden><span></span></div><div id="recipe-list-rows"></div></section>';
+    status.disabled = false;
     search.disabled = false;
     listRows();
   } catch (problem) {
@@ -375,7 +385,7 @@ function loadPage() {
 
 H.page(base, path => {
   if (path === base) return H.head({ title: 'Recipes', desc: 'Create and manage recipes for your customers.', actions: createLink(),
-    search: H.pageSearch('Search recipes','recipe-filter',{attrs:{disabled:true,'aria-controls':'recipe-page'}}) }) + '<div id="recipe-page"></div>';
+    filters: statusFilter, search: H.pageSearch('Search recipes','recipe-filter',{attrs:{disabled:true,'aria-controls':'recipe-page'}}) }) + '<div id="recipe-page"></div>';
   if (path === base + '/new' || editId(path))
     return H.head({ title: path.endsWith('/new') ? 'Create Recipe' : 'Edit Recipe', back: H.backLink('Back to Recipes', base) }) + '<div id="recipe-page"></div>';
   return H.empty('Recipe unavailable', 'Open an existing recipe or create a new one.', H.backLink('Back to Recipes', base, { iconOnly: false }));

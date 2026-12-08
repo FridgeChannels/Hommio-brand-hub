@@ -122,10 +122,25 @@ test('a survey with all four question types can be previewed, saved and reopened
   const details = surveyDetails(page);
   const summary = details.locator('summary');
   await summary.waitFor();
-  assert.equal(await details.getAttribute('open'),null);
-  assert.equal(await details.getByText('Four question types',{exact:true}).isVisible(),false);
+  const previewName = details.getByText('Four question types',{exact:true});
+  assert.equal(await previewName.isVisible(),true,'preview details are expanded on entry');
+  const previewDetailsVisible = await paintedAt(page,previewName)-start;
+  for (const section of [details, summary, answers, answers.getByRole('heading')]) {
+    assert.ok(await section.evaluate(el=>{
+      const css=getComputedStyle(el);
+      return css.borderTopWidth==='0px' && css.borderBottomWidth==='0px' &&
+        css.backgroundColor==='rgba(0, 0, 0, 0)' && css.boxShadow==='none';
+    }), 'survey section titles sit directly on the page');
+  }
   await summary.press('Enter');
-  await details.getByText('Four question types',{exact:true}).waitFor();
+  await previewName.waitFor({state:'hidden'});
+  assert.equal(await details.getAttribute('open'),null);
+  await summary.press('Space');
+  await previewName.waitFor();
+  assert.equal(await summary.evaluate(el=>getComputedStyle(el).borderBottomWidth),'0px');
+  assert.equal(await summary.evaluate(el=>getComputedStyle(el).outlineStyle),'solid');
+  assert.deepEqual(await details.locator('section').evaluateAll(cards=>cards.map(el=>getComputedStyle(el).borderTopWidth)),['1px','1px']);
+  assert.equal(await answers.getByRole('listitem').first().evaluate(el=>getComputedStyle(el).borderTopWidth),'1px');
   assert.deepEqual(await details.getByRole('heading').allTextContents(),['Survey information','Delivery & responses']);
   assert.deepEqual(await answers.locator('legend').allTextContents(),['Choose one','Choose several','Leave feedback','Rate the experience']);
   assert.equal(await answers.getByRole('radio',{name:'Tea',exact:true}).isDisabled(),true);
@@ -137,14 +152,16 @@ test('a survey with all four question types can be previewed, saved and reopened
   assert.equal(await answers.getByRole('radio',{name:'7',exact:true}).isDisabled(),true);
   await answers.getByText(/Rating.*1.*7/).waitFor();
 
-  console.log(`Survey review first question visible: ${Math.round(switchedToReview)} ms from configuration`);
-  assert.ok(switchedToReview<=1000);
+  console.log(`Survey review visible from configuration: first question ${Math.round(switchedToReview)} ms, name ${Math.round(previewDetailsVisible)} ms`);
+  assert.ok(Math.max(switchedToReview,previewDetailsVisible)<=1000);
   for (const [width,zoom] of [[756,1],[1280,1],[1920,1],[890,1.5]]) {
     await page.setViewportSize({width,height:900});
     await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
     const infoBox = await details.boundingBox();
     const answerBox = await answers.boundingBox();
     assert.ok(infoBox.y+infoBox.height<=answerBox.y, `information precedes answers at ${width} px and ${zoom*100}%`);
+    const [title, questionCard] = await Promise.all([answers.getByRole('heading').boundingBox(),answers.getByRole('listitem').first().boundingBox()]);
+    assert.ok(Math.abs(title.x-infoBox.x)<=1 && Math.abs(questionCard.x-infoBox.x)<=1);
     assert.ok(await review.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1));
   }
   await page.setViewportSize({width:1280,height:800});
@@ -235,8 +252,7 @@ for(const [state,startsIn] of [['Active',-3600000],['Upcoming',3600000]]){
     console.log(`${state} Survey: ${Math.round(listed)} ms to list row; first question ${Math.round(detailDirect)} ms direct / ${Math.round(detailFromList)} ms via list`);
     assert.ok(Math.max(listed,detailDirect,detailFromList)<1000);
     const details=surveyDetails(page);
-    assert.equal(await details.getAttribute('open'),null);
-    await details.locator('summary').click();
+    assert.equal(await details.getAttribute('open'),'');
     await details.getByText(state,{exact:true}).waitFor();
     await details.getByText(name,{exact:true}).waitFor();
   }));
@@ -244,7 +260,8 @@ for(const [state,startsIn] of [['Active',-3600000],['Upcoming',3600000]]){
 
 test('formal results display the right count and aggregation for each question type', () => withPage(async page => {
   const survey = {
-    ...historical, title:'Product feedback', hasHistory:true,
+    ...historical, title:'Product feedback · Refill timing, packaging preferences and follow-up reminders for the home', hasHistory:true,
+    lifecycleState:'scheduled', startsAt:'2025-12-04T12:00:00Z', endsAt:'2025-12-05T13:00:00Z',
     questions:[
       {id:'topics',prompt:'Pick topics',questionType:'multiple_choice',options:['Recipes','Offers'],required:true},
       {id:'comment',prompt:'What could we improve?',questionType:'text_input',options:[],required:false},
@@ -258,11 +275,48 @@ test('formal results display the right count and aggregation for each question t
   };
   await page.route('**/api/admin/surveys?view=live&*',route=>route.fulfill({json:{surveys:[survey]}}));
   const result = origin+path+'/'+survey.id+'/results';
+  const crumbs=page.getByRole('navigation',{name:'Breadcrumb'});
+  const surveyCrumb=crumbs.getByRole('link',{name:survey.title,exact:true});
   const option = page.getByText('2 · 100%',{exact:true});
   let start = performance.now();
   await page.goto(result,{waitUntil:'commit'});
-  const direct = await paintedAt(page,option)-start;
-  assert.equal(await page.locator('[data-filled]').innerText(),'3');
+  const direct = await paintedAt(page,surveyCrumb)-start;
+  await option.waitFor();
+  const resultsCrumb=crumbs.locator('[aria-current="page"]');
+  const resultsTrail=['Campaigns','/','Survey','/',survey.title,'/','Survey Results'];
+  assert.deepEqual(await crumbs.locator(':scope > *').allTextContents(),resultsTrail);
+  assert.equal(await resultsCrumb.innerText(),'Survey Results');
+  assert.equal(await surveyCrumb.getAttribute('href'),path+'/'+survey.id);
+  assert.deepEqual(await page.getByRole('heading',{level:1}).allTextContents(),['Survey results']);
+  assert.equal(await page.locator('main .page-head > p').innerText(),survey.title);
+  const overview = page.getByRole('region',{name:'Current period results',exact:true});
+  const insights = page.getByRole('region',{name:'Answer insights',exact:true});
+  assert.equal(await overview.locator('[data-filled]').innerText(),'3');
+  assert.deepEqual(await overview.locator('dt').allTextContents(),['Cards filled','Status','Schedule']);
+  await overview.getByText('Ended',{exact:true}).waitFor();
+  await overview.getByText('2025-12-04 · 12:00',{exact:true}).waitFor();
+  await overview.getByText('– 2025-12-05 · 13:00 UTC',{exact:true}).waitFor();
+  await insights.getByText('2 cards answered',{exact:true}).first().waitFor();
+  assert.equal(await insights.evaluate(el=>getComputedStyle(el).borderTopStyle),'solid');
+  assert.ok(await insights.evaluate(el=>['borderBottomWidth','borderLeftWidth','borderRightWidth']
+    .every(side=>getComputedStyle(el)[side]==='0px')));
+  for (const [width,zoom,scheduleWraps] of [[809,1,true],[1130,1,false],[1920,1,false],[890,1.5,true]]) {
+    await page.setViewportSize({width,height:900});
+    await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+    const period = await overview.boundingBox();
+    const analysis = await insights.boundingBox();
+    assert.ok(period.y+period.height<analysis.y && Math.abs(period.x-analysis.x)<=1);
+    const [filledLabel,,scheduleLabel] = await overview.locator('dt').evaluateAll(labels=>labels.map(label=>label.getBoundingClientRect().top));
+    assert.equal(scheduleLabel>filledLabel+1,scheduleWraps);
+    const currentPageOverflow=await resultsCrumb.evaluate(el=>Math.max(
+      el.getBoundingClientRect().right-el.parentElement.getBoundingClientRect().right,
+      el.scrollWidth-el.clientWidth));
+    assert.ok(currentPageOverflow<=1,`Survey Results overflows by ${currentPageOverflow}px at ${width}px and ${zoom*100}%`);
+    assert.ok(await surveyCrumb.evaluate(el=>el.getBoundingClientRect().width>20));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1));
+  }
+  await page.setViewportSize({width:1280,height:900});
+  await page.evaluate(()=>{document.documentElement.style.zoom=1;});
   await page.getByText('1 · 50%',{exact:true}).waitFor();
   await page.getByText('<b>More recipes</b>',{exact:true}).waitFor();
   await page.getByText('Average 4.0 / 5 · 3 cards answered',{exact:true}).waitFor();
@@ -270,9 +324,36 @@ test('formal results display the right count and aggregation for each question t
   const resultsAction = await revealAction(page.getByRole('row',{name:/Product feedback/}),'button','View results');
   start = performance.now();
   await resultsAction.click();
-  const viaList = await paintedAt(page,option)-start;
-  console.log(`Typed Survey result visible: ${Math.round(direct)} ms direct / ${Math.round(viaList)} ms via list`);
+  const viaList = await paintedAt(page,surveyCrumb)-start;
+  await option.waitFor();
+  console.log(`Survey name in results breadcrumb: ${Math.round(direct)} ms direct / ${Math.round(viaList)} ms via list`);
   assert.ok(direct<=1000 && viaList<=1000);
+  assert.deepEqual(await crumbs.locator(':scope > *').allTextContents(),resultsTrail);
+  await surveyCrumb.click();
+  await page.getByRole('heading',{name:'Questions & answers',exact:true}).waitFor();
+  assert.deepEqual(await crumbs.locator(':scope > *').allTextContents(),['Campaigns','/','Survey','/',survey.title]);
+  await page.goto(origin+path+'/10000000-0000-4000-8000-000000000002/results');
+  await page.getByRole('heading',{name:'Survey unavailable',exact:true}).waitFor();
+  assert.deepEqual(await crumbs.locator(':scope > *').allTextContents(),['Campaigns','/','Survey','/','Survey Results']);
+}));
+
+test('empty Survey results keep the saved questions and options without empty charts', () => withPage(async page => {
+  const title='Survey with no completions';
+  const survey={...historical,title,questions:[
+    ...historical.questions,
+    {id:'comment',prompt:'Any other feedback?',questionType:'text_input',options:[],required:false},
+    {id:'score',prompt:'How useful was it?',questionType:'rating',ratingScale:7,options:[],required:false},
+  ]};
+  await page.route('**/api/admin/surveys?view=live&*',route=>route.fulfill({json:{surveys:[survey]}}));
+  await page.goto(origin+path+'/'+survey.id+'/results');
+  const insights=page.getByRole('region',{name:'Answer insights',exact:true});
+  await insights.getByText('No recorded completions in this period.',{exact:true}).waitFor();
+  assert.equal(await page.locator('[data-filled]').innerText(),'0');
+  await page.getByText('No schedule',{exact:true}).waitFor();
+  assert.equal(await insights.locator('.survey-option-bar-track').count(),0);
+  assert.deepEqual(await insights.getByRole('listitem').allTextContents(),['1','2']);
+  await insights.getByText('No text responses.',{exact:true}).waitFor();
+  await insights.getByText('Rating · 1–7',{exact:true}).waitFor();
 }));
 
 async function assertCenteredAddQuestion(page) {

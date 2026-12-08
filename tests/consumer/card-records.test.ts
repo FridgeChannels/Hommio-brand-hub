@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { assignedOffer } from "../../src/repositories/card-records.repo.js";
+import { describe, expect, it, vi } from "vitest";
+import { assignedOffer, cardRecords } from "../../src/repositories/card-records.repo.js";
+
+const database = vi.hoisted(() => vi.fn());
+vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: database }));
 
 const row = {
   assignment_id: "assignment-a",
@@ -70,4 +73,20 @@ it("ties an issued Shopify discount to the verified shop instead of the wallet l
   });
   expect(assignedOffer(linked, now, null)[0]).toMatchObject({shopUrl:null});
   expect(assignedOffer(row, now, "qa-shop.myshopify.com")[0]).not.toHaveProperty("shopUrl");
+});
+
+it("returns old assignments and no new Shopify offers after Toki binds", async () => {
+  const linked = { ...row, campaign: { ...row.campaign, shopify_discount_node_id: "gid://shopify/DiscountCodeNode/123" } };
+  const from = vi.fn((table: string) => {
+    const query = {
+      select: () => query, eq: () => query, order: () => query, limit: () => query, returns: () => query,
+      maybeSingle: async () => ({ data: table === "customer_shopify_config" ?
+        { shop_domain: "qa-shop.myshopify.com", shopify_shop_id: "123" } : null, error: null }),
+      then: (done: (value: unknown) => void) => done({ data: table === "fc_coupon_assignment" ? [linked] : [], error: null }),
+    };
+    return query;
+  });
+  database.mockReturnValue({ from, rpc: async () => ({ data: null, error: null }) });
+  const records = await cardRecords({ customer_id: 824, sn: "QA-CARD", channel: "dtc", brand: "QA", box_id: "box", toki: true });
+  expect(records).toMatchObject({ toki: true, points: null, offers: [], coupons: [{ state: "ready", code: "WELCOME" }] });
 });

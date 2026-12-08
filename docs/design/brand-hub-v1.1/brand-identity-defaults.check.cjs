@@ -7,21 +7,42 @@ const {chromium}=require('playwright');
   const origin='http://127.0.0.1:4180';
   const browser=await chromium.launch({channel:'chrome'});
   try {
-    const page=await browser.newPage({viewport:{width:1280,height:900}});
+    const context=await browser.newContext({viewport:{width:1280,height:900}});
+    const page=await context.newPage();
     page.setDefaultTimeout(5000);
     // A routed test document has no IP address. Allow its actual loopback consumer iframe.
     await page.context().grantPermissions(['local-network-access'],{origin});
-    const shell=readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>','<head><base href="/brand-ui-assets/"><meta name="hommio-consumer-origin" content="http://127.0.0.1:5173">');
-    await page.route(url=>url.origin===origin && url.pathname.startsWith('/brand/'),r=>r.request().resourceType()==='document'?r.fulfill({contentType:'text/html',body:shell}):r.continue());
+    const account={customer:{id:826,nickname:'Tuft Fixture'},authUser:{id:'fixture',email:'qa@example.test'},
+      access:{canWriteConfig:true,canWriteBrandInfo:true},channels:['dtc','amazon']};
+    const shell=readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>','<head><base href="/brand-ui-assets/"><meta name="hommio-consumer-origin" content="http://127.0.0.1:5173">'+
+      '<script id="brand-account" type="application/json">'+JSON.stringify(account)+'</script>');
+    await context.route(url=>url.origin===origin && url.pathname.startsWith('/brand/'),r=>r.request().resourceType()==='document'?r.fulfill({contentType:'text/html',body:shell}):r.continue());
     const savedWordmark='https://brand.example/wordmark.png';
     let brand={brandWordmarkUrl:savedWordmark};
-    await page.route('**/api/auth/me?*',r=>r.fulfill({json:{customer:{id:826,nickname:'Tuft Fixture'},authUser:{email:'qa@example.test'},access:{canWriteConfig:true,canWriteBrandInfo:true}}}));
-    await page.route('**/api/brand/identity',r=>{
-      if(r.request().method()==='GET')return r.fulfill({json:{brand}});
+    let uploadedLogo;
+    let logoReadCount=0;
+    let logoVersion=0;
+    const logoImage=await require('sharp')({create:{width:24,height:24,channels:3,background:'#202020'}}).png().toBuffer();
+    await page.route('https://brand.example/logo-*.png',r=>r.fulfill({
+      contentType:'image/png',headers:{'Access-Control-Allow-Origin':'https://elsewhere.example'},body:logoImage,
+    }));
+    let sampleReads=0;
+    await page.route('**/api/brand/identity?view=logo-sample',r=>{
+      sampleReads++;
+      return r.fulfill({contentType:'image/png',body:logoImage});
+    });
+    await context.route('**/api/auth/me?*',r=>r.fulfill({json:account}));
+    await context.route('**/api/brand/identity',r=>{
+      if(r.request().method()==='GET'){logoReadCount++;return r.fulfill({json:{brand}});}
       const b=r.request().postDataJSON();
-      brand={brandName:b.brandName,website:b.brandWebsite,brandLogo:b.brandLogo,brandWordmarkUrl:b.brandWordmarkUrl,primaryColor:b.primaryColor,secondaryColor:b.secondaryColor};
+      uploadedLogo=b.brandLogo;
+      const brandLogo=b.brandLogo.startsWith('data:')?'https://brand.example/logo-'+(++logoVersion)+'.png':b.brandLogo||null;
+      brand={brandName:b.brandName,website:b.brandWebsite,brandLogo,brandWordmarkUrl:b.brandWordmarkUrl,primaryColor:b.primaryColor,secondaryColor:b.secondaryColor};
       return r.fulfill({json:{saved:true}});
     });
+    const batchId='10147058-f20d-499a-8ee7-1a5cbc28f81d';
+    await page.route('**/api/admin/orders?*',r=>r.fulfill({json:{orders:[{id:'156',stage:'ready_to_ship'}]}}));
+    await page.route('**/api/admin/batches?*',r=>r.fulfill({json:{defaultCapacity:1000,orders:[{id:'156',boxes:[{id:batchId,sns:['QA-CARD']}]}]}}));
     await page.route('**/api/admin/profile-preview**',r=>{
       if(new URL(r.request().url()).pathname.endsWith('/options'))return r.fulfill({json:{batches:[],drafts:[],filters:[]}});
       return r.fulfill({json:{session:'identity-check',at:new Date().toISOString(),expiresAt:Date.now()+60_000,
@@ -34,8 +55,18 @@ const {chromium}=require('playwright');
     });
     const go=channel=>page.goto(origin+'/brand/settings/identity?channel='+channel,{waitUntil:'commit'});
     const name=page.getByRole('textbox',{name:'Brand name',exact:true});
-    const website=page.getByRole('textbox',{name:'Website URL',exact:true});
+    const website=page.getByRole('textbox',{name:'Official Website',exact:true});
     const nav=page.getByRole('navigation',{name:'Main navigation'});
+    const sidebarLink=page.getByRole('link',{name:'Hommio Brand Hub Analytics',exact:true});
+    const sidebarLogo=sidebarLink.locator('img');
+    const fallback='/brand-ui-assets/hommio.png';
+    const checkSidebarLogo=async source=>{
+      await page.waitForFunction(({source})=>{
+        const img=document.querySelector('#sidebar .wordmark img');
+        return img?.currentSrc===new URL(source,location.href).href&&img.complete&&img.naturalWidth>0;
+      },{source},{timeout:2200});
+      assert.ok(await sidebarLogo.isVisible());
+    };
     async function assertHiddenSettings(){
       assert.equal(await page.getByText('Brand wordmark',{exact:true}).count(),0);
       assert.equal(await page.getByLabel('Upload brand wordmark',{exact:true}).count(),0);
@@ -45,6 +76,8 @@ const {chromium}=require('playwright');
     }
     await go('dtc');
     await name.waitFor();
+    await checkSidebarLogo(fallback);
+    assert.equal(logoReadCount,1,'the shell and Brand identity share one read');
     await assertHiddenSettings();
     assert.equal(await name.inputValue(),'Tuft Fixture');
     const logoRow=page.getByRole('group',{name:'Brand logo',exact:true});
@@ -56,15 +89,18 @@ const {chromium}=require('playwright');
     assert.equal(await useInitials.count(),0);
     const save=page.getByRole('button',{name:'Save brand identity'});
     assert.ok(await save.isEnabled());
+    const buttonFill=()=>save.evaluate(button=>getComputedStyle(button).backgroundColor);
+    assert.equal(await buttonFill(),'rgb(156, 67, 45)');
     await name.fill('Shared QA identity');
     await website.fill('https://brand.example/our-story');
     const picker=page.getByRole('button',{name:'Pick primary color',exact:true});
     await picker.click();
     await page.locator('hex-color-picker').getByRole('slider').first().waitFor();
     await picker.click();
-    await page.getByRole('textbox',{name:'Primary color',exact:true}).fill('#123456');
-    await page.getByRole('textbox',{name:'Secondary color',exact:true}).fill('#EEDDAA');
-    const texture={name:'brand.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAOiTXhwAAAAASUVORK5CYII=','base64')};
+    await page.getByRole('textbox',{name:'Primary color',exact:true}).fill('#4FE9EB');
+    await page.getByRole('textbox',{name:'Secondary color',exact:true}).fill('#F5F4F5');
+    assert.equal(await buttonFill(),'rgb(156, 67, 45)','unsaved colors do not change the workspace');
+    const texture={name:'brand.png',mimeType:'image/png',buffer:logoImage};
     const pickImage=async(button,file)=>{
       const [chooser]=await Promise.all([page.waitForEvent('filechooser'),button.press('Enter')]);
       await chooser.setFiles(file);
@@ -81,13 +117,45 @@ const {chromium}=require('playwright');
     assert.equal(await logoRow.locator('img').count(),0);
     await pickImage(uploadLogo,texture);
     await replaceLogo.waitFor();
+    await checkSidebarLogo(fallback);
     await save.click();
     await page.getByText('Brand identity saved.',{exact:true}).waitFor();
-    assert.match(brand.brandLogo,/^data:image\/png/);
-    assert.equal(brand.primaryColor,'#123456');
+    assert.match(uploadedLogo,/^data:image\/png/);
+    assert.equal(brand.brandLogo,'https://brand.example/logo-1.png');
+    await checkSidebarLogo(brand.brandLogo);
+    assert.equal(logoReadCount,2,'successful save refreshes the shared identity once');
+    assert.equal(brand.primaryColor,'#4FE9EB');
     assert.equal(brand.brandWordmarkUrl,savedWordmark);
-    assert.equal(brand.secondaryColor,'#EEDDAA');
+    assert.equal(brand.secondaryColor,'#F5F4F5');
     assert.equal(brand.website,'https://brand.example/our-story');
+    const expectTheme=async()=>{
+      await page.mouse.move(0,0);
+      await page.waitForFunction(()=>{
+        const button=document.querySelector('[data-do="in-save-identity"]');
+        return button&&getComputedStyle(button).backgroundColor==='rgb(79, 233, 235)';
+      });
+      assert.deepEqual(await save.evaluate(button=>{
+        const style=getComputedStyle(button), root=getComputedStyle(document.documentElement);
+        return [style.backgroundColor,style.color,root.getPropertyValue('--surface-secondary').trim().toUpperCase()];
+      }),['rgb(79, 233, 235)','rgb(0, 0, 0)','#F5F4F5']);
+    };
+    await expectTheme();
+    assert.ok(await page.evaluate(()=>{
+      const selected=document.querySelector('#sidebar [aria-current="page"]');
+      const root=getComputedStyle(document.documentElement), style=getComputedStyle(selected);
+      function light(color){
+        const [r,g,b]=color.match(/\d+/g).map(value=>{
+          const s=Number(value)/255;
+          return s<=.04045?s/12.92:((s+.055)/1.055)**2.4;
+        });
+        return .2126*r+.7152*g+.0722*b;
+      }
+      const contrast=(light(style.backgroundColor)+.05)/(light(style.color)+.05);
+      return contrast>=4.5&&style.backgroundColor!=='rgb(244, 231, 223)'&&root.getPropertyValue('--success').trim()==='#31634b'&&root.getPropertyValue('--error').trim()==='#a32820';
+    }),'selection follows the theme with readable text and semantic colors stay in force');
+    const recommendedSecondary=page.getByRole('button',{name:/^Recommended secondary color #/});
+    await recommendedSecondary.and(page.getByTitle('Derived from the main logo color',{exact:true})).waitFor();
+    assert.equal(sampleReads,1,'the saved logo is sampled once for both recommendations');
     await name.fill('Unsaved preview name');
     await nav.getByRole('link',{name:'Preview',exact:true}).click();
     const preview=page.frameLocator('iframe[title="Consumer For You"]');
@@ -101,6 +169,9 @@ const {chromium}=require('playwright');
       await name.waitFor();
       await page.evaluate(z=>document.body.style.zoom=z,zoom);
       assert.equal(await name.inputValue(),'Shared QA identity');
+      assert.equal(await website.inputValue(),'https://brand.example/our-story');
+      await checkSidebarLogo(brand.brandLogo);
+      await expectTheme();
       await assertHiddenSettings();
       const [logoButton,logoPreview]=await Promise.all(
         [replaceLogo,logoRow.locator('img')].map(locator=>locator.boundingBox())
@@ -109,13 +180,37 @@ const {chromium}=require('playwright');
       assert.ok(logoButton.y<logoPreview.y+logoPreview.height);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     }
-    await page.getByLabel('Website URL',{exact:true}).fill('https://brand.example/updated');
-    await save.click();
-    await page.getByText('Brand identity saved.',{exact:true}).waitFor();
+    const secondaryField=page.getByRole('textbox',{name:'Secondary color',exact:true});
+    const proposedSecondary=(await recommendedSecondary.getAttribute('aria-label')).split(' ').at(-1);
+    await recommendedSecondary.click();
+    assert.equal(await secondaryField.inputValue(),'#F5F4F5');
+    await page.getByRole('button',{name:'Apply color',exact:true}).click();
+    assert.equal(await secondaryField.inputValue(),proposedSecondary);
+    await page.getByLabel('Official Website',{exact:true}).fill('https://brand.example/updated');
+    const sameBrandTab=await context.newPage();
+    try {
+      await sameBrandTab.goto(origin+'/brand/settings/account');
+      const waitForColor=(target,color)=>target.waitForFunction(expected=>
+        getComputedStyle(document.documentElement).getPropertyValue('--cta').trim().toUpperCase()===expected,color,{timeout:5000});
+      await waitForColor(sameBrandTab,'#4FE9EB');
+      await page.getByRole('textbox',{name:'Primary color',exact:true}).fill('#123456');
+      await save.click();
+      await page.getByText('Brand identity saved.',{exact:true}).waitFor();
+      await waitForColor(sameBrandTab,'#123456');
+      await page.mouse.move(0,0);
+      await page.waitForFunction(()=>{
+        const button=document.querySelector('[data-do="in-save-identity"]');
+        return button&&getComputedStyle(button).backgroundColor==='rgb(18, 52, 86)';
+      });
+      assert.equal(await buttonFill(),'rgb(18, 52, 86)');
+      assert.equal(await save.evaluate(button=>getComputedStyle(button).color),'rgb(255, 255, 255)');
+    } finally {await sameBrandTab.close();}
     assert.equal(brand.brandWordmarkUrl,savedWordmark);
+    assert.equal(brand.secondaryColor,proposedSecondary);
     assert.ok(brand.brandLogo);
     await go('dtc');
     await name.waitFor();
+    assert.equal(await secondaryField.inputValue(),proposedSecondary);
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     const cold=await page.evaluate(()=>Math.round(performance.now()));
     await nav.getByRole('link',{name:'Analytics',exact:true}).click();
@@ -127,8 +222,43 @@ const {chromium}=require('playwright');
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     const switched=await page.evaluate(()=>Math.round(performance.timeOrigin+performance.now()-Number(sessionStorage.getItem('brand-navigation'))));
     assert.ok(cold<=1000 && switched<=1000,`Direct ${cold} ms, navigation ${switched} ms`);
+    await pickImage(replaceLogo,texture);
+    await logoRow.locator('img[src^="data:"]').waitFor();
+    await checkSidebarLogo('https://brand.example/logo-1.png');
+    await save.click();
+    await page.getByText('Brand identity saved.',{exact:true}).waitFor();
+    await checkSidebarLogo('https://brand.example/logo-2.png');
+
+    await page.goto(origin+'/brand/magnets/batches/'+batchId,{waitUntil:'commit'});
+    await checkSidebarLogo(brand.brandLogo);
+    const paint=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(performance.timeOrigin+performance.now())))));
+    const directLogo=Math.round(await paint()-await page.evaluate(()=>performance.timeOrigin));
+    await page.getByRole('heading',{name:'Batch overview',exact:true}).waitFor();
+    await sidebarLink.click();
+    await page.waitForURL(origin+'/brand/analytics');
+    await page.evaluate(()=>document.addEventListener('click',event=>{window.batchLogoClick=performance.timeOrigin+event.timeStamp;},{capture:true,once:true}));
+    await nav.getByRole('link',{name:'Batches',exact:true}).click();
+    await checkSidebarLogo(brand.brandLogo);
+    const switchedLogo=Math.round(await paint()-await page.evaluate(()=>window.batchLogoClick));
+    assert.ok(directLogo<=1000&&switchedLogo<=1000,`Sidebar logo direct ${directLogo} ms, navigation ${switchedLogo} ms`);
+
+    await nav.getByRole('link',{name:'Brand identity',exact:true}).click();
+    await useInitials.click();
+    await checkSidebarLogo(brand.brandLogo);
+    await save.click();
+    await page.getByText('Brand identity saved.',{exact:true}).waitFor();
+    await checkSidebarLogo(fallback);
+    assert.equal(brand.brandLogo,null);
+
+    brand={...brand,brandLogo:'https://brand.example/broken.png'};
+    await page.route(brand.brandLogo,r=>r.fulfill({status:404}));
+    const broken=page.waitForResponse(brand.brandLogo);
+    await go('dtc');
+    await broken;
+    await checkSidebarLogo(fallback);
     assert.equal(websiteColorRequests,0);
     assert.equal(walletRequests,0);
     console.log(`Controlled 4180 Brand saved value direct ${cold} ms / navigation ${switched} ms; logo and preserved wordmark checked across both channels.`);
+    console.log(`Controlled 4180 sidebar logo direct ${directLogo} ms / navigation ${switchedLogo} ms; saved upload, replacement, clearing and fallback checked.`);
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -41,12 +41,20 @@ describe("Brand Hub Setup", () => {
     expect(deriveConditionalTasks({ ...skipped, choices: { ...skipped.choices, subscription: true } }).subscription.status).toBe("Configured");
   });
 
+  it("marks coupon import inapplicable as soon as Toki is bound", () => {
+    const result = deriveSetupChecklist("dtc", { ...empty, store: "connected", products: true, coupons: true,
+      tokiBound: true, choices: { subscription: false, loyalty: true } });
+    expect(result.tasks.find(task => task.id === "coupons")).toMatchObject({ status: "Not Applicable", applicable: false, action: "—" });
+    expect(result.core).toMatchObject({ completed: 2, total: 2 });
+    expect(result.next.id).toBe("loyalty");
+  });
+
   it("keeps Campaign creation independent and blocks only selected unconfigured batches", () => {
     const resources = { ...empty, store: "connected" as const, products: true, coupons: true,
       choices: { subscription: false, loyalty: false } };
     const draft = { id: "selected-campaign", name: "Summer", ready: false, batchBlocked: false };
     expect(deriveSetupChecklist("dtc", resources).next.id).toBe("publish");
-    expect(deriveSetupChecklist("dtc", { ...resources, campaign: draft }).next).toMatchObject({ id: "publish", label: "Continue Campaign" });
+    expect(deriveSetupChecklist("dtc", { ...resources, campaign: draft }).next).toMatchObject({ id: "publish", label: "Continue Banner" });
     const ready = deriveSetupChecklist("dtc", { ...resources, campaign: { ...draft, ready: true } });
     expect(ready.launch).toBe("Ready to Publish");
     expect(ready.next.id).toBe("publish");

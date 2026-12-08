@@ -58,7 +58,7 @@
   }
   H.settingsRequest=request;
   H.settingsEditor=(provider)=>hosted()?'<div class="stack" data-native-setting="'+provider+'"><p role="status">Loading settings…</p></div>':'';
-  H.tokiConnectionCard=({forImport=false}={})=>'<section class="panel" data-toki-connection-card'+(forImport?' data-toki-coupon-import':'')+'>'+
+  H.tokiConnectionCard=()=>'<section class="panel" data-toki-connection-card>'+
     '<div class="panel-head"><h2>Toki authorization</h2></div><div class="panel-body stack">'+
     '<p>'+H.providerText('Connect your store to show its membership benefits and sync earning activities.')+'</p>'+
     '<dl class="in-facts"><div><dt>Connection</dt><dd data-integration-status aria-live="polite">'+H.badge('Checking…')+'</dd></div>'+
@@ -184,11 +184,6 @@
   }
   function showTokiConnection(root,connected,canWrite,settings={}){
     const card=root.closest('[data-toki-connection-card]');
-    if(connected && card.hasAttribute('data-toki-coupon-import')){
-      card.innerHTML='<div class="panel-body"><p>'+H.providerText('Toki is connected.')+' Use Sync from Toki in Coupons to refresh rewards and points prices.</p>'+
-        H.link('Open Toki integration','/brand/settings/integrations/toki',{provider:'toki'})+'</div>';
-      return;
-    }
     card.querySelector('[data-integration-status]').innerHTML=H.badge(
       settings.needsReconnect?'Reconnect to continue':connected===undefined?'Unknown':connected?'Connected':'Not connected');
     if(canWrite)showToki(root,connected,settings);
@@ -356,7 +351,9 @@
   },el.closest('[data-integration-actions]')));
   H.action('native-setting-shopify-connect',el=>work(el,async()=>{
     shopifyDisconnect=undefined;
-    await startProviderAuthorization('shopify',H.setup?.shopifyReturn()||currentUrl());
+    const couponImport=H.ctx.query.get('from')==='coupon-import'?
+      '/brand/resources/rewards/import/shopify?connect=1':null;
+    await startProviderAuthorization('shopify',H.setup?.shopifyReturn()||couponImport||currentUrl());
   }));
   H.action('native-setting-copy-callback',el=>work(el,async root=>{
     const input=root.querySelector('[name="'+el.dataset.field+'"]');
@@ -419,8 +416,9 @@
     if(!apiKey)throw fieldValidation('apiKey','Enter a Toki API key.');
     const setup=H.setup?.capture('loyalty');
     const data=await request(tokiApi,'POST',{action:'connect-toki',apiKey});
-    if(!root.isConnected)return;
     if(!data.toki?.connected)throw new Error(data.toki?.error||'Toki did not accept this API key.');
+    H.invalidateCouponCatalog?.();
+    if(!root.isConnected)return;
     root.querySelector('[name="apiKey"]').value='';
     if(await H.setup?.complete('loyalty',undefined,setup))return;
     if(!root.isConnected)return;

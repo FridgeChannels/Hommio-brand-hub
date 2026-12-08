@@ -14,10 +14,10 @@ vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: () => db }
 const queries: string[] = [];
 const requests: URL[] = [];
 const joined = [
-  { id: 1, quantity: 7, amount: "25", hommio_order_channel: null,
+  { id: 1, quantity: 7, amount: "25", total_amount: "29.50", currency: "USD", hommio_order_channel: null,
     order_item: [{ id: 1, item_type: "box", item_name: "Cards" }],
     fc_order_fulfillment: { status: "production" }, hommio_order_design: [{ side: "front", image_url: "/front" }] },
-  { id: 2, quantity: 3, amount: "10", hommio_order_channel: { channel: "amazon" },
+  { id: 2, quantity: 3, amount: "10", total_amount: 0, currency: "CAD", hommio_order_channel: { channel: "amazon" },
     order_item: [], fc_order_fulfillment: null, hommio_order_design: [] },
   { id: 150, order_no: "QA-MOSH-331ceabc-561", customer_id: 824, quantity: 1000, amount: "1850.00",
     total_amount: "2000.00", shipping_fee: "42.00", tax_fee: "108.00", currency: "USD",
@@ -92,6 +92,7 @@ describe("admin page query boundaries", () => {
       const otherChannel = await read(handleAdminInsertsApi, path + "amazon");
       expect(authorize).toHaveBeenCalledTimes(checks + 1);
       expect(otherChannel.orders.map((order: {id: string}) => order.id)).toEqual(["2"]);
+      expect(otherChannel.orders[0]).toMatchObject({ amount: "10", totalAmount: "0", currency: "CAD" });
       expect(requests).toHaveLength(0);
       authorize.mockResolvedValue(55);
       expect((await read(handleAdminInsertsApi, path + "dtc")).orders).toEqual([]);
@@ -113,7 +114,7 @@ describe("admin page query boundaries", () => {
       return customer.id;
     });
     const page = await read(handleAdminInsertsApi, "/api/admin/orders?channel=dtc");
-    expect(page.orders[0].quantity).toBe(7);
+    expect(page.orders[0]).toMatchObject({ quantity: 7, amount: "25", totalAmount: "29.50", currency: "USD" });
     expect(requests.map(url => url.pathname.split("/").pop())).toEqual(["customer"]);
     expect(requests[0].searchParams.get("auth_user_id")).toBe("eq.verified-user");
   });
@@ -180,4 +181,16 @@ it("starts and consumes both cold fulfillment reads for the selected channel", (
   expect(window.takeInitialBrandRead(orderPath)).toBeInstanceOf(Promise);
   expect(window.takeInitialBrandRead(orderPath)).toBeNull();
   expect(window.takeInitialBrandRead(batchPath)).toBeInstanceOf(Promise);
+});
+
+it.each([
+  ["/brand/resources/products", "dtc", ["/api/admin/products?view=catalog&channel=dtc"]],
+  ["/brand/settings/for-you", "dtc", ["/api/admin/for-you?view=products&channel=dtc"]],
+  ["/brand/settings/for-you", "amazon", []],
+])("prefetches only the business fields for %s in %s", (pathname, channel, urls) => {
+  const script = readFileSync("docs/design/brand-hub-v1.1/first-resource-read.js", "utf8");
+  const fetch = vi.fn().mockResolvedValue({ ok: true });
+  const window = { brandChannel: { read: () => channel } };
+  runInNewContext(script, { window, location: { pathname, search: "" }, history: {}, URLSearchParams, fetch });
+  expect(fetch.mock.calls.map(args => args[0])).toEqual(urls);
 });

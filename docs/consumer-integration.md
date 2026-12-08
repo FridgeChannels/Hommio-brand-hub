@@ -448,3 +448,9 @@ My Store 实店须用 Tuft & Paw（826）测试顾客核对个人信息、实点
 ### 2026-12-05 · 打开页面时的个人受众有效期
 
 正式登记卡的个人受众读取使用同源会话和 `Cache-Control: private, no-store`。当登录状态下读取个人受众时，`X-Hommio-Audience-Max-Age-Ms` 返回剩余毫秒数，最长五分钟。已有 Klaviyo 关系缓存按其原始采集时间到期。消费者端在截止时清除定向内容并重新读取，切到后台暂停，回前台和浏览器恢复时复核。同一浏览器的登记卡 Shopify 登录成功、退出或换账号会按 SN 通知其他标签，立即失效该卡的旧响应、预加载和已打开问卷。Quikr 清除旧答案，按同一身份重新查找已过期的结果；换身份时也清除原问题。HTTP 响应不携带供应商账号、邮箱或分群 ID。
+
+2026-12-08 · Settings → For You 的 Preview on For You 打开 `/brand/settings/preview?section=more`。现有 `hommio-for-you-show` 可带一次 `section: "more"`。独立预览在场景绘制后将其滚动容器定位到 Banner 下方的 More 区，再发送当次 `hommio-for-you-painted`。沿用既有 origin、窗口及会话校验。普通预览入口和登记卡首页无定位参数。
+
+### 绑定 Toki 后的既有 Shopify 优惠券（2026-12-08）
+
+同店 Toki 绑定成功后，DTC 登记卡的 `GET /api/consumer/cards/:sn/records` 同时返回 Toki `loyalty` 和本品牌、本卡已分配的旧 Shopify `coupons`。本地新领列表为空，积分由 Toki 提供。券包用 Previously issued coupons 展示仍可使用的券码、原有效期及已经审核的 Shopify 入口，并把已核销或已过期的券留在 Coupon history。券码只随可使用状态返回。同品牌核销、同卡归属和已验证的店铺链接按既有规则检查。Toki 会员权益及店铺兑换入口沿用原流程。

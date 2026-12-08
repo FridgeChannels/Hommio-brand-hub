@@ -32,7 +32,13 @@
     const setupAction=setup&&!confirmed?H.button('Confirm catalog','op-confirm-catalog',{variant:'primary',attrs:{disabled:!products.length}}):'';
     const render=()=>H.head({title:'Products',desc:'Browse the authorized Amazon catalog for each selling account.',back,actions:setupAction+(H.amazonResources?.catalogActions()||''),
       search:H.pageSearch('Search Amazon products','op-catalog-search',{placeholder:'Search by product or ASIN',attrs:{'aria-controls':'op-amazon-catalog'}})})+
-      '<section id="op-amazon-catalog" class="panel ops-block"><div class="table-scroll" role="region" tabindex="0" aria-label="Amazon catalog items"><table class="data-table"><thead><tr><th>Product</th><th>ASIN</th><th>Marketplace</th><th>Brand</th><th>Product types</th></tr></thead><tbody>'+
+      '<section id="op-amazon-catalog" class="panel ops-block"><div class="table-scroll" role="region" tabindex="0" aria-label="Amazon catalog items"><table class="data-table"><thead><tr>'+H.columnHeaders([
+        ['Product','The name of the listing in the authorized Amazon catalog.'],
+        ['ASIN','The Amazon Standard Identification Number for the listing.'],
+        ['Marketplace','The Amazon marketplace and, when recorded, the seller associated with the listing.'],
+        ['Brand','The brand name on the Amazon listing.'],
+        ['Product types','The product types assigned to the listing by Amazon.']
+      ])+'</tr></thead><tbody>'+
         products.map(row=>'<tr data-catalog-row data-list-item="'+h([row.name,row.asin,row.sellerId||row.accountId].filter(Boolean).join(' ').toLowerCase())+'"><td>'+H.button(row.name,'op-amazon-product',{variant:'ghost',attrs:{'data-id':row.id}})+(row.status==='archived'?' <span class="muted">Unavailable</span>':'')+'</td><td>'+h(row.asin||'—')+'</td><td>'+h(row.marketplace||'—')+(row.sellerId?' <small class="muted">'+h(row.sellerId)+'</small>':'')+'</td><td>'+h(row.brand||(location.protocol==='file:'?'Fieldwork Coffee':'—'))+'</td><td>'+h(row.productTypes?.join(', ')||'—')+'</td></tr>').join('')+'</tbody></table></div><p class="res-table-empty muted" data-list-empty '+(products.length?'hidden':'')+'>No matching catalog items.</p>'+
       (location.protocol==='file:'?marker('Local Amazon selling accounts and sample catalog items'):'')+H.listFooter(products.length,'product')+'</section>'+
       (H.amazonResources?.catalog()||'');
@@ -59,14 +65,14 @@
     const products=H.resources('products').map(p=>({id:p.id,title:p.name,kind:'Product',url:jumpUrl(p),terms:[p.name,p.productType,...(p.productTypes||[]),...(p.classifications||[]),...String(p.tags||'').split(',').map(s=>s.trim())]}));
     const rewards=(H.campaignOffers?.('coupon')||H.resources('rewards')).filter(c=>c.enabled!==false && c.inventory!==0);
     const coupons=rewards.map(r=>({id:r.id,title:r.name,kind:'Coupon',url:r.url||r.jumpUrl,terms:[r.name,r.code].filter(Boolean)}));
-    const campaigns=H.magnetSummary().campaigns.filter(c=>c.status==='Active').map(c=>({id:c.id,title:c.name,kind:'Campaign',terms:[c.name,c.overrides?.screen]}));
+    const campaigns=H.magnetSummary().campaigns.filter(c=>c.status==='Active').map(c=>({id:c.id,title:c.name,kind:'Banner',terms:[c.name,c.overrides?.screen]}));
     const links=H.get('quikr-brand-links',[]).map(r=>({...r,kind:'Brand link',terms:[r.title,r.purpose]}));
     return [...links,...products,...coupons,...campaigns];
   }
   function intentMatches(term,sn){
     const winner=sn&&H.winningCampaignForSn?.(sn);
     return quikrEntries().filter(entry=>{
-      if(entry.kind==='Campaign' && entry.id!==winner?.id)return false;
+      if(entry.kind==='Banner' && entry.id!==winner?.id)return false;
       return entry.terms.some(raw=>{
         const label=String(raw||'').trim().toLowerCase();
         const query=label==='subscribe'?term.replace(/unsubscribe/g,' '):term;
@@ -75,7 +81,7 @@
     });
   }
   function matchedLink(row){
-    if(row.kind==='Campaign')return H.link('Preview campaign','/brand/magnets/preview?mode=campaign&id='+encodeURIComponent(row.id));
+    if(row.kind==='Banner')return H.link('Preview banner','/brand/magnets/preview?mode=campaign&id='+encodeURIComponent(row.id));
     if(row.url)return external('Open destination',row.url);
     if(row.id&&['Product','Coupon'].includes(row.kind))return H.link('View '+row.kind.toLowerCase(),base+(row.kind==='Coupon'?'rewards':'products')+'?detail='+encodeURIComponent(row.id));
     return '';

@@ -24,8 +24,14 @@ test('color fields support direct hex editing, a keyboard picker and local logo 
     const hs = page.locator('hex-color-picker').getByRole('slider').first();
     await hs.focus();
     await hs.press('ArrowRight');
-    assert.notEqual(await page.evaluate(()=>Hub.colorValue('primary')), '#10FF23');
+    const apply = page.getByRole('button',{name:'Apply color',exact:true});
+    assert.ok(await apply.isVisible(),'the picker has an explicit confirmation');
+    const pending = await page.locator('hex-color-picker').evaluate(picker=>picker.color.toUpperCase());
+    assert.notEqual(pending,'#10FF23');
+    assert.equal(await primary.inputValue(), '#10FF23');
     await page.keyboard.press('Escape');
+    assert.equal(await primary.inputValue(), '#10FF23');
+    assert.equal(await apply.count(),0);
     await secondary.fill('f9e');
     assert.equal(await page.evaluate(()=>Hub.colorValue('secondary')), '#FF99EE');
     await page.getByRole('button',{name:'Copy secondary hex'}).click();
@@ -39,20 +45,54 @@ test('color fields support direct hex editing, a keyboard picker and local logo 
       const canvas = document.createElement('canvas');
       canvas.width=80; canvas.height=80;
       const ctx=canvas.getContext('2d');
-      ctx.fillStyle='#2573a4';ctx.fillRect(0,0,40,80);
-      ctx.fillStyle='#a94329';ctx.fillRect(40,0,40,80);
+      ctx.fillStyle='#2573a4';ctx.fillRect(0,0,56,80);
+      ctx.fillStyle='#a94329';ctx.fillRect(56,0,24,80);
       const logo=canvas.toDataURL();
       return {logo, colors:await Hub.logoSwatches(logo)};
     });
     assert.ok(colors.length>=2);
     assert.ok(colors.every(color=>/^#[0-9A-F]{6}$/.test(color)));
-    await page.getByRole('button',{name:'Pick secondary color'}).click();
     await page.getByLabel('Upload brand logo').setInputFiles({name:'fieldwork-palette.png',mimeType:'image/png',buffer:Buffer.from(logo.split(',')[1],'base64')});
-    const sampled=page.getByRole('button',{name:'Use logo color '+colors[0]});
+    const primaryRecommendation=page.getByRole('button',{name:/^Recommended primary color #/});
+    const secondaryRecommendation=page.getByRole('button',{name:/^Recommended secondary color #/});
+    await primaryRecommendation.waitFor({timeout:3000});
+    assert.ok((await primaryRecommendation.getAttribute('aria-label')).endsWith(colors[0]));
+    assert.ok((await secondaryRecommendation.getAttribute('aria-label')).endsWith(colors[1]));
+    assert.equal(await secondary.inputValue(),'#FF99EE');
+    await secondaryRecommendation.click();
+    assert.equal(await page.locator('hex-color-picker').evaluate(picker=>picker.color.toUpperCase()),colors[1]);
+    await page.getByRole('button',{name:'Cancel',exact:true}).click();
+    assert.equal(await secondary.inputValue(),'#FF99EE');
+    await secondaryRecommendation.click();
+    const sampled=page.getByRole('button',{name:'Use logo color '+colors[0],exact:true});
     await sampled.click();
+    assert.equal(await secondary.inputValue(),'#FF99EE');
+    for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]){
+      await page.setViewportSize({width,height:900});
+      await page.evaluate(value=>{document.body.style.zoom=value;},zoom);
+      assert.ok(await apply.isVisible());
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    }
+    await apply.click();
     assert.equal(await secondary.inputValue(),colors[0]);
-    await page.setViewportSize({width:390,height:844});
-    assert.ok(await sampled.isVisible());
-    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    assert.equal(await apply.count(),0);
+
+    const monoImage=await require('sharp')({create:{width:32,height:32,channels:3,background:'#202020'}}).png().toBuffer();
+    await page.getByLabel('Upload brand logo').setInputFiles({name:'mono.png',mimeType:'image/png',buffer:monoImage});
+    await secondaryRecommendation.and(page.getByTitle('Derived from the main logo color',{exact:true})).waitFor({timeout:3000});
+    const monoPrimary=await primaryRecommendation.getAttribute('aria-label');
+    const monoSecondary=await secondaryRecommendation.getAttribute('aria-label');
+    assert.notEqual(monoPrimary.split(' ').at(-1),monoSecondary.split(' ').at(-1));
+    assert.match(await secondaryRecommendation.getAttribute('title'),/derived/i);
+    assert.equal(await secondary.inputValue(),colors[0]);
+
+    const emptyImage=await require('sharp')({create:{width:32,height:32,channels:4,background:'#00000000'}}).png().toBuffer();
+    await page.getByRole('button',{name:'Pick primary color',exact:true}).click();
+    await page.getByLabel('Upload brand logo').setInputFiles({name:'empty.png',mimeType:'image/png',buffer:emptyImage});
+    await page.getByText('No usable colors found in this logo.',{exact:true}).waitFor({timeout:3000});
+    await primaryRecommendation.waitFor({state:'hidden'});
+    await secondaryRecommendation.waitFor({state:'hidden'});
+    await page.getByRole('button',{name:'Use initials',exact:true}).click();
+    await page.getByText('Upload a brand logo to sample its colors.',{exact:true}).waitFor({timeout:3000});
   } finally {await browser.close();}
 });

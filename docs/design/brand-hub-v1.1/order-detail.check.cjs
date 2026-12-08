@@ -30,8 +30,8 @@ test('order details show the purchase, delivery and assigned or pending batch', 
     const main = page.getByRole('main');
     await main.getByRole('link', {name:'ORD-1048', exact:true}).click();
     assert.equal(await main.getByRole('heading', {name:'ORD-1048', level:1}).count(), 1);
-    assert.equal(await main.getByRole('heading', {name:'Items', level:2}).count(), 1);
-    const items = main.locator('.order-items-table');
+    assert.equal(await main.getByRole('heading', {name:'Items', exact:true}).count(), 0);
+    const items = main.getByRole('table', {name:'Order items', exact:true});
     const magnetRow = items.getByRole('row').filter({hasText:'Daily ritual magnet'});
     assert.equal(await magnetRow.getByRole('cell', {name:'2,400', exact:true}).count(), 1);
     assert.match(await magnetRow.innerText(), /\$2\.40/);

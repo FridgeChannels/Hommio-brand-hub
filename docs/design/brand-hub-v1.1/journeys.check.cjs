@@ -11,7 +11,7 @@ test('Analytics home preserves browser history and the original menu destination
   await page.goto(start);await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();
   const nav=page.getByRole('navigation',{name:'Main navigation'});
   const campaigns=nav.getByRole('button',{name:'Campaigns',exact:true});
-  assert.equal(await campaigns.count(),1,'The shared sidebar uses the approved Campaigns label');
+  assert.equal(await campaigns.count(),1,'The shared sidebar uses the Campaigns label');
   const orders=nav.getByRole('button',{name:'Orders & Batches',exact:true});
   const batches=nav.getByRole('link',{name:'Batches',exact:true});
   await campaigns.click();

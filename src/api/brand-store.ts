@@ -232,15 +232,16 @@ export async function readProducts(customerId: number, channel?: Channel, catalo
   // During schema rollout the directory can read its own row fields in one request.
   // Only the fields mapped below reach the API response.
   const rows: ProductCatalogRow[] = [];
-  if (catalogMetadata && channel) {
+  const columns = catalogMetadata ? "*" : fields;
+  if (channel) {
     for (let start = 0; ; start += 1000) {
-      const { data, error } = await query("*").order("external_id").range(start, start + 999);
+      const { data, error } = await query(columns).order("external_id").range(start, start + 999);
       fail(error);
       rows.push(...(data ?? []));
       if (!data || data.length < 1000) break;
     }
   } else {
-    const { data, error } = await query(catalogMetadata ? "*" : fields);
+    const { data, error } = await query(columns);
     fail(error);
     rows.push(...(data ?? []));
   }

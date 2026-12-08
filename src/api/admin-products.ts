@@ -24,8 +24,10 @@ function rejectsTrackingEdit(body: Record<string, unknown>): boolean {
 async function saveCatalog(customerId: number, catalog: Awaited<ReturnType<typeof readShopifyCatalog>>) {
   const current = new Map((await readProducts(customerId, "dtc")).map(product => [product.id, product]));
   const now = new Date().toISOString();
+  let updated = 0;
   await upsertProductRows(customerId, catalog.products.map(product => {
     const previous = current.get(product.id);
+    if (previous && (previous.status !== "draft" || product.status === "draft")) updated++;
     return {
       ...product,
       title: previous?.title || product.title,
@@ -36,6 +38,8 @@ async function saveCatalog(customerId: number, catalog: Awaited<ReturnType<typeo
     };
   }));
   await refreshShopifyFeaturedProducts(customerId, catalog.products);
+  const count = catalog.products.length;
+  return { count, added: count - updated, updated };
 }
 
 export async function syncAuthorizedShopifyCatalog(customerId: number, expectedShop: string) {
@@ -117,7 +121,10 @@ export async function handleAdminProductsApi(
         }
         if (body.action === "source") {
           const source = await shopifyCatalogSource(customerId);
-          json(res, 200, { shop: source?.shop_name || source?.shop_domain || null });
+          json(res, 200, {
+            shop: source?.shop_name || source?.shop_domain || null,
+            shopDomain: source?.shop_domain ?? null,
+          });
           return true;
         }
         await assertRequestCanWriteConfig(req, res);
@@ -136,9 +143,9 @@ export async function handleAdminProductsApi(
           if (selection !== undefined && (!Array.isArray(selection) || !products.length || products.length !== selection.length)) {
             throw new Error("Select products from the current Shopify preview.");
           }
-          await saveCatalog(customerId, { ...catalog, products });
+          const result = await saveCatalog(customerId, { ...catalog, products });
           await finishAttempt?.("succeeded");
-          json(res, 200, { count: products.length });
+          json(res, 200, result);
           return true;
         }
         if (body.action === "edit") {

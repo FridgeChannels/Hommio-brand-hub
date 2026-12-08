@@ -43,5 +43,6 @@
 .setup-finish dt,.setup-health span{color:var(--muted)}
 .setup-error{color:var(--danger)}
 .setup-health{border:1px solid var(--line);border-radius:var(--radius);justify-content:space-between}
+.setup-health-tasks{margin:0;padding-inline-start:var(--space-4);color:var(--muted);font-size:var(--text-small)}
 .setup-success-row{justify-content:space-between;padding:var(--space-3);background:var(--soft);border-radius:var(--radius)}
 @media(max-width:950px){.setup-overview{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}}

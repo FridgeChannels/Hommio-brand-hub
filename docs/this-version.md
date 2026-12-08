@@ -2,6 +2,18 @@
 
 验收使用 [Brand Hub 菜单清单](brand-hub-menu-contract.md#以消费者体验为准的-brand-hub-菜单验收清单)。先确认正式消费者体验的结果，再核对对应菜单、权限和库表。订单、履约和账号用对正式体验的前置条件验收。
 
+2026-12-08 · D07 问卷详情面包屑显示已保存名称，结果页在名称后显示 Survey Results，并可通过问卷名称返回详情。
+
+2026-12-08 · D07 问卷结果页按功能优化本期概览和逐题分析。概览明确标注填写卡数、状态和排期。零答卷时保留题目与选项，以文字提示替代空图表。
+
+2026-12-08 · D07 单份问卷结果页使用 Survey results 主标题，问卷名称放在其下。本期概览与答卷分析分区展示，答卷分析上方加分隔线。
+
+2026-12-08 · D07 Survey details 在只读详情和新建预览默认展开，支持手动收起。
+
+2026-12-08 · D07 按批注移除单份问卷结果页的 View analytics，沿用侧栏 Analytics 和结果页查看／编辑问卷的操作。
+
+2026-12-08 · DS01 审查 Brand Hub 一级区块标题，按开发清单统一去掉外层装饰卡片。本次调整 Survey 详情、预览和配置区的标题布局，保留原有字段和操作。
+
 2026-12-05 · 本轮 QA.tech 商用验收限定 DTC，包括品牌后台、消费者实体卡以及 Shopify、券、积分、问卷和配置回读。执行以 [DTC 商用验收方案](qa-tech-commercial-acceptance.md) 为准。
 
 2026-12-05 · 正式 DTC 问卷逐卷积分按开发清单 D07 执行。运营在可编辑的 Survey 配置每次得分及每卡上限，复用已有问卷保存、积分结算及历史保护。
@@ -1239,6 +1251,8 @@ D08 补充可开发。Orders 分组内依次显示 Orders、Batches，订单和�
 
 按后续批注，侧栏分组按钮改名为 Orders & Batches，子项及面包屑沿用上述规格。
 
+2026-12-07 · D08 订单和批次的面包屑统一以 Orders & Batches 开头，接侧栏子项，详情接编号。覆盖原先只显示 Orders 的简化规则。
+
 ### 2026-12-04 · Banner 五档优先级和首步返回
 
 Priority 改用 1 至 5 的下拉。编辑超范围旧值时提示重新选择，正式写入按五档校验。Basic Information 的返回清单位于页首左侧，底部保留 Next。
@@ -1467,6 +1481,10 @@ TOKI 赚分规则读回兼容供应商保存后的别名和默认积分标识。
 
 2026-12-07 · D08 Brand Hub 侧栏将 Engagement 改为 Campaigns，组内依次为 Banner、Survey。共享面包屑沿用 Campaigns 分组，两个页面沿用原路由。
 
+2026-12-07 · D08 Analytics 原 Belonging 报告和 Resources 原 Community 入口统一显示 RealVoice。工作区标题和面包屑同步，原页面与报表链接继续可用。
+
+2026-12-07 · S06 Analytics 只提示未完成的核心资源并说明状态。三项核心资源完成后收起配置卡。Setup Status 查看完整任务。
+
 2026-12-07 · F14 正式 Banner 列表移除活动名下方的内部编号，继续支持原详情入口和搜索。
 
 2026-12-07 · D07 可编辑问卷的预设题答案行右侧提供删除按钮，至少保留两个选项。仅删所编辑题卡中的选项，复用现有预览与保存。
@@ -1491,7 +1509,7 @@ TOKI 赚分规则读回兼容供应商保存后的别名和默认积分标识。
 
 2026-12-07 · D07 Preview & save 上方集中展示问卷基本信息，下方按顺序展示四种题型的消费者答题控件。保留单独试答，状态与保存位于预览之后。
 
-2026-12-07 · D07 新建预览与只读详情共用默认收起的 Survey details 和下方题目区。新建保存草稿或确认发布成功后返回清单，已存问卷编辑沿用原入口。
+2026-12-07 · D07 新建预览与只读详情共用 Survey details 和下方题目区，折叠默认状态按 12 月 8 日 D07 执行。新建保存草稿或确认发布成功后返回清单，已存问卷编辑沿用原入口。
 
 2026-12-07 · D07 Survey 列表首列显示 Survey name 及问卷名称。用途仍供详情与清单搜索使用。
 
@@ -1507,15 +1525,72 @@ TOKI 赚分规则读回兼容供应商保存后的别名和默认积分标识。
 
 Brand identity 的 DTC／Amazon 页面移除 Extract website colors 和该入口的前端接线。官网、手动配色和保存沿用现有流程。侧栏 Preview 显示已发布配置。共享取色接口继续供旧版品牌采集与开通向导调用。
 
-### 2026-12-07 · DTC Community 每日采集与作者资料（可开发）
+2026-12-07 · DS02 统一品牌后台列表状态宽度。完整呈现每个状态，列宽自适应内容和窗口，必要时只在表格内横向滚动。
 
-按开发清单，Discovery 保留 Save settings 和直接进入 Content Library 的 Next。品牌保存 DTC 搜索条件，现有 Hommio Community Discovery 定时任务改为每日读取已授权品牌的最新有效条件，并把核验后的结果同步到 Library。先扩展帖子作者的显示名和头像字段，再接通采集、后台 Library、统一消费者预览及登记卡 Community。沿用当前合格帖子发布规则。每日执行时段和实际定时回写待验。
+2026-12-07 · F14 统一原 Campaign 对象在品牌后台的 Banner 文案，包含列表、详情、向导、预览、发布、错误和关联入口，沿用原地址和数据。
 
-现有任务设为每日 09:00。手动试跑发现任务环境无法读取既有钥匙串条目，共享 Supabase 尚未暴露每日设置读取接口。定时回写待解决这两项后验收。
+2026-12-07 · F05 Settings → Preview 复用 Brand Hub 的设置表单、标签、状态反馈与分区规则。预览画面和投放结果自适应桌面宽度，沿用现有只读消费者数据。
 
-用户确认每日任务改为 GPT 云端运行。每日 RPC 使用已授权的 Supabase 管理连接或 Hommio 服务身份。部署共享库后，按现存 QA 规则实跑一次并从 Library 核对公开作者资料。
 
-共享库部署与 Supabase 连接人工验收已通过。云端任务的创建、启用和定时实际运行待网页版登录后验证。
+2026-12-07 · D08 侧栏及共享面包屑的 Banners 分组改为 Campaigns，组内依次为 Banner 和 Survey。覆盖本版 F14 的分组名规定，沿用两页原地址。
+
+
+2026-12-07 · F14 Banner 清单的 Date filter 使用与 All statuses 一致的边框、圆角和控件高度，沿用日期面板及筛选行为。
+
+
+2026-12-07 · DS01 Analytics 各主区块显示底部分隔线，指标与分析卡片显示细边框。RealVoice 与其他区块共用底色、卡片间距与标题样式，沿用当前报告字段、交互和链接。
+
+2026-12-07 · DS01 隐藏 Analytics 的 RealVoice 区块底部分隔线。其他主区块底线和所有卡片细边框沿用原样式。适用于 DTC 和 Amazon。
+
+2026-12-07 · D08 批次详情的 Overview 和 Cards 顶部移除品牌图标和品牌名称前缀。面包屑从 Orders 开始，可经 Batches 返回清单，显示当前批次编号。
+
+
+2026-12-07 · D05 订单详情按参考图使用主栏和配送侧栏，窄窗回到单栏。页头沿用原有订单状态和待办，主栏包含时间线、商品、费用与付款，侧栏包含配送、追踪与批次。沿用订单数据、条件字段和交互。
+
+2026-12-07 · D02 Brand Hub 共用侧栏左上角显示 Brand identity 已保存的 Brand logo，等比例适配原区域，可点回 Analytics。无可用品牌图时使用 Hommio 标识。
+
+
+2026-12-07 · D05 Orders 列表简化为 Order ID、TotalPrice、Quantity、Order date、Status 和 Batch count。总价取已保存订单总额及币种，批次数取该单关联箱数。详情字段、搜索与订单入口沿用原规格。
+
+2026-12-07 · D08 DTC 和 Amazon 的 Brand Hub 面包屑统一从业务栏目开始，移除品牌名称、图标和其后的分隔符。保留业务返回链接、渠道控件和侧栏 Logo。取代本版仅精简批次详情的范围。
+
+
+2026-12-07 · D05 移除正式订单详情页头的 Demo order 徽标。保留既有订单内容及独立预览的样例标识。
+
+
+2026-12-07 · D05 Batches 总表将 Quantity、Delivery、Configuration 改为 Magnet Quantity、DeliveryStatus、ConfigurationStatus。沿用原字段及导航。
+
+2026-12-07 · D05 批次 Overview 的五个字段各加说明角标，悬停或键盘聚焦显示业务含义和库表来源。沿用现有批次和订单接口。
+
+2026-12-07 · D05 订单详情突出 Items 的商品信息和签样，时间线与付款采用整行折叠控件，配送与批次用中性浅底独立区块。沿用既有双栏、窄窗阅读顺序和操作。
+
+2026-12-07 · D05 移除订单详情 Items 标题，商品表格接在订单时间线下方并拥有独立的可访问名称。
+
+2026-12-07 · D05 订单详情商品表最后一列显示 Subtotal，沿用已存商品行金额。
+
+2026-12-07 · D05 Charges and payment 的字段采用左名称、右数据的同行布局，长值在所属列内换行，沿用现有金额、付款及发票操作。
+
+2026-12-07 · D05 Order timeline 默认展开，两处折叠区的展开内容统一缩进。付款区金额显示币种，省略单独的已知币种代码行。
+
+2026-12-07 · D05 展开订单详情的 Batches 后，沿用当前批次顺序，在链接前显示从 1 开始的连续编号。
+
+2026-12-07 · D02 Brand identity 根据上传的 Logo 分别推荐主色和副色。选色器提供 Apply color 和 Cancel，确认后进入表单，Save brand identity 保存。
+
+2026-12-07 · DS01／D02 正式 Brand Hub 的 CTA、交互强调、辅助底色和选中态使用已保存的品牌主副色。按对比度派生文字、焦点及交互状态，成功保存后更新同品牌工作区及其他标签。
+
+2026-12-07 · F14 DTC 和 Amazon 的 Banner 列表移除 Banner position 表头及对应单元格。此条更新本版 12 月 3 日的列表位置约定，按 SN 预览沿用 #1–#5。
+
+2026-12-07 · F14 DTC 和 Amazon 的 Banner 列表移除 Start date 和 End date 表头及对应单元格。Date filter、详情排期和 Last updated 沿用现有约定。
+
+2026-12-07 · F14 DTC 和 Amazon 的 Banner 列表隐藏 Matched households，将 Matched cards 表头改为 Matched Magnet，沿用原有匹配计数。
+
+2026-12-07 · F14 Review 的 Creative 封面按比例居中裁切并铺满 9:16 竖框。此条更新同日 Review 完整图预览的规则，沿用 Creative 上传确认与发布素材的规格。
+
+2026-12-07 · D05 Orders 表按 Order ID、Batch count、Quantity、Order date、Status、TotalPrice 排列。
+
+2026-12-07 · DS01 Orders、Banner、Survey、Recipes、Shopify 优惠券导入与 Amazon Review Library 的搜索和筛选在各自标题区并排。窄窗口允许查询控件整组换行，Batches 的搜索与清除同属标题区。
+
+2026-12-07 · F14 已保存 Banner 的 Actions 菜单将 Edit Banner 简化为 Edit，沿用原编辑动作。
 
 2026-12-07 · F14 正式 Banner Audience 按可替代规则配置一个人群，用一个入口预览全部规则，汇总只显示合并去重后的 Matched cards。编辑和 Review 去掉 Groups 称呼及重复统计，共用 Survey 和浏览器样例汇总也移除总匹配和重叠统计。沿用既有规则计算、保存及发布合同。
 
@@ -1542,3 +1617,31 @@ Brand identity 的 DTC／Amazon 页面移除 Extract website colors 和该入口
 2026-12-07 · F14 Banner 的名称字段改为 Audience Name，新建时默认 Audience 1。
 
 2026-12-07 · F14 Banner Audience 编辑区移除 Targeting rules 标题及下方说明。
+
+2026-12-08 · DS01 Brand Hub 业务表格的每列提供英文角标说明，悬停或键盘聚焦查看。
+
+2026-12-08 · F07／D19 手工商品同步弹窗使用 Shopify 来源卡片展示已绑定店铺及连接状态，沿用预览、勾选和确认导入。
+
+2026-12-08 · F07／D19 Shopify Review import 采用勾选、商品、导入动作三列，更新和新增分别用信息色和绿色徽标，沿用手工预览及确认导入。
+
+2026-12-08 · D02 Brand identity 的 Website URL 字段标签改为 Official Website，沿用现有官网读取和保存。
+
+2026-12-08 · F07／D19 Shopify 手工导入成功提示分别显示新增入库与更新的数量，混合导入同时显示两项。沿用预览、勾选及设置进度。
+
+2026-12-08 · F09／F10 Coupons 的 Toki 兑换目录按已存连接状态显示同步或设置入口，只读和目录未就绪使用各自提示，普通券库沿用 Import coupons → Toki 配置入口。
+
+2026-12-08 · F07／F05 移动 DTC Featured on For You 到 Settings → For You，导航放在 Preview 上方。Products 只留设置链接，Preview on For You 在现有已发布手机预览定位 More 商品区。
+
+2026-12-08 · F09／F10 Toki 绑定成功即切换，DTC Coupons 保留原 Shopify 列表与侧栏入口，追加 Status 和 Issued / Used，数据未知显示 —。旧券停止新增发放，顾客已领券依原条件继续使用。未绑定品牌沿用 Shopify 导入。
+
+2026-12-08 · DS01 全局有底色的按钮隐藏描边，覆盖登录、DTC 与 Amazon 的主操作、危险操作、浅色按钮和填充型选中状态，沿用原颜色、布局与键盘焦点。
+
+### 2026-12-07 · DTC Community 每日采集与作者资料（可开发）
+
+按开发清单，Discovery 保留 Save settings 和直接进入 Content Library 的 Next。品牌保存 DTC 搜索条件，现有 Hommio Community Discovery 定时任务改为每日读取已授权品牌的最新有效条件，并把核验后的结果同步到 Library。先扩展帖子作者的显示名和头像字段，再接通采集、后台 Library、统一消费者预览及登记卡 Community。沿用当前合格帖子发布规则。每日执行时段和实际定时回写待验。
+
+现有任务设为每日 09:00。手动试跑发现任务环境无法读取既有钥匙串条目，共享 Supabase 尚未暴露每日设置读取接口。定时回写待解决这两项后验收。
+
+用户确认每日任务改为 GPT 云端运行。每日 RPC 使用已授权的 Supabase 管理连接或 Hommio 服务身份。部署共享库后，按现存 QA 规则实跑一次并从 Library 核对公开作者资料。
+
+共享库部署与 Supabase 连接人工验收已通过。云端任务的创建、启用和定时实际运行待网页版登录后验证。

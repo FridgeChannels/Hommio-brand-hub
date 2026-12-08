@@ -132,7 +132,7 @@ flowchart TB
   toki --> report
 ```
 
-优惠券按当前来源读清单。正式 DTC Coupons 表格展示 Shopify 折扣属性和已保存的 Hommio 解锁条件。Points 页面负责保存资格门槛。Toki 和 Amazon 按各自目录流程提供来源数据。发码使用 `fc_coupon_campaign` / `fc_coupon_code`。
+正式 DTC Coupons 始终读取本渠道保存的 Shopify 折扣属性和 Hommio 解锁条件。Points 页面负责未接入 Toki 时的资格门槛。绑定后保留 Shopify 清单供查阅，Toki 等级与权益走 Membership，Amazon 读取自身促销目录。发码使用 `fc_coupon_campaign` / `fc_coupon_code`。
 
 ```mermaid
 flowchart TB
@@ -225,6 +225,8 @@ Batches 首次解析品牌时，从已验证用户对应的 `customer` 嵌入订
 ## 订单与箱子
 
 `customer` 是品牌。订单沿用 `public."order"`，外键用 `(id, customer_id)`。数量、金额、模块、模板、地址在订单表上，这几份迁移没有改那些列。
+
+Orders 列表的 `TotalPrice` 使用同一已鉴权订单读取返回的 `order.total_amount` 和 `order.currency`。原 `amount` 继续代表原小计。批次数取当前品牌、渠道、订单在既有 Batches 响应中关联的 `hommio_box` 数量；无箱为 0，未登记渠道保留原提示。
 
 `fc_order_fulfillment` 一条订单一行。品牌后台读 `status` 当交付阶段。`design_approved` 以及之后的阶段才给出设计图。状态枚举保持原样，不在这里加新状态。
 
@@ -1014,7 +1016,7 @@ Engagement → Preview 从同品牌、同渠道的 `hommio_campaign` 读取当�
 
 | 数据 | 谁写入、谁使用 |
 | --- | --- |
-| `hommio_points_provider(customer_id,provider)` | 品牌首次启用积分时选择 Hommio 或 Toki，同一品牌永久保留选择。历史积分、已发布动作、启用的积分券门槛、已排期的有分问卷用于识别既有品牌；首先保留已接入 Toki 的品牌。并发绑定、发积分、发布规则共用品牌锁。 |
+| `hommio_points_provider(customer_id,provider)` | 品牌首次启用积分时记录 Hommio 或 Toki。从 `20261208031706_hommio_toki_legacy_shopify_coupons.sql` 起，已核验的 Toki 绑定可在事务内由 Hommio 单向切换到 Toki。历史积分、已发布动作、积分券门槛和有分问卷用于识别原有品牌。并发绑定、新发券、发积分和发布规则共用品牌锁。 |
 | `hommio_integration.toki_shop_domain,toki_activity_ids,secret_ref` | 品牌后台核验商家 REST 权限、Manage GraphQL 返回的同一 Shopify 店铺及含价目录。`hommio_activate_toki_catalog` 原子保存 Vault 引用、本品牌来源、Toki 官方店铺 ID、`ready` 状态及兑换目录。更换 Key 时核对保存的 Toki 店铺 ID。连接检查通过服务端读取保存的 Key。 |
 | `hommio_device_session` | 使用服务端会话摘要、品牌、SN、授权店铺、有效期及 Shopify 顾客编号识别当前设备的会员。余额、当前等级每次从 Toki 读取。 |
 | `hommio_brand_action`、`hommio_toki_action_once` | 前者保存品牌发布的分值和频次。后者以品牌、动作、业务操作 UUID 做幂等，另存顾客编号、动作对象和时间来执行个人频次限制。服务端仅对首次合资格动作调用供应商交易接口。 |
@@ -1124,6 +1126,10 @@ Excel 券复用 `fc_coupon_campaign`、`fc_coupon_code` 和 `hommio_coupon`。�
 
 服务角色 RPC `hommio_brand_appearance(bigint)` 首选已保存的品牌记录；从未保存时，沿用状态 3 的品牌行、状态 1 的两个既有 SN 及其磁贴所有权限制，依旧表主键顺序取一条。DTC/Amazon 共用默认值。`hommio_for_you_presentation` 为实卡与画像预览解析同一外观，Quikr 首屏也按同品牌、同卡读取。`hommio_wallet_brand_settings` 在一个读取中返回外观和 DTC 钱包专用覆盖，横向字标回退到品牌 Logo 和名称；积分卡专用图优先于字标。网站仅作用于公开品牌官网入口。权限及六字段、清空、渠道与品牌隔离在独立 PostgreSQL 的 `tests/hommio/brand-identity.sql` 验证。
 
+Brand Hub 共用侧栏和主题通过已鉴权的 `GET /api/brand/identity` 读取当前品牌的 Logo、主色和副色，沿用 `hommio_brand_appearance` 对 `hommio_brand_setting.brand_logo_url / primary_color / secondary_color` 及历史配置的解析规则。DTC 和 Amazon 共用品牌资料。侧栏、主题与 Brand identity 共用同一个页面会话的读取，成功保存后重新读取。已绑定的只读成员取得目标品牌名称、Logo 和主副色，写入仍拒绝。
+
+Brand identity 的 Logo 推荐色只在页面上计算，确认后的主副色沿用原保存字段。直接取样失败时，编辑会话可通过 `GET /api/brand/identity?view=logo-sample` 获取当前品牌已保存的受管 Logo 小图。该读取用同一品牌身份和 `hommio_brand_appearance` 解析品牌 Logo，只接受配置的上传存储路径并限制原图大小和像素数。
+
 ### 2026-12-05 · DTC 登录顾客与 Klaviyo 分群
 
 迁移 `20261205074227_hommio_klaviyo_audience.sql`。商家 OAuth 凭据每次重新授权使用独立 Vault 引用。现有 `customer_klaviyo_config` 增加 `segment_account_id`、`segment_shop_domain`、`segment_synced_at`、`segment_next_at`、`segment_run_id`、`segment_sync_status` 和 `segment_count`。后台每次取租约同步一家品牌；校验 Klaviyo 账户官网属于已绑 Shopify 域名或 Shopify 返回的主域名。全部分页成功才按 `customer_id,segment_id` 原子更新 `klaviyo_segment`，保留消失项为停用，保留 `fc:all`。授权更换使旧目录及个人缓存失效。失败状态与最近同步时间独立展示。
@@ -1203,3 +1209,17 @@ Klaviyo 资格查询 `hommio_klaviyo_card_identity` 对已核验集合另返回 
 `hommio_community_discovery_run.scheduled_on` 记录上海日期，历史记录为空。新任务按品牌、渠道、日期唯一；采集器写回完成或失败，重试复用当日失败记录。迁移将存量 queued/running 标为 superseded。设置 RPC 继续按当前修订保存，历史手动启动参数只接受 false。
 
 `hommio_worker_daily_community_settings` 读取经授权且条件完整的 DTC 设置。`hommio_worker_finish_daily_community` 同一事务写运行记录与帖子，复用原帖校验和可见性，回写前锁定品牌设置并复核修订。每日入口只授予已有 Supabase 管理连接及 Hommio 服务角色。旧队列接口继续验证私有 schema 中的令牌摘要。直接表读写权限沿用现有角色。重复原帖可以补空的同账号作者资料，保留原帖 ID、发布状态和收藏。`hommio_visible_community_post` 暴露两个新作者字段，实卡现有 RPC 随视图一并返回。迁移已在隔离库验证并应用到 fridgechannel 共享库。
+
+2026-12-08 · DTC Products 手工同步的来源弹窗沿用 `POST /api/admin/products?view=catalog&channel=dtc` 的 `action: source`。已鉴权的品牌从同一条已验证的 `customer_shopify_config` 读取 `shop_name` 和 `shop_domain`，用于来源卡片。名称缺失时以域名作为店铺名称，未连接返回空值。
+
+2026-12-08 · DTC 手工确认商品导入 `action: import` 成功时返回 `count`、`added` 和 `updated`。以按品牌和渠道分页读出的保存前 `hommio_product.external_id/status` 为准，首次入库和 Draft 恢复可见计入 `added`，现有记录更新计入 `updated`。只统计已确认选择，继续复用原有商品保存和推荐名单刷新。
+
+2026-12-08 · DTC Coupons 以 `hommio_integration` 的 Toki `status`、`toki_shop_domain`、`toki_provider_shop_id`、`secret_ref` 是否存在和 `toki_reauthorization_required`，加当前已绑定的 Shopify 店确定 `canSync` 与 `needsTokiSetup`。只返回状态布尔值及同店已存目录，凭据引用仅在服务端读取。手工同步复用同一连接判断。
+
+### F09／F10 · Toki 绑定后的 Shopify 券历史（2026-12-08）
+
+`20261208031706_hommio_toki_legacy_shopify_coupons.sql` 更新 `hommio_select_points_provider`。仅服务端可调用受限的来源切换函数，Toki OAuth 和已有商家 Key 事务均复用该函数。现有同店校验、已绑定后的重授权规则、历史账本及折扣仍沿用原数据。
+
+`fc_coupon_assignment` 的插入触发器按 `customer_id` 核对 `fc_coupon_campaign` 及 DTC Shopify 来源的 `hommio_coupon`。优先按 `campaign_id` 关联，缺失时用 `external_id` 与 `shopify_discount_node_id` 关联。品牌锁串行化绑定和发券。Toki 达到 `hommio_integration.status=ready` 后拒绝新增匹配的分配，曾分配的券继续用原活动、发码、到期和核销规则。
+
+`hommio_shopify_coupon_usage(p_customer)` 给服务端返回可唯一关联券的 `coupon_id, issued, used`。Issued 计本品牌活动的 `fc_coupon_assignment.assignment_id`。Used 计同品牌至少有一条 `fc_coupon_redemption.assignment_id` 匹配的分配，同一分配多条核销只计一次。没有分配的订单用码不计入此指标。唯一关联后零条显示 0，关联不明或无法查询显示 —。管理端先展示已有优惠券，再从 `GET /api/admin/coupons/usage?view=live&channel=dtc` 读取计数。API 使用已认证的品牌 ID。数据库迁移应先于新的绑定流程发布。
