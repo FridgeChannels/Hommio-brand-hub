@@ -55,8 +55,14 @@ const librarySources: Record<string, string> = { ...platformSources, "Product re
 const libraryBatchSize = 400;
 const libraryPageSize = 25;
 const localCaptureDate = new Intl.DateTimeFormat("sv-SE", {timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit"});
+const discoverySchemaRetryMs = 60_000;
+const discoverySchema = new WeakMap<ReturnType<typeof getSupabase>, {
+  statusFunctionMissingUntil: number;
+  startedAtMissingUntil: number;
+}>();
 
 type LibraryRead<T> = { data: T[] | null; error: {code?: string} | null };
+type LibraryRun = {id:string; scheduled_on?:string|null; status:string; finished_at:string|null; lease_until:string|null};
 
 async function libraryRows<T>(read: (from: number, to: number) => PromiseLike<LibraryRead<T>>): Promise<LibraryRead<T>> {
   const rows: T[] = [];
@@ -68,23 +74,62 @@ async function libraryRows<T>(read: (from: number, to: number) => PromiseLike<Li
   }
 }
 
+function libraryDate(value: string | null) {
+  if (value === "unknown") return value;
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === value ? value : null;
+}
+
+function libraryRunCriteria(value: unknown) {
+  if (value == null) return null;
+  try {
+    const criteria = discoveryCriteria(value);
+    return criteria.platforms.length && (criteria.keywords.length || criteria.hashtags.length || criteria.accounts.length)
+      ? criteria : null;
+  } catch { return null; }
+}
+
+function recordedRunStatus(run: LibraryRun, now: Date) {
+  const expired = run.status === "running" && run.lease_until && Date.parse(run.lease_until) <= now.getTime();
+  return {
+    status:run.status === "superseded" || expired ? "interrupted" : run.status,
+    finishedAt:expired ? run.lease_until : run.finished_at,
+  };
+}
+
+
 async function readDiscoveryLibrary(customerId: number, res: ServerResponse, query: URLSearchParams) {
   const db = getSupabase();
   const setting = db.from("hommio_community_setting").select("enabled")
     .eq("customer_id",customerId).eq("channel","dtc").maybeSingle();
   const visible = () => db.from("hommio_visible_community_post");
-  const [access, visibleRows, associations, runs] = await Promise.all([
+  const runTable = () => db.from("hommio_community_discovery_run");
+  const now = new Date();
+  const today = localCaptureDate.format(now);
+  const detail = query.get("detail");
+  const requestedDate = libraryDate(query.get("date"));
+  const target = requestedDate === "unknown" ? requestedDate :
+    requestedDate ? (requestedDate <= today ? requestedDate : today) : (detail ? null : today);
+  const snapshotRead = () => runTable().select("id,criteria").eq("customer_id",customerId).eq("channel","dtc");
+  const readSnapshotsOn = (date: string) => {
+    const start = new Date(date + "T00:00:00+08:00");
+    const end = new Date(start.getTime() + 86400_000);
+    return snapshotRead().or(`scheduled_on.eq.${date},and(scheduled_on.is.null,status.eq.completed,finished_at.gte.${start.toISOString()},finished_at.lt.${end.toISOString()})`);
+  };
+  const [access, visibleRows, associations, runs, daySnapshots] = await Promise.all([
     setting,
     libraryRows<{id:string;source:string;posted_at:string|null}>((from,to) => visible().select("id,source,posted_at")
       .eq("customer_id",customerId).eq("channel","dtc").order("id").range(from,to)),
-    libraryRows<{id:string;discovery_run_id:string}>((from,to) => db.from("hommio_community_post").select("id,discovery_run_id")
+    libraryRows<{id:string;discovery_run_id:string;published_at:string|null}>((from,to) => db.from("hommio_community_post").select("id,discovery_run_id,published_at")
       .eq("customer_id",customerId).eq("channel","dtc").not("discovery_run_id","is",null).order("id").range(from,to)),
-    libraryRows<{id:string;scheduled_on?:string|null;finished_at:string|null}>(async (from,to) => {
-      const read = <Fields extends string>(fields:Fields) => db.from("hommio_community_discovery_run").select(fields)
-        .eq("customer_id",customerId).eq("channel","dtc").eq("status","completed").order("id").range(from,to);
-      const result = await read("id,scheduled_on,finished_at");
-      return result.error?.code === "42703" ? read("id,finished_at") : result;
+    libraryRows<LibraryRun>(async (from,to) => {
+      const read = <Fields extends string>(fields:Fields) => runTable().select(fields)
+        .eq("customer_id",customerId).eq("channel","dtc").order("id").range(from,to);
+      const result = await read("id,scheduled_on,status,finished_at,lease_until");
+      return result.error?.code === "42703" ? read("id,status,finished_at,lease_until").eq("status","completed") : result;
     }),
+    target && target !== "unknown" ? readSnapshotsOn(target) : null,
   ]);
   if (access.error) return errorJson(res,503,"Could not read Community from the database.");
   if (!access.data?.enabled) return json(res,200,{channel:"dtc",enabled:false,posts:[]});
@@ -95,48 +140,67 @@ async function readDiscoveryLibrary(customerId: number, res: ServerResponse, que
   const visiblePosts = visibleRows.data;
   const grouped = new Map<string, typeof visiblePosts>();
   const runDates = new Map<string,string>();
+  const runsByDate = new Map<string,LibraryRun[]>();
   for (const run of runs.data) {
-    const date = run.scheduled_on || (run.finished_at ? localCaptureDate.format(new Date(run.finished_at)) : "");
+    const date = run.scheduled_on || (run.status === "completed" && run.finished_at ? localCaptureDate.format(new Date(run.finished_at)) : "");
     if (!date) continue;
     runDates.set(run.id,date);
-    grouped.set(date,[]);
+    if (!runsByDate.has(date)) {
+      runsByDate.set(date,[]);
+      grouped.set(date,[]);
+    }
+    runsByDate.get(date)!.push(run);
   }
-  const postRuns = new Map(associations.data.map(post => [post.id,post.discovery_run_id]));
-  const requestedPlatform = query.get("platform") || "";
-  const platform = Object.hasOwn(librarySources,requestedPlatform) ? requestedPlatform : "";
-  const availablePlatforms = Object.keys(librarySources).filter(name => name !== "Product review" ||
-    platform === name || visiblePosts.some(post => post.source === librarySources[name]));
+  const postRuns = new Map(associations.data.map(post => [post.id,post]));
   for (const post of visiblePosts) {
-    if (platform && post.source !== librarySources[platform]) continue;
-    const date = runDates.get(postRuns.get(post.id) ?? "") ?? "unknown";
+    const date = runDates.get(postRuns.get(post.id)?.discovery_run_id ?? "") ?? "unknown";
     if (!grouped.has(date)) grouped.set(date,[]);
     grouped.get(date)!.push(post);
   }
-  const days = [...grouped].map(([date,posts]) => ({date,count:posts.length}))
+  const linkedDay = !target && detail ? [...grouped].find(([,posts]) => posts.some(post=>post.id === detail))?.[0] : undefined;
+  const day = target ?? linkedDay ?? today;
+  const selectedRuns = (runsByDate.get(day) ?? []).sort((a,b) =>
+    Number(b.status === "running") - Number(a.status === "running") ||
+    (b.finished_at || "").localeCompare(a.finished_at || "") || a.id.localeCompare(b.id));
+  const snapshotResult = daySnapshots?.data ? daySnapshots :
+    selectedRuns.length ? await snapshotRead().in("id",selectedRuns.map(run => run.id)) : null;
+  const snapshots = new Map((snapshotResult?.data ?? []).map(run => [run.id,libraryRunCriteria(run.criteria)]));
+  const dayPosts = grouped.get(day) ?? [];
+  const availablePlatforms = day === "unknown" ? Object.keys(librarySources).filter(name =>
+    dayPosts.some(post => post.source === librarySources[name])) :
+    [...new Set(selectedRuns.flatMap(run => snapshots.get(run.id)?.platforms ?? []))];
+  const requestedPlatform = query.get("platform") || "";
+  const platform = availablePlatforms.includes(requestedPlatform) ? requestedPlatform : "";
+  const matching = (post: typeof visiblePosts[number]) => !platform || post.source === librarySources[platform];
+  const days = [...grouped].map(([date,posts]) => ({date,count:posts.filter(matching).length}))
+    .filter(item => item.date !== "unknown" || item.count)
     .sort((a,b) => (a.date === "unknown" ? 1 : b.date === "unknown" ? -1 : b.date.localeCompare(a.date)));
-  const requestedDay = query.get("date") || "";
-  const detail = query.get("detail");
-  const linkedDay = detail ? [...grouped].find(([,posts]) => posts.some(post=>post.id === detail))?.[0] : undefined;
-  const day = grouped.has(requestedDay) ? requestedDay :
-    (linkedDay || days.find(item=>item.count > 0)?.date || days[0]?.date || "");
-  const posts = grouped.get(day) || [];
-  posts.sort((a,b) => (b.posted_at || "").localeCompare(a.posted_at || "") || a.id.localeCompare(b.id));
+  const posts = dayPosts.filter(matching);
+  const orderingTime = (post: typeof visiblePosts[number]) => postRuns.get(post.id)?.published_at || post.posted_at || "";
+  posts.sort((a,b) => orderingTime(b).localeCompare(orderingTime(a)) || a.id.localeCompare(b.id));
   const count = posts.length;
   const pageCount = Math.max(1,Math.ceil(count/libraryPageSize));
   const linkedPage = detail ? Math.floor(posts.findIndex(post=>post.id===detail)/libraryPageSize)+1 : 1;
   const requestedPage = Number(query.get("page") || linkedPage);
   const page = Math.min(pageCount,Number.isSafeInteger(requestedPage) ? Math.max(1,requestedPage) : 1);
   const ids = posts.slice((page-1)*libraryPageSize,page*libraryPageSize).map(post=>post.id);
-  const library = {days,day,platform,platforms:availablePlatforms,count,total:days.reduce((sum,item)=>sum+item.count,0),page,pageCount};
-  if (!ids.length) return json(res,200,{channel:"dtc",enabled:true,library,posts:[]});
-
-  const readDetails = (fields:string) => visible().select(fields)
-    .eq("customer_id",customerId).eq("channel","dtc").in("id",ids)
-    .order("posted_at",{ascending:false,nullsFirst:false}).order("id");
-  const detailed = await readDetails(communityPostFields+communityAuthorFields);
-  const detailResult = detailed.error?.code === "42703" ? await readDetails(communityPostFields) : detailed;
+  async function readPostDetails() {
+    if (!ids.length) return {data:[],error:null};
+    const read = (fields: string) => visible().select(fields)
+      .eq("customer_id",customerId).eq("channel","dtc").in("id",ids)
+      .overrideTypes<Array<{id:string} & Record<string,unknown>>, {merge:false}>();
+    const result = await read(communityPostFields+communityAuthorFields);
+    return result.error?.code === "42703" ? read(communityPostFields) : result;
+  }
+  const detailResult = await readPostDetails();
   if (detailResult.error) return errorJson(res,503,"Could not read the posts for this sync date.");
-  json(res,200,{channel:"dtc",enabled:true,library,posts:detailResult.data ?? []});
+  const details = new Map((detailResult.data ?? []).map(post => [post.id, post]));
+  const runSummaries = selectedRuns.map(run => ({
+    ...recordedRunStatus(run,now), criteria:snapshots.get(run.id) ?? null,
+  }));
+  const library = {days,today,day,platform,platforms:availablePlatforms,count,total:days.reduce((sum,item)=>sum+item.count,0),
+    page,pageCount,runs:runSummaries};
+  json(res,200,{channel:"dtc",enabled:true,library,posts:ids.flatMap(id => details.get(id) ?? [])});
 }
 
 async function readLiveCommunity(customerId: number, channel: Channel, res: ServerResponse, scope: string | null) {
@@ -214,9 +278,9 @@ async function saveDiscovery(res: ServerResponse, customerId: number, channel: C
   if (error || !data) return errorJson(res, 503, "Discovery settings are unavailable.");
   if (data.error === "authorization") return errorJson(res, 403, "Community requires written authorization.");
   if (data.error === "revision") return errorJson(res, 409, "Another session changed Discovery settings. Refresh before saving again.");
-  if (data.error === "running") return errorJson(res, 409, "A sync is running. Use Update rules for tomorrow.");
-  if (data.error === "scheduled") return errorJson(res, 409, "Future rules are already scheduled. Use Update scheduled rules.");
-  if (data.error === "no_daily_run") return errorJson(res, 409, "The sync has changed. Refresh Discovery to review the current rules.");
+  if (data.error === "running") return errorJson(res, 409, "A discovery has started. Review the current rules before saving.");
+  if (data.error === "scheduled") return errorJson(res, 409, "Future rules are already scheduled. Select Change Rules to update them.");
+  if (data.error === "no_daily_run") return errorJson(res, 409, "Next rules can be saved once a daily discovery has started. Try again after the next discovery begins.");
   if (data.error) return errorJson(res, 400, "Check the platforms and search criteria before saving.");
   json(res, 200, { discovery: { criteria: data.criteria, revision: data.revision, nextRules: data.nextRules ?? null } });
 }
@@ -257,6 +321,53 @@ async function saveLiveCollection(req: IncomingMessage, res: ServerResponse, cus
   json(res, 200, { sync: data.sync_enabled, mode: data.mode, sources: data.sources, tags: data.tags });
 }
 
+function discoveryStatusUnavailable(res: ServerResponse, code?: string) {
+  let reason = "status_read_failed";
+  if (code === "PGRST202" || code === "42883") reason = "status_setup_required";
+  else if (code === "42501") reason = "status_access_denied";
+  json(res, 503, { error: "Could not read the Discovery sync status.", reason });
+}
+
+async function readDiscoveryStatus(customerId: number, res: ServerResponse) {
+  const db = getSupabase();
+  const schema = discoverySchema.get(db) ?? {statusFunctionMissingUntil:0, startedAtMissingUntil:0};
+  if (schema.statusFunctionMissingUntil <= Date.now()) {
+    const {data,error} = await db.rpc("hommio_community_daily_status", {p_customer:customerId});
+    if (!error) return json(res,200,{syncStatus:data});
+    if (error.code !== "PGRST202" && error.code !== "42883") return discoveryStatusUnavailable(res,error.code);
+    schema.statusFunctionMissingUntil = Date.now() + discoverySchemaRetryMs;
+    discoverySchema.set(db,schema);
+  }
+  try {
+    const readLatest = <Fields extends string>(fields: Fields) => db.from("hommio_community_discovery_run").select(fields)
+      .eq("customer_id",customerId).eq("channel","dtc").not("scheduled_on","is",null)
+      .order("scheduled_on",{ascending:false}).limit(1).maybeSingle();
+    async function latestRun() {
+      const fields = "id,scheduled_on,status,finished_at,lease_until,criteria_revision,inserted_count";
+      if (schema.startedAtMissingUntil > Date.now()) return readLatest(fields);
+      const result = await readLatest(`${fields},started_at`);
+      if (result.error?.code !== "42703") return result;
+      schema.startedAtMissingUntil = Date.now() + discoverySchemaRetryMs;
+      return readLatest(fields);
+    }
+    const [setting, latest] = await Promise.all([
+      db.from("hommio_community_setting").select("enabled").eq("customer_id",customerId).eq("channel","dtc").maybeSingle(),
+      latestRun(),
+    ]);
+    if (setting.data?.enabled && latest.data?.scheduled_on && !setting.error && !latest.error) {
+      return json(res,200,{syncStatus:{
+        ...recordedRunStatus(latest.data,new Date()), scheduledOn:latest.data.scheduled_on,
+        rulesRevision:latest.data.criteria_revision,
+        startedAt:"started_at" in latest.data ? latest.data.started_at ?? null : null,
+        insertedCount:latest.data.inserted_count ?? null,
+      }});
+    }
+  } catch {
+    // Preserve the status service's reason if the run record cannot be read.
+  }
+  return discoveryStatusUnavailable(res,"PGRST202");
+}
+
 export async function handleAdminCommunityApi(
   req: IncomingMessage,
   res: ServerResponse,
@@ -290,11 +401,7 @@ export async function handleAdminCommunityApi(
     if (statusView) {
       if (req.method !== "GET") errorJson(res, 405, "Method not allowed");
       else if (channelOf(url.searchParams.get("channel")) !== "dtc") errorJson(res, 400, "Daily Discovery is available for DTC.");
-      else {
-        const { data, error } = await getSupabase().rpc("hommio_community_daily_status", { p_customer: customerId });
-        if (error) errorJson(res, 503, "Could not read the Discovery sync status.");
-        else json(res, 200, { syncStatus: data });
-      }
+      else await readDiscoveryStatus(customerId,res);
       return true;
     }
     if (live) {
@@ -328,7 +435,8 @@ export async function handleAdminCommunityApi(
     errorJson(res, 405, "Method not allowed");
     return true;
   } catch (error) {
-    errorJson(res, 400, toErrorMessage(error, "Request failed"));
+    if (statusView) discoveryStatusUnavailable(res);
+    else errorJson(res, 400, toErrorMessage(error, "Request failed"));
     return true;
   }
 }

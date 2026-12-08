@@ -30,8 +30,7 @@
 .points-earning-table thead th:first-child { width:35%; }
 .points-earning-table thead th:nth-child(2) { width:14%; }
 .points-earning-table thead th:nth-child(3) { width:23%; }
-.points-group-title th { background:var(--surface); color:var(--ink); padding:14px var(--space-4) 2px; border-bottom:0; }
-.points-group + .points-group .points-group-title th { border-top:1px solid var(--line); }
+.points-group-title th { background:var(--surface); color:var(--ink); padding:14px var(--space-4) 2px; }
 .points-group-title h3 { margin:0; font-size:var(--text-body); }
 .points-group-empty td { color:var(--muted); padding-top:6px; }
 .points-action-row td input[type=number] { width:min(100%,120px); font-variant-numeric:tabular-nums; }
@@ -45,7 +44,6 @@
   background:var(--surface); color:var(--ink); font-size:inherit; font-weight:600;
   min-width:135px; overflow-wrap:anywhere;
 }
-.points-coupon-table tbody tr:last-child th { border-bottom:0; }
 .points-coupon-table td:nth-child(2) { white-space:nowrap; font-variant-numeric:tabular-nums; }
 .points-redemption-table { min-width:25rem; }
 .points-redemption-table thead th:first-child { width:48%; }
@@ -53,8 +51,17 @@
 .points-threshold-control { display:flex; justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:var(--space-2); }
 .points-threshold-control strong { font-variant-numeric:tabular-nums; }
 .points-pending { display:block; color:var(--warning); font-size:var(--text-caption); }
-.points-review-thresholds { display:grid; gap:var(--space-2); margin:0; padding:0; list-style:none; }
-.points-review-thresholds li { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:var(--space-1) var(--space-3); }
+.overlay:has(.points-review-list) { max-height:min(90%,900px); }
+.points-review-list { margin:0; padding-inline-start:1.5em; list-style:decimal; overflow-wrap:anywhere; }
+.points-review-list > li + li { margin-block-start:var(--space-3); }
+.points-review-list > li::marker { font-weight:var(--weight-label); }
+.points-review-values {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-1) var(--space-3);
+  margin:var(--space-1) 0 0; font-size:var(--text-small);
+}
+.points-review-values dt { color:var(--text-secondary); }
+.points-review-values dd { margin:0; font-variant-numeric:tabular-nums; }
+.points-review-list > li > p { margin-block-start:var(--space-1); }
 .points-coupon-table :is(th,td):last-child { text-align:right; }
 .points-rule-status { display:flex; flex-wrap:wrap; gap:var(--space-1); }
 .points-coupon-facts dt { color:var(--muted); font-size:var(--text-caption); }
@@ -62,7 +69,7 @@
 .points-coupon-facts dd { margin:0; font-weight:550; }
 .points-save-bar {
   position:sticky; bottom:0; z-index:1; background:var(--surface);
-  margin-top:0; padding:10px 14px; border:1px solid var(--line); border-radius:var(--radius-sm);
+  margin-top:0; padding:10px 14px; border-radius:var(--radius-sm);
 }
 .points-save-bar .points-buttons { justify-content:flex-end; }
 .points-save-bar .res-error { margin:var(--space-1) 0 10px; }
@@ -91,9 +98,8 @@
   .points-group-title th, .points-group-empty td { display:block; padding-inline:0; }
   .points-action-row {
     display:grid; grid-template-columns:minmax(0,.7fr) minmax(0,1fr) minmax(0,1.35fr);
-    gap:var(--space-2); padding:10px 0; border-bottom:1px solid var(--line);
+    gap:var(--space-2); padding:10px 0;
   }
-  .points-action-row:last-child { border-bottom:0; }
   .points-action-row td { border:0; padding:0; min-width:0; }
   .points-action-row td:first-child { grid-column:1/-1; grid-row:1; align-self:center; }
   .points-action-row td[data-caption]::before {

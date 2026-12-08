@@ -23,7 +23,7 @@ async function painted(locator) {
   return locator.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))));
 }
 
-test('connected Membership switches between levels and connections without refetching', async t=>{
+test('connected Membership shows levels directly, including from a former Connections bookmark', async t=>{
   const browser = await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL || 'chrome'});
   try {
     for(const [width,height,zoom] of [[1024,768,1],[1440,900,1],[1920,1080,1],[1150,900,1.5]]) {
@@ -40,51 +40,37 @@ test('connected Membership switches between levels and connections without refet
       const level=main.getByText('Club Gold',{exact:true});
       const entry=main.getByRole('link',{name:'Test Membership',exact:true});
       const connections=main.getByRole('button',{name:'Connections',exact:true});
-      const levels=main.getByRole('button',{name:'Membership levels',exact:true});
-      const shopifySettings=main.getByRole('link',{name:'Shopify settings',exact:true});
       let reads=0;
       page.on('request',request=>{
         if(new URL(request.url()).pathname==='/api/admin/integration-status')reads++;
       });
-      await page.goto(origin+membership+'?channel=dtc',{waitUntil:'domcontentloaded'});
+      await page.goto(origin+membership+'?channel=dtc&view=connections',{waitUntil:'domcontentloaded'});
       const direct=await painted(level);
       assert.equal(await entry.count(),0);
+      const levels=main.getByRole('region',{name:'Membership levels',exact:true});
+      assert.equal(await levels.locator('.panel-head').count(),0);
+      assert.equal(await levels.getByRole('heading').count(),0);
+      assert.equal(await levels.getByRole('columnheader').count(),2);
       assert.ok(await main.getByText('Early access',{exact:true}).isVisible());
-      assert.equal(await shopifySettings.count(),0,'the default levels view should only show the directory');
-      assert.equal(await main.getByText('Connected',{exact:true}).count(),0);
-      const initialReads=reads;
-      await connections.click();
-      assert.equal(await connections.getAttribute('aria-pressed'),'true');
-      assert.equal(await level.count(),0);
-      assert.equal(await main.getByText('Connected',{exact:true}).count(),2);
-      await levels.evaluate(el=>el.addEventListener('click',()=>performance.mark('membership-levels-click'),{once:true}));
-      await levels.press('Enter');
-      const viewSwitch=await painted(level)-await page.evaluate(()=>performance.getEntriesByName('membership-levels-click')[0].startTime);
-      assert.equal(await levels.getAttribute('aria-pressed'),'true');
-      assert.ok(await levels.evaluate(el=>el===document.activeElement),'focus stays on the selected control');
-      assert.equal(reads,initialReads);
-      assert.equal(await shopifySettings.count(),0);
-      for(const [label,provider] of [['Shopify settings','shopify'],['Loyalty settings','toki']]) {
-        await connections.click();
-        const link=main.getByRole('link',{name:label,exact:true});
-        assert.equal(await link.getAttribute('href'),'/brand/settings/integrations/'+provider);
-        assert.ok(await link.isVisible());
-        if(width===1440) {
-          await link.click();
-          await page.waitForURL('**/brand/settings/integrations/'+provider);
-          await page.goBack();
-          await link.waitFor();
-          await levels.click();
-          await level.waitFor();
-        }
-      }
+      const tokiStatus=main.locator('.page-head').getByRole('link',{name:'Toki Connected',exact:true});
+      assert.equal(await tokiStatus.getAttribute('href'),'/brand/settings/integrations/toki');
+      assert.equal(await tokiStatus.locator('[data-provider-logo="toki"]').count(),1);
+      assert.ok(await tokiStatus.evaluate(link=>{
+        const box=link.getBoundingClientRect(), title=link.closest('header').querySelector('h1').getBoundingClientRect();
+        return box.left>=title.right && box.right<=innerWidth;
+      }));
+      assert.equal(await connections.count(),0);
+      assert.equal(await main.getByRole('heading',{name:'Connections',exact:true}).count(),0);
+      assert.equal(await main.getByRole('link',{name:'Connect Toki',exact:true}).count(),0);
+      assert.equal(reads,1);
       await page.goto(origin+'/brand/settings/account?channel=dtc');
       const nav=page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Membership',exact:true});
       await nav.evaluate(el=>el.addEventListener('click',()=>performance.mark('membership-click'),{once:true}));
       await nav.click();
       const switched=await painted(level)-await page.evaluate(()=>performance.getEntriesByName('membership-click')[0].startTime);
-      assert.ok(direct<1000 && switched<1000 && viewSwitch<1000);
+      assert.ok(direct<1000 && switched<1000);
       assert.equal(await entry.count(),0);
+      assert.equal(await connections.count(),0);
       const bounds=await level.evaluate(el=>{
         const rect=el.getBoundingClientRect();
         return {top:rect.top,bottom:rect.bottom,height:innerHeight,
@@ -92,7 +78,7 @@ test('connected Membership switches between levels and connections without refet
       });
       assert.ok(bounds.top>=0 && bounds.bottom<=bounds.height && bounds.scrollWidth<=bounds.viewportWidth,
         width+'×'+height+' at '+zoom*100+'% '+JSON.stringify(bounds));
-      t.diagnostic(width+'×'+height+' at '+zoom*100+'%: '+[direct,switched,viewSwitch].map(Math.round).join(' / ')+' ms (direct/sidebar/levels switch).');
+      t.diagnostic(width+'×'+height+' at '+zoom*100+'%: '+[direct,switched].map(Math.round).join(' / ')+' ms (direct/sidebar).');
       if(zoom>1) {
         await page.setViewportSize({width:890,height});
         await level.evaluate(el=>el.scrollIntoView({block:'center'}));
@@ -135,7 +121,8 @@ test('Membership guides Shopify and Toki setup and distinguishes missing levels 
     await open();
     const connectToki=main.getByRole('link',{name:'Connect Toki',exact:true});
     await connectToki.waitFor();
-    assert.equal(await main.getByText('Connected',{exact:true}).count(),1);
+    await main.getByRole('region',{name:'Membership setup',exact:true}).waitFor();
+    assert.equal(await main.getByRole('button',{name:'Connections',exact:true}).count(),0);
     await connectToki.click();
     await page.waitForURL('**/brand/settings/integrations/toki');
 
@@ -151,7 +138,7 @@ test('Membership guides Shopify and Toki setup and distinguishes missing levels 
     await open();
     const retry=main.getByRole('button',{name:'Check again',exact:true});
     await retry.waitFor();
-    assert.equal(await main.getByText('Could not verify',{exact:true}).count(),1);
+    assert.match(await main.getByRole('alert').innerText(),/Could not verify the Toki connection/);
     result.providers.toki={status:'connected'};
     result.membershipLevels=[];
     await retry.click();

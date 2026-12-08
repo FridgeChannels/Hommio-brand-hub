@@ -12,11 +12,12 @@
   };
   let state;
 
-  H.page(path, () => H.head({ title: 'For You' }) +
-    `<section class="panel" aria-labelledby="featured-products-title">
-      <div class="panel-head"><h2 id="featured-products-title">More products</h2>
-        ${H.link('Preview on For You', '/brand/settings/preview?section=more')}</div>
+  H.page(path, () => H.head({ title: H.moreProductsTitle() }) +
+    `<section class="panel" aria-label="Product order">
       <div id="featured-products" class="panel-body featured-products-body"></div>
+      <footer class="panel-body featured-products-preview">
+        ${H.link('Preview on For You', '/brand/settings/preview?section=more')}
+      </footer>
     </section>`);
 
   function draw(view, focusSelector) {

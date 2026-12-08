@@ -7,8 +7,7 @@
   const groups = {
     'General Actions':['open_card','first_nfc_tap','monthly_nfc_goal'],
     Conversion:['click_recommended_product','purchase_cta_click','purchase_completed','claim_coupon'],
-    Utility:['add_shopping_item','complete_survey','complete_recipe'],
-    Belonging:['connect_shopify']
+    Utility:['add_shopping_item','complete_survey','complete_recipe','connect_shopify']
   };
   const actionKeys = new Set(Object.values(groups).flat());
   const earningDescriptions = {
@@ -137,6 +136,8 @@
   }
 
   const dirty = () => !same(draft,initial);
+  const providerSettingsPath = provider => '/brand/settings/integrations?provider='+provider+'&returnTo='+encodeURIComponent(route);
+  const tokiConnectionReady = () => hostedPoints && draft.mode===loyalty && livePoints?.tokiConnected && livePoints.shopifyConnected;
   function updateStatus() {
     const status = byId('points-status');
     if(!status || !draft) return;
@@ -145,7 +146,9 @@
       const pending=dirty();
       const configured=initial.rules.length>0 || initial.actions.some(row=>
         row.enabled || row.value!=null || row.maxCompletionsPerDay!=null || initial.caps[row.id]?.cap!=null);
-      status.innerHTML=badge(pending?'Changes pending publication':configured?'Saved configuration':'No rules configured');
+      const configurationStatus=badge(pending?'Changes pending publication':configured?'Saved configuration':'No rules configured');
+      const providerStatus=tokiConnectionReady()?H.providerConnectedLink('Toki',providerSettingsPath('toki')):'';
+      status.innerHTML=providerStatus+(!providerStatus||pending?configurationStatus:'');
       if(draft.mode===loyalty&&livePoints?.eventsToReview>0){
         const count=livePoints.eventsToReview;
         status.append(document.createTextNode(' · '+count+' earning '+(count===1?'event needs':'events need')+' review because Toki could not apply the configured limit.'));
@@ -176,9 +179,9 @@
   }
 
   function providerDetails() {
-    if(draft.mode!==loyalty) return '';
+    if(draft.mode!==loyalty || tokiConnectionReady()) return '';
     const toki = hostedPoints?livePoints.tokiConnected:H.connected('toki'), shopify = hostedPoints?livePoints.shopifyConnected:H.connected('shopify');
-    const connection = (provider,label) => link(label,'/brand/settings/integrations?provider='+provider+'&returnTo='+encodeURIComponent(route),{provider});
+    const connection = (provider,label) => link(label,providerSettingsPath(provider),{provider});
     return '<div class="points-provider"><div><strong>'+H.providerText('Toki')+'</strong> '+badge(toki?'Connected':'Disconnected')+' '+
       (hostedPoints?'':H.mockTag('Sample integration status.'))+'</div><p>'+ H.providerText(shopify
         ? 'Members are matched by their signed-in Shopify account.'
@@ -212,6 +215,13 @@
     return count && canUseTiers() ? count+(count===1?' tier rule':' tier rules') : '';
   }
 
+  function fixedActionFrequency(key) {
+    if(key==='open_card')return '1';
+    if(key==='monthly_nfc_goal')return 'Once per month';
+    if(key==='connect_shopify'||key==='first_nfc_tap')return draft.mode===loyalty?'Once per member':'Once per card';
+    return null;
+  }
+
   function actionRow(row) {
     const {id,name} = row;
     const marker = hostedPoints?'':H.mockTag(H.resourceMockScope('points',row,['value','enabled']));
@@ -226,22 +236,27 @@
       unsupported:'Check survey rewards. The maximum points must be a multiple of the points per completed survey.'};
     const syncLabel=hostedPoints&&draft.mode===loyalty&&providerStatus[row.tokiSync];
     const value = surveyManaged ? 'Set in Survey' : readOnly ? h(row.value??'—') : number('value','res-value-','Points');
+    const fixedFrequency=hostedPoints?fixedActionFrequency(row.actionKey):null;
     return '<tr class="points-action-row"><td><strong>'+h(name)+'</strong>'+ (marker?' '+marker:'')+
       '<small id="points-meta-'+h(id)+'">'+summary+'</small>'+(syncLabel?'<small>'+h(syncLabel)+'</small>':'')+'</td>'+
       '<td data-caption="Enabled">'+enabled+'</td>'+
       '<td data-caption="Points per Action">'+value+'</td>'+
       '<td data-caption="'+(isSurvey(row)?'Frequency Limit':'Max Completions per Day')+'">'+(isSurvey(row)?'<span>Per eligible completion</span>':
-        readOnly?'<span>'+h(row.maxCompletionsPerDay??'—')+'</span>':hostedPoints&&row.actionKey==='open_card'?'<span>1</span>':hostedPoints&&row.actionKey==='connect_shopify'?(draft.mode===loyalty?'<span>Once per member</span>':'<span>Once per card</span>'):
-          hostedPoints&&row.actionKey==='first_nfc_tap'?(draft.mode===loyalty?'<span>Once per member</span>':'<span>Once per card</span>'):
-          hostedPoints&&row.actionKey==='monthly_nfc_goal'?'<span>Once per month</span>':
-          number('maxCompletionsPerDay','res-completions-','Max Completions per Day',' placeholder="No limit"'))+'</td></tr>';
+        readOnly?'<span>'+h(row.maxCompletionsPerDay??'—')+'</span>':fixedFrequency?'<span>'+h(fixedFrequency)+'</span>':
+        number('maxCompletionsPerDay','res-completions-','Max Completions per Day',' placeholder="No limit"'))+'</td></tr>';
+  }
+
+  function earningGroups() {
+    return Object.entries(groups).map(([group,keys])=>{
+      const actions=keys.flatMap(key=>draft.actions.filter(row=>row.actionKey===key));
+      if(hostedPoints&&group==='General Actions')actions.push(...draft.actions.filter(row=>!actionKeys.has(row.actionKey)));
+      return {group,actions};
+    });
   }
 
   function earningRules() {
     if(draft.mode===loyalty && !hostedPoints) return '<p>'+H.providerText('Toki controls earning rates and frequency. Hommio rules are retained for Hommio Points.')+'</p>';
-    const rows = Object.entries(groups).map(([group,keys],index)=>{
-      const actions = keys.flatMap(key=>draft.actions.filter(row=>row.actionKey===key));
-      if(hostedPoints&&group==='General Actions')actions.push(...draft.actions.filter(row=>!actionKeys.has(row.actionKey)));
+    const rows = earningGroups().map(({group,actions},index)=>{
       const id = 'points-group-'+index;
       return '<tbody class="points-group" data-points-group aria-labelledby="'+id+'"><tr class="points-group-title">'+
         '<th scope="rowgroup" colspan="4"><h3 id="'+id+'">'+group+'</h3></th></tr>'+
@@ -322,7 +337,10 @@
   }
 
   function couponRules() {
-    if(draft.mode===loyalty) return '<p>'+H.providerText('Toki manages new rewards.')+'</p>'+link('View membership',base+'membership');
+    if(draft.mode===loyalty){
+      if(hostedPoints)return link('View previous Shopify coupons',base+'rewards',{variant:'link'});
+      return '<p>'+H.providerText('Toki manages new rewards.')+'</p>'+link('View membership',base+'membership');
+    }
     const coupons=pointCoupons();
     return '<div class="points-rule-intro"><p>Set the number of points required for households to unlock each coupon.</p>'+
       (hostedPoints?'':button('Add Coupon Reward','points-coupon-open',{icon:'plus',attrs:{disabled:!coupons.length}}))+'</div>'+
@@ -531,17 +549,36 @@
     return '';
   }
 
+  function pointsReviewList() {
+    const changes=new Map(changedActions().map(change=>[change.key,change]));
+    const thresholds=changedThresholds();
+    const coupons=pointCoupons();
+    const status=enabled=>enabled?'Enabled':'Disabled';
+    const points=value=>value==null?'Not set':value+' pts';
+    const transition=(before,after)=>before===after?after:before+' → '+after;
+    const item=(title,fields,note='')=>'<li><strong>'+h(title)+'</strong><dl class="points-review-values">'+
+      fields.map(([label,value])=>'<dt>'+h(label)+'</dt><dd>'+h(value)+'</dd>').join('')+'</dl>'+note+'</li>';
+    const actions=earningGroups().flatMap(group=>group.actions).filter(row=>changes.has(row.actionKey)).map(row=>{
+      const {key,expected,enabled,points:nextPoints,maxCompletionsPerDay}=changes.get(row.actionKey);
+      const fixedFrequency=fixedActionFrequency(key);
+      return item(row.name,[
+        ['Status',transition(status(expected.enabled),status(enabled))],
+        ['Points per action',transition(points(expected.points),points(nextPoints))],
+        [fixedFrequency&&key!=='open_card'?'Frequency limit':'Max completions per day',fixedFrequency||
+          transition(expected.maxCompletionsPerDay??'No limit',maxCompletionsPerDay??'No limit')],
+      ],key==='add_shopping_item'?'<p class="muted small">The shopping list rule applies to items added after publishing.</p>':'');
+    });
+    const couponsSummary=thresholds.map(({id,expected,points:nextPoints})=>item(findCoupon(id,coupons)?.name??id,[
+      ['Points required',transition(expected==null?'No threshold':points(expected),points(nextPoints))],
+    ]));
+    return '<ol class="points-review-list" aria-label="Pending Points changes">'+actions.join('')+couponsSummary.join('')+'</ol>'+
+      (thresholds.length?'<p>'+unlockCopy+'</p>':'');
+  }
+
   H.action('points-review',()=>{
     const problem = validationError();
     if(problem) return error('res-points-error',problem);
-    const thresholds = hostedPoints ? changedThresholds() : [];
-    const thresholdSummary = thresholds.length ? '<ul class="points-review-thresholds">'+thresholds.map(change=>
-      '<li><strong>'+h(findCoupon(change.id)?.name??change.id)+'</strong><span class="muted">'+
-      h((change.expected==null?'No threshold':change.expected+' pts')+' → '+change.points+' pts')+'</span></li>').join('')+'</ul>' : '';
-    const details = hostedPoints
-      ? changedActions().map(({key})=>key==='add_shopping_item'?'<p>The shopping list rule applies to items added after publishing.</p>':
-        '<p>'+h(initial.actions.find(saved=>saved.id===key).name)+' applies to eligible activity after publishing.</p>').join('')+
-        (thresholds.length?thresholdSummary+'<p>'+unlockCopy+'</p>':'')
+    const details = hostedPoints ? pointsReviewList()
       : '<p>'+H.providerText(draft.mode===loyalty?'Toki will provide balances and rewards.':unlockCopy)+'</p>';
     H.dialog('Review Points changes','<div class="res-form"><p><strong>'+settingLabel(draft.mode)+'</strong></p>'+
       '<p>All eligible households in this brand’s DTC channel.</p>'+

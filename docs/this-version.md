@@ -1,5 +1,7 @@
 # 这一版
 
+2026-12-08 · DS01 Brand Hub 全局隐藏装饰性分隔线，覆盖 DTC 和 Amazon 的导航、区块、表格、对话框及配置步骤。沿用控件边界、卡片轮廓、焦点和选中提示。按开发清单验收。
+
 2026-12-08 · F10／D19 Quikr DTC 链接保存前执行磁贴域名和追踪校验。列表展示已存链接的具体失效原因，Shopify settings 可查看和重新验证当前店铺域名。沿用固定服务入口撤下及 Amazon 保存行为。
 
 2026-12-08 · F10 Quikr 列表在 User Intent 后新增 Destination Name。Destination Link 列展示地址和链接状态。
@@ -1650,7 +1652,21 @@ Brand identity 的 DTC／Amazon 页面移除 Extract website colors 和该入口
 
 2026-12-08 · F07／F05 移动 DTC Featured on For You 到 Settings → For You，导航放在 Preview 上方。Products 只留设置链接，Preview on For You 在现有已发布手机预览定位 More 商品区。
 
+2026-12-08 · F07 按 Products 页头批注移除 For You settings 快捷链接，排序设置由 Settings → For You 进入。
+
 2026-12-08 · F09／F10 Toki 绑定成功即切换，DTC Coupons 保留原 Shopify 列表与侧栏入口，追加 Status 和 Issued / Used，数据未知显示 —。旧券停止新增发放，顾客已领券依原条件继续使用。未绑定品牌沿用 Shopify 导入。
+
+2026-12-08 · F09／F10 正式 DTC Points 在 Toki 管理的兑换页签显示 Managed by Toki，保留 View membership，并通过 View previous Shopify coupons 打开现有 Shopify 历史清单。沿用既有 Points 读取与 Coupons 路由。
+
+2026-12-08 · F09／F10 正式 DTC Points 获取规则页签在 Toki 管理且双连接就绪时，将 Toki Connected 移到页头并链接到 Toki 设置，移除正文连接卡片。沿用既有恢复路径及未发布提示。
+
+2026-12-08 · F09／F10 DTC Points 两个页签共用页头状态，双连接就绪时都显示 Toki Connected。兑换正文继续提供会员和旧券入口。
+
+2026-12-08 · F09／F10 DTC Points 精简兑换正文（可开发）。Toki 兑换页签移除奖励说明和 View membership，继续提供 View previous Shopify coupons。
+
+2026-12-08 · DS01／F09 Points 底部操作栏移除外框（可开发）。去掉 Discard 与 Review changes 容器的外框，沿用现有固定位置和草稿操作。
+
+2026-12-08 · F09 Points 审核逐项编号（可开发）。Review Points changes 按表格顺序列出每项待发布动作和券门槛，包含具体配置和变更前后值。
 
 2026-12-08 · DS01 全局有底色的按钮隐藏描边，覆盖登录、DTC 与 Amazon 的主操作、危险操作、浅色按钮和填充型选中状态，沿用原颜色、布局与键盘焦点。
 
@@ -1716,6 +1732,8 @@ Review import 沿用最新商品表格。来自 Shopify 的 Draft 行显示 Draf
 
 2026-12-08 · DTC RealVoice 独立页签与明日规则（可开发）。两个页签可独立进入。抓取中默认锁定 Discovery；使用 Update rules for tomorrow 单独保存次日规则，在当前任务和今天重试中继续使用原规则。
 
+2026-12-08 · DTC RealVoice Discovery 锁定时以只读摘要展示当前抓取规则或已安排的下一次规则。显式编辑时显示原表单，取消或保存回到摘要。
+
 2026-12-08 · DTC RealVoice 内容库按北京时间的抓取日期显示数量（可开发）。日期由运行记录确定，平台筛选同步更新计数。选日期查看现有 15 列，已完成且零新增的日期显示 0，旧的未归档内容单列。
 
 2026-12-08 · DTC RealVoice Discovery 底部保存（可开发）。Save settings 和已安排规则的保存操作位于 Accounts 下方，保留必填提示与焦点定位。
@@ -1729,3 +1747,61 @@ Review import 沿用最新商品表格。来自 Shopify 的 Draft 行显示 Draf
 2026-12-08 · DTC Shopify settings 把已验证域名作为 Store domains 标签排在 Shopify URL 旁，移除独立区块和重新验证按钮。Quikr 核对入口指向标签位置。
 
 2026-12-08 · D02 移除 Brand identity 的 Official Website。通用品牌网址统一取当前品牌有效 Shopify 绑定的 Shopify URL，当前无有效绑定时为空。沿用消费者接口字段和各专属链接的配置。
+
+2026-12-08 · DTC RealVoice Content sync 在状态不可用时显示可确认的原因。沿用原有状态读取与轮询。
+
+2026-12-08 · DTC RealVoice Content Library 使用日期选择器，统一展示选中日的实际运行规则、数量和帖子表。保留平台筛选、日期直达及历史无日期的帖子入口。
+
+2026-12-08 · DTC RealVoice Content Library 当日帖子表标题改为 New Posts。
+
+2026-12-08 · DTC RealVoice 两个页签使用与 Points 相同的下划线样式。
+
+2026-12-08 · DTC Points 的 Shopify Integration 归入 Utility，积分规则表移除 Belonging 分组。
+
+2026-12-08 · F10 Membership → Connections 移除已连接的 Shopify 行，保留 Loyalty 设置与 Shopify 连接恢复入口。
+
+2026-12-08 · F10 Membership 移除 Connections 页签，按状态直接显示会员等级或连接提示及操作。
+
+2026-12-08 · F10 Membership 页头右上展示已验证的 Toki Connected，复用 Points 状态样式和现有 Loyalty 设置。
+
+2026-12-08 · F10 Membership 有等级数据时移除 Membership levels 标题行，表格直接展示 Level 和 Benefits。
+
+### 2026-12-08 · DTC RealVoice 规则概览与按日内容库（可开发）
+
+按 RealVoice UI/UX Optimization PRD 更新正式 DTC 的 Discovery 和 Content Library。Discovery 默认只读，首次配置与未来规则编辑复用现有表单。内容库以北京时间日期读取真实规则快照与状态，按当天平台筛选帖子，以三列表格和现有 Drawer 查看详情。范围和数据能力以开发清单同名条目为准。
+
+2026-12-08 · D02 Brand appearance 紧凑布局（可开发）。Logo 和品牌名同排，主辅色同排，按内容限制品牌名和 HEX 控件宽度；窄窗单列，沿用现有 Logo、推荐色、选色和保存控件。按实际已存名称和主色验收。
+
+2026-12-08 · DTC RealVoice Discovery 分字段格式提示（可开发）。按 Enter 添加或保存时，Hashtags 与 Accounts 分别说明允许的字符，保留输入供修正；保存接口明确指出格式有误的字段。
+
+2026-12-08 · DTC RealVoice Discovery 执行周期（可开发）。完成状态卡补充本轮实际开始、结束时间及新增帖数。沿用北京时间、品牌和渠道权限，以及按本轮日期打开结果的入口。
+
+2026-12-08 · F14 Banner Creative 图片替换与按钮文字（可开发）。已有图只提供更换，取消候选保留已选图。Click to action 默认 Shop now，复用 Banner CTA 字段贯通草稿、Review 和消费者 For You。
+
+2026-12-08 · F07 More 品牌商品排序页（可开发）。页标题使用 More 加当前品牌名，移除 More products 副标题，将 Preview on For You 移至排序表单下方。
+
+2026-12-08 · F07 商品排序侧栏使用品牌名（可开发）。DTC Settings 的排序入口显示 For 加当前品牌名，复用侧栏品牌资料读取。
+
+2026-12-08 · F07 商品排序入口与页标题同名（可开发）。侧栏采用与页标题一致的 More 加品牌名，取代 For 加品牌名的发布约定。
+
+2026-12-08 · F05 Preview 标题与投放详情精简（可开发）。消费者预览标题改为 Consumer’s View，移除 Banner 与 Survey 的未展示折叠区，继续展示可投放项目和交卷模拟。
+
+2026-12-08 · F05 Preview 移除历史交卷模拟（可开发）。Earn surveys 去掉模拟区及输入控件，继续按当前 Audience 显示可填写问卷或空态。
+
+2026-12-08 · F05 Preview 的 Banner Draft 标签（可开发）。将 Campaign draft 下拉框改名为 Banner Draft，沿用草稿选择和预览流程。
+
+2026-12-08 · F05 Preview 下拉框默认样式（可开发）。Audience 和 Banner Draft 在默认状态及选项加载期间正常显示，读取失败时沿用禁用提示和重试。
+
+2026-12-08 · F13 Integrations 移除 Recharge 卡片（可开发）。正式 DTC 总览展示 Shopify、Toki 和 Klaviyo。订阅任务和配置继续从 Setup Status、Quikr 进入。
+
+2026-12-08 · F13 Integrations 连接状态旁三点菜单（可开发）。已连接的集成卡片将菜单改成三点图标，放到状态标签右侧，沿用菜单命令和直接连接动作。
+
+2026-12-08 · F13 Integrations 同步时间随平台名称展示（可开发）。正式总览的 Last sync 改为平台名称下方一行辅助文字，移除对应的独立区块和分隔线。
+
+2026-12-08 · DS01 / F13 Shopify Logo 资源统一（可开发）。Shopify 设置按钮与全站其他 Shopify 标识统一引用已存在的 `shopify-logo.png`。
+
+2026-12-08 · DTC RealVoice Change Rules 按钮文案（可开发）。Discovery 概览的下一轮规则编辑入口显示 Change Rules。
+
+2026-12-08 · DTC RealVoice 规则自动沿用提示（可开发）。Discovery 规则下方说明当前规则自动沿用，保存的修改在下一轮抓取开始时生效。
+
+2026-12-08 · DTC RealVoice Content Library 平台单选（可开发）。按日内容库以 Platform 下拉取代平台横排，支持 All 或当天一个平台，切换日期恢复 All。

@@ -53,7 +53,7 @@ test('RealVoice names the Analytics report and the Resources entry on both chann
       await page.getByRole('main').getByRole('heading', { name: channel === 'dtc' ? 'Discovery' : 'RealVoice', exact: true, level: 1 }).waitFor();
       await page.getByRole('navigation', { name: 'Breadcrumb' }).getByText('RealVoice', { exact: true }).waitFor();
       assert.equal(await entry.getAttribute('aria-current'), 'page');
-      const savedKeyword = page.getByRole('button', { name: 'Remove RealVoice fixture', exact: true });
+      const savedKeyword = page.getByRole('region',{name:'Discovery rules',exact:true}).getByText('RealVoice fixture',{exact:true});
       if (channel === 'dtc') await savedKeyword.waitFor();
       const analytics = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Analytics', exact: true });
       const reportClick = await clickAndPaint(analytics, inventory);
@@ -384,7 +384,7 @@ test('Hosted Analytics always renders the complete channel catalog without metri
   }
 });
 
-test('Analytics shows section dividers and consistent RealVoice cards on both channels', async () => {
+test('Analytics uses spacing between sections and consistent RealVoice cards on both channels', async () => {
   const browser = await chromium.launch();
   try {
     const shell = readFileSync(join(__dirname, 'index.html'), 'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
@@ -472,7 +472,7 @@ test('Analytics shows section dividers and consistent RealVoice cards on both ch
           };
         });
         assert.equal(styles.realVoiceBorderWidth, '0px', 'RealVoice has no bottom divider');
-        assert.ok(styles.boardDividers.length >= 4 && styles.boardDividers.every(Boolean), 'other primary sections have visible bottom dividers');
+        assert.ok(styles.boardDividers.length >= 4 && styles.boardDividers.every(visible => !visible), 'primary sections have no bottom dividers');
         assert.ok(styles.overviewCard.visibleBorder, 'the Analytics cards have visible borders');
         for (const card of styles.cards) assert.deepEqual(card, styles.overviewCard, 'the cards share the same surface, border and padding');
         assert.equal(styles.heading, styles.overviewHeading);

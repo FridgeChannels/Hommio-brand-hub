@@ -248,6 +248,9 @@
   }
   const newCampaign = id=>({id,name:'',description:'',start:sampleDay,end:'2026-12-31',priority:3,logic:'AND',
     conditions:[condition()],overrides:{},status:'Draft',updated:sampleDay});
+  const defaultBannerAction = 'Shop now';
+  const bannerActionLabel = value => typeof value==='string' && value.trim()
+    ? value.trim().slice(0,80) : defaultBannerAction;
   function seedCampaigns() {
     const morning = {...newCampaign('CMP-012'),name:'Morning ritual',description:'A morning brew for households that tap early.',
       priority:2,start:'2026-11-20',status:'Active',overrides:{screen:'Good morning, coffee lover.',product:sampleRefs.products},
@@ -329,6 +332,7 @@
       audienceVersion:fields.audienceVersion, audienceGroups:fields.audienceGroups||null,audienceSummary:fields.audienceSummary||null,
       conditions:(fields.audience||[]).map(rule=>({attr:rule.kind==='batch'?'batch':rule.dimensionKey,op:'is',val:rule.kind==='batch'?rule.boxId:rule.value})),
       bannerArtwork:fields.banner?.imageUrl||'',bannerAlt:fields.banner?.alt||'',bannerUrl:fields.banner?.url||'',bannerBackground:fields.banner?.background||'',
+      bannerCta:bannerActionLabel(fields.banner?.ctaLabel),
       destinationType:fields.banner?.destinationType||(fields.banner?.url?'activity':'product'),productId:fields.banner?.productId||'',surveyReward:fields.surveyReward?.surveyId&&fields.surveyReward?.couponId?fields.surveyReward:null};
   }
   function liveCampaignStatus(row) {
@@ -540,7 +544,7 @@
     return {creationKey:c.creationKey,name:c.name,description:c.description,priority:Number(c.priority),
       startsAt:edge(c,'start')?edge(c,'start')+':00Z':'',endsAt:edge(c,'end')?edge(c,'end')+':00Z':'',
       audienceMode:c.audienceMode,...(registeredAudience(c)&&{audienceVersion:'sn-v1',audienceGroups:c.audienceGroups,audienceSummary:c.audienceSummary}),audience:liveAudienceRules(c),surveyReward:c.surveyReward,
-      banner:{imageUrl:c.bannerArtwork,alt:c.bannerAlt||c.name,destinationType:c.destinationType,
+      banner:{imageUrl:c.bannerArtwork,alt:c.bannerAlt||c.name,destinationType:c.destinationType,ctaLabel:bannerActionLabel(c.bannerCta),
         ...(c.bannerArtwork&&c.bannerBackground&&{background:c.bannerBackground}),
         productId:c.destinationType==='product'?c.productId:null,url:c.destinationType==='activity'?(c.bannerUrl||'').trim():null}};
   }
@@ -1649,10 +1653,10 @@
   }
   function banner(c) {
     if(c.bannerArtwork) return {campaignId:c.id,name:c.name,priority:Number(c.priority),alt:c.name||'Banner',
-      imageUrl:c.bannerArtwork,targetUrl:httpLink(c.bannerUrl)};
+      imageUrl:c.bannerArtwork,targetUrl:httpLink(c.bannerUrl),ctaLabel:bannerActionLabel(c.bannerCta)};
     const products=productIds(c.overrides.product).map(id=>rowFor('products',id)).filter(Boolean);
     return {campaignId:c.id,name:c.name,priority:Number(c.priority),alt:products.map(p=>p.name).join(' · '),
-      imageUrl:bannerImage(products),targetUrl:httpLink(c.bannerUrl)};
+      imageUrl:bannerImage(products),targetUrl:httpLink(c.bannerUrl),ctaLabel:bannerActionLabel(c.bannerCta)};
   }
   const hasBanner=c=>Boolean(c.bannerArtwork)||(!liveFulfillment&&usable('product',c.overrides.product));
   function rewardConflict(c) {
@@ -1785,6 +1789,11 @@
     const editor=bannerEditor();
     document.querySelector('.mx-wizard-foot [data-step="3"]').disabled=Boolean(creativeError(c)||editor.candidate||editor.busy);
   });
+  H.action('mx-creative-cta',el=>{
+    const c=draft();
+    c.bannerCta=el.value;
+    setDraft(c);
+  });
   H.action('mx-creative-product',el=>{
     const editor=bannerEditor();
     const product=creativeProducts().find(row=>row.id===el.value);
@@ -1866,12 +1875,6 @@
     const editor=bannerEditor();
     editor.candidate=null;editor.error='';H.render();
   });
-  H.action('mx-creative-remove',()=>{
-    const c=draft(),editor=bannerEditor();
-    c.bannerArtwork='';c.bannerAlt='';c.bannerBackground='';setDraft(c);
-    editor.candidate=null;editor.error='';H.render();
-  });
-
   function creativePreview(imageUrl,alt,candidate=null,crop=50) {
     return '<div class="mx-creative-frame">'+(imageUrl
       ?'<img src="'+h(imageUrl)+'" alt="'+h(alt||'Banner creative')+'" '+(candidate?'data-creative-image ':'')+
@@ -1881,7 +1884,7 @@
   function creative(c) {
     const editor=bannerEditor(), candidate=editor.candidate;
     const image=creativePreview(candidate?.imageUrl||c.bannerThumbnails?.[c.bannerArtwork]||c.bannerArtwork,candidate?.alt||c.bannerAlt||c.name,candidate,editor.crop);
-    if(ui.manage)return panel('Creative',dl([['Banner destination',bannerPage(c)]])+image);
+    if(ui.manage)return panel('Creative',dl([['Banner destination',bannerPage(c)],['Click to action',h(bannerActionLabel(c.bannerCta))]])+image);
     const activity=destinationType(c)==='activity';
     const disabled=editor.busy?' disabled':'';
     const catalog=creativeCatalog.get(H.channel());
@@ -1893,14 +1896,14 @@
       '<p class="muted">No imported products are available in this channel.</p>'+route('View Products',productCatalogPath);
     const purchaseUrlHelp=H.channel()==='amazon'&&product?.hasPurchaseUrl===false?
       '<p class="muted">Choose a product with an available Amazon destination.</p>':'';
-    const controls='<div class="mx-creative-actions"><label class="btn secondary mx-banner-upload">Upload Image'+
-      '<input type="file" data-change="mx-banner-upload" aria-label="Upload Image" accept="image/jpeg,image/png,image/webp"'+disabled+'></label></div>'+
+    const uploadLabel=c.bannerArtwork?'Replace Image':'Upload Image';
+    const controls='<div class="mx-creative-actions"><label class="btn secondary mx-banner-upload">'+uploadLabel+
+      '<input type="file" data-change="mx-banner-upload" aria-label="'+uploadLabel+'" accept="image/jpeg,image/png,image/webp"'+disabled+'></label></div>'+
       '<p class="small muted">JPG, PNG or WebP · Up to 10 MB · 3:4 · 960 × 1280 px recommended</p>';
     const crop=needsCrop(candidate)?field(isWiderThanCreative(candidate)?'Crop position left to right':'Crop position top to bottom',
       '<input type="range" min="0" max="100" value="'+editor.crop+'" data-input="mx-creative-crop"'+disabled+'>'):'';
-    const acceptance=candidate?btn('Use This Image','mx-creative-confirm',disabled,'primary')+
-      btn(c.bannerArtwork?'Keep Selected Image':'Discard Preview','mx-creative-discard',disabled,'ghost'):
-      c.bannerArtwork?btn('Remove Image','mx-creative-remove',disabled,'ghost'):'';
+    const acceptance=candidate?'<div class="mx-banner-actions">'+btn('Use This Image','mx-creative-confirm',disabled,'primary')+
+      btn(c.bannerArtwork?'Keep Selected Image':'Discard Preview','mx-creative-discard',disabled,'ghost')+'</div>':'';
     const productPreview=product?.image_url?'<div class="mx-creative-product"><img src="'+h(product.image_url)+'" alt=""><strong>'+h(product.title)+'</strong></div>':'';
     const linkError=activity&&c.bannerUrl?destinationError(c):'';
     const target=field('Destination type',select([['product','Channel product'],['activity','HTTPS activity page']],
@@ -1909,14 +1912,16 @@
       '" aria-describedby="mx-link-scope mx-link-help" aria-invalid="'+Boolean(linkError)+'"'+disabled+'>')+
       '<small id="mx-link-scope" class="muted">Use a destination approved for this channel. Consumer cards apply your outbound tracking settings.</small>'+
       '<small id="mx-link-help" aria-live="polite">'+h(linkError)+'</small>';
+    const cta=field('Click to action','<input type="text" maxlength="80" data-input="mx-creative-cta" value="'+
+      h(c.bannerCta??defaultBannerAction)+'" placeholder="'+defaultBannerAction+'"'+disabled+'>');
     return panel('Creative','<div class="mx-creative-layout"><section class="mx-form mx-creative-controls">'+target+
-      (activity?linkInput:productPicker+purchaseUrlHelp+productPreview)+controls+
+      (activity?linkInput:productPicker+purchaseUrlHelp+productPreview)+cta+controls+
       (editor.busy?'<p class="mx-creative-progress" role="status">'+h(editor.busy)+'</p>':'')+
       (editor.error?'<p role="alert" class="mx-validation">'+h(editor.error)+'</p>':'')+'</section>'+
       '<section class="mx-creative-visual stack" aria-labelledby="mx-creative-preview-heading">'+
       '<h3 id="mx-creative-preview-heading">'+(needsCrop(candidate)?'Crop image':'Banner image preview')+'</h3>'+
       image+crop+(!candidate&&c.bannerArtwork?'<p class="small muted">Banner image selected.</p>':'')+
-      '<div class="mx-banner-actions">'+acceptance+'</div></section></div>');
+      acceptance+'</section></div>');
   }
   function campaignOffer(value) {
     const kind=offerKind(value),type=kind==='coupon'?'Coupon':'Store promotion';
@@ -2075,7 +2080,8 @@
       ['Survey',h(liveCampaign.options.surveys?.find(row=>row.id===reward.surveyId)?.title||(reward.surveyId?'Unavailable':'Not selected'))],
       ['Coupon',h(liveCampaign.options.rewardCoupons?.find(row=>row.id===reward.couponId)?.title||(reward.couponId?'Unavailable':'Not selected'))],
     ]:[];
-    return panel('Creative', '<dl class="mx-review-fields">'+pair(bannerTitle,bannerValue)+'</dl>'+
+    return panel('Creative', '<dl class="mx-review-fields">'+pair(bannerTitle,bannerValue)+
+      pair('Click to action',h(bannerActionLabel(c.bannerCta)))+'</dl>'+
       (selected?.imageUrl?'<figure class="mx-review-artwork"><img src="'+h(selected.imageUrl)+'" alt="'+h(selected.alt||'Confirmed Banner image')+'"></figure>':
         '<p class="small muted">No Banner image selected.</p>')+
       (reward?'<div class="mx-review-reward"><h3>Survey reward</h3>'+
@@ -2270,7 +2276,7 @@
     const vals=isC?c.overrides:bValues();
     const before=isC?previous?.overrides||{}:b.values;
     const changed=keys.filter(k=>Object.hasOwn(vals,k)!==Object.hasOwn(before,k)||JSON.stringify(vals[k])!==JSON.stringify(before[k])).map(k=>fields[k][0]);
-    const details=isC?['name','description','start','startTime','end','endTime','priority','logic','conditions','bannerUrl','bannerArtwork','surveyReward'].filter(k=>JSON.stringify(previous?.[k])!==JSON.stringify(c[k])):[];
+    const details=isC?['name','description','start','startTime','end','endTime','priority','logic','conditions','bannerUrl','bannerArtwork','bannerCta','surveyReward'].filter(k=>JSON.stringify(previous?.[k])!==JSON.stringify(c[k])):[];
     const updated = [...(details.length?['Banner information or audience']:[]),...changed];
     const scope=isC?number(audience(c).length)+' households · '+number(audience(c).length)+' cards':number(orderFor().quantity)+' cards';
     const delivery=isC?'During the scheduled dates, matching cards show up to five banners in priority order. A configured survey reward is issued after the first valid submission.':'The new default applies to this batch. Eligible banner overrides are preserved in the simulation.';

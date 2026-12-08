@@ -10,13 +10,19 @@ vi.mock("../../src/api/tenant-context.js", () => ({ getRequestCustomerId: author
 vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: database }));
 
 const path = "/api/admin/community";
+const runCriteria = {
+  current: { platforms:["Instagram"], keywords:["trail oats"], hashtags:["#trail"], accounts:["@oatrides"] },
+  empty: { platforms:["YouTube"], keywords:["winter oats"], hashtags:[], accounts:[] },
+  legacy: { platforms:["YouTube"], keywords:["legacy oats"], hashtags:[], accounts:[] },
+};
 const tables = {
   hommio_community_discovery_run: [
-    { customer_id: 42, channel: "dtc", id: "run-a", status: "completed", scheduled_on: "2026-12-08" },
-    { customer_id: 42, channel: "dtc", id: "run-empty", status: "completed", scheduled_on: "2026-12-07" },
-    { customer_id: 42, channel: "dtc", id: "run-legacy", status: "completed", scheduled_on: null, finished_at: "2026-12-05T17:00:00Z" },
-    { customer_id: 42, channel: "dtc", id: "run-failed", status: "failed", scheduled_on: "2026-12-04" },
-    { customer_id: 99, channel: "dtc", id: "run-foreign", status: "completed", scheduled_on: "2026-12-10" },
+    { customer_id:42, channel:"dtc", id:"run-a", status:"completed", scheduled_on:"2026-12-08", started_at:"2026-12-08T01:00:00Z", finished_at:"2026-12-08T01:05:00Z", inserted_count:1, criteria:runCriteria.current },
+    { customer_id:42, channel:"dtc", id:"run-empty", status:"completed", scheduled_on:"2026-12-07", criteria:runCriteria.empty },
+    { customer_id:42, channel:"dtc", id:"run-legacy", status:"completed", scheduled_on:null, finished_at:"2026-12-05T17:00:00Z", criteria:runCriteria.legacy },
+    { customer_id:42, channel:"dtc", id:"run-older", status:"completed", scheduled_on:null, finished_at:"2026-12-05T16:05:00Z", criteria:runCriteria.empty },
+    { customer_id:42, channel:"dtc", id:"run-failed", status:"failed", scheduled_on:"2026-12-04", criteria:runCriteria.current },
+    { customer_id:99, channel:"dtc", id:"run-foreign", status:"completed", scheduled_on:"2026-12-10", criteria:runCriteria.current },
   ],
   hommio_community_post: [
     { customer_id: 42, channel: "dtc", id: "own-post", discovery_run_id: "run-a" },
@@ -43,10 +49,12 @@ const tables = {
 
 let requests: { table: string; method: string }[];
 let includeHistory: boolean;
+let missingDiscoveryStartedAt: boolean;
 let bulkPosts: {customer_id:number;channel:string;id:string;source:string;posted_at:string}[];
 beforeEach(() => {
   requests = [];
   includeHistory = false;
+  missingDiscoveryStartedAt = false;
   bulkPosts = [];
   const rowsByTable = structuredClone(tables);
   authorize.mockReset().mockResolvedValue(42);
@@ -58,6 +66,10 @@ beforeEach(() => {
         const table = url.pathname.split("/").at(-1) as keyof typeof tables;
         requests.push({ table, method: init?.method ?? "GET" });
         if (!rowsByTable[table]) return Response.json({ message: "Unexpected table" }, { status: 404 });
+        const hasOlderRunSchema = missingDiscoveryStartedAt && table === "hommio_community_discovery_run";
+        if (hasOlderRunSchema && url.searchParams.get("select")?.split(",").includes("started_at")) {
+          return Response.json({ code: "42703", message: "Column started_at does not exist" }, { status: 400 });
+        }
         const bulk = table === "hommio_visible_community_post" ? bulkPosts :
           table === "hommio_community_post" ? bulkPosts.map(post=>({...post,discovery_run_id:"run-a"})) : [];
         const rows = [...rowsByTable[table],...bulk].filter(row => url.searchParams.get("customer_id") === `eq.${row.customer_id}` &&
@@ -74,7 +86,8 @@ beforeEach(() => {
           rows.filter(row => !("id" in row) || !["legacy-post","untimed"].includes(row.id)) : rows;
         const offset = Number(url.searchParams.get("offset") || 0);
         const limit = Number(url.searchParams.get("limit") || result.length);
-        return Response.json(result.slice(offset,offset+limit));
+        return Response.json(result.slice(offset,offset+limit).map(row => hasOlderRunSchema ?
+          Object.fromEntries(Object.entries(row).filter(([key]) => key !== "started_at")) : row));
       },
     },
   }));
@@ -175,6 +188,18 @@ it.each([
 });
 
 it.each([
+  ["save-discovery", { hashtags: ["#tuft & paw"] }, "Hashtags can only contain letters, numbers, and underscores."],
+  ["save-next-discovery", { accounts: ["@tuft & paw"] }, "Account handles can only contain letters, numbers, periods, underscores, and hyphens."],
+])("rejects invalid Discovery terms with field-specific feedback for %s", async (action, search, error) => {
+  const rpc = vi.fn();
+  database.mockReturnValue({ rpc });
+  expect(await request("dtc", "POST", {
+    action, revision: 1, criteria: { platforms: ["Instagram"], keywords: ["tuft & paw"], hashtags: [], accounts: [], ...search },
+  })).toMatchObject({ status: 400, body: { error } });
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+it.each([
   { keywords: ["Trail Oats"] }, { hashtags: ["#TrailOats"] }, { accounts: ["@trailoats"] },
 ])("accepts each Discovery search field on its own (%j)", async search => {
   const criteria = { platforms: ["Instagram"], keywords: [], hashtags: [], accounts: [], ...search };
@@ -202,13 +227,33 @@ it("reads daily sync status for the session brand using a dedicated read-only vi
   expect((await request("dtc", "POST", {}, "discovery-status")).status).toBe(405);
 });
 
+it.each([
+  ["PGRST202", "status_setup_required"],
+  ["42883", "status_setup_required"],
+  ["42501", "status_access_denied"],
+  ["08006", "status_read_failed"],
+])("returns a public sync status reason for database error %s", async (code, reason) => {
+  const rpc = vi.fn().mockResolvedValue({ data: null, error: { code, message: "Internal database details" } });
+  database.mockReturnValueOnce({ rpc });
+  expect(await request("dtc", "GET", {}, "discovery-status")).toMatchObject({
+    status: 503, body: { error: "Could not read the Discovery sync status.", reason },
+  });
+});
+
+it("returns a public sync status reason when the database call throws", async () => {
+  database.mockReturnValueOnce({ rpc: vi.fn().mockRejectedValue(new Error("Internal connection details")) });
+  expect(await request("dtc", "GET", {}, "discovery-status")).toMatchObject({
+    status: 503, body: { error: "Could not read the Discovery sync status.", reason: "status_read_failed" },
+  });
+});
+
 it("reads only saved settings or posts for the corresponding DTC RealVoice page", async () => {
   await request("dtc", "GET", {}, "live&scope=discovery");
   expect(requests.map(row => row.table)).toEqual(["hommio_community_setting"]);
   requests.length = 0;
   expect((await request("dtc", "GET", {}, "live&scope=library")).body).toMatchObject({ enabled: true, posts: [{ id: "own-post" }] });
   expect(requests.map(row => row.table).sort()).toEqual([
-    "hommio_community_discovery_run","hommio_community_post","hommio_community_setting",
+    "hommio_community_discovery_run","hommio_community_discovery_run","hommio_community_post","hommio_community_setting",
     "hommio_visible_community_post","hommio_visible_community_post",
   ]);
 });
@@ -228,18 +273,30 @@ it("saves a separate future rule and rejects an in-flight ordinary save", async 
   });
 });
 
-it("reports every completed capture date and counts only visible posts in the selected platform and date", async () => {
+it("returns selected run rules separately from the current saved criteria, with the selected date's visible posts", async () => {
   includeHistory = true;
   const response = await request("dtc","GET",{},"live&scope=library");
   expect(response.body).toMatchObject({library:{day:"2026-12-08",days:[
-    {date:"2026-12-08",count:1},{date:"2026-12-07",count:0},{date:"2026-12-06",count:1},{date:"unknown",count:1},
-  ],count:1},posts:[{id:"own-post",posted_at:"2026-10-01T12:00:00Z"}]});
+    {date:"2026-12-08",count:1},{date:"2026-12-07",count:0},{date:"2026-12-06",count:1},{date:"2026-12-04",count:0},{date:"unknown",count:1},
+  ],count:1,runs:[{status:"completed",criteria:runCriteria.current}]},posts:[{id:"own-post",posted_at:"2026-10-01T12:00:00Z"}]});
   const filtered = await request("dtc","GET",{},"live&scope=library&platform=YouTube&date=2026-12-07");
   expect(filtered.body).toMatchObject({library:{day:"2026-12-07",count:0,days:[
-    {date:"2026-12-08",count:0},{date:"2026-12-07",count:0},{date:"2026-12-06",count:1},
-  ]},posts:[]});
+    {date:"2026-12-08",count:0},{date:"2026-12-07",count:0},{date:"2026-12-06",count:1},{date:"2026-12-04",count:0},
+  ],runs:[{criteria:runCriteria.empty}]},posts:[]});
   const legacy = await request("dtc","GET",{},"live&scope=library&date=2026-12-06");
-  expect(legacy.body).toMatchObject({library:{day:"2026-12-06"},posts:[{id:"legacy-post"}]});
+  expect(legacy.body).toMatchObject({library:{day:"2026-12-06",runs:[{criteria:runCriteria.legacy},{criteria:runCriteria.empty}]},posts:[{id:"legacy-post"}]});
+});
+
+it("keeps the chosen day when it has no run or a failed run, and keeps undated posts accessible", async () => {
+  includeHistory = true;
+  const failed = await request("dtc","GET",{},"live&scope=library&date=2026-12-04");
+  expect(failed.body).toMatchObject({library:{day:"2026-12-04",count:0,runs:[{status:"failed",criteria:runCriteria.current}]},posts:[]});
+  const missing = await request("dtc","GET",{},"live&scope=library&date=2026-12-05");
+  expect(missing.body).toMatchObject({library:{day:"2026-12-05",count:0,runs:[]},posts:[]});
+  const undated = await request("dtc","GET",{},"live&scope=library&date=unknown");
+  expect(undated.body).toMatchObject({library:{day:"unknown",count:1,runs:[]},posts:[{id:"untimed"}]});
+  const invalid = await request("dtc","GET",{},"live&scope=library&date=2026-02-30");
+  expect(invalid.body).toMatchObject({library:{day:"2026-12-08"}});
 });
 
 it("keeps accurate daily totals when the projected inventory and detail table both span multiple pages", async () => {
@@ -249,8 +306,47 @@ it("keeps accurate daily totals when the projected inventory and detail table bo
   const result = await request("dtc","GET",{},"live&scope=library&date=2026-12-08&page=18");
   expect(result.body).toMatchObject({
     library:{day:"2026-12-08",total:426,count:426,page:18,pageCount:18,days:[
-      {date:"2026-12-08",count:426},{date:"2026-12-07",count:0},{date:"2026-12-06",count:0},
+      {date:"2026-12-08",count:426},{date:"2026-12-07",count:0},{date:"2026-12-06",count:0},{date:"2026-12-04",count:0},
     ]},
     posts:[{id:"own-post"}],
   });
+});
+
+it("starts Content Library on the current Shanghai date and rejects a future selection", async () => {
+  vi.useFakeTimers({toFake:["Date"]});
+  vi.setSystemTime(new Date("2026-12-08T18:00:00Z"));
+  try {
+    for (const date of ["", "&date=2026-12-10"]) {
+      expect(await request("dtc","GET",{},"live&scope=library"+date)).toMatchObject({
+        status:200, body:{library:{today:"2026-12-09",day:"2026-12-09",count:0,runs:[]},posts:[]},
+      });
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("uses the day's recorded platforms and preserves a configured filter with zero posts", async () => {
+  expect(await request("dtc","GET",{},"live&scope=library&date=2026-12-07&platform=YouTube")).toMatchObject({
+    body:{library:{platforms:["YouTube"],platform:"YouTube",count:0}},
+  });
+  expect(await request("dtc","GET",{},"live&scope=library&date=2026-12-08&platform=YouTube")).toMatchObject({
+    body:{library:{platforms:["Instagram"],platform:"",count:1}},
+  });
+});
+
+it.each([false, true])("uses the latest authorized daily run when the status function is unavailable (old schema %s)", async oldSchema => {
+  missingDiscoveryStartedAt = oldSchema;
+  const db = database();
+  const rpc = vi.fn().mockResolvedValue({data:null,error:{code:"PGRST202"}});
+  database.mockReturnValue({...db, from:db.from.bind(db),rpc});
+  const expected = {
+    status:200,body:{syncStatus:{status:"completed",scheduledOn:"2026-12-08",
+      startedAt:oldSchema ? null : "2026-12-08T01:00:00Z",finishedAt:"2026-12-08T01:05:00Z",insertedCount:1}},
+  };
+  expect(await request("dtc","GET",{},"discovery-status")).toMatchObject(expected);
+  requests.length = 0;
+  expect(await request("dtc","GET",{},"discovery-status")).toMatchObject(expected);
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(requests.map(({table})=>table).sort()).toEqual(["hommio_community_discovery_run", "hommio_community_setting"]);
 });

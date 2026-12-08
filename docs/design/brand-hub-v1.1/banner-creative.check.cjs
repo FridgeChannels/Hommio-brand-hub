@@ -100,9 +100,10 @@ test('Creative previews saved and cropped covers and publishes only the confirme
   const browser = await chromium.launch({executablePath:process.env.BRAND_TEST_CHROME});
   const page = await browser.newPage({ viewport: { width: 1259, height: 886 } });
   page.setDefaultTimeout(3500);
+  await page.context().grantPermissions(['local-network-access'],{origin});
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
-  const html = readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
+  const html = readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>', '<head><base href="/brand-ui-assets/"><meta name="hommio-consumer-origin" content="http://127.0.0.1:5173">');
   const image = dataUrl(await png(960,1280,'#adaff0'));
   const oldImage = dataUrl(await png(1200,675,'#d687a3'));
   const stored = origin + '/creative-test-asset.png';
@@ -120,6 +121,16 @@ test('Creative previews saved and cropped covers and publishes only the confirme
     await page.route('**/api/**', async route=>{
       const path=new URL(route.request().url()).pathname;
       if(path==='/api/auth/me')return route.fulfill({json:{customer:{id:824},access:{canWriteConfig:true}}});
+      if (path.endsWith('/profile-preview/options')) return route.fulfill({json:{batches:[],filters:[],drafts:[]}});
+      if (path.endsWith('/profile-preview')) {
+        const draft=route.request().postDataJSON()?.draft;
+        const banner=draft.snapshot.banner;
+        assert.equal(banner.ctaLabel,'Discover Vanilla');
+        const home={brand:'QA Store',channel:'dtc',banners:[],products:[]};
+        return route.fulfill({json:{session:'banner-cta-qa',at:new Date().toISOString(),expiresAt:Date.now()+60_000,
+          published:{home,placements:[]},
+          projected:{home:{...home,banners:[{...banner,title:'Creative fixture',url:'https://example.com/vanilla'}]},placements:[]}}});
+      }
       if(path.endsWith('/experience-preview')){
         assert.equal(route.request().postDataJSON().banner.imageUrl,stored);
         return route.fulfill({json:{path:'/p/PREVIEW-CREATIVE'}});
@@ -152,6 +163,9 @@ test('Creative previews saved and cropped covers and publishes only the confirme
     await page.getByRole('button',{name:'03 Creative',exact:true}).waitFor();
     const oldCover=page.getByRole('img',{name:'Saved banner'});
     await checkCreativeFrame(oldCover);
+    assert.equal(await page.getByRole('button',{name:'Remove Image',exact:true}).count(),0);
+    const cta=page.getByRole('textbox',{name:'Click to action',exact:true});
+    assert.equal(await cta.inputValue(),'Shop now');
     const direct=Math.round(performance.now()-start);
     assert.equal(await page.getByRole('textbox',{name:'Banner link'}).inputValue(),savedDraft.banner.url);
     assert.equal(await page.locator('iframe').count(),0);
@@ -174,8 +188,8 @@ test('Creative previews saved and cropped covers and publishes only the confirme
     await picker.selectOption(productId);
     assert.equal(await page.getByRole('button',{name:'Generate Banner',exact:true}).count(),0);
     assert.equal(await page.getByText('Survey reward',{exact:true}).count(),0);
-    assert.equal(await page.getByLabel('Upload Image',{exact:true}).count(),1);
-    await page.getByLabel('Upload Image',{exact:true}).setInputFiles({name:'unused.png',mimeType:'image/png',buffer:Buffer.from(image.split(',')[1],'base64')});
+    assert.equal(await page.getByLabel('Replace Image',{exact:true}).count(),1);
+    await page.getByLabel('Replace Image',{exact:true}).setInputFiles({name:'unused.png',mimeType:'image/png',buffer:Buffer.from(image.split(',')[1],'base64')});
     await page.getByRole('button',{name:'Use This Image',exact:true}).waitFor();
     assert.equal(await next.isDisabled(),true);
     assert.equal(writes.length,0);
@@ -191,11 +205,11 @@ test('Creative previews saved and cropped covers and publishes only the confirme
     assert.ok(direct<1000&&switched<1000,`Creative paint ${direct}/${switched} ms`);
     console.log(`Creative with saved fixture and product ${direct}/${switched} ms (direct/step)`);
 
-    await page.getByRole('button',{name:'Remove Image',exact:true}).click();
-    assert.equal(await next.isDisabled(),true);
+    assert.equal(await next.isEnabled(),true);
+    await cta.fill('Discover Vanilla');
     const [chooser]=await Promise.all([
       page.waitForEvent('filechooser'),
-      page.getByLabel('Upload Image',{exact:true}).click(),
+      page.getByLabel('Replace Image',{exact:true}).click(),
     ]);
     assert.equal(await page.getByRole('combobox',{name:'Product',exact:true}).inputValue(),productId);
     const portrait=await sharp(await png(400,600,'#e24212')).composite([
@@ -235,6 +249,7 @@ test('Creative previews saved and cropped covers and publishes only the confirme
     assert.equal(await page.getByRole('textbox',{name:'Registered card SN',exact:true}).count(),0);
     assert.equal(await page.getByRole('button',{name:'Preview by SN',exact:true}).count(),0);
     await overview.getByRole('link',{name:'Vanilla Bar',exact:true}).waitFor();
+    await overview.getByText('Discover Vanilla',{exact:true}).waitFor();
     const basicBox=overview.getByRole('heading',{name:'Basic information',exact:true});
     const creativeBox=overview.getByRole('heading',{name:'Creative',exact:true});
     for(const [width,zoom] of [[809,1],[1259,1],[1920,1],[1150,1.5]]){
@@ -258,7 +273,9 @@ test('Creative previews saved and cropped covers and publishes only the confirme
     await actions.getByRole('button',{name:'Open preview',exact:true}).click();
     await page.waitForURL('**/brand/settings/preview');
     await page.getByRole('heading',{name:'Cardholder profile',exact:true}).waitFor();
-    assert.equal(await page.getByRole('combobox',{name:'Banner draft',exact:true}).inputValue(),'editor');
+    assert.equal(await page.getByRole('combobox',{name:'Banner Draft',exact:true}).inputValue(),'editor');
+    const phone=page.frameLocator('iframe[title="Consumer For You"]');
+    await phone.getByText('Discover Vanilla',{exact:true}).waitFor({timeout:10000});
     await page.goBack();
     await overview.locator('img[src="'+stored+'"]').waitFor();
     await actions.getByRole('button',{name:'Publish',exact:true}).click();
@@ -272,6 +289,7 @@ test('Creative previews saved and cropped covers and publishes only the confirme
     assert.equal(writes[1].data.banner.productId,productId);
     assert.equal(writes[1].data.banner.destinationType,'product');
     assert.equal(writes[1].data.banner.background,'#e24212');
+    assert.equal(writes[1].data.banner.ctaLabel,'Discover Vanilla');
   } finally {
     await browser.close();
   }
@@ -350,6 +368,8 @@ test('activity banner carries the uploaded cover and link through grouped drafts
     await url.fill('https://brand.example:8443/event');
     assert.equal(await next.isDisabled(),true);
     await url.fill(target);
+    const cta=page.getByRole('textbox',{name:'Click to action',exact:true});
+    await cta.fill('See the event');
     assert.equal(await next.isEnabled(),true);
     assert.equal(await page.getByRole('button',{name:'Generate Banner'}).count(),0);
     assert.equal(await page.getByText('Survey reward',{exact:true}).count(),0);
@@ -382,11 +402,12 @@ test('activity banner carries the uploaded cover and link through grouped drafts
     await page.goto(address+'creative');
     await cover.waitFor();
     assert.equal(await url.inputValue(),target);
+    assert.equal(await cta.inputValue(),'See the event');
     const creativeDirect=Math.round(performance.now()-coldStart);
     console.log('Activity fixture paint ms',{creativeDirect,creativeSwitch,reviewDirect,reviewSwitch});
     assert.ok(Math.max(creativeDirect,creativeSwitch,reviewDirect,reviewSwitch)<1000);
     const transparent=await sharp({create:{width:960,height:1280,channels:4,background:'transparent'}}).png().toBuffer();
-    await page.getByLabel('Upload Image',{exact:true}).setInputFiles({name:'transparent.png',mimeType:'image/png',buffer:transparent});
+    await page.getByLabel('Replace Image',{exact:true}).setInputFiles({name:'transparent.png',mimeType:'image/png',buffer:transparent});
     await page.getByRole('button',{name:'Use This Image'}).click();
     await cover.waitFor();
     await page.getByRole('button',{name:'Save draft'}).click();
@@ -394,7 +415,7 @@ test('activity banner carries the uploaded cover and link through grouped drafts
     assert.equal(writes[1].data.banner.background,undefined);
     await page.goto(address+'creative');
     await cover.waitFor();
-    await page.getByLabel('Upload Image',{exact:true}).setInputFiles({name:'cover.png',mimeType:'image/png',buffer:bytes});
+    await page.getByLabel('Replace Image',{exact:true}).setInputFiles({name:'cover.png',mimeType:'image/png',buffer:bytes});
     await page.getByRole('button',{name:'Use This Image'}).click();
     await cover.waitFor();
     await next.click();
@@ -404,7 +425,7 @@ test('activity banner carries the uploaded cover and link through grouped drafts
     assert.deepEqual(writes.map(w=>w.action),['draft','draft','publish']);
     for(const [index,{data}] of writes.entries()){
       const background=index===1?{}:{background:'#247368'};
-      assert.deepEqual(data.banner,{imageUrl:asset,alt:draft.name,destinationType:'activity',productId:null,url:target,...background});
+      assert.deepEqual(data.banner,{imageUrl:asset,alt:draft.name,destinationType:'activity',productId:null,url:target,ctaLabel:'See the event',...background});
       assert.deepEqual(data.audienceGroups.map(g=>g.experience),groups.map(()=>({destinationType:'activity',url:target})));
     }
     assert.equal(uploads,3);

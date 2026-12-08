@@ -90,7 +90,7 @@ test('Preview uses saved audiences and runs the registered card pages in an isol
         if(path.startsWith('/api/consumer/cards/')||(r.method()==='POST'&&path.endsWith('/campaigns'))||
           (r.isNavigationRequest()&&new URL(r.url()).origin==='https://fixture.example'))mutations.push(path);
       });
-      const audience=page.getByLabel('Audience',{exact:true}),draft=page.getByLabel('Campaign draft',{exact:true});
+      const audience=page.getByLabel('Audience',{exact:true}),draft=page.getByLabel('Banner Draft',{exact:true});
       const frame=page.frameLocator('iframe[title="Consumer For You"]');
       const welcome=frame.getByRole('heading',{name:'Channel welcome',exact:true});
       const measured=async()=>{

@@ -84,7 +84,7 @@ async function preview(req: IncomingMessage, res: ServerResponse, customerId: nu
   const bannerRows: Record<string, unknown>[] = delivery.data?.banners ?? [];
   const banners = bannerRows.map((banner, index) => ({
     campaignId: bannerOwners[index] ?? null, title: banner.title, imageUrl: publicUrl(banner.imageUrl), alt: banner.alt,
-    url: outbound(banner.url),
+    url: outbound(banner.url), ctaLabel: banner.ctaLabel,
   }));
   let projectedBanners: typeof banners | null = null;
   const experiences: Record<string, unknown>[] = registered
@@ -114,7 +114,7 @@ async function preview(req: IncomingMessage, res: ServerResponse, customerId: nu
         const product = products?.data?.find(row => row.id === banner.productId);
         const url = outbound(banner.destinationType === "activity" ? banner.url : product?.url);
         return asset.data && (url || (channel === "dtc" && banner.destinationType === "product" && product))
-          ? [{campaignId:candidateId,title:banner.title || candidate.name,imageUrl,alt:asset.data.alt,url}] : [];
+          ? [{campaignId:candidateId,title:banner.title || candidate.name,imageUrl,alt:asset.data.alt,url,ctaLabel:base?.ctaLabel}] : [];
       });
       if (projected.length) projectedBanners = remaining.concat(projected).sort((a,b) =>
         (ranks.get(b.campaignId!) ?? priority) - (ranks.get(a.campaignId!) ?? priority) || a.campaignId!.localeCompare(b.campaignId!));
@@ -238,6 +238,15 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
       if (changesConfiguration && (typeof priority !== "number" || !Number.isInteger(priority) || priority < 1 || priority > MAX_BANNER_POSITIONS)) {
         errorJson(res, 400, "Choose a priority from 1 to " + MAX_BANNER_POSITIONS + ".");
         return;
+      }
+      const banner = payload?.banner as Record<string, unknown> | undefined;
+      if (changesConfiguration && banner?.ctaLabel != null) {
+        const label = banner.ctaLabel;
+        if (typeof label !== "string" || label.trim().length > 80) {
+          errorJson(res, 400, "Enter up to 80 characters for Click to action.");
+          return;
+        }
+        banner.ctaLabel = label.trim() || "Shop now";
       }
       if (body.action === "publish") await checkActivityLinks(customerId, channel, payload);
       if (body.action === "publish" && req.headers?.["x-setup-context"]) finishAttempt = await setupAttempt(req, res, customerId, channel, "publish");

@@ -73,7 +73,7 @@ test('merchant opens Survey from its list, adds a named batch/tier group, saves 
   }finally{await browser.close();}
 });
 
-test('read-only Preview applies a personal segment and a simulated household submission',async t=>{
+test('read-only Preview lists eligible surveys for the selected audience without submission simulation',async t=>{
   const browser=await chromium.launch({channel:'chrome'});
   try{
     const ctx=await browser.newContext({viewport:{width:1280,height:900}}),page=await ctx.newPage();
@@ -93,29 +93,26 @@ test('read-only Preview applies a personal segment and a simulated household sub
     await page.route(/\/api\/admin\/profile-preview(?:\?|$)/,r=>{
       const body=r.request().method()==='POST'?r.request().postDataJSON():{};
       requests.push(body);
-      const reason=body.previous?'Already submitted on this card':body.facts?.klaviyo_segment?.includes('vip')?null:'Audience conditions do not match';
+      const reason=body.facts?.klaviyo_segment?.includes('vip')?null:'Audience conditions do not match';
       return r.fulfill({json:{session:'PREVIEW-HUB-'+crypto.randomUUID().toUpperCase(),at:new Date().toISOString(),expiresAt:Date.now()+300000,
         published:{home:{brand:'Member preview',channel:'dtc',banners:[],products:[]},placements:[]},surveys:[{id:surveyId,title:'VIP coffee survey',repeatDays:0,reason}]}});
     });
     const start=Date.now();
     await page.goto(origin+'/brand/settings/preview',{waitUntil:'commit'});
     const delivery=page.locator('[data-pp-delivery]');
+    const surveys=delivery.getByRole('region',{name:'Earn surveys',exact:true});
     await delivery.getByText('No eligible surveys.').waitFor();
-    await delivery.getByText('Surveys not shown (1)').click();
-    await delivery.getByText('VIP coffee survey · Audience conditions do not match').waitFor();
+    assert.equal(await delivery.getByText(/^Surveys not shown \(/).count(),0);
+    assert.equal(await surveys.getByText('Simulate a previous card submission',{exact:true}).count(),0);
     const cold=Date.now()-start;
     await page.getByLabel('Audience',{exact:true}).selectOption({label:'VIP customers'});
-    await delivery.getByText('VIP coffee survey',{exact:true}).first().waitFor();
-    await delivery.getByText('Simulate a previous card submission').click();
-    await delivery.getByLabel('Previously submitted at').fill('2026-12-01T09:00');
-    await delivery.getByRole('button',{name:'Apply submission time'}).click();
-    await delivery.getByText('Surveys not shown (1)').click();
-    await delivery.getByText('VIP coffee survey · Already submitted on this card').waitFor();
-    await delivery.getByText('Simulate a previous card submission').click();
-    await delivery.getByRole('button',{name:'Clear submission'}).click();
-    await delivery.getByText('VIP coffee survey',{exact:true}).first().waitFor();
-    assert.ok(requests.some(b=>b.previous?.surveyId===surveyId));
+    await surveys.getByRole('listitem').getByText('VIP coffee survey',{exact:true}).waitFor();
+    assert.equal(await surveys.locator('details, select, input, button').count(),0);
+    await page.getByLabel('Audience',{exact:true}).selectOption('');
+    await delivery.getByText('No eligible surveys.').waitFor();
+    assert.ok(requests.some(b=>b.facts?.klaviyo_segment?.includes('vip')));
+    assert.ok(requests.every(b=>!Object.hasOwn(b,'previous')));
     assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
-    t.diagnostic('1280px controlled Preview survey/title and initial exclusion visible in '+cold+' ms');
+    t.diagnostic('1280px controlled Preview survey state visible in '+cold+' ms');
   }finally{await browser.close();}
 });

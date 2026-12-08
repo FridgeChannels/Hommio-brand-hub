@@ -1250,6 +1250,8 @@ Klaviyo 资格查询 `hommio_klaviyo_card_identity` 对已核验集合另返回 
 
 `GET /api/admin/community?view=discovery-status&channel=dtc` 以登录品牌调用服务端的 `hommio_community_daily_status`，返回最新每日状态、开始和结束时间、新增数和最近一次成功时间，不返回条件和租约。Discovery 和 Content Library 分别使用 `scope=discovery` 与 `scope=library`。前者读配置，后者查渠道授权与现有可见帖子视图的 15 个字段。
 
+状态读取失败返回 HTTP 503 和固定 `reason`。缺少状态函数是 `status_setup_required`，数据库服务角色权限不足是 `status_access_denied`，其余读取错误是 `status_read_failed`。页面另处理登录、账号权限和客户端网络故障。
+
 DTC 的 `save-discovery` 在写入 `discovery_criteria` 前要求 `platforms` 至少有一项，且 `keywords`、`hashtags`、`accounts` 合计至少有一项，与每日任务读取有效配置的条件一致。旧的空配置仍可读取并补齐。
 
 ### DTC RealVoice 明日规则（20261208060000）
@@ -1260,4 +1262,14 @@ DTC 的 `save-discovery` 在写入 `discovery_criteria` 前要求 `platforms` �
 
 ### DTC RealVoice 内容库日期统计（2026-12-08）
 
-`GET /api/admin/community?view=live&channel=dtc&scope=library` 按品牌及渠道分页读可见帖子的 ID、来源及发布时间。通过 `hommio_community_post.discovery_run_id` 对应完成任务的 `scheduled_on`，历史任务没有该值时将 `finished_at` 转为上海日期。仅在可见帖子视图内计数，已完成且零条的日期保留。缺少任务日期的帖子使用独立分组。日期、平台和分页参数选择当页内容，详情继续读既有视图字段。计算不读取或返回采集条件和租约。
+`GET /api/admin/community?view=live&channel=dtc&scope=library` 按品牌及渠道分页读可见帖子的 ID、来源及发布时间。通过 `hommio_community_post.discovery_run_id` 对应运行记录的 `scheduled_on`，旧的完成任务没有该值时按 `finished_at` 换算为上海日期。仅在可见帖子视图内计数，零条运行和没有运行记录的选中日期仍可打开。缺少任务日期的帖子使用独立分组。从选中日的 `hommio_community_discovery_run.criteria` 快照确定筛选项，再读取当页帖子详情。`library.runs` 返回运行状态、结束时间及实际平台、关键词、标签和账号。`lease_until` 仅用于在服务端识别过期运行，不返回租约或其他日期的规则。
+
+### DTC RealVoice 按选中日期读取（2026-12-08）
+
+内容库用服务端上海日历的今天作为默认日期，将未来日期归到今天。并行读取选中日期的规则快照、可见帖索引及任务关联。可选平台取自该日快照，未记录日期的旧帖仍使用独立分组。每日帖子优先按 `hommio_community_post.published_at` 倒序，同一回传时间用帖子 ID 稳定排序，原帖时间仍从可见视图的 `posted_at` 展示。
+
+缺少专用每日状态函数时，核对 DTC 书面授权，并从 `hommio_community_discovery_run` 读取该品牌最近的 `scheduled_on`、`status`、`started_at`、`finished_at`、`lease_until`、`criteria_revision` 和 `inserted_count`。状态摘要的 `startedAt` 是实际开始时间，旧表未部署 `started_at` 时重读现有列并返回空值。`finishedAt` 为记录的结束时间，租约到期用于标识中断。`insertedCount` 记录本轮新增帖数，含零。仍缺乏可用记录时保留原状态错误码。
+
+服务端短期记住当前数据库客户端缺少的函数与列，避免每次轮询重复探测。每次请求仍按会话品牌读取授权和真实运行记录。
+
+2026-12-08 · Banner Creative 的 Click to action 写入既有 `hommio_campaign.draft_payload.banner.ctaLabel`，发布事务把同一字段写入 `hommio_content_block` 的 `hero.payload.ctaLabel`。分组目的地继承 Banner 级文案。设置项去首尾空白，最多 80 字符，空白保存为 Shop now。已有 Banner 图片由确认替换后更新，取消替换保留图片及关联背景色。

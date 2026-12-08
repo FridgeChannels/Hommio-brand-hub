@@ -96,3 +96,45 @@ test('color fields support direct hex editing, a keyboard picker and local logo 
     await page.getByText('Upload a brand logo to sample its colors.',{exact:true}).waitFor({timeout:3000});
   } finally {await browser.close();}
 });
+
+test('Brand appearance pairs compact identity and color fields as space allows', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const url = pathToFileURL(path.join(__dirname,'index.html')).href+'#/brand/settings/identity';
+    await page.goto(url);
+    await page.locator('#identity-hex-primary').waitFor();
+    const logo = await require('sharp')({create:{width:24,height:24,channels:3,background:'#202020'}}).png().toBuffer();
+    await page.getByLabel('Upload brand logo').setInputFiles({name:'logo.png',mimeType:'image/png',buffer:logo});
+    await page.getByRole('button',{name:'Replace logo',exact:true}).waitFor();
+    for (const [width,zoom,paired] of [[809,1,false],[1280,1,true],[1920,1,true],[1150,1.5,false],[570,1,false]]) {
+      await page.setViewportSize({width,height:900});
+      await page.evaluate(value=>{document.body.style.zoom=value;},zoom);
+      const layout = await page.evaluate(()=>{
+        const appearance = document.querySelector('.in-identity');
+        const name = document.querySelector('#in-name');
+        const colors = [...appearance.querySelectorAll('.identity-color-line')];
+        return {
+          panel:appearance.offsetWidth, name:name.offsetWidth, colors:colors.map(element=>element.offsetWidth),
+          rows:[appearance.querySelector('#in-logo-title'),name.closest('label'),...colors.map(element=>element.previousElementSibling)]
+            .map(element=>Math.round(element.getBoundingClientRect().top)),
+          logoActionsBesideLogo:
+            appearance.querySelector('#in-logo-choose').getBoundingClientRect().left>
+            appearance.querySelector('#in-current-logo').getBoundingClientRect().right,
+          overflow:document.documentElement.scrollWidth>innerWidth,
+        };
+      });
+      const size = width+' at '+zoom*100+'%';
+      assert.ok(layout.panel<=610 && layout.name<=242 && layout.colors.every(value=>value<=178),
+        size+' controls should be compact: '+JSON.stringify(layout));
+      const [logo,name,primary,secondary] = layout.rows;
+      if (paired) {
+        assert.ok(Math.abs(logo-name)<=1 && Math.abs(primary-secondary)<=1 && primary>name,size);
+      } else {
+        assert.ok(logo<name && name<primary && primary<secondary,size);
+      }
+      assert.ok(layout.logoActionsBesideLogo,size+' logo actions should stay next to the artwork');
+      assert.equal(layout.overflow,false,size);
+    }
+  } finally {await browser.close();}
+});

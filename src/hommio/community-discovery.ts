@@ -30,8 +30,12 @@ function criteriaTerms(value: unknown, prefix = "") {
   for (const item of list(value, 20)) {
     const text = valueText(item, 160);
     const term = prefix ? text.replace(/^[#@]+/, "").trim() : text;
-    if (!term || (prefix === "@" && !/^[\p{L}\p{N}_.-]+$/u.test(term)) ||
-        (prefix === "#" && !/^[\p{L}\p{N}_]+$/u.test(term))) throw new Error("Invalid hashtag or account handle.");
+    if (prefix === "#" && !/^[\p{L}\p{N}_]+$/u.test(term)) {
+      throw new Error("Hashtags can only contain letters, numbers, and underscores.");
+    }
+    if (prefix === "@" && !/^[\p{L}\p{N}_.-]+$/u.test(term)) {
+      throw new Error("Account handles can only contain letters, numbers, periods, underscores, and hyphens.");
+    }
     const key = term.toLowerCase();
     if (!unique.has(key)) unique.set(key, prefix + term);
   }

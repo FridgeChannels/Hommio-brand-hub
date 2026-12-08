@@ -87,11 +87,11 @@ it("opens a draft preview with a temporary read-only consumer card", async () =>
   mocks.identify.mockResolvedValue(824);
   mocks.db.mockReturnValue({});
   const created = await getLiveCampaigns(endpoint + "/experience-preview", "POST", {
-    mode: "draft", brand: "Preview Brand", banner: { title: "Draft creative", imageUrl: "https://example.test/draft.webp" },
+    mode: "draft", brand: "Preview Brand", banner: { title: "Draft creative", ctaLabel: "See the range", imageUrl: "https://example.test/draft.webp" },
   });
   expect(created).toMatchObject({ status: 200, payload: { path: expect.stringMatching(/^\/p\/PREVIEW-HUB-/) } });
   const path = (created.payload as { path: string }).path;
-  await expect(readConsumerPreview(path)).resolves.toMatchObject({ status: 200, payload: { brand: "Preview Brand", banners: [{ title: "Draft creative" }] } });
+  await expect(readConsumerPreview(path)).resolves.toMatchObject({ status: 200, payload: { brand: "Preview Brand", banners: [{ title: "Draft creative", ctaLabel: "See the range" }] } });
   await expect(readConsumerPreview(path + "/shopping", "POST")).resolves.toMatchObject({ status: 403 });
   await expect(readConsumerPreview(path + "/events", "POST")).resolves.toMatchObject({ status: 204 });
   mocks.identify.mockResolvedValue(999);
@@ -337,12 +337,13 @@ it("serves the first five ordered Banner placements in Card Home and SN preview"
   const sn = "QA-PLACEMENTS";
   const banners = Array.from({ length: 6 }, (_, index) => ({
     title: "Banner " + (index + 1),
+    ctaLabel: "Explore offer " + (index + 1),
     imageUrl: "https://example.test/banner.png",
     url: "https://example.test/activity",
   }));
   const ids = banners.map((_, index) => "campaign-" + index);
   const model = { brand: "Fixture", channel: "dtc", banners, campaignIds: ids, products: [] };
-  const expected = banners.slice(0, 5).map(banner => ({ title: banner.title }));
+  const expected = banners.slice(0, 5).map(({title,ctaLabel}) => ({title,ctaLabel}));
   const rpc = vi.fn().mockResolvedValue({ data: model, error: null });
   mocks.db.mockReturnValue({ rpc });
   mocks.identify.mockResolvedValue(824);
@@ -378,4 +379,24 @@ it("reads only the opened Campaign when the Audience editor has its ID", async (
   await expect(getLiveCampaigns(endpoint,"GET",undefined,"&id="+id)).resolves.toMatchObject({status:200,payload:{campaigns:[{id}],detailId:id}});
   expect(rpc).toHaveBeenCalledWith("hommio_campaign_editor_rows",{p_customer:824,p_channel:"dtc",p_id:id});
   await expect(getLiveCampaigns(endpoint,"GET",undefined,"&id=bad")).resolves.toMatchObject({status:400});
+});
+
+it("trims the Banner CTA before saving and rejects labels the consumer cannot display in full", async () => {
+  const rpc = vi.fn().mockResolvedValue({data:{id:"saved"},error:null});
+  mocks.identify.mockResolvedValue(824);
+  mocks.authorizeWrite.mockResolvedValue(undefined);
+  mocks.db.mockReturnValue({rpc});
+  const data = {priority:3,audienceMode:"all",banner:{ctaLabel:"  See the range  "}};
+  expect((await getLiveCampaigns(endpoint,"POST",{action:"draft",data})).status).toBe(200);
+  expect(rpc).toHaveBeenLastCalledWith("hommio_change_campaign",expect.objectContaining({
+    p_data:{...data,banner:{ctaLabel:"See the range"}},
+  }));
+  data.banner.ctaLabel = " ";
+  expect((await getLiveCampaigns(endpoint,"POST",{action:"draft",data})).status).toBe(200);
+  expect(rpc).toHaveBeenLastCalledWith("hommio_change_campaign",expect.objectContaining({
+    p_data:{...data,banner:{ctaLabel:"Shop now"}},
+  }));
+  data.banner.ctaLabel = "a".repeat(81);
+  expect((await getLiveCampaigns(endpoint,"POST",{action:"draft",data})).status).toBe(400);
+  expect(rpc).toHaveBeenCalledTimes(2);
 });

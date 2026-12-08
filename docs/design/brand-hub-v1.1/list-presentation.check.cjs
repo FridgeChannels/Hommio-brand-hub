@@ -488,6 +488,7 @@ for (const channel of ['dtc','amazon']) {
     await go('resources/products',channel);
     const root = page.locator(channel==='dtc'?'#res-list-products':'#op-amazon-catalog');
     await checkList(page,root,{title:'Products',count:/1–25 of 29 products/,rows:25,first:'Catalog item 01',second:'Catalog item 29'});
+    assert.equal(await page.locator('main .page-head').getByRole('link',{name:'For You settings',exact:true}).count(),0);
     const search = page.getByRole('searchbox',{name:channel==='dtc'?'Search Product catalog':'Search Amazon products'});
     await search.fill(channel==='dtc'?'SKU-29':'B000000029');
     assert.equal(await root.locator('tbody tr:visible').count(),1);
@@ -498,6 +499,12 @@ for (const channel of ['dtc','amazon']) {
     await search.clear();
     assert.equal(await root.locator('tbody tr:visible').count(),25);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.setViewportSize({width:1150,height:900});
+    await page.evaluate(()=>{document.documentElement.style.zoom=1.5;});
+    assert.ok(await search.evaluate(input=>{
+      const controls=input.closest('.heading-actions').getBoundingClientRect();
+      return controls.left>=0&&controls.right<=innerWidth&&document.documentElement.scrollWidth<=innerWidth;
+    }),'catalog controls fit at 150% zoom');
   }));
 }
 
@@ -751,17 +758,23 @@ test('Quikr table uses the same rounded frame as Products',()=>openLists(async (
   assert.ok(await quikr.evaluate(node=>node===document.activeElement));
 }));
 
-test('Resources navigation places Coupons immediately after Products in both channels',()=>openLists(async (page,go)=>{
+test('Resources navigation and catalog use spacing without dividers in both channels',()=>openLists(async (page,go)=>{
   const nav=page.locator('#nav-resources');
   const links=nav.getByRole('link');
   const coupons=nav.getByRole('link',{name:'Coupons',exact:true});
-  const separator=nav.getByRole('separator');
   for(const channel of ['dtc','amazon']){
     await go('resources/products',channel);
-    assert.deepEqual((await links.allTextContents()).slice(0,2),['Products','Coupons']);
-    assert.equal(await separator.count(),1);
-    assert.ok(await separator.isVisible());
-    assert.deepEqual(await separator.evaluate(line=>[line.previousElementSibling.textContent,line.nextElementSibling.textContent]),['Coupons','Quikr']);
+    assert.deepEqual((await links.allTextContents()).slice(0,3),['Products','Coupons','Quikr']);
+    assert.equal(await nav.getByRole('separator').count(),0);
+    const product=page.locator('main .data-table').getByText('Catalog item 01',{exact:true});
+    await product.waitFor();
+    const widths=await product.evaluate(element=>[
+      getComputedStyle(document.querySelector('#sidebar')).borderRightWidth,
+      getComputedStyle(document.querySelector('#topbar')).borderBottomWidth,
+      getComputedStyle(element.closest('td')).borderBottomWidth,
+      getComputedStyle(element.closest('.panel').querySelector('.list-footer')).borderTopWidth,
+    ]);
+    assert.deepEqual(widths,['0px','0px','0px','0px']);
     await coupons.click();
     await page.getByRole('heading',{name:'Coupons',exact:true}).waitFor();
     assert.equal(await coupons.getAttribute('aria-current'),'page');
@@ -1528,36 +1541,66 @@ test('Brand Hub service labels show one shared mark and a visible name across sc
 },{width:809,height:749},true));
 
 test('Points tabs show three redemption columns and preserve earning and redemption drafts',()=>openLists(async (page,go)=>{
-  let canWrite=true,points=25,rate=8,reads=0;
+  let canWrite=true,points=25,reads=0;
+  let actions=[
+    {key:'complete_recipe',label:'Content Completion',writable:true,points:0,enabled:true,maxCompletionsPerDay:3},
+    {key:'open_card',label:'Open card',writable:true,points:8,enabled:true},
+    {key:'add_shopping_item',label:'Add shopping list item',writable:true,points:null,enabled:false},
+    {key:'first_nfc_tap',label:'First NFC Tap',writable:true,points:2,enabled:true},
+  ];
   const writes=[];
   await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{nickname:'Points QA'},access:{canWriteConfig:canWrite}}}));
   await page.route('**/api/admin/points?*',route=>{
     const payload=route.request().postDataJSON();
     if(payload){
       writes.push(payload);
-      rate=payload.actions[0].points;
+      actions=actions.map(action=>({...action,...payload.actions.find(change=>change.key===action.key)}));
       points=payload.thresholds[0].points;
-      return route.fulfill({json:{updated:2}});
+      return route.fulfill({json:{updated:4}});
     }
     reads+=1;
-    return route.fulfill({json:{balanceSource:'hommio',actions:[{key:'open_card',label:'Open card',writable:true,points:rate,enabled:true}],coupons:[
+    return route.fulfill({json:{balanceSource:'hommio',actions,coupons:[
       {id:'coupon-1',title:'Existing coupon',enabled:true,unlocks:[{conditionKey:'points',audience:'everyone',points,writable:true}]},
       {id:'coupon-disabled',title:'Unavailable coupon',enabled:false,unlocks:[{conditionKey:'points',audience:'everyone',points:20}]},
     ]}});
   });
 
+  let pointsEntryTime=Date.now();
   await go('resources/points');
   const earning=page.getByRole('tab',{name:'Points Earning Rules',exact:true});
   const redemption=page.getByRole('tab',{name:'Coupon Redemption Rules',exact:true});
   const earningTable=page.getByRole('table',{name:'Points Earning Rules',exact:true});
   const couponTable=page.getByRole('table',{name:'Coupon Redemption Rules',exact:true});
+  const saveBar=page.locator('#points-save-bar');
   await earningTable.waitFor();
   assert.equal(await page.getByRole('heading',{name:'Points Program',exact:true}).count(),0);
   assert.equal(await earning.getAttribute('aria-selected'),'true');
   assert.equal(await couponTable.isVisible(),false);
-  const initialReads=reads;
   const rateInput=earningTable.getByRole('spinbutton',{name:'Points for Open card',exact:true});
+  const paintedRate=async()=>{
+    assert.equal(await rateInput.inputValue(),'8');
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    return Date.now()-pointsEntryTime;
+  };
+  const direct=await paintedRate();
+  const nav=page.getByRole('navigation',{name:'Main navigation'});
+  await nav.getByRole('link',{name:'Products',exact:true}).click();
+  await page.getByRole('heading',{name:'Products',exact:true}).waitFor();
+  const pointsLink=nav.getByRole('link',{name:'Points',exact:true});
+  pointsEntryTime=Date.now();
+  await pointsLink.click();
+  const sidebarTime=await paintedRate();
+  assert.ok(direct<1000&&sidebarTime<1000,`Saved Points rate direct/sidebar ${direct}/${sidebarTime} ms`);
+  console.log(`Saved Points rate direct/sidebar ${Math.round(direct)}/${Math.round(sidebarTime)} ms`);
+  const initialReads=reads;
   await rateInput.fill('12');
+  await saveBar.waitFor();
+  assert.deepEqual(await saveBar.evaluate(bar=>{
+    const style=getComputedStyle(bar);
+    return [style.borderTopWidth,style.borderRightWidth,style.borderBottomWidth,style.borderLeftWidth,style.position];
+  }),['0px','0px','0px','0px','sticky']);
+  const discard=saveBar.getByRole('button',{name:'Discard',exact:true});
+  assert.ok(await discard.evaluate(button=>parseFloat(getComputedStyle(button).borderTopWidth)>0));
   await earning.press('ArrowRight');
   await couponTable.waitFor();
   assert.equal(await redemption.getAttribute('aria-selected'),'true');
@@ -1586,13 +1629,40 @@ test('Points tabs show three redemption columns and preserve earning and redempt
   await earning.click();
   assert.equal(await rateInput.inputValue(),'12');
   assert.equal(reads,initialReads);
-  await page.getByRole('button',{name:'Review changes',exact:true}).click();
-  await dialog.getByText('25 pts → 30 pts',{exact:true}).waitFor();
-  await dialog.getByText('Open card applies to eligible activity after publishing.',{exact:true}).waitFor();
+  await earningTable.getByRole('spinbutton',{name:'Max Completions per Day for Content Completion',exact:true}).fill('');
+  await earningTable.getByRole('spinbutton',{name:'Points for Add shopping list item',exact:true}).fill('4');
+  await earningTable.getByRole('spinbutton',{name:'Max Completions per Day for Add shopping list item',exact:true}).fill('2');
+  await earningTable.getByRole('checkbox',{name:'Enable Add shopping list item',exact:true}).check();
+  await saveBar.getByRole('button',{name:'Review changes',exact:true}).click();
+  const list=dialog.locator('ol');
+  assert.deepEqual(await list.locator(':scope > li > strong').allTextContents(),
+    ['Open card','Add shopping list item','Content Completion','Existing coupon']);
+  assert.equal(await list.evaluate(el=>getComputedStyle(el).listStyleType),'decimal');
+  assert.deepEqual(await list.locator(':scope > li').evaluateAll(items=>items.map(item=>
+    [...item.querySelectorAll('dt,dd')].map(field=>field.textContent))),[
+    ['Status','Enabled','Points per action','8 pts → 12 pts','Max completions per day','1'],
+    ['Status','Disabled → Enabled','Points per action','Not set → 4 pts','Max completions per day','No limit → 2'],
+    ['Status','Enabled','Points per action','0 pts','Max completions per day','3 → No limit'],
+    ['Points required','25 pts → 30 pts'],
+  ]);
+  const lastChange=list.getByText('25 pts → 30 pts',{exact:true});
+  await lastChange.scrollIntoViewIfNeeded();
+  assert.ok(await lastChange.evaluate(value=>{
+    const field=value.getBoundingClientRect();
+    const body=value.closest('.overlay-body').getBoundingClientRect();
+    return field.top>=body.top-1&&field.bottom<=body.bottom+1;
+  }));
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  assert.deepEqual(writes,[]);
+  await saveBar.getByRole('button',{name:'Review changes',exact:true}).click();
   await dialog.getByRole('button',{name:'Publish changes',exact:true}).click();
   await earningTable.waitFor();
-  assert.deepEqual(writes,[{action:'publish',actions:[{key:'open_card',expected:{enabled:true,points:8,maxCompletionsPerDay:null},
-    enabled:true,points:12,maxCompletionsPerDay:null}],thresholds:[{id:'coupon-1',expected:25,points:30}]}]);
+  await saveBar.waitFor({state:'hidden'});
+  assert.deepEqual(writes,[{action:'publish',actions:[
+    {key:'complete_recipe',expected:{enabled:true,points:0,maxCompletionsPerDay:3},enabled:true,points:0,maxCompletionsPerDay:null},
+    {key:'open_card',expected:{enabled:true,points:8,maxCompletionsPerDay:null},enabled:true,points:12,maxCompletionsPerDay:null},
+    {key:'add_shopping_item',expected:{enabled:false,points:null,maxCompletionsPerDay:null},enabled:true,points:4,maxCompletionsPerDay:2},
+  ],thresholds:[{id:'coupon-1',expected:25,points:30}]}]);
 
   canWrite=false;
   await go('resources/points?tab=redemption');
@@ -1602,8 +1672,9 @@ test('Points tabs show three redemption columns and preserve earning and redempt
 }));
 
 test('Membership, Points and Segment coupons identify their service destinations with the shared marks',()=>openLists(async (page,go)=>{
+  let tokiStatus='connected';
   await page.route('**/api/admin/integration-status?*',route=>route.fulfill({json:{
-    providers:{shopify:{status:'connected'},toki:{status:'connected'}},observedTiers:['Gold']
+    providers:{shopify:{status:'connected'},toki:{status:tokiStatus}},observedTiers:['Gold']
   }}));
   await page.route('**/api/admin/points?*',route=>route.fulfill({json:{
     balanceSource:'toki',shopifyConnected:false,tokiConnected:false,actions:[],coupons:[]
@@ -1619,15 +1690,17 @@ test('Membership, Points and Segment coupons identify their service destinations
   };
   await go('resources/membership');
   await page.getByText('Gold',{exact:true}).waitFor();
-  for(const provider of ['shopify','toki'])assert.equal(await page.locator('.res-kv [data-provider-logo="'+provider+'"]').count(),1);
-  await verify('Shopify settings','shopify',/\/integrations\/shopify$/);
-  await verify('Loyalty settings','toki',/\/integrations\/toki$/);
+  assert.equal(await page.getByRole('button',{name:'Connections',exact:true}).count(),0);
+  assert.equal(await page.getByRole('link',{name:'Shopify settings',exact:true}).count(),0);
+  tokiStatus='disconnected';
+  await go('resources/membership');
+  await verify('Connect Toki','toki',/\/integrations\/toki$/);
   await go('resources/points');
   await verify('Connect Shopify','shopify',/provider=shopify/);
   await verify('Connect Toki','toki',/provider=toki/);
   assert.equal(await page.locator('.points-provider strong [data-provider-logo="toki"]').count(),1);
   await page.getByRole('tab',{name:'Coupon Redemption Rules',exact:true}).click();
-  await page.getByRole('link',{name:'View membership',exact:true}).waitFor();
+  await verify('View previous Shopify coupons','shopify',/\/resources\/rewards$/);
   await go('resources/segments');
   await verify('Connect Klaviyo','klaviyo',/provider=klaviyo/);
   assert.equal(await page.locator('.callout [data-provider-logo="klaviyo"]').count(),1);
@@ -1664,4 +1737,109 @@ test('bound Toki Coupons retains Shopify history, status and verified usage',()=
   assert.equal(await page.getByRole('row',{name:/UNKNOWN/}).getByRole('cell').last().textContent(),'—');
   assert.equal(await page.getByRole('link',{name:'Import from Shopify'}).count(),0);
   await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Coupons',exact:true}).waitFor();
+}));
+
+test('Points earning shows the Toki connection in its header and keeps recovery actions available',()=>openLists(async (page,go)=>{
+  let connection={tokiConnected:true,shopifyConnected:true};
+  await page.route('**/api/admin/points?*',route=>route.fulfill({json:{
+    balanceSource:'toki',...connection,actions:[],coupons:[],
+  }}));
+  const head=page.locator('main .page-head');
+  const connectionStatus=head.getByRole('link',{name:'Toki Connected',exact:true});
+  const earning=page.getByRole('tabpanel',{name:'Points Earning Rules',exact:true});
+  const table=earning.getByRole('table',{name:'Points Earning Rules',exact:true});
+  const providerCard=earning.locator('.points-provider');
+
+  await go('resources/points');
+  await table.waitFor();
+  assert.deepEqual({headerLinks:await connectionStatus.count(),providerCards:await providerCard.count()},
+    {headerLinks:1,providerCards:0});
+  assert.equal(await head.getByText('No rules configured',{exact:true}).count(),0);
+  assert.equal(await connectionStatus.locator('[data-provider-logo="toki"]').count(),1);
+  assert.equal(await connectionStatus.locator('.badge.success').innerText(),'Connected');
+  for(const [width,zoom] of statusViewports){
+    await page.setViewportSize({width,height:749});
+    await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
+    assert.ok(await connectionStatus.evaluate(link=>{
+      const bounds=link.getBoundingClientRect();
+      const title=link.closest('header').querySelector('h1').getBoundingClientRect();
+      return bounds.left>=title.right&&bounds.right<=innerWidth&&document.documentElement.scrollWidth<=document.documentElement.clientWidth;
+    }),`${width}px at ${zoom*100}%`);
+  }
+  await connectionStatus.press('Enter');
+  await page.waitForURL(url=>url.pathname==='/brand/settings/integrations'&&url.searchParams.get('provider')==='toki');
+  assert.equal(new URL(page.url()).searchParams.get('returnTo'),'/brand/resources/points');
+
+  for(const [missing,action] of [['tokiConnected','Connect Toki'],['shopifyConnected','Connect Shopify']]){
+    connection={tokiConnected:true,shopifyConnected:true,[missing]:false};
+    await go('resources/points');
+    await providerCard.getByRole('link',{name:action,exact:true}).waitFor();
+    assert.equal(await connectionStatus.count(),0);
+  }
+}));
+
+test('Toki Points keeps the header status across tabs and links to previous Shopify coupons',()=>openLists(async (page,go)=>{
+  let couponReads=0;
+  await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{nickname:'Points QA'},access:{canWriteConfig:true}}}));
+  await page.route('**/api/admin/points?*',route=>route.fulfill({json:{
+    balanceSource:'toki',shopifyConnected:true,tokiConnected:true,
+    actions:[{key:'open_card',label:'Open card',writable:true,points:null,enabled:false}],coupons:[],
+  }}));
+  await page.route('**/api/admin/coupons?*',route=>{
+    couponReads++;
+    return route.fulfill({json:{
+      source:'shopify',tokiBound:true,canWrite:false,shop:'demo.myshopify.com',coupons:[{
+        id:'previous',title:'Previous welcome coupon',source:'shopify',enabled:false,asins:[],
+        unlocks:[{conditionKey:'points',audience:'everyone',points:20}],shopifyDisplay:{codes:['PREVIOUS20']},
+      }],
+    }});
+  });
+
+  await go('resources/points?tab=redemption');
+  const status=page.locator('#points-status');
+  const statusText=async()=>(await status.innerText()).replace(/\s+/g,' ').trim();
+  const connection=status.getByRole('link',{name:'Toki Connected',exact:true});
+  const redemptionPanel=page.getByRole('tabpanel',{name:'Coupon Redemption Rules',exact:true});
+  const previous=redemptionPanel.getByRole('link',{name:'View previous Shopify coupons',exact:true});
+  const redemptionContent=async()=>({
+    status:await statusText(),previousLinks:await previous.count(),
+    notices:await redemptionPanel.getByText('Toki manages new rewards.',{exact:true}).count(),
+    membershipLinks:await redemptionPanel.getByRole('link',{name:'View membership',exact:true}).count(),
+  });
+  const expected={status:'Toki Connected',previousLinks:1,notices:0,membershipLinks:0};
+  await previous.waitFor();
+  assert.deepEqual(await redemptionContent(),expected);
+  const settingsPath=await connection.getAttribute('href');
+  const redemption=page.getByRole('tab',{name:'Coupon Redemption Rules',exact:true});
+  await redemption.press('ArrowLeft');
+  const earning=page.getByRole('tab',{name:'Points Earning Rules',exact:true});
+  assert.equal(await earning.getAttribute('aria-selected'),'true');
+  assert.equal(await connection.getAttribute('href'),settingsPath);
+  assert.equal(await previous.count(),0);
+  await page.getByRole('spinbutton',{name:'Points for Open card',exact:true}).fill('8');
+  assert.equal(await connection.getAttribute('href'),settingsPath);
+  assert.equal(await status.getByText('Changes pending publication',{exact:true}).count(),1);
+  await earning.press('ArrowRight');
+  assert.equal(await redemption.getAttribute('aria-selected'),'true');
+  assert.equal(await connection.getAttribute('href'),settingsPath);
+  assert.equal(await status.getByText('Changes pending publication',{exact:true}).count(),1);
+  await page.getByRole('button',{name:'Discard',exact:true}).click();
+  assert.deepEqual(await redemptionContent(),expected);
+  assert.equal(couponReads,0);
+
+  for(const [width,zoom] of statusViewports){
+    await page.setViewportSize({width,height:749});
+    await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
+    assert.ok(await previous.evaluate(link=>{
+      const bounds=link.getBoundingClientRect();
+      return bounds.left>=0&&bounds.right<=innerWidth&&document.documentElement.scrollWidth<=document.documentElement.clientWidth;
+    }),`${width}px at ${zoom*100}%`);
+  }
+  await previous.click();
+  await page.waitForURL('**/brand/resources/rewards');
+  const row=page.getByRole('row',{name:/PREVIOUS20/});
+  await row.getByText('Closed to new claims').waitFor();
+  assert.equal(await row.getByText('20 points',{exact:true}).count(),1);
+  assert.equal(await page.getByRole('link',{name:'Import from Shopify'}).count(),0);
+  assert.ok(couponReads>0);
 }));

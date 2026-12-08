@@ -16,7 +16,7 @@
     '<div class="pp-workspace"><div class="pp-layout" data-preview-root><section class="panel pp-profile" aria-labelledby="pp-profile-title">'+
     '<header class="panel-head"><h2 id="pp-profile-title">Cardholder profile</h2></header><div class="panel-body stack">'+
     '<div data-pp-audiences></div><div data-pp-drafts></div><div data-pp-options-error class="ui-notice error" role="status" hidden></div></div></section>'+
-    '<section class="panel pp-result" aria-labelledby="pp-result-title"><header class="panel-head"><h2 id="pp-result-title">Consumer For You</h2></header>'+
+    '<section class="panel pp-result" aria-labelledby="pp-result-title"><header class="panel-head"><h2 id="pp-result-title">Consumer’s View</h2></header>'+
     '<div class="pp-result-body"><div class="pp-stage"><div class="pp-phone"><iframe title="Consumer For You" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="origin"></iframe>'+
     '<div class="pp-cover" role="status" data-preview-status>'+spinner+'<span>Loading For You…</span></div></div></div>'+
     '<aside class="pp-delivery" aria-label="Preview details" data-pp-delivery></aside></div></section></div></div>');
@@ -37,7 +37,7 @@
   function mount(root) {
     const channel=H.channel(), incoming=handoff?.channel===channel?handoff:null;
     handoff=null;
-    const state={previous:null,draft:incoming?.draft||null,audience:incoming?.draft?'0':'',publishedAudience:'',
+    const state={draft:incoming?.draft||null,audience:incoming?.draft?'0':'',publishedAudience:'',
       appearance:incoming?.appearance||null,catalog:null,scene:null,ready:false,index:0,serial:0};
     const placeholder=root.querySelector('iframe'), cover=root.querySelector('[data-preview-status]');
     const preloaded=document.getElementById('preloaded-for-you');
@@ -81,14 +81,23 @@
       return Object.entries(state.catalog?.publishedGroups||{}).flatMap(([id,groups])=>groups.map((group,index)=>
         ({group,value:id+'/'+index,campaign:state.catalog.publishedNames?.[id]})));
     }
+    function catalogFieldAttributes() {
+      if(state.catalog)return '';
+      return get('options-error').hidden?' aria-busy="true"':' disabled';
+    }
     function catalogControls() {
       const {catalog,draft}=state;
       const selected=draft?.snapshot?'editor':draft?.id||'';
-      get('drafts').innerHTML=field('Campaign draft','<select data-pp="draft"'+(!catalog?' disabled':'')+'>'+
+      const focused=document.activeElement;
+      get('drafts').innerHTML=field('Banner Draft','<select data-pp="draft"'+catalogFieldAttributes()+'>'+
         option('',catalog&&!catalog.drafts.length&&!incoming?.draft?'No saved drafts':'Select a draft',selected)+
         (incoming?.draft?option('editor',(incoming.name||'Campaign')+' · Editor snapshot',selected):'')+
         (catalog?.drafts||[]).map(d=>option(d.id,d.name,selected)).join('')+'</select>');
       audienceControls();
+      if(focused?.matches('select[data-pp]')&&!focused.isConnected){
+        const control=root.querySelector('select[data-pp="'+focused.dataset.pp+'"]');
+        (control?.disabled?get('options-error').querySelector('button'):control)?.focus({preventScroll:true});
+      }
     }
     const batchLabel=id=>state.catalog?.batches.find(b=>b.id===id)?.label||id;
     const filterDef=key=>state.catalog?.filters.find(f=>f.key===key);
@@ -103,7 +112,7 @@
       const names=choices.map(a=>a.group.name);
       const options=choices.map(({group,value,campaign})=>option(value,
         campaign&&names.indexOf(group.name)!==names.lastIndexOf(group.name)?group.name+' · '+campaign:group.name,state.audience));
-      get('audiences').innerHTML=field('Audience','<select data-pp="audience"'+(!state.catalog?' disabled':'')+'>'+
+      get('audiences').innerHTML=field('Audience','<select data-pp="audience"'+catalogFieldAttributes()+'>'+
         (state.draft?'':option('',allCards,state.audience))+options.join('')+'</select>')+
         '<section class="pp-scope" aria-label="Audience scope"'+(!state.catalog?' hidden':'')+' data-pp-scope></section>';
       audienceScope(selected?.group);
@@ -189,27 +198,16 @@
             '<span class="pp-rank">'+r.position+'</span><span class="pp-placement-text"><strong>'+h(r.campaign)+'</strong><small>'+h(r.audience||'Banner audience')+
             ' · Priority '+h(r.priority)+'</small>'+(basis?'<small>'+h(basis)+'</small>':'')+'</span></button>';
         }).join('')+'</div>');
-        for(const [label,items] of [['Beyond the first five',rows.filter(r=>r.position>5)],['Not shown',rows.filter(r=>r.reason)]]){
-          if(items.length)sections.push(disclosure(label+' ('+items.length+')',items.map(r=>'<p class="small"><strong>'+h(r.campaign)+'</strong><br>'+
+        const beyondFirstFive=rows.filter(r=>r.position>5);
+        if(beyondFirstFive.length)sections.push(disclosure('Beyond the first five ('+beyondFirstFive.length+')',
+          beyondFirstFive.map(r=>'<p class="small"><strong>'+h(r.campaign)+'</strong><br>'+
             h([r.audience,r.reason||'Position '+r.position].filter(Boolean).join(' · '))+'</p>').join('')));
-        }
         sections.push('</section>');
       }
       if(channel==='dtc'&&Array.isArray(state.scene.surveys)){
         sections.push('<section class="pp-delivery-section" aria-labelledby="pp-earn-surveys"><h3 id="pp-earn-surveys">Earn surveys</h3>');
         const available=state.scene.surveys.filter(s=>!s.reason);
         sections.push(available.length?'<ul class="pp-survey-list">'+available.map(s=>'<li>'+h(s.title)+'</li>').join('')+'</ul>':'<p class="small muted">No eligible surveys.</p>');
-        const hidden=state.scene.surveys.filter(s=>s.reason);
-        if(hidden.length)sections.push(disclosure('Surveys not shown ('+hidden.length+')',hidden.map(s=>'<p class="small">'+h(s.title)+' · '+h(s.reason)+'</p>').join('')));
-        if(state.scene.surveys.length){
-          const previous=state.previous,chosen=previous?.surveyId||state.scene.surveys[0].id;
-          const value=previous?new Date(Date.parse(previous.at)-new Date(previous.at).getTimezoneOffset()*60000).toISOString().slice(0,16):'';
-          sections.push(disclosure('Simulate a previous card submission',field('Survey','<select data-history-survey>'+
-            state.scene.surveys.map(s=>option(s.id,s.title,chosen)).join('')+'</select>')+
-            field('Previously submitted at','<input type="datetime-local" data-history-at value="'+h(value)+'">')+
-            '<div class="pp-inline-actions">'+button('Apply submission time','history',{size:'sm'})+
-            (previous?button('Clear submission','clear-history',{variant:'ghost',size:'sm'}):'')+'</div>'));
-        }
         sections.push('</section>');
       }
       get('delivery').innerHTML=sections.join('')+'<footer class="pp-delivery-meta small muted"><p>Simulated profile · No personal coupons</p><time datetime="'+
@@ -240,11 +238,10 @@
       get('scope').querySelector('[data-pp-profile-issue]')?.remove();
       if(issue)get('scope').insertAdjacentHTML('beforeend','<p data-pp-profile-issue role="status">'+h(issue)+'</p>');
       const at=evaluationTime(draftRecord());
-      if(state.previous&&Date.parse(state.previous.at)>(at?Date.parse(at):Date.now()))state.previous=null;
       try{
-        const simple=!state.audience&&!state.draft&&!state.previous;
+        const simple=!state.audience&&!state.draft;
         const result=simple?await read(api+'?view=published&channel='+channel,null,controller.signal):
-          await read(api,{channel,box,facts,at,draft:state.draft,...(state.previous&&{previous:state.previous})},controller.signal);
+          await read(api,{channel,box,facts,at,draft:state.draft},controller.signal);
         if(serial!==state.serial||!live())return;
         state.scene=result;
         const position=result.projected?.placements.find(r=>r.draft&&(r.groupId||null)===(group?.id||null)&&r.position<=5)?.position;
@@ -264,6 +261,7 @@
         }}
       catch(e){if(live()){
         get('options-error').hidden=false;get('options-error').innerHTML=h(e.message)+' '+button('Retry options','options');
+        catalogControls();
         if(state.draft&&!state.scene)showCover(e.message,{retry:true});
       }}
       finally{catalogPending=false;}
@@ -315,13 +313,6 @@
     root.addEventListener('click',e=>{
       const el=e.target.closest('button[data-pp]');if(!el)return;
       switch(el.dataset.pp){
-        case 'history':{
-          const raw=root.querySelector('[data-history-at]'),when=raw.value&&new Date(raw.value);
-          raw.setCustomValidity(!when||!Number.isFinite(when.getTime())||when.getTime()>(Date.parse(evaluationTime(draftRecord()))||Date.now())?'Choose a valid previous submission time.':'');
-          if(!raw.reportValidity())return;
-          state.previous={surveyId:root.querySelector('[data-history-survey]').value,at:when.toISOString()};refresh();return;
-        }
-        case 'clear-history':state.previous=null;refresh();return;
         case 'options':options();return;
         case 'retry':if(!state.ready)loadFrame();refresh();return;
         case 'position':

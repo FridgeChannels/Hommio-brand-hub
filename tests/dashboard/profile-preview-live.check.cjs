@@ -41,7 +41,7 @@ const [,,email,password]=readFileSync(process.env.HOMMIO_QA_LOGIN_FILE,'utf8').s
    for(const label of labels)assert.ok((await scope.innerText()).includes(label),label);
    await audience.selectOption('');
  }
- const draft=page.getByRole('combobox',{name:'Campaign draft',exact:true});
+ const draft=page.getByRole('combobox',{name:'Banner Draft',exact:true});
  if(options.drafts.length){
    const [response]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/admin/profile-preview')&&
       r.request().postDataJSON()?.draft?.id===options.drafts[0].id),

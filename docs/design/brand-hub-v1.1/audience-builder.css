@@ -27,13 +27,12 @@
 .ab-filter-head { display:flex; justify-content:space-between; align-items:center; gap:8px; }
 .ab-filter-actions { display:flex; flex-wrap:wrap; gap:var(--space-2); }
 .ab-editor > p { margin:0; }
-.ab-card-footer { display:flex; flex-wrap:wrap; align-items:flex-start; gap:8px 12px; padding-top:12px; border-top:1px solid var(--border-subtle); }
+.ab-card-footer { display:flex; flex-wrap:wrap; align-items:flex-start; gap:8px 12px; padding-top:12px; }
 .ab-card-footer .ab-actions { margin-left:auto; justify-content:flex-end; }
 .ab-clause { gap:8px; border:1px solid var(--border-subtle); padding:10px; border-radius:var(--radius-md,8px); }
 .ab-clause > .btn, .ab-filters > .btn { justify-self:start; }
 .ab-or, .ab-and { font-size:var(--text-xs,12px); font-weight:600; color:var(--muted); }
-.ab-or { display:flex; align-items:center; gap:12px; }
-.ab-or::before, .ab-or::after { content:''; flex:1; border-bottom:1px solid var(--border-divider); }
+.ab-or { text-align:center; }
 .ab-filter-row { display:grid; grid-template-columns:minmax(128px,1.15fr) minmax(118px,.8fr) minmax(132px,1.15fr) auto; align-items:start; gap:8px; }
 .ab-filter-row .field, .ab-exp-fields .field { min-width:0; }
 .ab-filter-row .field select { width:100%; min-width:0; text-overflow:ellipsis; }
@@ -46,7 +45,7 @@
 .ab-preview-details { flex:1 1 12rem; min-width:0; padding:8px 0; }
 .ab-preview-details summary { cursor:pointer; color:var(--secondary); font-size:var(--text-small); }
 .ab-review-segments { margin:0; padding:0; list-style:none; }
-.ab-review-segments li { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:7px 0; border-bottom:1px solid var(--border-subtle); }
+.ab-review-segments li { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:7px 0; }
 .ab-review-segments li:first-child { padding-top:0; }
 .ab-review-segments strong { overflow-wrap:anywhere; }
 .ab-review-segments small { display:block; color:var(--muted); overflow-wrap:anywhere; }
@@ -67,8 +66,7 @@
 .ab-rule-fields .field, .ab-rule-fields :is(input,select) { min-width:0; }
 .ab-rule-fields > .ab-value-checks { grid-column:1/-1; }
 .ab-combined .ab-filters { padding-block:var(--space-2); }
-.ab-combined .ab-filters > .ab-or::before,
-.ab-combined .ab-filters > .ab-or::after { content:none; }
+.ab-combined .ab-filters > .ab-or { text-align:start; }
 .ab-combined .ab-filters h4 { font-size:var(--text-body); }
 .ab-combined .ab-filter-empty { margin:0 0 var(--space-2); }
 .ab-combined .ab-build > .ab-or { color:var(--primary-hover); letter-spacing:.04em; }

@@ -29,17 +29,16 @@
   const channel = window.brandChannel.read();
   if (channel === 'amazon' && ['/brand/settings/for-you','/brand/resources/membership','/brand/resources/points','/brand/resources/segments'].includes(page)) return;
   if (history.state?.hubChannel && history.state.hubChannel !== channel) return;
-  const parallelReads = /^\/brand\/(?:orders|magnets\/batches)(?:\/|$)/.test(path) ? ['/api/admin/orders', '/api/admin/batches'] : null;
-  if (parallelReads) {
-    const requests = new Map(parallelReads.map(endpoint => {
-      const url = endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + encodeURIComponent(channel);
-      return [url, fetch(url, {credentials:'same-origin',cache:'no-store'}).catch(() => null)];
-    }));
+  function prefetchReads(urls) {
+    const requests = new Map(urls.map(url => [url, fetch(url, {credentials:'same-origin',cache:'no-store'}).catch(() => null)]));
     window.takeInitialBrandRead = url => {
       const pending = requests.get(url);
       requests.delete(url);
       return pending || null;
     };
+  }
+  if (/^\/brand\/(?:orders|magnets\/batches)(?:\/|$)/.test(path)) {
+    prefetchReads(['/api/admin/orders', '/api/admin/batches'].map(endpoint => endpoint + '?channel=' + encodeURIComponent(channel)));
     return;
   }
   const audienceUrl=page==='/brand/magnets/campaigns' && path!==page && query.get('step')==='audience'
@@ -92,6 +91,10 @@
     dtcIntegrationCards ? '/api/admin/setup-status?view=checklist&channel=dtc&scope=preferences' :
     endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + channel + (campaignId?'&id='+campaignId:'') +
     communityScope + (communityLibraryQuery?'&'+communityLibraryQuery:'');
+  if (communityScope === '&scope=discovery') {
+    prefetchReads([url, '/api/admin/community?view=discovery-status&channel=dtc']);
+    return;
+  }
   const embedded = campaignId ? document.getElementById('initial-banner-detail') : null;
   const detail = embedded && JSON.parse(embedded.textContent);
   embedded?.remove();

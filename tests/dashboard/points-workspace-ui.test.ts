@@ -23,6 +23,7 @@ it("shows usable actions and management links alongside the live points controls
     link: (label: string, href: string) => `<a href="${href}">${label}</a>`,
     get: (_key: string, fallback: unknown) => fallback,
     head: () => "",
+    columnHeaders: (columns: [string, string][]) => columns.map(([label]) => `<th>${label}</th>`).join(""),
     resources: () => [],
     channel: () => "dtc",
     readWorkspaceAccount: async () => ({ access: { canWriteConfig: true } }),
@@ -46,6 +47,7 @@ it("shows usable actions and management links alongside the live points controls
         actions: [
           { key: "add_shopping_item", label: "Add shopping list item", writable: true, enabled: false, points: savedShoppingPoints },
           { key: "complete_survey", label: "Complete survey", enabled: false },
+          { key: "connect_shopify", label: "Shopify Integration", writable: true, enabled: savedShoppingPoints !== null, points: savedShoppingPoints === null ? null : 9 },
           { key: "catalog_test_action", label: "QA catalog action", writable: false },
           { key: "first_subscription", label: "Subscription", writable: false },
         ],
@@ -63,6 +65,11 @@ it("shows usable actions and management links alongside the live points controls
   expect(page).toContain("Set points per action and daily limits per card.");
   expect(page).toContain('<a href="/brand/resources/surveys">Manage survey rewards</a>');
   expect(page).toContain('id="res-value-add_shopping_item"');
+  const utility = [...page.matchAll(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/g)].find(([, rows]) => rows.includes(">Utility</h3>"))?.[1];
+  expect(utility).toContain("Shopify Integration");
+  expect(utility).toContain('id="res-value-connect_shopify"');
+  expect(utility).toContain("Once per card");
+  expect(page).not.toContain(">Belonging</h3>");
   expect(page).toContain("QA catalog action");
   expect(page).toContain("Automatic earning is unavailable for this action");
   expect(page).not.toContain('id="res-enabled-catalog_test_action"');
@@ -82,7 +89,7 @@ it("shows usable actions and management links alongside the live points controls
   elements.set("points-live-loading", { isConnected: true });
   for (const callback of afterRender) callback({ path });
   await vi.waitFor(() => expect(Hub.render).toHaveBeenCalledTimes(2));
-  pages.get(path)!(path, query);
+  expect(pages.get(path)!(path, query)).toContain('id="res-value-connect_shopify" value="9"');
   elements.delete("points-live-loading");
   elements.set("points-status", status);
   for (const callback of afterRender) callback({ path });

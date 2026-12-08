@@ -17,6 +17,7 @@ test('Shopify product rules live in For You settings and preview the More sectio
     let rule = 'recommended', rated = false, canWriteConfig = true, rejectSave = true, unavailable = false, showProducts = true;
     const writes = [];
     let reads = 0;
+    let brandName = 'QA Store';
     const data = () => {
       const effectiveRule = rule === 'rating' && !rated ? 'recommended' : rule;
       return { rule, effectiveRule, configured: true, ratingAvailable: rated,
@@ -36,7 +37,8 @@ test('Shopify product rules live in For You settings and preview the More sectio
       const asset = /^\/brand-ui-assets\/([a-z0-9_/-]+\.(?:js|css|png|webp|svg))$/i.exec(url.pathname)?.[1];
       if (asset) return route.fulfill({ path: join(__dirname, asset) }).catch(() => route.fulfill({ status: 404 }));
       const channel = url.searchParams.get('channel');
-      if (url.pathname === '/api/auth/me') return route.fulfill({ json: { access: { canWriteConfig } } });
+      if (url.pathname === '/api/auth/me') return route.fulfill({ json: { customer:{nickname:'Account nickname'}, access: { canWriteConfig } } });
+      if (url.pathname === '/api/brand/identity') return route.fulfill({json:{brand:{brandName}}});
       if (url.pathname === '/api/admin/products') return route.fulfill({ json: { channel, products: channel === 'dtc'
         ? [{ ...granola, price: '12.00', status: 'active', tags: [] }] : [] } });
       if (url.pathname === '/api/admin/for-you') {
@@ -63,16 +65,21 @@ test('Shopify product rules live in For You settings and preview the More sectio
 
     await page.goto(origin + productsPath);
     await page.getByRole('region', { name: 'Product catalog' }).getByText(granola.title, { exact: true }).waitFor();
-    const panel = page.getByRole('region', { name: 'More products', exact: true });
+    const panel = page.getByRole('region', { name: 'Product order', exact: true });
     assert.equal(await page.getByLabel('Product order').count(), 0, 'Products opens straight to the catalog');
     assert.equal(reads, 0, 'Products does not read the rule');
     const settingsLink = page.getByRole('link', { name: 'For You settings', exact: true });
-    assert.equal(await settingsLink.count(), 1);
-    const settingsNav = page.locator('#nav-settings').getByRole('link');
-    const labels = await settingsNav.allTextContents();
-    assert.deepEqual(labels.slice(0, 3), ['Brand identity', 'For You', 'Preview']);
-    await settingsLink.click();
+    assert.equal(await settingsLink.count(), 0);
+    const settingsNav = page.locator('#nav-settings');
+    const brandLink = settingsNav.getByRole('link', { name: 'More QA Store', exact: true });
+    await brandLink.waitFor();
+    const labels = await settingsNav.getByRole('link').allTextContents();
+    assert.deepEqual(labels.slice(0, 3), ['Brand identity', 'More QA Store', 'Preview']);
+    await brandLink.click();
     await page.waitForURL(origin + settingsPath);
+    assert.equal(await brandLink.getAttribute('aria-current'), 'page');
+    assert.equal(await page.getByRole('heading',{level:2,name:'More products',exact:true}).count(),0);
+    await page.getByRole('heading',{level:1,name:'More QA Store',exact:true}).waitFor();
     const selector = panel.getByLabel('Product order');
     const save = panel.getByRole('button', { name: 'Save rule' });
     await selector.waitFor();
@@ -130,6 +137,8 @@ test('Shopify product rules live in For You settings and preview the More sectio
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.evaluate(() => { document.documentElement.style.zoom = ''; });
     const previewLink = panel.getByRole('link', { name: 'Preview on For You', exact: true });
+    assert.ok(await previewLink.evaluate(link =>
+      Boolean(link.closest('section').querySelector('#featured-products').compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING)));
     await previewLink.click();
     await page.waitForURL(origin + '/brand/settings/preview?section=more');
     const frame = page.frameLocator('iframe[title="Consumer For You"]');
@@ -154,12 +163,20 @@ test('Shopify product rules live in For You settings and preview the More sectio
     await page.locator('[data-preview-root][data-ready-channel="dtc"]').waitFor();
     assert.ok(await inPhoneView(frame.getByText('No products have been featured yet.', { exact: true }), false));
 
+    brandName = 'Renamed' + 'Store'.repeat(9);
+    await page.evaluate(() => window.dispatchEvent(new Event('brand-identity-change')));
+    const renamedLink = settingsNav.getByRole('link', { name: 'More ' + brandName, exact: true });
+    await renamedLink.waitFor();
+    assert.ok(await renamedLink.evaluate(link => link.scrollWidth <= link.clientWidth));
+    await renamedLink.click();
+    await page.getByRole('heading',{level:1,name:'More ' + brandName,exact:true}).waitFor();
+
     await page.evaluate(() => window.brandChannel.save('amazon'));
     await page.goto(origin + productsPath);
     await page.getByRole('heading', { name: 'Products', exact: true }).waitFor();
     assert.equal(await panel.count(), 0);
     assert.equal(await settingsLink.count(), 0);
-    assert.equal(await settingsNav.getByText('For You', { exact: true }).count(), 0);
+    assert.equal(await settingsNav.locator('a[href^="/brand/settings/for-you"]').count(), 0);
   } finally {
     await browser.close();
   }

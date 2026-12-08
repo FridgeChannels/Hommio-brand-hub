@@ -458,3 +458,5 @@ My Store 实店须用 Tuft & Paw（826）测试顾客核对个人信息、实点
 ### 绑定 Toki 后的既有 Shopify 优惠券（2026-12-08）
 
 同店 Toki 绑定成功后，DTC 登记卡的 `GET /api/consumer/cards/:sn/records` 同时返回 Toki `loyalty` 和本品牌、本卡已分配的旧 Shopify `coupons`。本地新领列表为空，积分由 Toki 提供。券包用 Previously issued coupons 展示仍可使用的券码、原有效期及已经审核的 Shopify 入口，并把已核销或已过期的券留在 Coupon history。券码只随可使用状态返回。同品牌核销、同卡归属和已验证的店铺链接按既有规则检查。Toki 会员权益及店铺兑换入口沿用原流程。
+
+2026-12-08 · Banner Creative 的 Click to action 通过正式及画像 For You 的既有 `banners[].ctaLabel` 传递。设置的文案最多 80 字符，默认 Shop now。草稿编辑及已发布 Banner 分别使用各自保存的文案；历史内容沿用现有 CTA 字段及缺值回退行为。

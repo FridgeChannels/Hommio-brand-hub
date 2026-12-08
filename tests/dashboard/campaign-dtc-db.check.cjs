@@ -12,8 +12,8 @@ assert.ok(functionStart >= 0 && functionEnd > functionStart, 'Campaign persisten
 test('DTC Campaign drafts preserve published Banner content until the same brand publishes again', async () => {
   const db = new PGlite();
   const audience = [{ kind: 'dimension', dimensionKey: 'city', value: 'Austin' }];
-  const liveBanner = { title: 'Published DTC Banner', imageUrl: 'https://example.test/first.webp', background: '#246e82' };
-  const revisedBanner = { title: 'Updated DTC Banner', imageUrl: 'https://example.test/next.webp', background: '#b43944' };
+  const liveBanner = { title: 'Published DTC Banner', ctaLabel: 'Shop now', imageUrl: 'https://example.test/first.webp', background: '#246e82' };
+  const revisedBanner = { title: 'Updated DTC Banner', ctaLabel: 'See the range', imageUrl: 'https://example.test/next.webp', background: '#b43944' };
   const save = async ({ brand = 7, id = null, name, banner, draft = null }) => {
     const { rows } = await db.query(`select public.hommio_save_campaign(
       $1, $2, 'dtc', $3, '2026-12-01T00:00:00Z', '2026-12-31T00:00:00Z', 3, $4::jsonb, $5::jsonb, $6::jsonb

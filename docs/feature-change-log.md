@@ -4480,3 +4480,288 @@
 - 实现。Brand identity 表单与 `/api/brand/identity` 停止读写旧网址，样例 Quikr 使用单独的店铺来源。迁移 `20261208070000_hommio_brand_identity_shopify_url.sql` 将品牌外观聚合的通用地址改为当前有效 Shopify 绑定，供实卡、预览和通用券共用。同步消费者合同与库表说明。
 - 实操。4180 Tuft & Paw DTC 实际核对字段移除及保存按钮可用，经 Integrations 打开 Shopify 确认绑定网址，再从侧栏切回 Brand identity。已存品牌名直达／侧栏切入约 718／42 ms，含浏览器控制开销。767、809、1280、1920 px 布局无横向溢出。
 - 验证。API、隔离数据库及消费者定向测试共 34 项通过，覆盖另一品牌、换绑、停用、未绑定、无外观、两个渠道及原有券规则。类型、脚本语法和差异检查通过。本机 Chrome 自动化未能启动，实际 150% 缩放和浏览器受控保存待复验。迁移未应用到共享数据库，实卡新链接待部署后验收。
+
+### 2026-12-08 · DTC RealVoice Discovery 同步状态不可用原因
+
+- 需求与规格。按 Content sync 批注补充具体原因。核对「两页与每日抓取状态」，在现有只读状态接口和状态区实现，保留查阅已有内容和编辑规则的入口。
+- 红测。4180 Discovery 只有 Sync status unavailable，实际接口返回通用错误。新增的五个状态接口断言在旧版本均失败，覆盖未部署、服务权限、读取失败和异常中断。
+- 实现。admin-community.ts 在现有状态接口返回固定原因码。community.js 与 community.css 在 Content sync 下解释原因，隐藏数据库内部信息，并保留轮询期间最后一次已知的运行保护。首次打开和切入 Discovery 时，状态与规则并行读取。
+- 实操。4180 Tuft & Paw DTC 当前实际原因是每日同步状态功能在该环境未就绪，页面显示装配提示。实点 Content Library 再切回 Discovery 后原因仍可见，关键词可编辑。767／809／1280／1920 px 下说明均留在状态区内。并行读取后真实原因直达上界为 685／731／2510 ms，Library 切入 790 ms，含应用内浏览器开销，冷开尚未稳定达到一秒。
+- 验证。`npm test -- tests/dashboard/live-community.test.ts tests/dashboard/admin-community.test.ts` 共 29 项通过。`npm run typecheck`、四份脚本语法和差异检查通过。`community-steps.check.cjs` 的多种替代故障场景被本机 Chromium 启动权限拦截，实际故障已在应用内浏览器验证。
+
+### 2026-12-08 · DTC RealVoice 内容库日期选择器与当日抓取规则
+
+- 需求与规格。按 Sync dates 批注用日期选择器替换卡片，同一视图呈现当天运行实际使用的规则、帖子数量和表格。已在开发清单与本版范围更新此前的日期统计展示约定。
+- 红测。4180 的 12 月 7 日仍用两张日期卡片，没有日期输入或规则。四个接口断言复现旧响应不含规则、失败日期缺失及选择无记录日期时回落到别日。
+- 实现。community.js／community.css 使用原生日期选择器、当日规则和原 15 列表。admin-community.ts 对所选日期并行读取运行规则及当页帖子，同日期运行记录可分别查看，平台筛选只改变帖子和数量。旧帖子及无记录日期继续可查。
+- 实操。4180 Tuft & Paw DTC 实点选择 12 月 7 日看到该日 TikTok／YouTube 旧规则和 0 条，选择 12 月 8 日看到六平台、关键词 tuft & paw 和 1 条。切 Instagram 后同日规则不变、当日数量为 0，选择 12 月 6 日显示无运行记录。767／809／1280／1920 px 下页面无横向溢出，表格内可滚动。规则、数量和首条帖子从直达可见为 1032／1376 ms，从 Discovery 切入为 800／1014 ms，含浏览器控制开销，尚未稳定低于一秒。
+- 验证。`npm test -- tests/dashboard/live-community.test.ts tests/dashboard/admin-community.test.ts` 共 30 项通过。类型、脚本语法及差异检查通过。自动 Chromium 被启动权限拦截，未执行样例浏览器的 150% 缩放用例。
+
+### 2026-12-08 · F09／F10 Points 的 Toki 兑换状态与旧券入口
+
+- 需求与规格。按用户确认保留 Membership 主入口，在 Toki 兑换页签标明兑换来源并加入旧券次级链接。核对同日 Shopify 券历史决定及 12 月 4 日 Points 标签页，已登记开发清单与本版范围。
+- 红测。`list-presentation.check.cjs` 在本机 Chrome 和 4180 复现 Toki 兑换页头为 No rules configured，且旧券链接数量为 0。
+- 实现。`points.js` 根据已读积分来源和当前页签显示兑换管理状态，跨页签保留未发布提示。使用共用次级链接打开 `Coupons`，兑换页签无需新增 Coupons 请求。
+- 实操。4180 Tuft & Paw DTC 实点会员入口、获取／兑换页签和旧券链接，确认三条旧券及停止新发状态。兑换状态冷导航超过一秒，刷新与页签切入为 812／57 ms。首条实际折扣直达／链接切入为 889／661 ms，含浏览器开销。实库缺值与受控完整券记录见开发清单。
+- 验证。`list-presentation.check.cjs` 三项定向 Chrome 用例通过，Points 与 Coupons 接口 Vitest 26 项、类型、脚本语法及差异检查通过。扩展运行另有 `points-workspace-ui.test.ts` 夹具缺 `H.columnHeaders` 和共用服务标识用例的 Membership 图标断言两处失败，均位于此次改动前已有的代码路径。
+
+### 2026-12-08 · DTC RealVoice 当日帖子表标题
+
+- 需求与规格。按 Content Library 标注将具体日期下的帖子表标题改为 New Posts，细化当日抓取规则和表格展示约定。
+- 红测。4180 的 12 月 8 日实际显示 Posts from Dec 8, 2026，New Posts 标题数量为 0。日期选择器的浏览器用例补充新标题断言。
+
+### 2026-12-08 · F09／F10 Points 获取规则页头显示 Toki 连接
+
+- 需求与规格。按 Points 获取规则批注，将已连接状态移至页头并由标签进入原设置。核对同日 Points 兑换入口及获取规则原连接约定，记录双连接就绪、恢复入口和未发布状态的验收范围。
+- 红测。`list-presentation.check.cjs` 在 4180 Chrome 读到页头状态链接 0 个、正文连接卡片 1 个，和期望相反。
+- 实现。`points.js`、`points.css` 在双连接就绪的获取页签用现有 Toki 图标和 Connected 徽标组成页头链接，复用原设置地址与返回路径。连接缺失的卡片保留恢复入口，页头继续承载未发布变更。
+- 实操。4180 Tuft & Paw DTC 实点页头标签进入 Toki 连接设置，侧栏返回后检查页头及正文，兑换页签仍有旧券入口。Toki Connected 直达／侧栏／页签切入为 888／1139／100 ms，含浏览器控制开销，侧栏样本超过一秒。
+- 验证。`list-presentation.check.cjs` 四项定向 Chrome 用例通过，覆盖连接就绪、两种连接缺失、草稿、兑换和历史券。`npm test -- tests/dashboard/live-points.test.ts tests/dashboard/live-coupons.test.ts` 共 26 项通过。类型、脚本语法及差异检查通过。
+- 实现与验证。`community.js` 将具体日期的表格标题改为 New Posts。4180 Tuft & Paw 实际核对 12 月 8 日的日期输入、1 条及首条帖子，直达／页签切入约 857／905 ms。`npm test -- tests/dashboard/live-community.test.ts` 25 项通过，脚本语法及差异检查通过。
+
+### 2026-12-08 · DTC RealVoice 页签沿用 Points 样式
+
+- 需求与规格。按 Discovery 和 Content Library 两处批注，两个入口都用 Points 的页签样式。复用现有下划线、字色和交互规则，沿用独立页签与地址约定。
+- 红测。4180 实测旧 RealVoice 选中项有底色且底线为 0 px，Points 选中项为透明底和 2 px 强调线。补充页签切换后底线跟随的浏览器断言。
+- 实现与验证。`community.js` 复用 `.tabs`／`.tab`，`community.css` 移除 DTC 专用标签样式。4180 在 1265 px 实测两页选中样式的底线、字号、字重、颜色与内边距与 Points 一致，键盘 Enter 切入 Content Library、点回 Discovery 均正确选中。已存关键词直达／切入 1155／1260 ms，首条帖子直达／切入 3518／969 ms，含浏览器控制开销。其他桌面尺寸的视口覆盖本轮未生效。`npm test -- tests/dashboard/live-community.test.ts` 25 项、脚本语法和差异检查通过。
+
+### 2026-12-08 · DTC Points Shopify Integration 归入 Utility
+
+- 需求与规格。按获取规则表批注，将 Shopify Integration 移到 Utility，移除空出的 Belonging 分组。沿用 Shopify Integration 对应的既有动作和频率规则。
+- 红测。为 `points-workspace-ui.test.ts` 补齐共享表头桩后，旧分组在 Utility 内找不到 Shopify Integration，新增断言按预期失败。
+
+### 2026-12-08 · F07 Products 移除 For You settings 快捷入口
+
+- 需求与规格。按 Products 页头批注移除快捷链接，更新同日 F07 设置迁移保留链接的约定，侧栏 Settings → For You 继续提供排序配置。
+- 红测。`list-presentation.check.cjs` 在 4180 Chrome 显示 DTC Products 页头仍有 1 个 For You settings 链接。
+- 实现。`resources.js` 在目录页头删除该链接，现有搜索、同步与侧栏设置行为沿用。`featured-products.check.cjs` 改用侧栏进入设置以覆盖新入口约定。
+- 实操。4180 Tuft & Paw DTC 实点搜索、同步对话框及侧栏 For You，读回已存排序。首件 The Minimal Snowboard 直达刷新／侧栏切入 531／808 ms，覆盖 809、1280、1920 px。
+- 验证。`list-presentation.check.cjs` 三项商品目录与同步 Chrome 用例通过，目录另复验 150% 缩放。`npm test -- tests/dashboard/admin-products-catalog.test.ts tests/dashboard/shopify-featured-products.test.ts` 共 10 项、类型、语法和差异检查通过。消费者预览端到端套件需要 5173，本轮验证实际 Settings 入口与排序。
+- 实现与验证。`points.js` 只更新动作分组。4180 Tuft & Paw 的 Toki 积分规则实测 Shopify Integration 在 Utility，Belonging 数量为 0，频率仍显示 Once per member。实际分组和动作行直达 914 ms、侧栏切入 923 ms。809／1280／1920 px 下页面无横向溢出。Points 界面与接口测试 12 项、类型、脚本语法及差异检查通过。
+
+### 2026-12-08 · F10 Membership 移除已连接的 Shopify 行
+
+- 需求与规格。按 Connections 的框选批注移除已连接 Shopify 行，保留 Toki / Loyalty 和 Shopify 需要处理时的引导。更新 12 月 7 日两项状态常驻约定。
+- 红测。4180 的 Connections 已就绪时仍有两个连接行，其中 Shopify settings 有 1 个，复现旧展示。补充已连接时只显示 Toki 行的浏览器断言。
+- 实现与验证。`resources.js` 仅在 Shopify 连接需要处理时生成 Shopify 行。4180 已验证 Connections 只显示 Toki / Loyalty、Connected 与 Loyalty settings，实际打开 Toki 设置并返回原页签。连接状态直达／页签切入约 743／101 ms，809／1280／1920 px 下无横向溢出。Membership 和集成状态测试 12 项、脚本语法及差异检查通过。自动 Chrome 未能启动，未连接分支的受控浏览器验收待跑。
+
+### 2026-12-08 · F10 Membership 按 Toki 状态单页展示
+
+- 需求与规格。按 Membership 批注移除 Connections 页签，连接就绪直接展示会员等级，待连接则显示说明和对应操作。取代两页签及此前隐藏已连接 Shopify 行的展示规则，沿用同店校验。
+- 红测。5 个界面断言在旧实现失败。已连接时旧书签仍打开 Connections，其他状态仍展示 Connections 状态列表。
+- 实现。`resources.js` 按 Shopify 同店校验和 Toki 状态渲染等级或单步连接引导，移除页签逻辑和专用 CSS。旧 Connections 地址直接显示当前状态。更新 `membership-test.check.cjs` 和关联设置入口断言。
+- 验证。4180 Tuft & Paw 实际显示三个等级及权益，侧栏进入和旧 Connections 地址都没有页签。809／1280／1920 px 无横向溢出。首条已存等级和权益直达 820／1398 ms，侧栏切入 1024／1237 ms，含浏览器控制开销。`npm test -- tests/dashboard/membership-page-read.test.ts tests/dashboard/integration-status.test.ts` 17 项通过，覆盖未连接、重新授权与验证失败；类型、脚本语法及差异检查通过。自动 Chrome 未能启动，受控浏览器用例待复验。
+
+### 2026-12-08 · F10 Membership 页头 Toki Connected
+
+- 需求与规格。按 Membership 页头批注，将同店已验证的连接状态放入右上角，沿用 Points 样式。沿用此前的单页及连接恢复规则。
+- 红测。已有等级的界面用例通过读取真实渲染函数复现页头缺少 Toki Connected，其他连接状态用例通过。
+- 实现与验证。Membership 和 Points 共用 `hub.js`／`hub.css` 的状态链接及徽标样式。4180 Tuft & Paw 的右上状态直达约 830 ms，侧栏切入 748／1142 ms，含浏览器控制开销。809／1280／1920 px 均右对齐，实点可进入 Loyalty 设置并返回。Membership、集成、Points 相关 30 项测试通过，类型、脚本语法及差异检查通过。
+
+### 2026-12-08 · DTC RealVoice Discovery 锁定规则摘要
+
+- 需求与规格。按抓取中展示批注，把锁定的编辑器换成规则摘要。核对同日「独立页签与明日规则」及编辑按钮位置约定，沿用未来规则和当前任务的区分。
+- 红测。`community-steps.check.cjs` 在 4180 Chrome 收到 Collecting posts 后仍找到平台选择器和关键词输入各 1 个，规则摘要为 0。
+- 实现。`community.js` 和 `community.css` 复用内容库的规则摘要组件。抓取中展示当前规则，结束后展示已安排规则，显式编辑仍用原字段、校验及提交接口。
+- 实操。4180 实库本次显示 Sync status unavailable，读取已存关键词的直达刷新／侧栏为 821／1688 ms。受控 Chrome 实点抓取中摘要、显式编辑、取消及保存，模拟抓取结束后显示待生效规则。
+- 验证。`community-steps.check.cjs` 三项定向通过，受控摘要关键词直达／页签切入 111／65 ms，长关键词与 150% 窄窗无溢出。`live-community.test.ts` 25 项通过。共享环境采集状态功能未就绪，真实运行态待验。
+
+### 2026-12-08 · F09／F10 Points 页签共用页头状态
+
+- 需求与规格。按兑换页头批注取消随页签切换的 Managed by Toki 标签，沿用同日 Toki Connected 连接入口以及兑换正文的会员和旧券链接。
+- 红测。`list-presentation.check.cjs` 在 4180 Chrome 直开兑换页签仍读到 Managed by Toki。
+- 实现。`points.js` 统一从已保存的积分来源及连接状态生成页头，保留草稿提示、审核信息及 Toki 连接设置链接。
+- 实操。4180 Tuft & Paw DTC 实点两个页签，均显示同一 Toki Connected 及链接地址，兑换正文的旧券入口可见。实际连接状态直达刷新／侧栏为 1031／849 ms，切换获取／兑换为 133／100 ms。
+- 验证。`list-presentation.check.cjs` 四项定向通过。`live-points.test.ts` 与 `points-workspace-ui.test.ts` 12 项通过。类型、脚本语法及差异检查通过。两页实测中超过一秒的样本见开发清单。
+
+### 2026-12-08 · DTC RealVoice 规则概览与按日内容库
+
+- 需求与规格。按 RealVoice UI/UX Optimization PRD 更新两个 DTC 页签，取代同日「两页与每日抓取状态」「Discovery 锁定规则摘要」「内容库日期选择器与当日抓取规则」及 New Posts 的展示约定。已登记开发清单和本版范围。确认现有运行快照和待生效日期可复用，外部调度时间与部分完成状态未接入，帖子由后台在完成回传时发布。
+
+### 2026-12-08 · F10 Membership 移除等级表标题行
+
+- 需求与规格。两条浏览器批注指向同一非空等级表的标题与标题容器。细化「F10 Membership 按 Toki 状态单页展示」，移除整行并保留表格及其无障碍区域名。已登记开发清单和本版范围。
+- 红测。RealVoice API 定向测试复现默认选最近历史日期、允许未来日期及平台筛选枚举全部平台，两项断言按预期失败。
+- 红测。`npm test -- tests/dashboard/membership-page-read.test.ts` 的已连接用例在旧实现中发现 `.panel-head`，新增断言按预期失败，其余 6 项通过。
+- 实现。`resources.js` 中正式 DTC 非空目录直接渲染等级与权益表，保留表格内距及 Membership levels 无障碍区域名。浏览器测试增加标题容器、标题和列头断言。
+- 实操与验证。4180 受控 Chrome 直达并实点侧栏 Membership，确认标题及整行容器移除，Level、Benefits、首条等级与权益可见。1024／1440／1920 px 和 1150 px／150% 的直达为 102–171 ms，切入为 80–130 ms。缩放后再缩窄至 890 px，无页面横向溢出。真实登录会话未复测。
+- 检查。Membership 与连接状态 Vitest 18 项通过，脚本语法及差异检查通过。Chrome 的连接引导用例在 Toki 提示文字的换行断言失败。全仓类型检查在 RealVoice 的 `src/api/admin-community.ts:172` 报 TS2339。
+- 红测。4180 Chromium 新用例在旧页面未能定位所要求的只读 Discovery rules 及按日结果入口。保留后续对完整交互的浏览器断言。
+- 实现。两个页签接入只读规则、未来规则差异和草稿保护、按日快照与三列表格、帖子详情及局部轮询刷新。4180 受控 Chromium 9 项和关联 Vitest 41 项通过，隔离数据库的租约／规则校验通过。
+- 实操与红测。Tuft & Paw 实库今天有 1 条 YouTube 帖子，昨天显示不同规则和 0 条帖子。初测内容库直达／切入／YouTube 筛选为 1530／1393／1680 ms。发现专用状态 RPC 缺失时两页状态不一致，新 API 测试复现 503，现有任务表中有真实运行记录。
+- 查询与验证。内容库并行读取所选日快照及帖子索引，按已有入库发布时间排序。当天完整结果已在页面时，即时绘制平台筛选并向服务端复核。专用状态函数缺失时按已授权品牌的最新运行记录读取实际日期和状态，补充的红测已通过。在共享库实测两页均显示 12 月 8 日已完成，View results 打开该日。实点 YouTube、关闭详情、前一天、Today 和取消编辑。昨天真实规则与今天不同，首条真实帖子及其原帖链接可读。
+- 计时。4180 Tuft & Paw DTC 应用内浏览器测绘制可见，外部计时含浏览器控制开销。Discovery 已存 tuft & paw 直达 665 ms、侧栏 1124 ms、页签切入 731 ms。Content Library 首条真实帖子直达 752–873 ms、页签切入 936–1144 ms、YouTube 筛选 116 ms、从历史日期返回 Today 941 ms。1265 px 视口及 971 px 表格容器均无横向溢出。侧栏与内容库页签有样本超过一秒。4180 受控 Chromium 覆盖 809／1280／1920 px 和 1150 px／150%；首帖直达／页签切入／日期切入 97–113／48–65／46–63 ms。
+- 验证。RealVoice 两页、授权、Amazon 及旧 Analytics 入口相关 Chromium 14 项通过。RealVoice 关联 Vitest 46 项及隔离库租约与发布测试 1 项通过。类型、Build、JS 语法及差异检查通过。项目未定义 Lint 脚本。真实的未来规则写入和运行中结果到达使用受控浏览器与隔离库验收，共享库见到的当前任务已完成。
+
+### 2026-12-08 · D02 Brand appearance 紧凑布局
+
+- 需求与规格。按 Brand identity 页面批注重新组织 Logo、品牌名与主辅色。沿用「图片直接上传」「Logo 推荐主副色」的功能，修改此前全宽纵向布局。已登记开发清单和本版范围。
+- 红测。Chromium 在 809 px 复现旧版品牌名与主辅色控件均宽 533 px，四项逐行排布。紧凑宽度断言按预期失败。
+
+### 2026-12-08 · DTC RealVoice Discovery 分字段格式提示
+
+- 需求与规格。按 Discovery 批注，为 `#tuft & paw` 和 `@tuft & paw` 分别在字段下说明允许的字符，保留输入并阻止发送无效保存请求。品牌名可以继续作为关键词。登记开发清单和本版范围，细化必填提示和规则编辑的保存反馈。
+- 红测。4180 Chromium 输入 `#tuft & paw` 后按 Enter，旧表单将输入清空并转为标签，保留输入断言失败。`live-community.test.ts` 的两个写接口用例都收到通用错误，逐字段消息断言失败。
+- 实现。`community.js` 和 `community.css` 复用字段提示样式，校验无效输入并定位对应字段。`src/hommio/community-discovery.ts` 分别返回标签和账号格式的错误消息，沿用原字符限制。
+- 实操。4180 Tuft & Paw DTC 登录会话在下一轮编辑中分别按 Enter，两个字段显示不同提示且保留输入。将标签改为 `#tuftandpaw` 后只清除标签提示，随后取消测试草稿。已存关键词 `tuft & paw` 直达／侧栏切入为 830／969 ms，含浏览器控制开销。
+- 验证。`community-steps.check.cjs` 的格式、必填和下一轮编辑三个 Chromium 用例通过。格式用例覆盖 809／1280／1920 px 和 1150 px／150% 缩放，确认直接保存定位首个无效字段、错误各自消失，合法值按首次或下一轮规则保存。受控已存关键词直达／侧栏切入为 101–104／40–65 ms。RealVoice 相关 Vitest 41 项、`npm run typecheck`、JS 语法及差异检查通过。
+- 实现。`insights.js` 和 `insights.css` 将四个字段组织成自适应两列。面板最大宽度 608 px，品牌名 240 px，主辅色控件各 176 px。Logo 缩略图与图片操作保持同行，说明和推荐色在各自字段下方。
+- 实操。4180 Tuft & Paw DTC 在 1280 px 查看已存名称和主色，面板实际 608 × 302 px，整页没有横向溢出。实点打开并取消两种选色器，经侧栏切入。以已存名称和主色绘制可见计时，直达 833 ms、侧栏 117 ms，含应用内浏览器控制开销。
+- 验证。`identity-colors.check.cjs` 和 `brand-identity-defaults.check.cjs` 共 3 项通过，覆盖 809／1280／1920 px、1150 px／150% 缩放和 570 px 窄窗，以及上传替换、两种色值操作和 DTC／Amazon 保存读回。Brand identity 关联 Vitest 8 项、类型、JavaScript 语法和差异检查通过。
+
+### 2026-12-08 · F14 Banner Creative 图片替换与按钮文字
+
+- 需求与规格。按 Creative 两条批注，取消独立删图，加入 Click to action，默认 Shop now。核对 F14 图片及背景色流程，复用 CTA 的现有消费者合同和两个持久化 JSON 字段。已登记开发清单和本版范围。
+
+### 2026-12-08 · F07 More 品牌商品排序页
+
+- 需求与规格。按排序设置两条批注，主标题取当前品牌名，移除 More products 并把原预览入口移到表单下。更新同日「移动 DTC Featured on For You 到 Settings → For You」的展示约定，沿用路径、保存和预览定位。
+- 红测。4180 Chromium 的 Creative 仍显示 Remove Image，排序设置仍显示 More products；两个新断言按预期失败。Campaign API 红测复现保存时原样传递带首尾空格的 CTA。
+
+### 2026-12-08 · DTC RealVoice Discovery 执行周期
+
+- 需求与规格。按 Discovery status 批注，为最近一轮补充实际执行起止时间和新增数，沿用已完成、进行中和异常状态。核对「DTC RealVoice 规则概览与按日内容库」和状态读取回退。实际开始使用 `started_at`，旧记录无该字段时明确显示不可用。登记开发清单和本版范围。
+- 红测。4180 Chromium 在已完成的跨日任务卡内找不到结束时间；`live-community.test.ts` 的兼容读取用例复现缺少开始时间和新增帖数。
+- 实现。`community.js` 和 `community.css` 在状态卡显示北京时间起止和新增数，时间行可换行。`admin-community.ts` 的兼容读取补齐开始时间和新增数；缺少开始列时读取其余列，库表文档已同步。
+- 实操与性能红测。4180 Tuft & Paw 真实周期于北京时间 12:14 完成，新增 1 条，旧记录没有开始时间。点击 View results 打开了 12 月 8 日。完成字段直达／侧栏切入为 1529／1571 ms，随后接口测试复现兼容读取重复请求已确认缺失的函数或列。
+- 优化。`admin-community.ts` 对同一数据库客户端短期复用缺失函数和列的判断，每次仍按当前会话品牌核对授权并读取真实运行字段。
+- 验证。4180 已登录品牌以真实结束时间复测直达 739–847 ms、侧栏 782–920 ms，含浏览器控制开销。实点 Edit next rules、Cancel、View results，确认编辑状态仍显示该轮结束时间，内容库打开同日真实帖子。`community-steps.check.cjs` 和 `community-live-workspace.check.cjs` 共 15 项通过。RealVoice 相关 Vitest 42 项、类型、JS 语法及差异检查通过。完整起止和零新增用受控浏览器覆盖，真实记录缺少开始时间。
+
+#### F14 Banner Creative 实现与验收
+
+- 实现。`magnets.js` 将已有图片操作改为 Replace Image，移除独立清空动作并保留取消候选。Click to action 随草稿、Review 和发布读取同一字段。`admin-campaigns-live.ts` 去除首尾空白，校验 80 字符限制，并在保存空白时使用 Shop now。同步更新库表与消费者合同。
+- 实操。4180 Tuft & Paw 的 Shop Now! 实际图片及 CTA 直达 883 ms，从编辑向导切入 Creative 73 ms，计时含浏览器控制开销。已确认图加载，Replace Image 可达，默认 Shop now，临时编辑后 Review 显示新文案。未保存或发布共享活动。
+- 验证。三项 Creative Chromium 用例覆盖历史图、上传、取消、裁切、分组草稿读回、发布请求及 809／1280／1920 px 和 150% 缩放。5173 实际消费者预览渲染受控 CTA。Campaign 发布隔离库测试、相关 Vitest 及类型检查通过。
+
+#### F07 More 品牌商品排序页实现与验收
+
+- 实现。`featured-products.js` 共用工作区品牌资料读取，将主标题显示为 More 加已存品牌名。移除副标题，将原 Preview on For You 移到排序表单底部，继续直达已发布预览的 More 区。
+- 实操。4180 Tuft & Paw 显示 More Tuft & Paw 和已存 Price: low to high。品牌标题与规则直达／侧栏切入 978／98 ms，含浏览器控制开销。实点底部按钮，手机预览显示 More Tuft & Paw。
+- 验证。排序 Chromium 覆盖底部预览和实际 More 区、窄窗、大屏、150% 缩放、只读和保存回读。与 CTA 合计 35 项相关 Vitest、4 项 Chromium 和 1 项隔离库测试通过。JavaScript 语法和差异检查通过。
+
+### 2026-12-08 · F07 商品排序侧栏使用品牌名
+
+- 需求与规格。按侧栏 For You 批注，将标签改为 For 加当前品牌名，细化同日「F07 More 品牌商品排序页」。已登记开发清单和本版范围。
+- 红测。Chromium 从 Products 打开工作区后，侧栏仍为 For You，等待 For QA Store 的断言按预期失败。
+- 规格更新。按随后对 More Tuft & Paw 页标题的批注，侧栏文字改为与页标题一致的 More 加品牌名，取代本条最初的 For 约定。4180 实库复现侧栏为 For Tuft & Paw、页标题为 More Tuft & Paw。
+- 红测。Chromium 等待 More QA Store 侧栏入口超时，复现最新文案要求与当前 For QA Store 的差异。
+- 实现与验证。`hub.js` 和 `featured-products.js` 共用现有会话的品牌名及显示文案，刷新品牌资料时同步侧栏和页标题。4180 Tuft & Paw DTC 实点侧栏 More Tuft & Paw，页标题同名，选中状态正确。已存商品排序直达／侧栏切入 583／519 ms，含浏览器控制开销。Chromium 通过品牌名刷新、长名称、窄窗、150% 缩放及 Amazon 渠道可见性，类型和差异检查通过。
+
+### 2026-12-08 · F05 Preview 标题与投放详情精简
+
+- 需求与规格。按三条 Preview 批注，标题统一写为 Consumer’s View，移除 Not shown 和 Surveys not shown 两个折叠区。核对「F05 Preview 布局与组件统一」和 Audience／Banner 草稿的已有约定，保留当前投放项目、超出前五位的 Banner、草稿提示与交卷模拟。已登记开发清单和本版范围。
+- 红测。4180 受控 Chromium 读到旧标题、1 个 Not shown 折叠区和 1 个 Surveys not shown 折叠区。交卷模拟用例在检查旧问卷折叠区时也按预期失败。
+- 实现。`profile-preview.js` 更新预览标题并移除两处折叠区的渲染，继续使用原场景数据、投放顺序和交卷模拟操作。
+- 实操。4180 Tuft & Paw DTC 实点侧栏 Preview，核对 Consumer’s View、手机内已发布的 Shop Now!、可投放问卷及交卷模拟输入。两个未展示折叠区均无。真实 Banner 直达／侧栏为 642–1644／866–2485 ms，含浏览器操作开销，有样本超过一秒。
+- 验证。`profile-preview-layout.check.cjs` 与 `survey-audience-editor.check.cjs` 的三项定向 Chromium 通过，覆盖两个渠道、窄窗、常规、大屏、150% 缩放、Banner 键盘切换及交卷模拟。受控 Banner 直达／侧栏为 149–179／80–98 ms。两份关联 Vitest 共 59 项通过，类型、JS 语法及差异检查通过。
+
+### 2026-12-08 · F05 Preview 移除历史交卷模拟
+
+- 需求与规格。两条批注指向同一个 Simulate a previous card submission 折叠区，移除入口、表单和页面操作。取代同日「F05 Preview 标题与投放详情精简」保留交卷模拟的决定。已登记开发清单和本版范围，Earn surveys 继续按 Audience 展示可填写问卷。
+- 红测。4180 Chromium 的布局和问卷 Audience 用例均发现一个历史交卷模拟入口，零个入口的断言按预期失败。
+- 实现。`profile-preview.js` 移除折叠区、表单事件、页面暂存和请求中模拟提交字段。`profile-preview.css` 移除专用表单样式。服务端预览接口与问卷资格判断继续使用原实现。
+- 实操。4180 Tuft & Paw DTC 侧栏进入 Preview 并切换 Audience，确认 Earn surveys 只有可填写问卷 TestSurvey1。已发布 Shop Now! 直达 633 ms、侧栏 865–1056 ms，含浏览器控制开销。
+- 验证。`profile-preview-layout.check.cjs` 与 `survey-audience-editor.check.cjs` 的三项 Chromium 通过，覆盖 DTC、Amazon、窄窗、大屏、150% 缩放及问卷空态与适用人群切换。相关 Vitest 59 项、类型、JS 语法及差异检查通过。
+
+### 2026-12-08 · F13 Integrations 移除 Recharge 卡片
+
+- 需求与规格。按 Recharge 卡片批注删除正式 DTC Integrations 总览中的该卡。取代 F13「同一组网格显示四张卡」的规则。核对 Setup Status 与 Quikr 的独立订阅入口，已登记开发清单和本版范围。
+
+### 2026-12-08 · DS01 品牌后台隐藏装饰性分隔线
+
+- 需求与规格。按全项目去分隔线的要求，DTC 和 Amazon 工作区以留白、对齐和已有底色分组。更新 D10 Resources 导航、DS01 Analytics 区块、D07 Survey 结果页及 Products 导入预览的旧分隔线约定。规格已登记在开发清单、本版范围和 DS01 组件规范。
+- 红测。Chromium 的正式 DTC 总览返回 Shopify、Toki、Recharge、Klaviyo，三卡断言按预期失败。
+- 红测。4180 Chromium 三项按预期失败。Resources 仍有可访问分隔线，Analytics 主区块仍有底线，Survey 答卷分析仍有上边线。
+- 实现。在 `docs/design/brand-hub-v1.1/` 的共享导航、表格、对话框和各业务模块样式中移除装饰性单边描边。Resources 以 Quikr 上方留白维持原分组，Audience 的 OR 文字维持原对齐。控件边框、独立卡片和选中状态继续由原样式显示。
+- 实现。`insights.js` 从正式总览过滤 Recharge，并将正式条件集成卡片限定为 Toki。Setup Status 及 Quikr 的订阅入口沿用原读写。
+- 实操。4180 Tuft & Paw DTC 核对总览只显示 Shopify、Toki、Klaviyo，实点 Loyalty Integration 进入设置，并从 Setup Status 找到 Subscription Portal Link。Shopify Connected 直达 1035–1105 ms、侧栏切入 1076–1146 ms，含浏览器控制开销的外部计时超过 1 秒。
+- 验证。5 项 Chromium 通过，覆盖三卡、Loyalty 操作、Amazon、Quikr 订阅及 809／1280／1920 px、1150 px／150% 缩放。11 项 Integration Status 测试通过。Setup Status API 的 8 项通过，另有一项优惠券状态断言预期 Imported、实为 Not Applicable，该用例与服务端代码未参与本次改动。类型、JavaScript 语法及差异检查通过。
+
+### 2026-12-08 · F13 Integrations 连接状态旁三点菜单
+
+- 需求与规格。按 Shopify Actions 批注，把已连接集成卡片的菜单改成状态标签右侧的三点图标，沿用 F13 连接状态与菜单动作。开发清单和本版范围已登记。
+- 红测。Chromium 在 Klaviyo 待刷新连接下读到 Actions 文字，图标菜单的断言按预期失败。
+
+### 2026-12-08 · F05 Preview 的 Banner Draft 标签
+
+- 需求与规格。按 Preview 批注，将 Campaign draft 改为 Banner Draft。核对「F05 Preview 按已保存的 Audience 浏览 Banner」并更新其字段命名约定。已登记开发清单和本版范围。
+- 红测。4180 Chromium 的布局用例找不到名为 Banner Draft 的选择框，断言按预期失败。
+- 实现。`profile-preview.js` 通过共用字段函数更新可见标签和无障碍名称，相关浏览器用例同步更新选择器。
+- 实操。4180 Tuft & Paw DTC 选择 Banner Draft 的已存草稿 What!，手机预览显示该草稿，清空恢复 Shop Now!。真实已发布 Banner 直达／侧栏 768／767 ms，含浏览器控制开销。
+- 验证。定向 Chrome 3 项通过，验证 DTC／Amazon 新标签、桌面及缩放、选择与清空草稿，以及 Banner 编辑器快照入口。59 项 Vitest、类型、JS 语法及差异检查通过。
+- 实现。正式卡片复用现有三点菜单，在 Shopify、Klaviyo、Toki 及可管理的 Amazon 卡片中把菜单放到状态标签右侧。直接连接和重试按钮继续使用原控件。
+- 实操。4180 Tuft & Paw 检查三张已连接卡片的顶部菜单，Shopify 图标同 Connected 标签垂直对齐。用方向键打开、Escape 关闭，再实点 Settings 进入 Shopify 设置。含浏览器控制开销的 Connected 直达／侧栏计时为 1115／1124 ms，未证实一秒达标。
+- 验证。Chromium 4 项及 150% 缩放复验通过，涵盖三点图标、焦点恢复、断开确认／取消、只读状态、Toki 及 Amazon。11 项 Integration Status、类型、语法和差异检查通过。
+- 实操和计时。4180 Tuft & Paw DTC 以首条已存商品、Active Household、填答卡数和题干、订单购买数量测直达和切入，结果见开发清单。确认侧栏和顶栏、商品行与页脚、报告区块、问卷概览与答卷分析，以及订单详情的商品和配送分隔线均为 0。实际点击侧栏、View results、View survey、订单详情和 Order timeline，确认状态和折叠可用。
+- 验证。`node --test --test-concurrency=1 --test-name-pattern=…` 的 Analytics、Banner Audience、Products 导入与清单、Resources 导航及 Survey 定向用例共 7/7，覆盖 809／1024／1440／1920 px 与 150% 缩放，以及两渠道。`npm test -- tests/dashboard/{brand-workspace-entry,points-workspace-ui,live-analytics,live-survey,admin-products-catalog}.test.ts` 共 85 项通过。`npm run typecheck`、JavaScript 语法及 `git diff --check` 通过。额外尝试的旧 Hosted Analytics 用例无登录会话，实际 302 回登录。两项旧 Orders 用例指向停用的 4178，已用 4180 的真实订单完成对应桌面操作。
+
+### 2026-12-08 · F13 Integrations 同步时间随平台名称展示
+
+- 需求与规格。按两条 Last sync 批注，将同步时间移至平台名正下方，并取消独立分隔区块。已核对 F13 卡片与同步数据口径，并登记开发清单和本版范围。
+
+### 2026-12-08 · F05 Preview 下拉框默认样式
+
+- 需求与规格。按 Audience 和 Banner Draft 两条批注，默认展示与已选择状态使用相同控件色。检查确认选项读取期间两处临时使用原生禁用样式。细化「F05 Preview 布局与组件统一」的加载约定，保留失败提示与重试。已登记开发清单和本版范围。
+- 红测。延迟 4180 下拉选项响应时，Chromium 读到两个选择框都是 disabled，预期为两个正常控件。
+- 实现。`profile-preview.js` 在等待选项时显示原默认值和标准下拉框，并标记加载状态。选项到齐后保留键盘焦点，读取失败仍显示原错误和重试。
+- 实操。4180 Tuft & Paw DTC 核对默认控件样式，实选 QA 826 · One shopper、What! 并分别清空。已发布 Shop Now! 直达 438 ms，侧栏切入 742–1094 ms，含浏览器控制开销。
+- 验证。`profile-preview-layout.check.cjs` 四项 Chromium 通过，覆盖延迟响应、默认和选中态、焦点、独立重试、DTC／Amazon 及桌面缩放。相关 Vitest 59 项、类型、JS 语法和差异检查通过。
+- 失败测试。`integration-cta.check.cjs` 的连接卡片用例在旧布局下找不到平台名下方的同步值，断言预期 1，实际 0。
+- 实现。`insights.js` 将正式卡片的 Last sync 放入平台标题组，`insights.css` 统一使用无边框的辅助文字。同步值沿用现有显示口径。
+- 实操。4180 Tuft & Paw DTC 验证 Shopify 和 Klaviyo 的同步文字均在名称下，未出现分隔线或独立区块。打开并关闭 Shopify 三点菜单。Shopify Connected 直达与侧栏计时 2869／1259 ms，含浏览器控制开销。
+- 验证。`integration-cta.check.cjs` 3 项、`setup-checklist.check.cjs` 的 DTC Integrations 定向用例、Integration Status 11 项、类型检查、JS 语法与差异检查均通过。真实非空同步时间及一秒目标待复测。
+
+### 2026-12-08 · DS01 / F13 Shopify Logo 资源统一
+
+- 需求与规格。根据 Shopify 设置批注核对「全站服务商图标与名称」。旧 PNG 有两个同内容副本，设置按钮和旧后台共用组件在引用。目标是现有集成卡片和授权确认页共用的 `shopify-logo.png`。已登记开发清单和本版范围。
+- 失败测试。`integration-cta.check.cjs` 定向用例确认 Shopify 按钮实际引用 `shopify-icon.png`，与已加载的集成卡片 Logo 不同。旧 `settings-native.check.cjs` 全套先在 Brand identity 的 Open preview 断言超时，因此用定向用例验证本次替换。
+- 实现。`insights.css` 与 `src/dashboard/components/shared.jsx` 引用现有 `shopify-logo.png`，引用路径分别符合 Brand Hub 样式表及站点静态资源规则。
+- 实操。4180 Tuft & Paw DTC 断开按钮使用与标题相同且已加载的 Logo。打开并取消确认，再由 Integrations 卡片进入设置。真实店铺直达／切入计时 3003／1115 ms，含浏览器控制开销。
+- 验证。Chromium 两项定向用例、`npm test -- tests/shopify/public-install.test.ts tests/dashboard/integration-status.test.ts` 的 23 项、`npm run typecheck`、脚本语法和 `git diff --check` 通过。全仓库源代码未检出 `shopify-icon.png` 引用。
+
+### 2026-12-08 · F09／F10 Points 精简兑换正文
+
+- 需求与规格。按兑换页签两条批注，移除 Toki manages new rewards. 和 View membership。取代「Points 页签共用页头状态」保留这两项的决定，保留旧 Shopify 券入口和共用页头状态。已登记开发清单和本版范围。
+- 红测。4180 Chromium 仍找到 1 条 Toki 说明和 1 个 View membership 入口，两个零数量断言按预期失败。
+- 实现。`points.js` 的正式 Toki 兑换正文直接显示原有历史券链接。继续沿用共用页头状态和 Coupons 路由。
+- 实操。4180 Tuft & Paw DTC 核对两处正文元素已移除并实点旧券链接，看到首张历史券的 Closed to new claims。兑换直达／从获取页签切入 823／86 ms，侧栏进入获取 1041–1554 ms，旧券直达／链接切入 1019／526 ms，含浏览器控制开销。
+- 验证。`list-presentation.check.cjs` 五项定向 Chromium 通过，覆盖连接状态、兑换页签键盘切换、桌面缩放、旧券及 Hommio 兑换规则。相关 Vitest 12 项、类型检查、JS 语法和差异检查通过。
+
+### 2026-12-08 · DS01／F09 Points 底部操作栏移除外框
+
+- 需求与规格。按 Points 底部操作栏批注，移除 Discard 和 Review changes 外围容器的边框。核对 DS01 隐藏装饰性分隔线和 Points 草稿操作，已登记开发清单和本版范围。
+- 红测。4180 受控 Chromium 编辑规则后，底栏四个边的计算宽度均为 1 px，预期为 0。
+- 实现。`points.css` 移除共用底部操作栏的边框声明，沿用固定位置和按钮样式。
+- 实操。4180 Tuft & Paw DTC 实际输入 Open card 临时分值，确认外框消失、按钮可用，打开审核后取消并放弃草稿。实库 Open card 为空，字段直达／侧栏为 1363／1682 ms，含浏览器控制开销，非空分值用受控浏览器验证。
+- 验证。`list-presentation.check.cjs` 两项定向 Chromium 通过，计算样式确认底栏四边为 0，按钮边框与固定位置仍在，草稿、审核和受控发布正常。受控 8 分直达／侧栏为 138／75 ms。相关 Vitest 12 项、类型、JS 语法及差异检查通过。
+
+### 2026-12-08 · F09 Points 审核逐项编号
+
+- 需求与规格。按 Review Points changes 批注，把本轮待发布的全部动作和券门槛按表格顺序连续编号，显示具体配置及前后值。核对现有 Points 一次审核发布和固定频次规则，已登记开发清单和本版范围。
+- 红测。4180 受控 Chromium 同时编辑三项动作和一项券门槛，旧审核没有编号清单，四条预期项目断言失败。
+- 实现。`points.js` 复用规则表的分组顺序与固定频次，按本轮发布差异生成编号清单，`points.css` 以标签和数值两列排版。发布请求沿用现有数据与顺序。
+- 缩放验证。四条待发布项在 150% 下复现审核底部按钮超出视窗。限定该弹窗按可用视窗高度收缩，长清单在正文内滚动。
+- 实操。4180 Tuft & Paw DTC 倒序输入两个动作的测试值，审核按表格顺序编号并显示启用状态、分值与上限。取消并放弃草稿，原分值仍为空。实库未配置状态直达／侧栏 1935／1238 ms，含浏览器控制开销。
+- 验证。`list-presentation.check.cjs` 与 `toki-program.check.cjs` 三个定向 Chromium 用例通过，涵盖四条混合变更、150% 缩放下最后一项和底部按钮可达、取消及受控发布。受控 8 分直达／侧栏 143–184／83–151 ms。相关 Vitest 12 项、类型检查、JS 语法及差异检查通过。
+
+### 2026-12-08 · DTC RealVoice Change Rules 按钮文案
+
+- 需求与规格。根据 Discovery 概览批注，用 Change Rules 替换「DTC RealVoice 规则概览与按日内容库」的 Edit next rules 按钮文案。登记开发清单、本版范围及关联提示。
+- 失败测试。`community-steps.check.cjs` 的下一轮规则编辑用例在旧界面找不到 Change Rules，按预期超时。
+- 实现。`community.js` 使用 Change Rules 按钮名，`admin-community.ts` 的已安排规则提示同步更新。浏览器用例以新名称定位同一操作。
+- 实操与验证。4180 Tuft & Paw DTC 点击 Change Rules、Cancel 并从侧栏返回，真实已存关键词计时 1555／1333 ms，含浏览器控制开销。`community-steps.check.cjs` 与 `community-live-workspace.check.cjs` 的 7 项定向用例、`npm test -- tests/dashboard/live-community.test.ts` 的 31 项、类型、脚本语法及差异检查通过。
+
+### 2026-12-08 · DTC RealVoice 规则自动沿用提示
+
+- 需求与规格。按 Discovery 概览的规则提示批注，补充已存规则自动沿用，并明确修改需保存且从下一轮生效。细化同日规则概览规格，登记开发清单及本版范围。
+- 失败测试。`community-steps.check.cjs` 读取原提示，只观察到下一轮生效，未显示自动沿用和保存条件。
+- 实现。`community.js` 在 Discovery rules 下方原位置展示两句英文提示，复用原布局及锁图标。
+- 实操与验证。4180 Tuft & Paw DTC 显示新文案，编辑和取消后返回相同提示。已存关键词直达和侧栏切入为 793／1021 ms，含浏览器控制开销。`community-steps.check.cjs` 两项定向用例、桌面换行断言、`npm run typecheck`、脚本语法及差异检查通过。
+
+### 2026-12-08 · DTC RealVoice Content Library 平台单选
+
+- 需求与规格。合并同一平台横排上的两条批注，用紧凑单选下拉取代原展示，细化「DTC RealVoice 规则概览与按日内容库」。保留 All、日期范围、平台独立筛选和当日数量。已登记开发清单和本版范围。
+- 失败测试。`community-steps.check.cjs` 的按日内容库用例在旧界面无法定位 Platform 下拉，按预期超时。
+- 实现。`community.js` 使用当天平台与现有查询生成单选控件，放在帖子标题的操作区。`community.css` 复用全局 select 样式和间距。切换和局部刷新保留可用焦点，浏览器用例改为选择平台并检查数量及日期重置。
+- 实操。4180 Tuft & Paw DTC 查看已存 YouTube 帖子，切到 TikTok 核对 0 posts，再切 YouTube 核对 1 post，前一天自动重置 All。首帖直达／页签切入／筛选分别为 1027／926／61 ms，含浏览器控制开销。
+- 验证。`community-steps.check.cjs` 三项定向浏览器用例、`npm test -- tests/dashboard/live-community.test.ts` 的 31 项、`npm run typecheck`、脚本语法及差异检查通过。

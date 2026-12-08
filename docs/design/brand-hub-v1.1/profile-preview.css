@@ -12,7 +12,6 @@
   padding-inline: 0;
   padding-block: var(--space-2);
   min-height: calc(var(--control-md) + var(--space-4) + 1px);
-  border-bottom: 1px solid var(--line);
 }
 .pp-profile .panel-body { padding: 0; }
 .pp-form-section {
@@ -20,7 +19,6 @@
   gap: var(--space-3);
   padding-block: var(--space-3);
 }
-.pp-form-section + .pp-form-section { border-top: 1px solid var(--line); }
 .pp-form-section h3 + p { margin-top: var(--space-1); }
 .pp-control-group { display: grid; gap: var(--space-1); }
 .pp-layout .field :is(select,input:not([type=checkbox])) { width: 100%; }
@@ -100,7 +98,6 @@
   padding-block: var(--space-4);
 }
 .pp-delivery-section:first-child { padding-top: 0; }
-.pp-delivery-section + .pp-delivery-section, .pp-delivery-meta { border-top: 1px solid var(--line); }
 .pp-delivery-meta { display: grid; gap: var(--space-1); padding-top: var(--space-3); }
 .pp-placements { display: grid; gap: var(--space-1); }
 .pp-placement {
@@ -135,7 +132,6 @@
 .pp-placement-text { display: grid; gap: var(--space-1); }
 .pp-placement-text small { color: var(--text-tertiary); }
 .pp-survey-list { margin: 0; padding-inline-start: var(--space-4); }
-.pp-inline-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
 .pp-disclosure summary {
   display: flex;
@@ -161,8 +157,6 @@
   gap: var(--space-2);
 }
 .pp-disclosure-body { padding: var(--space-2); }
-.pp-disclosure-body .field { width: 100%; }
-.pp-disclosure-body .btn { max-width: 100%; text-align: start; }
 
 @container preview-result (min-width: 33rem) {
   .pp-result-body { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }

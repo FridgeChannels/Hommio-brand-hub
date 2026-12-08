@@ -80,6 +80,7 @@ test('Hosted Amazon Community uses the revised storefront, review library and pr
         }
         return route.fulfill({ json: {
           channel, enabled: true, sync, mode: 'default', sources: [], tags: [], availableTags: [],
+          discovery: channel === 'dtc' ? {revision:0,criteria:{platforms:[],keywords:[],hashtags:[],accounts:[]}} : null,
           posts: channel === 'amazon' ? [
             { id: '1', title: 'Great on a long day', author: 'A. Review', body: review, source: 'amazon_review', rating: 5,
               posted_at: '2026-12-02T12:00:00Z', product_title: 'Honey oat bars',
@@ -254,7 +255,7 @@ test('Hosted DTC Discovery keeps the platform choices and search fields of the s
         if (route.request().method() === 'POST') {
           const payload = route.request().postDataJSON();
           updates.push(payload);
-          discovery = {revision:discovery.revision+1,criteria:payload.criteria};
+          discovery = {...discovery,nextRules:{revision:discovery.revision+1,criteria:payload.criteria,effectiveOn:'2026-12-09'}};
           return route.fulfill({json:{discovery}});
         }
         return route.fulfill({json:{channel:'dtc',enabled:true,discovery,posts:[]}});
@@ -275,6 +276,8 @@ test('Hosted DTC Discovery keeps the platform choices and search fields of the s
       const main = page.locator('main');
       const picker = main.getByRole('button',{name:'Select platforms',exact:true});
       const menu = main.getByRole('group',{name:'Platforms',exact:true});
+      const edit = main.getByRole('button',{name:'Change Rules',exact:true});
+      await edit.click();
       await picker.click();
       const options = menu.locator('label');
       assert.deepEqual(await options.evaluateAll(labels => labels.map(label => [label.querySelector('input').dataset.platform,
@@ -305,14 +308,14 @@ test('Hosted DTC Discovery keeps the platform choices and search fields of the s
       assert.equal(await page.evaluate(key=>localStorage.getItem(key),sampleKey),sampleState);
       assert.doesNotMatch(await main.innerText(),/mockdata|sample workspace|sample only/i);
 
-      await main.getByRole('button',{name:'Save settings',exact:true}).click();
-      await page.getByText('Discovery settings saved.',{exact:true}).waitFor();
+      await main.getByRole('button',{name:'Save changes',exact:true}).click();
+      await page.getByText('Discovery rules updated.',{exact:true}).waitFor();
       await page.reload({waitUntil:'domcontentloaded'});
-      const tag = main.getByRole('button',{name:'Remove @example',exact:true});
+      const tag = main.getByRole('region',{name:'Upcoming changes'}).getByText('@example',{exact:false});
       const direct = await visibleAt(tag);
       const discoveryUrl = page.url();
       await next.click();
-      assert.deepEqual(updates.map(update=>[update.action,update.revision]), [['save-discovery',1]]);
+      assert.deepEqual(updates.map(update=>[update.action,update.revision]), [['save-next-discovery',1]]);
       assert.deepEqual(updates[0].criteria,{platforms:['YouTube','Instagram'],keywords:['saved topic','oat bars'],hashtags:[],accounts:['@example']});
       await main.getByRole('heading',{name:'No content yet.',exact:true}).waitFor({timeout:7500});
       const clicked = await navigateWithin(page,main.getByRole('link',{name:'Discovery',exact:true}));

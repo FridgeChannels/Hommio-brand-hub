@@ -326,7 +326,6 @@
       const id=card.dataset.conditionalIntegration;
       const task=preferences?.tasks?.[id];
       const status=card.querySelector('[data-integration-status]');
-      const actions=card.querySelector('[data-integration-actions]');
       const error=card.querySelector('[data-conditional-error]');
       const hint=card.querySelector('[data-conditional-hint]');
       const retry=button('Try again','setup-retry-preferences');
@@ -340,18 +339,20 @@
       hint.hidden=!hint.textContent;
       if(preferenceError||!task){
         status.innerHTML=badge('Could not verify');
-        actions.innerHTML=preferenceError?.status===401?H.settingsSignIn():retry;
+        H.setIntegrationCardActions(card,preferenceError?.status===401?H.settingsSignIn():retry);
         continue;
       }
       const state=id==='subscription'?(configured?'Configured':'Not configured'):(configured?'Connected':'Not connected');
       status.innerHTML=badge(unavailable?'Could not verify':state);
-      if(!preferences.canWrite){actions.innerHTML=unavailable?retry:'';continue;}
+      if(!preferences.canWrite){H.setIntegrationCardActions(card,unavailable?retry:'');continue;}
       const choice=(name,value)=>button(name,'setup-choice',{attrs:{'data-task':id,'data-value':String(value),'aria-label':name+' '+label(id)}});
       const path=card.querySelector('.in-provider-title').getAttribute('href');
       const setupLabel=id==='subscription'?(configured?'Edit portal link':'Configure portal link'):(configured?'Loyalty settings':'Connect Toki');
-      actions.innerHTML=H.actionMenu(label(id),link(setupLabel,path),
+      const besideStatus=configured&&!unavailable;
+      const menu=besideStatus?H.rowActionMenu:H.actionMenu;
+      H.setIntegrationCardActions(card,menu(label(id),link(setupLabel,path),
         needsShopify?link('Shopify settings',integrations+'/shopify',{provider:'shopify'}):'',
-        unavailable?retry:'',skipped?choice('Resume setup',true):choice('Skip in setup',false));
+        unavailable?retry:'',skipped?choice('Resume setup',true):choice('Skip in setup',false)),besideStatus);
     }
   }
   H.afterRender(({path:current})=>{

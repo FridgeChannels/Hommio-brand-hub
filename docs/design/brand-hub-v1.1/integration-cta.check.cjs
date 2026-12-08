@@ -27,10 +27,31 @@ async function disconnected(page, provider) {
   return connect;
 }
 
+async function compactSync(target) {
+  const sync = target.locator('.in-provider-identity [data-integration-sync]');
+  assert.equal(await sync.count(), 1, 'Last sync belongs beneath the platform name');
+  assert.equal(await sync.innerText(), '—');
+  const layout = await sync.evaluate(value => {
+    const line = value.parentElement;
+    const name = line.previousElementSibling.getBoundingClientRect();
+    const bounds = line.getBoundingClientRect();
+    const style = getComputedStyle(line);
+    return { text: line.textContent, below: bounds.top >= name.bottom && Math.abs(bounds.left - name.left) < 1,
+      border: style.borderTopWidth, background: style.backgroundColor, padding: style.paddingTop };
+  });
+  assert.deepEqual(layout, {text:'Last sync —',below:true,border:'0px',background:'rgba(0, 0, 0, 0)',padding:'0px'});
+}
+
 async function connected(page, provider) {
   const target = card(page, provider);
   const trigger = target.getByRole('button', { name: /^Actions for / });
   await trigger.waitFor();
+  await compactSync(target);
+  assert.equal(await trigger.innerText(), '', provider + ' shows an icon-only menu');
+  const status = target.locator('.in-provider-top [data-integration-status]');
+  const [badge, menu] = await Promise.all([status.boundingBox(), trigger.boundingBox()]);
+  assert.ok(menu.x >= badge.x + badge.width - 1, provider + ' menu is to the right of the status');
+  assert.ok(Math.abs((menu.y + menu.height/2) - (badge.y + badge.height/2)) <= 2, provider + ' menu aligns with the status');
   assert.equal(await target.getByRole('link', { name:providerNames[provider] + ' settings', exact:true }).count(), 0);
   const settings = await revealAction(target, 'link', providerNames[provider] + ' settings');
   assert.equal(await settings.innerText(), 'Settings');
@@ -120,8 +141,8 @@ test('Integration cards show only the current connection actions and refresh aft
       const shopifyConnect = await disconnected(page,'shopify');
       const field = card(page,'shopify').getByText('Not connected',{exact:true});
       const direct = await shownAt(field);
-      const portal=card(page,'recharge').getByRole('heading').getByRole('link',{name:'Subscription Portal Link',exact:true});
-      assert.match(await portal.getAttribute('href'),/\/brand\/resources\/quikr\?edit=subscription/);
+      assert.deepEqual(await page.locator('[data-provider-card]').evaluateAll(cards=>cards.map(card=>card.dataset.providerCard)),
+        ['shopify','toki','klaviyo']);
       const tokiSettings=card(page,'toki').getByRole('heading').getByRole('link',{name:'Loyalty Integration',exact:true});
       await tokiSettings.waitFor();
       const tokiCard=card(page,'toki');
@@ -168,6 +189,45 @@ test('Integration cards show only the current connection actions and refresh aft
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await context.close();
     }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Shopify settings buttons use the same logo file as the Integrations card', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({viewport:{width:1280,height:900}});
+    page.setDefaultTimeout(3000);
+    const { calls, providers } = await fixtures(page);
+    let shopify = null;
+    await page.route('**/api/brand-config?view=brand-hub-integrations', route => route.fulfill({json:{
+      shopifyOAuthAppConfigured:true, shopifyStoreSelectionConfigured:true, shopify,
+    }}));
+    await page.route('**/api/admin/storefront?view=verified-domains', route => route.fulfill({json:{domains:[]}}));
+    await page.goto(origin + base + '?channel=dtc');
+    const logo = card(page,'shopify').locator('img[data-provider-logo="shopify"]');
+    const src = await logo.evaluate(async img => { await img.decode(); return img.currentSrc; });
+    assert.equal(new URL(src).pathname,'/brand-ui-assets/shopify-logo.png');
+    await (await disconnected(page,'shopify')).click();
+    const connect = page.getByRole('button',{name:'Connect Shopify',exact:true});
+    await connect.waitFor();
+    assert.equal(await connect.evaluate(el=>getComputedStyle(el,'::before').backgroundImage),'url("'+src+'")');
+
+    shopify = {shopDomain:'fixture.myshopify.com',hasAccessToken:true,status:'active',shopName:'Fixture store'};
+    providers.shopify = {status:'connected',shop:shopify.shopDomain};
+    await page.reload();
+    const disconnect = page.getByRole('button',{name:'Disconnect Shopify',exact:true});
+    await disconnect.waitFor();
+    for (const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]) {
+      await page.setViewportSize({width,height:900});
+      await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
+      assert.equal(await disconnect.evaluate(el=>getComputedStyle(el,'::before').backgroundImage),'url("'+src+'")');
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));
+    }
+    await disconnect.press('Enter');
+    await page.getByRole('dialog').getByRole('button',{name:'Cancel',exact:true}).click();
+    assert.deepEqual(calls,[]);
   } finally {
     await browser.close();
   }

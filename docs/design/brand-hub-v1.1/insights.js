@@ -635,6 +635,16 @@
   function integrationSettingsPath(provider,query) {
     return base+'/settings/integrations/'+provider+(query.size?'?'+query:'');
   }
+  function canManageIntegration(provider,fact) {
+    return fact.status==='connected'||fact.status==='refresh_required'||
+      (provider.id==='amazon'&&fact.status!=='disconnected'&&fact.configured===true);
+  }
+  H.setIntegrationCardActions=(card,markup,besideStatus=false)=>{
+    const actions=card.querySelector('[data-integration-actions]');
+    const parent=besideStatus?card.querySelector('.in-provider-status'):card;
+    if(actions.parentElement!==parent)parent.append(actions);
+    actions.innerHTML=markup;
+  };
   function liveIntegrationActions(provider,fact) {
     const query=new URLSearchParams(H.ctx.query);
     const path=integrationSettingsPath(provider.id,query);
@@ -642,29 +652,28 @@
       ? H.button('Connect','integration-oauth-start',{variant:'primary',attrs:{'data-provider':provider.id,'data-return-to':path}})+
         '<span role="status" data-setting-message></span><span class="res-error" role="alert" data-setting-error></span>'
       : H.link('Connect',path,{variant:'primary'});
-    if(fact.status!=='connected'&&fact.status!=='refresh_required'&&!(provider.id==='amazon'&&fact.configured===true))return '';
+    if(!canManageIntegration(provider,fact))return '';
     const settings=H.link('Settings',path,{attrs:{'aria-label':provider.name+' settings'}});
     if(provider.id==='toki')return settings;
     if(provider.id==='amazon'){
       query.set('disconnect','1');
-      return H.actionMenu(provider.name,settings,H.link('Disconnect',integrationSettingsPath(provider.id,query),{variant:'danger'}));
+      return H.rowActionMenu(provider.name,settings,H.link('Disconnect',integrationSettingsPath(provider.id,query),{variant:'danger'}));
     }
-    return H.actionMenu(provider.name,settings,H.button('Disconnect','native-setting-disconnect',{variant:'danger',attrs:{'data-provider':provider.id}}));
+    return H.rowActionMenu(provider.name,settings,H.button('Disconnect','native-setting-disconnect',{variant:'danger',attrs:{'data-provider':provider.id}}));
   }
   function integrationCard(p,selected) {
     const live=liveSettings(), yes=!live&&H.connected(p.id);
-    const conditional=p.id==='recharge'?'subscription':p.id==='toki'?'loyalty':'';
     const logo=H.providerLogo(p.id,{card:true});
     const names={shopify:'Shopify',toki:'Toki',recharge:'Recharge',klaviyo:'Klaviyo'};
     const name=names[p.id];
     const identity=content=>'<div class="in-provider-identity">'+logo+content+'</div>';
-    if(live&&conditional){
-      const title=conditional==='loyalty'?'Loyalty Integration':p.name;
-      const destination=conditional==='loyalty'?integrationSettingsPath(p.id,H.ctx.query):base+'/resources/quikr?edit=subscription';
-      const description=conditional==='loyalty'?'Connect your loyalty program for membership tiers, points and loyalty attributes.':'Give customers a link to manage recurring deliveries.';
-      return '<article class="panel in-provider'+(selected?' in-requested':'')+'" data-provider-card="'+p.id+'" data-conditional-integration="'+conditional+'">'+
-        '<div class="in-provider-top">'+identity('<strong>'+h(name)+'</strong>')+'<span data-integration-status role="status">'+connectionBadge('loading')+'</span></div>'+
-        '<h2><a class="in-provider-title" href="'+h(H.href(destination))+'">'+h(title)+'</a></h2><p class="muted in-provider-description">'+description+'</p>'+
+    if(live&&p.id==='toki'){
+      const destination=integrationSettingsPath(p.id,H.ctx.query);
+      return '<article class="panel in-provider'+(selected?' in-requested':'')+'" data-provider-card="toki" data-conditional-integration="loyalty">'+
+        '<div class="in-provider-top">'+identity('<strong>'+h(name)+'</strong>')+
+        '<div class="in-provider-status"><span data-integration-status role="status">'+connectionBadge('loading')+'</span></div></div>'+
+        '<h2><a class="in-provider-title" href="'+h(H.href(destination))+'">Loyalty Integration</a></h2>'+
+        '<p class="muted in-provider-description">Connect your loyalty program for membership tiers, points and loyalty attributes.</p>'+
         '<p class="muted small" data-conditional-hint hidden></p><p class="res-error" role="alert" data-conditional-error hidden></p>'+
         '<div class="in-provider-buttons" data-integration-actions></div></article>';
     }
@@ -680,10 +689,13 @@
     const scope=live&&supported?' data-integration-id="'+p.id+'"':'';
     const catalog=live&&p.id==='amazon'?'<div class="in-sync"><span>Selling account setup</span><strong data-integration-config="amazon">—</strong></div>':'';
     const heading='<h2>'+h(p.name)+'</h2>';
-    const inlineHeading=name&&p.id!=='recharge';
-    const cardIdentity=inlineHeading?identity(heading):name?identity('<strong>'+h(name)+'</strong>'):logo;
-    return '<article class="panel in-provider'+(selected?' in-requested':'')+'" data-provider-card="'+p.id+'"'+scope+'><div class="in-provider-top">'+cardIdentity+'<span>'+muted+'</span></div>'+(inlineHeading?'':heading)+'<ul>'+
-      p.capabilities.map(c=>'<li>'+h(c)+'</li>').join('')+'</ul>'+catalog+'<div class="in-sync"><span>Last sync '+(live?'':mockTag('This is the simulated sync history for '+p.name+'.'))+'</span><strong data-integration-sync>'+h(live?'—':syncLabel(p.id))+'</strong></div><div class="in-provider-buttons"'+(live?' data-integration-actions':'')+'>'+actions+'</div></article>';
+    const inlineHeading=live||(name&&p.id!=='recharge');
+    const title=live?'<div class="in-provider-name">'+heading+'<small class="in-provider-last-sync">Last sync <span data-integration-sync>—</span></small></div>':heading;
+    const cardIdentity=inlineHeading?identity(title):name?identity('<strong>'+h(name)+'</strong>'):logo;
+    const status=live?'<div class="in-provider-status">'+muted+'</div>':'<span>'+muted+'</span>';
+    const sampleSync=live?'':'<div class="in-sync"><span>Last sync '+mockTag('This is the simulated sync history for '+p.name+'.')+'</span><strong data-integration-sync>'+h(syncLabel(p.id))+'</strong></div>';
+    return '<article class="panel in-provider'+(selected?' in-requested':'')+'" data-provider-card="'+p.id+'"'+scope+'><div class="in-provider-top">'+cardIdentity+status+'</div>'+(inlineHeading?'':heading)+'<ul>'+
+      p.capabilities.map(c=>'<li>'+h(c)+'</li>').join('')+'</ul>'+catalog+sampleSync+'<div class="in-provider-buttons"'+(live?' data-integration-actions':'')+'>'+actions+'</div></article>';
   }
   function settingsFact(label,value,attrs=''){
     return '<div><dt>'+H.providerText(label)+'</dt><dd'+attrs+'>'+h(value)+'</dd></div>';
@@ -752,8 +764,10 @@
           id==='shopify'?fact.shop:fact.account;
         config.textContent=typeof value==='string'&&value?value:'—';
       }
-      const actions=target.querySelector('[data-integration-actions]');
-      if(actions)actions.innerHTML=liveIntegrationActions(providerFor(id),fact);
+      if(target.hasAttribute('data-provider-card')){
+        const provider=providerFor(id);
+        H.setIntegrationCardActions(target,liveIntegrationActions(provider,fact),id!=='toki'&&canManageIntegration(provider,fact));
+      }
     }
   }
   H.readConfigStatusFallback=(target,options)=>{
@@ -947,10 +961,12 @@
       if(view)return view;
     }
     const requested=q.get('provider'), back=returnUrl(q);
-    const cards=providers.filter(p=>inChannel(p)&&!['instagram','x','tiktok','other'].includes(p.id)).sort((a,b)=>Number(b.id===requested)-Number(a.id===requested));
+    const live=liveSettings();
+    const hidden=['instagram','x','tiktok','other',...(live?['recharge']:[])];
+    const cards=providers.filter(p=>inChannel(p)&&!hidden.includes(p.id)).sort((a,b)=>Number(b.id===requested)-Number(a.id===requested));
     const ret=back?H.backLink(back.includes('/resources/')?'Back to resource':'Return to previous page',back):'';
     return H.head({crumb:'Settings',title:'Integrations',desc:'Manage data sources and the capabilities each provider makes available.',back:ret})+
-      '<div class="in-providers'+(liveSettings()&&channel()==='dtc'?' in-providers-dtc':'')+'">'+cards.map(p=>integrationCard(p,p.id===requested)).join('')+'</div>';
+      '<div class="in-providers'+(live&&channel()==='dtc'?' in-providers-dtc':'')+'">'+cards.map(p=>integrationCard(p,p.id===requested)).join('')+'</div>';
   });
   function confirmConnection(el,connect) {
     const id=el.dataset.provider,p=providerFor(id);
@@ -1058,8 +1074,8 @@
       '</div></div>';
   }
   function identityAppearance(d,{saved,label='Sample settings',note=''}){
-    return '<div class="in-identity"><section class="panel"><div class="panel-head"><h2>Brand appearance</h2>'+H.badge(saved?'Saved':label,saved?'green':'neutral')+'</div><div class="panel-body stack">'+
-      (note?'<p class="muted">'+h(note)+'</p>':'')+
+    return '<div class="in-identity"><section class="panel"><div class="panel-head"><h2>Brand appearance</h2>'+H.badge(saved?'Saved':label,saved?'green':'neutral')+'</div><div class="panel-body in-identity-fields">'+
+      (note?'<p class="muted in-identity-note">'+h(note)+'</p>':'')+
       brandField('logo',identityLogoField(d))+
       brandField('name',field('Brand name','<input id="in-name" maxlength="60" required value="'+h(d.name)+'" data-input="in-preview">'))+
       brandField('primaryColor',H.colorField('primary','Primary color',d.primaryColor,'Colors primary actions in Brand Hub and the pack-size badge and selected bottom navigation item on the consumer screen.'))+

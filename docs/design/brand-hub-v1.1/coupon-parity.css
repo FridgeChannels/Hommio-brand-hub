@@ -6,7 +6,7 @@
 .cp-facts dt{color:var(--muted);font-size:var(--text-caption)}.cp-facts dd{margin:1px 0;font-size:var(--text-small);overflow-wrap:anywhere}
 .cp-review fieldset{min-width:0;border:1px solid var(--line);border-radius:var(--radius-sm);padding:10px var(--space-3)}.cp-review legend{font-size:var(--text-caption);font-weight:600}
 .cp-tick{min-height:34px;font-size:var(--text-small);overflow-wrap:anywhere}.cp-tick>span{min-width:0}
-.cp-code-row{min-height:36px;border-bottom:1px solid var(--line)}.cp-code-list{max-height:320px;overflow:auto}
+.cp-code-row{min-height:36px;}.cp-code-list{max-height:320px;overflow:auto}
 .cp-code-row .badge{margin-left:auto}.cp-code-row code{overflow-wrap:anywhere}
 .cp-review input[type=file],.res-form input[type=file]{max-width:100%;min-width:0}
 
@@ -31,7 +31,7 @@
 .cp-import-scroll .data-table tbody th { background: transparent; color: inherit; font-size: inherit; }
 .cp-import-scroll .data-table td:first-child, .cp-import-scroll .data-table th:first-child { width: 56px; padding-right: 0; }
 .cp-import-list input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
-.cp-import-footer { justify-content: space-between; flex-wrap: wrap; border-top: 1px solid var(--line); padding: var(--space-3) var(--space-4); color: var(--muted); font-size: var(--text-small); }
+.cp-import-footer { justify-content: space-between; flex-wrap: wrap; padding: var(--space-3) var(--space-4); color: var(--muted); font-size: var(--text-small); }
 .cp-shopify-import .heading-actions { margin-inline-start: auto; justify-content: flex-end; gap: var(--space-2); }
 .cp-formal-import-actions { margin-top: var(--space-4); justify-content: flex-end; gap: var(--space-2); }
 .cp-discount-table { min-width: 34rem; }

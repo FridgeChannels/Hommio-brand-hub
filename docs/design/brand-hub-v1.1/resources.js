@@ -62,6 +62,8 @@
   let storedCommunity=null;
   let communityRead;
   let communityScope;
+  let communityLibraryTimer;
+  let communityLibraryAll;
   let communityLibraryQuery = '';
   let communityChannel;
   let communityWrite=false;
@@ -225,8 +227,7 @@
     const isProduct=type==='products';
     if(isProduct && H.channel?.()==='amazon')return H.resourceOps.amazonProducts(query);
     autoDetail(type,query);
-    const featuredSettings=isProduct&&hostedBrandHub?H.link('For You settings','/brand/settings/for-you'):'';
-    const actions=featuredSettings+(conn('shopify')?'':connectLink('shopify','Connect Shopify'))+button(isProduct?'Sync products':'Import coupons','res-import',{variant:'primary',icon:'upload',attrs:`data-type="${type}"`});
+    const actions=(conn('shopify')?'':connectLink('shopify','Connect Shopify'))+button(isProduct?'Sync products':'Import coupons','res-import',{variant:'primary',icon:'upload',attrs:`data-type="${type}"`});
     const title = isProduct?'Product catalog':'Coupon inventory';
     const {back,notice}=catalogSetup(type);
     const desc=isProduct?'Manage the products available to card experiences and Quikr.':'Manage coupon inventory, unlock conditions and destinations.';
@@ -1476,15 +1477,15 @@
   if(hostedBrandHub)H.writeLiveCommunityDiscovery=async payload=>{
     const channel=communityChannel;
     const pending=storedCommunity;
+    communityRead=undefined;
     communityWrite=true;
     try {
       const response=await fetch(communityRequestUrl(),{method:'POST',credentials:'same-origin',cache:'no-store',
         headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       const body=await response.json();
-      if(!response.ok)throw new Error(body.error||'Could not save Discovery settings.');
+      if(!response.ok)throw Object.assign(new Error(body.error||'Could not save Discovery settings.'),{status:response.status});
       if(storedCommunity===pending && communityChannel===channel){
         storedCommunity={...storedCommunity,discovery:body.discovery};
-        H.toast(payload.action==='save-next-discovery' ? 'Rules scheduled for the next sync day.' : 'Discovery settings saved.');
         return body.discovery;
       }
     } finally {communityWrite=false;}
@@ -1508,16 +1509,30 @@
       ['date','platform','page','detail'].filter(key=>q.has(key)).map(key=>[key,q.get(key)])
     ).toString() : '';
     if(scope!==communityScope || libraryQuery!==communityLibraryQuery){
+      clearTimeout(communityLibraryTimer);
+      const snapshot=communityLibraryAll;
+      const source=q.get('platform')||'';
+      const sameDay=scope==='library' && snapshot?.library.day===q.get('date');
+      const localFilter=sameDay && !q.has('detail') && !q.has('page') &&
+        (!source || snapshot.library.platforms?.includes(source));
       communityScope=scope;
       communityLibraryQuery=libraryQuery;
+      communityLibraryAll=sameDay?snapshot:undefined;
       storedCommunity=null;
       communityRead=undefined;
       communityReadFailed='';
+      if(localFilter){
+        const posts=source?snapshot.posts.filter(post=>post.platform===source):snapshot.posts;
+        const library={...snapshot.library,platform:source,count:posts.length};
+        storedCommunity={...snapshot,library,posts};
+        loadLiveCommunity(library);
+      }
     }
     const status=storedCommunity?'':'<section class="community-surface" aria-live="polite">'+
       (communityReadFailed==='auth'?'<p>Sign in to view '+h(H.realVoiceLabel)+'.</p>'+H.settingsSignIn():
-        communityReadFailed?'<p role="alert">'+h(communityReadFailed)+'</p>'+button('Try again','res-community-retry'):'<p>Loading '+h(H.realVoiceLabel)+'…</p>')+'</section>';
-    const view=H.renderLiveCommunity(path,q,storedCommunity,status,communityStorefronts);
+        communityReadFailed?'<p role="alert">'+h(communityReadFailed)+'</p>'+button('Try again','res-community-retry'):
+          '<p'+(scope==='discovery'?' data-community-discovery-loading':'')+'>Loading '+h(H.realVoiceLabel)+'…</p>')+'</section>';
+    const view=H.renderLiveCommunity(path,q,storedCommunity,status,communityStorefronts,communityReadFailed);
     const id=q.get('detail');
     if(storedCommunity?.enabled && id)queueMicrotask(()=>{
       if(H.ctx.path===path && H.ctx.query.get('detail')===id)showDetail('community',id);
@@ -1532,6 +1547,8 @@
     const channel=inCommunity?H.channel():undefined;
     if(channel!==communityChannel){
       communityChannel=channel;
+      clearTimeout(communityLibraryTimer);
+      communityLibraryAll=undefined;
       H.resetLiveCommunityDraft?.();
       storedCommunity=null;
       communityRead=undefined;
@@ -1554,9 +1571,18 @@
     }
     if(!storedCommunity && !communityRead && !communityReadFailed)loadLiveCommunity();
   });
-  function loadLiveCommunity(){
+  function watchCommunityLibrary(library){
+    clearTimeout(communityLibraryTimer);
+    if(!library || (library.day!==library.today && library.runs?.[0]?.status!=='running'))return;
+    communityLibraryTimer=setTimeout(()=>{
+      if(communityScope==='library' && storedCommunity?.library===library && !communityRead)loadLiveCommunity(library);
+    },library.runs?.[0]?.status==='running'?4000:12000);
+  }
+  function loadLiveCommunity(backgroundLibrary){
+    const query=new URLSearchParams(communityLibraryQuery);
+    if(backgroundLibrary)query.set('date',backgroundLibrary.day);
     const url=communityRequestUrl()+(communityScope?'&scope='+communityScope:'')+
-      (communityLibraryQuery?'&'+communityLibraryQuery:'');
+      (query.size?'&'+query:'');
     const read=(async()=>{
       const response=(await window.takeInitialBrandRead?.(url))||await fetch(url,{credentials:'same-origin',cache:'no-store'});
       if(response.status===401)return null;
@@ -1567,7 +1593,7 @@
     read.then(body=>{
       if(communityRead!==read)return;
       communityRead=undefined;
-      if(!body){storedCommunity=null;communityReadFailed='auth';H.render();return;}
+      if(!body){storedCommunity=null;communityLibraryAll=undefined;communityReadFailed='auth';H.render();return;}
       const updated={...body,posts:body.posts.map(post=>({
         id:String(post.id),title:post.title,name:post.title?.trim()||post.author?.trim()||'Untitled post',author:post.author,
         authorDisplayName:post.author_display_name,authorAvatarUrl:post.author_avatar_url,
@@ -1576,10 +1602,22 @@
         productId:post.product_id,productTitle:post.product_title,productUrl:post.product_url,productImage:post.product_image,status:'Visible',
       }))};
       storedCommunity=updated;
-      H.render();
+      if(!updated.enabled)communityLibraryAll=undefined;
+      else if(updated.library && !updated.library.platform){
+        communityLibraryAll=updated.library.pageCount===1 && updated.library.count===updated.posts.length?updated:undefined;
+      }else if(backgroundLibrary && communityLibraryAll && updated.library){
+        const cached=communityLibraryAll.posts.filter(post=>post.platform===updated.library.platform);
+        if(updated.library.count!==cached.length || updated.posts.some((post,index)=>post.id!==cached[index]?.id) ||
+          JSON.stringify(updated.library.runs)!==JSON.stringify(communityLibraryAll.library.runs))communityLibraryAll=undefined;
+      }
+      if(backgroundLibrary && updated.enabled && updated.library){
+        H.patchLiveCommunityLibrary(updated.posts,updated.library);
+      }else H.render();
+      watchCommunityLibrary(updated.library);
     }).catch(()=>{
       if(communityRead!==read)return;
       communityRead=undefined;
+      if(backgroundLibrary){watchCommunityLibrary(backgroundLibrary);return;}
       communityReadFailed='Could not read Community from the database.';
       H.render();
     });
@@ -1711,39 +1749,24 @@
   });
   const membershipRequest = '/api/admin/integration-status?view=membership&channel=dtc';
   let membershipProviders, membershipError, checkingShopify, observedTiers, membershipDirectory;
-  const membershipView=()=>H.ctx.query.get('view')==='connections'?'connections':'levels';
 
   function membershipSettings(provider,label,variant){
     return H.link(label,'/brand/settings/integrations/'+provider,{provider,variant});
   }
 
-  function liveMembershipConnections(){
-    const shopifyReady=membershipProviders.shopify?.status==='connected';
-    const statuses={
-      connected:['Connected','green'],
-      disconnected:['Not connected','neutral'],
-      refresh_required:['Reconnect required','amber'],
-      checking:['Checking authorization…','blue'],
-      unknown:['Could not verify','amber'],
-    };
-    const providers=[
-      {id:'shopify',name:'Shopify',settings:'Shopify settings',status:checkingShopify?'checking':membershipProviders.shopify?.status},
-      {id:'toki',name:'Toki',settings:'Loyalty settings',status:membershipProviders.toki?.status},
-    ];
-    const rows=providers.map(({id,name,settings,status})=>{
-      const [label,tone]=statuses[status]||statuses.unknown;
-      let action='';
-      if(id==='shopify'||shopifyReady){
-        if(status==='connected')action=membershipSettings(id,settings);
-        if(status==='disconnected')action=membershipSettings(id,'Connect '+name,'primary');
-        if(status==='refresh_required')action=membershipSettings(id,'Reconnect '+name,'primary');
-      }
-      return '<li><div class="membership-connection-label"><strong>'+H.providerText(id==='toki'?'Toki / Loyalty':name)+'</strong>'+
-        badge(label,tone)+'</div>'+action+'</li>';
-    }).join('');
-    const needsRetry=!checkingShopify&&providers.some(({status})=>!statuses[status]||status==='unknown');
-    return panel('Connections','<ul class="membership-connections">'+rows+'</ul>',
-      needsRetry?button('Check again','res-membership-retry'):'',true);
+  function liveMembershipSetup(provider,status){
+    const name=provider==='shopify'?'Shopify':'Toki';
+    if(checkingShopify)return '<p role="status">Checking Shopify authorization…</p>';
+    if(status!=='disconnected'&&status!=='refresh_required'){
+      return panel('Membership setup','<p role="alert">'+H.providerText('Could not verify the '+name+' connection.')+'</p>',
+        button('Check again','res-membership-retry'),true);
+    }
+    const reconnect=status==='refresh_required';
+    const action=(reconnect?'Reconnect ':'Connect ')+name;
+    const detail=reconnect ? 'Restore the '+name+' connection to view membership levels and benefits.' :
+      provider==='shopify' ? 'Connect your Shopify store before setting up Toki membership.' :
+        'Connect Toki to view your store’s membership levels and benefits.';
+    return panel('Membership setup','<p>'+H.providerText(detail)+'</p>'+membershipSettings(provider,action,'primary'),'',true);
   }
 
   function liveMembershipLevels(){
@@ -1756,39 +1779,28 @@
       return panel('Membership levels','<p>No membership levels have been synced yet.</p>',
         membershipSettings('toki','Open Loyalty settings'),true);
     }
-    return panel('Membership levels','<div class="table-scroll"><table class="data-table membership-levels">'+
+    return '<section class="panel" aria-label="Membership levels"><div class="panel-body">'+
+      '<div class="table-scroll"><table class="data-table membership-levels">'+
       '<thead><tr>'+H.columnHeaders([
         ['Level','The membership tier configured in the connected store.'],
         ['Benefits','The perks recorded for that tier in the loyalty program.']
       ])+'</tr></thead><tbody>'+
       tiers.map(({name,benefits})=>'<tr><th scope="row">'+h(name)+'</th><td>'+
         (benefits?.length?'<ul>'+benefits.map(label=>'<li>'+h(label)+'</li>').join('')+'</ul>':'—')+
-        '</td></tr>').join('')+'</tbody></table></div>','',true);
+        '</td></tr>').join('')+'</tbody></table></div></div></section>';
   }
 
   function liveMembership(){
-    const intro=head('Membership','View the membership levels and benefits configured in your store.');
+    const shopify=membershipProviders?.shopify?.status, toki=membershipProviders?.toki?.status;
+    const ready=shopify==='connected'&&toki==='connected';
+    const intro=head('Membership','View the membership levels and benefits configured in your store.',
+      ready?H.providerConnectedLink('Toki','/brand/settings/integrations/toki'):'');
     if(!membershipProviders) return intro+(membershipError
       ? '<p role="alert">'+h(membershipError)+'</p>'+button('Try again','res-membership-retry')
       : '<p id="membership-loading" role="status">Loading Membership…</p>');
-    const ready=membershipProviders.shopify?.status==='connected'&&membershipProviders.toki?.status==='connected';
-    if(!ready)return intro+liveMembershipConnections();
-    const currentView=membershipView();
-    const switcher='<div class="tabs membership-views" role="group" aria-label="Membership view">'+
-      [['levels','Membership levels'],['connections','Connections']].map(([view,label])=>
-        '<button type="button" class="tab" data-do="res-membership-view" data-view="'+view+
-        '" aria-pressed="'+(currentView===view)+'">'+label+'</button>').join('')+'</div>';
-    return intro+switcher+(currentView==='connections'?liveMembershipConnections():liveMembershipLevels());
+    if(shopify!=='connected')return intro+liveMembershipSetup('shopify',shopify);
+    return intro+(ready?liveMembershipLevels():liveMembershipSetup('toki',toki));
   }
-  H.action('res-membership-view',el=>{
-    const view=el.dataset.view;
-    if(view===membershipView())return;
-    const query=new URLSearchParams(H.ctx.query);
-    if(view==='connections')query.set('view','connections');else query.delete('view');
-    history.replaceState(history.state,'',H.href(membershipRoute+'?'+query));
-    H.render();
-    document.querySelector('.membership-views [aria-pressed="true"]')?.focus({preventScroll:true});
-  });
   H.action('res-membership-retry',()=>{membershipProviders=undefined;membershipError=undefined;H.render();});
   H.afterRender(({path})=>{
     if(!hostedBrandHub)return;

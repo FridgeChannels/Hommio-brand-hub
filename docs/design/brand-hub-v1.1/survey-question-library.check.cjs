@@ -297,8 +297,7 @@ test('formal results display the right count and aggregation for each question t
   await overview.getByText('2025-12-04 · 12:00',{exact:true}).waitFor();
   await overview.getByText('– 2025-12-05 · 13:00 UTC',{exact:true}).waitFor();
   await insights.getByText('2 cards answered',{exact:true}).first().waitFor();
-  assert.equal(await insights.evaluate(el=>getComputedStyle(el).borderTopStyle),'solid');
-  assert.ok(await insights.evaluate(el=>['borderBottomWidth','borderLeftWidth','borderRightWidth']
+  assert.ok(await insights.evaluate(el=>['borderTopWidth','borderBottomWidth','borderLeftWidth','borderRightWidth']
     .every(side=>getComputedStyle(el)[side]==='0px')));
   for (const [width,zoom,scheduleWraps] of [[809,1,true],[1130,1,false],[1920,1,false],[890,1.5,true]]) {
     await page.setViewportSize({width,height:900});
@@ -308,6 +307,10 @@ test('formal results display the right count and aggregation for each question t
     assert.ok(period.y+period.height<analysis.y && Math.abs(period.x-analysis.x)<=1);
     const [filledLabel,,scheduleLabel] = await overview.locator('dt').evaluateAll(labels=>labels.map(label=>label.getBoundingClientRect().top));
     assert.equal(scheduleLabel>filledLabel+1,scheduleWraps);
+    assert.ok(await overview.locator('dl > div').evaluateAll(items=>items.every(item=>{
+      const style = getComputedStyle(item);
+      return style.borderTopWidth==='0px' && style.borderLeftWidth==='0px';
+    })));
     const currentPageOverflow=await resultsCrumb.evaluate(el=>Math.max(
       el.getBoundingClientRect().right-el.parentElement.getBoundingClientRect().right,
       el.scrollWidth-el.clientWidth));

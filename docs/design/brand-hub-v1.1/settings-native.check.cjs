@@ -137,7 +137,8 @@ async function run() {
       await editor.getByText('Authorized',{exact:true}).waitFor();
       await editor.getByText('Acceptance shop',{exact:true}).waitFor();
       await editor.getByText('s***p@example.test',{exact:true}).waitFor();
-      assert.match(await disconnect.evaluate(el=>getComputedStyle(el,'::before').backgroundImage),/shopify-icon\.png/);
+      assert.equal(await disconnect.evaluate(el=>getComputedStyle(el,'::before').backgroundImage),
+        'url("'+origin+'/brand-ui-assets/shopify-logo.png")');
       const inputBounds=await shopUrl.boundingBox();
       const buttonBounds=await disconnect.boundingBox();
       assert.ok(Math.abs(buttonBounds.x+buttonBounds.width-inputBounds.x-inputBounds.width)<1 && buttonBounds.width<inputBounds.width-16,

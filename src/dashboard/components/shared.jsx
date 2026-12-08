@@ -39,7 +39,7 @@ const I = {
   ),
   shopify: ({ size = 16 } = {}) => (
     <img
-      src="assets/shopify-icon.png"
+      src="/brand-ui-assets/shopify-logo.png"
       alt=""
       width={size}
       height={size}

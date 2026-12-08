@@ -366,17 +366,17 @@ test('a saved all-card Campaign can publish and return without a batch, includin
   } finally {await browser.close();}
 });
 
-test('DTC Integrations keeps conditional tasks in the four cards and preserves choices and configuration links', async () => {
+test('DTC Integrations keeps loyalty choices and leaves the subscription link in Setup Status', async () => {
   const browser=await chromium.launch();
   try{
     const page=await fixturePage(browser);
     const selected={subscription:null,loyalty:false};
-    let unavailable=true, rejectChoice=true, canWrite=true, savedPortal=false;
+    let unavailable=true, rejectChoice=true, loyaltyConnected=false;
     await page.route('**/api/admin/setup-status?**',route=>{
       if(route.request().method()==='POST'){
         const body=route.request().postDataJSON();
         assert.equal(body.action,'choose');
-        assert.ok(Object.hasOwn(selected,body.task_id));
+        assert.equal(body.task_id,'loyalty');
         if(rejectChoice)return route.fulfill({status:503,json:{error:'Could not save setup preferences.'}});
         selected[body.task_id]=body.applicable;
         return route.fulfill({json:{}});
@@ -384,9 +384,10 @@ test('DTC Integrations keeps conditional tasks in the four cards and preserves c
       const request=new URL(route.request().url());
       if(request.searchParams.get('scope')==='preferences')
         return unavailable?route.fulfill({status:503,json:{error:'Could not read setup preferences.'}}):
-          route.fulfill({json:{channel:'dtc',providers:{shopify:{status:'connected'},klaviyo:{status:'disconnected'}},canWrite,choices:selected,store:'connected',tasks:{
-            subscription:{applicable:selected.subscription??(savedPortal?true:null),status:selected.subscription===false?'Not Applicable':savedPortal?'Configured':'Not Configured',configured:savedPortal,complete:savedPortal&&selected.subscription!==false},
-            loyalty:{applicable:selected.loyalty,status:selected.loyalty?'Not Connected':'Not Applicable',configured:false,complete:false},
+          route.fulfill({json:{channel:'dtc',providers:{shopify:{status:'connected'},klaviyo:{status:'disconnected'}},canWrite:true,choices:selected,store:'connected',tasks:{
+            subscription:{applicable:null,status:'Not Configured',configured:false,complete:false},
+            loyalty:{applicable:selected.loyalty,status:loyaltyConnected?'Connected':selected.loyalty?'Not Connected':'Not Applicable',
+              configured:loyaltyConnected,complete:loyaltyConnected},
           }}});
       const view=viewFor();
       Object.assign(view.tasks.find(task=>task.id==='loyalty'),{applicable:selected.loyalty,status:selected.loyalty?'Not Connected':'Not Applicable',pending:selected.loyalty});
@@ -395,42 +396,51 @@ test('DTC Integrations keeps conditional tasks in the four cards and preserves c
     await page.route('**/api/admin/integration-status?**',route=>route.fulfill({json:{channel:'dtc',providers:{shopify:{status:'connected'},klaviyo:{status:'disconnected'}}}}));
     await page.goto(origin+'/brand/settings/integrations?channel=dtc');
     const cards=page.locator('main [data-provider-card]');
-    assert.equal(await cards.count(),4);
+    assert.equal(await cards.count(),3);
     assert.equal(await page.locator('[data-setup-preferences]').count(),0,'there is no separate preferences area');
     const loyalty=cards.filter({has:page.getByRole('heading',{name:'Loyalty Integration',exact:true})});
-    const portal=cards.filter({has:page.getByRole('heading',{name:'Subscription Portal Link',exact:true})});
+    assert.equal(await cards.filter({hasText:'Subscription Portal Link'}).count(),0);
+    for (const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]) {
+      await page.setViewportSize({width,height:900});
+      assert.ok(await page.evaluate(factor=>{
+        document.documentElement.style.zoom=factor;
+        return document.documentElement.scrollWidth<=document.documentElement.clientWidth;
+      },zoom),width+' px at '+zoom*100+'%');
+    }
+    await page.setViewportSize({width:1280,height:900});
+    await page.evaluate(()=>{document.documentElement.style.zoom=1;});
     await loyalty.locator('.res-error[role="alert"]').getByText('Could not read setup preferences.').waitFor({timeout:3000});
     unavailable=false;
     await loyalty.getByRole('button',{name:'Try again',exact:true}).click();
-    await portal.getByText('Not configured',{exact:true}).waitFor();
-    assert.equal(await portal.getByRole('button',{name:/^Mark Applicable/,includeHidden:true}).count(),0);
-    const configure=await revealAction(portal,'link','Configure portal link');
-    assert.match(await configure.getAttribute('href'),/\/brand\/resources\/quikr\?edit=subscription/);
-    await page.keyboard.press('Escape');
-    assert.match(await portal.getByRole('heading').getByRole('link').getAttribute('href'),/\/brand\/resources\/quikr\?edit=subscription/);
     assert.match(await loyalty.getByRole('heading').getByRole('link').getAttribute('href'),/\/brand\/settings\/integrations\/toki/);
     await (await revealAction(loyalty,'button','Resume setup Loyalty Integration')).click();
     await loyalty.locator('.res-error[role="alert"]').getByText('Could not save setup preferences.').waitFor();
     await loyalty.getByText('Not connected',{exact:true}).waitFor();
     await loyalty.getByText('Skipped in setup.',{exact:true}).waitFor();
     rejectChoice=false;
+    loyaltyConnected=true;
     await (await revealAction(loyalty,'button','Resume setup Loyalty Integration')).click();
     await loyalty.getByText('Skipped in setup.',{exact:true}).waitFor({state:'hidden'});
-    await (await revealAction(portal,'button','Skip in setup Subscription Portal Link')).click();
-    await portal.getByText('Skipped in setup.',{exact:true}).waitFor();
-    assert.deepEqual(selected,{subscription:false,loyalty:true});
-    savedPortal=true;
-    await page.reload();
-    await portal.getByText('Configured',{exact:true}).waitFor();
-    await portal.getByText('Skipped in setup.',{exact:true}).waitFor();
-    await (await revealAction(portal,'button','Resume setup Subscription Portal Link')).click();
-    await portal.getByText('Skipped in setup.',{exact:true}).waitFor({state:'hidden'});
-    canWrite=false;
-    await page.reload();
-    await portal.getByText('Configured',{exact:true}).waitFor();
-    assert.equal(await portal.getByRole('button',{name:'Actions for Subscription Portal Link',exact:true}).count(),0);
+    assert.deepEqual(selected,{subscription:null,loyalty:true});
+    const status=loyalty.locator('.in-provider-status');
+    await status.getByText('Connected',{exact:true}).waitFor();
+    const menu=status.getByRole('button',{name:'Actions for Loyalty Integration',exact:true});
+    assert.equal(await menu.innerText(),'');
+    await page.setViewportSize({width:1150,height:900});
+    await page.evaluate(()=>{document.documentElement.style.zoom=1.5;});
+    await menu.press('ArrowDown');
+    const settings=status.getByRole('link',{name:'Loyalty settings',exact:true});
+    await settings.waitFor();
+    assert.ok(await settings.evaluate(link=>{
+      const {left,right,top,bottom}=link.getBoundingClientRect();
+      return document.activeElement===link&&left>=0&&right<=innerWidth&&top>=0&&bottom<=innerHeight;
+    }));
+    await page.keyboard.press('Escape');
+    assert.ok(await menu.evaluate(button=>document.activeElement===button));
+    await page.evaluate(()=>{document.documentElement.style.zoom=1;});
     await page.getByRole('link',{ name:'Setup Status',exact:true }).click();
     await page.locator('[data-setup-task="loyalty"]').getByText('Pending',{exact:true}).waitFor();
+    await page.getByRole('link',{name:'Subscription Portal Link',exact:true}).waitFor();
     await page.reload();
     await page.locator('[data-setup-task="loyalty"]').getByText('Not Connected',{exact:true}).waitFor();
   }finally{await browser.close();}
