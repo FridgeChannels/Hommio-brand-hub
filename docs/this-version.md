@@ -1499,6 +1499,10 @@ TOKI 赚分规则读回兼容供应商保存后的别名和默认积分标识。
 
 2026-12-07 · D07 居中的 Add question 使用品牌后台棕红色主按钮样式。
 
+2026-12-08 · D07 新建问卷为零题时，Continue to configuration 置灰并禁用。添加第一题时恢复，删回零题时再次禁用。沿用下一步的题目完整性校验。
+
+2026-12-08 · D07 新建问卷向导第一步显示 Build Questions。
+
 2026-12-07 · D08 Brand Hub 侧栏将 Engagement 改为 Campaigns，组内依次为 Banner、Survey。共享面包屑沿用 Campaigns 分组，两个页面沿用原路由。
 
 2026-12-07 · D08 Analytics 原 Belonging 报告和 Resources 原 Community 入口统一显示 RealVoice。工作区标题和面包屑同步，原页面与报表链接继续可用。
@@ -1526,6 +1530,10 @@ TOKI 赚分规则读回兼容供应商保存后的别名和默认积分标识。
 2026-12-07 · D07 Survey purpose 显式标为选填，默认 No purpose，并用英文说明在 Brand Hub 搜索的用途。
 
 2026-12-07 · D07 Configure survey 用四个有边框的区块组织基本信息、排期、受众及完成条件／积分，逐项说明填写要求和默认状态。
+
+2026-12-08 · D07 Configure survey 移除 Schedule 和 Audience 标题旁的 Required to publish。发布继续执行排期和受众校验。
+
+2026-12-08 · D07／F14 正式 Survey 使用与 Banner 相同的 Audience 编辑组件、卡范围、筛选控件和单一合并预览。DTC 与 Amazon 沿用问卷现有受众数据和保存接口。
 
 2026-12-07 · D07 Preview & save 上方集中展示问卷基本信息，下方按顺序展示四种题型的消费者答题控件。保留单独试答，状态与保存位于预览之后。
 
@@ -1603,6 +1611,10 @@ Brand identity 的 DTC／Amazon 页面移除 Extract website colors 和该入口
 2026-12-07 · F14 DTC 和 Amazon 的 Banner 列表移除 Start date 和 End date 表头及对应单元格。Date filter、详情排期和 Last updated 沿用现有约定。
 
 2026-12-07 · F14 DTC 和 Amazon 的 Banner 列表隐藏 Matched households，将 Matched cards 表头改为 Matched Magnet，沿用原有匹配计数。
+
+2026-12-08 · F14 Banner 列表 Draft 使用中性色，Ended 使用蓝灰色，便于区分两个状态。
+
+2026-12-08 · F14 Banner 列表第二列显示 Audience Name。
 
 2026-12-07 · F14 Review 的 Creative 封面按比例居中裁切并铺满 9:16 竖框。此条更新同日 Review 完整图预览的规则，沿用 Creative 上传确认与发布素材的规格。
 
@@ -1805,3 +1817,9 @@ Review import 沿用最新商品表格。来自 Shopify 的 Draft 行显示 Draf
 2026-12-08 · DTC RealVoice 规则自动沿用提示（可开发）。Discovery 规则下方说明当前规则自动沿用，保存的修改在下一轮抓取开始时生效。
 
 2026-12-08 · DTC RealVoice Content Library 平台单选（可开发）。按日内容库以 Platform 下拉取代平台横排，支持 All 或当天一个平台，切换日期恢复 All。
+
+2026-12-08 · F09 未连接 Toki 的 Points 查看与直接保存（可开发）。Hommio 自管的 DTC 品牌获得两页签独立的只读、编辑和即时保存流程，新增券可显式配置首个兑换门槛。
+
+2026-12-08 · F09 已绑定 TOKI 的 Points Earning Rules 复用 Hommio 获取页的默认只读、编辑、取消及直接保存。获取规则沿用 TOKI 保存与同步，兑换仍由 TOKI 管理。
+
+2026-12-08 · F09 Coupon Redemption Rules 按附件对齐布局（可开发）。未连接 Toki 的 DTC 兑换页签按附件呈现已配置的查看态、编辑态和新券待配置态。

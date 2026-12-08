@@ -11,7 +11,9 @@ import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { loadActions, freshWorkspace } from "./brand-store.js";
 import { saveBrandActionRow } from "../repositories/hommio-brand.repo.js";
-import { listCouponCatalog } from "../repositories/hommio-coupon.repo.js";
+import { listCouponCatalog, listShopifyCouponDisplays } from "../repositories/hommio-coupon.repo.js";
+import { listCouponDisplayCampaigns } from "../repositories/coupon-campaign.repo.js";
+import { savedDiscountDisplay } from "../shopify/coupon-display.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
 
@@ -164,7 +166,7 @@ async function readActionDefinitions() {
 
 async function readLivePoints(customerId: number) {
   const db = getSupabase();
-  const [definitions, settings, toki, provider, shopifyConnected, coupons, delivery, purchase] = await Promise.all([
+  const [definitions, settings, toki, provider, shopifyConnected, coupons, delivery, purchase, couponDisplays] = await Promise.all([
     readActionDefinitions(),
     readLiveActionRules(customerId),
     db.from("hommio_integration").select("status,toki_shop_domain").eq("customer_id", customerId).eq("provider", "toki").maybeSingle(),
@@ -173,6 +175,7 @@ async function readLivePoints(customerId: number) {
     listCouponCatalog(customerId, "dtc"),
     db.rpc("hommio_toki_activity_status",{p_customer:customerId}),
     db.rpc("hommio_purchase_ready",{p_customer:customerId}),
+    listShopifyCouponDisplays(customerId).catch(()=>null),
   ]);
   if (definitions.error || settings.error || toki.error) throw definitions.error || settings.error || toki.error;
   if (provider.error && !["PGRST205", "42P01"].includes(provider.error.code)) throw provider.error;
@@ -187,6 +190,10 @@ async function readLivePoints(customerId: number) {
   const unavailable = [...newActionLabels].filter(([key]) => !catalogKeys.has(key)).map(([key, label]) => ({
     key, label, unavailableReason: "Requires the new earning rules database update.",
   }));
+  const shopifyCoupons=coupons.filter(coupon => coupon.channel === "dtc" && coupon.source === "shopify" && coupon.externalId !== "shopify-welcome");
+  const missingDisplays=[...new Set(shopifyCoupons.flatMap(coupon=>coupon.campaignId&&!couponDisplays?.has(coupon.id)?[coupon.campaignId]:[]))];
+  const savedCampaigns=!tokiProgram&&!tokiConnected&&missingDisplays.length ? await listCouponDisplayCampaigns(customerId,missingDisplays).catch(()=>[]) : [];
+  const displaysByCampaign=new Map(savedCampaigns.map(campaign=>[campaign.campaign_id,savedDiscountDisplay(campaign)]));
   return {
     channel: "dtc", available: true, balanceSource: tokiProgram ? "toki" : "hommio", tokiConnected, shopifyConnected,
     ...(tokiConnected?{eventsToReview:sync?.eventsToReview??0}:{}),
@@ -203,7 +210,7 @@ async function readLivePoints(customerId: number) {
     })), ...unavailable.map(action => ({
       ...action, points: null, maxPoints: null, enabled: false, maxCompletionsPerDay: null, writable: false,
     }))],
-    coupons: coupons.filter(coupon => coupon.channel === "dtc" && coupon.source === "shopify" && coupon.externalId !== "shopify-welcome"),
+    coupons: shopifyCoupons.map(coupon=>({...coupon,shopifyDisplay:couponDisplays?.get(coupon.id) ?? displaysByCampaign.get(coupon.campaignId ?? "")})),
   };
 }
 

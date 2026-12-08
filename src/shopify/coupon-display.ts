@@ -1,4 +1,4 @@
-import type { DiscountTarget, DiscountType, FreeShippingRules, ShopifyCombinesWith } from "../coupons/coupon.types.js";
+import type { DiscountTarget, DiscountType, FreeShippingRules, ShopifyCombinesWith, FcCouponCampaign } from "../coupons/coupon.types.js";
 
 export interface ShopifyCouponDisplay {
   codes: string[];
@@ -108,4 +108,19 @@ export function buildShopifyCouponDisplay(rules: DiscountRules, remote?: Shopify
     hasMoreCodes: remote?.codes?.pageInfo?.hasNextPage === true,
     type, classes, details: [...new Set(details)],
   };
+}
+
+export function savedDiscountDisplay(campaign: (FcCouponCampaign & { synced_codes?: {code:string}[]; local_codes?: {code:string}[] }) | undefined) {
+  if (!campaign?.discount_type) return undefined;
+  const display = buildShopifyCouponDisplay({
+    discountType: campaign.discount_type, discountTarget: campaign.discount_target,
+    value: campaign.value, currencyCode: campaign.currency_code,
+    minPurchaseAmount: campaign.min_purchase_amount, minPurchaseQuantity: campaign.min_purchase_quantity,
+    usageLimit: campaign.usage_limit, shopifyUsageLimit: campaign.shopify_usage_limit,
+    oncePerCustomer: campaign.once_per_customer, combinesWith: campaign.shopify_combines_with,
+    freeShippingRules: campaign.shopify_free_shipping_rules, startsAt: campaign.starts_at, endsAt: campaign.ends_at,
+  });
+  const storedCodes = campaign.shopify_discount_node_id ? campaign.synced_codes : campaign.local_codes;
+  const codes = [...new Set((storedCodes ?? []).map(row => row.code))];
+  return {...display,codes:codes.slice(0,2),hasMoreCodes:codes.length > 2};
 }

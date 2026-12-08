@@ -1273,3 +1273,9 @@ DTC 的 `save-discovery` 在写入 `discovery_criteria` 前要求 `platforms` �
 服务端短期记住当前数据库客户端缺少的函数与列，避免每次轮询重复探测。每次请求仍按会话品牌读取授权和真实运行记录。
 
 2026-12-08 · Banner Creative 的 Click to action 写入既有 `hommio_campaign.draft_payload.banner.ctaLabel`，发布事务把同一字段写入 `hommio_content_block` 的 `hero.payload.ctaLabel`。分组目的地继承 Banner 级文案。设置项去首尾空白，最多 80 字符，空白保存为 Shop now。已有 Banner 图片由确认替换后更新，取消替换保留图片及关联背景色。
+
+### F09 · 未连接 Toki 的积分设置直接保存（2026-12-08）
+
+Points 继续按品牌读取 `hommio_brand_action` 和 DTC Shopify 目录 `hommio_coupon`。兑换页读取已有 `hommio_shopify_coupon_display.display` 的原始权益和预览码。兑换门槛来自 `hommio_coupon_unlock` 的 `condition_key='points'`、`audience='everyone'`。无对应行时按未配置展示。
+
+`20261208101500_hommio_first_point_threshold.sql` 更新 `hommio_publish_point_thresholds`。显式 `expected:null` 仅在当前无门槛时写入首条规则，同时将导入时为 false 的 `hommio_coupon.enabled` 设为 true，使已有消费者有效性过滤可以纳入该券。Coupon 和门槛按品牌及渠道校验并加锁，同一请求重试允许已保存的相同值。旧值冲突、第三方管理模式、不可写或已配置后关闭的券拒绝整批。沿用原始券条款、有效期、库存、券码及交易历史。获取规则继续调用 `hommio_publish_points`。

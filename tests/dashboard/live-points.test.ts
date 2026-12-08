@@ -5,10 +5,10 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { handleAdminPointsApi } from "../../src/api/admin-points.js";
 import { AuthError } from "../../src/lib/auth/errors.js";
 
-const mocks = vi.hoisted(() => ({ customer: vi.fn(), writable: vi.fn(), db: vi.fn(), catalog: vi.fn(), shopify: vi.fn() }));
+const mocks = vi.hoisted(() => ({ customer: vi.fn(), writable: vi.fn(), db: vi.fn(), catalog: vi.fn(), displays: vi.fn(), shopify: vi.fn() }));
 vi.mock("../../src/api/tenant-context.js", () => ({ getRequestCustomerId: mocks.customer, assertRequestCanWriteConfig: mocks.writable }));
 vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: mocks.db }));
-vi.mock("../../src/repositories/hommio-coupon.repo.js", () => ({ listCouponCatalog: mocks.catalog }));
+vi.mock("../../src/repositories/hommio-coupon.repo.js", () => ({ listCouponCatalog: mocks.catalog, listShopifyCouponDisplays: mocks.displays }));
 vi.mock("../../src/api/membership-premises.js", () => ({ shopifyIsBound: mocks.shopify, bindMembershipPremises: vi.fn() }));
 const path = "/api/admin/points";
 let hits: URL[];
@@ -29,6 +29,7 @@ beforeEach(() => {
   mocks.customer.mockReset().mockResolvedValue(824);
   mocks.writable.mockReset().mockResolvedValue(undefined);
   mocks.shopify.mockReset().mockResolvedValue(false);
+  mocks.displays.mockReset().mockResolvedValue(new Map([["eligible",{codes:["SAVE"],details:["10% off"]}]]));
   mocks.catalog.mockReset().mockResolvedValue([
     coupon,
     {...coupon,id:"demo",externalId:"shopify-welcome"},
@@ -51,6 +52,9 @@ beforeEach(() => {
         {action_key:"add_shopping_item",points:5,enabled:true,max_points:19,max_completions_per_day:2}]);
     }
     if(url.pathname.endsWith("/hommio_integration")&&url.searchParams.get("customer_id")==="eq.824")return Response.json([]);
+    if(url.pathname.endsWith("/fc_coupon_campaign")&&url.searchParams.get("customer_id")==="eq.824")return Response.json([
+      {campaign_id:"old-campaign",discount_type:"percentage",value:15,local_codes:[{code:"OLDER"}]},
+    ]);
     if(url.pathname.endsWith("/hommio_points_provider")&&url.searchParams.get("customer_id")==="eq.824")return Response.json([]);
     if(url.pathname.endsWith("/rpc/hommio_publish_point_thresholds")){
       writes.push(JSON.parse(String(init?.body)));
@@ -76,7 +80,7 @@ it("returns saved points and thresholds while excluding old sample coupons and o
     channel:"dtc",balanceSource:"hommio",
     actions:expect.arrayContaining([expect.objectContaining({key:"open_card",points:8,maxPoints:24,writable:true}),
       expect.objectContaining({key:"add_shopping_item",points:5,maxPoints:19,enabled:true,maxCompletionsPerDay:2,writable:true})]),
-    coupons:[{id:"eligible",title:"Real offer",unlocks:[{points:50}]}],
+    coupons:[{id:"eligible",title:"Real offer",unlocks:[{points:50}],shopifyDisplay:{codes:["SAVE"],details:["10% off"]}}],
   }});
   expect(mocks.catalog).toHaveBeenCalledWith(824,"dtc");
   expect(hits.some(url=>url.searchParams.get("customer_id")==="eq.999")).toBe(false);
@@ -88,6 +92,11 @@ it("does no storage reads for Amazon, missing session or an unsupported write", 
   mocks.customer.mockRejectedValueOnce(new Error("No session"));
   expect(await read()).toMatchObject({status:401});
   expect(hits).toEqual([]);
+});
+it("reads a legacy imported coupon reward from its saved campaign when display metadata is missing",async()=>{
+  mocks.catalog.mockResolvedValueOnce([{...coupon,id:"old",campaignId:"old-campaign",unlocks:[]}]);
+  expect(await read()).toMatchObject({status:200,result:{coupons:[{id:"old",unlocks:[],
+    shopifyDisplay:{codes:["OLDER"],details:["15% off"]}}]}});
 });
 it("publishes changed thresholds atomically for the authenticated brand", async()=>{
   const thresholds=[{id:"33333333-3333-4333-8333-333333333333",expected:10,points:20}];

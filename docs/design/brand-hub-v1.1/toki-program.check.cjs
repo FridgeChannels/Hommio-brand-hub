@@ -33,15 +33,18 @@ test('merchant publishes a Toki rate, reads a member tier and checks a rejected 
     const page=await browser.newPage();
     await installFixtureShell(page);
     page.setDefaultTimeout(4000);
-    let points=9;
-    await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{nickname:'QA brand'},authUser:{email:'qa@example.test'},access:{canWriteConfig:true}}}));
+    let points=9, canWrite=true, fail=true;
+    const writes=[];
+    const pending=Promise.withResolvers();
+    await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{nickname:'QA brand'},authUser:{email:'qa@example.test'},access:{canWriteConfig:canWrite}}}));
     await page.route('**/api/admin/points?**',async route=>{
       if(route.request().method()==='POST'){
         const data=route.request().postDataJSON();
-        assert.equal(data.action,'publish-toki');
-        assert.deepEqual(data.thresholds,[]);
-        assert.equal(data.actions[0].points,12);
+        writes.push(data);
+        if(fail)return route.fulfill({status:503,json:{error:'Could not save. Try again.'}});
+        await pending.promise;
         points=data.actions[0].points;
+        return route.fulfill({json:{updated:1,tokiSync:'pending'}});
       }
       await route.fulfill({json:{channel:'dtc',available:true,balanceSource:'toki',tokiConnected:true,shopifyConnected:true,coupons:[],
         actions:[{key:'open_card',label:'Open card',enabled:true,points,writable:true,maxCompletionsPerDay:null,tokiSync:points===9?'ready':'pending'}]}});
@@ -53,15 +56,47 @@ test('merchant publishes a Toki rate, reads a member tier and checks a rejected 
     await page.route('**/api/admin/connections',route=>route.fulfill({json:route.request().method()==='GET'?
       {toki:{connected:true}}:{connected:true,health:'key_rejected'}}));
     await page.goto(origin+'/brand/resources/points?channel=dtc',{waitUntil:'domcontentloaded'});
+    const edit=page.getByRole('button',{name:'Edit rules',exact:true});
+    const save=page.getByRole('button',{name:'Save changes',exact:true});
     const rate=page.getByLabel('Points for Open card',{exact:true});
-    await rate.waitFor();
-    assert.equal(await rate.inputValue(),'9');
+    const toggle=page.getByRole('switch',{name:'Enable Open card',exact:true});
+    const openCard=page.getByRole('row').filter({hasText:'Open card'});
+    const savedRate=openCard.getByText('+12',{exact:true});
+    const original=openCard.getByText('+9',{exact:true});
+    await edit.waitFor();
+    await original.waitFor();
+    assert.equal(await rate.count(),0);
     await page.getByText('Synced with Toki',{exact:true}).waitFor();
-    const direct=await painted(rate);
+    const direct=await painted(original);
+    await edit.click();
+    assert.equal(await rate.inputValue(),'9');
+    await toggle.uncheck();
+    assert.equal(await rate.isDisabled(),true);
+    assert.equal(await rate.inputValue(),'9');
+    await toggle.check();
+    await rate.fill('1.5');
+    assert.equal(await save.isDisabled(),true);
     await rate.fill('12');
-    await page.getByRole('button',{name:'Review changes',exact:true}).click();
-    await page.getByRole('button',{name:'Publish changes',exact:true}).click();
-    await page.waitForFunction(()=>document.querySelector('#res-value-open_card')?.value==='12'&&!document.querySelector('[role="dialog"]'));
+    assert.deepEqual(writes,[]);
+    await save.click();
+    await page.getByRole('alert').getByText('Could not save. Try again.',{exact:true}).waitFor();
+    assert.equal(await rate.inputValue(),'12');
+    fail=false;
+    try{
+      await save.click();
+      const saving=page.getByRole('button',{name:'Saving…',exact:true});
+      await saving.waitFor();
+      assert.equal(await saving.isDisabled(),true);
+      assert.equal(await page.getByRole('button',{name:'Cancel',exact:true}).isDisabled(),true);
+      await page.getByRole('tab',{name:'Coupon Redemption Rules',exact:true}).click();
+      assert.equal(await page.getByRole('tab',{name:'Points Earning Rules',exact:true}).getAttribute('aria-selected'),'true');
+    }finally{pending.resolve();}
+    await savedRate.waitFor();
+    assert.equal(await rate.count(),0);
+    assert.equal(await page.getByRole('dialog').count(),0);
+    const expected={action:'publish-toki',actions:[{key:'open_card',expected:{enabled:true,points:9,maxCompletionsPerDay:null},
+      enabled:true,points:12,maxCompletionsPerDay:null}],thresholds:[]};
+    assert.deepEqual(writes,[expected,expected]);
     await page.getByText('Waiting for Toki sync',{exact:true}).waitFor();
     await page.goto(origin+'/brand/resources/membership?channel=dtc',{waitUntil:'domcontentloaded'});
     const tier=page.getByText('Tea VIP',{exact:true});
@@ -71,15 +106,14 @@ test('merchant publishes a Toki rate, reads a member tier and checks a rejected 
     const link=page.getByRole('link',{name:'Points',exact:true}).first();
     await recordClick(link);
     await link.click();
-    await rate.waitFor();
-    assert.equal(await rate.inputValue(),'12');
-    const via=await elapsedSinceClick(page,rate);
+    await savedRate.waitFor();
+    const via=await elapsedSinceClick(page,savedRate);
     const membership=page.getByRole('link',{name:'Membership',exact:true}).first();
     await recordClick(membership);
     await membership.click();
     await tier.waitFor();
     const memberVia=await elapsedSinceClick(page,tier);
-    const settings=page.getByRole('link',{name:'Loyalty settings',exact:true});
+    const settings=page.getByRole('link',{name:'Toki Connected',exact:true});
     await recordClick(settings);
     await settings.click();
     const saved=page.getByRole('button',{name:'Check saved key',exact:true});
@@ -90,6 +124,10 @@ test('merchant publishes a Toki rate, reads a member tier and checks a rejected 
     const settingsDirect=await painted(saved);
     await saved.click();
     await page.getByText(/Toki rejected the saved key/).waitFor();
+    canWrite=false;
+    await page.goto(origin+'/brand/resources/points?channel=dtc');
+    await savedRate.waitFor();
+    assert.equal(await edit.count(),0);
     for(const [label, open, nav] of [['Points',direct,via],['Membership',memberDirect,memberVia],['Toki settings',settingsDirect,settingsVia]]){
       assert.ok(open>=0 && open<1000 && nav>=0 && nav<1000,label+' display '+open+' / '+nav+' ms');
       console.log('Brand Hub '+label+' visible (fixture): '+Math.round(open)+' ms direct / '+Math.round(nav)+' ms via navigation');
@@ -186,9 +224,8 @@ test('merchant can identify the earning rule and survey limit that needs correct
             {key:'complete_survey',label:'Complete a survey',enabled:true,points:5,writable:false,tokiSync:'unsupported'},
           ]}}));
         await page.goto(origin+'/brand/resources/points?channel=dtc',{waitUntil:'domcontentloaded'});
-        const field=page.getByLabel('Points for Open card',{exact:true});
+        const field=page.getByRole('row').filter({hasText:'Open card'}).getByText('+9',{exact:true});
         await field.waitFor();
-        assert.equal(await field.inputValue(),'9');
         const direct=await painted(field);
         await page.getByText(/maximum points must be a multiple/i).waitFor();
         await page.getByText(/1 earning event needs review/i).waitFor();
@@ -276,28 +313,32 @@ test('brand publishes and turns off the Hommio completed purchase rule',async()=
         actions:[{key:'purchase_completed',label:'Completed purchase',enabled,points,writable:true,maxCompletionsPerDay:null}]}});
     });
     await page.goto(origin+'/brand/resources/points?channel=dtc',{waitUntil:'domcontentloaded'});
+    const edit=page.getByRole('button',{name:'Edit rules',exact:true});
+    await edit.click();
     const value=page.getByLabel('Points for Completed purchase',{exact:true});
     const toggle=page.getByLabel('Enable Completed purchase',{exact:true});
     await value.waitFor();
-    await value.fill('20');
     await toggle.check();
+    await value.fill('20');
     assert.deepEqual(writes,[]);
-    const publish=async()=>{
-      await page.getByRole('button',{name:'Review changes',exact:true}).click();
-      await page.getByRole('button',{name:'Publish changes',exact:true}).click();
-      await page.getByRole('dialog').waitFor({state:'hidden'});
+    const save=async()=>{
+      await page.getByRole('button',{name:'Save changes',exact:true}).click();
+      await edit.waitFor();
     };
-    await publish();
+    await save();
+    await edit.click();
     assert.equal(await value.inputValue(),'20');
     await toggle.uncheck();
-    await publish();
+    assert.ok(await value.isDisabled());
+    await save();
     assert.deepEqual(writes,[true,false]);
-    assert.equal(await toggle.isChecked(),false);
+    const purchase=page.getByRole('row').filter({hasText:'Completed purchase'});
+    await purchase.getByText('Inactive',{exact:true}).waitFor();
     for(const [width,zoom] of [[1024,1],[1440,1],[1920,1],[920,1.5]]){
       await page.setViewportSize({width,height:860});
       await page.evaluate(factor=>{document.documentElement.style.zoom=String(factor);},zoom);
-      await toggle.scrollIntoViewIfNeeded();
-      assert.equal(await toggle.isVisible(),true);
+      await purchase.scrollIntoViewIfNeeded();
+      assert.equal(await purchase.isVisible(),true);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);
     }
   } finally {

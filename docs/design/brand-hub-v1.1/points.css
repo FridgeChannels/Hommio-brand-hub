@@ -73,6 +73,78 @@
 }
 .points-save-bar .points-buttons { justify-content:flex-end; }
 .points-save-bar .res-error { margin:var(--space-1) 0 10px; }
+.points-direct .res-earn thead th { background:var(--surface-secondary); }
+.points-direct .points-group-title th { padding-block-start:var(--space-4); }
+.points-direct .points-group-title h3 { font-weight:500; color:var(--text-secondary); }
+.points-direct .points-action-row { height:calc(var(--control-md) + 2 * var(--space-2)); }
+.points-direct .points-action-row .column-help { margin-inline-start:var(--space-1); }
+.points-direct .points-action-row input { scroll-margin-block-end:7rem; }
+.points-rule-indicator { display:inline-flex; align-items:center; gap:var(--space-2); }
+.points-rule-indicator::before { content:''; width:6px; height:6px; border-radius:50%; background:var(--text-secondary); }
+.points-rule-indicator.active::before { background:var(--success); }
+.points-direct input.points-switch[type=checkbox] {
+  appearance:none; display:inline-grid; align-items:center; width:34px; height:20px; padding:2px;
+  border:1px solid var(--border); border-radius:999px; background:var(--surface-secondary); cursor:pointer;
+}
+.points-direct input.points-switch[type=checkbox]::before {
+  content:''; width:14px; height:14px; border-radius:50%; background:var(--text-secondary);
+}
+.points-direct input.points-switch[type=checkbox]:checked { background:var(--accent); border-color:var(--primary); }
+.points-direct input.points-switch[type=checkbox]:checked::before { justify-self:end; background:var(--primary); }
+.points-direct input.points-switch[type=checkbox]:disabled { opacity:.65; cursor:default; }
+.points-limit-input { display:flex; align-items:center; gap:var(--space-1); }
+.points-limit-input > span { white-space:nowrap; color:var(--text-secondary); }
+.points-editor-bar { box-shadow:0 -4px 12px rgb(0 0 0 / .04); }
+.points-editor-actions { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:var(--space-2); }
+.points-editor-actions p { margin:0; color:var(--text-secondary); }
+.points-editor-validation { margin:0 0 var(--space-2); color:var(--error); }
+.points-redemption-panel { border:1px solid transparent; }
+.points-redemption-panel:has(.points-redemption-heading) { border-color:var(--border-subtle); }
+.points-redemption-panel .panel-body { padding:var(--space-5); }
+.points-redemption-panel .points-rule-intro {
+  min-height:var(--control-md); margin-block-end:var(--space-4);
+}
+.points-redemption-panel .points-rule-intro p { color:var(--text-secondary); }
+.points-redemption-heading { margin:0; font-size:var(--text-h2); }
+.points-redemption-panel .points-redemption-notice {
+  display:flex; align-items:center; gap:var(--space-2); margin:0 0 var(--space-4);
+}
+.points-redemption-notice .icon, .points-redemption-unconfigured { color:var(--warning); }
+.points-redemption-panel .points-redemption-table { table-layout:fixed; font-size:var(--text-body); }
+.points-redemption-panel .points-redemption-table :is(th,td) {
+  padding:var(--space-2) var(--space-3) var(--space-2) 0;
+  background:transparent; overflow-wrap:anywhere;
+}
+.points-redemption-panel .points-redemption-table thead th {
+  color:var(--text-secondary); font-size:var(--text-small); font-weight:var(--weight-normal);
+}
+.points-redemption-panel .points-redemption-table th:nth-child(2) { width:26.5%; }
+.points-redemption-panel .points-redemption-table tr { height:var(--control-md); }
+.points-redemption-panel .points-redemption-table tbody tr {
+  height:calc(var(--control-md) + 2 * var(--space-2));
+}
+.points-redemption-panel .points-redemption-table th[scope=row] {
+  color:var(--ink); font-size:inherit; font-weight:var(--weight-medium);
+}
+.points-redemption-coupon { display:flex; align-items:center; gap:var(--space-2); }
+.points-redemption-coupon small {
+  display:block; margin-block-start:var(--space-1); color:var(--text-secondary);
+  font-size:var(--text-small); font-weight:var(--weight-normal);
+}
+.points-redemption-ticket { display:grid; place-items:center; flex:none; color:var(--text-secondary); }
+.points-redemption-details .points-redemption-ticket {
+  width:var(--control-md); height:var(--control-md); border-radius:var(--radius-sm);
+  background:var(--surface-secondary); color:var(--primary);
+}
+.points-redemption-panel .points-redemption-table td:last-child { font-variant-numeric:tabular-nums; }
+.points-redemption-amount { display:flex; align-items:center; gap:var(--space-2); color:var(--text-secondary); }
+.points-redemption-amount input {
+  min-width:0; width:5.75rem; min-height:var(--control-sm); height:var(--control-sm); scroll-margin-block-end:7rem;
+}
+.points-redemption-panel .points-editor-bar {
+  padding:var(--space-2) var(--space-5) var(--space-5); box-shadow:none;
+  border-radius:0 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px);
+}
 .points-drawer .overlay-body { flex:1; }
 .points-check { display:flex; align-items:center; gap:var(--space-2); }
 .points-coupon-selector { min-width:0; border:0; margin:0; padding:0; }

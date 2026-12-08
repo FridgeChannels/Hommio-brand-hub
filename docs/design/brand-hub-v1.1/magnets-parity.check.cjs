@@ -376,7 +376,7 @@ test('Sample Banner list shows one Matched Magnet column',()=>check(async page=>
     const direct=await paint();
     const headers=page.getByRole('columnheader');
     const row=page.getByRole('row').filter({has:first});
-    assert.deepEqual(await headers.allTextContents(),['Banner','Audience tags','Matched Magnet','Status','Last updated','Manage']);
+    assert.deepEqual(await headers.allTextContents(),['Banner','Audience Name','Matched Magnet','Status','Last updated','Manage']);
     assert.equal(await row.getByRole('cell').count(),6);
     assert.equal(await row.getByRole('cell',{name:'By card',exact:true}).count(),0);
     await page.goto(url('resources/rewards'));

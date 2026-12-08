@@ -1121,8 +1121,11 @@ test('Banner list shows one Matched Magnet column and the selected card preview 
     await activeLink.waitFor().catch(async error => {
       throw new Error([error.message, ...pageErrors, await page.locator('main').innerText()].join('\n'));
     });
-    const headers = ['Banner', 'Audience tags', 'Matched Magnet', 'Status', 'Last updated', 'Manage'];
+    const headers = ['Banner', 'Audience Name', 'Matched Magnet', 'Status', 'Last updated', 'Manage'];
     assert.deepEqual(await page.getByRole('columnheader').allTextContents(), headers);
+    const audienceHeader = page.getByRole('columnheader', { name: 'Audience Name', exact: true });
+    assert.match(await audienceHeader.getByRole('button', { name: 'About Audience Name', exact: true })
+      .getAttribute('aria-description'), /saved audience names or criteria/);
     const row = name => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
     const checkCells = async (name, matched, status) => {
       const cells = row(name).getByRole('cell');
@@ -1132,6 +1135,7 @@ test('Banner list shows one Matched Magnet column and the selected card preview 
       assert.match(await cells.nth(headers.indexOf('Last updated')).innerText(), /2024/);
     };
     await checkCells('Active campaign', '6', 'Active');
+    assert.equal(await row('Active campaign').getByRole('cell').nth(1).innerText(), 'All');
     await checkCells('Historical campaign', '—', 'Ended');
 
     const status = page.getByRole('combobox', { name: 'Filter by status' });

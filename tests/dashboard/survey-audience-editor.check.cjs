@@ -8,18 +8,20 @@ const origin='http://127.0.0.1:4180';
 const surveyId='734edd8d-5529-4c44-bb8b-12dd464851de';
 const batchId='daa751b5-650e-45e9-9280-97e98b82d514';
 
-test('merchant opens Survey from its list, adds a named batch/tier group, saves and reopens',async t=>{
+test('Survey uses the Banner audience editor to preview, save and reopen named rules',async t=>{
   const browser=await chromium.launch({channel:'chrome'});
   try{
     const shell=readFileSync(join(__dirname,'../../docs/design/brand-hub-v1.1/index.html'),'utf8').replace('<head>','<head><base href="/brand-ui-assets/">');
-    for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]){
+    for(const [width,zoom,channel] of [[809,1,'dtc'],[1280,1,'dtc'],[1920,1,'amazon'],[1150,1.5,'dtc']]){
       const context=await browser.newContext({viewport:{width,height:950}});
       await context.addInitScript(zoom=>{document.addEventListener('DOMContentLoaded',()=>{document.documentElement.style.zoom=zoom;});},zoom);
       const page=await context.newPage();
       page.setDefaultTimeout(4000);
       const errors=[];page.on('pageerror',err=>errors.push(err.message));
+      const groups=['All cards','Audience 2'].map((name,index)=>({id:`9718dd8d-5529-4c44-bb8b-12dd464851d${index}`,
+        name,type:'custom',cardScope:'all',batchIds:[],filters:[],exclusions:[]}));
       const row={id:surveyId,title:'Coffee routines',lifecycleState:'draft',revision:3,startsAt:'2026-12-01T00:00:00Z',endsAt:'2028-12-31T00:00:00Z',
-        hasHistory:false,repeatDays:3,points:0,audience:[],summary:{filled:0,questions:[]},
+        hasHistory:false,repeatDays:3,points:0,audience:[],audienceGroups:groups,summary:{filled:0,questions:[]},
         questions:[{id:surveyId,prompt:'Coffee?',options:['Yes','No'],required:true}]};
       await page.route(u=>u.origin===origin&&u.pathname.startsWith('/brand/'),r=>r.request().resourceType()==='document'?r.fulfill({body:shell,contentType:'text/html'}):r.continue());
       await page.route('**/api/auth/me?*',r=>r.fulfill({json:{customer:{id:826,nickname:'QA'},access:{canWriteConfig:true},authUser:{email:'test@example.test'}}}));
@@ -36,24 +38,57 @@ test('merchant opens Survey from its list, adds a named batch/tier group, saves 
         }
         return r.fulfill({json:{surveys:[row]}});
       });
+      const previews=[];
+      await page.route('**/api/admin/campaigns/audience/preview?*',r=>{
+        const requested=r.request().postDataJSON().groups;
+        previews.push({channel:new URL(r.request().url()).searchParams.get('channel'),groups:requested});
+        return r.fulfill({json:{unique:6,matching:8,overlapping:2,lastUpdated:'2026-12-08T01:00:00Z',
+          groups:requested.map((group,index)=>({id:group.id,matching:index?2:6,final:index?2:6}))}});
+      });
       const url=origin+'/brand/resources/surveys/';
       let start=Date.now();
-      await page.goto(url+surveyId,{waitUntil:'commit'});
+      await page.goto(url+surveyId+'?channel='+channel,{waitUntil:'commit'});
       const title=page.getByRole('textbox',{name:'Survey name',exact:true});
       await title.waitFor();assert.equal(await title.inputValue(),'Coffee routines');
-      await page.locator('#ops-survey-points[value="0"]').waitFor();
+      const editor=page.locator('[data-survey-group-editor]');
+      const first=editor.locator('[data-audience-card]').first();
+      await first.locator('input[value="All cards"]').waitFor();
+      const range=first.getByLabel('Card range');
+      assert.deepEqual(await range.locator('option').allTextContents(),['Select Magnets','Select Batches']);
+      assert.equal(await range.getAttribute('aria-label'),'Card range');
       const cold=Date.now()-start;
-      await page.getByRole('button',{name:'Add Another Audience'}).click();
-      const group=page.locator('[data-audience-card]').nth(1);
+      assert.equal(await editor.locator('.ab-combined').count(),1);
+      assert.equal(await editor.locator('.ab-build > .ab-or').textContent(),'OR');
+      assert.equal(await editor.getByRole('heading',{name:'Audience Selection',exact:true}).count(),0);
+      assert.equal(await editor.getByRole('button',{name:/Add Another Audience|Remove Audience/i}).count(),0);
+      assert.equal(await editor.getByText(/^Matching cards$|audiences previewed/i).count(),0);
+      const group=editor.locator('[data-audience-card]').nth(1);
+      const summary=editor.getByRole('complementary',{name:'Audience Summary',exact:true});
+      const preview=summary.getByRole('button',{name:'Preview Audience',exact:true});
+      const matched=summary.locator('dd');
+      assert.equal(await editor.getByRole('button',{name:'Preview Audience',exact:true}).count(),1);
       await group.getByLabel('Audience Name').fill('Gold households');
-      await group.getByLabel('Card range').selectOption('batches');
+      await group.getByLabel('Card range').selectOption({label:'Select Batches'});
+      await preview.click();
+      await group.getByRole('alert').getByText('Select at least one batch.').waitFor();
+      assert.equal(previews.length,0);
       await group.getByLabel('Kitchen cards').check();
       await group.getByRole('button',{name:'Add Filter'}).click();
-      await group.locator('[data-key="filter"]').selectOption('toki_tier');
-      await group.locator('[data-key="operator"]').selectOption('is');
-      await group.locator('[data-key="value"]').selectOption('tier-gold');
-      await page.getByLabel('Points per submission',{exact:true}).fill('10');
-      await page.getByLabel('Maximum points per card (optional)',{exact:true}).fill('10');
+      await group.locator('[data-key="filter"]').first().selectOption('toki_tier');
+      await group.locator('[data-key="value"]').first().selectOption('tier-gold');
+      await group.getByRole('button',{name:'Add AND condition',exact:true}).click();
+      await group.getByText('AND',{exact:true}).waitFor();
+      await group.getByRole('button',{name:'Remove filter 2',exact:true}).press('Enter');
+      await group.getByRole('button',{name:'Add OR condition',exact:true}).click();
+      await group.getByText('OR',{exact:true}).waitFor();
+      await group.getByRole('button',{name:'Remove filter 1',exact:true}).last().click();
+      await preview.click();
+      await matched.getByText('6',{exact:true}).waitFor();
+      assert.deepEqual(previews.map(p=>[p.channel,p.groups.map(g=>g.name)]),[[channel,['All cards','Gold households']]]);
+      if(channel==='dtc'){
+        await page.getByLabel('Points per submission',{exact:true}).fill('10');
+        await page.getByLabel('Maximum points per card (optional)',{exact:true}).fill('10');
+      }
       await (await revealAction(page,'button','Save survey')).click();
       await page.waitForFunction(()=>document.querySelector('#feedback')?.textContent.includes('Survey saved'));
       assert.deepEqual(row.audienceGroups[1].batchIds,[batchId]);
@@ -61,13 +96,14 @@ test('merchant opens Survey from its list, adds a named batch/tier group, saves 
       await page.goto(url,{waitUntil:'domcontentloaded'});
       const link=page.getByRole('button',{name:'Coffee routines',exact:true});
       await link.waitFor();start=Date.now();await link.click();
-      await page.locator('[data-audience-card] input[value="Gold households"]').waitFor();
-      await page.locator('#ops-survey-points[value="10"]').waitFor();
-      assert.equal(await page.getByLabel('Maximum points per card (optional)',{exact:true}).inputValue(),'10');
+      await group.locator('input[value="Gold households"]').waitFor();
+      assert.equal(await group.getByLabel('Card range').locator('option:checked').textContent(),'Select Batches');
       const nav=Date.now()-start;
+      assert.ok(Math.max(cold,nav)<1000);
+      if(channel==='dtc')assert.equal(await page.getByLabel('Maximum points per card (optional)',{exact:true}).inputValue(),'10');
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1),false,'page width at '+width+' zoom '+zoom);
       assert.deepEqual(errors,[]);
-      t.diagnostic(width+'px '+zoom+'x fixture points cold '+cold+' ms; saved points and group from list '+nav+' ms');
+      t.diagnostic(width+'px '+zoom+'x '+channel+' saved Audience name and range direct '+cold+' ms / list '+nav+' ms');
       await context.close();
     }
   }finally{await browser.close();}

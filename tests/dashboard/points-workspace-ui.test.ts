@@ -44,6 +44,7 @@ it("shows usable actions and management links alongside the live points controls
       ok: true,
       json: async () => ({
         balanceSource: "hommio",
+        tokiConnected: true,
         actions: [
           { key: "add_shopping_item", label: "Add shopping list item", writable: true, enabled: false, points: savedShoppingPoints },
           { key: "complete_survey", label: "Complete survey", enabled: false },

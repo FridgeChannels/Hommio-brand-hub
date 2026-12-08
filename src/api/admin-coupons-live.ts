@@ -7,9 +7,9 @@ import { setupAttempt } from "./setup-checklist-live.js";
 import { importSelectedShopifyCodeDiscounts, previewShopifyCodeDiscounts, readShopifyCodeDiscountsByIds, ShopifyCouponAuthorizationError } from "../coupons/sync-campaigns-from-shopify.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { canReconnectShopifyCoupons, getShopifyMerchantOAuthApp } from "../lib/shopify-oauth-app.js";
-import { listCampaignsByCustomerId, listCouponDisplayCampaigns, type CouponDisplayCampaign } from "../repositories/coupon-campaign.repo.js";
+import { listCampaignsByCustomerId, listCouponDisplayCampaigns } from "../repositories/coupon-campaign.repo.js";
 import { isHistoricalCouponSample, listCouponCatalog, listShopifyCouponDisplays } from "../repositories/hommio-coupon.repo.js";
-import { buildShopifyCouponDisplay, type ShopifyCouponDisplay } from "../shopify/coupon-display.js";
+import { savedDiscountDisplay, type ShopifyCouponDisplay } from "../shopify/coupon-display.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { syncTokiCatalog } from "./admin-toki-catalog.js";
 import { consumeShopifyCouponRecovery } from "./shopify-oauth.js";
@@ -20,21 +20,6 @@ const shopifyDiscountId = /^gid:\/\/shopify\/Discount(?:Code)?Node\/\d+$/;
 
 function realCatalog(rows: CouponCatalogRow[]) {
   return rows.filter(row => !isHistoricalCouponSample(row));
-}
-
-function savedDiscountDisplay(campaign: CouponDisplayCampaign | undefined) {
-  if (!campaign?.discount_type) return undefined;
-  const display = buildShopifyCouponDisplay({
-    discountType: campaign.discount_type, discountTarget: campaign.discount_target,
-    value: campaign.value, currencyCode: campaign.currency_code,
-    minPurchaseAmount: campaign.min_purchase_amount, minPurchaseQuantity: campaign.min_purchase_quantity,
-    usageLimit: campaign.usage_limit, shopifyUsageLimit: campaign.shopify_usage_limit,
-    oncePerCustomer: campaign.once_per_customer, combinesWith: campaign.shopify_combines_with,
-    freeShippingRules: campaign.shopify_free_shipping_rules, startsAt: campaign.starts_at, endsAt: campaign.ends_at,
-  });
-  const storedCodes = campaign.shopify_discount_node_id ? campaign.synced_codes : campaign.local_codes;
-  const codes = [...new Set((storedCodes ?? []).map(row => row.code))];
-  return {...display,codes:codes.slice(0,2),hasMoreCodes:codes.length > 2};
 }
 
 async function saveRefreshedDisplay(customerId: number, existing: CouponCatalogRow[],

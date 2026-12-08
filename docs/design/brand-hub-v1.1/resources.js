@@ -868,14 +868,11 @@
         button('Move down','survey-move-down'),locked?button('Edit as custom question','survey-convert-question'):button('Duplicate question','survey-copy-question'),
         button('Remove question','res-remove-question',{variant:'danger'})) + '</div></div></fieldset>';
   }
-  function surveyConfigSection(number,title,body,requirement='') {
+  function surveyConfigSection(number,title,body) {
     const headingId = 'survey-config-'+number;
-    const requirementId = headingId+'-requirement';
-    return '<section class="survey-config-section" data-survey-config-section aria-labelledby="'+headingId+'"'+
-      (requirement?' aria-describedby="'+requirementId+'"':'')+'>'+
+    return '<section class="survey-config-section" data-survey-config-section aria-labelledby="'+headingId+'">'+
       '<header class="survey-section-heading"><h2 class="survey-config-title" id="'+headingId+'"><span aria-hidden="true" class="survey-config-number">'+number+
-      '</span>'+h(title)+'</h2>'+(requirement?'<span id="'+requirementId+'" class="survey-config-requirement">'+h(requirement)+'</span>':'')+
-      '</header><div>'+body+'</div></section>';
+      '</span>'+h(title)+'</h2></header><div>'+body+'</div></section>';
   }
   function configFields(row) {
     const purpose=surveyPurposes.includes(row.purpose)?row.purpose:'';
@@ -890,8 +887,8 @@
       + '<small>Default: All questions answered.</small>',rowTag('surveys',row,['completion']));
     return '<p class="survey-config-count">4 configuration sections</p>'
       + surveyConfigSection(1,'Survey information','<div class="grid-2">'+information+'</div>')
-      + surveyConfigSection(2,'Schedule',schedule,'Required to publish')
-      + surveyConfigSection(3,'Audience','<div class="res-form"><p class="survey-config-description">Choose which registered cards can see this survey.</p>'+audience+'</div>','Required to publish')
+      + surveyConfigSection(2,'Schedule',schedule)
+      + surveyConfigSection(3,'Audience','<div class="res-form"><p class="survey-config-description">Choose which registered cards can see this survey.</p>'+audience+'</div>')
       + surveyConfigSection(4,points?'Completion & points':'Completion conditions',completion+
         (points?'<div class="survey-config-points"><h3>Survey points (optional)</h3>'+points+'</div>':''));
   }
@@ -901,9 +898,9 @@
     return field('Status','<select id="res-survey-status">'+opt('Draft',status)+opt('Active',status,'Use schedule')+
       '</select>',rowTag('surveys',row,['status']));
   }
-  const wizardSteps = ['Build survey', 'Configure survey', 'Preview & save'];
-  function stepButton(label,to,primary=false) {
-    return button(label,'survey-step',{variant:primary?'primary':'secondary', attrs:{'data-to':to}});
+  const wizardSteps = ['Build Questions', 'Configure survey', 'Preview & save'];
+  function stepButton(label,to,{primary=false,disabled=false}={}) {
+    return button(label,'survey-step',{variant:primary?'primary':'secondary', attrs:{'data-to':to,disabled}});
   }
   const reviewTime = value => value ? value.slice(0,16).replace('T',' · ')+' UTC' : 'Not set';
   function reviewFields(row,readOnly=false) {
@@ -959,8 +956,8 @@
         (row.questions.length?' hidden':'')+'>No questions yet.</p><div id="res-questions" class="res-form">'
         + row.questions.map((q,i)=>questionHtml(q,i,surveyQuestionTag(row.id,q))).join('') + '</div>'
         + '<div class="survey-library-entry">'+H.surveyQuestionLibrary.markup()+'</div>')
-      + (fresh ? '<div class="survey-wizard-footer">' + stepButton('Continue to configuration',2,true) + '</div>' : '') + '</section>'
-      + '<section class="res-form"' + steps(2) + '>' + configFields(row) + (fresh ? '<div class="survey-wizard-footer">' + stepButton('Back',1) + stepButton('Review survey',3,true) + '</div>' : '') + '</section>'
+      + (fresh ? '<div class="survey-wizard-footer">' + stepButton('Continue to configuration',2,{primary:true,disabled:!row.questions.length}) + '</div>' : '') + '</section>'
+      + '<section class="res-form"' + steps(2) + '>' + configFields(row) + (fresh ? '<div class="survey-wizard-footer">' + stepButton('Back',1) + stepButton('Review survey',3,{primary:true}) + '</div>' : '') + '</section>'
       + (fresh ? '<section class="res-form"' + steps(3) + '><div class="survey-review" data-survey-review>' + (step === 3 ? reviewFields(row) : '')
         + '</div><div class="survey-wizard-footer">' + stepButton('Back',2) + '<div class="survey-save-controls">'
         + button('Save draft','res-survey-save',{variant:'secondary'}) + button('Publish survey','survey-publish',{variant:'primary'})
@@ -1055,8 +1052,12 @@
     }
   }
   function renumberCards() {
+    const form = editor();
     const cards = [...questionList().children];
-    editor().querySelector('[data-question-empty]').hidden = cards.length > 0;
+    const hasQuestions = cards.length > 0;
+    form.querySelector('[data-question-empty]').hidden = hasQuestions;
+    const continueButton = form.querySelector('[data-section="1"] [data-do="survey-step"][data-to="2"]');
+    if (continueButton) continueButton.disabled = !hasQuestions;
     cards.forEach((card,i) => {
       const label='Question ' + (i+1);
       card.querySelector('legend').firstChild.textContent = label + ' ';
