@@ -5054,3 +5054,14 @@
 - 配置与读回。复用 `verifyPublicStorefront` 核实 Shopify 公共主域，再按同卡 DTC 归属与当前有效 Shopify 连接初始化该品牌的 `hommio_channel_content` 行，只填现有的 `storefront_shop_domain/storefront_origin`，冲突时不覆盖。5173 首页接口返回该已验证店面。没有代码或表结构变更。
 - 实卡验证。应用内 Chromium 直达和从 For You 点击 Random Fridge Magnet，商品组件均显示真实图片、US$4.99、Buy now。实点购买打开变体 50452574175509 数量 1 的 Shopify cart permalink 并跳转实际结账页，未提交订单。直接重载／从首页点击到商品名可见约 1430／1459 ms，含浏览器控制开销，未达 1 秒。当前活动型 Shop Now! Banner 继续打开其 Shopify 外链。
 - 回归。`npm test -- tests/consumer/public-storefront.test.ts tests/dashboard/quikr-store-domains.test.ts` 两个文件共 9 项通过。
+
+## 2026-12-08 · F07 / D19 · Tuft & Paw 本机 Shopify 续期再现
+
+- 用户反馈本机重新出现 Reconnect。4180 实操复现，Vault 元数据确认 12:33:10 的访问令牌已到期、刷新令牌仍有效且商品权限仍在，826 本机 OAuth App 与实际签发方不一致。本机专用配置仍为 824。
+- 对照实操。服务器 Review import 读到 10 件商品，查询后共享访问令牌有效期变为 20:14:18（北京时间）。本机立即重试成功读到相同 10 件。未提交商品、重新授权或更新应用配置。开发清单和本版范围记录复发条件。
+
+## 2026-12-08 · F07 · Confirm import 缺少 Shopify 箱规列
+
+- 开工。按用户在 4180 的 Confirm import 报错核对通用箱规规格。应用代码已写入 shopify_pack_size。共享库信息架构和 Data API 同时证实列不存在，20261208070200 未登记。日同步和 For You 的两个前置函数存在，For You 函数体与仓库前置迁移一致。
+- 发布。通过 Supabase 应用既有箱规迁移并将登记版本同步为仓库的 20261208070200。登记 SQL 的 SHA-256 为 78ef38453f2c474fd6e380a52d79cb30b61d42ca97a7e999afc723b1795bb53a，与文件一致。Data API 已读到新列。
+- 验收。共享库回滚事务按品牌 826 当前绑定店铺写入并更新箱规，临时行回滚且原 76 条目录仍在。服务端可执行 For You，匿名角色不可执行。23 项定向 Vitest、1 项隔离 For You SQL、1 项受控 Chrome Confirm import、类型及差异检查通过。原 4180 Review import 仍保留用户所选的 10 件商品，未再次执行正式导入。
