@@ -99,13 +99,15 @@ it("reads the active brand's completed daily notice independently from the DTC c
 });
 
 it("reviews without saving, refuses a stale confirmation, then writes the current brand import", async () => {
+  const shopifyProduct = { id: "real-product", title: "Catalog product", packSize: 12 };
+  readShopifyCatalog.mockResolvedValue({ revision: "shop-current", products: [shopifyProduct] });
   expect((await call("POST", { action: "preview" })).json.revision).toBe("shop-current");
   expect(persist).not.toHaveBeenCalled();
   expect((await call("POST", { action: "import", revision: "old" })).status).toBe(400);
   expect(persist).not.toHaveBeenCalled();
   expect(await call("POST", { action: "import", revision: "shop-current" })).toEqual({ status: 200, json: { count: 1, added: 1, updated: 0 } });
-  expect(persist).toHaveBeenCalledWith(824, [expect.objectContaining({ id: "real-product" })]);
-  expect(refreshFeatured).toHaveBeenCalledExactlyOnceWith(824, [{ id: "real-product", title: "Catalog product" }]);
+  expect(persist).toHaveBeenCalledWith(824, [expect.objectContaining({ id: "real-product", packSize: 12 })]);
+  expect(refreshFeatured).toHaveBeenCalledExactlyOnceWith(824, [shopifyProduct]);
 });
 
 it("accepts authenticated Amazon connection and sync commands only in that channel", async () => {

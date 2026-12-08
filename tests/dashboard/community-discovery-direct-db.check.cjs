@@ -214,12 +214,31 @@ test("scoped Codex RPCs protect tables, leases, and selected-platform publishing
     assert.deepEqual((await complete(fresh, [post])).value, {error:"lease"});
     await db.exec("reset role");
     await db.exec(read("_hommio_community_next_rules.sql"));
+    await db.exec(read("_hommio_community_next_rules_legacy_completed.sql"));
     const saveNow = (customer, revision, criteria) =>
       row("select hommio_save_community_discovery($1,$2,$3,false,1) value", [customer,revision,criteria]);
     const saveNext = (customer, revision, scheduledRevision, criteria) =>
       row("select hommio_save_next_community_discovery($1,$2,$3,$4) value", [customer,revision,scheduledRevision,criteria]);
     const oldRules = JSON.stringify({platforms:["YouTube"],keywords:["Mosh"],hashtags:[],accounts:[]});
     const newRules = oldRules.replace('"YouTube"', '"Instagram"');
+    await row("insert into hommio_community_setting (customer_id,channel,enabled) values (832,'dtc',true)");
+    await saveNow(832,0,oldRules);
+    const { value: legacy } = await begin(832,1);
+    assert.equal((await complete(legacy, [])).value.status, "completed");
+    await row(`update hommio_community_discovery_run set started_at=null, scheduled_on=scheduled_on-1
+      where id=$1`, [legacy.runId]);
+    assert.deepEqual((await saveNext(832,1,null,newRules)).value, {error:"no_daily_run"});
+    await row("update hommio_community_discovery_run set scheduled_on=scheduled_on+1 where id=$1", [legacy.runId]);
+    await db.exec("set role service_role");
+    const { value: legacySaved } = await saveNext(832,1,null,newRules);
+    assert.deepEqual(legacySaved.nextRules?.criteria, JSON.parse(newRules));
+    await db.exec("reset role");
+    const legacyRead = await row(`select s.discovery_criteria, s.discovery_next, r.started_at
+      from hommio_community_setting s join hommio_community_discovery_run r using(customer_id,channel)
+      where r.id=$1`, [legacy.runId]);
+    assert.deepEqual(legacyRead, {
+      discovery_criteria: JSON.parse(oldRules), discovery_next: legacySaved.nextRules, started_at: null,
+    });
     await row("insert into hommio_community_setting (customer_id,channel,enabled) values (831,'dtc',true)");
     await db.exec("set role authenticated");
     await assert.rejects(saveNext(831,1,null,newRules), {code:"42501"});

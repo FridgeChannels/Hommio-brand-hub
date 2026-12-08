@@ -57,11 +57,12 @@ async function memberFromHash(card: CardOwner, sessionHash: string | null,includ
     availableBenefits:details?.availableBenefits??[],benefitsUnavailable:!details,config,shopper,walletUrl } as const;
 }
 
-export async function tokiWallet(req: IncomingMessage, card: CardContext): Promise<CardLoyalty> {
+export async function tokiWallet(req: IncomingMessage, card: CardContext, shopReady?: boolean | null): Promise<CardLoyalty> {
   try {
     const identity = await memberFromHash(card,cardSessionHash(req,card.sn),true);
     if (identity.state !== "member") {
       if (identity.state === "guest") {
+        if (typeof shopReady === "boolean") return { provider: "toki", state: shopReady ? "guest" : "unavailable" };
         const { data, error } = await getSupabase().rpc("hommio_toki_earning_shop", { p_customer: card.customer_id });
         if (!error && data === null) return { provider: "toki", state: "unavailable" };
       }

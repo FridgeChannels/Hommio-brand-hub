@@ -4481,6 +4481,124 @@
 - 实操。4180 Tuft & Paw DTC 实际核对字段移除及保存按钮可用，经 Integrations 打开 Shopify 确认绑定网址，再从侧栏切回 Brand identity。已存品牌名直达／侧栏切入约 718／42 ms，含浏览器控制开销。767、809、1280、1920 px 布局无横向溢出。
 - 验证。API、隔离数据库及消费者定向测试共 34 项通过，覆盖另一品牌、换绑、停用、未绑定、无外观、两个渠道及原有券规则。类型、脚本语法和差异检查通过。本机 Chrome 自动化未能启动，实际 150% 缩放和浏览器受控保存待复验。迁移未应用到共享数据库，实卡新链接待部署后验收。
 
+### 2026-12-08 · F09/F10 消费者问卷弹层样式
+
+- 开工与规格。按 Tuft & Paw 券包批注，浏览器核对 `/survey/preferences` 的题干层级、圆角选项、淡紫选中态和勾号。开发清单和本版范围确认将样式应用于正式 Get coupon 问卷弹层，沿用 12 月 7 日的任务位置、四种题型、提交与积分流程。验证选中、滚动、返回原弹层和真实首题的可见时间。
+- 红测。消费者 Chrome 在 390×540 和 897×932 两档打开带首题的真实页面组件，两次都在标题居中断言按预期失败，旧样式的计算结果为 `start`。用例继续覆盖选项卡、长题区、关闭重开与实际表单事件。
+- 实现。消费者 `EarnChallenges.tsx` 和 `member-home.css` 为正式问卷单独设置居中标题、圆形关闭键、浅色圆角选项和淡紫选中态。题区独立滚动，保留提交操作与状态。单选、多选保留原生控件，评分使用网格，文本题沿用同款圆角。接口和库表无改动。
+- 实卡。5173 Tuft & Paw 的直达奖励弹层读到 `TestSurvey1`，浏览器外部计时约 3009 ms。访客点击问卷进入 My account，提示 Shopify 登录不可用，关闭后返回 Store rewards。MOSH QA 实卡已看到真实券进度和任务，当前没有可答问卷。已登录实卡的题干和交卷待验，未写入正式答卷。
+- 浏览器回归。复用现有 5173 的 Chrome 运行 `npm run test:e2e`，定向 `card-earn-challenges.spec.ts`、`card-toki.spec.ts`、`card-coupon-unlock.spec.ts` 13/13。`experience.spec.ts` 的参考问卷流程另通过。390×540 与 897×932 均检查了答题视图，实际操作单选与键盘、多选、文本、评分、必答、提交和返回，受控数据的首题切入 81–113 ms，直达问卷入口 405–1294 ms。消费者 `npm run build` 和两仓 `git diff --check` 通过。本轮为本机代码。
+
+### 2026-12-08 · 消费者 DTC Coupons 底栏闪动定位
+
+- 需求。按 MOSH DTC 浏览器批注定位切换底栏时 Coupons 消失后重现的原因。核对 12 月 5 日 Amazon 四项导航和首次确认渠道的规则。
+- 实操与定位。5173 的 `MOSH-DTC-QA-150-SN-0002` 从已有五项底栏开始，实点 Shopping List、Quikr、Community、Coupons 和 For You，五次均观察到 Coupons 链接从 DOM 移除，随后恢复为五项。消费者 `CardLayout.tsx` 使用当前页面的渠道字段筛选 Coupons。切页读取期间 `card-api.ts` 的 `useCardData` 暂不返回旧路径结果，渠道短暂为空。本次仅记录定位，修复及跨卡回归待验。
+
+### 2026-12-08 · 消费者 DTC Coupons 底栏连续显示
+
+- 开工与规格。按用户确认修复上一条定位的同卡切页闪动，已登记开发清单和本版范围。保留 12 月 5 日首次确认渠道及 Amazon 四项底栏规则，验证同卡加载时入口持续显示、跨卡隔离及 Amazon 钱包回跳。
+- 红测。通过 `npm run test:e2e` 在 Chrome 运行 `card-presentation.spec.ts` 新用例。请求保持未完成时，从 For You 点击 Shopping List，目标页已开始加载，Coupons 按预期因找不到链接而失败。
+- 实现。消费者 `CardLayout.tsx` 按 SN 保留当前卡已确认的渠道，只用它决定底栏入口。切换 SN 时重新确认渠道，页面内容继续使用各自的实时读取。消费者接口合同补充导航行为，无新增请求。
+- 实操。5173 原 MOSH DTC QA 卡实点五个入口，抽查加载期间的底栏均为五项。券包显示 `11 pts` 和 `Coupons 0`，无可用券。以实际积分显示计，冷直达 821–929 ms，从已绘制推荐的 For You 底栏切入 411／1028／1029 ms，含浏览器控制开销。两次切入测量超过一秒，非空券清单由受控数据验证。
+- 验证。Chrome 扩展回归 31/34，通过新增的延迟响应、跨 SN 和 Amazon 回跳用例。其余三项在修复前以同一断言重现，分别是旧动态首页用例的清单加载、断开后 Shopify 连接入口、冷开商品页期待五项底栏。消费者 `npm run build`（含类型检查）和两仓 `git diff --check` 通过。
+
+### 2026-12-08 · 消费者五个底栏首页加载占位
+
+- 开工与规格。按用户确认实现开发清单中的五页加载占位。核对同卡 Coupons 底栏连续显示、Amazon 四项导航和旧链接回跳，沿用当前请求，验收占位及真实内容绘制。
+- 红测。现有 5173 在 Chrome 挂起首页请求时，找不到 For You 页面结构，新测试在加载阶段按预期失败。
+- 实现。消费者 CardPageLoading 为五个底栏首页绘制静态占位，CardLayout 按路径和已确认的渠道选择结构。Community 在身份读取完成后继续使用相同占位等帖子。正常数据读取和提前请求照旧，手动重试可重新进入占位。商品等详页保留通用加载状态。
+- 实操。5173 原 MOSH DTC QA 卡实点五个入口并确认正式内容替换占位。直达及底栏切入以海报、2 条清单项、Find a bar、首篇帖子和 Coupons 0 计时，数据及超过一秒的两页已写入开发清单。非空券清单使用受控数据验证。
+- 验证。消费端 Chrome 定向回归 29/29，挂起请求覆盖五页、海报占位高度、错误重试、真实空态、跨卡导航和 Amazon 旧券包回跳。消费者 npm run build（含类型检查）及两仓 git diff --check 通过。
+
+### 2026-12-08 · Tuft & Paw 消费者品牌颜色排查
+
+- 需求与核查。按八条浏览器批注核对慢请求和已存品牌主辅色。测试延迟仅作用于 Playwright 的 UX-NAV 测试卡，临时配置已清理。5173 和 4180 的正式实卡接口均返回 200，真实清单及钱包接口观察到 2 秒以上响应。
+- 实卡与定位。TUFT-826-0001 首页、钱包和 Quikr 返回主色 #4FE9EB、辅色 #F5F4F5；清单和社区响应缺 appearance。Chrome 读取清单加号、食谱添加按钮和底栏均为 #B850D1，Community 加载后筛选与底栏为 #4FE9EB，券包弹层与登录按钮实测仍用固定紫色。影响范围和样式入口已写入开发清单，本次未改运行代码。
+
+### 2026-12-08 · 消费者主题一致性与首屏优化
+
+- 开工与规格。按用户确认实施已记录方案。统一同卡导航、占位、操作和各弹层外观，核对数据库和供应商真实耗时。
+- 红测与分段计时。Chrome 复现收到青色外观的清单加号仍显示默认紫色；Vitest 复现社区响应省略外观及单次钱包读无法生成 Toki 游客状态。Tuft & Paw 在同一调用链的 3 轮只读记录中，清单 305–1522 ms，社区 413–564 ms，游客券包 1444–2501 ms。钱包首个数据库读 433–500 ms，随后等待多条并行读取，Toki 店面状态一项 937–1119 ms。游客请求无 Toki 外部调用。
+
+### 2026-12-08 · F14 For You Banner 图片点击
+
+- 需求与规格。按 MOSH 正式卡三条批注，核对 F14 Creative 和 Shopify 同步字段。将消费者图片与按钮共用动作登记到开发清单及本版范围。
+- 字段核对。5173 MOSH QA 卡返回五张 Banner 的 detailCaption 和 ctaLabel。Shopify 读取选项、变体标题与公开规格文本，当前商品同步不写 Banner 箱规。Creative 可设置 Channel product 或 HTTPS activity page，当前表单不编辑 CTA 文案。
+- 红测。Chrome 受控正式卡中，购买按钮已指向同卡商品详情，点击图片后 URL 仍停在 For You。商品详情 URL 断言按预期失败。
+- 实现。消费者共用品牌主题计算并按 SN 保留已确认外观。加载、底栏、主要操作及券包、问卷、Quikr、商品 iframe 和预览使用品牌色。Community 不再等首页读取，旧响应保留兼容路径。后端补齐外观并新增单次清单及 Toki 券包读取迁移，旧应用和旧库仍按原钱包路径工作。
+- 实操。5173 实点 Tuft & Paw 五页、Store rewards 和西红柿炒鸡蛋，实际控件与底栏读到 #4FE9EB。MOSH 对照为 #B850D1。真实清单、社区小于一秒，游客钱包仍超过一秒。未将迁移应用到托管库，候选钱包时延须上线前实测。
+- 验证。消费者 Chrome 定向 39/39，业务与主题验证覆盖慢响应、预览以外的直达、DTC／Amazon、券包、食谱及商品 iframe。Brand Hub 草稿与发布的主题对照在四种桌面视口／缩放通过。服务测试 105 项，PGlite 4 项，两个项目的类型检查、消费者构建与 diff 检查通过。
+- 实现。消费者 CardHome 的 Banner 图片沿用购买按钮的 StoreLink 和点击回调。RecommendationSurface 区分横滑与点击，并禁用链接原生拖拽。后台模拟卡的两处都打开只读目的地详情。
+- 实操。5173 MOSH DTC QA 卡在 390 和 539 px 上实点首张 Chocolate Sea Salt 的图片和购买按钮。浏览器发起同一含 UTM 的 MOSH 活动导航。买家遥测和外部页面请求由测试拦截。隔离 Chrome 覆盖同卡商品详情、一次推荐事件、鼠标拖动切图、点按活动图、目标不可用和模拟卡只读详情。
+- 性能。真实 Chocolate Sea Salt 图片及购买 CTA 绘制为终点，首轮 390／539 px 直达 680／774 ms、同卡从 Shopping List 返回 1965／553 ms。独立复测各三次直达 523–736 ms、返回 424–978 ms。首轮 390 px 有一次超过目标。
+- 验证。消费者 card-presentation、card-store、recommendation 的 16 项 Chrome 定向检查均通过，既有触屏横滑检查通过，消费者生产构建和 Brand Hub 类型检查通过。扩大范围时 outbound-attribution 的 Shopping List 商品链接断言超时，For You 的外链已实点通过。
+
+### 2026-12-08 · Quikr 品牌色边线与语音圆球
+
+- 开工与规格。按 Tuft & Paw 两条批注，补齐 Type 边线和语音圆球光晕。复用已确认品牌色及原有语音状态。
+- 红测。青色与深红配色在 Chrome 都复现相同的 Type 紫色边线和相同的紫色外光晕，圆球边缘也未随品牌变化。
+- 实现。Quikr 的 Type 与语音期间的键盘切换键使用品牌边线，圆球边缘、外光晕和反馈区阴影跟随品牌色，保持中性高光与原操作。
+- 实操和验证。5173 的 Tuft & Paw 实卡读到主色 #4FE9EB 和对应边线，Type 可打开输入框，Escape 可关闭。首条真实快捷项 Find a product 直达／底栏 520／430 ms，含浏览器控制开销。Chrome 23/23，青色和深红的模拟语音均走到 Finding a match 并验证圆球边缘及外光晕。消费者构建、类型和两仓差异检查通过。
+
+### 2026-12-08 · F14 Creative 按钮文案及 Shopify 箱规调研
+
+- 需求与规格。根据两条追加批注，Creative 开放文案设置，默认 Explore，复用当前 ctaLabel 和发布事务。已登记开发清单及本版范围。箱规按 Shopify 正整数字段可执行，实店键名和多变体口径待确认。
+- 红测。4180 受控 Chrome 先选入有效商品，旧 Creative 等待 Button text 输入框超时。
+- 实现。正式 Creative 的 Button text、只读 Creative、Review 和现有草稿／发布请求使用同一 ctaLabel。字段沿用 80 字符限制，空白保存为 Explore。更新消费者和库表合同，无迁移。
+- 回归。带旧 price／箱规的草稿仅改 CTA 后，发布请求缺少 detail 和 detailCaption，受控 Chrome 先复现。现在同一个商品或活动目标继续带上原说明，改目标时新草稿不沿用旧目标的说明。
+- 实操。4180 MOSH QA Chocolate Sea Salt 真实已发布活动读回 Buy it now。直达 478 ms、Review 切入 Creative 42 ms；旧活动的保存优先级为 0，在未保存编辑会话选择有效优先级后 54 ms 显示真实输入值。未保存或重新发布实店活动。受控 Chrome 实点保存、清空、预览和发布，消费者 iframe 显示未发布的新文案。
+- 箱规。MOSH 官网页面能看到 Chocolate Sea Salt 的 10 件箱装信息。公开页面无法确认该值在 Shopify 管理端是商品字段、变体字段还是素材描述。已记录可同步的整数 Metafield 方案，MOSH 实店键名待确认。
+- 验证。Creative Chrome 三项、Shopify／活动／预览相关 Vitest 26 项、隔离的 For You 数据库一项、类型、脚本语法和差异检查通过。
+
+### 2026-12-08 · F07 通用 Shopify 商品箱规
+
+- 需求与规格。按用户明确要求，将 12 月 8 日「F14 Creative 按钮文案及 Shopify 箱规调研」中的实店字段待确认替换为所有品牌的同步合同。每个店铺沿现有同步，通用数量来源和多规格规则已登记开发清单及本版范围。
+- 红测。Shopify 目录测试能读到变体页面，但派生箱规均为 undefined。消费者 Chrome 有 detailCaption 和有效目录商品、价格为空时找不到 Box of 12。
+- 实现。首次和分页变体读取复用同一 Shopify 字段。Products 导入及日同步在同一行保存结构化箱规。For You 复用原查询关联并核对品牌、渠道及当前店铺，消费者无价格也可显示。Creative 的选中商品可见箱规。
+- 实操与验证。Shopify Admin 2026-10 的两个 GraphQL 查询由官方工具验证通过，既有 featuredImage 返回弃用提示。34 项 Vitest、隔离 For You 数据库、4180 三项 Chrome、5173 十六项 Chrome、类型检查和消费者构建通过。两个品牌复用相同 Shopify 商品编号且独立显示每箱 12 和 6 件。受控数据的直达和切换耗时见开发清单；共享库迁移和真实店铺导入尚未执行。
+
+### 2026-12-08 · F05 移除 Preview 历史交卷模拟
+
+- 需求与规格。按用户确认移除 Earn surveys 下的 Simulate a previous card submission，取代 F05 保留测试表单的决定。开发清单及本版范围已更新，仍显示当前 Audience 下的资格和原因。
+- 红测。4180 Chrome 展开未展示原因后仍找到 1 个历史模拟入口，预期 0 个的断言失败。
+
+### 2026-12-08 · F14 For You 无详情时居中显示 CTA
+
+- 需求与规格。核对 TUFT-826-0001 批注，5173 接口返回活动名 Shop Now!，ctaLabel、detail 和 detailCaption 均为空。共享组件用 Banner 名称补齐左侧，右侧使用默认 Explore。调整缺省显示规则，已登记开发清单及本版范围。
+- 红测。Chrome 活动按钮收到 Shop Now!Explore，两个品牌的仅箱规 Banner 同时收到 Family pack，三项断言按预期失败。
+- 实现。共享 RecommendationSurface 在缺少详情时使用单列 CTA，CardHome 只渲染实际 detail 与 detailCaption。正式卡和 Brand Hub 预览复用同一渲染。
+- 实操。5173 TUFT-826-0001 在 944 和 390 px 实卡上均显示居中的 Explore，实点确认发起原带归因的 Shopify 地址。测试拦截外链页面与遥测，品牌 Banner 配置未写回。并行回归期间首轮真实图片和 CTA 直达 1260／2699 ms、从清单切回 3068／1176 ms，随后单独复测。
+- 实现及实操。移除 `profile-preview.js` 中的问卷／时间表单、状态、点击处理和前端请求字段，清除专属样式。4180 MOSH DTC 刷新后确认入口为 0，Earn surveys 与 Surveys not shown (8) 仍显示。兼容既有 API 请求。
+- 浏览器差异核对。当前 MOSH 默认预览显示 Chocolate Sea Salt，同品牌登记测试卡当时轮播 Peanut Butter Cup。预览内容宽 352 px，登记卡桌面主图宽 500 px。Chrome 在同一 352×626 px、同一 Banner 和品牌外观下，海报均为 352×440，CTA 和底栏的尺寸及位置相同，CSS／JS 请求无失败。`More MOSH` 实卡标题为官网链接，预览用普通标题和独立官网预览按钮，测得标题高度 44／23 px。现场预览最初读编译资源，受控对照时两入口均使用 Vite 实时模块。
+- 验证。问卷定向 Chromium 通过，默认和匹配 Audience 均无历史模拟界面，未展示原因可展开，切换时模拟资格正常重算。1280 px 受控问卷原因直达 527 ms，布局回归的非空 Banner 直达／侧栏为 229／110 ms。Preview 定向 Vitest 4 项、脚本语法与差异检查通过。
+- 复验。Tuft & Paw 944／390 px 单独复测切回 616／851 ms、直达 3862／5535 ms。17 项 Chrome 首轮通过，商品详情导航用例因旧 CTA 名称定位超时。按新版可见文案定位后重跑通过，原商品 ID 和跳转断言保留。生产构建通过。
+
+### 2026-12-08 · F07 More 商品卡排版
+
+- 需求与规格。按 Tuft & Paw 商品批注，核对首页商品名与价格／规格分行。实卡公开目录返回 Random Fridge Magnet 和 4.99，当前无箱规或货币字段。新增 More 同版式与同一箱规数据合同，已登记开发清单及本版范围。
+- 红测。Chrome 已获得推荐商品的价格和测试箱规，旧页面仍找不到第二行的 $9.99 · 6 per box。
+- 实现。正式及画像 For You 商品聚合按原商品行读取 packSize，保留品牌、渠道和绑定店铺隔离。More 商品链接与首页按钮共用纵向排列样式，价格和每箱数量在同一个独立说明行。旧目录缺失字段时按现有价格显示。
+
+### 2026-12-08 · F05 Preview 官网标题与登记卡对齐
+
+- 需求与规格。用户反馈视觉不一致。实际打开的 4180 预览是 MOSH，另一个 5173 登记卡是 Tuft & Paw 的 TUFT-826-0001，品牌主题和活动内容各自来自原有归属。上次同条件比较也确有官网标题分支差异，已在开发清单及本版范围登记对齐该处。
+- 红测。修正已有用例落后于 F14 的居中 Explore 文案后，1280 px 的 Chrome 预览在 More QA brand 标题内找到 0 个官网按钮，按预期失败。
+- 实现与验证。消费者 `CardHome.tsx` 让预览官网动作复用实卡的 More 标题容器和 44 px 点击区，`for-you-preview.css` 清除按钮默认盒样式。Chrome 受控非空 Banner 直达 220–581 ms，侧栏切入 49–203 ms，通过四档桌面及 150% 缩放。预览标题实点打开域名详情，未触发出站。消费者构建、Brand Hub 浏览器用例和两仓差异检查通过。
+- 实测。已登录 Merchant QA 以正式 For You 品牌标题为终点，直达 634–1023 ms，侧栏切入 579–898 ms。1440 px 直达有一次 1023 ms，原始页面读取在 998 ms 完成。
+- 独立复测。同一已登录 QA 环境重新直达及侧栏切入，四档为 326–624／362–614 ms，均小于 1 秒。
+- 实操。Chrome 比较本机首页与 996×985 的 TUFT-826-0001。首件 Random Fridge Magnet 名称和 4.99 已分行，与首页一样居中排列，横向滚动后看到最后一件。当前实卡目录无箱规，受控商品显示 $9.99 · 6 per box。首次直达／从 Shopping List 切回到首件真实名称和价格可见为 1057／2470 ms。
+- 验证。单进程 Chrome 18 项、Vitest 29 项、隔离 For You PostgreSQL、类型、消费者构建和差异检查通过。独立复测真实商品名及价格直达 429 ms，底栏切入 1284 ms。生产共享库未应用箱规迁移。
+
+### 2026-12-08 · F05 对齐 Shopping List、Quikr 与 Coupons 的预览布局
+
+- 需求与规格。按用户给出的 MOSH-DTC-QA-150-SN-0002 在同品牌实点三页。Quikr 实卡计算样式为 grid，预览退回 block。检查三页动态 CSS，5173 原请求均返回 200 和 text/html，已有别名下同一文件返回 text/css。现有钱包示例选择在消费者页内，Quikr 说明额外占用网格一行。开发清单和本版范围登记修复。
+- 红测。消费者已编译预览资源检查收到 CardShopping 的 text/html，断言要求 text/css，按预期失败。浏览器实测 Quikr 计算布局与实卡不同。
+- 实现。消费者本机服务按原生 `/assets/` 路径提供构建文件，保留旧别名供已打开的会话。`for-you-preview.tsx` 在钱包挂载后才显示手机框外的示例控件，并只接受当前会话的切换消息。`profile-preview.js` 在切换 Audience 或 Campaign draft 时重置示例。Quikr 的文字搜索说明移到手机框外。
+- 实操。已登录 MOSH DTC，使用真实登记卡 `MOSH-DTC-QA-150-SN-0002` 和 4180 预览逐页点击。在 352 × 626 下，Shopping List 加载完成后标题栏均为 320 × 44、Quikr 网格均为 352 × 550、Coupons 钱包均为 320 × 412。三个页面均未出现横向溢出。预览示例券可显示并恢复默认访客空状态。Coupons 实卡当时也无个人券，非空个人券页面未用这张卡实测。
+- 验证。消费者 `npm run build` 及 `node --test checks/preview-distribution.check.cjs` 通过，三个动态 CSS 均返回正确类型和实际页面样式。Brand Hub 两个相关 Vitest 文件共 4 项、类型检查、两仓 `git diff --check` 及 `node --test --test-timeout=55000 tests/dashboard/profile-preview-audience.check.cjs` 通过。四档 Chrome 的非空 Banner 首次直达为 248–371 ms，侧栏切入为 65–115 ms。浏览器回归覆盖快速选择示例券、受众切换重置示例、购物清单隔离、Quikr 输入和问卷资格。实际 MOSH 将草稿切至 Active batch members 后也更新了左侧受众。
+- 本机实测。以实际 MOSH 的 `More MOSH` 可见为终点，浏览器操作计时直达 459–5069 ms，侧栏一次 833 ms。手机框切换到 Recipes 入口可见为 1273–1927 ms，Quikr 首个已发布快捷项可见一次 756 ms，Coupons 空状态一次 392 ms。直达与 Shopping List 切入在实环境仍有超时，留作性能项。本轮实卡与预览布局对齐，未以受控测试耗时替代实环境结果。
+
+
 ### 2026-12-08 · DTC RealVoice Discovery 同步状态不可用原因
 
 - 需求与规格。按 Content sync 批注补充具体原因。核对「两页与每日抓取状态」，在现有只读状态接口和状态区实现，保留查阅已有内容和编辑规则的入口。
@@ -4766,6 +4884,8 @@
 - 实操。4180 Tuft & Paw DTC 查看已存 YouTube 帖子，切到 TikTok 核对 0 posts，再切 YouTube 核对 1 post，前一天自动重置 All。首帖直达／页签切入／筛选分别为 1027／926／61 ms，含浏览器控制开销。
 - 验证。`community-steps.check.cjs` 三项定向浏览器用例、`npm test -- tests/dashboard/live-community.test.ts` 的 31 项、`npm run typecheck`、脚本语法及差异检查通过。
 
+2026-12-08 · F14 合并说明。Creative 按远端新版使用 Click to action 和默认 Shop now，取代本地 Button text／Explore 的标签和缺省值。已保存的自定义按钮文字继续随草稿、预览和发布读回；保留本地商品包装数量及同一目标的详情。
+
 ### 2026-12-08 · F05 消费者预览移除右侧详情（可开发）
 
 按用户要求移除 Banner order、Earn surveys 和模拟资料说明，取代此前在右侧显示 Banner 顺序与问卷资格的约定。手机框居中，沿用受众、草稿和手机内的导航。以手机框中的首条 Banner 为验收字段，覆盖侧栏切入、直达、桌面宽度及缩放。
@@ -4773,3 +4893,28 @@
 - 红测。4180 Chrome 在已绘制的预览中读到 Banner order，移除断言按预期失败。
 - 实现。删除右侧列表和说明及其专用控件，手机框占用预览区并居中。草稿无法投放的反馈放在手机框上方。
 - 验证。4180 Chrome 共 7 项通过，覆盖 DTC／Amazon 预览、草稿、受众和手机交互。受控非空首条 Banner 直达／侧栏切入为 252／111 ms，布局覆盖 690–1920 px 和 1150 px／150% 缩放。类型检查及差异检查通过。真实账号非空数据计时待验。
+
+### 2026-12-08 · 部署 DTC RealVoice 下一轮规则
+
+- 需求。修复 4180 共享 Supabase 上 Save changes 的 503，按既有 Discovery 规格验证保存和刷新回读。用户已授权本次部署。
+- 部署前验证。只读 SQL 确认 `discovery_next` 和保存 RPC 均不存在，且其依赖的 `started_at`、每日开始和完成 RPC 也尚未部署。按原顺序部署每日运行状态与下一轮规则两条仓库迁移。检查到零个有效运行租约。
+- 部署与实操。共享库发布 `20261208050000` 和 `20261208060000`，迁移历史与仓库版本对齐。服务角色能执行保存 RPC，匿名及登录客户端角色无执行权。4180 MOSH DTC 草稿复试从 503 转为 409。数据库确认当天两条旧每日记录均已完成、有结束时间且无开始时间。现行关键词 moshlife 刷新／侧栏切入实测 406／373 ms，含浏览器控制开销。
+- 规格决定。细化开发清单和本版范围中「DTC RealVoice 规则概览与按日内容库」的实际运行前提。当天已完成且有可信结束时间的旧每日记录也可保存下一轮规则。保留旧记录原始时间及历史日期隔离。
+- 红测。`community-discovery-direct-db.check.cjs` 复现当天旧完成记录返回 `no_daily_run`，预期的下一轮规则缺失。只有历史完成记录时仍按规格拒绝。
+- 实现。新增 `20261208071913_hommio_community_next_rules_legacy_completed.sql`，仅扩展保存 RPC 对当天已完成运行的判定。保留修订校验、服务角色权限和待生效写入，并更新库表文档。
+- 验证。新增回归用例从失败转为通过。隔离库确认旧记录可保存并回读下一轮规则，现行规则与空开始时间仍正确，历史日期单独不能解锁保存。RealVoice 定向 Vitest 47 项、隔离库 1 项、类型检查及差异检查通过。
+- 发布与实际验收。用户授权后将兼容迁移发布至 4180 使用的共享库，将历史版本与仓库 `20261208071913` 对齐。浏览器原标签离开编辑后，在独立标签按已核对内容恢复同一草稿，保留五个平台并新增关键词 mosh。点击 Save changes 显示 Discovery rules updated。刷新／从 Quikr 经侧栏切回，真实 Upcoming changes 中 mosh 分别在 863／780 ms 可见，含浏览器控制开销。共享库回读现行修订 8、待生效修订 9、生效日为北京时间 12 月 9 日。自然调度跨日生效待实际运行，隔离库已覆盖下一轮启动时提升待生效规则。
+
+## 2026-12-08 · F07/F14/D19 · 商品 Banner 和目录共用 Shopify 购买逻辑
+
+- 开工。用户确认商品 Banner 和目录商品应走同一购买逻辑。浏览器对照 MOSH Peanut Butter Cup 有 Buy now、Tuft & Paw Random Fridge Magnet 补查后只有 Open store。核实 2026-12-07「DTC 商品按 ID 打开」中的详情回退实现，`StorePage.tsx` 用 `catalogDetails` 排除了按 ID 补查结果。开发清单和本版范围明确两种来源均使用同一 Shopify 资格判断，保留既有出站和不可用规则。
+- 红测。消费者 `card-store.spec.ts` 新用例为目录 ID 返回有效店面及带归因链接，原实现能显示 Open store，但等待 Shopify 商品组件超时。实卡接口同时确认 TUFT-826-0001 的商品目标已解析，首页 storefront 为空，当前 Shop Now! Banner 的目的地为 activity。保留这两项正式配置规则。
+- 实现。消费者 `StorePage.tsx` 移除按 ID 详情对 Shopify 组件的单独排除，使用原有的渠道、店面、归因及商品链接判断。复用现有规格、加购结账和事件逻辑。新增用例点选规格并校验结账地址，已有无地址、指定变体深链接及 Banner 验收覆盖回退。
+- 验证。消费者 `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e -- --project=consumer tests/card-store.spec.ts` 10 项通过，`npm run build` 通过。受控 Chromium 分别由商品 Banner 和补查商品详情选择规格，实点 Buy now 打开带归因及折扣参数的模拟 checkout。5173 实卡复验 Random Fridge Magnet 的 Open store 指向公开 Shopify 商品页，未验证店面的卡没有嵌入购买组件。Browser 工具观测从首页点击到商品标题约 1081 ms，直接导航重载约 1213 ms，均未达到 1 秒目标。未修改实店或品牌配置，Tuft & Paw 验证店铺域名后的正式按钮及结账仍待验。
+
+## 2026-12-08 · DTC Shopify 店面配置 · Tuft & Paw 购买按钮
+
+- 开工与复现。用户确认商品已上架，TUFT-826-0001 仍无 Buy now。4180 恢复后核对同卡 DTC 归属，品牌已连接 bmyvk3-td.myshopify.com，现有 DTC 店面配置无行，消费者首页返回 storefront=null。Shopify 公开 Storefront 确认 Random Fridge Magnet 可售且店铺主域匹配。现有商品嵌入合同需验证后保存店面，沿用前条统一的购买逻辑。
+- 配置与读回。复用 `verifyPublicStorefront` 核实 Shopify 公共主域，再按同卡 DTC 归属与当前有效 Shopify 连接初始化该品牌的 `hommio_channel_content` 行，只填现有的 `storefront_shop_domain/storefront_origin`，冲突时不覆盖。5173 首页接口返回该已验证店面。没有代码或表结构变更。
+- 实卡验证。应用内 Chromium 直达和从 For You 点击 Random Fridge Magnet，商品组件均显示真实图片、US$4.99、Buy now。实点购买打开变体 50452574175509 数量 1 的 Shopify cart permalink 并跳转实际结账页，未提交订单。直接重载／从首页点击到商品名可见约 1430／1459 ms，含浏览器控制开销，未达 1 秒。当前活动型 Shop Now! Banner 继续打开其 Shopify 外链。
+- 回归。`npm test -- tests/consumer/public-storefront.test.ts tests/dashboard/quikr-store-domains.test.ts` 两个文件共 9 项通过。

@@ -300,6 +300,8 @@ Hommio 的已付款任务使用已发布、同店的 Shopify 商品。店铺先�
 
 Amazon 登记 SN 的底栏为 For You、Shopping List、Quikr、Community。首页和 Quikr 都省略券包入口，旧 `/coupons` 或 `/me` 链接返回该 SN 的 For You，旧 Earn points 参数随旧地址清除。等待登记渠道时可使用四个共用入口，确认 DTC 后才出现底栏 Coupons。
 
+同一 SN 的渠道确认后，切换底栏时沿用已确认渠道，目标页仍按原接口读取。换卡时按新 SN 重新确认渠道。
+
 Recipes V1.0 的正式 `/shopping` 响应保留旧的 `body`、`ingredients[].amount` 与购物清单匹配合同。新版菜谱可附带 `description`、`totalTime`（分钟）、`servings`（原始份数）、`instructions[]`（`description/icon`）、`thumbnailUrl`，食材可附带 `quantity/unit/note/imageUrl`。这些字段对旧菜谱是可选的。菜谱默认的 `amount` 按原始份数输出。客户端支持份数时按原始 `quantity × 选择份数 ÷ servings` 计算展示量，保留原食材名称及别名用于清单匹配。品牌后台入口为 **Resources → Recipes**，渠道发布及正式卡路径沿用原合同。
 
 ### Brand Hub · Settings → Preview
@@ -449,6 +451,8 @@ My Store 实店须用 Tuft & Paw（826）测试顾客核对个人信息、实点
 
 本机正式卡已接入 `loyalty.tierBenefits`（主等级说明）、`availableBenefits`（个人已确认可用）、`benefitsUnavailable`（供应商未能核实权益）及 `walletUrl`（品牌保存的兑换地址）。个人信息读完后再验本机同卡会话，退出时隐藏原账号结果；面向消费者的响应省略用于调用旧兑换 SDK 的供应商顾客号。实测 Coupons、Me 及 Earn 旧链接的浏览器用例通过。
 
+2026-12-08。清单首读及 Community 响应随当前公开卡字段传递品牌 `appearance`。食谱复用清单外观。Community 用自身响应开始显示，旧响应缺少卡归属或外观时再补读兼容数据。已确认配色在同一 SN 切页期间沿用，换卡重新确认，未知配色显示中性占位。已发券、券包外观及 Toki 游客店铺可用状态可随数据库单次券包读取取得，公开 `/records` 仍沿用原字段及个人会话核验。
+
 ### 2026-12-05 · 打开页面时的个人受众有效期
 
 正式登记卡的个人受众读取使用同源会话和 `Cache-Control: private, no-store`。当登录状态下读取个人受众时，`X-Hommio-Audience-Max-Age-Ms` 返回剩余毫秒数，最长五分钟。已有 Klaviyo 关系缓存按其原始采集时间到期。消费者端在截止时清除定向内容并重新读取，切到后台暂停，回前台和浏览器恢复时复核。同一浏览器的登记卡 Shopify 登录成功、退出或换账号会按 SN 通知其他标签，立即失效该卡的旧响应、预加载和已打开问卷。Quikr 清除旧答案，按同一身份重新查找已过期的结果；换身份时也清除原问题。HTTP 响应不携带供应商账号、邮箱或分群 ID。
@@ -458,5 +462,16 @@ My Store 实店须用 Tuft & Paw（826）测试顾客核对个人信息、实点
 ### 绑定 Toki 后的既有 Shopify 优惠券（2026-12-08）
 
 同店 Toki 绑定成功后，DTC 登记卡的 `GET /api/consumer/cards/:sn/records` 同时返回 Toki `loyalty` 和本品牌、本卡已分配的旧 Shopify `coupons`。本地新领列表为空，积分由 Toki 提供。券包用 Previously issued coupons 展示仍可使用的券码、原有效期及已经审核的 Shopify 入口，并把已核销或已过期的券留在 Coupon history。券码只随可使用状态返回。同品牌核销、同卡归属和已验证的店铺链接按既有规则检查。Toki 会员权益及店铺兑换入口沿用原流程。
+
+2026-12-08 · 正式 For You 的 Banner 图与 CTA 共用同一个 StoreLink 目标选择及归因回调。横滑切换素材时不触发动作。Brand Hub 模拟卡的两个点击入口均调用现有只读目的地预览；没有可用正式目标时，图片不提供购买入口。
+
+2026-12-08 · Creative 的 Button text 保存到现有 `banner.ctaLabel`，正式及画像 For You 均由 `banners[].ctaLabel` 交付。新建和空白值使用 Explore，已有自定义文案按原值读回。图片和按钮继续共用目的地。
+
+2026-12-08 · F07 商品型 DTC Banner 的 `detailCaption` 优先使用本品牌当前绑定 Shopify 目录中的明确箱规，例如 Box of 12。未知时读取 Banner 已存说明，没有说明时省略。活动型、Amazon 沿用原值。消费者支持只返回 detailCaption 并单独显示箱规。
+
+2026-12-08 · F14 For You CTA 仅在左侧呈现已交付的 detail 或 detailCaption。只有箱规时只显示箱规，无详情时按钮文案居中，Banner 名称继续用于标题及图片链接。
+
+2026-12-08 · F07 For You `products[]` 可附带同品牌、渠道和当前 Shopify 店铺的 `packSize` 正整数。More 商品卡沿用已同步 price 字符串，名称单独一行，下一行按已有字段呈现价格和每箱件数。正式和 Settings → Preview 使用同一公开商品数据。
+
 
 2026-12-08 · Banner Creative 的 Click to action 通过正式及画像 For You 的既有 `banners[].ctaLabel` 传递。设置的文案最多 80 字符，默认 Shop now。草稿编辑及已发布 Banner 分别使用各自保存的文案；历史内容沿用现有 CTA 字段及缺值回退行为。

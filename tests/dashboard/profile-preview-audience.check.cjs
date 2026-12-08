@@ -18,10 +18,10 @@ const buyers = group('buyers', 'Repeat buyers', ['box-one', 'box-two'], [
 const scene = (channel, draft, groupId) => {
   const hero = title => ({title, alt:title, imageUrl,url:'https://fixture.example/activity'});
   const product={id:'product',title:'Featured magnet',price:'$11.00',imageUrl,url:null};
-  const published = {home:{brand:'QA brand', channel, appearance:{websiteUrl:'https://fixture.example'},products:[product], banners:[hero('Channel welcome')]}, placements:[
+  const published = {home:{brand:'QA brand', channel, appearance:{websiteUrl:'https://fixture.example',primaryColor:'#4FE9EB',secondaryColor:'#F5F4F5'},products:[product], banners:[hero('Channel welcome')]}, placements:[
     {campaignId:'published', campaign:'Channel welcome', groupId:'buyers', position:1, priority:5},
   ]};
-  const projected = draft && {home:{...published.home,banners:[...published.home.banners, hero(groupId==='buyers'?'December draft':'Holiday shoppers offer')]}, placements:[
+  const projected = draft && {home:{...published.home,appearance:{...published.home.appearance,primaryColor:'#721620'},banners:[...published.home.banners, hero(groupId==='buyers'?'December draft':'Holiday shoppers offer')]}, placements:[
     ...published.placements,{campaignId:'saved-draft',campaign:'December draft',groupId,position:2,priority:1,draft:true},
   ]};
   return {session:'PREVIEW-HUB-'+crypto.randomUUID().toUpperCase(),at:draft?startsAt:new Date().toISOString(),expiresAt:Date.now()+300_000,published,projected};
@@ -102,6 +102,7 @@ test('Preview uses saved audiences and runs the registered card pages in an isol
       };
       await page.goto(origin+previewPath,{waitUntil:'commit'});
       const direct=await measured();
+      assert.equal(await frame.locator('.registered-shell').evaluate(node=>getComputedStyle(node).getPropertyValue('--accent').trim()),'#4FE9EB');
       await audience.selectOption({label:'Repeat buyers'});
       const scope=page.getByRole('region',{name:'Audience scope'});
       await scope.getByText('Winter B01', {exact:false}).waitFor();
@@ -117,23 +118,30 @@ test('Preview uses saved audiences and runs the registered card pages in an isol
       const image=frame.getByRole('img',{name:'December draft',exact:true});
       await image.waitFor();
       assert.ok(await image.evaluate(el=>el.complete&&el.naturalWidth>0));
+      assert.equal(await frame.locator('.registered-shell').evaluate(node=>getComputedStyle(node).getPropertyValue('--accent').trim()),'#721620');
       assert.equal(requests.at(-1).body.at,startsAt);
       assert.equal(requests.at(-1).body.box,'box-one');
       if(width===1280){
         const navigation=frame.getByRole('navigation',{name:'Main navigation'});
         const dialog=frame.getByRole('dialog');
         assert.deepEqual(sectionReads,[],'Other sections must wait until selected');
-        await frame.getByRole('button',{name:/December draft.*Explore/}).click();
+        await frame.getByRole('button',{name:'Explore',exact:true}).click();
         await dialog.getByText('Destination · fixture.example',{exact:true}).waitFor();
+        assert.equal(await dialog.getByRole('button',{name:'Close',exact:true}).evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(114, 22, 32)');
         await dialog.getByRole('button',{name:'Close',exact:true}).click();
         await frame.getByRole('button',{name:/Featured magnet/}).click();
         await dialog.getByText('$11.00',{exact:true}).waitFor();
         await dialog.getByRole('button',{name:'Close',exact:true}).click();
-        await frame.getByRole('button',{name:'Brand website',exact:true}).click();
+        const websiteTitle=frame.getByRole('heading',{name:'More QA brand',exact:true})
+          .getByRole('button',{name:'More QA brand',exact:true});
+        assert.equal(await websiteTitle.count(),1,'Preview opens the website from the same heading as the registered card');
+        assert.ok((await websiteTitle.boundingBox()).height>=44);
+        await websiteTitle.click();
         await dialog.getByRole('heading',{name:'Brand website',exact:true}).waitFor();
         await dialog.getByRole('button',{name:'Close',exact:true}).click();
         await navigation.getByRole('link',{name:'Shopping List',exact:true}).click();
         await frame.getByRole('heading',{name:'Shopping List',exact:true}).waitFor();
+        assert.equal(await frame.locator('.market-masthead').evaluate(el=>getComputedStyle(el).display),'flex');
         const add=frame.getByRole('textbox',{name:'Add an item',exact:true});
         await add.fill('Preview apples');
         await add.press('Enter');
@@ -152,15 +160,19 @@ test('Preview uses saved audiences and runs the registered card pages in an isol
         await frame.getByRole('button',{name:'Back to Community',exact:true}).click();
         await navigation.getByRole('link',{name:'Quikr',exact:true}).click();
         await frame.getByRole('button',{name:'Ask the QA store',exact:true}).waitFor();
+        assert.equal(await frame.locator('.registered-quikr').evaluate(el=>getComputedStyle(el).display),'grid');
+        assert.equal(await frame.getByText('Use Type to try search in this preview.',{exact:true}).count(),0);
+        await page.getByText('Use Type to try search in this preview.',{exact:true}).waitFor();
         await frame.getByRole('button',{name:'Type',exact:true}).click();
         await frame.getByRole('textbox',{name:'Ask Quikr',exact:true}).fill('Where is shop help?');
         await frame.getByRole('button',{name:'Search',exact:true}).click();
         await frame.getByText('Here is help from the QA store.',{exact:true}).waitFor();
         await navigation.getByRole('link',{name:'Coupons',exact:true}).click();
-        await frame.getByRole('heading',{name:'No coupons ready yet',exact:true}).waitFor();
-        const wallet=frame.getByLabel('Wallet scenario',{exact:true});
+        const wallet=page.getByLabel('Wallet scenario',{exact:true});
         await wallet.selectOption('coupon');
         await frame.getByRole('heading',{name:'Sample · 10% off',exact:true}).waitFor();
+        assert.equal(await frame.locator('.member-home').evaluate(el=>getComputedStyle(el).paddingBottom),'18px');
+        assert.equal(await frame.getByLabel('Wallet scenario',{exact:true}).count(),0);
         await wallet.selectOption('earn');
         await frame.getByRole('group',{name:'Coupon lists'}).getByRole('button',{name:'Earn points',exact:true}).click();
         await frame.getByText('Repeat buyers survey',{exact:true}).click();
@@ -190,6 +202,8 @@ test('Preview uses saved audiences and runs the registered card pages in an isol
         await frame.getByRole('textbox',{name:'Add an item',exact:true}).waitFor();
         assert.equal(await frame.getByRole('checkbox',{name:'Preview apples purchased'}).count(),0);
         await nav.getByRole('link',{name:'Coupons',exact:true}).click();
+        await frame.getByRole('heading',{name:'No coupons ready yet',exact:true}).waitFor();
+        assert.equal(await page.getByLabel('Wallet scenario',{exact:true}).inputValue(),'guest');
         const surveysResponse=page.waitForResponse(r=>r.url().includes('page=surveys'));
         await frame.getByRole('group',{name:'Coupon lists'}).getByRole('button',{name:'Earn points',exact:true}).click();
         assert.deepEqual(await (await surveysResponse).json(),{surveys:[]});

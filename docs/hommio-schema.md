@@ -170,11 +170,11 @@ DTC 社区与购物清单从 `hommio_card_program_context` 核实登记卡，再
 
 `hommio_card_community_read` 合并 DTC 卡归属、`hommio_card_community` 可见帖子与收藏状态，以及 `hommio_for_you_presentation` 的展示归因读取。函数只授予服务角色，由服务端投影公开字段。收藏的写入仍由 `hommio_set_community_save` 处理。
 
-轻量清单由 `hommio_card_shopping_list(p_sn)` 一次查询完成，复用 `hommio_card_context` 核实箱、磁卡、品牌及渠道，复用 `hommio_for_you_presentation` 的公开展示名，从 `hommio_list_item` 按 `(customer_id,sn,created_at,id)` 读取本卡行。函数仅允许 `service_role` 执行，只读且不引入新表。完整清单及写入路径使用原有合同。
+轻量清单由 `hommio_card_shopping_list(p_sn)` 一次查询完成，复用 `hommio_card_context` 核实箱、磁卡、品牌及渠道，从 `hommio_list_item` 按 `(customer_id,sn,created_at,id)` 读取本卡行。迁移 `20261208070100_hommio_consumer_first_read_appearance.sql` 直接复用 `hommio_brand_appearance` 取得公开展示名和品牌外观。函数仅允许 `service_role` 执行。Amazon 继续使用完整清单路径，现有写入及食谱查询沿用原合同。
 
 `20261205080529_hommio_kitchen_toki_activity.sql` 将 `hommio_edit_kitchen_batch` 中的 Toki 新增项接到 `hommio_toki_native_card_action`，在同一事务保存购物项、数量和对应的 Toki 活动事件。批次版本检查、重试去重及 Hommio 品牌写入沿用原函数。此次合并在本机隔离数据库验证，共享库尚未应用此文件。
 
-`hommio_card_home_read(p_sn)` 与 `hommio_card_wallet_read(p_sn)` 为 `service_role` 函数。各用一次读请求取 `hommio_card_program_context` 的卡归属。DTC 首页复用 `hommio_storefront_home` 和 `hommio_for_you_presentation`，Hommio 模式同次读取根据本卡的发放、活动和券有效期及核销记录返回 `hasReadyCoupon`。Hommio 券包在已核实品牌及 SN 上聚合 `hommio_point_ledger.points` 与本卡可领券，按 `hommio_card.magnet_id` 读取本品牌 `fc_coupon_assignment`、`fc_coupon_campaign`、`fc_coupon_code` 和 `fc_coupon_redemption`。钱包外观和 Shopify 目的地沿用 `hommio_brand_setting` 与 `customer_shopify_config`。发码、核销和到期仍用服务端既有判定，内部身份及原始券记录不作为响应字段。Toki 会话和 Amazon 复用已有读取。只新增函数，发布时数据库先于应用。
+`hommio_card_home_read(p_sn)` 与 `hommio_card_wallet_read(p_sn)` 为 `service_role` 函数。各用一次读请求取 `hommio_card_program_context` 的卡归属。DTC 首页复用 `hommio_storefront_home` 和 `hommio_for_you_presentation`，Hommio 模式同次读取根据本卡的发放、活动和券有效期及核销记录返回 `hasReadyCoupon`。Hommio 券包在已核实品牌及 SN 上聚合 `hommio_point_ledger.points` 与本卡可领券，按 `hommio_card.magnet_id` 读取本品牌 `fc_coupon_assignment`、`fc_coupon_campaign`、`fc_coupon_code` 和 `fc_coupon_redemption`。钱包外观和 Shopify 目的地沿用 `hommio_brand_setting` 与 `customer_shopify_config`。20261208070100 将 Toki 的既有券与外观放入独立的内部 `tokiWallet` 字段，并用 `hommio_toki_earning_shop` 在同次读取返回店铺可用状态。Toki 的真实余额继续通过已验证会话和供应商获取。发码、核销、到期及公开响应字段沿用现有合同，旧应用可继续从原始回退路径读取。
 
 后台接口按页面读取。Orders 从订单嵌入读取渠道、明细、交付阶段和设计图。首次解析客户时，用认证用户 ID 过滤 customer，再沿其订单外键读取同一组字段；服务端按 customer_id 复用最多 30 秒的结果。无 `hommio_order_channel` 行的历史订单仍可在 DTC 查看，显示待登记。Batches、按 SN 查询和实卡归属均要求本品牌订单明确登记渠道。Batches 读订单、渠道、箱子、卡和默认箱规。Campaign 清单读活动和对应的规则、内容块，编辑器另外读取圈人和优惠选项。问卷仅在提交时加载卡号关系。已有两渠道追踪配置和完整样例券时，读取直接使用现有行。Quikr 匹配只读当前品牌和渠道保存的说明。
 
@@ -1260,6 +1260,8 @@ DTC 的 `save-discovery` 在写入 `discovery_criteria` 前要求 `platforms` �
 
 正式 Discovery 在 GET 的 `discovery.nextRules` 读取待生效内容，使用 `save-next-discovery` 提交。状态摘要可返回 `rulesRevision`，已经打开的页面在检测到生效后重新读取规则。
 
+迁移 `20261208071913` 让保存函数也认可北京时间当天状态为 `completed` 且有 `finished_at` 的旧每日运行记录。旧记录的 `started_at` 仍可为空，保存只写入品牌设置的 `discovery_next`。
+
 ### DTC RealVoice 内容库日期统计（2026-12-08）
 
 `GET /api/admin/community?view=live&channel=dtc&scope=library` 按品牌及渠道分页读可见帖子的 ID、来源及发布时间。通过 `hommio_community_post.discovery_run_id` 对应运行记录的 `scheduled_on`，旧的完成任务没有该值时按 `finished_at` 换算为上海日期。仅在可见帖子视图内计数，零条运行和没有运行记录的选中日期仍可打开。缺少任务日期的帖子使用独立分组。从选中日的 `hommio_community_discovery_run.criteria` 快照确定筛选项，再读取当页帖子详情。`library.runs` 返回运行状态、结束时间及实际平台、关键词、标签和账号。`lease_until` 仅用于在服务端识别过期运行，不返回租约或其他日期的规则。
@@ -1273,3 +1275,10 @@ DTC 的 `save-discovery` 在写入 `discovery_criteria` 前要求 `platforms` �
 服务端短期记住当前数据库客户端缺少的函数与列，避免每次轮询重复探测。每次请求仍按会话品牌读取授权和真实运行记录。
 
 2026-12-08 · Banner Creative 的 Click to action 写入既有 `hommio_campaign.draft_payload.banner.ctaLabel`，发布事务把同一字段写入 `hommio_content_block` 的 `hero.payload.ctaLabel`。分组目的地继承 Banner 级文案。设置项去首尾空白，最多 80 字符，空白保存为 Shop now。已有 Banner 图片由确认替换后更新，取消替换保留图片及关联背景色。
+
+2026-12-08 · F14 Creative 的 Button text 随草稿保存至 `hommio_campaign.draft_payload.banner.ctaLabel`，发布后由 `hommio_content_block` 的 `hero.payload.ctaLabel` 提供。分组投放沿用同一 Banner 文案。最多 80 字符，空白保存为 Explore。沿用现有 JSON 字段和发布事务。
+已有 `banner.detail` 和 `banner.detailCaption` 随同一目标保留。更换目标的草稿不复制原目标的这两个值。
+
+2026-12-08 · F07 `hommio_product.shopify_pack_size` 是可空正整数，只能用于 DTC 的 Shopify 商品。手工导入随同一商品 upsert，日同步在原店铺绑定和租约事务内更新，最新有效同步返回空值时清除。旧工作进程未传此字段时保留原值。正式和画像 For You 在现有同品牌、同渠道的商品连接中核实来源店铺与当前有效 Shopify 绑定，在商品 Banner 返回对应的 detailCaption。
+
+2026-12-08 · 同一 F07 迁移在 `hommio_for_you_scene` 的精选商品聚合复用 `hommio_product.shopify_pack_size`。关联核对商品 ID、品牌及渠道，并按当前店铺限制箱规来源。复用现有索引与响应，无新增列。

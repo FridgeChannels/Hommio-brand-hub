@@ -28,21 +28,28 @@ export async function listCampaignProducts(customerId: number, channel: Channel,
   return data ?? [];
 }
 
-export async function listActiveCatalogProducts(customerId: number, channel: Channel, productIds?: string[]) {
+export async function listActiveCatalogProducts(customerId: number, channel: Channel, productIds?: string[], includePackSize = false) {
   if (productIds?.length === 0) return [];
   const db = getSupabase();
   const pageSize = 1000;
   const products = [];
-  for (let offset = 0; ; offset += pageSize) {
-    const query = db.from("hommio_product").select("id,title,asin,image_url,url")
+  const readPage = (offset: number, withPackSize: boolean) => {
+    const table = db.from("hommio_product");
+    const query = (withPackSize ? table.select("id,title,asin,image_url,url,shopify_pack_size") : table.select("id,title,asin,image_url,url"))
       .eq("customer_id", customerId)
       .eq("channel", channel)
       .or("status.is.null,status.not.in.(draft,archived)");
     if (productIds) query.in("id", productIds);
-    const { data, error } = await query
-      .order("title")
-      .order("id")
-      .range(offset, offset + pageSize - 1);
+    return query.order("title").order("id").range(offset, offset + pageSize - 1);
+  };
+  let withPackSize = includePackSize;
+  for (let offset = 0; ; offset += pageSize) {
+    let result = await readPage(offset, withPackSize);
+    if (withPackSize && result.error && ["42703", "PGRST204"].includes(result.error.code)) {
+      withPackSize = false;
+      result = await readPage(offset, withPackSize);
+    }
+    const { data, error } = result;
     fail(error);
     if (!data) break;
     products.push(...data);
@@ -218,6 +225,7 @@ export interface ProductWrite {
   classifications: string[];
   url: string | null;
   sku?: string | null;
+  packSize?: number | null;
   catalogSavedAt?: string;
   quikrDetails?: string[];
   quikrSource?: string;
@@ -244,6 +252,7 @@ export async function upsertProductRows(customerId: number, products: ProductWri
     product_types: product.productTypes,
     classifications: product.classifications,
     ...(product.sku !== undefined && { shopify_sku: product.sku }),
+    ...(product.packSize !== undefined && { shopify_pack_size: product.packSize }),
     ...(product.quikrDetails !== undefined && { quikr_details: product.quikrDetails, quikr_source: product.quikrSource }),
     ...(product.shopifySourceFields && { shopify_source_fields: product.shopifySourceFields }),
     ...(product.catalogSavedAt && { catalog_saved_at: product.catalogSavedAt }),

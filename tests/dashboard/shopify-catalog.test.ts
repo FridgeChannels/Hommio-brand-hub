@@ -137,3 +137,39 @@ it("keeps unlisted Shopify products out of available manual imports", async () =
   const { products } = await readShopifyCatalog(824);
   expect(products).toEqual([expect.objectContaining({ status: "archived" })]);
 });
+
+it("derives one Shopify pack size across every variant without assuming a store or guessing from descriptions", async () => {
+  const sample = {
+    title: "Gift box", handle: "gift-box", tags: [], vendor: "Any brand", productType: "Food",
+    status: "ACTIVE", onlineStoreUrl: null, featuredImage: null, descriptionHtml: "<p>20 g and Pack of 40</p>",
+  };
+  const unit = (quantityValue: number, quantityUnit = "ITEM") => ({
+    unitPriceMeasurement: { measuredType: quantityUnit === "ITEM" ? "COUNT" : "WEIGHT", quantityUnit, quantityValue },
+  });
+  const option = (name: string, value: string) => ({ selectedOptions: [{ name, value }] });
+  const rows = [
+    { nodes: [unit(12), option("Pack size", "12")] },
+    { nodes: [option("Size", "6-pack"), { title: "Box of 6" }] },
+    { nodes: [{ title: "Default Title" }] },
+    { nodes: [unit(24, "G"), option("Size", "24")] },
+    { nodes: [unit(10)], pageInfo: { hasNextPage: true, endCursor: "more" } },
+    { nodes: [unit(16), { title: "Default Title" }] },
+    { nodes: [unit(10), unit(12)] },
+    { nodes: [{ title: "Default Title" }] },
+    { nodes: [unit(10), { title: "Default Title" }] },
+    { nodes: [option("Count", "0")] },
+  ].map((variants, i) => ({
+    ...sample, id: "gid://shopify/Product/" + i, variants,
+    ...(i >= 6 && i <= 8 && { packSize: { type: "number_integer", value: "12" } }),
+  }));
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ data: { products: { nodes: rows, pageInfo: { hasNextPage: false } } } }))
+    .mockResolvedValueOnce(Response.json({ data: { product: { variants: { nodes: [unit(12)], pageInfo: { hasNextPage: false } } } } }));
+  vi.stubGlobal("fetch", fetch);
+  const { products } = await readShopifyCatalog(824);
+  expect(products.map(product => product.packSize)).toEqual([12, 6, null, null, null, null, null, 12, null, null]);
+  for (const [, request] of fetch.mock.calls) {
+    expect(JSON.parse(request.body).query).toContain("unitPriceMeasurement");
+    expect(JSON.parse(request.body).query).toContain("selectedOptions");
+  }
+});

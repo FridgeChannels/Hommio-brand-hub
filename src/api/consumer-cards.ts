@@ -36,9 +36,12 @@ interface CardHomeRead {
   heroWebp?: string | null;
 }
 
+type CardWalletSnapshot = HommioWalletSnapshot & { outbound: Parameters<typeof outboundResolver>[0] & Pick<ForYouPresentation, "appearance"> };
+
 interface CardWalletRead {
   card: CardContext;
-  wallet?: HommioWalletSnapshot & { outbound: Parameters<typeof outboundResolver>[0] & Pick<ForYouPresentation, "appearance"> };
+  wallet?: CardWalletSnapshot;
+  tokiWallet?: CardWalletSnapshot;
 }
 
 async function readCardPage<T>(name: "hommio_card_home_read" | "hommio_card_home_with_hero" | "hommio_card_wallet_read" | "hommio_card_community_read", sn: string): Promise<T | null | undefined> {
@@ -379,11 +382,16 @@ export async function handleConsumerCards(
     if (action === "me" || action === "connect" || action === "disconnect")
       await cardAccount(req, res, card, action);
     else if (action === "records") {
-      const snapshot = walletRead?.wallet;
-      const filtered = snapshot && card.needs?.klaviyo_segment ? await cardCouponOffers(card, offerAudience()) : undefined;
+      const walletCard = walletRead?.card;
+      const snapshot = walletCard && walletCard.customer_id === card.customer_id && walletCard.sn === card.sn
+        && walletCard.channel === card.channel && walletCard.toki === card.toki
+        ? card.toki ? walletRead?.tokiWallet : walletRead?.wallet
+        : undefined;
+      const filtered = snapshot && !card.toki && card.needs?.klaviyo_segment ? await cardCouponOffers(card, offerAudience()) : undefined;
       if (filtered?.error) throw filtered.error;
       const [records, resolveOutbound, personal] = snapshot
-        ? [hommioWalletRecords(card, filtered ? { ...snapshot, offers: filtered.data ?? [] } : snapshot, snapshot.outbound.appearance), outboundResolver(snapshot.outbound), undefined] as const
+        ? [hommioWalletRecords(card, filtered ? { ...snapshot, offers: filtered.data ?? [] } : snapshot, snapshot.outbound.appearance),
+          outboundResolver(snapshot.outbound), card.toki ? await tokiWallet(req, card, snapshot.tokiReady) : undefined] as const
         : await Promise.all([cardRecords(card,offerAudience()), cardOutbound(card), card.toki ? tokiWallet(req, card) : undefined]);
       const { toki, ...wallet } = records as typeof records & { toki?: boolean };
       const loyalty = personal ?? (toki ? await tokiWallet(req,card) : undefined);

@@ -56,8 +56,9 @@ interface Offer {
 
 export interface HommioWalletSnapshot {
   assignments: Assignment[];
-  points: number;
+  points: number | null;
   offers: Offer[];
+  tokiReady?: boolean | null;
   shop: { shop_domain: string; shopify_shop_id: string | null } | null;
 }
 

@@ -190,3 +190,84 @@ test('a kitchen batch stores amounts and order, rejects stale edits and rolls ba
     await db.close();
   }
 });
+
+test('the combined card reads return scoped appearance and preserve issued Toki coupons', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      create role service_role;
+      create role anon;
+      create role authenticated;
+      create table public.hommio_card(sn text, customer_id bigint, magnet_id bigint);
+      create table public.hommio_list_item(id bigint, customer_id bigint, sn text,
+        label text, purchased boolean, revision int, created_at timestamptz, kitchen jsonb);
+      create table public.hommio_point_ledger(customer_id bigint, sn text, points int);
+      create table public.customer_shopify_config(customer_id bigint, shop_domain text, shopify_shop_id text, status text);
+      create table public.fc_coupon_assignment(assignment_id bigint, campaign_id bigint, coupon_code_id bigint, customer_id bigint, magnet_id bigint);
+      create table public.fc_coupon_campaign(campaign_id bigint, customer_id bigint, name text, status text,
+        starts_at timestamptz, ends_at timestamptz, shopify_discount_node_id text);
+      create table public.fc_coupon_code(coupon_code_id bigint, customer_id bigint, campaign_id bigint, code text,
+        status text, usage_mode text, expires_at timestamptz);
+      create table public.fc_coupon_redemption(assignment_id bigint, customer_id bigint);
+      insert into public.hommio_card values ('TUFT',7,1), ('OTHER',8,2), ('AMAZON',9,3);
+      insert into public.hommio_list_item values
+        (1,7,'TUFT','For Tuft',false,1,now(),null), (2,8,'TUFT','Wrong owner',false,1,now(),null);
+      insert into public.hommio_point_ledger values (7,'TUFT',100), (8,'OTHER',24);
+      insert into public.fc_coupon_assignment values (1,1,1,7,1), (2,2,2,8,1);
+      insert into public.fc_coupon_campaign values (1,7,'Legacy coupon','active',null,null,null),
+        (2,8,'Wrong coupon','active',null,null,null);
+      insert into public.fc_coupon_code values (1,7,1,'READY','assigned','unique',null), (2,8,2,'OTHER','assigned','unique',null);
+      insert into public.fc_coupon_redemption values (1,8);
+      create function public.hommio_card_context(text) returns table(sn text, customer_id bigint, channel text, brand text)
+      language sql stable as $$ select c.sn,c.customer_id,case when c.sn='AMAZON' then 'amazon' else 'dtc' end,'Default'
+        from public.hommio_card c where c.sn=$1 $$;
+      create function public.hommio_card_program_context(text) returns table(sn text, customer_id bigint, channel text, brand text, toki boolean)
+      language sql stable as $$ select c.*, c.customer_id=7 from public.hommio_card_context($1) c $$;
+      create function public.hommio_brand_appearance(bigint) returns jsonb language sql stable as $$
+        select case when $1=7 then '{"name":"Saved Tuft","primaryColor":"#4FE9EB","secondaryColor":"#F5F4F5"}'::jsonb end $$;
+      create function public.hommio_for_you_presentation(bigint,text) returns jsonb language sql stable as $$
+        select jsonb_build_object('appearance',public.hommio_brand_appearance($1)) $$;
+      create function public.hommio_toki_earning_shop(bigint) returns text language sql stable as $$
+        select case when $1=7 then 'shop.myshopify.com' end $$;
+      create function public.hommio_card_coupon_offers(bigint,text) returns table(id text) language sql stable as $$
+        select 'offer' where $1=8 $$;
+      grant select on all tables in schema public to service_role;
+    `);
+    await db.exec(migration('20261205054000_hommio_card_shopping_list.sql'));
+    await db.exec(migration('20261207170000_hommio_wallet_brand_appearance.sql'));
+    await db.exec('revoke execute on function public.hommio_card_wallet_read(text) from public; grant execute on function public.hommio_card_wallet_read(text) to service_role;');
+
+    async function read(sn) {
+      const { rows: [row] } = await db.query(`select public.hommio_card_shopping_list($1) as list,
+        public.hommio_card_wallet_read($1) as records`, [sn]);
+      return row;
+    }
+    const original = await read('TUFT');
+    assert.equal(original.list.appearance, undefined);
+    assert.equal(original.records.tokiWallet, undefined);
+    await db.exec('alter table public.hommio_list_item add column if not exists kitchen jsonb');
+    await db.exec(migration('20261208070100_hommio_consumer_first_read_appearance.sql'));
+    await db.exec('set role service_role');
+    const tuft = await read('TUFT');
+    assert.deepEqual(tuft.list.appearance, { name: 'Saved Tuft', primaryColor: '#4FE9EB', secondaryColor: '#F5F4F5' });
+    assert.deepEqual(tuft.list.items.map(item => item.label), ['For Tuft']);
+    assert.equal(tuft.records.wallet, undefined);
+    assert.equal(tuft.records.tokiWallet.tokiReady, true);
+    assert.equal(tuft.records.tokiWallet.points, null);
+    assert.deepEqual(tuft.records.tokiWallet.offers, []);
+    assert.deepEqual(tuft.records.tokiWallet.assignments.map(row => [row.ticket.code, row.redemptions]), [['READY', []]]);
+    const other = await read('OTHER');
+    assert.equal(other.list.appearance, null);
+    assert.equal(other.records.wallet.points, 24);
+    assert.equal(other.records.tokiWallet, undefined);
+    assert.deepEqual((await read('AMAZON')).list, { channel: 'amazon' });
+    assert.deepEqual(await read('UNKNOWN'), { list: null, records: null });
+    await db.exec('reset role');
+    const { rows: [scope] } = await db.query(`select
+      has_function_privilege('anon','public.hommio_card_shopping_list(text)','execute') as list,
+      has_function_privilege('anon','public.hommio_card_wallet_read(text)','execute') as wallet`);
+    assert.deepEqual(scope, { list: false, wallet: false });
+  } finally {
+    await db.close();
+  }
+});

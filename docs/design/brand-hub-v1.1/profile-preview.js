@@ -13,7 +13,11 @@
   H.page(path,()=>H.head({crumb:'Settings',title:'Preview',desc:'See For You through the eyes of a cardholder.'})+
     '<div class="pp-workspace"><div class="pp-layout" data-preview-root><section class="panel pp-profile" aria-labelledby="pp-profile-title">'+
     '<header class="panel-head"><h2 id="pp-profile-title">Cardholder profile</h2></header><div class="panel-body stack">'+
-    '<div data-pp-audiences></div><div data-pp-drafts></div><div data-pp-options-error class="ui-notice error" role="status" hidden></div></div></section>'+
+    '<div data-pp-audiences></div><div data-pp-drafts></div>'+
+    '<div data-pp-wallet hidden>'+field('Wallet scenario','<select data-pp="wallet-example">'+
+      option('guest','Guest')+option('coupon','Sample available coupon')+option('earn','Sample earn points')+'</select>')+'</div>'+
+    '<p data-pp-quikr-note class="small muted" hidden>Use Type to try search in this preview.</p>'+
+    '<div data-pp-options-error class="ui-notice error" role="status" hidden></div></div></section>'+
     '<section class="panel pp-result" aria-labelledby="pp-result-title"><header class="panel-head"><h2 id="pp-result-title">Consumer’s View</h2></header>'+
     '<div class="pp-result-body"><p class="ui-notice" role="status" data-pp-draft-notice hidden></p><div class="pp-stage"><div class="pp-phone"><iframe title="Consumer For You" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="origin"></iframe>'+
     '<div class="pp-cover" role="status" data-preview-status>'+spinner+'<span>Loading For You…</span></div></div></div>'+
@@ -55,6 +59,8 @@
     let focusMore=H.ctx.query.get('section')==='more';
     function showCover(message,{retry=false,loading=false}={}){
       frame.inert=true;
+      get('wallet').hidden=true;
+      get('quikr-note').hidden=true;
       cover.hidden=false;
       cover.innerHTML=(loading?spinner:'')+'<span>'+h(message)+'</span>'+(retry?button('Retry','retry',{size:'sm'}):'');
     }
@@ -194,6 +200,7 @@
       controller?.abort();controller=new AbortController();clearTimeout(expiry);
       sectionReads.clear();
       state.scene=null;state.index=0;currentSession=null;delete root.dataset.readyChannel;
+      get('wallet').querySelector('select').value='guest';
       get('draft-notice').hidden=true;
       if(!origin){showCover('Set the consumer application origin to open For You.');return;}
       showCover('Loading For You…',{loading:true});
@@ -234,6 +241,10 @@
       if(!live()||e.source!==frame.contentWindow||e.origin!==origin)return;
       if(e.data?.type==='hommio-for-you-ready'){state.ready=true;clearTimeout(handshake);paint();}
       if(e.data?.type==='hommio-for-you-painted'&&currentSession&&e.data.session===currentSession){focusMore=false;frame.inert=false;cover.hidden=true;root.dataset.readyChannel=channel;options();}
+      if(e.data?.type==='hommio-for-you-page'&&currentSession&&e.data.session===currentSession&&state.scene?.expiresAt>Date.now()){
+        get('wallet').hidden=channel!=='dtc'||e.data.section!=='coupons';
+        get('quikr-note').hidden=e.data.section!=='quikr';
+      }
       if(e.data?.type==='hommio-for-you-section'&&currentSession&&e.data.session===currentSession&&state.scene?.expiresAt>Date.now()){
         const {page,session,request,question}=e.data;
         if(!['shopping','community','quikr','quikr-search','surveys'].includes(page)||!Number.isSafeInteger(request))return;
@@ -263,6 +274,11 @@
     }
     root.addEventListener('change',e=>{
       const input=e.target;
+      if(input.dataset.pp==='wallet-example'){
+        if(!get('wallet').hidden&&currentSession&&state.scene?.expiresAt>Date.now())frame.contentWindow.postMessage(
+          {type:'hommio-for-you-wallet-example',session:currentSession,example:input.value},origin);
+        return;
+      }
       if(input.dataset.pp==='audience'){
         state.audience=input.value;
         if(!state.draft)state.publishedAudience=input.value;

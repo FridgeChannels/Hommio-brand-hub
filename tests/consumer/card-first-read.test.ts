@@ -12,7 +12,7 @@ vi.mock("../../src/api/card-outbound.js", async importOriginal => ({
 }));
 
 const card = { sn: "QA-CARD", customer_id: 824, brand: "QA", channel: "dtc", toki: false };
-const presentation = { appearance: { name: "Saved brand" }, shopOrigins: ["https://shop.example"], dtcTag: "utm_source=card" };
+const presentation = { appearance: { name: "Saved brand", primaryColor: "#4FE9EB" }, shopOrigins: ["https://shop.example"], dtcTag: "utm_source=card" };
 const home = { brand: card.brand, channel: card.channel, banners: [{ title: "Fresh offer", imageUrl: "https://images.example/hero.webp" }], products: [] };
 const heroWebp = "UklGRjIAAABXRUJQVlA4ICYAAACQAQCdASoCAAIAAUAmJQBOl0AAcwAA/vKpfxbFIbmfELvZAYAAAA==";
 
@@ -83,6 +83,7 @@ it("reads the DTC community feed and outbound configuration in one scoped reques
   const result = await read("/community");
   expect(result).toMatchObject({ status: 200, data: {
     sn: card.sn, brand: "Saved brand", channel: "dtc", outboundPolicy: 1,
+    appearance: presentation.appearance,
     posts: [{ id: "post", title: "QA published post", saved: true, product: {
       title: "QA product", url: "https://shop.example/products/item?utm_source=card",
     } }],
@@ -91,6 +92,17 @@ it("reads the DTC community feed and outbound configuration in one scoped reques
   expect(result.data).not.toHaveProperty("card");
   expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_card_community_read", { p_sn: card.sn });
   expect(cardContext).not.toHaveBeenCalled();
+});
+
+it("reads a Toki guest wallet without another database request for shop availability", async () => {
+  rpc.mockResolvedValueOnce({ error: null, data: { card: { ...card, toki: true }, tokiWallet: {
+    assignments: [], points: null, offers: [], shop: null, outbound: presentation, tokiReady: true,
+  } } });
+  expect(await read("/records")).toMatchObject({ status: 200, data: {
+    sn: card.sn, appearance: presentation.appearance, points: null, coupons: [],
+    loyalty: { provider: "toki", state: "guest" },
+  } });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_card_wallet_read", { p_sn: card.sn });
 });
 
 it.each([

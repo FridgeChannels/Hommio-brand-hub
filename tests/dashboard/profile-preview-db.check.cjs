@@ -37,7 +37,7 @@ test('real For You stays equivalent and simulated profiles share campaign orderi
  await db.query("insert into hommio_sn_registered values(1,'dtc',$1,'QA')",[id(8)]);
  await db.query("insert into hommio_box values($1,1,1,'B01')",[id(8)]);
  const group=n=>({id:id(n),name:'G'+n,type:'custom',cardScope:'batches',batchIds:[id(8)],filters:[[{filter:'recipe_interest',operator:'any',values:['Dinner']}]],exclusions:[],experience:{title:'Dinner '+n,destinationType:'activity',url:'https://example.com/dinner'}});
- const hero={title:'Welcome',imageUrl:'https://example.com/image.png',destinationType:'activity',url:'https://example.com'};
+ const hero={title:'Welcome',ctaLabel:'See dinner ideas',imageUrl:'https://example.com/image.png',destinationType:'activity',url:'https://example.com'};
  await db.query("insert into hommio_campaign_banner_asset values(1,'dtc',$1)",[hero.imageUrl]);
  for(const [n,priority,groups] of [[1,5,[group(21),group(22)]],[2,4,null],[3,3,null],[4,2,null],[5,1,null]]){
  await db.query("insert into hommio_campaign values($1,1,'dtc',$2,'published',$3,$4,now()-interval '1 day',now()+interval '2 days',null)",[id(n),'Activity '+n,priority,groups?JSON.stringify(groups):null]);
@@ -47,6 +47,7 @@ test('real For You stays equivalent and simulated profiles share campaign orderi
  await db.query("insert into hommio_content_block values($1,1,'default',$2,'hero',$3,0)",[id(81),id(80),JSON.stringify({...hero,title:'Amazon default'})]);
  const real=()=>q("select hommio_member_home('QA',null) value");
  const before=await real();assert.equal(before.banners.length,6);
+ assert.equal(before.banners[0].ctaLabel,'See dinner ideas');
  await db.exec(read('_hommio_profile_for_you.sql'));
  assert.deepEqual(await real(),before);
  const scene=(channel,box,facts,draft=null)=>q('select hommio_for_you_scene(1,$1,\'QA\',null,$2,null,$3,now(),$4) value',[channel,box,JSON.stringify(facts),draft&&JSON.stringify(draft)]);
@@ -56,7 +57,7 @@ test('real For You stays equivalent and simulated profiles share campaign orderi
  assert.equal(view.placements.filter(p=>p.position>0).length,6);
  assert.equal((await scene('dtc',null,facts)).banners.length,4);
  assert.equal((await scene('amazon',null,{})).banners[0].title,'Amazon default');
- const draft={id:id(2),name:'Updated',priority:5,startsAt:'2000-01-01',endsAt:'2099-01-01',audienceMode:'all',banner:{...hero,title:'Draft content'}};
+ const draft={id:id(2),name:'Updated',priority:5,startsAt:'2000-01-01',endsAt:'2099-01-01',audienceMode:'all',banner:{...hero,title:'Draft content',ctaLabel:'View the offer'}};
  const overlay=await scene('dtc',id(8),facts,draft);
  assert.equal(overlay.banners.length,6);assert.equal(overlay.banners[2].title,'Draft content');
  assert.deepEqual(await real(),before);
@@ -65,6 +66,7 @@ test('real For You stays equivalent and simulated profiles share campaign orderi
  await db.query("update hommio_campaign set draft_payload=$1 where id=$2",[JSON.stringify(saved),id(2)]);
  const both=await profile('dtc',id(8),facts,{id:id(2)});
  assert.deepEqual(both.published.banners,before.banners);assert.equal(both.projected.banners[2].title,'Updated');
+ assert.equal(both.projected.banners[2].ctaLabel,'View the offer');
  await assert.rejects(profile('amazon',id(8),facts,null));
  await assert.rejects(profile('amazon',null,{}, {id:id(2)}));
  await assert.rejects(profile('dtc',null,{foreign:['x']},null));
@@ -95,20 +97,51 @@ test('real For You stays equivalent and simulated profiles share campaign orderi
  await db.query("insert into hommio_order_channel values(2,1,'dtc')");
  await assert.rejects(profile('dtc',id(89),{},null));
  await db.exec(read('_hommio_dtc_product_destination.sql'));
- const productHero={...hero,title:'Catalog product',destinationType:'product',productId:id(90)};
+ const packMigration=read('_hommio_shopify_product_pack_size.sql');
+ await db.exec(`
+   alter table hommio_product add column external_id text,add column quikr_source text;
+   insert into customer_shopify_config(customer_id,shop_domain,status)
+     values(1,'shop-one.myshopify.com','active'),(2,'shop-two.myshopify.com','active');
+ `);
+ await db.exec(packMigration.slice(0,packMigration.indexOf('create or replace function')));
+ await db.exec(fn(packMigration,'hommio_for_you_scene'));
+ const productHero={...hero,title:'Catalog product',destinationType:'product',productId:id(90),detailCaption:'Saved caption'};
  delete productHero.url;
- await db.query("insert into hommio_product values($1,1,'dtc','Catalog product','active',null,null,null,null)",[id(90)]);
+ await db.query(`insert into hommio_product(id,customer_id,channel,title,status,external_id,quikr_source,shopify_pack_size)
+   values($1,1,'dtc','Catalog product','active','gid://shopify/Product/90','https://shop-one.myshopify.com/products/one',12),
+         ($2,2,'dtc','Second product','active','gid://shopify/Product/90','https://shop-two.myshopify.com/products/two',6)`,[id(90),id(94)]);
  await db.exec(`alter table hommio_campaign alter column id set default gen_random_uuid(),
    add column revision integer default 1,add column creation_key uuid,add column description text;
  alter table hommio_content_block alter column id set default gen_random_uuid();
  create table hommio_toki_tier(customer_id bigint,name text);
  create function hommio_toki_program(bigint,text) returns boolean language sql as $$select false$$;`);
  await db.exec(fn(read('_hommio_campaign_delivery.sql'),'hommio_save_campaign'));
- const publish=(channel,banner,operation)=>q("select hommio_change_campaign_config(1,$1,'publish',null,null,$2) value",[
+ const publish=(channel,banner,operation,customer=1)=>q("select hommio_change_campaign_config($3,$1,'publish',null,null,$2) value",[
    channel,JSON.stringify({creationKey:id(operation),priority:5,name:'Catalog product',audience:[],audienceMode:'all',
-     startsAt:'2000-01-01',endsAt:'2099-01-01',banner:{...banner,alt:'Catalog product'}})]);
- assert.equal((await publish('dtc',productHero,91)).status,'published');
- assert.ok((await real()).banners.some(b=>b?.productId===id(90)&&b.url===null));
+     startsAt:'2000-01-01',endsAt:'2099-01-01',banner:{...banner,alt:'Catalog product'}}),customer]);
+ assert.equal((await publish('dtc',{...productHero,ctaLabel:'Buy it now'},91)).status,'published');
+ assert.ok((await real()).banners.some(b=>b?.productId===id(90)&&b.url===null&&b.ctaLabel==='Buy it now'));
+ const caption=async()=> (await real()).banners.find(b=>b?.productId===id(90))?.detailCaption;
+ await db.query("insert into hommio_product_list_item values(1,'dtc',$1,1),(2,'dtc',$2,1),(1,'dtc',$2,2)",[id(90),id(94)]);
+ assert.equal(await caption(),'Box of 12');
+ assert.deepEqual((await real()).products.map(p=>[p.id,p.packSize]),[[id(90),12]]);
+ assert.equal((await scene('dtc',id(8),facts)).banners.find(b=>b?.productId===id(90))?.detailCaption,'Box of 12');
+ await db.query("insert into hommio_campaign_banner_asset values(2,'dtc',$1)",[hero.imageUrl]);
+ assert.equal((await publish('dtc',{...productHero,productId:id(94)},95,2)).status,'published');
+ await db.query("insert into hommio_sn_registered values(2,'dtc',null,'QA-SECOND')");
+ const second=await q("select hommio_member_home('QA-SECOND',null) value");
+ assert.equal(second.banners[0].detailCaption,'Box of 6');
+ assert.deepEqual(second.products.map(p=>[p.id,p.packSize]),[[id(94),6]]);
+ await assert.rejects(publish('dtc',{...productHero,productId:id(94)},96),/available product/);
+ await db.query("update hommio_product set shopify_pack_size=18 where id=$1",[id(90)]);
+ assert.equal(await caption(),'Box of 18');
+ assert.equal((await real()).products[0].packSize,18);
+ await db.query("update customer_shopify_config set status='inactive' where customer_id=1");
+ assert.equal(await caption(),'Saved caption');
+ assert.equal((await real()).products[0].packSize,null);
+ await db.query("update customer_shopify_config set status='active' where customer_id=1");
+ await db.query("update hommio_product set shopify_pack_size=null where id=$1",[id(90)]);
+ assert.equal(await caption(),'Saved caption');
  await db.query("update hommio_product set status='archived' where id=$1",[id(90)]);
  assert.ok(!(await real()).banners.some(b=>b?.productId===id(90)));
  await db.query("update hommio_product set status='active',customer_id=2 where id=$1",[id(90)]);

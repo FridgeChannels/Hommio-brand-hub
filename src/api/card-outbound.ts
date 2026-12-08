@@ -168,7 +168,18 @@ export async function cardOutbound(card: Pick<CardContext, "customer_id"> & Part
 }
 
 export async function cardPagePresentation(card: CardContext, savedPresentation?: ForYouPresentation) {
-  if (card.channel !== "dtc") return { identity: undefined, resolveOutbound: await cardOutbound(card) };
+  if (card.channel === "amazon") {
+    const [resolveOutbound, result] = await Promise.all([
+      cardOutbound(card),
+      getSupabase().rpc("hommio_brand_appearance", { p_customer: card.customer_id }),
+    ]);
+    const { data: appearance, error } = result;
+    if (error && error.code !== "PGRST202" && error.code !== "42883") throw error;
+    return {
+      identity: { sn: card.sn, brand: appearance?.name || card.brand, channel: card.channel, outboundPolicy: 1, appearance: appearance ?? null },
+      resolveOutbound,
+    };
+  }
 
   let data = savedPresentation;
   if (data === undefined) {
@@ -181,7 +192,7 @@ export async function cardPagePresentation(card: CardContext, savedPresentation?
     data = result.data ?? undefined;
   }
   return {
-    identity: { sn: card.sn, brand: data?.appearance?.name || card.brand, channel: card.channel, outboundPolicy: 1 },
+    identity: { sn: card.sn, brand: data?.appearance?.name || card.brand, channel: card.channel, outboundPolicy: 1, appearance: data?.appearance ?? null },
     resolveOutbound: data ? outboundResolver({
       shopOrigins: data.shopOrigins,
       dtcTag: data.dtcTag,

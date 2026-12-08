@@ -326,14 +326,20 @@
   }
   function campaignEditorFields(fields) {
     const start=campaignTime(fields.startsAt), end=campaignTime(fields.endsAt);
+    const configuredBanner=fields.banner;
+    const type=configuredBanner?.destinationType||(configuredBanner?.url?'activity':'product');
+    const bannerDetails=configuredBanner && {
+      type, target:type==='activity'?configuredBanner.url?.trim():configuredBanner.productId,
+      detail:configuredBanner.detail, detailCaption:configuredBanner.detailCaption,
+    };
     return {name:fields.name||'',description:fields.description||'',start:start.slice(0,10),startTime:start.slice(11),
       end:end.slice(0,10),endTime:end.slice(11),priority:fields.priority??3,logic:'AND',overrides:{},
       audienceMode:fields.audienceMode??(fields.audienceGroups?'groups':fields.audience?.length?'conditions':'all'),
       audienceVersion:fields.audienceVersion, audienceGroups:fields.audienceGroups||null,audienceSummary:fields.audienceSummary||null,
       conditions:(fields.audience||[]).map(rule=>({attr:rule.kind==='batch'?'batch':rule.dimensionKey,op:'is',val:rule.kind==='batch'?rule.boxId:rule.value})),
-      bannerArtwork:fields.banner?.imageUrl||'',bannerAlt:fields.banner?.alt||'',bannerUrl:fields.banner?.url||'',bannerBackground:fields.banner?.background||'',
-      bannerCta:bannerActionLabel(fields.banner?.ctaLabel),
-      destinationType:fields.banner?.destinationType||(fields.banner?.url?'activity':'product'),productId:fields.banner?.productId||'',surveyReward:fields.surveyReward?.surveyId&&fields.surveyReward?.couponId?fields.surveyReward:null};
+      bannerCta:bannerActionLabel(configuredBanner?.ctaLabel),bannerDetails,
+      bannerArtwork:configuredBanner?.imageUrl||'',bannerAlt:configuredBanner?.alt||'',bannerUrl:configuredBanner?.url||'',bannerBackground:configuredBanner?.background||'',
+      destinationType:type,productId:configuredBanner?.productId||'',surveyReward:fields.surveyReward?.surveyId&&fields.surveyReward?.couponId?fields.surveyReward:null};
   }
   function liveCampaignStatus(row) {
     if(row.status==='draft')return 'Draft';
@@ -541,10 +547,13 @@
     const publishedDraft=savedGuidedDraft(c);
     if(publishedDraft)return publishedDraft;
     syncAudienceDestination(c);
+    const target=c.destinationType==='activity'?(c.bannerUrl||'').trim():c.productId;
+    const details=c.bannerDetails;
     return {creationKey:c.creationKey,name:c.name,description:c.description,priority:Number(c.priority),
       startsAt:edge(c,'start')?edge(c,'start')+':00Z':'',endsAt:edge(c,'end')?edge(c,'end')+':00Z':'',
       audienceMode:c.audienceMode,...(registeredAudience(c)&&{audienceVersion:'sn-v1',audienceGroups:c.audienceGroups,audienceSummary:c.audienceSummary}),audience:liveAudienceRules(c),surveyReward:c.surveyReward,
       banner:{imageUrl:c.bannerArtwork,alt:c.bannerAlt||c.name,destinationType:c.destinationType,ctaLabel:bannerActionLabel(c.bannerCta),
+        ...(details&&details.type===c.destinationType&&details.target===target&&{detail:details.detail,detailCaption:details.detailCaption}),
         ...(c.bannerArtwork&&c.bannerBackground&&{background:c.bannerBackground}),
         productId:c.destinationType==='product'?c.productId:null,url:c.destinationType==='activity'?(c.bannerUrl||'').trim():null}};
   }
@@ -1904,7 +1913,9 @@
       '<input type="range" min="0" max="100" value="'+editor.crop+'" data-input="mx-creative-crop"'+disabled+'>'):'';
     const acceptance=candidate?'<div class="mx-banner-actions">'+btn('Use This Image','mx-creative-confirm',disabled,'primary')+
       btn(c.bannerArtwork?'Keep Selected Image':'Discard Preview','mx-creative-discard',disabled,'ghost')+'</div>':'';
-    const productPreview=product?.image_url?'<div class="mx-creative-product"><img src="'+h(product.image_url)+'" alt=""><strong>'+h(product.title)+'</strong></div>':'';
+    const packSize=Number.isInteger(product?.packSize)&&product.packSize>0?' <small>Box of '+product.packSize+'</small>':'';
+    const productPreview=product&&(product.image_url||packSize)?'<div class="mx-creative-product">'+
+      (product.image_url?'<img src="'+h(product.image_url)+'" alt="">':'')+'<div><strong>'+h(product.title)+'</strong>'+packSize+'</div></div>':'';
     const linkError=activity&&c.bannerUrl?destinationError(c):'';
     const target=field('Destination type',select([['product','Channel product'],['activity','HTTPS activity page']],
       destinationType(c),'data-change="mx-creative-destination"'+disabled));

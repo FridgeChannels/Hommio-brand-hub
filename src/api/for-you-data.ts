@@ -45,6 +45,8 @@ export function forYouData(model: ForYouModel, presentation: ForYouPresentation 
       id: p.id,
       title: p.title,
       price: typeof p.price === "string" ? p.price : null,
+      ...(model.channel === "dtc" && typeof p.packSize === "number" && Number.isSafeInteger(p.packSize) &&
+        p.packSize > 0 && { packSize: p.packSize }),
       imageUrl: publicUrl(p.imageUrl),
       url: resolveOutbound(p.url),
     })),

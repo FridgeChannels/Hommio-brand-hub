@@ -13,7 +13,8 @@ vi.mock("../../src/api/card-outbound.js", async importOriginal => ({
 }));
 
 const item = { id: "item", label: "coffee", purchased: false, revision: 1 };
-const summary = { sn: "QA-CARD", brand: "Current QA", channel: "dtc", outboundPolicy: 1, items: [item], detailsDeferred: true };
+const appearance = { name: "Current QA", primaryColor: "#4FE9EB" };
+const summary = { sn: "QA-CARD", brand: "Current QA", channel: "dtc", outboundPolicy: 1, appearance, items: [item], detailsDeferred: true };
 
 beforeEach(() => {
   rpc.mockReset();
@@ -44,12 +45,12 @@ async function getShopping(search = "") {
 it("returns authoritative shopping items during a staggered recommendations rollout", async () => {
   stubItems();
   rpc.mockImplementation((name: string) => Promise.resolve(name === "hommio_for_you_presentation"
-    ? { data: { appearance: { name: "Current QA" } }, error: null }
+    ? { data: { appearance }, error: null }
     : { data: null, error: { code: "PGRST202" } }));
   const result = await getShopping();
   expect(result.status).toBe(200);
   expect(result.data).toEqual({
-    sn: "QA-CARD", brand: "Current QA", channel: "dtc", outboundPolicy: 1,
+    sn: "QA-CARD", brand: "Current QA", channel: "dtc", outboundPolicy: 1, appearance,
     items: [item], recommendations: [],
   });
 });
@@ -58,7 +59,7 @@ it("keeps the shopping summary available before the scoped RPC reaches the datab
   stubItems();
   rpc.mockImplementation((name: string) => {
     if (name === "hommio_card_shopping_list") return Promise.resolve({ data: null, error: { code: "PGRST202" } });
-    if (name === "hommio_for_you_presentation") return Promise.resolve({ data: { appearance: { name: "Current QA" } }, error: null });
+    if (name === "hommio_for_you_presentation") return Promise.resolve({ data: { appearance }, error: null });
     throw Error("Unexpected RPC: " + name);
   });
   expect(await getShopping("?view=list")).toEqual({

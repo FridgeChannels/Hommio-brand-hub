@@ -208,9 +208,10 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
     } else if (req.method === "POST" && pathname === endpoint+"/preview") {
       await preview(req, res, customerId, channel);
     } else if (req.method === "GET" && pathname === endpoint+"/banner-products") {
-      const products = await listActiveCatalogProducts(customerId, channel);
-      json(res, 200, { products: products.map(({ id, title, image_url, url }) => ({
-        id, title, image_url, ...(channel === "amazon" && {hasPurchaseUrl: Boolean(publicUrl(url))}),
+      const products = await listActiveCatalogProducts(customerId, channel, undefined, channel === "dtc");
+      json(res, 200, { products: products.map(product => ({
+        id: product.id, title: product.title, image_url: product.image_url,
+        ...("shopify_pack_size" in product && Number.isInteger(product.shopify_pack_size) && {packSize: product.shopify_pack_size}), ...(channel === "amazon" && {hasPurchaseUrl: Boolean(publicUrl(product.url))}),
       })) });
     } else if (req.method === "POST" && pathname === endpoint+"/banner") {
       await assertRequestCanWriteConfig(req, res);

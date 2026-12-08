@@ -42,6 +42,8 @@ it("refreshes the featured catalog as Shopify ratings, availability and store bi
       }
       await db.exec(readFileSync(new URL(`../../supabase/migrations/${file}`, import.meta.url), "utf8"));
     }
+    const packMigration = readFileSync(new URL("../../supabase/migrations/20261208070200_hommio_shopify_product_pack_size.sql", import.meta.url), "utf8");
+    await db.exec(packMigration.slice(0, packMigration.indexOf("create or replace function public.hommio_for_you_scene")));
     expect(await call("(select count(*)::int from hommio_product where status='archived')")).toBe(2);
     const snapshot = (rating: number | null, archived = false) => [
       { external_id: "gid://shopify/Product/1", title: "A granola", price: "14.00", image_url: "https://shop.example/granola.jpg", status: "active" },
@@ -58,7 +60,18 @@ it("refreshes the featured catalog as Shopify ratings, availability and store bi
     await db.exec(`insert into hommio_product(customer_id,channel,external_id,title,status)
       values (1,'amazon','gid://shopify/Product/1','Another channel','active'),(2,'dtc','gid://shopify/Product/1','Another brand','active')`);
     const shown = async () => (await call<{ products: { title: string }[] }>("hommio_home('TUFT-826-0001')")).products.map(product => product.title);
+    const pack = (size: number | null) => snapshot(null).map((product, i) => i === 0 ? { ...product, shopify_pack_size: size } : product);
+    const storedPack = () => call("(select shopify_pack_size from hommio_product where title='A granola')");
+    await sync(pack(12));
+    expect(await storedPack()).toBe(12);
+    expect(await call("(select count(*)::int from hommio_product where shopify_pack_size is not null)")).toBe(1);
     await sync(snapshot(null));
+    expect(await storedPack()).toBe(12);
+    await sync(pack(24));
+    expect(await storedPack()).toBe(24);
+    expect(await call("(select updated from hommio_read_shopify_catalog_sync(1))")).toBe(1);
+    await sync(pack(null));
+    expect(await storedPack()).toBeNull();
     expect(await shown()).toEqual(["A granola", "B oats"]);
     expect(await call("hommio_read_dtc_featured(1)")).toEqual({
       rule: "recommended", effectiveRule: "recommended", configured: true, ratingAvailable: false,

@@ -5,12 +5,20 @@ import { getShopifyConfigByCustomerId } from "./customer-shopify-config.repo.js"
 
 import { shopifyDetails } from "./shopify-details.js";
 
-type Variants = { nodes: { title?: string; sku: string | null; price: string }[]; pageInfo?: { hasNextPage: boolean; endCursor: string | null } };
+type Variant = {
+  title?: string;
+  sku: string | null;
+  price: string;
+  selectedOptions?: { name: string; value: string }[];
+  unitPriceMeasurement?: { measuredType: string; quantityUnit: string; quantityValue: number } | null;
+};
+type Variants = { nodes: Variant[]; pageInfo?: { hasNextPage: boolean; endCursor: string | null } };
 type Metafield = { type: string; value: string } | null;
 interface ShopifyProduct {
   descriptionHtml: string;
   options: { name: string; values: string[] }[];
   publicSpecs: { type: string; value: string } | null;
+  packSize?: Metafield;
   reviewRating?: Metafield;
   reviewCount?: Metafield;
   id: string;
@@ -30,6 +38,12 @@ interface ShopifyPage {
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
 }
 
+const variantFields = `
+  title sku price
+  selectedOptions { name value }
+  unitPriceMeasurement { measuredType quantityUnit quantityValue }
+`;
+
 const query = `query CatalogForImport($cursor: String, $search: String) {
   products(first: 25, after: $cursor, sortKey: ID, query: $search) {
     nodes {
@@ -37,13 +51,45 @@ const query = `query CatalogForImport($cursor: String, $search: String) {
       featuredImage { url }
       descriptionHtml options { name values }
       publicSpecs: metafield(namespace: "hommio", key: "public_specifications") { type value }
+      packSize: metafield(namespace: "hommio", key: "units_per_pack") { type value }
       reviewRating: metafield(namespace: "reviews", key: "rating") { type value }
       reviewCount: metafield(namespace: "reviews", key: "rating_count") { type value }
-      variants(first: 15) { nodes { title sku price } pageInfo { hasNextPage endCursor } }
+      variants(first: 10) { nodes { ${variantFields} } pageInfo { hasNextPage endCursor } }
     }
     pageInfo { hasNextPage endCursor }
   }
 }`;
+
+function packInteger(value: number) {
+  return Number.isInteger(value) && value > 0 && value <= 2_147_483_647 ? value : null;
+}
+
+function labeledPackSize(value: string, numericOption = false) {
+  const normalized = value.trim();
+  const label = normalized.match(/^(?:(?:box|pack) of (\d+)|(\d+)[ -]?(?:pack|count|ct|pcs))$/i);
+  return packInteger(Number(label?.[1] ?? label?.[2] ?? (numericOption && /^\d+$/.test(normalized) ? normalized : NaN)));
+}
+
+function shopifyPackSize(product: ShopifyProduct) {
+  const metafield = product.packSize;
+  const shared = metafield?.type === "number_integer" && /^\d+$/.test(metafield.value)
+    ? packInteger(Number(metafield.value)) : null;
+  const sizes = product.variants.nodes.map(variant => {
+    const measurement = variant.unitPriceMeasurement;
+    if (measurement?.measuredType === "COUNT" && measurement.quantityUnit === "ITEM") {
+      const size = packInteger(measurement.quantityValue);
+      if (size !== null) return size;
+    }
+    const optionSizes = new Set((variant.selectedOptions ?? []).flatMap(({ name, value }) => {
+      const size = labeledPackSize(value, /^(?:pack(?: size)?|package size|box size|count)$/i.test(name.trim()));
+      return size === null ? [] : [size];
+    }));
+    if (optionSizes.size > 1) return null;
+    return optionSizes.values().next().value ?? labeledPackSize(variant.title ?? "") ?? shared;
+  });
+  const size = sizes[0] ?? null;
+  return size !== null && sizes.every(value => value === size) ? size : null;
+}
 
 function productRatings({ reviewRating, reviewCount }: ShopifyProduct) {
   const missing = { shopifyRating: null, shopifyRatingCount: null };
@@ -84,7 +130,7 @@ export async function readShopifyCatalog(customerId: number, { dailyForShop }: {
     if (!response.ok) throw new Error("Shopify product read failed. Check the store connection and product access.");
     const result = await response.json() as { data?: T; errors?: { path?: unknown[] }[] };
     if (!result.data || result.errors?.some(({ path }) => path?.[0] !== "products" || path[1] !== "nodes" ||
-        (path[3] !== "reviewRating" && path[3] !== "reviewCount"))) {
+        !["reviewRating", "reviewCount", "packSize"].includes(String(path[3])))) {
       throw new Error("Shopify did not return an authorized product catalog.");
     }
     return result.data;
@@ -108,7 +154,7 @@ export async function readShopifyCatalog(customerId: number, { dailyForShop }: {
         if (!tail.endCursor || seen.has(tail.endCursor)) throw new Error("Shopify returned an incomplete variant list.");
         seen.add(tail.endCursor);
         const next = await request<{product: {variants: Variants} | null}>(`query MoreVariants($id: ID!, $cursor: String!) {
-          product(id: $id) { variants(first: 100, after: $cursor) { nodes { title sku price } pageInfo { hasNextPage endCursor } } }
+          product(id: $id) { variants(first: 100, after: $cursor) { nodes { ${variantFields} } pageInfo { hasNextPage endCursor } } }
         }`, {id: product.id, cursor: tail.endCursor});
         if (!next.product?.variants.pageInfo) throw new Error("The Shopify product changed. Preview again.");
         product.variants.nodes.push(...next.product.variants.nodes);
@@ -139,6 +185,7 @@ export async function readShopifyCatalog(customerId: number, { dailyForShop }: {
     imageUrl: product.featuredImage?.url ?? null,
     price: product.variants.nodes[0]?.price ?? null,
     sku: product.variants.nodes[0]?.sku ?? null,
+    packSize: shopifyPackSize(product),
     ...productRatings(product),
   }));
   if (dailyForShop && new Set(products.map(product => product.id)).size !== products.length)

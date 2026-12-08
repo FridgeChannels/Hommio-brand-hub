@@ -35,6 +35,7 @@ export async function applyShopifyCatalogSync(job: ShopifyCatalogSyncJob, produc
       image_url: product.imageUrl,
       price: product.price,
       shopify_sku: product.sku,
+      shopify_pack_size: product.packSize,
       quikr_details: product.quikrDetails,
       quikr_source: product.quikrSource,
       shopify_rating: product.shopifyRating,
