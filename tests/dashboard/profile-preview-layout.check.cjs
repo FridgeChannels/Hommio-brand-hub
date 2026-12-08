@@ -81,22 +81,10 @@ test('Preview uses common controls and keeps the phone and results usable across
     const sidebar = await visibleAt() - await page.evaluate(() => performance.getEntriesByName('preview-sidebar')[0].startTime);
     assert.ok(direct < 1000 && sidebar < 1000, `First banner drawn in ${direct}/${sidebar} ms`);
     console.log(`Fixture banner direct/sidebar ${Math.round(direct)}/${Math.round(sidebar)} ms`);
-    const order = root.getByRole('region', { name: 'Banner order', exact: true });
-    const surveys = root.getByRole('region', { name: 'Earn surveys', exact: true });
-    assert.deepEqual({
-      previewHeading: await root.locator('#pp-result-title').innerText(),
-      excludedBanners: await order.getByText(/^Not shown \(/).count(),
-      excludedSurveys: await surveys.getByText(/^Surveys not shown \(/).count(),
-    }, { previewHeading: 'Consumer’s View', excludedBanners: 0, excludedSurveys: 0 });
-    assert.ok(await surveys.getByRole('listitem').getByText('Available survey', { exact: true }).isVisible());
-    assert.equal(await surveys.getByText('Simulate a previous card submission', { exact: true }).count(),0);
-    assert.equal(await surveys.locator('details, select, input, button').count(),0);
-    const overflow = order.getByText('Beyond the first five (1)', { exact: true });
-    await overflow.click();
-    await order.getByText('Sixth banner', { exact: true }).waitFor();
-    await overflow.click();
-    await order.getByRole('button', { name: new RegExp(secondTitle) }).press('Enter');
-    await frame.getByRole('heading', { name: secondTitle, exact: true }).waitFor();
+    await root.getByRole('heading', { name: 'Consumer’s View', exact: true }).waitFor();
+    for (const label of ['Banner order', 'Earn surveys', 'Simulated profile · No personal coupons']) {
+      assert.equal(await root.getByText(label, { exact: true }).count(), 0, label);
+    }
     assert.ok(await root.getByLabel('Audience', { exact: true }).evaluate(control => control.closest('label').classList.contains('field')));
     const draft = root.getByRole('combobox', { name: 'Banner Draft', exact: true });
     assert.equal(await draft.count(), 1);
@@ -108,38 +96,31 @@ test('Preview uses common controls and keeps the phone and results usable across
       const layout = await root.evaluate(el => {
         const box = selector => el.querySelector(selector).getBoundingClientRect();
         const profile = box('.pp-profile'), preview = box('.pp-result');
-        const frame = box('iframe'), stage = box('.pp-stage'), delivery = box('[data-pp-delivery]');
+        const frame = box('iframe'), stage = box('.pp-stage');
         return { overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
           phoneFits: frame.left >= stage.left && frame.right <= stage.right && Math.abs(frame.width / frame.height - 9 / 16) < .02,
-          profileBeside: preview.left >= profile.right, deliveryBeside: delivery.left >= stage.right,
+          profileBeside: preview.left >= profile.right, phoneCentered: Math.abs(frame.left + frame.right - stage.left - stage.right) <= 2,
           headersAligned: Math.abs(box('.pp-profile .panel-head').bottom - box('.pp-result .panel-head').bottom) <= 1 };
       });
       assert.equal(layout.overflow, false, `${width}px ${zoom}x page width`);
       assert.equal(layout.phoneFits, true, `${width}px ${zoom}x phone frame`);
-      if (width === 1440) assert.ok(layout.profileBeside && layout.deliveryBeside && layout.headersAligned);
-      if (width === 690) assert.ok(!layout.deliveryBeside);
+      if (width === 1440) assert.ok(layout.profileBeside && layout.headersAligned);
+      assert.ok(layout.phoneCentered);
     }
     await page.goto(origin + path + '?channel=amazon');
     await root.locator('[data-preview-status]').waitFor({ state: 'hidden' });
     await root.getByRole('heading', { name: 'Consumer’s View', exact: true }).waitFor();
     assert.ok(await draft.isVisible());
-    assert.equal(await order.getByText(/^Not shown \(/).count(),0);
-    assert.equal(await surveys.count(),0);
+    assert.equal(await root.getByRole('complementary', { name: 'Preview details' }).count(), 0);
   } finally { await browser.close(); }
 });
 
-test('Preview keyboard controls keep focus while changing the banner and draft', async () => {
+test('Preview switches between a Banner draft and published content', async () => {
   const browser = await chromium.launch({ channel: 'chrome' });
   try {
     const { page, requests } = await openPreview(browser, { width: 1280, height: 900 });
     await page.goto(origin + path);
     const frame = page.frameLocator('iframe[title="Consumer For You"]');
-    const order = page.getByRole('region', { name: 'Banner order', exact: true });
-    const second = order.getByRole('button', { name: new RegExp(secondTitle) });
-    await second.press('Enter');
-    await frame.getByRole('heading', { name: secondTitle, exact: true }).waitFor();
-    assert.equal(await second.getAttribute('aria-pressed'), 'true');
-    assert.ok(await second.evaluate(el => el === document.activeElement));
     const draft = page.getByRole('combobox', { name: 'Banner Draft', exact: true });
     await draft.selectOption('draft-1');
     await frame.getByRole('heading', { name: draftTitle, exact: true }).waitFor();
@@ -164,7 +145,7 @@ test('Preview dropdowns keep their normal style while options load', async () =>
     await page.goto(origin + path);
     const audience = page.getByRole('combobox', { name: 'Audience', exact: true });
     const draft = page.getByRole('combobox', { name: 'Banner Draft', exact: true });
-    const controls = page.locator('.pp-profile select');
+    const controls = page.locator('.pp-profile select[data-pp="audience"], .pp-profile select[data-pp="draft"]');
     const colors = () => controls.evaluateAll(elements => elements.map(el => {
       const { color, backgroundColor } = getComputedStyle(el);
       return [color, backgroundColor];

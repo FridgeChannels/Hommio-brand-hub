@@ -1805,3 +1805,7 @@ Review import 沿用最新商品表格。来自 Shopify 的 Draft 行显示 Draf
 2026-12-08 · DTC RealVoice 规则自动沿用提示（可开发）。Discovery 规则下方说明当前规则自动沿用，保存的修改在下一轮抓取开始时生效。
 
 2026-12-08 · DTC RealVoice Content Library 平台单选（可开发）。按日内容库以 Platform 下拉取代平台横排，支持 All 或当天一个平台，切换日期恢复 All。
+
+### 2026-12-08 · F05 消费者预览移除右侧详情（可开发）
+
+按用户要求移除 Banner order、Earn surveys 和模拟资料说明，取代此前在右侧显示 Banner 顺序与问卷资格的约定。手机框居中，沿用受众、草稿和手机内的导航。以手机框中的首条 Banner 为验收字段，覆盖侧栏切入、直达、桌面宽度及缩放。

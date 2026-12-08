@@ -73,7 +73,7 @@ test('merchant opens Survey from its list, adds a named batch/tier group, saves 
   }finally{await browser.close();}
 });
 
-test('read-only Preview lists eligible surveys for the selected audience without submission simulation',async t=>{
+test('read-only Preview applies the selected audience without a side survey list',async t=>{
   const browser=await chromium.launch({channel:'chrome'});
   try{
     const ctx=await browser.newContext({viewport:{width:1280,height:900}}),page=await ctx.newPage();
@@ -99,20 +99,19 @@ test('read-only Preview lists eligible surveys for the selected audience without
     });
     const start=Date.now();
     await page.goto(origin+'/brand/settings/preview',{waitUntil:'commit'});
-    const delivery=page.locator('[data-pp-delivery]');
-    const surveys=delivery.getByRole('region',{name:'Earn surveys',exact:true});
-    await delivery.getByText('No eligible surveys.').waitFor();
-    assert.equal(await delivery.getByText(/^Surveys not shown \(/).count(),0);
-    assert.equal(await surveys.getByText('Simulate a previous card submission',{exact:true}).count(),0);
+    const preview=page.locator('[data-preview-root][data-ready-channel="dtc"]');
+    await preview.waitFor();
+    assert.equal(await page.getByText('Earn surveys',{exact:true}).count(),0);
     const cold=Date.now()-start;
-    await page.getByLabel('Audience',{exact:true}).selectOption({label:'VIP customers'});
-    await surveys.getByRole('listitem').getByText('VIP coffee survey',{exact:true}).waitFor();
-    assert.equal(await surveys.locator('details, select, input, button').count(),0);
-    await page.getByLabel('Audience',{exact:true}).selectOption('');
-    await delivery.getByText('No eligible surveys.').waitFor();
+    const audience=page.getByLabel('Audience',{exact:true});
+    const selected=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/api/admin/profile-preview'));
+    await audience.selectOption({label:'VIP customers'});
+    await selected;
+    await preview.waitFor();
+    assert.equal(await page.getByText('VIP coffee survey',{exact:true}).count(),0);
     assert.ok(requests.some(b=>b.facts?.klaviyo_segment?.includes('vip')));
     assert.ok(requests.every(b=>!Object.hasOwn(b,'previous')));
     assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
-    t.diagnostic('1280px controlled Preview survey state visible in '+cold+' ms');
+    t.diagnostic('1280px controlled phone preview visible in '+cold+' ms');
   }finally{await browser.close();}
 });
