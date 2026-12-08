@@ -1645,3 +1645,47 @@ Brand identity 的 DTC／Amazon 页面移除 Extract website colors 和该入口
 用户确认每日任务改为 GPT 云端运行。每日 RPC 使用已授权的 Supabase 管理连接或 Hommio 服务身份。部署共享库后，按现存 QA 规则实跑一次并从 Library 核对公开作者资料。
 
 共享库部署与 Supabase 连接人工验收已通过。云端任务的创建、启用和定时实际运行待网页版登录后验证。
+
+### 2026-12-07 · DTC Community 自动关联商品（可开发）
+
+按开发清单，每日采集回写用真实标题和摘要查找本品牌 DTC 目录中的唯一完整商品名，复用现有单件商品字段及消费者商品卡。补齐 MOSH QA 用户标注的 YouTube 帖并验证实卡。
+
+### 2026-12-07 · DTC Community YouTube 原视频封面（可开发）
+
+DTC YouTube 帖在 Library 和实卡复用官方缩略图，已有封面优先，点击仍打开 YouTube。沿用现有图文样式与读写接口。
+
+### 2026-12-08 · Shopify 商品可用状态及导入排查
+
+F07 / D19。换绑店铺时在数据库事务内归档旧店 Shopify 商品。每日完整源快照移出 Draft 并归档已删除、归档或取消列出的商品。保留原 ID 和后台历史状态，Active 恢复沿用已存记录。按开发清单验收旧数据、租约、失败保留、品牌渠道隔离和首屏实际名称及状态。
+
+已从 Shopify 同步公开地址的商品从 Online Store 撤下后也归档，重新发布后恢复原记录。始终没有源地址的商品按已有商品详情合同处理。
+
+4180 Tuft & Paw 的 Review import 已定位为离线访问令牌需要续期，当前本地 OAuth App 与签发应用不同。弹窗 Connected 来自已存绑定记录。诊断与实店验收状态见开发清单。
+
+### 2026-12-08 · F05 Settings → Preview 选择 Audience 与 Banner 草稿
+
+按两条页面批注，Preview 继承工作区渠道，左栏选择 Audience 并只读显示卡范围、批次与筛选。移除独立 Preview channel、Batch、Profile tags、Preview time、Published 与 With draft 控件。选中草稿立即模拟其对应的消费者 Banner，清空草稿时恢复已发布内容。正式发布仍从 Banner 的 Review & Publish 确认。执行与验收按开发清单。
+
+### 2026-12-08 · My Store 双环境 Shopify 联测
+
+Tuft & Paw 826 在 4180 和服务器使用同一家 My Store 的专用 QA 应用。使用 `SHOPIFY_SINGLE_STORE_*` 限定品牌、店铺和只读权限。本机可使用服务器已完成的同店授权，4180 发起新授权需 Shopify 允许本机回调。过审后在同店重新授权正式应用，并按开发清单复验后退役 QA 应用。
+
+### 2026-12-08 · Products 已保存草稿可查
+
+DTC 后台目录显示已导入的 Shopify 草稿和源状态。Market Day Mini Magnets 作为实库验收商品。消费者可用范围及选品继续依据已有状态。
+
+### 2026-12-08 · F05 预览手机框交互
+
+按 Preview 无响应批注，恢复消费者底栏和 For You 内容入口在手机框内的只读操作。食谱及社区按当前品牌渠道读取公开内容。保留模拟画像及草稿，购买、领取及顾客数据操作沿原预览边界。
+
+### 2026-12-08 · F05 Preview 复用正式消费者页面
+
+按 Preview 实际效果批注，取代四个简化页。通过隔离的预览读写层在手机框使用正式界面，按开发清单验收 Shopping List、Coupons、Community、Quikr 和原 For You。
+
+### 2026-12-08 · Shopify 草稿只在 Review import 提示
+
+Review import 沿用最新商品表格。来自 Shopify 的 Draft 行显示 Draft 徽标且禁选。只有草稿时无法确认。主目录沿用草稿隐藏的规则。手工与初始同步不新增草稿，后续恢复 Active 时可导入。
+
+### 2026-12-08 · F05 Audience 与正式消费者临时卡联动
+
+按用户确认以正式页面、品牌发布数据和独立临时卡会话完成四页体验。Audience 和 Campaign draft 更新同一张模拟消费者的可见内容。测试券、模拟积分和会话内操作按开发清单验收。

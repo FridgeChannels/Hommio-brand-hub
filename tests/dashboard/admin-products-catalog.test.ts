@@ -1,12 +1,15 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
+import { createClient } from "@supabase/supabase-js";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const { readProducts, readShopifyCatalog, readShopifyCatalogNotice, refreshFeatured, persist, requireWrite } = vi.hoisted(() => ({
   readProducts: vi.fn(), readShopifyCatalog: vi.fn(), readShopifyCatalogNotice: vi.fn(), refreshFeatured: vi.fn(), persist: vi.fn(), requireWrite: vi.fn(),
 }));
 const amazon = vi.hoisted(() => ({ connectAmazonCatalog: vi.fn(), syncAmazonCatalog: vi.fn(), listAmazonCatalogSources: vi.fn() }));
+const { getSupabase } = vi.hoisted(() => ({ getSupabase: vi.fn() }));
 vi.mock("../../src/services/amazon-catalog.service.js", () => amazon);
+vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase }));
 vi.mock("../../src/api/tenant-context.js", () => ({
   getRequestCustomerId: async () => 824,
   assertRequestCanWriteConfig: requireWrite,
@@ -44,6 +47,42 @@ it("scopes the real directory read by the authenticated brand and selected chann
   expect(readProducts).toHaveBeenCalledWith(824, "amazon", true);
   expect(readShopifyCatalogNotice).not.toHaveBeenCalled();
   expect(persist).not.toHaveBeenCalled();
+});
+
+it("keeps a previously imported Shopify draft out of the main DTC Product catalog", async () => {
+  const actual = await vi.importActual<typeof import("../../src/api/brand-store.js")>("../../src/api/brand-store.js");
+  readProducts.mockImplementationOnce(actual.readProducts);
+  const fetchCatalog = vi.fn(async (request: string | URL | Request) => {
+    const query = new URL(request instanceof Request ? request.url : request);
+    expect(query.pathname).toBe("/rest/v1/hommio_product");
+    expect(query.searchParams.get("customer_id")).toBe("eq.824");
+    expect(query.searchParams.get("channel")).toBe("eq.dtc");
+    const draft = { external_id: "gid://shopify/Product/123", title: "Test draft magnet", channel: "dtc", status: "draft" };
+    const active = { ...draft, external_id: "gid://shopify/Product/124", title: "Test active magnet", status: "active" };
+    return Response.json(query.searchParams.get("or")?.includes("status.neq.draft") ? [active] : [draft, active]);
+  });
+  getSupabase.mockReturnValueOnce(createClient("https://fixture.supabase.co", "test-key", {
+    auth: { persistSession: false }, global: { fetch: fetchCatalog },
+  }));
+  expect(await call("GET")).toMatchObject({ status: 200, json: {
+    products: [{ title: "Test active magnet", status: "active" }],
+  } });
+  expect(fetchCatalog).toHaveBeenCalledTimes(1);
+});
+
+it("keeps drafts in the preview, rejects selecting one and skips drafts for older import clients", async () => {
+  const draft = { id: "draft-product", title: "Test draft magnet", status: "draft" };
+  const active = { id: "active-product", title: "Test active magnet", status: "active" };
+  readShopifyCatalog.mockResolvedValue({ revision: "shop-current", products: [draft, active] });
+
+  expect((await call("POST", { action: "preview" })).json.products).toEqual([draft, active]);
+  expect(await call("POST", { action: "import", revision: "shop-current", productIds: [active.id, draft.id] }))
+    .toEqual({ status: 400, json: { error: "Draft Shopify products cannot be imported." } });
+  expect(persist).not.toHaveBeenCalled();
+
+  expect(await call("POST", { action: "import", revision: "shop-current" }))
+    .toEqual({ status: 200, json: { count: 1, added: 1, updated: 0 } });
+  expect(persist).toHaveBeenCalledExactlyOnceWith(824, [expect.objectContaining(active)]);
 });
 
 it("reads the active brand's completed daily notice independently from the DTC catalog", async () => {
@@ -119,4 +158,13 @@ it("reports mixed results only for selected products, including a product added 
   ]);
   persist.mockRejectedValueOnce(new Error("Write failed"));
   expect(await call("POST", selection)).toEqual({ status: 400, json: { error: "Write failed" } });
+});
+
+it("keeps the merchant URL separate from Shopify Online Store publication evidence", async () => {
+  readProducts.mockResolvedValue([{ id: "real-product", url: "https://brand.example/manual-link" }]);
+  readShopifyCatalog.mockResolvedValue({ revision: "shop-current", products: [{ id: "real-product", title: "Catalog product", url: null }] });
+  expect(await call("POST", { action: "import", revision: "shop-current" })).toMatchObject({ status: 200 });
+  expect(persist).toHaveBeenCalledWith(824, [expect.objectContaining({
+    url: "https://brand.example/manual-link", shopifySourceFields: { url: null },
+  })]);
 });

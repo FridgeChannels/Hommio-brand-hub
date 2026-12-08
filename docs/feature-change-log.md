@@ -3731,6 +3731,18 @@
 - 红测与部署。隔离库复现旧每日函数仍按本机令牌签名，改为仅允许数据库管理连接或既有服务角色。连接建立后通过 Supabase 管理工具部署并登记 `20261207105633`，核对匿名不能调每日读接口、一般登录角色不能写、服务角色可读。类型检查、16 项定向 Vitest、隔离数据库与差异检查通过。
 - 人工验收。每日函数以 MOSH QA 824 原修订 6 回传真实 YouTube 帖 `https://www.youtube.com/watch?v=i0aAQqcy2xk`，新增主键 `2d0be0e7-3d16-4a3e-9bdf-f2ae9d320b5e`，作者 Jacob Zemer 和公开频道头像读回。4180 YouTube 筛选及帖子详情实际加载头像，其他品牌和 Amazon 视图无该条。此轮由当前会话使用授权 Supabase 连接操作。桌面任务工具拒绝 Cloud 模式，网页版需登录后完成正式任务迁移。
 
+## 2026-12-07 · DTC Community 自动关联商品
+
+- 开工。用户在正式 MOSH QA 卡批注 YouTube 帖没有关联商品。共享库确认该帖已有作者、`product_id` 为空，既有采集仅接收原帖字段。当前 MOSH QA DTC 目录有 Chocolate Sea Salt 和 Peanut Butter Cup，原帖摘要完整提及前者。开发清单和本版范围登记唯一完整商品名匹配及实卡验收。
+- 红测与实现。隔离数据库复现同名商品可用但新帖和重复旧帖的 `product_id` 为空。迁移 `20261207120416` 在每日回写中查本品牌 DTC 的唯一完整商品名，仅填空关系，保留已有绑定。隔离库复测覆盖两品牌各自候选、Amazon、歧义、词边界、草稿、归档和已绑定旧帖；10 项相关 Vitest 与类型检查通过。
+- 实卡验证。迁移已部署至 fridgechannel，目标帖用同一匹配函数补上 Chocolate Sea Salt。正式 MOSH QA 卡冷刷新、底栏进入及 YouTube 筛选后，标注帖显示对应的商品名称、$48.99 和现有归因链接。其他品牌与 Amazon 无该帖。任务当前提示词继续使用原帖回传合同，等待下一次真实每日回写。
+
+## 2026-12-07 · DTC Community YouTube 原视频封面
+
+- 开工。用户问到正式卡已有 YouTube 原帖但缺少封面。共享库核对目标帖 `image_url` 为空，原帖官方缩略图和中尺寸 JPEG 可访问。规格登记复用可见帖视图及现有卡片，先验当前原帖和现有商品入口。
+- 红测与部署。隔离库复现 YouTube 帖的可见图片为空。迁移 `20261207121339` 按规范视频 ID 补官方缩略图，仅作用于没有已存封面的 DTC YouTube 采集帖。隔离检查覆盖已有及新帖、已存图、非规范域和 Instagram。定向 Vitest 10 项通过。
+- 实卡验证。正式 MOSH QA 卡切换 YouTube 后读取到已成功加载的 320×180 官图，同一张卡保留原视频链接和 Chocolate Sea Salt 的 $48.99 商品入口。计时及范围见开发清单。
+
 ## 2026-12-07 · TapNext 公网 Banner 图片路由
 
 - 开工。用户要求为 TapNext 补齐 `/api/consumer/banner-media/*` 的同源转发，保留完整请求路径，并打开 MOSH QA 实卡验收。沿用消费者接口合同的公开图片路由。
@@ -4257,3 +4269,69 @@
 
 - 拉取。主分支从 62a1512 快进至 39865fb。合并重叠文件时保留本地 RealVoice 和 Banner 命名，采用 12 月 7 日的每日采集、单独保存设置和 Next 流程。合并开发清单、本版范围、功能记录和表结构记录，保留两边的独有条目。
 - 验证。类型检查、关联 Vitest 66 项及隔离的 Community 数据库测试通过。4180 受控 Chromium 的 RealVoice 7 项通过。DTC 已保存关键词直达／侧栏为 92–110／137–179 ms，Library 作者名称为 72–105／47–65 ms，Preview 帖子为 62–75／58–61 ms。Banner 已存 Audience 名称直达／步骤切换为 76–162／33–46 ms。Audience Builder 套件 11 项通过，旧卡条件和新建 Survey 表单两个用例仍未通过，受控会话中分别停在 Saved card conditions 和空问题列表。真实商家数据和云端定时回写待验。
+
+## 2026-12-07 · Community 与券包 AWS 发布
+
+- 按用户要求发布已推送的 Brand Hub `5bd38b7` 和 TapNext `879fe8e`。两仓从对应提交构建。共享库只读确认 `20261207105633` 已登记，两项每日 RPC 和两个作者字段均存在。
+- AWS EC2 核对现有生产依赖版本后构建镜像。品牌服务、Quikr 语音和消费者站分别切到 18215、18216、18217。候选与公网均验证 DTC／Amazon 卡片及券包、DTC Community 四条帖子及作者字段、积分动作、商品详情、问卷、Quikr 语音和 Banner 图片。品牌 `/ready`、隐私页及消费者 JS 校验通过。
+- Caddy 校验通过。上一版容器保留运行，回切配置为 `/etc/caddy/Caddyfile.before-5bd38b7-879fe8e-20261207T112226Z`。
+- 公网 Chrome 实卡核对 MOSH Coupons、Earn points 与 Get coupon 弹层，随后从 Community 列表打开帖子详情，两处均显示作者姓名。本轮验证使用只读路径，社区云端定时实跑仍待验。
+
+## 2026-12-08 · F07 / D19 · Shopify 换店、失效商品及 Review import
+
+- 开工。按用户反馈核对换店、下架、删除后的目录状态及已显示 Connected 时的导入失败。开发清单和本版范围已登记。更新 12 月 4 日日同步保留未出现在快照中的商品的旧口径，沿用 12 月 7 日有效商品可无购买地址的合同。
+- 4180 在 Tuft & Paw 实点 Sync products 和 Review import，复现 My Store、Connected 与重新授权提示同时出现。只读核对品牌 826 的授权记录，店铺和商品权限吻合，离线访问令牌需要续期、刷新令牌尚有效，本机应用标识与签发应用不匹配且回调不是 4180；失败发生在 Shopify 商品请求之前。
+- 红测。隔离 PostgreSQL 复现旧店商品换绑后仍为 active、仍出现在卡首页，迟到的旧店导入仍可写入，无店铺来源字段的旧 Shopify 商品在完整快照缺失后仍为 active。目录读取专项复现重复游标被当成完整快照、Unlisted 手工导入仍能进入通用可用目录。
+- 增补红测。Shopify 商品曾有公开源地址、后来返回 null 但仍为 ACTIVE 时，日同步和再次手工导入均继续显示可用。这个场景沿用相同的旧记录与归档判定。
+- 实现。新增 20261208032000，在换店事务归档旧店商品并拒绝迟到的旧店导入。每日同步按完整快照处理历史 Shopify ID，后台手工同步与日同步均按已证实的源地址识别 Online Store 下架。目录读取拒绝不完整分页并将 Unlisted 映射为 archived。相关文件为 shopify-catalog.ts、admin-products.ts、hommio-brand.repo.ts 及库表文档。
+- 实测。Tuft & Paw 实库 26 条 Shopify 商品有 23 条 active，其中 15 条来自当前绑定之外的店铺。4180 观察到 The Minimal Snowboard 与 active 冷开 491 ms、侧栏从 Coupons 切入 587 ms，已有归档商品状态可见。受控 Chromium 六项通过，四档桌面冷直达／切入分别为 162–207／114–131 ms。隔离库验证历史回填、换店事务、迟到导入拒绝、源目录删除、Online Store 撤下和恢复原 ID。共享库未应用迁移，实店重新授权和新同步待验。
+
+### 2026-12-08 · F05 Settings → Preview 选择 Audience 与 Banner 草稿
+
+- 需求与规格。按 Preview 的两条批注，取代 12 月 4 日 F05 独立画像控件和两种预览切换。已登记开发清单和本版范围。核对 4180 Tuft & Paw DTC，Batches 详情使用 Overview／Cards，Banner 的 Audience 提供已存范围，Preview 的 Published 和 With draft 仅浏览，发布走 Banner 的确认流程。真实账号有 Shop Now!，没有已保存草稿。
+- 红测。使用 4180 Chrome、5173 的真实 For You 渲染器及隔离选项／场景，已发布 Banner 成功绘制。新 Audience 下拉定位超时，复现旧版缺少该入口。
+- 实现。`profile-preview.js/css` 用已存 Audience 的 Card range、Batches 和 Filters 取代手选档案，沿用已鉴权的模拟读取。选草稿时自动套用其首个人群并定位对应 Banner；排期外用草稿开始时刻。移除模式和时间控件，保留调查交卷模拟。`profile-preview.ts` 补充重名提示用的活动名与老草稿的范围字段；库表与消费者合同已同步。
+
+## 2026-12-08 · Shopify My Store 双环境联测
+
+- 开工。用户确认审核期间本机与服务器均测试 My Store 专属应用，过审后切回正式应用。参考 12 月 5 日的单店授权。现有服务器使用品牌 826 专属应用，本机唯一 QA 覆盖属于品牌 824，826 落到旧全局应用。开发清单和本版范围登记双环境及过审后同店切换。
+- 红测。825/827 等工作区保持原应用；新用例在本机的 826 My Store 启动授权返回 400。实现复用单店配置，在 development 绑定到 4180 回调；生产仍要求正式域名，公开安装解析沿用原应用。
+- 实操。4180 Tuft & Paw DTC 选择 QA 826 · One shopper，范围卡读回 TUFT-DTC-20261204-B01 和 Klaviyo 分群。进入 Shop Now! 的编辑器，仅改未保存名称并点 Open preview，实际消费者 iframe 显示改后的标题与加载成功的原 Banner 图。清空草稿恢复 Shop Now!；当前账号无已保存草稿，未保存或发布活动。隔离的已保存草稿覆盖由下拉自动选中首个人群、换人群、排期外打开第二位 Banner 的标题与图片、清空和 DTC／Amazon 隔离。调查继续支持历史交卷预览。
+- 验证。定向 Vitest 74 项、隔离数据库 1 项、Chrome 交互 2 项，以及类型、脚本语法和差异检查通过。Chrome 在 809／1280／1920 px 和 1150 px／150% 下以非空测试 Banner 绘制计时，直达／侧栏为 366–473／142–302 ms。登录 Hommio Merchant QA 以默认 For You 品牌标题绘制计时，1024／1440／1920 px 和 1024 px／125% 的最终独立复测为 400–624／329–496 ms；前一轮 1024 px 侧栏有一次 1177 ms。Tuft & Paw 的 Shop Now! 直达外部观察为 681–733 ms，侧栏 1007–1067 ms，含应用内浏览器控制开销。实际已保存草稿分支仍需有草稿的真实账号验收。
+- 真实浏览器。服务器 Brand Hub 有 826 的现有测试授权，Review import 得到 My Store 的 9 件商品且共享令牌已续期。4180 复用刚续期的同一授权，Review import 也显示相同 9 件商品。两端只打开预览。定向 OAuth 三组 43 项、类型检查和差异检查通过。
+- 本机持久配置待确认。自动审批拦截将 QA 应用密钥复制到本机 Git 忽略的 `.env`，因为会新增凭据存储位置。独立续期的路由代码已就绪，未写入本机凭据。开发清单记录过审后同店重授权顺序。
+
+## 2026-12-08 · F07 / D19 · 共享库商品归档与已导入草稿
+
+- 开工。按用户授权应用 20261208032000 到共享 fridgechannel，只处理本次商品状态迁移。只读核对 826 当前 My Store 目录确有 15 条其他店仍为 active。用户选中的 Market Day Mini Magnets 已以本店 Shopify ID 保存，状态为 draft。正式商品后台的目录查询排除了所有 draft。
+- 迁移。Supabase SQL Editor 完整试跑后回滚，SHA-256 与仓库 SQL 一致。提交并登记 20261208032000 后，826 其他店铺的 17 条关联商品全部为 archived，其中 15 条此前为 active，1 条此前为 draft。本店 Market Day Mini Magnets 仍为 draft。4180 已读回 The Minimal Snowboard 的 archived 状态。
+- 症状实操。4180 Tuft & Paw 在 Products 搜索 Market Day Mini Magnets 得到 0 products。开发清单及本版范围登记展示已保存的草稿，消费者可用状态继续沿用数据库状态。
+- 红测。admin-products-catalog.test.ts 以保存的 draft 响应运行实际目录函数，修复前 HTTP 200 返回空目录。实现。brand-store.ts 的后台目录读取按原品牌渠道返回已存草稿，状态列使用已有 draft 值。库表文档同步。
+- 验收。4180 实库 Market Day Mini Magnets 的草稿状态、SKU 和 $16.00 可查。首条旧店归档商品冷开/切入 586/469 ms，服务器也显示旧商品 archived。服务器仍需发布草稿目录代码。23 项定向 Vitest 单进程复验通过，初次并行有两项 PGlite 用例超时。六项 Chromium 通过，809、1280、1920 px 及 1150 px/150% 首条行显示冷开 337–384 ms、切入 111–125 ms。类型检查和差异检查通过。
+
+### 2026-12-08 · F05 手机框内预览入口恢复操作
+
+- 开工及规格。按用户批注在 4180 Tuft & Paw DTC 复现。Audience 可选，手机底栏、Explore、推荐商品及官网由前端渲染为禁用文字，用户点击没有反馈。开发清单及本版范围已登记恢复只读交互，继续隔离真实卡和出站行为。
+- 红测。受控 Chrome 已绘制真实消费者首页组件，点击 Shopping List 的用例在旧版因找不到链接超时。
+- 实现。消费者 `for-you-preview.tsx/css` 将底栏接入同一预览会话内的本地路由，复用 For You 渲染器，Banner、商品和官网按钮打开只读详情。Brand Hub `profile-preview.js` 和 `profile-preview.ts` 在点击后读取已发布食谱和可见社区内容，限制当前品牌及授权渠道，消息校验来源、窗口、当前预览会话及请求标识。同次场景复用读取。没有新增数据库迁移。
+- 实操。4180 Tuft & Paw DTC 实点 Shopping List，读取并展开西红柿炒鸡蛋；从已绘制 For You 切入该真实食谱标题约 960 ms，含浏览器控制开销。Community 实际为空，空态约 913 ms，非空帖子详情由隔离样例覆盖。实点 Quikr → Find coupons，确认空券包；回 For You 点击 Shop Now! 的 Explore，弹窗显示 Shopify 目标域，关闭后仍在同一预览中。真实 QA 默认 For You 标题 1024／1440／1920 px 与 1024 px／125% 的直达为 473–606 ms，侧栏切入为 529–763 ms。
+- 验证。2 项 Chrome 定向回归通过，覆盖 DTC／Amazon 底栏、草稿详情、Quikr 两个捷径、真实渲染组件、社区失败重试、反复切页复用读取及无实卡 API 请求。809／1280／1920 px 及 1150 px／150% 的受控 Banner 直达为 208–588 ms，侧栏切入为 64–230 ms。Brand Hub 定向 Vitest 69 项与类型检查、消费者生产构建、两仓差异检查均通过。
+
+### 2026-12-08 · F05 手机预览与正式消费者组件对齐
+
+- 开工。用户反馈手机底栏虽能切换，四页的样式与功能仍不一致。核对旧入口 `for-you-preview.html` 的 For You 复用正式渲染，另外四页使用简化界面。按开发清单和本版范围改为共享正式页面及隔离的预览读写层。
+
+## 2026-12-08 · F07 / D19 · Review import 禁选 Shopify 草稿
+
+- 开工。按用户反馈从 origin/main 快进到 e6bfd2e，用最新三列 Review import。开发清单与本版范围记入草稿预览和服务端拦截，取代上一条主列表显示草稿的决定。合并了主仓库已有文档和 Preview 改动；原本地改动保留在本次 autostash。
+- 红测。接口接收包含草稿的选择时错误写入两件；主目录继续显示旧 Draft。Chromium 预览找不到 Draft 徽标，原复选框默认选中。实现。现有预览动作列显示 Draft，禁用复选框及草稿独有预览的确认；API 跳过整批及初始同步中的草稿并拒绝显式选择；恢复主目录对 Draft 的过滤。复用现有库表。
+- 实操与验收。4180 My Store 实际草稿 Market Day Mini Magnets 显示 Draft 且未勾选、已禁用。Random Fridge Magnet 可选并默认选中。目录冷开/侧栏约 488/468 ms，Shopify 预览到目标草稿约 2292 ms。Chromium 七项、定向 Vitest 57 项、脚本语法、类型与差异检查均通过。线上未发布此代码。
+- 拉取前后复核。冲突已处理，工作区未提交改动和原始 autostash 保留。已有的 Profile Preview 浏览器回归能通过 Audience 与草稿 Banner 操作，随后在消费者 Shopping List 的 Add an item 超时。使用 autostash 中拉取前的原始 Preview 资源对照得到同一超时。
+
+### 2026-12-08 · F05 Audience 临时卡联动
+
+- 用户确认方案。复用正式消费者页面与临时卡边界。开发清单及本版范围记录受众联动、隔离的本地会话动作、钱包测试状态和已发布的 Quikr 匹配。沿用上轮真实 Chromium 红测，Audience 与草稿 Banner 已可进入，正式清单的 Add an item 在简化页缺失。
+- 实现。两个入口共享消费者卡路由树和四个正式组件。在 iframe 内隔离卡请求、清单更新、收藏、试答和示例钱包。Brand Hub 记录五分钟模拟卡的账号、品牌、渠道及目标受众对应的问卷和投放集合，按页延迟读取。Quikr 用正式指南规则，音频与外部调用不进入该会话。iframe 允许框内 React 表单事件，实际浏览表单提交由页面策略阻断。无迁移。
+- 实操。4180 Tuft & Paw 在正式清单界面加入 Preview apples，读回 1 项，切换 Audience 后恢复 0 项。打开发布食谱西红柿炒鸡蛋，以清单已加载后的 Recipes 点击至标题可见计约 136 ms。Quikr 实际快捷入口可见，首次点击到 Find a product 的浏览器外部计时约 1013 ms。DTC Wallet scenario 选中 Sample available coupon 后显示正式 Ready to use 票券；Community 实际进入正式信息流，本账号没有可见帖子。
+- 复验。修正 150% 缩放下手机框落在折线下时浏览器暂停子 frame 动画帧的问题，已挂载的 For You 继续通知父页移除加载遮挡。布局、键盘选 Banner、独立错误重试和受众正反例等 Chrome 5 项通过。受控非空 Banner 直达／侧栏切入为 219–516／48–194 ms。已登录 Hommio Merchant QA 默认 For You 标题 1024／1440／1920 px 及 1024 px／125% 下实测为 500–568／430–548 ms。选择两个测试 Audience 时 Banner 和 Earn points 问卷随之切换，使用正式组件试答、收藏与清单，且无正式消费者卡请求。Tuft & Paw 的非空社区及定向问卷效果用隔离数据覆盖。
+- 定向 Vitest 70 项通过，包含临时会话过期、跨品牌、跨操作者和跨渠道拒绝。消费者正式卡社区及布局 3 项通过。Brand Hub 类型检查、消费者生产构建及两仓差异检查通过。

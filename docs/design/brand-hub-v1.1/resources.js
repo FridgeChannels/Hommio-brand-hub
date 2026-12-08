@@ -405,23 +405,27 @@
     const existing=new Set(rows('products').map(row=>sample?row.sku:row.id));
     const columns=[
       ['Product','The name of the product in the Shopify catalog.'],
-      ['Import action','Whether importing will update an existing product or add it to the Brand Hub catalog.',{class:'res-import-action'}],
+      ['Import action','Whether importing will update an existing product or add it to the Brand Hub catalog. Draft products cannot be imported.',{class:'res-import-action'}],
     ];
     if(!sample)columns.unshift(['Select','Include this product when you confirm the import.',{class:'res-import-select'}]);
     const productRows=products.map((item,index)=>{
       const checkboxId='res-import-product-'+index;
+      const draft=!sample&&item.status==='draft';
       const isUpdate=existing.has(sample?item.sku:item.id);
-      const action=isUpdate?badge('Update existing','info'):badge('Add to library','success');
-      const selection=sample?'':'<td class="res-import-select"><input id="'+checkboxId+'" type="checkbox" data-shopify-product value="'+h(item.id)+'" checked></td>';
-      const name=sample?h(item.name)+' '+rowTag('products',item,['name','sku','price']):'<label for="'+checkboxId+'">'+h(item.title)+'</label>';
+      const action=draft?badge('Draft'):isUpdate?badge('Update existing','info'):badge('Add to library','success');
+      const checkboxState=draft?'disabled aria-label="'+h(item.title)+'"':'checked';
+      const selection=sample?'':'<td class="res-import-select"><input id="'+checkboxId+'" type="checkbox" data-shopify-product value="'+h(item.id)+'" '+checkboxState+'></td>';
+      const name=sample?h(item.name)+' '+rowTag('products',item,['name','sku','price']):
+        draft?h(item.title):'<label for="'+checkboxId+'">'+h(item.title)+'</label>';
       return '<tr>'+selection+'<td class="res-import-product">'+name+'</td><td>'+action+'</td></tr>';
     }).join('');
     const review=products.length
       ? '<div class="res-import-table"><table class="data-table" aria-label="Products to import"><thead><tr>'+H.columnHeaders(columns)+'</tr></thead><tbody>'+productRows+'</tbody></table></div>'
       : '<p class="muted">No products available to import.</p>';
     const summary='<p class="res-import-summary">'+H.providerText('Shopify')+' · '+products.length+(products.length===1?' product':' products')+'</p>';
+    const canImport=products.some(item=>sample||item.status!=='draft');
     H.dialog('Review import','<div class="res-form">'+summary+review+errorBox('res-import-error')+'</div>',
-      button('Back','res-import-back')+button('Confirm import','res-import-commit',{variant:'primary',attrs:{disabled:!products.length}}));
+      button('Back','res-import-back')+button('Confirm import','res-import-commit',{variant:'primary',attrs:{disabled:!canImport}}));
   }
 
   H.action('res-import-review',async el=>{
@@ -453,7 +457,7 @@
       if(!catalogReview)return;
       el.disabled=true;
       try{
-        const productIds=Array.from(document.querySelectorAll('#overlay [data-shopify-product]:checked'),input=>input.value);
+        const productIds=Array.from(document.querySelectorAll('#overlay [data-shopify-product]:checked:not(:disabled)'),input=>input.value);
         if(!productIds.length)throw new Error('Select at least one product.');
         const setup=H.setup?.capture('products');
         const result=await catalogRequest({action:'import',revision:catalogReview.revision,productIds});

@@ -28,7 +28,7 @@ test("scoped Codex RPCs protect tables, leases, and selected-platform publishing
         customer_id bigint, channel text, enabled boolean, primary key (customer_id, channel)
       );
       create table public.hommio_product (
-        id uuid, customer_id bigint, channel text, tags text[], title text, url text, image_url text, price text
+        id uuid, customer_id bigint, channel text, tags text[], title text, url text, image_url text, price text, status text
       );
       create table public.hommio_community_post (
         id uuid default gen_random_uuid(), customer_id bigint, channel text, origin text, kind text,
@@ -94,6 +94,20 @@ test("scoped Codex RPCs protect tables, leases, and selected-platform publishing
     await assert.rejects(claim(token), { code: "42501" });
     await db.exec("reset role");
     await db.exec(read("_hommio_community_daily_discovery.sql"));
+    await db.exec(read("_hommio_community_product_matching.sql"));
+    await db.exec(read("_hommio_community_youtube_thumbnails.sql"));
+    const expectedProduct = "00000000-0000-4000-8000-000000000101";
+    const otherBrandProduct = "00000000-0000-4000-8000-000000000102";
+    await db.query(`insert into public.hommio_product (id,customer_id,channel,title,status) values
+      ($1,824,'dtc','Chocolate Sea Salt','active'),($2,828,'dtc','Chocolate Sea Salt','active'),
+      (gen_random_uuid(),828,'dtc','Peanut Butter Cup','active'),(gen_random_uuid(),828,'dtc','Archived Bar','archived'),
+      (gen_random_uuid(),828,'dtc','Draft Bar','draft'),(gen_random_uuid(),828,'amazon','Amazon Bar','active'),
+      (gen_random_uuid(),825,'dtc','Foreign Bar','active')`, [expectedProduct, otherBrandProduct]);
+    const boundUrl = "https://www.youtube.com/watch?v=ABCDEFGHIJ8";
+    const savedCover = "https://cdn.example.com/my-cover.webp";
+    await db.query(`insert into public.hommio_community_post
+      (customer_id, channel, kind, source, source_url, body, author, discovery_run_id, product_id, published_at, image_url)
+      values (824,'dtc','post','youtube',$1,'Mosh QA snack','@creator',$2,$3,now(),$4)`, [boundUrl,id,productId,savedCover]);
     const rulesForDay = (after = 0, customer = null) => row("select hommio_worker_daily_community_settings($1,$2) value", [after, customer]);
     const daily = (customer, revision, posts, failed = false) => row(
       "select hommio_worker_finish_daily_community($1,$2,$3,$4) value",
@@ -118,16 +132,30 @@ test("scoped Codex RPCs protect tables, leases, and selected-platform publishing
     assert.equal((await daily(827,0,[post])).value.error, "criteria");
     assert.deepEqual((await daily(825,1,[],true)).value, {status:"failed"});
     assert.deepEqual((await daily(825,1,[])).value, {status:"completed",insertedCount:0});
-    const withAuthor = {...post,author_display_name:"Real Creator",author_avatar_url:"https://yt3.ggpht.com/creator-avatar"};
+    const withAuthor = {...post,body:"A Mosh Chocolate Sea-Salt review.",author_display_name:"Real Creator",author_avatar_url:"https://yt3.ggpht.com/creator-avatar"};
     await assert.rejects(daily(824,1,[{...withAuthor,author_avatar_url:"https://yt3.ggpht.com.example.invalid/avatar"}]),{code:"22023"});
-    assert.deepEqual((await daily(824,1,[withAuthor,withAuthor,wrongPlatform])).value,{status:"completed",insertedCount:0});
+    assert.deepEqual((await daily(824,1,[withAuthor,withAuthor,wrongPlatform,{...withAuthor,source_url:boundUrl}])).value,{status:"completed",insertedCount:0});
     assert.deepEqual((await daily(824,1,[withAuthor])).value,{status:"already_completed"});
-    assert.deepEqual((await daily(828,1,[withAuthor,withAuthor,wrongPlatform,{...withAuthor,source_url:"https://www.youtube.com/watch?v=ABCDEFGHIJ2",body:"Different",title:"Different"}])).value,{status:"completed",insertedCount:1});
+    const otherTitles = ["Chocolate Sea Salty", "Chocolate Sea Salt and Peanut Butter Cup", "Archived Bar", "Draft Bar", "Amazon Bar", "Foreign Bar"];
+    const otherPosts = otherTitles.map((title, index) => ({...withAuthor, source_url:`https://www.youtube.com/watch?v=ABCDEFGHIJ${index}`, title, body:"A Mosh review."}));
+    assert.deepEqual((await daily(828,1,[withAuthor,withAuthor,wrongPlatform,...otherPosts,{...withAuthor,source_url:"https://www.youtube.com/watch?v=ABCDEFGHIJ9",body:"Different",title:"Different"}])).value,{status:"completed",insertedCount:7});
     assert.deepEqual((await rulesForDay()).value, []);
     await db.exec("reset role");
-    assert.deepEqual((await db.query(`select customer_id,author,author_display_name,author_avatar_url
-      from hommio_visible_community_post where source='youtube' order by customer_id`)).rows,
-    [824,828].map(customer_id=>({customer_id,author:"@creator",author_display_name:"Real Creator",author_avatar_url:"https://yt3.ggpht.com/creator-avatar"})));
+    assert.deepEqual((await db.query(`select customer_id,author,author_display_name,author_avatar_url,product_id
+      from hommio_visible_community_post where source_url=$1 order by customer_id`, [post.source_url])).rows,
+    [[824,expectedProduct],[828,otherBrandProduct]].map(([customer_id,product_id])=>({customer_id,author:"@creator",author_display_name:"Real Creator",author_avatar_url:"https://yt3.ggpht.com/creator-avatar",product_id})));
+    assert.deepEqual((await db.query(`select product_id from hommio_visible_community_post
+      where customer_id=828 and source_url <> $1`, [post.source_url])).rows, otherTitles.map(() => ({product_id:null})));
+    assert.deepEqual(await row(`select product_id from hommio_visible_community_post where source_url=$1`, [boundUrl]), {product_id:productId});
+    const youtubeCovers = await db.query(`select customer_id,image_url from hommio_visible_community_post
+      where source_url=$1 order by customer_id`, [post.source_url]);
+    assert.deepEqual(youtubeCovers.rows, [824,828].map(customer_id => ({customer_id, image_url:"https://i.ytimg.com/vi/ABCDEFGHIJK/mqdefault.jpg"})));
+    assert.deepEqual(await row(`select image_url from hommio_visible_community_post where source_url=$1`, [boundUrl]), {image_url:savedCover});
+    assert.deepEqual(await row(`select distinct image_url from hommio_visible_community_post where source='instagram'`), {image_url:null});
+    const { id: noncanonicalPost } = await row(`insert into public.hommio_community_post
+      (customer_id, channel, kind, source, source_url, body, discovery_run_id, published_at)
+      values (824,'dtc','post','youtube','https://www.youtube.com.example.invalid/watch?v=ABCDEFGHIJK','Mosh test',$1,now()) returning id`, [id]);
+    assert.deepEqual(await row(`select image_url from hommio_visible_community_post where id=$1`, [noncanonicalPost]), {image_url:null});
     await db.exec("set role authenticated");
     await assert.rejects(rulesForDay(), {code:"42501"});
     await assert.rejects(daily(824,1,[]), {code:"42501"});

@@ -45,7 +45,7 @@ const {chromium}=require('playwright');
     await page.route('**/api/admin/batches?*',r=>r.fulfill({json:{defaultCapacity:1000,orders:[{id:'156',boxes:[{id:batchId,sns:['QA-CARD']}]}]}}));
     await page.route('**/api/admin/profile-preview**',r=>{
       if(new URL(r.request().url()).pathname.endsWith('/options'))return r.fulfill({json:{batches:[],drafts:[],filters:[]}});
-      return r.fulfill({json:{session:'identity-check',at:new Date().toISOString(),expiresAt:Date.now()+60_000,
+      return r.fulfill({json:{session:'PREVIEW-HUB-00000000-0000-4000-8000-000000000001',at:new Date().toISOString(),expiresAt:Date.now()+60_000,
         published:{home:{brand:'Published brand',channel:'dtc',banners:[],products:[]},placements:[]}}});
     });
     let walletRequests=0, websiteColorRequests=0;

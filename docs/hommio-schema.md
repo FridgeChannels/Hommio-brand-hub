@@ -1102,11 +1102,19 @@ Excel 券复用 `fc_coupon_campaign`、`fc_coupon_code` 和 `hommio_coupon`。�
 
 迁移 `20261204114745_hommio_for_you_presentation.sql` 按 Brand identity 的现有读取范围解析 `magnet_brand_param.brand_name/primary_color/secondary_color`，与 `hommio_channel_content` 的 storefront、激活店铺、渠道追踪和 Amazon 商品链接策略一起供正式 For You 和画像使用。`hommio_profile_for_you_read` 一次查询返回同一数据快照。上述新增函数仅允许 service_role 执行，预览身份、券、活动和画像均不落表。草稿选项中的活动、组、规则和箱按当前品牌与渠道读取。
 
+2026-12-08 起 Settings → Preview 用 `hommio_campaign.sn_groups` 中的命名组和 `name` 提供发布 Audience 选项和重名提示。草稿使用 `draft_payload.audienceGroups`，历史草稿使用 `draft_payload.audience` 提供已存批次和条件。选项只读，匹配仍使用共用的模拟函数。
+
+手机框切入 Shopping List 时，按品牌和渠道通过 `hommio_recipe_library` 的消费者范围读取已发布食谱及食材。Community 共用 `hommio_visible_community_post` 的只读查询。Quikr 使用 `hommio_quikr_link` 的快捷入口及 `hommio_quikr_guide` 的已发布指南，仅模拟卡可见的商品和活动可进入匹配。Earn points 使用预览函数已匹配的问卷 ID，以同品牌、同渠道从 `hommio_survey` 及 `hommio_survey_question` 读取题目、选项、评分和积分配置。临时会话、清单、收藏、试答及示例券均不落库。
+
 ### Shopify 商品库每日同步
 
 `20261204062000_hommio_shopify_catalog_sync.sql` 新增 `hommio_shopify_catalog_sync`，以 `customer_id, shop_domain` 保存锁定的店铺、`run_id`、`lease_until`、成功 UTC 日 `synced_on`、`finished_at` 及 `added/updated/removed` 实际计数。仅服务端可执行 claim/apply/read；读取校验该品牌当前仍绑定此店。租约定为一小时，同时作为失败重试的最早时间；生产服务每五分钟检查到期品牌并在启动时补查。
 
-`hommio_product.shopify_source_fields` 保存最近一次日同步的源 title、tags、url，用于区分品牌已改的值与 Shopify 新变化。已有行首次以保存值保守接管；原购买链接缺值时可从源补齐。已有 Draft 通过 `status` 隐藏，恢复 Active 时保留原 `id` 与引用。仅当前店铺真实返回的 Active 和 Draft 参与事务。续期、分页和授权配置校验完成后在同一事务写商品与通知；当日零变更也记录完成并清除旧提醒。DTC 后台目录查询排除 Draft；商品绘制后用 `GET /api/admin/products?view=daily-sync&channel=dtc` 读当前品牌和店铺的变更提醒。
+`hommio_product.shopify_source_fields` 保存最近一次日同步的源 title、tags、url，用于区分品牌已改的值与 Shopify 新变化。已有行首次以保存值保守接管；原购买链接缺值时可从源补齐。Draft 退出消费者可用范围，恢复 Active 时保留原 `id` 与引用。仅当前店铺真实返回的 Active 和 Draft 参与事务。续期、分页和授权配置校验完成后在同一事务写商品与通知；当日零变更也记录完成并清除旧提醒。DTC 后台主目录排除 Draft。Review import 继续读取 Shopify 的 Draft 状态，以禁用勾选和状态徽标展示。手工导入和授权后初始同步只写可导入的商品。商品绘制后用 `GET /api/admin/products?view=daily-sync&channel=dtc` 读当前品牌和店铺的变更提醒。
+
+`20261208032000_hommio_shopify_catalog_availability.sql` 更新商品状态。`customer_shopify_config.shop_domain` 改变时，在同一事务将归属不同店铺或无来源的旧 DTC Shopify 商品设为 `hommio_product.status = 'archived'`。迁移同时归档可由 `quikr_source` 确认的旧店数据及已存 Unlisted 数据。导入的 Shopify GID 与 `quikr_source` 取当前店铺，写入按同一绑定行加锁。每日完整 Active／Draft 快照归档当前店铺已消失的 Shopify ID，包括同步来源字段为空的历史 ID。已有 ID、商品内容和引用保留，归档时记录 `catalog_saved_at`，下次成功同步按来源状态恢复。归档行继续在后台显示状态。
+
+手工导入在 `shopify_source_fields.url` 记录 Shopify 实际返回的 Online Store URL。曾有源地址而后返回 null 代表撤下，手工导入及日同步归档该行并保留最后已验证的源地址作为判定依据。始终没有源地址的 Active 商品继续可展示详情。`hommio_product.url` 的商家保存值不参与判定。Shopify Unlisted 在手工导入时映射到 archived。非 Shopify 来源及 Amazon 沿用原逻辑。
 
 ### hommio_brand_readonly_member
 
@@ -1223,3 +1231,11 @@ Klaviyo 资格查询 `hommio_klaviyo_card_identity` 对已核验集合另返回 
 `fc_coupon_assignment` 的插入触发器按 `customer_id` 核对 `fc_coupon_campaign` 及 DTC Shopify 来源的 `hommio_coupon`。优先按 `campaign_id` 关联，缺失时用 `external_id` 与 `shopify_discount_node_id` 关联。品牌锁串行化绑定和发券。Toki 达到 `hommio_integration.status=ready` 后拒绝新增匹配的分配，曾分配的券继续用原活动、发码、到期和核销规则。
 
 `hommio_shopify_coupon_usage(p_customer)` 给服务端返回可唯一关联券的 `coupon_id, issued, used`。Issued 计本品牌活动的 `fc_coupon_assignment.assignment_id`。Used 计同品牌至少有一条 `fc_coupon_redemption.assignment_id` 匹配的分配，同一分配多条核销只计一次。没有分配的订单用码不计入此指标。唯一关联后零条显示 0，关联不明或无法查询显示 —。管理端先展示已有优惠券，再从 `GET /api/admin/coupons/usage?view=live&channel=dtc` 读取计数。API 使用已认证的品牌 ID。数据库迁移应先于新的绑定流程发布。
+
+### DTC Community 商品匹配迁移（20261207120416）
+
+`hommio_dtc_discovery_product` 从当前品牌 DTC 的可用 `hommio_product` 查找在 `hommio_community_post.title` 或 `body` 中完整出现的唯一商品名，排除草稿和归档。每日 `hommio_finish_community_discovery` 用结果填充 `hommio_community_post.product_id`，重复原帖回传时只补齐空值。可见帖视图和消费者接口继续读取同一关联。迁移已应用到 fridgechannel。
+
+### DTC Community YouTube 缩略图迁移（20261207121339）
+
+`hommio_visible_community_post.image_url` 优先返回已存图片。对于缺少图片的 DTC YouTube 采集帖，视图只接受规范 `https://www.youtube.com/watch?v=视频ID`，提取 11 字符视频 ID 后返回 YouTube 官方 `mqdefault.jpg`，同时覆盖已有帖和新增帖。分发沿用 Library 与消费者接口的现有图片字段，无需修改帖子或回传载荷。迁移已应用到 fridgechannel。

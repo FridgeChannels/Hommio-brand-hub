@@ -90,10 +90,13 @@ export async function readShopifyCatalog(customerId: number, { dailyForShop }: {
     return result.data;
   }
   const nodes: ShopifyProduct[] = [];
+  const cursors = new Set<string>();
   let cursor: string | null = null;
   for (let count = 0; count < 100; count++) {
     const {products: page}: {products: ShopifyPage} = await request(query, {cursor, ...(dailyForShop && {search: "status:active,draft"})});
-    if (!page || !Array.isArray(page.nodes)) throw new Error("Shopify did not return an authorized product catalog.");
+    if (!Array.isArray(page?.nodes) || typeof page.pageInfo?.hasNextPage !== "boolean") {
+      throw new Error("Shopify returned an incomplete product catalog.");
+    }
     for (const product of page.nodes) {
       if (dailyForShop && product.status !== "ACTIVE") {
         if (product.status === "DRAFT") nodes.push(product);
@@ -114,18 +117,22 @@ export async function readShopifyCatalog(customerId: number, { dailyForShop }: {
       nodes.push(product);
     }
     if (!page.pageInfo.hasNextPage) break;
-    if (!page.pageInfo.endCursor || count === 99) throw new Error("Shopify catalog exceeds the size of this import.");
+    if (!page.pageInfo.endCursor || cursors.has(page.pageInfo.endCursor)) {
+      throw new Error("Shopify returned an incomplete product catalog.");
+    }
+    if (count === 99) throw new Error("Shopify catalog exceeds the size of this import.");
+    cursors.add(page.pageInfo.endCursor);
     cursor = page.pageInfo.endCursor;
   }
   const products = nodes.map(product => ({
     id: product.id,
     title: product.title,
     channel: "dtc" as const,
-    status: product.status.toLowerCase(),
+    status: product.status === "UNLISTED" ? "archived" : product.status.toLowerCase(),
     tags: product.tags,
     url: product.onlineStoreUrl,
     quikrDetails: shopifyDetails(product),
-    quikrSource: `https://${config.shop_domain}/products/${encodeURIComponent(product.handle)}`,
+    quikrSource: `https://${config.shop_domain.toLowerCase()}/products/${encodeURIComponent(product.handle)}`,
     handle: product.handle,
     vendor: product.vendor,
     productType: product.productType,

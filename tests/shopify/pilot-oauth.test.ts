@@ -114,6 +114,24 @@ it("uses a dedicated My Store app for the 826 merchant connection without changi
   expect(await start({ shop: singleStoreShop })).toMatchObject({ status: 400 });
 });
 
+it("lets 826 use the My Store test app on 4180 alongside the existing local brand", async () => {
+  enableSingleStoreApp();
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("SHOPIFY_LOCAL_BRAND_ID", "824");
+  vi.stubEnv("SHOPIFY_LOCAL_SHOP_DOMAIN", "other-qa.myshopify.com");
+  vi.stubEnv("SHOPIFY_LOCAL_CLIENT_ID", "other-local-app");
+  vi.stubEnv("SHOPIFY_LOCAL_CLIENT_SECRET", "other-local-secret");
+  const result = await start();
+  expect(result.status).toBe(200);
+  const target = new URL(result.body.authorizeUrl);
+  expect(target.hostname).toBe(singleStoreShop);
+  expect(target.searchParams.get("client_id")).toBe("qa-my-store-app");
+  expect(target.searchParams.get("redirect_uri")).toBe("http://127.0.0.1:4180/api/shopify/oauth/callback");
+  expect(target.searchParams.get("scope")?.split(",").sort()).toEqual(["read_discounts", "read_products"]);
+  expect(await start({ shop: "another-store.myshopify.com" })).toMatchObject({ status: 400 });
+  expect(getShopifyOAuthApp(824)).toMatchObject({ clientId: "other-local-app", requiredShop: "other-qa.myshopify.com" });
+});
+
 it("keeps the regular global app available to other brands", () => {
   mocks.env.shopifyClientId = "public-app";
   mocks.env.shopifyClientSecret = "public-secret";

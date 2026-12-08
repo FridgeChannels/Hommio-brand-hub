@@ -11,6 +11,8 @@
 - `hommio_worker_daily_community_settings(p_after_customer, p_target_customer)` 每页最多 50 个品牌，按 ID 排序。返回 `customerId`、`revision`、`criteria`。从 0 开始，处理完一批后以末尾客户 ID 继续，直至空列表。单品牌验收可传目标品牌 ID。已完成的品牌当天跳过。数据库按上海日期划分每日批次。
 - `hommio_worker_finish_daily_community(p_customer, p_revision, p_posts, p_failed)` 原子校验授权和修订并记录完成或失败。同日完成的重复回传直接返回 `already_completed`；失败可在当天重试。每品牌最多 50 条，空结果为 `[]`。回传沿用 `platform`、`source`、`source_url`、`title`、`body`、`author`、`posted_at`、`topics`。新增可空 `author_display_name`、`author_avatar_url`，只使用核验过的原作者资料和平台 HTTPS 头像。头像域限制见迁移。同一品牌、渠道和原帖 URL 去重。同账号的已存帖子可补齐空的作者资料。
 - 每日函数只对已授权的数据库管理连接与 Hommio 服务角色开放。提示词无需配置密钥。QA 使用测试品牌原已保存的规则核验原帖、同名同头像读回和两端渠道隔离。
+- 商品由数据库在每日回写时识别。使用原帖标题和事实摘要中完整出现的商品名，匹配本品牌 DTC 目录。忽略大小写和分隔标点，按词边界匹配，只有唯一匹配才关联，已有商品保留。云任务继续提交有证据的标题、摘要和作者资料，商品 ID 由数据库确定。
+- YouTube 的 DTC 采集帖缺少已存封面时，Library 和实卡使用规范原帖链接对应的官方静态缩略图。任务按原合同提交规范视频链接。其他社交平台和商品评价的媒体按各自连接和来源能力处理。
 
 共享库已应用 `20261207105633_hommio_community_daily_discovery.sql`。迁移保留历史帖子及任务、结束旧队列待办。正式计划沿用北京时间每日 09:00。
 

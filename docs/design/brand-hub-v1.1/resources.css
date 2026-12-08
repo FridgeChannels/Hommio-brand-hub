@@ -34,6 +34,7 @@
 .res-import-table .res-import-action{width:9rem}
 .res-import-product{overflow-wrap:anywhere;font-weight:var(--weight-label)}
 .res-import-product label{display:block;cursor:pointer}
+.res-import-select input:disabled{cursor:default}
 .featured-products-body{display:grid;gap:var(--space-3);padding-block-start:0}
 .featured-products-body p{margin:0}
 .featured-product-actions{display:flex;flex-wrap:wrap;gap:var(--space-2);min-width:0;align-items:end}

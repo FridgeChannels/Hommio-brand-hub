@@ -1,6 +1,7 @@
 import { env } from "../config/env.js";
 
 const pilotHost = "https://brandhub.hommio.ai";
+const localHost = "http://127.0.0.1:4180";
 const merchantCallback = "/api/shopify/oauth/callback";
 export const shopifyCouponImportPath = "/brand/resources/rewards/import/shopify";
 
@@ -53,7 +54,7 @@ export function getShopifyOAuthApp(customerId: number) {
   const requiredShop = local ? process.env.SHOPIFY_LOCAL_SHOP_DOMAIN?.trim().toLowerCase() : null;
   if (!clientId || !clientSecret || (local && !requiredShop)) return null;
 
-  const host = local ? "http://127.0.0.1:4180" : publicHost;
+  const host = local ? localHost : publicHost;
   return { clientId, clientSecret, requiredShop, redirectUri: host + merchantCallback,
     installUrl: local ? null : shopSelectionUrl(),
     requestedScopes: local && process.env.SHOPIFY_LOCAL_CATALOG_ONLY === "1" ? ["read_products"] : null,
@@ -62,14 +63,16 @@ export function getShopifyOAuthApp(customerId: number) {
 
 export function getShopifyMerchantOAuthApp(customerId: number, shop?: string, authorizedClientId?: string) {
   const regularApp = getShopifyOAuthApp(customerId);
-  if ((process.env.NODE_ENV ?? env.nodeEnv) !== "production" ||
+  const runtime = process.env.NODE_ENV ?? env.nodeEnv;
+  if ((runtime !== "production" && runtime !== "development") ||
       String(customerId) !== process.env.SHOPIFY_SINGLE_STORE_BRAND_ID) return regularApp;
 
-  const host = env.shopifyAppHost.replace(/\/$/, "");
+  const host = runtime === "development" ? localHost : env.shopifyAppHost.replace(/\/$/, "");
   const requiredShop = process.env.SHOPIFY_SINGLE_STORE_DOMAIN?.trim().toLowerCase();
   const clientId = process.env.SHOPIFY_SINGLE_STORE_CLIENT_ID?.trim();
   const clientSecret = process.env.SHOPIFY_SINGLE_STORE_CLIENT_SECRET?.trim();
-  if (host !== pilotHost || !requiredShop || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(requiredShop) ||
+  if ((runtime === "production" && host !== pilotHost) ||
+      !requiredShop || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(requiredShop) ||
       !clientId || !clientSecret || clientId === regularApp?.clientId) return regularApp;
   if ((shop && shop !== requiredShop) || (authorizedClientId && authorizedClientId !== clientId)) return regularApp;
 
