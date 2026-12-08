@@ -18,7 +18,7 @@ const {chromium}=require('playwright');
       '<script id="brand-account" type="application/json">'+JSON.stringify(account)+'</script>');
     await context.route(url=>url.origin===origin && url.pathname.startsWith('/brand/'),r=>r.request().resourceType()==='document'?r.fulfill({contentType:'text/html',body:shell}):r.continue());
     const savedWordmark='https://brand.example/wordmark.png';
-    let brand={brandWordmarkUrl:savedWordmark};
+    let brand={brandWordmarkUrl:savedWordmark,website:'https://old.example/'};
     let uploadedLogo;
     let logoReadCount=0;
     let logoVersion=0;
@@ -35,9 +35,10 @@ const {chromium}=require('playwright');
     await context.route('**/api/brand/identity',r=>{
       if(r.request().method()==='GET'){logoReadCount++;return r.fulfill({json:{brand}});}
       const b=r.request().postDataJSON();
+      assert.equal(Object.hasOwn(b,'brandWebsite'),false);
       uploadedLogo=b.brandLogo;
       const brandLogo=b.brandLogo.startsWith('data:')?'https://brand.example/logo-'+(++logoVersion)+'.png':b.brandLogo||null;
-      brand={brandName:b.brandName,website:b.brandWebsite,brandLogo,brandWordmarkUrl:b.brandWordmarkUrl,primaryColor:b.primaryColor,secondaryColor:b.secondaryColor};
+      brand={brandName:b.brandName,brandLogo,brandWordmarkUrl:b.brandWordmarkUrl,primaryColor:b.primaryColor,secondaryColor:b.secondaryColor};
       return r.fulfill({json:{saved:true}});
     });
     const batchId='10147058-f20d-499a-8ee7-1a5cbc28f81d';
@@ -68,6 +69,7 @@ const {chromium}=require('playwright');
       assert.ok(await sidebarLogo.isVisible());
     };
     async function assertHiddenSettings(){
+      assert.equal(await website.count(),0);
       assert.equal(await page.getByText('Brand wordmark',{exact:true}).count(),0);
       assert.equal(await page.getByLabel('Upload brand wordmark',{exact:true}).count(),0);
       assert.equal(await page.getByText('Wallet settings',{exact:true}).count(),0);
@@ -92,7 +94,6 @@ const {chromium}=require('playwright');
     const buttonFill=()=>save.evaluate(button=>getComputedStyle(button).backgroundColor);
     assert.equal(await buttonFill(),'rgb(156, 67, 45)');
     await name.fill('Shared QA identity');
-    await website.fill('https://brand.example/our-story');
     const picker=page.getByRole('button',{name:'Pick primary color',exact:true});
     await picker.click();
     await page.locator('hex-color-picker').getByRole('slider').first().waitFor();
@@ -127,7 +128,6 @@ const {chromium}=require('playwright');
     assert.equal(brand.primaryColor,'#4FE9EB');
     assert.equal(brand.brandWordmarkUrl,savedWordmark);
     assert.equal(brand.secondaryColor,'#F5F4F5');
-    assert.equal(brand.website,'https://brand.example/our-story');
     const expectTheme=async()=>{
       await page.mouse.move(0,0);
       await page.waitForFunction(()=>{
@@ -169,7 +169,6 @@ const {chromium}=require('playwright');
       await name.waitFor();
       await page.evaluate(z=>document.body.style.zoom=z,zoom);
       assert.equal(await name.inputValue(),'Shared QA identity');
-      assert.equal(await website.inputValue(),'https://brand.example/our-story');
       await checkSidebarLogo(brand.brandLogo);
       await expectTheme();
       await assertHiddenSettings();
@@ -186,7 +185,6 @@ const {chromium}=require('playwright');
     assert.equal(await secondaryField.inputValue(),'#F5F4F5');
     await page.getByRole('button',{name:'Apply color',exact:true}).click();
     assert.equal(await secondaryField.inputValue(),proposedSecondary);
-    await page.getByLabel('Official Website',{exact:true}).fill('https://brand.example/updated');
     const sameBrandTab=await context.newPage();
     try {
       await sameBrandTab.goto(origin+'/brand/settings/account');

@@ -134,7 +134,7 @@ test('shared controls expose focus, contextual choice, navigation and reduced mo
     });
     assert.deepEqual(palette.local, palette.root);
     assert.deepEqual(palette.sample, [palette.root[1], palette.root[3], palette.root[0]]);
-    const next = page.getByRole('link', { name: 'Next to Content Library', exact: true });
+    const next = page.getByRole('link', { name: 'Content Library', exact: true });
     assert.ok(await next.isEnabled());
     assert.equal(await next.getAttribute('href'), '/brand/resources/community/library');
     const pairs = [

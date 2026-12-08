@@ -909,6 +909,8 @@ Points 在 DTC 原型中原子保存 `points-settings`。动作继续保存到�
 
 消费者出站读取 `hommio_tracking` 中该 SN 所属品牌的 DTC/Amazon 配置，不再自动补追踪示例行。DTC 验证域读取 `hommio_channel_content.storefront_origin/storefront_shop_domain` 与有效 `customer_shopify_config.shop_domain`。追踪参数保留在服务器，消费者接口仅返回已处理的 URL 或 null。Amazon 列仍使用原有 `tag` 文本列，值为 Amazon Ads 导出的静态归因 URL。无需新列。
 
+Quikr DTC 后台使用同品牌的这组域名及追踪配置校验已有地址、预校验和写入 `hommio_quikr_link`。列表的失败原因由当前配置计算。Shopify 设置读取同一组域名，重新验证时从当前有效 Shopify 连接取得报备主域名，再更新现有 `hommio_channel_content` DTC 行的两列。撤下固定目的地址仍允许置空。
+
 DTC 的 Campaign Review 商品摘要以登录品牌及 DTC 渠道读取 `hommio_product.title/url`，使用同一套已验证店铺与追踪配置返回实际购买 URL 或 null。只读现有字段，无迁移。
 
 `hommio_shopping_recommendations(p_sn)` 仅服务端可执行。读取现有的正式卡、清单未购买行、已匹配活动、食材圈选规则、已发布商品 Banner 及同品牌同渠道商品。该 RPC 不写表。历史搭配仍无商品 ID。
@@ -1096,6 +1098,8 @@ Excel 券复用 `fc_coupon_campaign`、`fc_coupon_code` 和 `hommio_coupon`。�
 
 2026-12-05 · Quikr 使用同一公开地址校验处理固定入口、自定义动作和历史回读。品牌编辑仍可替换已存 `url`。需要顾客专属凭据的旧地址不出现在消费卡链接或导出的搜索资料中，Setup Status 要求重新配置订阅入口。字段及表结构沿用原合同。
 
+2026-12-08 · DTC Quikr 的未配置订阅意图由后台界面生成，不写表。已存同名链接沿用原 `id`。从预设行首次保存时，按品牌、渠道和意图生成稳定的 UUID 作为 `id`，复用 `save-link` 和原字段。该 UUID 使同一意图的创建重试和多窗口提交共用同一记录。自定义意图继续使用随机 UUID。
+
 ### 按画像读取 For You（2026-12-04）
 
 迁移 `20261204113017_hommio_profile_for_you.sql` 将实卡和画像的候选、排期、旧规则和 `sn_groups`、商品校验、排序及渠道回退统一到只读函数 `hommio_for_you_scene`。实卡从 `hommio_card_context`、`hommio_sn_registered`、`hommio_sn_facts` 取得输入；`hommio_profile_preview` 改从品牌会话范围内的渠道、单个箱和 `hommio_sn_catalog` 的可用值取得输入。草稿读取同品牌同渠道的 `hommio_campaign.draft_payload`，或以编辑快照替换同一活动。返回的 placements 保留全部符合资格的顺位及未展示原因，消费者首页截取前五。
@@ -1223,3 +1227,21 @@ Klaviyo 资格查询 `hommio_klaviyo_card_identity` 对已核验集合另返回 
 `fc_coupon_assignment` 的插入触发器按 `customer_id` 核对 `fc_coupon_campaign` 及 DTC Shopify 来源的 `hommio_coupon`。优先按 `campaign_id` 关联，缺失时用 `external_id` 与 `shopify_discount_node_id` 关联。品牌锁串行化绑定和发券。Toki 达到 `hommio_integration.status=ready` 后拒绝新增匹配的分配，曾分配的券继续用原活动、发码、到期和核销规则。
 
 `hommio_shopify_coupon_usage(p_customer)` 给服务端返回可唯一关联券的 `coupon_id, issued, used`。Issued 计本品牌活动的 `fc_coupon_assignment.assignment_id`。Used 计同品牌至少有一条 `fc_coupon_redemption.assignment_id` 匹配的分配，同一分配多条核销只计一次。没有分配的订单用码不计入此指标。唯一关联后零条显示 0，关联不明或无法查询显示 —。管理端先展示已有优惠券，再从 `GET /api/admin/coupons/usage?view=live&channel=dtc` 读取计数。API 使用已认证的品牌 ID。数据库迁移应先于新的绑定流程发布。
+
+### DTC RealVoice 每日抓取状态（20261208050000）
+
+`hommio_community_discovery_run.started_at` 保存新每日尝试的实际开始时间，重试覆盖同日尝试的时间和租约。旧记录此字段为空。服务角色调用 `hommio_worker_begin_daily_community` 锁定品牌设置、核对 DTC 授权和修订、记录开始并返回 15 分钟租约。`hommio_worker_complete_daily_community` 按同一运行记录与租约回传，复用现有来源检查、发布、去重和旧修订防护。过期或已被替代的运行显示中断，已完成的当天任务不重复启动。
+
+`GET /api/admin/community?view=discovery-status&channel=dtc` 以登录品牌调用服务端的 `hommio_community_daily_status`，返回最新每日状态、开始和结束时间、新增数和最近一次成功时间，不返回条件和租约。Discovery 和 Content Library 分别使用 `scope=discovery` 与 `scope=library`。前者读配置，后者查渠道授权与现有可见帖子视图的 15 个字段。
+
+DTC 的 `save-discovery` 在写入 `discovery_criteria` 前要求 `platforms` 至少有一项，且 `keywords`、`hashtags`、`accounts` 合计至少有一项，与每日任务读取有效配置的条件一致。旧的空配置仍可读取并补齐。
+
+### DTC RealVoice 明日规则（20261208060000）
+
+`hommio_community_setting.discovery_next` 单独保存已安排的规则、修订和上海生效日期。普通保存与每日开始共用品牌锁，存在有效运行或待生效规则时分别返回 running 或 scheduled。`hommio_save_next_community_discovery` 核对当前和待生效修订，写入未来规则，不更新运行记录。当天回传及重试继续使用原修订。日期到达后，每日设置读取给采集方返回新规则和修订，下一任务开始时同一事务把它提升为生效规则并清空待生效值。只有已授权服务端可执行，旧单次回传入口复用同一切换规则。
+
+正式 Discovery 在 GET 的 `discovery.nextRules` 读取待生效内容，使用 `save-next-discovery` 提交。状态摘要可返回 `rulesRevision`，已经打开的页面在检测到生效后重新读取规则。
+
+### DTC RealVoice 内容库日期统计（2026-12-08）
+
+`GET /api/admin/community?view=live&channel=dtc&scope=library` 按品牌及渠道分页读可见帖子的 ID、来源及发布时间。通过 `hommio_community_post.discovery_run_id` 对应完成任务的 `scheduled_on`，历史任务没有该值时将 `finished_at` 转为上海日期。仅在可见帖子视图内计数，已完成且零条的日期保留。缺少任务日期的帖子使用独立分组。日期、平台和分页参数选择当页内容，详情继续读既有视图字段。计算不读取或返回采集条件和租约。

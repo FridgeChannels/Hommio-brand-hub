@@ -345,10 +345,14 @@ main:has(> .survey-results) > .page-head > p { overflow-wrap:anywhere; }
 .qk-list tbody th {background:transparent;color:var(--ink);font-size:var(--text-small);font-weight:600;border:0}
 .qk-list tbody + tbody {border-top:1px solid var(--line)}
 .qk-list :is(.qk-edit,thead th:last-child) {width:1%;text-align:right}
+.qk-destination-name {overflow-wrap:anywhere}
 .qk-destination {display:grid;justify-items:start;gap:var(--space-1);min-width:0;overflow-wrap:anywhere}
 .qk-save-scope {margin:var(--space-4) 0 0}
-.qk-url {color:var(--accent-deep);text-decoration:underline;text-decoration-color:var(--edge);text-underline-offset:3px}
-.qk-url:hover {text-decoration-color:currentColor}
+.qk-url {overflow-wrap:anywhere}
+:is(a.qk-url,.qk-link-issue a,.qk-url-help a) {color:var(--accent-deep);text-decoration:underline;text-decoration-color:var(--edge);text-underline-offset:3px}
+:is(a.qk-url,.qk-link-issue a,.qk-url-help a):hover {text-decoration-color:currentColor}
+.qk-link-issue {display:grid;justify-items:start;gap:var(--space-1);font-size:var(--text-small)}
+.qk-link-issue strong {color:var(--error)}
 .qk-source {color:var(--muted);font-size:var(--text-caption)}
 .qk-chips {display:flex;flex-wrap:wrap;gap:var(--space-1);min-width:0}
 .qk-chip {display:inline-flex;align-items:center;gap:var(--space-1);max-width:100%;min-width:0;padding:3px 9px;border-radius:var(--radius-pill);background:var(--soft);color:var(--secondary);font-size:var(--text-caption);overflow-wrap:anywhere}
@@ -361,7 +365,11 @@ main:has(> .survey-results) > .page-head > p { overflow-wrap:anywhere; }
 .qk-capability dd {margin:0;font-weight:600}
 .qk-editor-fields {display:grid;gap:var(--space-4);border:0;min-width:0;margin:0;padding:0}
 .qk-destination-fields,.qk-keyword-field {display:grid;gap:var(--space-3);min-width:0}
+.qk-description p {margin:var(--space-1) 0 0}
 .qk-editor input {width:100%;min-width:0}
+.qk-editor input[name="url"][aria-invalid="true"] {border-color:var(--error)}
+.qk-url-help {margin:0}
+.qk-url-help:empty {display:none}
 .qk-editor .res-error {margin:0}
 .qk-editor > .overlay-body > .res-error {margin-top:var(--space-3)}
 .qk-keyword-field .qk-chips:empty {display:none}

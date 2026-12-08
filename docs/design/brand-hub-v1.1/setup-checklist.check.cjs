@@ -186,8 +186,10 @@ test('guided subscription returns only after the link save, while a direct visit
     });
     await page.route('**/api/admin/quikr?*', route => {
       if(route.request().method()==='POST'){
+        const payload=route.request().postDataJSON();
+        if(payload.action==='validate-link')return route.fulfill({json:{cardUrl:payload.url,linkIssue:null}});
         writes++;
-        saved=route.request().postDataJSON().url;
+        saved=payload.url;
       }
       return route.fulfill({json:{shortcuts:[{id:'subscription',label:'My subscription',url:saved,cardUrl:saved}]}});
     });
@@ -195,14 +197,14 @@ test('guided subscription returns only after the link save, while a direct visit
     await page.getByRole('link',{name:'Subscription Portal Link',exact:true}).click();
     const modal = page.getByRole('dialog',{name:'Edit request configuration'});
     await modal.getByRole('textbox',{name:'Destination URL'}).fill('https://shop.example/subscribe');
-    await modal.getByRole('button',{name:'Save changes',exact:true}).click();
+    await modal.getByRole('button',{name:'Save',exact:true}).click();
     const success=page.getByRole('dialog',{name:'Subscription link configured!'});
     await success.waitFor();
     await success.getByText('Completed',{exact:true}).waitFor();
     assert.equal(writes,1);
     await page.goto(origin+'/brand/resources/quikr?channel=dtc&edit=subscription');
     await modal.getByRole('textbox',{name:'Destination URL'}).fill('https://shop.example/subscription');
-    await modal.getByRole('button',{name:'Save changes',exact:true}).click();
+    await modal.getByRole('button',{name:'Save',exact:true}).click();
     await modal.waitFor({state:'hidden'});
     assert.equal(new URL(page.url()).pathname,'/brand/resources/quikr');
     assert.equal(writes,2);

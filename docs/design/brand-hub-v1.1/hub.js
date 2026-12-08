@@ -657,6 +657,8 @@
         if(name)crumbs.push({label:name,path:'/brand/'+item[1]+'/'+detail,entity:true});
         crumbs.push({label:'Survey Results'});
       } else crumbs.push({label:name||'Survey details',entity:Boolean(name)});
+    } else if(hostedWorkspace && currentChannel==='dtc' && item?.[1]==='resources/community'){
+      crumbs.push({label:detail==='library' || detail==='preview' ? 'Content Library' : 'Discovery'});
     } else if(detail) {
       const label=leaf==='recipes'?(detail==='new'?'Create recipe':'Edit recipe'):detail==='new'?(leaf==='surveys'?'New survey':'New Banner'):detail;
       crumbs.push({label});

@@ -3,6 +3,7 @@
   const H=window.Hub, h=H.h;
   const cfg='/api/brand-config';
   const providerConfig=cfg+'?view=brand-hub-integrations';
+  const storeDomainsApi='/api/admin/storefront?view=verified-domains';
   const amazonApi='/api/reorder/amazon-setup';
   const amazonSources='/api/admin/products?view=amazon-sources&channel=amazon';
   const amazonCatalog='/api/admin/products?view=catalog&channel=amazon';
@@ -44,7 +45,7 @@
   H.settingsSignIn=()=>'<a class="btn secondary" href="/login?next='+encodeURIComponent(currentUrl())+'">Sign in</a>';
 
   async function request(path,method='GET',data,extraHeaders) {
-    const initial=method==='GET'&&path==='/api/toki/settings'?window.takeInitialBrandRead?.(path):null;
+    const initial=method==='GET'&&[providerConfig,storeDomainsApi,'/api/toki/settings'].includes(path)?window.takeInitialBrandRead?.(path):null;
     const response=(initial&&await initial)||await fetch(path,{method,credentials:'same-origin',cache:'no-store',...(data===undefined?{}:{
       headers:{'Content-Type':'application/json',...extraHeaders},body:JSON.stringify(data)
     })});
@@ -99,14 +100,33 @@
     return connected?button('Disconnect','disconnect',{attrs:{'data-provider':provider,'data-provider-icon':provider,'aria-label':'Disconnect '+name}}):
       button('Connect '+name,provider+'-connect',{variant:'primary',attrs:{disabled:!available,'data-provider-icon':provider}});
   }
+  const storeDomainsGroup=()=>'<div class="in-store-domains" role="group" aria-labelledby="in-store-domains-label" tabindex="-1" data-store-domains>'+
+    '<span id="in-store-domains-label">Store domains</span><div role="status" data-store-domain-tags>Loading…</div></div>';
+  async function showStoreDomains(root,pending){
+    const group=root.querySelector('[data-store-domains]');
+    if(!group||!pending)return;
+    const focused=document.activeElement;
+    if(root.closest('[data-domain-entry]')&&(focused===document.body||focused===root.closest('main'))){
+      group.focus({preventScroll:group.getBoundingClientRect().bottom<=window.innerHeight});
+    }
+    const result=await pending;
+    if(!group.isConnected)return;
+    const tags=group.querySelector('[data-store-domain-tags]');
+    if(!Array.isArray(result?.domains))tags.textContent='Could not load store domains.';
+    else if(!result.domains.length)tags.textContent='No verified domains.';
+    else tags.innerHTML='<ul class="in-store-domain-tags" role="list">'+result.domains.map(domain=>'<li>'+h(domain)+'</li>').join('')+'</ul>';
+  }
   function shopifyControls(config){
     const shop=config.shopify;
     const connected=Boolean(shop?.hasAccessToken&&shop?.status==='active');
     const appReady=config.shopifyOAuthAppConfigured===true;
     const available=appReady&&(config.shopifyStoreSelectionConfigured===true||Boolean(shop?.shopDomain));
+    const shopUrl=shop?.shopDomain?field('Shopify URL','shopDomain',shop.shopDomain,'readonly'):'';
+    const storeDetails=H.channel()==='dtc'?
+      '<div class="in-shop-url-domains">'+shopUrl+storeDomainsGroup()+'</div>':shopUrl;
     const tools=authorizationStatus(connected,false,shop?.shopDomain)+
       (connected?accountDetails('Shop name',shop.shopName,'Shop account',shop.maskedShopEmail):'')+
-      (shop?.shopDomain?field('Shopify URL','shopDomain',shop.shopDomain,'readonly'):'')+
+      storeDetails+
       (!available&&!connected?'<p class="muted">'+H.providerText(appReady?'Shopify store selection has not been configured.':'Shopify authorization has not been configured for this site.')+'</p>':'')+
       configActions(connectionAction('shopify',connected,available));
     const notice=shopifyDisconnect;
@@ -243,6 +263,8 @@
 
   async function startEditors(roots){
     const provider=roots[0].dataset.nativeSetting;
+    const domainsRead=provider==='shopify'&&H.channel()==='dtc'?
+      request(storeDomainsApi).catch(()=>null):null;
     const account=await H.readWorkspaceAccount().catch(()=>null);
     try {
       if(provider==='toki'){
@@ -264,8 +286,10 @@
       }
       if(!account?.access?.canWriteConfig){
         for(const root of roots)if(root.isConnected){
-          root.innerHTML=account?'<p>Configuration is read only for this account.</p>':H.settingsSignIn();
+          const domains=domainsRead&&root.dataset.nativeSetting==='shopify'?storeDomainsGroup():'';
+          root.innerHTML=account?'<p>Configuration is read only for this account.</p>'+domains:H.settingsSignIn();
           H.readConfigStatusFallback?.(root,{fullShopify:Boolean(account)&&root.dataset.nativeSetting==='shopify'});
+          showStoreDomains(root,domainsRead);
         }
         return;
       }
@@ -277,6 +301,7 @@
         for(const root of roots)if(root.isConnected){
           settingsState.set(root,data);
           root.innerHTML=({shopify:shopifyControls,customer:customerControls,klaviyo:klaviyoControls})[root.dataset.nativeSetting](data);
+          showStoreDomains(root,domainsRead);
         }
       }
     } catch(error){

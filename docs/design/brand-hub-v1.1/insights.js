@@ -816,8 +816,9 @@
   function providerSettings(p,q){
     const live=liveSettings(),yes=!live&&H.connected(p.id),attr='data-provider="'+p.id+'"',state=yes?'Connected':'Disconnected';
     const fromCommunity=live&&p.id==='amazon'&&returnUrl(q)==='/brand/resources/community';
-    const backPath=fromCommunity?returnUrl(q):base+'/settings/integrations';
-    const backLabel=fromCommunity?'Back to '+H.realVoiceLabel:'Integrations';
+    const fromQuikr=live&&p.id==='shopify'&&returnUrl(q)==='/brand/resources/quikr';
+    const backPath=fromCommunity||fromQuikr?returnUrl(q):base+'/settings/integrations';
+    const backLabel=fromQuikr?'Back to Quikr':fromCommunity?'Back to '+H.realVoiceLabel:'Integrations';
     const back=H.backLink(backLabel,backPath);
     let sections='';
     const section=(title,body,action='',attrs='')=>'<section class="panel"'+attrs+'><div class="panel-head"><h2>'+H.providerText(title)+'</h2></div><div class="panel-body stack">'+body+(action?'<div class="in-provider-buttons">'+action+'</div>':'')+'</div></section>';
@@ -832,7 +833,7 @@
       const attrs=providerAttrs+' data-config-status-fallback';
       if(p.id==='shopify'){
         sections=configSection('Step 1 Authorization','Connect your store via Admin OAuth. Hommio uses this to manage coupons.',
-          fallback('Shop')+editor('shopify'),attrs)+
+          fallback('Shop')+editor('shopify'),attrs+(fromQuikr?' data-domain-entry':''))+
           configSection('Step 2 Customer Account API',H.providerText('Consumer sign-in uses a separate authorization. In Shopify Admin, go to Sales channels → Headless → Customer Account API settings and copy the UUID-format Client ID and Secret. Add each callback your cards use to the allowed callback URLs.'),editor('customer'))+
           trackingPanel();
       }else{
@@ -971,12 +972,11 @@
     H.toast(providerFor(id).name+(yes?' connected in this prototype.':' disconnected.'));
   });
   const defaultIdentity={
-    name:'Fieldwork Coffee',website:'https://fieldwork.example',logo:'',wordmark:'',
+    name:'Fieldwork Coffee',logo:'',wordmark:'',
     ...H.defaultPreviewColors
   };
   const brandFieldExamples={
     name:'Example brand name supplied by the workspace.',
-    website:'Example website supplied by the workspace.',
     logo:'Initials generated from the example brand name.',
     primaryColor:'Example primary color supplied by the workspace.',
     secondaryColor:'Example secondary color supplied by the workspace.'
@@ -985,7 +985,7 @@
     return typeof value==='string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toUpperCase() : fallback;
   }
   function identity() {
-    const saved=H.get('identity',{}), d={...defaultIdentity,...saved};
+    const {website:retiredWebsite,...saved}=H.get('identity',{}), d={...defaultIdentity,...saved};
     d.primaryColor=savedColor(saved.primaryColor,savedColor(saved.color,defaultIdentity.primaryColor));
     d.secondaryColor=savedColor(saved.secondaryColor,defaultIdentity.secondaryColor);
     if(Array.isArray(saved.mockFields)){
@@ -1062,8 +1062,7 @@
       brandField('logo',identityLogoField(d))+
       brandField('name',field('Brand name','<input id="in-name" maxlength="60" required value="'+h(d.name)+'" data-input="in-preview">'))+
       brandField('primaryColor',H.colorField('primary','Primary color',d.primaryColor,'Colors primary actions in Brand Hub and the pack-size badge and selected bottom navigation item on the consumer screen.'))+
-      brandField('secondaryColor',H.colorField('secondary','Secondary color',d.secondaryColor,'Colors supporting surfaces and selections in Brand Hub and the Use Coupons strip on the consumer screen.'))+
-      brandField('website',field('Official Website','<input id="in-site" type="url" value="'+h(d.website)+'" data-input="in-preview">'))+'</div></section></div>';
+      brandField('secondaryColor',H.colorField('secondary','Secondary color',d.secondaryColor,'Colors supporting surfaces and selections in Brand Hub and the Use Coupons strip on the consumer screen.'))+'</div></section></div>';
   }
   H.page(base+'/settings/identity',(_path,q)=>{
     const back=q.get('setup')==='1'?H.backLink('Back to dashboard',base+'/dashboard'):'';
@@ -1092,7 +1091,7 @@
       if(config.status==='rejected')throw config.reason;
       const {brand}=config.value;
       canSaveLiveIdentity=config.value.canSave!==false;
-      identityDraft={name:brand?.brandName||account.customer.nickname||'',website:brand?.website||'',logo:brand?.brandLogo||'',wordmark:brand?.brandWordmarkUrl||'',
+      identityDraft={name:brand?.brandName||account.customer.nickname||'',logo:brand?.brandLogo||'',wordmark:brand?.brandWordmarkUrl||'',
         primaryColor:savedColor(brand?.primaryColor,defaultIdentity.primaryColor),
         secondaryColor:savedColor(brand?.secondaryColor,defaultIdentity.secondaryColor),mockFields:[]};
       target.innerHTML=(canSaveLiveIdentity?'':'<p id="in-save-unavailable">Saving brand settings is temporarily unavailable.</p>')+
@@ -1109,12 +1108,10 @@
     if(!element('in-name'))return;
     const d=identityDraft;
     d.name=element('in-name').value.trim();
-    d.website=element('in-site').value.trim();
     if(input?.id==='in-name'){
       userEdited('name');
       if(!d.logo)element('in-current-logo').textContent=logoInitials(d.name);
     }
-    if(input?.id==='in-site')userEdited('website');
   }
   function changeLogo(logo) {
     logoRead++;
@@ -1155,13 +1152,9 @@
     const live=liveSettings();
     if(live&&!canSaveLiveIdentity)return;
     updatePreview();
-    for (const id of ['in-name','in-site']) {
-      const input=element(id);
-      input.setCustomValidity('');
-      if(id==='in-name' && !input.value.trim()) input.setCustomValidity('Enter a brand name.');
-      if(id==='in-site' && input.value.trim() && !/^https?:\/\//i.test(input.value.trim())) input.setCustomValidity('Enter a website address starting with https:// or http://.');
-      if(!input.reportValidity())return;
-    }
+    const nameInput=element('in-name');
+    nameInput.setCustomValidity(nameInput.value.trim()?'':'Enter a brand name.');
+    if(!nameInput.reportValidity())return;
     for(const key of ['primary','secondary']){
       const hex=H.colorValue(key);
       if(!hex){
@@ -1179,7 +1172,7 @@
       el.setAttribute('aria-busy','true');
       el.textContent='Saving…';
       try {
-        await H.settingsRequest('/api/brand/identity','POST',{brandName:d.name,brandWebsite:d.website,brandLogo:d.logo,brandWordmarkUrl:d.wordmark,
+        await H.settingsRequest('/api/brand/identity','POST',{brandName:d.name,brandLogo:d.logo,brandWordmarkUrl:d.wordmark,
           primaryColor:d.primaryColor,secondaryColor:d.secondaryColor});
         H.refreshBrandIdentity();
         const brandId=window.brandAccount?.customer?.id;

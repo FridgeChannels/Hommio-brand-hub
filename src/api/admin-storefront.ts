@@ -1,11 +1,18 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
+import { ShopifyAdminAuthorizationError, shopifyGraphql } from "../clients/shopify.client.js";
+import { getCurrentCustomer } from "../lib/auth/getCurrentCustomer.js";
 import { AuthError } from "../lib/auth/errors.js";
 import {
   getRequestCustomerId,
   assertRequestCanWriteConfig,
+  workspaceAccount,
 } from "./tenant-context.js";
 import { json, errorJson, readJsonBody } from "./http.js";
+import { publicUrl, readStoreOrigins } from "./card-outbound.js";
+import { getShopifyConfigByCustomerId } from "../repositories/customer-shopify-config.repo.js";
+import { resolveShopifyAdminToken } from "../shopify/admin-token.js";
+import type { CustomerShopifyConfig } from "../coupons/coupon.types.js";
 
 const shopDomainPattern = /^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/;
 
@@ -22,24 +29,44 @@ export async function verifyPublicStorefront(domain: string) {
   const data = (await reply.json()) as {
     data?: { shop?: { primaryDomain?: { url?: string } } };
   };
-  const raw = data.data?.shop?.primaryDomain?.url;
-  if (!raw) return null;
-  const url = new URL(raw);
-  return url.protocol === "https:" &&
-    !url.username &&
-    !url.password &&
-    !url.port
-    ? { domain, origin: url.origin }
-    : null;
+  const address = publicUrl(data.data?.shop?.primaryDomain?.url);
+  return address ? { domain, origin: new URL(address).origin } : null;
+}
+
+export async function verifyConnectedStorefront(config: CustomerShopifyConfig) {
+  const domain = config.shop_domain;
+  if (!shopDomainPattern.test(domain) || !/^20\d{2}-(01|04|07|10)$/.test(config.api_version)) return null;
+  const token = await resolveShopifyAdminToken(config);
+  const data = await shopifyGraphql<{ shop: { primaryDomain: { url: string } } }>(
+    domain, token, "{ shop { primaryDomain { url } } }", undefined, config.api_version,
+    { redirect: "error", signal: AbortSignal.timeout(8000) },
+  );
+  const address = publicUrl(data.shop?.primaryDomain?.url);
+  return address ? { domain, origin: new URL(address).origin } : null;
+}
+
+async function verifiedDomains(brand: number, writable: boolean) {
+  const { origins, connectedShop } = await readStoreOrigins(brand);
+  return {
+    domains: origins.map(origin => new URL(origin).hostname),
+    connected: Boolean(connectedShop),
+    canVerify: writable && Boolean(connectedShop),
+  };
 }
 
 export async function adminStorefront(
   req: IncomingMessage,
   res: ServerResponse,
 ) {
+  res.setHeader("Cache-Control", "private, no-store");
   try {
     if (req.method !== "GET" && req.method !== "POST")
       return errorJson(res, 405, "Method not allowed.");
+    if (req.method === "GET" && new URL(req.url ?? "/", "http://localhost").searchParams.get("view") === "verified-domains") {
+      const current = await getCurrentCustomer(req, res);
+      if (!current) return errorJson(res, 401, "Sign in to view your verified store domains.");
+      return json(res, 200, await verifiedDomains(Number(current.customer.id), workspaceAccount(current).access.canWriteConfig));
+    }
     if (req.method === "POST") await assertRequestCanWriteConfig(req, res);
     const brand = await getRequestCustomerId(req, res);
     const table = getSupabase().from("hommio_channel_content");
@@ -55,17 +82,22 @@ export async function adminStorefront(
         origin: data?.storefront_origin ?? "",
       });
     }
-    const body = await readJsonBody<{ domain?: unknown }>(req);
-    if (typeof body?.domain !== "string")
+    const body = await readJsonBody<{ action?: string; domain?: unknown }>(req);
+    const reverify = body?.action === "reverify";
+    const config = reverify ? await getShopifyConfigByCustomerId(brand, { activeOnly: true }) : null;
+    if (reverify && !config) return errorJson(res, 409, "Connect your Shopify store to verify its primary domain.");
+    const domain = config?.shop_domain ?? (typeof body?.domain === "string" ? body.domain.trim().toLowerCase() : null);
+    if (domain === null)
       return errorJson(res, 400, "Enter the shop's myshopify.com domain.");
-    const domain = body.domain.trim().toLowerCase();
-    const store = domain ? await verifyPublicStorefront(domain) : null;
+    const store = config ? await verifyConnectedStorefront(config) : domain ? await verifyPublicStorefront(domain) : null;
     if (domain && !store)
       return errorJson(
         res,
         400,
         "Could not verify this public Shopify storefront.",
       );
+    if (reverify && (await readStoreOrigins(brand)).connectedShop !== domain)
+      return errorJson(res, 409, "The connected store changed. Refresh and try again.");
     const { error } = await table.upsert(
       {
         customer_id: brand,
@@ -76,6 +108,7 @@ export async function adminStorefront(
       { onConflict: "customer_id,channel" },
     );
     if (error) throw error;
+    if (reverify) return json(res, 200, await verifiedDomains(brand, true));
     return json(res, 200, {
       domain: store?.domain ?? "",
       origin: store?.origin ?? "",
@@ -83,8 +116,9 @@ export async function adminStorefront(
   } catch (e) {
     return errorJson(
       res,
-      e instanceof AuthError ? e.statusCode : 503,
-      "Could not access the public storefront configuration.",
+      e instanceof AuthError ? e.statusCode : e instanceof ShopifyAdminAuthorizationError ? 409 : 503,
+      e instanceof ShopifyAdminAuthorizationError ? "Reconnect Shopify to verify the primary store domain."
+        : "Could not access the public storefront configuration. Try again.",
     );
   }
 }

@@ -61,6 +61,8 @@
   let dailySyncNotice, productNoticeRead;
   let storedCommunity=null;
   let communityRead;
+  let communityScope;
+  let communityLibraryQuery = '';
   let communityChannel;
   let communityWrite=false;
   let storefrontRead;
@@ -1478,10 +1480,13 @@
       if(!response.ok)throw new Error(body.error||'Could not save Discovery settings.');
       if(storedCommunity===pending && communityChannel===channel){
         storedCommunity={...storedCommunity,discovery:body.discovery};
-        H.toast('Discovery settings saved.');
+        H.toast(payload.action==='save-next-discovery' ? 'Rules scheduled for the next sync day.' : 'Discovery settings saved.');
         return body.discovery;
       }
     } finally {communityWrite=false;}
+  };
+  if(hostedBrandHub)H.refreshLiveCommunityDiscovery=()=>{
+    if(communityDiscovery(H.ctx.path) && communityScope==='discovery' && !communityRead && !communityWrite)loadLiveCommunity();
   };
   function liveCommunity(path,q){
     if(path===communityPath+'/analytics'){
@@ -1493,6 +1498,17 @@
         H.render();
       });
       return '';
+    }
+    const scope=H.channel()==='dtc' ? (communityDiscovery(path) ? 'discovery' : 'library') : '';
+    const libraryQuery=scope==='library' ? new URLSearchParams(
+      ['date','platform','page','detail'].filter(key=>q.has(key)).map(key=>[key,q.get(key)])
+    ).toString() : '';
+    if(scope!==communityScope || libraryQuery!==communityLibraryQuery){
+      communityScope=scope;
+      communityLibraryQuery=libraryQuery;
+      storedCommunity=null;
+      communityRead=undefined;
+      communityReadFailed='';
     }
     const status=storedCommunity?'':'<section class="community-surface" aria-live="polite">'+
       (communityReadFailed==='auth'?'<p>Sign in to view '+h(H.realVoiceLabel)+'.</p>'+H.settingsSignIn():
@@ -1535,7 +1551,8 @@
     if(!storedCommunity && !communityRead && !communityReadFailed)loadLiveCommunity();
   });
   function loadLiveCommunity(){
-    const url=communityRequestUrl();
+    const url=communityRequestUrl()+(communityScope?'&scope='+communityScope:'')+
+      (communityLibraryQuery?'&'+communityLibraryQuery:'');
     const read=(async()=>{
       const response=(await window.takeInitialBrandRead?.(url))||await fetch(url,{credentials:'same-origin',cache:'no-store'});
       if(response.status===401)return null;
@@ -1548,7 +1565,7 @@
       communityRead=undefined;
       if(!body){storedCommunity=null;communityReadFailed='auth';H.render();return;}
       const updated={...body,posts:body.posts.map(post=>({
-        id:String(post.id),name:post.title?.trim()||post.author?.trim()||'Untitled post',author:post.author,
+        id:String(post.id),title:post.title,name:post.title?.trim()||post.author?.trim()||'Untitled post',author:post.author,
         authorDisplayName:post.author_display_name,authorAvatarUrl:post.author_avatar_url,
         content:post.body,source:sourceName(post.source),url:post.source_url,imageUrl:post.image_url,
         platform:post.source==='amazon_review'?'Amazon':sourceName(post.source),postedAt:post.posted_at,rating:post.rating,

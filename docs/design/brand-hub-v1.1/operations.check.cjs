@@ -107,8 +107,9 @@ test('Quikr saves a subscription destination and surveys keep timing and card li
   const subscription=page.getByRole('rowgroup',{name:'Manage subscription'});
   await subscription.getByRole('button',{name:'Edit'}).click();
   const editor=page.getByRole('dialog',{name:'Edit request configuration'});
+  await editor.getByRole('button',{name:'Override',exact:true}).click();
   await editor.getByLabel('Destination URL').fill('https://fieldwork.example/manage');
-  await editor.getByRole('button',{name:'Save changes',exact:true}).click();
+  await editor.getByRole('button',{name:'Save',exact:true}).click();
   assert.equal(await subscription.getByRole('link').getAttribute('href'),'https://fieldwork.example/manage');
   await page.goto(destination('resources/surveys/SUR-002'));
   await page.evaluate(()=>{

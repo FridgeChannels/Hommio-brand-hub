@@ -1,4 +1,4 @@
-const platformSources = {
+export const platformSources = {
   Instagram: "instagram", TikTok: "tiktok", YouTube: "youtube",
   X: "x", Facebook: "facebook", Reddit: "reddit",
 } as const;

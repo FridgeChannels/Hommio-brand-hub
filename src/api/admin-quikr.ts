@@ -12,12 +12,31 @@ import { isUuid } from "../repositories/hommio-brand.repo.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
 import { getCardQuikrShortcuts, parseQuikrKeywords, quikrDeliveryUrl, readQuikrDocumentForSearch, saveQuikrShortcut } from "./card-quikr-shortcuts.js";
-import { cardOutbound, publicUrl } from "./card-outbound.js";
+import { cardOutboundPolicy, publicUrl } from "./card-outbound.js";
 import { invalidateQuikrSnapshot, listQuikrLinks, readQuikrDocument, refreshQuikrSnapshot, saveCustomQuikrLink, saveQuikrDocument } from "../repositories/hommio-quikr.repo.js";
 import { loadQuikrLibrary, storeQuikrLink } from "./quikr-library.js";
 
 function channelOf(value: unknown): Channel {
   return value === "amazon" ? "amazon" : "dtc";
+}
+
+const issueMessages = {
+  invalid_url: "Enter a public HTTPS URL.",
+  private_url: "Use a public portal sign-in URL. Customer-specific links cannot be published.",
+  redirect_not_allowed: "Enter the direct destination URL.",
+  domain_not_verified: "This domain isn’t verified for your store.",
+  tracking_not_configured: "DTC tracking isn’t configured. Contact Hommio to set it up.",
+  destination_not_supported: "Use a supported card destination.",
+  verification_unavailable: "Could not verify this link. Try again.",
+};
+
+function inspectDelivery(policy: Awaited<ReturnType<typeof cardOutboundPolicy>>, address: unknown) {
+  if (typeof address !== "string" || address.length > 2048 ||
+    !/^https:\/\/[^/?#]/i.test(address) || /[\s\\\u0000-\u001f\u007f]/u.test(address) || !publicUrl(address)) {
+    return { cardUrl: null, linkIssue: "invalid_url" } as const;
+  }
+  const url = quikrDeliveryUrl(address);
+  return url ? policy.inspect(url) : { cardUrl: null, linkIssue: "private_url" } as const;
 }
 
 function quikrModelState() {
@@ -34,6 +53,7 @@ export async function handleAdminQuikrApi(
   url: URL,
 ): Promise<boolean> {
   if (pathname !== "/api/admin/quikr") return false;
+  res.setHeader("Cache-Control", "private, no-store");
 
   let customerId: number;
   try {
@@ -44,17 +64,43 @@ export async function handleAdminQuikrApi(
     return true;
   }
 
+  let policy: ReturnType<typeof cardOutboundPolicy> | undefined;
+  const loadPolicy = () => policy ??= cardOutboundPolicy({ customer_id: customerId });
+
+  async function assessLink(address: unknown) {
+    try {
+      return inspectDelivery(await loadPolicy(), typeof address === "string" ? address.trim() : address);
+    } catch {
+      return { cardUrl: null, linkIssue: "verification_unavailable" } as const;
+    }
+  }
+
+  async function allowsWrite(address: unknown) {
+    const { linkIssue } = await assessLink(address);
+    if (!linkIssue) return true;
+    json(res, linkIssue === "verification_unavailable" ? 503 : 400, {
+      field: "url", linkIssue, error: issueMessages[linkIssue],
+    });
+    return false;
+  }
+
   async function configuration(channel: Channel, withLinks = url.searchParams.get("links") === "1") {
     const resolveDelivery = withLinks || url.searchParams.get("delivery") === "1";
-    const [shortcuts, resolve, links] = await Promise.all([
+    const [shortcuts, deliveryPolicy, links] = await Promise.all([
       getCardQuikrShortcuts(customerId, channel),
-      resolveDelivery ? cardOutbound({ customer_id: customerId }) : undefined,
+      resolveDelivery ? loadPolicy() : undefined,
       withLinks ? listQuikrLinks(customerId, channel) : undefined,
     ]);
+    const delivery = (address: string | null) => {
+      if (!address || !deliveryPolicy) return { cardUrl: null };
+      if (channel !== "dtc") return { cardUrl: deliveryPolicy.resolve(quikrDeliveryUrl(address)) };
+      const { cardUrl, linkIssue } = inspectDelivery(deliveryPolicy, address);
+      return { cardUrl, ...(linkIssue && { linkIssue }) };
+    };
     return {
-      shortcuts: resolve ? shortcuts.map(shortcut => ({ ...shortcut, cardUrl: resolve(quikrDeliveryUrl(shortcut.url)) })) : shortcuts,
-      ...(links && resolve && { links: links.map(link => ({
-        id: link.id, title: link.title, description: link.purpose, url: link.url, cardUrl: resolve(quikrDeliveryUrl(link.url)),
+      shortcuts: deliveryPolicy ? shortcuts.map(shortcut => ({ ...shortcut, ...delivery(shortcut.url) })) : shortcuts,
+      ...(links && deliveryPolicy && { links: links.map(link => ({
+        id: link.id, title: link.title, description: link.purpose, url: link.url, ...delivery(link.url),
         keywords: link.keywords ?? [],
       })) }),
     };
@@ -87,9 +133,17 @@ export async function handleAdminQuikrApi(
     if (req.method === "POST") {
       const body = await readJsonBody<Record<string, unknown>>(req);
       const channel = channelOf(body.channel);
+      if (body.action === "validate-link") {
+        if (body.channel !== "dtc") throw new Error("Choose DTC.");
+        const result = await assessLink(body.url);
+        json(res, result.linkIssue === "verification_unavailable" ? 503 : 200, result);
+        return true;
+      }
       if (body.action === "save-shortcut") {
         await assertRequestCanWriteConfig(req, res);
         if (body.channel !== "dtc" && body.channel !== "amazon") throw new Error("Choose DTC or Amazon.");
+        const address = typeof body.url === "string" ? body.url.trim() : body.url;
+        if (channel === "dtc" && address && !await allowsWrite(address)) return true;
         await saveQuikrShortcut(customerId, channel, body);
         invalidateQuikrSnapshot(customerId, channel);
         json(res, 200, await configuration(channel));
@@ -103,6 +157,7 @@ export async function handleAdminQuikrApi(
         const title = typeof body.title === "string" ? body.title.trim() : "";
         const purpose = typeof body.description === "string" ? body.description.trim() : "";
         const raw = typeof body.url === "string" ? body.url.trim() : "";
+        if (channel === "dtc" && !await allowsWrite(raw)) return true;
         const url = raw.length <= 2048 && publicUrl(raw);
         if (!isUuid(id) || typeof body.create !== "boolean" || !title || title.length > 100 ||
           !purpose || purpose.length > 500 || !url) {
@@ -124,8 +179,7 @@ export async function handleAdminQuikrApi(
           title: String(body.title ?? ""),
           url: String(body.url ?? ""),
         };
-        if (channel === "dtc" && !quikrDeliveryUrl(link.url.trim()))
-          throw new Error("Use a public portal sign-in URL. Customer-specific links cannot be published.");
+        if (channel === "dtc" && !await allowsWrite(link.url)) return true;
         await loadQuikrLibrary(session.workspace, customerId);
         const saved = addBrandLink(session.workspace, link);
         const added = saved[saved.length - 1];

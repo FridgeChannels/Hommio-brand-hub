@@ -50,7 +50,7 @@ test('RealVoice names the Analytics report and the Resources entry on both chann
       }, { report: 'RealVoice', accessibleName: 'RealVoice', entry: 'RealVoice' });
       await entry.click();
       await page.waitForURL(origin + '/brand/resources/community');
-      await page.getByRole('main').getByRole('heading', { name: 'RealVoice', exact: true, level: 1 }).waitFor();
+      await page.getByRole('main').getByRole('heading', { name: channel === 'dtc' ? 'Discovery' : 'RealVoice', exact: true, level: 1 }).waitFor();
       await page.getByRole('navigation', { name: 'Breadcrumb' }).getByText('RealVoice', { exact: true }).waitFor();
       assert.equal(await entry.getAttribute('aria-current'), 'page');
       const savedKeyword = page.getByRole('button', { name: 'Remove RealVoice fixture', exact: true });

@@ -1,5 +1,23 @@
 # 这一版
 
+2026-12-08 · F10／D19 Quikr DTC 链接保存前执行磁贴域名和追踪校验。列表展示已存链接的具体失效原因，Shopify settings 可查看和重新验证当前店铺域名。沿用固定服务入口撤下及 Amazon 保存行为。
+
+2026-12-08 · F10 Quikr 列表在 User Intent 后新增 Destination Name。Destination Link 列展示地址和链接状态。
+
+2026-12-08 · F10 Quikr 页头新增按钮显示 Add User Intent。
+
+2026-12-08 · F10 Quikr 订阅意图统一用 Edit 打开请求配置弹窗，并用 Save 保存。
+
+2026-12-08 · F10 Quikr 的订阅意图缺链接时显示 Needs link。
+
+2026-12-08 · F10 Quikr 的 Edit request configuration 弹窗使用 Save 按钮。
+
+2026-12-08 · F10 Quikr 移除 Brand links 占位行，已保存的自定义意图以各自名称列在 User Intent 下。
+
+2026-12-08 · F10 Quikr 列表第一列显示 User Intent，页头新增按钮显示 Add Intent。
+
+2026-12-08 · F10 Quikr 在 DTC 列表直接显示九项订阅意图，缺少公开链接的项可从列表配置。自定义 Add Intent 弹窗保留名称、说明、关键词和地址，使用 Confirm 保存。
+
 验收使用 [Brand Hub 菜单清单](brand-hub-menu-contract.md#以消费者体验为准的-brand-hub-菜单验收清单)。先确认正式消费者体验的结果，再核对对应菜单、权限和库表。订单、履约和账号用对正式体验的前置条件验收。
 
 2026-12-08 · D07 问卷详情面包屑显示已保存名称，结果页在名称后显示 Survey Results，并可通过问卷名称返回详情。
@@ -1645,3 +1663,26 @@ Brand identity 的 DTC／Amazon 页面移除 Extract website colors 和该入口
 用户确认每日任务改为 GPT 云端运行。每日 RPC 使用已授权的 Supabase 管理连接或 Hommio 服务身份。部署共享库后，按现存 QA 规则实跑一次并从 Library 核对公开作者资料。
 
 共享库部署与 Supabase 连接人工验收已通过。云端任务的创建、启用和定时实际运行待网页版登录后验证。
+
+
+### 2026-12-08 · DTC RealVoice 两页与每日抓取状态（可开发）
+
+正式 DTC RealVoice 保留 Discovery 和 Content Library 两页，取消第三步 Consumer Preview。Discovery 用单列表单和独立的保存、查看内容库按钮。每日任务实际开始后显示真实进度状态和时间，完成显示新增条数，失败或中断显示上次成功时间。内容库按现有接口的 15 个字段逐列呈现，支持平台过滤和正文展开。验收规则及渠道范围见开发清单。
+
+2026-12-08 · DTC RealVoice Discovery 提交必填校验（可开发）。平台至少选一项，关键词、标签和账号至少填一项。平台及搜索条件组标红星，保存时就地提示并聚焦首个缺项，接口同时阻止缺项写入。View content library 可独立打开。
+
+2026-12-08 · DTC RealVoice 独立页签与明日规则（可开发）。两个页签可独立进入。抓取中默认锁定 Discovery；使用 Update rules for tomorrow 单独保存次日规则，在当前任务和今天重试中继续使用原规则。
+
+2026-12-08 · DTC RealVoice 内容库按北京时间的抓取日期显示数量（可开发）。日期由运行记录确定，平台筛选同步更新计数。选日期查看现有 15 列，已完成且零新增的日期显示 0，旧的未归档内容单列。
+
+2026-12-08 · DTC RealVoice Discovery 底部保存（可开发）。Save settings 和已安排规则的保存操作位于 Accounts 下方，保留必填提示与焦点定位。
+
+2026-12-08 · DTC RealVoice 已选平台 Logo（可开发）。Discovery 平台选择器收起时按已选项显示现有 Logo 和名称，窄窗口或缩放时在控件内换行。
+
+2026-12-08 · DTC RealVoice 内容库将 All Platforms 缩为 All，返回 Discovery 使用顶部页签。
+
+2026-12-08 · DTC RealVoice 内容库 Platform 列同时显示平台 Logo 和名称，商品评价使用通用商品图标。
+
+2026-12-08 · DTC Shopify settings 把已验证域名作为 Store domains 标签排在 Shopify URL 旁，移除独立区块和重新验证按钮。Quikr 核对入口指向标签位置。
+
+2026-12-08 · D02 移除 Brand identity 的 Official Website。通用品牌网址统一取当前品牌有效 Shopify 绑定的 Shopify URL，当前无有效绑定时为空。沿用消费者接口字段和各专属链接的配置。

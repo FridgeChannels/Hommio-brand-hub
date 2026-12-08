@@ -224,7 +224,7 @@
       currentSession=state.scene.session+'/'+state.mode+'/'+(++displayRevision);
       frame.contentWindow.postMessage({type:'hommio-for-you-show',session:currentSession,expiresAt:state.scene.expiresAt,
         ...(focusMore?{section:'more'}:{}),
-        home:view.home,index:state.index,appearance:draft&&state.appearance?{name:state.appearance.name,logoUrl:state.appearance.logo,wordmarkUrl:state.appearance.wordmark,websiteUrl:state.appearance.website,primaryColor:state.appearance.primaryColor,secondaryColor:state.appearance.secondaryColor}:undefined},origin);
+        home:view.home,index:state.index,appearance:draft&&state.appearance?{name:state.appearance.name,logoUrl:state.appearance.logo,wordmarkUrl:state.appearance.wordmark,primaryColor:state.appearance.primaryColor,secondaryColor:state.appearance.secondaryColor}:undefined},origin);
     }
     async function refresh(){
       const serial=++state.serial;

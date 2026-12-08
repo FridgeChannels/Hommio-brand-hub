@@ -9,8 +9,8 @@ vi.mock('../../src/api/tenant-context.js', () => ({ getRequestBrandInfoContext: 
 vi.mock('../../src/clients/supabase.client.js', () => ({ getSupabase: mocks.database }));
 vi.mock('../../src/brand-collect/lib/storage.js', () => ({ uploadImage: mocks.upload }));
 
-const brand = {brandName:'First Brand',brandLogo:'https://images.test/logo.png',brandWordmarkUrl:'https://images.test/wordmark.png',brandWebsite:'https://shop.test/',primaryColor:'#123456',secondaryColor:'#AABBCC'};
-const stored = {brand_name:'First Brand',brand_logo_url:brand.brandLogo,brand_wordmark_url:brand.brandWordmarkUrl,website_url:brand.brandWebsite,primary_color:'#123456',secondary_color:'#AABBCC'};
+const brand = {brandName:'First Brand',brandLogo:'https://images.test/logo.png',brandWordmarkUrl:'https://images.test/wordmark.png',primaryColor:'#123456',secondaryColor:'#AABBCC'};
+const stored = {brand_name:'First Brand',brand_logo_url:brand.brandLogo,brand_wordmark_url:brand.brandWordmarkUrl,primary_color:'#123456',secondary_color:'#AABBCC'};
 const rpc=vi.fn(), upsert=vi.fn();
 async function invoke(method: string, payload = {}, logoSample = false) {
   const req=Object.assign(Readable.from([Buffer.from(JSON.stringify(payload))]),{method}) as unknown as IncomingMessage;
@@ -33,20 +33,20 @@ afterEach(()=> {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
-it('saves all six fields for the authenticated brand without existing cards, and clears its logos',async()=>{
-  expect(await run('POST',{...brand,customerId:99})).toMatchObject({status:200});
+it('saves only appearance fields for the authenticated brand and ignores retired website input',async()=>{
+  expect(await run('POST',{...brand,customerId:99,brandWebsite:'https://old.example/'})).toMatchObject({status:200});
   expect(upsert).toHaveBeenCalledWith({...stored,customer_id:826},{onConflict:'customer_id'});
   expect((await run('POST',{...brand,brandWordmarkUrl:'',brandLogo:''})).status).toBe(200);
   expect(upsert.mock.lastCall?.[0]).toMatchObject({brand_logo_url:null,brand_wordmark_url:null});
 });
 it('reads the same scoped presentation used by the live card and preview',async()=>{
-  rpc.mockResolvedValue({data:{name:brand.brandName,logoUrl:brand.brandLogo,wordmarkUrl:brand.brandWordmarkUrl,websiteUrl:brand.brandWebsite,primaryColor:brand.primaryColor,secondaryColor:brand.secondaryColor},error:null});
-  expect((await run('GET')).body.brand).toEqual({...brand,website:brand.brandWebsite,brandWebsite:undefined});
+  rpc.mockResolvedValue({data:{name:brand.brandName,logoUrl:brand.brandLogo,wordmarkUrl:brand.brandWordmarkUrl,websiteUrl:'https://brand.myshopify.com/',primaryColor:brand.primaryColor,secondaryColor:brand.secondaryColor},error:null});
+  expect((await run('GET')).body.brand).toEqual(brand);
   expect(rpc).toHaveBeenCalledWith('hommio_brand_appearance',{p_customer:826});
 });
 it('provides workspace branding and theme to a bound read-only member',async()=>{
   mocks.context.mockResolvedValue({customerId:826,status:4});
-  rpc.mockResolvedValue({data:{name:brand.brandName,logoUrl:brand.brandLogo,wordmarkUrl:brand.brandWordmarkUrl,websiteUrl:brand.brandWebsite,
+  rpc.mockResolvedValue({data:{name:brand.brandName,logoUrl:brand.brandLogo,wordmarkUrl:brand.brandWordmarkUrl,websiteUrl:'https://brand.myshopify.com/',
     primaryColor:brand.primaryColor,secondaryColor:brand.secondaryColor},error:null});
   expect(await run('GET')).toEqual({status:200,body:{brand:{brandName:brand.brandName,brandLogo:brand.brandLogo,
     primaryColor:brand.primaryColor,secondaryColor:brand.secondaryColor},canSave:false}});
@@ -81,7 +81,7 @@ it('makes a bounded same-origin sample of the authenticated brand’s managed lo
   expect((await invoke('GET',{},true)).status).toBe(413);
 });
 it('rejects malformed themes, unsafe images, and unauthorized edits before writes or uploads',async()=>{
-  for(const edit of [{brandName:' '},{brandWordmarkUrl:'javascript:alert(1)'},{brandLogo:'data:image/svg+xml;base64,aaaa'},{primaryColor:'#123'},{brandWebsite:'https://pass@x.test'}]){
+  for(const edit of [{brandName:' '},{brandWordmarkUrl:'javascript:alert(1)'},{brandLogo:'data:image/svg+xml;base64,aaaa'},{primaryColor:'#123'}]){
     expect((await run('POST',{...brand,...edit})).status).toBe(400);
   }
   mocks.context.mockResolvedValue({customerId:826,status:2});

@@ -172,6 +172,11 @@ main:has(>.in-provider-config) .page-head>p{font-size:13px}
 .in-config-section > header{margin-bottom:20px}
 .in-config-section h2{margin:0;font-family:inherit;font-size:20px;font-weight:600;line-height:1.25;letter-spacing:0}
 .in-config-desc{margin-top:6px;color:var(--config-secondary)}
+.in-shop-url-domains{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));align-items:start;gap:16px}
+.in-store-domains{display:grid;min-width:0;gap:6px;scroll-margin-top:var(--space-5);color:var(--config-secondary)}
+.in-store-domains>span{font-weight:500}
+.in-store-domain-tags{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
+.in-store-domain-tags>li{max-width:100%;padding:7px 11px;border-radius:8px;background:var(--accent-soft);color:var(--accent-deep);overflow-wrap:anywhere}
 .in-config-desc ul{margin:8px 0 0;padding-inline-start:1.25rem}
 .in-config-desc code,.in-config-hint,.in-config-store,
 .in-config-copy input,.in-config-field input{font-family:var(--config-mono)}

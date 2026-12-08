@@ -11,13 +11,26 @@ vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: database }
 
 const path = "/api/admin/community";
 const tables = {
-  hommio_community_discovery_run: [{ customer_id: 42, channel: "dtc", criteria_revision: 1, status: "completed", inserted_count: 1 }],
+  hommio_community_discovery_run: [
+    { customer_id: 42, channel: "dtc", id: "run-a", status: "completed", scheduled_on: "2026-12-08" },
+    { customer_id: 42, channel: "dtc", id: "run-empty", status: "completed", scheduled_on: "2026-12-07" },
+    { customer_id: 42, channel: "dtc", id: "run-legacy", status: "completed", scheduled_on: null, finished_at: "2026-12-05T17:00:00Z" },
+    { customer_id: 42, channel: "dtc", id: "run-failed", status: "failed", scheduled_on: "2026-12-04" },
+    { customer_id: 99, channel: "dtc", id: "run-foreign", status: "completed", scheduled_on: "2026-12-10" },
+  ],
+  hommio_community_post: [
+    { customer_id: 42, channel: "dtc", id: "own-post", discovery_run_id: "run-a" },
+    { customer_id: 42, channel: "dtc", id: "legacy-post", discovery_run_id: "run-legacy" },
+    { customer_id: 42, channel: "dtc", id: "hidden-post", discovery_run_id: "run-a" },
+  ],
   hommio_community_setting: [
     { customer_id: 42, channel: "dtc", enabled: true, sync_enabled: false, mode: "custom", sources: ["instagram"], tags: ["almond"], discovery_revision: 1, discovery_criteria: { platforms: ["TikTok"], keywords: ["Protein bar"], hashtags: ["#MOSH"], accounts: ["@mosh"] } },
     { customer_id: 99, channel: "dtc", enabled: true, sync_enabled: false, mode: "default", sources: [], tags: [] },
   ],
   hommio_visible_community_post: [
-    { customer_id: 42, channel: "dtc", id: "own-post", title: "From the test catalog", product_title: "Almond" },
+    { customer_id: 42, channel: "dtc", id: "own-post", title: "From the test catalog", product_title: "Almond", source: "instagram", posted_at: "2026-10-01T12:00:00Z" },
+    { customer_id: 42, channel: "dtc", id: "legacy-post", title: "Older sync", source: "youtube", posted_at: "2026-10-02T12:00:00Z" },
+    { customer_id: 42, channel: "dtc", id: "untimed", title: "No capture record", source: "instagram", posted_at: null },
     { customer_id: 99, channel: "dtc", id: "other-brand" },
     { customer_id: 42, channel: "amazon", id: "other-channel" },
   ],
@@ -29,8 +42,12 @@ const tables = {
 };
 
 let requests: { table: string; method: string }[];
+let includeHistory: boolean;
+let bulkPosts: {customer_id:number;channel:string;id:string;source:string;posted_at:string}[];
 beforeEach(() => {
   requests = [];
+  includeHistory = false;
+  bulkPosts = [];
   const rowsByTable = structuredClone(tables);
   authorize.mockReset().mockResolvedValue(42);
   writable.mockReset().mockResolvedValue(undefined);
@@ -41,21 +58,29 @@ beforeEach(() => {
         const table = url.pathname.split("/").at(-1) as keyof typeof tables;
         requests.push({ table, method: init?.method ?? "GET" });
         if (!rowsByTable[table]) return Response.json({ message: "Unexpected table" }, { status: 404 });
-        const rows = rowsByTable[table].filter(row => url.searchParams.get("customer_id") === `eq.${row.customer_id}` &&
+        const bulk = table === "hommio_visible_community_post" ? bulkPosts :
+          table === "hommio_community_post" ? bulkPosts.map(post=>({...post,discovery_run_id:"run-a"})) : [];
+        const rows = [...rowsByTable[table],...bulk].filter(row => url.searchParams.get("customer_id") === `eq.${row.customer_id}` &&
           url.searchParams.get("channel") === `eq.${row.channel}` &&
           (!url.searchParams.has("enabled") || ("enabled" in row && url.searchParams.get("enabled") === `eq.${row.enabled}`)) &&
-          (!url.searchParams.has("mode") || ("mode" in row && url.searchParams.get("mode") === `eq.${row.mode}`)));
+          (!url.searchParams.has("mode") || ("mode" in row && url.searchParams.get("mode") === `eq.${row.mode}`)) &&
+          (!url.searchParams.has("status") || ("status" in row && url.searchParams.get("status") === `eq.${row.status}`)) &&
+          (!url.searchParams.has("id") || ("id" in row && url.searchParams.get("id")!.slice(4, -1).split(",").includes(row.id))));
         if (init?.method === "PATCH") {
           for (const row of rows) Object.assign(row, JSON.parse(String(init.body)));
           return Response.json(rows[0] ?? null);
         }
-        return Response.json(rows);
+        const result = !includeHistory && table === "hommio_visible_community_post" ?
+          rows.filter(row => !("id" in row) || !["legacy-post","untimed"].includes(row.id)) : rows;
+        const offset = Number(url.searchParams.get("offset") || 0);
+        const limit = Number(url.searchParams.get("limit") || result.length);
+        return Response.json(result.slice(offset,offset+limit));
       },
     },
   }));
 });
 
-async function request(channel = "dtc", method = "GET", payload = {}) {
+async function request(channel = "dtc", method = "GET", payload = {}, view = "live") {
   let status = 0;
   let body: unknown;
   const setHeader = vi.fn();
@@ -66,7 +91,7 @@ async function request(channel = "dtc", method = "GET", payload = {}) {
   } as unknown as ServerResponse;
   const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(payload))]), { method }) as unknown as IncomingMessage;
   await handleAdminCommunityApi(req, res, path,
-    new URL(`http://localhost${path}?view=live&channel=${channel}&customer_id=99`));
+    new URL(`http://localhost${path}?view=${view}&channel=${channel}&customer_id=99`));
   return { status, body, setHeader };
 }
 
@@ -136,9 +161,96 @@ it("saves an authorized Discovery revision for the session brand without accepti
   expect(rpc).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  [[], [], "Select at least one platform. Enter at least one keyword, hashtag or account."],
+  [["Instagram"], [], "Enter at least one keyword, hashtag or account."],
+  [[], ["Trail Oats"], "Select at least one platform."],
+])("rejects incomplete Discovery criteria before writing (platforms %j, keywords %j)", async (platforms, keywords, error) => {
+  const rpc = vi.fn().mockResolvedValue({ data: { revision: 2 } });
+  database.mockReturnValue({ rpc });
+  expect(await request("dtc", "POST", {
+    action: "save-discovery", revision: 1, criteria: { platforms, keywords, hashtags: [], accounts: [] },
+  })).toMatchObject({ status: 400, body: { error } });
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+it.each([
+  { keywords: ["Trail Oats"] }, { hashtags: ["#TrailOats"] }, { accounts: ["@trailoats"] },
+])("accepts each Discovery search field on its own (%j)", async search => {
+  const criteria = { platforms: ["Instagram"], keywords: [], hashtags: [], accounts: [], ...search };
+  const rpc = vi.fn().mockResolvedValue({ data: { revision: 2, criteria } });
+  database.mockReturnValueOnce({ rpc });
+  expect(await request("dtc", "POST", { action: "save-discovery", revision: 1, criteria }))
+    .toMatchObject({ status: 200, body: { discovery: { criteria, revision: 2 } } });
+  expect(rpc).toHaveBeenCalledTimes(1);
+});
+
 it("makes Discovery the sole hosted DTC editor and connects it to persisted settings", () => {
   const source = readFileSync(new URL("../../docs/design/brand-hub-v1.1/community.js", import.meta.url), "utf8");
   expect(source).not.toContain("community-collection-settings");
   expect(source).toContain("save-discovery");
   expect(source).not.toContain("start-discovery");
+});
+
+it("reads daily sync status for the session brand using a dedicated read-only view", async () => {
+  const summary = { status: "running", startedAt: "2026-12-08T01:00:00Z", lastSuccessAt: null };
+  const rpc = vi.fn().mockResolvedValue({ data: summary, error: null });
+  database.mockReturnValueOnce({ rpc });
+  expect(await request("dtc", "GET", {}, "discovery-status")).toMatchObject({ status: 200, body: { syncStatus: summary } });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_community_daily_status", { p_customer: 42 });
+  expect((await request("amazon", "GET", {}, "discovery-status")).status).toBe(400);
+  expect((await request("dtc", "POST", {}, "discovery-status")).status).toBe(405);
+});
+
+it("reads only saved settings or posts for the corresponding DTC RealVoice page", async () => {
+  await request("dtc", "GET", {}, "live&scope=discovery");
+  expect(requests.map(row => row.table)).toEqual(["hommio_community_setting"]);
+  requests.length = 0;
+  expect((await request("dtc", "GET", {}, "live&scope=library")).body).toMatchObject({ enabled: true, posts: [{ id: "own-post" }] });
+  expect(requests.map(row => row.table).sort()).toEqual([
+    "hommio_community_discovery_run","hommio_community_post","hommio_community_setting",
+    "hommio_visible_community_post","hommio_visible_community_post",
+  ]);
+});
+
+it("saves a separate future rule and rejects an in-flight ordinary save", async () => {
+  const criteria = {platforms:["YouTube"],keywords:["Mosh"],hashtags:[],accounts:[]};
+  const nextRules = {effectiveOn:"2026-12-09",revision:5,criteria};
+  const rpc = vi.fn().mockResolvedValueOnce({data:{error:"running"},error:null})
+    .mockResolvedValueOnce({data:{criteria,revision:4,nextRules},error:null});
+  database.mockReturnValue({rpc});
+  expect((await request("dtc","POST",{action:"save-discovery",criteria,revision:4})).status).toBe(409);
+  expect(await request("dtc","POST",{action:"save-next-discovery",criteria,revision:4,nextRevision:null})).toMatchObject({
+    status:200,body:{discovery:{revision:4,nextRules}},
+  });
+  expect(rpc).toHaveBeenLastCalledWith("hommio_save_next_community_discovery",{
+    p_customer:42,p_revision:4,p_next_revision:null,p_criteria:criteria,
+  });
+});
+
+it("reports every completed capture date and counts only visible posts in the selected platform and date", async () => {
+  includeHistory = true;
+  const response = await request("dtc","GET",{},"live&scope=library");
+  expect(response.body).toMatchObject({library:{day:"2026-12-08",days:[
+    {date:"2026-12-08",count:1},{date:"2026-12-07",count:0},{date:"2026-12-06",count:1},{date:"unknown",count:1},
+  ],count:1},posts:[{id:"own-post",posted_at:"2026-10-01T12:00:00Z"}]});
+  const filtered = await request("dtc","GET",{},"live&scope=library&platform=YouTube&date=2026-12-07");
+  expect(filtered.body).toMatchObject({library:{day:"2026-12-07",count:0,days:[
+    {date:"2026-12-08",count:0},{date:"2026-12-07",count:0},{date:"2026-12-06",count:1},
+  ]},posts:[]});
+  const legacy = await request("dtc","GET",{},"live&scope=library&date=2026-12-06");
+  expect(legacy.body).toMatchObject({library:{day:"2026-12-06"},posts:[{id:"legacy-post"}]});
+});
+
+it("keeps accurate daily totals when the projected inventory and detail table both span multiple pages", async () => {
+  bulkPosts = Array.from({length:425},(_,index)=>({
+    customer_id:42,channel:"dtc",id:"bulk-"+String(index).padStart(3,"0"),source:"instagram",posted_at:"2026-10-02T00:00:00Z",
+  }));
+  const result = await request("dtc","GET",{},"live&scope=library&date=2026-12-08&page=18");
+  expect(result.body).toMatchObject({
+    library:{day:"2026-12-08",total:426,count:426,page:18,pageCount:18,days:[
+      {date:"2026-12-08",count:426},{date:"2026-12-07",count:0},{date:"2026-12-06",count:0},
+    ]},
+    posts:[{id:"own-post"}],
+  });
 });

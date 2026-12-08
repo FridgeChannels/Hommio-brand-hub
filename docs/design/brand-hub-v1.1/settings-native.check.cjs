@@ -46,6 +46,10 @@ async function run() {
     const callbackUrl='https://example.test/shopify/customer/callback';
     const registeredUrl='https://cards.example.test/shopify/customer/callback';
     const config={ legacyCustomerCallbackUrl:callbackUrl, consumerCustomerCallbackUrl:registeredUrl, shopifyOAuthAppConfigured:true, shopifyStoreSelectionConfigured:true, shopify:null, klaviyo:{oauthAppConfigured:true} };
+    await page.route('**/api/admin/storefront?view=verified-domains',route=>route.fulfill({json:{
+      domains:config.shopify?.shopDomain ? [config.shopify.shopDomain] : [],
+      connected:Boolean(config.shopify?.shopDomain),canVerify:canWrite && Boolean(config.shopify?.shopDomain),
+    }}));
     await page.route('**/api/brand-config*', route => {
       const req=route.request();
       const body=req.postDataJSON();

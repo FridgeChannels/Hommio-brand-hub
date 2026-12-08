@@ -4257,3 +4257,145 @@
 
 - 拉取。主分支从 62a1512 快进至 39865fb。合并重叠文件时保留本地 RealVoice 和 Banner 命名，采用 12 月 7 日的每日采集、单独保存设置和 Next 流程。合并开发清单、本版范围、功能记录和表结构记录，保留两边的独有条目。
 - 验证。类型检查、关联 Vitest 66 项及隔离的 Community 数据库测试通过。4180 受控 Chromium 的 RealVoice 7 项通过。DTC 已保存关键词直达／侧栏为 92–110／137–179 ms，Library 作者名称为 72–105／47–65 ms，Preview 帖子为 62–75／58–61 ms。Banner 已存 Audience 名称直达／步骤切换为 76–162／33–46 ms。Audience Builder 套件 11 项通过，旧卡条件和新建 Survey 表单两个用例仍未通过，受控会话中分别停在 Saved card conditions 和空问题列表。真实商家数据和云端定时回写待验。
+
+### 2026-12-08 · F10 Quikr 订阅意图列表和 Add Intent
+
+- 需求与规格。按 Quikr 六处批注把 12 月 4 日 DTC 弹窗的九项订阅模板移至列表。待配置仅在后台呈现，使用原发布接口保存明确提供的链接。自定义新增仍由页头进入。开发清单和本版范围已登记。
+- 红测。4180 受控 Chromium 在已读配置的 DTC 页面找不到 Subscription intents 列表，按预期失败。
+- 实现。quikr-destinations.js 把九项预设渲染为 DTC 列表行，合并已保存同名链接。缺少公开地址的项显示 Needs configuration，只有运营确认后才用现有接口保存。新增弹窗移除 Capability 和模板说明，Description 提示用客户目的和适用场景帮助 Quikr 匹配。首次预设保存使用稳定 UUID，库表文档记录现有字段用法。
+- 实操。4180 Tuft & Paw DTC 的九项均待配置；检查 Add Intent、说明和 Confirm，从 Skip the next delivery 的 Configure 打开预填表单并取消。以已有 Order support 链接计时，直达刷新 378–501 ms，侧栏切入 520 ms；九项默认列表首行直达 394–909 ms，侧栏切入 405 ms。含浏览器控制开销。已配置预设的写入和回读使用受控链接。
+- 验证。quikr-destinations Chromium 12/12，覆盖同名旧链接更新、缺少或不可用的链接、保存重试、刷新回读、渠道、权限和 809／1106／1920 px 及 890 px 的 150% 缩放。受控已有物流链接直达／侧栏 82／49 ms。Quikr API、搜索指南和消费卡定向 Vitest 49/49，类型、脚本语法和差异检查通过。
+
+### 2026-12-08 · F10 Quikr 列名与新增按钮
+
+- 需求与规格。按列表批注将首列命名为 User Intent。核对前项代码，正式页新增按钮已用 Add Intent，本轮复验它打开同名弹窗。已登记开发清单和本版范围。
+- 红测。4180 受控浏览器首列仍显示 Capability，User Intent 断言按预期失败。
+- 实现。通过共享列头将首列及其帮助按钮改为 User Intent，更新说明，以客户想做的事情描述该列。
+- 实操与验证。4180 Tuft & Paw DTC 中确认第一列为 User Intent，点击页头 Add Intent 打开同名弹窗，取消后返回列表。已存 Order support 链接直达刷新 375–481 ms、侧栏切入 513 ms，含浏览器控制开销。Quikr 浏览器回归 12/12，覆盖桌面和窄窗、按钮及表头帮助。类型、语法和差异检查通过。
+
+### 2026-12-08 · F10 Quikr 移除 Brand links 占位行
+
+- 需求与规格。按 Quikr 列表批注移除 Brand links 占位行。自定义意图有实际记录时以名称作为 User Intent 行，并沿用原编辑。已登记开发清单和本版范围，取代先前将 Brand links 作为列表行的安排。
+- 红测。4180 受控 Chromium 的空数据分支仍出现一条 Brand links，断言按预期失败。
+- 实现。quikr-destinations.js 删除空行和 Brand links 合并表头，有自定义意图时以实际名称渲染独立行，链接及编辑复用原入口。
+- 实操与验证。4180 Tuft & Paw DTC 页面没有 Brand links 行或空提示，九项订阅意图可见。Add Intent 正常打开和取消。已保存 Order support 地址直达刷新 370–477 ms、侧栏切入 513 ms，含浏览器控制开销。Chromium 回归 12/12，含受控自定义意图新增、以名称定位编辑、刷新回读、渠道和权限。类型、脚本语法和差异检查通过。
+
+### 2026-12-08 · F10 Quikr 请求配置 Save 文案
+
+- 需求与规格。按 Order support 编辑弹窗批注，Edit request configuration 的 Save changes 改为 Save。已登记开发清单和本版范围。
+- 红测。正式 Quikr 受控浏览器打开请求配置弹窗后找不到 Save，按预期失败。
+- 实现。共用请求配置弹窗按钮改为 Save，同步直接编辑和 Setup 引导的浏览器断言。
+- 实操与验证。4180 Tuft & Paw DTC 的 Order support 弹窗显示 Save，已有地址可读，未编辑时按钮禁用。取消后返回列表。真实地址直达刷新 378–397 ms、侧栏切入 520 ms。Quikr 浏览器回归 12/12，Setup 引导和样例订阅保存 2/2。样例回归通过现有 Override 控件进入编辑。类型、语法及差异检查通过。
+
+### 2026-12-08 · F10 Quikr 统一 Needs link 标签
+
+- 需求与规格。按订阅意图状态批注，改用 Quikr 已有的 Needs link，取代 12 月 8 日订阅意图列表的 Needs configuration。已登记开发清单和本版范围。
+- 红测。受控 Chromium 的 Skip the next delivery 行未找到 Needs link，按预期失败。
+- 实现。固定入口和订阅意图在缺可用链接时共用 Needs link 警示标签，保留现有链接判断和配置入口。
+- 实操与验证。4180 Tuft & Paw DTC 的 Cancel a subscription 和 Track an order 使用同一 Needs link 警示标签，Configure 正常打开和取消。已存 Order support 地址直达刷新 485–504 ms、侧栏切入 512 ms，含浏览器控制开销。Chromium 回归 12/12，覆盖链接缺失、不可用、配置后回读。类型、语法及差异检查通过。
+
+### 2026-12-08 · F10 Quikr 订阅意图统一 Edit
+
+- 需求与规格。按订阅意图行两处批注，将 Configure 改为 Edit，复用固定服务的 Edit request configuration 弹窗及 Save 按钮。已登记开发清单和本版范围。
+- 红测。受控 Chromium 的待配置订阅意图行只提供 Configure，查找 Edit 的断言按预期失败。
+- 实现。订阅意图行统一使用 Edit。首次与后续编辑复用请求配置弹窗和 Save，沿用已有名称、说明、关键词预填及链接写回路径。
+- 实操与验证。4180 Tuft & Paw DTC 点开 Cancel a subscription 和 Order support 的 Edit，均显示 Edit request configuration 和 Save，对应名称各自回读，实操以取消结束。已存售后地址直达刷新 397–504 ms，侧栏切入 524 ms。Chromium 回归 12/12，覆盖已有及缺链接的订阅意图、保存失败重试及回读。类型、语法和差异检查通过。
+
+### 2026-12-08 · F10 Quikr 页头 Add User Intent
+
+- 需求与规格。按右上角按钮批注将列表入口改为 Add User Intent，沿用该按钮打开的 Add Intent 弹窗。已登记开发清单和本版范围。
+- 红测。受控 Chromium 的旧列表找不到 Add User Intent 按钮，按预期失败。
+- 实现。更新 Quikr 页头按钮文案，复用现有权限、处理器及弹窗。
+- 实操与验证。4180 Tuft & Paw DTC 点击 Add User Intent 打开 Add Intent，Cancel 返回列表。已存售后地址直达刷新 504 ms，侧栏切入 393 ms。定向 Chromium 3/3，涵盖新增、编辑、权限及列表入口。语法和差异检查通过。
+
+### 2026-12-08 · F10 Quikr Destination Name 列
+
+- 需求与规格。按表头批注在 User Intent 后加 Destination Name，把原 Destination Link 内的名称迁至独立列。沿用编辑弹窗中的名称及实际地址，已登记开发清单和本版范围。
+- 红测。4180 受控列表仍显示四列，包含 Destination Name 的表头顺序断言按预期失败。
+- 实现。列表新增名称列，复用编辑器使用的名称。链接列继续展示地址及状态，载入和错误行使用五列布局，长名称在单元格内换行。
+- 实操与验证。4180 Tuft & Paw DTC 的 Order support 行在 Destination Name 显示 Order help，与编辑框回读一致，链接与状态显示在 Destination Link。名称直达刷新 373–491 ms、侧栏切入 513 ms。Chromium 回归 12/12，涵盖名称保存和刷新回读、缺链接、样例、加载错误及桌面窄窗和 150% 缩放。类型、语法及差异检查通过。
+
+### 2026-12-08 · F10／D19 Quikr DTC 链接校验和店铺域名
+
+- 需求与规格。用户确认保存前阻挡不可用于磁贴的链接，保存后明确失败原因和域名核对入口。已登记开发清单和本版范围，更新「F10 Quikr 统一 Needs link 标签」对已有失效链接的显示约定。沿用空链接标签、撤下和现有消费者校验政策。
+- 红测。Quikr API 对预校验返回 Unknown action，Chromium 对已存失效地址找不到 Store domain not verified。两条新增验收均按预期失败。
+
+
+### 2026-12-08 · DTC RealVoice 两页与每日抓取状态
+
+- 需求与规格。用户确认两页布局、内容库全部 15 个字段单列及真实抓取中反馈。核对「2026-12-07 · DTC Community 每日采集与作者资料」并更新开发清单和本版范围。用隔离数据库、4180 Chromium 和已授权品牌的实际页面验收。
+- 红测。4180 浏览器复现第三步和缺少内容库明确入口；API 测试复现没有独立状态读取和首屏按页加载；隔离库复现缺少每日开始与状态迁移。
+- 实现。community.js／community.css 仅为正式 DTC 渲染两页。Discovery 把保存和内容库入口放到首屏，独立读取后台同步状态，轮询更新保留输入焦点和值。内容库用共享表格、15 列和详情抽屉。hub.js 更新面包屑，first-resource-read.js、resources.js 与 admin-community.ts 按页读取。
+- 数据库。20261208050000 增加实际开始时间和开始／回传 RPC。复用租约、旧修订保护和已发布内容规则，以服务端权限验证失败、重试、过期、昨日成功、零新增和非零新增。更新表结构及云端任务交接说明。
+- 实操。4180 Tuft & Paw DTC 真实内容库显示 Tuft & Paw OdorStop Litter Review 和 15 列。实点正文、Instagram 空筛选及清除，并往返两页。实际已存关键词直达／侧栏 384／512 ms，内容库实际首条标题直达／从 Discovery 切入 529／631 ms，含应用内浏览器控制开销。
+- 验证。类型检查、68 项相关 Vitest、1 项隔离数据库用例和 10 项 Chromium 用例通过。受控浏览器在 809／1280／1920 px 及 1150 px 150% 检查表格内滚动，内容库首条标题直达／切入 87–122／63–115 ms。共享库未应用本次迁移，当前实际状态显示 Sync status unavailable，云端任务应用新合同和真实定时回写待验。
+
+### 2026-12-08 · DTC RealVoice Discovery 必填提示与提交定位
+
+- 需求与规格。当前 RealVoice 页面按每日采集实际前提标记必填项，提交时给出逐项提示与首个缺项定位。核对「DTC RealVoice 两页与每日抓取状态」和每日任务筛选。两处必填为平台组及搜索条件组，关键词、标签、账号三选一。本条细化现有设置保存，保持内容库入口独立。已登记开发清单和本版范围。
+- 红测。`community-steps.check.cjs` 读取的星标数量为 0，预期为 2。`live-community.test.ts` 三种缺项分别进入保存 RPC，模拟响应为 200，预期均为 400。
+- 实现。`community.js` 和 `community.css` 标记两处必填，保存时显示缺项并链接提示、滚动定位、聚焦。补齐后即时清除对应提示。`admin-community.ts` 校验归一化后的条件，缺项返回 400，无需新迁移。
+- 实操。4180 Tuft & Paw DTC 的独立浏览器标签页显示两处星标。临时移除唯一的真实已保存关键词再点击 Save settings，显示搜索条件提示并聚焦 Keywords。刷新读回原词，受控浏览器验证补齐后三种条件各自能保存和回读。1280×720 实际已存关键词直达／侧栏切入 444／646 ms，含应用内浏览器控制开销。
+- 验证。`community-steps.check.cjs` 和 `community-live-workspace.check.cjs` 共 8 项通过。受控 809／1280／1920 px 和 1150 px／150% 的已存关键词直达／侧栏切入 135–222／96–170 ms。7 项保存及必填 API 定向测试、类型、语法和差异检查通过。扩展 Vitest 28 项通过，同期加入的明日规则接口待实现用例仍失败。
+
+### 2026-12-08 · F10／D19 Quikr DTC 链接校验和店铺域名（续）
+
+- 实现。Quikr 预校验和 DTC 写入共用磁贴出站规则，返回域名、公开地址、追踪和校验服务的具体错误。已有地址按当前配置计算结果，保留原地址和编辑入口。Shopify 设置读取同一组域名，重新验证只读取当前有效连接。Tuft & Paw 的公开 Storefront 接口未返回主域，改用现有 Shopify Admin 授权读取已连接店铺的 primaryDomain，实际返回 bmyvk3-td.myshopify.com。验证结果继续写现有 storefront 字段，无迁移。
+- 实操。4180 Tuft & Paw DTC 的 Order support 保留 https://11111.com/，同时显示 Store domain not verified 和域名核对入口。从列表进入 Shopify 看见已接受的 bmyvk3-td.myshopify.com。编辑弹窗中 11111.com 标红且 Save 禁用，填写已验证域名后 Save 启用，随后取消。正式记录未写入，重新验证写入和保存回读使用受控测试。
+- 验证。7 个相关 Vitest 文件 42/42，Quikr／集成 Chromium 16/16，订阅指引 1/1，类型、脚本语法和差异检查通过。受控浏览器验证重验后恢复现有地址、修改期间配置变化、重试和保存回读，覆盖 809／1440／1920 px 及 1150 px 150%。受控域名直达／切入 139／114 ms。真实 Quikr 地址直达／切入 474／455–556 ms，Shopify 域名直达 389／1940 ms、从 Quikr 进入 514／971 ms，含浏览器控制开销，Shopify 真实直达仍有波动。老的 Settings Native 检查在基线和本版均停在 Brand identity 的 Open preview。旧 Live Integrations 脚本默认以 8081 检查，未作为本次通过证据。
+
+### 2026-12-08 · DTC RealVoice 独立页签与明日规则
+
+- 需求与规格。按用户要求，两个视图改为独立页签。抓取中默认只读，显式进入明日规则编辑。更新「两页与每日抓取状态」及本版范围，复用已登记的必填校验。
+- 红测。4180 缺少平级页签；API 测试复现运行中的普通保存错误仍返回 200；隔离库复现没有未来规则迁移。
+- 实现。community.js 与共享导航样式使用两个平级页签。Discovery 收到运行状态后禁用字段，明日规则使用独立编辑、取消、保存和日期提示。admin-community.ts 验证会话、普通保存和未来保存，resources.js 读回计划。20261208060000 将未来规则和当前任务快照隔离，次日实际开始时转为生效规则。
+- 验证。类型检查、75 项相关 Vitest、1 项隔离数据库和 11 项 Chromium 用例通过。受控浏览器实点运行中锁定、另存、取消、刷新和页签往返；数据库核对当前回传、同日重试、版本冲突及次日切换。
+- 实操。4180 Tuft & Paw 真实会话已保存关键词直达／页签为 707／815 ms，实际帖子标题为 483／814 ms，含浏览器控制开销。受控 Chromium 在 809／1280／1920 px 及 1150 px 150% 缩放分别测得关键词直达／页签 100–129／45–62 ms 和帖子标题 85–90／115–132 ms。共享环境仍显示 Sync status unavailable，实际云端运行待迁移及任务开始接口上线后验收。
+
+### 2026-12-08 · DTC RealVoice 内容库按抓取日期统计
+
+- 需求与规格。品牌需要一眼看到每天抓到了多少内容。核对「两页与每日抓取状态」「独立页签与明日规则」和每日运行记录，更新开发清单和本版范围。首屏以实际抓取日期和对应数量可见为准。
+
+### 2026-12-08 · DTC RealVoice Discovery 底部保存
+
+- 需求与规格。按 4180 Save settings 的位置批注，把 Discovery 保存放到 Accounts 下方。核对「两页与每日抓取状态」「必填提示与提交定位」及「独立页签与明日规则」。底部操作覆盖两种编辑状态，抓取中的进入编辑按钮留在状态说明处。
+- 红测。4180 Chromium 复现 Save settings 位于 Accounts 帮助文字上方，按钮位置断言失败。
+- 实现。`community.js` 将编辑态的操作区排在字段后面，`community.css` 调整顶部间距。普通设置和未来规则复用同一底部保存区，只读态的进入编辑按钮继续跟随状态。
+- 实操。4180 Tuft & Paw DTC 在 1280×720 显示 Save settings 位于 Accounts 帮助文字下方 36 px。临时移除已存关键词并从底部点击保存，提示可见且聚焦 Keywords，刷新后读回原词。真实关键词直达／侧栏切入为 729／823 ms，含应用内浏览器控制开销。
+- 验证。`community-steps.check.cjs` 三项 Chrome 定向用例通过。覆盖 809／1280／1920 px、1150 px／150%、键盘顺序、缺项和受控规则保存，已存关键词直达／侧栏切入为 119–160／138–142 ms。脚本语法与 `git diff --check` 通过。全仓 `npm run typecheck` 当前在并行改动的内容库日期查询处报告两项类型错误。
+- 红测。API 用例复现未返回日期和数量，浏览器在 4180 找不到抓取日期。历史原帖发布时间故意与抓取日期不同以验证日期来源。
+
+### 2026-12-08 · DTC RealVoice 已选平台 Logo
+
+- 需求与规格。按 Discovery 收起选择器的已选项批注显示平台 Logo 与名称。核对「DTC Discovery 平台多选下拉框」，登记开发清单和本版范围。沿用六个本地图标、原选择顺序和保存路径。
+- 红测。4180 受控 Chromium 读到预选的 Instagram 名称，但找不到对应的带图标已选项。
+- 实现。`community.js` 的收起摘要复用下拉内的 Logo 资源，每项图标旁保留平台名称，勾选后原地重绘摘要。`community.css` 允许已选项在控件范围内换行。
+- 实操。4180 Tuft & Paw DTC 真实配置显示全部六个 Logo 和名称。实际取消 Reddit 后变为五个，勾回恢复六个，刷新读回原顺序。1280×720 从直达／侧栏切入到六个 Logo 和名称可见为 707／957 ms，含应用内浏览器控制开销。
+- 验证。四项定向 Chrome 用例通过，覆盖单选、六项、取消、键盘、保存回显、必填定位和 150% 缩放。类型检查、脚本语法和差异检查通过。
+- 实现。admin-community.ts 以可见帖子、运行关联及成功记录计算日期计数，按所选日期和平台读取最多 25 条详情。community.js／community.css 增加 Sync history、日期切换和空态。first-resource-read.js 及 resources.js 按条件读取；库表文档登记读取合同。
+- 实操。4180 Tuft & Paw DTC 真实记录为 12 月 8 日 1 条、12 月 7 日 0 条。实点零条日期、回到 12 月 8 日的原帖、筛选 Instagram 并清除。日期数量直达／Discovery 页签切入为 809／819 ms，零条日期切入 498 ms，含应用内浏览器控制开销。
+- 验证。类型检查和 77 项关联 Vitest 通过，含 426 条跨投影页和明细页的计数。9 项关联 Chromium 分次通过，最新复跑确认必填表单和日期用例。受控浏览器在 809／1280／1920 px 及 1150 px 150% 缩放的首条日期数量直达／页签切入分别为 101–121／48–64 ms。差异和脚本语法检查通过。
+
+### 2026-12-08 · DTC RealVoice 内容库精简筛选与返回入口
+
+- 需求与规格。按两条浏览器批注，确认顶部页签承担返回，全部平台文案缩为 All。核对「独立页签与明日规则」「内容库按抓取日期统计」。当前 4180 源码已移除重复返回按钮，补验其缺席。
+- 红测。4180 的日期内容库用例找不到 All，复现旧文案。实现。community.js 更新正式 DTC 两种内容库渲染，复用原筛选地址和日期选择。
+- 验证。两项 Chromium 专项通过，覆盖 809／1280／1920 px 和 1150 px 150% 缩放。日期数量直达／页签是 98–114／48–49 ms。4180 Tuft & Paw 实际通过 Instagram 筛选、点 All 恢复 12 月 8 日 1 条、顶部 Discovery 和 Content Library 往返。实测页签切入 828 ms，三次直达外部观测 689–1317 ms，含应用内浏览器控制开销。差异与语法检查通过。
+
+### 2026-12-08 · DTC RealVoice 内容库 Platform 图标
+
+- 需求与规格。按 Platform 列批注补充各平台图标。核对「内容库按抓取日期统计」和「已选平台 Logo」，沿用已存平台和现有图标，补充商品评价显示。
+- 红测。4180 Chromium 在 Platform 列找不到对应的 Instagram 图标。实现。community.js 让内容行、顶部筛选和 Discovery 复用平台图标生成，community.css 对齐图标与平台名。
+- 验证。4 项 Chromium 定向用例通过，覆盖六个图标解码、商品评价、缺值、Discovery 多选、表格内滚动及日期筛选。受控首个图标直达／页签为 100–194／99–148 ms，覆盖 809／1280／1920 px 与 1150 px 150%。4180 Tuft & Paw 实际 YouTube 图标显示为 18 px，推动页签切入为 910 ms，三次真实直达外部观测为 2382／730／715 ms，含浏览器控制开销。差异与脚本语法检查通过。
+
+### 2026-12-08 · DTC Shopify 设置店铺域名标签
+
+- 需求与规格。按 Shopify settings 批注，将已验证域名移到 Shopify URL 旁。核对「Quikr DTC 链接校验和店铺域名」，更新独立区块与重验按钮的展示约定。
+- 红测。4180 Tuft & Paw 实际页面仍显示独立区块与 Reverify store domain，Shopify URL 旁缺少标签。Quikr 浏览器用例补充双域名、定位与直达／切入计时；本地自动 Chromium 首次运行在启动阶段被系统权限拦截。
+- 实现。settings-native.js 在 Shopify URL 旁渲染已验证域名标签，insights.js 和 insights.css 移除旧区块并调整桌面布局，first-resource-read.js 复用首屏并行读取。Quikr 入口聚焦 Store domains，继续使用现有域名校验。
+- 验证。4180 Tuft & Paw 实际显示已验证域名，Quikr 的 Check store domains 可定位标签，Back to Quikr 返回后原校验提示仍显示。视口设为 809／1280／1920 px，窄窗换行且页面无横向溢出。真实域名两次直达为 784／1077 ms，两次由 Quikr 切入为 812／1063 ms，含浏览器操作开销，1 秒目标待稳定确认。`npm test -- tests/dashboard/quikr-store-domains.test.ts tests/dashboard/quikr-delivery-api.test.ts` 的 12 项通过，`npm run typecheck`、四份脚本语法检查和 `git diff --check` 通过。自动 Chromium 被 macOS 启动权限拦截，双域名、只读和 150% 缩放验收待跑。
+
+### 2026-12-08 · D02 官网使用绑定的 Shopify URL
+
+- 需求与规格。按 Brand identity 的 Official Website 批注移除字段，取代本日官网字段名称规则。核对消费者首页、正式预览、通用券及 Quikr 使用的品牌外观聚合，登记统一通过当前品牌的 Shopify URL 读取。
+- 红测。4180 实际仍显示 Official Website。API 测试复现旧字段还被读写，隔离数据库断言复现即使已有 Shopify 绑定也返回旧官网。

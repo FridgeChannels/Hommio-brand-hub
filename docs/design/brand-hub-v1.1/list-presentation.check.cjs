@@ -962,7 +962,7 @@ test('Banner offers creation for an empty channel and clearing for no matching b
   await page.getByRole('textbox',{name:'Banner name',exact:true}).waitFor();
 }));
 
-test('Banner, publication lists and Community place quantities below the content',()=>openLists(async (page,go)=>{
+test('Banner, publications and RealVoice show counts at their designated locations',()=>openLists(async (page,go)=>{
   await go('magnets/campaigns');
   await checkList(page,page.locator('main section:has(table)'),{title:'Banner',count:/1–25 of 26 banners/,rows:25,
     first:'Campaign 1',second:'Campaign 26'});
@@ -979,7 +979,7 @@ test('Banner, publication lists and Community place quantities below the content
   await page.getByRole('tab',{name:'Batch experiences'}).click();
   await page.getByRole('tabpanel',{name:'Batch experiences'}).getByText('1–25 of 26 batches').waitFor();
   await go('resources/community/library');
-  await page.locator('.list-footer').getByText('8 posts',{exact:true}).waitFor();
+  await page.locator('.community-library-toolbar').getByText('8 posts',{exact:true}).waitFor();
   await go('resources/community/library','amazon');
   const reviews=page.locator('.list-footer').filter({hasText:'reviews'});
   await reviews.getByText('Showing 6 of 8 reviews',{exact:true}).waitFor();

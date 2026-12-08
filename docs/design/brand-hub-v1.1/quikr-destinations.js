@@ -6,7 +6,7 @@
   const live = new URL(document.baseURI).pathname === '/brand-ui-assets/';
   const capabilities = {
     products: 'Find products', offers: 'Find offers', subscription: 'Manage subscription',
-    tracking: 'Track an order', support: 'Order support', custom: 'Brand links',
+    tracking: 'Track an order', support: 'Order support',
   };
   const offers = [
     {id:'wallet', name:'My coupons', keywords:['my coupons','wallet'], url:'/me'},
@@ -17,7 +17,7 @@
     tracking: ['track order','where is my order'],
     support: ['refund','return','arrived damaged'],
   };
-  const subscriptionTemplates = {
+  const subscriptionPresets = {
     cancel: ['Cancel a subscription','Open the subscription portal to check cancellation options.',
       ['cancel subscription','cancel recurring delivery','stop my subscription','unsubscribe from subscription']],
     pause: ['Pause a subscription','Open the subscription portal to check available pause options.',
@@ -48,16 +48,40 @@
   let editor;
   let confirmation;
 
-  async function configurationRequest(channel,payload) {
+  const storeDomainsUrl='/brand/settings/integrations/shopify?channel=dtc&returnTo='+encodeURIComponent(route);
+  const linkIssues={
+    invalid_url:['Invalid link','Enter a public HTTPS URL.'],
+    private_url:['Customer-specific link','Use the public sign-in link for this portal.'],
+    redirect_not_allowed:['Redirect link','Enter the direct destination URL.'],
+    domain_not_verified:['Store domain not verified','Use a verified domain for your store.'],
+    tracking_not_configured:['DTC tracking not configured','Contact Hommio to set up DTC tracking.'],
+    destination_not_supported:['Unsupported destination','Use a supported card destination.'],
+    verification_unavailable:['Could not verify this link','Could not verify this link. Try again.'],
+  };
+  const storeDomainsLink=(inEditor=false)=>'<a href="'+h(H.href(storeDomainsUrl))+'"'+
+    (inEditor ? ' data-qk-domain-tab target="_blank" rel="noopener" aria-label="Check store domains (opens in a new tab)"' : '')+'>Check store domains</a>';
+  function linkIssueText(issue,url) {
+    if(issue==='domain_not_verified' && validDestination(url)) {
+      return new URL(url).hostname+' isn’t a verified store domain.';
+    }
+    return linkIssues[issue]?.[1] ?? linkIssues.verification_unavailable[1];
+  }
+  async function quikrRequest(channel,payload,signal) {
     const path='/api/admin/quikr?view=shortcuts&delivery=1&links=1&channel='+encodeURIComponent(channel);
     const early=!payload && window.takeInitialBrandRead?.(path);
     const response=(early && await early) || await fetch(path,{
-      credentials:'same-origin',cache:'no-store',
+      credentials:'same-origin',cache:'no-store',signal,
       ...(payload ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)} : {}),
     });
     if(response.status===401) throw new Error('Sign in to view your Quikr settings.');
     const result=await response.json();
-    if(!response.ok) throw new Error(result.error || 'Could not read Quikr settings.');
+    if(!response.ok) throw Object.assign(new Error(result.error || 'Could not read Quikr settings.'),{
+      linkIssue:result.linkIssue,
+    });
+    return result;
+  }
+  async function configurationRequest(channel,payload) {
+    const result=await quikrRequest(channel,payload);
     if(!Array.isArray(result.shortcuts)) throw new Error('Quikr settings are unavailable. Please try again.');
     return { shortcuts:result.shortcuts, links:result.links ?? [] };
   }
@@ -70,7 +94,7 @@
   function context() {
     const account=liveState?.account.value;
     const brand=live ? account?.customer ?? {} : H.get('identity',{});
-    const host=websiteHost(brand.website ?? 'https://fieldwork.example');
+    const host=live?'':websiteHost(H.get('shopify-url','https://fieldwork.example'));
     const key=live
       ? brand.id!=null && 'quikr.request-drafts.'+brand.id+'.'+(account.authUser?.id ?? 'brand-admin')
       : 'quikr.settings.'+String(brand.id || brand.brandId || host || 'sample-workspace');
@@ -167,27 +191,65 @@
       '" aria-label="'+h('Remove '+word)+'">'+H.icon('close',14)+'</button>';
     return '<span class="qk-chip"><span>'+h(word)+'</span>'+remove+'</span>';
   }
+  function hasIntentDestination(item) {
+    return item.cardUrl!==null && Boolean(validDestination(item.url));
+  }
   function destinationSummary(item) {
     const raw=item.url && item.product && !live && H.resourceOps
       ? H.resourceOps.jumpUrl({...item.product,url:item.url}) : item.url;
     const effective=validDestination(raw,true);
-    const href=effective.startsWith('/') ? H.consumerUrl(effective) : effective;
-    const link=href ? '<a class="qk-url" href="'+h(href)+'" target="_blank" rel="noopener noreferrer">'+h(effective)+'</a>' : '';
-    const status=item.kind==='custom' ? H.badge('Brand link') : item.override ? H.badge('Brand override')
-      : effective ? H.badge('Hommio default') : H.badge('Needs link','warning');
-    const unavailable=(item.shortcut?.cardUrl===null && item.url || item.kind==='custom' && item.cardUrl===null)
+    const issue=item.shortcut?.linkIssue || item.linkIssue;
+    const address=issue ? raw : effective;
+    const href=issue || (item.intent && !hasIntentDestination(item)) ? '' : effective.startsWith('/') ? H.consumerUrl(effective) : effective;
+    const link=href ? '<a class="qk-url" href="'+h(href)+'" target="_blank" rel="noopener noreferrer">'+h(effective)+'</a>' :
+      address ? '<span class="qk-url">'+h(address)+'</span>' : '';
+    const needsLink=!address && (item.intent || item.kind!=='custom');
+    const status=needsLink ? H.badge('Needs link','warning') :
+      item.kind==='custom' ? H.badge('Brand link') : item.override ? H.badge('Brand override')
+      : H.badge('Hommio default');
+    const unavailable=issue ? '<div class="qk-link-issue"><strong>'+h(linkIssues[issue]?.[0] ?? linkIssues.verification_unavailable[0])+
+      '</strong><span>'+h(linkIssueText(issue,raw))+'</span>'+
+      (issue==='domain_not_verified' ? storeDomainsLink() : '')+'</div>' :
+      (item.shortcut?.cardUrl===null && item.url || item.kind==='custom' && item.cardUrl===null)
       ? '<small class="qk-source">Unavailable on the card</small>' : '';
-    return '<div class="qk-destination">'+(effective || item.product ? '<strong>'+h(item.name)+'</strong>' : '')+link+
+    return '<div class="qk-destination">'+link+
       '<div class="qk-chips">'+status+'</div>'+unavailable+
       (item.sample && (!item.override || item.product) ? H.mockTag(item.sample) : '')+'</div>';
   }
 
   function summary(item) {
     const description=item.kind==='custom' ? '<p>'+h(item.description)+'</p>' : '';
-    const keywords=item.keywords.length ? '<div class="qk-chips">'+item.keywords.map(word=>chip(word)).join('')+'</div>' :
+    const showKeywords=item.keywords.length && (!item.intent || !item.create);
+    const keywords=showKeywords ? '<div class="qk-chips">'+item.keywords.map(word=>chip(word)).join('')+'</div>' :
       description ? '' : '<span class="muted">No keywords configured</span>';
-    return '<td>'+description+keywords+'</td><td>'+destinationSummary(item)+'</td><td class="qk-edit">'+
+    return '<td class="qk-destination-name">'+h(item.name)+'</td><td>'+description+keywords+'</td><td>'+destinationSummary(item)+'</td><td class="qk-edit">'+
       (item.canEdit ? button('Edit','qk-edit',{attrs:{'data-id':item.id}}) : '<span class="muted">—</span>')+'</td>';
+  }
+
+  function subscriptionIntents(links,canEdit) {
+    const intents=Object.entries(subscriptionPresets).map(([intent,[name,description,keywords]])=>{
+      const matching=link=>link.name.trim().toLowerCase()===name.toLowerCase();
+      const available=links.findIndex(link=>matching(link) && hasIntentDestination(link));
+      const index=available===-1 ? links.findIndex(matching) : available;
+      const existing=index===-1 ? undefined : links.splice(index,1)[0];
+      return {
+        kind:'custom', name, description, keywords, url:'', ...existing,
+        intent, id:'subscription-intent:'+intent, create:!existing, canEdit,
+      };
+    });
+    visibleRoutes.push(...intents);
+    return '<tbody aria-label="Subscription intents">'+intents.map(item=>
+      '<tr><th scope="row">'+h(item.name)+'</th>'+summary(item)+'</tr>').join('')+'</tbody>';
+  }
+
+  async function subscriptionIntentId(ctx,intent) {
+    const input=new TextEncoder().encode(JSON.stringify(['hommio:quikr:subscription-intent',String(ctx.brand.id),ctx.channel,intent]));
+    const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',input)).subarray(0,16);
+    // UUIDv8 keeps each brand/channel intent stable across retries and tabs.
+    bytes[6]=(bytes[6]&15)|128;
+    bytes[8]=(bytes[8]&63)|128;
+    const hex=Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('');
+    return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
   }
 
   function skeleton() {
@@ -198,12 +260,12 @@
     const pending=live && liveState.shortcuts;
     if(pending && !pending.value) {
       return pending.error
-        ? '<td colspan="3" class="muted">Configuration unavailable.</td>'
-        : '<td aria-label="Loading">'+skeleton()+'</td><td>'+skeleton()+'</td><td></td>';
+        ? '<td colspan="4" class="muted">Configuration unavailable.</td>'
+        : '<td aria-label="Loading">'+skeleton()+'</td><td>'+skeleton()+'</td><td>'+skeleton()+'</td><td></td>';
     }
-    if(Object.hasOwn(services,kind)) return '<td colspan="3" class="muted">Configuration unavailable.</td>';
+    if(Object.hasOwn(services,kind)) return '<td colspan="4" class="muted">Configuration unavailable.</td>';
     const reason=kind==='products' ? 'No products in this channel.' : 'Offers are unavailable in this channel.';
-    return '<td class="muted">No keywords configured</td><td class="muted">'+reason+'</td><td><span class="muted">—</span></td>';
+    return '<td class="muted">—</td><td class="muted">No keywords configured</td><td class="muted">'+reason+'</td><td><span class="muted">—</span></td>';
   }
 
   function page(_path,q) {
@@ -228,15 +290,16 @@
         : '<tr>'+cell()+unavailableRow(kind)+'</tr>';
       return '<tbody aria-label="'+h(name)+'">'+body+'</tbody>';
     }).join('');
-    if(live) {
-      const links=(liveState.shortcuts.value?.links ?? []).map(link=>({
+    if(live && liveState.shortcuts.value) {
+      const links=liveState.shortcuts.value.links.map(link=>({
         ...link, id:'link:'+link.id, linkId:link.id, name:link.title, kind:'custom', keywords:uniqueKeywords(link.keywords), canEdit,
       }));
+      if(channel==='dtc') rows+=subscriptionIntents(links,canEdit && ctx.brand.id!=null);
       visibleRoutes.push(...links);
-      const linkRows=links.map((item,index)=>'<tr>'+
-        (index===0 ? '<th scope="rowgroup" rowspan="'+links.length+'">Brand links</th>' : '')+summary(item)+'</tr>').join('');
-      if(liveState.shortcuts.value) rows+='<tbody aria-label="Brand links">'+(linkRows ||
-        '<tr><th scope="row">Brand links</th><td colspan="3" class="muted">No brand links configured.</td></tr>')+'</tbody>';
+      if(links.length) {
+        rows+='<tbody aria-label="Custom intents">'+links.map(item=>
+          '<tr><th scope="row">'+h(item.name)+'</th>'+summary(item)+'</tr>').join('')+'</tbody>';
+      }
     }
     const errors=live ? [liveState.shortcuts.error,liveState.account.error].filter(Boolean) : [];
     const feedback=errors.length ? '<div class="callout qk-notice"><div role="alert">'+errors.map(error=>'<p>'+h(error)+'</p>').join('')+
@@ -246,12 +309,13 @@
       : 'Sample workspace. Changes are saved in this browser.';
     const term=q.get('term');
     return H.head({title:'Quikr',desc:live ? 'Manage the action links customers can open from Quikr.' : 'Review the keywords and links customers use for each request.',
-      actions:live&&canEdit&&liveState.shortcuts.value ? button('Add link','qk-add-link',{variant:'primary',icon:'plus'}) : ''})+
+      actions:live&&canEdit&&liveState.shortcuts.value ? button('Add User Intent','qk-add-link',{variant:'primary',icon:'plus'}) : ''})+
       (term ? '<p class="qk-query">Search term from analytics <strong>'+h(term)+'</strong></p>' : '')+feedback+
       '<p class="muted small qk-note">'+note+'</p><div class="panel"><div class="table-scroll" role="region" aria-label="Quikr request routing" tabindex="0">'+
       '<table class="data-table qk-list" aria-label="Request configurations">'+
       '<thead><tr>'+H.columnHeaders([
-        ['Capability','The type of request this Quikr shortcut handles.'],
+        ['User Intent','What the customer wants to do in Quikr.'],
+        ['Destination Name','The name shown to the customer for this destination.'],
         [live?'Keywords and description':'Keywords','The words and context Quikr uses to match a request to this shortcut.'],
         ['Destination Link','The page or experience a shopper opens from this shortcut.'],
         ['Action','The available controls for this shortcut or brand link.']
@@ -315,56 +379,50 @@
     return document.querySelector('[data-do="qk-edit"][data-id="'+CSS.escape(id)+'"]');
   }
 
-  function formField(name,label,value,errorId='',options='') {
+  function formField(name,label,value,errorId='',options='',helpId='') {
     return '<label class="field"><span>'+label+'</span><input name="'+name+'" value="'+h(value)+'" '+options+
-      (errorId ? ' aria-describedby="'+errorId+'"' : '')+'></label>'+
+      (errorId ? ' aria-describedby="'+errorId+(helpId ? ' '+helpId : '')+'"' : '')+'></label>'+
       (errorId ? '<p id="'+errorId+'" class="res-error" role="alert" hidden></p>' : '');
   }
 
   function openEditor(item) {
     const custom=item.kind==='custom';
-    draft={item,words:[...item.keywords],mode:custom || item.override ? 'override' : item.url ? 'default' : 'missing',context:context()};
-    const templates=custom && item.create && draft.context.channel==='dtc'
-      ? '<label class="field"><span>Subscription template</span><select name="template" aria-describedby="qk-template-help">'+
-        '<option value="">Custom link</option>'+Object.entries(subscriptionTemplates).map(([key,[label]])=>
-          '<option value="'+key+'">'+h(label)+'</option>').join('')+'</select></label>'+
-        '<p class="muted small" id="qk-template-help">Prefills the name, description and keywords. Enter your store’s public subscription portal URL.</p>' : '';
+    const requestEditor=!custom || Boolean(item.intent);
+    const ctx=context();
+    const checkDelivery=live && ctx.channel==='dtc';
+    draft={item,words:[...item.keywords],mode:custom || item.override ? 'override' : item.url ? 'default' : 'missing',context:ctx,checkDelivery};
     editor=dialogNode('qk-editor-title');
-    const title=custom ? (item.create ? 'Add link' : 'Edit link') : 'Edit request configuration';
+    const title=requestEditor ? 'Edit request configuration' : item.create ? 'Add Intent' : 'Edit link';
+    const requestName=item.intent ? item.name : capabilities[item.kind];
+    const capability=requestEditor ? '<dl class="qk-capability"><dt>Capability</dt><dd>'+h(requestName)+'</dd></dl>' : '';
+    const nameOptions=item.intent ? 'readonly' : custom ? 'maxlength="100" required autofocus' : 'maxlength="60" required';
     editor.innerHTML='<div class="overlay-head"><h2 id="qk-editor-title">'+title+'</h2>'+
       '<button type="button" class="icon-btn" aria-label="Close" data-do="qk-close">'+H.icon('close')+'</button></div>'+
-      '<form class="qk-editor" novalidate><div class="overlay-body">'+
-      '<dl class="qk-capability"><dt>Capability</dt><dd>'+h(capabilities[item.kind])+'</dd></dl>'+
-      '<fieldset class="qk-editor-fields">'+
-      templates+'<div class="qk-keyword-field"><div class="qk-chips" data-qk-chips></div>'+
+      '<form class="qk-editor" novalidate><div class="overlay-body">'+capability+
+      '<fieldset class="qk-editor-fields"><div class="qk-keyword-field"><div class="qk-chips" data-qk-chips></div>'+
       formField('keywords','Keywords','','qk-keyword-error','autocomplete="off" placeholder="Type a keyword and press Enter" '+(custom ? '' : 'autofocus'))+
       (H.ctx.query.get('term') ? button('Add “'+H.ctx.query.get('term')+'”','qk-add-term',{variant:'ghost'}) : '')+'</div>'+
-      '<div class="qk-destination-fields">'+formField('name','Destination name',item.name,'',custom ? 'maxlength="100" required autofocus' : 'maxlength="60" required')+
-      (custom ? '<label class="field"><span>Description</span><textarea name="description" rows="3" maxlength="500" required>'+h(item.description)+'</textarea></label>' : '')+
-      formField('url','Destination URL',item.url,'qk-url-error','inputmode="url" spellcheck="false" maxlength="2048"')+
+      '<div class="qk-destination-fields">'+formField('name','Destination name',item.name,'',nameOptions)+
+      (custom ? '<div class="qk-description"><label class="field"><span>Description</span><textarea name="description" rows="3" maxlength="500" required aria-describedby="qk-description-help">'+h(item.description)+'</textarea></label>'+
+        '<p class="muted small" id="qk-description-help">Describe what the customer wants to do and when this link is useful. A clear, specific description helps Quikr’s AI match requests more accurately.</p></div>' : '')+
+      formField('url','Destination URL',item.url,'qk-url-error','inputmode="url" spellcheck="false" maxlength="2048" '+(item.intent?'autofocus':''),checkDelivery?'qk-url-help':'')+
+      (checkDelivery ? '<p class="muted small qk-url-help" id="qk-url-help">Copy a public HTTPS link from your verified store, help center, or subscription portal.</p>'+
+        '<p class="muted small qk-url-help" data-qk-link-status role="status"></p><div class="qk-url-help" data-qk-link-action hidden></div>' : '')+
       '<div class="qk-destination-controls" data-qk-controls></div></div></fieldset>'+
       (live ? '<p class="muted small qk-save-scope" data-qk-save-scope></p>' : '')+
       '<p class="res-error" data-qk-error role="alert" hidden></p></div>'+
       '<footer class="overlay-foot">'+button('Cancel','qk-close')+
-      '<button type="submit" class="btn primary">Save changes</button></footer></form>';
+      '<button type="submit" class="btn primary">'+(requestEditor?'Save':'Confirm')+'</button></footer></form>';
     draft.form=editor.querySelector('form');
     editor.addEventListener('cancel',event=>{event.preventDefault(); requestClose();});
-    editor.addEventListener('click',event=>{if(outside(event)) requestClose();});
-    field('template')?.addEventListener('change',event=>{
-      const preset=subscriptionTemplates[event.target.value];
-      if(!preset) return;
-      const [name,description,keywords]=preset;
-      field('name').value=name;
-      field('description').value=description;
-      field('keywords').value='';
-      draft.words=[...keywords];
-      fieldError('keywords','');
-      updateChips();
-      updateSave();
+    editor.addEventListener('click',event=>{
+      if(event.target.closest('[data-qk-domain-tab]'))event.stopPropagation();
+      if(outside(event)) requestClose();
     });
     draft.form.addEventListener('input',event=>{
-      if(event.target.name==='keywords' || event.target.name==='url') fieldError(event.target.name,'');
+      if(event.target.name==='keywords' || (event.target.name==='url' && !checkDelivery)) fieldError(event.target.name,'');
       draft.form.querySelector('[data-qk-error]').hidden=true;
+      if(checkDelivery && event.target.name==='url') validateLink();
       updateSave();
     });
     draft.form.addEventListener('keydown',event=>{
@@ -374,23 +432,73 @@
       }
     });
     draft.form.addEventListener('submit',event=>{event.preventDefault(); void saveDraft();});
+    if(checkDelivery) field('url').addEventListener('blur',()=>{if(draft && !draft.saving) validateLink(true);});
     updateChips();
     updateControls();
     updateSave();
     editor.showModal();
+    if(checkDelivery && item.url) {
+      const issue=item.shortcut?.linkIssue || item.linkIssue;
+      if(issue || item.shortcut?.cardUrl || item.cardUrl) setLinkCheck(item.url,issue);
+      else validateLink();
+    }
   }
 
   const field=name=>draft.form.elements.namedItem(name);
-  function fieldError(name,message) {
+  function fieldError(name,message,focus=true) {
     const input=field(name);
-    const error=document.getElementById(input.getAttribute('aria-describedby'));
+    const error=document.getElementById(input.getAttribute('aria-describedby').split(' ')[0]);
     error.textContent=message;
     error.hidden=!message;
     if(message) {
       input.setAttribute('aria-invalid','true');
-      input.focus();
+      if(focus) input.focus();
     } else input.removeAttribute('aria-invalid');
   }
+
+  function setLinkCheck(raw,issue,pending=false) {
+    draft.linkCheck={raw,issue,pending};
+    fieldError('url',issue ? linkIssueText(issue,raw) : '',false);
+    const status=draft.form.querySelector('[data-qk-link-status]');
+    status.textContent=pending ? 'Checking link…' : '';
+    const action=draft.form.querySelector('[data-qk-link-action]');
+    action.innerHTML=issue==='domain_not_verified' ? storeDomainsLink(true) :
+      ['verification_unavailable','tracking_not_configured'].includes(issue) ? button('Retry link check','qk-retry-link',{variant:'ghost'}) : '';
+    action.hidden=!action.innerHTML;
+    updateSave();
+  }
+
+  function validateLink(immediate=false,retry=false) {
+    const active=draft;
+    const raw=field('url').value.trim();
+    if(!retry && active.linkCheck?.raw===raw && !(immediate && active.linkTimer)) return;
+    clearTimeout(active.linkTimer);
+    active.linkTimer=undefined;
+    active.linkRequest?.abort();
+    if(!raw) return setLinkCheck(raw,active.item.kind==='custom' ? 'invalid_url' : null);
+    const url=validDestination(raw);
+    if(!url || new URL(url).port) return setLinkCheck(raw,'invalid_url');
+    setLinkCheck(raw,null,true);
+    const request=new AbortController();
+    active.linkRequest=request;
+    const check=async()=>{
+      active.linkTimer=undefined;
+      let issue;
+      try {
+        const result=await quikrRequest(active.context.channel,{action:'validate-link',channel:active.context.channel,url},request.signal);
+        issue=result.cardUrl && result.linkIssue===null ? null : result.linkIssue || 'verification_unavailable';
+      } catch {
+        issue='verification_unavailable';
+      }
+      if(draft===active && !request.signal.aborted) setLinkCheck(raw,issue);
+    };
+    if(immediate) void check();
+    else active.linkTimer=setTimeout(check,300);
+  }
+  H.action('qk-retry-link',()=>validateLink(true,true));
+  window.addEventListener('focus',()=>{
+    if(draft?.checkDelivery && !draft.saving && draft.linkCheck?.issue==='domain_not_verified') validateLink(true,true);
+  });
 
   function updateChips() {
     const container=draft.form.querySelector('[data-qk-chips]');
@@ -401,7 +509,8 @@
     const word=value.trim();
     if(!word) { fieldError('keywords','Enter a keyword.'); return false; }
     const matches=existing=>existing.toLowerCase()===word.toLowerCase();
-    const inOtherRoute=visibleRoutes.some(item=>item.kind===draft.item.kind && item.id!==draft.item.id && item.keywords.some(matches));
+    const inOtherRoute=visibleRoutes.some(item=>item.kind===draft.item.kind && !item.create &&
+      item.id!==draft.item.id && item.keywords.some(matches));
     if(draft.words.some(matches) || inOtherRoute) {
       fieldError('keywords','This keyword is already configured.');
       return false;
@@ -421,7 +530,7 @@
 
   function updateControls() {
     const {item,mode}=draft;
-    field('name').readOnly=mode==='default';
+    field('name').readOnly=Boolean(item.intent) || mode==='default';
     field('url').readOnly=mode==='default';
     let controls='';
     if(item.kind==='custom') return;
@@ -448,13 +557,22 @@
 
   function updateSave() {
     const change=changes();
-    draft.form.querySelector('[type=submit]').disabled=Boolean(draft.saving) || !change.dirty;
+    draft.form.querySelector('[type=submit]').disabled=Boolean(draft.saving) || !change.dirty || isBlockedLink(change.raw);
     const scope=draft.form.querySelector('[data-qk-save-scope]');
     if(scope) scope.textContent='Saving publishes this configuration to Quikr.';
   }
 
+  function isBlockedLink(raw) {
+    if(!draft.checkDelivery) return false;
+    if(!raw) return draft.item.kind==='custom';
+    const check=draft.linkCheck;
+    return !check || check.raw!==raw || check.pending || Boolean(check.issue);
+  }
+
   function closeEditor() {
     const id=draft.item.id;
+    clearTimeout(draft.linkTimer);
+    draft.linkRequest?.abort();
     draft=undefined;
     confirmation?.close();
     confirmation?.remove();
@@ -527,6 +645,7 @@
         field('name').value=item.defaultName;
         field('url').value=item.defaultUrl;
         fieldError('url','');
+        if(draft.checkDelivery) validateLink(true);
         updateControls();
         updateSave();
         draft.form.querySelector('[data-do="qk-override"]').focus();
@@ -551,7 +670,7 @@
   }
 
   async function saveDraft() {
-    if(draft.saving || !changes().dirty) return;
+    if(draft.saving || !changes().dirty || isBlockedLink(changes().raw)) return;
     if(changes().pending && !addKeyword()) return;
     const active=draft, {item,context:ctx,mode,form}=active;
     const change=changes();
@@ -575,13 +694,15 @@
     const submit=form.querySelector('[type=submit]');
     submit.setAttribute('aria-busy','true');
     updateSave();
+    let linkError;
     try {
       if(live) {
         const scope=liveState;
         const setup=H.setup?.capture('subscription');
         const payload=custom
-          ? {action:'save-link',channel:ctx.channel,id:item.linkId,create:item.create===true,title:change.name,description:change.description,url,
-            ...(change.keywords&&{keywords:active.words})}
+          ? {action:'save-link',channel:ctx.channel,id:item.linkId ?? await subscriptionIntentId(ctx,item.intent),
+            create:item.create===true,title:change.name,description:change.description,url,
+            ...((change.keywords || (item.intent && item.create))&&{keywords:active.words})}
           : {action:'save-shortcut',channel:ctx.channel,id:item.id,label:change.name,url,...(change.keywords&&{keywords:active.words})};
         const config=await configurationRequest(ctx.channel,payload);
         if(liveState===scope) scope.shortcuts.value=config;
@@ -594,8 +715,13 @@
       H.toast('Quikr settings saved');
     } catch(err) {
       if(draft!==active) return;
-      error.textContent=live ? err.message : 'Could not save these changes in this browser. Please try again.';
-      error.hidden=false;
+      if(active.checkDelivery && err.linkIssue) {
+        linkError=err.linkIssue;
+        setLinkCheck(change.raw,linkError);
+      } else {
+        error.textContent=live ? err.message : 'Could not save these changes in this browser. Please try again.';
+        error.hidden=false;
+      }
     } finally {
       if(draft===active) {
         active.saving=false;
@@ -603,7 +729,7 @@
         editor.querySelectorAll('[data-do="qk-close"]').forEach(control=>{control.disabled=false;});
         submit.removeAttribute('aria-busy');
         updateSave();
-        submit.focus({preventScroll:true});
+        (linkError ? field('url') : submit).focus({preventScroll:true});
       }
     }
   }

@@ -24,7 +24,8 @@ async function mountHostedFixture(page) {
 const modal = page => page.getByRole('dialog',{name:'Edit request configuration'});
 const group = (page,name) => page.getByRole('rowgroup',{name,exact:true});
 const destination = page => modal(page).getByRole('textbox',{name:'Destination URL',exact:true});
-const save = page => modal(page).getByRole('button',{name:'Save changes',exact:true});
+const save = page => modal(page).getByRole('button',{name:'Save',exact:true});
+const acceptedLink = (route,url) => route.fulfill({json:{cardUrl:url+'?utm_source=qa',linkIssue:null}});
 async function assertCapability(page,name) {
   const editor=modal(page);
   assert.equal(await editor.getByRole('textbox',{name:'Capability',exact:true}).count(),0);
@@ -54,28 +55,35 @@ test('Hosted Quikr reads existing values and only saves supported fields through
         return route.fulfill({json:{shortcuts}});
       }
       const body=route.request().postDataJSON();
+      if(body.action==='validate-link')return acceptedLink(route,body.url);
       assert.deepEqual(Object.keys(body).sort(),['action','channel','id','label','url']);
       assert.equal(body.action,'save-shortcut');
       assert.equal(body.channel,'dtc');
       if(++attempts===1)return route.fulfill({status:503,json:{error:'Could not save this shortcut.'}});
-      shortcuts=shortcuts.map(row=>row.id===body.id?{...row,url:body.url||null,cardUrl:body.url||null}:row);
+      shortcuts=shortcuts.map(row=>row.id===body.id?{...row,label:body.label,url:body.url||null,cardUrl:body.url||null}:row);
       return route.fulfill({json:{shortcuts}});
     });
     const tracking=group(page,'Track an order');
     await page.goto(liveUrl,{waitUntil:'domcontentloaded'});
     await page.locator('.qk-skeleton').first().waitFor();
+    assert.equal(await tracking.getByRole('cell').count(),4);
     assert.equal(await tracking.getByRole('button',{name:'Edit',exact:true}).count(),0);
     await page.getByRole('alert').getByText('Quikr is temporarily unavailable.').waitFor();
+    assert.equal(await tracking.getByText('Configuration unavailable.',{exact:true}).getAttribute('colspan'),'4');
     await page.getByRole('button',{name:'Retry',exact:true}).click();
     await tracking.getByText('https://shop.example/track',{exact:true}).waitFor();
+    assert.equal(await tracking.getByRole('cell').first().innerText(),'Track my order');
+    assert.equal(await tracking.getByRole('cell').nth(2).getByText('Track my order',{exact:true}).count(),0);
     await tracking.getByText('Brand override',{exact:true}).waitFor();
     await tracking.getByText('Unavailable on the card',{exact:true}).waitFor();
     assert.equal(await group(page,'Find products').count(),0);
     assert.equal(await group(page,'Find offers').count(),0);
-    assert.equal(await page.getByRole('button',{name:'Edit',exact:true}).count(),3);
+    for(const name of ['Manage subscription','Track an order','Order support']) {
+      assert.equal(await edit(page,name).count(),1);
+    }
     await edit(page,'Track an order').press('Enter');
     assert.equal(await page.getByRole('dialog').getByRole('heading').innerText(),'Edit request configuration');
-    assert.equal(await page.getByRole('dialog').getByRole('button',{name:/save changes/i}).innerText(),'Save changes');
+    assert.equal(await save(page).count(),1);
     const url=destination(page);
     await url.waitFor();
     await assertCapability(page,'Track an order');
@@ -84,10 +92,12 @@ test('Hosted Quikr reads existing values and only saves supported fields through
     assert.equal(await save(page).isDisabled(),true);
     for(const value of ['http://shop.example/track','//external.example','javascript:alert(1)']){
       await url.fill(value);
-      await save(page).click();
+      await url.press('Tab');
       assert.equal(await url.getAttribute('aria-invalid'),'true');
+      assert.equal(await save(page).isDisabled(),true);
     }
     assert.equal(attempts,0);
+    await modal(page).getByRole('textbox',{name:'Destination name',exact:true}).fill('Track my parcel');
     await url.fill('https://shop.example/orders');
     await save(page).click();
     await modal(page).getByRole('alert').getByText('Could not save this shortcut.').waitFor();
@@ -98,6 +108,7 @@ test('Hosted Quikr reads existing values and only saves supported fields through
     assert.equal(await edit(page,'Track an order').evaluate(el=>el===document.activeElement),true);
     await page.reload();
     await tracking.getByText('https://shop.example/orders',{exact:true}).waitFor();
+    assert.equal(await tracking.getByRole('cell').first().innerText(),'Track my parcel');
     await edit(page,'Track an order').click();
     await modal(page).getByRole('button',{name:'Remove brand link'}).click();
     const clear=page.getByRole('dialog',{name:'Remove brand link?'});
@@ -136,7 +147,7 @@ test('request configurations preserve per-route keywords, validate overrides and
     page.setDefaultTimeout(3500);
     await page.goto(locationFor(route));
     for(const name of groups) await group(page,name).waitFor();
-    assert.deepEqual(await page.getByRole('columnheader').allTextContents(),['Capability','Keywords','Destination Link','Action']);
+    assert.deepEqual(await page.getByRole('columnheader').allTextContents(),['User Intent','Destination Name','Keywords','Destination Link','Action']);
     const offers=group(page,'Find offers');
     const earn=offers.getByRole('row').filter({hasText:'Available offers'});
     const wallet=offers.getByRole('row').filter({hasText:'My coupons'});
@@ -235,7 +246,7 @@ test('desktop widths show product name and effective URL within one second on di
       const target=mosh?/moshlife\.com\/products\/peanut-butter-cup/:/fieldwork\.example\/products\/daybreak-blend/;
       const product=group(page,'Find products');
       const visible=async()=>{
-        await product.getByRole('strong').filter({hasText:new RegExp('^'+name+'$')}).waitFor({timeout:1800});
+        await product.getByRole('cell',{name,exact:true}).waitFor({timeout:1800});
         await product.getByRole('link',{name:target}).waitFor({timeout:1800});
         return page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(performance.now())))));
       };
@@ -305,7 +316,9 @@ test('Hosted Quikr keeps saved service URLs in the first screen with several bra
     const switched=await visibleTime();
     console.log('1280px · hosted fixture · saved tracking URL · direct '+Math.round(direct)+' ms · sidebar '+Math.round(switched)+' ms');
     assert.ok(direct<1000 && switched<1000);
-    const lastLink=group(page,'Brand links').getByRole('row').filter({hasText:'Brand action 5'});
+    const lastLink=group(page,'Custom intents').getByRole('row').filter({
+      has:page.getByRole('rowheader',{name:'Brand action 5',exact:true}),
+    });
     await lastLink.getByRole('link',{name:'https://shop.example/actions/5',exact:true}).waitFor();
     const editLink=lastLink.getByRole('button',{name:'Edit',exact:true});
     await editLink.click();
@@ -356,14 +369,17 @@ test('formal brand links follow the current channel and respect read-only access
       return r.fulfill({json:{shortcuts:[],links:[{id:channel,title,description:'Find help',url:'https://brand.example/help'}]}});
     });
     await page.goto(liveUrl);
-    const brandLinks=group(page,'Brand links');
-    const dtc=brandLinks.getByText('DTC brand link',{exact:true});
+    const customIntents=group(page,'Custom intents');
+    const dtc=customIntents.getByRole('rowheader',{name:'DTC brand link',exact:true});
     await dtc.waitFor();
-    assert.equal(await edit(page,'Brand links').count(),0);
-    assert.equal(await page.getByRole('button',{name:'Add link'}).count(),0);
+    assert.equal(await edit(page,'Custom intents').count(),0);
+    assert.equal(await page.getByRole('button',{name:'Add User Intent',exact:true}).count(),0);
+    assert.equal(await group(page,'Subscription intents').getByRole('row').count(),9);
+    assert.equal(await group(page,'Subscription intents').getByRole('button').count(),0);
     await page.getByLabel('Sales channel').selectOption('amazon');
-    const amazon=brandLinks.getByText('Amazon brand link',{exact:true});
+    const amazon=customIntents.getByRole('rowheader',{name:'Amazon brand link',exact:true});
     await amazon.waitFor();
+    assert.equal(await group(page,'Subscription intents').count(),0);
     assert.equal(await dtc.count(),0);
     for(const name of ['Find products','Find offers']) assert.equal(await group(page,name).count(),0);
     await page.getByLabel('Sales channel').selectOption('dtc');
@@ -384,6 +400,7 @@ test('a formal service publishes its name address and keywords together and keep
     await page.route('**/api/admin/quikr?*',r=>{
       if(r.request().method()==='POST'){
         const form=r.request().postDataJSON();
+        if(form.action==='validate-link')return acceptedLink(r,form.url);
         assert.deepEqual(form,{action:'save-shortcut',channel:'dtc',id:'tracking',
           label:'Order status',url:'https://shop.example/updated-track',keywords:['包裹到哪儿了']});
         if(++requests===1)return r.fulfill({status:503,json:{error:'Could not publish changes.'}});
@@ -424,6 +441,7 @@ test('Hosted Quikr creates and edits a custom link through the same table', asyn
     await page.route('**/api/admin/quikr?*',r=>{
       if(r.request().method()==='POST'){
         const p=r.request().postDataJSON();
+        if(p.action==='validate-link')return acceptedLink(r,p.url);
         assert.equal(p.action,'save-link');
         assert.equal(p.channel,'dtc');
         assert.equal(p.create,links.length===0);
@@ -434,41 +452,134 @@ test('Hosted Quikr creates and edits a custom link through the same table', asyn
       return r.fulfill({json:{shortcuts,links}});
     });
     await page.goto(liveUrl);
-    await page.getByRole('button',{name:'Add link',exact:true}).click();
-    let dialog=page.getByRole('dialog',{name:'Add link',exact:true});
-    await dialog.getByRole('combobox',{name:'Subscription template'}).selectOption('skip');
-    assert.equal(await dialog.getByRole('textbox',{name:'Destination name'}).inputValue(),'Skip the next delivery');
+    await page.getByRole('button',{name:'Add User Intent',exact:true}).click();
+    let dialog=page.getByRole('dialog',{name:'Add Intent',exact:true});
+    assert.equal(await dialog.getByRole('combobox').count(),0);
+    assert.equal(await dialog.getByText('Capability',{exact:true}).count(),0);
+    assert.equal(await dialog.getByText(/Prefills the name/).count(),0);
+    assert.equal(await dialog.getByRole('textbox',{name:'Destination name'}).inputValue(),'');
     assert.equal(await dialog.getByRole('textbox',{name:'Destination URL'}).inputValue(),'');
-    await dialog.getByRole('button',{name:'Remove skip next delivery',exact:true}).waitFor();
-    for(const name of ['skip next delivery','skip my next subscription order','skip a shipment']) {
-      await dialog.getByRole('button',{name:'Remove '+name,exact:true}).click();
-    }
+    assert.equal(await dialog.getByRole('textbox',{name:'Description'}).getAttribute('aria-describedby'),'qk-description-help');
+    await dialog.getByText(/helps Quikr’s AI match requests more accurately/).waitFor();
     await dialog.getByRole('textbox',{name:'Destination name'}).fill('Wholesale enquiries');
     await dialog.getByRole('textbox',{name:'Description'}).fill('Wholesale orders and bulk enquiries.');
     const keywords=dialog.getByRole('textbox',{name:'Keywords',exact:true});
     await keywords.fill('buy in bulk');
     await keywords.press('Enter');
     await dialog.getByRole('textbox',{name:'Destination URL'}).fill('https://shop.example/wholesale');
-    await dialog.getByRole('button',{name:'Save changes'}).click();
-    await group(page,'Brand links').getByText('Wholesale enquiries',{exact:true}).waitFor();
-    await group(page,'Brand links').getByText('buy in bulk',{exact:true}).waitFor();
+    await dialog.getByRole('button',{name:'Confirm',exact:true}).click();
+    const customIntents=group(page,'Custom intents');
+    const wholesale=customIntents.getByRole('row').filter({
+      has:page.getByRole('rowheader',{name:'Wholesale enquiries',exact:true}),
+    });
+    await wholesale.getByText('buy in bulk',{exact:true}).waitFor();
+    assert.equal(await wholesale.getByRole('cell').first().innerText(),'Wholesale enquiries');
     assert.deepEqual(links[0].keywords,['buy in bulk']);
     await page.reload();
-    await edit(page,'Brand links').click();
+    await wholesale.getByRole('button',{name:'Edit',exact:true}).click();
     dialog=page.getByRole('dialog',{name:'Edit link',exact:true});
     assert.equal(await dialog.getByRole('textbox',{name:'Description'}).inputValue(),'Wholesale orders and bulk enquiries.');
     await dialog.getByRole('button',{name:'Remove buy in bulk',exact:true}).click();
     await dialog.getByRole('textbox',{name:'Destination URL'}).fill('https://shop.example/bulk-orders');
-    await dialog.getByRole('button',{name:'Save changes'}).click();
-    const updated=group(page,'Brand links').getByRole('link',{name:'https://shop.example/bulk-orders',exact:true});
+    await dialog.getByRole('button',{name:'Confirm',exact:true}).click();
+    const updated=wholesale.getByRole('link',{name:'https://shop.example/bulk-orders',exact:true});
     await updated.waitFor();
     await page.reload();
     await updated.waitFor();
     assert.deepEqual(links[0].keywords,[]);
-    assert.equal(await group(page,'Brand links').getByText('buy in bulk',{exact:true}).count(),0);
+    assert.equal(await wholesale.getByText('buy in bulk',{exact:true}).count(),0);
   } finally {
     await browser.close();
   }
+});
+
+test('Hosted Quikr lists all subscription intents and configures a missing link in place', async () => {
+  const browser=await chromium.launch(process.env.BRAND_HUB_TEST_CHROME ? {channel:'chrome'} : {});
+  try {
+    const page=await browser.newPage({viewport:{width:1106,height:833}});
+    const legacyId='1a67ec21-d3f8-4df4-8275-81b05db96b1d';
+    const links=[
+      {id:legacyId,title:'Cancel a subscription',description:'Manage cancellation.',url:'https://shop.example/cancel',keywords:['cancel my subscription']},
+      {id:'1a67ec21-d3f8-4df4-8275-81b05db96b1e',title:'Pause a subscription',description:'Pause options.',url:'https://shop.example/pause',cardUrl:null,linkIssue:'tracking_not_configured'},
+    ];
+    const writes=[];
+    await mountHostedFixture(page);
+    await page.route('**/api/auth/me?*',r=>r.fulfill({json:{customer:{id:824},access:{canWriteConfig:true}}}));
+    await page.route('**/api/admin/quikr?*',r=>{
+      if(r.request().method()==='POST'){
+        const body=r.request().postDataJSON();
+        if(body.action==='validate-link')return acceptedLink(r,body.url);
+        writes.push(body);
+        if(writes.length===1)return r.fulfill({status:503,json:{error:'Try saving again.'}});
+        const existing=links.find(link=>link.id===body.id);
+        assert.equal(body.create,!existing);
+        const saved={id:body.id,title:body.title,description:body.description,url:body.url,keywords:body.keywords ?? existing?.keywords};
+        if(existing) Object.assign(existing,saved);
+        else links.push(saved);
+      }
+      return r.fulfill({json:{shortcuts:[],links}});
+    });
+    await page.goto(liveUrl);
+    const intents=group(page,'Subscription intents');
+    await intents.waitFor({timeout:3000});
+    assert.deepEqual(await intents.getByRole('rowheader').allTextContents(),[
+      'Cancel a subscription','Pause a subscription','Skip the next delivery','Reschedule the next delivery',
+      'Change subscription frequency','Swap a subscription product','Update subscription shipping address',
+      'Update subscription payment method','Reactivate a subscription',
+    ]);
+    const skip=intents.getByRole('row').filter({hasText:'Skip the next delivery'});
+    const cancel=intents.getByRole('row').filter({hasText:'Cancel a subscription'});
+    const pause=intents.getByRole('row').filter({hasText:'Pause a subscription'});
+    await skip.getByText('Needs link',{exact:true}).waitFor({timeout:1500});
+    assert.equal(await skip.getByRole('cell').first().innerText(),'Skip the next delivery');
+    assert.equal(await skip.getByRole('link').count(),0);
+    await pause.getByText('DTC tracking not configured',{exact:true}).waitFor();
+    await pause.getByText('https://shop.example/pause',{exact:true}).waitFor();
+    assert.equal(await pause.getByRole('link').count(),0);
+    await cancel.getByRole('link',{name:'https://shop.example/cancel',exact:true}).waitFor();
+    assert.equal(await group(page,'Custom intents').count(),0);
+    assert.equal(writes.length,0);
+    const editSkip=skip.getByRole('button',{name:'Edit',exact:true});
+    assert.equal(await editSkip.count(),1);
+    await editSkip.click();
+    const dialog=modal(page);
+    const saveIntent=save(page);
+    await assertCapability(page,'Skip the next delivery');
+    const url=dialog.getByRole('textbox',{name:'Destination URL',exact:true});
+    assert.equal(await dialog.getByRole('textbox',{name:'Destination name'}).inputValue(),'Skip the next delivery');
+    await dialog.getByRole('button',{name:'Remove skip next delivery',exact:true}).waitFor();
+    assert.equal(await url.inputValue(),'');
+    assert.equal(await saveIntent.isDisabled(),true);
+    await url.fill('https://shop.example/skip');
+    await saveIntent.click();
+    await dialog.getByRole('alert').getByText('Try saving again.',{exact:true}).waitFor();
+    assert.equal(await url.inputValue(),'https://shop.example/skip');
+    await saveIntent.click();
+    const saved=skip.getByRole('link',{name:'https://shop.example/skip',exact:true});
+    await saved.waitFor();
+    assert.deepEqual(writes[0],writes[1]);
+    assert.equal(writes[1].action,'save-link');
+    assert.equal(writes[1].channel,'dtc');
+    assert.equal(writes[1].create,true);
+    assert.match(writes[1].id,/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.deepEqual(writes[1].keywords,['skip next delivery','skip my next subscription order','skip a shipment']);
+    await page.reload();
+    await saved.waitFor();
+    assert.equal(await skip.getByText('Needs link',{exact:true}).count(),0);
+    await cancel.getByRole('button',{name:'Edit',exact:true}).click();
+    await assertCapability(page,'Cancel a subscription');
+    await url.fill('https://shop.example/cancel-new');
+    await saveIntent.click();
+    await cancel.getByRole('link',{name:'https://shop.example/cancel-new',exact:true}).waitFor();
+    assert.equal(writes[2].id,legacyId);
+    assert.equal(writes[2].create,false);
+    assert.deepEqual(links[0].keywords,['cancel my subscription']);
+    for(const [width,zoom] of [[809,1],[1106,1],[1920,1],[890,1.5]]){
+      await page.setViewportSize({width,height:833});
+      await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1));
+    }
+  } finally {await browser.close();}
 });
 
 test('Hosted Quikr lists only configurable action links and does not load Products', async () => {
@@ -487,8 +598,114 @@ test('Hosted Quikr lists only configurable action links and does not load Produc
     ],links:[]}}));
     await page.goto(liveUrl);
     await group(page,'Track an order').getByRole('link',{name:'https://shop.example/track',exact:true}).waitFor();
-    await page.getByRole('button',{name:'Add link',exact:true}).waitFor();
+    const roles=page.getByRole('table',{name:'Request configurations'});
+    assert.equal(await roles.getByRole('rowheader',{name:'Brand links',exact:true}).count(),0);
+    assert.equal(await roles.getByText('No brand links configured.',{exact:true}).count(),0);
+    assert.equal(await group(page,'Custom intents').count(),0);
+    assert.deepEqual(await roles.getByRole('columnheader').allTextContents(),
+      ['User Intent','Destination Name','Keywords and description','Destination Link','Action']);
+    await roles.getByRole('button',{name:'About User Intent',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Add User Intent',exact:true}).click({timeout:3500});
+    const editor=page.getByRole('dialog',{name:'Add Intent',exact:true});
+    await editor.getByRole('button',{name:'Cancel',exact:true}).click();
     for(const name of ['Find products','Find offers']) assert.equal(await group(page,name).count(),0);
     assert.equal(catalogReads,0);
   }finally{await browser.close();}
+});
+
+test('DTC link validation explains blocked saves and links to verified store domains', async t => {
+  const browser=await chromium.launch(process.env.BRAND_HUB_TEST_CHROME ? {channel:'chrome'} : {});
+  try {
+    const page=await browser.newPage({viewport:{width:1106,height:833}});
+    page.setDefaultTimeout(3500);
+    const original={id:'tracking',label:'Track my order',url:'https://support.shop.example/order',
+      cardUrl:null,linkIssue:'domain_not_verified'};
+    const shortcuts=[original,{id:'subscription',label:'Manage subscription',url:null},{id:'support',label:'Order help',url:null}];
+    let saves=0, verifications=0, readOnly=false;
+    let trackingReady=false;
+    await mountHostedFixture(page);
+    await page.route('**/api/auth/me?*',r=>r.fulfill({json:{customer:{id:824,nickname:'Test brand'},access:{canWriteConfig:!readOnly}}}));
+    await page.route('**/api/brand-config?*',r=>r.fulfill({json:{shopify:{shopDomain:'example.myshopify.com',hasAccessToken:true,status:'active'}}}));
+    await page.route('**/api/admin/tracking?*',r=>r.fulfill({json:{channel:'dtc',value:'Configured'}}));
+    await page.route('**/api/admin/quikr?*',r=>{
+      if(r.request().method()==='GET')return r.fulfill({json:{shortcuts}});
+      const payload=r.request().postDataJSON();
+      const verified=payload.url==='https://shop.example/order';
+      if(payload.action==='validate-link')return r.fulfill({json:verified
+        ? {cardUrl:payload.url+'?utm_source=qa',linkIssue:null}
+        : {cardUrl:null,linkIssue:'domain_not_verified'}});
+      if(!trackingReady){
+        trackingReady=true;
+        return r.fulfill({status:400,json:{field:'url',linkIssue:'tracking_not_configured',error:'Missing tracking.'}});
+      }
+      ++saves;
+      Object.assign(original,{url:payload.url,cardUrl:payload.url+'?utm_source=qa',linkIssue:null});
+      return r.fulfill({json:{shortcuts}});
+    });
+    await page.route('**/api/admin/storefront?view=verified-domains',r=>{
+      return r.fulfill({json:{domains:['shop.example','example.myshopify.com'],connected:true,canVerify:true}});
+    });
+    await page.route('**/api/admin/storefront',r=>{
+      ++verifications;
+      return r.fulfill({status:405,json:{error:'Domain tags should not trigger verification.'}});
+    });
+    const domains=page.getByRole('group',{name:'Store domains',exact:true});
+    const savedDomain=domains.getByText('shop.example',{exact:true});
+    const paintedAt=async()=>{
+      await savedDomain.waitFor();
+      return savedDomain.evaluate(el=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        const {top,bottom}=el.getBoundingClientRect();
+        resolve(top>=0 && bottom<=innerHeight ? performance.now() : Infinity);
+      }))));
+    };
+    await page.goto('http://127.0.0.1:4180/brand/settings/integrations/shopify',{waitUntil:'domcontentloaded'});
+    const domainsDirect=await paintedAt();
+    await page.goto(liveUrl);
+    const tracking=group(page,'Track an order');
+    await tracking.getByText('Store domain not verified',{exact:true}).waitFor();
+    const checkDomains=tracking.getByRole('link',{name:'Check store domains'});
+    await checkDomains.evaluate(el=>el.addEventListener('click',()=>performance.mark('check-store-domains'),{once:true}));
+    await checkDomains.click();
+    const domainsSwitch=await paintedAt()-await page.evaluate(()=>performance.getEntriesByName('check-store-domains')[0].startTime);
+    t.diagnostic('Verified Shopify domain paint, direct '+Math.round(domainsDirect)+' ms, from Quikr '+Math.round(domainsSwitch)+' ms');
+    assert.ok(domainsDirect<1000 && domainsSwitch<1000);
+    await domains.getByText('example.myshopify.com',{exact:true}).waitFor();
+    assert.ok(await domains.evaluate(el=>Boolean(el.parentElement.querySelector('input[name="shopDomain"]'))));
+    assert.ok(await domains.evaluate(el=>el===document.activeElement));
+    assert.equal(await page.getByRole('heading',{name:'Verified store domains',exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Reverify store domain',exact:true}).count(),0);
+    assert.equal(verifications,0);
+    for(const [width,zoom] of [[809,1],[1440,1],[1920,1],[1150,1.5]]){
+      await page.setViewportSize({width,height:833});
+      await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
+      await domains.getByText('shop.example',{exact:true}).waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1));
+    }
+    await page.evaluate(()=>{document.documentElement.style.zoom=1;});
+    await page.getByRole('link',{name:'Back to Quikr',exact:true}).click();
+    await tracking.getByText('https://support.shop.example/order',{exact:true}).waitFor();
+    await edit(page,'Track an order').click();
+    await destination(page).fill('https://11111.com/');
+    await destination(page).press('Tab');
+    await modal(page).getByText('11111.com isn’t a verified store domain.',{exact:true}).waitFor();
+    assert.equal(await destination(page).getAttribute('aria-invalid'),'true');
+    assert.equal(await save(page).isDisabled(),true);
+    assert.equal(saves,0);
+    await destination(page).fill('https://shop.example/order');
+    await destination(page).press('Tab');
+    await save(page).click();
+    await modal(page).getByText('Contact Hommio to set up DTC tracking.',{exact:true}).waitFor();
+    assert.equal(await save(page).isDisabled(),true);
+    await modal(page).getByRole('button',{name:'Retry link check'}).click();
+    await save(page).click();
+    await tracking.getByRole('link',{name:'https://shop.example/order',exact:true}).waitFor();
+    assert.equal(saves,1);
+    assert.equal(await tracking.getByText('Store domain not verified',{exact:true}).count(),0);
+    readOnly=true;
+    await page.goto('http://127.0.0.1:4180/brand/settings/integrations/shopify');
+    await savedDomain.waitFor();
+    assert.equal(await page.getByRole('button',{name:'Disconnect Shopify',exact:true}).count(),0);
+  } finally {
+    await browser.close();
+  }
 });

@@ -13,11 +13,13 @@ export async function shopifyGraphql<T>(
   query: string,
   variables?: Record<string, unknown>,
   apiVersion?: string,
+  requestPolicy?: Pick<RequestInit, "redirect" | "signal">,
 ): Promise<T> {
   const version = apiVersion ?? env.shopifyApiVersion;
   const url = `https://${shopDomain}/admin/api/${version}/graphql.json`;
 
   const res = await fetch(url, {
+    ...requestPolicy,
     method: "POST",
     headers: {
       "Content-Type": "application/json",

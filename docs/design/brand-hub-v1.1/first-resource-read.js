@@ -58,10 +58,22 @@
   const provider = /^\/brand\/settings\/integrations\/(shopify|klaviyo|toki|amazon)$/.exec(path)?.[1] ||
     (path === '/brand/settings/tracking' ? (channel === 'amazon' ? 'amazon' : 'shopify') : '');
   if (provider && (provider === 'amazon') !== (channel === 'amazon')) return;
+  if (provider === 'shopify') {
+    const urls=['/api/admin/storefront?view=verified-domains'];
+    if(!window.brandAccount)urls.push('/api/auth/me?view=account');
+    if(window.brandAccount?.access?.canWriteConfig===true)urls.push('/api/brand-config?view=brand-hub-integrations');
+    const requests=new Map(urls.map(url=>[url,fetch(url,{credentials:'same-origin',cache:'no-store'}).catch(()=>null)]));
+    window.takeInitialBrandRead=url=>{
+      const pending=requests.get(url);
+      requests.delete(url);
+      return pending || null;
+    };
+    return;
+  }
   const tokiConnection = channel === 'dtc' && provider === 'toki';
   if (tokiConnection && window.brandAccount?.access?.canWriteConfig !== true) return;
   if (path === '/brand/resources/rewards/import/shopify' && channel !== 'dtc') return;
-  const needsConfigAccess = provider === 'shopify' || provider === 'klaviyo';
+  const needsConfigAccess = provider === 'klaviyo';
   if (needsConfigAccess && window.brandAccount) return;
   const recipeId = /^\/brand\/resources\/recipes\/([^/]+)\/edit$/.exec(path)?.[1];
   const dtcIntegrationCards = page === '/brand/settings/integrations' && channel === 'dtc';
@@ -70,10 +82,16 @@
   if (!endpoint) return;
   const campaignId=page==='/brand/magnets/campaigns'&&
     /^\/brand\/magnets\/campaigns\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(path)?.[1];
+  const communityScope = page === '/brand/resources/community' && channel === 'dtc'
+    ? '&scope=' + (path === page || path === page+'/discovery' ? 'discovery' : 'library') : '';
+  const communityLibraryQuery = communityScope === '&scope=library' ? new URLSearchParams(
+    ['date','platform','page','detail'].filter(key=>query.has(key)).map(key=>[key,query.get(key)])
+  ).toString() : '';
   const url = needsConfigAccess ? '/api/auth/me?view=account' :
     tokiConnection ? endpoint :
     dtcIntegrationCards ? '/api/admin/setup-status?view=checklist&channel=dtc&scope=preferences' :
-    endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + channel + (campaignId?'&id='+campaignId:'');
+    endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + channel + (campaignId?'&id='+campaignId:'') +
+    communityScope + (communityLibraryQuery?'&'+communityLibraryQuery:'');
   const embedded = campaignId ? document.getElementById('initial-banner-detail') : null;
   const detail = embedded && JSON.parse(embedded.textContent);
   embedded?.remove();

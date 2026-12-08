@@ -21,15 +21,15 @@ export interface BrandAppearance {
 const maxImageBytes = 800 * 1024;
 class InvalidIdentity extends Error {}
 
-function website(value: unknown, image = false): string | null {
+function imageUrl(value: unknown): string | null {
   if (value === "" || value == null) return null;
-  if (typeof value === "string" && value.length <= 4096 && /^https?:\/\//i.test(value) && !/[\s\\]/.test(value)) {
+  if (typeof value === "string" && value.length <= 4096 && /^https:\/\//i.test(value) && !/[\s\\]/.test(value)) {
     try {
       const url = new URL(value);
-      if (!url.username && !url.password && (url.protocol === "https:" || (!image && url.protocol === "http:"))) return url.href;
+      if (!url.username && !url.password) return url.href;
     } catch { /* The form shows the field-specific error below. */ }
   }
-  throw new InvalidIdentity(image ? "Use a valid HTTPS image URL." : "Enter a valid website address.");
+  throw new InvalidIdentity("Use a valid HTTPS image URL.");
 }
 
 function color(value: unknown): string {
@@ -38,7 +38,7 @@ function color(value: unknown): string {
 }
 
 async function imageSource(value: unknown): Promise<string | null> {
-  if (typeof value !== "string" || !value.startsWith("data:")) return website(value, true);
+  if (typeof value !== "string" || !value.startsWith("data:")) return imageUrl(value);
   const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
   if (!match) throw new InvalidIdentity("Choose a PNG, JPEG or WebP image.");
   const bytes = Buffer.from(match[2]!, "base64");
@@ -84,8 +84,9 @@ export async function handleBrandIdentity(req: IncomingMessage, res: ServerRespo
       if (error?.code === "PGRST202" || error?.code === "42883") {
         const legacy = status === 3 ? await getFirstBrandConfigByCustomerId(customerId) : await getCurrentBrandConfig(customerId,{writableOnly:true});
         if (logoSample) return await serveLogoSample(res,legacy?.brandLogo);
-        const brand = appearanceOnly && legacy ? {brandName:legacy.brandName,brandLogo:legacy.brandLogo,
-          primaryColor:legacy.primaryColor,secondaryColor:legacy.secondaryColor} : legacy;
+        const brand = legacy && {brandName:legacy.brandName,brandLogo:legacy.brandLogo,
+          ...(!appearanceOnly && {brandWordmarkUrl:legacy.brandWordmarkUrl}),
+          primaryColor:legacy.primaryColor,secondaryColor:legacy.secondaryColor};
         return json(res,200,{brand,canSave:false});
       }
       if (error) throw error;
@@ -93,7 +94,7 @@ export async function handleBrandIdentity(req: IncomingMessage, res: ServerRespo
       if (logoSample) return await serveLogoSample(res,a?.logoUrl);
       if (appearanceOnly) return json(res,200,{brand:a && {brandName:a.name,brandLogo:a.logoUrl,
         primaryColor:a.primaryColor,secondaryColor:a.secondaryColor},canSave:false});
-      return json(res,200,{brand:a && {brandName:a.name,brandLogo:a.logoUrl,brandWordmarkUrl:a.wordmarkUrl,website:a.websiteUrl,primaryColor:a.primaryColor,secondaryColor:a.secondaryColor}});
+      return json(res,200,{brand:a && {brandName:a.name,brandLogo:a.logoUrl,brandWordmarkUrl:a.wordmarkUrl,primaryColor:a.primaryColor,secondaryColor:a.secondaryColor}});
     }
     if (req.method !== "POST") return json(res,405,{error:"Method not allowed."});
     const input=await readJsonBody<Record<string,unknown>>(req, 2 * Math.ceil(maxImageBytes * 4 / 3) + 16_384)
@@ -101,12 +102,11 @@ export async function handleBrandIdentity(req: IncomingMessage, res: ServerRespo
     const name=typeof input?.brandName === "string" ? input.brandName.trim() : "";
     if (!name || name.length > 60) throw new InvalidIdentity("Enter a brand name of up to 60 characters.");
     const primary=color(input.primaryColor), secondary=color(input.secondaryColor);
-    const site=website(input.brandWebsite);
     const images=await Promise.all([imageSource(input.brandLogo),imageSource(input.brandWordmarkUrl)]);
     const [logo,wordmark]=await Promise.all(images.map((source)=>source?.startsWith("data:") ? uploadImage(source,"logos") : source));
     const {error}=await db.from("hommio_brand_setting").upsert({
       customer_id:customerId,brand_name:name,brand_logo_url:logo,brand_wordmark_url:wordmark,
-      primary_color:primary,secondary_color:secondary,website_url:site,
+      primary_color:primary,secondary_color:secondary,
     },{onConflict:"customer_id"});
     if (error) throw error;
     return json(res,200,{saved:true});

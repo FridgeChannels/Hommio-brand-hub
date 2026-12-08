@@ -61,76 +61,110 @@ export function configuredTrackingValue(channel: Channel, tag?: string | null): 
   return amazon.url.href;
 }
 
-export function outboundResolver(config: {
+type OutboundConfig = {
   shopOrigins?: (string | undefined | null)[];
   dtcTag?: string | null;
   amazonTag?: string | null;
   amazonOffers?: ReadonlyMap<string, boolean>;
-}) {
-  const origins = new Set(config.shopOrigins?.map((entry) => https(entry)?.origin).filter(Boolean));
+};
+
+function normalizedOrigins(entries?: OutboundConfig["shopOrigins"]) {
+  return [...new Set((entries ?? []).flatMap(entry => {
+    const url = https(entry);
+    return url ? [url.origin] : [];
+  }))];
+}
+
+type OutboundIssue = "invalid_url" | "redirect_not_allowed" | "domain_not_verified" | "tracking_not_configured" | "destination_not_supported";
+type OutboundDecision = { cardUrl: string; linkIssue: null } | { cardUrl: null; linkIssue: OutboundIssue };
+
+export function outboundPolicy(config: OutboundConfig) {
+  const origins = new Set(normalizedOrigins(config.shopOrigins));
   const utm = dtcAttribution(config.dtcTag);
   const amazon = amazonAttribution(config.amazonTag);
 
-  return (value: unknown, source?: string): string | null => {
+  const allow = (cardUrl: string): OutboundDecision => ({ cardUrl, linkIssue: null });
+  const block = (linkIssue: OutboundIssue): OutboundDecision => ({ cardUrl: null, linkIssue });
+  const inspect = (value: unknown, source?: string): OutboundDecision => {
     const url = https(value);
-    if (!url) return null;
+    if (!url) return block("invalid_url");
     if (Object.hasOwn(socialDestinations, source ?? "")) {
       const direct = url.origin + url.pathname;
-      if (socialDestinations[source!]!.test(direct)) return direct;
+      if (socialDestinations[source!]!.test(direct)) return allow(direct);
     }
     const social = source && communitySocialUrl(value, source);
-    if (social) return social;
+    if (social) return allow(social);
     for (const [key, target] of url.searchParams) {
       if (!redirectKey.test(key)) continue;
       if (!/^\/(?!\/)[^\\\s%]*$/.test(target) ||
           /\/(?:redirect|discount|account|checkouts?)(?:\/|$)/i.test(target))
-        return null;
+        return block("redirect_not_allowed");
       const resolved = new URL(target, url.origin);
-      if (resolved.origin !== url.origin) return null;
+      if (resolved.origin !== url.origin) return block("redirect_not_allowed");
     }
     const destinationMarket = amazonMarket(url);
     const syncedOffer = destinationMarket ? config.amazonOffers?.get(url.href) : undefined;
-    if (syncedOffer === false) return null;
+    if (syncedOffer === false) return block("destination_not_supported");
+    if (!destinationMarket && !origins.has(url.origin)) return block("domain_not_verified");
     const params = destinationMarket && amazon?.market === destinationMarket ? amazon?.attribution : destinationMarket ? null : utm;
-    if (!params && !syncedOffer) return null;
+    if (!params && !syncedOffer) return block(destinationMarket ? "destination_not_supported" : "tracking_not_configured");
     if (destinationMarket) {
       if (!/^\/(?:[^/]+\/)?(?:dp|gp\/product|stores|gp\/customer-reviews|product-reviews)\//i.test(url.pathname))
-        return null;
-    } else if (!origins.has(url.origin)) {
-      return null;
+        return block("destination_not_supported");
     }
     for (const key of [...url.searchParams.keys()]) {
       if (utmKey.test(key) || (destinationMarket && (amazonKey.test(key) || key.toLowerCase() === "tag")))
         url.searchParams.delete(key);
     }
     if (params) for (const [key, val] of params) url.searchParams.set(key, val);
-    return url.href;
+    return allow(url.href);
+  };
+  return { inspect, resolve: (value: unknown, source?: string) => inspect(value, source).cardUrl };
+}
+
+export function outboundResolver(config: OutboundConfig) {
+  return outboundPolicy(config).resolve;
+}
+
+export async function readStoreOrigins(customerId: number) {
+  const db = getSupabase();
+  const [storefront, shop] = await Promise.all([
+    db.from("hommio_channel_content").select("storefront_origin,storefront_shop_domain")
+      .eq("customer_id", customerId).eq("channel", "dtc").maybeSingle(),
+    db.from("customer_shopify_config").select("shop_domain")
+      .eq("customer_id", customerId).eq("status", "active").maybeSingle(),
+  ]);
+  if (storefront.error || shop.error) throw storefront.error ?? shop.error;
+  const connectedShop = shop.data?.shop_domain ?? null;
+  return {
+    connectedShop,
+    origins: normalizedOrigins([
+      storefront.data?.storefront_origin,
+      storefront.data?.storefront_shop_domain && "https://" + storefront.data.storefront_shop_domain,
+      connectedShop && "https://" + connectedShop,
+    ]),
   };
 }
 
-export async function cardOutbound(card: Pick<CardContext, "customer_id"> & Partial<Pick<CardContext, "channel">>) {
+export async function cardOutboundPolicy(card: Pick<CardContext, "customer_id"> & Partial<Pick<CardContext, "channel">>) {
   const db = getSupabase();
-  const [tags, storefront, shop, offers] = await Promise.all([
+  const [tags, store, offers] = await Promise.all([
     db.from("hommio_tracking").select("channel,tag").eq("customer_id", card.customer_id),
-    db.from("hommio_channel_content").select("storefront_origin,storefront_shop_domain")
-      .eq("customer_id", card.customer_id).eq("channel", "dtc").maybeSingle(),
-    db.from("customer_shopify_config").select("shop_domain")
-      .eq("customer_id", card.customer_id).eq("status", "active").maybeSingle(),
+    readStoreOrigins(card.customer_id),
     card.channel === "amazon" ? db.rpc("hommio_amazon_catalog_offers", { p_customer: card.customer_id }) : null,
   ]);
-  if (tags.error || storefront.error || shop.error)
-    throw tags.error ?? storefront.error ?? shop.error;
+  if (tags.error) throw tags.error;
   if (offers?.error && offers.error.code !== "PGRST202") throw offers.error;
-  return outboundResolver({
+  return outboundPolicy({
     dtcTag: tags.data?.find((row) => row.channel === "dtc")?.tag,
     amazonTag: tags.data?.find((row) => row.channel === "amazon")?.tag,
     amazonOffers: offers?.data ? new Map(Object.entries<boolean>(offers.data)) : undefined,
-    shopOrigins: [
-      storefront.data?.storefront_origin,
-      storefront.data?.storefront_shop_domain && "https://" + storefront.data.storefront_shop_domain,
-      shop.data?.shop_domain && "https://" + shop.data.shop_domain,
-    ],
+    shopOrigins: store.origins,
   });
+}
+
+export async function cardOutbound(card: Pick<CardContext, "customer_id"> & Partial<Pick<CardContext, "channel">>) {
+  return (await cardOutboundPolicy(card)).resolve;
 }
 
 export async function cardPagePresentation(card: CardContext, savedPresentation?: ForYouPresentation) {

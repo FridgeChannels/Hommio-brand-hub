@@ -8,8 +8,6 @@
   const platforms = ['Instagram', 'TikTok', 'YouTube', 'X', 'Facebook', 'Reddit'];
   const maxRelatedProducts = 3;
   const views = ['Discovery', 'Content Library', 'Consumer Preview'];
-  const previewProgressKey = 'hommio.community.dtc.preview';
-  let previewProgress;
   const slugs = ['discovery', 'library', 'preview'];
   const titles = [H.realVoiceLabel, ...views.slice(1)];
   const descriptions = [
@@ -25,6 +23,9 @@
   let liveDiscovery = null;
   let liveWrite = false;
   let liveError = '';
+  let discoveryValidationAttempted = false;
+  let syncWatch;
+  let editingNextRules = false;
   let undo = null;
   let undoTimer;
   let productEditor = null;
@@ -33,16 +34,21 @@
     catch { return ''; }
   };
   function saved() { return amazon() ? amazon().saved() : H.get('community-workspace', {}); }
+  function discoveryBaseline() {
+    return (editingNextRules ? liveDiscovery?.nextRules?.criteria : null) || liveDiscovery?.criteria;
+  }
+  function copyCriteria(source) {
+    const criteria = {platforms: [...(source?.platforms || [])]};
+    for (const key of criteriaKeys) {
+      criteria[key] = [];
+      for (const value of source?.[key] || []) addTag(criteria, key, value);
+    }
+    return criteria;
+  }
   function draft() {
     const channel = H.channel();
     if (!drafts.has(channel)) {
-      const source = (hosted ? liveDiscovery?.criteria : saved().criteria) || {platforms: []};
-      const criteria = {...source};
-      for (const key of criteriaKeys) {
-        criteria[key] = [];
-        for (const value of source[key] || []) addTag(criteria, key, value);
-      }
-      drafts.set(channel, criteria);
+      drafts.set(channel, copyCriteria(hosted ? discoveryBaseline() : saved().criteria));
     }
     return drafts.get(channel);
   }
@@ -122,35 +128,12 @@
         (position === index ? 'page' : 'false') + '">' + title + '</a>').join('') +
       '</nav>' + heading + body + '</div>';
   }
-  function nextStep(index, enabled, action) {
-    const attrs = {'aria-label': 'Next to ' + views[index]};
-    return enabled
-      ? H.link('Next', base + '/' + slugs[index], {variant: 'primary', attrs: {...attrs, 'data-do': action}})
-      : button('Next', 'community-locked-step', {...attrs, disabled: true}, 'primary');
-  }
-  function stepWorkspace(index, body, actions = '') {
-    const summaries = [
-      'Choose platforms and search criteria for your daily content sync.',
-      'Review the published posts before opening the consumer preview.',
-      descriptions[2]
-    ];
-    const progress = views.map((name, position) => {
-      const state = position === index ? ' aria-current="step"' : position < index ? ' data-complete' : '';
-      return '<li' + state + '><span class="community-step-number" aria-hidden="true">' + (position + 1) +
-        '</span><span>' + name + '</span></li>';
-    }).join('');
-    return '<div class="community-workspace"><header class="community-heading">' +
-      '<ol class="community-progress" role="list" aria-label="' + h(H.realVoiceLabel) + ' steps">' + progress + '</ol>' +
-      '<h1>' + titles[index] + '</h1><p>' + summaries[index] + '</p></header>' + actions + body + '</div>';
-  }
-  function previewScope(revision = liveDiscovery?.revision) {
-    const account = window.brandAccount;
-    return JSON.stringify([account?.authUser?.id, account?.customer?.id, revision]);
-  }
-  function previewWasOpened() {
-    const scope = previewScope();
-    if (previewProgress === scope) return true;
-    try { return sessionStorage.getItem(previewProgressKey) === scope; } catch { return false; }
+  function dtcWorkspace(index, body) {
+    const sections = [base, base + '/library'].map((path, position) =>
+      '<a href="' + h(H.href(path)) + '"' + (index === position ? ' aria-current="page"' : '') + '>' + views[position] + '</a>'
+    ).join('');
+    return '<div class="community-workspace community-dtc"><nav class="community-navigation" aria-label="' +
+      h(H.realVoiceLabel) + ' sections">' + sections + '</nav>' + H.head({title:views[index]}) + body + '</div>';
   }
   function creator(row) {
     const name = row.authorDisplayName?.trim() || row.author?.trim() || 'Unknown creator';
@@ -176,19 +159,148 @@
           '<img src="' + h(hosted ? safeUrl(item.imageUrl) : mediaUrl(item.imageUrl) || './fieldwork-cards.webp') + '" alt="">') + '<strong>' + h(item.name) + '</strong></div>').join('') + '</div>'
       : '<strong>No product matched</strong>') + '</div>';
   }
-  const platformSummary = criteria => criteria.platforms.join(', ') || 'None selected';
+  function platformLogo(name, size) {
+    return '<img src="./platform-icons/' + name.toLowerCase() + '.svg" alt="" width="' + size + '" height="' + size + '">';
+  }
+  function platformSummary(criteria) {
+    return criteria.platforms.map(name => '<span class="community-selected-platform">' +
+      (platforms.includes(name) ? platformLogo(name, 18) : '') + h(name) + '</span>').join(' ') || 'None selected';
+  }
+  const requiredMark = '<sup class="community-required-mark" aria-hidden="true">*</sup>';
+  const platformDescription = 'community-platform-selection community-platform-requirement';
+  const searchDescription = 'community-search-requirement';
+  function discoveryFieldError(id, message) {
+    return '<p id="' + id + '" class="community-field-error" role="alert" hidden>' + message + '</p>';
+  }
   function discoveryPlatformPicker(criteria) {
     const choices = platforms.map(name => '<label><input type="checkbox" data-change="community-platform" data-platform="' + name + '"' +
       (criteria.platforms.includes(name) ? ' checked' : '') + '>' +
-      '<img src="./platform-icons/' + name.toLowerCase() + '.svg" alt="" width="20" height="20"><span>' + name + '</span></label>').join('');
+      platformLogo(name, 20) + '<span>' + name + '</span></label>').join('');
     return '<div class="community-platform-picker"><button type="button" class="btn secondary community-platform-trigger" id="community-platform-trigger"' +
-      ' popovertarget="community-platform-options" aria-labelledby="community-platform-label" aria-describedby="community-platform-selection">' +
-      '<span id="community-platform-label">Select platforms</span><span id="community-platform-selection">' + h(platformSummary(criteria)) + '</span>' +
+      ' popovertarget="community-platform-options" aria-labelledby="community-platform-label" aria-describedby="' + platformDescription + '">' +
+      '<span id="community-platform-label">Select platforms' + requiredMark + '</span><span id="community-platform-selection">' + platformSummary(criteria) + '</span>' +
       H.icon('chevron-down', 16) + '</button><div id="community-platform-options" class="community-platform-options" popover="auto" role="group" aria-label="Platforms">' +
-      choices + '</div></div>';
+      choices + '</div><span id="community-platform-requirement" class="res-sr">At least one platform is required.</span>' +
+      discoveryFieldError('community-platform-error', 'Select at least one platform.') + '</div>';
+  }
+  function missingDiscoveryFields(criteria) {
+    return {
+      platforms: !criteria.platforms.length,
+      search: !criteriaKeys.some(key => criteria[key].length)
+    };
+  }
+  function showDiscoveryErrors(missing) {
+    const fields = [
+      ['community-platform-trigger', platformDescription, 'community-platform-selection community-platform-error', 'community-platform-error', missing.platforms],
+      ['community-search-criteria', searchDescription, 'community-search-error', 'community-search-error', missing.search]
+    ];
+    for (const [fieldId, description, errorDescription, errorId, invalid] of fields) {
+      const field = document.getElementById(fieldId);
+      if (invalid) field.setAttribute('aria-invalid', 'true');
+      else field.removeAttribute('aria-invalid');
+      field.setAttribute('aria-describedby', invalid ? errorDescription : description);
+      document.getElementById(errorId).hidden = !invalid;
+    }
+    document.getElementById(searchDescription).hidden = missing.search;
+    for (const key of criteriaKeys) {
+      document.getElementById('community-' + key).setAttribute('aria-describedby',
+        'community-hint-' + key + (missing.search ? ' community-search-error' : ''));
+    }
+    discoveryValidationAttempted = missing.platforms || missing.search;
+  }
+  function discoveryChanged(criteria) {
+    if (!liveDiscovery) return false;
+    const saved = discoveryBaseline() || {};
+    return ['platforms', ...criteriaKeys].some(key => JSON.stringify(criteria[key] || []) !== JSON.stringify(saved[key] || []));
+  }
+  function discoveryReadOnly() {
+    return !editingNextRules && (syncWatch?.running || Boolean(liveDiscovery?.nextRules));
+  }
+  function discoveryWriteUnavailable() {
+    return !liveDiscovery || !syncWatch?.checked || liveWrite || window.brandAccount?.access?.canWriteConfig === false;
+  }
+  function discoveryWriteBlocked() {
+    return discoveryWriteUnavailable() || discoveryReadOnly();
+  }
+  function discoverySaveDisabled(criteria) {
+    if (discoveryWriteBlocked()) return true;
+    const missing = missingDiscoveryFields(criteria);
+    return !missing.platforms && !missing.search && !discoveryChanged(criteria);
+  }
+  function syncTime(label, time) {
+    if (!time || !Number.isFinite(Date.parse(time))) return '';
+    const formatted = new Intl.DateTimeFormat('en', {
+      dateStyle:'medium', timeStyle:'short', timeZone:'Asia/Shanghai',
+    }).format(new Date(time));
+    return '<span>' + label + ' <time datetime="' + h(time) + '">' + h(formatted) + '</time> (UTC+8)</span>';
+  }
+  function scheduledDate(date) {
+    return new Intl.DateTimeFormat('en', {dateStyle:'medium', timeZone:'UTC'}).format(new Date(date + 'T00:00:00Z'));
+  }
+  function syncContent(run) {
+    if (run === undefined) return '<span>Checking sync status…</span>';
+    if (run?.status === 'running') {
+      return '<strong><span class="community-sync-spinner" aria-hidden="true"></span>Collecting posts…</strong>' +
+        syncTime('Started', run.startedAt);
+    }
+    if (run?.status === 'completed') {
+      const count = Number(run.insertedCount);
+      const result = count ? count.toLocaleString() + (count === 1 ? ' new post' : ' new posts') : 'No new posts';
+      return '<strong>Sync complete · ' + h(result) + '</strong>' + syncTime('Completed', run.finishedAt);
+    }
+    if (run?.status === 'failed' || run?.status === 'interrupted') {
+      return '<strong class="community-sync-warning">Sync ' + run.status + '</strong>' +
+        syncTime('Ended', run.finishedAt) +
+        (syncTime('Last successful sync', run.lastSuccessAt) || '<span>No successful sync recorded</span>');
+    }
+    if (run) return '<strong>Sync status unavailable</strong>';
+    const saved = liveDiscovery?.criteria;
+    const searchable = saved?.platforms?.length && criteriaKeys.some(key => saved[key]?.length);
+    return '<strong>' + (searchable ? 'Waiting for first sync' : 'Save a platform and at least one search criterion') + '</strong>';
+  }
+  function watchDiscoverySync() {
+    const node = document.getElementById('community-sync-value');
+    if (!node) {
+      clearTimeout(syncWatch?.timer);
+      syncWatch?.controller.abort();
+      syncWatch = undefined;
+      return;
+    }
+    if (syncWatch) return;
+    const watch = {controller:new AbortController(), value:undefined, running:false, checked:false, timer:undefined};
+    syncWatch = watch;
+    async function refresh() {
+      const wasRunning = watch.running;
+      const firstRead = !watch.checked;
+      try {
+        const response = await fetch('/api/admin/community?view=discovery-status&channel=dtc', {
+          credentials:'same-origin', cache:'no-store', signal:watch.controller.signal,
+        });
+        if (!response.ok) throw new Error('Sync status unavailable');
+        watch.value = (await response.json()).syncStatus;
+        watch.running = watch.value?.status === 'running';
+      } catch {
+        watch.value = {status:'unavailable'};
+      }
+      if (syncWatch !== watch) return;
+      watch.checked = true;
+      if (liveDiscovery?.nextRules && liveDiscovery.nextRules.revision === watch.value?.rulesRevision) {
+        H.refreshLiveCommunityDiscovery();
+      }
+      if (firstRead || (wasRunning !== watch.running && !editingNextRules)) {
+        H.render();
+      } else {
+        const current = document.getElementById('community-sync-value');
+        const content = syncContent(watch.value);
+        if (current && current.innerHTML !== content) current.innerHTML = content;
+      }
+      watch.timer = setTimeout(refresh, watch.running ? 4000 : 12000);
+    }
+    refresh();
   }
   function discovery() {
-    const criteria = draft();
+    const readOnly = hosted && discoveryReadOnly();
+    const criteria = readOnly ? copyCriteria(liveDiscovery?.criteria) : draft();
     const job = hosted ? null : jobs.get(H.channel());
     const fields = [
       {key: 'keywords', label: 'Keywords', prefix: '', example: 'BrandName', hint: 'Add a brand name, product type, keyword or URL. Press Enter to add more.'},
@@ -200,7 +312,7 @@
       const adornment = prefix ? '<span class="community-input-prefix" aria-hidden="true">' + prefix + '</span>' : '';
       return '<div class="community-field"><label for="community-' + key + '">' + label + '</label>' +
         '<div class="community-tag-input">' + tags + '<div class="community-input-entry">' + adornment +
-        '<input id="community-' + key + '" value="' + h(inputBody(key, pending()[key])) + '" data-community-tag="' + key +
+        '<input id="community-' + key + '" value="' + h(readOnly ? '' : inputBody(key, pending()[key])) + '" data-community-tag="' + key +
         '" placeholder="' + h(example) + '" aria-describedby="community-hint-' + key + '"></div></div>' +
         '<p id="community-hint-' + key + '">' + hint + '</p></div>';
     }).join('');
@@ -213,19 +325,45 @@
           (job.failed?.length ? '<p role="status">' + h(job.failed.join(', ')) + ' returned no sample results. Available platform results have been kept.</p>' : '') +
           (job.count ? link('View Content Library', 'library') : button('Load mockdata', 'community-load-sample'))) + '</section>';
     }
-    const disabled = hosted && (!liveDiscovery || liveWrite || window.brandAccount?.access?.canWriteConfig === false);
+    const disabled = hosted && discoveryWriteBlocked();
     const message = hosted && (liveError || (!liveDiscovery ? 'Discovery requires a database update.' : ''));
-    const save = hosted ? button(liveWrite ? 'Saving…' : 'Save settings', 'community-save-discovery', {disabled}) : '';
+    const submission = hosted && criteriaWithPending();
+    const changed = hosted && !readOnly && discoveryChanged(submission);
+    const scheduled = liveDiscovery?.nextRules;
+    const tomorrow = syncWatch?.running || !scheduled;
+    const save = hosted && !readOnly ? button(liveWrite ? 'Saving…' : editingNextRules ?
+      (tomorrow ? 'Save tomorrow’s rules' : 'Save scheduled rules') : 'Save settings', 'community-save-discovery',
+      {disabled:discoverySaveDisabled(submission)}, 'primary') : '';
     const next = hosted
-      ? H.link('Next', base + '/library', {variant:'primary', attrs:{'aria-label':'Next to Content Library'}})
+      ? editingNextRules ? button('Cancel', 'community-cancel-next', {disabled:liveWrite}) :
+        readOnly ? button(tomorrow ? 'Update rules for tomorrow' : 'Update scheduled rules',
+          'community-edit-next', {disabled:discoveryWriteUnavailable()}) : ''
       : button(job?.running ? 'Discovering…' : 'Start Discovery', 'community-discover', {
         disabled: !ready(criteria) || job?.running
       }, 'primary');
     const platformPicker = hosted ? discoveryPlatformPicker(criteria) : '<h2>Select Platforms</h2><div class="community-platforms">' + platforms.map(name =>
       '<button type="button" data-do="community-platform" data-platform="' + name + '" aria-pressed="' + criteria.platforms.includes(name) + '"' + (job?.running ? ' disabled' : '') + '><span class="community-platform-mark" aria-hidden="true"><img src="./platform-icons/' + name.toLowerCase() + '.svg" alt="" width="24" height="24"></span><strong>' + name + '</strong><span class="community-check" aria-hidden="true">' + (criteria.platforms.includes(name) ? '✓' : '') + '</span></button>').join('') +
       '</div>';
-    return '<div class="community-discovery"><section class="community-surface"><fieldset' + (disabled ? ' disabled' : '') +
-      '>' + platformPicker + '<h2 class="community-criteria-heading">Search Criteria</h2>' + fields + '</fieldset><div class="community-start">' + save + next + '</div>' +
+    const sync = hosted ? '<section class="community-sync" aria-labelledby="community-sync-heading"><h2 id="community-sync-heading">Content sync</h2>' +
+      '<div id="community-sync-value" role="status">' + syncContent(syncWatch?.value) + '</div></section>' : '';
+    const scheduledNotice = scheduled ?
+      'Scheduled for ' + h(scheduledDate(scheduled.effectiveOn)) + ' (UTC+8).' : '';
+    const ruleNotice = editingNextRules ?
+      (scheduledNotice || 'These changes apply to tomorrow’s sync (UTC+8).') + ' The current sync keeps its original rules.' :
+      (syncWatch?.running ? 'The current sync uses these rules and they are locked. ' : '') + scheduledNotice;
+    const dirtyNote = hosted ? '<p id="community-unsaved" role="status"' + (changed && !liveWrite ? '' : ' hidden') + '>Unsaved changes</p>' : '';
+    const actions = '<div class="community-start">' + save + next + dirtyNote + '</div>';
+    const searchFields = hosted ? '<div id="community-search-criteria" role="group" aria-labelledby="community-criteria-heading" aria-describedby="' + searchDescription + '">' +
+      '<h2 class="community-criteria-heading" id="community-criteria-heading">Search Criteria' + requiredMark + '</h2>' +
+      '<p id="community-search-requirement">Add at least one keyword, hashtag or account.</p>' +
+      discoveryFieldError('community-search-error', 'Enter at least one keyword, hashtag or account.') + fields + '</div>' :
+      '<h2 class="community-criteria-heading">Search Criteria</h2>' + fields;
+    return sync + '<div class="community-discovery"><section class="community-surface">' +
+      (hosted && ruleNotice ? '<p class="community-rule-note">' + ruleNotice + '</p>' : '') +
+      (readOnly ? actions : '') +
+      '<fieldset' + (disabled ? ' disabled' : '') + (readOnly ? ' class="community-locked-rules"' : '') + '>' +
+      platformPicker + searchFields + '</fieldset>' +
+      (readOnly ? '' : actions) +
       (message ? '<div class="community-discovery-status"><p role="' + (liveError ? 'alert' : 'status') + '">' +
         h(message) + '</p></div>' : '') +
       '</section>' + result + '</div>';
@@ -238,6 +376,95 @@
     const cover = '<div class="community-card-cover"><button type="button" class="community-media' + (!media ? ' community-media-text' : '') + '" data-do="community-detail" data-id="' + h(row.id) + '" aria-label="Open content ' + h(row.name) + '">' + (media || '<strong>' + h(row.name) + '</strong>') + source + (row.video ? '<span class="community-video" aria-label="Video">▶</span>' : '') + '</button>' +
       (hosted ? '' : '<div class="community-card-actions">' + action + '</div>') + '</div>';
     return '<article class="community-card" data-community-card="' + h(row.id) + '">' + cover + '<div class="community-card-body"><div class="community-creator">' + (hosted ? creator(row) : '<strong>' + h(row.author || 'Unknown creator') + '</strong>') + '<time>' + h(String(row.postedAt || row.updated || '').slice(0, 10)) + '</time></div><p class="community-caption">' + h(row.content || row.name) + '</p>' + related(row, !hosted) + '</div></article>';
+  }
+  const postColumns = [
+    ['Title', 'Title of the original post.'],
+    ['Post text', 'Text from the original post.'],
+    ['Platform', 'Platform that published the post.'],
+    ['Posted at', 'Date the post was originally published.'],
+    ['Original post', 'Link to the source post.'],
+    ['Author handle', 'Account handle on the original platform.'],
+    ['Author name', 'Display name of the author.'],
+    ['Author avatar', 'Public profile picture of the author.'],
+    ['Post image', 'Image associated with the post.'],
+    ['Rating', 'Star rating, when available.'],
+    ['Product title', 'Title of the linked catalog product.'],
+    ['Product link', 'Link to the associated product page.'],
+    ['Product image', 'Image of the linked catalog product.'],
+    ['Product ID', 'Identifier of the linked catalog product.'],
+    ['Post ID', 'Identifier of this published post in RealVoice.'],
+  ];
+  function postText(value) {
+    return value == null || value === '' ? '—' : h(value);
+  }
+  function postImage(value, label) {
+    const url = safeUrl(value);
+    return url ? '<img data-community-table-image src="' + h(url) + '" alt="' + label + '" width="40" height="40" loading="lazy" referrerpolicy="no-referrer">' : '—';
+  }
+  function postPlatform(name) {
+    if (!name) return '—';
+    const icon = platforms.includes(name) ? platformLogo(name, 18) :
+      name === 'Product review' ? H.icon('product', 18) : '';
+    return '<span class="community-post-platform">' + icon + h(name) + '</span>';
+  }
+  function postRow(row) {
+    const attrs = {'data-id':row.id};
+    const excerpt = row.content && (row.content.length > 70 || row.content.includes('\n'));
+    const text = '<p class="community-post-excerpt">' + postText(row.content) + '</p>' +
+      (excerpt ? button('Read more', 'community-detail', attrs, 'ghost') : '');
+    const cells = [
+      row.title ? button(row.title, 'community-detail', attrs, 'ghost') : '—',
+      text, postPlatform(row.platform),
+      row.postedAt ? '<time datetime="' + h(row.postedAt) + '">' + h(row.postedAt.slice(0, 10)) + '</time>' : '—',
+      originalLink(row.url, 'Original post') || '—',
+      postText(row.author), postText(row.authorDisplayName),
+      postImage(row.authorAvatarUrl, 'Author avatar'), postImage(row.imageUrl, 'Post image'),
+      postText(row.rating), postText(row.productTitle), originalLink(row.productUrl, 'Product link') || '—',
+      postImage(row.productImage, 'Product image'), postText(row.productId), postText(row.id),
+    ];
+    return '<tr>' + cells.map(cell => '<td>' + cell + '</td>').join('') + '</tr>';
+  }
+  function publishedPostsTable(posts) {
+    return '<div class="table-scroll community-post-scroll" role="region" aria-label="Published posts" tabindex="0">' +
+      '<table class="data-table community-post-table" aria-label="Published posts"><thead><tr>' +
+      H.columnHeaders(postColumns) + '</tr></thead><tbody>' + posts.map(postRow).join('') + '</tbody></table></div>';
+  }
+  function libraryCount(count) {
+    return count.toLocaleString('en-US') + (count === 1 ? ' post' : ' posts');
+  }
+  function dailyLibrary(posts, data) {
+    const {days,day,platform,page,pageCount} = data;
+    const url = ({date = day, source = platform, number = 1} = {}) => {
+      const query = new URLSearchParams();
+      if (date) query.set('date',date);
+      if (source) query.set('platform',source);
+      if (number > 1) query.set('page',number);
+      return h(H.href(base + '/library' + (query.size ? '?' + query : '')));
+    };
+    const filters = ['', ...(data.platforms || platforms)].map(name => {
+      const icon = platforms.includes(name) ? platformLogo(name, 18) : '';
+      return '<a href="' + url({source:name}) + '"' + (name === platform ? ' aria-current="page"' : '') +
+        '>' + icon + h(name || 'All') + '</a>';
+    }).join('');
+    const dates = days.map(({date,count}) => '<a href="' + url({date}) + '"' +
+      (date === day ? ' aria-current="page"' : '') + '>' +
+      (date === 'unknown' ? '<span>No recorded sync date</span>' :
+        '<time datetime="' + h(date) + '">' + h(scheduledDate(date)) + '</time>') +
+      ' <strong>' + libraryCount(count) + '</strong></a>').join('');
+    const history = dates ? '<section class="community-sync-history"><header><h2>Sync history</h2>' +
+      '<p>Beijing time (UTC+8)</p></header><nav class="community-sync-dates" aria-label="Sync dates">' + dates + '</nav></section>' : '';
+    const heading = day ? '<h2 class="community-sync-posts">' +
+      (day === 'unknown' ? 'Posts without a recorded sync date' : 'Posts from ' + h(scheduledDate(day))) + '</h2>' : '';
+    const pages = pageCount > 1 ? '<nav class="community-sync-pages" aria-label="Post pages">' +
+      (page > 1 ? '<a href="' + url({number:page-1}) + '">Previous page</a>' : '') +
+      '<span>Page ' + page + ' of ' + pageCount + '</span>' +
+      (page < pageCount ? '<a href="' + url({number:page+1}) + '">Next page</a>' : '') + '</nav>' : '';
+    const empty = '<section class="community-empty"><h2>' + (day ? 'No posts for this sync date' : 'No content yet.') + '</h2>' +
+      (platform ? '<a href="' + url({source:''}) + '">Clear platform filter</a>' :
+        (!day ? '<p>Posts appear here after a scheduled sync.</p>' : '')) + '</section>';
+    return '<div class="community-library-toolbar"><nav class="community-filters" aria-label="Content platforms">' +
+      filters + '</nav><p class="community-post-count">' + libraryCount(data.total) + ' across all dates</p></div>' + history +
+      heading + (posts.length ? publishedPostsTable(posts) + pages : empty);
   }
   function library(q, all = rows()) {
     if (!hosted && q.get('tab') === 'selected') {
@@ -255,14 +482,20 @@
       if (name) query.set('platform', name); else query.delete('platform');
       return h(H.href(base + '/library?' + query));
     };
-    const filters = [['', 'All Platforms'], ...names.map(name => [name, name])].map(([key, title]) => {
-      const icon = platforms.includes(key) ? '<img src="./platform-icons/' + key.toLowerCase() + '.svg" alt="" width="18" height="18">' : '';
+    const filters = [['', hosted ? 'All' : 'All Platforms'], ...names.map(name => [name, name])].map(([key, title]) => {
+      const icon = platforms.includes(key) ? platformLogo(key, 18) : '';
       return '<a href="' + url(key) + '" aria-current="' + (key === platform ? 'page' : 'false') + '">' + icon + h(title) + '</a>';
     }).join('');
     const emptyTitle = platform ? 'No ' + (tab === 'hidden' ? 'hidden content' : 'content') + ' from ' + h(platform) + ' yet.' : 'No ' + (tab === 'hidden' ? 'hidden content' : 'content') + ' yet.';
     const emptyAction = platform ? '<a href="' + url('') + '">Clear platform filter</a>' : hosted
       ? '<p>Posts appear here after a scheduled sync.</p>'
       : tab === 'all' ? link('Go to Discovery', 'discovery') : '<p>Your hidden content will appear here.</p>';
+    if (hosted) {
+      return '<div class="community-library-toolbar"><nav class="community-filters" aria-label="Content platforms">' +
+        filters + '</nav><p class="community-post-count">' + visible.length + (visible.length === 1 ? ' post' : ' posts') + '</p></div>' +
+        (visible.length ? publishedPostsTable(visible) :
+          '<section class="community-empty"><h2>' + emptyTitle + '</h2>' + emptyAction + '</section>');
+    }
     return '<div class="community-library-toolbar"><nav class="community-filters" aria-label="Content platforms">' + filters + '</nav>' +
       (tab === 'hidden' ? '<div class="community-library-management"><a href="' + url(platform, 'all') + '">All Content</a></div>' : '') + '</div>' +
       (undo?.channel === H.channel() ? '<div class="community-undo" role="status">Content hidden. ' + button('Undo', 'community-undo') + '</div>' : '') +
@@ -378,7 +611,7 @@
     const name = el.dataset.platform;
     criteria.platforms = criteria.platforms.includes(name) ? criteria.platforms.filter(value => value !== name) : [...criteria.platforms, name];
     if (hosted) {
-      document.getElementById('community-platform-selection').textContent = platformSummary(criteria);
+      document.getElementById('community-platform-selection').innerHTML = platformSummary(criteria);
       updateDiscoveryActions();
       positionPlatformOptions();
       return;
@@ -389,11 +622,13 @@
   });
   function updateDiscoveryActions() {
     if (hosted) {
+      const save = document.querySelector('[data-do="community-save-discovery"]');
+      const note = document.getElementById('community-unsaved');
+      if (!save || !note) return;
       const criteria = criteriaWithPending();
-      const next = document.querySelector('[data-do="community-next-library"]');
-      const repeat = document.querySelector('[data-do="community-repeat-discovery"]');
-      if (next) next.disabled = !canContinueDiscovery(criteria) && !canStartDiscovery(criteria);
-      if (repeat) repeat.hidden = !canRepeatDiscovery(criteria);
+      save.disabled = discoverySaveDisabled(criteria);
+      note.hidden = !discoveryChanged(criteria) || liveWrite;
+      if (discoveryValidationAttempted) showDiscoveryErrors(missingDiscoveryFields(criteria));
       return;
     }
     const start = document.querySelector('[data-do="community-discover"]');
@@ -436,22 +671,51 @@
   });
   if (hosted) {
     H.renderLiveCommunityAnalytics = liveAnalyticsReport;
-    H.resetLiveCommunityDraft = () => {
-      liveDiscovery = null;
+    function resetDiscoveryEdit(next = false) {
+      editingNextRules = next;
       liveError = '';
+      discoveryValidationAttempted = false;
       drafts.delete('dtc');
       pendingInputs.delete('dtc');
+    }
+    H.resetLiveCommunityDraft = () => {
+      liveDiscovery = null;
+      resetDiscoveryEdit();
     };
+    H.action('community-edit-next', () => {
+      if (discoveryWriteUnavailable() || !discoveryReadOnly()) return;
+      resetDiscoveryEdit(true);
+      H.render();
+      document.getElementById('community-keywords')?.focus({preventScroll:true});
+    });
+    H.action('community-cancel-next', () => {
+      if (liveWrite) return;
+      resetDiscoveryEdit();
+      H.render();
+      document.querySelector('[data-do="community-edit-next"]')?.focus({preventScroll:true});
+    });
     async function writeDiscovery() {
-      if (!liveDiscovery || liveWrite) return;
+      if (discoveryWriteBlocked()) return;
       const criteria = criteriaWithPending();
+      const missing = missingDiscoveryFields(criteria);
+      if (missing.platforms || missing.search) {
+        showDiscoveryErrors(missing);
+        const field = document.getElementById(missing.platforms ? 'community-platform-trigger' : 'community-keywords');
+        field.focus({preventScroll:true});
+        field.scrollIntoView({block:'nearest'});
+        return;
+      }
       drafts.set('dtc', criteria);
       pendingInputs.delete('dtc');
       liveWrite = true;
       liveError = '';
       H.render();
       try {
-        await H.writeLiveCommunityDiscovery({action:'save-discovery', criteria, revision: liveDiscovery.revision});
+        const payload = editingNextRules ?
+          {action:'save-next-discovery', criteria, revision:liveDiscovery.revision, nextRevision:liveDiscovery.nextRules?.revision ?? null} :
+          {action:'save-discovery', criteria, revision:liveDiscovery.revision};
+        await H.writeLiveCommunityDiscovery(payload);
+        if (payload.action === 'save-next-discovery') resetDiscoveryEdit();
       } catch (error) {
         if (liveDiscovery) liveError = error.message;
       } finally {
@@ -461,30 +725,15 @@
     }
     H.action('community-save-discovery', writeDiscovery);
     document.addEventListener('error', event => {
-      if (event.target instanceof HTMLImageElement && event.target.matches('.community-author-avatar img')) event.target.remove();
+      if (!(event.target instanceof HTMLImageElement)) return;
+      if (event.target.matches('.community-author-avatar img')) event.target.remove();
+      else if (event.target.matches('[data-community-table-image]')) event.target.replaceWith('—');
     }, true);
-    H.action('community-next-preview', () => {
-      if (H.ctx.path !== base + '/library') return;
-      previewProgress = previewScope();
-      try { sessionStorage.setItem(previewProgressKey, previewProgress); } catch { /* Continue in this tab. */ }
-      H.go(H.previewPath({mode: 'community'}));
-    });
     H.renderLiveCommunity = (path, query, data, status, storefront) => {
       const index = Math.max(0, slugs.indexOf(path.slice(base.length + 1)));
       const gate = status || (!data.enabled ? '<section class="community-empty"><h2>Awaiting written authorization</h2><p>Send written authorization to Hommio to access ' + h(H.realVoiceLabel) + '.</p></section>' : '');
       if (H.channel() === 'amazon') return H.renderAmazonCommunity(index, query, data, gate, storefront, workspace);
-      if (gate) return '<div class="community-workspace"><h1>' + h(H.realVoiceLabel) + '</h1>' + gate + '</div>';
-      if (data.discovery?.revision !== liveDiscovery?.revision) drafts.delete('dtc');
-      liveDiscovery = data.discovery;
-      const hasPosts = data.posts.length > 0;
-      if (index === 2 && hasPosts && previewWasOpened()) {
-        queueMicrotask(() => {
-          if (H.ctx.path !== path) return;
-          history.replaceState(history.state, '', H.href(H.previewPath({mode: 'community'})));
-          H.render();
-        });
-        return '';
-      }
+      if (gate) return dtcWorkspace(index === 2 ? 1 : index, gate);
       if (index === 2) {
         queueMicrotask(() => {
           if (H.ctx.path !== path) return;
@@ -493,11 +742,12 @@
         });
         return '';
       }
-      if (index === 0) return stepWorkspace(index, discovery());
-      const back = H.backLink('Back to ' + views[index - 1], base + '/' + slugs[index - 1]);
-      const actions = '<div class="community-step-actions">' + back +
-        (index === 1 ? nextStep(2, hasPosts, 'community-next-preview') : '') + '</div>';
-      return stepWorkspace(index, library(query, data.posts), actions);
+      if (index === 0) {
+        if (data.discovery?.revision !== liveDiscovery?.revision) resetDiscoveryEdit();
+        liveDiscovery = data.discovery;
+        return dtcWorkspace(index, discovery());
+      }
+      return dtcWorkspace(index, data.library ? dailyLibrary(data.posts,data.library) : library(query,data.posts));
     };
     H.openLiveCommunityDetail = row => {
       if (H.channel() === 'amazon') return H.openAmazonReview(row);
@@ -508,6 +758,12 @@
         H.ctx.query.has('detail') ? button('Back to ' + H.realVoiceLabel, 'res-clear-detail') : '');
     };
     H.afterRender(updateWorkspacePresentation);
+    H.afterRender(watchDiscoverySync);
+    H.afterRender(() => {
+      if (discoveryValidationAttempted && document.getElementById('community-search-criteria')) {
+        showDiscoveryErrors(missingDiscoveryFields(criteriaWithPending()));
+      }
+    });
     return;
   }
   H.communityAnalytics = () => H.get('community-authorized', true) === false ? '' : amazon() ? amazon().analytics() :
