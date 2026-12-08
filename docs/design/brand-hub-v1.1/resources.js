@@ -751,7 +751,7 @@
         + rowTag('surveys',row,['name','questions','status','updated']) + '</td><td>' + row.questions.length + '</td>'
         + '<td>' + h(audience) + '</td><td class="survey-status">' + badge(phase) + '</td>'
         + '<td class="survey-schedule">' + surveySchedule(row) + '</td><td>' + count + '</td><td>' + h(row.updated) + '</td>'
-        + '<td>' + H.rowActionMenu(row.name,button('View results','survey-results',{attrs:{'data-id':row.id}}),
+        + '<td>' + H.actionMenu(row.name,button('View results','survey-results',{attrs:{'data-id':row.id}}),
           button('Duplicate survey','survey-copy',{attrs:{'data-id':row.id}}),surveyStatusAction(row,phase)) + '</td></tr>';
     }).join('');
     const headers = H.columnHeaders([
@@ -1758,16 +1758,16 @@
   function liveMembershipSetup(provider,status){
     const name=provider==='shopify'?'Shopify':'Toki';
     if(checkingShopify)return '<p role="status">Checking Shopify authorization…</p>';
-    if(status!=='disconnected'&&status!=='refresh_required'){
-      return panel('Membership setup','<p role="alert">'+H.providerText('Could not verify the '+name+' connection.')+'</p>',
-        button('Check again','res-membership-retry'),true);
-    }
+    const unverified=status!=='disconnected'&&status!=='refresh_required';
     const reconnect=status==='refresh_required';
     const action=(reconnect?'Reconnect ':'Connect ')+name;
-    const detail=reconnect ? 'Restore the '+name+' connection to view membership levels and benefits.' :
+    const detail=unverified ? 'Could not verify the '+name+' connection.' :
+      reconnect ? 'Restore the '+name+' connection to view membership levels and benefits.' :
       provider==='shopify' ? 'Connect your Shopify store before setting up Toki membership.' :
         'Connect Toki to view your store’s membership levels and benefits.';
-    return panel('Membership setup','<p>'+H.providerText(detail)+'</p>'+membershipSettings(provider,action,'primary'),'',true);
+    const control=unverified?button('Check again','res-membership-retry'):membershipSettings(provider,action,'primary');
+    return '<section class="panel" aria-label="Membership setup"><div class="panel-body"><p'+
+      (unverified?' role="alert"':'')+'>'+H.providerText(detail)+'</p>'+control+'</div></section>';
   }
 
   function liveMembershipLevels(){

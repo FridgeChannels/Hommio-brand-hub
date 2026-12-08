@@ -348,11 +348,9 @@
       const choice=(name,value)=>button(name,'setup-choice',{attrs:{'data-task':id,'data-value':String(value),'aria-label':name+' '+label(id)}});
       const path=card.querySelector('.in-provider-title').getAttribute('href');
       const setupLabel=id==='subscription'?(configured?'Edit portal link':'Configure portal link'):(configured?'Loyalty settings':'Connect Toki');
-      const besideStatus=configured&&!unavailable;
-      const menu=besideStatus?H.rowActionMenu:H.actionMenu;
-      H.setIntegrationCardActions(card,menu(label(id),link(setupLabel,path),
+      H.setIntegrationCardActions(card,H.actionMenu(label(id),link(setupLabel,path),
         needsShopify?link('Shopify settings',integrations+'/shopify',{provider:'shopify'}):'',
-        unavailable?retry:'',skipped?choice('Resume setup',true):choice('Skip in setup',false)),besideStatus);
+        unavailable?retry:'',skipped?choice('Resume setup',true):choice('Skip in setup',false)));
     }
   }
   H.afterRender(({path:current})=>{

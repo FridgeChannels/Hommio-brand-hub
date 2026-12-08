@@ -34,6 +34,7 @@
 .points-group-title h3 { margin:0; font-size:var(--text-body); }
 .points-group-empty td { color:var(--muted); padding-top:6px; }
 .points-action-row td input[type=number] { width:min(100%,120px); font-variant-numeric:tabular-nums; }
+.points-earning-table .points-survey-link { padding-inline:0; }
 .points-rule-intro {
   display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:var(--space-2) var(--space-4); margin-bottom:14px;
 }

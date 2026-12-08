@@ -615,6 +615,7 @@
   const inChannel=p=>Boolean(p && (channel()==='amazon'?p.id==='amazon':p.id!=='amazon'));
   H.communityAccountProviders=()=>providers.filter(p=>p.communityAccount&&inChannel(p));
   const liveProviders=['shopify','klaviyo','toki','amazon'];
+  const oauthProviders=['shopify','klaviyo'];
   const connectionLabels={connected:'Connected',disconnected:'Not connected',refresh_required:'Token refresh required',unknown:'Unknown',unavailable:'Unavailable'};
   H.connected=id=>inChannel(providerFor(id)) && Boolean(H.get('integration-'+id,providerFor(id)?.connected||false));
   H.setConnection=(id,value)=>{
@@ -639,27 +640,27 @@
     return fact.status==='connected'||fact.status==='refresh_required'||
       (provider.id==='amazon'&&fact.status!=='disconnected'&&fact.configured===true);
   }
-  H.setIntegrationCardActions=(card,markup,besideStatus=false)=>{
-    const actions=card.querySelector('[data-integration-actions]');
-    const parent=besideStatus?card.querySelector('.in-provider-status'):card;
-    if(actions.parentElement!==parent)parent.append(actions);
-    actions.innerHTML=markup;
+  H.setIntegrationCardActions=(card,markup)=>{
+    card.querySelector('[data-integration-actions]').innerHTML=markup;
   };
+  function integrationProviderStatus(status,actions='') {
+    return '<div class="in-provider-status">'+status+
+      '<div class="in-provider-buttons" data-integration-actions>'+actions+'</div></div>';
+  }
   function liveIntegrationActions(provider,fact) {
     const query=new URLSearchParams(H.ctx.query);
     const path=integrationSettingsPath(provider.id,query);
-    if(fact.status==='disconnected')return fact.canConnect===true&&['shopify','klaviyo'].includes(provider.id)
-      ? H.button('Connect','integration-oauth-start',{variant:'primary',attrs:{'data-provider':provider.id,'data-return-to':path}})+
-        '<span role="status" data-setting-message></span><span class="res-error" role="alert" data-setting-error></span>'
+    if(fact.status==='disconnected')return fact.canConnect===true&&oauthProviders.includes(provider.id)
+      ? H.button('Connect','integration-oauth-start',{variant:'primary',attrs:{'data-provider':provider.id,'data-return-to':path}})
       : H.link('Connect',path,{variant:'primary'});
     if(!canManageIntegration(provider,fact))return '';
     const settings=H.link('Settings',path,{attrs:{'aria-label':provider.name+' settings'}});
     if(provider.id==='toki')return settings;
     if(provider.id==='amazon'){
       query.set('disconnect','1');
-      return H.rowActionMenu(provider.name,settings,H.link('Disconnect',integrationSettingsPath(provider.id,query),{variant:'danger'}));
+      return H.actionMenu(provider.name,settings,H.link('Disconnect',integrationSettingsPath(provider.id,query),{variant:'danger'}));
     }
-    return H.rowActionMenu(provider.name,settings,H.button('Disconnect','native-setting-disconnect',{variant:'danger',attrs:{'data-provider':provider.id}}));
+    return H.actionMenu(provider.name,settings,H.button('Disconnect','native-setting-disconnect',{variant:'danger',attrs:{'data-provider':provider.id}}));
   }
   function integrationCard(p,selected) {
     const live=liveSettings(), yes=!live&&H.connected(p.id);
@@ -671,11 +672,10 @@
       const destination=integrationSettingsPath(p.id,H.ctx.query);
       return '<article class="panel in-provider'+(selected?' in-requested':'')+'" data-provider-card="toki" data-conditional-integration="loyalty">'+
         '<div class="in-provider-top">'+identity('<strong>'+h(name)+'</strong>')+
-        '<div class="in-provider-status"><span data-integration-status role="status">'+connectionBadge('loading')+'</span></div></div>'+
+        integrationProviderStatus('<span data-integration-status role="status">'+connectionBadge('loading')+'</span>')+'</div>'+
         '<h2><a class="in-provider-title" href="'+h(H.href(destination))+'">Loyalty Integration</a></h2>'+
         '<p class="muted in-provider-description">Connect your loyalty program for membership tiers, points and loyalty attributes.</p>'+
-        '<p class="muted small" data-conditional-hint hidden></p><p class="res-error" role="alert" data-conditional-error hidden></p>'+
-        '<div class="in-provider-buttons" data-integration-actions></div></article>';
+        '<p class="muted small" data-conditional-hint hidden></p><p class="res-error" role="alert" data-conditional-error hidden></p></article>';
     }
     const supported=liveProviders.includes(p.id);
     const muted=live?'<span data-integration-status aria-live="polite">'+connectionBadge(supported?'loading':'unavailable')+'</span>':
@@ -692,10 +692,13 @@
     const inlineHeading=live||(name&&p.id!=='recharge');
     const title=live?'<div class="in-provider-name">'+heading+'<small class="in-provider-last-sync">Last sync <span data-integration-sync>—</span></small></div>':heading;
     const cardIdentity=inlineHeading?identity(title):name?identity('<strong>'+h(name)+'</strong>'):logo;
-    const status=live?'<div class="in-provider-status">'+muted+'</div>':'<span>'+muted+'</span>';
+    const status=live?integrationProviderStatus(muted,actions):'<span>'+muted+'</span>';
+    const feedback=live&&oauthProviders.includes(p.id)
+      ? '<span role="status" data-setting-message></span><span class="res-error" role="alert" data-setting-error></span>' : '';
     const sampleSync=live?'':'<div class="in-sync"><span>Last sync '+mockTag('This is the simulated sync history for '+p.name+'.')+'</span><strong data-integration-sync>'+h(syncLabel(p.id))+'</strong></div>';
+    const sampleActions=live?'':'<div class="in-provider-buttons">'+actions+'</div>';
     return '<article class="panel in-provider'+(selected?' in-requested':'')+'" data-provider-card="'+p.id+'"'+scope+'><div class="in-provider-top">'+cardIdentity+status+'</div>'+(inlineHeading?'':heading)+'<ul>'+
-      p.capabilities.map(c=>'<li>'+h(c)+'</li>').join('')+'</ul>'+catalog+sampleSync+'<div class="in-provider-buttons"'+(live?' data-integration-actions':'')+'>'+actions+'</div></article>';
+      p.capabilities.map(c=>'<li>'+h(c)+'</li>').join('')+'</ul>'+catalog+feedback+sampleSync+sampleActions+'</article>';
   }
   function settingsFact(label,value,attrs=''){
     return '<div><dt>'+H.providerText(label)+'</dt><dd'+attrs+'>'+h(value)+'</dd></div>';
@@ -766,7 +769,7 @@
       }
       if(target.hasAttribute('data-provider-card')){
         const provider=providerFor(id);
-        H.setIntegrationCardActions(target,liveIntegrationActions(provider,fact),id!=='toki'&&canManageIntegration(provider,fact));
+        H.setIntegrationCardActions(target,liveIntegrationActions(provider,fact));
       }
     }
   }

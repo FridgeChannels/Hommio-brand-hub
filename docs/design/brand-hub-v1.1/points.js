@@ -73,11 +73,13 @@
   let livePoints;
   let liveCanEdit=false;
   let pointReadError='';
+  let couponReadError='';
   let editingTab, savingRules=false, leaveEditor;
-  const directRedemptionRules=()=>hostedPoints && livePoints?.balanceSource==='hommio' && !livePoints.tokiConnected;
-  const directEarningRules=()=>directRedemptionRules() || (hostedPoints && livePoints?.balanceSource==='toki' && livePoints.tokiConnected);
+  const tokiBound=()=>hostedPoints && livePoints?.tokiConnected===true;
+  const directRedemptionRules=()=>hostedPoints && livePoints?.balanceSource==='hommio' && !tokiBound();
+  const directEarningRules=()=>directRedemptionRules() || (tokiBound() && livePoints.balanceSource==='toki');
   const directEditor=tab=>tab==='earning'?directEarningRules():directRedemptionRules();
-  const selectedTab=query=>query?.get('tab')==='redemption'?'redemption':'earning';
+  const selectedTab=query=>!tokiBound()&&query?.get('tab')==='redemption'?'redemption':'earning';
   const canEditThreshold=rule=>liveCanEdit && rule?.enabled && rule.writable;
 
   function readSettings() {
@@ -87,10 +89,10 @@
         enabled:action.enabled,tokiSync:action.tokiSync??null,maxCompletionsPerDay:action.maxCompletionsPerDay??null,writable:action.writable&&(liveCanEdit||!H.readWorkspaceAccount),unavailableReason:action.unavailableReason,mockFields:[]})),
       'action-caps':Object.fromEntries(livePoints.actions.map(action=>[action.key,{cap:action.maxPoints}])),
       'survey-earning':{scope:'all',surveyIds:[],overrides:{}},
-      'coupon-unlocks':pointCoupons().flatMap(coupon=>{
+      'coupon-unlocks':tokiBound()?[]:pointCoupons().map(coupon=>{
         const rule=coupon.unlocks.find(rule=>rule.conditionKey==='points'&&rule.audience==='everyone');
-        return rule||directRedemptionRules()?[{couponId:coupon.id,requiredPoints:rule?.points??null,enabled:coupon.enabled===true||!rule,
-          writable:rule ? rule.writable===true : true}]:[];
+        return {couponId:coupon.id,requiredPoints:rule?.points??null,enabled:coupon.enabled===true||!rule,
+          writable:directRedemptionRules()&&(!rule||rule.writable===true)};
       }),
     };
     const saved = H.get('points-settings',{});
@@ -161,7 +163,7 @@
       const configured=initial.rules.length>0 || initial.actions.some(row=>
         row.enabled || row.value!=null || row.maxCompletionsPerDay!=null || initial.caps[row.id]?.cap!=null);
       const configurationStatus=badge(pending?(direct?'Unsaved changes':'Changes pending publication'):configured?'Saved configuration':'No rules configured');
-      const providerStatus=tokiConnectionReady()?H.providerConnectedLink('Toki',providerSettingsPath('toki')):'';
+      const providerStatus=tokiBound()?H.providerConnectedLink('Toki',providerSettingsPath('toki')):'';
       status.innerHTML=providerStatus+(!providerStatus||pending?configurationStatus:'');
       if(draft.mode===loyalty&&livePoints?.eventsToReview>0){
         const count=livePoints.eventsToReview;
@@ -242,10 +244,16 @@
     return label?'<small>'+h(label)+'</small>':'';
   }
 
+  const surveyPointsHelp = 'Set points under Completion & points when creating or editing a survey.';
+  function surveyPointsLink() {
+    return link('View surveys',base+'surveys',{variant:'link',className:'points-survey-link',icon:'arrow-up-right',
+      attrs:{target:'_blank',rel:'noopener','aria-description':'Opens in a new tab.'}});
+  }
+
   function directActionRow(row) {
-    const editing=editingTab==='earning'&&row.writable;
     const survey=isSurvey(row);
-    const summary=survey?'Points are configured on each survey.':actionSummary(row);
+    const editing=!survey&&editingTab==='earning'&&row.writable;
+    const summary=survey?surveyPointsHelp:actionSummary(row);
     const name=h(row.name);
     const info=summary?'<button type="button" class="column-help" aria-label="About '+name+'" aria-description="'+h(summary)+'">'+H.icon('info',13)+'</button>':'';
     const external=/managed (?:in|by) toki/i.test(summary);
@@ -253,12 +261,12 @@
       survey?'Per survey':external?'Managed by Toki':'<span class="points-rule-indicator'+(row.enabled?' active':'')+'">'+(row.enabled?'Active':'Inactive')+'</span>';
     const input=(field,label,placeholder='')=>amount('res-'+field+'-'+row.id,row[field],label+' for '+row.name,
       'data-input="points-action" data-id="'+h(row.id)+'" data-field="'+field+'"'+(!row.enabled?' disabled':'')+placeholder);
-    const points=survey?'Set in Survey':editing?input('value','Points'):external||row.value==null?'—':'+'+h(row.value);
+    const points=survey?surveyPointsLink():editing?input('value','Points'):external||row.value==null?'—':'+'+h(row.value);
     const fixed=fixedActionFrequency(row.actionKey);
     const limit=survey?'Per eligible completion':external?'—':fixed==='1'?'Once per day':fixed||
       (editing?'<span class="points-limit-input">'+input('maxCompletionsPerDay','Earning limit',' placeholder="No limit"')+'<span>/ day</span></span>':
         row.maxCompletionsPerDay==null?'No limit':h(row.maxCompletionsPerDay)+(row.maxCompletionsPerDay===1?' time per day':' times per day'));
-    return '<tr class="points-action-row"><td><strong>'+name+'</strong>'+info+(survey?'<small>'+link('Manage survey rewards',base+'surveys',{variant:'link'})+'</small>':'')+actionSyncStatus(row)+
+    return '<tr class="points-action-row"><td><strong>'+name+'</strong>'+info+actionSyncStatus(row)+
       '</td><td>'+status+'</td><td>'+points+'</td><td>'+limit+'</td></tr>';
   }
 
@@ -267,12 +275,12 @@
     const marker = hostedPoints?'':H.mockTag(H.resourceMockScope('points',row,['value','enabled']));
     const surveyManaged = hostedPoints&&isSurvey(row);
     const readOnly = hostedPoints&&!row.writable;
-    const summary = surveyManaged ? link('Manage survey rewards',base+'surveys',{variant:'ghost'}) : h(actionSummary(row));
+    const summary = h(surveyManaged ? surveyPointsHelp : actionSummary(row));
     const number = (field,idPrefix,label,placeholder='') => amount(idPrefix+id,row[field],label+' for '+name,
       'data-input="points-action" data-id="'+h(id)+'" data-field="'+field+'"'+placeholder);
     const enabled = surveyManaged ? 'Per survey' : readOnly ? (row.enabled?'Enabled':'Disabled') :
       '<input type="checkbox" id="res-enabled-'+h(id)+'" aria-label="Enable '+h(name)+'" data-input="points-action" data-id="'+h(id)+'" data-field="enabled" '+(row.enabled?'checked':'')+'>';
-    const value = surveyManaged ? 'Set in Survey' : readOnly ? h(row.value??'—') : number('value','res-value-','Points');
+    const value = surveyManaged ? surveyPointsLink() : readOnly ? h(row.value??'—') : number('value','res-value-','Points');
     const fixedFrequency=hostedPoints?fixedActionFrequency(row.actionKey):null;
     return '<tr class="points-action-row"><td><strong>'+h(name)+'</strong>'+ (marker?' '+marker:'')+
       '<small id="points-meta-'+h(id)+'">'+summary+'</small>'+actionSyncStatus(row)+'</td>'+
@@ -380,9 +388,12 @@
   }
 
   function couponRules() {
-    if(directRedemptionRules())return directCouponRules();
+    if(hostedPoints){
+      if(livePoints.coupons)return directCouponRules();
+      return couponReadError?'<p role="alert">Could not load coupon redemption rules.</p>'+button('Try again','points-retry-coupons'):
+        '<p id="points-coupons-loading" role="status">Loading coupon redemption rules…</p>';
+    }
     if(draft.mode===loyalty){
-      if(hostedPoints)return link('View previous Shopify coupons',base+'rewards',{variant:'link'});
       return '<p>'+H.providerText('Toki manages new rewards.')+'</p>'+link('View membership',base+'membership');
     }
     const coupons=pointCoupons();
@@ -443,6 +454,9 @@
   ];
 
   function hostedRules(query) {
+    if(tokiBound())return '<section class="panel points-section" id="points-panel-earning" aria-labelledby="points-earning-heading">'+
+      '<div class="panel-head"><h2 id="points-earning-heading">Points Earning Rules</h2></div>'+
+      '<div class="panel-body" id="points-earning">'+providerDetails()+earningRules()+'</div></section>';
     const selected=selectedTab(query);
     const tabs=pointsTabs.map(({key,label})=>{
       const active=key===selected;
@@ -451,7 +465,7 @@
     }).join('');
     const panels=pointsTabs.map(({key,contentId,body})=>{
       const active=key===selected;
-      const directRedemption=key==='redemption'&&directRedemptionRules();
+      const directRedemption=key==='redemption';
       return '<section class="panel points-section points-rule-panel'+(directRedemption?' points-redemption-panel':'')+'" role="tabpanel" id="points-panel-'+key+'" aria-labelledby="points-tab-'+key+'"'+
         (active?'':' hidden')+'><div class="panel-body" id="'+contentId+'">'+(active?body():'')+'</div>'+
         (active&&directRedemption&&editingTab===key?ruleEditorFooter():'')+'</section>';
@@ -460,13 +474,13 @@
   }
 
   H.page(route,(_path,query)=>{
-    if(hostedPoints&&!livePoints)return H.head({title:'Points',desc:'Manage how households earn points and unlock coupon rewards.'})+
+    if(hostedPoints&&!livePoints)return H.head({title:'Points'})+
       (pointReadError?'<p role="alert">'+h(pointReadError)+'</p>'+button('Try again','points-retry'):'<p id="points-live-loading" role="status">Loading Points…</p>');
     loadDraft();
     const direct=directEditor(selectedTab(query));
     const rules=hostedPoints?hostedRules(query):section('Points Program',pointProgram()+'<div id="points-provider">'+providerDetails()+'</div>')+
       section('Points Earning Rules',earningRules(),'points-earning')+section('Coupon Unlock Rules',couponRules(),'points-coupons');
-    return H.head({title:'Points',desc:'Manage how households earn points and unlock coupon rewards.',
+    return H.head({title:'Points',desc:tokiBound()?'Manage how members earn points.':'Manage how households earn points and unlock coupon rewards.',
       actions:'<div class="points-status" id="points-status" role="status" tabindex="-1"></div>'})+
       '<div class="points-page stack'+(direct?' points-direct':'')+'">'+rules+
       (direct?(editingTab==='earning'?ruleEditorFooter():''):
@@ -484,8 +498,17 @@
     if(!leaveEditor)byId(tab.id)?.focus({preventScroll:true});
   });
   H.action('points-retry',()=>{pointReadError='';H.render();});
+  H.action('points-retry-coupons',()=>{couponReadError='';H.render();});
+  async function readPoints(scope){
+    const url='/api/admin/points?view=live&channel='+encodeURIComponent(H.channel())+(scope?'&scope='+scope:'');
+    const early=window.takeInitialBrandRead?.(url);
+    const response=(early&&await early)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
+    if(response.status===401)throw new Error('Sign in to view Points.');
+    if(!response.ok)throw new Error('Could not load Points from the database.');
+    return response.json();
+  }
   H.afterRender(({path})=>{
-    if(path!==route){if(hostedPoints){livePoints=undefined;liveCanEdit=false;pointReadError='';draft=null;editingTab=undefined;leaveEditor=undefined;}return;}
+    if(path!==route){if(hostedPoints){livePoints=undefined;liveCanEdit=false;pointReadError='';couponReadError='';draft=null;editingTab=undefined;leaveEditor=undefined;}return;}
     if(byId('points-status'))updateStatus();
     byId('points-tabs')?.addEventListener('keydown',event=>{
       const tab=event.target;
@@ -496,19 +519,24 @@
       event.preventDefault();
       byId('points-tab-'+destinations[event.key]).click();
     });
+    const loadingCoupons=byId('points-coupons-loading');
+    if(loadingCoupons)void readPoints('redemption').then(body=>{
+      if(!loadingCoupons.isConnected)return;
+      const tabFocused=document.activeElement===byId('points-tab-redemption');
+      livePoints=body.tokiConnected===livePoints.tokiConnected?{...livePoints,coupons:body.coupons}:undefined;
+      draft=null;
+      H.render();
+      if(tabFocused)byId('points-tab-redemption')?.focus({preventScroll:true});
+    }).catch(()=>{if(loadingCoupons.isConnected){couponReadError='unavailable';H.render();}});
     const pending=byId('points-live-loading');
     if(!pending)return;
     void (async()=>{
-      const url='/api/admin/points?view=live&channel='+encodeURIComponent(H.channel());
       const accountRead=H.readWorkspaceAccount?.().catch(()=>null);
-      const early=window.takeInitialBrandRead?.(url);
-      const response=(early&&await early)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
-      if(response.status===401)throw new Error('Sign in to view Points.');
-      if(!response.ok)throw new Error('Could not load Points from the database.');
-      const body=await response.json();
+      const body=await readPoints(selectedTab(H.ctx.query)==='earning'?'earning':'');
       const account=await accountRead;
       if(!pending.isConnected)return;
       livePoints=body;
+      H.setTokiBinding(body.tokiConnected);
       liveCanEdit=account?.access?.canWriteConfig===true;
       draft=null;
       H.render();
@@ -655,7 +683,7 @@
           return change?{...row,points:change.points,enabled:change.enabled,maxCompletionsPerDay:change.maxCompletionsPerDay,
             ...(toki?{tokiSync:result.tokiSync??'pending'}:{})}:row;
         }),
-        coupons:livePoints.coupons.map(coupon=>updatedThresholds.has(coupon.id)?{...coupon,enabled:true,unlocks:[
+        coupons:livePoints.coupons?.map(coupon=>updatedThresholds.has(coupon.id)?{...coupon,enabled:true,unlocks:[
           ...coupon.unlocks.filter(rule=>rule.conditionKey!=='points'||rule.audience!=='everyone'),
           {conditionKey:'points',audience:'everyone',points:updatedThresholds.get(coupon.id),writable:true},
         ]}:coupon),

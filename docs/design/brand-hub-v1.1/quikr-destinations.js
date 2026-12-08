@@ -187,9 +187,12 @@
   }
 
   function chip(word,index) {
-    const remove=index===undefined ? '' : '<button type="button" class="qk-remove" data-do="qk-remove" data-index="'+index+
+    return '<span class="qk-chip"><span>'+h(word)+'</span>'+
+      (index===undefined ? '' : removeKeywordButton(word,index))+'</span>';
+  }
+  function removeKeywordButton(word,index) {
+    return '<button type="button" class="qk-remove" data-do="qk-remove" data-index="'+index+
       '" aria-label="'+h('Remove '+word)+'">'+H.icon('close',14)+'</button>';
-    return '<span class="qk-chip"><span>'+h(word)+'</span>'+remove+'</span>';
   }
   function hasIntentDestination(item) {
     return item.cardUrl!==null && Boolean(validDestination(item.url));
@@ -388,24 +391,28 @@
   function openEditor(item) {
     const custom=item.kind==='custom';
     const requestEditor=!custom || Boolean(item.intent);
+    const managedKeywords=live && requestEditor;
     const ctx=context();
     const checkDelivery=live && ctx.channel==='dtc';
     draft={item,words:[...item.keywords],mode:custom || item.override ? 'override' : item.url ? 'default' : 'missing',context:ctx,checkDelivery};
     editor=dialogNode('qk-editor-title');
     const title=requestEditor ? 'Edit request configuration' : item.create ? 'Add Intent' : 'Edit link';
     const requestName=item.intent ? item.name : capabilities[item.kind];
-    const capability=requestEditor ? '<dl class="qk-capability"><dt>Capability</dt><dd>'+h(requestName)+'</dd></dl>' : '';
+    const intentSummary=requestEditor ? '<dl class="qk-capability"><dt>User Intent</dt><dd>'+h(requestName)+'</dd></dl>' : '';
+    const keywordChips=managedKeywords ? '' : '<div class="qk-chips" data-qk-chips></div>';
     const nameOptions=item.intent ? 'readonly' : custom ? 'maxlength="100" required autofocus' : 'maxlength="60" required';
     editor.innerHTML='<div class="overlay-head"><h2 id="qk-editor-title">'+title+'</h2>'+
       '<button type="button" class="icon-btn" aria-label="Close" data-do="qk-close">'+H.icon('close')+'</button></div>'+
-      '<form class="qk-editor" novalidate><div class="overlay-body">'+capability+
-      '<fieldset class="qk-editor-fields"><div class="qk-keyword-field"><div class="qk-chips" data-qk-chips></div>'+
-      formField('keywords','Keywords','','qk-keyword-error','autocomplete="off" placeholder="Type a keyword and press Enter" '+(custom ? '' : 'autofocus'))+
+      '<form class="qk-editor" novalidate><div class="overlay-body">'+intentSummary+
+      '<fieldset class="qk-editor-fields"><div class="qk-keyword-field">'+keywordChips+
+      formField('keywords','Keywords','','qk-keyword-error','autocomplete="off" placeholder="Type a keyword and press Enter" '+(requestEditor ? 'autofocus' : ''))+
+      (managedKeywords ? '<p class="qk-keyword-feedback muted small" role="status" data-qk-keyword-status></p>'+
+        '<details class="qk-keyword-manager" data-qk-keyword-manager hidden><summary>Manage keywords</summary><ul></ul></details>' : '')+
       (H.ctx.query.get('term') ? button('Add “'+H.ctx.query.get('term')+'”','qk-add-term',{variant:'ghost'}) : '')+'</div>'+
       '<div class="qk-destination-fields">'+formField('name','Destination name',item.name,'',nameOptions)+
-      (custom ? '<div class="qk-description"><label class="field"><span>Description</span><textarea name="description" rows="3" maxlength="500" required aria-describedby="qk-description-help">'+h(item.description)+'</textarea></label>'+
+      (!requestEditor ? '<div class="qk-description"><label class="field"><span>Description</span><textarea name="description" rows="3" maxlength="500" required aria-describedby="qk-description-help">'+h(item.description)+'</textarea></label>'+
         '<p class="muted small" id="qk-description-help">Describe what the customer wants to do and when this link is useful. A clear, specific description helps Quikr’s AI match requests more accurately.</p></div>' : '')+
-      formField('url','Destination URL',item.url,'qk-url-error','inputmode="url" spellcheck="false" maxlength="2048" '+(item.intent?'autofocus':''),checkDelivery?'qk-url-help':'')+
+      formField('url','Destination URL',item.url,'qk-url-error','inputmode="url" spellcheck="false" maxlength="2048"',checkDelivery?'qk-url-help':'')+
       (checkDelivery ? '<p class="muted small qk-url-help" id="qk-url-help">Copy a public HTTPS link from your verified store, help center, or subscription portal.</p>'+
         '<p class="muted small qk-url-help" data-qk-link-status role="status"></p><div class="qk-url-help" data-qk-link-action hidden></div>' : '')+
       '<div class="qk-destination-controls" data-qk-controls></div></div></fieldset>'+
@@ -414,6 +421,7 @@
       '<footer class="overlay-foot">'+button('Cancel','qk-close')+
       '<button type="submit" class="btn primary">'+(requestEditor?'Save':'Confirm')+'</button></footer></form>';
     draft.form=editor.querySelector('form');
+    draft.keywordStatus=editor.querySelector('[data-qk-keyword-status]');
     editor.addEventListener('cancel',event=>{event.preventDefault(); requestClose();});
     editor.addEventListener('click',event=>{
       if(event.target.closest('[data-qk-domain-tab]'))event.stopPropagation();
@@ -421,6 +429,7 @@
     });
     draft.form.addEventListener('input',event=>{
       if(event.target.name==='keywords' || (event.target.name==='url' && !checkDelivery)) fieldError(event.target.name,'');
+      if(event.target.name==='keywords' && draft.keywordStatus) draft.keywordStatus.textContent='';
       draft.form.querySelector('[data-qk-error]').hidden=true;
       if(checkDelivery && event.target.name==='url') validateLink();
       updateSave();
@@ -433,7 +442,7 @@
     });
     draft.form.addEventListener('submit',event=>{event.preventDefault(); void saveDraft();});
     if(checkDelivery) field('url').addEventListener('blur',()=>{if(draft && !draft.saving) validateLink(true);});
-    updateChips();
+    renderKeywords();
     updateControls();
     updateSave();
     editor.showModal();
@@ -500,12 +509,20 @@
     if(draft?.checkDelivery && !draft.saving && draft.linkCheck?.issue==='domain_not_verified') validateLink(true,true);
   });
 
-  function updateChips() {
+  function renderKeywords() {
     const container=draft.form.querySelector('[data-qk-chips]');
     if(container) container.innerHTML=draft.words.map((word,index)=>chip(word,index)).join('');
+    const manager=draft.form.querySelector('[data-qk-keyword-manager]');
+    if(manager) {
+      manager.hidden=!draft.words.length;
+      if(manager.hidden) manager.open=false;
+      manager.querySelector('ul').innerHTML=draft.words.map((word,index)=>
+        '<li><span>'+h(word)+'</span>'+removeKeywordButton(word,index)+'</li>').join('');
+    }
   }
 
   function addKeyword(value=field('keywords').value) {
+    if(draft.keywordStatus) draft.keywordStatus.textContent='';
     const word=value.trim();
     if(!word) { fieldError('keywords','Enter a keyword.'); return false; }
     const matches=existing=>existing.toLowerCase()===word.toLowerCase();
@@ -522,7 +539,8 @@
     draft.words.push(word);
     field('keywords').value='';
     fieldError('keywords','');
-    updateChips();
+    renderKeywords();
+    if(draft.keywordStatus) draft.keywordStatus.textContent='Keyword added.';
     updateSave();
     field('keywords').focus();
     return true;
@@ -548,7 +566,7 @@
     const name=field('name').value.trim();
     const raw=field('url').value.trim();
     const pending=field('keywords')?.value.trim() ?? '';
-    const description=field('description')?.value.trim();
+    const description=field('description')?.value.trim() ?? item.description;
     const keywords=JSON.stringify(words)!==JSON.stringify(item.keywords);
     const destination=raw!==item.url || name!==item.name || (mode==='default' && item.override);
     const dirty=Boolean(pending || keywords || destination || description!==item.description);
@@ -628,7 +646,8 @@
   H.action('qk-add-term',()=>addKeyword(H.ctx.query.get('term')));
   H.action('qk-remove',element=>{
     draft.words.splice(Number(element.dataset.index),1);
-    updateChips();
+    if(draft.keywordStatus) draft.keywordStatus.textContent='Keyword removed.';
+    renderKeywords();
     updateSave();
     field('keywords').focus();
   });

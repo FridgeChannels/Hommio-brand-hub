@@ -26,10 +26,10 @@ const group = (page,name) => page.getByRole('rowgroup',{name,exact:true});
 const destination = page => modal(page).getByRole('textbox',{name:'Destination URL',exact:true});
 const save = page => modal(page).getByRole('button',{name:'Save',exact:true});
 const acceptedLink = (route,url) => route.fulfill({json:{cardUrl:url+'?utm_source=qa',linkIssue:null}});
-async function assertCapability(page,name) {
+async function assertUserIntent(page,name) {
   const editor=modal(page);
-  assert.equal(await editor.getByRole('textbox',{name:'Capability',exact:true}).count(),0);
-  assert.equal(await editor.getByRole('term').innerText(),'Capability');
+  assert.equal(await editor.getByRole('textbox',{name:'User Intent',exact:true}).count(),0);
+  assert.equal(await editor.getByRole('term').innerText(),'User Intent');
   assert.equal(await editor.getByRole('definition').innerText(),name);
 }
 
@@ -86,7 +86,7 @@ test('Hosted Quikr reads existing values and only saves supported fields through
     assert.equal(await save(page).count(),1);
     const url=destination(page);
     await url.waitFor();
-    await assertCapability(page,'Track an order');
+    await assertUserIntent(page,'Track an order');
     const keyword=modal(page).getByRole('textbox',{name:'Keywords',exact:true});
     assert.equal(await keyword.evaluate(el=>el===document.activeElement),true);
     assert.equal(await save(page).isDisabled(),true);
@@ -155,7 +155,7 @@ test('request configurations preserve per-route keywords, validate overrides and
     await openEarn();
     const keyword=modal(page).getByRole('textbox',{name:'Keywords',exact:true});
     const add=async value=>{await keyword.fill(value);await keyword.press('Enter');};
-    await assertCapability(page,'Find offers');
+    await assertUserIntent(page,'Find offers');
     assert.equal(await destination(page).inputValue(),'/me?tab=earn');
     assert.equal(await destination(page).getAttribute('readonly'),'');
     await add('   ');
@@ -396,8 +396,9 @@ test('a formal service publishes its name address and keywords together and keep
   const browser=await chromium.launch(process.env.BRAND_HUB_TEST_CHROME ? {channel:'chrome'} : {});
   try{
     const page=await browser.newPage({viewport:{width:809,height:800}});
+    page.setDefaultTimeout(5500);
     let requests=0;
-    let shortcut={id:'tracking',label:'Track my order',url:'https://shop.example/track'};
+    let shortcut={id:'tracking',label:'Track my order',url:'https://shop.example/track',keywords:['where is my parcel']};
     await mountHostedFixture(page);
     await page.route('**/api/auth/me?*',r=>r.fulfill({json:{customer:{id:824},access:{canWriteConfig:true}}}));
     await page.route('**/api/admin/products?*',r=>r.fulfill({json:{products:[]}}));
@@ -415,14 +416,23 @@ test('a formal service publishes its name address and keywords together and keep
     await page.goto(liveUrl);
     const tracking=group(page,'Track an order');
     await edit(page,'Track an order').click();
-    const keyword=modal(page).getByRole('textbox',{name:'Keywords',exact:true});
+    const dialog=modal(page);
+    const keyword=dialog.getByRole('textbox',{name:'Keywords',exact:true});
+    const remove=dialog.getByRole('button',{name:'Remove where is my parcel',exact:true});
+    const manage=dialog.getByText('Manage keywords',{exact:true});
+    assert.equal(await remove.isVisible(),false);
+    await manage.click();
+    await remove.click();
+    assert.equal(await manage.isVisible(),false);
     await keyword.fill('包裹到哪儿了');
     await keyword.press('Enter');
-    await modal(page).getByRole('textbox',{name:'Destination name'}).fill('Order status');
+    await dialog.getByText('Keyword added.',{exact:true}).waitFor();
+    await dialog.getByRole('textbox',{name:'Destination name'}).fill('Order status');
     await destination(page).fill('https://shop.example/updated-track');
     await save(page).click();
-    await modal(page).getByRole('alert').getByText('Could not publish changes.').waitFor();
-    await modal(page).getByRole('button',{name:'Remove 包裹到哪儿了',exact:true}).waitFor();
+    await dialog.getByRole('alert').getByText('Could not publish changes.').waitFor();
+    await manage.click();
+    await dialog.getByRole('button',{name:'Remove 包裹到哪儿了',exact:true}).waitFor();
     assert.equal(await destination(page).inputValue(),'https://shop.example/updated-track');
     await save(page).click();
     await tracking.getByRole('link',{name:'https://shop.example/updated-track',exact:true}).waitFor();
@@ -501,6 +511,8 @@ test('Hosted Quikr lists all subscription intents and configures a missing link 
   const browser=await chromium.launch(process.env.BRAND_HUB_TEST_CHROME ? {channel:'chrome'} : {});
   try {
     const page=await browser.newPage({viewport:{width:1106,height:833}});
+    page.setDefaultTimeout(5500);
+    const shortcuts=['subscription','tracking','support'].map(id=>({id,url:`https://shop.example/${id}`}));
     const legacyId='1a67ec21-d3f8-4df4-8275-81b05db96b1d';
     const links=[
       {id:legacyId,title:'Cancel a subscription',description:'Manage cancellation.',url:'https://shop.example/cancel',keywords:['cancel my subscription']},
@@ -521,7 +533,7 @@ test('Hosted Quikr lists all subscription intents and configures a missing link 
         if(existing) Object.assign(existing,saved);
         else links.push(saved);
       }
-      return r.fulfill({json:{shortcuts:[],links}});
+      return r.fulfill({json:{shortcuts,links}});
     });
     await page.goto(liveUrl);
     const intents=group(page,'Subscription intents');
@@ -543,17 +555,32 @@ test('Hosted Quikr lists all subscription intents and configures a missing link 
     await cancel.getByRole('link',{name:'https://shop.example/cancel',exact:true}).waitFor();
     assert.equal(await group(page,'Custom intents').count(),0);
     assert.equal(writes.length,0);
+    const dialog=modal(page);
+    for(const name of ['Cancel a subscription','Skip the next delivery','Manage subscription','Track an order','Order support']) {
+      const row=page.getByRole('row').filter({has:page.getByRole('rowheader',{name,exact:true})});
+      await row.getByRole('button',{name:'Edit',exact:true}).click();
+      await assertUserIntent(page,name);
+      assert.deepEqual(await dialog.getByRole('textbox').evaluateAll(fields=>fields.map(field=>field.labels[0].textContent)),
+        ['Keywords','Destination name','Destination URL'],name);
+      assert.equal(await dialog.locator('.qk-chips').count(),0,name);
+      assert.equal(await dialog.getByRole('textbox',{name:'Keywords',exact:true}).evaluate(el=>el===document.activeElement),true,name);
+      assert.deepEqual(await dialog.locator('footer button').allTextContents(),['Cancel','Save'],name);
+      assert.equal(await save(page).isDisabled(),true);
+      await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+    }
     const editSkip=skip.getByRole('button',{name:'Edit',exact:true});
     assert.equal(await editSkip.count(),1);
     await editSkip.click();
-    const dialog=modal(page);
     const saveIntent=save(page);
-    await assertCapability(page,'Skip the next delivery');
+    await assertUserIntent(page,'Skip the next delivery');
     const url=dialog.getByRole('textbox',{name:'Destination URL',exact:true});
+    const keywords=dialog.getByRole('textbox',{name:'Keywords',exact:true});
     assert.equal(await dialog.getByRole('textbox',{name:'Destination name'}).inputValue(),'Skip the next delivery');
-    await dialog.getByRole('button',{name:'Remove skip next delivery',exact:true}).waitFor();
     assert.equal(await url.inputValue(),'');
     assert.equal(await saveIntent.isDisabled(),true);
+    await keywords.fill('miss my next box');
+    await keywords.press('Enter');
+    await dialog.getByRole('status').getByText('Keyword added.',{exact:true}).waitFor();
     await url.fill('https://shop.example/skip');
     await saveIntent.click();
     await dialog.getByRole('alert').getByText('Try saving again.',{exact:true}).waitFor();
@@ -565,23 +592,30 @@ test('Hosted Quikr lists all subscription intents and configures a missing link 
     assert.equal(writes[1].action,'save-link');
     assert.equal(writes[1].channel,'dtc');
     assert.equal(writes[1].create,true);
+    assert.equal(writes[1].description,'Open the subscription portal to skip an eligible upcoming delivery.');
     assert.match(writes[1].id,/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-    assert.deepEqual(writes[1].keywords,['skip next delivery','skip my next subscription order','skip a shipment']);
+    assert.deepEqual(writes[1].keywords,['skip next delivery','skip my next subscription order','skip a shipment','miss my next box']);
     await page.reload();
     await saved.waitFor();
     assert.equal(await skip.getByText('Needs link',{exact:true}).count(),0);
     await cancel.getByRole('button',{name:'Edit',exact:true}).click();
-    await assertCapability(page,'Cancel a subscription');
+    await assertUserIntent(page,'Cancel a subscription');
+    assert.equal(await dialog.getByText('cancel my subscription',{exact:true}).isVisible(),false);
     await url.fill('https://shop.example/cancel-new');
     await saveIntent.click();
     await cancel.getByRole('link',{name:'https://shop.example/cancel-new',exact:true}).waitFor();
     assert.equal(writes[2].id,legacyId);
     assert.equal(writes[2].create,false);
+    assert.equal(writes[2].description,'Manage cancellation.');
     assert.deepEqual(links[0].keywords,['cancel my subscription']);
     for(const [width,zoom] of [[809,1],[1106,1],[1920,1],[890,1.5]]){
       await page.setViewportSize({width,height:833});
       await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1));
+      await editSkip.click();
+      assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      assert.equal(await saveIntent.isVisible(),true);
+      await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
     }
   } finally {await browser.close();}
 });

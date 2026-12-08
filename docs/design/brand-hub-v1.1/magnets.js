@@ -1169,7 +1169,7 @@
       return '<div class="mx-ship-order" data-packing-order="'+h(o.id)+'">'+
         (visible.length?visible.map(box=>{
           const open=packing.open===box.id;
-          const actions=H.rowActionMenu(box.id,link('Configure',batchConfigurationPath(box.id),'secondary'),
+          const actions=H.actionMenu(box.id,link('Configure',batchConfigurationPath(box.id),'secondary'),
             btn(open?'Hide SN':'Show SN','mx-box-toggle','data-id="'+h(box.id)+'" aria-expanded="'+open+'"','ghost'));
           return '<article data-box-id="'+h(box.id)+'" data-packed="'+box.serials.length+'"><div class="mx-box-line">'+batchCheckbox(box.id)+'<strong>'+h(box.code || box.id)+'</strong><span>'+number(box.quantity ?? box.serials.length)+' packed / '+number(box.capacity)+' capacity</span>'+actions+'</div>'+
             (open?'<ul class="mx-serials">'+box.serials.map(sn=>'<li data-sn>'+h(sn)+'</li>').join('')+'</ul>':'')+'</article>';
@@ -1370,7 +1370,7 @@
           const sampleId=liveFulfillment?'':'<small class="mx-meta">'+h(c.id)+'</small>';
           return tr(['<div>'+route(c.name||'Untitled banner',path)+(c.localOnly?badge('Browser draft'):'')+
             (mixedNames?mock(seedNameScope(c)):'')+sampleId+'</div>',
-            tags,matchedMagnets,badge(c.status,c.status==='Ended'?'info':'neutral'),date(c.updated),H.rowActionMenu(c.name,...statusButtons(c))],path,true);
+            tags,matchedMagnets,badge(c.status,c.status==='Ended'?'info':'neutral'),date(c.updated),H.actionMenu(c.name,...statusButtons(c))],path,true);
         }).join('')):emptyList)+H.listFooter(rows.length,'banner')+'</section>';
     }
     if (id!=='new' && !browserDraft && !campaign(id)) return notFound(H.campaignsLabel,campaignsPath,'View banners');

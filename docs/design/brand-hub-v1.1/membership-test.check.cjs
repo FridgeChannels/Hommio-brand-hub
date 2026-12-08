@@ -107,11 +107,13 @@ test('Membership guides Shopify and Toki setup and distinguishes missing levels 
       route.fulfill({json:{providers:{shopify:{status:'connected'}}}}));
     const main=page.getByRole('main');
     const levels=main.getByRole('heading',{name:'Membership levels',exact:true});
+    const setup=main.getByRole('region',{name:'Membership setup',exact:true});
     const open=()=>page.goto(origin+membership+'?channel=dtc',{waitUntil:'domcontentloaded'});
 
     await open();
     const connect=main.getByRole('link',{name:'Connect Shopify',exact:true});
     await connect.waitFor();
+    assert.equal(await setup.locator('.panel-head').count(),0);
     assert.equal(await levels.count(),0);
     assert.equal(await main.getByRole('link',{name:'Connect Toki',exact:true}).count(),0);
     await connect.click();
@@ -120,8 +122,11 @@ test('Membership guides Shopify and Toki setup and distinguishes missing levels 
     result.providers.shopify={status:'unknown',shop:'club.myshopify.com'};
     await open();
     const connectToki=main.getByRole('link',{name:'Connect Toki',exact:true});
-    await connectToki.waitFor();
-    await main.getByRole('region',{name:'Membership setup',exact:true}).waitFor();
+    const direct=await painted(connectToki);
+    assert.ok(direct<1000);
+    console.log(`Membership Connect Toki direct ${Math.round(direct)} ms`);
+    await setup.waitFor();
+    assert.equal(await setup.getByRole('heading').count(),0);
     assert.equal(await main.getByRole('button',{name:'Connections',exact:true}).count(),0);
     await connectToki.click();
     await page.waitForURL('**/brand/settings/integrations/toki');
@@ -130,6 +135,7 @@ test('Membership guides Shopify and Toki setup and distinguishes missing levels 
     await open();
     const reconnect=main.getByRole('link',{name:'Reconnect Toki',exact:true});
     await reconnect.waitFor();
+    assert.equal(await setup.getByRole('heading').count(),0);
     assert.equal(await levels.count(),0);
     await reconnect.click();
     await page.waitForURL('**/brand/settings/integrations/toki');
@@ -138,7 +144,9 @@ test('Membership guides Shopify and Toki setup and distinguishes missing levels 
     await open();
     const retry=main.getByRole('button',{name:'Check again',exact:true});
     await retry.waitFor();
-    assert.match(await main.getByRole('alert').innerText(),/Could not verify the Toki connection/);
+    assert.equal(await setup.getByRole('heading').count(),0);
+    const alertText=(await main.getByRole('alert').innerText()).replace(/\s+/g,' ').trim();
+    assert.equal(alertText,'Could not verify the Toki connection.');
     result.providers.toki={status:'connected'};
     result.membershipLevels=[];
     await retry.click();

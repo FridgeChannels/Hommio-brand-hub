@@ -364,7 +364,12 @@ main:has(> .survey-results) > .page-head > p { overflow-wrap:anywhere; }
 .qk-url-help:empty {display:none}
 .qk-editor .res-error {margin:0}
 .qk-editor > .overlay-body > .res-error {margin-top:var(--space-3)}
-.qk-keyword-field .qk-chips:empty {display:none}
+.qk-keyword-feedback {margin:0}
+.qk-keyword-field :is(.qk-chips,.qk-keyword-feedback):empty {display:none}
+.qk-keyword-manager {min-width:0;font-size:var(--text-small)}
+.qk-keyword-manager summary {width:fit-content;cursor:pointer;color:var(--accent-deep)}
+.qk-keyword-manager ul {margin:var(--space-2) 0 0;padding-inline-start:var(--space-4);list-style:none}
+.qk-keyword-manager li {display:flex;align-items:center;gap:var(--space-2);overflow-wrap:anywhere}
 .qk-destination-controls,.qk-keyword-field > .btn {justify-self:start}
 .qk-note,.qk-notice {margin-bottom:var(--space-3)}
 .qk-notice {display:flex;align-items:center;justify-content:space-between;gap:var(--space-3)}

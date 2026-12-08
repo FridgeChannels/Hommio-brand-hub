@@ -4781,6 +4781,14 @@
 - 实现。`points.js` 按门槛状态和编辑态生成兑换页标题、提示及券标识，复用同一操作栏。`points.css` 对齐三列表头与数值，定义圆角积分输入、单位、提示色和编辑面板间距。`list-presentation.check.cjs` 增加真实 Chrome 的布局断言。
 - 实操与验证。4180 受控 Chrome 对照三种状态截图，实点编辑、取消和保存，覆盖 809、1130、1440、1920 px，1150 px／150% 缩放，以及 20 张券时操作栏固定且末行可达。已存兑换门槛直达／页签切入 83／59 ms。`list-presentation.check.cjs` 的 Points 三项定向检查通过，相关 Vitest 28 项、`npm run typecheck`、JS 语法及差异检查通过。真实未连接 Toki 的品牌数据待验。
 
+### 2026-12-08 · F09／F10 DTC 按 Toki 绑定状态展示 Points 和资源入口
+
+- 需求与规格。以实际 Toki 绑定状态决定 Coupons、Membership 侧栏入口及 Points 页签。取代「Points 精简兑换正文」与「Points 页签共用页头状态」保留已绑定兑换页签和旧券入口的决定，已记录在开发清单和本版范围。
+- 红测。4180 Chrome 在已绑定 Toki 的原兑换 URL 上仍找到兑换页签。积分 API 单测也读到了绑定品牌无需显示的旧券清单。
+- 实操与补充红测。4180 MOSH QA DTC 实际显示 6 pts 兑换门槛及 Open card 的 +5 已存配置。应用内直达获取 1547 ms、侧栏 1146–2286 ms，含浏览器控制开销。补测复现默认获取仍等待券目录，优先加载获取配置，切到兑换再读取券数据。
+- 实现。`hub.js` 和 `settings-native.js` 根据已保存的 Toki 状态更新侧栏及绑定成功后的入口。`points.js` 对已绑定品牌只画获取规则，原兑换 URL 也显示获取规则。默认获取通过 `first-resource-read.js` 和 `admin-points.ts` 只取获取数据，未绑定品牌切到兑换再读取券门槛。
+- 验证。4180 受控 Chrome 定向用例 9 项通过，覆盖绑定成功原地刷新侧栏、待绑定、重授权、Amazon、旧兑换 URL、窄桌面和 150% 缩放、取消与保存。已存分值直达／侧栏已绑定 135／70 ms、未绑定 130／98 ms，已存券门槛直达／页签 100／62 ms。Vitest 相关 41 项、`npm run typecheck`、脚本语法及差异检查通过。MOSH QA DTC 应用内复测 +5 直达／侧栏 2304／1156 ms，6 pts 页签切入 1248 ms，含浏览器控制开销，仍超过 1 秒。已绑定状态使用受控数据，真实已绑定品牌待验。
+
 ### 2026-12-08 · D07 空问卷禁用 Continue to configuration
 
 - 需求与规格。按 New survey 空题状态批注，将该页继续按钮置灰并禁用。细化 12 月 7 日「D07 Add question 棕红色入口」，两个入口均可用时继续共用原样式。已登记开发清单及本版范围，验收题数从零到有题及回到零，沿用题目内容校验。
@@ -4845,3 +4853,59 @@
 - 红测。4180 Chrome 在已绘制的预览中读到 Banner order，移除断言按预期失败。
 - 实现。删除右侧列表和说明及其专用控件，手机框占用预览区并居中。草稿无法投放的反馈放在手机框上方。
 - 验证。4180 Chrome 共 7 项通过，覆盖 DTC／Amazon 预览、草稿、受众和手机交互。受控非空首条 Banner 直达／侧栏切入为 252／111 ms，布局覆盖 690–1920 px 和 1150 px／150% 缩放。类型检查及差异检查通过。真实账号非空数据计时待验。
+
+### 2026-12-08 · F10 移除 Membership setup 小标题
+
+- 需求与规格。按 Membership 连接引导的标题批注移除 Membership setup 标题行，细化此前按 Toki 状态单页展示的约定。保留连接、重连、重试及说明，已登记开发清单和本版范围。
+- 红测。4180 Chrome 的连接引导仍包含一个标题行，零个标题行的断言按预期失败。
+- 实现。`resources.js` 直接渲染连接区正文，保留无障碍区域名、连接说明、操作及验证失败提示。
+- 实操。4180 MOSH QA DTC 的连接区只显示页面主标题 Membership，实点 Connect Toki 打开 Toki 设置。该入口直达刷新 1343 ms，含应用内浏览器控制开销。当前未绑定状态没有 Membership 侧栏入口。
+- 验证。`membership-test.check.cjs` 定向用例通过，覆盖 890 px／150% 缩放、Shopify 与 Toki 连接、重连、重试和等级读取。受控 Connect Toki 直达 167 ms。旧测试读取 Toki 图标内联文本时的换行已在旧页面复现，断言规范空白后仍精确校验文案。相关 Vitest 18/18，类型、脚本语法与差异检查通过。
+
+### 2026-12-08 · DS01 统一 Resources 子项间距
+
+- 需求与规格。按 Resources 侧栏批注移除 Quikr 前额外留白，更新同日隐藏分隔线时保留留白的约定。已登记开发清单和本版范围，沿用链接的可见条件、顺序及选中状态。
+- 红测。4180 Chrome 实测相邻项目间只有 Quikr 前多出 8 px，等间距断言按预期失败。
+- 实现。`hub.js` 和 `hub.css` 移除 Quikr 的专用上间距，Resources 子项直接复用同一链接样式。
+- 实操。4180 MOSH QA DTC 的六项均为 29 px，同一行高、相邻项无额外间隔，实点 Products 再切回 Points 保持当前项高亮。Open card 已存 +5 的直达／侧栏切入为 1767／1138 ms，含应用内浏览器操作开销。
+- 验证。Resources 定向 Chrome 通过，覆盖 DTC、Amazon、TOKI 已绑定与未绑定、五档桌面宽度和 150% 缩放。`brand-workspace-entry.test.ts` 56/56，脚本语法与差异检查通过。
+
+### 2026-12-08 · F10 Quikr 编辑配置弹窗显示 User Intent
+
+- 需求与规格。按两条标注将 Capability 改为 User Intent，并移除订阅意图弹窗中的关键词标签行。更新 12 月 3 日 Capability 文本展示和 12 月 8 日订阅编辑规格，保留当前 Keywords 输入、有效匹配词及链接保存。已登记开发清单和本版范围。
+- 红测。4180 的固定服务弹窗仍显示 Capability，订阅弹窗仍有一个关键词标签容器，两项断言按预期失败。
+- 实现。`quikr-destinations.js` 更新静态标题，订阅意图省略标签行，添加新词时提供简短反馈；`resources.css` 收起空反馈。保存仍提交原预设、已存词及本次添加词。
+- 实操。4180 MOSH QA DTC 实点 Pause a subscription 的 Edit，看到 User Intent 和 Keywords 输入，关键词标签行已移除，Cancel 返回原列表。已存订阅地址直达刷新／侧栏切入 421／507 ms，含浏览器操作开销。
+- 验证。`quikr-destinations.check.cjs` 六项定向 Chromium 通过，覆盖固定服务、待配置和已有订阅意图、词条回读、失败重试和桌面缩放。Quikr 接口相关 Vitest 23/23，脚本语法及差异检查通过。
+
+### 2026-12-08 · F10 Quikr 统一请求配置表单
+
+- 需求与规格。按 Pause a subscription 的弹窗批注统一固定服务和订阅意图的字段。4180 MOSH QA DTC 对照发现三个固定服务显示关键词标签，第四个 Cancel a subscription 和待配置的 Pause a subscription 额外显示 Description。已在开发清单和本版范围明确共享布局、原链接操作和关键词编辑，细化同日「订阅意图统一 Edit」和「编辑弹窗意图标签」。
+- 红测。4180 Chromium 的两项定向用例按预期失败。固定服务打开时已存词仍直接可见，Cancel a subscription 的输入字段多出 Description。
+- 实现。`quikr-destinations.js` 与 `resources.css` 统一正式请求配置表单和初始焦点，通过默认收起的 Manage keywords 编辑词条。预设和已存说明保留在链接保存数据中。自定义新增及编辑沿用说明输入。
+- 实操。4180 MOSH QA DTC 逐一打开 Manage subscription、Track an order、Order support、Cancel a subscription 和 Pause a subscription。字段顺序均为 User Intent、Keywords、Destination name、Destination URL，初始 Save 禁用。实点 Pause a subscription 的 Manage keywords 可看到两条预设词，Cancel 返回列表。以已存 `https://moshlife.com/account` 可见为终点，直达／侧栏切入为 495／423 ms，含应用内浏览器操作开销。真实账号仅操作打开、查看和取消，保存由受控浏览器验证。
+- 验证。`node --test docs/design/brand-hub-v1.1/quikr-destinations.check.cjs` 13/13，覆盖新建及已存链接回读、保留说明和关键词、移除词条、校验、失败重试、桌面宽度与 150% 缩放。相关 Quikr Vitest 23/23，`npm run typecheck`、脚本语法和 `git diff --check` 均通过。
+
+### 2026-12-08 · F13 Integrations 卡片操作靠右
+
+- 需求与规格。按 Integrations 总览批注，把各卡片的 Actions 和 Connect 放到标题区右侧，沿用同日已连接三点菜单的位置、样式及连接操作。开发清单和本版范围已登记。
+- 红测。4180 Chromium 中，未连接 Toki 的 Actions 和未连接 Shopify 的 Connect 均不在卡片标题区，右上角定位断言按预期失败。
+- 实现。`insights.js`、`insights.css` 复用卡片头部的状态及操作区域。`setup-checklist.js` 沿用 Toki 由连接和适用性状态选择的菜单式样，`settings-native.js` 将直接授权的反馈显示在卡片正文。
+- 实操。4180 MOSH QA DTC 的 Shopify、Toki 和 Klaviyo 操作距各自标题区右边缘均为 0 px。键盘打开 Toki 菜单并进入原配置页，打开及关闭 Shopify 菜单。以真实 Shopify Connected 可见测得直达 1006／1221 ms，侧栏切入 1348／939 ms，含应用内浏览器控制开销。Klaviyo 的授权点击与失败重试使用受控响应验收。
+- 验证。`integration-cta.check.cjs` 5/5，`setup-checklist.check.cjs` 的 DTC Integrations 定向用例 1/1。覆盖 809／1280／1920 px、1150 px／150% 缩放、授权失败重试、Amazon 和权限。集成状态及连接接口 Vitest 17/17，`npm run typecheck`、脚本语法及 `git diff --check` 通过。另一个旧的 `insights.check.cjs` 在基线和当前版本均因 Analytics 模拟缺少 `H.columnHeader` 停止，未纳入通过结果。
+
+### 2026-12-08 · DS02 全站多操作菜单使用三点
+
+- 需求与规格。按全站 Actions 下拉统一三点的要求，在开发清单、本版范围和 DS02 交互规范登记，取代 12 月 3 日和 12 月 7 日对页头和表单保留文字触发器的决定。沿用单项命令、选值筛选和导入来源选择的原有入口。
+- 红测。4180 Chromium 的 Banner 详情和断开状态 Toki 卡片仍出现可见 Actions 字样，两项三点触发器断言按预期失败。
+- 实现。`hub.js` 以同一个 `Hub.actionMenu` 生成三点触发器，迁移卡片、列表及装箱调用。菜单仍用原生浮层和对象可访问名称，保持权限、键盘和命令行为。
+- 实操。4180 MOSH QA DTC 打开 Banner 和 Survey 详情、Toki 卡片及菜谱行三点菜单并检查原命令。Banner 名称直达／列表 502／500 ms，已存 Survey 名称直达／侧栏 869／425 ms，菜谱名称 793／727 ms，Shopify Connected 896／1037 ms，含浏览器控制开销。
+- 验证。12 项定向 Chromium 通过。Amazon 目录用例改为在隔离会话挂载原工作区页面，保留原业务断言，验证三点、目录同步和回读，商品名称直达／侧栏 119／100 ms。另在受控 Amazon 优惠抽屉以 150% 缩放验证三点、两个命令及取消确认。67 项入口与集成状态 Vitest、类型检查、脚本语法与 `git diff --check` 通过。
+
+### 2026-12-08 · D07／F09 Points 的问卷积分入口
+
+- 需求与规格。按 Complete survey 的批注细化逐卷保存口径。在 Points 的积分列打开 Survey，原有编辑页面保留；配置说明指向 Completion & points。已登记开发清单和本版范围。
+- 红测。4180 Chromium 在旧页面发现问卷入口位于 Action 列，预期的 Points 列断言失败；现有链接会在当前页面导航。
+- 实现。`points.js`／`points.css` 将 View surveys 放在 Points 列，使用新标签页图标和可访问说明。问卷行的帮助内容指向 Completion & points。`hub.js` 将指定标签页的链接交给浏览器处理，原有编辑页不触发离开流程。
+- 实操。4180 MOSH QA DTC 将已存 Open card 5 分试填为 6，打开 Survey 新标签页，并从列表进入可编辑问卷确认 Completion & points。原页保留试填值，取消后显示已存 +5。Points 直达／侧栏 836／922 ms，真实问卷名直达／从 Points 到新标签页 403／798 ms，含应用内浏览器控制开销。
+- 验证。4 项 Chromium 通过，覆盖 Hommio／Toki、新标签页、草稿保留、问卷分值保存和回读、既有 Points 保存、809／1440／1920 px 与 150% 缩放。相关 Vitest 71/71，类型、脚本语法和 `git diff --check` 通过。

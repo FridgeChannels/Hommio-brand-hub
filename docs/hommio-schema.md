@@ -134,6 +134,8 @@ flowchart TB
 
 正式 DTC Coupons 始终读取本渠道保存的 Shopify 折扣属性和 Hommio 解锁条件。Points 页面负责未接入 Toki 时的资格门槛。绑定后保留 Shopify 清单供查阅，Toki 等级与权益走 Membership，Amazon 读取自身促销目录。发码使用 `fc_coupon_campaign` / `fc_coupon_code`。
 
+DTC 后台以当前品牌 `hommio_integration` 中 Toki 的 `status` 判断实际绑定。已绑定时资源导航展示 Membership，Points 获取规则跳过 `hommio_coupon` 清单及 Shopify 券显示资料，已有记录仍可从旧直达地址读取。需要重新授权的已绑定品牌继续使用 Membership 入口。未绑定时导航展示 Coupons，Points 在打开兑换页签时读取门槛与优惠券原始权益。
+
 ```mermaid
 flowchart TB
   page[Coupons 页]

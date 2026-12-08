@@ -851,7 +851,8 @@ test('Campaign entity Actions groups the commands and preserves End confirmation
     await page.goto(origin + path + '/' + id + '?channel=dtc');
     await main.locator('.mx-review-layout').getByText(name, { exact: true }).waitFor();
     assert.equal(await main.locator('.heading-actions').getByRole('button').count(), 1);
-    assert.equal((await trigger.innerText()).trim(), 'Actions');
+    assert.equal((await trigger.innerText()).trim(), '');
+    assert.equal(await trigger.locator('svg circle').count(), 3);
     await trigger.press('Enter');
     await panel.waitFor();
     assert.deepEqual(await panel.getByRole('button').allTextContents(), ['Pause', 'End', 'Edit']);

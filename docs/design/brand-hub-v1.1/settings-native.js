@@ -373,7 +373,7 @@
     const account=await H.readWorkspaceAccount();
     if(!account?.access?.canWriteConfig)throw new Error('A workspace administrator is required to connect this provider.');
     await startProviderAuthorization(el.dataset.provider,el.dataset.returnTo);
-  },el.closest('[data-integration-actions]')));
+  },el.closest('[data-provider-card]')));
   H.action('native-setting-shopify-connect',el=>work(el,async()=>{
     shopifyDisconnect=undefined;
     const couponImport=H.ctx.query.get('from')==='coupon-import'?
@@ -442,6 +442,7 @@
     const setup=H.setup?.capture('loyalty');
     const data=await request(tokiApi,'POST',{action:'connect-toki',apiKey});
     if(!data.toki?.connected)throw new Error(data.toki?.error||'Toki did not accept this API key.');
+    H.setTokiBinding(true);
     H.invalidateCouponCatalog?.();
     if(!root.isConnected)return;
     root.querySelector('[name="apiKey"]').value='';

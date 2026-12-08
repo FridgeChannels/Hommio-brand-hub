@@ -26,7 +26,6 @@ svg.icon{display:inline-block;flex:none;vertical-align:middle}
 .dashboard-link{margin-bottom:var(--space-2)}
 .nav-group+.nav-group{margin-top:var(--space-2)}
 .nav-children{margin:3px 0 6px 17px;padding-left:14px}
-.sub-link.nav-section-start{margin-block-start:var(--space-2)}
 .sub-link{min-height:29px;line-height:1.2;padding:6px 9px;font-size:var(--text-small)}
 .sub-link[data-brand-order-link]{overflow-wrap:anywhere}
 .sub-link:hover,.nav-parent:hover,.dashboard-link:hover{background:var(--interactive-hover)}

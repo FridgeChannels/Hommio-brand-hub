@@ -16,6 +16,7 @@ let writes: unknown[];
 let migrated: boolean;
 let allActionsMigrated: boolean;
 let tapActionsMigrated: boolean;
+let tokiBound: boolean;
 let extraActionDefinitions: {key:string;label:string;active:boolean}[];
 const coupon = { id:"eligible",channel:"dtc",source:"shopify",title:"Real offer",externalId:"shopify-store-offer",enabled:true,
   unlocks:[{ conditionKey:"points",audience:"everyone",points:50,writable:true }] };
@@ -25,6 +26,7 @@ beforeEach(() => {
   migrated = true;
   allActionsMigrated = true;
   tapActionsMigrated = false;
+  tokiBound = false;
   extraActionDefinitions = [];
   mocks.customer.mockReset().mockResolvedValue(824);
   mocks.writable.mockReset().mockResolvedValue(undefined);
@@ -51,7 +53,8 @@ beforeEach(() => {
       return Response.json([{action_key:"open_card",points:8,enabled:true,max_points:24},
         {action_key:"add_shopping_item",points:5,enabled:true,max_points:19,max_completions_per_day:2}]);
     }
-    if(url.pathname.endsWith("/hommio_integration")&&url.searchParams.get("customer_id")==="eq.824")return Response.json([]);
+    if(url.pathname.endsWith("/hommio_integration")&&url.searchParams.get("customer_id")==="eq.824")
+      return Response.json(tokiBound?[{status:"ready"}]:[]);
     if(url.pathname.endsWith("/fc_coupon_campaign")&&url.searchParams.get("customer_id")==="eq.824")return Response.json([
       {campaign_id:"old-campaign",discount_type:"percentage",value:15,local_codes:[{code:"OLDER"}]},
     ]);
@@ -67,12 +70,12 @@ beforeEach(() => {
     return Response.json({message:"Unexpected read"},{status:404});
   }}}));
 });
-async function read(channel="dtc",method="GET",body={}){
+async function read(channel="dtc",method="GET",body={}, scope=""){
   let status=0;
   let result;
   const res={setHeader:vi.fn(),writeHead(value:number){status=value;},end(text:string){ result=JSON.parse(text); }} as unknown as ServerResponse;
   const req=Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]),{method}) as unknown as IncomingMessage;
-  await handleAdminPointsApi(req,res,path,new URL(`http://localhost${path}?view=live&channel=${channel}&customer_id=999`));
+  await handleAdminPointsApi(req,res,path,new URL(`http://localhost${path}?view=live&channel=${channel}&customer_id=999&scope=${scope}`));
   return {status,result};
 }
 it("returns saved points and thresholds while excluding old sample coupons and other channels", async()=>{
@@ -97,6 +100,26 @@ it("reads a legacy imported coupon reward from its saved campaign when display m
   mocks.catalog.mockResolvedValueOnce([{...coupon,id:"old",campaignId:"old-campaign",unlocks:[]}]);
   expect(await read()).toMatchObject({status:200,result:{coupons:[{id:"old",unlocks:[],
     shopifyDisplay:{codes:["OLDER"],details:["15% off"]}}]}});
+});
+it("reads only earning rules for a brand bound to Toki",async()=>{
+  tokiBound=true;
+  expect(await read()).toMatchObject({status:200,result:{tokiConnected:true,balanceSource:"toki",coupons:[],
+    actions:expect.arrayContaining([expect.objectContaining({key:"open_card",points:8})])}});
+  expect(mocks.catalog).not.toHaveBeenCalled();
+  expect(mocks.displays).not.toHaveBeenCalled();
+});
+it("loads just the requested Points data for an unbound brand",async()=>{
+  const earning = await read("dtc","GET",{},"earning");
+  expect(earning).toMatchObject({status:200,result:{tokiConnected:false,actions:expect.arrayContaining([
+    expect.objectContaining({key:"open_card",points:8}),
+  ])}});
+  expect(earning.result).not.toHaveProperty("coupons");
+  expect(mocks.catalog).not.toHaveBeenCalled();
+  hits.length=0;
+  const redemption = await read("dtc","GET",{},"redemption");
+  expect(redemption).toMatchObject({status:200,result:{tokiConnected:false,coupons:[{id:"eligible"}]}});
+  expect(redemption.result).not.toHaveProperty("actions");
+  expect(hits.map(url=>url.pathname)).toEqual(["/rest/v1/hommio_integration"]);
 });
 it("publishes changed thresholds atomically for the authenticated brand", async()=>{
   const thresholds=[{id:"33333333-3333-4333-8333-333333333333",expected:10,points:20}];

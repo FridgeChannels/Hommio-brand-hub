@@ -1,5 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
 const { chromium } = require('playwright');
 const { revealAction } = require('./action-menu-test.cjs');
 
@@ -20,6 +22,9 @@ test('Amazon setup and Products share the verified seller and refresh the saved 
     let connected = false, synced = false, denied = 0;
     const page = await browser.newPage({ viewport: { width: 1161, height: 950 } });
     page.setDefaultTimeout(4500);
+    const shell = readFileSync(join(__dirname, 'index.html'), 'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
+    await page.route(origin + '/brand/**', route => route.request().resourceType() === 'document'
+      ? route.fulfill({ contentType: 'text/html', body: shell }) : route.continue());
     await page.route('**/api/**', async route => {
       const request = route.request(), url = new URL(request.url());
       if (url.pathname === '/api/auth/me') {
@@ -98,6 +103,9 @@ test('Amazon setup and Products share the verified seller and refresh the saved 
     assert.equal(await page.locator('input[type="password"]').count(), 0);
 
     await page.getByRole('link', { name: 'Products', exact: true }).click();
+    const catalogActions = page.getByRole('button', { name: 'Actions for Amazon catalog', exact: true });
+    await catalogActions.waitFor();
+    assert.equal(await catalogActions.locator('svg circle').count(), 3);
     await (await revealAction(page, 'button', 'Sync SP-API catalog')).click();
     assert.equal(await drawer.getByLabel('Selling account and marketplace').inputValue(), accountId);
     await drawer.getByRole('button', { name: 'Sync catalog', exact: true }).click();
