@@ -11,7 +11,9 @@ import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { loadActions, freshWorkspace } from "./brand-store.js";
 import { saveBrandActionRow } from "../repositories/hommio-brand.repo.js";
-import { listCouponCatalog } from "../repositories/hommio-coupon.repo.js";
+import { listCouponCatalog, listShopifyCouponDisplays } from "../repositories/hommio-coupon.repo.js";
+import { listCouponDisplayCampaigns } from "../repositories/coupon-campaign.repo.js";
+import { savedDiscountDisplay } from "../shopify/coupon-display.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { assertRequestCanWriteConfig, getRequestCustomerId } from "./tenant-context.js";
 
@@ -52,7 +54,7 @@ export async function handleAdminPointsApi(
     if (live) {
       const channel = channelOf(url.searchParams.get("channel"));
       if (req.method === "GET") {
-        json(res, 200, channel === "amazon" ? { channel, available: false } : await readLivePoints(customerId));
+        json(res, 200, channel === "amazon" ? { channel, available: false } : await readLivePoints(customerId, url.searchParams.get("scope")));
       } else if (req.method === "POST" && channel === "dtc") {
         await assertRequestCanWriteConfig(req, res);
         const body = await readJsonBody<Record<string, unknown>>(req, 32_000);
@@ -162,15 +164,38 @@ async function readActionDefinitions() {
   return { ...legacy, data: legacy.data?.map(row => ({...row,toki_only:false})) };
 }
 
-async function readLivePoints(customerId: number) {
+async function readPointsCoupons(customerId: number) {
+  const [coupons, displays] = await Promise.all([
+    listCouponCatalog(customerId, "dtc"),
+    listShopifyCouponDisplays(customerId).catch(() => null),
+  ]);
+  const shopifyCoupons = coupons.filter(coupon => coupon.channel === "dtc" && coupon.source === "shopify" && coupon.externalId !== "shopify-welcome");
+  const missingDisplays = [...new Set(shopifyCoupons.flatMap(coupon =>
+    coupon.campaignId && !displays?.has(coupon.id) ? [coupon.campaignId] : []))];
+  const campaigns = missingDisplays.length ? await listCouponDisplayCampaigns(customerId, missingDisplays).catch(() => []) : [];
+  const displaysByCampaign = new Map(campaigns.map(campaign => [campaign.campaign_id, savedDiscountDisplay(campaign)]));
+  return shopifyCoupons.map(coupon => ({ ...coupon,
+    shopifyDisplay: displays?.get(coupon.id) ?? displaysByCampaign.get(coupon.campaignId ?? ""),
+  }));
+}
+
+async function readLivePoints(customerId: number, scope: string | null) {
   const db = getSupabase();
+  const tokiRead = db.from("hommio_integration").select("status,toki_shop_domain").eq("customer_id", customerId).eq("provider", "toki").maybeSingle()
+    .then(result => result);
+  if (scope === "redemption") {
+    const { data, error } = await tokiRead;
+    if (error) throw error;
+    const tokiConnected = data?.status === "ready";
+    return { channel: "dtc", available: true, tokiConnected, coupons: tokiConnected ? [] : await readPointsCoupons(customerId) };
+  }
   const [definitions, settings, toki, provider, shopifyConnected, coupons, delivery, purchase] = await Promise.all([
     readActionDefinitions(),
     readLiveActionRules(customerId),
-    db.from("hommio_integration").select("status,toki_shop_domain").eq("customer_id", customerId).eq("provider", "toki").maybeSingle(),
+    tokiRead,
     db.from("hommio_points_provider").select("provider").eq("customer_id", customerId).maybeSingle(),
     shopifyIsBound(customerId),
-    listCouponCatalog(customerId, "dtc"),
+    scope === "earning" ? undefined : tokiRead.then(({ data, error }) => error || data?.status === "ready" ? [] : readPointsCoupons(customerId)),
     db.rpc("hommio_toki_activity_status",{p_customer:customerId}),
     db.rpc("hommio_purchase_ready",{p_customer:customerId}),
   ]);
@@ -203,7 +228,7 @@ async function readLivePoints(customerId: number) {
     })), ...unavailable.map(action => ({
       ...action, points: null, maxPoints: null, enabled: false, maxCompletionsPerDay: null, writable: false,
     }))],
-    coupons: coupons.filter(coupon => coupon.channel === "dtc" && coupon.source === "shopify" && coupon.externalId !== "shopify-welcome"),
+    coupons,
   };
 }
 

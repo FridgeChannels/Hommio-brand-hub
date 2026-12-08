@@ -2,6 +2,8 @@
 
 2026-12-08 · DS01 Brand Hub 全局隐藏装饰性分隔线，覆盖 DTC 和 Amazon 的导航、区块、表格、对话框及配置步骤。沿用控件边界、卡片轮廓、焦点和选中提示。按开发清单验收。
 
+2026-12-08 · DS01 Resources 子菜单统一相邻项间距，取消 Quikr 前的额外留白。
+
 2026-12-08 · F10／D19 Quikr DTC 链接保存前执行磁贴域名和追踪校验。列表展示已存链接的具体失效原因，Shopify settings 可查看和重新验证当前店铺域名。沿用固定服务入口撤下及 Amazon 保存行为。
 
 2026-12-08 · F10 Quikr 列表在 User Intent 后新增 Destination Name。Destination Link 列展示地址和链接状态。
@@ -9,6 +11,10 @@
 2026-12-08 · F10 Quikr 页头新增按钮显示 Add User Intent。
 
 2026-12-08 · F10 Quikr 订阅意图统一用 Edit 打开请求配置弹窗，并用 Save 保存。
+
+2026-12-08 · F10 Quikr 编辑配置弹窗显示 User Intent，订阅意图的关键词标签行移除。沿用名称、关键词匹配及链接保存。
+
+2026-12-08 · F10 Quikr 固定服务与订阅意图共用请求配置表单。关键词默认收起，可展开管理。订阅模板沿用已有说明和链接校验，自定义动作保留完整编辑表单。
 
 2026-12-08 · F10 Quikr 的订阅意图缺链接时显示 Needs link。
 
@@ -55,6 +61,8 @@
 2026-12-05 · 本轮 QA.tech 商用验收限定 DTC，包括品牌后台、消费者实体卡以及 Shopify、券、积分、问卷和配置回读。执行以 [DTC 商用验收方案](qa-tech-commercial-acceptance.md) 为准。
 
 2026-12-05 · 正式 DTC 问卷逐卷积分按开发清单 D07 执行。运营在可编辑的 Survey 配置每次得分及每卡上限，复用已有问卷保存、积分结算及历史保护。
+
+2026-12-08 · D07／F09 Points 的 Complete survey 行从积分列打开 Survey 列表，使用新标签页保留 Points 草稿。逐卷分值仍在 Survey 的 Completion & points 设置。
 
 2026-12-05 · DTC 问卷试答返回时恢复同一问卷的未保存编辑，按 D07 重新核对正式修订和编辑资格。
 
@@ -830,6 +838,8 @@ Brand Hub 将侧栏「运营配置」及其共享面包屑改为 Engagement，�
 
 现有工作区把作用于同一对象的并列命令集中到共享 Actions 下拉菜单。保留各角色可执行的动作、原流程导航、筛选和确认。Campaign 详情优先验收，逐模块覆盖见 DS02 设计规范。
 
+2026-12-08 · DS02 Brand Hub 的多操作菜单统一以横向三点打开，覆盖页头、列表、卡片、表单和抽屉。单项命令直接显示，状态、日期、表单及来源的选值控件沿用现有入口。
+
 ### Analytics · DTC 搜索跳转率（2026-12-05）
 
 沿用 Quikr 原搜索、结果与 Analytics 指标。实卡搜索回传已保存的标识，结果打开经同品牌、同卡、同渠道及候选核验后关联。月度报表对新搜索按次去重，继续包含未命中；历史无标识记录按开发清单显示。用登记卡搜索、打开并刷新实际后台。
@@ -1519,6 +1529,10 @@ TOKI 赚分规则读回兼容供应商保存后的别名和默认积分标识。
 
 2026-12-07 · D07 居中的 Add question 使用品牌后台棕红色主按钮样式。
 
+2026-12-08 · D07 新建问卷为零题时，Continue to configuration 置灰并禁用。添加第一题时恢复，删回零题时再次禁用。沿用下一步的题目完整性校验。
+
+2026-12-08 · D07 新建问卷向导第一步显示 Build Questions。
+
 2026-12-07 · D08 Brand Hub 侧栏将 Engagement 改为 Campaigns，组内依次为 Banner、Survey。共享面包屑沿用 Campaigns 分组，两个页面沿用原路由。
 
 2026-12-07 · D08 Analytics 原 Belonging 报告和 Resources 原 Community 入口统一显示 RealVoice。工作区标题和面包屑同步，原页面与报表链接继续可用。
@@ -1546,6 +1560,10 @@ TOKI 赚分规则读回兼容供应商保存后的别名和默认积分标识。
 2026-12-07 · D07 Survey purpose 显式标为选填，默认 No purpose，并用英文说明在 Brand Hub 搜索的用途。
 
 2026-12-07 · D07 Configure survey 用四个有边框的区块组织基本信息、排期、受众及完成条件／积分，逐项说明填写要求和默认状态。
+
+2026-12-08 · D07 Configure survey 移除 Schedule 和 Audience 标题旁的 Required to publish。发布继续执行排期和受众校验。
+
+2026-12-08 · D07／F14 正式 Survey 使用与 Banner 相同的 Audience 编辑组件、卡范围、筛选控件和单一合并预览。DTC 与 Amazon 沿用问卷现有受众数据和保存接口。
 
 2026-12-07 · D07 Preview & save 上方集中展示问卷基本信息，下方按顺序展示四种题型的消费者答题控件。保留单独试答，状态与保存位于预览之后。
 
@@ -1623,6 +1641,10 @@ Brand identity 的 DTC／Amazon 页面移除 Extract website colors 和该入口
 2026-12-07 · F14 DTC 和 Amazon 的 Banner 列表移除 Start date 和 End date 表头及对应单元格。Date filter、详情排期和 Last updated 沿用现有约定。
 
 2026-12-07 · F14 DTC 和 Amazon 的 Banner 列表隐藏 Matched households，将 Matched cards 表头改为 Matched Magnet，沿用原有匹配计数。
+
+2026-12-08 · F14 Banner 列表 Draft 使用中性色，Ended 使用蓝灰色，便于区分两个状态。
+
+2026-12-08 · F14 Banner 列表第二列显示 Audience Name。
 
 2026-12-07 · F14 Review 的 Creative 封面按比例居中裁切并铺满 9:16 竖框。此条更新同日 Review 完整图预览的规则，沿用 Creative 上传确认与发布素材的规格。
 
@@ -1809,6 +1831,8 @@ Review import 沿用最新商品表格。来自 Shopify 的 Draft 行显示 Draf
 
 2026-12-08 · F10 Membership 有等级数据时移除 Membership levels 标题行，表格直接展示 Level 和 Benefits。
 
+2026-12-08 · F10 Membership 移除连接引导中的 Membership setup 小标题，保留连接、重连和重试操作。
+
 ### 2026-12-08 · DTC RealVoice 规则概览与按日内容库（可开发）
 
 部署兼容。当天已完成且有结束时间的旧每日运行可以保存下一轮规则，即使该记录没有开始时间。验收覆盖旧完成记录、历史记录和已保存规则读回。
@@ -1843,6 +1867,8 @@ Review import 沿用最新商品表格。来自 Shopify 的 Draft 行显示 Draf
 
 2026-12-08 · F13 Integrations 同步时间随平台名称展示（可开发）。正式总览的 Last sync 改为平台名称下方一行辅助文字，移除对应的独立区块和分隔线。
 
+2026-12-08 · F13 Integrations 卡片顶部右侧显示 Actions 或 Connect。沿用原来的连接状态、菜单命令和授权入口。
+
 2026-12-08 · DS01 / F13 Shopify Logo 资源统一（可开发）。Shopify 设置按钮与全站其他 Shopify 标识统一引用已存在的 `shopify-logo.png`。
 
 2026-12-08 · DTC RealVoice Change Rules 按钮文案（可开发）。Discovery 概览的下一轮规则编辑入口显示 Change Rules。
@@ -1850,6 +1876,14 @@ Review import 沿用最新商品表格。来自 Shopify 的 Draft 行显示 Draf
 2026-12-08 · DTC RealVoice 规则自动沿用提示（可开发）。Discovery 规则下方说明当前规则自动沿用，保存的修改在下一轮抓取开始时生效。
 
 2026-12-08 · DTC RealVoice Content Library 平台单选（可开发）。按日内容库以 Platform 下拉取代平台横排，支持 All 或当天一个平台，切换日期恢复 All。
+
+2026-12-08 · F09 未连接 Toki 的 Points 查看与直接保存（可开发）。Hommio 自管的 DTC 品牌获得两页签独立的只读、编辑和即时保存流程，新增券可显式配置首个兑换门槛。
+
+2026-12-08 · F09 已绑定 TOKI 的 Points Earning Rules 复用 Hommio 获取页的默认只读、编辑、取消及直接保存。获取规则沿用 TOKI 保存与同步，兑换仍由 TOKI 管理。
+
+2026-12-08 · F09 Coupon Redemption Rules 按附件对齐布局（可开发）。未连接 Toki 的 DTC 兑换页签按附件呈现已配置的查看态、编辑态和新券待配置态。
+
+2026-12-08 · F09／F10 DTC 按 Toki 绑定状态展示 Points 和资源入口（可开发）。绑定后展示 Membership 和单区获取规则，未绑定展示 Coupons 和 Points 两个页签。
 
 2026-12-08 · F14 合并说明。Creative 按远端新版使用 Click to action 和默认 Shop now，取代本地 Button text／Explore 的标签和缺省值。已保存的自定义按钮文字继续随草稿、预览和发布读回；保留本地商品包装数量及同一目标的详情。
 

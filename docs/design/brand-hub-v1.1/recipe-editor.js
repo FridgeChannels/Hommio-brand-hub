@@ -61,7 +61,7 @@ function listRows() {
       '</td><td>' + H.badge(row.enabled ? 'Published' : 'Draft') + '</td>' +
       '<td><div class="recipe-list-actions">' + (row.enabled ? '' : button('Publish', 'recipe-list-publish', { variant: 'primary', size: 'sm',
         attrs: { 'data-id': row.id, 'aria-label': 'Publish ' + name, disabled: Boolean(list.publishing) } })) +
-      H.rowActionMenu(name, link('Edit', editPath(row.id), { size: 'sm', attrs: { 'aria-label': 'Edit ' + name } }),
+      H.actionMenu(name, link('Edit', editPath(row.id), { size: 'sm', attrs: { 'aria-label': 'Edit ' + name } }),
         button('Preview', 'recipe-list-preview', { size: 'sm', attrs: { 'data-id': row.id, 'aria-label': 'Preview ' + name } }),
         row.enabled ? button('Unpublish', 'recipe-unpublish', { variant: 'danger', size: 'sm', attrs: { 'data-id': row.id, 'aria-label': 'Unpublish ' + name } }) : '') + '</div></td></tr>';
   }).join('');

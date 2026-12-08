@@ -114,15 +114,13 @@
 .in-providers-dtc{grid-template-columns:repeat(2,minmax(0,1fr))}
 .in-provider{display:flex;flex-direction:column;gap:14px;padding:18px}
 .in-provider-top,.in-provider-buttons{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
-.in-provider[data-conditional-integration] .in-provider-buttons{margin-top:auto}
 .in-provider-title{color:inherit;text-decoration:none}
 .in-provider-title:hover{text-decoration:underline}
 .in-provider-description,[data-conditional-hint],[data-conditional-error]{margin:0}
-.in-provider [data-integration-actions]{min-height:40px}
 .in-provider [data-integration-actions]:empty{display:none}
+.in-provider :is([data-setting-message],[data-setting-error]):empty{position:absolute}
 .in-provider-top{justify-content:space-between}
-.in-provider-status{display:flex;align-items:center;gap:var(--space-2);margin-inline-start:auto}
-.in-provider .in-provider-status .in-provider-buttons{min-height:0;margin:0}
+.in-provider-status{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:var(--space-2);max-width:100%;margin-inline-start:auto}
 .in-provider-identity{display:flex;align-items:center;gap:var(--space-2)}
 .in-provider-identity h2{margin:0}
 .in-provider-name{display:grid;min-width:0;gap:var(--space-1)}

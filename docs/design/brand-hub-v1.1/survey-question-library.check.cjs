@@ -376,6 +376,57 @@ async function openLibrary(page) {
   return panel;
 }
 
+test('new survey disables Continue to configuration whenever there are no questions', () => withPage(async page => {
+  await page.goto(origin + path + '/new');
+  const steps = page.getByRole('navigation', { name: 'Survey creation', exact: true });
+  const build = steps.getByRole('button', { name: /^1\s*Build Questions$/ });
+  const add = button(page, 'Add question');
+  const next = button(page, 'Continue to configuration');
+  const empty = page.getByText('No questions yet.', { exact: true });
+  const error = page.locator('#res-survey-error');
+  await empty.waitFor();
+  assert.equal(await build.count(), 1, 'the first step is labeled Build Questions');
+  assert.equal(await build.getAttribute('aria-current'), 'step');
+  assert.equal(await next.isDisabled(), true, 'empty survey starts with a disabled Continue button');
+  for (const [width, zoom] of [[1024, 1], [1440, 1], [1920, 1], [890, 1.5]]) {
+    await page.setViewportSize({ width, height: 860 });
+    await page.evaluate(value => { document.documentElement.style.zoom = value; }, zoom);
+    assert.ok(await next.evaluate(el => {
+      const style = getComputedStyle(el);
+      const bounds = el.getBoundingClientRect();
+      return bounds.width > 0 && bounds.right <= innerWidth && style.cursor === 'not-allowed' &&
+        style.backgroundColor !== getComputedStyle(document.querySelector('[data-do="res-add-question"]')).backgroundColor;
+    }), `disabled button is visible and uses muted styling at ${width}px and ${zoom * 100}%`);
+  }
+  const bounds = await next.boundingBox();
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  assert.equal(await empty.isVisible(), true);
+  assert.equal(await error.isVisible(), false);
+  await add.focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await isFocused(next), false);
+
+  const addPreset = async () => {
+    const panel = await openLibrary(page);
+    await check(panel, household).check();
+    await button(panel, 'Add question').click();
+    assert.equal(await next.isEnabled(), true);
+  };
+  await addPreset();
+  await next.press('Enter');
+  await page.getByLabel('Survey name').waitFor();
+  await button(page, 'Back').click();
+  await (await revealAction(cards(page).first(), 'button', 'Remove question')).click();
+  await empty.waitFor();
+  assert.equal(await next.isDisabled(), true);
+  await addPreset();
+  await next.click();
+  await page.getByLabel('Survey name').waitFor();
+  await build.press('Enter');
+  assert.equal(await build.getAttribute('aria-current'), 'step');
+  assert.deepEqual(await cardPrompts(page), [household]);
+}));
+
 test('question library stays on the right with its search and actions visible while the list scrolls', () => withPage(async page => {
   await page.goto(origin + path + '/new');
   const trigger = button(page, 'Add question');
@@ -416,7 +467,6 @@ test('question library searches, appends in seed order, prevents duplicates, and
     const style = getComputedStyle(el);
     return {background:style.backgroundColor, text:style.color};
   });
-  assert.deepEqual(await colors(button(page,'Add question')),await colors(button(page,'Continue to configuration')));
   const panel = await openLibrary(page);
   const search = panel.getByRole('searchbox', { name: 'Search questions' });
   assert.equal(await cards(page).count(), 0);
@@ -445,6 +495,9 @@ test('question library searches, appends in seed order, prevents duplicates, and
   await button(panel, 'Add 2 questions').click();
   await panel.waitFor({ state: 'hidden' });
   assert.deepEqual(await cardPrompts(page), [subscription, household]);
+  const next = button(page, 'Continue to configuration');
+  await next.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+  assert.deepEqual(await colors(button(page,'Add question')),await colors(next));
   await assertCenteredAddQuestion(page);
   assert.deepEqual(await cards(page).first().locator('[data-option]').evaluateAll(inputs => inputs.map(input => input.value)),
     ['Very interested', 'Somewhat interested', 'Slightly interested', 'Not interested', "I'm not sure"]);

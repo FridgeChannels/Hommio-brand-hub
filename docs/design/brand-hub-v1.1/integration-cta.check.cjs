@@ -15,11 +15,30 @@ function card(page, provider) {
   return page.locator('[data-provider-card="' + provider + '"]');
 }
 
+async function assertHeaderAction(action, sameLine=false) {
+  await action.waitFor();
+  const placement = await action.evaluate(el => {
+    const top = el.closest('.in-provider-top');
+    if (!top) return null;
+    const heading = top.getBoundingClientRect();
+    const control = el.getBoundingClientRect();
+    const badge = top.querySelector('[data-integration-status] .badge').getBoundingClientRect();
+    return {
+      inside: control.top >= heading.top && control.bottom <= heading.bottom + 1,
+      right: Math.abs(control.right - heading.right) <= 1,
+      beside: control.left >= badge.right - 1 && Math.abs(control.top + control.height / 2 - badge.top - badge.height / 2) <= 2,
+    };
+  });
+  assert.ok(placement?.inside && placement.right, 'Action belongs at the right edge of the card header');
+  if (sameLine) assert.ok(placement.beside, 'Action aligns beside its status when space allows');
+}
+
 async function disconnected(page, provider) {
   const target = card(page, provider);
   await target.getByText('Not connected', { exact:true }).waitFor();
   const connect = target.getByRole('link', { name:'Connect', exact:true });
   assert.equal(await connect.count(), 1, provider + ' offers Connect when disconnected');
+  await assertHeaderAction(connect);
   assert.equal(new URL(await connect.getAttribute('href'), origin).pathname, base + '/' + provider);
   assert.equal(await target.getByRole('link', { name:providerNames[provider] + ' settings', exact:true }).count(), 0);
   assert.equal(await target.getByRole('button', { name:'Disconnect', exact:true }).count(), 0);
@@ -128,6 +147,49 @@ const shownAt = async target => {
   return target.evaluate(() => new Promise(resolve =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))));
 };
+
+test('Toki Actions and direct Connect stay in card headers across desktop widths and authorization errors', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({viewport:{width:1280,height:900}});
+    page.setDefaultTimeout(3500);
+    const { providers } = await fixtures(page);
+    providers.klaviyo = {status:'disconnected', canConnect:true};
+    let starts = 0;
+    await page.route('**/api/klaviyo/oauth/start', route => {
+      ++starts;
+      assert.equal(new URL(route.request().postDataJSON().returnTo, origin).pathname, base + '/klaviyo');
+      return route.fulfill({status:503, json:{error:'Klaviyo authorization is temporarily unavailable.'}});
+    });
+    await page.goto(origin + base + '?channel=dtc');
+    const toki = card(page,'toki');
+    const actions = toki.getByRole('button',{name:'Actions for Loyalty Integration',exact:true});
+    assert.equal(await actions.innerText(),'');
+    assert.equal(await actions.locator('svg circle').count(),3);
+    await assertHeaderAction(actions,true);
+    const klaviyo = card(page,'klaviyo');
+    const connect = klaviyo.getByRole('button',{name:'Connect',exact:true});
+    await assertHeaderAction(connect,true);
+    await connect.click();
+    await klaviyo.getByRole('alert').getByText('Klaviyo authorization is temporarily unavailable.').waitFor();
+    assert.equal(await connect.isEnabled(),true);
+    await connect.click();
+    await klaviyo.getByRole('alert').getByText('Klaviyo authorization is temporarily unavailable.').waitFor();
+    assert.equal(starts,2);
+    for (const [width,zoom] of [[809,1],[1920,1],[1150,1.5]]) {
+      await page.setViewportSize({width,height:900});
+      await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
+      await assertHeaderAction(actions);
+      await assertHeaderAction(connect);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));
+    }
+    await (await revealAction(toki,'link','Connect Toki')).click();
+    await page.getByRole('region',{name:'Connect your Toki store',exact:true}).waitFor();
+    assert.equal(new URL(page.url()).pathname, base + '/toki');
+  } finally {
+    await browser.close();
+  }
+});
 
 test('Integration cards show only the current connection actions and refresh after disconnect', async () => {
   const browser = await chromium.launch();

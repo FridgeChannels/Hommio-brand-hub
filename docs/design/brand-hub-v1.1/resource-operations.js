@@ -160,10 +160,8 @@
   function createGroupEditor(){
     return window.createCampaignAudience({survey:true,sample:{catalog:{filters:[]}},
       draft:()=>groupDraft,setDraft:d=>{groupDraft=d;},active:d=>groupDraft===d&&Boolean(document.querySelector('[data-survey-group-editor]')),
-      renderSurface:refreshSurveyGroups,panel,field,destinationError:()=>'',
+      renderSurface:refreshSurveyGroups,panel,
       btn:(label,action,attrs,variant)=>H.button(label,action,{attrs,variant}),
-      select:(choices,current,attrs)=>'<select '+attrs+'>'+(!choices.some(c=>(Array.isArray(c)?c[0]:c)===current)?H.emptySelectOption():'')+
-        choices.map(c=>Array.isArray(c)?opt(c[0],c[1],current):opt(c,c,current)).join('')+'</select>',
       live:{enabled:()=>true,catalog:()=>surveyTargets.filter(r=>r.source),products:()=>[],coupons:()=>[],
         batches:()=>(surveyTargets.find(r=>r.key==='batch')?.options||[]).map(o=>({id:o.value,label:o.label})),
         preview:async groups=>{

@@ -98,10 +98,11 @@
   const embedded = campaignId ? document.getElementById('initial-banner-detail') : null;
   const detail = embedded && JSON.parse(embedded.textContent);
   embedded?.remove();
+  const readUrl = page==='/brand/resources/points' && query.get('tab')!=='redemption' ? url+'&scope=earning' : url;
   const response = detail && detail.detailId===campaignId && detail.channel===channel ? Response.json(detail) :
-    fetch(url, { credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
+    fetch(readUrl, { credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
   window.takeInitialBrandRead = path => {
-    if (path !== url) return null;
+    if (path !== readUrl) return null;
     delete window.takeInitialBrandRead;
     return response;
   };
