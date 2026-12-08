@@ -1823,3 +1823,7 @@ Review import 沿用最新商品表格。来自 Shopify 的 Draft 行显示 Draf
 2026-12-08 · F09 已绑定 TOKI 的 Points Earning Rules 复用 Hommio 获取页的默认只读、编辑、取消及直接保存。获取规则沿用 TOKI 保存与同步，兑换仍由 TOKI 管理。
 
 2026-12-08 · F09 Coupon Redemption Rules 按附件对齐布局（可开发）。未连接 Toki 的 DTC 兑换页签按附件呈现已配置的查看态、编辑态和新券待配置态。
+
+### 2026-12-08 · F05 消费者预览移除右侧详情（可开发）
+
+按用户要求移除 Banner order、Earn surveys 和模拟资料说明，取代此前在右侧显示 Banner 顺序与问卷资格的约定。手机框居中，沿用受众、草稿和手机内的导航。以手机框中的首条 Banner 为验收字段，覆盖侧栏切入、直达、桌面宽度及缩放。

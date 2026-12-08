@@ -10,16 +10,14 @@
   const option=(id,label,selected)=>'<option value="'+h(id)+'"'+(id===selected?' selected':'')+'>'+h(label)+'</option>';
   const button=(name,action,{attrs,...options}={})=>H.button(name,'',{...options,attrs:{'data-pp':action,...attrs}});
   const spinner='<span class="ui-spinner" aria-hidden="true"></span>';
-  const disclosure=(label,content)=>'<details class="pp-disclosure"><summary><span>'+h(label)+'</span>'+H.icon('chevron-down',16)+
-    '</summary><div class="pp-disclosure-body">'+content+'</div></details>';
   H.page(path,()=>H.head({crumb:'Settings',title:'Preview',desc:'See For You through the eyes of a cardholder.'})+
     '<div class="pp-workspace"><div class="pp-layout" data-preview-root><section class="panel pp-profile" aria-labelledby="pp-profile-title">'+
     '<header class="panel-head"><h2 id="pp-profile-title">Cardholder profile</h2></header><div class="panel-body stack">'+
     '<div data-pp-audiences></div><div data-pp-drafts></div><div data-pp-options-error class="ui-notice error" role="status" hidden></div></div></section>'+
     '<section class="panel pp-result" aria-labelledby="pp-result-title"><header class="panel-head"><h2 id="pp-result-title">Consumer’s View</h2></header>'+
-    '<div class="pp-result-body"><div class="pp-stage"><div class="pp-phone"><iframe title="Consumer For You" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="origin"></iframe>'+
+    '<div class="pp-result-body"><p class="ui-notice" role="status" data-pp-draft-notice hidden></p><div class="pp-stage"><div class="pp-phone"><iframe title="Consumer For You" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="origin"></iframe>'+
     '<div class="pp-cover" role="status" data-preview-status>'+spinner+'<span>Loading For You…</span></div></div></div>'+
-    '<aside class="pp-delivery" aria-label="Preview details" data-pp-delivery></aside></div></section></div></div>');
+    '</div></section></div></div>');
   async function read(url,body,signal) {
     if(!body&&window.initialProfileScene&&url===api+'?view=published&channel='+window.initialProfileChannel){
       const pending=window.initialProfileScene;delete window.initialProfileScene;
@@ -175,49 +173,16 @@
       const start=Date.parse(record?.startsAt),end=Date.parse(record?.endsAt),now=Date.now();
       return start<end&&(now<start||now>end)?new Date(start).toISOString():null;
     }
-    function matchBasis(row) {
-      const group=(row.draft?draftGroups(draftRecord()):state.catalog?.publishedGroups?.[row.campaignId])?.find(g=>g.id===row.groupId);
-      return group?[group.cardScope==='batches'?'Batches · '+(group.batchIds||[]).map(batchLabel).join(', '):allCards,
-        rulesText(group.filters),group.exclusions?.length?'Exclude '+rulesText(group.exclusions):''].filter(Boolean).join(' · '):'';
-    }
-    function delivery(view) {
-      const rows=view?.placements||[],sections=[];
-      if(state.draft&&state.scene.draftIssue)sections.push('<p class="ui-notice error" role="alert">'+h(state.scene.draftIssue)+'</p>');
-      if(state.draft&&view){
-        const groupId=audiences().find(a=>a.value===state.audience)?.group.id;
-        const selected=rows.find(r=>r.draft&&(r.groupId||null)===(groupId||null));
-        if(selected?.reason||selected?.position>5)sections.push('<p role="status">'+h(selected.reason||'Draft Banner is beyond the first five positions.')+'</p>');
-      }
-      if(view){
-        sections.push('<section class="pp-delivery-section" aria-labelledby="pp-banner-order"><h3 id="pp-banner-order">Banner order</h3>');
-        const visible=rows.filter(r=>r.position&&r.position<=5);
-        if(!visible.length)sections.push('<p class="small muted">'+h(view.home.banners.length?'Showing channel defaults.':'No matching or default banners for this profile.')+'</p>');
-        else sections.push('<div class="pp-placements">'+visible.map(r=>{
-          const basis=matchBasis(r),index=r.position-1;
-          return '<button type="button" class="pp-placement" data-pp="position" data-index="'+index+'" aria-pressed="'+(index===state.index)+'">'+
-            '<span class="pp-rank">'+r.position+'</span><span class="pp-placement-text"><strong>'+h(r.campaign)+'</strong><small>'+h(r.audience||'Banner audience')+
-            ' · Priority '+h(r.priority)+'</small>'+(basis?'<small>'+h(basis)+'</small>':'')+'</span></button>';
-        }).join('')+'</div>');
-        const beyondFirstFive=rows.filter(r=>r.position>5);
-        if(beyondFirstFive.length)sections.push(disclosure('Beyond the first five ('+beyondFirstFive.length+')',
-          beyondFirstFive.map(r=>'<p class="small"><strong>'+h(r.campaign)+'</strong><br>'+
-            h([r.audience,r.reason||'Position '+r.position].filter(Boolean).join(' · '))+'</p>').join('')));
-        sections.push('</section>');
-      }
-      if(channel==='dtc'&&Array.isArray(state.scene.surveys)){
-        sections.push('<section class="pp-delivery-section" aria-labelledby="pp-earn-surveys"><h3 id="pp-earn-surveys">Earn surveys</h3>');
-        const available=state.scene.surveys.filter(s=>!s.reason);
-        sections.push(available.length?'<ul class="pp-survey-list">'+available.map(s=>'<li>'+h(s.title)+'</li>').join('')+'</ul>':'<p class="small muted">No eligible surveys.</p>');
-        sections.push('</section>');
-      }
-      get('delivery').innerHTML=sections.join('')+'<footer class="pp-delivery-meta small muted"><p>Simulated profile · No personal coupons</p><time datetime="'+
-        h(state.scene.at)+'">'+h(new Date(state.scene.at).toLocaleString())+'</time></footer>';
-    }
     function paint(){
       if(!live()||!state.scene)return;
       const view=state.draft?state.scene.projected:state.scene.published;
-      delivery(view);
       if(!view){showCover(state.scene.draftIssue||'Draft unavailable.');return;}
+      const notice=get('draft-notice');
+      const groupId=audiences().find(a=>a.value===state.audience)?.group.id;
+      const selected=state.draft&&view.placements?.find(row=>row.draft&&(row.groupId||null)===(groupId||null));
+      notice.textContent=state.draft?(state.scene.draftIssue||selected?.reason||
+        (selected?.position>5?'Draft Banner is beyond the first five positions.':'')):'';
+      notice.hidden=!notice.textContent;
       if(!state.ready)return;
       currentSession=state.scene.session+'/'+(++displayRevision);
       frame.contentWindow.postMessage({type:'hommio-for-you-show',session:currentSession,cardId:state.scene.session,expiresAt:state.scene.expiresAt,
@@ -229,7 +194,7 @@
       controller?.abort();controller=new AbortController();clearTimeout(expiry);
       sectionReads.clear();
       state.scene=null;state.index=0;currentSession=null;delete root.dataset.readyChannel;
-      get('delivery').textContent='';
+      get('draft-notice').hidden=true;
       if(!origin){showCover('Set the consumer application origin to open For You.');return;}
       showCover('Loading For You…',{loading:true});
       if(state.draft&&!state.catalog){options();return;}
@@ -247,7 +212,7 @@
         const position=result.projected?.placements.find(r=>r.draft&&(r.groupId||null)===(group?.id||null)&&r.position<=5)?.position;
         if(position)state.index=position-1;
         paint();if(!state.ready||result.draftIssue)options();
-        expiry=setTimeout(()=>{if(live()){state.scene=null;currentSession=null;get('delivery').textContent='';showCover('Preview expired.',{retry:true});}},Math.max(0,result.expiresAt-Date.now()));
+        expiry=setTimeout(()=>{if(live()){state.scene=null;currentSession=null;get('draft-notice').hidden=true;showCover('Preview expired.',{retry:true});}},Math.max(0,result.expiresAt-Date.now()));
       }catch(e){if(serial===state.serial&&live()){showCover(e.message,{retry:true});options();}}
     }
     async function options(){
@@ -257,7 +222,6 @@
         if(live()){
           get('options-error').hidden=true;catalogControls();
           if(state.draft&&!state.scene)refresh();
-          else if(state.scene)delivery(state.draft?state.scene.projected:state.scene.published);
         }}
       catch(e){if(live()){
         get('options-error').hidden=false;get('options-error').innerHTML=h(e.message)+' '+button('Retry options','options');
@@ -315,10 +279,7 @@
       switch(el.dataset.pp){
         case 'options':options();return;
         case 'retry':if(!state.ready)loadFrame();refresh();return;
-        case 'position':
-          state.index=Number(el.dataset.index);
-          paint();
-          root.querySelector('[data-pp="position"][data-index="'+state.index+'"]')?.focus({preventScroll:true});return;
+
       }
     });
     catalogControls();loadFrame(Boolean(preloaded));refresh();
