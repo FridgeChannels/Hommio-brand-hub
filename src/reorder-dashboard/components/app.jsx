@@ -177,8 +177,8 @@ function ratio(numerator, denominator) {
 
 function formatDate(value, fallback = "—") {
   if (!value) return fallback;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? fallback : date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? value + "T12:00:00Z" : value);
+  return Number.isNaN(date.getTime()) ? fallback : date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "America/New_York" });
 }
 
 function discountProductNames(discount) {
@@ -851,7 +851,7 @@ function DashboardFilters({ filters, onChange, products = [], batches = [] }) {
     <label><span>Date from</span><input className="cfg-input" type="date" lang="en" value={filters.from} onChange={(event) => update("from", event.target.value)} /></label>
     <label><span>Date to</span><input className="cfg-input" type="date" lang="en" value={filters.to} onChange={(event) => update("to", event.target.value)} /></label>
     <label><span>Amazon Catalog Item</span><select className="cfg-input" value={filters.productId} onChange={(event) => update("productId", event.target.value)}><option value="">All</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select></label>
-    {filters.productId && <label><span>Batch within this Catalog Item</span><select className="cfg-input" value={filters.batchId} onChange={(event) => update("batchId", event.target.value)}><option value="">All batches</option>{visibleBatches.map((batch) => <option key={batch.id} value={batch.id}>{batch.code}</option>)}</select></label>}
+    {filters.productId && <label><span>Batch within this Catalog Item</span><select className="cfg-input" value={filters.batchId} onChange={(event) => update("batchId", event.target.value)}><option value="">All</option>{visibleBatches.map((batch) => <option key={batch.id} value={batch.id}>{batch.code}</option>)}</select></label>}
   </div>;
 }
 
@@ -1769,7 +1769,7 @@ function OrderDetailPage({ orderNumber, readOnly }) {
             <label>
               Amazon Catalog Item
               <select className="cfg-input" required value={form.productVersionId} onChange={(event) => updateForm("productVersionId", event.target.value)}>
-                <option value="">Select Amazon Catalog Item</option>
+                <option value="">All</option>
                 {products.map((product) => <option key={product.id} value={product.id}>{product.product_name} · {product.asin}</option>)}
               </select>
             </label>
@@ -2017,7 +2017,7 @@ function ProductFormPage({ readOnly }) {
           <label className="cfg-field">
             <span className="cfg-label">{requiredMark("Seller ID")}</span>
             <select className="cfg-input mono" value={form.sellerId} disabled={readOnly} onChange={(event) => setForm({ ...form, sellerId: event.target.value })}>
-              {sellers.length !== 1 && <option value="">Select Seller ID</option>}
+              {sellers.length !== 1 && <option value="">All</option>}
               {sellers.map((account) => <option key={account.id} value={account.seller_id}>{account.seller_id}{account.label ? ` · ${account.label}` : ""}</option>)}
             </select>
           </label>
@@ -2281,7 +2281,7 @@ function CouponImportForm({ accounts, products, product, readOnly, onDone }) {
         <div className="reorder-section-label">Coupon file</div>
         <p className="reorder-guidance">Choose the Selling Account first. Then upload the Amazon Coupon file and confirm matching Amazon Catalog Items for every Coupon.</p>
         <div className="cfg-form grid grid-2">
-          <label className="cfg-field"><span className="cfg-label">Selling Account / Marketplace</span><select className="cfg-input" value={sellingAccountId} disabled={readOnly || working || Boolean(product)} onChange={(event) => { setSellingAccountId(event.target.value); setPreview(null); setFile(null); setAssignments({}); }}><option value="">Select account</option>{accounts.map((account) => <option key={account.id} value={account.id}>{account.label} · {account.marketplace_code}</option>)}</select></label>
+          <label className="cfg-field"><span className="cfg-label">Selling Account / Marketplace</span><select className="cfg-input" value={sellingAccountId} disabled={readOnly || working || Boolean(product)} onChange={(event) => { setSellingAccountId(event.target.value); setPreview(null); setFile(null); setAssignments({}); }}><option value="">All</option>{accounts.map((account) => <option key={account.id} value={account.id}>{account.label} · {account.marketplace_code}</option>)}</select></label>
           <div className="cfg-field">
             <span className="cfg-label">Amazon Coupon file</span>
             <FileButton id="reorder-coupon-file" label={file?.fileName || "Choose file"} accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={readOnly || working || !sellingAccountId} fileName={file?.fileName} onFile={previewFile} />
@@ -2923,8 +2923,8 @@ function SurveyListPage({ readOnly }) {
     <div className="reorder-page">
       <PageHeader title="Surveys" action={<button className="btn primary" disabled={readOnly} onClick={() => navigate("/reorder/surveys/new")}>Create survey</button>} />
       <div className="reorder-filter-row" aria-label="Survey filters">
-        <label><span>Amazon Catalog Item</span><select className="cfg-input" value={filter.productId} onChange={(event) => setFilter({ ...filter, productId: event.target.value })}><option value="">All Amazon Catalog Items</option>{products.map((product) => <option key={product.id} value={product.id}>{product.product_name}</option>)}</select></label>
-        <label><span>Status</span><select className="cfg-input" value={filter.status} onChange={(event) => setFilter({ ...filter, status: event.target.value })}><option value="">All statuses</option><option value="draft">Draft</option><option value="scheduled">Scheduled</option><option value="open">Active</option><option value="closed">Ended</option></select></label>
+        <label><span>Amazon Catalog Item</span><select className="cfg-input" value={filter.productId} onChange={(event) => setFilter({ ...filter, productId: event.target.value })}><option value="">All</option>{products.map((product) => <option key={product.id} value={product.id}>{product.product_name}</option>)}</select></label>
+        <label><span>Status</span><select className="cfg-input" value={filter.status} onChange={(event) => setFilter({ ...filter, status: event.target.value })}><option value="">All</option><option value="draft">Draft</option><option value="scheduled">Scheduled</option><option value="open">Active</option><option value="closed">Ended</option></select></label>
       </div>
       {loading && surveys.length === 0 && <PageSkeleton label="Loading Surveys" />}
       {error && <PageState tone="error">{error}</PageState>}
@@ -3259,7 +3259,7 @@ function SurveyDetailPage({ surveyId, readOnly }) {
       <div className="reorder-filter-row">
         <label><span>From</span><input className="cfg-input" type="date" value={filter.from} onChange={(event) => setFilter({ ...filter, from: event.target.value })} /></label>
         <label><span>To</span><input className="cfg-input" type="date" value={filter.to} onChange={(event) => setFilter({ ...filter, to: event.target.value })} /></label>
-        <label><span>Amazon Catalog Item</span><select className="cfg-input" value={filter.productId} onChange={(event) => setFilter({ ...filter, productId: event.target.value })}><option value="">All Amazon Catalog Items</option>{survey.productIds.map((id) => <option key={id} value={id}>{productMap.get(id) || "Amazon Catalog Item"}</option>)}</select></label>
+        <label><span>Amazon Catalog Item</span><select className="cfg-input" value={filter.productId} onChange={(event) => setFilter({ ...filter, productId: event.target.value })}><option value="">All</option>{survey.productIds.map((id) => <option key={id} value={id}>{productMap.get(id) || "Amazon Catalog Item"}</option>)}</select></label>
         <button className="btn" disabled={busy} onClick={() => load(filter)}>{busyAction === "load" ? "Applying…" : "Apply"}</button>
       </div>
     </section>

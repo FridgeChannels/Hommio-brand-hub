@@ -1,3 +1,4 @@
+const workspaceTime = require('../../../src/lib/workspace-time.cjs');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { resolve } = require('node:path');
@@ -97,7 +98,7 @@ test('a survey with all four question types can be previewed, saved and reopened
   await add('Leave feedback','text_input');
   const rating = await add('Rate the experience','rating');
   await rating.getByLabel('Rating scale').selectOption('7');
-  await (await revealAction(page.getByRole('main'),'button','Preview')).click();
+  await page.locator('main > .page-head .heading-actions').getByRole('button',{name:'Preview',exact:true}).click();
   const frame = page.frameLocator('[data-ep-result] iframe[data-consumer-home]');
   await frame.getByRole('radio',{name:'Tea',exact:true}).check();
   const score = frame.getByRole('radio',{name:'7',exact:true});
@@ -114,6 +115,12 @@ test('a survey with all four question types can be previewed, saved and reopened
   await page.getByRole('link',{name:'Back to editor'}).click();
   await button(page,'Continue to configuration').click();
   await page.getByLabel('Survey name').fill('Four question types');
+  const startTime=page.getByLabel(/^Start time/);
+  const endTime=page.getByLabel(/^End time/);
+  await startTime.fill('2027-01-05T09:00');
+  await endTime.fill('2027-07-05T09:00');
+  assert.equal(await page.getByLabel('Start time (EST)',{exact:true}).count(),1);
+  assert.equal(await page.getByLabel('End time (EDT)',{exact:true}).count(),1);
   let start = performance.now();
   await button(page,'Review survey').click();
   const review = page.locator('[data-survey-review]');
@@ -197,6 +204,67 @@ test('a survey with all four question types can be previewed, saved and reopened
   }
 }));
 
+test('Survey configuration marks required fields and blocks both review entry points', () => withPage(async (page,posts) => {
+  await page.route('**/api/admin/surveys?view=options&*',route=>route.fulfill({json:{dimensions:[
+    {key:'batch',label:'Batch',options:[{value:'batch-1',label:'Batch One'}]},
+    {key:'household_size',label:'Household Size',source:'Survey answers',options:[{value:'Two',label:'Two'}]},
+  ]}}));
+  await page.goto(origin+path+'/new');
+  await button(page,'Add question').click();
+  await button(library(page),'Write your own question').click();
+  await cards(page).last().getByLabel('Question text').fill('How useful was the guide?');
+  await cards(page).last().getByLabel('Question type').selectOption('rating');
+  await button(page,'Continue to configuration').click();
+  const form=page.locator('#res-survey');
+  const config=form.locator('[data-section="2"]');
+  const name=config.getByLabel('Survey name',{exact:true});
+  const start=config.getByLabel(/^Start time/);
+  const scope=config.getByLabel('Targeting method',{exact:true});
+  const audienceName=config.getByLabel('Audience Name',{exact:true});
+  const review=button(page,'Review survey');
+  const reviewTab=page.getByRole('button',{name:/Preview & save/});
+  const checkIssue=async (control,message)=>{
+    assert.equal(await form.getAttribute('data-step'),'2');
+    await page.locator('#survey-config-error').getByText(message,{exact:true}).waitFor();
+    assert.equal(await control.getAttribute('aria-invalid'),'true');
+    assert.equal(await control.evaluate(el=>el===document.activeElement),true);
+    assert.equal(posts.length,0);
+  };
+
+  await review.click();
+  await checkIssue(name,'Enter a survey name.');
+  await name.fill('Survey validation fixture');
+  await reviewTab.click();
+  await checkIssue(start,'Choose a start time.');
+  await start.fill('2027-01-05T09:00');
+  for(const control of [name,start,scope,audienceName,config.getByLabel('Mark complete when',{exact:true})]){
+    assert.equal(await control.evaluate(el=>el.required),true);
+    assert.equal(await control.locator('..').locator('.field-required-mark').count(),1);
+  }
+  assert.equal(await config.getByLabel(/^End time/).evaluate(el=>el.required),false);
+  assert.equal(await config.getByLabel(/^End time/).locator('..').locator('.field-required-mark').count(),0);
+  await audienceName.clear();
+  await review.click();
+  await checkIssue(audienceName,'Enter an audience name.');
+  await audienceName.fill('Registered magnets');
+  await scope.selectOption('batches');
+  await review.click();
+  const batch=config.getByRole('checkbox',{name:'Batch One',exact:true});
+  await checkIssue(batch,'Select at least one batch.');
+  await batch.check();
+  await button(page,'Add Filter').click();
+  const filter=config.getByRole('combobox',{name:'Filter by',exact:true});
+  await reviewTab.click();
+  await checkIssue(filter,'Choose what to filter by.');
+  await filter.selectOption('household_size');
+  const value=config.getByRole('combobox',{name:'Value',exact:true});
+  await review.click();
+  await checkIssue(value,'Choose a filter value.');
+  await value.selectOption('Two');
+  await review.click();
+  await page.locator('[data-survey-review]').getByText('No end date',{exact:true}).waitFor();
+}));
+
 for(const [state,startsIn] of [['Active',-3600000],['Upcoming',3600000]]){
   test('new Survey can publish directly to '+state, () => withPage(async (page,posts) => {
     const name = 'Direct publish '+state;
@@ -208,19 +276,20 @@ for(const [state,startsIn] of [['Active',-3600000],['Upcoming',3600000]]){
     await button(page,'Continue to configuration').click();
     await page.getByLabel('Survey name').fill(name);
     await button(page,'Review survey').click();
-    await button(page,'Publish survey').click();
-    await page.getByRole('alert').getByText(/Choose a start and end time/).waitFor();
+    await page.getByRole('alert').getByText('Choose a start time.',{exact:true}).waitFor();
+    assert.equal(await button(page,'Publish survey').isVisible(),false);
     assert.equal(posts.length,0);
 
-    await button(page,'Back').click();
     const now = Date.now();
-    await page.getByLabel('Start time (UTC)').fill(new Date(now+startsIn).toISOString().slice(0,16));
-    await page.getByLabel('End time (UTC)').fill(new Date(now+7200000).toISOString().slice(0,16));
+    await page.getByLabel(/^Start time \(E[DS]T\)$/).fill(workspaceTime.toInput(now+startsIn));
+    assert.equal(await page.getByLabel(/^End time \(E[DS]T\)$/).inputValue(),'');
     await button(page,'Review survey').click();
+    await page.getByText('No end date',{exact:true}).waitFor();
     await button(page,'Publish survey').click();
     const dialog = page.getByRole('dialog');
     const confirm = button(dialog,state==='Active'?'Publish now':'Schedule survey');
     await confirm.waitFor();
+    await dialog.getByText('It will stay open until you pause it.',{exact:true}).waitFor();
     await button(dialog,'Cancel').click();
     assert.equal(posts.length,0);
 
@@ -242,7 +311,10 @@ for(const [state,startsIn] of [['Active',-3600000],['Upcoming',3600000]]){
     assert.equal(posts.length,1);
     assert.equal(posts[0].action,'save');
     assert.equal(posts[0].data.state,'scheduled');
-    const question=page.getByRole('region',{name:'Questions & answers'}).getByText('How useful was the guide?',{exact:true});
+    assert.equal(posts[0].data.endsAt,null);
+    await row.getByText('No end date',{exact:false}).waitFor();
+    const question=state==='Upcoming'?cards(page).first().locator('[data-prompt][value="How useful was the guide?"]'):
+      page.getByRole('region',{name:'Questions & answers'}).getByText('How useful was the guide?',{exact:true});
     start=performance.now();
     await button(row,name).click();
     const detailFromList=await paintedAt(page,question)-start;
@@ -251,12 +323,36 @@ for(const [state,startsIn] of [['Active',-3600000],['Upcoming',3600000]]){
     const detailDirect=await paintedAt(page,question)-start;
     console.log(`${state} Survey: ${Math.round(listed)} ms to list row; first question ${Math.round(detailDirect)} ms direct / ${Math.round(detailFromList)} ms via list`);
     assert.ok(Math.max(listed,detailDirect,detailFromList)<1000);
-    const details=surveyDetails(page);
-    assert.equal(await details.getAttribute('open'),'');
-    await details.getByText(state,{exact:true}).waitFor();
-    await details.getByText(name,{exact:true}).waitFor();
+    if(state==='Upcoming'){
+      assert.equal(await page.getByLabel('Survey name',{exact:true}).inputValue(),name);
+      const startAt=posts[0].data.startsAt;
+      const startLabel='Start time ('+workspaceTime.abbreviation(startAt)+')';
+      assert.equal(await page.getByLabel(startLabel,{exact:true}).inputValue(),workspaceTime.toInput(startAt));
+      await page.getByText('Upcoming',{exact:true}).waitFor();
+    }else{
+      const details=surveyDetails(page);
+      assert.equal(await details.getAttribute('open'),'');
+      await details.getByText(state,{exact:true}).waitFor();
+      await details.getByText(name,{exact:true}).waitFor();
+    }
   }));
 }
+
+test('Amazon Survey saves the submission interval from Completion conditions', () => withPage(async (page,posts) => {
+  await page.goto(origin+path+'/'+historical.id+'?channel=amazon');
+  const completion=page.getByRole('region',{name:'Completion conditions',exact:true});
+  const interval=completion.getByLabel('Days between submissions');
+  await interval.waitFor();
+  assert.equal(await page.getByRole('region',{name:'Schedule',exact:true}).getByLabel('Days between submissions').count(),0);
+  assert.equal(await interval.inputValue(),'0');
+  await interval.fill('14');
+  await page.locator('[data-survey-targets][data-state="ready"]').waitFor();
+  await button(page,'Save draft').click();
+  await page.getByText('Survey saved',{exact:true}).waitFor();
+  assert.equal(posts[0].data.repeatDays,14);
+  await page.reload();
+  assert.equal(await interval.inputValue(),'14');
+}));
 
 test('formal results display the right count and aggregation for each question type', () => withPage(async page => {
   const survey = {
@@ -276,26 +372,22 @@ test('formal results display the right count and aggregation for each question t
   await page.route('**/api/admin/surveys?view=live&*',route=>route.fulfill({json:{surveys:[survey]}}));
   const result = origin+path+'/'+survey.id+'/results';
   const crumbs=page.getByRole('navigation',{name:'Breadcrumb'});
-  const surveyCrumb=crumbs.getByRole('link',{name:survey.title,exact:true});
+  const surveyTitle=page.locator('main .page-head > p').filter({hasText:survey.title});
   const option = page.getByText('2 · 100%',{exact:true});
   let start = performance.now();
   await page.goto(result,{waitUntil:'commit'});
-  const direct = await paintedAt(page,surveyCrumb)-start;
+  const direct = await paintedAt(page,surveyTitle)-start;
   await option.waitFor();
-  const resultsCrumb=crumbs.locator('[aria-current="page"]');
-  const resultsTrail=['Campaigns','/','Survey','/',survey.title,'/','Survey Results'];
-  assert.deepEqual(await crumbs.locator(':scope > *').allTextContents(),resultsTrail);
-  assert.equal(await resultsCrumb.innerText(),'Survey Results');
-  assert.equal(await surveyCrumb.getAttribute('href'),path+'/'+survey.id);
+  assert.equal(await crumbs.count(),0);
   assert.deepEqual(await page.getByRole('heading',{level:1}).allTextContents(),['Survey results']);
   assert.equal(await page.locator('main .page-head > p').innerText(),survey.title);
   const overview = page.getByRole('region',{name:'Current period results',exact:true});
   const insights = page.getByRole('region',{name:'Answer insights',exact:true});
   assert.equal(await overview.locator('[data-filled]').innerText(),'3');
-  assert.deepEqual(await overview.locator('dt').allTextContents(),['Cards filled','Status','Schedule']);
+  assert.deepEqual(await overview.locator('dt').allTextContents(),['Magnets with survey submissions','Status','Schedule']);
   await overview.getByText('Ended',{exact:true}).waitFor();
-  await overview.getByText('2025-12-04 · 12:00',{exact:true}).waitFor();
-  await overview.getByText('– 2025-12-05 · 13:00 UTC',{exact:true}).waitFor();
+  await overview.getByText(workspaceTime.format(survey.startsAt),{exact:true}).waitFor();
+  await overview.getByText('– '+workspaceTime.format(survey.endsAt),{exact:true}).waitFor();
   await insights.getByText('2 cards answered',{exact:true}).first().waitFor();
   assert.ok(await insights.evaluate(el=>['borderTopWidth','borderBottomWidth','borderLeftWidth','borderRightWidth']
     .every(side=>getComputedStyle(el)[side]==='0px')));
@@ -311,11 +403,8 @@ test('formal results display the right count and aggregation for each question t
       const style = getComputedStyle(item);
       return style.borderTopWidth==='0px' && style.borderLeftWidth==='0px';
     })));
-    const currentPageOverflow=await resultsCrumb.evaluate(el=>Math.max(
-      el.getBoundingClientRect().right-el.parentElement.getBoundingClientRect().right,
-      el.scrollWidth-el.clientWidth));
-    assert.ok(currentPageOverflow<=1,`Survey Results overflows by ${currentPageOverflow}px at ${width}px and ${zoom*100}%`);
-    assert.ok(await surveyCrumb.evaluate(el=>el.getBoundingClientRect().width>20));
+    assert.equal(await crumbs.count(),0);
+    assert.ok(await surveyTitle.isVisible());
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1));
   }
   await page.setViewportSize({width:1280,height:900});
@@ -327,17 +416,17 @@ test('formal results display the right count and aggregation for each question t
   const resultsAction = await revealAction(page.getByRole('row',{name:/Product feedback/}),'button','View results');
   start = performance.now();
   await resultsAction.click();
-  const viaList = await paintedAt(page,surveyCrumb)-start;
+  const viaList = await paintedAt(page,surveyTitle)-start;
   await option.waitFor();
-  console.log(`Survey name in results breadcrumb: ${Math.round(direct)} ms direct / ${Math.round(viaList)} ms via list`);
+  console.log(`Survey name in results header: ${Math.round(direct)} ms direct / ${Math.round(viaList)} ms via list`);
   assert.ok(direct<=1000 && viaList<=1000);
-  assert.deepEqual(await crumbs.locator(':scope > *').allTextContents(),resultsTrail);
-  await surveyCrumb.click();
+  assert.equal(await crumbs.count(),0);
+  await page.getByRole('link',{name:'View survey',exact:true}).click();
   await page.getByRole('heading',{name:'Questions & answers',exact:true}).waitFor();
-  assert.deepEqual(await crumbs.locator(':scope > *').allTextContents(),['Campaigns','/','Survey','/',survey.title]);
+  assert.equal(await crumbs.count(),0);
   await page.goto(origin+path+'/10000000-0000-4000-8000-000000000002/results');
   await page.getByRole('heading',{name:'Survey unavailable',exact:true}).waitFor();
-  assert.deepEqual(await crumbs.locator(':scope > *').allTextContents(),['Campaigns','/','Survey','/','Survey Results']);
+  assert.equal(await crumbs.count(),0);
 }));
 
 test('empty Survey results keep the saved questions and options without empty charts', () => withPage(async page => {
@@ -621,6 +710,7 @@ test('preset option removal uses the right-hand controls and preserves the remai
   await page.getByRole('link',{name:'Back to editor',exact:true}).click();
   await button(page,'Continue to configuration').click();
   await page.getByLabel('Survey name').fill('Household options survey');
+  await page.getByLabel(/^Start time/).fill('2027-01-01T09:00');
   await button(page,'Review survey').click();
   await button(page,'Save draft').click();
   await page.waitForURL(origin + path);
@@ -651,6 +741,7 @@ test('a legacy browser draft keeps its retired question and can preview and save
   assert.ok(directToReview<=1000);
   await button(page,'Back').click();
   assert.equal(await page.getByLabel('Survey name').inputValue(), 'Existing restock draft');
+  await page.getByLabel(/^Start time/).fill('2027-01-01T09:00');
   assert.equal(await page.getByRole('heading',{name:'Product context',exact:true}).count(),0);
   await (await revealAction(page.getByRole('main'),'button','Preview')).click();
   await page.frameLocator('[data-ep-result] iframe[data-consumer-home]').getByText(restock,{exact:true}).waitFor();
@@ -725,8 +816,8 @@ test('the retired template is absent and all remaining presets can publish witho
   assert.equal(await page.getByRole('heading',{name:'Product context',exact:true}).count(),0);
   await page.getByLabel('Survey name').fill('Five preset survey');
   const now = Date.now();
-  await page.getByLabel('Start time (UTC)').fill(new Date(now-3600000).toISOString().slice(0,16));
-  await page.getByLabel('End time (UTC)').fill(new Date(now+3600000).toISOString().slice(0,16));
+  await page.getByLabel(/^Start time \(E[DS]T\)$/).fill(workspaceTime.toInput(now-3600000));
+  await page.getByLabel(/^End time \(E[DS]T\)$/).fill(workspaceTime.toInput(now+3600000));
   await button(page,'Review survey').click();
   const previewPrompts = page.locator('[data-survey-review] legend');
   assert.deepEqual(await previewPrompts.allTextContents(),prompts);
@@ -758,6 +849,7 @@ test('an empty catalog keeps the custom entry and household questions need no pr
   await button(page,'Continue to configuration').click();
   assert.equal(await page.getByRole('heading',{name:'Product context'}).count(),0);
   await page.getByLabel('Survey name').fill('Household survey');
+  await page.getByLabel(/^Start time/).fill('2027-01-01T09:00');
   await button(page,'Review survey').click();
   await page.locator('[data-survey-review]').getByText(household,{exact:true}).waitFor();
   assert.equal(await page.getByText('Choose a product or category before publishing.',{exact:true}).count(),0);

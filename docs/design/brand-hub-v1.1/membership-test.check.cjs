@@ -157,7 +157,7 @@ test('Membership guides Shopify and Toki setup and distinguishes missing levels 
 
     result.membershipLevels=null;
     await open();
-    await main.getByRole('alert').getByText('Could not load membership levels.',{exact:true}).waitFor();
+    await main.getByRole('alert').getByText('Couldn’t load membership levels. Try again.',{exact:true}).waitFor();
     assert.equal(await sync.count(),0);
     result.membershipLevels=[{name:'Club Silver',benefits:['Free shipping']}];
     await main.getByRole('button',{name:'Try again',exact:true}).click();

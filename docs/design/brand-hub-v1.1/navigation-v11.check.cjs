@@ -8,6 +8,7 @@ test('Analytics, Orders, Batches and Setup Status stay in the V1.1 workspace', a
   const browser = await chromium.launch({ channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 1400, height: 950 } });
+    page.setDefaultTimeout(4000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const entry = process.env.BRAND_HUB_V11_PREVIEW || pathToFileURL(join(__dirname, 'index.html')).href;
@@ -19,6 +20,9 @@ test('Analytics, Orders, Batches and Setup Status stay in the V1.1 workspace', a
         const asset = await page.request.get(new URL(path, entryUrl).href);
         assert.equal(asset.status(), 200, 'Standalone preview serves ' + path);
       }
+    }
+    if (entryUrl.protocol === 'file:') {
+      await page.addInitScript({ path: join(__dirname, '../../../src/lib/workspace-time.cjs') });
     }
     const nav = page.getByRole('navigation', { name: 'Main navigation' });
     const analyticsTitle = page.getByRole('heading', { name: 'Analytics', exact: true });
@@ -36,27 +40,24 @@ test('Analytics, Orders, Batches and Setup Status stay in the V1.1 workspace', a
     const orders = ordersGroup.getByRole('link', { name: 'Orders', exact: true });
     const batches = ordersGroup.getByRole('link', { name: 'Batches', exact: true });
     const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
-    const crumbItems = crumbs.locator(':scope > *');
-    assert.deepEqual(await crumbItems.allTextContents(), ['Analytics']);
+    assert.equal(await crumbs.count(), 0);
     await orders.click();
     await page.waitForURL('**/brand/orders');
     assert.equal(await orders.getAttribute('aria-current'), 'page');
-    assert.deepEqual(await crumbItems.allTextContents(), ['Orders & Batches', '/', 'Orders']);
+    assert.equal(await crumbs.count(), 0);
     await page.getByRole('main').getByRole('link', { name: 'ORD-1048', exact: true }).click();
     await page.waitForURL('**/brand/orders/ORD-1048');
     assert.equal(await nav.locator('[aria-controls="nav-orders"]').innerText(), 'Orders & Batches');
     assert.equal(await orders.getAttribute('aria-current'), 'page');
-    assert.deepEqual(await crumbItems.allTextContents(), ['Orders & Batches', '/', 'Orders', '/', 'ORD-1048']);
-    assert.equal(await crumbs.locator('[aria-current="page"]').textContent(), 'ORD-1048');
-    await crumbs.getByRole('link', { name: 'Orders', exact: true }).click();
+    assert.equal(await crumbs.count(), 0);
+    await page.getByRole('main').getByRole('link', { name: 'All orders', exact: true }).click();
     await page.waitForURL('**/brand/orders');
     await noOriginalWorkspace();
     await batches.click();
     await page.waitForURL('**/brand/magnets/batches');
     assert.equal(await orders.getAttribute('aria-current'), null);
     assert.equal(await batches.getAttribute('aria-current'), 'page');
-    assert.deepEqual(await crumbItems.allTextContents(), ['Orders & Batches', '/', 'Batches']);
-    assert.equal(await crumbs.locator('[aria-current="page"]').textContent(), 'Batches');
+    assert.equal(await crumbs.count(), 0);
     await noOriginalWorkspace();
 
     await page.setViewportSize({ width: 1150, height: 900 });
@@ -75,17 +76,18 @@ test('Analytics, Orders, Batches and Setup Status stay in the V1.1 workspace', a
     else Object.assign(setupUrl, { pathname: '/brand/setup-status', search: '' });
     await page.goto(setupUrl.href);
     await page.waitForURL('**/brand/setup-status');
-    assert.deepEqual(await crumbItems.allTextContents(), ['Setup Status']);
+    assert.equal(await crumbs.count(), 0);
     await noOriginalWorkspace();
 
     await page.getByLabel('Sales channel').selectOption('amazon');
     await page.waitForFunction(()=>window.Hub?.channel()==='amazon');
     await page.waitForURL('**/brand/setup-status');
+    assert.equal(await setupLink.count(), 0);
     await noOriginalWorkspace();
     assert.equal(await setupLink.count(), 0);
     await page.getByRole('link', { name: 'Hommio Brand Hub Analytics' }).click();
     await page.waitForURL('**/brand/analytics');
-    assert.deepEqual(await crumbItems.allTextContents(), ['Analytics']);
+    assert.equal(await crumbs.count(), 0);
     assert.equal(await page.getByLabel('Sales channel').inputValue(),'amazon');
     await analyticsTitle.waitFor({ timeout: 4000 });
     await noOriginalWorkspace();

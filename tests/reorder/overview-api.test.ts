@@ -23,7 +23,7 @@ import { handleGetReorderOverview } from "../../src/api/reorder-metrics.js";
 const actualOverview = await vi.importActual<typeof import("../../src/services/reorder/overview-service.js")>("../../src/services/reorder/overview-service.js");
 
 function coverage(sourceKind: CoverageManifest["sourceKind"], overrides: Partial<CoverageManifest> = {}): CoverageManifest {
-  return { sourceKind, granularity: "batch", coveredFrom: "2026-06-01T00:00:00.000Z", coveredTo: "2026-09-04T23:59:59.999Z", productIds: [productId], batchIds: [batchId, otherBatchId], freshness: "fresh", ...overrides };
+  return { sourceKind, granularity: "batch", coveredFrom: "2026-06-01T04:00:00.000Z", coveredTo: "2026-09-05T03:59:59.999Z", productIds: [productId], batchIds: [batchId, otherBatchId], freshness: "fresh", ...overrides };
 }
 
 function workspace(): OverviewWorkspace {

@@ -112,7 +112,7 @@
     const result=await pending;
     if(!group.isConnected)return;
     const tags=group.querySelector('[data-store-domain-tags]');
-    if(!Array.isArray(result?.domains))tags.textContent='Could not load store domains.';
+    if(!Array.isArray(result?.domains))tags.textContent=H.loadError('store domains');
     else if(!result.domains.length)tags.textContent='No verified domains.';
     else tags.innerHTML='<ul class="in-store-domain-tags" role="list">'+result.domains.map(domain=>'<li>'+h(domain)+'</li>').join('')+'</ul>';
   }
@@ -167,7 +167,7 @@
     const summary=directory.status==='ready'&&count!==null?count+' segment'+(count===1?'':'s')+' synced.':messages[directory.status];
     if(!summary)return '';
     const time=directory.syncedAt?new Date(directory.syncedAt):null;
-    const last=time&&Number.isFinite(time.getTime())?' Last synced '+time.toLocaleString()+'.':'';
+    const last=time&&Number.isFinite(time.getTime())?' Last synced '+window.WorkspaceTime.format(time)+'.':'';
     return '<p class="muted" data-klaviyo-directory role="status">'+h(summary+last)+'</p>';
   }
   function klaviyoControls(config){
@@ -196,7 +196,7 @@
       field('Client ID','clientId','','autocomplete="off"',true)+
       field('Client Secret','clientSecret','','type="password" autocomplete="new-password"',true)+
       (connected||settings.needsReconnect?field('Customer rewards page','redemptionUrl',settings.redemptionUrl||'','type="url" placeholder="https://store.example/rewards"',true):'')+
-      '<div class="in-form-actions">'+button(connected||settings.needsReconnect?'Reauthorize Toki':'Connect Toki','toki-oauth',{variant:'primary',attrs:{disabled:!store}})+
+      '<div class="in-form-actions">'+button(connected||settings.needsReconnect?'Reconnect Toki':'Connect Toki','toki-oauth',{variant:'primary',attrs:{disabled:!store}})+
       (connected?button('Save rewards page','toki-url')+button('Sync membership levels','toki-sync'):'')+'</div>'+legacy,
       oauthNotice('toki',outcome)||(settings.storeChanged?'This loyalty program belongs to a different connected Shopify store.':settings.needsReconnect?'Reconnect Toki to resume membership updates and points.':settings.oauthAvailable===false?'OAuth setup will be available after the database update.':
         (connected?'Toki connected.':'Connecting selects Toki as the points provider for this brand.')),Boolean(outcome&&outcome!=='success'));
@@ -255,7 +255,7 @@
     }catch{
       if(root.isConnected)for(const area of areas){
         const focused=area.contains(document.activeElement);
-        area.innerHTML='<p class="res-error" role="alert">Could not read SP-API status.</p>'+button('Retry SP-API status','amazon-status-retry');
+        area.innerHTML='<p class="res-error" role="alert">'+H.loadError('SP-API status')+'</p>'+button('Retry SP-API status','amazon-status-retry');
         if(focused)area.querySelector('button').focus();
       }
     }
@@ -280,7 +280,7 @@
         }
         const data=await request('/api/toki/settings');
         if(!root.isConnected)return;
-        if(typeof data.connected!=='boolean')throw new Error('Could not read Toki connection.');
+        if(typeof data.connected!=='boolean')throw new Error(H.loadError('the Toki connection'));
         showTokiConnection(root,data.connected,true,data);
         return;
       }
@@ -309,7 +309,8 @@
         const status=root.closest('[data-toki-connection-card]')?.querySelector('[data-integration-status]');
         if(status)status.innerHTML=H.badge('Unknown');
         root.setAttribute('data-settings-read-failed','');
-        root.innerHTML='<p class="res-error" role="alert">'+h(error.message)+'</p>'+
+        const object={amazon:'Amazon settings',shopify:'Shopify settings',customer:'Shopify customer settings',klaviyo:'Klaviyo settings',toki:'the Toki connection'}[root.dataset.nativeSetting];
+        root.innerHTML='<p class="res-error" role="alert">'+h(error.status===401?error.message:H.loadError(object))+'</p>'+
           (error.status===401?H.settingsSignIn():button('Try again','read-retry'));
       }
     }

@@ -1,0 +1,98 @@
+(function () {
+  'use strict';
+
+  const zone = 'America/New_York';
+  const dayPattern = /^\d{4}-\d{2}-\d{2}$/;
+  const dayMs = 86_400_000;
+  const clock = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  });
+  const calendar = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone, year: 'numeric', month: 'short', day: 'numeric',
+  });
+  const timestamp = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone, year: 'numeric', month: 'short', day: 'numeric',
+    hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+  });
+
+  /** @param {string | number | Date | null | undefined} value */
+  function localSecond(value) {
+    if (value == null || value === '') return '';
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? clock.format(date).replace(' ', 'T') : '';
+  }
+
+  /** @param {string | number | Date | null | undefined} value */
+  function toInput(value) {
+    return localSecond(value).slice(0, 16);
+  }
+
+  /** @param {string | number | Date | null | undefined} value */
+  function day(value) {
+    return typeof value === 'string' && dayPattern.test(value) ? value : localSecond(value).slice(0, 10);
+  }
+
+  /** @param {string} value @param {number} count */
+  function addDays(value, count) {
+    const date = new Date(Date.parse(value + 'T00:00:00Z') + dayMs * count);
+    return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : '';
+  }
+
+  /** @param {string} value @param {string | null} [previous] */
+  function toInstant(value, previous = null) {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(value)) return '';
+    if (previous && localSecond(previous).slice(0, value.length) === value) return new Date(previous).toISOString();
+    const local = value.length === 16 ? value + ':00' : value;
+    const wall = Date.parse(local + 'Z');
+    if (!Number.isFinite(wall)) return '';
+    // Sample offsets on either side of the wall time to cover both sides of a DST transition.
+    for (const probe of [wall - dayMs, wall + dayMs]) {
+      const candidate = wall + probe - Date.parse(localSecond(probe) + 'Z');
+      if (localSecond(candidate) === local) return new Date(candidate).toISOString();
+    }
+    return '';
+  }
+
+  /** @param {string} value */
+  function startOfDay(value) {
+    return toInstant(value + 'T00:00');
+  }
+
+  /** @param {string} value */
+  function endOfDay(value) {
+    const next = Date.parse(startOfDay(addDays(value, 1)));
+    return Number.isFinite(next) ? new Date(next - 1).toISOString() : '';
+  }
+
+  /** @param {string | number | Date | null | undefined} value */
+  function format(value) {
+    if (typeof value === 'string' && dayPattern.test(value)) {
+      const noon = Date.parse(value + 'T12:00:00Z');
+      return Number.isFinite(noon) ? calendar.format(noon) : '';
+    }
+    return localSecond(value) ? timestamp.format(new Date(value)) : '';
+  }
+
+  /** @param {string | number | Date | null | undefined} value */
+  function abbreviation(value) {
+    if (value == null || value === '') return '';
+    const date = new Date(typeof value === 'string' && dayPattern.test(value) ? startOfDay(value) : value);
+    if (!Number.isFinite(date.getTime())) return '';
+    return timestamp.formatToParts(date).find(part => part.type === 'timeZoneName')?.value ?? '';
+  }
+
+  /** @param {...(string | number | Date | null | undefined)} values */
+  function abbreviations(...values) {
+    return [...new Set(values.map(abbreviation).filter(Boolean))].join(' / ');
+  }
+
+  /** @param {string} value @param {string | null} [previous] */
+  function inputAbbreviation(value, previous = null) {
+    return abbreviation(toInstant(value, previous) || Date.now());
+  }
+
+  const time = { zone, day, addDays, toInput, toInstant, startOfDay, endOfDay, format, abbreviation, abbreviations, inputAbbreviation };
+  if (typeof module === 'object' && module.exports) module.exports = time;
+  else globalThis.WorkspaceTime = time;
+}());

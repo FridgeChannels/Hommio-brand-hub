@@ -608,6 +608,8 @@ Amazon 券上的 ASIN。一张券可以有多个。Shopify 和 Toki 不写。
 
 `points` 和 `max_points` 已由 `20261201210000_hommio_survey_points.sql` 于 2026-12-01 加到 fridgechannel 的 `hommio_survey`。DTC 在可编辑的单份问卷设置每次分值及每卡上限，留空保存为 null。Amazon 这两列必须为空。问卷页保存时写入 `hommio_survey`、`hommio_survey_question` 和 `hommio_audience_rule`。交卷写入 `hommio_survey_response`。
 
+2026-12-09 · D07／F09 逐卷积分编辑移到 Points。`hommio_points_survey_rewards` 仅读取当前品牌的 DTC 问卷 ID、名称、奖励、修订、状态、是否可编辑，以及匹配当前已连接店铺的 `hommio_toki_activity_rule` 状态。`hommio_save_points_survey_rewards` 复用问卷提交锁，核对排期、修订、普通与 Campaign 历史答卷，再写 `hommio_survey.points` 和 `max_points`。现有触发器更新修订和 Toki 同步规则。选 No reward 将两字段设为 NULL。普通积分动作变更可在同一事务通过原发布函数写入。问卷编辑页回显和携带已存奖励，继续写入原问卷配置和题目。新 RPC 仅服务角色可执行。
+
 圈人用 `hommio_audience_rule`，`owner_type = survey`，和 Campaign 读同一份维度库。
 
 4178 原型的问卷启停保存在当前渠道的浏览器资源 `resource-surveys`。配置保留原问卷 ID，以 `status` 记录 Draft、采用排期的 Active 或手动 Paused，结合 `startsAt`、`endsAt` 得到列表生效状态。原型从独立的 `survey-response-history-<问卷 ID>` 读取样例答卷汇总（`at`、`cards`、`questions`），内置 SUR-001 样例为 64 张卡。编辑权限检查该 ID 是否有历史答卷，本期展示再看汇总对应时间。副本使用新 ID。此结构只用于原型，本轮无数据库迁移。
@@ -666,6 +668,8 @@ Amazon 券上的 ASIN。一张券可以有多个。Shopify 和 Toki 不写。
 `20261207120000_hommio_survey_question_types.sql` 增加题型和答卷字段，已于 2026-12-07 应用到 `fridgechannel`。服务角色通过 `hommio_change_typed_survey` 原子保存含非单选题的问卷，旧单选写入保持兼容。复制带出题型及评分范围，发布沿用修订、排期和正式答卷保护。标准人群维度保留原单选映射。Earn points、Toki 和 Campaign 交卷复用题型校验，按已有约束写入答卷和奖励。品牌 View results 以本期各卡最后一次提交为准，为多选按题计作答人数和占比，文本按回答归并计数，评分计算分布及平均值。
 
 新建发布沿用同一个保存事务提交 `state: scheduled`，沿用 `creation_key` 防重复。事务检查排期与受众，成功后更新原 `lifecycle_state` 并唤起 DTC 已有 TOKI 规则同步。清单根据 `starts_at` 和 `ends_at` 显示 Active 或 Upcoming。
+
+`20261209043439_hommio_edit_upcoming_survey.sql` 已于 2026-12-09 应用到 4180 使用的 `fridgechannel` 数据库。按数据库当前时间仍处于 Upcoming 且历来零份正式答卷的原卷可通过 `hommio_change_survey` 按相同 ID 保存，`lifecycle_state` 使用 `scheduled`。原事务继续校验品牌、渠道、修订、排期、受众和历史答卷，并接受无结束时间的排期。普通、分组及其他题型的保存入口共用该事务。
 
 ### hommio_campaign_survey_completion
 
@@ -1055,6 +1059,8 @@ DTC 测试订单核销沿用 `fc_coupon_redemption`，以 `(customer_id, code, s
 
 Checklist 继续读取 `customer_shopify_config.status/shop_domain/access_token_ref` 及凭证存在性、`hommio_integration.status/toki_shop_domain/secret_ref`、正式 `hommio_product`／`hommio_coupon`、`hommio_toki_catalog.entries`、`hommio_quikr_link.shortcut/url`、指定渠道的 `hommio_box` 与 `hommio_card`、以及 `hommio_campaign.status/draft_payload/ends_at`。Amazon 工作簿沿用 `reorder_discount.source_import_id` 作为导入证据。发布前检查仅用活动实际选择的资源。首页不写业务数据。
 
+发布成功反馈按 `brand_setup_return.payload.subject` 查询同品牌、同渠道已发布 `hommio_campaign.starts_at`。反馈读取时开始日期仍在未来则返回 `feedbackScheduled: true`，供后台准确显示 Banner scheduled。
+
 DTC Integrations 的四张卡片复用 `scope=preferences`。适用性读同一品牌的 `brand_setup_applicability`，订阅读已保存的 Quikr 订阅 HTTPS 地址，会员读同店 Shopify 及 Toki 授权。Shopify 状态共用同一次授权查询，Klaviyo 读取原账户及凭据状态。返回实际配置状态与独立的 Checklist 跳过选择，状态读取不查询商品、券、批次或活动。
 
 复用 `hommio_content_block`。五个独立的 `block_type` 为 `brand_setup_applicability`、`brand_setup_attempt`、`brand_setup_return`、`brand_setup_distribution` 和 `brand_setup_oauth`。以 `owner_type='default'`、独立的品牌／渠道 UUID 归属写入，分别保存适用性布尔值、尝试状态与请求 ID、一次引导上下文、已核对的分发批次引用和 Shopify OAuth state 关联。上下文增加登录用户和到期时间绑定。OAuth state 以摘要索引，回调原子消费后校验 Shopify HMAC，记录中无授权码或凭证。消费者 Banner 查询仍按各自 owner 和 hero 筛选。
@@ -1332,3 +1338,9 @@ Shopify 登录成功后，`hommio_capture_klaviyo_card_binding` 校验卡的有�
 2026-12-09 · 单选商品集。取代上一条的多组展示。复用店铺快照，`hommio_choose_dtc_collection` 锁定当前绑定并按修订号保存一次选择；同店铺其他已同步集合继续作为可选快照。旧数据按原顺序读取首个启用项，使用 Shopify 原标题。预览和实卡的 `hommio_for_you_scene` 在原有 `products` 字段返回有效成员，缺少有效成员时使用规则列表。新选择 RPC 只对 service_role 开放。
 
 2026-12-09 · 仅 Shopify 集合选择。设置读取 `hommio_read_dtc_collection_picker`，保存沿用 `hommio_choose_dtc_collection`。设置的实时发现和快照使用 `hommio_for_you_selectable_collections` 验证当前绑定、有效 DTC 成员及测试标题。已有集合启用后，若绑定或成员失效，实卡与预览用空商品栏。历史规则的持久化表仍支持既有内部消费者。新表 `hommio_dtc_collection_exclusion` 以 `customer_id, shop_domain, collection_id` 为主键，RLS 启用，service_role 只读，用于持久排除当前品牌指定店铺的集合。写入仅在授权的数据维护操作中执行。VOLTERRA 排除 Home page 与 Kitchen & Desk Magnets (Mock) 两个 GID。
+
+### 2026-12-09 · 美东业务日
+
+排期、事件和同步时间戳继续表示实际时刻。现有日期字段如 `scheduled_on` 和 `synced_on` 保留已写入的日期。新业务日、积分日／月周期及受众开卡时段按 `America/New_York` 计算。夏令时跨日取下一个当地午夜，可为 23 或 25 小时。迁移保留相关函数签名及权限。
+
+2026-12-09 · D07 问卷无结束日期。`hommio_survey.ends_at` 为 NULL 表示无截止时间，已发布问卷仍须有 `starts_at`。迁移 `20261209044919_hommio_survey_open_end.sql` 更新原发布、受众及答题函数，兼容历史有截止日期的问卷。Hommio 和 Toki Earn、Campaign 答题、消费者预览和本期结果均按此口径。Banner 自身的投放日期继续限制活动内答题。

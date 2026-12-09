@@ -9,7 +9,7 @@ const delivered = list + '/ORD-1048';
 const pending = list + '/ORD-1046';
 const widths = [{width:1698, height:945}, {width:390, height:844}];
 let browser;
-const listBreadcrumb = page => page.locator('main a[href$="/brand/orders"]:visible, #topbar a[href$="/brand/orders"]:visible').first();
+const ordersBack = page => page.locator('main a[href$="/brand/orders"]:visible').first();
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
@@ -98,7 +98,7 @@ test('locked artwork and shipping use only the selected order’s stored records
     assert.equal(await shipping.getByText('Ann at Dock B', {exact:true}).count(), 1);
     assert.equal(await shipping.locator('address').innerText(), '5 Birch Road, Dock 2, Bend, OR, 97701, US');
 
-    await listBreadcrumb(page).click();
+    await ordersBack(page).click();
     await mockSelected({designs:[], shippingAddress:null, delivery:null});
     assert.equal(await proof.getByRole('img').count(), 0);
     assert.match(await proof.innerText(), /No design images available/i);
@@ -205,7 +205,7 @@ for (const viewport of widths) {
         if (path === list) {
           navigation = page.getByRole('main').getByRole('link', {name:'ORD-1048', exact:true});
         } else {
-          navigation = listBreadcrumb(page);
+          navigation = ordersBack(page);
         }
         assert.ok(await navigation.isVisible(), 'The navigation link must be visible in this viewport');
         await navigation.click();

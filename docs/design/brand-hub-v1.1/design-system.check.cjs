@@ -54,8 +54,8 @@ test('V1.1 pages and login use the shared foundations at all six viewport widths
             };
           });
           assert.equal(style.token, '#9c432d', path);
-          assert.match(style.body, /Geist/);
-          assert.match(style.heading, /Instrument Serif/, path);
+          assert.match(style.body, /ShopifyInter/);
+          assert.match(style.heading, /ShopifyInter/, path);
           assert.ok(style.width <= width + 1, `${channel} ${path} scrolls at ${width}px: ${style.width}`);
         }
       }
@@ -251,7 +251,7 @@ test('sign-in retains the same button size while busy and reports errors beside 
     });
     assert.ok(contrast(...palette[0]) >= 4.5);
     assert.ok(contrast(...palette[1]) >= 3);
-    assert.equal(await submit.evaluate(button => getComputedStyle(button).borderTopColor), 'rgba(0, 0, 0, 0)');
+    assert.equal(await submit.evaluate(button => getComputedStyle(button).borderTopWidth), '0px');
     await email.fill('operator@example.test');
     await email.press('Tab');
     assert.equal(await password.evaluate(field => field.matches(':focus-visible')), true);
@@ -262,7 +262,7 @@ test('sign-in retains the same button size while busy and reports errors beside 
     await busy.waitFor();
     assert.equal(await busy.getAttribute('aria-busy'), 'true');
     assert.ok(await busy.isDisabled());
-    assert.equal(await busy.evaluate(button => getComputedStyle(button).borderTopColor), 'rgba(0, 0, 0, 0)');
+    assert.equal(await busy.evaluate(button => getComputedStyle(button).borderTopWidth), '0px');
     const during = await busy.boundingBox();
     assert.deepEqual([during.width, during.height], [before.width, before.height]);
     respond();
@@ -344,20 +344,24 @@ test('populated preview pages show their business fields without page overflow o
 });
 
 test('zoomed workspace keeps the skip link, scrolling table and action labels accessible', async () => {
-  const { pathToFileURL } = require('node:url');
-  const { join } = require('node:path');
   const page = await browser.newPage({ viewport: { width: 390, height: 900 }, reducedMotion: 'reduce' });
   try {
-    const file = pathToFileURL(join(__dirname, 'index.html')).href;
-    await page.goto(file + '#/brand/orders', { waitUntil: 'domcontentloaded' });
+    await routeBrandShell(page);
+    const responses = {
+      '/api/auth/me': { customer: { id: 824 }, access: { canWriteConfig: true } },
+      '/api/admin/orders': { orders: [{ id: 'ORDER-1', template: 'QA magnet', quantity: 6, stage: 'delivered' }] },
+      '/api/admin/batches': { defaultCapacity: 1000, orders: [] },
+    };
+    await page.route('**/api/**', route => route.fulfill({ json: responses[new URL(route.request().url()).pathname] || {} }));
+    await page.goto(origin + root + '/orders?channel=dtc', { waitUntil: 'domcontentloaded' });
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
     const skip = page.getByRole('link', { name: 'Skip to content', exact: true });
     await page.keyboard.press('Tab');
     assert.equal(await skip.evaluate(el => el === document.activeElement), true);
     await page.keyboard.press('Enter');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'content');
-    assert.match(await page.locator('main').ariaSnapshot(), /table:|columnheader "Quantity"/);
     const table = page.getByRole('region', { name: 'Fulfillment records', exact: true });
+    await table.getByRole('columnheader', { name: /Quantity/ }).waitFor();
     await table.focus();
     assert.ok(await table.evaluate(el => el.scrollWidth > el.clientWidth));
     await page.keyboard.press('ArrowRight');
@@ -464,7 +468,7 @@ test('Amazon tracking stays in the first viewport in a 390px browser window', as
   }
 });
 
-test('Brand Hub uses a white page background on direct entry and sidebar navigation', async () => {
+test('Brand Hub pairs a dark sidebar with a white workspace on direct entry and sidebar navigation', async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   try {
     await page.route('**/api/**', route => route.fulfill({ status: 401, json: { error: 'Sign in' } }));
@@ -472,16 +476,17 @@ test('Brand Hub uses a white page background on direct entry and sidebar navigat
     const white = 'rgb(255, 255, 255)';
     const background = selector => page.locator(selector).evaluate(el => getComputedStyle(el).backgroundColor);
     const verifyWorkspace = async () => {
-      for (const selector of ['body', '#sidebar', '#topbar']) {
+      for (const selector of ['body', '.workspace-main', '#topbar']) {
         assert.equal(await background(selector), white, selector);
       }
+      assert.equal(await background('#sidebar'), 'rgb(10, 10, 10)');
       const mainBackground = await background('#content');
       assert.ok([white, 'rgba(0, 0, 0, 0)'].includes(mainBackground), '#content');
     };
     await page.goto(origin + root + '/resources/recipes');
     await verifyWorkspace();
     const menu = page.getByRole('navigation', { name: 'Main navigation' });
-    for (const [label, path] of [['Analytics', '/analytics'], ['RealVoice', '/resources/community']]) {
+    for (const [label, path] of [['Analytics', '/analytics'], ['Community', '/resources/community']]) {
       await menu.getByRole('link', { name: label, exact: true }).click();
       await page.waitForURL(origin + root + path);
       await verifyWorkspace();
@@ -495,7 +500,9 @@ test('Brand Hub uses a white page background on direct entry and sidebar navigat
 
 test('provider settings use icon-only return links on desktop and at 150% zoom', async () => {
   const page = await browser.newPage({ viewport: { width: 809, height: 749 } });
+  page.setDefaultTimeout(5000);
   try {
+    await routeBrandShell(page);
     await page.route('**/api/**', route => {
       const url = new URL(route.request().url());
       if (url.pathname === '/api/auth/me') return route.fulfill({ json: { customer: { nickname: 'QA brand' }, access: { canWriteConfig: true } } });
@@ -504,7 +511,7 @@ test('provider settings use icon-only return links on desktop and at 150% zoom',
     });
     for (const [provider, channel, label, destination] of [
       ['shopify', 'dtc', 'Integrations', '/settings/integrations'], ['klaviyo', 'dtc', 'Integrations', '/settings/integrations'],
-      ['toki', 'dtc', 'Integrations', '/settings/integrations'], ['amazon', 'amazon', 'Back to RealVoice', '/resources/community'],
+      ['toki', 'dtc', 'Integrations', '/settings/integrations'], ['amazon', 'amazon', 'Back to Community', '/resources/community'],
     ]) {
       for (const [width, zoom] of [[809, 1], [1280, 1], [1920, 1], [1150, 1.5]]) {
         await page.setViewportSize({ width, height: 749 });
@@ -520,10 +527,10 @@ test('provider settings use icon-only return links on desktop and at 150% zoom',
           const style = getComputedStyle(el);
           const bounds = el.getBoundingClientRect();
           return { width: bounds.width, height: bounds.height, right: bounds.right,
-            titleLeft: el.nextElementSibling.getBoundingClientRect().left, border: style.borderTopColor };
+            titleLeft: el.nextElementSibling.getBoundingClientRect().left, border: style.borderTopWidth };
         });
-        assert.equal(dimensions.border, 'rgba(0, 0, 0, 0)');
-        assert.ok(dimensions.width >= 40 && dimensions.height >= 40 && dimensions.right < dimensions.titleLeft);
+        assert.equal(dimensions.border, '0px');
+        assert.ok(dimensions.width === 32 * zoom && dimensions.height === 32 * zoom && dimensions.right < dimensions.titleLeft);
         await back.focus();
         assert.ok(await back.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle === 'solid'));
         await back.press('Enter');
@@ -562,10 +569,14 @@ test('formal DTC Coupons removes the segment header action while retaining impor
       await header.getByRole('link', { name: 'Import from Shopify', exact: true }).waitFor();
       assert.equal(await header.getByRole('link', { name: 'Segment coupons', exact: true }).count(), 0);
     };
-    const paintedAt = () => field.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
-      const bounds = el.getBoundingClientRect();
-      resolve(bounds.top < innerHeight && bounds.bottom > 0 ? performance.now() : Infinity);
-    }))));
+    const paintedAt = async () => {
+      const painted = await page.waitForFunction(expected => {
+        const value = [...document.querySelectorAll('[data-review-card="basic"] dd')].find(el => el.textContent === expected);
+        const bounds = value?.getBoundingClientRect();
+        return bounds && bounds.top < innerHeight && bounds.bottom > 0 ? performance.now() : false;
+      }, name);
+      return painted.jsonValue();
+    };
     await page.goto(origin + root + '/resources/rewards?channel=dtc');
     await verifyHeader();
     const direct = await paintedAt();
@@ -1055,7 +1066,7 @@ test('Campaign Review shows the saved Banner destination under Creative', async 
     const activity = bannerPage.getByRole('link', { name: destination, exact: true });
     const verifyActivity = async () => {
       await basic.getByText('Activity Banner', { exact: true }).waitFor();
-      assert.deepEqual(await labels.allTextContents(), ['Banner name', 'Priority', 'Starts', 'Ends', 'Description']);
+      assert.deepEqual(await labels.allTextContents(), ['Banner name', 'Priority', 'Starts', 'Ends']);
       assert.equal(await activity.getAttribute('href'), destination);
       const bounds = await activity.boundingBox();
       assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 809);
@@ -1074,7 +1085,7 @@ test('Campaign Review shows the saved Banner destination under Creative', async 
     const product = bannerPage.getByRole('link', { name: 'QA granola', exact: true });
     assert.equal(await product.getAttribute('href'), productUrl);
     await page.goto(origin + path + '/' + removedCampaign + '?channel=dtc');
-    await bannerPage.getByText('Product page unavailable', { exact: true }).waitFor();
+    await bannerPage.getByText('Product unavailable', { exact: true }).waitFor();
     assert.equal(await bannerPage.getByRole('link').count(), 0);
     await page.goto(origin + path + '/' + blankCampaign + '?channel=dtc');
     await bannerPage.getByText('Not set', { exact: true }).waitFor();
@@ -1466,9 +1477,9 @@ test('Campaign wizard uses Previous and Next with directional icons and keeps th
     await next.press('Enter');
     assert.match(await current.innerText(), /Audience/);
     const audience=main.getByRole('region',{name:'Audience 1',exact:true});
-    await audience.getByRole('combobox',{name:'Attribute',exact:true}).selectOption('purchase_intent');
+    await audience.getByRole('combobox',{name:'Filter by',exact:true}).selectOption('purchase_intent');
     await audience.getByRole('combobox',{name:'Value',exact:true}).selectOption('High');
-    await audience.getByRole('button',{name:'Preview Audience',exact:true}).click();
+    await audience.getByRole('button',{name:'Check audience size',exact:true}).click();
     await audience.locator('.ab-result > dl dd').filter({hasText:/^18$/}).waitFor();
     await next.click();
     assert.match(await current.innerText(), /Creative/);
@@ -1495,11 +1506,13 @@ test('filled buttons keep their backgrounds and hide their borders in Brand Hub'
     const sync = page.getByRole('button', { name: 'Sync products', exact: true });
     const paint = locator => locator.evaluate(element => {
       const css = getComputedStyle(element);
-      return { border: css.borderTopColor, background: css.backgroundColor, outline: css.outlineStyle, height: element.getBoundingClientRect().height };
+      return { border: css.borderTopColor === 'rgba(0, 0, 0, 0)' ? '0px' : css.borderTopWidth,
+        background: css.backgroundColor, shadow: css.boxShadow,
+        outline: css.outlineStyle, height: element.getBoundingClientRect().height };
     });
     const initial = await paint(sync);
     assert.equal(initial.background, 'rgb(79, 233, 235)');
-    assert.equal(initial.border, 'rgba(0, 0, 0, 0)');
+    assert.equal(initial.border, '0px');
     await sync.focus();
     assert.equal((await paint(sync)).outline, 'solid');
     await sync.hover();
@@ -1522,7 +1535,7 @@ test('filled buttons keep their backgrounds and hide their borders in Brand Hub'
         <button class="btn tertiary">Tertiary</button>
         <button class="btn primary" disabled>Disabled CTA</button>
         <button class="btn secondary" aria-pressed="true">Selected</button>
-        <button class="btn secondary">Outlined</button>
+        <div class="heading-actions"><button class="btn secondary">Outlined</button></div>
         <input aria-label="Filter results">
         <div class="in-provider-config"><div class="in-config-section"><button class="btn primary">Connect integration</button></div></div>
         <div class="amazon-sync-actions"><button class="btn secondary">Refresh reviews</button></div>
@@ -1532,10 +1545,10 @@ test('filled buttons keep their backgrounds and hide their borders in Brand Hub'
       document.body.append(section);
     });
     const variants = page.getByRole('region', { name: 'Button variants' });
-    for (const label of ['Destructive', 'Tertiary', 'Disabled CTA', 'Selected', 'Connect integration', 'Refresh reviews', 'Selected platform', 'Current survey step']) {
+    for (const label of ['Destructive', 'Disabled CTA', 'Selected', 'Connect integration', 'Refresh reviews', 'Selected platform', 'Current survey step']) {
       const state = await paint(variants.getByRole('button', { name: label, exact: true }));
       assert.equal(state.border, initial.border, label);
-      assert.notEqual(state.background, initial.border, label);
+      assert.notEqual(state.background, 'rgba(0, 0, 0, 0)', label);
     }
     const disabled = variants.getByRole('button', { name: 'Disabled CTA' });
     assert.ok(await disabled.isDisabled());
@@ -1543,7 +1556,13 @@ test('filled buttons keep their backgrounds and hide their borders in Brand Hub'
       const css = getComputedStyle(button);
       return [css.opacity, css.cursor];
     }), ['1', 'not-allowed']);
-    assert.notEqual((await paint(variants.getByRole('button', { name: 'Outlined' }))).border, initial.border);
+    const tertiary = await paint(variants.getByRole('button', { name: 'Tertiary' }));
+    assert.equal(tertiary.background, 'rgba(0, 0, 0, 0)');
+    assert.equal(tertiary.border, '0px');
+    const outlined = await paint(variants.getByRole('button', { name: 'Outlined' }));
+    assert.equal(outlined.background, 'rgb(255, 255, 255)');
+    assert.equal(outlined.border, '0px');
+    assert.notEqual(outlined.shadow, 'none');
     assert.notEqual((await paint(variants.getByRole('textbox', { name: 'Filter results' }))).border, initial.border);
     for (const [width, zoom] of [[809, 1], [1920, 1], [1150, 1.5]]) {
       await page.setViewportSize({ width, height: 900 });

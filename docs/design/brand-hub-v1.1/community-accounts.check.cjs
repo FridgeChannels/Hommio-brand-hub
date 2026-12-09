@@ -42,7 +42,7 @@ test('Collection settings start with the saved sync switch and retain the author
           await page.evaluate(() => document.addEventListener('click', event => {
             window.collectionEntryStartedAt = event.timeStamp;
           }, { once: true, capture: true }));
-          await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'RealVoice', exact: true }).click();
+          await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Community', exact: true }).click();
           const switched = await paint();
           const clickMs = switched.time - await page.evaluate(() => window.collectionEntryStartedAt);
           assert.equal(switched.checked, false);
@@ -89,7 +89,7 @@ test('Community lists official accounts and connects through the shared provider
     assert.equal(await accounts.getByRole('link',{name:'Manage X',exact:true}).count(),0);
     await page.goto(origin+'/brand/resources/products?channel=dtc');
     await page.evaluate(()=>document.addEventListener('click',event=>{window.communityClicked=event.timeStamp;},{once:true,capture:true}));
-    await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'RealVoice',exact:true}).click();
+    await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Community',exact:true}).click();
     const switched=await paint()-await page.evaluate(()=>window.communityClicked);
     assert.ok([direct,switched].every(ms=>ms>=0&&ms<1000),[direct,switched].join(' / ')+' ms');
     console.log('DTC sample Instagram account '+Math.round(direct)+' ms direct / '+Math.round(switched)+' ms sidebar');
@@ -213,7 +213,7 @@ test('TikTok shares its connection and collection selection across Community and
         await page.goto(origin + '/brand/resources/products?channel=dtc');
         if (width === 390) await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
         const communityClick = await clickAndPaint(
-          page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'RealVoice', exact: true }),
+          page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Community', exact: true }),
           handle,
         );
         const timings = [integrationDirect, integrationClick, communityDirect, communityClick];

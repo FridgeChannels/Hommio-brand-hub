@@ -3,6 +3,7 @@ import { evaluateFcInteractions, type FcInteractionEvent, type InteractionExclus
 import { calculateReorderMetrics, type ReorderMetricKey } from "./metric-engine.js";
 import { getReorderOverview, loadOverviewWorkspace, type OverviewWorkspace } from "./overview-service.js";
 import { parseReorderDashboardFilter, REORDER_METRIC_PRESENTATION, type DashboardQuery } from "./dashboard-query.js";
+import workspaceTime from "../../lib/workspace-time.cjs";
 
 const ORDER_TYPE_LABELS: Record<string, string> = {
   one_time: "One-time",
@@ -49,8 +50,8 @@ function countBy(rows: Array<{ label: string }>, labels: string[]) {
 }
 
 function inScope<T extends { productId: string; batchId: string; occurredAt?: string }>(rows: T[], filter: { from: string; to: string; productIds: string[]; batchIds: string[] }) {
-  const from = Date.parse(`${filter.from}T00:00:00.000Z`);
-  const to = Date.parse(`${filter.to}T23:59:59.999Z`);
+  const from = Date.parse(workspaceTime.startOfDay(filter.from));
+  const to = Date.parse(workspaceTime.endOfDay(filter.to));
   return rows.filter((row) =>
     (!filter.productIds.length || filter.productIds.includes(row.productId))
     && (!filter.batchIds.length || filter.batchIds.includes(row.batchId))

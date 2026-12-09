@@ -2,6 +2,60 @@
 
 2026-12-09 · F05 Preview 隐藏 Banner Draft（可开发）。Settings → Preview 的两渠道隐藏该下拉框，保留 Audience、已发布预览及 Banner 编辑器的 Open preview 快照入口。
 
+2026-12-09 · D08 Community 显示名称（可开发）。DTC 和 Amazon 的 Resources 入口、工作区标题、Analytics 报告和相关提示统一显示 Community，沿用原地址和报表深链接。
+
+2026-12-09 · D07／F09 Points 统一配置逐卷奖励（可开发）。DTC 在 Points 展开问卷奖励并用共用编辑保存流程逐卷配置。Survey 预览显示奖励，Set reward in Points 保存草稿并定位原卷，沿用排期、只读限制及 Toki 同步。
+
+2026-12-09 · DS01 RealVoice 帖子表格圆角（可开发）。Content Library 的 Discovered posts 与 Products 和 Quikr 共用面板圆角及表头裁切规则。
+
+2026-12-09 · D02 Logo 推荐色作为选择器初始值（可开发）。Brand identity 用 Logo 推荐色填充尚未设置的主辅色，移除单独推荐行。手动色和已保存值优先，继续按现有流程确认颜色并保存。
+
+2026-12-09 · DS01 全站表格表头底色（可开发）。Brand Hub 的 DTC／Amazon 列表、明细、报表、积分规则及导入表格，统一使用现有 RealVoice 表头的浅灰底色。
+
+2026-12-09 · DS01／DTC RealVoice Content Library 规则区和表头（可开发）。Discovery rules 整块应用浅蓝灰底色与统一留白，Discovered posts 三列表头应用连续浅灰底色，沿用日期、规则折叠和平台筛选。
+
+2026-12-09 · F05 Preview 手机视口比例（可开发）。Consumer’s View 使用 9∶19.5 竖屏，随预览栏宽度缩放，窗口较矮时可滚动到手机底部。
+
+2026-12-09 · F05 Preview 画像卡片的桌面留白（可开发）。Cardholder profile 的标题、表单和提示共用随工作区宽度变化的内边距，继续按容器宽度并排或上下排列。按开发清单覆盖窄窗、桌面、大屏和缩放。
+
+2026-12-09 · DS01 Brand Hub 页头 Preview（可开发）。More、Survey、Recipe、Default Banner、单批次配置和样例 Membership 的整页／当前对象预览共用页头右侧次按钮。行级预览随记录，预览导航及按 SN 提交按原用途位置展示。
+
+2026-12-09 · F07 Product order 隐藏不可用评分排序（可开发）。下拉只展示当前可选的规则，已存评分规则使用推荐排序时显示回退说明。
+
+2026-12-09 · D08 DTC RealVoice 工作区标题（可开发）。RealVoice 一级标题位于页签上方，Discovery 和 Content Library 页签标明当前视图。
+
+2026-12-09 · DS01／DTC RealVoice Discovery 提示区域及本轮摘要（可开发）。独立提示区采用浅色语义底色，已完成状态、数量及 View results 归为摘要，开始和结束时间成组展示。将按功能和信息关系分组记入设计规范。
+
+2026-12-09 · F10／D19 Quikr 域名提示去重（可开发）。已存 DTC 链接的域名未验证时显示一条具体错误，保留 Check store domains 入口。
+
+2026-12-09 · D07 Survey 编辑页底部操作（可开发）。草稿及可编辑的未排期问卷显示 Save draft 和 Publish survey，Upcoming 和可编辑的 Paused 显示 Save survey。发布继续使用现有校验及确认。
+
+2026-12-09 · D07 Upcoming Survey 直接编辑（可开发）。尚未开始且历来零答卷的原卷允许从名称或 Edit survey 打开，保存保留原 ID 和排期发布状态。沿用撤回排期、发布校验、开始后只读及历史答卷保护。
+
+2026-12-09 · D02 Brand identity 移除 Use initials（可开发）。Brand logo 行继续提供上传和替换。
+
+2026-12-09 · F14 Review 三张自适应卡片（可开发）。分别展示基础资料、受众和 Creative，随工作区及卡片宽度切换排列，按内容撑高。
+
+2026-12-09 · F14 Creative 用 Next 采用当前图片（可开发）。移除 Banner 向导中的 Use This Image。Next、Review 或 Creative 的 Save draft 使用当前预览图与裁切。
+
+2026-12-09 · DS01 下拉框默认显示 All（可开发）。统一未选择状态与不限定筛选。保留业务默认值、提交校验和已选值。
+
+2026-12-09 · 系统统一美东时区（可开发）。按 `America/New_York` 处理排期、日期筛选、业务周期及用户可见时间。沿用现有绝对时间戳及纯日期字段。
+
+2026-12-09 · F14 Banner 向导移除 Open preview（可开发）。移除四步共用页头的该按钮，保留 Save draft、Publish 及独立预览。
+
+2026-12-09 · F14 Banner Audience Summary 底色（可开发）。为 Audience 编辑步骤的摘要卡片使用系统浅蓝灰底色。
+
+2026-12-09 · F14 新建 Banner 的步骤区与草稿恢复（可开发）。删除四步正文的重复标题区，刷新时复原同一浏览器标签的未保存内容，基本资料校验失败时返回对应字段。
+
+2026-12-09 · Points、Toki、Setup 与读取提示定稿（可开发）。更新首开和重连文案，按本次发布排期显示预约成功，统一业务读取失败措辞，消费者搭配商品使用 Add to shopping list。
+
+2026-12-09 · F07 More 页预览按钮文案（可开发）。将排序设置底部按钮改为 Preview。
+
+2026-12-09 · F14／D07 Banner、Audience 与 Survey 定稿文案（可开发）。按用户确认的英文更新 Creative、共用 Audience 及 Survey 字段，移除新建 Banner 的工作区副文案，区分提交次数与去重磁贴数。正式 Audience 继续自动计算。
+
+2026-12-09 · Batches Cards 详情抽屉精简（可开发）。移除 Coffee ritual 和 Tap activity 两行。
+
 2026-12-09 · F14 Audience 选项及匹配数超时修复（可开发）。批量计算登记卡的目录与匹配数，恢复 VOLTERRA DTC 的 Audience 编辑与自动更新。
 
 2026-12-09 · F14／D07 Add Filter 浅色背景（可开发）。共享 Audience 编辑器的首条筛选按钮使用浅色填充。
@@ -847,8 +901,6 @@ Segment coupons 的原导航和分群表先接真实只读。按套餐选择 All
 ### F03 V1.0 · Recipes 单页创建、预览及发布
 
 按开发清单实施 Resources → Recipes 列表、创建及编辑路由。沿用正式发布事务、购物清单和商品目录，在已有字段承载结构化内容。消费者仓库接入结构化交互列为后续。后台交付按桌面窗口验收，预览同时提供手机尺寸。
-
-2026-12-09 · F03 移除食谱描述生成按钮（可开发）。新建和编辑在同一 Description 文本框手动填写，移除 Generate with AI 及建议。验收已存描述直达与列表切入、手填草稿保存和重新打开，以及新建页可输入状态。
 
 2026-12-09 · F03 已保存食谱进入 Settings → Preview（可开发）。从 Recipes 进入时传入已保存食谱 ID，左侧 Settings → Preview 保持选中，手机框直接显示该食谱。未保存或存在未保存修改时先保存。验收草稿、发布版、刷新、返回和当前渠道隔离。
 
@@ -1983,3 +2035,29 @@ Review import 沿用最新商品表格。来自 Shopify 的 Draft 行显示 Draf
 2026-12-09 · D02 深色侧栏显示白色透明 Logo（可开发）。保留透明素材的原轮廓。无可用图时使用透明白色 Hommio，带底色的品牌图沿用原显示。
 
 2026-12-09 · D02 电脑端侧栏 Logo 横向居中（可开发）。等比例显示及 Analytics 链接沿用。
+
+2026-12-09 · 4180 Brand Hub 和 5173 消费者流程验收记录见[流程卡点审计](qa-flow-blockers-2026-12-09.md)。真实后台账号、发布、外部回调和写后读回待用可用的测试账户复验。
+
+2026-12-09 · D08 全局顶部移除面包屑（可开发）。作用于 Brand Hub 共用页头，保留渠道控件及页面和侧栏导航。覆盖设置详情、渠道切换、窄窗口及缩放。
+
+2026-12-09 · F14 Banner 发布确认文案（可开发）。正式 Review 的发布弹窗以简短英文确认匹配磁贴及生效排期，沿用现有按钮和发布步骤。
+
+2026-12-09 · F14 常规 Banner 发布后返回列表（可开发）。确认发布成功后打开当前渠道的 Banner 列表，显示发布后的状态。保留 Setup Status 专项完成反馈。
+
+2026-12-09 · F14 Default Banner 三点菜单（可开发）。Default Banner 行的 Replace 移入三点菜单，沿用现有目标和权限。
+
+2026-12-09 · F14 Default Banner 移除 Creative 标题行（可开发）。保留 Default Banner 页头和现有编辑字段。
+
+2026-12-09 · 全系统美东时区缩写（可开发）。可见时区按时间点显示 EST／EDT，排期输入会随选中的日期更新。沿用既有美东转换和存储约定。
+
+2026-12-09 · D07 问卷提交间隔归入第 4 区（可开发）。Days between submissions 从 Schedule 移入完成配置。
+
+2026-12-09 · D07 Survey 结束时间可留空（可开发）。有开始时间即可发布，留空时无限期开放直至暂停。同步调整正式发布、消费者资格和排期显示。
+
+2026-12-09 · D07 Survey 配置必填标记和逐步校验（可开发）。配置必填项加红星，进入 Review 前定位并提示缺项或无效值。结束时间继续选填。
+
+2026-12-09 · D19 DTC Products 搜索框占位改为 Search Product（可开发）。
+
+2026-12-09 · DS01 应用 Shopify Settings 视觉规范（可开发）。覆盖 Brand Hub V1.1 DTC／Amazon 共享外壳、字体、控件、卡片、表格和弹层及正式登录的共用视觉。保留功能、文案、数据和已存品牌主题。按开发清单验收。
+
+2026-12-09 · D02 侧栏 Logo 填满可用图框（可开发）。等比放大透明品牌标志的可见部分，保持居中和原链接。

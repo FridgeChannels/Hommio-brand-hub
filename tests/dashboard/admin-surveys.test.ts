@@ -4,6 +4,7 @@ import {
   saveSurvey,
   submitSurveyCard,
   surveyAdminView,
+  surveyPeriodResults,
 } from "../../src/brand-console/admin-surveys.js";
 import { createWorkspace, importKlaviyoEvent } from "../../src/brand-console/workflows.js";
 import { addBox, addDimension } from "../../src/hommio/brand-console.js";
@@ -74,6 +75,19 @@ function objectKeys(value: unknown, found = new Set<string>()): Set<string> {
 }
 
 describe("Admin Surveys", () => {
+  it("accepts matching submissions after the start of a survey with no end date", () => {
+    const workspace = createWorkspace();
+    const box = workspace.console.boxes[0];
+    const saved = saveSurvey(workspace, "dtc", surveyBody(box.id, { endsAt: null }));
+    const submission = {
+      surveyId: saved.id, sn: "SN-A1",
+      answers: [{ questionId: saved.questions[0].id, option: "Yes" }],
+    };
+    expect(() => submitSurveyCard(workspace, submission, BEFORE)).toThrow("outside the survey window");
+    expect(submitSurveyCard(workspace, submission, new Date("2026-12-01T12:00:00Z"))).toEqual({filled:1});
+    expect(surveyPeriodResults(workspace, "dtc")[0]?.summary.filled).toBe(1);
+  });
+
   it("requires at least one answer when every question is optional", () => {
     const workspace = createWorkspace();
     const box = workspace.console.boxes[0];

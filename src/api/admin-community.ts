@@ -9,6 +9,7 @@ import {
 import type { Channel } from "../hommio/brand-console.js";
 import { discoveryCriteria, discoveryPromptVersion, platformSources } from "../hommio/community-discovery.js";
 import { AuthError } from "../lib/auth/errors.js";
+import workspaceTime from "../lib/workspace-time.cjs";
 import { getSupabase } from "../clients/supabase.client.js";
 import { loadCommunity } from "./brand-store.js";
 import { saveCommunityState } from "../repositories/hommio-brand.repo.js";
@@ -54,7 +55,7 @@ const communityAuthorFields = ", author_display_name, author_avatar_url";
 const librarySources: Record<string, string> = { ...platformSources, "Product review": "product_review" };
 const libraryBatchSize = 400;
 const libraryPageSize = 25;
-const localCaptureDate = new Intl.DateTimeFormat("sv-SE", {timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit"});
+const localCaptureDate = new Intl.DateTimeFormat("sv-SE", {timeZone:workspaceTime.zone,year:"numeric",month:"2-digit",day:"2-digit"});
 const discoverySchemaRetryMs = 60_000;
 const discoverySchema = new WeakMap<ReturnType<typeof getSupabase>, {
   statusFunctionMissingUntil: number;
@@ -113,9 +114,9 @@ async function readDiscoveryLibrary(customerId: number, res: ServerResponse, que
     requestedDate ? (requestedDate <= today ? requestedDate : today) : (detail ? null : today);
   const snapshotRead = () => runTable().select("id,criteria").eq("customer_id",customerId).eq("channel","dtc");
   const readSnapshotsOn = (date: string) => {
-    const start = new Date(date + "T00:00:00+08:00");
-    const end = new Date(start.getTime() + 86400_000);
-    return snapshotRead().or(`scheduled_on.eq.${date},and(scheduled_on.is.null,status.eq.completed,finished_at.gte.${start.toISOString()},finished_at.lt.${end.toISOString()})`);
+    const start = workspaceTime.startOfDay(date);
+    const end = workspaceTime.startOfDay(workspaceTime.addDays(date, 1));
+    return snapshotRead().or(`scheduled_on.eq.${date},and(scheduled_on.is.null,status.eq.completed,finished_at.gte.${start},finished_at.lt.${end})`);
   };
   const [access, visibleRows, associations, runs, daySnapshots] = await Promise.all([
     setting,
@@ -131,10 +132,10 @@ async function readDiscoveryLibrary(customerId: number, res: ServerResponse, que
     }),
     target && target !== "unknown" ? readSnapshotsOn(target) : null,
   ]);
-  if (access.error) return errorJson(res,503,"Could not read Community from the database.");
+  if (access.error) return errorJson(res,503,"Couldn’t load Community content. Try again.");
   if (!access.data?.enabled) return json(res,200,{channel:"dtc",enabled:false,posts:[]});
   if (!visibleRows.data || !associations.data || !runs.data) {
-    return errorJson(res,503,"Could not read the content sync history.");
+    return errorJson(res,503,"Couldn’t load the content sync history. Try again.");
   }
 
   const visiblePosts = visibleRows.data;
@@ -193,7 +194,7 @@ async function readDiscoveryLibrary(customerId: number, res: ServerResponse, que
     return result.error?.code === "42703" ? read(communityPostFields) : result;
   }
   const detailResult = await readPostDetails();
-  if (detailResult.error) return errorJson(res,503,"Could not read the posts for this sync date.");
+  if (detailResult.error) return errorJson(res,503,"Couldn’t load posts for this sync date. Try again.");
   const details = new Map((detailResult.data ?? []).map(post => [post.id, post]));
   const runSummaries = selectedRuns.map(run => ({
     ...recordedRunStatus(run,now), criteria:snapshots.get(run.id) ?? null,
@@ -226,7 +227,7 @@ async function readLiveCommunity(customerId: number, channel: Channel, res: Serv
     channel === "dtc" && posts?.error?.code === "42703" ? readPosts(communityPostFields) : posts,
   ]);
   if (setting.error || feed?.error || catalog?.error) {
-    errorJson(res, 503, "Could not read Community from the database.");
+    errorJson(res, 503, "Couldn’t load Community content. Try again.");
     return;
   }
   const saved = setting.data as {

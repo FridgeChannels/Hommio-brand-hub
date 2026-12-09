@@ -1,4 +1,11 @@
 /* Hommio Brand Hub. Usage and state contracts are in ../hommio-system/. */
+@font-face {
+  font-family: ShopifyInter;
+  src: url("./shopify-inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light;
 
@@ -7,25 +14,51 @@
   --primary-hover: #7b3424;
   --primary-active: #60271c;
   --primary-disabled: #e8e4dc;
-  --secondary: #494942;
+  --secondary: #4a4a4a;
   --accent: var(--primary);
   --background: #fff;
   --surface: #fff;
-  --surface-secondary: #f5f3ef;
+  --surface-secondary: #f7f7f7;
   --surface-elevated: var(--surface);
-  --border: #8c887a;
-  --border-subtle: #e3e2da;
-  --border-divider: #d4d3c9;
-  --text-primary: #282822;
+  --table-header-background: #f1f1f1;
+  --border: #8c8c8c;
+  --border-subtle: #f2f2f2;
+  --border-divider: #ddd;
+  --text-primary: #101010;
   --text-secondary: var(--secondary);
-  --text-tertiary: #626358;
+  --text-tertiary: #606060;
   --text-disabled: #58584d;
   --on-primary: #fff;
   --on-dark: #fff;
-  --cta: var(--primary);
-  --cta-hover: var(--primary-hover);
-  --cta-active: var(--primary-active);
+  --cta: #101010;
+  --cta-hover: #0a0a0a;
+  --cta-active: #0a0a0a;
   --on-cta: var(--on-primary);
+  --on-cta-engaged: #ddd;
+  --shell: #0a0a0a;
+  --nav-ink: #dcdcdc;
+  --nav-quiet: #a6a6a6;
+  --nav-selected: rgb(255 255 255 / 14%);
+  --link-ink: oklch(.484 .2413 262.8);
+  --control-selected: #00000021;
+  --control-hover: #00000014;
+  --button-fill: #ebebeb;
+  --button-fill-hover: #ddd;
+  --button-fill-active: #d0d0d0;
+  --button-disabled-fill: #00000008;
+  --button-disabled-ink: #a6a6a6;
+  --primary-button-highlight: radial-gradient(50% 50% at 50% 0%, #ffffff33, #ffffff00),
+    radial-gradient(49.59% 37.11% at 50.41% 101.56%, #ffffff26, #ffffff00 66.46%);
+  --primary-button-shadow: 0 1px .5px -.5px #00000021, 0 1px 2px -.5px #00000021,
+    0 4px 6px -2px #00000021, 0 2px 3px -1.5px #00000021,
+    inset 0 0 4px 1px var(--cta), inset 0 0 4px 2px #ffffff1a, inset 0 0 12px -6px #ffffffbf;
+  --primary-button-pressed-shadow: 0 1px .5px -.5px #00000021,
+    inset 0 0 12px -6px #ffffffbf, inset 0 0 4px 2px #ffffff1a, inset 0 0 4px 1px var(--cta);
+  --page-button-shadow: 0 0 0 1px #00000012, 0 2px 20px #00000008,
+    0 5px 20px #00000008, 0 8px 60px #00000008;
+  --panel-shadow: 0 0 2px #0000003d, 0 2px 12px #00000005,
+    0 4px 16px #00000005, 0 4px 48px #00000005;
+  --input-shadow: 0 2px 3px -1px #0000000a, 0 3px 4px -1.5px #0000000a;
 
   --success: #31634b;
   --success-background: #e9f2e9;
@@ -46,26 +79,27 @@
 
   --interactive-default: var(--surface);
   --interactive-hover: var(--surface-secondary);
-  --interactive-active: #eae6dd;
-  --interactive-focus: var(--primary-hover);
+  --interactive-active: #f2f2f2;
+  --focus-blue: oklch(.6289 .2036 263.44);
+  --interactive-focus: var(--focus-blue);
   --interactive-disabled: var(--primary-disabled);
   --default-selected-background: #f4e7df;
   --selected-background: var(--default-selected-background);
   --selected-border: var(--primary);
 
-  --sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
-  --serif: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --sans: ShopifyInter, "Noto Sans Arabic", "Noto Sans Hebrew", ui-sans-serif, system-ui, sans-serif;
+  --serif: var(--sans);
   --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
   --text-2xs: .625rem;
   --text-xs: .6875rem;
   --text-caption: .75rem;
   --text-small: .8125rem;
-  --text-body: .875rem;
+  --text-body: .8125rem;
   --text-large: 1rem;
   --text-h4: var(--text-body);
   --text-h3: var(--text-large);
-  --text-h2: 1.25rem;
-  --text-h1: clamp(1.875rem, 2.85vw, 2.75rem);
+  --text-h2: .9375rem;
+  --text-h1: 1.625rem;
   --text-display: clamp(2.5rem, 3.5vw, 3rem);
   --text-numeric: clamp(1.5rem, 2.45vw, 2.375rem);
   --weight-normal: 400;
@@ -73,16 +107,16 @@
   --weight-label: 600;
   --weight-strong: 650;
   --leading-display: 1.08;
-  --leading-title: 1.12;
-  --leading-heading: 1.25;
+  --leading-title: 2rem;
+  --leading-heading: 1.375rem;
   --leading-label: 1.35;
   --leading-caption: 1.4;
   --leading-small: 1.45;
-  --leading-body: 1.5;
+  --leading-body: 1.25rem;
   --leading-numeric: 1.1;
   --tracking-display: -.05em;
-  --tracking-title: -.045em;
-  --tracking-h2: -.025em;
+  --tracking-title: -.015em;
+  --tracking-h2: 0;
   --tracking-h3: -.015em;
   --tracking-body: 0;
   --tracking-overline: .025em;
@@ -103,11 +137,12 @@
   --radius-md: 12px;
   --radius-lg: 16px;
   --radius-xl: 24px;
-  --radius-pill: 999px;
+  --radius-panel: 20px;
+  --radius-pill: 9999px;
   --border-width: 1px;
   --border-style: solid;
   --focus-width: 2px;
-  --focus-offset: 3px;
+  --focus-offset: 1px;
   --elevation-0: none;
   --elevation-1: 0 2px 6px #30251c17;
   --elevation-2: 0 8px 20px #30251c1c;
@@ -127,22 +162,22 @@
   --layer-feedback: 20;
   --layer-skip: 30;
 
-  --control-sm: 32px;
-  --control-md: 40px;
+  --control-sm: 28px;
+  --control-md: 30px;
   --control-lg: 48px;
   --control-touch: 44px;
-  --table-row: 44px;
+  --table-row: 45px;
   --icon-sm: 16px;
   --select-arrow-inset: var(--space-3);
   --icon-md: 20px;
   --icon-lg: 24px;
   --content-max: 1650px;
-  --nav: 216px;
-  --top: 60px;
+  --nav: 240px;
+  --top: 52px;
   --drawer-width: 480px;
   --dialog-width: 550px;
   --page-gutter: clamp(32px, 3.05vw, 48px);
-  --page-top: clamp(24px, 2.3vw, 40px);
+  --page-top: var(--space-6);
 
   /* Existing styles use these names for the same roles. */
   --paper: var(--background);
@@ -162,6 +197,17 @@
   --shadow: var(--overlay-shadow);
 }
 
+/* Hub applies the saved palette as inline custom properties. */
+:root[style*="--cta:"] {
+  --on-cta-engaged: var(--on-cta);
+  --interactive-focus: var(--primary-hover);
+  --link-ink: var(--primary-hover);
+}
+:root[style*="--selected-background:"] {
+  --control-selected: var(--selected-background);
+  --nav-selected: color-mix(in srgb, var(--selected-background) 16%, var(--shell));
+}
+
 /* Width boundaries also appear in the media queries that change columns. */
 :root {
   --breakpoint-mobile: 760px;
@@ -169,7 +215,6 @@
   --breakpoint-wide: 1200px;
   --breakpoint-large-shell: 1700px;
 }
-@media (min-width: 1700px) { :root { --nav: 244px; } }
 @media (max-width: 1199px) { :root { --page-gutter: var(--space-6); } }
 @media (max-width: 1000px) { :root { --nav: 188px; } }
 @media (max-width: 760px) {

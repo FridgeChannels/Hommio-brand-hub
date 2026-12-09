@@ -141,6 +141,7 @@ test('Preview uses saved audiences and runs the registered card pages in an isol
         await websiteTitle.click();
         await dialog.getByRole('heading',{name:'Brand website',exact:true}).waitFor();
         await dialog.getByRole('button',{name:'Close',exact:true}).click();
+        await page.locator('.pp-phone').evaluate(el=>el.scrollIntoView({block:'end'}));
         await navigation.getByRole('link',{name:'Shopping List',exact:true}).click();
         await frame.getByRole('heading',{name:'Shopping List',exact:true}).waitFor();
         assert.equal(await frame.locator('.market-masthead').evaluate(el=>getComputedStyle(el).display),'flex');
@@ -200,6 +201,7 @@ test('Preview uses saved audiences and runs the registered card pages in an isol
       if(width===1280){
         const nav=frame.getByRole('navigation',{name:'Main navigation'});
         await frame.getByRole('heading',{name:'Holiday shoppers offer',exact:true}).waitFor();
+        await page.locator('.pp-phone').evaluate(el=>el.scrollIntoView({block:'end'}));
         await nav.getByRole('link',{name:'Shopping List',exact:true}).click();
         await frame.getByRole('textbox',{name:'Add an item',exact:true}).waitFor();
         assert.equal(await frame.getByRole('checkbox',{name:'Preview apples purchased'}).count(),0);

@@ -9,7 +9,7 @@ const { revealAction } = require('./action-menu-test.cjs');
 const base = process.env.SURVEY_TEST_ORIGIN || pathToFileURL(resolve(__dirname, 'index.html')).href + '#';
 const path = '/brand/resources/surveys';
 
-test('live DTC Survey saves per-survey points and reads back the approved values', async () => {
+test('live DTC Survey saves a draft, opens its Points reward, and publishes with the saved value', async () => {
   const origin = 'http://127.0.0.1:4180';
   const shell = readFileSync(resolve(__dirname, 'index.html'), 'utf8')
     .replace('<head>', '<head><base href="/brand-ui-assets/">');
@@ -17,10 +17,11 @@ test('live DTC Survey saves per-survey points and reads back the approved values
   const browser = await chromium.launch({ channel: process.env.HUB_CHROME_CHANNEL || 'chrome' });
   let survey;
   let submitted;
+  let rewardWrites=0;
   try {
     const page = await browser.newPage({ viewport: { width: 1150, height: 900 } });
     page.setDefaultTimeout(5000);
-    await page.route(url => url.origin === origin && url.pathname.startsWith(path + '/'), route =>
+    await page.route(url => url.origin === origin && url.pathname.startsWith('/brand/'), route =>
       route.fulfill({ contentType: 'text/html', body: shell }));
     await page.route(origin + '/api/**', route => route.fulfill({ json: {} }));
     await page.route(origin + '/api/auth/me?*', route => route.fulfill({ json: {
@@ -34,11 +35,35 @@ test('live DTC Survey saves per-survey points and reads back the approved values
         return route.fulfill({ json: { channel: 'dtc', surveys: survey ? [survey] : [] } });
       }
       submitted = route.request().postDataJSON();
-      survey = { ...submitted.data, id, revision: 1, lifecycleState: 'draft', summary: { filled: 0, questions: [] } };
-      return route.fulfill({ json: { id, revision: 1, state: 'draft' } });
+      const revision = (survey?.revision ?? 0) + 1;
+      survey = { ...submitted.data, id, revision, lifecycleState: submitted.data.state, summary: { filled: 0, questions: [] } };
+      return route.fulfill({ json: { id, revision, state: survey.lifecycleState } });
+    });
+    const lockedId='10000000-0000-4000-8000-000000000002';
+    await page.route(origin+'/api/admin/points?*',route=>{
+      const rewardRows=()=>[
+        {id,title:survey.title,revision:survey.revision,phase:'Draft',editable:true,points:survey.points,maxPoints:survey.maxPoints},
+        {id:lockedId,title:'Already started',revision:2,phase:'Active',editable:false,points:5,maxPoints:null},
+      ];
+      if(route.request().method()==='POST'){
+        const payload=route.request().postDataJSON();
+        assert.deepEqual(payload.surveyRewards,[{id,revision:survey.revision,points:rewardWrites?null:7,maxPoints:rewardWrites?null:11}]);
+        assert.deepEqual(payload.actions,[]);
+        const [{points,maxPoints}]=payload.surveyRewards;
+        survey={...survey,points,maxPoints,revision:survey.revision+1};
+        rewardWrites++;
+        return route.fulfill({json:{updated:1,surveyRewards:rewardRows()}});
+      }
+      if(new URL(route.request().url()).searchParams.get('scope')==='survey-rewards')
+        return route.fulfill({json:{surveyRewards:rewardRows()}});
+      return route.fulfill({json:{tokiConnected:false,balanceSource:'hommio',actions:[
+        {key:'complete_survey',label:'Complete survey',writable:false,enabled:false},
+      ]}});
     });
 
     await page.goto(origin + path + '/new');
+    const preview = page.locator('main > .page-head .heading-actions > button').filter({hasText:/^Preview$/});
+    assert.ok(await preview.isVisible());
     await addCustomQuestion(page);
     await page.getByLabel('Question text', { exact: true }).fill('Which flavor?');
     await page.getByLabel('Answer options', { exact: true }).fill('Berry');
@@ -57,16 +82,21 @@ test('live DTC Survey saves per-survey points and reads back the approved values
           css.backgroundColor==='rgba(0, 0, 0, 0)' && css.boxShadow==='none';
       })), 'configuration headings have no outer card');
     }
-    await info.getByText('Required',{exact:true}).waitFor();
+    assert.equal(await info.locator('.field-required-mark').count(),1);
     await info.getByText('Optional',{exact:true}).waitFor();
     assert.equal(await info.getByLabel('Survey name',{exact:true}).evaluate(el=>el.required),true);
     assert.equal(await config.getByText('Required to publish',{exact:true}).count(),0);
     assert.equal(await schedule.getAttribute('aria-describedby'),null);
     assert.equal(await audience.getAttribute('aria-describedby'),null);
-    await schedule.getByText(/Optional.*0 allows/).waitFor();
+    const interval=completion.getByLabel('Days between submissions');
+    assert.equal(await schedule.getByLabel('Days between submissions').count(),0);
+    assert.equal(await interval.inputValue(),'0');
+    await completion.getByText(/Optional.*0 allows/).waitFor();
+    await interval.fill('7');
     await completion.getByText('Default: All questions answered.',{exact:true}).waitFor();
     await completion.getByRole('heading',{name:'Survey points (optional)',exact:true}).waitFor();
-    assert.equal(await completion.getByLabel('Points per submission',{exact:true}).count(),1);
+    assert.equal(await completion.getByLabel('Points per submission',{exact:true}).count(),0);
+    await completion.getByText('No reward',{exact:true}).waitFor();
     for (const [width,zoom] of [[756,1],[1280,1],[1920,1],[890,1.5]]) {
       await page.setViewportSize({width,height:900});
       await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
@@ -78,41 +108,67 @@ test('live DTC Survey saves per-survey points and reads back the approved values
     await page.setViewportSize({width:1150,height:900});
     await page.evaluate(()=>{document.documentElement.style.zoom=1;});
     await info.getByLabel('Survey name', { exact: true }).fill('QA survey points');
+    await schedule.getByLabel(/^Start time/).fill('2027-01-05T09:00');
     const purpose = page.locator('#survey-purpose');
     const purposeHint = 'Label this survey so your team can find it by purpose in Brand Hub.';
     assert.equal(await purpose.getAttribute('aria-label'),'Survey purpose (optional)');
     assert.equal(await purpose.evaluate(el=>el.required),false);
-    assert.equal(await purpose.locator('option:checked').innerText(),'No purpose');
+    assert.equal(await purpose.locator('option:checked').innerText(),'All');
     const explanation = page.getByText(purposeHint,{exact:true});
     await explanation.waitFor();
     assert.equal(await purpose.getAttribute('aria-describedby'),await explanation.getAttribute('id'));
     await purpose.selectOption('Feedback');
-    await purpose.selectOption({label:'No purpose'});
+    await purpose.selectOption({label:'All'});
     assert.equal(await purpose.inputValue(),'');
     const publication = page.getByLabel('Status',{exact:true});
     assert.equal(await publication.isVisible(),false);
-    const points = page.getByLabel('Points per submission', { exact: true });
-    const maxPoints = page.getByLabel('Maximum points per card (optional)', { exact: true });
-    await points.fill('-1');
     await page.getByRole('button', { name: 'Review survey', exact: true }).click();
-    await page.getByRole('alert').filter({ hasText: 'Points per submission must be a non-negative whole number.' }).waitFor();
-    assert.equal(submitted, undefined);
-    await points.fill('');
-    await maxPoints.fill('11');
-    await page.getByRole('button', { name: 'Review survey', exact: true }).click();
-    await page.getByText('Not configured', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Back', exact: true }).click();
-    assert.equal(await maxPoints.inputValue(), '11');
-    await points.fill('0');
-    await page.getByRole('button', { name: 'Review survey', exact: true }).click();
-    await page.getByText('0 points per submission · 11 points max per card', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Back', exact: true }).click();
-    await points.fill('7');
-    await page.getByRole('button', { name: 'Review survey', exact: true }).click();
-    await page.getByText('7 points per submission · 11 points max per card', { exact: true }).waitFor();
+    await page.locator('[data-survey-review]').getByText('No reward',{exact:true}).waitFor();
     assert.equal(await publication.isVisible(),false);
-    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
-    await page.waitForURL(origin + path);
+    await page.getByRole('button',{name:'Set reward in Points',exact:true}).click();
+    await page.waitForURL(origin+'/brand/resources/points?survey='+id);
+    const table=page.getByRole('table',{name:'Survey rewards',exact:true});
+    const row=table.getByRole('row').filter({hasText:'QA survey points'});
+    const locked=table.getByRole('row').filter({hasText:'Already started'});
+    await row.getByText('No reward',{exact:true}).waitFor();
+    assert.equal(await row.evaluate(element=>element===document.activeElement),true);
+    assert.equal(submitted.data.points,null);
+    assert.equal(submitted.data.maxPoints,null);
+    assert.equal(submitted.data.repeatDays,7);
+    const editRules=page.getByRole('button',{name:'Edit rules',exact:true});
+    const saveRules=page.getByRole('button',{name:'Save changes',exact:true});
+    const mode=row.getByRole('combobox',{name:'Reward for QA survey points',exact:true});
+    const points=row.getByRole('spinbutton',{name:'Points per submission for QA survey points',exact:true});
+    const maxPoints=row.getByRole('spinbutton',{name:'Maximum points per magnet for QA survey points',exact:true});
+    await editRules.click();
+    assert.equal(await locked.getByRole('spinbutton').count(),0);
+    await mode.selectOption('points');
+    await points.fill('-1');
+    assert.equal(await saveRules.isDisabled(),true);
+    await points.fill('7');
+    await maxPoints.fill('11');
+    await saveRules.click();
+    await row.getByText('11 pts',{exact:true}).waitFor();
+    assert.equal(rewardWrites,1);
+    for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]){
+      await page.setViewportSize({width,height:900});
+      await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    }
+    await page.reload({waitUntil:'commit'});
+    await row.getByText('7 pts',{exact:true}).waitFor();
+    await row.getByRole('link',{name:'QA survey points',exact:true}).click();
+    await completion.getByText('7 points per submission · 11 points max per magnet',{exact:true}).waitFor();
+    await completion.getByRole('button',{name:'Set reward in Points',exact:true}).click();
+    await row.getByText('7 pts',{exact:true}).waitFor();
+    assert.equal(submitted.data.points,7);
+    assert.equal(submitted.data.maxPoints,11);
+    await editRules.click();
+    await mode.selectOption('none');
+    assert.equal(await points.isDisabled(),true);
+    await saveRules.click();
+    await row.getByText('No reward',{exact:true}).waitFor();
+    assert.equal(rewardWrites,2);
     const savedName = page.locator('input#res-survey-name[value="QA survey points"]');
     const namePaint = async () => {
       await savedName.waitFor();
@@ -120,23 +176,129 @@ test('live DTC Survey saves per-survey points and reads back the approved values
       return performance.now();
     };
     let start = performance.now();
-    await page.getByRole('button',{name:'QA survey points',exact:true}).click();
-    const viaList = await namePaint() - start;
+    await row.getByRole('link',{name:'QA survey points',exact:true}).click();
+    const viaPoints = await namePaint() - start;
     assert.equal(await page.getByText('Required to publish',{exact:true}).count(),0);
-    await points.waitFor();
+    await completion.getByText('No reward',{exact:true}).waitFor();
     assert.equal(submitted.action, 'save');
     assert.equal(submitted.data.state, 'draft');
     assert.equal(submitted.data.purpose, '');
-    assert.equal(submitted.data.points, 7);
-    assert.equal(submitted.data.maxPoints, 11);
+    assert.equal(survey.points, null);
+    assert.equal(survey.maxPoints, null);
+    assert.equal(submitted.data.repeatDays, 7);
     start = performance.now();
     await page.reload({waitUntil:'commit'});
     const direct = await namePaint() - start;
-    console.log(`Saved Survey name painted in ${Math.round(direct)} ms direct / ${Math.round(viaList)} ms via list`);
-    assert.ok(Math.max(direct,viaList)<=1000);
+    console.log(`Saved Survey name painted in ${Math.round(direct)} ms direct / ${Math.round(viaPoints)} ms via Points`);
+    assert.ok(Math.max(direct,viaPoints)<=1000);
     assert.equal(await purpose.inputValue(),'');
-    assert.equal(await points.inputValue(), '7');
-    assert.equal(await maxPoints.inputValue(), '11');
+    assert.equal(await interval.inputValue(),'7');
+    const footer=page.locator('#res-survey > footer');
+    const publish=footer.getByRole('button',{name:'Publish survey',exact:true});
+    const revisionBeforePublish=survey.revision;
+    await footer.getByRole('button',{name:'Save draft',exact:true}).waitFor();
+    await page.locator('#ops-survey-start').clear();
+    await publish.click();
+    await page.getByRole('alert').filter({hasText:/start.*time/i}).waitFor();
+    assert.equal(survey.revision,revisionBeforePublish);
+    await page.locator('#ops-survey-start').fill('2098-12-17T07:00');
+    await page.locator('#ops-survey-end').fill('2098-12-19T07:00');
+    await page.locator('[data-survey-targets][data-state="ready"]').waitFor();
+    await publish.click();
+    const dialog=page.getByRole('dialog',{name:'Schedule this survey?'});
+    await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+    assert.equal(survey.revision,revisionBeforePublish);
+    await publish.click();
+    await dialog.getByRole('button',{name:'Schedule survey',exact:true}).click();
+    await footer.getByRole('button',{name:'Save survey',exact:true}).waitFor();
+    assert.equal(await publish.count(),0);
+    assert.deepEqual({action:submitted.action,id:submitted.id,revision:submitted.revision,state:submitted.data.state},
+      {action:'save',id,revision:revisionBeforePublish,state:'scheduled'});
+    assert.equal(submitted.data.points,null);
+  } finally { await browser.close(); }
+});
+
+test('live Upcoming Survey opens from its name and Actions, saves in place, and locks when it starts', async () => {
+  const origin = 'http://127.0.0.1:4180';
+  const listUrl = origin + path;
+  const id = '10000000-0000-4000-8000-000000000931';
+  const detailUrl = listUrl + '/' + id;
+  const shell = readFileSync(resolve(__dirname, 'index.html'), 'utf8')
+    .replace('<head>', '<head><base href="/brand-ui-assets/">');
+  const browser = await chromium.launch({ channel: process.env.HUB_CHROME_CHANNEL || 'chrome' });
+  const group = { id, name:'Audience 1', type:'custom', cardScope:'all', batchIds:[], filters:[], exclusions:[] };
+  let survey = { id, title:'Upcoming flavor survey', lifecycleState:'scheduled', revision:1,
+    startsAt:'2026-12-17T12:00:00.000Z', endsAt:'2026-12-19T12:00:00.000Z',
+    audience:[], audienceGroups:[group], hasHistory:false, summary:{filled:0,questions:[]},
+    questions:[{id, prompt:'Which flavor?', required:true, options:['Berry','Vanilla']}] };
+  let submitted;
+  try {
+    const page = await browser.newPage({viewport:{width:1259,height:886}});
+    page.setDefaultTimeout(2000);
+    await page.clock.install({time:new Date('2026-12-09T12:00:00Z')});
+    await page.route(url => url.origin === origin && url.pathname.startsWith('/brand')
+      && !url.pathname.startsWith('/brand-ui-assets'), route => route.fulfill({contentType:'text/html', body:shell}));
+    await page.route(origin + '/api/**', route => route.fulfill({json:{}}));
+    await page.route(origin + '/api/auth/me?*', route => route.fulfill({json:{
+      customer:{id:1,nickname:'QA Brand'}, authUser:{email:'operator@example.test'}, access:{canWriteConfig:true},
+    }}));
+    await page.route(origin + '/api/admin/surveys?*', async route => {
+      if (new URL(route.request().url()).searchParams.get('view')==='options') return route.fulfill({json:{channel:'dtc',dimensions:[]}});
+      if (route.request().method()==='GET') return route.fulfill({json:{channel:'dtc',surveys:[survey]}});
+      submitted=route.request().postDataJSON();
+      survey={...survey,...submitted.data,lifecycleState:submitted.data.state,revision:2};
+      return route.fulfill({json:{id,revision:2}});
+    });
+
+    await page.goto(listUrl);
+    await status(page,id).getByText('Upcoming',{exact:true}).waitFor();
+    const name = page.locator('#res-survey-name');
+    const waitForPaint = async locator => {
+      await locator.waitFor();
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      return performance.now();
+    };
+    let start=performance.now();
+    await page.getByRole('button',{name:survey.title,exact:true}).click();
+    const viaList=await waitForPaint(name)-start;
+    const savedName = name.and(page.locator('[value="Upcoming flavor survey"]'));
+    await savedName.waitFor();
+    start=performance.now();
+    await page.goto(detailUrl,{waitUntil:'commit'});
+    const direct=await waitForPaint(savedName)-start;
+    assert.ok(Math.max(viaList,direct)<=1000,`name paint ${Math.round(direct)} ms direct / ${Math.round(viaList)} ms via list`);
+    console.log(`Upcoming Survey name painted in ${Math.round(direct)} ms direct / ${Math.round(viaList)} ms via list`);
+
+    await page.getByRole('link',{name:'Survey list',exact:true}).click();
+    await surveyAction(surveyRow(page,id),'Edit survey');
+    await page.waitForURL(detailUrl);
+    await page.locator('[data-survey-targets][data-state="ready"]').waitFor();
+    await name.fill('Updated flavor survey');
+    await page.getByLabel('Question text',{exact:true}).fill('Which flavor should we launch?');
+    await page.locator('#ops-survey-end').fill('2026-12-20T07:00');
+    const footer=page.locator('#res-survey > footer');
+    const save=footer.getByRole('button',{name:'Save survey',exact:true});
+    await save.waitFor();
+    assert.equal(await page.getByRole('heading',{name:'Publishing',exact:true}).count(),0);
+    assert.equal(await footer.getByRole('button').count(),1);
+    await save.click();
+    await page.locator('#feedback.visible').filter({hasText:/^Survey saved$/}).waitFor();
+    await page.getByRole('heading',{name:'Updated flavor survey',exact:true}).waitFor();
+    assert.deepEqual({id:submitted.id,revision:submitted.revision,state:submitted.data.state,startsAt:submitted.data.startsAt},
+      {id,revision:1,state:'scheduled',startsAt:'2026-12-17T12:00:00.000Z'});
+    assert.equal(submitted.data.endsAt,'2026-12-20T12:00:00.000Z');
+    await page.getByRole('link',{name:'Survey list',exact:true}).click();
+    await status(page,id).getByText('Upcoming',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Updated flavor survey',exact:true}).click();
+    assert.equal(await page.getByLabel('Question text',{exact:true}).inputValue(),'Which flavor should we launch?');
+    assert.equal(await page.locator('#ops-survey-end').inputValue(),'2026-12-20T07:00');
+
+    await page.clock.fastForward(8*86400000+1000);
+    await page.getByText('Active · Read only',{exact:true}).waitFor();
+    assert.equal(await name.count(),0);
+    await page.getByRole('link',{name:'Survey',exact:true}).click();
+    await status(page,id).getByText('Active',{exact:true}).waitFor();
+    assert.equal(await surveyRow(page,id).getByRole('button',{name:'Edit survey',exact:true,includeHidden:true}).count(),0);
   } finally { await browser.close(); }
 });
 
@@ -145,6 +307,7 @@ async function browserTest(run, width = 1380) {
   try {
     const context = await browser.newContext({ viewport: { width, height: 900 } });
     const page = await context.newPage();
+    if (base.startsWith('file:')) await page.addInitScript({ path: resolve(__dirname, '../../../src/lib/workspace-time.cjs') });
     await page.clock.setFixedTime(new Date('2026-12-02T12:00:00'));
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -169,7 +332,7 @@ async function changeStatus(page,id,label,expected) {
   await status(page,id).getByText(expected,{exact:true}).waitFor();
 }
 async function saveAndWait(page) {
-  await surveyAction(page,'Save survey');
+  await page.locator('#res-survey > footer').getByRole('button',{name:/^Save (survey|draft)$/}).click();
   await page.locator('#feedback.visible').filter({hasText:/^Survey saved$/}).waitFor();
 }
 async function openCopy(page) {
@@ -180,15 +343,20 @@ async function openCopy(page) {
 }
 
 for (const width of [1161, 390]) {
-  test('read-only survey header groups actions and supports keyboard return at '+width+'px', () => browserTest(async (page, button) => {
+  test('read-only survey header shows Preview and supports keyboard return at '+width+'px', () => browserTest(async (page, button) => {
     await page.goto(base + path + '/SUR-001');
     const header = page.locator('main .page-head');
     const more = header.getByRole('button', { name: 'Actions for Find your morning brew', exact: true });
     const results = header.getByRole('button', { name: 'View results' });
-    const preview = header.getByRole('button', { name: 'Preview' });
+    const preview = header.locator('.heading-actions > button').filter({hasText:/^Preview$/});
     const duplicate = header.getByRole('button', { name: 'Duplicate survey' });
-    assert.equal(await header.getByRole('button').count(), 1);
+    const openList = async () => {
+      if(width<700)await button('Open navigation').click();
+      await page.locator('#sidebar').getByRole('link',{name:'Survey',exact:true}).click();
+    };
+    assert.equal(await header.getByRole('button').count(), 2);
     assert.equal(await header.getByRole('link').count(), 0);
+    assert.ok(await preview.isVisible());
 
     await more.focus();
     await page.keyboard.press('Enter');
@@ -197,26 +365,25 @@ for (const width of [1161, 390]) {
     const bounds = await duplicate.boundingBox();
     assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width);
     await page.keyboard.press('Tab');
-    assert.ok(await preview.evaluate(el => el === document.activeElement));
+    assert.ok(await duplicate.evaluate(el => el === document.activeElement));
     await page.keyboard.press('Escape');
-    assert.ok(await preview.isHidden());
+    assert.ok(await preview.isVisible());
     assert.ok(await more.evaluate(el => el === document.activeElement));
 
     await more.click();
     await header.getByRole('heading').click();
     assert.ok(await duplicate.isHidden());
-    await more.click();
     await preview.click();
     await surveyPreview(page).getByRole('heading', { name: 'Find your morning brew', exact: true }).waitFor();
     await backToSurvey(page);
-    assert.ok(await preview.isHidden());
+    assert.ok(await preview.isVisible());
     assert.ok(await page.locator('#content').evaluate(el => el === document.activeElement));
 
     await more.click();
     await results.click();
     assert.equal(await page.locator('[data-filled]').innerText(), '64');
     await page.getByRole('link', { name: 'View survey', exact: true }).click();
-    await page.locator('#topbar').getByRole('link', { name: 'Survey', exact: true }).click();
+    await openList();
     await surveyRow(page, 'SUR-001').getByRole('button', { name: 'Find your morning brew', exact: true }).click();
     const originalSurvey=page.url();
     await more.click();
@@ -225,7 +392,7 @@ for (const width of [1161, 390]) {
     assert.doesNotMatch(page.url(), /SUR-001/);
     await header.locator('.heading-title').getByRole('link',{name:'Back to previous page',exact:true}).click();
     await page.waitForURL(originalSurvey);
-    await page.locator('#topbar').getByRole('link',{name:'Survey',exact:true}).click();
+    await openList();
     await surveyRow(page,'SUR-001').waitFor();
   }, width));
 }
@@ -251,7 +418,7 @@ test('lifecycle locks the active original and paused history, preserves results 
   await page.getByLabel('Survey name',{exact:true}).waitFor();
   assert.doesNotMatch(page.url(),/SUR-001/);
   await page.getByLabel('Survey name',{exact:true}).fill('A different survey');
-  await surveyAction(page,'Save survey');
+  await saveAndWait(page);
   await surveyAction(page,'View results');
   assert.equal(await page.locator('[data-filled]').innerText(),'0');
   await page.getByRole('link',{name:'Back to previous page',exact:true}).click();
@@ -372,7 +539,7 @@ test('lifecycle rechecks a stale editor and lets a draft preview without schedul
   await list.goto(base+path);
   await page.getByLabel('Survey name',{exact:true}).fill('Should not replace the live title');
   await changeStatus(list,id,'Activate survey','Active');
-  await surveyAction(page,'Save survey');
+  await button('Save draft').click();
   await page.locator('#feedback').filter({hasText:'The survey changed'}).waitFor();
   await page.reload();
   assert.equal(await button('Save survey').count(),0);
@@ -639,7 +806,7 @@ test('selecting a question opens the original inline card, and duplicate or inco
   await second.getByRole('button', {name:'Add option'}).click();
   await second.getByRole('button', {name:'Remove option'}).last().click();
   await second.getByLabel('Option 2').fill('Light');
-  await surveyAction(page,'Save survey');
+  await button('Save draft').click();
   assert.match(await page.getByRole('alert').innerText(), /duplicate/i);
   await page.reload();
   await second.getByRole('button', {name:'Edit question'}).click();
@@ -697,23 +864,25 @@ test('survey publishing uses only selected dimensions, including surveys with le
   await page.goto(base + path + '/SUR-002');
   await page.evaluate(() => {
     const rows=Hub.resources('surveys');
-    Hub.set('resource-surveys', rows.map(row => row.id === 'SUR-002' ? {...row, batchIds:['OLD-BATCH-A'], dimensions:{batch:'OLD-BATCH-B'}} : row));
+    Hub.set('resource-surveys', rows.map(row => row.id === 'SUR-002' ? {...row, batchIds:['OLD-BATCH-A'], dimensions:{batch:'OLD-BATCH-B'},
+      startsAt:'2026-11-01T04:00:00Z',endsAt:'2026-12-31T12:00:00Z'} : row));
   });
   await page.reload();
   assert.equal(await page.getByText('Eligible batches', {exact:true}).count(), 0);
   assert.equal(await page.locator('#ops-survey-dim-batch').count(), 0);
   assert.doesNotMatch(await page.locator('.survey-audience').innerText(), /batch/i);
   assert.equal(await page.locator('[data-survey-batch]').count(), 0);
-  await page.getByLabel('Status',{exact:true}).selectOption('Active');
-  await surveyAction(page,'Save survey');
+  await button('Publish survey').click();
   assert.match(await page.getByRole('alert').innerText(),/dimension/i);
   await page.getByLabel('Include City', {exact:true}).check();
   await page.getByLabel('City value', {exact:true}).selectOption('Seattle');
   await page.getByLabel('Include Coffee ritual', {exact:true}).check();
-  await surveyAction(page,'Save survey');
+  await button('Publish survey').click();
   assert.match(await page.getByRole('alert').innerText(),/value/i);
   await page.getByLabel('Coffee ritual value', {exact:true}).selectOption('Morning brewer');
-  await saveAndWait(page);
+  await button('Publish survey').click();
+  await page.getByRole('dialog').getByRole('button',{name:'Publish now',exact:true}).click();
+  await page.locator('#feedback.visible').filter({hasText:'Survey published'}).waitFor();
   const saved = await page.evaluate(() => Hub.get('resource-surveys',[]).find(row => row.id === 'SUR-002'));
   assert.equal(saved.batchIds, undefined);
   assert.deepEqual(saved.dimensions, {

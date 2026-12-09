@@ -18,7 +18,8 @@ it("shows usable actions and management links alongside the live points controls
     icon: () => "",
     badge: (label: string) => label,
     setTokiBinding: vi.fn(),
-    button: (label: string) => `<button>${label}</button>`,
+    button: (label: string, _action: string, options?: { attrs?: Record<string, string> }) =>
+      `<button${Object.entries(options?.attrs ?? {}).map(([key, value]) => ` ${key}="${value}"`).join("")}>${label}</button>`,
     link: (label: string, href: string, options?: { attrs?: { target?: string } }) =>
       `<a href="${href}"${options?.attrs?.target ? ` target="${options.attrs.target}"` : ""}>${label}</a>`,
     get: (_key: string, fallback: unknown) => fallback,
@@ -64,7 +65,9 @@ it("shows usable actions and management links alongside the live points controls
   expect(page).toContain("Edit rules");
   expect(page).toContain("Coupon Redemption Rules");
   expect(Hub.setTokiBinding).toHaveBeenCalledWith(false);
-  expect(page).toContain('<td><a href="/brand/resources/surveys" target="_blank">View surveys</a></td>');
+  expect(page).toContain('Manage survey rewards');
+  expect(page).toContain('aria-controls="points-survey-rewards"');
+  expect(page).toContain('id="points-survey-rewards"');
   expect(page).toContain('Add shopping list item');
   expect(page).not.toContain('id="res-value-add_shopping_item"');
   const utility = [...page.matchAll(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/g)].find(([, rows]) => rows.includes(">Utility</h3>"))?.[1];

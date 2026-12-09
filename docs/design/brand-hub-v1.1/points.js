@@ -11,12 +11,12 @@
   };
   const actionKeys = new Set(Object.values(groups).flat());
   const earningDescriptions = {
-    open_card:'Once per card per day (UTC). First NFC Tap takes priority when it applies.',
+    open_card:'Once per card per day (Eastern Time). First magnet tap takes priority when it applies.',
     first_nfc_tap:'First recorded opening of a card',
-    monthly_nfc_goal:'Four recorded openings in December 2026. From January 2027, open on four different UTC days each month.',
-    click_recommended_product:'Once per recommended product per card per day (UTC)',
+    monthly_nfc_goal:'Four recorded openings in December 2026. From January 2027, open on four different Eastern Time days each month.',
+    click_recommended_product:'Once per recommended product per card per day (Eastern Time)',
     claim_coupon:'When the card receives a new coupon',
-    purchase_cta_click:'Once per product per card per day (UTC)',
+    purchase_cta_click:'Once per product per card per day (Eastern Time)',
     purchase_completed:'Paid order for an eligible Shopify product from this magnet. Once per order, with points reversed after cancellation or an ineligible refund.',
     complete_recipe:'Five seconds on a recipe, once per recipe per card',
     connect_shopify:'First successful shopper connection per card',
@@ -53,7 +53,7 @@
   const levels = () => H.get('membership-tiers',[]);
   const findAction = id => draft.actions.find(row=>row.id===id);
   const pointCoupons=()=>hostedPoints&&H.ctx.path===route?(livePoints?.coupons||[]).map(coupon=>({
-    ...coupon,name:coupon.title,source:'Shopify',inventory:null,expires:coupon.endsAt?.slice(0,10),
+    ...coupon,name:coupon.title,source:'Shopify',inventory:null,expires:window.WorkspaceTime.day(coupon.endsAt),
   })):H.pointsCoupons();
   const findCoupon = (id,coupons=pointCoupons()) => coupons.find(row=>row.id===id);
   const availability = coupon => {
@@ -75,9 +75,11 @@
   let pointReadError='';
   let couponReadError='';
   let editingTab, savingRules=false, leaveEditor;
+  let surveyRewards, surveyRewardsRead, surveyRewardsOpen=false, surveyRewardsError='', requestedSurvey, focusSurvey=false;
+  let surveySyncTimer;
   const tokiBound=()=>hostedPoints && livePoints?.tokiConnected===true;
   const directRedemptionRules=()=>hostedPoints && livePoints?.balanceSource==='hommio' && !tokiBound();
-  const directEarningRules=()=>directRedemptionRules() || (tokiBound() && livePoints.balanceSource==='toki');
+  const directEarningRules=()=>hostedPoints && Boolean(livePoints);
   const directEditor=tab=>tab==='earning'?directEarningRules():directRedemptionRules();
   const selectedTab=query=>!tokiBound()&&query?.get('tab')==='redemption'?'redemption':'earning';
   const canEditThreshold=rule=>liveCanEdit && rule?.enabled && rule.writable;
@@ -145,7 +147,7 @@
     initial = {
       mode:saved['points-mode']===loyalty ? loyalty : hommio,
       actions:(hostedPoints?saved['resource-points']:H.resources('points')).map(row=>({...row,maxCompletionsPerDay:row.maxCompletionsPerDay??null})),
-      caps:saved['action-caps'], rules:storedRules(saved), survey:surveySettings(saved)
+      caps:saved['action-caps'], rules:storedRules(saved), survey:surveySettings(saved), surveyRewards:surveyRewardDrafts()
     };
     draft = structuredClone(initial);
   }
@@ -244,10 +246,46 @@
     return label?'<small>'+h(label)+'</small>':'';
   }
 
-  const surveyPointsHelp = 'Set points under Completion & points when creating or editing a survey.';
+  const surveyPointsHelp = 'Set how many points each survey awards for an eligible submission.';
   function surveyPointsLink() {
-    return link('View surveys',base+'surveys',{variant:'link',className:'points-survey-link',icon:'arrow-up-right',
-      attrs:{target:'_blank',rel:'noopener','aria-description':'Opens in a new tab.'}});
+    return button('Manage survey rewards','points-survey-rewards',{variant:'ghost',
+      attrs:{id:'points-survey-toggle','aria-controls':'points-survey-rewards','aria-expanded':String(surveyRewardsOpen)}});
+  }
+
+  const surveyRewardDrafts = () => (surveyRewards??[]).map(row=>({...row,rewardEnabled:row.points>0}));
+  const canEditEarning = () => draft.actions.some(row=>row.writable)||draft.surveyRewards.some(row=>row.editable);
+
+  function surveyRewardRow(row) {
+    const attrs='data-input="points-survey-reward" data-id="'+h(row.id)+'"';
+    const editing=editingTab==='earning'&&row.editable&&liveCanEdit;
+    const status=draft.mode===loyalty&&row.rewardEnabled?tokiSyncLabels[row.tokiSync]||
+      (!tokiBound()?'Toki connection needed':row.phase==='Draft'||row.phase==='Unscheduled'?'Syncs after publication':'Waiting for Toki sync'):'';
+    const reward=editing?'<select aria-label="Reward for '+h(row.title)+'" '+attrs+' data-field="rewardEnabled">'+
+      '<option value="none"'+(!row.rewardEnabled?' selected':'')+'>No reward</option>'+
+      '<option value="points"'+(row.rewardEnabled?' selected':'')+'>Award points</option></select>':row.rewardEnabled?h(row.points)+' pts':'No reward';
+    const pointInput=(field,label)=>amount('survey-reward-'+field+'-'+row.id,row[field],label+' for '+row.title,
+      attrs+' data-field="'+field+'"'+(!row.rewardEnabled?' disabled':'')+(field==='maxPoints'?' placeholder="No limit"':''));
+    const points=editing?reward+' '+pointInput('points','Points per submission'):reward;
+    const cap=editing?pointInput('maxPoints','Maximum points per magnet'):row.rewardEnabled&&row.maxPoints!=null?h(row.maxPoints)+' pts':'—';
+    const name=link(row.title,base+'surveys/'+encodeURIComponent(row.id),{variant:'link'});
+    return '<tr id="points-survey-'+h(row.id)+'" tabindex="-1"><th scope="row">'+name+'</th>'+
+      '<td>'+h(row.phase)+(!row.editable?'<small>Read only</small>':'')+(status?'<small>'+h(status)+'</small>':'')+'</td><td>'+points+'</td><td>'+cap+'</td></tr>';
+  }
+
+  function surveyRewardsPanel() {
+    const start='<section id="points-survey-rewards" class="points-survey-rewards" aria-labelledby="points-survey-heading"';
+    if(!surveyRewardsOpen&&!surveyRewards)return start+' hidden></section>';
+    let body;
+    if(surveyRewardsError)body='<p role="alert">'+h(surveyRewardsError)+'</p>'+button('Try again','points-retry-survey-rewards');
+    else if(!surveyRewards)body='<p id="points-survey-loading" role="status">Loading survey rewards…</p>';
+    else if(!surveyRewards.length)body='<p>No surveys yet.</p>'+link('Open Survey',base+'surveys');
+    else body='<div class="table-scroll" role="region" tabindex="0" aria-label="Survey reward table"><table class="data-table" aria-label="Survey rewards"><thead><tr>'+H.columnHeaders([
+      ['Survey','The saved survey that can award points.'],['Status','The survey lifecycle and, when applicable, its Toki sync status.'],
+      ['Points per submission','Points awarded for one eligible survey submission.'],
+      ['Maximum points per magnet','Optional total points that one magnet can earn from this survey.'],
+    ])+'</tr></thead><tbody>'+draft.surveyRewards.map(surveyRewardRow).join('')+'</tbody></table></div>';
+    return start+(surveyRewardsOpen?'':' hidden')+'><div class="points-rule-intro">'+
+      '<h3 id="points-survey-heading" tabindex="-1">Survey rewards</h3>'+editRulesButton('earning',canEditEarning())+'</div>'+body+'</section>';
   }
 
   function directActionRow(row) {
@@ -261,7 +299,8 @@
       survey?'Per survey':external?'Managed by Toki':'<span class="points-rule-indicator'+(row.enabled?' active':'')+'">'+(row.enabled?'Active':'Inactive')+'</span>';
     const input=(field,label,placeholder='')=>amount('res-'+field+'-'+row.id,row[field],label+' for '+row.name,
       'data-input="points-action" data-id="'+h(row.id)+'" data-field="'+field+'"'+(!row.enabled?' disabled':'')+placeholder);
-    const points=survey?surveyPointsLink():editing?input('value','Points'):external||row.value==null?'—':'+'+h(row.value);
+    const points=survey?surveyPointsLink():editing?input('value','Points'):external?
+      link('Toki settings',providerSettingsPath('toki'),{variant:'link'}):row.value==null?'—':'+'+h(row.value);
     const fixed=fixedActionFrequency(row.actionKey);
     const limit=survey?'Per eligible completion':external?'—':fixed==='1'?'Once per day':fixed||
       (editing?'<span class="points-limit-input">'+input('maxCompletionsPerDay','Earning limit',' placeholder="No limit"')+'<span>/ day</span></span>':
@@ -316,7 +355,7 @@
       : '<p>Configure how many points households earn through different interactions with your brand.</p>'+
         '<p class="muted small">These rules apply to all eligible households.</p>';
     const description=draft.mode===loyalty?'Set how signed-in members earn points for eligible activity.':'Set how households earn points for eligible activity.';
-    return (direct?ruleToolbar('earning',description,draft.actions.some(row=>row.writable)):
+    return (direct?ruleToolbar('earning',description,!surveyRewardsOpen&&canEditEarning()):
       hostedPoints && draft.mode===loyalty ? '<p>'+H.providerText('Set what a signed-in member earns. Toki posts the points to their account.')+'</p>' : intro)+
       '<div class="table-scroll points-earning-table" role="region" tabindex="0" aria-label="Points earning rules"><table class="data-table res-earn" aria-label="Points Earning Rules">'+
       '<thead><tr>'+H.columnHeaders(direct?[
@@ -328,7 +367,7 @@
         ['Points per Action','The number of points awarded for one eligible completion.'],
         ['Max Completions per Day','The daily limit on the number of times this action can earn points.']
       ])+'</tr></thead>'+
-      rows+'</table></div>';
+      rows+'</table></div>'+(hostedPoints?surveyRewardsPanel():'');
   }
 
   const couponColumns = [
@@ -390,7 +429,7 @@
   function couponRules() {
     if(hostedPoints){
       if(livePoints.coupons)return directCouponRules();
-      return couponReadError?'<p role="alert">Could not load coupon redemption rules.</p>'+button('Try again','points-retry-coupons'):
+      return couponReadError?'<p role="alert">'+H.loadError('coupon redemption rules')+'</p>'+button('Try again','points-retry-coupons'):
         '<p id="points-coupons-loading" role="status">Loading coupon redemption rules…</p>';
     }
     if(draft.mode===loyalty){
@@ -403,10 +442,11 @@
       (!coupons.length?'<p class="muted">No imported coupons. '+link('Open Coupons',base+'rewards')+'</p>':'');
   }
 
+  const editRulesButton = (tab,canEdit) => !editingTab&&liveCanEdit&&canEdit?
+    button('Edit rules','points-edit-rules',{variant:'secondary',icon:'pencil',attrs:{'data-tab':tab}}):'';
   function ruleToolbar(tab,description,canEdit,heading) {
     const title=heading?'<h2 class="points-redemption-heading">'+h(heading)+'</h2>':'<p>'+h(description)+'</p>';
-    const edit=!editingTab&&liveCanEdit&&canEdit?button('Edit rules','points-edit-rules',{variant:'secondary',icon:'pencil',attrs:{'data-tab':tab}}):'';
-    return '<div class="points-rule-intro">'+title+(heading&&editingTab===tab?'<span class="muted">Editing</span>':edit)+'</div>';
+    return '<div class="points-rule-intro">'+title+(heading&&editingTab===tab?'<span class="muted">Editing</span>':editRulesButton(tab,canEdit))+'</div>';
   }
 
   function directCouponRules() {
@@ -441,9 +481,10 @@
 
   function ruleEditorFooter() {
     const timing=livePoints.balanceSource==='toki'?'Changes take effect after syncing with Toki.':'Changes take effect immediately after saving.';
+    const surveyTiming=editingTab==='earning'&&surveyRewardsOpen?' Surveys can award points while they are open.':'';
     return '<footer class="points-save-bar points-editor-bar">'+errors('res-points-error')+
       '<p class="points-editor-validation" id="points-editor-validation" role="status" hidden></p>'+
-      '<div class="points-editor-actions"><p>'+timing+'</p><div class="points-buttons">'+
+      '<div class="points-editor-actions"><p>'+timing+surveyTiming+'</p><div class="points-buttons">'+
       button('Cancel','points-cancel-editor',{variant:'ghost',attrs:{id:'points-discard'}})+
       button('Save changes','points-save-editor',{variant:'primary',attrs:{id:'points-save',disabled:true}})+'</div></div></footer>';
   }
@@ -474,8 +515,16 @@
   }
 
   H.page(route,(_path,query)=>{
+    const target=query.get('survey');
+    if(target && requestedSurvey!==target){
+      requestedSurvey=target;
+      surveyRewardsOpen=true;
+      focusSurvey=true;
+    }
     if(hostedPoints&&!livePoints)return H.head({title:'Points'})+
       (pointReadError?'<p role="alert">'+h(pointReadError)+'</p>'+button('Try again','points-retry'):'<p id="points-live-loading" role="status">Loading Points…</p>');
+    if(hostedPoints&&livePoints.available===false)return H.head({title:'Points'})+
+      '<p>Points earning rules are available in the DTC channel.</p>';
     loadDraft();
     const direct=directEditor(selectedTab(query));
     const rules=hostedPoints?hostedRules(query):section('Points Program',pointProgram()+'<div id="points-provider">'+providerDetails()+'</div>')+
@@ -499,16 +548,34 @@
   });
   H.action('points-retry',()=>{pointReadError='';H.render();});
   H.action('points-retry-coupons',()=>{couponReadError='';H.render();});
+  H.action('points-retry-survey-rewards',()=>{surveyRewardsError='';surveyRewardsRead=undefined;H.render();});
+  H.action('points-survey-rewards',()=>{
+    if(savingRules)return;
+    surveyRewardsOpen=!surveyRewardsOpen;
+    H.render();
+    byId(surveyRewardsOpen?'points-survey-heading':'points-survey-toggle')?.focus();
+  });
   async function readPoints(scope){
     const url='/api/admin/points?view=live&channel='+encodeURIComponent(H.channel())+(scope?'&scope='+scope:'');
     const early=window.takeInitialBrandRead?.(url);
     const response=(early&&await early)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
     if(response.status===401)throw new Error('Sign in to view Points.');
-    if(!response.ok)throw new Error('Could not load Points from the database.');
+    if(!response.ok){
+      const detail=scope==='survey-rewards'?await response.json().catch(()=>null):null;
+      throw new Error(detail?.error||H.loadError(scope==='survey-rewards'?'survey rewards':'points rules'));
+    }
     return response.json();
   }
+  const readSurveyRewards = () => surveyRewardsRead ??= readPoints('survey-rewards');
   H.afterRender(({path})=>{
-    if(path!==route){if(hostedPoints){livePoints=undefined;liveCanEdit=false;pointReadError='';couponReadError='';draft=null;editingTab=undefined;leaveEditor=undefined;}return;}
+    if(surveySyncTimer)clearTimeout(surveySyncTimer);
+    if(path!==route){
+      if(hostedPoints){
+        livePoints=undefined;liveCanEdit=false;pointReadError='';couponReadError='';draft=null;editingTab=undefined;leaveEditor=undefined;
+        surveyRewards=undefined;surveyRewardsRead=undefined;surveyRewardsOpen=false;surveyRewardsError='';requestedSurvey=undefined;focusSurvey=false;
+      }
+      return;
+    }
     if(byId('points-status'))updateStatus();
     byId('points-tabs')?.addEventListener('keydown',event=>{
       const tab=event.target;
@@ -528,19 +595,49 @@
       H.render();
       if(tabFocused)byId('points-tab-redemption')?.focus({preventScroll:true});
     }).catch(()=>{if(loadingCoupons.isConnected){couponReadError='unavailable';H.render();}});
+    const loadingSurveys=byId('points-survey-loading');
+    if(loadingSurveys)void readSurveyRewards().then(body=>{
+      if(!loadingSurveys.isConnected)return;
+      if(!Array.isArray(body.surveyRewards))throw new Error(H.loadError('survey rewards'));
+      surveyRewards=body.surveyRewards;
+      initial.surveyRewards=surveyRewardDrafts();
+      draft.surveyRewards=structuredClone(initial.surveyRewards);
+      const headingFocused=document.activeElement===byId('points-survey-heading');
+      H.render();
+      if(headingFocused&&!requestedSurvey)byId('points-survey-heading')?.focus({preventScroll:true});
+    }).catch(err=>{
+      if(loadingSurveys.isConnected){surveyRewardsError=err.message;H.render();}
+    });
+    if(focusSurvey&&surveyRewardsOpen&&(surveyRewards||surveyRewardsError)){
+      focusSurvey=false;
+      (byId('points-survey-'+requestedSurvey)||byId('points-survey-heading'))?.focus();
+    }
+    const rewardsPanel=byId('points-survey-rewards');
+    if(rewardsPanel&&!rewardsPanel.hidden&&tokiBound()&&!editingTab&&
+      surveyRewards?.some(row=>['pending','syncing','verify','retry'].includes(row.tokiSync))){
+      surveySyncTimer=setTimeout(()=>{
+        void readPoints('survey-rewards').then(({surveyRewards:rows})=>{
+          if(!rewardsPanel.isConnected||editingTab||!Array.isArray(rows))return;
+          surveyRewards=rows;
+          draft=null;
+          H.render();
+        }).catch(()=>{});
+      },10000);
+    }
     const pending=byId('points-live-loading');
     if(!pending)return;
+    if(surveyRewardsOpen)void readSurveyRewards().catch(()=>{});
     void (async()=>{
       const accountRead=H.readWorkspaceAccount?.().catch(()=>null);
       const body=await readPoints(selectedTab(H.ctx.query)==='earning'?'earning':'');
       const account=await accountRead;
       if(!pending.isConnected)return;
       livePoints=body;
-      H.setTokiBinding(body.tokiConnected);
+      if(body.available!==false)H.setTokiBinding(body.tokiConnected);
       liveCanEdit=account?.access?.canWriteConfig===true;
       draft=null;
       H.render();
-    })().catch(err=>{if(pending.isConnected){pointReadError=err.message;H.render();}});
+    })().catch(err=>{if(pending.isConnected){pointReadError=err.message.startsWith('Sign in')?err.message:H.loadError('points rules');H.render();}});
   });
   H.action('points-program',el=>{
     draft.mode = el.value;
@@ -565,7 +662,15 @@
   });
 
   const wholePoints=value=>whole(value)&&Number(value)<=2147483647;
+  const findSurveyReward = id => draft.surveyRewards.find(row=>row.id===id);
   function validRuleInput(el) {
+    if(el.dataset.input==='points-survey-reward'){
+      const row=findSurveyReward(el.dataset.id);
+      if(!row.rewardEnabled||el.dataset.field==='rewardEnabled')return true;
+      if(el.dataset.field==='points')return wholePoints(row.points)&&row.points>0;
+      return row.maxPoints==null||wholePoints(row.maxPoints)&&
+        (draft.mode!==loyalty||!(row.points>0)||row.maxPoints%row.points===0);
+    }
     if(el.dataset.input==='points-direct-threshold'){
       const saved=initial.rules.find(rule=>rule.couponId===el.dataset.id);
       return !el.validity.badInput&&(el.value===''?saved.requiredPoints==null:wholePoints(el.value));
@@ -578,12 +683,14 @@
 
   function updateRuleEditor() {
     if(!editingTab)return;
-    const changed=editingTab==='earning'?new Set(changedActions().map(action=>action.key)):
+    const changed=editingTab==='earning'?new Set([...changedActions().map(action=>action.key),...changedSurveyRewards().map(row=>row.id)]):
       new Set(changedThresholds().map(rule=>rule.id));
     let valid=true;
-    byId('points-panel-'+editingTab).querySelectorAll('input[data-input]').forEach(el=>{
+    byId('points-panel-'+editingTab).querySelectorAll('[data-input]').forEach(el=>{
       const row=el.dataset.input==='points-action'?findAction(el.dataset.id):null;
-      el.disabled=savingRules||Boolean(row&&!row.enabled&&el.type!=='checkbox');
+      const survey=el.dataset.input==='points-survey-reward'?findSurveyReward(el.dataset.id):null;
+      el.disabled=savingRules||Boolean(row&&!row.enabled&&el.type!=='checkbox')||
+        Boolean(survey&&!survey.rewardEnabled&&el.dataset.field!=='rewardEnabled');
       const fieldValid=!changed.has(el.dataset.id)||validRuleInput(el);
       if(fieldValid||el.disabled)el.removeAttribute('aria-invalid');
       else el.setAttribute('aria-invalid','true');
@@ -598,7 +705,9 @@
     else save.removeAttribute('aria-busy');
     const notice=byId('points-editor-validation');
     notice.hidden=valid;
-    if(!valid)notice.textContent=editingTab==='earning'?'Enter whole-number points and a positive daily limit where required.':
+    if(!valid)notice.textContent=editingTab==='earning'?
+      'Enter whole-number points and a positive daily limit where required.'+
+        (draft.mode===loyalty&&changedSurveyRewards().length?' Toki requires each survey maximum to be a multiple of its points per submission.':''):
       'Enter a non-negative whole number for each edited coupon.';
   }
 
@@ -612,7 +721,21 @@
   H.action('points-edit-rules',el=>{
     if(!directEditor(el.dataset.tab)||!liveCanEdit||editingTab)return;
     editingTab=el.dataset.tab;
-    renderRuleEditor('#points-panel-'+editingTab+' input:not(:disabled)');
+    renderRuleEditor(surveyRewardsOpen&&editingTab==='earning'?'#points-survey-rewards select:not(:disabled)':'#points-panel-'+editingTab+' input:not(:disabled)');
+  });
+  H.action('points-survey-reward',el=>{
+    if(editingTab!=='earning'||savingRules||!liveCanEdit)return;
+    const row=findSurveyReward(el.dataset.id);
+    if(!row?.editable)return;
+    const field=el.dataset.field;
+    if(field==='rewardEnabled'){
+      row.rewardEnabled=el.value==='points';
+      row.points=null;
+      row.maxPoints=null;
+      el.closest('tr').querySelectorAll('input').forEach(input=>{input.value='';});
+    }else row[field]=el.validity.badInput?'Invalid':numeric(el.value);
+    byId('res-points-error').hidden=true;
+    updateRuleEditor();
   });
   H.action('points-direct-threshold',el=>{
     if(editingTab!=='redemption'||savingRules)return;
@@ -664,8 +787,10 @@
     const earning=editingTab==='earning';
     const toki=earning&&livePoints.balanceSource==='toki';
     const actions=earning?changedActions():[];
+    const rewards=earning?changedSurveyRewards():[];
     const thresholds=earning?[]:changedThresholds();
     const payload=earning?{action:toki?'publish-toki':'publish',actions,thresholds}:{action:'publish-thresholds',thresholds};
+    if(rewards.length)payload.surveyRewards=rewards;
     savingRules=true;
     byId('res-points-error').hidden=true;
     updateRuleEditor();
@@ -675,6 +800,7 @@
       const result=await response.json().catch(()=>null);
       if(!response.ok||!result)throw new Error(result?.error||'Could not save the rules. Try again.');
       if(H.ctx.path!==route)return;
+      if(rewards.length)surveyRewards=result.surveyRewards;
       const updatedActions=new Map(actions.map(action=>[action.key,action]));
       const updatedThresholds=new Map(thresholds.map(change=>[change.id,change.points]));
       livePoints={...livePoints,
@@ -691,7 +817,8 @@
       editingTab=undefined;
       draft=null;
       renderRuleEditor('[data-do="points-edit-rules"]');
-      H.toast(earning?'Points earning rules updated.':'Coupon redemption rules updated.',
+      if(rewards.length&&!actions.length)H.toast('Survey rewards saved.');
+      else H.toast(earning?'Points earning rules updated.':'Coupon redemption rules updated.',
         toki?'Changes take effect after syncing with Toki.':'New rules are now active.');
     }catch(err){if(byId('res-points-error'))error('res-points-error',err.message);}
     finally{savingRules=false;updateRuleEditor();}
@@ -860,6 +987,13 @@
       const next=rule(row);
       return same(expected,next)?[]:[{key:row.actionKey,expected,...next}];
     });
+  }
+
+  function changedSurveyRewards(){
+    const original=new Map(initial.surveyRewards.map(row=>[row.id,row]));
+    return draft.surveyRewards.filter(row=>row.editable&&!same(row,original.get(row.id))).map(row=>({
+      id:row.id,revision:row.revision,points:row.points,maxPoints:row.maxPoints,
+    }));
   }
 
   H.action('points-publish',async el=>{

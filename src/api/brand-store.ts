@@ -421,7 +421,7 @@ export async function loadSurveys(workspace: Workspace, customerId: number, scop
   }
   replaceStoredSurveys(workspace, data.flatMap((row) => {
     if (row.channel !== "dtc" && row.channel !== "amazon") return [];
-    if (!channel && (!row.starts_at || !row.ends_at)) return [];
+    if (!channel && !row.starts_at) return [];
     if (channel && row.title === "Sample survey" && !row.starts_at && !row.ends_at && samples.has(row.id) && !answered.has(row.id)) return [];
     return [{
       id: String(row.id),

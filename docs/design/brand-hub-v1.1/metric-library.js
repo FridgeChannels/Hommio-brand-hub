@@ -21,7 +21,7 @@
     metric("search_hit_rate", "Search hit rate", "Quikr", BOTH, false, "Searches that returned a candidate."),
     metric("search_jump_rate", "Search jump rate", "Quikr", BOTH, false, "Searches where the customer opened a candidate."),
     metric("tool_usage", "Tool usage", "Utility", BOTH, false, "Uses of each household tool.", "panel"),
-    metric("survey_completion", "Survey completion", "Utility", BOTH, false, "Surveys completed."),
+    metric("survey_completion", "Survey submissions", "Utility", BOTH, false, "Submitted survey responses."),
     metric("survey_results", "Survey results", "Utility", BOTH, false, "Aggregated survey answers.", "panel"),
     metric("synced_posts", "Synced posts", "Belonging", BOTH, false, "Posts synced from each platform.", "panel"),
     metric("related_product_clicks", "Related product clicks", "Belonging", BOTH, false, "Clicks on products attached to community posts."),

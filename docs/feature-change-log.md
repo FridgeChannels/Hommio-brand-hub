@@ -5193,9 +5193,228 @@
 - 实现。迁移 `20261209025005_hommio_unfiltered_audience_count.sql` 应用到共享库。全量和批次规则在所有组均无筛选或排除时跳过画像，沿用原登记视图及同一匹配与去重函数。
 - 验证。PGlite 大批量、筛选、排除和 For You 回归两项通过，类型及差异检查通过。共享库实际预览为全量 3,000、单批 1,000。4180 在用户原未保存的 DTC Banner 中实点 Preview Audience，显示 Matched cards 3,000。该次点击到可见的外部计时为 4.83 秒，含浏览器控制开销，数据库单次全量预览 1.55 秒，未达到 1 秒目标。未改界面或已保存草稿。
 
+### 2026-12-09 · Batches Cards 详情抽屉精简
+
+- 需求。按批注移除卡片详情抽屉中 Coffee ritual 和 Tap activity 两行，保留原登记信息及批次链接。
+- 失败测试。4180 Chrome 打开卡片详情读到五行，断言确认额外两行是 Coffee ritual 与 Tap activity。
+- 实现与验证。`magnets.js` 移除抽屉两行，保留 Household、Serial number、Batch、批次链接与关闭操作。4180 的两项 Chrome 回归均通过，覆盖 DTC、Amazon、窄窗及 150% 缩放。受控已登记 Card ID 直达／Cards 切入为 DTC 136／31 ms、Amazon 122／32 ms。真实批次首屏计时未复测。JS 语法和 `git diff --check` 通过。
+
+### 2026-12-09 · F14／D07 Banner、Audience 与 Survey 定稿文案
+
+- 需求与规格。根据确认表更新 Creative、共享 Audience、问卷结果和积分上限。取代前一条 F14 商品选项翻译。核对 Audience Summary 自动计算的记录，手动文案用于浏览器预览的原有入口。已确认 Analytics 按 complete_survey 事件计提交次数，Survey 正式结果由当前排期内每张磁贴最后一份提交汇总。已登记开发清单及本版范围。
+- 失败测试。4180 Chrome 的 Creative、Banner Audience、Survey Audience、Survey 清单和 Analytics 五项定向用例在新标签、下拉选项及统计标题的断言失败。Analytics 实际显示 Survey completion，受众和清单仍使用原标签。
+- 实现。`magnets.js` 更新 Creative 和新建页头，`audience-builder.js` 更新两类受众编辑器的字段、过滤选项及统计。`resources.js`、`resource-operations.js` 与 Analytics 指标组件分别更新去重磁贴数、积分上限和提交次数。沿用已有字段与查询。
+
+### 2026-12-09 · F07 More 页预览按钮文案
+
+- 需求。按 More 商品排序页批注将 Preview on For You 简化为 Preview，保留原商品区预览入口。
+- 失败测试。4180 Chrome 在排序设置面板找不到名称为 Preview 的链接。
+- 实现与验证。`featured-products.js` 仅更新按钮文字。测试使用符合消费者校验格式的预览会话，4180 Chrome 两项用例通过，点击 Preview 后手机定位到 More 商品区。受控已保存排序规则直达／侧栏为 73／48 ms。JS 语法与差异检查通过。
+- 实操。4180 VOLTERRA DTC 新建 Banner 时页头无工作区副文案，三个受众筛选及 Targeting method 已读到新文案。进入 Creative 切换至 Campaign banner 后显示 Banner link，Default Banner 显示 No link。Survey 清单无记录，添加临时题进入 Configure survey 后核对共享受众字段及 Maximum points per magnet。Analytics 实际显示 3 份 Survey submissions。真实 Audience 的匹配数为 3,000，直达／步骤切入 3568／6152 ms，Analytics 侧栏 1065 ms，均高于 1 秒目标。完整计时见开发清单。
+- 验证。4180 Chromium 的 12 项定向用例通过，覆盖新标签、受众自动计数及手动样例、保存回读、提交次数与去重磁贴数，以及 DTC、Amazon、窄窗和 150% 缩放。补跑的旧版多组浏览器预览综合用例在等待 Upload Image 时超时，使用修改前的素材脚本和测试也同样复现。相关 Vitest 105/105，类型检查、脚本语法及 git diff --check 通过。
+
+### 2026-12-09 · Points、Toki、Setup 与读取提示定稿
+
+- 需求与规格。按确认表更新首开、重连、预约发布和通用读取提示。核对 Setup 的反馈来自已验证的返回对象，不能从清单首项推断状态。消费者商品搭配沿用清单动作和撤销。已登记开发清单及本版范围。
+- 失败测试。4180 Chrome 在未来排期读到旧上线模态框，Toki 设置仍为 Reauthorize Toki，业务清单仍显示旧读取错误。Points Vitest 在旧目录和回退目录都读到 First NFC Tap。5173 Chrome 找不到新的加入清单按钮。Analytics 旧用例额外遇到会话跳转，已在同一浏览器用例装载受控的已登录页面。
+- 实现。Setup 从本次发布对应的已发布 Banner 读取 starts_at，由服务器判断是否仍在未来。Points 已有及回退目录使用新首开标签，Toki 修改重连按钮及对应帮助。Brand Hub 的业务模块使用共同的读取失败文案模板，显式的业务校验和登录提示沿用。消费者更新搭配商品按钮、可访问名称及加入反馈。
+- 实操。4180 VOLTERRA DTC 的 First magnet tap 已存 +5 直达／侧栏 736／927 ms，Reconnect Toki 可用，直达／Integrations 进入 398／495 ms。Setup 的 Shopify Connected 直达／侧栏 782／838 ms。预约、已上线与失败重试用受控发布验证。5173 的 Chrome 390 px 实点搭配商品加入、查看条目及撤销，并验证 Quikr 读取失败后的重试。
+- 验证。10 项后台及 3 项消费者定向浏览器测试通过，64 项定向 Vitest、后台类型检查、消费者构建和两仓库差异检查通过。额外测试仍有 3 项 RealVoice 日期夹具、1 项 Setup 优惠券状态和 1 项旧 Points 优惠券编辑用例失败，分别为日期滚到 12 月 9 日、预期 Imported 实际 Not Applicable、等待旧 Edit 按钮超时。
+
+### 2026-12-09 · F14 新建 Banner 的步骤区与草稿恢复
+
+- 需求与规格。按反馈去掉新建 Banner 四步的重复标题区，并复现用户已填写名称仍在 Audience 被拦截的问题。查阅 Banner 四步、草稿和 Default Banner Creative 的记录，保留顶部导航、审核内容、只读详情和独立编辑页。范围已登记开发清单和本版。
+- 失败测试。4180 Chromium 在 Basic 输入名称后可进入 Audience，刷新仍在 Audience，但活动名称消失。Review 仍显示 Basic information 标题区，两项新回归断言均失败。
+- 实现。`magnets.js` 按标签、用户、品牌、渠道及入口复原正式新建草稿，保留受众规则并自动重算。校验失败在 `Basic Information` 定位相应字段。`magnets.js` 和 `audience-builder.js` 移除编辑步骤重复标题，保留审核数据、只读详情和 Default Banner 的标题。
+- 实操。4180 VOLTERRA DTC 切入 Audience 看到受众名称为 201 ms，重新直达时已填写的名称和受众在 226 ms 可见，实点 Next 进入 Creative。返回 Basic 仍可读取名称。受控 Chromium 验证保存后的新建页为空，从无名称的 Audience 点 Next 会返回并聚焦名称。
+- 验证。`node --test` 的 7 项定向 Chromium 用例通过，含普通与 Default Banner、Survey 共享受众及只读审核。`npm test -- --run tests/dashboard/admin-campaigns.test.ts tests/dashboard/banner-creative.test.ts tests/dashboard/live-campaigns-read.test.ts` 通过 41 项。类型检查、脚本语法和差异检查通过。额外的只读目标页用例仍等待旧文案 Product page unavailable；浏览器替换为 HEAD 版本的 `magnets.js` 后在同一断言复现。
+
+### 2026-12-09 · F14 Banner Audience Summary 底色
+
+- 需求与规格。按 Audience Summary 批注，为 Banner 的编辑摘要卡片添加系统信息底色，沿用会自动更新的匹配数和原有布局。已登记开发清单和本版范围。
+- 失败测试。4180 Chromium 读取摘要卡背景为原有米灰 `#f5f3ef`，未达到浅蓝灰 `#e9f0f2` 的样式断言。
+- 实现。`audience-builder.css` 对 Banner Audience 的摘要卡复用 `--info-background`。
+- 实操与验证。4180 VOLTERRA DTC 实点 Next，再重新直达，摘要卡呈 `#e9f0f2` 且显示 3,000 张，条件卡保持白底。实际匹配数直达／切步为 3182／4700 ms。`node --test --test-name-pattern='registered Banner previews OR' docs/design/brand-hub-v1.1/audience-builder.check.cjs` 通过，覆盖两个渠道及四档窗口／缩放。差异检查通过。
+
+### 2026-12-09 · F14 Banner 向导移除 Open preview
+
+- 需求与规格。按 Create Banner 页头按钮批注移除四步共用入口。已登记开发清单和本版范围，替代先前 F05 和 Campaign Review 的编辑页草稿预览入口约定。
+- 失败测试。4180 Chromium 的 Basic 和 Review 页头操作断言都发现多余的 Open preview。
+- 实现。`magnets.js` 移除向导页头按钮及专用事件。移除已取消的预览跳转测试步骤，沿用素材确认、审核及发布验证。
+- 实操与验证。4180 VOLTERRA DTC 实点 Audience 再返回 Basic，页头均只显示 Save draft，侧栏 Preview 可见。Starts 直达／切入 87／94 ms。`node --test` 的 4 项定向浏览器用例通过，覆盖四步、草稿保存、发布及两个独立预览入口。脚本语法和差异检查通过。
+
+### 2026-12-09 · 系统统一美东时区
+
+- 需求与规格。按 Banner 排期批注将系统业务时间统一为 America/New_York。核对 Banner、Survey、Analytics、Community、积分和消费者相关记录，保留存量实际时间点及纯日期。已登记开发清单和本版范围。
+- 失败测试。新增冬夏转换和切换小时测试，原系统尚无统一的美东日期工具。
+- 失败测试。4180 Chromium 的 Banner 表单仍标记 UTC。新增断言覆盖夏季与冬季输入保存，对应的实际生效时间相差 4 或 5 小时。
+- 实现。共享美东日期工具接入 Banner、Survey、订单、报表、社区和优惠券。受众及积分的数据库周期由迁移处理，促销和券日期保持带时区的时间点。消费者钱包、积分等待时间和社区日期统一按美东显示。
+- 实操。4180 VOLTERRA DTC 的 Banner 排期直达／切步可见为 640／103 ms，核对缺失的夏令时小时无法保存而修正后可继续。Analytics 实际 3 份提交和当前美东报表日期直达／侧栏为 896／742 ms。5173 的上海时区 Chromium 用实际钱包界面显示夹具的美东有效日期。含浏览器控制开销。
+- 验证。品牌后台及消费者构建、类型检查、两仓库差异检查通过。71 项定向 Vitest 通过，包括隔离数据库积分周期迁移和原有执行权限。额外的 Reorder 已交卷隐藏用例在未改动的问卷分支仍有一个失败。共享数据库尚未应用迁移。
+- 浏览器回归。4180 的 5 项定向 Chromium 用例通过，覆盖 DTC／Amazon、冬夏 Banner 排期保存、名称及规则读回、Creative 发布、Survey 排期与发布。受控已存受众字段直达／切入为 115–127／56–61 ms，品牌后台已存素材为 169／36 ms，Survey 题干为 149／63 ms。
+
+### 2026-12-09 · DS01 下拉框默认显示 All
+
+- 需求与规格。按全站下拉反馈，将未选和不限制筛选的显示统一为 All。登记开发清单及本版范围，取代原未选留空及受众全量范围 By magnet 的约定。
+- 失败测试。4180 Chromium 中 Targeting method 的全量选项仍显示 By magnet，新的 All 断言失败。
+- 实现。`hub.js` 更新共用占位，Audience、列表筛选、设置预览及旧后台入口统一默认文案，保留原字段值和依赖。更新 Recipes、Survey、Amazon 综合用例的已登录夹具，并使用现有问卷建题及受众编辑流程。
+- 实操。4180 VOLTERRA DTC 的四个受众下拉默认均为 All，实选 Reported restock frequency、Is、Biweekly 后显示各自选值。已核对实际 3,000 张磁贴，本轮计时见开发清单。
+- 验证。4180 的 6 项定向 Chromium 用例与 Reorder 的 27 项 Vitest 通过，覆盖 Banner、Survey、Recipes、Amazon 促销和 Settings Preview。类型检查、差异检查通过。
+
+### 2026-12-09 · F14 Creative 用 Next 采用当前图片
+
+- 需求与规格。按 Creative 反馈，移除 Banner 向导的单独确认。以点击 Next 或 Review 时显示的预览和裁切作为素材，保留丢弃与重新上传。已登记开发清单及本版范围，取代以前单独确认的约定。
+- 失败测试。4180 Chromium 在预览裁切图可见且商品有效之后，Next 仍为禁用，触发新行为断言失败。
+- 实现。正式 Banner 向导在 Next、Review 或 Creative 的 Save draft 沿用已有素材裁切上传。上传失败保留预览，丢弃回到原图，重新上传替换候选。Default Banner 独立编辑沿用原确认流程。
+- 验证。4180 的 6 项定向 Chromium 用例通过，覆盖裁切像素、替换、丢弃、上传失败后按原裁切重试、直接保存、分组草稿、Review 和发布。22 项 Banner／Campaign Vitest、类型检查、脚本语法和差异检查通过。已存商品和素材直达／切步为 120／30 ms，活动素材为 39／35 ms。真实品牌验收标签跳转至登录，正式账号读回待验。
+
+### 2026-12-09 · F14 Review 三张自适应卡片
+
+- 需求与规格。按 Review 区域批注，将基础资料、受众摘要和素材整理为三张自适应卡片。核对先前的标题精简和 9:16 素材约定，登记开发清单及本版范围。
+- 失败测试。4180 Chromium 的 Review 未找到三个平级卡片标题，触发新布局断言失败。
+- 实现。Review 三张卡片作为同级区域排列，结合工作区和卡片宽度自动重排。沿用 9:16 封面比例，状态与标题同行，省略空描述，保持长链接和商品名可读。
+- 实操与验证。4180 的 5 项定向 Chromium 用例和 22 项单测通过，覆盖只读、正式编辑、浏览器草稿、Creative 切入及发布。看过 1003 和 1920 px 的长商品名及素材截图，复核了最终素材布局切换阈值。修正既有只读测试中已过时的商品不可用文案断言，并在异步重绘时重新定位可见名称。类型、脚本语法和差异检查通过。真实品牌活动记录待验。
+
+
+### 2026-12-09 · Brand Hub 和消费者流程审计
+
+- 需求与范围。找出按现行规格应能进入下一步却卡住的流程。按菜单合同及消费者对接逐项核对，使用 4180、5173、Chrome、受控数据和登记测试卡。业务实现保留当前工作区状态。
+- 实操与证据。记录 Amazon Quikr 商品不可跳转、DTC 问卷任务单次 503 后恢复并进入问卷、旧 Reorder 已完成问卷仍返回。消费者五页实卡计时为 19／20 次在一秒内，另核对真实 Audience 查询。后台真实账号和外部服务依赖继续待验。执行结果、复现及覆盖见[流程卡点审计](qa-flow-blockers-2026-12-09.md)。
+
+### 2026-12-09 · 隔离 QA 登录入口恢复
+
+- 需求与复现。用户在日常 4180 的品牌登录页收到 Invalid login credentials。常规环境健康检查通过，既有隔离 QA 运营凭据在日常认证项目被拒绝、在隔离项目验证通过。隔离入口返回 502，候选的 Unix socket 拒绝连接。按已登记的独立 QA 候选安排检查当前本机服务。
+
+- 恢复与验证。保留日常 4180 服务，换出不可连接的旧 socket 并启动原隔离候选进程，继续使用原 HTTPS 入口。隔离候选标记和日常 `/ready` 均为 200。Chrome 验证访客 Orders 回跳、错误密码 401、有效 QA 凭据登录 200、回到 Orders 并读到 MOSH QA 工作区。登录、退出、工作区路由和环境隔离定向测试 64/64 通过。
+
+### 2026-12-09 · D02 Brand identity 移除 Use initials
+
+- 需求与规格。按 Brand identity 按钮批注移除首字母操作，核对已有上传、替换、保存及自动回退。已登记开发清单和本版范围。
+- 失败测试。4180 Chromium 上传 Logo 后仍能找到 Use initials，新增按钮缺席断言失败。
+- 实现。`insights.js` 移除按钮和清除事件，`insights.css` 保持上传按钮按内容对齐。保存测试核对已保存 Logo 继续读回，取色测试分别验证空 Logo 与透明 Logo 的状态。
+- 实操。4180 VOLTERRA DTC 直达及经侧栏进入 Brand identity，VOLTERRA 字段出现为 618／94 ms。实际已保存 Logo 可见，按钮只有 Replace logo。
+- 验证。`node docs/design/brand-hub-v1.1/brand-identity-defaults.check.cjs` 和 `node --test docs/design/brand-hub-v1.1/identity-colors.check.cjs` 通过，覆盖上传、替换、保存、回退和取色。脚本语法和差异检查通过。
+
+2026-12-09 · D08 全局顶部面包屑。按用户要求移除 Brand Hub 共用页头的面包屑。开发清单和本版范围已登记，取代 D08 顶部完整层级及 D07 Survey 顶部名称的约定，继续保留页面内返回和渠道控件。
+2026-12-09 · D08 浏览器回归测试先失败。navigation-v11 在 Analytics 首屏检测到 1 个全局面包屑，期望为 0。
+2026-12-09 · D08 共用页头实现。hub.js 去掉面包屑生成和渲染，hub.css 去掉对应样式并保持渠道右对齐，resources.js 移除仅供面包屑使用的 Survey 名称查找。
+2026-12-09 · D08 实际操作和验证。4180 登录后的 VOLTERRA DTC，Toki 直达 391 ms，从 Integrations 点击进入 878 ms，终点均为 Connected 可见。页面返回有效，Channel DTC 仍在右侧，两条路径均无面包屑。8 项定向 Chrome 检查通过，覆盖订单、批次、Campaigns、Survey、Analytics、Setup Status、DTC/Amazon 切换及 150% 缩放。美东时间回归测试 4 项、npm run typecheck、node --check hub.js 和 git diff --check 通过。
+
+2026-12-09 · F14 Banner 发布确认文案。按 Review 弹窗批注，将正式 Banner 的发布对象和生效说明表格改成一句问句和一句英文说明。已登记开发清单和本版范围，沿用校验及确认发布。
+2026-12-09 · F14 发布文案回归先失败。受控 Chrome 完成商品 Banner 的 Creative 和 Review，点 Publish 后仍读到旧标题，确认测试能覆盖这次替换。
+2026-12-09 · F14 发布文案实现。magnets.js 更新正式 Banner 确认弹窗的标题和正文，banner-creative.check.cjs 验证文案、返回编辑以及确认前后的发布请求。
+2026-12-09 · F14 发布文案实际验收。4180 受控 Chromium 运行 banner-creative.check.cjs 的商品与活动两项，均通过。核对完整英文文案、返回无发布写入、再次确认触发发布。Review 活动链接直达／切入 43／107 ms。node --check magnets.js 及 git diff --check 通过。
+
+2026-12-09 · F14 Banner 发布成功跳转。按用户要求将常规 Review 确认后的详情跳转改为当前渠道的 Banner 列表。已登记开发清单和本版范围。沿用 Setup Status 的专用发布反馈、保存草稿与失败重试。
+2026-12-09 · F14 跳转回归先失败。4180 受控 Chrome 确认发布后仍到带活动 ID 的详情地址，测试要求列表地址。
+2026-12-09 · F14 跳转实现。magnets.js 在发布成功后打开列表，由路由执行一次轻量列表读取。保留草稿详情路径和 Setup 专用完成反馈。商品与活动 Banner 浏览器用例核对发布状态及失败重试。
+2026-12-09 · F14 跳转验收。4180 受控 Chrome 商品、活动和 Setup 发布的四项回归通过。确认后列表可见 Active 或 Scheduled，失败保留 Review，重试成功；发布后仅发起一次轻量列表读取。Active 行发布切入／直达 63／100 ms。node --check magnets.js 与 git diff --check 通过。
+
+2026-12-09 · F14 Default Banner 三点菜单。根据 Banner 列表批注收起独立 Replace。已登记开发清单与本版范围，沿用 Default Banner Creative 编辑地址、保存和权限。
+2026-12-09 · F14 三点菜单回归先失败。受控 Chrome 在 Default Banner 首行未找到 Actions for Default Banner 按钮。
+2026-12-09 · F14 三点菜单实现。hub.js 为共用操作菜单增加按需保留单项菜单的选项。magnets.js 在默认行使用该选项，Replace 沿用原路由，保存后回到菜单按钮焦点。
+2026-12-09 · F14 三点菜单实操和验证。4180 VOLTERRA DTC 实点菜单、Replace 和 Cancel，列表与编辑地址符合规格。4 项 Banner Creative 和 1 项共享列表操作 Chrome 用例通过，覆盖 809–1920 px、150% 缩放、键盘返回焦点和 Amazon 读回。hub.js、magnets.js 脚本语法及差异检查通过。
+
+2026-12-09 · F14 Default Banner 编辑页。按用户批注移除重复的 Creative 标题行，延续 F14 对 Banner 向导的标题精简，独立编辑页沿用 Default Banner 主标题。已登记开发清单和本版范围。
+2026-12-09 · F14 标题回归先失败。Chrome 进入编辑页后仍发现一个 Creative 标题。
+2026-12-09 · F14 标题实现。magnets.js 沿用共用面板隐藏标题的选项，去掉 Default Banner 上方的 Creative 标题行和占位。
+2026-12-09 · F14 标题实际验收。4180 VOLTERRA DTC 直达及三点菜单 Replace 均显示 Default Banner 页头、已存 Shop now 和图像预览，无 Creative 标题容器。字段直达／切入 373／413 ms。banner-creative.check.cjs 四项通过，脚本语法与差异检查通过。
+
+### 2026-12-09 · D07 Upcoming Survey 直接编辑
+
+- 需求与规格。按 Survey 列表批注，允许 Upcoming 原卷直接编辑。开发清单和本版范围已登记，取代「2026-12-02 · D07 问卷启停与同一问卷判定实施」的先撤回后编辑规则。沿用相同 ID、排期发布状态和正式答卷保护。
+- 红测。4180 Chrome 点击 Upcoming 问卷名称后没有可编辑的名称字段。真实保存 SQL 在本机 PGlite 对同一 Upcoming ID 返回只读错误（55000）。两处回归均按预期失败。
+
+2026-12-09 · 美东时区缩写。按 Survey 两处批注检查正式 Brand Hub 及消费者界面，确认当前排期仍有通用 ET，已存时间由 America/New_York 转换。规格登记 EST／EDT 按日期显示，并沿用上次统一时区的实际时间、纯日期及接口规则。
+2026-12-09 · 美东缩写回归先失败。Chrome 的冬夏 Survey 输入仍显示 ET，定向 Vitest 也确认共享时间工具尚未暴露实际缩写。
+2026-12-09 · 美东缩写实现。共享时间工具从实际时间提取 EST／EDT，共用排期标签随输入更新。Survey、两处促销表单、Banner、Analytics 和 Community 的显式标识均已接入。消费者现有时间格式器已指定美东并输出正确缩写。
+- 实现。`resources.js` 在允许编辑的 Upcoming 行提供 Edit survey，复用原卷编辑器和保存入口。新迁移 `20261209043439_hommio_edit_upcoming_survey.sql` 在现有事务内开放 Upcoming 保存，保留排期发布状态和历史锁。库表文档已对齐。
+2026-12-09 · D07 Upcoming Survey 实操。4180 VOLTERRA DTC 在 Find your favorite flavor 行实点名称及 Edit survey，确认同一原卷题目、已存名称、原开始时间和 Upcoming 状态。列表直达／侧栏 562／846 ms，编辑页直达／名称／菜单 476／97／115 ms。
+2026-12-09 · D07 Upcoming Survey 验证。5 项定向 Chrome 通过，受控原卷实际改题干、名称和结束时间，保存、重开和开始时转只读。受控编辑直达／列表 109／97 ms。受众回归覆盖 809／1280／1920 px 和 150% 缩放及两渠道。隔离 PostgreSQL 执行迁移和保存 RPC，确认同 ID 保留排期、消费者开场前不可见、无效排期回滚、开始后拒绝写入及历史答卷保护。20 项 Vitest、类型、脚本语法和差异检查通过。额外运行的 4178 时代 file 原型生命周期检查仍有 4 项失败，涉及已删除的顶栏面包屑和旧排期、跨标签页样例。共享数据库尚未应用迁移，真实保存待验。
+2026-12-09 · 美东缩写实操。4180 VOLTERRA DTC 实填 Survey 的冬季和夏季时间，分别显示 Start time (EST) 与 End time (EDT)，Audience 的 Last checked 显示 EST。Banner 跨季显示两种缩写，Analytics 本月范围显示 EST。实际账号只读和临时表单，未提交。
+2026-12-09 · 美东缩写验证。8 项定向 Chrome 用例和 1 项 Amazon 促销端到端用例通过，覆盖空值、编辑、已存 Survey 和结果、Community 生效日、促销送出的 UTC 时间点及 150% 缩放。5 项 workspace-time Vitest、npm run typecheck、改动脚本语法和 git diff --check 均通过。
+
+2026-12-09 · D07 问卷提交间隔。按用户批注把 Days between submissions 和说明归入第 4 区。已核对 D07 Configure survey 四区记录，更新开发清单和本版范围，沿用存量提交间隔、默认值及校验。
+2026-12-09 · D07 提交间隔回归先失败。受控 Chromium 的 Schedule 仍检测到一处 Days between submissions。
+2026-12-09 · D07 提交间隔实现。resource-operations.js 复用原控件和说明，resources.js 将其放到第 4 区的完成条件旁。排期只保留开始与结束字段。
+2026-12-09 · D07 提交间隔验收。4180 受控 Chrome 的 5 项定向用例通过，实点新建、配置、审核、保存和重开。DTC 7 天与 Amazon 14 天均从第 4 区保存并读回，Schedule 无该字段。DTC 已存名称直达／列表切入 132／81 ms。两处脚本语法和 git diff --check 通过。
+
+2026-12-09 · D07 Survey 无结束日期。按发布报错批注，更新开发清单与本版范围，结束时间留空存 NULL。替代 D07 旧起止时间必填约定，保留开始时间、已有结束时间及受众等校验。
+2026-12-09 · D07 无结束日期回归先失败。4180 受控 Chrome 仍要求起止时间，隔离 PostgreSQL 的真实发布事务返回未来结束时间必填错误（22023）。
+
+2026-12-09 · D07 Survey 编辑页底部操作。按 Upcoming 编辑页批注，将末尾 Publishing 区域改为可直接点击的保存或发布按钮。草稿共用新建发布确认，Upcoming 和 Paused 保存原卷。开发清单和本版范围已登记，取代 12 月 7 日 D07 既有编辑页状态选择约定。
+2026-12-09 · D07 无结束日期实现。前端区分必填开始与选填结束，确认、列表和详情解释无截止时间。后端使用 NULL，迁移覆盖发布、暂停恢复、消费者与 Toki 资格、Campaign 交卷及预览，沿用既有问卷及权限。
+2026-12-09 · D07 底部操作回归先失败。4180 受控 Chrome 分别打开 Upcoming 和已保存草稿。表单末尾找不到 Save survey 和 Save draft，两项均触发新增断言。
+2026-12-09 · D07 底部操作实现。resources.js 在编辑详情使用现有页尾操作样式，保存 Upcoming 原卷。已保存草稿通过同一发布确认和事务提交现有 ID 与修订。浏览器用例同步按页尾操作验收。
+2026-12-09 · D07 底部操作实操。4180 VOLTERRA DTC 打开 Find your favorite flavor，页尾的 Save survey 可达。实点空名称验证 Enter a survey name.，重开读回原值。真实名称直达 7858、2147、2284 ms，名单切入 284 ms，含应用内浏览器操作耗时。真实直达超过一秒。
+2026-12-09 · D07 底部操作验证。8 项定向 Chrome 用例分批通过。首轮 4 项因页面加载超时或绘制时限失败，单批复测通过。覆盖 DTC、Amazon、809–1920 px、150% 缩放、已存 Upcoming 原卷保存及已存草稿取消确认与原地发布。15 项 Vitest、类型检查、脚本语法和差异检查通过。真实 Upcoming 写入待共享库迁移后验收。
+2026-12-09 · D07 无结束日期验证与应用。4180 受控 Chrome 4 项通过，覆盖开始必填、结束留空、立即／安排发布、失败重试、列表状态和存量编辑。隔离 PostgreSQL 生产函数回归、9 项 Admin Surveys Vitest、类型检查、脚本语法和差异检查通过。经用户授权应用共享库迁移 20261209044919。本地文件名与登记版本一致。7 个相关函数的角色授权与应用前一致。共享库回滚事务验证 DTC 和 Amazon 发布、暂停、恢复及 DTC 预览资格，测试问卷保留数为 0。
+
+2026-12-09 · D07 Survey 配置必填标记。按 Configure survey 批注登记必填红星、逐步检查、字段旁提示和焦点位置。保留 D07 无结束时间约定及已存草稿编辑行为。
+
+2026-12-09 · D07 Upcoming 保存报只读。4180 的 VOLTERRA 原卷尚未开始，历史答卷为零，真实保存被数据库旧权限拒绝。共享库已支持无结束日期，Upcoming 编辑迁移尚未登记。本次部署修复需保留共享库现行空结束日期规则。
+2026-12-09 · D07 必填回归先失败。Chrome 点 Review survey 后名称的提示在页尾，缺项未被标记为无效，也未定位到字段。
+2026-12-09 · D07 Upcoming 保存修复与验证。在隔离 PostgreSQL 按共享库顺序复现旧函数返回只读，应用迁移后同 ID 保存通过，无结束日期、Active 只读和答卷历史保护均通过。4180 使用的共享库已应用并登记 20261209043439，回读核对保存函数与服务角色权限。
+2026-12-09 · D07 Upcoming 保存实操。在 VOLTERRA DTC 保留原报错表单并重试 Save survey，约 1.6 秒显示 Survey saved，原页仍显示 Upcoming。共享库确认原 ID、DTC 和未来排期，修订由 1 更新为 3，仍有 2 道题。13 项定向 Vitest、类型和差异检查通过。
+2026-12-09 · D07 必填实现。Survey 名称、开始时间、受众配置及完成规则使用红星。按批次和筛选的必填随选择显示。Review 按钮和顶部步骤共享校验，字段旁显示原因并移动焦点，修正时清除提示。
+2026-12-09 · D07 必填实际验收。4180 VOLTERRA DTC 检查名称红星和两条 Review 入口的缺项提示及焦点，完成必填后可进入审核，结束时间保持可空。配置切入 317 ms。受控 Chrome 10 项通过，包含按批次缺项、筛选缺项、预览、草稿与排期保存。脚本语法与差异检查通过。
+
+2026-12-09 · D19 Products 搜索框。按 DTC Products 批注将占位文案定为 Search Product。已登记开发清单和本版范围，沿用目录搜索规则。
+2026-12-09 · D19 占位回归先失败。Chrome 实际读到 Search product catalog。
+2026-12-09 · D19 占位实现。resources.js 仅更新 DTC Products 页头的搜索占位，既有搜索标签和匹配逻辑继续使用。
+2026-12-09 · D19 占位实际验收。4180 VOLTERRA DTC 显示 Search Product，实输 VT-001 命中 Citrus Orbit。首条商品直达／侧栏切入 504／508 ms。6 项 Chrome 及脚本语法、差异检查通过。
+
+2026-12-09 · F10／D19 Quikr 域名提示去重。按 Destination Link 批注，域名未验证时只保留包含域名的一句错误，沿用 Check store domains 入口和保存校验。开发清单与本版范围已登记，细化 12 月 8 日「Quikr DTC 链接校验和店铺域名」。
+2026-12-09 · F10／D19 Quikr 域名提示回归先失败。4180 受控 Chrome 按具体域名找到错误后仍检测到一条重复标题。
+2026-12-09 · F10／D19 Quikr 域名提示实现。quikr-destinations.js 将带域名的错误直接作为列表提示，编辑预校验继续引用同一文案。
+2026-12-09 · F10／D19 Quikr 域名提示实操与验证。4180 VOLTERRA DTC 的 Order support 显示唯一一条 11111.com 未验证原因。实点 Check store domains 进入 Shopify 域名区，Quikr 已存错误直达／侧栏切入 411／529 ms。两项定向 Chromium、12 项 Vitest、类型、脚本语法及差异检查通过。
+
+### 2026-12-09 · DS01 应用 Shopify Settings 视觉规范
+
+- 需求与规格。按用户要求将独立视觉规范用于 Hommio Brand Hub。查阅 DS01 白底、CTA、品牌色与控件约定，更新开发清单和本版范围。只改样式和字体资源，所有业务契约继续沿用现行行为。
+- 失败测试。4180 的 Chrome 实际读到白色侧栏，新规范要求深色侧栏，定向视觉回归先失败。
+- 实现。更新 V1.1 共用变量和工作区样式，统一外壳、按钮、输入框、表格与弹层，并应用到 Integrations、Points、Campaign 页脚。通过现有静态资源路径加载 ShopifyInter。保留卡片与弹窗触发、页面导航、业务读写、权限判断及已有品牌主题代码。
+- 实操。4180 Chrome，1470 px，已登录 DTC。SKU 搜索从 22 条缩到 1 条，打开并取消商品同步。实点订单详情和返回，检查问卷列表与 Shopify 连接状态。现有账号的渠道固定为 DTC，Amazon 通过已有流程和测试数据验收。
+- 首字段耗时。观察首个已存业务字段绘制，直达／侧栏切换分别为 Products SKU 985／418 ms、Orders 数量 590／502 ms、Survey 标题 527／387 ms、Integrations Shopify 连接状态 903／49 ms。Products 重测直达 436 ms。Orders 三次直达复测为 1066／426／395 ms，保留一次超过 1 秒的结果。
+- 回归。20 项定向 Chrome 测试、59 项 Vitest、typecheck 和 diff 检查通过。Chrome 含 809、1440、1920 px 与 150% 缩放，覆盖两渠道、登录、商品、订单、Points 与 Integrations。另两条旧测试中的 Open preview、Membership Connections 定位超时，切回提交中的旧 CSS 仍可复现。
+
+2026-12-09 · DS01／DTC RealVoice Discovery 提示区域及摘要。按两处浏览器批注，用浅色标明独立提示区，先展示本轮状态和新增数，关联 View results，把开始和结束时间作为一组。补充开发清单、本版范围、项目约定及设计规范，细化 12 月 8 日 Discovery 执行周期和规则自动沿用提示。
+2026-12-09 · DS01／DTC Discovery 摘要回归先失败。4180 Chromium 测到新增结果排在开始时间后方，与更新后的层级不符。
+2026-12-09 · DS01／DTC Discovery 提示区实现。community.js 将状态及新增数置于摘要，以标签和值配对展示时间。community.css 将结果入口与摘要对齐，并为运行、规则说明、周期变更和读取错误分别应用浅色语义底色。
+2026-12-09 · DS01／DTC Discovery 实操。4180 VOLTERRA DTC 读取完成态与 2 new posts，实点 View results 进入该轮 2026-12-08 内容库。Change Rules 的生效提示有浅底色，可取消返回。真实直达 13,235／839 ms，侧栏切入 939 ms，含应用内浏览器控制耗时，首次打开超过一秒。
+2026-12-09 · DS01／DTC Discovery 验证。4 项定向 Chrome 和 9 项状态 Vitest 通过，覆盖 809／1280／1920 px、150% 缩放、真实美东跨日、零新增、缺时间及轮次切换。类型、脚本语法和差异检查通过。扩展检查中 1 项旧 Chrome 和 5 项 Content Library API 日期断言仍按上海日期预期，与现行美东日期不同。
+
+2026-12-09 · D08 DTC RealVoice 工作区标题。按两处页头批注，将 RealVoice 一级标题放在页签上方，页签直接标明 Discovery 或 Content Library。开发清单与本版范围已登记，细化 12 月 8 日平级页签的标题层级。
+2026-12-09 · D08 RealVoice 标题回归先失败。4180 Chromium 在 Discovery 实际读到一级标题 Discovery，预期为 RealVoice。
+2026-12-09 · D08 RealVoice 标题实现。community.js 提升共用 RealVoice 页头到两枚页签之前，community.css 调整标题至页签的间距。浏览器测试用已选页签确认切换状态。
+2026-12-09 · D08 RealVoice 标题实操和验证。4180 VOLTERRA DTC 实点两页，核对唯一 RealVoice 一级标题在页签上方、键盘切换及当轮 View results。Discovery 已存结果直达／页签 1377／814 ms，当轮首帖直达／View results 915／1313 ms，含浏览器操作耗时。6 项定向 Chrome 在 809／1280／1920 px 和 150% 缩放通过。类型检查、脚本语法及差异检查通过。
+
+2026-12-09 · F07 Product order 隐藏不可用评分排序。按 More 页下拉菜单批注，当前评分不可用时移除置灰选项。开发清单和本版范围已登记，细化原评分可用性与回退约定。
+2026-12-09 · F07 评分选项回归先失败。受控 Chrome 在没有合格评分时读到第三个原置灰选项，预期下拉只有两个可选规则。
+2026-12-09 · F07 评分选项实现。featured-products.js 按既有资格过滤评分选项，已存评分规则触发回退时显示实际顺序，打开设置时数据库继续记录原首选规则。
+2026-12-09 · F07 评分选项实操及验证。4180 VOLTERRA DTC 下拉只显示两条可选规则，实选价格排序后 Save rule 可用。已存 Hommio recommendations 直达／侧栏 421／529 ms。两项 Chromium 检查及 Shopify 评分与商品同步的隔离库用例通过，覆盖合格评分可选、已存评分回退与显式保存。类型、脚本语法及差异检查通过。
+
+2026-12-09 · DS01 Brand Hub 页头 Preview。按 More 页批注统一当前对象与整页预览的可见操作位置，核对 F07、D07、Recipe 页头、Default Banner 与单批次配置。登记开发清单、本版范围及页头组件规则。行级预览、预览导航和 SN 表单各自随对应对象或输入布置。
+2026-12-09 · DS01 Preview 位置回归先失败。4180 Chrome 在 More 页头找不到 Preview 链接，在 New Survey 页头找不到可直接点击的 Preview 按钮。
+2026-12-09 · DS01 Preview 位置实现。hub.js 用共用页头参数渲染 Preview，hub.css 保持右对齐。接入 More、Survey、Recipe、Default Banner、单批次配置及样例 Membership，复用已有预览行为。Recipe 保存与发布并入同一页头行并沿用滚动可达的行为。
+2026-12-09 · DS01 Preview 实操。4180 VOLTERRA DTC 点通 More 商品区定位、Survey 试答及回到原卷、Default Banner 手机预览。Recipe 新建页实看统一页头，存量菜谱预览和返回用测试数据。批次与 Membership 样例也从页头打开预览并返回原页。
+2026-12-09 · DS01 Preview 验证。`node --test --test-concurrency=1 --test-name-pattern='Product order stays|Shopify product rules|Default Banner stays first|Sample batch configuration|live DTC Survey saves|read-only survey header shows Preview|Recipes preserves edits'` 对五个对应浏览器文件执行，8 项通过。独立 Recipe 草稿预览通过，类型、脚本语法与差异检查通过。扩展问卷检查仍有手机框选项点击间歇失败，以及受众试算 POST、旧面包屑和旧配置流程的断言失败。直达、切入及样例的数据条件记录在开发清单。
+
+2026-12-09 · F05 Preview 画像卡片的桌面留白。按 Cardholder profile 批注检查卡片边缘、选项与摘要。已登记开发清单和本版范围，沿用 F05 的只读 Audience、Banner Draft 和消费者手机框。
+2026-12-09 · F05 卡片留白回归先失败。`tests/dashboard/profile-preview-layout.check.cjs` 在 809 px 测出标题与边缘距离为 0 px，预期至少 16 px。
+2026-12-09 · F05 卡片留白实现。`profile-preview.css` 让画像整卡统一左右与底部内边距，标题增加上方留白，紧凑双栏为选项多留 16 px，沿用容器宽度切换单栏。
+2026-12-09 · F05 卡片留白实操。4180 VOLTERRA DTC 实选 Audience 1、查看范围与筛选、切回 All。1280 px 时两侧与底部各 23.6 px，未出现横向滚动。真实 Banner CTA 直达 585 ms，侧栏切入 798–1350 ms，含浏览器控制耗时。真实账号无草稿。
+2026-12-09 · F05 卡片留白验证。`node --test tests/dashboard/profile-preview-layout.check.cjs` 4 项通过，覆盖 690–2560 px、150% 缩放、窄窗单栏、草稿切换、键盘操作和分别重试加载。`npm run typecheck` 与 `git diff --check` 通过。
+
 2026-12-09 · F03 移除食谱描述生成按钮。按 Edit Recipe 的 Description 批注移除 Generate with AI，取代 12 月 3 日「F03 Recipes 单页编辑与发布」的描述建议确认。开发清单和本版范围已登记。运营仍可手动输入并保存已有或新建食谱的描述。
 2026-12-09 · F03 描述按钮回归先失败。4180 受控 Chromium 打开已保存食谱，读到 1 个 Generate with AI 按钮，预期 0 个。`recipe-editor.check.cjs` 同时覆盖新建手填、手填后保存并读回和桌面布局。
 2026-12-09 · F03 描述按钮实现。recipe-editor.js 移除生成按钮、建议和相关前端事件，recipe-editor.css 清除对应样式。Description 继续使用共用表单字段，既有读取、保存及服务端合同沿用。
+
+2026-12-09 · F05 Preview 手机视口比例。按 Consumer’s View 批注将独立预览视口改为 9∶19.5，取代 F05 沿用的 9∶16。开发清单和本版范围已登记，沿用已发布内容、模拟画像和手机底栏。
+2026-12-09 · F05 手机视口回归先失败。`profile-preview-layout.check.cjs` 在 809 px 实测 iframe 宽高比 0.5625，预期 0.4615。
+2026-12-09 · F05 手机视口实现。`profile-preview.css` 按预览栏宽度计算手机宽度，沿用 352 px 上限。视口宽高比设为 9∶19.5，矮窗口可垂直滚动到框底。
+2026-12-09 · F05 手机视口实操。4180 VOLTERRA DTC 在 1280 × 720 中测得视口 352 × 762.66 px，滚到框底，实点 Shopping List 并返回 For You。真实 Banner CTA「Shop now」直达／侧栏切入 479／756 ms，含浏览器控制耗时。
+2026-12-09 · F05 手机视口验证。`node --test tests/dashboard/profile-preview-layout.check.cjs` 4 项通过。`npm run typecheck` 与 `git diff --check` 通过。
 2026-12-09 · F03 描述按钮实操。4180 VOLTERRA DTC 实际草稿的新建和编辑页均无 Generate with AI，手填新建描述后丢弃试填，原草稿 250 字符完整读回。首次通过浏览器刷新落到列表，随后直达编辑与列表进入都正常，已存描述可见的操作上界为 522／793 ms。受控 Chrome 手填、保存、重开读回通过，直达／列表切入 111／65 ms，覆盖 809、1280、1920 px 和 1150 px／150% 缩放。
 2026-12-09 · F03 描述按钮验证。`node --test docs/design/brand-hub-v1.1/recipe-editor.check.cjs` 6 项通过。`npm test -- tests/dashboard/recipe-editor.test.ts tests/dashboard/admin-recipes.test.ts` 8 项通过。`npm run typecheck`、脚本语法和差异检查通过。
 
@@ -5293,14 +5512,28 @@
 
 2026-12-09 · F03 已保存食谱进入 Settings → Preview。按页头按钮批注，将食谱预览统一接到侧栏 Settings → Preview，并沿用前序要求，只显示已保存版本。取代 12 月 3 日编辑器打开未保存快照及旧上下文页的约定。开发清单和本版范围已登记。
 2026-12-09 · F03 食谱预览回归先失败。4180 受控 Chrome 实点后仍进入 /brand/magnets/context-preview。接口测试显示临时清单缺品牌、渠道和预览号，草稿仍被消费者过滤，旧接口还接受未保存快照。
+
+2026-12-09 · DS01／DTC RealVoice Content Library 规则区和表头。按三处浏览器批注，细化 12 月 8 日「DTC RealVoice 规则概览与按日内容库」。已登记开发清单和本版范围。4180 VOLTERRA DTC 复现规则区及表头为白色，展开按钮仅 16 px 高并呈浅粉色。规则容器复用浅蓝灰信息背景，三列表头使用可与白色页面区分的浅灰。
 2026-12-09 · F03 食谱预览实现。Recipes 的页头及行操作传已保存 ID 到 Settings Preview。浏览器未保存时禁用按钮；服务端拒绝编辑快照，临时只读清单补齐身份及草稿可渲染标记。更新消费者合同及库表用法。预览直达在静态页启动同一个已鉴权请求，Settings 默认 For You 继续沿用原读取。
 2026-12-09 · F03 食谱预览实操。4180 VOLTERRA DTC 已发布的 Orange Equinox 实际手机框显示保存数据；确认侧栏选中、刷新仍是同一道食谱、返回编辑、修改置灰、丢弃后恢复。消费者 5173 按交接约定恢复到同一 4180 代理。编辑页已存名称直达／列表切入 396／491 ms，点击到预览标题 561 ms，提前读取后直达 975／703／627 ms。草稿用受控写入和消费者页面验收。
 2026-12-09 · F03 食谱预览验证。Recipes 定向 Chromium 7 项、定向 Vitest 69 项、类型检查及差异检查通过。扩展 Survey 案例在点击单选时偶发失效，随后复测在受众试算 POST 的原断言失败，加载修改前 engagement-preview.js 的对照也复现试算 POST 断言失败。
+2026-12-09 · DS01／DTC Content Library 回归先失败。`community-steps.check.cjs` 在白色品牌主题下实际测到规则区未着色、标题窄色条与过矮的操作区，以及三列白色表头。
+2026-12-09 · DS01／DTC Content Library 实现。`community.css` 将规则背景移到完整区域，标题和正文共用左右各 16 px 的留白。标题操作区最小 44 px，保留键盘焦点。Discovered posts 使用浅灰表头，复用现有列、规则折叠和平台筛选。
+2026-12-09 · DS01／DTC Content Library 实操。4180 VOLTERRA DTC 的 12 月 8 日规则整块显示浅蓝灰，三列表头均为浅灰，实点折叠、键盘展开、YouTube 筛选与帖子详情。真实首帖直达 992 ms，页签切入 12 月 9 日首帖 950 ms，切回 12 月 8 日首帖 1017 ms，均含浏览器控制开销。
+2026-12-09 · DS01／DTC Content Library 验证。`community-steps.check.cjs` 三项定向 Chrome 测试通过，覆盖 809／1280／1920 px 和 1150 px／150% 缩放。受控首帖直达／页签切入／日期切换为 123–191／48–66／47–49 ms。`npm run typecheck`、`node --check` 与 `git diff --check` 通过。
+
+2026-12-09 · DS01 全站表格表头底色。按用户要求将 RealVoice 的浅灰表头扩展至当前 Brand Hub 的 DTC／Amazon 工作区。核对 12 月 8 日表格列说明和 12 月 9 日 RealVoice 表头、共享视觉规范。已登记开发清单和本版范围。共用表头与订单明细、积分规则等局部样式统一使用浅灰色，品牌辅助色为白色时仍要显示底色。
+2026-12-09 · DS01 全站表头回归先失败。4180 Chrome 复现白色主题下 Survey 表头为白色，Quikr、导入弹窗、积分获取规则及订单明细仍为旧灰色。旧文件入口的订单样例未加载业务字段，改在 4180 现行订单列表进入明细，复现同一表头断言失败。
 
 2026-12-09 · F03 食谱列表行 Preview 使用标准地址。按列表批注明确 `/brand/settings/preview` 无 URL 参数。细化上一条「已保存食谱进入 Settings → Preview」的行菜单地址，保留所选已保存食谱、刷新及 Back to Recipes。开发清单及本版范围已登记。
+2026-12-09 · DS01 全站表头实现。`tokens.css` 和 `hub.css` 为每个列头单元格应用共同浅灰色。删除 `community.css`、`magnets.css` 和 `points.css` 的局部底色覆盖，保留正文行标题样式。在设计系统补记表头令牌及用法。
 2026-12-09 · F03 列表标准地址回归先失败。4180 受控 Chromium 点击行菜单，实际地址带 mode、id 和 from，预期为 /brand/settings/preview。
+2026-12-09 · DS01 全站表头实操。4180 VOLTERRA DTC 检查 Quikr、订单列表和订单明细，所有列头为 `#f1f1f1`。实际切换侧栏、打开订单明细并用键盘查看及关闭 Quikr 表头说明。以已存关键词及订单数量计，三处直达／切入为 441／517、789／75、585／143 ms，均含浏览器控制开销。Amazon 使用受控数据。
+2026-12-09 · DS01 全站表头验证。10 项定向 Chrome 回归通过，包含白色品牌主题、明细、导入、积分、排序、表头帮助、行标题和横向滚动。受控主清单首字段直达／侧栏切入为 147–608／47–105 ms，Products 为 186–609／62–81 ms，Setup Status 已存 Shopify Connected 为 124–421／111–148 ms。正式与旧路由入口 Vitest 57 项、`npm run typecheck`、`node --check` 和 `git diff --check` 通过。
 2026-12-09 · F03 列表标准地址实现。行菜单经 Hub 导航将所选食谱、品牌和渠道记入当前浏览记录，URL 使用 Settings Preview 原地址。刷新按浏览记录提前读取并加载共享食谱预览，默认 For You 不使用行选择。已同步消费者接口说明和菜单范围。
 2026-12-09 · F03 列表标准地址实操及验证。4180 VOLTERRA DTC 实际打开 Orange Equinox，验证无参数地址、侧栏选中、刷新、回到 Recipes、直接侧栏打开 For You。独立标签点击／两次刷新为 869／996／1040 ms，含浏览器控制耗时。另一次刷新超过一秒。7 项食谱 Chromium 及最后变更后定向复跑通过，66 项 Vitest、类型、脚本语法和差异检查通过。
+
+2026-12-09 · D02 Logo 推荐色作为选择器初始值。按 Brand identity 批注，更新 12 月 7 日「Logo 推荐色和选色确认」及 12 月 8 日「Brand appearance 紧凑布局」。已登记开发清单和本版范围。推荐色自动填入未设置的颜色控件，保留已保存及手动值，删除独立推荐行，沿用原取样、确认和保存流程。
 
 2026-12-09 · F03 编辑页 Preview 使用标准地址。按编辑页页头批注沿用列表行的 /brand/settings/preview 无参数入口。开发清单和本版范围已登记，编辑页需先保存，返回同一食谱。
 2026-12-09 · F03 编辑页标准地址回归先失败。4180 受控 Chromium 点击编辑页的 Preview，实际地址仍带 mode 和 id，与指定地址不符。
@@ -5334,3 +5567,67 @@
 2026-12-09 · D02 侧栏 Logo 居中。按 809 px Analytics 批注，将 Logo 链接及图像在各自容器内横向居中。已登记开发清单和本版范围，沿用原尺寸、白色透明呈现及返回 Analytics。
 2026-12-09 · D02 居中回归先失败。受控 Chrome 在 809 px 测得图像中心与侧栏中心不重合。
 2026-12-09 · D02 居中实现与验证。`hub.css` 居中放置电脑端链接和等比例图像。4180 VOLTERRA DTC 实测中心偏差 0 px，Logo 仍为透明白色，实点返回 Analytics。3 项视觉及 1 项导航 Chrome 通过，覆盖两渠道、桌面宽度和 150% 缩放。`git diff --check` 通过。
+
+2026-12-09 · D02 推荐色默认值回归先失败。Chromium 上传双色 Logo 后仍找到两条独立推荐行，预期为零条，并在下一步要求两个颜色选择器显示取样值。
+2026-12-09 · D02 推荐色默认值实现。`identity-colors.js` 和 `insights.js` 按字段为未设置的颜色填充 Logo 取样值，保留已保存或手动确认的值。推荐色可从选择器内的色板选用，移除原独立推荐样式。保存等待仍适用的取样结果，沿用现有保存与主题刷新。首次运行旧验收脚本发现此前全站视觉已将默认 CTA 改为黑色，更新旧棕色断言以验证未保存的选色仍不改变主题。
+2026-12-09 · D02 推荐色默认值实操。4180 VOLTERRA DTC 无独立推荐行，选择器的 Logo 色板首项分别为 #041C34 和 #CDD2D6。实际确认主色到草稿、取消辅助色并重新进入，已保存主色 #F51B50 仍正常读回。已存主色直达／侧栏为 502／118 ms，含浏览器操作。
+2026-12-09 · D02 推荐色默认值验证。`identity-colors.check.cjs` 两项和 `brand-identity-defaults.check.cjs` 通过，覆盖双色、单色、透明、延迟取样时保留手动主色与等待默认辅助色、点击确认后保存及两渠道读回。受控已存品牌值直达／切入为 113／32 ms。7 项相关 Vitest、`npm run typecheck`、脚本语法和 `git diff --check` 通过。
+
+2026-12-09 · DS01 RealVoice 帖子表格圆角。按 Content 表头批注，对齐 Products 与 Quikr 的共用圆角。核对 12 月 4 日 Quikr 圆角及 12 月 9 日 RealVoice／全站表头记录。已登记开发清单和本版范围，沿用现有浅灰表头、日期、筛选及详情。
+2026-12-09 · DS01 RealVoice 圆角回归先失败。4180 Chromium 打开当日帖子表，四角实测为 0 px，共用面板规范为 20 px。
+2026-12-09 · DS01 RealVoice 圆角实现。`community.css` 将共享面板圆角应用到现有横向滚动容器，用容器裁切表头和表格，不改变行列及数据路径。
+2026-12-09 · DS01 RealVoice 圆角实操。4180 VOLTERRA DTC 观察浅灰表头两角裁切、实点 Instagram 筛选及清除、打开和关闭帖子详情、查看前一天后回到当日。真实首帖直达为 1249／824／811 ms，页签切入为 822 ms，均含浏览器操作，首次超过一秒。
+2026-12-09 · DS01 RealVoice 圆角验证。3 项定向 Chrome 回归通过，覆盖表头颜色、圆角裁切、过滤后重建、日期切换、与 Products 同规格的 Quikr 圆角和 150% 缩放。受控首帖直达／页签／日期为 116–162／48–66／47–63 ms。类型检查、脚本语法及差异检查通过。
+
+2026-12-09 · D07／F09 Points 统一配置逐卷奖励。按确认方案取代 12 月 5 日 Survey 内逐卷编辑及 12 月 8 日 Points 跳往 Survey 的配置入口。已登记开发清单和本版范围。Points 逐卷按需读取并与其他编辑原子保存；Survey 的奖励摘要与跳转采用同一问卷 ID 及保存值，继续保护进行中、已结束及已答问卷。
+2026-12-09 · D07／F09 红测。Points 的逐卷查询原先只返回普通动作，包含问卷的保存只更新普通积分。Survey 配置仍输出可编辑积分输入。3 项定向断言按预期失败。
+2026-12-09 · D07／F09 实现。`admin-points.ts` 和 `20261209074417_hommio_points_survey_rewards.sql` 增加按需查询和原子保存，并更新库表文档。`points.js` 在共用编辑器展开逐卷奖励，`resources.js`／`resource-operations.js` 在创建和编辑中显示已存积分，保存问卷后以原 ID 定位 Points，原发布与结算沿用。
+2026-12-09 · D07／F09 共享库迁移。4180 VOLTERRA 打开逐卷奖励确认缺少数据库函数。获得用户授权后核对本机 Supabase URL 与共享项目链接一致，检查相关表、既有发布函数和问卷修订触发器。只应用本次迁移并按登记版本 `20261209074417` 对齐仓库。回读确认服务角色可执行，匿名和普通登录角色无执行权限。
+
+2026-12-09 · F14 从 Banner 列表发布草稿。按用户要求在 Draft 行的 Manage 直接显示 Publish，沿用 12 月 9 日的发布确认与成功后读回列表约定。已登记开发清单与本版范围。发布使用已保存配置和版本，覆盖确认、取消、缺项、权限及失败重试。
+2026-12-09 · F14 列表发布回归先失败。4180 的受控 Chrome 读取已保存草稿，Manage 无 Publish，按钮可见性断言按预期失败。
+2026-12-09 · F14 列表发布实现。`magnets.js` 在可写的正式草稿行增加 Publish，共用确认弹窗、发布接口与列表读回。确认后提交已保存的配置及修订版本，缺少必填资料时给出编辑入口，服务端失败时在列表显示原因。
+2026-12-09 · F14 列表发布实操。4180 VOLTERRA DTC 四条实际草稿均可见 Publish。实点 Peach Dusk 后在列表取消确认，草稿状态保持 Draft。实际直达与侧栏切入计时见开发清单，首次直达超过 1 秒。
+2026-12-09 · F14 列表发布验证。`node --test --test-concurrency=1 docs/design/brand-hub-v1.1/banner-creative.check.cjs` 五项通过，覆盖 DTC／Amazon、缺图、失败重试、只读权限、桌面和 150% 缩放。41 项关联 Vitest、类型检查、脚本语法与差异检查通过。真实品牌只实测确认与取消，提交和状态读回用受控数据验证。
+2026-12-09 · F14 Banner Audience Name 不可重名。按用户补充，在同品牌同渠道的保存草稿和发布中校验。更新 12 月 7 日固定 Audience 1 的默认值，保留历史读回，登记开发清单和本版范围。
+2026-12-09 · F14 Audience Name 回归先失败。API 接受已有名称，隔离 PostgreSQL 未拒绝同名写入，4180 Chrome 发布重名时缺少回到 Audience 的操作，三项测试均按预期失败。
+2026-12-09 · F14 Audience Name 实现。`admin-campaigns-live.ts` 为草稿和发布的命名组返回字段冲突，数据库迁移在活动事务内检查并发写入。`magnets.js` 和 `audience-builder.js` 为新建场景建议名称，重名后回到对应输入或由列表确认框打开 Audience。
+2026-12-09 · F14 Audience Name 实操。4180 VOLTERRA DTC 中四条原草稿已经 Active。打开 Peach Dusk 的 Audience 正常读回历史 Audience 1，直达／列表至 Audience 为 615／805 ms，含浏览器操作。未提交的新建表单填写 Citrus launch 后显示 Citrus launch audience。未编辑或重新发布实际活动。
+2026-12-09 · F14 Audience Name 验证。42 项定向 Vitest、2 项隔离 PostgreSQL、7 项 4180 Chrome、类型、脚本语法和差异检查通过。覆盖两渠道、重名、发布与返回输入、原名称读回及修改重试。迁移未应用共享库。扩展 Audience 布局用例的 Add Filter 底色断言仍失败，加载本次修改前的受众编辑脚本后同样复现。
+2026-12-09 · F14 修复 Banner 保存和 Add Filter。用户要求修复文案更新中遇到的问题。重现共享库保存前查询报 42703，缺少历史 audience_groups；正式发布函数回滚试跑成功。按开发清单更新兼容和历史规则，保留已发布的受众原名并校验新名字。
+2026-12-09 · F14 回归先失败。API 更新已发布文案返回 503；隔离库应用旧迁移报历史列不存在；4180 Chrome 读取 Add Filter 底色为透明。
+2026-12-09 · F14 保存与筛选实现。`admin-campaigns-live.ts` 在缺历史列时按当前列查询，允许复用同一个已发布受众的名称并补充保存超时反馈。迁移在已有写事务检查名称，同次新名称和草稿继续校验。`audience-builder.js` 首条 Add Filter 改用共用灰底按钮。
+2026-12-09 · F14 保存与筛选验证。43 项相关 Vitest、3 项隔离 PostgreSQL、9 项 4180 Chrome、类型、脚本语法及差异检查通过。4180 VOLTERRA DTC 对 Citrus Orbit 实点 Add Filter，检查颜色与新增筛选，名称直达／步骤为 489／482 ms。共享库先按实际数据回滚验证，应用并登记修正迁移 20261209155600 后用服务角色复跑，核对写入、拒绝重名、版本保护及测试回滚。四条 Banner 原排期、受众、Active、Shop now 保留，未留下草稿。
+2026-12-09 · F14／D07 共用受众追加验收。Survey 两项定向 Chrome 通过，覆盖预览、保存重开、DTC／Amazon 和桌面缩放。实际 Banner 一次切入到 Add Filter 完整可操作为 1464 ms，已存名称可见时间另测为 482 ms。
+2026-12-09 · S06 暂时隐藏侧栏 Setup Status。按侧栏底部批注取代 S06 的常驻链接约定，保留原地址、Analytics 里的条件配置入口及引导返回。已登记开发清单与本版范围。
+2026-12-09 · S06 回归先失败。4180 的受控 Chromium 在已配置的 DTC 侧栏找到 1 个 Setup Status 链接，预期为 0。
+2026-12-09 · S06 侧栏实现。`hub.js` 停止渲染底部链接，清理该链接的专用样式。Chrome 验收以原地址和 Analytics 条件入口进入清单，保留渠道切换、权限和既有引导验证。
+2026-12-09 · S06 实操与验证。4180 VOLTERRA DTC 的 Setup 和 Analytics 确认侧栏已隐藏入口，直达仍显示 Shopify Connected。15 项定向 Chrome、65 项定向 Vitest、类型、脚本与差异检查通过，覆盖 DTC／Amazon、权限、现有配置与 150% 缩放。扩展验证另见离线 Recipes 文案等待超时及 Setup API 的 Coupons Import 旧断言差异。真实计时见开发清单。
+2026-12-09 · D02 深色侧栏白色 Logo。按 Citrus Orbit 的 Logo 批注核对原素材，VOLTERRA 图片四角透明，白底来自侧栏样式。更新 12 月 7 日 D02 的侧栏呈现约定，保留上传原图、Analytics 链接与无可用图回退，已登记开发清单和本版范围。
+2026-12-09 · D02 回归先失败。4180 的受控 Chromium 用透明品牌 PNG，确认侧栏底板仍为白色，透明断言按预期失败。
+2026-12-09 · D02 侧栏白色 Logo 实现。`hub.js` 用原图四角的 alpha 判断透明背景，`hub.css` 保留轮廓并在深色侧栏呈白色。不透明、无法读像素和失效图片沿用原有可见图或 Hommio 回退，Brand identity 和消费者继续使用原素材。
+2026-12-09 · D02 实操与验证。4180 VOLTERRA DTC 核对原 Logo 形状、白色和透明背景，实点 Logo 返回 Analytics。3 项视觉 Chromium、品牌外观浏览器回归、7 项 Vitest、类型与差异检查通过。扩展 Products 弹窗底色第一次取样偶发为空，整套复跑通过。真实原图刷新耗时见开发清单，VOLTERRA 侧栏切换为 56 ms。
+2026-12-09 · D02 侧栏 Logo 居中。按 809 px Analytics 批注，将 Logo 链接及图像在各自容器内横向居中。已登记开发清单和本版范围，沿用原尺寸、白色透明呈现及返回 Analytics。
+2026-12-09 · D02 居中回归先失败。受控 Chrome 在 809 px 测得图像中心与侧栏中心不重合。
+2026-12-09 · D02 居中实现与验证。`hub.css` 居中放置电脑端链接和等比例图像。4180 VOLTERRA DTC 实测中心偏差 0 px，Logo 仍为透明白色，实点返回 Analytics。3 项视觉及 1 项导航 Chrome 通过，覆盖两渠道、桌面宽度和 150% 缩放。`git diff --check` 通过。
+2026-12-09 · D07／F09 实操。4180 VOLTERRA DTC 实际问卷 Find your favorite flavor 为 Upcoming、No reward。选 Award points、输入 5 分和每磁贴 10 分上限后取消。点击问卷名称读回相同奖励及 Set reward in Points。深链接直达实际奖励／展开／返回 Survey 摘要 890／722／528 ms，含浏览器操作开销。共享库回滚测试确认未来卷保存并写入同店 Toki 待同步规则，回滚后两条测试记录均不存在。
+2026-12-09 · D07／F09 验证。28 项定向 Vitest、7 项 4180 Chromium、1 项隔离 PostgreSQL、类型检查及脚本／差异检查通过。覆盖草稿成功定位、已有奖励摘要、输入校验、清空后发布、普通积分草稿保留、排期编辑锁、已答与跨品牌拒绝、Toki 同步状态和桌面宽度。共享库验证规则入队并回滚，真实 Toki 顾客入账未触发。
+
+2026-12-09 · D08 Community 显示名称。按用户要求，取代 12 月 7 日「D08 RealVoice 显示名称」约定。开发清单和本版范围已登记。将侧栏、工作区、报表及相关提示统一命名为 Community，沿用现有页签、地址及数据。
+2026-12-09 · D08 回归先失败。4180 Chromium 打开旧报表链接，实际可见标题、辅助技术区域名和侧栏入口均为 RealVoice，预期为 Community。
+2026-12-09 · D08 实现。hub.js 与工作区、资源及 Insights 脚本使用共用 communityLabel，admin-community.ts 的读取失败提示同步。现有浏览器验收同步检查新名称及旧链接。
+2026-12-09 · D08 回归环境修复。Content Library 测试固定测试时钟并验证美东午夜边界。Amazon 示例用例在现有 4180 上载入单独的示例入口，适配只读预览框与历史返回标签并验证原有样例数据、筛选和保存流程。
+2026-12-09 · D08 实操。4180 DTC 刷新带日期和 Instagram 筛选的内容库，浏览器标签、页面标题和侧栏均为 Community，原帖子和筛选正常。实点侧栏、发现页与内容库页签，并在 Analytics 核对 Community 下可见内容 3。真实耗时记在开发清单。
+2026-12-09 · D08 验证。12 项 4180 Chromium、31 项 Community API Vitest、npm run typecheck、脚本语法和 git diff --check 通过。覆盖 DTC／Amazon 名称、旧报表直达、页签、报表数量、有效及空的授权状态和原有样例预览。
+
+2026-12-09 · D02 侧栏 Logo 填满可用图框。按 Content Library 中图片批注放大可见白色图案，细化前一条居中约定。采用原比例，沿用侧栏、资源图片及 Analytics 链接。已登记开发清单和本版范围。
+2026-12-09 · D02 回归先失败。4180 Chromium 以偏左且带透明边缘的品牌图实测白色图形宽度不足图框的 92%。
+2026-12-09 · D02 实现。hub.js 复用透明度采样，计算原图中可见图案的范围。hub.css 以原比例放大并居中，限制在现有顶部区域内，沿用可点击 Logo 及不透明图的原样式。
+2026-12-09 · D02 实操。4180 VOLTERRA DTC 的 Community 内容库实看白色图案完整、醒目并居中，实点放大后的 Logo 进入 Analytics。浏览器实测尺寸及耗时见开发清单。
+2026-12-09 · D02 验证。修正旧导航测试对未登录跳转的断言，再用受控已登录界面验证 Logo 跳转。3 组定向 Chromium、57 项工作区 Vitest、类型、脚本和差异检查均通过。覆盖 809／1259／1920 px 和 1150 px／150% 缩放、DTC／Amazon、透明和不透明标志、替换与回退。
+
+### 2026-12-09 · 同步 Brand Hub main
+
+- 对齐本机 main 与远端已提交的 Banner 受众估算、列表发布、Shopify 集合及 Preview。保留美东排期、向导交互、页头 Preview 和透明 Logo 放大。两侧同名受众迁移内容一致。更新相关浏览器夹具和美东日期断言。
+- 4180 受控 Chrome 完成 Banner 发布、Audience 批次切换、For You 集合保存及 Preview，侧栏和预览布局通过。受控数据的已发布 Banner 列表直达／发布返回为 112／71 ms，For You 已选集合直达／侧栏切入为 120／48 ms，Preview 已发布 Banner 直达／侧栏切入为 125／64 ms。真实账号批次发布和首屏计时本轮未复验。
+- 类型检查和 4 项隔离数据库测试通过。全量 Vitest 为 1143 项通过、2 项失败，失败为 Setup Status 优惠券状态及 Reorder 已答问卷。同步前的远端提交复现这两项及旧 Banner Household Conditions 浏览器测试的失败。

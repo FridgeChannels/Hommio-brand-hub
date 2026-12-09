@@ -6,15 +6,20 @@
   align-items: start;
   gap: var(--space-6);
 }
+.pp-profile {
+  --profile-inset: clamp(var(--space-4), 2.5cqi, var(--space-6));
+  padding-inline: var(--profile-inset);
+  padding-block-end: var(--profile-inset);
+  overflow-wrap: anywhere;
+}
 .pp-layout :is(h3,p) { margin: 0; }
 .pp-layout h3 { font-size: var(--text-body); }
 .pp-layout .panel-head {
-  padding-inline: 0;
-  padding-block: var(--space-2);
+  padding: var(--space-4) 0 var(--space-3);
   min-height: calc(var(--control-md) + var(--space-4) + 1px);
 }
 .pp-result > .panel-head { justify-content: center; text-align: center; }
-.pp-profile .panel-body { padding: 0; }
+.pp-profile > .panel-body { padding: 0; }
 .pp-form-section {
   display: grid;
   gap: var(--space-3);
@@ -69,8 +74,8 @@
 .pp-phone {
   position: relative;
   box-sizing: content-box;
-  inline-size: min(calc(100% - 6px), clamp(14rem, calc((100vh - 13rem) * .5625), 22rem));
-  aspect-ratio: 9 / 16;
+  inline-size: min(calc(100% - 6px), clamp(17rem, 60cqi, 22rem));
+  aspect-ratio: 9 / 19.5;
   overflow: hidden;
   border: 3px solid var(--preview-frame);
   border-radius: var(--radius-xl);
@@ -93,7 +98,7 @@
 .pp-cover .ui-spinner { color: var(--primary); }
 
 @container preview-workspace (max-width: 44rem) {
-  .pp-layout { grid-template-columns: minmax(11rem, .75fr) minmax(0, 1.25fr); gap: var(--space-4); }
+  .pp-layout { grid-template-columns: minmax(12rem, .75fr) minmax(0, 1.25fr); gap: var(--space-4); }
   .pp-stage { padding: var(--space-3); }
 }
 @container preview-workspace (max-width: 32rem) {

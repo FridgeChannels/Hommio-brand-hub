@@ -153,7 +153,7 @@ async function run() {
         }
         if(channel==='amazon'){
           await page.goto(origin+direct+'&returnTo=%2Fbrand%2Fresources%2Fcommunity');
-          await (await verifyReturnPosition(page,'Back to RealVoice')).click();
+          await (await verifyReturnPosition(page,'Back to Community')).click();
           assert.equal(new URL(page.url()).pathname,'/brand/resources/community');
           assert.equal(await page.getByRole('combobox',{name:'Sales channel'}).inputValue(),'amazon');
         }else{
@@ -166,7 +166,7 @@ async function run() {
         status = 503;
         await page.reload();
         await page.locator('[data-integration-status]').getByText('Unknown', { exact: true }).waitFor();
-        await page.locator('[data-integration-status] .res-error[role="alert"]').getByText('Could not check connection status.').waitFor();
+        await page.locator('[data-integration-status] .res-error[role="alert"]').getByText('Couldn’t load connection status. Try again.').waitFor();
         status = 200;
         await page.locator('[data-integration-status]').getByRole('button',{name:'Try again',exact:true}).click();
         await field.getByText(value, { exact: true }).waitFor();

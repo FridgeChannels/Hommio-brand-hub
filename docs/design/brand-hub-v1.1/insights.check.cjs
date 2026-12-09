@@ -74,7 +74,7 @@ async function runBrowser() {
    await page.getByRole('button',{name:'Save brand identity'}).click()
    await page.reload()
    assert.equal(await page.getByLabel('Brand name',{exact:true}).inputValue(),'Fieldwork Studio')
-   assert.deepEqual(await page.getByRole('navigation',{name:'Breadcrumb'}).locator(':scope > *').allTextContents(),['Settings','/','Brand identity'])
+   assert.equal(await page.getByRole('navigation',{name:'Breadcrumb'}).count(),0)
    await setup('settings/integrations?provider=toki&return=%2Fbrand%2Fresources%2Fmembership','.in-provider')
    const toki=page.locator('.in-provider').filter({has:page.getByRole('heading',{name:'Toki / Loyalty'})})
    await toki.getByRole('button',{name:'Connect',exact:true}).click()

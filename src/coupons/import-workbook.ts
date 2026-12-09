@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { getSupabase } from "../clients/supabase.client.js";
+import workspaceTime from "../lib/workspace-time.cjs";
 
 export function parseCouponWorkbookRows(input: unknown) {
   if (!Array.isArray(input) || !input.length || input.length > 100) throw new Error("Select 1 to 100 workbook rows.");
@@ -9,10 +10,10 @@ export function parseCouponWorkbookRows(input: unknown) {
     const code = typeof row?.code === "string" ? row.code.trim() : "";
     const day = typeof row?.expires === "string" ? row.expires : "";
     const inventory = row?.inventory;
-    const expires = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(day + "T23:59:59.999Z") : NaN;
+    const expires = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(workspaceTime.endOfDay(day)) : NaN;
     if (!title || title.length > 200 || !/^[!-~]{1,128}$/.test(code) || !Number.isSafeInteger(inventory) ||
         inventory < 1 || inventory > 2_147_483_647 || !Number.isFinite(expires) ||
-        new Date(expires).toISOString().slice(0, 10) !== day || expires <= Date.now() || codes.has(code.toUpperCase()))
+        workspaceTime.day(expires) !== day || expires <= Date.now() || codes.has(code.toUpperCase()))
       throw new Error("Check the name, unique code, inventory and future validity on selected row " + (index + 1) + ".");
     codes.add(code.toUpperCase());
     return { title, code, inventory: inventory as number, endsAt: new Date(expires).toISOString() };

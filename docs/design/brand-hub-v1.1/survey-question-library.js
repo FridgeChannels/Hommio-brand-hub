@@ -63,7 +63,7 @@
     const {panel, catalog, failed, previouslyAdded, selected} = state;
     const list = panel.querySelector('.survey-library-list');
     if(!catalog) list.innerHTML = '<p class="survey-library-status" role="status">'+
-      (failed ? "Couldn't load questions. "+button('Retry','survey-library-retry',{size:'sm'}) : 'Loading questions…')+'</p>';
+      (failed ? H.loadError('questions')+' '+button('Retry','survey-library-retry',{size:'sm'}) : 'Loading questions…')+'</p>';
     else {
       const terms = panel.querySelector('input[type=search]').value.toLowerCase().trim().split(/\s+/).filter(Boolean);
       let result = '';

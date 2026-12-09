@@ -9,6 +9,7 @@ async function check(run,viewport={width:1440,height:980}){
   const browser=await chromium.launch();
   try{
     const page=await browser.newPage({viewport});
+    await page.addInitScript({path:resolve(__dirname,'../../../src/lib/workspace-time.cjs')});
     page.setDefaultTimeout(3000);
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await run(page);
@@ -40,7 +41,7 @@ for (const [channel,width] of [['amazon',1161],['dtc',390]]) {
     const directBatch=width===390;
     await page.goto(route+(directBatch?'&tab=batches':''),{waitUntil:'domcontentloaded'});
     assert.equal(await tabs.getByRole('tab').count(),2);
-    assert.equal(await page.locator('#topbar .bread span').last().innerText(),'Preview & publish');
+    assert.equal(await page.getByRole('navigation',{name:'Breadcrumb'}).count(),0);
     assert.equal(await (directBatch?batches:campaigns).getAttribute('aria-selected'),'true');
     await verifyPaint(directBatch?batchId:'Morning ritual','direct');
     if(directBatch) await campaigns.click();
@@ -118,8 +119,7 @@ test('Quikr saves a subscription destination and surveys keep timing and card li
   });
   await page.getByLabel('Days between submissions').fill('18');
   await page.getByRole('link',{name:'Manage in Points',exact:true}).waitFor();
-  await page.locator('.page-head').getByRole('button',{name:/^Actions for /}).click();
-  await page.getByRole('button',{name:'Save survey',exact:true}).click();await page.locator('#feedback.visible').filter({hasText:'Survey saved'}).waitFor();await page.reload();
+  await page.getByRole('button',{name:'Save draft',exact:true}).click();await page.locator('#feedback.visible').filter({hasText:'Survey saved'}).waitFor();await page.reload();
   assert.equal(await page.getByLabel('Days between submissions').inputValue(),'18');
   const retained=await page.evaluate(()=>Hub.resources('surveys').find(row=>row.id==='SUR-002'));
   assert.equal(retained.points,10);assert.equal(retained.maxPoints,50);

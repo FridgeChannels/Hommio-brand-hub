@@ -17,7 +17,6 @@ import { bannerImageUrl, hasCampaignBanner, resolveDefaultBanner } from "./for-y
 
 const endpoint = "/api/admin/campaigns";
 const audienceEndpoint = endpoint + "/audience";
-
 const audienceNameTaken = "banner_audience_name_taken";
 
 function audienceNameConflict(res: ServerResponse, groupId: unknown) {
@@ -88,7 +87,7 @@ async function saveDefaultBannerCreative(body: Record<string, unknown>, customer
   const { updatedAt, imageUrl, background, ctaLabel, destinationType, productId, url } = body;
   if ((updatedAt !== null && typeof updatedAt !== "string") || typeof imageUrl !== "string" ||
       typeof ctaLabel !== "string" || ctaLabel.trim().length > 80) {
-    throw new AuthError("Check the Default Banner image and Click to action.", 400);
+    throw new AuthError("Check the Default Banner image and button text.", 400);
   }
   let destination: Parameters<typeof saveDefaultCreative>[4] = null;
   if (destinationType === "activity") {
@@ -239,7 +238,7 @@ async function handleAudience(req: IncomingMessage, res: ServerResponse, pathnam
     const {data,error} = await db.rpc(rpc,scope);
     if (error && error.code !== "PGRST202") {
       errorJson(res, 503, error.code === "57014"
-        ? "Loading audience options took too long. Try again." : "Could not load audience options. Try again.");
+        ? "Loading audience options took too long. Try again." : "Couldn’t load audience options. Try again.");
       return;
     }
     if (error) throw error;
@@ -379,7 +378,7 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
       if (changesConfiguration && banner?.ctaLabel != null) {
         const label = banner.ctaLabel;
         if (typeof label !== "string" || label.trim().length > 80) {
-          errorJson(res, 400, "Enter up to 80 characters for Click to action.");
+          errorJson(res, 400, "Enter up to 80 characters for the button text.");
           return;
         }
         banner.ctaLabel = label.trim() || "Shop now";

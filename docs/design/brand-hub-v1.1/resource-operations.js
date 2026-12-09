@@ -3,7 +3,6 @@
   const H=window.Hub,{h}=H,base='/brand/resources/';
   const amazon=()=>H.channel()==='amazon';
   const liveSurveyHost=typeof document!=='undefined'&&new URL(document.baseURI).pathname==='/brand-ui-assets/';
-  const maxSurveyPoints=2147483647;
   const read=id=>document.getElementById(id)?.value.trim()||'';
   const marker=t=>H.mockTag(t);
   const field=(label,control)=>'<label class="field"><span>'+H.providerText(label)+'</span>'+control+'</label>';
@@ -117,7 +116,7 @@
     const options=(surveyTargets||[]).filter(row=>row.answerChoices?.length);
     const row=options.find(row=>row.key===key);
     return '<label class="field"><span>Use answer for card targeting</span><select data-answer-map>'+
-      opt('','Do not use for targeting',key)+options.map(o=>opt(o.key,o.label,key)).join('')+
+      opt('','All',key)+options.map(o=>opt(o.key,o.label,key)).join('')+
       (key&&!row?opt(key,key,key):'')+'</select></label><small class="muted" data-answer-values>'+
       (row?'Matching answers: '+h(row.answerChoices.join(' / ')):'')+'</small>';
   }
@@ -194,23 +193,31 @@
     refreshSurveyGroups();
     container.dataset.state='ready';
   }
+  const rewardSummary = row => row.points>0 ? row.points+' points per submission'+
+    (row.maxPoints==null?'':' · '+row.maxPoints+' points max per magnet') : 'No reward';
   function surveyControls(row) {
     if(targetScope!==H.channel()){surveyTargets=undefined;targetScope=H.channel();}
+    const scheduleField=(label,id,saved,attrs='',required=false)=>{
+      const local=timeInputPattern.test(saved);
+      const previous=saved&&!local?saved:null;
+      const value=local?saved:window.WorkspaceTime.toInput(saved);
+      return H.easternScheduleField(label,input(id,value,'datetime-local',
+        (previous?'data-saved-instant="'+h(previous)+'" ':'')+attrs),{value,previous,required});
+    };
     const schedule = '<div class="ops-fields">'
-      + field(liveSurveyHost?'Start time (UTC)':'Start time', input('ops-survey-start', row.startsAt?.slice(0,16), 'datetime-local'))
-      + field(liveSurveyHost?'End time (UTC)':'End time', input('ops-survey-end', row.endsAt?.slice(0,16), 'datetime-local'))
-      + field('Days between submissions', input('ops-survey-repeat', row.repeatDays ?? 0, 'number', 'min="0" step="1"')
-        + '<small>Optional · 0 allows one submission per card for the entire survey.</small>')
+      + scheduleField('Start time','ops-survey-start',row.startsAt,'required',true)
+      + '<div class="stack">'+scheduleField('End time','ops-survey-end',row.endsAt,'aria-describedby="ops-survey-end-help"')
+      + '<small id="ops-survey-end-help" class="muted">Optional · Leave blank for no end date.</small></div>'
       + '</div>';
+    const submissionInterval=field('Days between submissions',
+      input('ops-survey-repeat',row.repeatDays??0,'number','min="0" step="1"')+
+      '<small>Optional · 0 allows one submission per card for the entire survey.</small>');
     const initial={id:row.id,audienceGroups:row.audienceGroups,audience:row.audience,dimensions:row.dimensions,retainedRules:row.retainedRules};
     const audience=liveSurveyHost?'<div data-survey-targets="'+h(JSON.stringify(initial))+'" data-state="pending"><p role="status">Loading audience options…</p></div>':surveyAudience(row.dimensions,dimensions());
-    if(amazon())return {schedule,audience,points:''};
-    const pointField=(label,id,value)=>field(label,input(id,value??'','number','min="0" max="'+maxSurveyPoints+'" step="1"'));
-    const points=liveSurveyHost?'<div class="ops-fields">'+
-      pointField('Points per submission','ops-survey-points',row.points)+
-      pointField('Maximum points per card (optional)','ops-survey-max-points',row.maxPoints)+'</div>':
+    if(amazon())return {schedule,audience,submissionInterval,points:''};
+    const points=liveSurveyHost?'<p>'+h(rewardSummary(row))+'</p>':
       '<p>'+h(H.pointsSurveySummary(row))+'</p>'+H.link('Manage in Points',base+'points');
-    return {schedule,audience,points};
+    return {schedule,audience,submissionInterval,points};
   }
   async function loadSurveyTargets(container){
     container.dataset.state='loading';
@@ -219,7 +226,7 @@
       const url='/api/admin/surveys?view=options&channel='+encodeURIComponent(H.channel());
       const response=await window.takeInitialAudienceRead?.(url)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
       const body=await response.json();
-      if(!response.ok)throw new Error(body.error||'Could not load audience options.');
+      if(!response.ok)throw new Error(response.status===401?'Sign in to view audience options.':H.loadError('audience options'));
       if(container.isConnected){
         surveyTargets=body.dimensions;
         document.querySelectorAll('[data-answer-map-wrap]').forEach(w=>{w.innerHTML=answerMapping(w.querySelector('select')?.value||'');});
@@ -228,7 +235,7 @@
     }catch(err){
       if(container.isConnected){
         container.dataset.state='error';
-        container.innerHTML='<p role="alert">'+h(err.message)+'</p>'+H.button('Retry audience options','op-retry-survey-options');
+        container.innerHTML='<p role="alert">'+h(err.message.startsWith('Sign in')?err.message:H.loadError('audience options'))+'</p>'+H.button('Retry audience options','op-retry-survey-options');
       }
     }
   }
@@ -240,10 +247,9 @@
   H.action('op-retry-survey-options',el=>void loadSurveyTargets(el.closest('[data-survey-targets]')));
   function surveyDraft(){
     const value=id=>document.getElementById(id)?.validity?.badInput?NaN:read(id)===''?null:Number(read(id));
-    const date=id=>{const time=read(id);return liveSurveyHost&&time?time+(time.length===16?':00':'')+'Z':time;};
+    const date=id=>{const value=read(id);return window.WorkspaceTime.toInstant(value,document.getElementById(id)?.dataset.savedInstant)||value;};
     return {...(liveSurveyHost&&document.querySelector('[data-survey-group-editor]')&&groupDraft?{audienceGroups:groupDraft.audienceGroups,retainedRules:groupDraft.retained}:{}),startsAt:date('ops-survey-start'),endsAt:date('ops-survey-end'),repeatDays:value('ops-survey-repeat')??0,
-      ...(amazon()?{points:null,maxPoints:null}:liveSurveyHost?{
-        points:value('ops-survey-points'),maxPoints:value('ops-survey-max-points')}:{}),
+      ...(amazon()?{points:null,maxPoints:null}:{}),
       dimensions:Object.fromEntries([
         ...[...document.querySelectorAll('[data-retained-dimension]')].map(el=>[el.dataset.retainedDimension,el.value]),
         ...[...document.querySelectorAll('[data-survey-dimension]:checked')].map(el=>{
@@ -254,26 +260,43 @@
         })
       ])};
   }
-  function validateSurvey(d){
-    if(d.startsAt&&d.endsAt&&d.endsAt<=d.startsAt)return 'Choose a survey end time after the start.';
-    if(d.repeatDays!=null && (!Number.isInteger(d.repeatDays)||d.repeatDays<0))return 'Days between submissions must be a non-negative whole number.';
-    if(liveSurveyHost&&!amazon()){
-      const fields=[['Points per submission','ops-survey-points',d.points],['Maximum points per card','ops-survey-max-points',d.maxPoints]];
-      for(const [label,id,value] of fields){
-        if(document.getElementById(id)?.validity.badInput || value!=null&&(!Number.isInteger(value)||value<0))return label+' must be a non-negative whole number.';
-        if(value>maxSurveyPoints)return label+' must be 2,147,483,647 or fewer.';
-      }
+  const timeInputPattern=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/;
+  function validateSurvey(d,requireConfiguration=false){
+    const publishing=d.status==='Active';
+    const issue=(message,field)=>({message,field});
+    if((requireConfiguration||publishing)&&!d.startsAt)
+      return issue('Choose a start time.','#ops-survey-start');
+    for(const [id,value] of [['#ops-survey-start',d.startsAt],['#ops-survey-end',d.endsAt]]){
+      if(value&&(timeInputPattern.test(value)||!Number.isFinite(Date.parse(value))))
+        return issue('Choose a valid Eastern Time. The clock skips some times when daylight saving starts.',id);
     }
-    if(d.status === 'Active'){
-      if(!Number.isFinite(Date.parse(d.startsAt))||!Number.isFinite(Date.parse(d.endsAt)))return 'Choose a start and end time before activating this survey.';
-      if(Date.parse(d.endsAt)<=Date.now())return 'Choose a future end time before activating this survey.';
-      const values=Object.values(d.dimensions);
-      if(!values.length&&!d.audienceGroups?.length)return 'Choose at least one audience dimension before activating this survey.';
-      if(values.some(value=>!value||typeof value==='object'&&!value.values.length))return 'Choose a value for each selected audience dimension.';
+    if(d.startsAt&&d.endsAt&&Date.parse(d.endsAt)<=Date.parse(d.startsAt))
+      return issue('Choose a survey end time after the start.','#ops-survey-end');
+    if(publishing&&d.endsAt&&Date.parse(d.endsAt)<=Date.now())
+      return issue('Choose a future end time before activating this survey.','#ops-survey-end');
+    const targets=document.querySelector('[data-survey-targets]');
+    if((requireConfiguration||publishing)&&targets&&targets.dataset.state!=='ready'){
+      const field='[data-survey-targets]';
+      return {message:'Load the audience options before continuing.',field:field+' button',fallback:field};
     }
-    if(Object.values(d.dimensions).some(rule=>rule && typeof rule==='object' &&
-      ['is','is_not','contains','not_contains'].includes(rule.operator)&&rule.values.length>1))return 'Choose one value for this operator.';
-    return '';
+    if(d.audienceGroups?.length){
+      const audienceIssue=groupEditor?.configurationIssue(d);
+      if(audienceIssue)return audienceIssue;
+    }
+    const dimensions=Object.entries(d.dimensions);
+    if(publishing&&!dimensions.length&&!d.audienceGroups?.length)
+      return issue('Choose at least one audience dimension before activating this survey.','.survey-audience input');
+    for(const [key,value] of dimensions){
+      const field='[data-survey-dimension-value="'+CSS.escape(key)+'"]';
+      if((requireConfiguration||publishing)&&(!value||typeof value==='object'&&!value.values.length))
+        return issue('Choose a value for each selected audience dimension.',field);
+      if(value&&typeof value==='object'&&['is','is_not','contains','not_contains'].includes(value.operator)&&value.values.length>1)
+        return issue('Choose one value for this operator.',field);
+    }
+    if(!d.completion)return issue('Choose when the survey is complete.','#res-completion');
+    if(d.repeatDays!=null&&(!Number.isInteger(d.repeatDays)||d.repeatDays<0))
+      return issue('Days between submissions must be a non-negative whole number.','#ops-survey-repeat');
+    return null;
   }
   H.action('op-survey-filter',el=>{const q=new URLSearchParams(H.ctx.query);if(el.value)q.set('status',el.value);else q.delete('status');H.go(base+'surveys'+(q.size?'?'+q:''));});
 
@@ -353,5 +376,5 @@
     const row=surveyTargets?.find(r=>r.key===event.target.value);
     event.target.closest('[data-answer-map-wrap]').querySelector('[data-answer-values]').textContent=row?'Matching answers: '+row.answerChoices.join(' / '):'';
   });
-  H.resourceOps={answerMapping,amazonProducts,amazonProduct,productRows,dtcProduct,intentMatches,matchedLink,jumpUrl,phase,surveyControls,surveyDraft,validateSurvey,communityConfig,wallet,saveWallet};
+  H.resourceOps={answerMapping,amazonProducts,amazonProduct,productRows,dtcProduct,intentMatches,matchedLink,jumpUrl,phase,surveyControls,surveyDraft,validateSurvey,rewardSummary,communityConfig,wallet,saveWallet};
 })();

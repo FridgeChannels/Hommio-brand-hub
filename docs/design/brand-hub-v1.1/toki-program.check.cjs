@@ -209,7 +209,7 @@ test('Toki OAuth setup shows the same callback and saves the exact external rede
   } finally {await browser.close();}
 });
 
-test('merchant can view survey points without leaving the earning rules draft',async()=>{
+test('merchant can open survey rewards without losing another earning rule draft',async()=>{
   const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
   try {
     for(const [width,zoom,tokiConnected] of [[809,1,false],[1440,1,true],[1920,1,false],[1150,1.5,true]]){
@@ -220,13 +220,11 @@ test('merchant can view survey points without leaving the earning rules draft',a
         page.setDefaultTimeout(3500);
         await context.addInitScript(factor=>document.addEventListener('DOMContentLoaded',()=>document.documentElement.style.zoom=factor),zoom);
         let writes=0;
-        await context.route('**/api/admin/surveys?*',route=>{
-          if(route.request().method()!=='GET')++writes;
-          return route.fulfill({json:{surveys:[{id:'fixture-survey',title:'Weekly tea survey',lifecycleState:'draft',
-            points:7,questions:[{prompt:'Which tea?',options:['Green','Black']}],audience:[]}]}});
-        });
         await page.route('**/api/admin/points?**',route=>{
           if(route.request().method()!=='GET')++writes;
+          if(new URL(route.request().url()).searchParams.get('scope')==='survey-rewards')return route.fulfill({json:{surveyRewards:[
+            {id:'fixture-survey',title:'Weekly tea survey',phase:'Upcoming',editable:true,revision:1,points:7,maxPoints:14,tokiSync:'ready'},
+          ]}});
           return route.fulfill({json:{channel:'dtc',available:true,balanceSource:tokiConnected?'toki':'hommio',tokiConnected,
           shopifyConnected:true,coupons:[],eventsToReview:1,actions:[
             {key:'open_card',label:'Open card',enabled:true,points:9,writable:true,tokiSync:'ready'},
@@ -242,26 +240,21 @@ test('merchant can view survey points without leaving the earning rules draft',a
           await page.getByText(/1 earning event needs review/i).waitFor();
         }
         const surveyRow=page.getByRole('row').filter({hasText:'Complete a survey'});
-        const surveys=surveyRow.getByRole('link');
-        assert.equal(await surveys.evaluate(link=>link.closest('td').cellIndex),2);
-        assert.equal(await surveys.innerText(),'View surveys');
-        assert.equal(await surveys.getAttribute('target'),'_blank');
+        const surveys=surveyRow.getByRole('button',{name:'Manage survey rewards',exact:true});
+        assert.equal(await surveys.evaluate(control=>control.closest('td').cellIndex),2);
+        assert.equal(await surveys.getAttribute('aria-expanded'),'false');
         assert.equal(await surveyRow.getByRole('spinbutton').count(),0);
         assert.equal(await surveyRow.getByRole('switch').count(),0);
         await page.getByRole('button',{name:'Edit rules',exact:true}).click();
         const rate=page.getByRole('spinbutton',{name:'Points for Open card',exact:true});
         await rate.fill('12');
         const pointsUrl=page.url();
-        const [surveyPage]=await Promise.all([page.waitForEvent('popup'),surveys.press('Enter')]);
-        surveyPage.setDefaultTimeout(3500);
-        await surveyPage.getByRole('heading',{name:'Survey',exact:true}).waitFor();
-        assert.equal(new URL(surveyPage.url()).pathname,'/brand/resources/surveys');
-        await surveyPage.getByRole('button',{name:'Weekly tea survey',exact:true}).click();
-        const section=surveyPage.getByRole('region',{name:'Completion & points',exact:true});
-        const amount=section.getByLabel('Points per submission',{exact:true});
+        await surveys.press('Enter');
+        const section=page.getByRole('table',{name:'Survey rewards',exact:true});
+        const amount=section.getByRole('spinbutton',{name:'Points per submission for Weekly tea survey',exact:true});
         await amount.waitFor();
         assert.equal(await amount.inputValue(),'7');
-        await surveyPage.close();
+        if(tokiConnected)await section.getByText('Synced with Toki',{exact:true}).waitFor();
         assert.equal(page.url(),pointsUrl);
         assert.equal(await rate.inputValue(),'12');
         assert.equal(await page.getByRole('button',{name:'Save changes',exact:true}).isEnabled(),true);
@@ -278,6 +271,36 @@ test('merchant can view survey points without leaving the earning rules draft',a
         console.log('Points '+width+'px '+zoom+'x: '+Math.round(direct)+'ms direct / '+Math.round(via)+'ms click');
       } finally {await context.close();}
     }
+  } finally {await browser.close();}
+});
+
+test('Points shows First magnet tap and retries loading earning rules',async()=>{
+  const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
+  try {
+    const page=await browser.newPage({viewport:{width:1259,height:886}});
+    page.setDefaultTimeout(4500);
+    await installFixtureShell(page);
+    let fail=false;
+    await page.route('**/api/admin/points?*',route=>route.fulfill(fail
+      ?{status:503,json:{error:'Fixture database detail'}}
+      :{json:{available:true,balanceSource:'hommio',shopifyConnected:true,actions:[
+        {key:'first_nfc_tap',label:'First magnet tap',points:7,enabled:true,writable:true}],coupons:[]}}));
+    const route='/brand/resources/points';
+    const row=page.getByRole('row').filter({hasText:'First magnet tap'});
+    const amount=row.getByText('+7',{exact:true});
+    await page.goto(origin+route+'?channel=dtc',{waitUntil:'commit'});
+    const direct=await painted(amount);
+    await page.locator('#sidebar').getByRole('link',{name:'Products',exact:true}).click();
+    const entry=page.locator('#sidebar').getByRole('link',{name:'Points',exact:true});
+    await recordClick(entry);await entry.click();
+    const switched=await elapsedSinceClick(page,amount);
+    console.log('Saved first magnet tap rule: '+Math.round(direct)+' ms direct / '+Math.round(switched)+' ms sidebar');
+    fail=true;
+    await page.reload();
+    await page.getByRole('alert').getByText('Couldn’t load points rules. Try again.',{exact:true}).waitFor();
+    fail=false;
+    await page.getByRole('button',{name:'Try again',exact:true}).click();
+    await amount.waitFor();
   } finally {await browser.close();}
 });
 
@@ -306,7 +329,7 @@ test('merchant sees revoked consent and can open reauthorization',async()=>{
       assert.ok(first<1000 && via<1000);
     }
     assert.equal(await page.getByLabel('Customer rewards page',{exact:true}).inputValue(),'https://tea.example/rewards');
-    assert.equal(await page.getByRole('button',{name:'Reauthorize Toki'}).isEnabled(),true);
+    assert.equal(await page.getByRole('button',{name:'Reconnect Toki'}).isEnabled(),true);
   } finally {await browser.close();}
 });
 

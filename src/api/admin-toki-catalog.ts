@@ -52,7 +52,7 @@ export async function syncTokiCatalog(res: ServerResponse, customerId: number) {
   if (store.error) throw store.error;
   const shop = store.data?.shop_domain?.toLowerCase() ?? null;
   if (!shop || !hasTokiCatalogConnection(connection, shop)) {
-    json(res, 409, { code: "toki_setup_required", error: "Connect or reauthorize Toki for the current Shopify shop." });
+    json(res, 409, { code: "toki_setup_required", error: "Connect or reconnect Toki for the current Shopify shop." });
     return;
   }
   const started = new Date().toISOString();
@@ -61,7 +61,7 @@ export async function syncTokiCatalog(res: ServerResponse, customerId: number) {
     apiKey = await resolveTokiSecret(customerId, connection.secret_ref);
   } catch (error) {
     if (error instanceof TokiRefreshRejected) {
-      json(res, 409, { code: "toki_setup_required", error: "Reauthorize Toki in Integrations." });
+      json(res, 409, { code: "toki_setup_required", error: "Reconnect Toki in Integrations." });
     } else {
       errorJson(res, 409, "Update the saved Toki key in Integrations.");
     }

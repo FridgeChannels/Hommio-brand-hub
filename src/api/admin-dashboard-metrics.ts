@@ -51,7 +51,7 @@ export async function handleAdminDashboardMetricsApi(
     errorJson(res, 405, "Method not allowed");
     return true;
   } catch (error) {
-    if (live) errorJson(res, 503, "Could not read Analytics from the database.");
+    if (live) errorJson(res, 503, "Couldn’t load analytics. Try again.");
     else errorJson(res, 400, toErrorMessage(error, "Failed to read dashboard metrics"));
     return true;
   }

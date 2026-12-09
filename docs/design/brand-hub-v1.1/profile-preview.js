@@ -40,6 +40,7 @@
     '<div class="pp-cover" role="status" data-preview-status>'+spinner+'<span>Loading For You…</span></div></div></div>'+
     '</div></section></div></div>');
   async function read(url,body,signal) {
+    const errorMessage=H.loadError(url.startsWith(api+'/options')?'preview options':'the preview');
     if(!body&&window.initialProfileScene&&url===api+'?view=published&channel='+window.initialProfileChannel){
       const pending=window.initialProfileScene;delete window.initialProfileScene;
       const scene=await pending;
@@ -48,9 +49,10 @@
     const opts={credentials:'same-origin',cache:'no-store',signal};
     if(body)Object.assign(opts,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const response=await ((!body&&window.takeInitialBrandRead?.(url))||fetch(url,opts));
-    if(!response)throw new Error('Preview could not connect.');
+    if(!response)throw new Error(errorMessage);
     const data=await response.json();
-    if(!response.ok)throw new Error(data.error||data.message||'Preview could not load.');
+    if(!response.ok)throw new Error(response.status>=500||!data.error&&!data.message
+      ?errorMessage:data.error||data.message);
     return data;
   }
   function mount(root) {
@@ -128,7 +130,7 @@
       const options=choices.map(({group,value,campaign})=>option(value,
         campaign&&names.indexOf(group.name)!==names.lastIndexOf(group.name)?group.name+' · '+campaign:group.name,state.audience));
       get('audiences').innerHTML=field('Audience','<select data-pp="audience"'+catalogFieldAttributes()+'>'+
-        (state.draft?'':option('',allCards,state.audience))+options.join('')+'</select>')+
+        (state.draft?'':option('','All',state.audience))+options.join('')+'</select>')+
         '<section class="pp-scope" aria-label="Audience scope"'+(!state.catalog?' hidden':'')+' data-pp-scope></section>';
       audienceScope(selected?.group);
     }

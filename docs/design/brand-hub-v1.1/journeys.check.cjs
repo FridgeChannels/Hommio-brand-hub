@@ -29,10 +29,11 @@ test('Analytics home preserves browser history and the original menu destination
   await page.getByRole('link',{name:'Hommio Brand Hub Analytics',exact:true}).click();
   await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();
   await page.setViewportSize({width:390,height:844});
-  for(const [label,group] of [['Batches','Orders'],['Banner','Campaigns'],['Survey','Campaigns']]){
+  for(const label of ['Batches','Banner','Survey']){
    await page.getByRole('button',{name:'Open navigation',exact:true}).click();
    await nav.getByRole('link',{name:label,exact:true}).click();
-   assert.ok((await page.locator('#topbar .bread').innerText()).includes(group));
+   assert.equal(await nav.getByRole('link',{name:label,exact:true}).getAttribute('aria-current'),'page');
+   assert.equal(await page.getByRole('navigation',{name:'Breadcrumb'}).count(),0);
   }
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  }finally{await browser.close();}

@@ -77,7 +77,7 @@
   padding:var(--space-4);
   border:1px solid var(--border-subtle);
   border-radius:var(--radius);
-  background:var(--surface-secondary);
+  background:var(--info-background);
 }
 .ab-combined .ab-summary-total { padding:0; background:transparent; }
 .ab-combined .ab-summary-total dt { font-size:var(--text-small); }

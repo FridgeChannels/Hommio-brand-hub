@@ -346,7 +346,7 @@ function CTAModule({ tier, dateRange = "30day", num = "03" }) {
             <label className="panel-select">
               <span>CTA</span>
               <select value={selectedCta} onChange={(e) => setSelectedCta(e.target.value)}>
-                <option value="All CTAs">All CTAs</option>
+                <option value="All CTAs">All</option>
                 {allCtaNames.map(name => (
                   <option key={name} value={name}>{name}</option>
                 ))}

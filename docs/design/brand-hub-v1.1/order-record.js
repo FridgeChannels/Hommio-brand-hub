@@ -3,11 +3,11 @@
   const H = window.Hub;
   const {h} = H;
   const calendar = new Intl.DateTimeFormat('en-US', {
-    month:'short', day:'numeric', year:'numeric', timeZone:'UTC'
+    month:'short', day:'numeric', year:'numeric', timeZone:window.WorkspaceTime.zone
   });
   const clock = new Intl.DateTimeFormat('en-US', {
     month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit',
-    timeZone:'UTC', timeZoneName:'short'
+    timeZone:window.WorkspaceTime.zone, timeZoneName:'short'
   });
 
   // Historical sample amounts are captured in cents, independent of current catalog prices.
@@ -45,7 +45,7 @@
 
   function time(value) {
     if (!value) return '';
-    const date = new Date(value);
+    const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value)?value+'T12:00:00Z':value);
     if (!Number.isFinite(date.getTime())) return '';
     const formatter = String(value).includes('T') ? clock : calendar;
     return '<time datetime="' + h(value) + '">' + h(formatter.format(date)) + '</time>';
@@ -151,7 +151,7 @@
     const paidAt = Date.parse(payment?.at || '');
     const confirmation = completed[1];
     const sameConfirmation = typeof confirmation === 'string' && Number.isFinite(paidAt) &&
-      (Date.parse(confirmation) === paidAt || confirmation === new Date(paidAt).toISOString().slice(0, 10));
+      (Date.parse(confirmation) === paidAt || confirmation === window.WorkspaceTime.day(paidAt));
     if (!sameConfirmation) add('Payment confirmed', confirmation, !cancelled && !closed && record.current === 1);
     const productionStage = stage && !['Shipped', 'Delivered', 'Completed'].includes(stage);
     const steps = (record.productionEvents || []).filter(event => stageLabels.includes(event.stage));

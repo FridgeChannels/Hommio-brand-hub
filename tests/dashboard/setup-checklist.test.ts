@@ -85,7 +85,7 @@ describe("independent Excel coupon inventory", () => {
   it("validates the existing workbook columns and rejects duplicate or empty stock", async () => {
     const { parseCouponWorkbookRows } = await import("../../src/coupons/import-workbook.js");
     const row = { name: "Welcome reward", code: "WELCOME", inventory: 20, expires: "2099-01-30" };
-    expect(parseCouponWorkbookRows([row])).toEqual([{ title: "Welcome reward", code: "WELCOME", inventory: 20, endsAt: "2099-01-30T23:59:59.999Z" }]);
+    expect(parseCouponWorkbookRows([row])).toEqual([{ title: "Welcome reward", code: "WELCOME", inventory: 20, endsAt: "2099-01-31T04:59:59.999Z" }]);
     expect(() => parseCouponWorkbookRows([row, { ...row, code: "welcome" }])).toThrow("selected row 2");
     expect(() => parseCouponWorkbookRows([{ ...row, inventory: 0 }])).toThrow("inventory");
     expect(() => parseCouponWorkbookRows([{ ...row, expires: "2099-02-31" }])).toThrow("validity");

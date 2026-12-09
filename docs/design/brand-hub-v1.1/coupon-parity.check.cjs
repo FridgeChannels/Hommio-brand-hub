@@ -152,7 +152,7 @@ async function main(){
     await btn('Back to promotions').click();await btn('Record Amazon promotion').click();
     await label('Amazon Catalog Item').selectOption('AMZ-US-1');await label('Promotion title').fill('Group code offer');
     await label('Buyer purchases / qualifying condition').fill('Buy two bags');await label('Buyer gets / benefit').fill('Save 10%');
-    await label('Start').fill('2026-12-01T09:00');await label('End').fill('2026-12-31T22:00');await label('Claim code mode').selectOption('group');
+    await label(/^Start \(E[DS]T\)$/).fill('2026-12-01T09:00');await label(/^End \(E[DS]T\)$/).fill('2026-12-31T22:00');await label('Claim code mode').selectOption('group');
     await btn('Save promotion').click();await page.getByText(/Enter a 4–64 character group claim code/).waitFor();
     await label('Group claim code').fill('GROUP10');await label('Show on FC').check();await btn('Save promotion').click();
     await page.getByText('GROUP10',{exact:true}).waitFor();await btn('Close').last().click();

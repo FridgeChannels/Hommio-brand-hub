@@ -53,7 +53,6 @@
     invalid_url:['Invalid link','Enter a public HTTPS URL.'],
     private_url:['Customer-specific link','Use the public sign-in link for this portal.'],
     redirect_not_allowed:['Redirect link','Enter the direct destination URL.'],
-    domain_not_verified:['Store domain not verified','Use a verified domain for your store.'],
     tracking_not_configured:['DTC tracking not configured','Contact Hommio to set up DTC tracking.'],
     destination_not_supported:['Unsupported destination','Use a supported card destination.'],
     verification_unavailable:['Could not verify this link','Could not verify this link. Try again.'],
@@ -61,8 +60,8 @@
   const storeDomainsLink=(inEditor=false)=>'<a href="'+h(H.href(storeDomainsUrl))+'"'+
     (inEditor ? ' data-qk-domain-tab target="_blank" rel="noopener" aria-label="Check store domains (opens in a new tab)"' : '')+'>Check store domains</a>';
   function linkIssueText(issue,url) {
-    if(issue==='domain_not_verified' && validDestination(url)) {
-      return new URL(url).hostname+' isn’t a verified store domain.';
+    if(issue==='domain_not_verified') {
+      return validDestination(url) ? new URL(url).hostname+' isn’t a verified store domain.' : 'Use a verified domain for your store.';
     }
     return linkIssues[issue]?.[1] ?? linkIssues.verification_unavailable[1];
   }
@@ -75,14 +74,14 @@
     });
     if(response.status===401) throw new Error('Sign in to view your Quikr settings.');
     const result=await response.json();
-    if(!response.ok) throw Object.assign(new Error(result.error || 'Could not read Quikr settings.'),{
+    if(!response.ok) throw Object.assign(new Error(payload?result.error||'Could not update Quikr settings.':H.loadError('Quikr settings')),{
       linkIssue:result.linkIssue,
     });
     return result;
   }
   async function configurationRequest(channel,payload) {
     const result=await quikrRequest(channel,payload);
-    if(!Array.isArray(result.shortcuts)) throw new Error('Quikr settings are unavailable. Please try again.');
+    if(!Array.isArray(result.shortcuts)) throw new Error(payload?'Could not update Quikr settings.':H.loadError('Quikr settings'));
     return { shortcuts:result.shortcuts, links:result.links ?? [] };
   }
 
@@ -210,9 +209,11 @@
     const status=needsLink ? H.badge('Needs link','warning') :
       item.kind==='custom' ? H.badge('Brand link') : item.override ? H.badge('Brand override')
       : H.badge('Hommio default');
-    const unavailable=issue ? '<div class="qk-link-issue"><strong>'+h(linkIssues[issue]?.[0] ?? linkIssues.verification_unavailable[0])+
-      '</strong><span>'+h(linkIssueText(issue,raw))+'</span>'+
-      (issue==='domain_not_verified' ? storeDomainsLink() : '')+'</div>' :
+    const unverifiedDomain=issue==='domain_not_verified';
+    const detail=issue ? linkIssueText(issue,raw) : '';
+    const unavailable=issue ? '<div class="qk-link-issue"><strong>'+
+      h(unverifiedDomain ? detail : linkIssues[issue]?.[0] ?? linkIssues.verification_unavailable[0])+'</strong>'+
+      (unverifiedDomain ? storeDomainsLink() : '<span>'+h(detail)+'</span>')+'</div>' :
       (item.shortcut?.cardUrl===null && item.url || item.kind==='custom' && item.cardUrl===null)
       ? '<small class="qk-source">Unavailable on the card</small>' : '';
     return '<div class="qk-destination">'+link+
@@ -333,7 +334,7 @@
     if(state.pending || state.error || state.value) return;
     state.pending=true;
     loader().then(value=>{ state.value=value ?? {}; })
-      .catch(error=>{ state.error=error.message; }).finally(()=>{
+      .catch(error=>{ state.error=error.message.startsWith('Sign in')?error.message:H.loadError(key==='account'?'your account':'Quikr settings'); }).finally(()=>{
         state.pending=false;
         if(liveState===scope && H.ctx.path===route) H.render();
       });

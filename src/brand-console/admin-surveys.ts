@@ -340,8 +340,8 @@ export function saveSurvey(workspace: Workspace, channel: Channel, input: object
   const title = typeof body.title === "string" ? body.title.trim() : "";
   if (!title) throw new Error("Survey needs a title");
   const startsAt = requireTime(body.startsAt, "start");
-  const endsAt = requireTime(body.endsAt, "end");
-  if (Date.parse(endsAt) < Date.parse(startsAt)) throw new Error("Survey end is before the start");
+  const endsAt = body.endsAt == null || body.endsAt === "" ? "" : requireTime(body.endsAt, "end");
+  if (endsAt && Date.parse(endsAt) < Date.parse(startsAt)) throw new Error("Survey end is before the start");
   if (channel === "amazon" && (body.points != null || body.maxPoints != null)) {
     throw new Error("Amazon surveys do not use points");
   }
@@ -386,12 +386,12 @@ function boxForSn(workspace: Workspace, sn: string) {
 function inPeriod(survey: StoredSurvey, at: Date): boolean {
   const time = at.getTime();
   if (Number.isNaN(time)) return false;
-  return time >= Date.parse(survey.startsAt) && time <= Date.parse(survey.endsAt);
+  return time >= Date.parse(survey.startsAt) && (!survey.endsAt || time <= Date.parse(survey.endsAt));
 }
 
 function inWindow(survey: StoredSurvey, at: Date): boolean {
   return survey.lifecycleState !== "draft" && survey.lifecycleState !== "paused" && inPeriod(survey, at) &&
-    (survey.lifecycleState !== "scheduled" || at.getTime() < Date.parse(survey.endsAt));
+    (!survey.endsAt || survey.lifecycleState !== "scheduled" || at.getTime() < Date.parse(survey.endsAt));
 }
 
 function cardMatches(workspace: Workspace, survey: StoredSurvey, sn: string): boolean {

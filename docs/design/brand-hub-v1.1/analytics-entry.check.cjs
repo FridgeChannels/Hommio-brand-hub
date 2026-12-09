@@ -6,7 +6,7 @@ const {pathToFileURL}=require('node:url');
 const {join}=require('node:path');
 const origin=process.env.HUB_PREVIEW_ORIGIN||'http://127.0.0.1:4180';
 
-test('RealVoice names the Analytics report and the Resources entry on both channels', async () => {
+test('Community names the Analytics report and the Resources entry on both channels', async () => {
   const browser = await chromium.launch();
   try {
     const shell = readFileSync(join(__dirname, 'index.html'), 'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
@@ -21,7 +21,7 @@ test('RealVoice names the Analytics report and the Resources entry on both chann
           '/api/auth/me': { customer: { id: 824, nickname: 'QA brand' }, access: { canWriteConfig: true } },
           '/api/admin/dashboard-metrics': { readings: [], community: { enabled: true, total: 3, productClicks: 0, posts: [], products: [] } },
           '/api/admin/community': { channel, enabled: true, posts: [], discovery: {
-            revision: 1, criteria: { platforms: ['Instagram'], keywords: ['RealVoice fixture'], hashtags: [], accounts: [] }, run: null,
+            revision: 1, criteria: { platforms: ['Instagram'], keywords: ['Community fixture'], hashtags: [], accounts: [] }, run: null,
           } },
           '/api/reorder/amazon-setup': { sellingAccounts: [] },
         };
@@ -37,9 +37,9 @@ test('RealVoice names the Analytics report and the Resources entry on both chann
         return locator.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))));
       }
       async function clickAndPaint(link, field) {
-        await page.evaluate(() => document.addEventListener('click', () => performance.mark('realvoice-navigation'), { once: true, capture: true }));
+        await page.evaluate(() => document.addEventListener('click', () => performance.mark('community-navigation'), { once: true, capture: true }));
         await link.click();
-        return await painted(field) - await page.evaluate(() => performance.getEntriesByName('realvoice-navigation').at(-1).startTime);
+        return await painted(field) - await page.evaluate(() => performance.getEntriesByName('community-navigation').at(-1).startTime);
       }
       const reportDirect = await painted(inventory);
       const entry = page.locator('#nav-resources a[href="/brand/resources/community"]');
@@ -47,24 +47,24 @@ test('RealVoice names the Analytics report and the Resources entry on both chann
         report: await report.getByRole('heading', { level: 2 }).first().innerText(),
         accessibleName: await report.getAttribute('aria-label'),
         entry: await entry.innerText(),
-      }, { report: 'RealVoice', accessibleName: 'RealVoice', entry: 'RealVoice' });
+      }, { report: 'Community', accessibleName: 'Community', entry: 'Community' });
       await entry.click();
       await page.waitForURL(origin + '/brand/resources/community');
-      await page.getByRole('main').getByRole('heading', { name: channel === 'dtc' ? 'Discovery' : 'RealVoice', exact: true, level: 1 }).waitFor();
-      await page.getByRole('navigation', { name: 'Breadcrumb' }).getByText('RealVoice', { exact: true }).waitFor();
+      await page.getByRole('main').getByRole('heading', { name: 'Community', exact: true, level: 1 }).waitFor();
+      assert.equal(await page.getByRole('navigation', { name: 'Breadcrumb' }).count(), 0);
       assert.equal(await entry.getAttribute('aria-current'), 'page');
-      const savedKeyword = page.getByRole('region',{name:'Discovery rules',exact:true}).getByText('RealVoice fixture',{exact:true});
+      const savedKeyword = page.getByRole('region',{name:'Discovery rules',exact:true}).getByText('Community fixture',{exact:true});
       if (channel === 'dtc') await savedKeyword.waitFor();
       const analytics = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Analytics', exact: true });
       const reportClick = await clickAndPaint(analytics, inventory);
       assert.ok(reportDirect < 1000 && reportClick >= 0 && reportClick < 1000, `Analytics ${reportDirect}/${reportClick} ms`);
-      console.log(`${channel} RealVoice report inventory ${Math.round(reportDirect)}/${Math.round(reportClick)} ms (legacy URL/sidebar)`);
+      console.log(`${channel} Community report inventory ${Math.round(reportDirect)}/${Math.round(reportClick)} ms (legacy URL/sidebar)`);
       if (channel === 'dtc') {
         const resourceClick = await clickAndPaint(entry, savedKeyword);
         await page.reload({ waitUntil: 'commit' });
         const resourceDirect = await painted(savedKeyword);
         assert.ok(resourceClick >= 0 && resourceClick < 1000 && resourceDirect < 1000, `Discovery ${resourceDirect}/${resourceClick} ms`);
-        console.log(`DTC RealVoice saved keyword ${Math.round(resourceDirect)}/${Math.round(resourceClick)} ms (direct/sidebar)`);
+        console.log(`DTC Community saved keyword ${Math.round(resourceDirect)}/${Math.round(resourceClick)} ms (direct/sidebar)`);
       }
       await page.close();
     }
@@ -194,7 +194,7 @@ test('Hosted Analytics shows KPIs, accurate trend types and sortable reports for
     await metric('points_action_completion').getByText('Complete survey', { exact: true }).waitFor();
     await metric('coupon_funnel').getByText('Store visits with a coupon', { exact: true }).waitFor();
     assert.equal(await metric('coupon_funnel').locator('[data-chart-kind="funnel"]').count(), 0);
-    const belonging = page.getByRole('region', { name: 'RealVoice', exact: true });
+    const belonging = page.getByRole('region', { name: 'Community', exact: true });
     await belonging.getByText('Published & visible content', { exact: true }).waitFor();
     assert.equal(await belonging.locator('[data-community-metric]').count(), 4);
     const content = belonging.getByRole('table');
@@ -210,6 +210,10 @@ test('Hosted Analytics distinguishes loading, zero counts, missing ratios and in
   try {
     const page = await browser.newPage({ viewport: { width: 768, height: 900 } });
     page.setDefaultTimeout(2500);
+    const shell = readFileSync(join(__dirname, 'index.html'), 'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
+    await page.route(origin + '/brand/**', route => route.request().resourceType()==='document'
+      ? route.fulfill({ contentType:'text/html', body:shell }) : route.continue());
+    await page.route('**/api/auth/me?*', route => route.fulfill({json:{customer:{id:824},access:{canWriteConfig:true}}}));
     let releaseFailure;
     const firstResponse = new Promise(resolve => { releaseFailure = resolve; });
     let requests = 0;
@@ -237,13 +241,13 @@ test('Hosted Analytics distinguishes loading, zero counts, missing ratios and in
     await metric('active_household').locator('.in-value-skeleton').waitFor();
     assert.equal(await metric('active_household').locator('strong').count(), 0);
     releaseFailure();
-    await page.getByRole('alert').getByText('Could not read Analytics from the database.').waitFor();
+    await page.getByRole('alert').getByText('Couldn’t load analytics. Try again.', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Try again', exact: true }).click();
     await metric('active_household').getByText('0', { exact: true }).waitFor();
     await metric('search_hit_rate').getByText('—', { exact: true }).waitFor();
     await metric('cumulative_revenue').getByText('Overlapping report periods', { exact: true }).waitFor();
     assert.equal(await metric('cumulative_revenue').locator('strong').count(), 0);
-    await page.getByText('Awaiting written authorization for RealVoice.').waitFor();
+    await page.getByText('Awaiting written authorization for Community.').waitFor();
     assert.equal(await page.getByRole('region', { name: 'Rewards', exact: true }).count(), 0);
 
     reports[1].currency = 'CAD';
@@ -259,7 +263,7 @@ test('Hosted Analytics distinguishes loading, zero counts, missing ratios and in
     assert.equal(await table.getByRole('button', { name: 'Impression', exact: true }).count(), 0);
     productRows = null;
     await page.reload();
-    await ranking.getByText('Could not load the product catalog.', { exact: true }).waitFor();
+    await ranking.getByText('Couldn’t load the product catalog. Try again.', { exact: true }).waitFor();
     productRows = [];
     await ranking.getByRole('button', { name: 'Retry product ranking', exact: true }).click();
     await ranking.getByText('No products in this channel.', { exact: true }).waitFor();
@@ -272,6 +276,7 @@ test('Hosted Analytics distinguishes loading, zero counts, missing ratios and in
 
 test('Logo and retired Dashboard open Analytics with the current channel',async()=>{
  const browser=await chromium.launch();
+ const shell=readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>','<head><base href="/brand-ui-assets/">');
  try{for(const width of [1161,390])for(const channel of ['dtc','amazon']){
   const context=await browser.newContext({viewport:{width,height:960}}),page=await context.newPage();page.setDefaultTimeout(3500);
   await page.route('**/api/admin/dashboard-metrics?*',route=>{
@@ -280,8 +285,14 @@ test('Logo and retired Dashboard open Analytics with the current channel',async(
   });
   const response=await page.request.get(origin+'/brand/dashboard?channel='+channel+'&days=7',{maxRedirects:0});
   assert.equal(response.status(),302,'Retired Dashboard redirects instead of serving its old page');
-  assert.equal(response.headers().location,'/brand/analytics?channel='+channel+'&days=7');
-  await page.goto(origin+'/brand/dashboard?channel='+channel+'&days=7',{waitUntil:'domcontentloaded'});
+  const signIn=new URL(response.headers().location,origin);
+  assert.equal(signIn.pathname,'/login');
+  assert.equal(signIn.searchParams.get('next'),'/brand/analytics?days=7');
+  assert.equal((await context.cookies(origin)).find(cookie=>cookie.name==='hommio_channel')?.value,channel);
+  await page.route(origin+'/brand/**',route=>route.request().resourceType()==='document'
+    ?route.fulfill({contentType:'text/html',body:shell}):route.continue());
+  await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{id:824,nickname:'QA brand'},access:{canWriteConfig:true}}}));
+  await page.goto(new URL(signIn.searchParams.get('next'),origin).href,{waitUntil:'domcontentloaded'});
   await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();
   assert.equal(new URL(page.url()).pathname,'/brand/analytics');assert.equal(new URL(page.url()).searchParams.get('days'),'7');
   assert.equal(await page.getByRole('heading',{name:'Brand overview',exact:true}).count(),0);
@@ -384,7 +395,7 @@ test('Hosted Analytics always renders the complete channel catalog without metri
   }
 });
 
-test('Analytics uses spacing between sections and consistent RealVoice cards on both channels', async () => {
+test('Analytics uses spacing between sections and consistent Community cards on both channels', async () => {
   const browser = await chromium.launch();
   try {
     const shell = readFileSync(join(__dirname, 'index.html'), 'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
@@ -408,12 +419,13 @@ test('Analytics uses spacing between sections and consistent RealVoice cards on 
         const title = amazon ? 'Amazon review' : 'Instagram post';
         return route.fulfill({ json: {
           readings: [{ key: 'active_household', display: amazon ? '12' : '37', series: [] }],
+          survey: { completed: 5, series: [{ date: '2026-12-08', value: 5 }] },
           community: { enabled: true, total: amazon ? 1 : 3, productClicks: amazon ? 2 : 4,
             posts: [{ title, source: amazon ? 'amazon_review' : 'instagram', productTitle: 'Honey oat bars', rating: amazon ? 5 : null, productClicks: 2 }],
             products: [{ title: 'Honey oat bars', clicks: 2 }] },
         } });
       });
-      const panel = page.getByRole('region', { name: 'RealVoice', exact: true });
+      const panel = page.getByRole('region', { name: 'Community', exact: true });
       const cards = panel.locator('[data-community-metric]');
       async function inventoryPaint(value) {
         const count = cards.filter({ hasText: 'Published & visible content' }).locator('strong').getByText(value, { exact: true });
@@ -434,6 +446,10 @@ test('Analytics uses spacing between sections and consistent RealVoice cards on 
       }
       await page.goto(origin + '/brand/analytics?channel=dtc', { waitUntil: 'commit' });
       const activeDirect = await activeHouseholdPaint();
+      const submissions = page.locator('[data-analyse-metric="survey_completion"]');
+      assert.equal(await submissions.getByRole('heading').textContent(), 'Survey submissions');
+      await submissions.getByRole('img', { name: 'Survey submissions trend', exact: true }).waitFor();
+      assert.equal(await submissions.locator('strong').textContent(), '5');
       await page.goto(origin + '/brand/analytics?channel=dtc&section=belonging', { waitUntil: 'commit' });
       const direct = await inventoryPaint('3');
       assert.deepEqual(await cards.locator('span').allTextContents(), ['Published & visible content', 'Impressions', 'Content Clicks', 'Product Clicks']);
@@ -441,7 +457,7 @@ test('Analytics uses spacing between sections and consistent RealVoice cards on 
         const styles = await panel.evaluate(section => {
           const report = section.closest('.in-report');
           const overview = report.querySelector('[aria-label="Overview"]');
-          const realVoice = section.querySelector('.community-analytics');
+          const community = section.querySelector('.community-analytics');
           const overviewCard = overview.querySelector('.in-metric-card');
           const boardDividers = [...report.querySelectorAll(':scope > .in-metric-board')].filter(board => board !== section).map(board => {
             const style = getComputedStyle(board);
@@ -460,18 +476,18 @@ test('Analytics uses spacing between sections and consistent RealVoice cards on 
           };
           return {
             boardDividers,
-            realVoiceBorderWidth: getComputedStyle(section).borderBottomWidth,
+            communityBorderWidth: getComputedStyle(section).borderBottomWidth,
             overviewCard: cardStyle(overviewCard),
             cards: [...report.querySelectorAll('.in-metric-card, .community-analytics [data-community-metric], .community-analytics .community-surface')].map(cardStyle),
             heading: getComputedStyle(section.querySelector(':scope > h2')).color,
             overviewHeading: getComputedStyle(overview.querySelector(':scope > h2')).color,
-            reportBackground: getComputedStyle(realVoice).backgroundColor,
-            reportPadding: getComputedStyle(realVoice).paddingInlineStart,
+            reportBackground: getComputedStyle(community).backgroundColor,
+            reportPadding: getComputedStyle(community).paddingInlineStart,
             tableContained: [...section.querySelectorAll('.table-scroll')].every(table =>
               table.getBoundingClientRect().right <= section.getBoundingClientRect().right + 1),
           };
         });
-        assert.equal(styles.realVoiceBorderWidth, '0px', 'RealVoice has no bottom divider');
+        assert.equal(styles.communityBorderWidth, '0px', 'Community has no bottom divider');
         assert.ok(styles.boardDividers.length >= 4 && styles.boardDividers.every(visible => !visible), 'primary sections have no bottom dividers');
         assert.ok(styles.overviewCard.visibleBorder, 'the Analytics cards have visible borders');
         for (const card of styles.cards) assert.deepEqual(card, styles.overviewCard, 'the cards share the same surface, border and padding');
@@ -510,8 +526,8 @@ test('Analytics uses spacing between sections and consistent RealVoice cards on 
       const activeClick = activeSwitched - clickedAt;
       const clickTime = switched.time - clickedAt;
       assert.ok(activeDirect < 1000 && activeClick >= 0 && activeClick < 1000, `Active Household ${activeDirect}/${activeClick}ms`);
-      assert.ok(direct.visible && switched.visible && direct.time < 1000 && clickTime >= 0 && clickTime < 1000, `RealVoice ${direct.time}/${clickTime}ms`);
-      console.log(`${width}px @ ${zoom}: Active Household ${Math.round(activeDirect)}/${Math.round(activeClick)}ms, RealVoice content ${Math.round(direct.time)}/${Math.round(clickTime)}ms (direct/sidebar)`);
+      assert.ok(direct.visible && switched.visible && direct.time < 1000 && clickTime >= 0 && clickTime < 1000, `Community ${direct.time}/${clickTime}ms`);
+      console.log(`${width}px @ ${zoom}: Active Household ${Math.round(activeDirect)}/${Math.round(activeClick)}ms, Community content ${Math.round(direct.time)}/${Math.round(clickTime)}ms (direct/sidebar)`);
 
       const channelPicker = page.getByLabel('Sales channel', { exact: true });
       await channelPicker.selectOption('amazon');

@@ -72,7 +72,7 @@ async function openCommunity(browser, width, visit, zoom = 1) {
     body:'<h1>No visible reviews yet.</h1>'}));
   const main = page.locator('main');
   const go = (view = '', channel = 'dtc') => page.goto(origin+base+view+'?channel='+channel, {waitUntil:'domcontentloaded'});
-  const progress = main.getByRole('navigation', {name:'RealVoice sections',exact:true});
+  const progress = main.getByRole('navigation', {name:'Community sections',exact:true});
   const step = number => progress.locator('[aria-current="page"]').getByText(steps[number-1], {exact:true});
   const nextDiscovery = progress.getByRole('link', {name:'Content Library',exact:true});
   const back = label => progress.getByRole('link', {name:label,exact:true});
@@ -149,7 +149,7 @@ test('DTC Discovery keeps platform selection in one compact multi-select', async
         await sidebar.getByRole('link',{name:'Products',exact:true}).click();
         await page.waitForURL(url=>url.pathname === '/brand/resources/products');
         const started = performance.now();
-        await sidebar.getByRole('link',{name:'RealVoice',exact:true}).click();
+        await sidebar.getByRole('link',{name:'Community',exact:true}).click();
         await paint(keyword);
         const switched = Math.round(performance.now()-started);
         assert.ok(direct<1000&&switched<1000,`Saved Community keyword direct/sidebar: ${direct}/${switched} ms`);
@@ -180,7 +180,7 @@ test('DTC Discovery keeps platform selection in one compact multi-select', async
         assert.ok(await picker.evaluate(el=>document.activeElement===el));
         await assertSelectedPlatforms(picker, allPlatforms);
         await picker.click();
-        await main.getByRole('heading',{name:'Discovery',exact:true}).click();
+        await main.getByRole('heading',{name:'Community',level:1,exact:true}).click();
         assert.ok(await menu.isHidden());
         await main.getByRole('button',{name:'Save changes',exact:true}).click();
         await page.getByText('Discovery rules updated.',{exact:true}).waitFor();
@@ -334,7 +334,7 @@ test('DTC Discovery explains invalid hashtags and accounts at their own fields',
         const sidebar = page.getByRole('navigation', {name:'Main navigation'});
         await sidebar.getByRole('link', {name:'Products',exact:true}).click();
         await main.getByRole('heading', {name:'Products',exact:true}).waitFor();
-        const switched = await paint(savedKeyword, sidebar.getByRole('link', {name:'RealVoice',exact:true}));
+        const switched = await paint(savedKeyword, sidebar.getByRole('link', {name:'Community',exact:true}));
         assert.ok(direct < 1000 && switched < 1000, `Discovery keyword direct/sidebar ${direct}/${switched} ms`);
         console.log(`${width}px at ${zoom * 100}% Discovery keyword direct/sidebar ${direct}/${switched} ms`);
       }, zoom);
@@ -351,24 +351,36 @@ test('DTC keeps both tabs, authorization and the legacy preview redirect', async
       const summary = main.getByRole('region',{name:'Discovery rules',exact:true});
       const status = main.getByRole('region',{name:'Discovery status',exact:true});
       const tabUnderline = tab => tab.evaluate(element => getComputedStyle(element).borderBottomColor);
+      const assertWorkspaceTitle = async () => {
+        const title = main.getByRole('heading',{level:1});
+        assert.deepEqual(await title.allTextContents(),['Community']);
+        const heading = await title.boundingBox(), tabs = await progress.boundingBox();
+        assert.ok(heading.y + heading.height <= tabs.y, 'the Community title sits above the tabs');
+        assert.equal(await main.getByRole('heading',{name:/^(Discovery|Content Library)$/}).count(),0);
+      };
       await go('/discovery');
       await summary.getByText(longKeyword,{exact:true}).waitFor();
+      await assertWorkspaceTitle();
       assert.deepEqual(await progress.getByRole('link').allTextContents(),steps);
       assert.deepEqual(await summary.getByRole('term').allTextContents(),['Platforms','Keywords','Hashtags','Accounts']);
       assert.match(await progress.getAttribute('class'),/\btabs\b/);
       const underline = await tabUnderline(back('Discovery'));
       assert.notEqual(underline,'rgba(0, 0, 0, 0)');
       assert.equal(await tabUnderline(nextDiscovery),'rgba(0, 0, 0, 0)');
-      await nextDiscovery.click();
+      await nextDiscovery.press('Enter');
       await step(2).waitFor();
+      await assertWorkspaceTitle();
       assert.equal(await tabUnderline(nextDiscovery),underline);
       await go('/preview');
       await page.waitForURL(url=>url.pathname===base+'/library');
+      await step(2).waitFor();
+      await assertWorkspaceTitle();
       const switched = await paint(summary.getByText(longKeyword,{exact:true}),back('Discovery'));
       assert.ok(switched<1000);
       for (const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]) {
         await page.setViewportSize({width,height:960});
         await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
+        await assertWorkspaceTitle();
         assert.ok(await summary.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth));
       }
       for (const [value,label] of [
@@ -386,7 +398,7 @@ test('DTC keeps both tabs, authorization and the legacy preview redirect', async
       await main.getByRole('heading',{name:'Awaiting written authorization',exact:true}).waitFor();
       state.enabled=true;
       await go('/library','amazon');
-      await main.getByRole('navigation',{name:'RealVoice workspaces'}).getByRole('link',{name:'Consumer Preview',exact:true}).click();
+      await main.getByRole('navigation',{name:'Community workspaces'}).getByRole('link',{name:'Consumer Preview',exact:true}).click();
       await main.frameLocator('iframe').getByRole('heading',{name:'No visible reviews yet.',exact:true}).waitFor();
     });
   } finally { await browser.close(); }
@@ -394,30 +406,43 @@ test('DTC keeps both tabs, authorization and the legacy preview redirect', async
 
 test('DTC Discovery shows the actual run window and completed result', async () => {
   const browser = await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
-  const startedAt = '2026-12-08T15:58:00Z';
-  const finishedAt = '2026-12-08T16:03:00Z';
+  const startedAt = '2026-12-08T04:58:00Z';
+  const finishedAt = '2026-12-08T05:03:00Z';
   try {
     for (const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]) {
       await openCommunity(browser,width,async ({page,main,go,state}) => {
         const status = main.getByRole('region',{name:'Discovery status',exact:true});
         const started = status.locator(`time[datetime="${startedAt}"]`);
         const finished = status.locator(`time[datetime="${finishedAt}"]`);
+        state.discovery.nextRules={revision:2,criteria:state.discovery.criteria,effectiveOn:'2027-07-04'};
         state.syncStatus = {status:'completed',scheduledOn:'2026-12-08',startedAt,finishedAt,insertedCount:0};
         await go();
         const direct = await paint(finished);
-        assert.match(await started.innerText(),/Dec 8, 2026.*11:58 PM/);
-        assert.match(await finished.innerText(),/Dec 9, 2026.*12:03 AM/);
+        assert.match(await started.innerText(),/Dec 7, 2026.*11:58 PM EST/);
+        assert.match(await finished.innerText(),/Dec 8, 2026.*12:03 AM EST/);
         assert.match(await status.innerText(),/Started.*Finished/s);
-        assert.match(await status.innerText(),/UTC\+8/);
-        assert.ok(await status.getByText('0 new posts',{exact:true}).isVisible());
+        const count = status.getByText('0 new posts',{exact:true});
+        assert.ok(await count.isVisible());
         const results = status.getByRole('link',{name:'View results'});
+        const datePosition = await started.boundingBox();
+        assert.ok((await count.boundingBox()).y < datePosition.y, 'the outcome comes before the execution times');
+        assert.ok((await results.boundingBox()).y < datePosition.y, 'the results action belongs with the outcome');
+        assert.deepEqual(await status.getByRole('term').allTextContents(),['Started','Finished']);
+        const background = locator => locator.evaluate(el=>getComputedStyle(el).backgroundColor);
+        assert.equal(await background(status),'rgb(233, 240, 242)');
+        const ruleNote = main.getByText('Your current rules carry over automatically.',{exact:false});
+        assert.equal(await background(ruleNote),'rgb(233, 240, 242)');
+        assert.ok(await status.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth));
         assert.match(await results.getAttribute('href'),/date=2026-12-08/);
         await results.click();
         await page.waitForURL(url => url.searchParams.get('date') === '2026-12-08');
-        const sidebar = page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'RealVoice',exact:true});
+        const sidebar = page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Community',exact:true});
         const sidebarTime = await paint(finished, sidebar);
         assert.ok(direct<1000 && sidebarTime<1000,`Discovery execution window direct/sidebar ${direct}/${sidebarTime} ms`);
         await main.getByRole('button',{name:'Change Rules',exact:true}).click();
+        const timing = main.getByText(/Changes take effect on Jul 4, 2027 \(EDT\)/);
+        await timing.waitFor();
+        assert.equal(await background(timing),'rgb(233, 240, 242)');
         assert.ok(await finished.isVisible());
         assert.ok(await status.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth));
         await main.getByRole('button',{name:'Cancel',exact:true}).click();
@@ -442,7 +467,7 @@ test('DTC Discovery shows the actual run window and completed result', async () 
 test('DTC explains unavailable sync status and keeps Discovery and Content Library usable', async () => {
   const browser = await chromium.launch({ channel: process.env.HUB_CHROME_CHANNEL });
   try {
-    await openCommunity(browser, 809, async ({page,main,go,nextDiscovery,state}) => {
+    await openCommunity(browser, 809, async ({page,main,go,nextDiscovery,step,state}) => {
       const status = main.getByRole('region',{name:'Discovery status',exact:true});
       for (const [response, reason] of [
         [{status:503,json:{reason:'status_setup_required'}},'Daily sync status hasn’t been set up in this environment. Contact Hommio to finish setup.'],
@@ -461,7 +486,7 @@ test('DTC explains unavailable sync status and keeps Discovery and Content Libra
       }
       assert.ok(await main.getByRole('button',{name:'Change Rules'}).isEnabled());
       await nextDiscovery.click();
-      await main.getByRole('heading',{name:'Content Library',exact:true}).waitFor();
+      await step(2).waitFor();
       assert.equal(state.writes.length,0);
     });
   } finally { await browser.close(); }
@@ -503,7 +528,7 @@ test('DTC Content Library shows a loaded logo beside every platform name', async
   } finally { await browser.close(); }
 });
 
-test('RealVoice opens read-only and edits only the next cycle', async () => {
+test('Community opens read-only and edits only the next cycle', async () => {
   const browser = await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
   try {
     await openCommunity(browser,1280,async ({page,main,go,nextDiscovery,state}) => {
@@ -556,7 +581,65 @@ test('RealVoice opens read-only and edits only the next cycle', async () => {
   } finally { await browser.close(); }
 });
 
-test('RealVoice date navigation keeps snapshots, filters and post detail scoped', async () => {
+test('Community Content Library paints the full rule panel and header row with a white brand theme', async () => {
+  const browser = await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
+  try {
+    for (const [width, zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]) {
+      await openCommunity(browser,width,async ({page,main,go,state}) => {
+        await page.route('**/api/brand/identity', route => route.fulfill({json:{brand:{
+          brandName:'Community QA',primaryColor:'#D00036',secondaryColor:'#FFFFFF'
+        }}}));
+        const day = '2026-12-08';
+        const platforms = ['TikTok','YouTube','X','Facebook','Instagram','Reddit'];
+        state.libraryView = () => ({library:{today:day,day,platform:'',platforms,days:[],count:1,page:1,pageCount:1,
+          runs:[{status:'completed',criteria:{platforms,keywords:['December oats'],hashtags:[],accounts:[]}}]},posts:[post]});
+        await go('/library');
+        const rules = main.getByRole('button',{name:/^Discovery rules/});
+        const keyword = main.getByText('December oats',{exact:true});
+        await keyword.waitFor();
+        await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--surface-secondary') === '#FFFFFF');
+        const header = main.getByRole('table',{name:'Discovered posts'}).getByRole('columnheader');
+        await rules.hover();
+        const styles = await rules.evaluate(button => {
+          const panel = button.closest('section');
+          const body = document.getElementById(button.getAttribute('aria-controls'));
+          const info = document.createElement('span');
+          info.style.color = 'var(--info-background)';
+          panel.append(info);
+          const panelColor = getComputedStyle(panel).backgroundColor;
+          const buttonColor = getComputedStyle(button).backgroundColor;
+          const infoColor = getComputedStyle(info).color;
+          info.remove();
+          const title = button.firstElementChild.getBoundingClientRect();
+          const field = body.querySelector('dt').getBoundingClientRect();
+          const lastRule = body.querySelector('dl > :last-child dd').getBoundingClientRect();
+          return {
+            fullPanel:panelColor === infoColor,
+            transparentHeading:buttonColor === 'rgba(0, 0, 0, 0)',
+            comfortableTarget:button.offsetHeight >= 44,
+            alignedRules:Math.abs(title.left - field.left) <= 1,
+            spaceBelowRules:panel.getBoundingClientRect().bottom - lastRule.bottom >= 16
+          };
+        });
+        const headerColors = await header.evaluateAll(cells => cells.map(cell => getComputedStyle(cell).backgroundColor));
+        assert.deepEqual({...styles,shadedHeader:headerColors.length === 3 && new Set(headerColors).size === 1 &&
+          !['rgb(255, 255, 255)','rgba(0, 0, 0, 0)'].includes(headerColors[0])}, {
+          fullPanel:true,transparentHeading:true,comfortableTarget:true,alignedRules:true,spaceBelowRules:true,shadedHeader:true
+        });
+        await rules.press('Enter');
+        assert.equal(await rules.getAttribute('aria-expanded'),'false');
+        assert.ok(await keyword.isHidden());
+        assert.match(await rules.innerText(),/6 platforms · 1 keyword/);
+        assert.ok(await rules.evaluate(button => button.matches(':focus-visible') && getComputedStyle(button).outlineStyle === 'solid'));
+        await rules.click();
+        await keyword.waitFor();
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      },zoom);
+    }
+  } finally { await browser.close(); }
+});
+
+test('Community date navigation keeps snapshots, filters and post detail scoped', async () => {
   const browser = await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
   try {
     for (const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]) {
@@ -585,6 +668,22 @@ test('RealVoice date navigation keeps snapshots, filters and post detail scoped'
         const rules = main.getByText('December oats',{exact:true});
         await rules.waitFor();
         const scroller = table.locator('..');
+        const checkRoundedTable = async () => {
+          const shape = await scroller.evaluate(el => {
+            const style = getComputedStyle(el);
+            const {left,right,top} = el.getBoundingClientRect();
+            const corners = [style.borderTopLeftRadius,style.borderTopRightRadius,
+              style.borderBottomRightRadius,style.borderBottomLeftRadius];
+            return {
+              corners,
+              expected: style.getPropertyValue('--radius-panel').trim(),
+              clipped: [left+1,right-1].every(x => !el.contains(document.elementFromPoint(x,top+1)))
+            };
+          });
+          assert.deepEqual(shape.corners,Array(4).fill(shape.expected),'The posts table matches other table corners');
+          assert.ok(shape.clipped,'The header background clips at both top corners');
+        };
+        await checkRoundedTable();
         assert.ok(await scroller.evaluate(el=>el.scrollWidth<=el.clientWidth));
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
         await title.click();
@@ -607,12 +706,14 @@ test('RealVoice date navigation keeps snapshots, filters and post detail scoped'
         assert.equal(await date.inputValue(),today);
         await platformFilter.selectOption('');
         await title.waitFor();
+        await checkRoundedTable();
         assert.equal(await main.locator('#community-day-count').textContent(),'1 post');
         await platformFilter.selectOption('TikTok');
         await main.getByText('No posts from this platform',{exact:true}).waitFor();
         const before = main.getByRole('button',{name:'Previous day'});
         const older = main.getByRole('button',{name:prior.title,exact:true});
         const dateTime = await paint(older,before);
+        await checkRoundedTable();
         assert.equal(await platformFilter.inputValue(),'');
         assert.deepEqual(await platformFilter.locator('option').allTextContents(),['All','YouTube']);
         assert.equal(await main.locator('#community-day-count').textContent(),'1 post');
@@ -640,10 +741,10 @@ test('RealVoice date navigation keeps snapshots, filters and post detail scoped'
   } finally { await browser.close(); }
 });
 
-test('RealVoice preserves unsaved input across a cycle rollover and requires confirmation', async () => {
+test('Community preserves unsaved input across a cycle rollover and requires confirmation', async () => {
   const browser = await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
   try {
-    await openCommunity(browser,1280,async ({page,main,go,state,nextDiscovery}) => {
+    await openCommunity(browser,1280,async ({page,main,go,state,nextDiscovery,step}) => {
       await page.clock.install({time:new Date('2026-12-08T01:10:00Z')});
       state.syncStatus = {status:'running',startedAt:'2026-12-08T01:00:00Z',rulesRevision:1};
       state.discovery.nextRules = {criteria:{...state.discovery.criteria,keywords:['Across the cycle']},revision:2,effectiveOn:'2026-12-09'};
@@ -675,13 +776,13 @@ test('RealVoice preserves unsaved input across a cycle rollover and requires con
       await input.fill('Discard this draft');
       await nextDiscovery.click();
       await page.getByRole('button',{name:'Discard changes'}).click();
-      await main.getByRole('heading',{name:'Content Library',exact:true}).waitFor();
+      await step(2).waitFor();
       assert.equal(state.writes.length,1);
     });
   } finally { await browser.close(); }
 });
 
-test('RealVoice refreshes a running library without replacing the open details or filter', async () => {
+test('Community refreshes a running library without replacing the open details or filter', async () => {
   const browser = await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
   try {
     await openCommunity(browser,1280,async ({page,main,go,state}) => {

@@ -141,13 +141,16 @@ export async function serveStatic(
     return true;
   }
   const brandAsset = pathname.startsWith(BRAND_UI_ASSETS)
-    ? /^(?:(?:palette\/)?[a-z0-9_-]+\.(?:js|css|webp|png)|platform-icons\/[a-z0-9_-]+\.(?:svg|png|webp)|(?:community-samples|recipe-ingredients)\/[a-z0-9_-]+\.webp)$/i.exec(pathname.slice(BRAND_UI_ASSETS.length))
+    ? /^(?:(?:palette\/)?[a-z0-9_-]+\.(?:js|css|webp|png)|shopify-inter\.woff2|platform-icons\/[a-z0-9_-]+\.(?:svg|png|webp)|(?:community-samples|recipe-ingredients)\/[a-z0-9_-]+\.webp)$/i.exec(pathname.slice(BRAND_UI_ASSETS.length))
     : null;
   const bundle = /^\/dashboard-assets\/(login-[A-Z0-9]+\.js)$/.exec(pathname);
   const loginPage = pathname === "/login" || pathname === "/login.html";
   if (!loginPage && !bundle && !brandAsset) return false;
   const recipePresentation = pathname === BRAND_UI_ASSETS + "recipe-presentation.js";
-  const filePath = recipePresentation ? resolve(process.cwd(), process.env.NODE_ENV === "production" ? "dist" : "src", "hommio/recipe-presentation.js") : brandAsset
+  const workspaceTime = pathname === BRAND_UI_ASSETS + "workspace-time.js";
+  const sourceRoot = process.env.NODE_ENV === "production" ? "dist" : "src";
+  const filePath = workspaceTime ? resolve(process.cwd(), sourceRoot, "lib/workspace-time.cjs")
+    : recipePresentation ? resolve(process.cwd(), sourceRoot, "hommio/recipe-presentation.js") : brandAsset
     ? join(BRAND_UI_ROOT, brandAsset[0])
     : join(BUILT_DASHBOARD, bundle?.[1] ?? "login.html");
 
@@ -158,7 +161,7 @@ export async function serveStatic(
     return false;
   }
 
-  const ext = extname(filePath);
+  const ext = workspaceTime ? ".js" : extname(filePath);
   const contentType = MIME_TYPES[ext] ?? "application/octet-stream";
   const headers: Record<string, string> = { "Content-Type": contentType };
   if (bundle) {

@@ -16,7 +16,7 @@ const SURVEY_PURPOSE_OPTIONS = [
 ];
 
 const SURVEY_STATUS_OPTIONS = [
-  { value: "all", label: "All statuses" },
+  { value: "all", label: "All" },
   { value: "draft", label: "Draft" },
   { value: "scheduled", label: "Scheduled" },
   { value: "open", label: "Open" },

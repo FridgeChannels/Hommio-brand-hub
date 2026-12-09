@@ -1,5 +1,6 @@
 import { ReorderValidationError } from "../../reorder/amazon-url.js";
 import type { ObservationMonths, ReorderMetricFilter, ReorderMetricKey } from "./metric-engine.js";
+import workspaceTime from "../../lib/workspace-time.cjs";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -33,15 +34,10 @@ export const REORDER_METRIC_PRESENTATION: Record<ReorderMetricKey, {
   no: { short: "NO", label: "Number of Orders", source: "Order Attribution", rateKey: "orderDepth", rateLabel: "NO / MGO", rateFormat: "ratio" },
 };
 
-function utcDate(daysAgo = 0): string {
-  const date = new Date();
-  date.setUTCDate(date.getUTCDate() - daysAgo);
-  return date.toISOString().slice(0, 10);
-}
-
 export function parseReorderDashboardFilter(query: DashboardQuery, options: { defaultObservation?: ObservationMonths } = {}): ParsedDashboardFilter {
-  const from = query.from || utcDate(90);
-  const to = query.to || utcDate(0);
+  const today = workspaceTime.day(Date.now());
+  const from = query.from || workspaceTime.addDays(today, -90);
+  const to = query.to || today;
   if (!DATE.test(from) || !DATE.test(to) || from > to) throw new ReorderValidationError("Date range is invalid");
   const productId = query.product_id?.trim() || null;
   const batchId = query.batch_id?.trim() || null;

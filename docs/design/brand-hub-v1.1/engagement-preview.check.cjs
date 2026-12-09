@@ -31,7 +31,7 @@ test('saved DTC Survey preview restores edits only while the stored draft remain
     await page.route(origin + '/api/**', route => {
       const request = route.request();
       const url = new URL(request.url());
-      if (request.method() !== 'GET') writes.push(url.pathname);
+      if (request.method() !== 'GET' && url.pathname !== '/api/admin/campaigns/audience/preview') writes.push(url.pathname);
       if (url.pathname === '/api/auth/me') return route.fulfill({ json: {
         customer: { id: 824, nickname: 'QA Brand' }, access: { canWriteConfig: true },
       } });
@@ -42,24 +42,23 @@ test('saved DTC Survey preview restores edits only while the stored draft remain
     });
     await page.goto(origin + path);
     const question = page.getByLabel('Question text', { exact: true });
-    const points = page.getByLabel('Points per submission', { exact: true });
-    const editorActions = page.locator('main .page-head');
+    const reward = page.getByText('3 points per submission · 12 points max per magnet',{exact:true});
+    const editorActions = page.locator('main .page-head .heading-actions');
     const openPreview = async () => {
-      await editorActions.getByRole('button', { name: 'Actions for ' + title, exact: true }).click();
       await editorActions.getByRole('button', { name: 'Preview', exact: true }).click();
       const frame = page.frameLocator('[data-ep-result] iframe[data-consumer-home]');
       await frame.getByText('Unsaved question?', { exact: true }).waitFor();
       return frame;
     };
     await question.fill('Unsaved question?');
-    await points.fill('7');
+    await reward.waitFor();
     const frame = await openPreview();
     await frame.getByRole('radio', { name: 'Berry', exact: true }).check();
     await frame.getByRole('button', { name: 'Complete preview', exact: true }).click();
     await frame.getByText('Survey complete. Thank you for sharing your preferences.', { exact: true }).waitFor();
     await page.getByRole('link', { name: 'Back to editor', exact: true }).click();
     assert.equal(await question.inputValue(), 'Unsaved question?');
-    assert.equal(await points.inputValue(), '7');
+    await reward.waitFor();
     assert.deepEqual(writes, []);
 
     await openPreview();

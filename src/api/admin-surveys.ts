@@ -157,7 +157,7 @@ export async function handleAdminSurveysApi(
       else if (code === "P0002") errorJson(res, 404, "Survey was not found in this channel.");
       else if (code === "22023" || code === "22P02" || code === "23514") {
         errorJson(res, 400, code === "22023" ? toErrorMessage(error, "Check the survey configuration.") : "Check the survey settings and audience.");
-      } else errorJson(res, 503, "Could not load or save Survey.");
+      } else errorJson(res, 503, req.method === "GET" ? "Couldn’t load surveys. Try again." : "Could not save Survey.");
     }
     else if (error instanceof SurveyHistoryConflict) errorJson(res, 409, error.message);
     else if (error instanceof SurveySaveUnavailable) errorJson(res, 503, error.message);

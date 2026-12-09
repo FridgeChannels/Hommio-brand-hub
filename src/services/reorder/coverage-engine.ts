@@ -1,4 +1,5 @@
 import type { ReorderGranularity, ReorderSourceKind } from "./data-source-contract.js";
+import workspaceTime from "../../lib/workspace-time.cjs";
 
 export interface MetricScope {
   from: string;
@@ -29,11 +30,11 @@ export interface CoverageResult {
 }
 
 function startOfRange(value: string): number {
-  return Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00.000Z` : value);
+  return Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(value) ? workspaceTime.startOfDay(value) : value);
 }
 
 function endOfRange(value: string): number {
-  return Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T23:59:59.999Z` : value);
+  return Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(value) ? workspaceTime.endOfDay(value) : value);
 }
 
 export function assessSourceCoverage(manifest: CoverageManifest | null, scope: MetricScope, fallbackKind: ReorderSourceKind = "delivery"): CoverageResult {

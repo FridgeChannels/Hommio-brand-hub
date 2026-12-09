@@ -8,6 +8,8 @@
 | Settings | 页头、已保存状态、分组、对应操作和就地反馈 | Brand identity、Integrations 各服务、Account、Setup Status |
 | Form | 页头、字段/步骤、校验、页尾动作 | Campaign、Survey、Quikr、Points、导入、登录 |
 | Content management | 工作区导航、筛选、卡/行结果、内容详情、预览 | Community、菜谱、Preview & publish |
+
+整页或当前编辑对象的预览使用共享页头右侧的 Preview 次按钮，与保存、发布及更多操作对齐。页头换行时该组仍靠右。列表中具体记录的预览随记录排布，Preview 导航入口保留在侧栏或视图导航，依赖 SN 等输入的预览操作与输入同行。
 | Empty / Error | 保留上下文和标题，结构位呈现说明、相关行动 | 首次数据不足、权限、网络、无搜索结果与不可用路由 |
 
 常规区块间距 24px，表格首行优先可见，缩放和移动端保持标题及操作可用。跨产品预览遵循后台容器宽度和滚动规则。

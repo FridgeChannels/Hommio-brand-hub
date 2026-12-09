@@ -93,7 +93,7 @@ export function FeaturedProductList({ channel }) {
               setNotice("");
             }}
           >
-            <option value="">Add a product…</option>
+            <option value="">All</option>
             {catalog
               .filter((p) => !selected.includes(p.id))
               .map((p) => (

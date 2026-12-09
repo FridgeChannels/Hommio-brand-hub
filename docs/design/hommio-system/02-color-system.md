@@ -6,6 +6,7 @@
 | 次级操作、品牌强调及交互文字 | secondary / primary / primary-hover / primary-active | #494942 / #9c432d / #7b3424 / #60271c |
 | 主操作禁用底 | primary-disabled | #e8e4dc |
 | 基底、面板、次级面板、浮层 | background / surface / surface-secondary / surface-elevated | #fff / #fff / #f5f3ef / #fff |
+| 表格列头 | table-header-background | #f1f1f1 |
 | 控件边线、分隔线 | border / border-subtle | #8c887a / #e3e2da |
 | 正文、次级、辅助、禁用 | text-primary / text-secondary / text-tertiary / text-disabled | #282822 / #494942 / #626358 / #58584d |
 | 成功 | success / success-background | #31634b / #e9f2e9 |

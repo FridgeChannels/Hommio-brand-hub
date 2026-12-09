@@ -10,7 +10,7 @@ import {
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { loadActions, freshWorkspace } from "./brand-store.js";
-import { saveBrandActionRow } from "../repositories/hommio-brand.repo.js";
+import { isUuid, saveBrandActionRow } from "../repositories/hommio-brand.repo.js";
 import { listCouponCatalog, listShopifyCouponDisplays } from "../repositories/hommio-coupon.repo.js";
 import { listCouponDisplayCampaigns } from "../repositories/coupon-campaign.repo.js";
 import { savedDiscountDisplay } from "../shopify/coupon-display.js";
@@ -22,13 +22,23 @@ const additionalEarningActions = new Set([
   "purchase_cta_click", "purchase_completed", "complete_recipe", "connect_shopify", "first_nfc_tap", "monthly_nfc_goal",
 ]);
 const supportedActions = new Set([...additionalEarningActions, "add_shopping_item"]);
+const firstMagnetTapLabel = "First magnet tap";
 const newActionLabels = new Map([
-  ["first_nfc_tap", "First NFC Tap"], ["monthly_nfc_goal", "Tap at least 4 times per month"],
+  ["first_nfc_tap", firstMagnetTapLabel], ["monthly_nfc_goal", "Tap at least 4 times per month"],
   ["purchase_cta_click", "Purchase CTA Click"], ["complete_recipe", "Content Completion"], ["connect_shopify", "Shopify Integration"],
 ]);
 
 function channelOf(value: unknown): Channel {
   return value === "amazon" ? "amazon" : "dtc";
+}
+
+function validSurveyReward(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const { id, revision, points, maxPoints } = value as Record<string, unknown>;
+  const whole = (number: unknown): number is number => typeof number === "number" &&
+    Number.isInteger(number) && number >= 0 && number <= 2147483647;
+  return typeof id === "string" && isUuid(id) && whole(revision) &&
+    (points === null ? maxPoints === null : whole(points) && points > 0 && (maxPoints === null || whole(maxPoints)));
 }
 
 export async function handleAdminPointsApi(
@@ -54,19 +64,40 @@ export async function handleAdminPointsApi(
     if (live) {
       const channel = channelOf(url.searchParams.get("channel"));
       if (req.method === "GET") {
-        json(res, 200, channel === "amazon" ? { channel, available: false } : await readLivePoints(customerId, url.searchParams.get("scope")));
+        const scope = url.searchParams.get("scope");
+        if (channel === "amazon") json(res, 200, { channel, available: false });
+        else if (scope === "survey-rewards") {
+          const { data, error } = await getSupabase().rpc("hommio_points_survey_rewards", { p_customer: customerId });
+          if (error) throw error;
+          json(res, 200, { surveyRewards: data });
+        } else json(res, 200, await readLivePoints(customerId, scope));
       } else if (req.method === "POST" && channel === "dtc") {
         await assertRequestCanWriteConfig(req, res);
         const body = await readJsonBody<Record<string, unknown>>(req, 32_000);
         const actions = body.action === "publish-thresholds" ? [] : body.actions;
+        const surveyRewards = body.surveyRewards === undefined ? [] : body.surveyRewards;
         if (!["publish", "publish-toki", "publish-thresholds"].includes(String(body.action)) ||
-            !Array.isArray(actions) || !Array.isArray(body.thresholds) ||
-            (!actions.length && !body.thresholds.length) ||
+            !Array.isArray(actions) || !Array.isArray(body.thresholds) || !Array.isArray(surveyRewards) ||
+            (!actions.length && !body.thresholds.length && !surveyRewards.length) ||
             actions.some(rule => !rule || typeof rule.key !== "string" || !supportedActions.has(rule.key))) {
           errorJson(res, 400, "Choose points rules or coupon thresholds to publish.");
           return true;
         }
         const db = getSupabase();
+        if (surveyRewards.length) {
+          if (body.action === "publish-thresholds" || body.thresholds.length || surveyRewards.some(rule => !validSurveyReward(rule))) {
+            errorJson(res, 400, "Check the survey reward points and maximum before saving.");
+            return true;
+          }
+          const toki = body.action === "publish-toki";
+          const { data, error } = await db.rpc("hommio_save_points_survey_rewards", {
+            p_customer: customerId, p_actions: actions, p_rewards: surveyRewards, p_toki: toki,
+          });
+          if (error) throw error;
+          if (toki) requestTokiRuleSync(customerId);
+          json(res, 200, { ...data, ...(toki && actions.length ? { tokiSync: "pending" } : {}) });
+          return true;
+        }
         const { data, error } = body.action === "publish-toki"
           ? await db.rpc("hommio_publish_program_points",{p_customer:customerId,p_actions:actions,p_thresholds:body.thresholds,p_toki:true})
           : actions.length
@@ -136,8 +167,10 @@ export async function handleAdminPointsApi(
       if (error instanceof AuthError) errorJson(res, error.statusCode, error.message);
       else if (code === "55000") errorJson(res, 409, toErrorMessage(error, "The points rules changed."));
       else if (code === "22023" || code === "22P02" || code === "22003") errorJson(res, 400, "Check the points rules and coupon thresholds and try again.");
-      else if (code === "PGRST202") errorJson(res, 503, "Points publishing is unavailable until the database update is installed.");
-      else errorJson(res, 503, "Could not load or save Points.");
+      else if (code === "PGRST202") errorJson(res, 503, req.method === "GET"
+        ? "Survey rewards are unavailable until the database update is installed."
+        : "Points publishing is unavailable until the database update is installed.");
+      else errorJson(res, 503, req.method === "GET" ? "Couldn’t load points rules. Try again." : "Could not publish points rules.");
     }
     else errorJson(res, 400, toErrorMessage(error, "Request failed"));
     return true;
@@ -216,7 +249,8 @@ async function readLivePoints(customerId: number, scope: string | null) {
     channel: "dtc", available: true, balanceSource: tokiProgram ? "toki" : "hommio", tokiConnected, shopifyConnected,
     ...(tokiConnected?{eventsToReview:sync?.eventsToReview??0}:{}),
     actions: [...available.map(({ key, label }) => ({
-      key, label, ...(tokiConnected?{tokiSync:sync?.rules?.[key]??null}:{}), points: configured.get(key)?.points ?? null, maxPoints: configured.get(key)?.max_points ?? null,
+      key, label: key === "first_nfc_tap" ? firstMagnetTapLabel : label,
+      ...(tokiConnected?{tokiSync:sync?.rules?.[key]??null}:{}), points: configured.get(key)?.points ?? null, maxPoints: configured.get(key)?.max_points ?? null,
       enabled: configured.get(key)?.enabled === true,
       maxCompletionsPerDay: configured.get(key)?.max_completions_per_day ?? null,
       ...(key === "purchase_completed" && { unavailableReason: tokiProgram ? "Purchase rewards are managed in Toki."

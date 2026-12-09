@@ -45,13 +45,13 @@ test('transparent sidebar logos are white over the sidebar, while opaque logos r
       await logo.evaluate(img=>img.decode());
       await link.evaluate(anchor=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       const alignment = await logo.evaluate(img=>{
-        const bounds=img.getBoundingClientRect(), sidebar=img.closest('#sidebar').getBoundingClientRect();
+        const bounds=img.parentElement.getBoundingClientRect(), sidebar=img.closest('#sidebar').getBoundingClientRect();
         return {offset:(bounds.left+bounds.right-sidebar.left-sidebar.right)/2,position:getComputedStyle(img).objectPosition};
       });
       assert.ok(Math.abs(alignment.offset)<1,`Logo centered in the sidebar at ${width}px and ${zoom*100}% zoom`);
       assert.equal(alignment.position,'50% 50%');
       assert.equal(await link.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
-      const image = await sharp(await logo.screenshot()).removeAlpha().raw().toBuffer({resolveWithObject:true});
+      const image = await sharp(await link.screenshot()).removeAlpha().raw().toBuffer({resolveWithObject:true});
       const pixel=(x,y)=>Array.from(image.data.subarray((y*image.info.width+x)*3,(y*image.info.width+x)*3+3));
       assert.deepEqual(pixel(1,1),[10,10,10],'the sidebar shows through the image corners');
       assert.deepEqual(pixel(Math.floor(image.info.width/2),Math.floor(image.info.height/2)),[255,255,255],'the mark is white');

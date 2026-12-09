@@ -283,7 +283,7 @@ function BrandCampaignEditorPage({ channel = "dtc", onOpenCampaigns }) {
                   <label key={key} className="cfg-field">
                     <span className="cfg-label">{label}</span>
                     <select className="cfg-input" value={reward[key]} onChange={(event) => setReward({ ...reward, [key]: event.target.value })}>
-                      <option value="">Select {label.toLowerCase()}</option>
+                      <option value="">All</option>
                       {choices.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
                     </select>
                   </label>

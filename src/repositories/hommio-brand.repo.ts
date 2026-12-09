@@ -114,7 +114,7 @@ export async function saveSurveyRow(customerId: number, survey: StoredSurveyRow)
     p_channel: survey.channel,
     p_title: survey.title,
     p_starts_at: survey.startsAt,
-    p_ends_at: survey.endsAt,
+    p_ends_at: survey.endsAt || null,
     p_points: survey.channel === "amazon" ? null : survey.points,
     p_max_points: survey.channel === "amazon" ? null : survey.maxPoints,
     p_repeat_days: survey.repeatDays,

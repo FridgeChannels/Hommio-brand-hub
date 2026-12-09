@@ -1,5 +1,7 @@
 # 消费者端对接清单
 
+系统用户可见时间采用 `America/New_York`。消费者 API 继续返回可解析的绝对时间戳。仅含日期的值保留该日历日期，积分下一次可获得时间以美东日或月边界为准。
+
 2026-12-02 最新产品确认。品牌及渠道从卡的正式登记解析，无须 SN 对应 ASIN。选箱和选行为都是 Campaign 的圈人条件；显式“全部卡”涵盖所选渠道的仓内/已发登记卡。Amazon 消费者仅四项：For You、Shopping List、Quikr、Community。去除钱包底栏、找券、账号导向券包的入口，Amazon 社区仅展示本品牌 Amazon 商品的真实好评。菜谱内容可复用，商品搭配读取必须按品牌和卡渠道共同隔离。当前路由、接口差距与待做验收记录在 [菜单合同](brand-hub-menu-contract.md)。
 
 - For You 每次打开或切回都读取登记卡的当前结果。`banners` 在已发布、当前时间处于排期且受众匹配的 Campaign Banner 中按既有排序取前五张。只计可展示的图片。Audience = All 适用于当前品牌和渠道内所有登记卡，仍遵守正常活动的排期和排序。商品 Banner 带 `destinationType: "product"` 和 `productId`，跳转取当前渠道商品的 `url`。活动页带 `destinationType: "activity"`，跳转取品牌保存的 HTTPS 地址。DTC 的标准商品 Banner 和独立 `products` 先在 Hommio 打开 Shopify 商品组件。活动页和其他目标直接按出站合同打开。
@@ -157,6 +159,8 @@ DTC 的 `POST /api/consumer/cards/:sn/quikr` 成功保存搜索事件后回传 `
 写：服务端再写 `quikr_search`。持卡人点开结果时，页面再调埋点接口写 `quikr_open`。
 
 ### 4. 购物清单
+
+搭配商品统一使用 Add to shopping list，加入后显示 Added to shopping list.，可沿用原 Undo 操作。按钮的可访问描述提供当前商品名称。
 
 一项只属于这张卡。同箱另一张卡看不到。
 

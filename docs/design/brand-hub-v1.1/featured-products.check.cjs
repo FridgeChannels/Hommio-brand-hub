@@ -80,6 +80,7 @@ test('Shopify collections live in For You settings and preview the More section'
       if (url.origin === consumer) return route.continue();
       if (url.origin !== origin) return route.abort();
       if (request.isNavigationRequest()) return route.fulfill({ contentType: 'text/html', body: html });
+      if (url.pathname === '/brand-ui-assets/workspace-time.js') return route.continue();
       const asset = /^\/brand-ui-assets\/([a-z0-9_/-]+\.(?:js|css|png|webp|svg))$/i.exec(url.pathname)?.[1];
       if (asset) return route.fulfill({ path: join(__dirname, asset) }).catch(() => route.fulfill({ status: 404 }));
       const channel = url.searchParams.get('channel');
@@ -102,7 +103,7 @@ test('Shopify collections live in For You settings and preview the More section'
         return route.fulfill({ json: data() });
       }
       if (url.pathname === '/api/admin/profile-preview') return route.fulfill({ json: {
-        session: 'for-you-qa', at: new Date().toISOString(), expiresAt: Date.now() + 300000,
+        session: 'PREVIEW-HUB-' + crypto.randomUUID().toUpperCase(), at: new Date().toISOString(), expiresAt: Date.now() + 300000,
         published: { home: { brand: 'QA Store', channel, banners: [{ title: 'QA campaign', imageUrl: origin + '/brand-ui-assets/hommio.png' }],
           products: showProducts ? data().products : [] }, placements: [] },
       } });
@@ -175,9 +176,9 @@ test('Shopify collections live in For You settings and preview the More section'
 
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.evaluate(() => { document.documentElement.style.zoom = ''; });
-    const previewLink = panel.getByRole('link', { name: 'Preview on For You', exact: true });
-    assert.ok(await previewLink.evaluate(link =>
-      Boolean(link.closest('section').querySelector('#featured-products').compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING)));
+    const previewLink = page.locator('main > .page-head .heading-actions').getByRole('link', { name: 'Preview', exact: true });
+    assert.equal(await panel.getByRole('link', { name: 'Preview', exact: true }).count(), 0);
+    assert.ok(await previewLink.isVisible());
     await previewLink.click();
     await page.waitForURL(origin + '/brand/settings/preview?section=more');
     const frame = page.frameLocator('iframe[title="Consumer For You"]');
@@ -187,7 +188,8 @@ test('Shopify collections live in For You settings and preview the More section'
     const inPhoneView = (locator, scrolled = true) => locator.evaluate((element, scrolled) => {
       const scroller = element.closest('.page-content');
       const { top, bottom } = element.getBoundingClientRect();
-      return (!scrolled || scroller.scrollTop > 0) && top >= scroller.getBoundingClientRect().top && bottom < scroller.getBoundingClientRect().bottom;
+      const scrollReached = !scrolled || scroller.scrollHeight <= scroller.clientHeight || scroller.scrollTop > 0;
+      return scrollReached && top >= scroller.getBoundingClientRect().top && bottom < scroller.getBoundingClientRect().bottom;
     }, scrolled);
     assert.ok(await inPhoneView(more), 'The real phone frame opens with More in view');
     assert.ok(await inPhoneView(frame.getByText(granola.title, { exact: true })), 'The first product is in view');

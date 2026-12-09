@@ -59,6 +59,14 @@ beforeEach(() => {
       {campaign_id:"old-campaign",discount_type:"percentage",value:15,local_codes:[{code:"OLDER"}]},
     ]);
     if(url.pathname.endsWith("/hommio_points_provider")&&url.searchParams.get("customer_id")==="eq.824")return Response.json([]);
+    if(url.pathname.endsWith("/rpc/hommio_points_survey_rewards")){
+      expect(JSON.parse(String(init?.body))).toEqual({p_customer:824});
+      return Response.json([{id:surveyId,title:"Favorite flavor",revision:3,phase:"Draft",editable:true,points:null,maxPoints:null}]);
+    }
+    if(url.pathname.endsWith("/rpc/hommio_save_points_survey_rewards")){
+      writes.push(JSON.parse(String(init?.body)));
+      return Response.json({updated:1,surveyRewards:[{id:surveyId,revision:4,points:10,maxPoints:20}]});
+    }
     if(url.pathname.endsWith("/rpc/hommio_publish_point_thresholds")){
       writes.push(JSON.parse(String(init?.body)));
       return Response.json(1);
@@ -78,6 +86,27 @@ async function read(channel="dtc",method="GET",body={}, scope=""){
   await handleAdminPointsApi(req,res,path,new URL(`http://localhost${path}?view=live&channel=${channel}&customer_id=999&scope=${scope}`));
   return {status,result};
 }
+const surveyId="10000000-0000-4000-8000-000000000001";
+it("loads lightweight survey rewards only when requested and only for the current DTC brand", async () => {
+  expect(await read("dtc","GET",{},"survey-rewards")).toMatchObject({status:200,result:{surveyRewards:[{id:surveyId,editable:true}]}});
+  expect(hits.map(url=>url.pathname)).toEqual(["/rest/v1/rpc/hommio_points_survey_rewards"]);
+  expect(await read("amazon","GET",{},"survey-rewards")).toMatchObject({status:200,result:{available:false}});
+  expect(hits).toHaveLength(1);
+});
+it("saves checked survey rewards with other earning changes and rejects malformed or unauthorized writes", async () => {
+  const rule={id:surveyId,revision:3,points:10,maxPoints:20};
+  const actions=[{key:"open_card",enabled:true,points:12,maxCompletionsPerDay:null,expected:{enabled:true,points:8,maxCompletionsPerDay:null}}];
+  const payload={action:"publish",actions,thresholds:[],surveyRewards:[rule]};
+  expect(await read("dtc","POST",payload)).toMatchObject({status:200,result:{surveyRewards:[{revision:4,points:10}]}});
+  expect(writes).toEqual([{p_customer:824,p_actions:actions,p_rewards:[rule],p_toki:false}]);
+  for (const change of [{...rule,points:-1},{...rule,revision:undefined},{...rule,points:null,maxPoints:20}]) {
+    expect(await read("dtc","POST",{...payload,surveyRewards:[change]})).toMatchObject({status:400});
+  }
+  mocks.writable.mockRejectedValueOnce(new AuthError("Read only",403));
+  expect(await read("dtc","POST",payload)).toMatchObject({status:403});
+  expect(await read("amazon","POST",payload)).toMatchObject({status:405});
+  expect(writes).toHaveLength(1);
+});
 it("returns saved points and thresholds while excluding old sample coupons and other channels", async()=>{
   expect(await read()).toMatchObject({status:200,result:{
     channel:"dtc",balanceSource:"hommio",
@@ -166,7 +195,7 @@ it("publishes all three new rules in a single request scoped to the authenticate
 it("shows implemented Tap rules awaiting migration and excludes Subscription", async()=>{
   const result = (await read()).result;
   expect(result).toMatchObject({actions:expect.arrayContaining([
-    expect.objectContaining({key:"first_nfc_tap",writable:false,unavailableReason:expect.stringContaining("database update")}),
+    expect.objectContaining({key:"first_nfc_tap",label:"First magnet tap",writable:false,unavailableReason:expect.stringContaining("database update")}),
     expect.objectContaining({key:"monthly_nfc_goal",writable:false,unavailableReason:expect.stringContaining("database update")}),
   ])});
   expect(result).not.toMatchObject({actions:expect.arrayContaining([expect.objectContaining({key:"first_subscription"})])});
@@ -179,7 +208,7 @@ it("makes first and monthly card openings publishable after the updated definiti
   tapActionsMigrated = true;
   const result = (await read()).result;
   expect(result).toMatchObject({actions:expect.arrayContaining([
-    expect.objectContaining({key:"first_nfc_tap",writable:true,enabled:false}),
+    expect.objectContaining({key:"first_nfc_tap",label:"First magnet tap",writable:true,enabled:false}),
     expect.objectContaining({key:"monthly_nfc_goal",writable:true,enabled:false}),
   ])});
   const actions = ["first_nfc_tap","monthly_nfc_goal"].map(key=>({

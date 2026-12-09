@@ -1,9 +1,12 @@
 import { buildSampleFacts, countProductActivity, eachDay, readDashboardFacts, type DashboardChannel, type DashboardFacts, type FactEvent, type MetricReading } from "../hommio/dashboard-facts.js";
 import { loadDashboardFacts, loadLiveCommunityInventory, loadLiveDashboardFacts, loadLiveDashboardProducts, replaceSampleFacts } from "../repositories/hommio-dashboard-facts.repo.js";
+import workspaceTime from "../lib/workspace-time.cjs";
 
 export function monthRange(at = new Date()): { from: string; to: string } {
-  const from = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)).toISOString();
-  const to = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 0, 23, 59, 59)).toISOString();
+  const first = `${workspaceTime.day(at).slice(0, 7)}-01`;
+  const from = workspaceTime.startOfDay(first);
+  const next = workspaceTime.startOfDay(`${workspaceTime.addDays(first, 32).slice(0, 7)}-01`);
+  const to = new Date(Date.parse(next) - 1).toISOString();
   return { from, to };
 }
 
@@ -49,7 +52,7 @@ function summarizeLiveActivity(events: FactEvent[], from: string, to: string) {
   const resultOpens: FactEvent[] = [];
   let searches = 0, hits = 0, misses = 0, completed = 0, claims = 0, storeVisits = 0;
   for (const event of events) {
-    const date = event.occurredAt.slice(0, 10);
+    const date = workspaceTime.day(event.occurredAt);
     switch (event.name) {
       case "quikr_search": {
         if (event.channel === "dtc" && event.id && event.sn && Array.isArray(event.properties.result_ids)) {
@@ -103,14 +106,14 @@ function summarizeLiveActivity(events: FactEvent[], from: string, to: string) {
 
 export async function readLiveBrandDashboard(customerId: number, channel: DashboardChannel, at = new Date(), days?: number) {
   if (days !== undefined) {
-    const today = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate());
-    const from = new Date(today - (days - 1) * 86_400_000).toISOString();
+    const today = workspaceTime.day(at);
+    const from = workspaceTime.startOfDay(workspaceTime.addDays(today, 1-days));
     const to = at.toISOString();
-    const facts = await loadLiveDashboardFacts(customerId, channel, from, new Date(today + 86_400_000).toISOString(), true);
+    const facts = await loadLiveDashboardFacts(customerId, channel, from, workspaceTime.startOfDay(workspaceTime.addDays(today, 1)), true);
     return { from, to, readings: readDashboardFacts({ channel, from, to, facts }).filter(reading => LIVE_METRICS.has(reading.key)) };
   }
-  const { from } = monthRange(at);
-  const nextMonth = Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1);
+  const { from, to: endOfMonth } = monthRange(at);
+  const nextMonth = Date.parse(endOfMonth) + 1;
   const to = new Date(Math.min(nextMonth - 1, at.getTime())).toISOString();
   const [facts, inventory, catalog] = await Promise.all([
     loadLiveDashboardFacts(customerId, channel, from, new Date(nextMonth).toISOString()),

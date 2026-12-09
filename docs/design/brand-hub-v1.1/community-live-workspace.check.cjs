@@ -99,7 +99,7 @@ test('Hosted Amazon Community uses the revised storefront, review library and pr
         } });
       });
       const main = page.locator('main');
-      const nav = page.getByRole('navigation', { name: 'RealVoice workspaces' });
+      const nav = page.getByRole('navigation', { name: 'Community workspaces' });
       const storeField = main.getByText(storefront, { exact: true });
       const reviewField = main.getByText(review, { exact: true });
       const previewReview = main.frameLocator('iframe').getByText(review, { exact: true });
@@ -110,7 +110,7 @@ test('Hosted Amazon Community uses the revised storefront, review library and pr
       const go = (channel, view) => page.goto(url(channel, view), { waitUntil: 'domcontentloaded' });
 
       await go('amazon');
-      await main.getByRole('heading', { name: 'RealVoice', exact: true }).waitFor();
+      await main.getByRole('heading', { name: 'Community', exact: true }).waitFor();
       const storefrontDirect = await visibleAt(storeField);
       assert.deepEqual(await main.locator('[data-platform]').allTextContents(), ['Amazon✓']);
       await main.getByText('All products', { exact: true }).waitFor();
@@ -145,11 +145,11 @@ test('Hosted Amazon Community uses the revised storefront, review library and pr
       const storefrontClicked = await visibleAt(storeField) - discoveryClick;
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await main.getByRole('link', { name: 'Storefront settings', exact: true }).click();
-      await main.getByRole('link', { name: /^(Back to RealVoice|Back to previous page)$/ }).click();
+      await main.getByRole('link', { name: /^(Back to Community|Back to previous page)$/ }).click();
       await storeField.waitFor();
       await page.goto(url('amazon') + '&detail=1');
       await page.getByRole('heading', { name: 'Original Review', exact: true }).waitFor();
-      await page.getByRole('dialog').getByRole('button', { name: 'Back to RealVoice', exact: true }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Back to Community', exact: true }).click();
       assert.equal(new URL(page.url()).searchParams.get('detail'), null);
       let finishSave;
       beforeSaveResponse = new Promise(resolve => { finishSave = resolve; });
@@ -197,7 +197,7 @@ test('Hosted Community requires authentication before showing the workspace', as
     await page.goto(url('amazon', '/library'));
     await page.waitForURL(next => next.pathname === '/login');
     assert.equal(new URL(page.url()).searchParams.get('next'), base+'/library');
-    assert.equal(await page.getByRole('navigation', { name: 'RealVoice workspaces' }).count(),0);
+    assert.equal(await page.getByRole('navigation', { name: 'Community workspaces' }).count(),0);
   } finally {
     await browser.close();
   }

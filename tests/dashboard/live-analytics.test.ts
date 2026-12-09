@@ -291,11 +291,11 @@ it("returns actual Quikr search counts and match rates separately by channel",as
   ]));
 });
 
-it("uses the Dashboard's selected 7, 30 or 90 day UTC range without changing Analytics defaults",async()=>{
+it("uses the Dashboard's selected 7, 30 or 90 day Eastern range without changing Analytics defaults",async()=>{
   const dashboard=await read("dtc&days=7");
-  expect(dashboard.payload.from).toBe("2026-11-27T00:00:00.000Z");
+  expect(dashboard.payload.from).toBe("2026-11-27T05:00:00.000Z");
   expect(queries.find(url=>url.pathname.endsWith("/hommio_event"))?.searchParams.get("name")).toBe("in.(open_card,claim_coupon,outbound_jump)");
-  expect((await read()).payload.from).toBe("2026-12-01T00:00:00.000Z");
+  expect((await read()).payload.from).toBe("2026-12-01T05:00:00.000Z");
   const denied=await read("dtc&days=500");
   expect(denied.status).toBe(400);
 });

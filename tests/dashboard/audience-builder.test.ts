@@ -7,7 +7,14 @@ import { handleAdminCampaignsApi } from '../../src/api/admin-campaigns.js';
 
 const mock = vi.hoisted(() => ({ rpc: vi.fn(), write: vi.fn() }));
 vi.mock('../../src/api/tenant-context.js', () => ({ getRequestCustomerId: async () => 824, assertRequestCanWriteConfig: mock.write }));
-vi.mock('../../src/clients/supabase.client.js', () => ({ getSupabase: () => ({ rpc: mock.rpc }) }));
+vi.mock('../../src/clients/supabase.client.js', () => ({ getSupabase: () => ({
+  rpc: mock.rpc,
+  from: () => {
+    const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+      returns: vi.fn().mockResolvedValue({ data: [], error: null }) };
+    return query;
+  },
+}) }));
 
 async function request(path: string, body?: unknown) {
   mock.rpc.mockReset();

@@ -295,7 +295,8 @@
       field('Amazon Catalog Item',products)+field('Promotion title',input('amz-title'))+
       field('Buyer purchases / qualifying condition',input('amz-condition'))+field('Buyer gets / benefit',input('amz-benefit'))+
       field('Benefit type',select('amz-benefit-kind',[['other','Other'],['percentage_off','Percentage off'],['money_off','Money off'],['free_shipping','Free shipping']],'other'))+
-      field('Start',input('amz-start','datetime-local'))+field('End',input('amz-end','datetime-local'))+
+      H.easternScheduleField('Start',input('amz-start','datetime-local'),{className:'field res-field'})+
+      H.easternScheduleField('End',input('amz-end','datetime-local'),{className:'field res-field'})+
       field('Claim code mode',select('amz-mode',[['none','None'],['group','Shared group code'],['single_use','Single-use codes']],'none','amz-promo-mode'))+
       `<div id="amz-group" hidden>${field('Group claim code',input('amz-group-code'))}</div>`+
       `<div id="amz-code-file" hidden>${field('Import single-use code file','<input type="file" id="amz-promo-codes" accept=".txt,.csv,.xlsx">')}</div>`+
@@ -323,12 +324,13 @@
     const mode = value('amz-mode'), visible = checked('amz-visible');
     const file = document.getElementById('amz-promo-codes').files[0];
     if (mode === 'single_use' && visible && !file) return errorText('Import available single-use codes before showing this promotion.');
+    const startAt=window.WorkspaceTime.toInstant(value('amz-start')),endAt=window.WorkspaceTime.toInstant(value('amz-end'));
+    if(!startAt||!endAt||endAt<=startAt)return errorText('Choose valid Eastern Time dates with end after start.');
     const prepared = mode === 'single_use' && file ? await fileBody(file) : null;
     const saved = await request('/discounts/promotions','POST',{
       sellingAccountId:draft.accountId,productVersionIds:[item.id],eligibleAsins:[item.asin],title:value('amz-title'),
       qualifyingCondition:value('amz-condition'),benefitSummary:value('amz-benefit'),benefitKind:value('amz-benefit-kind'),
-      startAt:value('amz-start') ? new Date(value('amz-start')).toISOString() : '',
-      endAt:value('amz-end') ? new Date(value('amz-end')).toISOString() : '',claimCodeMode:mode,
+      startAt,endAt,claimCodeMode:mode,
       groupClaimCode:mode === 'group' ? value('amz-group-code') : '',isVisibleOnFc:mode !== 'single_use' && visible,
     });
     if (!active(couponsPath)) return;

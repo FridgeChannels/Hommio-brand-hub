@@ -60,7 +60,7 @@ async function run(){
         await page.getByLabel('Banner name',{exact:true}).fill('Unsaved audience check');
         await page.locator('button.mx-step[data-step="1"]').click();
         const fresh=page.locator('[data-audience-card]');
-        assert.equal(await fresh.getByLabel('Card range').inputValue(),'all');
+        assert.equal(await fresh.getByLabel('Targeting method').inputValue(),'all');
         assert.equal(await fresh.locator('.ab-filter-row').count(),0);
       }
       results.push({width,height,zoom,direct,click});

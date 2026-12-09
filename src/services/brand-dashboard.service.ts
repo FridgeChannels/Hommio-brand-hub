@@ -2,6 +2,7 @@ import * as repo from "../repositories/brand-dashboard.repo.js";
 import { getShopifyConfigByCustomerId } from "../repositories/customer-shopify-config.repo.js";
 import { SYNTHETIC_SEGMENT_ALL_ID } from "../constants/package-segment.js";
 import { usesPresenceSegmentMode } from "./customer-package.service.js";
+import workspaceTime from "../lib/workspace-time.cjs";
 
 export interface BrandDashboardQuery {
   startAt?: string | null;
@@ -133,21 +134,16 @@ function previousPeriod(startAt: string | null, endAt: string | null): { startAt
 }
 
 function toDateKey(value: string | null): string | null {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toISOString().slice(0, 10);
+  return workspaceTime.day(value) || null;
 }
 
 function addDays(dateKey: string, days: number): string {
-  const date = new Date(`${dateKey}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
+  return workspaceTime.addDays(dateKey, days);
 }
 
 function buildDateKeys(startAt: string | null, endAt: string | null, redemptions: repo.RedemptionRow[]): string[] {
   let startKey = toDateKey(startAt);
-  let endKey = toDateKey(endAt) ?? new Date().toISOString().slice(0, 10);
+  const endKey = toDateKey(endAt) ?? workspaceTime.day(Date.now());
   if (!startKey) {
     const redemptionDays = distinct(redemptions.map((r) => toDateKey(r.redeemed_at))).sort();
     startKey = redemptionDays[0] ?? endKey;
@@ -164,7 +160,11 @@ export async function getBrandDashboardForCustomer(
   customerId: number,
   query: BrandDashboardQuery = {},
 ): Promise<BrandDashboard> {
-  const dateFilter = { startAt: query.startAt ?? null, endAt: query.endAt ?? null };
+  const calendarDate = /^\d{4}-\d{2}-\d{2}$/;
+  const dateFilter = {
+    startAt: query.startAt && calendarDate.test(query.startAt) ? workspaceTime.startOfDay(query.startAt) : query.startAt ?? null,
+    endAt: query.endAt && calendarDate.test(query.endAt) ? workspaceTime.endOfDay(query.endAt) : query.endAt ?? null,
+  };
   const prev = previousPeriod(dateFilter.startAt, dateFilter.endAt);
 
   const [shopifyConfig, assignments, redemptions, campaigns, codes, segmentBindings, prevRedemptions, presenceSegmentMode] = await Promise.all([

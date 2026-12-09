@@ -4,7 +4,7 @@
   const {h, icon, badge} = H;
   const base = '/brand/resources/';
   const initialDate = '2026-12-01';
-  const stamp = () => new Date().toISOString().slice(0, 10);
+  const stamp = () => window.WorkspaceTime.day(Date.now());
   const shop = 'https://fieldwork.example';
   const labels = {products:'Products', rewards:'Coupons', surveys:'Survey', community:'Community', points:'Points', quikr:'Quikr'};
   const product = (id, name, sku, price, tags, color) => ({id, name, sku, price, tags, color, url:shop+'/products/'+name.toLowerCase().replaceAll(' ','-'), utm:'magnet', updated:initialDate, sync:'Synced'});
@@ -103,7 +103,7 @@
   const connectLink = (provider,label) => H.link(label,'/brand/settings/integrations?provider='+provider+'&return='+encodeURIComponent(H.ctx.path+(H.ctx.query.size?'?'+H.ctx.query:'')),{provider});
   const head = (title,desc,actions='',search='') => H.head({crumb:'Resources',title,desc,actions,search});
   const button = (label,action,options={})=> H.button(label,action,options);
-  const field = (label,control,marker='') => `<label class="field res-field"><span>${H.providerText(label)} ${marker?'<span data-res-origin>'+marker+'</span>':''}</span>${control.replace(/^<(input|select|textarea)\b/,tag=>tag+' aria-label="'+h(label)+'"')}</label>`;
+  const field = (label,control,marker='',required=false) => `<label class="field res-field"><span>${H.providerText(label)}${required?H.requiredMark:''} ${marker?'<span data-res-origin>'+marker+'</span>':''}</span>${control.replace(/^<(input|select|textarea)\b/,tag=>tag+' aria-label="'+h(label)+'"')}</label>`;
   if(typeof document!=='undefined')document.addEventListener('input',event=>{
     const marker=event.target.closest?.('.res-field')?.querySelector('[data-res-origin]');
     if(marker)marker.hidden=true;
@@ -188,7 +188,7 @@
     const empty=wrap.querySelector('[data-empty-filter]');if(empty) empty.hidden=targets.some(row=>!row.hidden);
   });
   const catalogSearch=(type,title)=>H.pageSearch('Search '+title,'res-filter',{
-    placeholder:'Search '+title.toLowerCase(),attrs:{'aria-controls':'res-list-'+type}
+    placeholder:type==='products'?'Search Product':'Search '+title.toLowerCase(),attrs:{'aria-controls':'res-list-'+type}
   });
   function table(type,title,columns,items,renderRow,summary,toolbar='',{rowDetails=true,emptyMessage}={}) {
     const displayed={products:['id','name','sku','price','tags','sync','updated'],rewards:['name','code','source','inventory','expires','condition'],surveys:['name','questions','status','updated'],community:['name','source','product','status','updated']}[type];
@@ -218,7 +218,7 @@
     if(![added,updated,removed].every(count=>Number.isSafeInteger(count)&&count>=0)||added+updated+removed===0)return '';
     const date=new Date(finishedAt);
     const time=Number.isFinite(date.getTime())
-      ? '<time datetime="'+h(finishedAt)+'">'+h(date.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}))+'</time>' : '';
+      ? '<time datetime="'+h(finishedAt)+'">'+h(window.WorkspaceTime.format(date))+'</time>' : '';
     return '<div class="callout res-catalog-notice" role="status"><strong>'+H.providerText('Shopify catalog updated')+'</strong>'+
       '<span>'+added+' added · '+updated+' updated · '+removed+' removed</span>'+time+'</div>';
   }
@@ -301,7 +301,7 @@
     }:{})});
     if(response.status===401)throw new Error('Sign in to view your product catalog.');
     const body=await response.json();
-    if(!response.ok)throw new Error(body.error||'Could not read the product catalog.');
+    if(!response.ok)throw new Error(payload?body.error||'Could not update products.':H.loadError('products'));
     return body;
   }
   H.readProductCatalog = () => catalogRequest();
@@ -357,9 +357,9 @@
       if(productRead!==request)return;
       storedProducts=products.map(product=>({
         ...product,name:product.title,sku:product.sku||product.asin||'—',tags:product.tags.join(', '),
-        sync:product.status||'Saved',updated:product.updated?.slice(0,10)||'—',mockFields:[],
+        sync:product.status||'Saved',updated:window.WorkspaceTime.day(product.updated)||'—',mockFields:[],
       }));
-    }).catch(err=>{if(productRead===request)productReadFailed=err.message;}).finally(()=>{
+    }).catch(err=>{if(productRead===request)productReadFailed=err.message.startsWith('Sign in')?err.message:H.loadError('products');}).finally(()=>{
       if(productRead!==request)return;
       productRead=null;
       H.render();
@@ -629,8 +629,8 @@
   const surveyHistory = id => H.get('survey-response-history-'+id,sampleHistory[id]);
   function canEditSurvey(row) {
     const phase = surveyPhase(row);
-    if(row.liveSummary)return ['Draft','Paused','Unscheduled'].includes(phase) && !row.hasHistory;
-    return (phase === 'Draft' || phase === 'Paused') && !surveyHistory(row.id)?.cards;
+    const hasHistory = row.liveSummary ? row.hasHistory : surveyHistory(row.id)?.cards;
+    return !hasHistory && (['Draft','Paused','Upcoming'].includes(phase) || (row.liveSummary && phase==='Unscheduled'));
   }
   function surveyRecord({batchIds, dimensions, ...row}) {
     // Older surveys stored batch targeting both separately and as a dimension.
@@ -653,10 +653,11 @@
   function newSurvey() {
     return surveyRecord({id:'new', status:'Draft', name:'', questions:[], completion:'All questions answered'});
   }
+  const submittingMagnetLabel = 'Magnets with survey submissions';
   function filledCards(row) {
     if(row.liveSummary)return row.liveSummary.filled;
     const history=surveyHistory(row.id);
-    return history && row.startsAt <= history.at && row.endsAt > history.at ? history.cards : 0;
+    return history && row.startsAt <= history.at && (!row.endsAt || row.endsAt > history.at) ? history.cards : 0;
   }
   H.surveyIsActive = row => surveyPhase(surveyRecord(row)) === 'Active';
   function audienceText(row) {
@@ -666,13 +667,9 @@
       rule.dimensionKey.replaceAll('_',' ')+' '+describe(rule.snFilter||rule.value)).join(' · ') || 'Audience not set';
     return Object.values(row.dimensions).filter(Boolean).map(describe).join(' · ') || 'Audience not set';
   }
-  function surveySchedule({startsAt,endsAt,liveSummary}) {
+  function surveySchedule({startsAt,endsAt}) {
     if(!startsAt&&!endsAt)return 'No schedule';
-    const dateTime=value=>value.slice(0,16).replace('T',' · ');
-    const timezone=liveSummary?' UTC':'';
-    const sameDay=startsAt&&endsAt&&startsAt.slice(0,10)===endsAt.slice(0,10);
-    const start=startsAt?dateTime(startsAt)+(endsAt?'':timezone):'Start not set';
-    const end=endsAt?(sameDay?endsAt.slice(11,16):dateTime(endsAt))+timezone:'End not set';
+    const start=reviewTime(startsAt),end=surveyEndTime(endsAt);
     return '<span class="survey-schedule-range"><span>'+h(start)+'</span> <span>– '+h(end)+'</span></span>';
   }
   const openSurvey = id => surveyPath + '/' + encodeURIComponent(id);
@@ -743,7 +740,7 @@
     const items = rows('surveys').map(surveyRecord).filter(row => !chosen || surveyPhase(row) === chosen);
     const filters = '<select aria-label="Survey status" aria-controls="survey-list" data-change="op-survey-filter">'
       + ['', 'Draft', 'Upcoming', 'Active', 'Paused', 'Ended', ...(hostedBrandHub?['Unscheduled']:[])]
-        .map(status => opt(status, chosen, status || 'All statuses')).join('') + '</select>';
+        .map(status => opt(status, chosen, status || 'All')).join('') + '</select>';
     const body = items.map(row => {
       const count = filledCards(row), phase = surveyPhase(row), audience = audienceText(row);
       const term = [row.name, row.purpose, audience, phase].join(' ').toLowerCase();
@@ -752,7 +749,9 @@
         + rowTag('surveys',row,['name','questions','status','updated']) + '</td><td>' + row.questions.length + '</td>'
         + '<td>' + h(audience) + '</td><td class="survey-status">' + badge(phase) + '</td>'
         + '<td class="survey-schedule">' + surveySchedule(row) + '</td><td>' + count + '</td><td>' + h(row.updated) + '</td>'
-        + '<td>' + H.actionMenu(row.name,button('View results','survey-results',{attrs:{'data-id':row.id}}),
+        + '<td>' + H.actionMenu(row.name,
+          phase==='Upcoming'&&canEditSurvey(row)?button('Edit survey','res-survey-open',{attrs:{'data-id':row.id}}):'',
+          button('View results','survey-results',{attrs:{'data-id':row.id}}),
           button('Duplicate survey','survey-copy',{attrs:{'data-id':row.id}}),surveyStatusAction(row,phase)) + '</td></tr>';
     }).join('');
     const headers = H.columnHeaders([
@@ -760,9 +759,8 @@
       ['Question count','The total number of questions in the survey.'],
       ['Audience','The saved audience or targeting criteria used to decide who can see the survey.'],
       ['Status','The survey lifecycle state, such as Draft, Upcoming, Active, Paused, or Ended.'],
-      ['Schedule','The planned start and end of the survey, shown in UTC when times are available.'],
-      ['Magnets with responses','The number of distinct magnets that submitted during the scheduled period. Each magnet is counted once.',
-        {content:'Magnets <span class="survey-response-label">with responses</span>'}],
+      ['Schedule','The planned start and end of the survey, shown in Eastern Time when times are available.'],
+      [submittingMagnetLabel,'The number of distinct magnets that submitted during the scheduled period. Each magnet is counted once.'],
       ['Last updated','The most recent recorded update date for this survey.'],
       ['Actions','The available actions for this survey, such as viewing results or duplicating it.']
     ]);
@@ -823,7 +821,7 @@
         <section aria-labelledby="survey-results-overview">
           <header class="survey-section-heading"><h2 id="survey-results-overview">Current period results</h2>${overviewNote}</header>
           <dl class="survey-overview">
-            <div><dt>Cards filled</dt><dd data-filled>${filled}</dd></div>
+            <div><dt>${submittingMagnetLabel}</dt><dd data-filled>${filled}</dd></div>
             <div><dt>Status</dt><dd>${badge(surveyPhase(row))}</dd></div>
             <div class="survey-overview-schedule"><dt>Schedule</dt><dd>${surveySchedule(row)}</dd></div>
           </dl>
@@ -877,48 +875,49 @@
   }
   function configFields(row) {
     const purpose=surveyPurposes.includes(row.purpose)?row.purpose:'';
-    const information = field('Survey name', input('res-survey-name',row.name,'text','required')+'<small class="survey-config-required">Required</small>',rowTag('surveys',row,['name']))
+    const information = field('Survey name', input('res-survey-name',row.name,'text','required'),rowTag('surveys',row,['name']),true)
       + field('Survey purpose (optional)','<select id="survey-purpose" aria-describedby="survey-purpose-help">' +
-        opt('',purpose,'No purpose') + surveyPurposes.map(p => opt(p,purpose)).join('') + '</select>' +
+        opt('',purpose,'All') + surveyPurposes.map(p => opt(p,purpose)).join('') + '</select>' +
         '<small id="survey-purpose-help">Label this survey so your team can find it by purpose in Brand Hub.</small>')
       + field('Internal notes','<textarea id="survey-notes" rows="2">' + h(row.notes) + '</textarea><small>Optional</small>');
-    const {schedule='',audience='',points=''} = H.resourceOps?.surveyControls(row) || {};
+    const {schedule='',audience='',submissionInterval='',points=''} = H.resourceOps?.surveyControls(row) || {};
     const completion = field('Mark complete when',select('res-completion',
-      ['All questions answered','At least one question answered',...(row.completion==='Required questions answered'?[row.completion]:[])],row.completion)
-      + '<small>Default: All questions answered.</small>',rowTag('surveys',row,['completion']));
+      ['All questions answered','At least one question answered',...(row.completion==='Required questions answered'?[row.completion]:[])],row.completion,'required')
+      + '<small>Default: All questions answered.</small>',rowTag('surveys',row,['completion']),true);
     return '<p class="survey-config-count">4 configuration sections</p>'
       + surveyConfigSection(1,'Survey information','<div class="grid-2">'+information+'</div>')
       + surveyConfigSection(2,'Schedule',schedule)
       + surveyConfigSection(3,'Audience','<div class="res-form"><p class="survey-config-description">Choose which registered cards can see this survey.</p>'+audience+'</div>')
-      + surveyConfigSection(4,points?'Completion & points':'Completion conditions',completion+
-        (points?'<div class="survey-config-points"><h3>Survey points (optional)</h3>'+points+'</div>':''));
+      + surveyConfigSection(4,points?'Completion & points':'Completion conditions',
+        '<div class="grid-2">'+completion+submissionInterval+'</div>'+
+        (points?'<div class="survey-config-points"><h3>Survey points (optional)</h3>'+points+
+          (hostedBrandHub&&row.id!=='new'?button('Set reward in Points','survey-set-reward',{variant:'secondary'}):'')+'</div>':''));
   }
-  function surveyStatusField(row) {
-    if(row.status==='Paused')return kv('Status','Paused');
-    const status = row.status==='Unscheduled' ? 'Draft' : row.status;
-    return field('Status','<select id="res-survey-status">'+opt('Draft',status)+opt('Active',status,'Use schedule')+
-      '</select>',rowTag('surveys',row,['status']));
-  }
+  const surveyPublishPhases = ['Draft','Unscheduled'];
   const wizardSteps = ['Build Questions', 'Configure survey', 'Preview & save'];
   function stepButton(label,to,{primary=false,disabled=false}={}) {
     return button(label,'survey-step',{variant:primary?'primary':'secondary', attrs:{'data-to':to,disabled}});
   }
-  const reviewTime = value => value ? value.slice(0,16).replace('T',' · ')+' UTC' : 'Not set';
+  const reviewTime = value => window.WorkspaceTime.format(value)||'Not set';
+  const surveyEndTime = value => value ? reviewTime(value) : 'No end date';
+  const surveyRewardPath = id => base+'points?survey='+encodeURIComponent(id);
   function reviewFields(row,readOnly=false) {
     const phase=surveyPhase(row);
     const points=H.channel?.()==='amazon'?'':hostedBrandHub?
-      (row.points==null?'Not configured':row.points+' points per submission'+(row.maxPoints==null?'':' · '+row.maxPoints+' points max per card')):H.pointsSurveySummary(row);
-    const pointsAction=phase==='Ended'?button('Manage in Points','',{attrs:{disabled:true}}):H.link('Manage in Points',base+'points');
+      H.resourceOps.rewardSummary(row):H.pointsSurveySummary(row);
+    const pointsAction=hostedBrandHub&&!readOnly?button('Set reward in Points','survey-set-reward',{variant:'secondary'}):
+      phase==='Ended'?button('Manage in Points','',{attrs:{disabled:true}}):
+        H.link('Manage in Points',hostedBrandHub?surveyRewardPath(row.id):base+'points');
     const information=kv('Survey name',row.name) + (readOnly?kv('Status',phase):'') + (row.purpose ? kv('Purpose',row.purpose) : '')
       + (row.notes ? '<div class="survey-review-notes">'+kv('Internal notes',row.notes)+'</div>' : '');
-    const delivery=kv('Start time',reviewTime(row.startsAt)) + kv('End time',reviewTime(row.endsAt))
+    const delivery=kv('Start time',reviewTime(row.startsAt)) + kv('End time',surveyEndTime(row.endsAt))
       + kv('Audience',audienceText(row),row.liveSummary||hostedBrandHub?'':tag('Audience dimensions use sample values in this workspace.')) + kv('Completion',row.completion)
       + kv('Same card can answer',row.repeatDays ? 'After ' + row.repeatDays + ' days' : 'Once during this survey')
       + (H.channel?.() === 'amazon' ? '' : kv('Survey points',points));
     const details='<details class="survey-review-details" open><summary class="survey-section-heading"><span>Survey details</span>'+icon('chevron-down',16)+'</summary>'
       + '<div class="survey-review-detail-groups"><section><h3>Survey information</h3><div class="survey-review-facts">'+information+'</div></section>'
       + '<section><h3>Delivery &amp; responses</h3><div class="survey-review-facts">'+delivery+'</div>'
-      + (H.channel?.() !== 'amazon' && (readOnly||!hostedBrandHub)?'<div class="survey-review-points-action">'+pointsAction+'</div>':'')
+      + (H.channel?.() !== 'amazon'?'<div class="survey-review-points-action">'+pointsAction+'</div>':'')
       + '</section></div></details>';
     const questions = row.questions.map((q,i) => {
       const type = questionType(q);
@@ -934,23 +933,26 @@
   function viewSurvey(row) {
     const attrs = {'data-id': row.id};
     const actions = H.actionMenu(row.name,button('View results','survey-results',{attrs}),
-      button('Preview','res-survey-preview',{attrs}),button('Duplicate survey','survey-copy',{attrs}));
-    return head(row.name,surveyPhase(row)+' · Read only',actions)
+      button('Duplicate survey','survey-copy',{attrs}));
+    return H.head({title:row.name,desc:surveyPhase(row)+' · Read only',actions,preview:{action:'res-survey-preview',attrs}})
       +'<div class="survey-review">'+reviewFields(row,true)+errorBox('res-survey-error')+'</div>';
   }
   function editSurvey(row) {
     const fresh = row.id === 'new';
+    const phase = surveyPhase(editorBaseline);
+    const canPublish = surveyPublishPhases.includes(phase);
     const step = fresh && [1,2,3].includes(row.step) ? row.step : 1;
     const stepbar = '<nav class="survey-wizard-stepbar" aria-label="Survey creation">' + wizardSteps.map((label,i) =>
       '<button type="button" class="survey-wizard-step" data-do="survey-step" data-to="' + (i+1) + '"'
       + (i+1 === step ? ' aria-current="step"' : '') + '><span class="survey-wizard-step-num">' + (i+1) + '</span>' + label + '</button>').join('') + '</nav>';
-    const preview = button('Preview','res-survey-preview');
-    const save = button('Save survey','res-survey-save',{variant:'primary'});
+    const saveControls = '<div class="survey-save-controls">'+(canPublish
+      ? button('Save draft','res-survey-save',{variant:'secondary'}) + button('Publish survey','survey-publish',{variant:'primary'})
+      : button('Save survey','res-survey-save',{variant:'primary'}))+'</div>';
     const quickActions = fresh
-      ? H.actionMenu('new survey',preview,button('Discard draft','survey-discard',{variant:'danger'}))
-      : H.actionMenu(row.name,save,preview,button('View results','survey-results',{attrs:{'data-id':row.id}}));
+      ? H.actionMenu({name:'new survey',showSingle:true},button('Discard draft','survey-discard',{variant:'danger'}))
+      : H.actionMenu({name:row.name,showSingle:true},button('View results','survey-results',{attrs:{'data-id':row.id}}));
     const steps = (n) => ' data-section="' + n + '"' + (fresh && n !== step ? ' hidden' : '');
-    return H.head({title:fresh?'New survey':row.name,back:surveyListLink(),actions:quickActions,
+    return H.head({title:fresh?'New survey':row.name,back:surveyListLink(),actions:quickActions,preview:{action:'res-survey-preview'},
       desc:row.liveSummary&&row.audience?.length?'Saved audience · '+audienceText(row):''})
       + '<div class="res-form survey-editor" id="res-survey" data-id="' + h(row.id) + '" data-step="' + step + '">' + (fresh ? stepbar : '')
       + '<section class="res-form"' + steps(1) + '>' + panel('Question builder','<p class="survey-question-empty" data-question-empty'+
@@ -960,12 +962,10 @@
       + (fresh ? '<div class="survey-wizard-footer">' + stepButton('Continue to configuration',2,{primary:true,disabled:!row.questions.length}) + '</div>' : '') + '</section>'
       + '<section class="res-form"' + steps(2) + '>' + configFields(row) + (fresh ? '<div class="survey-wizard-footer">' + stepButton('Back',1) + stepButton('Review survey',3,{primary:true}) + '</div>' : '') + '</section>'
       + (fresh ? '<section class="res-form"' + steps(3) + '><div class="survey-review" data-survey-review>' + (step === 3 ? reviewFields(row) : '')
-        + '</div><div class="survey-wizard-footer">' + stepButton('Back',2) + '<div class="survey-save-controls">'
-        + button('Save draft','res-survey-save',{variant:'secondary'}) + button('Publish survey','survey-publish',{variant:'primary'})
-        + '</div></div></section>' : panel('Publishing',surveyStatusField(row)))
+        + '</div><div class="survey-wizard-footer">' + stepButton('Back',2) + saveControls + '</div></section>'
+        : '<footer class="survey-wizard-footer">'+(canPublish?'':badge(phase))+saveControls+'</footer>')
       + errorBox('res-survey-error') + '</div>';
   }
-  H.surveyName = id => find('surveys',id)?.name;
   H.page(surveyPath, (path,query) => {
     clearTimeout(scheduleTimer);
     if(hostedBrandHub&&!storedSurveys)return H.head({title:'Survey',desc:'Manage the questions and audiences for this channel.',back:surveyListLink()})+
@@ -1042,7 +1042,7 @@
     const previous = find('surveys',id);
     return {...(previous && surveyRecord(previous)),...H.resourceOps?.surveyDraft(),id, name:val('res-survey-name'),
       purpose:val('survey-purpose'),notes:val('survey-notes'),
-      status:id==='new' ? 'Draft' : val('res-survey-status') || editorBaseline?.status || 'Draft', completion:val('res-completion'),
+      status:editorBaseline.status==='Unscheduled' ? 'Draft' : editorBaseline.status, completion:val('res-completion'),
       questions:[...questionList().children].map(readQuestion),updated:stamp()};
   }
   function rememberDraft() {
@@ -1115,7 +1115,7 @@
       const early=window.takeInitialBrandRead?.(url);
       const response=(early&&await early)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
       if(response.status===401)throw new Error('Sign in to view Survey.');
-      if(!response.ok)throw new Error('Could not read Survey from the database.');
+      if(!response.ok)throw new Error(H.loadError('surveys'));
       const body=await response.json();
       const account = await accountRead;
       if(!pending.isConnected)return;
@@ -1125,13 +1125,13 @@
         const required=survey.questions.filter(question=>question.required).length;
         const completion=required===0?'At least one question answered':required===survey.questions.length?'All questions answered':'Required questions answered';
         const dimensions=Object.fromEntries(survey.audience.map(rule=>rule.kind==='batch'?['batch',rule.boxId]:[rule.dimensionKey,rule.snFilter||rule.value]));
-        const status=survey.lifecycleState==='draft'?'Draft':survey.lifecycleState==='paused'?'Paused':startsAt&&endsAt?'Active':'Unscheduled';
+        const status=survey.lifecycleState==='draft'?'Draft':survey.lifecycleState==='paused'?'Paused':startsAt?'Active':'Unscheduled';
         return savedQuestionOrigins({...survey,name:title,startsAt:utc(startsAt),endsAt:utc(endsAt),status,dimensions,
-          completion,liveSummary:summary,updated:survey.updatedAt?.slice(0,10)||'—',mockFields:[]});
+          completion,liveSummary:summary,updated:window.WorkspaceTime.day(survey.updatedAt)||'—',mockFields:[]});
       });
       H.render();
     } catch(err) {
-      if(pending.isConnected){surveyReadError=err.message;H.render();}
+      if(pending.isConnected){surveyReadError=err.message.startsWith('Sign in')?err.message:H.loadError('surveys');H.render();}
     }
   }
   async function saveLiveSurvey(control,payload,destination,message,errorId,onSuccess){
@@ -1280,6 +1280,7 @@
     });
     document.addEventListener('input', event => {
       if(!event.target.closest('#res-survey') || event.target.closest('.survey-library')) return;
+      if(event.target.closest('[data-section="2"]'))clearSurveyConfigIssue(editor());
       // Accept a multiline paste into the option editor used by earlier versions.
       if(event.target.matches('[data-option]') && event.target.value.includes('\n')) {
         const el=event.target, line=el.closest('.survey-option-editor'), values=el.value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
@@ -1308,25 +1309,69 @@
     }
     return '';
   }
-  function configProblem(data) {
-    return !data.name ? 'Enter a survey name.' : H.resourceOps?.validateSurvey(data) || '';
+  function configProblem(data,requireConfiguration=false) {
+    return !data.name ? {message:'Enter a survey name.',field:'#res-survey-name'}
+      : H.resourceOps?.validateSurvey(data,requireConfiguration);
   }
-  function validSurvey(data) {
-    const reason = questionProblem(data) || configProblem(data);
-    if(reason) error('res-survey-error',reason);
-    return !reason;
+  const surveyConfigErrorId='survey-config-error';
+  function clearSurveyConfigIssue(form) {
+    const message=form.querySelector('#'+surveyConfigErrorId);
+    if(!message)return;
+    const field=form.querySelector('[aria-describedby~="'+surveyConfigErrorId+'"]');
+    if(field){
+      field.removeAttribute('aria-invalid');
+      const descriptions=field.getAttribute('aria-describedby').split(/\s+/).filter(id=>id!==surveyConfigErrorId);
+      if(descriptions.length)field.setAttribute('aria-describedby',descriptions.join(' '));
+      else field.removeAttribute('aria-describedby');
+    }
+    message.remove();
   }
-  H.action('survey-step',el => {
-    const form = editor(), to = Number(el.dataset.to), row = surveyDraft();
-    const reason = (to > 1 && questionProblem(row)) || (to > 2 && configProblem({...row,status:'Draft'}));
-    if(reason) return error('res-survey-error',reason);
-    document.getElementById('res-survey-error').hidden=true;
-    form.dataset.step = to;
+  function setSurveyStep(form,to) {
+    form.dataset.step=to;
     form.querySelectorAll('[data-section]').forEach(s=>{s.hidden=Number(s.dataset.section)!==to;});
     form.querySelectorAll('.survey-wizard-step').forEach(b=>{
-      if(Number(b.dataset.to)===to) b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');
+      if(Number(b.dataset.to)===to)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');
     });
-    if(to===3) form.querySelector('[data-survey-review]').innerHTML=reviewFields(row);
+  }
+  function showSurveyConfigIssue(form,issue) {
+    clearSurveyConfigIssue(form);
+    if(form.dataset.id==='new'&&form.dataset.step!=='2'){
+      setSurveyStep(form,2);
+      rememberDraft();
+    }
+    const field=form.querySelector(issue.field)||(issue.fallback?form.querySelector(issue.fallback):null);
+    if(!field)return error('res-survey-error',issue.message);
+    form.querySelector('#res-survey-error').hidden=true;
+    const message=document.createElement('p');
+    message.id=surveyConfigErrorId;
+    message.className='survey-config-error';
+    message.setAttribute('role','alert');
+    message.textContent=issue.message;
+    const anchor=field.closest('.ab-filter-row')||field.closest('.ab-value-checks,.ab-rule-fields,.ops-fields,.grid-2')||field.closest('label')||field;
+    anchor.insertAdjacentElement('afterend',message);
+    field.setAttribute('aria-invalid','true');
+    field.setAttribute('aria-describedby',[field.getAttribute('aria-describedby'),message.id].filter(Boolean).join(' '));
+    if(!field.matches('input,select,textarea,button'))field.tabIndex=-1;
+    field.focus();
+  }
+  function validSurvey(data) {
+    const questionError=questionProblem(data);
+    if(questionError){error('res-survey-error',questionError);return false;}
+    const issue=configProblem(data);
+    if(issue){showSurveyConfigIssue(editor(),issue);return false;}
+    clearSurveyConfigIssue(editor());
+    return true;
+  }
+  H.action('survey-step',el => {
+    const form=editor(),to=Number(el.dataset.to),row=surveyDraft();
+    const questionError=to>1&&questionProblem(row);
+    if(questionError)return error('res-survey-error',questionError);
+    const issue=to>2&&configProblem({...row,status:'Draft'},true);
+    if(issue)return showSurveyConfigIssue(form,issue);
+    clearSurveyConfigIssue(form);
+    form.querySelector('#res-survey-error').hidden=true;
+    setSurveyStep(form,to);
+    if(to===3)form.querySelector('[data-survey-review]').innerHTML=reviewFields(row);
     rememberDraft();
     const next=form.querySelector('[data-section="'+to+'"]');
     const heading=next.querySelector(to===3?'summary':'h2');
@@ -1334,28 +1379,31 @@
     heading?.focus();
   });
   H.action('survey-publish',()=>{
-    if(editor()?.dataset.id!=='new'||liveSurveySaving)return;
+    if(!editor()||liveSurveySaving||!surveyPublishPhases.includes(surveyPhase(editorBaseline)))return;
     const data={...surveyDraft(),status:'Active'};
     if(!validSurvey(data))return;
+    document.getElementById('res-survey-error').hidden=true;
     const upcoming=Date.parse(data.startsAt)>Date.now();
     H.dialog(upcoming?'Schedule this survey?':'Publish this survey?',
       '<p>'+h(data.name)+(upcoming?' will open to the selected audience on '+h(reviewTime(data.startsAt))+'.':
-        ' will open to the selected audience immediately.')+'</p><p>It will close on '+h(reviewTime(data.endsAt))+'.</p>',
+        ' will open to the selected audience immediately.')+'</p><p>'+
+      (data.endsAt?'It will close on '+h(reviewTime(data.endsAt))+'.':'It will stay open until you pause it.')+'</p>',
       button('Cancel','res-close',{attrs:{autofocus:true}})
       + button(upcoming?'Schedule survey':'Publish now','survey-confirm-publish',{variant:'primary'}));
   });
   H.action('survey-confirm-publish',()=>{
     H.close();
     const control=editor()?.querySelector('[data-do="survey-publish"]');
-    if(control)saveSurvey(control,true);
+    if(control)saveSurvey(control,{publish:true});
   });
   H.action('res-survey-save',el=>saveSurvey(el));
-  function saveSurvey(el,publish=false){
+  H.action('survey-set-reward',el=>saveSurvey(el,{rewards:true}));
+  function saveSurvey(el,{publish=false,rewards=false}={}){
     if(!editor()||liveSurveySaving)return;
     const baseline=editorBaseline;
     const data=surveyDraft();
     const fresh=data.id==='new';
-    if(fresh&&publish)data.status='Active';
+    if(publish)data.status='Active';
     if(!validSurvey(data))return;
     const message=publish?(Date.parse(data.startsAt)>Date.now()?'Survey scheduled':'Survey published'):'Survey saved';
     if(hostedBrandHub){
@@ -1374,11 +1422,12 @@
       const questions=data.questions.map(q=>({id:q.id,prompt:q.prompt,options:questionOptions(q),audienceKey:q.audienceKey,
         questionType:q.questionType,ratingScale:q.ratingScale,
         required:data.completion==='Required questions answered'?q.required:data.completion==='All questions answered'}));
-      const config={title:data.name, state:data.status==='Active'?'scheduled':'draft', startsAt:data.startsAt, endsAt:data.endsAt,
-        points:data.points,maxPoints:data.maxPoints,repeatDays:data.repeatDays,purpose:data.purpose,notes:data.notes,audience,questions,
+      const config={title:data.name, state:data.status==='Active'?'scheduled':'draft', startsAt:data.startsAt, endsAt:data.endsAt||null,
+        points:baseline.points??null,maxPoints:baseline.maxPoints??null,repeatDays:data.repeatDays,purpose:data.purpose,notes:data.notes,audience,questions,
         ...(data.audienceGroups&&{audienceGroups:data.audienceGroups}),
         ...(fresh&&{creationKey:liveSurveyCreation})};
-      void saveLiveSurvey(el,{action:'save',id:fresh?null:data.id,revision:baseline.revision,data:config},fresh?surveyPath:openSurvey,message,'res-survey-error',saved=>{
+      const destination=rewards?surveyRewardPath:fresh?surveyPath:openSurvey;
+      void saveLiveSurvey(el,{action:'save',id:fresh?null:data.id,revision:baseline.revision,data:config},destination,message,'res-survey-error',saved=>{
         retainQuestionOrigins(saved,data);
         if(surveyDraftOwner)H.set(scopeSurveyKey('question-library-draft',data.id),null);
         if(fresh){liveSurveyDraft=undefined;liveSurveyCreation=undefined;}
@@ -1425,7 +1474,7 @@
     if (hostedBrandHub) return H.openLiveCommunityDetail(row);
     const p=find('products',row.product);
     const published=row.postedAt || seeds.community.find(post=>post.id===row.id)?.postedAt;
-    const posted=published&&!Number.isNaN(Date.parse(published))?'<time datetime="'+h(published)+'">'+h(new Date(published).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'}))+' UTC</time>':'';
+    const posted=published&&!Number.isNaN(Date.parse(published))?'<time datetime="'+h(published)+'">'+h(window.WorkspaceTime.format(published))+'</time>':'';
     const photo=validUrl(row.imageUrl)?'<figure><img style="max-width:100%;height:auto" src="'+h(row.imageUrl)+'" alt="'+h(row.imageAlt||'Image from the original post')+'"></figure>':'';
     const productUrl=p&&H.resourceOps?.jumpUrl(p);
     H.drawer(row.name,`<div class="res-form"><article class="res-post">${rowTag('community',row,['author','content','source','url','postedAt','rating','imageUrl'])}<strong>${h(row.author)}</strong> ${posted} ${Number.isInteger(row.rating)?badge(row.rating+' stars','neutral'):''}<p>${h(row.content)}</p>${photo}</article>${kv('Original source',row.source)}<a href="${h(row.url)}" target="_blank" rel="noopener noreferrer">Open original source ↗</a>
@@ -1531,9 +1580,9 @@
       }
     }
     const status=storedCommunity?'':'<section class="community-surface" aria-live="polite">'+
-      (communityReadFailed==='auth'?'<p>Sign in to view '+h(H.realVoiceLabel)+'.</p>'+H.settingsSignIn():
+      (communityReadFailed==='auth'?'<p>Sign in to view '+h(H.communityLabel)+'.</p>'+H.settingsSignIn():
         communityReadFailed?'<p role="alert">'+h(communityReadFailed)+'</p>'+button('Try again','res-community-retry'):
-          '<p'+(scope==='discovery'?' data-community-discovery-loading':'')+'>Loading '+h(H.realVoiceLabel)+'…</p>')+'</section>';
+          '<p'+(scope==='discovery'?' data-community-discovery-loading':'')+'>Loading '+h(H.communityLabel)+'…</p>')+'</section>';
     const view=H.renderLiveCommunity(path,q,storedCommunity,status,communityStorefronts,communityReadFailed);
     const id=q.get('detail');
     if(storedCommunity?.enabled && id)queueMicrotask(()=>{
@@ -1588,7 +1637,7 @@
     const read=(async()=>{
       const response=(await window.takeInitialBrandRead?.(url))||await fetch(url,{credentials:'same-origin',cache:'no-store'});
       if(response.status===401)return null;
-      if(!response.ok)throw new Error('Could not read Community from the database.');
+      if(!response.ok)throw new Error(H.loadError(H.communityLabel+' content'));
       return response.json();
     })();
     communityRead=read;
@@ -1620,7 +1669,7 @@
       if(communityRead!==read)return;
       communityRead=undefined;
       if(backgroundLibrary){watchCommunityLibrary(backgroundLibrary);return;}
-      communityReadFailed='Could not read Community from the database.';
+      communityReadFailed=H.loadError(H.communityLabel+' content');
       H.render();
     });
   }
@@ -1773,7 +1822,7 @@
 
   function liveMembershipLevels(){
     if(membershipDirectory===null||(membershipDirectory===undefined&&observedTiers===null)){
-      return panel('Membership levels','<p role="alert">Could not load membership levels.</p>',
+      return panel('Membership levels','<p role="alert">'+H.loadError('membership levels')+'</p>',
         button('Try again','res-membership-retry'),true);
     }
     const tiers=membershipDirectory??(observedTiers||[]).map(name=>({name,benefits:[]}));
@@ -1815,7 +1864,7 @@
     void (async()=>{
       const early=window.takeInitialBrandRead?.(membershipRequest);
       const response=(early&&await early)||await fetch(membershipRequest,{credentials:'same-origin',cache:'no-store'});
-      if(!response.ok)throw new Error(response.status===401?'Sign in to view Membership.':'Could not load Membership connections.');
+      if(!response.ok)throw new Error(response.status===401?'Sign in to view Membership.':H.loadError('membership connections'));
       const result=await response.json();
       if(!loading.isConnected)return;
       const providers=result.providers;
@@ -1838,7 +1887,8 @@
     const toki=conn('toki'), tiers=H.get('membership-tiers',[]), synced=H.get('membership-sync','');
     const status=panel('Integration status',kv('Toki / Loyalty',toki?'Deep loyalty connected':'Deep loyalty required',tag('Simulated loyalty integration status.')),connectLink('toki',toki?'Manage connection':'Connect loyalty'));
     if(!toki || !tiers.length) return head('Membership','Map synced loyalty levels to benefits shown on household cards.')+`<div class="stack">${status}${toki?(H.resourceOps?.wallet()||''):''}${panel('Membership levels',`<p>${toki?'Sync levels from your connected sample loyalty account.':'Connect a loyalty account to sync its levels and map benefits.'}</p>`,toki?button('Sync membership levels','res-tier-sync',{variant:'primary'}):'')}</div>`;
-    return head('Membership','Map synced loyalty levels to benefits shown on household cards.',H.actionMenu('membership mapping',button('Preview','res-tier-preview'),button('Save mapping','res-tier-save',{variant:'primary'})))+`<div class="stack">${status}${toki?(H.resourceOps?.wallet()||''):''}${panel('Membership levels',kv('Last sync',synced),button('Sync levels','res-tier-sync'))}${panel('Level & benefits mapping',`<div class="table-scroll" role="region" tabindex="0" aria-label="Membership levels"><table class="data-table"><thead><tr>${H.columnHeaders([
+    return H.head({title:'Membership',desc:'Map synced loyalty levels to benefits shown on household cards.',
+      preview:{action:'res-tier-preview'},actions:H.actionMenu({name:'membership mapping',showSingle:true},button('Save mapping','res-tier-save',{variant:'primary'}))})+`<div class="stack">${status}${toki?(H.resourceOps?.wallet()||''):''}${panel('Membership levels',kv('Last sync',synced),button('Sync levels','res-tier-sync'))}${panel('Level & benefits mapping',`<div class="table-scroll" role="region" tabindex="0" aria-label="Membership levels"><table class="data-table"><thead><tr>${H.columnHeaders([
       ['Source level','The membership tier name from the loyalty provider.'],
       ['Consumer display name','The tier name shown to cardholders.'],
       ['Benefit','The description of the membership perk shown to cardholders.']

@@ -55,7 +55,7 @@
       signal:pending.signal,credentials:'same-origin',cache:'no-store'
     }).then(async response=>{
       if(response.status===401)throw new Error('Sign in to view registered batches.');
-      if(!response.ok)throw new Error('Could not load registered batches.');
+      if(!response.ok)throw new Error(H.loadError('registered batches'));
       const data=await response.json();
       if(publicationRead===pending){
         publicationBatches=data.orders.flatMap(order=>order.boxes.map(box=>({

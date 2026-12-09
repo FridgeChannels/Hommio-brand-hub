@@ -1,3 +1,5 @@
+import workspaceTime from "../lib/workspace-time.cjs";
+
 export type DashboardChannel = "dtc" | "amazon";
 export type MetricBasis = "event" | "estimate" | "report";
 
@@ -122,7 +124,7 @@ function inTime(value: string, from: string, to: string): boolean {
 }
 
 function dateOf(value: string): string {
-  return value.slice(0, 10);
+  return workspaceTime.day(value);
 }
 
 export function eachDay(from: string, to: string): string[] {
@@ -162,7 +164,7 @@ const earningLabels: Record<string, string> = {
   add_shopping_item: "Add shopping list item",
   complete_survey: "Complete survey",
   open_card: "Open card",
-  first_nfc_tap: "First NFC Tap",
+  first_nfc_tap: "First magnet tap",
   monthly_nfc_goal: "Tap at least 4 times per month",
   click_recommended_product: "Click recommended product",
   purchase_cta_click: "Purchase CTA Click",
@@ -343,9 +345,10 @@ export function readDashboardFacts(input: {
 }
 
 function monthOf(at: Date): { periodStart: string; periodEnd: string; occurredAt: string } {
-  const periodStart = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)).toISOString().slice(0, 10);
-  const periodEnd = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
-  const occurredAt = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 15, 12, 0, 0)).toISOString();
+  const month = workspaceTime.day(at).slice(0, 7);
+  const periodStart = `${month}-01`;
+  const periodEnd = workspaceTime.addDays(`${workspaceTime.addDays(periodStart, 32).slice(0, 7)}-01`, -1);
+  const occurredAt = workspaceTime.toInstant(`${month}-15T12:00`);
   return { periodStart, periodEnd, occurredAt };
 }
 

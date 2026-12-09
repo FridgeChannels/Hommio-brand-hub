@@ -7,12 +7,12 @@
   const url = '/api/admin/for-you?view=products&channel=dtc';
   let state;
 
-  H.page(path, () => H.head({ title: H.moreProductsTitle() }) +
+  H.page(path, () => H.head({
+    title: H.moreProductsTitle(),
+    preview: { href: '/brand/settings/preview?section=more' },
+  }) +
     `<section class="panel" aria-label="Product list">
       <div id="featured-products" class="panel-body featured-products-body"></div>
-      <footer class="panel-body featured-products-preview">
-        ${H.link('Preview on For You', '/brand/settings/preview?section=more')}
-      </footer>
     </section>`);
 
   function draw(view, focus = false) {
@@ -76,11 +76,11 @@
         Promise.resolve(window.takeInitialBrandRead?.(url)).then(initial => initial || fetch(url, { cache: 'no-store' })),
         H.readWorkspaceAccount(),
       ]);
-      if (!response.ok) throw new Error('Could not load product list.');
+      if (!response.ok) throw new Error(H.loadError('the product list'));
       view.data = await response.json();
       view.canWrite = account?.access?.canWriteConfig === true;
     } catch {
-      view.error = 'Could not load product list.';
+      view.error = H.loadError('the product list');
     } finally {
       view.loading = false;
       draw(view);

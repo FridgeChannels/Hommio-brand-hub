@@ -43,12 +43,12 @@
   const icon = (name,size=18) => '<svg class="icon" aria-hidden="true" width="'+Number(size)+'" height="'+Number(size)+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+(icons[name]||icons.grid)+'</svg>';
   const h = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const campaignsLabel = 'Banner';
-  const realVoiceLabel = 'RealVoice';
+  const communityLabel = 'Community';
   const groups = [
     ['Analytics','analytics',null],
     ['Orders & Batches','orders',[['Orders','orders'],['Batches','magnets/batches']]],
     ['Campaigns','magnets',[[campaignsLabel,'magnets/campaigns'],['Survey','resources/surveys']]],
-    ['Resources','resources',[['Products','resources/products'],['Coupons','resources/rewards'],['Quikr','resources/quikr'],[realVoiceLabel,'resources/community'],['Points','resources/points'],['Membership','resources/membership'],['Recipes','resources/recipes']]],
+    ['Resources','resources',[['Products','resources/products'],['Coupons','resources/rewards'],['Quikr','resources/quikr'],[communityLabel,'resources/community'],['Points','resources/points'],['Membership','resources/membership'],['Recipes','resources/recipes']]],
     ['Settings','settings',[['Brand identity','settings/identity'],['For You','settings/for-you'],['Preview','settings/preview'],['Integrations','settings/integrations'],['Account','settings/account']]]
   ];
   const routes=new Map(), actions=new Map(), hooks=[];
@@ -285,11 +285,12 @@
   });
   let nextActionMenuId=0;
   function actionMenu(subject,...commands){
-    return actionPopover(subject?'Actions for '+subject:'Actions',commands);
+    const {name,showSingle}=subject&&typeof subject==='object'?subject:{name:subject};
+    return actionPopover(name?'Actions for '+name:'Actions',commands,{showSingle});
   }
-  function actionPopover(label,commands,labeled=false){
+  function actionPopover(label,commands,{labeled=false,showSingle=false}={}){
     const items=commands.filter(Boolean);
-    if(items.length<2)return items[0]||'';
+    if(!items.length||items.length===1&&!showSingle)return items[0]||'';
     const id='hub-actions-'+(++nextActionMenuId);
     const trigger=labeled?button(label,'shell-actions',{variant:'ghost',size:'sm',icon:'chevron-down',
       attrs:{'aria-label':label,'aria-expanded':'false','aria-controls':id,'data-popover-align':'start'}}):
@@ -483,11 +484,24 @@
     returnFocus=null;
   });
   overlay.addEventListener('click',e=>{if(e.target===overlay){const r=overlay.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();}});
-  const emptySelectOption = () => '<option value="" disabled hidden selected></option>';
-  const H=window.Hub={ctx,h,get,set,emptySelectOption,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,backLink,goBack,providerText,providerConnectedLink,listFooter,filterList,columnHeader,columnHeaders,actionMenu,head,headingTitle,pageSearch,badge,mockTag,empty,render,go,href,toast,close,campaignsLabel,realVoiceLabel,
+  const requiredMark='<span class="field-required-mark" aria-hidden="true"></span>';
+  function easternScheduleField(name,control,{value='',previous=null,className='field',required=false}={}){
+    const abbreviation=window.WorkspaceTime.inputAbbreviation(value,previous);
+    return '<label class="'+h(className)+'"><span>'+h(name)+' (<span data-eastern-abbreviation>'+
+      h(abbreviation)+'</span>)'+(required?requiredMark:'')+'</span>'+control+'</label>';
+  }
+  document.addEventListener('input',event=>{
+    const input=event.target;
+    if(input.type!=='datetime-local')return;
+    const abbreviation=input.closest('label')?.querySelector('[data-eastern-abbreviation]');
+    if(abbreviation)abbreviation.textContent=window.WorkspaceTime.inputAbbreviation(input.value,input.dataset.savedInstant);
+  });
+  const emptySelectOption = () => '<option value="" disabled hidden selected>All</option>';
+  const loadError=object=>'Couldn’t load '+object+'. Try again.';
+  const H=window.Hub={ctx,h,get,set,emptySelectOption,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,backLink,goBack,providerText,providerConnectedLink,listFooter,filterList,columnHeader,columnHeaders,actionMenu,head,headingTitle,pageSearch,badge,mockTag,empty,render,go,href,toast,close,campaignsLabel,communityLabel,loadError,easternScheduleField,requiredMark,
     dialog:(...args)=>displayOverlay('modal',...args),drawer:(...args)=>displayOverlay('drawer',...args),
     beforeNavigate:fn=>{navigationGuards.add(fn);},
-    choiceMenu:(label,...commands)=>actionPopover(label,commands,true),
+    choiceMenu:(label,...commands)=>actionPopover(label,commands,{labeled:true}),
     action:(name,fn)=>actions.set(name,fn),page:(prefix,fn)=>routes.set(prefix,fn),afterRender:fn=>hooks.push(fn)};
   H.action('shell-close',close);
   H.action('shell-actions',trigger=>openActionMenu(trigger));
@@ -543,7 +557,7 @@
     .then(initial=>initial||fetch(workspaceAccountUrl,{credentials:'same-origin',cache:'no-store'}))
     .then(async response=>{
       if(response.status===401)return null;
-      if(!response.ok)throw Error('Could not read your workspace account.');
+      if(!response.ok)throw Error(loadError('your workspace account'));
       workspaceAccount=await response.json();
       if(hostedWorkspace)updateMoreProductsTitle();
       return workspaceAccount;
@@ -567,21 +581,28 @@
   }
   const defaultSidebarLogo='./hommio.png';
   let sidebarLogo='', sidebarLogoAlt='Hommio Brand Hub', brandIdentityRead;
-  let sidebarLogoUsesCors=false, sidebarLogoIsTransparent=true;
+  let sidebarLogoUsesCors=false, sidebarLogoIsTransparent=true, sidebarLogoFit='';
   H.brandLogoSource=source=>typeof source==='string' &&
     /^(https:\/\/|data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$)/i.test(source)?source:'';
+  function applySidebarLogoAppearance(image){
+    image.parentElement.classList.toggle('wordmark-monochrome',sidebarLogoIsTransparent===true);
+    image.parentElement.classList.toggle('wordmark-fitted',Boolean(sidebarLogoFit));
+    if(sidebarLogoFit)image.setAttribute('style',sidebarLogoFit);
+    else image.removeAttribute('style');
+  }
   function setSidebarLogo(brand){
     const source=H.brandLogoSource(brand?.brandLogo);
     if(source!==sidebarLogo){
       sidebarLogo=source;
       sidebarLogoUsesCors=Boolean(source);
       sidebarLogoIsTransparent=source?null:true;
+      sidebarLogoFit='';
     }
     sidebarLogoAlt=sidebarLogo?(brand.brandName||'Brand logo'):'Hommio Brand Hub';
     const image=document.querySelector('#sidebar .wordmark img');
     if(image){
       image.alt=sidebarLogoAlt;
-      image.parentElement.classList.toggle('wordmark-monochrome',sidebarLogoIsTransparent===true);
+      applySidebarLogoAppearance(image);
       const nextSource=sidebarLogo||defaultSidebarLogo;
       if(image.getAttribute('src')!==nextSource){
         if(sidebarLogoUsesCors)image.crossOrigin='anonymous';
@@ -592,21 +613,42 @@
   }
   function sampleSidebarLogo(image){
     const sample=document.createElement('canvas');
-    const size=24;
+    const size=192;
     sample.width=sample.height=size;
     const context=sample.getContext('2d');
-    if(!context)return false;
+    if(!context)return null;
     context.drawImage(image,0,0,size,size);
     const {data}=context.getImageData(0,0,size,size);
-    return [0,size-1,size*(size-1),size*size-1].every(pixel=>data[4*pixel+3]<16);
+    const alpha=(x,y)=>data[(y*size+x)*4+3];
+    const last=size-1;
+    if([alpha(0,0),alpha(last,0),alpha(0,last),alpha(last,last)].some(value=>value>=16))return null;
+    let left=size,right=-1,top=size,bottom=-1;
+    for(let y=0;y<size;y++){
+      for(let x=0;x<size;x++){
+        if(alpha(x,y)<16)continue;
+        left=Math.min(left,x);right=Math.max(right,x);
+        top=Math.min(top,y);bottom=Math.max(bottom,y);
+      }
+    }
+    if(right<left)return '';
+    // Leave one sample pixel around the artwork to retain antialiased edges.
+    const width=right-left+3,height=bottom-top+3;
+    const ratio=image.naturalWidth*width/(image.naturalHeight*height);
+    const scale=size/width;
+    const x=(left+right+1)/2/size*100,y=(top+bottom+1)/2/size*100;
+    return '--wordmark-ratio:'+ratio+';--wordmark-scale:'+scale+';--wordmark-x:-'+x+'%;--wordmark-y:-'+y+'%';
   }
   document.getElementById('sidebar').addEventListener('load',event=>{
     const image=event.target;
     if(sidebarLogoIsTransparent!==null||!sidebarLogoUsesCors||!image.matches('.wordmark img')||
       image.getAttribute('src')!==sidebarLogo)return;
-    try {sidebarLogoIsTransparent=sampleSidebarLogo(image);}
+    try {
+      const fit=sampleSidebarLogo(image);
+      sidebarLogoIsTransparent=fit!==null;
+      sidebarLogoFit=fit||'';
+    }
     catch {sidebarLogoIsTransparent=false;}
-    image.parentElement.classList.toggle('wordmark-monochrome',sidebarLogoIsTransparent);
+    applySidebarLogoAppearance(image);
   },true);
   document.getElementById('sidebar').addEventListener('error',event=>{
     const image=event.target;
@@ -731,53 +773,22 @@
       }).join('');
       return '<div class="nav-group"><button class="nav-parent" data-do="shell-nav-group" data-group="'+key+'" aria-controls="nav-'+key+'" aria-expanded="'+isOpen+'">'+icon(key,17)+'<span>'+h(label)+'</span>'+icon('chevron-down',13)+'</button><div class="nav-children" id="nav-'+key+'" '+(isOpen?'':'hidden')+'>'+children+'</div></div>';
     }).join('');
-    const logo='<a aria-label="Hommio Brand Hub Analytics" href="'+href(baseRoute,true)+'"'+(sidebarLogoIsTransparent?' class="wordmark-monochrome"':'')+
-      '><img alt="'+h(sidebarLogoAlt)+'"'+(sidebarLogoUsesCors?' crossorigin="anonymous"':'')+' src="'+h(sidebarLogo||defaultSidebarLogo)+'"></a>';
+    const logoClass=sidebarLogoIsTransparent?'wordmark-monochrome'+(sidebarLogoFit?' wordmark-fitted':''):'';
+    const logo='<a aria-label="Hommio Brand Hub Analytics" href="'+href(baseRoute,true)+'" class="'+logoClass+'">'+
+      '<img alt="'+h(sidebarLogoAlt)+'"'+(sidebarLogoUsesCors?' crossorigin="anonymous"':'')+
+      (sidebarLogoFit?' style="'+h(sidebarLogoFit)+'"':'')+' src="'+h(sidebarLogo||defaultSidebarLogo)+'"></a>';
     sidebar.innerHTML='<div class="wordmark">'+logo+'<button type="button" class="icon-btn mobile-close" aria-label="Close navigation" data-do="shell-menu-close">'+icon('close')+'</button></div><nav aria-label="Main navigation">'+groupHTML+'</nav>'+(hostedWorkspace?'':'<div class="sidebar-foot">Sample workspace '+mockTag('Sections with simulated data are labeled throughout the workspace.')+'</div>');
     sidebar.querySelector('nav').scrollTop=oldScroll;
     sidebar.inert=mobileNav.matches&&!menuOpen;
     if(focusedIndex>=0)(focusableNavigation()[focusedIndex]||sidebar.querySelector('.mobile-close'))?.focus({preventScroll:true});
   }
   function renderTop(){
-    const [group,leaf,detail,view]=ctx.path.split('/').slice(2);
-    const matchesPath=([,suffix])=>{
-      const path='/brand/'+suffix;
-      return ctx.path===path||ctx.path.startsWith(path+'/');
-    };
-    const def=groups.find(([, ,items])=>items?.some(matchesPath))||groups.find(([,key])=>key===group);
-    const item=def?.[2]?.find(matchesPath);
-    const section=def?.[0]||'Brand Hub';
-    const leafLabel=ctx.path==='/brand/magnets/publications'?'Preview & publish':item?.[0]||'Consumer preview';
-    const labels=group==='setup-status'?['Setup Status']:
-      (def&&!def[2])||section===leafLabel?[section]:[section,leafLabel];
-    const crumbs=labels.map((label,i)=>({label,path:i===1&&item?'/brand/'+item[1]:''}));
-    if(group==='orders' && leaf) crumbs.push({label:leaf});
-    else if(item?.[1]==='resources/surveys' && detail && detail!=='new'){
-      const name=H.surveyName?.(decodeURIComponent(detail));
-      if (view==='results') {
-        if(name)crumbs.push({label:name,path:'/brand/'+item[1]+'/'+detail,entity:true});
-        crumbs.push({label:'Survey Results'});
-      } else crumbs.push({label:name||'Survey details',entity:Boolean(name)});
-    } else if(hostedWorkspace && currentChannel==='dtc' && item?.[1]==='resources/community'){
-      crumbs.push({label:detail==='library' || detail==='preview' ? 'Content Library' : 'Discovery'});
-    } else if(detail) {
-      const label=leaf==='recipes'?(detail==='new'?'Create recipe':'Edit recipe'):detail==='new'?(leaf==='surveys'?'New survey':'New Banner'):detail;
-      crumbs.push({label});
-    }
-    const divider='<span class="top-separator" aria-hidden="true">/</span>';
-    const trail=crumbs.map(({label,path,entity},i)=>{
-      const current=i===crumbs.length-1;
-      const entityAttrs=entity?' class="bread-entity" title="'+h(label)+'"':'';
-      return (i?divider:'')+(path&&!current
-        ? '<a href="'+h(href(path))+'"'+entityAttrs+'>'+h(label)+'</a>'
-        : '<span'+entityAttrs+(current?' aria-current="page"':'')+'>'+h(label)+'</span>');
-    }).join('');
     const channelLabels={dtc:'DTC',amazon:'Amazon'};
     const channelControl=channels.available.length===1
       ? '<div class="channel-select"><span>Channel</span><strong>'+channelLabels[currentChannel]+'</strong></div>'
       : '<label class="channel-select"><span>Channel</span><select aria-label="Sales channel" data-change="shell-channel">'+
         channels.available.map(channel=>'<option value="'+channel+'" '+(channel===currentChannel?'selected':'')+'>'+channelLabels[channel]+'</option>').join('')+'</select></label>';
-    document.getElementById('topbar').innerHTML='<button class="icon-btn mobile-open" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="'+document.body.classList.contains('nav-open')+'" data-do="shell-menu-open">'+icon('menu')+'</button><nav class="bread" aria-label="Breadcrumb">'+trail+'</nav>'+channelControl;
+    document.getElementById('topbar').innerHTML='<button class="icon-btn mobile-open" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="'+document.body.classList.contains('nav-open')+'" data-do="shell-menu-open">'+icon('menu')+'</button>'+channelControl;
   }
   function render(){
     closeColumnHelp();

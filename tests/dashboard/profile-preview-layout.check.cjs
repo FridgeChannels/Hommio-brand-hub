@@ -89,25 +89,53 @@ test('Preview uses common controls and keeps the phone and results usable across
     const draft = root.getByRole('combobox', { name: 'Banner Draft', exact: true });
     assert.equal(await draft.count(), 0, 'Settings Preview hides Banner Draft even when drafts exist');
     assert.equal(await root.getByLabel('Preview channel', { exact: true }).count(),0);
-    for (const [width, zoom] of [[809, 1], [1024, 1], [1280, 1], [1440, 1], [1920, 1], [1150, 1.5], [690, 1]]) {
-      await page.setViewportSize({ width, height: 900 });
+    for (const [width, zoom, height = 900] of [[809, 1], [1024, 1], [1130, 1, 749], [1280, 1], [1440, 1], [1920, 1], [2560, 1], [1150, 1.5], [809, 1.5], [690, 1]]) {
+      await page.setViewportSize({ width, height });
       await page.evaluate(scale => { document.documentElement.style.zoom = scale; }, zoom);
-      const layout = await root.evaluate(el => {
+      await root.getByRole('region', { name: 'Audience scope', exact: true }).waitFor();
+      const layout = await root.evaluate((el, zoom) => {
         const box = selector => el.querySelector(selector).getBoundingClientRect();
         const profile = box('.pp-profile'), preview = box('.pp-result');
         const frame = box('iframe'), stage = box('.pp-stage'), title = box('#pp-result-title');
+        const profileTitle = box('#pp-profile-title');
+        const form = ['[data-pp="audience"]', '[data-pp-scope]'].map(box);
         return { overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
-          phoneFits: frame.left >= stage.left && frame.right <= stage.right && Math.abs(frame.width / frame.height - 9 / 16) < .02,
-          profileBeside: preview.left >= profile.right, phoneCentered: Math.abs(frame.left + frame.right - stage.left - stage.right) <= 2,
+          phoneFits: frame.left >= stage.left && frame.right <= stage.right,
+          phoneRatio: frame.width / frame.height,
+          profileBeside: preview.left >= profile.right, profileAbove: preview.top >= profile.bottom,
+          phoneCentered: Math.abs(frame.left + frame.right - stage.left - stage.right) <= 2,
           headersAligned: Math.abs(box('.pp-profile .panel-head').bottom - box('.pp-result .panel-head').bottom) <= 1,
+          titleTop: (profileTitle.top - profile.top) / zoom,
+          leftInsets: [profileTitle, ...form].map(rect => (rect.left - profile.left) / zoom),
+          rightInsets: form.map(rect => (profile.right - rect.right) / zoom),
+          bottomInset: (profile.bottom - form.at(-1).bottom) / zoom,
           titleOffset: Math.abs((title.left + title.right - frame.left - frame.right) / 2) };
-      });
+      }, zoom);
+      const view = `${width}px ${zoom}x`;
+      for (const inset of [...layout.leftInsets, ...layout.rightInsets]) {
+        assert.ok(inset >= 15.5 && inset <= 24.5, `${view} profile inset ${inset}px`);
+        assert.ok(Math.abs(inset - layout.leftInsets[0]) <= .5, `${view} profile content must share an inset`);
+      }
+      assert.ok(layout.titleTop >= 15.5 && layout.bottomInset >= 15.5, `${view} profile needs top and bottom padding`);
       assert.equal(layout.overflow, false, `${width}px ${zoom}x page width`);
       assert.equal(layout.phoneFits, true, `${width}px ${zoom}x phone frame`);
+      assert.ok(Math.abs(layout.phoneRatio - 9 / 19.5) <= .005, `${view} phone ratio ${layout.phoneRatio} should be 9:19.5`);
       if (width === 1440) assert.ok(layout.profileBeside && layout.headersAligned);
+      if (width === 809 && zoom === 1.5) assert.ok(layout.profileAbove, `${view} uses a single column`);
       assert.ok(layout.phoneCentered);
       assert.ok(layout.titleOffset <= 1, `${width}px ${zoom}x title is off the phone's center by ${layout.titleOffset}px`);
     }
+    await page.evaluate(() => { document.documentElement.style.zoom = 1; });
+    const phone = root.locator('.pp-phone');
+    await page.setViewportSize({ width: 1130, height: 1000 });
+    const tallWindowWidth = (await phone.boundingBox()).width;
+    await page.setViewportSize({ width: 1130, height: 749 });
+    assert.ok(Math.abs((await phone.boundingBox()).width - tallWindowWidth) <= 1, 'Short desktop windows retain the same phone width');
+    const phoneBottom = await phone.evaluate(el => {
+      el.scrollIntoView({ block: 'end', behavior: 'instant' });
+      return el.getBoundingClientRect().bottom;
+    });
+    assert.ok(phoneBottom <= 750, 'The phone bottom is reachable by scrolling the workspace');
     await page.goto(origin + path + '?channel=amazon');
     await root.locator('[data-preview-status]').waitFor({ state: 'hidden' });
     await root.getByRole('heading', { name: 'Consumer’s View', exact: true }).waitFor();
@@ -151,7 +179,7 @@ test('Preview Audience keeps its normal style and focus while options load', asy
     });
     await audience.waitFor();
     assert.ok(await audience.isEnabled());
-    assert.deepEqual(await audience.locator('option:checked').allTextContents(), ['All registered cards in this channel']);
+    assert.deepEqual(await audience.locator('option:checked').allTextContents(), ['All']);
     const whileLoading = await colors();
     await audience.focus();
 
@@ -179,8 +207,8 @@ test('Preview retries the scene and profile options independently', async () => 
     const status = page.locator('[data-preview-status]');
     const options = page.locator('[data-pp-options-error]');
     const audience = page.getByRole('combobox', { name: 'Audience', exact: true });
-    await status.getByText('For You is temporarily unavailable.', { exact: true }).waitFor();
-    await options.filter({hasText:'Could not read profile options.'}).waitFor();
+    await status.getByText('Couldn’t load the preview. Try again.', { exact: true }).waitFor();
+    await options.filter({hasText:'Couldn’t load preview options. Try again.'}).waitFor();
     failures.scene = false;
     await status.getByRole('button', { name: 'Retry', exact: true }).click();
     await page.frameLocator('iframe[title="Consumer For You"]').getByRole('heading', { name: initialTitle, exact: true }).waitFor();

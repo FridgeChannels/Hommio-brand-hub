@@ -77,7 +77,7 @@ async function run() {
           status = 503;
           await page.reload();
           if(channel==='dtc')await field.scrollIntoViewIfNeeded();
-          await panel.locator('.res-error[role="alert"]').getByText('Could not read tracking settings.', { exact: true }).waitFor();
+          await panel.locator('.res-error[role="alert"]').getByText('Couldn’t load tracking settings. Try again.', { exact: true }).waitFor();
           status = 200;
           value = values[channel];
           await panel.getByRole('button', { name: 'Try again', exact: true }).click();

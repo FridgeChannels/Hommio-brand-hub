@@ -51,7 +51,8 @@
       ...(payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{}),
     });
     const data=await response.json();
-    if(!response.ok)throw Object.assign(new Error(response.status===401?'Sign in to view your setup status.':data.error||'Could not check your setup.'),{status:response.status});
+    if(!response.ok)throw Object.assign(new Error(response.status===401?'Sign in to view your setup status.':
+      payload?data.error||'Could not update your setup.':H.loadError(suffix==='&scope=preferences'?'integration settings':'setup status')),{status:response.status});
     return data;
   }
   H.setup={
@@ -85,7 +86,7 @@
     showIntegrationPreferences(data,problem){
       if(preferenceRead)return;
       preferences=data;
-      preferenceError=problem||(!data?.tasks?{message:'Could not read integration settings.'}:null);
+      preferenceError=problem||(!data?.tasks?{message:H.loadError('integration settings')}:null);
       paintPreferences();
     },
   };
@@ -227,10 +228,13 @@
     if(!tasks[task]||!validToken(token)||modalTask||overlay.open)return;
     const content=tasks[task], next=current.next;
     modalTask=task;
-    const title=task==='shopify'&&H.channel()==='amazon'?'Amazon connected!':content[3];
-    H.dialog(title,'<div class="stack setup-success"><p>'+h(content[5])+'</p><div class="setup-success-row"><strong>'+h(label(task))+'</strong>'+badge('Completed','green')+'</div>'+
+    const scheduled=task==='publish'&&current.feedbackScheduled===true;
+    const title=scheduled?'Banner scheduled':task==='shopify'&&H.channel()==='amazon'?'Amazon connected!':content[3];
+    const message=scheduled?'Your banner will be available to matching households when its scheduled window begins.':content[5];
+    H.dialog(title,'<div class="stack setup-success"><p>'+h(message)+'</p><div class="setup-success-row"><strong>'+h(label(task))+'</strong>'+badge('Completed','green')+'</div>'+
       '<h3>Up next</h3><strong>'+h(task==='publish'?'Dashboard':next?.label||content[4])+'</strong>'+
-      '<p>'+h(task==='publish'?'Manage your live banner and brand setup.':tasks[next?.id]?.[1]||content[4])+'</p></div>',
+      '<p>'+h(scheduled?'Manage your scheduled banner and brand setup.':
+        task==='publish'?'Manage your live banner and brand setup.':tasks[next?.id]?.[1]||content[4])+'</p></div>',
       button('Close','shell-close')+button(task==='publish'?'Go to Dashboard':'Continue','setup-feedback-next',{variant:'primary',attrs:{'data-task':task}}));
     overlay.addEventListener('close',()=>{
       modalTask=null;
@@ -256,10 +260,10 @@
     try{
       const data=await request(null,validToken(token)?'&setup_context='+encodeURIComponent(token):'',nextRequest.signal);
       if(scope!==key||controller!==nextRequest)return;
-      if(!Array.isArray(data.tasks))throw Error('Could not check your setup.');
+      if(!Array.isArray(data.tasks))throw Error(H.loadError('setup status'));
       if(!view?.complete&&data.complete)expanded=false;
       view=data;error='';
-    }catch(problem){if(scope===key&&controller===nextRequest){error=problem.message;
+    }catch(problem){if(scope===key&&controller===nextRequest){error=problem.status===401?problem.message:H.loadError('setup status');
       if(error.startsWith('Sign in'))view=null;
     }}
     finally{
@@ -308,7 +312,7 @@
     preferenceRead=pending;
     try{
       const data=await pending;
-      if(preferenceRead===pending){preferences=data;preferenceError=data.tasks?null:{message:'Could not read integration settings.'};}
+      if(preferenceRead===pending){preferences=data;preferenceError=data.tasks?null:{message:H.loadError('integration settings')};}
     }catch(problem){
       if(preferenceRead===pending)preferenceError=problem;
     }finally{

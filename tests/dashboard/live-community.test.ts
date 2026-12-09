@@ -52,6 +52,8 @@ let includeHistory: boolean;
 let missingDiscoveryStartedAt: boolean;
 let bulkPosts: {customer_id:number;channel:string;id:string;source:string;posted_at:string}[];
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-08T18:00:00Z"));
   requests = [];
   includeHistory = false;
   missingDiscoveryStartedAt = false;
@@ -92,6 +94,8 @@ beforeEach(() => {
     },
   }));
 });
+
+afterEach(() => vi.useRealTimers());
 
 async function request(channel = "dtc", method = "GET", payload = {}, view = "live") {
   let status = 0;
@@ -247,10 +251,7 @@ it("returns a public sync status reason when the database call throws", async ()
   });
 });
 
-afterEach(() => vi.useRealTimers());
-
-it("reads only saved settings or posts for the corresponding DTC RealVoice page", async () => {
-  vi.setSystemTime(new Date("2026-12-08T04:00:00Z"));
+it("reads only saved settings or posts for the corresponding DTC Community page", async () => {
   await request("dtc", "GET", {}, "live&scope=discovery");
   expect(requests.map(row => row.table)).toEqual(["hommio_community_setting"]);
   requests.length = 0;
@@ -277,27 +278,25 @@ it("saves a separate future rule and rejects an in-flight ordinary save", async 
 });
 
 it("returns selected run rules separately from the current saved criteria, with the selected date's visible posts", async () => {
-  vi.setSystemTime(new Date("2026-12-08T04:00:00Z"));
   includeHistory = true;
   const response = await request("dtc","GET",{},"live&scope=library");
   expect(response.body).toMatchObject({library:{day:"2026-12-08",days:[
-    {date:"2026-12-08",count:1},{date:"2026-12-07",count:0},{date:"2026-12-06",count:1},{date:"2026-12-04",count:0},{date:"unknown",count:1},
+    {date:"2026-12-08",count:1},{date:"2026-12-07",count:0},{date:"2026-12-05",count:1},{date:"2026-12-04",count:0},{date:"unknown",count:1},
   ],count:1,runs:[{status:"completed",criteria:runCriteria.current}]},posts:[{id:"own-post",posted_at:"2026-10-01T12:00:00Z"}]});
   const filtered = await request("dtc","GET",{},"live&scope=library&platform=YouTube&date=2026-12-07");
   expect(filtered.body).toMatchObject({library:{day:"2026-12-07",count:0,days:[
-    {date:"2026-12-08",count:0},{date:"2026-12-07",count:0},{date:"2026-12-06",count:1},{date:"2026-12-04",count:0},
+    {date:"2026-12-08",count:0},{date:"2026-12-07",count:0},{date:"2026-12-05",count:1},{date:"2026-12-04",count:0},
   ],runs:[{criteria:runCriteria.empty}]},posts:[]});
-  const legacy = await request("dtc","GET",{},"live&scope=library&date=2026-12-06");
-  expect(legacy.body).toMatchObject({library:{day:"2026-12-06",runs:[{criteria:runCriteria.legacy},{criteria:runCriteria.empty}]},posts:[{id:"legacy-post"}]});
+  const legacy = await request("dtc","GET",{},"live&scope=library&date=2026-12-05");
+  expect(legacy.body).toMatchObject({library:{day:"2026-12-05",runs:[{criteria:runCriteria.legacy},{criteria:runCriteria.empty}]},posts:[{id:"legacy-post"}]});
 });
 
 it("keeps the chosen day when it has no run or a failed run, and keeps undated posts accessible", async () => {
-  vi.setSystemTime(new Date("2026-12-08T04:00:00Z"));
   includeHistory = true;
   const failed = await request("dtc","GET",{},"live&scope=library&date=2026-12-04");
   expect(failed.body).toMatchObject({library:{day:"2026-12-04",count:0,runs:[{status:"failed",criteria:runCriteria.current}]},posts:[]});
-  const missing = await request("dtc","GET",{},"live&scope=library&date=2026-12-05");
-  expect(missing.body).toMatchObject({library:{day:"2026-12-05",count:0,runs:[]},posts:[]});
+  const missing = await request("dtc","GET",{},"live&scope=library&date=2026-12-06");
+  expect(missing.body).toMatchObject({library:{day:"2026-12-06",count:0,runs:[]},posts:[]});
   const undated = await request("dtc","GET",{},"live&scope=library&date=unknown");
   expect(undated.body).toMatchObject({library:{day:"unknown",count:1,runs:[]},posts:[{id:"untimed"}]});
   const invalid = await request("dtc","GET",{},"live&scope=library&date=2026-02-30");
@@ -311,23 +310,22 @@ it("keeps accurate daily totals when the projected inventory and detail table bo
   const result = await request("dtc","GET",{},"live&scope=library&date=2026-12-08&page=18");
   expect(result.body).toMatchObject({
     library:{day:"2026-12-08",total:426,count:426,page:18,pageCount:18,days:[
-      {date:"2026-12-08",count:426},{date:"2026-12-07",count:0},{date:"2026-12-06",count:0},{date:"2026-12-04",count:0},
+      {date:"2026-12-08",count:426},{date:"2026-12-07",count:0},{date:"2026-12-05",count:0},{date:"2026-12-04",count:0},
     ]},
     posts:[{id:"own-post"}],
   });
 });
 
-it("starts Content Library on the current Shanghai date and rejects a future selection", async () => {
-  vi.useFakeTimers({toFake:["Date"]});
-  vi.setSystemTime(new Date("2026-12-08T18:00:00Z"));
-  try {
-    for (const date of ["", "&date=2026-12-10"]) {
-      expect(await request("dtc","GET",{},"live&scope=library"+date)).toMatchObject({
-        status:200, body:{library:{today:"2026-12-09",day:"2026-12-09",count:0,runs:[]},posts:[]},
-      });
-    }
-  } finally {
-    vi.useRealTimers();
+it("starts Content Library on the current New York date and rejects a future selection", async () => {
+  vi.setSystemTime(new Date("2026-12-09T04:59:00Z"));
+  expect((await request("dtc","GET",{},"live&scope=library")).body).toMatchObject({
+    library:{today:"2026-12-08",day:"2026-12-08",count:1},
+  });
+  vi.setSystemTime(new Date("2026-12-09T05:00:00Z"));
+  for (const date of ["", "&date=2026-12-10"]) {
+    expect(await request("dtc","GET",{},"live&scope=library"+date)).toMatchObject({
+      status:200, body:{library:{today:"2026-12-09",day:"2026-12-09",count:0,runs:[]},posts:[]},
+    });
   }
 });
 

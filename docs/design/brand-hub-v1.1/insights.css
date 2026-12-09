@@ -91,8 +91,7 @@
 .in-identity-fields .identity-color-line{inline-size:min(100%,11rem)}
 .in-logo-upload{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:var(--space-3)}
 .in-image-controls{display:grid;gap:var(--space-1);min-width:0}
-.in-image-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
-.in-image-actions .ghost{color:var(--muted)}
+.in-image-controls>.btn{justify-self:start}
 #in-current-logo{display:grid;place-items:center;width:40px;height:40px;background:var(--surface-secondary);border:1px solid var(--line);border-radius:var(--radius-sm);font-family:Georgia,serif;color:var(--success);overflow:hidden}
 #in-current-logo img{width:100%;height:100%;object-fit:contain}
 .in-identity-preview{overflow:hidden;position:sticky;top:16px}
@@ -179,7 +178,7 @@ main:has(>.in-provider-config) .page-head>p{font-size:13px}
   padding-top:36px;
 }
 .in-config-section > header{margin-bottom:20px}
-.in-config-section h2{margin:0;font-family:inherit;font-size:20px;font-weight:600;line-height:1.25;letter-spacing:0}
+.in-config-section h2{margin:0;font:var(--weight-medium) var(--text-h2)/var(--leading-heading) var(--sans);letter-spacing:0}
 .in-config-desc{margin-top:6px;color:var(--config-secondary)}
 .in-shop-url-domains{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));align-items:start;gap:16px}
 .in-store-domains{display:grid;min-width:0;gap:6px;scroll-margin-top:var(--space-5);color:var(--config-secondary)}
@@ -193,21 +192,21 @@ main:has(>.in-provider-config) .page-head>p{font-size:13px}
 .in-config-section [data-config-status]{margin-bottom:16px}
 .in-config-field,.in-config-section .field{display:grid;gap:6px}
 .in-config-field>label,.in-config-section .field>span,.in-config-account dt{
-  font-size:14px;
+  font-size:var(--text-small);
   font-weight:500;
   color:var(--config-secondary);
 }
 .in-config-section input{
   width:100%;
   min-width:0;
-  min-height:36px;
-  padding:8px 12px;
+  min-height:var(--control-md);
+  padding:4px 12px;
   border:1px solid var(--config-line);
-  border-radius:8px;
+  border-radius:var(--radius-md);
   background:var(--surface);
-  font-size:14px;
+  font-size:var(--text-small);
   font-weight:400;
-  line-height:18px;
+  line-height:20px;
   color:var(--config-ink);
 }
 .in-config-section input:focus{outline:2px solid var(--interactive-focus);outline-offset:1px}
@@ -217,26 +216,6 @@ main:has(>.in-provider-config) .page-head>p{font-size:13px}
 .in-config-copy input{flex:1;background:var(--config-paper);color:var(--config-secondary)}
 .in-config-hint{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 .in-config-actions{display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap;margin-top:4px}
-.in-config-section .btn{
-  --button-bg:var(--surface);
-  --button-ink:var(--config-ink);
-  --button-edge:var(--config-line);
-  --button-hover:var(--config-sunken);
-  --button-hover-edge:var(--muted);
-  --button-pressed:var(--config-line);
-  min-height:36px;
-  padding:8px 14px;
-  font-family:inherit;
-  font-size:14px;
-  font-weight:600;
-  line-height:1.2;
-}
-.in-config-section .btn.primary{
-  --button-bg:var(--config-ink);
-  --button-ink:var(--surface);
-  --button-hover:oklch(.1 .012 75);
-  --button-pressed:oklch(.08 .012 75);
-}
 .in-config-section [data-provider-icon]::before{content:"";display:block;flex:none;width:16px;height:16px;background:center/contain no-repeat}
 .in-config-section [data-provider-icon="shopify"]::before{background-image:url("./shopify-logo.png")}
 .in-config-section [data-provider-icon="klaviyo"]::before{width:47px;height:14px;background-image:url("./klaviyo-logo.png")}

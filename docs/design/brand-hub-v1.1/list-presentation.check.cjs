@@ -75,6 +75,34 @@ async function checkList(page, root, {title, count, rows, first, second}){
   }
 }
 
+async function assertShadedTableHeaders(scope, label) {
+  const cells = scope.locator('table > thead > tr > :is(th,td)');
+  const colors = await cells.evaluateAll(headers => [...new Set(headers.map(cell => getComputedStyle(cell).backgroundColor))]);
+  assert.deepEqual(colors, ['rgb(241, 241, 241)'], label);
+}
+
+test('business lists name the object that could not load and retry the read',()=>openLists(async (page,go)=>{
+  const cases=[
+    ['resources/surveys','surveys','surveys','Survey 1'],
+    ['resources/products','products','products','Catalog item 01'],
+    ['resources/recipes','recipes','recipes','Recipe 01'],
+    ['orders','orders','orders','ORDER-1'],
+  ];
+  for(const [path,endpoint,object,saved] of cases){
+    let fail=true;
+    await page.route('**/api/admin/'+endpoint+'?*',route=>fail
+      ?route.fulfill({status:503,json:{error:'Internal fixture details'}}):route.fallback());
+    await go(path);
+    const alert=page.getByRole('alert').filter({hasText:'Couldn’t load '+object+'. Try again.'});
+    await alert.waitFor();
+    assert.equal(await page.getByText('Internal fixture details',{exact:true}).count(),0);
+    fail=false;
+    await page.getByRole('button',{name:'Try again',exact:true}).click();
+    await page.getByText(saved,{exact:true}).first().waitFor();
+    await alert.waitFor({state:'hidden'});
+  }
+}));
+
 const statusViewports = [[809,1],[1130,1],[1440,1],[1920,1],[1150,1.5]];
 
 test('Shopify product sync identifies the connected store and reviews before importing',()=>openLists(async (page,go)=>{
@@ -128,6 +156,7 @@ test('Shopify product sync identifies the connected store and reviews before imp
   await existing.waitFor();
   const table=preview.getByRole('table',{name:'Products to import',exact:true});
   assert.equal(await table.count(),1,'The review uses a product table');
+  await assertShadedTableHeaders(preview, 'Products import dialog');
   const headers=table.getByRole('columnheader');
   assert.deepEqual(await Promise.all((await headers.all()).map(header=>header.getAttribute('aria-label'))),['Select','Product','Import action']);
   for(const header of await headers.all())assert.equal(await header.getByRole('button',{name:/^About /}).count(),1);
@@ -238,6 +267,7 @@ test('Shopify product sync identifies the connected store and reviews before imp
 
 test('every business table column exposes contextual help with hover and keyboard access',()=>openLists(async (page,go)=>{
   const main=page.locator('main');
+  await page.route('**/api/brand/identity',route=>route.fulfill({json:{brand:{secondaryColor:'#FFFFFF'}}}));
   await page.route('**/api/admin/coupons/imports?*',route=>route.fulfill({json:{
     campaigns:[{id:'discount-1',title:'Shopify discount',status:'Active',shopifyDisplay:{codes:['TEST-HELP'],type:'Free shipping'}}],
     canWrite:true,shopifyBound:true
@@ -256,6 +286,8 @@ test('every business table column exposes contextual help with hover and keyboar
   const checkHeaders=async (path,record,channel)=>{
     await go(path,channel);
     await main.getByText(record,{exact:true}).first().waitFor();
+    await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--surface-secondary') === '#FFFFFF');
+    await assertShadedTableHeaders(main, `${channel || 'dtc'} ${path} with a white brand theme`);
     const headers=main.locator('table thead th');
     assert.ok(await headers.count()>0,path);
     for(const header of await headers.all()){
@@ -527,6 +559,7 @@ for (const channel of ['dtc','amazon']) {
     await checkList(page,root,{title:'Products',count:/1–25 of 29 products/,rows:25,first:'Catalog item 01',second:'Catalog item 29'});
     assert.equal(await page.locator('main .page-head').getByRole('link',{name:'For You settings',exact:true}).count(),0);
     const search = page.getByRole('searchbox',{name:channel==='dtc'?'Search Product catalog':'Search Amazon products'});
+    if(channel==='dtc')assert.equal(await search.getAttribute('placeholder'),'Search Product');
     await search.fill(channel==='dtc'?'SKU-29':'B000000029');
     assert.equal(await root.locator('tbody tr:visible').count(),1);
     assert.match(await root.locator('.list-footer').innerText(),/1 product/);
@@ -612,6 +645,9 @@ test('Orders shows saved total prices and batch counts while keeping order navig
     await main.getByLabel('Filter by status').selectOption('');
     await row('ORDER-1').getByRole('link',{name:'ORDER-1',exact:true}).click();
     await main.getByRole('heading',{name:'Delivery and batches',exact:true}).waitFor();
+    const items = main.getByRole('table',{name:'Order items',exact:true});
+    await items.getByRole('cell',{name:'6',exact:true}).waitFor();
+    await assertShadedTableHeaders(items.locator('..'), `${channel} order items`);
     await main.locator('.order-batches summary').getByText('2 batches',{exact:true}).click();
     assert.deepEqual(await main.locator('.order-batches ol a').allTextContents(),['QA-BOX-1','QA-BOX-2']);
 
@@ -699,12 +735,12 @@ test('Survey lists readable status before the date range and identifies respondi
   ]}}));
   await go('resources/surveys');
   const table=page.getByRole('table');
-  await table.getByRole('columnheader',{name:'Magnets with responses',exact:true}).waitFor({timeout:1200});
+  await table.getByRole('columnheader',{name:'Magnets with survey submissions',exact:true}).waitFor({timeout:1200});
   const headers=await table.getByRole('columnheader').allTextContents();
-  assert.deepEqual(headers,['Survey name','Question count','Audience','Status','Schedule','Magnets with responses','Last updated','Actions']);
+  assert.deepEqual(headers,['Survey name','Question count','Audience','Status','Schedule','Magnets with survey submissions','Last updated','Actions']);
   const cell=(name,column)=>table.getByRole('row').filter({has:page.getByRole('button',{name,exact:true})})
     .getByRole('cell').nth(headers.indexOf(column));
-  assert.equal(await cell('Coffee preferences','Magnets with responses').innerText(),'2');
+  assert.equal(await cell('Coffee preferences','Magnets with survey submissions').innerText(),'2');
   assert.equal(await cell('Coffee preferences','Question count').innerText(),'1');
   const schedule=async name=>(await cell(name,'Schedule').innerText()).replace(/\s+/g,' ');
   assert.equal(await schedule('Coffee preferences'),'2026-12-06 · 12:31 – 2026-12-08 · 15:00 UTC');
@@ -752,10 +788,10 @@ test('Survey disables Manage in Points when a published survey has ended',()=>op
     await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
     assert.ok(await disabled.evaluate(el=>el.getBoundingClientRect().right<=innerWidth && document.documentElement.scrollWidth<=innerWidth));
   }
-  await page.locator('#topbar').getByRole('link',{name:'Survey',exact:true}).click();
+  await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Survey',exact:true}).click();
   await page.getByRole('button',{name:'Closing survey',exact:true}).click();
   await pointsLink.waitFor();
-  assert.equal(await pointsLink.getAttribute('href'),'/brand/resources/points');
+  assert.equal(await pointsLink.getAttribute('href'),'/brand/resources/points?survey=survey-ending');
   await summary.click();
   await page.clock.fastForward(121_000);
   await page.getByText('Ended · Read only',{exact:true}).waitFor();
@@ -789,6 +825,7 @@ test('Quikr table uses the same rounded frame as Products',()=>openLists(async (
     await page.setViewportSize({width,height:900});
     await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
     assert.deepEqual(await frame(quikr),expected,width+' px at '+zoom*100+'%');
+    await assertShadedTableHeaders(quikr, `Quikr at ${width}px and ${zoom * 100}%`);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));
   }
   await quikr.focus();
@@ -881,7 +918,7 @@ test('Campaigns navigation puts Survey under Banner and opens both original list
       const switched = await painted(name)-await page.evaluate(()=>performance.getEntriesByName('campaign-nav-click')[0].startTime);
       assert.ok(direct<1000 && switched<1000);
       assert.equal(await link.getAttribute('aria-current'),'page');
-      assert.deepEqual(await crumbs.locator(':scope > *').allTextContents(),['Campaigns','/',label]);
+      assert.equal(await crumbs.count(),0);
       console.log(channel+' '+label+' first record '+Math.round(direct)+' / '+Math.round(switched)+' ms (direct/sidebar)');
     }
   }
@@ -1051,12 +1088,12 @@ test('Banner offers creation for an empty channel and clearing for no matching b
   await page.getByRole('textbox',{name:'Banner name',exact:true}).waitFor();
 }));
 
-test('Banner, publications and RealVoice show counts at their designated locations',()=>openLists(async (page,go)=>{
+test('Banner, publications and Community show counts at their designated locations',()=>openLists(async (page,go)=>{
   await go('magnets/campaigns');
   await checkList(page,page.locator('main section:has(table)'),{title:'Banner',count:/1–25 of 26 banners/,rows:25,
     first:'Campaign 1',second:'Campaign 26'});
   const breadcrumb=page.getByRole('navigation',{name:'Breadcrumb',exact:true});
-  assert.equal(await breadcrumb.locator('[aria-current="page"]').innerText(),'Banner');
+  assert.equal(await breadcrumb.count(),0);
   const bannerLink=page.locator('#nav-magnets').getByRole('link',{name:'Banner',exact:true});
   assert.equal(await bannerLink.getAttribute('href'),'/brand/magnets/campaigns');
   assert.equal(await bannerLink.getAttribute('aria-current'),'page');
@@ -1392,7 +1429,7 @@ test('Shopify import table shows import status and selects matching discounts ac
   canWrite=false;
   failRead=true;
   await go('resources/rewards/import/shopify');
-  await page.getByRole('alert').getByText('Could not load Shopify discounts.',{exact:true}).waitFor();
+  await page.getByRole('alert').getByText('Couldn’t load Shopify discounts. Try again.',{exact:true}).waitFor();
   failRead=false;
   await page.getByRole('button',{name:'Try again',exact:true}).click();
   await table.waitFor();
@@ -1867,6 +1904,7 @@ test('Unconnected Points tabs view, edit and save independently',()=>openLists(a
   let started=Date.now();
   await go('resources/points');
   const direct=await painted(original)-started;
+  await assertShadedTableHeaders(page.locator('.points-earning-table'), 'Points earning rules');
   const nav=page.getByRole('navigation',{name:'Main navigation'});
   const productsLink=nav.getByRole('link',{name:'Products',exact:true});
   await productsLink.click();
@@ -1920,6 +1958,9 @@ test('Unconnected Points tabs view, edit and save independently',()=>openLists(a
   assert.equal(await redemption.getAttribute('aria-selected'),'true');
   assert.ok(await redemption.evaluate(tab=>tab===document.activeElement));
   assert.deepEqual(await table.getByRole('columnheader').allTextContents(),['Coupon','Reward value','Required points']);
+  await assertShadedTableHeaders(table.locator('..'), 'Coupon redemption rules');
+  assert.ok(await table.locator('tbody th[scope=row]').evaluateAll(cells =>
+    cells.length > 0 && cells.every(cell => getComputedStyle(cell).backgroundColor === 'rgba(0, 0, 0, 0)')));
   assert.equal(await review.count(),0);
   await page.getByText('20% off',{exact:true}).waitFor();
   await page.getByText('75 pts',{exact:true}).waitFor();

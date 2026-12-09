@@ -1,4 +1,5 @@
 import { getSupabase } from "../clients/supabase.client.js";
+import workspaceTime from "../lib/workspace-time.cjs";
 import type { CoverageManifest } from "../services/reorder/coverage-engine.js";
 import type { ReorderGranularity } from "../services/reorder/data-source-contract.js";
 import type { DeploymentFact, FinalOrderFact, MetricEngineInput, ReorderMetricFilter, ValidInteractionFact } from "../services/reorder/metric-engine.js";
@@ -40,8 +41,8 @@ function toCoverage(row: ReorderDataSourceRow): CoverageManifest | null {
   return {
     sourceKind: row.source_kind,
     granularity: (row.granularity ?? "batch") as ReorderGranularity,
-    coveredFrom: /^\d{4}-\d{2}-\d{2}$/.test(fromDay) ? `${fromDay}T00:00:00.000Z` : row.covered_from,
-    coveredTo: /^\d{4}-\d{2}-\d{2}$/.test(toDay) ? `${toDay}T23:59:59.999Z` : row.covered_to,
+    coveredFrom: workspaceTime.startOfDay(fromDay) || row.covered_from,
+    coveredTo: workspaceTime.endOfDay(toDay) || row.covered_to,
     productIds: row.covered_product_version_ids ?? [],
     batchIds: row.covered_batch_ids ?? [],
     freshness: freshness(row.freshness_status),

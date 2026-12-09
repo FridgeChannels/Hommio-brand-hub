@@ -700,7 +700,9 @@ test('DTC link validation explains blocked saves and links to verified store dom
     const domainsDirect=await paintedAt();
     await page.goto(liveUrl);
     const tracking=group(page,'Track an order');
-    await tracking.getByText('Store domain not verified',{exact:true}).waitFor();
+    const domainIssue=tracking.getByText('support.shop.example isn’t a verified store domain.',{exact:true});
+    await domainIssue.waitFor();
+    assert.equal(await tracking.getByText('Store domain not verified',{exact:true}).count(),0);
     const checkDomains=tracking.getByRole('link',{name:'Check store domains'});
     await checkDomains.evaluate(el=>el.addEventListener('click',()=>performance.mark('check-store-domains'),{once:true}));
     await checkDomains.click();
@@ -738,7 +740,7 @@ test('DTC link validation explains blocked saves and links to verified store dom
     await save(page).click();
     await tracking.getByRole('link',{name:'https://shop.example/order',exact:true}).waitFor();
     assert.equal(saves,1);
-    assert.equal(await tracking.getByText('Store domain not verified',{exact:true}).count(),0);
+    assert.equal(await domainIssue.count(),0);
     readOnly=true;
     await page.goto('http://127.0.0.1:4180/brand/settings/integrations/shopify');
     await savedDomain.waitFor();

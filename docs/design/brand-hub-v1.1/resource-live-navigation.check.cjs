@@ -108,7 +108,7 @@ test('Amazon offer operations stay inside the V1.1 resources', async () => {
         return route.fulfill({contentType:'text/html',body:html.replace('<head>','<head><base href="/brand-ui-assets/">')});
       }
       const asset=/^\/brand-ui-assets\/([a-z0-9_/-]+\.(?:js|css|png|webp|svg))$/i.exec(url.pathname)?.[1];
-      if(asset==='recipe-presentation.js')return route.continue();
+      if(asset==='recipe-presentation.js'||asset==='workspace-time.js')return route.continue();
       if(asset)return route.fulfill({path:join(__dirname,asset)});
       return route.fulfill({status:404});
     });
@@ -189,14 +189,19 @@ test('Amazon offer operations stay inside the V1.1 resources', async () => {
     await page.getByLabel('Promotion title',{exact:true}).fill('QA single-use promotion');
     await page.getByLabel('Buyer purchases / qualifying condition',{exact:true}).fill('Two bags');
     await page.getByLabel('Buyer gets / benefit',{exact:true}).fill('10% off');
-    await page.getByLabel('Start',{exact:true}).fill('2026-12-03T10:00');
-    await page.getByLabel('End',{exact:true}).fill('2026-12-10T10:00');
+    await page.getByLabel(/^Start \(E[DS]T\)$/).fill('2026-12-03T10:00');
+    await page.getByLabel(/^End \(E[DS]T\)$/).fill('2026-12-10T10:00');
+    assert.equal(await page.getByLabel('Start (EST)',{exact:true}).count(),1);
+    assert.equal(await page.getByLabel('End (EST)',{exact:true}).count(),1);
     await page.getByLabel('Claim code mode',{exact:true}).selectOption('single_use');
     await page.getByLabel('Import single-use code file',{exact:true}).setInputFiles({name:'codes.txt',mimeType:'text/plain',buffer:Buffer.from('qa-fixture')});
     await page.getByRole('checkbox',{name:'Show on FC'}).check();
     await page.getByRole('button',{name:'Save promotion',exact:true}).click();
     await page.getByRole('heading',{name:'QA single-use promotion',exact:true}).waitFor();
-    assert.equal(requests.find(entry=>entry.path==='/api/reorder/discounts/promotions').data.isVisibleOnFc,false);
+    const savedPromotion=requests.find(entry=>entry.path==='/api/reorder/discounts/promotions').data;
+    assert.equal(savedPromotion.isVisibleOnFc,false);
+    assert.equal(savedPromotion.startAt,'2026-12-03T15:00:00.000Z');
+    assert.equal(savedPromotion.endAt,'2026-12-10T15:00:00.000Z');
     assert.ok(promotion.is_visible_on_fc);
     await page.getByLabel('Import more single-use codes',{exact:true}).setInputFiles({name:'more.txt',mimeType:'text/plain',buffer:Buffer.from('qa-fixture')});
     await page.getByRole('button',{name:'Download duplicate / rejected rows'}).waitFor();
@@ -214,11 +219,11 @@ test('Amazon offer operations stay inside the V1.1 resources', async () => {
     await (await revealAction(page, 'button', 'Add Amazon catalog item')).click();
     await page.getByLabel('Product name',{exact:true}).fill('QA vanilla');
     await page.getByLabel('SKU',{exact:true}).fill('QA-824-V');
-    await page.getByLabel('ASIN',{exact:true}).fill('B0-123');
+    await page.getByRole('textbox',{name:'ASIN',exact:true}).fill('B0-123');
     await page.getByRole('button',{name:'Save catalog item'}).click();
     await page.getByRole('alert').getByText('ASIN must contain exactly 10 letters or digits').waitFor();
     assert.equal(await page.getByLabel('Product name',{exact:true}).inputValue(),'QA vanilla');
-    await page.getByLabel('ASIN',{exact:true}).fill(asin);
+    await page.getByRole('textbox',{name:'ASIN',exact:true}).fill(asin);
     await page.getByLabel('Seller product URL',{exact:true}).fill('https://www.amazon.com/dp/'+asin);
     await page.getByRole('button',{name:'Save catalog item'}).click();
     await page.getByRole('alert').getByText(/matching smid Seller ID/).waitFor();

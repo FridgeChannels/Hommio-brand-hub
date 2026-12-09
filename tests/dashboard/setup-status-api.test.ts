@@ -14,6 +14,9 @@ let failProducts = false;
 let hasSellerAccount = false;
 let integrationCards = false;
 let subscriptionUrl = "https://shop.example/portal";
+const guidedToken = "ff8fc94d-bc8a-4de1-94d6-f66c0f92a120";
+const guidedBanner = "0db96ae6-b6cc-446d-aea7-a976da6211ed";
+let guidedStartsAt: string | undefined;
 const db = createClient("http://localhost:54321", "test-key", { global: { fetch: async (input, init) => {
   const url = new URL(String(input));
   expect(init?.method).toBe("GET");
@@ -33,6 +36,13 @@ const db = createClient("http://localhost:54321", "test-key", { global: { fetch:
   if (integrationCards && table === "hommio_integration") return Response.json({ status: "ready", toki_shop_domain: "shop.example", secret_ref: "toki-fixture" });
   if (integrationCards && table === "hommio_content_block") return Response.json([{ block_type: "brand_setup_applicability", payload: { task: "loyalty", applicable: false } }]);
   if (integrationCards && table === "hommio_quikr_link") return Response.json([{ shortcut: "subscription", title: "My subscription", url: subscriptionUrl }]);
+  if (guidedStartsAt && table === "hommio_content_block" && url.searchParams.get("id") === "eq." + guidedToken) {
+    return Response.json({ payload: { token: guidedToken, source: "setup_checklist", return_path: "/brand/setup-status",
+      task_id: "publish", actor: "brand-owner", channel: "dtc", expires: Date.now() + 60_000, returned: true, seen: [], subject: guidedBanner } });
+  }
+  if (guidedStartsAt && table === "hommio_campaign" && url.searchParams.get("id") === "eq." + guidedBanner) {
+    return Response.json({ starts_at: guidedStartsAt });
+  }
   if (failProducts && table === "hommio_product") return Response.json({ message: "unavailable" }, { status: 503 });
   return Response.json(data[table!] ?? []);
 } } });
@@ -129,6 +139,23 @@ it("derives live checklist statuses from tenant, catalog, saved choices and regi
   expect(calls.every(url => url.searchParams.get("customer_id") === "eq.71")).toBe(true);
   expect(calls.some(url => url.pathname.endsWith("/hommio_campaign") && url.searchParams.get("select")?.includes("draft_payload"))).toBe(true);
   expect(calls.filter(url => url.pathname.endsWith("/order")).some(url => url.searchParams.get("select")?.includes("hommio_card!inner"))).toBe(true);
+});
+
+it("reports whether the banner from this guided publish is scheduled or already started", async () => {
+  try {
+    for (const [startsAt, scheduled] of [["2099-01-01T00:00:00Z", true], ["2025-01-01T00:00:00Z", false]] as const) {
+      guidedStartsAt = startsAt;
+      expect(await read("dtc", "&view=checklist&setup_context=" + guidedToken)).toMatchObject({
+        code: 200, body: { feedback: "publish", feedbackScheduled: scheduled },
+      });
+      const lookup = calls.find(url => url.pathname.endsWith("/hommio_campaign") && url.searchParams.get("id") === "eq." + guidedBanner);
+      expect(lookup?.searchParams.get("select")).toBe("starts_at");
+      expect(lookup?.searchParams.get("channel")).toBe("eq.dtc");
+      expect(lookup?.searchParams.get("customer_id")).toBe("eq.71");
+    }
+  } finally {
+    guidedStartsAt = undefined;
+  }
 });
 
 it("requires the brand to replace a historical private DTC portal address", async () => {

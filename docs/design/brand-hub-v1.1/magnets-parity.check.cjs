@@ -156,13 +156,14 @@ test('Hosted order and packing headers return to the correct order or list',()=>
 },809));
 
 test('Sample batch configuration previews from its editor and returns to the same batch',()=>check(async page=>{
+  await page.addInitScript({path:join(__dirname,'../../../src/lib/workspace-time.cjs')});
   const main=page.locator('main');
   const detail=start+'magnets/batches/BATCH-1048-01';
   await page.goto(detail);
   await main.getByRole('heading',{name:'Batch overview',exact:true}).waitFor();
   assert.equal(await main.getByRole('button',{name:'Preview',exact:true}).count(),0);
   await page.goto(detail+'?tab=Experience&edit=1');
-  await (await revealAction(main,'button','Preview')).click();
+  await main.locator('.page-head .heading-actions').getByRole('button',{name:'Preview',exact:true}).click();
   await page.waitForURL(url=>url.hash.startsWith('#/brand/magnets/preview?mode=batch'));
   await main.getByRole('heading',{name:'Live preview',exact:true}).waitFor();
   await main.getByRole('button',{name:'Back to batch',exact:true}).click();
@@ -237,11 +238,11 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
       const detailTitle = page.locator('main .page-head h1');
       const batchTabs = page.getByRole('navigation', { name: 'Batch details' });
       const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb', exact: true });
-      const batchesCrumb = breadcrumb.getByRole('link', { name: 'Batches', exact: true });
-      const checkDetailBreadcrumb = async () => {
-        assert.deepEqual(await breadcrumb.locator(':scope > *').allTextContents(), ['Orders & Batches', '/', 'Batches', '/', id]);
-        assert.equal(await breadcrumb.locator('[aria-current="page"]').innerText(), id);
-        assert.ok(await batchesCrumb.isVisible());
+      const batchesLink = page.locator('#nav-orders').getByRole('link', { name: 'Batches', exact: true });
+      const checkDetailNavigation = async () => {
+        assert.equal(await breadcrumb.count(), 0);
+        assert.equal(await batchesLink.getAttribute('aria-current'), 'page');
+        assert.ok(await batchesLink.isVisible());
       };
       const card = page.getByRole('button', { name: sn, exact: true });
       const paint = async field => {
@@ -270,7 +271,7 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
       assert.deepEqual(await batchTabs.getByRole('button').allTextContents(), ['Overview', 'Cards']);
       await page.getByRole('heading', { name: 'Batch overview', exact: true }).waitFor();
       const detailDirect = await paint(detailValue);
-      await checkDetailBreadcrumb();
+      await checkDetailNavigation();
       assert.equal(await page.getByRole('button', { name: /^About / }).count(), fieldHelp.length);
       assert.equal(await page.getByRole('tooltip').count(), 0);
       for (const [field, meaning, source] of fieldHelp) {
@@ -323,7 +324,7 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
       const cardsVia = await sinceClick(card);
       assert.equal(await page.locator('.mx-field-help-trigger').count(), 0);
       assert.equal(await page.getByRole('columnheader', {name:'Card ID',exact:true}).getByRole('button', {name:'About Card ID',exact:true}).count(), 1);
-      await checkDetailBreadcrumb();
+      await checkDetailNavigation();
       assert.equal(await detailTitle.innerText(), id);
       assert.deepEqual(await page.getByRole('columnheader').allTextContents(), ['Card ID']);
       assert.equal(await preview.count(), 0);
@@ -336,7 +337,10 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
       const drawer = page.getByRole('dialog');
       await drawer.getByText('Serial number', { exact: true }).waitFor();
       await drawer.getByRole('link', { name: id, exact: true }).waitFor();
+      assert.deepEqual(await drawer.locator('dt').allTextContents(), ['Household', 'Serial number', 'Batch']);
+      assert.deepEqual(await drawer.locator('dd').allTextContents(), ['—', sn, id]);
       await page.keyboard.press('Escape');
+      await drawer.waitFor({ state: 'hidden' });
       await page.goto(detail + '?tab=Cards&channel=' + channel, { waitUntil: 'commit' });
       const cardsDirect = await paint(card);
       for (const [nextWidth, zoom] of [[1280, ''], [1920, ''], [1150, '150%']]) {
@@ -345,13 +349,13 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert.equal(await detailTitle.innerText(), id);
         assert.ok(await card.isVisible());
-        await checkDetailBreadcrumb();
+        await checkDetailNavigation();
       }
       await page.setViewportSize({ width, height: 930 });
 
       await page.goto(directory, { waitUntil: 'commit' });
       const listDirect = await paint(listValue);
-      assert.deepEqual(await breadcrumb.locator(':scope > *').allTextContents(), ['Orders & Batches', '/', 'Batches']);
+      assert.equal(await breadcrumb.count(), 0);
       assert.deepEqual(await page.getByRole('columnheader').allTextContents(), ['Batch ID', 'Order', 'Magnet Quantity', 'DeliveryStatus', 'ConfigurationStatus', 'Last updated']);
       assert.equal(await row.getByRole('cell').count(), 6);
       for (const [nextWidth, zoom] of [[1280, ''], [1920, ''], [1150, '150%']]) {
@@ -382,10 +386,10 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
       const detailVia = await sinceClick(detailValue);
       assert.equal(new URL(page.url()).searchParams.has('edit'), false);
       assert.deepEqual(await batchTabs.getByRole('button').allTextContents(), ['Overview', 'Cards']);
-      await checkDetailBreadcrumb();
-      await batchesCrumb.press('Enter');
+      await checkDetailNavigation();
+      await batchesLink.press('Enter');
       await page.waitForURL(batches);
-      assert.deepEqual(await breadcrumb.locator(':scope > *').allTextContents(), ['Orders & Batches', '/', 'Batches']);
+      assert.equal(await breadcrumb.count(), 0);
       await listValue.press('Enter');
       await detailValue.waitFor();
       await page.goBack();
@@ -393,7 +397,7 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
       await page.waitForURL(url => url.pathname === '/brand/orders/' + encodeURIComponent(order));
       await page.goto(origin + '/brand/magnets/batches/' + id + '?tab=Experience&edit=1&channel=' + channel, { waitUntil: 'commit' });
       const configDirect = await paint(configValue);
-      await checkDetailBreadcrumb();
+      await checkDetailNavigation();
       await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Analytics', exact: true }).click();
       await markClick();
       await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Batches', exact: true }).click();
@@ -542,7 +546,7 @@ test('audience attributes follow the channel and provider readiness; Amazon orde
   assert.ok(!attrs.includes('membership_tier'));
   await page.getByLabel('Banner name',{exact:true}).fill('Local brewing');
   await page.getByRole('button',{name:'Next',exact:true}).click();
-  await page.getByLabel('Attribute',{exact:true}).selectOption('city');
+  await page.getByLabel('Filter by',{exact:true}).selectOption('city');
   await page.getByLabel('Value',{exact:true}).selectOption('Austin');
   const count=await page.locator('.mx-pair-metric strong').first().innerText();
   assert.ok(Number(count.replaceAll(',',''))>0);
@@ -793,7 +797,7 @@ test('Campaign Audience shows the selected attribute source beside its filter',(
   await page.evaluate(()=>Hub.set('integration-klaviyo',true));
   await main.getByLabel('Banner name',{exact:true}).fill('Local brewing');
   await main.getByRole('button',{name:'Next',exact:true}).click();
-  await main.getByLabel('Attribute',{exact:true}).selectOption('engagement');
+  await main.getByLabel('Filter by',{exact:true}).selectOption('engagement');
   await main.locator('.mx-condition').getByText('Klaviyo',{exact:true}).waitFor();
   assert.equal(await source.count(),0);
   assert.equal(await main.getByLabel('Value',{exact:true}).inputValue(),'Subscriber');
@@ -878,8 +882,8 @@ for(const width of [1440,390]){
       {dest:'/brand/magnets/batches/configure?batch=BATCH-1048-01&batch=BATCH-1048-02&order=ORD-1048',from:'/brand/magnets/batches?order=ORD-1048',selector:'[data-config-batch]',expected:'BATCH-1048-01',link:'a[href*="/batches/configure?"]',choose:true},
       {dest:'/brand/magnets/batches/BATCH-1048-01',from:'/brand/magnets/batches',selector:'.mx-dl dd',expected:'BATCH-1048-01',link:'main a[data-path$="/BATCH-1048-01"]'},
       {dest:'/brand/magnets/batches?order=ORD-1048&batch=BATCH-1048-01',from:'/brand/magnets/batches',selector:'.mx-box-line strong',expected:'BATCH-1048-01',link:'a[href*="order=ORD-1048"]'},
-      {dest:'/brand/magnets/batches',from:'/brand/magnets/batches?order=ORD-1048',selector:'main tbody .mx-textlink',expected:'BATCH-1048-01',link:'nav a[href$="/magnets/batches"]'},
-      {dest:'/brand/magnets/campaigns',from:'/brand/magnets/campaigns/CMP-012',selector:'.mx-chip',expected:'Morning brewer',link:'#topbar .bread a[href$="/magnets/campaigns"]'},
+      {dest:'/brand/magnets/batches',from:'/brand/magnets/batches?order=ORD-1048',selector:'main tbody .mx-textlink',expected:'BATCH-1048-01',link:'#sidebar nav a[href$="/magnets/batches"]'},
+      {dest:'/brand/magnets/campaigns',from:'/brand/magnets/campaigns/CMP-012',selector:'.mx-chip',expected:'Morning brewer',link:'#sidebar nav a[href$="/magnets/campaigns"]'},
       {dest:'/brand/magnets/campaigns/CMP-012',from:'/brand/magnets/campaigns',selector:'main dd',expected:'Coffee ritual is Morning brewer',link:'main a[data-path$="/CMP-012"]'},
     ];
     for(const row of paths){
@@ -894,7 +898,7 @@ for(const width of [1440,390]){
               for(const id of ['BATCH-1048-01','BATCH-1048-02']) await page.getByLabel('Select '+id,{exact:true}).check();
             }
             const target=page.locator(row.link).first();
-            if(row.link.startsWith('nav ') && width===390) await page.getByRole('button',{name:'Open navigation'}).click();
+            if(row.link.startsWith('#sidebar ') && width===390) await page.getByRole('button',{name:'Open navigation'}).click();
             await target.click();
           }
           await page.waitForURL(localOrigin+row.dest);

@@ -40,7 +40,7 @@ export async function handleAdminTrackingApi(
       const { data, error } = await getSupabase().from("hommio_tracking").select("tag")
         .eq("customer_id", customerId).eq("channel", channel).maybeSingle();
       if (error) {
-        errorJson(res, 503, "Could not read tracking settings.");
+        errorJson(res, 503, "Couldn’t load tracking settings. Try again.");
         return true;
       }
       json(res, 200, {

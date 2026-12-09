@@ -3,12 +3,13 @@ import { assessSourceCoverage, type CoverageManifest, type MetricScope } from ".
 
 const scope: MetricScope = { from: "2026-06-01", to: "2026-09-04", productIds: ["p1", "p2"], batchIds: ["b1", "b2"] };
 function manifest(overrides: Partial<CoverageManifest> = {}): CoverageManifest {
-  return { sourceKind: "delivery", granularity: "batch", coveredFrom: "2026-06-01T00:00:00Z", coveredTo: "2026-09-04T23:59:59.999Z", productIds: ["p1", "p2"], batchIds: ["b1", "b2"], freshness: "fresh", ...overrides };
+  return { sourceKind: "delivery", granularity: "batch", coveredFrom: "2026-06-01T04:00:00.000Z", coveredTo: "2026-09-05T03:59:59.999Z", productIds: ["p1", "p2"], batchIds: ["b1", "b2"], freshness: "fresh", ...overrides };
 }
 
 describe("Reorder coverage engine", () => {
   it("reports available only for full date and scope coverage", () => {
     expect(assessSourceCoverage(manifest(), scope)).toMatchObject({ availability: "available", missingProductIds: [], missingBatchIds: [] });
+    expect(assessSourceCoverage(manifest({ coveredTo: "2026-09-04T23:59:59.999Z" }), scope).availability).toBe("partial");
   });
 
   it("locates missing Product and Batch coverage as partial", () => {

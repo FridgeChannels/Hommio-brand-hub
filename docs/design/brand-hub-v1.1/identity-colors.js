@@ -13,25 +13,26 @@
   function iconButton(key, label, action, content, attrs=''){
     return `<button type="button" class="identity-color-btn" data-do="${action}" data-color-key="${key}" aria-label="${H.h(label)}" title="${H.h(label)}" ${attrs}>${content}</button>`;
   }
-  H.colorField=(key,label,value,help)=>{
+  H.colorField=(key,label,value,help,useLogoDefault)=>{
     if(!fields.has(key))return '';
     const paint=hex(value)||'#000000';
     const pick=iconButton(key,`Pick ${key} color`,'identity-pick',`<i aria-hidden="true" data-hex="${paint}" style="background:${paint}"></i>`,`aria-expanded="false" aria-controls="identity-picker-${key}"`);
     const copy=iconButton(key,`Copy ${key} hex`,'identity-copy',H.icon('copy',16),!hex(value)?'disabled':'');
-    return `<section class="identity-color-field" data-brand-color="${key}" aria-labelledby="identity-label-${key}">
+    return `<section class="identity-color-field" data-brand-color="${key}" ${useLogoDefault?'data-logo-default':''} aria-labelledby="identity-label-${key}">
       <label id="identity-label-${key}" for="identity-hex-${key}">${H.h(label)}</label>
       <div class="identity-color-line">${pick}<input type="text" id="identity-hex-${key}" class="identity-hex" value="${H.h(hex(value)||value||'')}" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-invalid="${!hex(value)}" aria-describedby="identity-color-help-${key} identity-color-error-${key}" data-input="identity-hex-edit" data-color-key="${key}">${copy}</div>
       <p class="identity-color-help" id="identity-color-help-${key}">${H.h(help||'')}</p>
       <p class="identity-color-error" role="status" id="identity-color-error-${key}" ${hex(value)?'hidden':''}>Enter a 3- or 6-digit hex color.</p>
-      <div class="identity-color-recommendation" data-recommend-color="${key}" hidden></div>
       <div class="identity-picker-panel" id="identity-picker-${key}" hidden></div>
     </section>`;
   };
-  function update(key,raw,{setText=false}={}){
+  function update(key,raw,{setText=false,fromLogo=false}={}){
     const input=byId('identity-hex-'+key);
     if(!input)return;
     const field=input.closest('[data-brand-color]');
     const value=hex(raw);
+    const previous=hex(input.value);
+    if(!fromLogo)field.removeAttribute('data-logo-default');
     if(setText && value) input.value=value;
     input.setAttribute('aria-invalid',String(!value));
     input.setCustomValidity(value?'':'Enter a 3- or 6-digit hex color.');
@@ -42,7 +43,7 @@
       const swatch=field.querySelector('[data-do="identity-pick"] i');
       swatch.dataset.hex=value;swatch.style.backgroundColor=value;
       const panel=field.querySelector('.identity-picker-panel:not([hidden])');
-      if(panel) setPending(panel,value);
+      if(panel && (!fromLogo || panel.dataset.pendingColor===previous)) setPending(panel,value);
     }
     H.onIdentityColorChange?.(key,value);
   }
@@ -98,7 +99,6 @@
     panel.hidden=false;trigger.setAttribute('aria-expanded','true');
     setPending(panel,value);
     H.refreshIdentitySwatches();
-    return panel;
   }
   H.action('identity-pick',(button,event)=>{
     const panel=byId('identity-picker-'+button.dataset.colorKey);
@@ -160,52 +160,37 @@
     const light=rgb.some(channel=>channel<200);
     return '#'+rgb.map(channel=>Math.round(light?channel+(255-channel)*.8:channel*.76).toString(16).padStart(2,'0')).join('').toUpperCase();
   }
-  function renderRecommendation(element,colors){
-    const key=element.dataset.recommendColor;
-    const derived=key==='secondary' && colors.length===1;
-    const value=key==='primary'?colors[0]:colors[1]||(derived?secondaryShade(colors[0]):'');
-    element.hidden=!value;
-    element.innerHTML=value?`<button type="button" class="identity-logo-swatch identity-recommended-color" data-do="identity-logo-swatch"
-      data-color-key="${key}" data-hex="${value}" aria-label="Recommended ${key} color ${value}"
-      title="${derived?'Derived from the main logo color':'Sampled from the logo'}"><i aria-hidden="true" style="background:${value}"></i>
-      Recommended ${key} <code>${value}</code>${derived?' <span class="muted">· Derived shade</span>':''}</button>`:'';
-  }
-  const displayedLogo=new WeakMap();
   H.refreshIdentitySwatches=async()=>{
-    const recommendations=[...document.querySelectorAll('[data-recommend-color]')];
-    if(!recommendations.length)return;
+    const defaults=document.querySelectorAll('[data-logo-default]');
     const area=document.querySelector('.identity-picker-panel:not([hidden]) .identity-logo-swatches');
+    if(!defaults.length&&!area)return;
     const source=H.identityLogo?.()||'';
-    for(const element of recommendations){
-      if(displayedLogo.get(element)===source)continue;
-      displayedLogo.delete(element);
-      renderRecommendation(element,[]);
-    }
     if(area)area.textContent=source?'Sampling logo…':'Upload a brand logo to sample its colors.';
     if(!source)return;
     try{
       const colors=await H.logoSwatches(source);
       if(H.identityLogo?.()!==source)return;
-      for(const element of recommendations){
-        if(!element.isConnected || displayedLogo.get(element)===source)continue;
-        renderRecommendation(element,colors);
-        displayedLogo.set(element,source);
+      if(!colors.length){if(area?.isConnected)area.textContent='No usable colors found in this logo.';return;}
+      const derived=colors.length===1;
+      const recommended={primary:colors[0],secondary:derived?secondaryShade(colors[0]):colors[1]};
+      for(const field of defaults){
+        if(!field.isConnected || !field.hasAttribute('data-logo-default'))continue;
+        const key=field.dataset.brandColor;
+        update(key,recommended[key],{setText:true,fromLogo:true});
       }
       if(!area?.isConnected)return;
       const key=area.closest('[data-brand-color]').dataset.brandColor;
-      if(!colors.length){area.textContent='No usable colors found in this logo.';return;}
-      area.innerHTML=colors.map(value=>`<button type="button" class="identity-logo-swatch" data-do="identity-logo-swatch" data-color-key="${key}" data-hex="${value}" aria-label="Use logo color ${value}" title="${value}"><i style="background:${value}"></i></button>`).join('');
+      const first=recommended[key];
+      const palette=[first,...colors.filter(value=>value!==first)];
+      area.innerHTML=palette.map(value=>{
+        const isShade=key==='secondary' && derived && value===first;
+        return `<button type="button" class="identity-logo-swatch" data-do="identity-logo-swatch" data-hex="${value}"
+          aria-label="Use ${isShade?'derived':'logo'} color ${value}" title="${isShade?'Derived from the main logo color':value}"><i style="background:${value}"></i></button>`;
+      }).join('');
     }catch{
       if(area?.isConnected && H.identityLogo?.()===source)area.textContent='Could not sample this logo. Choose a color in the picker.';
     }
   };
   H.afterRender(H.refreshIdentitySwatches);
-  H.action('identity-logo-swatch',button=>{
-    const key=button.dataset.colorKey, panel=byId('identity-picker-'+key);
-    if(panel.hidden){
-      openPanel(key);
-      panel.querySelector('[data-do="identity-apply"]').focus();
-    }
-    setPending(panel,button.dataset.hex);
-  });
+  H.action('identity-logo-swatch',button=>setPending(button.closest('.identity-picker-panel'),button.dataset.hex));
 })();

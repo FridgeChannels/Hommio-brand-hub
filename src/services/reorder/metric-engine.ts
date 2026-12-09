@@ -1,5 +1,6 @@
 import type { ReorderSourceKind } from "./data-source-contract.js";
 import { assessSourceCoverage, type CoverageManifest, type MetricScope } from "./coverage-engine.js";
+import workspaceTime from "../../lib/workspace-time.cjs";
 
 export type ReorderMetricKey = "ms" | "md" | "msi" | "mgo" | "no";
 export type ObservationMonths = 1 | 3 | 6 | 12;
@@ -55,8 +56,8 @@ export interface MetricValue {
 const SOURCE_BY_METRIC: Record<ReorderMetricKey, ReorderSourceKind> = { ms: "fulfillment", md: "delivery", msi: "fc_event", mgo: "order_attribution", no: "order_attribution" };
 
 function range(filter: ReorderMetricFilter) {
-  const from = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(filter.from) ? `${filter.from}T00:00:00.000Z` : filter.from);
-  const to = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(filter.to) ? `${filter.to}T23:59:59.999Z` : filter.to);
+  const from = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(filter.from) ? workspaceTime.startOfDay(filter.from) : filter.from);
+  const to = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(filter.to) ? workspaceTime.endOfDay(filter.to) : filter.to);
   if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) throw new Error("Metric date range is invalid");
   return { from, to };
 }

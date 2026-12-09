@@ -11,7 +11,7 @@
   const maxRelatedProducts = 3;
   const views = ['Discovery', 'Content Library', 'Consumer Preview'];
   const slugs = ['discovery', 'library', 'preview'];
-  const titles = [H.realVoiceLabel, ...views.slice(1)];
+  const titles = [H.communityLabel, ...views.slice(1)];
   const descriptions = [
     'Discover relevant social content for your brand with AI.',
     'Your AI-curated collection of brand-related social content.',
@@ -134,7 +134,7 @@
   function workspace(index, body, headings = titles, summaries = descriptions, className = '', controls) {
     const heading=controls?H.head({title:headings[index],desc:summaries[index],...controls}):
       '<header class="community-heading"><h1>' + headings[index] + '</h1><p>' + summaries[index] + '</p></header>';
-    return '<div class="community-workspace' + className + '"><nav class="community-navigation" aria-label="' + h(H.realVoiceLabel) + ' workspaces">' +
+    return '<div class="community-workspace' + className + '"><nav class="community-navigation" aria-label="' + h(H.communityLabel) + ' workspaces">' +
       views.map((title, position) => '<a href="' + h(H.href(base + '/' + slugs[position])) + '" aria-current="' +
         (position === index ? 'page' : 'false') + '">' + title + '</a>').join('') +
       '</nav>' + heading + body + '</div>';
@@ -143,8 +143,9 @@
     const sections = [base, base + '/library'].map((path, position) =>
       '<a href="' + h(H.href(path)) + '"' + (index === position ? ' class="tab active" aria-current="page"' : ' class="tab"') + '>' + views[position] + '</a>'
     ).join('');
-    return '<div class="community-workspace community-dtc"><nav class="tabs community-section-tabs" aria-label="' +
-      h(H.realVoiceLabel) + ' sections">' + sections + '</nav>' + H.head({title:views[index]}) + body + '</div>';
+    return '<div class="community-workspace community-dtc">' + H.head({title:H.communityLabel}) +
+      '<nav class="tabs community-section-tabs" aria-label="' + h(H.communityLabel) + ' sections">' + sections +
+      '</nav>' + body + '</div>';
   }
   function creator(row) {
     const name = row.authorDisplayName?.trim() || row.author?.trim() || 'Unknown creator';
@@ -264,15 +265,12 @@
     if (!editingNextRules) return false;
     return Object.values(missingDiscoveryFields(criteria)).some(Boolean) || !discoveryChanged(criteria);
   }
-  const scheduleZone = 'Asia/Shanghai';
-  const businessDate = value => new Intl.DateTimeFormat('sv-SE', {timeZone:scheduleZone,year:'numeric',month:'2-digit',day:'2-digit'}).format(value);
+  const businessDate = window.WorkspaceTime.day;
   function scheduleTime(value) {
-    return '<time datetime="' + h(value) + '">' + h(new Intl.DateTimeFormat('en', {
-      dateStyle:'medium', timeStyle:'short', timeZone:scheduleZone
-    }).format(new Date(value))) + '</time> (UTC+8)';
+    return '<time datetime="' + h(value) + '">' + h(window.WorkspaceTime.format(value)) + '</time>';
   }
   function scheduledDate(date) {
-    return new Intl.DateTimeFormat('en', {dateStyle:'medium', timeZone:'UTC'}).format(new Date(date + 'T00:00:00Z'));
+    return window.WorkspaceTime.format(date);
   }
   function effectiveDate(rules = liveDiscovery?.nextRules) {
     const time = syncWatch?.value?.nextDiscoveryAt;
@@ -280,7 +278,7 @@
       return scheduleTime(time);
     }
     return rules?.effectiveOn ? '<time datetime="' + h(rules.effectiveOn) + '">' +
-      h(scheduledDate(rules.effectiveOn)) + '</time> (UTC+8)' : '';
+      h(scheduledDate(rules.effectiveOn)) + '</time> (' + h(window.WorkspaceTime.abbreviation(rules.effectiveOn)) + ')' : '';
   }
   function cycleDate(run = syncWatch?.value) {
     return run?.scheduledOn || (Number.isFinite(Date.parse(run?.startedAt)) ? businessDate(new Date(run.startedAt)) : '');
@@ -314,15 +312,16 @@
     const icon = state[2] === 'spinner' ? '<span class="community-sync-spinner" aria-hidden="true"></span>' : H.icon(state[2],16);
     return '<strong class="community-status-label">' + icon + state[compact ? 1 : 0] + '</strong>';
   }
+  function syncRunTime(label, value) {
+    return '<div><dt>' + label + '</dt><dd>' + value + '</dd></div>';
+  }
   function syncRunDetails(run) {
     if (run?.status !== 'completed' && run?.status !== 'running') return '';
-    const started = Number.isFinite(Date.parse(run.startedAt)) ? '<span>Started ' + scheduleTime(run.startedAt) + '</span>' : '';
-    if (run.status === 'running') return started;
-    const finished = Number.isFinite(Date.parse(run.finishedAt)) ? '<span>Finished ' + scheduleTime(run.finishedAt) + '</span>' : '';
-    const count = run.insertedCount;
-    return '<div class="community-sync-window">' + (started || '<span>Start time unavailable</span>') +
-      (finished || '<span>Finish time unavailable</span>') + '</div>' +
-      (Number.isInteger(count) && count >= 0 ? '<span>' + count + (count === 1 ? ' new post' : ' new posts') + '</span>' : '');
+    const started = Number.isFinite(Date.parse(run.startedAt)) ? scheduleTime(run.startedAt) : '';
+    if (run.status === 'running' && !started) return '';
+    const finished = Number.isFinite(Date.parse(run.finishedAt)) ? scheduleTime(run.finishedAt) : '';
+    return '<dl class="community-sync-window">' + syncRunTime('Started',started || 'Start time unavailable') +
+      (run.status === 'completed' ? syncRunTime('Finished',finished || 'Finish time unavailable') : '') + '</dl>';
   }
   function syncContent(run) {
     if (run === undefined) return '<span>Checking discovery status…</span>';
@@ -331,7 +330,11 @@
     const description = reason || (!run ? 'No discovery run has been recorded yet.' :
       run.status === 'interrupted' ? 'This discovery was interrupted.' : 'Discovering new content every 24 hours.');
     const date = effectiveDate(null);
-    return statusLabel(run?.status || 'unavailable') + (syncRunDetails(run) || '<span>' + h(description) + '</span>') +
+    const count = run?.insertedCount;
+    const outcome = run?.status === 'completed' && Number.isInteger(count) && count >= 0
+      ? '<span class="community-sync-count">' + count + (count === 1 ? ' new post' : ' new posts') + '</span>' : '';
+    return '<div class="community-sync-summary">' + statusLabel(run?.status || 'unavailable') + outcome + '</div>' +
+      (syncRunDetails(run) || '<span>' + h(description) + '</span>') +
       (date ? '<span>Next discovery: ' + date + '</span>' : '');
   }
   function resultsLink() {
@@ -347,7 +350,7 @@
       '<p>Your changes will apply to the following discovery.</p>' +
       button('Confirm new cycle','community-confirm-cycle',{disabled:syncRulesPending || liveWrite}) + '</div>' : '';
     const timing = date ? 'Changes take effect on ' + date + '.' : 'Changes take effect when the next discovery starts.';
-    return '<p class="community-rule-note">' + timing + '</p>' + warning;
+    return '<p class="community-rule-note community-discovery-note">' + timing + '</p>' + warning;
   }
   function updateDiscoveryStatus() {
     const current = document.getElementById('community-sync-value');
@@ -427,7 +430,7 @@
       return surface + '<section class="community-discovery-summary" aria-labelledby="community-discovery-summary-title">' +
         '<header class="community-section-heading"><h2 id="community-discovery-summary-title">Discovery rules</h2>' +
         button('Change Rules','community-edit-next',{disabled:discoveryWriteUnavailable()},'secondary') + '</header>' +
-        recordedRules(active) + '<p class="community-rule-note community-lock-note">' + H.icon('lock',16) +
+        recordedRules(active) + '<p class="community-rule-note community-lock-note community-discovery-note">' + H.icon('lock',16) +
         'Your current rules carry over automatically. Saved changes take effect when the next discovery starts.</p></section>' +
         upcoming + feedback + '</div>';
     }
@@ -492,7 +495,7 @@
     const action = row.state === 'hidden' ? button('恢复显示', 'community-show', {'data-id': row.id}) : button('不展示', 'community-hide', {'data-id': row.id});
     const cover = '<div class="community-card-cover"><button type="button" class="community-media' + (!media ? ' community-media-text' : '') + '" data-do="community-detail" data-id="' + h(row.id) + '" aria-label="Open content ' + h(row.name) + '">' + (media || '<strong>' + h(row.name) + '</strong>') + source + (row.video ? '<span class="community-video" aria-label="Video">▶</span>' : '') + '</button>' +
       (hosted ? '' : '<div class="community-card-actions">' + action + '</div>') + '</div>';
-    return '<article class="community-card" data-community-card="' + h(row.id) + '">' + cover + '<div class="community-card-body"><div class="community-creator">' + (hosted ? creator(row) : '<strong>' + h(row.author || 'Unknown creator') + '</strong>') + '<time>' + h(String(row.postedAt || row.updated || '').slice(0, 10)) + '</time></div><p class="community-caption">' + h(row.content || row.name) + '</p>' + related(row, !hosted) + '</div></article>';
+    return '<article class="community-card" data-community-card="' + h(row.id) + '">' + cover + '<div class="community-card-body"><div class="community-creator">' + (hosted ? creator(row) : '<strong>' + h(row.author || 'Unknown creator') + '</strong>') + '<time>' + h(businessDate(row.postedAt || row.updated)) + '</time></div><p class="community-caption">' + h(row.content || row.name) + '</p>' + related(row, !hosted) + '</div></article>';
   }
   function postPlatform(name) {
     if (!name) return '—';
@@ -502,7 +505,7 @@
   }
   function publishedDate(value) {
     return Number.isFinite(Date.parse(value)) ? '<time datetime="' + h(value) + '">' +
-      h(scheduledDate(value.slice(0,10))) + '</time>' : '';
+      h(scheduledDate(businessDate(value))) + '</time>' : '';
   }
   function postRow(row) {
     const content = button(row.title?.trim() || row.name, 'community-detail', {'data-id':row.id}, 'ghost') +
@@ -614,7 +617,7 @@
     const requested = query.get('date');
     const day = requested === 'unknown' || (/^\d{4}-\d{2}-\d{2}$/.test(requested) &&
       Number.isFinite(Date.parse(requested)) && requested <= today) ? requested : today;
-    const body = failed ? libraryState('Unable to load content','Please try again.','alert',
+    const body = failed ? libraryState('Couldn’t load posts','Try again.','alert',
       button('Try again','res-community-retry',{},'secondary')) :
       '<div class="community-library-skeleton" role="status"><span class="res-sr">Loading content…</span>' +
       '<i class="qk-skeleton"></i><i class="qk-skeleton"></i><i class="qk-skeleton"></i></div>';
@@ -787,8 +790,8 @@
   }
   function liveAnalyticsReport(data) {
     const open = '<div class="community-workspace community-analytics community-live-analytics">';
-    if (!data) return open + '<p role="alert">Could not read the ' + h(H.realVoiceLabel) + ' report.</p>' + button('Try again', 'in-retry-analytics') + '</div>';
-    if (!data.enabled) return open + '<p>Awaiting written authorization for ' + h(H.realVoiceLabel) + '.</p></div>';
+    if (!data) return open + '<p role="alert">' + h(H.loadError('the '+H.communityLabel+' report')) + '</p>' + button('Try again', 'in-retry-analytics') + '</div>';
+    if (!data.enabled) return open + '<p>Awaiting written authorization for ' + h(H.communityLabel) + '.</p></div>';
     const {total, productClicks, posts, products, impressions, contentClicks} = data;
     const amazonReport = H.channel() === 'amazon';
     const metrics = [['Published & visible content', total], ['Impressions', impressions ?? 'Awaiting data source'],
@@ -1027,7 +1030,7 @@
     }, true);
     H.renderLiveCommunity = (path, query, data, status, storefront, readFailure) => {
       const index = Math.max(0, slugs.indexOf(path.slice(base.length + 1)));
-      const gate = status || (!data.enabled ? '<section class="community-empty"><h2>Awaiting written authorization</h2><p>Send written authorization to Hommio to access ' + h(H.realVoiceLabel) + '.</p></section>' : '');
+      const gate = status || (!data.enabled ? '<section class="community-empty"><h2>Awaiting written authorization</h2><p>Send written authorization to Hommio to access ' + h(H.communityLabel) + '.</p></section>' : '');
       if (H.channel() === 'amazon') return H.renderAmazonCommunity(index, query, data, gate, storefront, workspace);
       if (status && index === 1 && readFailure !== 'auth') {
         return dtcWorkspace(1,libraryLoading(query,Boolean(readFailure)));
@@ -1070,7 +1073,7 @@
         image(row.productImage,'Product image','community-detail-product') +
         originalLink(row.productUrl,'View product') + '</section></div>',
         originalLink(row.url,'View original post') +
-        (H.ctx.query.has('detail') ? button('Back to ' + H.realVoiceLabel,'res-clear-detail') : ''));
+        (H.ctx.query.has('detail') ? button('Back to ' + H.communityLabel,'res-clear-detail') : ''));
     };
     H.afterRender(updateWorkspacePresentation);
     H.afterRender(watchDiscoverySync);
@@ -1080,7 +1083,7 @@
   H.communityAnalytics = () => H.get('community-authorized', true) === false ? '' : amazon() ? amazon().analytics() :
     '<div class="community-workspace community-analytics">' + analytics() + '</div>';
   H.page(base, (path, q) => {
-    if (H.get('community-authorized', true) === false) return H.head({title: H.realVoiceLabel}) + H.empty('Written authorization', 'Send written authorization to Hommio to access ' + H.realVoiceLabel + '.');
+    if (H.get('community-authorized', true) === false) return H.head({title: H.communityLabel}) + H.empty('Written authorization', 'Send written authorization to Hommio to access ' + H.communityLabel + '.');
     if (path === base + '/analytics') {
       const query = new URLSearchParams(q);
       query.set('section', 'belonging');
@@ -1246,7 +1249,7 @@
     const item = product(row);
     const original = safeUrl(row.url);
     const analysis = row.analysis || {category: 'Community story', relevance: 'Sample assessment', sentiment: 'Sample positive', summary: 'Sample content associated with this brand. Live AI analysis is awaiting integration.'};
-    H.drawer(row.name, '<div class="community-detail"><section><h3>Original Content</h3><img class="community-detail-photo" src="' + h(photo(row)) + '" alt="' + h(row.name) + '"><strong>' + h(row.author) + '</strong><p>' + h(row.platform) + ' · ' + h(String(row.postedAt || row.updated || '').slice(0, 10)) + '</p><p>' + h(row.content) + '</p>' + (original ? '<a href="' + h(original) + '" target="_blank" rel="noopener">Original Post Link ↗</a>' : '') + '</section><section><h3>AI Analysis</h3><dl>' + [['Content Category', analysis.category], ['Brand Relevance', analysis.relevance], ['Product Match', item?.name || 'No product matched'], ['Sentiment', analysis.sentiment], ['AI Summary', analysis.summary]].map(([key, value]) => '<div><dt>' + key + '</dt><dd>' + h(value || 'Unavailable') + '</dd></div>').join('') + '</dl></section><section>' + related(row) + (item && safeUrl(item.url) ? '<a href="' + h(safeUrl(item.url)) + '" target="_blank" rel="noopener">Product Link ↗</a>' : '') + '</section></div>');
+    H.drawer(row.name, '<div class="community-detail"><section><h3>Original Content</h3><img class="community-detail-photo" src="' + h(photo(row)) + '" alt="' + h(row.name) + '"><strong>' + h(row.author) + '</strong><p>' + h(row.platform) + ' · ' + h(businessDate(row.postedAt || row.updated)) + '</p><p>' + h(row.content) + '</p>' + (original ? '<a href="' + h(original) + '" target="_blank" rel="noopener">Original Post Link ↗</a>' : '') + '</section><section><h3>AI Analysis</h3><dl>' + [['Content Category', analysis.category], ['Brand Relevance', analysis.relevance], ['Product Match', item?.name || 'No product matched'], ['Sentiment', analysis.sentiment], ['AI Summary', analysis.summary]].map(([key, value]) => '<div><dt>' + key + '</dt><dd>' + h(value || 'Unavailable') + '</dd></div>').join('') + '</dl></section><section>' + related(row) + (item && safeUrl(item.url) ? '<a href="' + h(safeUrl(item.url)) + '" target="_blank" rel="noopener">Product Link ↗</a>' : '') + '</section></div>');
   });
   H.afterRender(updateWorkspacePresentation);
   if (H.ctx.path.startsWith(base) || H.ctx.path.startsWith('/brand/analytics')) H.render();

@@ -12,7 +12,7 @@ const storageKey = 'hommio.brand.v11.audience.sample.824.campaigns';
 const audience = (page,name) => page.getByRole('region',{name,exact:true});
 const metricValue = (scope,label) => scope.locator('dl > div').filter({has:scope.page().getByText(label,{exact:true})}).locator('dd');
 const finalHouseholds = scope => metricValue(scope,'Final Households');
-const preview = scope => scope.getByRole('button',{name:'Preview Audience',exact:true}).click();
+const preview = scope => scope.getByRole('button',{name:'Check audience size',exact:true}).click();
 const browserForTest = () => chromium.launch({executablePath:process.env.BRAND_TEST_CHROME});
 
 async function assertBlankSelection(select,firstChoice=null){
@@ -21,7 +21,7 @@ async function assertBlankSelection(select,firstChoice=null){
     const first=[...element.options].find(option=>!option.hidden);
     return {value:element.value,label:selected?.text,hidden:selected?.hidden,disabled:selected?.disabled,first:first?.text??null};
   });
-  assert.deepEqual(state,{value:'',label:'',hidden:true,disabled:true,first:firstChoice});
+  assert.deepEqual(state,{value:'',label:'All',hidden:true,disabled:true,first:firstChoice});
 }
 
 async function visibleTime(locator,op,value){
@@ -54,11 +54,9 @@ function localDraft(groups,summary){
     bannerArtwork:'/brand-ui-assets/community-samples/brownie-hero.webp',status:'Draft'};
 }
 
-async function confirmUploadedCreative(page){
-  await page.getByLabel('Upload Image',{exact:true}).setInputFiles(join(__dirname,'community-samples','brownie-hero.webp'));
-  await page.getByRole('button',{name:'Use This Image',exact:true}).click();
-  await page.locator('.mx-creative-frame img[src^="data:image/"]').waitFor();
-  await page.getByText('Banner image selected.',{exact:true}).waitFor();
+async function previewUploadedCreative(page){
+  await page.getByLabel(/^(Upload|Replace) Image$/).setInputFiles(join(__dirname,'community-samples','brownie-hero.webp'));
+  await page.locator('[data-creative-image][src^="data:image/"]').waitFor();
 }
 
 async function openNewBrowserDraft(page){
@@ -72,6 +70,84 @@ async function openNewBrowserDraft(page){
 
 const summaryFor = groups => ({matching:18,unique:18,overlapping:0,eligible:48,lastUpdated:'2026-12-03T00:00:00Z',
   groups:groups.map((group,index)=>({id:group.id,priority:index+1,matching:index?0:18,final:index?0:18,covered:48}))});
+
+test('new Banner keeps its name and targeting after refreshing Audience, and focuses genuinely missing names', async t=>{
+  const browser=await browserForTest();
+  t.after(()=>browser.close());
+  const account={customer:{id:826},authUser:{id:'banner-qa'},access:{canWriteConfig:true}};
+  const html=(await readFile(join(__dirname,'index.html'),'utf8')).replace('<head>',
+    '<head><base href="/brand-ui-assets/"><script id="brand-account" type="application/json">'+JSON.stringify(account)+'</script>');
+  const page=await browser.newPage({viewport:{width:1003,height:886}});
+  page.setDefaultTimeout(3500);
+  page.on('pageerror',error=>t.diagnostic(error.stack||error.message));
+  let saved;
+  await page.route('**/brand/magnets/campaigns/**',route=>route.fulfill({contentType:'text/html',body:html}));
+  await page.route('**/api/**',route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path==='/api/auth/me')return route.fulfill({json:account});
+    if(path.endsWith('/audience/preview'))return route.fulfill({json:summaryFor(route.request().postDataJSON().groups)});
+    if(path.endsWith('/audience'))return route.fulfill({json:{batches:[],filters:[]}});
+    if(path.endsWith('/banner-products'))return route.fulfill({json:{products:[catalogProduct]}});
+    if(path.endsWith('/campaigns')&&route.request().method()==='POST'){
+      saved=route.request().postDataJSON().data;
+      return route.fulfill({json:{id,status:'draft'}});
+    }
+    if(path.endsWith('/campaigns'))return route.fulfill({json:{campaigns:saved?[{...saved,id,status:'draft',draft:saved,blocks:[]}]:[]}});
+    return route.fulfill({json:{}});
+  });
+  const name=page.getByRole('textbox',{name:'Banner name',exact:true});
+  const next=page.getByRole('button',{name:'Next',exact:true});
+  const headerActions=page.locator('.page-head .heading-actions').getByRole('button');
+  const steps=page.getByRole('navigation',{name:'Banner steps'});
+  const heading=page.getByRole('heading',{name:'Winter product launch',exact:true});
+  const summary=page.getByRole('complementary',{name:'Audience Summary'});
+  const matched=metricValue(summary,'Matched magnets').getByText('18',{exact:true});
+  const rule=page.getByRole('textbox',{name:'Audience Name',exact:true});
+  await page.goto(start+'new?step=basic&channel=dtc');
+  await name.waitFor();
+  assert.match(await page.locator('[data-workspace-time-zone]').innerText(),/^Workspace time zone · E[DS]T( \/ E[DS]T)?$/);
+  await page.getByLabel('Starts',{exact:true}).fill('2027-07-01T09:15');
+  await page.getByLabel('Ends',{exact:true}).fill('2027-12-01T09:15');
+  assert.equal(await page.locator('[data-workspace-time-zone]').innerText(),'Workspace time zone · EDT / EST');
+  assert.deepEqual(await headerActions.allTextContents(),['Save draft']);
+  await name.pressSequentially('Winter product launch');
+  const entry=await visibleTime(rule,()=>next.click());
+  assert.equal(await rule.inputValue(),'Winter product launch audience');
+  assert.deepEqual(await headerActions.allTextContents(),['Save draft']);
+  await rule.fill('Winter customers');
+  await matched.waitFor();
+  assert.equal(await heading.count(),1);
+  const before=performance.now();
+  await page.reload({waitUntil:'commit'});
+  await rule.waitFor();
+  assert.equal(await heading.count(),1,'the name shown on Audience should survive reload');
+  assert.equal(await rule.inputValue(),'Winter customers');
+  t.diagnostic(`visible name and targeting ms reload=${Math.round(performance.now()-before)} step=${entry}`);
+  await matched.waitFor();
+  assert.equal(await page.locator('.ab-heading').count(),0);
+  await next.click();
+  await page.getByLabel('Banner type').waitFor();
+  assert.deepEqual(await headerActions.allTextContents(),['Save draft']);
+  assert.equal(await page.getByRole('heading',{name:'Creative',exact:true}).count(),0);
+  assert.equal(await page.getByRole('heading',{name:'Banner image preview',exact:true}).count(),1);
+  await steps.getByRole('button',{name:/Basic Information/}).click();
+  assert.equal(await name.inputValue(),'Winter product launch');
+  assert.equal(await page.getByRole('heading',{name:'Basic information',exact:true}).count(),0);
+  await page.getByRole('button',{name:'Save draft',exact:true}).click();
+  await page.waitForURL('**/campaigns/'+id);
+  assert.equal(saved.name,'Winter product launch');
+  assert.equal(saved.audienceGroups[0].name,'Winter customers');
+  assert.equal(saved.startsAt,'2027-07-01T13:15:00.000Z');
+  assert.equal(saved.endsAt,'2027-12-01T14:15:00.000Z');
+  await page.goto(start+'new?step=audience&channel=dtc');
+  await matched.waitFor();
+  await next.click();
+  await name.waitFor();
+  assert.equal(await name.inputValue(),'');
+  assert.equal(await name.evaluate(el=>el===document.activeElement),true);
+  assert.equal(new URL(page.url()).searchParams.get('step'),'basic');
+  assert.equal(await page.getByRole('alert').textContent(),'Enter a banner name to continue.');
+});
 
 test('registered Banner previews OR rules as one audience and shows only the deduplicated reach', async t => {
   const browser=await browserForTest();
@@ -116,7 +192,9 @@ test('registered Banner previews OR rules as one audience and shows only the ded
         }
         if(path.endsWith('/audience')&&catalogFails)return route.fulfill({status:503,json:{error:'Loading audience options took too long.'}});
         if(path.endsWith('/audience'))return route.fulfill({json:{batches:[{id:batchId,label:'Winter Batch'}],filters:[
+          {key:'shopping_list_interest',label:'Shopping List Interest',multiple:true,options:[{value:'Coffee',label:'Coffee'}]},
           {key:'purchase_intent',label:'Purchase Intent',options:[{value:'High',label:'High'}]},
+          {key:'replenishment_cycle',label:'Replenishment Cycle',options:[{value:'Weekly',label:'Weekly'}]},
           {key:'household_size',label:'Household Size',options:[{value:'2',label:'2'}]},
         ]}});
         if(path.endsWith('/campaigns')&&request.method()==='POST'){
@@ -131,25 +209,26 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       const cards=page.locator('[data-audience-card]'),rule=cards.first(),second=cards.nth(1);
       const ruleName=rule.getByRole('textbox',{name:'Audience Name',exact:true});
       const summary=page.getByRole('complementary',{name:'Audience Summary'});
-      const previewButton=summary.getByRole('button',{name:'Preview Audience',exact:true});
+      const previewButton=summary.getByRole('button',{name:'Check audience size',exact:true});
       const absent=/\bgroups?\b|Total Matching|Overlapping|audiences previewed|Preview details/i;
-      const matched=metricValue(summary,'Matched cards');
+      const matched=metricValue(summary,'Matched magnets');
       const direct=await visibleTime(matched.getByText('6',{exact:true}),()=>page.goto(edit,{waitUntil:'commit'}));
+      assert.equal(await summary.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(233, 240, 242)');
       assert.equal(await previewButton.count(),0);
       assert.equal(await page.getByRole('heading',{name:'Targeting rules',exact:true}).count(),0);
       assert.equal(await page.getByText('Cards that match any rule are included.',{exact:true}).count(),0);
-      const range=rule.getByLabel('Card range');
+      const range=rule.getByLabel('Targeting method');
       const addRule=page.getByRole('button',{name:'Add another rule',exact:true});
       const removeRule=page.getByRole('button',{name:'Remove rule',exact:true});
       assert.equal(await range.inputValue(),'all');
       assert.equal(await addRule.count(),0);
       assert.equal(await removeRule.count(),0);
-      assert.equal(await range.locator('option:checked').textContent(),'Select Magnets');
-      assert.deepEqual(await range.locator('option').allTextContents(),['Select Magnets','Select Batches']);
-      await range.selectOption({label:'Select Magnets'});
-      assert.equal(await range.locator('option:checked').textContent(),'Select Magnets');
-      assert.equal(await rule.getByRole('button',{name:'Preview Audience',exact:true}).count(),0);
-      assert.equal(await metricValue(summary,'Matched cards').textContent(),'6');
+      assert.equal(await range.locator('option:checked').textContent(),'All');
+      assert.deepEqual(await range.locator('option').allTextContents(),['All','By batch']);
+      await range.selectOption({label:'All'});
+      assert.equal(await range.locator('option:checked').textContent(),'All');
+      assert.equal(await rule.getByRole('button',{name:'Check audience size',exact:true}).count(),0);
+      assert.equal(await metricValue(summary,'Matched magnets').textContent(),'6');
       assert.doesNotMatch(await page.locator('.ab-page').innerText(),absent);
       const savedSecond={...first,id:'91fc2c41-9d7c-4ead-97ed-7f4ba9577a2b',name:'Rule 2'};
       draft={...draft,audienceGroups:[first,savedSecond],audienceSummary:null};
@@ -163,8 +242,8 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       await secondName.fill('');
       await summary.getByText('Enter an audience name.',{exact:true}).waitFor();
       await secondName.fill('Winter shoppers');
-      const secondRange=second.getByLabel('Card range');
-      await secondRange.selectOption({label:'Select Batches'});
+      const secondRange=second.getByLabel('Targeting method');
+      await secondRange.selectOption({label:'By batch'});
       assert.equal(await secondRange.inputValue(),'batches');
       await summary.getByText('Select at least one batch.',{exact:true}).waitFor();
       assert.equal(await matched.textContent(),'—');
@@ -186,9 +265,12 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       assert.equal(topBorder,'0px');
       assert.equal(bottomBorder,'0px');
       assert.ok(parseFloat(clauseBorder)>0);
-      const attributes=second.getByRole('combobox',{name:'Attribute',exact:true});
-      const operator=second.getByRole('combobox',{name:'Operator',exact:true});
+      const attributes=second.getByRole('combobox',{name:'Filter by',exact:true});
+      const operator=second.getByRole('combobox',{name:'Condition',exact:true});
       const values=second.getByRole('combobox',{name:'Value',exact:true});
+      assert.deepEqual(await attributes.locator('optgroup[label="Shopping Behavior"] option').allTextContents(),[
+        'Items on shopping list','Recent product interest','Reported restock frequency',
+      ]);
       for(const pending of [operator,values]){
         assert.equal(await pending.isDisabled(),true);
         assert.equal(await pending.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
@@ -241,7 +323,7 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       await values.nth(1).selectOption('2');
       await summary.getByRole('alert').filter({hasText:'Could not calculate matching cards'}).waitFor();
       await summary.getByRole('button',{name:'Try again',exact:true}).click();
-      await metricValue(summary,'Matched cards').getByText('6',{exact:true}).waitFor();
+      await metricValue(summary,'Matched magnets').getByText('6',{exact:true}).waitFor();
       assert.deepEqual(requests.at(-1),requests.at(-2));
       const [requestChannel,rules]=requests.at(-1);
       assert.equal(requestChannel,channel);
@@ -254,9 +336,9 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       await page.getByRole('button',{name:'Save draft',exact:true}).click();
       await page.getByText('Draft saved.',{exact:true}).waitFor();
       await page.goto(edit,{waitUntil:'commit'});
-      await metricValue(summary,'Matched cards').getByText('6',{exact:true}).waitFor();
+      await metricValue(summary,'Matched magnets').getByText('6',{exact:true}).waitFor();
       assert.equal(await secondName.inputValue(),'Winter shoppers');
-      assert.equal(await secondRange.locator('option:checked').textContent(),'Select Batches');
+      assert.equal(await secondRange.locator('option:checked').textContent(),'By batch');
       assert.equal(await second.getByLabel('Winter Batch').isChecked(),true);
       await page.getByRole('button',{name:'01 Basic Information',exact:true}).click();
       const switched=await visibleTime(matched.getByText('6',{exact:true}),()=>page.getByRole('button',{name:'02 Audience',exact:true}).click());
@@ -266,17 +348,17 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       await page.getByRole('button',{name:'Next',exact:true}).click();
       await page.getByRole('button',{name:'Next',exact:true}).click();
       const review=page.getByRole('region',{name:'Banner review'});
-      await metricValue(review,'Matched cards').getByText('6',{exact:true}).waitFor();
+      await metricValue(review,'Matched magnets').getByText('6',{exact:true}).waitFor();
       assert.equal(await review.getByRole('heading',{name:'Targeting rules',exact:true}).count(),1);
       assert.doesNotMatch(await review.innerText(),absent);
       zero=true;
       await page.getByRole('button',{name:'02 Audience',exact:true}).click();
-      await metricValue(summary,'Matched cards').getByText('0',{exact:true}).waitFor();
-      await secondRange.selectOption({label:'Select Magnets'});
+      await metricValue(summary,'Matched magnets').getByText('0',{exact:true}).waitFor();
+      await secondRange.selectOption({label:'All'});
       assert.equal(await secondRange.inputValue(),'all');
-      assert.equal(await secondRange.locator('option:checked').textContent(),'Select Magnets');
+      assert.equal(await secondRange.locator('option:checked').textContent(),'All');
       assert.equal(await second.getByLabel('Winter Batch').count(),0);
-      await metricValue(summary,'Matched cards').getByText('0',{exact:true}).waitFor();
+      await metricValue(summary,'Matched magnets').getByText('0',{exact:true}).waitFor();
       assert.equal(requests.at(-1)[1][1].cardScope,'all');
       assert.deepEqual(requests.at(-1)[1][1].batchIds,[]);
       if(width===1259){
@@ -300,7 +382,8 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       }
       await page.goto(start+'new?step=audience&channel='+channel,{waitUntil:'commit'});
       assert.equal(await ruleName.inputValue(),'Audience 1');
-      assert.equal(await range.locator('option:checked').textContent(),'Select Magnets');
+      assert.equal(await page.locator('main .page-head').getByText('new · Banner workspace',{exact:true}).count(),0);
+      assert.equal(await range.locator('option:checked').textContent(),'All');
       assert.equal(await range.inputValue(),'all');
       if(width===1259){
         catalogFails=true;
@@ -351,10 +434,10 @@ test('Banner shows batch options and estimates a batch while the filter catalog 
     });
     await page.goto(start+'new?step=audience&channel=dtc',{waitUntil:'commit'});
     const summary=page.getByRole('complementary',{name:'Audience Summary'});
-    await metricValue(summary,'Matched cards').getByText('3,000',{exact:true}).waitFor({timeout:3000});
-    await page.getByLabel('Card range',{exact:true}).selectOption({label:'Select Batches'});
+    await metricValue(summary,'Matched magnets').getByText('3,000',{exact:true}).waitFor({timeout:3000});
+    await page.getByLabel('Targeting method',{exact:true}).selectOption({label:'By batch'});
     await page.getByRole('checkbox',{name:'Winter Batch'}).check();
-    await metricValue(summary,'Matched cards').getByText('1,000',{exact:true}).waitFor({timeout:3000});
+    await metricValue(summary,'Matched magnets').getByText('1,000',{exact:true}).waitFor({timeout:3000});
     assert.doesNotMatch(await summary.innerText(),/Estimate as of/);
     assert.ok(await page.getByText('Loading card audience…',{exact:true}).isVisible());
   } finally {
@@ -441,7 +524,7 @@ test('single-audience Creative combines product selection with image confirmatio
     await page.getByRole('textbox',{name:'Banner name',exact:true}).fill('Winter Banner');
     await next.click();
     const group=audience(page,'Audience 1');
-    await group.getByRole('combobox',{name:'Attribute',exact:true}).selectOption('purchase_intent');
+    await group.getByRole('combobox',{name:'Filter by',exact:true}).selectOption('purchase_intent');
     await group.getByRole('combobox',{name:'Value',exact:true}).selectOption('High');
     await preview(group);
     await finalHouseholds(group).getByText('18',{exact:true}).waitFor();
@@ -449,11 +532,11 @@ test('single-audience Creative combines product selection with image confirmatio
     const product=page.getByRole('combobox',{name:'Product',exact:true});
     await product.waitFor();
     assert.equal(await product.count(),1);
-    assert.equal(await page.getByRole('combobox',{name:'Destination type',exact:true}).inputValue(),'product');
+    assert.equal(await page.getByRole('combobox',{name:'Banner type',exact:true}).inputValue(),'product');
     assert.equal(await page.getByRole('combobox',{name:'Coupon',exact:true}).count(),0);
     assert.equal(await page.getByRole('textbox',{name:/Offer title|Offer details/}).count(),0);
     await product.selectOption(catalogProduct.id);
-    await confirmUploadedCreative(page);
+    await previewUploadedCreative(page);
     await next.click();
     await page.getByRole('heading',{name:'Audience Summary',exact:true}).waitFor();
     await page.getByText(catalogProduct.title,{exact:true}).waitFor();
@@ -485,11 +568,11 @@ test('audiences preview all matches independently without group priority', async
     const summary=page.getByRole('complementary',{name:'Audience Summary'});
     assert.deepEqual(await summary.getByRole('heading').allTextContents(),['Audience Summary']);
     assert.equal(await page.getByRole('combobox',{name:'Audience Source',exact:true}).count(),0);
-    const attribute=first.getByRole('combobox',{name:'Attribute',exact:true});
+    const attribute=first.getByRole('combobox',{name:'Filter by',exact:true});
     const [nameBox,countBox,filterBox,addBox,removeBox,previewBox,cardBox]=await Promise.all([
       first.getByRole('textbox',{name:'Audience Name',exact:true}).boundingBox(),finalHouseholds(first).boundingBox(),attribute.boundingBox(),
       first.getByRole('button',{name:'Add Filter',exact:true}).boundingBox(),first.getByRole('button',{name:'Remove Audience',exact:true}).boundingBox(),
-      first.getByRole('button',{name:'Preview Audience',exact:true}).boundingBox(),first.boundingBox(),
+      first.getByRole('button',{name:'Check audience size',exact:true}).boundingBox(),first.boundingBox(),
     ]);
     assert.ok(countBox.y<filterBox.y&&countBox.x>nameBox.x+nameBox.width,'The name and count should share the card header');
     assert.ok(addBox.y<filterBox.y,'Add Filter should sit above the filter rows');
@@ -509,7 +592,7 @@ test('audiences preview all matches independently without group priority', async
     await finalHouseholds(first).getByText('18',{exact:true}).waitFor();
 
     await page.getByRole('button',{name:'Add Another Audience',exact:true}).click();
-    await second.getByRole('combobox',{name:'Attribute',exact:true}).selectOption('purchase_intent');
+    await second.getByRole('combobox',{name:'Filter by',exact:true}).selectOption('purchase_intent');
     await second.getByRole('combobox',{name:'Value',exact:true}).selectOption('High');
     await preview(second);
     await finalHouseholds(second).getByText('18',{exact:true}).waitFor();
@@ -536,7 +619,7 @@ test('audiences preview all matches independently without group priority', async
     await finalHouseholds(first).getByText('18',{exact:true}).waitFor();
 
     await second.getByRole('button',{name:'Add Filter',exact:true}).click();
-    const category=second.getByRole('combobox',{name:'Attribute',exact:true}).nth(1);
+    const category=second.getByRole('combobox',{name:'Filter by',exact:true}).nth(1);
     assert.equal(await category.evaluate(el=>el===document.activeElement),true);
     await category.selectOption('product_category');
     await second.getByRole('checkbox',{name:'Protein Bars',exact:true}).check();
@@ -560,7 +643,7 @@ test('audiences preview all matches independently without group priority', async
     await product.waitFor();
     assert.equal(await product.count(),1);
     await product.selectOption(catalogProduct.id);
-    await confirmUploadedCreative(page);
+    await previewUploadedCreative(page);
     await page.getByRole('button',{name:'Next',exact:true}).click();
     const experiences=page.getByRole('heading',{name:'Audience Summary',exact:true});
     await experiences.waitFor();
@@ -571,7 +654,7 @@ test('audiences preview all matches independently without group priority', async
     assert.deepEqual(await review.locator('.ab-review-reach dt').allTextContents(),['Unique Households']);
     const groups=review.locator('.ab-review-segments li');
     assert.equal(await groups.count(),2);
-    assert.match(await groups.first().innerText(),/Purchase Intent.*High/i);
+    assert.match(await groups.first().innerText(),/Recent product interest.*High/i);
     const actions=page.locator('.page-head .heading-actions');
     assert.deepEqual(await actions.getByRole('button').allTextContents(),['Save draft','Publish']);
     assert.equal(await actions.getByRole('button',{name:'Publish',exact:true}).isDisabled(),true);
@@ -627,7 +710,7 @@ test('right summary restores deduplicated reach for a saved draft and drops stal
     assert.equal(await summary.getByText('Unique Households',{exact:true}).count(),1);
     assert.deepEqual(await summary.locator('dt').allTextContents(),['Unique Households']);
     await unique.getByText('18',{exact:true}).waitFor();
-    await summary.getByText(/Sample data updated.*Dec 3, 2026/).waitFor();
+    await summary.getByText(/Sample data updated.*Dec 2, 2026.*EST/).waitFor();
     const third=audience(page,'Audience 3');
     await preview(third);
     await finalHouseholds(third).getByText('18',{exact:true}).waitFor();
@@ -691,7 +774,7 @@ test('existing campaigns use only the Audience Builder to edit Household Conditi
       return route.fulfill({status:401,json:{error:'Sign in'}});
     });
     const url=start+id+'?channel=dtc';
-    const attribute=page.getByRole('combobox',{name:'Attribute',exact:true});
+    const attribute=page.getByRole('combobox',{name:'Filter by',exact:true});
     const direct=await visibleTime(attribute,()=>page.goto(url+'&step=audience',{waitUntil:'domcontentloaded'}));
     assert.equal(await attribute.locator('option:not([hidden])').count(),20);
     await audience(page,'Audience 1').waitFor();
@@ -740,7 +823,7 @@ test('saved Batch filters are still usable in existing browser drafts', async ()
     await page.addInitScript(({key,fixture})=>localStorage.setItem(key,JSON.stringify({[fixture.id]:fixture})),{key:storageKey,fixture});
     await page.goto(start+id+'?step=audience&channel=dtc&preview=local');
     const card=audience(page,group.name);
-    const attribute=card.getByRole('combobox',{name:'Attribute',exact:true});
+    const attribute=card.getByRole('combobox',{name:'Filter by',exact:true});
     assert.equal(await attribute.inputValue(),'batch');
     const value=card.getByRole('combobox',{name:'Value',exact:true});
     await preview(card);
@@ -750,7 +833,7 @@ test('saved Batch filters are still usable in existing browser drafts', async ()
     await preview(card);
     await finalHouseholds(card).getByText('15',{exact:true}).waitFor();
     await page.getByRole('button',{name:'Add Another Audience',exact:true}).click();
-    assert.equal(await audience(page,'Audience 2').getByRole('combobox',{name:'Attribute',exact:true}).locator('option[value="batch"]').count(),0);
+    assert.equal(await audience(page,'Audience 2').getByRole('combobox',{name:'Filter by',exact:true}).locator('option[value="batch"]').count(),0);
     assert.deepEqual(blocked,[]);
   } finally {
     await browser.close();
@@ -823,7 +906,7 @@ test('saved exclusions still apply without an exclusion editor', async () => {
     await card.waitFor();
     assert.equal(await card.getByRole('heading',{name:'Exclude',exact:true}).count(),0);
     assert.equal(await card.getByRole('button',{name:'Add Exclusion',exact:true}).count(),0);
-    assert.equal(await card.getByRole('combobox',{name:'Attribute',exact:true}).count(),1);
+    assert.equal(await card.getByRole('combobox',{name:'Filter by',exact:true}).count(),1);
     await preview(card);
     await finalHouseholds(card).getByText('8',{exact:true}).waitFor();
     await card.getByRole('checkbox',{name:'Morning',exact:true}).uncheck();
@@ -859,7 +942,7 @@ test('unavailable evidence blocks previews and calculation errors leave filters 
     });
     await page.goto(start+id+'?step=audience&channel=dtc&preview=local');
     const card=audience(page,group.name);
-    const attribute=card.getByRole('combobox',{name:'Attribute',exact:true});
+    const attribute=card.getByRole('combobox',{name:'Filter by',exact:true});
     assert.equal(await attribute.locator('option[value="price_preference"]').getAttribute('disabled'),'');
     assert.equal(await finalHouseholds(card).textContent(),'—');
     await preview(card);
@@ -867,7 +950,7 @@ test('unavailable evidence blocks previews and calculation errors leave filters 
     await attribute.selectOption('specific_product');
     await card.getByRole('checkbox',{name:'Chocolate Protein Bar',exact:true}).check();
     await card.getByRole('button',{name:'Add Filter',exact:true}).click();
-    await card.getByRole('combobox',{name:'Attribute',exact:true}).nth(1).selectOption('product_category');
+    await card.getByRole('combobox',{name:'Filter by',exact:true}).nth(1).selectOption('product_category');
     await card.getByRole('checkbox',{name:'Snacks',exact:true}).check();
     await preview(card);
     await card.getByRole('alert').getByText('Preview failed. Try again.',{exact:true}).waitFor();
@@ -886,8 +969,14 @@ test('other Brand Hub forms keep real dropdown values and omit instructions from
   try {
     const page=await browser.newPage({viewport:{width:1280,height:820}});
     page.setDefaultTimeout(2600);
+    const fixtureAccount={customer:{id:826,nickname:'QA'},authUser:{id:'dropdown-qa'},access:{canWriteConfig:true}};
+    const shell=(await readFile(join(__dirname,'index.html'),'utf8')).replace('<head>',
+      '<head><base href="/brand-ui-assets/"><script id="brand-account" type="application/json">'+JSON.stringify(fixtureAccount)+'</script>');
+    await page.route(url=>url.origin===origin&&url.pathname.startsWith('/brand/'),route=>
+      route.request().resourceType()==='document'?route.fulfill({body:shell,contentType:'text/html'}):route.continue());
     await page.route('**/api/**',route=>{
       const req=route.request(),url=new URL(req.url()),path=url.pathname;
+      if(path==='/api/auth/me')return route.fulfill({json:fixtureAccount});
       if(path.endsWith('/admin/surveys')){
         if(req.method()==='POST')return route.fulfill({json:{id:'survey-test'}});
         if(url.searchParams.get('view')==='options'){
@@ -921,7 +1010,7 @@ test('other Brand Hub forms keep real dropdown values and omit instructions from
     const survey=page.getByRole('button',{name:'Taste survey',exact:true});
     timings.recipeDirect=await visibleTime(recipe,()=>open('/brand/resources/recipes?channel=dtc'));
     const status=page.getByRole('combobox',{name:'Status',exact:true});
-    assert.equal(await status.locator('option').first().textContent(),'All statuses');
+    assert.equal(await status.locator('option').first().textContent(),'All');
     await status.selectOption('published');
     await status.selectOption('');
     await recipe.waitFor();
@@ -938,17 +1027,21 @@ test('other Brand Hub forms keep real dropdown values and omit instructions from
     assert.equal(await unit.inputValue(),'Cup');
 
     await page.goto(origin+'/brand/resources/surveys/new?channel=dtc');
-    await page.locator('#res-questions [data-prompt]').first().fill('What would you pick?');
-    const options=page.locator('#res-questions [data-option]');
-    await options.nth(0).fill('Vanilla');
-    await options.nth(1).fill('Chocolate');
+    await page.getByRole('button',{name:'Add question',exact:true}).click();
+    await page.getByRole('dialog',{name:'Add question'}).getByRole('button',{name:'Write your own question',exact:true}).click();
+    await page.getByLabel('Question text',{exact:true}).fill('What would you pick?');
+    await page.getByLabel('Answer options',{exact:true}).fill('Vanilla');
+    await page.getByLabel('Option 2',{exact:true}).fill('Chocolate');
     await page.getByRole('button',{name:'Continue to configuration',exact:true}).click();
     const purpose=page.locator('#survey-purpose');
-    await assertBlankSelection(purpose,'Preference');
+    assert.equal(await purpose.locator('option:checked').textContent(),'All');
     await purpose.selectOption('Feedback');
-    await purpose.selectOption({label:'No purpose'});
-    await assertBlankSelection(page.getByRole('combobox',{name:'Shopping list ingredient value',exact:true}),'Coffee');
+    await purpose.selectOption({label:'All'});
+    await page.getByRole('button',{name:'Add Filter',exact:true}).click();
+    await assertBlankSelection(page.getByRole('combobox',{name:'Condition',exact:true}));
+    await page.getByRole('button',{name:'Remove filter 1',exact:true}).click();
     await page.locator('#res-survey-name').fill('Optional purpose survey');
+    await page.getByLabel(/^Start time/).fill('2027-01-05T09:00');
     await page.getByRole('button',{name:'Review survey',exact:true}).click();
     const savedSurvey=page.waitForRequest(req=>req.method()==='POST'&&new URL(req.url()).pathname.endsWith('/admin/surveys'));
     await page.getByRole('button',{name:'Save draft',exact:true}).click();
@@ -967,6 +1060,10 @@ test('other Brand Hub forms keep real dropdown values and omit instructions from
     await page.getByRole('button',{name:'Manage promotions',exact:true}).click();
     const record=page.getByRole('button',{name:'Record Amazon promotion',exact:true});
     timings.promotionSwitch=await visibleTime(account,()=>record.click(),'us');
+    await page.getByLabel(/^Start \(E[DS]T\)$/).fill('2027-01-05T09:00');
+    await page.getByLabel(/^End \(E[DS]T\)$/).fill('2027-07-05T09:00');
+    assert.equal(await page.getByLabel('Start (EST)',{exact:true}).count(),1);
+    assert.equal(await page.getByLabel('End (EDT)',{exact:true}).count(),1);
     t.diagnostic(`${JSON.stringify(timings)} ms`);
     for(const [key,value] of Object.entries(timings))assert.ok(value<=1000,`${key} took ${value} ms`);
   } finally {

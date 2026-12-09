@@ -11,7 +11,7 @@
       const initial=window.takeInitialBrandRead?.(url);
       const response=(initial&&await initial)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
       const data=await response.json().catch(()=>({}));
-      if(!response.ok)throw Error(response.status===401?'Sign in to view allocations.':data.error||'Could not load allocations.');
+      if(!response.ok)throw Error(response.status===401?'Sign in to view allocations.':H.loadError('allocations'));
       actual=data;
     }catch(error){failure=error.message;}
     finally{pending=false;if(H.ctx.path===route)H.render();}

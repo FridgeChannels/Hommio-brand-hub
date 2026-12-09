@@ -195,7 +195,7 @@ async function run() {
     settingsUnavailable=true;
     await go('integrations/klaviyo?channel=dtc&klaviyo_oauth=denied');
     const klaviyo=page.locator('[data-native-setting=klaviyo]');
-    await klaviyo.getByRole('alert').getByText('Could not load provider settings.').waitFor();
+    await klaviyo.getByRole('alert').getByText('Couldn’t load Klaviyo settings. Try again.',{exact:true}).waitFor();
     settingsUnavailable=false;
     await klaviyo.getByRole('button',{name:'Try again',exact:true}).click();
     await klaviyo.locator('.res-error[role="alert"]').getByText('Authorization was declined. You can try again.',{exact:true}).waitFor();

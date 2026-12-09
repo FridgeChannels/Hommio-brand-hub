@@ -140,7 +140,7 @@ function BrandRecipesPage({ channel = "dtc" }) {
                   </label>
                   <label className="cfg-field">Mate product
                     <select className="cfg-input" data-recipe-mate="" value={row.productId} onChange={e => editIngredient(index, "productId", e.target.value)}>
-                      <option value="">No product pairing</option>
+                      <option value="">All</option>
                       {row.productId && !data.products.some(product => product.id === row.productId) &&
                         <option value={row.productId}>{row.product?.title ?? "Unavailable product"}</option>}
                       {data.products.map(product => <option key={product.id} value={product.id}>{product.title}</option>)}

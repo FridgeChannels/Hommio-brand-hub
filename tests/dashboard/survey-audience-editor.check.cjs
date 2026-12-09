@@ -3,7 +3,6 @@ const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 const {chromium}=require('playwright');
-const {revealAction}=require('../../docs/design/brand-hub-v1.1/action-menu-test.cjs');
 const origin='http://127.0.0.1:4180';
 const surveyId='734edd8d-5529-4c44-bb8b-12dd464851de';
 const batchId='daa751b5-650e-45e9-9280-97e98b82d514';
@@ -21,7 +20,8 @@ test('Survey uses the Banner audience editor to preview, save and reopen named r
       const groups=['All cards','Audience 2'].map((name,index)=>({id:`9718dd8d-5529-4c44-bb8b-12dd464851d${index}`,
         name,type:'custom',cardScope:'all',batchIds:[],filters:[],exclusions:[]}));
       const row={id:surveyId,title:'Coffee routines',lifecycleState:'draft',revision:3,startsAt:'2026-12-01T00:00:00Z',endsAt:'2028-12-31T00:00:00Z',
-        hasHistory:false,repeatDays:3,points:0,audience:[],audienceGroups:groups,summary:{filled:0,questions:[]},
+        hasHistory:false,repeatDays:3,points:channel==='dtc'?10:null,maxPoints:channel==='dtc'?10:null,
+        audience:[],audienceGroups:groups,summary:{filled:0,questions:[]},
         questions:[{id:surveyId,prompt:'Coffee?',options:['Yes','No'],required:true}]};
       await page.route(u=>u.origin===origin&&u.pathname.startsWith('/brand/'),r=>r.request().resourceType()==='document'?r.fulfill({body:shell,contentType:'text/html'}):r.continue());
       await page.route('**/api/auth/me?*',r=>r.fulfill({json:{customer:{id:826,nickname:'QA'},access:{canWriteConfig:true},authUser:{email:'test@example.test'}}}));
@@ -53,9 +53,9 @@ test('Survey uses the Banner audience editor to preview, save and reopen named r
       const editor=page.locator('[data-survey-group-editor]');
       const first=editor.locator('[data-audience-card]').first();
       await first.locator('input[value="All cards"]').waitFor();
-      const range=first.getByLabel('Card range');
-      assert.deepEqual(await range.locator('option').allTextContents(),['Select Magnets','Select Batches']);
-      assert.equal(await range.getAttribute('aria-label'),'Card range');
+      const range=first.getByLabel('Targeting method');
+      assert.deepEqual(await range.locator('option').allTextContents(),['All','By batch']);
+      assert.equal(await range.getAttribute('aria-label'),'Targeting method');
       assert.equal(await editor.locator('.ab-combined').count(),1);
       assert.equal(await editor.locator('.ab-build > .ab-or').textContent(),'OR');
       assert.equal(await editor.getByRole('heading',{name:'Audience Selection',exact:true}).count(),0);
@@ -63,17 +63,18 @@ test('Survey uses the Banner audience editor to preview, save and reopen named r
       assert.equal(await editor.getByText(/^Matching cards$|audiences previewed/i).count(),0);
       const group=editor.locator('[data-audience-card]').nth(1);
       const summary=editor.getByRole('complementary',{name:'Audience Summary',exact:true});
+      assert.equal(await summary.locator('dt').textContent(),'Matched magnets');
       const matched=summary.locator('dd');
-      assert.equal(await editor.getByRole('button',{name:'Preview Audience',exact:true}).count(),0);
+      assert.equal(await editor.getByRole('button',{name:'Check audience size',exact:true}).count(),0);
       await matched.getByText('6',{exact:true}).waitFor();
       const cold=Date.now()-start;
       await group.getByLabel('Audience Name').fill('Gold households');
-      await group.getByLabel('Card range').selectOption({label:'Select Batches'});
+      await group.getByLabel('Targeting method').selectOption({label:'By batch'});
       await summary.getByText('Select at least one batch.',{exact:true}).waitFor();
       assert.equal(await matched.textContent(),'—');
       await group.getByLabel('Kitchen cards').check();
       await group.getByRole('button',{name:'Add Filter'}).click();
-      for(const field of ['Operator','Value']){
+      for(const field of ['Condition','Value']){
         const selection=group.getByRole('combobox',{name:field,exact:true});
         assert.equal(await selection.isDisabled(),true);
         assert.equal(await selection.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
@@ -91,11 +92,10 @@ test('Survey uses the Banner audience editor to preview, save and reopen named r
       await group.getByRole('button',{name:'Remove filter 1',exact:true}).last().click();
       await matched.getByText('6',{exact:true}).waitFor();
       assert.deepEqual([previews.at(-1).channel,previews.at(-1).groups.map(g=>g.name)],[channel,['All cards','Gold households']]);
-      if(channel==='dtc'){
-        await page.getByLabel('Points per submission',{exact:true}).fill('10');
-        await page.getByLabel('Maximum points per card (optional)',{exact:true}).fill('10');
-      }
-      await (await revealAction(page,'button','Save survey')).click();
+      const save=page.locator('#res-survey > footer').getByRole('button',{name:'Save draft',exact:true});
+      const saveBounds=await save.boundingBox();
+      assert.ok(saveBounds && saveBounds.x>=0 && saveBounds.x+saveBounds.width<=width+1);
+      await save.click();
       await page.waitForFunction(()=>document.querySelector('#feedback')?.textContent.includes('Survey saved'));
       assert.deepEqual(row.audienceGroups[1].batchIds,[batchId]);
       assert.deepEqual(row.audienceGroups[1].filters,[[{filter:'toki_tier',operator:'is',values:['tier-gold']}]]);
@@ -103,11 +103,11 @@ test('Survey uses the Banner audience editor to preview, save and reopen named r
       const link=page.getByRole('button',{name:'Coffee routines',exact:true});
       await link.waitFor();start=Date.now();await link.click();
       await group.locator('input[value="Gold households"]').waitFor();
-      assert.equal(await group.getByLabel('Card range').locator('option:checked').textContent(),'Select Batches');
+      assert.equal(await group.getByLabel('Targeting method').locator('option:checked').textContent(),'By batch');
       await matched.getByText('6',{exact:true}).waitFor();
       const nav=Date.now()-start;
       assert.ok(Math.max(cold,nav)<1000);
-      if(channel==='dtc')assert.equal(await page.getByLabel('Maximum points per card (optional)',{exact:true}).inputValue(),'10');
+      if(channel==='dtc')await page.getByText('10 points per submission · 10 points max per magnet',{exact:true}).waitFor();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1),false,'page width at '+width+' zoom '+zoom);
       assert.deepEqual(errors,[]);
       t.diagnostic(width+'px '+zoom+'x '+channel+' saved Audience name and range direct '+cold+' ms / list '+nav+' ms');

@@ -38,7 +38,7 @@ async function request(channel, query, payload) {
 }
 
 const statusFilter = '<select aria-label="Status" aria-controls="recipe-page" data-change="recipe-filter" disabled>' +
-  '<option value="">All statuses</option><option value="draft">Draft</option><option value="published">Published</option></select>';
+  '<option value="">All</option><option value="draft">Draft</option><option value="published">Published</option></select>';
 const listSearch = () => document.querySelector('[data-input="recipe-filter"]');
 const listStatus = () => document.querySelector('[data-change="recipe-filter"]');
 
@@ -57,7 +57,7 @@ function listRows() {
     return '<tr data-list-item><td><div class="recipe-table-name">' + recipePhoto(row.thumbnailUrl || row.imageUrl, 'recipe-thumb') +
       '<a class="order-link" href="' + h(H.href(editPath(row.id))) + '">' + h(name) + '</a></div></td>' +
       '<td>' +
-      (date ? '<time datetime="' + h(row.updatedAt) + '">' + h(date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })) + '</time>' : '—') +
+      (date ? '<time datetime="' + h(row.updatedAt) + '">' + h(date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: window.WorkspaceTime.zone })) + '</time>' : '—') +
       '</td><td>' + H.badge(row.enabled ? 'Published' : 'Draft') + '</td>' +
       '<td><div class="recipe-list-actions">' + (row.enabled ? '' : button('Publish', 'recipe-list-publish', { variant: 'primary', size: 'sm',
         attrs: { 'data-id': row.id, 'aria-label': 'Publish ' + name, disabled: Boolean(list.publishing) } })) +
@@ -77,9 +77,11 @@ function listRows() {
   H.filterList(results);
 }
 
-function loadFailure(root, problem) {
-  root.innerHTML = '<div class="panel recipe-page-state"><p role="alert">' + h(problem.message) + '</p>' +
-    (problem.message.startsWith('Sign in') ? link('Sign in', '/login') : button('Try again', 'recipe-retry')) + '</div>';
+function loadFailure(root, problem, object) {
+  const signIn = problem.message.startsWith('Sign in');
+  const message = signIn || problem.message === 'Recipe is unavailable on this channel.' ? problem.message : H.loadError(object);
+  root.innerHTML = '<div class="panel recipe-page-state"><p role="alert">' + h(message) + '</p>' +
+    (signIn ? link('Sign in', '/login') : button('Try again', 'recipe-retry')) + '</div>';
 }
 
 async function loadList(root) {
@@ -106,7 +108,7 @@ async function loadList(root) {
     search.disabled = false;
     listRows();
   } catch (problem) {
-    if (root.isConnected) loadFailure(root, problem);
+    if (root.isConnected) loadFailure(root, problem, 'recipes');
   }
 }
 
@@ -345,7 +347,7 @@ async function loadEditor(root, id) {
     mountEditor(root, record, channel);
     if (!record.enabled && H.ctx.query.get('validate') === 'publish') validate(editor.data);
   } catch (problem) {
-    if (root.isConnected) loadFailure(root, problem);
+    if (root.isConnected) loadFailure(root, problem, 'this recipe');
   }
 }
 

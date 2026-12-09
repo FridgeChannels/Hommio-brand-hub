@@ -212,7 +212,7 @@ async function checkBrowser() {
     await b('Preview').click();await b('Complete preview').click();assert.match(await q('#res-survey-preview-status').innerText(),/Answer 3/);
     const groups=q('[data-survey-preview] fieldset');for(let i=0;i<await groups.count();i++)await groups.nth(i).getByRole('radio').first().check();
     await b('Complete preview').click();assert.match(await q('#res-survey-preview-status').innerText(),/Survey complete/);
-    await b('Back to editor').click();await b('Save survey').click();await page.locator('#feedback.visible').filter({hasText:'Survey saved'}).waitFor();await page.reload();assert.equal(await q('.res-question').count(),3);scene('Survey editor → add options → completion preview → save');
+    await b('Back to editor').click();await b('Save draft').click();await page.locator('#feedback.visible').filter({hasText:'Survey saved'}).waitFor();await page.reload();assert.equal(await q('.res-question').count(),3);scene('Survey editor → add options → completion preview → save');
     await nav('community');await b('Configure').click();await g('Non-official content').selectOption('Approved tagged posts');await b('Save rules').click();
     await product('A new weekend ritual');await b('Select product').click();await b(/Evening decaf/).click();await g('Display status').selectOption('Visible');await b('Save changes').click();
     assert.match(await q('tr').filter({hasText:'A new weekend ritual'}).innerText(),/Evening decaf/);scene('Community collection rule → correct product match');

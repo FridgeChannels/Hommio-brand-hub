@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildSampleFacts, readDashboardFacts, type DashboardFacts } from "../../src/hommio/dashboard-facts.js";
 
 const at = new Date("2026-12-15T12:00:00.000Z");
-const range = { from: "2026-12-01T00:00:00.000Z", to: "2026-12-31T23:59:59.000Z" };
+const range = { from: "2026-12-01T05:00:00.000Z", to: "2027-01-01T04:59:59.999Z" };
 
 function emptyFacts(): DashboardFacts {
   return {

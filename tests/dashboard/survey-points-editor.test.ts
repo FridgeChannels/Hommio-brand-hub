@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { expect, it } from 'vitest';
+import workspaceTime from '../../src/lib/workspace-time.cjs';
 
 const source = readFileSync('docs/design/brand-hub-v1.1/resource-operations.js', 'utf8');
 
@@ -20,6 +21,7 @@ function editor(channel: string, values: Record<string, string> = {}) {
   const hub = {
     channel: () => channel,
     h: (value: unknown) => String(value ?? ''),
+    easternScheduleField: (_label: string, control: string) => control,
     providerText: (value: string) => value,
     mockTag: () => '',
     link: () => '',
@@ -27,27 +29,22 @@ function editor(channel: string, values: Record<string, string> = {}) {
     afterRender: () => {},
     resourceOps: null as Controls | null,
   };
-  runInNewContext(source, { window: { Hub: hub }, document, URL });
+  runInNewContext(source, { window: { Hub: hub, WorkspaceTime: workspaceTime }, document, URL });
   return hub.resourceOps!;
 }
 
-it('edits and reads back the saved points and cap for the current DTC survey', () => {
+it('shows the saved DTC reward without inputs and keeps the draft reader from overwriting it', () => {
   const values = { 'ops-survey-points': '10', 'ops-survey-max-points': '10' };
   const form = editor('dtc', values);
   expect(form.surveyControls({ points: 10, maxPoints: 10 }).points)
-    .toMatch(/id="ops-survey-points"[^>]*value="10"[\s\S]*id="ops-survey-max-points"[^>]*value="10"/);
-  expect(form.surveyDraft()).toMatchObject({ points: 10, maxPoints: 10 });
-  values['ops-survey-points'] = '';
-  values['ops-survey-max-points'] = '';
-  expect(form.surveyDraft()).toMatchObject({ points: null, maxPoints: null });
+    .toMatch(/10 points per submission.*10 points max per magnet/);
+  expect(form.surveyControls({ points: 10, maxPoints: 10 }).points).not.toContain('<input');
+  expect(form.surveyControls({ points: 0 }).points).toContain('No reward');
+  expect(form.surveyDraft()).not.toHaveProperty('points');
+  expect(form.surveyDraft()).not.toHaveProperty('maxPoints');
 });
 
-it('rejects unsafe point values and excludes reward fields on Amazon', () => {
-  const form = editor('dtc');
-  for (const points of [-1, 0.5, 2147483648]) {
-    expect(form.validateSurvey({ points, dimensions: {} })).toMatch(/points/i);
-  }
-  expect(form.validateSurvey({ points: 10, maxPoints: 10, dimensions: {} })).toBe('');
+it('excludes rewards on Amazon', () => {
   const amazon = editor('amazon', { 'ops-survey-points': '10', 'ops-survey-max-points': '10' });
   expect(amazon.surveyControls({ points: 10, maxPoints: 10 }).points).not.toContain('ops-survey-points');
   expect(amazon.surveyDraft()).toMatchObject({ points: null, maxPoints: null });

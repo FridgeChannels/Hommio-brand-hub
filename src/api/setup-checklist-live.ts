@@ -289,12 +289,16 @@ export async function handleSetupChecklist(req: IncomingMessage, res: ServerResp
     choices, unavailable, attempts, tokiBound: configuration.loyaltyReady,
   });
   let feedback: SetupTask | null = null;
+  let feedbackScheduled = false;
   if (context?.returned) {
     const completed = (task: SetupTask) => !context.seen.includes(task) && view.tasks.some(item => item.id === task && item.complete);
     if (context.task_id === "publish" && !context.seen.includes("publish") && context.subject) {
-      const published = await read(scoped("hommio_campaign", "id", customerId, channel)
+      const published = await read(scoped("hommio_campaign", "starts_at", customerId, channel)
         .eq("id", context.subject).eq("status", "published").maybeSingle().then(checked));
-      if (published) feedback = "publish";
+      if (published) {
+        feedback = "publish";
+        feedbackScheduled = Date.parse(published.starts_at) > Date.now();
+      }
     } else if (context.task_id === "batch" && context.subject && context.subject === progress.batchId && completed("batch")) {
       const registered = await read(batches(customerId, channel, true, [context.subject]).then(checked));
       if (registered?.length) feedback = "batch";
@@ -302,5 +306,6 @@ export async function handleSetupChecklist(req: IncomingMessage, res: ServerResp
     if (!feedback && context.task_id === "shopify" && progress.attempts.products?.token === context.token &&
         progress.attempts.products.status === "succeeded" && completed("products")) feedback = "products";
   }
-  return json(res, 200, { ...view, canWrite, feedback, context: context?.returned ? { task: context.task_id, token: context.token } : null });
+  return json(res, 200, { ...view, canWrite, feedback, ...(feedback === "publish" && { feedbackScheduled }),
+    context: context?.returned ? { task: context.task_id, token: context.token } : null });
 }

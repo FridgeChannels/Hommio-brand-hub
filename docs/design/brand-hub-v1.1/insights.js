@@ -348,7 +348,7 @@
     ];
     const table=H.analyticsTable('Product ranking',columns,
       ranked.map(({label,impressions,clicks,visits})=>[label,impressions,clicks,visits,percentCell(visits,clicks)]),sortable?2:undefined);
-    if(products===null)return {status:'Could not load the product catalog.',
+    if(products===null)return {status:H.loadError('the product catalog'),
       content:table+'<div class="in-full-list">'+H.button('Retry product ranking','in-retry-analytics')+'</div>'};
     if(!sortable)return {status:'No products in this channel.',content:table};
     const rate='Conversion rate is Jump ÷ Click and is unavailable when a product has no clicks.';
@@ -384,7 +384,7 @@
       ...(reports?{cumulative_revenue:reportSummary(reports)}:{}),
       ...(search?searchViews(search):{}),
       ...(survey?{survey_completion:{value:count(survey.completed),unit:'submissions',
-        content:survey.completed?trendChart(survey.series,'Survey completion',{kind:'bar',caption:'Submissions by day'}):''}}:{}),
+        content:survey.completed?trendChart(survey.series,'Survey submissions',{kind:'bar',caption:'Submissions by day'}):''}}:{}),
       ...(survey?.questions?{survey_results:survey.questions.length?{content:surveyResults(survey.questions)}:
         {status:'No survey results in this period'}}:{}),
       ...(coupon?{coupon_funnel:{content:couponStages(coupon)}}:{}),
@@ -404,7 +404,7 @@
     function card(metric,type) {
       const key=metric.key;
       const {value,unit,status,note,content,estimate}=metrics[key]||{};
-      const fallback=pending?'':error?'Could not load':'Awaiting data source';
+      const fallback=pending?'':error?H.loadError('this metric'):'Awaiting data source';
       const message=status||(value==null&&!content?fallback:'');
       const detail=note??metricNotes[key]??(message?metric.description:'');
       const title=metricTitles[key]||metric.label;
@@ -419,7 +419,7 @@
     if(community&&!boards.some(section=>section.board==='Belonging'))boards.push({board:'Belonging',numbers:[],panels:[]});
     return boards.map(({board,numbers,panels})=>{
       if(board==='Belonging'){
-        const label=h(H.realVoiceLabel);
+        const label=h(H.communityLabel);
         return '<section class="in-metric-board" id="analytics-belonging" aria-label="'+label+'"><h2>'+label+'</h2>'+community+'</section>';
       }
       const titles='<h2>'+h(board)+'</h2>';
@@ -446,20 +446,22 @@
       const early=window.takeInitialBrandRead?.(url);
       const response=(early&&await early)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
       if(response.status===401)throw new Error('Sign in to view Analytics.');
-      if(!response.ok)throw new Error('Could not read Analytics from the database.');
+      if(!response.ok)throw new Error(H.loadError('analytics'));
       const payload=await response.json();
       if(!pending.isConnected)return;
       liveAnalytics=payload;
       H.render();
-    })().catch(err=>{if(pending.isConnected){analyticsError=err.message;H.render();}});
+    })().catch(err=>{if(pending.isConnected){analyticsError=err.message.startsWith('Sign in')?err.message:H.loadError('analytics');H.render();}});
   });
   function liveAnalyticsPage() {
     const intro=H.head({title:'Analytics'});
-    const period=liveAnalytics?.from&&liveAnalytics?.to ? ' · '+dateSpan(liveAnalytics.from.slice(0,10),liveAnalytics.to.slice(0,10))+' UTC':'';
+    const time=window.WorkspaceTime;
+    const period=liveAnalytics?.from&&liveAnalytics?.to ? ' · '+dateSpan(time.day(liveAnalytics.from),time.day(liveAnalytics.to))+
+      ' '+time.abbreviations(liveAnalytics.from,liveAnalytics.to):'';
     const source='<p class="in-attribution">'+channelName()+' · This month'+h(period)+'</p>';
     const pending=!liveAnalytics&&!analyticsError;
     const status=pending?'<span id="in-analytics-pending" role="status">Loading Analytics…</span>':
-      analyticsError?'<div class="in-load-error" role="alert">'+h(analyticsError)+' '+H.button('Try again','in-retry-analytics')+'</div>':'';
+      analyticsError?'<div class="in-load-error" role="alert"><span>'+h(analyticsError)+'</span> '+H.button('Try again','in-retry-analytics')+'</div>':'';
     const sections=analyticsBoards(metricViews(liveAnalytics),liveAnalytics?H.renderLiveCommunityAnalytics(liveAnalytics.community):'',{pending,error:analyticsError});
     return intro+'<div class="stack in-report">'+(H.setup?.dashboard()||'')+source+status+sections+'</div>';
   }
@@ -492,7 +494,7 @@
       [...dateRanges].map(([value,label])=>option(value,label,range)).join('')+'</select></label>'+
       '<fieldset aria-label="Custom dates" '+(range==='custom'?'':'hidden disabled')+'>'+
       dateInput('from','Start date',start,firstReportDay)+dateInput('to','End date',end,filters.valid?start:firstReportDay)+'</fieldset>'+
-      '<label class="in-field"><span>Batch</span><select name="batch" aria-label="Batch">'+option('','All batches',batch)+
+      '<label class="in-field"><span>Batch</span><select name="batch" aria-label="Batch">'+option('','All',batch)+
       (missing?option(batch,batch+' · Unavailable',batch):'')+batches.map(b=>option(b.id,b.id+' · '+b.name,batch)).join('')+'</select></label>'+
       '<div class="in-filter-actions"><button type="submit" class="btn primary">Apply filters</button>'+
       (range!=='month'||batch?H.button('Reset filters','in-reset-filters',{variant:'ghost'}):'')+'</div></form>';
@@ -624,10 +626,9 @@
     if(value) H.set('integration-last-'+id,new Date().toISOString());
   };
   H.connectionTime=id=>H.get('integration-last-'+id,providerFor(id)?.connected?'2026-12-02T07:30:00Z':'');
-  const dateTime=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'UTC'});
   function syncLabel(id) {
     const last=H.connectionTime(id);
-    return last?dateTime.format(new Date(last))+' UTC':'No sync yet';
+    return last?window.WorkspaceTime.format(last):'No sync yet';
   }
   function returnUrl(q) {
     const target=q.get('returnTo')||q.get('return')||'';
@@ -743,7 +744,7 @@
         if(response.ok&&result.channel===selected){
           facts=result.providers||{};
           if(overview)overviewResult=result;
-        }else if(overview)overviewError={status:response.status,message:result.error||'Could not read integration settings.'};
+        }else if(overview)overviewError={status:response.status,message:response.status===401?result.error||'Sign in to view integration settings.':H.loadError('integration settings')};
       }
     } catch {
       // Request failures leave the status unknown.
@@ -757,7 +758,7 @@
         const checkingShop=shopOnly&&fact.status==='unknown'&&fact.shop;
         const needsRetry=!fact.status||(fact.status==='unknown'&&!checkingShop&&!fact.configured);
         const feedback=signIn?' '+(H.settingsSignIn?.()||H.link('Sign in','/login')):
-          needsRetry?integrationReadError('Could not check connection status.','in-retry-connection'):'';
+          needsRetry?integrationReadError(H.loadError('connection status'),'in-retry-connection'):'';
         status.innerHTML=connectionBadge(checkingShop?'loading':fact.status)+feedback;
         if(fullShopify)status.setAttribute('data-status-verified','');
       }
@@ -821,13 +822,13 @@
         target.innerHTML='Sign in to view tracking settings. '+(H.settingsSignIn?.()||H.link('Sign in','/login'));
         return;
       }
-      if(!response.ok)throw Error('Could not read tracking settings.');
+      if(!response.ok)throw Error(H.loadError('tracking settings'));
       const result=await response.json();
       if(!target.isConnected)return;
-      if(result.channel!==selected||typeof result.value!=='string')throw Error('Could not read tracking settings.');
+      if(result.channel!==selected||typeof result.value!=='string')throw Error(H.loadError('tracking settings'));
       target.textContent=result.value||'Not configured';
     } catch {
-      if(target.isConnected)target.innerHTML=integrationReadError('Could not read tracking settings.','in-retry-tracking');
+      if(target.isConnected)target.innerHTML=integrationReadError(H.loadError('tracking settings'),'in-retry-tracking');
     }
   }
   function providerSettings(p,q){
@@ -835,7 +836,7 @@
     const fromCommunity=live&&p.id==='amazon'&&returnUrl(q)==='/brand/resources/community';
     const fromQuikr=live&&p.id==='shopify'&&returnUrl(q)==='/brand/resources/quikr';
     const backPath=fromCommunity||fromQuikr?returnUrl(q):base+'/settings/integrations';
-    const backLabel=fromQuikr?'Back to Quikr':fromCommunity?'Back to '+H.realVoiceLabel:'Integrations';
+    const backLabel=fromQuikr?'Back to Quikr':fromCommunity?'Back to '+H.communityLabel:'Integrations';
     const back=H.backLink(backLabel,backPath);
     let sections='';
     const section=(title,body,action='',attrs='')=>'<section class="panel"'+attrs+'><div class="panel-head"><h2>'+H.providerText(title)+'</h2></div><div class="panel-body stack">'+body+(action?'<div class="in-provider-buttons">'+action+'</div>':'')+'</div></section>';
@@ -889,7 +890,7 @@
               <li><strong>Approvals</strong> — Read and Write. Send eligible activity completions and read back their status and rewards.</li>
               <li><strong>Paid memberships</strong> — Read when you use paid tiers. This lets Hommio display the relevant tiers and benefits.</li>
             </ul>
-            <p>The Toki consent screen requests <code>api:read</code> and <code>api:write</code>. After changing permissions in Toki, select <strong>Reauthorize Toki</strong> here to refresh the connection.</p>
+            <p>The Toki consent screen requests <code>api:read</code> and <code>api:write</code>. After changing permissions in Toki, select <strong>Reconnect Toki</strong> here to refresh the connection.</p>
           </section>
         </section>`:'';
         sections=live?credentialsGuide+H.tokiConnectionCard():section('Loyalty API key',
@@ -1067,22 +1068,22 @@
   function identityLogoField(d){
     const choose=H.button(logoButtonLabel(d.logo),'in-choose-logo',{size:'sm',
       attrs:{id:'in-logo-choose','aria-describedby':'in-logo-hint'}});
-    const clear=H.button('Use initials','in-initials',
-      {variant:'ghost',size:'sm',attrs:{id:'in-logo-clear',hidden:!d.logo}});
     return '<div class="field in-field" role="group" aria-labelledby="in-logo-title"><span id="in-logo-title">Brand logo</span>'+
       '<div class="in-logo-upload"><div id="in-current-logo" aria-live="polite">'+logoTag(d)+'</div>'+
-      '<div class="in-image-controls"><div class="in-image-actions">'+choose+clear+'</div>'+
+      '<div class="in-image-controls">'+choose+
       '<small id="in-logo-hint" class="muted">PNG, JPEG or WebP. Up to 800 KB.</small></div>'+
       '<input hidden type="file" accept="image/png,image/jpeg,image/webp" data-change="in-upload" aria-label="Upload brand logo" id="in-logo-file">'+
       '</div></div>';
   }
-  function identityAppearance(d,{saved,label='Sample settings',note=''}){
+  function identityAppearance(d,{saved,label='Sample settings',note='',logoDefaults=d.mockFields}){
     return '<div class="in-identity"><section class="panel"><div class="panel-head"><h2>Brand appearance</h2>'+H.badge(saved?'Saved':label,saved?'green':'neutral')+'</div><div class="panel-body in-identity-fields">'+
       (note?'<p class="muted in-identity-note">'+h(note)+'</p>':'')+
       brandField('logo',identityLogoField(d))+
       brandField('name',field('Brand name','<input id="in-name" maxlength="60" required value="'+h(d.name)+'" data-input="in-preview">'))+
-      brandField('primaryColor',H.colorField('primary','Primary color',d.primaryColor,'Colors primary actions in Brand Hub and the pack-size badge and selected bottom navigation item on the consumer screen.'))+
-      brandField('secondaryColor',H.colorField('secondary','Secondary color',d.secondaryColor,'Colors supporting surfaces and selections in Brand Hub and the Use Coupons strip on the consumer screen.'))+'</div></section></div>';
+      brandField('primaryColor',H.colorField('primary','Primary color',d.primaryColor,
+        'Colors primary actions in Brand Hub and the pack-size badge and selected bottom navigation item on the consumer screen.',logoDefaults.includes('primaryColor')))+
+      brandField('secondaryColor',H.colorField('secondary','Secondary color',d.secondaryColor,
+        'Colors supporting surfaces and selections in Brand Hub and the Use Coupons strip on the consumer screen.',logoDefaults.includes('secondaryColor')))+'</div></section></div>';
   }
   H.page(base+'/settings/identity',(_path,q)=>{
     const back=q.get('setup')==='1'?H.backLink('Back to dashboard',base+'/dashboard'):'';
@@ -1111,11 +1112,12 @@
       if(config.status==='rejected')throw config.reason;
       const {brand}=config.value;
       canSaveLiveIdentity=config.value.canSave!==false;
+      const logoDefaults=['primaryColor','secondaryColor'].filter(key=>!savedColor(brand?.[key]));
       identityDraft={name:brand?.brandName||account.customer.nickname||'',logo:brand?.brandLogo||'',wordmark:brand?.brandWordmarkUrl||'',
         primaryColor:savedColor(brand?.primaryColor,defaultIdentity.primaryColor),
         secondaryColor:savedColor(brand?.secondaryColor,defaultIdentity.secondaryColor),mockFields:[]};
       target.innerHTML=(canSaveLiveIdentity?'':'<p id="in-save-unavailable">Saving brand settings is temporarily unavailable.</p>')+
-        identityAppearance(identityDraft,{saved:Boolean(brand?.brandName),label:'Not saved'});
+        identityAppearance(identityDraft,{saved:Boolean(brand?.brandName),label:'Not saved',logoDefaults});
       H.refreshIdentitySwatches?.();
       const save=target.previousElementSibling.querySelector('[data-identity-save]');
       save.innerHTML=identitySaveButton(canSaveLiveIdentity);
@@ -1138,11 +1140,7 @@
     identityDraft.logo=logo;
     userEdited('logo');
     element('in-current-logo').innerHTML=logoTag(identityDraft);
-    const choose=element('in-logo-choose'),clear=element('in-logo-clear');
-    const restoreFocus=!logo&&document.activeElement===clear;
-    choose.textContent=logoButtonLabel(logo);
-    clear.hidden=!logo;
-    if(restoreFocus)choose.focus({preventScroll:true});
+    element('in-logo-choose').textContent=logoButtonLabel(logo);
     H.refreshIdentitySwatches?.();
     updatePreview();
   }
@@ -1154,7 +1152,6 @@
     updatePreview();
   };
   H.action('in-preview',updatePreview);
-  H.action('in-initials',()=>changeLogo(''));
   H.action('in-choose-logo',()=>document.getElementById('in-logo-file')?.click());
   H.action('in-upload',el=>{
     const file=el.files?.[0]; if(!file) return;
@@ -1170,7 +1167,15 @@
   });
   H.action('in-save-identity',async el=>{
     const live=liveSettings();
-    if(live&&!canSaveLiveIdentity)return;
+    if(el.disabled || (live&&!canSaveLiveIdentity))return;
+    const d=identityDraft;
+    const logo=d.logo;
+    if(logo&&document.querySelector('[data-logo-default]')){
+      el.disabled=true;
+      try {await H.refreshIdentitySwatches();}
+      finally {if(el.isConnected)el.disabled=false;}
+      if(!el.isConnected||identityDraft!==d||d.logo!==logo)return;
+    }
     updatePreview();
     const nameInput=element('in-name');
     nameInput.setCustomValidity(nameInput.value.trim()?'':'Enter a brand name.');
@@ -1186,7 +1191,6 @@
       identityDraft[key+'Color']=hex;
     }
     if(live){
-      const d=identityDraft;
       const label=el.textContent;
       el.disabled=true;
       el.setAttribute('aria-busy','true');

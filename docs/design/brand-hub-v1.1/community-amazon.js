@@ -148,7 +148,7 @@
     const action = hosted ? '' : row.state === 'hidden' ? button('恢复显示','community-show',{'data-id':row.id}) : button('不展示','community-hide',{'data-id':row.id});
     return '<article class="community-card amazon-review" data-community-card="'+h(row.id)+'" data-product="'+h(hosted?liveProductKey(row):row.product)+'">'+
       '<div class="amazon-review-top"><span class="amazon-review-source" role="img" aria-label="Amazon">'+logo+'</span>'+action+'</div>'+starRating(row)+
-      '<h2>'+h(row.name)+'</h2><div class="amazon-review-byline"><strong>'+h(row.author || '—')+'</strong><time>'+h(row.postedAt?.slice(0,10) || '')+'</time></div>'+
+      '<h2>'+h(row.name)+'</h2><div class="amazon-review-byline"><strong>'+h(row.author || '—')+'</strong><time>'+h(window.WorkspaceTime.day(row.postedAt))+'</time></div>'+
       (!hosted&&row.verifiedPurchase?'<span class="amazon-verified">Verified Purchase · mockdata</span>':'')+'<p class="amazon-review-text">'+h(row.content)+'</p>'+reviewMedia(row)+
       button('Read review','community-detail',{'data-id':row.id})+productBlock(row)+'</article>';
   }
@@ -175,7 +175,7 @@
       '<div class="amazon-storefront-value" data-amazon-storefront>'+(scenario()==='missing'?'No storefront configured':h(config.url || 'No storefront configured'))+'</div>'+
       (safeAmazonUrl(config.url)?'<a href="'+h(safeAmazonUrl(config.url))+'" target="_blank" rel="noopener">Open storefront ↗</a>':'')+
       '<dl class="amazon-collection-rules"><div><dt>Product scope</dt><dd>All products</dd></div><div><dt>Review eligibility</dt><dd>4–5 star reviews</dd></div><div><dt>Review source</dt><dd>Mockdata source · No Amazon requests</dd></div></dl>'+
-      '<div class="amazon-sync-summary"><div><strong>3</strong><span>Storefront products · mockdata</span></div><div><strong data-amazon-total>'+total+'</strong><span>Eligible sample reviews</span></div><div><strong>'+h(lastSuccess?new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(lastSuccess)):'Not synced yet')+'</strong><span>Last successful sample sync</span></div></div>'+
+      '<div class="amazon-sync-summary"><div><strong>3</strong><span>Storefront products · mockdata</span></div><div><strong data-amazon-total>'+total+'</strong><span>Eligible sample reviews</span></div><div><strong>'+h(lastSuccess?window.WorkspaceTime.format(lastSuccess):'Not synced yet')+'</strong><span>Last successful sample sync</span></div></div>'+
       '<div class="amazon-sync-actions"><label><input type="checkbox" aria-label="Sync new reviews" data-change="amazon-community-sync-enabled" '+(syncEnabled()?'checked':'')+'> Sync new reviews</label>'+button(job?'Refreshing…':'Refresh reviews','amazon-community-refresh',{disabled:Boolean(job)||state!=='ready'||!syncEnabled()})+'</div></section>'+syncResult()+
       '<section class="amazon-demo-controls"><label>Mockdata scenario<select aria-label="Mockdata scenario" data-change="amazon-community-scenario">'+scenarios.map(([key,label])=>'<option value="'+key+'" '+(scenario()===key?'selected':'')+'>'+label+'</option>').join('')+'</select></label><p>Demo controls only. Reviews and collection results are simulated.</p></section></div>';
   }
@@ -186,7 +186,7 @@
   }
   function productOptions(selected) {
     const items=catalog().filter(item=>!productSearch || (item.name+' '+item.asin).toLowerCase().includes(productSearch.toLowerCase()) || item.id===selected);
-    return '<option value="">All products</option>'+items.map(item=>'<option value="'+h(item.id)+'" '+(item.id===selected?'selected':'')+'>'+h(item.name)+' · '+h(item.asin)+'</option>').join('');
+    return '<option value="">All</option>'+items.map(item=>'<option value="'+h(item.id)+'" '+(item.id===selected?'selected':'')+'>'+h(item.name)+' · '+h(item.asin)+'</option>').join('');
   }
   function productControls(options) {
     return {
@@ -205,7 +205,7 @@
     const filtered=all.filter(row=>!selected||row.product===selected), count=Math.max(1,Number(query.get('page'))||1)*pageSize;
     return (tab==='hidden'?H.link('All reviews',viewUrl('library',{tab:'all',page:''})): '')+undoHtml+
       (filtered.length?'<div class="community-grid amazon-review-grid">'+filtered.slice(0,count).map(row=>reviewCard(row)).join('')+'</div>':
-        '<section class="community-empty"><h2>No reviews to display.</h2><p>'+(selected?'Choose another product or All products.':'Eligible 4–5 star reviews will appear here after a successful sample sync.')+'</p>'+H.link('Go to Discovery',base)+'</section>')+reviewFooter(filtered.length,count,'library');
+        '<section class="community-empty"><h2>No reviews to display.</h2><p>'+(selected?'Choose another product or All.':'Eligible 4–5 star reviews will appear here after a successful sample sync.')+'</p>'+H.link('Go to Discovery',base)+'</section>')+reviewFooter(filtered.length,count,'library');
   }
   function page(path,query,{undoHtml='' }={}) {
     const view=['library','preview'].includes(path.split('/').pop())?path.split('/').pop():'discovery';
@@ -213,26 +213,26 @@
       queueMicrotask(()=>{if(H.ctx.path===path)H.previewCommunity(rows().filter(row=>row.state!=='hidden'));});
       return '';
     }
-    const headings={discovery:[H.realVoiceLabel,'Collect 4–5 star reviews from every product in your Amazon storefront.'],library:['Amazon Review Library','All eligible storefront reviews are visible by default. Hide anything you do not want to display.'],preview:['Amazon Consumer Preview','Preview the Amazon reviews shown to your customers.']};
+    const headings={discovery:[H.communityLabel,'Collect 4–5 star reviews from every product in your Amazon storefront.'],library:['Amazon Review Library','All eligible storefront reviews are visible by default. Hide anything you do not want to display.'],preview:['Amazon Consumer Preview','Preview the Amazon reviews shown to your customers.']};
     const isLibrary=view==='library';
     const selected=isLibrary&&catalog().some(item=>item.id===query.get('product'))?query.get('product'):'';
     const [title,desc]=headings[view];
     const header=isLibrary?H.head({title,desc,...productControls(productOptions(selected))}):
       '<header class="community-heading"><h1>'+title+'</h1><p>'+desc+'</p></header>';
-    return '<div class="community-workspace amazon-community"><nav class="community-navigation" aria-label="'+h(H.realVoiceLabel)+' workspaces">'+[['discovery','Discovery'],['library','Content Library'],['preview','Consumer Preview']].map(([key,title])=>'<a href="'+h(H.href(base+'/'+key))+'" aria-current="'+(key===view?'page':'false')+'">'+title+'</a>').join('')+'</nav>'+header+'<p class="community-sample">'+H.mockTag('Amazon storefront, products, reviews, sync and analytics are mockdata. No Amazon reviews are fetched.')+' Mockdata workspace · No Amazon reviews are fetched.</p>'+
+    return '<div class="community-workspace amazon-community"><nav class="community-navigation" aria-label="'+h(H.communityLabel)+' workspaces">'+[['discovery','Discovery'],['library','Content Library'],['preview','Consumer Preview']].map(([key,title])=>'<a href="'+h(H.href(base+'/'+key))+'" aria-current="'+(key===view?'page':'false')+'">'+title+'</a>').join('')+'</nav>'+header+'<p class="community-sample">'+H.mockTag('Amazon storefront, products, reviews, sync and analytics are mockdata. No Amazon reviews are fetched.')+' Mockdata workspace · No Amazon reviews are fetched.</p>'+
       (notice?'<p role="alert">'+h(notice)+'</p>':'')+(isLibrary?library(query,undoHtml,selected):discovery())+'</div>';
   }
   function detail(row) {
     const original=hosted?liveLink(row.url):safeAmazonUrl(row.url);
-    H.drawer(row.name,'<div class="community-detail amazon-review-detail"><section><h3>Original Review</h3>'+starRating(row)+'<h3>'+h(row.name)+'</h3><p>'+h(row.author || '—')+' · '+h(row.postedAt?.slice(0,10) || '')+'</p><p>'+h(row.content)+'</p>'+reviewMedia(row,false)+(original?'<a href="'+h(original)+'" target="_blank" rel="noopener noreferrer">Original review ↗</a>':'')+'</section>'+productBlock(row)+(hosted?'':'<p>Mockdata review · This is a demo, not a collected Amazon review.</p>')+'</div>',
-      hosted&&H.ctx.query.has('detail') ? button('Back to '+H.realVoiceLabel,'res-clear-detail') : '');
+    H.drawer(row.name,'<div class="community-detail amazon-review-detail"><section><h3>Original Review</h3>'+starRating(row)+'<h3>'+h(row.name)+'</h3><p>'+h(row.author || '—')+' · '+h(window.WorkspaceTime.day(row.postedAt))+'</p><p>'+h(row.content)+'</p>'+reviewMedia(row,false)+(original?'<a href="'+h(original)+'" target="_blank" rel="noopener noreferrer">Original review ↗</a>':'')+'</section>'+productBlock(row)+(hosted?'':'<p>Mockdata review · This is a demo, not a collected Amazon review.</p>')+'</div>',
+      hosted&&H.ctx.query.has('detail') ? button('Back to '+H.communityLabel,'res-clear-detail') : '');
   }
   const liveProductKey = row => String(row.productId || row.productUrl || row.productTitle || '');
   const liveReviews = data => data.posts.filter(row => row.platform === 'Amazon' && [4,5].includes(row.rating));
   function liveDiscovery(data, storefronts) {
     const settings = '/brand/settings/integrations/amazon?returnTo='+encodeURIComponent(base);
     const stores = storefronts?.accounts;
-    const status = !storefronts ? 'Loading storefront…' : storefronts.error ? 'Could not read Amazon storefront settings.' : 'No storefront configured';
+    const status = !storefronts ? 'Loading storefront…' : storefronts.error ? H.loadError('Amazon storefront settings') : 'No storefront configured';
     const savedStores = stores?.filter(store => {
       if (store.status !== 'active' || !store.marketplace_domain || !liveLink(store.storefront_url)) return false;
       return new URL(store.storefront_url).hostname.replace(/^www\./,'') === store.marketplace_domain.toLowerCase().replace(/^www\./,'');
@@ -255,7 +255,7 @@
     const count = Math.max(1,Number(query.get('page'))||1)*pageSize;
     const footer = reviewFooter(filtered.length,count,'library');
     const list = filtered.slice(0,count).map(reviewCard).join('');
-    const options='<option value="">All products</option>'+
+    const options='<option value="">All</option>'+
       [...products].map(([key,row])=>{
         const searchable = ((row.productTitle || '')+' '+(row.productUrl || '')).toLowerCase();
         return '<option value="'+h(key)+'"'+(key===selected?' selected':searchable.includes(productSearch.trim().toLowerCase())?'':' hidden')+
@@ -278,7 +278,7 @@
   }
   function settings() {
     const config=source();
-    return '<section class="panel amazon-storefront-settings"><div class="panel-head"><h2>Community storefront · mockdata</h2></div><div class="panel-body"><p>Configure the storefront used by the standalone Amazon review demo. Production Amazon settings are unchanged.</p><label>Selling account<select id="amazon-community-account" aria-label="Community selling account">'+accounts().map(account=>'<option value="'+h(account.id)+'" '+(config.accountId===account.id?'selected':'')+'>'+h(account.name)+' · '+h(account.marketplace)+'</option>').join('')+'</select></label><label>Community storefront URL<input id="amazon-community-url" type="url" aria-label="Community storefront URL" value="'+h(config.url)+'"></label><p role="alert" id="amazon-community-settings-error" hidden></p>'+button('Save storefront','amazon-community-storefront-save')+H.backLink('Back to '+H.realVoiceLabel,base,{iconOnly:false})+'</div></section>';
+    return '<section class="panel amazon-storefront-settings"><div class="panel-head"><h2>Community storefront · mockdata</h2></div><div class="panel-body"><p>Configure the storefront used by the standalone Amazon review demo. Production Amazon settings are unchanged.</p><label>Selling account<select id="amazon-community-account" aria-label="Community selling account">'+accounts().map(account=>'<option value="'+h(account.id)+'" '+(config.accountId===account.id?'selected':'')+'>'+h(account.name)+' · '+h(account.marketplace)+'</option>').join('')+'</select></label><label>Community storefront URL<input id="amazon-community-url" type="url" aria-label="Community storefront URL" value="'+h(config.url)+'"></label><p role="alert" id="amazon-community-settings-error" hidden></p>'+button('Save storefront','amazon-community-storefront-save')+H.backLink('Back to '+H.communityLabel,base,{iconOnly:false})+'</div></section>';
   }
   if (hosted) {
     H.renderAmazonCommunity = (index, query, data, gate, storefronts, workspace) => {
@@ -293,7 +293,7 @@
       }
       const library=!gate&&index===1?liveFeed(query,liveReviews(data)):null;
       return workspace(index, gate || (library?library.body:liveDiscovery(data,storefronts)),
-        [H.realVoiceLabel,'Amazon Review Library','Amazon Consumer Preview'],
+        [H.communityLabel,'Amazon Review Library','Amazon Consumer Preview'],
         ['View storefront rules and manage your existing collection preferences.','Browse published 4–5 star reviews by product.',''],
         ' amazon-community',library?.controls);
     };

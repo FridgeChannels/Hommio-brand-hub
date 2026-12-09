@@ -313,7 +313,7 @@ test('a saved all-card Campaign can publish and return without a batch, includin
     let writes=0,published=false,returned=false,seen=false;
     const destination='/brand/magnets/campaigns/'+id+'?step=review';
     const draft={name:'Guided launch', priority:3, startsAt:'2099-01-01T00:00:00Z', endsAt:'2099-02-01T00:00:00Z',
-      audienceMode:'all',audience:[],banner:{imageUrl:'https://static.example/ready.png',alt:'Ready',destinationType:'activity',url:'https://shop.example/activity'}};
+      audienceMode:'all',audience:[],banner:{imageUrl:origin+'/brand-ui-assets/community-samples/brownie-hero.webp',alt:'Ready',destinationType:'activity',url:'https://shop.example/activity'}};
     await page.route('**/api/**',route=>{
       const req=route.request();
       switch(new URL(req.url()).pathname){
@@ -326,6 +326,7 @@ test('a saved all-card Campaign can publish and return without a batch, includin
             return route.fulfill({json:body.action==='start'?{token}:{}});
           }
           return route.fulfill({json:{...viewFor({complete:published,feedback:published&&returned&&!seen?'publish':undefined}),
+            feedbackScheduled:published,
             ...(published?{}:{next:{id:'publish',label:'Preview & Publish',action:'Review',destination}})}});
         case '/api/admin/campaigns':
           if(req.method()==='GET')return route.fulfill({json:{campaigns:[{...draft,id,status:'draft',revision:1,draft,blocks:[]}]}});
@@ -356,8 +357,9 @@ test('a saved all-card Campaign can publish and return without a batch, includin
     assert.ok(page.url().includes('/campaigns/'+id));
     assert.equal(await page.getByRole('dialog',{name:'Your banner is live!'}).count(),0);
     await confirm();
-    const success=page.getByRole('dialog',{name:'Your banner is live!'});
+    const success=page.getByRole('dialog',{name:'Banner scheduled',exact:true});
     await success.waitFor();
+    await success.getByText('Your banner will be available to matching households when its scheduled window begins.',{exact:true}).waitFor();
     assert.equal(await page.locator('.setup-checklist').evaluate(el=>el.open),false);
     await success.getByRole('button',{name:'Go to Dashboard'}).click();
     await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();
@@ -411,7 +413,7 @@ test('DTC Integrations keeps loyalty choices and leaves the subscription link in
     }
     await page.setViewportSize({width:1280,height:900});
     await page.evaluate(()=>{document.documentElement.style.zoom=1;});
-    await loyalty.locator('.res-error[role="alert"]').getByText('Could not read setup preferences.').waitFor({timeout:3000});
+    await loyalty.locator('.res-error[role="alert"]').getByText('Couldn’t load integration settings. Try again.',{exact:true}).waitFor({timeout:3000});
     unavailable=false;
     await loyalty.getByRole('button',{name:'Try again',exact:true}).click();
     assert.match(await loyalty.getByRole('heading').getByRole('link').getAttribute('href'),/\/brand\/settings\/integrations\/toki/);
@@ -493,8 +495,8 @@ test('guided Review publishes a server-saved audience group and keeps its existi
   try{
     const page=await fixturePage(browser);
     const id='0db96ae6-b6cc-446d-aea7-a976da6211ed';
-    const draft={name:'Saved group launch',priority:3,startsAt:'2099-01-01T00:00:00Z',endsAt:'2099-02-01T00:00:00Z',
-      audienceMode:'groups',audience:[],banner:{imageUrl:'https://static.example/ready.png',alt:'Ready'},audienceGroups:[
+    const draft={name:'Saved group launch',priority:3,startsAt:'2025-01-01T00:00:00Z',endsAt:'2099-02-01T00:00:00Z',
+      audienceMode:'groups',audience:[],banner:{imageUrl:origin+'/brand-ui-assets/community-samples/brownie-hero.webp',alt:'Ready'},audienceGroups:[
         {id:'4dbe330d-b2be-4ea0-a724-bfd1b323d9fc',name:'Households',type:'custom',
           filters:[[{filter:'purchase_intent',operator:'is',values:['High']}]],exclusions:[],
           experience:{destinationType:'activity',url:'https://shop.example/activity'}},
@@ -506,7 +508,7 @@ test('guided Review publishes a server-saved audience group and keeps its existi
         case '/api/auth/me': return route.fallback();
         case '/api/admin/setup-status':
           if(request.method()==='POST')return route.fulfill({json:{}});
-          return route.fulfill({json:viewFor({complete:published,feedback:published?'publish':undefined})});
+          return route.fulfill({json:{...viewFor({complete:published,feedback:published?'publish':undefined}),feedbackScheduled:false}});
         case '/api/admin/campaigns':
           if(request.method()==='GET')return route.fulfill({json:{campaigns:[{...draft,id,status:'draft',revision:1,draft,blocks:[]}]}});
           assert.deepEqual(request.postDataJSON().data,draft);

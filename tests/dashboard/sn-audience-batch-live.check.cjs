@@ -36,18 +36,18 @@ async function run(){
     const edit='/brand/magnets/campaigns/'+campaign+'?step=audience';
     await page.goto(origin+edit,{waitUntil:'commit'});
     const cards=page.locator('[data-audience-card]'),first=cards.nth(0),second=cards.nth(1);
-    assert.equal(await first.getByLabel('Card range').inputValue(),'all');
+    assert.equal(await first.getByLabel('Targeting method').inputValue(),'all');
     assert.equal(await page.getByRole('button',{name:'Add another rule',exact:true}).count(),0);
-    assert.equal(await first.getByLabel('Attribute',{exact:true}).count(),0);
+    assert.equal(await first.getByLabel('Filter by',{exact:true}).count(),0);
     const g1='Channel members', g2='Active batch members';
     await first.getByLabel('Audience Name').fill(g1);
     await second.getByLabel('Audience Name').fill(g2);
-    await second.getByLabel('Card range').selectOption('batches');
+    await second.getByLabel('Targeting method').selectOption('batches');
     await page.locator('[data-ab-live-summary]').getByText('Select at least one batch.',{exact:true}).waitFor();
     const qaBox=second.getByLabel('QA-331ceabc-561',{exact:true});
     const boxB=second.getByLabel('MOSH-DTC-QA-150-B02',{exact:true});
     await qaBox.check();await boxB.check();
-    assert.equal(await first.getByLabel('Card range').inputValue(),'all');
+    assert.equal(await first.getByLabel('Targeting method').inputValue(),'all');
     await second.getByRole('button',{name:'Add Filter'}).click();
     const attribute=second.locator('select[data-key="filter"]');
     assert.equal(await attribute.locator('optgroup option').count(),13);
@@ -77,7 +77,7 @@ async function run(){
     await page.locator('button.mx-step[data-step="2"]').click();
     for(const [i,groupName] of [g1,g2].entries()){
       const section=page.locator('.panel').filter({has:page.getByRole('heading',{name:groupName,exact:true})});
-      await section.getByLabel('Destination type').selectOption('activity');
+      await section.getByLabel('Banner type').selectOption('activity');
       await section.getByLabel('Content or service URL').fill('https://example.com/qa/'+i);
       await section.getByLabel('Offer title (optional)').fill(name+' '+i);
     }

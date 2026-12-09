@@ -198,8 +198,8 @@ describe("brand dashboard repeat magnet metrics", () => {
     ]);
 
     const dashboard = await getBrandDashboardForCustomer(5, {
-      startAt: "2026-07-01T00:00:00.000Z",
-      endAt: "2026-07-05T23:59:59.999Z",
+      startAt: "2026-07-01T04:00:00.000Z",
+      endAt: "2026-07-06T03:59:59.999Z",
     });
 
     expect(dashboard.segmentCouponPerformance).toEqual([

@@ -43,7 +43,7 @@ function DashboardHeader({ tier, onTierChange, dateRange, onDateRangeChange }) {
           <b>{activeTier.label} Package</b>
         </div>
         <div className="topbar-spacer" />
-        <div className="last-updated"><span className="dot" /> Updated 2026-05-22 10:00 Asia/Shanghai</div>
+        <div className="last-updated"><span className="dot" /> Updated May 21, 2026 at 10:00 PM EDT</div>
         <label className="select-chip">
           <span className="label">Date range</span>
           <select value={dateRange} onChange={(e) => onDateRangeChange(e.target.value)} aria-label="Date range">
