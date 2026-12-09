@@ -5668,6 +5668,15 @@
 - 实现。`admin-products.ts` 的共用 Shopify 保存路径沿用来源对象中的 `title`，影响手工确认、旧刷新和授权后初始同步。`hommio-schema.md` 记录既有 `hommio_product.title` 写入语义，已有商品的标签和购买链接继续优先使用目录值。
 - 验证。39 项定向 Vitest、`npm run typecheck` 和 `git diff --check` 通过。4180 VOLTERRA 实店确认首次遇到 `fetch failed`，刷新确认仍是旧名称；重开预览后导入提示 10 products updated。列表、刷新和侧栏重新打开均读回新名称，计时见开发清单。
 
+## 2026-12-09 · F05 Preview 商品 Banner 金额偏左排查
+
+- 4180 的消费者 iframe 加载 5173 的 `for-you-preview.html`。预览通过 `StoreLink.tsx` 渲染 `button.preview-store-link.rec-buy`，`for-you-preview.css` 的 `text-align: left` 覆盖 `mosh.css` 中共用的 `text-align: center`。箱规徽标有独立的横向自动外边距，仍在价格列居中。
+- 当前 VOLTERRA 预览实际显示 Product1 的 $21.99 和 Box of 9。浏览器读到金额计算样式为 `left`，文字中心比箱规中心偏左约 9 CSS px。正式卡共用 `.rec-buy` 的居中样式。本轮仅定位，未改样式。
+- 用户确认修复。开发清单和本版范围登记 Preview 复用消费者 Banner 对齐样式，沿用只读详情。
+- 红测。消费者 `card-presentation.spec.ts` 的预览 Banner 回归在 5173 Chrome 实际取得 `left`，预期 `center`。
+- 实现。消费者 `for-you-preview.css` 移除预览按钮的 `text-align: left`，直接沿用 `mosh.css` 的 `.rec-buy` 居中规则。
+- 验证。三个消费者 Chrome 回归及 `npm run build` 通过。4180／5173 实点 Cherry Eclipse 受众确认 `$14.99` 与 `Box of 6` 中心重合，默认预览也居中，Shop now 可打开并关闭详情。直达和切入耗时见开发清单。
+
 ## 2026-12-09 · D07 Survey 单组件预览滚动
 
 - 需求与规格。用户反馈 Survey 单组件预览无法向下滚动。开发清单和本版范围已登记。复用消费者题目滚动区，保证最后一题和试答提交可达。

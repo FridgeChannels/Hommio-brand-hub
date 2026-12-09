@@ -1,5 +1,7 @@
 # 这一版
 
+2026-12-09 · F05 Preview 商品 Banner 金额对齐（可开发）。预览复用消费者 Banner 的共用居中样式，验收见开发清单。
+
 2026-12-09 · F14 移除 Banner 预览日志（可开发）。从 Review & Publish 移除 Record preview log 和写入入口，保留 Banner 和 Shop now 的交互预览。
 
 2026-12-09 · F14 Review 实机复核。消费者本地单组件入口在同步后短暂缺失，恢复后已在内置浏览器实点 Product1 的 Shop now 并关闭详情，日志开关仍已移除。计时见开发清单。
