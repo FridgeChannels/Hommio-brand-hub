@@ -5631,3 +5631,19 @@
 - 对齐本机 main 与远端已提交的 Banner 受众估算、列表发布、Shopify 集合及 Preview。保留美东排期、向导交互、页头 Preview 和透明 Logo 放大。两侧同名受众迁移内容一致。更新相关浏览器夹具和美东日期断言。
 - 4180 受控 Chrome 完成 Banner 发布、Audience 批次切换、For You 集合保存及 Preview，侧栏和预览布局通过。受控数据的已发布 Banner 列表直达／发布返回为 112／71 ms，For You 已选集合直达／侧栏切入为 120／48 ms，Preview 已发布 Banner 直达／侧栏切入为 125／64 ms。真实账号批次发布和首屏计时本轮未复验。
 - 类型检查和 4 项隔离数据库测试通过。全量 Vitest 为 1143 项通过、2 项失败，失败为 Setup Status 优惠券状态及 Reorder 已答问卷。同步前的远端提交复现这两项及旧 Banner Household Conditions 浏览器测试的失败。
+
+## 2026-12-09 · F14 Banner 上传默认采用首个边缘色
+
+- 需求与规格。按 Creative 的 Upload Image 批注，多色边缘默认采用提取排序的首项。已在开发清单和本版范围登记，更新「2026-12-07 · F14 Banner 上传自动提取背景色」对分散边缘的处理。继续复用现有取样、底色优先和保存字段，透明边缘沿用默认背景。
+- 失败测试。`npm test -- tests/dashboard/banner-creative.test.ts` 的 2 个多色用例按预期失败，旧实现对同分和候选支持数不等的裁切图均返回 `null`，其余 7 项通过。
+- 实现。`campaign-banner.service.ts` 沿用一致底色优先规则，随后取边缘色排序的首组。既有 `background` 继续用于保存和消费者绘制，消费者合同与字段文档已同步。
+- 浏览器实操。4180 Chrome 的 Default Banner、商品 Banner、活动页 Banner 三项受控用例通过，涵盖选择、裁切、确认、预览、保存重开与发布请求。Creative 三组直达／切步的可见耗时见开发清单。真实品牌新素材及发布后的实卡读回待验。
+- 验证。53 项关联 Vitest、Banner 服务定向类型检查及 `git diff --check` 通过。`npm run typecheck` 遇到工作区 `component-preview.ts` 对 `readPreviewBanner` 和 `recipePreviewView` 的既存缺失导出错误。
+
+## 2026-12-09 · F14 移除 Banner 预览日志
+
+- 需求与规格。按 Review & Publish 的 Record preview log 批注移除开关和日志写入。核对同步前备份里的「F14 Banner Review 交互预览」，取代默认关闭日志的决定，保留保存内容、预览按钮和详情。开发清单与本版范围已登记。
+- 失败测试。`npm test -- tests/dashboard/component-preview.test.ts` 复现旧日志启动请求返回 200。4180 Chrome 的受控消费者协议用例正常绘制 Banner 后，零日志开关断言实得 1 个。
+- 实现。恢复同步前备份中 Banner Review、组件脚本、素材路由及其只读接口的接线。删除日志开关、监听、会话和写入路由，撤掉未执行的本地建表提案。消费者合同与字段文档已同步。
+- 实操与验证。4180 VOLTERRA DTC Product1 打开及切回 Review 均无日志开关，原日志路由实测 404。当前 5173 构建回退到静态封面，真实组件 CTA 待验。受控 Chrome 的 Shop now 打开及关闭详情、窗口和缩放、确认无日志请求均通过。两组计时见开发清单。62 项关联 Vitest、全仓类型、脚本语法及差异检查通过。
+- 用户复验。按 Product1 批注，在同一内置浏览器标签确认静态封面可见，组件 iframe 和 Shop now 按钮均为零。核对 5173 实际响应仍只发送整卡就绪消息，定位 `component-preview.js` 的静态回退。记录开发清单与本版范围，消费者入口及真实点击待跨仓复验。

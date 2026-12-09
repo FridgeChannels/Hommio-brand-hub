@@ -8,7 +8,11 @@
 - 有有效的 Campaign Banner 时仅返回 1–5 张活动图。无有效活动图时，`banners` 只返回同品牌的单张 Default Banner。DTC 与 Amazon 共用品牌已保存的图片，无人群及排期限制。未替换的账户沿用有效的旧渠道默认图（DTC 优先），没有旧图时使用 `/api/consumer/banner-media/default-banner.webp`。该图片走既有的消费者 API 代理。替换成功后，下次首页请求即用新图。
 - Default Banner 的 Creative 保存后，共用图片和按钮文案随下一次首页响应返回。目的地按当前卡渠道读取。商品链接取该渠道当前有效商品，HTTPS 活动地址沿用现有出站归因，选择 No destination 时不带链接。
 - 应用 Shopify Featured on For You 规则迁移后，Brand Hub 按绑定店铺及当前 DTC 规则自动生成最多五条 `products`。无评分继续用目录产生结果，消费者沿用 `products` 的返回顺序。目录成功同步或规则保存后，下次读取取得新顺序。
-- DTC 和 Amazon 的 For You 及消费者画像预览使用当前 Banner 的 `background`（`#RRGGBB`）绘制图片周围的背景。Brand Hub 在确认上传的裁切图边缘识别代表色，并随 Banner 保存和发布。历史图片或没有可信单色的上传使用消费者原有默认背景。
+- DTC 和 Amazon 的 For You 及消费者画像预览使用当前 Banner 的 `background`（`#RRGGBB`）绘制图片周围的背景。Brand Hub 在确认上传的裁切图边缘识别代表色，多色边缘采用提取排序首项，并随 Banner 保存和发布。缺少背景值的历史图片及无可识别边缘色的上传使用消费者原有默认背景。
+
+### Banner Review 交互预览
+
+Brand Hub 使用 `/for-you-preview.html?component=banner` 预览当前 Banner 及其商品信息。品牌会话保护的预览接口按当前渠道解析目标，组件内的 Shop now 显示目标详情。预览读取配置，点击不记录预览日志。
 
 ### 12 月 2 日实卡验收更新
 

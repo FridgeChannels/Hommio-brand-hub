@@ -1456,6 +1456,14 @@
     if(editing && d.id!=='new' && H.channel()==='dtc')rememberSurveyReturn(d,H.previewPath());
     const requireAll=d.completion==='All questions answered';
     const requireSome=d.completion==='Required questions answered'&&d.questions.some(q=>q.required);
+    if(hostedBrandHub && H.hasComponentPreview?.()) {
+      const survey={id:d.id,title:d.name || 'Survey',questions:d.questions.map(q=>({
+        id:q.id,prompt:q.prompt,options:q.options,questionType:questionType(q),ratingScale:q.ratingScale,
+        required:requireAll || (requireSome && q.required),
+      }))};
+      H.openComponentPreview('survey','Survey preview',{subject:d.id,data:{survey}});
+      return;
+    }
     const questions = d.questions.map((q,i) => surveyPreviewQuestion(q,i,{required:requireAll||requireSome&&q.required}));
     H.openExperiencePreview({ label:'Survey', survey:true, document:`<h1>${h(d.name || 'Survey')}</h1><form data-require-one="${!requireAll&&!requireSome}">${questions.join('')}<button type="submit">Complete preview</button><output aria-live="polite"></output></form>` });
   });

@@ -477,7 +477,9 @@ Creative 的商品选择读取 Products 共用的 `hommio_product` 目录，按�
 
 正式磁贴使用每个活动的一张 `hero`，唯一索引校验其数量。新版编辑器保存的 `banner` 在发布事务内同时保存为正式卡的 `hero`。品牌在编辑器配置图片、描述、背景色和按钮文字。商品型 `hero` 的 `payload.destinationType` 为 `product`，`productId` 指本品牌同渠道 `hommio_product.id`，读取时取当前商品链接。DTC 发布及首页排位允许有效目录商品的 `url` 为空，详情读取再按 `external_id`、`handle`、`quikr_source` 与当前 `customer_shopify_config.shop_domain` 查询可公开的店面商品页。商品失效则跳过该 Banner。活动页型使用 `destinationType: "activity"` 和 `payload.url`。原有单 Banner 记录继续按保存的链接展示。下方商品列表由 `hommio_product_list_item` 单独读取。
 
-2026-12-07 · Creative 的 `creative-upload` 确认接口从最终裁切图读取可识别的边缘背景，返回 `background`（`#RRGGBB` 或 `null`）。Save draft 写入既有 `hommio_campaign.draft_payload.banner.background`，发布事务写入 `hommio_content_block` 的 `hero.payload.background`，分组目的地继续继承同一张图片的背景。更换图片时更新该值，新图没有可信单色或移除图片时省略该值。素材登记表沿用现有列。正式和画像 For You 读取各 Banner 的 `background`，缺值使用消费者默认样式。
+2026-12-07 · Creative 的 `creative-upload` 确认接口从最终裁切图读取可识别的边缘背景，返回 `background`（`#RRGGBB` 或 `null`）。Save draft 写入既有 `hommio_campaign.draft_payload.banner.background`，发布事务写入 `hommio_content_block` 的 `hero.payload.background`，分组目的地继续继承同一张图片的背景。更换图片时更新该值。自 2026-12-09 起，多色边缘采用提取排序首项，无可识别颜色或移除图片时省略该值。素材登记表沿用现有列。正式和画像 For You 读取各 Banner 的 `background`，缺值使用消费者默认样式。
+
+2026-12-09 · Banner Review 的组件预览只读当前品牌外观、渠道商品和出站配置。已移除预览会话的日志写入及未执行的 `20261209062000_hommio_preview_log.sql` 建表提案。正式实卡事件继续按现有路径写入 `hommio_event`。
 
 `hommio_shopping_recommendations` 在 DTC 复用 `hommio_campaign.sn_groups` 中实际匹配卡的商品体验和正向 `shopping_list_interest` 分支，以及旧 `hommio_audience_rule` 的食材条件。通过登记 SN 限定品牌与渠道，再从 `hommio_product` 读取商品并按优先级去重。沿用已发布 `hero`，仅服务角色可读取，服务端继续校验购买地址。
 

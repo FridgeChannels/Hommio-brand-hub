@@ -88,7 +88,7 @@ async function creativeBackground(image: Buffer) {
     .sort((a, b) => b.length - a.length);
   const cornerCount = (group: typeof samples) => group.filter(sample => sample.corner).length;
   const match = groups.find(group => cornerCount(group) >= 3) ??
-    groups.find(group => group.length >= 5 && cornerCount(group) >= 2);
+    groups.find(group => group.length >= 5 && cornerCount(group) >= 2) ?? groups[0];
   return match ? "#" + Buffer.from(medianColor(match.map(sample => sample.color))).toString("hex") : null;
 }
 

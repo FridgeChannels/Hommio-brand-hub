@@ -1,5 +1,11 @@
 # 这一版
 
+2026-12-09 · F14 移除 Banner 预览日志（可开发）。从 Review & Publish 移除 Record preview log 和写入入口，保留 Banner 和 Shop now 的交互预览。
+
+2026-12-09 · F14 Review 实机复核。当前 5173 消费者入口只支持整卡预览，Product1 显示静态封面。真实 Shop now 的验收依赖消费者端接入 Banner 单组件入口。
+
+2026-12-09 · F14 Banner 上传默认采用首个边缘色（可开发）。确认上传时沿用一致底色优先，多色采用排序首项，无可识别颜色时沿用消费者默认背景。验收按开发清单执行。
+
 2026-12-09 · F05 Preview 隐藏 Banner Draft（可开发）。Settings → Preview 的两渠道隐藏该下拉框，保留 Audience、已发布预览及 Banner 编辑器的 Open preview 快照入口。
 
 2026-12-09 · D08 Community 显示名称（可开发）。DTC 和 Amazon 的 Resources 入口、工作区标题、Analytics 报告和相关提示统一显示 Community，沿用原地址和报表深链接。

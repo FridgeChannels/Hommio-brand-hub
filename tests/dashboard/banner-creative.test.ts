@@ -91,15 +91,18 @@ it.each([
   { name: "a small matching border", background: "#246e82", foreground: "#b43944", expected: "#246e82" },
   { name: "background exposed in three corners", background: "#246e82", foreground: "#b43944", expected: "#246e82" },
   { name: "a transparent border", background: "transparent", foreground: "#b43944", expected: null },
-  { name: "four different edges", background: "#246e82", foreground: "#b43944", expected: null },
+  { name: "multiple edge colors with equal support", background: "#246e82", foreground: "#b43944", expected: "#246e82" },
+  { name: "multiple edge colors with stronger support at the bottom", background: "#246e82", foreground: "#b43944", expected: "#287438" },
 ])("returns the background for $name on a confirmed upload", async ({ name, background, foreground, expected }) => {
   const center = await sharp({create:{width:920,height:1240,channels:3,background:foreground}}).png().toBuffer();
-  const edges = await Promise.all(["#aa5040", "#ee9944", "#287438"].map(color =>
-    sharp({create:{width:480,height:640,channels:3,background:color}}).png().toBuffer()));
   const spots = await sharp({create:{width:30,height:30,channels:3,background:foreground}}).png().toBuffer();
+  const middle = await sharp({create:{width:960,height:400,channels:3,background:foreground}}).png().toBuffer();
+  const bottom = await sharp({create:{width:960,height:440,channels:3,background:"#287438"}}).png().toBuffer();
   const image = await sharp({create:{width:960,height:1280,channels:4,background}})
-    .composite([{input:center,gravity:"centre"}, ...(name === "four different edges" ? [
-      { input:edges[0], left:480, top:0 }, { input:edges[1], left:0, top:640 }, { input:edges[2], left:480, top:640 },
+    .composite([{input:center,gravity:"centre"}, ...(name.startsWith("multiple edge colors") ? [
+      { input:middle, left:0, top:440 }, { input:bottom, left:0, top:840 },
+    ] : []), ...(name === "multiple edge colors with stronger support at the bottom" ? [
+      { input:spots, left:465, top:0 },
     ] : []), ...(name === "background exposed in three corners" ? [
       { input:spots, left:0, top:0 }, { input:spots, left:465, top:0 }, { input:spots, left:465, top:1250 },
       { input:spots, left:0, top:625 }, { input:spots, left:930, top:625 },

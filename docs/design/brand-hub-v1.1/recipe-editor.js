@@ -390,11 +390,16 @@ H.page(base, path => {
 H.afterRender(loadPage);
 H.action('recipe-retry', loadPage);
 H.action('recipe-filter', listRows);
+function previewRecipe(id, from) {
+  if (!H.hasComponentPreview?.()) return H.openRecipePreview(id, from);
+  H.openComponentPreview('recipe', 'Recipe preview', { subject: id, data: { id } });
+}
+
 H.action('recipe-open-preview', () => {
   if (!editor?.id || editor.dirty || editor.saving || recipeUploadPending(editor)) return;
-  H.openRecipePreview(editor.id, 'editor');
+  previewRecipe(editor.id, 'editor');
 });
-H.action('recipe-list-preview', el => H.openRecipePreview(el.dataset.id, 'list'));
+H.action('recipe-list-preview', el => previewRecipe(el.dataset.id, 'list'));
 
 function setError(id, message) {
   const target = byId(id);

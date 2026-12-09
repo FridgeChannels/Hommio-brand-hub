@@ -17,23 +17,27 @@ const previews = new Map<string, {
   expiresAt: number;
 }>();
 
+export function recipePreviewView(recipe: RecipeView): RecipeView {
+  const { content: _admin, imageUrl, ingredients, ...view } = recipe;
+  // The consumer hides disabled recipes. This flag belongs to the preview copy.
+  return { ...view, enabled: true, title: view.title || "Untitled recipe", imageUrl: cardMediaUrl(imageUrl),
+    ingredients: ingredients.map(({ product, ...ingredient }) => ({ ...ingredient,
+      ...(ingredient.imageUrl && { imageUrl: cardMediaUrl(ingredient.imageUrl) }),
+      product: product && { ...product, imageUrl: cardMediaUrl(product.imageUrl), url: null },
+    })),
+  };
+}
+
 export function createRecipePreview(customerId: number, channel: Channel, brand: string, recipe: RecipeView) {
   const now = Date.now();
   for (const [sn, entry] of previews) if (entry.expiresAt <= now) previews.delete(sn);
   if (previews.size >= previewLimit) previews.delete(previews.keys().next().value!);
   const sn = previewPrefix + randomUUID().toUpperCase();
-  const { content: _admin, imageUrl, ingredients, ...view } = recipe;
   previews.set(sn, {
     customerId, channel, brand, expiresAt: now + previewLifetime,
-    // The consumer hides disabled recipes. This flag belongs to the preview copy.
-    recipe: { ...view, enabled: true, title: view.title || "Untitled recipe", imageUrl: cardMediaUrl(imageUrl),
-      ingredients: ingredients.map(({ product, ...ingredient }) => ({ ...ingredient,
-        ...(ingredient.imageUrl && { imageUrl: cardMediaUrl(ingredient.imageUrl) }),
-        product: product && { ...product, imageUrl: cardMediaUrl(product.imageUrl), url: null },
-      })),
-    },
+    recipe: recipePreviewView(recipe),
   });
-  return { sn, recipeId: view.id };
+  return { sn, recipeId: recipe.id };
 }
 
 export async function serveRecipePreview(req: IncomingMessage, res: ServerResponse, sn: string, action: string) {

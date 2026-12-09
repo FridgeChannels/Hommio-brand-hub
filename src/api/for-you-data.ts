@@ -1,5 +1,5 @@
 import { MAX_BANNER_POSITIONS, type Channel } from "../hommio/brand-console.js";
-import { outboundResolver, publicUrl } from "./card-outbound.js";
+import { outboundResolver, publicUrl, type cardOutboundPolicy } from "./card-outbound.js";
 
 import type { BrandAppearance } from "./brand-identity.js";
 import { defaultBannerForChannel, platformDefaultBanner, readDefaultBanner } from "../repositories/default-banner.repo.js";
@@ -50,12 +50,16 @@ function catalogBannerFields(banner: Record<string, unknown>, product: { price?:
     detailCaption: size ? "Box of " + size : banner.detailCaption };
 }
 
-async function bannerCatalog(customerId: number, channel: Channel, ids: string[], origins: (string | null)[]) {
-  const rows = await listActiveCatalogProducts(customerId, channel, ids, channel === "dtc", true).catch(() => []);
+async function bannerCatalog(customerId: number, channel: Channel, ids: string[],
+  origins: (string | null)[] | Promise<(string | null)[]>) {
+  const [rows, shopOrigins] = await Promise.all([
+    listActiveCatalogProducts(customerId, channel, ids, channel === "dtc", true).catch(() => []),
+    origins,
+  ]);
   return rows.map(row => {
     const source = "quikr_source" in row ? row.quikr_source : null;
     const currentShop = channel === "dtc" && typeof source === "string" &&
-      origins.some(origin => origin && source.startsWith(origin.replace(/\/$/, "") + "/"));
+      shopOrigins.some(origin => origin && source.startsWith(origin.replace(/\/$/, "") + "/"));
     return { ...row, price: "price" in row ? row.price : null, packSize: currentShop
       ? knownPack("shopify_pack_size" in row ? row.shopify_pack_size : null) ??
         storedShopifyPackSize("quikr_details" in row ? row.quikr_details : null)
@@ -79,6 +83,15 @@ export async function resolveCampaignBannerDetails(customerId: number, model: Fo
     const product = catalog.get(banner.productId) ?? featured.get(banner.productId);
     return product ? catalogBannerFields(banner, product) : banner;
   });
+}
+
+export async function readPreviewBanner(customerId: number, channel: Channel, banner: Record<string, unknown>,
+  outbound: ReturnType<typeof cardOutboundPolicy>) {
+  const catalog = banner.destinationType === "product" && typeof banner.productId === "string" && isUuid(banner.productId)
+    ? bannerCatalog(customerId, channel, [banner.productId], outbound.then(policy => policy.shopOrigins)) : [];
+  const [[product], policy] = await Promise.all([catalog, outbound]);
+  const result = product ? { ...catalogBannerFields(banner, product), url: product.url } : banner;
+  return { ...result, url: policy.resolve(result.url) };
 }
 
 export async function resolveDefaultBanner(customerId: number, channel: Channel, legacy: Record<string, unknown>[] = [],

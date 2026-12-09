@@ -2352,7 +2352,12 @@
         (rewardRows.length?'<dl class="mx-review-fields">'+rewardRows.map(([label,value])=>pair(label,value)).join('')+'</dl>':liveLoading('options'))+'</div>':'');
     const artwork=selected?.imageUrl?'<figure class="mx-review-artwork"><img src="'+h(selected.imageUrl)+'" alt="'+h(selected.alt||'Confirmed Banner image')+'"></figure>':
       '<p class="small muted">No Banner image selected.</p>';
-    return reviewCard('creative','Creative','<div class="mx-review-creative-body"><div class="mx-review-creative-info">'+details+'</div>'+artwork+'</div>');
+    const preview=selected?.imageUrl&&liveFulfillment&&H.hasComponentPreview?.() ?
+      H.componentPreview('banner',{fallback:artwork,data:{
+        title:c.name,imageUrl:c.bannerArtwork,alt:c.bannerAlt,background:c.bannerBackground,
+        ctaLabel:bannerActionLabel(c.bannerCta),destinationType:c.destinationType,productId:c.productId,url:c.bannerUrl,
+      }}) : artwork;
+    return reviewCard('creative','Creative','<div class="mx-review-creative-body"><div class="mx-review-creative-info">'+details+'</div>'+preview+'</div>');
   }
   function review(c) {
     const grouped=groupedAudience(c);

@@ -49,7 +49,7 @@ const assets = new Map([
   ['survey-question-library.js','text/javascript'],['survey-question-presets.js','text/javascript'],
   ['hommio.png','image/png'],['fieldwork-cards.webp','image/webp'],['shopify-logo.png','image/png'],
   ['identity-colors.js','text/javascript'],['identity-colors.css','text/css'],['palette/color-tools.js','text/javascript'],
-  ['consumer-preview.js','text/javascript'],
+  ['consumer-preview.js','text/javascript'],['component-preview.js','text/javascript'],
   ['amazon-resources.js','text/javascript'],['resource-operations.js','text/javascript'],['coupon-parity.js','text/javascript'],['coupon-parity.css','text/css'],
   ['points.js','text/javascript'],['points.css','text/css'],
   ['coupon-workbook.js','text/javascript'],['metric-library.js','text/javascript'],['setup-rules.js','text/javascript'],

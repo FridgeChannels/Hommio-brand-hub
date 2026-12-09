@@ -313,6 +313,7 @@
       : 'Sample workspace. Changes are saved in this browser.';
     const term=q.get('term');
     return H.head({title:'Quikr',desc:live ? 'Manage the action links customers can open from Quikr.' : 'Review the keywords and links customers use for each request.',
+      preview:live&&H.hasComponentPreview?.() ? {action:'qk-preview'} : undefined,
       actions:live&&canEdit&&liveState.shortcuts.value ? button('Add User Intent','qk-add-link',{variant:'primary',icon:'plus'}) : ''})+
       (term ? '<p class="qk-query">Search term from analytics <strong>'+h(term)+'</strong></p>' : '')+feedback+
       '<p class="muted small qk-note">'+note+'</p><div class="panel"><div class="table-scroll" role="region" aria-label="Quikr request routing" tabindex="0">'+
@@ -327,6 +328,7 @@
       rows+'</table></div></div>';
   }
   H.page(route,page);
+  H.action('qk-preview',()=>H.openComponentPreview('quikr','Quikr preview'));
 
   function read(key,loader) {
     const scope=liveState;

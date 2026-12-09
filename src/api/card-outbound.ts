@@ -155,12 +155,13 @@ export async function cardOutboundPolicy(card: Pick<CardContext, "customer_id"> 
   ]);
   if (tags.error) throw tags.error;
   if (offers?.error && offers.error.code !== "PGRST202") throw offers.error;
-  return outboundPolicy({
+  const policy = outboundPolicy({
     dtcTag: tags.data?.find((row) => row.channel === "dtc")?.tag,
     amazonTag: tags.data?.find((row) => row.channel === "amazon")?.tag,
     amazonOffers: offers?.data ? new Map(Object.entries<boolean>(offers.data)) : undefined,
     shopOrigins: store.origins,
   });
+  return { ...policy, shopOrigins: store.origins };
 }
 
 export async function cardOutbound(card: Pick<CardContext, "customer_id"> & Partial<Pick<CardContext, "channel">>) {

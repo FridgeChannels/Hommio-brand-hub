@@ -2,3 +2,10 @@
 .ep-empty { padding: 20px; }
 .ep-empty h2 { margin: 0 0 12px; font-size: 16px; }
 .ep-empty p { color: var(--muted); }
+
+.component-preview{width:min(100%,390px);margin-inline:auto}
+.component-preview-stage{position:relative;overflow:hidden;background:var(--surface,#fff);border:1px solid var(--line,#ddd);border-radius:1rem}
+.component-preview-stage iframe{display:block;width:100%;height:clamp(350px,66vh,680px);border:0}
+[data-component-preview="banner"] iframe{height:clamp(300px,49vh,480px)}
+.component-preview-cover{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:.75rem;padding:1rem;background:var(--surface,#fff);text-align:center}
+.component-preview-cover[hidden]{display:none}
