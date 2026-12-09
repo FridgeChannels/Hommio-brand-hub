@@ -57,16 +57,17 @@ describe("structured recipe editing on the current publication contract", () => 
     expect(readRecipeContent(legacy, false)).toEqual(legacy);
   });
 
-  it("loads a dedicated editor and routes previews through Engagement", () => {
+  it("loads a dedicated editor and routes saved previews through Settings", () => {
     const html = readFileSync("docs/design/brand-hub-v1.1/index.html", "utf8");
     expect(html).toContain("./recipe-editor.js");
     expect(html).toContain("./engagement-preview.js");
     const source = readFileSync("docs/design/brand-hub-v1.1/recipe-editor.js", "utf8");
-    for (const text of ["Back to Recipes", "Save Draft", "Save Changes", "H.openExperiencePreview(", "H.previewPath({ mode: 'recipe'"]) {
+    for (const text of ["Back to Recipes", "Save Draft", "Save Changes", "H.openRecipePreview(editor.id, 'editor')"]) {
       expect(source).toContain(text);
     }
     const preview = readFileSync("docs/design/brand-hub-v1.1/engagement-preview.js", "utf8");
     expect(preview).toContain("H.consumerPreview(");
+    expect(preview).toContain("/brand/settings/preview");
   });
 });
 

@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Channel } from "../hommio/brand-console.js";
-import { listActiveCatalogProducts } from "../repositories/hommio-brand.repo.js";
-import { readRecipeContent, recipePublication, type RecipeView } from "../repositories/hommio-recipes.repo.js";
+import type { RecipeView } from "../repositories/hommio-recipes.repo.js";
 import { cardMediaUrl } from "./card-outbound.js";
 import { errorJson, json } from "./http.js";
 import { getRequestCustomerId } from "./tenant-context.js";
@@ -18,33 +17,16 @@ const previews = new Map<string, {
   expiresAt: number;
 }>();
 
-export async function editedRecipePreview(body: Record<string, unknown>, customerId: number, channel: Channel): Promise<RecipeView> {
-  const publication = recipePublication({ ...body, id: null, enabled: false });
-  const productIds = [...new Set(publication.p_ingredients.flatMap(row => row.productId ? [row.productId] : []))];
-  const products = await listActiveCatalogProducts(customerId, channel, productIds);
-  const view = readRecipeContent({
-    id: "draft", title: publication.p_title || "Untitled recipe", body: publication.p_body,
-    imageUrl: publication.p_image_url, enabled: true,
-    ingredients: publication.p_ingredients.map(row => {
-      const product = products.find(candidate => candidate.id === row.productId);
-      return { name: row.name, amount: row.amount, aliases: row.aliases, hint: row.hint,
-        product: product ? { id: product.id, title: product.title, imageUrl: product.image_url, price: null, url: null } : null };
-    }),
-  }, true);
-  return { ...view, enabled: false, ingredients: view.ingredients.filter((_, index) => view.content?.ingredients[index]?.name) };
-}
-
-export function createRecipePreview(customerId: number, channel: Channel, brand: string, recipe: RecipeView, previewSn = "") {
+export function createRecipePreview(customerId: number, channel: Channel, brand: string, recipe: RecipeView) {
   const now = Date.now();
   for (const [sn, entry] of previews) if (entry.expiresAt <= now) previews.delete(sn);
-  const existing = previews.get(previewSn);
-  if (existing && (existing.customerId !== customerId || existing.channel !== channel)) return null;
-  if (!existing && previews.size >= previewLimit) previews.delete(previews.keys().next().value!);
-  const sn = existing ? previewSn : previewPrefix + randomUUID().toUpperCase();
+  if (previews.size >= previewLimit) previews.delete(previews.keys().next().value!);
+  const sn = previewPrefix + randomUUID().toUpperCase();
   const { content: _admin, imageUrl, ingredients, ...view } = recipe;
   previews.set(sn, {
     customerId, channel, brand, expiresAt: now + previewLifetime,
-    recipe: { ...view, title: view.title || "Untitled recipe", imageUrl: cardMediaUrl(imageUrl),
+    // The consumer hides disabled recipes. This flag belongs to the preview copy.
+    recipe: { ...view, enabled: true, title: view.title || "Untitled recipe", imageUrl: cardMediaUrl(imageUrl),
       ingredients: ingredients.map(({ product, ...ingredient }) => ({ ...ingredient,
         ...(ingredient.imageUrl && { imageUrl: cardMediaUrl(ingredient.imageUrl) }),
         product: product && { ...product, imageUrl: cardMediaUrl(product.imageUrl), url: null },
@@ -69,7 +51,7 @@ export async function serveRecipePreview(req: IncomingMessage, res: ServerRespon
   } else if (action === "home") {
     json(res, 200, { sn, channel: entry.channel, brand: entry.brand, banners: [], products: [] });
   } else if (action === "shopping") {
-    json(res, 200, { items: [], recipes: [entry.recipe], recommendations: [] });
+    json(res, 200, { sn, channel: entry.channel, brand: entry.brand, items: [], recipes: [entry.recipe], recommendations: [] });
   } else {
     errorJson(res, 404, "This preview only shows the recipe.");
   }

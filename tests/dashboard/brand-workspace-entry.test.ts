@@ -43,6 +43,20 @@ it("returns no workspace if session verification fails", async () => {
   expect(res.getHeader("Cache-Control")).toContain("no-store");
 });
 
+it("loads the recipe preview workspace when Settings Preview opens directly with a recipe ID", async () => {
+  vi.mocked(getCurrentCustomer).mockResolvedValueOnce(identity);
+  const res = response();
+  await serveStatic("/brand/settings/preview", res, new URLSearchParams({
+    mode: "recipe", id: "11111111-2222-4333-8444-555555555555",
+  }), request);
+  expect(res.statusCode).toBe(200);
+  const html = String(vi.mocked(res.end).mock.calls[0][0]);
+  expect(html).toContain('src="./engagement-preview.js"');
+  expect(html).toContain('src="./consumer-preview.js"');
+  expect(html).toContain("window.takeInitialRecipePreview");
+  expect(html).not.toContain('id="preloaded-for-you"');
+});
+
 it("reuses the authenticated Banner first read when opening Audience directly", async () => {
   const id = "11111111-2222-4333-8444-555555555555";
   const customer = { ...identity.customer, auth_user_id: identity.authUser.id };

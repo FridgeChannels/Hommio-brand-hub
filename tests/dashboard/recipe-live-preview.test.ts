@@ -50,13 +50,15 @@ it("serves a saved draft in the consumer recipe route only for the signed-in bra
   const sn = preview.payload.sn;
   expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_recipe_library", { p_customer: 824, p_channel: "amazon", p_admin: true });
   expect(await read(sn, "")).toMatchObject({ status: 200, payload: { sn, channel: "amazon", banners: [], products: [] } });
-  expect(await read(sn, "/shopping")).toMatchObject({ status: 200, payload: { items: [], recipes: [savedRecipe] } });
+  expect(await read(sn, "/shopping?view=list")).toMatchObject({ status: 200, payload: {
+    sn, brand: "Brand", channel: "amazon", items: [], recipes: [{ ...savedRecipe, enabled: true }],
+  } });
   expect((await read(sn, "/shopping", 999)).status).toBe(404);
   expect((await read(sn, "/shopping", 824, "POST")).status).toBe(403);
   expect(rpc).toHaveBeenCalledTimes(1);
 });
 
-it("renders current unpublished edits, without saving, publishing or showing placeholder ingredients", async () => {
+it("requires a saved recipe instead of an editor snapshot", async () => {
   mocks.customer.mockImplementation(async (req: IncomingMessage) => Number(req.headers["x-test-customer"]));
   mocks.db.mockClear();
   const preview = await create({
@@ -66,13 +68,7 @@ it("renders current unpublished edits, without saving, publishing or showing pla
       { name: "Yogurt", quantity: "0.5", unit: "Cup", aliases: [], productId: "", imageUrl: "https://example.test/ingredient.webp" },
     ], instructions: ["Stir thoroughly."] },
   });
-  expect(preview.status).toBe(200);
-  const shopping = await read(preview.payload.sn, "/shopping");
-  expect(shopping).toMatchObject({ status: 200, payload: { recipes: [{
-    id: preview.payload.recipeId, title: "Unsaved bowl", body: "An unsaved description.\n\n1. Stir thoroughly.",
-    ingredients: [{ name: "Yogurt", amount: "½ Cup", imageUrl: "https://example.test/ingredient.webp" }],
-  }] } });
-  expect(shopping.payload.recipes[0].ingredients).toHaveLength(1);
+  expect(preview).toMatchObject({ status: 400, payload: { error: "Save this recipe to preview it." } });
   expect(mocks.db).not.toHaveBeenCalled();
 });
 
@@ -95,17 +91,20 @@ it("shows uploaded ingredient photos in a saved DTC draft preview", async () => 
   }] } });
 });
 
-it("refreshes an existing preview without changing a second preview or another brand’s snapshot", async () => {
-  const payload = { channel: "dtc", title: "Initial draft",
-    content: { ingredients: [], instructions: [] } };
+it("reopens the latest saved recipe in a new session for its owner and channel", async () => {
+  let recipe = savedRecipe;
+  const rpc = vi.fn().mockImplementation(async (_name, params) => ({
+    data: params.p_customer === 824 && params.p_channel === "dtc" ? [recipe] : [], error: null,
+  }));
+  mocks.customer.mockImplementation(async (req: IncomingMessage) => Number(req.headers["x-test-customer"]));
+  mocks.db.mockReturnValue({ rpc });
+  const payload = { channel: "dtc", id: recipeId };
   const first = await create(payload);
-  const second = await create({ ...payload, title: "Modal copy" });
-  const update = { ...payload, title: "Edited draft", previewSn: first.payload.sn };
-  const refreshed = await create(update);
-  expect(refreshed.payload.sn).toBe(first.payload.sn);
-  expect(await read(first.payload.sn, "/shopping")).toMatchObject({ payload: { recipes: [{ title: "Edited draft" }] } });
-  expect(await read(second.payload.sn, "/shopping")).toMatchObject({ payload: { recipes: [{ title: "Modal copy" }] } });
-  expect((await create(update, "dtc", 999)).status).toBe(404);
-  expect((await create({ ...update, channel: "amazon" }, "amazon")).status).toBe(404);
-  expect(await read(first.payload.sn, "/shopping")).toMatchObject({ payload: { recipes: [{ title: "Edited draft" }] } });
+  recipe = { ...recipe, title: "Updated saved recipe", enabled: true };
+  const refreshed = await create(payload);
+  expect(refreshed.payload.sn).not.toBe(first.payload.sn);
+  expect(await read(first.payload.sn, "/shopping")).toMatchObject({ payload: { recipes: [{ title: "Saved bowl" }] } });
+  expect(await read(refreshed.payload.sn, "/shopping")).toMatchObject({ payload: { recipes: [{ title: "Updated saved recipe" }] } });
+  expect((await create(payload, "dtc", 999)).status).toBe(404);
+  expect((await create({ ...payload, channel: "amazon" }, "amazon")).status).toBe(404);
 });

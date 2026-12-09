@@ -5,7 +5,7 @@ import { isUuid, listActiveCatalogProducts, listCampaignProducts } from "../repo
 import { recipeLibrary, recipePublication } from "../repositories/hommio-recipes.repo.js";
 import { findIngredientImage, maxRecipeImageBytes, suggestRecipeDescription, uploadRecipeCover, uploadRecipeIngredientImage } from "../services/recipe-media.service.js";
 import { cardMediaUrl } from "./card-outbound.js";
-import { createRecipePreview, editedRecipePreview } from "./recipe-preview.js";
+import { createRecipePreview } from "./recipe-preview.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { isReadonlyWorkspaceRequest } from "../lib/auth/getCurrentCustomer.js";
@@ -76,19 +76,20 @@ export async function handleAdminRecipesApi(
       if (url.searchParams.get("scope") === "preview") {
         const body = await readJsonBody<Record<string, unknown>>(req, 128 * 1024);
         if (!body || body.channel !== channel) throw new Error("Choose the recipe’s sales channel");
-        const recipe = body.content ? await editedRecipePreview(body, customerId, channel)
-          : (await recipeLibrary(customerId, channel, true))?.find(row => row.id === body.id);
+        if (typeof body.id !== "string" || !isUuid(body.id) || body.content !== undefined) {
+          errorJson(res, 400, "Save this recipe to preview it.");
+          return true;
+        }
+        const recipe = (await recipeLibrary(customerId, channel, true))?.find(row => row.id === body.id);
         if (!recipe) {
           errorJson(res, 404, "Recipe is unavailable on this channel.");
           return true;
         }
         const preview = createRecipePreview(customerId, channel,
-          typeof body.brand === "string" ? body.brand.slice(0, 100) || "Brand" : "Brand", recipe,
-          typeof body.previewSn === "string" && body.content ? body.previewSn.toUpperCase() : undefined);
+          typeof body.brand === "string" ? body.brand.slice(0, 100) || "Brand" : "Brand", recipe);
         let origin: string | undefined;
         try { origin = consumerOrigin(); } catch { /* The preview host handles configuration errors. */ }
-        if (preview) json(res, 200, { ...preview, origin });
-        else errorJson(res, 404, "Recipe preview is unavailable on this channel.");
+        json(res, 200, { ...preview, origin });
         return true;
       }
       await assertRequestCanWriteConfig(req, res);

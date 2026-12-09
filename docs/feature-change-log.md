@@ -5290,3 +5290,19 @@
 
 - 需求与规格。按 Settings → Preview 批注隐藏 DTC 和 Amazon 的 Banner Draft 下拉框。核对并取代「F05 Preview 的 Banner Draft 标签」及「F05 Preview 下拉框默认样式」中的草稿下拉框决定。Audience 与 Banner 编辑器的 Open preview 快照入口沿用，已登记开发清单与本版范围。
 - 失败测试。4180 的 VOLTERRA DTC 实际页面有一个 Banner Draft 下拉框，浏览器的零控件断言按预期失败。已在 `profile-preview-layout.check.cjs` 加入两渠道的相同断言。独立 Chrome 进程启动被当前执行环境拒绝。
+
+2026-12-09 · F03 已保存食谱进入 Settings → Preview。按页头按钮批注，将食谱预览统一接到侧栏 Settings → Preview，并沿用前序要求，只显示已保存版本。取代 12 月 3 日编辑器打开未保存快照及旧上下文页的约定。开发清单和本版范围已登记。
+2026-12-09 · F03 食谱预览回归先失败。4180 受控 Chrome 实点后仍进入 /brand/magnets/context-preview。接口测试显示临时清单缺品牌、渠道和预览号，草稿仍被消费者过滤，旧接口还接受未保存快照。
+2026-12-09 · F03 食谱预览实现。Recipes 的页头及行操作传已保存 ID 到 Settings Preview。浏览器未保存时禁用按钮；服务端拒绝编辑快照，临时只读清单补齐身份及草稿可渲染标记。更新消费者合同及库表用法。预览直达在静态页启动同一个已鉴权请求，Settings 默认 For You 继续沿用原读取。
+2026-12-09 · F03 食谱预览实操。4180 VOLTERRA DTC 已发布的 Orange Equinox 实际手机框显示保存数据；确认侧栏选中、刷新仍是同一道食谱、返回编辑、修改置灰、丢弃后恢复。消费者 5173 按交接约定恢复到同一 4180 代理。编辑页已存名称直达／列表切入 396／491 ms，点击到预览标题 561 ms，提前读取后直达 975／703／627 ms。草稿用受控写入和消费者页面验收。
+2026-12-09 · F03 食谱预览验证。Recipes 定向 Chromium 7 项、定向 Vitest 69 项、类型检查及差异检查通过。扩展 Survey 案例在点击单选时偶发失效，随后复测在受众试算 POST 的原断言失败，加载修改前 engagement-preview.js 的对照也复现试算 POST 断言失败。
+
+2026-12-09 · F03 食谱列表行 Preview 使用标准地址。按列表批注明确 `/brand/settings/preview` 无 URL 参数。细化上一条「已保存食谱进入 Settings → Preview」的行菜单地址，保留所选已保存食谱、刷新及 Back to Recipes。开发清单及本版范围已登记。
+2026-12-09 · F03 列表标准地址回归先失败。4180 受控 Chromium 点击行菜单，实际地址带 mode、id 和 from，预期为 /brand/settings/preview。
+2026-12-09 · F03 列表标准地址实现。行菜单经 Hub 导航将所选食谱、品牌和渠道记入当前浏览记录，URL 使用 Settings Preview 原地址。刷新按浏览记录提前读取并加载共享食谱预览，默认 For You 不使用行选择。已同步消费者接口说明和菜单范围。
+2026-12-09 · F03 列表标准地址实操及验证。4180 VOLTERRA DTC 实际打开 Orange Equinox，验证无参数地址、侧栏选中、刷新、回到 Recipes、直接侧栏打开 For You。独立标签点击／两次刷新为 869／996／1040 ms，含浏览器控制耗时。另一次刷新超过一秒。7 项食谱 Chromium 及最后变更后定向复跑通过，66 项 Vitest、类型、脚本语法和差异检查通过。
+
+2026-12-09 · F03 编辑页 Preview 使用标准地址。按编辑页页头批注沿用列表行的 /brand/settings/preview 无参数入口。开发清单和本版范围已登记，编辑页需先保存，返回同一食谱。
+2026-12-09 · F03 编辑页标准地址回归先失败。4180 受控 Chromium 点击编辑页的 Preview，实际地址仍带 mode 和 id，与指定地址不符。
+2026-12-09 · F03 编辑页标准地址实现。编辑页和列表共用 Settings Preview 导航状态，额外记下入口，以返回正确编辑页或列表。旧的带食谱 ID 深链继续读取。消费者接口说明已同步。
+2026-12-09 · F03 编辑页标准地址实操及验证。4180 VOLTERRA DTC 的 Orange Equinox 点击后在指定无参数地址出现，刷新及返回实操通过，试改描述时 Preview 置灰、丢弃后恢复。点击 942 ms，刷新 1105／1099 ms，含浏览器开销。7 项食谱 Chromium、66 项 Vitest、类型、语法及差异检查通过。

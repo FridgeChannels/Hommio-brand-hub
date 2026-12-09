@@ -17,7 +17,7 @@ const labelAttrs = (id, label, attrs) => 'aria-label="' + label + '" aria-descri
 const section = (title, content, footer = '') => '<section class="panel recipe-section"><h2>' + title + '</h2>' + content + footer + '</section>';
 const rowButton = (label, command, row, options = {}) => button(label, command, { ...options, attrs: { ...options.attrs, 'data-key': row.key } });
 
-let editor, list, leave, parkedEditor, dragging, sequence = 0;
+let editor, list, leave, dragging, sequence = 0;
 const makeKey = () => 'row-' + ++sequence;
 const blankIngredient = () => ({ key: makeKey(), name: '', quantity: '', unit: '', note: '', aliases: [], productId: '', hint: '', imageUrl: null });
 const step = (description = '') => ({ key: makeKey(), description });
@@ -178,18 +178,6 @@ function recipePayload(context) {
   } };
 }
 
-function openRecipeDraft() {
-  if (!editor || editor.saving || recipeUploadPending(editor)) return;
-  const { channel } = editor;
-  const payload = recipePayload(editor);
-  parkedEditor = { path: H.ctx.path, editor };
-  H.openExperiencePreview({ label: 'Recipe draft', open: async () => {
-    const { sn, recipeId, origin } = await request(channel, '&scope=preview', { ...payload, brand: H.previewBrand().name });
-    if (!sn || !recipeId) throw new Error('Could not open the consumer recipe. Try again.');
-    return { path: '/p/' + encodeURIComponent(sn) + '/shopping/recipes/' + encodeURIComponent(recipeId), origin };
-  } }, true);
-}
-
 function editorFields(model) {
   const desc = field('recipe-description', 'Description', textarea('recipe-description', 'description', model.description,
     labelAttrs('recipe-description', 'Description', 'rows="3" maxlength="250"')));
@@ -323,19 +311,16 @@ function drawRows(kind, focusId) {
   if (focusId) byId(focusId)?.focus({ preventScroll: true });
 }
 
-function editorHeader(published) {
-  return '<div id="recipe-editor-actions" class="recipe-editor-actions" role="group" aria-label="Recipe actions">' +
-    button(published ? 'Save Changes' : 'Save Draft', 'recipe-save', { variant: published ? 'primary' : 'secondary', attrs: { id: 'recipe-save' } }) +
-    button('Preview', 'recipe-open-preview', { attrs: { id: 'recipe-preview' } }) +
-    (published ? '' : button('Publish', 'recipe-publish', { variant: 'primary', attrs: { id: 'recipe-publish' } })) + '</div>';
+function editorActions(published) {
+  return button(published ? 'Save Changes' : 'Save Draft', 'recipe-save', { variant: published ? 'primary' : 'secondary', attrs: { id: 'recipe-save' } }) +
+    (published ? '' : button('Publish', 'recipe-publish', { variant: 'primary', attrs: { id: 'recipe-publish' } }));
 }
 
 function mountEditor(root, record, channel) {
-  const parked = parkedEditor?.path === H.ctx.path && parkedEditor.editor.channel === channel ? parkedEditor.editor : null;
-  if (parked) parkedEditor = null;
-  editor = parked ? { ...parked, root } : { root, channel, id: record?.id, published: Boolean(record?.enabled),
+  editor = { root, channel, id: record?.id, published: Boolean(record?.enabled),
     data: formData(record, !record), upload: {}, assets: new Map(), dirty: false, saving: false };
-  root.innerHTML = editorHeader(editor.published) + error('recipe-save-error') +
+  byId('recipe-editor-actions').innerHTML = editorActions(editor.published);
+  root.innerHTML = error('recipe-save-error') +
     '<div class="recipe-workspace"><form id="recipe-form" novalidate><fieldset id="recipe-fields">' +
     editorFields(editor.data) +
     section('Ingredients', error('recipe-ingredients-error') + '<div id="recipe-ingredients" class="recipe-rows"></div>',
@@ -352,7 +337,7 @@ function mountEditor(root, record, channel) {
 
 async function loadEditor(root, id) {
   const channel = H.channel();
-  if (!id || (parkedEditor?.path === H.ctx.path && parkedEditor.editor.channel === channel)) return mountEditor(root, null, channel);
+  if (!id) return mountEditor(root, null, channel);
   root.innerHTML = '<p role="status">Loading recipe…</p>';
   try {
     const record = await readRecipe(channel, id);
@@ -394,14 +379,20 @@ H.page(base, path => {
   if (path === base) return H.head({ title: 'Recipes', desc: 'Create and manage recipes for your customers.', actions: createLink(),
     filters: statusFilter, search: H.pageSearch('Search recipes','recipe-filter',{attrs:{disabled:true,'aria-controls':'recipe-page'}}) }) + '<div id="recipe-page"></div>';
   if (path === base + '/new' || editId(path))
-    return H.head({ title: path.endsWith('/new') ? 'Create Recipe' : 'Edit Recipe', back: H.backLink('Back to Recipes', base) }) + '<div id="recipe-page"></div>';
+    return H.head({ title: path.endsWith('/new') ? 'Create Recipe' : 'Edit Recipe', back: H.backLink('Back to Recipes', base),
+      preview: { action: 'recipe-open-preview', attrs: { id: 'recipe-preview', disabled: true, 'aria-describedby': 'recipe-preview-hint' } },
+      actions: '<span id="recipe-preview-hint" class="small muted" hidden>Save this recipe to preview it.</span>' +
+        '<div id="recipe-editor-actions" class="recipe-editor-actions" role="group" aria-label="Recipe actions"></div>' }) + '<div id="recipe-page"></div>';
   return H.empty('Recipe unavailable', 'Open an existing recipe or create a new one.', H.backLink('Back to Recipes', base, { iconOnly: false }));
 });
 H.afterRender(loadPage);
 H.action('recipe-retry', loadPage);
 H.action('recipe-filter', listRows);
-H.action('recipe-open-preview', openRecipeDraft);
-H.action('recipe-list-preview', el => H.go(H.previewPath({ mode: 'recipe', id: el.dataset.id })));
+H.action('recipe-open-preview', () => {
+  if (!editor?.id || editor.dirty || editor.saving || recipeUploadPending(editor)) return;
+  H.openRecipePreview(editor.id, 'editor');
+});
+H.action('recipe-list-preview', el => H.openRecipePreview(el.dataset.id, 'list'));
 
 function setError(id, message) {
   const target = byId(id);
@@ -416,8 +407,10 @@ function setError(id, message) {
 function updateActions() {
   if (!editor) return;
   const disabled = Boolean(editor.saving || recipeUploadPending(editor));
+  const needsSave = !editor.id || editor.dirty;
   byId('recipe-save').disabled = disabled;
-  byId('recipe-preview').disabled = disabled;
+  byId('recipe-preview').disabled = disabled || needsSave;
+  byId('recipe-preview-hint').hidden = !needsSave;
   if (byId('recipe-publish')) byId('recipe-publish').disabled = disabled;
   const saveOnLeave = document.querySelector('#overlay[open] [data-do="recipe-save-leave"]');
   if (saveOnLeave) saveOnLeave.disabled = disabled;
@@ -425,6 +418,7 @@ function updateActions() {
 
 function edited() {
   editor.dirty = true;
+  updateActions();
 }
 
 function lookupRow(key, editorState = editor) {

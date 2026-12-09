@@ -312,9 +312,9 @@ Recipes V1.0 的正式 `/shopping` 响应保留旧的 `body`、`ingredients[].am
 
 ### Brand Hub 的食谱预览
 
-登录品牌在 `POST /api/admin/recipes?view=published&scope=preview&channel=dtc|amazon` 提交已保存的食谱 ID 或当前编辑快照。响应 `sn` 和 `recipeId`，沿同一消费者项目的 `/p/:sn/shopping/recipes/:recipeId` 路由显示。临时预览号只在当前服务进程存活 5 分钟，读取时仍校验该浏览器已登录同一品牌。只提供首页和购物清单的预览读取，模拟卡为空清单，顾客事件丢弃，清单写入拒绝。购买跳转仅在正式登记卡流程使用。Brand Hub 的手机预览使用品牌后台与消费者同主机的 4180／5173 联调方式。
+登录品牌在 `POST /api/admin/recipes?view=published&scope=preview&channel=dtc|amazon` 提交当前渠道已保存的食谱 ID。响应 `sn` 和 `recipeId`，沿同一消费者项目的 `/p/:sn/shopping/recipes/:recipeId` 路由显示。临时预览号只在当前服务进程存活 5 分钟，读取时仍校验该浏览器已登录同一品牌。只提供首页和购物清单的预览读取。购物清单响应包含预览号、品牌、渠道和模拟空清单。已保存草稿在当前预览会话以可渲染食谱返回。顾客事件丢弃，清单写入拒绝。购买跳转仅在正式登记卡流程使用。Brand Hub 的手机预览使用品牌后台与消费者同主机的 4180／5173 联调方式。
 
-Recipes 列表打开已保存食谱，编辑器打开当前快照，两者都在各自入口打开的只读手机框显示。链接使用临时预览号打开同一个真实食谱路由。编辑器返回时恢复未保存的表单。
+Recipes 列表和已保存编辑器都进入 Settings → Preview 的 `/brand/settings/preview`，从当前浏览记录取得所选食谱 ID 和入口。已有 `mode=recipe&id=…` 地址仍可打开。刷新按当前授权重新创建预览会话，返回编辑时重新读取已保存版本。编辑器有未保存修改时提示先保存。
 
 ### 2026-12-03 · Quikr 已登记卡品牌知识文档
 登记卡 POST /api/consumer/cards/:sn/quikr 返回 found、explanation、result、results、autoNavigate=false 和 cancelApiCalled=false。results 每项有 id、source、title、url，可带依据 evidence。空 URL 的商品仍可展示规格。只有后台认可的外部地址才有可点击链接。活动使用该卡首页，DTC 券使用本卡券包，订阅及物流交由品牌页面校验身份。菜单 GET ?view=menu 单次读取登记身份和快捷名称。正式消费者构建沿用 VITE_HOMMIO_CARD_ENTRY=true。Shopify 导入保留公开商品描述、全部选项与变体，支持可选公开 hommio.public_specifications 文本规格。

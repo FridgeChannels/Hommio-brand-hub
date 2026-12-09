@@ -93,9 +93,11 @@ export async function serveStatic(
       res.end();
       return true;
     }
-    const initialPreview = route === "/brand/settings/preview"
+    const recipePreview = route === "/brand/settings/preview" && query.get("mode") === "recipe";
+    const profilePreview = route === "/brand/settings/preview" && !recipePreview;
+    const initialPreview = profilePreview
       ? readProfileScene(Number(current.customer.id), profileInput({channel:activeChannel}), current.authUser.id).catch(() => null) : null;
-    const prefetch = (["/brand/settings/for-you", "/brand/magnets/context-preview", "/brand/resources/products", "/brand/resources/quikr", "/brand/resources/community", "/brand/resources/surveys", "/brand/resources/points", "/brand/resources/segments", "/brand/resources/membership", "/brand/analytics"].includes(route)
+    const prefetch = (route === "/brand/settings/preview" || ["/brand/settings/for-you", "/brand/magnets/context-preview", "/brand/resources/products", "/brand/resources/quikr", "/brand/resources/community", "/brand/resources/surveys", "/brand/resources/points", "/brand/resources/segments", "/brand/resources/membership", "/brand/analytics"].includes(route)
       || route === "/brand/magnets/publications" || route === "/brand/resources/recipes" || /^\/brand\/resources\/recipes\/[^/]+\/edit$/.test(route) || route === "/brand/resources/rewards"
       || /^\/brand\/magnets\/campaigns(?:\/|$)/.test(route)
       || /^\/brand\/(?:orders|magnets\/batches)(?:\/|$)/.test(route)
@@ -111,14 +113,15 @@ export async function serveStatic(
     res.writeHead(200, { "Content-Type": MIME_TYPES[".html"] });
     let previewOrigin = "";
     try { previewOrigin = consumerOrigin(); } catch { /* Preview reports missing deployment configuration. */ }
-    // Direct Preview needs only the common shell and its own controls. Other routes
-    // load their complete workspace document via ordinary same-origin navigation.
-    const pageHtml = route === "/brand/settings/preview" ? html
+    // The default For You preview uses a lightweight shell. Recipe previews use
+    // the shared contextual preview renderer from the complete workspace.
+    const pageHtml = profilePreview ? html
       .replace(/<script (?:defer|type="module") src="\.\/(?!hub\.js"|profile-preview\.js")[^"]+"><\/script>/g, "")
       .replace(/<link rel="stylesheet" href="\.\/(?!tokens\.css"|hub\.css"|profile-preview\.css")[^"]+">/g, "")
       .replace(/<script defer src="\.\/(?:hub|profile-preview)\.js"><\/script>/g,"")
       .replace("<body>", () => '<body data-preview-document>' + (previewOrigin ?
-        `<iframe id="preloaded-for-you" hidden title="Consumer For You" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="origin" src="${previewOrigin}/for-you-preview.html"></iframe>` : "")) : html;
+        `<iframe id="preloaded-for-you" hidden title="Consumer For You" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="origin" data-src="${previewOrigin}/for-you-preview.html"></iframe>` +
+        '<script>if(!window.takeInitialRecipePreview){const frame=document.getElementById("preloaded-for-you");frame.src=frame.dataset.src}</script>' : "")) : html;
     const initialCampaignScript = initialCampaign?.channel === activeChannel
       ? `<script id="initial-banner-detail" type="application/json">${JSON.stringify(initialCampaign).replace(/</g,"\\u003c")}</script>` : "";
     const shell = pageHtml.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}"><meta name="hommio-consumer-origin" content="${previewOrigin}">`)
@@ -130,7 +133,7 @@ export async function serveStatic(
       // Warm the real consumer frame and static shell while the one authenticated read is in flight.
       res.write(shell.slice(0,shell.lastIndexOf("</body>")) +
         `<script>window.initialProfileChannel="${activeChannel}";window.initialProfileScene=new Promise(resolve=>window.resolveInitialProfile=resolve)</script>` +
-        '<script src="./hub.js"></script><script src="./profile-preview.js"></script><script>window.Hub.render()</script>');
+        '<script src="./hub.js"></script><script src="./profile-preview.js"></script><script>window.Hub.startPreviewDocument()</script>');
       const scene=await initialPreview;
       const data=scene ? JSON.stringify(scene).replace(/</g,"\\u003c") : "";
       res.end(`<script>window.resolveInitialProfile(${data||"null"});delete window.resolveInitialProfile</script></body></html>`);
