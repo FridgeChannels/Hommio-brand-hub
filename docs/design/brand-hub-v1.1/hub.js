@@ -453,10 +453,13 @@
     const heading='<h1>'+providerText(title)+'</h1>';
     return back?'<div class="heading-title">'+back+heading+'</div>':heading;
   };
-  const head=({title,desc,back='',actions='',search='',filters=''})=>{
+  const head=({title,desc,back='',actions='',search='',filters='',preview})=>{
     const query=filters?'<div class="heading-query">'+filters+search+'</div>':search;
+    const previewControl=preview ? (preview.href ? link('Preview',preview.href,{variant:'secondary'}) :
+      button('Preview',preview.action,{variant:'secondary',attrs:preview.attrs})) : '';
     return '<header class="page-head"><div class="heading-row">'+headingTitle(title,back)+
-      ((query||actions)?'<div class="heading-actions">'+query+actions+'</div>':'')+'</div>'+(desc?'<p>'+providerText(desc)+'</p>':'')+'</header>';
+      ((query||previewControl||actions)?'<div class="heading-actions'+(previewControl?' heading-actions-with-preview':'')+'">'+
+        query+previewControl+actions+'</div>':'')+'</div>'+(desc?'<p>'+providerText(desc)+'</p>':'')+'</header>';
   };
   const empty=(title,desc,action='')=>'<section class="empty panel">'+icon('search',24)+'<h2>'+providerText(title)+'</h2><p>'+providerText(desc)+'</p>'+action+'</section>';
   const overlay=document.getElementById('overlay');
@@ -767,9 +770,9 @@
         .find(trigger=>trigger.getAttribute('aria-label')===label)?.focus({preventScroll:true});
     }
   }
-  function go(path, allowedToLeave=false){
+  function go(path, allowedToLeave=false, pageState){
     if(typeof path!=='string'||!path.startsWith('/brand/'))return;
-    if(!allowedToLeave&&navigationGuard?.(()=>go(path,true)))return;
+    if(!allowedToLeave&&navigationGuard?.(()=>go(path,true,pageState)))return;
     if(document.body.hasAttribute('data-preview-document')&&path.split('?')[0]!=='/brand/settings/preview'){location.assign(href(path));return;}
     const previous=ctx.path;
     const fromMobileMenu=document.body.classList.contains('nav-open');
@@ -777,7 +780,8 @@
     if(fromMobileMenu)setMobileNavigation(false,{restoreFocus:false});
     const target=href(path);
     const source=ctx.path+(ctx.query.size?'?'+ctx.query:'');
-    if(target!==(fileMode?'#':'')+source)history.pushState({hubChannel:currentChannel,hubBack:source},'',target);
+    if(target!==(fileMode?'#':'')+source)history.pushState({hubChannel:currentChannel,hubBack:source,pageState},'',target);
+    else if(pageState||history.state?.pageState)history.replaceState({...history.state,pageState},'',target);
     render();
     if(ctx.path!==previous)window.scrollTo(0,0);
     if(ctx.path!==previous||fromMobileMenu)document.getElementById('content').focus({preventScroll:true});

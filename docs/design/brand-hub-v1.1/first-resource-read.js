@@ -27,6 +27,24 @@
   if (page === '/brand/magnets/campaigns' && query.get('preview') === 'local') return;
   if (path === '/brand/setup-status' && query.has('setup_context')) return;
   const channel = window.brandChannel.read();
+  if (path === '/brand/settings/preview') {
+    const selection = history.state?.pageState?.recipePreview;
+    const selectedRecipe = selection?.channel === channel && selection.customerId === window.brandAccount?.customer?.id
+      ? selection.id : null;
+    const id = query.get('mode') === 'recipe' ? query.get('id') : selectedRecipe;
+    if (!id) return;
+    const url = '/api/admin/recipes?view=published&scope=preview&channel=' + channel;
+    const pending = fetch(url, {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, channel, brand: window.brandAccount?.customer?.nickname || 'Brand' }),
+    }).catch(() => null);
+    window.takeInitialRecipePreview = (recipeId, recipeChannel) => {
+      if (id !== recipeId || channel !== recipeChannel) return null;
+      delete window.takeInitialRecipePreview;
+      return pending;
+    };
+    return;
+  }
   if (channel === 'amazon' && ['/brand/settings/for-you','/brand/resources/membership','/brand/resources/points','/brand/resources/segments'].includes(page)) return;
   if (history.state?.hubChannel && history.state.hubChannel !== channel) return;
   function prefetchReads(urls) {

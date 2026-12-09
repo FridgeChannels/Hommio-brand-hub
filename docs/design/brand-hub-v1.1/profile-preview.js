@@ -6,11 +6,28 @@
   const negative=op=>['is_not','none','not_contains'].includes(op);
   let handoff, active;
   H.openProfilePreview=values=>{handoff={...values,channel:H.channel()}; H.go(path);};
+  const customerId=()=>window.brandAccount?.customer?.id;
+  H.openRecipePreview=(id,from)=>H.go(path,false,{recipePreview:{id,from,channel:H.channel(),customerId:customerId()}});
+  H.selectedRecipePreview=()=>{
+    const selection=history.state?.pageState?.recipePreview;
+    return selection?.channel===H.channel()&&selection.customerId===customerId()?selection:null;
+  };
+  H.startPreviewDocument=async()=>{
+    if(H.selectedRecipePreview()){
+      document.getElementById('preloaded-for-you')?.remove();
+      document.head.insertAdjacentHTML('beforeend','<link rel="stylesheet" href="./insights.css"><link rel="stylesheet" href="./engagement-preview.css">');
+      try{await Promise.all([import('./consumer-preview.js'),import('./engagement-preview.js')]);}
+      catch(error){console.error('Could not load recipe preview',error);}
+    }
+    H.render();
+  };
   const field=(name,input)=>'<label class="field"><span>'+h(name)+'</span>'+input.replace(/^<(select|input)\b/,'<$1 aria-label="'+h(name)+'"')+'</label>';
   const option=(id,label,selected)=>'<option value="'+h(id)+'"'+(id===selected?' selected':'')+'>'+h(label)+'</option>';
   const button=(name,action,{attrs,...options}={})=>H.button(name,'',{...options,attrs:{'data-pp':action,...attrs}});
   const spinner='<span class="ui-spinner" aria-hidden="true"></span>';
-  H.page(path,()=>H.head({crumb:'Settings',title:'Preview',desc:'See For You through the eyes of a cardholder.'})+
+  H.page(path,()=>H.ctx.query.get('mode')==='recipe'||H.selectedRecipePreview()
+    ?H.recipePreviewPage?.()??(H.head({title:'Preview'})+'<p role="alert">Could not open the recipe preview. Reload to try again.</p>')
+    :H.head({crumb:'Settings',title:'Preview',desc:'See For You through the eyes of a cardholder.'})+
     '<div class="pp-workspace"><div class="pp-layout" data-preview-root><section class="panel pp-profile" aria-labelledby="pp-profile-title">'+
     '<header class="panel-head"><h2 id="pp-profile-title">Cardholder profile</h2></header><div class="panel-body stack">'+
     '<div data-pp-audiences></div><div data-pp-drafts></div>'+

@@ -2,11 +2,13 @@
   const H = window.Hub;
   const { h } = H;
   const path = '/brand/magnets/context-preview';
+  const settingsPath = '/brand/settings/preview';
+  const recipesPath = '/brand/resources/recipes';
   const endpoint = '/api/admin/campaigns';
   const hosted = new URL(document.baseURI).pathname === '/brand-ui-assets/';
   const contexts = new Map();
   let state;
-  const brandName = () => window.brandAccount?.customer?.nickname || H.previewBrand().name;
+  const brandName = () => window.brandAccount?.customer?.nickname || H.previewBrand?.()?.name || 'Brand';
 
   H.previewPath = (query = {}) => {
     const params = new URLSearchParams(query);
@@ -19,9 +21,9 @@
     H.go(H.previewPath({ context: key, ...(context.campaignId ? { id: context.campaignId } : {}) }), preserveEditor);
   };
 
-  async function request(route, payload, signal) {
+  async function request(route, payload, signal, firstRead) {
     const url = route + (route.includes('?') ? '&' : '?') + 'channel=' + H.channel();
-    const initial = !payload && window.takeInitialBrandRead?.(url);
+    const initial = firstRead || (!payload && window.takeInitialBrandRead?.(url));
     const response = (initial && await initial) || await fetch(url, {
       credentials: 'same-origin', cache: 'no-store', signal,
       ...(payload ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) } : {}),
@@ -47,25 +49,35 @@
           (question.type === 'multiple_choice' ? 'checkbox' : 'radio') + '"> ' + h(option.label) + '</label>').join('') + '</fieldset>').join('') : '');
   }
 
-  function previewPage() {
+  function previewPage(inSettings = false) {
     const query = H.ctx.query;
     const requestedContext = contexts.get(query.get('context'));
     const context = requestedContext?.channel === H.channel() ? requestedContext : null;
     const back = context?.returnTo || ({
-      recipe: '/brand/resources/recipes',
+      recipe: recipesPath,
       community: '/brand/resources/community/library',
       reorder: '/brand/magnets/batches',
     })[query.get('mode')];
-    return H.head({ title: 'Preview', back: back ? H.backLink('Back to editor', back) : '' }) +
+    const selection = inSettings ? H.selectedRecipePreview?.() : null;
+    const id = selection?.id || query.get('id');
+    const fromEditor = inSettings && id && (selection ? selection.from === 'editor' : query.get('from') !== 'list');
+    const backLabel = fromEditor ? 'Back to editor' : 'Back to Recipes';
+    const backLink = inSettings
+      ? H.link(backLabel, fromEditor ? recipesPath + '/' + encodeURIComponent(id) + '/edit' : recipesPath, {
+        icon: 'arrow-left', iconOnly: true, attrs: { title: backLabel },
+      })
+      : back && H.backLink('Back to editor', back);
+    return H.head({ title: 'Preview', back: backLink || '' }) +
       '<div data-ep-result aria-live="polite"></div>';
   }
+  H.recipePreviewPage = () => previewPage(true);
 
   function paint(target) {
     if (!target?.isConnected || !state) return;
     const { error, result, pending, context } = state;
     if (result) {
-      const brand = result.appearance || { ...H.previewBrand(), name: brandName() };
-      const note = context?.label || (result.path?.endsWith('/community') ? 'Community' : 'Read-only preview');
+      const brand = result.appearance || { ...H.previewBrand?.(), name: brandName() };
+      const note = result.label || context?.label || (result.path?.endsWith('/community') ? 'Community' : 'Read-only preview');
       target.innerHTML = H.consumerPreview(brand, 'Live preview', note, null, { inline: true, ...result });
     } else {
       target.innerHTML = '<section class="panel ep-empty"><h2>Live preview</h2><p' + (error ? ' role="alert"' : ' role="status"') + '>' +
@@ -107,7 +119,7 @@
   function start(query) {
     if (state.initialized) return;
     if (state.context) { void open(state.context); return; }
-    if (query.has('context')) {
+    if (query.has('context') && H.ctx.path !== settingsPath) {
       Object.assign(state, { initialized: true, error: 'Reopen the preview from its source page.' });
       return;
     }
@@ -131,13 +143,14 @@
       } });
       return;
     }
-    if (query.get('mode') === 'recipe' && query.get('id')) {
-      const id = query.get('id');
+    const id = state.recipeId || (query.get('mode') === 'recipe' && query.get('id'));
+    if (id) {
       void open({ open: async signal => {
+        const channel = H.channel();
         const { sn, recipeId, origin } = await request('/api/admin/recipes?view=published&scope=preview',
-          { id, channel: H.channel(), brand: brandName() }, signal);
+          { id, channel, brand: brandName() }, signal, window.takeInitialRecipePreview?.(id, channel));
         if (!sn || !recipeId) throw new Error('This recipe is unavailable for preview.');
-        return { path: '/p/' + encodeURIComponent(sn) + '/shopping/recipes/' + encodeURIComponent(recipeId), origin };
+        return { path: '/p/' + encodeURIComponent(sn) + '/shopping/recipes/' + encodeURIComponent(recipeId), origin, label: 'Saved recipe' };
       } });
       return;
     }
@@ -150,7 +163,7 @@
       '<article><h2>' + h(post.name || post.title) + '</h2><p>' + h(post.content || post.body) + '</p></article>').join('') : '<p>No visible posts.</p>'),
   });
 
-  H.page(path, previewPage);
+  H.page(path, () => previewPage());
   H.afterRender(() => {
     const target = document.querySelector('[data-ep-result]');
     if (!target) {
@@ -158,11 +171,12 @@
       state = null;
       return;
     }
-    const route = H.href(path + (H.ctx.query.size ? '?' + H.ctx.query : ''));
-    if (!state || state.route !== route) {
+    const recipeId = H.ctx.path === settingsPath ? H.selectedRecipePreview?.()?.id : null;
+    const route = H.href(H.ctx.path + (H.ctx.query.size ? '?' + H.ctx.query : ''));
+    if (!state || state.route !== route || state.recipeId !== recipeId) {
       state?.controller?.abort();
-      const context = contexts.get(H.ctx.query.get('context'));
-      state = { route, context: context?.channel === H.channel() ? context : null };
+      const context = H.ctx.path === settingsPath ? null : contexts.get(H.ctx.query.get('context'));
+      state = { route, recipeId, context: context?.channel === H.channel() ? context : null };
     }
     start(H.ctx.query);
     paint(target);

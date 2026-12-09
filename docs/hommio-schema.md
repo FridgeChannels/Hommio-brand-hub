@@ -959,6 +959,8 @@ Survey 保护迁移兼容未安装 Campaign 交付表的数据库。有 `hommio_
 
 保存用现有发布 RPC；新版后台收到保存 ID 后独立刷新菜谱列表。单独下架按 `customer_id/channel/recipe_id` 更新 `hommio_recipe_channel.enabled=false`，之后可重新发布。购物项和清单推荐继续走各自现有接口。目标库需要先应用现有 `20261202230000_hommio_recipe_publication.sql`；后台会提示未部署的发布能力。
 
+Settings → Preview 的食谱模式使用品牌阅读权限，从 `hommio_recipe_library` 按当前品牌和渠道读取已保存食谱，支持草稿。临时预览响应让消费者模板渲染该食谱，渠道表继续保留该食谱实际的发布状态。
+
 Recipes 列表的 Publish 按钮读取同品牌、同渠道的已保存草稿，使用和编辑器相同的发布校验与 `hommio_save_recipe_publication` 事务。缺少必填内容的草稿转到编辑器补齐。
 
 `20261203105000_hommio_card_earn_page.sql` 已应用到共享库，新增仅服务角色可执行的只读函数 `hommio_card_earn_page`。在一次数据库请求内验证登记 DTC 磁贴并调用原 `hommio_earn_surveys`。无符合渠道的卡返回 null，已登记 DTC 且暂无问卷返回空数组。未新增表字段或写路径。
