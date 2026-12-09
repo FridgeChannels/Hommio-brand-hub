@@ -8,12 +8,12 @@
 .recipe-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .recipe-thumb{width:48px;aspect-ratio:4/3}
 .recipe-editor-actions{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--space-2);padding-block:var(--space-3);background:var(--paper);margin-bottom:var(--space-3)}
-.recipe-description-actions,.recipe-row-actions{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
+.recipe-row-actions{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
 .recipe-workspace{max-width:850px}
 #recipe-fields{display:grid;gap:var(--space-4);border:0;margin:0;padding:0;min-width:0}
 .recipe-section{display:grid;min-width:0;gap:var(--space-4);padding:var(--space-5)}
 .recipe-section h2{font-size:var(--text-h2);margin:0}
-.recipe-field,.recipe-description,.recipe-rows,.recipe-row{display:grid;gap:var(--space-2);min-width:0}
+.recipe-field,.recipe-rows,.recipe-row{display:grid;gap:var(--space-2);min-width:0}
 .recipe-field input,.recipe-field select,.recipe-field textarea{width:100%}
 .recipe-field textarea{resize:vertical}
 .recipe-field label small,.recipe-section-foot small,.recipe-upload small{color:var(--muted);font-size:var(--text-caption)}
@@ -27,10 +27,6 @@
 .recipe-ingredient-upload{padding:var(--space-3);background:var(--surface)}
 .recipe-ingredient-upload-fields{display:grid;gap:var(--space-1);min-width:0}
 .recipe-ingredient-photo{width:64px;aspect-ratio:1}
-.recipe-description-actions{justify-content:space-between}
-.recipe-description-actions>span{color:var(--muted);font-size:var(--text-caption)}
-.recipe-suggestion{padding:var(--space-3);border-radius:var(--radius-sm);background:var(--selected-background)}
-.recipe-suggestion p{margin:var(--space-2) 0}
 .recipe-error{margin:0;color:var(--error);font-size:var(--text-small)}
 #recipe-save-error:not([hidden]){margin-bottom:var(--space-3);padding:var(--space-3);background:var(--error-background);border-radius:var(--radius-sm)}
 #recipe-list-publish-error:not([hidden]){margin:0 var(--space-4) var(--space-3);padding:var(--space-3);background:var(--error-background);border-radius:var(--radius-sm)}

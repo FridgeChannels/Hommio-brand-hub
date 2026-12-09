@@ -5144,3 +5144,14 @@
 ### 2026-12-09 · F14 Audience 选项及匹配数超时修复
 
 - 需求与红测。4180 VOLTERRA DTC 的 Audience 加载失败。配置库只读复现，品牌 826 DTC 的目录和选项查询约 9.2 秒后以 SQLSTATE 57014 取消，行为筛选计数约 10 秒同样超时。全范围实际 3000 张，原计数耗时约 4.8 秒。检查查询计划后确认逐卡读取证据是主要瓶颈。已登记开发清单与本版范围。
+
+2026-12-09 · F03 移除食谱描述生成按钮。按 Edit Recipe 的 Description 批注移除 Generate with AI，取代 12 月 3 日「F03 Recipes 单页编辑与发布」的描述建议确认。开发清单和本版范围已登记。运营仍可手动输入并保存已有或新建食谱的描述。
+2026-12-09 · F03 描述按钮回归先失败。4180 受控 Chromium 打开已保存食谱，读到 1 个 Generate with AI 按钮，预期 0 个。`recipe-editor.check.cjs` 同时覆盖新建手填、手填后保存并读回和桌面布局。
+2026-12-09 · F03 描述按钮实现。recipe-editor.js 移除生成按钮、建议和相关前端事件，recipe-editor.css 清除对应样式。Description 继续使用共用表单字段，既有读取、保存及服务端合同沿用。
+2026-12-09 · F03 描述按钮实操。4180 VOLTERRA DTC 实际草稿的新建和编辑页均无 Generate with AI，手填新建描述后丢弃试填，原草稿 250 字符完整读回。首次通过浏览器刷新落到列表，随后直达编辑与列表进入都正常，已存描述可见的操作上界为 522／793 ms。受控 Chrome 手填、保存、重开读回通过，直达／列表切入 111／65 ms，覆盖 809、1280、1920 px 和 1150 px／150% 缩放。
+2026-12-09 · F03 描述按钮验证。`node --test docs/design/brand-hub-v1.1/recipe-editor.check.cjs` 6 项通过。`npm test -- tests/dashboard/recipe-editor.test.ts tests/dashboard/admin-recipes.test.ts` 8 项通过。`npm run typecheck`、脚本语法和差异检查通过。
+
+2026-12-09 · F03 食谱步骤操作图标。按 Cooking instructions 的 Step 2 批注，将步骤旁的上移、下移和删除文字换成上箭头、下箭头和叉号。细化 12 月 4 日「Recipes 展开步骤操作」的呈现，原方向可用条件、排序和删除确认沿用。开发清单和本版范围已登记。
+2026-12-09 · F03 步骤图标回归先失败。4180 受控 Chromium 断言单步操作只含图标，实际仍读到可见文字 Remove。
+2026-12-09 · F03 步骤图标实现。recipe-editor.js 复用 Hub 的 arrow-up、arrow-down 和 close，步骤按钮去除可见文字，保留具体步骤的可访问名称和悬停提示。食材菜单仍显示文字，排序及删除动作沿用。
+2026-12-09 · F03 步骤图标实操及验证。4180 VOLTERRA DTC 在第二步核对三个图标，Enter 下移后点击上移，并点叉号取消删除。重开仍是原五步。首个菜谱名直达／列表切入操作上界为 406／1123 ms，列表切入复测 454 ms，含浏览器控制耗时。`node --test docs/design/brand-hub-v1.1/recipe-editor.check.cjs` 6 项通过，涵盖首尾和单步、方向键图标、键盘激活、确认及取消删除、拖动和桌面缩放。`npm run typecheck`、脚本语法和差异检查通过。
