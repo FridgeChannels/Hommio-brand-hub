@@ -1134,7 +1134,7 @@ Excel 券复用 `fc_coupon_campaign`、`fc_coupon_code` 和 `hommio_coupon`。�
 
 `20261208032000_hommio_shopify_catalog_availability.sql` 更新商品状态。`customer_shopify_config.shop_domain` 改变时，在同一事务将归属不同店铺或无来源的旧 DTC Shopify 商品设为 `hommio_product.status = 'archived'`。迁移同时归档可由 `quikr_source` 确认的旧店数据及已存 Unlisted 数据。导入的 Shopify GID 与 `quikr_source` 取当前店铺，写入按同一绑定行加锁。每日完整 Active／Draft 快照归档当前店铺已消失的 Shopify ID，包括同步来源字段为空的历史 ID。已有 ID、商品内容和引用保留，归档时记录 `catalog_saved_at`，下次成功同步按来源状态恢复。归档行继续在后台显示状态。
 
-手工导入在 `shopify_source_fields.url` 记录 Shopify 实际返回的 Online Store URL。曾有源地址而后返回 null 代表撤下，手工导入及日同步归档该行并保留最后已验证的源地址作为判定依据。始终没有源地址的 Active 商品继续可展示详情。`hommio_product.url` 的商家保存值不参与判定。Shopify Unlisted 在手工导入时映射到 archived。非 Shopify 来源及 Amazon 沿用原逻辑。
+手工确认导入和复用同一写入逻辑的旧刷新及授权后初始同步，在 `hommio_product.title` 写入 Shopify 当前商品名，已存标签和购买地址沿用原有优先规则。手工导入在 `shopify_source_fields.url` 记录 Shopify 实际返回的 Online Store URL。曾有源地址而后返回 null 代表撤下，手工导入及日同步归档该行并保留最后已验证的源地址作为判定依据。始终没有源地址的 Active 商品继续可展示详情。`hommio_product.url` 的商家保存值不参与判定。Shopify Unlisted 在手工导入时映射到 archived。非 Shopify 来源及 Amazon 沿用原逻辑。
 
 ### hommio_brand_readonly_member
 

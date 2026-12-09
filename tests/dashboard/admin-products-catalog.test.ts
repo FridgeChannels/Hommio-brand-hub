@@ -162,7 +162,7 @@ it("accepts authenticated Amazon connection and sync commands only in that chann
   expect(amazon.connectAmazonCatalog).toHaveBeenCalledTimes(1);
 });
 
-it("imports only selected products from the confirmed Shopify revision", async () => {
+it("imports only selected products and replaces their stored names with the confirmed Shopify titles", async () => {
   readShopifyCatalog.mockResolvedValue({ revision: "shop-current", products: [
     { id: "real-product", title: "Catalog product" },
     { id: "another-product", title: "Another product" },
@@ -171,10 +171,14 @@ it("imports only selected products from the confirmed Shopify revision", async (
     expect((await call("POST", { action: "import", revision: "shop-current", productIds })).status).toBe(400);
   }
   expect(persist).not.toHaveBeenCalled();
-  readProducts.mockResolvedValue([{ id: "another-product", title: "Customized name", tags: [] }]);
+  readProducts.mockResolvedValue([{
+    id: "another-product", title: "Old name", tags: ["merchant-tag"], url: "https://brand.example/manual-link",
+  }]);
   expect(await call("POST", { action: "import", revision: "shop-current", productIds: ["another-product"] }))
     .toEqual({ status: 200, json: { count: 1, added: 0, updated: 1 } });
-  expect(persist).toHaveBeenCalledWith(824, [expect.objectContaining({ id: "another-product", title: "Customized name" })]);
+  expect(persist).toHaveBeenCalledExactlyOnceWith(824, [expect.objectContaining({
+    id: "another-product", title: "Another product", tags: ["merchant-tag"], url: "https://brand.example/manual-link",
+  })]);
 });
 
 it("reports mixed results only for selected products, including a product added back from draft", async () => {
@@ -190,7 +194,7 @@ it("reports mixed results only for selected products, including a product added 
   const selection = { action: "import", revision: "shop-current", productIds: ["existing", "reactivated"] };
   expect(await call("POST", selection)).toEqual({ status: 200, json: { count: 2, added: 1, updated: 1 } });
   expect(persist).toHaveBeenCalledExactlyOnceWith(824, [
-    expect.objectContaining({ id: "existing", title: "Customized title" }),
+    expect.objectContaining({ id: "existing", title: "Source title" }),
     expect.objectContaining({ id: "reactivated", status: "active" }),
   ]);
   persist.mockRejectedValueOnce(new Error("Write failed"));

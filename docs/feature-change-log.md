@@ -5647,3 +5647,30 @@
 - 实现。恢复同步前备份中 Banner Review、组件脚本、素材路由及其只读接口的接线。删除日志开关、监听、会话和写入路由，撤掉未执行的本地建表提案。消费者合同与字段文档已同步。
 - 实操与验证。4180 VOLTERRA DTC Product1 打开及切回 Review 均无日志开关，原日志路由实测 404。当前 5173 构建回退到静态封面，真实组件 CTA 待验。受控 Chrome 的 Shop now 打开及关闭详情、窗口和缩放、确认无日志请求均通过。两组计时见开发清单。62 项关联 Vitest、全仓类型、脚本语法及差异检查通过。
 - 用户复验。按 Product1 批注，在同一内置浏览器标签确认静态封面可见，组件 iframe 和 Shop now 按钮均为零。核对 5173 实际响应仍只发送整卡就绪消息，定位 `component-preview.js` 的静态回退。记录开发清单与本版范围，消费者入口及真实点击待跨仓复验。
+- 原因与恢复复验。核对消费者仓 17:37 的同步记录及 stash，缺失入口为同步前的未提交本地改动。复查时该入口已恢复。刷新内置浏览器并实点 Product1 的 Shop now 和 Close，校验 $21.99、Box of 9、目标地址和日志开关缺席。直达及切步耗时见开发清单。
+
+## 2026-12-09 · 美东业务时区与组件预览发布
+
+- TapNext `a80d432` 先发布。获用户确认后，生产 Supabase 对 `20261209040000` 先演练并回滚，再应用并按仓库编号登记。登记 SQL 摘要与仓库一致，抽查积分、月度奖励、Shopify 同步及社区任务四个函数均使用 America/New_York。
+- AWS 将 Brand Hub 和 Quikr 语音切到 `2295883`。候选与公网验证通过，覆盖就绪、DTC／Amazon 卡片、券包、商品、问卷、社区、积分动作、Banner 图片和 Quikr 语音。旧容器保留，Caddy 回切备份为 `/etc/caddy/Caddyfile.before-2295883-a80d432-20261209T100147Z`。
+
+## 2026-12-09 · F07／D19 Shopify 手工同步商品名排查
+
+- 按 VOLTERRA Products 批注核对手工同步。4180 同页读到 Shopify 预览的新名与 VT-001 的已保存旧名，10 件候选均标记 Update existing。保留原预览，未提交实店导入。
+- `admin-products.ts` 的 `saveCatalog` 按商品 ID 优先写回已有非空名称，且来源快照只保存 URL。`brand-store.ts` 读取持久化名称。每日同步 SQL 对照来源标题来识别自定义，缺少来源标题的记录可能延续旧名，该分支未在实店运行。
+- `npm test -- tests/dashboard/admin-products-catalog.test.ts` 通过 10 项，其中现有用例确认 Shopify 标题与已存标题不同时仍写回已存标题。本轮只记录原因及待确认的历史名称口径。
+- 重启复验。主仓库 `npm run dev` 重启后由新进程监听 4180。VOLTERRA DTC 的 Products 仍显示 VT-001 的旧名，实点 Sync products → Review import 读到新名和 Update existing，预览约 3.16 秒（含浏览器控制开销）。同一测试文件复跑 10 项通过，确认提交由测试覆盖，实店未再次写入。
+
+## 2026-12-09 · F07／D19 确认导入使用 Shopify 商品名称
+
+- 按用户确认，勾选并导入的商品以 Shopify 当前名称覆盖目录旧名，取代上一条排查记录中的旧名称优先。已在开发清单和本版范围登记。复用已有 Shopify 读取及商品 upsert，保留已存标签、购买地址及日同步规则。
+- 红测。`npm test -- tests/dashboard/admin-products-catalog.test.ts` 的两项旧商品确认导入断言失败，持久化参数分别写回 `Old name` 与 `Customized title`。
+- 实现。`admin-products.ts` 的共用 Shopify 保存路径沿用来源对象中的 `title`，影响手工确认、旧刷新和授权后初始同步。`hommio-schema.md` 记录既有 `hommio_product.title` 写入语义，已有商品的标签和购买链接继续优先使用目录值。
+- 验证。39 项定向 Vitest、`npm run typecheck` 和 `git diff --check` 通过。4180 VOLTERRA 实店确认首次遇到 `fetch failed`，刷新确认仍是旧名称；重开预览后导入提示 10 products updated。列表、刷新和侧栏重新打开均读回新名称，计时见开发清单。
+
+## 2026-12-09 · D07 Survey 单组件预览滚动
+
+- 需求与规格。用户反馈 Survey 单组件预览无法向下滚动。开发清单和本版范围已登记。复用消费者题目滚动区，保证最后一题和试答提交可达。
+- 失败测试。809 × 650 Chrome 中对现有预览题目区滚动，等不到末题进入可见范围，复现滚动止于容器边界。
+- 实现。消费者 `src/app/component-preview.css` 让 Survey 预览区域继承 iframe 的可用高度，现有题目区承担滚动并保留提交按钮。无接口改动。
+- 实操与验证。4180 VOLTERRA DTC 在实际三题问卷中滚动、选最后一题、完成试答。长问卷 Chromium 回归、消费者 `npm run build` 和两仓差异检查通过。

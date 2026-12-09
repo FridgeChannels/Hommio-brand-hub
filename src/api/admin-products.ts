@@ -38,7 +38,6 @@ async function saveCatalog(customerId: number, products: ShopifyProducts) {
     if (previous && previous.status !== "draft") updated++;
     return {
       ...product,
-      title: previous?.title || product.title,
       tags: previous?.tags ?? product.tags,
       url: previous?.url ?? product.url,
       shopifySourceFields: { url: product.url },

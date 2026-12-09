@@ -16,7 +16,13 @@ const survey = {
   id, title: 'Favorite flavor', revision: 1, lifecycleState: 'scheduled', audience: [],
   startsAt: '2099-01-01T00:00:00Z', endsAt: '2099-02-01T00:00:00Z', summary: { filled: 0, questions: [] },
   completionRule: 'all',
-  questions: [{ id: 'question', prompt: 'Which flavor?', options: ['Berry', 'Orange'], required: true }],
+  questions: [
+    { id: 'question', prompt: 'Which flavor?', options: ['Berry', 'Orange'], required: true },
+    ...Array.from({ length: 6 }, (_, index) => ({
+      id: 'note-' + index, prompt: 'Tasting note ' + (index + 1),
+      questionType: 'text_input', options: [], required: false,
+    })),
+  ],
 };
 const subscription = { id: 'subscription', label: 'My subscription', url: 'https://shop.example/account' };
 const savedDestination = 'https://shop.example/subscriptions';
@@ -173,6 +179,7 @@ test('Banner Review opens its saved destination without a preview log control or
 
 test('Survey detail opens and completes the real isolated reading and response component', () => withPage(async (page, frame, writes) => {
   const path = '/brand/resources/surveys/' + id;
+  await page.setViewportSize({ width: 809, height: 650 });
   await page.goto(hub + path);
   await page.getByRole('button', { name: 'Actions for Favorite flavor' }).click();
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
@@ -182,6 +189,16 @@ test('Survey detail opens and completes the real isolated reading and response c
   assert.equal(await survey.getByRole('radio', { name: 'Orange' }).evaluate(input => input.validity.valueMissing), true);
   assert.equal(await survey.getByText('Survey complete.', { exact: true }).count(), 0);
   await survey.getByRole('radio', { name: 'Orange' }).check();
+  await survey.getByRole('group', { name: 'Which flavor?' }).hover();
+  await page.mouse.wheel(0, 1500);
+  const consumerFrame = page.frames().find(child => new URL(child.url()).searchParams.get('component') === 'survey');
+  await consumerFrame.waitForFunction(() => {
+    const questions = document.querySelector('.earn-survey-questions');
+    const finalField = questions.lastElementChild.querySelector('textarea').getBoundingClientRect();
+    const viewport = questions.getBoundingClientRect();
+    return questions.scrollTop > 0 && finalField.top >= viewport.top && finalField.bottom <= viewport.bottom + 1;
+  }, undefined, { timeout: 2500 });
+  await survey.getByRole('group', { name: 'Tasting note 6' }).getByRole('textbox').fill('Good finish');
   await survey.getByRole('button', { name: 'Submit answers' }).click();
   await survey.getByText('Survey complete.', { exact: true }).waitFor();
   assert.equal(await survey.getByRole('navigation').count(), 0);

@@ -10,6 +10,8 @@
 
 内置浏览器复核。Product1 的 Review 只绘制已保存封面，页面没有 Banner 预览 iframe 或可点的 Shop now。5173 实际提供的 `for-you-preview.tsx` 只启动整卡预览，发出 `hommio-for-you-ready`。Brand Hub 收到该消息后移除组件 iframe 并显示封面。恢复真实消费者组件需要在 HommioUserExperience 接入 `?component=banner`，同页实点 Shop now 及关闭详情后复验。
 
+恢复后复验。消费者仓 17:37 同步时将未提交的单组件入口保存在 stash，运行版本短暂只提供整卡入口。单组件入口恢复后，刷新内置浏览器的 Product1，实点 Shop now 显示 $21.99、Box of 9 和与 Review 一致的 Blueberry Horizon Shopify 地址，Close 可关闭详情。日志开关仍已移除。4180／5173 用已保存真实数据，从独立标签直达／Creative 切回检测到交互组件分别约 2,574／951 ms，含应用内浏览器控制开销。组件挂载到绘制分别为 754／765 ms，直达总耗时仍超过 1 秒目标。
+
 ### 2026-12-09 · F05 Preview 隐藏 Banner Draft（可开发）
 
 品牌运营进入 Settings → Preview 时，DTC 和 Amazon 的 Cardholder profile 隐藏 Banner Draft 下拉框，继续通过 Audience 查看已发布的消费者体验。Campaigns → Banner 编辑器的 Open preview 继续把当前编辑快照带到 Preview。此条取代 12 月 8 日「F05 Preview 的 Banner Draft 标签」及「F05 Preview 下拉框默认样式」中的草稿选择框约定。
@@ -2227,6 +2229,14 @@ DTC 品牌运营打开 Products 时，Product catalog 列表显示 Product、SKU
 
 ### F07 / D19 · Shopify 商品库每日同步（可开发，2026-12-04）
 
+2026-12-09 · 手工同步商品名差异（已定位）。4180 VOLTERRA DTC 的 Review import 显示 `Volterra Sparkling Citrus Orbit`，主列表同款 VT-001 显示 `VOLTERRA Sparkling — Citrus Orbit (CONCEPT – NOT FOR SALE)`。手工保存按商品 ID 优先采用已有的非空目录名称，无法区分旧 Shopify 标题与运营自定义标题。手工写入的 Shopify 来源快照只含 URL，每日同步对照来源标题时也可能把旧名视为自定义。本次仅排查，实店确认导入和每日同步未执行。变更覆盖规则前须确认历史名称的处理口径。
+
+2026-12-09 · 确认导入使用 Shopify 商品名称（可开发）。VOLTERRA DTC 运营在 Products → Sync products → Review import 勾选商品并确认后，目录中这些商品的名称使用 Shopify 当前标题，即使旧名称已在 Brand Hub 中保存。刷新后仍显示新名称。继承商品 ID、选择范围、草稿规则及已保存的标签和购买链接。该决定取代上述手工导入优先保留旧名称的处理。日同步的自定义字段判断沿用既有合同。
+
+可执行性通过。确认请求已重新取得同一店铺的 Shopify 标题，持久化及目录回读复用 `hommio_product.title`。验收旧名与新名不同的已有商品、未选中商品、草稿和商家已存字段。以 VOLTERRA VT-001 的新名核对确认后、直达和侧栏切入，后两项各须在一秒内。
+
+验收。4180 VOLTERRA DTC 首次确认返回 `fetch failed`，刷新读回仍是旧名称。重新预览确认后约 3.62 秒显示 10 products updated，列表和刷新均读回十件新名称。VT-001 的实店标签可见。内置浏览器以新名称可见为终点，直达约 844 ms，侧栏切入约 1,095／1,209／1,094 ms，含控制开销，侧栏一秒目标本次未达到。
+
 当前 DTC 品牌绑定的 Shopify 店铺每天自动同步一次。同步新增 Active 商品和已入库商品的资料变化。Draft 跳过，已有商品变为 Draft 时从可用目录移出并保留原记录和引用，恢复 Active 时以原记录重新纳入，计入新增。只处理当前店铺实际返回的 Active 与 Draft，其他状态及未在快照中出现的条目保留现有口径。继续支持手工预览、选择导入，以及品牌已保存的名称、标签和购买链接自定义。
 
 Products 页顶部显示最近一次成功每日同步的变更提醒，包括时间、新增、更新、移出的数量。只在本次结果有实际变更时显示，下一次无变化的成功同步清除提醒。通知按品牌、绑定店铺与 DTC 范围读回。Amazon 沿用原目录。
@@ -4411,3 +4421,9 @@ DTC 和 Amazon 运营在现有 Brand Hub 页面看到深色侧栏与白色圆角
 可执行性通过。复用侧栏已有的图片透明度采样，以可见像素边界计算显示尺寸，无需改动上传素材或增加网络请求。按 809 px、常规桌面、大屏和 150% 缩放验收，核对透明边距、回退和点击。以实际品牌 Logo 绘制可见为计时终点。
 
 验收记录。4180 VOLTERRA DTC 的实际白色图案经透明边界计算约 107 × 48 px，图框 113 × 48 px，中心偏差 0 px。Community 内容库刷新／点击 Logo 切至 Analytics 后图案可见为 752／176 ms，含浏览器控制开销。真实浏览窗口为 1280 px。
+
+### 2026-12-09 · D07 Survey 单组件预览可滚动（可开发）
+
+品牌运营打开长问卷的 Survey 单组件预览后，在预览框内用滚轮或触摸滚动题目区，可以读到最后一题并完成试答。提交与关闭仍可达，预览沿用消费者问卷组件和隔离试答。复用既有题目滚动区及当前 iframe 高度，验收首题绘制、短窗口滚动、最后一题和完成反馈。
+
+验收。4180 VOLTERRA DTC 的 Your Perfect Energy Drink 实际打开预览后，首题绘制 750 ms（预览容器计时），滚轮使题目区从 0 滚至 720 px，选完最后一题并显示 Survey complete。预览是详情页内的弹窗，无独立直达地址。809 × 650 的受控 Chrome 长问卷用滚轮滚到最后一个文本框并完成试答。
