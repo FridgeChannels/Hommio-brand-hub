@@ -9,11 +9,26 @@ const functionStart = migration.indexOf('create or replace function public.hommi
 const functionEnd = migration.indexOf('create table public.hommio_campaign_survey_completion');
 assert.ok(functionStart >= 0 && functionEnd > functionStart, 'Campaign persistence SQL must exist in the migration.');
 
-test('Banner audience names stay unique across saved configurations in one brand and channel', async () => {
+test('Banner audience writes support current and legacy schemas and protect names in the campaign transaction', async () => {
   const db = new PGlite();
   try {
-    await db.exec(`create table public.hommio_campaign(id uuid primary key default gen_random_uuid(),
-      customer_id bigint, channel text, draft_payload jsonb, sn_groups jsonb, audience_groups jsonb);`);
+    await db.exec(`create role anon; create role authenticated; create role service_role;
+      create table public.hommio_campaign(id uuid primary key default gen_random_uuid(),
+      customer_id bigint, channel text, status text not null default 'draft', creation_key uuid,
+      draft_payload jsonb, sn_groups jsonb);
+      create function public.hommio_change_sn_campaign(p_customer bigint,p_channel text,p_action text,p_id uuid,p_revision integer,p_data jsonb)
+      returns jsonb language plpgsql as $fixture$
+      declare chosen uuid;
+      begin
+        if p_id is null then
+          insert into public.hommio_campaign(customer_id,channel,draft_payload) values (p_customer,p_channel,p_data) returning id into chosen;
+        elsif p_action='publish' then
+          update public.hommio_campaign set status='published',draft_payload=null,sn_groups=p_data->'audienceGroups' where id=p_id returning id into chosen;
+        else
+          update public.hommio_campaign set draft_payload=p_data where id=p_id returning id into chosen;
+        end if;
+        return jsonb_build_object('id',chosen);
+      end $fixture$;`);
     const groups = (...names) => names.map((name,index)=>({id:`rule-${index}`,name}));
     const draft = (...names) => ({audienceGroups:groups(...names)});
     const insert = async (brand,channel,names) => (await db.query(
@@ -21,20 +36,26 @@ test('Banner audience names stay unique across saved configurations in one brand
       [brand,channel,draft(...names)])).rows[0].id;
     const first = await insert(824,'dtc',['Early Access']);
     const historical = await insert(824,'dtc',['Early Access']);
+    const published = await insert(824,'dtc',['Early Access']);
+    await db.query("update public.hommio_campaign set status='published',draft_payload=null,sn_groups=$2 where id=$1",[published,groups('Early Access')]);
     const directory = resolve(__dirname,'../../supabase/migrations');
     const files = readdirSync(directory).filter(name=>name.endsWith('_hommio_banner_audience_names.sql'));
     for (const file of files) await db.exec(readFileSync(resolve(directory,file),'utf8'));
     const collision = {code:'23505',constraint:'hommio_banner_audience_name_unique'};
-    await assert.rejects(insert(824,'dtc',['\tEARLY ACCESS  ']),collision);
-    await assert.rejects(insert(824,'dtc',['VIP','vip']),collision);
-    assert.ok(await insert(824,'amazon',['Early Access']));
-    assert.ok(await insert(825,'dtc',['Early Access']));
-    await db.query('update public.hommio_campaign set draft_payload=$2 where id=$1',[historical,draft('Another group')]);
-    await db.query('update public.hommio_campaign set draft_payload=$2 where id=$1',[first,draft('Early Access')]);
-    await assert.rejects(db.query('update public.hommio_campaign set sn_groups=$2 where id=$1',[first,groups('Another group')]),collision);
-    await db.query('update public.hommio_campaign set sn_groups=$2,draft_payload=null where id=$1',[first,groups('Early Access')]);
-    await assert.rejects(insert(824,'dtc',['early access']),collision);
-    await assert.rejects(db.query('update public.hommio_campaign set audience_groups=$2 where id=$1',[historical,groups('Early Access')]),collision);
+    const write = async (brand,channel,action,id,names) => (await db.query(
+      'select public.hommio_change_sn_campaign($1,$2,$3,$4,1,$5) as saved',
+      [brand,channel,action,id,draft(...names)])).rows[0].saved;
+    await assert.rejects(write(824,'dtc','draft',null,['\tEARLY ACCESS  ']),collision);
+    await assert.rejects(write(824,'dtc','draft',null,['VIP','vip']),collision);
+    await assert.rejects(write(824,'dtc','publish',historical,['early access']),collision);
+    assert.equal((await write(824,'dtc','publish',published,['Early Access'])).id,published);
+    assert.ok(await write(824,'amazon','draft',null,['Early Access']));
+    assert.ok(await write(825,'dtc','draft',null,['Early Access']));
+    await write(824,'dtc','draft',historical,['Another group']);
+    await assert.rejects(write(824,'dtc','publish',first,['Another group']),collision);
+    await db.exec('alter table public.hommio_campaign add column audience_groups jsonb');
+    await db.query('update public.hommio_campaign set audience_groups=$2 where id=$1',[historical,groups('Legacy group')]);
+    await assert.rejects(write(824,'dtc','draft',null,['legacy group']),collision);
   } finally {
     await db.close();
   }

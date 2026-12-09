@@ -176,7 +176,7 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       const addOr=filterActions.getByRole('button',{name:'Add OR condition',exact:true});
       assert.equal(await second.locator('.ab-filter-head button').count(),0);
       assert.deepEqual(await filterActions.getByRole('button').allTextContents(),['Add Filter']);
-      assert.notEqual(await addFilter.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+      assert.equal(await addFilter.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(235, 235, 235)');
       await addFilter.click();
       assert.deepEqual(await filterActions.getByRole('button').allTextContents(),['Add condition']);
       const [topBorder,bottomBorder,clauseBorder]=await second.locator('.ab-filters').evaluate(el=>{

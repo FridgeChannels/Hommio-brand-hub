@@ -36,20 +36,37 @@ function namedGroups(value: unknown): { id?: unknown; key: string }[] {
 async function conflictingAudienceName(customerId: number, channel: Channel, id: unknown, payload?: Record<string, unknown>) {
   const groups = namedGroups(payload?.audienceGroups);
   if (payload?.audienceMode !== "groups" || !groups.length) return;
-  const { data, error } = await getSupabase().from("hommio_campaign")
-    .select("id,creation_key,draft_groups:draft_payload->audienceGroups,sn_groups,audience_groups")
-    .eq("customer_id", customerId).eq("channel", channel);
-  if (error) throw error;
+  const columns = "id,creation_key,status,draft_groups:draft_payload->audienceGroups,sn_groups";
+  const query = (includeLegacy: boolean) => getSupabase().from("hommio_campaign")
+    .select(includeLegacy ? columns + ",audience_groups" : columns)
+    .eq("customer_id", customerId).eq("channel", channel)
+    .returns<{id:string; creation_key:string|null; status:string; draft_groups:unknown; sn_groups:unknown; audience_groups?:unknown}[]>();
+  let result = await query(true);
+  if (result.error?.code === "42703" && result.error.message.includes("audience_groups")) result = await query(false);
+  if (result.error) throw result.error;
+
   const names = new Set<string>();
-  for (const row of data ?? []) {
-    if (row.id === id || (!id && payload.creationKey && row.creation_key === payload.creationKey)) continue;
+  const savedNames = new Map<unknown, string>();
+  const campaignId = typeof id === "string" ? id.toLowerCase() : null;
+  const creationKey = typeof payload.creationKey === "string" ? payload.creationKey.toLowerCase() : null;
+  for (const row of result.data ?? []) {
+    if (!campaignId && creationKey && row.creation_key === creationKey) return;
+    if (row.id === campaignId) {
+      if (row.status === "published" || row.status === "paused") {
+        for (const group of namedGroups(row.sn_groups ?? row.audience_groups)) {
+          if (typeof group.id === "string" && group.id) savedNames.set(group.id, group.key);
+        }
+      }
+      continue;
+    }
     for (const savedGroups of [row.draft_groups, row.sn_groups, row.audience_groups]) {
       for (const group of namedGroups(savedGroups)) names.add(group.key);
     }
   }
+  const incoming = new Set<string>();
   for (const group of groups) {
-    if (names.has(group.key)) return group;
-    names.add(group.key);
+    if (incoming.has(group.key) || (names.has(group.key) && savedNames.get(group.id) !== group.key)) return group;
+    incoming.add(group.key);
   }
 }
 
@@ -395,9 +412,12 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
     else if (code === "55000") errorJson(res, 409, toErrorMessage(error, "The campaign changed."));
     else if (["22023","P0001"].includes(String(code))) errorJson(res, 400, toErrorMessage(error, "Check the campaign configuration."));
     else if (["22P02","22007","23514"].includes(String(code))) errorJson(res, 400, "Check the campaign configuration.");
+    else if (code === "57014" && req.method === "POST" && pathname === endpoint) {
+      errorJson(res, 503, "Saving the banner took too long. Try again.");
+    }
     else if (code === "PGRST202") errorJson(res, 503, pathname.startsWith(audienceEndpoint)
       ? "Audience Builder requires the database update." : "Campaigns requires the database update.");
     else if (error instanceof Error) errorJson(res, 400, error.message);
-    else errorJson(res, 503, "Could not load or save the campaign.");
+    else errorJson(res, 503, req.method === "GET" ? "Couldn’t load banners. Try again." : "Couldn’t save the banner. Try again.");
   }
 }

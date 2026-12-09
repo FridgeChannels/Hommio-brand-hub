@@ -214,7 +214,7 @@
     function addAndCondition(group,index) {
       const clause=group.filters?.[index];
       const label=clause?'Add AND condition':'Add Filter';
-      return H.button(label,'ab-add-rule',{variant:clause?'ghost':'tertiary',size:'sm',icon:'plus',
+      return H.button(label,'ab-add-rule',{variant:clause?'ghost':'secondary',size:'sm',icon:'plus',
         attrs:{'data-id':group.id,'data-clause':index,disabled:clause?.length>=15}});
     }
     function rules(group) {

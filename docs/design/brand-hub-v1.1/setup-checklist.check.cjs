@@ -136,7 +136,7 @@ test('Analytics lists unfinished core resources and hides setup when the core re
     Object.assign(optionalPending.tasks.find(task => task.id === 'subscription'), { pending: true });
     await open(optionalPending);
     assert.equal(await panel.count(), 0, 'A pending subscription does not show a notice after all core items are complete');
-    assert.ok(await sidebar.isVisible());
+    assert.equal(await sidebar.count(), 0, 'The sidebar entry stays hidden after setup is complete');
 
     await open(viewFor({ complete: true }));
     assert.equal(await panel.count(), 0);
@@ -162,6 +162,7 @@ test('Analytics lists unfinished core resources and hides setup when the core re
     await open(initialAmazon);
     await panel.getByText('Brand Hub Setup', { exact: true }).waitFor();
     assert.match(await panel.innerText(), /Amazon Connection.*Not Connected/);
+    assert.equal(await sidebar.count(), 0, 'The sidebar entry stays hidden in Amazon');
   } finally {
     await browser.close();
   }
@@ -277,13 +278,13 @@ test('a legacy Excel importer honors the guided context and does not request Sho
   }finally{await browser.close();}
 });
 
-test('saved checklist status paints within one second from a cold document and sidebar across desktop widths', async t => {
+test('saved checklist status paints within one second from a cold document and Analytics across desktop widths', async t => {
   const browser=await chromium.launch();
   try{
     for(const [width,zoom] of [[809,1],[1440,1],[1920,1],[1150,1.5]]){
       const page=await fixturePage(browser, {viewport:{width,height:900}});
       await page.addInitScript(zoom=>document.addEventListener('DOMContentLoaded',()=>{document.body.style.zoom=zoom;}),zoom);
-      await page.route('**/api/admin/setup-status?**',route=>route.fulfill({json:viewFor()}));
+      await page.route('**/api/admin/setup-status?**',route=>route.fulfill({json:viewFor({coupons:'Not Started'})}));
       await page.route('**/api/admin/dashboard-metrics?**',route=>route.fulfill({json:{readings:[]}}));
       const field=page.locator('[data-setup-task="shopify"]').getByText('Connected',{exact:true});
       const paint=()=>field.evaluate(el=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(performance.now())))));
@@ -293,11 +294,12 @@ test('saved checklist status paints within one second from a cold document and s
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth));
       await page.goto(origin+'/brand/analytics?channel=dtc');
       await page.evaluate(()=>document.addEventListener('click',event=>{window.setupClick=event.timeStamp;},{capture:true,once:true}));
-      await page.getByRole('link',{name:'Setup Status',exact:true}).click();
+      await page.getByRole('link',{name:'Open Checklist',exact:true}).click();
       await field.waitFor();
-      const sidebar=await paint()-await page.evaluate(()=>window.setupClick);
-      assert.ok(direct<1000&&sidebar>=0&&sidebar<1000,JSON.stringify({width,zoom,direct,sidebar}));
-      t.diagnostic(width+'px '+Math.round(zoom*100)+'% Shopify Connected direct '+Math.round(direct)+'ms / sidebar '+Math.round(sidebar)+'ms');
+      const analytics=await paint()-await page.evaluate(()=>window.setupClick);
+      assert.equal(await page.locator('#sidebar a[href^="/brand/setup-status"]').count(),0);
+      assert.ok(direct<1000&&analytics>=0&&analytics<1000,JSON.stringify({width,zoom,direct,analytics}));
+      t.diagnostic(width+'px '+Math.round(zoom*100)+'% Shopify Connected direct '+Math.round(direct)+'ms / Analytics '+Math.round(analytics)+'ms');
       await page.close();
     }
   }finally{await browser.close();}
@@ -360,7 +362,7 @@ test('a saved all-card Campaign can publish and return without a batch, includin
     await success.getByRole('button',{name:'Go to Dashboard'}).click();
     await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();
     assert.equal(await page.getByRole('region',{name:'Brand setup',exact:true}).count(),0);
-    await page.getByRole('link',{name:'Setup Status',exact:true}).click();
+    await page.goto(origin+path);
     await page.getByRole('heading',{name:"You're all set!"}).waitFor();
     assert.equal(writes,2);
   } finally {await browser.close();}
@@ -438,7 +440,7 @@ test('DTC Integrations keeps loyalty choices and leaves the subscription link in
     await page.keyboard.press('Escape');
     assert.ok(await menu.evaluate(button=>document.activeElement===button));
     await page.evaluate(()=>{document.documentElement.style.zoom=1;});
-    await page.getByRole('link',{ name:'Setup Status',exact:true }).click();
+    await page.goto(origin+path);
     await page.locator('[data-setup-task="loyalty"]').getByText('Pending',{exact:true}).waitFor();
     await page.getByRole('link',{name:'Subscription Portal Link',exact:true}).waitFor();
     await page.reload();

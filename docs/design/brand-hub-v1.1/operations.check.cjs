@@ -51,7 +51,7 @@ for (const [channel,width] of [['amazon',1161],['dtc',390]]) {
     const operationLinks=page.locator('#nav-magnets').getByRole('link');
     await operationLinks.first().waitFor();
     assert.deepEqual(await operationLinks.allTextContents(),['Banner','Survey']);
-    await page.getByRole('link',{name:'Setup Status',exact:true}).click();
+    await page.goto(origin+'/brand/setup-status?channel='+channel);
     await markClick();
     await page.getByRole('row').getByRole('link',{name:'Preview & Publish',exact:true}).click();
     await verifyPaint('Morning ritual','setup task');
@@ -83,7 +83,7 @@ test('Sales channel preserves storage, URL and applicable navigation; setup show
   assert.equal(await list.count(),7);
   await page.evaluate(()=>Hub.set('channel-isolation-marker','DTC draft'));
   await switcher.selectOption('amazon');
-  await page.waitForURL(/channel=amazon/);
+  await page.waitForFunction(()=>window.Hub?.channel()==='amazon');
   await page.locator('[data-setup-task]').first().waitFor();
   assert.equal(await list.count(),5);
   assert.equal(await page.evaluate(()=>Hub.get('channel-isolation-marker','none')),'none');

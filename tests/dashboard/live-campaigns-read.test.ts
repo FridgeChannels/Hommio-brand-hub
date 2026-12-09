@@ -98,6 +98,38 @@ it("rejects duplicate Banner audience names in the current brand and channel on 
 
 });
 
+it("publishes a creative edit on current schemas without forcing an existing published audience rename", async () => {
+  const id = "87000000-0000-4000-8000-000000000011";
+  const other = "87000000-0000-4000-8000-000000000012";
+  const group = {id:"87000000-0000-4000-8000-000000000013",name:"Audience 1"};
+  const reads: string[] = [];
+  const writes: unknown[] = [];
+  const db = createClient("https://testing.supabase.co", "test", {global:{fetch:async (input, init) => {
+    const request = new URL(String(input));
+    if(request.pathname.endsWith("/hommio_campaign")) {
+      const columns = request.searchParams.get("select") ?? "";
+      reads.push(columns);
+      if(columns.split(",").includes("audience_groups")) return Response.json({
+        code:"42703",message:"column hommio_campaign.audience_groups does not exist",
+      },{status:400});
+      return Response.json([{id,status:"published",sn_groups:[group]},
+        {id:other,status:"published",sn_groups:[{name:"audience 1"},{name:"Spring group"}]}]);
+    }
+    writes.push(JSON.parse(String(init?.body)));
+    return Response.json({id,status:"published",revision:8});
+  }}});
+  mocks.identify.mockResolvedValue(824);
+  mocks.authorizeWrite.mockResolvedValue(undefined);
+  mocks.db.mockReturnValue(db);
+  const data = {priority:3,audienceMode:"groups",audienceVersion:"sn-v1",audienceGroups:[group],banner:{ctaLabel:"Shop now"}};
+  const publish = (audienceGroups: unknown[]) => getLiveCampaigns(endpoint,"POST",{action:"publish",id,revision:7,data:{...data,audienceGroups}});
+  await expect(publish([group])).resolves.toMatchObject({status:200,payload:{id,status:"published"}});
+  expect(reads).toHaveLength(2);
+  await expect(publish([{...group,name:"spring GROUP"}])).resolves.toMatchObject({status:409,payload:{audienceGroupId:group.id}});
+  await expect(publish([group,{...group,id:"additional-group"}])).resolves.toMatchObject({status:409,payload:{audienceGroupId:"additional-group"}});
+  expect(writes).toEqual([{p_customer:824,p_channel:"dtc",p_action:"publish",p_id:id,p_revision:7,p_data:data}]);
+});
+
 it("keeps draft activity links and verifies every group destination against card delivery before publication", async () => {
   const good="https://brand.example/events/summer", blocked="https://unverified.example/activity";
   const rpc=vi.fn().mockResolvedValue({data:{id:"saved"},error:null});

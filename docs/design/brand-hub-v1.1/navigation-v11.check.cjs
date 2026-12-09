@@ -68,7 +68,12 @@ test('Analytics, Orders, Batches and Setup Status stay in the V1.1 workspace', a
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.evaluate(() => { document.body.style.zoom = ''; });
 
-    await page.getByRole('link', { name: 'Setup Status', exact: true }).click();
+    const setupLink = page.locator('#sidebar').getByRole('link', { name: 'Setup Status', exact: true });
+    assert.equal(await setupLink.count(), 0);
+    const setupUrl = new URL(entryUrl.href);
+    if (setupUrl.protocol === 'file:') setupUrl.hash = '/brand/setup-status';
+    else Object.assign(setupUrl, { pathname: '/brand/setup-status', search: '' });
+    await page.goto(setupUrl.href);
     await page.waitForURL('**/brand/setup-status');
     assert.deepEqual(await crumbItems.allTextContents(), ['Setup Status']);
     await noOriginalWorkspace();
@@ -77,6 +82,7 @@ test('Analytics, Orders, Batches and Setup Status stay in the V1.1 workspace', a
     await page.waitForFunction(()=>window.Hub?.channel()==='amazon');
     await page.waitForURL('**/brand/setup-status');
     await noOriginalWorkspace();
+    assert.equal(await setupLink.count(), 0);
     await page.getByRole('link', { name: 'Hommio Brand Hub Analytics' }).click();
     await page.waitForURL('**/brand/analytics');
     assert.deepEqual(await crumbItems.allTextContents(), ['Analytics']);

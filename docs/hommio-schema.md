@@ -1114,7 +1114,7 @@ Excel 券复用 `fc_coupon_campaign`、`fc_coupon_code` 和 `hommio_coupon`。�
 
 2026-12-08 起 Settings → Preview 用 `hommio_campaign.sn_groups` 中的命名组和 `name` 提供发布 Audience 选项和重名提示。草稿使用 `draft_payload.audienceGroups`，历史草稿使用 `draft_payload.audience` 提供已存批次和条件。选项只读，匹配仍使用共用的模拟函数。
 
-2026-12-09 起，Banner 保存和发布比对相同 `customer_id`、`channel` 中其他 Banner 的 `draft_payload.audienceGroups`、`sn_groups` 和历史 `audience_groups`。名称忽略大小写与首尾空白，同一份 Banner 设置内也须唯一。原记录保留自己的名称。迁移 [20261209155600_hommio_banner_audience_names.sql](../supabase/migrations/20261209155600_hommio_banner_audience_names.sql) 在现有活动写入事务内检查，不改写存量记录。
+2026-12-09 起，Banner 保存和发布比对相同 `customer_id`、`channel` 中其他 Banner 的 `draft_payload.audienceGroups`、`sn_groups` 和数据库存在时的历史 `audience_groups`。名称忽略大小写与首尾空白，同一份 Banner 设置内也须唯一。已发布的受众 ID 保留原名时可编辑 Banner，新增、改名与尚未发布的历史草稿继续查重。迁移 [20261209155600_hommio_banner_audience_names.sql](../supabase/migrations/20261209155600_hommio_banner_audience_names.sql) 在已有活动写入事务中用同一把锁进行校验，不改写存量记录。
 
 手机框切入 Shopping List 时，按品牌和渠道通过 `hommio_recipe_library` 的消费者范围读取已发布食谱及食材。Community 共用 `hommio_visible_community_post` 的只读查询。Quikr 使用 `hommio_quikr_link` 的快捷入口及 `hommio_quikr_guide` 的已发布指南，仅模拟卡可见的商品和活动可进入匹配。Earn points 使用预览函数已匹配的问卷 ID，以同品牌、同渠道从 `hommio_survey` 及 `hommio_survey_question` 读取题目、选项、评分和积分配置。临时会话、清单、收藏、试答及示例券均不落库。
 

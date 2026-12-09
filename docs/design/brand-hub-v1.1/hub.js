@@ -567,19 +567,57 @@
   }
   const defaultSidebarLogo='./hommio.png';
   let sidebarLogo='', sidebarLogoAlt='Hommio Brand Hub', brandIdentityRead;
+  let sidebarLogoUsesCors=false, sidebarLogoIsTransparent=true;
   H.brandLogoSource=source=>typeof source==='string' &&
     /^(https:\/\/|data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$)/i.test(source)?source:'';
   function setSidebarLogo(brand){
-    sidebarLogo=H.brandLogoSource(brand?.brandLogo);
+    const source=H.brandLogoSource(brand?.brandLogo);
+    if(source!==sidebarLogo){
+      sidebarLogo=source;
+      sidebarLogoUsesCors=Boolean(source);
+      sidebarLogoIsTransparent=source?null:true;
+    }
     sidebarLogoAlt=sidebarLogo?(brand.brandName||'Brand logo'):'Hommio Brand Hub';
     const image=document.querySelector('#sidebar .wordmark img');
     if(image){
       image.alt=sidebarLogoAlt;
-      image.src=sidebarLogo||defaultSidebarLogo;
+      image.parentElement.classList.toggle('wordmark-monochrome',sidebarLogoIsTransparent===true);
+      const nextSource=sidebarLogo||defaultSidebarLogo;
+      if(image.getAttribute('src')!==nextSource){
+        if(sidebarLogoUsesCors)image.crossOrigin='anonymous';
+        else image.removeAttribute('crossorigin');
+        image.src=nextSource;
+      }
     }
   }
+  function sampleSidebarLogo(image){
+    const sample=document.createElement('canvas');
+    const size=24;
+    sample.width=sample.height=size;
+    const context=sample.getContext('2d');
+    if(!context)return false;
+    context.drawImage(image,0,0,size,size);
+    const {data}=context.getImageData(0,0,size,size);
+    return [0,size-1,size*(size-1),size*size-1].every(pixel=>data[4*pixel+3]<16);
+  }
+  document.getElementById('sidebar').addEventListener('load',event=>{
+    const image=event.target;
+    if(sidebarLogoIsTransparent!==null||!sidebarLogoUsesCors||!image.matches('.wordmark img')||
+      image.getAttribute('src')!==sidebarLogo)return;
+    try {sidebarLogoIsTransparent=sampleSidebarLogo(image);}
+    catch {sidebarLogoIsTransparent=false;}
+    image.parentElement.classList.toggle('wordmark-monochrome',sidebarLogoIsTransparent);
+  },true);
   document.getElementById('sidebar').addEventListener('error',event=>{
-    if(sidebarLogo && event.target.matches('.wordmark img') && event.target.getAttribute('src')===sidebarLogo) setSidebarLogo(null);
+    const image=event.target;
+    if(!sidebarLogo||!image.matches('.wordmark img')||image.getAttribute('src')!==sidebarLogo)return;
+    if(sidebarLogoUsesCors){
+      // Older logos can still render on a light tile even if they deny cross-origin pixel reads.
+      sidebarLogoUsesCors=false;
+      sidebarLogoIsTransparent=false;
+      image.removeAttribute('crossorigin');
+      image.src=sidebarLogo;
+    }else setSidebarLogo(null);
   },true);
   const themeTokens=['primary','primary-hover','primary-active','cta','cta-hover','cta-active','on-cta',
     'surface-secondary','selected-background','interactive-active'];
@@ -693,7 +731,9 @@
       }).join('');
       return '<div class="nav-group"><button class="nav-parent" data-do="shell-nav-group" data-group="'+key+'" aria-controls="nav-'+key+'" aria-expanded="'+isOpen+'">'+icon(key,17)+'<span>'+h(label)+'</span>'+icon('chevron-down',13)+'</button><div class="nav-children" id="nav-'+key+'" '+(isOpen?'':'hidden')+'>'+children+'</div></div>';
     }).join('');
-    sidebar.innerHTML='<div class="wordmark"><a aria-label="Hommio Brand Hub Analytics" href="'+href(baseRoute,true)+'"><img alt="'+h(sidebarLogoAlt)+'" src="'+h(sidebarLogo||defaultSidebarLogo)+'"></a><button type="button" class="icon-btn mobile-close" aria-label="Close navigation" data-do="shell-menu-close">'+icon('close')+'</button></div><nav aria-label="Main navigation">'+groupHTML+'</nav><a class="setup-status-link" href="'+href('/brand/setup-status')+'">'+icon('layers',16)+'Setup Status</a>'+(hostedWorkspace?'':'<div class="sidebar-foot">Sample workspace '+mockTag('Sections with simulated data are labeled throughout the workspace.')+'</div>');
+    const logo='<a aria-label="Hommio Brand Hub Analytics" href="'+href(baseRoute,true)+'"'+(sidebarLogoIsTransparent?' class="wordmark-monochrome"':'')+
+      '><img alt="'+h(sidebarLogoAlt)+'"'+(sidebarLogoUsesCors?' crossorigin="anonymous"':'')+' src="'+h(sidebarLogo||defaultSidebarLogo)+'"></a>';
+    sidebar.innerHTML='<div class="wordmark">'+logo+'<button type="button" class="icon-btn mobile-close" aria-label="Close navigation" data-do="shell-menu-close">'+icon('close')+'</button></div><nav aria-label="Main navigation">'+groupHTML+'</nav>'+(hostedWorkspace?'':'<div class="sidebar-foot">Sample workspace '+mockTag('Sections with simulated data are labeled throughout the workspace.')+'</div>');
     sidebar.querySelector('nav').scrollTop=oldScroll;
     sidebar.inert=mobileNav.matches&&!menuOpen;
     if(focusedIndex>=0)(focusableNavigation()[focusedIndex]||sidebar.querySelector('.mobile-close'))?.focus({preventScroll:true});

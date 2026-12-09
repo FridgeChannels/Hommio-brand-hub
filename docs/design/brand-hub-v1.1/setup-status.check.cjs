@@ -1,6 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
 
 const origin = 'http://127.0.0.1:4180';
 
@@ -11,6 +13,12 @@ test('Setup Status authenticates, refreshes and reloads the selected channel wit
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
+    const account = { customer: { id: 824 }, authUser: { id: 'setup-status-fixture' }, access: { canWriteConfig: false } };
+    const shell = readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>',
+      `<head><base href="/brand-ui-assets/"><script id="brand-account" type="application/json">${JSON.stringify(account)}</script>`);
+    await page.route(url => url.origin === origin && url.pathname.startsWith('/brand/'), route =>
+      route.request().resourceType() === 'document' ? route.fulfill({ contentType:'text/html',body:shell }) : route.continue());
+    await page.route('**/api/auth/me?*', route => route.fulfill({ json:account }));
     await page.route('**/api/admin/setup-status?**', route => {
       const url = new URL(route.request().url());
       const channel = url.searchParams.get('channel');
@@ -42,7 +50,7 @@ test('Setup Status authenticates, refreshes and reloads the selected channel wit
     assert.equal(await row('shopify').getByRole('link', { name: 'Shopify Connection', exact: true }).getAttribute('href'), '/brand/settings/integrations/shopify');
 
     await row('products').getByRole('link', { name: 'Product Sync', exact: true }).click();
-    await page.getByRole('link', { name: 'Setup Status', exact: true }).click();
+    await page.goBack();
     await expectStatus('publish', 'Published');
     assert.deepEqual(requests[1], ['GET', 'dtc', 'checklist']);
 
@@ -63,7 +71,7 @@ test('Setup Status authenticates, refreshes and reloads the selected channel wit
     await signIn.waitFor({ timeout: 3500 });
     const signInTarget = new URL(await signIn.getAttribute('href'), origin);
     assert.equal(signInTarget.pathname, '/login');
-    assert.equal(signInTarget.searchParams.get('redirectedFrom'), '/brand/setup-status?channel=amazon');
+    assert.equal(signInTarget.searchParams.get('redirectedFrom'), '/brand/setup-status');
     assert.equal(await page.locator('[data-setup-task]').count(), 0);
     assert.equal(await page.getByRole('heading', { name: 'Next Step', exact: true }).count(), 0);
   } finally {

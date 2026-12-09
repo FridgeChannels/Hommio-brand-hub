@@ -5317,3 +5317,20 @@
 2026-12-09 · F14 Audience Name 实现。`admin-campaigns-live.ts` 为草稿和发布的命名组返回字段冲突，数据库迁移在活动事务内检查并发写入。`magnets.js` 和 `audience-builder.js` 为新建场景建议名称，重名后回到对应输入或由列表确认框打开 Audience。
 2026-12-09 · F14 Audience Name 实操。4180 VOLTERRA DTC 中四条原草稿已经 Active。打开 Peach Dusk 的 Audience 正常读回历史 Audience 1，直达／列表至 Audience 为 615／805 ms，含浏览器操作。未提交的新建表单填写 Citrus launch 后显示 Citrus launch audience。未编辑或重新发布实际活动。
 2026-12-09 · F14 Audience Name 验证。42 项定向 Vitest、2 项隔离 PostgreSQL、7 项 4180 Chrome、类型、脚本语法和差异检查通过。覆盖两渠道、重名、发布与返回输入、原名称读回及修改重试。迁移未应用共享库。扩展 Audience 布局用例的 Add Filter 底色断言仍失败，加载本次修改前的受众编辑脚本后同样复现。
+
+2026-12-09 · F14 修复 Banner 保存和 Add Filter。用户要求修复文案更新中遇到的问题。重现共享库保存前查询报 42703，缺少历史 audience_groups；正式发布函数回滚试跑成功。按开发清单更新兼容和历史规则，保留已发布的受众原名并校验新名字。
+2026-12-09 · F14 回归先失败。API 更新已发布文案返回 503；隔离库应用旧迁移报历史列不存在；4180 Chrome 读取 Add Filter 底色为透明。
+2026-12-09 · F14 保存与筛选实现。`admin-campaigns-live.ts` 在缺历史列时按当前列查询，允许复用同一个已发布受众的名称并补充保存超时反馈。迁移在已有写事务检查名称，同次新名称和草稿继续校验。`audience-builder.js` 首条 Add Filter 改用共用灰底按钮。
+2026-12-09 · F14 保存与筛选验证。43 项相关 Vitest、3 项隔离 PostgreSQL、9 项 4180 Chrome、类型、脚本语法及差异检查通过。4180 VOLTERRA DTC 对 Citrus Orbit 实点 Add Filter，检查颜色与新增筛选，名称直达／步骤为 489／482 ms。共享库先按实际数据回滚验证，应用并登记修正迁移 20261209155600 后用服务角色复跑，核对写入、拒绝重名、版本保护及测试回滚。四条 Banner 原排期、受众、Active、Shop now 保留，未留下草稿。
+2026-12-09 · F14／D07 共用受众追加验收。Survey 两项定向 Chrome 通过，覆盖预览、保存重开、DTC／Amazon 和桌面缩放。实际 Banner 一次切入到 Add Filter 完整可操作为 1464 ms，已存名称可见时间另测为 482 ms。
+2026-12-09 · S06 暂时隐藏侧栏 Setup Status。按侧栏底部批注取代 S06 的常驻链接约定，保留原地址、Analytics 里的条件配置入口及引导返回。已登记开发清单与本版范围。
+2026-12-09 · S06 回归先失败。4180 的受控 Chromium 在已配置的 DTC 侧栏找到 1 个 Setup Status 链接，预期为 0。
+2026-12-09 · S06 侧栏实现。`hub.js` 停止渲染底部链接，清理该链接的专用样式。Chrome 验收以原地址和 Analytics 条件入口进入清单，保留渠道切换、权限和既有引导验证。
+2026-12-09 · S06 实操与验证。4180 VOLTERRA DTC 的 Setup 和 Analytics 确认侧栏已隐藏入口，直达仍显示 Shopify Connected。15 项定向 Chrome、65 项定向 Vitest、类型、脚本与差异检查通过，覆盖 DTC／Amazon、权限、现有配置与 150% 缩放。扩展验证另见离线 Recipes 文案等待超时及 Setup API 的 Coupons Import 旧断言差异。真实计时见开发清单。
+2026-12-09 · D02 深色侧栏白色 Logo。按 Citrus Orbit 的 Logo 批注核对原素材，VOLTERRA 图片四角透明，白底来自侧栏样式。更新 12 月 7 日 D02 的侧栏呈现约定，保留上传原图、Analytics 链接与无可用图回退，已登记开发清单和本版范围。
+2026-12-09 · D02 回归先失败。4180 的受控 Chromium 用透明品牌 PNG，确认侧栏底板仍为白色，透明断言按预期失败。
+2026-12-09 · D02 侧栏白色 Logo 实现。`hub.js` 用原图四角的 alpha 判断透明背景，`hub.css` 保留轮廓并在深色侧栏呈白色。不透明、无法读像素和失效图片沿用原有可见图或 Hommio 回退，Brand identity 和消费者继续使用原素材。
+2026-12-09 · D02 实操与验证。4180 VOLTERRA DTC 核对原 Logo 形状、白色和透明背景，实点 Logo 返回 Analytics。3 项视觉 Chromium、品牌外观浏览器回归、7 项 Vitest、类型与差异检查通过。扩展 Products 弹窗底色第一次取样偶发为空，整套复跑通过。真实原图刷新耗时见开发清单，VOLTERRA 侧栏切换为 56 ms。
+2026-12-09 · D02 侧栏 Logo 居中。按 809 px Analytics 批注，将 Logo 链接及图像在各自容器内横向居中。已登记开发清单和本版范围，沿用原尺寸、白色透明呈现及返回 Analytics。
+2026-12-09 · D02 居中回归先失败。受控 Chrome 在 809 px 测得图像中心与侧栏中心不重合。
+2026-12-09 · D02 居中实现与验证。`hub.css` 居中放置电脑端链接和等比例图像。4180 VOLTERRA DTC 实测中心偏差 0 px，Logo 仍为透明白色，实点返回 Analytics。3 项视觉及 1 项导航 Chrome 通过，覆盖两渠道、桌面宽度和 150% 缩放。`git diff --check` 通过。
