@@ -26,7 +26,7 @@ Brand Hub 使用 `/for-you-preview.html?component=banner` 预览当前 Banner �
 
 ## 2026-12-02 · 正式磁贴入口与手机会话
 
-新版移动端从 `/p/:sn` 进入，`/t/:sn` 和首页的 `?touchId=` 指向相同体验。品牌服务提供同源 `/api/consumer/cards/:sn`。下方 12 月 1 日关于身份直接绑卡、未来接口形状和 FC 登录的说明是此前的设计。新版以本节为准。
+消费者从 `/p/:sn` 及既有卡内业务深链访问，品牌服务提供同源 `/api/consumer/cards/:sn` 校验及读取。2026-12-09 起，消费者站点根路径、`/t/:sn`、`/tap/:sn`、首页查询参数、其他非开放路径及未登记或无权限的卡显示 “This page is unavailable”，并提示重新碰触磁贴。临时读取失败允许重试。独立后台预览沿用原有嵌入来源检查。下方 12 月 1 日关于身份直接绑卡、未来接口形状和 FC 登录的说明是此前的设计。新版以本节为准。
 
 | 方法与相对路径（以卡 API 为根） | 功能与归属 |
 | --- | --- |
@@ -55,7 +55,7 @@ DTC 根路径及 Hommio 的 `GET /records` 使用各自带卡归属的一次数�
 
 生产部署须让消费者站点的 `/api/consumer/*` 请求到达品牌服务，设置 `HOMMIO_CONSUMER_ORIGIN` 为消费者站点 HTTPS origin，并在该店铺 Customer Account 应用允许 `<origin>/api/consumer/shopify/callback`。开发可使用同源 Vite 代理。普通购买链接没有 Shopify 顾客号、访问令牌或购物者身份。旧 FC 的 OAuth 和钱包由原入口继续负责，旧卡绑定不会转换成新手机会话。
 
-切换已登记卡时应一并启用消费者构建参数 `VITE_HOMMIO_CARD_ENTRY=true` 和品牌端 `HOMMIO_CONSUMER_ORIGIN`。旧 FC 的登录、解绑和已开始的旧授权回调会把已登记卡带回本机账号页；旧 tap 查询不再返回其历史顾客号。旧卡继续使用既有入口。
+消费者应用默认启用已登记卡入口。品牌端切换时设置 `HOMMIO_CONSUMER_ORIGIN`。旧 FC 的登录、解绑和已开始的旧授权回调会把已登记卡带回本机账号页；旧 tap 查询不再返回其历史顾客号。旧卡继续使用既有入口。
 
 验证购买跳转时，在手机 A 和 B 分别打开同一 SN。A 登录后 B 可以改清单并打开同一商品。B 在店铺的登录状态取决于 B 浏览器与该店铺已有的会话。刷新、无痕窗口、退出和换卡应分别验收。真实回调需要 Shopify 测试店与已加入允许列表的 HTTPS 回调地址。
 
