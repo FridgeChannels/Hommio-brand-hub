@@ -13,7 +13,7 @@
   H.page(path,()=>H.head({crumb:'Settings',title:'Preview',desc:'See For You through the eyes of a cardholder.'})+
     '<div class="pp-workspace"><div class="pp-layout" data-preview-root><section class="panel pp-profile" aria-labelledby="pp-profile-title">'+
     '<header class="panel-head"><h2 id="pp-profile-title">Cardholder profile</h2></header><div class="panel-body stack">'+
-    '<div data-pp-audiences></div><div data-pp-drafts></div>'+
+    '<div data-pp-audiences></div>'+
     '<div data-pp-wallet hidden>'+field('Wallet scenario','<select data-pp="wallet-example">'+
       option('guest','Guest')+option('coupon','Sample available coupon')+option('earn','Sample earn points')+'</select>')+'</div>'+
     '<p data-pp-quikr-note class="small muted" hidden>Use Type to try search in this preview.</p>'+
@@ -39,7 +39,7 @@
   function mount(root) {
     const channel=H.channel(), incoming=handoff?.channel===channel?handoff:null;
     handoff=null;
-    const state={draft:incoming?.draft||null,audience:incoming?.draft?'0':'',publishedAudience:'',
+    const state={draft:incoming?.draft||null,audience:incoming?.draft?'0':'',
       appearance:incoming?.appearance||null,catalog:null,scene:null,ready:false,index:0,serial:0};
     const placeholder=root.querySelector('iframe'), cover=root.querySelector('[data-preview-status]');
     const preloaded=document.getElementById('preloaded-for-you');
@@ -90,13 +90,7 @@
       return get('options-error').hidden?' aria-busy="true"':' disabled';
     }
     function catalogControls() {
-      const {catalog,draft}=state;
-      const selected=draft?.snapshot?'editor':draft?.id||'';
       const focused=document.activeElement;
-      get('drafts').innerHTML=field('Banner Draft','<select data-pp="draft"'+catalogFieldAttributes()+'>'+
-        option('',catalog&&!catalog.drafts.length&&!incoming?.draft?'No saved drafts':'Select a draft',selected)+
-        (incoming?.draft?option('editor',(incoming.name||'Campaign')+' · Editor snapshot',selected):'')+
-        (catalog?.drafts||[]).map(d=>option(d.id,d.name,selected)).join('')+'</select>');
       audienceControls();
       if(focused?.matches('select[data-pp]')&&!focused.isConnected){
         const control=root.querySelector('select[data-pp="'+focused.dataset.pp+'"]');
@@ -279,15 +273,9 @@
           {type:'hommio-for-you-wallet-example',session:currentSession,example:input.value},origin);
         return;
       }
-      if(input.dataset.pp==='audience'){
-        state.audience=input.value;
-        if(!state.draft)state.publishedAudience=input.value;
-        audienceScope(audiences().find(a=>a.value===state.audience)?.group);
-      }else if(input.dataset.pp==='draft'){
-        state.draft=input.value==='editor'?incoming.draft:input.value?{id:input.value}:null;
-        state.audience=state.draft?'0':state.publishedAudience;
-        audienceControls();
-      }else return;
+      if(input.dataset.pp!=='audience')return;
+      state.audience=input.value;
+      audienceScope(audiences().find(a=>a.value===state.audience)?.group);
       refresh();
     });
     root.addEventListener('click',e=>{

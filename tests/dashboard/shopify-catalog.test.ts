@@ -158,6 +158,8 @@ it("derives one Shopify pack size across every variant without assuming a store 
     { nodes: [{ title: "Default Title" }] },
     { nodes: [unit(10), { title: "Default Title" }] },
     { nodes: [option("Count", "0")] },
+    { nodes: [option("Size", "6 Pack — 12 fl oz (355 mL) cans")] },
+    { nodes: [option("Size", "12 fl oz (355 mL) cans")] },
   ].map((variants, i) => ({
     ...sample, id: "gid://shopify/Product/" + i, variants,
     ...(i >= 6 && i <= 8 && { packSize: { type: "number_integer", value: "12" } }),
@@ -167,9 +169,31 @@ it("derives one Shopify pack size across every variant without assuming a store 
     .mockResolvedValueOnce(Response.json({ data: { product: { variants: { nodes: [unit(12)], pageInfo: { hasNextPage: false } } } } }));
   vi.stubGlobal("fetch", fetch);
   const { products } = await readShopifyCatalog(824);
-  expect(products.map(product => product.packSize)).toEqual([12, 6, null, null, null, null, null, 12, null, null]);
+  expect(products.map(product => product.packSize)).toEqual([12, 6, null, null, null, null, null, 12, null, null, 6, null]);
   for (const [, request] of fetch.mock.calls) {
     expect(JSON.parse(request.body).query).toContain("unitPriceMeasurement");
     expect(JSON.parse(request.body).query).toContain("selectedOptions");
   }
+});
+
+it("discovers collections and reads selected members in paginated Shopify default order", async () => {
+  const { readShopifyCollectionOptions, readShopifyCollectionMembers } = await import("../../src/repositories/shopify-collections.js");
+  const id = "gid://shopify/Collection/502312763669";
+  const product = (id: number) => ({ id: "gid://shopify/Product/" + id });
+  const page = (nodes: unknown[], next?: string) => ({
+    nodes, pageInfo: { hasNextPage: !!next, endCursor: next ?? null },
+  });
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ data: { collections: page([{ id, title: "Featured Flavors" }], "options") } }))
+    .mockResolvedValueOnce(Response.json({ data: { collections: page([]) } }))
+    .mockResolvedValueOnce(Response.json({ data: { collection: { title: "Featured Flavors", products: page([product(2)], "members") } } }))
+    .mockResolvedValueOnce(Response.json({ data: { collection: { title: "Featured Flavors", products: page([product(1)]) } } }));
+  vi.stubGlobal("fetch", fetch);
+  const source = await shopifyCatalogSource(826);
+  expect(await readShopifyCollectionOptions(source!)).toEqual([{ id, title: "Featured Flavors" }]);
+  expect(await readShopifyCollectionMembers(source!, [id])).toEqual([
+    { id, title: "Featured Flavors", productIds: [product(2).id, product(1).id] },
+  ]);
+  expect(fetch.mock.calls.slice(2).map(([, init]) => [JSON.parse(init.body).variables.cursor, JSON.parse(init.body).query]))
+    .toEqual([[null, expect.stringContaining("sortKey: COLLECTION_DEFAULT")], ["members", expect.stringContaining("sortKey: COLLECTION_DEFAULT")]]);
 });

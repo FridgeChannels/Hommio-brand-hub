@@ -41,20 +41,7 @@ const [,,email,password]=readFileSync(process.env.HOMMIO_QA_LOGIN_FILE,'utf8').s
    for(const label of labels)assert.ok((await scope.innerText()).includes(label),label);
    await audience.selectOption('');
  }
- const draft=page.getByRole('combobox',{name:'Banner Draft',exact:true});
- if(options.drafts.length){
-   const [response]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/admin/profile-preview')&&
-      r.request().postDataJSON()?.draft?.id===options.drafts[0].id),
-     draft.selectOption(options.drafts[0].id)]);
-   const scene=await response.json();
-   if(scene.draftIssue)await page.getByText(scene.draftIssue,{exact:true}).first().waitFor();
-   else{
-     const groupId=options.drafts[0].groups?.[0]?.id||null;
-     const position=scene.projected.placements.find(row=>row.draft&&(row.groupId||null)===groupId)?.position;
-     if(position&&position<=5)await frame.getByRole('heading',{name:scene.projected.home.banners[position-1].title,exact:true}).waitFor();
-   }
-   await draft.selectOption('');
- }
+ assert.equal(await page.getByRole('combobox',{name:'Banner Draft',exact:true}).count(),0);
  await frame.getByRole('heading',{name:first,exact:true}).first().waitFor();
  assert.equal(await page.getByRole('button',{name:/^(Published|With draft)$/}).count(),0);
  assert.deepEqual(cardWrites,[]);

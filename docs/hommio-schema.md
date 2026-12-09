@@ -163,6 +163,7 @@ flowchart TB
 - **DTC 券包品牌资料**。按卡所属的 `customer_id` 通过 `hommio_brand_appearance` 读取 `hommio_brand_setting.brand_wordmark_url / brand_logo_url`，尚未保存品牌默认资料时沿用已核实的 `magnet_brand_param` 外观。积分卡优先字标，通用券购物按钮使用当前有效绑定 `customer_shopify_config.shop_domain` 的 HTTPS 根地址，Shopify 专属券沿用券码入店链接。迁移 `20261207170000_hommio_wallet_brand_appearance` 移除 `hommio_card_wallet_read` 对两个旧钱包字段的读取。旧列 `wallet_logo_url / wallet_shop_url` 保留历史数据，当前后台和消费者路径停用。
 - **Quikr 快捷入口**。`hommio_quikr_link.shortcut` 在同一 `customer_id, channel` 内唯一；缺省文案可覆盖。商品和券的目的地是本卡内容。订阅、物流、订单帮助的 HTTPS 地址允许为空，撤下后立即停止提供该服务链接。普通自由文本链接保持原有非空地址约束。
 - **商品嵌入**。后台验证公开店铺后，将 `storefront_shop_domain` 和 `storefront_origin` 保存到 `hommio_channel_content` 的 DTC 行。服务端 `hommio_storefront_home(p_sn)` 按卡返回公开配置。消费者顾客登录仍用 `customer_shopify_config`、`hommio_device_oauth` 和 `hommio_device_session`。
+- **商品同步来源**。Products 用 `customer_shopify_config.shop_name` 显示店名。DTC 的 `storefront_shop_domain` 与有效绑定的 `shop_domain` 一致时，用 `storefront_origin` 的主机名展示公开域名，否则回退到绑定域名。授权、同步及商品归属继续使用 `shop_domain`。
 
 消费者券包按正式卡的品牌和 SN 汇总 `hommio_point_ledger.points`。品牌已有 Toki 时隐藏 Hommio 余额。已发券通过 `hommio_card.magnet_id → fc_coupon_assignment.magnet_id` 关联同品牌活动、码和本次分配的核销状态。可解锁券取自 `hommio_coupon.campaign_id → fc_coupon_campaign` 及 `hommio_coupon_unlock.points`。满足门槛后在同一事务内检查库存并写入 FC 分配、券码状态和一次领券事件。同卡重试返回原分配。头像通过设备会话单独查当前设备的账号。
 
@@ -1301,3 +1302,29 @@ Points 继续按品牌读取 `hommio_brand_action` 和 DTC Shopify 目录 `hommi
 2026-12-09 · F01 VOLTERRA 名单更正。订单 156 的三个批次各含 1,000 个随机编号。删除已确认的 6 条旧 `hommio_card` 登记及其关联授权、设备会话和购物清单数据，保留旧 `magnet` 与历史事件。Batches 从同品牌 `hommio_card.sn/box_id` 按唯一 SN 分页，避免 Data API 行数上限截断批次实际数量。既有表结构不变。
 
 2026-12-09 · F14 大批量受众。VOLTERRA 的三个演示批次通过既有 `hommio_register_box` 补写 `hommio_card_import` 的新号清单。消费者识卡通过 `hommio_card_context`；正式受众候选另外要求登记清单中存在该 SN。迁移 `20261209025005_hommio_unfiltered_audience_count.sql` 只在所有受众组的筛选与排除均为空时省去画像查询，沿用登记视图及范围去重口径。
+
+2026-12-09 · F07／F14 For You 商品型 Banner 默认及活动投放读取同品牌同渠道的 `hommio_product.price` 与 `shopify_pack_size`。已验证为当前 Shopify 店铺的旧目录行可从 `quikr_details` 中已同步且无歧义的商品选项恢复箱规。同步识别 6 Pack — 容量 这类带后缀的规格。沿用现有字段。
+
+2026-12-09 · F14 Banner 受众估算。迁移 `20261209033859_hommio_banner_audience_estimates.sql` 新增演示与正式品牌共用的估算读模型。 `hommio_banner_audience_request` 按品牌渠道记录最近的编辑查询。 `hommio_banner_audience_snapshot` 记录数据截至时间、去重登记数量与可选标签。 `hommio_banner_audience_set` 以快照、维度、值及 1,024 位分块为主键，保存已登记卡、各箱、维度有值及标签值集合。后台从 `hommio_bulk_audience_cards` 按品牌渠道批量提取标签，完整版本在同一事务发布。15 秒轮询一次、每轮最多刷新一个最近 30 分钟使用且版本超过两分钟的范围，保留上一批可读快照约 15 分钟。授权后的编辑器单独读取当前渠道箱号；估算按固定版本运算并去重，个人条件继续提示需要登录。原报表、Survey 和消费者正式投放使用原读写。
+
+2026-12-09 · F14 TOKI 零值估算。迁移 `20261209035805_hommio_banner_toki_zero_estimate.sql` 复用 Banner 快照，在每个 OR 分支都要求 TOKI 且当前品牌渠道及所选批次无有效设备会话时返回零。有效会话存在时保留等级覆盖未知，其他分组的去重按同一快照计算。通过 `hommio_device_session(customer_id,expires_at)` 含 `sn` 的索引核对已登记卡，无新增个人资料字段。
+
+2026-12-09 · F14 Banner 个人标签估算。迁移 `20261209043011_hommio_verified_banner_personal_labels.sql` 新增服务端 `hommio_toki_tier_observation`，存品牌／店铺／顾客和已核验的有效主等级 ID、授权校验时间及观测时间。已有钱包及个人定向读取成功才记录，写入时复核有效会话、同店授权和等级目录。Banner 快照纳入一天内 TOKI 观测及现有五分钟有效的 Klaviyo 分群缓存，当前卡有两个不同有效身份时排除个人证据。 `hommio_banner_audience_snapshot.personal_ready` 用于区分迁移前快照，仍沿用位集合估算。旧无标签规则、消费者正式匹配和权益继续沿用原路径。
+
+### 2026-12-09 · DTC Shopify Collections
+
+`hommio_dtc_collection_settings` 每品牌一行，用 `shop_domain` 绑定当时的 Shopify 店铺。保存 `enabled`、`revision` 和按界面顺序排列的 `groups`。每组保存 Shopify Collection GID、开关、可选显示名、Shopify 标题和按集合默认顺序取得的 Product GID 数组。被 Shopify 删除的集合保留商家设置，实时快照标题为空，消费者跳过该组。切回规则只关闭集合来源，保留已选组。并发保存及目录同步通过当前有效店铺、连接版本与配置修订号校验。
+
+`hommio_read_for_you_collection_groups` 仅允许 service_role 调用，按当前绑定店铺和 DTC 渠道匹配 `hommio_product.external_id`、`quikr_source` 和有效状态。组内价格、图片、商品链接和规格继续从产品目录读取。消费者和预览的 `hommio_for_you_scene` 同一请求内读取分组。日同步在已验证租约的目录写入事务内刷新已选组的标题、成员和顺序。上游集合读取失败时沿用上次完整快照。规则列表仍存 `hommio_product_list` 与 `hommio_product_list_item`，作为来源切换及无可用分组的路径。
+
+### 2026-12-09 · F14 Klaviyo 已绑定卡覆盖
+
+迁移 `20261209053529_hommio_card_binding_klaviyo_sync.sql` 新增服务端 `hommio_klaviyo_card_binding`。每品牌及 SN 一行，按 `shop_domain` 隔离店铺。`shopper_hash` 与 `email_hash` 分别保存 Shopify 顾客 ID 与规范化邮箱的 SHA-256。`session_expires_at` 用于比较登录先后。`hommio_card` 删除时级联删除绑定。迁移只回填当前关联明确且仍有有效会话的卡。
+
+Shopify 登录成功后，`hommio_capture_klaviyo_card_binding` 校验卡的有效会话和当前同店授权，再记录绑定。已验证的 Klaviyo 分群继续写入 `hommio_klaviyo_member_cache`。会话自然到期保留绑定。换绑用新顾客身份替换。`hommio_disconnect_card_session` 删除本次会话，当前绑定顾客在该卡上没有其他有效会话时同时删除绑定。补充迁移 `20261209053950_hommio_serialize_klaviyo_card_binding.sql` 让记录和显式断开在同一品牌及卡号上串行。
+
+`hommio_banner_personal_facts` 用有效卡绑定、当前同店 Klaviyo 授权、已同步分群目录和一天内的本地成员关系生成 Klaviyo 估算标签。编辑时依然读已有 Banner 快照。消费者实际匹配继续校验当前登录会话并使用原有五分钟缓存。TOKI 估算继续沿用原有证据规则。
+
+2026-12-09 · 单选商品集。取代上一条的多组展示。复用店铺快照，`hommio_choose_dtc_collection` 锁定当前绑定并按修订号保存一次选择；同店铺其他已同步集合继续作为可选快照。旧数据按原顺序读取首个启用项，使用 Shopify 原标题。预览和实卡的 `hommio_for_you_scene` 在原有 `products` 字段返回有效成员，缺少有效成员时使用规则列表。新选择 RPC 只对 service_role 开放。
+
+2026-12-09 · 仅 Shopify 集合选择。设置读取 `hommio_read_dtc_collection_picker`，保存沿用 `hommio_choose_dtc_collection`。设置的实时发现和快照使用 `hommio_for_you_selectable_collections` 验证当前绑定、有效 DTC 成员及测试标题。已有集合启用后，若绑定或成员失效，实卡与预览用空商品栏。历史规则的持久化表仍支持既有内部消费者。新表 `hommio_dtc_collection_exclusion` 以 `customer_id, shop_domain, collection_id` 为主键，RLS 启用，service_role 只读，用于持久排除当前品牌指定店铺的集合。写入仅在授权的数据维护操作中执行。VOLTERRA 排除 Home page 与 Kitchen & Desk Magnets (Mock) 两个 GID。

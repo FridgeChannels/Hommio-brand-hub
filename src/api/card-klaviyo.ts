@@ -31,6 +31,17 @@ async function identity(card: Card, hash: string) {
 export async function readCardKlaviyoSegments(req: IncomingMessage,card: Card,onExpiresAt?:(epochMs:number)=>void): Promise<string[]|null> {
   const hash = cardSessionHash(req,card.sn);
   if (!hash) return null;
+  return readSegmentsForSession(card,hash,onExpiresAt);
+}
+
+export async function refreshCardKlaviyoAfterLogin(card: Card, hash: string): Promise<void> {
+  const {data,error}=await getSupabase().rpc("hommio_capture_klaviyo_card_binding",{
+    p_customer:card.customer_id,p_sn:card.sn,p_hash:hash,
+  });
+  if(!error&&data===true)await readSegmentsForSession(card,hash);
+}
+
+async function readSegmentsForSession(card: Card,hash: string,onExpiresAt?:(epochMs:number)=>void): Promise<string[]|null> {
   const cached=(result:Identity|null)=>{
     if(!result || !Array.isArray(result.segments))return null;
     if(typeof result.expiresAt==="number" && Number.isSafeInteger(result.expiresAt))onExpiresAt?.(result.expiresAt);

@@ -10,8 +10,11 @@ const settingsPath = '/brand/settings/for-you';
 const consumer = 'http://127.0.0.1:5173';
 const granola = { id: 'e87bbc7b-59bd-4664-aee1-649440efaffa', title: 'QA granola' };
 const oats = { id: '35b17cae-e108-401b-b889-d06bac3dc99d', title: 'QA oat bites' };
+const featured = { id: 'gid://shopify/Collection/101', title: 'QA Featured' };
+const favorites = { id: 'gid://shopify/Collection/102', title: 'QA Favorites' };
+const picker = selectedId => ({ connected: true, selectedId, collections: [featured, favorites], revision: null });
 
-test('Product order stays white while the saved rule is unavailable', async t => {
+test('Product list stays white while the saved rule is unavailable', async t => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1259, height: 886 } });
@@ -19,30 +22,29 @@ test('Product order stays white while the saved rule is unavailable', async t =>
     let unavailable = true;
     await page.route(origin + '/brand/**', route => route.fulfill({ contentType: 'text/html', body: html }));
     await page.route(origin + '/api/**', route => {
-      const { pathname } = new URL(route.request().url());
+      const { pathname, searchParams } = new URL(route.request().url());
       if (pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 826, nickname: 'QA Store' }, access: { canWriteConfig: true } } });
       if (pathname === '/api/brand/identity') return route.fulfill({ json: { brand: { brandName: 'QA Store' } } });
-      if (pathname === '/api/admin/for-you') return route.fulfill({ json: unavailable
-        ? { unavailable: true, products: [granola] }
-        : { rule: 'price', effectiveRule: 'price', configured: true, ratingAvailable: false, products: [granola] } });
+      if (pathname === '/api/admin/for-you') return route.fulfill({ json: searchParams.has('options')
+        ? { connected: true, options: [featured, favorites] }
+        : unavailable ? { unavailable: true } : picker(featured.id) });
       return route.fulfill({ json: {} });
     });
     await page.goto(origin + settingsPath);
     const retry = page.getByRole('button', { name: 'Try again', exact: true });
-    const order = page.getByRole('region', { name: 'Product order', exact: true }).getByRole('combobox');
+    const order = page.getByRole('region', { name: 'Product list', exact: true }).getByRole('combobox');
     await retry.waitFor();
     assert.equal(await order.isDisabled(), true);
     const background = () => order.evaluate(el => getComputedStyle(el).backgroundColor);
     assert.equal(await background(), 'rgb(255, 255, 255)');
     unavailable = false;
     await retry.click();
-    await order.locator('option[value="price"]').waitFor({ state: 'attached' });
-    assert.equal(await order.inputValue(), 'price');
+    await order.locator('option[value="' + featured.id + '"]').waitFor({ state: 'attached' });
+    assert.equal(await order.inputValue(), featured.id);
     assert.equal(await background(), 'rgb(255, 255, 255)');
-    await order.selectOption('recommended');
-    const savedRule = order.locator('option[value="price"]:checked');
+    const savedCollection = order.locator('option[value="' + featured.id + '"]:checked');
     const paint = async () => {
-      await savedRule.waitFor({ state: 'attached' });
+      await savedCollection.waitFor({ state: 'attached' });
       return order.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))));
     };
     await page.reload({ waitUntil: 'commit' });
@@ -57,18 +59,16 @@ test('Product order stays white while the saved rule is unavailable', async t =>
   }
 });
 
-test('Shopify product rules live in For You settings and preview the More section', async () => {
+test('Shopify collections live in For You settings and preview the More section', async () => {
   const browser = await chromium.launch({ channel: process.env.HUB_BROWSER_CHANNEL || 'chrome' });
   try {
-    let rule = 'recommended', rated = false, canWriteConfig = true, rejectSave = true, unavailable = false, showProducts = true;
+    let selectedId = featured.id, canWriteConfig = true, rejectSave = true, unavailable = false, showProducts = true;
     const writes = [];
     let reads = 0;
     let brandName = 'QA Store';
-    const data = () => {
-      const effectiveRule = rule === 'rating' && !rated ? 'recommended' : rule;
-      return { rule, effectiveRule, configured: true, ratingAvailable: rated,
-        products: effectiveRule === 'recommended' ? [granola, oats] : [oats, granola] };
-    };
+    const data = () => ({
+      ...picker(selectedId), products: selectedId === featured.id ? [granola, oats] : [oats, granola],
+    });
     const html = (await readFile(join(__dirname, 'index.html'), 'utf8'))
       .replace('<head>', '<head><base href="/brand-ui-assets/"><meta name="hommio-consumer-origin" content="' + consumer + '">');
     const page = await browser.newPage({ viewport: { width: 809, height: 900 } });
@@ -91,13 +91,14 @@ test('Shopify product rules live in For You settings and preview the More sectio
         assert.equal(url.searchParams.get('view'), 'products');
         assert.equal(channel, 'dtc');
         if (request.method() === 'GET') {
+          if (url.searchParams.has('options')) return route.fulfill({ json: { connected: true, options: [featured, favorites] } });
           reads++;
           return route.fulfill({ json: unavailable ? { unavailable: true, products: [granola, oats] } : data() });
         }
         const body = request.postDataJSON();
         writes.push(body);
-        if (rejectSave) return route.fulfill({ status: 503, json: { error: 'Could not save the rule.' } });
-        rule = body.rule;
+        if (rejectSave) return route.fulfill({ status: 503, json: { error: 'Could not save the collection.' } });
+        selectedId = body.collectionId;
         return route.fulfill({ json: data() });
       }
       if (url.pathname === '/api/admin/profile-preview') return route.fulfill({ json: {
@@ -111,8 +112,8 @@ test('Shopify product rules live in For You settings and preview the More sectio
 
     await page.goto(origin + productsPath);
     await page.getByRole('region', { name: 'Product catalog' }).getByText(granola.title, { exact: true }).waitFor();
-    const panel = page.getByRole('region', { name: 'Product order', exact: true });
-    assert.equal(await page.getByLabel('Product order').count(), 0, 'Products opens straight to the catalog');
+    const panel = page.getByRole('region', { name: 'Product list', exact: true });
+    assert.equal(await page.getByLabel('Product list').count(), 0, 'Products opens straight to the catalog');
     assert.equal(reads, 0, 'Products does not read the rule');
     const settingsLink = page.getByRole('link', { name: 'For You settings', exact: true });
     assert.equal(await settingsLink.count(), 0);
@@ -126,34 +127,24 @@ test('Shopify product rules live in For You settings and preview the More sectio
     assert.equal(await brandLink.getAttribute('aria-current'), 'page');
     assert.equal(await page.getByRole('heading',{level:2,name:'More products',exact:true}).count(),0);
     await page.getByRole('heading',{level:1,name:'More QA Store',exact:true}).waitFor();
-    const selector = panel.getByLabel('Product order');
-    const save = panel.getByRole('button', { name: 'Save rule' });
+    const selector = panel.getByLabel('Product list');
+    const save = panel.getByRole('button', { name: 'Save', exact: true });
     await selector.waitFor();
-    assert.equal(await selector.inputValue(), 'recommended');
+    assert.equal(await selector.inputValue(), featured.id);
     assert.equal(await panel.getByText(granola.title, { exact: true }).count(), 0);
-    assert.equal(await selector.locator('option[value="rating"]').evaluate(option => option.disabled), true);
-    assert.equal(await panel.getByLabel('Add a product').count(), 0);
-    await selector.selectOption('price');
-    await save.click();
-    await panel.getByRole('alert').filter({ hasText: 'Could not save the rule.' }).waitFor();
-    assert.equal(await panel.getByRole('list').count(), 0);
+    assert.deepEqual(await selector.locator('option').allTextContents(), [favorites.title, featured.title]);
+    assert.equal(await save.count(), 0);
+    await selector.selectOption(favorites.id);
+    await panel.getByRole('alert').filter({ hasText: 'Could not save the collection.' }).waitFor();
+    assert.equal(await selector.inputValue(), featured.id);
     rejectSave = false;
-    await save.click();
-    await panel.getByRole('status').filter({ hasText: 'Rule saved.' }).waitFor();
-    assert.deepEqual(writes, [{ rule: 'price' }, { rule: 'price' }]);
+    await selector.selectOption(favorites.id);
+    await panel.getByRole('status').filter({ hasText: 'Saved.' }).waitFor();
+    assert.deepEqual(writes, [{ collectionId: favorites.id, revision: null }, { collectionId: favorites.id, revision: null }]);
     await page.reload();
     await selector.waitFor();
-    assert.equal(await selector.inputValue(), 'price');
+    assert.equal(await selector.inputValue(), favorites.id);
 
-    rated = true;
-    await page.reload();
-    await selector.selectOption('rating');
-    await save.click();
-    await panel.getByRole('status').filter({ hasText: 'Rule saved.' }).waitFor();
-    rated = false;
-    await page.reload();
-    await panel.getByText('Showing Hommio recommendations until ratings are available.').waitFor();
-    assert.equal(await panel.getByRole('list').count(), 0);
     for (const [width, zoom] of [[809, 1], [1440, 1], [1920, 1], [1150, 1.5]]) {
       await page.setViewportSize({ width, height: 900 });
       assert.ok(await panel.evaluate((section, factor) => {
@@ -164,7 +155,7 @@ test('Shopify product rules live in For You settings and preview the More sectio
     }
     canWriteConfig = false;
     await page.reload();
-    await panel.getByText('Product order · Rating: high to low', { exact: true }).waitFor();
+    await panel.getByText('Product list · ' + favorites.title, { exact: true }).waitFor();
     assert.equal(await save.count(), 0);
     assert.equal(await panel.getByRole('list').count(), 0);
 
@@ -177,8 +168,10 @@ test('Shopify product rules live in For You settings and preview the More sectio
     assert.equal(await panel.getByRole('list').count(), 0);
     unavailable = false;
     await retry.click();
-    await selector.locator('option[value="rating"]').waitFor({ state: 'attached' });
-    assert.equal(await selector.inputValue(), 'rating');
+    await selector.locator('option[value="' + favorites.id + '"]').waitFor({ state: 'attached' });
+    assert.equal(await selector.inputValue(), favorites.id);
+    await selector.selectOption(featured.id);
+    await panel.getByRole('status').filter({ hasText: 'Saved.' }).waitFor();
 
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.evaluate(() => { document.documentElement.style.zoom = ''; });

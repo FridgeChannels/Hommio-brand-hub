@@ -108,6 +108,55 @@ it("uses the Default Banner button label and the destination saved for the curre
   }]);
 });
 
+it("displays a default product Banner's price and pack alongside formatted More prices", async () => {
+  const productId = "11111111-1111-4111-8111-111111111111";
+  const imageUrl = "https://images.example/brand-default.webp";
+  const query = from();
+  query.maybeSingle.mockResolvedValue({ data: { payload: { imageUrl, destinations: {
+    dtc: { destinationType: "product", productId }, amazon: null,
+  } } }, error: null });
+  const row = { id: productId, price: "14.99", shopify_pack_size: null, quikr_details: ["Size: 6 Pack — 12 fl oz (355 mL) cans"],
+    quikr_source: "https://shop.example/products/cherry", url: "https://shop.example/products/cherry" };
+  const products = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), or: vi.fn().mockReturnThis(),
+    in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+    range: vi.fn().mockResolvedValue({ data: [row], error: null }) };
+  from.mockImplementation(table => table === "hommio_product" ? products : query);
+  rpc.mockResolvedValue({ data: { card, home: { ...home, campaignIds: [], products: [
+    { id: "blueberry", price: "21.99" }, { id: productId, price: "14.99", packSize: 6 },
+    { id: "cad", price: "CA$24.00" }, { id: "unknown", price: null },
+  ] }, presentation }, error: null });
+  expect((await read()).data).toMatchObject({
+    banners: [{ productId, detail: "$14.99", detailCaption: "Box of 6" }],
+    products: [{ price: "$21.99" }, { price: "$14.99", packSize: 6 }, { price: "CA$24.00" }, { price: null }],
+  });
+});
+
+it("batches product Campaigns outside More and retains unrelated activity details", async () => {
+  const first = "11111111-1111-4111-8111-111111111111";
+  const second = "22222222-2222-4222-8222-222222222222";
+  const third = "33333333-3333-4333-8333-333333333333";
+  const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), or: vi.fn().mockReturnThis(),
+    in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), range: vi.fn().mockResolvedValue({ data: [
+      { id: first, price: "9.99", shopify_pack_size: 8, quikr_source: "https://shop.example/products/one" },
+      { id: second, price: "7", shopify_pack_size: null, quikr_source: "https://shop.example/products/two",
+        quikr_details: ["Size: 6 Pack, 12 Pack"] },
+    ], error: null }) };
+  from.mockReturnValue(query);
+  const banners = [
+    ...[first, second, third].map(productId => ({ ...home.banners[0], destinationType: "product", productId })),
+    { ...home.banners[0], destinationType: "activity", detail: "Weekend offer" },
+  ];
+  rpc.mockResolvedValue({ data: { card, home: { ...home, banners, campaignIds: ["matched"],
+    products: [{ id: third, price: "CA$35.00", packSize: 4 }] }, presentation }, error: null });
+  expect((await read()).data.banners).toMatchObject([
+    { detail: "$9.99", detailCaption: "Box of 8" }, { detail: "$7", detailCaption: null },
+    { detail: "CA$35.00", detailCaption: "Box of 4" }, { detail: "Weekend offer", detailCaption: null },
+  ]);
+  expect(query.in).toHaveBeenCalledExactlyOnceWith("id", [first, second]);
+  expect(query.eq).toHaveBeenCalledWith("customer_id", 824);
+  expect(query.eq).toHaveBeenCalledWith("channel", "dtc");
+});
+
 it("includes the current full DTC mobile hero and keeps the published original on an opted-in read", async () => {
   rpc.mockResolvedValue({ data: { card, home, presentation, heroWebp }, error: null });
 

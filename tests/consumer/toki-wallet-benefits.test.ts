@@ -21,6 +21,20 @@ beforeEach(()=>{
 it("returns customer-facing benefits from their main tier without identifiers used by legacy redemption clients",async()=>{
   expect(await tokiWallet(req,card)).toEqual({provider:"toki",state:"member",tier:"VIP",balance:"12.5",tierBenefits:["Double points"],availableBenefits:["Free shipping"],
     walletUrl:identity.redemptionUrl,benefitsUnavailable:false});
+  expect(mocked.rpc).toHaveBeenCalledWith("hommio_save_toki_tier_observation", expect.objectContaining({
+    p_customer:826,p_sn:"CARD-QA",p_shop:"qa.myshopify.com",p_shopper:"123",p_tier:"vip",p_secret_ref:"test",
+  }));
+});
+
+it("records a tier already verified for the card without changing delivery on write failure",async()=>{
+  mocked.tier.mockResolvedValue({tierId:"vip",tier:"VIP"});
+  mocked.rpc.mockImplementation(async name=>{
+    if(name==="hommio_save_toki_tier_observation")throw Error("snapshot store unavailable");
+    return {data:identity};
+  });
+  await expect(currentTokiMember(req,card)).resolves.toMatchObject({state:"member",member:{tierId:"vip"}});
+  expect(mocked.tier).toHaveBeenCalledTimes(1);
+  expect(mocked.rpc).toHaveBeenCalledWith("hommio_save_toki_tier_observation",expect.objectContaining({p_tier:"vip"}));
 });
 it("does not return the former account's benefits if sign-out completes during the provider read",async()=>{
   mocked.rpc.mockResolvedValueOnce({data:identity}).mockResolvedValue({data:null});

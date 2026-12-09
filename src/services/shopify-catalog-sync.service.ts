@@ -1,5 +1,15 @@
-import { applyShopifyCatalogSync, claimShopifyCatalogSync } from "../repositories/shopify-catalog-sync.repo.js";
-import { readShopifyCatalog } from "../repositories/shopify-catalog.js";
+import { applyShopifyCatalogSync, claimShopifyCatalogSync, shopifyCollectionSyncSelection } from "../repositories/shopify-catalog-sync.repo.js";
+import { readShopifyCollectionMembers } from "../repositories/shopify-collections.js";
+import { readShopifyCatalog, shopifyCatalogSource } from "../repositories/shopify-catalog.js";
+
+async function readCollectionSync(job: NonNullable<Awaited<ReturnType<typeof claimShopifyCatalogSync>>>) {
+  const selection = await shopifyCollectionSyncSelection(job);
+  if (!selection) return undefined;
+  const source = await shopifyCatalogSource(job.customer_id);
+  if (!source || source.shop_domain.toLowerCase() !== job.shop_domain ||
+      source.updated_at !== job.connection_updated_at) return undefined;
+  return { revision: selection.revision, snapshots: await readShopifyCollectionMembers(source, selection.ids) };
+}
 
 export async function runDailyShopifyCatalogSync() {
   for (let index = 0; index < 10; index++) {
@@ -7,7 +17,13 @@ export async function runDailyShopifyCatalogSync() {
     if (!job) return;
     try {
       const { products } = await readShopifyCatalog(job.customer_id, { dailyForShop: job.shop_domain });
-      await applyShopifyCatalogSync(job, products);
+      const collections = await readCollectionSync(job).catch(error => {
+        console.warn("[shopify-catalog-sync] Kept the existing collection snapshot", job.customer_id,
+          error instanceof Error ? error.message : error);
+        return undefined;
+      });
+      if (collections) await applyShopifyCatalogSync(job, products, collections);
+      else await applyShopifyCatalogSync(job, products);
     } catch (error) {
       // An incomplete snapshot leaves the previous successful result in place.
       // The database lease also sets the earliest time at which this store can be retried.

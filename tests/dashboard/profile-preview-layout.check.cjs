@@ -36,7 +36,7 @@ async function openPreview(browser, viewport, failures = {}) {
       batches: [{ id: 'batch-1', label: 'DTC summer shipment' }],
       filters: [{ key: 'purchase_intent', label: 'Purchase intent', options: [{ value: 'High', label: 'High' }] }],
       drafts: [{ id: 'draft-1', name: 'Summer draft', updated_at: '2026-12-06T10:00:00Z', startsAt: '2090-12-07T10:00:00Z', endsAt:'2090-12-08T10:00:00Z', groups:[{name:'Shipment audience',type:'custom',cardScope:'batches',batchIds:['batch-1'],filters:[],exclusions:[]}] }],
-      publishedGroups: {},
+      publishedGroups: { published: [{ name: 'Pantry members', type: 'custom', cardScope: 'batches', batchIds: ['batch-1'], filters: [] }] },
     } });
   });
   const requests = [];
@@ -54,7 +54,7 @@ async function openPreview(browser, viewport, failures = {}) {
     const body = route.request().method() === 'POST' ? route.request().postDataJSON() : {};
     requests.push(body);
     return route.fulfill({ json: { session: 'PREVIEW-HUB-'+crypto.randomUUID().toUpperCase(), at: new Date().toISOString(), expiresAt: Date.now() + 300000,
-      published: view([initialTitle, secondTitle]), projected: body.draft ? view([draftTitle], true) : null,
+      published: view(body.box ? [secondTitle] : [initialTitle, secondTitle]), projected: body.draft ? view([draftTitle], true) : null,
       surveys: [{ id:'eligible', title:'Available survey' }, { id:'excluded', title:'Excluded survey', reason:'Audience conditions do not match' }] } });
   });
   return { page, requests };
@@ -87,8 +87,7 @@ test('Preview uses common controls and keeps the phone and results usable across
     }
     assert.ok(await root.getByLabel('Audience', { exact: true }).evaluate(control => control.closest('label').classList.contains('field')));
     const draft = root.getByRole('combobox', { name: 'Banner Draft', exact: true });
-    assert.equal(await draft.count(), 1);
-    assert.equal(await draft.evaluate(el => el.labels[0].querySelector('span').textContent), 'Banner Draft');
+    assert.equal(await draft.count(), 0, 'Settings Preview hides Banner Draft even when drafts exist');
     assert.equal(await root.getByLabel('Preview channel', { exact: true }).count(),0);
     for (const [width, zoom] of [[809, 1], [1024, 1], [1280, 1], [1440, 1], [1920, 1], [1150, 1.5], [690, 1]]) {
       await page.setViewportSize({ width, height: 900 });
@@ -112,61 +111,57 @@ test('Preview uses common controls and keeps the phone and results usable across
     await page.goto(origin + path + '?channel=amazon');
     await root.locator('[data-preview-status]').waitFor({ state: 'hidden' });
     await root.getByRole('heading', { name: 'Consumer’s View', exact: true }).waitFor();
-    assert.ok(await draft.isVisible());
+    assert.equal(await draft.count(), 0, 'Amazon Settings Preview also hides Banner Draft');
     assert.equal(await root.getByRole('complementary', { name: 'Preview details' }).count(), 0);
   } finally { await browser.close(); }
 });
 
-test('Preview switches between a Banner draft and published content', async () => {
+test('Preview shows an editor snapshot and returns to published content from Settings', async () => {
   const browser = await chromium.launch({ channel: 'chrome' });
   try {
     const { page, requests } = await openPreview(browser, { width: 1280, height: 900 });
-    await page.goto(origin + path);
+    await page.goto(origin + '/brand/settings/identity');
+    await page.evaluate(() => window.Hub.openProfilePreview({draft:{id:'draft-1',snapshot:{
+      startsAt:'2090-12-07T10:00:00.000Z',endsAt:'2090-12-08T10:00:00.000Z',
+      audienceGroups:[{name:'Shipment audience',type:'custom',cardScope:'batches',batchIds:['batch-1'],filters:[]}],
+    }}}));
     const frame = page.frameLocator('iframe[title="Consumer For You"]');
     const draft = page.getByRole('combobox', { name: 'Banner Draft', exact: true });
-    await draft.selectOption('draft-1');
     await frame.getByRole('heading', { name: draftTitle, exact: true }).waitFor();
+    assert.equal(await draft.count(), 0);
     assert.equal(await page.getByRole('combobox', {name:'Audience',exact:true}).inputValue(),'0');
     assert.ok(await page.getByRole('region', {name:'Audience scope'}).getByText('DTC summer shipment',{exact:true}).isVisible());
-    assert.ok(requests.some(request => request.box === 'batch-1' && request.draft?.id === 'draft-1'));
+    assert.ok(requests.some(request => request.box === 'batch-1' && request.draft?.snapshot));
     assert.ok(requests.some(request => request.at === '2090-12-07T10:00:00.000Z'));
-    await draft.selectOption('');
+    await page.locator('#sidebar').getByRole('link', { name: 'Preview', exact: true }).click();
     await frame.getByRole('heading', { name: initialTitle, exact: true }).waitFor();
-    assert.equal(await draft.inputValue(), '');
-    await page.goto(origin + path + '?channel=amazon');
-    await page.locator('[data-preview-root][data-ready-channel="amazon"]').waitFor();
-    assert.equal(await draft.inputValue(), '');
   } finally { await browser.close(); }
 });
 
-test('Preview dropdowns keep their normal style while options load', async () => {
+test('Preview Audience keeps its normal style and focus while options load', async () => {
   const browser = await chromium.launch({ channel: 'chrome' });
   const { promise: pendingOptions, resolve: finishOptions } = Promise.withResolvers();
   try {
     const { page } = await openPreview(browser, { width: 809, height: 900 }, { pendingOptions });
     await page.goto(origin + path);
     const audience = page.getByRole('combobox', { name: 'Audience', exact: true });
-    const draft = page.getByRole('combobox', { name: 'Banner Draft', exact: true });
-    const controls = page.locator('.pp-profile select[data-pp="audience"], .pp-profile select[data-pp="draft"]');
-    const colors = () => controls.evaluateAll(elements => elements.map(el => {
+    const colors = () => audience.evaluate(el => {
       const { color, backgroundColor } = getComputedStyle(el);
       return [color, backgroundColor];
-    }));
+    });
     await audience.waitFor();
-    assert.deepEqual(await Promise.all([audience.isEnabled(), draft.isEnabled()]), [true, true]);
-    assert.deepEqual(await controls.locator('option:checked').allTextContents(), ['All registered cards in this channel', 'Select a draft']);
+    assert.ok(await audience.isEnabled());
+    assert.deepEqual(await audience.locator('option:checked').allTextContents(), ['All registered cards in this channel']);
     const whileLoading = await colors();
     await audience.focus();
-    await page.keyboard.press('Tab');
-    assert.ok(await draft.evaluate(el => document.activeElement === el));
 
     finishOptions();
-    await draft.getByRole('option', { name: 'Summer draft', exact: true }).waitFor({ state: 'attached' });
+    await audience.getByRole('option', { name: 'Pantry members', exact: true }).waitFor({ state: 'attached' });
     assert.deepEqual(await colors(), whileLoading);
-    assert.ok(await draft.evaluate(el => document.activeElement === el));
-    await draft.selectOption('draft-1');
-    await page.frameLocator('iframe[title="Consumer For You"]').getByRole('heading', { name: draftTitle, exact: true }).waitFor();
-    await draft.selectOption('');
+    assert.ok(await audience.evaluate(el => document.activeElement === el));
+    await audience.selectOption({label:'Pantry members'});
+    await page.frameLocator('iframe[title="Consumer For You"]').getByRole('heading', { name: secondTitle, exact: true }).waitFor();
+    await audience.selectOption('');
     await page.frameLocator('iframe[title="Consumer For You"]').getByRole('heading', { name: initialTitle, exact: true }).waitFor();
     assert.deepEqual(await colors(), whileLoading);
   } finally {
@@ -184,17 +179,16 @@ test('Preview retries the scene and profile options independently', async () => 
     const status = page.locator('[data-preview-status]');
     const options = page.locator('[data-pp-options-error]');
     const audience = page.getByRole('combobox', { name: 'Audience', exact: true });
-    const draft = page.getByRole('combobox', { name: 'Banner Draft', exact: true });
     await status.getByText('For You is temporarily unavailable.', { exact: true }).waitFor();
     await options.filter({hasText:'Could not read profile options.'}).waitFor();
     failures.scene = false;
     await status.getByRole('button', { name: 'Retry', exact: true }).click();
     await page.frameLocator('iframe[title="Consumer For You"]').getByRole('heading', { name: initialTitle, exact: true }).waitFor();
     await status.waitFor({ state: 'hidden' });
-    assert.ok(await audience.isDisabled() && await draft.isDisabled());
+    assert.ok(await audience.isDisabled());
     failures.options = false;
     await options.getByRole('button', { name: 'Retry options', exact: true }).click();
     await options.waitFor({ state: 'hidden' });
-    assert.ok(await audience.isEnabled() && await draft.isEnabled());
+    assert.ok(await audience.isEnabled());
   } finally { await browser.close(); }
 });

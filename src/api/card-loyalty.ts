@@ -22,6 +22,15 @@ export function currentTokiMember(req: IncomingMessage, card: CardOwner) {
   return memberFromHash(card, cardSessionHash(req, card.sn));
 }
 
+async function observeTier(card: CardOwner, sessionHash: string, shop: string, shopper: string,
+  secretRef: string, startedAt: string, tier: string | null | undefined) {
+  if (!tier) return;
+  await getSupabase().rpc("hommio_save_toki_tier_observation", {
+    p_customer: card.customer_id, p_sn: card.sn, p_hash: sessionHash, p_shop: shop,
+    p_shopper: shopper, p_secret_ref: secretRef, p_started_at: startedAt, p_tier: tier,
+  });
+}
+
 async function memberFromHash(card: CardOwner, sessionHash: string | null,includeWallet=false) {
   if (!sessionHash) return { state: "guest" } as const;
   const db = getSupabase();
@@ -35,10 +44,17 @@ async function memberFromHash(card: CardOwner, sessionHash: string | null,includ
   const shop = typeof data.shop==="string" ? data.shop : null;
   const config = { apiUrl: TOKI_API_ORIGIN, shopDomain:shop??undefined, apiKey: await resolveTokiSecret(card.customer_id,data.secretRef) };
   const shopper=String(data.shopper);
+  const startedAt=new Date().toISOString();
+  const saveTier=(tier: string | null | undefined) => {
+    if (shop && typeof data.secretRef === "string") {
+      void observeTier(card, sessionHash, shop, shopper, data.secretRef, startedAt, tier).catch(() => {});
+    }
+  };
   if(shop && !includeWallet) {
     try {
       const tier=await readShopperTier(config,shop,shopper);
       if(!tier) return {state:"unmatched"} as const;
+      saveTier(tier.tierId);
       return { state:"member",customerId:card.customer_id,shop,shopper,member:{...tier,balance:null},
         config,availableBenefits:[] as string[],benefitsUnavailable:false,walletUrl:undefined } as const;
     } catch(error) {
@@ -52,6 +68,7 @@ async function memberFromHash(card: CardOwner, sessionHash: string | null,includ
     if(error instanceof TokiCatalogShopError) throw error;
     return null;
   }) : null;
+  saveTier(details?.tierId);
   const walletUrl = typeof data.redemptionUrl==="string" && data.redemptionUrl.startsWith("https://") ? data.redemptionUrl : undefined;
   return { state:"member",customerId:card.customer_id,shop,member:{...member,tier:details?.tier??(details?null:member.tier),tierId:details?.tierId??null},
     availableBenefits:details?.availableBenefits??[],benefitsUnavailable:!details,config,shopper,walletUrl } as const;

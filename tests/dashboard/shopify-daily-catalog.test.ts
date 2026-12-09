@@ -3,12 +3,12 @@ import { PGlite } from "@electric-sql/pglite";
 import { expect, it, vi } from "vitest";
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
-const { claim, readCatalog, apply } = vi.hoisted(() => ({
-  claim: vi.fn(), readCatalog: vi.fn(), apply: vi.fn(),
+const { claim, readCatalog, apply, selection } = vi.hoisted(() => ({
+  claim: vi.fn(), readCatalog: vi.fn(), apply: vi.fn(), selection: vi.fn().mockResolvedValue(null),
 }));
 
 vi.mock("../../src/repositories/shopify-catalog-sync.repo.js", () => ({
-  claimShopifyCatalogSync: claim, applyShopifyCatalogSync: apply,
+  claimShopifyCatalogSync: claim, applyShopifyCatalogSync: apply, shopifyCollectionSyncSelection: selection,
 }));
 vi.mock("../../src/repositories/shopify-catalog.js", () => ({ readShopifyCatalog: readCatalog }));
 vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: () => ({ rpc }) }));

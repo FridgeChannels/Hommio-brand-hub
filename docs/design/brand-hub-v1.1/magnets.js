@@ -521,21 +521,20 @@
   const registeredAudience=c=>groupedAudience(c)&&c.audienceVersion==='sn-v1'&&!c.localOnly;
   const browserAudience=c=>groupedAudience(c)&&!registeredAudience(c);
   let audienceLoad=null;
-  function loadAudienceResources(c,resources=false){
+  function loadAudienceResources(c,slot='catalog'){
     const scope=(window.brandAccount?.customer?.id??'')+'/'+H.channel();
     if(audienceLoad?.scope!==scope)audienceLoad={scope};
-    const slot=resources?'resources':'catalog';
     const current=audienceLoad;
     if(current[slot])return '';
     if(!current[slot+'Pending']&&!current[slot+'Error']){
       current[slot+'Pending']=true;
-      const read=resources?Promise.all([campaignRead('/editor'),campaignRead('/audience/coupons',undefined,{source:'sn',startsAt:edge(c,'start')+':00Z'})])
-        :campaignRead('/audience',undefined,{source:'sn',scope:'groups'});
+      const read=slot==='resources'?Promise.all([campaignRead('/editor'),campaignRead('/audience/coupons',undefined,{source:'sn',startsAt:edge(c,'start')+':00Z'})])
+        :campaignRead('/audience',undefined,{source:'sn',scope:slot==='batches'?'batches':'estimate'});
       void read.then(result=>{current[slot]=result;}).catch(error=>{current[slot+'Error']=error.message;})
         .finally(()=>{current[slot+'Pending']=false;if(current===audienceLoad&&onCampaign())H.render();});
     }
     return current[slot+'Error']?'<p role="alert">'+h(current[slot+'Error'])+'</p>'+btn('Try again','mx-audience-retry'):
-      '<p role="status">Loading '+(resources?'banner resources':'card audience')+'…</p>';
+      '<p role="status">Loading '+(slot==='batches'?'batches':slot==='resources'?'banner resources':'card audience')+'…</p>';
   }
   H.action('mx-audience-retry',()=>{audienceLoad=null;H.render();});
   function savedGuidedDraft(c){
@@ -562,8 +561,11 @@
   }
   const campaignAudience=audienceSample?window.createCampaignAudience({
     sample:audienceSample,draft,setDraft,panel,btn,destinationError,
-    live:{enabled:registeredAudience,catalog:()=>audienceLoad?.catalog?.filters,batches:()=>audienceLoad?.catalog?.batches||[],products:()=>audienceLoad?.resources?.[0]?.products||[],
-      coupons:()=>audienceLoad?.resources?.[1]||[],preview:(groups,signal)=>campaignRead('/audience/preview',{groups},{source:'sn'},signal)},
+    live:{enabled:registeredAudience,catalog:()=>audienceLoad?.catalog?.filters,
+      batches:()=>Array.isArray(audienceLoad?.batches)?audienceLoad.batches:audienceLoad?.batches?.batches||[],
+      batchStatus:()=>audienceLoad?.batchStatus,products:()=>audienceLoad?.resources?.[0]?.products||[],
+      coupons:()=>audienceLoad?.resources?.[1]||[],preview:(groups,signal,snapshot)=>
+        campaignRead('/audience/preview',{groups,snapshot},{source:'sn',mode:'estimate'},signal)},
     active:c=>onCampaign()&&ui.cKey===c.id&&!ui.manage,
     onLiveUpdate:c=>{
       const next=document.querySelector('.mx-wizard-foot [data-step="2"]');
@@ -1440,7 +1442,8 @@
     const catalogNeeded=(ui.step===1&&!ui.manage)||c.audienceGroups?.some(g=>g.cardScope==='batches'||g.filters?.length||g.exclusions?.length);
     if(registeredAudience(c)&&ui.step>=1&&catalogNeeded){
       audienceLoading=loadAudienceResources(c);
-      if(audienceLoading&&(ui.step!==1||ui.manage))return audienceLoading;
+      audienceLoad.batchStatus=loadAudienceResources(c,'batches');
+      if((audienceLoading||audienceLoad.batchStatus)&&(ui.step!==1||ui.manage))return audienceLoading||audienceLoad.batchStatus;
     }
     if(groupedAudience(c)&&!savedGuidedDraft(c)&&!ui.manage&&ui.step>1){
       if(!campaignAudience.usable(c)){
@@ -1557,7 +1560,7 @@
   });
   H.action('mx-profile-preview',()=>{
     const c=draft();
-    H.openProfilePreview({name:c.name||'Untitled banner',draft:{...(c.id!=='new'&&{id:c.id}),snapshot:liveDraftData(structuredClone(c))}});
+    H.openProfilePreview({draft:{...(c.id!=='new'&&{id:c.id}),snapshot:liveDraftData(structuredClone(c))}});
   });
   H.action('mx-save',()=>{
     const c=draft();

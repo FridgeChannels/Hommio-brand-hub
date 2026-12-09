@@ -176,7 +176,14 @@ async function handleAudience(req: IncomingMessage, res: ServerResponse, pathnam
   const resource = pathname.slice(audienceEndpoint.length);
   const registered = url.searchParams.get("source") === "sn";
   if (registered && resource === "" && req.method === "GET") {
-    const rpc = url.searchParams.get("scope") === "groups" ? "hommio_sn_group_editor" : "hommio_sn_catalog";
+    const scopeReaders = {
+      groups: "hommio_sn_group_editor",
+      batches: "hommio_sn_audience_batches",
+      estimate: "hommio_banner_audience_options",
+    } as const;
+    const view = url.searchParams.get("scope");
+    const rpc = view === "groups" || view === "batches" || view === "estimate"
+      ? scopeReaders[view] : "hommio_sn_catalog";
     const {data,error} = await db.rpc(rpc,scope);
     if (error && error.code !== "PGRST202") {
       errorJson(res, 503, error.code === "57014"
@@ -203,6 +210,19 @@ async function handleAudience(req: IncomingMessage, res: ServerResponse, pathnam
   if (req.method === "POST" && ["/preview", "/review", "/saved"].includes(resource)) {
     if (resource === "/saved") await assertRequestCanWriteConfig(req, res);
     const body = await readJsonBody<Record<string, unknown>>(req, 64_000);
+    if (resource === "/preview" && registered && url.searchParams.get("mode") === "estimate") {
+      const snapshot = body.snapshot;
+      if (snapshot != null && (typeof snapshot !== "number" || !Number.isInteger(snapshot) || snapshot < 1 || snapshot > 2147483647)) {
+        errorJson(res, 400, "Invalid audience estimate version.");
+        return;
+      }
+      const { data, error } = await db.rpc("hommio_banner_audience_estimate",
+        { ...scope, p_groups: body.groups, p_snapshot: snapshot ?? null });
+      if (error) throw error;
+      res.setHeader("Cache-Control", "private, no-store");
+      json(res, 200, data);
+      return;
+    }
     const result = resource === "/preview"
       ? await db.rpc(registered ? "hommio_sn_preview" : "hommio_audience_preview", { ...scope, p_groups: body.groups })
       : resource === "/review"

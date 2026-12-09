@@ -133,6 +133,38 @@ test('real For You stays equivalent and simulated profiles share campaign orderi
  assert.equal(second.banners[0].detailCaption,'Box of 6');
  assert.deepEqual(second.products.map(p=>[p.id,p.packSize]),[[id(94),6]]);
  await assert.rejects(publish('dtc',{...productHero,productId:id(94)},96),/available product/);
+ await db.exec(`
+   alter table customer add primary key(id);
+   alter table customer_shopify_config add column updated_at timestamptz;
+   create function hommio_read_dtc_featured(bigint) returns jsonb language sql as $$select '{}'::jsonb$$;
+ `);
+ await db.exec(read('_hommio_shopify_collections.sql'));
+ const collectionId='gid://shopify/Collection/502312763669';
+ await db.query(`insert into hommio_dtc_collection_settings(customer_id,shop_domain,groups)
+   values (1,'shop-one.myshopify.com',$1)`,[JSON.stringify([{
+   id:collectionId,title:'Featured Flavors',label:null,enabled:true,productIds:['gid://shopify/Product/90'],
+ }])]);
+ const grouped=(await real()).productGroups;
+ assert.deepEqual(grouped.map(g=>[g.id,g.title,g.products.map(p=>p.id)]),[[collectionId,'Featured Flavors',[id(90)]]]);
+ assert.deepEqual((await scene('dtc',id(8),facts)).productGroups,grouped);
+ assert.equal((await scene('amazon',null,{})).productGroups,undefined);
+ assert.equal((await q("select hommio_member_home('QA-SECOND',null) value")).productGroups,undefined);
+ // The selected snapshot replaces the fallback rail in the real and preview scenes.
+ await db.exec(read('_hommio_for_you_single_collection.sql'));
+ const selectedProduct=id(98);
+ await db.query(`insert into hommio_product(id,customer_id,channel,title,status,external_id,quikr_source,shopify_pack_size)
+   values($1,1,'dtc','Collection-only product','active','gid://shopify/Product/98','https://shop-one.myshopify.com/products/collection',6)`,[selectedProduct]);
+ await db.query(`update hommio_dtc_collection_settings set groups=$1 where customer_id=1`,[JSON.stringify([
+   {id:collectionId,title:'Shopify name',label:'Old override',enabled:true,productIds:['gid://shopify/Product/98']},
+   {id:'gid://shopify/Collection/502312796437',title:'Legacy second group',enabled:true,productIds:['gid://shopify/Product/90']},
+ ])]);
+ assert.deepEqual((await real()).products.map(p=>p.id),[selectedProduct]);
+ assert.deepEqual((await scene('dtc',id(8),facts)).products.map(p=>p.id),[selectedProduct]);
+ assert.equal((await real()).productGroups,undefined);
+ assert.deepEqual((await scene('amazon',null,{})).products,[]);
+ await db.query("update hommio_product set status='archived' where id=$1",[selectedProduct]);
+ assert.deepEqual((await real()).products.map(p=>p.id),[id(90)]);
+
  await db.query("update hommio_product set shopify_pack_size=18 where id=$1",[id(90)]);
  assert.equal(await caption(),'Box of 18');
  assert.equal((await real()).products[0].packSize,18);
@@ -140,6 +172,11 @@ test('real For You stays equivalent and simulated profiles share campaign orderi
  assert.equal(await caption(),'Saved caption');
  assert.equal((await real()).products[0].packSize,null);
  await db.query("update customer_shopify_config set status='active' where customer_id=1");
+ await db.exec(read('_hommio_for_you_shopify_only_picker.sql'));
+ assert.deepEqual((await real()).products,[]);
+ assert.deepEqual((await scene('dtc',id(8),facts)).products,[]);
+ assert.deepEqual((await q("select hommio_member_home('QA-SECOND',null) value")).products.map(p=>p.id),[id(94)]);
+
  await db.query("update hommio_product set shopify_pack_size=null where id=$1",[id(90)]);
  assert.equal(await caption(),'Saved caption');
  await db.query("update hommio_product set status='archived' where id=$1",[id(90)]);

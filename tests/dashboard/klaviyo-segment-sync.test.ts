@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchKlaviyoSegments, fetchShopperSegments, KlaviyoRequestError } from "../../src/klaviyo/segments-api.js";
-import { readCardKlaviyoSegments } from "../../src/api/card-klaviyo.js";
+import { readCardKlaviyoSegments, refreshCardKlaviyoAfterLogin } from "../../src/api/card-klaviyo.js";
 import type { IncomingMessage } from "node:http";
+const { rpc, checkedAccess } = vi.hoisted(() => ({ rpc: vi.fn(), checkedAccess: vi.fn() }));
+vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: () => ({ rpc }) }));
+vi.mock("../../src/klaviyo/segment-sync.js", () => ({ checkedKlaviyoAccess: checkedAccess }));
 const token = { accessToken:"test-token", revision:"2026-04-15" };
 const page = (data: unknown[], next: string|null = null) => Response.json({data,links:{next}});
 const segment = (id: string) => ({type:"segment",id,attributes:{name:id,is_active:true,is_processing:false}});
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllGlobals(); rpc.mockReset(); checkedAccess.mockReset(); });
 describe("Klaviyo segment evidence", () => {
   it("reads every catalog page, retains provider state and uses ID-only relations", async () => {
     const fetcher=vi.fn().mockResolvedValueOnce(page([segment("A")],"https://a.klaviyo.com/api/segments?page%5Bcursor%5D=next"))
@@ -49,5 +52,32 @@ describe("Klaviyo segment evidence", () => {
     const fetcher=vi.fn();vi.stubGlobal("fetch",fetcher);
     expect(await readCardKlaviyoSegments({headers:{}} as IncomingMessage,{sn:"A",customer_id:5})).toBeNull();
     expect(fetcher).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+  it("refreshes only a validated card's shopper and saves the linked profile's memberships", async () => {
+    const fetcher = vi.fn().mockResolvedValue(page([{type:"segment",id:"VIP"}]));
+    vi.stubGlobal("fetch", fetcher);
+    const card = {sn:"A",customer_id:5};
+    const session = {p_customer:5,p_sn:"A",p_hash:"session-hash"};
+    rpc.mockResolvedValueOnce({data:false});
+    await refreshCardKlaviyoAfterLogin(card, session.p_hash);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_capture_klaviyo_card_binding", session);
+    expect(fetcher).not.toHaveBeenCalled();
+
+    const shopper = {
+      tokenRef:"auth-ref", shop:"qa.example", account:"account-1", shopper:"customer-1", email:"a@example.com",
+      profileId:"profile-1", started:"2026-12-09T00:00:00Z", segments:null,
+    };
+    rpc.mockResolvedValueOnce({data:true}).mockResolvedValueOnce({data:shopper})
+      .mockResolvedValueOnce({data:true}).mockResolvedValueOnce({data:{...shopper,segments:["VIP"]}});
+    checkedAccess.mockResolvedValueOnce(token);
+    await refreshCardKlaviyoAfterLogin(card, session.p_hash);
+    expect(checkedAccess).toHaveBeenCalledExactlyOnceWith(5, "auth-ref");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(new URL(fetcher.mock.calls[0][0]).pathname).toBe("/api/profiles/profile-1/relationships/segments");
+    expect(rpc).toHaveBeenCalledWith("hommio_save_klaviyo_membership", {
+      ...session, p_token:"auth-ref", p_account:"account-1", p_shop:"qa.example",
+      p_profile:"profile-1", p_segments:["VIP"], p_started:shopper.started,
+    });
   });
 });

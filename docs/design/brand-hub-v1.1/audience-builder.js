@@ -219,10 +219,11 @@
       if(!registered)return '';
       const attrs='data-id="'+h(group.id)+'"';
       const selected=group.cardScope==='batches';
-      const controlAttrs='data-change="ab-scope" '+attrs+(loading?' disabled':'');
+      const controlAttrs='data-change="ab-scope" '+attrs+(loading&&!live.batchStatus?' disabled':'');
       const choices=[['all','Select Magnets'],['batches','Select Batches']];
       const range=field('Card range',select(choices,selected?'batches':'all',controlAttrs));
-      if(!selected||loading)return range;
+      if(!selected||loading&&!live.batchStatus)return range;
+      if(live.batchStatus?.())return range+live.batchStatus();
       const batches=live.batches();
       const options=batches.map(box=>'<label><input type="checkbox" data-change="ab-batch" '+attrs+' value="'+h(box.id)+'"'+
         (group.batchIds?.includes(box.id)?' checked':'')+'>'+h(box.label)+'</label>').join('');
@@ -278,7 +279,7 @@
       const report=c.audienceSummary;
       const results=(report?.groups||[]).filter(result=>!result.error);
       const hasResults=results.length>0;
-      const updated=hasResults&&report.lastUpdated?
+      const updated=hasResults&&!report.estimate&&report.lastUpdated?
         '<p class="small muted ab-updated">'+(registered?'Last checked':'Sample data updated')+' · '+h(stamp(report.lastUpdated))+'</p>':'';
       if(registered){
         const groups=groupsOf(c);
@@ -287,12 +288,12 @@
         const failed=showPreviewProgress&&state.liveRequest?.error;
         const issue=showPreviewProgress&&state.liveIssue;
         const ready=complete&&!running&&!failed&&!issue;
-        const status=running?'<p class="small muted ab-updated">Calculating…</p>':
+        const status=running?'<p class="small muted ab-updated">'+(state.liveRequest.preparing?'Preparing audience data…':'Calculating…')+'</p>':
           failed?'<p class="mx-validation ab-updated" role="alert">Could not calculate matching cards.</p>'+
             H.button('Try again','ab-live-retry',{variant:'secondary',size:'sm'}):
           issue?'<p class="small muted ab-updated">'+h(issue)+'</p>':
           ready&&results.some(result=>result.requiresLogin)?'<p class="small muted ab-updated">Customer sign-in is required to determine coverage.</p>':
-          ready?updated:'';
+          ready?updated+(report.verifiedPersonal?'<p class="small muted ab-updated">Based on verified customer data.</p>':''):'';
         return '<dl class="ab-summary-total">'+metric('Matched cards',count(ready?report.unique:null))+'</dl>'+status;
       }
       const progress=showPreviewProgress?
@@ -312,7 +313,11 @@
         (readonly||registered?'':H.badge('Sample data','neutral'))+'</div><p class="muted">'+(registered?'Choose which registered cards can see this banner.':'Select the households you want to reach using behavioral and preference-based filters.')+'</p></header>';
       if(readonly)return '<div class="ab-page">'+heading+reviewGroups(c)+'</div>';
       if(registered){
-        scheduleLive(c,loading?(loadFailed?'Audience options are unavailable.':'Loading audience options…'):'');
+        const waitingForBatches=groups.some(group=>group.cardScope==='batches')&&live.batchStatus?.();
+        const usingFilters=groups.some(group=>group.filters?.length||group.exclusions?.length);
+        const waitingForFilters=loading&&(usingFilters||!live.batchStatus);
+        scheduleLive(c,loadFailed?'Audience options are unavailable.':
+          waitingForFilters?'Loading audience options…':waitingForBatches?'Loading batch options…':'');
         return '<div class="ab-page ab-audience ab-combined" data-ab-active>'+heading+'<div class="ab-workspace">'+
         '<div class="ab-build">'+
         groups.map((group,index)=>(index?'<div class="ab-or">OR</div>':'')+groupCard(c,group,index,loading)).join('')+loading+'</div>'+
@@ -390,30 +395,39 @@
       const request={key,owner:c,pending:true,controller:new AbortController()};
       model.liveRequest=request;
       const stillCurrent=()=>state===model&&model.liveRequest===request&&active(c)&&Boolean(liveSurface());
-      request.timer=setTimeout(async()=>{
+      const run=async()=>{
         if(!stillCurrent())return;
+        let retry=false;
         try {
           const currentDraft=draft();
           const requestedGroups=groupsOf(currentDraft);
-          const report=await live.preview(requestedGroups,request.controller.signal);
+          const report=await live.preview(requestedGroups,request.controller.signal,model.snapshot);
           if(!stillCurrent())return;
+          if(report?.pending){
+            request.preparing=true;
+            retry=true;
+            request.timer=setTimeout(run,5000);
+            return;
+          }
           const validCount=Number.isInteger(report?.unique)&&report.unique>=0;
           const needsLogin=report?.unique===null&&report.groups?.some(group=>group.requiresLogin===true);
           if((!validCount&&!needsLogin)||!matchesResult(requestedGroups,report)){
             throw Error('Invalid audience count.');
           }
           const updated=draft();
+          if(Number.isInteger(report.snapshotId))model.snapshot=report.snapshotId;
           updated.audienceSummary=report;
           setDraft(updated);
         }catch{
           if(stillCurrent())request.error=true;
         }finally{
           if(stillCurrent()){
-            request.pending=false;
+            request.pending=retry;
             updateLiveSummary(draft());
           }
         }
-      },model.liveEntered?180:0);
+      };
+      request.timer=setTimeout(run,model.liveEntered?180:0);
       model.liveEntered=true;
     }
     async function calculate(c,id) {

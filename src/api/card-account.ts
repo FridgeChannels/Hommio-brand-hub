@@ -1,4 +1,5 @@
 import { tokiCardAction } from "./card-loyalty.js";
+import { refreshCardKlaviyoAfterLogin } from "./card-klaviyo.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
@@ -68,9 +69,15 @@ export async function cardAccount(
   // Local sign-out must work even when the brand has disconnected its shop.
   if (action === "disconnect") {
     if (token) {
-      const { error } = await db.from("hommio_device_session").delete()
-        .eq("token_hash", hash(token)).eq("sn", card.sn).eq("customer_id", card.customer_id);
-      if (error) throw error;
+      const tokenHash = hash(token);
+      const { error } = await db.rpc("hommio_disconnect_card_session", {
+        p_customer: card.customer_id, p_sn: card.sn, p_hash: tokenHash,
+      });
+      if (error?.code === "PGRST202" || error?.code === "42883") {
+        const legacy = await db.from("hommio_device_session").delete()
+          .eq("token_hash", tokenHash).eq("sn", card.sn).eq("customer_id", card.customer_id);
+        if (legacy.error) throw legacy.error;
+      } else if (error) throw error;
     }
     cookie(res, name, "", 0, "/api/consumer");
     json(res, 200, { connected: false });
@@ -222,10 +229,11 @@ export async function cardOAuthCallback(
       origin,
     );
     const raw = secret();
+    const tokenHash = hash(raw);
     const { error: writeError } = await db
       .from("hommio_device_session")
       .insert({
-        token_hash: hash(raw),
+        token_hash: tokenHash,
         customer_id: card.customer_id,
         sn: card.sn,
         shop_domain: shop.shop_domain,
@@ -244,9 +252,10 @@ export async function cardOAuthCallback(
         .eq("customer_id", card.customer_id);
       if (revokeError) throw revokeError;
     }
-    if(card.toki) await tokiCardAction(req,card,"connect_shopify",{id:randomUUID()},hash(raw)).catch(()=>undefined);
+    if(card.toki) await tokiCardAction(req,card,"connect_shopify",{id:randomUUID()},tokenHash).catch(()=>undefined);
     cookie(res, sessionName(card.sn), raw, ttl, "/api/consumer");
     redirect(res, returnTo + "?connect=success");
+    void refreshCardKlaviyoAfterLogin(card, tokenHash).catch(() => {});
   } catch {
     redirect(res, returnTo + "?connect=failed");
   }

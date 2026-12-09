@@ -477,3 +477,17 @@ My Store 实店须用 Tuft & Paw（826）测试顾客核对个人信息、实点
 
 
 2026-12-08 · Banner Creative 的 Click to action 通过正式及画像 For You 的既有 `banners[].ctaLabel` 传递。设置的文案最多 80 字符，默认 Shop now。草稿编辑及已发布 Banner 分别使用各自保存的文案；历史内容沿用现有 CTA 字段及缺值回退行为。
+
+2026-12-09 · F07／F14 For You 的商品价格把历史裸金额显示为美元并保留已带币种的值。product 类型 Banner 的 detail 来自所选商品，detailCaption 优先使用当前 Shopify 目录中的明确箱规。Default Banner 沿用原有商品读取，活动需要补齐的目标合并按 ID 读取。只有当前 Shopify 来源的单一明确旧选项可恢复箱规。
+
+## 2026-12-09 · Shopify Collections for For You
+
+DTC 的登记卡首页和 Brand Hub For You 预览沿用同一版 `home` 响应。已保存的 Shopify Collections 来源有可用成员时返回 `productGroups: [{id, title, products}]`。组 ID 是 Shopify Collection GID，组顺序取品牌设置，标题优先用覆盖名。组内商品按 Shopify 默认集合顺序，字段和站外归因沿用 `products`。商品可跨组出现，每组独立显示。未启用或无可显示成员时省略组字段，使用原有 `products` 或空态。消费者切组使用本次首页数据。商品详情沿用现有产品 ID 入口。
+
+Settings 的 `GET /api/admin/for-you?view=products&channel=dtc` 返回已保存的 `source`、`revision`、`collections` 和原规则字段。加 `options=collections` 单独读取当前品牌绑定店铺的可选项。保存集合传 `{source:"collections",revision,collections:[{id,enabled,label}]}`。数组顺序即分组顺序，空覆盖名沿用 Shopify 标题。旧规则保存继续接受 `rule`，已有集合配置时带当前 `revision`。新 SQL 迁移须随包含集合功能的 Brand Hub 一起部署。
+
+### 2026-12-09 · 单选商品集更新
+
+取代上一节的分组消费方式。For You 设置的单个下拉提交 `{collectionId,revision}` 或原规则 `{rule,revision}`，选择即保存。已同步集合直接读取店铺快照，其他集合须从当前绑定店铺回读。DTC 的实卡和预览将该集合的可展示商品按 Shopify 顺序直接放入既有 `products`，页面沿用原商品栏。选中集合不可用时显示原列表或空态。
+
+2026-12-09 · 取代上一节的可选规则。DTC For You 设置仅选择已匹配到有效目录成员的 Shopify 集合，剔除测试及品牌在当前店铺排除的集合。表单选中后提交 `collectionId` 和 `revision`。已启用集合在绑定失效、集合被排除或目录没有有效成员时，正式卡及预览的 `products` 为空。

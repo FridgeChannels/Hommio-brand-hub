@@ -15,6 +15,7 @@ const buyers = group('buyers', 'Repeat buyers', ['box-one', 'box-two'], [
   [{filter:'purchase_history', operator:'is', values:['Repeat']}, {filter:'engagement_level', operator:'is', values:['Highly Active']}],
   [{filter:'purchase_history', operator:'is', values:['First-time']}],
 ]);
+const editorSnapshot = {startsAt,endsAt:'2090-12-15T10:00:00.000Z',audienceGroups:[buyers,group('everyone','Holiday shoppers')]};
 const scene = (channel, draft, groupId) => {
   const hero = title => ({title, alt:title, imageUrl,url:'https://fixture.example/activity'});
   const product={id:'product',title:'Featured magnet',price:'$11.00',imageUrl,url:null};
@@ -78,7 +79,7 @@ test('Preview uses saved audiences and runs the registered card pages in an isol
             {key:'engagement_level',label:'Engagement Level',options:[{value:'Highly Active',label:'Highly Active'}]},
           ],
           publishedGroups:{published:[buyers]},publishedNames:{published:'Channel welcome'},
-          drafts:[{id:'saved-draft',name:'December draft',startsAt,endsAt:'2090-12-15T10:00:00.000Z',groups:[buyers,group('everyone','Holiday shoppers')]}],
+          drafts:[{id:'saved-draft',name:'December draft',...editorSnapshot}],
         }});
         requests.push({channel,body});
         const selection=body?.box?'buyers':'everyone',result=scene(channel,body?.draft,selection);
@@ -112,7 +113,8 @@ test('Preview uses saved audiences and runs the registered card pages in an isol
       for(const name of ['Preview channel','Batch','Preview time','Profile tags'])assert.equal(await page.getByLabel(name,{exact:true}).count(),0,name);
       assert.equal(await page.getByRole('button',{name:/^(Published|With draft|Add profile tag)$/}).count(),0);
 
-      await draft.selectOption({label:'December draft'});
+      assert.equal(await draft.count(),0);
+      await page.evaluate(snapshot=>window.Hub.openProfilePreview({draft:{id:'saved-draft',snapshot}}),editorSnapshot);
       const draftTitle=frame.getByRole('heading',{name:'December draft',exact:true});
       await draftTitle.waitFor();
       const image=frame.getByRole('img',{name:'December draft',exact:true});
@@ -185,7 +187,7 @@ test('Preview uses saved audiences and runs the registered card pages in an isol
         await frame.getByRole('button',{name:'Purchased (1)',exact:true}).click();
         await frame.getByRole('checkbox',{name:'Preview apples purchased',checked:true}).waitFor();
         await navigation.getByRole('link',{name:'For You',exact:true}).click();
-        assert.equal(await draft.inputValue(),'saved-draft');
+        await draftTitle.waitFor();
         assert.deepEqual(sectionReads.map(({section,channel,method})=>[section,channel,method]),[
           ['shopping','dtc','GET'],['community','dtc','GET'],['community','dtc','GET'],
           ['quikr','dtc','GET'],['quikr-search','dtc','POST'],['surveys','dtc','GET'],
@@ -209,14 +211,15 @@ test('Preview uses saved audiences and runs the registered card pages in an isol
         assert.deepEqual(await (await surveysResponse).json(),{surveys:[]});
         assert.equal(await frame.getByText('Repeat buyers survey',{exact:true}).count(),0);
       }
-      await draft.selectOption('');
+      await page.getByRole('link',{name:'Preview',exact:true}).click();
       await welcome.waitFor();
       assert.equal(await draftTitle.count(),0);
 
       if(width===1280){
         await page.getByLabel('Sales channel',{exact:true}).selectOption('amazon');
         await page.locator('[data-ready-channel="amazon"]').waitFor();
-        await draft.locator('option').filter({hasText:'No saved drafts'}).waitFor({state:'attached'});
+        await scope.waitFor();
+        assert.equal(await draft.count(),0);
         assert.equal(await audience.locator('option').count(),1);
         assert.equal(requests.at(-1).channel,'amazon');
         assert.equal(await frame.getByRole('link',{name:'Coupons',exact:true}).count(),0);

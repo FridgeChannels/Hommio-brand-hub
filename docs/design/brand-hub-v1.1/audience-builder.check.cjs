@@ -323,6 +323,46 @@ test('registered Banner previews OR rules as one audience and shows only the ded
   }
 });
 
+test('Banner shows batch options and estimates a batch while the filter catalog is still loading', async () => {
+  const browser=await browserForTest();
+  let finishCatalog;
+  const catalog=new Promise(resolve=>{finishCatalog=resolve;});
+  try {
+    const page=await browser.newPage();
+    const html=(await readFile(join(__dirname,'index.html'),'utf8')).replace('<head>','<head><base href="/brand-ui-assets/">');
+    await page.route('**/brand/magnets/campaigns/**',route=>route.fulfill({contentType:'text/html',body:html}));
+    await page.route('**/api/**',async route=>{
+      const request=route.request(),url=new URL(request.url());
+      if(url.pathname==='/api/auth/me')return route.fulfill({json:{customer:{id:826},access:{canWriteConfig:true}}});
+      if(url.pathname.endsWith('/audience')&&url.searchParams.get('scope')==='estimate'){
+        await catalog;
+        return route.fulfill({json:{filters:[]}});
+      }
+      if(url.pathname.endsWith('/audience')&&url.searchParams.get('scope')==='batches'){
+        return route.fulfill({json:[{id:'8d675b70-7928-44dc-95d5-903695a02ae7',label:'Winter Batch'}]});
+      }
+      if(url.pathname.endsWith('/audience/preview')){
+        const {groups}=request.postDataJSON();
+        const size=groups[0].cardScope==='batches'?1000:3000;
+        return route.fulfill({json:{estimate:true,snapshotId:1,lastUpdated:'2026-12-09T01:00:00Z',
+          unique:size,groups:groups.map(group=>({id:group.id,matching:size,final:size}))}});
+      }
+      return route.fulfill({json:{}});
+    });
+    await page.goto(start+'new?step=audience&channel=dtc',{waitUntil:'commit'});
+    const summary=page.getByRole('complementary',{name:'Audience Summary'});
+    await metricValue(summary,'Matched cards').getByText('3,000',{exact:true}).waitFor({timeout:3000});
+    await page.getByLabel('Card range',{exact:true}).selectOption({label:'Select Batches'});
+    await page.getByRole('checkbox',{name:'Winter Batch'}).check();
+    await metricValue(summary,'Matched cards').getByText('1,000',{exact:true}).waitFor({timeout:3000});
+    assert.doesNotMatch(await summary.innerText(),/Estimate as of/);
+    assert.ok(await page.getByText('Loading card audience…',{exact:true}).isVisible());
+  } finally {
+    finishCatalog();
+    await browser.close();
+  }
+});
+
 test('Banner first step offers five priority choices and puts Back at the upper left', async () => {
   const browser=await browserForTest();
   try {

@@ -515,3 +515,18 @@ it("trims the Banner CTA before saving and rejects labels the consumer cannot di
   expect((await getLiveCampaigns(endpoint,"POST",{action:"draft",data})).status).toBe(400);
   expect(rpc).toHaveBeenCalledTimes(2);
 });
+
+it("routes Banner batch choices and estimates to separate tenant-scoped reads", async () => {
+  mocks.identify.mockResolvedValue(826);
+  const rpc = vi.fn().mockResolvedValue({ data: {}, error: null });
+  mocks.db.mockReturnValue({ rpc });
+  const scope = { p_customer: 826, p_channel: "dtc" };
+  await getLiveCampaigns(endpoint + "/audience", "GET", undefined, "&source=sn&scope=batches");
+  expect(rpc).toHaveBeenLastCalledWith("hommio_sn_audience_batches", scope);
+  await getLiveCampaigns(endpoint + "/audience", "GET", undefined, "&source=sn&scope=estimate");
+  expect(rpc).toHaveBeenLastCalledWith("hommio_banner_audience_options", scope);
+  await getLiveCampaigns(endpoint + "/audience/preview", "POST", { groups: [], snapshot: 123 }, "&source=sn&mode=estimate");
+  expect(rpc).toHaveBeenLastCalledWith("hommio_banner_audience_estimate", { ...scope, p_groups: [], p_snapshot: 123 });
+  await getLiveCampaigns(endpoint + "/audience/preview", "POST", { groups: [] }, "&source=sn");
+  expect(rpc).toHaveBeenLastCalledWith("hommio_sn_preview", { ...scope, p_groups: [] });
+});

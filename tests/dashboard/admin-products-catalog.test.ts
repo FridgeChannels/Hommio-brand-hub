@@ -8,6 +8,7 @@ const { readProducts, readShopifyCatalog, readShopifyCatalogNotice, refreshFeatu
 }));
 const amazon = vi.hoisted(() => ({ connectAmazonCatalog: vi.fn(), syncAmazonCatalog: vi.fn(), listAmazonCatalogSources: vi.fn() }));
 const { getSupabase } = vi.hoisted(() => ({ getSupabase: vi.fn() }));
+const { shopifyCatalogSource } = vi.hoisted(() => ({ shopifyCatalogSource: vi.fn() }));
 vi.mock("../../src/services/amazon-catalog.service.js", () => amazon);
 vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase }));
 vi.mock("../../src/api/tenant-context.js", () => ({
@@ -22,7 +23,7 @@ vi.mock("../../src/repositories/hommio-brand.repo.js", async importOriginal => (
   ...(await importOriginal<typeof import("../../src/repositories/hommio-brand.repo.js")>()),
   upsertProductRows: persist,
 }));
-vi.mock("../../src/repositories/shopify-catalog.js", () => ({ readShopifyCatalog }));
+vi.mock("../../src/repositories/shopify-catalog.js", () => ({ readShopifyCatalog, shopifyCatalogSource }));
 vi.mock("../../src/repositories/shopify-catalog-sync.repo.js", () => ({ readShopifyCatalogNotice, refreshShopifyFeaturedProducts: refreshFeatured }));
 
 import { handleAdminProductsApi } from "../../src/api/admin-products.js";
@@ -47,6 +48,40 @@ it("scopes the real directory read by the authenticated brand and selected chann
   expect(readProducts).toHaveBeenCalledWith(824, "amazon", true);
   expect(readShopifyCatalogNotice).not.toHaveBeenCalled();
   expect(persist).not.toHaveBeenCalled();
+});
+
+it("shows the verified public domain only when it belongs to the current Shopify store", async () => {
+  const shopDomain = "current.myshopify.com";
+  const current = { shop_name: "New name", shop_domain: shopDomain };
+  for (const [storefront, storefrontDomain] of [
+    [{ storefront_shop_domain: shopDomain, storefront_origin: "https://shop.example.com" }, "shop.example.com"],
+    [{ storefront_shop_domain: "previous.myshopify.com", storefront_origin: "https://old.example.com" }, null],
+    [null, null],
+  ] as const) {
+    shopifyCatalogSource.mockResolvedValueOnce(current);
+    const fetchStorefront = vi.fn(async (request: string | URL | Request) => {
+      const query = new URL(request instanceof Request ? request.url : request);
+      expect(query.pathname).toBe("/rest/v1/hommio_channel_content");
+      expect(query.searchParams.get("customer_id")).toBe("eq.824");
+      expect(query.searchParams.get("channel")).toBe("eq.dtc");
+      return Response.json(storefront ? [storefront] : []);
+    });
+    getSupabase.mockReturnValueOnce(createClient("https://fixture.supabase.co", "test-key", {
+      auth: { persistSession: false }, global: { fetch: fetchStorefront },
+    }));
+    expect(await call("POST", { action: "source" })).toEqual({
+      status: 200, json: { shop: "New name", shopDomain, storefrontDomain },
+    });
+    expect(fetchStorefront).toHaveBeenCalledTimes(1);
+  }
+  shopifyCatalogSource.mockResolvedValueOnce(null);
+  getSupabase.mockReturnValueOnce(createClient("https://fixture.supabase.co", "test-key", {
+    auth: { persistSession: false }, global: { fetch: async () => Response.json([]) },
+  }));
+  expect(await call("POST", { action: "source" })).toEqual({
+    status: 200, json: { shop: null, shopDomain: null, storefrontDomain: null },
+  });
+  expect(readShopifyCatalog).not.toHaveBeenCalled();
 });
 
 it("keeps a previously imported Shopify draft out of the main DTC Product catalog", async () => {

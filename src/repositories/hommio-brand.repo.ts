@@ -28,14 +28,17 @@ export async function listCampaignProducts(customerId: number, channel: Channel,
   return data ?? [];
 }
 
-export async function listActiveCatalogProducts(customerId: number, channel: Channel, productIds?: string[], includePackSize = false) {
+export async function listActiveCatalogProducts(customerId: number, channel: Channel, productIds?: string[], includePackSize = false, includeBannerDetails = false) {
   if (productIds?.length === 0) return [];
   const db = getSupabase();
   const pageSize = 1000;
   const products = [];
   const readPage = (offset: number, withPackSize: boolean) => {
     const table = db.from("hommio_product");
-    const query = (withPackSize ? table.select("id,title,asin,image_url,url,shopify_pack_size") : table.select("id,title,asin,image_url,url"))
+    const query = (includeBannerDetails
+      ? withPackSize ? table.select("id,title,asin,image_url,url,price,shopify_pack_size,quikr_source,quikr_details")
+        : table.select("id,title,asin,image_url,url,price")
+      : withPackSize ? table.select("id,title,asin,image_url,url,shopify_pack_size") : table.select("id,title,asin,image_url,url"))
       .eq("customer_id", customerId)
       .eq("channel", channel)
       .or("status.is.null,status.not.in.(draft,archived)");

@@ -79,7 +79,7 @@ const statusViewports = [[809,1],[1130,1],[1440,1],[1920,1],[1150,1.5]];
 
 test('Shopify product sync identifies the connected store and reviews before importing',()=>openLists(async (page,go)=>{
   const requests=[];
-  let source={shop:'My Store',shopDomain:'example-catalog.myshopify.com'};
+  let source={shop:'My Store',shopDomain:'example-catalog.myshopify.com',storefrontDomain:'shop.example.com'};
   let totalOnly=false;
   const longTitle='New catalog item '+('LongProductName'.repeat(6));
   const draftProduct={id:'shopify-draft',title:'Market Day Mini Magnets',status:'draft'};
@@ -109,7 +109,8 @@ test('Shopify product sync identifies the connected store and reviews before imp
   assert.equal(await store.count(),1,'The source and connection share one store card');
   assert.equal(await store.locator('[data-provider-logo="shopify"]').count(),1);
   assert.equal(await store.getByText('My Store',{exact:true}).count(),1);
-  assert.equal(await store.getByText('example-catalog.myshopify.com',{exact:true}).count(),1);
+  assert.equal(await store.getByText('shop.example.com',{exact:true}).count(),1);
+  assert.equal(await store.getByText('example-catalog.myshopify.com',{exact:true}).count(),0);
   assert.equal(await store.getByText('Connected',{exact:true}).count(),1);
   assert.deepEqual(requests,[{action:'source'}]);
   for(const [width,zoom] of [[809,1],[1259,1],[1920,1],[1150,1.5]]){
@@ -199,6 +200,7 @@ test('Shopify product sync identifies the connected store and reviews before imp
   source={shop:'A long store name for the Brand Hub product catalog preview',shopDomain:'a-very-long-shopify-domain-for-the-product-catalog.myshopify.com'};
   await sync.click();
   await review.waitFor();
+  assert.equal(await store.getByText(source.shopDomain,{exact:true}).count(),1);
   assert.ok(await store.evaluate(card=>card.scrollWidth<=card.clientWidth+1));
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
   await dialog.waitFor({state:'hidden'});

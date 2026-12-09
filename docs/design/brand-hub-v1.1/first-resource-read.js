@@ -45,16 +45,17 @@
     prefetchReads(['/api/admin/orders', '/api/admin/batches'].map(endpoint => endpoint + '?channel=' + encodeURIComponent(channel)));
     return;
   }
-  const audienceUrl=page==='/brand/magnets/campaigns' && path!==page && query.get('step')==='audience'
-    ? '/api/admin/campaigns/audience?view=live&channel='+channel+'&source=sn&scope=groups'
+  const audienceUrls=page==='/brand/magnets/campaigns' && path!==page && query.get('step')==='audience'
+    ? ['estimate','batches'].map(scope=>'/api/admin/campaigns/audience?view=live&channel='+channel+'&source=sn&scope='+scope)
     : page==='/brand/resources/surveys' && path!==page && !path.endsWith('/results')
-      ? '/api/admin/surveys?view=options&channel='+channel : null;
-  if(audienceUrl){
-    const pending=fetch(audienceUrl,{credentials:'same-origin',cache:'no-store'}).catch(()=>null);
+      ? ['/api/admin/surveys?view=options&channel='+channel] : [];
+  if(audienceUrls.length){
+    const reads=new Map(audienceUrls.map(url=>[url,fetch(url,{credentials:'same-origin',cache:'no-store'}).catch(()=>null)]));
     window.takeInitialAudienceRead=url=>{
-      if(url!==audienceUrl)return null;
-      delete window.takeInitialAudienceRead;
-      return pending;
+      const request=reads.get(url);
+      reads.delete(url);
+      if(!reads.size)delete window.takeInitialAudienceRead;
+      return request||null;
     };
   }
   if (path === '/brand/magnets/campaigns/new') return;

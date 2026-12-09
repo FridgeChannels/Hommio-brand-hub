@@ -453,7 +453,7 @@ test('Creative previews saved and cropped covers and publishes only the confirme
     await actions.getByRole('button',{name:'Open preview',exact:true}).click();
     await page.waitForURL('**/brand/settings/preview');
     await page.getByRole('heading',{name:'Cardholder profile',exact:true}).waitFor();
-    assert.equal(await page.getByRole('combobox',{name:'Banner Draft',exact:true}).inputValue(),'editor');
+    assert.equal(await page.getByRole('combobox',{name:'Banner Draft',exact:true}).count(),0);
     await page.frameLocator('iframe[title="Consumer For You"]').locator('.rec-buy-action').getByText('Discover Vanilla',{exact:true}).waitFor();
     await page.goBack();
     await overview.locator('img[src="'+stored+'"]').waitFor();

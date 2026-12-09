@@ -368,8 +368,9 @@
   H.page(base+'rewards',(path,q)=>catalog('rewards',q));
 
 
-  function showProductSyncSource({shop,shopDomain,sample=false}) {
-    const domain=shopDomain&&shopDomain!==shop?'<span>'+h(shopDomain)+'</span>':'';
+  function showProductSyncSource({shop,shopDomain,storefrontDomain,sample=false}) {
+    const displayDomain=storefrontDomain||shopDomain;
+    const domain=displayDomain&&displayDomain!==shop?'<span>'+h(displayDomain)+'</span>':'';
     const description=shop
       ? 'Review and select the products to import into your Brand Hub catalog.'
       : 'Connect your Shopify store to review and import its products.';

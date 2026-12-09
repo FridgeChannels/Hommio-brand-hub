@@ -1,9 +1,10 @@
 import { resolveShopifyAdminToken } from "../shopify/admin-token.js";
 import { createHash } from "node:crypto";
+import { ShopifyAdminAuthorizationError } from "../clients/shopify.client.js";
 import { hasSecret } from "../clients/secrets.client.js";
 import { getShopifyConfigByCustomerId } from "./customer-shopify-config.repo.js";
 
-import { shopifyDetails } from "./shopify-details.js";
+import { labeledPackSize, packInteger, shopifyDetails } from "./shopify-details.js";
 
 type Variant = {
   title?: string;
@@ -60,16 +61,6 @@ const query = `query CatalogForImport($cursor: String, $search: String) {
   }
 }`;
 
-function packInteger(value: number) {
-  return Number.isInteger(value) && value > 0 && value <= 2_147_483_647 ? value : null;
-}
-
-function labeledPackSize(value: string, numericOption = false) {
-  const normalized = value.trim();
-  const label = normalized.match(/^(?:(?:box|pack) of (\d+)|(\d+)[ -]?(?:pack|count|ct|pcs))$/i);
-  return packInteger(Number(label?.[1] ?? label?.[2] ?? (numericOption && /^\d+$/.test(normalized) ? normalized : NaN)));
-}
-
 function shopifyPackSize(product: ShopifyProduct) {
   const metafield = product.packSize;
   const shared = metafield?.type === "number_integer" && /^\d+$/.test(metafield.value)
@@ -113,13 +104,13 @@ export async function shopifyCatalogSource(customerId: number) {
   return config;
 }
 
-export async function readShopifyCatalog(customerId: number, { dailyForShop }: { dailyForShop?: string } = {}) {
-  const config = await shopifyCatalogSource(customerId);
-  if (!config) throw new Error("Connect Shopify to continue");
-  if (dailyForShop && config.shop_domain.toLowerCase() !== dailyForShop) throw new Error("Shopify store changed before the catalog sync.");
+export async function shopifyCatalogRequest(
+  config: NonNullable<Awaited<ReturnType<typeof shopifyCatalogSource>>>,
+  allowError: (path?: unknown[]) => boolean = () => false,
+) {
   const token = await resolveShopifyAdminToken(config);
   const url = `https://${config.shop_domain}/admin/api/${config.api_version}/graphql.json`;
-  async function request<T>(query: string, variables: Record<string,unknown>): Promise<T> {
+  return async function request<T>(query: string, variables: Record<string, unknown>): Promise<T> {
     const response = await fetch(url, {
       method: "POST",
       redirect: "error",
@@ -127,14 +118,28 @@ export async function readShopifyCatalog(customerId: number, { dailyForShop }: {
       body: JSON.stringify({ query, variables }),
       signal: AbortSignal.timeout(10_000),
     });
-    if (!response.ok) throw new Error("Shopify product read failed. Check the store connection and product access.");
-    const result = await response.json() as { data?: T; errors?: { path?: unknown[] }[] };
-    if (!result.data || result.errors?.some(({ path }) => path?.[0] !== "products" || path[1] !== "nodes" ||
-        !["reviewRating", "reviewCount", "packSize"].includes(String(path[3])))) {
+    if (response.status === 401 || response.status === 403) {
+      throw new ShopifyAdminAuthorizationError(`Shopify rejected the store authorization (HTTP ${response.status}). Reconnect Shopify and retry.`);
+    }
+    if (!response.ok) throw new Error(`Shopify product read failed (HTTP ${response.status}).`);
+    const result = await response.json() as { data?: T; errors?: { path?: unknown[]; extensions?: { code?: string } }[] };
+    const blockingErrors = result.errors?.filter(({ path }) => !allowError(path));
+    if (blockingErrors?.some(({ extensions }) => extensions?.code === "ACCESS_DENIED")) {
+      throw new ShopifyAdminAuthorizationError("Shopify denied catalog access. Check the app's product permissions.");
+    }
+    if (!result.data || blockingErrors?.length) {
       throw new Error("Shopify did not return an authorized product catalog.");
     }
     return result.data;
-  }
+  };
+}
+
+export async function readShopifyCatalog(customerId: number, { dailyForShop }: { dailyForShop?: string } = {}) {
+  const config = await shopifyCatalogSource(customerId);
+  if (!config) throw new Error("Connect Shopify to continue");
+  if (dailyForShop && config.shop_domain.toLowerCase() !== dailyForShop) throw new Error("Shopify store changed before the catalog sync.");
+  const request = await shopifyCatalogRequest(config, path => path?.[0] === "products" && path[1] === "nodes" &&
+    ["reviewRating", "reviewCount", "packSize"].includes(String(path[3])));
   const nodes: ShopifyProduct[] = [];
   const cursors = new Set<string>();
   let cursor: string | null = null;

@@ -5,48 +5,69 @@
   const { h, button } = H;
   const path = '/brand/settings/for-you';
   const url = '/api/admin/for-you?view=products&channel=dtc';
-  const rules = {
-    recommended: 'Hommio recommendations',
-    price: 'Price: low to high',
-    rating: 'Rating: high to low',
-  };
   let state;
 
   H.page(path, () => H.head({ title: H.moreProductsTitle() }) +
-    `<section class="panel" aria-label="Product order">
+    `<section class="panel" aria-label="Product list">
       <div id="featured-products" class="panel-body featured-products-body"></div>
       <footer class="panel-body featured-products-preview">
         ${H.link('Preview on For You', '/brand/settings/preview?section=more')}
       </footer>
     </section>`);
 
-  function draw(view, focusSelector) {
+  function draw(view, focus = false) {
     const panel = document.getElementById('featured-products');
     if (view !== state || !panel) return;
-    const { data, draft, canWrite, busy, loading, error, notice } = view;
-    const disabled = busy || loading || (draft === 'rating' && !data?.ratingAvailable);
-    const controls = data?.unavailable
-      ? `<div class="featured-product-actions">
-          <label class="res-field">Product order<select disabled><option>Unavailable</option></select></label>
-          ${button('Try again', 'featured-retry', { attrs: { disabled: loading } })}
-        </div>` : data && canWrite
-      ? `<div class="featured-product-actions">
-          <label class="res-field">Product order<select data-change="featured-rule" ${busy || loading ? 'disabled' : ''}>
-            ${Object.entries(rules).map(([value, title]) => `<option value="${value}" ${value === draft ? 'selected' : ''} ${value === 'rating' && !data.ratingAvailable ? 'disabled' : ''}>${h(title)}</option>`).join('')}
-          </select></label>
-          ${button('Save rule', 'featured-save', { variant: 'primary', busy, attrs: { disabled: disabled || (data.configured && draft === data.rule) } })}
-        </div>` : data ? `<p>Product order · ${h(rules[data.rule])}</p>` : '';
-    const ratings = !data || data.unavailable || data.ratingAvailable ? '' : data.rule === 'rating'
-      ? 'Showing Hommio recommendations until ratings are available.' : 'Rating order is available once your products have enough reviews.';
-    panel.innerHTML = `<p class="muted">Choose the product order for the More section below the banner.</p>
-        ${controls}${ratings ? `<p class="muted">${ratings}</p>` : ''}
-        ${error ? `<p role="alert" class="res-error">${h(error)}</p>${!data ? button('Try again', 'featured-retry') : ''}` : ''}
-        ${loading ? '<p role="status">Loading product order…</p>' : notice ? `<p role="status">${h(notice)}</p>` : ''}`;
-    if (focusSelector) panel.querySelector(focusSelector)?.focus({ preventScroll: true });
+    const { data, canWrite, pending, loading, error, notice, optionsError, reconnectRequired, loadingOptions } = view;
+    const selected = pending ?? data?.selectedId;
+    const options = [...(view.options ?? data?.collections ?? [])].sort((a, b) => a.title.localeCompare(b.title));
+    const displayed = options.find(({ id }) => id === selected);
+    const placeholder = options.length ? 'Choose a Shopify collection' :
+      loadingOptions ? 'Loading collections…' : 'No Shopify collections available';
+    const control = data?.unavailable
+      ? `<label class="res-field">Product list<select disabled><option>Unavailable</option></select></label>
+         <div>${button('Try again', 'featured-retry', { attrs: { disabled: loading } })}</div>`
+      : data && canWrite
+        ? `<label class="res-field">Product list<select data-change="featured-choice" ${pending || loading || !options.length ? 'disabled' : ''}>
+            ${displayed ? '' : `<option value="" disabled selected>${h(placeholder)}</option>`}
+            ${options.map(({ id, title }) => `<option value="${h(id)}" ${id === selected ? 'selected' : ''}>${h(title)}</option>`).join('')}
+          </select></label>`
+        : data ? `<p>Product list · ${h(displayed?.title || 'No collection selected')}</p>` : '';
+    const status = loading ? 'Loading product list…' : pending ? 'Saving…' : notice || (loadingOptions ? 'Loading collections…' : '');
+    panel.innerHTML = `${control}
+      ${error ? `<p role="alert" class="res-error">${h(error)}</p>${!data ? button('Try again', 'featured-retry') : ''}` : ''}
+      ${reconnectRequired ? `<p class="muted">${options.length ? 'Showing synced collections.' : 'Shopify authorization needs to be renewed.'}
+        ${H.link('Reconnect Shopify to load more collections', '/brand/settings/integrations/shopify')}</p>` :
+        optionsError ? `<p class="muted">${h(optionsError)} ${button('Try again', 'featured-options')}</p>` : ''}
+      ${status ? `<p role="status">${h(status)}</p>` : ''}`;
+    if (focus) panel.querySelector('[data-change="featured-choice"]')?.focus({ preventScroll: true });
+  }
+
+  async function loadOptions(view) {
+    if (view.loadingOptions) return;
+    view.loadingOptions = true;
+    view.optionsError = '';
+    view.reconnectRequired = false;
+    draw(view, document.activeElement?.dataset?.change === 'featured-choice');
+    try {
+      const response = await fetch(url + '&options=collections', { cache: 'no-store' });
+      const body = await response.json();
+      if (body.reconnectRequired) {
+        view.reconnectRequired = true;
+        return;
+      }
+      if (!response.ok) throw new Error(body.error || 'Could not load collections.');
+      if (body.connected) view.options = body.options;
+    } catch (error) {
+      view.optionsError = error instanceof Error ? error.message : 'Could not load collections.';
+    } finally {
+      view.loadingOptions = false;
+      draw(view, document.activeElement?.dataset?.change === 'featured-choice');
+    }
   }
 
   async function load(view) {
-    if (view.loading || view.busy) return;
+    if (view.loading || view.pending) return;
     view.loading = true;
     view.error = '';
     draw(view);
@@ -55,45 +76,42 @@
         Promise.resolve(window.takeInitialBrandRead?.(url)).then(initial => initial || fetch(url, { cache: 'no-store' })),
         H.readWorkspaceAccount(),
       ]);
-      if (!response.ok) throw new Error('Could not load product order.');
-      const data = await response.json();
-      if (!view.data || view.draft === view.data.rule) view.draft = data.rule;
-      view.data = data;
+      if (!response.ok) throw new Error('Could not load product list.');
+      view.data = await response.json();
       view.canWrite = account?.access?.canWriteConfig === true;
     } catch {
-      view.error = 'Could not load product order.';
+      view.error = 'Could not load product list.';
     } finally {
       view.loading = false;
       draw(view);
     }
+    if (view.canWrite && view.data?.connected) void loadOptions(view);
   }
 
   H.action('featured-retry', () => load(state));
-  H.action('featured-rule', el => {
-    state.draft = el.value;
-    state.error = state.notice = '';
-    draw(state, 'select');
-  });
-  H.action('featured-save', async () => {
+  H.action('featured-options', () => loadOptions(state));
+  H.action('featured-choice', async el => {
     const view = state;
-    if (!view.canWrite || view.busy || view.loading || view.data?.unavailable) return;
-    view.busy = true;
+    const value = el.value;
+    if (!view.canWrite || view.loading || view.pending || view.data?.unavailable ||
+        !value || value === view.data?.selectedId) return;
+    view.pending = value;
     view.notice = view.error = '';
     draw(view);
     try {
       const response = await fetch(url, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rule: view.draft }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ collectionId: value, revision: view.data.revision ?? null }),
       });
       const body = await response.json();
-      if (!response.ok) throw new Error(body.error || 'Could not save the rule.');
+      if (!response.ok) throw new Error(body.error || 'Could not save product list.');
       view.data = body;
-      view.draft = body.rule;
-      view.notice = 'Rule saved.';
+      view.notice = 'Saved.';
     } catch (error) {
-      view.error = error instanceof Error ? error.message : 'Could not save the rule.';
+      view.error = error instanceof Error ? error.message : 'Could not save product list.';
     } finally {
-      view.busy = false;
-      draw(view, view.error ? 'button[data-do="featured-save"]' : 'select');
+      view.pending = null;
+      draw(view, true);
     }
   });
 

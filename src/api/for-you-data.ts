@@ -3,6 +3,7 @@ import { outboundResolver, publicUrl } from "./card-outbound.js";
 
 import type { BrandAppearance } from "./brand-identity.js";
 import { defaultBannerForChannel, platformDefaultBanner, readDefaultBanner } from "../repositories/default-banner.repo.js";
+import { storedShopifyPackSize } from "../repositories/shopify-details.js";
 import { isUuid, listActiveCatalogProducts } from "../repositories/hommio-brand.repo.js";
 
 export interface ForYouModel {
@@ -27,19 +28,82 @@ export function hasCampaignBanner(model: Pick<ForYouModel, "banners" | "campaign
   return model.campaignIds.length > 0 && model.banners.some(banner => publicUrl(banner.imageUrl));
 }
 
-export async function resolveDefaultBanner(customerId: number, channel: Channel, legacy: Record<string, unknown>[] = []): Promise<Record<string, unknown>> {
+function displayPrice(value: unknown) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const price = value.trim();
+  return /^\d+(?:\.\d+)?$/.test(price) ? "$" + price : price;
+}
+
+function knownPack(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+export function bannerShopOrigins(model: ForYouModel, presentation?: ForYouPresentation) {
+  const storefront = model.storefront ?? presentation?.storefront;
+  const origin = storefront && typeof storefront === "object" && "origin" in storefront ? publicUrl(storefront.origin) : null;
+  return [...(presentation?.shopOrigins ?? []), origin];
+}
+
+function catalogBannerFields(banner: Record<string, unknown>, product: { price?: unknown; packSize?: unknown }) {
+  const size = knownPack(product.packSize);
+  return { ...banner, detail: displayPrice(product.price) ?? banner.detail,
+    detailCaption: size ? "Box of " + size : banner.detailCaption };
+}
+
+async function bannerCatalog(customerId: number, channel: Channel, ids: string[], origins: (string | null)[]) {
+  const rows = await listActiveCatalogProducts(customerId, channel, ids, channel === "dtc", true).catch(() => []);
+  return rows.map(row => {
+    const source = "quikr_source" in row ? row.quikr_source : null;
+    const currentShop = channel === "dtc" && typeof source === "string" &&
+      origins.some(origin => origin && source.startsWith(origin.replace(/\/$/, "") + "/"));
+    return { ...row, price: "price" in row ? row.price : null, packSize: currentShop
+      ? knownPack("shopify_pack_size" in row ? row.shopify_pack_size : null) ??
+        storedShopifyPackSize("quikr_details" in row ? row.quikr_details : null)
+      : null };
+  });
+}
+
+export async function resolveCampaignBannerDetails(customerId: number, model: ForYouModel, presentation?: ForYouPresentation) {
+  const featured = new Map(model.products.map(product => [product.id, product]));
+  const ids = new Set<string>();
+  for (const banner of model.banners.slice(0, MAX_BANNER_POSITIONS)) {
+    const id = banner.productId;
+    if (banner.destinationType !== "product" || typeof id !== "string" || !isUuid(id)) continue;
+    const product = featured.get(id);
+    if (!product || (!banner.detailCaption && !knownPack(product.packSize) && model.channel === "dtc")) ids.add(id);
+  }
+  const catalog = new Map((await bannerCatalog(customerId, model.channel, [...ids], bannerShopOrigins(model, presentation)))
+    .map(product => [product.id, product]));
+  return model.banners.map(banner => {
+    if (banner.destinationType !== "product") return banner;
+    const product = catalog.get(banner.productId) ?? featured.get(banner.productId);
+    return product ? catalogBannerFields(banner, product) : banner;
+  });
+}
+
+export async function resolveDefaultBanner(customerId: number, channel: Channel, legacy: Record<string, unknown>[] = [],
+  origins: (string | null)[] = []): Promise<Record<string, unknown>> {
   let banner: Record<string, unknown>;
   try { banner = defaultBannerForChannel(await readDefaultBanner(customerId), channel); }
   catch { return legacy.find(row => publicUrl(row.imageUrl)) ?? platformDefaultBanner; }
   if (banner.destinationType !== "product" || typeof banner.productId !== "string" || !isUuid(banner.productId)) return banner;
-  const [product] = await listActiveCatalogProducts(customerId, channel, [banner.productId]).catch(() => []);
-  return product ? { ...banner, url: product.url } : { ...banner, destinationType: null, productId: null, url: null };
+  const [product] = await bannerCatalog(customerId, channel, [banner.productId], origins);
+  return product ? { ...catalogBannerFields(banner, product), url: product.url } : { ...banner, destinationType: null, productId: null, url: null };
 }
 
 export function forYouData(model: ForYouModel, presentation: ForYouPresentation = {}) {
   const resolveOutbound=outboundResolver({...presentation,
     amazonOffers:presentation.amazonOffers ? new Map(Object.entries(presentation.amazonOffers)) : undefined});
   const appearance=presentation.appearance;
+  const product = (p: Record<string, unknown>) => ({
+      id: p.id,
+      title: p.title,
+      price: displayPrice(p.price),
+      ...(model.channel === "dtc" && typeof p.packSize === "number" && Number.isSafeInteger(p.packSize) &&
+        p.packSize > 0 && { packSize: p.packSize }),
+      imageUrl: publicUrl(p.imageUrl),
+      url: resolveOutbound(p.url),
+  });
   return {
     brand: appearance?.name || model.brand,
     channel: model.channel,
@@ -63,14 +127,6 @@ export function forYouData(model: ForYouModel, presentation: ForYouPresentation 
           ? v.background
           : null,
     })),
-    products: model.products.map((p: Record<string, unknown>) => ({
-      id: p.id,
-      title: p.title,
-      price: typeof p.price === "string" ? p.price : null,
-      ...(model.channel === "dtc" && typeof p.packSize === "number" && Number.isSafeInteger(p.packSize) &&
-        p.packSize > 0 && { packSize: p.packSize }),
-      imageUrl: publicUrl(p.imageUrl),
-      url: resolveOutbound(p.url),
-    })),
+    products: model.products.map(product),
   };
 }

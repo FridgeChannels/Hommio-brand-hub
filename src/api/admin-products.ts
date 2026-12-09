@@ -128,10 +128,18 @@ export async function handleAdminProductsApi(
           return true;
         }
         if (body.action === "source") {
-          const source = await shopifyCatalogSource(customerId);
+          const [source, storefront] = await Promise.all([
+            shopifyCatalogSource(customerId),
+            getSupabase().from("hommio_channel_content").select("storefront_shop_domain,storefront_origin")
+              .eq("customer_id", customerId).eq("channel", "dtc").maybeSingle(),
+          ]);
+          const shopDomain = source?.shop_domain ?? null;
+          const storefrontUrl = shopDomain && storefront.data?.storefront_shop_domain === shopDomain
+            ? publicUrl(storefront.data.storefront_origin) : null;
           json(res, 200, {
-            shop: source?.shop_name || source?.shop_domain || null,
-            shopDomain: source?.shop_domain ?? null,
+            shop: source?.shop_name || shopDomain,
+            shopDomain,
+            storefrontDomain: storefrontUrl ? new URL(storefrontUrl).hostname : null,
           });
           return true;
         }

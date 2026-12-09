@@ -38,9 +38,7 @@
 .featured-products-body{display:grid;gap:var(--space-3)}
 .featured-products-preview{padding-block-start:0}
 .featured-products-body p{margin:0}
-.featured-product-actions{display:flex;flex-wrap:wrap;gap:var(--space-2);min-width:0;align-items:end}
-.featured-product-actions label{min-width:0;max-width:100%}
-.featured-product-actions select{max-width:100%;width:min(26rem, 100%)}
+.featured-products-body select{max-width:100%;width:min(26rem,100%)}
 .res-item,.res-search,.res-selection,.res-drawer-intro,.res-segment,.res-return{display:flex;align-items:center;gap:var(--space-3)}
 .res-row[data-do]{cursor:pointer}
 .res-row[data-do]:hover{background:var(--soft)}

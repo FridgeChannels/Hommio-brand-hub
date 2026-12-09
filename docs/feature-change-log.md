@@ -5203,3 +5203,90 @@
 2026-12-09 · F03 步骤图标回归先失败。4180 受控 Chromium 断言单步操作只含图标，实际仍读到可见文字 Remove。
 2026-12-09 · F03 步骤图标实现。recipe-editor.js 复用 Hub 的 arrow-up、arrow-down 和 close，步骤按钮去除可见文字，保留具体步骤的可访问名称和悬停提示。食材菜单仍显示文字，排序及删除动作沿用。
 2026-12-09 · F03 步骤图标实操及验证。4180 VOLTERRA DTC 在第二步核对三个图标，Enter 下移后点击上移，并点叉号取消删除。重开仍是原五步。首个菜谱名直达／列表切入操作上界为 406／1123 ms，列表切入复测 454 ms，含浏览器控制耗时。`node --test docs/design/brand-hub-v1.1/recipe-editor.check.cjs` 6 项通过，涵盖首尾和单步、方向键图标、键盘激活、确认及取消删除、拖动和桌面缩放。`npm run typecheck`、脚本语法和差异检查通过。
+
+### 2026-12-09 · F07／F14 VOLTERRA 的商品金额及规格
+
+- 需求与定位。5173 VOLTERRA 实卡的 More 返回裸金额 21.99。默认 Banner 已绑定 Cherry 的产品 ID，目录有 14.99，Banner 只读出 URL，detail 与 detailCaption 均为空。已登记通用显示规则及验收。
+- 红测。接口测试复现两个裸金额和默认 Banner 空详情。目录实读确认 Cherry 有 6 Pack — 12 fl oz (355 mL) cans 的 Shopify Size 选项，裸容量与含容量的明确箱规分别定向测试，后者在旧解析器返回空。
+- 实现。For You 的历史裸金额统一加美元符号；已带币种文本原样交付。默认及活动的商品型 Banner 按已选商品给出价格与已核实箱规。旧目录只读恢复明确 Size 选项，同步器识别包数后带容量的选项。5173 VOLTERRA 接口现返回 Cherry $14.99、Box of 6，More 首件 $21.99。
+- 验证。VOLTERRA 真卡 Chrome 核对实际两处价格、箱规、图片与 CTA 的同一目标及底栏切换。972×985 直达／切回为 1896／1955 ms。49 项定向 Vitest、类型和差异检查通过。已有 Shopify 目录无需重导入即可显示 Cherry 规格。
+
+## 2026-12-09 · F14 · Banner Audience 批次和标签估算
+
+- 开工。按用户要求采用聚合估算方案，兼容已有维度、批次和预览语义。核对原页面合并读取受众选项，每次计算重新展开该品牌渠道卡片和行为证据。共享库有 pg_cron。范围和验收已写入开发清单与本版范围。
+- 红测。Banner 专用批次读取、快照选项和估算路由测试因仍请求旧目录函数失败。
+- 实现。应用快照表迁移及 Supabase Cron，Banner 编辑器分开预取批次标签与维度选项，估算使用同一版本按集合做交并、排除及去重。可用快照尚未生成时显示 Preparing audience data。无筛选可和维度目录并行。原草稿发布与消费者匹配路径保持。共享库真实回读全渠道 3,000、B02 1,000、B02 Dinner 或 Dessert 为 0，数据库全量估算 28.6 ms，后台刷新任务已成功执行。
+- 验证。34 项定向 Vitest、2 项 PGlite、2 项 Chrome 流程、类型及差异检查通过。浏览器覆盖 DTC／Amazon、809／1259／1920 px 及 1150 px 150% 缩放，并用延迟目录验证 Batch 选项和计数独立。受控保存规则直达／Basic 切入为 155–239／55–63 ms。
+- 实操。4180 VOLTERRA DTC 真实数据直达 1,234 ms、Basic 切入 475 ms，进入页面后展开 Batch 选项约 40–49 ms、勾选 B02 至显示 1,000 约 602–1,038 ms、在 B02 加 Dinner 或 Dessert 至显示 0 约 701–805 ms。计时含浏览器控制开销，直达和一次 B02 改选超过一秒。未保存验收草稿。Amazon 的真实非空数据待验。
+- 容量。隔离的百万卡预生成集合中，实际 SQL 全渠道无筛选 10–12 ms、单批筛选 4–10 ms、宽范围多维条件 54–71 ms、两组重叠去重 64–90 ms。计时仅涵盖估算 SQL，未压测生产并发或百万卡行为证据生成。
+
+## 2026-12-09 · F14 · TOKI 未登录范围显示零
+
+- 开工。用户要求 VOLTERRA B02 选 TOKI 会员规则时预计显示 0，去掉登录提示。实库 1,000 张登记卡，设备会话为 0，原接口返回 null 和 requiresLogin。已补充验收规格并更新前一条估算规则。
+- 红测。隔离库的无登录 TOKI 批次断言原响应为 null 而非 0。
+- 实现与验证。共享库迁移把每个 OR 分支都要求 TOKI、且范围无有效会话的估算转为确定零值。隔离数据库两项通过，覆盖有效、过期和其他批次的会话、混合分组及 OR 正反例。共享库 B02 返回 0，新打开的 4180 VOLTERRA 草稿实选 B02、TOKI membership tier、VOLTERRA Member 后显示 0 及 Estimate as of，登录提示消失。实测最后改选到数字可见 1,064 ms，含浏览器控制开销，略超一秒。原未保存草稿保留。
+
+## 2026-12-09 · F07 · Shopify Collections for More on For You
+
+- 开工。使用用户附上的交接文档，增加 DTC 的 Shopify Collections 来源。核对既有 F07 推荐列表、价格和规格规则。登记开发清单与本版范围；Shopify 回读、保存读回、两端显示与隔离纳入验收。
+- 失败测试。定向 Vitest 的 Shopify 分页与默认排序，以及 PGlite 的集合保存与隔离检查，在集合模块和迁移尚未存在时分别失败。
+
+## 2026-12-09 · F14 · 个人标签接入 Banner 聚合估算
+
+- 开工。用户确认已有用户数据可直接做条件筛选、复用标签聚合确保速度。核对实时匹配链已可使用供应商当前身份，VOLTERRA 估算仍缺 TOKI 证据。将此前待确认的 TOKI 和已有 Klaviyo 个人缓存范围登记为可开发。
+- 红测。TOKI Wallet 和正式定向读已有真实等级返回，但服务端无证据写入，两个定向测试按预期失败。写入失败分支继续验证消费者正常收到等级。
+- 实现。Shopify 分页读当前店铺与集合成员；独立的服务端设置及目录同步快照都按店铺和品牌校验。目录同步覆盖集合改名、成员和删除，保留商家名称和显示顺序。加入 SQL 并发修订和绑定核对。
+- 实现。既有 TOKI 会员成功读取异步记录已核验等级写入共享库。Banner 快照合并仍有有效同店身份关联的 TOKI 与 Klaviyo 数据，估算只做本地集合查询。个人估算标注 Based on verified customer data。
+- 验证。46 项 Vitest、2 项隔离库测试、类型和差异检查通过。隔离库验证同店 Member 与分群的单批／全量正例、混合条件、跨店拒绝、会话到期和失败后钱包继续返回。4180 VOLTERRA 实选 Member 至估算绘制约 534 ms，显示 0 并标注证据，实际钱包浏览器会话为访客，未生成真实等级观测。共享库当前 TOKI 及 Klaviyo 的可统计卡数为 0，真实 Member 写入闭环待用户已有身份通过本地会员入口核验。未发布线上应用代码。
+- 实现与验证。Settings 的选择器、名称输入、启停和排序由 `featured-products.js` 处理。正式卡和预览在现有 For You 场景读取内携带 `productGroups`，保留单次数据库请求。消费者仓库的写入被拒绝，组切换实现形成补丁，Git 应用检查和在当前消费者源码上覆写的 TypeScript 检查通过。
+- 实操。通过 Shopify 管理连接只读核对 bmyvk3-td 的三个集合 4／5／5 件、全部顺序和重复成员，以及 Cherry Eclipse 14.99、Blueberry Horizon 21.99 和主图。4180 的内置浏览器打开 VOLTERRA DTC 设置，原推荐值可见，集合选项端点返回 Shopify 授权需重新连接。未对共享库部署迁移或写入测试设置；5173 的浏览器授权仍被已保存的拒绝拦截，本会话的两个启动命令都被权限拒绝。双端真实保存回显、页面分组、点击及首读和切入一秒暂未验。
+- 测试。48 项定向 Vitest、两项 PGlite、Brand Hub 类型和差异检查通过。PGlite 用真实集合成员 ID 验证 4／5／5、跨组重复与关闭分组；独立用例继续覆盖卡和预览的共用场景、断开店铺、另一品牌及 Amazon 的隔离。全量 Vitest 1123 项通过、5 项失败，涉及 Quikr 本地监听限制、Reorder Survey 三项超时和 Setup 的券状态断言。
+
+## 2026-12-09 · F14 · Klaviyo 登录后分群刷新
+
+- 开工。用户确认登录后刷新已绑定顾客分群，Audience 不显示数据截至时间，避免影响现有功能与加载。核对前版只在消费者定向需要时读取 Klaviyo，并且 Banner 使用设备会话有效期。新增可开发范围及验收。
+- 红测。登录回跳测试会成功，但未发出后台分群刷新，新增断言失败。
+- 数据库应用。按用户要求在 4180 实际连接的 Supabase `fridgechannel` 执行 `hommio_shopify_collections`，将仓库迁移编号对齐已应用的 `20261209053004`。上线前核对共享场景函数与现有版本相同。RLS 已启用，匿名和普通登录角色无集合读取 RPC 权限。
+- VOLTERRA 配置。通过 Shopify 管理连接读取完整集合成员，并在 826 DTC 确认 10 个商品均匹配后，启用三个集合。保留 Shopify 原名和交接顺序，只写该品牌。真实数据库的登记卡与品牌预览场景一致，匹配数量为 4／5／5，另一抽验品牌无分组。
+- 本地实操。内置浏览器刷新 4180 Settings → For You，显示 Shopify Collections 与三个已启用分组，首个组名约 1,201 ms 可见（含控制开销，未确认达到一秒）。4180 的真实卡片 HTTP 响应返回三个有序分组，核对价格、商品图片地址、带归因的商品链接。Shopify 应用读选项仍提示需续期，消费者仓库仍禁止写入，5173 视觉、点击与侧栏切换耗时未验。
+
+### 2026-12-09 · F14 Klaviyo 登录后分群刷新续记
+
+- 实现。`card-account.ts` 在 OAuth 成功回跳后启动 `card-klaviyo.ts` 的分群刷新，复用现有分群缓存、请求合并和供应商限流。Banner 快照改用有效卡绑定和本地已核验分群证据。`audience-builder.js` 对快照估算隐藏数据截至时间。
+- 隔离库测试。验证回填、旧会话和换绑隔离、自然到期保留、最后一个显式断开移除及统计正例。补充并发断开检查，红测确认原操作未持有统一锁。补充迁移按品牌及卡序列化绑定和断开。
+- 共享库验证。`fridgechannel` 的 VOLTERRA 回填了 2 个明确绑定，分群目录有 12 个选项。当前没有可纳入 Banner 的核验分群证据，真实 Shopify 顾客回跳后同步的非零路径待验。
+- 页面验收。4180 VOLTERRA DTC Audience 首次刷新到 3,000 约 1,704 毫秒，含浏览器控制开销。切 B01 到 1,000 约 805 毫秒，勾选测试分群到 0 约 866 毫秒。估算仅保留已核验证据说明，测试草稿未保存。两项受控浏览器回归通过，覆盖 809、1,150、1,259、1,920 px 和 150% 缩放。34 项定向 Vitest、两项隔离库测试、类型和差异检查通过。
+- 收尾验证。共享库登记了 `20261209053529` 和 `20261209053950` 两份迁移，仓库文件名与登记版本一致。另跑 7 项 Klaviyo 相关测试，核对未经验证的卡不查询供应商、已验证顾客按 Profile 读取并保存分群。线上应用代码尚未发布。
+
+### 2026-12-09 · F07 · For You 单选商品集
+
+- 开工。按 4180 页面批注，取代同日的多组选取、排序、启停和名称覆盖。规格改为单个下拉直接选择、保存及同步显示。已同步的集合可用已有商品快照。
+- 失败测试。单选与立即保存的界面检查在旧版上失败，Product source 的下拉没有实际商品集和规则选项，仍渲染移动、启停、改名及保存控件。
+- 实现与应用。Featured Products 改为自动保存的单个 Product list 下拉，移除旧设置控件。用现有产品栏显示所选集合。迁移 `20261209054726_hommio_for_you_single_collection.sql` 已应用到本地 4180 所连接的 fridgechannel。已同步集合直接保存，新增集合才需要实时 Shopify 读取。应用前页面先热更新，曾短暂提示保存功能不可用；刷新后消失。应用授权提示改为已同步集合可用及前往 Integrations 续期。
+- 实操。4180 VOLTERRA DTC 依次选择 6-Packs、9-Packs、Featured Flavors，改选后均显示 Saved。刷新读回 6-Packs，实卡 HTTP 的 products 分别为 5／5／4 件，成员及顺序正确，最终恢复原 Featured Flavors。预览与实卡数据库结果一致。真实首选名在页面直达／侧栏切回为 751／1,189 ms（含浏览器控制开销）。侧栏尚未达到一秒，5173 独立浏览器实卡及商品点击未测。
+
+### 2026-12-09 · F07 · My Store 本机续期复验
+
+- 定位与实操。复核 `src/shopify/admin-token.ts` 的续期条件及 `src/repositories/shopify-catalog.ts` 的连接状态，确认访问令牌已到期、刷新令牌有效且本机应用不匹配。4180 实点预览复现 Reconnect。服务器同店预览将共享令牌续至 14:53:25，北京时间，随后两端均显示 10 件商品。只验证预览，本机独立续期仍待验证。
+
+### 2026-12-09 · F07／D19 · Shopify 更新店名与公开主域名
+
+- 开工和规格。用户要求使用最新名称和域名。Shopify Admin 按同一 Shop ID 核实 Hommio 和 shop.hommio.ai，Shopify 管理域名未变。沿用 12 月 8 日 Products 来源卡片，在已有连接来源里展示当前店铺已验证的公开主域名。
+
+- 红测。原商品来源接口缺少 storefrontDomain，当前店铺公开域名断言失败。实现改为并行读取同品牌 DTC storefront，验证店铺匹配后由 Products 来源卡片优先展示公开主域名；授权与导入仍用 Shopify 管理域名。
+- 共享资料。以 Shop ID 和现有绑定为条件，在同一事务更新店铺名称和公开主域名。读回 Hommio 和 https://shop.hommio.ai，原店铺身份和 10 件可用商品保留。
+- 验证。24 项定向 Vitest、类型检查和一项商品同步浏览器回归通过。4180 实际预览 10 件后关闭，设置显示新店名与主域名。首条真实商品名直达／侧栏切入 807／463 ms。来源卡片代码在本机验证，服务器未发布这次代码。
+
+### 2026-12-09 · F07 · For You 仅显示可用 Shopify 商品集
+
+- 开工。按 4180 页面批注，用可展示的 Shopify 商品集取代下拉里的 Hommio 推荐、价格和评分。Shopify 回读确认 Home page 已发布且有一件有效目录商品，三个 VOLTERRA 集合有效，Kitchen & Desk Magnets (Mock) 为空；实库当前选中该 Mock 快照。
+- 失败测试。单选控件测试在原实现上失败，首个选项仍为 Hommio recommendations，且价格与评分继续混在同一个下拉里。
+- 调整。用户进一步要求排除当前 VOLTERRA 店铺的 Home page 和 Kitchen Mock，并确认两组 Shopify 改名。Shopify 的原 GID 回读标题为 BEST SELLERS 和 NEW ARRIVALS；原 handle 及集合排序属性仍一致。
+- 排除失败及实现。数据库定向检查在新增排除能力前失败。新增 `hommio_dtc_collection_exclusion`，按品牌、店铺和 Collection GID 隔离，选项发现、写入和消费者读取应用同一份排除。Home page 和 Mock 的范围为 VOLTERRA 指定绑定店铺。
+- 应用与验证。fridgechannel 已应用迁移 `20261209060752_hommio_for_you_shopify_only_picker.sql` 和 `20261209061055_hommio_for_you_collection_exclusion.sql`。删除 VOLTERRA DTC 快照里的 Kitchen Mock 和 Home page，添加针对本店两个 GID 的持久排除。仅修改对应 Shopify 集合的名称，回读并按 Shopify 当前顺序同步同一批成员。未改 Shopify 的 Home page 或 Kitchen Mock 集合本身。
+- 本地实操。4180 下拉仅返回 BEST SELLERS、NEW ARRIVALS 和 VOLTERRA Featured Flavors。选 BEST SELLERS 自动保存，随后恢复 Featured Flavors 并刷新读回。真实已选名首次打开／侧栏切回为 818／673 ms，含浏览器控制开销。数据库回读选项含 5／5／4 件，实卡原精选列表 4 件，单选测试及相关 Vitest 48 项、两项数据库回归、类型和差异检查通过。5173 的页面绘制本轮未测。
+
+### 2026-12-09 · F05 Preview 隐藏 Banner Draft
+
+- 需求与规格。按 Settings → Preview 批注隐藏 DTC 和 Amazon 的 Banner Draft 下拉框。核对并取代「F05 Preview 的 Banner Draft 标签」及「F05 Preview 下拉框默认样式」中的草稿下拉框决定。Audience 与 Banner 编辑器的 Open preview 快照入口沿用，已登记开发清单与本版范围。
+- 失败测试。4180 的 VOLTERRA DTC 实际页面有一个 Banner Draft 下拉框，浏览器的零控件断言按预期失败。已在 `profile-preview-layout.check.cjs` 加入两渠道的相同断言。独立 Chrome 进程启动被当前执行环境拒绝。

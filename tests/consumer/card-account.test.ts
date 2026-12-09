@@ -13,13 +13,18 @@ const shop = vi.hoisted(() => ({
   shop_domain: "first.myshopify.com",
   shopify_customer_account_client_id: "app",
 }));
+const refreshKlaviyo = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<void>>());
+vi.mock("../../src/api/card-klaviyo.js", () => ({ refreshCardKlaviyoAfterLogin: refreshKlaviyo }));
 vi.mock("../../src/clients/supabase.client.js", () => ({
   getSupabase: () => ({
-    rpc: (_name: string, { p_sn }: { p_sn: string }) => ({
-      maybeSingle: () => ({
-        data: { customer_id: 1, sn: p_sn, channel: "dtc" },
-      }),
-    }),
+    rpc: (name: string, args: { p_sn: string; p_customer: number; p_hash: string }) => {
+      if (name === "hommio_disconnect_card_session") {
+        rows.hommio_device_session = rows.hommio_device_session.filter(row =>
+          row.customer_id !== args.p_customer || row.sn !== args.p_sn || row.token_hash !== args.p_hash);
+        return { error: null };
+      }
+      return { maybeSingle: () => ({ data: { customer_id: 1, sn: args.p_sn, channel: "dtc" } }) };
+    },
     from: (table: keyof typeof rows) => {
       const filters: ((row: Record<string, any>) => boolean)[] = [];
       let deletion = false;
@@ -148,6 +153,7 @@ describe("Shopify connection on one browser and one registered card", () => {
   beforeEach(() => {
     rows.hommio_device_oauth = [];
     rows.hommio_device_session = [];
+    refreshKlaviyo.mockReset().mockResolvedValue(undefined);
     vi.stubEnv("HOMMIO_CONSUMER_ORIGIN", "https://consumer.example");
   });
   it("requires the browser that started OAuth, consumes state once, and separates two accounts and logout", async () => {
@@ -218,5 +224,23 @@ describe("Shopify connection on one browser and one registered card", () => {
     expect((await complete(first.state, first.cookie, "alice")).location()).toBe("/p/TEST-1/coupons?connect=success");
     const second = await start();
     expect((await complete(second.state, second.cookie, "")).location()).toBe("/p/TEST-1/coupons?connect=cancelled");
+  });
+  it("redirects before the saved card session finishes background Klaviyo refresh", async () => {
+    let finishRefresh!: () => void;
+    refreshKlaviyo.mockImplementation(() => new Promise<void>(resolve => { finishRefresh = resolve; }));
+    const attempt = await start();
+    const connected = await complete(attempt.state, attempt.cookie, "alice");
+    expect(connected.location()).toBe("/p/TEST-1/coupons?connect=success");
+    expect(refreshKlaviyo).toHaveBeenCalledWith(expect.objectContaining({ customer_id: 1, sn: "TEST-1" }),
+      rows.hommio_device_session[0]!.token_hash);
+    finishRefresh();
+  });
+  it("keeps a successful login when the Klaviyo refresh rejects", async () => {
+    refreshKlaviyo.mockRejectedValue(new Error("provider unavailable"));
+    const attempt = await start();
+    const connected = await complete(attempt.state, attempt.cookie, "alice");
+    expect(connected.location()).toBe("/p/TEST-1/coupons?connect=success");
+    const session = connected.cookies().find(cookie => cookie.startsWith("hommio_session_"))!;
+    expect(await account(session)).toMatchObject({ connected: true });
   });
 });
