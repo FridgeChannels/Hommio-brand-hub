@@ -176,10 +176,27 @@ export async function loadAudienceBatches(workspace: Workspace, customerId: numb
   }));
 }
 
+export const CARD_PAGE_SIZE = 1000;
+
+export async function readCards(customerId: number): Promise<Workspace["cards"]> {
+  const db = getSupabase();
+  const cards: Workspace["cards"] = [];
+  let after: string | undefined;
+  for (;;) {
+    const query = db.from("hommio_card").select("sn, box_id").eq("customer_id", customerId)
+      .order("sn").limit(CARD_PAGE_SIZE);
+    if (after !== undefined) query.gt("sn", after);
+    const { data, error } = await query;
+    fail(error);
+    const page = data ?? [];
+    for (const row of page) cards.push({ sn: String(row.sn), boxId: String(row.box_id) });
+    if (page.length < CARD_PAGE_SIZE) return cards;
+    after = cards[cards.length - 1].sn;
+  }
+}
+
 export async function loadCards(workspace: Workspace, customerId: number): Promise<void> {
-  const cards = await getSupabase().from("hommio_card").select("sn, box_id").eq("customer_id", customerId);
-  fail(cards.error);
-  workspace.cards = (cards.data ?? []).map((row) => ({ sn: String(row.sn), boxId: String(row.box_id) }));
+  workspace.cards = await readCards(customerId);
   workspace.facts = {};
   for (const card of workspace.cards) workspace.facts[card.sn] = { batch: card.boxId };
 }

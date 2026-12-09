@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { createClient } from "@supabase/supabase-js";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { handleAdminCommunityApi } from "../../src/api/admin-community.js";
 
 const { authorize, writable, database } = vi.hoisted(() => ({ authorize: vi.fn(), writable: vi.fn(), database: vi.fn() }));
@@ -247,7 +247,10 @@ it("returns a public sync status reason when the database call throws", async ()
   });
 });
 
+afterEach(() => vi.useRealTimers());
+
 it("reads only saved settings or posts for the corresponding DTC RealVoice page", async () => {
+  vi.setSystemTime(new Date("2026-12-08T04:00:00Z"));
   await request("dtc", "GET", {}, "live&scope=discovery");
   expect(requests.map(row => row.table)).toEqual(["hommio_community_setting"]);
   requests.length = 0;
@@ -274,6 +277,7 @@ it("saves a separate future rule and rejects an in-flight ordinary save", async 
 });
 
 it("returns selected run rules separately from the current saved criteria, with the selected date's visible posts", async () => {
+  vi.setSystemTime(new Date("2026-12-08T04:00:00Z"));
   includeHistory = true;
   const response = await request("dtc","GET",{},"live&scope=library");
   expect(response.body).toMatchObject({library:{day:"2026-12-08",days:[
@@ -288,6 +292,7 @@ it("returns selected run rules separately from the current saved criteria, with 
 });
 
 it("keeps the chosen day when it has no run or a failed run, and keeps undated posts accessible", async () => {
+  vi.setSystemTime(new Date("2026-12-08T04:00:00Z"));
   includeHistory = true;
   const failed = await request("dtc","GET",{},"live&scope=library&date=2026-12-04");
   expect(failed.body).toMatchObject({library:{day:"2026-12-04",count:0,runs:[{status:"failed",criteria:runCriteria.current}]},posts:[]});

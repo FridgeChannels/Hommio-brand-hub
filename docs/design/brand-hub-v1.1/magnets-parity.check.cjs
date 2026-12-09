@@ -8,7 +8,7 @@ const {chromium}=require('playwright');
 const {revealAction}=require('./action-menu-test.cjs');
 const start=pathToFileURL(join(__dirname,'index.html')).href+'#/brand/';
 let browser;
-before(async()=>{browser=await chromium.launch()});
+before(async()=>{browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL || undefined})});
 after(async()=>{await browser?.close()});
 const bannerPng=background=>require('sharp')({create:{width:640,height:320,channels:3,background}}).png().toBuffer();
 const reviewFrame=page=>page.getByRole('region',{name:'Consumer experience preview'}).locator('iframe[data-consumer-home]');
@@ -168,6 +168,48 @@ test('Sample batch configuration previews from its editor and returns to the sam
   await main.getByRole('button',{name:'Back to batch',exact:true}).click();
   await page.waitForURL(url=>url.hash.startsWith('#/brand/magnets/batches/BATCH-1048-01'));
 },809));
+
+test('Hosted Batches displays three complete 1,000-card batches and finds a late serial', () => check(async page => {
+  const origin = 'http://127.0.0.1:4180';
+  const path = origin + '/brand/magnets/batches';
+  const html = readFileSync(join(__dirname, 'index.html'), 'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
+  const boxes = [1, 2, 3].map(batch => ({
+    id: 'B0' + batch, capacity: 1000,
+    sns: Array.from({ length: 1000 }, (_, index) => 'VOL-O156-B0' + batch + '-' + index.toString(16).padStart(32, '0').toUpperCase()),
+  }));
+  await page.route(origin + '/brand/**', route => route.fulfill({ contentType: 'text/html', body: html }));
+  await page.route('**/api/auth/me?*', route => route.fulfill({ json: { customer: { id: 826 }, access: { canWriteConfig: true } } }));
+  await page.route('**/api/admin/orders?*', route => route.fulfill({ json: {
+    orders: [{ id: '156', quantity: 3000, stage: 'ready_to_ship' }],
+  } }));
+  await page.route('**/api/admin/batches?*', route => route.fulfill({ json: {
+    defaultCapacity: 1000, orders: [{ id: '156', boxes }],
+  } }));
+  const quantities = page.getByRole('cell', { name: '1,000', exact: true });
+  const lastQuantity = quantities.nth(2);
+  const paint = () => lastQuantity.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))));
+  await page.goto(path + '?channel=dtc', { waitUntil: 'commit' });
+  await lastQuantity.waitFor();
+  const direct = await paint();
+  assert.equal(await quantities.count(), 3);
+  const sidebar = page.getByRole('navigation', { name: 'Main navigation', exact: true });
+  await sidebar.getByRole('link', { name: 'Orders', exact: true }).click();
+  await page.getByRole('heading', { name: 'Orders', exact: true }).waitFor();
+  await page.evaluate(() => document.addEventListener('click', event => { window.batchActionAt = event.timeStamp; }, { capture: true, once: true }));
+  await sidebar.getByRole('link', { name: 'Batches', exact: true }).click();
+  await lastQuantity.waitFor();
+  const via = await paint() - await page.evaluate(() => window.batchActionAt);
+  assert.equal(await quantities.count(), 3);
+  await page.getByRole('link', { name: 'B03', exact: true }).click();
+  await page.getByRole('button', { name: 'Cards', exact: true }).click();
+  const search = page.getByRole('textbox', { name: 'Search cards or households' });
+  await search.fill(boxes[2].sns[999]);
+  await page.getByRole('button', { name: boxes[2].sns[999], exact: true }).waitFor();
+  await search.fill('TUFT-826-0005');
+  await page.getByText('No matching cards', { exact: true }).waitFor();
+  console.log('Three batch quantities visible, direct/sidebar ms:', Math.round(direct), Math.round(via));
+  assert.ok(direct < 1000 && via < 1000);
+}));
 
 test('Hosted Batches lets operators open a batch from its entire browse-only directory row', async () => {
   const origin = 'http://127.0.0.1:4180';

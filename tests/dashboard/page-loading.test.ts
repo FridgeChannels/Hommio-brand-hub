@@ -39,6 +39,13 @@ const rows: Record<string, unknown[]> = {
   hommio_card: [{ sn: "card-a", box_id: "box-a" }],
   hommio_tracking: [{ channel: "dtc", tag: "saved" }, { channel: "amazon", tag: "tag=abc" }],
 };
+const largeRoster = [1, 2, 3].flatMap(batch => Array.from({ length: 1000 }, (_, index) => ({
+  sn: `VOL-O156-B0${batch}-${String(index).padStart(4, "0")}`,
+  box_id: `large-box-${batch}`,
+})));
+const largeBoxes = [1, 2, 3].map(batch => ({
+  id: `large-box-${batch}`, order_id: 156, box_code: `B0${batch}`, capacity: 1000,
+}));
 const db = createClient("http://localhost:54321", "test-key", {
   global: { fetch: async (input, init) => {
     const url = new URL(String(input));
@@ -48,6 +55,14 @@ const db = createClient("http://localhost:54321", "test-key", {
     if (init?.method !== "GET") return Response.json({ message: "Unexpected write" }, { status: 400 });
     const selection = url.searchParams.get("select") ?? "";
     if (table === "customer" && selection.includes("hommio_box(")) {
+      if (url.searchParams.get("auth_user_id") === "eq.volterra-user") {
+        return Response.json({ id: 826, auth_user_id: "volterra-user", orders: [{
+          id: 156, hommio_order_channel: { channel: "dtc" },
+          hommio_box: largeBoxes.map(box => ({
+            ...box, hommio_card: largeRoster.slice(0, 1000).filter(card => card.box_id === box.id),
+          })),
+        }] });
+      }
       return Response.json({ id: 44, auth_user_id: "verified-user", hommio_brand_setting: { default_box_capacity: 700 }, orders: [
         { id: 11, hommio_order_channel: null, hommio_box: [{ id: "unassigned-box", capacity: 700, hommio_card: [] }] },
         { id: 10, hommio_order_channel: { channel: "dtc" }, hommio_box: [{ id: "existing-box", capacity: 700, hommio_card: [{sn:"existing-sn"}] }] },
@@ -59,6 +74,15 @@ const db = createClient("http://localhost:54321", "test-key", {
       if (table === "customer") return Response.json({ id: 44, auth_user_id: "verified-user", orders: joined.slice(0,2) });
       const customer = url.searchParams.get("customer_id");
       return Response.json(customer === "eq.55" ? [] : customer === "eq.824" ? joined.slice(2) : joined.slice(0,2));
+    }
+    if (url.searchParams.get("customer_id") === "eq.826") {
+      if (table === "hommio_card") {
+        const after = url.searchParams.get("sn")?.slice(3) ?? "";
+        return Response.json(largeRoster.filter(card => card.sn > after).slice(0, 1000));
+      }
+      if (table === "order") return Response.json([{ id: 156, quantity: 3000, amount: "13500" }]);
+      if (table === "hommio_order_channel") return Response.json([{ order_id: 156, channel: "dtc" }]);
+      if (table === "hommio_box") return Response.json(largeBoxes);
     }
     return Response.json(rows[table] ?? []);
   } },
@@ -145,6 +169,22 @@ it("returns real boxes and SNs in the verified customer lookup on the first Batc
   expect(page.orders[0].boxes[0].sns).toEqual(["existing-sn"]);
   expect(requests).toHaveLength(1);
   expect(requests[0].searchParams.get("auth_user_id")).toBe("eq.verified-user");
+});
+
+it.each(["cold", "warm"])("reads all 3,000 cards for the %s Batches visit despite the row cap", async (visit) => {
+  if (visit === "cold") {
+    authorize.mockImplementationOnce(async (_req, _res, lookup) => (await lookup("volterra-user")).id);
+  } else {
+    authorize.mockResolvedValueOnce(826);
+  }
+  const page = await read(handleAdminInsertsApi, "/api/admin/batches?channel=dtc");
+  expect(page.orders[0].boxes.map((box: { sns: string[] }) => box.sns)).toEqual(
+    largeBoxes.map(box => largeRoster.filter(card => card.box_id === box.id).map(card => card.sn)),
+  );
+  for (const request of requests.filter(url => url.pathname.endsWith("/hommio_card"))) {
+    expect(request.searchParams.get("customer_id")).toBe("eq.826");
+    expect(request.searchParams.get("order")).toBe("sn.asc");
+  }
 });
 
 it("returns the saved demo line, charges, delivery, milestones and box label in the order response", async () => {

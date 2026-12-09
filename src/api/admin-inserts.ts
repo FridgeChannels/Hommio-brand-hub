@@ -6,7 +6,7 @@ import { CUSTOMER_SELECT } from "../lib/auth/getCurrentCustomer.js";
 import type { CustomerRecord } from "../lib/auth/types.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import { readRequestOrders } from "./brand-orders-read.js";
-import { loadAudienceBatches, loadCards, loadBoxSetting, freshWorkspace } from "./brand-store.js";
+import { CARD_PAGE_SIZE, loadAudienceBatches, loadCards, loadBoxSetting, freshWorkspace, readCards } from "./brand-store.js";
 import { errorJson, json, toErrorMessage } from "./http.js";
 import { getRequestCustomerId } from "./tenant-context.js";
 
@@ -40,6 +40,7 @@ export async function handleAdminInsertsApi(
   let customerId = 0;
   let preloadedCustomerId: number | undefined;
   let firstBatches: ReturnType<typeof openBatches> | undefined;
+  let mayHaveMoreCards = false;
   const channel = channelOf(url.searchParams.get("channel"));
   try {
     customerId = await getRequestCustomerId(req, res, req.method === "GET" && pathname === "/api/admin/batches"
@@ -56,6 +57,9 @@ export async function handleAdminInsertsApi(
         if (!data) return null;
         const { orders, hommio_brand_setting: settings, ...identity } = data;
         preloadedCustomerId = identity.id;
+        const loadedCards = orders.flatMap(order => order.hommio_box)
+          .reduce((total, box) => total + box.hommio_card.length, 0);
+        mayHaveMoreCards = loadedCards >= CARD_PAGE_SIZE;
         firstBatches = {
           channel, defaultCapacity: settings?.default_box_capacity ?? 1000, capacityEditable: false,
           orders: orders.filter(order => order.hommio_order_channel?.channel === channel).map(order => ({
@@ -83,7 +87,14 @@ export async function handleAdminInsertsApi(
   }
 
   try {
+    res.setHeader("Cache-Control", "private, no-store");
     if (firstBatches && preloadedCustomerId === customerId) {
+      // An embedded read can hit the Data API row limit. Keep its verified boxes and reload their memberships.
+      if (mayHaveMoreCards) {
+        const boxes = new Map(firstBatches.orders.flatMap(order => order.boxes).map(box => [box.id, box]));
+        for (const box of boxes.values()) box.sns = [];
+        for (const card of await readCards(customerId)) boxes.get(card.boxId)?.sns.push(card.sn);
+      }
       json(res, 200, firstBatches);
       return true;
     }

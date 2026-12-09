@@ -28,7 +28,7 @@ test("scoped Codex RPCs protect tables, leases, and selected-platform publishing
         customer_id bigint, channel text, enabled boolean, primary key (customer_id, channel)
       );
       create table public.hommio_product (
-        id uuid, customer_id bigint, channel text, tags text[], title text, url text, image_url text, price text, status text
+        id uuid, customer_id bigint, channel text, tags text[], title text, url text, image_url text, price text, status text, shopify_sku text
       );
       create table public.hommio_community_post (
         id uuid default gen_random_uuid(), customer_id bigint, channel text, origin text, kind text,
@@ -270,6 +270,33 @@ test("scoped Codex RPCs protect tables, leases, and selected-platform publishing
     assert.deepEqual((await complete(tomorrow,[withAuthor])).value,{status:"completed",insertedCount:0});
     await db.exec("reset role");
     assert.equal((await row("select discovery_next from hommio_community_setting where customer_id=831")).discovery_next,null);
+    await db.exec("reset role");
+    await db.exec(read("_hommio_community_ai_product_selection.sql"));
+    const catalog = (customer, after = null) => row("select hommio_worker_daily_community_catalog($1,$2) value", [customer,after]);
+    assert.equal((await catalog(828)).value.length, 2);
+    assert.deepEqual((await catalog(826)).value, []);
+    const firstCatalogProduct = (await catalog(828)).value[0];
+    assert.equal((await catalog(828,firstCatalogProduct.id)).value.length, 1);
+    const chosen = (await catalog(828)).value.find(item => item.title === "Chocolate Sea Salt");
+    assert.equal(chosen.id, otherBrandProduct);
+    await db.exec("set role anon");
+    await assert.rejects(catalog(828), {code:"42501"});
+    await db.exec("reset role");
+    const { id: archivedId } = await row("select id from hommio_product where customer_id=828 and title='Archived Bar'");
+    const { id: amazonId } = await row("select id from hommio_product where customer_id=828 and channel='amazon'");
+    await row("update hommio_community_discovery_run set scheduled_on=scheduled_on-1 where customer_id=828 and scheduled_on is not null");
+    await db.exec("set role service_role");
+    const aiRun = (await begin(828,1)).value;
+    assert.deepEqual((await complete(aiRun,[
+      {...withAuthor,source_url:"https://www.youtube.com/watch?v=BCDEFGHIJK1",body:"Mosh, the bar in the purple wrapper.",product_id:chosen.id},
+      {...withAuthor,source_url:"https://www.youtube.com/watch?v=BCDEFGHIJK2",product_id:null},
+      {...withAuthor,source_url:"https://www.youtube.com/watch?v=BCDEFGHIJK3",product_id:expectedProduct},
+      {...withAuthor,source_url:"https://www.youtube.com/watch?v=BCDEFGHIJK4",product_id:archivedId},
+      {...withAuthor,source_url:"https://www.youtube.com/watch?v=BCDEFGHIJK5",product_id:amazonId},
+    ])).value,{status:"completed",insertedCount:5});
+    await db.exec("reset role");
+    assert.deepEqual((await db.query("select product_id from hommio_community_post where source_url like '%BCDEFGHIJK_' order by source_url")).rows,
+      [{product_id:chosen.id},{product_id:null},{product_id:null},{product_id:null},{product_id:null}]);
     await db.exec("reset role; delete from hommio_discovery_worker_private.credential; set role anon");
     await assert.rejects(claim(token), { code: "42501" });
   } finally {

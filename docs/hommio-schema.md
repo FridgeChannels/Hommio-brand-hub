@@ -1291,3 +1291,13 @@ Points 继续按品牌读取 `hommio_brand_action` 和 DTC Shopify 目录 `hommi
 2026-12-08 · F07 `hommio_product.shopify_pack_size` 是可空正整数，只能用于 DTC 的 Shopify 商品。手工导入随同一商品 upsert，日同步在原店铺绑定和租约事务内更新，最新有效同步返回空值时清除。旧工作进程未传此字段时保留原值。正式和画像 For You 在现有同品牌、同渠道的商品连接中核实来源店铺与当前有效 Shopify 绑定，在商品 Banner 返回对应的 detailCaption。
 
 2026-12-08 · 同一 F07 迁移在 `hommio_for_you_scene` 的精选商品聚合复用 `hommio_product.shopify_pack_size`。关联核对商品 ID、品牌及渠道，并按当前店铺限制箱规来源。复用现有索引与响应，无新增列。
+
+### DTC Community AI 商品识别迁移（20261209015407）
+
+`hommio_worker_daily_community_catalog` 通过现有品牌授权和 DTC 渠道筛选 `hommio_product.id/title/url/shopify_sku/status`，最多返回 100 件并以 UUID 分页。每日回传使用 AI 随帖子提交的 `product_id`，写入时校验归属和商品状态，保留旧绑定。无有效选择时仍保存合格帖子。旧队列接口沿用原校验。已应用到 fridgechannel。
+
+2026-12-09 · F01 演示卡登记。扩容订单 156 时，`order.quantity`、`order_item.quantity` 与三个 `hommio_box.capacity` 同步。新卡使用同账户已验证的 `magnet.magnet_config_cta_id`、`magnet_config_id` 和唯一 `sn`，配对写入 `hommio_card.customer_id/sn/box_id/magnet_id`。消费者以卡、箱、`hommio_order_channel` 和同归属 `magnet` 解析 DTC。只操作既有字段，无迁移。
+
+2026-12-09 · F01 VOLTERRA 名单更正。订单 156 的三个批次各含 1,000 个随机编号。删除已确认的 6 条旧 `hommio_card` 登记及其关联授权、设备会话和购物清单数据，保留旧 `magnet` 与历史事件。Batches 从同品牌 `hommio_card.sn/box_id` 按唯一 SN 分页，避免 Data API 行数上限截断批次实际数量。既有表结构不变。
+
+2026-12-09 · F14 大批量受众。VOLTERRA 的三个演示批次通过既有 `hommio_register_box` 补写 `hommio_card_import` 的新号清单。消费者识卡通过 `hommio_card_context`；正式受众候选另外要求登记清单中存在该 SN。迁移 `20261209025005_hommio_unfiltered_audience_count.sql` 只在所有受众组的筛选与排除均为空时省去画像查询，沿用登记视图及范围去重口径。
