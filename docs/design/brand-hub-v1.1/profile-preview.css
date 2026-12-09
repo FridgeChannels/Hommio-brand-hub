@@ -13,6 +13,7 @@
   padding-block: var(--space-2);
   min-height: calc(var(--control-md) + var(--space-4) + 1px);
 }
+.pp-result > .panel-head { justify-content: center; text-align: center; }
 .pp-profile .panel-body { padding: 0; }
 .pp-form-section {
   display: grid;

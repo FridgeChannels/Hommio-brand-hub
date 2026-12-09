@@ -37,6 +37,10 @@
       return pending || null;
     };
   }
+  if (path === '/brand/magnets/campaigns/default') {
+    prefetchReads(['/api/admin/campaigns/default-banner?view=live&channel=' + channel]);
+    return;
+  }
   if (/^\/brand\/(?:orders|magnets\/batches)(?:\/|$)/.test(path)) {
     prefetchReads(['/api/admin/orders', '/api/admin/batches'].map(endpoint => endpoint + '?channel=' + encodeURIComponent(channel)));
     return;
@@ -90,7 +94,7 @@
     tokiConnection ? endpoint :
     dtcIntegrationCards ? '/api/admin/setup-status?view=checklist&channel=dtc&scope=preferences' :
     endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + channel + (campaignId?'&id='+campaignId:'') +
-    communityScope + (communityLibraryQuery?'&'+communityLibraryQuery:'');
+    (path === '/brand/magnets/campaigns' ? '&scope=banner-list' : '') + communityScope + (communityLibraryQuery?'&'+communityLibraryQuery:'');
   if (communityScope === '&scope=discovery') {
     prefetchReads([url, '/api/admin/community?view=discovery-status&channel=dtc']);
     return;

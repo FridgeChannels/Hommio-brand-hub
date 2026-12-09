@@ -49,18 +49,20 @@ async function run(){
     const field=page.locator('[data-change="ab-rule"][data-key="filter"]');
     assert.equal(await field.locator('optgroup option').count(),13);
     await field.selectOption('shopping_list_interest');
-    await page.locator('[data-change="ab-rule"][data-key="value"][value="'+ing.value+'"]').check();
-    const preview=async(expected)=>{
+    const preview=async(expected,change)=>{
       const [result]=await Promise.all([page.waitForResponse(r=>r.url().includes('/audience/preview')&&r.request().method()==='POST'),
-        page.getByRole('button',{name:'Preview Audience',exact:true}).click()]);
+        change()]);
       assert.equal(result.status(),200);assert.equal((await result.json()).unique,expected);
       await page.waitForFunction(n=>document.querySelector('.ab-summary-total dd')?.textContent===String(n),expected);
     };
-    await preview(0);
+    await preview(0,()=>page.locator('[data-change="ab-rule"][data-key="value"][value="'+ing.value+'"]').check());
     const shopping=endpoint(dtc)+'/shopping';
     const id=randomUUID();
     await request(shopping,{action:'add',id,label,operationId:randomUUID()});item=id;
-    await preview(1);
+    await preview(1,()=>page.reload({waitUntil:'commit'}).then(async()=>{
+      await field.selectOption('shopping_list_interest');
+      await page.locator('[data-change="ab-rule"][data-key="value"][value="'+ing.value+'"]').check();
+    }));
     await page.locator('[data-do="mx-step"][data-step="3"]').first().click();
     await page.locator('[data-mx-sn-form] input').fill(dtc);
     await page.locator('[data-mx-sn-form] button').click();

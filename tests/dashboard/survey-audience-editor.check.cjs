@@ -56,7 +56,6 @@ test('Survey uses the Banner audience editor to preview, save and reopen named r
       const range=first.getByLabel('Card range');
       assert.deepEqual(await range.locator('option').allTextContents(),['Select Magnets','Select Batches']);
       assert.equal(await range.getAttribute('aria-label'),'Card range');
-      const cold=Date.now()-start;
       assert.equal(await editor.locator('.ab-combined').count(),1);
       assert.equal(await editor.locator('.ab-build > .ab-or').textContent(),'OR');
       assert.equal(await editor.getByRole('heading',{name:'Audience Selection',exact:true}).count(),0);
@@ -64,27 +63,34 @@ test('Survey uses the Banner audience editor to preview, save and reopen named r
       assert.equal(await editor.getByText(/^Matching cards$|audiences previewed/i).count(),0);
       const group=editor.locator('[data-audience-card]').nth(1);
       const summary=editor.getByRole('complementary',{name:'Audience Summary',exact:true});
-      const preview=summary.getByRole('button',{name:'Preview Audience',exact:true});
       const matched=summary.locator('dd');
-      assert.equal(await editor.getByRole('button',{name:'Preview Audience',exact:true}).count(),1);
+      assert.equal(await editor.getByRole('button',{name:'Preview Audience',exact:true}).count(),0);
+      await matched.getByText('6',{exact:true}).waitFor();
+      const cold=Date.now()-start;
       await group.getByLabel('Audience Name').fill('Gold households');
       await group.getByLabel('Card range').selectOption({label:'Select Batches'});
-      await preview.click();
-      await group.getByRole('alert').getByText('Select at least one batch.').waitFor();
-      assert.equal(previews.length,0);
+      await summary.getByText('Select at least one batch.',{exact:true}).waitFor();
+      assert.equal(await matched.textContent(),'—');
       await group.getByLabel('Kitchen cards').check();
       await group.getByRole('button',{name:'Add Filter'}).click();
+      for(const field of ['Operator','Value']){
+        const selection=group.getByRole('combobox',{name:field,exact:true});
+        assert.equal(await selection.isDisabled(),true);
+        assert.equal(await selection.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
+      }
       await group.locator('[data-key="filter"]').first().selectOption('toki_tier');
       await group.locator('[data-key="value"]').first().selectOption('tier-gold');
+      const choose=group.getByRole('button',{name:'Add condition',exact:true});
+      await choose.click();
       await group.getByRole('button',{name:'Add AND condition',exact:true}).click();
       await group.getByText('AND',{exact:true}).waitFor();
       await group.getByRole('button',{name:'Remove filter 2',exact:true}).press('Enter');
+      await choose.click();
       await group.getByRole('button',{name:'Add OR condition',exact:true}).click();
       await group.getByText('OR',{exact:true}).waitFor();
       await group.getByRole('button',{name:'Remove filter 1',exact:true}).last().click();
-      await preview.click();
       await matched.getByText('6',{exact:true}).waitFor();
-      assert.deepEqual(previews.map(p=>[p.channel,p.groups.map(g=>g.name)]),[[channel,['All cards','Gold households']]]);
+      assert.deepEqual([previews.at(-1).channel,previews.at(-1).groups.map(g=>g.name)],[channel,['All cards','Gold households']]);
       if(channel==='dtc'){
         await page.getByLabel('Points per submission',{exact:true}).fill('10');
         await page.getByLabel('Maximum points per card (optional)',{exact:true}).fill('10');
@@ -98,6 +104,7 @@ test('Survey uses the Banner audience editor to preview, save and reopen named r
       await link.waitFor();start=Date.now();await link.click();
       await group.locator('input[value="Gold households"]').waitFor();
       assert.equal(await group.getByLabel('Card range').locator('option:checked').textContent(),'Select Batches');
+      await matched.getByText('6',{exact:true}).waitFor();
       const nav=Date.now()-start;
       assert.ok(Math.max(cold,nav)<1000);
       if(channel==='dtc')assert.equal(await page.getByLabel('Maximum points per card (optional)',{exact:true}).inputValue(),'10');

@@ -43,9 +43,7 @@ async function run(){
     await first.getByLabel('Audience Name').fill(g1);
     await second.getByLabel('Audience Name').fill(g2);
     await second.getByLabel('Card range').selectOption('batches');
-    const previewButton=page.getByRole('button',{name:'Preview Audience',exact:true});
-    await previewButton.click();
-    await second.getByRole('alert').filter({hasText:'Select at least one batch'}).waitFor();
+    await page.locator('[data-ab-live-summary]').getByText('Select at least one batch.',{exact:true}).waitFor();
     const qaBox=second.getByLabel('QA-331ceabc-561',{exact:true});
     const boxB=second.getByLabel('MOSH-DTC-QA-150-B02',{exact:true});
     await qaBox.check();await boxB.check();
@@ -56,17 +54,16 @@ async function run(){
     assert.equal(await attribute.locator('optgroup').count(),4);
     await attribute.selectOption('recipe_interest');
     await second.getByLabel('Dinner',{exact:true}).check();
+    await second.getByRole('button',{name:'Add condition',exact:true}).click();
     await second.getByRole('button',{name:'Add OR condition'}).click();
     await second.locator('select[data-key="filter"]').last().selectOption('engagement_level');
-    await second.locator('select[data-key="value"]').last().selectOption('Highly Active');
-    const preview=async()=>{
-      const [r]=await Promise.all([page.waitForResponse(r=>r.url().includes('/audience/preview')&&r.request().method()==='POST'),
-        previewButton.click()]);
+    const preview=async(change)=>{
+      const [r]=await Promise.all([page.waitForResponse(r=>r.url().includes('/audience/preview')&&r.request().method()==='POST'),change()]);
       assert.equal(r.status(),200);const body=await r.json();
       await page.waitForFunction(n=>document.querySelector('.ab-summary-total dd')?.textContent===String(n),body.unique);
       return body;
     };
-    const report=await preview();
+    const report=await preview(()=>second.locator('select[data-key="value"]').last().selectOption('Highly Active'));
     assert.equal(report.groups.length,2);assert.ok(report.groups[1].final>0);
     assert.equal(report.groups[0].final,report.eligible);assert.equal(report.unique,report.eligible);
     assert.equal(report.overlapping,report.groups[1].final);
@@ -76,6 +73,7 @@ async function run(){
     assert.equal(await second.getByLabel('Audience Name').inputValue(),g2);
     assert.ok(await qaBox.isChecked());assert.ok(await boxB.isChecked());
     if(process.env.HOMMIO_AUDIENCE_SCREENSHOT)await page.screenshot({path:process.env.HOMMIO_AUDIENCE_SCREENSHOT,fullPage:true});
+    await page.locator('[data-ab-live-summary] dd').filter({hasText:/^\d[\d,]*$/}).waitFor();
     await page.locator('button.mx-step[data-step="2"]').click();
     for(const [i,groupName] of [g1,g2].entries()){
       const section=page.locator('.panel').filter({has:page.getByRole('heading',{name:groupName,exact:true})});
@@ -93,8 +91,9 @@ async function run(){
     };
     assert.deepEqual(await byCard(),[g1,g2]);
     // Change only group 2: a known card must immediately drop out of that group's preview.
-    await page.locator('button.mx-step[data-step="1"]').click();await qaBox.uncheck();
-    await preview();
+    await page.locator('button.mx-step[data-step="1"]').click();
+    await page.locator('[data-ab-live-summary] dd').filter({hasText:/^\d[\d,]*$/}).waitFor();
+    await preview(()=>qaBox.uncheck());
     await page.locator('button.mx-step[data-step="3"]').click();
     assert.deepEqual(await byCard(),[g1]);
     await page.locator('[data-do="mx-publish"]').click();

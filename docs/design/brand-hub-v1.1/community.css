@@ -17,7 +17,7 @@
 .community-platform-trigger svg{flex:none;margin-inline-start:auto}
 .community-platform-trigger #community-platform-label{flex:none}
 .community-platform-trigger #community-platform-selection{display:flex;flex-wrap:wrap;gap:var(--space-1);min-width:0;color:var(--text-tertiary);font-weight:400;overflow-wrap:anywhere}
-.community-platform-trigger:disabled #community-platform-selection{color:inherit}
+.community-platform-trigger:disabled{background:var(--button-bg);border-color:var(--button-edge);color:var(--button-ink)}
 .community-selected-platform{display:inline-flex;align-items:center;gap:var(--space-1);max-width:100%;padding:2px var(--space-2);border-radius:var(--radius-xs);background:var(--selected-background);color:var(--text-primary)}
 .community-selected-platform img{object-fit:contain;flex:none}
 .community-platform-trigger:has(+ :popover-open) svg{transform:rotate(180deg)}
@@ -29,7 +29,7 @@
 .community-platform-options input{margin:0;accent-color:var(--primary)}
 .community-criteria-heading{margin-top:var(--space-10)!important}.community-field{margin-bottom:var(--space-6)}.community-field>label{display:block;font-weight:600;margin-bottom:var(--space-2)}
 .community-platform-picker + .community-criteria-heading{margin-top:var(--space-6)!important}
-.community-tag-input{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2);min-height:52px;padding:var(--space-2) var(--space-3);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-secondary)}
+.community-tag-input{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2);min-height:52px;padding:var(--space-2) var(--space-3);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface)}
 .community-tag-input>span{display:inline-flex;align-items:center;gap:var(--space-1);border-radius:var(--radius-sm);background:var(--selected-background);color:var(--primary);padding-left:var(--space-3);overflow-wrap:anywhere;max-width:100%}
 .community-tag-input .btn{background:transparent;border:0;padding:0;width:44px;flex-shrink:0;color:var(--primary)}
 .community-tag-input input{border:0;background:transparent;box-shadow:none;flex:1;min-width:130px;width:100%;height:44px;font-size:var(--text-body);color:var(--text-primary)}
@@ -96,7 +96,7 @@
 .community-product-search{display:flex;flex-direction:column;gap:var(--space-2);font-weight:600;margin:var(--space-4) 0}
 .community-product-search input{width:100%;min-height:var(--control-touch)}
 .community-product-options{display:flex;flex-direction:column;gap:var(--space-2)}
-.community-product-option{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3);border:1px solid var(--border-subtle);border-radius:var(--radius-sm);min-height:64px;cursor:pointer}
+.community-product-option{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3);border:1px solid var(--border-subtle);border-radius:var(--radius-sm);min-height:64px;background:var(--surface);cursor:pointer}
 .community-product-option:has(input:checked){border-color:var(--primary);background:var(--selected-background)}
 .community-product-option input{width:18px;height:18px;flex:none;accent-color:var(--primary)}
 .community-product-option img{width:40px;height:48px;object-fit:cover;border-radius:var(--radius-xs);flex:none}
@@ -115,7 +115,7 @@
 .community-related-product img{flex:none}
 .community-related-product strong{min-width:0;overflow-wrap:anywhere}
 .community-related-products:focus-visible{outline:2px solid var(--interactive-focus);outline-offset:2px;border-radius:var(--radius-xs)}
-.community-product-option:has(input:disabled){background:var(--interactive-disabled);color:var(--text-disabled);cursor:not-allowed}
+.community-product-option:has(input:disabled){cursor:not-allowed}
 
 /* Amazon review demo: scoped to keep the DTC social workspace unchanged. */
 .amazon-platforms{grid-template-columns:minmax(0,280px)}.amazon-platforms button:disabled{opacity:1;cursor:default}.amazon-platforms img{object-fit:contain;flex:none}

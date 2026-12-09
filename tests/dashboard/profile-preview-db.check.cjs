@@ -150,5 +150,19 @@ test('real For You stays equivalent and simulated profiles share campaign orderi
  await db.query("insert into hommio_campaign_banner_asset values(1,'amazon',$1)",[hero.imageUrl]);
  await db.query("update hommio_product set customer_id=1,channel='amazon' where id=$1",[id(90)]);
  await assert.rejects(publish('amazon',productHero,93),/available product/);
+
+ // The same household is assessed at each read against current status, schedule and facts.
+ await db.query("update hommio_campaign set status='paused' where id=$1",[id(3)]);
+ await db.query("update hommio_campaign set status='draft' where id=$1",[id(4)]);
+ await db.query("update hommio_campaign set starts_at=now()+interval '1 day' where id=$1",[id(2)]);
+ await db.query("update hommio_campaign set ends_at=now()-interval '1 hour' where id=$1",[id(5)]);
+ assert.deepEqual((await real()).banners.map(b=>b.title),['Dinner 21','Dinner 22']);
+ await db.exec(`create or replace function hommio_sn_facts(bigint,text,text) returns jsonb
+   language sql as $$select '{"recipe_interest":["Lunch"]}'::jsonb$$;`);
+ assert.deepEqual((await real()).banners,[]);
+ await db.query("update hommio_campaign set starts_at=now()-interval '1 hour' where id=$1",[id(2)]);
+ assert.deepEqual((await real()).campaignIds,[id(2)]);
+ await db.query("update hommio_campaign set ends_at=now()-interval '1 second' where id=$1",[id(2)]);
+ assert.deepEqual((await real()).banners,[]);
  }finally{await db.close();}
 });

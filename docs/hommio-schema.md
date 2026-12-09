@@ -460,6 +460,7 @@ Campaign 和问卷共用。`owner_type` 决定 `owner_id` 指向哪张表。迁�
 | sort | integer | 是 | 0 | 同一主人下的顺序 |
 
 - `banner.payload` 保存 `productIds`、`imageUrl`、`alt` 和 `targetUrl`。消费者只取匹配卡、渠道和时段的前五条。正式链接由服务端附上现有渠道归因。
+- `brand_default_banner` 保存每个品牌的默认 Creative。`owner_type='default'`，`id` 和 `owner_id` 都是同一品牌作用域内派生的稳定 UUID。`payload` 保存共享的 `imageUrl`、`alt`、`background`、`ctaLabel` 与 `updatedAt`。`destinations` 按 `dtc`／`amazon` 分别存商品 ID、HTTPS 活动地址或显式空值。首次保存使用既有主键，后续保存比较已读版本，避免覆盖其他渠道的并发修改。未写入时，读当前品牌既有渠道 `hero`（DTC 优先），没有有效图片时返回应用预置图。上传确认在 `hommio_campaign_banner_asset` 登记素材，Save 才更新默认内容块。
 - `survey_coupon_reward.payload` 保存一对 `surveyId`、`couponId`。`hommio_save_campaign` 串行校验同一品牌、同一渠道内的已发布排期。任意时段重叠时，同一份问卷只能发布一个绑定。
 - 早期 `offer.payload.kind` 为 `coupon` 或 `store_promotion`。早期活动补齐 Banner 后可进入新版轮播。
 

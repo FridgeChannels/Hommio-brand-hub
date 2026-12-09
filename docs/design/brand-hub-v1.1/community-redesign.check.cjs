@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
 const {pathToFileURL}=require('node:url');
 const {join}=require('node:path');
+const {readFile}=require('node:fs/promises');
 const origin=process.env.HUB_PREVIEW_ORIGIN||'http://127.0.0.1:4178';
 async function openLegacyHidden(page){
  const url=new URL(page.url());url.searchParams.set('tab','hidden');
@@ -816,6 +817,52 @@ test('Hide control sits at the cover top right beside the platform logo',async()
  }finally{await browser.close();}
 });
 
+
+test('Community keeps candidate products white at the selection limit',async t=>{
+ const browser=await chromium.launch();
+ try{
+  const workspace='http://127.0.0.1:4180';
+  const library=workspace+'/brand/resources/community/library';
+  const shell=(await readFile(join(__dirname,'index.html'),'utf8')).replace('<head>','<head><base href="/community-test-assets/">');
+  const page=await browser.newPage({viewport:{width:1259,height:886}});
+  await page.route(workspace+'/brand/**',route=>route.fulfill({body:shell,contentType:'text/html'}));
+  await page.route(workspace+'/community-test-assets/**',async route=>{
+   const url=route.request().url().replace('/community-test-assets/','/brand-ui-assets/');
+   await route.fulfill({response:await route.fetch({url})});
+  });
+  await page.goto(library);
+  await page.evaluate(()=>{
+   Hub.set('resource-products',['Peanut','Blueberry','Brownie','Lemon'].map((name,i)=>({id:'WHITE-'+i,name:name+' bar',sku:'SKU-'+i})));
+   Hub.set('community-workspace',{posts:[{id:'WHITE-POST',name:'Snack collection',author:'@snacks',platform:'Instagram',
+    productIds:['WHITE-0','WHITE-1','WHITE-2']}],states:{}});
+  });
+  await page.reload({waitUntil:'commit'});
+  const first=page.locator('[data-community-card="WHITE-POST"] .community-related strong').first();
+  const paint=() => first.evaluate(() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(performance.now())))));
+  const direct = await paint();
+  assert.equal(await first.innerText(),'Peanut bar');
+  await page.getByRole('link',{name:'Discovery',exact:true}).click();
+  await page.evaluate(()=>document.addEventListener('click',()=>performance.mark('open-library'),{once:true,capture:true}));
+  await page.getByRole('link',{name:'Content Library',exact:true}).click();
+  const switched = await paint() - await page.evaluate(()=>performance.getEntriesByName('open-library')[0].startTime);
+  t.diagnostic(`Saved related product direct ${Math.round(direct)} ms / library ${Math.round(switched)} ms`);
+  await page.getByRole('button',{name:'Edit related products for Snack collection',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Edit related products',exact:true});
+  const blueberry=dialog.getByRole('checkbox',{name:'Blueberry bar SKU-1',exact:true});
+  const lemon=dialog.getByRole('checkbox',{name:'Lemon bar SKU-3',exact:true});
+  const background = choice => choice.evaluate(input=>getComputedStyle(input.closest('label')).backgroundColor);
+  assert.equal(await lemon.isDisabled(),true);
+  assert.equal(await background(lemon),'rgb(255, 255, 255)');
+  await blueberry.uncheck();
+  assert.equal(await lemon.isEnabled(),true);
+  assert.equal(await background(lemon),'rgb(255, 255, 255)');
+  await lemon.check();
+  assert.equal(await blueberry.isDisabled(),true);
+  assert.equal(await background(blueberry),'rgb(255, 255, 255)');
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  assert.equal(await first.innerText(),'Peanut bar');
+ }finally{await browser.close();}
+});
 
 test('Related products scroll horizontally and selection is limited to three',async()=>{
  const browser=await chromium.launch();

@@ -5065,3 +5065,82 @@
 - 开工。按用户在 4180 的 Confirm import 报错核对通用箱规规格。应用代码已写入 shopify_pack_size。共享库信息架构和 Data API 同时证实列不存在，20261208070200 未登记。日同步和 For You 的两个前置函数存在，For You 函数体与仓库前置迁移一致。
 - 发布。通过 Supabase 应用既有箱规迁移并将登记版本同步为仓库的 20261208070200。登记 SQL 的 SHA-256 为 78ef38453f2c474fd6e380a52d79cb30b61d42ca97a7e999afc723b1795bb53a，与文件一致。Data API 已读到新列。
 - 验收。共享库回滚事务按品牌 826 当前绑定店铺写入并更新箱规，临时行回滚且原 76 条目录仍在。服务端可执行 For You，匿名角色不可执行。23 项定向 Vitest、1 项隔离 For You SQL、1 项受控 Chrome Confirm import、类型及差异检查通过。原 4180 Review import 仍保留用户所选的 10 件商品，未再次执行正式导入。
+
+### 2026-12-09 · D02／F06 My coupons 移除页头品牌图
+
+- 需求与线上复现。标注的 VOLTERRA 券包页仍在 My coupons 下方显示一张品牌图。已登记开发清单和本版范围，并同步消费者外观合同。
+- 实现核对。消费者主仓库已存在这项本地改动。`WalletHeader.tsx` 移除页头图及原 `showBrand` 参数，`CardAccount.tsx` 不再传该参数，`card.css` 移除对应样式。积分卡仍用原 `BrandMark`。
+- 实操。5173 的标注测试卡访客态页头没有品牌图，实点 My Account 打开账号弹窗。MOSH QA 实卡的非零积分余额直达／底栏切入为 741／204 ms，含应用内浏览器控制开销。两次均无页头图，积分卡内均有品牌图。标注线上页面仍用旧版，本地改动待发布。
+- 验证。消费者 `npm run build`、券包单测 3/3、两仓库 `git diff --check` 通过。Chrome 领券用例 6/6，手机品牌外观用例通过；整合用例桌面版在首页等待官网新窗口超时。独立桌面和手机用例均直接验证券包页头、账号弹窗和积分卡，受控积分余额直达／底栏为 265／76 ms（390 px）与 241／223 ms（1259 px）。
+
+### 2026-12-09 · F14 Default Banner
+
+- 需求与方案。按 PRD 为品牌账户提供单一跨渠道默认图。复用既有内容块和主键、Campaign 图片处理与消费者命中结果。平台预置图从第一次读取即有效。已在开发清单和本版范围登记旧图顺序、替换、失败与回退的验收规则。
+- 失败测试。4180 Chrome 在空 Campaign 清单等不到 Default Banner 首行。消费者 API 的新账号返回空图片列表，有旧渠道图时仍返回旧图，两个回退断言按预期失败。
+- 实现。Banner 清单首行固定 Default 和 Active，复用 Creative 的上传、裁切、预览与确认。API 从已登录品牌确定归属，按既有内容块主键保存唯一图片。消费者首页、SN 预览和画像预览优先保留已命中活动，仅在没有可用活动图时回退。新增应用内预置图并更新消费者合同和库表说明。
+- 验证。类型检查、四组相关单测 93/93、现有 SQL 匹配和画像回归 3/3、Chrome 清单与 Creative 主流程 2/2、`git diff --check` 均通过。覆盖空清单、筛选、跨渠道回读、只读访问、上传失败重试、写入失败保留上一张及品牌隔离。预置图由 4180 返回 HTTP 200，消费者 Chrome 以 960×1280 解码显示。
+- 性能。4180 Chrome 测试账号的 Default Banner 首行冷开 113 ms、侧栏切入 39 ms。5173 Chrome 实卡复测的首图冷开／底栏返回，VOLTERRA 为 3719／799 ms，MOSH 为 873／1308 ms；两项实卡路径各有一次超过 1 秒。新账号预置图在受控消费者场景冷开为 257 ms。真实品牌清单替换和非空清单性能尚未实测。
+
+### 2026-12-09 · F05 Preview 消费者预览标题居中
+
+- 需求与规格。按 Preview 页面批注，将 Consumer’s View 与手机预览框居中对齐。核对 F05 已有标题和布局约定，并登记开发清单与本版范围。
+- 失败测试。4180 Chrome 在 809 px 窄窗测得标题偏离手机框中心 97.6 px，超出 1 px 的断言容差。
+- 实现。`profile-preview.css` 只将消费者预览栏的标题容器水平居中，跟随该列已居中的手机框。
+- 实操与验证。4180 的 Preview Chrome 用例 4/4 通过，覆盖 690–1920 px、1150 px／150% 缩放及 DTC／Amazon。受控已发布 Banner 直达／侧栏切入为 128／64 ms。真实品牌 Banner 的性能未复测。`git diff --check` 通过。
+
+### 2026-12-09 · F14 Banner Display & Default Banner Rules
+
+- 需求与核对。按补充 PRD 核对原有 Default Banner、活动排期与受众规则，在默认行旁显示用途。当前消费者进入或返回 For You 时请求新场景，SQL 已按状态、时间、品牌、渠道和受众确定候选。已更新开发清单与本版范围。复核发现历史无效图片可能占据前五位置，增加回归覆盖。
+- 失败测试。4180 Chrome 等不到默认行的说明；消费者 API 将五条没有有效图片的记录排在第六条有效活动图之前。0–6 张的正常场景和隔离 SQL 的排期、停用、按当前特征匹配及全人群活动测试原本已通过。
+- 实现。默认行名称旁显示 Shown only when no campaign banner matches.。正式消费者首页先跳过无有效图片地址的活动，再沿用原排序和前五限制。只在活动图为零时读默认图。若跳过原第一张，省略原图的内联素材，防止错图。无数据库结构和消费者项目变更。对照表中的普通活动 Delete 目前由管理页的 End 结束投放，未新增删除入口。
+- 验证。类型检查、40 项相关单测、3 项隔离 SQL 和 4 项 Banner Chrome 回归均通过，覆盖默认说明、替换、旧草稿裁切及发布。Creative 预览测试改用生产格式的测试会话，原预览和发布断言保持。`git diff --check` 通过。
+- 实操与计时。4180 Chrome 测试账号默认首行直达／侧栏为 152／45 ms。5173 受控消费者体验直达绘制默认图为 280 ms，从购物清单返回后实际重读并显示活动图／默认图为 155／129 ms。真实品牌数据的首屏性能本轮未复测。
+
+### 2026-12-09 · F14 Default Banner Creative 编辑页
+
+- 需求与方案。Replace 改为复用第三步 Creative 的编辑页及图片确认、商品与活动地址、按钮文案和消费者预览。只有 Save 更新当前配置。共享图和文案，按渠道保存目的地，支持已有无链接内容。取代 F14 的换图弹窗方案。
+- 失败测试。4180 Chrome 点击 Replace 后等待 Creative 标题超时，原入口仍只打开换图弹窗。
+- 实现。`magnets.js` 的 Replace 进入默认 Creative 页面，复用活动第三步的字段、商品卡、裁切、图片确认动作及消费者预览。Save 验证素材与目录归属，按已有内容块的版本保存共享图片、按钮文案和当前渠道目的地。预览及取消不更新内容块，保存失败时保留原配置。更新消费者合同和库表说明。
+- 实操。4180 Chrome 测试账号进入默认 Creative，选活动链接和商品，编辑按钮文案，取消候选、确认裁切、打开消费者预览并返回，模拟保存失败后重试，再打开 Amazon 读回。默认配置字段直达／Replace 进入为 71／137 ms，列表直达／侧栏为 150／33 ms。真实品牌配置未写入，真实首屏性能未复测。
+- 验证。类型检查、42 项关联单测、Banner Creative 的 4 项 Chrome 回归和差异检查通过。覆盖保存图与文案、目的地隔离、过期版本阻止覆盖、拒绝未登记素材和消费者出站归因。
+
+### 2026-12-09 · DS01 全站待选控件白底
+
+- 需求与规格。按 Banner 的 Audience 批注排查仓库内各入口。共用禁用样式会为依赖下拉和加载中的字段加灰底，旧后台选择器和 Community 商品选项另有局部样式。已在开发清单、本版范围登记白底及原有选择顺序，细化「F05 Preview 下拉框默认样式」。
+- 失败测试。4180 Chromium 的 Banner、Survey、Product order、Recipes 和 Community 五项定向测试均复现待选控件底色 `rgb(232, 228, 220)`，预期是白色。原生禁用断言已通过。
+- 实现。`hub.css` 让待选的下拉和搜索框沿用白底，`audience-builder.js` 标记等待数据的只读名称。`community.css` 调整平台选择、组合输入及满额的商品候选项。`src/dashboard/styles/styles.css` 移除旧后台禁用下拉和优惠券选择器的灰底或降透明度。更新 DS01 组件状态约定。
+- 实操。4180 VOLTERRA DTC 独立标签中新增未保存的筛选行，核对 Attribute、Operator、Value 三处白底，选 Purchase Intent 后继续选 High。Recipes 空清单下两个筛选仍为白底。默认 Banner 首行直达／侧栏 723／89 ms，临时草稿切入 Audience 111 ms，完整计时和数据范围见开发清单。
+- 验证。4180 Chromium 七项定向浏览器用例通过。覆盖 DTC／Amazon、809／1259–1280／1920 px、1150 px／150% 缩放、依赖启用、键盘、选择上限与重试。旧后台实际样式的独立 Chromium 对照通过。相关 Vitest 68/68、`npm run typecheck`、JavaScript 语法及 `git diff --check` 通过。
+- 额外回归。Product order 的旧综合用例在消费者预览等待标题超时，替换为修改前的共用样式仍复现。Community 的旧综合样例转到 4180 试跑时未读到旧预览节点。两项独立的本次待选用例均已通过。
+
+### 2026-12-09 · F14／D07 Audience 条件选择菜单
+
+- 需求与方案。根据 Banner Audience 批注，把已有筛选后的两个新增动作收进一个 Add condition 菜单。取代 12 月 7 日的平铺布局。Survey 沿用同一组件，条件结构和原添加位置沿用。
+- 失败测试。4180 Chrome 新增首条筛选后读到两个平铺按钮 Add AND condition、Add OR condition，单入口断言按预期失败。
+- 实现。`audience-builder.js` 复用 `hub.js` 的浮层键盘、关闭与定位逻辑，呈现单个带文字的 Add condition。菜单选项仍执行原来添加 AND 或 OR 的动作，保留条件上限与新字段焦点。
+- 实操与验证。4180 Chrome 的 Banner 和 Survey 流程均通过，覆盖 DTC／Amazon、809–1920 px、150% 缩放、Escape 关闭、键盘选择、预览与保存重开。受控样例已保存规则的直达／切入为 Banner 84–178／35–49 ms、Survey 176–384／61–107 ms。真实品牌草稿首屏性能未复测。类型、JS 语法与差异检查通过。
+
+### 2026-12-09 · F14 Creative 商品选项文案
+
+- 需求与规格。按 Creative 批注将 Destination type 中的 Channel product 改为 Product currently for sale。已更新开发清单和本版范围。沿用活动 Banner 与 Default Banner 的共用选项及既有商品行为。
+- 失败测试。4180 Chrome 在活动 Banner 和 Default Banner 的下拉均读到 Channel product，新文案断言按预期失败。
+- 实现。`magnets.js` 更新创意编辑器的同一个选项标签，仍以 `product` 提交所选商品。
+- 实操。4180 VOLTERRA DTC 在新建 Banner 和 Default Banner 看到了新文案。从 Replace 进入默认编辑器并选择该选项可打开 Product，随后取消。以当前默认按钮文案 Shop now 可见计时，直达／Replace 为 380／521 ms，含应用内浏览器控制开销。真实活动编辑器的已存商品未用于本轮计时。
+- 验证。`node --test --test-concurrency=1 docs/design/brand-hub-v1.1/banner-creative.check.cjs` 4/4，覆盖商品和 HTTPS 活动页、预览、发布及窄窗、桌面和 150% 缩放。受控活动素材直达／步骤切入 76／30 ms，受控默认图按钮文案 62／161 ms。`npm run typecheck`、JS 语法和 `git diff --check` 通过。
+
+### 2026-12-09 · F14／D07 Audience Summary 自动计算
+
+- 需求与方案。按 Banner Audience 批注，正式编辑器自动查询匹配登记卡的去重数。使用现有计算接口，合并连续编辑，保留错误重试并区分未完整与零匹配。Survey 继续与 Banner 共用编辑器。
+- 失败测试。4180 Chrome 进入已保存的正式 Audience 时仍显示一个 Preview Audience 按钮，自动统计入口断言按预期失败。
+- 实现。共用 Audience 编辑器进入时自动调用登记卡计数接口，批次和筛选改动合并为 180 ms 后刷新。请求只更新汇总区域与 Banner 的下一步状态，保留编辑焦点。未完整和请求失败有各自反馈；失败可重试，切页或改规则取消旧请求。发布校验仍取有效结果，样例的手动操作沿用原流程。
+- 实操与验证。4180 Chrome 的正式 Banner 和 Survey 受控用例均通过，验证首屏、AND／OR、批次、实时数值、零匹配、延迟旧响应、重试、焦点及保存重开。DTC／Amazon 和 150% 缩放下，当前 Matched cards 数字直达／切入为 Banner 77–220／56–67 ms、Survey 155–205／58–73 ms。真实账户的首屏耗时待验。35 项关联单测、3 项隔离库测试、类型检查和差异检查通过。
+
+### 2026-12-09 · F14／D07 Add Filter 浅色背景
+
+- 需求与方案。按 Banner Audience 批注，只为共享编辑器的首条 Add Filter 复用现有浅色填充按钮样式。已登记开发清单与本版范围。
+- 失败测试。4180 Chrome 测得空筛选时 Add Filter 的背景为透明，填充背景断言按预期失败。
+- 实现与验证。`audience-builder.js` 为首条按钮使用既有浅色填充样式。4180 Chrome 的 Banner／Survey 两项用例通过，覆盖 DTC／Amazon、窄窗、桌面及 150% 缩放。受控 Matched cards 直达／切入为 Banner 69–226／55–57 ms、Survey 107–219／60–73 ms；真实品牌计时未复测。JS 语法与差异检查通过。
+
+### 2026-12-09 · F14 Audience 选项及匹配数超时修复
+
+- 需求与红测。4180 VOLTERRA DTC 的 Audience 加载失败。配置库只读复现，品牌 826 DTC 的目录和选项查询约 9.2 秒后以 SQLSTATE 57014 取消，行为筛选计数约 10 秒同样超时。全范围实际 3000 张，原计数耗时约 4.8 秒。检查查询计划后确认逐卡读取证据是主要瓶颈。已登记开发清单与本版范围。

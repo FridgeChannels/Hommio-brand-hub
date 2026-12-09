@@ -82,7 +82,7 @@
 .ab-combined .ab-summary-total dt { font-size:var(--text-small); }
 .ab-combined .ab-summary-total dd { font-size:var(--text-display,36px); }
 .ab-combined .ab-updated { margin:var(--space-2) 0 0; }
-.ab-combined .ab-summary > .btn { justify-self:start; }
+.ab-combined [data-ab-live-summary] > .btn { margin-top:var(--space-2); }
 
 @container (min-width:500px) {
   .ab-rule-fields { grid-template-columns:minmax(0,1fr) minmax(0,1.35fr); }

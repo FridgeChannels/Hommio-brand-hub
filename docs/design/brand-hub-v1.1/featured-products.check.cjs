@@ -11,6 +11,52 @@ const consumer = 'http://127.0.0.1:5173';
 const granola = { id: 'e87bbc7b-59bd-4664-aee1-649440efaffa', title: 'QA granola' };
 const oats = { id: '35b17cae-e108-401b-b889-d06bac3dc99d', title: 'QA oat bites' };
 
+test('Product order stays white while the saved rule is unavailable', async t => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1259, height: 886 } });
+    const html = (await readFile(join(__dirname, 'index.html'), 'utf8')).replace('<head>', '<head><base href="/brand-ui-assets/">');
+    let unavailable = true;
+    await page.route(origin + '/brand/**', route => route.fulfill({ contentType: 'text/html', body: html }));
+    await page.route(origin + '/api/**', route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 826, nickname: 'QA Store' }, access: { canWriteConfig: true } } });
+      if (pathname === '/api/brand/identity') return route.fulfill({ json: { brand: { brandName: 'QA Store' } } });
+      if (pathname === '/api/admin/for-you') return route.fulfill({ json: unavailable
+        ? { unavailable: true, products: [granola] }
+        : { rule: 'price', effectiveRule: 'price', configured: true, ratingAvailable: false, products: [granola] } });
+      return route.fulfill({ json: {} });
+    });
+    await page.goto(origin + settingsPath);
+    const retry = page.getByRole('button', { name: 'Try again', exact: true });
+    const order = page.getByRole('region', { name: 'Product order', exact: true }).getByRole('combobox');
+    await retry.waitFor();
+    assert.equal(await order.isDisabled(), true);
+    const background = () => order.evaluate(el => getComputedStyle(el).backgroundColor);
+    assert.equal(await background(), 'rgb(255, 255, 255)');
+    unavailable = false;
+    await retry.click();
+    await order.locator('option[value="price"]').waitFor({ state: 'attached' });
+    assert.equal(await order.inputValue(), 'price');
+    assert.equal(await background(), 'rgb(255, 255, 255)');
+    await order.selectOption('recommended');
+    const savedRule = order.locator('option[value="price"]:checked');
+    const paint = async () => {
+      await savedRule.waitFor({ state: 'attached' });
+      return order.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))));
+    };
+    await page.reload({ waitUntil: 'commit' });
+    const direct = await paint();
+    await page.locator('#sidebar').getByRole('link', { name: 'Products', exact: true }).click();
+    await page.evaluate(() => document.addEventListener('click', () => performance.mark('open-product-order'), { capture: true, once: true }));
+    await page.locator('#sidebar').getByRole('link', { name: 'More QA Store', exact: true }).click();
+    const switched = await paint() - await page.evaluate(() => performance.getEntriesByName('open-product-order')[0].startTime);
+    t.diagnostic(`Saved product order direct ${Math.round(direct)} ms / sidebar ${Math.round(switched)} ms`);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('Shopify product rules live in For You settings and preview the More section', async () => {
   const browser = await chromium.launch({ channel: process.env.HUB_BROWSER_CHANNEL || 'chrome' });
   try {

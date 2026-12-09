@@ -2,10 +2,10 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { handleConsumerCards } from "../../src/api/consumer-cards.js";
 
-const { rpc, cardContext, cardOutbound, supabaseFetch } = vi.hoisted(() => ({
-  rpc: vi.fn(), cardContext: vi.fn(), cardOutbound: vi.fn(), supabaseFetch: vi.fn(),
+const { rpc, cardContext, cardOutbound, supabaseFetch, from } = vi.hoisted(() => ({
+  rpc: vi.fn(), cardContext: vi.fn(), cardOutbound: vi.fn(), supabaseFetch: vi.fn(), from: vi.fn(),
 }));
-vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: () => ({ rpc }), supabaseFetch }));
+vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: () => ({ rpc, from }), supabaseFetch }));
 vi.mock("../../src/api/registered-card.js", () => ({ cardContext }));
 vi.mock("../../src/api/card-outbound.js", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/api/card-outbound.js")>(), cardOutbound,
@@ -28,11 +28,15 @@ beforeEach(() => {
   cardContext.mockReset().mockResolvedValue(card);
   cardOutbound.mockReset();
   supabaseFetch.mockReset();
+  const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+    maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+    then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve) };
+  from.mockReset().mockReturnValue(query);
 });
 afterEach(() => vi.unstubAllEnvs());
 
 it("reads the registered DTC card's current For You response in a single database request", async () => {
-  rpc.mockResolvedValue({ data: { card, home, presentation, hasReadyCoupon: true }, error: null });
+  rpc.mockResolvedValue({ data: { card, home: { ...home, campaignIds: ["matched"] }, presentation, hasReadyCoupon: true }, error: null });
 
   expect(await read()).toMatchObject({
     status: 200,
@@ -40,6 +44,68 @@ it("reads the registered DTC card's current For You response in a single databas
   });
   expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_card_home_read", { p_sn: card.sn });
   expect(cardContext).not.toHaveBeenCalled();
+  expect(from).not.toHaveBeenCalled();
+});
+
+it("uses the platform default on a registered card without any matching Campaign Banner", async () => {
+  rpc.mockResolvedValue({ data: { card, home: { ...home, banners: [], campaignIds: [] }, presentation, heroWebp }, error: null });
+  const result = await read("", { "x-hommio-hero": "inline" });
+  expect(result).toMatchObject({ status: 200, data: { banners: [
+    { title: "Saved brand", imageUrl: "/api/consumer/banner-media/default-banner.webp", url: null },
+  ] } });
+  expect(result.data).not.toHaveProperty("initialHeroImage");
+});
+
+it("only shows the current ranked Campaign Banners, with the default reserved for zero matches", async () => {
+  const candidates = Array.from({ length: 6 }, (_, index) => ({
+    title: "Campaign " + (index + 1), imageUrl: "https://images.example/ranked-" + index + ".webp",
+  }));
+  const defaultImage = "https://images.example/saved-default.webp";
+  from().maybeSingle.mockResolvedValue({ data: { payload: { imageUrl: defaultImage } }, error: null });
+  for (const count of [0, 1, 2, 3, 4, 5, 6, 2, 0]) {
+    const banners = candidates.slice(0, count);
+    rpc.mockResolvedValueOnce({ data: { card, home: { ...home, banners,
+      campaignIds: banners.map(banner => banner.title) }, presentation }, error: null });
+    const result = await read();
+    expect(result.status).toBe(200);
+    expect(result.data.banners.map((banner: { imageUrl: string }) => banner.imageUrl))
+      .toEqual(count ? candidates.slice(0, Math.min(count, 5)).map(banner => banner.imageUrl) : [defaultImage]);
+  }
+});
+
+it("skips Campaign Banners with unusable image URLs before filling the five positions", async () => {
+  const banners = [...Array.from({ length: 5 }, () => ({ title: "Unavailable campaign", imageUrl: "" })), ...home.banners];
+  const campaignIds = banners.map((_, index) => "campaign-" + index);
+  const resultFor = (rows: typeof banners) => ({ data: { card, home: { ...home, banners: rows, campaignIds }, presentation, heroWebp }, error: null });
+  rpc.mockResolvedValueOnce(resultFor(banners)).mockResolvedValueOnce(resultFor(banners.slice(0, 5)));
+  const visible = await read("", { "x-hommio-hero": "inline" });
+  expect(visible.data.banners).toMatchObject(home.banners);
+  expect(visible.data).not.toHaveProperty("initialHeroImage");
+  const fallback = await read();
+  expect(fallback.data.banners).toMatchObject([{ imageUrl: "/api/consumer/banner-media/default-banner.webp" }]);
+});
+
+it("shows the saved brand default instead of the old channel banner on the next read", async () => {
+  const imageUrl = "https://images.example/brand-default.webp";
+  rpc.mockResolvedValue({ data: { card, home: { ...home, campaignIds: [] }, presentation, heroWebp }, error: null });
+  const query = from();
+  query.maybeSingle.mockResolvedValue({ data: { payload: { imageUrl, alt: "New artwork" } }, error: null });
+  const result = await read("", { "x-hommio-hero": "inline" });
+  expect(result).toMatchObject({ status: 200, data: { banners: [{ imageUrl, alt: "New artwork" }] } });
+  expect(result.data).not.toHaveProperty("initialHeroImage");
+  expect(query.eq).toHaveBeenCalledWith("customer_id", 824);
+});
+
+it("uses the Default Banner button label and the destination saved for the current card channel", async () => {
+  const imageUrl = "https://images.example/brand-default.webp";
+  rpc.mockResolvedValue({ data: { card, home: { ...home, campaignIds: [] }, presentation }, error: null });
+  from().maybeSingle.mockResolvedValue({ data: { payload: { imageUrl, ctaLabel: "See what's new", destinations: {
+    dtc: { destinationType: "activity", url: "https://shop.example/news" },
+    amazon: null,
+  } } }, error: null });
+  expect((await read()).data.banners).toMatchObject([{
+    imageUrl, ctaLabel: "See what's new", url: "https://shop.example/news?utm_source=card",
+  }]);
 });
 
 it("includes the current full DTC mobile hero and keeps the published original on an opted-in read", async () => {

@@ -14,6 +14,7 @@
   const batchConfigurationPath = id=>batchDetailPath(id)+'?tab=Experience&edit=1';
   const bulkPath = batchesPath+'/configure';
   const campaignsPath = '/brand/magnets/campaigns';
+  const defaultCreativePath = campaignsPath+'/default';
   const maxBannerPositions = 5;
   const campaignPriorities = Array.from({length:maxBannerPositions},(_,index)=>index+1);
   const validCampaignPriority = value=>campaignPriorities.includes(Number(value));
@@ -267,11 +268,11 @@
     return message.replace(/\bcampaign(s)?\b/gi,(word,plural)=>
       (word[0]==='C'?'Banner':'banner')+(plural?'s':''));
   }
-  async function campaignRead(path='', body, query={}) {
+  async function campaignRead(path='', body, query={}, signal) {
     const url=campaignEndpoint+path+'?'+new URLSearchParams({view:'live',channel:H.channel(),...query});
-    const initial=body===undefined && (!path ? window.takeInitialBrandRead?.(url) : window.takeInitialAudienceRead?.(url));
+    const initial=body===undefined && (!path||path==='/default-banner' ? window.takeInitialBrandRead?.(url) : window.takeInitialAudienceRead?.(url));
     const response=initial && await initial || await fetch(url,{
-      credentials:'same-origin',cache:'no-store',
+      credentials:'same-origin',cache:'no-store',signal,
       ...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json',...H.setup?.headers('publish')},body:JSON.stringify(body)})
     });
     const data=await response.json().catch(()=>({}));
@@ -283,8 +284,10 @@
   async function readLiveCampaigns(id='') {
     liveCampaign.pending=true;
     try {
-      const data=await campaignRead('',undefined,id?{id}:{});
+      const bannerList=!id&&H.ctx.path===campaignsPath;
+      const data=await campaignRead('',undefined,id?{id}:bannerList?{scope:'banner-list'}:{});
       if(id)data.detailId=id;
+      data.bannerList=bannerList;
       liveCampaign.data=data;liveCampaign.error='';
       const opened=data.detailId&&data.campaigns[0];
       if(opened&&(opened.audienceVersion==='sn-v1'||opened.draft?.audienceVersion==='sn-v1'))return;
@@ -486,7 +489,7 @@
   }
   const input = (key,val,type='text',extra='')=>'<input type="'+type+'" value="'+h(val)+'" data-input="mx-input" data-field="'+key+'" '+extra+'>';
   const table = (cols,body)=>'<div class="table-scroll" role="region" tabindex="0" aria-label="Fulfillment records"><table class="data-table"><thead><tr>'+H.columnHeaders(cols)+'</tr></thead><tbody>'+body+'</tbody></table></div>';
-  const tr = (cells,path='',listItem=false)=>'<tr '+(listItem?'data-list-item ':'')+(path?'data-do="mx-go" data-path="'+h(path)+'"':'')+'>'+cells.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+  const tr = (cells,path='',listItem=false,pinned=false)=>'<tr '+(pinned?'data-list-pinned ':'')+(listItem?'data-list-item ':'')+(path?'data-do="mx-go" data-path="'+h(path)+'"':'')+'>'+cells.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
   const ui = {batchId:'',tab:'Overview',editing:false,cardQuery:'',cardPage:0,cKey:'',step:0,manage:false,
     filters:{},preview:null, error:'', newSession:false};
   const orderFor = () => ordersByBatch[ui.batchId];
@@ -560,8 +563,12 @@
   const campaignAudience=audienceSample?window.createCampaignAudience({
     sample:audienceSample,draft,setDraft,panel,btn,destinationError,
     live:{enabled:registeredAudience,catalog:()=>audienceLoad?.catalog?.filters,batches:()=>audienceLoad?.catalog?.batches||[],products:()=>audienceLoad?.resources?.[0]?.products||[],
-      coupons:()=>audienceLoad?.resources?.[1]||[],preview:groups=>campaignRead('/audience/preview',{groups},{source:'sn'})},
-    active:c=>onCampaign()&&ui.cKey===c.id&&!ui.manage
+      coupons:()=>audienceLoad?.resources?.[1]||[],preview:(groups,signal)=>campaignRead('/audience/preview',{groups},{source:'sn'},signal)},
+    active:c=>onCampaign()&&ui.cKey===c.id&&!ui.manage,
+    onLiveUpdate:c=>{
+      const next=document.querySelector('.mx-wizard-foot [data-step="2"]');
+      if(next)next.disabled=!campaignAudience.usable(c);
+    }
   }):null;
   if(audienceSample)void audienceSample.ready.then(()=>{
     audienceSampleReady=true;
@@ -1328,6 +1335,14 @@
   }
   H.action('mx-tab',el=>openBatchTab(el.dataset.tab));
   H.action('mx-close',()=>H.close());
+
+  function defaultBannerRow(banner) {
+    const replace=window.brandAccount?.access?.canWriteConfig===true
+      ? btn('Replace','mx-default-replace','','secondary') : '—';
+    return tr(['<div class="mx-default-banner-name"><strong>Default Banner</strong>'+badge('Default','info')+
+      '<small class="mx-meta">Shown only when no campaign banner matches.</small></div>',
+      '—','—',badge('Active','green'),date(banner.updatedAt?.slice(0,10)),replace],'',false,true);
+  }
   const creativeStep=2, reviewStep=3;
   const stepNames=['Basic Information','Audience','Creative','Review & Publish'];
   const stepKeys=['basic','audience','creative','review'];
@@ -1347,7 +1362,7 @@
         H.head({title:'Banner preview'})+'<p role="status">Loading browser draft…</p>';
     }
     const detailId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)?id:'';
-    if(liveFulfillment&&id!=='new'&&!browserDraft&&(!hasCampaignData(id)||detailId&&liveCampaign.data?.detailId!==detailId||liveCampaign.error)){
+    if(liveFulfillment&&id!=='new'&&!browserDraft&&(!hasCampaignData(id)||!id&&!liveCampaign.data?.bannerList||detailId&&liveCampaign.data?.detailId!==detailId||liveCampaign.error)){
       return H.head({title:H.campaignsLabel})+liveLoading('load',detailId);
     }
     if (!id) {
@@ -1356,20 +1371,21 @@
       const rows=filterRows('campaigns',channelCampaigns,c=>[c.name,c.id,...c.conditions.map(r=>r.val)].join(' '))
         .sort((first,second)=>Number(second.status==='Active')-Number(first.status==='Active'));
       const mixedNames=rows.some(c=>!seedNameScope(c));
+      const defaultRow=liveFulfillment&&liveCampaign.data?.defaultBanner ? defaultBannerRow(liveCampaign.data.defaultBanner) : '';
       const createCampaign=link('Create Banner',campaignsPath+'/new','primary');
       const emptyList=channelCampaigns.length?noResults('campaigns'):
         H.empty('No banners yet','Create a banner to show on matching cards.',createCampaign);
       return H.head({title:H.campaignsLabel,desc:'Banner positions depend on the card. Preview a banner to see positions #1–#'+maxBannerPositions+'.',
         ...listControls('campaigns',{statuses:['Active','Scheduled','Draft','Paused','Ended'],dates:true,action:createCampaign})})+
         '<section class="panel">'+
-        (rows.length?table([
+        (defaultRow||rows.length?table([
           [H.campaignsLabel,'The saved name of the banner. Select it to view the banner.'],
           ['Audience Name','The saved audience names or criteria that determine which magnets can see this banner.'],
           ['Matched Magnet','The number of distinct magnets matched by the audience. A magnet matching multiple rules is counted once.'],
           ['Status','The current publishing state, such as Draft, Scheduled, Active, Paused, or Ended.'],
           ['Last updated','The most recent recorded update date for this banner.'],
           ['Manage','The actions available for this banner in its current state.']
-        ],rows.map(c=>{
+        ],defaultRow+rows.map(c=>{
           const grouped=groupedAudience(c);
           const count=grouped?campaignCountLabel(c.audienceSummary?.unique):liveFulfillment?campaignCountLabel(c.matchCount):number(audience(c).length);
           const matchedMagnets=liveFulfillment&&!grouped?'<span data-campaign-count="'+h(c.id)+'">'+count+'</span>':count;
@@ -1380,7 +1396,7 @@
           return tr(['<div>'+route(c.name||'Untitled banner',path)+(c.localOnly?badge('Browser draft'):'')+
             (mixedNames?mock(seedNameScope(c)):'')+sampleId+'</div>',
             tags,matchedMagnets,badge(c.status,c.status==='Ended'?'info':'neutral'),date(c.updated),H.actionMenu(c.name,...statusButtons(c))],path,true);
-        }).join('')):emptyList)+H.listFooter(rows.length,'banner')+'</section>';
+        }).join('')):emptyList)+H.listFooter(rows.length+Number(Boolean(defaultRow)),'banner')+'</section>';
     }
     if (id!=='new' && !browserDraft && !campaign(id)) return notFound(H.campaignsLabel,campaignsPath,'View banners');
     if(ui.cKey!==id) {
@@ -1429,7 +1445,7 @@
     if(groupedAudience(c)&&!savedGuidedDraft(c)&&!ui.manage&&ui.step>1){
       if(!campaignAudience.usable(c)){
         selectCampaignStep(1);
-        ui.error=registeredAudience(c)?'Preview the audience before continuing.':'Preview each audience before continuing.';
+        ui.error=registeredAudience(c)?'':'Preview each audience before continuing.';
       }
     }
     if(!ui.manage&&ui.step===reviewStep&&!savedGuidedDraft(c)){
@@ -1453,7 +1469,7 @@
       '<button type="button" aria-current="'+(ui.step===i?'step':'false')+'" '+(ui.manage&&!canRead(i)?'disabled':'')+' class="mx-step '+(i===ui.step?'active':'')+'" data-do="mx-step" data-step="'+i+'"><span>'+String(i+1).padStart(2,'0')+'</span><b>'+
       (i===reviewStep&&groupedAudience(c)&&!ui.manage?'Review':s)+'</b></button>').join('')+'</div>';
     const sections=[basic,audienceEditor,creative,review];
-    const body=ui.step===1&&audienceLoading?campaignAudience.render(c,false,audienceLoading):sections[ui.step](c);
+    const body=ui.step===1&&audienceLoading?campaignAudience.render(c,false,audienceLoading,Boolean(audienceLoad?.catalogError)):sections[ui.step](c);
     const footer=ui.manage?'':wizardFooter(c);
     return head+steps+(ui.error?'<div class="mx-validation" role="alert">'+h(ui.error)+'</div>':'')+body+footer;
   }
@@ -1463,7 +1479,8 @@
     const editor=step===creativeStep?bannerEditor():null;
     const forward=step===reviewStep?'':
       H.button('Next','mx-step',{variant:'primary',icon:'arrow-right',attrs:{
-        'data-step':step+1, disabled:Boolean(editor&&(creativeError(c)||editor.busy||editor.candidate))}});
+        'data-step':step+1, disabled:step===1&&registeredAudience(c)?!campaignAudience.usable(c):
+          Boolean(editor&&(creativeError(c)||editor.busy||editor.candidate))}});
     return '<div class="mx-wizard-foot">'+back+forward+'</div>';
   }
   function basic(c) {
@@ -1488,7 +1505,7 @@
     const c=draft();
     ui.error=next>0?basicError(c):'';
     if(!ui.error&&next>1&&(liveFulfillment?!liveAudienceValid(c):!audience(c).length)) ui.error=groupedAudience(c)?
-      (registeredAudience(c)?'Preview the audience before continuing.':'Preview each audience before continuing.'):
+      (registeredAudience(c)?'Complete the audience and wait for the match count.':'Preview each audience before continuing.'):
       liveFulfillment?'Choose all cards or complete the audience conditions.':'Choose audience conditions that match at least one household.';
     if(!ui.error&&next===reviewStep){
       const editor=bannerEditor();
@@ -1705,6 +1722,7 @@
     return c.destinationType||(c.bannerUrl&&!c.productId?'activity':'product');
   }
   function destinationError(c) {
+    if(destinationType(c)==='none'&&c.id==='default')return '';
     if(destinationType(c)==='activity'){
       const value=(c.bannerUrl||'').trim();
       if(/^https:\/\/[^/?#@\s]+(?:[/?#]|$)/i.test(value)&&!/[\s\\]/.test(value)&&httpLink(value)&&!new URL(value).port)return '';
@@ -1779,39 +1797,40 @@
     }
   }
   H.action('mx-creative-destination',el=>{
-    const c=draft();
+    const c=creativeDraft();
     c.destinationType=el.value;
     c.productId='';c.productTitle='';c.bannerUrl='';
     syncAudienceDestination(c,true);
-    setDraft(c);
+    updateCreativeDraft(c);
     ui.error='';H.render();
     document.querySelector('[data-change="mx-creative-destination"]')?.focus();
   });
   H.action('mx-creative-link',el=>{
-    const c=draft();
+    const c=creativeDraft();
     c.bannerUrl=el.value;
     syncAudienceDestination(c,true);
-    setDraft(c);
+    updateCreativeDraft(c);
     const error=destinationError(c);
     el.setAttribute('aria-invalid',String(Boolean(c.bannerUrl&&error)));
     document.getElementById('mx-link-help').textContent=c.bannerUrl?error:'';
     const editor=bannerEditor();
-    document.querySelector('.mx-wizard-foot [data-step="3"]').disabled=Boolean(creativeError(c)||editor.candidate||editor.busy);
+    const next=document.querySelector(editingDefault()?'[data-do="mx-default-save"]':'.mx-wizard-foot [data-step="3"]');
+    if(next)next.disabled=Boolean(creativeError(c)||editor.candidate||editor.busy);
   });
   H.action('mx-creative-cta',el=>{
-    const c=draft();
+    const c=creativeDraft();
     c.bannerCta=el.value;
-    setDraft(c);
+    updateCreativeDraft(c);
   });
   H.action('mx-creative-product',el=>{
     const editor=bannerEditor();
     const product=creativeProducts().find(row=>row.id===el.value);
     if(editor.busy||!product)return;
-    const c=draft();
+    const c=creativeDraft();
     c.productId=product.id;c.productTitle=product.title;
     c.destinationType='product';c.bannerUrl=liveFulfillment?'':product.url;
     syncAudienceDestination(c,true);
-    setDraft(c);
+    updateCreativeDraft(c);
     editor.error='';ui.error='';
     H.render();
     document.querySelector('[data-change="mx-creative-product"]')?.focus();
@@ -1824,30 +1843,31 @@
       reader.readAsDataURL(file);
     });
   }
+  async function chooseCreativeFile(editor,file,alt) {
+    if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>maxCreativeUpload)
+      throw new Error('Choose a JPG, PNG or WebP image up to 10 MB.');
+    const photo=await createImageBitmap(file).catch(()=>null);
+    if(!photo)throw new Error('This image could not be read. Choose another file.');
+    const {width,height}=photo;photo.close();
+    editor.candidate={file,width,height,imageUrl:await readImageFile(file),alt};
+    editor.crop=50;
+  }
   H.action('mx-banner-upload',el=>{
     const file=el.files?.[0];
     if(!file)return;
-    const alt=draft().name||'Banner';
-    void workOnCreative('Preparing image…',async editor=>{
-      if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>maxCreativeUpload)
-        throw new Error('Choose a JPG, PNG or WebP image up to 10 MB.');
-      const photo=await createImageBitmap(file).catch(()=>null);
-      if(!photo)throw new Error('This image could not be read. Choose another file.');
-      const {width,height}=photo;photo.close();
-      editor.crop=50;
-      editor.candidate={file,width,height,imageUrl:await readImageFile(file),alt};
-    });
+    const alt=creativeDraft().name||'Banner';
+    void workOnCreative('Preparing image…',editor=>chooseCreativeFile(editor,file,alt));
   });
   const needsCrop = candidate=>Boolean(candidate?.file&&candidate.width!==candidate.height*creativeRatio);
   const isWiderThanCreative = candidate=>candidate.width>candidate.height*creativeRatio;
   function cropPosition(candidate,value){
     return isWiderThanCreative(candidate)?value+'% 50%':'50% '+value+'%';
   }
-  H.action('mx-creative-crop',el=>{
-    const editor=bannerEditor();
+  function changeCreativeCrop(editor,el) {
     editor.crop=Number(el.value);
-    document.querySelector('[data-creative-image]')?.style.setProperty('object-position',cropPosition(editor.candidate,editor.crop));
-  });
+    (el.closest('dialog')||document).querySelector('[data-creative-image]')?.style.setProperty('object-position',cropPosition(editor.candidate,editor.crop));
+  }
+  H.action('mx-creative-crop',el=>changeCreativeCrop(bannerEditor(),el));
   async function cropCreative(candidate,value) {
     const image=await createImageBitmap(candidate.file);
     try {
@@ -1861,21 +1881,21 @@
     } finally { image.close(); }
   }
   H.action('mx-creative-confirm',()=>{
-    const current=draft(),channel=H.channel();
+    const current=creativeDraft(),channel=H.channel();
     void workOnCreative('Saving image…',async editor=>{
       const candidate=editor.candidate;
       if(!candidate)return;
       const image=await cropCreative(candidate,editor.crop);
-      if(!onCampaign()||bannerEditor()!==editor||draft().id!==current.id)return;
+      if(!onCampaign()||bannerEditor()!==editor||creativeDraft().id!==current.id)return;
       const local=!liveFulfillment||browserAudience(current);
       const result=local?{imageUrl:image,alt:candidate.alt}:await campaignRead('/banner',{
         source:'creative-upload',image,alt:candidate.alt
       },{channel});
-      if(!onCampaign()||bannerEditor()!==editor||draft().id!==current.id)return;
-      const c=draft();
+      if(!onCampaign()||bannerEditor()!==editor||creativeDraft().id!==current.id)return;
+      const c=creativeDraft();
       c.bannerArtwork=result.imageUrl;c.bannerAlt=result.alt;c.bannerBackground=result.background||'';
       if(result.thumbnail)c.bannerThumbnails={[result.imageUrl]:result.thumbnail};
-      setDraft(c,{requirePersistence:true});
+      updateCreativeDraft(c,{requirePersistence:true});
       editor.candidate=null;
       ui.error='';
     });
@@ -1890,11 +1910,94 @@
         (needsCrop(candidate)?'style="object-position:'+cropPosition(candidate,crop)+'"':'')+'>'
       :'<p>Choose an image to preview your Banner.</p>')+'</div>';
   }
+  function creativeUploadControl(label,action,disabled) {
+    return '<div class="mx-creative-actions"><label class="btn secondary mx-banner-upload">'+label+
+      '<input type="file" data-change="'+action+'" aria-label="'+label+'" accept="image/jpeg,image/png,image/webp"'+disabled+'></label></div>'+
+      '<p class="small muted">JPG, PNG or WebP · Up to 10 MB · 3:4 · 960 × 1280 px recommended</p>';
+  }
+  function creativeCropControl(editor,action,disabled) {
+    return needsCrop(editor.candidate)?field(isWiderThanCreative(editor.candidate)?'Crop position left to right':'Crop position top to bottom',
+      '<input type="range" min="0" max="100" value="'+editor.crop+'" data-input="'+action+'"'+disabled+'>'):'';
+  }
+  function creativeFeedback(editor) {
+    return (editor.busy?'<p class="mx-creative-progress" role="status">'+h(editor.busy)+'</p>':'')+
+      (editor.error?'<p role="alert" class="mx-validation">'+h(editor.error)+'</p>':'');
+  }
+
+  let defaultCreative;
+  const editingDefault=()=>H.ctx.path===defaultCreativePath;
+  const creativeDraft=()=>editingDefault()?clone(defaultCreative.draft):draft();
+  function updateCreativeDraft(c,options) {
+    if(editingDefault())defaultCreative.draft=c;
+    else setDraft(c,options);
+  }
+  const canEditDefault=()=>liveFulfillment&&window.brandAccount?.access?.canWriteConfig===true;
+  function createDefaultDraft(state,banner) {
+    state.updatedAt=banner.updatedAt??null;
+    state.draft={...campaignEditorFields({name:'Default Banner',banner}),id:'default',
+      destinationType:banner.destinationType||(banner.url?'activity':'none')};
+  }
+  H.page(defaultCreativePath,()=>{
+    const heading=H.head({title:'Default Banner',back:H.backLink('Back to banners',campaignsPath)});
+    if(!canEditDefault())return heading+H.empty('Editing unavailable','A user with permission to edit banners can change the Default Banner.');
+    if(defaultCreative?.channel!==H.channel())defaultCreative={channel:H.channel()};
+    if(!defaultCreative.draft)return heading+(defaultCreative.error
+      ?'<p role="alert">'+h(defaultCreative.error)+'</p>'+btn('Try again','mx-default-retry')
+      :'<p data-default-creative-load role="status">Loading Default Banner…</p>');
+    ui.cKey='default';ui.step=creativeStep;ui.manage=false;
+    const c=defaultCreative.draft,editor=bannerEditor();
+    return H.head({title:'Default Banner',back:H.backLink('Back to banners',campaignsPath),
+      actions:btn('Open preview','mx-default-preview',editor.busy||editor.candidate?'disabled':'')})+
+      creative(c)+'<div class="mx-wizard-foot">'+btn('Cancel','mx-default-cancel',editor.busy?'disabled':'','ghost')+
+      btn('Save','mx-default-save',editor.busy||editor.candidate||creativeError(c)?'disabled':'','primary')+'</div>';
+  });
+  H.afterRender(()=>{
+    if(!editingDefault()){
+      if(H.ctx.path!=='/brand/magnets/context-preview'&&defaultCreative){
+        defaultCreative=undefined;
+        if(ui.bannerEdit?.key.endsWith('/default'))ui.bannerEdit=null;
+      }
+      return;
+    }
+    if(!document.querySelector('[data-default-creative-load]')||defaultCreative.pending)return;
+    const state=defaultCreative;
+    state.pending=true;
+    void campaignRead('/default-banner').then(({defaultBanner})=>createDefaultDraft(state,defaultBanner))
+      .catch(error=>{state.error=error.message;})
+      .finally(()=>{state.pending=false;if(editingDefault()&&defaultCreative===state)H.render();});
+  });
+  H.action('mx-default-retry',()=>{defaultCreative.error='';H.render();});
+  H.action('mx-default-replace',()=>{
+    if(canEditDefault())H.go(defaultCreativePath);
+  });
+  H.action('mx-default-cancel',()=>H.go(campaignsPath));
+  H.action('mx-default-preview',()=>{
+    const c=creativeDraft();
+    H.openExperiencePreview({mode:'draft',label:'Default Banner',banner:{title:c.name,imageUrl:c.bannerArtwork,
+      alt:c.bannerAlt,background:c.bannerBackground,ctaLabel:bannerActionLabel(c.bannerCta)}},true);
+  });
+  H.action('mx-default-save',()=>{
+    const c=creativeDraft(),state=defaultCreative;
+    if(creativeError(c)||bannerEditor().candidate||!canEditDefault())return;
+    void workOnCreative('Saving Default Banner…',async()=>{
+      const {defaultBanner}=await campaignRead('/default-banner',{updatedAt:state.updatedAt,imageUrl:c.bannerArtwork,
+        background:c.bannerBackground,ctaLabel:bannerActionLabel(c.bannerCta),destinationType:destinationType(c),
+        productId:c.productId,url:(c.bannerUrl||'').trim()},{channel:state.channel});
+      if(!defaultBanner?.imageUrl)throw new Error('Could not save the Default Banner.');
+      if(H.channel()===state.channel&&liveCampaign.data?.bannerList)liveCampaign.data.defaultBanner=defaultBanner;
+      if(!editingDefault()||defaultCreative!==state)return;
+      H.go(campaignsPath);
+      document.querySelector('[data-do="mx-default-replace"]')?.focus({preventScroll:true});
+      H.toast('Default Banner saved.');
+    });
+  });
+
   function creative(c) {
     const editor=bannerEditor(), candidate=editor.candidate;
     const image=creativePreview(candidate?.imageUrl||c.bannerThumbnails?.[c.bannerArtwork]||c.bannerArtwork,candidate?.alt||c.bannerAlt||c.name,candidate,editor.crop);
     if(ui.manage)return panel('Creative',dl([['Banner destination',bannerPage(c)],['Click to action',h(bannerActionLabel(c.bannerCta))]])+image);
-    const activity=destinationType(c)==='activity';
+    const type=destinationType(c);
+    const activity=type==='activity';
     const disabled=editor.busy?' disabled':'';
     const catalog=creativeCatalog.get(H.channel());
     const products=creativeProducts();
@@ -1906,29 +2009,27 @@
     const purchaseUrlHelp=H.channel()==='amazon'&&product?.hasPurchaseUrl===false?
       '<p class="muted">Choose a product with an available Amazon destination.</p>':'';
     const uploadLabel=c.bannerArtwork?'Replace Image':'Upload Image';
-    const controls='<div class="mx-creative-actions"><label class="btn secondary mx-banner-upload">'+uploadLabel+
-      '<input type="file" data-change="mx-banner-upload" aria-label="'+uploadLabel+'" accept="image/jpeg,image/png,image/webp"'+disabled+'></label></div>'+
-      '<p class="small muted">JPG, PNG or WebP · Up to 10 MB · 3:4 · 960 × 1280 px recommended</p>';
-    const crop=needsCrop(candidate)?field(isWiderThanCreative(candidate)?'Crop position left to right':'Crop position top to bottom',
-      '<input type="range" min="0" max="100" value="'+editor.crop+'" data-input="mx-creative-crop"'+disabled+'>'):'';
+    const controls=creativeUploadControl(uploadLabel,'mx-banner-upload',disabled);
+    const crop=creativeCropControl(editor,'mx-creative-crop',disabled);
     const acceptance=candidate?'<div class="mx-banner-actions">'+btn('Use This Image','mx-creative-confirm',disabled,'primary')+
       btn(c.bannerArtwork?'Keep Selected Image':'Discard Preview','mx-creative-discard',disabled,'ghost')+'</div>':'';
     const packSize=Number.isInteger(product?.packSize)&&product.packSize>0?' <small>Box of '+product.packSize+'</small>':'';
     const productPreview=product&&(product.image_url||packSize)?'<div class="mx-creative-product">'+
       (product.image_url?'<img src="'+h(product.image_url)+'" alt="">':'')+'<div><strong>'+h(product.title)+'</strong>'+packSize+'</div></div>':'';
     const linkError=activity&&c.bannerUrl?destinationError(c):'';
-    const target=field('Destination type',select([['product','Channel product'],['activity','HTTPS activity page']],
-      destinationType(c),'data-change="mx-creative-destination"'+disabled));
+    const targets=[['product','Product currently for sale'],['activity','HTTPS activity page']];
+    if(c.id==='default')targets.unshift(['none','No destination']);
+    const target=field('Destination type',select(targets,type,'data-change="mx-creative-destination"'+disabled));
     const linkInput=field('Banner link','<input type="url" placeholder="https://" data-input="mx-creative-link" value="'+h(c.bannerUrl||'')+
       '" aria-describedby="mx-link-scope mx-link-help" aria-invalid="'+Boolean(linkError)+'"'+disabled+'>')+
       '<small id="mx-link-scope" class="muted">Use a destination approved for this channel. Consumer cards apply your outbound tracking settings.</small>'+
       '<small id="mx-link-help" aria-live="polite">'+h(linkError)+'</small>';
     const cta=field('Click to action','<input type="text" maxlength="80" data-input="mx-creative-cta" value="'+
       h(c.bannerCta??defaultBannerAction)+'" placeholder="'+defaultBannerAction+'"'+disabled+'>');
+    const destination=activity?linkInput:type==='product'?productPicker+purchaseUrlHelp+productPreview:'';
     return panel('Creative','<div class="mx-creative-layout"><section class="mx-form mx-creative-controls">'+target+
-      (activity?linkInput:productPicker+purchaseUrlHelp+productPreview)+cta+controls+
-      (editor.busy?'<p class="mx-creative-progress" role="status">'+h(editor.busy)+'</p>':'')+
-      (editor.error?'<p role="alert" class="mx-validation">'+h(editor.error)+'</p>':'')+'</section>'+
+      destination+cta+controls+
+      creativeFeedback(editor)+'</section>'+
       '<section class="mx-creative-visual stack" aria-labelledby="mx-creative-preview-heading">'+
       '<h3 id="mx-creative-preview-heading">'+(needsCrop(candidate)?'Crop image':'Banner image preview')+'</h3>'+
       image+crop+(!candidate&&c.bannerArtwork?'<p class="small muted">Banner image selected.</p>':'')+

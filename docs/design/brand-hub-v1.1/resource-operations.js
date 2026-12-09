@@ -164,9 +164,9 @@
       btn:(label,action,attrs,variant)=>H.button(label,action,{attrs,variant}),
       live:{enabled:()=>true,catalog:()=>surveyTargets.filter(r=>r.source),products:()=>[],coupons:()=>[],
         batches:()=>(surveyTargets.find(r=>r.key==='batch')?.options||[]).map(o=>({id:o.value,label:o.label})),
-        preview:async groups=>{
+        preview:async (groups,signal)=>{
           const response=await fetch('/api/admin/campaigns/audience/preview?view=live&source=sn&channel='+encodeURIComponent(H.channel()),{
-            method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({groups})});
+            method:'POST',credentials:'same-origin',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({groups})});
           const report=await response.json();
           if(!response.ok)throw Error(report.error||'Audience preview failed.');
           return report;

@@ -20,6 +20,45 @@ function listFixture(channel) {
   ];
 }
 
+test('Recipe search and status stay white while their options are loading', async t => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1259, height: 886 } });
+    const html = readFileSync(join(__dirname, 'index.html'), 'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
+    const listRequest = Promise.withResolvers();
+    await page.route(origin + '/brand/**', route => route.fulfill({ contentType: 'text/html', body: html }));
+    await page.route(origin + '/api/**', async route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === '/api/auth/me') return route.fulfill({ json: { customer: { id: 826 }, access: { canWriteConfig: true } } });
+      if (pathname !== '/api/admin/recipes') return route.fulfill({ json: {} });
+      await listRequest.promise;
+      return route.fulfill({ json: { recipes: listFixture('dtc') } });
+    });
+    await page.goto(origin + path, { waitUntil: 'commit' });
+    const status = page.getByRole('combobox', { name: 'Status', exact: true });
+    const search = page.getByRole('searchbox', { name: 'Search recipes', exact: true });
+    for (const field of [status, search]) assert.equal(await field.isDisabled(), true);
+    for (const surface of [status, page.locator('.page-search')]) {
+      assert.equal(await surface.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)');
+    }
+    const title = page.getByRole('link', { name: 'Morning oats', exact: true });
+    const release = await page.evaluate(() => performance.now());
+    listRequest.resolve();
+    await title.waitFor();
+    const paint = locator => locator.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))));
+    t.diagnostic('Saved recipe painted at ' + Math.round(await paint(title)) + ' ms after navigation, ' + Math.round(await paint(title) - release) + ' ms after releasing the delayed list');
+    await status.selectOption('published');
+    await search.fill('absent');
+    await page.getByText('No recipes match these filters.').waitFor();
+    await page.locator('#sidebar').getByRole('link', { name: 'Products', exact: true }).click();
+    await page.evaluate(() => document.addEventListener('click', () => performance.mark('open-recipes'), { capture: true, once: true }));
+    await page.locator('#sidebar').getByRole('link', { name: 'Recipes', exact: true }).click();
+    t.diagnostic('Saved recipe painted ' + Math.round(await paint(title) - await page.evaluate(() => performance.getEntriesByName('open-recipes')[0].startTime)) + ' ms after sidebar click');
+  } finally {
+    await browser.close();
+  }
+});
+
 test('Ingredient photos upload independently and persist on the selected rows', async () => {
   const browser = await chromium.launch();
   try {

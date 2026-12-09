@@ -5,10 +5,14 @@ import { expect, it, vi } from "vitest";
 import { handleAdminCampaignsApi } from "../../src/api/admin-campaigns.js";
 import { handleConsumerCards } from "../../src/api/consumer-cards.js";
 
-const mocks = vi.hoisted(() => ({ identify: vi.fn(), authorizeWrite: vi.fn(), db: vi.fn(), card: vi.fn(),
+const mocks = vi.hoisted(() => ({ identify: vi.fn(), authorizeWrite: vi.fn(), db: vi.fn(), card: vi.fn(), prepareBanner: vi.fn(),
   outbound:vi.fn(async () => (url:unknown) => url) }));
 vi.mock("../../src/api/tenant-context.js", () => ({ getRequestCustomerId: mocks.identify, assertRequestCanWriteConfig: mocks.authorizeWrite }));
 vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: mocks.db }));
+vi.mock("../../src/services/campaign-banner.service.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/services/campaign-banner.service.js")>(),
+  prepareCampaignBanner: mocks.prepareBanner,
+}));
 vi.mock("../../src/api/registered-card.js", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/api/registered-card.js")>(), cardContext: mocks.card,
 }));
@@ -143,8 +147,9 @@ it("uses only an in-scope registered card assigned to the selected published gro
   const preview = await readConsumerPreview((created.payload as { path: string }).path);
   expect(preview).toMatchObject({ status: 200, payload: { banners: banners.slice(0, 5).map(banner => ({ title: banner.title, url: null })) } });
 });
-async function getLiveCampaigns(path: string, method = "GET", body?: unknown, query = "") {
-  const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), { method, headers: {} });
+async function getLiveCampaigns(path: string, method = "GET", body?: unknown, query = "",
+  headers: IncomingMessage["headers"] = {}, channel = "dtc") {
+  const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), { method, headers });
   let status = 0;
   let payload: unknown;
   const response = {
@@ -153,9 +158,119 @@ async function getLiveCampaigns(path: string, method = "GET", body?: unknown, qu
     end(value: string) { payload = JSON.parse(value); },
   } as unknown as ServerResponse;
   await handleAdminCampaignsApi(req as unknown as IncomingMessage, response, path,
-    new URL(`http://localhost${path}?view=live&channel=dtc&customer_id=999${query}`));
+    new URL(`http://localhost${path}?view=live&channel=${channel}&customer_id=999${query}`));
   return { status, payload };
 }
+
+it("reports registered Audience option timeouts as a loading error", async () => {
+  mocks.identify.mockResolvedValue(826);
+  const rpc = vi.fn().mockResolvedValue({ error: { code: "57014", message: "canceling statement due to statement timeout" } });
+  mocks.db.mockReturnValue({ rpc });
+  await expect(getLiveCampaigns(endpoint + "/audience","GET",undefined,"&source=sn&scope=groups"))
+    .resolves.toEqual({ status: 503, payload: { error: "Loading audience options took too long. Try again." } });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_sn_group_editor",{p_customer:826,p_channel:"dtc"});
+});
+
+it("keeps one brand-owned Default Banner and preserves the published image if replacing it fails", async () => {
+  const rows = new Map<string, { id: string; customer_id: number; payload: { imageUrl: string } }>();
+  let failWrite = false;
+  mocks.identify.mockResolvedValue(824);
+  mocks.authorizeWrite.mockResolvedValue(undefined);
+  mocks.db.mockReturnValue(createClient("https://testing.supabase.co", "test", {
+    global: { fetch: async (input, init) => {
+      const url = new URL(String(input));
+      if (!url.pathname.endsWith("/hommio_content_block")) return Response.json([]);
+      if (init?.method !== "POST" && init?.method !== "PATCH") {
+        return Response.json([...rows.values()].filter(row =>
+          url.searchParams.get("id") === "eq." + row.id && url.searchParams.get("customer_id") === "eq." + row.customer_id));
+      }
+      if (failWrite) return Response.json({ code: "40001", message: "Write failed" }, { status: 500 });
+      const body = JSON.parse(String(init.body));
+      const row = init.method === "POST" ? body : { ...rows.get(url.searchParams.get("id")?.slice(3) ?? ""), ...body };
+      if (init.method === "POST") {
+        expect(url.searchParams.get("on_conflict")).toBe("id");
+        expect(row).toMatchObject({ customer_id: 824, owner_type: "default", owner_id: row.id, block_type: "brand_default_banner" });
+      }
+      rows.set(row.id, row);
+      return Response.json([{ id: row.id }], { status: 200 });
+    } },
+  }));
+  const platform = "/api/consumer/banner-media/default-banner.webp";
+  const replace = (image: string) => getLiveCampaigns(endpoint + "/default-banner", "POST", { image }, "",
+    { "content-type": "application/json" });
+  const read = () => getLiveCampaigns(endpoint, "GET", undefined, "&scope=banner-list");
+  const shows = (imageUrl: string) => ({ status: 200, payload: { defaultBanner: { imageUrl } } });
+  await expect(read()).resolves.toMatchObject(shows(platform));
+  expect(rows.size).toBe(0);
+  const first = "https://example.test/first.webp";
+  const second = "https://example.test/second.webp";
+  mocks.prepareBanner.mockResolvedValueOnce({ imageUrl: first }).mockResolvedValue({ imageUrl: second });
+  await expect(replace("first")).resolves.toMatchObject(shows(first));
+  failWrite = true;
+  await expect(replace("second")).resolves.toMatchObject({ status: 503 });
+  await expect(read()).resolves.toMatchObject(shows(first));
+  failWrite = false;
+  await expect(replace("second")).resolves.toMatchObject(shows(second));
+  await expect(getLiveCampaigns(endpoint + "/default-banner", "DELETE")).resolves.toMatchObject({ status: 405 });
+  await expect(read()).resolves.toMatchObject(shows(second));
+  expect(rows.size).toBe(1);
+  mocks.identify.mockResolvedValue(825);
+  await expect(read()).resolves.toMatchObject(shows(platform));
+});
+
+it("saves shared Default Banner creative and independent channel destinations using one revision", async () => {
+  let saved: Record<string, unknown> | undefined;
+  const asset = "https://example.test/uploaded.webp";
+  const platform = "/api/consumer/banner-media/default-banner.webp";
+  const productId = "dcd5bde7-429e-442a-9243-5fcd37bdcbc0";
+  mocks.identify.mockResolvedValue(824);
+  mocks.authorizeWrite.mockResolvedValue(undefined);
+  mocks.outbound.mockResolvedValue((value: unknown) => value);
+  mocks.db.mockReturnValue(createClient("https://testing.supabase.co", "test", {
+    global: { fetch: async (input, init) => {
+      const url = new URL(String(input));
+      const table = url.pathname.split("/").pop();
+      const filters = url.searchParams;
+      if (table === "hommio_campaign_banner_asset") {
+        expect(filters.get("customer_id")).toBe("eq.824");
+        expect(filters.get("channel")).toBe("eq.amazon");
+        return Response.json(filters.get("image_url") === "eq." + asset ? [{ alt: "Confirmed upload" }] : []);
+      }
+      if (table === "hommio_product") {
+        expect(filters.get("customer_id")).toBe("eq.824");
+        expect(filters.get("channel")).toBe("eq.amazon");
+        return Response.json([{ id: productId, url: "https://www.amazon.com/dp/B012345678" }]);
+      }
+      if (table !== "hommio_content_block") return Response.json([]);
+      if (init?.method === "POST") {
+        expect(filters.get("on_conflict")).toBe("id");
+        expect(JSON.parse(String(init.body))).toMatchObject({ customer_id: 824, owner_type: "default" });
+      } else if (init?.method === "PATCH") {
+        expect(filters.get("payload")).toBe("eq." + JSON.stringify(saved));
+      } else {
+        return Response.json(saved ? [{ payload: saved }] : []);
+      }
+      saved = JSON.parse(String(init.body)).payload;
+      return Response.json([{ id: "existing-default" }]);
+    } },
+  }));
+  const path = endpoint + "/default-banner";
+  const write = (body: unknown, channel = "dtc") => getLiveCampaigns(path,"POST",body,"",
+    {"content-type":"application/json"},channel);
+  const dtc = { updatedAt: null, imageUrl: platform, ctaLabel: "Learn more", destinationType: "activity", url: "https://example.test/welcome" };
+  await expect(write(dtc)).resolves.toMatchObject({ status: 200, payload: { defaultBanner: {
+    imageUrl: platform, ctaLabel: "Learn more", destinationType: "activity", url: dtc.url,
+  } } });
+  const edit = { updatedAt: saved?.updatedAt, imageUrl: asset, ctaLabel: "Explore now", destinationType: "product", productId };
+  await expect(write({ ...edit, imageUrl: "https://example.test/unapproved.webp" },"amazon")).resolves.toMatchObject({ status: 400 });
+  await expect(write(edit,"amazon")).resolves.toMatchObject({ status: 200, payload: { defaultBanner: {
+    imageUrl: asset, ctaLabel: "Explore now", destinationType: "product", productId, alt: "Confirmed upload",
+  } } });
+  await expect(write(dtc)).resolves.toMatchObject({ status: 409 });
+  await expect(getLiveCampaigns(path)).resolves.toMatchObject({ status: 200, payload: { defaultBanner: {
+    imageUrl: asset, ctaLabel: "Explore now", url: dtc.url,
+  } } });
+});
 
 it("validates the five Banner priorities before saving or publishing", async () => {
   const rpc = vi.fn().mockResolvedValue({data:{id:"saved-campaign"},error:null});

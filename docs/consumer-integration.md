@@ -2,7 +2,9 @@
 
 2026-12-02 最新产品确认。品牌及渠道从卡的正式登记解析，无须 SN 对应 ASIN。选箱和选行为都是 Campaign 的圈人条件；显式“全部卡”涵盖所选渠道的仓内/已发登记卡。Amazon 消费者仅四项：For You、Shopping List、Quikr、Community。去除钱包底栏、找券、账号导向券包的入口，Amazon 社区仅展示本品牌 Amazon 商品的真实好评。菜谱内容可复用，商品搭配读取必须按品牌和卡渠道共同隔离。当前路由、接口差距与待做验收记录在 [菜单合同](brand-hub-menu-contract.md)。
 
-- For You 的 `banners` 按本卡命中的有效 Campaign 的优先级降序返回前五条，每个 Campaign 一条。商品 Banner 带 `destinationType: "product"` 和 `productId`，跳转取当前渠道商品的 `url`。活动页带 `destinationType: "activity"`，跳转取品牌保存的 HTTPS 地址。DTC 的标准商品 Banner 和独立 `products` 先在 Hommio 打开 Shopify 商品组件。活动页和其他目标直接按出站合同打开。未命中可展示的活动时使用品牌已配置的渠道默认内容。
+- For You 每次打开或切回都读取登记卡的当前结果。`banners` 在已发布、当前时间处于排期且受众匹配的 Campaign Banner 中按既有排序取前五张。只计可展示的图片。Audience = All 适用于当前品牌和渠道内所有登记卡，仍遵守正常活动的排期和排序。商品 Banner 带 `destinationType: "product"` 和 `productId`，跳转取当前渠道商品的 `url`。活动页带 `destinationType: "activity"`，跳转取品牌保存的 HTTPS 地址。DTC 的标准商品 Banner 和独立 `products` 先在 Hommio 打开 Shopify 商品组件。活动页和其他目标直接按出站合同打开。
+- 有有效的 Campaign Banner 时仅返回 1–5 张活动图。无有效活动图时，`banners` 只返回同品牌的单张 Default Banner。DTC 与 Amazon 共用品牌已保存的图片，无人群及排期限制。未替换的账户沿用有效的旧渠道默认图（DTC 优先），没有旧图时使用 `/api/consumer/banner-media/default-banner.webp`。该图片走既有的消费者 API 代理。替换成功后，下次首页请求即用新图。
+- Default Banner 的 Creative 保存后，共用图片和按钮文案随下一次首页响应返回。目的地按当前卡渠道读取。商品链接取该渠道当前有效商品，HTTPS 活动地址沿用现有出站归因，选择 No destination 时不带链接。
 - 应用 Shopify Featured on For You 规则迁移后，Brand Hub 按绑定店铺及当前 DTC 规则自动生成最多五条 `products`。无评分继续用目录产生结果，消费者沿用 `products` 的返回顺序。目录成功同步或规则保存后，下次读取取得新顺序。
 - DTC 和 Amazon 的 For You 及消费者画像预览使用当前 Banner 的 `background`（`#RRGGBB`）绘制图片周围的背景。Brand Hub 在确认上传的裁切图边缘识别代表色，并随 Banner 保存和发布。历史图片或没有可信单色的上传使用消费者原有默认背景。
 
@@ -74,7 +76,7 @@ DTC 根路径及 Hommio 的 `GET /records` 使用各自带卡归属的一次数�
 
 ### 1. 打开卡片
 
-持卡人打开这张卡时，首页按优先级显示该卡当前命中的已发布 Banner，每个 Campaign 一张图和一个链接，最多五条。`banners` 为空时继续使用原首页内容。
+持卡人打开这张卡时，首页按优先级显示该卡当前命中的已发布 Banner，每个 Campaign 一张图和一个链接，最多五条。未命中可展示的活动时，`banners` 使用文首约定的品牌默认图。
 
 `GET /api/consumer/cards/:sn`
 
@@ -447,7 +449,7 @@ My Store 实店须用 Tuft & Paw（826）测试顾客核对个人信息、实点
 
 ### 2026-12-05 · 消费者品牌外观合同
 
-正式首页、DTC 钱包和 Quikr 菜单的 `appearance` 可含 `name`、`logoUrl`、`wordmarkUrl`、`primaryColor`、`secondaryColor`、`websiteUrl`。DTC、Amazon 读同一品牌默认值，已有卡按已核实归属回读外观。`websiteUrl` 取当前有效 Shopify URL 的 HTTPS 根地址，未绑定时省略。商品、Banner、专属券和会员兑换各走自己的来源。Settings → Preview 复用正式消费端外观字段、禁用出站点击。DTC 钱包页头和积分卡用 `appearance.wordmarkUrl` 显示字标，缺失或图片损坏则尝试品牌 Logo、再显示品牌名。积分领券详情同样优先选择字标或 Logo。`records.logoUrl` 为旧客户端保留，值取品牌字标或 Logo。Brand identity 表单保留存储的字标并隐藏其编辑控件。
+正式首页、DTC 钱包和 Quikr 菜单的 `appearance` 可含 `name`、`logoUrl`、`wordmarkUrl`、`primaryColor`、`secondaryColor`、`websiteUrl`。DTC、Amazon 读同一品牌默认值，已有卡按已核实归属回读外观。`websiteUrl` 取当前有效 Shopify URL 的 HTTPS 根地址，未绑定时省略。商品、Banner、专属券和会员兑换各走自己的来源。Settings → Preview 复用正式消费端外观字段、禁用出站点击。My coupons 页头显示标题和账号入口。积分卡用 `appearance.wordmarkUrl` 显示字标，缺失或图片损坏则尝试品牌 Logo、再显示品牌名。积分领券详情同样优先选择字标或 Logo。`records.logoUrl` 为旧客户端保留，值取品牌字标或 Logo。Brand identity 表单保留存储的字标并隐藏其编辑控件。
 
 本机正式卡已接入 `loyalty.tierBenefits`（主等级说明）、`availableBenefits`（个人已确认可用）、`benefitsUnavailable`（供应商未能核实权益）及 `walletUrl`（品牌保存的兑换地址）。个人信息读完后再验本机同卡会话，退出时隐藏原账号结果；面向消费者的响应省略用于调用旧兑换 SDK 的供应商顾客号。实测 Coupons、Me 及 Earn 旧链接的浏览器用例通过。
 

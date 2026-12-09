@@ -7,7 +7,7 @@ import {newPreviewCardId,previewCardLifetime,readPreviewCommunity} from "./exper
 import {getCardQuikrShortcuts,quikrDeliveryUrl,readQuikrDocumentForSearch} from "./card-quikr-shortcuts.js";
 import {matchQuikrGuide} from "../hommio/quikr-interpret.js";
 import {brandChannels} from "./brand-channel.js";
-import {forYouData} from "./for-you-data.js";
+import {forYouData,hasCampaignBanner,resolveDefaultBanner} from "./for-you-data.js";
 import {requireCurrentCustomer} from "./tenant-context.js";
 import {errorJson,json,readJsonBody,toErrorMessage} from "./http.js";
 
@@ -41,9 +41,16 @@ const sessions=new Map<string,PreviewSession>();
 export async function readProfileScene(owner:number,input:ReturnType<typeof profileInput>,actor:string) {
   const scene=await getSupabase().rpc(input.previous?"hommio_profile_for_you_history":"hommio_profile_for_you_read",{...(input.previous&&{p_previous:input.previous}),p_customer:owner,p_channel:input.channel,p_box:input.box,p_facts:input.facts,p_at:input.at,p_draft:input.draft});
   if(scene.error)throw scene.error;
-  const view=(data:typeof scene.data)=>({home:forYouData(data,scene.data.presentation),placements:data.placements});
+  let fallback: ReturnType<typeof resolveDefaultBanner> | undefined;
+  const view=async (data:typeof scene.data)=> {
+    if(!hasCampaignBanner(data)) {
+      const banner=await (fallback ??= resolveDefaultBanner(owner,input.channel,data.campaignIds?.length ? [] : data.banners));
+      data={...data,banners:[{...banner,title:banner.title || scene.data.presentation?.appearance?.name || data.brand}]};
+    }
+    return {home:forYouData(data,scene.data.presentation),placements:data.placements};
+  };
   const session=newPreviewCardId(),now=Date.now(),expiresAt=now+previewCardLifetime;
-  const published=view(scene.data.published),projected=scene.data.projected?view(scene.data.projected):null;
+  const [published,projected]=await Promise.all([view(scene.data.published),scene.data.projected?view(scene.data.projected):null]);
   const surveys = Array.isArray(scene.data.surveys) ? scene.data.surveys as {id:string;reason:string|null}[] : [];
   const shown=projected??published;
   for(const [id,entry] of sessions)if(entry.expiresAt<=now)sessions.delete(id);

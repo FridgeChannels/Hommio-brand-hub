@@ -1954,8 +1954,6 @@ table.data td.tag {
 }
 .cfg-input:disabled {
   cursor: not-allowed;
-  background: var(--bg-sunken);
-  color: var(--ink-4);
 }
 .cfg-input.mono { font-family: var(--font-mono); font-size: 14px; }
 
@@ -1972,9 +1970,10 @@ select.cfg-input {
   background-size: 11px 11px;
   cursor: pointer;
 }
-select.cfg-input:disabled {
+select:disabled {
+  background-color: var(--bg-elev);
   cursor: not-allowed;
-  opacity: 0.6;
+  opacity: 1;
 }
 select.cfg-input-sm {
   padding-right: 28px;
@@ -3010,7 +3009,6 @@ select.cfg-input-sm {
 }
 .segment-campaign-trigger:disabled {
   cursor: not-allowed;
-  opacity: 0.6;
 }
 .segment-campaign-trigger::after {
   content: "";

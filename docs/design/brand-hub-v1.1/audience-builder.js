@@ -70,7 +70,7 @@
   }
 
   const actions=new Map();
-  window.createCampaignAudience = ({sample,draft,setDraft,panel,btn,destinationError=()=>'',active,live,survey=false,renderSurface}) => {
+  window.createCampaignAudience = ({sample,draft,setDraft,panel,btn,destinationError=()=>'',active,live,survey=false,renderSurface,onLiveUpdate}) => {
     const host=window.Hub;
     const H={...host,render:renderSurface||(()=>host.render()),action(id,callback){
       const handlers=actions.get(id)||{};
@@ -89,6 +89,13 @@
     }));
 
     let filters=sampleFilters;
+    const liveSurface=()=>document.querySelector(survey?'[data-survey-group-editor] [data-ab-live-summary]':'#content > .ab-combined [data-ab-live-summary]');
+    host.afterRender(()=>{
+      if(state&&!liveSurface()){
+        cancelLive(state);
+        state.liveEntered=false;
+      }
+    });
     function selectSource(c) {
       registered=live.enabled(c);
       if(!registered){
@@ -109,7 +116,10 @@
     function current(c) {
       selectSource(c);
       const key=H.channel()+'/'+c.id;
-      if(state?.key!==key)state={key,checked:new Set(),job:null,feedback:null};
+      if(state?.key!==key){
+        if(state)cancelLive(state);
+        state={key,checked:new Set(),job:null,feedback:null};
+      }
       return state;
     }
     function startCustom(c) {
@@ -194,7 +204,7 @@
     function addAndCondition(group,index) {
       const clause=group.filters?.[index];
       const label=clause?'Add AND condition':'Add Filter';
-      return H.button(label,'ab-add-rule',{variant:'ghost',size:'sm',icon:'plus',
+      return H.button(label,'ab-add-rule',{variant:clause?'ghost':'tertiary',size:'sm',icon:'plus',
         attrs:{'data-id':group.id,'data-clause':index,disabled:clause?.length>=15}});
     }
     function rules(group) {
@@ -235,7 +245,7 @@
       else if(!result&&issue==='unavailable')notice='<p class="small muted">Data Not Available</p>';
 
       const nameInput=field('Audience Name','<input maxlength="100" data-input="ab-name" '+address+
-        ' value="'+h(group.name)+'"'+(loading?' readonly':'')+(checked&&issue==='name'?' aria-invalid="true"':'')+'>');
+        ' value="'+h(group.name)+'"'+(loading?' readonly aria-busy="true"':'')+(checked&&issue==='name'?' aria-invalid="true"':'')+'>');
       const fields=registered?'<div class="ab-rule-fields">'+nameInput+cardScope(group,checked,loading)+'</div>':
         '<div class="ab-card-head">'+nameInput+'<div class="ab-result" aria-live="polite"><dl>'+
         metric('Final Households',count(result?.error?null:result?.final))+'</dl></div></div>';
@@ -246,8 +256,10 @@
         metric('Last Updated',stamp(c.audienceSummary.lastUpdated))+'</dl></details>':'';
       const addFilter=registered?'':H.button('Add Filter','ab-add-rule',{variant:'ghost',size:'sm',icon:'plus',
         attrs:address+(clauses.flat().length>=12?' disabled':'')});
-      const filterActions=registered?'<div class="ab-filter-actions">'+addAndCondition(group,Math.max(0,clauses.length-1))+
-        (clauses.length>0&&clauses.length<8?H.button('Add OR condition','ab-add-clause',{variant:'ghost',size:'sm',icon:'plus',attrs:address}):'')+'</div>':'';
+      const filterActions=registered?'<div class="ab-filter-actions">'+(clauses.length
+        ?H.choiceMenu('Add condition',addAndCondition(group,clauses.length-1),H.button('Add OR condition','ab-add-clause',
+          {variant:'ghost',size:'sm',icon:'plus',attrs:{'data-id':group.id,disabled:clauses.length>=8}}))
+        :addAndCondition(group,0))+'</div>':'';
       const includes=group.type==='custom'?
         '<div class="ab-filters"><div class="ab-filter-head"><h4>Filters</h4>'+addFilter+'</div>'+rules(group)+
         (registered&&!clauses.length?'<p class="small muted ab-filter-empty">All cards in the selected range can match.</p>':'')+
@@ -271,12 +283,17 @@
       if(registered){
         const groups=groupsOf(c);
         const complete=hasResults&&results.length===groups.length&&groups.every(group=>results.some(result=>result.id===group.id));
-        const running=showPreviewProgress&&state.job;
-        const failed=showPreviewProgress&&state.feedback?.id===undefined&&state.feedback?.message;
+        const running=showPreviewProgress&&state.liveRequest?.pending;
+        const failed=showPreviewProgress&&state.liveRequest?.error;
+        const issue=showPreviewProgress&&state.liveIssue;
+        const ready=complete&&!running&&!failed&&!issue;
         const status=running?'<p class="small muted ab-updated">Calculating…</p>':
-          failed?'<p class="mx-validation ab-updated" role="alert">'+h(failed)+'</p>':
-          complete?updated:showPreviewProgress?'<p class="small muted ab-updated">Run a preview to see the total.</p>':'';
-        return '<dl class="ab-summary-total">'+metric('Matched cards',count(complete&&!running&&!failed?report.unique:null))+'</dl>'+status;
+          failed?'<p class="mx-validation ab-updated" role="alert">Could not calculate matching cards.</p>'+
+            H.button('Try again','ab-live-retry',{variant:'secondary',size:'sm'}):
+          issue?'<p class="small muted ab-updated">'+h(issue)+'</p>':
+          ready&&results.some(result=>result.requiresLogin)?'<p class="small muted ab-updated">Customer sign-in is required to determine coverage.</p>':
+          ready?updated:'';
+        return '<dl class="ab-summary-total">'+metric('Matched cards',count(ready?report.unique:null))+'</dl>'+status;
       }
       const progress=showPreviewProgress?
         '<p class="small muted ab-updated">'+results.length+' of '+groupsOf(c).length+' audiences previewed</p>':'';
@@ -286,7 +303,7 @@
       return '<div class="ab-sample-notice">'+H.badge('Sample data','neutral')+
         '<span'+(id?' id="'+h(id)+'"':'')+'>'+h(message)+'</span></div>';
     }
-    function render(c,readonly=false,loading='') {
+    function render(c,readonly=false,loading='',loadFailed=false) {
       current(c);
       if(!readonly)startCustom(c);
       if(restorePreview(c)&&!readonly)setDraft(c);
@@ -294,11 +311,14 @@
       const heading=survey?'':'<header class="ab-heading"><div class="ab-heading-title"><h2>Audience</h2>'+
         (readonly||registered?'':H.badge('Sample data','neutral'))+'</div><p class="muted">'+(registered?'Choose which registered cards can see this banner.':'Select the households you want to reach using behavioral and preference-based filters.')+'</p></header>';
       if(readonly)return '<div class="ab-page">'+heading+reviewGroups(c)+'</div>';
-      if(registered)return '<div class="ab-page ab-audience ab-combined" data-ab-active>'+heading+'<div class="ab-workspace">'+
+      if(registered){
+        scheduleLive(c,loading?(loadFailed?'Audience options are unavailable.':'Loading audience options…'):'');
+        return '<div class="ab-page ab-audience ab-combined" data-ab-active>'+heading+'<div class="ab-workspace">'+
         '<div class="ab-build">'+
         groups.map((group,index)=>(index?'<div class="ab-or">OR</div>':'')+groupCard(c,group,index,loading)).join('')+loading+'</div>'+
-        '<aside class="ab-summary" aria-labelledby="ab-summary-heading"><h3 id="ab-summary-heading">Audience Summary</h3><div aria-live="polite">'+summary(c,true)+'</div>'+
-        btn('Preview Audience','ab-preview-all',loading||state.job?'disabled':'','primary')+'</aside></div></div>';
+        '<aside class="ab-summary" aria-labelledby="ab-summary-heading"><h3 id="ab-summary-heading">Audience Summary</h3>'+
+        '<div data-ab-live-summary aria-live="polite" tabindex="-1">'+summary(c,true)+'</div></aside></div></div>';
+      }
       return '<div class="ab-page ab-audience" data-ab-active>'+heading+'<div class="ab-workspace">'+
         '<section class="ab-build" aria-labelledby="ab-selection"><h2 id="ab-selection">Audience Selection</h2>'+
         groups.map((group,index)=>groupCard(c,group,index,loading)).join('')+loading+
@@ -330,7 +350,7 @@
       const affected=[id];
       // Saved catch-all audiences depend on the filters in the other groups.
       affected.push(...groupsOf(c).filter(group=>group.type==='remaining').map(group=>group.id));
-      if(registered)c.audienceSummary=null;
+      if(registered){c.audienceSummary=null;cancelLive(state);}
       else if(ids.some(id=>affected.includes(id)))updatePreview(c,ids.filter(id=>!affected.includes(id)));
       state.job=null;
       state.feedback=null;
@@ -344,6 +364,58 @@
       [...fields].find(el=>el.dataset.id===id&&el.dataset.clause===clause&&
         el.dataset.rule===rule&&el.dataset.key===key&&(target.type!=='checkbox'||el.value===target.value))?.focus({preventScroll:true});
     }
+    function cancelLive(model) {
+      const request=model.liveRequest;
+      if(!request)return;
+      model.liveRequest=null;
+      clearTimeout(request.timer);
+      request.controller.abort();
+    }
+    function updateLiveSummary(c) {
+      const surface=liveSurface();
+      if(!surface)return;
+      surface.innerHTML=summary(c,true);
+      onLiveUpdate?.(c);
+    }
+    function scheduleLive(c,loading='') {
+      const model=state,groups=groupsOf(c);
+      const issues=loading?[]:groups.map(group=>[group.id,groupIssue(group)]).filter(([,issue])=>issue);
+      model.checked=new Set(issues.filter(([,issue])=>issue!=='name').map(([id])=>id));
+      model.liveIssue=loading||(issues.length?issueText[issues[0][1]]:'');
+      if(loading||issues.length||!groups.length){cancelLive(model);return;}
+      // Names and creative destinations do not affect the set of matching cards.
+      const key=JSON.stringify(groups.map(({id,type,cardScope,batchIds,filters,exclusions})=>[id,type,cardScope,batchIds,filters,exclusions]));
+      if(model.liveRequest?.key===key&&active(model.liveRequest.owner))return;
+      cancelLive(model);
+      const request={key,owner:c,pending:true,controller:new AbortController()};
+      model.liveRequest=request;
+      const stillCurrent=()=>state===model&&model.liveRequest===request&&active(c)&&Boolean(liveSurface());
+      request.timer=setTimeout(async()=>{
+        if(!stillCurrent())return;
+        try {
+          const currentDraft=draft();
+          const requestedGroups=groupsOf(currentDraft);
+          const report=await live.preview(requestedGroups,request.controller.signal);
+          if(!stillCurrent())return;
+          const validCount=Number.isInteger(report?.unique)&&report.unique>=0;
+          const needsLogin=report?.unique===null&&report.groups?.some(group=>group.requiresLogin===true);
+          if((!validCount&&!needsLogin)||!matchesResult(requestedGroups,report)){
+            throw Error('Invalid audience count.');
+          }
+          const updated=draft();
+          updated.audienceSummary=report;
+          setDraft(updated);
+        }catch{
+          if(stillCurrent())request.error=true;
+        }finally{
+          if(stillCurrent()){
+            request.pending=false;
+            updateLiveSummary(draft());
+          }
+        }
+      },model.liveEntered?180:0);
+      model.liveEntered=true;
+    }
     async function calculate(c,id) {
       const model=current(c);
       const job=model.job={};
@@ -354,28 +426,13 @@
       if(!active(c)||model.key!==H.channel()+'/'+c.id)return;
       const latest=draft();
       try {
-        if(registered){
-          const ready=previewableGroups(latest);
-          const ids=new Set([...previewIds(latest),id]);
-          const groups=id?ready.filter(group=>ids.has(group.id)):ready;
-          const report=await live.preview(groups);
-          if(state!==model||model.job!==job||!active(c))return;
-          const updated=draft();
-          updated.audienceSummary=report;
-          setDraft(updated);
-        }else{
-          updatePreview(latest,[...previewIds(latest),id]);
-          setDraft(latest);
-        }
+        updatePreview(latest,[...previewIds(latest),id]);
+        setDraft(latest);
       }catch(error){
         if(state!==model||model.job!==job)return;
         model.feedback={id,message:(id&&error.message)||'Preview failed. Try again.'};
       }finally{if(model.job===job)model.job=null;}
-      if(document.querySelector('.ab-audience')){
-        H.render();
-        if(!id&&document.activeElement===document.body)
-          document.querySelector('[data-do="ab-preview-all"]')?.focus({preventScroll:true});
-      }
+      if(document.querySelector('.ab-audience'))H.render();
     }
     H.action('ab-name',el=>{
       const c=draft(), index=groupIndex(c,el), group=groupsOf(c)[index];
@@ -385,6 +442,10 @@
       const card=el.closest('[data-audience-card]');
       card.setAttribute('aria-label',name);
       if(el.value.trim())el.removeAttribute('aria-invalid');
+      if(registered&&liveSurface()){
+        scheduleLive(c);
+        updateLiveSummary(c);
+      }
     });
     H.action('ab-add-audience',()=>{
       const c=draft(),groups=groupsOf(c);
@@ -469,18 +530,13 @@
       }
       void calculate(c,group.id);
     });
-    H.action('ab-preview-all',()=>{
-      const c=draft(), model=current(c);
-      const invalid=groupsOf(c).filter(group=>groupIssue(group));
-      if(invalid.length){
-        invalid.forEach(group=>model.checked.add(group.id));
-        model.feedback=null;
-        H.render();
-        const control=document.querySelector('.ab-combined [aria-invalid="true"]');
-        (control?.querySelector('input')||control)?.focus();
-        return;
-      }
-      void calculate(c);
+    H.action('ab-live-retry',()=>{
+      const c=draft();
+      cancelLive(current(c));
+      scheduleLive(c);
+      const surface=liveSurface();
+      updateLiveSummary(c);
+      surface?.focus({preventScroll:true});
     });
     H.action('ab-delete',el=>{
       const c=draft(), index=groupIndex(c,el);
@@ -502,12 +558,16 @@
       setDraft(c);H.render();
     });
 
+    function matchesResult(groups,report) {
+      return groups.length>0&&groups.length===report?.groups?.length&&
+        groups.every((group,index)=>group.id===report.groups[index].id&&!report.groups[index].error);
+    }
     function usable(c) {
       selectSource(c);
       restorePreview(c);
-      const groups=groupsOf(c), results=c.audienceSummary?.groups||[];
-      return groups.length>0&&groups.length===results.length&&groups.every((group,index)=>
-        !groupIssue(group)&&group.id===results[index].id&&!results[index].error);
+      const groups=groupsOf(c);
+      if(registered&&state?.key===H.channel()+'/'+c.id&&(state.liveRequest?.pending||state.liveRequest?.error))return false;
+      return matchesResult(groups,c.audienceSummary)&&groups.every(group=>!groupIssue(group));
     }
     function reviewSegments(c,showLegacyDestinations=false) {
       return '<ul class="ab-review-segments">'+groupsOf(c).map((group,index)=>{
@@ -537,7 +597,7 @@
     }
     function publishCheck(c) {
       const issues=[destinationError(c)].filter(Boolean);
-      if(!usable(c))issues.unshift(registered?'Preview the audience before continuing.':'Preview each audience before continuing.');
+      if(!usable(c))issues.unshift(registered?'Complete the audience and wait for the match count.':'Preview each audience before continuing.');
       return [!issues.length,issues.join(' ')];
     }
     return {render,review,usable,publishCheck,sampleNotice,startCustom};

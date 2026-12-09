@@ -12,6 +12,8 @@ import { cardContext, consumerOrigin } from "./registered-card.js";
 import { assertGuidedBatchTargets, setupAttempt } from "./setup-checklist-live.js";
 import { assertRequestCanWriteConfig } from "./tenant-context.js";
 import { openExperiencePreview } from "./experience-preview.js";
+import { defaultBannerForChannel, readDefaultBanner, replaceDefaultBanner, saveDefaultCreative } from "../repositories/default-banner.repo.js";
+import { bannerImageUrl, hasCampaignBanner, resolveDefaultBanner } from "./for-you-data.js";
 
 const endpoint = "/api/admin/campaigns";
 const audienceEndpoint = endpoint + "/audience";
@@ -28,6 +30,40 @@ async function checkActivityLinks(customerId: number, channel: Channel, payload?
   for (const link of links) {
     if (!resolve(link)) throw new Error(`This activity link cannot open on a consumer card: ${link}. Check the destination and this channel’s tracking settings.`);
   }
+}
+
+async function saveDefaultBannerCreative(body: Record<string, unknown>, customerId: number, channel: Channel) {
+  const { updatedAt, imageUrl, background, ctaLabel, destinationType, productId, url } = body;
+  if ((updatedAt !== null && typeof updatedAt !== "string") || typeof imageUrl !== "string" ||
+      typeof ctaLabel !== "string" || ctaLabel.trim().length > 80) {
+    throw new AuthError("Check the Default Banner image and Click to action.", 400);
+  }
+  let destination: Parameters<typeof saveDefaultCreative>[4] = null;
+  if (destinationType === "activity") {
+    const link = publicUrl(url);
+    if (!link) throw new AuthError("Enter a valid HTTPS activity link.", 400);
+    destination = { destinationType, url: link };
+    await checkActivityLinks(customerId, channel, { banner: destination });
+  } else if (destinationType === "product" && typeof productId === "string" && isUuid(productId)) {
+    const [product] = await listActiveCatalogProducts(customerId, channel, [productId]);
+    if (!product || (channel === "amazon" && !publicUrl(product.url))) {
+      throw new AuthError("Choose an available product in this channel.", 400);
+    }
+    destination = { destinationType, productId };
+  } else if (destinationType !== "none") {
+    throw new AuthError("Choose a valid Banner destination.", 400);
+  }
+  return saveDefaultCreative(customerId, channel, updatedAt, ctaLabel.trim() || "Shop now", destination, async current => {
+    if (imageUrl === current.imageUrl) return current;
+    const image = publicUrl(imageUrl);
+    if (!image) throw new AuthError("Confirm an uploaded Banner image before saving.", 400);
+    const { data, error } = await getSupabase().from("hommio_campaign_banner_asset").select("alt")
+      .eq("customer_id", customerId).eq("channel", channel).eq("image_url", image).maybeSingle();
+    if (error) throw error;
+    if (!data) throw new AuthError("Confirm an uploaded Banner image before saving.", 400);
+    return { ...current, imageUrl: image, alt: data.alt,
+      background: typeof background === "string" && /^#[0-9a-f]{6}$/i.test(background) ? background : null };
+  });
 }
 
 async function campaignOptions(customerId: number, channel: Channel) {
@@ -81,11 +117,14 @@ async function preview(req: IncomingMessage, res: ServerResponse, customerId: nu
   if (delivery.error || matched?.error) throw delivery.error || matched?.error;
   const ids: string[] = delivery.data?.campaignIds ?? [];
   const bannerOwners: string[] = delivery.data?.bannerCampaignIds ?? ids;
-  const bannerRows: Record<string, unknown>[] = delivery.data?.banners ?? [];
-  const banners = bannerRows.map((banner, index) => ({
-    campaignId: bannerOwners[index] ?? null, title: banner.title, imageUrl: publicUrl(banner.imageUrl), alt: banner.alt,
+  const delivered: Record<string, unknown>[] = delivery.data?.banners ?? [];
+  const usesCampaign = hasCampaignBanner({banners:delivered,campaignIds:delivery.data?.campaignIds});
+  const previewBanner = (banner: Record<string, unknown>, campaignId: string | null) => ({
+    campaignId, title: typeof banner.title === "string" && banner.title ? banner.title : card.brand, imageUrl: bannerImageUrl(banner.imageUrl), alt: banner.alt,
     url: outbound(banner.url), ctaLabel: banner.ctaLabel,
-  }));
+  });
+  const fallback = async () => previewBanner(await resolveDefaultBanner(customerId, channel, ids.length ? [] : delivered), null);
+  const banners = usesCampaign ? delivered.map((banner, index) => previewBanner(banner,bannerOwners[index] ?? null)) : [await fallback()];
   let projectedBanners: typeof banners | null = null;
   const experiences: Record<string, unknown>[] = registered
     ? (matched?.data ?? []).map((group: {experience?: Record<string, unknown>}) => group.experience ?? {})
@@ -114,12 +153,13 @@ async function preview(req: IncomingMessage, res: ServerResponse, customerId: nu
         const product = products?.data?.find(row => row.id === banner.productId);
         const url = outbound(banner.destinationType === "activity" ? banner.url : product?.url);
         return asset.data && (url || (channel === "dtc" && banner.destinationType === "product" && product))
-          ? [{campaignId:candidateId,title:banner.title || candidate.name,imageUrl,alt:asset.data.alt,url,ctaLabel:base?.ctaLabel}] : [];
+          ? [{...previewBanner(banner, candidateId),title:typeof banner.title === "string" && banner.title ? banner.title : String(candidate.name),imageUrl,alt:asset.data.alt,url,ctaLabel:base?.ctaLabel}] : [];
       });
       if (projected.length) projectedBanners = remaining.concat(projected).sort((a,b) =>
         (ranks.get(b.campaignId!) ?? priority) - (ranks.get(a.campaignId!) ?? priority) || a.campaignId!.localeCompare(b.campaignId!));
     } else if (registered && !experiences.length) projectedBanners = ids.length ? remaining : banners;
   }
+  if (projectedBanners && !projectedBanners.length) projectedBanners = [await fallback()];
   let consumerUrl: string | null = null;
   try { consumerUrl = consumerOrigin() + "/p/" + encodeURIComponent(card.sn); } catch { /* Preview data works without an external consumer origin. */ }
   json(res, 200, {
@@ -138,6 +178,11 @@ async function handleAudience(req: IncomingMessage, res: ServerResponse, pathnam
   if (registered && resource === "" && req.method === "GET") {
     const rpc = url.searchParams.get("scope") === "groups" ? "hommio_sn_group_editor" : "hommio_sn_catalog";
     const {data,error} = await db.rpc(rpc,scope);
+    if (error && error.code !== "PGRST202") {
+      errorJson(res, 503, error.code === "57014"
+        ? "Loading audience options took too long. Try again." : "Could not load audience options. Try again.");
+      return;
+    }
     if (error) throw error;
     json(res,200,data);
     return;
@@ -186,10 +231,12 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         return;
       }
       const scope = {p_customer:customerId,p_channel:channel};
-      const {data,error} = id ? await db.rpc("hommio_campaign_editor_rows",{...scope,p_id:id})
-        : await db.rpc("hommio_campaign_v11_list",scope);
+      const [{data,error}, defaultBanner] = await Promise.all([
+        id ? db.rpc("hommio_campaign_editor_rows",{...scope,p_id:id}) : db.rpc("hommio_campaign_v11_list",scope),
+        !id && url.searchParams.get("scope") === "banner-list" ? readDefaultBanner(customerId).then(banner => defaultBannerForChannel(banner, channel)) : null,
+      ]);
       if (error) throw error;
-      json(res, 200, {channel, campaigns:data ?? [], ...(id && {detailId:id})});
+      json(res, 200, {channel, campaigns:data ?? [], ...(id && {detailId:id}), ...(defaultBanner && {defaultBanner})});
     } else if (req.method === "GET" && pathname === endpoint+"/banner-page") {
       const productId = url.searchParams.get("productId");
       if (!productId || !isUuid(productId)) {
@@ -213,6 +260,22 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         id: product.id, title: product.title, image_url: product.image_url,
         ...("shopify_pack_size" in product && Number.isInteger(product.shopify_pack_size) && {packSize: product.shopify_pack_size}), ...(channel === "amazon" && {hasPurchaseUrl: Boolean(publicUrl(product.url))}),
       })) });
+    } else if (req.method === "GET" && pathname === endpoint+"/default-banner") {
+      json(res, 200, { defaultBanner: defaultBannerForChannel(await readDefaultBanner(customerId), channel) });
+    } else if (req.method === "POST" && pathname === endpoint+"/default-banner") {
+      await assertRequestCanWriteConfig(req, res);
+      if (req.headers["sec-fetch-site"] === "cross-site" || req.headers["content-type"]?.split(";")[0] !== "application/json") {
+        errorJson(res, 403, "Same-origin JSON request required.");
+        return;
+      }
+      const body = await readJsonBody<Record<string,unknown>>(req, Math.ceil(maxBannerUploadBytes * 4 / 3) + 2048);
+      if (typeof body?.image === "string" && Object.keys(body).length === 1) {
+        const replacement = await prepareCampaignBanner({source:"creative-upload", image:body.image, alt:"Default Banner"}, channel, customerId);
+        const banner = await replaceDefaultBanner(customerId, replacement);
+        json(res, 200, {defaultBanner: defaultBannerForChannel(banner, channel)});
+      } else {
+        json(res, 200, {defaultBanner: await saveDefaultBannerCreative(body ?? {}, customerId, channel)});
+      }
     } else if (req.method === "POST" && pathname === endpoint+"/banner") {
       await assertRequestCanWriteConfig(req, res);
       const body = await readJsonBody<Record<string,unknown>>(req, Math.ceil(maxBannerUploadBytes * 4 / 3) + 2048);

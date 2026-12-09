@@ -236,11 +236,11 @@
     return true;
   }
   const formatListNumber = new Intl.NumberFormat('en-US');
-  function listCount(total, page, size, unit, plural) {
+  function listCount(total, page, size, unit, plural, pinned=0) {
     const noun = total === 1 ? unit : plural;
-    if (total <= size) return formatListNumber.format(total)+' '+noun;
-    const from = formatListNumber.format(page*size+1);
-    const to = formatListNumber.format(Math.min(total,(page+1)*size));
+    if (total <= size+pinned) return formatListNumber.format(total)+' '+noun;
+    const from = formatListNumber.format(page*size+1+(page?pinned:0));
+    const to = formatListNumber.format(Math.min(total,(page+1)*size+pinned));
     return (from===to?from:from+'–'+to)+' of '+formatListNumber.format(total)+' '+noun;
   }
   function listFooter(total, unit, {plural=unit+'s', size=25, page=0, action='list-page', attrs={}}={}) {
@@ -255,6 +255,7 @@
   function showListPage(footer, requestedPage, term='') {
     const root = footer.parentElement, {listUnit, listPlural} = footer.dataset;
     const size = Number(footer.dataset.listSize);
+    const pinned = root.querySelectorAll('[data-list-pinned]').length;
     const items = [...root.querySelectorAll('[data-list-item]')];
     const matched = items.filter(item=>item.dataset.listItem.includes(term));
     const last = Math.max(0,Math.ceil(matched.length/size)-1);
@@ -263,7 +264,7 @@
     for (const item of items) item.hidden = !shown.has(item);
     footer.dataset.listPage = page;
     footer.dataset.listTerm = term;
-    footer.querySelector('[data-list-count]').textContent = listCount(matched.length,page,size,listUnit,listPlural);
+    footer.querySelector('[data-list-count]').textContent = listCount(matched.length+pinned,page,size,listUnit,listPlural,pinned);
     const controls = footer.querySelector('[data-list-controls]');
     controls.hidden = last===0;
     controls.firstElementChild.disabled = page===0;
@@ -284,12 +285,17 @@
   });
   let nextActionMenuId=0;
   function actionMenu(subject,...commands){
+    return actionPopover(subject?'Actions for '+subject:'Actions',commands);
+  }
+  function actionPopover(label,commands,labeled=false){
     const items=commands.filter(Boolean);
     if(items.length<2)return items[0]||'';
     const id='hub-actions-'+(++nextActionMenuId);
-    const label=subject?'Actions for '+subject:'Actions';
-    return '<div class="hub-actions"><button type="button" class="icon-btn" data-do="shell-actions" aria-label="'+h(label)+
-      '" aria-expanded="false" aria-controls="'+id+'">'+icon('ellipsis',18)+'</button>'+
+    const trigger=labeled?button(label,'shell-actions',{variant:'ghost',size:'sm',icon:'chevron-down',
+      attrs:{'aria-label':label,'aria-expanded':'false','aria-controls':id,'data-popover-align':'start'}}):
+      '<button type="button" class="icon-btn" data-do="shell-actions" aria-label="'+h(label)+
+      '" aria-expanded="false" aria-controls="'+id+'">'+icon('ellipsis',18)+'</button>';
+    return '<div class="hub-actions">'+trigger+
       '<div class="hub-actions-menu" id="'+id+'" popover="auto" role="group" tabindex="-1" aria-label="'+h(label)+'"><ul>'+
       items.map(item=>'<li>'+item+'</li>').join('')+'</ul></div></div>';
   }
@@ -361,7 +367,8 @@
     const bounds=popover.getBoundingClientRect();
     const width=document.documentElement.clientWidth, height=document.documentElement.clientHeight;
     const edge=8, gap=4;
-    const left=Math.max(edge,Math.min(trigger.right-bounds.width,width-bounds.width-edge));
+    const start=anchor.dataset.popoverAlign==='start'?trigger.left:trigger.right-bounds.width;
+    const left=Math.max(edge,Math.min(start,width-bounds.width-edge));
     const below=trigger.bottom+gap;
     const above=trigger.top-bounds.height-gap;
     const top=below+bounds.height<=height-edge||above<edge
@@ -477,6 +484,7 @@
   const H=window.Hub={ctx,h,get,set,emptySelectOption,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,backLink,goBack,providerText,providerConnectedLink,listFooter,filterList,columnHeader,columnHeaders,actionMenu,head,headingTitle,pageSearch,badge,mockTag,empty,render,go,href,toast,close,campaignsLabel,realVoiceLabel,
     dialog:(...args)=>displayOverlay('modal',...args),drawer:(...args)=>displayOverlay('drawer',...args),
     beforeNavigate:fn=>{navigationGuards.add(fn);},
+    choiceMenu:(label,...commands)=>actionPopover(label,commands,true),
     action:(name,fn)=>actions.set(name,fn),page:(prefix,fn)=>routes.set(prefix,fn),afterRender:fn=>hooks.push(fn)};
   H.action('shell-close',close);
   H.action('shell-actions',trigger=>openActionMenu(trigger));

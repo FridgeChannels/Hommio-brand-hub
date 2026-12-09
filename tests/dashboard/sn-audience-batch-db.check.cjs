@@ -61,6 +61,65 @@ test('registered card ranges, label intersections and published experiences shar
     await assert.rejects(preview([group(4,'typo',[])]));
     await assert.rejects(preview([group(4,'all',[id(1)])]));
     assert.equal((await preview([{...groups[0],exclusions:rule}])).unique,0);
+
+    await db.exec(`
+      create table hommio_event(customer_id bigint,channel text,sn text,name text,occurred_at timestamptz,properties jsonb);
+      create table hommio_list_item(customer_id bigint,sn text,label text,purchased boolean,created_at timestamptz);
+      create table hommio_product(id uuid,external_id text,customer_id bigint,channel text,title text,status text,product_type text,product_types text[]);
+      create table hommio_recipe_channel(customer_id bigint,channel text,recipe_id uuid,enabled boolean,audience_meals text[]);
+      create table hommio_recipe_ingredient(recipe_id uuid,name text,aliases text[]);
+      create table hommio_survey(id uuid,customer_id bigint,channel text);
+      create table hommio_survey_response(id uuid,survey_id uuid,question_id uuid,sn text,created_at timestamptz,answer text);
+      create table hommio_survey_question(id uuid,survey_id uuid,audience_key text,options text[]);
+      create table hommio_community_save(customer_id bigint,sn text,post_id uuid,saved_at timestamptz);
+      create table hommio_visible_community_post(id uuid,customer_id bigint,channel text,topics text[],source text);
+      create table hommio_dimension_def(key text,label text);
+      alter table hommio_sn_dimension add column position int,add column source text;
+      insert into hommio_sn_dimension values ('shopping_list_interest',true,null,2,'Shopping'),('engagement_level',false,array['Occasional'],3,'Activity');
+      insert into hommio_dimension_def select key,key from hommio_sn_dimension;
+      update hommio_card set created_at=now()-interval '10 days';
+      alter function hommio_sn_count_groups(bigint,text,jsonb) rename to hommio_count_household_groups;
+      insert into hommio_event values (1,'dtc','A','open_card',now()-interval '1 day','{}'),
+        (1,'dtc','A','claim_coupon',now()-interval '1 day','{"coupon_id":"test"}'),
+        (1,'dtc','B','open_card',now()-interval '1 day','{"demo":true}'),
+        (2,'dtc','C','open_card',now()-interval '1 day','{}');
+      insert into hommio_list_item values (1,'A','Oats',false,now()-interval '1 day'),
+        (1,'B','Oats',true,now()-interval '1 day'),(1,'C','Coffee',false,now()-interval '11 days');
+      insert into hommio_product values ('${id(80)}','sku',1,'dtc','Oats','active','Pantry',array['Breakfast']);
+      insert into hommio_recipe_channel values (1,'dtc','${id(81)}',true,array['Breakfast']);
+      insert into hommio_recipe_ingredient values ('${id(81)}','Rolled oats',array['Oats']);
+      insert into hommio_event values (1,'dtc','A','complete_recipe',now()-interval '1 day','{"recipe_id":"${id(81)}"}'),
+        (1,'dtc','A','purchase_cta_click',now()-interval '1 day','{"product_id":"sku"}');
+      insert into hommio_visible_community_post values ('${id(82)}',1,'dtc',array['Fitness'],'product_review');
+      insert into hommio_community_save values (1,'A','${id(82)}',now()-interval '1 day');
+      insert into hommio_survey values ('${id(83)}',1,'dtc');
+      insert into hommio_survey_question values ('${id(84)}','${id(83)}','household_size',array['1','2']);
+      insert into hommio_survey_response values ('${id(85)}','${id(83)}','${id(84)}','A',now()-interval '1 day','2');
+      insert into hommio_card_import values (1,'${id(1)}',array['A','A','C']);
+      insert into hommio_card values (1,'${id(1)}','U',now(),1),(1,'${id(1)}','V',now(),null);
+      insert into hommio_card_import values (1,'${id(1)}',array['V']);
+    `);
+    const baselineFacts = original.match(/create function public.hommio_sn_facts\([\s\S]+?\$\$;/)[0]
+      .replace('hommio_sn_facts','baseline_audience_facts');
+    await db.exec(baselineFacts);
+    const baselineCatalog = original.match(/create function public.hommio_sn_catalog\([\s\S]+?\$\$;/)[0]
+      .replace('hommio_sn_catalog','baseline_audience_catalog').replace('hommio_sn_facts','baseline_audience_facts');
+    await db.exec(baselineCatalog);
+    const migration=readdirSync(dir).find(name=>name.endsWith('_hommio_bulk_audience_evidence.sql'));
+    await db.exec(readFileSync(path.join(dir,migration),'utf8'));
+    const expected=await lookup("select sn,box_id,baseline_audience_facts(1,'dtc',sn) tags from hommio_sn_registered where customer_id=1 and channel='dtc' order by sn");
+    assert.deepEqual(await lookup("select * from hommio_bulk_audience_cards(1,'dtc',true) order by sn"),expected);
+    assert.deepEqual(expected.map(card=>card.sn),['A','B','C']);
+    assert.equal(expected[0].tags.purchase_intent[0],'High');
+    assert.deepEqual((await lookup("select sn from hommio_bulk_audience_cards(1,'amazon',false)")),[{sn:'X'}]);
+    const readCount=groups=>lookup("select hommio_count_household_groups(1,'dtc',$1) value",[JSON.stringify(groups)]).then(rows=>rows[0].value);
+    assert.equal((await readCount(groups)).unique,3);
+    assert.equal((await readCount([groups[1]])).unique,1);
+    assert.equal((await readCount([{...groups[0],exclusions:rule}])).unique,0,'unknown household size cannot pass a size exclusion');
+    const [{catalog:bulkCatalog}]=await lookup("select hommio_card_dimension_catalog(1,'dtc') catalog");
+    const [{catalog:oldCatalog}]=await lookup("select baseline_audience_catalog(1,'dtc') catalog");
+    assert.deepEqual(bulkCatalog,oldCatalog);
+    assert.equal(bulkCatalog.find(d=>d.key==='shopping_list_interest').options.find(o=>o.value==='item:rolled oats').cards,1);
   } finally { await db.close(); }
 });
 

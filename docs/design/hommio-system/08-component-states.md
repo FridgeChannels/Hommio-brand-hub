@@ -24,12 +24,12 @@ Default 为操作可用或内容稳定。Hover 仅在有指针时提示可点击
 
 | 组件 | Default / Empty / Filled | Hover / Focus | Selected / Valid | Invalid / Disabled / Read only | Loading / Expanded |
 |---|---|---|---|---|---|
-| Text、search、number、password、URL、textarea | surface、border、可见 label。空值提示例，已填使用 text-primary | hover 加深边线，键盘焦点用 F，组合搜索外框给同等反馈 | 有明确校验结果时显示文字，默认填完保持普通边线 | error 边线与关联错误文字。禁用灰面。只读次级面可复制 | 请求由相关组 live status 提示 |
+| Text、search、number、password、URL、textarea | surface、border、可见 label。空值提示例，已填使用 text-primary | hover 加深边线，键盘焦点用 F，组合搜索外框给同等反馈 | 有明确校验结果时显示文字，默认填完保持普通边线 | error 边线与关联错误文字。禁用字段保留白底。只读数据可复制 | 加载中保留白底，请求由相关组 live status 提示 |
 | Checkbox / Radio | 复选框／圆点和关联 label，未选 retain border | 整行可点时 hover，输入 F | 原生勾或圆点、checked。checkbox 可复选和取消，radio 同组互斥 | 关联错误／原生禁用 | Space，radio 组方向键 |
 | Switch | 原生 checkbox 核心或既有 switch 语义。可见标签 | Hover 提示／F | 圆点位置和可访问选中值 | 原生禁用，错误行说明 | 保存中状态按现有动作 |
 | Segmented / filters | 次级或透明底，已知选项分组 | Hover 用 SH／F | 选中配色和 aria-pressed，路由链接用 aria-current | 保留不可用原因 | 分组默认不取代当前路由 |
-| Select | 原生下拉控件，首项可为空提示 | F，Enter/Space 与原生选项行为 | 已选值可读 | 原生禁用、明确错误 | 显隐和高亮由系统管理 |
-| Multiselect / autocomplete / combobox | 已有受众复选、标签、商品搜索保留 label 与当前值 | 包组选中与外框焦点 | 复选或标签，可见移除按钮，键盘可取消 | 没有候选或接口失败呈现消息 | 按实际组件使用搜索框+列表、或原生选择。采用 combobox 语义时须同步 expanded/controls、活动选项、方向键、Enter、Escape |
+| Select | 原生下拉控件，未选择时保留白底 | F，Enter/Space 与原生选项行为 | 已选值可读 | 等待前置选择时保留白底和原生禁用，错误使用原有标记 | 等待选项时保留白底，显隐和高亮由系统管理 |
+| Multiselect / autocomplete / combobox | 已有受众复选、标签、商品搜索保留 label 与当前值 | 包组选中与外框焦点 | 复选或标签，可见移除按钮，键盘可取消 | 待选行保留白底。达到上限时保留禁用及计数反馈，没有候选或接口失败呈现消息 | 按实际组件使用搜索框+列表、或原生选择。采用 combobox 语义时须同步 expanded/controls、活动选项、方向键、Enter、Escape |
 
 ## 导航与数据展示
 

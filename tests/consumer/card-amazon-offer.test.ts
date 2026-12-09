@@ -18,7 +18,7 @@ it("serves the correct synchronized Amazon seller link on the registered card an
         return {
           data: {
             brand: "QA Brand", channel: "amazon",
-            banners: [{ destinationType: "product", productId: "product", url: sellerUrl }],
+            banners: [{ destinationType: "product", productId: "product", url: sellerUrl, imageUrl: "https://images.example/banner.webp" }],
             products: [{ id: "product", title: "Bar", url: sellerUrl }],
           },
         };

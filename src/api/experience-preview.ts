@@ -9,6 +9,7 @@ import { registeredQuikrMenu } from "./card-quikr-shortcuts.js";
 import { errorJson, json, readJsonBody } from "./http.js";
 import { cardContext, consumerOrigin, type CardContext } from "./registered-card.js";
 import { getRequestCustomerId } from "./tenant-context.js";
+import { bannerImageUrl, hasCampaignBanner, resolveDefaultBanner } from "./for-you-data.js";
 
 const prefix = "PREVIEW-HUB-";
 const lifetime = 5 * 60 * 1000;
@@ -33,7 +34,7 @@ function homeView(model: Row): Preview["home"] {
     banners: (Array.isArray(model.banners) ? model.banners : []).slice(0, MAX_BANNER_POSITIONS).map(value => {
       const banner = row(value);
       return {
-        title: text(banner.title), imageUrl: cardMediaUrl(banner.imageUrl), alt: text(banner.alt),
+        title: text(banner.title), imageUrl: bannerImageUrl(banner.imageUrl) ?? cardMediaUrl(banner.imageUrl), alt: text(banner.alt),
         ctaLabel: text(banner.ctaLabel), detail: text(banner.detail), detailCaption: text(banner.detailCaption),
         background: /^#[0-9a-f]{6}$/i.test(text(banner.background)) ? banner.background : null, url: null,
       };
@@ -120,6 +121,10 @@ export async function openExperiencePreview(req: IncomingMessage, res: ServerRes
       return;
     }
     brand = text(data.brand) || card.brand;
+    if (!hasCampaignBanner(data)) {
+      const banner = await resolveDefaultBanner(customerId, channel, data.campaignIds?.length ? [] : data.banners);
+      data.banners = [{ ...banner, title: banner.title || brand }];
+    }
     home = homeView(data);
   } else if (mode === "identity") {
     const products = await listCampaignProducts(customerId, channel, true);

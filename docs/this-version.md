@@ -1,5 +1,25 @@
 # 这一版
 
+2026-12-09 · F14 Audience 选项及匹配数超时修复（可开发）。批量计算登记卡的目录与匹配数，恢复 VOLTERRA DTC 的 Audience 编辑与自动更新。
+
+2026-12-09 · F14／D07 Add Filter 浅色背景（可开发）。共享 Audience 编辑器的首条筛选按钮使用浅色填充。
+
+2026-12-09 · F14／D07 Audience Summary 自动计算（可开发）。正式 Banner 和 Survey 的 Matched cards 随编辑器打开与范围、筛选变化自动查询。
+
+2026-12-09 · F14／D07 Audience 条件选择菜单（可开发）。在共用编辑器用单个 Add condition 菜单选择 AND 或 OR。
+
+2026-12-09 · DS01 全站待选控件白底（可开发）。覆盖 DTC、Amazon 和同仓库旧后台的下拉、组合搜索和自定义选择器。继续按前置条件开放选值，按开发清单验收。
+
+2026-12-09 · F14 Default Banner Creative（可开发）。Replace 打开共用 Creative 编辑页，保存品牌图片、按钮文案和当前渠道目的地。
+
+2026-12-09 · F14 Creative 商品选项文案（可开发）。共用 Creative 的 Destination type 显示 Product currently for sale。
+
+2026-12-09 · F05 Preview 消费者预览标题居中（可开发）。Settings → Preview 的 Consumer’s View 与手机预览框水平居中对齐。
+
+2026-12-09 · F14 Default Banner（可开发）。每品牌共用一张 Default Banner，始终在既有清单首行且为 Active。复用图片上传、预览和确认进行替换。消费者未命中有效 Campaign 时使用品牌默认图，新账号自动使用平台预置图。
+
+2026-12-09 · F14 Banner Display & Default Banner Rules（可开发）。默认行就地说明兜底用途。消费者再次打开或返回时按当前状态、排期和受众重读，只显示有效活动的前 1–5 张；无可展示的活动图时仅显示一张默认图。Audience = All 沿用正常活动规则。
+
 2026-12-08 · DS01 Brand Hub 全局隐藏装饰性分隔线，覆盖 DTC 和 Amazon 的导航、区块、表格、对话框及配置步骤。沿用控件边界、卡片轮廓、焦点和选中提示。按开发清单验收。
 
 2026-12-08 · DS01 Resources 子菜单统一相邻项间距，取消 Quikr 前的额外留白。
@@ -1578,6 +1598,8 @@ TOKI 赚分规则读回兼容供应商保存后的别名和默认积分标识。
 ### 2026-12-07 · D02 / F06 / F10 · DTC 钱包复用品牌资料
 
 按开发清单移除 Wallet settings 和其后台读写入口。Brand identity 隐藏 Brand wordmark 编辑控件并保留已存字标。消费者积分卡和积分领券详情复用 Brand wordmark 与 Brand logo；通用券购物入口使用 Website URL。Shopify 专属券保留同店应用券码入口。两端按开发清单验收。
+
+2026-12-09 · D02／F06 移除 My coupons 标题下方的品牌图。My Points 积分卡和积分领券详情继续复用品牌外观资料。
 
 ### 2026-12-07 · D02 · Brand identity 移除网站自动取色按钮
 

@@ -96,16 +96,18 @@ test('Preview uses common controls and keeps the phone and results usable across
       const layout = await root.evaluate(el => {
         const box = selector => el.querySelector(selector).getBoundingClientRect();
         const profile = box('.pp-profile'), preview = box('.pp-result');
-        const frame = box('iframe'), stage = box('.pp-stage');
+        const frame = box('iframe'), stage = box('.pp-stage'), title = box('#pp-result-title');
         return { overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
           phoneFits: frame.left >= stage.left && frame.right <= stage.right && Math.abs(frame.width / frame.height - 9 / 16) < .02,
           profileBeside: preview.left >= profile.right, phoneCentered: Math.abs(frame.left + frame.right - stage.left - stage.right) <= 2,
-          headersAligned: Math.abs(box('.pp-profile .panel-head').bottom - box('.pp-result .panel-head').bottom) <= 1 };
+          headersAligned: Math.abs(box('.pp-profile .panel-head').bottom - box('.pp-result .panel-head').bottom) <= 1,
+          titleOffset: Math.abs((title.left + title.right - frame.left - frame.right) / 2) };
       });
       assert.equal(layout.overflow, false, `${width}px ${zoom}x page width`);
       assert.equal(layout.phoneFits, true, `${width}px ${zoom}x phone frame`);
       if (width === 1440) assert.ok(layout.profileBeside && layout.headersAligned);
       assert.ok(layout.phoneCentered);
+      assert.ok(layout.titleOffset <= 1, `${width}px ${zoom}x title is off the phone's center by ${layout.titleOffset}px`);
     }
     await page.goto(origin + path + '?channel=amazon');
     await root.locator('[data-preview-status]').waitFor({ state: 'hidden' });

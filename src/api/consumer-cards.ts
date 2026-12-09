@@ -7,7 +7,7 @@ import {
   cardOAuthCallback,
 } from "./card-account.js";
 import { cardContext, type CardContext } from "./registered-card.js";
-import { forYouData, type ForYouModel, type ForYouPresentation } from "./for-you-data.js";
+import { forYouData, resolveDefaultBanner, type ForYouModel, type ForYouPresentation } from "./for-you-data.js";
 import { serveQuikrVoice } from "./quikr-voice.js";
 import { containsPrivateQuikrDetails, matchQuikrGuide } from "../hommio/quikr-interpret.js";
 import { registeredQuikrMenu, getRegisteredQuikrShortcuts, quikrDeliveryUrl, readQuikrDocumentForSearch } from "./card-quikr-shortcuts.js";
@@ -51,13 +51,18 @@ async function readCardPage<T>(name: "hommio_card_home_read" | "hommio_card_home
   return data;
 }
 
-function sendRegisteredHome(res: ServerResponse, sn: string, model: ForYouModel, presentation?: ForYouPresentation,
+async function sendRegisteredHome(res: ServerResponse, card: CardContext, model: ForYouModel, presentation?: ForYouPresentation,
   hasReadyCoupon?: boolean | null, heroWebp?: string | null) {
-  const page = forYouData(model, presentation);
+  const delivered = model.banners ?? [];
+  const campaigns = model.campaignIds?.length === 0 ? [] : delivered.filter(banner => publicUrl(banner.imageUrl));
+  const fallback = campaigns.length ? null : await resolveDefaultBanner(card.customer_id, card.channel, model.campaignIds?.length ? [] : delivered);
+  const banners = fallback ? [{ ...fallback, title: fallback.title || presentation?.appearance?.name || model.brand }] : campaigns;
+  const page = forYouData({ ...model, banners }, presentation);
   const first = page.banners[0];
-  const initialHeroImage = page.channel === "dtc" && first?.imageUrl ? cardHeroDataUrl(heroWebp) : undefined;
-  if (page.channel === "dtc" && first?.imageUrl && !initialHeroImage) first.imageUrl = preloadPublicBanner(first.imageUrl);
-  json(res, 200, { sn, outboundPolicy: 1, ...page, ...(initialHeroImage && { initialHeroImage }),
+  const hasOriginalHero = campaigns.length > 0 && campaigns[0] === delivered[0];
+  const initialHeroImage = hasOriginalHero && page.channel === "dtc" ? cardHeroDataUrl(heroWebp) : undefined;
+  if (page.channel === "dtc" && first?.imageUrl?.startsWith("https://") && !initialHeroImage) first.imageUrl = preloadPublicBanner(first.imageUrl);
+  json(res, 200, { sn: card.sn, outboundPolicy: 1, ...page, ...(initialHeroImage && { initialHeroImage }),
     ...(typeof hasReadyCoupon === "boolean" && { hasReadyCoupon }) });
 }
 
@@ -298,7 +303,7 @@ export async function handleConsumerCards(
     if (action === "home") {
       if (homeRead && "home" in homeRead && !card.needs?.klaviyo_segment && !card.needs?.toki_tier && !(card.toki && card.tier_targeted)) {
         if (!homeRead.home) errorJson(res, 404, "This card has not been registered.");
-        else sendRegisteredHome(res, sn, homeRead.home, homeRead.presentation, homeRead.hasReadyCoupon, homeWithHero?.heroWebp);
+        else await sendRegisteredHome(res, card, homeRead.home, homeRead.presentation, homeRead.hasReadyCoupon, homeWithHero?.heroWebp);
         return true;
       }
       const [model, presentation] = await Promise.all([memberHome(req,card,res),
@@ -308,7 +313,7 @@ export async function handleConsumerCards(
         errorJson(res, 404, "This card has not been registered.");
         return true;
       }
-      sendRegisteredHome(res, sn, model, presentation.data ?? {});
+      await sendRegisteredHome(res, card, model, presentation.data ?? {});
       return true;
     }
     if (action === "community") {

@@ -11,6 +11,163 @@ const productId = 'b2cd16ec-793e-4784-bc71-893c57ffe1e6';
 const oldProductId = '0cc0f42d-d095-44d5-a712-95bf59d6a5dd';
 const png = (width, height, color) => sharp({create:{width,height,channels:3,background:color}}).png().toBuffer();
 const dataUrl = image => 'data:image/png;base64,' + image.toString('base64');
+
+test('Default Banner stays first and saves the full Creative only after Save succeeds', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1259, height: 886 } });
+    page.setDefaultTimeout(3200);
+    const html = readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
+    const list = '/brand/magnets/campaigns';
+    const initial = {imageUrl:'/api/consumer/banner-media/default-banner.webp',alt:'Platform default',ctaLabel:'Welcome'};
+    const replacement = {imageUrl:dataUrl(await png(240,320,'#6986a0')),alt:'Default Banner',updatedAt:'2026-12-09T12:00:00Z'};
+    const campaign = {id:campaignId,name:'Existing campaign',status:'published',startsAt:'2025-01-01T00:00:00Z',endsAt:'2031-01-01T00:00:00Z',blocks:[]};
+    let saved = initial;
+    let canReplace = true;
+    let attempts = 0;
+    let uploads = 0;
+    const forChannel=channel=>channel==='amazon'&&saved!==initial ? {...saved,destinationType:undefined,productId:undefined} : saved;
+    await page.route('**/brand/**', r=>r.request().resourceType()==='document' ? r.fulfill({contentType:'text/html',
+      body:html.replace('<script src="./workspace-context.js"></script>',`<script id="brand-account" type="application/json">${JSON.stringify({authUser:{id:'fixture'},customer:{id:824},access:{canWriteConfig:canReplace}})}</script>$&`)}) : r.continue());
+    await page.route('**/api/auth/me?*', r=>r.fulfill({json:{authUser:{id:'fixture'},customer:{id:824},access:{canWriteConfig:canReplace}}}));
+    await page.route('**/api/admin/campaigns?*', r=>{
+      const query=new URL(r.request().url()).searchParams;
+      assert.equal(query.get('scope'),'banner-list');
+      return r.fulfill({json:{campaigns:query.get('channel')==='amazon'?[campaign]:[],defaultBanner:forChannel(query.get('channel'))}});
+    });
+    await page.route('**/api/admin/campaigns/banner-products?*', r=>r.fulfill({json:{products:[{
+      id:productId,title:'Vanilla Bar',image_url:replacement.imageUrl,
+    }]}}));
+    await page.route('**/api/admin/campaigns/banner?*', async r=>{
+      const {image}=r.request().postDataJSON();
+      const cropped=await sharp(Buffer.from(image.split(',')[1],'base64')).metadata();
+      assert.equal(cropped.width * 4, cropped.height * 3);
+      uploads++;
+      return r.fulfill({json:replacement});
+    });
+    await page.route('**/api/admin/campaigns/default-banner?*', r=>{
+      const channel=new URL(r.request().url()).searchParams.get('channel');
+      if(r.request().method()==='GET')return r.fulfill({json:{defaultBanner:forChannel(channel)}});
+      const {imageUrl,ctaLabel,destinationType,productId:target,updatedAt}=r.request().postDataJSON();
+      assert.deepEqual({imageUrl,ctaLabel,destinationType,target,updatedAt},{
+        imageUrl:replacement.imageUrl,ctaLabel:'Find your favorite',destinationType:'product',target:productId,updatedAt:null,
+      });
+      if(++attempts===1) return r.fulfill({status:503,json:{error:'Image could not be saved.'}});
+      saved={...replacement,ctaLabel,destinationType,productId:target};
+      return r.fulfill({json:{defaultBanner:saved}});
+    });
+    await page.route('**/api/admin/campaigns/experience-preview?*', r=>{
+      assert.equal(r.request().postDataJSON().banner.ctaLabel,'Find your favorite');
+      return r.fulfill({json:{path:'/p/PREVIEW-DEFAULT',origin}});
+    });
+    await page.route('**/p/PREVIEW-DEFAULT', r=>r.fulfill({contentType:'text/html',body:'<h1>Default creative preview</h1>'}));
+    await page.route('**/api/admin/campaigns/counts?*', r=>r.fulfill({json:{counts:{}}}));
+    const directStart=Date.now();
+    await page.goto(origin+list+'?channel=dtc');
+    const row = page.locator('tbody tr').first();
+    await row.getByText('Default Banner',{exact:true}).waitFor().catch(async error=>{
+      error.message+='\n'+await page.locator('main').innerText();
+      throw error;
+    });
+    await row.getByText('Default',{exact:true}).waitFor();
+    await row.getByText('Active',{exact:true}).waitFor();
+    const explanation=row.getByText('Shown only when no campaign banner matches.',{exact:true});
+    await explanation.waitFor({timeout:1500});
+    const directMs=Date.now()-directStart;
+    assert.equal(await page.locator('tbody tr').count(),1);
+    assert.equal(await page.locator('.list-footer').innerText(),'1 banner');
+    const replace=row.getByRole('button',{name:'Replace',exact:true});
+    assert.deepEqual(await row.getByRole('button').allTextContents(),['Replace']);
+    const creativeStart=Date.now();
+    await replace.click();
+    await page.getByRole('heading',{name:'Creative',exact:true}).waitFor({timeout:1400});
+    const destination=page.getByRole('combobox',{name:'Destination type'});
+    assert.equal(await destination.locator('option[value="product"]').textContent(),'Product currently for sale');
+    const cta=page.getByRole('textbox',{name:'Click to action'});
+    const save=page.getByRole('button',{name:'Save',exact:true});
+    const current=page.locator('.mx-creative-frame img');
+    assert.equal(await current.getAttribute('src'),initial.imageUrl);
+    assert.equal(await cta.inputValue(),initial.ctaLabel);
+    const creativeSwitchMs=Date.now()-creativeStart;
+    await destination.selectOption('activity');
+    assert.equal(await save.isDisabled(),true);
+    await page.getByRole('textbox',{name:'Banner link'}).fill('https://example.com/welcome');
+    assert.equal(await save.isEnabled(),true);
+    await page.getByRole('button',{name:'Cancel',exact:true}).click();
+    await replace.click();
+    assert.equal(await destination.inputValue(),'none');
+    await destination.selectOption('product');
+    await page.getByRole('combobox',{name:'Product',exact:true}).selectOption(productId);
+    assert.ok(await page.locator('.mx-creative-product').getByText('Vanilla Bar').isVisible());
+    await cta.fill('Find your favorite');
+    const file={name:'new.png',mimeType:'image/png',buffer:await png(320,240,'#ccc3b7')};
+    const input=page.getByLabel('Replace Image',{exact:true});
+    await input.setInputFiles(file);
+    await checkCreativeFrame(page.locator('[data-creative-image]'));
+    assert.equal(await save.isDisabled(),true);
+    await page.getByRole('button',{name:'Keep Selected Image',exact:true}).click();
+    assert.equal(await current.getAttribute('src'),initial.imageUrl);
+    assert.equal(uploads,0);
+    await input.setInputFiles(file);
+    await page.getByRole('button',{name:'Use This Image',exact:true}).click();
+    await page.locator('.mx-creative-frame img[src="'+replacement.imageUrl+'"]').waitFor();
+    assert.equal(uploads,1);
+    assert.equal(attempts,0);
+    await page.getByRole('button',{name:'Open preview',exact:true}).click();
+    await page.frameLocator('iframe').getByRole('heading',{name:'Default creative preview'}).waitFor();
+    await page.getByRole('link',{name:'Back to editor',exact:true}).click();
+    assert.equal(await cta.inputValue(),'Find your favorite');
+    await save.click();
+    await page.getByRole('alert').getByText('Image could not be saved.',{exact:true}).waitFor();
+    assert.equal(saved,initial);
+    await save.click();
+    await replace.waitFor();
+    assert.equal(attempts,2);
+    await replace.click();
+    assert.equal(await current.getAttribute('src'),replacement.imageUrl);
+    assert.equal(await destination.inputValue(),'product');
+    await page.getByRole('button',{name:'Cancel',exact:true}).click();
+    await page.goto(origin+list+'?channel=amazon');
+    await page.getByRole('link',{name:campaign.name,exact:true}).waitFor();
+    await page.getByRole('searchbox',{name:'Search banners',exact:true}).fill('none found');
+    await page.getByRole('combobox',{name:'Filter by status'}).selectOption('Draft');
+    await row.getByText('Default Banner',{exact:true}).waitFor();
+    assert.equal(await page.getByRole('link',{name:campaign.name,exact:true}).count(),0);
+    await page.getByText('Date filter',{exact:true}).click();
+    await page.getByLabel('From date',{exact:true}).fill('2033/01/01');
+    await page.getByLabel('From date',{exact:true}).press('Tab');
+    await row.getByText('Active',{exact:true}).waitFor();
+    for(const [width,zoom] of [[809,1],[1920,1],[1150,1.5]]){
+      await page.setViewportSize({width,height:886});
+      await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+      assert.ok(await replace.isVisible());
+      assert.ok(await explanation.isVisible());
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    }
+    await replace.click();
+    assert.equal(await current.getAttribute('src'),replacement.imageUrl);
+    assert.equal(await destination.inputValue(),'none');
+    assert.equal(await cta.inputValue(),'Find your favorite');
+    await page.getByRole('button',{name:'Cancel',exact:true}).click();
+    const creativeDirectStart=Date.now();
+    await page.goto(origin+list+'/default?channel=amazon');
+    await cta.waitFor();
+    assert.equal(await cta.inputValue(),'Find your favorite');
+    const creativeDirectMs=Date.now()-creativeDirectStart;
+    await page.getByRole('button',{name:'Cancel',exact:true}).click();
+    canReplace=false;
+    await page.reload();
+    await row.getByText('Default Banner',{exact:true}).waitFor();
+    assert.equal(await replace.count(),0);
+    const sidebar=page.locator('aside nav');
+    await sidebar.getByRole('link',{name:'Integrations',exact:true}).click();
+    const switchStart=Date.now();
+    await sidebar.getByRole('link',{name:'Banner',exact:true}).click();
+    await row.getByText('Default Banner',{exact:true}).waitFor();
+    console.log('Default Banner row on a test account — direct %d ms, sidebar %d ms',directMs,Date.now()-switchStart);
+    console.log('Saved Default Banner creative — direct %d ms, Replace %d ms',creativeDirectMs,creativeSwitchMs);
+  } finally { await browser.close(); }
+});
 async function checkCreativeFrame(image) {
   await image.waitFor();
   const {width,height,fit} = await image.evaluate(el=>{
@@ -204,7 +361,8 @@ test('Creative previews saved and cropped covers and publishes only the confirme
     assert.deepEqual([...topPixel],[214,135,163],'Saved landscape artwork fills the top of the Review frame');
     await page.getByRole('button',{name:'03 Creative',exact:true}).click();
     const type=page.getByRole('combobox',{name:'Destination type'});
-    await type.selectOption('product');
+    assert.equal(await type.locator('option[value="product"]').textContent(),'Product currently for sale');
+    await type.selectOption({label:'Product currently for sale'});
     assert.equal(await next.isEnabled(),false);
     await picker.selectOption(productId);
     await buttonText.fill('Discover Vanilla');

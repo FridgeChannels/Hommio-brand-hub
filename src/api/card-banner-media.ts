@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { readFile } from "node:fs/promises";
 import { supabaseFetch } from "../clients/supabase.client.js";
 import { errorJson } from "./http.js";
+import { platformDefaultBanner } from "../repositories/default-banner.repo.js";
 
 export const bannerMediaPath = "/api/consumer/banner-media/";
 const storagePath = "/storage/v1/object/public/product-images/";
@@ -67,6 +69,15 @@ export function preloadPublicBanner(image: string) {
 export async function serveCardBannerMedia(req: IncomingMessage, res: ServerResponse, url: URL) {
   if (req.method !== "GET" && req.method !== "HEAD") {
     errorJson(res, 405, "Method not allowed.");
+    return true;
+  }
+  if (url.pathname === platformDefaultBanner.imageUrl) {
+    try {
+      const image = await readFile(new URL("../../docs/design/brand-hub-v1.1/default-banner.webp", import.meta.url));
+      res.writeHead(200, { "Content-Type": "image/webp", "Content-Length": image.length,
+        "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" });
+      res.end(req.method === "HEAD" ? undefined : image);
+    } catch { errorJson(res, 404, "Banner image not found."); }
     return true;
   }
   const key = url.pathname.slice(bannerMediaPath.length);

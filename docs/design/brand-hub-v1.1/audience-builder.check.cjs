@@ -92,18 +92,29 @@ test('registered Banner previews OR rules as one audience and shows only the ded
         audienceMode:'groups',audienceVersion:'sn-v1',audienceGroups:[first],audienceSummary:report([first]),
         banner:{imageUrl:origin+'/brand-ui-assets/community-samples/brownie-hero.webp',destinationType:'activity',url:'https://example.com/banner'}};
       const requests=[];
-      let fail=true, zero=false;
+      let fail=false, zero=false, delayed, catalogFails=false, personal=false;
       await page.route('**/brand/magnets/campaigns/**',route=>route.fulfill({contentType:'text/html',body:html}));
-      await page.route('**/api/**',route=>{
+      await page.route('**/api/**',async route=>{
         const request=route.request(),url=new URL(request.url()),path=url.pathname;
         if(path==='/api/auth/me')return route.fulfill({json:{customer:{id:826},access:{canWriteConfig:true}}});
         if(path.endsWith('/audience/preview')){
           const {groups}=request.postDataJSON();
           requests.push([url.searchParams.get('channel'),groups]);
+          if(delayed&&groups[1]?.cardScope==='all'){
+            const pending=delayed;
+            delayed=null;
+            pending.started.resolve();
+            await pending.release.promise;
+            await route.fulfill({json:{...report(groups),unique:2}}).catch(()=>{});
+            pending.finished.resolve();
+            return;
+          }
           if(fail){fail=false;return route.fulfill({status:503,json:{error:'Service unavailable'}});}
+          if(personal)return route.fulfill({json:{unique:null,groups:groups.map(group=>({id:group.id,requiresLogin:true}))}});
           return route.fulfill({json:zero?{...report(groups),unique:0,matching:0,overlapping:0,
             groups:groups.map(group=>({id:group.id,matching:0,final:0}))}:report(groups)});
         }
+        if(path.endsWith('/audience')&&catalogFails)return route.fulfill({status:503,json:{error:'Loading audience options took too long.'}});
         if(path.endsWith('/audience'))return route.fulfill({json:{batches:[{id:batchId,label:'Winter Batch'}],filters:[
           {key:'purchase_intent',label:'Purchase Intent',options:[{value:'High',label:'High'}]},
           {key:'household_size',label:'Household Size',options:[{value:'2',label:'2'}]},
@@ -122,7 +133,9 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       const summary=page.getByRole('complementary',{name:'Audience Summary'});
       const previewButton=summary.getByRole('button',{name:'Preview Audience',exact:true});
       const absent=/\bgroups?\b|Total Matching|Overlapping|audiences previewed|Preview details/i;
-      const direct=await visibleTime(ruleName,()=>page.goto(edit,{waitUntil:'commit'}),'All');
+      const matched=metricValue(summary,'Matched cards');
+      const direct=await visibleTime(matched.getByText('6',{exact:true}),()=>page.goto(edit,{waitUntil:'commit'}));
+      assert.equal(await previewButton.count(),0);
       assert.equal(await page.getByRole('heading',{name:'Targeting rules',exact:true}).count(),0);
       assert.equal(await page.getByText('Cards that match any rule are included.',{exact:true}).count(),0);
       const range=rule.getByLabel('Card range');
@@ -146,25 +159,26 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       assert.equal(await addRule.count(),0);
       assert.equal(await removeRule.count(),0);
       assert.equal(await page.locator('.ab-build > .ab-or').innerText(),'OR');
-      assert.equal(await metricValue(summary,'Matched cards').textContent(),'—');
+      await matched.getByText('6',{exact:true}).waitFor();
       await secondName.fill('');
-      await previewButton.click();
-      await second.getByRole('alert').filter({hasText:'Enter an audience name.'}).waitFor();
+      await summary.getByText('Enter an audience name.',{exact:true}).waitFor();
       await secondName.fill('Winter shoppers');
       const secondRange=second.getByLabel('Card range');
       await secondRange.selectOption({label:'Select Batches'});
       assert.equal(await secondRange.inputValue(),'batches');
-      await previewButton.click();
-      await second.getByRole('alert').filter({hasText:'Select at least one batch.'}).waitFor();
-      assert.equal(requests.length,0);
+      await summary.getByText('Select at least one batch.',{exact:true}).waitFor();
+      assert.equal(await matched.textContent(),'—');
       await second.getByLabel('Winter Batch').check();
       const filterActions=second.locator('.ab-filter-actions');
       const addFilter=filterActions.getByRole('button',{name:'Add Filter',exact:true});
+      const choose=filterActions.getByRole('button',{name:'Add condition',exact:true});
       const addAnd=filterActions.getByRole('button',{name:'Add AND condition',exact:true});
       const addOr=filterActions.getByRole('button',{name:'Add OR condition',exact:true});
       assert.equal(await second.locator('.ab-filter-head button').count(),0);
       assert.deepEqual(await filterActions.getByRole('button').allTextContents(),['Add Filter']);
+      assert.notEqual(await addFilter.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
       await addFilter.click();
+      assert.deepEqual(await filterActions.getByRole('button').allTextContents(),['Add condition']);
       const [topBorder,bottomBorder,clauseBorder]=await second.locator('.ab-filters').evaluate(el=>{
         const style=getComputedStyle(el);
         return [style.borderBlockStartWidth,style.borderBlockEndWidth,getComputedStyle(el.querySelector('.ab-clause')).borderBlockEndWidth];
@@ -173,7 +187,13 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       assert.equal(bottomBorder,'0px');
       assert.ok(parseFloat(clauseBorder)>0);
       const attributes=second.getByRole('combobox',{name:'Attribute',exact:true});
+      const operator=second.getByRole('combobox',{name:'Operator',exact:true});
       const values=second.getByRole('combobox',{name:'Value',exact:true});
+      for(const pending of [operator,values]){
+        assert.equal(await pending.isDisabled(),true);
+        assert.equal(await pending.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
+        await assertBlankSelection(pending);
+      }
       const removeFirst=second.getByRole('button',{name:'Remove filter 1',exact:true});
       assert.equal(await removeFirst.textContent(),'');
       assert.equal(await removeFirst.locator('svg path').getAttribute('d'),'m6 6 12 12M6 18 18 6');
@@ -182,14 +202,23 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       assert.equal(await cards.count(),2);
       await addFilter.click();
       await attributes.first().selectOption('purchase_intent');
+      assert.equal(await operator.isEnabled(),true);
+      assert.equal(await values.first().isEnabled(),true);
       await values.first().selectOption('High');
-      assert.deepEqual(await filterActions.getByRole('button').allTextContents(),['Add AND condition','Add OR condition']);
       assert.equal(await second.getByRole('button',{name:'Add Filter',exact:true}).count(),0);
-      assert.equal(await filterActions.evaluate(el=>getComputedStyle(el).display),'flex');
-      await addAnd.click();
+      await choose.press('ArrowDown');
+      assert.equal(await choose.getAttribute('aria-expanded'),'true');
+      assert.equal(await addAnd.evaluate(el=>document.activeElement===el),true);
+      await addAnd.press('Escape');
+      assert.equal(await choose.getAttribute('aria-expanded'),'false');
+      assert.equal(await choose.evaluate(el=>document.activeElement===el),true);
+      await choose.click();
+      await addAnd.press('Enter');
+      assert.equal(await choose.getAttribute('aria-expanded'),'false');
       assert.equal(await second.locator('.ab-clause').count(),1);
       assert.equal(await attributes.count(),2);
       await second.getByRole('button',{name:'Remove filter 2',exact:true}).click();
+      await choose.click();
       await addOr.click();
       const innerOr=second.locator('.ab-filters > .ab-or');
       assert.equal(await innerOr.innerText(),'OR');
@@ -197,6 +226,7 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       await attributes.last().selectOption('household_size');
       await values.last().selectOption('2');
       const clauses=second.locator('.ab-clause');
+      await choose.click();
       await addAnd.click();
       assert.equal(await clauses.first().locator('.ab-filter-row').count(),1);
       assert.equal(await clauses.last().locator('.ab-filter-row').count(),2);
@@ -207,14 +237,13 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       assert.deepEqual(await attributes.evaluateAll(controls=>controls.map(control=>control.value)),['purchase_intent','household_size']);
       await clauses.first().getByRole('button',{name:'Add AND condition',exact:true}).click();
       await attributes.nth(1).selectOption('household_size');
+      fail=true;
       await values.nth(1).selectOption('2');
-      await previewButton.click();
-      await summary.getByRole('alert').filter({hasText:'Preview failed'}).waitFor();
-      await previewButton.click();
+      await summary.getByRole('alert').filter({hasText:'Could not calculate matching cards'}).waitFor();
+      await summary.getByRole('button',{name:'Try again',exact:true}).click();
       await metricValue(summary,'Matched cards').getByText('6',{exact:true}).waitFor();
-      assert.equal(requests.length,2);
-      assert.deepEqual(requests[1],requests[0]);
-      const [requestChannel,rules]=requests[1];
+      assert.deepEqual(requests.at(-1),requests.at(-2));
+      const [requestChannel,rules]=requests.at(-1);
       assert.equal(requestChannel,channel);
       assert.deepEqual(rules[0],first);
       assert.deepEqual(rules[1].batchIds,[batchId]);
@@ -230,7 +259,7 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       assert.equal(await secondRange.locator('option:checked').textContent(),'Select Batches');
       assert.equal(await second.getByLabel('Winter Batch').isChecked(),true);
       await page.getByRole('button',{name:'01 Basic Information',exact:true}).click();
-      const switched=await visibleTime(ruleName,()=>page.getByRole('button',{name:'02 Audience',exact:true}).click(),'All');
+      const switched=await visibleTime(matched.getByText('6',{exact:true}),()=>page.getByRole('button',{name:'02 Audience',exact:true}).click());
       assert.ok(direct<1000&&switched<1000,`Saved rule ${direct}/${switched} ms`);
       const noOverflow=await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1);
       assert.equal(noOverflow,true,`viewport ${width} zoom ${zoom}`);
@@ -240,22 +269,51 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       await metricValue(review,'Matched cards').getByText('6',{exact:true}).waitFor();
       assert.equal(await review.getByRole('heading',{name:'Targeting rules',exact:true}).count(),1);
       assert.doesNotMatch(await review.innerText(),absent);
-      await page.getByRole('button',{name:'02 Audience',exact:true}).click();
       zero=true;
-      await previewButton.click();
+      await page.getByRole('button',{name:'02 Audience',exact:true}).click();
       await metricValue(summary,'Matched cards').getByText('0',{exact:true}).waitFor();
       await secondRange.selectOption({label:'Select Magnets'});
       assert.equal(await secondRange.inputValue(),'all');
       assert.equal(await secondRange.locator('option:checked').textContent(),'Select Magnets');
       assert.equal(await second.getByLabel('Winter Batch').count(),0);
-      await previewButton.click();
       await metricValue(summary,'Matched cards').getByText('0',{exact:true}).waitFor();
       assert.equal(requests.at(-1)[1][1].cardScope,'all');
       assert.deepEqual(requests.at(-1)[1][1].batchIds,[]);
+      if(width===1259){
+        const slow={started:Promise.withResolvers(),release:Promise.withResolvers(),finished:Promise.withResolvers()};
+        delayed=slow;
+        await secondRange.selectOption('batches');
+        await second.getByLabel('Winter Batch').check();
+        await matched.getByText('0',{exact:true}).waitFor();
+        const previousCount=requests.length;
+        await secondRange.selectOption('all');
+        await slow.started.promise;
+        await secondRange.selectOption('batches');
+        await second.getByLabel('Winter Batch').check();
+        await matched.getByText('0',{exact:true}).waitFor();
+        assert.equal(requests.length,previousCount+2);
+        slow.release.resolve();
+        await slow.finished.promise;
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)));
+        assert.equal(await matched.textContent(),'0');
+        assert.ok(await second.getByLabel('Winter Batch').evaluate(el=>el===document.activeElement));
+      }
       await page.goto(start+'new?step=audience&channel='+channel,{waitUntil:'commit'});
       assert.equal(await ruleName.inputValue(),'Audience 1');
       assert.equal(await range.locator('option:checked').textContent(),'Select Magnets');
       assert.equal(await range.inputValue(),'all');
+      if(width===1259){
+        catalogFails=true;
+        await page.reload({waitUntil:'commit'});
+        await page.getByRole('alert').getByText('Loading audience options took too long.',{exact:true}).waitFor();
+        await summary.getByText('Audience options are unavailable.',{exact:true}).waitFor();
+        assert.equal(await summary.getByText('Loading audience options…',{exact:true}).count(),0);
+        catalogFails=false;
+        personal=true;
+        await page.getByRole('button',{name:'Try again',exact:true}).click();
+        await summary.getByText('Customer sign-in is required to determine coverage.',{exact:true}).waitFor();
+        assert.equal(await matched.textContent(),'—');
+      }
       assert.deepEqual(errors,[]);
       t.diagnostic(`${channel} ${width}px ${zoom}x saved rule direct/step ${direct}/${switched} ms`);
       await context.close();
