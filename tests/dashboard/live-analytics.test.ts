@@ -60,6 +60,8 @@ let reportRows: typeof reports;
 let communityState: "enabled" | "disabled" | "error";
 let productRows: typeof catalog | null;
 let eventRows: EventRow[];
+let toki = false;
+let tokiReward: number | null;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -69,14 +71,28 @@ beforeEach(() => {
   communityState = "enabled";
   productRows = catalog.slice();
   eventRows = events.slice();
+  toki = false;
+  tokiReward = null;
   mocks.customer.mockReset().mockResolvedValue(42);
   mocks.database.mockReturnValue(createClient("https://testing.supabase.co", "test", {
-    global: { fetch: async (input) => {
+    global: { fetch: async (input, init) => {
       const url = new URL(String(input));
       queries.push(url);
       const params = url.searchParams;
       const scope = (row: { customer_id: number; channel: string }) =>
         params.get("customer_id") === `eq.${row.customer_id}` && params.get("channel") === `eq.${row.channel}`;
+      if (url.pathname.endsWith("/rpc/hommio_toki_program")) {
+        expect(JSON.parse(String(init?.body))).toEqual({ p_customer: 42, p_channel: "dtc" });
+        return Response.json(toki);
+      }
+      if (url.pathname.endsWith("/hommio_integration")) return Response.json([{ toki_shop_domain: "demo.myshopify.com" }]);
+      if (url.pathname.endsWith("/hommio_toki_activity_event")) {
+        expect(params.get("state")).toBe("eq.confirmed");
+        expect(params.get("rule.customer_id")).toBe("eq.42");
+        expect(params.get("rule.shop_domain")).toBe("eq.demo.myshopify.com");
+        expect(params.getAll("occurred_at")).toHaveLength(2);
+        return Response.json([{ occurred_at: relevantTime, reward_amount: tokiReward, rule: { rule_key: "survey:first" } }]);
+      }
       if (url.pathname.endsWith("/hommio_event")) {
         const dates = params.getAll("occurred_at");
         const names = (params.get("name") ?? "").slice(4, -1).split(",");
@@ -150,8 +166,8 @@ it("counts unique real card opens in the period and never presents sample attrib
     expect.objectContaining({ key: "active_household", display: "1", sample: false }),
     expect.objectContaining({ key: "cumulative_revenue", display: null, state: "no_report" }),
   ]) });
-  expect(queries).toHaveLength(5);
-  expect(queries.every(url=>url.searchParams.get("customer_id")==="eq.42"&&url.searchParams.get("channel")==="eq.dtc")).toBe(true);
+  expect(queries).toHaveLength(6);
+  expect(queries.filter(url => !url.pathname.includes("/rpc/")).every(url => url.searchParams.get("customer_id") === "eq.42" && url.searchParams.get("channel") === "eq.dtc")).toBe(true);
   expect((await read("amazon")).payload).toMatchObject({ readings: expect.arrayContaining([
     expect.objectContaining({ key: "active_household", display: "1", sample: false }),
   ]) });
@@ -264,7 +280,7 @@ it("returns scoped chart counts, rate denominators and independent coupon stages
   const amazon = await read("amazon");
   expect(amazon.payload).toMatchObject({ search: { searches: 1, hits: 0, misses: 1, terms: [{ label: "amazon question", searches: 1, misses: 1 }] }, survey: { completed: 0 } });
   expect(amazon.payload.coupon).toBeUndefined();
-  expect(queries).toHaveLength(10);
+  expect(queries).toHaveLength(11);
 });
 
 it("reports settled Hommio points by action for only the signed-in brand's DTC activity",async()=>{
@@ -298,4 +314,21 @@ it("uses the Dashboard's selected 7, 30 or 90 day Eastern range without changing
   expect((await read()).payload.from).toBe("2026-12-01T05:00:00.000Z");
   const denied=await read("dtc&days=500");
   expect(denied.status).toBe(400);
+});
+
+it("uses confirmed Toki activity for completion and leaves points unavailable without the provider ledger", async () => {
+  toki = true;
+  const dtc = await read();
+  expect(dtc.payload.readings).toEqual(expect.arrayContaining([
+    expect.objectContaining({ key: "points_issued", display: null, state: "no_report", note: "Awaiting Toki ledger" }),
+    expect.objectContaining({ key: "points_action_completion", display: "Complete survey · 1", items: [{ label: "Complete survey", value: 1 }] }),
+  ]));
+});
+
+it("totals the verified Toki amounts when every confirmed receipt has an amount", async () => {
+  toki = true;
+  tokiReward = 8;
+  expect((await read()).payload.readings).toEqual(expect.arrayContaining([
+    expect.objectContaining({ key: "points_issued", display: "8", state: "value" }),
+  ]));
 });

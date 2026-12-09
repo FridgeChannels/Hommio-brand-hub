@@ -16,6 +16,38 @@ async function allRows<Row>(page: (start: number, end: number) => PromiseLike<{ 
   }
 }
 
+async function loadLiveTokiActions(customerId: number, from: string, until: string): Promise<{
+  tokiConnected: boolean;
+  actionReports: DashboardFacts["actionReports"];
+}> {
+  const db = getSupabase();
+  const program = await db.rpc("hommio_toki_program", { p_customer: customerId, p_channel: "dtc" });
+  if (program.error) throw program.error;
+  if (program.data !== true) return { tokiConnected: false, actionReports: [] };
+
+  const integration = await db.from("hommio_integration").select("toki_shop_domain")
+    .eq("customer_id", customerId).eq("provider", "toki").maybeSingle();
+  if (integration.error) throw integration.error;
+  const shop = integration.data?.toki_shop_domain;
+  if (!shop) return { tokiConnected: true, actionReports: [] };
+
+  const confirmed = await allRows((start, end) => db.from("hommio_toki_activity_event")
+    .select("id,occurred_at,reward_amount,rule:hommio_toki_activity_rule!inner(rule_key)")
+    .eq("rule.customer_id", customerId).eq("rule.shop_domain", shop)
+    .eq("state", "confirmed").gte("occurred_at", from).lt("occurred_at", until)
+    .order("occurred_at").order("id").range(start, end)
+    .returns<{ id: string; occurred_at: string; reward_amount: number | null; rule: { rule_key: string } }[]>());
+
+  return {
+    tokiConnected: true,
+    actionReports: confirmed.map(({ occurred_at, reward_amount, rule }) => ({
+      rewardAmount: reward_amount,
+      reportedAt: new Date(occurred_at).toISOString(),
+      actionKey: rule.rule_key.startsWith("survey:") ? "complete_survey" : rule.rule_key,
+    })),
+  };
+}
+
 export async function loadLiveDashboardFacts(customerId: number, channel: DashboardChannel, from: string, nextMonth: string, overview = false): Promise<DashboardFacts> {
   const db = getSupabase();
   const eventNames = ["open_card", "claim_coupon", "outbound_jump"];
@@ -23,7 +55,7 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
     eventNames.push("recommendation_click", "product_impression", "community_product_click", "quikr_search", "complete_survey");
     if (channel === "dtc") eventNames.push("quikr_open", "add_shopping_item", "purchase_cta_click", "complete_recipe", "connect_shopify", "first_nfc_tap", "monthly_nfc_goal");
   }
-  const [events, reports] = await Promise.all([
+  const [events, reports, toki] = await Promise.all([
     allRows((start, end) => db.from("hommio_event").select("id, sn, name, occurred_at, properties")
       .eq("customer_id", customerId).eq("channel", channel).gte("occurred_at", from).lt("occurred_at", nextMonth)
       .in("name", eventNames)
@@ -34,6 +66,7 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
       .eq("customer_id", customerId).eq("channel", channel).eq("sample", false)
       .lt("period_start", nextMonth.slice(0, 10)).gte("period_end", from.slice(0, 10))
       .order("period_start").order("id").range(start, end)),
+    channel === "dtc" && !overview ? loadLiveTokiActions(customerId, from, nextMonth) : null,
   ]);
   const realEvents = events.flatMap(row => {
     const properties = asRecord(row.properties);
@@ -55,7 +88,7 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
       return [{ points, actionKey: event.name === "recommendation_click" ? "click_recommended_product" : event.name,
         createdAt: event.occurredAt }];
     }) : [],
-    posts: [], actionReports: [], surveyAnswers: [], tokiConnected: false,
+    posts: [], surveyAnswers: [], actionReports: toki?.actionReports ?? [], tokiConnected: toki?.tokiConnected ?? false,
   };
 }
 

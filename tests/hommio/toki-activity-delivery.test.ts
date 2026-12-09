@@ -1,5 +1,5 @@
 import {beforeEach,expect,it,vi} from "vitest";
-import {deliverTokiEvent} from "../../src/integrations/toki-activity-delivery.js";
+import {backfillTokiRewardAmount,deliverTokiEvent} from "../../src/integrations/toki-activity-delivery.js";
 const stubs=vi.hoisted(()=>({rpc:vi.fn(),member:vi.fn(),secret:vi.fn(),post:vi.fn(),check:vi.fn()}));
 vi.mock("../../src/clients/supabase.client.js",()=>({getSupabase:()=>({rpc:stubs.rpc})}));
 vi.mock("../../src/integrations/toki-client.js",()=>({TOKI_API_ORIGIN:"https://api.buildwithtoki.com",findTokiMember:stubs.member}));
@@ -16,7 +16,7 @@ beforeEach(()=>{
 it("returns only the supplier-confirmed amount and stores its receipt",async()=>{
  expect(await deliverTokiEvent({customerId:1,ruleKey:"survey:S",operation:"op"})).toEqual({state:"confirmed",points:8});
  expect(stubs.member).toHaveBeenCalledWith(expect.objectContaining({shopDomain:"qa.myshopify.com"}),"17");
- expect(stubs.rpc).toHaveBeenLastCalledWith("hommio_finish_toki_event",{p_id:"event",p_lease:"lease",p_state:"confirmed",p_receipt:"receipt"});
+ expect(stubs.rpc).toHaveBeenLastCalledWith("hommio_finish_toki_event",{p_id:"event",p_lease:"lease",p_state:"confirmed",p_receipt:"receipt",p_reward_amount:8});
 });
 it("persists an unknown write then uses only lookup when the lease is retried",async()=>{
  stubs.post.mockRejectedValueOnce(new Error("timeout"));
@@ -28,4 +28,18 @@ it("skips the provider write if the shopper cannot be matched or the rule was su
  stubs.member.mockResolvedValueOnce(null);expect(await deliverTokiEvent()).toEqual({state:"queued",points:0});
  stubs.rpc.mockImplementation(async(name)=>({data:name==="hommio_claim_toki_event"?[job]:false}));
  expect(await deliverTokiEvent()).toEqual({state:"queued",points:0});expect(stubs.post).not.toHaveBeenCalled();
+});
+
+it("backfills only a matching approved receipt, without sending another award", async () => {
+  stubs.rpc.mockImplementation(async (name) => ({
+    data: name === "hommio_claim_toki_reward_backfill" ? [{ ...base, receipt: "receipt", verify_only: true }] : true,
+  }));
+  stubs.check.mockResolvedValueOnce({ id: "different", verificationStatus: "approved", rewardAmount: 11 });
+  await backfillTokiRewardAmount();
+  expect(stubs.rpc).toHaveBeenLastCalledWith("hommio_finish_toki_event",
+    expect.objectContaining({ p_state: "confirmed", p_receipt: "receipt", p_reward_amount: null }));
+  await backfillTokiRewardAmount();
+  expect(stubs.rpc).toHaveBeenLastCalledWith("hommio_finish_toki_event",
+    expect.objectContaining({ p_state: "confirmed", p_receipt: "receipt", p_reward_amount: 8 }));
+  expect(stubs.post).not.toHaveBeenCalled();
 });

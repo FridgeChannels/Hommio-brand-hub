@@ -55,7 +55,7 @@ export interface DashboardFacts {
   surveyAnswers: Array<{ channel: DashboardChannel; prompt: string; answer: string; createdAt: string }>;
   posts: Array<{ channel: DashboardChannel; source: string; createdAt: string }>;
   points: Array<{ points: number; actionKey: string; createdAt: string }>;
-  actionReports: Array<{ actionKey: string; reportedAt: string }>;
+  actionReports: Array<{ actionKey: string; reportedAt: string; rewardAmount?: number | null }>;
   tokiConnected: boolean;
 }
 
@@ -68,6 +68,7 @@ export interface MetricReading {
   sample: boolean;
   series: Array<{ date: string; value: number }> | null;
   fraction?: { numerator: number; denominator: number };
+  items?: Array<{ label: string; value: number }>;
 }
 
 const DTC_KEYS = [
@@ -154,10 +155,14 @@ function countLine(rows: Array<{ label: string; count: number }>): string {
   return rows.map((row) => `${row.label} · ${row.count}`).join("\n");
 }
 
-function grouped(labels: string[]): string {
+function groupCounts(labels: string[]) {
   const counts = new Map<string, number>();
   for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
-  return countLine([...counts].map(([label, count]) => ({ label, count })));
+  return [...counts].map(([label, count]) => ({ label, count }));
+}
+
+function grouped(labels: string[]): string {
+  return countLine(groupCounts(labels));
 }
 
 const earningLabels: Record<string, string> = {
@@ -278,6 +283,12 @@ export function readDashboardFacts(input: {
   const posts = facts.posts.filter((row) => row.channel === channel && inTime(row.createdAt, from, to));
   const points = facts.points.filter((row) => inTime(row.createdAt, from, to));
   const reportedActions = facts.actionReports.filter((row) => inTime(row.reportedAt, from, to));
+  const confirmedAmounts = reportedActions.map(row => row.rewardAmount);
+  const tokiPoints = confirmedAmounts.length > 0 && confirmedAmounts.every(amount => typeof amount === "number" && Number.isFinite(amount) && amount >= 0)
+    ? confirmedAmounts.reduce<number>((total, amount) => total + (amount ?? 0), 0)
+    : null;
+  const actionCounts = groupCounts((facts.tokiConnected ? reportedActions : points).map(({ actionKey }) =>
+    earningLabels[actionKey] ?? actionKey));
 
   const ranking = [...countProductActivity([...impressions, ...clicks, ...jumps])]
     .map(([productId, counts]) => `${productId} · ${counts.impressions} impressions · ${counts.clicks} clicks · ${counts.visits} jumps`)
@@ -304,16 +315,14 @@ export function readDashboardFacts(input: {
     synced_posts: activity("synced_posts", posts.length ? grouped(posts.map((row) => row.source)) : null, eventSample),
     related_product_clicks: activity("related_product_clicks", communityClicks.length ? String(communityClicks.length) : null, eventSample),
     points_issued: facts.tokiConnected
-      ? activity("points_issued", null, false)
+      ? tokiPoints === null
+        ? { ...activity("points_issued", null, false), state: "no_report", note: "Awaiting Toki ledger" }
+        : activity("points_issued", String(tokiPoints), false)
       : activity("points_issued", points.length ? String(points.reduce((sum, row) => sum + row.points, 0)) : null, false),
-    points_action_completion: activity(
-      "points_action_completion",
-      (facts.tokiConnected ? reportedActions : points).length
-        ? grouped((facts.tokiConnected ? reportedActions : points).map(({actionKey}) =>
-          earningLabels[actionKey] ?? actionKey))
-        : null,
-      false,
-    ),
+    points_action_completion: {
+      ...activity("points_action_completion", actionCounts.length ? countLine(actionCounts) : null, false),
+      items: actionCounts.map(({ label, count }) => ({ label, value: count })),
+    },
     coupon_funnel: activity(
       "coupon_funnel",
       claims.length || couponJumps.length ? `Claimed ${claims.length}\nLeft with a coupon ${couponJumps.length}` : null,

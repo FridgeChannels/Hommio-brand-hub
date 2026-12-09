@@ -51,7 +51,7 @@ export async function deliverTokiEvent(filter?:EventFilter) {
   const [job]=await rpc("hommio_claim_toki_event",{p_customer:filter?.customerId??null,p_key:filter?.ruleKey??null,p_op:filter?.operation??null}) as EventJob[];
   if(!job)return null;
   let state=job.verify_only?"verify":"queued", receipt=job.receipt;
-  let points=0;
+  let points: number | null = null;
   try {
     const access=await config(job);
     const member=await findTokiMember(access,job.shopper);
@@ -68,12 +68,35 @@ export async function deliverTokiEvent(filter?:EventFilter) {
     if(confirmation && (!receipt || receipt===confirmation.id)){
       receipt=confirmation.id;
       state={approved:"confirmed",pending:"pending_provider",denied:"denied"}[confirmation.verificationStatus]??"verify";
-      if(state==="confirmed" && typeof confirmation.rewardAmount==="number" && Number.isFinite(confirmation.rewardAmount))points=confirmation.rewardAmount;
+      if(state==="confirmed" && typeof confirmation.rewardAmount==="number" && Number.isFinite(confirmation.rewardAmount) && confirmation.rewardAmount >= 0) points=confirmation.rewardAmount;
     }
   } catch { /* Leave the durable receipt queued, or read-only after an uncertain write. */ }
-  await rpc("hommio_finish_toki_event",{p_id:job.id,p_lease:job.lease,p_state:state,p_receipt:receipt});
-  return {state,points};
+  await rpc("hommio_finish_toki_event",{p_id:job.id,p_lease:job.lease,p_state:state,p_receipt:receipt,p_reward_amount:points});
+  return {state,points:points ?? 0};
 }
+export async function backfillTokiRewardAmount() {
+  const [job] = await rpc("hommio_claim_toki_reward_backfill", {}) as EventJob[];
+  if (!job) return;
+  let points: number | null = null;
+  try {
+    const access = await config(job);
+    const member = await findTokiMember(access, job.shopper);
+    if (member) {
+      const confirmation = await findCompletion(access, job.shop_domain, {
+        id: job.id, shopper: job.shopper, memberId: member.id, email: member.email ?? "",
+        activityId: job.activity_id, operation: job.operation_id, ruleKey: job.rule_key,
+        occurredAt: job.occurred_at, subject: job.subject,
+      });
+      const amount = confirmation?.rewardAmount;
+      if (confirmation?.id === job.receipt && confirmation.verificationStatus === "approved" &&
+          typeof amount === "number" && Number.isFinite(amount) && amount >= 0) points = amount;
+    }
+  } catch { /* A historical lookup failure leaves the confirmed result intact. */ }
+  await rpc("hommio_finish_toki_event", {
+    p_id: job.id, p_lease: job.lease, p_state: "confirmed", p_receipt: job.receipt, p_reward_amount: points,
+  });
+}
+
 export function requestTokiRuleSync(customerId:number) {
   void syncNextTokiRule(customerId).catch(()=>console.warn("[toki] Rule remains queued",customerId));
 }
@@ -86,7 +109,7 @@ export function startTokiActivityDelivery() {
       // Each committed event/rule gets a lease, so multiple backend instances can share delivery.
       const rules=async()=>{for(let i=0;i<20&&!stopped;i++){if(!await syncNextTokiRule())break;}};
       const events=async()=>{for(let i=0;i<40&&!stopped;i++){if(!await deliverTokiEvent())break;}};
-      await Promise.all([rules(),events()]);
+      await Promise.all([rules(),events(),backfillTokiRewardAmount()]);
     } catch {
       next=Date.now()+60_000;
       console.warn("[toki] Could not check pending activity delivery");

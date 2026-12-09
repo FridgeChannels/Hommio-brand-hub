@@ -373,6 +373,7 @@
     const active=readings.find(reading=>reading.key==='active_household');
     const store=readings.find(reading=>reading.key==='revenue_household');
     const exposure=readings.find(reading=>reading.key==='product_impressions');
+    const actionItems=actions ?? readings.find(reading=>reading.key==='points_action_completion')?.items;
     const views={
       ...values,
       ...(store?{revenue_household:{...values.revenue_household,estimate:true,
@@ -392,8 +393,10 @@
       ...(tools?{tool_usage:tools.length?{content:barList(sortedBy(tools,'value'))}:{status:'No tool activity in this period'}}:{}),
       ...(points?{points_issued:points.status?{status:points.status}:{value:count(points.total),unit:'pts',
         content:points.total?trendChart(points.series,'Points issued',{kind:'bar',caption:'Points issued by day'}):''}}:{}),
-      ...(actions?{points_action_completion:actions.length?{content:barList(sortedBy(actions,'value'))}:{status:'No completed actions in this period'}}:{})
+      ...(actionItems?{points_action_completion:actionItems.length?{content:barList(sortedBy(actionItems,'value'))}:{status:'No completed actions in this period'}}:{})
     };
+    const issued=readings.find(reading=>reading.key==='points_issued');
+    if(issued?.state==='no_report')views.points_issued.note='';
     const impressions=Number(readings.find(reading=>reading.key==='product_impressions')?.display);
     const clicks=Number(readings.find(reading=>reading.key==='recommendation_clicks')?.display);
     if(impressions>0 && Number.isFinite(clicks))views.recommendation_clicks.note=ratioText(clicks,impressions)+' recommendation CTR';

@@ -1346,3 +1346,7 @@ Shopify 登录成功后，`hommio_capture_klaviyo_card_binding` 校验卡的有�
 排期、事件和同步时间戳继续表示实际时刻。现有日期字段如 `scheduled_on` 和 `synced_on` 保留已写入的日期。新业务日、积分日／月周期及受众开卡时段按 `America/New_York` 计算。夏令时跨日取下一个当地午夜，可为 23 或 25 小时。迁移保留相关函数签名及权限。
 
 2026-12-09 · D07 问卷无结束日期。`hommio_survey.ends_at` 为 NULL 表示无截止时间，已发布问卷仍须有 `starts_at`。迁移 `20261209044919_hommio_survey_open_end.sql` 更新原发布、受众及答题函数，兼容历史有截止日期的问卷。Hommio 和 Toki Earn、Campaign 答题、消费者预览和本期结果均按此口径。Banner 自身的投放日期继续限制活动内答题。
+
+2026-12-09 · Analytics Rewards。DTC 完整报表通过 `hommio_toki_program` 确定积分来源；Toki 店铺读取 `hommio_integration.toki_shop_domain`，按同品牌、同店、报告时段和 `state=confirmed` 查询 `hommio_toki_activity_event.occurred_at` 及 `hommio_toki_activity_rule.rule_key`。问卷规则汇总为 Complete survey。积分总额等待 Toki 账本，运营报表不读取顾客或回执内容。Hommio 的积分仍取消费端确认的 `points_awarded`。没有结构变更。
+
+2026-12-09 · Toki 实发积分。`20261209155602_hommio_toki_confirmed_reward_amount.sql` 将供应商确认的实发分值保存到 `hommio_toki_activity_event.reward_amount`。四参数结算 RPC 保留供旧部署使用；新结算在原租约和回执校验下同时保存金额。历史回查仅领取已有确认回执且金额为空的记录，以只读方式核对同店、活动、顾客及原事件，留在 confirmed 状态。Analytics 只有在期间内确认回执均有金额时才展示合计。
