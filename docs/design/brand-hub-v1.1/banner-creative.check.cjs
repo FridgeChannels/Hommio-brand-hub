@@ -6,11 +6,166 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
 const origin = 'http://127.0.0.1:4180';
+const bannerList = '/brand/magnets/campaigns';
 const campaignId = 'ee111aa9-af2f-4b22-9654-88fc181f673e';
 const productId = 'b2cd16ec-793e-4784-bc71-893c57ffe1e6';
 const oldProductId = '0cc0f42d-d095-44d5-a712-95bf59d6a5dd';
 const png = (width, height, color) => sharp({create:{width,height,channels:3,background:color}}).png().toBuffer();
 const dataUrl = image => 'data:image/png;base64,' + image.toString('base64');
+
+test('duplicate Audience Name links back to the conflicting field on Banner save or list publish', async t => {
+  const browser = await chromium.launch({channel:'chrome'});
+  t.after(()=>browser.close());
+  const page = await browser.newPage({viewport:{width:1259,height:886}});
+  page.setDefaultTimeout(4000);
+  const account = {authUser:{id:'fixture'},customer:{id:824},access:{canWriteConfig:true}};
+  const html = readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>',
+    `<head><base href="/brand-ui-assets/"><script id="brand-account" type="application/json">${JSON.stringify(account)}</script>`);
+  const name = 'Winter launch';
+  const group = {id:'audience-fixture',name:'Audience 1',type:'custom',cardScope:'all',batchIds:[],filters:[],exclusions:[],
+    experience:{destinationType:'product',productId}};
+  const audienceSummary = {unique:10,groups:[{id:group.id,matching:10,final:10}]};
+  const config = {name,priority:3,startsAt:'2026-01-01T00:00:00Z',endsAt:'2099-01-01T00:00:00Z',
+    audienceMode:'groups',audienceVersion:'sn-v1',audienceGroups:[group],audienceSummary,
+    banner:{imageUrl:'/api/consumer/banner-media/banner.webp',destinationType:'product',productId}};
+  const saved = {id:campaignId,name,status:'draft',revision:1,draft:config,blocks:[]};
+  const duplicate = 'This audience name is already in use. Enter a different name.';
+  const writes = [];
+  await page.route('**/brand/**', route=>route.fulfill({contentType:'text/html',body:html}));
+  await page.route('**/api/**', route=>{
+    const request=route.request(), path=new URL(request.url()).pathname;
+    if(path==='/api/auth/me')return route.fulfill({json:account});
+    if(path.endsWith('/audience/preview'))return route.fulfill({json:audienceSummary});
+    if(path.endsWith('/audience'))return route.fulfill({json:{batches:[],filters:[]}});
+    if(path!=='/api/admin/campaigns')return route.fulfill({json:{}});
+    if(request.method()==='GET')return route.fulfill({json:{campaigns:[saved]}});
+    const write=request.postDataJSON();
+    writes.push(write);
+    if(write.data.audienceGroups[0].name==='Audience 1')return route.fulfill({status:409,
+      json:{error:duplicate,code:'banner_audience_name_taken',audienceGroupId:group.id}});
+    saved.draft=write.data;
+    return route.fulfill({json:{id:campaignId,status:'draft'}});
+  });
+  await page.goto(origin+bannerList);
+  await page.getByRole('button',{name:`Publish ${name}`,exact:true}).click();
+  await page.getByRole('button',{name:'Confirm publish',exact:true}).click();
+  const issue = page.getByRole('dialog',{name:'Resolve before publishing'});
+  await issue.getByText(duplicate,{exact:true}).waitFor({timeout:2000});
+  await issue.getByRole('link',{name:'Edit Audience'}).click();
+  const audienceName=page.getByRole('textbox',{name:'Audience Name',exact:true});
+  await audienceName.waitFor();
+  assert.equal(await audienceName.inputValue(),group.name);
+  await page.getByRole('button',{name:'Save draft',exact:true}).click();
+  await page.getByRole('alert').getByText(duplicate,{exact:true}).waitFor();
+  assert.equal(await audienceName.getAttribute('aria-invalid'),'true');
+  assert.equal(await audienceName.evaluate(el=>el===document.activeElement),true);
+  await audienceName.fill('Winter launch audience');
+  assert.equal(await audienceName.getAttribute('aria-invalid'),null);
+  await page.getByRole('button',{name:'Save draft',exact:true}).click();
+  await page.getByText('Draft saved.',{exact:true}).waitFor();
+  assert.equal(saved.draft.audienceGroups[0].name,'Winter launch audience');
+  assert.deepEqual(writes.map(write=>write.action),['publish','draft','draft']);
+
+  await page.goto(origin+bannerList+'/new');
+  await page.getByRole('textbox',{name:'Banner name',exact:true}).fill('Citrus launch');
+  await page.getByRole('button',{name:'Next',exact:true}).click();
+  await audienceName.waitFor();
+  assert.equal(await audienceName.inputValue(),'Citrus launch audience');
+});
+
+test('Manage publishes a saved Banner draft from its list after confirmation', async () => {
+  const browser = await chromium.launch({channel:'chrome'});
+  try {
+    const page = await browser.newPage({viewport:{width:1259,height:886}});
+    page.setDefaultTimeout(5000);
+    const html = readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>', '<head><base href="/brand-ui-assets/">');
+    const config = {name:'Ready to publish',description:'Saved campaign copy',priority:3,
+      startsAt:'2025-01-01T00:00:00Z',endsAt:'2099-01-01T00:00:00Z',audienceMode:'groups',audienceVersion:'sn-v1',
+      audienceGroups:[{id:'a1',name:'All registered',cardScope:'all',type:'custom',filters:[],exclusions:[],experience:{destinationType:'product',productId}}],
+      audienceSummary:{unique:3000,groups:[{id:'a1',matching:3000,final:3000}]},
+      banner:{destinationType:'product',productId,imageUrl:'/api/consumer/banner-media/banner.webp',ctaLabel:'View product'}};
+    const saved = {id:campaignId,name:config.name,status:'draft',revision:4,startsAt:config.startsAt,endsAt:config.endsAt,draft:config,blocks:[]};
+    const incompleteConfig = {...config,name:'Needs an image',banner:{...config.banner,imageUrl:''}};
+    const incomplete = {...saved,id:'a5891058-5aac-4ac9-8ad8-fb2a516962e1',name:incompleteConfig.name,draft:incompleteConfig};
+    const published = {...saved,id:'9e57e66a-438c-464b-be62-9ec62bfaf24f',name:'Published campaign',status:'published',draft:null};
+    const writes = [];
+    const statusByChannel = {dtc:'draft',amazon:'draft'};
+    let canWriteConfig = true;
+    const account = () => ({authUser:{id:'fixture'},customer:{id:824},access:{canWriteConfig}});
+    await page.route('**/brand/**', route=>route.fulfill({contentType:'text/html',body:html.replace(
+      '<script src="./workspace-context.js"></script>',`<script id="brand-account" type="application/json">${JSON.stringify(account())}</script>$&`)}));
+    await page.route('**/api/**', route=>{
+      const request=route.request(), url=new URL(request.url());
+      if(url.pathname==='/api/auth/me')return route.fulfill({json:account()});
+      if(url.pathname!=='/api/admin/campaigns')return route.fulfill({json:{}});
+      const channel=url.searchParams.get('channel');
+      if(request.method()==='GET')return route.fulfill({json:{campaigns:[{...saved,status:statusByChannel[channel]},incomplete,published],
+        defaultBanner:{imageUrl:'/api/consumer/banner-media/default-banner.webp'}}});
+      writes.push({channel,...request.postDataJSON()});
+      if(writes.length===1)return route.fulfill({status:503,json:{error:'Publishing failed. Try again.'}});
+      statusByChannel[channel]='published';
+      return route.fulfill({json:{id:campaignId,status:'published'}});
+    });
+    const row = name => page.getByRole('row').filter({has:page.getByRole('link',{name,exact:true})});
+    const publish = name => row(name).getByRole('cell').last().getByRole('button',{name:/^Publish/});
+    const draftRow = row(config.name);
+    const draftButton = publish(config.name);
+    const confirmation = page.getByRole('dialog',{name:'Publish this banner?'});
+    const confirm = confirmation.getByRole('button',{name:'Confirm publish'});
+    const directStart = performance.now();
+    await page.goto(origin+bannerList+'?channel=dtc',{waitUntil:'commit'});
+    await draftRow.getByText('Draft',{exact:true}).waitFor();
+    const direct = Math.round(performance.now()-directStart);
+    assert.equal(await draftButton.isVisible(),true,'Publish is visible in Manage for a saved draft');
+    assert.equal(await publish(published.name).count(),0);
+    assert.equal(await page.getByRole('row',{name:/Default Banner/}).getByRole('button',{name:/^Publish/}).count(),0);
+    await publish(incomplete.name).click();
+    const issues = page.getByRole('dialog',{name:'Resolve before publishing'});
+    await issues.getByText('Confirm a Banner image before continuing.',{exact:true}).waitFor();
+    assert.match(await issues.getByRole('link',{name:'Edit draft'}).getAttribute('href'),new RegExp(incomplete.id));
+    await page.keyboard.press('Escape');
+    assert.equal(writes.length,0);
+
+    for(const [width,zoom] of [[809,1],[1259,1],[1920,1],[1150,1.5]]){
+      await page.setViewportSize({width,height:886});
+      await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+      await draftButton.click();
+      await confirmation.getByText(config.name,{exact:true}).waitFor();
+      await confirmation.getByRole('button',{name:'Cancel',exact:true}).click();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      assert.equal(await draftButton.evaluate(el=>el===document.activeElement),true);
+    }
+    assert.equal(writes.length,0);
+    await draftButton.click();
+    await confirm.click();
+    await page.getByRole('alert').getByText('Publishing failed. Try again.',{exact:true}).waitFor();
+    assert.equal(await draftRow.getByText('Draft',{exact:true}).isVisible(),true);
+    await draftButton.click();
+    await confirm.click();
+    await draftRow.getByText('Active',{exact:true}).waitFor();
+    assert.equal(await draftButton.count(),0);
+    assert.equal(new URL(page.url()).pathname,bannerList);
+    const dtcWrite = {channel:'dtc',action:'publish',id:campaignId,revision:4,data:config};
+    assert.deepEqual(writes,[dtcWrite,dtcWrite]);
+
+    await page.goto(origin+'/brand/analytics?channel=amazon');
+    const switchStart = performance.now();
+    await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Banner',exact:true}).click();
+    await draftRow.getByText('Draft',{exact:true}).waitFor();
+    console.log(`Saved Banner name and state painted in ${direct}/${Math.round(performance.now()-switchStart)} ms (direct/side navigation)`);
+    await draftButton.click();
+    await confirm.click();
+    await draftRow.getByText('Active',{exact:true}).waitFor();
+    assert.deepEqual(writes[2],{...dtcWrite,channel:'amazon'});
+
+    canWriteConfig=false;
+    await page.reload();
+    await row(incomplete.name).getByText('Draft',{exact:true}).waitFor();
+    assert.equal(await publish(incomplete.name).count(),0);
+  } finally {
+    await browser.close();
+  }
+});
 
 test('Default Banner stays first and saves the full Creative only after Save succeeds', async () => {
   const browser = await chromium.launch({ channel: 'chrome' });

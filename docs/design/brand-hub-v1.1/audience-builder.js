@@ -70,7 +70,7 @@
   }
 
   const actions=new Map();
-  window.createCampaignAudience = ({sample,draft,setDraft,panel,btn,destinationError=()=>'',active,live,survey=false,renderSurface,onLiveUpdate}) => {
+  window.createCampaignAudience = ({sample,draft,setDraft,panel,btn,destinationError=()=>'',active,live,survey=false,renderSurface,onLiveUpdate,nameConflict,onNameChange}) => {
     const host=window.Hub;
     const H={...host,render:renderSurface||(()=>host.render()),action(id,callback){
       const handlers=actions.get(id)||{};
@@ -82,7 +82,17 @@
     let products=sample.products,coupons=sample.coupons,registered=false;
     let filterSections=standardFilters;
     let state;
-    const createGroup = c => newGroup(groupsOf(c),live.enabled(c));
+    function createGroup(c) {
+      const groups=groupsOf(c), isRegistered=live.enabled(c);
+      const group=newGroup(groups,isRegistered);
+      const name=c.name?.trim();
+      if(!survey&&isRegistered&&c.id==='new'&&!groups.length&&name){
+        const suffix=' audience';
+        const prefix=name.slice(0,100-suffix.length).replace(/[\uD800-\uDBFF]$/,'').trimEnd();
+        group.name=prefix+suffix;
+      }
+      return group;
+    }
     const sampleFilters=new Map([...standardFilters.flatMap(([,items])=>items),['batch','Batch','single']].map(([id,label,type])=>{
       const evidence=catalog.filters.find(row=>row.id===id);
       return [id,{label,type,operators:operatorsByType[type],values:evidence?.values||[],available:Boolean(evidence?.available)}];
@@ -245,8 +255,10 @@
       else if(!registered&&result&&result.matching===(result.excluded||0))notice='<p class="small muted" role="status">No households match your filters</p>';
       else if(!result&&issue==='unavailable')notice='<p class="small muted">Data Not Available</p>';
 
+      const duplicate=nameConflict?.(c,group);
       const nameInput=field('Audience Name','<input maxlength="100" data-input="ab-name" '+address+
-        ' value="'+h(group.name)+'"'+(loading?' readonly aria-busy="true"':'')+(checked&&issue==='name'?' aria-invalid="true"':'')+'>');
+        ' value="'+h(group.name)+'"'+(loading?' readonly aria-busy="true"':'')+
+        (duplicate||checked&&issue==='name'?' aria-invalid="true"':'')+(duplicate?' aria-describedby="mx-banner-validation"':'')+'>');
       const fields=registered?'<div class="ab-rule-fields">'+nameInput+cardScope(group,checked,loading)+'</div>':
         '<div class="ab-card-head">'+nameInput+'<div class="ab-result" aria-live="polite"><dl>'+
         metric('Final Households',count(result?.error?null:result?.final))+'</dl></div></div>';
@@ -452,10 +464,12 @@
       const c=draft(), index=groupIndex(c,el), group=groupsOf(c)[index];
       group.name=el.value;
       setDraft(c);
+      onNameChange?.(c,group);
       const name=audienceName(group,index);
       const card=el.closest('[data-audience-card]');
       card.setAttribute('aria-label',name);
       if(el.value.trim())el.removeAttribute('aria-invalid');
+      if(el.getAttribute('aria-describedby')==='mx-banner-validation'&&!nameConflict?.(c,group))el.removeAttribute('aria-describedby');
       if(registered&&liveSurface()){
         scheduleLive(c);
         updateLiveSummary(c);

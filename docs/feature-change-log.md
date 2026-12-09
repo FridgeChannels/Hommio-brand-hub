@@ -5306,3 +5306,14 @@
 2026-12-09 · F03 编辑页标准地址回归先失败。4180 受控 Chromium 点击编辑页的 Preview，实际地址仍带 mode 和 id，与指定地址不符。
 2026-12-09 · F03 编辑页标准地址实现。编辑页和列表共用 Settings Preview 导航状态，额外记下入口，以返回正确编辑页或列表。旧的带食谱 ID 深链继续读取。消费者接口说明已同步。
 2026-12-09 · F03 编辑页标准地址实操及验证。4180 VOLTERRA DTC 的 Orange Equinox 点击后在指定无参数地址出现，刷新及返回实操通过，试改描述时 Preview 置灰、丢弃后恢复。点击 942 ms，刷新 1105／1099 ms，含浏览器开销。7 项食谱 Chromium、66 项 Vitest、类型、语法及差异检查通过。
+
+2026-12-09 · F14 从 Banner 列表发布草稿。按用户要求在 Draft 行的 Manage 直接显示 Publish，沿用 12 月 9 日的发布确认与成功后读回列表约定。已登记开发清单与本版范围。发布使用已保存配置和版本，覆盖确认、取消、缺项、权限及失败重试。
+2026-12-09 · F14 列表发布回归先失败。4180 的受控 Chrome 读取已保存草稿，Manage 无 Publish，按钮可见性断言按预期失败。
+2026-12-09 · F14 列表发布实现。`magnets.js` 在可写的正式草稿行增加 Publish，共用确认弹窗、发布接口与列表读回。确认后提交已保存的配置及修订版本，缺少必填资料时给出编辑入口，服务端失败时在列表显示原因。
+2026-12-09 · F14 列表发布实操。4180 VOLTERRA DTC 四条实际草稿均可见 Publish。实点 Peach Dusk 后在列表取消确认，草稿状态保持 Draft。实际直达与侧栏切入计时见开发清单，首次直达超过 1 秒。
+2026-12-09 · F14 列表发布验证。`node --test --test-concurrency=1 docs/design/brand-hub-v1.1/banner-creative.check.cjs` 五项通过，覆盖 DTC／Amazon、缺图、失败重试、只读权限、桌面和 150% 缩放。41 项关联 Vitest、类型检查、脚本语法与差异检查通过。真实品牌只实测确认与取消，提交和状态读回用受控数据验证。
+2026-12-09 · F14 Banner Audience Name 不可重名。按用户补充，在同品牌同渠道的保存草稿和发布中校验。更新 12 月 7 日固定 Audience 1 的默认值，保留历史读回，登记开发清单和本版范围。
+2026-12-09 · F14 Audience Name 回归先失败。API 接受已有名称，隔离 PostgreSQL 未拒绝同名写入，4180 Chrome 发布重名时缺少回到 Audience 的操作，三项测试均按预期失败。
+2026-12-09 · F14 Audience Name 实现。`admin-campaigns-live.ts` 为草稿和发布的命名组返回字段冲突，数据库迁移在活动事务内检查并发写入。`magnets.js` 和 `audience-builder.js` 为新建场景建议名称，重名后回到对应输入或由列表确认框打开 Audience。
+2026-12-09 · F14 Audience Name 实操。4180 VOLTERRA DTC 中四条原草稿已经 Active。打开 Peach Dusk 的 Audience 正常读回历史 Audience 1，直达／列表至 Audience 为 615／805 ms，含浏览器操作。未提交的新建表单填写 Citrus launch 后显示 Citrus launch audience。未编辑或重新发布实际活动。
+2026-12-09 · F14 Audience Name 验证。42 项定向 Vitest、2 项隔离 PostgreSQL、7 项 4180 Chrome、类型、脚本语法和差异检查通过。覆盖两渠道、重名、发布与返回输入、原名称读回及修改重试。迁移未应用共享库。扩展 Audience 布局用例的 Add Filter 底色断言仍失败，加载本次修改前的受众编辑脚本后同样复现。

@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
+const { readFileSync, readdirSync } = require('node:fs');
 const { resolve } = require('node:path');
 const { test } = require('node:test');
 const { PGlite } = require('@electric-sql/pglite');
@@ -8,6 +8,37 @@ const migration = readFileSync(resolve(__dirname, '../../supabase/migrations/202
 const functionStart = migration.indexOf('create or replace function public.hommio_save_campaign(');
 const functionEnd = migration.indexOf('create table public.hommio_campaign_survey_completion');
 assert.ok(functionStart >= 0 && functionEnd > functionStart, 'Campaign persistence SQL must exist in the migration.');
+
+test('Banner audience names stay unique across saved configurations in one brand and channel', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`create table public.hommio_campaign(id uuid primary key default gen_random_uuid(),
+      customer_id bigint, channel text, draft_payload jsonb, sn_groups jsonb, audience_groups jsonb);`);
+    const groups = (...names) => names.map((name,index)=>({id:`rule-${index}`,name}));
+    const draft = (...names) => ({audienceGroups:groups(...names)});
+    const insert = async (brand,channel,names) => (await db.query(
+      'insert into public.hommio_campaign(customer_id,channel,draft_payload) values ($1,$2,$3) returning id',
+      [brand,channel,draft(...names)])).rows[0].id;
+    const first = await insert(824,'dtc',['Early Access']);
+    const historical = await insert(824,'dtc',['Early Access']);
+    const directory = resolve(__dirname,'../../supabase/migrations');
+    const files = readdirSync(directory).filter(name=>name.endsWith('_hommio_banner_audience_names.sql'));
+    for (const file of files) await db.exec(readFileSync(resolve(directory,file),'utf8'));
+    const collision = {code:'23505',constraint:'hommio_banner_audience_name_unique'};
+    await assert.rejects(insert(824,'dtc',['\tEARLY ACCESS  ']),collision);
+    await assert.rejects(insert(824,'dtc',['VIP','vip']),collision);
+    assert.ok(await insert(824,'amazon',['Early Access']));
+    assert.ok(await insert(825,'dtc',['Early Access']));
+    await db.query('update public.hommio_campaign set draft_payload=$2 where id=$1',[historical,draft('Another group')]);
+    await db.query('update public.hommio_campaign set draft_payload=$2 where id=$1',[first,draft('Early Access')]);
+    await assert.rejects(db.query('update public.hommio_campaign set sn_groups=$2 where id=$1',[first,groups('Another group')]),collision);
+    await db.query('update public.hommio_campaign set sn_groups=$2,draft_payload=null where id=$1',[first,groups('Early Access')]);
+    await assert.rejects(insert(824,'dtc',['early access']),collision);
+    await assert.rejects(db.query('update public.hommio_campaign set audience_groups=$2 where id=$1',[historical,groups('Early Access')]),collision);
+  } finally {
+    await db.close();
+  }
+});
 
 test('DTC Campaign drafts preserve published Banner content until the same brand publishes again', async () => {
   const db = new PGlite();

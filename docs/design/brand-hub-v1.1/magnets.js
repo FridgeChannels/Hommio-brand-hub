@@ -261,7 +261,7 @@
     const winter = {...newCampaign('CMP-010'),name:'Winter welcome',priority:5,conditions:[condition('activity','First tap')],overrides:{screen:'A warm welcome.'}};
     return [morning,weekend,winter];
   }
-  const liveCampaign = {data:null, error:'', pending:false, options:null, optionsError:'', loadingOptions:false, writing:false, drafts:new Map()};
+  const liveCampaign = {data:null, error:'', listPublishError:'', pending:false, options:null, optionsError:'', loadingOptions:false, writing:false, drafts:new Map()};
   const campaignEndpoint = '/api/admin/campaigns';
   function bannerErrorMessage(message){
     if(typeof message!=='string'||!message)return 'Could not load banners.';
@@ -276,7 +276,9 @@
       ...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json',...H.setup?.headers('publish')},body:JSON.stringify(body)})
     });
     const data=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(response.status===401?'Sign in to view banners.':bannerErrorMessage(data.error));
+    if(!response.ok)throw Object.assign(new Error(response.status===401?'Sign in to view banners.':bannerErrorMessage(data.error)),{
+      code:data.code,audienceGroupId:data.audienceGroupId
+    });
     return data;
   }
   const campaignCountLabel = count=>count==null?'—':number(count);
@@ -308,6 +310,11 @@
   H.afterRender(()=>{
     if(!liveFulfillment)return;
     loadBannerProduct();
+    const conflict=ui.audienceNameConflict;
+    if(conflict?.focus&&conflict.campaignId===ui.cKey&&ui.step===1){
+      const input=document.querySelector('[data-input="ab-name"][data-id="'+CSS.escape(conflict.groupId)+'"]');
+      if(input&&!input.readOnly){input.focus();conflict.focus=false;}
+    }
     const load=document.querySelector('[data-mx-campaign-load]');
     if(load&&!liveCampaign.pending&&!liveCampaign.error)void readLiveCampaigns(load.dataset.mxCampaignLoad).then(()=>H.render());
     if(document.querySelector('[data-mx-campaign-options]')&&!liveCampaign.loadingOptions&&!liveCampaign.optionsError) {
@@ -491,7 +498,7 @@
   const table = (cols,body)=>'<div class="table-scroll" role="region" tabindex="0" aria-label="Fulfillment records"><table class="data-table"><thead><tr>'+H.columnHeaders(cols)+'</tr></thead><tbody>'+body+'</tbody></table></div>';
   const tr = (cells,path='',listItem=false,pinned=false)=>'<tr '+(pinned?'data-list-pinned ':'')+(listItem?'data-list-item ':'')+(path?'data-do="mx-go" data-path="'+h(path)+'"':'')+'>'+cells.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
   const ui = {batchId:'',tab:'Overview',editing:false,cardQuery:'',cardPage:0,cKey:'',step:0,manage:false,
-    filters:{},preview:null, error:'', newSession:false};
+    filters:{},preview:null, error:'',audienceNameConflict:null,newSession:false};
   const orderFor = () => ordersByBatch[ui.batchId];
   const onCampaign = () => H.ctx.path.startsWith(campaignsPath);
   const workKey = () => 'mx.draft.'+ui.cKey;
@@ -561,6 +568,13 @@
   }
   const campaignAudience=audienceSample?window.createCampaignAudience({
     sample:audienceSample,draft,setDraft,panel,btn,destinationError,
+    nameConflict:(c,group)=>ui.audienceNameConflict?.campaignId===c.id&&ui.audienceNameConflict.groupId===group.id,
+    onNameChange:(c,group)=>{
+      const conflict=ui.audienceNameConflict;
+      if(conflict?.campaignId!==c.id||conflict.groupId!==group.id)return;
+      ui.audienceNameConflict=null;
+      if(ui.error===conflict.message){ui.error='';document.getElementById('mx-banner-validation')?.remove();}
+    },
     live:{enabled:registeredAudience,catalog:()=>audienceLoad?.catalog?.filters,
       batches:()=>Array.isArray(audienceLoad?.batches)?audienceLoad.batches:audienceLoad?.batches?.batches||[],
       batchStatus:()=>audienceLoad?.batchStatus,products:()=>audienceLoad?.resources?.[0]?.products||[],
@@ -604,19 +618,26 @@
     }
     H.toast('Draft saved in this browser.');
   }
-  async function writeCampaign(action,c) {
+  async function writeCampaign(action,c,{fromList=false}={}) {
     if(!c||liveCampaign.writing)return;
     liveCampaign.writing=true;
     const setup=H.setup?.capture('publish');
     ui.error='';
+    ui.audienceNameConflict=null;
+    if(fromList)liveCampaign.listPublishError='';
     H.render();
     try {
       const editing=action==='draft'||action==='publish';
-      const saved=await campaignRead('',{action,id:c.id==='new'?null:c.id,revision:c.revision,data:editing?liveDraftData(c):{}});
+      const data=fromList?c.savedDraft:(editing?liveDraftData(c):{});
+      const saved=await campaignRead('',{action,id:c.id==='new'?null:c.id,revision:c.revision,data});
       for(const id of [c.id,saved.id])liveCampaign.drafts.delete(id);
       if(action==='publish'&&saved.status==='published'&&await H.setup?.complete('publish',saved.id,setup))return;
-      await readLiveCampaigns(editing?saved.id:'');
-      if(editing){
+      if(fromList){
+        H.close();
+        liveCampaign.data=null;
+        liveCampaign.error='';
+      }else await readLiveCampaigns(editing?saved.id:'');
+      if(editing&&!fromList){
         if(action==='publish')H.close();
         if(onCampaign()&&ui.cKey===c.id){
           ui.cKey=saved.id;ui.manage=action==='publish';ui.step=ui.manage?3:ui.step;
@@ -626,8 +647,20 @@
       H.toast(({draft:'Draft saved.',publish:'Banner published.',pause:'Banner paused.',resume:'Banner resumed.',end:'Banner ended.'})[action]);
     } catch(error) {
       H.close();
-      ui.error=error.message;
-      if(!onCampaign()||!ui.cKey)H.toast(error.message);
+      const nameTaken=error.code==='banner_audience_name_taken';
+      if(fromList&&H.ctx.path===campaignsPath){
+        if(nameTaken)showListPublishIssue(c,error.message,true);
+        else liveCampaign.listPublishError=error.message;
+      }
+      else {
+        ui.error=error.message;
+        if(nameTaken&&onCampaign()&&ui.cKey===c.id){
+          const group=c.audienceGroups?.find(group=>group.id===error.audienceGroupId)||c.audienceGroups?.[0];
+          if(group)ui.audienceNameConflict={campaignId:c.id,groupId:group.id,message:error.message,focus:true};
+          selectCampaignStep(1);
+        }
+        if(!onCampaign()||!ui.cKey)H.toast(error.message);
+      }
     } finally {
       liveCampaign.writing=false;H.render();
     }
@@ -1379,6 +1412,7 @@
         H.empty('No banners yet','Create a banner to show on matching cards.',createCampaign);
       return H.head({title:H.campaignsLabel,desc:'Banner positions depend on the card. Preview a banner to see positions #1–#'+maxBannerPositions+'.',
         ...listControls('campaigns',{statuses:['Active','Scheduled','Draft','Paused','Ended'],dates:true,action:createCampaign})})+
+        (liveCampaign.listPublishError?'<div class="mx-validation" role="alert">'+h(liveCampaign.listPublishError)+'</div>':'')+
         '<section class="panel">'+
         (defaultRow||rows.length?table([
           [H.campaignsLabel,'The saved name of the banner. Select it to view the banner.'],
@@ -1395,14 +1429,17 @@
             (liveFulfillment&&c.audienceMode==='all'?chip('All cards'):c.conditions.map(r=>chip(liveFulfillment?liveConditionValue(r):r.val)).join(''));
           const path=campaignsPath+'/'+c.id+(c.localOnly?'?preview=local':'');
           const sampleId=liveFulfillment?'':'<small class="mx-meta">'+h(c.id)+'</small>';
+          const manage=canPublishFromList(c)?H.button('Publish','mx-list-publish',{attrs:{
+            'aria-label':'Publish '+(c.name||'Untitled banner'),'data-id':c.id,disabled:liveCampaign.writing
+          }}):H.actionMenu(c.name,...statusButtons(c));
           return tr(['<div>'+route(c.name||'Untitled banner',path)+(c.localOnly?badge('Browser draft'):'')+
             (mixedNames?mock(seedNameScope(c)):'')+sampleId+'</div>',
-            tags,matchedMagnets,badge(c.status,c.status==='Ended'?'info':'neutral'),date(c.updated),H.actionMenu(c.name,...statusButtons(c))],path,true);
+            tags,matchedMagnets,badge(c.status,c.status==='Ended'?'info':'neutral'),date(c.updated),manage],path,true);
         }).join('')):emptyList)+H.listFooter(rows.length+Number(Boolean(defaultRow)),'banner')+'</section>';
     }
     if (id!=='new' && !browserDraft && !campaign(id)) return notFound(H.campaignsLabel,campaignsPath,'View banners');
     if(ui.cKey!==id) {
-      ui.cKey=id;ui.error='';ui.step=0;
+      ui.cKey=id;ui.error='';ui.audienceNameConflict=null;ui.step=0;
       ui.manage=id!=='new' && !browserDraft && campaign(id).status!=='Draft';
       if (ui.manage) ui.step=reviewStep;
       if(liveFulfillment){
@@ -1413,6 +1450,32 @@
       }
     }
     return wizard();
+  });
+  function canPublishFromList(c) {
+    return canWriteBannerConfig()&&c?.status==='Draft'&&!c.localOnly;
+  }
+  function showListPublishIssue(c,message,audience=false) {
+    const path=campaignsPath+'/'+c.id+(audience?'?step=audience':'');
+    H.dialog('Resolve before publishing','<p>'+h(message)+'</p>',
+      btn('Cancel','mx-close')+link(audience?'Edit Audience':'Edit draft',path,'primary'));
+  }
+  H.action('mx-list-publish',el=>{
+    if(H.ctx.path!==campaignsPath||liveCampaign.writing)return;
+    const c=campaign(el.dataset.id);
+    if(!canPublishFromList(c))return;
+    const issue=!c.savedDraft||browserAudience(c)?'Complete the saved draft before publishing.':
+      basicError(c)||creativeError(c)||(Date.parse(edge(c,'end')+'Z')<=Date.now()?'Set an end time in the future.':'');
+    if(issue){
+      showListPublishIssue(c,issue);
+      return;
+    }
+    showListPublishConfirmation(c.name,'data-id="'+h(c.id)+'" data-revision="'+h(c.revision)+'"');
+  });
+  H.action('mx-list-confirm-publish',el=>{
+    if(H.ctx.path!==campaignsPath||liveCampaign.writing)return;
+    const c=campaign(el.dataset.id);
+    if(!canPublishFromList(c)||String(c.revision)!==el.dataset.revision)return;
+    void writeCampaign('publish',c,{fromList:true});
   });
   function statusButtons(c) {
     const verbs={Active:['Pause','End'],Scheduled:['Pause','End'],Paused:['Resume','End']};
@@ -1474,7 +1537,7 @@
     const sections=[basic,audienceEditor,creative,review];
     const body=ui.step===1&&audienceLoading?campaignAudience.render(c,false,audienceLoading,Boolean(audienceLoad?.catalogError)):sections[ui.step](c);
     const footer=ui.manage?'':wizardFooter(c);
-    return head+steps+(ui.error?'<div class="mx-validation" role="alert">'+h(ui.error)+'</div>':'')+body+footer;
+    return head+steps+(ui.error?'<div id="mx-banner-validation" class="mx-validation" role="alert">'+h(ui.error)+'</div>':'')+body+footer;
   }
   function wizardFooter(c) {
     const step=ui.step;
@@ -1934,7 +1997,7 @@
     if(editingDefault())defaultCreative.draft=c;
     else setDraft(c,options);
   }
-  const canEditDefault=()=>liveFulfillment&&window.brandAccount?.access?.canWriteConfig===true;
+  const canWriteBannerConfig=()=>liveFulfillment&&window.brandAccount?.access?.canWriteConfig===true;
   function createDefaultDraft(state,banner) {
     state.updatedAt=banner.updatedAt??null;
     state.draft={...campaignEditorFields({name:'Default Banner',banner}),id:'default',
@@ -1942,7 +2005,7 @@
   }
   H.page(defaultCreativePath,()=>{
     const heading=H.head({title:'Default Banner',back:H.backLink('Back to banners',campaignsPath)});
-    if(!canEditDefault())return heading+H.empty('Editing unavailable','A user with permission to edit banners can change the Default Banner.');
+    if(!canWriteBannerConfig())return heading+H.empty('Editing unavailable','A user with permission to edit banners can change the Default Banner.');
     if(defaultCreative?.channel!==H.channel())defaultCreative={channel:H.channel()};
     if(!defaultCreative.draft)return heading+(defaultCreative.error
       ?'<p role="alert">'+h(defaultCreative.error)+'</p>'+btn('Try again','mx-default-retry')
@@ -1971,7 +2034,7 @@
   });
   H.action('mx-default-retry',()=>{defaultCreative.error='';H.render();});
   H.action('mx-default-replace',()=>{
-    if(canEditDefault())H.go(defaultCreativePath);
+    if(canWriteBannerConfig())H.go(defaultCreativePath);
   });
   H.action('mx-default-cancel',()=>H.go(campaignsPath));
   H.action('mx-default-preview',()=>{
@@ -1981,7 +2044,7 @@
   });
   H.action('mx-default-save',()=>{
     const c=creativeDraft(),state=defaultCreative;
-    if(creativeError(c)||bannerEditor().candidate||!canEditDefault())return;
+    if(creativeError(c)||bannerEditor().candidate||!canWriteBannerConfig())return;
     void workOnCreative('Saving Default Banner…',async()=>{
       const {defaultBanner}=await campaignRead('/default-banner',{updatedAt:state.updatedAt,imageUrl:c.bannerArtwork,
         background:c.bannerBackground,ctaLabel:bannerActionLabel(c.bannerCta),destinationType:destinationType(c),
@@ -2370,6 +2433,11 @@
   function batchChecks() {
     const vals=bValues();
     return Object.keys(vals).filter(k=>!usable(k,vals[k]));
+  }
+  function showListPublishConfirmation(name,attrs) {
+    H.dialog('Publish this banner?','<p><strong>'+h(name)+'</strong></p>'+
+      '<p>Once published, this banner will appear on matching magnets during the scheduled dates.</p>',
+      btn('Cancel','mx-close')+btn('Confirm publish','mx-list-confirm-publish',attrs,'primary'));
   }
   H.action('mx-publish',()=>{
     if(liveFulfillment && !onCampaign())return H.toast('Batch experience publishing awaits the banner scope decision.');

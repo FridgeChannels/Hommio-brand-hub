@@ -60,6 +60,44 @@ it("reads saved campaigns on the shared schema before draft metadata has been in
 
 const endpoint = "/api/admin/campaigns";
 
+it("rejects duplicate Banner audience names in the current brand and channel on save and publish", async () => {
+  const first = "87000000-0000-4000-8000-000000000001";
+  const second = "87000000-0000-4000-8000-000000000002";
+  const group = "87000000-0000-4000-8000-000000000003";
+  const url = "https://testing.supabase.co";
+  const writes: string[] = [];
+  const db = createClient(url, "test", { global: { fetch: async (input) => {
+    const request = new URL(String(input));
+    if (request.pathname.endsWith("/hommio_campaign")) {
+      expect(request.searchParams.get("customer_id")).toBe("eq.824");
+      const rows = request.searchParams.get("channel") === "eq.dtc"
+        ? [{id:first,draft_groups:[{name:"  Early Access  "}],sn_groups:[{name:"Live audience"}]}] : [];
+      return Response.json(rows);
+    }
+    writes.push(request.pathname);
+    return Response.json({id:second});
+  } } });
+  mocks.identify.mockResolvedValue(824);
+  mocks.authorizeWrite.mockResolvedValue(undefined);
+  mocks.db.mockReturnValue(db);
+  const data = {priority:3,audienceMode:"groups",audienceVersion:"sn-v1",audienceGroups:[{id:group,name:"early access"}]};
+  const rejected = {status:409,payload:{error:"This audience name is already in use. Enter a different name.",
+    code:"banner_audience_name_taken",audienceGroupId:group}};
+  for (const action of ["draft", "publish"]) {
+    await expect(getLiveCampaigns(endpoint,"POST",{id:second,revision:1,action,data})).resolves.toEqual(rejected);
+  }
+  expect(writes).toHaveLength(0);
+  await expect(getLiveCampaigns(endpoint,"POST",{id:second,revision:1,action:"draft",
+    data:{...data,audienceGroups:[{id:group,name:"live audience"}]}})).resolves.toEqual(rejected);
+  await expect(getLiveCampaigns(endpoint,"POST",{id:second,revision:1,action:"draft",
+    data:{...data,audienceGroups:[{name:"Test audience"},{id:group,name:"test audience"}]}})).resolves.toEqual(rejected);
+  expect(writes).toHaveLength(0);
+  await expect(getLiveCampaigns(endpoint,"POST",{id:first,revision:1,action:"draft",data})).resolves.toMatchObject({status:200});
+  await expect(getLiveCampaigns(endpoint,"POST",{id:second,revision:1,action:"publish",data},"",{},"amazon")).resolves.toMatchObject({status:200});
+  expect(writes).toHaveLength(2);
+
+});
+
 it("keeps draft activity links and verifies every group destination against card delivery before publication", async () => {
   const good="https://brand.example/events/summer", blocked="https://unverified.example/activity";
   const rpc=vi.fn().mockResolvedValue({data:{id:"saved"},error:null});

@@ -4074,3 +4074,25 @@ DTC 运营从 Products 打开 Sync products 时，显示当前店铺的最新已
 可开发。取代同日「For You 单选商品集」中保留 Hommio 推荐、价格及评分的决定。DTC 设置的单选框只允许当前活跃 Shopify 店铺、至少含一条本品牌同店铺有效 DTC 目录商品的集合。标题明确标为 (Mock) 的测试集合及空集合不可选。已同步集合和即时发现使用同一可用标准，选择后即保存。已经启用集合来源的品牌在集合下线或无有效成员时使用空态。核对 VOLTERRA 的 Home page 来源及发布状态、三个有效 VOLTERRA 集合和空的 Kitchen & Desk Magnets (Mock)，清理本品牌测试快照并恢复此前 Featured Flavors。以真实选中名绘制为一秒验收字段。
 
 2026-12-09 · F07 店铺专属集合排除（可开发）。VOLTERRA 明确要求 More 不使用当前店铺的 Home page 和 Kitchen 测试集合。按品牌、店铺、Shopify Collection GID 排除，日后发现或重选时继续生效。Shopify 中相同名称的其他店铺集合照常通过可用性核对。两组在 Shopify 改名为 BEST SELLERS 与 NEW ARRIVALS，按原有 ID 更新快照，保留商品与顺序。
+
+### 2026-12-09 · F14 从 Banner 列表发布草稿（可开发）
+
+DTC 和 Amazon 有配置写入权限的运营可在 Banner 列表的 Manage 列直接看到已保存 Draft 行的 Publish 按钮。点击后在列表确认指定 Banner 的发布，取消无写入。确认后用已保存的配置和版本发布，成功在原列表读回 Active 或 Scheduled。缺项提示可进入对应草稿编辑，服务端错误在列表提示并保留操作。既有 Review 发布入口沿用。
+
+| 可执行性 | 结论 |
+| --- | --- |
+| 已保存配置与权限 | 通过。复用列表行的已保存草稿和版本、现有写权限与发布接口。首屏不增加请求，服务端沿用排期、商品、受众与版本校验。 |
+| 验收 | 4180 验证草稿 Manage 内的按钮、取消、缺项、失败重试及发布状态读回，覆盖 DTC／Amazon、只读权限、窄窗口及缩放。以草稿名称与状态绘制记录真实列表直达／侧栏切入。 |
+
+验收记录。4180 VOLTERRA DTC 四条实际草稿均显示 Publish。点 Peach Dusk 的 Publish 后确认弹窗显示同名对象，取消后保持 Draft。实际列表直达三次为 2530／923／811 ms，侧栏切入为 436 ms，均含应用内浏览器操作耗时。首次高于 1 秒目标。受控 Chrome 的草稿名称与状态直达／侧栏切入为 142／63 ms，DTC／Amazon 的确认提交、失败重试与 Active 读回使用测试数据。
+
+### 2026-12-09 · F14 Banner Audience Name 不可重名（可开发）
+
+同品牌、同渠道的 Banner 受众名称在保存草稿及发布时不得重复。比对忽略大小写和首尾空白，涵盖自身的多个受众及其他 Banner 的已存草稿和已发布设置。编辑原 Banner 可保留自己的名称。历史重名数据继续可读，修改并保存或发布时须取不同名称。新建 Banner 默认使用其 Banner 名称加 Audience，取代固定 Audience 1 的默认值，输入框保留 100 字符上限。Banner 与 Survey 继续使用共用界面。
+
+| 可执行性 | 结论 |
+| --- | --- |
+| 保存和发布 | 通过。列表和 Review 共用服务端校验。当前渠道仅在写入带名称的受众时读取其他配置，数据库在写事务内拒绝并发重名。 |
+| 提示与验收 | 编辑器定位 Audience Name，列表发布冲突时可直达对应 Audience。验证 DTC／Amazon、同名及空白大小写、自身保留、旧数据读回、失败后修改和桌面缩放。真实草稿名称直达／步骤和列表切入记录可见耗时。 |
+
+验收记录。真实 VOLTERRA DTC 的四条 Banner 为 Active，以 Peach Dusk 已存 Audience 1 计时，4180 直达／列表至 Audience 为 615／805 ms。实际新表单显示 Citrus launch audience。冲突、修改后保存和发布失败反馈使用受控数据测试。数据库迁移在隔离 PostgreSQL 验证，未应用到共享库。

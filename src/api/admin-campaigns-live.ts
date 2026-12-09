@@ -18,6 +18,41 @@ import { bannerImageUrl, hasCampaignBanner, resolveDefaultBanner } from "./for-y
 const endpoint = "/api/admin/campaigns";
 const audienceEndpoint = endpoint + "/audience";
 
+const audienceNameTaken = "banner_audience_name_taken";
+
+function audienceNameConflict(res: ServerResponse, groupId: unknown) {
+  json(res, 409, { error: "This audience name is already in use. Enter a different name.",
+    code: audienceNameTaken, audienceGroupId: typeof groupId === "string" ? groupId : null });
+}
+
+function namedGroups(value: unknown): { id?: unknown; key: string }[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(group => {
+    const key = typeof group?.name === "string" ? group.name.trim().toLowerCase() : "";
+    return key ? [{ id: group.id, key }] : [];
+  });
+}
+
+async function conflictingAudienceName(customerId: number, channel: Channel, id: unknown, payload?: Record<string, unknown>) {
+  const groups = namedGroups(payload?.audienceGroups);
+  if (payload?.audienceMode !== "groups" || !groups.length) return;
+  const { data, error } = await getSupabase().from("hommio_campaign")
+    .select("id,creation_key,draft_groups:draft_payload->audienceGroups,sn_groups,audience_groups")
+    .eq("customer_id", customerId).eq("channel", channel);
+  if (error) throw error;
+  const names = new Set<string>();
+  for (const row of data ?? []) {
+    if (row.id === id || (!id && payload.creationKey && row.creation_key === payload.creationKey)) continue;
+    for (const savedGroups of [row.draft_groups, row.sn_groups, row.audience_groups]) {
+      for (const group of namedGroups(savedGroups)) names.add(group.key);
+    }
+  }
+  for (const group of groups) {
+    if (names.has(group.key)) return group;
+    names.add(group.key);
+  }
+}
+
 async function checkActivityLinks(customerId: number, channel: Channel, payload?: Record<string, unknown>) {
   const groups = Array.isArray(payload?.audienceGroups) ? payload.audienceGroups : [];
   const targets = [payload?.banner, ...groups.map(group => group?.experience)];
@@ -332,6 +367,10 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         }
         banner.ctaLabel = label.trim() || "Shop now";
       }
+      if (changesConfiguration) {
+        const conflict = await conflictingAudienceName(customerId, channel, body.id, payload);
+        if (conflict) return audienceNameConflict(res, conflict.id);
+      }
       if (body.action === "publish") await checkActivityLinks(customerId, channel, payload);
       if (body.action === "publish" && req.headers?.["x-setup-context"]) finishAttempt = await setupAttempt(req, res, customerId, channel, "publish");
       if (finishAttempt) await assertGuidedBatchTargets(customerId, channel, payload);
@@ -349,6 +388,9 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
     await finishAttempt?.("failed").catch(() => {});
     const code = error && typeof error === "object" && "code" in error ? error.code : null;
     if (error instanceof AuthError) errorJson(res, error.statusCode, error.message);
+    else if (code === "23505" && error && typeof error === "object" && "hint" in error && error.hint === audienceNameTaken) {
+      audienceNameConflict(res, "details" in error ? error.details : null);
+    }
     else if (code === "P0002") errorJson(res, 404, "Campaign not found in this channel.");
     else if (code === "55000") errorJson(res, 409, toErrorMessage(error, "The campaign changed."));
     else if (["22023","P0001"].includes(String(code))) errorJson(res, 400, toErrorMessage(error, "Check the campaign configuration."));

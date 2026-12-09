@@ -1971,3 +1971,7 @@ Review import 沿用最新商品表格。来自 Shopify 的 Draft 行显示 Draf
 2026-12-09 · F07 For You 仅显示可用 Shopify 商品集（可开发）。取代同日单选规则与商品集混排，保留选中即保存。过滤空、缺有效目录成员和明确标为 Mock 的集合。见开发清单。
 
 2026-12-09 · F07 记录 VOLTERRA 的 Home page 与 Kitchen 测试集合排除，使用 Shopify 回读的 BEST SELLERS 和 NEW ARRIVALS。验收见开发清单。
+
+2026-12-09 · F14 从 Banner 列表发布草稿（可开发）。Manage 显示已保存草稿的 Publish。复用发布确认、服务端校验和状态读回，沿用 Review 发布入口。
+
+2026-12-09 · F14 Banner Audience Name 不可重名（可开发）。同品牌同渠道保存草稿和发布时校验名称，忽略大小写及首尾空白，历史记录可读。新建根据 Banner 名称建议受众名。校验错误定位 Audience Name。
