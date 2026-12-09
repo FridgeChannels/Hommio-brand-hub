@@ -198,9 +198,7 @@ function editorFields(model) {
       labelAttrs('recipe-name', 'Recipe Name', 'maxlength="80" placeholder="Enter recipe name" aria-required="true"')), true) +
     '<div class="recipe-field"><label class="field" for="recipe-image"><span>Recipe Image <small aria-hidden="true">Required</small></span></label>' +
     '<div id="recipe-image-controls"></div>' + error('recipe-image-error') + '</div>' +
-    '<div class="recipe-description">' + desc + '<div class="recipe-description-actions">' +
-    button('Generate with AI', 'recipe-generate-description', { size: 'sm' }) + '<span id="recipe-description-status" role="status"></span></div>' +
-    error('recipe-ai-error') + '<div id="recipe-ai-suggestion"></div></div>' +
+    desc +
     '<div class="recipe-field-pair">' +
     field('recipe-time', 'Total Time (minutes)', input('recipe-time', 'totalTime', model.totalTime,
       labelAttrs('recipe-time', 'Total Time (minutes)', 'type="number" min="1" step="any" placeholder="e.g. 15" aria-required="true"')), true) +
@@ -228,11 +226,20 @@ function drawImageControls(context) {
 function rowHeader(title, key, index, count, inline = false) {
   const row = { key };
   const label = title.toLowerCase();
-  const size = inline ? 'sm' : undefined;
-  const moveVariant = inline ? 'secondary' : 'ghost';
-  const moveUp = rowButton('Move up', 'recipe-up', row, { size, variant: moveVariant, attrs: { disabled: index === 0, 'aria-label': 'Move ' + label + ' up' } });
-  const moveDown = rowButton('Move down', 'recipe-down', row, { size, variant: moveVariant, attrs: { disabled: index === count - 1, 'aria-label': 'Move ' + label + ' down' } });
-  const remove = rowButton('Remove', 'recipe-delete', row, { size, variant: 'danger', attrs: { 'aria-label': 'Remove ' + label } });
+  const appearance = (glyph, name, disabled) => ({
+    iconOnly: inline,
+    icon: inline ? glyph : undefined,
+    attrs: { 'aria-label': name, title: inline ? name : undefined, disabled },
+  });
+  const moveUp = rowButton('Move up', 'recipe-up', row, {
+    variant: 'ghost', ...appearance('arrow-up', 'Move ' + label + ' up', index === 0),
+  });
+  const moveDown = rowButton('Move down', 'recipe-down', row, {
+    variant: 'ghost', ...appearance('arrow-down', 'Move ' + label + ' down', index === count - 1),
+  });
+  const remove = rowButton('Remove', 'recipe-delete', row, {
+    variant: 'danger', ...appearance('close', 'Remove ' + label),
+  });
   const actions = inline
     ? '<div class="recipe-row-actions">' + (index > 0 ? moveUp : '') + (index < count - 1 ? moveDown : '') + remove + '</div>'
     : H.actionMenu(title, moveUp, moveDown, remove);
@@ -552,39 +559,6 @@ H.action('recipe-remove-image', () => {
   editor.upload = {};
   setError('recipe-image', '');
   drawImageControls(editor);
-  edited();
-});
-
-H.action('recipe-generate-description', el => {
-  const context = editor;
-  const data = context.data;
-  el.disabled = true;
-  byId('recipe-description-status').textContent = 'Generating…';
-  byId('recipe-ai-error').hidden = true;
-  byId('recipe-ai-suggestion').replaceChildren();
-  void request(context.channel, '', { action: 'description', title: data.title,
-    ingredients: data.ingredients.map(row => row.name), instructions: data.instructions.map(row => row.description) }).then(result => {
-    if (editor !== context) return;
-    if (!result.description) throw new Error('The description service did not return a suggestion. Try again.');
-    context.suggestion = result.description;
-    byId('recipe-ai-suggestion').innerHTML = '<div class="recipe-suggestion"><strong>Suggested description</strong><p>' + h(result.description) + '</p>' +
-      button('Use description', 'recipe-use-description', { size: 'sm' }) + ' ' + button('Dismiss', 'recipe-dismiss-description', { size: 'sm', variant: 'ghost' }) + '</div>';
-  }).catch(problem => {
-    if (editor !== context) return;
-    const alert = byId('recipe-ai-error');
-    alert.textContent = problem.message;
-    alert.hidden = false;
-  }).finally(() => {
-    if (editor !== context) return;
-    byId('recipe-description-status').textContent = '';
-    el.disabled = false;
-  });
-});
-H.action('recipe-dismiss-description', () => { byId('recipe-ai-suggestion').replaceChildren(); byId('recipe-description').focus(); });
-H.action('recipe-use-description', () => {
-  byId('recipe-description').value = editor.data.description = editor.suggestion;
-  byId('recipe-ai-suggestion').replaceChildren();
-  byId('recipe-description').focus();
   edited();
 });
 
