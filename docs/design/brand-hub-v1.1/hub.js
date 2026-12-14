@@ -57,6 +57,9 @@
   const baseRoute='/brand/analytics';
   const fileMode=location.protocol==='file:' || !(location.pathname==='/'||location.pathname.startsWith('/brand/'));
   const hostedWorkspace = new URL(document.baseURI).pathname === '/brand-ui-assets/';
+  const bannerMock = document.documentElement.dataset.bannerMock === 'workspace';
+  const bannerMockEntry = document.querySelector('meta[name="hommio-banner-mock"]');
+  const bannerRoute = /^\/brand\/magnets\/campaigns(?:[/?]|$)/;
   function readLocation(){
     const raw=location.hash.startsWith('#/brand/') ? location.hash.slice(1) : location.pathname.startsWith('/brand/') ? location.pathname+location.search : baseRoute+location.search;
     const u=new URL(raw,'https://prototype.local');
@@ -288,11 +291,11 @@
     const {name,showSingle}=subject&&typeof subject==='object'?subject:{name:subject};
     return actionPopover(name?'Actions for '+name:'Actions',commands,{showSingle});
   }
-  function actionPopover(label,commands,{labeled=false,showSingle=false}={}){
+  function actionPopover(label,commands,{labeled=false,showSingle=false,buttonOptions}={}){
     const items=commands.filter(Boolean);
     if(!items.length||items.length===1&&!showSingle)return items[0]||'';
     const id='hub-actions-'+(++nextActionMenuId);
-    const trigger=labeled?button(label,'shell-actions',{variant:'ghost',size:'sm',icon:'chevron-down',
+    const trigger=labeled?button(label,'shell-actions',{variant:'ghost',size:'sm',...buttonOptions,icon:'chevron-down',
       attrs:{'aria-label':label,'aria-expanded':'false','aria-controls':id,'data-popover-align':'start'}}):
       '<button type="button" class="icon-btn" data-do="shell-actions" aria-label="'+h(label)+
       '" aria-expanded="false" aria-controls="'+id+'">'+icon('ellipsis',18)+'</button>';
@@ -501,7 +504,10 @@
   const H=window.Hub={ctx,h,get,set,emptySelectOption,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,backLink,goBack,providerText,providerConnectedLink,listFooter,filterList,columnHeader,columnHeaders,actionMenu,head,headingTitle,pageSearch,badge,mockTag,empty,render,go,href,toast,close,campaignsLabel,communityLabel,loadError,easternScheduleField,requiredMark,
     dialog:(...args)=>displayOverlay('modal',...args),drawer:(...args)=>displayOverlay('drawer',...args),
     beforeNavigate:fn=>{navigationGuards.add(fn);},
-    choiceMenu:(label,...commands)=>actionPopover(label,commands,{labeled:true}),
+    choiceMenu:(subject,...commands)=>{
+      const {label,...buttonOptions}=typeof subject==='string'?{label:subject}:subject;
+      return actionPopover(label,commands,{labeled:true,buttonOptions});
+    },
     action:(name,fn)=>actions.set(name,fn),page:(prefix,fn)=>routes.set(prefix,fn),afterRender:fn=>hooks.push(fn)};
   H.action('shell-close',close);
   H.action('shell-actions',trigger=>openActionMenu(trigger));
@@ -824,6 +830,7 @@
   function go(path, allowedToLeave=false, pageState){
     if(typeof path!=='string'||!path.startsWith('/brand/'))return;
     if(!allowedToLeave&&navigationGuard?.(()=>go(path,true,pageState)))return;
+    if((bannerMock || bannerMockEntry) && bannerMock !== bannerRoute.test(path)){location.assign(href(path));return;}
     if(document.body.hasAttribute('data-preview-document')&&path.split('?')[0]!=='/brand/settings/preview'){location.assign(href(path));return;}
     const previous=ctx.path;
     const fromMobileMenu=document.body.classList.contains('nav-open');

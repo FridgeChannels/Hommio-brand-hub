@@ -5715,3 +5715,146 @@
 - 根因。Toki 完成确认返回 rewardAmount，发放服务只持久化状态和回执编号，报表无实发金额。用户要求修复。
 - 红测及实现。确认金额写入和月报金额两项先失败，再增加历史只读租约和回执金额列。定向 Vitest 20 项通过，包括拒绝不匹配回执且不触发供应商发奖。类型和差异检查通过。
 - 共享库及浏览器。应用迁移并用同店连接只读回查，4 条确认回执全部读回实发分值，合计 45。4180 VOLTERRA DTC 直达与侧栏均显示 Points issued 45，未重新提交完成。以 45 可见为终点，浏览器外部观测直达 4134 ms、侧栏 2001 ms，均未达 1 秒。应用代码未发布到线上。
+
+## 2026-12-14 · AI Banner F04-A / F04-B
+
+- 需求。保留 F14 手动创建、预览和发布，在现有列表添加目标生成和基于确认时间节点的推荐，统一草稿、审核和发布。核对 12 月 9 日预览日志移除及受众、默认图规则。
+- 规格。已在 development-list.md 和 this-version.md 登记。沿用 F14 一个主目的地，候选可多选，确认节点由品牌设置。AI 草稿局部重生成取代 12 月 2 日直接替换，原手工入口不变。
+- 失败测试。npm test -- tests/banner-ai.test.ts 找不到服务模块。新增 banner-ai.check.cjs 对生成入口、键盘、同稿恢复和手动回退验收，首次 Chrome 启动异常，继续排查。
+- 隔离库红测。node --test tests/banner-ai-db.check.cjs 缺迁移文件。npm run dev 的 tsx 管道及直接 dev.mjs 的 4180 监听均被 EPERM 拒绝，Chrome 缺 Mach 端口权限。
+- 实现。新增 banner-ai.ts、迁移、接口和同进程定时扫描，复用生成底图与 F14 草稿 RPC，更新 hommio-schema.md。模型只选目录键，受众未确定留空。隔离库与三项服务测试已通过，首次类型检查发现图片背景联合类型，已收窄，待复测。
+- 浏览器红测。独立 Playwright 标签以内存路由载入本仓库页面及受控数据，820px 已见 Winter launch，Create with AI 定位超时，确认入口缺失。该方式不启动额外服务。
+- 前端。banner-ai.js、banner-ai.css、index.html 及 magnets.js 接入输入、进度、推荐与通知、共用编辑器、预览、局部更新与排队保存。受控浏览器 820/1280/1920 首个名称可见 101/71/57 ms，空白禁用、键盘生成、改名重载、采用同一草稿与服务异常手动回退通过。定向 Vitest 49 项与类型检查通过。继续验收局部恢复、提醒、忽略和提交断线。
+- 扩展红测。无当前商品时重生成名称被误阻断，已回退到原生成商品；局部接受／恢复、稍后提醒和忽略通过。模拟提交已生效、响应中断后只显示 Failed to fetch，未回查正式状态，排期结果验收失败。
+- 发布断线增加会话操作记录、按原 ID 回查与禁止未知结果重发。发现受控排期响应没有模拟正式行 startsAt、首次 Scheduled 文本是隐藏筛选项，补足接口样本并限定断言在可见表体，保留唯一提交断言。新增红测复现原横图不能直接存成 3:4 素材，及移除 draft_payload.ai 会绕过关联检查。
+- 排期回查、3:4 原始合成、关联身份不可移除均通过。50 项 Vitest、3 项数据库和 typecheck 通过。补测无已选受众时旧人群编辑器自动勾选 All，红测 all != batches。AI 新组改为空批次，品牌明确选择后再预估，修复预估选择器对顶层容器的依赖，并接整卡预览。
+- 浏览器通过空批次、明确选 All、12 个匹配磁贴、选择目录商品、预览和保存标题。新增 worker 红测，任务在模型后才创建活动，未验证中途修订，3 项中 2 项失败。提前分配草稿并按原修订号完成。
+- worker 用原创建键预留活动，生成完成后按预留修订保存，失败重试先查已写入结果。3 项 worker 测试及类型检查通过。审核现状只能在正式提交时发现下架商品，新增 reviewResults 校验测试因无实现失败。
+- 审核。受控页面先未发现下架提示，再增加当前商品、资产、受众、重叠排期、默认图与优惠核对。已实测阻断、恢复、Publish Now 选择与取消、确认排期及断线回查。对 12 月 9 日「F14 Banner Display & Default Banner Rules」在有 AI Banner 的组合按新需求追加例外，已登记规格，手工验收保持不变。
+- 首页、整卡及 SN 预览。新增消费者测试先缺末尾默认图，后由 includeDefault 统一标记 AI 组合及已审文案，19 个消费端测试通过。类型检查发现空数组推断过窄，按 ForYouModel 声明。时间建议与同时间已有投放抑制的两条新测试已复现缺口。
+- 复用 workspace-time 解析 AI 本地时间，显式偏好优先；同目标同商品同范围且已全时段覆盖的活动不重复推荐。修正测试替身错误引用仅一次读取的实现，保留原断言。9 项服务测试与类型检查通过。
+- Playwright 受控数据通过保存失败保留及重试、进度离开返回、澄清保留、实际立即提交与排期模拟回查。检查表单时发现重生成控件和字段分离，输入后来源标签未变化，新增断言等待 Brand Edited 超时。继续补齐就近标签和默认图切换。
+- 就近放置重生成与来源标签，恢复上个字段值不触及其他字段。默认图从当前渠道读取，编辑区可切回草稿，完整投放组合交给 For You 预览。受控浏览器重跑通过切图、即时标记、失败重试、两种发布确认和同一请求恢复。
+- 2026-12-14 · F04-A / F04-B 最终本地回归。npm run typecheck 通过。npm test -- tests/banner-ai{,-worker}.test.ts tests/dashboard/{campaign-banner,admin-campaigns,live-campaigns-read,banner-creative,audience-builder,profile-preview,profile-preview-session}.test.ts tests/consumer/card-first-read.test.ts 共 82 项通过。node --test tests/banner-ai-db.check.cjs tests/dashboard/{campaign-dtc-db,profile-preview-db}.check.cjs 共 4 项通过。git diff --check 通过。
+- Playwright 以内存路由执行 banner-ai.check.cjs 的页面操作，首条 Banner 名 253/93/74 ms，已存草稿名直达/推荐进入 59/50 ms，生成步骤直达/列表恢复 68/62 ms，详见开发清单。再次 npm run dev 仍被禁止建立 tsx 管道，未应用共享迁移，当前环境未配置 OPENAI_API_KEY。真实 4180、正式模型、调度、消费者预览及真实发布未验收。
+
+### 2026-12-14 · F04-A / F04-B 本机交互样例
+
+- 需求与规格。当前数据库 Data API 无法读取 AI 队列表。按用户要求先用 mockdata 评估交互。沿用同日 AI Banner 步骤和手工行为，增加本机样例启动选项，覆盖原入口、草稿、预览和模拟确认。已登记开发清单和本版范围。
+- 红测。4180 原 Create with AI URL 在干净 Chromium 中未出现 Sample data，`node --test docs/design/brand-hub-v1.1/banner-ai-mock.check.cjs` 在首个状态断言失败。
+- 实现。沿用 4180 `npm run dev`，以 `HOMMIO_BANNER_MOCK=1` 开启 Banner 样例工作区。原地址载入现有页面，浏览器提供样例目录、受众、队列、推荐及草稿响应。Channel 与样例写入分开存放，页面标明 Sample data，发布确认只修改浏览器样例。
+- 复验。本机 Chromium 实点生成、自动保存、刷新读回、全量 120 张样例卡、展开 For You、立即发布和列表回读。另一条实点推荐采用、局部重生成及 DTC → Amazon 隔离。样例浏览器拦截全部 /api/，实测零请求。3 条关联浏览器检查、33 项 Vitest、typecheck 与差异检查通过。样例模式已在 4180 运行。
+- 补充需求。按 Audience 区域批注，在样例生成时一并拟定名称、批次和条件，并按渠道样例卡计算匹配数。补齐之前的空批次占位，保留已保存的选择。开发清单与本版范围已登记。
+- 红测。4180 样例浏览器从新草稿进入 Audience 后，等待蓝莓样例的 24 张匹配磁贴超时，确认当前没有按样例数据生成受众。
+- 实现。banner-ai-mock.js 以渠道、批次和口味偏好样例记录生成 Audience，等同条件计数按同一批数据重算并对跨组重复匹配去重。banner-ai.js 在草稿说明来源，手改后收起原建议提示。兼容升级早期自动创建的空批次占位，保留其 ID 和现有目的地。
+- 验收。用户原 4180 样例草稿刷新后可见 Blueberry fans、B01 已选、Flavor Preference／Is any of／Blueberry、24 张匹配，自动保存成功。Chromium 样例用例验证柠檬在同批 12 张、全渠道 66 张，Amazon 建议 B02／28 张，旧草稿和已手改受众分别读回；820 px 的 150% 缩放无整页横滚。3 条样例浏览器用例及既有 AI 流程回归通过，22 项 Vitest、typecheck、语法和差异检查通过。
+
+### 2026-12-14 · F04-A / F04-B 完整可编辑 AI Banner 草稿
+
+- 用户确认完整流程以已填好、可编辑的草稿为交付。已在开发清单和本版范围明确 Basic、Audience、Experience 与 Review 的字段、建议优先级、自动保存和品牌发布确认。此条细化同日 AI Banner 和样例 Audience 条目，保留样例环境。本轮同步规格，代码与验收状态沿用已有记录。
+
+### 2026-12-14 · F04-A / F04-B 新 Banner 站内提醒样例
+
+- 需求。按用户请求复刻新 Banner 提醒。已查阅同日 F04-A / F04-B 和本机样例记录。沿用推荐通知与草稿关联，增加样例主动生成提醒和日期入口，写入开发清单及本版范围。
+- 红测。4180 Chromium 中主动生成后未见第二条未读提醒，Banner 列表找不到 Add campaign date。两个浏览器检查均在对应入口断言失败。
+- 实现。banner-ai.js 和 banner-ai.css 在顶部通知铃铛展示未读数，抽屉显示新草稿或推荐的名称、时间和状态，打开同一草稿或审核页。banner-ai-mock.js 在草稿保存时发出样例提醒，按渠道保存已读及稍后时间，并复用同一推荐和草稿。Banner 列表增加 Add campaign date。
+- 验收。4180 Chromium 实点主动生成、读通知、原草稿、日期确认、抽屉打开时到点送达、重复确认去重、稍后重新送达、刷新和忽略。用户当前标签可见通知抽屉与已有推荐。5 条关联浏览器检查、19 项 Vitest、typecheck 和差异检查通过。继续使用浏览器样例，无业务 API 请求。
+
+### 2026-12-14 · F04-B Banner 列表常驻样例推荐
+
+- 用户批注取代「新 Banner 站内提醒样例」。将推荐固定在样例 Banner 列表上方，删除通知、日期、延后及忽略交互。已登记开发清单及本版范围。
+- 红测。4180 样例列表仍显示 Add campaign date，常驻推荐浏览器检查在移除入口的断言失败。
+- 实现。删除 Banner 通知抽屉、铃铛、提醒动作和 Add campaign date，旧推荐日期书签回 Banner 列表。样例每渠道复用一张推荐，绑定原有样例时保留草稿 ID。发布确认与排期沿用现有步骤。
+- 验收。当前内置浏览器原有 Weekend tasting 推荐显示在表格上方，右上角只有 Sample data。4180 Chromium 核对采用、跨日期刷新、模拟发布后仍能打开同一 Banner，且无业务 API 请求。5 条相关浏览器用例和类型检查通过。推荐名称直达 98 ms，从侧栏返回 56 ms。
+
+- 用户批注。推荐卡按钮直达原草稿编辑，沿用常驻样例推荐的同一记录。已写入开发清单与本版范围。
+- 红测与实现。旧推荐卡点击仍进详情，直达编辑浏览器检查先失败。按钮保留 View Recommendation 及原样式，待采用复用采用动作，已采用草稿和已发布 Banner 按原 ID 直接打开各自页面。
+- 复验。内置浏览器实点 View Recommendation，直接显示 Weekend tasting 的 Basic 和可编辑 Banner name。5 条 Chromium 检查覆盖首次采用、再次打开和已发布，推荐进入已存草稿名 58 ms，typecheck 与差异检查通过。
+
+### 2026-12-14 · F04-A / F04-B AI 草稿共用 Banner 编辑器
+
+- 用户要求编辑页只提供预填字段和常规编辑功能，移除常驻 Preview 等额外模块。开发清单和本版范围取代同日草稿的独立 AI 编辑区块、固定预览和局部重生成交互。保留同一个已保存草稿和常规审核发布。
+- 红测。4180 Chromium 从 Generate Campaign 打开预填草稿，发现 5 个额外元素，浏览器检查在共享编辑器断言失败。
+- 实现。`magnets.js` 用普通四步编辑器呈现 AI 草稿，将标题和描述放在素材表单内。`banner-ai.js` 与 `banner-ai.css` 移除常驻预览和额外 AI 编辑区块，仅在保存或发布检查需要处理时显示反馈。样例浏览器检查覆盖表单内编辑、刷新保存与审核确认。
+- 验收。内置浏览器逐步查看原 `Weekend tasting` 新版表单，确认受众、标题、描述和 Review 都有值，四步都没有常驻 Consumer Preview。`node --test docs/design/brand-hub-v1.1/banner-ai-mock.check.cjs docs/design/brand-hub-v1.1/banner-ai.check.cjs docs/design/brand-hub-v1.1/banner-creative.check.cjs` 共 11 条通过，包含模拟发布、保存错误重试和手动 Banner 回归。`npm run typecheck` 和 `git diff --check` 通过。各步实测记录在开发清单，真实账户数据待验。
+
+### 2026-12-14 · F14 Banner Save draft 始终可点击
+
+- 用户要求 Banner 编辑器内 Save draft 始终可点。开发清单和本版范围已登记，沿用草稿校验、图片失败反馈和发布确认，调整原先忙碌时禁用按钮的行为。
+- 红测。4180 Chromium 暂停图片解码，复现 Creative 的 Save draft 按钮被禁用。该检查先失败。
+- 实现。`magnets.js` 保持共享编辑器的 Save draft 按钮可用。保存请求在当前草稿的图片任务完成后继续，重复点击用现有提示反馈进度。同一草稿的保存写入只执行一次。更新手动和 AI Banner 浏览器检查。
+- 验收。4180 Chromium 模拟名称缺失、图片解码暂停和草稿响应暂停，确认提示、图片就绪后自动保存和连续点击只写一次。`node --test` 运行 `banner-creative.check.cjs`、`banner-ai-mock.check.cjs` 和 `banner-ai.check.cjs` 共 11 条通过，两条针对四步和桌面窗口的检查追加复跑通过。`npm run typecheck` 和 `git diff --check` 通过。首屏字段耗时见开发清单。
+
+### 2026-12-14 · F04-B 多条 Banner 推荐与展示条件
+
+- 用户提供 Klaviyo 堆叠卡片参考，要求定义多条推荐的展示和出现、消失条件。核对现有列表只显示首条推荐，样例发布后仍常驻。提案记录在开发清单和本版范围，确认后替代此前的发布后常驻规则。
+- 用户确认实施。开发清单及本版范围标为可开发，取代同日「Banner 列表常驻样例推荐」和「推荐卡直接编辑」的发布后保留规则。样例沿用原草稿 ID，首轮展示不接数据库。
+- 红测。4180 Chromium 打开原样例推荐，下一条推荐按钮数量为 0，新增验收先失败。
+- 实现。`banner-ai.js` 和 `banner-ai.css` 呈现当前推荐及堆叠边缘，用已有 Banner 列表识别草稿、去重并按有效期排序，按品牌和渠道记住当前卡。`banner-ai-mock.js` 一次补齐三条本地样例，保留已有草稿 ID。发布状态和有效期驱动退场，刷新不补回已处理样例。
+- 验收。内置浏览器实际切换推荐和打开原草稿，并确认已排期的 Weekend tasting 只出现在表格。`node --test docs/design/brand-hub-v1.1/banner-ai-mock.check.cjs docs/design/brand-hub-v1.1/banner-ai.check.cjs docs/design/brand-hub-v1.1/banner-creative.check.cjs` 12 项通过。`npm run typecheck`、修改脚本的 `node --check` 和 `git diff --check` 通过。首屏时间及桌面窗口实测见开发清单。
+
+### 2026-12-14 · F04-B 推荐卡真实层数与 Discard
+
+- 用户要求堆叠显示真实推荐数量，并让品牌主动忽略某条推荐。登记开发清单和本版范围，忽略仅改变推荐区，原草稿及已采用状态保留。
+- 红测。4180 Chromium 从列表打开样例，原卡片找不到 Discard，新增层数及忽略用例失败。
+- 实现。推荐界面的每个背层对应一条未展开推荐。Discard 在样例记录及现有推荐结果中保存首次忽略时间，按关联草稿过滤，保持草稿和采用状态，失败时保留卡片。更新 `banner-ai.js`、`banner-ai.css`、`banner-ai-mock.js`、`src/services/banner-ai.ts` 及数据说明。
+- 验收。内置浏览器实际看到 2 / 2 对应主卡加一个背层，View Recommendation 与 Discard 并列。`node --test docs/design/brand-hub-v1.1/banner-ai-mock.check.cjs docs/design/brand-hub-v1.1/banner-ai.check.cjs docs/design/brand-hub-v1.1/banner-creative.check.cjs` 13 项通过。`npm run typecheck` 和修改脚本的 `node --check` 通过，浏览器实测详见开发清单。
+
+### 2026-12-14 · F14 Banner 创建入口合并
+
+- 用户批注要求把 Banner 列表右上角两个创建入口合成一个展开按钮。保持原入口文案和目标页面。登记开发清单和本版范围。
+- 红测。4180 Chromium 本机列表找不到可展开的 Create Banner 按钮，合并入口检查先失败。
+- 实现。`magnets.js` 在 Banner 页头复用 `hub.js` 展开菜单，菜单分别指向原手动和 AI 路径。空列表共用页头菜单，无 AI 权限时继续走手动链接。
+- 验收。内置浏览器复查折叠与展开状态。`node --test docs/design/brand-hub-v1.1/banner-ai-mock.check.cjs docs/design/brand-hub-v1.1/banner-ai.check.cjs docs/design/brand-hub-v1.1/banner-creative.check.cjs` 14 项通过，无 AI 权限专项通过。`npm run typecheck`、`node --check` 和 `git diff --check` 通过。另两条旧列表断言分别受东部时区日期和 Manual 标签影响，与内存中恢复的旧入口行为复现一致。
+
+### 2026-12-14 · F04-A AI Banner 创建文案和说明
+
+- 用户批注要求以 Banner 替换 Campaign，把 AI 生成范围移到目标标题下方，并移除底部的独立说明卡。开发清单和本版范围已登记。
+- 红测。4180 Chromium 打开 AI 创建页，找不到 Create Banner with AI 标题，新的页面检查按预期失败。
+- 实现。`banner-ai.js` 把说明设在目标标题与输入框之间，并移除原 AI will prepare 卡片。AI 生成、审核和排期的可见文案在 `banner-ai.js` 与 `magnets.js` 统一为 Banner。使用同一表单和草稿流程。
+- 验收。内置浏览器核对新标题、目标问题下的说明和 Generate Banner 按钮。`node --test docs/design/brand-hub-v1.1/banner-ai-mock.check.cjs docs/design/brand-hub-v1.1/banner-ai.check.cjs docs/design/brand-hub-v1.1/banner-creative.check.cjs` 14 项通过，包含本机样例创建和审核确认。`npm run typecheck`、脚本语法检查和 `git diff --check` 通过。
+
+### 2026-12-14 · F04-A / F04-B Creative 移除标题和描述输入
+
+- 用户批注要求删除 AI 草稿 Creative 的 Headline 与 Description 输入。已登记开发清单和本版范围，取代「AI 草稿共用 Banner 编辑器」中素材表单编辑这两项的决定。草稿内容和 Review 仍沿用原数据。
+- 红测。4180 Chromium 生成样例草稿并进入 Creative，检查发现两个需删除的输入，新增断言先失败。
+- 实现。`magnets.js` 移除 Creative 的两个输入及对应编辑分支，Review 只显示已有文案。`banner-ai.js` 移除对这两个字段的发布前必填检查，缺少文案时发布确认使用 Banner 名称。
+- 验收。内置浏览器打开原 Blueberry fan spotlight 草稿，Creative 首项为 Banner type，可进入 Review。`node --test docs/design/brand-hub-v1.1/banner-ai-mock.check.cjs docs/design/brand-hub-v1.1/banner-ai.check.cjs docs/design/brand-hub-v1.1/banner-creative.check.cjs` 14 项通过，确认 CTA 保存、原文保留与旧稿发布。`npm run typecheck`、脚本语法检查和 `git diff --check` 通过。
+
+### 2026-12-14 · F04-B 推荐卡上线建议文案
+
+- 用户批注要求在推荐卡正文展示英文上线建议、主题、目标人群、商品及草稿准备说明。开发清单和本版范围已记录。
+- 红测。4180 Chromium 固定样例时间后发现推荐卡仍显示旧理由和商品标签，英文上线建议断言先失败。
+- 实现。`banner-ai.js` 从关联草稿读取排期、名称、商品和人群，在现有卡片展示两句英文正文。`banner-ai.css` 调整句子的层级，样例移除旧固定理由。
+- 验收。内置浏览器核对 Blueberry fan spotlight 卡片的英文正文、工作区时间、商品和人群。`node --test docs/design/brand-hub-v1.1/banner-ai-mock.check.cjs docs/design/brand-hub-v1.1/banner-ai.check.cjs docs/design/brand-hub-v1.1/banner-creative.check.cjs` 14 项通过。`npm run typecheck`、JS 语法检查和 `git diff --check` 通过。
+
+### 2026-12-14 · F04-A AI Banner brief 可选写作模板
+
+- 用户批注给出目标输入框下方的英文写作模板，以此替代原单行提示。开发清单和本版范围已登记。
+- 红测。4180 Chromium 创建页未找到 Need help writing your brief?，新增检查先失败。
+- 实现。`banner-ai.js` 和 `banner-ai.css` 在目标下方直接展示用户给出的英文模板。表单仍提交用户输入的目标，附加偏好和草稿逻辑复用已有流程。
+- 用户撤回模板，确认生成草稿只需 Marketing Goal。恢复原单行提示，撤回模板样式和专项断言，开发清单和本版范围标记为已撤回。
+- 复验。4180 Chromium 样例仅填写 Marketing Goal，成功生成并打开草稿。定向 `banner-ai-mock.check.cjs` 与 `git diff --check` 通过。
+
+### 2026-12-14 · F04-A 移除 AI Banner 目标下方单行提示
+
+- 用户批注删除目标下方指定提示句。本版范围和开发清单已登记。
+- 红测。4180 Chromium 显示原句，删除断言先失败。
+- 实现。`banner-ai.js` 移除提示行以及输入框对该提示的引用，继续关联上方生成范围说明。
+- 验收。4180 Chromium 确认提示消失，目标输入框直接打开 180 ms。仅填写目标后生成草稿及后续审核通过。JS 语法和 `git diff --check` 通过。
+
+### F14 · Banner Audience 保存和复用
+
+- 用户批注要求设计保存和选择已配置受众的交互。方案登记为待确认。现有 Saved Audience 接口可供接入，旧模板只保存部分规则，后续需核对批次范围、筛选和排除的完整回填，以及跨 Banner 的现有受众名校验。
+- 用户确认实现。范围改为可开发，Audience 沿用当前 Banner 名称，加载规则副本、另存和匹配数重算。
+- 红测。4180 样例 Banner Audience 的 Use saved audience 按钮数量为 0，新增浏览器断言先失败。
+- 实现。`audience-builder.js` 与 `magnets.js` 接入可搜索选择、另存和匹配数重算；`banner-ai-mock.js` 提供分渠道的样例保存与历史受众。正式 API 的 SN 分支复用现有模板表，隔离库验证范围、排除、重试和历史读取。
+- 验收。4180 的实际界面搜索并应用 Blueberry fans，批次和规则回填，Audience Summary 显示 24。保存、重新加载、跨渠道隔离及原模板保留由 `banner-ai-mock.check.cjs` 验证。定位并移除了 `banner-ai.js` 在离线编辑预览里多余的推荐请求，已有排除规则测试复验通过。相关 Banner 浏览器与隔离数据库测试合计 20 项通过，现有 Campaign API 36 项通过，类型检查通过。正式环境待应用迁移。
+- 2026-12-14 用户批注指出保存时重复输入 Audience Name。更新本版范围和开发清单，替代 F14 原方案的保存命名弹窗，改为点击即按上方名称保存。
+- 红测。4180 样例填空 Audience Name 后仍可打开旧保存弹窗，更新后的直接保存测试先失败。
+- 实现。`audience-builder.js` 以现有名称和规则直接保存，沿用原页反馈。未填名称时保存受众按钮不可提交，同一请求重试复用保存编号。
+- 验收。4180 样例在 `banner-ai-mock.check.cjs` 通过 8 项浏览器测试，覆盖原页保存、丢失回应后重试无重复和再次选用。名称直达及切入分别为 97 ms 和原 Audience 摘要 46 ms，保存成功提示 59 ms。类型检查、JS 语法和 `git diff --check` 通过。
+- 2026-12-14 用户批注要求超过 5 个已保存受众时加列表滚动。更新 F14 开发清单与本版范围，搜索结果按相同规则处理。
+- 红测。4180 Chromium 确认 7 条样例结果时，原列表没有自己的滚动范围。
+- 实现。`audience-builder.js` 按当前查询选出前 5 条及后续结果，`audience-builder.css` 让结果区滚动，并限制弹窗的视口高度。首批结果按实际内容撑开，适应规则摘要换行。
+- 验收。4180 Chromium 样例从点击到首条受众显示 84 ms，Audience 的匹配数直接打开／切入为 91／47 ms。820 px／150%、1440 px 和 1920 px 均可滚到第 7 条并保持搜索和底部操作可见，搜索缩至 5 条时恢复自然高度。`banner-ai-mock.check.cjs` 9 项通过，语法和类型检查通过。正式环境真实数据待验。

@@ -124,7 +124,8 @@ export async function serveStatic(
         '<script>if(!window.takeInitialRecipePreview){const frame=document.getElementById("preloaded-for-you");frame.src=frame.dataset.src}</script>' : "")) : html;
     const initialCampaignScript = initialCampaign?.channel === activeChannel
       ? `<script id="initial-banner-detail" type="application/json">${JSON.stringify(initialCampaign).replace(/</g,"\\u003c")}</script>` : "";
-    const shell = pageHtml.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}"><meta name="hommio-consumer-origin" content="${previewOrigin}">`)
+    const bannerMockEntry = process.env.NODE_ENV !== "production" && process.env.HOMMIO_BANNER_MOCK === "1";
+    const shell = pageHtml.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}"><meta name="hommio-consumer-origin" content="${previewOrigin}">${bannerMockEntry ? '<meta name="hommio-banner-mock" content="entry">' : ''}`)
       .replace('<script src="./workspace-context.js"></script>', () =>
         `<script id="brand-account" type="application/json">${account}</script><script>${context}</script>`)
       .replace("<!-- first business read -->", () => firstRead && `${initialCampaignScript}<script>${firstRead}</script>`)

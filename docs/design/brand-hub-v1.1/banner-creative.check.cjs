@@ -368,9 +368,11 @@ test('Creative lets an imported product without a purchase URL reach Review', as
   const creativeUrl = origin+'/brand/magnets/campaigns/'+campaignId+'?step=creative&channel=dtc';
   let products = [product];
   let saved;
+  let draftWrites = 0;
+  const draftResponse = Promise.withResolvers();
   try {
     await page.route('**/brand/magnets/campaigns/**', route=>route.fulfill({contentType:'text/html',body:html}));
-    await page.route('**/api/**', route=>{
+    await page.route('**/api/**', async route=>{
       const request=route.request();
       const path=new URL(request.url()).pathname;
       if(path==='/api/auth/me')return route.fulfill({json:{customer:{id:824},access:{canWriteConfig:true}}});
@@ -379,6 +381,7 @@ test('Creative lets an imported product without a purchase URL reach Review', as
       if(path.endsWith('/banner'))return route.fulfill({json:{imageUrl:dataUrl(image),alt:product.title}});
       if(path.endsWith('/campaigns')&&request.method()==='POST'){
         saved=request.postDataJSON();
+        if(++draftWrites===1)await draftResponse.promise;
         row.draft=saved.data;
         return route.fulfill({json:{id:campaignId}});
       }
@@ -390,6 +393,7 @@ test('Creative lets an imported product without a purchase URL reach Review', as
     await page.goto(creativeUrl);
     const picker=page.getByRole('combobox',{name:'Product',exact:true});
     const next=page.getByRole('button',{name:'Next',exact:true});
+    const save=page.getByRole('button',{name:'Save draft',exact:true});
     const warning=page.getByText('Add an HTTPS purchase URL in Products to continue.',{exact:true});
     const buttonText=page.getByRole('textbox',{name:'Button text',exact:true});
     await picker.selectOption({label:product.title});
@@ -401,6 +405,12 @@ test('Creative lets an imported product without a purchase URL reach Review', as
     await importedPack.waitFor();
     const directMs=Math.round(performance.now()-start);
     await page.getByRole('button',{name:'01 Basic Information',exact:true}).click();
+    const name=page.getByRole('textbox',{name:'Banner name',exact:true});
+    await name.clear();
+    await save.click();
+    await page.getByRole('alert').getByText('Give your draft a name before saving.',{exact:true}).waitFor();
+    assert.equal(draftWrites,0);
+    await name.fill(draft.name);
     const switched=performance.now();
     await page.getByRole('button',{name:'03 Creative',exact:true}).click();
     await importedPack.waitFor();
@@ -410,28 +420,46 @@ test('Creative lets an imported product without a purchase URL reach Review', as
       await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
       assert.equal(await warning.count(),0);
       assert.ok(await picker.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1));
+      assert.ok(await save.isEnabled());
+      assert.ok(await save.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1));
     }
     await page.setViewportSize({width:1259,height:886});
     await page.evaluate(()=>{document.documentElement.style.zoom=1;});
+    await page.evaluate(()=>{
+      const decode=window.createImageBitmap;
+      window.createImageBitmap=(...args)=>{
+        window.createImageBitmap=decode;
+        return new Promise(resolve=>{window.finishBannerDecode=()=>resolve(decode(...args));});
+      };
+    });
     await page.getByLabel('Upload Image',{exact:true}).setInputFiles({name:'banner.png',mimeType:'image/png',buffer:image});
-    await checkCreativeFrame(page.locator('[data-creative-image]'));
-    assert.equal(await page.getByRole('slider',{name:/Crop position/}).count(),0);
-    assert.equal(await next.isEnabled(),true);
-    await Promise.all([
-      page.waitForResponse(response=>response.request().method()==='POST'&&response.url().includes('/api/admin/campaigns?')),
-      page.getByRole('button',{name:'Save draft',exact:true}).click(),
-    ]);
+    await page.getByText('Preparing image…',{exact:true}).waitFor();
+    assert.ok(await save.isEnabled(),'Save draft remains enabled while the image is preparing');
+    await save.click();
+    await page.getByText('Saving draft after the image is ready…',{exact:true}).waitFor();
+    assert.equal(draftWrites,0);
+    const draftRequest=page.waitForRequest(request=>request.method()==='POST'&&request.url().includes('/api/admin/campaigns?'));
+    await page.evaluate(()=>window.finishBannerDecode());
+    await draftRequest;
+    assert.ok(await save.isEnabled(),'Save draft remains enabled during the save request');
+    await save.click();
+    await page.getByText('Saving draft…',{exact:true}).waitFor();
+    draftResponse.resolve();
+    await page.getByText('Draft saved.',{exact:true}).waitFor();
+    assert.equal(draftWrites,1);
     assert.equal(saved.action,'draft');
     assert.equal(saved.data.banner.productId,productId);
     assert.ok(saved.data.banner.imageUrl);
     assert.equal(saved.data.banner.ctaLabel,'Buy it now');
     assert.equal(saved.data.banner.detail,'$44.99');
     assert.equal(saved.data.banner.detailCaption,'Box of 12');
-    await page.getByText('Draft saved.',{exact:true}).waitFor();
     await page.goto(creativeUrl);
     await picker.waitFor();
     assert.equal(await picker.inputValue(),productId);
     assert.equal(await buttonText.inputValue(),'Buy it now');
+    await checkCreativeFrame(page.getByRole('region',{name:'Banner image preview'}).getByRole('img'));
+    assert.equal(await page.getByRole('slider',{name:/Crop position/}).count(),0);
+    assert.equal(await next.isEnabled(),true);
     await next.click();
     await page.waitForURL('**?step=review*');
     await page.getByText(product.title,{exact:true}).first().waitFor();
@@ -450,6 +478,7 @@ test('Creative lets an imported product without a purchase URL reach Review', as
     assert.equal(await page.getByRole('link',{name:'View Products',exact:true}).getAttribute('href'),'/brand/resources/products');
     assert.equal(await picker.count(),0);
   } finally {
+    draftResponse.resolve();
     await browser.close();
   }
 });

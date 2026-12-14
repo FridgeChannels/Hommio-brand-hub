@@ -1,3 +1,4 @@
+import {bannerAI, reviewResults} from "../services/banner-ai.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
 import { MAX_BANNER_POSITIONS, type Channel } from "../hommio/brand-console.js";
@@ -13,7 +14,7 @@ import { assertGuidedBatchTargets, setupAttempt } from "./setup-checklist-live.j
 import { assertRequestCanWriteConfig } from "./tenant-context.js";
 import { openExperiencePreview } from "./experience-preview.js";
 import { defaultBannerForChannel, readDefaultBanner, replaceDefaultBanner, saveDefaultCreative } from "../repositories/default-banner.repo.js";
-import { bannerImageUrl, hasCampaignBanner, resolveDefaultBanner } from "./for-you-data.js";
+import { bannerImageUrl, hasCampaignBanner, includeBrandDefault, resolveDefaultBanner } from "./for-you-data.js";
 
 const endpoint = "/api/admin/campaigns";
 const audienceEndpoint = endpoint + "/audience";
@@ -171,7 +172,7 @@ async function preview(req: IncomingMessage, res: ServerResponse, customerId: nu
   const delivered: Record<string, unknown>[] = delivery.data?.banners ?? [];
   const usesCampaign = hasCampaignBanner({banners:delivered,campaignIds:delivery.data?.campaignIds});
   const previewBanner = (banner: Record<string, unknown>, campaignId: string | null) => ({
-    campaignId, title: typeof banner.title === "string" && banner.title ? banner.title : card.brand, imageUrl: bannerImageUrl(banner.imageUrl), alt: banner.alt,
+    campaignId, ...(banner.includeDefault===true && {includeDefault:true}), title: typeof banner.title === "string" && banner.title ? banner.title : card.brand, imageUrl: bannerImageUrl(banner.imageUrl), alt: banner.alt,
     url: outbound(banner.url), ctaLabel: banner.ctaLabel,
   });
   const fallback = async () => previewBanner(await resolveDefaultBanner(customerId, channel, ids.length ? [] : delivered), null);
@@ -211,6 +212,13 @@ async function preview(req: IncomingMessage, res: ServerResponse, customerId: nu
     } else if (registered && !experiences.length) projectedBanners = ids.length ? remaining : banners;
   }
   if (projectedBanners && !projectedBanners.length) projectedBanners = [await fallback()];
+  const needsDefault=includeBrandDefault(banners);
+  const projectedDefault=projectedBanners && includeBrandDefault(projectedBanners);
+  if(needsDefault||projectedDefault){
+    const currentDefault=await fallback();
+    if(projectedDefault&&projectedBanners&&projectedBanners!==banners)projectedBanners.push(currentDefault);
+    if(needsDefault)banners.push(currentDefault);
+  }
   let consumerUrl: string | null = null;
   try { consumerUrl = consumerOrigin() + "/p/" + encodeURIComponent(card.sn); } catch { /* Preview data works without an external consumer origin. */ }
   json(res, 200, {
@@ -247,19 +255,26 @@ async function handleAudience(req: IncomingMessage, res: ServerResponse, pathnam
   }
   if (req.method === "GET") {
     if (resource === "" || resource === "/saved" || resource === "/coupons") {
+      if (resource === "/saved") res.setHeader("Cache-Control", "private, no-store");
       const starts = url.searchParams.get("startsAt");
       const time = starts ? Date.parse(starts) : Date.now();
       if (!Number.isFinite(time)) throw new Error("Choose a valid campaign start date.");
       const result = resource === "/coupons"
         ? await db.rpc(registered ? "hommio_sn_coupons" : "hommio_audience_coupons", { ...scope, p_at: new Date(Math.max(time, Date.now())).toISOString() })
-        : await db.rpc(resource === "/saved" ? "hommio_audience_templates" : "hommio_audience_catalog", scope);
+        : await db.rpc(resource === "/saved"
+          ? registered ? "hommio_banner_saved_audiences" : "hommio_audience_templates"
+          : "hommio_audience_catalog", scope);
       if (result.error) throw result.error;
       json(res, 200, result.data);
       return;
     }
   }
   if (req.method === "POST" && ["/preview", "/review", "/saved"].includes(resource)) {
-    if (resource === "/saved") await assertRequestCanWriteConfig(req, res);
+    if (resource === "/saved") {
+      await assertRequestCanWriteConfig(req, res);
+      if (registered && (req.headers["sec-fetch-site"] === "cross-site" || req.headers["content-type"]?.split(";")[0] !== "application/json"))
+        throw new AuthError("Same-origin JSON request required.", 403);
+    }
     const body = await readJsonBody<Record<string, unknown>>(req, 64_000);
     if (resource === "/preview" && registered && url.searchParams.get("mode") === "estimate") {
       const snapshot = body.snapshot;
@@ -278,7 +293,7 @@ async function handleAudience(req: IncomingMessage, res: ServerResponse, pathnam
       ? await db.rpc(registered ? "hommio_sn_preview" : "hommio_audience_preview", { ...scope, p_groups: body.groups })
       : resource === "/review"
         ? await db.rpc("hommio_audience_review_summary", { ...scope, p_data: body })
-        : await db.rpc("hommio_audience_save_template", { ...scope, p_template: body });
+        : await db.rpc(registered ? "hommio_banner_save_audience" : "hommio_audience_save_template", { ...scope, p_template: body });
     if (result.error) throw result.error;
     json(res, 200, result.data);
     return;
@@ -286,11 +301,68 @@ async function handleAudience(req: IncomingMessage, res: ServerResponse, pathnam
   errorJson(res, 405, "Method not allowed");
 }
 
+async function reviewBannerDraft(customer: number, channel: Channel, input: Record<string, unknown>) {
+  const db = getSupabase();
+  const payload = input.data as Record<string, unknown>;
+  if (!Array.isArray(payload?.audienceGroups) || !payload.ai || typeof input.id !== "string" || !isUuid(input.id)) {
+    throw new AuthError("Choose a saved AI draft.", 400);
+  }
+  const start = new Date(String(payload.startsAt)), end = new Date(String(payload.endsAt));
+  if (!(end > start && end.getTime() > Date.now())) throw new AuthError("Check the campaign dates.", 400);
+  const scope = {p_customer:customer, p_channel:channel};
+  const groups = payload.audienceGroups;
+  const banner = payload.banner as Record<string, unknown>;
+  const destinations = [banner, ...groups.map(g=>g.experience)];
+  const productIds = [...new Set(destinations.filter(d=>d?.destinationType==="product").map(d=>String(d.productId)))];
+  const offers = groups.flatMap(g=>g.experience?.couponId ? [g.experience.couponId] : []);
+  const [estimate, products, image, fallback, overlaps, coupons, links] = await Promise.all([
+    db.rpc("hommio_sn_preview", {...scope,p_groups:groups}),
+    listActiveCatalogProducts(customer,channel,productIds.filter(id=>isUuid(id))),
+    db.from("hommio_campaign_banner_asset").select("image_url").eq("customer_id",customer)
+      .eq("channel",channel).eq("image_url",banner.imageUrl).maybeSingle(),
+    readDefaultBanner(customer),
+    db.from("hommio_campaign").select("id",{count:"exact",head:true}).eq("customer_id",customer)
+      .eq("channel",channel).eq("status","published").neq("id",input.id)
+      .lt("starts_at",end.toISOString()).gt("ends_at",start.toISOString()),
+    offers.length ? db.rpc("hommio_sn_coupons",{...scope,p_at:new Date(Math.max(start.getTime(),Date.now())).toISOString()}) : null,
+    checkActivityLinks(customer,channel,payload).then(()=>true,()=>false)
+  ]);
+  if(image.error||overlaps.error||coupons?.error) throw new AuthError("Unable to verify this draft. Retry the checks.",503);
+  const valid = destinations.every(d=>d?.destinationType==="product"
+    ? products.some(p=>p.id===d.productId && (channel==="dtc" || publicUrl(p.url)))
+    : d?.destinationType==="activity" && publicUrl(d.url) && links);
+  return {checks:reviewResults({
+    reach:estimate.error?null:estimate.data?.unique??null, products:valid, asset:Boolean(image.data),
+    placement:Boolean(fallback.imageUrl)&&Number(payload.priority)>=1&&Number(payload.priority)<=MAX_BANNER_POSITIONS,
+    overlaps:overlaps.count??0, offers:coupons?offers.every(id=>coupons.data?.some((c:{id:string})=>c.id===id)):null
+  })};
+}
+
 export async function handleLiveCampaigns(req: IncomingMessage, res: ServerResponse, pathname: string, url: URL, customerId: number) {
   const channel = url.searchParams.get("channel") === "amazon" ? "amazon" : "dtc";
   const db = getSupabase();
   let finishAttempt: Awaited<ReturnType<typeof setupAttempt>> = null;
   try {
+    if (pathname === endpoint+"/ai") {
+      if (req.method!=="GET" && req.method!=="POST") throw new AuthError("Method not allowed",405);
+      if (req.method==="POST") {
+        await assertRequestCanWriteConfig(req,res);
+        if (req.headers["sec-fetch-site"]==="cross-site" || req.headers["content-type"]?.split(";")[0]!=="application/json")
+          throw new AuthError("Same-origin JSON request required.",403);
+      }
+      try {
+        const body=req.method==="POST"?await readJsonBody<Record<string,unknown>>(req,68_000):undefined;
+        if (body?.action==="validate") {
+          json(res,200,await reviewBannerDraft(customerId,channel,body));
+          return;
+        }
+        json(res,200,await bannerAI(customerId,channel,body,url.searchParams.has("options"),url.searchParams.get("id")??""));
+      } catch(e) {
+        if(e instanceof AuthError)throw e;
+        errorJson(res,503,"AI preparation unavailable. Your inputs are preserved. Try again later.");
+      }
+      return;
+    }
     if (pathname === audienceEndpoint || pathname.startsWith(audienceEndpoint + "/")) {
       await handleAudience(req, res, pathname, url, customerId, channel);
     } else if (req.method === "POST" && pathname === endpoint + "/experience-preview") {
@@ -386,6 +458,12 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
       if (changesConfiguration) {
         const conflict = await conflictingAudienceName(customerId, channel, body.id, payload);
         if (conflict) return audienceNameConflict(res, conflict.id);
+      }
+      if (body.action==="publish" && payload?.ai) {
+        if (!body.id || payload.audienceVersion!=="sn-v1" || !banner?.imageUrl || !banner.ctaLabel)
+          throw new AuthError("Complete the saved Banner before publishing.",400);
+        const preview=await db.rpc("hommio_sn_preview",{p_customer:customerId,p_channel:channel,p_groups:payload.audienceGroups});
+        if(preview.error||!preview.data?.unique)throw new AuthError("Verify a non-empty audience before publishing.",400);
       }
       if (body.action === "publish") await checkActivityLinks(customerId, channel, payload);
       if (body.action === "publish" && req.headers?.["x-setup-context"]) finishAttempt = await setupAttempt(req, res, customerId, channel, "publish");

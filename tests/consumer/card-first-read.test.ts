@@ -294,3 +294,18 @@ it("serves the current DTC first Banner from the configured public media bucket 
   expect(res.end).toHaveBeenCalledWith(Buffer.from(image));
   expect(supabaseFetch).toHaveBeenCalledExactlyOnceWith(source, expect.objectContaining({ redirect: "error" }));
 });
+
+it("keeps the approved AI copy and appends one default after one to four matched AI banners", async () => {
+  for (const count of [1,2,3,4,5,6]) {
+    const banners=Array.from({length:count},(_,i)=>({
+      title:"Banner "+i,imageUrl:"https://images.example/"+i+".webp",includeDefault:i===0,
+      destinationType:"product",productId:"berry",detail:"Try chilled"
+    }));
+    rpc.mockResolvedValue({data:{card,presentation,home:{...home,banners,campaignIds:["matched"],products:[{id:"berry",price:"3.50"}]}}});
+    const result=await read();
+    const expected=banners.slice(0,5).map(b=>b.imageUrl);
+    if(count<5)expected.push("/api/consumer/banner-media/default-banner.webp");
+    expect(result.data.banners.map((b:{imageUrl:string})=>b.imageUrl)).toEqual(expected);
+    expect(result.data.banners[0].detail).toBe("Try chilled");
+  }
+});

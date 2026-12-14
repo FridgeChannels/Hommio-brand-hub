@@ -9,7 +9,7 @@ import { registeredQuikrMenu } from "./card-quikr-shortcuts.js";
 import { errorJson, json, readJsonBody } from "./http.js";
 import { cardContext, consumerOrigin, type CardContext } from "./registered-card.js";
 import { getRequestCustomerId } from "./tenant-context.js";
-import { bannerImageUrl, hasCampaignBanner, resolveDefaultBanner } from "./for-you-data.js";
+import { bannerImageUrl, hasCampaignBanner, includeBrandDefault, resolveDefaultBanner } from "./for-you-data.js";
 
 const prefix = "PREVIEW-HUB-";
 const lifetime = 5 * 60 * 1000;
@@ -121,9 +121,10 @@ export async function openExperiencePreview(req: IncomingMessage, res: ServerRes
       return;
     }
     brand = text(data.brand) || card.brand;
-    if (!hasCampaignBanner(data)) {
+    const matched = hasCampaignBanner(data);
+    if (!matched || includeBrandDefault(data.banners)) {
       const banner = await resolveDefaultBanner(customerId, channel, data.campaignIds?.length ? [] : data.banners);
-      data.banners = [{ ...banner, title: banner.title || brand }];
+      data.banners = [...(matched ? data.banners : []), { ...banner, title: banner.title || brand }];
     }
     home = homeView(data);
   } else if (mode === "identity") {

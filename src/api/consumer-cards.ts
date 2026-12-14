@@ -7,7 +7,7 @@ import {
   cardOAuthCallback,
 } from "./card-account.js";
 import { cardContext, type CardContext } from "./registered-card.js";
-import { bannerShopOrigins, forYouData, resolveCampaignBannerDetails, resolveDefaultBanner, type ForYouModel, type ForYouPresentation } from "./for-you-data.js";
+import { bannerShopOrigins, forYouData, resolveCampaignBannerDetails, includeBrandDefault, resolveDefaultBanner, type ForYouModel, type ForYouPresentation } from "./for-you-data.js";
 import { serveQuikrVoice } from "./quikr-voice.js";
 import { containsPrivateQuikrDetails, matchQuikrGuide } from "../hommio/quikr-interpret.js";
 import { registeredQuikrMenu, getRegisteredQuikrShortcuts, quikrDeliveryUrl, readQuikrDocumentForSearch } from "./card-quikr-shortcuts.js";
@@ -55,10 +55,12 @@ async function sendRegisteredHome(res: ServerResponse, card: CardContext, model:
   hasReadyCoupon?: boolean | null, heroWebp?: string | null) {
   const delivered = model.banners ?? [];
   const campaigns = model.campaignIds?.length === 0 ? [] : delivered.filter(banner => publicUrl(banner.imageUrl));
-  const fallback = campaigns.length ? null : await resolveDefaultBanner(card.customer_id, card.channel,
-    model.campaignIds?.length ? [] : delivered, bannerShopOrigins(model, presentation));
-  const banners = fallback ? [{ ...fallback, title: fallback.title || presentation?.appearance?.name || model.brand }]
-    : await resolveCampaignBannerDetails(card.customer_id, { ...model, banners: campaigns }, presentation);
+  const [banners, fallback] = await Promise.all([
+    campaigns.length ? resolveCampaignBannerDetails(card.customer_id, { ...model, banners: campaigns }, presentation) : [] as ForYouModel["banners"],
+    !campaigns.length || includeBrandDefault(campaigns) ? resolveDefaultBanner(card.customer_id, card.channel,
+      model.campaignIds?.length ? [] : delivered, bannerShopOrigins(model, presentation)) : null,
+  ]);
+  if (fallback) banners.push({ ...fallback, title: fallback.title || presentation?.appearance?.name || model.brand });
   const page = forYouData({ ...model, banners }, presentation);
   const first = page.banners[0];
   const hasOriginalHero = campaigns.length > 0 && campaigns[0] === delivered[0];

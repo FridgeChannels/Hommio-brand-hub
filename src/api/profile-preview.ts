@@ -7,7 +7,7 @@ import {newPreviewCardId,previewCardLifetime,readPreviewCommunity} from "./exper
 import {getCardQuikrShortcuts,quikrDeliveryUrl,readQuikrDocumentForSearch} from "./card-quikr-shortcuts.js";
 import {matchQuikrGuide} from "../hommio/quikr-interpret.js";
 import {brandChannels} from "./brand-channel.js";
-import {bannerShopOrigins,forYouData,hasCampaignBanner,resolveCampaignBannerDetails,resolveDefaultBanner} from "./for-you-data.js";
+import {bannerShopOrigins,forYouData,hasCampaignBanner,resolveCampaignBannerDetails,includeBrandDefault,resolveDefaultBanner} from "./for-you-data.js";
 import {requireCurrentCustomer} from "./tenant-context.js";
 import {errorJson,json,readJsonBody,toErrorMessage} from "./http.js";
 
@@ -43,12 +43,12 @@ export async function readProfileScene(owner:number,input:ReturnType<typeof prof
   if(scene.error)throw scene.error;
   let fallback: ReturnType<typeof resolveDefaultBanner> | undefined;
   const view=async (data:typeof scene.data)=> {
-    if(!hasCampaignBanner(data)) {
+    const matched=hasCampaignBanner(data);
+    if(matched)data={...data,banners:await resolveCampaignBannerDetails(owner,data,scene.data.presentation)};
+    if(!matched||includeBrandDefault(data.banners)) {
       const banner=await (fallback ??= resolveDefaultBanner(owner,input.channel,data.campaignIds?.length ? [] : data.banners,
         bannerShopOrigins(data,scene.data.presentation)));
-      data={...data,banners:[{...banner,title:banner.title || scene.data.presentation?.appearance?.name || data.brand}]};
-    } else {
-      data={...data,banners:await resolveCampaignBannerDetails(owner,data,scene.data.presentation)};
+      data={...data,banners:[...(matched?data.banners:[]),{...banner,title:banner.title || scene.data.presentation?.appearance?.name || data.brand}]};
     }
     return {home:forYouData(data,scene.data.presentation),placements:data.placements};
   };

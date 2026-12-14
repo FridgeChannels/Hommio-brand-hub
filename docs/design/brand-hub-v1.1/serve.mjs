@@ -20,6 +20,10 @@ const { errorJson, json } = await import('../../../src/api/http.ts');
 const { generateBannerArtwork } = await import('../../../src/services/campaign-banner.service.ts');
 import { readFile } from 'node:fs/promises';
 
+const bannerMock = !preview && process.env.NODE_ENV !== 'production' && process.env.HOMMIO_BANNER_MOCK === '1';
+const mockBannerPath = /^\/brand\/magnets\/campaigns(?:\/[a-z0-9-]+)*\/?$/i;
+const mockAccount = {authUser:{id:'banner-sample'},customer:{id:0,nickname:'Sample Brand'},access:{canWriteConfig:true},channels:['dtc','amazon']};
+
 const assets = new Map([
   ['workspace-context.js','text/javascript'],
   ['community.js','text/javascript'],['community.css','text/css'],
@@ -65,6 +69,20 @@ const signInAssets = new Set(['/brand-ui-assets/tokens.css','/brand-ui-assets/hu
 const server = http.createServer(async (request,response) => {
   const url = new URL(request.url || '/', 'http://localhost');
   const {pathname} = url;
+  if (bannerMock && ['GET','HEAD'].includes(request.method) && mockBannerPath.test(pathname)) {
+    try {
+      const html = (await readFile(new URL('index.html',import.meta.url),'utf8'))
+        .replace('<html lang="en">','<html lang="en" data-banner-mock="workspace">')
+        .replace('<head>',`<head><base href="/brand-ui-assets/">
+          <script id="brand-account" type="application/json">${JSON.stringify(mockAccount)}</script>
+          <script src="./banner-ai-mock.js"></script>`)
+        .replace('href="#content"', `href="${pathname}#content"`);
+      response.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}).end(html);
+    } catch {
+      response.writeHead(503).end('Banner sample workspace could not be loaded.');
+    }
+    return;
+  }
   if (pathname === '/api/auth/login' && request.method === 'POST') {
     if (!loginOrigins.has(request.headers.origin)) {
       response.writeHead(403).end();
@@ -152,6 +170,10 @@ const server = http.createServer(async (request,response) => {
     response.writeHead(200,{'Content-Type':type,'Cache-Control':'no-cache'}).end(data);
   }catch{response.writeHead(404).end();}
 });
+if (!preview && !bannerMock) {
+  const {startBannerJobs}=await import("../../../src/services/banner-ai.ts");
+  server.once("close",startBannerJobs());
+}
 void primeSessionVerification();
 setInterval(primeSessionVerification,9*60_000).unref();
 server.listen(port,'127.0.0.1',()=>console.log('Brand Hub pages and backend at http://127.0.0.1:'+server.address().port+'/brand/analytics'));

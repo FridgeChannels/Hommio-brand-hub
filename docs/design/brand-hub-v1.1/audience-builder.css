@@ -28,6 +28,22 @@
 .ab-filter-actions { display:flex; flex-wrap:wrap; gap:var(--space-2); }
 .ab-filter-actions > .btn.secondary[data-do="ab-add-rule"] { --button-bg:#ebebeb; }
 .ab-editor > p { margin:0; }
+.ab-saved-actions { display:flex; justify-content:flex-start; }
+.overlay:has([data-ab-library]) { max-height:min(90%,900px); }
+.overlay-body:has(> [data-ab-library] .ab-library-options), [data-ab-library] { display:flex; flex-direction:column; min-height:0; }
+.overlay-body:has(> [data-ab-library] .ab-library-options) { overflow:hidden; }
+[data-ab-library] > :not(.ab-library-options) { flex:none; }
+.ab-library-options { min-height:0; overflow-y:auto; overscroll-behavior:contain; margin-top:var(--space-3); }
+.ab-library-first, .ab-library-more { display:grid; gap:var(--space-2); }
+.ab-library-first { position:relative; }
+/* Let the first five results size the scroll area while later results extend it. */
+.ab-library-more { position:absolute; inset:100% 0 auto; padding-top:var(--space-2); }
+.ab-library-more:empty { display:none; }
+.ab-library-option { display:flex; align-items:flex-start; gap:var(--space-3); padding:var(--space-3); border:1px solid var(--border-divider); border-radius:var(--radius-sm); }
+.ab-library-option:has(:checked) { border-color:var(--primary); background:var(--surface-secondary); }
+.ab-library-option > input { margin-top:.25em; flex:none; }
+.ab-library-option > span { display:grid; gap:var(--space-1); min-width:0; overflow-wrap:anywhere; }
+.ab-library-option small { color:var(--text-secondary); }
 .ab-card-footer { display:flex; flex-wrap:wrap; align-items:flex-start; gap:8px 12px; padding-top:12px; }
 .ab-card-footer .ab-actions { margin-left:auto; justify-content:flex-end; }
 .ab-clause { gap:8px; border:1px solid var(--border-subtle); padding:10px; border-radius:var(--radius-md,8px); }

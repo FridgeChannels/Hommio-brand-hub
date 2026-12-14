@@ -114,3 +114,10 @@ it.each([
   expect(confirmed).toMatchObject({ imageUrl:"https://example.test/confirmed-banner.png", background:expected });
   expect(insert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({customer_id:824,channel:"dtc"}));
 });
+
+it("composes the AI draft portrait at the size accepted by F14 without cropping the finished composition",async()=>{
+  const background=await sharp({create:{width:1024,height:1536,channels:3,background:"#101010"}}).png().toBuffer();
+  const product=await sharp({create:{width:600,height:500,channels:3,background:"#fa0000"}}).png().toBuffer();
+  const output=await composeBannerCreative(background,product,null,true);
+  await expect(normalizeCreativeUpload(output)).resolves.toBeInstanceOf(Buffer);
+});

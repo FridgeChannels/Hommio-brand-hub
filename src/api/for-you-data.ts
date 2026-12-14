@@ -28,6 +28,10 @@ export function hasCampaignBanner(model: Pick<ForYouModel, "banners" | "campaign
   return model.campaignIds.length > 0 && model.banners.some(banner => publicUrl(banner.imageUrl));
 }
 
+export function includeBrandDefault(banners: Array<Record<string, unknown>>) {
+  return banners.length < MAX_BANNER_POSITIONS && banners.some(banner => banner.includeDefault === true);
+}
+
 function displayPrice(value: unknown) {
   if (typeof value !== "string" || !value.trim()) return null;
   const price = value.trim();
@@ -46,7 +50,7 @@ export function bannerShopOrigins(model: ForYouModel, presentation?: ForYouPrese
 
 function catalogBannerFields(banner: Record<string, unknown>, product: { price?: unknown; packSize?: unknown }) {
   const size = knownPack(product.packSize);
-  return { ...banner, detail: displayPrice(product.price) ?? banner.detail,
+  return { ...banner, detail: banner.includeDefault === true && banner.detail ? banner.detail : displayPrice(product.price) ?? banner.detail,
     detailCaption: size ? "Box of " + size : banner.detailCaption };
 }
 

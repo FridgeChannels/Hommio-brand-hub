@@ -1,7 +1,8 @@
 (() => {
   'use strict';
   const cookieName = 'hommio_channel';
-  const legacyKey = 'hommio.brand.v11.sales-channel';
+  const bannerMock = document.documentElement.dataset.bannerMock === 'workspace';
+  const legacyKey = bannerMock ? 'hommio.banner-mock.channel' : 'hommio.brand.v11.sales-channel';
   const filePreview = location.protocol === 'file:';
   const hostedWorkspace = new URL(document.baseURI).pathname === '/brand-ui-assets/';
   if (hostedWorkspace) {
@@ -18,7 +19,7 @@
   function save(value) {
     if (!valid(value)) return false;
     // The standalone HTML design preview has no HTTP cookie jar.
-    if (filePreview) {
+    if (filePreview || bannerMock) {
       localStorage.setItem(legacyKey, value);
       return true;
     }
@@ -27,6 +28,12 @@
     return readCookie() === value;
   }
   function read() {
+    if (bannerMock) {
+      try {
+        const saved = localStorage.getItem(legacyKey) || readCookie();
+        return valid(saved) ? saved : available[0];
+      } catch { return available[0]; }
+    }
     const cookie = readCookie();
     if (valid(cookie)) return cookie;
     if (cookie !== undefined) {
@@ -41,7 +48,7 @@
   }
   window.brandChannel = { available, read, save, valid };
 
-  if (!hostedWorkspace) return;
+  if (!hostedWorkspace || bannerMock) return;
   const authUserId = window.brandAccount?.authUser.id;
   const brandId = window.brandAccount?.customer?.id;
   let leaving = false;

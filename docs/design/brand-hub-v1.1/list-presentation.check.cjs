@@ -977,6 +977,20 @@ test('Order Batches keeps the page title and can locate a box from a subsequent 
   await list.locator('[data-box-id="BATCH-26"]').getByText('SN-26-14',{exact:true}).waitFor();
 }));
 
+test('Banner keeps a direct manual creation link when AI creation is unavailable',()=>openLists(async (page,go)=>{
+  await page.route('**/api/admin/campaigns?*',route=>route.fulfill({json:{campaigns:[]}}));
+  await go('magnets/campaigns');
+  const main=page.getByRole('main');
+  await main.getByRole('heading',{name:'No banners yet',exact:true}).waitFor();
+  const create=main.locator('.heading-actions').getByRole('link',{name:'Create Banner',exact:true});
+  assert.ok(await create.isVisible());
+  assert.equal(await main.getByRole('button',{name:'Create Banner',exact:true}).count(),0);
+  assert.equal(await main.getByText('Create with AI',{exact:true}).count(),0);
+  await create.click();
+  await page.waitForURL('**/brand/magnets/campaigns/new');
+  await main.getByRole('textbox',{name:'Banner name',exact:true}).waitFor();
+}));
+
 test('the Banner name follows a saved record from list to review, actions and creation',()=>openLists(async (page,go)=>{
   const id='c3a5ae6f-d78f-4dc9-8a78-6e187fff02e8';
   const name='Winter welcome';

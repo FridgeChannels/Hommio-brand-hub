@@ -1,3 +1,4 @@
+import {startBannerJobs} from "./services/banner-ai.js";
 import { handleBrandIdentity } from "./api/brand-identity.js";
 import { startTokiActivityDelivery } from "./integrations/toki-activity-delivery.js";
 import { startKlaviyoDirectorySync } from "./klaviyo/segment-sync.js";
@@ -1057,6 +1058,7 @@ export function startServer(port = env.port, host?: string) {
   setInterval(primeSessionVerification, 9 * 60_000).unref();
   if (env.nodeEnv === "production") server.once("close", startDailyShopifyCatalogSync());
   if (env.nodeEnv !== "test") {
+    server.once("close", startBannerJobs());
     server.once("close", startKlaviyoDirectorySync());
     server.once("close", startTokiActivityDelivery());
   }

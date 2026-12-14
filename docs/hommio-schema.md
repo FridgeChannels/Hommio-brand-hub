@@ -1007,7 +1007,9 @@ Start Discovery 只写队列。成功回传写入 `discovery_run_id` 并以 `ins
 | `hommio_event.properties` | 正式卡事件记录 `source=registered_card`，入库时按已登记资格附环境。消费者券包的领取事件沿用券 ID 并按同一资格附环境。画像只读取显式生产且非样例的事件。 |
 | `hommio_list_item`、`hommio_list_operation` | 生效后未购条目只通过渠道正式商品匹配公开目录名称作为清单标签。至少相隔 7 天的同项添加记录可生成补货预测。原始清单文字留在已有应用内。 |
 | `hommio_product.product_type/product_types`、`hommio_community_save` | 商品类别从有效商品互动和清单获得。已收藏且当前可见的帖子按平台标准分类提供内容兴趣。实卡打开产生 UTC 活跃时间、活跃度和首末访问时间。 |
-| `hommio_saved_audience` | 按品牌和渠道维护规则和排除、名称、描述、创建及更新时间。保存可复制或按更新时间更新。加载时重新计算。 |
+| `hommio_saved_audience` | 按品牌和渠道维护规则和排除、名称、描述、创建及更新时间。旧模板接口按原规则读写。Banner 的 SN 版本在 `rules` 保存 `cardScope`、`batchIds`、`filters` 和 `exclusions`。另存按请求 ID 防重复写入，选用时复制规则到当前 Banner 并重新估算。 |
+
+`20261214000200_hommio_banner_saved_audiences.sql` 增加 Banner 的模板保存和读取函数。读取按品牌与渠道合并显式保存的模板及既有 Banner 受众。复用来源是草稿受众组上的 `sourceAudience`，用于显示来源名称，不参与匹配。模板只存受众规则；商品、链接、排期和实时匹配数仍来自各 Banner。
 | `hommio_campaign.audience_groups/audience_summary`、`hommio_audience_assignment` | 分组草稿写 `draft_payload`。发布事务重新求值，写分组规则及 Group ID 对应的产品／内容／服务／券配置、统计和去标识化归属。主键 `(campaign_id,household_id)` 保证一次分配。组按数组顺序优先，剩余组始终最后。快照随此活动重新发布原子替换。 |
 
 `hommio_home` 按活动期和当前资格读归属快照。各组共用已验证 Banner 素材，读取对应的体验目的地及文案。旧活动沿用当前动态匹配。分组 DTC 券复用 `hommio_card_coupon_offers`、原库存及限领校验；Amazon 选券时校验商品 ASIN 授权和可用状态，由已绑定商品页承接。Preview 的重叠只统计排除后的候选，Excluded 统计任一组明确排除过的去重家庭。响应只回品牌汇总和 Group ID。资格撤回屏蔽对应的正式卡投放，行为变化保留已发布归属。
@@ -1350,3 +1352,13 @@ Shopify 登录成功后，`hommio_capture_klaviyo_card_binding` 校验卡的有�
 2026-12-09 · Analytics Rewards。DTC 完整报表通过 `hommio_toki_program` 确定积分来源；Toki 店铺读取 `hommio_integration.toki_shop_domain`，按同品牌、同店、报告时段和 `state=confirmed` 查询 `hommio_toki_activity_event.occurred_at` 及 `hommio_toki_activity_rule.rule_key`。问卷规则汇总为 Complete survey。积分总额等待 Toki 账本，运营报表不读取顾客或回执内容。Hommio 的积分仍取消费端确认的 `points_awarded`。没有结构变更。
 
 2026-12-09 · Toki 实发积分。`20261209155602_hommio_toki_confirmed_reward_amount.sql` 将供应商确认的实发分值保存到 `hommio_toki_activity_event.reward_amount`。四参数结算 RPC 保留供旧部署使用；新结算在原租约和回执校验下同时保存金额。历史回查仅领取已有确认回执且金额为空的记录，以只读方式核对同店、活动、顾客及原事件，留在 confirmed 状态。Analytics 只有在期间内确认回执均有金额时才展示合计。
+
+### 2026-12-14 · F14 AI Banner（F04-A / B）
+
+品牌在 Banner 列表点击 Discard 时，现有推荐行的 `result.discardedAt` 记录首次忽略时间。此标记从推荐区移除关联 Banner，草稿内容和 `state` 保留，继续使用原有采用与发布校验。重试同一操作复用首次忽略时间。
+
+迁移 20261214000100_hommio_banner_ai.sql。hommio_banner_ai 按 customer_id 和 channel 隔离，RLS 关闭客户端直读写，服务角色处理。id 是幂等请求键，亦是 hommio_campaign.creation_key。opportunity 对确认节点目标、上线时间、人群和排序后的商品取摘要，品牌渠道内唯一。brief 保存目标、素材偏好、商品候选、人群和时间，phase、step、result、problem 保存生成状态、步骤、候选结果和异常。version 为并发交换令牌，due_at 表示领取时间、执行租约到期或再次提醒时间。created_at、recommended_at、sent_at、opened_at、valid_until 分别为请求、推荐、站内通知、首次查看和有效截止。state 独立记录推荐处理。campaign_id 一对一关联正式活动，删除活动级联移除记录。站内通知从同一行读取，sent_at 不代表送达或已读。
+
+读取 hommio_product 当前渠道在售目录和 hommio_campaign.sn_groups 既有条件，重建新组 ID 与名称，保留筛选和排除，替换目的地。hommio_sn_preview 估算磁贴数，图片沿用 hommio_campaign_banner_asset。调用 hommio_change_sn_campaign 的 draft 动作，draft_payload.ai 保存来源、请求 ID、目标、候选、文案和字段修改标记。发布前按修订号及触发器检查采用和有效期；正式内容走原 F14，无独立 AI 发布接口。
+
+AI 草稿在模型调用前用 creation_key 预留，result.reserved 保存首次 draft 的 id 和 revision，结果回写仍需该版本。如断线，按原记录检查，禁止覆盖新版。初始 draft_payload.ai.generating 标明尚未完成。draft_payload.banner.includeDefault 和正式 hommio_content_block 的 hero payload.includeDefault 随原有 SN 投放返回，代表启用 AI 组合规则。少于五张时在末尾追加一次品牌默认图，商品描述保留已审核文案。
