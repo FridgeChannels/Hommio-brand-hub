@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { OPENROUTER_TRANSCRIBE_MODEL, OPENROUTER_TRANSCRIBE_URL, openRouterApiKey } from "../hommio/openrouter.js";
 import { errorJson, json } from "./http.js";
 
 const maxBytes = 1024 * 1024;
@@ -14,12 +15,11 @@ export function acceptsVoiceType(type: string) {
   return null;
 }
 export async function transcribeVoice(blob: Blob, extension: string, key: string, signal: AbortSignal, send: typeof fetch = fetch) {
-  const form = new FormData();
-  form.set("file",blob,"recording." + extension);
-  form.set("model","whisper-large-v3");
-  form.set("response_format","json");
-  const reply = await send("https://api.groq.com/openai/v1/audio/transcriptions", {
-    method:"POST", redirect:"error", headers:{Authorization:"Bearer " + key},body:form,
+  const data = Buffer.from(await blob.arrayBuffer()).toString("base64");
+  const reply = await send(OPENROUTER_TRANSCRIBE_URL, {
+    method:"POST", redirect:"error",
+    headers:{ Authorization:"Bearer " + key, "Content-Type":"application/json" },
+    body: JSON.stringify({ model: OPENROUTER_TRANSCRIBE_MODEL, input_audio: { data, format: extension } }),
     signal:AbortSignal.any([signal,AbortSignal.timeout(15_000)]),
   });
   if (!reply.ok) throw new Error("Transcription is temporarily unavailable.");
@@ -51,7 +51,7 @@ function reserveTurn(sn: string) {
   return 0;
 }
 export async function serveQuikrVoice(req: IncomingMessage, res: ServerResponse, sn: string) {
-  const key = process.env.GROQ_API_KEY?.trim();
+  const key = openRouterApiKey();
   if (req.method === "GET") { json(res,200,{enabled:Boolean(key)}); return; }
   if (!key) { errorJson(res,503,"Recording transcription is unavailable."); return; }
   const type = req.headers["content-type"] || "";

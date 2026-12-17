@@ -18,9 +18,9 @@ const sample: QuikrDocumentEntry[] = [
   { id: "link:cart", source: "link", title: "Add to cart", url: "https://brand.example/cart" },
 ];
 
-const apiKey = process.env.GROQ_API_KEY?.trim();
+const apiKey = process.env.OPENROUTER_API_KEY?.trim();
 if (!apiKey) {
-  console.log("还不能测模型。把 GROQ_API_KEY 放进 .env 后再运行。没有密钥时，页面上的匹配不会调用模型。");
+  console.log("还不能测模型。把 OPENROUTER_API_KEY 放进 .env 后再运行。没有密钥时，页面上的匹配不会调用模型。");
   process.exit(0);
 }
 

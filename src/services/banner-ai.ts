@@ -5,6 +5,7 @@ import { AuthError } from "../lib/auth/errors.js";
 import { isUuid, listActiveCatalogProducts } from "../repositories/hommio-brand.repo.js";
 import { generateProductCreative, prepareCampaignBanner } from "./campaign-banner.service.js";
 import type { Channel } from "../hommio/brand-console.js";
+import { OPENROUTER_CHAT_MODEL, OPENROUTER_CHAT_URL, openRouterApiKey } from "../hommio/openrouter.js";
 
 const table = "hommio_banner_ai";
 const invalid = (message: string): never => {
@@ -173,7 +174,7 @@ function alreadyCovered(b: Brief, c: Catalog) {
   );
 }
 async function suggest(b: Brief, c: Catalog, change?: { field: string; previous: string }) {
-  const key = process.env.GROQ_API_KEY?.trim();
+  const key = openRouterApiKey();
   if (!key) throw new Error("Campaign text generation is not configured.");
   const products = c.products.filter((p) => !b.products.length || b.products.includes(p.id)).slice(0, 100);
   const audiences = c.audiences
@@ -187,12 +188,12 @@ async function suggest(b: Brief, c: Catalog, change?: { field: string; previous:
   if (!b.audience) audiences.push({ id: "unresolved", name: "Brand must configure audience before publishing" });
   if (!products.length || !audiences.length || b.products.some((id) => !products.some((p) => p.id === id)))
     invalid("Choose available products and an audience in this channel.");
-  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+  const response = await fetch(OPENROUTER_CHAT_URL, {
     method: "POST",
     signal: AbortSignal.timeout(45000),
     headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: "openai/gpt-oss-20b",
+      model: OPENROUTER_CHAT_MODEL,
       response_format: { type: "json_object" },
       messages: [
         {

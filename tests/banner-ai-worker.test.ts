@@ -69,7 +69,7 @@ function setup() {
     events.push(p_id ? "update" : "reserve");
     return { data: { id: "draft", revision: p_id ? 2 : 1, status: "draft" } };
   });
-  vi.stubEnv("GROQ_API_KEY", "fixture");
+  vi.stubEnv("OPENROUTER_API_KEY", "fixture");
   vi.stubGlobal("fetch", async () => {
     events.push("model");
     return Response.json({

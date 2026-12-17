@@ -7,6 +7,7 @@ import {
 } from "../../src/hommio/quikr-model.js";
 
 const apiSource = readFileSync(new URL("../../src/api/admin-quikr.ts", import.meta.url), "utf8");
+const providerSource = readFileSync(new URL("../../src/hommio/openrouter.ts", import.meta.url), "utf8");
 
 const BOTTOM_UP: QuikrDocumentEntry[] = [
   {
@@ -137,7 +138,8 @@ describe("Quikr closed-set model", () => {
     expect(matchBranch).toContain("matchQuikrDocument");
     expect(matchBranch).not.toContain("loadQuikrLibrary");
     expect(matchBranch).not.toContain("matchQuikrIntent");
-    expect(apiSource).toContain("openai/gpt-oss-20b");
+    expect(apiSource).toContain("openRouterApiKey");
+    expect(providerSource).toContain("openai/gpt-oss-20b");
   });
 });
 

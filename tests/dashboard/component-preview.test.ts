@@ -82,7 +82,7 @@ it("uses the same Quikr model fallback configured for real card searches", async
   fixtures.guide.mockResolvedValue({ body: renderGuide("dtc", [entry]), entries: [entry] });
   fixtures.outbound.mockResolvedValue((url: unknown) => url);
   fixtures.scene.mockResolvedValue({ published: { home: { products: [] }, placements: [] } });
-  vi.stubEnv("GROQ_API_KEY", "test-key");
+  vi.stubEnv("OPENROUTER_API_KEY", "test-key");
   const send = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
     choices: [{ message: { content: JSON.stringify({ intent: "tracking", query: "" }) } }],
   }) });

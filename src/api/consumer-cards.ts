@@ -9,6 +9,7 @@ import {
 import { cardContext, type CardContext } from "./registered-card.js";
 import { bannerShopOrigins, forYouData, resolveCampaignBannerDetails, includeBrandDefault, resolveDefaultBanner, type ForYouModel, type ForYouPresentation } from "./for-you-data.js";
 import { serveQuikrVoice } from "./quikr-voice.js";
+import { openRouterApiKey } from "../hommio/openrouter.js";
 import { containsPrivateQuikrDetails, matchQuikrGuide } from "../hommio/quikr-interpret.js";
 import { registeredQuikrMenu, getRegisteredQuikrShortcuts, quikrDeliveryUrl, readQuikrDocumentForSearch } from "./card-quikr-shortcuts.js";
 import { serveCardCommunity, type CardCommunityRead } from "./card-community.js";
@@ -643,7 +644,7 @@ export async function handleConsumerCards(
         const url = resolveOutbound(entry.url);
         return url ? [{ ...entry, url }] : [];
       });
-      const result = await matchQuikrGuide(doc.body, candidates, v.text.trim(), process.env.GROQ_API_KEY);
+      const result = await matchQuikrGuide(doc.body, candidates, v.text.trim(), openRouterApiKey());
       const searchId = card.channel === "dtc" ? randomUUID() : undefined;
       const { error: eventError } = await getSupabase()
         .from("hommio_event")

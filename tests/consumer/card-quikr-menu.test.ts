@@ -47,14 +47,14 @@ async function readVoiceCapability(customerId: number | null) {
 }
 
 it("enables recording for every registered brand with a Groq key, even with a legacy list", async () => {
-  vi.stubEnv("GROQ_API_KEY", "test-key");
+  vi.stubEnv("OPENROUTER_API_KEY", "test-key");
   vi.stubEnv("QUIKR_VOICE_BRANDS", "824");
   try {
     for (const customerId of [824, 826]) {
       expect(await readVoiceCapability(customerId)).toEqual({ status: 200, body: { enabled: true } });
     }
     expect((await readVoiceCapability(null)).status).toBe(404);
-    vi.stubEnv("GROQ_API_KEY", "");
+    vi.stubEnv("OPENROUTER_API_KEY", "");
     expect(await readVoiceCapability(826)).toEqual({ status: 200, body: { enabled: false } });
   } finally { vi.unstubAllEnvs(); }
 });

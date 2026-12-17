@@ -1,3 +1,4 @@
+import { OPENROUTER_CHAT_MODEL, OPENROUTER_CHAT_URL } from "./openrouter.js";
 import type { QuikrPage } from "./types.js";
 
 /** 一次匹配大约 200 个输入 token、30 个输出 token：页面库说明加一句用户的话。 */
@@ -9,7 +10,7 @@ export type ModelPrice = { name: string; inputPerMillion: number; outputPerMilli
 /** 价格核对日期 2026-11-24，单位是美元 / 百万 token。 */
 export const QUIRK_MODEL_OPTIONS: ModelPrice[] = [
   {
-    name: "Groq openai/gpt-oss-20b",
+    name: "OpenRouter openai/gpt-oss-20b",
     inputPerMillion: 0.075,
     outputPerMillion: 0.3,
     source: "https://botsdothat.com/ai-pricing/ 核对 Groq 官方价，2026-11-24",
@@ -86,7 +87,7 @@ export function groqQuikrRequest(entries: { id: string; title?: string }[], text
   const ids = [...new Set(listed.map((entry) => entry.id)), "none"];
   const guide = listed.map((entry) => `${entry.id} = ${entry.title || entry.id}`).join("\n");
   return {
-    model: "openai/gpt-oss-20b" as const,
+    model: OPENROUTER_CHAT_MODEL,
     temperature: 0 as const,
     messages: [
       {
@@ -145,7 +146,7 @@ export async function matchQuikrDocument(
   if (!entries.length) return presentQuikrMatch(null);
   if (!apiKey.trim()) return presentQuikrMatch(null, true);
   const request = groqQuikrRequest(entries, text);
-  const response = await fetchImpl("https://api.groq.com/openai/v1/chat/completions", {
+  const response = await fetchImpl(OPENROUTER_CHAT_URL, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -154,7 +155,7 @@ export async function matchQuikrDocument(
     signal: AbortSignal.timeout(7_000),
     body: JSON.stringify(request),
   });
-  if (!response.ok) throw new Error(`Groq ${response.status}: ${await response.text()}`);
+  if (!response.ok) throw new Error(`OpenRouter ${response.status}: ${await response.text()}`);
   const body = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
   const chosen = resolveQuikrChoice(entries, body.choices?.[0]?.message?.content ?? "");
   return presentQuikrMatch(chosen);
@@ -167,14 +168,14 @@ export async function matchQuikrWithGroq(
   fetchImpl: FetchLike = fetch,
 ): Promise<{ candidates: QuikrPage[]; autoNavigate: false }> {
   const allowed = pages.map((page) => page.purpose).join("、");
-  const response = await fetchImpl("https://api.groq.com/openai/v1/chat/completions", {
+  const response = await fetchImpl(OPENROUTER_CHAT_URL, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: "openai/gpt-oss-20b",
+      model: OPENROUTER_CHAT_MODEL,
       temperature: 0,
       messages: [
         {
@@ -185,7 +186,7 @@ export async function matchQuikrWithGroq(
       ],
     }),
   });
-  if (!response.ok) throw new Error(`Groq ${response.status}: ${await response.text()}`);
+  if (!response.ok) throw new Error(`OpenRouter ${response.status}: ${await response.text()}`);
   const body = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
   const purpose = (body.choices?.[0]?.message?.content ?? "none").trim();
   const candidates = pages.filter((page) => page.purpose === purpose);

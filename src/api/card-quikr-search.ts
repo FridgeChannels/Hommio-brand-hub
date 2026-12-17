@@ -1,4 +1,5 @@
 import type { Channel } from "../hommio/brand-console.js";
+import { openRouterApiKey } from "../hommio/openrouter.js";
 import { matchQuikrGuide } from "../hommio/quikr-interpret.js";
 import type { GuideEntry } from "../hommio/quikr-guide.js";
 
@@ -30,5 +31,5 @@ export function matchCardQuikr(guide: { body: string; entries: GuideEntry[] }, q
     const url = resolveOutbound(entry.url);
     return url ? [{ ...entry, url }] : [];
   });
-  return matchQuikrGuide(guide.body, candidates, question.trim(), process.env.GROQ_API_KEY);
+  return matchQuikrGuide(guide.body, candidates, question.trim(), openRouterApiKey());
 }

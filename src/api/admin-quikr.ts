@@ -5,6 +5,7 @@ import {
   openQuikr,
 } from "../brand-console/admin-quikr.js";
 import type { Channel } from "../hommio/brand-console.js";
+import { OPENROUTER_CHAT_MODEL, openRouterApiKey } from "../hommio/openrouter.js";
 import { matchQuikrGuide as matchQuikrDocument } from "../hommio/quikr-interpret.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { isReadonlyWorkspaceRequest } from "../lib/auth/getCurrentCustomer.js";
@@ -41,8 +42,8 @@ function inspectDelivery(policy: Awaited<ReturnType<typeof cardOutboundPolicy>>,
 
 function quikrModelState() {
   return {
-    model: "openai/gpt-oss-20b" as const,
-    modelConnected: Boolean(process.env.GROQ_API_KEY?.trim()),
+    model: OPENROUTER_CHAT_MODEL,
+    modelConnected: Boolean(openRouterApiKey()),
   };
 }
 
@@ -209,7 +210,7 @@ export async function handleAdminQuikrApi(
         const matched = await matchQuikrDocument(
           stored.body, stored.entries,
           String(body.text ?? ""),
-          process.env.GROQ_API_KEY ?? "",
+          openRouterApiKey(),
         );
         json(res, 200, {
           channel,

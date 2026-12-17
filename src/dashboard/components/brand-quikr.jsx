@@ -156,7 +156,7 @@ function BrandQuikrPage({ channel = "dtc", readOnly = false }) {
                 <p data-quikr-model={data.modelConnected ? "connected" : "missing"}>
                   {data.modelConnected
                     ? "GPT-OSS 20B reads this saved guide and may only choose one entry."
-                    : "Add GROQ_API_KEY. Matching stays off until the model is connected."}
+                    : "Add OPENROUTER_API_KEY. Matching stays off until the model is connected."}
                 </p>
                 {guideLines.map((line, index) => (
                   <p key={`${index}-${line}`}>{line.replace(/^#+\s*/, "")}</p>
