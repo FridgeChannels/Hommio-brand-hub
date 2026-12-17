@@ -291,16 +291,17 @@
     const {name,showSingle}=subject&&typeof subject==='object'?subject:{name:subject};
     return actionPopover(name?'Actions for '+name:'Actions',commands,{showSingle});
   }
-  function actionPopover(label,commands,{labeled=false,showSingle=false,buttonOptions}={}){
+  function actionPopover(label,commands,{labeled=false,showSingle=false,buttonOptions,buttonList=false}={}){
     const items=commands.filter(Boolean);
     if(!items.length||items.length===1&&!showSingle)return items[0]||'';
     const id='hub-actions-'+(++nextActionMenuId);
     const trigger=labeled?button(label,'shell-actions',{variant:'ghost',size:'sm',...buttonOptions,icon:'chevron-down',
-      attrs:{'aria-label':label,'aria-expanded':'false','aria-controls':id,'data-popover-align':'start'}}):
+      attrs:{'aria-label':label,'aria-expanded':'false','aria-controls':id,'data-popover-align':buttonList?'end':'start'}}):
       '<button type="button" class="icon-btn" data-do="shell-actions" aria-label="'+h(label)+
       '" aria-expanded="false" aria-controls="'+id+'">'+icon('ellipsis',18)+'</button>';
     return '<div class="hub-actions">'+trigger+
-      '<div class="hub-actions-menu" id="'+id+'" popover="auto" role="group" tabindex="-1" aria-label="'+h(label)+'"><ul>'+
+      '<div class="hub-actions-menu" id="'+id+'" popover="auto" role="group" tabindex="-1" aria-label="'+h(label)+'">'+
+      '<ul class="'+(buttonList?'hub-action-buttons':'hub-action-items')+'">'+
       items.map(item=>'<li>'+item+'</li>').join('')+'</ul></div></div>';
   }
   function columnHeader(label, description, {content=h(label), ...attributes}={}){
@@ -505,8 +506,8 @@
     dialog:(...args)=>displayOverlay('modal',...args),drawer:(...args)=>displayOverlay('drawer',...args),
     beforeNavigate:fn=>{navigationGuards.add(fn);},
     choiceMenu:(subject,...commands)=>{
-      const {label,...buttonOptions}=typeof subject==='string'?{label:subject}:subject;
-      return actionPopover(label,commands,{labeled:true,buttonOptions});
+      const {label,buttonList,...buttonOptions}=typeof subject==='string'?{label:subject}:subject;
+      return actionPopover(label,commands,{labeled:true,buttonOptions,buttonList});
     },
     action:(name,fn)=>actions.set(name,fn),page:(prefix,fn)=>routes.set(prefix,fn),afterRender:fn=>hooks.push(fn)};
   H.action('shell-close',close);

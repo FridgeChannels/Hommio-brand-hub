@@ -1470,7 +1470,7 @@
       const defaultRow=liveFulfillment&&liveCampaign.data?.defaultBanner ? defaultBannerRow(liveCampaign.data.defaultBanner) : '';
       const entry=H.bannerAI?.entry()||'';
       const createManual=link('Create Banner',campaignsPath+'/new','primary');
-      const createCampaign=entry?H.choiceMenu({label:'Create Banner',variant:'primary',size:''},createManual,entry):createManual;
+      const createCampaign=entry?H.choiceMenu({label:'Create Banner',variant:'primary',size:'',buttonList:true},createManual,entry):createManual;
       const emptyList=channelCampaigns.length?noResults('campaigns'):
         H.empty('No banners yet','Create a banner to show on matching cards.',entry?'':createManual);
       return H.head({title:entry?'Banners':H.campaignsLabel,desc:entry?"Manage your brand's banner campaigns.":'Banner positions depend on the card. Preview a banner to see positions #1–#'+maxBannerPositions+'.',

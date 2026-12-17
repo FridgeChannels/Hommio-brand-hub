@@ -188,23 +188,58 @@ test('the Banner list exposes both create paths from one dropdown', async t => {
   assert.equal(await trigger.count(),1);
   assert.equal(await page.getByRole('button',{name:'Create with AI',exact:true}).count(),0);
   assert.equal(await page.getByRole('link',{name:'Create Banner',exact:true}).count(),0);
-  for(const [width,zoom] of [[820,1.5],[1440,1],[1920,1]]){
+  for(const [width,zoom] of [[809,1],[820,1.5],[1280,1],[1440,1],[1920,1]]){
     await page.setViewportSize({width,height:900});
     await page.evaluate(value=>{document.body.style.zoom=value;},zoom);
     await trigger.press('ArrowDown');
     await manual.waitFor();
     assert.ok(await ai.isVisible());
     assert.ok(await manual.evaluate(element=>element===document.activeElement));
+    const buttons=await menu.locator('li > :is(a,button)').evaluateAll(items=>items.map(item=>{
+      const style=getComputedStyle(item);
+      return {
+        width:item.offsetWidth, height:item.offsetHeight, radius:style.borderRadius,
+        fontSize:style.fontSize, lineHeight:style.lineHeight, padding:style.padding,
+        background:style.backgroundColor, shadow:style.boxShadow,
+      };
+    }));
+    for(const item of buttons){
+      assert.equal(item.height,28);
+      assert.equal(item.radius,'9999px');
+      assert.equal(item.fontSize,'12px');
+      assert.equal(item.lineHeight,'16px');
+      assert.notEqual(item.shadow,'none');
+    }
+    assert.equal(buttons[0].width,buttons[1].width);
+    assert.equal(buttons[0].padding,'6px 12px');
+    assert.equal(buttons[1].padding,'4px 12px 4px 6px');
+    assert.equal(buttons[1].background,'rgb(255, 255, 255)');
+    assert.ok(await menu.evaluate(element=>Math.abs(element.getBoundingClientRect().right-
+      element.previousElementSibling.getBoundingClientRect().right)<=1));
     assert.ok(await menu.evaluate(element=>{
       const bounds=element.getBoundingClientRect();
       return bounds.left>=0&&bounds.right<=innerWidth+1&&bounds.bottom<=innerHeight+1;
     }));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    // Chromium snaps outline offsets to device pixels at fractional zoom.
+    const focusRing=control=>control.evaluate(el=>{
+      const css=getComputedStyle(el);
+      return {width:css.outlineWidth,offset:css.outlineOffset,token:css.getPropertyValue('--focus-offset').trim()};
+    });
+    const manualRing=await focusRing(manual);
     await page.keyboard.press('End');
     assert.ok(await ai.evaluate(element=>element===document.activeElement));
+    assert.ok(await manual.evaluate(el=>getComputedStyle(el).backgroundColor!=='rgba(0, 0, 0, 0)'));
+    const aiRing=await focusRing(ai);
     await page.keyboard.press('Escape');
     await menu.waitFor({state:'hidden'});
     assert.ok(await trigger.evaluate(element=>element===document.activeElement));
+    const reference=await focusRing(trigger);
+    assert.equal(reference.width,'2px');
+    assert.equal(reference.token,'1px');
+    assert.equal(Math.floor(parseFloat(reference.offset)*zoom),Math.floor(zoom));
+    assert.deepEqual(manualRing,reference);
+    assert.deepEqual(aiRing,reference);
   }
   await trigger.click();
   const manualStarted=performance.now();
@@ -221,7 +256,15 @@ test('the Banner list exposes both create paths from one dropdown', async t => {
   await page.locator('textarea[name="goal"]').waitFor();
   const aiMs=performance.now()-aiStarted;
   assert.ok(manualMs<1000&&aiMs<1000);
-  console.log('recommendation direct / manual entry / AI entry',Math.round(directMs),'/',Math.round(manualMs),'/',Math.round(aiMs),'ms');
+  const nav=page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Banner',exact:true});
+  const started=performance.now();
+  await nav.click();
+  await recommendation.waitFor();
+  await recommendation.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const navMs=performance.now()-started;
+  assert.ok(navMs<1000);
+  console.log('recommendation direct / sidebar / manual entry / AI entry',
+    ...[directMs,navMs,manualMs,aiMs].map(Math.round),'ms');
   assert.deepEqual(calls,[]);
 });
 

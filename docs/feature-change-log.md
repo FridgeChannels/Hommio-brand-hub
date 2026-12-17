@@ -5858,3 +5858,13 @@
 - 红测。4180 Chromium 确认 7 条样例结果时，原列表没有自己的滚动范围。
 - 实现。`audience-builder.js` 按当前查询选出前 5 条及后续结果，`audience-builder.css` 让结果区滚动，并限制弹窗的视口高度。首批结果按实际内容撑开，适应规则摘要换行。
 - 验收。4180 Chromium 样例从点击到首条受众显示 84 ms，Audience 的匹配数直接打开／切入为 91／47 ms。820 px／150%、1440 px 和 1920 px 均可滚到第 7 条并保持搜索和底部操作可见，搜索缩至 5 条时恢复自然高度。`banner-ai-mock.check.cjs` 9 项通过，语法和类型检查通过。正式环境真实数据待验。
+
+### 2026-12-15 · F14 / DS01 Banner 创建下拉列表按钮
+
+- 需求。用户在 Banner 列表批注，要求 Create Banner 展开后的两个入口沿用按钮视觉规范。查阅 12 月 9 日 DS01、12 月 14 日 F14 创建入口合并和现行设计规范。4180 样例复现两项高 34 px、圆角 4 px、透明底，仍带原按钮阴影。
+- 规格。已在 development-list.md 和 this-version.md 细化 F14。保留合并入口及原有主次关系，只让创建列表恢复 DS01 按钮视觉，其他操作菜单保持原样。
+- 红测。banner-ai-mock.check.cjs 的双入口浏览器用例补充按钮尺寸、主次背景、焦点与右对齐检查。4180 首次运行在手动入口高度断言失败，实测 34 px，预期 28 px。
+- 实现。hub.js 和 hub.css 分开普通操作行与按钮列表，magnets.js 仅为 Banner 创建菜单启用等宽按钮和右对齐，banner-ai.css 将星光图标尺寸与留白对齐现行前置图标按钮。未变更数据或创建流程。
+- 复验与更正。820 px／150% 再次展开时浮层沿用旧位置测量，文字折行导致高度增至 44 px。按钮列表保持短标签单行后两项均为 28 px。Chromium 将共享 1 px 焦点间距在 150% 下取整为 1 个屏幕像素，页头与菜单读数均为 0.666667 CSS px。校验采用共享按钮实测作对照，同时核对 1 px 令牌、2 px 描边及实际像素间距。
+- 实操。4180 Chromium 1304×1112 样例分别打开 DTC 和 Amazon，展开菜单、外部点击收起、键盘进入手动和 AI 创建，再从侧栏返回。首条 Weekend tasting 直达／侧栏分别为 173／57 ms 和 100／56 ms，无业务接口请求。另测 809、1280、1440、1920 px 和 820 px／150% 的等宽、圆角、右对齐、键盘焦点及滚动。
+- 验证。node --test 定向执行 banner-ai-mock、banner-ai、design-system、list-presentation 的 5 项浏览器检查全部通过，包括无 AI 入口、手动与 AI 跳转、普通菜单回归。DTC 样例手动／AI 入口分别 57／39 ms。受控 Winter launch 的 1280 px 列表首次 1652 ms，单跑 banner-ai.check.cjs 复测 242 ms。npm run typecheck、node --check 和 git diff --check 通过。正式账户非空数据与耗时未验。
