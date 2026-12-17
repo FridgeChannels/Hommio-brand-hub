@@ -9,6 +9,7 @@
   const amazonCatalog='/api/admin/products?view=catalog&channel=amazon';
   const tokiApi='/api/admin/connections';
   const tokiStatusApi='/api/admin/integration-status?provider=toki&channel=dtc';
+  const tokiRewardsApi='/api/toki/settings?view=rewards';
   const disconnectNames={shopify:'Shopify',klaviyo:'Klaviyo',toki:'Toki'};
   const defaultSeller={label:'',marketplaceCode:'US',marketplaceDomain:'amazon.com',marketplaceId:'ATVPDKIKX0DER',sellerId:'',storefrontUrl:'',status:'active'};
   const settingsState=new WeakMap();
@@ -45,7 +46,7 @@
   H.settingsSignIn=()=>'<a class="btn secondary" href="/login?next='+encodeURIComponent(currentUrl())+'">Sign in</a>';
 
   async function request(path,method='GET',data,extraHeaders) {
-    const initial=method==='GET'&&[providerConfig,storeDomainsApi,'/api/toki/settings'].includes(path)?window.takeInitialBrandRead?.(path):null;
+    const initial=method==='GET'&&[providerConfig,storeDomainsApi,'/api/toki/settings',tokiRewardsApi].includes(path)?window.takeInitialBrandRead?.(path):null;
     const response=(initial&&await initial)||await fetch(path,{method,credentials:'same-origin',cache:'no-store',...(data===undefined?{}:{
       headers:{'Content-Type':'application/json',...extraHeaders},body:JSON.stringify(data)
     })});
@@ -181,11 +182,43 @@
       configActions(connectionAction('klaviyo',connected,available)),
       oauthNotice('klaviyo'),H.ctx.query.get('klaviyo_oauth')!=='success');
   }
+  const rewardsField=settings=>field('Customer rewards page','redemptionUrl',settings.redemptionUrl||'',
+    'type="url" placeholder="https://store.example/rewards"',true);
+  const notifyTokiChange=()=>window.notifyBrandTabs?.({tokiSettings:window.brandAccount?.customer?.id});
+  function updateRewardsField(root,settings){
+    const input=root.querySelector('[name=redemptionUrl]');
+    const edited=input.value!==input.defaultValue;
+    input.defaultValue=settings.redemptionUrl||'';
+    if(!edited)input.value=input.defaultValue;
+    message(root,edited?'Toki settings changed in another tab. Your edits are still here.':'Rewards page updated.');
+  }
+  window.addEventListener('toki-settings-change',async()=>{
+    const root=document.querySelector('[data-native-setting="toki"]');
+    if(!root?.querySelector('[data-do="native-setting-toki-url"]'))return;
+    try{
+      const settings=await request(tokiRewardsApi);
+      if(!root.isConnected)return;
+      if(settings.connected && settings.shop===settingsState.get(root)?.shop)updateRewardsField(root,settings);
+      else await startEditors([root]);
+    }catch{if(root.isConnected)message(root,H.loadError('Toki settings'),true);}
+  });
+  H.readTokiRewards=async()=>{
+    const settings=await request(tokiRewardsApi);
+    if(typeof settings.connected!=='boolean')throw new Error(H.loadError('Toki settings'));
+    return settings;
+  };
+  H.saveTokiRewards=async redemptionUrl=>{
+    const result=await request('/api/toki/settings','POST',{redemptionUrl});
+    notifyTokiChange();
+    return result.redemptionUrl||'';
+  };
   function showToki(root,connected,settings){
+    settingsState.set(root,settings);
     const legacy=!settings.usesOAuth?'<details'+(connected?' open':'')+'><summary>Existing merchant key</summary>'+
       field(connected?'Replacement Toki API key':'Toki API key','apiKey','','type="password" autocomplete="new-password"',true)+
       button(connected?'Update key':'Activate Toki points','toki-connect')+(connected?button('Check saved key','toki-check'):'')+'</details>':'';
     const returned=H.ctx.query.get('toki_oauth');
+    if(connected && returned==='success')notifyTokiChange();
     const outcome=returned==='success'?(connected?'success':'incomplete'):returned||settings.authorizationResult;
     const store=/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(settings.shop||'')?settings.shop:null;
     const setup=store?'<a class="btn secondary" href="https://'+h(store)+'/admin/apps/toki-loyalty-rewards" target="_blank" rel="noopener noreferrer">Open Toki in Shopify</a>'
@@ -195,7 +228,7 @@
       field('OAuth callback URL','callbackUrl',settings.callbackUrl,'readonly')+
       field('Client ID','clientId','','autocomplete="off"',true)+
       field('Client Secret','clientSecret','','type="password" autocomplete="new-password"',true)+
-      (connected||settings.needsReconnect?field('Customer rewards page','redemptionUrl',settings.redemptionUrl||'','type="url" placeholder="https://store.example/rewards"',true):'')+
+      (connected||settings.needsReconnect?rewardsField(settings):'')+
       '<div class="in-form-actions">'+button(connected||settings.needsReconnect?'Reconnect Toki':'Connect Toki','toki-oauth',{variant:'primary',attrs:{disabled:!store}})+
       (connected?button('Save rewards page','toki-url')+button('Sync membership levels','toki-sync'):'')+'</div>'+legacy,
       oauthNotice('toki',outcome)||(settings.storeChanged?'This loyalty program belongs to a different connected Shopify store.':settings.needsReconnect?'Reconnect Toki to resume membership updates and points.':settings.oauthAvailable===false?'OAuth setup will be available after the database update.':
@@ -417,8 +450,11 @@
   }));
   H.action('native-setting-toki-url',el=>work(el,async root=>{
     const input=root.querySelector('[name=redemptionUrl]');
-    const result=await request('/api/toki/settings','POST',{redemptionUrl:input.value.trim()});
-    if(root.isConnected){input.value=result.redemptionUrl||'';message(root,'Rewards page saved.');}
+    input.readOnly=true;
+    try{
+      input.value=input.defaultValue=await H.saveTokiRewards(input.value.trim());
+      message(root,'Rewards page saved.');
+    }finally{input.readOnly=false;}
   }));
   H.action('native-setting-toki-sync',el=>work(el,async root=>{
     const result=await request('/api/toki/settings','POST',{action:'sync-memberships'});
@@ -443,6 +479,7 @@
     const setup=H.setup?.capture('loyalty');
     const data=await request(tokiApi,'POST',{action:'connect-toki',apiKey});
     if(!data.toki?.connected)throw new Error(data.toki?.error||'Toki did not accept this API key.');
+    notifyTokiChange();
     H.setTokiBinding(true);
     H.invalidateCouponCatalog?.();
     if(!root.isConnected)return;
@@ -482,6 +519,7 @@
           shopifyDisconnect={shop:shop?.shopDomain||'',customer:Boolean(shop?.shopifyCustomerAccountClientId||shop?.hasShopifyCustomerAccountClientSecret)};
         }
       }
+      if(provider==='toki'||provider==='shopify')notifyTokiChange();
       H.close();H.render();H.toast('Provider disconnected from Brand Hub.');
     },root);
   });

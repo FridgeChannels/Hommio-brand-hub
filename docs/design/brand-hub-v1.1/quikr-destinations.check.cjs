@@ -10,13 +10,15 @@ const route = '/brand/resources/quikr';
 const groups = ['Find products','Find offers','Manage subscription','Track an order','Order support'];
 
 const liveUrl = 'http://127.0.0.1:4180'+route+'?channel=dtc';
-async function mountHostedFixture(page) {
+async function mountHostedFixture(page,account) {
   const context=readFileSync(resolve(__dirname,'workspace-context.js'),'utf8');
   const firstRead=readFileSync(resolve(__dirname,'first-resource-read.js'),'utf8');
+  const snapshot=account ? `<script id="brand-account" type="application/json">${JSON.stringify(account)}</script>` : '';
   const html=readFileSync(resolve(__dirname,'index.html'),'utf8')
     .replace('<head>','<head><base href="/brand-ui-assets/">')
-    .replace('<script src="./workspace-context.js"></script>',()=>`<script>${context}</script>`)
+    .replace('<script src="./workspace-context.js"></script>',()=>snapshot+`<script>${context}</script>`)
     .replace('<!-- first business read -->',()=>`<script>${firstRead}</script>`);
+  await page.route('**/api/toki/settings*',r=>r.fulfill({json:{connected:false}}));
   await page.route('http://127.0.0.1:4180/brand/**',r=>r.request().resourceType()==='document'
     ? r.fulfill({contentType:'text/html; charset=utf-8',body:html})
     : r.fallback());
@@ -748,4 +750,222 @@ test('DTC link validation explains blocked saves and links to verified store dom
   } finally {
     await browser.close();
   }
+});
+
+const tokiUrl='http://127.0.0.1:4180/brand/settings/integrations/toki?channel=dtc';
+const rewardsField=page=>page.getByLabel('Customer rewards page',{exact:true});
+const saveRewards=page=>page.getByRole('button',{name:'Save rewards page',exact:true});
+const rewardsRow=page=>page.getByRole('table',{name:'Request configurations'}).getByRole('row')
+  .filter({has:page.getByRole('cell',{name:'Customer rewards page',exact:true})});
+const rewardsLink=(page,url)=>rewardsRow(page).getByRole('link',{name:url,exact:true});
+const editRewards=page=>rewardsRow(page).getByRole('button',{name:'Edit',exact:true});
+async function mountRewards(context,{canWriteConfig=true}={}) {
+  const account={customer:{id:824,nickname:'Tea'},authUser:{id:'qa'},access:{canWriteConfig}};
+  const state={connected:true,shop:'tea.myshopify.com',redemptionUrl:'https://tea.example/rewards?lang=en#points'};
+  const calls={reads:0,writes:[],quikrWrites:0};
+  await mountHostedFixture(context,account);
+  await context.route('**/api/auth/me?*',r=>r.fulfill({json:account}));
+  await context.route('**/api/admin/quikr?*',r=>{
+    if(r.request().method()!=='GET')calls.quikrWrites++;
+    return r.fulfill({json:{shortcuts:[{id:'tracking',label:'Track my order',url:'https://tea.example/track'}]}});
+  });
+  await context.route('**/api/toki/settings*',r=>{
+    if(r.request().method()==='GET'){
+      calls.reads++;
+      return state.readError ? r.fulfill({status:503,json:{}}) : r.fulfill({json:state});
+    }
+    const body=r.request().postDataJSON();
+    calls.writes.push(body);
+    if(state.saveError)return r.fulfill({status:503,json:{error:'Could not save. Try again.'}});
+    if(body.redemptionUrl && !body.redemptionUrl.startsWith('https://'))
+      return r.fulfill({status:400,json:{error:'Enter the full HTTPS rewards page.'}});
+    state.redemptionUrl=body.redemptionUrl ? new URL(body.redemptionUrl).href : null;
+    return r.fulfill({json:{redemptionUrl:state.redemptionUrl}});
+  });
+  return {state,calls};
+}
+
+test('Quikr shares the Toki rewards page with Integrations and protects edits across tabs',async()=>{
+  const browser=await chromium.launch();
+  try {
+    const context=await browser.newContext();
+    context.setDefaultTimeout(3000);
+    const {state,calls}=await mountRewards(context);
+    const page=await context.newPage(),settings=await context.newPage();
+    const field=rewardsField(page);
+    await page.goto(liveUrl);
+    await rewardsLink(page,state.redemptionUrl).waitFor();
+    assert.equal(await rewardsRow(page).count(),1);
+    assert.equal(await rewardsRow(page).getByRole('rowheader').innerText(),'Redeem points');
+    assert.equal(await page.getByText('Customer rewards page',{exact:true}).count(),1);
+    assert.equal(await field.count(),0);
+    assert.equal(await saveRewards(page).count(),0);
+    await editRewards(page).click();
+    await assertUserIntent(page,'Redeem points');
+    assert.equal(await modal(page).getByRole('textbox').count(),1);
+    assert.equal(await save(page).isDisabled(),true);
+    assert.equal(await field.inputValue(),state.redemptionUrl);
+    assert.equal(calls.reads,1);
+    assert.equal(await page.locator('input[name=clientSecret],input[name=clientId]').count(),0);
+    await settings.goto(tokiUrl);
+    const changeInSettings=async url=>{
+      await rewardsField(settings).fill(url);
+      await saveRewards(settings).click();
+      await settings.getByText('Rewards page saved.',{exact:true}).waitFor();
+    };
+    await changeInSettings('https://tea.example/new');
+    await rewardsLink(page,'https://tea.example/new').waitFor({state:'attached'});
+    assert.equal(await field.inputValue(),'https://tea.example/new');
+    await field.fill('https://tea.example/draft');
+    const refreshed=page.waitForResponse(r=>r.url().endsWith('/api/toki/settings?view=rewards'));
+    await changeInSettings('https://tea.example/revised');
+    await refreshed;
+    await page.waitForFunction(()=>document.querySelector('dialog[open] input[name=url]')?.defaultValue==='https://tea.example/revised');
+    assert.equal(await field.inputValue(),'https://tea.example/draft');
+    await modal(page).getByRole('button',{name:'Cancel',exact:true}).click();
+    await page.getByRole('button',{name:'Discard changes',exact:true}).click();
+    await rewardsLink(page,'https://tea.example/revised').waitFor();
+    assert.equal(await editRewards(page).evaluate(el=>el===document.activeElement),true);
+    await page.reload({waitUntil:'commit'});
+    await editRewards(page).click();
+    assert.equal(await field.inputValue(),'https://tea.example/revised');
+    await field.fill('http://tea.example/wallet');
+    await save(page).click();
+    await page.getByRole('alert').filter({hasText:'HTTPS'}).waitFor();
+    assert.equal(await field.inputValue(),'http://tea.example/wallet');
+    state.saveError=true;
+    await field.fill('https://tea.example/club#points');
+    await save(page).click();
+    await page.getByRole('alert').filter({hasText:'Try again'}).waitFor();
+    assert.equal(await field.inputValue(),'https://tea.example/club#points');
+    state.saveError=false;
+    await save(page).click();
+    await rewardsLink(page,'https://tea.example/club#points').waitFor();
+    await page.getByText('Rewards page saved.',{exact:true}).waitFor();
+    assert.deepEqual(calls.writes.at(-1),{redemptionUrl:'https://tea.example/club#points'});
+    await settings.waitForFunction(()=>document.querySelector('input[name=redemptionUrl]')?.value==='https://tea.example/club#points');
+    await settings.reload();
+    assert.equal(await rewardsField(settings).inputValue(),'https://tea.example/club#points');
+    await editRewards(page).click();
+    await field.fill('');
+    await save(page).click();
+    await rewardsRow(page).getByText('Needs link',{exact:true}).waitFor();
+    await page.getByText('Rewards page saved.',{exact:true}).waitFor();
+    await page.reload();
+    await rewardsRow(page).getByText('Needs link',{exact:true}).waitFor();
+    await editRewards(page).click();
+    assert.equal(await field.inputValue(),'');
+    await field.fill('https://tea.example');
+    await save(page).click();
+    await page.getByText('Rewards page saved.',{exact:true}).waitFor();
+    await rewardsLink(page,'https://tea.example/').waitFor();
+    await editRewards(page).click();
+    assert.equal(await field.inputValue(),'https://tea.example/');
+    await modal(page).getByRole('button',{name:'Cancel',exact:true}).click();
+    assert.equal(calls.quikrWrites,0);
+  }finally{await browser.close();}
+});
+
+test('Quikr rewards page is gated by store, connection, write access and DTC, with independent retry',async()=>{
+  const browser=await chromium.launch();
+  try {
+    for(const [channel,canWriteConfig] of [['dtc',true],['dtc',false],['amazon',true]]){
+      const context=await browser.newContext();
+      context.setDefaultTimeout(3000);
+      const {state,calls}=await mountRewards(context,{canWriteConfig});
+      const page=await context.newPage();
+      const open=async()=>{
+        await page.goto(liveUrl.replace('dtc',channel));
+        await group(page,'Track an order').getByText('Track my order').waitFor();
+      };
+      if(channel!=='dtc'||!canWriteConfig){
+        await open();
+        assert.equal(calls.reads,0);
+        assert.equal(await rewardsRow(page).count(),0);
+        assert.equal(await rewardsField(page).count(),0);
+      }else{
+        for(const status of [{},{needsReconnect:true},{storeChanged:true}]){
+          Object.assign(state,{connected:false,needsReconnect:false},status);
+          await open();
+          assert.equal(await rewardsRow(page).count(),0);
+          assert.equal(await rewardsField(page).count(),0);
+          assert.equal(await page.getByText(state.redemptionUrl).count(),0);
+        }
+        Object.assign(state,{readError:true,storeChanged:false,connected:true});
+        await open();
+        await page.getByRole('alert').filter({hasText:'Toki'}).waitFor();
+        state.readError=false;
+        await page.getByRole('button',{name:'Retry',exact:true}).click();
+        await rewardsLink(page,state.redemptionUrl).waitFor();
+        await editRewards(page).click();
+        assert.equal(await rewardsField(page).inputValue(),state.redemptionUrl);
+      }
+      await context.close();
+    }
+  }finally{await browser.close();}
+});
+
+test('Quikr rewards page shows the saved value on direct and sidebar entry across desktop sizes',async()=>{
+  const browser=await chromium.launch();
+  try{
+    for(const [width,zoom] of [[809,1],[1280,1],[1440,1],[1920,1],[820,1.5]]){
+      const context=await browser.newContext({viewport:{width,height:900}});
+      context.setDefaultTimeout(3000);
+      const {state}=await mountRewards(context);
+      const page=await context.newPage();
+      await page.addInitScript(zoom=>document.addEventListener('DOMContentLoaded',()=>document.documentElement.style.zoom=zoom),zoom);
+      async function painted(){
+        const field=rewardsLink(page,state.redemptionUrl);
+        assert.equal(await field.getAttribute('href'),state.redemptionUrl);
+        return field.evaluate(el=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+          const rect=el.getBoundingClientRect();
+          resolve(rect.top>=0&&rect.bottom<=innerHeight&&rect.left>=0&&rect.right<=innerWidth ? performance.now() : Infinity);
+        }))));
+      }
+      await page.goto(liveUrl,{waitUntil:'commit'});
+      const direct=await painted();
+      await group(page,'Track an order').getByText('Track my order').waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await editRewards(page).click();
+      assert.equal(await rewardsField(page).inputValue(),state.redemptionUrl);
+      assert.ok(await save(page).evaluate(el=>el.getBoundingClientRect().right<=innerWidth));
+      await modal(page).getByRole('button',{name:'Cancel',exact:true}).click();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await page.goto(tokiUrl);
+      await rewardsField(page).waitFor();
+      await page.evaluate(()=>document.addEventListener('click',e=>{
+        if(e.target.closest('a[href*="/brand/resources/quikr"]'))window.qkClick=e.timeStamp;
+      },true));
+      await page.locator('#nav-resources').getByRole('link',{name:'Quikr',exact:true}).click();
+      await page.getByRole('heading',{name:'Quikr',exact:true}).waitFor();
+      const via=await painted()-await page.evaluate(()=>window.qkClick);
+      console.log('Quikr rewards '+width+'px '+zoom+'x · '+Math.round(direct)+' / '+Math.round(via)+' ms');
+      assert.ok(direct>0&&direct<1000&&via>0&&via<1000);
+      await context.close();
+    }
+  }finally{await browser.close();}
+});
+
+test('Quikr rewards page appears when Toki authorization completes in another tab',async()=>{
+  const browser=await chromium.launch();
+  try{
+    const context=await browser.newContext();
+    context.setDefaultTimeout(3000);
+    const {state}=await mountRewards(context);
+    state.connected=false;
+    const page=await context.newPage();
+    const loaded=page.waitForResponse(r=>r.url().endsWith('/api/toki/settings?view=rewards'));
+    await page.goto(liveUrl);
+    await loaded;
+    await group(page,'Track an order').getByText('Track my order').waitFor();
+    assert.equal(await rewardsRow(page).count(),0);
+    assert.equal(await rewardsField(page).count(),0);
+    const settings=await context.newPage();
+    state.connected=true;
+    await settings.goto(tokiUrl+'&toki_oauth=success');
+    assert.equal(await rewardsField(settings).inputValue(),state.redemptionUrl);
+    await rewardsLink(page,state.redemptionUrl).waitFor();
+    await editRewards(page).click();
+    assert.equal(await rewardsField(page).inputValue(),state.redemptionUrl);
+  }finally{await browser.close();}
 });

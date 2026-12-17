@@ -114,6 +114,14 @@
     dtcIntegrationCards ? '/api/admin/setup-status?view=checklist&channel=dtc&scope=preferences' :
     endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + channel + (campaignId?'&id='+campaignId:'') +
     (path === '/brand/magnets/campaigns' ? '&scope=banner-list' : '') + communityScope + (communityLibraryQuery?'&'+communityLibraryQuery:'');
+  if (page === '/brand/resources/quikr') {
+    // A legacy channel link takes effect when the shell starts, after this prefetch.
+    if (query.has('channel') && query.get('channel') !== channel) return;
+    if (channel === 'dtc' && window.brandAccount?.access?.canWriteConfig === true) {
+      prefetchReads(['/api/toki/settings?view=rewards', url]);
+      return;
+    }
+  }
   if (communityScope === '&scope=discovery') {
     prefetchReads([url, '/api/admin/community?view=discovery-status&channel=dtc']);
     return;

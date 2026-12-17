@@ -5868,3 +5868,28 @@
 - 复验与更正。820 px／150% 再次展开时浮层沿用旧位置测量，文字折行导致高度增至 44 px。按钮列表保持短标签单行后两项均为 28 px。Chromium 将共享 1 px 焦点间距在 150% 下取整为 1 个屏幕像素，页头与菜单读数均为 0.666667 CSS px。校验采用共享按钮实测作对照，同时核对 1 px 令牌、2 px 描边及实际像素间距。
 - 实操。4180 Chromium 1304×1112 样例分别打开 DTC 和 Amazon，展开菜单、外部点击收起、键盘进入手动和 AI 创建，再从侧栏返回。首条 Weekend tasting 直达／侧栏分别为 173／57 ms 和 100／56 ms，无业务接口请求。另测 809、1280、1440、1920 px 和 820 px／150% 的等宽、圆角、右对齐、键盘焦点及滚动。
 - 验证。node --test 定向执行 banner-ai-mock、banner-ai、design-system、list-presentation 的 5 项浏览器检查全部通过，包括无 AI 入口、手动与 AI 跳转、普通菜单回归。DTC 样例手动／AI 入口分别 57／39 ms。受控 Winter launch 的 1280 px 列表首次 1652 ms，单跑 banner-ai.check.cjs 复测 242 ms。npm run typecheck、node --check 和 git diff --check 通过。正式账户非空数据与耗时未验。
+
+## 2026-12-17 · F10 / F13 · Quikr 与 Toki 共用 Customer rewards page
+
+- 需求。品牌的 Toki 已连接时，在 Resources → Quikr 也能配置 Customer rewards page，自动带出在 Settings → Integrations → Toki 保存的地址。
+- 规格。核对 12 月 8 日 F10 请求配置表单及 F13 授权流程，在开发清单、本版范围登记独立的共享地址配置。复用 /api/toki/settings 和现有品牌权限，保留意图列表。自动更新同品牌打开的 Quikr，保护编辑中的内容。检查到保存时还需防止读取后授权失效。
+- 红测。quikr-destinations.check.cjs 在 4180 的三项新增检查均按预期失败，缺少奖励页输入和 Toki 读取失败提示。toki-oauth-callback.test.ts 定向用例也失败，原更新缺少 toki_reauthorization_required=false 条件。补充跨页签回读后仍保留输入的断言。
+- 实现。first-resource-read.js 并行预读当前可写 DTC 的 Toki 设置和 Quikr 列表。quikr-destinations.js、settings-native.js、resources.css 复用同一字段和保存操作，workspace-context.js 只按品牌广播配置变更，重新读取后保留同店未保存的编辑。toki-oauth.ts 写入时同时校验授权，hommio-schema.md 记录共用字段。
+- 首轮复验。奖励页两处读写、跨页签更新与保留输入、5 组桌面尺寸通过。渠道用例发现携带 channel=amazon 的旧入口会在切换前预读 DTC 设置一次，first-resource-read.js 在 Quikr 渠道与链接不符时等待渠道切换，原测试复跑通过。Toki 和 Quikr 接口 30 项及类型检查通过。
+- 实操。4180 VOLTERRA DTC 从 Quikr 点 Toki settings，核对两处均显示当前店铺同一已保存地址，再从侧栏返回。直达／侧栏至地址可见 1152／415 ms，改为单次定位该字段直达复测 804 ms，包含浏览器控制耗时。为缩短首次读取，Quikr 仅取连接、店铺与地址，免查 OAuth 尝试记录。
+- 回归。Quikr 16 项中 15 项通过，一项旧测试等待 Quikr is temporarily unavailable.。在 HEAD 39ccbaa 及改动后分别还原 503，实际均按 12 月 9 日业务读取定稿显示 Couldn’t load Quikr settings. Try again.。两者实点 Retry 后均恢复列表，当前版保留奖励页输入。另 3 项 Toki 浏览器用例和 Quikr 圆角用例均通过。
+- 读取优化红测。toki-oauth-callback.test.ts 新增检查收到完整授权配置而非仅 3 个字段。浏览器新增验证也因 Quikr 未请求奖励页专用视图而失败，补验 Quikr 保存后另一个已打开的 Toki 页面自动跟随。
+- 读取优化实现。toki-oauth.ts 增加 view=rewards，只并行查连接与活动店铺，未连接只返回 connected=false。first-resource-read.js 与 settings-native.js 复用该请求，已打开的 Toki 页也按同店回读并保护草稿。动态字段选择补充了查询结果类型。相关浏览器测试 6/6，接口测试 31/31，类型、脚本语法与差异检查通过。
+- 实操复验。4180 VOLTERRA DTC 直达 Quikr 至已存奖励地址在首屏可见 877 ms，点击 Toki settings 至同一地址可见 506 ms，直达 Toki 559 ms，侧栏返回 Quikr 508 ms。含浏览器控制耗时。真实品牌仅读取，跨页签改动、清空和重试使用隔离数据。补验先打开 Quikr 后在另一页授权成功的路径。
+- 首次授权补验。新增用例在另一标签完成 Toki 授权后等待已打开的 Quikr 输入框超时。settings-native.js 在确认已连接的授权回调和密钥连接成功后也通知同品牌标签重新读取。
+- 最终验证。node --test 定向执行 quikr-destinations.check.cjs 和 toki-program.check.cjs 的 7 项浏览器测试通过。已打开的 Quikr 在另一标签页连接成功后自动显示已存奖励页。809、1280、1440、1920 px 及 820 px／150% 下，地址直达 111–150 ms，侧栏切入 113–146 ms，页面无横向溢出。脚本语法及 git diff --check 通过。完整 Quikr 用例中的旧 503 文案断言保持原样。
+
+## 2026-12-17 · F10 / F13 · Toki 奖励页并入 Quikr 意图表
+
+- 需求。按用户对上条实现的批注，取代同日「Quikr 与 Toki 共用 Customer rewards page」的列表上方独立配置。保留共用字段、读写权限、跨页签同步和编辑保护，将该项放入同一意图表。
+- 规格。开发清单及本版范围登记 Redeem points 行和 Edit 弹窗，原有共享地址、连接门槛和未保存编辑保护继续验收。
+- 红测。quikr-destinations.check.cjs 将同日新增的四项测试按用户修正改为从同一表中定位唯一一行、经 Edit 编辑，保留原有同步、错误、权限和计时检查。首次运行四项均在表内找不到已保存的奖励链接。
+- 实现。quikr-destinations.js 使用列表原有五列、状态和编辑弹窗显示 Redeem points，编辑仅提供共享地址和保存范围说明。settings-native.js 将读写接口供两个入口共用，移除独立面板构建及 resources.css 对应样式。无表结构和消费者路由变化。
+- 窄窗复验。前三类交互通过，820 px／150% 的地址可见性断言失败。实测地址左端在 816 px，已超出表格容器的右端 778 px。收窄时将意图和目的地名称上下排，说明放在该行下方，保持地址和 Edit 在同一行可见。
+- 窄窗实现及复验。resources.css 为含 Toki 的窄表按容器宽度排列原有单元格，保留各列内容和操作。node --test 定向执行 quikr-destinations、toki-program、list-presentation 共 13 项通过，含 809、1280、1440、1920 px 和 820 px／150%。npm test 定向执行 Toki 与 Quikr 接口 31 项通过，npm run typecheck、脚本语法及 git diff --check 通过。既有 503 旧文案断言未改。
+- 实操。4180 VOLTERRA DTC 的 Request configurations 首行已显示 Redeem points、Customer rewards page、同店奖励页链接及 Edit。实点 Edit 核对自动填入值与禁用的 Save，Cancel 退出后点 Products 再从侧栏切回，奖励链接直达／切入 427／580 ms，含浏览器操作耗时。真实店铺无写入。保存、清空、同步与错误重试均用隔离数据验证。

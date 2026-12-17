@@ -77,15 +77,21 @@ export async function handleTokiOAuth(req:IncomingMessage,res:ServerResponse,url
     await assertRequestCanWriteConfig(req,res);
     const customer=await getRequestCustomerId(req,res), db=getSupabase();
     if (isSettings && req.method==="GET") {
+      const rewardsOnly=url.searchParams.get("view")==="rewards";
+      const fields="status,toki_shop_domain,toki_redemption_url,toki_reauthorization_required";
       const [integration,store,attempt]=await Promise.all([
-        db.from("hommio_integration").select("status,toki_shop_domain,toki_redemption_url,toki_reauthorization_required,secret_ref")
-          .eq("customer_id",customer).eq("provider","toki").maybeSingle(),
+        db.from("hommio_integration").select(rewardsOnly?fields:fields+",secret_ref")
+          .eq("customer_id",customer).eq("provider","toki").maybeSingle<{
+            status:string; toki_shop_domain:string|null; toki_redemption_url:string|null;
+            toki_reauthorization_required:boolean; secret_ref?:string|null;
+          }>(),
         db.from("customer_shopify_config").select("shop_domain").eq("customer_id",customer).eq("status","active").maybeSingle(),
-        db.from("hommio_toki_oauth").select("shop_domain,last_result,consumed").eq("customer_id",customer).maybeSingle(),
+        rewardsOnly?null:db.from("hommio_toki_oauth").select("shop_domain,last_result,consumed").eq("customer_id",customer).maybeSingle(),
       ]);
       if(store.error) throw store.error;
       const {data,error}=integration;
       if (error && !["42703","PGRST204"].includes(error.code)) throw error;
+      if (rewardsOnly && error) return json(res,200,{connected:false});
       const previous=error ? await db.from("hommio_integration").select("status,toki_shop_domain,secret_ref")
         .eq("customer_id",customer).eq("provider","toki").maybeSingle() : null;
       if(previous?.error) throw previous.error;
@@ -93,6 +99,9 @@ export async function handleTokiOAuth(req:IncomingMessage,res:ServerResponse,url
       const storeChanged=Boolean(saved?.status==="ready" && saved.toki_shop_domain!==store.data?.shop_domain?.toLowerCase());
       const needsReconnect=data?.toki_reauthorization_required===true;
       const connected=saved?.status==="ready" && !storeChanged && !needsReconnect;
+      if (rewardsOnly) return json(res,200,connected && store.data?.shop_domain
+        ? {connected,shop:store.data.shop_domain,redemptionUrl:data?.toki_redemption_url??null}
+        : {connected:false});
       const sameAttempt=attempt?.data?.shop_domain===store.data?.shop_domain?.toLowerCase() ? attempt?.data : null;
       const authorizationResult=sameAttempt?.last_result??(!connected&&sameAttempt?.consumed?"incomplete":null);
       return json(res,200,{callbackUrl:callbackUri(),shop:store.data?.shop_domain??null,redemptionUrl:storeChanged?null:data?.toki_redemption_url??null,
@@ -118,7 +127,8 @@ export async function handleTokiOAuth(req:IncomingMessage,res:ServerResponse,url
     try { destination=redemptionUrl(body.redemptionUrl); } catch { return errorJson(res,400,"Enter the full HTTPS rewards page."); }
     if (isSettings) {
       const {data,error}=await db.from("hommio_integration").update({toki_redemption_url:destination})
-        .eq("customer_id",customer).eq("provider","toki").eq("status","ready").eq("toki_shop_domain",shop).select("toki_redemption_url").maybeSingle();
+        .eq("customer_id",customer).eq("provider","toki").eq("status","ready").eq("toki_shop_domain",shop)
+        .eq("toki_reauthorization_required",false).select("toki_redemption_url").maybeSingle();
       if (error || !data) return errorJson(res,409,"Connect Toki for this Shopify store before saving.");
       return json(res,200,{redemptionUrl:data.toki_redemption_url});
     }

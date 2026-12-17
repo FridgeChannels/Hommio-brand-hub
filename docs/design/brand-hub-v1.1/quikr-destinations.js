@@ -6,7 +6,7 @@
   const live = new URL(document.baseURI).pathname === '/brand-ui-assets/';
   const capabilities = {
     products: 'Find products', offers: 'Find offers', subscription: 'Manage subscription',
-    tracking: 'Track an order', support: 'Order support',
+    tracking: 'Track an order', support: 'Order support', toki: 'Redeem points',
   };
   const offers = [
     {id:'wallet', name:'My coupons', keywords:['my coupons','wallet'], url:'/me'},
@@ -206,7 +206,7 @@
     const link=href ? '<a class="qk-url" href="'+h(href)+'" target="_blank" rel="noopener noreferrer">'+h(effective)+'</a>' :
       address ? '<span class="qk-url">'+h(address)+'</span>' : '';
     const needsLink=!address && (item.intent || item.kind!=='custom');
-    const status=needsLink ? H.badge('Needs link','warning') :
+    const status=needsLink ? H.badge('Needs link','warning') : item.kind==='toki' ? H.badge('Toki') :
       item.kind==='custom' ? H.badge('Brand link') : item.override ? H.badge('Brand override')
       : H.badge('Hommio default');
     const unverifiedDomain=issue==='domain_not_verified';
@@ -222,7 +222,7 @@
   }
 
   function summary(item) {
-    const description=item.kind==='custom' ? '<p>'+h(item.description)+'</p>' : '';
+    const description=item.kind==='custom' || item.kind==='toki' ? '<p>'+h(item.description)+'</p>' : '';
     const showKeywords=item.keywords.length && (!item.intent || !item.create);
     const keywords=showKeywords ? '<div class="qk-chips">'+item.keywords.map(word=>chip(word)).join('')+'</div>' :
       description ? '' : '<span class="muted">No keywords configured</span>';
@@ -275,7 +275,7 @@
   function page(_path,q) {
     const channel=H.channel();
     if(live && liveState?.channel!==channel) {
-      liveState={channel,shortcuts:{},account:{}};
+      liveState={channel,shortcuts:{},account:{},rewards:{}};
       if(draft) closeEditor();
     }
     const ctx=context();
@@ -294,6 +294,14 @@
         : '<tr>'+cell()+unavailableRow(kind)+'</tr>';
       return '<tbody aria-label="'+h(name)+'">'+body+'</tbody>';
     }).join('');
+    const rewards=live && liveState.rewards.value;
+    if(channel==='dtc' && canEdit && rewards?.connected){
+      const item={id:'toki',kind:'toki',name:'Customer rewards page',keywords:[],canEdit,
+        description:'View rewards and redeem points.',url:rewards.redemptionUrl||'',shop:rewards.shop};
+      visibleRoutes.push(item);
+      rows='<tbody aria-label="'+capabilities.toki+'"><tr><th scope="row">'+capabilities.toki+'</th>'+
+        summary(item)+'</tr></tbody>'+rows;
+    }
     if(live && liveState.shortcuts.value) {
       const links=liveState.shortcuts.value.links.map(link=>({
         ...link, id:'link:'+link.id, linkId:link.id, name:link.title, kind:'custom', keywords:uniqueKeywords(link.keywords), canEdit,
@@ -305,7 +313,7 @@
           '<tr><th scope="row">'+h(item.name)+'</th>'+summary(item)+'</tr>').join('')+'</tbody>';
       }
     }
-    const errors=live ? [liveState.shortcuts.error,liveState.account.error].filter(Boolean) : [];
+    const errors=live ? [liveState.shortcuts.error,liveState.account.error,liveState.rewards.error].filter(Boolean) : [];
     const feedback=errors.length ? '<div class="callout qk-notice"><div role="alert">'+errors.map(error=>'<p>'+h(error)+'</p>').join('')+
       '</div>'+button('Retry','qk-retry')+'</div>' : '';
     const note=live
@@ -336,16 +344,42 @@
     if(state.pending || state.error || state.value) return;
     state.pending=true;
     loader().then(value=>{ state.value=value ?? {}; })
-      .catch(error=>{ state.error=error.message.startsWith('Sign in')?error.message:H.loadError(key==='account'?'your account':'Quikr settings'); }).finally(()=>{
+      .catch(error=>{
+        const object={account:'your account',shortcuts:'Quikr settings',rewards:'Toki settings'}[key];
+        state.error=error.message.startsWith('Sign in')?error.message:H.loadError(object);
+      }).finally(()=>{
         state.pending=false;
-        if(liveState===scope && H.ctx.path===route) H.render();
+        if(liveState===scope && scope[key]===state && H.ctx.path===route) H.render();
       });
   }
 
   H.action('qk-retry',()=>{
-    for(const field of ['shortcuts','account']) liveState[field].error='';
+    for(const field of ['shortcuts','account','rewards']) liveState[field].error='';
     H.render();
   });
+
+  window.addEventListener('toki-settings-change',()=>{
+    if(liveState?.channel!=='dtc' || !liveState.account.value?.access?.canWriteConfig)return;
+    liveState.rewards={};
+    read('rewards',H.readTokiRewards);
+    if(draft?.item.kind==='toki')updateSave();
+  });
+
+  function syncRewardsDraft(settings){
+    if(draft?.item.kind!=='toki' || draft.saving)return;
+    if(settings && (!settings.connected || draft.item.shop!==settings.shop)){
+      closeEditor();
+      return;
+    }
+    const input=field('url');
+    if(settings && input.defaultValue!==(settings.redemptionUrl||'')){
+      const edited=changes().dirty;
+      draft.item.url=input.defaultValue=settings.redemptionUrl||'';
+      if(!edited)input.value=input.defaultValue;
+      draft.rewardsChanged=edited;
+    }
+    updateSave();
+  }
 
   H.afterRender(()=>{
     if(H.ctx.path!==route) {
@@ -356,6 +390,10 @@
     if(live) {
       read('shortcuts',()=>configurationRequest(H.channel()));
       read('account',H.readWorkspaceAccount);
+      if(liveState.channel==='dtc' && liveState.account.value?.access?.canWriteConfig===true){
+        read('rewards',H.readTokiRewards);
+        syncRewardsDraft(liveState.rewards.value);
+      }
     } else {
       discover(context());
     }
@@ -393,10 +431,11 @@
 
   function openEditor(item) {
     const custom=item.kind==='custom';
+    const rewards=item.kind==='toki';
     const requestEditor=!custom || Boolean(item.intent);
     const managedKeywords=live && requestEditor;
     const ctx=context();
-    const checkDelivery=live && ctx.channel==='dtc';
+    const checkDelivery=live && ctx.channel==='dtc' && !rewards;
     draft={item,words:[...item.keywords],mode:custom || item.override ? 'override' : item.url ? 'default' : 'missing',context:ctx,checkDelivery};
     editor=dialogNode('qk-editor-title');
     const title=requestEditor ? 'Edit request configuration' : item.create ? 'Add Intent' : 'Edit link';
@@ -404,10 +443,9 @@
     const intentSummary=requestEditor ? '<dl class="qk-capability"><dt>User Intent</dt><dd>'+h(requestName)+'</dd></dl>' : '';
     const keywordChips=managedKeywords ? '' : '<div class="qk-chips" data-qk-chips></div>';
     const nameOptions=item.intent ? 'readonly' : custom ? 'maxlength="100" required autofocus' : 'maxlength="60" required';
-    editor.innerHTML='<div class="overlay-head"><h2 id="qk-editor-title">'+title+'</h2>'+
-      '<button type="button" class="icon-btn" aria-label="Close" data-do="qk-close">'+H.icon('close')+'</button></div>'+
-      '<form class="qk-editor" novalidate><div class="overlay-body">'+intentSummary+
-      '<fieldset class="qk-editor-fields"><div class="qk-keyword-field">'+keywordChips+
+    const fields=rewards
+      ? formField('url',item.name,item.url,'qk-url-error','type="url" autofocus placeholder="https://store.example/rewards" spellcheck="false" maxlength="2048"')
+      : '<div class="qk-keyword-field">'+keywordChips+
       formField('keywords','Keywords','','qk-keyword-error','autocomplete="off" placeholder="Type a keyword and press Enter" '+(requestEditor ? 'autofocus' : ''))+
       (managedKeywords ? '<p class="qk-keyword-feedback muted small" role="status" data-qk-keyword-status></p>'+
         '<details class="qk-keyword-manager" data-qk-keyword-manager hidden><summary>Manage keywords</summary><ul></ul></details>' : '')+
@@ -418,7 +456,11 @@
       formField('url','Destination URL',item.url,'qk-url-error','inputmode="url" spellcheck="false" maxlength="2048"',checkDelivery?'qk-url-help':'')+
       (checkDelivery ? '<p class="muted small qk-url-help" id="qk-url-help">Copy a public HTTPS link from your verified store, help center, or subscription portal.</p>'+
         '<p class="muted small qk-url-help" data-qk-link-status role="status"></p><div class="qk-url-help" data-qk-link-action hidden></div>' : '')+
-      '<div class="qk-destination-controls" data-qk-controls></div></div></fieldset>'+
+      '<div class="qk-destination-controls" data-qk-controls></div></div>';
+    editor.innerHTML='<div class="overlay-head"><h2 id="qk-editor-title">'+title+'</h2>'+
+      '<button type="button" class="icon-btn" aria-label="Close" data-do="qk-close">'+H.icon('close')+'</button></div>'+
+      '<form class="qk-editor" novalidate><div class="overlay-body">'+intentSummary+
+      '<fieldset class="qk-editor-fields">'+fields+'</fieldset>'+
       (live ? '<p class="muted small qk-save-scope" data-qk-save-scope></p>' : '')+
       '<p class="res-error" data-qk-error role="alert" hidden></p></div>'+
       '<footer class="overlay-foot">'+button('Cancel','qk-close')+
@@ -445,8 +487,10 @@
     });
     draft.form.addEventListener('submit',event=>{event.preventDefault(); void saveDraft();});
     if(checkDelivery) field('url').addEventListener('blur',()=>{if(draft && !draft.saving) validateLink(true);});
-    renderKeywords();
-    updateControls();
+    if(!rewards){
+      renderKeywords();
+      updateControls();
+    }
     updateSave();
     editor.showModal();
     if(checkDelivery && item.url) {
@@ -566,7 +610,7 @@
 
   function changes() {
     const {item,words,mode}=draft;
-    const name=field('name').value.trim();
+    const name=field('name')?.value.trim() ?? item.name;
     const raw=field('url').value.trim();
     const pending=field('keywords')?.value.trim() ?? '';
     const description=field('description')?.value.trim() ?? item.description;
@@ -580,10 +624,13 @@
     const change=changes();
     draft.form.querySelector('[type=submit]').disabled=Boolean(draft.saving) || !change.dirty || isBlockedLink(change.raw);
     const scope=draft.form.querySelector('[data-qk-save-scope]');
-    if(scope) scope.textContent='Saving publishes this configuration to Quikr.';
+    if(scope) scope.textContent=draft.item.kind!=='toki' ? 'Saving publishes this configuration to Quikr.' :
+      draft.rewardsChanged ? 'The rewards page changed in another tab. Saving will replace that address.' :
+      'Saving also updates the customer rewards page in Toki settings.';
   }
 
   function isBlockedLink(raw) {
+    if(draft.item.kind==='toki')return !liveState.rewards.value?.connected;
     if(!draft.checkDelivery) return false;
     if(!raw) return draft.item.kind==='custom';
     const check=draft.linkCheck;
@@ -718,7 +765,12 @@
     updateSave();
     let linkError;
     try {
-      if(live) {
+      if(item.kind==='toki'){
+        const scope=liveState;
+        const saved=await H.saveTokiRewards(change.raw);
+        if(draft!==active || liveState!==scope)return;
+        if(scope.rewards.value?.shop===item.shop)scope.rewards.value.redemptionUrl=saved;
+      } else if(live) {
         const scope=liveState;
         const setup=H.setup?.capture('subscription');
         const payload=custom
@@ -734,7 +786,7 @@
       closeEditor();
       H.render();
       editButton(item.id)?.focus({preventScroll:true});
-      H.toast('Quikr settings saved');
+      H.toast(item.kind==='toki'?'Rewards page saved.':'Quikr settings saved');
     } catch(err) {
       if(draft!==active) return;
       if(active.checkDelivery && err.linkIssue) {

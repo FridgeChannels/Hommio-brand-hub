@@ -71,6 +71,7 @@
     if (event.data === 'logout') signIn();
     if (event.data === 'channel') window.dispatchEvent(new Event('brand-channel-change'));
     if (brandId != null && event.data?.brandIdentity === brandId) window.dispatchEvent(new Event('brand-identity-change'));
+    if (brandId != null && event.data?.tokiSettings === brandId) window.dispatchEvent(new Event('toki-settings-change'));
   });
   if (authUserId) events?.postMessage({authUserId});
   window.notifyBrandTabs = event => events?.postMessage(event);

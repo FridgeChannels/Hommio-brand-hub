@@ -10,7 +10,7 @@ vi.mock('../../src/repositories/customer-shopify-config.repo.js',()=>({getShopif
 vi.mock('../../src/clients/supabase.client.js',()=>({getSupabase:()=>({rpc:mocks.rpc,from:(table:string)=>{
   const where:Record<string,unknown>={};
   const query={select(){return this},eq(key:string,value:unknown){where[key]=value;return this},maybeSingle:()=>mocks.row(table)};
-  return {...query,update(values:unknown){return {...query,then:(resolve:(value:unknown)=>void)=>resolve(mocks.update(table,values,where))}}};
+  return {...query,update(values:unknown){return {...query,maybeSingle:()=>mocks.update(table,values,where),then:(resolve:(value:unknown)=>void)=>resolve(mocks.update(table,values,where))}}};
 }})}));
 vi.mock('../../src/integrations/toki-program.js',async original=>({...await original<typeof import('../../src/integrations/toki-program.js')>(),exchangeTokiGrant:mocks.grant,readMembershipDirectory:mocks.directory}));
 beforeEach(()=>{vi.clearAllMocks()});
@@ -85,6 +85,30 @@ it('reads the saved authorization outcome only for the currently connected Shopi
   }));
   const replaced=await call('/api/toki/settings');
   expect(JSON.parse(replaced.end.mock.calls[0][0])).toMatchObject({authorizationResult:null});
+});
+it('reads only current store rewards for Quikr without loading authorization attempts',async()=>{
+  const shop='my-test.myshopify.com',redemptionUrl='https://brand.example/club';
+  const integration={status:'ready',toki_shop_domain:shop,toki_redemption_url:redemptionUrl,toki_reauthorization_required:false};
+  mocks.row.mockImplementation(async (table:string)=>({data:table==='hommio_integration'?integration:{shop_domain:shop}}));
+  const read=async()=>JSON.parse((await call('/api/toki/settings?view=rewards')).end.mock.calls[0][0]);
+  expect(await read()).toEqual({connected:true,shop,redemptionUrl});
+  expect(mocks.row.mock.calls.map(([table])=>table).sort()).toEqual(['customer_shopify_config','hommio_integration']);
+  integration.toki_reauthorization_required=true;
+  expect(await read()).toEqual({connected:false});
+  integration.toki_reauthorization_required=false;
+  integration.toki_shop_domain='previous.myshopify.com';
+  expect(await read()).toEqual({connected:false});
+});
+it('saves the shared rewards page only for the current store with a still valid Toki connection',async()=>{
+  const url='https://brand.example/rewards?lang=en#points';
+  mocks.update.mockResolvedValueOnce({data:{toki_redemption_url:url}}).mockResolvedValueOnce({data:null});
+  const res=await call('/api/toki/settings',{redemptionUrl:url});
+  expect(mocks.update).toHaveBeenCalledWith('hommio_integration',{toki_redemption_url:url},{
+    customer_id:826,provider:'toki',status:'ready',toki_shop_domain:'my-test.myshopify.com',toki_reauthorization_required:false
+  });
+  expect(JSON.parse(res.end.mock.calls[0][0])).toEqual({redemptionUrl:url});
+  const stale=await call('/api/toki/settings',{redemptionUrl:''});
+  expect(stale.writeHead.mock.calls[0][0]).toBe(409);
 });
 it('never exchanges a cancelled or missing state',async()=>{
   const res=await call('/api/toki/oauth/callback');

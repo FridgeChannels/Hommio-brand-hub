@@ -2125,3 +2125,8 @@ Review import 沿用最新商品表格。来自 Shopify 的 Draft 行显示 Draf
 F14 · Banner Audience 保存和复用（可开发）。用户可从同渠道已保存受众填入规则；点击 Save audience 直接使用表单里的 Audience Name 保存规则。受众选择弹窗超过 5 条结果时在列表内滚动，搜索和底部按钮留在可见区域。
 
 2026-12-15 · F14 / DS01 Banner 创建下拉列表按钮（可开发）。仅调整 Create Banner 展开后的两个创建入口，使用等宽的页头主次按钮及现有焦点样式，保留原权限和跳转。
+
+2026-12-17 · F10 / F13 Quikr 共用 Toki 顾客奖励页（可开发）。当前 DTC 店铺已连接 Toki 且账号有配置权限时，在 Resources → Quikr 自动带出、编辑、保存和清空 Customer rewards page。共用 Toki 设置页的地址和权限，保持 Quikr 意图、关键词和消费者端行为不变。
+同一品牌在两页已打开时互相通知更新，Quikr 只读取展示所需的连接、店铺及地址。
+
+2026-12-17 · F10 / F13 · Toki 奖励页并入 Quikr 意图表（可开发）。取代同日独立布局，Customer rewards page 作为 Redeem points 行的目的地，复用 Edit 弹窗和同一 Toki 地址。表外无独立配置，其余条件保持。
