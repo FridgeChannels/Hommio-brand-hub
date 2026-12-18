@@ -31,7 +31,9 @@
 .res-import-table tbody tr:last-child td:last-child{border-end-end-radius:var(--radius-md)}
 .res-import-table .res-import-select{width:4.625rem;text-align:center;padding-inline:var(--space-2)}
 .res-import-select input{display:inline-block;width:16px;height:16px;margin:0;vertical-align:middle;cursor:pointer}
-.res-import-table .res-import-action{width:9rem}
+.overlay:has(.res-import-table){--dialog-width:42rem}
+.res-import-table .res-import-action{width:min(15rem,42%)}
+.res-import-table .data-table td .badge{max-inline-size:100%;white-space:normal;text-wrap:balance}
 .res-import-product{overflow-wrap:anywhere;font-weight:var(--weight-label)}
 .res-import-product label{display:block;cursor:pointer}
 .res-import-select input:disabled{cursor:default}

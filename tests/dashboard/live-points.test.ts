@@ -152,6 +152,17 @@ it("loads just the requested Points data for an unbound brand",async()=>{
   expect(redemption.result).not.toHaveProperty("actions");
   expect(hits.map(url=>url.pathname)).toEqual(["/rest/v1/hommio_integration"]);
 });
+it("identifies the points program on a direct redemption read without fetching earning rules",async()=>{
+  const redemption = () => read("dtc","GET",{},"redemption");
+  expect(await redemption()).toMatchObject({status:200,result:{balanceSource:"hommio",coupons:[{id:"eligible"}]}});
+  tokiDetached=true;
+  expect(await redemption()).toMatchObject({status:200,result:{balanceSource:"toki",tokiConnected:false,coupons:[]}});
+  tokiDetached=false;
+  tokiBound=true;
+  expect(await redemption()).toMatchObject({status:200,result:{balanceSource:"toki",tokiConnected:true,coupons:[]}});
+  expect(mocks.catalog).toHaveBeenCalledTimes(1);
+  expect(hits.every(url=>url.pathname==="/rest/v1/hommio_integration")).toBe(true);
+});
 it("publishes changed thresholds atomically for the authenticated brand", async()=>{
   const thresholds=[{id:"33333333-3333-4333-8333-333333333333",expected:10,points:20}];
   expect(await read("dtc","POST",{action:"publish-thresholds",thresholds,customerId:999})).toEqual({status:200,result:{updated:1}});

@@ -32,8 +32,10 @@
 .cp-import-scroll .data-table td:first-child, .cp-import-scroll .data-table th:first-child { width: 56px; padding-right: 0; }
 .cp-import-list input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
 .cp-import-footer { justify-content: space-between; flex-wrap: wrap; padding: var(--space-3) var(--space-4); color: var(--muted); font-size: var(--text-small); }
-.cp-shopify-import .heading-actions { margin-inline-start: auto; justify-content: flex-end; gap: var(--space-2); }
-.cp-formal-import-actions { margin-top: var(--space-4); justify-content: flex-end; gap: var(--space-2); }
+.overlay.cp-shopify-dialog { width:min(1100px,calc(100vw - 2 * var(--space-4))); }
+.cp-shopify-import-controls { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-bottom:var(--space-4); }
+.cp-shopify-import-controls .page-search { flex:1 1 180px; max-width:280px; min-width:0; }
+.cp-shopify-import .table-scroll { border-radius:var(--radius-panel); }
 .cp-discount-table { min-width: 34rem; }
 .cp-discount-table :is(th,td) { padding-inline: var(--space-3); }
 .cp-discount-table :is(th,td):nth-child(2) { width: 25%; }
@@ -50,3 +52,18 @@
 .cp-display-rules li + li, .cp-display-unlocks li + li { margin-top: var(--space-1); }
 #res-list-rewards tr:not([data-do]) td, .cp-discount-table td { vertical-align: top; }
 .cp-coupon-status{display:grid;justify-items:start;gap:4px}
+.cp-claim-state:not(:empty){display:grid;justify-items:start;gap:var(--space-1);font-size:var(--text-caption);font-weight:var(--weight-medium)}
+.points-redemption-table .cp-claim-state:not(:empty){margin-top:var(--space-1)}
+.data-table td .cp-claim-state .badge,.data-table th .cp-claim-state .badge{white-space:normal;max-inline-size:100%;text-wrap:balance}
+.cp-claim-state .cp-claim-note{color:var(--warning)}
+.overlay:has(.cp-claim-details){max-height:min(90%,900px)}
+#points-claim-guidance:not(:empty){margin-bottom:var(--space-4)}
+.points-redemption-table .cp-claim-state:not(:empty){padding-inline-start:calc(var(--control-md) + var(--space-2))}
+.cp-claim-details ul{list-style:none;margin:var(--space-3) 0;padding:0;display:grid;gap:var(--space-2)}
+.cp-claim-details section{background:var(--warning-background);padding:var(--space-4);border-radius:var(--radius-md);overflow-wrap:anywhere}
+.cp-claim-details li{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center}
+.cp-claim-details li span{margin-inline-start:auto}
+.cp-claim-details p{margin:0}
+.cp-claim-details p+p{margin-top:var(--space-2)}
+[data-list-disclosure]::before{content:'▸';margin-inline-end:.35em}
+[data-list-disclosure][aria-expanded=true]::before{content:'▾'}

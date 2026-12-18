@@ -33,18 +33,22 @@ test('survey rewards preserve lifecycle, ownership, historical submissions and a
       .match(/create function public\.hommio_touch_survey[\s\S]+?execute function public\.hommio_touch_survey\(\);/)[0];
     await db.exec(touch);
     await db.exec(readFileSync(join(migrations,'20261209074417_hommio_points_survey_rewards.sql'),'utf8'));
+    await db.exec(readFileSync(join(migrations,'20261218054803_hommio_edit_unanswered_active_survey_rewards.sql'),'utf8'));
     for (const [n,brand,channel,state,start,end,points] of [
       [1,1,'dtc','draft',null,null,null],[2,1,'dtc','scheduled','1 day',null,5],
       [3,1,'dtc','scheduled','-1 day',null,6],[4,1,'dtc','paused','-1 day',null,7],
       [5,1,'dtc','paused','-2 days',null,8],[6,1,'dtc','scheduled','-2 days','-1 day',9],
       [7,2,'dtc','draft',null,null,null],[8,1,'amazon','draft',null,null,null],
       [9,1,'dtc','draft',null,null,0],[10,3,'dtc','scheduled','1 day',null,4],
+      [11,1,'dtc','scheduled','-1 day',null,null],[12,1,'dtc','scheduled','-1 day',null,null],
     ]) {
       await db.query(`insert into hommio_survey(id,customer_id,channel,lifecycle_state,title,starts_at,ends_at,points)
         values ($1,$2,$3,$4,$5,now()+$6::interval,now()+$7::interval,$8)`,[uuid(n),brand,channel,state,'Survey '+n,start,end,points]);
     }
     await db.query('insert into hommio_survey_response values($1)',[uuid(5)]);
     await db.query('insert into hommio_campaign_survey_completion values($1,1,\'dtc\')',[uuid(9)]);
+    await db.query('insert into hommio_survey_response values($1)',[uuid(11)]);
+    await db.query('insert into hommio_campaign_survey_completion values($1,1,\'dtc\')',[uuid(12)]);
     await db.exec("insert into hommio_integration values (3,'toki','ready','current-shop'); insert into customer_shopify_config values (3,'current-shop','active');");
     await db.query("insert into hommio_toki_activity_rule values (3,'current-shop',$1,'ready'),(3,'old-shop',$1,'retry')",['survey:'+uuid(10)]);
     const read = async brand => (await db.query('select hommio_points_survey_rewards($1) as rewards',[brand])).rows[0].rewards;
@@ -53,11 +57,18 @@ test('survey rewards preserve lifecycle, ownership, historical submissions and a
     )).rows[0].saved;
     const change = (n,points,maxPoints=null,revision=0) => ({id:uuid(n),revision,points,maxPoints});
     const rows = new Map((await read(1)).map(row=>[row.id,row]));
-    assert.deepEqual([...rows.keys()].sort(),[1,2,3,4,5,6,9].map(uuid));
+    assert.deepEqual([...rows.keys()].sort(),[1,2,3,4,5,6,9,11,12].map(uuid));
     assert.deepEqual([1,2,3,4,5,6,9].map(n=>[rows.get(uuid(n)).phase,rows.get(uuid(n)).editable]),
-      [['Draft',true],['Upcoming',true],['Active',false],['Paused',true],['Paused',false],['Ended',false],['Draft',false]]);
+      [['Draft',true],['Upcoming',true],['Active',true],['Paused',true],['Paused',false],['Ended',false],['Draft',false]]);
     assert.equal((await read(3))[0].tokiSync,'ready');
-    for (const n of [3,5,6,7,8,9]) await assert.rejects(save([change(n,12)]),{code:'55000'});
+    for (const n of [5,6,7,8,9,11,12]) await assert.rejects(save([change(n,12)]),{code:'55000'});
+    const active = await save([change(3,12)]);
+    assert.deepEqual(active.surveyRewards.find(row=>row.id===uuid(3)),{
+      ...rows.get(uuid(3)),revision:1,points:12,
+    });
+    assert.equal((await db.query('select lifecycle_state from hommio_survey where id=$1',[uuid(3)])).rows[0].lifecycle_state,'scheduled');
+    await db.query('insert into hommio_survey_response values($1)',[uuid(3)]);
+    await assert.rejects(save([change(3,13,null,1)]),{code:'55000'});
     await assert.rejects(save([change(10,4,7)],[],3,true),{code:'22023'});
     await assert.rejects(save([change(1,7),change(5,7)]),{code:'55000'});
     await assert.rejects(save([change(1,7)],[{key:'invalid'}]),{code:'55000'});

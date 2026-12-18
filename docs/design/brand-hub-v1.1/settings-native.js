@@ -131,7 +131,12 @@
       (!available&&!connected?'<p class="muted">'+H.providerText(appReady?'Shopify store selection has not been configured.':'Shopify authorization has not been configured for this site.')+'</p>':'')+
       configActions(connectionAction('shopify',connected,available));
     const notice=shopifyDisconnect;
-    if(!notice)return controls(tools,oauthNotice('shopify'),H.ctx.query.get('shopify_oauth')!=='success');
+    if(!notice){
+      const authorized=H.ctx.query.get('shopify_oauth')==='success';
+      const next=authorized&&connected&&!H.ctx.query.has('setup_context')?
+        H.guide('Your store is connected. Choose the products you want to import.',H.link('Open Products','/brand/resources/products'),'success'):'';
+      return controls(tools,oauthNotice('shopify'),!authorized)+next;
+    }
     const shopAdmin=/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(notice.shop)?'https://'+notice.shop+'/admin':'',
       apps=shopAdmin?'<a href="'+h(shopAdmin+'/settings/apps')+'" target="_blank" rel="noopener noreferrer">'+H.providerText('Open Shopify apps')+'</a>':'',
       customer=shopAdmin?'<a href="'+h(shopAdmin+'/settings/customer_accounts')+'" target="_blank" rel="noopener noreferrer">'+H.providerText('Open Shopify customer accounts')+'</a>':'';
@@ -190,8 +195,26 @@
     const edited=input.value!==input.defaultValue;
     input.defaultValue=settings.redemptionUrl||'';
     if(!edited)input.value=input.defaultValue;
+    updateTokiGuide(root);
     message(root,edited?'Toki settings changed in another tab. Your edits are still here.':'Rewards page updated.');
   }
+  function updateTokiGuide(root,completed){
+    const slot=root.querySelector('[data-toki-guide]');
+    if(!slot)return;
+    const hasLink=root.querySelector('[name=redemptionUrl]')?.defaultValue.trim();
+    if(completed==='sync'){
+      slot.innerHTML=H.guide('Review the membership levels and benefits imported from Toki.',H.link('Review levels','/brand/resources/membership'),'success');
+    }else if(!hasLink){
+      slot.innerHTML=H.guide('Add the page where members redeem points. Quikr will use the same link.',button('Set rewards page','focus-rewards'));
+    }else if(completed==='link'){
+      slot.innerHTML=H.guide('The rewards page is now linked in Quikr.',H.link('Open Quikr','/brand/resources/quikr'),'success');
+    }else{
+      slot.innerHTML=completed==='connected'?H.guide('Sync your membership levels to show members their benefits.',
+        button('Go to sync','focus-sync')):'';
+    }
+  }
+  H.action('native-setting-focus-rewards',el=>el.closest('[data-native-setting]').querySelector('[name=redemptionUrl]')?.focus());
+  H.action('native-setting-focus-sync',el=>el.closest('[data-native-setting]').querySelector('[data-do="native-setting-toki-sync"]')?.focus());
   window.addEventListener('toki-settings-change',async()=>{
     const root=document.querySelector('[data-native-setting="toki"]');
     if(!root?.querySelector('[data-do="native-setting-toki-url"]'))return;
@@ -230,9 +253,14 @@
       field('Client Secret','clientSecret','','type="password" autocomplete="new-password"',true)+
       (connected||settings.needsReconnect?rewardsField(settings):'')+
       '<div class="in-form-actions">'+button(connected||settings.needsReconnect?'Reconnect Toki':'Connect Toki','toki-oauth',{variant:'primary',attrs:{disabled:!store}})+
-      (connected?button('Save rewards page','toki-url')+button('Sync membership levels','toki-sync'):'')+'</div>'+legacy,
+      (connected?button('Save rewards page','toki-url')+button('Sync membership levels','toki-sync'):'')+
+      (connected||settings.needsReconnect||settings.storeChanged?button('Disconnect Toki','disconnect',{variant:'danger',attrs:{'data-provider':'toki'}}):'')+'</div>'+legacy,
       oauthNotice('toki',outcome)||(settings.storeChanged?'This loyalty program belongs to a different connected Shopify store.':settings.needsReconnect?'Reconnect Toki to resume membership updates and points.':settings.oauthAvailable===false?'OAuth setup will be available after the database update.':
         (connected?'Toki connected.':'Connecting selects Toki as the points provider for this brand.')),Boolean(outcome&&outcome!=='success'));
+    if(connected&&!settings.needsReconnect&&!settings.storeChanged&&settings.oauthAvailable!==false&&(!outcome||outcome==='success')){
+      root.insertAdjacentHTML('afterbegin','<div data-toki-guide></div>');
+      updateTokiGuide(root,outcome==='success'?'connected':'');
+    }
     if(settings.oauthAvailable===false)for(const control of root.querySelectorAll('[data-do="native-setting-toki-oauth"],[data-do="native-setting-toki-url"],[data-do="native-setting-toki-sync"]'))control.disabled=true;
   }
   function showTokiConnection(root,connected,canWrite,settings={}){
@@ -453,12 +481,16 @@
     input.readOnly=true;
     try{
       input.value=input.defaultValue=await H.saveTokiRewards(input.value.trim());
+      updateTokiGuide(root,'link');
       message(root,'Rewards page saved.');
     }finally{input.readOnly=false;}
   }));
   H.action('native-setting-toki-sync',el=>work(el,async root=>{
     const result=await request('/api/toki/settings','POST',{action:'sync-memberships'});
-    if(root.isConnected)message(root,'Membership levels synced: '+result.count+'.');
+    if(root.isConnected){
+      message(root,'Membership levels synced: '+result.count+'.');
+      updateTokiGuide(root,result.count>0?'sync':'');
+    }
   }));
   H.action('native-setting-toki-check',el=>work(el,async root=>{
     const data=await request(tokiApi,'POST',{action:'check-toki'});
@@ -501,7 +533,10 @@
       H.dialog('Disconnect '+name,account?'<p>Configuration is read only for this account.</p>':H.settingsSignIn());
       return;
     }
-    H.dialog('Disconnect '+name,controls('<p>Disconnect this provider from this Brand Hub workspace?</p>'),
+    const notice=provider==='toki'
+      ? 'Customers will return to Hommio points and Shopify coupons. Membership will be hidden. Toki points stay in Toki. Existing coupons keep their original terms.'
+      : 'Disconnect this provider from this Brand Hub workspace?';
+    H.dialog('Disconnect '+name,controls('<p>'+notice+'</p>'),
       button('Cancel','close')+button('Disconnect '+name,'confirm-disconnect',{variant:'danger',attrs:{'data-provider':provider}}));
   });
   H.action('native-setting-close',()=>H.close());
@@ -510,7 +545,12 @@
     if(!Object.hasOwn(disconnectNames,provider))return;
     const root=el.closest('dialog');
     work(el,async()=>{
-      if(provider==='toki')await request(tokiApi,'POST',{action:'disconnect-toki'});
+      if(provider==='toki'){
+        const result=await request(tokiApi,'POST',{action:'disconnect-toki'});
+        if(result.toki?.connected!==false)throw new Error('Could not disconnect Toki. Try again.');
+        H.setTokiBinding(false);
+        H.invalidateCouponCatalog?.();
+      }
       else {
         const result=await request('/api/'+provider+'/oauth/disconnect','POST');
         if(provider==='shopify'){

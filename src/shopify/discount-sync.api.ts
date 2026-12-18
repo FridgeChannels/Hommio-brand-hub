@@ -1,4 +1,5 @@
 import { shopifyGraphql } from "../clients/shopify.client.js";
+import { readCompleteRedeemCodes, type CodesConnection } from "./discount-codes.api.js";
 import { buildShopifyCouponDisplay, type ShopifyCouponDisplay } from "./coupon-display.js";
 import {
   inferDistributionModeFromShopifyUsageLimit,
@@ -19,7 +20,8 @@ const COMBINES_WITH_FIELDS = `
 `;
 
 const COUPON_DISPLAY_FIELDS = `
-    codes(first: 2) { nodes { code } pageInfo { hasNextPage } }
+    asyncUsageCount
+    codes(first: 2) { nodes { id code asyncUsageCount } pageInfo { hasNextPage endCursor } }
     discountClasses
     context { __typename }
     summary
@@ -37,8 +39,13 @@ const CODE_DISCOUNT_FIELDS = `
     usageLimit
     ${COMBINES_WITH_FIELDS}
     customerGets {
+      appliesOnOneTimePurchase
       items {
         __typename
+        ... on AllDiscountItems { allItems }
+        ... on DiscountProducts {
+          products(first: 10) { nodes { id } pageInfo { hasNextPage endCursor } }
+        }
       }
       value {
         __typename
@@ -75,7 +82,6 @@ const CODE_DISCOUNT_FIELDS = `
       }
       ... on DiscountCountries {
         countries
-        includeRestOfWorld
       }
     }
     maximumShippingPrice {
@@ -137,11 +143,11 @@ const FETCH_CODE_DISCOUNT_NODES = `
 
 const LIST_CODE_DISCOUNT_NODES = `
   query ListCodeDiscountNodes($first: Int!, $after: String) {
-    codeDiscountNodes(first: $first, after: $after) {
+    codeDiscountNodes: discountNodes(first: $first, after: $after, query: "method:code") {
       pageInfo { hasNextPage endCursor }
       nodes {
         id
-        codeDiscount {
+        codeDiscount: discount {
           ${CODE_DISCOUNT_FIELDS}
         }
       }
@@ -166,8 +172,17 @@ export interface ShopifyCampaignSnapshot {
   freeShippingRules: FreeShippingRules | null;
   startsAt: string | null;
   endsAt: string | null;
+  // The issuer only distinguishes active and paused. Keep Shopify's state for the catalog.
+  shopifyStatus?: string;
   status: CampaignStatus;
   shopifyDisplay?: ShopifyCouponDisplay;
+  // Server-only. Display previews are deliberately limited to the first two codes.
+  inventory?: {
+    limit: number | null;
+    used: number;
+    once: boolean;
+    codes: Awaited<ReturnType<typeof readCompleteRedeemCodes>>;
+  };
 }
 
 type ShopifyCustomerGets = {
@@ -341,7 +356,8 @@ function buildSnapshotBase(
 ): ShopifyCampaignSnapshot {
   const startsAt = (codeDiscount.startsAt as string | null | undefined) ?? null;
   const endsAt = (codeDiscount.endsAt as string | null | undefined) ?? null;
-  const status = mapShopifyCampaignStatus(String(codeDiscount.status ?? "ACTIVE"));
+  const shopifyStatus = String(codeDiscount.status ?? "PAUSED").toLowerCase();
+  const status = mapShopifyCampaignStatus(shopifyStatus.toUpperCase());
   const oncePerCustomer = Boolean(codeDiscount.appliesOncePerCustomer ?? true);
   const shopifyUsageLimit = parseNullableNumber(codeDiscount.usageLimit);
 
@@ -350,6 +366,7 @@ function buildSnapshotBase(
     title: String(codeDiscount.title ?? ""),
     startsAt,
     endsAt,
+    shopifyStatus,
     status,
     oncePerCustomer,
     shopifyUsageLimit,
@@ -358,6 +375,67 @@ function buildSnapshotBase(
     ...fields,
   };
   return { ...snapshot, shopifyDisplay: buildShopifyCouponDisplay(snapshot, codeDiscount) };
+}
+
+// Never infer item coverage from the discount title, class or appliesOnEachItem.
+type ProductPage = { nodes: { id: string }[]; pageInfo?: { hasNextPage: boolean; endCursor?: string } };
+type DiscountItems = { __typename?: string; allItems?: boolean; products?: ProductPage };
+const moreProducts = `
+  query MoreDiscountProducts($id: ID!, $after: String!) {
+    node(id: $id) {
+      ... on DiscountCodeNode {
+        codeDiscount {
+          ... on DiscountCodeBasic {
+            customerGets { items {
+              ... on DiscountProducts { products(first: 100, after: $after) { nodes { id } pageInfo { hasNextPage endCursor } } }
+            } }
+          }
+        }
+      }
+    }
+  }
+`;
+
+async function captureQuikrScope(snapshot: ShopifyCampaignSnapshot, raw: Record<string, unknown> | null | undefined,
+  shop: string, token: string, version: string) {
+  const gets = raw?.customerGets as { appliesOnOneTimePurchase?: boolean; items?: DiscountItems } | undefined;
+  const items = gets?.items;
+  if (!snapshot.shopifyDisplay || raw?.__typename !== "DiscountCodeBasic" || raw.status !== "ACTIVE" ||
+      (raw.context as { __typename?: string })?.__typename !== "DiscountBuyerSelectionAll" ||
+      gets?.appliesOnOneTimePurchase !== true || !items) return;
+  const minimum = raw.minimumRequirement as { __typename?: string; greaterThanOrEqualToSubtotal?: { currencyCode?: string } } | null;
+  const rules: NonNullable<ShopifyCouponDisplay["quikr"]> = { discountTarget: "order" };
+  if (minimum) {
+    const currencyCode = minimum.greaterThanOrEqualToSubtotal?.currencyCode;
+    if (minimum.__typename === "DiscountMinimumSubtotal" && snapshot.minPurchaseAmount != null &&
+        Number.isFinite(snapshot.minPurchaseAmount) && snapshot.minPurchaseAmount >= 0 && currencyCode && /^[A-Z]{3}$/.test(currencyCode)) {
+      rules.minPurchaseAmount = snapshot.minPurchaseAmount;
+      rules.currencyCode = currencyCode;
+    } else if (minimum.__typename === "DiscountMinimumQuantity" && snapshot.minPurchaseQuantity != null &&
+        Number.isSafeInteger(snapshot.minPurchaseQuantity) && snapshot.minPurchaseQuantity > 0) {
+      rules.minPurchaseQuantity = snapshot.minPurchaseQuantity;
+    } else return;
+  }
+  if (snapshot.endsAt) rules.validUntil = snapshot.endsAt;
+  if (items.__typename === "DiscountProducts") {
+    const ids = new Set<string>();
+    const cursors = new Set<string>();
+    let page = items.products;
+    while (page) {
+      for (const { id } of page.nodes) if (/^gid:\/\/shopify\/Product\/\d+$/.test(id)) ids.add(id);
+      if (!page.pageInfo?.hasNextPage) break;
+      const after = page.pageInfo.endCursor;
+      if (!after || cursors.has(after)) return;
+      cursors.add(after);
+      const data = await shopifyGraphql<{ node?: { codeDiscount?: { customerGets?: { items?: DiscountItems } } } }>(
+        shop, token, moreProducts, { id: snapshot.nodeId, after }, version);
+      page = data.node?.codeDiscount?.customerGets?.items?.products;
+    }
+    if (!page || !ids.size) return;
+    rules.discountTarget = "product";
+    rules.productGids = [...ids];
+  } else if (items.__typename !== "AllDiscountItems" || items.allItems !== true) return;
+  snapshot.shopifyDisplay.quikr = rules;
 }
 
 function parseNullableNumber(value: unknown): number | null {
@@ -458,10 +536,20 @@ type FetchCodeDiscountNodesResponse = {
   } | null>;
 };
 
-const NODE_ID_BATCH_SIZE = 50;
-const LIST_PAGE_SIZE = 50;
-const MAX_LIST_NODES = 500;
+const NODE_ID_BATCH_SIZE = 25;
+const LIST_PAGE_SIZE = 25;
 const DISCOUNT_API_VERSION = "2026-10";
+
+async function loadInventory(snapshot: ShopifyCampaignSnapshot, raw: Record<string, unknown>,
+  shopDomain: string, accessToken: string, version = DISCOUNT_API_VERSION) {
+  const used = raw.asyncUsageCount;
+  if (typeof used !== "number" || !Number.isSafeInteger(used) || used < 0)
+    throw new Error("Shopify returned incomplete discount codes.");
+  snapshot.inventory = {
+    limit: snapshot.shopifyUsageLimit, used, once: snapshot.oncePerCustomer,
+    codes: await readCompleteRedeemCodes(shopDomain,accessToken,version,snapshot.nodeId,raw.codes as CodesConnection),
+  };
+}
 
 type ListCodeDiscountNodesResponse = {
   codeDiscountNodes: {
@@ -477,13 +565,14 @@ export async function fetchAllShopifyCodeDiscountSnapshots(
   shopDomain: string,
   accessToken: string,
   apiVersion?: string,
+  inventoryIds?: ReadonlySet<string>,
 ): Promise<{ snapshots: Map<string, ShopifyCampaignSnapshot>; skipped: number }> {
   const snapshots = new Map<string, ShopifyCampaignSnapshot>();
   const cursors = new Set<string>();
   let skipped = 0;
   let after: string | null = null;
 
-  while (snapshots.size + skipped < MAX_LIST_NODES) {
+  while (true) {
     const data: ListCodeDiscountNodesResponse = await shopifyGraphql<ListCodeDiscountNodesResponse>(
       shopDomain,
       accessToken,
@@ -500,6 +589,8 @@ export async function fetchAllShopifyCodeDiscountSnapshots(
         skipped += 1;
         continue;
       }
+      if (inventoryIds?.has(node.id)) await loadInventory(parsed,node.codeDiscount!,shopDomain,accessToken,apiVersion);
+      await captureQuikrScope(parsed, node.codeDiscount, shopDomain, accessToken, apiVersion ?? DISCOUNT_API_VERSION);
       snapshots.set(node.id, parsed);
     }
 
@@ -521,6 +612,7 @@ export async function fetchShopifyCodeDiscountSnapshotsByNodeIds(
   accessToken: string,
   nodeIds: string[],
   apiVersion?: string,
+  withInventory = false,
 ): Promise<Map<string, ShopifyCampaignSnapshot>> {
   const snapshots = new Map<string, ShopifyCampaignSnapshot>();
   if (nodeIds.length === 0) return snapshots;
@@ -538,7 +630,10 @@ export async function fetchShopifyCodeDiscountSnapshotsByNodeIds(
     for (const node of data.nodes) {
       if (!node?.id) continue;
       const parsed = parseCodeDiscount(node.id, node.codeDiscount);
-      if (parsed) snapshots.set(node.id, parsed);
+      if (!parsed) continue;
+      if (withInventory) await loadInventory(parsed,node.codeDiscount!,shopDomain,accessToken,apiVersion);
+      await captureQuikrScope(parsed, node.codeDiscount, shopDomain, accessToken, apiVersion ?? DISCOUNT_API_VERSION);
+      snapshots.set(node.id, parsed);
     }
   }
 

@@ -143,6 +143,8 @@ test('Manage publishes a saved Banner draft from its list after confirmation', a
     await draftButton.click();
     await confirm.click();
     await draftRow.getByText('Active',{exact:true}).waitFor();
+    const viewSaved=page.locator('main .hub-guidance').getByRole('link',{name:'View Banner'});
+    assert.equal(await viewSaved.getAttribute('href'),bannerList+'/'+campaignId);
     assert.equal(await draftButton.count(),0);
     assert.equal(new URL(page.url()).pathname,bannerList);
     const dtcWrite = {channel:'dtc',action:'publish',id:campaignId,revision:4,data:config};
@@ -226,7 +228,7 @@ test('Default Banner stays first and saves the full Creative only after Save suc
     });
     await row.getByText('Default',{exact:true}).waitFor();
     await row.getByText('Active',{exact:true}).waitFor();
-    const explanation=row.getByText('Shown only when no campaign banner matches.',{exact:true});
+    const explanation=row.getByText('Shown only when no other banner matches.',{exact:true});
     await explanation.waitFor({timeout:1500});
     const directMs=Date.now()-directStart;
     assert.equal(await page.locator('tbody tr').count(),1);
@@ -256,7 +258,7 @@ test('Default Banner stays first and saves the full Creative only after Save suc
     await destination.waitFor();
     assert.equal(await page.getByRole('heading',{name:'Creative',exact:true}).count(),0);
     assert.equal(await page.locator('main > section.panel > .panel-head').count(),0);
-    assert.deepEqual(await destination.locator('option').allTextContents(),['No link','Product banner','Campaign banner']);
+    assert.deepEqual(await destination.locator('option').allTextContents(),['No link','Product banner','Link banner']);
     const cta=page.getByRole('textbox',{name:'Button text'});
     const save=page.getByRole('button',{name:'Save',exact:true});
     const current=page.locator('.mx-creative-frame img');
@@ -559,7 +561,7 @@ test('Creative previews saved and cropped covers and publishes only the confirme
     assert.deepEqual([...topPixel],[214,135,163],'Saved landscape artwork fills the top of the Review frame');
     await page.getByRole('button',{name:'03 Creative',exact:true}).click();
     const type=page.getByRole('combobox',{name:'Banner type'});
-    assert.deepEqual(await type.locator('option').allTextContents(),['Product banner','Campaign banner']);
+    assert.deepEqual(await type.locator('option').allTextContents(),['Product banner','Link banner']);
     await type.selectOption({label:'Product banner'});
     assert.equal(await next.isEnabled(),false);
     await picker.selectOption(productId);
@@ -869,6 +871,9 @@ test('activity banner carries the uploaded cover and link through grouped drafts
     await page.getByText('Banner published.',{exact:true}).waitFor();
     assert.equal(new URL(page.url()).pathname,bannerList);
     await page.getByRole('row',{name:/Summer activity/}).getByText('Scheduled',{exact:true}).waitFor();
+    const scheduledGuide=page.locator('main .hub-guidance');
+    assert.match(await scheduledGuide.innerText(),/Summer activity.*is scheduled/);
+    assert.equal(await scheduledGuide.getByRole('link',{name:'View Banner'}).getAttribute('href'),bannerList+'/'+campaignId);
     assert.deepEqual(publishedReads,['banner-list']);
     assert.deepEqual(writes.map(w=>w.action),['draft','draft','publish']);
     for(const [index,{data}] of writes.entries()){

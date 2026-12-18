@@ -48,7 +48,7 @@ test('Setup imports and brand identity return to Analytics with saved completion
    if(resource==='rewards'){
     await page.getByRole('link',{name:'Shopify',exact:true}).click();
     await page.getByRole('checkbox',{name:'Select Coffee club welcome',exact:true}).check();
-   }else await page.getByRole('button',{name:'Review import',exact:true}).click();
+   }else await page.getByRole('button',{name:'Start sync',exact:true}).click();
    await page.getByRole('button',{name:'Confirm import',exact:true}).click();
    await page.getByRole('link',{name:'Back to Analytics',exact:true}).click();
    await page.getByRole('heading',{name:'Analytics',exact:true}).waitFor();

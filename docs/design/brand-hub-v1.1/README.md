@@ -14,7 +14,7 @@
 
 | 运营任务 | 从哪里开始，点什么 | 应看到的结果 |
 | --- | --- | --- |
-| 第一次配置品牌 | 首页点 Import products → Sync products → Review import → Confirm import → Back to Dashboard。接着导入优惠券，最后在 Brand identity 保存品牌资料。 | 返回首页时任务进度和推荐操作更新。三项都完成后直接看到家庭、已验证收入、订单、批次和活动。 |
+| 第一次配置品牌 | 首页点 Import products → Sync products → Start sync → Review import → Confirm import → Back to Dashboard。接着导入优惠券，最后在 Brand identity 保存品牌资料。 | 返回首页时任务进度和推荐操作更新。三项都完成后直接看到家庭、已验证收入、订单、批次和活动。 |
 | 为已交付的磁卡配置默认体验 | Orders → ORD-1048 → Delivery and batches → BATCH-1048-02 → Experience。修改首屏或选择已有商品，Preview 后返回批次，发布并核对当前配置。 | 该单分三箱，第二箱有 800 张卡，预览和发布使用所选箱的配置。各批次都可独立配置品牌的六个体验模块。 |
 | 给晨间冲煮家庭发活动 | Engagement → Campaigns → Create campaign。填写活动名称，演示可设 Priority 为 1。在 Audience 保留 Coffee ritual 为 Morning brewer，在 Experience 只覆盖 First Screen。在 Review 查看校验、打开 Preview、模拟不同家庭，再返回并确认发布。 | 用户从家庭标签开始选人，Household 与 Card 一一对应。预览显示胜出活动、解析出的批次和六个字段来源。发布后留在该活动工作区管理。 |
 | 查看本月分析 | 从侧栏打开 Analytics。 | 看板按业务分组展示当前渠道全部指标，包括家庭活动、Search volume 和渠道归因。 |

@@ -550,6 +550,7 @@ test('formal DTC Coupons removes the segment header action while retaining impor
     await page.route('**/api/**', route => {
       const { pathname } = new URL(route.request().url());
       if (pathname === '/api/auth/me' || pathname === '/api/brand/identity') return route.fallback();
+      if (pathname === '/api/admin/integration-status') return route.fulfill({json:{providers:{toki:{status:'disconnected'}}}});
       if (pathname === '/api/admin/coupons') {
         return route.fulfill({ json: { source: 'shopify', canWrite: false, coupons: [
           { id: 'coupon-1', title: 'QA pantry fixture', source: 'shopify', externalId: '', asins: [], unlocks: [],
@@ -570,17 +571,18 @@ test('formal DTC Coupons removes the segment header action while retaining impor
       assert.equal(await header.getByRole('link', { name: 'Segment coupons', exact: true }).count(), 0);
     };
     const paintedAt = async () => {
-      const painted = await page.waitForFunction(expected => {
-        const value = [...document.querySelectorAll('[data-review-card="basic"] dd')].find(el => el.textContent === expected);
-        const bounds = value?.getBoundingClientRect();
-        return bounds && bounds.top < innerHeight && bounds.bottom > 0 ? performance.now() : false;
-      }, name);
-      return painted.jsonValue();
+      await field.waitFor();
+      const painted=await field.evaluate(el=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        const bounds=el.getBoundingClientRect();
+        resolve({visible:bounds.top<innerHeight&&bounds.bottom>0,ms:performance.now()});
+      }))));
+      assert.ok(painted.visible,'Coupon code is outside the viewport');
+      return painted.ms;
     };
     await page.goto(origin + root + '/resources/rewards?channel=dtc');
     await verifyHeader();
     const direct = await paintedAt();
-    assert.match(await main.getByRole('link', { name: 'Import from Shopify', exact: true }).getAttribute('href'), /\/import\/shopify$/);
+    assert.match(await main.getByRole('link', { name: 'Import from Shopify', exact: true }).getAttribute('href'), /\/import\/shopify\?sync=1$/);
     assert.equal(await main.getByRole('columnheader', { name: 'Issued / Used' }).count(), 1);
 
     await page.goto(origin + root + '/settings/integrations/klaviyo?channel=dtc');

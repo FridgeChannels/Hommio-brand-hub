@@ -3,6 +3,14 @@ import type { DiscountTarget, DiscountType, FreeShippingRules, ShopifyCombinesWi
 export interface ShopifyCouponDisplay {
   codes: string[];
   hasMoreCodes: boolean;
+  quikr?: {
+    discountTarget: "order" | "product";
+    productGids?: string[];
+    validUntil?: string;
+    minPurchaseAmount?: number;
+    currencyCode?: string;
+    minPurchaseQuantity?: number;
+  };
   type: string;
   classes: string[];
   details: string[];

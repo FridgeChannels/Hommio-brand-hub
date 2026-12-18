@@ -58,6 +58,7 @@
   const surveyPath=base+'surveys';
   const surveyRoute=path=>path===surveyPath||path?.startsWith(surveyPath+'/');
   let storedProducts=null;
+  let firstProductSource, productImportComplete=false;
   let dailySyncNotice, productNoticeRead;
   let storedCommunity=null;
   let communityRead;
@@ -227,13 +228,27 @@
     const isProduct=type==='products';
     if(isProduct && H.channel?.()==='amazon')return H.resourceOps.amazonProducts(query);
     autoDetail(type,query);
-    const actions=(conn('shopify')?'':connectLink('shopify','Connect Shopify'))+button(isProduct?'Sync products':'Import coupons','res-import',{variant:'primary',icon:'upload',attrs:`data-type="${type}"`});
+    const syncAction=button(isProduct?'Sync products':'Import coupons','res-import',{variant:'primary',icon:'upload',attrs:`data-type="${type}"`});
+    let actions=(hostedBrandHub||conn('shopify')?'':connectLink('shopify','Connect Shopify'))+syncAction;
+    let guide='';
+    if(isProduct&&hostedBrandHub){
+      if(!storedProducts.length&&firstProductSource){
+        actions='';
+        if(firstProductSource.canWrite)guide=firstProductSource.shop?
+          H.guide('Choose the products customers can find on their cards and in Quikr.',syncAction):
+          H.guide('Connect your store to import products into Hommio.',H.link('Connect Shopify','/brand/settings/integrations/shopify'));
+      }else if(productImportComplete&&storedProducts.length){
+        guide=H.tokiBound()===false?
+          H.guide('Products imported. Choose coupons to offer your customers.',H.link('Open Coupons',base+'rewards'),'success'):
+          H.guide('Products imported. Review how customers earn points.',H.link('Open Points',base+'points'),'success');
+      }
+    }
     const title = isProduct?'Product catalog':'Coupon inventory';
     const {back,notice}=catalogSetup(type);
     const desc=isProduct?'Manage the products available to card experiences and Quikr.':'Manage coupon inventory, unlock conditions and destinations.';
     const sync=isProduct&&liveData?productSyncNotice():'';
     const noticeSlot=isProduct&&liveData?'<div data-product-sync-notice '+(sync?'':'hidden')+'>'+sync+'</div>':'';
-    return H.head({title:labels[type],desc,back,actions,search:catalogSearch(type,title)})+notice+noticeSlot+table(type,title,
+    return H.head({title:labels[type],desc,back,actions,search:catalogSearch(type,title)})+notice+guide+noticeSlot+table(type,title,
       isProduct?[
         ['Product','The product name in the current catalog.'],
         ['SKU','The stock-keeping unit used by the connected store to identify the product.'],
@@ -252,7 +267,8 @@
       ],
       rows(type), row=>isProduct?[productLabel(row),h(row.sku),productPrice(row),row.tags.split(',').map(s=>pill(s.trim())).join(' '),badge(row.sync),h(row.updated)]:[
         `<strong>${h(row.name)}</strong>`, `<code>${h(row.code)}</code>`,H.providerText(row.source),String(Number(row.inventory).toLocaleString('en-US')),h(row.expires),h(row.condition),badge(row.inventory>0 && row.expires>=stamp()?'Available':'Unavailable',row.inventory>0 && row.expires>=stamp()?'green':'amber')
-      ],row=>[row.name,row.sku||row.code,row.tags||row.source].join(' '));
+      ],row=>[row.name,row.sku||row.code,row.tags||row.source].join(' '),'',
+      isProduct&&hostedBrandHub?{emptyMessage:'No products imported yet.'}:undefined);
   }
   function showDetail(type,id) {
     if(type==='rewards' && H.couponUI) return H.couponUI.detail(id);
@@ -341,6 +357,8 @@
   }
   H.afterRender(()=>{
     if(H.ctx.path!==base+'products'){
+      firstProductSource=undefined;
+      productImportComplete=false;
       storedProducts=null;
       dailySyncNotice=productNoticeRead=undefined;
       productReadFailed='';
@@ -355,10 +373,19 @@
     const request=productRead=catalogRequest();
     request.then(({products})=>{
       if(productRead!==request)return;
+      firstProductSource=undefined;
       storedProducts=products.map(product=>({
         ...product,name:product.title,sku:product.sku||product.asin||'—',tags:product.tags.join(', '),
         sync:product.status||'Saved',updated:window.WorkspaceTime.day(product.updated)||'—',mockFields:[],
       }));
+      if(hostedBrandHub&&H.channel()==='dtc'&&!storedProducts.length){
+        const catalog=storedProducts;
+        Promise.all([H.readWorkspaceAccount(),catalogRequest({action:'source'})]).then(([account,source])=>{
+          if(storedProducts!==catalog||H.channel()!=='dtc')return;
+          firstProductSource={canWrite:account?.access?.canWriteConfig===true,shop:source.shop};
+          H.render();
+        }).catch(()=>{}); // The normal Sync products dialog can retry the connection check.
+      }
     }).catch(err=>{if(productRead===request)productReadFailed=err.message.startsWith('Sign in')?err.message:H.loadError('products');}).finally(()=>{
       if(productRead!==request)return;
       productRead=null;
@@ -382,7 +409,7 @@
       badge(shop?'Connected':'Not connected')+'</div><p class="muted" role="status">'+h(description)+'</p>'+
       errorBox('res-preview-error')+
       (sample?tag('Example Shopify store and simulated catalog feed.'):'')+'</div>';
-    const next=shop?button('Review import','res-import-review',{variant:'primary'}):connectLink('shopify','Connect Shopify');
+    const next=shop?button('Start sync','res-import-review',{variant:'primary'}):connectLink('shopify','Connect Shopify');
     H.dialog('Sync products',body,button('Cancel','res-close')+next);
   }
 
@@ -417,7 +444,7 @@
       const checkboxId='res-import-product-'+index;
       const draft=!sample&&item.status==='draft';
       const isUpdate=existing.has(sample?item.sku:item.id);
-      const action=draft?badge('Draft'):isUpdate?badge('Update existing','info'):badge('Add to library','success');
+      const action=draft?badge('Draft'):isUpdate?badge('Update existing product details','info'):badge('Add to library','success');
       const checkboxState=draft?'disabled aria-label="'+h(item.title)+'"':'checked';
       const selection=sample?'':'<td class="res-import-select"><input id="'+checkboxId+'" type="checkbox" data-shopify-product value="'+h(item.id)+'" '+checkboxState+'></td>';
       const name=sample?h(item.name)+' '+rowTag('products',item,['name','sku','price']):
@@ -487,7 +514,10 @@
         storedProducts=null;
         H.close();
         const returned=result.count>0&&await H.setup?.complete('products',undefined,setup);
-        if(!returned)H.render();
+        if(!returned){
+          productImportComplete=result.count>0&&H.ctx.path===base+'products'&&H.channel()==='dtc';
+          H.render();
+        }
         H.toast(productImportFeedback(result));
       }catch(err){error('res-import-error',err.message);}
       finally{el.disabled=false;}
@@ -706,7 +736,7 @@
   }
   function surveyStatusAction(row,phase) {
     const change=surveyTransition(row,phase);
-    return change?button(change.label,'survey-transition',{attrs:{'data-id':row.id,'data-phase':phase,'data-to':change.to}}):'';
+    return change?button(change.label,'survey-transition',{variant:'primary',attrs:{'data-id':row.id,'data-phase':phase,'data-to':change.to}}):'';
   }
   // Editors in separate tabs share a channel's survey collection in local storage.
   function persistSurvey(row,add=false) {
@@ -767,10 +797,10 @@
         + rowTag('surveys',row,['name','questions','status','updated']) + '</td><td>' + row.questions.length + '</td>'
         + '<td>' + h(audience) + '</td><td class="survey-status">' + badge(phase) + '</td>'
         + '<td class="survey-schedule">' + surveySchedule(row) + '</td><td>' + count + '</td><td>' + h(row.updated) + '</td>'
-        + '<td>' + H.actionMenu(row.name,
-          phase==='Upcoming'&&canEditSurvey(row)?button('Edit survey','res-survey-open',{attrs:{'data-id':row.id}}):'',
-          button('View results','survey-results',{attrs:{'data-id':row.id}}),
-          button('Duplicate survey','survey-copy',{attrs:{'data-id':row.id}}),surveyStatusAction(row,phase)) + '</td></tr>';
+        + '<td>' + H.actionMenu({name:row.name,buttonList:true},
+          phase==='Upcoming'&&canEditSurvey(row)?button('Edit survey','res-survey-open',{variant:'primary',attrs:{'data-id':row.id}}):'',
+          button('View results','survey-results',{variant:'primary',attrs:{'data-id':row.id}}),
+          button('Duplicate survey','survey-copy',{variant:'primary',attrs:{'data-id':row.id}}),surveyStatusAction(row,phase)) + '</td></tr>';
     }).join('');
     const headers = H.columnHeaders([
       ['Survey name','The name assigned to the survey. Select it to view the survey.'],

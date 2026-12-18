@@ -220,8 +220,10 @@ async function readLivePoints(customerId: number, scope: string | null) {
   if (scope === "redemption") {
     const { data, error } = await tokiRead;
     if (error) throw error;
+    // A ready integration still reserves the program when its credentials need renewal.
+    const tokiProgram = data?.status === "ready";
     return { channel: "dtc", available: true, tokiConnected: isTokiBound(data),
-      coupons: data?.status === "ready" ? [] : await readPointsCoupons(customerId) };
+      balanceSource: tokiProgram ? "toki" : "hommio", coupons: tokiProgram ? [] : await readPointsCoupons(customerId) };
   }
   const [definitions, settings, toki, provider, shopifyConnected, coupons, delivery, purchase] = await Promise.all([
     readActionDefinitions(),

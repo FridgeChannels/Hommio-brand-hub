@@ -96,9 +96,89 @@ test('verified Toki activation closes legacy assignments and preserves scoped Sh
       select hommio_activate_toki_catalog(8,'test-key','other.myshopify.com','other-shop',now(),'[]',null,false);
       reset role;`);
     await assert.rejects(claim(38,8,15),/Toki manages new rewards/);
+    await db.exec(`
+      alter table hommio_toki_oauth add column last_result text;
+      alter table hommio_integration add column toki_memberships_synced_at timestamptz;
+      create table hommio_point_ledger(customer_id bigint,sn text,points int);
+      insert into hommio_point_ledger values(7,'card',13);
+      grant select on hommio_points_provider to service_role;
+    `);
+    await db.exec(activation.slice(activation.indexOf('create function public.hommio_keep_points_provider()'),
+      activation.indexOf('create trigger hommio_program_rule')));
+    await db.exec(migration('20261218050017_hommio_disconnect_toki.sql'));
+    const disconnect=async brand=>{
+      await db.exec('set role service_role');
+      try{await db.query('select hommio_disconnect_toki($1)',[brand]);}
+      finally{await db.exec('reset role');}
+    };
+    await assert.rejects(db.exec("update hommio_integration set status='missing_secret' where customer_id=7"));
+    await assert.rejects(db.exec("insert into hommio_point_ledger values(7,'card',2)"),/already activated/);
+    await disconnect(7);
+    await disconnect(7);
+    assert.equal(await provider(),'hommio');
+    assert.deepEqual((await db.query('select status,secret_ref,toki_reauthorization_required from hommio_integration where customer_id=7')).rows,
+      [{status:'missing_secret',secret_ref:null,toki_reauthorization_required:false}]);
+    assert.equal((await db.query('select sum(points)::int as balance from hommio_point_ledger')).rows[0].balance,13);
+    await db.exec("insert into hommio_point_ledger values(7,'card',2)");
+    await claim(40,7,10);
+    await assert.rejects(claim(41,8,15),/Toki manages new rewards/);
+    await assert.rejects(activate([]),/expired or replaced/);
+    assert.equal((await usage(7))[0].issued,4);
+    assert.equal((await usage(7))[0].used,2);
+    await db.exec("update hommio_toki_oauth set state_hash='consumed',consumed=true,started_at=clock_timestamp(),valid_until=now()+interval '1 hour' where customer_id=7");
+    await activate([]);
+    assert.equal(await provider(),'toki');
+    await assert.rejects(claim(42,7,10),/Toki manages new rewards/);
+    await disconnect(7);
+    assert.equal((await db.query('select sum(points)::int as balance from hommio_point_ledger')).rows[0].balance,15);
+    await disconnect(8);
+    await claim(43,8,15);
+    await verifyNativeClaims(db);
+    assert.equal((await db.query("select has_function_privilege('authenticated','public.hommio_disconnect_toki(bigint)','execute') as granted")).rows[0].granted,false);
     assert.equal((await db.query("select has_function_privilege('authenticated','public.hommio_shopify_coupon_usage(bigint)','execute') as granted")).rows[0].granted,false);
     assert.equal((await db.query("select has_function_privilege('authenticated','public.hommio_select_points_provider(bigint,text)','execute') as granted")).rows[0].granted,false);
   } finally {
     await db.close();
   }
 });
+
+// Run the real threshold, offer and claim functions with a local shared-code
+// inventory. The checkout system and device registry stay outside this test.
+async function verifyNativeClaims(db) {
+  await db.exec(`
+    alter table hommio_coupon add column enabled boolean default false, add column claim_limit int,
+      add column title text default 'Welcome', add column status text, add column starts_at timestamptz, add column ends_at timestamptz;
+    alter table fc_coupon_campaign add column status text default 'active', add column distribution_mode text default 'shared_code',
+      add column starts_at timestamptz, add column ends_at timestamptz;
+    alter table fc_coupon_assignment add column magnet_id bigint,add column assignment_reason text;
+    create table hommio_coupon_unlock(coupon_id uuid,condition_key text,audience text,points int,writable boolean);
+    create table fc_coupon_code(coupon_code_id uuid,customer_id bigint,campaign_id uuid,usage_mode text,status text,
+      created_at timestamptz,expires_at timestamptz,shopify_discount_node_id text,shopify_redeem_code_id text);
+    insert into fc_coupon_code values('${id(81)}',7,'${id(10)}','shared','available',now(),null,'original',null);
+    create table fc_coupon_campaign_segments(customer_id bigint,campaign_id uuid,status text);
+    create table hommio_card(customer_id bigint,sn text,magnet_id bigint);
+    insert into hommio_card values(7,'card',701);
+    create table hommio_event(customer_id bigint,sn text,channel text,name text,occurred_at timestamptz,properties jsonb);
+    create function hommio_card_context(text) returns table(customer_id bigint,sn text,channel text)
+      language sql as $$ select customer_id,sn,'dtc'::text from hommio_card where sn=$1 $$;
+    create function hommio_sn_memberships(bigint,text,text) returns table(experience jsonb)
+      language sql as $$ select null::jsonb where false $$;
+    create function fc_campaign_unavailability(bigint,uuid,bigint) returns text language sql as $$ select null::text $$;
+    create function fc_finalize_shared_coupon_assignment(uuid,bigint,uuid,text,bigint,text,text,text,text,text,text,text,timestamptz)
+      returns void language sql as $$ insert into fc_coupon_assignment values(gen_random_uuid(),$2,$3,$5,$10) $$;
+  `);
+  const install = (file, pattern) => db.exec(migration(file).match(pattern)[0]);
+  await install('20261207163000_hommio_earn_actions.sql',/create or replace function public\.hommio_toki_program\([\s\S]*?\$\$;/);
+  await db.exec(migration('20261208101500_hommio_first_point_threshold.sql'));
+  await install('20261204063654_hommio_sn_audience.sql',/create or replace function public\.hommio_card_coupon_offers\([\s\S]*?\$\$;/);
+  await install('20261202161000_hommio_card_coupon_wallet.sql',/create function public\.hommio_claim_card_coupon\([\s\S]*?\$\$;/);
+  const attempt = async () => (await db.query("select hommio_claim_card_coupon(7,'card',$1) result",[id(20)])).rows[0].result;
+  assert.equal(await attempt(),'unavailable');
+  await db.query('select hommio_publish_point_thresholds(7,$1::jsonb)',[JSON.stringify([{id:id(20),expected:null,points:16}])]);
+  assert.equal(await attempt(),'points');
+  await db.exec("insert into hommio_point_ledger values(7,'card',1)");
+  assert.equal(await attempt(),'claimed');
+  assert.equal(await attempt(),'claimed');
+  assert.equal((await db.query("select * from fc_coupon_assignment where magnet_id=701")).rows.length,1);
+  assert.equal((await db.query("select * from hommio_event where name='claim_coupon'")).rows.length,1);
+}

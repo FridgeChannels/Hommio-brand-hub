@@ -59,3 +59,23 @@ it("reads the saved Toki connection without loading activation prerequisites", a
   expect(mock.loadTokiStatus).toHaveBeenCalledExactlyOnceWith(expect.anything(), 71);
   expect(mock.bindMembershipPremises).not.toHaveBeenCalled();
 });
+
+it("disconnects only the authenticated store and reports a failed switch without claiming success", async () => {
+  const disconnect = async (headers: Record<string,string>) => {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ action:"disconnect-toki", customerId:999 }))]), {
+      method:"POST", headers,
+    });
+    const res = { writeHead:vi.fn(),end:vi.fn(),setHeader:vi.fn() };
+    await handleAdminConnectionsApi(req as IncomingMessage, res as unknown as ServerResponse, "/api/admin/connections");
+    return { status:res.writeHead.mock.calls[0][0],body:JSON.parse(res.end.mock.calls[0][0]) };
+  };
+  const headers = {"content-type":"application/json"};
+  mock.rpc.mockReset().mockResolvedValueOnce({error:{message:"private error"}}).mockResolvedValue({error:null});
+  expect((await disconnect({...headers,"sec-fetch-site":"cross-site"})).status).toBe(403);
+  expect(mock.rpc).not.toHaveBeenCalled();
+  const failed = await disconnect(headers);
+  expect(failed.status).toBe(503);
+  expect(JSON.stringify(failed)).not.toContain("private error");
+  expect(await disconnect(headers)).toMatchObject({status:200,body:{toki:{connected:false}}});
+  expect(mock.rpc).toHaveBeenLastCalledWith("hommio_disconnect_toki",{p_customer:71});
+});

@@ -466,7 +466,10 @@
     const status=pending?'<span id="in-analytics-pending" role="status">Loading Analytics…</span>':
       analyticsError?'<div class="in-load-error" role="alert"><span>'+h(analyticsError)+'</span> '+H.button('Try again','in-retry-analytics')+'</div>':'';
     const sections=analyticsBoards(metricViews(liveAnalytics),liveAnalytics?H.renderLiveCommunityAnalytics(liveAnalytics.community):'',{pending,error:analyticsError});
-    return intro+'<div class="stack in-report">'+(H.setup?.dashboard()||'')+source+status+sections+'</div>';
+    const active=liveAnalytics?.readings?.find(reading=>reading.key==='active_household');
+    const guidance=active&&String(active.display)==='0'?
+      H.guide('No cards opened this month. Preview what customers will see on their cards.',H.link('Preview','/brand/settings/preview')):'';
+    return intro+'<div class="stack in-report">'+(H.setup?.dashboard()||'')+source+status+guidance+sections+'</div>';
   }
 
   const dateRanges = new Map([

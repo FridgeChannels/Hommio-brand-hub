@@ -312,6 +312,7 @@
   }
   H.afterRender(()=>{
     if(!liveFulfillment)return;
+    if(H.ctx.path!==campaignsPath)liveCampaign.publishedId=undefined;
     loadBannerProduct();
     const conflict=ui.audienceNameConflict;
     if(conflict?.focus&&conflict.campaignId===ui.cKey&&ui.step===1){
@@ -676,6 +677,7 @@
     ui.error='';
     ui.audienceNameConflict=null;
     if(fromList)liveCampaign.listPublishError='';
+    liveCampaign.publishedId=undefined;
     H.render();
     try {
       const publishing=action==='publish';
@@ -692,6 +694,7 @@
       if(sessionKey){try {sessionStorage.removeItem(sessionKey);} catch {}}
       if(returnedToSetup)return;
       if(publishing){
+        if(onCampaign()&&saved.status==='published')liveCampaign.publishedId=saved.id;
         H.close();
         if(!fromList&&onCampaign()&&ui.cKey===c.id)H.go(campaignsPath);
       }else if(savingDraft&&onCampaign()&&ui.cKey===c.id){
@@ -1436,7 +1439,7 @@
     const replace=canWriteBannerConfig()
       ? H.actionMenu({name:'Default Banner',showSingle:true},btn('Replace','mx-default-replace')) : '—';
     return tr(['<div class="mx-default-banner-name"><strong>Default Banner</strong>'+badge('Default','info')+
-      '<small class="mx-meta">'+(campaigns().some(c=>c.ai)?'Also shown after 1–4 matching banners when an AI banner is included.':'Shown only when no campaign banner matches.')+'</small></div>',
+      '<small class="mx-meta">'+(campaigns().some(c=>c.ai)?'Also shown after 1–4 matching banners when an AI banner is included.':'Shown only when no other banner matches.')+'</small></div>',
       '—','—',badge('Active','green'),date(time.day(banner.updatedAt)),replace],'',false,true);
   }
   const creativeStep=2, reviewStep=3;
@@ -1472,10 +1475,14 @@
       const createManual=link('Create Banner',campaignsPath+'/new','primary');
       const createCampaign=entry?H.choiceMenu({label:'Create Banner',variant:'primary',size:'',buttonList:true},createManual,entry):createManual;
       const emptyList=channelCampaigns.length?noResults('campaigns'):
-        H.empty('No banners yet','Create a banner to show on matching cards.',entry?'':createManual);
-      return H.head({title:entry?'Banners':H.campaignsLabel,desc:entry?"Manage your brand's banner campaigns.":'Banner positions depend on the card. Preview a banner to see positions #1–#'+maxBannerPositions+'.',
+        H.empty('No banners yet','Choose an audience, add an image and preview your first Banner.',entry?'':createManual);
+      const published=channelCampaigns.find(row=>row.id===liveCampaign.publishedId&&['Active','Scheduled'].includes(row.status));
+      const next=published?H.guide('“'+published.name+'” '+(published.status==='Scheduled'?'is scheduled.':'is live.'),
+        H.link('View Banner',campaignsPath+'/'+published.id),'success'):
+        !channelCampaigns.length&&defaultRow?H.guide('Create your first Banner to show an offer to selected customers.',createManual):'';
+      return H.head({title:entry?'Banners':H.campaignsLabel,desc:entry?"Create, schedule and manage your banners.":'Banner positions depend on the card. Preview a banner to see positions #1–#'+maxBannerPositions+'.',
         ...listControls('campaigns',{statuses:['Active','Scheduled','Draft','Paused','Ended'],dates:true,action:createCampaign})})+
-        (H.bannerAI?.slot()||'')+
+        next+(H.bannerAI?.slot()||'')+
         (liveCampaign.listPublishError?'<div class="mx-validation" role="alert">'+h(liveCampaign.listPublishError)+'</div>':'')+
         '<section class="panel">'+
         (defaultRow||rows.length?table([
@@ -2215,7 +2222,7 @@
     const productPreview=product&&(product.image_url||packSize)?'<div class="mx-creative-product">'+
       (product.image_url?'<img src="'+h(product.image_url)+'" alt="">':'')+'<div><strong>'+h(product.title)+'</strong>'+packSize+'</div></div>':'';
     const linkError=activity&&c.bannerUrl?destinationError(c):'';
-    const targets=[['product','Product banner'],['activity','Campaign banner']];
+    const targets=[['product','Product banner'],['activity','Link banner']];
     if(c.id==='default')targets.unshift(['none','No link']);
     const target=field('Banner type',select(targets,type,'data-change="mx-creative-destination"'+disabled));
     const linkInput=field('Banner link','<input type="url" placeholder="https://" data-input="mx-creative-link" value="'+h(c.bannerUrl||'')+

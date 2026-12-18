@@ -1,0 +1,44 @@
+--- a/server/quikr-catalog.mjs
++++ b/server/quikr-catalog.mjs
+@@ -3,14 +3,14 @@
+ const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
+ const safeText = s => typeof s === 'string' && !/[\x00-\x1f<>@]|https?:/i.test(s) ? s.trim().slice(0,160) : ''
+ 
+-function publishedProduct(row, preview) {
++function publishedProduct(row) {
+   const title = safeText(row.title)
+   if (!title || !uuid.test(row.id) || !['active','published'].includes(row.status)) return []
+   const labels = [row.product_type,...(row.tags || [])].join(' ')
+   const details = (Array.isArray(row.quikr_details) ? row.quikr_details : []).filter(line => typeof line === 'string')
+   if (/\b(?:private|hidden|unpublished|internal[- ]only|staff[- ]only|unlisted)\b/i.test(labels)) return []
+   const concept = /\b(?:concept|not[- ]for[- ]sale|pending[- ]verification)\b/i.test(labels)
+-  if ((concept && !preview) || (!concept && details.some(line => /internal (?:review|only)|not for sale/i.test(line)))) return []
++  if (!concept && details.some(line => /internal (?:review|only)/i.test(line))) return []
+   const size = details.find(line => /^(?:size|pack size|pack|规格|尺码)[:：]/i.test(line) &&
+     !/https?:|internal|pending|unverified|secret|private|@|未核实|内部/i.test(line))
+   const sizeText = size && safeText(size.replace(/^[^:：]+[:：]\s*/, ''))
+@@ -26,12 +26,12 @@
+   }
+   const specs = concept ? {} : publicSpecs(details)
+   const type = safeText(row.product_type) || (Array.isArray(row.product_types) && row.product_types.map(safeText).find(Boolean)) || ''
+-  return [{ id:row.id, title, price, concept, type, size:sizeText, facts, specs }]
++  return [{ id:row.id, title, price, concept:false, type, size:sizeText, facts, specs }]
+ }
+ 
+-export function catalogReader({url,key,preview=false}, send=fetch) {
++export function catalogReader({url,key}, send=fetch) {
+   if (!url || !key || !/^https:\/\/[\w-]+\.supabase\.co\/?$/i.test(url)) return
+-  return async (sn, signal, loopback=false) => {
++  return async (sn, signal) => {
+     if (typeof sn !== 'string' || !/^[a-z0-9-]{4,80}$/i.test(sn)) return null
+     sn = sn.toUpperCase()
+     const deadline = AbortSignal.any([signal,AbortSignal.timeout(4100)])
+@@ -56,7 +56,7 @@
+     // Do not silently treat a partial list as the complete brand catalog.
+     for (let offset=0; offset<2000; offset+=250) {
+       const rows = await read('hommio_product?'+query+'&limit=250&offset='+offset)
+-      products.push(...rows.flatMap(row => publishedProduct(row,preview && loopback)))
++      products.push(...rows.flatMap(row => publishedProduct(row)))
+       if (rows.length<250) return { products, complete:true }
+     }
+     return {products,complete:false}

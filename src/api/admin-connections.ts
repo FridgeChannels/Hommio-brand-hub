@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { openConnections, rememberTokiReady } from "../brand-console/admin-connections.js";
+import { disconnectTokiConnection, openConnections, rememberTokiReady } from "../brand-console/admin-connections.js";
 import { vaultResolveSecret } from "../clients/vault.client.js";
 import type { Workspace } from "../brand-console/workflows.js";
 import { freshWorkspace } from "./brand-store.js";
@@ -35,13 +35,25 @@ export async function handleAdminConnectionsApi(
   }
 
   try {
-    const workspace = await connectionWorkspace(customerId, req.method === "GET");
     if (req.method === "GET") {
+      const workspace = await connectionWorkspace(customerId, true);
       json(res, 200, openConnections(workspace));
       return true;
     }
     if (req.method === "POST") {
       const body = await readJsonBody<Record<string, unknown>>(req,16_384);
+      if (body.action === "disconnect-toki") {
+        if (req.headers["sec-fetch-site"] === "cross-site" || req.headers["content-type"]?.split(";")[0] !== "application/json") {
+          errorJson(res,403,"Use Brand Hub to disconnect Toki.");
+          return true;
+        }
+        const workspace = await connectionWorkspace(customerId,true);
+        const {error} = await getSupabase().rpc("hommio_disconnect_toki",{p_customer:customerId});
+        if (error) errorJson(res,503,"Could not disconnect Toki. Try again.");
+        else json(res,200,disconnectTokiConnection(workspace));
+        return true;
+      }
+      const workspace = await connectionWorkspace(customerId,false);
       if (body.action === "check-toki") {
         if (!workspace.console.tokiConnected) {
           errorJson(res,409,"This brand has not activated Toki points.");
@@ -111,11 +123,6 @@ export async function handleAdminConnectionsApi(
         workspace.console.tokiConnected=true;
         rememberTokiReady(workspace);
         json(res,200,{...openConnections(workspace),walletPublished,rewardCount:entries.length}); return true;
-      }
-      if (body.action === "disconnect-toki") {
-        if(workspace.console.tokiConnected) errorJson(res,409,"This brand uses Toki points. Update the key for the same program instead.");
-        else json(res,200,openConnections(workspace));
-        return true;
       }
       errorJson(res, 400, "Unknown action");
       return true;

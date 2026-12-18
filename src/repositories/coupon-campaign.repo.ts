@@ -1,4 +1,5 @@
 import { getSupabase } from "../clients/supabase.client.js";
+import { readCouponPages } from "./coupon-pages.js";
 import type {
   CampaignStatus,
   CouponDistributionMode,
@@ -66,8 +67,8 @@ export async function listCouponDisplayCampaigns(customerId: number, campaignIds
     .eq("local_codes.customer_id",customerId)
     .order("coupon_code_id",{referencedTable:"synced_codes"}).limit(3,{referencedTable:"synced_codes"})
     .order("coupon_code_id",{referencedTable:"local_codes"}).limit(3,{referencedTable:"local_codes"})
-    .order("created_at",{ascending:false});
-  const {data,error} = await (campaignIds ? query.in("campaign_id",campaignIds) : query);
+    .order("created_at",{ascending:false}).order("campaign_id");
+  const {data,error} = await readCouponPages(campaignIds ? query.in("campaign_id",campaignIds) : query);
   if (error) throw error;
   return (data ?? []) as CouponDisplayCampaign[];
 }

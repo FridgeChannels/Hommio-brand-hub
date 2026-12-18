@@ -23,7 +23,7 @@ import { serveExperiencePreview } from "./experience-preview.js";
 import { cardSessionHash, currentTokiMember, sendTokiEarning, tokiCardAction, tokiWallet } from "./card-loyalty.js";
 import { refreshQuikrSnapshot } from "../repositories/hommio-quikr.repo.js";
 import { personalAudience, type PersonalAudience } from "./card-audience.js";
-import { cardRecords, cardCouponOffers, hommioWalletRecords, type HommioWalletSnapshot } from "../repositories/card-records.repo.js";
+import { cardRecords, cardCouponOffers, hommioWalletRecords, quikrWallet, type HommioWalletSnapshot } from "../repositories/card-records.repo.js";
 import { bannerMediaPath, preloadPublicBanner, serveCardBannerMedia } from "./card-banner-media.js";
 import { cardHeroDataUrl } from "../hommio/card-hero-image.js";
 
@@ -397,14 +397,25 @@ export async function handleConsumerCards(
         && walletCard.channel === card.channel && walletCard.toki === card.toki
         ? card.toki ? walletRead?.tokiWallet : walletRead?.wallet
         : undefined;
-      const filtered = snapshot && !card.toki && card.needs?.klaviyo_segment ? await cardCouponOffers(card, offerAudience()) : undefined;
+      const audience = offerAudience();
+      const filtered = snapshot && audience ? await cardCouponOffers(card, audience) : undefined;
       if (filtered?.error) throw filtered.error;
       const [records, resolveOutbound, personal] = snapshot
         ? [hommioWalletRecords(card, filtered ? { ...snapshot, offers: filtered.data ?? [] } : snapshot, snapshot.outbound.appearance),
           outboundResolver(snapshot.outbound), card.toki ? await tokiWallet(req, card, snapshot.tokiReady) : undefined] as const
-        : await Promise.all([cardRecords(card,offerAudience()), cardOutbound(card), card.toki ? tokiWallet(req, card) : undefined]);
+        : await Promise.all([cardRecords(card,audience), cardOutbound(card), card.toki ? tokiWallet(req, card) : undefined]);
       const { toki, ...wallet } = records as typeof records & { toki?: boolean };
       const loyalty = personal ?? (toki ? await tokiWallet(req,card) : undefined);
+      if (url.searchParams.get("view") === "quikr") {
+        const scoped = card.channel !== "dtc" || loyalty ? { coupons: [], offers: [] }
+          : await quikrWallet(card, wallet, async () => {
+            // The reward audience includes home targeting. Reuse the same verified identity for both reads.
+            const model = await memberHome(req, card, res, audience);
+            return model?.products?.map((p: { id: string }) => p.id) ?? [];
+          });
+        json(res, 200, { sn, brand: wallet.brand, channel: card.channel, points: wallet.points, loyalty, ...scoped });
+        return true;
+      }
       const coupons = wallet.coupons.map(coupon => "shopUrl" in coupon
         ? { ...coupon, shopUrl: resolveOutbound(coupon.shopUrl) }
         : coupon);

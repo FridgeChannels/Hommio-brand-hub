@@ -98,7 +98,7 @@ async function checkProductEdit(browser) {
       await first.waitFor();
       if (!direct && viewport.width===1161) {
         await button('Sync products').click();
-        await button('Review import').click();
+        await button('Start sync').click();
         await button('Confirm import').click();
         await catalog.getByText('Northbank filter',{exact:true}).waitFor();
         await page.goto(origin+'/brand/resources/community?channel=dtc');
@@ -183,7 +183,7 @@ async function checkBrowser() {
     const product=async name=>q('.data-table strong').filter({hasText:name}).first().click();
     const scene=n=>console.log('Passed',n);
     await nav('products?setup=1');
-    await b('Sync products').click();await b('Review import').click();await b('Confirm import').click();
+    await b('Sync products').click();await b('Start sync').click();await b('Confirm import').click();
     await q('main').getByText('Northbank filter',{exact:true}).waitFor();
     await page.getByRole('link',{name:'Back to Analytics'}).waitFor();
     scene('Shopify import → return to Dashboard');

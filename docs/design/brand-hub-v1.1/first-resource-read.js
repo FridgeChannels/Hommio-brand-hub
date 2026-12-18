@@ -129,7 +129,7 @@
   const embedded = campaignId ? document.getElementById('initial-banner-detail') : null;
   const detail = embedded && JSON.parse(embedded.textContent);
   embedded?.remove();
-  const readUrl = page==='/brand/resources/points' && query.get('tab')!=='redemption' ? url+'&scope=earning' : url;
+  const readUrl = page==='/brand/resources/points' ? url+'&scope='+(query.get('tab')==='redemption'?'redemption':'earning') : url;
   const response = detail && detail.detailId===campaignId && detail.channel===channel ? Response.json(detail) :
     fetch(readUrl, { credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
   window.takeInitialBrandRead = path => {

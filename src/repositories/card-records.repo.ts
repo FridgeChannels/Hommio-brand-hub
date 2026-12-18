@@ -1,4 +1,5 @@
 import type { BrandAppearance } from "../api/brand-identity.js";
+import type { ShopifyCouponDisplay } from "../shopify/coupon-display.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import type { CardContext } from "../api/registered-card.js";
 import type { PersonalAudience } from "../api/card-audience.js";
@@ -68,6 +69,9 @@ function publicOffers(offers: Offer[]) {
   }));
 }
 
+// Internal linkage only. A ready ticket's public ID is its assignment ID.
+const ticketCampaign = new WeakMap<object, string>();
+
 export function assignedOffer(row: Assignment, now: number, shopDomain?: string | null) {
   const { campaign, ticket } = row;
   if (ticket.campaign_id !== row.campaign_id) return [];
@@ -98,16 +102,96 @@ export function assignedOffer(row: Assignment, now: number, shopDomain?: string 
   const shopUrl = hasShopifyDiscount && shopDomain && /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(shopDomain)
     ? `https://${shopDomain}/discount/${encodeURIComponent(ticket.code)}?redirect=%2Fcollections%2Fall`
     : null;
-  return [
-    {
-      id: row.assignment_id,
-      title: campaign.name,
-      state,
-      expiresAt: end,
-      ...(state === "ready" ? { code: ticket.code } : {}),
-      ...(hasShopifyDiscount ? { shopUrl } : {}),
-    },
-  ];
+  const issued = {
+    id: row.assignment_id,
+    title: campaign.name,
+    state,
+    expiresAt: end,
+    ...(state === "ready" ? { code: ticket.code } : {}),
+    ...(hasShopifyDiscount ? { shopUrl } : {}),
+  };
+  if (hasShopifyDiscount) ticketCampaign.set(issued, row.campaign_id);
+  return [issued];
+}
+
+type Rule = NonNullable<ShopifyCouponDisplay["quikr"]>;
+type ScopeRow = { coupon: { id: string; campaign_id: string }; rule: Rule | null };
+
+export async function quikrWallet(card: CardContext, wallet: Pick<ReturnType<typeof hommioWalletRecords>, "coupons" | "offers">,
+  visibleProducts: () => Promise<string[]>) {
+  // Only extend cards already authorized by the wallet. Never serialize display codes or Shopify IDs.
+  const coupons = wallet.coupons.map(({ id, title, state, expiresAt }) => ({ id, title, state, expiresAt }));
+  const offers = wallet.offers;
+  const issued = new Set(wallet.coupons.map(c => ticketCampaign.get(c)).filter(Boolean));
+  const available = new Set(offers.filter(o => o.available).map(o => o.id));
+  if (!issued.size && !available.size) return { coupons, offers };
+  try {
+    const db = getSupabase();
+    const { data, error } = await db.from("hommio_shopify_coupon_display")
+      .select("rule:display->quikr,coupon:hommio_coupon!inner(id,campaign_id)")
+      .eq("customer_id", card.customer_id).eq("coupon.customer_id", card.customer_id)
+      .eq("coupon.channel", "dtc").eq("coupon.source", "shopify");
+    if (error) return { coupons, offers };
+    const rows = ((data ?? []) as unknown as ScopeRow[]).filter(({ coupon, rule }) =>
+      rule && coupon?.campaign_id && (available.has(coupon.id) || issued.has(coupon.campaign_id)));
+    const products = new Map<string, string>();
+    if (rows.some(row => row.rule?.discountTarget === "product")) {
+      const visible: string[] = await visibleProducts().catch(() => []);
+      if (visible.length) {
+        const result = await db.from("hommio_product").select("id,external_id")
+          .eq("customer_id", card.customer_id).eq("channel", "dtc").in("id", visible);
+        if (!result.error) for (const item of result.data ?? []) {
+          if (visible.includes(item.id)) products.set(item.external_id, item.id);
+        }
+      }
+    }
+    // QUIKR also shows published catalog items outside the home recommendations
+    // for non-personalized DTC cards. Match the consumer catalog's publication rules.
+    const remaining = [...new Set(rows.flatMap(({ rule }) => rule?.productGids ?? []))]
+      .filter(gid => !products.has(gid));
+    if (remaining.length) {
+      const context = await db.rpc("hommio_card_target_context", { p_sn: card.sn, p_area: "home" });
+      const homeCard = context.data;
+      if (!context.error && homeCard?.sn === card.sn && homeCard.customer_id === card.customer_id &&
+          homeCard.channel === "dtc" && homeCard.tier_targeted === false && homeCard.needs &&
+          !Object.values(homeCard.needs).some(Boolean)) {
+        for (let start = 0; start < remaining.length; start += 100) {
+          const result = await db.from("hommio_product").select("id,title,external_id,product_type,tags,quikr_details")
+            .eq("customer_id", card.customer_id).eq("channel", "dtc").in("status", ["active", "published"])
+            .in("external_id", remaining.slice(start, start + 100));
+          for (const item of result.data ?? []) {
+            if (!item.title?.trim() || /[<>@]|https?:|[\x00-\x1f]/i.test(item.title)) continue;
+            const labels = [item.product_type, ...(item.tags ?? [])].join(" ");
+            if (/\b(?:private|hidden|unpublished|internal[- ]only|staff[- ]only|unlisted)\b/i.test(labels)) continue;
+            const conceptCopy = /\b(?:concept|not[- ]for[- ]sale|pending[- ]verification)\b/i.test(labels);
+            if (!conceptCopy && (item.quikr_details ?? []).some((line: string) => /internal (?:review|only)/i.test(line))) continue;
+            products.set(item.external_id, item.id);
+          }
+        }
+      }
+    }
+    function scope(rule?: Rule | null) {
+      if (!rule || (rule.validUntil != null && !(Date.parse(rule.validUntil) > Date.now()))) return {};
+      const { discountTarget, minPurchaseAmount, minPurchaseQuantity, currencyCode } = rule;
+      if (minPurchaseAmount != null && (!Number.isFinite(minPurchaseAmount) || minPurchaseAmount < 0 ||
+          typeof currencyCode !== "string" || !/^[A-Z]{3}$/.test(currencyCode))) return {};
+      if (minPurchaseQuantity != null && (!Number.isSafeInteger(minPurchaseQuantity) || minPurchaseQuantity < 1)) return {};
+      const productIds = discountTarget === "product" && Array.isArray(rule.productGids)
+        ? rule.productGids.flatMap(gid => products.get(gid) ?? []) : undefined;
+      if (discountTarget === "order" ? rule.productGids != null : !productIds?.length) return {};
+      return { restrictions: { discountTarget, productIds, minPurchaseAmount, minPurchaseQuantity,
+        currencyCode: minPurchaseAmount != null ? currencyCode : undefined } };
+    }
+    return {
+      coupons: coupons.map((coupon, i) => {
+        const campaign = ticketCampaign.get(wallet.coupons[i]!);
+        const matching = rows.filter(row => row.coupon.campaign_id === campaign);
+        return matching.length === 1 ? { ...coupon, ...scope(matching[0]?.rule) } : coupon;
+      }),
+      offers: offers.map(offer => offer.available
+        ? { ...offer, ...scope(rows.find(row => row.coupon.id === offer.id)?.rule) } : offer),
+    };
+  } catch { return { coupons, offers }; }
 }
 
 function walletPresentation(appearance?: BrandAppearance | null) {

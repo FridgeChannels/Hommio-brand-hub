@@ -431,3 +431,42 @@ test('Shopify DTC tracking aligns with setup steps and gives read-only values ro
     assert.equal(await panel.locator('input,textarea,a,button').count(),0);
   } finally { await browser.close(); }
 });
+
+test('explicit Toki disconnect restores Coupons navigation and refreshes the connection', async () => {
+  const browser=await chromium.launch();
+  try{
+    const page=await browser.newPage({viewport:{width:1280,height:860}});
+    page.setDefaultTimeout(2800);
+    const {providers}=await fixtures(page);
+    providers.shopify={status:'connected'};
+    let called=0;
+    await page.route('**/api/admin/setup-status?*',route=>route.fulfill({json:{
+      channel:'dtc',providers,canWrite:true,store:'connected',tasks:{subscription:{applicable:null,complete:false},
+      loyalty:{applicable:true,configured:providers.toki.status==='connected',complete:providers.toki.status==='connected'}},
+    }}));
+    await page.route('**/api/admin/connections',route=>{
+      if(route.request().method()==='POST'){
+        assert.deepEqual(route.request().postDataJSON(),{action:'disconnect-toki'});
+        called++;
+        providers.toki={status:'disconnected'};
+      }
+      return route.fulfill({json:{toki:{connected:providers.toki.status==='connected'}}});
+    });
+    await page.goto(origin+base+'?channel=dtc');
+    const target=card(page,'toki');
+    await target.getByText('Connected',{exact:true}).waitFor();
+    const side=page.getByRole('navigation',{name:'Main navigation'});
+    await side.getByRole('link',{name:'Membership',exact:true}).waitFor();
+    await (await revealAction(target,'button','Disconnect')).click();
+    const dialog=page.getByRole('dialog');
+    await dialog.getByText(/Hommio points and Shopify coupons/).waitFor();
+    await dialog.getByRole('button',{name:'Cancel'}).click();
+    assert.equal(called,0);
+    await (await revealAction(target,'button','Disconnect')).click();
+    await dialog.getByRole('button',{name:'Disconnect Toki'}).click();
+    await target.getByText('Not connected',{exact:true}).waitFor();
+    await side.getByRole('link',{name:'Coupons',exact:true}).waitFor();
+    assert.equal(await side.getByRole('link',{name:'Membership',exact:true}).count(),0);
+    assert.equal(called,1);
+  }finally{await browser.close();}
+});

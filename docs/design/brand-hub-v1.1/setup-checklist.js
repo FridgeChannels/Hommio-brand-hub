@@ -354,6 +354,7 @@
       const setupLabel=id==='subscription'?(configured?'Edit portal link':'Configure portal link'):(configured?'Loyalty settings':'Connect Toki');
       H.setIntegrationCardActions(card,H.actionMenu(label(id),link(setupLabel,path),
         needsShopify?link('Shopify settings',integrations+'/shopify',{provider:'shopify'}):'',
+        id==='loyalty'&&configured?H.button('Disconnect','native-setting-disconnect',{variant:'danger',attrs:{'data-provider':'toki'}}):'',
         unavailable?retry:'',skipped?choice('Resume setup',true):choice('Skip in setup',false)));
     }
   }

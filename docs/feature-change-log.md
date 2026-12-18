@@ -5947,3 +5947,158 @@
 - 实现。resources.js 用现有按钮忙碌指示和弹窗内 status 提示 Shopify 商品读取，失败用可聚焦 alert 显示接口原因，断网或无效响应显示可读提示。Try again 原地重新预览，关闭或替换弹窗后忽略迟到结果。resources.css 保留语义色和长错误换行。成功仍使用原预览表。
 - 复测。node --test --test-name-pattern='Shopify product (preview|sync)' docs/design/brand-hub-v1.1/list-presentation.check.cjs 3 项通过，含等待期间禁用、权限失败、断网、无效响应、重试、迟到失败、可勾选预览与原确认流程。受控重试至首件候选 73 ms。809、1259、1280、1920 px 及 1150 px 放大 150% 下，错误提示、重试、取消与商品表保持可达。npm test -- tests/dashboard/admin-products-catalog.test.ts 10 项、npm run typecheck、resources.js 和 list-presentation.check.cjs 的 node --check、git diff --check 通过。
 - 实操。4180 当前 DTC 店铺 Products，已保存首件 Volterra Sparkling Citrus Orbit 直达 772 ms、从 Coupons 点击侧栏切入 441 ms。点击 Sync products 至店铺信息 773 ms，Review import 在 31 ms 观察到 Loading products from Shopify… 和禁用忙碌按钮。真实 Shopify 预览至首件候选 2871 ms，超过一秒，包含外部请求。共 10 件，均为 Update existing，取消首件勾选并恢复后停在预览，未确认导入。实店未触发错误，失败分支使用浏览器受控响应验证。
+
+## 2026-12-18 · F09 / F10 · Sync coupons 同步 Shopify 有效期与状态
+
+- 需求。按用户批注，DTC 运营点击 Sync coupons 后，所有 Shopify 券的有效期和外部状态须与 Shopify 一致。核对 12 月 8 日保留 Shopify 券及历史状态、12 月 18 日解除 Toki 后开放同步，以及原来只更新展示资料的决定。当前店铺两张延期券 Shopify 均为 ACTIVE，结束日 12 月 31 日，展示资料已更新，目录和发券活动仍是 12 月 8 日、paused。
+- 规格。development-list.md 和 this-version.md 已登记。将原来仅写展示字段的刷新改为同步已导入目录、关联活动和展示资料，保留发券和 Shopify 原始状态两种口径，禁止自动新增和跨品牌写入。
+- 失败测试。先改原来只校验展示资料的 live-coupons 测试，检查同品牌已导入行的时间、状态和展示字段一起提交且不含发放设置。discount-sync-rules 新用例只读到 500／501 条，原接口错误标记非 Shopify 记录，浏览器新用例读到 Inactive 而非 Shopify 已结束状态，隔离数据库缺少原子更新函数。保留既有分页失败、发放状态归一化和授权校验。
+- 实现。discount-sync.api.ts 记录 Shopify 原始状态并按游标读完，admin-coupons-live.ts 以当前品牌 DTC Shopify 已导入券匹配折扣，刷新与确认均保留原始状态。20261218042000_hommio_refresh_shopify_coupons.sql 同一事务写起止时间、状态与详情，只更新匹配的发券活动，不触碰发放开关、门槛、库存和核销。coupon-parity.js 共用外部状态判断、分开展示本地领券限制，同步完成清理旧列表读取。
+- 数据库。隔离库验证延期、无截止、仅状态变化、重复同步、发放设置及品牌隔离、事务失败回滚通过。核对项目连接、已有表、当前店铺 7 张券及原函数不存在后，仅增加服务端同步函数。已按共享库登记版本 20261218043234 对齐迁移文件与隔离测试路径，hommio-schema.md 同步字段说明。回读权限 service_role 可执行、anon 和 authenticated 不可执行，4180 项目客户端空批次调用成功。
+- 实操。localhost:4180 的 DTC 店铺点击 Sync coupons 一次，返回 Coupons 并刷新后，两张延期券显示 Active · Ends 2026-12-31，其余五张 Expired，均保留 Closed to new claims。只读核对同一店铺 Shopify 的七个折扣节点与目录，7/7 开始时间、结束时间和状态精确一致，关联发券活动时间一致，发放开关均保持关闭。未执行 Confirm import，也未修改 Shopify。
+- 补充检查。supabase/config.toml 将数据库单次返回限制为 1000 行。完整读取 Shopify 后，本地也要翻页读取目录、活动和详情，否则第 1001 张已导入券会被漏掉。按上述「所有已导入」要求补边界测试。
+- 失败测试。npm test -- tests/dashboard/shopify-coupon-pages.test.ts 模拟 1001 条已导入记录。目录、详情、活动都只返回 1000 条。
+- 实现。coupon-pages.ts 以稳定排序分批读取，hommio-coupon.repo.ts 目录与详情、coupon-campaign.repo.ts 展示活动共用，任一页失败则不返回部分记录。1001 条用例与类型检查通过。
+- 验证。npm test -- tests/dashboard/shopify-coupon-pages.test.ts tests/dashboard/live-coupons.test.ts tests/shopify/discount-sync-rules.test.ts tests/shopify/discount-sync-distribution-mode.test.ts tests/shopify/read-only-app.test.ts 通过 43 项。node --test 的 shopify-coupon-refresh、list-presentation、toki-program 相关用例通过 11 项，覆盖 809 至 1920 像素及 150% 缩放。npm run typecheck 和 git diff --check 通过。501 个 Shopify 折扣、1001 条本地记录、无截止及写入失败均在受控测试验证，未在实店制造失败。
+- 分页后实测。localhost:4180 当前 DTC，1761 × 1433，首条真实券码可见时间（重载／点击）。Coupons 506／433 ms，Import from Shopify 508／604 ms。重载导入页并点侧栏返回，无需再次同步，七张状态正确。
+
+## 2026-12-18 · F09 / F10 · 主动解绑 Toki 恢复 Hommio 与 Shopify
+
+- 需求。用户确认主动解除后恢复普通手机券包、Quikr、Hommio 积分和 Shopify 新领。取代 12 月 3 日积分来源永久锁定、12 月 8 日单向切换、12 月 18 日只开放同步的主动解绑部分。续授权和故障保留 Toki，已发券和各自账本保留。当前店后台已解绑，实卡 records 仍为 Toki unavailable，后台 disconnect-toki 对已绑定返回 409。
+- 规格。已更新 development-list.md 和 this-version.md。普通模式共用现有 records（不返回 loyalty）和 wallet，避免新增相互矛盾的开关。检查 hommio_program_integration、hommio_prevent_toki_shopify_assignment 和 hommio_card_coupon_offers，必须同时停用集成和恢复来源。当前品牌 7 张券都未启用，保留原有领取条件。仅主动解除可切换，单独清空凭据不触发切换。
+- 失败测试。toki-activate 跨站请求实际 200、integration-cta 已连接卡片找不到 Disconnect、toki-legacy-coupons 缺少主动解除迁移。消费端 quikr-member-offers 在模拟切回 Hommio 并重载旧对话后找不到普通券包。保留原来仅清空凭据、授权异常和禁止新发测试，新增主动操作场景。
+- 实现。新增受服务端权限保护的主动解绑操作，沿用授权和领券的同品牌锁，事务中切换 provider、集成状态和授权租约。旧的清空凭据场景仍然受保护。admin-connections 校验权限和请求，setup-checklist、settings-native 增加菜单、确认和导航刷新。CardQuikr 重新读取旧回复并显示普通券包，未绑定时会员等级问题明确说明不可用。用户端测试首轮因 Earn points 同时存在标签和按钮，限定在 Coupon lists 内核对标签。
+- 迁移。先在共享数据库内以 service_role 演练并回滚，随后登记 20261218050017_hommio_disconnect_toki。调用前核对当前品牌 826、同一授权店铺、授权引用为空、旧来源 Toki、没有待处理授权。事务内处理这一个店铺并核对 Hommio 生效。anon 和 authenticated 无执行权，安全检查无新函数相关提示。未修改其他品牌、账本、发放设置、已发券或 Shopify。
+- 实测。4180 和消费者应用 5173 的实卡 records 已不含 loyalty，原 Hommio 余额 0，earn-actions 返回 hommio 和一项任务。并发首轮 5173 records?view=quikr 一次 503，单独复测 200、313 ms。390 × 844 Chrome 实卡只读验证，阻止测试上报事件。券包重载／切入首轮 1339／839 ms，复测 829／830 ms。Quikr 进入后点击 All features 到 Coupons 首轮 395／856 ms，复测 179／866 ms，Membership 条目数 0。
+- 后台。当前店积分页有 Coupon Redemption Rules，7 项均未配置，点 Edit rules 核对有效券可编辑后取消。Coupons 列表不再显示 Closed to new claims。后台 1761 × 1433  首轮直达／切入 Points +5 为 1372／675 ms，Integrations 未连接为 1225／1365 ms，复测分别 907／761 ms、910／947 ms，Coupons 首券码 495／442 ms。首轮部分读超时，未认定稳定达到 1 秒。
+- 验证。Brand Hub 的 npm test 运行 toki-activate、toki-health、connection-write-permission、live-coupons、live-points、integration-status、admin-connections、toki-wallet-benefits，66 项通过。node --test 的 integration-cta、toki-program、toki-legacy-coupons、points-first-threshold 共 18 项通过。隔离库追加真实发布门槛、候选与领取函数，测试未配置拒领、差一分拒领、达标领取、重复调用只创建一次分配和事件。无实卡发券。npm run typecheck、消费端 tsc --noEmit、两仓 diff --check 通过。
+- 手机端。5173 现有服务的 Chrome 执行 quikr-member-offers、card-toki、card-coupon-unlock、card-earn-challenges，首轮 18/19。旧测试同时要求用户提问包含 Which coupon expires first? 且整个对话轮次不含 Which coupon expires，核对原提交已存在矛盾，保留原断言。追加仅核对答复内容以及重新绑定后使用新链接的独立用例，与解绑用例一起通过 2/2。最终 19 个不同用例通过，旧断言 1 项失败。
+
+### 2026-12-18 · F09 Coupon Redemption Rules 只列当前有效券
+
+- 需求。用户在 VOLTERRA 兑换规则页选择只显示可用券，不增设状态列。当前 7 张券均显示待配置，其中 5 张已过期。核对 12 月 8 日 F09 的新券首次配置、12 月 18 日同步 Shopify 状态及主动解绑后的实际记录，保持有效新券首次设置入口。
+- 规格。development-list.md 和 this-version.md 补充 F09。可用按当前有效且允许配置判断。首次发布门槛会启用新券，直接按 enabled 筛选会让所有新券无法配置。复用已有状态与时间，不读取顾客库存，不改变领取条件。
+- 失败测试。新增 list-presentation.check.cjs 的 Points redemption lists 场景。node --test --test-name-pattern="Points redemption lists" 在 4180 Chrome 实际返回 14 行，预期 2 行。多出的 12 行涵盖状态、时间边界、关闭与零上限。
+- 实现。coupon-parity.js 公开现有 Shopify 状态判断，points.js 在生成兑换规则时一次确定候选范围，表格按规则顺序显示，空态区分未导入和没有有效券。页面不增加读取，原目录与消费者逻辑保持不变。
+- 初验。4180 受控 Chrome 新增场景与 Unconnected Points tabs 均通过，验证 14 张只显示 2 张、待设置 1 张、只提交所改的新券、全失效空态、编辑取消及桌面窄窗到大屏与缩放。受控 100 pts 直达／切入 83／62 ms。
+- 实店首验。localhost:4180 VOLTERRA DTC 刷新从 7 行变为 2 行，提示 2 张待配置。实点 Edit rules 只有两个输入框，取消未写入。首张 2 of MOCK-MAGNET-SHIP 的直达 1062／1039 ms，页签切入 794 ms，直达未达标，仍等候整套获取配置。追加按页签读取的验收。
+- 补充失败测试。live-points.test.ts 的 direct redemption 未拿到来源，list-presentation.check.cjs 的 Points redemption direct entry 实际请求 scope 为空。继续验证只加载兑换、保存后切到获取和来源锁定场景。
+- 优化。first-resource-read.js 和 points.js 按目标页签复用同一请求，直达兑换不再等待获取配置。admin-points.ts 的兑换响应沿用 ready 保护并标明来源，切入获取或仍由 Toki 管理时才加载获取数据。更新 hommio-schema.md。3 项 Chrome 专项通过，包含保存首条门槛、切回获取和来源锁定。live-points 与 live-coupons 共 34 项通过。
+- 验收。4180 实店 VOLTERRA DTC 新进程首轮直达 1391 ms，复测直达 809 ms，获取页签切入 821 ms，计时到首张 2 of MOCK-MAGNET-SHIP 可见，含浏览器操作开销。首次仍有超过 1 秒的波动。另一张为 Copy of DEMO-TUFT-SHARED5。编辑、取消后两张均未配置，未写实店数据。node --test --test-name-pattern="Points redemption|Unconnected Points tabs" docs/design/brand-hub-v1.1/list-presentation.check.cjs 3/3（含 809、1130、1440、1920 和 1150 px 下 150% 缩放，受控 100 pts 直达／切入 100／62 ms），npm test -- tests/dashboard/live-points.test.ts tests/dashboard/live-coupons.test.ts 34/34，npm run typecheck、改动脚本 node --check 和 git diff --check 通过。
+
+### 2026-12-18 · S06 页面内指引和完成后的下一步
+
+- 需求。用户选定页面内按状态指引及关键操作成功后的直接入口，商家端该功能统一称 Banner，延续 12 月 14 日的更名决定。保留 12 月 9 日隐藏侧栏 Setup Status 的决定，不改首页任务清单。
+- 规格。已登记 development-list.md、this-version.md。复用现有第一屏、编辑器、真实券码库存和保存结果。跨页跳转使用原渠道路由，读取失败不宣称成功；Banner 与现有导航分组分别处理。
+- 失败测试。list-presentation.check.cjs 新增 Merchant guidance，首次四项均失败。没有 Configure points、连接／选商品说明、空数据预览及 Discovery 的选择平台入口。Analytics 夹具对齐实际 dashboard-metrics 路径后仍失败。
+- 实现。hub.js／hub.css 使用反馈规范统一短提示和原生按钮。resources.js 按空目录的店铺状态引导连接或同步，成功导入按 Toki 状态分流。coupon-parity.js、points.js 复用同一可配置范围，延后读 /inventory，区分尚未配置、确认缺码和暂未核实。insights.js 仅在活跃户明确为 0 时给预览。
+- 实现与初验。quikr-destinations.js 复用对应意图编辑器和 Preview，community.js 直达平台选择与库。补全测试中停用动作先开关再输入的真实流程。已恢复原兑换保存说明，免除两处重复的 Connect Shopify 文案。4 项 Merchant guidance 和 Unconnected Points tabs 已通过。
+- 补充失败测试。banner-creative.check.cjs 与 list-presentation.check.cjs 在受控发布成功回读和授权成功后分别等不到 View Banner 和 Open Products。失败交互与旧确认步骤保留。
+- 实现。settings-native.js 授权确认后打开商品、填写 Toki 奖励地址，保存后前往 Quikr，等级同步后可复核会员。magnets.js 采用 Banner 文案，区分排期和发布，回读已生效或已排期的记录后提供 View Banner。授权和发布实点测试通过；额外的 Banner 空清单回归在切到 Amazon 后遇到既有 Manual 标签与断言不符，待核对基线。
+- 用语核查。按用户纠正，取代上文 Creative 的 Campaign banner 显示名。该选项要求填写 Banner link，采用 Link banner。默认 Banner 的备用说明同步统一，保留数据值 activity 和已存配置。
+- 失败验证。按新显示名更新 banner-creative.check.cjs 的精确文字期望，两项实测均失败，分别为默认说明未出现、下拉选项仍是旧名。原有保存、预览、发布的断言不变。
+- 用语实测。两个精确名称检查已通过。排期用例暴露新增的按本机时间改写提示覆盖原发布确认，恢复发布操作确认，在下一步按记录回读状态提示是否排期。
+- 边界失败测试。加入实际勾选 Shopify 优惠券并确认导入、库存慢回和 Toki 跨标签清空链接的浏览器用例。库存返回时按钮丢失焦点，另一页清空奖励链接后 Quikr 未撤下已保存提示。
+- 边界实测。回读排期记录后显示 is scheduled 和可打开原记录的 View Banner，既有手动发布和 AI 排期确认保留。库存异步返回时保留 Configure points 的键盘焦点，另一标签修改 Toki 地址后清理对应过时提示。3 项交互复测通过。
+- 独立预览验证。Community 对照测试在打开本地 index.html 时读取不到 WorkspaceTime.day，页面无法显示。4180 由 serve-static.ts 提供 workspace-time.js，文件预览缺少对应入口。仅在内存加载同一个 src/lib/workspace-time.cjs 后原用例通过，补齐预览资源引用，保持两端共用时间实现。
+- 验证。独立预览 workspace-time.js 引用同仓库 src/lib/workspace-time.cjs，原 Community 对照实点用例已通过。4180 仍通过原静态服务加载，无新增服务。node --test 在 list-presentation、banner-creative、integration-cta、quikr-destinations 的相关浏览器检查 30/30 通过，另测 community-live-workspace 的 Hosted DTC Discovery 1/1 通过。覆盖桌面窄窗至 1920px、150% 放大，真实点击导入选券、配置门槛、保存获取规则、缺码检查、跳转和预览。授权、保存、发布在隔离响应下操作，不写实店。
+- 额外回归。list-presentation.check.cjs 的 Banner offers creation for an empty channel 在 Amazon 的名称单元格仍失败。用修改前的 HEAD 文件复现，原页面也有 Manual 来源，断言只接受名称。保留来源，未削弱该检查。npm test -- tests/dashboard/{admin-products-catalog,live-points,live-coupons,admin-quikr,live-community,live-analytics,live-campaigns-read,integration-status}.test.ts 共 134 项通过，npm run typecheck、改动脚本 node --check、git diff --check 均通过。
+- 实店只读。4180 VOLTERRA DTC，原有两张有效券的门槛为 100 和 300 points，页面只提示 2 张缺码。点击 Check inventory 可读到 2 of MOCK-MAGNET-SHIP 和 Copy of DEMO-TUFT-SHARED5。Points 打开编辑说明后取消，Quikr 的 Add link 打开 My subscription 后取消。Banner 默认行实测显示 Shown only when no other banner matches. 未改任何店铺配置。
+- 耗时。4180 实店从直达或重载／从其他页点击切换到浏览器观察到真实字段可见的墙钟毫秒，含自动化开销。Products 的 VT-001 为 391／381，Coupons 的 DEMO-TUFT-ONE10 为 921／621（另次切换 1409），Points 获取 +5 为 791／1220（另次切换 1036、5857），+15 复测为 1092／741，兑换门槛为 702／725。Quikr 的 contact 链接为 399／531，Community 已存 VOLTERRA 关键词 379／480，Toki 的 Not connected 391／505。
+- 耗时续。Banner 的 Product1 直达曾超过 3400，切换 709、706，重载和切换复测 811／674。Analytics 活跃家庭 211 为 1693／2318，复测 1779／2372。Shopify 的 Authorized 为 984／2497，复测 1084／913。以上尚未稳定达到 1 秒，不能按全页达标结项。指引使用已读取的数据，券码库存与空商品目录的连接检查不阻塞列表。此次没有调整底层报表、同步、缓存或权限策略。
+
+### 2026-12-18 · F09 暂时隐藏 Completed purchase
+
+- 用户批注。当前无法确认购买归因，Points Earning Rules 暂时不展示此项。延续 12 月 8 日 F09 的共用查看、编辑流程，替代原 toki-program.check.cjs 要求商家直接操作该行的预期。
+- 规格及核对。已登记开发清单和本版范围。points.js 读取稳定动作键，保存只提交有改动的动作，页面可单独排除该项，保留后台数据和其他 Conversion 动作。
+- 失败测试。toki-program.check.cjs 将原来的启用、保存、关闭和尺寸验收保留在可见的 Open card 上，并断言不提交既有购买规则。新增 Toki 只读购买与可见购买按钮点击并存的测试。两项实测均发现不应出现的 Completed purchase 行。
+- 实现。points.js 在正式积分规则读入编辑器时排除 purchase_completed，避免其影响待配置状态、编辑校验和提交。Conversion 仅无可见行时隐藏。两项新浏览器用例已通过，包含窄窗 987px 和 150% 放大。没有修改数据库、接口或消费者端行为。
+- 验收。4180 VOLTERRA DTC 实店 First magnet tap 的 +5 直接加载 804 ms、侧栏进入 725 ms。查看、点击 Edit rules、取消后均为 General Actions 后接 Utility，未见 Completed purchase 或空 Conversion，原有 +5 和 +15 保留，实店未保存。node --test 定向运行 toki-program.check.cjs 和 list-presentation.check.cjs 9/9 通过，包含编辑其他行动、兑换和 Toki。points.js 与 toki-program.check.cjs 的 node --check、npm run typecheck、git diff --check 均通过。
+
+### 2026-12-18 · F07 商品同步按钮 Start sync
+
+- 需求与规格。按用户对 Sync products 弹窗的批注，将“开始同步”写为 Start sync。已登记开发清单和本版范围。替代上文 Review import 的入口文案，保留加载、报错、重试、预览标题、草稿禁选和确认导入。
+- 失败测试。按新文案调整 list-presentation、journeys 和 resources 的按钮定位，保留 Review import 弹窗及写入断言。修改前 Sync products 中找不到 Start sync，延迟响应测试也无法开始预览。
+- 实现。resources.js 仅改已连接店铺的 res-import-review 按钮文字，README.md 同步操作步骤。未改预览、正式导入和未连接分支。
+- 验收。4180 VOLTERRA DTC 实店商品 VT-001 直达 543 ms、侧栏切换 505 ms。点击 Sync products 后首次观察到 Start sync 为 1040 ms，复测店铺 Hommio 和按钮同屏 915 ms。未触发真实同步或导入。list-presentation.check.cjs 的 Shopify product preview、Shopify product sync identifies、Merchant guidance routes connected products 共 4 项通过，含受控点击、错误重试、勾选预览和确认。相关脚本 node --check 和 git diff --check 通过。
+
+### 2026-12-18 · D07／F09 Survey rewards 直接编辑
+
+- 需求。用户确认从已展开位置输入积分、保存两次点击，从 Points 首次展开三次。取代 12 月 9 日逐卷须 Edit rules 且活动中一律锁定的要求。保留未提交保护和历史奖励。
+- 可执行性。现有 hommio_survey_reward_state 同时用于读取及事务保存，消费者的正式答卷和 Campaign 提交使用同品牌共享锁及问卷行锁；保存函数持独占品牌锁、检查修订和提交记录。可复用。既有 POST 支持仅逐卷更新或与普通规则原子保存。
+
+### 2026-12-18 · F07 已有商品的导入说明
+
+- 需求与规格。按用户对 Review import 表格的批注，以 Update existing product details 替代此前的 Update existing。已登记开发清单和本版范围。继续按已有商品 ID 判断，不改新增、草稿和导入行为。
+- 失败验证。list-presentation.check.cjs 先验证原页面找不到新标签，resources.js 换成完整文案后，809px 下操作列溢出。补充截图宽度 987px、标签及单元格自身宽度检查，原有列对齐与业务断言保留。
+- 实现。resources.css 仅为含商品预览表的弹窗增加宽度，操作列按可用宽度分配并允许长标签换行。没有变更其他表格或商品数据。
+- 验证。node --test 定向运行 list-presentation.check.cjs 商品同步、预览和下一步共 4/4 通过，覆盖 809、987、1259、1920px 和 1150px 放大 150%。脚本 node --check 和 git diff --check 通过。4180 VOLTERRA DTC 首个 VT-001 直达 481 ms、侧栏 478 ms，点击 Start sync 至真实候选及标签 2362 ms，外部预览仍超过 1 秒。1280px 下十件均显示完整新文案，无溢出或遮挡。未确认导入。
+- 失败测试。隔离 PG 的 Active 无提交原为不可编辑；浏览器仅点击 Manage survey rewards 时没有积分输入框。两项按新要求失败。
+- 实现。points.js 展开即直接填分值（可清空）、上限和统一保存，取消回读原值，保留普通动作草稿及未保存离开保护，隐藏二次 Edit rules。新增迁移仅扩展状态判断，已有提交、结束、过期修订、渠道和品牌隔离照旧。隔离 PG 和两项浏览器检查通过，含 Hommio／Toki、987px／1920px／150%。
+
+### 2026-12-18 · S06 / F09 / F10 优惠券异常说明
+
+- 用户要求。配置完成但缺少可发券码等异常要告诉商家具体原因、顾客影响与下一步。补充上文 S06 的汇总缺码提醒，避免 Shopify Active 和积分保存成功被当作可以领取。
+- 规格。核对 admin-coupons-live.ts 的可发状态、共享码、有效期、已发数量，及 coupon-parity.js、points.js 的首屏和保存。登记开发清单和本版范围。复用原读取，按确认的状态提示，保持未绑定、Toki 锁定、只读及 Amazon 分支隔离。
+- 失败测试。live-coupons.test.ts 校正 Toki 读取夹具后确认原库存无逐券原因。list-presentation.check.cjs 两项 Coupon warnings 分别缺少领取影响、Points 编辑中也没有对应的缺码提示。覆盖按租户隔离、实发上限、状态混合、未知、重试及保护草稿。
+- 共享库。已核对当前 .env 的 Supabase 项目及线上函数与仓库基线一致。应用单一迁移 20261218054803_hommio_edit_unanswered_active_survey_rewards.sql，按实际迁移记录同步本地文件名。验证 anon、authenticated 无执行权限，service_role 有权限。未修改任一商家的问卷奖励值。
+- 真实验收。127.0.0.1:4180 VOLTERRA DTC 展开后 Your Perfect Energy Drink、Your Daily Energy Moments、Find your favorite flavor（88 pts）直接显示输入框；Flavor Preferences 显示 Read only · Submissions recorded。点选第一份输入 10，保存按钮及上限输入变为可用，取消恢复空值。展开业务字段可见 498／799 ms。首屏 First magnet tap +5 直达重载 1022／709 ms，侧栏 1017／1261 ms（含自动化开销），侧栏首屏尚未稳定小于 1 秒。未对实店写分或改变问卷状态。
+- 回归。相关 toki-program／list-presentation 浏览器检查 10/10，Survey 创建并定位 Points、直接填写、清空再发布的端到端 1/1，隔离数据库 1/1，live-points 与 survey-points-editor 20/20，npm run typecheck 通过。保留原保存、合并修改和发布证据。
+- 服务端。admin-coupons-live.ts 沿用有效期、发放模式与券码可发状态，按单券给出未入库、过期、用完、停用、类型不匹配、混合、未关联、发放暂停和门槛发放上限原因。上限仅核对 hommio_points_unlock。live-coupons.test.ts 18 项与类型检查通过。库存查询不读取券码原文。
+
+### 2026-12-18 · F09 Import from Shopify 一次点击同步
+
+- 用户批注。点击入口直接得到 Sync coupons 后的列表，取代 12 月 18 日先读已有候选再手动同步的两步流程。仍需勾选并确认新券。
+- 可执行性。现有 GET imports 获取可写权限、连接及缓存候选，POST refresh 已核对品牌和权限、读取 Shopify、更新已导入券资料并返回候选。原入口可携带一次性同步意图，保留缓存显示、授权和独立重试。
+- 失败测试。新的浏览器用例从 Coupons 实际点击入口等待同步反馈，旧实现超时，确认没有自动发起 refresh。
+- 页面。Coupons 与 Points 兑换页签共享检查、逐券原因、Check inventory 明细及 Recheck codes。重查和迟到结果只更新提示及状态单元格，保留积分草稿和键盘焦点。第一次回归发现未配置券的原有效期说明被覆盖，已恢复。150% 放大时长列表弹窗超出窗口，限制到容器的 90% 后关闭可达。
+- 补充失败测试。Coupon notices separate 检查发现领取上限为零和配置关闭仍只有 Unavailable，且同类异常的步骤重复。明确区分原因并按问题归并说明，保留每张券的名称和已存积分。
+- 实现。coupon-parity.js 的 Import from Shopify 链接携带一次性 sync 参数，进入时消耗参数，检查 GET 的连接和可写状态后自动 POST refresh。已有候选先展示并锁定选择，提示同步中；完成后更新可选项及目录，失败保留已存候选并说明需同步成功后选择。授权恢复使用原 afterReconnect 校验；原路径和刷新仅 GET。
+- 回归。列表新增用例覆盖一次点击、在途锁定、失败再同步、选择确认、不重复刷新及只读与断开分支。既有日期同步测试直接等待自动同步结果；导入到 Points 测试替身承接 refresh；Toki 旧目录入口测量同步后的字段。DS01 进口入口检查发现原计时引用未定义 name，且积分提供方替身缺失导致导航不显示 Coupons；修正测试对真实券码及断开状态的读取，保留原 1 秒和界面断言。
+- 实操。4180 VOLTERRA DTC 点击入口一次即出现 Syncing Shopify discounts…，随后返回 7 张 Already imported 候选，未执行 Confirm import。重载只读首条 Copy of DEMO-TUFT-SHARED5 598 ms，从 Coupons 点击入口首次缓存券码 539 ms，实时同步在 5209 ms 的观察点已完成。当前 Shopify 无新待导入券；实际更新已有目录外部状态，仅在隔离浏览器用例确认新增选择。
+- 验证完成。定向 list-presentation、design-system、toki-program 浏览器检查全部 15/15 通过，覆盖 809—1920px 及 150% 放大。npm test -- tests/dashboard/live-coupons.test.ts 18/18，npm run typecheck、node --check、git diff --check 通过。
+- 2026-12-18 · S06 优惠券库存重查。关闭分组明细后旧状态残留在隐藏弹窗里。新增 Coupon warnings do not promise 测试复现库存重查返回空值时误报 Codes available，须按未能核实处理并告知重试失败后如何求助。
+
+### 2026-12-18 · S06 / F09 / F10 优惠券异常说明验收
+
+- 修正。coupon-parity.js 在关闭时清理库存明细，空响应与请求失败都显示 Stock unknown，再次失败给出联系支持时需要提供的内容。明细按原因归组，列出券名、已存门槛和受影响的券码库存。重查恢复后移除每行的旧提示。
+- 实操。127.0.0.1:4180 VOLTERRA DTC，Coupons 直达首条 DEMO-TUFT-ONE10 427 ms，侧栏切入 575 ms。点击 Check inventory、Done、Recheck codes，2 of MOCK-MAGNET-SHIP 与 Copy of DEMO-TUFT-SHARED5 在 Shopify 有效，Hommio 中均无对应券码记录。Points 的 Coupon Redemption Rules 首条 100 pts 直达 923 ms，页签切入 821 ms。两张显示 No codes，门槛保留 100 和 300 分。此次提示验收未对实店写入。其他异常、修复恢复和保存用隔离数据验证。
+- 验证。npm test -- tests/dashboard/live-coupons.test.ts tests/dashboard/live-points.test.ts 共 36/36 通过。node --test 定向运行 list-presentation.check.cjs 的优惠券异常、商家指引、兑换积分、Shopify 状态和 Toki 历史共 11/11 通过，包含 150% 放大、重试恢复和输入焦点。npm run typecheck、node --check 及 git diff --check 通过。
+
+### 2026-12-18 · F09 Shopify 优惠券导入弹窗
+
+- 用户批注。按选择和 Confirm 的交互，在 Coupons 原页弹窗完成 Shopify 导入，取代上一项的一次点击后独立页面。复用自动同步及原有完整候选表。
+- 规格及核对。Hub 的 dialog 具备背景遮罩、焦点回归和滚动容器；现有候选读取、refresh、import、授权回调和分页可直接复用。旧地址识别后打开同一弹窗，提交时防止误关闭，并在保存后刷新原清单。
+
+### 2026-12-18 · F09 Shopify 券码随导入与同步自动入库
+
+- 需求。用户确认修复实际发放缺码。此前 F09 只同步有效期、状态和展示快照，S06 只检查缺码。本次补齐实际券码及 Shopify 使用上限。实店两张共享券 Shopify 上限已改为 200/100，发放记录仍为 20/10，券码均 0。抽查 5 张同店 DTC 卡均返回 no_shared_codes。消费者 CardAccount 和 Quikr 都会过滤不可发的券。
+- 规格。核对 discount-sync.api.ts、admin-coupons-live.ts、钱包及 fc_campaign_unavailability。开发清单和本版范围已登记。使用既有品牌鉴权和事务，支持真实 ID、分页、限额、历史保护和重复执行。
+- 失败测试。discount-sync-rules 和 live-coupons 3 项失败，缺真实码分页、写入载荷及 Shopify 次数上限判定。隔离数据库 shopify-coupon-inventory 首次导入预期 1 条共享码，实得空。确认旧流程仅写显示文案。已核对线上表结构与原函数。
+- Shopify。真实同步按已导入折扣 ID 读取完整券码，只有展示和未选中候选不翻页。原预览测试把内部调用固定为仅传品牌，和新规则要求的显式 ID 范围冲突。保留品牌、响应和隔离断言，扩充此处调用合同为品牌及本店已导入 ID，未导入仍不传 ID。第一轮 42/43，新增读取、分页、传递与上限测试均通过，类型检查通过。
+- 失败测试。更新一次点击导入用例，要求出现 Import from Shopify dialog 并保持 Coupons URL。旧实现等待弹窗超时。
+- 实现。coupon-parity.js 使用 Hub.dialog，正常入口拦截跳转，旧 Shopify 地址及 OAuth 回调归一至 Coupons 后打开弹窗。弹窗自有绘制、同步状态、分页筛选、选择、确认；关闭或晚回包不重开，成功或同步已更新目录后关闭回读原清单。提交中禁止重复提交与误关闭，失败保留剩余选择。coupon-parity.css 按统一弹窗宽度及独立可滚动内容区展示候选，页脚固定可达。
+- 实店。localhost:4180 VOLTERRA DTC，原地址保持 /brand/resources/rewards。首次点击到弹窗 271 ms，有真实缓存候选 494 ms。1100px 宽、900px 高弹窗，内容区 780px 高、可滚动高度 1670px，视口 1075px 内确认页脚可见。当前 Shopify 返回授权需续期、工作区未配置重新连接，显示 10 条已存候选并锁定确认，取消后原地址与列表正常。未确认导入。Coupons 重载首券码 894 ms，侧栏返回已有同店记录 104 ms；隔离无业务预缓存用例中 Coupons 162／77 ms，弹窗旧链接／点击首候选 88／49 ms。
+- 验证。相关 15 项浏览器检查（含布局、搜索、选择、部分失败、OAuth、保存回读）均通过，首次集合中的 DS01 入口等待及日期行相对定位问题已分别复测通过；额外取消慢同步用例通过（合计 16 项）。额外旧 Membership/Points 共享标记测试仍失败于 balanceSource 为 toki 时寻找 Coupon Redemption Rules；本项未改积分功能。live-coupons 接口测试当前 19/20，失败为已有 refresh 上游 mock 只期望客户 ID、当前服务同时传已导入折扣 ID 集合，与本轮弹窗修改无关。npm run typecheck、node --check 及 git diff --check 通过。
+- 事务。PGlite 已验证库存补齐、幂等、限额、过期、停用及冲突回滚，新旧检查 2/2。后端 44/44 通过。Coupon code recovery 浏览器先失败，显示 Stock unknown，缺少上限原因及直接同步入口。独立运行的本地 Shopify 读取报告授权需续期，另查当前服务是否具备续期配置。
+- 2026-12-18 F09。与实库核对原函数正文校验值、表字段、店铺、权限后应用 20261218060944_hommio_shopify_coupon_inventory。service_role 可执行，anon、authenticated 无直接执行权。新增过期、有效期清空、零发放断言，两个数据库检查均通过。修正浏览器检查对品牌图标换行的处理，仍逐字验证 Shopify limit reached，单项通过。
+- 2026-12-18 F09 实店验收。4180 当前授权需要续期，本工作区不可直接续期。通过同店已有 Shopify 管理连接只读拉取两张折扣的真实 ID、完整单码、使用量和限额，核对同品牌同券、已配积分和无领用记录后，以 service_role 对新刷新函数先回滚演练再提交。两张券分别有一条共享码、上限 200/100、已发 0。5 张卡均从 no_shared_codes 恢复为 available，未领取或核销。Shopify 连接校验还拒绝原免邮地区字段 includeRestOfWorld，新增用例首先复现，改用返回的地区列表并保留旧数据解析。
+- Shopify 连接同时拒绝原列表和翻页的旧字段。支持的查询测试先失败，已改用 discountNodes 的 method:code 筛选和 discountNode，保留原数据结构和旧地区响应解析。已连接店铺的真实查询返回同一组 7 条、两张目标券和可发码。三份 Shopify 2026-10 查询校验通过。
+- 浏览器。实店 4180 Coupons 首条 DEMO-TUFT-ONE10 重载 754 ms、从 Points 侧栏切入已读列表 24 ms。等库存结果返回后两张均 Active，Points 页 100/300 pts 均保留且没有缺码提示。5173 新浏览器使用真实 DTC 卡，屏蔽开卡事件等写请求。My coupons → Earn points 两张券名称和积分字段直达 860 ms、页内切换 49 ms。卡内 0 分，正常显示 Locked，未点领取。
+- 2026-12-18 F09 完成。授权提示测试先确认无后续处理指引，更新 admin-coupons-live.ts 后实点 Import from Shopify，已明确券和码未更新、需联系 Hommio 恢复连接后重试。取消后两张仍为 Active。当前 4180 的 Shopify 授权续期未完成，授权有效时的完整同步在隔离环境验证。实店两张已使用上述同店管理连接和正式刷新事务完成同步，未写 Shopify。
+- 验证汇总。npm test -- tests/shopify/discount-sync-rules.test.ts tests/dashboard/live-coupons.test.ts tests/shopify/read-only-app.test.ts tests/dashboard/shopify-coupon-pages.test.ts tests/dashboard/live-points.test.ts 65/65，node --test tests/dashboard/shopify-coupon-inventory.check.cjs tests/dashboard/shopify-coupon-refresh.check.cjs 2/2，list-presentation.check.cjs 相关导入、同步、兑换和异常指引 20/20，npm run typecheck、node --check、git diff --check 通过。
+
+2026-12-18 · Survey 行菜单（可开发）。展开后各操作复用 New survey 主按钮外观与交互态，保留原操作与省略号入口。首屏字段为首条问卷名称。
+- 实测展开菜单，与主按钮比对背景、圆角、阴影及字号，修改前失败。hub.js 接通已有按钮列表模式，resources.js 仅为问卷行操作选择 primary。
+- 4180 VOLTERRA DTC 实际展开 Find your favorite flavor，三项操作与 New survey 的背景色、背景图、圆角、阴影及字号比对通过。首屏耗时与多尺寸验收未测。
+
+2026-12-18 F09（可开发）DTC Coupons 默认优先显示 Active 券，底部不可用组默认收起，搜索覆盖所有券。验收字段为首条券码。
+- F09 修改前用户实图显示过期券在列表顶部。coupon-parity.js 按当前主状态在表内分组并响应库存复核，hub.js 分页过滤折叠行，coupon-parity.css 提示展开方向。沿用现有业务查询。
+- 4180 VOLTERRA DTC 实点：默认 2 条 Active；展开后这 2 条仍在顶部，随后 5 条 Unavailable；折回后搜索 DEMO-TUFT-ONE10 仅显示该过期券，清空恢复。首条真实券码重载 511 ms，Products 侧栏切回 442 ms（浏览器操作至可见）。node --check 两个变更脚本通过。未单独验证冷缓存与不同缩放。
+
+2026-12-18 F10（可开发）。同步 Shopify 已核实的商品适用范围，QUIKR 按当卡可见商品展示券；核实菠萝命中与非适用商品排除。
+- F10 先运行 discount-sync-rules 与 card-first-read 两项新增测试，原实现均无范围，2 项失败。接入折扣范围分页读取、已有 JSON 存储、按已授权券和卡片目录返回范围。普通钱包响应和现有兑换操作沿用原实现。npm test -- tests/shopify/discount-sync-rules.test.ts tests/consumer/card-first-read.test.ts：42/42；npm run typecheck 通过。
+- 从 Shopify bmyvk3-td 直接核实该券覆盖五个商品、无订单门槛、全客户一次性购买。仅补写 826 DTC 对应优惠券 display.quikr，一行五个 GID。4180 实卡返回该券 300 分，测试卡 15 分，范围含 Citrus、Cherry 和 Blueberry，排除 Mango。5173 实问菠萝，卡片标注 Concept only, not for sale。Shopify 和 Hommio 的 Pineapple、Grape 均为概念商品，不改变上架或售卖标记。未部署。
+
+2026-12-18 F10（可开发）。取代上一条 F10 的概念品销售判定。已公开商品的 concept、not-for-sale、pending-verification 文案不影响优惠匹配和购买入口，沿用真实渠道与适用名单。
+- 回归先失败：带概念标签的非首页菠萝未匹配。card-records.repo.ts 调整后，折扣同步和实卡读取测试 42/42、typecheck 通过。4180 实卡返回五个商品 ID，含 Pineapple Meridian。消费者目录适配补丁 git apply --check 通过，消费者仓库位于当前可写范围之外，5173 尚未应用。

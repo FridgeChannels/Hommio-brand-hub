@@ -1,5 +1,7 @@
 # 消费者端对接清单
 
+2026-12-17 · Quikr 推荐商品通过 `GET /records?view=quikr` 读取本卡的券及积分。DTC 非 Toki 的可用券和可获取优惠可附 `restrictions`，`discountTarget` 为 `order` 或带本卡商品 ID 列表 `productIds` 的 `product`。订购数量及金额门槛在 `minPurchaseQuantity`、`minPurchaseAmount`、`currencyCode`。缺失范围时跳过该券。后台部署后用 Sync coupons 更新既有 Shopify 券，普通 `/records` 保持原合同。
+
 系统用户可见时间采用 `America/New_York`。消费者 API 继续返回可解析的绝对时间戳。仅含日期的值保留该日历日期，积分下一次可获得时间以美东日或月边界为准。
 
 2026-12-02 最新产品确认。品牌及渠道从卡的正式登记解析，无须 SN 对应 ASIN。选箱和选行为都是 Campaign 的圈人条件；显式“全部卡”涵盖所选渠道的仓内/已发登记卡。Amazon 消费者仅四项：For You、Shopping List、Quikr、Community。去除钱包底栏、找券、账号导向券包的入口，Amazon 社区仅展示本品牌 Amazon 商品的真实好评。菜谱内容可复用，商品搭配读取必须按品牌和卡渠道共同隔离。当前路由、接口差距与待做验收记录在 [菜单合同](brand-hub-menu-contract.md)。
@@ -499,3 +501,7 @@ Settings 的 `GET /api/admin/for-you?view=products&channel=dtc` 返回已保存�
 取代上一节的分组消费方式。For You 设置的单个下拉提交 `{collectionId,revision}` 或原规则 `{rule,revision}`，选择即保存。已同步集合直接读取店铺快照，其他集合须从当前绑定店铺回读。DTC 的实卡和预览将该集合的可展示商品按 Shopify 顺序直接放入既有 `products`，页面沿用原商品栏。选中集合不可用时显示原列表或空态。
 
 2026-12-09 · 取代上一节的可选规则。DTC For You 设置仅选择已匹配到有效目录成员的 Shopify 集合，剔除测试及品牌在当前店铺排除的集合。表单选中后提交 `collectionId` 和 `revision`。已启用集合在绑定失效、集合被排除或目录没有有效成员时，正式卡及预览的 `products` 为空。
+
+### 2026-12-18 · DTC 主动断开 Toki
+
+主动断开后沿用普通券包协议。GET /records 及 /records?view=quikr 不带 loyalty，points 为原 Hommio 余额，coupons 保留已发券，offers 按 Shopify 发放资格返回。GET /earn-actions 使用 Hommio。手机端显示 Coupons 和 Earn points。Quikr 功能目录、旧会员优惠回复和新查询按最新数据展示，不复用旧会员链接。未授权的访客、服务异常、过期需续期均不作为品牌主动解绑。已验证的重新绑定恢复 Toki，Amazon 不变。

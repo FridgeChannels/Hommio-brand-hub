@@ -274,6 +274,85 @@ test('merchant can open survey rewards without losing another earning rule draft
   } finally {await browser.close();}
 });
 
+test('Survey rewards can be entered directly for an unanswered active survey and saved without pausing',async()=>{
+  const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
+  try {
+    for(const [width,zoom,toki] of [[987,1,false],[1440,1,true],[1920,1,false],[1150,1.5,true]]){
+      const page=await browser.newPage({viewport:{width,height:900}});
+      page.setDefaultTimeout(3500);
+      await installFixtureShell(page);
+      await page.addInitScript(factor=>document.addEventListener('DOMContentLoaded',()=>document.documentElement.style.zoom=factor),zoom);
+      const active={id:'unanswered',title:'Unanswered survey',phase:'Active',editable:true,revision:1,points:null,maxPoints:null};
+      const locked={id:'answered',title:'Answered survey',phase:'Active',editable:false,points:8,maxPoints:null};
+      const ended={id:'ended',title:'Ended survey',phase:'Ended',editable:false,points:null,maxPoints:null};
+      const writes=[];
+      let rejectSave=false;
+      await page.route('**/api/admin/points?*',route=>{
+        const payload=route.request().postDataJSON();
+        if(payload){
+          if(rejectSave)return route.fulfill({status:409,json:{error:'A survey is no longer editable. Refresh Points to see its current reward.'}});
+          writes.push(payload);
+          const change=payload.surveyRewards[0];
+          Object.assign(active,{points:change.points,maxPoints:change.maxPoints,revision:active.revision+1});
+          return route.fulfill({json:{surveyRewards:[active,locked,ended],updated:1}});
+        }
+        if(new URL(route.request().url()).searchParams.get('scope')==='survey-rewards')
+          return route.fulfill({json:{surveyRewards:[active,locked,ended]}});
+        return route.fulfill({json:{channel:'dtc',available:true,balanceSource:toki?'toki':'hommio',tokiConnected:toki,
+          actions:[{key:'open_card',label:'Open card',enabled:true,points:5,writable:true},
+            {key:'complete_survey',label:'Complete survey',enabled:true,writable:false}],coupons:[]}});
+      });
+      await page.goto(origin+'/brand/resources/points?channel=dtc');
+      await page.getByRole('button',{name:'Manage survey rewards'}).click();
+      const table=page.getByRole('table',{name:'Survey rewards'});
+      const points=table.getByRole('spinbutton',{name:'Points per submission for Unanswered survey'});
+      const cap=table.getByRole('spinbutton',{name:'Maximum points per magnet for Unanswered survey'});
+      const save=page.getByRole('button',{name:'Save changes',exact:true});
+      await points.waitFor();
+      assert.equal(await table.getByRole('combobox').count(),0);
+      assert.equal(await table.getByRole('row',{name:/Answered survey/}).getByRole('spinbutton').count(),0);
+      await table.getByText(/submissions recorded/i).waitFor();
+      await table.getByText(/survey has ended/i).waitFor();
+      assert.equal(await cap.getAttribute('placeholder'),'No limit');
+      assert.equal(await save.isEnabled(),false);
+      await points.fill('10');
+      await cap.fill('20');
+      assert.equal(await save.isEnabled(),true);
+      await save.click();
+      await page.getByText('Survey rewards saved.',{exact:true}).waitFor();
+      assert.deepEqual(writes[0],{action:toki?'publish-toki':'publish',actions:[],thresholds:[],
+        surveyRewards:[{id:'unanswered',revision:1,points:10,maxPoints:20}]});
+      assert.equal(await points.inputValue(),'10');
+      await points.fill('14');
+      await page.getByRole('button',{name:'Cancel',exact:true}).click();
+      assert.equal(await points.inputValue(),'10');
+      await points.fill('');
+      assert.equal(await cap.inputValue(),'');
+      await save.click();
+      await page.getByText('Survey rewards saved.',{exact:true}).waitFor();
+      assert.deepEqual(writes[1].surveyRewards,[{id:'unanswered',revision:2,points:null,maxPoints:null}]);
+      assert.equal(await points.inputValue(),'');
+      if(width===987){
+        await points.fill('0');
+        assert.equal(await save.isEnabled(),false);
+        await points.fill('15');
+        await page.getByRole('link',{name:'Unanswered survey',exact:true}).click();
+        await page.getByRole('dialog',{name:'Unsaved changes'}).getByRole('button',{name:'Keep editing'}).click();
+        assert.equal(await points.inputValue(),'15');
+        rejectSave=true;
+        await save.click();
+        await page.getByRole('alert').filter({hasText:'A survey is no longer editable'}).waitFor();
+        assert.equal(await points.inputValue(),'15');
+        assert.equal(writes.length,2);
+        await page.getByRole('button',{name:'Cancel',exact:true}).click();
+        assert.equal(await points.inputValue(),'');
+      }
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);
+      await page.close();
+    }
+  }finally{await browser.close();}
+});
+
 test('Points shows First magnet tap and retries loading earning rules',async()=>{
   const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
   try {
@@ -353,7 +432,7 @@ test('Toki settings restores a rejected store outcome and links to setup before 
   }finally{await browser.close();}
 });
 
-test('brand publishes and turns off the Hommio completed purchase rule',async()=>{
+test('Points hides completed purchase while other Hommio rules can be published and turned off',async()=>{
   const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
   try {
     const page=await browser.newPage({viewport:{width:1280,height:900}});
@@ -364,21 +443,31 @@ test('brand publishes and turns off the Hommio completed purchase rule',async()=
       if(route.request().method()==='POST'){
         const body=route.request().postDataJSON();
         assert.equal(body.action,'publish');
-        assert.equal(body.actions[0].key,'purchase_completed');
+        assert.deepEqual(body.actions.map(row=>row.key),['open_card']);
         enabled=body.actions[0].enabled;
         points=body.actions[0].points;
         writes.push(enabled);
         return route.fulfill({json:{updated:1}});
       }
       await route.fulfill({json:{channel:'dtc',available:true,balanceSource:'hommio',shopifyConnected:true,coupons:[],
-        actions:[{key:'purchase_completed',label:'Completed purchase',enabled,points,writable:true,maxCompletionsPerDay:null}]}});
+        actions:[{key:'purchase_completed',label:'Completed purchase',enabled:true,points:60,writable:true},
+          {key:'open_card',label:'Open card',enabled,points,writable:true,maxCompletionsPerDay:null}]}});
     });
     await page.goto(origin+'/brand/resources/points?channel=dtc',{waitUntil:'domcontentloaded'});
     const edit=page.getByRole('button',{name:'Edit rules',exact:true});
+    const assertHidden=async()=>{
+      assert.equal(await page.getByText('Completed purchase',{exact:true}).count(),0);
+      assert.equal(await page.getByRole('heading',{name:'Conversion',exact:true}).count(),0);
+      assert.equal(await page.getByLabel(/(Points for|Enable) Completed purchase/).count(),0);
+    };
+    await edit.waitFor();
+    await assertHidden();
+    await page.getByText(/Choose how customers earn points/).waitFor();
     await edit.click();
-    const value=page.getByLabel('Points for Completed purchase',{exact:true});
-    const toggle=page.getByLabel('Enable Completed purchase',{exact:true});
+    const value=page.getByLabel('Points for Open card',{exact:true});
+    const toggle=page.getByLabel('Enable Open card',{exact:true});
     await value.waitFor();
+    await assertHidden();
     await toggle.check();
     await value.fill('20');
     assert.deepEqual(writes,[]);
@@ -393,18 +482,39 @@ test('brand publishes and turns off the Hommio completed purchase rule',async()=
     assert.ok(await value.isDisabled());
     await save();
     assert.deepEqual(writes,[true,false]);
-    const purchase=page.getByRole('row').filter({hasText:'Completed purchase'});
-    await purchase.getByText('Inactive',{exact:true}).waitFor();
-    for(const [width,zoom] of [[1024,1],[1440,1],[1920,1],[920,1.5]]){
+    const openCard=page.getByRole('row').filter({hasText:'Open card'});
+    await openCard.getByText('Inactive',{exact:true}).waitFor();
+    for(const [width,zoom] of [[987,1],[1024,1],[1440,1],[1920,1],[920,1.5]]){
       await page.setViewportSize({width,height:860});
       await page.evaluate(factor=>{document.documentElement.style.zoom=String(factor);},zoom);
-      await purchase.scrollIntoViewIfNeeded();
-      assert.equal(await purchase.isVisible(),true);
+      await openCard.scrollIntoViewIfNeeded();
+      assert.equal(await openCard.isVisible(),true);
+      await assertHidden();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);
     }
   } finally {
     await browser.close();
   }
+});
+
+test('Points hides completed purchase for Toki and retains other Conversion actions',async()=>{
+  const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
+  try {
+    const page=await browser.newPage();
+    await installFixtureShell(page);
+    await page.route('**/api/admin/points?*',route=>route.fulfill({json:{channel:'dtc',available:true,
+      balanceSource:'toki',tokiConnected:true,shopifyConnected:true,actions:[
+        {key:'purchase_completed',label:'Completed purchase',enabled:false,points:null,writable:false},
+        {key:'purchase_cta_click',label:'Purchase button click',enabled:true,points:5,writable:true}
+      ]}}));
+    await page.goto(origin+'/brand/resources/points?channel=dtc');
+    for(const editing of [false,true]){
+      if(editing)await page.getByRole('button',{name:'Edit rules'}).click();
+      await page.getByText('Purchase button click',{exact:true}).waitFor();
+      assert.equal(await page.getByRole('heading',{name:'Conversion',exact:true}).count(),1);
+      assert.equal(await page.getByText('Completed purchase',{exact:true}).count(),0);
+    }
+  }finally{await browser.close();}
 });
 
 test('detached Toki keeps Coupons and Shopify sync reachable without enabling new claims',async()=>{
@@ -459,15 +569,20 @@ test('detached Toki keeps Coupons and Shopify sync reachable without enabling ne
         const link=page.getByRole('link',{name:'Import from Shopify',exact:true});
         await recordClick(link);
         await link.click();
-        const importSwitch=await elapsedSinceClick(page,cell('SAVED'));
+        const importSwitch=await elapsedSinceClick(page,cell('UPDATED'));
+        assert.deepEqual(calls,[{action:'refresh'}]);
         await sync.waitFor();
         await checkFit();
         await page.reload({waitUntil:'domcontentloaded'});
+        await cell('PREVIOUS').waitFor();
+        assert.equal(await page.getByRole('dialog',{name:'Import from Shopify'}).count(),0);
+        assert.deepEqual(calls,[{action:'refresh'}]);
+        await page.goto(origin+'/brand/resources/rewards/import/shopify?channel=dtc',{waitUntil:'domcontentloaded'});
         const importDirect=await painted(cell('SAVED'));
-        assert.deepEqual(calls,[]);
+        assert.deepEqual(calls,[{action:'refresh'}]);
         await sync.click();
         await cell('UPDATED').waitFor();
-        assert.deepEqual(calls,[{action:'refresh'}]);
+        assert.deepEqual(calls,[{action:'refresh'},{action:'refresh'}]);
         const times=[direct,switched,importDirect,importSwitch].map(Math.round);
         console.log('Coupons and import, direct/switch (ms)',width,zoom,times);
         assert.ok(times.every(ms=>ms<1000));

@@ -1,4 +1,5 @@
 import { getSupabase } from "../clients/supabase.client.js";
+import { readCouponPages } from "./coupon-pages.js";
 import type { CouponCatalogRow } from "../brand-console/workflows.js";
 import type { ShopifyCouponDisplay } from "../shopify/coupon-display.js";
 
@@ -37,8 +38,8 @@ export async function listCouponCatalog(customerId: number, channel?: "dtc" | "a
     .from("hommio_coupon")
     .select("id, channel, source, external_id, title, status, starts_at, ends_at, schedule, enabled, claim_limit, campaign_id, hommio_coupon_asin(asin), hommio_coupon_unlock(condition_key, audience, points, writable)")
     .eq("customer_id", customerId)
-    .order("external_id");
-  const { data, error } = await (channel ? query.eq("channel", channel) : query);
+    .order("external_id").order("id");
+  const { data, error } = await readCouponPages(channel ? query.eq("channel", channel) : query);
   if (error) throw error;
   return ((data ?? []) as CouponJoin[]).map((row) => ({
     id: row.id,
@@ -64,8 +65,8 @@ export async function listCouponCatalog(customerId: number, channel?: "dtc" | "a
 }
 
 export async function listShopifyCouponDisplays(customerId: number): Promise<Map<string,ShopifyCouponDisplay>> {
-  const {data,error} = await getSupabase().from("hommio_shopify_coupon_display").select("coupon_id,display")
-    .eq("customer_id",customerId);
+  const {data,error} = await readCouponPages(getSupabase().from("hommio_shopify_coupon_display")
+    .select("coupon_id,display").eq("customer_id",customerId).order("coupon_id"));
   if (error?.code === "42P01" || error?.code === "PGRST205") return new Map();
   if (error) throw error;
   return new Map((data ?? []).map(row => [row.coupon_id,row.display as ShopifyCouponDisplay]));

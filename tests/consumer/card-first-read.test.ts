@@ -257,6 +257,55 @@ it.each([
   expect(cardOutbound).not.toHaveBeenCalled();
 });
 
+it("scopes Quikr coupon restrictions to this card's wallet and visible products, without codes", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const gid = "gid://shopify/Product/11";
+  const assignment = {
+    assignment_id: "issued", campaign_id: "a", campaign: { name: "Discount", status: "active", shopify_discount_node_id: "d" },
+    ticket: { campaign_id: "a", code: "ISSUED-SECRET", status: "assigned", usage_mode: "unique" }, redemptions: [],
+  };
+  const wallet = { points: 35, shop: null, outbound: presentation, assignments: [assignment],
+    offers: ["x", "y", "z"].map(key => ({ id: key, title: "Promo", threshold: 50, available: key !== "z" })) };
+  rpc.mockImplementation(async name => ({ data: name === "hommio_card_wallet_read"
+    ? { card, wallet } : { ...home, products: [{ id }] } }));
+  const rules = [
+    { coupon: { id: "owned", campaign_id: "a" }, rule: { discountTarget: "order", codes: ["PREVIEW-SECRET"] } },
+    { coupon: { id: "x", campaign_id: "b" }, rule: { discountTarget: "product", productGids: [gid, "gid://shopify/Product/22"], minPurchaseQuantity: 2 } },
+    { coupon: { id: "y", campaign_id: "c" }, rule: { discountTarget: "product", productGids: [] } },
+    { coupon: { id: "z", campaign_id: "d" }, rule: { discountTarget: "order" } },
+  ];
+  const eq = vi.fn().mockReturnThis();
+  const selected = vi.fn().mockReturnThis();
+  from.mockImplementation(table => ({ eq, select: vi.fn().mockReturnThis(), in: selected,
+    data: table === "hommio_product" ? [{ id, external_id: gid }, { id: "private", external_id: "gid://shopify/Product/22" }] : rules }));
+  const result = await read("/records?view=quikr");
+  expect(result.status).toBe(200);
+  expect(result.data.coupons[0].restrictions).toEqual({ discountTarget: "order" });
+  expect(result.data.offers[0].restrictions).toEqual({ discountTarget: "product", productIds: [id], minPurchaseQuantity: 2 });
+  expect(result.data.offers[1].restrictions).toBeUndefined();
+  expect(result.data.offers[2].restrictions).toBeUndefined();
+  expect(JSON.stringify(result)).not.toMatch(/SECRET|gid:\/\/shopify/);
+  expect(eq).toHaveBeenCalledWith("customer_id", card.customer_id);
+  expect(eq).toHaveBeenCalledWith("channel", "dtc");
+  expect(selected).toHaveBeenCalledWith("id", [id]);
+  rpc.mockImplementation(async name => ({ data: name === "hommio_card_wallet_read" ? { card, wallet }
+    : name === "hommio_card_target_context" ? { ...card, tier_targeted: false, needs: {} }
+    : { ...home, products: [{ id }] } }));
+  from.mockImplementation(table => ({ eq, select: vi.fn().mockReturnThis(), in: selected,
+    data: table === "hommio_product" ? [{ id: "pineapple", title: "Pineapple", external_id: "gid://shopify/Product/22",
+      tags: ["concept", "not-for-sale"], quikr_details: ["Concept product, internal review"] }] : rules }));
+  const catalogResult = await read("/records?view=quikr");
+  expect(catalogResult.data.offers[0].restrictions?.productIds).toContain("pineapple");
+  from.mockImplementation(() => { throw Error("Unavailable"); });
+  const fallback = await read("/records?view=quikr");
+  expect(fallback.status).toBe(200);
+  expect(fallback.data.offers[0].restrictions).toBeUndefined();
+  expect(fallback.data.coupons[0].code).toBeUndefined();
+  expect((await read("/records")).data.coupons[0].code).toBe("ISSUED-SECRET");
+  rpc.mockResolvedValueOnce({ data: { card: { ...card, toki: true }, tokiWallet: { ...wallet, tokiReady: true } } });
+  expect((await read("/records?view=quikr")).data).toMatchObject({ coupons: [], offers: [], loyalty: { state: "guest" } });
+});
+
 it("returns the published website for generic coupons when no Shopify or attribution settings are present", async () => {
   const websiteUrl = "https://brand.example/offers";
   rpc.mockResolvedValue({ data: { card, wallet: {

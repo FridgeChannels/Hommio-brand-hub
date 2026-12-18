@@ -225,8 +225,9 @@ async function readAuthorizedDiscounts<T>(customerId: number, read: (shop: strin
   }
 }
 
-export async function previewShopifyCodeDiscounts(customerId: number) {
-  return (await readAuthorizedDiscounts(customerId,fetchAllShopifyCodeDiscountSnapshots)).snapshots;
+export async function previewShopifyCodeDiscounts(customerId: number, inventoryIds?: ReadonlySet<string>) {
+  return (await readAuthorizedDiscounts(customerId,(shop,token,version) =>
+    fetchAllShopifyCodeDiscountSnapshots(shop,token,version,inventoryIds))).snapshots;
 }
 
 export function readShopifyCodeDiscountsByIds(customerId: number, nodeIds: string[]) {
@@ -236,7 +237,8 @@ export function readShopifyCodeDiscountsByIds(customerId: number, nodeIds: strin
 
 export async function importSelectedShopifyCodeDiscounts(customerId: number,nodeIds: string[]):
   Promise<{campaign:FcCouponCampaign; snapshot:ShopifyCampaignSnapshot}[]> {
-  const snapshots = await readShopifyCodeDiscountsByIds(customerId,nodeIds);
+  const snapshots = await readAuthorizedDiscounts(customerId,(shop,token,version) =>
+    fetchShopifyCodeDiscountSnapshotsByNodeIds(shop,token,nodeIds,version,true));
   if (snapshots.size !== nodeIds.length) throw new Error("One or more discounts are unavailable in your connected store.");
   const imported: {campaign:FcCouponCampaign; snapshot:ShopifyCampaignSnapshot}[] = [];
   for (const [nodeId,snapshot] of snapshots) {

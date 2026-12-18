@@ -862,6 +862,12 @@ test('Quikr shares the Toki rewards page with Integrations and protects edits ac
     await editRewards(page).click();
     assert.equal(await field.inputValue(),'https://tea.example/');
     await modal(page).getByRole('button',{name:'Cancel',exact:true}).click();
+    const next=page.locator('main .hub-guidance').filter({hasText:'Link saved.'});
+    await next.waitFor();
+    await settings.waitForFunction(()=>document.querySelector('input[name=redemptionUrl]')?.value==='https://tea.example/');
+    await changeInSettings('');
+    await rewardsRow(page).getByText('Needs link',{exact:true}).waitFor();
+    assert.equal(await next.count(),0);
     assert.equal(calls.quikrWrites,0);
   }finally{await browser.close();}
 });

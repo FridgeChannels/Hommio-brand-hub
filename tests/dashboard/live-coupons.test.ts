@@ -249,11 +249,13 @@ it("rejects the removed coupon code drawer endpoint and its write actions", asyn
   expect(mocks.catalog).not.toHaveBeenCalled();
 });
 
-it("refreshes display data for previously imported coupons and leaves other fields alone", async()=>{
+it("refreshes dates, status and display together only for imported DTC Shopify discounts", async()=>{
   const importedId = "gid://shopify/DiscountCodeNode/9001";
   const unimportedId = "gid://shopify/DiscountCodeNode/9002";
   const shopifyDisplay = {codes:["WELCOME"],hasMoreCodes:false,type:"Amount off order",classes:["Order discount"],details:["10% off"]};
-  const scoped = [{...coupon,externalId:importedId}];
+  const oldEnd="2026-12-08T08:29:35Z";
+  const scoped = [{...coupon,externalId:importedId,status:"paused",endsAt:oldEnd},
+    {...coupon,id:"excel",externalId:"excel:local"},{...coupon,id:"other",source:"amazon",channel:"amazon",externalId:unimportedId}];
   const writes: {url:URL;body:any}[] = [];
   const client = createClient("http://local", "test-key", {global:{fetch:async (input,init) => {
     if (init?.method === "POST") writes.push({url:new URL(String(input)),body:JSON.parse(String(init.body))});
@@ -261,17 +263,26 @@ it("refreshes display data for previously imported coupons and leaves other fiel
   }}});
   mocks.database.mockReturnValue(client);
   mocks.catalog.mockResolvedValue(scoped);
-  mocks.preview.mockResolvedValue(new Map([[importedId,{shopifyDisplay}],[unimportedId,{shopifyDisplay}]]));
+  const extended={status:"active",shopifyStatus:"active",startsAt:"2026-12-04T01:30:32Z",endsAt:"2026-12-31T08:29:00Z",shopifyDisplay};
+  const snapshots=new Map([[importedId,extended],[unimportedId,extended],["excel:local",extended]]);
+  mocks.preview.mockResolvedValue(snapshots);
+  mocks.displays.mockResolvedValue(new Map([[coupon.id,shopifyDisplay]]));
   await expect(request("POST","dtc",{action:"refresh"},"/imports")).resolves.toMatchObject({status:200,data:{campaigns:[
-    {id:importedId,imported:true,shopifyDisplay},{id:unimportedId,imported:false,shopifyDisplay},
+    {id:importedId,imported:true,shopifyDisplay},{id:unimportedId,imported:false,shopifyDisplay},{id:"excel:local",imported:false},
   ]}});
   expect(writes).toHaveLength(1);
-  expect(writes[0].url.pathname).toBe("/rest/v1/hommio_shopify_coupon_display");
-  expect(writes[0].url.searchParams.get("on_conflict")).toBe("coupon_id");
-  expect(writes[0].body).toEqual([{coupon_id:coupon.id,customer_id:824,display:shopifyDisplay}]);
-  mocks.displays.mockResolvedValue(new Map([[coupon.id,shopifyDisplay]]));
-  await expect(request("POST","dtc",{action:"refresh"},"/imports")).resolves.toMatchObject({status:200});
-  expect(writes).toHaveLength(1);
+  expect(writes[0].url.pathname).toBe("/rest/v1/rpc/hommio_refresh_shopify_coupons");
+  expect(writes[0].body).toEqual({p_customer_id:824,p_coupons:[{coupon_id:coupon.id,external_id:importedId,
+    starts_at:extended.startsAt,ends_at:extended.endsAt,status:"active",display:shopifyDisplay}]});
+  mocks.preview.mockResolvedValue(new Map([[importedId,{...extended,status:"paused",shopifyStatus:"scheduled",endsAt:null}]]));
+  await expect(request("POST","dtc",{action:"refresh"},"/imports")).resolves.toMatchObject({status:200,
+    data:{campaigns:[{status:"scheduled",endsAt:null}]}});
+  expect(writes[1].body.p_coupons).toMatchObject([{ends_at:null,status:"scheduled"}]);
+  mocks.catalog.mockResolvedValue([{...scoped[0],status:"scheduled",startsAt:extended.startsAt,endsAt:null}]);
+  mocks.campaigns.mockResolvedValue([{campaign_id:coupon.campaignId,shopify_discount_node_id:importedId,
+    status:"paused",starts_at:extended.startsAt,ends_at:null}]);
+  await expect(request("GET","dtc",undefined,"/imports")).resolves.toMatchObject({data:{
+    campaigns:[{id:importedId,imported:true,status:"scheduled",endsAt:null}]}});
 });
 
 it("provides the same Shopify discount details and import status on open and refresh", async()=>{
@@ -286,7 +297,8 @@ it("provides the same Shopify discount details and import status on open and ref
   connection.select.mockReturnValue(connection);
   connection.eq.mockReturnValue(connection);
   connection.not.mockReturnValue(connection);
-  mocks.database.mockReturnValue({from:(table:string)=>table==="customer_shopify_config"?connection:program});
+  mocks.database.mockReturnValue({from:(table:string)=>table==="customer_shopify_config"?connection:program,
+    rpc:vi.fn().mockResolvedValue({error:null})});
   mocks.catalog.mockResolvedValue([{...coupon,externalId:id}]);
   mocks.campaigns.mockResolvedValue([{
     campaign_id:coupon.campaignId,shopify_discount_node_id:id,shopify_discount_title:candidate.title,
@@ -299,7 +311,7 @@ it("provides the same Shopify discount details and import status on open and ref
   expect(connection.eq.mock.calls).toEqual([["customer_id",824],["status","active"]]);
   expect(mocks.preview).not.toHaveBeenCalled();
   await expect(request("POST","dtc",{action:"refresh"},"/imports")).resolves.toEqual(expected);
-  expect(mocks.preview).toHaveBeenCalledWith(824);
+  expect(mocks.preview).toHaveBeenCalledExactlyOnceWith(824,new Set([id]));
   connection.maybeSingle.mockResolvedValue({data:null,error:null});
   await expect(request("GET","dtc",undefined,"/imports")).resolves.toMatchObject({status:200,data:{shopifyBound:false}});
   program.maybeSingle.mockResolvedValue({data:{status:"ready",secret_ref:"stored-ref"},error:null});
@@ -360,4 +372,87 @@ it("allows Shopify catalog sync after Toki detachment without reopening new clai
   mocks.identify.mockResolvedValue({customer:{id:824,status:0}});
   await expect(request("POST","dtc",{action:"refresh"},"/imports")).resolves.toMatchObject({status:403});
   expect(mocks.preview).toHaveBeenCalledTimes(1);
+});
+
+it("explains coupon stock without exposing codes or counting other kinds of assignments", async()=>{
+  const keys=["missing","expired","spent","disabled","wrong","shared","valid","mixed","paused","full","partial"];
+  mocks.catalog.mockResolvedValue([...keys.map(id=>({...coupon,id,campaignId:id,claimLimit:id==="full"||id==="partial"?2:null})),
+    {...coupon,id:"lost",campaignId:null,externalId:"no-match"}]);
+  mocks.campaigns.mockResolvedValue(keys.map(id=>({campaign_id:id,status:id==="paused"?"paused":"active",
+    distribution_mode:id==="shared"?"shared_code":"unique_pool"})));
+  const rows=[
+    ["expired","unique","available","2020-01-01T00:00:00Z"],["spent","unique","assigned"],["spent","unique","redeemed"],
+    ["disabled","unique","disabled"],["wrong","shared","available"],["shared","shared","assigned"],
+    ["valid","unique","expired"],["valid","unique","available"],["mixed","unique","disabled"],["mixed","unique","redeemed"],
+    ["paused","unique","available"],["full","unique","available"],["partial","unique","available"]
+  ].map(([campaign_id,usage_mode,status,expires_at])=>({campaign_id,usage_mode,status,expires_at:expires_at??null,code:"PRIVATE-REWARD"}));
+  const reads:URL[]=[];
+  mocks.database.mockReturnValue(createClient("http://local","test-key",{global:{fetch:async input=>{
+    const url=new URL(String(input));reads.push(url);
+    if(url.pathname.endsWith("/hommio_integration"))return Response.json(null);
+    if(url.pathname.endsWith("/fc_coupon_assignment"))return Response.json([{campaign_id:"full"},{campaign_id:"full"},{campaign_id:"partial"}]);
+    return Response.json(rows);
+  }}}));
+  const result=await request("GET","dtc",undefined,"/inventory");
+  expect(result).toMatchObject({status:200,data:{
+    counts:{expired:0,missing:0,spent:0,disabled:0,wrong:0,shared:1,valid:1,mixed:0},
+    issues:{expired:"expired",missing:"missing",spent:"spent",disabled:"disabled",wrong:"mode",mixed:"unavailable",
+      paused:"inactive",full:"limit",lost:"unlinked"}
+  }});
+  expect((result.data as {issues:object}).issues).not.toHaveProperty("partial");
+  for(const url of reads){
+    expect(url.searchParams.get("customer_id")).toBe("eq.824");
+    expect(url.searchParams.get("select")?.split(",")).not.toContain("code");
+    if(url.pathname.endsWith("/fc_coupon_assignment"))expect(url.searchParams.get("assignment_reason")).toBe("eq.hommio_points_unlock");
+  }
+  expect(JSON.stringify(result)).not.toContain("PRIVATE-REWARD");
+});
+
+it("reports an inventory read failure instead of inventing a zero count", async()=>{
+  mocks.database.mockReturnValue(createClient("http://local","test-key",{global:{fetch:async input=>
+    String(input).includes("hommio_integration")?Response.json(null):Response.json({message:"Unexpected database error",code:"42501"},{status:403})}}));
+  const result=await request("GET","dtc",undefined,"/inventory");
+  expect(result.status).toBeGreaterThanOrEqual(400);
+  expect(result.data).not.toHaveProperty("counts");
+});
+
+it("passes verified Shopify inventory through both transactions, never trusting client codes or exposing the pool",async()=>{
+  const id="gid://shopify/DiscountCodeNode/9001";
+  const writes:any[]=[];
+  mocks.database.mockReturnValue(createClient("http://local","test-key",{global:{fetch:async(_,init)=>{
+    if(init?.method==="POST")writes.push(JSON.parse(String(init.body)));
+    return Response.json(null);
+  }}}));
+  const inventory={limit:200,used:0,once:true,codes:[{code:"INTERNAL",id:"gid://shopify/DiscountRedeemCode/17",asyncUsageCount:0}]};
+  const snapshot={title:"Current",shopifyStatus:"active",inventory};
+  mocks.catalog.mockResolvedValue([{...coupon,externalId:id}]);
+  mocks.preview.mockResolvedValue(new Map([[id,snapshot]]));
+  mocks.importSelected.mockResolvedValue([{campaign:{campaign_id:coupon.campaignId,shopify_discount_node_id:id},snapshot}]);
+  for (const action of ["refresh","import"]){
+    const result=await request("POST","dtc",{action,ids:[id],inventory:{codes:["FAKE"]}},"/imports");
+    expect(result.status).toBe(200);
+    expect(JSON.stringify(result.data)).not.toContain("INTERNAL");
+    expect(writes.at(-1)).toMatchObject({p_customer_id:824,p_coupons:[{external_id:id,inventory}]});
+  }
+  expect(mocks.preview).toHaveBeenCalledWith(824,new Set([id]));
+});
+
+it("counts every shared assignment for the Shopify cap, separately from point unlocks",async()=>{
+  mocks.catalog.mockResolvedValue([{...coupon,claimLimit:null}]);
+  mocks.campaigns.mockResolvedValue([{campaign_id:coupon.campaignId,status:"active",distribution_mode:"shared_code",shopify_usage_limit:2}]);
+  mocks.database.mockReturnValue(createClient("http://local","test-key",{global:{fetch:async input=>{
+    const url=new URL(String(input));
+    if(url.pathname.endsWith("/fc_coupon_code"))return Response.json([{campaign_id:coupon.campaignId,status:"available",usage_mode:"shared"}]);
+    if(url.pathname.endsWith("/fc_coupon_assignment")&&!url.searchParams.has("assignment_reason"))
+      return Response.json(["survey","hommio_points_unlock"].map(assignment_reason=>({campaign_id:coupon.campaignId,assignment_reason})));
+    return Response.json(null);
+  }}}));
+  expect(await request("GET","dtc",undefined,"/inventory")).toMatchObject({status:200,data:{issues:{[coupon.id]:"shopify_limit"}}});
+});
+
+it("tells merchants what was not synced and where to get help when this workspace cannot reconnect",async()=>{
+  mocks.database.mockReturnValue(createClient("http://local","test-key",{global:{fetch:async()=>Response.json(null)}}));
+  mocks.preview.mockRejectedValue(new ShopifyCouponAuthorizationError("saved-shop.myshopify.com"));
+  const response=await request("POST","dtc",{action:"refresh"},"/imports");
+  expect(response).toMatchObject({status:409,data:{canReconnect:false,error:expect.stringMatching(/not updated.*Hommio support/i)}});
 });

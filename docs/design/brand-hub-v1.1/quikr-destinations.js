@@ -320,11 +320,24 @@
       ? 'Quikr updates its guide from your product catalog, offers, banners and published links.'
       : 'Sample workspace. Changes are saved in this browser.';
     const term=q.get('term');
+    const missing=visibleRoutes.find(item=>item.canEdit&&!item.url&&(item.intent||item.kind!=='custom'));
+    let guidance='';
+    if(live&&canEdit&&!errors.length&&liveState.shortcuts.value){
+      if(liveState.linkSaved){
+        guidance=H.guide('Link saved. Try the request as a customer.',H.hasComponentPreview?.()?
+          button('Preview Quikr','qk-preview'):H.link('Preview','/brand/settings/preview'),'success');
+      }else if(missing){
+        const toki=missing.kind==='toki';
+        guidance=H.guide(toki?'Add your customer rewards page so Quikr can send members there.':
+          'To offer “'+missing.name+'” in Quikr, add the page customers should open.',
+          button(toki?'Set rewards page':'Add link','qk-edit',{attrs:{'data-id':missing.id}}));
+      }
+    }
     return H.head({title:'Quikr',desc:live ? 'Manage the action links customers can open from Quikr.' : 'Review the keywords and links customers use for each request.',
       preview:live&&H.hasComponentPreview?.() ? {action:'qk-preview'} : undefined,
       actions:live&&canEdit&&liveState.shortcuts.value ? button('Add User Intent','qk-add-link',{variant:'primary',icon:'plus'}) : ''})+
       (term ? '<p class="qk-query">Search term from analytics <strong>'+h(term)+'</strong></p>' : '')+feedback+
-      '<p class="muted small qk-note">'+note+'</p><div class="panel"><div class="table-scroll" role="region" aria-label="Quikr request routing" tabindex="0">'+
+      (guidance||'<p class="muted small qk-note">'+note+'</p>')+'<div class="panel"><div class="table-scroll" role="region" aria-label="Quikr request routing" tabindex="0">'+
       '<table class="data-table qk-list" aria-label="Request configurations">'+
       '<thead><tr>'+H.columnHeaders([
         ['User Intent','What the customer wants to do in Quikr.'],
@@ -360,6 +373,7 @@
 
   window.addEventListener('toki-settings-change',()=>{
     if(liveState?.channel!=='dtc' || !liveState.account.value?.access?.canWriteConfig)return;
+    if(liveState.linkSaved==='toki')liveState.linkSaved=null;
     liveState.rewards={};
     read('rewards',H.readTokiRewards);
     if(draft?.item.kind==='toki')updateSave();
@@ -420,7 +434,7 @@
     return event.clientX<box.left || event.clientX>box.right || event.clientY<box.top || event.clientY>box.bottom;
   }
   function editButton(id) {
-    return document.querySelector('[data-do="qk-edit"][data-id="'+CSS.escape(id)+'"]');
+    return document.querySelector('.qk-list [data-do="qk-edit"][data-id="'+CSS.escape(id)+'"]');
   }
 
   function formField(name,label,value,errorId='',options='',helpId='') {
@@ -783,6 +797,7 @@
         if(draft!==active) return;
         if(item.id==='subscription'&&url&&config.shortcuts.some(row=>row.id==='subscription'&&row.url===url)&&await H.setup?.complete('subscription',undefined,setup)){closeEditor();return;}
       } else storeDraft(active,change,url);
+      if(live)liveState.linkSaved=change.raw?(item.kind||'shortcut'):null;
       closeEditor();
       H.render();
       editButton(item.id)?.focus({preventScroll:true});

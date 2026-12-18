@@ -1,5 +1,7 @@
 # 品牌后台库表
 
+2026-12-17 · Quikr 商品优惠。已有 `hommio_shopify_coupon_display.display.quikr` JSON 子项保存 Shopify 同步时核实的范围、商品 GID 与门槛。按品牌和 DTC 渠道，通过 `hommio_coupon.id` 或 `fc_coupon_assignment.campaign_id` 关联券，再由当卡可见的 `hommio_product.external_id` 映射到 `id`。不增表或列。
+
 2026-12-04 的 [Hommio V1.1 数据库与菜单手册（Word）](Hommio-V1.1-数据库与菜单手册.docx) 可按菜单或完整表名查阅。只读核对共享库 `fridgechannel` 的 `public` 目录后，确认本手册涉及的 56 张 `hommio_` 业务表、1 个社区视图和 61 张复用或历史依赖表已存在。另有 6 张受众分组表和 1 张 Hommio 菜谱阅读计时表仅见于仓库迁移，逐表用途与受影响的功能见手册第 12 章。
 
 本轮确认：装箱登记不要求 ASIN，箱子是活动受众条件。已建的 amazon_asin 维度属于较早的实验，正式投放不依赖它。活动可显式面向本品牌渠道所有卡；实现须区分有意全量与遗漏受众。当前库无独立批次页面配置，按最新合同无需新增。食谱商品搭配的渠道约束和建议字段见 [菜单合同](brand-hub-menu-contract.md)。
@@ -546,7 +548,7 @@ Creative 的商品选择读取 Products 共用的 `hommio_product` 目录，按�
 
 `20261201200000_hommio_coupon.sql` 已应用到 fridgechannel。V1.1 按登录品牌及选择的渠道读 `hommio_coupon`，跳过历史来源样例。Shopify 扣减实际码池时依赖 `fc_coupon_campaign`、`fc_coupon_code` 和 `fc_coupon_assignment`。领取总上限是 `hommio_coupon.claim_limit`，与可用码数独立。正式 DTC Coupons 表格只读，Points 页面负责 `hommio_coupon_unlock` 的门槛。已授权店铺的折扣候选需由运营确认后加入目录。Shopify Admin 凭据不可用时回读现有库记录。
 
-Shopify 导入候选表从 `fc_coupon_campaign` 读取已保存的折扣属性和状态，按当前品牌的 `hommio_coupon` 标记已导入，并读回 `hommio_shopify_coupon_display`。主动同步从 Shopify Admin GraphQL 读取真实兑换码、类型和规则，并仅给已存在的同品牌 Shopify 行更新展示资料。`hommio_import_shopify_coupons` 在同一事务保存所选折扣的品牌目录和展示资料。品牌后台的正式 Coupons 在表内查看这些字段与已保存的解锁条件。历史已关联折扣优先显示 Shopify 已同步到 `fc_coupon_code` 且有 `shopify_redeem_code_id` 的真实码，未关联的历史券显示自身已存的本地码。展示用码不加入 `fc_coupon_code`，也不改变已分配记录。
+Shopify 导入候选表从 `fc_coupon_campaign` 读取折扣属性。已导入行优先读当前品牌 `hommio_coupon` 保存的实际起止时间和 Shopify 状态（含空截止日期），结合 `hommio_shopify_coupon_display` 显示权益。未导入行沿用关联活动的可用信息。`hommio_import_shopify_coupons` 在同一事务保存所选折扣的品牌目录和展示资料。品牌后台的正式 Coupons 在表内查看这些字段与已保存的解锁条件。历史已关联折扣优先显示 Shopify 已同步到 `fc_coupon_code` 且有 `shopify_redeem_code_id` 的真实码，未关联的历史券显示自身已存的本地码。展示用码不加入 `fc_coupon_code`，也不改变已分配记录。
 
 清单只显示当前来源。DTC 没接 Toki 时是 `shopify`。接上 Toki 后是 `toki`，已经同步过的 Shopify 行留着，不出现在清单上。Amazon 只显示 `amazon`。
 
@@ -572,6 +574,14 @@ Shopify 导入候选表从 `fc_coupon_campaign` 读取已保存的折扣属性�
 | synced_at | timestamptz | 是 | 最近一次同步。同步只改来源字段，不改 `enabled`、`claim_limit` 和解锁行 |
 
 唯一约束 `(customer_id, source, external_id)`。`channel` 必须和来源一致：`amazon` 来源只能是 Amazon 渠道，另外两个来源只能是 DTC。
+
+### 手动刷新 Shopify 优惠券
+
+`20261218043234_hommio_refresh_shopify_coupons.sql` 新增只允许服务端调用的 `hommio_refresh_shopify_coupons(bigint,jsonb)`。管理员点击 Sync coupons，读完 Shopify 所有折扣码分页后，按当前品牌、DTC、Shopify 来源、券 ID 和折扣节点 ID 交叉核对。已导入券在同一事务内更新以下内容，任一步失败全部回滚。未返回的折扣、Excel 券和未导入的候选不改动。
+
+- `hommio_coupon.starts_at / ends_at / status` 保存 Shopify 起止时间和小写外部状态，取消截止日期写 NULL。时间或状态变化时更新 `synced_at`。确认首次导入也保存外部状态。
+- 同品牌同节点的 `fc_coupon_campaign` 以相同起止时间更新，已具备关联 ID 时还须匹配活动 ID。发券活动沿用仅 active 启用、其余 paused 的规则，变更时更新 `updated_at`。不更改领取开关、限领次数、积分门槛、Toki 来源、码池、已发券或核销记录。
+- `hommio_shopify_coupon_display.display` 更新同一批返回的券码与规则。重复同步相同内容不重写。页面的 Shopify 状态与本地停止新领提示分别呈现。
 
 ### hommio_shopify_coupon_display
 
@@ -1032,7 +1042,7 @@ Engagement → Preview 从同品牌、同渠道的 `hommio_campaign` 读取当�
 
 | 数据 | 谁写入、谁使用 |
 | --- | --- |
-| `hommio_points_provider(customer_id,provider)` | 品牌首次启用积分时记录 Hommio 或 Toki。从 `20261208031706_hommio_toki_legacy_shopify_coupons.sql` 起，已核验的 Toki 绑定可在事务内由 Hommio 单向切换到 Toki。历史积分、已发布动作、积分券门槛和有分问卷用于识别原有品牌。并发绑定、新发券、发积分和发布规则共用品牌锁。 |
+| `hommio_points_provider(customer_id,provider)` | 品牌首次启用积分时记录 Hommio 或 Toki。从 `20261208031706_hommio_toki_legacy_shopify_coupons.sql` 起，已核验的 Toki 绑定可在事务内由 Hommio 切换到 Toki。20261218050017 起，主动解绑可切回 Hommio。历史积分、已发布动作、积分券门槛和有分问卷用于识别原有品牌。并发绑定、新发券、发积分和发布规则共用品牌锁。 |
 | `hommio_integration.toki_shop_domain,toki_activity_ids,secret_ref` | 品牌后台核验商家 REST 权限、Manage GraphQL 返回的同一 Shopify 店铺及含价目录。`hommio_activate_toki_catalog` 原子保存 Vault 引用、本品牌来源、Toki 官方店铺 ID、`ready` 状态及兑换目录。更换 Key 时核对保存的 Toki 店铺 ID。连接检查通过服务端读取保存的 Key。 |
 | `hommio_device_session` | 使用服务端会话摘要、品牌、SN、授权店铺、有效期及 Shopify 顾客编号识别当前设备的会员。余额、当前等级每次从 Toki 读取。 |
 | `hommio_brand_action`、`hommio_toki_action_once` | 前者保存品牌发布的分值和频次。后者以品牌、动作、业务操作 UUID 做幂等，另存顾客编号、动作对象和时间来执行个人频次限制。服务端仅对首次合资格动作调用供应商交易接口。 |
@@ -1367,3 +1377,21 @@ AI 草稿在模型调用前用 creation_key 预留，result.reserved 保存首�
 ### 2026-12-18 · F09 / F10 · DTC 券同步与 Toki 绑定
 
 侧栏使用的 integration-status、Points 和 Coupons 在同次读取中按当前 customer_id、provider = toki 检查 `hommio_integration.status` 与 `secret_ref`。ready 且有非空引用时保留绑定，即使 `toki_reauthorization_required` 为真。引用解除后允许从 Coupons 进入 Shopify 券目录同步。接口只返回状态，授权引用留在服务端。保留 ready 的记录仍按 20261208031706 的触发器限制新领，`hommio_points_provider` 与历史 `fc_coupon_assignment` 不变。同步和选择导入沿用原目录读写；没有新增表、字段或迁移。
+
+### 2026-12-18 · F09 / F10 · 主动断开 Toki 后恢复 Hommio
+
+`20261218050017_hommio_disconnect_toki.sql` 取代上条中主动解绑后继续锁定来源的处理。仅服务端调用 `hommio_disconnect_toki(p_customer)`。管理员身份与品牌由 /api/admin/connections 确认，显式操作通过私有函数和与绑定、发券共用的品牌锁完成。保留缺凭据、临时异常及待续期不自动换来源的保护。
+
+- 在同一事务中将该品牌 `hommio_points_provider.provider` 恢复为 hommio。集成触发器 `hommio_program_integration` 改用 `hommio_guard_toki_binding`，仅在来源已切回时允许 ready → missing_secret 并清空引用，保留同店校验及绑定时选用 Toki。原有账本、规则和门槛触发器不变。
+- `hommio_integration` 刷新 checked_at，清空 secret_ref、toki_memberships_synced_at、toki_redemption_url，重置 toki_reauthorization_required。保留店铺标识以防错店重连。`hommio_toki_oauth` 取消待处理授权、结果和刷新租约，清除相应本地授权凭据。旧回调不能激活。无活动绑定时重复调用不改数据。
+- 恢复读取 `hommio_point_ledger`、已发布任务、可用且达到条件的 Shopify 券。未配置券仍需发布首个门槛。保留 Toki 历史、Hommio 余额及已领券，无换算、补发或批量启用。
+
+2026-12-18 · F09 兑换规则列表。Points 直达或切入兑换页签均用 scope=redemption。按当前品牌 hommio_integration 中 Toki 的 ready 状态识别仍由 Toki 管理的积分来源，缺少凭据时也保留锁定。Hommio 自管沿用 hommio_coupon.status、starts_at、ends_at、claim_limit、enabled 和 hommio_coupon_unlock 的 points/everyone 规则限定列表。新导入且未设门槛的有效券允许首次配置。沿用原发布事务和消费者库存校验，未改表结构或发券限制。
+
+2026-12-18 · S06 DTC 商家指引。可编辑的 Shopify 券目录在展示后按需读现有 /api/admin/coupons/inventory。按当前品牌和渠道关联 hommio_coupon 与 fc_coupon_campaign，按发放方式统计 fc_coupon_code 中可分配、未过期的券码。仅明确返回 0 的有效券提示缺码。没有读到数量时不推断缺码，展示用的折扣码不计作库存。待配置数量与上文 F09 共用范围。指引仅在页面呈现，不写业务表或增加迁移。
+
+2026-12-18 · D07／F09 问卷奖励行内设置。hommio_survey_reward_state 允许 Active 状态的未答问卷与其他原可编辑状态一起保存。仍检查 hommio_survey_response 和 hommio_campaign_survey_completion。hommio_save_points_survey_rewards 按品牌锁、行锁和修订保存 hommio_survey.points、max_points，前端空分值写 NULL、清除上限，未填上限写 NULL。状态、排期、提交及历史账本不受影响，沿用 Toki 同步触发器。迁移 20261218054803_hommio_edit_unanswered_active_survey_rewards.sql。
+
+2026-12-18 · F09 / S06 优惠券发放提示。登录品牌的 /api/admin/coupons/inventory 由 hommio_coupon.campaign_id 关联同品牌 fc_coupon_campaign 的 distribution_mode、status、starts_at、ends_at，分页只取 fc_coupon_code 的 campaign_id、usage_mode、status、expires_at。counts 仍表示可分配券码数。issues 按 hommio_coupon.id 返回已核实的发放障碍，区分未关联、发放未开启、无记录、已过期、已使用或分配、停用、模式不符及混合不可用。非空池且有正数 claim_limit 时仅统计对应 fc_coupon_assignment 中 assignment_reason 为 hommio_points_unlock 的记录，达到上限时显示限制。读取不完整不报库存为零。不返回原始券码、顾客或分配记录，不新增写入或迁移。
+
+2026-12-18 · F09 券码入库。迁移 20261218060944_hommio_shopify_coupon_inventory。服务端的 hommio_import_shopify_coupons 为明确选择的新折扣插入未启用的 hommio_coupon，并在同一事务调用 hommio_refresh_shopify_coupons。刷新按品牌、渠道、券 ID、Shopify 折扣 ID 及 campaign_id 对齐 hommio_coupon、hommio_shopify_coupon_display、fc_coupon_campaign。只有完整的真实券码响应才更新 fc_coupon_campaign.shopify_usage_limit、once_per_customer、distribution_mode 以及 fc_coupon_code 的 code、shopify_discount_node_id、shopify_redeem_code_id、usage_mode、status、expires_at 和新增的可空 shopify_sync_block。该字段仅在 Shopify 自动停发时记录 removed（当前码清单缺失）或 spent（已达上限或单次码已使用），使后续恢复可与手动停用区分。共享码的发放上限独立统计 fc_coupon_assignment 全部发放，积分领取上限仍只计 hommio_points_unlock。已发放、核销和积分记录不在写入范围。SQL 调用仍限 service_role。旧客户端不含 inventory 时只刷新展示和状态。

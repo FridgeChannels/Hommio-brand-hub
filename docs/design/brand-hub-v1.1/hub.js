@@ -260,7 +260,11 @@
     const size = Number(footer.dataset.listSize);
     const pinned = root.querySelectorAll('[data-list-pinned]').length;
     const items = [...root.querySelectorAll('[data-list-item]')];
-    const matched = items.filter(item=>item.dataset.listItem.includes(term));
+    const disclosure = root.querySelector('[data-list-disclosure]');
+    const expanded = disclosure?.getAttribute('aria-expanded')==='true';
+    const matches = items.filter(item=>item.dataset.listItem.includes(term));
+    if(disclosure) disclosure.closest('tr').hidden = Boolean(term)||!matches.some(item=>item.hasAttribute('data-list-collapsible'));
+    const matched = matches.filter(item=>!disclosure||term||expanded||!item.hasAttribute('data-list-collapsible'));
     const last = Math.max(0,Math.ceil(matched.length/size)-1);
     const page = Math.min(last,Math.max(0,requestedPage));
     const shown = new Set(matched.slice(page*size,(page+1)*size));
@@ -273,7 +277,7 @@
     controls.firstElementChild.disabled = page===0;
     controls.lastElementChild.disabled = page===last;
     const empty = root.querySelector('[data-list-empty]');
-    if (empty) empty.hidden = matched.length>0;
+    if (empty) empty.hidden = matches.length>0;
   }
   function filterList(root, value='', page=0) {
     const footer = root?.querySelector('[data-list-size]');
@@ -288,8 +292,8 @@
   });
   let nextActionMenuId=0;
   function actionMenu(subject,...commands){
-    const {name,showSingle}=subject&&typeof subject==='object'?subject:{name:subject};
-    return actionPopover(name?'Actions for '+name:'Actions',commands,{showSingle});
+    const {name,showSingle,buttonList}=subject&&typeof subject==='object'?subject:{name:subject};
+    return actionPopover(name?'Actions for '+name:'Actions',commands,{showSingle,buttonList});
   }
   function actionPopover(label,commands,{labeled=false,showSingle=false,buttonOptions,buttonList=false}={}){
     const items=commands.filter(Boolean);
@@ -542,6 +546,12 @@
   });
   const groupOpen=new Map();
   let tokiBound, tokiNavigationRead;
+  H.tokiBound=()=>tokiBound;
+  H.guide=(message,action='',tone='info')=>{
+    if(!hostedWorkspace||currentChannel!=='dtc')return '';
+    return '<div class="ui-notice hub-guidance '+tone+'" role="status">'+
+      '<div>'+icon(tone==='success'?'check':'info',16)+'<span>'+h(message)+'</span></div>'+action+'</div>';
+  };
   H.setTokiBinding=bound=>{
     if(typeof bound!=='boolean'||tokiBound===bound)return;
     tokiBound=bound;

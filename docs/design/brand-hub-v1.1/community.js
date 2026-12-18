@@ -36,6 +36,7 @@
   let editBaseline;
   let editCycle;
   let syncRulesPending = false;
+  let discoverySaved=false;
   let leaveDiscovery;
   let undo = null;
   let undoTimer;
@@ -415,7 +416,7 @@
     const configured = hosted && configuredDiscovery();
     const sync = configured ? '<section class="community-sync" aria-label="Discovery status">' +
       '<div id="community-sync-value" role="status">' + syncContent(syncWatch?.value) + '</div>' +
-      (editingNextRules ? '' : resultsLink()) + '</section>' : '';
+      (editingNextRules || discoverySaved ? '' : resultsLink()) + '</section>' : '';
     const message = hosted && (liveError || (!liveDiscovery ? 'Discovery rules unavailable.' : ''));
     const feedback = message ? '<p class="community-discovery-status" role="alert">' + h(message) + '</p>' : '';
     const surface = '<div class="community-discovery"' + (hosted ? ' data-community-discovery' : '') + '>' + sync;
@@ -427,7 +428,8 @@
         '<h2 id="community-upcoming-title">Upcoming changes</h2><p class="community-rule-note">Effective ' +
         (effectiveDate(savedRules) || 'when the next discovery starts') + '</p>' +
         ruleFields(changes) + '</section>' : '';
-      return surface + '<section class="community-discovery-summary" aria-labelledby="community-discovery-summary-title">' +
+      const next=discoverySaved?H.guide('Rules saved. Review discovered posts in your content library.',link('Open Content Library','library'),'success'):'';
+      return next + surface + '<section class="community-discovery-summary" aria-labelledby="community-discovery-summary-title">' +
         '<header class="community-section-heading"><h2 id="community-discovery-summary-title">Discovery rules</h2>' +
         button('Change Rules','community-edit-next',{disabled:discoveryWriteUnavailable()},'secondary') + '</header>' +
         recordedRules(active) + '<p class="community-rule-note community-lock-note community-discovery-note">' + H.icon('lock',16) +
@@ -483,7 +485,8 @@
       discoveryFieldError('community-search-error', 'Enter at least one keyword, hashtag or account.') + fields + '</div>' :
       '<h2 class="community-criteria-heading">Search Criteria</h2>' + fields;
     const formHeading = editingNextRules ? '<h2>Edit next discovery rules</h2><div id="community-edit-notice">' + editNotice() + '</div>' :
-      hosted ? '<p class="community-rule-note">Set up your discovery rules to automatically find relevant content across social platforms.</p>' : '';
+      hosted&&!disabled ? H.guide('Choose where to look, then add a keyword, hashtag or account to find relevant posts.',
+        button('Choose platforms','community-choose-platforms')) : '';
     return surface + '<section class="community-surface">' + formHeading +
       '<fieldset' + (disabled ? ' disabled' : '') + '>' + platformPicker + searchFields + '</fieldset>' + actions + feedback +
       '</section>' + result + '</div>';
@@ -851,6 +854,12 @@
     window.addEventListener('resize', positionPlatformOptions);
     window.addEventListener('scroll', positionPlatformOptions, {passive:true});
   }
+  H.action('community-choose-platforms',()=>{
+    const picker=document.getElementById('community-platform-trigger');
+    picker?.focus();
+    picker?.click();
+  });
+  H.afterRender(({path})=>{if(path!==base&&path!==base+'/discovery')discoverySaved=false;});
   H.action('community-platform', el => {
     if (amazon()) return;
     const criteria = draft();
@@ -1006,6 +1015,7 @@
           {action:'save-discovery', criteria, revision:liveDiscovery.revision};
         const saved = await H.writeLiveCommunityDiscovery(payload);
         if (saved) {
+          discoverySaved=H.ctx.path===base||H.ctx.path===base+'/discovery';
           const date = document.createElement('template');
           date.innerHTML = effectiveDate(saved.nextRules);
           resetDiscoveryEdit();
