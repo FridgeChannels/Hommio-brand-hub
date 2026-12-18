@@ -87,7 +87,7 @@ it("reads the signed-in brand's catalog without seeding it or reporting a local 
 it("returns the saved Shopify history for a Toki brand and gates historical imports", async () => {
   mocks.database.mockReturnValue(createClient("http://local", "test-key", { global: { fetch: async input => {
     const path = new URL(String(input)).pathname;
-    if (path.endsWith("/hommio_integration")) return Response.json({ status: "ready" });
+    if (path.endsWith("/hommio_integration")) return Response.json({ status: "ready", secret_ref:"stored-ref" });
     return Response.json(null);
   } } }));
   await expect(request("GET", "dtc")).resolves.toMatchObject({ status: 200, data: { source: "shopify", tokiBound: true,
@@ -302,7 +302,7 @@ it("provides the same Shopify discount details and import status on open and ref
   expect(mocks.preview).toHaveBeenCalledWith(824);
   connection.maybeSingle.mockResolvedValue({data:null,error:null});
   await expect(request("GET","dtc",undefined,"/imports")).resolves.toMatchObject({status:200,data:{shopifyBound:false}});
-  program.maybeSingle.mockResolvedValue({data:{status:"ready"},error:null});
+  program.maybeSingle.mockResolvedValue({data:{status:"ready",secret_ref:"stored-ref"},error:null});
   await expect(request("GET","dtc",undefined,"/imports")).resolves.toMatchObject({status:409});
 });
 
@@ -334,4 +334,30 @@ it("imports Excel into the FC code pool and DTC catalog as the authenticated bra
   expect(issuer).toMatchObject({ customer_id:824, status:"draft", distribution_mode:"shared_code" });
   expect(codes[0]).toMatchObject({ code:"WORKBOOK20", campaign_id:campaignId, usage_mode:"shared" });
   expect(calls.at(-1)?.body[0]).toMatchObject({ customer_id:824, channel:"dtc", enabled:false, claim_limit:20, campaign_id:campaignId });
+});
+
+it("allows Shopify catalog sync after Toki detachment without reopening new claims or unrelated imports", async () => {
+  const shop = "qa.myshopify.com";
+  const provider = {status:"ready",secret_ref:null,toki_reauthorization_required:true};
+  mocks.database.mockReturnValue(createClient("http://local","test-key",{global:{fetch:async input=>{
+    const url = new URL(String(input));
+    if(url.pathname.endsWith("/hommio_integration") && url.searchParams.get("customer_id")==="eq.824")
+      return Response.json([provider]);
+    return Response.json([{shop_domain:shop}]);
+  }}}));
+  mocks.preview.mockResolvedValue(new Map([["gid://shopify/DiscountCodeNode/42",{title:"Tea offer"}]]));
+  await expect(request("GET","dtc")).resolves.toMatchObject({status:200,data:{
+    tokiBound:false,shopifyClaimsClosed:true,shop,canWrite:true,coupons:[{id:coupon.id}],
+  }});
+  await expect(request("GET","dtc",undefined,"/imports")).resolves.toMatchObject({status:200,data:{shopifyBound:true,canWrite:true}});
+  expect(mocks.preview).not.toHaveBeenCalled();
+  await expect(request("POST","dtc",{action:"refresh"},"/imports")).resolves.toMatchObject({status:200,data:{
+    campaigns:[{title:"Tea offer",imported:false}],
+  }});
+  expect(mocks.preview).toHaveBeenCalledWith(824);
+  expect(mocks.importSelected).not.toHaveBeenCalled();
+  await expect(request("POST","dtc",{rows:[]},"/imports/excel")).resolves.toMatchObject({status:409});
+  mocks.identify.mockResolvedValue({customer:{id:824,status:0}});
+  await expect(request("POST","dtc",{action:"refresh"},"/imports")).resolves.toMatchObject({status:403});
+  expect(mocks.preview).toHaveBeenCalledTimes(1);
 });

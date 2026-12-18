@@ -5893,3 +5893,57 @@
 - 窄窗复验。前三类交互通过，820 px／150% 的地址可见性断言失败。实测地址左端在 816 px，已超出表格容器的右端 778 px。收窄时将意图和目的地名称上下排，说明放在该行下方，保持地址和 Edit 在同一行可见。
 - 窄窗实现及复验。resources.css 为含 Toki 的窄表按容器宽度排列原有单元格，保留各列内容和操作。node --test 定向执行 quikr-destinations、toki-program、list-presentation 共 13 项通过，含 809、1280、1440、1920 px 和 820 px／150%。npm test 定向执行 Toki 与 Quikr 接口 31 项通过，npm run typecheck、脚本语法及 git diff --check 通过。既有 503 旧文案断言未改。
 - 实操。4180 VOLTERRA DTC 的 Request configurations 首行已显示 Redeem points、Customer rewards page、同店奖励页链接及 Edit。实点 Edit 核对自动填入值与禁用的 Save，Cancel 退出后点 Products 再从侧栏切回，奖励链接直达／切入 427／580 ms，含浏览器操作耗时。真实店铺无写入。保存、清空、同步与错误重试均用隔离数据验证。
+
+## 2026-12-18 · F09 / F10 · 未连接 Toki 的账号从导航进入 Coupons 同步
+
+- 需求。当前账号已断开 Toki，仍需从 Resources 侧栏进入 Shopify 券同步。核对 12 月 8 日按绑定状态显示资源入口、保留已发 Shopify 券，以及积分来源锁定决定。检查导航、列表、导入入口和保存限制。
+- 规格。已在 development-list.md 和 this-version.md 补充 12 月 8 日 F09 / F10 的断开分支。检查 20261208031706 的领券触发器和 20261204063000 的导入函数，目录同步与领券独立。原积分来源仍锁定时，解除绑定只恢复 Shopify 券目录入口和同步，已有授权待续期仍按已绑定处理。
+- 失败测试。为已绑定的测试数据补上授权引用，保留原断言。npm test -- tests/dashboard/{live-coupons,live-points,integration-status}.test.ts 新增三项失败、原 42 项通过。解除授权仍被当作绑定，Points 仍报告可写，目录不允许同步。toki-program.check.cjs 新场景在 4180 失败，解除绑定后遗漏 Closed to new claims。
+- 实现。新增 src/integrations/toki-binding.ts，admin-integration-status、admin-points、admin-coupons-live 按当前店铺的授权引用识别绑定。points.js 区分积分来源与侧栏绑定，coupon-parity.js 单独显示新领限制。更新 hommio-schema.md。未增加首屏请求，未更改授权、积分来源或领券触发器。
+- 测试。相关 45 项通过。toki-program.check.cjs 受控浏览器完成绑定与解除两种路径，820、1280、1440、1920 及 1280 的 150% 缩放下从 Points 进入 Coupons，进入导入页后点击 Sync coupons，仅发送一次受控刷新。已存券码直达／切入 100–106／33 ms，折扣码 80–97／49–65 ms。待核对当前账号。
+- 实机。4180 VOLTERRA 断开后 Resources 显示 Coupons，Points 保留原 +5 规则、显示 Disconnected，切回后入口仍在。券目录为空。Shopify 导入页有 3 条记录，首条类型 Buy X get Y，Sync coupons 可用，未真实同步。移入鼠标后从点击计时，目录 431–438 ms、导入 451 ms，Points 切换 1062 ms 且一次直达 1649 ms。排查已解绑的 Points 仍等待不适用的活动和购买资格查询。新增本地数据库回归，清除引用后仍拒绝新领，旧券仍能核销。
+- 失败测试。live-points.test.ts 的解绑场景确实发起了 hommio_toki_activity_status 和 hommio_purchase_ready 两次无关读取，新增读取范围断言失败。
+- 优化。admin-points.ts 复用正在读取的绑定状态，按实际来源选择必要的查询，解除授权且积分来源锁定时跳过两项。品牌规则、积分来源、店铺和动作定义仍并行读取。
+- 复测。4180 VOLTERRA 的 Points 获取值 +5 在优化后直达 799 ms、侧栏切入 345 ms。店铺的 Shopify 页面随后显示授权需续期，Sync coupons 处于禁用状态，本地回调地址与当前应用配置不一致。补充限定说明，Coupons 只说明 Toki 已断开和领取限制，避免承诺 Shopify 在任何授权状态下均可同步。
+- 提示回归。toki-program.check.cjs 的文案断言先失败，确认解绑提示错误承诺始终可同步。在 coupon-parity.js 移除该承诺，保留实际 Shopify 状态和授权提示。
+- 完成验证。npm test 定向 6 个文件 58 项、npm run typecheck、node --test 3 项桌面场景和 1 项本地数据库测试、node --check、git diff --check 均通过。受控同步更新折扣，不触发导入。当前店铺 Coupons 空目录直达／切入 404／431–438 ms，Shopify 首条 Buy X get Y 为 703／451 ms，真实非空券目录、Shopify 续授权后的实际同步和导入待验。未改 Shopify 授权、未在店铺执行导入或发券。
+
+## 2026-12-18 · D09 · Shopify 设置页的 DTC tracking 间距
+
+- 需求。用户标注 Shopify 设置页第三段内容紧贴边缘。回查 D09 的只读归因和移除 View live tracking 决定、F13 设置页布局及全站视觉规范。检查面板内边距、标题说明与字段层次、UTM 参数折行。仅调整展示。
+- 规格。development-list.md、this-version.md 登记 D09 / DS01。核对 04-spacing-layout.md 和 07-component-library.md，现有 insights.css 清空侧边内距但继承了外层阴影，并叠加 36 px 内外间距。采用对齐的标题与说明，下方用独立数据卡承载三个字段。
+- 失败测试。4180 Chromium 运行 integration-cta.check.cjs 的 Shopify DTC tracking 用例，标注尺寸 1761×1433 下数据区四边实测内边距都是 0 px，未达到 20 px。
+- 实现。insights.css 在 Shopify 设置容器内分开处理区块标题和只读数据卡，取消叠加的顶部留白和外层阴影，说明跟随标题，信息卡使用面板圆角和 20 px 内距。按可用宽度优先分配 UTM 列，窄容器改为上下两行。未改表单、字段或读取行为。
+- 验收。4180 实际刷新 localhost 当前 Shopify 设置页，返回 Integrations 后展开 Shopify 操作菜单，点击 Settings。真实 UTM 直达／点击 821／808 ms。1761×1433 下标题、说明和卡片左齐，信息卡内距均为 20 px，UTM 可用宽度 243 → 403 px，当前参数从两行变为一行。node --test docs/design/brand-hub-v1.1/integration-cta.check.cjs 共 6 项通过，受控非空字段 151／99 ms。通过 809／1280／1761／1920 和 1150 px 放大 150% 的检查，长参数保持在容器内。node --check、npm run typecheck、git diff --check 通过。未修改店铺配置。
+
+## 2026-12-18 · DS01 / F13 · Shopify 标志透明背景
+
+- 需求。按 Shopify 设置页 Disconnect 批注，品牌后台所有 Shopify 图标移除外围白底，保留绿色购物袋及内部白色 S。沿用 12 月 4 日全站服务商图标与名称、12 月 8 日 Shopify Logo 资源统一的决定，核对共享图源、按钮、集成卡片、导入入口及授权确认页。
+- 规格。development-list.md 和 this-version.md 已登记。实查 189×189 共用 PNG 全图不透明，商品同步来源还设置了白底和边框。设置标题、文案、集成卡片、按钮、授权确认页及旧后台共享同一文件。原有两份未引用的旧图标为不同图案。
+- 失败测试。实际加载的共享 PNG 未通过 integration-cta.check.cjs 透明像素检查。list-presentation.check.cjs 读到商品同步图标单独设置的白色底板与 1 px 边框，目标为透明且无边框。
+- 实现。将现有 shopify-logo.png 的背景和提手空隙抠为透明，按原尺寸 189×189 输出。insights.css 将旧内嵌图回退统一为共享透明 PNG。resources.css 和 src/dashboard/styles/styles.css 移除商品同步和旧优惠券连接提示里多余的图标底板，保留原图标占位尺寸、按钮底色及状态。
+- 定向复测。开发服务重载期间首次读取页面超时，待 4180 恢复 ready 后核对返回图稿与仓库文件一致。浏览器再次实测图片透明度、白色 S、绿色袋身、连接及断开取消、商品同步来源和勾选导入的受控路径，均通过。
+- 实操。4180 当前店铺实看 Shopify 设置的标题、灰底 Disconnect、集成卡片、同步弹窗和蓝底优惠券入口。共享 PNG 角落及提手内部透明度通道为 0，白色 S 保留。店铺域名刷新直达／菜单切入 968／977 ms，首次连同新建标签页计时 1804 ms。弹窗只查看来源并取消，未更改授权或导入。
+- 验证。integration-cta.check.cjs 和 list-presentation.check.cjs 中共享图源与设置按钮、商品来源、优惠券导入及来源表格 4 项专项通过，覆盖 809、1280、1920 及 1150 px 放大 150%。npm test -- tests/shopify/public-install.test.ts 12 项、npm run typecheck、node --check 和 git diff --check 通过。两项扩展跨页检查失败，分别等待正式总览已移除的 Recharge 卡片，以及此前 Toki 积分来源锁定时不展示的 Coupon Redemption Rules 页签。未修改这些断言或业务逻辑。
+- 图稿。内置图片工具基于仓库共享图处理，输出 docs/design/brand-hub-v1.1/shopify-logo.png。提示词为「将这枚 Shopify 标志的白色背景和提手空隙抠成真正透明的 PNG，完整保留原图的绿色购物袋、两根绿色提手、深绿色侧面和不透明的纯白色 S。保持原图的形状、比例、颜色、方形构图和留白。只做抠图，边缘干净，无白边、阴影、渐变、纹理或新元素。」
+
+## 2026-12-18 · DS01 · Brand Hub 可点击按钮的常态底色
+
+- 需求。按 Import from Shopify 页 Sync coupons 批注，所有可点击的按钮在未悬停时都要有可见底色。复核 12 月 8 日填充按钮无边框、12 月 9 日 DS01 按钮规范和 12 月 14 日后的 Banner 双入口。更新页头白底和辅助按钮透明的旧约定，保留主色、危险色、无描边与焦点环。截图中的同步按钮在授权失效后禁用，需区分可用与禁用。
+- 规格。development-list.md 和 this-version.md 已登记。用真实首条 Shopify 折扣类型核验进入导入页的耗时。保持授权提示与真实同步、导入行为不变。
+- 失败测试。按新规格先更新 design-system、banner-ai-mock、community-steps 的原白底与透明预期，在 list-presentation 增加真实页面结构和受控授权过期的交互测试。实测 Sync coupons 和通用页头按钮为白色，Community 规则按钮透明。Banner 样例用例在正式模式的 4180 被重定向到登录页，未能读取样例标题，待隔离验证。
+- 补充失败测试。只在测试浏览器里按 serve.mjs 的样例入口加载 Banner 文档，沿用 4180 的脚本与样式。Create with AI 初始底色实测白色，预期灰色。当前用户工作区保持正式模式。
+- 实现。tokens.css、hub.css 将默认文字、图标、菜单、页签与页头次操作统一到现有浅灰按钮色阶，禁用改为浅灰底和弱化文字。深色侧栏及灰表头使用局部对比底色。resources.css、community.css、magnets.css、identity-colors.css、insights.css 移除局部透明覆盖并调整文字留白。保留图表数据层、色样本身、图片、普通链接和原有品牌及危险操作。
+- 定向复测。新规格的四项测试全部通过，含隔离样例的 Banner 菜单。扩展检查 14 项中 13 项通过，F14 日期筛选在展开前即报错。核对 12 月 7 日日期筛选规格与改动前 hub.css，Date filter 的 summary 早已继承无边框胶囊样式，与状态筛选框 1 px 边框和 12 px 圆角不符。此处作为筛选控件保留同组边界，按钮仍显示浅灰底。
+- 修正与复测。magnets.css 在 Date filter 上沿用输入控件的边界、高度和圆角，保留浅灰按钮底色，将日历图标底色控制在日期输入框内。原 F14 日期筛选用例通过，含 DTC／Amazon、日期输入、键盘日历与清除。更新 hommio-system/README.md、07-component-library.md 和 08-component-states.md 的按钮说明。
+- 4180 实操。当前 DTC 店铺在 1761 × 1433 下，Shopify 导入首条 Buy X get Y 直达 892 ms，从 Coupons 点击导入 672 ms，复测 453 ms。见到 3 条折扣，实看返回、表头、Sync coupons、Cancel 为有底色的可用状态，未选择时 Confirm import 为灰色禁用。刷新清除了上次同步失败的页面提示，不代表授权已恢复。实点返回、从侧栏进入 Banner，首条 Default Banner 侧栏／直达 757／810 ms。日期筛选可展开收起，创建菜单内主按钮为品牌色、次按钮为浅灰色，Escape 收起，已返回优惠券导入页。无真实授权、同步和导入操作。
+- 验证。node --test 定向运行 list-presentation、design-system、shopify-visual、community-steps、quikr-destinations、survey-question-library 共 14 项，日期筛选在修正后单项复测通过，其余 13 项通过。另有 1 项 banner-ai-mock 样例菜单用例在浏览器隔离加载样例文档时通过。覆盖 809、1280、1440、1761、1920 px、1150 px 放大 150%，含键盘、选中、悬停、按下、禁用、忙碌和授权失效场景。npm run typecheck、4 份调整过的测试文件 node --check、git diff --check 通过。真实店铺未触发 Shopify 同步。图表数据点仍由透明交互层响应，避免遮挡曲线。
+
+## 2026-12-18 · F07 / D19 · Shopify 商品预览的加载和失败反馈
+
+- 需求。用户反馈点击 Review import 无明显结果，要求加载中有反馈、失败在当前弹窗显示原因、成功展示可勾选商品。复核 12 月 8 日店铺来源卡、预览三列表格与草稿禁选、12 月 9 日确认写入商品名称，以及反馈规范。现有预览只禁用按钮，失败时仅在弹窗外短暂提示。
+- 规格。development-list.md 和 this-version.md 已记录。仅调整手工预览，不改变商品保存与授权逻辑。复用原 preview 结果与弹窗的共享进度、错误语义。
+- 失败测试。list-presentation.check.cjs 增加慢请求、错误原因、重试、勾选及取消重开场景。node --test 的 Shopify product (preview|sync) 三项中，新用例在点击后未找到进度提示，另两项保持通过。受控请求全程不访问实店。
+- 实现。resources.js 用现有按钮忙碌指示和弹窗内 status 提示 Shopify 商品读取，失败用可聚焦 alert 显示接口原因，断网或无效响应显示可读提示。Try again 原地重新预览，关闭或替换弹窗后忽略迟到结果。resources.css 保留语义色和长错误换行。成功仍使用原预览表。
+- 复测。node --test --test-name-pattern='Shopify product (preview|sync)' docs/design/brand-hub-v1.1/list-presentation.check.cjs 3 项通过，含等待期间禁用、权限失败、断网、无效响应、重试、迟到失败、可勾选预览与原确认流程。受控重试至首件候选 73 ms。809、1259、1280、1920 px 及 1150 px 放大 150% 下，错误提示、重试、取消与商品表保持可达。npm test -- tests/dashboard/admin-products-catalog.test.ts 10 项、npm run typecheck、resources.js 和 list-presentation.check.cjs 的 node --check、git diff --check 通过。
+- 实操。4180 当前 DTC 店铺 Products，已保存首件 Volterra Sparkling Citrus Orbit 直达 772 ms、从 Coupons 点击侧栏切入 441 ms。点击 Sync products 至店铺信息 773 ms，Review import 在 31 ms 观察到 Loading products from Shopify… 和禁用忙碌按钮。真实 Shopify 预览至首件候选 2871 ms，超过一秒，包含外部请求。共 10 件，均为 Update existing，取消首件勾选并恢复后停在预览，未确认导入。实店未触发错误，失败分支使用浏览器受控响应验证。

@@ -615,7 +615,7 @@ test('Community Content Library paints the full rule panel and header row with a
           const lastRule = body.querySelector('dl > :last-child dd').getBoundingClientRect();
           return {
             fullPanel:panelColor === infoColor,
-            transparentHeading:buttonColor === 'rgba(0, 0, 0, 0)',
+            filledHeading:![panelColor,'rgba(0, 0, 0, 0)','rgb(255, 255, 255)'].includes(buttonColor),
             comfortableTarget:button.offsetHeight >= 44,
             alignedRules:Math.abs(title.left - field.left) <= 1,
             spaceBelowRules:panel.getBoundingClientRect().bottom - lastRule.bottom >= 16
@@ -624,7 +624,7 @@ test('Community Content Library paints the full rule panel and header row with a
         const headerColors = await header.evaluateAll(cells => cells.map(cell => getComputedStyle(cell).backgroundColor));
         assert.deepEqual({...styles,shadedHeader:headerColors.length === 3 && new Set(headerColors).size === 1 &&
           !['rgb(255, 255, 255)','rgba(0, 0, 0, 0)'].includes(headerColors[0])}, {
-          fullPanel:true,transparentHeading:true,comfortableTarget:true,alignedRules:true,spaceBelowRules:true,shadedHeader:true
+          fullPanel:true,filledHeading:true,comfortableTarget:true,alignedRules:true,spaceBelowRules:true,shadedHeader:true
         });
         await rules.press('Enter');
         assert.equal(await rules.getAttribute('aria-expanded'),'false');

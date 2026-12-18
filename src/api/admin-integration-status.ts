@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { hasSecret, klaviyoOauthTokenRef } from "../clients/secrets.client.js";
+import { isTokiBound } from "../integrations/toki-binding.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import type { CustomerShopifyConfig } from "../coupons/coupon.types.js";
 import { AuthError } from "../lib/auth/errors.js";
@@ -77,12 +78,14 @@ export async function readKlaviyoConnection(customerId: number): Promise<Connect
 
 async function toki(customerId: number,withShop=false): Promise<ConnectionFact> {
   const read = (columns: string) => getSupabase().from("hommio_integration").select(columns)
-    .eq("customer_id", customerId).eq("provider", "toki").maybeSingle<{status:string;toki_shop_domain:string|null;toki_reauthorization_required?:boolean}>();
-  let result = await read("status,toki_shop_domain,toki_reauthorization_required");
-  if (result.error && ["42703", "PGRST204"].includes(result.error.code)) result = await read("status,toki_shop_domain");
+    .eq("customer_id", customerId).eq("provider", "toki").maybeSingle<{status:string;secret_ref:string|null;toki_shop_domain:string|null;toki_reauthorization_required?:boolean}>();
+  let result = await read("status,secret_ref,toki_shop_domain,toki_reauthorization_required");
+  if (result.error && ["42703", "PGRST204"].includes(result.error.code)) result = await read("status,secret_ref,toki_shop_domain");
   if (result.error) throw result.error;
   const data = result.data;
-  return { status: data?.toki_reauthorization_required ? "refresh_required" : data?.status === "ready" ? "connected" : "disconnected", ...(withShop && data?.toki_shop_domain ? {shop:data.toki_shop_domain} : {}) };
+  if (!isTokiBound(data)) return { status: "disconnected" };
+  return { status: data?.toki_reauthorization_required ? "refresh_required" : "connected",
+    ...(withShop && data?.toki_shop_domain ? {shop:data.toki_shop_domain} : {}) };
 }
 
 async function readMembershipStatus(customerId: number) {

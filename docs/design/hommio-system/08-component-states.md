@@ -6,17 +6,15 @@ Default 为操作可用或内容稳定。Hover 仅在有指针时提示可点击
 
 ## Button 矩阵
 
-表内 P = primary，PH = primary-hover，PA = primary-active，S = surface，SH = interactive-hover，SA = interactive-active，T = text-primary，A = primary-hover，B = border，F = focus ring，D = primary-disabled/text-disabled，E = error，EH/EA = error-hover/error-active，W = on-primary，— = transparent。三元组为背景 / 文字 / 边线。Focus 和 Loading 行继承 Default 各变体的三元组，另应用表中行为。
+表内 T = text-primary，A = primary-hover，F = focus ring，D = button-disabled-fill/button-disabled-ink，E = error，EH/EA = error-hover/error-active，W = on-primary，— = transparent。三元组为背景 / 文字 / 边线。键盘聚焦显示焦点环，加载保留按钮占位并阻止重复操作。
 
 | 变体 | Default | Hover | Focus / Focus visible | Pressed | Disabled | Loading | Selected 适用时 |
 |---|---|---|---|---|---|---|---|
 | Primary | cta/on-cta/— | cta-hover/on-cta/— | Default + F | cta-active/on-cta/— | D/D/— | Default + spinner | selected-background/A/— |
-| Secondary | S/T/B | SH/T/B | Default + F | SA/T/B | D/D/— | Default + spinner | selected-background/A/— |
-| Tertiary | SH/T/— | SA/T/— | Default + F | SA/T/— | D/D/— | Default + spinner | selected-background/A/— |
-| Ghost | —/A/— | selected-background/A/— | Default + F | SA/A/— | —/D/— | Default + spinner | selected-background/A/— |
+| Secondary | button-fill/T/— | button-fill-hover/T/— | Hover + F | button-fill-active/T/— | D/D/— | Default + spinner | selected-background/A/— |
+| Tertiary / Ghost / Icon | button-fill/text-tertiary/— | button-fill-hover/text-tertiary/— | Hover + F | button-fill-active/text-tertiary/— | D/D/— | Default + spinner | selected-background/A/— |
 | Destructive | E/W/— | EH/W/— | Default + F | EA/W/— | D/D/— | Default + spinner | 单次动作 |
-| Link | —/A/—，下划线 | —/PA/— | Default + F | SA/A/— | —/D/— | Default + spinner | 用当前页语义 |
-| Icon | —/A/— | SH/A/— | Default + F | SA/A/— | D/D/— | Default + spinner | selected-background/A/— |
+| Link 按钮 | button-fill/link-ink/— | button-fill-hover/link-ink/—，下划线 | Hover + F | button-fill-active/link-ink/— | D/D/— | Default + spinner | 用当前页语义 |
 
 所有变体 opacity 1，通常 elevation 0。启用操作 cursor pointer、180ms 表面过渡，按下 120ms。禁用 cursor not-allowed，忙碌时 cursor progress，aria-busy 配合禁用守卫，图标和标签继承文字色。加载保留原占位，动画不可用时仍呈现静态状态。sm/md/lg 高 32/40/48px，主要手机操作和图标至少 44px。确认、取消、成功及失败沿现有业务策略。
 

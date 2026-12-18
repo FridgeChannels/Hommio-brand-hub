@@ -406,3 +406,72 @@ test('brand publishes and turns off the Hommio completed purchase rule',async()=
     await browser.close();
   }
 });
+
+test('detached Toki keeps Coupons and Shopify sync reachable without enabling new claims',async()=>{
+  const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
+  try {
+    for (const [width,zoom] of [[1280,1],[1440,1],[1920,1],[820,1],[1280,1.5]]) {
+      const page=await browser.newPage({viewport:{width,height:900}});
+      try {
+        await installFixtureShell(page);
+        page.setDefaultTimeout(3500);
+        await page.addInitScript(factor=>document.addEventListener('DOMContentLoaded',()=>document.documentElement.style.zoom=factor),zoom);
+        await page.route('**/api/admin/integration-status?**',route=>route.fulfill({json:{providers:{toki:{status:'disconnected'}}}}));
+        await page.route('**/api/admin/points?**',route=>route.fulfill({json:{channel:'dtc',available:true,
+          balanceSource:'toki',tokiConnected:false,shopifyConnected:true,actions:[
+            {key:'open_card',label:'Open card',enabled:true,points:9,writable:false},
+          ]}}));
+        await page.route('**/api/admin/coupons?**',route=>route.fulfill({json:{channel:'dtc',source:'shopify',
+          canWrite:true,tokiBound:false,shopifyClaimsClosed:true,shop:'tea.myshopify.com',
+          coupons:[{id:'tea',title:'Tea coupon',externalId:'discount',source:'shopify',asins:[],
+            unlocks:[],campaignStatus:'active',shopifyDisplay:{codes:['PREVIOUS']}}],
+        }}));
+        await page.route('**/api/admin/coupons/usage?**',route=>route.fulfill({json:{usage:{}}}));
+        const calls=[];
+        await page.route('**/api/admin/coupons/imports?**',route=>{
+          const refresh=route.request().method()==='POST';
+          if(refresh)calls.push(route.request().postDataJSON());
+          return route.fulfill({json:{canWrite:true,shopifyBound:true,campaigns:[{
+            id:'gid://shopify/DiscountCodeNode/42',title:'Tea offer',imported:false,
+            shopifyDisplay:{codes:[refresh?'UPDATED':'SAVED'],details:['20% off']},
+          }]}});
+        });
+        const nav=page.getByRole('navigation',{name:'Main navigation'});
+        const coupons=nav.getByRole('link',{name:'Coupons',exact:true});
+        const cell=code=>page.getByRole('cell',{name:code,exact:true});
+        const sync=page.getByRole('button',{name:'Sync coupons',exact:true});
+        const checkFit=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),
+          'Page overflow at '+width+' / '+zoom);
+        await page.goto(origin+'/brand/resources/rewards?channel=dtc',{waitUntil:'domcontentloaded'});
+        const direct=await painted(cell('PREVIOUS'));
+        await coupons.waitFor();
+        await page.getByText('Closed to new claims',{exact:true}).waitFor();
+        const notice=await page.getByText(/Toki is disconnected/).innerText();
+        assert.doesNotMatch(notice,/you can sync/i);
+        await checkFit();
+        await nav.getByRole('link',{name:'Points',exact:true}).click();
+        await page.getByRole('link',{name:'Connect Toki',exact:true}).waitFor();
+        assert.equal(await nav.getByRole('link',{name:'Membership',exact:true}).count(),0);
+        assert.equal(await page.getByRole('tab',{name:/redemption/i}).count(),0);
+        await recordClick(coupons);
+        await coupons.click();
+        const switched=await elapsedSinceClick(page,cell('PREVIOUS'));
+        const link=page.getByRole('link',{name:'Import from Shopify',exact:true});
+        await recordClick(link);
+        await link.click();
+        const importSwitch=await elapsedSinceClick(page,cell('SAVED'));
+        await sync.waitFor();
+        await checkFit();
+        await page.reload({waitUntil:'domcontentloaded'});
+        const importDirect=await painted(cell('SAVED'));
+        assert.deepEqual(calls,[]);
+        await sync.click();
+        await cell('UPDATED').waitFor();
+        assert.deepEqual(calls,[{action:'refresh'}]);
+        const times=[direct,switched,importDirect,importSwitch].map(Math.round);
+        console.log('Coupons and import, direct/switch (ms)',width,zoom,times);
+        assert.ok(times.every(ms=>ms<1000));
+      } finally {await page.close();}
+    }
+  } finally {await browser.close();}
+});

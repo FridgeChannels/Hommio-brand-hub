@@ -78,10 +78,11 @@
   let surveyRewards, surveyRewardsRead, surveyRewardsOpen=false, surveyRewardsError='', requestedSurvey, focusSurvey=false;
   let surveySyncTimer;
   const tokiBound=()=>hostedPoints && livePoints?.tokiConnected===true;
+  const tokiProgram=()=>tokiBound() || (hostedPoints && livePoints?.balanceSource==='toki');
   const directRedemptionRules=()=>hostedPoints && livePoints?.balanceSource==='hommio' && !tokiBound();
   const directEarningRules=()=>hostedPoints && Boolean(livePoints);
   const directEditor=tab=>tab==='earning'?directEarningRules():directRedemptionRules();
-  const selectedTab=query=>!tokiBound()&&query?.get('tab')==='redemption'?'redemption':'earning';
+  const selectedTab=query=>!tokiProgram()&&query?.get('tab')==='redemption'?'redemption':'earning';
   const canEditThreshold=rule=>liveCanEdit && rule?.enabled && rule.writable;
 
   function readSettings() {
@@ -91,7 +92,7 @@
         enabled:action.enabled,tokiSync:action.tokiSync??null,maxCompletionsPerDay:action.maxCompletionsPerDay??null,writable:action.writable&&(liveCanEdit||!H.readWorkspaceAccount),unavailableReason:action.unavailableReason,mockFields:[]})),
       'action-caps':Object.fromEntries(livePoints.actions.map(action=>[action.key,{cap:action.maxPoints}])),
       'survey-earning':{scope:'all',surveyIds:[],overrides:{}},
-      'coupon-unlocks':tokiBound()?[]:pointCoupons().map(coupon=>{
+      'coupon-unlocks':tokiProgram()?[]:pointCoupons().map(coupon=>{
         const rule=coupon.unlocks.find(rule=>rule.conditionKey==='points'&&rule.audience==='everyone');
         return {couponId:coupon.id,requiredPoints:rule?.points??null,enabled:coupon.enabled===true||!rule,
           writable:directRedemptionRules()&&(!rule||rule.writable===true)};
@@ -495,7 +496,7 @@
   ];
 
   function hostedRules(query) {
-    if(tokiBound())return '<section class="panel points-section" id="points-panel-earning" aria-labelledby="points-earning-heading">'+
+    if(tokiProgram())return '<section class="panel points-section" id="points-panel-earning" aria-labelledby="points-earning-heading">'+
       '<div class="panel-head"><h2 id="points-earning-heading">Points Earning Rules</h2></div>'+
       '<div class="panel-body" id="points-earning">'+providerDetails()+earningRules()+'</div></section>';
     const selected=selectedTab(query);
@@ -529,7 +530,7 @@
     const direct=directEditor(selectedTab(query));
     const rules=hostedPoints?hostedRules(query):section('Points Program',pointProgram()+'<div id="points-provider">'+providerDetails()+'</div>')+
       section('Points Earning Rules',earningRules(),'points-earning')+section('Coupon Unlock Rules',couponRules(),'points-coupons');
-    return H.head({title:'Points',desc:tokiBound()?'Manage how members earn points.':'Manage how households earn points and unlock coupon rewards.',
+    return H.head({title:'Points',desc:tokiProgram()?'Manage how members earn points.':'Manage how households earn points and unlock coupon rewards.',
       actions:'<div class="points-status" id="points-status" role="status" tabindex="-1"></div>'})+
       '<div class="points-page stack'+(direct?' points-direct':'')+'">'+rules+
       (direct?(editingTab==='earning'?ruleEditorFooter():''):

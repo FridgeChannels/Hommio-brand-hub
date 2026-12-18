@@ -1535,7 +1535,15 @@ test('filled buttons keep their backgrounds and hide their borders in Brand Hub'
         <button class="btn tertiary">Tertiary</button>
         <button class="btn primary" disabled>Disabled CTA</button>
         <button class="btn secondary" aria-pressed="true">Selected</button>
-        <div class="heading-actions"><button class="btn secondary">Outlined</button></div>
+        <div class="heading-actions"><button class="btn secondary">Page action</button></div>
+        <button class="btn ghost">Ghost</button>
+        <button class="btn link">Link action</button>
+        <button class="icon-btn" aria-label="Close"></button>
+        <button class="qk-remove">Remove</button>
+        <button class="survey-row-action">Move</button>
+        <button class="res-forward">Open</button>
+        <div class="mx-calendar-days"><button>Day</button></div>
+        <div class="hub-action-items"><ul><li><button>Menu action</button></li></ul></div>
         <input aria-label="Filter results">
         <div class="in-provider-config"><div class="in-config-section"><button class="btn primary">Connect integration</button></div></div>
         <div class="amazon-sync-actions"><button class="btn secondary">Refresh reviews</button></div>
@@ -1556,13 +1564,12 @@ test('filled buttons keep their backgrounds and hide their borders in Brand Hub'
       const css = getComputedStyle(button);
       return [css.opacity, css.cursor];
     }), ['1', 'not-allowed']);
-    const tertiary = await paint(variants.getByRole('button', { name: 'Tertiary' }));
-    assert.equal(tertiary.background, 'rgba(0, 0, 0, 0)');
-    assert.equal(tertiary.border, '0px');
-    const outlined = await paint(variants.getByRole('button', { name: 'Outlined' }));
-    assert.equal(outlined.background, 'rgb(255, 255, 255)');
-    assert.equal(outlined.border, '0px');
-    assert.notEqual(outlined.shadow, 'none');
+    for (const label of ['Page action', 'Tertiary', 'Ghost', 'Link action', 'Close', 'Remove', 'Move', 'Open', 'Day', 'Menu action']) {
+      const action = await paint(variants.getByRole('button', { name: label, exact: true }));
+      assert.equal(action.background, 'rgb(235, 235, 235)', label);
+      assert.equal(action.border, '0px', label);
+      if (label === 'Page action') assert.notEqual(action.shadow, 'none');
+    }
     assert.notEqual((await paint(variants.getByRole('textbox', { name: 'Filter results' }))).border, initial.border);
     for (const [width, zoom] of [[809, 1], [1920, 1], [1150, 1.5]]) {
       await page.setViewportSize({ width, height: 900 });

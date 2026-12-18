@@ -82,6 +82,8 @@ test('verified Toki activation closes legacy assignments and preserves scoped Sh
     await assert.rejects(claim(34,7,11),/Toki manages new rewards/);
     await db.exec('update hommio_integration set toki_reauthorization_required=true where customer_id=7');
     await assert.rejects(claim(35,7,10),/Toki manages new rewards/);
+    await db.exec('update hommio_integration set secret_ref=null where customer_id=7');
+    await assert.rejects(claim(39,7,10),/Toki manages new rewards/);
     await assert.rejects(db.query("select hommio_select_points_provider(7,'hommio')"),/already activated/);
     await redeem(31);
     await claim(36,7,14);

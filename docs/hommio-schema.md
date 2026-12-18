@@ -1363,3 +1363,7 @@ Shopify 登录成功后，`hommio_capture_klaviyo_card_binding` 校验卡的有�
 读取 hommio_product 当前渠道在售目录和 hommio_campaign.sn_groups 既有条件，重建新组 ID 与名称，保留筛选和排除，替换目的地。hommio_sn_preview 估算磁贴数，图片沿用 hommio_campaign_banner_asset。调用 hommio_change_sn_campaign 的 draft 动作，draft_payload.ai 保存来源、请求 ID、目标、候选、文案和字段修改标记。发布前按修订号及触发器检查采用和有效期；正式内容走原 F14，无独立 AI 发布接口。
 
 AI 草稿在模型调用前用 creation_key 预留，result.reserved 保存首次 draft 的 id 和 revision，结果回写仍需该版本。如断线，按原记录检查，禁止覆盖新版。初始 draft_payload.ai.generating 标明尚未完成。draft_payload.banner.includeDefault 和正式 hommio_content_block 的 hero payload.includeDefault 随原有 SN 投放返回，代表启用 AI 组合规则。少于五张时在末尾追加一次品牌默认图，商品描述保留已审核文案。
+
+### 2026-12-18 · F09 / F10 · DTC 券同步与 Toki 绑定
+
+侧栏使用的 integration-status、Points 和 Coupons 在同次读取中按当前 customer_id、provider = toki 检查 `hommio_integration.status` 与 `secret_ref`。ready 且有非空引用时保留绑定，即使 `toki_reauthorization_required` 为真。引用解除后允许从 Coupons 进入 Shopify 券目录同步。接口只返回状态，授权引用留在服务端。保留 ready 的记录仍按 20261208031706 的触发器限制新领，`hommio_points_provider` 与历史 `fc_coupon_assignment` 不变。同步和选择导入沿用原目录读写；没有新增表、字段或迁移。

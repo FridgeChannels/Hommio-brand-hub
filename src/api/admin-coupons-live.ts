@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 import type { CouponCatalogRow } from "../brand-console/workflows.js";
+import { isTokiBound } from "../integrations/toki-binding.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import { importCouponWorkbookRows, parseCouponWorkbookRows } from "../coupons/import-workbook.js";
 import { setupAttempt } from "./setup-checklist-live.js";
@@ -95,7 +96,7 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
     const db = getSupabase();
     const readShopifyBinding = () => db.from("customer_shopify_config").select("shop_domain")
       .eq("customer_id",customerId).eq("status","active").not("access_token_ref","is",null).maybeSingle();
-    const readProvider = () => db.from("hommio_integration").select("status")
+    const readProvider = () => db.from("hommio_integration").select("status,secret_ref")
       .eq("customer_id",customerId).eq("provider","toki").maybeSingle();
     if (req.method === "GET" && pathname === endpoint + "/usage" && channel === "dtc") {
       const { data, error } = await db.rpc("hommio_shopify_coupon_usage", { p_customer: customerId });
@@ -114,7 +115,8 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
         channel === "dtc" ? listShopifyCouponDisplays(customerId) : null,
       ]);
       if (connection?.error || toki?.error) throw connection?.error || toki?.error;
-      const tokiBound = toki?.data?.status === "ready";
+      const tokiBound = isTokiBound(toki?.data);
+      const shopifyClaimsClosed = toki?.data?.status === "ready";
       const source = channel === "amazon" ? "amazon" : "shopify";
       const byId = new Map(campaigns.map(c => [c.campaign_id,c]));
       const byDiscount = new Map<string, (typeof campaigns)[number] | undefined>();
@@ -133,7 +135,7 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
       const missing = source === "shopify" ? coupons.filter(row => shopifyDiscountId.test(row.externalId) &&
         !displays?.has(row.id) && !row.shopifyDisplay?.codes.length) : [];
       if (hydrateCodes) {
-        if (tokiBound || !missing.length) { json(res,200,{displays:{}}); return; }
+        if (shopifyClaimsClosed || !missing.length) { json(res,200,{displays:{}}); return; }
         shopifyImportCustomer = customerId;
         refreshingShopify = true;
         const snapshots = await readShopifyCodeDiscountsByIds(customerId,[...new Set(missing.map(row=>row.externalId))]);
@@ -144,8 +146,8 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
         }))});
         return;
       }
-      json(res,200,{channel,source,coupons,canWrite:canWrite&&!tokiBound,tokiBound,
-        shop:connection?.data?.shop_domain??null,needsShopifyCodes:!tokiBound&&missing.length>0});
+      json(res,200,{channel,source,coupons,canWrite:canWrite&&!tokiBound,tokiBound,shopifyClaimsClosed,
+        shop:connection?.data?.shop_domain??null,needsShopifyCodes:!shopifyClaimsClosed&&missing.length>0});
       return;
     }
     if (channel !== "dtc") {
@@ -166,7 +168,7 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
         readProvider(),shopifyCandidates(customerId),readShopifyBinding(),
       ]);
       if (provider.error) throw provider.error;
-      if (provider.data?.status === "ready") {
+      if (isTokiBound(provider.data)) {
         errorJson(res,409,"Toki manages new rewards. Previously issued coupons keep their original terms.");
       } else {
         const shopifyBound = connection.error ? null : Boolean(connection.data?.shop_domain?.trim());
@@ -180,7 +182,8 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
     }
     const provider = await readProvider();
     if (provider.error) throw provider.error;
-    if (provider.data?.status==="ready") {
+    const shopifyImport = req.method === "POST" && pathname === endpoint + "/imports";
+    if (isTokiBound(provider.data) || (!shopifyImport && provider.data?.status === "ready")) {
       errorJson(res,409,"Toki manages new rewards. Previously issued coupons keep their original terms.");
       return;
     }

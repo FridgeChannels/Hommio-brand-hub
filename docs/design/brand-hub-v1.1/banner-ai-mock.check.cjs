@@ -213,7 +213,7 @@ test('the Banner list exposes both create paths from one dropdown', async t => {
     assert.equal(buttons[0].width,buttons[1].width);
     assert.equal(buttons[0].padding,'6px 12px');
     assert.equal(buttons[1].padding,'4px 12px 4px 6px');
-    assert.equal(buttons[1].background,'rgb(255, 255, 255)');
+    assert.equal(buttons[1].background,'rgb(235, 235, 235)');
     assert.ok(await menu.evaluate(element=>Math.abs(element.getBoundingClientRect().right-
       element.previousElementSibling.getBoundingClientRect().right)<=1));
     assert.ok(await menu.evaluate(element=>{

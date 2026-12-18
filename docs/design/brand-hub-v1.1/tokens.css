@@ -45,8 +45,8 @@
   --button-fill: #ebebeb;
   --button-fill-hover: #ddd;
   --button-fill-active: #d0d0d0;
-  --button-disabled-fill: #00000008;
-  --button-disabled-ink: #a6a6a6;
+  --button-disabled-fill: #f2f2f2;
+  --button-disabled-ink: #858585;
   --primary-button-highlight: radial-gradient(50% 50% at 50% 0%, #ffffff33, #ffffff00),
     radial-gradient(49.59% 37.11% at 50.41% 101.56%, #ffffff26, #ffffff00 66.46%);
   --primary-button-shadow: 0 1px .5px -.5px #00000021, 0 1px 2px -.5px #00000021,
@@ -54,7 +54,7 @@
     inset 0 0 4px 1px var(--cta), inset 0 0 4px 2px #ffffff1a, inset 0 0 12px -6px #ffffffbf;
   --primary-button-pressed-shadow: 0 1px .5px -.5px #00000021,
     inset 0 0 12px -6px #ffffffbf, inset 0 0 4px 2px #ffffff1a, inset 0 0 4px 1px var(--cta);
-  --page-button-shadow: 0 0 0 1px #00000012, 0 2px 20px #00000008,
+  --page-button-shadow: 0 2px 20px #00000008,
     0 5px 20px #00000008, 0 8px 60px #00000008;
   --panel-shadow: 0 0 2px #0000003d, 0 2px 12px #00000005,
     0 4px 16px #00000005, 0 4px 48px #00000005;

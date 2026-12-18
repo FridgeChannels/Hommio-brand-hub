@@ -162,7 +162,7 @@
     return row.source==='shopify'?'Available':row.status||'—';
   }
   function formalDay(value) {return window.WorkspaceTime.day(value)||'—';}
-  function shopifyCouponStatus(row,tokiBound) {
+  function shopifyCouponStatus(row,claimsClosed) {
     const now=Date.now();
     const startsAt=row.campaignStartsAt??row.startsAt;
     const endsAt=row.campaignEndsAt??row.endsAt;
@@ -172,7 +172,7 @@
     const availability=expired?'Expired':scheduled?'Scheduled':inactive?'Inactive':
       row.campaignStatus==='active'?'Active':row.campaignStatus==='draft'?'Draft':'—';
     const endLabel=endsAt&&!expired?' · Ends '+h(formalDay(endsAt)):'';
-    if(tokiBound)return '<div class="cp-coupon-status">'+H.badge('Closed to new claims')+
+    if(claimsClosed)return '<div class="cp-coupon-status">'+H.badge('Closed to new claims')+
       '<span class="muted">'+h(availability)+endLabel+'</span></div>';
     if(row.enabled===false||row.claimLimit===0)return H.badge('Unavailable');
     return availability==='—'?'—':H.badge(availability);
@@ -212,6 +212,7 @@
     const amazon=channel()==='amazon';
     const amazonResources=H.amazonResources;
     const tokiBound=formalCatalog?.tokiBound===true;
+    const claimsClosed=tokiBound||formalCatalog?.shopifyClaimsClosed===true;
     const actions=amazon?(amazonResources?.couponActions()||''):!formalCatalog?'':tokiBound?
       H.link('View membership','/brand/resources/membership'):
       formalCatalog.shop===null?H.link('Connect Shopify',shopifyConnectPath,{variant:'primary',provider:'shopify'}):
@@ -235,7 +236,7 @@
       const cells=amazon?[header,h(row.externalId),H.badge(formalStatus(row)),h(row.schedule||'—'),h(row.asins.join(', ')||'—'),'—']:
         [displayCodes(display),displayType(display),displayList(display?.details),
           couponSourceLabel(row.importSource==='excel'?'Excel':'Shopify'),displayList(unlockConditions(row),'cp-display-unlocks'),
-          shopifyCouponStatus(row,tokiBound),'<span data-coupon-usage="'+h(row.id)+'">'+h(usageLabel(formalCatalog.usage?.[row.id]))+'</span>'];
+          shopifyCouponStatus(row,claimsClosed),'<span data-coupon-usage="'+h(row.id)+'">'+h(usageLabel(formalCatalog.usage?.[row.id]))+'</span>'];
       return {...row,name:row.title,mockFields:[],cells};
     });
     for(const discount of amazonDiscounts){
@@ -248,6 +249,7 @@
     }
     const source=amazon?'<div class="cp-source">Current source <strong>'+couponSourceLabel('Amazon')+'</strong></div>':
       tokiBound?'<p class="setup-reminder">Toki manages new rewards. Previously issued Shopify coupons keep their original terms.</p>':
+      claimsClosed?'<p class="setup-reminder">Toki is disconnected. Customers can’t claim new Shopify coupons. Previously issued coupons keep their original terms.</p>':
         formalCatalog.shop===null?'<p class="setup-reminder">Connect a Shopify store to import coupons.</p>':'';
     const codeNotice=formalCatalog.shopifyCodeNotice||(formalCatalog.needsShopifyCodes?'Loading missing Shopify coupon codes…':'');
     return intro+notice+(amazon?amazonResources?.status(route)||'':'')+(codeNotice?'<p class="small muted" role="status">'+h(codeNotice)+'</p>':'')+

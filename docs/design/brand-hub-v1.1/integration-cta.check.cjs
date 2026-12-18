@@ -271,6 +271,24 @@ test('Shopify settings buttons use the same logo file as the Integrations card',
     const logo = card(page,'shopify').locator('img[data-provider-logo="shopify"]');
     const src = await logo.evaluate(async img => { await img.decode(); return img.currentSrc; });
     assert.equal(new URL(src).pathname,'/brand-ui-assets/shopify-logo.png');
+    const pixels = await logo.evaluate(img=>{
+      const canvas=document.createElement('canvas');
+      canvas.width=canvas.height=64;
+      const ctx=canvas.getContext('2d');
+      ctx.drawImage(img,0,0,64,64);
+      const {data}=ctx.getImageData(0,0,64,64);
+      let clear=0, white=0, green=0;
+      for(let i=0;i<data.length;i+=4){
+        const [r,g,b,a]=data.subarray(i,i+4);
+        if(a===0)clear++;
+        if(a>245 && Math.min(r,g,b)>240)white++;
+        if(a>245 && g>r+20 && g>b+30)green++;
+      }
+      return {clear,white,green};
+    });
+    assert.ok(pixels.clear>64*64*.3,'The area around the Shopify bag must be transparent');
+    assert.ok(pixels.white>90 && pixels.white<500,'Only the S should be solid white');
+    assert.ok(pixels.green>1000,'Keep the green shopping bag');
     await (await disconnected(page,'shopify')).click();
     const connect = page.getByRole('button',{name:'Connect Shopify',exact:true});
     await connect.waitFor();
@@ -344,4 +362,72 @@ test('Restricted users and unavailable status cannot send a disconnect request',
   } finally {
     await browser.close();
   }
+});
+
+test('Shopify DTC tracking aligns with setup steps and gives read-only values room', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({viewport:{width:1761,height:1433}});
+    page.setDefaultTimeout(3500);
+    const {providers} = await fixtures(page);
+    const shopify = {shopDomain:'fixture.myshopify.com',hasAccessToken:true,status:'active',shopName:'Fixture store'};
+    providers.shopify = {status:'connected',shop:shopify.shopDomain};
+    await page.route('**/api/brand-config?view=brand-hub-integrations',route=>route.fulfill({json:{shopify}}));
+    await page.route('**/api/admin/storefront?view=verified-domains',route=>route.fulfill({json:{domains:[]}}));
+    const utm = 'utm_source=hommio&utm_medium=nfc';
+    let value = utm;
+    await page.route('**/api/admin/tracking?*',route=>route.fulfill({json:{channel:'dtc',value,editable:false}}));
+    const field = page.locator('[data-live-tracking="dtc"]');
+    const panel = page.locator('section').filter({has:field});
+    const showValue = async () => {
+      await field.scrollIntoViewIfNeeded();
+      await panel.getByText(value,{exact:true}).waitFor();
+      return field.evaluate(el=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        const box = el.getBoundingClientRect();
+        resolve(box.top>=0 && box.bottom<=innerHeight ? performance.now() : Infinity);
+      }))));
+    };
+    await page.goto(origin+base+'/shopify?channel=dtc',{waitUntil:'domcontentloaded'});
+    const direct = await showValue();
+    for(const [width,zoom] of [[1761,1],[1280,1],[1920,1],[809,1],[1150,1.5]]) {
+      await page.setViewportSize({width,height:width===1761?1433:900});
+      await page.evaluate(factor=>{document.documentElement.style.zoom=factor;},zoom);
+      await field.scrollIntoViewIfNeeded();
+      const layout = await panel.evaluate(el=>{
+        const box = selector=>el.querySelector(selector).getBoundingClientRect();
+        const heading=box('h2'), desc=box('p'), facts=box('dl'), value=box('dd');
+        const step=document.querySelector('.in-config-section h2').getBoundingClientRect();
+        const [utm,channel,access]=Array.from(el.querySelectorAll('dl > div'),node=>node.getBoundingClientRect());
+        return {
+          inset:[...['Top','Right','Bottom','Left'].map(side=>getComputedStyle(el.querySelector('dl'))['padding'+side])],
+          aligned:[heading.left,desc.left,facts.left].every(x=>Math.abs(x-step.left)<1),
+          titleGap:desc.top-heading.bottom, fieldGap:facts.top-desc.bottom,
+          shadow:getComputedStyle(el).boxShadow, fullWidth:utm.width>=facts.width*.8,
+          wrapped:channel.top>=utm.bottom && Math.abs(channel.top-access.top)<1,
+          singleLine:value.height<=parseFloat(getComputedStyle(el.querySelector('dd')).lineHeight)*Number(getComputedStyle(document.documentElement).zoom)+1,
+          fits:el.scrollWidth<=el.clientWidth && document.documentElement.scrollWidth<=innerWidth,
+        };
+      });
+      assert.deepEqual(layout.inset,Array(4).fill('20px'),'Tracking data needs card padding on all sides');
+      assert.ok(layout.aligned && layout.shadow==='none');
+      assert.ok(layout.titleGap>=4*zoom && layout.titleGap<=8*zoom && layout.fieldGap>=16*zoom);
+      assert.ok(layout.fits && layout.singleLine,JSON.stringify({width,zoom,layout}));
+      if(width===809 || zoom>1)assert.ok(layout.wrapped && layout.fullWidth);
+      else assert.ok(!layout.wrapped);
+    }
+    await page.evaluate(()=>{document.documentElement.style.zoom=1;});
+    await page.goto(origin+base+'?channel=dtc');
+    const link=await revealAction(card(page,'shopify'),'link','Shopify settings');
+    await link.evaluate(el=>el.addEventListener('click',()=>performance.mark('settings-click'),{once:true}));
+    await link.click();
+    const switched=await showValue()-await page.evaluate(()=>performance.getEntriesByName('settings-click')[0].startTime);
+    assert.ok(direct<1000 && switched<1000);
+    console.log('DTC tracking direct/switch (ms)',Math.round(direct),Math.round(switched));
+    value=utm+'&utm_campaign='+'a'.repeat(130);
+    await page.setViewportSize({width:809,height:900});
+    await page.reload();
+    await showValue();
+    assert.ok(await field.evaluate(el=>el.scrollWidth<=el.clientWidth && document.documentElement.scrollWidth<=innerWidth));
+    assert.equal(await panel.locator('input,textarea,a,button').count(),0);
+  } finally { await browser.close(); }
 });

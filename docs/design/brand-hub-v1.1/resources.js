@@ -379,7 +379,8 @@
       '<div class="res-product-sync-store"><span class="res-product-sync-logo">'+H.providerLogo('shopify',{card:true})+'</span>'+
       '<div class="res-product-sync-identity"><strong>'+h(shop||'Shopify store')+'</strong>'+
       (shop?'<small><span>Shopify</span>'+domain+'</small>':'')+'</div></div>'+
-      badge(shop?'Connected':'Not connected')+'</div><p>'+h(description)+'</p>'+
+      badge(shop?'Connected':'Not connected')+'</div><p class="muted" role="status">'+h(description)+'</p>'+
+      errorBox('res-preview-error')+
       (sample?tag('Example Shopify store and simulated catalog feed.'):'')+'</div>';
     const next=shop?button('Review import','res-import-review',{variant:'primary'}):connectLink('shopify','Connect Shopify');
     H.dialog('Sync products',body,button('Cancel','res-close')+next);
@@ -434,14 +435,31 @@
 
   H.action('res-import-review',async el=>{
     if(liveData){
+      const dialog=el.closest('dialog');
+      const status=dialog.querySelector('.res-product-sync [role="status"]');
+      dialog.querySelector('#res-preview-error').hidden=true;
+      status.className='ui-notice info';
+      status.hidden=false;
+      status.textContent='Loading products from Shopify…';
       el.disabled=true;
+      el.setAttribute('aria-busy','true');
       try {
         const result=await catalogRequest({action:'preview'});
-        if(!el.isConnected||!document.getElementById('overlay').open)return;
+        if(!el.isConnected||!dialog.open)return;
+        if(!Array.isArray(result?.products))throw new Error('The server returned an invalid response.');
         catalogReview=result;
         showProductImportReview(result.products);
-      } catch(err) { if(el.isConnected) H.toast(err.message); }
-      finally { el.disabled=false; }
+      } catch(err) {
+        if(!el.isConnected||!dialog.open)return;
+        const reason=err instanceof TypeError?'Check your network connection and try again.':
+          err instanceof SyntaxError?'The server returned an invalid response.':err.message;
+        status.hidden=true;
+        el.textContent='Try again';
+        error('res-preview-error','Could not load products from Shopify. '+reason);
+      } finally {
+        el.removeAttribute('aria-busy');
+        el.disabled=false;
+      }
       return;
     }
 

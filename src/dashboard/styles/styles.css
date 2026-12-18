@@ -766,10 +766,6 @@ main {
   height: 40px;
   display: grid;
   place-items: center;
-  border: 1px solid var(--line-2);
-  border-radius: 8px;
-  background: var(--bg-sunken);
-  color: var(--ink-2);
 }
 .discount-connection-icon svg {
   width: 18px;

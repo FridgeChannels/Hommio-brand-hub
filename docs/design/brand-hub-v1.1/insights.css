@@ -54,7 +54,8 @@
 .in-analytics-table table{min-width:28rem;width:100%;font-variant-numeric:tabular-nums}
 .in-analytics-table th[data-numeric],.in-analytics-table td[data-numeric]{text-align:right}
 .in-analytics-table :is(td,th)[data-numeric]{white-space:nowrap}
-.in-sort-trigger{border:0;background:transparent;color:inherit;padding:var(--space-1) 0;font:inherit;text-align:inherit;cursor:pointer}
+.in-sort-trigger{border:0;border-radius:var(--radius-sm);background:var(--control-hover);color:inherit;padding:var(--space-1) var(--space-2);font:inherit;text-align:inherit;cursor:pointer}
+.in-sort-trigger:is(:hover,:focus-visible){background:var(--control-selected)}
 .in-sort-trigger span::after{content:"↕";margin-inline-start:var(--space-1);opacity:.6}
 .in-analytics-table [aria-sort="ascending"] .in-sort-trigger span::after{content:"↑";opacity:1}
 .in-analytics-table [aria-sort="descending"] .in-sort-trigger span::after{content:"↓";opacity:1}
@@ -135,7 +136,7 @@
 @media(max-width:1100px){.in-providers{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.in-providers{grid-template-columns:1fr}.in-provider ul{min-height:0}}
 /* Reuse the repository’s provider artwork. Embedded for the offline design handoff. */
-.in-logo-shopify{font-size:0;background-image:url("data:image/webp;base64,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");background-size:31px;background-position:center;background-repeat:no-repeat;}
+.in-logo-shopify{font-size:0;background:transparent url("./shopify-logo.png") center/contain no-repeat}
 .in-logo-klaviyo{font-size:0;background-image:url("data:image/webp;base64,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");background-size:62px;background-position:center;background-repeat:no-repeat;width:70px;}
 .in-logo-toki{font-size:0;background-image:url("data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjgiIGhlaWdodD0iMjgiIHZpZXdCb3g9IjAgMCAyOCAyOCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KICA8cGF0aCBkPSJNMjEuODA0IDI4QzE5Ljk3NyAyOCAxOC4zODMgMjcuMDI3MyAxNy4zMjA0IDI2LjM2MDdDMTYuMTM4NSAyNS42NzIxIDE1LjEwMyAyNS4wMzI4IDEzLjg5NCAyNS4wMzI4QzEyLjY4NSAyNS4wMzI4IDExLjY1NSAyNS42NzIxIDEwLjQ2NzcgMjYuMzgyNUM4LjY1Njg3IDI3LjQ3NTQgNS4yOTAxMSAyOS41MzAxIDEuODg1NCAyNi4wOTg0Qy0xLjUxOTMgMjIuNjY2NyAwLjUxMzc2MiAxOS4yNjc3IDEuNjAzNDkgMTcuNDc1NEMyLjMyNDU1IDE2LjI3ODcgMi45NDI2IDE1LjI0MDQgMi45NDI2IDE0LjAyMThDMi45NDI2IDEyLjgwMzIgMi4zMjQ1NSAxMS43NjUgMS42MDM0OSAxMC41NjgzQzAuNTE5MTg0IDguNzQzMTIgLTEuNTE5MyA1LjM0OTY2IDEuODg1NCAxLjkxNzk2QzUuMjkwMTEgLTEuNTEzNzQgOC42NTY4NyAwLjUzNTQ0MiAxMC40Njc3IDEuNjI4MzRDMTEuNjU1IDIuMzU1MTIgMTIuNjc5NiAyLjk3ODA3IDEzLjg5NCAyLjk3ODA3QzE1LjEwODUgMi45NzgwNyAxNi4xMzg1IDIuMzMzMjYgMTcuMzIwNCAxLjYyODM0QzE5LjEyNTggMC41MzU0NDIgMjIuNDkyNiAtMS41NDEwNyAyNS44OTczIDEuODkwNjRDMjkuMTk5IDUuMjIzOTggMjcuMDc5MSA4LjU5NTU3IDI1Ljk0MDYgMTAuNDA0M0MyNC45OTE5IDExLjkxMjUgMjQuNTY5IDEyLjcxNTggMjQuNzkxMyAxMy41OTU2QzI1LjE2MTggMTQuOTM0MiAyNS43MzAyIDE2LjIwOSAyNi40Nzc0IDE3LjM3N0MyNy42NzAxIDE5LjQxNTMgMjkuNDY0NiAyMi40OTczIDI1Ljg5NzMgMjYuMTIwMkMyNS4zNzcyIDI2LjY5NzEgMjQuNzQ2MiAyNy4xNjEzIDI0LjA0MjUgMjcuNDg0NEMyMy4zMzg4IDI3LjgwNzYgMjIuNTc3MSAyNy45ODMgMjEuODA0IDI4Wk0xMy44OTQgMTkuNTY4M0MxNi42MDQ4IDE5LjU2ODMgMTguNjQzMyAyMC44MDMzIDIwLjEyMzQgMjEuNzA0OUMyMC42MTk0IDIyLjAzNTkgMjEuMTQ4MSAyMi4zMTQyIDIxLjcwMSAyMi41MzU1QzIxLjgzNSAyMi40NSAyMS45NTg3IDIyLjM0OTEgMjIuMDY5NyAyMi4yMzVDMjIuMjY0NyAyMi4wNTEgMjIuNDM0MyAyMS44NDE1IDIyLjU3MzkgMjEuNjEyQzIyLjM2MjggMjEuMTAxOSAyMi4xMDcgMjAuNjExOCAyMS44MDk0IDIwLjE0NzVDMjAuNzk4NCAxOC41MzE4IDIwLjAzMjggMTYuNzcyOCAxOS41Mzc4IDE0LjkyODlDMTguNzI0NiAxMS42ODMgMjAuMzE4NSA5LjE1Mjk1IDIxLjM3MDMgNy40ODA4MkMyMS43MDIxIDYuOTkyNzkgMjEuOTg4OCA2LjQ3NTE0IDIyLjIyNjkgNS45MzQzNkMyMi4xNzg4IDUuODcwNTQgMjIuMTI2MyA1LjgxMDI3IDIyLjA2OTcgNS43NTQwNEMyMS45NTgxIDUuNjM4OTIgMjEuODM0NSA1LjUzNjMyIDIxLjcwMSA1LjQ0ODAyQzIxLjE0OCA1LjY3MTM3IDIwLjYxOTQgNS45NTE1NCAyMC4xMjM0IDYuMjg0MDlDMTguNjQzMyA3LjE4NTczIDE2LjYxNTYgOC40MjA3MSAxMy44OTQgOC40MjA3MUMxMS4xNzI0IDguNDIwNzEgOS4xNDQ4IDcuMTg1NzMgNy42NjQ3MyA2LjI4NDA5QzcuMTY4NDkgNS45NTM0MyA2LjYzOTgyIDUuNjc1MSA2LjA4NzA3IDUuNDUzNDlDNS44MjE2OSA1LjYzMzUgNS41OTM0IDUuODYzNiA1LjQxNDgxIDYuMTMxMDlDNS42MzY0IDYuNjg4NDUgNS45MTQzNiA3LjIyMTMxIDYuMjQ0MyA3LjcyMTI2QzcuMTM4ODQgOS4yMTMwNiA4LjM2NDExIDExLjI1NjggOC4zNjQxMSAxNEM4LjM2NDExIDE2Ljc0MzEgNy4xMzg4NCAxOC43ODY5IDYuMjQ0MyAyMC4yNzg3QzUuOTE1NjcgMjAuNzcxNyA1LjYzNzczIDIxLjI5NzIgNS40MTQ4MSAyMS44NDdDNS41MDI0MSAyMS45ODE1IDUuNjA0MiAyMi4xMDYxIDUuNzE4NDEgMjIuMjE4NkM1LjgyODE5IDIyLjMzNDEgNS45NTIwNyAyMi40MzUgNi4wODcwNyAyMi41MTkxQzYuNjM5OTggMjIuMjk3OSA3LjE2ODY5IDIyLjAxOTUgNy42NjQ3MyAyMS42ODg1QzkuMTQ0OCAyMC44MDMzIDExLjE3MjQgMTkuNTY4MyAxMy44OTQgMTkuNTY4M1oiIGZpbGw9IiNmZDRiMDEiLz4KPC9zdmc+Cg==");background-size:26px;background-position:center;background-repeat:no-repeat;}
 
@@ -172,8 +173,7 @@ main:has(>.in-provider-config) .page-head>p{font-size:13px}
   color:var(--config-ink);
   font:400 14px/1.5 var(--sans);
 }
-.in-config-section + .in-config-section,
-.in-provider-config > .panel{
+.in-config-section + .in-config-section{
   margin-top:36px;
   padding-top:36px;
 }
@@ -230,8 +230,35 @@ main:has(>.in-provider-config) .page-head>p{font-size:13px}
 .in-config-store{color:var(--muted);overflow-wrap:anywhere}
 .in-config-account{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:0}
 .in-config-account dd{margin:6px 0 0;padding:9px 0;color:var(--config-secondary);font-size:15px;overflow-wrap:anywhere}
-.in-provider-config > .panel{border-inline:0;border-bottom:0;border-radius:0;background:transparent}
-.in-provider-config > .panel > :is(.panel-head,.panel-body){padding-inline:0}
+
+/* Shopify tracking shares the step alignment. Only the read-only values form a card. */
+.in-provider-config > .panel{
+  container:shopify-tracking / inline-size;
+  margin-block-start:var(--space-12);
+  background:transparent;
+  box-shadow:none;
+}
+.in-provider-config > .panel > .panel-head{padding:0;min-height:0}
+.in-provider-config > .panel > .panel-body{
+  padding:6px 0 0;
+  gap:var(--space-5);
+}
+.in-provider-config > .panel > .panel-body > p{color:var(--config-secondary)}
+.in-provider-config > .panel .in-facts{
+  padding:var(--space-5);
+  background:var(--surface);
+  border-radius:var(--radius-panel);
+  box-shadow:var(--panel-shadow);
+  grid-template-columns:minmax(0,3fr) repeat(2,minmax(0,1fr));
+  column-gap:var(--space-6);
+}
+.in-provider-config [data-tracking-value]{
+  font:var(--weight-medium) var(--text-small)/var(--leading-body) var(--config-mono);
+}
+@container shopify-tracking (max-width:38rem){
+  .in-provider-config > .panel .in-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .in-provider-config > .panel .in-facts > :first-child{grid-column:1 / -1}
+}
 @media(max-width:700px){.in-config-account{grid-template-columns:1fr}}
 
 /* Segment coupon allocation */

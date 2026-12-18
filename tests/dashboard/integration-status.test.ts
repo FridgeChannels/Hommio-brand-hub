@@ -65,7 +65,7 @@ it("exposes only configured DTC facts for the real tenant and uses read-only que
   rows.hommio_integration = [
     { customer_id: 824, provider: "toki", status: "rejected", checked_at: "2026-12-02T00:00:00Z" },
     { customer_id: 824, provider: "recharge", status: "ready" },
-    { customer_id: 5, provider: "toki", status: "ready" },
+    { customer_id: 5, provider: "toki", status: "ready", secret_ref: "stored-ref" },
   ];
   const result = await read();
   expect(result.status).toBe(200);
@@ -111,7 +111,7 @@ it("shows verified Amazon credentials only for the current tenant and marketplac
 
 it("isolates provider failures and reads only the requested provider for details", async () => {
   unavailableTable = "customer_klaviyo_config";
-  rows.hommio_integration = [{ customer_id: 824, provider: "toki", status: "ready" }];
+  rows.hommio_integration = [{ customer_id: 824, provider: "toki", status: "ready", secret_ref: "stored-ref" }];
   expect((await read()).body).toEqual({ channel: "dtc", providers: {
     shopify: { status: "disconnected", shop: "" },
     klaviyo: { status: "unknown" },
@@ -136,7 +136,7 @@ it("reads only the real Shopify and Toki prerequisites for the DTC Membership wo
   rows.customer_shopify_config = [
     { customer_id: 824, shop_domain: "qa.myshopify.com", access_token_ref: "current-ref", status: "active" },
   ];
-  rows.hommio_integration = [{ customer_id: 5, provider: "toki", status: "ready" }];
+  rows.hommio_integration = [{ customer_id: 5, provider: "toki", status: "ready", secret_ref: "stored-ref" }];
   expect((await read("channel=dtc&view=membership")).body).toEqual({ channel: "dtc", providers: {
     shopify: { status: "connected", shop: "qa.myshopify.com" }, toki: { status: "disconnected" },
   } });
@@ -175,7 +175,7 @@ it("joins the stored Shopify domain to the verified brand identity in the first 
 
 it("reads the active same-shop membership directory and exposes configured benefits even before the first member visit",async()=>{
   rows.customer_shopify_config=[{customer_id:824,shop_domain:"qa.myshopify.com",access_token_ref:"current",status:"active"}];
-  rows.hommio_integration=[{customer_id:824,provider:"toki",status:"ready",toki_shop_domain:"qa.myshopify.com"}];
+  rows.hommio_integration=[{customer_id:824,provider:"toki",status:"ready",secret_ref:"stored-ref",toki_shop_domain:"qa.myshopify.com"}];
   rows.hommio_toki_membership=[{customer_id:824,tier_id:"gold",name:"Gold",benefits:["Free shipping"]}];
   expect((await read("channel=dtc&view=membership")).body).toMatchObject({membershipLevels:[{tier_id:"gold",name:"Gold",benefits:["Free shipping"]}]});
   const query=requests.find(r=>r.table==="hommio_toki_membership")?.url.searchParams;
@@ -185,7 +185,7 @@ it("reads the active same-shop membership directory and exposes configured benef
 
 it("checks the Shopify credential and reads same-shop levels concurrently in one Membership response", async () => {
   rows.customer_shopify_config = [{ customer_id: 824, shop_domain: "qa.myshopify.com", access_token_ref: "current", status: "active" }];
-  rows.hommio_integration = [{ customer_id: 824, provider: "toki", status: "ready", toki_shop_domain: "qa.myshopify.com" }];
+  rows.hommio_integration = [{ customer_id: 824, provider: "toki", status: "ready", secret_ref: "stored-ref", toki_shop_domain: "qa.myshopify.com" }];
   rows.hommio_toki_membership = [{ customer_id: 824, name: "Gold" }];
   let finishCheck!: (exists: boolean) => void;
   hasSecret.mockImplementationOnce(() => new Promise<boolean>(resolve => { finishCheck = resolve; }));
@@ -219,7 +219,17 @@ it("checks the Shopify credential and reads same-shop levels concurrently in one
 
 it("reports an authorization renewal to Membership without showing stale tiers",async()=>{
   rows.customer_shopify_config=[{customer_id:824,shop_domain:"qa.myshopify.com",access_token_ref:"current",status:"active"}];
-  rows.hommio_integration=[{customer_id:824,provider:"toki",status:"ready",toki_shop_domain:"qa.myshopify.com",toki_reauthorization_required:true}];
+  rows.hommio_integration=[{customer_id:824,provider:"toki",status:"ready",secret_ref:"stored-ref",toki_shop_domain:"qa.myshopify.com",toki_reauthorization_required:true}];
   expect((await read("channel=dtc&view=membership")).body.providers.toki.status).toBe("refresh_required");
   expect(requests.some(row=>row.table==="hommio_toki_membership")).toBe(false);
+});
+
+it("distinguishes a detached Toki program from an expired authorization without exposing the reference", async () => {
+  const query = "channel=dtc&provider=toki";
+  const program = { customer_id: 824, provider: "toki", status: "ready", toki_reauthorization_required: true };
+  rows.hommio_integration = [{...program, secret_ref: null}];
+  expect((await read(query)).body).toEqual({ channel: "dtc", providers: { toki: {status: "disconnected"} } });
+  expect(requests[0].url.searchParams.get("select")?.split(",")).toContain("secret_ref");
+  rows.hommio_integration = [{...program, secret_ref: "stored-ref"}];
+  expect((await read(query)).body).toEqual({ channel: "dtc", providers: { toki: {status: "refresh_required"} } });
 });

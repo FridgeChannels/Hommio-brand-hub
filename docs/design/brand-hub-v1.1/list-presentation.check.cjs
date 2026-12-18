@@ -105,6 +105,108 @@ test('business lists name the object that could not load and retry the read',()=
 
 const statusViewports = [[809,1],[1130,1],[1440,1],[1920,1],[1150,1.5]];
 
+test('Shopify product preview shows progress, explains failures in the dialog and retries without importing',()=>openLists(async (page,go)=>{
+  const requests=[];
+  const reason='Shopify denied catalog access. Check the app\'s product permissions.';
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  let attempts=0;
+  await page.route('**/api/admin/products?*',async route=>{
+    if(route.request().method()!=='POST')return route.fallback();
+    const {action}=route.request().postDataJSON();
+    requests.push(action);
+    if(action==='source')return route.fulfill({json:{shop:'My Store'}});
+    assert.equal(action,'preview');
+    attempts++;
+    if(attempts===1){
+      await pending;
+      return route.fulfill({status:400,json:{error:reason}});
+    }
+    if(attempts===2)return route.abort('internetdisconnected');
+    if(attempts===3)return route.fulfill({status:502,contentType:'text/html',body:'<h1>Bad gateway</h1>'});
+    return route.fulfill({json:{revision:'current',products:[{id:'new',title:'Lemon tea',status:'active'}]}});
+  });
+  await go('resources/products');
+  await page.getByRole('button',{name:'Sync products'}).click();
+  const dialog=page.getByRole('dialog',{name:'Sync products'});
+  const review=dialog.getByRole('button',{name:'Review import'});
+  const loading=dialog.getByRole('status').filter({hasText:/Loading products from Shopify/});
+  const alert=dialog.getByRole('alert');
+  const retry=dialog.getByRole('button',{name:'Try again'});
+  const cancel=dialog.getByRole('button',{name:'Cancel'});
+  const fits=async locator=>assert.ok(await locator.evaluate(el=>{
+    const rect=el.getBoundingClientRect();
+    return rect.left>=0&&rect.right<=innerWidth+1&&rect.top>=0&&rect.bottom<=innerHeight+1&&el.scrollWidth<=el.clientWidth+1;
+  }));
+  await review.click();
+  try{
+    assert.ok(await loading.isVisible(),'Show the Shopify read in the open dialog immediately');
+    assert.ok(await review.isDisabled());
+    assert.equal(await review.getAttribute('aria-busy'),'true');
+    assert.ok(await cancel.isEnabled());
+    assert.ok(await dialog.getByText('My Store',{exact:true}).isVisible());
+    await fits(loading);
+  }finally{release();}
+  await alert.waitFor();
+  assert.match(await alert.innerText(),/Shopify denied catalog access\. Check the app's product permissions\./);
+  assert.ok(await loading.isHidden());
+  assert.ok(await retry.isEnabled());
+  assert.equal(await retry.getAttribute('aria-busy'),null);
+  assert.ok(await page.locator('#feedback.visible').isHidden());
+  for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]){
+    await page.setViewportSize({width,height:720});
+    await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+    for(const item of [alert,retry,cancel])await fits(item);
+  }
+  await retry.click();
+  await alert.filter({hasText:/connection/i}).waitFor();
+  await retry.click();
+  await alert.filter({hasText:/invalid response/i}).waitFor();
+  const started=performance.now();
+  await retry.click();
+  const preview=page.getByRole('dialog',{name:'Review import'});
+  const candidate=preview.getByRole('checkbox',{name:'Lemon tea'});
+  await candidate.waitFor();
+  await candidate.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  const elapsed=Math.round(performance.now()-started);
+  console.log('First Shopify preview candidate after retry: '+elapsed+' ms');
+  assert.ok(elapsed<1000);
+  assert.ok(await preview.getByRole('alert').isHidden());
+  assert.ok(await candidate.isChecked());
+  await candidate.uncheck();
+  assert.equal(await candidate.isChecked(),false);
+  assert.deepEqual(requests,['source','preview','preview','preview','preview']);
+}));
+
+test('Shopify product preview ignores a late error after cancel and reopen',()=>openLists(async (page,go)=>{
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  await page.route('**/api/admin/products?*',async route=>{
+    if(route.request().method()!=='POST')return route.fallback();
+    const {action}=route.request().postDataJSON();
+    if(action==='source')return route.fulfill({json:{shop:'My Store'}});
+    assert.equal(action,'preview');
+    await pending;
+    return route.fulfill({status:400,json:{error:'Old preview failure'}});
+  });
+  await go('resources/products');
+  const sync=page.getByRole('button',{name:'Sync products'});
+  const dialog=page.getByRole('dialog',{name:'Sync products'});
+  const review=dialog.getByRole('button',{name:'Review import'});
+  await sync.click();
+  const response=page.waitForResponse(r=>r.url().includes('/api/admin/products?')&&r.status()===400);
+  await review.click();
+  await dialog.getByRole('button',{name:'Cancel'}).click();
+  await sync.click();
+  await review.waitFor();
+  release();
+  await (await response).finished();
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  assert.ok(await review.isEnabled());
+  assert.ok(await dialog.getByRole('alert').isHidden());
+  assert.ok(await page.getByText('Old preview failure').isHidden());
+}));
+
 test('Shopify product sync identifies the connected store and reviews before importing',()=>openLists(async (page,go)=>{
   const requests=[];
   let source={shop:'My Store',shopDomain:'example-catalog.myshopify.com',storefrontDomain:'shop.example.com'};
@@ -136,6 +238,11 @@ test('Shopify product sync identifies the connected store and reviews before imp
   await review.waitFor();
   assert.equal(await store.count(),1,'The source and connection share one store card');
   assert.equal(await store.locator('[data-provider-logo="shopify"]').count(),1);
+  const tile=await store.locator('[data-provider-logo="shopify"]').evaluate(img=>{
+    const style=getComputedStyle(img.parentElement);
+    return {background:style.backgroundColor,border:style.borderWidth};
+  });
+  assert.deepEqual(tile,{background:'rgba(0, 0, 0, 0)',border:'0px'},'The store logo has no separate tile');
   assert.equal(await store.getByText('My Store',{exact:true}).count(),1);
   assert.equal(await store.getByText('shop.example.com',{exact:true}).count(),1);
   assert.equal(await store.getByText('example-catalog.myshopify.com',{exact:true}).count(),0);
@@ -1330,6 +1437,41 @@ test('Shopify import preserves cached selection and distinguishes temporary fail
   assert.ok(await page.getByText('LIVE-SHIP',{exact:true}).isVisible());
   assert.equal(await page.getByRole('button',{name:'Reconnect Shopify',exact:true}).count(),0);
 },{width:809,height:749}));
+
+test('Shopify import buttons have visible fills before interaction and stay disabled on an expired grant',()=>openLists(async (page,go)=>{
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.route('**/api/admin/coupons/imports?*',route=>route.request().method()==='GET'
+    ?route.fulfill({json:{canWrite:true,shopifyBound:true,campaigns:[
+      {id:'discount-1',title:'Saved discount',shopifyDisplay:{codes:['SHIP-FIRST'],type:'Free shipping'}}
+    ]}})
+    :route.fulfill({status:409,json:{code:'shopify_reauthorization_required',canReconnect:false,
+      error:'Shopify authorization must be renewed. This workspace is not configured for reconnection.'}}));
+  await go('resources/rewards/import/shopify');
+  const main=page.locator('main');
+  await main.getByText('SHIP-FIRST',{exact:true}).waitFor();
+  const sync=main.getByRole('button',{name:'Sync coupons',exact:true});
+  const fill=locator=>locator.evaluate(el=>getComputedStyle(el).backgroundColor);
+  const secondary='rgb(235, 235, 235)';
+  assert.ok(await sync.isEnabled());
+  assert.equal(await fill(sync),secondary);
+  assert.equal(await fill(main.getByRole('link',{name:'Back to Coupons'})),secondary);
+  assert.equal(await fill(main.getByRole('link',{name:'Cancel'})),secondary);
+  const clear=await page.locator('button:enabled:visible, a.btn:visible, a.icon-btn:visible').evaluateAll(controls=>
+    controls.filter(el=>['rgba(0, 0, 0, 0)','rgb(255, 255, 255)'].includes(getComputedStyle(el).backgroundColor))
+      .map(el=>el.getAttribute('aria-label')||el.textContent.trim()));
+  assert.deepEqual(clear,[]);
+  await sync.hover();
+  assert.equal(await fill(sync),'rgb(221, 221, 221)');
+  await page.mouse.down();
+  assert.equal(await fill(sync),'rgb(208, 208, 208)');
+  await page.mouse.up();
+  await main.getByRole('alert').getByText(/authorization must be renewed/).waitFor();
+  assert.ok(await sync.isDisabled());
+  assert.equal(await fill(sync),'rgb(242, 242, 242)');
+  assert.ok(await main.getByRole('button',{name:'Confirm import'}).isDisabled());
+  await main.getByRole('link',{name:'Cancel'}).click();
+  await page.getByRole('heading',{name:'Coupons',exact:true}).waitFor();
+},{width:1761,height:900},true));
 
 test('Shopify import actions fit desktop and zoom and the first candidate paints within one second',()=>openLists(async (page,go)=>{
   await page.route('**/api/admin/coupons/imports?*',route=>route.fulfill({json:{

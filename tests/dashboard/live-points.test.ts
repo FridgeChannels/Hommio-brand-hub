@@ -17,6 +17,7 @@ let migrated: boolean;
 let allActionsMigrated: boolean;
 let tapActionsMigrated: boolean;
 let tokiBound: boolean;
+let tokiDetached: boolean;
 let extraActionDefinitions: {key:string;label:string;active:boolean}[];
 const coupon = { id:"eligible",channel:"dtc",source:"shopify",title:"Real offer",externalId:"shopify-store-offer",enabled:true,
   unlocks:[{ conditionKey:"points",audience:"everyone",points:50,writable:true }] };
@@ -27,6 +28,7 @@ beforeEach(() => {
   allActionsMigrated = true;
   tapActionsMigrated = false;
   tokiBound = false;
+  tokiDetached = false;
   extraActionDefinitions = [];
   mocks.customer.mockReset().mockResolvedValue(824);
   mocks.writable.mockReset().mockResolvedValue(undefined);
@@ -54,11 +56,11 @@ beforeEach(() => {
         {action_key:"add_shopping_item",points:5,enabled:true,max_points:19,max_completions_per_day:2}]);
     }
     if(url.pathname.endsWith("/hommio_integration")&&url.searchParams.get("customer_id")==="eq.824")
-      return Response.json(tokiBound?[{status:"ready"}]:[]);
+      return Response.json(tokiBound || tokiDetached ? [{status:"ready",secret_ref:tokiDetached?null:"stored-ref"}] : []);
     if(url.pathname.endsWith("/fc_coupon_campaign")&&url.searchParams.get("customer_id")==="eq.824")return Response.json([
       {campaign_id:"old-campaign",discount_type:"percentage",value:15,local_codes:[{code:"OLDER"}]},
     ]);
-    if(url.pathname.endsWith("/hommio_points_provider")&&url.searchParams.get("customer_id")==="eq.824")return Response.json([]);
+    if(url.pathname.endsWith("/hommio_points_provider")&&url.searchParams.get("customer_id")==="eq.824")return Response.json(tokiDetached?[{provider:"toki"}]:[]);
     if(url.pathname.endsWith("/rpc/hommio_points_survey_rewards")){
       expect(JSON.parse(String(init?.body))).toEqual({p_customer:824});
       return Response.json([{id:surveyId,title:"Favorite flavor",revision:3,phase:"Draft",editable:true,points:null,maxPoints:null}]);
@@ -232,4 +234,14 @@ it("lists active catalog entries with earning capability and hides inactive and 
   for(const key of ["monthly_nfc_goal","first_subscription"]) {
     expect(result).not.toMatchObject({actions:expect.arrayContaining([expect.objectContaining({key})])});
   }
+});
+
+it("keeps the locked balance source without switching the sidebar back to Membership after detachment", async () => {
+  tokiDetached = true;
+  expect(await read("dtc","GET",{},"earning")).toMatchObject({status:200,result:{
+    balanceSource:"toki",tokiConnected:false,actions:expect.arrayContaining([expect.objectContaining({key:"open_card",writable:false})]),
+  }});
+  expect(hits.filter(url=>url.pathname.includes("/rpc/")).map(url=>url.pathname)).toEqual([]);
+  expect(await read("dtc","GET",{},"redemption")).toMatchObject({status:200,result:{tokiConnected:false,coupons:[]}});
+  expect(mocks.catalog).not.toHaveBeenCalled();
 });
