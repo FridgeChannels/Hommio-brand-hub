@@ -6686,3 +6686,9 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 用户要求提交并推送修复、更新服务器。预检 B01 普通卡和模拟入口单独提供页面，保留其他品牌默认页面、API 与采集配置。将消费者模拟保护和本次修复分开提交。发布前复跑 102 项 Quikr、类型检查和 2 项模拟访问检查通过。并发 Chrome 首轮 3/5，另两项在按键和点击时达到 22 秒超时，按相同用例串行复核。
 
 - 2026-12-21 · H06b 发布复验 80642da。相同 Chrome 用例单线程 5/5，消费者 main 已推送 db2baf6 与 80642da。普通首卡和模拟构建按原配置分开，备用服务各校验 63 个文件，旧资源与模拟限制通过。切换当下配置相等断言一次未通过，随后两次检查运行配置均与磁盘一致，备份差异仅为原首卡页面、资源和模拟上游。公网样式首次连接中断后重验 9/9。B01 实际输入原题得到 4 个商品链接，刷新保留。语音为本地受控测试，未复验真人麦克风。新增 docs/intelligence/quikr-live-flow.md 记录模型、开关和前后台处理差异。
+
+### 2026-12-21 · H06b 消费者提示排查
+
+- B01 使用中看到 Original storage could not be checked for this session。核对 useQuikrArchive、CardQuikr、useVoiceInput、VoiceRecording 及其他入口。之前的技术状态持久显示和底层异常直出安排由本次需求取代，更新浏览器网络错误的期望文案，必须继续检查可重试和保留草稿。
+- H06b 提示红测。Chrome 4/4 复现检查失败、响应无法解析、提交两次仍未确认、识别网络技术文案。单独模拟设备异常 1/1 复现页面直接显示 device driver detail。位于消费者 tests/card-quikr.spec.ts，均为本机受控请求。
+- 2026-12-21 · H06b 提示修复 8ca0a32。useQuikrArchive.ts 和 CardQuikr.tsx 移除两处内部留档诊断的展示，不改重试和授权。useVoiceInput.ts 限制设备和服务异常为可执行说明，保留权限提示。node --test checks/quikr-*.test.mjs 102/102、tsc --noEmit、Chrome 10/10 通过。首卡及模拟入口各验 63 个资产，公网 9 项通过，正式浏览器刷新保留四个结果且未见留档警告。其他入口仅盘点，详见 quikr-live-flow.md。
