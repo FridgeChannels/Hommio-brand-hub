@@ -39,8 +39,11 @@ test('first coupon thresholds use the existing atomic transaction', async () => 
     await db.query('update hommio_coupon set enabled=false where id=$1',[b]);
     await assert.rejects(() => save([{id:b,expected:null,points:0}]));
     assert.deepEqual((await db.query('select enabled from hommio_coupon where id=$1',[b])).rows,[{enabled:false}]);
+    await save([{id:a,expected:120,points:0}]);
+    assert.deepEqual((await db.query('select points from hommio_coupon_unlock where coupon_id=$1',[a])).rows,[{points:0}]);
+    assert.deepEqual((await db.query('select enabled from hommio_coupon where id=$1',[a])).rows,[{enabled:true}]);
     await db.exec("insert into hommio_integration values (1,'toki','ready')");
-    await assert.rejects(() => save([{id:a,expected:120,points:130}]));
-    assert.deepEqual((await db.query('select points from hommio_coupon_unlock order by coupon_id')).rows,[{points:120},{points:0}]);
+    await assert.rejects(() => save([{id:a,expected:0,points:130}]));
+    assert.deepEqual((await db.query('select points from hommio_coupon_unlock order by coupon_id')).rows,[{points:0},{points:0}]);
   } finally { await db.close(); }
 });

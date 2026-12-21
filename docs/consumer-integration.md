@@ -305,7 +305,7 @@ DTC 的 `GET /api/consumer/cards/:sn/earn-surveys` 返回当前卡可答的普�
 
 账号任务按同卡 `GET /me` 的当前设备连接状态决定。已连接则收起；未连接点击打开账号面板，能力可用时由原 `GET /connect` 启动 Shopify，未配置回跳时面板显示状态。访客答卷独立可用。Earn points 不显示记忆游戏，不给账号连接承诺分值。
 
-Earn points 的问卷继续由 `hommio_card_earn_page` 核对登记渠道并读取。2026-12-07 起券包两个页签的直达请求优先读取 `/records`。Coupons 使用已发券；Earn points 使用未领取且 `available=true` 的优惠机会，此字段表示券可以获取，是否够分仍比较当前积分和门槛。Get coupon 弹层打开后才读取 `/earn-surveys`、`/earn-actions` 和当前 Shopify 状态。领取成功后切回 Coupons 并读取真实券码。旧弹层链接在原券已无法获取时显示状态。Toki 店铺兑奖从同一层进入品牌的钱包链接。
+Earn points 的问卷继续由 `hommio_card_earn_page` 核对登记渠道并读取。2026-12-07 起券包两个页签的直达请求优先读取 `/records`。2026-12-21 起 Available 展示已发券及 `available=true`、`threshold=0` 的未领取优惠；Earn points 展示正门槛的可获取优惠。正门槛详情打开后才读取积分任务。领取继续通过原接口校验并显示真实已发券码。旧弹层链接在原券已无法获取时显示状态。Toki 店铺兑奖从同一层进入品牌的钱包链接。
 
 ### 2026-12-07 · My coupons 积分动作进度
 
