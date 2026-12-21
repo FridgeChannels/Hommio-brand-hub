@@ -466,11 +466,10 @@
   const panel = (title,body,extra='',showHeading=true)=>'<section class="panel"'+(!showHeading&&title?' aria-label="'+h(title)+'"':'')+'>'+
     (showHeading&&title?'<div class="panel-head"><h2>'+h(title)+'</h2>'+extra+'</div>':'')+
     '<div class="panel-body">'+body+'</div></section>';
-  function fieldHelp(name,[description,source]){
+  function fieldHelp(name,description){
     const id='mx-batch-help-'+name.toLowerCase().replaceAll(' ','-');
     return '<span class="mx-field-help"><button type="button" class="icon-btn mx-field-help-trigger" aria-label="About '+h(name)+'" aria-describedby="'+id+'">'+
-      H.icon('info',14)+'</button><span id="'+id+'" class="mx-field-tooltip" role="tooltip">'+h(description)+
-      '<code>'+h(source)+'</code></span></span>';
+      H.icon('info',14)+'</button><span id="'+id+'" class="mx-field-tooltip" role="tooltip">'+h(description)+'</span></span>';
   }
   const pair = (name,value,help)=>'<div><dt>'+h(name)+(help?fieldHelp(name,help):'')+'</dt><dd>'+value+'</dd></div>';
   const dl = (entries,help={})=>'<dl class="mx-dl">'+entries.map(([name,value])=>pair(name,value,help[name])).join('')+'</dl>';
@@ -1374,11 +1373,11 @@
       panel('Default experience',error+experienceEditor(false,multiple?ids:null));
   }
   const batchOverviewHelp={
-    'Batch ID':['The unique ID of this box in Hommio.','hommio_box.id'],
-    'Related order':['The order this batch belongs to. Select its ID to open the order.','hommio_box.order_id → order.id'],
-    'Quantity':['The number of magnets in this box, counted by registered serial numbers (SNs).','hommio_card.sn (linked by box_id)'],
-    'Batch status':['The related order’s fulfillment stage. All batches on that order share this stage. If no stage is recorded, it shows Design In Progress.','fc_order_fulfillment.status'],
-    'Configuration status':['Configured means the box has at least one registered serial number (SN). Draft means it has none.','hommio_card.sn (linked by box_id)'],
+    'Batch ID':'The reference number used to identify this batch.',
+    'Related order':'The order this batch is part of. Select the order number to view it.',
+    'Quantity':'The number of magnets registered in this batch.',
+    'Batch status':'Shows the order’s production and delivery progress. All batches in the same order share this status. If no status has been recorded, it shows Design In Progress.',
+    'Configuration status':'Configured means at least one magnet has been registered in this batch. Draft means no magnets have been registered yet.',
   };
   function batchDetail() {
     if(ui.editing) return batchConfiguration([ui.batchId]);
@@ -1412,7 +1411,7 @@
     const list=households.filter(p=>p.batch===ui.batchId && [p.id,p.card,p.sn,p.batch].join(' ').toUpperCase().includes(query));
     const size=12,page=ui.cardPage;
     return '<section class="panel"><div class="toolbar"><input aria-label="Search cards or households" placeholder="Card, SN, batch or household…" value="'+h(ui.cardQuery)+'" data-input="mx-card-search">'+(liveFulfillment?'':mock('Card IDs and counts come from simulated households.'))+'</div>'+
-      (list.length?table([['Card ID','The identifier of a card assigned to this batch. Select it to see the card details.']],list.slice(page*size,(page+1)*size).map(p=>{
+      (list.length?table([['Card ID','The code that identifies a magnet in this batch. Select it to view its details.']],list.slice(page*size,(page+1)*size).map(p=>{
         const action='data-id="'+h(p.id)+'"';
         return '<tr data-do="mx-card-detail" '+action+'><td>'+btn(p.card,'mx-card-detail',action,'ghost')+'</td></tr>';
       }).join('')):H.empty('No matching cards','Try another card, household, serial number or batch.',btn('Clear search','mx-card-clear')))+

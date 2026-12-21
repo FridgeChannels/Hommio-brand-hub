@@ -48,7 +48,6 @@
   width:min(18rem,48vw);padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-sm);
   background:var(--surface);color:var(--ink);box-shadow:var(--shadow);line-height:1.45;
 }
-.mx-field-tooltip code{display:block;margin-block-start:var(--space-1);color:var(--muted);overflow-wrap:anywhere}
 .mx-field-help[data-show-above]>.mx-field-tooltip{inset-block-start:auto;inset-block-end:100%}
 .mx-field-help:not([data-dismissed]):is(:hover,:has(.mx-field-help-trigger:focus-visible))>.mx-field-tooltip{visibility:visible}
 .mx-chip{display:inline-block;border:1px solid var(--line);border-radius:var(--radius-pill);font-size:var(--text-xs);line-height:1.65;margin:2px 3px 2px 0;padding:0 7px;white-space:nowrap;color:var(--ink)}

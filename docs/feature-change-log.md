@@ -6780,3 +6780,11 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 红测。5173 Chrome 的 `card-coupon-unlock.spec.ts` 模拟当前门槛从 100 改为 0 后重新读取，原页面仍在 Earn points 显示该券，断言失败。
 - 实现。消费者 `CardAccount.tsx` 将可领取的零门槛券纳入 Available 的列表与计数，采用现有领取详情和发码请求，并省略该详情中的积分任务。旧链接及确认后返回 Available。消费者对接文档已更新。隔离库测试增加已有正门槛保存到 0 的读回。
 - 验收。5173 Chrome 390×844 的 `card-coupon-unlock.spec.ts` 共 4 项通过，覆盖 100→0、重读、计数、售罄、过期、领取后显示券码、旧链接。零门槛样例券名直达／页签切入分别 990／55 ms。Brand Hub 的隔离数据库门槛保存测试通过，`live-points.test.ts` 与 `card-first-read.test.ts` 共 40 项通过，两端类型检查及差异检查通过。本机实际 MOSH QA DTC 的 `/records` 读得 3 张已发券、1 张优惠机会，当前无可领零门槛券；真实零门槛展示待该品牌配置后复验。
+
+### 2026-12-21 · D05 批次详情英文业务提示
+
+- 需求和规格。按批次详情 Overview 批注，用户要求角标用人能理解的英文解释，不显示数据库字段名。取代 12 月 7 日「D05 批次 Overview 字段说明」的来源显示决定，开发清单和本版范围已登记。检查同页 Cards 的 Card ID 提示。原有数据、状态和访问方式沿用现有合同。
+- 红测。`magnets-parity.check.cjs` 的 Hosted Batches 用例要求五个 Overview 提示和 Card ID 只显示业务说明，改动前实际 Batch ID 提示含 `hommio_box.id`，断言如期失败。
+- 实现。`magnets.js` 的字段说明只输出英文文案，移除 `magnets.css` 的来源代码样式；Cards 的 Card ID 使用同一业务口吻。首轮已通过所有提示断言，后续 Cards 搜索重绘时鼠标仍留在角标上方导致共享提示再次出现，浏览器用例补充在 Escape 验证关闭后移开鼠标，沿用原生产交互。
+- 实操。4180 VOLTERRA DTC 订单 156 的 1,000 magnets 实存批次，Overview 五个角标逐个悬停、核对英文并 Escape 收起，Cards 切入首条真实 Card ID 并打开 Card ID 说明。实存 Batch ID 直达 1,679／1,557 ms、列表切入 88 ms；Cards 首条 Card ID 直达 1,551／1,461 ms、页签切入 82 ms，含浏览器控制开销。直达尚未证明满足一秒，数据读法未变。
+- 验证。`node --test --test-concurrency=1 --test-name-pattern='Hosted Batches lets operators' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 1/1 通过，受控 DTC Overview 直达／切入 220／32 ms，Cards 150／31 ms；Amazon 分别 120／32 ms 和 135／32 ms。覆盖键盘、悬停、Escape、809／1280／1920 px 和 150% 缩放。`npm test -- tests/dashboard/admin-orders-batches.test.ts` 9/9、`npm run typecheck`、JS 语法和差异检查通过。

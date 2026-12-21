@@ -255,11 +255,11 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
       const markClick = () => page.evaluate(() => document.addEventListener('click', event => { window.batchActionAt = event.timeStamp; }, { capture: true, once: true }));
       const sinceClick = async field => await paint(field) - await page.evaluate(() => window.batchActionAt);
       const fieldHelp = [
-        ['Batch ID', /unique ID/, 'hommio_box.id'],
-        ['Related order', /order this batch belongs to/, 'hommio_box.order_id'],
-        ['Quantity', /registered serial numbers/, 'hommio_card.sn'],
-        ['Batch status', /share this stage/, 'fc_order_fulfillment.status'],
-        ['Configuration status', /Configured.*at least one.*Draft.*none/, 'hommio_card.sn'],
+        ['Batch ID', 'The reference number used to identify this batch.'],
+        ['Related order', 'The order this batch is part of. Select the order number to view it.'],
+        ['Quantity', 'The number of magnets registered in this batch.'],
+        ['Batch status', 'Shows the order’s production and delivery progress. All batches in the same order share this status. If no status has been recorded, it shows Design In Progress.'],
+        ['Configuration status', 'Configured means at least one magnet has been registered in this batch. Draft means no magnets have been registered yet.'],
       ];
       const helpButton = field => page.getByRole('button', { name: 'About ' + field, exact: true });
       const helpTip = async button => page.locator('#' + await button.getAttribute('aria-describedby'));
@@ -274,13 +274,13 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
       await checkDetailNavigation();
       assert.equal(await page.getByRole('button', { name: /^About / }).count(), fieldHelp.length);
       assert.equal(await page.getByRole('tooltip').count(), 0);
-      for (const [field, meaning, source] of fieldHelp) {
+      for (const [field, meaning] of fieldHelp) {
         const trigger = helpButton(field);
         await trigger.hover();
         const tip = await helpTip(trigger);
         await tip.waitFor();
-        assert.match(await tip.innerText(), meaning);
-        assert.ok((await tip.locator('code').innerText()).includes(source));
+        assert.equal(await tip.innerText(), meaning);
+        assert.equal(await tip.locator('code').count(), 0);
         await tip.hover();
         assert.ok(await tip.isVisible());
         await page.mouse.move(0, 0);
@@ -323,7 +323,15 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
       await batchTabs.getByRole('button', { name: 'Cards', exact: true }).click();
       const cardsVia = await sinceClick(card);
       assert.equal(await page.locator('.mx-field-help-trigger').count(), 0);
-      assert.equal(await page.getByRole('columnheader', {name:'Card ID',exact:true}).getByRole('button', {name:'About Card ID',exact:true}).count(), 1);
+      const cardHelp = page.getByRole('columnheader', {name:'Card ID',exact:true}).getByRole('button', {name:'About Card ID',exact:true});
+      assert.equal(await cardHelp.count(), 1);
+      await cardHelp.hover();
+      const cardTip = page.getByRole('tooltip');
+      await cardTip.waitFor();
+      assert.equal(await cardTip.innerText(), 'The code that identifies a magnet in this batch. Select it to view its details.');
+      await page.keyboard.press('Escape');
+      await cardTip.waitFor({state:'hidden'});
+      await page.mouse.move(0, 0);
       await checkDetailNavigation();
       assert.equal(await detailTitle.innerText(), id);
       assert.deepEqual(await page.getByRole('columnheader').allTextContents(), ['Card ID']);
