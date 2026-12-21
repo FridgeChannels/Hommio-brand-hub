@@ -6632,3 +6632,5 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 2026-12-21 · 可开发 · Analytics 页头隐藏 Profiles、Card groups 两个入口。直接访问两页与原权限继续适用；以已开通画像的 DTC 品牌验收。
 
 - 2026-12-21 · P0-A / P0-B 品牌页面 · 隐藏 Analytics 页头 Profiles 与 Card groups。设计、开发、本机浏览器回归及生产部署已完成。定向测试先复现两个链接，再于 1073、1440、1920 宽度通过；线上登录后刷新，入口 0 个，Active Household 213。发布版本 hommio-analytics-links:20261221。两仓工作区还有未提交内容，本轮只核对 Git 状态。
+
+- 2026-12-21 · 将先前 300 张卡讨论细化为 1,000 个多成员、多设备家庭。核对浏览器时间、观测 RPC 时间窗口、订单来源与订阅管理入口。[设计与测试边界](intelligence/household-year-simulation.md)。

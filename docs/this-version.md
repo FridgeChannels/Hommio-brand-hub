@@ -2549,3 +2549,5 @@ P1-SYNC · 可开发。Hommio 首店重新连接 Klaviyo 时在原读取范围�
 2026-12-21 · P1-OPS 可开发。按 Banner 页批注，移除列表上的 Klaviyo Banner results 按钮，Create Banner 保留 From Klaviyo campaign。指标采集和结果读取接口继续沿用。
 
 - 2026-12-21 · 可开发 · Analytics 页头隐藏 Profiles、Card groups 两个入口。直接访问两页与原权限继续适用；以已开通画像的 DTC 品牌验收。
+
+- 2026-12-21 · 本轮补充家庭年度模拟需求和可行性复核，实施、云资源与第三方测试能力另列验收。见[模拟规格](intelligence/household-year-simulation.md)。
