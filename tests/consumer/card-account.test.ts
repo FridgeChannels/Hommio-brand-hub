@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 
 // Only the storage transport and Shopify are replaced. Cookie handling, state consumption,
 // tenant checks, callback, session lookup and sign-out run through the real handlers.
+const simRpc = vi.hoisted(()=>vi.fn())
 const rows = vi.hoisted(() => ({
   hommio_device_session: [] as Record<string, any>[],
   hommio_device_oauth: [] as Record<string, any>[],
@@ -18,6 +19,7 @@ vi.mock("../../src/api/card-klaviyo.js", () => ({ refreshCardKlaviyoAfterLogin: 
 vi.mock("../../src/clients/supabase.client.js", () => ({
   getSupabase: () => ({
     rpc: (name: string, args: { p_sn: string; p_customer: number; p_hash: string }) => {
+      if (name === 'hommio_sim_features') return simRpc(args)
       if (name === "hommio_disconnect_card_session") {
         rows.hommio_device_session = rows.hommio_device_session.filter(row =>
           row.customer_id !== args.p_customer || row.sn !== args.p_sn || row.token_hash !== args.p_hash);
@@ -91,6 +93,7 @@ vi.mock("../../src/shopify/customer-account.api.js", async (original) => ({
 }));
 import {
   cardAccount,
+  simulationFeature,
   cardOAuthCallback,
 } from "../../src/api/card-account.js";
 import type { CardContext } from "../../src/api/registered-card.js";
@@ -243,3 +246,52 @@ describe("Shopify connection on one browser and one registered card", () => {
     expect(await account(session)).toMatchObject({ connected: true });
   });
 });
+
+it('simulated Shopify uses the real authorization flow, consumes state once and never writes a live session',async()=>{
+  vi.stubEnv("HOMMIO_CONSUMER_ORIGIN", "https://consumer.example")
+  const sn='VOL-O156-B02-02AE4F2562D1E88D003BC6C75FA9E9DA'
+  const ticket='13cfc76a-7361-4a6b-a8d5-646ceaea589e'
+  const key='a'.repeat(64)
+  let pending:any,session:string|undefined
+  const originalSessions=rows.hommio_device_session.slice()
+  const writes=refreshKlaviyo.mock.calls.length
+  simRpc.mockImplementation(({operation, args:a})=>{
+    let data:any=null
+    if(operation==='consume'){
+      if(pending && pending.state_hash===a.state_hash&&pending.browser_hash===a.browser_hash){
+        data={...pending,sn,customer_id:1,visit_token:ticket}
+        pending=null
+      }
+    }else if(a.token===ticket){
+      if(operation==='context')data={key,customer:1}
+      if(operation==='start'){pending=a;data={started:true}}
+      if(operation==='me')data={connected:!!session&&session===a.hash}
+      if(operation==='bind'){session=a.hash;data={key};expect(a.customer).toBe('token-alice');expect(a.email).toBeUndefined()}
+      if(operation==='disconnect'){session=undefined;data={connected:false}}
+    }
+    return {data,error:null}
+  })
+  async function feature(operation:string,cookie=''){
+    const req=request(cookie)
+    req.headers['x-sim-visit']=ticket
+    const {result,res}=response()
+    await simulationFeature(req,res,sn,operation)
+    return result
+  }
+  expect(JSON.parse((await feature('me')).body)).toEqual({connected:false,canConnect:true})
+  const challenge=await feature('connect')
+  const state=new URL(JSON.parse(challenge.body).authorize).searchParams.get('state')!
+  const proof=challenge.cookies()[0]!
+  expect((await complete(state,'','alice')).status).toBe(400)
+  const done=await complete(state,proof,'alice')
+  expect(done.location()).toBe('/sim/app/p/'+sn+'/coupons?connect=success')
+  expect((await complete(state,proof,'alice')).status).toBe(400)
+  const cookie=done.cookies().find(c=>c.startsWith('hommio_sim_'))!
+  expect(cookie).toBeTruthy()
+  expect(JSON.parse((await feature('me',cookie)).body).connected).toBe(true)
+  expect(JSON.parse((await feature('me')).body).connected).toBe(false)
+  await feature('disconnect',cookie)
+  expect(JSON.parse((await feature('me',cookie)).body).connected).toBe(false)
+  expect(rows.hommio_device_session).toEqual(originalSessions)
+  expect(refreshKlaviyo.mock.calls).toHaveLength(writes)
+})

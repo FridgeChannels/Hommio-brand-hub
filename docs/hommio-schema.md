@@ -1574,8 +1574,34 @@ hommio_attest_klaviyo_pair 仅供可信服务核验同店登录、双 ID 证明�
 
 - 2026-12-21 · 增量 20261221041506 在 sim_access.record_action 内核对 Quikr 结果。候选直接打开按 search_id 验证 result_ids，展开目录按 parent_search_id 核对已返回的商品入口。只读同一开关代次、品牌、卡和设备的模拟搜索，使用已脱敏的查询字段，不向正式事件表查询或写入。拒绝伪造或不一致的结果来源。
 
+### 2026-12-21 · H06b 按店登记和普通明细期限
+
+- 迁移 20261221054905 对应 supabase/intelligence/p0a-v1/observations.sql。hi.control 的 registered_card / p0a / observe 新修订通过 limits 指定 environment=live、enrollment=registered_store_v1、action_days=365，无统一截止日。只有实际启用的店铺生效。只有一个明确的活跃店铺范围才可自动登记，多店歧义须先提供可靠映射。
+- public.hommio_p0a_observe 验证登记、DTC、环境；首次检查或上报时私有 hi.p0a_register_card 原子建立 hi.subject(card)、hi.route(p0a.collect)、hi.permission(analysis / p0a-actions-analysis-v1)。basis_ref 引用店铺控制版本 ID，起点不早于启用及登记。已有主体、历史路由、拒绝、撤销不自动重建。原有效首卡保留主体并续接普通用途修订。无原件、外部同步或实名认证授权。
+- 每条新明细由 hi.receipt、hi.receipt_use 和 hi.fact 组成，相同动作 ID 及内容去重。expires_at 为发生后 8,760 小时与更早权限到期的最小值。hi.p0a_readable_action 和品牌读取路径即时过滤。私有 hi.expire_store_actions 每 15 分钟清理最多 5,000 条符合该店配置的过期 hi.fact 明细，收件和用途凭证独立保留，不改已生成的旧期限。hi.ensure_first_store_partitions 每日检查本月与次月。详见[验证记录](intelligence/2026-12-21/registered-card-rollout.md)。
+
 2026-12-21 · F14 Ended Banner。迁移 `hommio_edit_ended_banner` 仅解除 `hommio_change_campaign_config` 针对手动结束活动的 draft/publish 限制。到期的 published/paused 和手动 ended 均沿用原 ID 和 revision。保存草稿更新 draft_payload、revision、updated_at，不改已发布配置和状态。重新发布需通过原有时间、素材、渠道与受众校验，原子更新发布配置并清空草稿。ended 不允许直接 resume，不新增表或字段。
 共享库版本 `20261221051750`。手动结束的记录仅允许显式提交 `editEnded: true` 的 draft / publish 进入原校验流程，调用方的控制字段在保存前移除，未携带标志仍返回 55000。
 迁移 `20261221052012_hommio_ended_banner_existing_audience` 将显式编辑的 ended 记录纳入 `hommio_validate_banner_audience_names` 的历史组名核对。仅原组 ID 和原名称匹配时允许沿用，作用域仍为同品牌、渠道与活动。API 的 conflictingAudienceName 使用相同条件。
 
 2026-12-21 · P1-OPS 活动选择器。GET /api/admin/campaigns/klaviyo 的候选名称和 updated_at 来自 Klaviyo campaign，主题来自 email variation 的 definition.details.subject，状态来自 message 的 definition.status。纳入和排除分别读 campaign-audience 的 included / excluded，调用现有 hommio_klaviyo_audience_catalog(p_customer) 按当前连接和店铺将 segment_id 映射为 name。未解析名称时显示 ID，缺失集合显示 Unknown，空集合显示 None。只读预览不写入来源表。选择后的 POST 仍独立核验原始数据。
+
+### 2026-12-21 · H06b 模拟访次、登录与积分（本机候选，未发布）
+
+[20261221082000_hommio_simulation_features.sql](../supabase/migrations/20261221082000_hommio_simulation_features.sql) 接在 041506 后。只在本机事务内执行并回滚。复用当前同店配置和登记关系，无普通消费者数据回填。
+
+|对象|键及字段|读写、边界与时钟|
+|---|---|---|
+|sim_access.consumer_event|原有 mode、customer_id、sn、device_id、visit_id、id、name、occurred_at、received_at、properties，末列 simulation boolean|基于 mode 派生，模拟为 true，普通为 false。服务端决定来源，同一来源按店、卡、动作 ID 和名字去重，优先明细。普通旧事件可能无 received_at。分析必须显式选来源。|
+|sim_access.login_attempt|state_hash text PK，browser_hash、verifier、shop_domain text，visit_id uuid FK → visit ON DELETE CASCADE，expires_at timestamptz|一次性 OAuth 请求，校验浏览器证明后原子消费。按真实时间 10 分钟有效，发起时清过期请求。|
+|sim_access.login|token_hash text PK，customer_id bigint，sn、device_id、shop_domain、shopify_customer_id text，generation uuid，expires_at timestamptz|唯一 (customer_id,sn,device_id,generation)。同卡不同设备不继承登录。校验店铺、开关世代、真实 7 天有效期和浏览器凭证。注销只移除当前登录。用户 ID 不写进可见 Cookie。|
+|sim_access.reward|PK (customer_id bigint,sn text,action_key text,event_id uuid)，subject text、earned_at timestamptz、points int > 0|按卡加行锁，按动作及业务对象去重。按店、卡、动作和时间索引，保留独立积分事实。删除日志不会自动撤销已确认积分。|
+|sim_access.action / household|复用 visit_id、id、name、attributes、simulated_at、received_at 及家庭 points、tickets、surveys|新触发器 sim_settle 处理开卡、清单新增、食谱完成、登录，积分只进模拟家庭。问卷和领券沿用原子写入。read_state 增加 asOf，apply_action 核对到期及余额，防止食谱写回覆盖新积分。|
+|public.hommio_sim_features(operation text,args jsonb)|returns jsonb，安全定义者，空搜索路径，执行仅 service_role 和对象所有者|context、start、consume、bind、me、disconnect、earn-actions。业务身份由 active_visit 和当前店铺解析。新增三表启用 RLS，无浏览器角色读写权限。|
+
+任务按当前已发布的 HOMMIO 设置计算。规则见 sim_access.rules_for / tasks / settle / open_progress。开卡按现有 hommio_monthly_open_unit 分次数或不同日期，分月、每日上限按美东时间。模型、第三方积分、支付、购买确认均不由此触发器调用。登录回执用 account.connected / account.disconnected，在 sim_access.action 查，不是第二份普通登录数据。
+
+演练失败直接回滚事务。以后若发布，先用旧入口停用新增调用，保留模拟数据，回退前核对视图依赖并恢复原 read_state、apply_action、consumer_event 和触发器状态。禁止用清空普通访问表作为回退。
+
+### 2026-12-21 · H06b 家庭操作明细（本机候选）
+未新增业务表或列。普通 public.hommio_p0a_observe 复用 hi.receipt、hi.receipt_use、hi.fact.properties、turn_id 和 hi.p0a_readable_action。模拟 sim_access.validate_observation 校验后由 record_action 写 sim_access.action.attributes，visit 提供模拟时间基准和设备，sim_access.consumer_event 按来源区分。两路白名单见 supabase/intelligence/p0a-v1/observations.sql 及 supabase/migrations/20261221083000_hommio_journey_events.sql。JSON 扩展 viewId、price、packSize、amount、currency、available、notForSale、reason、durationMs、inputMode、resultCount、answerState，沿用 ref、turn、variant、placement 等。[事件与字段口径](intelligence/2026-12-21/journey-events.md)。无历史回填、无新增授权。

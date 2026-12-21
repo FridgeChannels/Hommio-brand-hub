@@ -66,3 +66,23 @@ test('signed-in simulation can capture the first action despite a slow capabilit
  assert.equal(sent[0].options.credentials,'omit');
  assert.equal((await window.fetch(origin+'/api/consumer/cards/OTHER/observation')).status,403);
 });
+
+test('Quikr and card login use the active simulation transport, unrelated URLs stay blocked',async()=>{
+ const vm=require('node:vm'),origin='https://tapnext.hommio.ai',sn='VOL-O156-B02-02AE4F2562D1E88D003BC6C75FA9E9DA'
+ const storage={getItem:()=>JSON.stringify({sn,token:'qa',visit:'test',device_id:'A',clientStart:100})}
+ const calls=[],handlers={},location={origin,pathname:'/sim/app/p/'+sn+'/quikr',href:origin+'/sim/app/p/'+sn+'/quikr',assign:u=>calls.push({navigate:u})}
+ const window={localStorage:storage,sessionStorage:storage,addEventListener(){},fetch:async(url,options)=>{
+   calls.push({url,options});return Response.json({authorize:'https://shopify.com/authentication/test'})}}
+ const document={currentScript:{dataset:{}},addEventListener:(k,f)=>handlers[k]=f}
+ vm.runInNewContext(require('node:fs').readFileSync('deploy/simulation/shared-browser.js','utf8'),{window,document,location,Headers,Request,Response,URL,performance:{timeOrigin:0,now:()=>115}})
+ const opt={method:'POST',body:'{"text":"I need help"}',headers:{'content-type':'application/json','x-quikr-intent':'1'}}
+ assert.equal((await window.fetch(origin+'/api/consumer/quikr/intent',opt)).status,200)
+ assert.equal(calls[0].url,'/sim/api/consumer/cards/'+sn+'/quikr/intent')
+ assert.equal(calls[0].options.headers.get('x-sim-visit'),'qa')
+ assert.equal((await window.fetch(origin+'/api/consumer/cards/OTHER/me')).status,403)
+ await window.fetch(origin+'/api/consumer/cards/'+sn+'/me')
+ assert.equal(calls[1].options.credentials,'same-origin')
+ await handlers.click({target:{closest:()=>({href:origin+'/api/consumer/cards/'+sn+'/connect',matches:()=>false})},preventDefault(){},stopImmediatePropagation(){}})
+ assert.equal(calls[2].url,'/sim/api/consumer/cards/'+sn+'/connect')
+ assert.equal(calls[3].navigate,'https://shopify.com/authentication/test')
+})

@@ -23,3 +23,21 @@ Deploy the gateway only alongside a separate registered-card API, a fresh Postgr
 Run `SIM_QA_SN=<registered QA SN> SIM_QA_BANNER=<published product banner key> node tests/intelligence/simulation-product.cjs` with Chrome. The ordinary card is read-only. This creates a qa-store- simulation visit, exercises a published, available product and intercepts both Shopify cart navigations before the network. For the component error branch add `SIM_FAIL_COMPONENT=1`. An intercepted URL proves the selected destination only. Separately verify the Shopify summary in a test browser. The shared product document must work without dynamic JavaScript evaluation. Check the displayed SKU, amount, photos and add action along with the product title.
 
 Only the approved Hommio test-store cart and published product fallback may leave the simulation. The checkout destination rule does not monitor the Shopify Payments mode. Verify test mode before each payment run, use test cards only and disable simulation before changing to live payments. Do not treat checkout clicks as orders. Retain both the entry form and app shell versions when rolling back an asset change.
+
+### B02 feature parity check (local only)
+
+The shared candidate needs migration 20261221082000, the matching Brand Hub account controller, the Quikr service with visit verification, and the packaged simulation browser. Keep the ordinary customer cookie out of the simulation transport. The additional external navigation is the verified Shopify account authorization URL. Never substitute a normal card session if a visit fails. The browser test uses a local PostgreSQL transaction and local provider responses. See [local B02 checks](../../docs/intelligence/2026-12-21/simulation-time-device-review.md) for build and rollback instructions.
+
+### Shared deployment with separate Shopify callbacks
+
+In the ordered TapNext route put the simulation callback before the ordinary Shopify callback. The simulation and ordinary services must still validate state, browser proof and expiry. Caddy 2.6.2 routed the query matcher `state=sim_*` to the ordinary service during B02 verification. The deployed matcher is below. Use the upstream of the matching account API for the current release.
+
+```caddy
+@hommioSimCallback {
+    path /api/consumer/shopify/callback
+    expression `{http.request.uri.query}.matches("(^|&)state=sim_[A-Za-z0-9_-]+(&|$)")`
+}
+reverse_proxy @hommioSimCallback 127.0.0.1:18508
+```
+
+Verify a cancellation through the initiating browser, then verify sign-in and disconnection on that same simulated visit. Do not log authorization query parameters, session cookies or verification codes. See [B02 release evidence](../../docs/intelligence/2026-12-21/journey-live.md).

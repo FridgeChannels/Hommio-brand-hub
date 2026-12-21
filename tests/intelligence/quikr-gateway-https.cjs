@@ -10,7 +10,7 @@ const { chromium } = require('playwright');
 const repo = path.resolve(__dirname, '../..');
 const scenario = path.join(repo, 'docs/intelligence/2026-12-17');
 const rule = path.join(repo, 'deploy/caddy/quikr-endpoints.caddy');
-const pilotRule = path.join(repo, 'deploy/caddy/quikr-pilot-card.caddy');
+const cardsRule = path.join(repo, 'deploy/caddy/registered-cards.caddy');
 const db = '/private/tmp/hommio-p0a-db';
 const sn = 'DEMO-P0A-PURPOSE-Q'+Date.now().toString(36).toUpperCase();
 const originPort = async () => {
@@ -30,9 +30,9 @@ async function main(){
     const pin=createHash('sha256').update(execFileSync('openssl',['pkey','-pubin','-outform','der'],{input:pub})).digest('base64');
     const config=path.join(dir,'Caddyfile');
     const routing=fs.existsSync(rule)?'import "'+rule+'" 127.0.0.1:'+intent:'';
-    const pilotRoute=fs.existsSync(pilotRule)?'import "'+pilotRule+'" '+sn+' 127.0.0.1:4180':'';
-    fs.writeFileSync(config,'{\nadmin off\nauto_https disable_redirects\n}\n'+origin+' {\nbind 127.0.0.1\ntls "'+cert+'" "'+key+'"\nroute {\n'+routing+'\n'+pilotRoute+'\n@legacyCardVoice {\npath /api/consumer/cards/*/quikr\nquery view=voice\n}\nrespond @legacyCardVoice 204\nreverse_proxy /api/consumer/cards/* 127.0.0.1:4180\nrespond /api/* 404\nreverse_proxy 127.0.0.1:5173\n}\n}\n');
-    child(process.execPath,[path.join(repo,'../HommioUserExperience/server/quikr-intent-service.mjs')],{PATH:process.env.PATH,OPENROUTER_API_KEY:'local-test-no-provider-call',QUIKR_INTENT_PORT:String(intent)});
+    const cardsRoute=fs.existsSync(cardsRule)?'import "'+cardsRule+'" 127.0.0.1:4180':'';
+    fs.writeFileSync(config,'{\nadmin off\nauto_https disable_redirects\n}\n'+origin+' {\nbind 127.0.0.1\ntls "'+cert+'" "'+key+'"\nroute {\n'+routing+'\n'+cardsRoute+'\n@legacyCardVoice {\npath /api/consumer/cards/*/quikr\nquery view=voice\n}\nrespond @legacyCardVoice 204\nreverse_proxy /api/consumer/cards/* 127.0.0.1:4180\nrespond /api/* 404\nreverse_proxy 127.0.0.1:5173\n}\n}\n');
+    child(process.execPath,[path.join(repo,'../HommioUserExperience/server/quikr-intent-service.mjs')],{PATH:process.env.PATH,OPENROUTER_API_KEY:'local-test-no-provider-call',QUIKR_INTENT_PORT:String(intent),QUIKR_SITE_ORIGIN:origin,QUIKR_CARD_API_ORIGIN:'http://127.0.0.1:4180'});
     child(process.env.CADDY_BIN||'caddy',['run','--config',config],{PATH:process.env.PATH,HOME:dir,XDG_CONFIG_HOME:dir,XDG_DATA_HOME:dir});
     async function status(url){
       return execFileSync('curl',['-ksS','--max-time','3','-o','/dev/null','-w','%{http_code}',origin+url],{encoding:'utf8',stdio:['ignore','pipe','ignore']});
@@ -43,18 +43,18 @@ async function main(){
     assert.equal(await status('/api/consumer/quikr/intent'),'405','intent path');
     assert.equal(await status('/api/consumer/quikr/voice'),'200','legacy voice capability');
     assert.equal(await status('/api/consumer/quikr/intent/other'),'404');
-    // A body-free synthetic request distinguishes the pilot route from the legacy test upstream.
-    const pilotPath='/api/consumer/cards/'+sn+'/quikr?view=voice';
-    assert.equal(await status(pilotPath),'204');
+    // A body-free synthetic request distinguishes the common registered card route from the legacy test upstream.
+    const cardPath='/api/consumer/cards/'+sn+'/quikr?view=voice';
+    assert.equal(await status(cardPath),'404');
     function marked(path){
       return execFileSync('curl',['-ksS','-X','POST','-o','/dev/null','-w','%{http_code}',
         '-H','X-Quikr-Recording: 1','-H','X-Quikr-Original-Turn: 00000000-0000-4000-8000-000000000123',origin+path],{encoding:'utf8'});
     }
-    assert.equal(marked(pilotPath.replace(sn,'OTHER-QA-CARD')),'204');
+    assert.equal(marked(cardPath.replace(sn,'OTHER-QA-CARD')),'404');
     for(const file of ['p0a-purpose-set-fixture.sql','p0a-quikr-session-fixture.sql','p0a-asr-fixture.sql']){
       execFileSync(db,['-v','card_sn='+sn],{input:fs.readFileSync(path.join(scenario,file))});
     }
-    assert.equal(marked(pilotPath),'415','marked pilot reaches card handler');
+    assert.equal(marked(cardPath),'415','marked registered request reaches card handler');
     const aiff=path.join(dir,'speech.aiff'),wav=path.join(dir,'speech.wav');
     execFileSync('/usr/bin/say',['-v','Samantha','-o',aiff,'Find my coupons.']);
     execFileSync('ffmpeg',['-loglevel','error','-i',aiff,'-af','adelay=500,apad=pad_dur=5','-ac','1','-ar','44100',wav]);

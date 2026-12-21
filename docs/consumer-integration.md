@@ -643,3 +643,15 @@ Settings 的 `GET /api/admin/for-you?view=products&channel=dtc` 返回已保存�
 - 2026-12-21 · 本地修正，未发布。补充登记卡个人受众时效约定。登记卡对话里仅由同卡已发布目录生成的纯商品选项可保留。活动型商品 Banner、混合结果或需要资格的回答不享受此例外。附券用现有 records 重新核验，换账号清空旧问题。语音取消或临时英文字幕未确认时清空临时状态，不产生新提问，自动续听无输入时保留上一答。原件授权、接口与日志合同不变。
 
 - 2026-12-21 · H06b 发布复验 80642da。上述本地修正已发布至 B01 普通卡和模拟入口。首卡匿名读取行为采集开启，原件和语音留档能力关闭。保留两条访问路径原有权限差异，见 [Quikr 实际流程](intelligence/quikr-live-flow.md)。
+- 2026-12-21 · H06b 普通卡统一。所有 /p/{SN} 与子页面共用同一正式消费者构建。版本更新时同时核对旧收藏链接、非首卡直达与站内跳转。品牌、渠道和授权由业务服务决定，不再用 SN 选择 HTML 或媒体。保留模拟入口及访问限制。
+- 2026-12-21 · H06b 更新。普通 /p/{SN}/quikr 的同源 POST 统一校验登记，保留 Origin、Referer 和 X-Quikr-Intent。卡 API 所有路径共用登记卡后端。Hommio DTC 新增及现有卡 GET observation 获准后 POST 相同 ID 重试。原业务 /events 继续服务既有统计，不能与 observation 直接相加。模拟入口独立。详见[全店实卡验收](intelligence/2026-12-21/registered-card-rollout.md)。
+
+### H06b · B02 双入口本机版（2026-12-21，未部署）
+
+- 模拟入口验证美东时间后，返回 simulatedStart 给券包时钟。真实系统时间继续负责 OAuth、请求超时和接收时间。前端没有自行选择正式 / 模拟数据表的权限。
+- 模拟页面沿用普通的请求路径。shared-browser.js 将同卡请求移到 /sim/api/consumer/cards/{sn}/ 下，加入访次令牌。Quikr 的 POST /api/consumer/quikr/intent 在此处映射为 quikr/intent。服务端经登记和访次双重核验，使用同一个意图处理器及同一额度。未授权访次、非本卡、非支持方法仍被拒绝。
+- 网关仅为 me、connect、disconnect、earn-actions 中转模拟凭证。内部调用 /api/consumer/cards/{sn}/simulation/{area}，另有只读 access 供 Quikr 验证。connect 返回 authorize，浏览器走 Shopify 并回到 /api/consumer/shopify/callback，模拟 state 仅能回到 /sim/app/p/{sn}/coupons。退出保留账户面板，私有内容失效。设备 ID 单独不能登录。
+- earn-actions 从服务端取当前卡、当前模拟时间的状态。可执行任务展示进度，达标后按原 UI 隐藏当期任务。领券由服务端校验已发布的配置、余额、过期时间，兑换只产生模拟票据。真实支付、第三方积分、发送营销事件不在本机验收内。
+
+### 2026-12-21 · H06b 家庭操作补采（本机）
+[新增事件和核对口径](intelligence/2026-12-21/journey-events.md) 更新上文“首卡未提供加载事件”的本机实现状态。普通与模拟使用同一 observation 结构，时钟和设备沿用现有入口。加载、合格曝光、可见时长和点击分开统计。新增 Quikr 商品结果点击以 turn、ref、访次关联到达。未修改原件或对外授权。未上线。

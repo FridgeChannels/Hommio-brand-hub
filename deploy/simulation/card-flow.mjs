@@ -1,5 +1,5 @@
-// The only upstream card transport here is GET with no browser credentials.
-// All writes require a current visit and are committed by the simulation RPC.
+// Catalog reads carry no shopper credentials. Account and intent requests use a scoped feature transport.
+// All household writes require a current visit and are committed by the simulation RPC.
 import {randomUUID} from 'node:crypto';
 import {registeredEvents, registeredEventProperties, validKitchenBatch} from '../../src/api/card-input.ts';
 import {matchQuikrGuide, containsPrivateQuikrDetails} from '../../src/hommio/quikr-interpret.ts';
@@ -44,13 +44,17 @@ function identity({sn, brand, channel, appearance, outboundPolicy}) {
   return {sn, brand, channel, appearance, outboundPolicy};
 }
 
+function current(ticket,state) {
+  return !ticket.expiresAt || !state.asOf || Date.parse(ticket.expiresAt)>Date.parse(state.asOf);
+}
 function wallet(page,state) {
   // Issued codes, balances and assignment IDs on this SN belong to the ordinary household.
   const tickets = Object.values(state.tickets ?? {});
   const coupons = tickets.map(ticket => ({
-    id:ticket.id, title:ticket.title, state:'ready', code:'SIM-'+ticket.id.slice(0,8), expiresAt:ticket.expiresAt
+    id:ticket.id, title:ticket.title, expiresAt:ticket.expiresAt,
+    ...(current(ticket,state)?{state:'ready',code:'SIM-'+ticket.id.slice(0,8)}:{state:'expired'})
   }));
-  const offers = page.offers.filter(offer=>!state.tickets?.[offer.id]);
+  const offers = page.offers.filter(offer=>!state.tickets?.[offer.id] && current(offer,state));
   return {...identity(page), points:page.points===null?null:state.points, coupons, offers,
     ...(page.loyalty && {loyalty:{provider:'toki',state:'guest'}})};
 }
@@ -68,7 +72,7 @@ async function guide(read,sn,text) {
   return matchQuikrGuide(renderGuide(home.channel,entries), entries, text.trim());
 }
 
-export async function simulationCard({read,rpc,visit},area,method,params,input,clock) {
+export async function simulationCard({read,rpc,visit,features},area,method,params,input,clock) {
   const sn=visit.p_sn;
   const get=method==='GET';
   const post=method==='POST';
@@ -99,9 +103,11 @@ export async function simulationCard({read,rpc,visit},area,method,params,input,c
     const household=await state();
     const home=await read('');
     return {...identity(home),products:home.products,banners:home.banners,storefront:home.storefront,
-      initialHeroImage:home.initialHeroImage,hasReadyCoupon:Object.keys(household.tickets??{}).length>0};
+      initialHeroImage:home.initialHeroImage,hasReadyCoupon:Object.values(household.tickets??{}).some(t=>current(t,household))};
   }
   active(await rpc('hommio_sim_allowed',visit));
+  if(features && ((get && ['me','connect','earn-actions'].includes(area)) ||
+     (post && ['disconnect','quikr/intent'].includes(area))))return features();
   if(get && area==='observation')return observation;
   if(get && area==='product'){
     const product=params.get('productId');
@@ -157,15 +163,15 @@ export async function simulationCard({read,rpc,visit},area,method,params,input,c
       return {...result,searchId};
     }
   }
-  if(get && area==='me')return {connected:false,canConnect:false};
+
   if(get && area==='records'){
     const [page,household]=await Promise.all([read('/records'),state()]);
     return wallet(page,household);
   }
   if(get && area==='earn-actions'){
     const page=await read('/earn-actions');
-    // Ordinary reward eligibility and progress are private. Only survey points
-    // currently have a transactional simulation receipt.
+    // Only legacy offline callers without a feature transport reach this path.
+    // Do not expose an ordinary shopper's progress as simulated achievement.
     return {provider:page.provider,state:page.state,tasks:page.tasks.map(({key,points,target,unit})=>({
       key,points,target,unit,state:key==='purchase_completed'?'needs_account':'syncing'
     }))};

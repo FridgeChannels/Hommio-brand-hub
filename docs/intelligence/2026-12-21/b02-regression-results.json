@@ -1,0 +1,238 @@
+{
+  "scope": "H06b B02 local only",
+  "day": "2026-12-21",
+  "brand_base": "9efdca9",
+  "consumer_base": "00eda93",
+  "working_tree": "includes local changes",
+  "deployment": false,
+  "b02_chrome": {
+    "passed": true,
+    "real_components": [
+      "Chrome",
+      "packaged consumer app",
+      "gateway request handler",
+      "Quikr intent middleware",
+      "Shopify callback handler",
+      "local PostgreSQL rollback transaction"
+    ],
+    "fixture_components": [
+      "Shopify OAuth and profile provider",
+      "model response",
+      "store catalog and coupon configuration"
+    ],
+    "entry_after_disable": 403,
+    "approved_intent": 200,
+    "intent_status": "classified",
+    "monthly_open_target": 4,
+    "points": 15,
+    "post_claim_points": 0,
+    "switched_device_is_guest": true,
+    "disconnect": true,
+    "expired_ticket_hidden": true
+  },
+  "sql": {
+    "rollback": true,
+    "b02_fixture_rows_after": 0,
+    "ordinary_points_after": 0,
+    "ordinary_events_after": 0,
+    "logged_sources": [
+      true,
+      false
+    ],
+    "denied_balances": [
+      90,
+      290
+    ],
+    "accepted_balances": [
+      105,
+      305
+    ],
+    "thresholds": [
+      100,
+      300
+    ],
+    "retry_debit_count": 1
+  },
+  "checks": {
+    "brand_and_consumer_typecheck": "passed",
+    "consumer_build": "passed",
+    "consumer_node": [
+      128,
+      128
+    ],
+    "gateway_node": [
+      8,
+      8
+    ],
+    "targeted_vitest": [
+      18,
+      18
+    ],
+    "node_local_commerce_trace": [
+      3,
+      3
+    ]
+  },
+  "brand_vitest": {
+    "first_pass": 1243,
+    "first_fail": 11,
+    "retested_files": 8,
+    "remaining_failures": [
+      {
+        "suite": "tests/dashboard/points-workspace-ui.test.ts",
+        "case": "shows usable actions and management links alongside the live points controls"
+      },
+      {
+        "suite": "tests/dashboard/recipe-editor.test.ts",
+        "case": "structured recipe editing on the current publication contract > loads a dedicated editor and routes saved previews through Settings"
+      },
+      {
+        "suite": "tests/dashboard/setup-status-api.test.ts",
+        "case": "derives live checklist statuses from tenant, catalog, saved choices and registered cards"
+      },
+      {
+        "suite": "tests/dashboard/shopify-sync-notice.test.ts",
+        "case": "renders 2026-12-04T00:10:00Z as an Eastern time without a date"
+      },
+      {
+        "suite": "tests/dashboard/shopify-sync-notice.test.ts",
+        "case": "renders 2026-07-04T00:10:00Z as an Eastern time without a date"
+      },
+      {
+        "suite": "tests/reorder/consumer-survey.test.ts",
+        "case": "published Reorder Survey > renders the snapshotted Survey until that FC ID completes the Version"
+      }
+    ],
+    "unhandled_errors": 2,
+    "other_runner": "tests/consumer/local-commerce-trace.test.ts is node:test, lacks Vitest suite"
+  },
+  "consumer_playwright": {
+    "selected": 145,
+    "first_pass": 75,
+    "first_fail": 70,
+    "failed_cases_rerun": 70,
+    "recovered": 40,
+    "remaining_failures": [
+      {
+        "suite": "card-quikr.spec.ts",
+        "case": "unsupported recognition allows typing without recording or uploading audio · standalone"
+      },
+      {
+        "suite": "quikr-navigation.spec.ts",
+        "case": "Quikr matches recipes by title and follows up on ambiguous results"
+      },
+      {
+        "suite": "quikr-navigation.spec.ts",
+        "case": "Quikr opens pages and returns to its original entry"
+      },
+      {
+        "suite": "quikr-navigation.spec.ts",
+        "case": "ordinary Quikr resolves a survey, game and list item and keeps service replies"
+      },
+      {
+        "suite": "card-quikr.spec.ts",
+        "case": "typed subscription actions use the published search result before the generic shortcut"
+      },
+      {
+        "suite": "card-me.spec.ts",
+        "case": "card records survive disconnect and follow the SN across independent phones"
+      },
+      {
+        "suite": "card-quikr.spec.ts",
+        "case": "DTC Quikr renders its registered menu before reading any shortcut details"
+      },
+      {
+        "suite": "card-quikr.spec.ts",
+        "case": "browsers without recognition keep keyboard search available"
+      },
+      {
+        "suite": "card-quikr.spec.ts",
+        "case": "opening Quikr reads the card menu before requesting the catalog or destination URLs"
+      },
+      {
+        "suite": "card-quikr.spec.ts",
+        "case": "card Quikr listens after each silent answer and keeps spoken and typed requests in order"
+      },
+      {
+        "suite": "card-quikr.spec.ts",
+        "case": "polite cancellation requests resolve the published subscription page"
+      },
+      {
+        "suite": "card-quikr.spec.ts",
+        "case": "a spoken cancellation uses the published action without navigating"
+      },
+      {
+        "suite": "card-quikr.spec.ts",
+        "case": "unsupported recognition allows typing without recording or uploading audio · card"
+      },
+      {
+        "suite": "card-quikr.spec.ts",
+        "case": "search result stacks its title and evidence at 320px"
+      },
+      {
+        "suite": "card-quikr.spec.ts",
+        "case": "search result stacks its title and evidence at 390px"
+      },
+      {
+        "suite": "card-quikr.spec.ts",
+        "case": "search result stacks its title and evidence at 1014px"
+      },
+      {
+        "suite": "card-store-fallback.spec.ts",
+        "case": "an enabled storefront preserves campaign, variant, discounts and blocks unresolved destinations"
+      },
+      {
+        "suite": "card-store-loading.spec.ts",
+        "case": "the store keeps all five destinations usable while card details are loading"
+      },
+      {
+        "suite": "card-store.spec.ts",
+        "case": "a For You product shows one purchase action and contains both portrait and wide thumbnails"
+      },
+      {
+        "suite": "quikr-english-only.spec.ts",
+        "case": "rejects non-English input locally and accepts the next English question at /p/ENGLISH-QA/quikr"
+      },
+      {
+        "suite": "quikr-member-offers.spec.ts",
+        "case": "Toki offer requests stay in Quikr until the shopper opens the current brand link"
+      },
+      {
+        "suite": "quikr-navigation.spec.ts",
+        "case": "registered Quikr routes within the same card without a search POST"
+      },
+      {
+        "suite": "quikr-navigation.spec.ts",
+        "case": "Quikr opens rewards panels and the selected survey without submitting it"
+      },
+      {
+        "suite": "quikr-navigation.spec.ts",
+        "case": "Amazon cannot navigate to a wallet or query private reward data"
+      },
+      {
+        "suite": "quikr-navigation.spec.ts",
+        "case": "Amazon Quikr resolves the feature list locally and hides unavailable services and rewards"
+      },
+      {
+        "suite": "quikr-navigation.spec.ts",
+        "case": "the DTC feature directory contains only topics and question rows, including after reload"
+      },
+      {
+        "suite": "card-store.spec.ts",
+        "case": "a DTC product campaign opens the Shopify component and checks out with the selected variant and attribution"
+      },
+      {
+        "suite": "quikr-navigation.spec.ts",
+        "case": "switching to typing keeps the submitted voice request and draft · brand"
+      },
+      {
+        "suite": "quikr-navigation.spec.ts",
+        "case": "Read-only questions show English inline cards, scoped saved posts and no unconfigured actions"
+      },
+      {
+        "suite": "quikr-reentry.spec.ts",
+        "case": "/p/REENTRY-QA/quikr › remembers a deliberate return to the orb and starts fresh only on a valid request"
+      }
+    ]
+  }
+}

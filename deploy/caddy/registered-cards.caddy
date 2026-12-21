@@ -1,0 +1,5 @@
+# Inside the ordered TapNext route, after /sim/* and before the private API fallback.
+# One private Brand Hub upstream for all card resources, including observation and Quikr.
+# Registration, tenant, channel and purpose checks run on that service.
+@hommioRegisteredCards path /api/consumer/cards/*
+reverse_proxy @hommioRegisteredCards {args[0]}

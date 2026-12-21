@@ -51,11 +51,47 @@ function redirect(res: ServerResponse, to: string) {
   res.writeHead(302, { Location: to });
   res.end();
 }
+type Simulation = { sn:string; token:string; ms:number; key:string }
+const simPath=(sn:string)=>'/sim/api/consumer/cards/'+sn
+async function simCall(operation:string,args:Record<string,unknown>){
+  const {data,error}=await getSupabase().rpc("hommio_sim_features",{operation,args})
+  if(error)throw error
+  return data
+}
+
+// Resolve the opaque visit server-side. No ordinary account cookies, marketing writes or device IDs from the client.
+export async function simulationFeature(req:IncomingMessage,res:ServerResponse,sn:string,area:string){
+  const token=req.headers['x-sim-visit']
+  const ms=Number(req.headers['x-sim-elapsed']??0)
+  if(typeof token!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(token)||
+     !Number.isSafeInteger(ms)||ms<0)return errorJson(res,403,"Invalid visit.")
+  const ctx=await simCall('context',{sn,token})
+  if(!ctx)return errorJson(res,403,"Visit unavailable.")
+  if(area==='access')return json(res,200,{sn,active:true})
+  const card=await cardContext(sn)
+  if(!card||card.customer_id!==ctx.customer||card.channel!=='dtc')return errorJson(res,403,"Card unavailable.")
+  const scope:Simulation={sn,token,ms,key:ctx.key}
+  if(area==='connect')return cardAccount(req,res,card,'connect',scope)
+  if(!['me','disconnect','earn-actions'].includes(area))return errorJson(res,404,"Unknown action.")
+  const name='hommio_sim_'+ctx.key
+  const session=readCookie(req,name)
+  const result=await simCall(area,{sn,token,ms,hash:session?hash(session):null})
+  if(!result)return errorJson(res,403,"Visit unavailable.")
+  if(area==='disconnect')cookie(res,name,'',0,simPath(sn))
+  if(area==='me'&&!result.connected){
+    const config=await getShopifyConfigByCustomerId(card.customer_id,{activeOnly:true})
+    result.canConnect=Boolean(registeredCustomerCallback()&&config?.shopify_customer_account_client_id&&
+      /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(config.shop_domain))
+  }
+  json(res,200,result)
+}
+
 export async function cardAccount(
   req: IncomingMessage,
   res: ServerResponse,
   card: CardContext,
   action: "me" | "connect" | "disconnect",
+  simulation?: Simulation,
 ) {
   if (card.channel !== "dtc") {
     if (action === "me") json(res, 200, { connected: false });
@@ -96,7 +132,7 @@ export async function cardAccount(
       }
       return;
     }
-    const state = secret(),
+    const state = (simulation?'sim_':'')+secret(),
       proof = secret(),
       verifier = generateCodeVerifier();
     let provider;
@@ -106,9 +142,12 @@ export async function cardAccount(
       redirect(res, returnTo + "?connect=shop_unavailable");
       return;
     }
-    const { error } = await db
-      .from("hommio_device_oauth")
-      .insert({
+    if(simulation){
+      const started=await simCall("start",{sn:card.sn,token:simulation.token,state_hash:hash(state),
+        browser_hash:hash(proof),verifier,shop_domain:config.shop_domain})
+      if(!started)return errorJson(res,403,"Visit unavailable.")
+    }else{
+      const { error } = await db.from("hommio_device_oauth").insert({
         state_hash: hash(state),
         browser_hash: hash(proof),
         verifier,
@@ -117,19 +156,19 @@ export async function cardAccount(
         shop_domain: config.shop_domain,
         expires_at: new Date(Date.now() + 600_000).toISOString(),
       });
-    if (error) throw error;
+      if (error) throw error;
+    }
     cookie(res, "hommio_oauth_" + state, proof, 600, callbackPath);
-    redirect(
-      res,
-      buildCustomerAuthorizationUrl({
+    const authorize=buildCustomerAuthorizationUrl({
         authorizationEndpoint: provider.authorization_endpoint,
         clientId: config.shopify_customer_account_client_id,
         redirectUri,
         state,
         nonce: generateOAuthNonce(),
         codeChallenge: generateCodeChallenge(verifier),
-      }),
-    );
+      });
+    if(simulation)json(res,200,{authorize});
+    else redirect(res,authorize);
     return;
   }
   if (!token) {
@@ -159,7 +198,8 @@ export async function cardOAuthCallback(
   url: URL,
 ) {
   const state = url.searchParams.get("state") ?? "";
-  if (!/^[A-Za-z0-9_-]{43}$/.test(state)) {
+  const simulation=/^sim_[A-Za-z0-9_-]{43}$/.test(state);
+  if (!simulation && !/^[A-Za-z0-9_-]{43}$/.test(state)) {
     errorJson(res, 400, "Invalid Shopify connection.");
     return;
   }
@@ -174,7 +214,9 @@ export async function cardOAuthCallback(
     return;
   }
   const db = getSupabase();
-  const { data: attempt, error } = await db
+  const { data: attempt, error } = simulation
+    ? {data:await simCall('consume',{state_hash:hash(state),browser_hash:hash(proof)}),error:null}
+    : await db
     .from("hommio_device_oauth")
     .delete()
     .eq("state_hash", hash(state))
@@ -188,7 +230,7 @@ export async function cardOAuthCallback(
     errorJson(res, 400, "Shopify connection expired. Please connect again.");
     return;
   }
-  const returnTo = "/p/" + encodeURIComponent(attempt.sn) + "/coupons";
+  const returnTo = (simulation?"/sim/app":"")+"/p/" + encodeURIComponent(attempt.sn) + "/coupons";
   const code = url.searchParams.get("code");
   if (!code || url.searchParams.has("error")) {
     redirect(res, returnTo + "?connect=cancelled");
@@ -230,6 +272,14 @@ export async function cardOAuthCallback(
     );
     const raw = secret();
     const tokenHash = hash(raw);
+    if(simulation){
+      const bound=await simCall('bind',{sn:card.sn,token:attempt.visit_token,shop_domain:shop.shop_domain,
+        customer:profile.id,hash:tokenHash})
+      if(!bound?.key)throw Error('Visit expired')
+      cookie(res,'hommio_sim_'+bound.key,raw,ttl,simPath(card.sn))
+      redirect(res,returnTo+'?connect=success')
+      return
+    }
     const { error: writeError } = await db
       .from("hommio_device_session")
       .insert({

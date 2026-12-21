@@ -7,6 +7,11 @@
   try { visit=JSON.parse(store.getItem('hommio.simulation.visit')); } catch {}
   if (!visit || visit.sn!==sn || !visit.token) { location.replace(entry); throw Error('Simulation visit required.'); }
   const bundle=document.currentScript?.dataset.main;
+  const start=Date.parse(visit.simulatedStart);
+  // Only wallet business dates follow the visit. Never change Date.now(), expiry of credentials or analytics receipts.
+  if(Number.isFinite(start)&&Number.isFinite(visit.clientStart))Object.defineProperty(window,'hommioRewardClock',{
+    value:()=>start+Math.max(0,performance.timeOrigin+performance.now()-visit.clientStart)
+  });
   const scope='sim:'+sn+':'+visit.device_id.length+':'+visit.device_id+':';
   // Do not read or write the shopper's cart, recommendations or browser identity.
   for (const name of ['localStorage','sessionStorage']) {
@@ -22,7 +27,8 @@
   window.fetch=async(input,init)=>{
     const req=new Request(input,init), url=new URL(req.url);
     const prefix='/api/consumer/cards/'+sn;
-    if(url.origin!==location.origin || (url.pathname!==prefix&&!url.pathname.startsWith(prefix+'/')))
+    const intent=url.pathname==='/api/consumer/quikr/intent' && req.method==='POST' && req.headers.get('x-quikr-intent')==='1';
+    if(url.origin!==location.origin || (!intent&&url.pathname!==prefix&&!url.pathname.startsWith(prefix+'/')))
       return new Response(null,{status:403});
     // The gateway issued these settings with this visit. Reuse them only for
     // its initial lookup. Writes always check the live switch in the database.
@@ -31,7 +37,9 @@
       return Response.json(visit.observation);
     const headers=new Headers(req.headers);
     headers.set('x-sim-visit',visit.token);
-    const options={method:req.method,credentials:'omit',cache:'no-store',signal:req.signal,keepalive:req.keepalive,headers,redirect:'error'};
+    const account=['/me','/earn-actions','/connect','/disconnect'].includes(url.pathname.slice(prefix.length));
+    const options={method:req.method,credentials:account?'same-origin':'omit',cache:'no-store',signal:req.signal,keepalive:req.keepalive,headers,redirect:'error'};
+    if(account)headers.set('x-sim-elapsed',String(Math.max(0,Math.round(performance.timeOrigin+performance.now()-visit.clientStart))));
     if(req.method!=='GET'){
       options.body=await req.text();
       let time=performance.timeOrigin+performance.now();
@@ -41,7 +49,7 @@
       headers.set('x-sim-executed',new Date(time).toISOString());
       headers.set('x-sim-elapsed',String(Math.max(0,Math.round(time-visit.clientStart))));
     }
-    const response=await original('/sim'+url.pathname+url.search,options);
+    const response=await original(intent?'/sim'+prefix+'/quikr/intent':'/sim'+url.pathname+url.search,options);
     if(response.headers.get('X-Sim-Expired')==='1') {
       if(JSON.parse(store.getItem('hommio.simulation.visit')||'null')?.visit===visit.visit)
         store.removeItem('hommio.simulation.visit');
@@ -69,11 +77,29 @@
     }catch{}
     return null;
   };
-  function protectNavigation(event) {
+  let startingLogin=false;
+  async function protectNavigation(event) {
     const link=event.target.closest?.('a[href]');
     if(!link)return;
     const target=new URL(link.href,location.href);
     const card='/p/'+sn;
+    if(target.origin===location.origin && target.pathname==='/api/consumer/cards/'+sn+'/connect'){
+      event.preventDefault();
+      // Let the wallet remember the current coupon goal before leaving for Shopify.
+      if(startingLogin)return;
+      startingLogin=true;
+      try{
+        const r=await window.fetch(target.href);
+        if(r.headers.get('X-Sim-Expired')==='1')return;
+        if(!r.ok)throw Error('Sign-in unavailable');
+        const {authorize}=await r.json();
+        const provider=new URL(authorize);
+        if(provider.protocol!=='https:'||provider.username||provider.password)throw Error('Invalid provider');
+        location.assign(provider.href);
+      }catch{ location.assign('/sim/app'+card+'/coupons?connect=shop_unavailable'); }
+      finally{startingLogin=false;}
+      return;
+    }
     const within=path=>target.pathname===path || target.pathname.startsWith(path+'/');
     if(target.origin===location.origin && within('/sim/app'+card))return;
     if(link.matches('a.cart-checkout[target="_blank"][rel~="noreferrer"]') && testCart(target))return;

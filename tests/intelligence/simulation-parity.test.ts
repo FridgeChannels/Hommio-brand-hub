@@ -66,7 +66,7 @@ describe('same registered card, simulated household',()=>{
 it('keeps the P0-A observation fields and accepted events aligned with the production contract', async()=>{
   const {readFile}=await import('node:fs/promises');
   const source=await readFile('supabase/intelligence/p0a-v1/observations.sql','utf8');
-  const migration=await readFile('supabase/migrations/20261221035652_hommio_simulation_parity.sql','utf8');
+  const migration=await readFile('supabase/migrations/20261221083000_hommio_journey_events.sql','utf8');
   const fields=source.slice(source.indexOf(' or event_name not in ('),source.indexOf(' select id into strict def'));
   expect(fields.length).toBeGreaterThan(1000);
   expect(migration).toContain(fields);

@@ -1,3 +1,4 @@
+import {forwardSimulation} from './feature-bridge.mjs';
 import {simulationCard,observation} from './card-flow.mjs';
 import {createServer} from 'node:http';
 import {readFile, stat} from 'node:fs/promises';
@@ -74,7 +75,7 @@ createServer(async(req,res)=>{
     if(!uuid.test(input?.request_id)||typeof input.device_id!=='string'||!input.device_id.trim()||input.device_id.length>256)return reply(res,400,{error:'Check the device ID.'});
     let at;try{at=easternInstant(input.simulated_at);}catch(error){return reply(res,400,{error:error.message});}
     const opened=await rpc('hommio_sim_enter',{p_sn:entry[1],p_device:input.device_id,p_at:at,p_request:input.request_id});
-    return opened?reply(res,200,{...opened,observation,cardPath:'/sim/app/p/'+entry[1]}):reply(res,403,{error:closed});
+    return opened?reply(res,200,{...opened,simulatedStart:at,observation,cardPath:'/sim/app/p/'+entry[1]}):reply(res,403,{error:closed});
    }
   }
   const app=/^\/sim\/app\/p\/([A-Z0-9-]{4,80})(?:\/[\w/-]*)?$/.exec(path);
@@ -94,7 +95,8 @@ createServer(async(req,res)=>{
   const clock={p_ms:Number(req.headers['x-sim-elapsed']),p_executed:req.headers['x-sim-executed']??null};
   if(req.method==='POST' && (!Number.isSafeInteger(clock.p_ms)||clock.p_ms<0||!Number.isFinite(Date.parse(clock.p_executed))))
     return reply(res,400,{error:'Invalid action time.'});
-  const session={visit,rpc,read:suffix=>readGuest(sn,suffix)};
+  const session={visit,rpc,read:suffix=>readGuest(sn,suffix),
+    features:()=>forwardSimulation({origin,visit,req,res,area,input})};
   const result=await simulationCard(session,area,req.method,url.searchParams,input,clock);
   return reply(res,200,result);
  }catch(error){

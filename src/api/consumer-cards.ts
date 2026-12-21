@@ -6,6 +6,7 @@ import { json, errorJson } from "./http.js";
 import {
   cardAccount,
   cardOAuthCallback,
+  simulationFeature,
 } from "./card-account.js";
 import { cardContext, type CardContext } from "./registered-card.js";
 import { bannerShopOrigins, forYouData, resolveCampaignBannerDetails, includeBrandDefault, resolveDefaultBanner, type ForYouModel, type ForYouPresentation } from "./for-you-data.js";
@@ -188,7 +189,8 @@ export async function handleConsumerCards(
     /^\/api\/consumer\/cards\/([a-zA-Z0-9-]{4,80})(?:\/(product|shopping|connect|disconnect|me|records|community|quikr|events|observation|recipe-observation|recipe-read|earn-actions|purchase-intent|coupons\/([0-9a-fA-F-]{36})\/claim|earn-surveys(?:\/([0-9a-fA-F-]{36}))?))?$/.exec(
       url.pathname,
     );
-  if (!callback && !match) return false;
+  const simulation=/^\/api\/consumer\/cards\/([A-Z0-9-]{4,80})\/simulation\/(access|connect|me|disconnect|earn-actions)$/.exec(url.pathname)
+  if (!callback && !match && !simulation) return false;
   const voiceRequest = match?.[2] === "quikr" && url.searchParams.get("view") === "voice";
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("Referrer-Policy", "no-referrer");
@@ -200,6 +202,12 @@ export async function handleConsumerCards(
     ) {
       errorJson(res, 403, "Same-origin JSON request required.");
       return true;
+    }
+    if(simulation){
+      const area=simulation[2]!
+      if(req.method!==(area==='disconnect'?'POST':'GET'))errorJson(res,405,'Method not allowed.')
+      else await simulationFeature(req,res,simulation[1]!,area)
+      return true
     }
     if (callback) {
       if (req.method === "GET") await cardOAuthCallback(req, res, url);
