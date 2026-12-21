@@ -20,7 +20,7 @@ function retrySeconds(value: string | null) {
 
 interface Resource { type: string; id: string; attributes?: Record<string,unknown> }
 
-async function* pages(access: KlaviyoAccess, first: URL, type: string, beforeRequest?: () => Promise<void>) {
+export async function* pages(access: KlaviyoAccess, first: URL, type: string, beforeRequest?: () => Promise<void>) {
   let next: URL | null = first;
   const seen = new Set<string>();
   while (next) {

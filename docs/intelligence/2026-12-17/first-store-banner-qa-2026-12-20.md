@@ -51,3 +51,48 @@
 - 服务端 `tests/consumer/card-earn-read.test.ts` 9/9，新增断言初次失败后通过；消费者端 `tests/card-audience-refresh.spec.ts` 4/4（Chrome）。模拟迟到的第二次响应时，首屏仍可见，30 秒前仅 1 次读取，到点才有第 2 次。两仓类型检查与生产构建通过。
 - 公网原链接，全新 390 × 844 浏览器、游客身份。实际绘制 Volerra 默认 Banner 与 4 款商品，导航至首款商品可见 5.49 秒。随后 5.5 秒内商品持续显示、首页只请求 1 次（200），另有独立券包读取 1 次（200），页面脚本错误 0。冷启动未达到 1 秒；真实登录账号与反馈者原设备尚未复验。
 - 发布过程通过原域名核对试卡、采集入口及默认站点。上述真实打开可能产生正常开卡与曝光日志，未点击商品、领取券或下单。
+
+<a id="verification-20261221"></a>
+
+## 2026-12-21 02:35–02:39 UTC · 首店双账号目标复核
+
+核对本机工作区、远端 main、试卡实际 API、生产库和 Klaviyo 成员。品牌本机与远端 9921981，消费者本机 ee61c94，远端 765cbab。消费者新增提交主要调整 Quikr 和空券包，两个分支都保留 Banner 采集调用。品牌仓的未提交文档增量按现状保留。此次只读核对生产环境。
+
+|检查项|实际证据|判定|
+|---|---|---|
+|店铺与卡|hommio_device_session 关联有效同店配置后，989F6 有 1 条未过期的 Shopify Customer GID 会话。首店 hi.subject 有效 person 数 0。|可证明存在同店登录，无法确认是两位测试人中的哪一位，也不能用卡的历史动作替代个人证据。|
+|Klaviyo 账户和实际名单|已授予账户、档案、分群、活动、模板五项读取。目录 ready，17 项。重新读完整成员名单，Cozy Home 2 人，Routine Buyers 77 人。Billy 在两组，Paula 仅在 Routine。|第三方分群条件已具备。|
+|已发布条件|两条均为 published，sn_groups 的 pilotSn 与各自来源试卡相同。以两组、仅 Routine、无资格信息分别输入已有的受众条件函数 hommio_sn_group_match_before_klaviyo_pilot，按 A/B 得到 真/假、假/真、假/假。hommio_sn_banner 返回的两条标题均为 Cozy Home picks，版本与上表一致。|条件复算通过。复算只检查规则，未使用真实登录会话，也没有触发展示或点击。|
+|生产依赖|网关试卡流量指向 hommio-card-loading-api-20261221。运行文件 card-klaviyo.js 调用的 public.hommio_verified_klaviyo_identity 与 public.hommio_save_verified_klaviyo_membership 在生产 pg_proc 缺失，成员缓存缺 identity_basis。首店 hi.connection 与 hi.external_identity 的 Klaviyo 有效记录、klaviyo_membership 允许记录、两位测试人的成员缓存均为 0。|登录后无法按当前路径取得个人分群。读取失败由 card-klaviyo.ts 与 card-audience.ts 保守处理为未知，试卡可继续展示默认内容。|
+|行为和品牌读回|自 B 首次发布起，hi.p0a_readable_action 按本卡、DTC、live 统计 8 次 banner_visible，带 campaign 字段 0 次，banner_click 0 次。hommio_klaviyo_banner_results(826,'live') 两个版本均为 0/0。|采集已有卡级事实。没有 A/B 正例。12 月 21 日按批注移除 Banner 列表上的结果按钮和弹窗，保留结果 API。旧版窗口仅证明当时的零值基线。|
+
+本次本机回归运行 `./node_modules/.bin/vitest run tests/dashboard/klaviyo-segment-sync.test.ts tests/dashboard/klaviyo-banner-source.test.ts tests/consumer/card-earn-read.test.ts tests/consumer/card-account.test.ts`，4 文件 26 项通过。身份测试模拟数据库返回，未覆盖生产对象缺失。候选 [身份 SQL](p0a-verified-klaviyo.sql) 仅用于隔离环境，原有 [演练](p0a-verified-klaviyo-check.sql) 由测试预置连接、身份与用途记录。
+
+后续验收先核实同店 ID 关联的可信来源与授权依据，补齐生产适用的迁移、身份写入流程和部署前依赖检查。再验证两位真实登录切换、退出、曝光与点击的事件 ID、品牌可达的版本读回及撤下后停显。身份匹配沿用已核验的 ID，禁止用测试邮箱推断同人。
+
+<a id="general-1221"></a>
+### 2026-12-21 · 通用导入和两位新测试客户
+
+- 品牌主仓 9921981 加本次未提交变更。消费者 main 从 ee61c94 快进至 765cbab，23 文件 +332/-113，无冲突、无删除文件。移除部分按页面主动展示的 Quikr 快捷建议，保留页面操作、新版商品匹配、录音和追问。消费者 tsc 和 96 项 Quikr 测试通过，整包未发布。
+- 后台 8 个 Vitest 文件 41 项、类型检查和 Chrome 909/1024/1440/1920 模拟导入通过。Chrome 对详情 17 曝光、3 点击的断言是模拟数据。首屏冷开及页内切换 1 秒未单独签核。隔离库依次加载 20261220144521、20261221030124、tests/hommio/klaviyo-banner-{pilot,general}.sql、klaviyo-verified-link.sql 和旧 p0a-verified-klaviyo-check.sql（夹具 Shopify 连接代次临时改 92217 避开订单样本，去掉内部 begin），同一事务回滚通过。拒绝跨账号、篡改受众、失效及缺授权。测试旧脚本的第一遍失败原因是 9017 的代次 1 已有记录。
+- 线上应用 20261221030124，三个身份 RPC 只允许 service_role。新容器 hommio-klaviyo-general-hub-20261221、hommio-klaviyo-general-api-20261221 在 18489 和 18490。原 18483 与 18230 保留。网关备份 Caddyfile.before-banner-1797822205888149460。要恢复应核对最新配置后仅恢复对应两条路由，避免覆盖并行发布。试卡 API 和 Web 路由未更换。未开放额外数据采集或营销回传。
+- Klaviyo 共享应用 Hommio Brand Hub 经用户明确授权新增 Campaigns Read、Templates Read，两个状态均 Published。旧三权限客户应重新授权。真实品牌无活动环境名单读回 A/B，重复导入 B 仍为 515d691d-4482-493c-bedd-ea897f815815。线上 B 详情可见活动 ID、版本 d48e889b-7a5c-4f21-b93c-4b917e7d74b6、0 曝光 0 点击，库内仍仅两条来源，旧 A/B 只限 989F6。
+- 测试档案甲 01M8TKPEFZS7499MVW6GV8KQWE 和乙 01M93473WTV09RFKG0NGSKNNTX。原本都没有 hommio_demo_archetype，测试设置为 routine_buyers。后续清理仅移除本次新增属性（先确认仍为测试值）。未改分群定义、名单、订阅、营销发送或原测试档案。Klaviyo 名单更新有延迟，最终确认 RzdYXw 2 名仅含甲、TMQH9p 79 名含甲乙，均无下一页。旧两位不再用于此次验收。
+- 真实登录前两份档案 external_id 均空。未以邮箱自动匹配。用户仅允许这两个测试客户在真实登录后用临时 QA 标签核对平台同步并清理。第一次 Mark 登录码已请求，营销勾选已取消。未把验证码或会话值写入文档。登录、ID 证明、同卡切换、游客恢复、两人点击和撤下待验。
+
+### 同卡双人现场验收结果（接上，覆盖前一段待验状态）
+
+同一浏览器、同一登记试卡 989F6。两次登录均返回真实店铺回调。两次都取消了营销勾选，仅对当次登录取得的客户 ID 分别临时加随机标签，在对应 Klaviyo 档案看到且另一份没有后立即移除。Shopify 复查标签数分别恢复至 6 和 2，Klaviyo 最终也无这两个临时标签。登录客户同店不同 ID，成员缓存 email_hash 均空。测试用 klaviyo_membership 依据各限两小时，没有永久开通。甲证明及用途引用 ef8e02b7-e529-436f-905d-44f9c51c0ceb / 3bcf1f9e-091e-491d-a84d-0c786fe60ed4。乙证明及用途引用 89bd93f7-0115-4350-b7ca-b7337b444d84 / ea610b47-9a52-4f18-971f-d5e3bafb71aa。这次授权只适用于两个测试账号，其他品牌须有独立的可信 ID 来源和用途依据。
+
+|客户|Shopify ID 尾号|已核分群|实见|版本|曝光 action_id|点击 action_id|
+|---|---|---|---|---|---|---|
+|甲|7733|Cozy + Routine|A|f4835176-8e67-4e75-a05a-0413da80e8f2|c9267059-687f-4dd2-be03-c7fec81acba0|70823e89-6989-4d7b-8542-5e0e361afe70|
+|乙|5093|仅 Routine|B|d48e889b-7a5c-4f21-b93c-4b917e7d74b6|520ef163-1f54-42e3-b50e-89f51099aceb|7998ef52-9754-4272-b5a3-542c8d2d234f|
+
+1. 甲命中两个纳入条件，B 的 Cozy 排除优先，实卡只有 A。点击 A 主图到 shop.hommio.ai。Brand Hub 详情从 0/0 到 1/1，断开后 For You 返回 Default Banner。
+2. 重连出现 Shopify 自身会话复用。断开卡后仅退出当前浏览器的 Shopify，再连接乙。乙未看卡前 B 仍 0/0，实卡只有 B，点击 B 主图到同一店。品牌详情变成 1/1。两份来源当前均使用 Cozy Home picks 标题，以主图标识、Campaign、Banner、版本和事件 ID 区别。
+3. Brand Hub 暂停 B，乙保持登录刷新试卡显示 Default Banner，B 保留 1/1。已断开本次试卡及店铺登录，未退出其他设备。最终 A 仍发布、B 暂停，两者只限 989F6。未更改邮件发送状态。两份 routine_buyers 测试属性和测试事件保留给品牌复查。后续清理参考上文，不删除客户。
+4. 权限自动审批首次拒绝共享应用保存后，用户明确授权影响所有接入品牌的 Campaigns Read 和 Templates Read，随后保存并核实两项 Published。用户和品牌仍需各自授予所需权限。未新增 Profile 或 Event 写入授权。
+5. 附加普通卡发布回归在一条测试事务内先遇到上一组夹具将约束切至 immediate，按正常发布事务恢复 deferred，写完立即强制检查后通过。隔离测试另覆盖失效排除、跨店、改绑和过早计数。老夹具已按真实连接取下一代次，直接重跑通过。消费者券包 12 项亦通过。
+6. 本次仅验证授权完备、单封邮件、单一明确 HTTPS 操作和有效 Segment 的来源。没有验证新商户首次 OAuth 及全部卡采集。未实现无可信来源时自动创建身份对照，未启用后台定期刷新已导入素材或自动撤销。普通品牌的观测仍遵循其现有采集配置和授权。标签验证仅用于这两个 QA 客户。
+- 最后检查消费者 HEAD 仍为 765cbab。快进后有并行未提交的 src/app/router.tsx 模拟环境 basename=/sim/app 变动，未覆盖、未随本次发布。

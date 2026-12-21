@@ -622,3 +622,9 @@ Settings 的 `GET /api/admin/for-you?view=products&channel=dtc` 返回已保存�
 首店 Klaviyo 来源 Banner（候选版本）。For You 的活动型 Banner 可额外返回 sourceVersion（UUID）。可见满既有曝光门槛和主动点击时分别提交 banner_visible / banner_click；campaign 为本地活动 ID，ref 为实际显示的版本 UUID。其他商品事件沿用商品 ref。未展示、撤下、仅加载或仅符合受众均不产生来源曝光。运营端按试卡、品牌、版本及已授权的原始事件读回。双人实卡待验。
 
 2026-12-21 · 登记卡有会话、Klaviyo 成员未核验且无已核验 Toki 会员时，个人受众读取不提供分群事实，返回 `X-Hommio-Audience-Max-Age-Ms: 0` 与 `X-Hommio-Audience-Recheck-Ms: 30000`。后者仅调度一次后台读取；任一有效的已验证资格到期仍独立清除并复核。相同卡的多个读取共用复核定时器，离开、身份变化或进入后台会取消它。旧接口单独返回有效期的语义保持原样。
+
+- 2026-12-21 · 模拟域名从 /sim/p/{SN} 进入，服务端建访次后访问同源正常卡页。该域名在消费者 bundle 前装载测时脚本，仅为同源卡 API 的 POST 附加当前标签页访次与动作信息。正常卡页代码及正式 HTTP 合同沿用原版本。
+
+- 2026-12-21 · Klaviyo 通用来源不传 sn，原试卡范围保持。当前 Shopify 登录和独立可信 Klaviyo ID 证明均有效才读分群，未知回默认。品牌详情 GET /api/admin/campaigns/klaviyo-results?view=live&channel=dtc 读版本，曝光点击以可读事实计。
+
+- 2026-12-21 · 模拟卡入口改在 tapnext /sim/p/{SN}，普通 /p/{SN} 继续采用原合同。当前模拟访问和事件接口、清单读写及不可用操作见[联调规格](intelligence/household-year-simulation.md)。

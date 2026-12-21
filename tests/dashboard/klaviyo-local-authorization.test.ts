@@ -100,7 +100,7 @@ it("returns invited operators from login and starts a fresh read-only grant in t
     expect(target.origin + target.pathname).toBe("https://www.klaviyo.com/oauth/authorize");
     expect(target.searchParams.get("client_id")).toBe("shared-invite-app");
     expect(target.searchParams.get("redirect_uri")).toBe("https://brand.example/api/klaviyo/callback");
-    expect(target.searchParams.get("scope")).toBe("accounts:read profiles:read segments:read");
+    expect(target.searchParams.get("scope")).toBe("accounts:read profiles:read segments:read campaigns:read templates:read");
     expect(target.searchParams.get("code_challenge_method")).toBe("S256");
     states.push(target.searchParams.get("state"));
   }
@@ -129,7 +129,7 @@ it("returns invited operators from login and starts a fresh read-only grant in t
 it("requests profile and event writes only in the opted-in workspace at both entry points", async () => {
   vi.stubEnv("NODE_ENV", "development");
   vi.stubEnv("KLAVIYO_PROFILE_EVENT_WRITE_WORKSPACE_ID", "826");
-  const readOnly = "accounts:read profiles:read segments:read";
+  const readOnly = "accounts:read profiles:read segments:read campaigns:read templates:read";
   for (const id of [826, 827]) {
     const expected = id === 826 ? readOnly + " profiles:write events:write" : readOnly;
     expect(new URL((await start(id)).body.authorizeUrl).searchParams.get("scope")).toBe(expected);

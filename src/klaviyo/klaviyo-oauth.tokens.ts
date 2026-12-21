@@ -28,9 +28,8 @@ function getBasicAuthorizationHeader(clientId: string, clientSecret: string): st
 }
 
 export function resolveOAuthScopes(customerId: number): string {
-  const scopes = [KLAVIYO_DEFAULT_SCOPES];
+  const scopes = [KLAVIYO_DEFAULT_SCOPES, "campaigns:read templates:read"];
   if (String(customerId) === process.env.KLAVIYO_PROFILE_EVENT_WRITE_WORKSPACE_ID?.trim()) scopes.push("profiles:write events:write");
-  if (String(customerId) === process.env.KLAVIYO_BANNER_WORKSPACE_ID?.trim()) scopes.push("campaigns:read templates:read");
   return scopes.join(" ");
 }
 

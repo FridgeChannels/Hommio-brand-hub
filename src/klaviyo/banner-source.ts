@@ -1,3 +1,4 @@
+import { pages, KlaviyoRequestError } from "./segments-api.js";
 import { parse, type DefaultTreeAdapterMap } from "parse5";
 import { AuthError } from "../lib/auth/errors.js";
 import { getKlaviyoConfigByCustomerId } from "../repositories/customer-klaviyo-config.repo.js";
@@ -54,16 +55,6 @@ export function campaignAudience(definition: { included?: unknown; excluded?: un
   return {included,excluded};
 }
 
-// A brand explicitly selects the sources and card eligible for this limited release.
-export function bannerPilot(customer: number) {
-  const campaignIds = (process.env.KLAVIYO_BANNER_CAMPAIGN_IDS ?? "").split(",").map(id=>id.trim()).filter(Boolean);
-  const sn = process.env.KLAVIYO_BANNER_TEST_SN ?? "";
-  if (String(customer) !== process.env.KLAVIYO_BANNER_WORKSPACE_ID || !/^[A-Z0-9-]{4,80}$/.test(sn)
-    || !campaignIds.length || campaignIds.length > 20 || !campaignIds.every(id=>sourceId.test(id)))
-    throw new AuthError("Klaviyo Banner import is not enabled for this workspace.", 403);
-  return {campaignIds:[...new Set(campaignIds)],sn};
-}
-
 interface Resource {
   type:string; id:string;
   attributes?: {definition?:{name?:string; archived?:boolean; included?:unknown; excluded?:unknown; details?:{channel?:string;template_id?:string}}; html?:string};
@@ -76,7 +67,6 @@ function only(row: Resource, relation: string) {
   return children[0].id;
 }
 export async function campaignReader(customer: number) {
-  const pilot = bannerPilot(customer);
   const [config,shop] = await Promise.all([getKlaviyoConfigByCustomerId(customer),getShopifyConfigByCustomerId(customer)]);
   if (!shop || shop.status !== "active" || !config?.oauth_token_ref)
     throw new AuthError("Connect this store to Shopify and Klaviyo first.",409);
@@ -86,7 +76,7 @@ export async function campaignReader(customer: number) {
   if (!await klaviyoAccountMatchesShop(account.website,shop.shop_domain))
     throw new AuthError("The connected Klaviyo account must match this store.",409);
   async function read(type:string,id:string,include?:string) {
-    if (!sourceId.test(id)) throw invalid("Invalid Klaviyo resource ID.");
+    if (typeof id !== "string" || !sourceId.test(id)) throw invalid("Invalid Klaviyo resource ID.");
     const url = new URL("https://a.klaviyo.com/api/"+type+"s/"+id+"/");
     if (include) url.searchParams.set("include",include);
     const res = await fetch(url,{
@@ -100,14 +90,29 @@ export async function campaignReader(customer: number) {
     return row;
   }
   async function header(id:string,include?:string) {
-    if (!pilot.campaignIds.includes(id)) throw new AuthError("Choose an enabled campaign.",404);
     const campaign = await read("campaign",id,include);
     const def = campaign.attributes?.definition;
     if (!def?.name || def.archived !== false) throw invalid("This campaign is unavailable or archived.");
     return {campaign,name:def.name};
   }
   return {
-    async list() { return Promise.all(pilot.campaignIds.map(async id => ({id,name:(await header(id)).name}))); },
+    async list() {
+      const choices = new Map<string,string>();
+      try {
+        const url = new URL("https://a.klaviyo.com/api/campaigns/");
+        for await (const row of pages({...access!,revision:"2026-10-15"},url,"campaign")) {
+          const def = (row as Resource).attributes?.definition;
+          if (!sourceId.test(row.id) || typeof def?.archived !== "boolean") throw invalid("Incomplete Klaviyo campaign.");
+          if (def.archived) choices.delete(row.id);
+          else if (typeof def.name === "string" && def.name.trim()) choices.set(row.id,def.name);
+        }
+      } catch (err) {
+        if (err instanceof KlaviyoRequestError && [401,403].includes(err.status))
+          throw new AuthError("Reconnect Klaviyo with campaign and template read access.",409);
+        throw new AuthError("Could not load the complete campaign list. Try again later.",503);
+      }
+      return Array.from(choices,([id,name])=>({id,name}));
+    },
     async source(id:string) {
       const {campaign,name} = await header(id,"campaign-audiences,campaign-messages");
       const audience = await read("campaign-audience",only(campaign,"campaign-audiences"),"campaign-messages");
@@ -118,7 +123,7 @@ export async function campaignReader(customer: number) {
       if (details?.channel !== "email" || !details.template_id) throw invalid("The email template is unavailable.");
       const template = await read("template",details.template_id);
       return {customer,shop:shop.shop_domain,account:account.id,campaignId:id,messageId:message.id,variationId:variation.id,
-        templateId:template.id,name,sn:pilot.sn,...campaignAudience(audience.attributes?.definition ?? {}),...bannerContent(template.attributes?.html ?? "")};
+        templateId:template.id,name,...campaignAudience(audience.attributes?.definition ?? {}),...bannerContent(template.attributes?.html ?? "")};
     }
   };
 }

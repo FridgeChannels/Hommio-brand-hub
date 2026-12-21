@@ -325,3 +325,14 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 2026-12-21 · 首店双仓代码交接分支 codex/intelligence-first-store，分别基于品牌 61dc87d、消费者 52c07af。品牌类型检查、消费者生产构建通过。本机运行结果、原始导出与临时文件另存；交付分支用于版本核对，各阶段业务验收延续原状态。
 
 - 2026-12-21 · 家庭模拟已更新为 1,000 户一年；本轮为规格与源码复核。下一步两户三设备、14 个模拟日，先证明真实业务回执、双时钟与零费用隔离。[专项规格](intelligence/household-year-simulation.md)。
+
+- 2026-12-21 · 家庭模拟 · HOMMIO 仅负责隔离入口与日志对齐；按专项规格验双设备及动作回执，尚未实现。
+
+- 2026-12-21 · H03b / P0-B / P1-OPS 首店复核。线上两份规则与外部分群名单匹配，实际服务依赖的身份核验和成员落库函数缺失，双人定向展示阻塞。两版真实曝光和点击各 0，结果接口仍在，列表入口已移除。先补同店身份依据和部署检查，再验同卡切换及读回。 [证据](intelligence/2026-12-17/first-store-banner-qa-2026-12-20.md#verification-20261221)
+
+- 2026-12-21 · 隔离入口 sim.hommio.ai/sim/p/SIM-HOME-0001、0002 可用。qa-68fda751 两设备读回 17 条，品牌报表 /sim/report 使用独立只读凭据。[运行与证据](intelligence/household-year-simulation.md)。
+
+- 2026-12-21 · 通用 Banner 增量发布、共享只读权限 Published，真实 B 幂等和详情通过。真实登录需用户验证码，按 docs/intelligence/2026-12-17/first-store-banner-qa-2026-12-20.md 的 general-1221 继续，不用原两邮箱。
+- 2026-12-21 · 更新通用 Banner 验收。Hommio 已完成真实同卡甲 A、乙 B、访客默认、暂停 B 停显，事件和版本见 first-store-banner-qa-2026-12-20.md#general-1221。两个临时标签已清，QA 用途两小时到期。生产 A 发布 B 暂停。下一步自动化可信 ID 依据及第二商户，不允许把 QA 标签写入扩展到其他客户。
+
+- 2026-12-21 · 同域、同库的模拟全局开关已开启。千卡准入与同卡双设备实测见[验收记录](intelligence/household-year-simulation.md)。后续逐项验年度场景与并发，保留真实业务约束。

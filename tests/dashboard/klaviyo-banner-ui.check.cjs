@@ -19,6 +19,9 @@ test('Banner operator can select the source, reopen its draft without a separate
       try{return await route.fulfill({path:resolve(root,'.'+p.slice('/brand-ui-assets'.length))});}catch{return route.fulfill({status:404,body:''});}
     }
     if(p==='/api/auth/me')return route.fulfill({json:account});
+    if(p.endsWith('/klaviyo-results'))return route.fulfill({json:{versions:[
+      {source_id:'sourceA',banner_id:banner,version_id:'version-1',impressions:17,clicks:3},
+      {source_id:'otherCampaign',banner_id:'else',version_id:'version-2',impressions:100,clicks:100}]}});
     if(p.endsWith('/klaviyo')){
       if(route.request().method()==='GET') return route.fulfill({json:{campaigns:[{id:'sourceA',name:'Cozy Home QA'}]}});
       assert.deepEqual(route.request().postDataJSON(),{id:'sourceA'});writes++;
@@ -43,5 +46,9 @@ test('Banner operator can select the source, reopen its draft without a separate
   await page.goto('http://127.0.0.1:4180/brand/magnets/campaigns/'+banner+'?step=review');
   const audience=page.getByRole('region',{name:'Audience Summary'});
   await audience.getByText('Test card only · PILOT-989F6',{exact:false}).first().waitFor({timeout:5000}).catch(async err=>{t.diagnostic(await page.locator('main').innerText());throw err;});
+  const result=page.getByRole('region',{name:'Klaviyo delivery'});
+  await result.waitFor({timeout:2500});
+  assert.match(await result.innerText(),/sourceA[\s\S]*version-1[\s\S]*17[\s\S]*3/);
+  assert.doesNotMatch(await result.innerText(),/otherCampaign/);
   assert.doesNotMatch(await audience.innerText(),/All registered cards|Matched magnets/);
 });

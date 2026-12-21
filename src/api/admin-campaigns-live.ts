@@ -1,5 +1,5 @@
 import { intelligenceEnvironment } from "./intelligence-pilot.js";
-import { bannerPilot, campaignReader } from "../klaviyo/banner-source.js";
+import { campaignReader } from "../klaviyo/banner-source.js";
 import {bannerAI, reviewResults} from "../services/banner-ai.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
@@ -346,10 +346,8 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
   let finishAttempt: Awaited<ReturnType<typeof setupAttempt>> = null;
   try {
     if (pathname === endpoint + "/klaviyo-results" && req.method==="GET") {
-      bannerPilot(customerId);
       if (channel !== "dtc") throw new AuthError("Choose the DTC channel.",400);
-      const env = intelligenceEnvironment();
-      if (!env) throw new AuthError("Trial observation is not enabled.",409);
+      const env = intelligenceEnvironment() ?? "live";
       const result = await db.rpc("hommio_klaviyo_banner_results",{p_customer:customerId,p_env:env});
       if (result.error) throw result.error;
       json(res,200,{versions:result.data});
@@ -410,7 +408,7 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         !id && url.searchParams.get("scope") === "banner-list" ? readDefaultBanner(customerId).then(banner => defaultBannerForChannel(banner, channel)) : null,
       ]);
       if (error) throw error;
-      json(res, 200, {channel, campaigns:data ?? [], ...(id && {detailId:id}), ...(defaultBanner && {defaultBanner}), klaviyoImport:channel==="dtc" && String(customerId)===process.env.KLAVIYO_BANNER_WORKSPACE_ID});
+      json(res, 200, {channel, campaigns:data ?? [], ...(id && {detailId:id}), ...(defaultBanner && {defaultBanner}), klaviyoImport:channel==="dtc"});
     } else if (req.method === "GET" && pathname === endpoint+"/banner-page") {
       const productId = url.searchParams.get("productId");
       if (!productId || !isUuid(productId)) {

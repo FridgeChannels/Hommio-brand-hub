@@ -1546,3 +1546,13 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 `public.hommio_klaviyo_banner_source` 用本地 Campaign 主键标识 Banner，唯一约束覆盖品牌、DTC、店铺、Klaviyo 账号和外部活动。保存消息、变体、模板 ID、可显示文案和链接、双向受众条件以及试卡 SN。内部服务事务验证同店目录和登记卡，再调用既有草稿保存函数。重复导入读回第一次创建的 Banner。正式发布必须保留该来源受众及卡限制。
 
 `public.hommio_klaviyo_banner_version` 为来源 Banner 的每次 hero 写入分配 UUID，记录活动和时间。可见曝光、点击沿现有 hi.receipt / hi.fact 记录，活动型来源 Banner 用 campaign 标记本地活动、ref 标记画面版本。品牌读取函数按本品牌、DTC、试卡、环境和版本汇总已获准读取且未撤回的事件。本站表无需消费者邮箱。见[候选迁移](../supabase/migrations/20261220144521_hommio_klaviyo_banner_pilot.sql)和[隔离验收](../tests/hommio/klaviyo-banner-pilot.sql)。
+
+- 2026-12-21 · 模拟专库 hommio_simulation 的 sim.visit 保存 SN、设备、批次、私有访问凭证与两个起点；sim.action 保存请求关联、原始耗时、实际执行/收到/处理时间及尝试次数。sim.timeline 只在按店、卡与业务 ID 匹配 hommio_event、hommio_list_operation 或 hi.receipt 后给出来源。[专库 SQL](../deploy/simulation/store.sql)。
+
+### 2026-12-21 · Klaviyo 通用来源和身份
+迁移 20261221030124。hommio_klaviyo_banner_source.test_sn 可空。新来源按 customer_id、channel、shop_domain、account_id、source_campaign_id 去重，历史非空值和 requiredGroup 不动。按已绑定账户和店铺隔离，分群必须在当前有效目录内，发布仍须品牌确认。hommio_klaviyo_banner_version.id 关联 hi.p0a_readable_action.properties.ref，campaign 对应本地 Banner UUID，按环境、品牌及限卡规则分别去重统计 banner_visible 和 banner_click。
+hommio_attest_klaviyo_pair 仅供可信服务核验同店登录、双 ID 证明及独立用途授权后调用。写 hi.scope、subject、connection、external_identity、permission。冲突拒绝，重复凭据不延长权限。hommio_verified_klaviyo_identity 先查当前会话、两方连接、身份和授权期限。hommio_save_verified_klaviyo_membership 再次核对依据并写 hommio_klaviyo_member_cache.identity_basis，旧 email_hash 允许为空且不能用来匹配。旧记录保留。未提供 ID 证据时回默认。三个入口只授权 service_role。
+
+### 同库模拟访问（2026-12-21）
+
+`public.hommio_card` 提供全局唯一 SN 及归属。物理库复用，模拟写入集中在非公开的 `sim_access`。单行 `control.enabled` 控制开关，切换时轮换 generation；`visit` 保留卡、品牌、设备、幂等请求号和双时间，`action` 按访次、动作号、来源名去重，`shopping` 按品牌和 SN 保存模拟清单，`timeline` 按访次关联动作。网关的专用凭据在 `gateway_access` 仅存摘要，服务运行时只取得公开项目密钥和模拟凭据。服务不持有生产 service-role 密钥。正式钱包、订单、积分及营销同步没有模拟写入路径。见[规格及证据](intelligence/household-year-simulation.md)。

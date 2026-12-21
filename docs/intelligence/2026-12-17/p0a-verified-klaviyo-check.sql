@@ -28,7 +28,9 @@ begin
   insert into hi.subject(customer_id,channel,scope_id,id,kind,opaque_ref,key_version,started_at)
     values(brand,'dtc',sc,person,'person',decode('aa','hex'),1,now());
   insert into hi.connection(customer_id,channel,scope_id,id,platform,account_ref,secret_locator,generation,api_revision,grants_list,valid_from)
-    values(brand,'dtc',sc,shop_connection,'shopify',shop,'LOCAL-SHOP',1,'local','{}',now()),
+    values(brand,'dtc',sc,shop_connection,'shopify',shop,'LOCAL-SHOP',
+      (select coalesce(max(generation),0)+1 from hi.connection where customer_id=brand and channel='dtc'
+        and scope_id=sc and platform='shopify' and account_ref=shop),'local','{}',now()),
           (brand,'dtc',sc,kl_connection,'klaviyo','local-account','LOCAL-TEST-TOKEN',1,'local',array['profiles:read','segments:read'],now());
   insert into hi.external_identity(customer_id,channel,scope_id,person_id,connection_id,provider,account_ref,id_namespace,key_version,
     key_digest,remote_ref_locator,proof_ref,verified_at,available_at,valid_from,revision)

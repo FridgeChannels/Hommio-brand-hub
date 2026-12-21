@@ -1458,8 +1458,8 @@
     const current=()=>onCampaign()&&H.channel()===channel&&workspace===window.brandAccount?.customer?.id;
     try {
       const {campaigns}=await campaignRead('/klaviyo');
-      if(current()) H.dialog('Choose a Klaviyo campaign',campaigns.map(row=>
-        btn(row.name,'mx-klaviyo-import','data-id="'+h(row.id)+'"')).join(''),btn('Close','mx-close'));
+      if(current()) H.dialog('Choose a Klaviyo campaign',!campaigns.length?'<p>No unarchived campaigns in this account.</p>':'<div class="stack" style="max-height:55vh;overflow:auto">'+campaigns.map(row=>
+        btn(row.name,'mx-klaviyo-import','data-id="'+h(row.id)+'"')).join('')+'</div>',btn('Close','mx-close'));
     } catch(error) { if(current()) H.dialog('Campaigns unavailable','<p role="alert">'+h(error.message)+'</p>',btn('Close','mx-close')+
         (error.status===409&&canWriteBannerConfig()?btn('Authorize Klaviyo','mx-klaviyo-authorize'):'')); }
   });
@@ -2448,6 +2448,23 @@
       }}) : artwork;
     return reviewCard('creative','Creative','<div class="mx-review-creative-body"><div class="mx-review-creative-info">'+details+'</div>'+preview+'</div>');
   }
+  H.afterRender(async()=>{
+    const slot=document.querySelector('[data-klaviyo-delivery]');
+    if(!slot||slot.dataset.loading)return;
+    slot.dataset.loading='true';
+    try{
+      const {versions}=await campaignRead('/klaviyo-results');
+      if(!slot.isConnected)return;
+      const rows=versions.filter(v=>v.banner_id===slot.dataset.klaviyoDelivery);
+      if(!rows.length)return;
+      slot.innerHTML='<h3>Klaviyo delivery</h3><p>Campaign '+h(rows[0].source_id)+'</p>'+
+        rows.map(v=>'<div style="overflow-wrap:anywhere"><p>Version '+h(v.version_id)+'</p>'+
+          '<strong>'+number(v.impressions)+'</strong> visible impressions · <strong>'+number(v.clicks)+'</strong> clicks</div>').join('');
+      slot.hidden=false;
+    }catch{
+      if(slot.isConnected){slot.textContent='Klaviyo delivery counts are unavailable.';slot.hidden=false;}
+    }
+  });
   function review(c) {
     const grouped=groupedAudience(c);
     const readOnly=ui.manage||Boolean(savedGuidedDraft(c));
@@ -2472,7 +2489,8 @@
         h(sourceStatus().filter(r=>r[1]).map(r=>r[0]).join(' · '))]
     ].map(([label,value])=>pair(label,value)).join('')+'</dl>'+audienceOptions;
     const audienceSummary=reviewCard('audience','Audience Summary',audienceBody,liveFulfillment?'':mock('Audience counts are sample estimates.'));
-    const overview='<section class="mx-review-overview" aria-label="Banner review">'+basicSummary+audienceSummary+reviewCreative(c)+'</section>';
+    const overview='<section class="mx-review-overview" aria-label="Banner review">'+basicSummary+audienceSummary+reviewCreative(c)+
+      (liveFulfillment&&H.channel()==='dtc'&&c.id&&grouped?'<section hidden aria-label="Klaviyo delivery" data-klaviyo-delivery="'+h(c.id)+'"></section>':'')+'</section>';
     if(grouped){
       const sample=browserAudience(c)&&!readOnly;
       return '<div class="ab-page mx-review-layout">'+(sample?campaignAudience.sampleNotice(
