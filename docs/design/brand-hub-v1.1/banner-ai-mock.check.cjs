@@ -166,7 +166,7 @@ test('Banner audiences can be saved and reused without sharing draft edits', asy
   assert.deepEqual(requests,[]);
 });
 
-test('the Banner list exposes both create paths from one dropdown', async t => {
+test('the Banner list exposes manual creation only and preserves the direct AI URL', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({viewport:{width:1440,height:900}});
@@ -181,67 +181,19 @@ test('the Banner list exposes both create paths from one dropdown', async t => {
     resolve(bounds.top>=0&&bounds.bottom<=innerHeight?performance.now():Infinity);
   })));
   assert.ok(directMs<1000);
-  const trigger=page.getByRole('button',{name:'Create Banner',exact:true});
-  const menu=page.getByRole('group',{name:'Create Banner',exact:true});
-  const manual=menu.getByRole('link',{name:'Create Banner',exact:true});
-  const ai=menu.getByRole('button',{name:'Create with AI',exact:true});
-  assert.equal(await trigger.count(),1);
-  assert.equal(await page.getByRole('button',{name:'Create with AI',exact:true}).count(),0);
-  assert.equal(await page.getByRole('link',{name:'Create Banner',exact:true}).count(),0);
+  const manual=page.getByRole('link',{name:'Create Banner',exact:true});
+  assert.equal(await manual.count(),1);
+  assert.equal(await page.getByText('Create with AI',{exact:true}).count(),0);
   for(const [width,zoom] of [[809,1],[820,1.5],[1280,1],[1440,1],[1920,1]]){
     await page.setViewportSize({width,height:900});
     await page.evaluate(value=>{document.body.style.zoom=value;},zoom);
-    await trigger.press('ArrowDown');
-    await manual.waitFor();
-    assert.ok(await ai.isVisible());
-    assert.ok(await manual.evaluate(element=>element===document.activeElement));
-    const buttons=await menu.locator('li > :is(a,button)').evaluateAll(items=>items.map(item=>{
-      const style=getComputedStyle(item);
-      return {
-        width:item.offsetWidth, height:item.offsetHeight, radius:style.borderRadius,
-        fontSize:style.fontSize, lineHeight:style.lineHeight, padding:style.padding,
-        background:style.backgroundColor, shadow:style.boxShadow,
-      };
-    }));
-    for(const item of buttons){
-      assert.equal(item.height,28);
-      assert.equal(item.radius,'9999px');
-      assert.equal(item.fontSize,'12px');
-      assert.equal(item.lineHeight,'16px');
-      assert.notEqual(item.shadow,'none');
-    }
-    assert.equal(buttons[0].width,buttons[1].width);
-    assert.equal(buttons[0].padding,'6px 12px');
-    assert.equal(buttons[1].padding,'4px 12px 4px 6px');
-    assert.equal(buttons[1].background,'rgb(235, 235, 235)');
-    assert.ok(await menu.evaluate(element=>Math.abs(element.getBoundingClientRect().right-
-      element.previousElementSibling.getBoundingClientRect().right)<=1));
-    assert.ok(await menu.evaluate(element=>{
+    await manual.focus();
+    assert.ok(await manual.evaluate(element=>{
       const bounds=element.getBoundingClientRect();
-      return bounds.left>=0&&bounds.right<=innerWidth+1&&bounds.bottom<=innerHeight+1;
+      return element===document.activeElement&&bounds.left>=0&&bounds.right<=innerWidth+1&&bounds.bottom<=innerHeight+1;
     }));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-    // Chromium snaps outline offsets to device pixels at fractional zoom.
-    const focusRing=control=>control.evaluate(el=>{
-      const css=getComputedStyle(el);
-      return {width:css.outlineWidth,offset:css.outlineOffset,token:css.getPropertyValue('--focus-offset').trim()};
-    });
-    const manualRing=await focusRing(manual);
-    await page.keyboard.press('End');
-    assert.ok(await ai.evaluate(element=>element===document.activeElement));
-    assert.ok(await manual.evaluate(el=>getComputedStyle(el).backgroundColor!=='rgba(0, 0, 0, 0)'));
-    const aiRing=await focusRing(ai);
-    await page.keyboard.press('Escape');
-    await menu.waitFor({state:'hidden'});
-    assert.ok(await trigger.evaluate(element=>element===document.activeElement));
-    const reference=await focusRing(trigger);
-    assert.equal(reference.width,'2px');
-    assert.equal(reference.token,'1px');
-    assert.equal(Math.floor(parseFloat(reference.offset)*zoom),Math.floor(zoom));
-    assert.deepEqual(manualRing,reference);
-    assert.deepEqual(aiRing,reference);
   }
-  await trigger.click();
   const manualStarted=performance.now();
   await manual.click();
   await page.waitForURL(origin+banners+'/new');
@@ -249,9 +201,8 @@ test('the Banner list exposes both create paths from one dropdown', async t => {
   const manualMs=performance.now()-manualStarted;
   await page.getByRole('link',{name:'Back to banners',exact:true}).click();
   await recommendation.waitFor();
-  await trigger.click();
   const aiStarted=performance.now();
-  await ai.click();
+  await page.goto(origin+banners+'/ai/new');
   await page.waitForURL(origin+banners+'/ai/new');
   await page.locator('textarea[name="goal"]').waitFor();
   const aiMs=performance.now()-aiStarted;

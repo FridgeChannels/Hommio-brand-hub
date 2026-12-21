@@ -1,5 +1,6 @@
 import { pages, KlaviyoRequestError } from "./segments-api.js";
 import { parse, type DefaultTreeAdapterMap } from "parse5";
+import { listKlaviyoAudienceSegments } from "../repositories/klaviyo-segment.repo.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { getKlaviyoConfigByCustomerId } from "../repositories/customer-klaviyo-config.repo.js";
 import { getShopifyConfigByCustomerId } from "../repositories/customer-shopify-config.repo.js";
@@ -44,20 +45,27 @@ export function bannerContent(html: string) {
   return {title,detail,ctaLabel,url:url.href};
 }
 
+function audienceIds(value:unknown) {
+  if (!Array.isArray(value) || value.length > 20 || !value.every(id=>typeof id === "string" && sourceId.test(id)))
+    return null;
+  return [...new Set(value as string[])];
+}
+
 export function campaignAudience(definition: { included?: unknown; excluded?: unknown }) {
-  function ids(value: unknown) {
-    if (!Array.isArray(value) || value.length > 20 || !value.every(id=>typeof id === "string" && sourceId.test(id)))
-      throw invalid("The source audience is incomplete or unsupported.");
-    return [...new Set(value as string[])];
-  }
-  const included = ids(definition.included), excluded = ids(definition.excluded);
+  const included = audienceIds(definition.included), excluded = audienceIds(definition.excluded);
+  if (!included || !excluded) throw invalid("The source audience is incomplete or unsupported.");
   if (!included.length) throw invalid("Choose a campaign with a defined included audience.");
   return {included,excluded};
 }
 
 interface Resource {
   type:string; id:string;
-  attributes?: {definition?:{name?:string; archived?:boolean; included?:unknown; excluded?:unknown; details?:{channel?:string;template_id?:string}}; html?:string};
+  attributes?: {
+    updated_at?:string; html?:string;
+    definition?:{name?:string; archived?:boolean; status?:string; included?:unknown; excluded?:unknown;
+      details?:{channel?:string;template_id?:string;subject?:string}};
+  };
+  included?: Resource[];
   relationships?: Record<string,{data?: Resource[] | Resource | null}>;
 }
 function only(row: Resource, relation: string) {
@@ -85,9 +93,9 @@ export async function campaignReader(customer: number) {
     });
     if ([401,403].includes(res.status)) throw new AuthError("Reconnect Klaviyo with campaign and template read access.",409);
     if (!res.ok) throw new AuthError("Klaviyo could not confirm the source. Try again later.",503);
-    const row = (await res.json() as {data?:Resource}).data;
+    const {data:row,included} = await res.json() as {data?:Resource;included?:Resource[]};
     if (row?.type !== type || row.id !== id) throw invalid("Incomplete Klaviyo source.");
-    return row;
+    return {...row,included};
   }
   async function header(id:string,include?:string) {
     const campaign = await read("campaign",id,include);
@@ -95,8 +103,27 @@ export async function campaignReader(customer: number) {
     if (!def?.name || def.archived !== false) throw invalid("This campaign is unavailable or archived.");
     return {campaign,name:def.name};
   }
+  async function summary(id:string) {
+    const {campaign,name} = await header(id,"campaign-audiences,campaign-messages");
+    const updatedAt=campaign.attributes?.updated_at ?? null;
+    const audienceId=only(campaign,"campaign-audiences");
+    const messageId=only(campaign,"campaign-messages");
+    const linkedAudience=campaign.included?.find(r=>r.type==="campaign-audience" && r.id===audienceId);
+    const [audience,message]=await Promise.all([
+      linkedAudience ?? read("campaign-audience",audienceId),
+      read("campaign-message",messageId,"campaign-variations")
+    ]);
+    const variationId=only(message,"campaign-variations");
+    const variation=message.included?.find(r=>r.type==="campaign-variation" && r.id===variationId)
+      ?? await read("campaign-variation",variationId);
+    const details=variation.attributes?.definition?.details;
+    const subject=details?.channel==="email" ? details.subject?.trim() || null : null;
+    const status=message.attributes?.definition?.status ?? null;
+    const definition=audience.attributes?.definition;
+    return {id,name,updatedAt,subject,status,included:audienceIds(definition?.included),excluded:audienceIds(definition?.excluded)};
+  }
   return {
-    async list() {
+    async list({withDetails=false}={}) {
       const choices = new Map<string,string>();
       try {
         const url = new URL("https://a.klaviyo.com/api/campaigns/");
@@ -111,7 +138,26 @@ export async function campaignReader(customer: number) {
           throw new AuthError("Reconnect Klaviyo with campaign and template read access.",409);
         throw new AuthError("Could not load the complete campaign list. Try again later.",503);
       }
-      return Array.from(choices,([id,name])=>({id,name}));
+      const rows=Array.from(choices,([id,name])=>({id,name}));
+      if (!withDetails || !rows.length) return rows;
+      const catalog=listKlaviyoAudienceSegments(customer).catch(()=>[]);
+      // A large account must not fan out an unbounded number of detail requests.
+      const details = new Map<string,Awaited<ReturnType<typeof summary>>>();
+      for (let offset=0;offset<rows.length;offset+=3) {
+        await Promise.all(rows.slice(offset,offset+3).map(async ({id})=>{
+          try { details.set(id,await summary(id)); }
+          catch(error) {
+            // Unsupported multi-message campaigns stay visible with unknown fields.
+            if (!(error instanceof AuthError && error.statusCode===422)) throw error;
+          }
+        }));
+      }
+      const names=new Map((await catalog).map(s=>[s.segment_id,s.name]));
+      const label=(id:string)=>names.get(id) || "ID: "+id;
+      return rows.map(choice=>{
+        const row=details.get(choice.id);
+        return row ? {...row,included:row.included?.map(label) ?? null,excluded:row.excluded?.map(label) ?? null} : choice;
+      });
     },
     async sourceForCheck(id:string) {
       const campaign = await read("campaign",id);

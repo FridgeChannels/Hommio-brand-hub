@@ -54,7 +54,7 @@ async function conflictingAudienceName(customerId: number, channel: Channel, id:
   for (const row of result.data ?? []) {
     if (!campaignId && creationKey && row.creation_key === creationKey) return;
     if (row.id === campaignId) {
-      if (row.status === "published" || row.status === "paused") {
+      if (row.status === "published" || row.status === "paused" || (row.status === "ended" && payload?.editEnded === true)) {
         for (const group of namedGroups(row.sn_groups ?? row.audience_groups)) {
           if (typeof group.id === "string" && group.id) savedNames.set(group.id, group.key);
         }
@@ -362,7 +362,7 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
           throw new AuthError("Same-origin JSON request required.",403);
       }
       const reader = await campaignReader(customerId);
-      if (req.method === "GET") json(res,200,{campaigns:await reader.list()});
+      if (req.method === "GET") json(res,200,{campaigns:await reader.list({withDetails:true})});
       else {
         const {id} = await readJsonBody<{id:string}>(req,1024);
         const source = await reader.source(id);

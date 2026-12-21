@@ -241,17 +241,6 @@
 .ai-phone button {
   justify-self: start;
 }
-.hub-action-buttons [data-do="ai-create"] {
-  padding: 4px 12px 4px 6px;
-}
-[data-do="ai-create"]::before {
-  content: "";
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  background: currentColor;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='black' stroke-width='1.7' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='M10 4L12 11 19 13 12 15 10 22 8 15 1 13 8 11Z M19 1V8 M15.5 4.5H22.5'/%3E%3C/svg%3E")
-    center/contain no-repeat;
-}
 #ai-sample-label {
   margin-left: auto;
 }

@@ -98,7 +98,7 @@ it("rejects duplicate Banner audience names in the current brand and channel on 
 
 });
 
-it("publishes a creative edit on current schemas without forcing an existing published audience rename", async () => {
+it.each(["published","ended"])("publishes a creative edit without renaming an existing %s audience", async status => {
   const id = "87000000-0000-4000-8000-000000000011";
   const other = "87000000-0000-4000-8000-000000000012";
   const group = {id:"87000000-0000-4000-8000-000000000013",name:"Audience 1"};
@@ -112,7 +112,7 @@ it("publishes a creative edit on current schemas without forcing an existing pub
       if(columns.split(",").includes("audience_groups")) return Response.json({
         code:"42703",message:"column hommio_campaign.audience_groups does not exist",
       },{status:400});
-      return Response.json([{id,status:"published",sn_groups:[group]},
+      return Response.json([{id,status,sn_groups:[group]},
         {id:other,status:"published",sn_groups:[{name:"audience 1"},{name:"Spring group"}]}]);
     }
     writes.push(JSON.parse(String(init?.body)));
@@ -121,7 +121,7 @@ it("publishes a creative edit on current schemas without forcing an existing pub
   mocks.identify.mockResolvedValue(824);
   mocks.authorizeWrite.mockResolvedValue(undefined);
   mocks.db.mockReturnValue(db);
-  const data = {priority:3,audienceMode:"groups",audienceVersion:"sn-v1",audienceGroups:[group],banner:{ctaLabel:"Shop now"}};
+  const data = {...(status==="ended" && {editEnded:true}),priority:3,audienceMode:"groups",audienceVersion:"sn-v1",audienceGroups:[group],banner:{ctaLabel:"Shop now"}};
   const publish = (audienceGroups: unknown[]) => getLiveCampaigns(endpoint,"POST",{action:"publish",id,revision:7,data:{...data,audienceGroups}});
   await expect(publish([group])).resolves.toMatchObject({status:200,payload:{id,status:"published"}});
   expect(reads).toHaveLength(2);

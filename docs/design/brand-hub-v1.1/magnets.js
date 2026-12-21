@@ -683,6 +683,7 @@
       const publishing=action==='publish';
       const savingDraft=action==='draft';
       const data=fromList?c.savedDraft:(savingDraft||publishing?liveDraftData(c):{});
+      if((savingDraft||publishing)&&canEditEnded(c))data.editEnded=true;
       const request={action,id:c.id==='new'?null:c.id,revision:c.revision,data};
       const saved=publishing&&c.ai?await H.bannerAI.publish(c,request):await campaignRead('',request);
       const returnedToSetup=publishing&&saved.status==='published'&&await H.setup?.complete('publish',saved.id,setup);
@@ -1453,14 +1454,53 @@
       history.replaceState(history.state,'',url);
     }
   }
-  H.action('mx-klaviyo-sources',async()=>{
-    const channel=H.channel(),workspace=window.brandAccount?.customer?.id;
-    const current=()=>onCampaign()&&H.channel()===channel&&workspace===window.brandAccount?.customer?.id;
+  function klaviyoChooser(campaigns) {
+    if(!campaigns.length)return H.empty('No campaigns available','No unarchived campaigns in this account.');
+    const columns=['Campaign Name','Email Subject','Status','Included Audience','Excluded Audience','Last Updated'];
+    const audiences=values=>!Array.isArray(values)?'<span class="muted">Unknown</span>':
+      values.length?values.map(value=>'<div>'+h(value)+'</div>').join(''):'<span class="muted">None</span>';
+    const rows=campaigns.map(row=>{
+      const status=row.status?row.status.toLowerCase().replace(/_/g,' ').replace(/^./,s=>s.toUpperCase()):'Unknown';
+      const choose='<button type="button" class="mx-source-name" data-do="mx-klaviyo-import" data-id="'+h(row.id)+'">'+h(row.name)+'</button>';
+      return tr([choose,h(row.subject||'—'),badge(status),audiences(row.included),audiences(row.excluded),
+        row.updatedAt&&Number.isFinite(Date.parse(row.updatedAt))?h(stamp(row.updatedAt)):'—']);
+    }).join('');
+    return '<p class="mx-source-help muted">Select a campaign name to open it in Banners. Status shows email delivery in Klaviyo.</p>'+
+      '<div class="table-scroll mx-source-list" tabindex="0" role="region" aria-label="Klaviyo campaigns">'+
+      '<table class="data-table"><thead><tr>'+columns.map(label=>'<th scope="col">'+label+'</th>').join('')+
+      '</tr></thead><tbody>'+rows+'</tbody></table></div>';
+  }
+  const klaviyoScope=()=>JSON.stringify([window.brandAccount?.authUser?.id,window.brandAccount?.customer?.id,H.channel()]);
+  let sourceRead;
+  function readKlaviyoSources(refresh=false) {
+    const scope=klaviyoScope();
+    if(!refresh&&sourceRead?.scope===scope&&Date.now()-sourceRead.started<60000)return sourceRead.request;
+    const request=campaignRead('/klaviyo');
+    sourceRead={scope,started:Date.now(),request};
+    request.catch(()=>{if(sourceRead?.request===request)sourceRead=null;});
+    return request;
+  }
+  // The list paints first. Only warm the eligible DTC workspace's first read.
+  H.afterRender(()=>{
+    if(H.ctx.path!==campaignsPath||!document.querySelector('main [data-do="mx-klaviyo-sources"]'))return;
+    const list=liveCampaign.data;
+    if(list?.sourcesRequested||!list?.klaviyoImport)return;
+    list.sourcesRequested=true;
+    requestAnimationFrame(()=>{
+      if(H.ctx.path===campaignsPath&&liveCampaign.data===list&&H.channel()==='dtc')readKlaviyoSources();
+    });
+  });
+  H.action('mx-klaviyo-sources',async el=>{
+    const scope=klaviyoScope();
+    const refresh=el.dataset.refresh==='true';
+    const title='Choose a Klaviyo campaign',close=btn('Close','mx-close');
+    H.dialog(title,'<p class="callout" data-source-loading role="status">Loading campaigns…</p>',close);
+    const loading=document.querySelector('#overlay [data-source-loading]');
+    const current=()=>loading?.closest('dialog[open]')&&H.ctx.path===campaignsPath&&scope===klaviyoScope();
     try {
-      const {campaigns}=await campaignRead('/klaviyo');
-      if(current()) H.dialog('Choose a Klaviyo campaign',!campaigns.length?'<p>No unarchived campaigns in this account.</p>':'<div class="stack" style="max-height:55vh;overflow:auto">'+campaigns.map(row=>
-        btn(row.name,'mx-klaviyo-import','data-id="'+h(row.id)+'"')).join('')+'</div>',btn('Close','mx-close'));
-    } catch(error) { if(current()) H.dialog('Campaigns unavailable','<p role="alert">'+h(error.message)+'</p>',btn('Close','mx-close')+
+      const {campaigns}=await readKlaviyoSources(refresh);
+      if(current()) H.dialog(title,klaviyoChooser(campaigns),btn('Refresh','mx-klaviyo-sources','data-refresh="true"','ghost')+close);
+    } catch(error) { if(current()) H.dialog('Campaigns unavailable','<p role="alert">'+h(error.message)+'</p>',close+
         (error.status===409&&canWriteBannerConfig()?btn('Authorize Klaviyo','mx-klaviyo-authorize'):'')); }
   });
   H.action('mx-klaviyo-authorize',async el=>{
@@ -1478,7 +1518,7 @@
     el.disabled=true;
     try {
       const saved=await campaignRead('/klaviyo',{id:el.dataset.id});
-      if(current()){ H.close();liveCampaign.data=null;H.go(campaignsPath+'/'+saved.id); }
+      if(current()){ H.close();sourceRead=null;liveCampaign.data=null;H.go(campaignsPath+'/'+saved.id); }
     } catch(error) { if(current()) H.dialog('Import unavailable','<p role="alert">'+h(error.message)+'</p>',btn('Close','mx-close')); }
   });
   H.page(campaignsPath,(path,query)=>{
@@ -1499,18 +1539,18 @@
         .sort((first,second)=>Number(second.status==='Active')-Number(first.status==='Active'));
       const mixedNames=rows.some(c=>!seedNameScope(c));
       const defaultRow=liveFulfillment&&liveCampaign.data?.defaultBanner ? defaultBannerRow(liveCampaign.data.defaultBanner) : '';
-      const entry=H.bannerAI?.entry()||'';
+      const showBannerHeader=liveFulfillment&&canWriteBannerConfig();
       const createManual=link('Create Banner',campaignsPath+'/new','primary');
       const imported=liveFulfillment&&H.channel()==='dtc'&&liveCampaign.data?.klaviyoImport
-        ?btn('From Klaviyo campaign','mx-klaviyo-sources'):'';
-      const createCampaign=entry||imported?H.choiceMenu({label:'Create Banner',variant:'primary',size:'',buttonList:true},createManual,entry,imported):createManual;
+        ?btn('Import from Klaviyo','mx-klaviyo-sources'):'';
+      const createCampaign=imported?H.choiceMenu({label:'Create Banner',variant:'primary',size:'',buttonList:true},createManual,imported):createManual;
       const emptyList=channelCampaigns.length?noResults('campaigns'):
-        H.empty('No banners yet','Choose an audience, add an image and preview your first Banner.',entry?'':createManual);
+        H.empty('No banners yet','Choose an audience, add an image and preview your first Banner.',showBannerHeader?'':createManual);
       const published=channelCampaigns.find(row=>row.id===liveCampaign.publishedId&&['Active','Scheduled'].includes(row.status));
       const next=published?H.guide('“'+published.name+'” '+(published.status==='Scheduled'?'is scheduled.':'is live.'),
         H.link('View Banner',campaignsPath+'/'+published.id),'success'):
         !channelCampaigns.length&&defaultRow?H.guide('Create your first Banner to show an offer to selected customers.',createManual):'';
-      return H.head({title:entry?'Banners':H.campaignsLabel,desc:entry?"Create, schedule and manage your banners.":'Banner positions depend on the card. Preview a banner to see positions #1–#'+maxBannerPositions+'.',
+      return H.head({title:showBannerHeader?'Banners':H.campaignsLabel,desc:showBannerHeader?"Create, schedule and manage your banners.":'Banner positions depend on the card. Preview a banner to see positions #1–#'+maxBannerPositions+'.',
         ...listControls('campaigns',{statuses:['Active','Scheduled','Draft','Paused','Ended'],dates:true,action:createCampaign})})+
         next+(H.bannerAI?.slot()||'')+
         (liveCampaign.listPublishError?'<div class="mx-validation" role="alert">'+h(liveCampaign.listPublishError)+'</div>':'')+
@@ -1532,7 +1572,7 @@
           const sampleId=liveFulfillment?'':'<small class="mx-meta">'+h(c.id)+'</small>';
           const manage=canPublishFromList(c)?H.button('Publish','mx-list-publish',{attrs:{
             'aria-label':'Publish '+(c.name||'Untitled banner'),'data-id':c.id,disabled:liveCampaign.writing
-          }}):H.actionMenu(c.name,...statusButtons(c));
+          }}):canEditEnded(c)?btn('Edit','mx-go','data-path="'+h(path+'?edit=1')+'"'):H.actionMenu(c.name,...statusButtons(c));
           return tr(['<div>'+route(c.name||'Untitled banner',path)+(c.localOnly?badge('Browser draft'):'')+
             (mixedNames?mock(seedNameScope(c)):'')+sampleId+(H.bannerAI?.origin(c)||'')+'</div>',
             tags,matchedMagnets,badge(c.status,c.status==='Ended'?'info':'neutral'),date(c.updated),manage],path,true);
@@ -1545,7 +1585,8 @@
     }
     if(ui.cKey!==id) {
       ui.cKey=id;ui.error='';ui.audienceNameConflict=null;ui.step=0;
-      ui.manage=id!=='new' && !browserDraft && campaign(id).status!=='Draft';
+      const row=id!=='new'&&!browserDraft?campaign(id):null;
+      ui.manage=Boolean(row&&row.status!=='Draft'&&!(query.get('edit')==='1'&&canEditEnded(row)));
       if (ui.manage) ui.step=reviewStep;
       if(liveFulfillment){
         const step=query.get('step');
@@ -1556,6 +1597,9 @@
     }
     return wizard();
   });
+  function canEditEnded(c) {
+    return c.status==='Ended'&&!c.localOnly&&(!liveFulfillment||canWriteBannerConfig());
+  }
   function canPublishFromList(c) {
     return canWriteBannerConfig()&&!c?.ai&&c?.status==='Draft'&&!c.localOnly;
   }
@@ -1630,10 +1674,10 @@
       disabled:saving||previewOnly||Boolean(c.ai&&!ui.manage),'aria-describedby':previewOnly?'mx-preview-publish-help':undefined
     }}):'';
     const actions=ui.manage
-      ? H.actionMenu(title,...statusButtons(c),c.status!=='Ended'?btn('Edit','mx-edit','','primary'):'')
+      ? H.actionMenu(title,...statusButtons(c),c.status!=='Ended'||canEditEnded(c)?btn('Edit','mx-edit','','primary'):'')
       : btn('Save draft','mx-save')+publishAction;
     const back=!ui.manage&&(ui.step===0||c.ai)?H.backLink('Back to banners',campaignsPath):'';
-    const workspaceNote=ui.manage?c.status:c.ai?'':previewOnly?'Browser preview':c.id==='new'?'':'Banner workspace';
+    const workspaceNote=ui.manage?c.status:c.status==='Ended'?'Ended · Saving a draft keeps this banner offline. Check the dates before publishing again.':c.ai?'':previewOnly?'Browser preview':c.id==='new'?'':'Banner workspace';
     const head=H.head({title,back,desc:workspaceNote?c.id+' · '+workspaceNote:'',actions});
     const canRead=i=>liveFulfillment&&(i===1||i===creativeStep||i===reviewStep);
     const steps='<div class="mx-steps" role="navigation" aria-label="Banner steps">'+stepNames.map((s,i)=>

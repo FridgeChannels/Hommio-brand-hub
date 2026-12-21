@@ -312,3 +312,20 @@ tr[data-do=mx-go],tr[data-do=mx-card-detail]{cursor:pointer}.mx-meta{display:blo
 @container review-card (min-width:510px){
   .mx-review-creative-body:has(.mx-review-artwork) .mx-review-fields{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
 }
+
+/* Compare email sources without widening the rest of the workspace. */
+.overlay:has(.mx-source-list){--dialog-width:1120px}
+.overlay:has(.mx-source-list) .overlay-body{padding-block:0;min-width:0}
+.mx-source-help{margin:0 0 var(--space-4);font-size:var(--text-small)}
+.mx-source-list{border:1px solid var(--line);border-radius:var(--radius-sm)}
+.mx-source-list table{min-width:890px;table-layout:fixed}
+.mx-source-list th,.mx-source-list td{padding:var(--space-3);overflow-wrap:anywhere;line-height:1.5}
+.mx-source-list th:first-child{width:23%}
+.mx-source-list th:nth-child(2){width:19%}
+.mx-source-list th:nth-child(3){width:12%}
+.mx-source-list th:last-child{width:15%}
+.mx-source-list tbody tr+tr{border-top:1px solid var(--line)}
+.mx-source-list td div+div{margin-top:var(--space-1)}
+.mx-source-name{padding:0;border:0;background:none;color:var(--accent);font:inherit;font-weight:600;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.mx-source-name:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
+.mx-source-name:disabled{opacity:.6;cursor:progress}

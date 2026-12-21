@@ -7,7 +7,7 @@ const id='ee111aa9-af2f-4b22-9654-88fc181f673e';
 const job='abc111a9-af2f-4b22-9654-88fc181f673e';
 const account={authUser:{id:'fixture'},customer:{id:824},access:{canWriteConfig:true}};
 const html=fs.readFileSync(__dirname+'/index.html','utf8').replace('<head>', '<head><base href="/brand-ui-assets/"><script id="brand-account" type="application/json">'+JSON.stringify(account)+'</script>');
-test('AI entry, single recovered draft, autosave, recommendations and manual fallback',async t=>{
+test('Direct AI URL, single recovered draft, autosave, recommendations and manual fallback',async t=>{
  const browser=await chromium.launch({channel:'chrome'});
  t.after(()=>browser.close());
  const page=await browser.newPage();
@@ -50,8 +50,7 @@ test('AI entry, single recovered draft, autosave, recommendations and manual fal
    return reply({});
  });
  const click=text=>page.getByText(text,{exact:true}).first().click();
- const create=page.getByRole('button',{name:'Create Banner',exact:true});
- const createMenu=page.getByRole('group',{name:'Create Banner',exact:true});
+ const create=page.getByRole('link',{name:'Create Banner',exact:true});
  for(const width of [820,1280,1920]){
    await page.setViewportSize({width,height:850});
    const start=Date.now();
@@ -59,8 +58,9 @@ test('AI entry, single recovered draft, autosave, recommendations and manual fal
    await page.getByText('Winter launch',{exact:true}).first().waitFor();
    console.log(width,'list',Date.now()-start);
    const goalStart=Date.now();
-   await create.click();
-   await createMenu.getByRole('button',{name:'Create with AI',exact:true}).click();
+   assert.equal(await create.count(),1);
+   assert.equal(await page.getByText('Create with AI',{exact:true}).count(),0);
+   await page.goto(origin+'/ai/new');
    console.log(width,'goal',Date.now()-goalStart);
    const goal=page.locator('textarea[name="goal"]');
    await goal.fill('   ');
@@ -168,9 +168,8 @@ test('AI entry, single recovered draft, autosave, recommendations and manual fal
  await page.goto(origin);
  await page.getByRole('heading',{name:'No banners yet',exact:true}).waitFor();
  assert.equal(await create.count(),1);
- assert.equal(await page.getByRole('link',{name:'Create Banner',exact:true}).count(),0);
+ assert.equal(await page.getByText('Create with AI',{exact:true}).count(),0);
  await create.click();
- await createMenu.getByRole('link',{name:'Create Banner',exact:true}).click();
  await name.waitFor();
  assert.deepEqual(errors,[]);
 });

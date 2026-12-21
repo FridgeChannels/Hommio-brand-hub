@@ -240,7 +240,6 @@
     void refresh(true);
   });
   H.action("ai-resume", (el) => go("progress", el.dataset.id));
-  H.action("ai-create", () => go("new"));
   H.action("ai-view", (el) => {
     const campaignId = row(el.dataset.id)?.campaign_id;
     if (campaignId) H.go(base + "/" + campaignId);
@@ -883,7 +882,6 @@
     feedback,
     confirm,
     publish,
-    entry: () => canWrite() ? button("Create with AI", "create") : "",
     slot: () => "<div data-ai-section></div>",
     origin: (c) =>
       '<small class="mx-meta" data-ai-origin="' +

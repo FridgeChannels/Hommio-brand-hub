@@ -1563,3 +1563,9 @@ hommio_attest_klaviyo_pair 仅供可信服务核验同店登录、双 ID 证明�
 - 20261221033955。hommio_import_klaviyo_pairs 与原登录证明入口共用私有 hi.accept_klaviyo_pair。凭据落 hi.external_identity，身份落 hi.subject，用途 klaviyo_membership 落 hi.permission，显式新依据通过 supersedes 追加版本。无消费者写权限。
 - 20261221034152。hi.catalog_worker 单行 last_seen，新旧领取函数共用 hi.claim_catalog_job 和 public.hommio_shopify_catalog_sync 的店铺租约。未启用画像店走原路径。
 - 20261221034747。hi.banner_check 复合主键 banner、rev，按检查开始时刻 checked_at 拒绝旧响应。state 取 confirmed、changed、archived、unknown。hommio_check_banner_sources 读取待查发布，hommio_record_banner_check 按店及修订保存。hommio_sn_group_match 在现有账户和试卡约束内增加 hommio_banner_source_current。版本有效并且来源 15 分钟内确认才可投放。hi 新表均开启 RLS，服务角色通过限定 RPC 调用。[证据](intelligence/product-profile-and-identity.md)
+
+2026-12-21 · F14 Ended Banner。迁移 `hommio_edit_ended_banner` 仅解除 `hommio_change_campaign_config` 针对手动结束活动的 draft/publish 限制。到期的 published/paused 和手动 ended 均沿用原 ID 和 revision。保存草稿更新 draft_payload、revision、updated_at，不改已发布配置和状态。重新发布需通过原有时间、素材、渠道与受众校验，原子更新发布配置并清空草稿。ended 不允许直接 resume，不新增表或字段。
+共享库版本 `20261221051750`。手动结束的记录仅允许显式提交 `editEnded: true` 的 draft / publish 进入原校验流程，调用方的控制字段在保存前移除，未携带标志仍返回 55000。
+迁移 `20261221052012_hommio_ended_banner_existing_audience` 将显式编辑的 ended 记录纳入 `hommio_validate_banner_audience_names` 的历史组名核对。仅原组 ID 和原名称匹配时允许沿用，作用域仍为同品牌、渠道与活动。API 的 conflictingAudienceName 使用相同条件。
+
+2026-12-21 · P1-OPS 活动选择器。GET /api/admin/campaigns/klaviyo 的候选名称和 updated_at 来自 Klaviyo campaign，主题来自 email variation 的 definition.details.subject，状态来自 message 的 definition.status。纳入和排除分别读 campaign-audience 的 included / excluded，调用现有 hommio_klaviyo_audience_catalog(p_customer) 按当前连接和店铺将 segment_id 映射为 name。未解析名称时显示 ID，缺失集合显示 Unknown，空集合显示 None。只读预览不写入来源表。选择后的 POST 仍独立核验原始数据。

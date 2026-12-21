@@ -6692,3 +6692,22 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - B01 使用中看到 Original storage could not be checked for this session。核对 useQuikrArchive、CardQuikr、useVoiceInput、VoiceRecording 及其他入口。之前的技术状态持久显示和底层异常直出安排由本次需求取代，更新浏览器网络错误的期望文案，必须继续检查可重试和保留草稿。
 - H06b 提示红测。Chrome 4/4 复现检查失败、响应无法解析、提交两次仍未确认、识别网络技术文案。单独模拟设备异常 1/1 复现页面直接显示 device driver detail。位于消费者 tests/card-quikr.spec.ts，均为本机受控请求。
 - 2026-12-21 · H06b 提示修复 8ca0a32。useQuikrArchive.ts 和 CardQuikr.tsx 移除两处内部留档诊断的展示，不改重试和授权。useVoiceInput.ts 限制设备和服务异常为可执行说明，保留权限提示。node --test checks/quikr-*.test.mjs 102/102、tsc --noEmit、Chrome 10/10 通过。首卡及模拟入口各验 63 个资产，公网 9 项通过，正式浏览器刷新保留四个结果且未见留档警告。其他入口仅盘点，详见 quikr-live-flow.md。
+
+### 2026-12-21 · F14 Ended Banner 编辑和创建入口
+- 需求。运营希望从每条 Ended Banner 进入编辑，并移除列表 Create with AI。核对 F14 已结束状态、草稿副本、12 月 14 日创建菜单及数据库手动结束只读约束。保留原 ID、历史指标、权限、发布确认与 Klaviyo 导入。
+- 红测。tests/dashboard/ended-banner-ui.check.cjs 的检查函数在 4180 浏览器受控数据实测 AI=1、三条 Ended 的列表 Edit=0、详情 Edit=0。tests/hommio/ended-banner.sql 共享库回滚测试在保存草稿时报 55000 Ended campaigns are read-only。用户确认应用到共享库。按本次明确移除入口的要求调整原创建菜单用例，直接地址继续验证 AI 草稿流程。
+- 首轮验证。列表 Edit 链接被行导航截获，进入了只读页。自动审批拒绝直接去除共享库只读判断，改为保留默认只读，限显式 editEnded=true 的 draft/publish，且保留发布校验、拒绝 resume。补充未携带标志时的拒绝测试及草稿不保存控制参数的断言。
+- 实现及验证。magnets.js 在行内通过 mx-go 直达可编辑详情，保留名称链接只读查看。详情 Edit 验写权限和原活动数据，草稿及重新发布请求传 editEnded。banner-ai.js 移除创建菜单入口。共享迁移 20261221051750 已登记并更新 hommio-schema.md。回滚 SQL 覆盖手动结束、无标志拒绝、同 ID 草稿、旧版本、直接恢复和过期发布拒绝、有效重新发布。4180 受控浏览器用例通过，含 820/1024（150%）/1280/1920、三种 Ended、草稿回读、只读权限、Klaviyo 入口保留。
+- 实操。4180 VOLTERRA DTC 五条自然到期记录都有 Edit。Peach Dusk 列表直入预填名称用时 811/476 ms，详情直达 472 ms，详情点 Edit 124 ms。受众 Audience 1 匹配 3,000，创建菜单只见手动和 Klaviyo。列表首次新标签至 Product1 1423 ms、刷新一次等待超过 6 秒，按首条活动名复测直达 826 ms，侧栏 1241/699 ms，含浏览器控制开销，未稳定达标。未提交真实记录。检查发现历史同名受众仅对 published 和 paused 豁免，补验手动 End 后保留已有同名组。
+- 补充红测。live-campaigns-read.test.ts 中同一组原名发布，published 通过，ended 返回 409。tests/hommio/ended-banner-audience.sql 的临时记录保存原受众同样返回 23505。限定显式编辑时复用旧组名称，其他重名继续阻止。
+- 修正。src/api/admin-campaigns-live.ts 和共享迁移 20261221052012 对显式编辑的手动结束记录沿用原组同名规则，换组重名仍拒绝。临时同名组回滚 SQL 通过。删除 banner-ai.css 的原入口样式。npm test -- tests/dashboard/klaviyo-banner-source.test.ts tests/dashboard/banner-creative.test.ts tests/dashboard/live-campaigns-read.test.ts tests/dashboard/admin-campaigns.test.ts 通过 50/50。npm run typecheck、JS 语法、git diff --check 通过。独立 shell 的 Chrome 启动受限，受控操作通过 Playwright 浏览器执行，登录页面由应用内浏览器实测。未推送或部署前端。
+
+### 2026-12-21 · P1-OPS Klaviyo Banner 选择器
+- 需求。按用户确认，在原 From Klaviyo campaign 弹窗比较活动名称、邮件主题、消息状态、纳入和排除受众、活动更新时间。核对首店双账号试卡与 12 月 21 日移除结果按钮决定，保留 DTC 及账号校验、候选清单和原导入逻辑。
+- 红测。klaviyo-banner-source.test.ts 预期隔离两封邮件的主题、消息状态、双向分群和时间，旧 GET 只返回 id 和 name。klaviyo-banner-ui.check.cjs 受控浏览器确认旧弹窗表头为 0 项。按 Klaviyo 2026-10-15 的 campaign 关联受众和消息、message 关联变体读取，保留 POST 完整校验。
+- 六列实现。banner-source.ts 组合活动及消息关联，按目录名显示。magnets.js/css 使用可滚动表格，窄窗到大屏、150% 及点击原导入的浏览器测试通过。本机两条真实记录均为 Cozy Home picks / Draft，B 排除 A 所包含的 Cozy Home。列表直达 1017 ms，点开候选 5417/9600 ms。补验列表绘制后预取及重开去重、手动刷新。
+- 补验。缺失排除列表旧逻辑导致整个选择器失败；受控重开观察到两次 GET。改为按字段展示未知、保留导入拒绝不完整来源。原列表渲染后异步预取，60 秒内复用，Refresh 强制更新，成功导入后失效。
+- 验证。npm test -- tests/dashboard/klaviyo-banner-source.test.ts tests/dashboard/live-campaigns-read.test.ts 27/27，npm run typecheck、node --check 和 git diff --check 通过。Playwright 运行 klaviyo-banner-ui.check.cjs 受控页面测试主体，820/909/1024（150%）/1440/1920 的六列、转义、同名来源、重开只发一次请求、Refresh 强制请求和原 ID 导入通过。4180 已登录 VOLTERRA DTC 浏览器，首条活动 A 直达 798 ms，侧栏同页点击 317 ms。首次立即打开至主题可见 12724 ms，预取后重开 315/316 ms，无弹窗直达。实时冷读未达到 1 秒。两个来源状态为 Draft，A 纳入 Cozy Home，B 纳入 Routine Buyers 且排除 Cozy Home。未触发真实导入或发送。未部署。
+- 2026-12-21 · P1-OPS 入口改名。按批注，From Klaviyo campaign 改为 Import from Klaviyo，保留选择、刷新与原导入行为。推送前核对发现远端已扩展到全量未归档活动，并加入投放结果，合并时保留。
+- 菜单红测。更新两个入口用例后，4180 受控浏览器等待 Import from Klaviyo 超时，原菜单显示 From Klaviyo campaign。magnets.js 更新导入项，保留 mx-klaviyo-sources 动作。
+- 入口验收。4180 受控浏览器两组用例通过。远端 8fd615a 已移除试点名单，推送版本在其未归档分页列表基础上给选择器读取六列，保留原来源复核、店铺校验和详情结果。按 3 个活动分批获取明细，单个不支持的活动仍可见。合并版 51 项回归、2 项通用 Klaviyo 测试、变更文件类型检查、5 种宽度的导入与详情投放统计浏览器回归通过。多活动实际耗时待线上验收。
