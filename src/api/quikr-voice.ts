@@ -1,5 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { OPENROUTER_TRANSCRIBE_MODEL, OPENROUTER_TRANSCRIBE_URL, openRouterApiKey } from "../hommio/openrouter.js";
+import { localTranscript } from "./quikr-local-asr.js";
+import { archiveQuikrAudio } from "./quikr-original.js";
+import type { CardContext } from "./registered-card.js";
 import { errorJson, json } from "./http.js";
 
 const maxBytes = 1024 * 1024;
@@ -50,10 +53,13 @@ function reserveTurn(sn: string) {
   recent.set(sn,[...times,now]);
   return 0;
 }
-export async function serveQuikrVoice(req: IncomingMessage, res: ServerResponse, sn: string) {
+export async function serveQuikrVoice(req: IncomingMessage, res: ServerResponse, sn: string, card?: CardContext) {
   const key = openRouterApiKey();
   if (req.method === "GET") { json(res,200,{enabled:Boolean(key)}); return; }
-  if (!key) { errorJson(res,503,"Recording transcription is unavailable."); return; }
+  const turn = req.headers["x-quikr-original-turn"];
+  const archive = card && typeof turn==="string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(turn);
+  if (turn !== undefined && !archive) { errorJson(res,400,"Invalid recording submission."); return; }
+  if (!key && !archive) { errorJson(res,503,"Recording transcription is unavailable."); return; }
   const type = req.headers["content-type"] || "";
   const ext = acceptsVoiceType(type);
   if (!ext) { errorJson(res,415,"Unsupported recording format."); return; }
@@ -78,7 +84,16 @@ export async function serveQuikrVoice(req: IncomingMessage, res: ServerResponse,
       chunks.push(Uint8Array.from(chunk));
     }
     if (!bytes) { errorJson(res,400,"No recording received."); return; }
-    const text = await transcribeVoice(new Blob(chunks,{type:type.split(";")[0]}),ext,key,abort.signal);
+    const audio = new Blob(chunks,{type:type.split(";")[0]});
+    if (archive) {
+      const saved=await archiveQuikrAudio(card,turn as string,audio,req);
+      const asr=saved.state==="ready" ? await localTranscript(req,card,turn as string,req.headers["x-quikr-conversation"],false).catch(()=>({state:"unavailable"})) : {state:"unavailable"};
+      // Storage confirmation is separate from transcription, including on analysis-enabled cards.
+      json(res,saved.state==="ready"?202:saved.state==="conflict"?409:saved.state==="unavailable"?403:503,
+        {state:saved.state,receiptId:saved.receiptId,transcription:asr.state});
+      return;
+    }
+    const text = await transcribeVoice(audio,ext,key!,abort.signal);
     if (!res.destroyed && !res.writableEnded) json(res,200,{text});
   } catch (error) {
     if (res.destroyed || res.writableEnded) return;

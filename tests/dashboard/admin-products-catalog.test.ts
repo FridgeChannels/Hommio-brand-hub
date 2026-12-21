@@ -105,6 +105,26 @@ it("keeps a previously imported Shopify draft out of the main DTC Product catalo
   expect(fetchCatalog).toHaveBeenCalledTimes(1);
 });
 
+it.each(["current.myshopify.com", null])("shows only products from the active Shopify binding %s", async shop => {
+  const actual = await vi.importActual<typeof import("../../src/api/brand-store.js")>("../../src/api/brand-store.js");
+  readProducts.mockImplementationOnce(actual.readProducts);
+  getSupabase.mockReturnValueOnce(createClient("https://fixture.supabase.co", "test-key", {
+    auth: { persistSession: false }, global: { fetch: async request => {
+      const url = new URL(request instanceof Request ? request.url : request);
+      expect(url.searchParams.get("customer_id")).toBe("eq.824");
+      if (url.pathname.endsWith("/customer_shopify_config")) {
+        expect(url.searchParams.get("status")).toBe("eq.active");
+        return Response.json(shop ? [{ shop_domain: shop }] : []);
+      }
+      return Response.json(["old", "current"].map(name => ({ channel: "dtc", status: "active", title: name,
+        external_id: name, quikr_source: `https://${name}.myshopify.com/products/one` })));
+    } },
+  }));
+  const result = await call("GET");
+  expect(result.status).toBe(200);
+  expect(result.json.products.map((row: {title: string}) => row.title)).toEqual(shop ? ["current"] : []);
+});
+
 it("keeps drafts in the preview, rejects selecting one and skips drafts for older import clients", async () => {
   const draft = { id: "draft-product", title: "Test draft magnet", status: "draft" };
   const active = { id: "active-product", title: "Test active magnet", status: "active" };
@@ -208,4 +228,44 @@ it("keeps the merchant URL separate from Shopify Online Store publication eviden
   expect(persist).toHaveBeenCalledWith(824, [expect.objectContaining({
     url: "https://brand.example/manual-link", shopifySourceFields: { url: null },
   })]);
+});
+
+it("uses the fetched store binding for the entire local import and never retries an ambiguous write", async () => {
+  vi.stubEnv("HOMMIO_LOCAL_QUIKR_TRACE", "1");
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:58531");
+  try {
+    const product = { id: "gid://shopify/Product/9", title: "Vanilla", channel: "dtc", status: "active",
+      quikrSource: "https://shop-a.myshopify.com/products/vanilla", tags: ["flavor"] };
+    const binding = { shop: "shop-a.myshopify.com", updatedAt: "2026-12-01T00:00:00Z" };
+    readShopifyCatalog.mockResolvedValue({ revision: "v1", products: [product], binding });
+    const rpc = vi.fn().mockResolvedValueOnce({ data: { count: 1, added: 0, updated: 1 }, error: null })
+      .mockResolvedValueOnce({ data: null, error: { message: "Store binding changed." } });
+    getSupabase.mockReturnValue({ rpc });
+    const body = { action: "import", revision: "v1", shop: "untrusted.myshopify.com" };
+    expect(await call("POST", body)).toEqual({ status: 200, json: { count: 1, added: 0, updated: 1 } });
+    expect(rpc).toHaveBeenCalledWith("hommio_import_shopify_catalog", { p_customer: 824, p_shop: binding.shop,
+      p_binding_updated_at: binding.updatedAt, p_products: [expect.objectContaining({ external_id: product.id, quikr_source: product.quikrSource })] });
+    expect((await call("POST", body)).status).toBe(400);
+    expect(readProducts).not.toHaveBeenCalled();
+    expect(persist).not.toHaveBeenCalled();
+    expect(refreshFeatured).not.toHaveBeenCalled();
+  } finally { vi.unstubAllEnvs(); }
+});
+
+it("rejects an old local catalog editor without issuing a broad product update", async () => {
+  vi.stubEnv("HOMMIO_LOCAL_QUIKR_TRACE", "1");
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:58531");
+  try {
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: { code: "P0002", message: "Reopen the product." } });
+    getSupabase.mockReturnValue({ rpc });
+    const request = { action: "edit", id: "gid://shopify/Product/9", title: "Vanilla", tags: ["new"] };
+    expect((await call("POST", request)).status).toBe(409);
+    expect(rpc).not.toHaveBeenCalled();
+    expect((await call("POST", { ...request, editRef: { rowId: "00000000-0000-4000-8000-000000000001",
+      version: "12", shop: "shop-a.myshopify.com", binding: "2026-12-01T00:00:00Z" } })).status).toBe(409);
+    expect(rpc).toHaveBeenCalledOnce();
+    expect(refreshFeatured).not.toHaveBeenCalled();
+  } finally { vi.unstubAllEnvs(); }
 });

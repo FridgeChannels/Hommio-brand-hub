@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const cookieName = 'hommio_channel';
-  const bannerMock = document.documentElement.dataset.bannerMock === 'workspace';
+  const bannerMock = document.documentElement?.dataset?.bannerMock === 'workspace';
   const legacyKey = bannerMock ? 'hommio.banner-mock.channel' : 'hommio.brand.v11.sales-channel';
   const filePreview = location.protocol === 'file:';
   const hostedWorkspace = new URL(document.baseURI).pathname === '/brand-ui-assets/';

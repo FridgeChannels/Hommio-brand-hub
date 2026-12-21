@@ -1,0 +1,87 @@
+﻿入口,现有事件名或建议逻辑键,当前性质,有效触发条件,除公共合同外的字段建议,去重或使用限制,首轮或后续,责任方,建议业务去重键·均附来源,代码或拟关联对象,本次判断,主体上限,准入
+访问,open_card,现有通用事件,打开正式卡,来源、入口、session_ref,刷新不等于独立消费者,P0-A,浏览器,event_uuid,CardLayout.tsx,已有，需区分进入原因,会话,现有七键
+访问,visit_visibility,建议补采,有效可见区间结束,页面实例、区间、时长,后台时间不算有效阅读,P0-A,浏览器,page+interval,CardLayout.tsx,候选或待验,会话,独立观察入口
+身份,identity_changed,服务端状态变化,登录、退出或换绑成功,会话引用、变更种类、版本,不传 token 或邮箱,P0-A,服务,source_receipt+revision,card-account.ts,已有业务，新增派生,会话,禁止客户端直写
+授权,purpose_revoked,服务端状态变化,相关用途失效,用途、版本、时间,拒绝过期任务写回,P0-A,服务,source_receipt+revision,hi.permission,候选或待验,服务主体,禁止客户端直写
+清单,item_added,业务变化派生,成功新增,operation_id、item_id、来源,父批次不重复计,P0-A,服务,operation+item+ordinal,hommio_edit_list / hommio_edit_kitchen_batch,已有业务，新增派生,卡,禁止客户端直写
+清单,item_changed,业务变化派生,改名或改量成功,前后标准对象、修订号,旧值和新值都重算,P0-A,服务,operation+item+ordinal,hommio_edit_list / hommio_edit_kitchen_batch,已有业务，新增派生,卡,禁止客户端直写
+清单,item_checked,业务变化派生,勾选提交成功,条目、修订、同类剩余项,无支付证据,P0-A,服务,operation+item+ordinal,hommio_edit_list / hommio_edit_kitchen_batch,已有业务，新增派生,卡,禁止客户端直写
+清单,item_unchecked,业务变化派生,反选提交成功,条目、修订,待购可重新成立,P0-A,服务,operation+item+ordinal,hommio_edit_list / hommio_edit_kitchen_batch,已有业务，新增派生,卡,禁止客户端直写
+清单,item_removed,业务变化派生,删除成功,条目、标准项、修订,不自动解释为不喜欢,P0-A,服务,operation+item+ordinal,hommio_edit_list / hommio_edit_kitchen_batch,已有业务，新增派生,卡,禁止客户端直写
+清单,item_undone,建议关联,撤销提交成功,原操作与新操作引用,按最新状态覆盖，禁止双计,P0-A,服务,operation+item+ordinal,hommio_edit_list / hommio_edit_kitchen_batch,已有业务，新增派生,卡,禁止客户端直写
+清单,item_readded,计算特征,同主体同标准项新一轮待购,上一次退出、新操作 ID,反选与重试不算重购,P0-A,派生,exit+new_item,hommio_edit_list / hommio_edit_kitchen_batch,已有业务，新增派生,卡,禁止客户端直写
+清单搭配,pairing_impression,需验证持久化,合格搭配实际可见,搭配、位置、展示实例,不以返回内容充当曝光,P0-A,浏览器,page+pairing+slot,pairing-events.ts,仅见浏览器派发,卡,独立观察入口
+清单搭配,pairing_response,需验证持久化,接受、明确拒绝或撤销,展示、动作、成功变更引用,拒绝与无操作分开,P0-A,浏览器,event_uuid,pairing-events.ts,仅见浏览器派发,卡,独立观察入口
+Quikr,quikr_turn,建议补采,主动请求或快捷入口,turn_id、输入类型、目的,恢复、重试复用轮次,P0-A,浏览器,event_uuid,CardQuikr.tsx,候选或待验,会话,独立观察入口
+Quikr,quikr_clarified,建议补采,歧义澄清或取消,轮次、选项、状态,不添加第二次主动搜索,P0-A,浏览器,event_uuid,CardQuikr.tsx,候选或待验,会话,独立观察入口
+Quikr,quikr_search,现有服务端记录,搜索完成,轮次、search_id、结果与原因码,前端不重复报，失败与零匹配分开,P0-A,服务,search_id,CardQuikr.tsx,服务端已写，DTC 才返回 ID,会话,禁止客户端直写
+Quikr,quikr_open,现有通用事件,打开已返回合格目标,search_id、入口 ID、子对象,快捷入口没有搜索时用独立来源,P0-A,浏览器,action+candidate,CardQuikr.tsx,已发 candidate_id，缺 search_id,会话,现有七键
+Quikr,voice_failed,建议补采,用户发起后转写失败,轮次、受控错误码,默认不留录音或敏感原文,P0-A,浏览器,event_uuid,CardQuikr.tsx,候选或待验,会话,独立观察入口
+Survey,survey_answer_effective,业务变化派生,正式映射答案生效,submission_id、题目和映射版本、选项,试答不入库，品牌与卡经问卷核实,P0-A,服务,submission+question+rev,EarnSurveyPage.tsx,已有业务，新增派生,映射范围,禁止客户端直写
+Survey,survey_answer_corrected,建议关联,允许的修订已生效,前后版本、修正时间,不重复奖励，旧值失效,P0-A,服务,submission+question+rev,EarnSurveyPage.tsx,候选或待验,映射范围,禁止客户端直写
+Survey,complete_survey,服务端业务事件,完成正式提交,submission_id、问卷引用,不再作为第二条画像证据,P0-A,服务,source_receipt+revision,EarnSurveyPage.tsx,已有业务，新增派生,映射范围,禁止客户端直写
+For You,product_impression,通用白名单，发送链待验,按现有可见口径触发,展示 ID、商品、活动、版位、序号,验证会员和非会员路径,P0-A,浏览器,page+card+product,CardHome.tsx,后端白名单有，UX 未找到发送,会话,现有七键
+For You,recommendation_click,现有通用事件,点击推荐商品,动作、展示、位置、商品,无曝光关联不计关联 CTR,P0-A,浏览器,event_uuid,CardHome.tsx,已发，缺展示链,会话,现有七键
+商品,purchase_cta_click,现有通用事件,购买按钮点击,商品、action_id、入口,一次动作只计一次意图,P0-A,浏览器,action+product,StorePage.tsx,已发，缺共用动作,会话,现有七键
+出站,outbound_jump,现有通用事件,已验证目标的出站动作,动作、目标、归因校验状态,跳转不当成交，不存敏感 URL,P0-A,浏览器,action+destination,StoreLink.tsx,有路径，需补购物车,会话,现有七键
+Community,community_product_click,现有通用事件,内容中点击商品,帖子、商品、动作、版位,本轮回归现有链路,P0-A,浏览器,event_uuid,CardCommunity.tsx,已有，缺展示链,会话,现有七键
+Community,content_response,建议细分,打开、收藏、取消、有效阅读,对象、响应种类、有效区间,打开不等于解决,P1,浏览器,event_uuid,CardCommunity.tsx,候选或待验,会话,独立观察入口
+Recipe,recipe_to_list,成功变化关联,配方加入清单成功,菜谱、份量、操作、条目,清单成功一次，来源关联不加次,P0-A,服务,operation+recipe+item,CardShopping.tsx,已有业务，新增派生,卡,禁止客户端直写
+Coupons,coupon_opportunity,建议补采,有资格且实际看到,优惠、展示、资格、状态,未获资格不判低兴趣,P1,浏览器,event_uuid,card-coupon-claim.ts,候选或待验,会话,独立观察入口
+Coupons,claim_coupon,业务事实,已核实领取结果,优惠、回执、状态,核销另行核实,P1,服务,source_receipt+revision,card-coupon-claim.ts,按回执核对,会话,禁止客户端直写
+服务,service_resolved,待核验结果,明确反馈或服务回执,任务、结果、来源,跳转不代表解决,P1,服务,source_receipt+revision,CardQuikr.tsx,候选或待验,会话,禁止客户端直写
+推荐,recommendation_decision,建议服务端记录,执行已批准的推荐策略,决策、策略版本、候选、分组,纯预览不得产生真实决策效果,P1,服务,source_receipt+revision,hi.decision,候选或待验,服务主体,禁止客户端直写
+交易,order_paid_verified,待授权结果,支付状态已核实,店铺、订单、行项、金额、观察范围,按订单和回执去重，身份缺失不归人,P1,服务,source_receipt+revision,shopify-purchase-points.ts,候选或待验,核实个人或保持未知,禁止客户端直写
+交易,order_refunded_verified,待授权结果,核实退款或退款修订,订单、行项、退款、金额、修订,部分退款按口径冲正,P1,服务,source_receipt+revision,shopify-purchase-points.ts,候选或待验,核实个人或保持未知,禁止客户端直写
+访问,entry_rejected,扩展候选,无法解析卡或渠道入口,"reason,route_class",无品牌仅平台计数，不含SN,P0-A 设计候选,BFF,每请求，短窗限流,registered-card.ts,需新增或待验,技术聚合,禁止客户端直写
+访问,surface_visible,扩展候选,路由完成且前台可见,"page_id,route,entry_kind",排除预取和预览,P0-A 设计候选,浏览器,page_id,CardLayout.tsx,需新增或待验,会话,独立观察入口
+访问,surface_failed,扩展候选,正式读取或目标字段绘制失败,"route,phase,error_class,elapsed_ms",仅匿名技术质量,P0-A 设计候选,浏览器,page_id+phase,card-api.ts,需新增或待验,技术聚合,独立观察入口
+身份,connect_started,扩展候选,主动连接顾客入口,"entry,attempt_id",不保存跳转参数,P0-A 设计候选,服务,attempt_id,card-account.ts,需新增或待验,会话,禁止客户端直写
+身份,connect_failed,扩展候选,拒绝、取消、过期或回调失败,"attempt_id,reason",失败不建立个人,P0-A 设计候选,服务,attempt_id+reason,card-account.ts,需新增或待验,会话,禁止客户端直写
+身份,identity_expired,扩展候选,过期或账号失效,"epoch,reason",立即撤掉依赖,P0-A 设计候选,服务,session+epoch,card-audience.ts,需新增或待验,会话,禁止客户端直写
+For You,banner_impression,扩展候选,当前图合格可见,"campaign_rev,placement,rank,creative_rev",默认图与活动分开,P0-A 设计候选,浏览器,page+slot+creative,RecommendationSurface.tsx,需新增或待验,会话,独立观察入口
+For You,banner_navigated,扩展候选,滑动、箭头或自动换图,"from_rank,to_rank,method",自动不计主动,P0-A 设计候选,浏览器,action,RecommendationSurface.tsx,需新增或待验,会话,独立观察入口
+For You,banner_destination_click,扩展候选,有资格的目的地被选中,"creative_rev,destination_kind",无链接不计,P0-A 设计候选,浏览器,action,CardHome.tsx,需新增或待验,会话,独立观察入口
+For You,more_opened,扩展候选,主动展开更多商品,"visible_count,source",不计每件曝光,P0-A 设计候选,浏览器,action,CardHome.tsx,需新增或待验,会话,独立观察入口
+商品,product_detail_visible,扩展候选,商品详情有效呈现,"product_ref,entry,render_mode",预取不计，标延迟,P0-A 设计候选,浏览器,page+object,StorePage.tsx,需新增或待验,会话,独立观察入口
+商品,variant_selected,扩展候选,用户明确更换规格,"variant_ref,previous_ref",初始默认不计,P0-A 设计候选,浏览器,action,shopify-product-frame.js,需新增或待验,会话,独立观察入口
+商品,destination_unavailable,扩展候选,目标缺配置、失效或被拒,"object,reason",不能当缺货,P0-A 设计候选,服务,request+object,catalog-product-destination.ts,需新增或待验,会话,禁止客户端直写
+购物车,cart_opened,扩展候选,用户主动或加购触发打开,"cart_ref,trigger,line_count",区分自动抽屉,P0-A 设计候选,浏览器,action,StoreCart.tsx,需新增或待验,会话,独立观察入口
+购物车,cart_line_added,扩展候选,本地成功加入或合并规格,"cart_ref,variant_ref,product_ref,delta,qty_after,estimated_amount,currency",仅会话，绝不当支付,P0-A 设计候选,浏览器,cart+action+variant,cart.ts,需新增或待验,会话,独立观察入口
+购物车,cart_quantity_changed,扩展候选,主动增减成功,"cart_ref,variant_ref,before,after",合并加购不双计,P0-A 设计候选,浏览器,cart+action+variant,StoreCart.tsx,需新增或待验,会话,独立观察入口
+购物车,cart_line_removed,扩展候选,本地移除,"cart_ref,variant_ref,qty_before",不解释为不喜好,P0-A 设计候选,浏览器,cart+action+variant,StoreCart.tsx,需新增或待验,会话,独立观察入口
+购物车,checkout_requested,扩展候选,实际按下多项结账或立即购买,"checkout_ref,mode,line_count,campaign_ref,token_present",不传token、券码或地址,P0-A 设计候选,浏览器,action,StoreCart.tsx,需新增或待验,会话,独立观察入口
+购物车,checkout_line,扩展候选,结账时规格和数量快照,"checkout_ref,variant_ref,qty,origin_impression",多行只算一次结账,P0-A 设计候选,浏览器,checkout+variant,cart.ts,需新增或待验,会话,独立观察入口
+购物车,cart_observation_ended,扩展候选,观测窗结束,"cart_ref,window,order_coverage",缺订单覆盖不能宣称弃购,P1,派生,cart+window,hi.feature,需新增或待验,会话,禁止客户端直写
+清单,list_conflict,扩展候选,409 或版本冲突,"operation_id,revision,reason",不作负偏好,P0-A 设计候选,服务,operation+failure,card-shopping.ts,需新增或待验,卡,禁止客户端直写
+清单,list_source_linked,扩展候选,菜谱来源、人工数量变化已提交,"item,source_kind,servings,unit,delta",保持多来源拆分,P0-A 设计候选,服务,item+revision+source,CardShopping.tsx,需新增或待验,卡,禁止客户端直写
+清单,list_match_classified,扩展候选,标准化完成,"object,reason,ambiguity,model_rev",多义不强绑，无原文,P0-A 设计候选,派生,item+revision+processor,card-kitchen.ts,需新增或待验,卡,禁止客户端直写
+清单,list_offer_visible,扩展候选,合格清单活动实际可见,"campaign,rule_revision,rank",不混入搭配推荐,P0-A 设计候选,浏览器,page+campaign+slot,ShoppingList.tsx,需新增或待验,卡,独立观察入口
+Recipe,recipe_opened,扩展候选,打开正式配方,"recipe,entry,revision",独立于阅读完成,P0-A 设计候选,浏览器,page+recipe,RecipeLibrary.tsx,需新增或待验,卡,独立观察入口
+Recipe,recipe_servings_changed,扩展候选,主动调整份量,"recipe,from_qty,to_qty",不推家庭人数,P0-A 设计候选,浏览器,action,VideoRecipe.tsx,需新增或待验,卡,独立观察入口
+Recipe,recipe_selection_changed,扩展候选,选择缺料或取消选择,"recipe,ingredient_ref,selected",未提交不计待购,P0-A 设计候选,浏览器,action,VideoRecipe.tsx,需新增或待验,卡,独立观察入口
+Recipe,complete_recipe,扩展候选,服务端确认阅读达标,"attempt_ref,recipe,rule_rev",不代表烹饪或视频看完,P0-A 设计候选,服务,attempt_ref,CardShopping.tsx,复用业务结果,卡,禁止客户端直写
+Quikr,shortcut_selected,扩展候选,手动点快捷或文本命中本地路由,"turn_id,shortcut_id,input_mode",无搜索不造search_id,P0-A 设计候选,浏览器,turn+shortcut,CardQuikr.tsx,需新增或待验,会话,独立观察入口
+Quikr,result_set_visible,扩展候选,结果实际展示,"turn_id,search_id,parent_candidate,child_ids,outcome",无匹配与网络错误分开,P0-A 设计候选,浏览器,turn+page+set_rev,CardQuikr.tsx,需新增或待验,会话,独立观察入口
+Quikr,turn_cancelled,扩展候选,用户取消或换卡中断,"turn_id,reason",区分取消和超时,P0-A 设计候选,浏览器,turn+reason,useVoiceInput.ts,需新增或待验,会话,独立观察入口
+Quikr,intent_corrected,扩展候选,明确改口或更正,"turn_id,corrects,reason,task",不留原文,P0-A 设计候选,服务,turn+revision,card-quikr-search.ts,需新增或待验,会话,禁止客户端直写
+Quikr,task_finished,扩展候选,消费者确认完成或取消,"turn_id,task_ref,kind",打开服务不作完成,P0-A 设计候选,服务,task+revision,CardQuikr.tsx,需新增或待验,会话,禁止客户端直写
+Survey,survey_presented,扩展候选,合格问卷实际出现,"survey_rev,eligibility,entry",不采未提交答案,P0-A 设计候选,浏览器,page+survey,EarnChallenges.tsx,需新增或待验,映射范围,独立观察入口
+Survey,survey_exit,扩展候选,主动退出或提交校验失败,"survey_rev,reason,step_bucket",不推拒绝某项声明,P0-A 设计候选,浏览器,page+action,EarnSurveyPage.tsx,需新增或待验,映射范围,独立观察入口
+Community,community_filter,扩展候选,用户选择主题、平台或收藏筛选,"filter_kind,topic_ref,results",不收搜索原文,P0-A 设计候选,浏览器,action,CommunitySurface.tsx,需新增或待验,会话,独立观察入口
+Community,community_post_visible,扩展候选,帖子达到展示条件,"post_ref,rank,feed_rev",与打开区分,P0-A 设计候选,浏览器,page+post,CommunitySurface.tsx,需新增或待验,会话,独立观察入口
+Community,community_post_opened,扩展候选,打开帖子详情,"post_ref,entry",不推为已阅读,P0-A 设计候选,浏览器,action,CommunitySurface.tsx,需新增或待验,会话,独立观察入口
+Community,community_saved,扩展候选,正式收藏成功,"post_ref,saved_at",仅状态翻转,P0-A 设计候选,服务,post+revision,card-community.ts,复用业务结果,会话,禁止客户端直写
+Community,community_unsaved,扩展候选,正式取消收藏,"post_ref,old_revision",立即撤销当前值,P0-A 设计候选,服务,post+revision,card-community.ts,复用业务结果,会话,禁止客户端直写
+Community,community_source_opened,扩展候选,主动打开已允许来源,"post_ref,source_type",不保存外链,P0-A 设计候选,浏览器,action,CardCommunity.tsx,需新增或待验,会话,独立观察入口
+Coupons,wallet_viewed,扩展候选,DTC 券包、任务或历史可见,"section,provider,eligible_count",预载 records 不计,P0-A 设计候选,浏览器,page+section,CardAccount.tsx,需新增或待验,会话,独立观察入口
+Coupons,claim_failed,扩展候选,拒绝或失败,"offer_ref,attempt_ref,reason",不计未领取意愿,P0-A 设计候选,服务,attempt+reason,card-coupon-claim.ts,需新增或待验,会话,禁止客户端直写
+Coupons,coupon_redeemed,扩展候选,可信核销确认,"assignment_ref,receipt_ref,source",仅凭证不收码,P1,服务,receipt+revision,fc_coupon_redemption,需新增或待验,会话,禁止客户端直写
+权益,earn_action_settled,扩展候选,本地记账或提供方确认,"rule_rev,operation_id,provider,delta",pending 与确认分离,P0-A 设计候选,服务,provider+receipt,card-loyalty.ts,复用业务结果,核实个人或保持未知,禁止客户端直写
+权益,points_reversed,扩展候选,原奖励被冲正,"origin_ref,delta,reason",禁止二次返还,P0-A 设计候选,服务,receipt+revision,shopify-purchase-points.ts,复用业务结果,核实个人或保持未知,禁止客户端直写
+服务,help_destination_open,扩展候选,用户打开订单/物流/订阅帮助,"task,entry,action_id",不推服务完成,P0-A 设计候选,浏览器,action,CardQuikr.tsx,需新增或待验,会话,独立观察入口
+交易,order_cancelled_verified,扩展候选,可信取消修订,"tx_ref,line_ref,revision",避免和退款双扣,P1,服务,tx+line+revision,shopify-purchase-points.ts,需新增或待验,核实个人或保持未知,禁止客户端直写
+推荐,experiment_assigned,扩展候选,资格通过后分配,"arm,probability,unit,policy",未曝光亦保留,P1,服务,experiment+unit,hi.assignment,需新增或待验,服务主体,禁止客户端直写
+推荐,candidate_excluded,扩展候选,硬条件未通过,"decision_id,object,reason",不把排除当曝光,P1,服务,decision+object,hi.candidate,需新增或待验,服务主体,禁止客户端直写
+食谱,recipe_read_started,已在普通 DTC 工程卡采集,进入已发布食谱可见区间,recipe_id、view_id；五秒事件另有 start_event_id,同一区间每种动作一次,P0-A,浏览器及服务端,店内来源类型＋view_id＋版本,CardShopping.tsx 与 hommio_demo_recipe_observe,本机逐 ID 实证,共享卡,核验权限、来源、持续性与保留期
+食谱,recipe_read_5s,已在普通 DTC 工程卡采集,同一区间可见满五秒；服务端复核开始号和时间,recipe_id、view_id；五秒事件另有 start_event_id,同一区间每种动作一次,P0-A,浏览器及服务端,店内来源类型＋view_id＋版本,CardShopping.tsx 与 hommio_demo_recipe_observe,本机逐 ID 实证,共享卡,核验权限、来源、持续性与保留期

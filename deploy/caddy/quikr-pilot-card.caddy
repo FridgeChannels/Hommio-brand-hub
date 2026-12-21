@@ -1,0 +1,22 @@
+# Import in the ordered TapNext route BEFORE the existing registered-card voice handler.
+# Arguments: one enrolled card SN and the privately tested Brand Hub archive upstream.
+@hommioPilotOriginal {
+	path /api/consumer/cards/{args[0]}/quikr
+	query view=original
+}
+reverse_proxy @hommioPilotOriginal {args[1]}
+
+@hommioPilotConversation {
+	path /api/consumer/cards/{args[0]}/quikr
+	query view=conversation
+}
+reverse_proxy @hommioPilotConversation {args[1]}
+
+@hommioPilotRecording {
+	method POST
+	path /api/consumer/cards/{args[0]}/quikr
+	query view=voice
+	header X-Quikr-Recording 1
+	header X-Quikr-Original-Turn *
+}
+reverse_proxy @hommioPilotRecording {args[1]}

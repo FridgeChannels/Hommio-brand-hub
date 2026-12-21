@@ -195,6 +195,7 @@ export async function readShopifyCatalog(customerId: number, { dailyForShop }: {
   }));
   if (dailyForShop && new Set(products.map(product => product.id)).size !== products.length)
     throw new Error("Shopify returned duplicate product IDs. Try the catalog sync again.");
-  const revision = createHash("sha256").update(JSON.stringify(products)).digest("hex");
-  return { products, revision };
+  const binding = { shop: config.shop_domain.toLowerCase(), updatedAt: config.updated_at };
+  const revision = createHash("sha256").update(JSON.stringify([binding, products])).digest("hex");
+  return { products, revision, binding };
 }

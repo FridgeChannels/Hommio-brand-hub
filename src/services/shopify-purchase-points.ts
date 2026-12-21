@@ -8,7 +8,7 @@ function object(value: unknown) {
   return value && typeof value === "object" ? value as Record<string, unknown> : {};
 }
 
-function shopifyId(value: unknown) {
+export function shopifyId(value: unknown) {
   if (typeof value !== "string" && (typeof value !== "number" || !Number.isSafeInteger(value))) return null;
   const id = String(value);
   return /^[1-9][0-9]{0,19}$/.test(id) ? id : null;

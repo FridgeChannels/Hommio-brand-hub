@@ -1,0 +1,85 @@
+﻿来源,序号,入口,事件逻辑键,事实准入,原主体上限,去重依据,未来最大用途·当前全关闭,最大字段范围·仍需授权,阻断与处理,已有或拟关联代码
+原34,1,访问,open_card,打开正式卡,会话,event_uuid,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,CardLayout.tsx
+原34,2,访问,visit_visibility,有效可见区间结束,会话,page+interval,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,CardLayout.tsx
+原34,3,身份,identity_changed,登录、退出或换绑成功,会话,source_receipt+revision,身份和用途控制,仅内部失效与清理指令,非营销事件，不传凭据或标识明文,card-account.ts
+原34,4,授权,purpose_revoked,相关用途失效,服务主体,source_receipt+revision,身份和用途控制,仅内部失效与清理指令,非营销事件，不传凭据或标识明文,hi.permission
+原34,5,清单,item_added,成功新增,卡,operation+item+ordinal,共享或上下文,不映射个人字段,不按事后登录归人，不将勾选解释为支付,hommio_edit_list / hommio_edit_kitchen_batch
+原34,6,清单,item_changed,改名或改量成功,卡,operation+item+ordinal,共享或上下文,不映射个人字段,不按事后登录归人，不将勾选解释为支付,hommio_edit_list / hommio_edit_kitchen_batch
+原34,7,清单,item_checked,勾选提交成功,卡,operation+item+ordinal,共享或上下文,不映射个人字段,不按事后登录归人，不将勾选解释为支付,hommio_edit_list / hommio_edit_kitchen_batch
+原34,8,清单,item_unchecked,反选提交成功,卡,operation+item+ordinal,共享或上下文,不映射个人字段,不按事后登录归人，不将勾选解释为支付,hommio_edit_list / hommio_edit_kitchen_batch
+原34,9,清单,item_removed,删除成功,卡,operation+item+ordinal,共享或上下文,不映射个人字段,不按事后登录归人，不将勾选解释为支付,hommio_edit_list / hommio_edit_kitchen_batch
+原34,10,清单,item_undone,撤销提交成功,卡,operation+item+ordinal,共享或上下文,不映射个人字段,不按事后登录归人，不将勾选解释为支付,hommio_edit_list / hommio_edit_kitchen_batch
+原34,11,清单,item_readded,同主体同标准项新一轮待购,卡,exit+new_item,共享或上下文,不映射个人字段,不按事后登录归人，不将勾选解释为支付,hommio_edit_list / hommio_edit_kitchen_batch
+原34,12,清单搭配,pairing_impression,合格搭配实际可见,卡,page+pairing+slot,共享或上下文,不映射个人字段,不按事后登录归人，不将勾选解释为支付,pairing-events.ts
+原34,13,清单搭配,pairing_response,接受、明确拒绝或撤销,卡,event_uuid,共享或上下文,不映射个人字段,不按事后登录归人，不将勾选解释为支付,pairing-events.ts
+原34,14,Quikr,quikr_turn,主动请求或快捷入口,会话,event_uuid,原文禁出，确认值另审,仅另产生的本人确认非敏感 intent_code、截至时间、修订,无确认、敏感或共享则阻断，绝不发音频、查询、结果串或对话,CardQuikr.tsx
+原34,15,Quikr,quikr_clarified,歧义澄清或取消,会话,event_uuid,原文禁出，确认值另审,仅另产生的本人确认非敏感 intent_code、截至时间、修订,无确认、敏感或共享则阻断，绝不发音频、查询、结果串或对话,CardQuikr.tsx
+原34,16,Quikr,quikr_search,搜索完成,会话,search_id,原文禁出，确认值另审,仅另产生的本人确认非敏感 intent_code、截至时间、修订,无确认、敏感或共享则阻断，绝不发音频、查询、结果串或对话,CardQuikr.tsx
+原34,17,Quikr,quikr_open,打开已返回合格目标,会话,action+candidate,原文禁出，确认值另审,仅另产生的本人确认非敏感 intent_code、截至时间、修订,无确认、敏感或共享则阻断，绝不发音频、查询、结果串或对话,CardQuikr.tsx
+原34,18,Quikr,voice_failed,用户发起后转写失败,会话,event_uuid,原文禁出，确认值另审,仅另产生的本人确认非敏感 intent_code、截至时间、修订,无确认、敏感或共享则阻断，绝不发音频、查询、结果串或对话,CardQuikr.tsx
+原34,19,Survey,survey_answer_effective,正式映射答案生效,映射范围,submission+question+rev,P1 可选属性及清理,获准枚举如 flavor_code、valid_until、revision，更正可显式清空,禁止原卷、自由文本、无个人归属或未映射选项,EarnSurveyPage.tsx
+原34,20,Survey,survey_answer_corrected,允许的修订已生效,映射范围,submission+question+rev,P1 可选属性及清理,获准枚举如 flavor_code、valid_until、revision，更正可显式清空,禁止原卷、自由文本、无个人归属或未映射选项,EarnSurveyPage.tsx
+原34,21,Survey,complete_survey,完成正式提交,映射范围,source_receipt+revision,P1 可选本人事件,稳定动作键、事件类型、发生时间、获准对象代码及位置，版本,无权、无本人、同源已发、重复 CTA/跳转、未确认成功均阻断。跳转和请求不能标成订单,EarnSurveyPage.tsx
+原34,22,For You,product_impression,按现有可见口径触发,会话,page+card+product,P1 可选本人事件,稳定动作键、事件类型、发生时间、获准对象代码及位置，版本,无权、无本人、同源已发、重复 CTA/跳转、未确认成功均阻断。跳转和请求不能标成订单,CardHome.tsx
+原34,23,For You,recommendation_click,点击推荐商品,会话,event_uuid,P1 可选本人事件,稳定动作键、事件类型、发生时间、获准对象代码及位置，版本,无权、无本人、同源已发、重复 CTA/跳转、未确认成功均阻断。跳转和请求不能标成订单,CardHome.tsx
+原34,24,商品,purchase_cta_click,购买按钮点击,会话,action+product,P1 可选本人事件,稳定动作键、事件类型、发生时间、获准对象代码及位置，版本,无权、无本人、同源已发、重复 CTA/跳转、未确认成功均阻断。跳转和请求不能标成订单,StorePage.tsx
+原34,25,出站,outbound_jump,已验证目标的出站动作,会话,action+destination,P1 可选本人事件,稳定动作键、事件类型、发生时间、获准对象代码及位置，版本,无权、无本人、同源已发、重复 CTA/跳转、未确认成功均阻断。跳转和请求不能标成订单,StoreLink.tsx
+原34,26,Community,community_product_click,内容中点击商品,会话,event_uuid,P1 可选本人事件,稳定动作键、事件类型、发生时间、获准对象代码及位置，版本,无权、无本人、同源已发、重复 CTA/跳转、未确认成功均阻断。跳转和请求不能标成订单,CardCommunity.tsx
+原34,27,Community,content_response,打开、收藏、取消、有效阅读,会话,event_uuid,P1 可选本人事件,稳定动作键、事件类型、发生时间、获准对象代码及位置，版本,无权、无本人、同源已发、重复 CTA/跳转、未确认成功均阻断。跳转和请求不能标成订单,CardCommunity.tsx
+原34,28,Recipe,recipe_to_list,配方加入清单成功,卡,operation+recipe+item,共享或上下文,不映射个人字段,不按事后登录归人，不将勾选解释为支付,CardShopping.tsx
+原34,29,Coupons,coupon_opportunity,有资格且实际看到,会话,event_uuid,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,card-coupon-claim.ts
+原34,30,Coupons,claim_coupon,已核实领取结果,会话,source_receipt+revision,P1 可选本人事件,稳定动作键、事件类型、发生时间、获准对象代码及位置，版本,无权、无本人、同源已发、重复 CTA/跳转、未确认成功均阻断。跳转和请求不能标成订单,card-coupon-claim.ts
+原34,31,服务,service_resolved,明确反馈或服务回执,会话,source_receipt+revision,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,CardQuikr.tsx
+原34,32,推荐,recommendation_decision,执行已批准的推荐策略,服务主体,source_receipt+revision,内部决策,不映射个人字段,候选、实验、模型和排除原因不得外发或算曝光,hi.decision
+原34,33,交易,order_paid_verified,支付状态已核实,核实个人或保持未知,source_receipt+revision,核验结果内部使用,不映射个人字段,原系统已记录的订单、兑付或退款不得再发，禁止复制金额为另一事件,shopify-purchase-points.ts
+原34,34,交易,order_refunded_verified,核实退款或退款修订,核实个人或保持未知,source_receipt+revision,核验结果内部使用,不映射个人字段,原系统已记录的订单、兑付或退款不得再发，禁止复制金额为另一事件,shopify-purchase-points.ts
+本地扩展,35,访问,entry_rejected,无法解析卡或渠道入口,技术聚合,每请求，短窗限流,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,registered-card.ts
+本地扩展,36,访问,surface_visible,路由完成且前台可见,会话,page_id,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,CardLayout.tsx
+本地扩展,37,访问,surface_failed,正式读取或目标字段绘制失败,技术聚合,page_id+phase,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,card-api.ts
+本地扩展,38,身份,connect_started,主动连接顾客入口,会话,attempt_id,身份和用途控制,仅内部失效与清理指令,非营销事件，不传凭据或标识明文,card-account.ts
+本地扩展,39,身份,connect_failed,拒绝、取消、过期或回调失败,会话,attempt_id+reason,身份和用途控制,仅内部失效与清理指令,非营销事件，不传凭据或标识明文,card-account.ts
+本地扩展,40,身份,identity_expired,过期或账号失效,会话,session+epoch,身份和用途控制,仅内部失效与清理指令,非营销事件，不传凭据或标识明文,card-audience.ts
+本地扩展,41,For You,banner_impression,当前图合格可见,会话,page+slot+creative,P1 可选本人事件,稳定动作键、事件类型、发生时间、获准对象代码及位置，版本,无权、无本人、同源已发、重复 CTA/跳转、未确认成功均阻断。跳转和请求不能标成订单,RecommendationSurface.tsx
+本地扩展,42,For You,banner_navigated,滑动、箭头或自动换图,会话,action,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,RecommendationSurface.tsx
+本地扩展,43,For You,banner_destination_click,有资格的目的地被选中,会话,action,P1 可选本人事件,稳定动作键、事件类型、发生时间、获准对象代码及位置，版本,无权、无本人、同源已发、重复 CTA/跳转、未确认成功均阻断。跳转和请求不能标成订单,CardHome.tsx
+本地扩展,44,For You,more_opened,主动展开更多商品,会话,action,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,CardHome.tsx
+本地扩展,45,商品,product_detail_visible,商品详情有效呈现,会话,page+object,P1 可选本人事件,稳定动作键、事件类型、发生时间、获准对象代码及位置，版本,无权、无本人、同源已发、重复 CTA/跳转、未确认成功均阻断。跳转和请求不能标成订单,StorePage.tsx
+本地扩展,46,商品,variant_selected,用户明确更换规格,会话,action,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,shopify-product-frame.js
+本地扩展,47,商品,destination_unavailable,目标缺配置、失效或被拒,会话,request+object,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,catalog-product-destination.ts
+本地扩展,48,购物车,cart_opened,用户主动或加购触发打开,会话,action,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,StoreCart.tsx
+本地扩展,49,购物车,cart_line_added,本地成功加入或合并规格,会话,cart+action+variant,P1 可选本人事件,稳定动作键、事件类型、发生时间、获准对象代码及位置，版本,无权、无本人、同源已发、重复 CTA/跳转、未确认成功均阻断。跳转和请求不能标成订单,cart.ts
+本地扩展,50,购物车,cart_quantity_changed,主动增减成功,会话,cart+action+variant,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,StoreCart.tsx
+本地扩展,51,购物车,cart_line_removed,本地移除,会话,cart+action+variant,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,StoreCart.tsx
+本地扩展,52,购物车,checkout_requested,实际按下多项结账或立即购买,会话,action,P1 可选本人事件,稳定动作键、事件类型、发生时间、获准对象代码及位置，版本,无权、无本人、同源已发、重复 CTA/跳转、未确认成功均阻断。跳转和请求不能标成订单,StoreCart.tsx
+本地扩展,53,购物车,checkout_line,结账时规格和数量快照,会话,checkout+variant,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,cart.ts
+本地扩展,54,购物车,cart_observation_ended,观测窗结束,会话,cart+window,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,hi.feature
+本地扩展,55,清单,list_conflict,409 或版本冲突,卡,operation+failure,共享或上下文,不映射个人字段,不按事后登录归人，不将勾选解释为支付,card-shopping.ts
+本地扩展,56,清单,list_source_linked,菜谱来源、人工数量变化已提交,卡,item+revision+source,共享或上下文,不映射个人字段,不按事后登录归人，不将勾选解释为支付,CardShopping.tsx
+本地扩展,57,清单,list_match_classified,标准化完成,卡,item+revision+processor,共享或上下文,不映射个人字段,不按事后登录归人，不将勾选解释为支付,card-kitchen.ts
+本地扩展,58,清单,list_offer_visible,合格清单活动实际可见,卡,page+campaign+slot,共享或上下文,不映射个人字段,不按事后登录归人，不将勾选解释为支付,ShoppingList.tsx
+本地扩展,59,Recipe,recipe_opened,打开正式配方,卡,page+recipe,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,RecipeLibrary.tsx
+本地扩展,60,Recipe,recipe_servings_changed,主动调整份量,卡,action,共享或上下文,不映射个人字段,不按事后登录归人，不将勾选解释为支付,VideoRecipe.tsx
+本地扩展,61,Recipe,recipe_selection_changed,选择缺料或取消选择,卡,action,共享或上下文,不映射个人字段,不按事后登录归人，不将勾选解释为支付,VideoRecipe.tsx
+本地扩展,62,Recipe,complete_recipe,服务端确认阅读达标,卡,attempt_ref,P1 可选本人事件,稳定动作键、事件类型、发生时间、获准对象代码及位置，版本,无权、无本人、同源已发、重复 CTA/跳转、未确认成功均阻断。跳转和请求不能标成订单,CardShopping.tsx
+本地扩展,63,Quikr,shortcut_selected,手动点快捷或文本命中本地路由,会话,turn+shortcut,原文禁出，确认值另审,仅另产生的本人确认非敏感 intent_code、截至时间、修订,无确认、敏感或共享则阻断，绝不发音频、查询、结果串或对话,CardQuikr.tsx
+本地扩展,64,Quikr,result_set_visible,结果实际展示,会话,turn+page+set_rev,原文禁出，确认值另审,仅另产生的本人确认非敏感 intent_code、截至时间、修订,无确认、敏感或共享则阻断，绝不发音频、查询、结果串或对话,CardQuikr.tsx
+本地扩展,65,Quikr,turn_cancelled,用户取消或换卡中断,会话,turn+reason,原文禁出，确认值另审,仅另产生的本人确认非敏感 intent_code、截至时间、修订,无确认、敏感或共享则阻断，绝不发音频、查询、结果串或对话,useVoiceInput.ts
+本地扩展,66,Quikr,intent_corrected,明确改口或更正,会话,turn+revision,原文禁出，确认值另审,仅另产生的本人确认非敏感 intent_code、截至时间、修订,无确认、敏感或共享则阻断，绝不发音频、查询、结果串或对话,card-quikr-search.ts
+本地扩展,67,Quikr,task_finished,消费者确认完成或取消,会话,task+revision,原文禁出，确认值另审,仅另产生的本人确认非敏感 intent_code、截至时间、修订,无确认、敏感或共享则阻断，绝不发音频、查询、结果串或对话,CardQuikr.tsx
+本地扩展,68,Survey,survey_presented,合格问卷实际出现,映射范围,page+survey,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,EarnChallenges.tsx
+本地扩展,69,Survey,survey_exit,主动退出或提交校验失败,映射范围,page+action,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,EarnSurveyPage.tsx
+本地扩展,70,Community,community_filter,用户选择主题、平台或收藏筛选,会话,action,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,CommunitySurface.tsx
+本地扩展,71,Community,community_post_visible,帖子达到展示条件,会话,page+post,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,CommunitySurface.tsx
+本地扩展,72,Community,community_post_opened,打开帖子详情,会话,action,P1 可选本人事件,稳定动作键、事件类型、发生时间、获准对象代码及位置，版本,无权、无本人、同源已发、重复 CTA/跳转、未确认成功均阻断。跳转和请求不能标成订单,CommunitySurface.tsx
+本地扩展,73,Community,community_saved,正式收藏成功,会话,post+revision,P1 可选本人事件,稳定动作键、事件类型、发生时间、获准对象代码及位置，版本,无权、无本人、同源已发、重复 CTA/跳转、未确认成功均阻断。跳转和请求不能标成订单,card-community.ts
+本地扩展,74,Community,community_unsaved,正式取消收藏,会话,post+revision,P1 可选本人事件,稳定动作键、事件类型、发生时间、获准对象代码及位置，版本,无权、无本人、同源已发、重复 CTA/跳转、未确认成功均阻断。跳转和请求不能标成订单,card-community.ts
+本地扩展,75,Community,community_source_opened,主动打开已允许来源,会话,action,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,CardCommunity.tsx
+本地扩展,76,Coupons,wallet_viewed,DTC 券包、任务或历史可见,会话,page+section,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,CardAccount.tsx
+本地扩展,77,Coupons,claim_failed,拒绝或失败,会话,attempt+reason,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,card-coupon-claim.ts
+本地扩展,78,Coupons,coupon_redeemed,可信核销确认,会话,receipt+revision,核验结果内部使用,不映射个人字段,原系统已记录的订单、兑付或退款不得再发，禁止复制金额为另一事件,fc_coupon_redemption
+本地扩展,79,权益,earn_action_settled,本地记账或提供方确认,核实个人或保持未知,provider+receipt,核验结果内部使用,不映射个人字段,原系统已记录的订单、兑付或退款不得再发，禁止复制金额为另一事件,card-loyalty.ts
+本地扩展,80,权益,points_reversed,原奖励被冲正,核实个人或保持未知,receipt+revision,核验结果内部使用,不映射个人字段,原系统已记录的订单、兑付或退款不得再发，禁止复制金额为另一事件,shopify-purchase-points.ts
+本地扩展,81,服务,help_destination_open,用户打开订单/物流/订阅帮助,会话,action,内部或合格汇总,不映射个人字段,保留在来源粒度，未经批准不投递,CardQuikr.tsx
+本地扩展,82,交易,order_cancelled_verified,可信取消修订,核实个人或保持未知,tx+line+revision,核验结果内部使用,不映射个人字段,原系统已记录的订单、兑付或退款不得再发，禁止复制金额为另一事件,shopify-purchase-points.ts
+本地扩展,83,推荐,experiment_assigned,资格通过后分配,服务主体,experiment+unit,内部决策,不映射个人字段,候选、实验、模型和排除原因不得外发或算曝光,hi.assignment
+本地扩展,84,推荐,candidate_excluded,硬条件未通过,服务主体,decision+object,内部决策,不映射个人字段,候选、实验、模型和排除原因不得外发或算曝光,hi.candidate

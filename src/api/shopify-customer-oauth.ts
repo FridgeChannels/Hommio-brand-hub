@@ -444,7 +444,6 @@ export async function handleShopifyCustomerOAuthCallback(
       fcUserId: generateFcUserId(),
       shopDomain: shop,
       shopifyCustomerId: profile.id,
-      email: profile.email,
       customerId: session.customerId ?? oauthApp.customerId,
       magnetId: session.magnetId,
       customerAccessToken: token.access_token,
@@ -504,7 +503,7 @@ export async function handleConsumerMe(
       fcUserId: identity.fc_user_id,
       shopDomain: identity.shop_domain,
       shopifyCustomerId: identity.shopify_customer_id,
-      email: identity.email,
+      email: null,
       magnetId: identity.magnet_id,
     });
   } catch (err) {

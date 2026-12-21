@@ -1,0 +1,22 @@
+﻿入口与动作,覆盖、表与本机实证,归属上限,品牌后台读回,P0-B 卡群及限制
+For You · 活动匹配、商品入选,已配置。hommio_campaign、hommio_content_block、hommio_dtc_collection_settings、hommio_product。1 个已发布活动和 2 件入选商品,品牌＋渠道；资格可匹配卡,Banner 页 Matched Magnet 2，商品页 2，精选页 Pantry picks；隔离模式下实时 Shopify 合集刷新不可用,可统计有机会看到的卡，两张卡均符合
+For You · Banner 真正可见、轮播切换,部分。QA 浏览器解码首图；未找到记录这次可见的 Banner／创意版本事件,单次渲染；库中无可见主体,后台只有匹配数，无法逐卡还原曝光,无法建立“看过该 Banner、未点”
+For You · 商品进入可视区,未采本入口真实曝光。浏览器显示两件商品，hommio_event.product_impression 实测 0,单次渲染,Product impressions 0,缺少曝光分母；零曝光记录保留未知
+For You · 点 Banner 内商品,部分。hommio_event.recommendation_click 记录 SN、product_id、时间；工程卡共 5 次香草点击，浏览器可证 Banner 源，事件缺 campaign、placement 和创意版本,卡＋商品,Analytics 香草 5 次推荐点击,近 30 天点过香草商品的卡；历史 Banner 专属点击群无法可靠复算
+For You · 点商品列表,部分。可可列表点击 1 次，写同名事件及可可商品 ID,卡＋商品,可可 1 次推荐点击；推荐点击合计 6,点可可的卡；同一商品若同时有两处入口，其点击来源混合
+商品 · 打开详情、切换规格,部分。已按商品 ID 打开详情；详情及购物车可能 POST purchase-intent。未绑定卡 HTTP 200，hommio_purchase_intent 无行。没有可核对的详情可见或规格切换事件,本次只能据入口点击归卡,没有验到逐次浏览或规格历史,可用入口点击；详情停留、规格喜好缺事实
+购物车 · 加入、改量、移除,未入库。实际点加购、加一、减一、移除，规格 901711 的 sessionStorage 数量依次 1、2、1、空；未找到服务端购物车动作表或相应事件,卡＋当前标签页,后台无上述数量与动作,无法建加购、重复加购、移出、弃购群
+购物车 · 去结账,部分。真实按钮打开数量为 2 的结账目标，外部访问已隔离；准备链接可能申请 purchase-intent，没有持久化 checkout_started,标签页,无购物车发起结账的独立读数,无法计算弃购率或结账成功率
+商品 · Buy now、外跳、成交,部分。真实 Buy now 写 hommio_event.purchase_cta_click 和 outbound_jump。站外目的地未交付，订单及核销无正样本,卡＋商品；订单主体待可信回执,DTC jump 2，含社区商品外跳和 Buy now；购买 CTA 库内 1,可建点过购买按钮的卡；付款、退款、复购需订单／退款证据
+社区 · 看帖子、平台筛选、搜索、打开原帖,部分。hommio_community_post 及可见视图提供帖子；实际点 Instagram 过滤。此路径没有持久化已看／筛选事件；搜索和外部原帖到达无本轮正样本,供给到品牌；浏览缺逐卡证据,Published & visible content 1；内容曝光和内容点击显示 Awaiting data source,不能把发布、返回或无点击当阅读或无兴趣
+社区 · 收藏与取消,部分。hommio_community_save 主体为品牌、SN、post_id。实测当前行数 1→0→1；三次读取专属收藏事件都是 0,卡＋帖子当前状态,已登录 Analytics 显示帖子；本轮未见逐卡收藏历史,可建“当前收藏”，无法从末态还原曾收藏又取消
+社区 · 点帖子关联商品,已采。hommio_event.community_product_click 带 post_id/product_id；此样本另有 outbound_jump，共一次实际社区商品动作,卡＋帖子＋商品,Product Clicks 1，帖子行显示 1,近 30 天从这篇帖子点进商品的卡；两个事件不可相加作两次消费者点击
+食谱 · 列表、打开、阅读五秒、调份数,部分。目录 hommio_recipe、hommio_recipe_channel、hommio_recipe_ingredient。工程卡真实停留超过 6 秒，/recipe-read 返回 200，hommio_recipe_read_attempt 和 complete_recipe 均 0；缺 complete_recipe 全局动作定义和品牌发布规则。计时票据在合格成功后本来也会删除,目录到品牌；库内无此卡阅读完成证据,品牌食谱页 Published 1,不能按该样本筛“读完食谱”；部分浏览或份数调整没有独立事实
+食谱 · 把选中食材加入清单,已采。hommio_list_operation 有 1 个批次、2 个子操作；hommio_list_item 两行 kitchen.sources 含 recipe 与 slot,卡＋食谱＋条目,消费者返回食谱列见 2 of 2；后台食谱页显示发布状态，本次无逐食材操作者页面,当前还待购这份食谱食材的卡；2 项食材只对应同一次提交
+问卷 · 有资格、看到邀请、开始、跳过、退出,部分。hommio_survey、hommio_survey_question 定义；问卷在解锁弹层出现。未取得邀请曝光、作答草稿、退出事件,活动资格与卡；未提交不形成答案,品牌列表 Active、1 题、已提交磁贴 1,合资格卡可另算；仅看未填、中途放弃目前缺依据
+问卷 · 正式提交口味,已采。hommio_survey_response 1 行（Vanilla），hommio_event.complete_survey 1，submission_id 可连接，hommio_point_ledger +4。当前为普通积分问卷，hommio_campaign_survey_completion 为 0,卡＋问卷＋提交；无已验证个人,Analytics 提交 1，问卷页提交磁贴 1；答案值经数据库核对,近 30 天在该题选择香草的卡；只能作当次声明，不能直接推断长期习惯
+券包 · 有券可解锁、看到/点开机会,部分。hommio_coupon、hommio_coupon_unlock、fc_coupon_campaign、fc_coupon_code 提供资格及库存。0 分时券在 Earn points 的锁定列表，My coupons 为 0。没有验到逐卡已见机会事件,条件到品牌与卡；曝光未知,后台券目录 1，门槛 4 分,可核当前资格；无法建曾见券未领群
+券包 · 领券、持有,已采。hommio_event.claim_coupon 1，fc_coupon_assignment 1 行关联 magnet_id=99017；对应 fc_coupon_code 由可用变为分配。问卷后 4 分，领券后页面仍显示 4 分,卡＋权益；本次无外部消费者身份,品牌 Issued / Used 为 1 / 0，消费者 My coupons 为 1,已发该券、截至快照本库尚无核销记录的卡；统计发放以 assignment 去重
+券包 · 复制、使用、核销、撤销,待验。查看演示码已有 UI 正例；没有把复制、离站、钱包的 Ready to use 当核销。fc_coupon_redemption 本次 0；无可信外部核销、冲正流,无本次核销主体,Used 0,可描述本地核销状态；真实使用、未购买、核销后复购均不能判定
+食谱 · 工程卡可见开始及满五秒,已采。hommio_event、hi.receipt、hi.receipt_use，4 次开始、2 次达标、0 奖励,获准店内共享卡,按食谱读到 4 和 2,两类正向卡群各 1 张；积分、烹饪和购买单列
+食谱 · 两人份提交两项后移除香草,hommio_list_operation、hommio_list_item、hi.list_delta 来源及收据,获准店内共享卡,曾加入两项；燕麦待购，香草已移除；用量未指定,两张工程卡中香草曾加入 2 张，目前待购 1 张；不识别独立人数

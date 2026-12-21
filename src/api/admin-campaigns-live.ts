@@ -1,3 +1,5 @@
+import { intelligenceEnvironment } from "./intelligence-pilot.js";
+import { bannerPilot, campaignReader } from "../klaviyo/banner-source.js";
 import {bannerAI, reviewResults} from "../services/banner-ai.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
@@ -343,6 +345,35 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
   const db = getSupabase();
   let finishAttempt: Awaited<ReturnType<typeof setupAttempt>> = null;
   try {
+    if (pathname === endpoint + "/klaviyo-results" && req.method==="GET") {
+      bannerPilot(customerId);
+      if (channel !== "dtc") throw new AuthError("Choose the DTC channel.",400);
+      const env = intelligenceEnvironment();
+      if (!env) throw new AuthError("Trial observation is not enabled.",409);
+      const result = await db.rpc("hommio_klaviyo_banner_results",{p_customer:customerId,p_env:env});
+      if (result.error) throw result.error;
+      json(res,200,{versions:result.data});
+      return;
+    }
+    if (pathname === endpoint + "/klaviyo") {
+      if (channel !== "dtc") throw new AuthError("Choose the DTC channel.", 400);
+      if (req.method !== "GET" && req.method !== "POST") throw new AuthError("Method not allowed.",405);
+      if (req.method === "POST") {
+        await assertRequestCanWriteConfig(req,res);
+        if (req.headers["sec-fetch-site"] === "cross-site" || req.headers["content-type"]?.split(";")[0] !== "application/json")
+          throw new AuthError("Same-origin JSON request required.",403);
+      }
+      const reader = await campaignReader(customerId);
+      if (req.method === "GET") json(res,200,{campaigns:await reader.list()});
+      else {
+        const {id} = await readJsonBody<{id:string}>(req,1024);
+        const source = await reader.source(id);
+        const {data,error} = await db.rpc("hommio_import_klaviyo_banner",{p_customer:customerId,p_source:source});
+        if (error) throw error;
+        json(res,200,data);
+      }
+      return;
+    }
     if (pathname === endpoint+"/ai") {
       if (req.method!=="GET" && req.method!=="POST") throw new AuthError("Method not allowed",405);
       if (req.method==="POST") {
@@ -379,7 +410,7 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         !id && url.searchParams.get("scope") === "banner-list" ? readDefaultBanner(customerId).then(banner => defaultBannerForChannel(banner, channel)) : null,
       ]);
       if (error) throw error;
-      json(res, 200, {channel, campaigns:data ?? [], ...(id && {detailId:id}), ...(defaultBanner && {defaultBanner})});
+      json(res, 200, {channel, campaigns:data ?? [], ...(id && {detailId:id}), ...(defaultBanner && {defaultBanner}), klaviyoImport:channel==="dtc" && String(customerId)===process.env.KLAVIYO_BANNER_WORKSPACE_ID});
     } else if (req.method === "GET" && pathname === endpoint+"/banner-page") {
       const productId = url.searchParams.get("productId");
       if (!productId || !isUuid(productId)) {

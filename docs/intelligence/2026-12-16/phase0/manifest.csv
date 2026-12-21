@@ -1,0 +1,28 @@
+﻿顺序,批次,对象,文档定位,直接依赖或前置条件,未来验证方式,限制与检查
+1,S0,基线,preflight.sql + dependencies.sql,已授权隔离环境,只读,先核真实扩展、公共表、调用链、签名、角色和未验证外键
+2,A1,hi,core 4–10,独立建表角色 + 8 组角色,独立事务,schema 和默认权限，禁止客户端接入
+3,A1,hi.scope,core 13–37,public.customer,空表与 RLS 同事务,创建唯一 home 域，未知店不投影
+4,A1,hi.route,core 97–119 + 315,"hi.scope,public.hommio_card",空表与 RLS 同事务,验证 SN 登记、slot 及有效窗口，跨来源路由另审
+5,A1,hi.control,core 122–145,hi.scope,空表与 RLS 同事务,默认 off，限制 observe，拒绝时间重叠
+6,A1,hi.actor_grant,core 148–169,hi.scope,空表与 RLS 同事务,管理面检查请求人，禁止客户端直设 K
+7,A1,hi.subject,core 172–201 + 316,"hi.scope,public.hommio_card",空表与 RLS 同事务,仅卡，吊销重建隔离 epoch
+8,A1,hi.permission,core 234–262,"hi.scope,hi.subject",空表与 RLS 同事务,分析用途独立，失效拒绝分析
+9,A1,hi.tombstone,core 265–287,hi.scope,空表与 RLS 同事务,撤权优先，禁止旧作业复活
+10,A1,hi.audit,core 290–313,hi.scope,空表与 RLS 同事务,只追加，原因/策略/请求留痕，无原文
+11,A1,hi.concept,core 330–357,hi.scope,空表与 RLS 同事务,仅审核过的同义项，可退回按名称基线
+12,A1,hommio_product.source_scope_id / hi_product_scope,core 324–325,"public.hommio_product,hi.scope",独立短事务,只加可空键及 NOT VALID，原唯一键保留；未核来源不填
+13,A1,hi_product_owner,core 326,上一步,事务外并发,核有效唯一索引后才允许 object 引用，不启动多店
+14,A1,hi.object,core 360–395 + 658,"hi.concept,hi.scope,public.hommio_product",空表与 RLS 同事务,首批仅 category，禁自动挂到商品
+15,A1,hi.definition,core 456–489,hi.scope,空表与 RLS 同事务,锁定版本、用途、规则哈希与类型
+16,A1,hi_event_owner,core 662,public.hommio_event,事务外并发,核有效唯一索引后才允许 receipt 引用
+17,A1,hi.receipt,core 665–707 + 1053,"hi.permission,hi.scope,hi.subject,public.hommio_event",空表与 RLS 同事务,清单变更、基线、检查点分开，不重复业务事件
+18,A1,hi.list_delta,core 710–753,"hi.object,hi.receipt,hi.scope,public.hommio_list_operation",空表与 RLS 同事务,变更保留真实 child ID，父操作延迟检查。基线仅挂检查点
+19,A1,hi.job,core 756–792,"hi.receipt,hi.scope",空表与 RLS 同事务,原子投递最小键，按水位批处理
+20,A1,归属修订,integrity 4–50,"permission,receipt,route,subject,list_delta,hommio_list_operation",合入各空表初建,先父表 UNIQUE，再子表 FK，禁止先写后补
+21,A2,hi.question_map,core 567–595,"hi.definition,hi.scope",空表与 RLS 同事务,仅建空结构供 evidence 外键，不启用问答
+22,A2,hi.run,core 795–823,"hi.job,hi.scope",空表与 RLS 同事务,记录处理版与租约对应的实际尝试
+23,A2,hi.evidence,core 826–866,"hi.definition,hi.object,hi.permission,hi.question_map,hi.receipt,hi.run,hi.scope,hi.subject",空表与 RLS 同事务,限清单，失效和撤销可定位
+24,A2,hi.feature,core 869–914 + 1054,"hi.definition,hi.object,hi.permission,hi.run,hi.scope,hi.subject",空表与 RLS 同事务,首次不发布，水位与 epoch 有效才转 current
+25,A2,hi.lineage,core 917–936,"hi.evidence,hi.feature,hi.scope",空表与 RLS 同事务,同主体、许可及定义，至少一条有效证据
+26,A2,证据修订,integrity 54–70,"list_delta,evidence,feature,lineage",合入各空表初建,只支持清单证据路径。扩来源前另行设计分支
+27,R1,独立受众兼容,saved 全文 + saved-guard 标注段,S0、customer、campaign、两校验及传递依赖,独立单事务,四对象全缺才设计增量。部分存在立即改查差额，禁止回放整份旧脚本

@@ -27,8 +27,11 @@ function getBasicAuthorizationHeader(clientId: string, clientSecret: string): st
   return `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`;
 }
 
-export function resolveOAuthScopes(_config: CustomerKlaviyoConfig | null): string {
-  return KLAVIYO_DEFAULT_SCOPES;
+export function resolveOAuthScopes(customerId: number): string {
+  const scopes = [KLAVIYO_DEFAULT_SCOPES];
+  if (String(customerId) === process.env.KLAVIYO_PROFILE_EVENT_WRITE_WORKSPACE_ID?.trim()) scopes.push("profiles:write events:write");
+  if (String(customerId) === process.env.KLAVIYO_BANNER_WORKSPACE_ID?.trim()) scopes.push("campaigns:read templates:read");
+  return scopes.join(" ");
 }
 
 export function hasKlaviyoAccountsReadScope(scopes: string | null | undefined): boolean {

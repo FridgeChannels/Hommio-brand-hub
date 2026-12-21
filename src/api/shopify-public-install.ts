@@ -9,6 +9,9 @@ import { requestShopifyOfflineToken, saveShopifyOfflineToken } from "../shopify/
 import { fetchShopInfo } from "../shopify/shop.api.js";
 import { brandChannelCookie } from "./brand-channel.js";
 import { requireCurrentCustomer } from "./tenant-context.js";
+import { AuthError } from "../lib/auth/errors.js";
+import { syncAuthorizedShopifyCatalog } from "./admin-products.js";
+import { createShopWorkspace, findShopWorkspace, signInShopWorkspace, type ShopWorkspace } from "./shopify-workspace.js";
 
 const installTtl = 10 * 60 * 1000;
 const maxPending = 256;
@@ -20,14 +23,15 @@ const cookieName = "__Secure-hommio_shopify_public_install";
 const cookieOptions = { path: route, httpOnly: true, secure: true, sameSite: "lax" } as const;
 const validShop = /^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/;
 const validNonce = /^[a-zA-Z0-9_-]{43}$/;
-type App = { origin: string; clientId: string; clientSecret: string; brandByShop?: ReadonlyMap<string, number>; reviewAuthOnly?: boolean };
+type App = { origin: string; clientId: string; clientSecret: string; brandByShop?: ReadonlyMap<string, number>; reviewAuthOnly?: boolean; storeWorkspaces?: boolean };
 type Install = { shop: string; clientId: string; expiresAt: number };
 type Grant = Awaited<ReturnType<typeof requestShopifyOfflineToken>>;
 type VerifiedGrant = { grant: Grant; shopInfo: Awaited<ReturnType<typeof fetchShopInfo>> };
 type KnownStore = NonNullable<Awaited<ReturnType<typeof configs.getShopifyConfigByShopDomain>>>;
 type Claim = Install & {
   phase: "claim";
-  confirmation?: { token: string; userId: string; brandId: number };
+  storeWorkspace?: "new" | ShopWorkspace;
+  confirmation?: { token: string; userId?: string; brandId?: number };
 } & ({ access: VerifiedGrant } | { owner: KnownStore; code: string });
 const pending = new Map<string, (Install & { phase: "oauth" | "callback" | "saving" | "enrollment" }) | Claim>();
 const launchSignatures = new Map<string, number>();
@@ -62,6 +66,7 @@ function readApp(): App | null {
       return {
         origin: host.origin, clientId: pilot.clientId, clientSecret: pilot.clientSecret, brandByShop,
         reviewAuthOnly: process.env.SHOPIFY_PUBLIC_INSTALL_REVIEW_AUTH_ONLY === "1",
+        storeWorkspaces: process.env.SHOPIFY_PUBLIC_INSTALL_WORKSPACES === "1",
       };
     }
     const { shopifyClientId: clientId, shopifyClientSecret: clientSecret } = env;
@@ -86,7 +91,7 @@ function verifiedShop(url: URL, app: App): { shop: string; hmac: string; signedA
   const timestamp = query.get("timestamp");
   const signedAt = Number(timestamp) * 1000;
   if (url.search.length > 8192 || !shop || !validShop.test(shop)
-      || (app.brandByShop && !app.brandByShop.has(shop) && !app.reviewAuthOnly)
+      || (app.brandByShop && !app.brandByShop.has(shop) && !app.reviewAuthOnly && !app.storeWorkspaces)
       || !timestamp || !/^\d{10,12}$/.test(timestamp) || Math.abs(Date.now() - signedAt) >= installTtl
       || [...query].some(([key, value]) => query.getAll(key).length !== 1 || /[&=]/.test(key) || value.includes("&"))) return null;
   query.delete("hmac");
@@ -133,7 +138,9 @@ function connectionConflict(res: ServerResponse) {
 }
 
 function matchesConnection(existing: KnownStore, app: App, shop: string) {
-  return existing.shop_domain === shop && existing.auth_type === "oauth" && existing.shopify_app_client_id === app.clientId;
+  return existing.shop_domain === shop && existing.auth_type === "oauth" &&
+    (existing.shopify_app_client_id === app.clientId ||
+      (existing.status === "revoked" && existing.shopify_app_client_id === null && !existing.shopify_shop_id));
 }
 
 async function exchangeReadOnlyGrant(res: ServerResponse, app: App, shop: string, code: string): Promise<Grant | null> {
@@ -197,7 +204,8 @@ export async function handleShopifyPublicCallback(req: IncomingMessage, res: Ser
   }
   pending.set(state, { ...ticket, phase: "callback" });
   try {
-    if (app.brandByShop && !app.brandByShop.has(ticket.shop)) {
+    const unassigned = app.brandByShop && !app.brandByShop.has(ticket.shop);
+    if (unassigned && !app.storeWorkspaces) {
       if (!await exchangeReadOnlyGrant(res, app, ticket.shop, code)) return;
       if (ticket.expiresAt <= Date.now()) return missingInstall(res);
       pending.set(state, { ...ticket, phase: "enrollment" });
@@ -208,12 +216,13 @@ export async function handleShopifyPublicCallback(req: IncomingMessage, res: Ser
     if (ticket.expiresAt <= Date.now()) return missingInstall(res);
     if (owner) {
       // Exchanging an authorization code replaces the existing offline grant on Shopify.
-      pending.set(state, { ...ticket, phase: "claim", owner, code });
+      const storeWorkspace = unassigned ? await findShopWorkspace(owner.customer_id, app.clientId, ticket.shop) : null;
+      pending.set(state, { ...ticket, phase: "claim", owner, code, storeWorkspace: storeWorkspace ?? undefined });
     } else {
       const access = await verifyGrant(res, app, ticket.shop, code);
       if (!access) return;
       if (ticket.expiresAt <= Date.now()) return missingInstall(res);
-      pending.set(state, { ...ticket, phase: "claim", access });
+      pending.set(state, { ...ticket, phase: "claim", access, storeWorkspace: unassigned ? "new" : undefined });
     }
     redirect(res, confirmPath);
   } catch {
@@ -240,6 +249,11 @@ ${content}</section></main></body></html>`);
 
 function confirmationPage(res: ServerResponse, claim: Claim, workspace: string, token: string) {
   const shopName = "access" in claim ? claim.access.shopInfo.name : claim.owner.shop_name || claim.shop;
+  if (claim.storeWorkspace) {
+    const action = claim.storeWorkspace === "new" ? "Create workspace" : "Open workspace";
+    return installPage(res, "Connect Shopify", `<p>Continue to the dedicated Brand Hub workspace for <strong>${html(shopName)}</strong> (${html(claim.shop)}). Hommio will sync this store’s products and can read its discounts.</p></div>
+<form class="auth-form" method="post" action="${confirmPath}"><input type="hidden" name="confirmation" value="${token}"><button class="btn primary" type="submit">${action}</button></form>`);
+  }
   installPage(res, "Connect Shopify", `<p>Connect <strong>${html(shopName)}</strong> (${html(claim.shop)}) to <strong>${html(workspace)}</strong>. Hommio can read this store’s products and discounts.</p></div>
 <form class="auth-form" method="post" action="${confirmPath}"><input type="hidden" name="confirmation" value="${token}"><button class="btn primary" type="submit">Connect to this workspace</button><a href="/brand/settings/integrations/shopify">Cancel</a></form>`, 'Connect <span class="provider-label"><img src="/brand-ui-assets/shopify-logo.png" alt="" aria-hidden="true">Shopify</span>');
 }
@@ -284,45 +298,67 @@ export async function handleShopifyPublicConfirm(req: IncomingMessage, res: Serv
   try {
     const posting = req.method === "POST";
     if (posting && req.headers.origin !== app.origin) return send(res, 403, "Confirm from your Brand Hub tab.");
-    const current = await requireCurrentCustomer(req, res);
-    if (!current) {
-      if (posting) return missingInstall(res);
-      return redirect(res, "/login?" + new URLSearchParams({ next: confirmPath }), 302);
-    }
-    const brand = current.customer;
-    const brandApp = getShopifyOAuthApp(brand.id);
-    if (Number(brand.status) !== 1 || brand.product_line === "asin_plus" || !brandApp || brandApp.clientId !== claim.clientId
-        || brandApp.clientSecret !== app.clientSecret
-        || (app.brandByShop && app.brandByShop.get(claim.shop) !== brand.id) || (brandApp.requiredShop && brandApp.requiredShop !== claim.shop)
-        || ("owner" in claim && claim.owner.customer_id !== brand.id)) {
-      return send(res, 403, "This workspace cannot connect the Shopify store.");
-    }
-    if (claim.confirmation && (claim.confirmation.brandId !== brand.id || claim.confirmation.userId !== current.authUser.id)) {
-      return send(res, 403, "The workspace changed. Return to the original workspace or restart the Shopify installation.");
-    }
-    if (!posting) {
-      claim.confirmation ??= { token: randomBytes(32).toString("base64url"), brandId: brand.id, userId: current.authUser.id };
-      return confirmationPage(res, claim, brand.nickname || brand.email || `Workspace ${brand.id}`, claim.confirmation.token);
+    if (claim.storeWorkspace) {
+      if (!app.storeWorkspaces || app.brandByShop?.has(claim.shop)) return missingInstall(res);
+      if (!posting) {
+        claim.confirmation ??= { token: randomBytes(32).toString("base64url") };
+        return confirmationPage(res, claim, claim.shop, claim.confirmation.token);
+      }
+    } else {
+      const current = await requireCurrentCustomer(req, res).catch(error => {
+        if (error instanceof AuthError && error.statusCode === 401) return null;
+        throw error;
+      });
+      if (!current) {
+        if (posting) return missingInstall(res);
+        return redirect(res, "/login?" + new URLSearchParams({ next: confirmPath }), 302);
+      }
+      const brand = current.customer;
+      const brandApp = getShopifyOAuthApp(brand.id);
+      const reserved = app.brandByShop?.get(claim.shop);
+      if (Number(brand.status) !== 1 || brand.product_line === "asin_plus" || !brandApp || brandApp.clientId !== claim.clientId
+          || brandApp.clientSecret !== app.clientSecret || (reserved && reserved !== brand.id)
+          || (brandApp.requiredShop && brandApp.requiredShop !== claim.shop)
+          || ("owner" in claim && claim.owner.customer_id !== brand.id)) {
+        return send(res, 403, "This workspace cannot connect the Shopify store.");
+      }
+      if (claim.confirmation && (claim.confirmation.brandId !== brand.id || claim.confirmation.userId !== current.authUser.id)) {
+        return send(res, 403, "The workspace changed. Return to the original workspace or restart the Shopify installation.");
+      }
+      if (!posting) {
+        claim.confirmation ??= { token: randomBytes(32).toString("base64url"), brandId: brand.id, userId: current.authUser.id };
+        return confirmationPage(res, claim, brand.nickname || brand.email || `Workspace ${brand.id}`, claim.confirmation.token);
+      }
     }
     if (!claim.confirmation || (await formToken(req)) !== claim.confirmation.token) return send(res, 403, "Review the connection before confirming.");
     if (claim.expiresAt <= Date.now() || pending.get(state) !== claim) return missingInstall(res);
     pending.set(state, { phase: "saving", shop: claim.shop, clientId: claim.clientId, expiresAt: claim.expiresAt });
     ownsSave = true;
 
-    const [existing, owner] = await Promise.all([configs.getShopifyConfigByCustomerId(brand.id), configs.getShopifyConfigByShopDomain(claim.shop)]);
-    if ((owner && owner.customer_id !== brand.id) || (existing && !matchesConnection(existing, app, claim.shop))
+    let workspace = claim.storeWorkspace;
+    if (workspace === "new") {
+      if (!("access" in claim)) return missingInstall(res);
+      const { id, name } = claim.access.shopInfo;
+      workspace = await createShopWorkspace(app.clientId, claim.shop, id, name);
+    }
+    const brandId = workspace?.customerId ?? claim.confirmation.brandId;
+    if (!brandId) return missingInstall(res);
+    const [existing, owner] = await Promise.all([configs.getShopifyConfigByCustomerId(brandId), configs.getShopifyConfigByShopDomain(claim.shop)]);
+    if ((owner && owner.customer_id !== brandId) || (existing && !matchesConnection(existing, app, claim.shop))
+        || ("access" in claim && (existing || owner))
         || ("owner" in claim && (!existing || !owner || existing.access_token_ref !== claim.owner.access_token_ref
           || existing.updated_at !== claim.owner.updated_at))) {
       return connectionConflict(res);
     }
     const access = "access" in claim ? claim.access : await verifyGrant(res, app, claim.shop, claim.code);
     if (!access) return;
-    if (existing?.shopify_shop_id && existing.shopify_shop_id !== access.shopInfo.id) return connectionConflict(res);
-    const prefix = shopifyAccessTokenRef(brand.id) + "_";
+    if ((existing?.shopify_shop_id && existing.shopify_shop_id !== access.shopInfo.id) ||
+        (workspace && workspace.shopId !== access.shopInfo.id)) return connectionConflict(res);
+    const prefix = shopifyAccessTokenRef(brandId) + "_";
     const reference = prefix + randomBytes(16).toString("hex");
     await saveShopifyOfflineToken(reference, access.grant.bundle);
     const saved = await configs.bindPublicShopifyConfig({
-      customerId: brand.id, shopDomain: claim.shop, shopifyShopId: access.shopInfo.id, shopName: access.shopInfo.name,
+      customerId: brandId, shopDomain: claim.shop, shopifyShopId: access.shopInfo.id, shopName: access.shopInfo.name,
       shopifyAppClientId: claim.clientId, accessTokenRef: reference, scopes: access.grant.scopes, apiVersion,
     }, existing);
     if (!saved) {
@@ -330,6 +366,12 @@ export async function handleShopifyPublicConfirm(req: IncomingMessage, res: Serv
       return send(res, 409, "The connection changed. Start again from Shopify.");
     }
     if (existing?.access_token_ref.startsWith(prefix)) await discardStagedCredential(existing.access_token_ref);
+    if (workspace) await signInShopWorkspace(req, res, workspace);
+    // Shopify can revoke the old grant while the dedicated workspace still has an active record.
+    if (workspace || !existing || existing.status !== "active") {
+      void syncAuthorizedShopifyCatalog(brandId, claim.shop)
+        .catch(() => console.warn("[shopify-public-install] Catalog sync will retry.", brandId));
+    }
     appendSetCookies(res, [serializeCookie(cookieName, "", { ...cookieOptions, maxAge: 0 }), brandChannelCookie("dtc")]);
     redirect(res, "/brand/settings/integrations/shopify?shopify_oauth=success");
   } catch {

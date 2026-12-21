@@ -1,0 +1,5 @@
+-- One-time step after the foundation and before catalog projection. No inferred backfill.
+\set ON_ERROR_STOP on
+set lock_timeout='3s';
+set statement_timeout='5min';
+\ir ../../../docs/intelligence/2026-12-17/candidate-product-scope-post.sql

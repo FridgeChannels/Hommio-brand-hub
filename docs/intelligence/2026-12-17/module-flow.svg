@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 820" role="img" aria-labelledby="t d"><title id="t">HOMMIO 库表与功能模块</title><desc id="d">从动作、语义理解和长期画像，到 P1 商业化交付与 P2 品牌学习。每栏展示代表表，完整外键见逐表图谱。</desc><rect width="1400" height="820" fill="#f4f6f3"/><g font-family="PingFang SC, Noto Sans CJK SC, system-ui, sans-serif">
+<text x="30" y="47" font-size="30" font-weight="700" fill="#1d3733">HOMMIO Intelligence  /  库表与功能模块</text>
+<text x="31" y="78" font-size="16" font-weight="400" fill="#1d3733">各卡片列出本模块的代表对象。跨模块读写、阶段成熟度和完整外键见《库表设计总册》。</text>
+<text x="32" y="126" font-size="19" font-weight="700" fill="#136052">01   记录消费者动作</text>
+<rect x="31" y="140" width="328" height="121" rx="8" fill="white" stroke="#c7d2ce"/>
+<rect x="31" y="149" width="4" height="31" fill="#136052"/>
+<text x="44" y="166" font-size="18" font-weight="650" fill="#136052">原业务提交</text>
+<text x="44" y="190" font-size="14" font-weight="400" fill="#1d3733">购物清单 · Quikr · 问卷</text>
+<text x="44" y="214" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">public.hommio_list_operation</text>
+<text x="44" y="235" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">public.hommio_event</text>
+<rect x="373" y="140" width="328" height="121" rx="8" fill="white" stroke="#c7d2ce"/>
+<rect x="373" y="149" width="4" height="31" fill="#136052"/>
+<text x="386" y="166" font-size="18" font-weight="650" fill="#136052">每次真实动作</text>
+<text x="386" y="190" font-size="14" font-weight="400" fill="#1d3733">先收件，再按用途留据</text>
+<text x="386" y="214" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.receipt</text>
+<text x="386" y="235" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.receipt_use</text>
+<rect x="715" y="140" width="328" height="121" rx="8" fill="white" stroke="#c7d2ce"/>
+<rect x="715" y="149" width="4" height="31" fill="#136052"/>
+<text x="728" y="166" font-size="18" font-weight="650" fill="#136052">事实与原件</text>
+<text x="728" y="190" font-size="14" font-weight="400" fill="#1d3733">记录动作、差额、逐字稿与原音</text>
+<text x="728" y="214" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.fact · hi.list_delta</text>
+<text x="728" y="235" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.utterance_source</text>
+<rect x="1057" y="140" width="328" height="121" rx="8" fill="white" stroke="#c7d2ce"/>
+<rect x="1057" y="149" width="4" height="31" fill="#136052"/>
+<text x="1070" y="166" font-size="18" font-weight="650" fill="#136052">用途与归属</text>
+<text x="1070" y="190" font-size="14" font-weight="400" fill="#1d3733">分别证明卡、会话和个人</text>
+<text x="1070" y="214" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.subject · hi.binding</text>
+<text x="1070" y="235" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.permission · hi.receipt_attribution</text>
+<text x="32" y="295" font-size="19" font-weight="700" fill="#255991">02   认识当下与长期需要</text>
+<rect x="31" y="309" width="328" height="121" rx="8" fill="white" stroke="#c7d2ce"/>
+<rect x="31" y="318" width="4" height="31" fill="#255991"/>
+<text x="44" y="335" font-size="18" font-weight="650" fill="#255991">本轮理解</text>
+<text x="44" y="359" font-size="14" font-weight="400" fill="#1d3733">任务、对象、条件、歧义、时效</text>
+<text x="44" y="383" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.interpretation</text>
+<text x="44" y="404" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.interpretation_input</text>
+<rect x="373" y="309" width="328" height="121" rx="8" fill="white" stroke="#c7d2ce"/>
+<rect x="373" y="318" width="4" height="31" fill="#255991"/>
+<text x="386" y="335" font-size="18" font-weight="650" fill="#255991">本轮服务</text>
+<text x="386" y="359" font-size="14" font-weight="400" fill="#1d3733">核对规格、可售性或服务依据</text>
+<text x="386" y="383" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.variant · hi.offer</text>
+<text x="386" y="404" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.answer_basis</text>
+<rect x="715" y="309" width="328" height="121" rx="8" fill="white" stroke="#c7d2ce"/>
+<rect x="715" y="318" width="4" height="31" fill="#255991"/>
+<text x="728" y="335" font-size="18" font-weight="650" fill="#255991">跨次证据</text>
+<text x="728" y="359" font-size="14" font-weight="400" fill="#1d3733">自述、可归属的重复行为与窗口</text>
+<text x="728" y="383" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.evidence · hi.feature</text>
+<text x="728" y="404" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.lineage</text>
+<rect x="1057" y="309" width="328" height="121" rx="8" fill="white" stroke="#c7d2ce"/>
+<rect x="1057" y="318" width="4" height="31" fill="#255991"/>
+<text x="1070" y="335" font-size="18" font-weight="650" fill="#255991">档案与人群</text>
+<text x="1070" y="359" font-size="14" font-weight="400" fill="#1d3733">按时点读采用值、成员及未知</text>
+<text x="1070" y="383" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.profile_selection</text>
+<text x="1070" y="404" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.membership · hi.member_change</text>
+<text x="32" y="464" font-size="19" font-weight="700" fill="#875717">03   P1 商业化交付</text>
+<rect x="31" y="478" width="328" height="121" rx="8" fill="white" stroke="#c7d2ce"/>
+<rect x="31" y="487" width="4" height="31" fill="#875717"/>
+<text x="44" y="504" font-size="18" font-weight="650" fill="#875717">品牌运营</text>
+<text x="44" y="528" font-size="14" font-weight="400" fill="#1d3733">外部活动、受众与本站发布</text>
+<text x="44" y="552" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.external_campaign_version</text>
+<text x="44" y="573" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.content_publication</text>
+<rect x="373" y="478" width="328" height="121" rx="8" fill="white" stroke="#c7d2ce"/>
+<rect x="373" y="487" width="4" height="31" fill="#875717"/>
+<text x="386" y="504" font-size="18" font-weight="650" fill="#875717">服务与实验</text>
+<text x="386" y="528" font-size="14" font-weight="400" fill="#1d3733">真实分配、选择及原因</text>
+<text x="386" y="552" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.strategy · hi.assignment</text>
+<text x="386" y="573" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.decision · hi.candidate</text>
+<rect x="715" y="478" width="328" height="121" rx="8" fill="white" stroke="#c7d2ce"/>
+<rect x="715" y="487" width="4" height="31" fill="#875717"/>
+<text x="728" y="504" font-size="18" font-weight="650" fill="#875717">效果核验</text>
+<text x="728" y="528" font-size="14" font-weight="400" fill="#1d3733">机会、可见、点击、订单与退款</text>
+<text x="728" y="552" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.opportunity · hi.fact</text>
+<text x="728" y="573" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.order_revision · hi.outcome</text>
+<rect x="1057" y="478" width="328" height="121" rx="8" fill="white" stroke="#c7d2ce"/>
+<rect x="1057" y="487" width="4" height="31" fill="#875717"/>
+<text x="1070" y="504" font-size="18" font-weight="650" fill="#875717">品牌回传</text>
+<text x="1070" y="528" font-size="14" font-weight="400" fill="#1d3733">冻结目的与幂等键，分列回执</text>
+<text x="1070" y="552" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.destination_mapping</text>
+<text x="1070" y="573" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.delivery · hi.delivery_attempt</text>
+<text x="32" y="633" font-size="19" font-weight="700" fill="#634386">04   P2 品牌学习</text>
+<rect x="31" y="647" width="328" height="121" rx="8" fill="white" stroke="#c7d2ce"/>
+<rect x="31" y="656" width="4" height="31" fill="#634386"/>
+<text x="44" y="673" font-size="18" font-weight="650" fill="#634386">真实样本</text>
+<text x="44" y="697" font-size="14" font-weight="400" fill="#1d3733">冻结任务、观察窗与真实标签</text>
+<text x="44" y="721" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.dataset · hi.example</text>
+<text x="44" y="742" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.example_input</text>
+<rect x="373" y="647" width="328" height="121" rx="8" fill="white" stroke="#c7d2ce"/>
+<rect x="373" y="656" width="4" height="31" fill="#634386"/>
+<text x="386" y="673" font-size="18" font-weight="650" fill="#634386">品牌模型</text>
+<text x="386" y="697" font-size="14" font-weight="400" fill="#1d3733">制品、版本、训练与适用范围</text>
+<text x="386" y="721" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.brand_model_version</text>
+<text x="386" y="742" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.brand_model_scope · hi.model</text>
+<rect x="715" y="647" width="328" height="121" rx="8" fill="white" stroke="#c7d2ce"/>
+<rect x="715" y="656" width="4" height="31" fill="#634386"/>
+<text x="728" y="673" font-size="18" font-weight="650" fill="#634386">个人评分</text>
+<text x="728" y="697" font-size="14" font-weight="400" fill="#1d3733">相似度或指定窗口复购概率</text>
+<text x="728" y="721" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.prediction</text>
+<text x="728" y="742" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.prediction_input</text>
+<rect x="1057" y="647" width="328" height="121" rx="8" fill="white" stroke="#c7d2ce"/>
+<rect x="1057" y="656" width="4" height="31" fill="#634386"/>
+<text x="1070" y="673" font-size="18" font-weight="650" fill="#634386">持续学习</text>
+<text x="1070" y="697" font-size="14" font-weight="400" fill="#1d3733">对照新旧版本，审批后采用</text>
+<text x="1070" y="721" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.run · hi.model</text>
+<text x="1070" y="742" font-size="12" font-weight="400" fill="#1d3733" font-family="monospace">hi.decision · hi.outcome</text>
+<text x="32" y="804" font-size="15" font-weight="400" fill="#1d3733">业务归属贯穿各模块：品牌、渠道、店铺、主体、用途、有效时间和系统获知时间。</text>
+</g></svg>

@@ -4,11 +4,6 @@ const CUSTOMER_QUERY = `
   query FcCustomerProfile {
     customer {
       id
-      firstName
-      lastName
-      emailAddress {
-        emailAddress
-      }
     }
   }
 `;
@@ -35,9 +30,6 @@ export interface CustomerAccessTokenResponse {
 
 export interface ShopifyCustomerProfile {
   id: string;
-  firstName: string | null;
-  lastName: string | null;
-  email: string | null;
 }
 
 function base64UrlEncode(buffer: Buffer): string {
@@ -187,9 +179,6 @@ export async function fetchShopifyCustomerProfile(
     data?: {
       customer?: {
         id?: string;
-        firstName?: string | null;
-        lastName?: string | null;
-        emailAddress?: { emailAddress?: string | null } | null;
       } | null;
     };
     errors?: Array<{ message?: string }>;
@@ -206,8 +195,5 @@ export async function fetchShopifyCustomerProfile(
 
   return {
     id: customer.id,
-    firstName: customer.firstName ?? null,
-    lastName: customer.lastName ?? null,
-    email: customer.emailAddress?.emailAddress ?? null,
   };
 }

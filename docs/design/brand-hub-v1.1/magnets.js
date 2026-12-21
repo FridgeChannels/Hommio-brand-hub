@@ -279,7 +279,7 @@
       ...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json',...H.setup?.headers('publish')},body:JSON.stringify(body)})
     });
     const data=await response.json().catch(()=>({}));
-    if(!response.ok)throw Object.assign(new Error(response.status===401?'Sign in to view banners.':bannerErrorMessage(data.error)),{
+    if(!response.ok)throw Object.assign(new Error(response.status===401?'Sign in to view banners.':path==='/klaviyo'&&data.error?data.error:bannerErrorMessage(data.error)),{
       status:response.status,code:data.code,audienceGroupId:data.audienceGroupId
     });
     return data;
@@ -1453,6 +1453,34 @@
       history.replaceState(history.state,'',url);
     }
   }
+  H.action('mx-klaviyo-sources',async()=>{
+    const channel=H.channel(),workspace=window.brandAccount?.customer?.id;
+    const current=()=>onCampaign()&&H.channel()===channel&&workspace===window.brandAccount?.customer?.id;
+    try {
+      const {campaigns}=await campaignRead('/klaviyo');
+      if(current()) H.dialog('Choose a Klaviyo campaign',campaigns.map(row=>
+        btn(row.name,'mx-klaviyo-import','data-id="'+h(row.id)+'"')).join(''),btn('Close','mx-close'));
+    } catch(error) { if(current()) H.dialog('Campaigns unavailable','<p role="alert">'+h(error.message)+'</p>',btn('Close','mx-close')+
+        (error.status===409&&canWriteBannerConfig()?btn('Authorize Klaviyo','mx-klaviyo-authorize'):'')); }
+  });
+  H.action('mx-klaviyo-authorize',async el=>{
+    el.disabled=true;
+    try {
+      const response=await fetch('/api/klaviyo/oauth/start',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'});
+      const result=await response.json();
+      if(!response.ok||!result.authorizeUrl)throw Error(result.error||'Could not start authorization.');
+      location.assign(result.authorizeUrl);
+    } catch(error){ H.dialog('Authorization unavailable','<p role="alert">'+h(error.message)+'</p>',btn('Close','mx-close')); }
+  });
+  H.action('mx-klaviyo-import',async el=>{
+    const channel=H.channel(),workspace=window.brandAccount?.customer?.id;
+    const current=()=>onCampaign()&&H.channel()===channel&&workspace===window.brandAccount?.customer?.id;
+    el.disabled=true;
+    try {
+      const saved=await campaignRead('/klaviyo',{id:el.dataset.id});
+      if(current()){ H.close();liveCampaign.data=null;H.go(campaignsPath+'/'+saved.id); }
+    } catch(error) { if(current()) H.dialog('Import unavailable','<p role="alert">'+h(error.message)+'</p>',btn('Close','mx-close')); }
+  });
   H.page(campaignsPath,(path,query)=>{
     const id=path.slice(campaignsPath.length+1);
     const browserDraft=query.get('preview')==='local'&&audienceSample?.getDraft(id);
@@ -1473,7 +1501,9 @@
       const defaultRow=liveFulfillment&&liveCampaign.data?.defaultBanner ? defaultBannerRow(liveCampaign.data.defaultBanner) : '';
       const entry=H.bannerAI?.entry()||'';
       const createManual=link('Create Banner',campaignsPath+'/new','primary');
-      const createCampaign=entry?H.choiceMenu({label:'Create Banner',variant:'primary',size:'',buttonList:true},createManual,entry):createManual;
+      const imported=liveFulfillment&&H.channel()==='dtc'&&liveCampaign.data?.klaviyoImport
+        ?btn('From Klaviyo campaign','mx-klaviyo-sources'):'';
+      const createCampaign=entry||imported?H.choiceMenu({label:'Create Banner',variant:'primary',size:'',buttonList:true},createManual,entry,imported):createManual;
       const emptyList=channelCampaigns.length?noResults('campaigns'):
         H.empty('No banners yet','Choose an audience, add an image and preview your first Banner.',entry?'':createManual);
       const published=channelCampaigns.find(row=>row.id===liveCampaign.publishedId&&['Active','Scheduled'].includes(row.status));
@@ -1544,7 +1574,7 @@
       showListPublishIssue(c,issue);
       return;
     }
-    showPublishConfirmation('mx-list-confirm-publish','data-id="'+h(c.id)+'" data-revision="'+h(c.revision)+'"',c.name);
+    showPublishConfirmation('mx-list-confirm-publish','data-id="'+h(c.id)+'" data-revision="'+h(c.revision)+'"',c.name,c);
   });
   H.action('mx-list-confirm-publish',el=>{
     if(H.ctx.path!==campaignsPath||liveCampaign.writing)return;
@@ -2588,9 +2618,11 @@
     const vals=bValues();
     return Object.keys(vals).filter(k=>!usable(k,vals[k]));
   }
-  function showPublishConfirmation(action,attrs='',name='') {
+  function showPublishConfirmation(action,attrs='',name='',campaign=null) {
+    const pilotSn=campaign?.audienceGroups?.length===1&&campaign.audienceGroups[0].pilotSn;
     H.dialog('Publish this banner?',(name?'<p><strong>'+h(name)+'</strong></p>':'')+
-      '<p>Once published, this banner will appear on matching magnets during the scheduled dates.</p>',
+      (pilotSn?'<p>Publish only to test card '+h(pilotSn)+' for signed-in shoppers who match the source audience.</p>':
+      '<p>Once published, this banner will appear on matching magnets during the scheduled dates.</p>'),
       btn(name?'Cancel':'Back to edit','mx-close')+btn('Confirm publish',action,attrs,'primary'));
   }
   H.action('mx-publish',()=>{
@@ -2606,7 +2638,7 @@
     if(isC&&browserAudience(c)&&!savedGuidedDraft(c))return;
     if(liveFulfillment&&isC){
       if(c.ai){void H.bannerAI.confirm(c);return;}
-      showPublishConfirmation('mx-confirm');
+      showPublishConfirmation('mx-confirm','','',c);
       return;
     }
     const previous=isC?campaign(c.id):null;

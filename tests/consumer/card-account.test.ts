@@ -166,6 +166,8 @@ describe("Shopify connection on one browser and one registered card", () => {
       .cookies()
       .find((s) => s.startsWith("hommio_session_"))!;
     expect(cookieA).toBeTruthy();
+    expect(rows.hommio_device_session[0]!.shopify_customer_id).toBe("token-alice");
+    expect(rows.hommio_device_session[0]!.email).toBeUndefined();
     expect(rows.hommio_device_session[0]!.token_hash).toBe(
       createHash("sha256").update(cookieA.split("=")[1]!).digest("hex"),
     );
@@ -173,7 +175,6 @@ describe("Shopify connection on one browser and one registered card", () => {
     expect(await account()).toEqual({ connected: false, canConnect: true });
     expect(await account(cookieA)).toEqual({
       connected: true,
-      email: "alice@example.test",
     });
     expect(await account(cookieA, { ...card, sn: "TEST-2" })).toEqual({
       connected: false, canConnect: true,
@@ -183,13 +184,11 @@ describe("Shopify connection on one browser and one registered card", () => {
       .find((s) => s.startsWith("hommio_session_"))!;
     expect(await account(cookieB)).toEqual({
       connected: true,
-      email: "bob@example.test",
     });
     await cardAccount(request(cookieB), response().res, card, "disconnect");
     expect(await account(cookieB)).toEqual({ connected: false, canConnect: true });
     expect(await account(cookieA)).toEqual({
       connected: true,
-      email: "alice@example.test",
     });
   });
   it("does not bind an expired flow or an Amazon card", async () => {

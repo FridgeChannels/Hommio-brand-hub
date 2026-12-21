@@ -211,7 +211,7 @@
       const includes=group.type==='remaining'?'All other eligible households':
         group.type==='recommended'?group.criteria||'Saved recommendation':describeRules(group.filters);
       const excludes=describeRules(group.exclusions);
-      const scope=registered?(group.cardScope==='batches'?'Batches · '+(group.batchIds||[]).map(id=>
+      const scope=registered&&group.pilotSn?'Test card only · '+group.pilotSn:registered?(group.cardScope==='batches'?'Batches · '+(group.batchIds||[]).map(id=>
         live.batches().find(box=>box.id===id)?.label||id).join(', '):'All registered cards in this channel'):'';
       return [scope,includes,excludes?'Exclude '+excludes:''].filter(Boolean).join(' · ');
     }
@@ -264,6 +264,7 @@
     }
     function cardScope(group,checked,loading) {
       if(!registered)return '';
+      if(group.pilotSn)return '<p>Test card only · '+h(group.pilotSn)+'</p>';
       const attrs='data-id="'+h(group.id)+'"';
       const selected=group.cardScope==='batches';
       const controlAttrs='data-change="ab-scope" '+attrs+(loading&&!live.batchStatus?' disabled':'')+(survey?' required':'');
@@ -339,6 +340,7 @@
         '<p class="small muted ab-updated">'+(registered?'Last checked':'Sample data updated')+' · '+h(stamp(report.lastUpdated))+'</p>':'';
       if(registered){
         const groups=groupsOf(c);
+        if(groups.length===1&&groups[0].pilotSn)return '<p>The signed-in shopper must also match the source campaign audience.</p>';
         const complete=hasResults&&results.length===groups.length&&groups.every(group=>results.some(result=>result.id===group.id));
         const running=showPreviewProgress&&state.liveRequest?.pending;
         const failed=showPreviewProgress&&state.liveRequest?.error;
@@ -574,7 +576,7 @@
       model.liveIssue=loading||(issues.length?issueText[issues[0][1]]:'');
       if(loading||issues.length||!groups.length){cancelLive(model);return;}
       // Names and creative destinations do not affect the set of matching cards.
-      const key=JSON.stringify(groups.map(({id,type,cardScope,batchIds,filters,exclusions})=>[id,type,cardScope,batchIds,filters,exclusions]));
+      const key=JSON.stringify(groups.map(({id,type,cardScope,batchIds,filters,exclusions,pilotSn})=>[id,type,cardScope,batchIds,filters,exclusions,pilotSn]));
       if(model.liveRequest?.key===key&&active(model.liveRequest.owner))return;
       cancelLive(model);
       const request={key,owner:c,pending:true,controller:new AbortController()};

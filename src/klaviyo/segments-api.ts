@@ -58,31 +58,16 @@ export async function fetchKlaviyoSegments(access: KlaviyoAccess): Promise<Segme
   return [...rows.values()];
 }
 
-export async function fetchShopperSegments(access: KlaviyoAccess, authenticatedEmail: string, mappedId?: string,
+export async function fetchShopperSegments(access: KlaviyoAccess, profileId: string | null,
   beforeRelationRequest?: () => Promise<void>): Promise<{profileId: string; segments: string[]} | null> {
-  const email = authenticatedEmail.trim().toLowerCase();
-  if (!email) return null;
-  let profileId = mappedId;
-  if (!profileId) {
-    const url = new URL("/api/profiles",origin);
-    url.searchParams.set("fields[profile]","email");
-    url.searchParams.set("filter","equals(email," + JSON.stringify(email) + ")");
-    for await(const profile of pages(access,url,"profile")) {
-      if (profileId || typeof profile.attributes?.email !== "string" || profile.attributes.email.toLowerCase() !== email) return null;
-      profileId = profile.id;
-    }
-  }
-  if (!profileId) return null;
-  const url = new URL("/api/profiles/" + encodeURIComponent(profileId) + "/relationships/segments",origin);
+  if (!profileId || !/^[a-zA-Z0-9_-]{1,128}$/.test(profileId)) return null;
+  const url = new URL("/api/profiles/" + profileId + "/relationships/segments", origin);
   const segments = new Set<string>();
   try {
-    for await(const row of pages(access,url,"segment",beforeRelationRequest)) segments.add(row.id);
-  } catch(error) {
-    // A merged/deleted Klaviyo profile can invalidate a previously verified ID.
-    if (mappedId && error instanceof KlaviyoRequestError && error.status === 404) {
-      return fetchShopperSegments(access,email,undefined,beforeRelationRequest);
-    }
+    for await (const row of pages(access, url, "segment", beforeRelationRequest)) segments.add(row.id);
+  } catch (error) {
+    if (error instanceof KlaviyoRequestError && error.status === 404) return null;
     throw error;
   }
-  return {profileId,segments:[...segments]};
+  return {profileId, segments:[...segments]};
 }

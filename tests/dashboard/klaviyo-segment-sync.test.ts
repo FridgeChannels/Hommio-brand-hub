@@ -28,21 +28,22 @@ describe("Klaviyo segment evidence", () => {
     vi.stubGlobal("fetch",vi.fn().mockResolvedValue(page([{id:"A"}])));
     await expect(fetchKlaviyoSegments(token)).rejects.toThrow();
   });
-  it("matches only a unique authenticated email, then follows all of its memberships",async()=>{
-    const fetcher=vi.fn().mockResolvedValueOnce(page([{type:"profile",id:"profile-1",attributes:{email:"a@example.com"}}]))
-      .mockResolvedValueOnce(page([{type:"segment",id:"VIP"}],"https://a.klaviyo.com/api/profiles/profile-1/relationships/segments?page%5Bcursor%5D=b"))
+  it("reads every relationship page for the verified profile ID",async()=>{
+    const fetcher=vi.fn().mockResolvedValueOnce(page([{type:"segment",id:"VIP"}],"https://a.klaviyo.com/api/profiles/profile-1/relationships/segments?page%5Bcursor%5D=b"))
       .mockResolvedValueOnce(page([{type:"segment",id:"Other"}]));vi.stubGlobal("fetch",fetcher);
-    expect(await fetchShopperSegments(token,"a@example.com")).toEqual({profileId:"profile-1",segments:["VIP","Other"]});
-    expect(new URL(fetcher.mock.calls[0][0]).searchParams.get("filter")).toBe('equals(email,"a@example.com")');
-    expect(new URL(fetcher.mock.calls[1][0]).pathname).toBe("/api/profiles/profile-1/relationships/segments");
+    expect(await fetchShopperSegments(token,"profile-1")).toEqual({profileId:"profile-1",segments:["VIP","Other"]});
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    for (const [url] of fetcher.mock.calls) expect(new URL(url).pathname).toBe("/api/profiles/profile-1/relationships/segments");
   });
-  it("distinguishes no match and ambiguous from a confirmed empty membership",async()=>{
-    for(const data of [[],[{type:"profile",id:"P",attributes:{email:"different@example.com"}}],["A","B"].map(id=>({type:"profile",id,attributes:{email:"a@example.com"}}))]) {
-      const fetcher=vi.fn().mockResolvedValue(page(data));vi.stubGlobal("fetch",fetcher);
-      expect(await fetchShopperSegments(token,"a@example.com")).toBeNull();expect(fetcher).toHaveBeenCalledTimes(1);
-    }
-    vi.stubGlobal("fetch",vi.fn().mockResolvedValueOnce(page([{type:"profile",id:"P",attributes:{email:"a@example.com"}}])).mockResolvedValueOnce(page([])));
-    expect(await fetchShopperSegments(token,"a@example.com")).toEqual({profileId:"P",segments:[]});
+  it("keeps an absent or disappeared profile unknown and accepts confirmed empty membership",async()=>{
+    const fetcher=vi.fn().mockResolvedValueOnce(new Response(null,{status:404})).mockResolvedValueOnce(page([]));
+    vi.stubGlobal("fetch",fetcher);
+    expect(await fetchShopperSegments(token,null)).toBeNull();
+    expect(await fetchShopperSegments(token,"a@example.com")).toBeNull();
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(await fetchShopperSegments(token,"P")).toBeNull();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(await fetchShopperSegments(token,"P")).toEqual({profileId:"P",segments:[]});
   });
   it("preserves Retry-After on provider throttling",async()=>{
     vi.stubGlobal("fetch",vi.fn().mockResolvedValue(new Response(null,{status:429,headers:{"Retry-After":"40"}})));
@@ -54,29 +55,37 @@ describe("Klaviyo segment evidence", () => {
     expect(fetcher).not.toHaveBeenCalled();
     expect(rpc).not.toHaveBeenCalled();
   });
+  it("expires an unproven personal result immediately", async () => {
+    rpc.mockResolvedValueOnce({data:null});
+    const deadline = vi.fn();
+    const req = {headers:{cookie:"hommio_session_A=local"}} as IncomingMessage;
+    const start = Date.now();
+    expect(await readCardKlaviyoSegments(req,{sn:"A",customer_id:5},deadline)).toBeNull();
+    expect(deadline.mock.calls[0]?.[0]).toBeGreaterThanOrEqual(start);
+    expect(checkedAccess).not.toHaveBeenCalled();
+  });
   it("refreshes only a validated card's shopper and saves the linked profile's memberships", async () => {
     const fetcher = vi.fn().mockResolvedValue(page([{type:"segment",id:"VIP"}]));
     vi.stubGlobal("fetch", fetcher);
     const card = {sn:"A",customer_id:5};
     const session = {p_customer:5,p_sn:"A",p_hash:"session-hash"};
-    rpc.mockResolvedValueOnce({data:false});
+    rpc.mockResolvedValueOnce({data:null});
     await refreshCardKlaviyoAfterLogin(card, session.p_hash);
-    expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_capture_klaviyo_card_binding", session);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_verified_klaviyo_identity", session);
     expect(fetcher).not.toHaveBeenCalled();
 
     const shopper = {
-      tokenRef:"auth-ref", shop:"qa.example", account:"account-1", shopper:"customer-1", email:"a@example.com",
+      tokenRef:"auth-ref", shop:"qa.example", account:"account-1", shopper:"customer-1", basis:["proof-id"],
       profileId:"profile-1", started:"2026-12-09T00:00:00Z", segments:null,
     };
-    rpc.mockResolvedValueOnce({data:true}).mockResolvedValueOnce({data:shopper})
-      .mockResolvedValueOnce({data:true}).mockResolvedValueOnce({data:{...shopper,segments:["VIP"]}});
+    rpc.mockResolvedValueOnce({data:shopper}).mockResolvedValueOnce({data:true});
     checkedAccess.mockResolvedValueOnce(token);
     await refreshCardKlaviyoAfterLogin(card, session.p_hash);
     expect(checkedAccess).toHaveBeenCalledExactlyOnceWith(5, "auth-ref");
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(new URL(fetcher.mock.calls[0][0]).pathname).toBe("/api/profiles/profile-1/relationships/segments");
-    expect(rpc).toHaveBeenCalledWith("hommio_save_klaviyo_membership", {
-      ...session, p_token:"auth-ref", p_account:"account-1", p_shop:"qa.example",
+    expect(rpc).toHaveBeenCalledWith("hommio_save_verified_klaviyo_membership", {
+      ...session, p_basis:shopper.basis,
       p_profile:"profile-1", p_segments:["VIP"], p_started:shopper.started,
     });
   });

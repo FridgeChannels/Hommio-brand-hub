@@ -197,3 +197,14 @@ it("discovers collections and reads selected members in paginated Shopify defaul
   expect(fetch.mock.calls.slice(2).map(([, init]) => [JSON.parse(init.body).variables.cursor, JSON.parse(init.body).query]))
     .toEqual([[null, expect.stringContaining("sortKey: COLLECTION_DEFAULT")], ["members", expect.stringContaining("sortKey: COLLECTION_DEFAULT")]]);
 });
+
+it("invalidates a preview when the same shop is rebound with identical products", async () => {
+  const config = { shop_domain: "catalog-qa.myshopify.com", api_version: "2025-04", access_token_ref: "shop-credential" };
+  const first = "2026-12-01T00:00:00Z";
+  readConfig.mockResolvedValueOnce({ ...config, updated_at: first }).mockResolvedValueOnce({ ...config, updated_at: first })
+    .mockResolvedValueOnce({ ...config, updated_at: "2026-12-02T00:00:00Z" });
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ data: { products: { nodes: [], pageInfo: { hasNextPage: false } } } })));
+  const before = await readShopifyCatalog(824);
+  expect((await readShopifyCatalog(824)).revision).toBe(before.revision);
+  expect((await readShopifyCatalog(824)).revision).not.toBe(before.revision);
+});

@@ -1,0 +1,85 @@
+﻿事件键,入口,当前性质（原字典）,阶段（原字典）,允许归属上限,有效触发,设计分类,目标写入或来源,解析/校验,计数与用途限制,源字典去重键
+open_card,访问,现有通用事件,P0-A,会话,打开正式卡,主动交互,hi.receipt / hi.fact,校验枚举、入口和关联对象,一次动作一键；刷新、重试与自动触发单列,event_uuid
+visit_visibility,访问,建议补采,P0-A,会话,有效可见区间结束,实际可见,hi.receipt / hi.fact,校验前台可见合同；有服务机会时关联 hi.opportunity,服务返回不算曝光；保留覆盖、位置和可见口径,page+interval
+identity_changed,身份,服务端状态变化,P0-A,会话,登录、退出或换绑成功,身份状态,hi.binding / hi.external_identity；获准观察可进 hi.receipt / hi.fact,核验同店、会话、身份代次与生效时间,退出或换绑结束对应会话或绑定；外部身份、既有用途和卡级事实分别按自身依据处理,source_receipt+revision
+purpose_revoked,授权,服务端状态变化,P0-A,服务主体,有权来源核验并确认指定用途失效,控制记录,hi.permission / hi.audit；有独立清理依据时关联 hi.tombstone,按签发来源、依据编号、主体、品牌/店铺、用途、版本和生效时点核验，重放幂等,消费者表述、模型分类、退出账号均不能签发；只停止受影响用途及依赖,source_receipt+revision
+item_added,清单,业务变化派生,P0-A,卡,成功新增,业务生效变化,hi.receipt / hi.list_delta；按事件粒度投影 hi.fact；涉及已提交原话/原音时关联 hi.utterance_source,校验数据库提交、前后值、批次及稳定子操作,一批多项分父子；按声明的条目或操作单位去重,operation+item+ordinal
+item_changed,清单,业务变化派生,P0-A,卡,改名或改量成功,业务生效变化,hi.receipt / hi.list_delta；按事件粒度投影 hi.fact；涉及已提交原话/原音时关联 hi.utterance_source,校验数据库提交、前后值、批次及稳定子操作,一批多项分父子；按声明的条目或操作单位去重,operation+item+ordinal
+item_checked,清单,业务变化派生,P0-A,卡,勾选提交成功,业务生效变化,hi.receipt / hi.list_delta；按事件粒度投影 hi.fact,校验数据库提交、前后值、批次及稳定子操作,一批多项分父子；按声明的条目或操作单位去重,operation+item+ordinal
+item_unchecked,清单,业务变化派生,P0-A,卡,反选提交成功,业务生效变化,hi.receipt / hi.list_delta；按事件粒度投影 hi.fact,校验数据库提交、前后值、批次及稳定子操作,一批多项分父子；按声明的条目或操作单位去重,operation+item+ordinal
+item_removed,清单,业务变化派生,P0-A,卡,删除成功,业务生效变化,hi.receipt / hi.list_delta；按事件粒度投影 hi.fact,校验数据库提交、前后值、批次及稳定子操作,一批多项分父子；按声明的条目或操作单位去重,operation+item+ordinal
+item_undone,清单,建议关联,P0-A,卡,撤销提交成功,业务生效变化,hi.receipt / hi.list_delta；按事件粒度投影 hi.fact,校验数据库提交、前后值、批次及稳定子操作,一批多项分父子；按声明的条目或操作单位去重,operation+item+ordinal
+item_readded,清单,计算特征,P0-A,卡,同主体同标准项新一轮待购,派生指标,hi.feature（按需）；hi.lineage,SQL 比较已提交的清单变更与新一轮待购,不用补发用户事件；卡级指标,exit+new_item
+pairing_impression,清单搭配,需验证持久化,P0-A,卡,合格搭配实际可见,实际可见,hi.receipt / hi.fact,校验前台可见合同；有服务机会时关联 hi.opportunity,服务返回不算曝光；保留覆盖、位置和可见口径,page+pairing+slot
+pairing_response,清单搭配,需验证持久化,P0-A,卡,接受、明确拒绝或撤销,主动选择,hi.receipt / hi.fact,校验目标及来源；有前序结果时关联返回集合,保留接受、拒绝或撤销；出站与点击不能充当购买,event_uuid
+quikr_turn,Quikr,建议补采,P0-A,会话,主动请求或快捷入口,本轮提问或明确修正,hi.receipt / hi.fact；有需要且获准时 hi.interpretation；涉及已提交原话/原音时关联 hi.utterance_source,自由语义按版本解析；快捷选择直接取明确代码；转写版本在 hi.utterance_transcript,保留问题或改口发生的时间；推断与明示分开,event_uuid
+quikr_clarified,Quikr,建议补采,P0-A,会话,歧义澄清或取消,本轮提问或明确修正,hi.receipt / hi.fact；有需要且获准时 hi.interpretation；涉及已提交原话/原音时关联 hi.utterance_source,自由语义按版本解析；快捷选择直接取明确代码,保留问题或改口发生的时间；推断与明示分开,event_uuid
+quikr_search,Quikr,现有服务端记录,P0-A,会话,搜索完成,服务返回,hi.receipt / hi.fact；拟议 hi.answer_basis,校验轮次、响应及实际依据；商品、订单服务、FAQ、活动和澄清可分别核对；无商品目标也可返回,旧搜索完成按旧语义；同一答复不另计搜索与答复两次,search_id
+quikr_open,Quikr,现有通用事件,P0-A,会话,打开已返回合格目标,主动选择,hi.receipt / hi.fact,校验目标及来源；有前序结果时关联返回集合,保留接受、拒绝或撤销；出站与点击不能充当购买,action+candidate
+voice_failed,Quikr,建议补采,P0-A,会话,用户发起后转写失败,技术或失败结果,低敏分域运维计数；可归属且获准的服务结果可进 hi.receipt / hi.fact；涉及已提交原话/原音时关联 hi.utterance_source,结构化原因码；区分用户取消、系统拒绝、网络失败；接收的原音独立留档，转写失败只记状态,不可归属时不造主体；不进偏好或训练正负例,event_uuid
+survey_answer_effective,Survey,业务变化派生,P0-A,映射范围,正式映射答案生效,正式答卷,hommio_survey_response；hi.receipt / hi.fact；涉及已提交原话/原音时关联 hi.utterance_source,用提交、题目及版本核验；获准选项经 hi.question_map 转 hi.evidence，自由文本有需要才解析,按题与按整份提交分粒度；改答保留旧证据时间,submission+question+rev
+survey_answer_corrected,Survey,建议关联,P0-A,映射范围,原问卷业务接受修订并确认生效,正式答卷,hommio_survey_response；hi.receipt / hi.fact；涉及已提交原话/原音时关联 hi.utterance_source,用提交、题目及版本核验；获准选项经 hi.question_map 转 hi.evidence，自由文本有需要才解析,有正式答卷版本才修订对应字段；口头改口只更新本轮理解，旧版本留证,submission+question+rev
+complete_survey,Survey,服务端业务事件,P0-A,映射范围,完成正式提交,正式答卷,hommio_survey_response；hi.receipt / hi.fact,用提交、题目及版本核验；获准选项经 hi.question_map 转 hi.evidence，自由文本有需要才解析,按题与按整份提交分粒度；改答保留旧证据时间,source_receipt+revision
+product_impression,For You,通用白名单，发送链待验,P0-A,会话,按现有可见口径触发,实际可见,hi.receipt / hi.fact,校验前台可见合同；有服务机会时关联 hi.opportunity,服务返回不算曝光；保留覆盖、位置和可见口径,page+card+product
+recommendation_click,For You,现有通用事件,P0-A,会话,点击推荐商品,主动选择,hi.receipt / hi.fact,校验目标及来源；有前序结果时关联返回集合,保留接受、拒绝或撤销；出站与点击不能充当购买,event_uuid
+purchase_cta_click,商品,现有通用事件,P0-A,会话,购买按钮点击,主动选择,hi.receipt / hi.fact,校验目标及来源；有前序结果时关联返回集合,保留接受、拒绝或撤销；出站与点击不能充当购买,action+product
+outbound_jump,出站,现有通用事件,P0-A,会话,已验证目标的出站动作,主动选择,hi.receipt / hi.fact,校验目标及来源；有前序结果时关联返回集合,保留接受、拒绝或撤销；出站与点击不能充当购买,action+destination
+community_product_click,Community,现有通用事件,P0-A,会话,内容中点击商品,主动选择,hi.receipt / hi.fact,校验目标及来源；有前序结果时关联返回集合,保留接受、拒绝或撤销；出站与点击不能充当购买,event_uuid
+content_response,Community,建议细分,P1,会话,打开、收藏、取消、有效阅读,不同成因的入口观察,hi.receipt / hi.fact,保留 initiator、原因、上下文；纯技术错误按运维口径,区分主动、自动、系统中断。细分键与汇总键共用来源去重,event_uuid
+recipe_to_list,Recipe,成功变化关联,P0-A,卡,配方加入清单成功,业务生效变化,hi.receipt / hi.list_delta；按事件粒度投影 hi.fact,校验数据库提交、前后值、批次及稳定子操作,一批多项分父子；按声明的条目或操作单位去重,operation+recipe+item
+coupon_opportunity,Coupons,建议补采,P1,会话,有资格且实际看到,实际可见,hi.receipt / hi.fact,校验前台可见合同；有服务机会时关联 hi.opportunity,服务返回不算曝光；保留覆盖、位置和可见口径,event_uuid
+claim_coupon,Coupons,业务事实,P1,会话,已核实领取结果,已核验业务结果,原领券、积分、阅读或收藏业务依据；hi.receipt / hi.fact,读取成功或冲正依据、操作版本；按需作 P1 hi.outcome,未知、失败或仅发起请求不得充当成功,source_receipt+revision
+service_resolved,服务,待核验结果,P1,会话,明确反馈或服务回执,任务结果,hi.receipt / hi.fact；获准归因时 hi.outcome,来源区分消费者明确反馈、受信服务回执、取消,分别计数本人反馈已解决和业务系统确认办理成功；回复、点击或致谢不能证明订阅、退款或订单状态,source_receipt+revision
+recommendation_decision,推荐,建议服务端记录,P1,服务主体,执行已批准的推荐策略,系统决策或分配,P1 hi.decision / hi.candidate / hi.assignment；已发机会 hi.opportunity,记录策略、分配、排除理由及可用候选,独立于消费者行为与实际曝光,source_receipt+revision
+order_paid_verified,交易,待授权结果,P1,核实个人或保持未知,支付状态已核实,权威交易结果,hi.receipt / hi.fact；按需 hi.order_revision；P1 hi.outcome,校验店铺、订单/行/退款键、版本、净额和覆盖,结账跳转不能产生该结果；晚到退款影响后续净额,source_receipt+revision
+order_refunded_verified,交易,待授权结果,P1,核实个人或保持未知,核实退款或退款修订,权威交易结果,hi.receipt / hi.fact；按需 hi.order_revision；P1 hi.outcome,校验店铺、订单/行/退款键、版本、净额和覆盖,结账跳转不能产生该结果；晚到退款影响后续净额,source_receipt+revision
+entry_rejected,访问,扩展候选,P0-A 设计候选,技术聚合,无法解析卡或渠道入口,技术或失败结果,低敏分域运维计数；可归属且获准的服务结果可进 hi.receipt / hi.fact,结构化原因码；区分用户取消、系统拒绝、网络失败,不可归属时不造主体；不进偏好或训练正负例,每请求，短窗限流
+surface_visible,访问,扩展候选,P0-A 设计候选,会话,路由完成且前台可见,实际可见,hi.receipt / hi.fact,校验前台可见合同；有服务机会时关联 hi.opportunity,服务返回不算曝光；保留覆盖、位置和可见口径,page_id
+surface_failed,访问,扩展候选,P0-A 设计候选,技术聚合,正式读取或目标字段绘制失败,技术或失败结果,低敏分域运维计数；可归属且获准的服务结果可进 hi.receipt / hi.fact,结构化原因码；区分用户取消、系统拒绝、网络失败,不可归属时不造主体；不进偏好或训练正负例,page_id+phase
+connect_started,身份,扩展候选,P0-A 设计候选,会话,主动连接顾客入口,主动交互,hi.receipt / hi.fact,校验枚举、入口和关联对象,一次动作一键；刷新、重试与自动触发单列,attempt_id
+connect_failed,身份,扩展候选,P0-A 设计候选,会话,拒绝、取消、过期或回调失败,技术或失败结果,低敏分域运维计数；可归属且获准的服务结果可进 hi.receipt / hi.fact,结构化原因码；区分用户取消、系统拒绝、网络失败,不可归属时不造主体；不进偏好或训练正负例,attempt_id+reason
+identity_expired,身份,扩展候选,P0-A 设计候选,会话,过期或账号失效,身份状态,hi.binding / hi.external_identity；获准观察可进 hi.receipt / hi.fact,核验同店、会话、身份代次与生效时间,退出或换绑关闭区间；不追认此前共享卡动作,session+epoch
+banner_impression,For You,扩展候选,P0-A 设计候选,会话,当前图合格可见,实际可见,hi.receipt / hi.fact,校验前台可见合同；有服务机会时关联 hi.opportunity,服务返回不算曝光；保留覆盖、位置和可见口径,page+slot+creative
+banner_navigated,For You,扩展候选,P0-A 设计候选,会话,滑动、箭头或自动换图,不同成因的入口观察,hi.receipt / hi.fact,保留 initiator、原因、上下文；纯技术错误按运维口径,区分主动、自动、系统中断。细分键与汇总键共用来源去重,action
+banner_destination_click,For You,扩展候选,P0-A 设计候选,会话,有资格的目的地被选中,主动选择,hi.receipt / hi.fact,校验目标及来源；有前序结果时关联返回集合,保留接受、拒绝或撤销；出站与点击不能充当购买,action
+more_opened,For You,扩展候选,P0-A 设计候选,会话,主动展开更多商品,主动交互,hi.receipt / hi.fact,校验枚举、入口和关联对象,一次动作一键；刷新、重试与自动触发单列,action
+product_detail_visible,商品,扩展候选,P0-A 设计候选,会话,商品详情有效呈现,实际可见,hi.receipt / hi.fact,校验前台可见合同；有服务机会时关联 hi.opportunity,服务返回不算曝光；保留覆盖、位置和可见口径,page+object
+variant_selected,商品,扩展候选,P0-A 设计候选,会话,用户明确更换规格,主动选择,hi.receipt / hi.fact,校验目标及来源；有前序结果时关联返回集合,保留接受、拒绝或撤销；出站与点击不能充当购买,action
+destination_unavailable,商品,扩展候选,P0-A 设计候选,会话,目标缺配置、失效或被拒,技术或失败结果,低敏分域运维计数；可归属且获准的服务结果可进 hi.receipt / hi.fact,结构化原因码；区分用户取消、系统拒绝、网络失败,不可归属时不造主体；不进偏好或训练正负例,request+object
+cart_opened,购物车,扩展候选,P0-A 设计候选,会话,用户主动或加购触发打开,不同成因的入口观察,hi.receipt / hi.fact,保留 initiator、原因、上下文；纯技术错误按运维口径,区分主动、自动、系统中断。细分键与汇总键共用来源去重,action
+cart_line_added,购物车,扩展候选,P0-A 设计候选,会话,本地成功加入或合并规格,购物车操作,hi.receipt / hi.fact,校验规格、数量、币种和端内完成状态,只证明端内购物车与结账意图,cart+action+variant
+cart_quantity_changed,购物车,扩展候选,P0-A 设计候选,会话,主动增减成功,购物车操作,hi.receipt / hi.fact,校验规格、数量、币种和端内完成状态,只证明端内购物车与结账意图,cart+action+variant
+cart_line_removed,购物车,扩展候选,P0-A 设计候选,会话,本地移除,购物车操作,hi.receipt / hi.fact,校验规格、数量、币种和端内完成状态,只证明端内购物车与结账意图,cart+action+variant
+checkout_requested,购物车,扩展候选,P0-A 设计候选,会话,实际按下多项结账或立即购买,购物车操作,hi.receipt / hi.fact,校验规格、数量、币种和端内完成状态,只证明端内购物车与结账意图,action
+checkout_line,购物车,扩展候选,P0-A 设计候选,会话,结账时规格和数量快照,结账行快照,hi.receipt / hi.fact（父结账引用、子行粒度）,冻结规格、数量和父动作,按不同父请求计结账次数，不能按行数计订单,checkout+variant
+cart_observation_ended,购物车,扩展候选,P1,会话,观测窗结束,观测窗口结果,hi.feature；未来 hi.example.censored,以覆盖、窗口结束及权威结果计算,失联或无支付覆盖保留未知,cart+window
+list_conflict,清单,扩展候选,P0-A 设计候选,卡,409 或版本冲突,技术或失败结果,低敏分域运维计数；可归属且获准的服务结果可进 hi.receipt / hi.fact,结构化原因码；区分用户取消、系统拒绝、网络失败,不可归属时不造主体；不进偏好或训练正负例,operation+failure
+list_source_linked,清单,扩展候选,P0-A 设计候选,卡,菜谱来源、人工数量变化已提交,业务生效变化,hi.receipt / hi.list_delta；按事件粒度投影 hi.fact,校验数据库提交、前后值、批次及稳定子操作,一批多项分父子；按声明的条目或操作单位去重,item+revision+source
+list_match_classified,清单,扩展候选,P0-A 设计候选,卡,标准化完成,条目解析,hi.interpretation；确认对象对应 hi.concept / hi.object,与既有清单子变化收件关联，存匹配方式、版本、歧义,不另计一次加清单,item+revision+processor
+list_offer_visible,清单,扩展候选,P0-A 设计候选,卡,合格清单活动实际可见,实际可见,hi.receipt / hi.fact,校验前台可见合同；有服务机会时关联 hi.opportunity,服务返回不算曝光；保留覆盖、位置和可见口径,page+campaign+slot
+recipe_opened,Recipe,扩展候选,P0-A 设计候选,卡,打开正式配方,主动交互,hi.receipt / hi.fact,校验枚举、入口和关联对象,一次动作一键；刷新、重试与自动触发单列,page+recipe
+recipe_servings_changed,Recipe,扩展候选,P0-A 设计候选,卡,主动调整份量,主动交互,hi.receipt / hi.fact,校验枚举、入口和关联对象,一次动作一键；刷新、重试与自动触发单列,action
+recipe_selection_changed,Recipe,扩展候选,P0-A 设计候选,卡,选择缺料或取消选择,主动交互,hi.receipt / hi.fact,校验枚举、入口和关联对象,一次动作一键；刷新、重试与自动触发单列,action
+complete_recipe,Recipe,扩展候选,P0-A 设计候选,卡,服务端确认阅读达标,已核验业务结果,原领券、积分、阅读或收藏业务依据；hi.receipt / hi.fact,读取成功或冲正依据、操作版本；按需作 P1 hi.outcome,未知、失败或仅发起请求不得充当成功,attempt_ref
+shortcut_selected,Quikr,扩展候选,P0-A 设计候选,会话,手动点快捷或文本命中本地路由,不同成因的入口观察,hi.receipt / hi.fact；涉及已提交原话/原音时关联 hi.utterance_source,保留 initiator、原因、上下文；纯技术错误按运维口径；消费者输入的快捷短语和品牌按钮文案分别标记,区分主动、自动、系统中断。细分键与汇总键共用来源去重,turn+shortcut
+result_set_visible,Quikr,扩展候选,P0-A 设计候选,会话,结果实际展示,实际可见,hi.receipt / hi.fact,校验前台可见合同；有服务机会时关联 hi.opportunity,服务返回不算曝光；保留覆盖、位置和可见口径,turn+page+set_rev
+turn_cancelled,Quikr,扩展候选,P0-A 设计候选,会话,用户取消或换卡中断,不同成因的入口观察,hi.receipt / hi.fact,保留 initiator、原因、上下文；纯技术错误按运维口径,区分主动、自动、系统中断。细分键与汇总键共用来源去重,turn+reason
+intent_corrected,Quikr,扩展候选,P0-A 设计候选,会话,明确改口或更正,本轮提问或明确修正,hi.receipt / hi.fact；有需要且获准时 hi.interpretation；涉及已提交原话/原音时关联 hi.utterance_source,自由语义按版本解析；快捷选择直接取明确代码,修订当轮目标；长期字段须由相应来源和规则发布，不能修改许可、订单或历史归属,turn+revision
+task_finished,Quikr,扩展候选,P0-A 设计候选,会话,消费者确认完成或取消,任务结果,hi.receipt / hi.fact；获准归因时 hi.outcome,来源区分消费者明确反馈、受信服务回执、取消,按任务区分自报完成、取消和业务回执；结束对话不能证明交易或会员状态变化,task+revision
+survey_presented,Survey,扩展候选,P0-A 设计候选,映射范围,合格问卷实际出现,实际可见,hi.receipt / hi.fact,校验前台可见合同；有服务机会时关联 hi.opportunity,服务返回不算曝光；保留覆盖、位置和可见口径,page+survey
+survey_exit,Survey,扩展候选,P0-A 设计候选,映射范围,主动退出或提交校验失败,不同成因的入口观察,hi.receipt / hi.fact,保留 initiator、原因、上下文；纯技术错误按运维口径,区分主动、自动、系统中断。细分键与汇总键共用来源去重,page+action
+community_filter,Community,扩展候选,P0-A 设计候选,会话,用户选择主题、平台或收藏筛选,主动交互,hi.receipt / hi.fact；涉及已提交原话/原音时关联 hi.utterance_source,校验枚举、入口和关联对象；先定义已提交查询边界，逐键更新不算提交,一次动作一键；刷新、重试与自动触发单列,action
+community_post_visible,Community,扩展候选,P0-A 设计候选,会话,帖子达到展示条件,实际可见,hi.receipt / hi.fact,校验前台可见合同；有服务机会时关联 hi.opportunity,服务返回不算曝光；保留覆盖、位置和可见口径,page+post
+community_post_opened,Community,扩展候选,P0-A 设计候选,会话,打开帖子详情,主动交互,hi.receipt / hi.fact,校验枚举、入口和关联对象,一次动作一键；刷新、重试与自动触发单列,action
+community_saved,Community,扩展候选,P0-A 设计候选,会话,正式收藏成功,已核验业务结果,原领券、积分、阅读或收藏业务依据；hi.receipt / hi.fact,读取成功或冲正依据、操作版本；按需作 P1 hi.outcome,未知、失败或仅发起请求不得充当成功,post+revision
+community_unsaved,Community,扩展候选,P0-A 设计候选,会话,正式取消收藏,已核验业务结果,原领券、积分、阅读或收藏业务依据；hi.receipt / hi.fact,读取成功或冲正依据、操作版本；按需作 P1 hi.outcome,未知、失败或仅发起请求不得充当成功,post+revision
+community_source_opened,Community,扩展候选,P0-A 设计候选,会话,主动打开已允许来源,主动交互,hi.receipt / hi.fact,校验枚举、入口和关联对象,一次动作一键；刷新、重试与自动触发单列,action
+wallet_viewed,Coupons,扩展候选,P0-A 设计候选,会话,DTC 券包、任务或历史可见,实际可见,hi.receipt / hi.fact,校验前台可见合同；有服务机会时关联 hi.opportunity,服务返回不算曝光；保留覆盖、位置和可见口径,page+section
+claim_failed,Coupons,扩展候选,P0-A 设计候选,会话,拒绝或失败,技术或失败结果,低敏分域运维计数；可归属且获准的服务结果可进 hi.receipt / hi.fact,结构化原因码；区分用户取消、系统拒绝、网络失败,不可归属时不造主体；不进偏好或训练正负例,attempt+reason
+coupon_redeemed,Coupons,扩展候选,P1,会话,可信核销确认,已核验业务结果,原领券、积分、阅读或收藏业务依据；hi.receipt / hi.fact,读取成功或冲正依据、操作版本；按需作 P1 hi.outcome,未知、失败或仅发起请求不得充当成功,receipt+revision
+earn_action_settled,权益,扩展候选,P0-A 设计候选,核实个人或保持未知,本地记账或提供方确认,已核验业务结果,原领券、积分、阅读或收藏业务依据；hi.receipt / hi.fact,读取成功或冲正依据、操作版本；按需作 P1 hi.outcome,未知、失败或仅发起请求不得充当成功,provider+receipt
+points_reversed,权益,扩展候选,P0-A 设计候选,核实个人或保持未知,原奖励被冲正,已核验业务结果,原领券、积分、阅读或收藏业务依据；hi.receipt / hi.fact,读取成功或冲正依据、操作版本；按需作 P1 hi.outcome,未知、失败或仅发起请求不得充当成功,receipt+revision
+help_destination_open,服务,扩展候选,P0-A 设计候选,会话,用户打开订单/物流/订阅帮助,主动交互,hi.receipt / hi.fact,校验枚举、入口和关联对象,一次动作一键；刷新、重试与自动触发单列,action
+order_cancelled_verified,交易,扩展候选,P1,核实个人或保持未知,可信取消修订,权威交易结果,hi.receipt / hi.fact；按需 hi.order_revision；P1 hi.outcome,校验店铺、订单/行/退款键、版本、净额和覆盖,结账跳转不能产生该结果；晚到退款影响后续净额,tx+line+revision
+experiment_assigned,推荐,扩展候选,P1,服务主体,资格通过后分配,系统决策或分配,P1 hi.decision / hi.candidate / hi.assignment；已发机会 hi.opportunity,记录策略、分配、排除理由及可用候选,独立于消费者行为与实际曝光,experiment+unit
+candidate_excluded,推荐,扩展候选,P1,服务主体,硬条件未通过,系统决策或分配,P1 hi.decision / hi.candidate / hi.assignment；已发机会 hi.opportunity,记录策略、分配、排除理由及可用候选,独立于消费者行为与实际曝光,decision+object

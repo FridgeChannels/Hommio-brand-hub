@@ -1,0 +1,254 @@
+﻿对象,证据分类,领域或任务,整体处置,本轮处置,本批直接依赖或反向引用（含自引；建表后的 FK 见 SQL）,字段/键/调用证据,影响范围,兼容与待验
+public.hommio_card,实库审计对象,品牌、登记与身份,直接复用,复用已核实的公共键,route / subject,../2026-12-16/tables.csv · hommio_card,正式入口、清单、受众、积分,SN 表示共享入口。个人证据另作关联，不改卡的基数
+public.hommio_card_import,实库审计对象,品牌、登记与身份,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_card_import,导入、批量受众范围,与实物关联、渠道及登记视图对账，未登记的不能投放
+public.hommio_box,实库审计对象,品牌、登记与身份,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_box,订单履约和按箱圈选,箱只决定投放范围，不能解释家庭关系
+public.hommio_order_channel,实库审计对象,品牌、登记与身份,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_order_channel,卡上下文和渠道过滤,渠道由服务端解析，不接收浏览器声明
+public.hommio_order_design,实库审计对象,品牌、登记与身份,独立保留；逐表收权,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_order_design,品牌订单设计,不采入个人画像，核对读权限
+public.hommio_sn_registered,实库审计对象,品牌、登记与身份,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_sn_registered,单卡画像计算分母,视图要求 magnet_id 与导入名单同时成立。本次 3031，不能用 card 3067 行作分母。
+public.hommio_brand_readonly_member,实库审计对象,品牌、登记与身份,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_brand_readonly_member,登录、只读视角和写入限制,保留只读限制，新增画像详情、导出、投放等按动作授权
+public.hommio_brand_setting,实库审计对象,品牌、登记与身份,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_brand_setting,设置、消费者首屏外观,外观配置不能代替用户授权
+public.hommio_channel_content,实库审计对象,品牌、登记与身份,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_channel_content,Storefront 访问和出站解析,个人身份只接受同店有效凭据
+public.hommio_device_oauth,实库审计对象,品牌、登记与身份,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_device_oauth,Shopify 顾客登录回跳,一次性授权状态不作持久身份
+public.hommio_device_session,实库审计对象,品牌、登记与身份,新增可空列＋调整读写,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_device_session,当前登录、个人分群与权益,可空随机绑定指针，匿名上下文独立，过期/退出即查失效，绝不复制 token_hash。
+public.hommio_integration,实库审计对象,品牌、登记与身份,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_integration,设置、会员与积分,PK 品牌+provider，需能力记录分离授权状态和数据新鲜度，Toki 不扩字段猜 API。
+public.hommio_shopify_privacy_request,实库审计对象,品牌、登记与身份,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_shopify_privacy_request,数据导出与删除流程,将新证据、推断、模型样本及回传副本纳入删除，不作同意凭证
+public.hommio_tracking,实库审计对象,品牌、登记与身份,调整服务／RPC，表不扩列；逐表收权,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_tracking,全站商务出站,保持 Shopify UTM 和 Amazon attribution，另建决策关联
+public.hommio_product,实库审计对象,商品与渠道,新增可空列＋调整读写,候选可空来源列、公共组合键与后置 store 类型 FK；S5 前保留旧写键,object,../2026-12-16/tables.csv · hommio_product / candidate-product-scope-post.sql,Products、商品栏、Quikr、清单,保留 UUID 和三列 FK。分阶段切来源唯一键，DTC GID 无店前缀，Amazon SP-API 含市场+卖家。歧义禁用。
+public.hommio_product_list,实库审计对象,商品与渠道,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_product_list,For You 商品栏,保留原配置，推荐时记录策略版本
+public.hommio_product_list_item,实库审计对象,商品与渠道,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_product_list_item,曝光校验、商品栏排序,配置位置不等于当次看到的位置。实际位置写曝光上下文
+public.hommio_dtc_collection_exclusion,实库审计对象,商品与渠道,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_dtc_collection_exclusion,DTC 商品筛选,新候选遵守既有排除
+public.hommio_dtc_collection_settings,实库审计对象,商品与渠道,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_dtc_collection_settings,商品集合配置,在决策引用规则版本
+public.hommio_dtc_featured_candidates,实库审计对象,商品与渠道,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_dtc_featured_candidates,DTC 商品备选和商品栏,仅提供候选，不证明已展示
+public.hommio_shopify_catalog_sync,实库审计对象,商品与渠道,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_shopify_catalog_sync,商品刷新与同步状态,增加字段完整性、同步范围和过期监控
+public.hommio_amazon_catalog_sync,实库审计对象,商品与渠道,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_amazon_catalog_sync,Amazon 商品目录同步,无记录不推断无商品，需单独核验接入来源
+public.hommio_store_promotion,实库审计对象,商品与渠道,直接复用；逐表收权,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_store_promotion,活动内容、促销入口,品牌已批准促销才能引用
+public.hommio_campaign,实库审计对象,H02-S / 本地活动,条件复用公共键,发布映射需同品牌渠道三列唯一键；目标库当前缺件,hi.content_publication,candidate-public-keys.sql / banner-publication-catalog.json,关联活动发布与历史删除依赖,已有等价键直接复用；旧本地独立活动保持原读法
+public.hommio_campaign_banner_asset,实库审计对象,活动、受众和统计,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_campaign_banner_asset,Banner 素材与预览,曝光标注实际素材与版本
+public.hommio_content_block,实库审计对象,活动、受众和统计,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_content_block,内容排列与发布,记录展示版本，不能当作曝光事实
+public.hommio_audience_rule,实库审计对象,活动、受众和统计,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_audience_rule,旧规则、问卷、活动,核对新版 sn_groups 与旧规则优先级，避免双算
+public.hommio_dimension_def,实库审计对象,活动、受众和统计,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_dimension_def,维度库、配置可用性,补来源、主体、时效、可用用途，避免再造重复字段目录
+public.hommio_dimension_value,实库审计对象,活动、受众和统计,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_dimension_value,兼容清单食材条件,现有值只是当前食材集合，不承接有时效的多主体历史
+public.hommio_sn_dimension,实库审计对象,活动、受众和统计,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_sn_dimension,受众编辑器、验证函数,保留全局 15 键与位置，不向其插入品牌私有键。
+public.hommio_banner_audience_request,实库审计对象,活动、受众和统计,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_banner_audience_request,受众估算任务,补刷新失败和积压监控
+public.hommio_banner_audience_set,实库审计对象,活动、受众和统计,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_banner_audience_set,后台快速估算,仅供估算，不能用于发券或训练真值
+public.hommio_banner_audience_snapshot,实库审计对象,活动、受众和统计,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_banner_audience_snapshot,后台触达范围,标记数据截止、模拟来源和规则版本，修复时区后重算
+public.hommio_demo_banner_card_tag,实库审计对象,活动、受众和统计,演示或历史隔离,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_demo_banner_card_tag,特定演示场景的 Banner 估算,本次 300 行。只许演示预览，不能进入正式证据、估算或训练。
+public.hommio_event,实库审计对象,活动、受众和统计,调整服务／RPC，表不扩列,首批前置组合键；保留业务触发器，禁止重放到旧事件表,receipt,../2026-12-16/tables.csv · hommio_event,报表、积分、画像特征,原 UUID、3 个触发器不动。新增观察独立收件，避免触发积分。旧通道按提交生成去重投影。
+public.hommio_metric_def,实库审计对象,活动、受众和统计,调整服务／RPC，表不扩列；逐表收权,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_metric_def,Dashboard 指标目录,将估算与核验事实分组，展示覆盖和分母
+public.hommio_dashboard_layout,实库审计对象,活动、受众和统计,独立保留；逐表收权,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_dashboard_layout,Dashboard 布局,只决定排版，不存指标事实
+public.hommio_attribution_report,实库审计对象,活动、受众和统计,调整服务／RPC，表不扩列；逐表收权,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_attribution_report,归因报表,现有记录全是样例。即使真实汇总也不能认定某人已购
+public.hommio_preview_log,实库审计对象,活动、受众和统计,演示或历史隔离,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_preview_log,预览排查,此 session_id 不能充当消费者身份
+public.hommio_list_item,实库审计对象,购物清单、菜谱和内容,校验存量约束＋调整写入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_list_item,清单、受众、推荐、菜谱,116 项零孤儿但 FK NOT VALID。改名触发器清 kitchen，按最终态重算两端概念。
+public.hommio_list_operation,实库审计对象,购物清单、菜谱和内容,调整服务／RPC，表不扩列,复用已核实的公共键,list_delta,../2026-12-16/tables.csv · hommio_list_operation,幂等、冲突重试,233 条含父批次，保留原请求。新增变化引用只取生效子项，避免重复发奖。
+public.hommio_pairing,实库审计对象,购物清单、菜谱和内容,直接复用；逐表收权,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_pairing,清单菜谱匹配,不充当某消费者已接受搭配的证据
+public.hommio_recipe,实库审计对象,购物清单、菜谱和内容,直接复用；逐表收权,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_recipe,Recipes 详情,阅读事件关联食谱与版本
+public.hommio_recipe_channel,实库审计对象,购物清单、菜谱和内容,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_recipe_channel,菜谱展示、兴趣推断,核对有分类的有效完成阅读覆盖
+public.hommio_recipe_ingredient,实库审计对象,购物清单、菜谱和内容,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_recipe_ingredient,菜谱加清单、匹配别名,有歧义不强行映射 SKU
+public.hommio_recipe_product_pairing,实库审计对象,购物清单、菜谱和内容,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_recipe_product_pairing,搭配卡、商品跳转,补展示、接受、撤销的事件链
+public.hommio_recipe_read_attempt,实库审计对象,购物清单、菜谱和内容,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_recipe_read_attempt,完成阅读及相关奖励,短期验证记录不作阅读历史。分开记录展示和实际完成
+public.hommio_quikr_document,实库审计对象,购物清单、菜谱和内容,调整服务／RPC，表不扩列；逐表收权,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_quikr_document,Quikr 候选与路由,保存查询所用目录版本，不能用文档替代问答历史
+public.hommio_quikr_link,实库审计对象,购物清单、菜谱和内容,直接复用；逐表收权,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_quikr_link,快捷导航、支持、订阅入口,新增快捷点击、路由结果和任务反馈，不记录私密 URL 参数
+public.hommio_community_setting,实库审计对象,购物清单、菜谱和内容,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_community_setting,Community 设置,内容配置与消费者偏好分开
+public.hommio_community_discovery_run,实库审计对象,购物清单、菜谱和内容,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_community_discovery_run,内容采集后台任务,不要记作消费者浏览
+public.hommio_community_post,实库审计对象,购物清单、菜谱和内容,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_community_post,Community 内容,用于还原曝光上下文，关联发布时间和内容版本
+public.hommio_community_save,实库审计对象,购物清单、菜谱和内容,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_community_save,收藏与内容偏好,提交回执驱动增删。取消后旧收藏立即退出，未见取消不补历史。
+public.hommio_visible_community_post,实库审计对象,购物清单、菜谱和内容,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_visible_community_post,消费端、兴趣统计,历史分析记录当时的分类，避免现有下架影响历史解释
+public.hommio_survey,实库审计对象,问卷、券、积分和支付,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_survey,问卷配置、正式投放,保留版本，明确目的与谁在回答
+public.hommio_survey_question,实库审计对象,问卷、券、积分和支付,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_survey_question,问卷编辑及属性生成,加稳定选项标识与版本化映射、主体、撤销及有效期
+public.hommio_survey_response,实库审计对象,问卷、券、积分和支付,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_survey_response,答卷、分群和发奖,经 survey_id 与 question_id 联合反查，本次题卷错配 0。9 行在未映射题，不回推。
+public.hommio_campaign_survey_completion,实库审计对象,问卷、券、积分和支付,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_campaign_survey_completion,交卷发券,不能用作全部问卷或全部完成事件
+public.hommio_coupon,实库审计对象,问卷、券、积分和支付,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_coupon,钱包和领券入口,补有效机会曝光，资格仍实时判断
+public.hommio_coupon_asin,实库审计对象,问卷、券、积分和支付,独立保留；逐表收权,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_coupon_asin,商品适用范围,不据此扩展 Amazon 的消费者入口
+public.hommio_coupon_unlock,实库审计对象,问卷、券、积分和支付,直接复用；逐表收权,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_coupon_unlock,解锁与资格,不能用预测替代资格
+public.hommio_shopify_coupon_display,实库审计对象,问卷、券、积分和支付,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_shopify_coupon_display,钱包及营销展示,展示配置不等于发放
+public.hommio_action_def,实库审计对象,问卷、券、积分和支付,独立保留；逐表收权,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_action_def,积分规则及任务,不能当可采全集。未奖励不等于未发生
+public.hommio_action_report,实库审计对象,问卷、券、积分和支付,调整服务／RPC，表不扩列；逐表收权,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_action_report,任务及积分报表,同主事件对账，防止重复统计
+public.hommio_action_tier_reward,实库审计对象,问卷、券、积分和支付,独立保留；逐表收权,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_action_tier_reward,奖励规则,等级必须来自核验
+public.hommio_brand_action,实库审计对象,问卷、券、积分和支付,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_brand_action,清单、积分、奖励,采集基础行为不能依赖该动作是否奖励
+public.hommio_point_ledger,实库审计对象,问卷、券、积分和支付,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_point_ledger,钱包、奖励及冲销,仅作为奖励事实，不作完整行为历史
+public.hommio_points_provider,实库审计对象,问卷、券、积分和支付,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_points_provider,钱包与分支路由,比较自有与 Toki 两种路径采集一致性
+public.hommio_purchase_delivery,实库审计对象,问卷、券、积分和支付,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_purchase_delivery,支付积分开关,不能凭该表重建逐单交易
+public.hommio_purchase_intent,实库审计对象,问卷、券、积分和支付,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_purchase_intent,支付奖励链路,不能当 Quikr 意图或品牌订单全量。交易结果另作核验证据
+public.hommio_klaviyo_card_binding,实库审计对象,外部受众与忠诚度,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_klaviyo_card_binding,后台估算、退出与换绑,不能取代当前有效会话
+public.hommio_klaviyo_directory_snapshot,实库审计对象,外部受众与忠诚度,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_klaviyo_directory_snapshot,编辑器显示可选人群,每品牌一行不够多店。826 可选 17，选定分群另存版本和就绪边界。
+public.hommio_klaviyo_member_cache,实库审计对象,外部受众与忠诚度,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_klaviyo_member_cache,DTC 个人内容匹配,五分钟缓存只代表短期确认。过期、已知空、缺权限须区分
+public.hommio_toki_action_once,实库审计对象,外部受众与忠诚度,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_toki_action_once,Toki 奖励防重,不作完整活动历史
+public.hommio_toki_activity_event,实库审计对象,外部受众与忠诚度,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_toki_activity_event,忠诚度奖励统计,区分计划、失败和已确认到账
+public.hommio_toki_activity_rule,实库审计对象,外部受众与忠诚度,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_toki_activity_rule,Toki 任务映射,同步失败不可作为有效权益
+public.hommio_toki_catalog,实库审计对象,外部受众与忠诚度,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_toki_catalog,兑换选项,不等于个人可兑换余额
+public.hommio_toki_membership,实库审计对象,外部受众与忠诚度,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_toki_membership,等级目录与编辑器,与个人等级观测分开
+public.hommio_toki_oauth,实库审计对象,外部受众与忠诚度,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_toki_oauth,Toki 连接生命周期,不充当消费者画像用途许可
+public.hommio_toki_recipe_attempt,实库审计对象,外部受众与忠诚度,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_toki_recipe_attempt,菜谱奖励,不作为个人兴趣历史
+public.hommio_toki_tier,实库审计对象,外部受众与忠诚度,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_toki_tier,兼容会员配置,空表，先核对当前调用方，不另起等级来源
+public.hommio_toki_tier_observation,实库审计对象,外部受众与忠诚度,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · hommio_toki_tier_observation,Banner 个人估算,不授予实时权益，记录过期状态
+public.customer,实库审计对象,品牌与授权依赖,直接复用,复用已核实的公共键,scope,../2026-12-16/tables.csv · customer,后台鉴权、工作区,该表 ID 指品牌。禁止把共享配置账号映射应用到消费者明细
+public.customer_shopify_config,实库审计对象,品牌与授权依赖,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · customer_shopify_config,Shopify 授权、商品、身份,PK customer_id 且域名唯一。单店兼容投影，新增按来源授权和店铺路由，多店前改所有 maybeSingle。
+public.customer_klaviyo_config,实库审计对象,品牌与授权依赖,调整服务／RPC，表不扩列,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · customer_klaviyo_config,Klaviyo OAuth 与目录同步,PK customer_id。分离店铺、账号和凭据代次，不沿用历史品牌账号跨店取值。
+public.magnet,实库审计对象,品牌与授权依赖,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · magnet,SN、领券、正式登记,只用于物理入口映射
+public.magnet_brand_param,实库审计对象,品牌与授权依赖,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · magnet_brand_param,品牌外观,不在这里新增人群或活动
+public.order,实库审计对象,品牌与授权依赖,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · order,订单、箱、卡,数量不是消费者购买商品的数量
+public.order_item,实库审计对象,品牌与授权依赖,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · order_item,实体卡订单,不作品牌的 Shopify 订单行
+public.shopify_products,实库审计对象,品牌与授权依赖,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · shopify_products,共享库的潜在商品来源,先审品牌主键及同步来源，不自动拼入正式卡
+public.order_terms_acceptance,实库审计对象,品牌与授权依赖,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · order_terms_acceptance,订单条款,不能替代消费者个性化和训练用途记录
+public.legal_document,实库审计对象,品牌与授权依赖,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · legal_document,法律文本目录,本次仅核结构与数量，未审条款
+public.policy_bundle,实库审计对象,品牌与授权依赖,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · policy_bundle,独立策略对象,未见可直接用于本功能的授权
+public.event_log,实库审计对象,品牌与授权依赖,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · event_log,历史活动数据,不能把历史行为自动套给新卡访问者
+public.user_action_log,实库审计对象,品牌与授权依赖,隔离,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · user_action_log,历史或其他服务,未证实当前正式卡在写。不得从 IP 拼个人身份
+public.user_chat_log,实库审计对象,品牌与授权依赖,隔离,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · user_chat_log,历史或其他服务,没有证据表明新版 Quikr 写此表
+public.klaviyo_event,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · klaviyo_event,旧同步与历史分析,按外部账户、商家、可用时间复核
+public.klaviyo_metric,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · klaviyo_metric,识别事件类型,确认来源平台和统计窗口
+public.klaviyo_profile,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · klaviyo_profile,历史身份与扩展属性,不可直接与 SN 合并
+public.klaviyo_profile_predictive,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · klaviyo_profile_predictive,外部预测字段候选,检查与现有品牌交集、时效、用途
+public.klaviyo_profile_segment,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · klaviyo_profile_segment,旧分群读写,不替代新卡会话实时验证
+public.klaviyo_segment,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · klaviyo_segment,历史分群和兼容路径,有卡品牌关联记录中定义非空为零，不能沿用全库覆盖率
+public.klaviyo_sync_cursor,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · klaviyo_sync_cursor,增量任务,确认任务所有者，不作即时可用的证据
+public.klaviyo_sync_run,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · klaviyo_sync_run,历史同步排障,与当前目录租期任务区分
+public.fc_user_identity,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_user_identity,旧券和问卷兼容,按同店、同品牌与有效身份核实，token 不进入分析
+public.fc_user_klaviyo_status,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_user_klaviyo_status,FC 用户摘要,先验证来源与新鲜度
+public.fc_user_prediction,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_user_prediction,历史模型结果,无数据，不是当前模型
+public.fc_segment,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_segment,独立圈人系统,先查实际调用及主体语义再决定迁移
+public.fc_segment_version,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_segment_version,受众历史,可参考规则哈希，不能假定新版编辑器直接读
+public.fc_segment_member,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_segment_member,早期成员快照,先证明确切 user_key 粒度
+public.fc_segment_member_event,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_segment_member_event,进出历史,可借鉴，未证明工作流生效
+public.fc_segment_lineage,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_segment_lineage,分群溯源,不跨租户继承
+public.fc_segment_activation,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_segment_activation,历史投放,不能当曝光或增量证据
+public.fc_intelligence_recommendation,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_intelligence_recommendation,早期建议工作流,不是逐次消费者推荐返回
+public.fc_intelligence_recommendation_version,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_intelligence_recommendation_version,分析版本,需区分品牌群体建议与个人推断
+public.fc_intelligence_recommendation_decision,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_intelligence_recommendation_decision,早期审批,不充当线上曝光和点击链
+public.fc_segment_coupon_config,实库审计对象,Klaviyo 与早期 FC 数据,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_segment_coupon_config,券配置,保留既有授权校验
+public.fc_audience_campaign,实库审计对象,Klaviyo 与早期 FC 数据,待核，不接入,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_audience_campaign,历史投放,不与新活动自动合并
+public.fc_audience_campaign_coupon,实库审计对象,Klaviyo 与早期 FC 数据,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_audience_campaign_coupon,FC 发券,不等于领取
+public.fc_coupon_assignment,实库审计对象,Klaviyo 与早期 FC 数据,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_coupon_assignment,钱包、领取,区分可见、分配、领取及核销
+public.fc_coupon_campaign,实库审计对象,Klaviyo 与早期 FC 数据,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_coupon_campaign,资格与库存,不绕开资格
+public.fc_coupon_campaign_segments,实库审计对象,Klaviyo 与早期 FC 数据,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_coupon_campaign_segments,分群发券,禁止推测 VIP 直接发券
+public.fc_coupon_code,实库审计对象,Klaviyo 与早期 FC 数据,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_coupon_code,发券库存,禁止将码传入行为分析
+public.fc_coupon_redemption,实库审计对象,Klaviyo 与早期 FC 数据,直接复用,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_coupon_redemption,核销与结果,按真实凭据核验归属，不能推断其他订单
+public.fc_order_fulfillment,实库审计对象,Klaviyo 与早期 FC 数据,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_order_fulfillment,物流,不计入 CPG 消费
+public.fc_order_fulfillment_event,实库审计对象,Klaviyo 与早期 FC 数据,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_order_fulfillment_event,物流,不作消费者事件
+public.fc_order_shipment,实库审计对象,Klaviyo 与早期 FC 数据,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · fc_order_shipment,物流,不作消费者补货
+public.customer_coupon_settings,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · customer_coupon_settings,品牌账户及履约,非本次画像数据源，保持独立
+public.customer_packages,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · customer_packages,品牌账户及履约,非本次画像数据源，保持独立
+public.finance_handoff,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · finance_handoff,品牌账户及履约,非本次画像数据源，保持独立
+public.magnet_pricing_plan,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · magnet_pricing_plan,品牌账户及履约,非本次画像数据源，保持独立
+public.payment,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · payment,品牌账户及履约,非本次画像数据源，保持独立
+public.shipping_address,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · shipping_address,品牌账户及履约,非本次画像数据源，保持独立
+public.asin_survey_campaign,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · asin_survey_campaign,独立问卷路径,先验证能否与新版答卷同口径，避免重复导入
+public.asin_survey_question,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · asin_survey_question,独立问卷路径,先验证能否与新版答卷同口径，避免重复导入
+public.asin_survey_question_option,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · asin_survey_question_option,独立问卷路径,先验证能否与新版答卷同口径，避免重复导入
+public.asin_survey_response,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · asin_survey_response,独立问卷路径,先验证能否与新版答卷同口径，避免重复导入
+public.q_survey_answer_events,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · q_survey_answer_events,独立问卷路径,先验证能否与新版答卷同口径，避免重复导入
+public.q_survey_campaign_segments,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · q_survey_campaign_segments,独立问卷路径,先验证能否与新版答卷同口径，避免重复导入
+public.q_survey_campaigns,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · q_survey_campaigns,独立问卷路径,先验证能否与新版答卷同口径，避免重复导入
+public.q_survey_events,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · q_survey_events,独立问卷路径,先验证能否与新版答卷同口径，避免重复导入
+public.q_survey_impressions,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · q_survey_impressions,独立问卷路径,先验证能否与新版答卷同口径，避免重复导入
+public.q_survey_question_options,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · q_survey_question_options,独立问卷路径,先验证能否与新版答卷同口径，避免重复导入
+public.q_survey_questions,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · q_survey_questions,独立问卷路径,先验证能否与新版答卷同口径，避免重复导入
+public.q_survey_responses,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · q_survey_responses,独立问卷路径,先验证能否与新版答卷同口径，避免重复导入
+public.reorder_activation_job,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_activation_job,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_audit_log,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_audit_log,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_brand_settings,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_brand_settings,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_claim_code,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_claim_code,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_consumer_publication,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_consumer_publication,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_data_import,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_data_import,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_data_import_error,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_data_import_error,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_data_source,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_data_source,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_discount,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_discount,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_discount_import,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_discount_import,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_discount_product,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_discount_product,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_fc_batch,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_fc_batch,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_fc_batch_event,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_fc_batch_event,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_fc_order_state,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_fc_order_state,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_fc_unit,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_fc_unit,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_product_allocation,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_product_allocation,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_product_version,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_product_version,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_selling_account,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_selling_account,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_source_fact,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_source_fact,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_survey_product,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_survey_product,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+public.reorder_survey_response_context,实库审计对象,其他直接依赖与旧模块,独立保留,本批无物理写入；沿用审计处置,无首批私有 FK,../2026-12-16/tables.csv · reorder_survey_response_context,订单与再购业务,不改动现有批次及渠道业务。按正式归属验证后才复用
+hi.scope,私有候选,H02b,修订原候选,本批字段及约束已合并,public.customer,candidate-foundation.sql:8,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.market_route,私有候选,H02b,新增候选,本批字段及约束已合并,hi.scope,candidate-foundation.sql:38,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.control,私有候选,H02b,修订原候选,本批字段及约束已合并,hi.scope,candidate-foundation.sql:63,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.actor_grant,私有候选,H02b,修订原候选,本批字段及约束已合并,hi.scope,candidate-foundation.sql:81,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.audit,私有候选,H02b,修订原候选,本批字段及约束已合并,hi.scope,candidate-foundation.sql:98,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.tombstone,私有候选,H02b,修订原候选,本批字段及约束已合并,hi.scope,candidate-foundation.sql:116,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.connection,私有候选,H02-S,修订原候选,本批字段及约束已合并,hi.scope,candidate-foundation.sql:133,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.capability,私有候选,H02-S,修订原候选,本批字段及约束已合并,hi.connection / hi.scope,candidate-foundation.sql:153,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.route,私有候选,H02b,修订原候选,本批字段及约束已合并,hi.scope / public.hommio_card,candidate-foundation.sql:175,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.subject,私有候选,H02b,修订原候选,本批字段及约束已合并,hi.scope / public.hommio_card,candidate-foundation.sql:193,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.binding,私有候选,H02b,修订原候选,本批字段及约束已合并,hi.binding / hi.connection / hi.scope / hi.subject,candidate-foundation.sql:222,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.permission,私有候选,H02b,修订原候选,本批字段及约束已合并,hi.permission / hi.scope / hi.subject,candidate-foundation.sql:254,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.receipt,私有候选,H02-I / H06a,修订原候选,本批字段及约束已合并,hi.market_route / hi.permission / hi.receipt / hi.scope / hi.subject / public.hommio_event,candidate-foundation.sql:289,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.receipt_use,私有候选,H02-I / H06a,新增候选,本批字段及约束已合并,hi.permission / hi.receipt,candidate-foundation.sql:345,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.receipt_attribution,私有候选,H02-I / H06a,新增候选,本批字段及约束已合并,hi.binding / hi.receipt,candidate-foundation.sql:373,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.concept,私有候选,H02 / H04,修订原候选,本批字段及约束已合并,hi.concept / hi.scope,candidate-foundation.sql:400,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.object,私有候选,H02 / H04,修订原候选,本批字段及约束已合并,hi.concept / hi.market_route / hi.object / hi.scope / public.hommio_product,candidate-foundation.sql:422,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.object_revision,私有候选,H02 / H04,新增候选,本批字段及约束已合并,hi.object,candidate-foundation.sql:460,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.variant,私有候选,H02 / H05,修订原候选,保留独立商品规格表,hi.object / hi.scope,candidate-foundation.sql:475,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.definition,私有候选,H02-F / H06b,修订原候选,本批字段及约束已合并,hi.definition / hi.scope,candidate-foundation.sql:496,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.attribute,私有候选,H02 / H04,修订原候选,本批字段及约束已合并,hi.definition / hi.object / hi.object_revision / hi.scope,candidate-foundation.sql:524,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.offer,私有候选,H02 / H04,修订原候选,本批字段及约束已合并,hi.object / hi.object_revision / hi.scope,candidate-foundation.sql:565,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.list_delta,私有候选,H02-I / H06a,修订原候选,本批字段及约束已合并,hi.list_delta / hi.object / hi.receipt / hi.receipt_use / hi.route / hi.scope / hi.subject / public.hommio_list_operation,candidate-foundation.sql:591,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.job,私有候选,H02-I / H06a,修订原候选,本批字段及约束已合并,hi.receipt / hi.scope,candidate-foundation.sql:668,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.run,私有候选,H02-I / H06a,修订原候选,本批字段及约束已合并,hi.job / hi.scope,candidate-foundation.sql:699,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.utterance_source,私有候选,H02-F / H06b,新增候选,本批字段及约束已合并,hi.receipt_use,candidate-foundation.sql:724,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.utterance_transcript,私有候选,H02-F / H06b,新增候选,本批字段及约束已合并,hi.receipt_use / hi.run / hi.utterance_source,candidate-foundation.sql:766,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.interpretation,私有候选,H02-F / H06b,新增候选,本批字段及约束已合并,hi.definition / hi.interpretation / hi.receipt_use / hi.run,candidate-foundation.sql:799,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.question_map,私有候选,H02-F / H06b,修订原候选,本批字段及约束已合并,hi.definition / hi.scope,candidate-foundation.sql:841,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.evidence,私有候选,H02-F / H06b,修订原候选,本批字段及约束已合并,hi.definition / hi.evidence / hi.object / hi.permission / hi.question_map / hi.receipt / hi.run / hi.scope / hi.subject,candidate-foundation.sql:864,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.feature,私有候选,H02-F / H06b,修订原候选,本批字段及约束已合并,hi.definition / hi.object / hi.permission / hi.run / hi.scope / hi.subject,candidate-foundation.sql:906,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.definition_input,私有候选,H02-F / H06b,新增候选,本批字段及约束已合并,hi.definition,candidate-foundation.sql:952,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.lineage,私有候选,H02-F / H06b,修订原候选,本批字段及约束已合并,hi.definition_input / hi.evidence / hi.feature,candidate-foundation.sql:966,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.list_proof,私有候选,H02-F / H06b,新增候选,本批字段及约束已合并,hi.evidence / hi.list_delta,candidate-foundation.sql:988,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.interpretation_proof,私有候选,H02-F / H06b,新增候选,本批字段及约束已合并,hi.evidence / hi.interpretation / hi.receipt_use,candidate-foundation.sql:1004,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.interpretation_input,私有候选,H02-F / H06b,新增候选,本批字段及约束已合并,hi.evidence / hi.feature / hi.interpretation / hi.receipt / hi.receipt_use / hi.utterance_source / hi.utterance_transcript,candidate-foundation.sql:1025,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.opportunity,私有候选,H02-I / H06a,修订原候选,本批字段及约束已合并,hi.market_route / hi.object_revision / hi.scope / hi.subject,candidate-foundation.sql:1070,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.fact,私有候选,H02-I / H06a,修订原候选,本批字段及约束已合并,hi.definition / hi.interpretation / hi.market_route / hi.object / hi.object_revision / hi.opportunity / hi.receipt / hi.scope,candidate-foundation.sql:1107,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.answer_basis,私有候选,H02-F / H06b,新增候选,本批字段及约束已合并,hi.attribute / hi.market_route / hi.object_revision / hi.offer / hi.receipt / hi.receipt_use,candidate-foundation.sql:1168,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.external_identity,私有候选,H02b,新增候选,本批字段及约束已合并,hi.connection / hi.subject,candidate-foundation.sql:1211,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.sync_batch,私有候选,H02-S,新增候选,同授权与范围分配代次；仅完整有证明的水位参与续传,hi.connection / hi.scope,candidate-foundation.sql:1244 / sync-progress-read.sql,批次与单对象证据分开采用,续读需验证同权限和连续性；旧连接从新基线开始
+hi.external_campaign_version,私有候选,H02-S,新增候选,独立归档位与撤回历史索引已纳入,hi.sync_batch / hi.content_publication,candidate-foundation.sql:1545,来源归档和读时停显,旧观察归档未知；不回填 false
+hi.external_campaign_audience_version,私有候选,H02-S,新增候选,本批字段及约束已合并,hi.external_campaign_version / hi.sync_batch,candidate-foundation.sql:1301,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.external_message_version,私有候选,H02-S,新增候选,本批字段及约束已合并,hi.external_campaign_version / hi.sync_batch,candidate-foundation.sql:1327,受控服务开放及隔离验收待补,新对象不回填虚构历史，关闭读取后保留证据
+hi.edge,存档候选,后续 / R1,保留,后续批次，沿用原阶段,"hi.object, hi.scope",../2026-12-16/cdp/candidates.csv · hi.edge,商品分类等关系，不承担人员映射,安装清单及业务验证待补
+hi.segment,第二批私有候选,H02-I/S,依第二批物理稿,已核候选字段、外键、关闭访问声明,hi.group_ref / hi.sync_batch,candidate-profile-membership.sql:174,外部群定义按版本保存，规则未知有显式状态,只读演练清单见 profile-membership.md；实际写入、权限及回退待验
+hi.membership,第二批私有候选,H02-I/S,依第二批物理稿,已核候选字段、外键、关闭访问声明,hi.external_identity / hi.group_ref / hi.membership_batch / hi.permission / hi.segment,candidate-profile-membership.sql:272,每个范围内单人单群有证据的观察，保留晚到和未知,只读演练清单见 profile-membership.md；实际写入、权限及回退待验
+hi.relation,存档候选,后续 / R1,保留,后续批次，沿用原阶段,"hi.evidence, hi.object, hi.scope, hi.subject",../2026-12-16/cdp/candidates.csv · hi.relation,仅主体到业务对象，不扩为个人身份绑定,安装清单及业务验证待补
+hi.fact_202701,存档候选,后续 / R1,调整,原分区示意；日期按启用时生成,hi.fact,../2026-12-16/cdp/candidates.csv · hi.fact_202701,分区示例，按实际覆盖预建及监控，不能仅装一月,安装清单及业务验证待补
+hi.model,存档候选,后续 / R1,保留,后续批次，沿用原阶段,hi.scope,../2026-12-16/cdp/candidates.csv · hi.model,固定任务和模型版本,安装清单及业务验证待补
+hi.document,存档候选,后续 / R1,保留,后续批次，沿用原阶段,"hi.object, hi.scope",../2026-12-16/cdp/candidates.csv · hi.document,语义文档附来源修订与删除路径,安装清单及业务验证待补
+hi.embedding,存档候选,后续 / R1,保留,后续批次，沿用原阶段,"hi.document, hi.model, hi.run, hi.scope",../2026-12-16/cdp/candidates.csv · hi.embedding,区分模型和向量维度，跨品牌隔离,安装清单及业务验证待补
+hi.retrieval,存档候选,后续 / R1,保留,后续批次，沿用原阶段,"hi.model, hi.receipt, hi.run, hi.scope",../2026-12-16/cdp/candidates.csv · hi.retrieval,影子检索请求，限制个人属性读出,安装清单及业务验证待补
+hi.hit,存档候选,后续 / R1,保留,后续批次，沿用原阶段,"hi.document, hi.object, hi.retrieval, hi.scope",../2026-12-16/cdp/candidates.csv · hi.hit,候选命中单独评估，不算曝光,安装清单及业务验证待补
+hi.rule,存档候选,后续 / R1,调整,后续批次，沿用原阶段,"hi.scope, public.hommio_saved_audience",../2026-12-16/cdp/candidates.csv · hi.rule,本地版本与表达式，模板外键可选安装,安装清单及业务验证待补
+hi.evaluation,存档候选,后续 / R1,调整,后续批次，沿用原阶段,"hi.rule, hi.run, hi.scope, hi.subject",../2026-12-16/cdp/candidates.csv · hi.evaluation,本地三态判断，补输入、用途与历史,安装清单及业务验证待补
+hi.strategy,存档候选,后续 / R1,后置,后续批次，沿用原阶段,"hi.object, hi.rule, hi.scope",../2026-12-16/cdp/candidates.csv · hi.strategy,P1运营策略与分群分开,安装清单及业务验证待补
+hi.assignment,存档候选,后续 / R1,后置,后续批次，沿用原阶段,"hi.scope, hi.strategy, hi.subject",../2026-12-16/cdp/candidates.csv · hi.assignment,P1实验分配不作真实展示,安装清单及业务验证待补
+hi.decision,存档候选,后续 / R1,后置,后续批次，沿用原阶段,"hi.assignment, hi.evaluation, hi.receipt, hi.scope, hi.strategy",../2026-12-16/cdp/candidates.csv · hi.decision,P1记录可重放决策和当时输入,安装清单及业务验证待补
+hi.candidate,存档候选,后续 / R1,后置,后续批次，沿用原阶段,"hi.decision, hi.object, hi.scope",../2026-12-16/cdp/candidates.csv · hi.candidate,P1未曝光候选不能成为负例,安装清单及业务验证待补
+hi.outcome,存档候选,后续 / R1,后置,后续批次，沿用原阶段,"hi.decision, hi.object, hi.receipt, hi.scope, hi.subject",../2026-12-16/cdp/candidates.csv · hi.outcome,P1结果须可确认、可退款修订,安装清单及业务验证待补
+hi.delivery,P1 私有增量候选,H02-S / P1-SYNC,新增或替换存档候选,独立候选 SQL，首批采集不安装,"hi.destination_mapping, hi.receipt_use, hi.receipt_attribution, hi.external_identity, hi.permission, hi.content_publication, hi.delivery_attempt",candidate-delivery.sql · hi.delivery,P1稳定目的端幂等、撤回重试与回执,只完成离线核对，角色、事务及目的端读回分别待验
+hi.need_vector,存档候选,后续 / R1,保留,后续批次，沿用原阶段,"hi.concept, hi.feature, hi.model, hi.permission, hi.scope, hi.subject",../2026-12-16/cdp/candidates.csv · hi.need_vector,需求语义与个人档案分开，受授权和时效限制,安装清单及业务验证待补
+hi.dataset,存档候选,后续 / R1,后置,后续批次，沿用原阶段,"hi.definition, hi.scope",../2026-12-16/cdp/candidates.csv · hi.dataset,P2只选许可有效的时点样本,安装清单及业务验证待补
+hi.example,存档候选,后续 / R1,后置,后续批次，沿用原阶段,"hi.dataset, hi.outcome, hi.permission, hi.scope, hi.subject",../2026-12-16/cdp/candidates.csv · hi.example,P2保留当时版本及未来标签隔离,安装清单及业务验证待补
+hi.prediction,存档候选,后续 / R1,后置,后续批次，沿用原阶段,"hi.dataset, hi.model, hi.object, hi.run, hi.scope, hi.subject",../2026-12-16/cdp/candidates.csv · hi.prediction,P2限期输出，不能给予会员资格,安装清单及业务验证待补
+public.hommio_saved_audience,存档候选,后续 / R1,独立缺件,R1 独立缺件,public.customer,../2026-12-16/cdp/candidates.csv · public.hommio_saved_audience,R1 需另核两写分支与旧验证依赖,安装清单及业务验证待补
+hi.channel_consent,后续设计,H02b / H02-I,新增关系或受控读取,未进入本次私有合并稿,按对应分期合同整合,foundation-physical.md / ../2026-12-16/cdp/delta.md,不开放运行入口,在对应阶段补物理约束、权限与验收
+hi.survey_proof,第二批私有候选,H02-F,依第二批物理稿,已核候选字段、外键、关闭访问声明,hi.evidence / hi.question_map / hi.receipt_use / hi.subject,candidate-profile-membership.sql:14,问卷提交时冻结归属、题版及选项；原答卷业务独立,只读演练清单见 profile-membership.md；实际写入、权限及回退待验
+hi.external_proof,第二批私有候选,H02-F/S,依第二批物理稿,已核候选字段、外键、关闭访问声明,hi.evidence / hi.external_identity / hi.receipt_use / hi.sync_batch,candidate-profile-membership.sql:50,同一来源账号与本人；区分字段省略和明确清空,只读演练清单见 profile-membership.md；实际写入、权限及回退待验
+hi.inference_input,后续设计,H02-F,新增关系或受控读取,未进入本次私有合并稿,按对应分期合同整合,foundation-physical.md / ../2026-12-16/cdp/delta.md,不开放运行入口,在对应阶段补物理约束、权限与验收
+hi.profile_current,受控读取候选,H02-F,按用途读取，无持久化副本,已核单个已授权请求的 SELECT 内核,hi.profile_selection / hi.profile_selection_input,profile-member-read.sql:2,受权输入关系及权限取证见 profile-membership.md,真实 API、角色及在线读回待验
+hi.membership_batch,第二批私有候选,H02-I/S,依第二批物理稿,已核候选字段、外键、关闭访问声明,hi.external_identity / hi.group_ref / hi.sync_batch,candidate-profile-membership.sql:238,封存按人或按群的查询界限；负证据需证明完整性,只读演练清单见 profile-membership.md；实际写入、权限及回退待验
+hi.member_change,第二批私有候选,H02-I / P0-B,依第二批物理稿,已核候选字段、外键、关闭访问声明,hi.member_change / hi.membership,candidate-profile-membership.sql:322,外部变化前后依据与规则修订，内部 evaluation 留待 P0-B,只读演练清单见 profile-membership.md；实际写入、权限及回退待验
+hi.member_current,受控读取候选,H02-S / P0-B,按用途读取，无持久化副本,已核单个已授权请求的 SELECT 内核,hi.membership_batch / hi.membership / hi.member_change,profile-member-read.sql:23,受权输入关系及权限取证见 profile-membership.md,真实 API、角色及在线读回待验
+hi.content_publication,私有候选,H02-S / P1-OPS,新增已批准 Banner 映射,已入首批候选；真实发布属 P1,三张来源版本表 / hi.object_revision / hi.market_route / public.hommio_campaign,candidate-foundation.sql:1552,同域发布原子性与停显,保留批准历史及归档依据；独立本地活动无需映射
+hi.destination_mapping,P1 私有增量候选,H02-S / P1-SYNC,新增或替换存档候选,独立候选 SQL，首批采集不安装,hi.scope,candidate-delivery.sql · hi.destination_mapping,不开放运行入口,只完成离线核对，角色、事务及目的端读回分别待验
+hi.order_revision,后续设计,H02-S / P0-B,新增关系或受控读取,未进入本次私有合并稿,按对应分期合同整合,foundation-physical.md / ../2026-12-16/cdp/delta.md,不开放运行入口,在对应阶段补物理约束、权限与验收
+hi.brand_model_version,后续设计,P2,新增关系或受控读取,未进入本次私有合并稿,按对应分期合同整合,foundation-physical.md / ../2026-12-16/cdp/delta.md,不开放运行入口,在对应阶段补物理约束、权限与验收
+hi.brand_model_scope,后续设计,P2,新增关系或受控读取,未进入本次私有合并稿,按对应分期合同整合,foundation-physical.md / ../2026-12-16/cdp/delta.md,不开放运行入口,在对应阶段补物理约束、权限与验收
+hi.prediction_input,后续设计,P2,新增关系或受控读取,未进入本次私有合并稿,按对应分期合同整合,foundation-physical.md / ../2026-12-16/cdp/delta.md,不开放运行入口,在对应阶段补物理约束、权限与验收
+hi.example_input,后续设计,P2,新增关系或受控读取,未进入本次私有合并稿,按对应分期合同整合,foundation-physical.md / ../2026-12-16/cdp/delta.md,不开放运行入口,在对应阶段补物理约束、权限与验收
+hi.profile_selection,第二批私有候选,H02-F,依第二批物理稿,已核候选字段、外键、关闭访问声明,hi.definition / hi.evidence / hi.feature / hi.permission,candidate-profile-membership.sql:87,主体字段按用途选值，撤回后禁止复活旧值,只读演练清单见 profile-membership.md；实际写入、权限及回退待验
+hi.profile_selection_input,第二批私有候选,H02-F,依第二批物理稿,已核候选字段、外键、关闭访问声明,hi.evidence / hi.feature / hi.profile_selection,candidate-profile-membership.sql:130,保留所比较的具体输入，跨用途、对象级值不能混入,只读演练清单见 profile-membership.md；实际写入、权限及回退待验
+hi.group_ref,第二批私有候选,H02-S,依第二批物理稿,已核候选字段、外键、关闭访问声明,hi.sync_batch,candidate-profile-membership.sql:156,同账号 Segment 和 List 各有稳定标识,只读演练清单见 profile-membership.md；实际写入、权限及回退待验
+hi.campaign_group_ref,第二批私有候选,H02-S,新增关系,已核同账号纳入与排除引用及固定规则版本,hi.external_campaign_audience_version / hi.group_ref / hi.segment,candidate-profile-membership.sql:204,来源活动可有零项本站动作，未解析排除保持未知,待验来源读取、撤权与真实发布；本批未开业务入口
+hi.delivery_attempt,P1 私有增量候选,H02-S / P1-SYNC,新增,独立候选 SQL，首批采集不安装,"hi.delivery, hi.connection",candidate-delivery.sql · hi.delivery_attempt,按次保留超时、受理或查证证据,实际重试及中断待隔离试验，外部回执待 P1

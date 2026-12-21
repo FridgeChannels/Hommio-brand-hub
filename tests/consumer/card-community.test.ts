@@ -109,3 +109,18 @@ describe("registered community feed and saves", () => {
     expect((await call("POST", { postId, saved: true })).status).toBe(404);
   });
 });
+
+it("uses the operation ID and the committed shared-card state for isolated bookmark changes",async()=>{
+  vi.stubEnv("NODE_ENV","development");
+  vi.stubEnv("SUPABASE_URL","http://127.0.0.1:58531");
+  vi.stubEnv("HOMMIO_CONSUMER_ORIGIN","http://127.0.0.1:5173");
+  try {
+    const operationId="00000000-0000-4000-8000-000000000099";
+    rpc.mockResolvedValue({data:{saved:false,changed:false,replayed:true},error:null});
+    expect(await call("POST",{postId,saved:true,operationId})).toEqual({status:200,body:{postId,saved:false}});
+    expect(rpc).toHaveBeenLastCalledWith("hommio_demo_community_save",{p_sn:"TEST-1",p_post:postId,p_saved:true,p_operation:operationId});
+    rpc.mockResolvedValue({data:{conflict:true},error:null});
+    expect((await call("POST",{postId,saved:false,operationId})).status).toBe(409);
+    expect((await call("POST",{postId,saved:true,operationId:"invalid"})).status).toBe(400);
+  }finally{vi.unstubAllEnvs();}
+});

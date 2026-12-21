@@ -332,3 +332,24 @@ it("totals the verified Toki amounts when every confirmed receipt has an amount"
     expect.objectContaining({ key: "points_issued", display: "8", state: "value" }),
   ]));
 });
+
+it("counts registered cart checkouts separately from reported sales for the current DTC brand", async () => {
+  const checkout = { ...events[0]!, name: "checkout_started", properties: { source: "registered_card", entry: "cart" } };
+  eventRows.push(
+    { ...checkout, id: "checkout-1" },
+    { ...checkout, id: "checkout-other", customer_id: 99 },
+    { ...checkout, id: "checkout-preview", properties: { ...checkout.properties, sample: true } },
+    { ...checkout, id: "checkout-other-source", properties: { entry: "preview" } },
+    { ...checkout, id: "checkout-amazon", channel: "amazon" },
+  );
+  const dtc = (await read()).payload.readings;
+  expect(dtc).toContainEqual(expect.objectContaining({ key: "checkout_starts", display: "1", basis: "event" }));
+  expect(dtc).toContainEqual(expect.objectContaining({ key: "verified_attributed_sales", state: "no_report" }));
+  expect((await read("amazon")).payload.readings.some((r: {key:string}) => r.key === "checkout_starts")).toBe(false);
+});
+
+it("keeps checkout coverage unknown for a DTC brand with no registered checkout events", async () => {
+  expect((await read()).payload.readings).toContainEqual(expect.objectContaining({
+    key: "checkout_starts", state: "unknown_coverage", display: null, sample: false,
+  }));
+});

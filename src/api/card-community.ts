@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { localCommerceEnabled } from "./local-commerce-trace.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
 import { errorJson, json } from "./http.js";
@@ -41,7 +43,7 @@ export async function serveCardCommunity(
 ) {
   const db = getSupabase();
   if (req.method === "POST") {
-    const body = payload as { postId?: unknown; saved?: unknown } | null;
+    const body = payload as { postId?: unknown; saved?: unknown; operationId?: unknown } | null;
     if (
       typeof body?.postId !== "string" ||
       !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(body.postId) ||
@@ -49,6 +51,23 @@ export async function serveCardCommunity(
     ) {
       errorJson(res, 400, "Choose a post and a saved state.");
       return;
+    }
+    if (localCommerceEnabled(card)) {
+      const operation = body.operationId === undefined ? randomUUID() : body.operationId;
+      if (typeof operation !== "string" || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(operation)) {
+        errorJson(res, 400, "Invalid bookmark operation.");
+        return;
+      }
+      const outcome = await db.rpc("hommio_demo_community_save", {
+        p_sn: card.sn, p_post: body.postId, p_saved: body.saved, p_operation: operation,
+      });
+      if (!outcome.error) {
+        if (!outcome.data) errorJson(res, 404, "This post is unavailable.");
+        else if (outcome.data.conflict) errorJson(res, 409, "This bookmark operation has already been used.");
+        else json(res, 200, {postId:body.postId,saved:outcome.data.saved,...(outcome.data.eventId && {eventId:outcome.data.eventId})});
+        return;
+      }
+      if (outcome.error.code !== "PGRST202" && outcome.error.code !== "42883") throw outcome.error;
     }
     const { data, error } = await db.rpc("hommio_set_community_save", {
       p_sn: card.sn,
@@ -91,5 +110,5 @@ export async function serveCardCommunity(
       url: resolveOutbound(row.product_url),
     },
   }));
-  json(res, 200, { ...identity, posts });
+  json(res, 200, { ...identity, posts, ...(localCommerceEnabled(card) && { bookmarkOperationIds: true }) });
 }

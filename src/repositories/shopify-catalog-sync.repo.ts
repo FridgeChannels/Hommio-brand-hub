@@ -1,3 +1,4 @@
+import { shopifyCatalogRow } from "./shopify-catalog-rows.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import type { ShopifyCollectionSnapshot } from "./shopify-collections.js";
 import type { readShopifyCatalog } from "./shopify-catalog.js";
@@ -27,24 +28,7 @@ export async function applyShopifyCatalogSync(job: ShopifyCatalogSyncJob, produc
     p_shop: job.shop_domain,
     p_run_id: job.run_id,
     p_connection_updated_at: job.connection_updated_at,
-    p_products: products.map(product => ({
-      external_id: product.id,
-      title: product.title,
-      tags: product.tags,
-      url: product.url,
-      handle: product.handle,
-      vendor: product.vendor,
-      product_type: product.productType,
-      status: product.status,
-      image_url: product.imageUrl,
-      price: product.price,
-      shopify_sku: product.sku,
-      shopify_pack_size: product.packSize,
-      quikr_details: product.quikrDetails,
-      quikr_source: product.quikrSource,
-      shopify_rating: product.shopifyRating,
-      shopify_rating_count: product.shopifyRatingCount,
-    })),
+    p_products: products.map(shopifyCatalogRow),
   };
   const { data, error } = collections
     ? await db.rpc("hommio_apply_shopify_catalog_and_collections", { ...args,

@@ -16,6 +16,7 @@ export const METRIC_CATALOG = [
   metric("product_impressions", "Product impressions", "Conversion", BOTH, false, "Times a recommended product was shown."),
   metric("recommendation_clicks", "Recommendation clicks", "Conversion", BOTH, false, "Clicks on recommended products."),
   metric("dtc_jump", "DTC jump", "Conversion", ["dtc"], false, "Jumps from Hommio to the DTC store."),
+  metric("checkout_starts", "Checkout starts", "Conversion", ["dtc"], false, "Recorded checkout clicks from a registered card’s cart."),
   metric("amazon_jump", "Amazon jump", "Conversion", ["amazon"], false, "Jumps from Hommio to Amazon."),
   metric("product_ranking", "Product ranking", "Conversion", BOTH, false, "Products ranked by impression, click, jump, or conversion rate.", "panel"),
   metric("search_volume", "Search volume", "Quikr", BOTH, false, "Quikr searches and their trend."),

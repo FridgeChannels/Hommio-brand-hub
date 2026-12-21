@@ -53,7 +53,7 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
   const eventNames = ["open_card", "claim_coupon", "outbound_jump"];
   if (!overview) {
     eventNames.push("recommendation_click", "product_impression", "community_product_click", "quikr_search", "complete_survey");
-    if (channel === "dtc") eventNames.push("quikr_open", "add_shopping_item", "purchase_cta_click", "complete_recipe", "connect_shopify", "first_nfc_tap", "monthly_nfc_goal");
+    if (channel === "dtc") eventNames.push("checkout_started", "quikr_open", "add_shopping_item", "purchase_cta_click", "complete_recipe", "connect_shopify", "first_nfc_tap", "monthly_nfc_goal");
   }
   const [events, reports, toki] = await Promise.all([
     allRows((start, end) => db.from("hommio_event").select("id, sn, name, occurred_at, properties")
@@ -113,6 +113,16 @@ export async function loadLiveCommunityInventory(customerId: number, channel: Da
   if (setting.data?.enabled !== true) return { enabled: false } as const;
   if (feed.error) throw feed.error;
   return { enabled: true, total: feed.count ?? feed.data.length, posts: feed.data } as const;
+}
+
+export async function loadQuikrJumpEvents(customerId: number, from: string, to: string): Promise<FactEvent[]> {
+  const db = getSupabase();
+  // Select only attribution fields. The compatibility dashboard's general event read may hit the API row limit.
+  const rows = await allRows((start,end) => db.from("hommio_event")
+    .select("id,sn,name,occurred_at,result_ids:properties->result_ids,search_id:properties->>search_id,candidate_id:properties->>candidate_id,entry:properties->>entry,sample:properties->>sample,demo:properties->>demo,environment:properties->>environment")
+    .eq("customer_id",customerId).eq("channel","dtc").in("name",["quikr_search","quikr_open"])
+    .gte("occurred_at",from).lte("occurred_at",to).order("occurred_at").order("id").range(start,end));
+  return rows.map(({id,sn,name,occurred_at,...properties}) => ({id,sn,name,occurredAt:occurred_at,channel:"dtc",properties}));
 }
 
 export async function loadDashboardFacts(customerId: number): Promise<DashboardFacts> {

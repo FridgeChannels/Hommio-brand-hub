@@ -82,10 +82,15 @@ function measurements(lines: string[], nutrient: Nutrient, basis: string) {
   return values.size === 1 ? [...values][0] : undefined;
 }
 
-function nutrition(query: string, items: {entry: QuikrDocumentEntry; lines: string[]}[]) {
+export type ObserveQuikrRule = (rule: string, intent: string, action: string) => void;
+
+function nutrition(query: string, items: {entry: QuikrDocumentEntry; lines: string[]}[], observe?: ObserveQuikrRule) {
   const kinds = (Object.keys(nutrientNames) as Nutrient[]).filter(key => new RegExp(nutrientNames[key], "i").test(query));
   if (!kinds.length) return null;
-  if (kinds.length > 1) return response([], "Please ask about one nutrient at a time.");
+  if (kinds.length > 1) {
+    observe?.("nutrition", "nutrition", "clarify");
+    return response([], "Please ask about one nutrient at a time.");
+  }
   const nutrient = kinds[0]!;
   const q = query.replace(/\b(?:ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|five|two|one|zero)\b/g, n => words[n]!)
     .replace(/(\d+(?:\.\d+)?)\s*(?:克|公克)/g, "$1 g ").replace(/毫克/g, " mg ");
@@ -103,7 +108,10 @@ function nutrition(query: string, items: {entry: QuikrDocumentEntry; lines: stri
   const op = operators.find(([pattern]) => pattern.test(rest));
   if (op) rest = rest.replace(op[0], " ");
   if (amount) rest = rest.replace(amount[0], " ");
-  if ((op && !amount) || /\d/.test(rest)) return response([], "Please specify one amount in grams and the serving basis.");
+  if ((op && !amount) || /\d/.test(rest)) {
+    observe?.("nutrition", "nutrition", "clarify");
+    return response([], "Please specify one amount in grams and the serving basis.");
+  }
   const qualifiers = tokens(rest.replace(new RegExp(nutrientNames[nutrient],"gi"), " ").replace(/有没有|有哪些|哪些|有吗|的|吗|每条|含量|多少|含有|含/g, " "));
   let missing = 0;
   const results: Choice[] = [];
@@ -117,11 +125,16 @@ function nutrition(query: string, items: {entry: QuikrDocumentEntry; lines: stri
     const label = basis === "100g" ? "100 g" : basis === "unit" ? (measurements(lines,nutrient,"bar") === actual ? "bar" : "serving") : basis;
     results.push({ ...entry, evidence: `${actual} g ${nutrient} per ${label}` });
   }
+  observe?.("nutrition", "nutrition", results.length ? "answer_from_guide" : "no_confirmed_match");
   const base = results.length ? "From the brand’s published specifications." : "No confirmed match in this guide.";
   return response(results, base + (missing ? ` Comparable ${nutrient} information is missing for ${missing} product${missing === 1 ? "" : "s"}.` : ""));
 }
 
-export function searchGuide(body: string, allowed: QuikrDocumentEntry[], text: string) {
+export function searchGuide(body: string, allowed: QuikrDocumentEntry[], text: string, observe?: ObserveQuikrRule) {
+  function finish(rule: string, intent: string, action: string, answer: ReturnType<typeof response>) {
+    observe?.(rule, intent, action);
+    return answer;
+  }
   const q = norm(text)
     .replace(/\bnot more than\b/g, "at most")
     .replace(/\bnot less than\b/g, "at least");
@@ -133,7 +146,7 @@ export function searchGuide(body: string, allowed: QuikrDocumentEntry[], text: s
     return entry ? [{ entry, lines: lines.filter(s => s.startsWith("- ")).map(s => s.slice(2)),
       keywords: lines.filter(s => s.startsWith(phrasePrefix)).map(s => s.slice(phrasePrefix.length)) }] : [];
   });
-  if (!q || /\b(cure|treat|diagnose|arthritis|instead of|except|without|not|never|don't|avoid|allergic|allergy)\b|不要|治疗|过敏/.test(q)) return noMatch();
+  if (!q || /\b(cure|treat|diagnose|arthritis|instead of|except|without|not|never|don't|avoid|allergic|allergy)\b|不要|治疗|过敏/.test(q)) return finish("query_guard", "unknown", "no_confirmed_match", noMatch());
   const freeFrom = q.match(/\b([a-z]+)[ -]free\b/);
   if (freeFrom) {
     const claim = freeFrom[1] + " free";
@@ -149,20 +162,21 @@ export function searchGuide(body: string, allowed: QuikrDocumentEntry[], text: s
       });
       return evidence ? [{ ...entry, evidence }] : [];
     });
-    return response(results, results.length ? "From the brand’s published labels." : "I couldn’t confirm that claim from the brand’s published labels.");
+    return finish("free_from_label", "product_attribute", results.length ? "answer_from_guide" : "no_confirmed_match",
+      response(results, results.length ? "From the brand’s published labels." : "I couldn’t confirm that claim from the brand’s published labels."));
   }
-  const numeric = nutrition(q, items);
+  const numeric = nutrition(q, items, observe);
   if (numeric) return numeric;
   const phrase = phraseKey(q);
   const actions = items.filter(({entry, keywords}) => entry.id.startsWith("link:") && entry.url &&
     phrase && keywords.some(keyword => phraseKey(keyword) === phrase)).map(({entry}) => entry);
-  if (actions.length) return response(actions, actions.length === 1
+  if (actions.length) return finish("published_phrase", "brand_action", actions.length === 1 ? "offer_destination" : "clarify", response(actions, actions.length === 1
     ? "Continue on the brand’s site. You may need to sign in."
-    : "More than one brand action matches. Choose the one you want.");
+    : "More than one brand action matches. Choose the one you want."));
   const exact = items.filter(({entry}) => norm(entry.title) === q.replace(/[.!?]+$/,""));
-  if (exact.length === 1) return response([exact[0]!.entry], "Found in the brand’s guide.");
-  if (exact.length > 1) return response([], "Several entries share that name. Please add a detail.");
-  if (/\d/.test(q) && !tokens(q).every(t => items.some(({entry,lines}) => tokens([entry.title,...lines].join(" ")).includes(t)))) return noMatch();
+  if (exact.length === 1) return finish("exact_title", exact[0]!.entry.source, "return_entry", response([exact[0]!.entry], "Found in the brand’s guide."));
+  if (exact.length > 1) return finish("exact_title", "ambiguous", "clarify", response([], "Several entries share that name. Please add a detail."));
+  if (/\d/.test(q) && !tokens(q).every(t => items.some(({entry,lines}) => tokens([entry.title,...lines].join(" ")).includes(t)))) return finish("numeric_guard", "unknown", "no_confirmed_match", noMatch());
   // Common catalog questions request a published field across visible items.
   const facets: [RegExp, RegExp][] = [
     [/^(?:what|which|show me|list|any)(?: flavors?| flavours?)(?: are (?:there|available)| do you (?:have|offer|carry))?[?!.]*$/, /^flavou?r:/i],
@@ -174,10 +188,11 @@ export function searchGuide(body: string, allowed: QuikrDocumentEntry[], text: s
       const evidence = lines.find(line => field.test(line));
       return evidence ? [{...entry, evidence}] : [];
     });
-    return rows.length ? response(rows,"From the brand’s published specifications.") : noMatch();
+    return finish("catalog_facet", "product_attribute", rows.length ? "answer_from_guide" : "no_confirmed_match",
+      rows.length ? response(rows,"From the brand’s published specifications.") : noMatch());
   }
   const requested = tokens(q);
-  if (!requested.length && !/products?|bars?/.test(q)) return noMatch();
+  if (!requested.length && !/products?|bars?/.test(q)) return finish("empty_terms", "unknown", "no_confirmed_match", noMatch());
   const routes = [
     ["coupons", /\b(?:coupons?|discounts?|deals?|vouchers?)\b|找优惠/, /^(?:coupons?|discounts?|deals?|vouchers?|wallet|active|today|currently|savings|找优惠)$/],
     ["products", /\b(?:products?|catalog|bars)\b|找商品/, /^(?:browse|all|catalog|shop|carry|找商品)$/],
@@ -188,9 +203,11 @@ export function searchGuide(body: string, allowed: QuikrDocumentEntry[], text: s
   for (const [key, trigger, vocabulary] of routes) {
     if (!trigger.test(q) || !requested.every(t => vocabulary.test(t))) continue;
     const item = items.find(item => item.entry.id === "shortcut:" + key);
-    return item ? response([item.entry], "Continue on the brand’s site. You may need to sign in.") : noMatch();
+    return finish("service_vocabulary", key, item ? "offer_destination" : "destination_unavailable",
+      item ? response([item.entry], "Continue on the brand’s site. You may need to sign in.") : noMatch());
   }
-  if (/^(?:my |an? )?order[?!.]*$/.test(q)) return response([], "Do you want to track an order or get order help?");
+  if (/^(?:my |an? )?order[?!.]*$/.test(q)) return finish("order_disambiguation", "order", "clarify",
+    response([], "Do you want to track an order or get order help?"));
   const matches = items.flatMap(({entry,lines}) => {
     if (/\b(flavo[u]?rs?|bars?|ingredients?|snacks?|gluten|kosher|vegan|pack size)\b/.test(q) && entry.source !== "product") return [];
     if (/\b(campaigns?|events?|promotions?)\b/.test(q) && entry.source !== "campaign") return [];
@@ -199,10 +216,11 @@ export function searchGuide(body: string, allowed: QuikrDocumentEntry[], text: s
     const evidence = lines.find(line => requested.some(t => tokens(line).includes(t)));
     return [{ ...entry, ...(evidence && { evidence }) }];
   });
-  if (matches.length) return response(matches,"Found in the brand’s guide.");
+  if (matches.length) return finish("catalog_terms", "guide_search", "return_entry", response(matches,"Found in the brand’s guide."));
   if (/^(?:any |what |which |show me |are there )*(?:current |active |upcoming )?(?:events|campaigns|promotions)[?!.]*$/.test(q)) {
     const live = items.filter(item => item.entry.source === "campaign").map(item => item.entry);
-    return live.length ? response(live, "Available on this card.") : noMatch();
+    return finish("published_campaigns", "campaign", live.length ? "return_entry" : "no_confirmed_match",
+      live.length ? response(live, "Available on this card.") : noMatch());
   }
-  return noMatch();
+  return finish("no_match", "unknown", "no_confirmed_match", noMatch());
 }

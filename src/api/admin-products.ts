@@ -4,6 +4,8 @@ import { getSupabase } from "../clients/supabase.client.js";
 import { readShopifyCatalog, shopifyCatalogSource } from "../repositories/shopify-catalog.js";
 import { readShopifyCatalogNotice, refreshShopifyFeaturedProducts } from "../repositories/shopify-catalog-sync.repo.js";
 import { cardMediaUrl, publicUrl } from "./card-outbound.js";
+import { localQuikrTraceEnabled } from "./local-quikr-trace.js";
+import { shopifyCatalogRow } from "../repositories/shopify-catalog-rows.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { loadTracking, freshWorkspace, readProducts } from "./brand-store.js";
@@ -27,9 +29,17 @@ function importableProducts(products: ShopifyProducts): ShopifyProducts {
   return products.filter(product => product.status !== "draft");
 }
 
-async function saveCatalog(customerId: number, products: ShopifyProducts) {
+async function saveCatalog(customerId: number, products: ShopifyProducts, binding: Awaited<ReturnType<typeof readShopifyCatalog>>["binding"]) {
   const count = products.length;
   if (!count) return { count: 0, added: 0, updated: 0 };
+  if (localQuikrTraceEnabled()) {
+    const { data, error } = await getSupabase().rpc("hommio_import_shopify_catalog", {
+      p_customer: customerId, p_shop: binding.shop, p_binding_updated_at: binding.updatedAt,
+      p_products: products.map(shopifyCatalogRow),
+    });
+    if (error) throw new Error(error.message);
+    return data as { count: number; added: number; updated: number };
+  }
   const current = new Map((await readProducts(customerId, "dtc")).map(product => [product.id, product]));
   const now = new Date().toISOString();
   let updated = 0;
@@ -56,7 +66,7 @@ export async function syncAuthorizedShopifyCatalog(customerId: number, expectedS
   const current = await shopifyCatalogSource(customerId);
   if (current?.shop_domain !== expectedShop || products.some(product => new URL(product.quikrSource).hostname !== expectedShop))
     throw new Error("The authorized Shopify store changed during product sync.");
-  return (await saveCatalog(customerId, products)).count;
+  return (await saveCatalog(customerId, products, catalog.binding)).count;
 }
 
 export async function handleAdminProductsApi(
@@ -147,7 +157,7 @@ export async function handleAdminProductsApi(
           if (body.action === "import") finishAttempt = await setupAttempt(req, res, customerId, channel, "products");
           const catalog = await readShopifyCatalog(customerId);
           if (body.action === "preview") {
-            json(res, 200, catalog);
+            json(res, 200, { products: catalog.products, revision: catalog.revision });
             return true;
           }
           if (catalog.revision !== body.revision) throw new Error("The Shopify catalog changed. Review it again before importing.");
@@ -160,7 +170,7 @@ export async function handleAdminProductsApi(
           if (products.some(product => product.status === "draft")) {
             throw new Error("Draft Shopify products cannot be imported.");
           }
-          const result = await saveCatalog(customerId, products);
+          const result = await saveCatalog(customerId, products, catalog.binding);
           await finishAttempt?.("succeeded");
           json(res, 200, result);
           return true;
@@ -172,6 +182,21 @@ export async function handleAdminProductsApi(
           if (!title || !productId || !Array.isArray(body.tags) || body.tags.some(tag => typeof tag !== "string"))
             throw new Error("Enter the product name and tags.");
           if (body.url !== undefined && !destination) throw new Error("Enter a valid HTTPS destination.");
+          if (localQuikrTraceEnabled()) {
+            const ref = body.editRef as Record<string, unknown> | undefined;
+            if (!ref || typeof ref.rowId !== "string" || typeof ref.version !== "string") {
+              errorJson(res, 409, "Reopen the product before saving.");
+              return true;
+            }
+            const { data, error } = await getSupabase().rpc("hommio_edit_dtc_catalog_product", {
+              p_customer: customerId, p_external: productId, p_id: ref.rowId, p_version: ref.version,
+              p_shop: ref.shop, p_binding: ref.binding, p_title: title, p_tags: body.tags, p_url: destination || null,
+            });
+            if (error?.code === "P0002") errorJson(res, 409, error.message);
+            else if (error) throw new Error(error.message);
+            else json(res, 200, { id: data });
+            return true;
+          }
           const { data, error } = await getSupabase().from("hommio_product")
             .update({ title, tags: body.tags, ...(destination && {url:destination}), catalog_saved_at: new Date().toISOString() })
             .eq("customer_id", customerId).eq("channel", channel).eq("external_id", productId).select("id").maybeSingle();
@@ -213,7 +238,7 @@ export async function handleAdminProductsApi(
       }
       await assertRequestCanWriteConfig(req, res);
       const catalog = await readShopifyCatalog(customerId);
-      await saveCatalog(customerId, importableProducts(catalog.products));
+      await saveCatalog(customerId, importableProducts(catalog.products), catalog.binding);
       workspace.products = await readProducts(customerId);
       json(res, 200, openStoredProducts(workspace, channel));
       return true;

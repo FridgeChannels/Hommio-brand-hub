@@ -43,17 +43,7 @@ describe("syncCouponRedemptionFromOrder shared codes", () => {
     });
     vi.mocked(assignmentRepo.findBestAssignmentForRedemption).mockResolvedValue({
       assignment_id: "assignment-1",
-      customer_id: 5,
-      campaign_id: "campaign-1",
-      coupon_code_id: "code-1",
       fc_user_id: "fc-user-1",
-      magnet_id: 3900,
-      email: "buyer@example.com",
-      klaviyo_profile_id: null,
-      shopify_customer_id: "123",
-      channel: "magnet",
-      assignment_reason: "winback",
-      assigned_at: "2026-06-22T00:00:00Z",
     });
 
     const result = await syncCouponRedemptionFromOrder(5, {
@@ -68,8 +58,11 @@ describe("syncCouponRedemptionFromOrder shared codes", () => {
       customerId: 5,
       couponCodeId: "code-1",
       shopifyCustomerId: "123",
-      email: "buyer@example.com",
     });
+    const written = vi.mocked(redemptionRepo.upsertRedemption).mock.calls[0]![0];
+    expect(written).not.toHaveProperty("customerEmail");
+    expect(written).not.toHaveProperty("rawOrder");
+    expect(written.shopifyCustomerId).toBe("123");
     expect(codeRepo.markCouponCodeRedeemed).not.toHaveBeenCalled();
     expect(result.items[0]).toMatchObject({
       matched: true,
@@ -77,4 +70,16 @@ describe("syncCouponRedemptionFromOrder shared codes", () => {
       usageMode: "shared",
     });
   });
+  it("keeps a shared-code order without a customer ID unattributed", async () => {
+    vi.mocked(codeRepo.findCouponCodeByCode).mockResolvedValue({
+      coupon_code_id: "code-1", customer_id: 5, code: "SHARED20", usage_mode: "shared", status: "available",
+    } as NonNullable<Awaited<ReturnType<typeof codeRepo.findCouponCodeByCode>>>);
+    await syncCouponRedemptionFromOrder(5, { id: 112, email: "buyer@example.com", discount_codes: [{code:"SHARED20"}] });
+    expect(assignmentRepo.findBestAssignmentForRedemption).not.toHaveBeenCalled();
+    const [written] = vi.mocked(redemptionRepo.upsertRedemption).mock.calls[0]!;
+    expect(written.assignmentId).toBeUndefined();
+    expect(written.fcUserId).toBeUndefined();
+    expect(written.shopifyOrderId).toBe("112");
+  });
+
 });

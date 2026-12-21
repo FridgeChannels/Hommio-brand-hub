@@ -1,0 +1,9 @@
+\set ON_ERROR_STOP on
+set lock_timeout='3s';
+\ir ../../../docs/intelligence/2026-12-17/p0a-product-object.sql
+\ir ../../../docs/intelligence/2026-12-17/p0a-active-catalog.sql
+\ir ../../../docs/intelligence/2026-12-17/p0a-product-profile.sql
+begin;
+\ir ../p0a-v1/profiles.sql
+notify pgrst,'reload schema';
+commit;

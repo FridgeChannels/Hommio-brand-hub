@@ -1,0 +1,6 @@
+\set ON_ERROR_STOP on
+begin;
+\ir storage.sql
+\ir ../p0a-v1/originals.sql
+notify pgrst,'reload schema';
+commit;

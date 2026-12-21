@@ -21,6 +21,12 @@ export async function personalAudience(req:IncomingMessage, card:Pick<CardContex
     p_facts:{...(needs.toki_tier&&typeof tierId==="string"&&{toki_tier:[tierId]}),
       ...(segments!==null&&{klaviyo_segment:segments})},
   };
-  if(hash&&res)res.setHeader("X-Hommio-Audience-Max-Age-Ms",String(Math.max(0,expiresAt-Date.now())));
+  if(hash && res) {
+    const unknown = needs.klaviyo_segment && segments === null;
+    // Unknown membership never authorizes an offer. Recheck the public fallback separately.
+    if (unknown && !member) res.setHeader("X-Hommio-Audience-Recheck-Ms","30000");
+    const maxAge = unknown ? (member ? 30_000 : 0) : Math.max(0,expiresAt-Date.now());
+    res.setHeader("X-Hommio-Audience-Max-Age-Ms",String(maxAge));
+  }
   return {args,identity};
 }

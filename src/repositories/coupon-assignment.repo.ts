@@ -83,26 +83,19 @@ export async function findAssignmentByCouponCodeId(
 export async function findBestAssignmentForRedemption(input: {
   customerId: number;
   couponCodeId: string;
-  shopifyCustomerId?: string;
-  email?: string;
-}): Promise<FcCouponAssignment | null> {
-  let query = getSupabase()
+  shopifyCustomerId: string;
+}): Promise<Pick<FcCouponAssignment, "assignment_id" | "fc_user_id"> | null> {
+  const number = /^(?:gid:\/\/shopify\/Customer\/)?([1-9]\d*)$/.exec(input.shopifyCustomerId)?.[1];
+  if (!number) return null;
+
+  const { data, error } = await getSupabase()
     .from("fc_coupon_assignment")
-    .select("*")
+    .select("assignment_id,fc_user_id")
     .eq("customer_id", input.customerId)
-    .eq("coupon_code_id", input.couponCodeId);
-
-  if (input.shopifyCustomerId) {
-    query = query.eq("shopify_customer_id", input.shopifyCustomerId);
-  } else if (input.email) {
-    query = query.ilike("email", input.email);
-  }
-
-  const { data, error } = await query
-    .order("assigned_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .eq("coupon_code_id", input.couponCodeId)
+    .in("shopify_customer_id", [number, "gid://shopify/Customer/" + number])
+    .limit(2);
 
   if (error) throw error;
-  return data as FcCouponAssignment | null;
+  return data?.length === 1 ? data[0]! : null;
 }

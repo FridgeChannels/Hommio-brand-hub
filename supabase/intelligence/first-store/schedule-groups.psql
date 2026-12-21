@@ -1,0 +1,17 @@
+-- Pass customer_id and shop via psql -v after pilot acceptance. No implicit enrollment.
+\set ON_ERROR_STOP on
+begin;
+select set_config('hommio.release_customer',:'customer_id',true),set_config('hommio.release_shop',:'shop',true);
+do $$
+declare k bigint:=current_setting('hommio.release_customer')::bigint; sc uuid;
+begin
+ select s.scope_id into strict sc from hi.scope s join public.customer_shopify_config cfg
+ on cfg.customer_id=s.customer_id and cfg.shop_domain=s.store_ref and cfg.status='active'
+ where (s.customer_id,s.channel,s.store_ref,s.scope_kind,s.provider,s.state)=
+ (k,'dtc',current_setting('hommio.release_shop'),'store','shopify','active') and hi.p0a_store_on(k,s.scope_id,'live');
+ perform hi.install_first_store_intent(k,sc);
+ perform cron.schedule('hi-first-store-partitions','15 2 * * *','select hi.ensure_first_store_partitions()');
+ perform cron.schedule('hi-first-store-quikr','5 seconds','select hi.publish_first_quikr_needs(25)');
+ perform cron.schedule('hi-card-groups-'||sc,'*/5 * * * *',format('select hi.refresh_first_store_groups(%s,%L::uuid)',k,sc));
+end $$;
+commit;

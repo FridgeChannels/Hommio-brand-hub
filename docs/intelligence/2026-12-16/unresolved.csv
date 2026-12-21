@@ -1,0 +1,13 @@
+﻿源码字面量无同名目标对象,当前路径,定义版本:行
+hommio_audience_assignment,src/api/experience-preview.ts:88,20261203130000:96
+hommio_audience_catalog,src/api/admin-campaigns-live.ts:266,20261203130000:277
+hommio_audience_coupons,src/api/admin-campaigns-live.ts:263,20261203130000:527
+hommio_audience_preview,src/api/admin-campaigns-live.ts:293,20261203130000:494
+hommio_audience_preview_card,src/api/admin-campaigns-live.ts:160,20261203130000:674
+hommio_audience_review_summary,src/api/admin-campaigns-live.ts:295 src/api/setup-checklist-live.ts:157,20261203130000:596
+hommio_audience_save_template,src/api/admin-campaigns-live.ts:296,20261203130000:505
+hommio_audience_templates,src/api/admin-campaigns-live.ts:265,20261203130000:499 20261214000200:71
+hommio_banner_ai,src/services/banner-ai.ts:9,20261214000100:2
+hommio_banner_save_audience,src/api/admin-campaigns-live.ts:296,20261214000200:42
+hommio_banner_saved_audiences,src/api/admin-campaigns-live.ts:265,20261214000200:1
+hommio_change_group_campaign,src/api/admin-campaigns-live.ts:472,20261203130000:612

@@ -1,0 +1,41 @@
+-- Stage 1: public FK targets for the private Intelligence schema.
+-- Run as a standalone psql session so concurrent indexes each commit independently.
+\set ON_ERROR_STOP on
+set lock_timeout='3s';
+set statement_timeout='5min';
+select pg_advisory_lock(hashtextextended('hommio.intelligence.public_keys',0));
+create temp view wanted_keys as
+ select * from (values
+ ('public.hommio_product'::regclass,'hi_product_owner',array['id','customer_id','channel','source_scope_id']),
+ ('public.hommio_event'::regclass,'hi_event_owner',array['id','customer_id','channel']),
+ ('public.hommio_campaign'::regclass,'hi_campaign_owner',array['id','customer_id','channel'])
+ ) w(rel,key_name,cols);
+create temp view usable_keys as
+ select w.*,i.indexrelid
+ from pg_temp.wanted_keys w join pg_index i on i.indrelid=w.rel
+ where i.indisunique and i.indisvalid and i.indisready and i.indimmediate
+ and i.indpred is null and i.indexprs is null and i.indnkeyatts=cardinality(w.cols)
+ and not exists(select from unnest(w.cols) c where not exists(
+   select from unnest(i.indkey) with ordinality n(att,pos) join pg_attribute a on (a.attrelid,a.attnum)=(i.indrelid,n.att)
+   where pos<=i.indnkeyatts and a.attname=c));
+do $$
+declare collision text;
+begin
+ select w.key_name into collision from pg_temp.wanted_keys w where to_regclass('public.'||w.key_name) is not null
+ and not exists(select from pg_temp.usable_keys u where u.indexrelid=to_regclass('public.'||w.key_name) and u.rel=w.rel) limit 1;
+ if found then raise exception 'Incompatible index name: %',collision; end if;
+ if exists(select from pg_attribute where attrelid='public.hommio_product'::regclass and attname='source_scope_id'
+  and not attisdropped and (atttypid<>'uuid'::regtype or attnotnull or atthasdef or attgenerated<>'')) then
+  raise exception 'Unexpected product.source_scope_id definition';end if;
+end $$;
+select 'alter table public.hommio_product add column source_scope_id uuid' where not exists
+ (select from pg_attribute where attrelid='public.hommio_product'::regclass and attname='source_scope_id' and not attisdropped)
+\gexec
+select format('create unique index concurrently %I on %s (%s)',w.key_name,w.rel,array_to_string(w.cols,','))
+ from pg_temp.wanted_keys w where not exists(select from pg_temp.usable_keys u where u.rel=w.rel)
+ order by w.key_name
+\gexec
+do $$begin
+ if (select count(distinct rel) from pg_temp.usable_keys)<>3 then raise exception 'Missing Intelligence FK target';end if;
+end $$;
+select pg_advisory_unlock(hashtextextended('hommio.intelligence.public_keys',0));

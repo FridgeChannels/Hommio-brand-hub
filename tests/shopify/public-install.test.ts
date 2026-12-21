@@ -4,12 +4,19 @@ import { Readable } from "node:stream";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { handleShopifyOAuthInstall, handleShopifyOAuthStart } from "../../src/api/shopify-oauth.js";
 import { handleShopifyPublicCallback, handleShopifyPublicConfirm } from "../../src/api/shopify-public-install.js";
+import { AuthError } from "../../src/lib/auth/errors.js";
+import { getShopifyMerchantOAuthApp } from "../../src/lib/shopify-oauth-app.js";
 
 const mock = vi.hoisted(() => ({
   host: "https://brand.example",
   current: vi.fn(), getBrand: vi.fn(), getShop: vi.fn(), bind: vi.fn(), exchange: vi.fn(),
   save: vi.fn(), remove: vi.fn(), shopInfo: vi.fn(),
+  provision: vi.fn(), lookup: vi.fn(), signIn: vi.fn(), sync: vi.fn(),
 }));
+vi.mock("../../src/api/shopify-workspace.js", () => ({
+  createShopWorkspace: mock.provision, findShopWorkspace: mock.lookup, signInShopWorkspace: mock.signIn,
+}));
+vi.mock("../../src/api/admin-products.js", () => ({ syncAuthorizedShopifyCatalog: mock.sync }));
 vi.mock("../../src/config/env.js", () => ({ env: {
   nodeEnv: "production", get shopifyAppHost() { return mock.host; },
   shopifyClientId: "public-app", shopifyClientSecret: "unit-test-secret",
@@ -77,6 +84,8 @@ beforeEach(() => {
   vi.stubEnv("SHOPIFY_PUBLIC_INSTALL_REQUIRED_SHOP", "");
   vi.stubEnv("SHOPIFY_PUBLIC_INSTALL_REQUIRED_BRAND_ID", "");
   vi.stubEnv("SHOPIFY_PUBLIC_INSTALL_REVIEW_AUTH_ONLY", "");
+  vi.stubEnv("SHOPIFY_PUBLIC_INSTALL_WORKSPACES", "");
+  mock.sync.mockResolvedValue(1);
   mock.current.mockResolvedValue(null);
   mock.getBrand.mockResolvedValue(null);
   mock.getShop.mockResolvedValue(null);
@@ -214,6 +223,94 @@ it("completes genuine review-mode OAuth for an unregistered shop without retaini
   mock.exchange.mockResolvedValueOnce({ scopes: ["read_products", "write_discounts"] });
   expect((await grant(bad, auth.cookie, auth.url.searchParams.get("state")!)).status).toBe(403);
   expect((await confirm(auth.cookie)).status).toBe(401);
+});
+
+function enableStoreWorkspaces() {
+  mock.host = "https://brandhub.hommio.ai";
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("SHOPIFY_PILOT_BRAND_ID", "44");
+  vi.stubEnv("SHOPIFY_PILOT_SHOP_DOMAIN", "demo.myshopify.com");
+  vi.stubEnv("SHOPIFY_PILOT_CLIENT_ID", "public-app");
+  vi.stubEnv("SHOPIFY_PILOT_CLIENT_SECRET", secret);
+  vi.stubEnv("SHOPIFY_PUBLIC_INSTALL_REQUIRED_BRAND_ID", "44");
+  vi.stubEnv("SHOPIFY_PUBLIC_INSTALL_REQUIRED_SHOP", "demo.myshopify.com");
+  vi.stubEnv("SHOPIFY_PUBLIC_INSTALL_WORKSPACES", "1");
+}
+
+it("connects a fresh signed shop to its own workspace even with a demo session", async () => {
+  enableStoreWorkspaces();
+  mock.current.mockResolvedValue(operator(44));
+  const domain = shop();
+  const first = session(await launch(domain));
+  expect((await grant(domain, first.cookie, first.url.searchParams.get("state")!)).status).toBe(303);
+  const page = await confirm(first.cookie);
+  expect(page.text).toContain(domain);
+  expect(page.text).not.toContain("Brand &lt;QA&gt;");
+  expect(mock.provision).not.toHaveBeenCalled();
+  const token = /name="confirmation" value="([a-zA-Z0-9_-]+)"/.exec(page.text)![1];
+  expect((await confirm(first.cookie, "POST", token, "https://other.example")).status).toBe(403);
+  expect(mock.provision).not.toHaveBeenCalled();
+  const workspace = { customerId: 90, authUserId: "auth-90", email: "qa@example.invalid", shopId: "gid://shopify/Shop/778" };
+  mock.provision.mockResolvedValue(workspace);
+  const result = await confirm(first.cookie, "POST", token, mock.host);
+  expect(result.status).toBe(303);
+  expect(mock.bind).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ customerId: 90, shopDomain: domain }), null);
+  expect(mock.signIn).toHaveBeenCalledWith(expect.anything(), expect.anything(), workspace);
+  expect(mock.bind).toHaveBeenCalledBefore(mock.signIn);
+  expect(mock.sync).toHaveBeenCalledWith(90, domain);
+  expect((await confirm(first.cookie, "POST", token, mock.host)).status).toBe(401);
+  expect(getShopifyMerchantOAuthApp(90, domain, "public-app")?.requestedScopes).toEqual(["read_products","read_discounts"]);
+});
+
+it("requires a new matching shop grant before signing back into the store workspace", async () => {
+  enableStoreWorkspaces();
+  const domain = shop();
+  const owner = { customer_id: 90, shop_domain: domain, shopify_shop_id: "gid://shopify/Shop/778",
+    status: "active", auth_type: "oauth", shopify_app_client_id: "public-app", access_token_ref: "saved" };
+  mock.getShop.mockResolvedValue(owner);
+  mock.getBrand.mockResolvedValue(owner);
+  mock.lookup.mockResolvedValue({ customerId: 90, authUserId: "auth-90", email: "qa@example.invalid", shopId: owner.shopify_shop_id });
+  const first = session(await launch(domain));
+  expect((await grant(domain, first.cookie, first.url.searchParams.get("state")!)).status).toBe(303);
+  const page = await confirm(first.cookie);
+  const token = /name="confirmation" value="([a-zA-Z0-9_-]+)"/.exec(page.text)![1];
+  mock.shopInfo.mockResolvedValueOnce({ id: "gid://shopify/Shop/999", myshopifyDomain: domain });
+  expect((await confirm(first.cookie, "POST", token, mock.host)).status).toBe(409);
+  expect(mock.provision).not.toHaveBeenCalled();
+  expect(mock.signIn).not.toHaveBeenCalled();
+  expect(mock.bind).not.toHaveBeenCalled();
+});
+
+it("redirects a real unauthenticated workspace request to the sign-in step", async () => {
+  mock.current.mockRejectedValue(new AuthError("Unauthorized"));
+  const domain = shop();
+  const first = session(await launch(domain));
+  await grant(domain, first.cookie, first.url.searchParams.get("state")!);
+  expect((await confirm(first.cookie)).headers.get("location")).toBe("/login?next=%2Fapi%2Fshopify%2Foauth%2Fpublic%2Fconfirm");
+});
+
+it.each(["active", "revoked"])("reopens only the verified store workspace for a %s binding", async status => {
+  enableStoreWorkspaces();
+  const domain = shop();
+  const workspace = { customerId: 90, authUserId: "auth-90", email: "qa@example.invalid", shopId: "gid://shopify/Shop/778" };
+  const owner = { customer_id: 90, shop_domain: domain, auth_type: "oauth", access_token_ref: "saved", status,
+    shopify_shop_id: status === "active" ? workspace.shopId : null,
+    shopify_app_client_id: status === "active" ? "public-app" : null };
+  mock.getShop.mockResolvedValue(owner);
+  mock.getBrand.mockResolvedValue(owner);
+  mock.lookup.mockResolvedValue(workspace);
+  mock.current.mockResolvedValue(operator(44));
+  const first = session(await launch(domain));
+  expect((await grant(domain, first.cookie, first.url.searchParams.get("state")!)).status).toBe(303);
+  expect(mock.exchange).not.toHaveBeenCalled();
+  const page = await confirm(first.cookie);
+  expect(page.text).toContain("Open workspace");
+  const token = /name="confirmation" value="([a-zA-Z0-9_-]+)"/.exec(page.text)![1];
+  expect((await confirm(first.cookie, "POST", token, mock.host)).status).toBe(303);
+  expect(mock.bind).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ customerId: 90, shopDomain: domain }), owner);
+  expect(mock.provision).not.toHaveBeenCalled();
+  expect(mock.signIn).toHaveBeenCalledWith(expect.anything(), expect.anything(), workspace);
+  expect(mock.sync).toHaveBeenCalledExactlyOnceWith(90, domain);
 });
 
 it("starts Shopify authentication before Brand Hub sign-in and binds only on explicit same-browser confirmation", async () => {

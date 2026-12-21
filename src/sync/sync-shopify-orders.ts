@@ -26,7 +26,6 @@ export async function syncShopifyOrderById(
   const payload: ShopifyOrderPayload = {
     id: order.id,
     name: order.name,
-    email: order.email ?? undefined,
     customer: order.customerId ? { id: order.customerId } : undefined,
     total_price: order.totalPrice,
     total_discounts: order.totalDiscounts,

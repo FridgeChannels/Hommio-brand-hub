@@ -1,0 +1,524 @@
+diff --git a/src/app/for-you-preview.tsx b/src/app/for-you-preview.tsx
+--- a/src/app/for-you-preview.tsx
++++ b/src/app/for-you-preview.tsx
+@@ -15,6 +15,8 @@
+ import '../styles.css'
+ import '../features/mosh/mosh.css'
+ import './for-you-preview.css'
++
++const ComponentPreview = lazy(() => import('./component-preview'))
+ 
+ const loadShopping = () => import('../features/shopping/CardShopping')
+ const loadQuikr = () => import('../features/quikr/CardQuikr')
+@@ -190,4 +192,9 @@
+     {item && <ItemPreview item={item} appearance={card.home.appearance} close={() => setItem(null)}/>}
+   </PreviewDestination.Provider>
+ }
+-createRoot(document.getElementById('root')!).render(<EmbeddedCard/>)
++const module = new URLSearchParams(location.search).get('component')
++createRoot(document.getElementById('root')!).render(
++  module && allowed && window.parent !== window
++    ? <Suspense fallback={null}><ComponentPreview host={host} module={module}/></Suspense>
++    : <EmbeddedCard/>,
++)
+diff --git a/src/features/for-you/CardHome.tsx b/src/features/for-you/CardHome.tsx
+--- a/src/features/for-you/CardHome.tsx
++++ b/src/features/for-you/CardHome.tsx
+@@ -25,7 +25,7 @@
+     }} />
+ }
+ 
+-export function CardHomeSurface({ home, card, couponWalletPath, initialIndex = 0, onOffer, onPreview, paused, onIndexChange }: {
++export function CardHomeSurface({ home, card, couponWalletPath, initialIndex = 0, onOffer, onPreview, paused, onIndexChange, bannerOnly }: {
+   home: Omit<Home, 'sn'>
+   card?: Home
+   couponWalletPath?: string
+@@ -33,6 +33,7 @@
+   onOffer?: (index: number, productId?: string) => void
+   onPreview?: (item: StoreItem) => void
+   paused?: boolean
++  bannerOnly?: boolean
+   onIndexChange?: (index: number) => void
+ }) {
+   const { brand, banners, products, appearance } = home
+@@ -58,7 +59,7 @@
+       setSelected(next)
+       onIndexChange?.(next)
+     }}
+-    drawer={drawerHeading} couponWalletPath={couponWalletPath}>
++    bannerOnly={bannerOnly} drawer={drawerHeading} couponWalletPath={couponWalletPath}>
+     {products.map(product => {
+       const packSize = product.packSize
+       const box = packSize && Number.isInteger(packSize) && packSize > 0 ? `${packSize} per box` : undefined
+diff --git a/src/features/for-you/RecommendationSurface.tsx b/src/features/for-you/RecommendationSurface.tsx
+--- a/src/features/for-you/RecommendationSurface.tsx
++++ b/src/features/for-you/RecommendationSurface.tsx
+@@ -16,6 +16,7 @@
+   action?: string
+   linkPhoto?: boolean
+   detail?: ReactNode
++  bannerOnly?: boolean
+   drawer: ReactNode
+   drawerLink?: ReactNode
+   children: ReactNode
+@@ -27,7 +28,7 @@
+   poster?: RefObject<HTMLDivElement | null>
+ }
+ 
+-export function RecommendationSurface({ campaignBanner, title, photo, alt, description, background, purchase, action, linkPhoto, detail, drawer, drawerLink, children, couponWalletPath, index, count, paused, onStep, posterId, poster }: Props) {
++export function RecommendationSurface({ campaignBanner, title, photo, alt, description, background, purchase, action, linkPhoto, detail, drawer, drawerLink, children, couponWalletPath, index, count, paused, onStep, posterId, poster, bannerOnly }: Props) {
+   const loc = useLocation()
+   const dragStart = useRef<{ x: number; y: number } | null>(null)
+   const dragged = useRef(false)
+@@ -92,7 +93,7 @@
+           <span className="rec-buy-action">{action} <ArrowUpRight size={22} aria-hidden="true" /></span>
+         </StoreLink>}
+       </section>
+-      {couponWalletPath && <Link className="win-coupons" to={couponWalletPath} state={{ from: loc.pathname + loc.search }}>
++      {!bannerOnly && couponWalletPath && <Link className="win-coupons" to={couponWalletPath} state={{ from: loc.pathname + loc.search }}>
+           <h2>
+             <svg width="32" height="28" viewBox="0 0 32 28" aria-hidden="true">
+               <g transform="rotate(-9 16 14)" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+@@ -108,10 +109,10 @@
+           </h2>
+           <ChevronRight size={16} aria-hidden="true" />
+       </Link>}
+-      <section className="snack-drawer">
++      {!bannerOnly && <section className="snack-drawer">
+         <header><h2>{drawer}</h2>{drawerLink}</header>
+         <div className="rail">{children}</div>
+-      </section>
++      </section>}
+     </main>
+   )
+ }
+diff --git a/src/features/member/EarnChallenges.tsx b/src/features/member/EarnChallenges.tsx
+--- a/src/features/member/EarnChallenges.tsx
++++ b/src/features/member/EarnChallenges.tsx
+@@ -3,6 +3,7 @@
+ import { Link, useLocation, type LinkProps } from 'react-router-dom'
+ import { watchCardAudience } from '../../app/card-audience'
+ import { cardRequest, createCardUuid, endpoint, useCardData } from '../../app/card-api'
++import './member-home.css'
+ import { ChallengeGroup, ChallengeRow, ChallengeTask, PointsLabel, RewardsSheet } from '../coupons/fc/components/OfferTasks'
+ 
+ type EarnQuestion = { id: string; prompt: string; required: boolean; options: string[]
+@@ -97,19 +98,21 @@
+     </>} />
+ }
+ 
+-function SurveySheet({ sn, survey, onClose, onSubmit }: {
++export function SurveySheet({ sn, survey, onClose, onSubmit, preview }: {
+   sn: string
+   survey: EarnSurvey
+   onClose: () => void
+   onSubmit: (points: number, reward?: string) => void
++  preview?: () => void
+ }) {
+   const [busy, setBusy] = useState(false)
+   const [error, setError] = useState('')
+   const operation = useRef(createCardUuid())
++  const [completed, setCompleted] = useState(false)
+ 
+   async function submit(event: React.FormEvent<HTMLFormElement>) {
+     event.preventDefault()
+-    if (busy) return
++    if (busy || completed) return
+     const values = new FormData(event.currentTarget)
+     const answers = survey.questions.flatMap<EarnAnswer>(question => {
+       const questionId = question.id
+@@ -129,6 +132,12 @@
+       setError('Choose at least one answer.')
+       return
+     }
++    if (preview) {
++      setError('')
++      setCompleted(true)
++      preview()
++      return
++    }
+     setBusy(true)
+     setError('')
+     try {
+@@ -144,8 +153,7 @@
+     }
+   }
+ 
+-  return <RewardsSheet className="earn-survey-sheet" labelledBy="earn-survey-title"
+-    onClose={() => { if (!busy) onClose() }}>
++  const form = <>
+     <h2 id="earn-survey-title">{survey.title}</h2>
+     <form className="earn-survey" onSubmit={submit}>
+       <div className="earn-survey-questions">
+@@ -171,12 +179,17 @@
+       </div>
+       <div className="earn-survey-actions">
+         {error && <p className="error" role="alert">{error}</p>}
+-        <button type="submit" className="primary wide" disabled={busy}>
++        {completed && <p role="status">Survey complete.</p>}
++        <button type="submit" className="primary wide" disabled={busy || completed}>
+           {busy ? 'Submitting…' : 'Submit answers'}
+         </button>
+       </div>
+     </form>
+-  </RewardsSheet>
++  </>
++  return preview ? <section className="earn-survey-sheet" aria-labelledby="earn-survey-title">
++    <div className="offer-sheet-body">{form}</div>
++  </section> : <RewardsSheet className="earn-survey-sheet" labelledBy="earn-survey-title"
++    onClose={() => { if (!busy) onClose() }}>{form}</RewardsSheet>
+ }
+ 
+ export function EarnChallenges({ sn, onAccount }: {
+diff --git a/src/features/shopping/VideoRecipe.tsx b/src/features/shopping/VideoRecipe.tsx
+--- a/src/features/shopping/VideoRecipe.tsx
++++ b/src/features/shopping/VideoRecipe.tsx
+@@ -7,6 +7,7 @@
+ import { defaultCatalog, type KitchenBrand, type KitchenCatalog, type Recipe } from './catalog'
+ import { RecipeMedia } from './RecipeMedia'
+ import { stepIcons } from './step-icons'
++import './shopping.css'
+ import {
+   amount,
+   choices,
+@@ -56,7 +57,7 @@
+ }
+ 
+ export function VideoRecipe({
+-  recipe, state, mate, brand, card, close, toList, confirm,
++  recipe, state, mate, brand, card, close, toList, confirm, onPreviewServings,
+ }: {
+   recipe: Recipe
+   brand: KitchenBrand
+@@ -65,6 +66,7 @@
+   mate?: ListItem
+   close: () => void
+   toList: () => void
++  onPreviewServings?: () => void
+   confirm: (recipe: Recipe, selected: Set<string>, restore: Set<string>) => Promise<void>
+ }) {
+   const catalog = brand.catalog ?? defaultCatalog
+@@ -126,16 +128,19 @@
+   return (
+     <>
+       <header className="recipe-page-header recipe-toolbar">
+-        <div className="recipe-navigation">
++        {!onPreviewServings && <div className="recipe-navigation">
+           <button className="text-link" aria-label="Back" onClick={close}><ArrowLeft size={16} /></button>
+           <button className="text-link" onClick={toList}>Shopping list</button>
+-        </div>
++        </div>}
+         <h1>{recipe.title}</h1>
+         {recipe.intro && <p className="recipe-intro">{recipe.intro}</p>}
+         <div className="serving-line">
+           {!!recipe.minutes && <span><Clock3 size={15} /> {recipe.minutes} min{recipe.timeNote && ' · ' + recipe.timeNote}</span>}
+           <label>Servings{' '}
+-            <select aria-label="Servings" disabled={saving} value={servings} onChange={(event) => setServings(Number(event.target.value))}>
++            <select aria-label="Servings" disabled={saving} value={servings} onChange={event => {
++              setServings(Number(event.target.value))
++              onPreviewServings?.()
++            }}>
+               {servingOptions.map((count) => <option key={count}>{count}</option>)}
+             </select>
+           </label>
+@@ -159,7 +164,7 @@
+             )
+           })}
+         </ul>
+-        {!!options.length && (allListed ? (
++        {!onPreviewServings && !!options.length && (allListed ? (
+           <div className="recipe-list-status">
+             <span><Check size={16} aria-hidden="true" /> {allPurchased ? 'All ingredients purchased' : 'All ingredients on your list'}</span>
+             {allCovered ? (
+diff --git a/src/features/quikr/CardQuikr.tsx b/src/features/quikr/CardQuikr.tsx
+--- a/src/features/quikr/CardQuikr.tsx
++++ b/src/features/quikr/CardQuikr.tsx
+@@ -45,15 +45,20 @@
+ 
+ const normalized = (text: string) => text.toLowerCase().trim().replace(/[.!?]+$/, '').replace(/\s+/g, ' ')
+ 
+-export function CardQuikr() {
++interface QuikrPreview {
++  search: (matchId?: string) => void
++  destination: (item: { id?: string; title: string; url?: string | null }) => void
++}
++
++export function CardQuikr({ preview }: { preview?: QuikrPreview } = {}) {
+   const context = useOutletContext<CardQuikrContext | QuikrMenu>()
+   const { card, menu } = 'card' in context
+     ? context
+     : { card: context, menu: Array.isArray(context.shortcuts) ? context : undefined }
+-  return <QuikrForCard key={card.sn} card={card} menu={menu} />
+-}
+-
+-function QuikrForCard({ card, menu }: CardQuikrContext) {
++  return <QuikrForCard key={card.sn} card={card} menu={menu} preview={preview} />
++}
++
++function QuikrForCard({ card, menu, preview }: CardQuikrContext & { preview?: QuikrPreview }) {
+   const { sn } = card
+   const navigate = useNavigate()
+   const location = useLocation()
+@@ -143,7 +148,8 @@
+   function select(item: QuikrShortcut) {
+     if (item.id === 'coupons') {
+       voice.stop()
+-      navigate(base + '/coupons')
++      if (preview) preview.destination({ id: 'shortcut:coupons', title: item.label })
++      else navigate(base + '/coupons')
+       return
+     }
+     voice.stop()
+@@ -195,6 +201,7 @@
+     const options = matchingShortcuts(text)
+     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(12_000)])
+     let result: Answer
++    let searchCompleted = true
+     try {
+       if (options.length === 1) result = await shortcutAnswer(options[0], requestSignal)
+       else if (options.length > 1) {
+@@ -212,6 +219,7 @@
+       }
+     } catch (error) {
+       if (signal.aborted) return null
++      searchCompleted = false
+       result = { explanation: error instanceof DOMException && error.name === 'TimeoutError'
+         ? 'Search took too long. Try asking again.' : 'Search is temporarily unavailable. Try asking again.', result: null }
+     } finally {
+@@ -223,6 +231,8 @@
+     }
+     updateTurns(currentTurns.current.map(item => item === turn ? { ...item, answer: result } : item))
+     remember({ question: draft })
++    const first = answerMatches(result)[0]
++    if (searchCompleted) preview?.search(first?.id)
+     return answerMatches(result).length ? 'I found a match.' : null
+   }
+ 
+@@ -288,6 +298,12 @@
+     </span>
+     const style = 'quikr-tile quikr-action-link'
+     const internal = shortcuts.find(shortcut => (shortcut.id === 'coupons' || shortcut.id === 'products') && item.id === 'shortcut:' + shortcut.id)
++    if (preview && (item.url || internal?.id === 'coupons')) {
++      if (internal?.id === 'products') return <button key={item.id} type="button" className={style}
++        onClick={() => select(internal)}>{content}</button>
++      return <button key={item.id} type="button" className={style}
++        onClick={() => preview.destination(item)}>{content}</button>
++    }
+     if (internal?.id === 'coupons') return <Link key={item.id} className={style}
+       to={base + '/coupons'} onClick={open}>{content}</Link>
+     if (internal) return <button key={item.id} type="button" className={style} onClick={() => { open(); select(internal) }}>{content}</button>
+@@ -362,7 +378,12 @@
+                 </StoreLink>
+               ))}
+             {active && serviceUrl && (
+-              <OutboundLink className="quikr-tile quikr-action-link" card={card} url={serviceUrl}>
++              preview ? <button className="quikr-tile quikr-action-link" type="button"
++                onClick={() => preview.destination({ id: 'shortcut:' + active.id, title: active.label, url: serviceUrl })}>
++                <span className="quikr-result-label">
++                  <strong className="quikr-tile-label">{active.label}</strong>{' '}↗
++                </span>
++              </button> : <OutboundLink className="quikr-tile quikr-action-link" card={card} url={serviceUrl}>
+                 <span className="quikr-result-label">
+                   <strong className="quikr-tile-label">{active.label}</strong>{' '}↗
+                 </span>
+diff --git a/src/app/component-preview.tsx b/src/app/component-preview.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/app/component-preview.tsx
+@@ -0,0 +1,188 @@
++import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps } from 'react'
++import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom'
++import { CardHomeSurface } from '../features/for-you/CardHome'
++import { cardKitchen, projectCardList, type CardShoppingData } from '../features/shopping/card-kitchen'
++import { PreviewDestination } from '../features/store/OutboundLink'
++import type { StoreItem } from '../features/store/store-model'
++import { installPreviewTransport, type Banner, type CardIdentity, type Home, type QuikrShortcut } from './card-api'
++import { cardTheme } from './card-theme'
++import './component-preview.css'
++
++const SurveySheet = lazy(() => import('../features/member/EarnChallenges').then(module => ({ default: module.SurveySheet })))
++const VideoRecipe = lazy(() => import('../features/shopping/VideoRecipe').then(module => ({ default: module.VideoRecipe })))
++const CardQuikr = lazy(() => import('../features/quikr/CardQuikr').then(module => ({ default: module.CardQuikr })))
++const protocol = 'hommio-component-preview'
++type Module = 'banner' | 'survey' | 'recipe' | 'quikr'
++type Scene = {
++  module: Module
++  session: string
++  cardId: string
++  channel: CardIdentity['channel']
++  appearance?: Home['appearance'] & { logo?: string; wordmark?: string }
++  data: {
++    banner?: Banner
++    survey?: Omit<ComponentProps<typeof SurveySheet>['survey'], 'points'>
++    recipe?: NonNullable<CardShoppingData['recipes']>[number]
++    shortcuts?: (QuikrShortcut & { url: string | null })[]
++  }
++}
++
++export default function ComponentPreview({ host, module }: { host: string; module: string }) {
++  const [scene, setScene] = useState<Scene>()
++  useEffect(() => {
++    function receive(event: MessageEvent) {
++      const message = event.data
++      if (event.source !== window.parent || event.origin !== host ||
++          message?.protocol !== protocol || message.version !== 1) return
++      if (message.type === 'hello') {
++        window.parent.postMessage({ protocol, version: 1, type: 'ready' }, host)
++        return
++      }
++      if (message.type !== 'show' || message.module !== module || !['banner', 'survey', 'recipe', 'quikr'].includes(module) ||
++          typeof message.session !== 'string' || !/^PREVIEW-HUB-[A-Z0-9-]{36}$/.test(message.cardId) ||
++          !['dtc', 'amazon'].includes(message.channel) || !message.data) return
++      setScene(current => current?.session === message.session ? current : message)
++    }
++    window.addEventListener('message', receive)
++    window.parent.postMessage({ protocol, version: 1, type: 'ready' }, host)
++    return () => window.removeEventListener('message', receive)
++  }, [host, module])
++  return scene ? <MountedPreview key={scene.session} scene={scene} host={host}/> : null
++}
++
++function MountedPreview({ scene, host }: { scene: Scene; host: string }) {
++  const [item, setItem] = useState<StoreItem | null>(null)
++  const [transportReady, setTransportReady] = useState(false)
++  const requestId = useRef(0)
++  const { session, channel, module, cardId: sn, data } = scene
++  const appearance = { ...scene.appearance, logoUrl: scene.appearance?.logoUrl ?? scene.appearance?.logo,
++    wordmarkUrl: scene.appearance?.wordmarkUrl ?? scene.appearance?.wordmark }
++  const card: Home = { sn, brand: appearance.name || 'Brand', channel, appearance, outboundPolicy: 0, products: [], banners: [] }
++  const base = '/p/' + sn
++  function post(type: string, properties: Record<string, unknown> = {}) {
++    window.parent.postMessage({ protocol, version: 1, type, session, ...properties }, host)
++  }
++  function destination(next: StoreItem) {
++    setItem(next)
++    post('action', { name: module + '_destination', matchId: next.id })
++  }
++
++  useEffect(() => {
++    const lifetime = new AbortController()
++    const api = '/api/consumer/cards/' + sn
++    function request(view: 'products' | 'search', question?: string, signal?: AbortSignal) {
++      return new Promise<unknown>((resolve, reject) => {
++        if (signal?.aborted || lifetime.signal.aborted) return reject(signal?.reason ?? lifetime.signal.reason)
++        const current = ++requestId.current
++        const controller = new AbortController()
++        const timeout = setTimeout(() => finish(new Error('Could not open this preview result.')), 10000)
++        function finish(error?: unknown, data?: unknown) {
++          clearTimeout(timeout)
++          controller.abort()
++          if (error) reject(error)
++          else resolve(data)
++        }
++        signal?.addEventListener('abort', () => finish(signal.reason), { signal: controller.signal, once: true })
++        lifetime.signal.addEventListener('abort', () => finish(lifetime.signal.reason), { signal: controller.signal, once: true })
++        window.addEventListener('message', event => {
++          const message = event.data
++          if (event.source !== window.parent || event.origin !== host || message?.protocol !== protocol ||
++              message.version !== 1 || message.type !== 'result' || message.session !== session || message.request !== current) return
++          finish(message.error ? new Error('Preview request failed.') : undefined, message.data)
++        }, { signal: controller.signal })
++        post('request', { request: current, view, question })
++      })
++    }
++    installPreviewTransport(async (path, payload, signal) => {
++      signal?.throwIfAborted()
++      lifetime.signal.throwIfAborted()
++      if (module !== 'quikr') throw new Error('This action is unavailable in the preview.')
++      if (path === api + '/quikr' && payload === undefined) return { shortcuts: data.shortcuts }
++      if (path === api && payload === undefined) return request('products', undefined, signal)
++      if (path === api + '/quikr' && payload && typeof (payload as { text?: unknown }).text === 'string') {
++        return request('search', (payload as { text: string }).text, signal)
++      }
++      throw new Error('This action is unavailable in the preview.')
++    })
++    setTransportReady(true)
++    return () => lifetime.abort()
++  }, [host, session])
++
++  if (!transportReady) return null
++  let content
++  if (module === 'banner' && data.banner) content = <CardHomeSurface bannerOnly home={{ ...card, banners: [data.banner] }} onPreview={destination}/>
++  if (module === 'survey' && data.survey) content = <SurveySheet sn={sn} survey={{ ...data.survey, points: 0 }}
++    onClose={() => {}} onSubmit={() => {}} preview={() => post('action', { name: 'survey_completed' })}/>
++  if (module === 'recipe' && data.recipe) content = <RecipePreview card={card} recipe={data.recipe}
++    reportServings={() => post('action', { name: 'recipe_servings' })}/>
++  if (module === 'quikr' && data.shortcuts) {
++    const context = { card: { sn, channel, brand: card.brand, appearance, outboundPolicy: 0 },
++      menu: { ...card, shortcuts: data.shortcuts } }
++    content = <Routes>
++      <Route path={base} element={<Outlet context={context}/>}>
++        <Route index element={<CardQuikr preview={{
++          search: matchId => post('action', { name: 'quikr_search', outcome: matchId ? 'hit' : 'none', matchId }),
++          destination,
++        }}/>}/>
++      </Route>
++    </Routes>
++  }
++  return <MemoryRouter initialEntries={[base]}>
++    <div className={'component-consumer component-' + module} style={cardTheme(appearance)}>
++      <PreviewDestination.Provider value={destination}>
++        <Suspense fallback={null}>{content && <Painted module={module} report={post}>{content}</Painted>}</Suspense>
++      </PreviewDestination.Provider>
++      {item && <Destination item={item} close={() => setItem(null)}/>}
++    </div>
++  </MemoryRouter>
++}
++
++function Painted({ children, module, report }: { children: React.ReactNode; module: Module;
++  report: (type: string, properties?: Record<string, unknown>) => void }) {
++  const content = useRef<HTMLDivElement>(null)
++  useEffect(() => {
++    const frame = content.current
++    if (!frame) return
++    const controller = new AbortController()
++    function ready() {
++      if (controller.signal.aborted) return
++      report('painted')
++    }
++    const image = module === 'banner' ? frame.querySelector('img') : null
++    if (image) void image.decode().then(ready, () => report('failed'))
++    else ready()
++    const observer = module === 'banner' && new ResizeObserver(() => report('size', { height: frame.scrollHeight }))
++    if (observer) observer.observe(frame)
++    return () => {
++      controller.abort()
++      if (observer) observer.disconnect()
++    }
++  }, [])
++  return <div ref={content}>{children}</div>
++}
++
++function RecipePreview({ card, recipe, reportServings }: { card: Home;
++  recipe: NonNullable<CardShoppingData['recipes']>[number]; reportServings: () => void }) {
++  const brand = cardKitchen(card, [{ ...recipe, enabled: true }])
++  const catalog = brand.catalog!
++  return <div className="shell kitchen-shell"><main className="mosh-page shopping-video recipe-page">
++    <VideoRecipe recipe={catalog.recipes[0]} brand={brand} card={card}
++      state={projectCardList(card.sn, { items: [] }, catalog)} close={() => {}} toList={() => {}}
++      confirm={async () => {}} onPreviewServings={reportServings}/>
++  </main></div>
++}
++
++function Destination({ item, close }: { item: StoreItem; close: () => void }) {
++  const dialog = useRef<HTMLDialogElement>(null)
++  useEffect(() => { dialog.current?.showModal() }, [])
++  const url = item.url && /^https:\/\//.test(item.url) ? item.url : null
++  return <dialog ref={dialog} className="preview-item-dialog" aria-labelledby="preview-destination" onClose={close}>
++    <h2 id="preview-destination">{item.title}</h2>
++    {item.imageUrl && <img src={item.imageUrl} alt=""/>}
++    {item.detail && <p>{item.detail}</p>}
++    {item.price && <p>{item.price}</p>}
++    <p>{url || (item.url?.startsWith('/preview/') || item.id === 'shortcut:coupons'
++      ? 'Opens within the consumer app.' : 'No destination available.')}</p>
++    <button type="button" onClick={() => dialog.current?.close()}>Close</button>
++  </dialog>
++}
+diff --git a/src/app/component-preview.css b/src/app/component-preview.css
+new file mode 100644
+--- /dev/null
++++ b/src/app/component-preview.css
+@@ -0,0 +1,3 @@
++.component-quikr, .component-quikr > div { height: 100dvh; --dock-clearance: 0px; }
++.component-survey .earn-survey-sheet { --sheet-inset: var(--gutter); font-family: var(--font-ui); }
++.component-recipe .shell { width: 100%; min-height: 100dvh; max-height: none; border-radius: 0; }

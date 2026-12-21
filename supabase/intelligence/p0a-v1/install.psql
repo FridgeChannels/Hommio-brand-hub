@@ -1,0 +1,18 @@
+\set ON_ERROR_STOP on
+begin;
+-- Install on top of the approved Intelligence foundation and business source contracts.
+do $$ declare dep text;
+begin
+ foreach dep in array array['hi.receipt','hi.receipt_attribution','hi.receipt_use','hi.subject','hi.binding','hi.permission','hi.control','hi.scope',
+ 'hi.connection','hi.route','hi.definition','hi.fact','hi.tombstone','hi.utterance_source','hi.usable_commerce_fact','storage.objects','storage.buckets','vault.decrypted_secrets'] loop
+ if to_regclass(dep) is null then raise exception 'Missing prerequisite relation %',dep;end if; end loop;
+ foreach dep in array array['public.hommio_card_context(text)','hi.commerce_permission_at(bigint,uuid,uuid,text,text,timestamp with time zone)',
+ 'hi.continuous_source_permission(bigint,text,uuid,uuid,text,uuid,timestamp with time zone,text)','public.hommio_list_evidence(bigint,text,uuid,timestamp with time zone)',
+ 'public.hommio_quikr_sessions_by_sn(bigint,text,text)','hi.person_order_evidence(bigint,text,uuid,timestamp with time zone)','public.hommio_product_profile(bigint,text,uuid)'] loop
+ if to_regprocedure(dep) is null then raise exception 'Missing prerequisite function %',dep;end if; end loop;
+end $$;
+\ir observations.sql
+\ir originals.sql
+\ir profiles.sql
+notify pgrst,'reload schema';
+commit;

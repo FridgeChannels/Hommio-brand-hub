@@ -1,0 +1,4 @@
+# Import inside TapNext's ordered route, before its private /api fallback.
+# {args[0]} is the private Quikr intent upstream verified for this release.
+@hommioQuikrPublic path /api/consumer/quikr/intent /api/consumer/quikr/voice
+reverse_proxy @hommioQuikrPublic {args[0]}

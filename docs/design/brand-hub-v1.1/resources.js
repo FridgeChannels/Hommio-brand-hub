@@ -280,7 +280,7 @@
     const body=isProduct?`<div class="res-drawer-intro">${resourcePhoto(row)}<div><strong>${h(row.sku)}</strong><p>${h(row.sync)} from ${H.providerText('Shopify')} · ${h(row.updated)}</p></div></div>
       ${field('Product name',input('res-name',row.name),rowTag(type,row,['name']))}${field('Product tags',input('res-tags',row.tags),rowTag(type,row,['tags']))}${liveData?'':field('Purchase URL',input('res-url',row.url,'url'),rowTag(type,row,['url']))}${kv('Price',liveData?(row.price??'—'):'$'+Number(row.price).toFixed(2))}`:
       `<div class="res-ticket"><strong>${h(row.code)}</strong>${badge(row.source,'neutral')}</div>${kv('Inventory',row.inventory+' codes')}${kv('Valid through',row.expires)}${field('Unlock conditions',input('res-condition',row.condition),rowTag(type,row,['condition']))}${field('Redirect URL',input('res-url',row.url,'url'),rowTag(type,row,['url']))}`;
-    H.drawer(row.name,`<div class="res-form">${rowTag(type,row,isProduct?['sku','price','sync','updated']:['name','code','inventory','expires','source'])}${body}${isProduct?(H.resourceOps?.dtcProduct(row)||''):''}${isProduct?'':refs(type,id)}${errorBox('res-drawer-error')}</div>`,button('Cancel','res-clear-detail')+button('Save changes','res-save-detail',{variant:'primary',attrs:`data-type="${type}" data-id="${h(id)}"`}));
+    H.drawer(row.name,`<div class="res-form">${rowTag(type,row,isProduct?['sku','price','sync','updated']:['name','code','inventory','expires','source'])}${body}${isProduct?(H.resourceOps?.dtcProduct(row)||''):''}${isProduct?'':refs(type,id)}${errorBox('res-drawer-error')}</div>`,button('Cancel','res-clear-detail')+button('Save changes','res-save-detail',{variant:'primary',attrs:`data-type="${type}" data-id="${h(id)}"${row.editRef?' data-edit-ref="'+h(JSON.stringify(row.editRef))+'"':''}`}));
   }
   H.action('res-detail',el=>showDetail(el.dataset.type,el.dataset.id));
   function closeDetail(){
@@ -302,7 +302,7 @@
     if(liveData && type==='products'){
       el.disabled=true;
       try {
-        await catalogRequest({action:'edit',id,title:changes.name,tags:changes.tags.split(',').map(v=>v.trim()).filter(Boolean)});
+        await catalogRequest({action:'edit',id,...(el.dataset.editRef&&{editRef:JSON.parse(el.dataset.editRef)}),title:changes.name,tags:changes.tags.split(',').map(v=>v.trim()).filter(Boolean)});
         storedProducts=null;
       } catch(err) { return error('res-drawer-error',err.message); }
       finally { el.disabled=false; }
@@ -316,6 +316,7 @@
       method:'POST',headers:{'Content-Type':'application/json',...H.setup?.headers('products')},body:JSON.stringify(payload),
     }:{})});
     if(response.status===401)throw new Error('Sign in to view your product catalog.');
+    if(response.status===409 && payload?.action==='edit')storedProducts=null;
     const body=await response.json();
     if(!response.ok)throw new Error(payload?body.error||'Could not update products.':H.loadError('products'));
     return body;

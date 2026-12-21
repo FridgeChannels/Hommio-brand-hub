@@ -96,6 +96,7 @@ import { handleAdminTrackingApi } from "./api/admin-tracking.js";
 import { handleAdminRecipesApi } from "./api/admin-recipes.js";
 import { handleInternalCommunityDiscovery } from "./api/internal-community-discovery.js";
 import { handleAdminCommunityApi } from "./api/admin-community.js";
+import { handleIntelligenceEvidence } from "./api/intelligence-evidence.js";
 import { handleProfilePreview } from "./api/profile-preview.js";
 import { handleComponentPreview } from "./api/component-preview.js";
 import { handleAdminCampaignsApi } from "./api/admin-campaigns.js";
@@ -274,6 +275,11 @@ export const handleRequest: RequestListener = async (req, res) => {
   if (pathname === "/api/admin/community") {
     const handled = await handleAdminCommunityApi(req, res, pathname, url);
     if (handled) return;
+  }
+
+  if (pathname === "/api/admin/intelligence/profile" || pathname === "/api/admin/intelligence/card-groups" || pathname === "/api/admin/intelligence/evidence" || pathname === "/api/admin/intelligence/list-demand") {
+    await handleIntelligenceEvidence(req, res, url);
+    return;
   }
 
   if (pathname === "/api/admin/profile-preview" || pathname === "/api/admin/profile-preview/options" || pathname === "/api/admin/profile-preview/section") {

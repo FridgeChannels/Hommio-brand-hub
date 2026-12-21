@@ -8,14 +8,19 @@ import {
 } from "./card-account.js";
 import { cardContext, type CardContext } from "./registered-card.js";
 import { bannerShopOrigins, forYouData, resolveCampaignBannerDetails, includeBrandDefault, resolveDefaultBanner, type ForYouModel, type ForYouPresentation } from "./for-you-data.js";
+import { captureObservation, intelligenceEnvironment } from "./intelligence-pilot.js";
+import { localQuikrTraceEnabled, isLocalTurnEvent, localTurnProperties } from "./local-quikr-trace.js";
+import { localTranscript } from "./quikr-local-asr.js";
+import { archiveQuikrText, originalCapability, quikrConversation, submitQuikrFinal } from "./quikr-original.js";
 import { serveQuikrVoice } from "./quikr-voice.js";
 import { openRouterApiKey } from "../hommio/openrouter.js";
-import { containsPrivateQuikrDetails, matchQuikrGuide } from "../hommio/quikr-interpret.js";
+import { containsPrivateQuikrDetails, matchQuikrGuide, type QuikrTrace } from "../hommio/quikr-interpret.js";
 import { registeredQuikrMenu, getRegisteredQuikrShortcuts, quikrDeliveryUrl, readQuikrDocumentForSearch } from "./card-quikr-shortcuts.js";
 import { serveCardCommunity, type CardCommunityRead } from "./card-community.js";
 import { claimCardCoupon } from "./card-coupon-claim.js";
 import { cardOutbound, cardMediaUrl, cardPagePresentation, outboundResolver, publicUrl } from "./card-outbound.js";
 import { readCatalogProductDestination } from "./catalog-product-destination.js";
+import { openManualList, submitCapturedList } from "./card-manual-list.js";
 import { editKitchenBatch, validKitchenBatch } from "./card-shopping.js";
 import { recipeLibrary } from "../repositories/hommio-recipes.repo.js";
 import { serveRecipePreview } from "./recipe-preview.js";
@@ -26,6 +31,8 @@ import { personalAudience, type PersonalAudience } from "./card-audience.js";
 import { cardRecords, cardCouponOffers, hommioWalletRecords, quikrWallet, type HommioWalletSnapshot } from "../repositories/card-records.repo.js";
 import { bannerMediaPath, preloadPublicBanner, serveCardBannerMedia } from "./card-banner-media.js";
 import { cardHeroDataUrl } from "../hommio/card-hero-image.js";
+
+import { cardCatalogProducts, isolatedCardRuntime, localCommerceEnabled, localCheckoutProperties, deliveredSlot, readSlot, cartActions, cartChange } from "./local-commerce-trace.js";
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
@@ -63,11 +70,35 @@ async function sendRegisteredHome(res: ServerResponse, card: CardContext, model:
   ]);
   if (fallback) banners.push({ ...fallback, title: fallback.title || presentation?.appearance?.name || model.brand });
   const page = forYouData({ ...model, banners }, presentation);
+  const originalFirst = page.banners[0];
+  const pilot = localCommerceEnabled(card);
+  const productIds = [...new Set([...page.products.map(p=>p.id),...page.banners.map(b=>b.productId)]
+    .filter((id): id is string => typeof id==="string" && uuid.test(id)))];
+  const catalog = new Map((pilot ? await cardCatalogProducts(card,productIds).catch(() => []) : []).map(row=>[row.id,row.store]));
+  const publishedBanners = page.banners;
+  if (pilot) {
+    page.products = page.products.filter(p=>typeof p.id==="string" && catalog.has(p.id));
+    page.banners = publishedBanners.filter(b=>b.destinationType !== "product" || (b.productId && catalog.has(b.productId)));
+  }
   const first = page.banners[0];
-  const hasOriginalHero = campaigns.length > 0 && campaigns[0] === delivered[0];
+  const hasOriginalHero = first === originalFirst && campaigns.length > 0 && campaigns[0] === delivered[0];
   const initialHeroImage = hasOriginalHero && page.channel === "dtc" ? cardHeroDataUrl(heroWebp) : undefined;
   if (page.channel === "dtc" && first?.imageUrl?.startsWith("https://") && !initialHeroImage) first.imageUrl = preloadPublicBanner(first.imageUrl);
-  json(res, 200, { sn: card.sn, outboundPolicy: 1, ...page, ...(initialHeroImage && { initialHeroImage }),
+  const commerce = pilot ? {
+    banners: page.banners.map((b,i) => {
+      const original = campaigns[publishedBanners.indexOf(b)];
+      const owner = original && (model.bannerCampaignIds?.[delivered.indexOf(original)] ??
+        (model.campaignIds?.length === 1 ? model.campaignIds[0] : undefined));
+      return deliveredSlot(card,b.productId,"banner",i+1,b,owner,b.productId ? catalog.get(b.productId) : undefined);
+    }),
+    products: page.products.map((p,i) => deliveredSlot(card,p.id,"product_list",i+1,p,undefined,catalog.get(String(p.id))))
+  } : undefined;
+  const published = intelligenceEnvironment() ? page.banners.map(banner => {
+    const source = campaigns[publishedBanners.indexOf(banner)];
+    const campaignId = source && model.bannerCampaignIds?.[delivered.indexOf(source)];
+    return campaignId && uuid.test(campaignId) ? {...banner,campaignId} : banner;
+  }) : page.banners;
+  json(res, 200, { sn: card.sn, outboundPolicy: 1, ...page, banners:published, ...(commerce && {commerce}), ...(initialHeroImage && { initialHeroImage }),
     ...(typeof hasReadyCoupon === "boolean" && { hasReadyCoupon }) });
 }
 
@@ -153,7 +184,7 @@ export async function handleConsumerCards(
   if (url.pathname.startsWith(bannerMediaPath)) return serveCardBannerMedia(req, res, url);
   const callback = url.pathname === "/api/consumer/shopify/callback";
   const match =
-    /^\/api\/consumer\/cards\/([a-zA-Z0-9-]{4,80})(?:\/(product|shopping|connect|disconnect|me|records|community|quikr|events|recipe-read|earn-actions|purchase-intent|coupons\/([0-9a-fA-F-]{36})\/claim|earn-surveys(?:\/([0-9a-fA-F-]{36}))?))?$/.exec(
+    /^\/api\/consumer\/cards\/([a-zA-Z0-9-]{4,80})(?:\/(product|shopping|connect|disconnect|me|records|community|quikr|events|observation|recipe-observation|recipe-read|earn-actions|purchase-intent|coupons\/([0-9a-fA-F-]{36})\/claim|earn-surveys(?:\/([0-9a-fA-F-]{36}))?))?$/.exec(
       url.pathname,
     );
   if (!callback && !match) return false;
@@ -179,12 +210,12 @@ export async function handleConsumerCards(
     if (await serveRecipePreview(req, res, sn, action)) return true;
     if (await serveExperiencePreview(req, res, sn, action)) return true;
     const method =
-      match![3] || match![4] || ["disconnect", "events", "recipe-read", "purchase-intent"].includes(action)
+      match![3] || match![4] || ["disconnect", "events", "recipe-observation", "recipe-read", "purchase-intent"].includes(action)
         ? "POST"
         : "GET";
     if (
       req.method !== method &&
-      !(["shopping", "community", "quikr"].includes(action) && req.method === "POST")
+      !(["shopping", "community", "quikr", "observation"].includes(action) && req.method === "POST")
     ) {
       errorJson(res, 405, "Method not allowed.");
       return true;
@@ -208,7 +239,11 @@ export async function handleConsumerCards(
       return true;
     }
     if (action === "earn-surveys") {
-      const page = await getSupabase().rpc("hommio_card_earn_page", {p_sn: sn});
+      const versioned = isolatedCardRuntime();
+      let page = await getSupabase().rpc(versioned ? "hommio_demo_earn_page_versioned" : "hommio_card_earn_page", {p_sn: sn});
+      if (versioned && (page.error?.code === "PGRST202" || page.error?.code === "42883")) {
+        page = await getSupabase().rpc("hommio_card_earn_page", {p_sn: sn});
+      }
       if (!page.error) {
         if (page.data === null) errorJson(res, 404, "Earning tasks are unavailable on this card.");
         else if (page.data.needs) {
@@ -269,6 +304,15 @@ export async function handleConsumerCards(
           return true;
         }
         if (data.channel === "dtc") {
+          if (localQuikrTraceEnabled()) {
+            const context=await cardContext(sn);
+            const version=context && await openManualList(req,res,context).catch(()=>false);
+            if(version) {
+              data.manualSubmission=true;
+              data.listCaptureVersion=version;
+              if (version===2) data.recipeListPortions=true;
+            }
+          }
           json(res, 200, data);
           return true;
         }
@@ -281,7 +325,9 @@ export async function handleConsumerCards(
     const walletRead = action === "records" ? await readCardPage<CardWalletRead>("hommio_card_wallet_read", sn) : undefined;
     const communityRead = action === "community" && req.method === "GET"
       ? await readCardPage<CardCommunityRead>("hommio_card_community_read", sn) : undefined;
-    const searchesQuikr = action==="quikr" && req.method==="POST" && !voiceRequest;
+    const originalRequest = action==="quikr" && url.searchParams.get("view")==="original";
+    const conversationRequest = action==="quikr" && url.searchParams.get("view")==="conversation";
+    const searchesQuikr = !conversationRequest && action==="quikr" && req.method==="POST" && !voiceRequest && !originalRequest;
     const checksCampaigns = action === "home" || searchesQuikr;
     const targetArea = action === "records" || Boolean(match![3]) ? "reward"
       : checksCampaigns ? "home" : action.startsWith("earn-surveys") ? "survey" : undefined;
@@ -294,17 +340,56 @@ export async function handleConsumerCards(
       errorJson(res, 404, "This card has not been registered.");
       return true;
     }
+    if (action === "observation") {await captureObservation(req,res,card);return true;}
     if (action === "product") {
       const id = url.searchParams.get("productId");
       const result = card.channel === "dtc" && id && uuid.test(id)
-        ? await readCatalogProductDestination(card.customer_id, card.channel, id, url.searchParams.get("view") === "destination") : null;
+        ? await readCatalogProductDestination(card.customer_id, card.channel, id, url.searchParams.get("view") === "destination", localCommerceEnabled(card) ? card.sn : undefined) : null;
       if (result) json(res, 200, result);
       else errorJson(res, 404, "This product is unavailable on this card.");
       return true;
     }
     const offerAudience = () => !card.toki && card.needs?.klaviyo_segment
       ? personalAudience(req,card,card.needs,false,res) : undefined;
-    if (voiceRequest) { await serveQuikrVoice(req, res, sn); return true; }
+    if (conversationRequest) {
+      if (!intelligenceEnvironment() || req.method!=="POST") {errorJson(res,404,"Unavailable.");return true;}
+      const input=await body(req);
+      if(localQuikrTraceEnabled() && input.step==="transcript" && typeof input.turn==="string" && uuid.test(input.turn)){
+        res.setHeader("Cache-Control","no-store");
+        const result=await localTranscript(req,card,input.turn,input.handle,true);
+        json(res,200,{state:result.state,...(result.state==="ready" && {text:result.text})});return true;
+      }
+      if(input.step==="final" && intelligenceEnvironment()==="live"){
+        res.setHeader("Cache-Control","no-store");
+        if(typeof input.turn!=="string" || !uuid.test(input.turn) || typeof input.text!=="string" || !input.text.trim() || input.text.length>500){
+          errorJson(res,400,"Invalid final transcript.");return true;
+        }
+        const result=await submitQuikrFinal(req,card,input.handle,input.turn,input.text);
+        json(res,result.state==="ready"?200:result.state==="conflict"?409:403,result);return true;
+      }
+      if(input.step!=="open" && input.step!=="close"){errorJson(res,400,"Invalid conversation operation.");return true;}
+      res.setHeader("Cache-Control","no-store");
+      json(res,200,await quikrConversation(req,card,input.step,input.handle));
+      return true;
+    }
+    if (originalRequest) {
+      if (!intelligenceEnvironment()) { errorJson(res,404,"Unavailable."); return true; }
+      if (req.method==="GET") {
+        json(res,200,{enabled:(await originalCapability(card)).state==="enabled"}); return true;
+      }
+      const input=await body(req);
+      if (typeof input.turn!=="string" || !uuid.test(input.turn) || typeof input.text!=="string" ||
+          !input.text.trim() || input.text.length>500) { errorJson(res,400,"Invalid submitted question."); return true; }
+      let saved=input.handle===undefined ? await archiveQuikrText(card,input.turn,input.text) :
+        await quikrConversation(req,card,"text",input.handle,input.turn,input.text);
+      // An analysis session can expire independently of original retention.
+      const conversationEnded=input.handle!==undefined && (saved.state==="closed" || saved.state==="unavailable");
+      if(conversationEnded)
+        saved=await archiveQuikrText(card,input.turn,input.text);
+      json(res,saved.state==="ready" || saved.state==="observed"?200:saved.state==="conflict"?409:403,{state:saved.state,receiptId:saved.receiptId,analysisState:saved.analysisState,...(conversationEnded && {conversationEnded:true})});
+      return true;
+    }
+    if (voiceRequest) { await serveQuikrVoice(req, res, sn, intelligenceEnvironment() ? card : undefined); return true; }
     if (action === "home") {
       if (homeRead && "home" in homeRead && !card.needs?.klaviyo_segment && !card.needs?.toki_tier && !(card.toki && card.tier_targeted)) {
         if (!homeRead.home) errorJson(res, 404, "This card has not been registered.");
@@ -362,6 +447,11 @@ export async function handleConsumerCards(
         errorJson(res, 400, "The survey submission is invalid.");
         return true;
       }
+      const versionedForm = localCommerceEnabled(card) && value.formVersion !== undefined;
+      if (versionedForm && (typeof value.formVersion !== "string" || !/^[0-9a-f]{64}$/.test(value.formVersion))) {
+        errorJson(res, 400, "The survey version is invalid.");
+        return true;
+      }
       const args = {p_sn:sn,p_id:surveyId,p_operation:value.operationId,p_answers:value.answers};
       const audience=card.needs&&(card.needs.klaviyo_segment||card.needs.toki_tier)?await personalAudience(req,card,card.needs,card.toki):null;
       const identity = audience?audience.identity:card.toki?await currentTokiMember(req,card).catch(()=>null):null;
@@ -370,7 +460,9 @@ export async function handleConsumerCards(
       }) : card.toki ? await db.rpc("hommio_submit_native_toki_survey", {
         ...args,p_hash:cardSessionHash(req,sn),p_shopper:identity?.state==="member" ? identity.shopper : null,
         p_tier:identity?.state==="member" ? identity.member.tier : null,
-      }) : await db.rpc("hommio_submit_earn_survey",args);
+      }) : versionedForm
+        ? await db.rpc("hommio_demo_submit_earn_versioned",{...args,p_version:value.formVersion})
+        : await db.rpc("hommio_submit_earn_survey",args);
       if (!error && data?.state==="membership_required") {
         if (!identity) errorJson(res,503,"Membership is temporarily unavailable. Your answers have not been submitted.");
         else if (identity.state==="unmatched") errorJson(res,409,"No rewards membership was found for this Shopify account.");
@@ -385,6 +477,7 @@ export async function handleConsumerCards(
       }
       if (error) throw error;
       if (data?.state === "invalid") errorJson(res, 400, "Check your answers and try again.");
+      else if (data?.state === "changed") errorJson(res, 409, "This survey changed. Refresh this page to see the current questions.");
       else if (data?.state !== "completed") errorJson(res, 409, "This survey is no longer available for this card.");
       else json(res, 200, data);
       return true;
@@ -422,6 +515,20 @@ export async function handleConsumerCards(
       const shopUrl = resolveOutbound(wallet.shopUrl) ?? wallet.shopUrl;
       json(res, 200, { ...wallet, coupons, loyalty, outboundPolicy: 1, shopUrl });
     }
+    else if (action === "recipe-observation") {
+      if (!localCommerceEnabled(card)) { errorJson(res,404,"Not found."); return true; }
+      const value=await body(req);
+      const validId=(id:unknown) => typeof id==="string" && uuid.test(id);
+      if (!validId(value.recipeId) || !validId(value.viewId) ||
+          (value.startEventId !== undefined && !validId(value.startEventId))) {
+        errorJson(res,400,"Invalid recipe observation."); return true;
+      }
+      const {data,error}=await getSupabase().rpc("hommio_demo_recipe_observe",{
+        p_sn:sn,p_recipe:value.recipeId,p_view:value.viewId,p_start:value.startEventId ?? null,
+      });
+      if(error) throw error;
+      json(res,200,data ?? {});
+    }
     else if (action === "recipe-read") {
       const value = await body(req);
       if (card.channel !== "dtc" || typeof value.recipeId !== "string" || !uuid.test(value.recipeId) ||
@@ -438,9 +545,30 @@ export async function handleConsumerCards(
     }
     else if (action === "events") {
       const v = await body(req);
+      const active = localCommerceEnabled(card);
+      const checkout = active && v.name === "checkout_started";
+      const checkoutProperties = checkout && localCheckoutProperties(v.properties);
+      if (checkout && !checkoutProperties) {
+        errorJson(res, 400, "Invalid checkout quantities.");
+        return true;
+      }
+      const cartEvent = active && cartActions.includes(v.name);
+      const placed = active && ["product_impression","recommendation_click"].includes(v.name) && v.properties?.slot !== undefined;
+      const slot = placed && readSlot(card,v.properties.slot);
+      const change = cartEvent && cartChange(v.name,v.properties ?? {},uuid);
+      if ((placed && (!slot || slot.product_id !== v.properties.product_id || slot.placement !== v.properties.placement ||
+          typeof v.properties.view_id !== "string" || !uuid.test(v.properties.view_id))) || (cartEvent && !change)) {
+        errorJson(res,400,"Invalid commerce event."); return true;
+      }
+      const localEvent = localQuikrTraceEnabled() && isLocalTurnEvent(v.name);
+      const clientTrace = localEvent ? localTurnProperties(v.name, v.properties, uuid) : null;
+      if (localEvent && !clientTrace) {
+        errorJson(res, 400, "Invalid Quikr turn.");
+        return true;
+      }
       if (
         !uuid.test(v.id) ||
-        ![
+        !localEvent && !cartEvent && !checkout && ![
           "open_card",
           "product_impression",
           "recommendation_click",
@@ -462,7 +590,7 @@ export async function handleConsumerCards(
         json(res,200,await tokiCardAction(req,card,action,{id:v.id,name:v.name,product_id:v.properties?.product_id})); return true;
       }
       const db = getSupabase();
-      if (v.name === "product_impression") {
+      if (v.name === "product_impression" && !slot) {
         const productId = v.properties?.product_id;
         if (card.channel !== "dtc" || typeof productId !== "string" || !uuid.test(productId)) {
           errorJson(res, 400, "Choose a valid DTC recommendation.");
@@ -480,6 +608,18 @@ export async function handleConsumerCards(
         }
       }
       if (v.name === "open_card") {
+        if (active && localQuikrTraceEnabled()) {
+          const {data,error} = await db.rpc("hommio_capture_demo_open", {
+            p_customer: card.customer_id, p_sn: card.sn, p_event: v.id,
+          });
+          if (!error) {
+            if (data?.outcome === "conflict") errorJson(res,409,"This event belongs to another action.");
+            else if (data?.outcome === "unavailable") errorJson(res,404,"Card unavailable.");
+            else json(res,200,{recorded:true});
+            return true;
+          }
+          // Keep the ordinary open available if the isolated observer is unavailable. The same event ID is idempotent.
+        }
         const { error } = await db.rpc("hommio_record_card_open", {
           p_customer: card.customer_id, p_sn: card.sn, p_event: v.id,
         });
@@ -501,26 +641,59 @@ export async function handleConsumerCards(
         const val = v.properties?.[key];
         if (typeof val === "string" && val.length <= 500) properties[key] = val;
       }
+      if (v.name === "quikr_open" && localQuikrTraceEnabled() && typeof v.properties?.turn_id === "string" && uuid.test(v.properties.turn_id))
+        properties.turn_id = v.properties.turn_id.toLowerCase();
       if (card.channel === "dtc" && v.name === "quikr_open") {
         delete properties.query;
+        const entry = v.properties?.entry;
+        if (entry === "shortcut" || entry === "expanded_catalog" || entry === "unlinked_result") properties.entry = entry;
         const searchId = v.properties?.search_id;
-        if (searchId !== undefined) {
-          if (typeof searchId !== "string" || !uuid.test(searchId) || !properties.candidate_id) {
+        const parentId = v.properties?.parent_search_id;
+        if ((searchId !== undefined && (parentId !== undefined || properties.entry)) ||
+            (entry === "search_result" && searchId === undefined) ||
+            (parentId !== undefined && (entry !== "expanded_catalog" || !uuid.test(properties.candidate_id ?? "")))) {
+          errorJson(res,400,"Invalid search result origin.");
+          return true;
+        }
+        const originId = parentId ?? searchId;
+        if (searchId !== undefined || parentId !== undefined) {
+          if (typeof originId !== "string" || !uuid.test(originId) || !properties.candidate_id) {
             errorJson(res, 400, "Choose a valid search result.");
             return true;
           }
           const { data, error } = await db.from("hommio_event").select("properties")
-            .eq("id", searchId).eq("customer_id", card.customer_id).eq("channel", card.channel)
+            .eq("id", originId).eq("customer_id", card.customer_id).eq("channel", card.channel)
             .eq("sn", card.sn).eq("name", "quikr_search").maybeSingle();
           if (error) throw error;
           const resultIds = data?.properties?.result_ids;
-          if (!Array.isArray(resultIds) || !resultIds.includes(properties.candidate_id)) {
-            errorJson(res, 400, "Choose a valid search result.");
+          const returnedId = parentId !== undefined ? "shortcut:products" : properties.candidate_id;
+          if (!Array.isArray(resultIds) || !resultIds.includes(returnedId)) {
+            errorJson(res, 400, "Choose a result from this card search.");
             return true;
           }
-          properties.search_id = searchId.toLowerCase();
-          if (typeof data?.properties?.query === "string") properties.query = data.properties.query;
+          if (parentId !== undefined) {
+            properties.parent_search_id = originId.toLowerCase();
+          } else {
+            if (entry === "search_result") properties.entry = entry;
+            properties.search_id = originId.toLowerCase();
+            if (typeof data?.properties?.query === "string") properties.query = data.properties.query;
+          }
         }
+      }
+      if (active && (change || slot || (properties.product_id && uuid.test(properties.product_id) &&
+        ["product_impression","recommendation_click","purchase_cta_click"].includes(v.name)))) {
+        const {store, ...placement} = slot || {};
+        const {source: _source, ...actionFields} = properties;
+        const details = change || (slot ? {...placement,view_id:v.properties.view_id,
+          ...(v.name==="product_impression" && {visible_ms:1000,visible_percent:50})} : actionFields);
+        const {data,error} = await db.rpc("hommio_record_card_catalog_event", {p_customer:card.customer_id,
+          p_sn:sn,p_id:v.id,p_name:v.name,p_properties:details,p_delivery_store:store ?? null});
+        if (error) throw error;
+        if (data==="unavailable") errorJson(res,404,"Product is unavailable on this card.");
+        else if (data==="conflict") errorJson(res,409,"Event ID already used.");
+        else if (data==="recorded" || data==="duplicate") json(res,200,{recorded:true});
+        else throw new Error("Could not confirm the product event.");
+        return true;
       }
       const { error } = await db
         .from("hommio_event")
@@ -532,7 +705,7 @@ export async function handleConsumerCards(
             channel: card.channel,
             name: v.name,
             occurred_at: new Date().toISOString(),
-            properties,
+            properties: checkoutProperties ? {source:"registered_card",...checkoutProperties} : clientTrace ?? properties,
           },
           { onConflict: "id", ignoreDuplicates: true },
         );
@@ -547,6 +720,13 @@ export async function handleConsumerCards(
       if (req.method === "POST") {
         const v = await body(req, 64 * 1024);
         const mode = v.action ?? "add";
+        if (["manual_submit","manual_status","manual_archive","list_batch","batch_status"].includes(mode)) {
+          const saved=await submitCapturedList(req,card,v);
+          const status=["applied","unchanged","received","pending","unverified_match"].includes(saved.state) ? 200 :
+            ["conflict","key_conflict"].includes(saved.state) ? 409 : saved.state==="invalid"?400:403;
+          json(res,status,{...saved,...(status!==200 && {error:status===409?"The list changed. Please refresh.":"Submission unavailable."})});
+          return true;
+        }
         const batch = mode === "batch";
         if (batch ? !validKitchenBatch(v) : (
           !uuid.test(v.id) ||
@@ -577,7 +757,7 @@ export async function handleConsumerCards(
               p_revision: mode === "add" ? null : v.revision,
             })).error;
         if (error) {
-          if (["40001", "23505"].includes(error.code)) {
+          if (["PT409", "40001", "23505"].includes(error.code)) {
             errorJson(res, 409, "The list changed. Please refresh.");
             return true;
           }
@@ -597,6 +777,7 @@ export async function handleConsumerCards(
       json(res, 200, {
         ...identity,
         ...list,
+        ...(localCommerceEnabled(card) && {recipeObservation:true}),
         ...(recipes && { recipes: recipes.map(recipe => ({
           ...recipe,
           imageUrl: cardMediaUrl(recipe.imageUrl),
@@ -655,7 +836,10 @@ export async function handleConsumerCards(
         const url = resolveOutbound(entry.url);
         return url ? [{ ...entry, url }] : [];
       });
-      const result = await matchQuikrGuide(doc.body, candidates, v.text.trim(), openRouterApiKey());
+      const turnId = localQuikrTraceEnabled() && typeof v.turn_id === "string" && uuid.test(v.turn_id)
+        ? v.turn_id.toLowerCase() : undefined;
+      const trace: QuikrTrace | undefined = turnId ? {} : undefined;
+      const result = await matchQuikrGuide(doc.body, candidates, v.text.trim(), openRouterApiKey(), undefined, trace);
       const searchId = card.channel === "dtc" ? randomUUID() : undefined;
       const { error: eventError } = await getSupabase()
         .from("hommio_event")
@@ -667,6 +851,7 @@ export async function handleConsumerCards(
           name: "quikr_search",
           occurred_at: new Date().toISOString(),
           properties: {
+            ...(trace && { turn_id:turnId, intent_trace:{ version:1, ...trace } }),
             query: containsPrivateQuikrDetails(v.text) ? "[private details omitted]" : v.text.trim(),
             outcome: result.found ? "hit" : "none",
             ...(searchId && { result_ids: result.results.map(entry => entry.id) }),

@@ -5,7 +5,6 @@ const ORDER_BY_ID = `
     order(id: $id) {
       id
       name
-      email
       totalPriceSet { shopMoney { amount currencyCode } }
       totalDiscountsSet { shopMoney { amount } }
       discountCodes
@@ -17,7 +16,6 @@ const ORDER_BY_ID = `
 export interface ShopifyOrderDetail {
   id: string;
   name: string;
-  email: string | null;
   totalPrice: string;
   totalDiscounts: string;
   currencyCode: string;
@@ -34,7 +32,6 @@ export async function fetchOrderById(
     order: {
       id: string;
       name: string;
-      email: string | null;
       totalPriceSet: { shopMoney: { amount: string; currencyCode: string } };
       totalDiscountsSet: { shopMoney: { amount: string } };
       discountCodes: string[];
@@ -48,7 +45,6 @@ export async function fetchOrderById(
   return {
     id: order.id,
     name: order.name,
-    email: order.email,
     totalPrice: order.totalPriceSet.shopMoney.amount,
     totalDiscounts: order.totalDiscountsSet.shopMoney.amount,
     currencyCode: order.totalPriceSet.shopMoney.currencyCode,

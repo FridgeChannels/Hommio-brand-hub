@@ -12,23 +12,40 @@ Bring store products and discounts into Brand Hub
 
 **Description**
 
-Hommio Brand Hub lets your team connect its Shopify store and review products and discount campaigns before importing them. Select the products and discount campaigns you want to maintain in Brand Hub. Use the imported catalog and offers to manage the content your brand shares through Hommio.
+Connect your store to its own Hommio Brand Hub workspace. Brand Hub automatically syncs non-draft products when you first connect and refreshes the catalog periodically. You can also refresh selected products manually and choose which discount campaigns to import.
 
 **Features**
 
 - Connect your Shopify store and verify the linked store in Brand Hub.
-- Preview Shopify products and choose which items to import.
+- Automatically sync non-draft products and refresh selected items.
 - Review Shopify discount campaigns and import the campaigns your brand selects.
 
 The first release requests `read_products` and `read_discounts`. The public **Free** plan covers product and discount preview and import, as approved on 2026-12-04. The three Shopify listing and notification email fields have been saved with the contact provided by the owner.
 
 ## Reviewer test sequence
 
-1. Use the dedicated Hommio Review Demo account and `hommio-review-demo.myshopify.com`. Start with **Settings → Integrations → Shopify → Connect Shopify**. Confirm the authorization requests product and discount read access.
-2. Confirm the displayed Shopify store and Brand Hub workspace. Reopen **Settings → Integrations → Shopify** and verify the store name and connected status.
-3. In **Resources → Products**, select **Sync products → Review import**. Verify the named fixture in the preview, import the selected fixture and reload. The selected product remains in the catalog.
-4. In **Resources → Coupons**, choose **Import coupons → Shopify → Refresh from Shopify**. Verify and select the named fixture, confirm the import and reload the coupon inventory.
-5. Include the original Shopify fixture names and expected imported values. Record these actions in English or with English subtitles. Supply the dedicated test account in the review form.
+Start in your own Shopify test store. Shopify authorization gives you access to a dedicated Brand Hub workspace. You can complete the test without separate Hommio login credentials.
+
+1. Add an active product with a distinctive name and price to your Shopify test store. Install Hommio Brand Hub and approve read access to products and discounts.
+2. Check your store's myshopify.com domain and choose **Create workspace**. For repeat visits, go to **Apps → Hommio Brand Hub** in that store's Shopify admin and choose **Open workspace**.
+3. Verify the authorized store under **Settings → Integrations → Shopify**. Open **Resources → Products** and find your product after the initial sync.
+4. Change the product price in Shopify and save it. In Brand Hub, select **Sync products → Review import**. Check the store domain and select your product, then choose **Confirm import**. Reload Products to verify the new price.
+5. To test discounts, create a discount in the same store. Open **Resources → Coupons**, choose **Import coupons → Shopify** and **Refresh from Shopify**. Select your discount and confirm the import. Reload and check **Coupon inventory**.
+6. To test a reinstall, uninstall Hommio Brand Hub in Shopify Admin, then install it again in the same store. Review the permissions and choose **Open workspace**. Verify the same store domain and catalog.
+
+## December 16 installation check
+
+The submitted app installed on a fresh development store. Its dedicated workspace showed all 17 non-draft entries from 18 products. A price change from 16.12 to 18.16 persisted after manual import, reload and reopening the app through Shopify. The existing workspace matched all 10 products in its own store. There were zero overlapping IDs or mismatched source domains. The disconnected demo workspace showed zero products. The December 4 shared demo login instructions below are historical.
+
+## December 16 resubmission checks
+
+Shopify saved the revised English listing and reviewer instructions. The app opening from Shopify requires no separate Brand Hub login. The [public privacy policy](https://brandhub.hommio.ai/privacy) describes automatic product sync and selective discount import. The [updated English walkthrough](https://brandhub.hommio.ai/app-review/demo.mp4?v=20261216-birch) is 3 minutes and 10 seconds long and uses actual test screens with English narration and captions. It shows Birch's first connection and Cedar's product and discount workflow. Shopify retained the updated link after a page reload.
+
+Cedar (Hommio Catalog QA 1216) uninstalled successfully and reauthorized in Shopify before returning to workspace 829. After the reinstall sync fix, Cedar Mug changed to $20.16 automatically. Brand Hub matched all 17 non-draft Shopify products by ID. Manual sync updated 17 products and the selected FREESHIPPING2026 discount persisted after a reload. The regression suite passed all 137 tests.
+
+Birch (Hommio Catalog QA Birch) used the same app and created workspace 830. The first sync saved Maple Tray at $23.24. Shopify reported a successful uninstall. During the uninstall test, the price was changed to $24.24 in Shopify. The reinstall required Shopify authorization and returned to workspace 830. The authenticated catalog response contained Maple Tray at $24.24. A read-only comparison matched all 18 non-draft items to their own Shopify catalogs across both workspaces and found no common product IDs. Cedar Mug remained $20.16. Both stores granted only product and discount read access.
+
+The first Birch callback hit a browser network timeout. Relaunching from Shopify reached the Create workspace screen. After reinstall, the authenticated browser catalog request returned the correct product while Chrome waited for static assets. The page later finished loading. In the Birch workspace, Products showed exactly one product, Maple Tray at $24.24. Cedar Mug was absent. Cedar's browser run also showed its correct price after reinstall. The functional check passed. The Birch page exceeded the one-second target on this run. A clean first-open timing was unavailable because the page finished loading between observations.
 
 ## Verified development-store fixtures
 

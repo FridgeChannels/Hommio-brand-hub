@@ -42,17 +42,14 @@ export async function syncCouponRedemptionFromOrder(
     const isSharedCode = couponCode.usage_mode === "shared";
     const alreadyRedeemed = !isSharedCode && couponCode.status === "redeemed";
     const shopifyCustomerId = order.customer?.id ? String(order.customer.id) : undefined;
-    const assignment = isSharedCode
-      ? await assignmentRepo.findBestAssignmentForRedemption({
-          customerId,
-          couponCodeId: couponCode.coupon_code_id,
-          shopifyCustomerId,
-          email: order.email,
-        })
-      : await assignmentRepo.findAssignmentByCouponCodeId(
-          customerId,
-          couponCode.coupon_code_id,
-        );
+    let assignment;
+    if (!isSharedCode) {
+      assignment = await assignmentRepo.findAssignmentByCouponCodeId(customerId, couponCode.coupon_code_id);
+    } else if (shopifyCustomerId) {
+      assignment = await assignmentRepo.findBestAssignmentForRedemption({
+        customerId, couponCodeId: couponCode.coupon_code_id, shopifyCustomerId,
+      });
+    }
 
     const redemption = await redemptionRepo.upsertRedemption({
       customerId,
@@ -62,7 +59,6 @@ export async function syncCouponRedemptionFromOrder(
       code: couponCode.code,
       shopifyOrderId,
       shopifyOrderName: order.name,
-      customerEmail: order.email,
       shopifyCustomerId,
       orderTotal: order.total_price ? Number(order.total_price) : undefined,
       totalDiscounts: order.total_discounts
@@ -71,7 +67,6 @@ export async function syncCouponRedemptionFromOrder(
       currencyCode: order.currency,
       redeemedAt,
       source,
-      rawOrder: order as Record<string, unknown>,
     });
 
     if (!isSharedCode && !alreadyRedeemed) {

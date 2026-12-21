@@ -138,7 +138,7 @@ export async function cardAccount(
   }
   const { data, error } = await db
     .from("hommio_device_session")
-    .select("email,shop_domain")
+    .select("shop_domain")
     .eq("token_hash", hash(token))
     .eq("sn", card.sn)
     .eq("customer_id", card.customer_id)
@@ -149,7 +149,7 @@ export async function cardAccount(
     res,
     200,
     data && config?.shop_domain === data.shop_domain
-      ? { connected: true, email: data.email }
+      ? { connected: true }
       : { connected: false, canConnect },
   );
 }
@@ -238,7 +238,6 @@ export async function cardOAuthCallback(
         sn: card.sn,
         shop_domain: shop.shop_domain,
         shopify_customer_id: profile.id,
-        email: profile.email,
         expires_at: new Date(Date.now() + ttl * 1000).toISOString(),
       });
     if (writeError) throw writeError;

@@ -1,3 +1,4 @@
+import { localQuikrTraceEnabled } from "./local-quikr-trace.js";
 import type { DimensionAudience } from "../brand-console/admin-campaigns.js";
 import { listCampaigns, replacePublishedCampaigns, type CampaignRecord } from "../brand-console/admin-campaigns.js";
 import { createAdminCommunity, type CommunityState } from "../brand-console/admin-community.js";
@@ -214,6 +215,10 @@ export async function loadProducts(workspace: Workspace, customerId: number): Pr
 }
 
 interface ProductCatalogRow {
+  id?: string;
+  edit_version?: string;
+  edit_shop?: string | null;
+  edit_binding?: string | null;
   external_id: string;
   channel: string;
   title: string;
@@ -230,18 +235,21 @@ interface ProductCatalogRow {
   product_types: string[] | null;
   classifications: string[] | null;
   shopify_sku?: string | null;
+  quikr_source?: string | null;
   catalog_saved_at?: string | null;
   amazon_marketplace?: string | null;
   amazon_seller_id?: string | null;
 }
 
 export async function readProducts(customerId: number, channel?: Channel, catalogMetadata = false): Promise<(WorkspaceProduct & {
+  editRef?: { rowId: string; version: string; shop: string | null; binding: string | null };
   sku?: string | null; updated?: string | null; marketplace?: string | null; sellerId?: string | null;
 })[]> {
   const db = getSupabase();
-  const fields = "external_id, channel, title, tags, url, handle, product_type, vendor, status, image_url, price, asin, brand, product_types, classifications";
+  const scopedEditor = catalogMetadata && channel === "dtc" && localQuikrTraceEnabled();
+  const fields = "external_id, channel, title, tags, url, handle, product_type, vendor, status, image_url, price, asin, brand, product_types, classifications, quikr_source";
   const query = (columns: string) => {
-    const request = db.from("hommio_product").select(columns).eq("customer_id", customerId);
+    const request = db.from(scopedEditor ? "hommio_dtc_catalog_editor" : "hommio_product").select(columns).eq("customer_id", customerId);
     if (channel) request.eq("channel", channel);
     if (catalogMetadata && channel === "dtc") request.or("status.is.null,status.neq.draft");
     return request.returns<ProductCatalogRow[]>();
@@ -252,7 +260,9 @@ export async function readProducts(customerId: number, channel?: Channel, catalo
   const columns = catalogMetadata ? "*" : fields;
   if (channel) {
     for (let start = 0; ; start += 1000) {
-      const { data, error } = await query(columns).order("external_id").range(start, start + 999);
+      const page = query(columns).order("external_id");
+      if (scopedEditor) page.order("id");
+      const { data, error } = await page.range(start, start + 999);
       fail(error);
       rows.push(...(data ?? []));
       if (!data || data.length < 1000) break;
@@ -262,8 +272,20 @@ export async function readProducts(customerId: number, channel?: Channel, catalo
     fail(error);
     rows.push(...(data ?? []));
   }
+  // A store switch archives its old rows but keeps them for historical references.
+  // Only Shopify imports with a verified source belong in a connected store's catalog.
+  const hasShopifyRows = rows.some(row => row.channel === "dtc" && row.quikr_source !== undefined);
+  let shopPrefix: string | undefined;
+  if (hasShopifyRows && !scopedEditor) {
+    const { data, error } = await db.from("customer_shopify_config").select("shop_domain")
+      .eq("customer_id", customerId).eq("status", "active").maybeSingle();
+    fail(error);
+    if (data?.shop_domain) shopPrefix = "https://" + data.shop_domain.toLowerCase() + "/";
+  }
   return rows.flatMap((row) => {
     if (row.channel !== "dtc" && row.channel !== "amazon") return [];
+    if (!scopedEditor && row.channel === "dtc" && hasShopifyRows && (row.quikr_source || row.external_id.startsWith("gid://shopify/Product/")) &&
+        (!shopPrefix || !row.quikr_source?.startsWith(shopPrefix))) return [];
     return [{
       url: row.url ? String(row.url) : null,
       id: String(row.external_id),
@@ -280,6 +302,8 @@ export async function readProducts(customerId: number, channel?: Channel, catalo
       brand: row.brand ? String(row.brand) : null,
       productTypes: Array.isArray(row.product_types) ? row.product_types.map((item: unknown) => String(item)) : [],
       classifications: Array.isArray(row.classifications) ? row.classifications.map((item: unknown) => String(item)) : [],
+      ...(scopedEditor && row.id && row.edit_version && { editRef: { rowId: row.id, version: row.edit_version,
+        shop: row.edit_shop ?? null, binding: row.edit_binding ?? null } }),
       ...(catalogMetadata && { sku: row.shopify_sku ?? null, updated: row.catalog_saved_at ?? null }),
       ...(catalogMetadata && row.channel === "amazon" && {
         marketplace: row.amazon_marketplace ?? null, sellerId: row.amazon_seller_id ?? null,

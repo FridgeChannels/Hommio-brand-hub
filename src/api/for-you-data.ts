@@ -10,6 +10,7 @@ export interface ForYouModel {
   brand: string; channel: Channel; storefront?: unknown;
   banners: Record<string, unknown>[]; products: Record<string, unknown>[];
   campaignIds?: string[];
+  bannerCampaignIds?: string[];
 }
 
 export interface ForYouPresentation {
@@ -128,6 +129,7 @@ export function forYouData(model: ForYouModel, presentation: ForYouPresentation 
     storefront: model.storefront ?? presentation.storefront ?? null,
     banners: model.banners.slice(0, MAX_BANNER_POSITIONS).map((v: Record<string, unknown>) => ({
       title: v.title,
+      ...(typeof v.sourceVersion === "string" && isUuid(v.sourceVersion) && {sourceVersion:v.sourceVersion}),
       destinationType: v.destinationType === "product" || v.destinationType === "activity"
         ? v.destinationType : undefined,
       productId: v.destinationType === "product" && typeof v.productId === "string"

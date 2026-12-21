@@ -1,0 +1,51 @@
+﻿原候选对象,候选文档位置,原DDL引用或分区父表,目标库状态,本轮验证,建议,复核依据与边界
+hi.scope,candidate-core.sql:13,public.customer,仅候选，目标库未见,未执行隔离安装,保留,业务范围锚点，不随凭据变动
+hi.connection,candidate-core.sql:40,hi.scope,仅候选，目标库未见,未执行隔离安装,保留,外部平台账号、凭据定位与代次，换账号重验
+hi.capability,candidate-core.sql:67,"hi.connection, hi.scope",仅候选，目标库未见,未执行隔离安装,保留,按读写方向与权限单独探测，不推断启用
+hi.route,candidate-core.sql:97,"hi.scope, public.hommio_card",仅候选，目标库未见,未执行隔离安装,保留,来源与卡对应，不容许无归属投影
+hi.control,candidate-core.sql:122,hi.scope,仅候选，目标库未见,未执行隔离安装,保留,停止发布和撤权屏障
+hi.actor_grant,candidate-core.sql:148,hi.scope,仅候选，目标库未见,未执行隔离安装,调整,角色和用途须参加有效鉴权，不能只设会话变量
+hi.subject,candidate-core.sql:172,"hi.scope, public.hommio_card",仅候选，目标库未见,未执行隔离安装,保留,首次可靠识别即有档案锚点，不另设个人编号
+hi.binding,candidate-core.sql:204,"hi.connection, hi.scope, hi.subject",仅候选，目标库未见,未执行隔离安装,调整,补更正与获知时间，独立外部身份另表
+hi.permission,candidate-core.sql:234,"hi.scope, hi.subject",仅候选，目标库未见,未执行隔离安装,调整,明确拒绝和撤销，渠道同意分开
+hi.tombstone,candidate-core.sql:265,hi.scope,仅候选，目标库未见,未执行隔离安装,保留,删除后禁止迟到任务复活
+hi.audit,candidate-core.sql:290,hi.scope,仅候选，目标库未见,未执行隔离安装,保留,可追溯拒绝、查看及清理，日志不复制个资
+hi.concept,candidate-core.sql:330,"hi.concept, hi.scope",仅候选，目标库未见,未执行隔离安装,保留,标准概念与品牌私有扩展分隔
+hi.object,candidate-core.sql:360,"hi.concept, hi.object, hi.scope, public.hommio_product",仅候选，目标库未见,未执行隔离安装,保留,商品和内容实体归属，不按名称合并
+hi.variant,candidate-core.sql:398,"hi.object, hi.scope",仅候选，目标库未见,未执行隔离安装,保留,规格键需店铺范围
+hi.offer,candidate-core.sql:427,"hi.object, hi.scope",仅候选，目标库未见,未执行隔离安装,保留,按时点检查在售及库存
+hi.definition,candidate-core.sql:456,"hi.definition, hi.scope",仅候选，目标库未见,未执行隔离安装,调整,增加属性和可选业务维度，不复制旧筛选目录
+hi.attribute,candidate-core.sql:492,"hi.definition, hi.object, hi.scope",仅候选，目标库未见,未执行隔离安装,保留,商品属性和证据，不能当个人属性
+hi.edge,candidate-core.sql:538,"hi.object, hi.scope",仅候选，目标库未见,未执行隔离安装,保留,商品分类等关系，不承担人员映射
+hi.question_map,candidate-core.sql:567,"hi.definition, hi.scope",仅候选，目标库未见,未执行隔离安装,调整,题目版本映射结构化属性和适用主体
+hi.segment,candidate-core.sql:598,"hi.connection, hi.scope",仅候选，目标库未见,未执行隔离安装,调整,显式区分外部名单与群，稳定业务键跨版本
+hi.membership,candidate-core.sql:627,"hi.permission, hi.scope, hi.segment, hi.subject",仅候选，目标库未见,未执行隔离安装,调整,外部个人确认历史，加完整批次和绑定修订
+hi.receipt,candidate-core.sql:665,"hi.permission, hi.receipt, hi.scope, hi.subject, public.hommio_event",仅候选，目标库未见,未执行隔离安装,调整,幂等收件，关联原始动作和回流来源
+hi.list_delta,candidate-core.sql:710,"hi.list_delta, hi.object, hi.receipt, hi.scope, public.hommio_list_operation",仅候选，目标库未见,未执行隔离安装,保留,按条目及序列，保留清单专用所有权
+hi.job,candidate-core.sql:756,"hi.receipt, hi.scope",仅候选，目标库未见,未执行隔离安装,保留,可靠出站和后台计算分别调度，按租户限制
+hi.run,candidate-core.sql:795,"hi.job, hi.scope",仅候选，目标库未见,未执行隔离安装,调整,关联来源批次覆盖和回执计数
+hi.evidence,candidate-core.sql:826,"hi.definition, hi.evidence, hi.object, hi.permission, hi.question_map, hi.receipt, hi.run, hi.scope, hi.subject",仅候选，目标库未见,未执行隔离安装,调整,按来源强约束，声明可直达属性
+hi.feature,candidate-core.sql:869,"hi.definition, hi.object, hi.permission, hi.run, hi.scope, hi.subject",仅候选，目标库未见,未执行隔离安装,调整,可选快照，按用途和修订区分
+hi.lineage,candidate-core.sql:917,"hi.evidence, hi.feature, hi.scope",仅候选，目标库未见,未执行隔离安装,调整,同主体和目的强制，多输入版本边可追溯
+hi.relation,candidate-core.sql:939,"hi.evidence, hi.object, hi.scope, hi.subject",仅候选，目标库未见,未执行隔离安装,保留,仅主体到业务对象，不扩为个人身份绑定
+hi.opportunity,candidate-core.sql:966,"hi.object, hi.scope, hi.subject",仅候选，目标库未见,未执行隔离安装,保留,有机会展示不等于真实曝光
+hi.fact,candidate-core.sql:1007,"hi.definition, hi.object, hi.opportunity, hi.receipt, hi.scope",仅候选，目标库未见,未执行隔离安装,保留,只作合格事件投影，不与原始表相加
+hi.fact_202701,candidate-core.sql:1058,hi.fact,仅候选，目标库未见,未执行隔离安装,调整,分区示例，按实际覆盖预建及监控，不能仅装一月
+hi.model,candidate-core.sql:1067,hi.scope,仅候选，目标库未见,未执行隔离安装,保留,固定任务和模型版本
+hi.document,candidate-core.sql:1101,"hi.object, hi.scope",仅候选，目标库未见,未执行隔离安装,保留,语义文档附来源修订与删除路径
+hi.embedding,candidate-core.sql:1132,"hi.document, hi.model, hi.run, hi.scope",仅候选，目标库未见,未执行隔离安装,保留,区分模型和向量维度，跨品牌隔离
+hi.retrieval,candidate-core.sql:1161,"hi.model, hi.receipt, hi.run, hi.scope",仅候选，目标库未见,未执行隔离安装,保留,影子检索请求，限制个人属性读出
+hi.hit,candidate-core.sql:1193,"hi.document, hi.object, hi.retrieval, hi.scope",仅候选，目标库未见,未执行隔离安装,保留,候选命中单独评估，不算曝光
+hi.rule,candidate-later.sql:8,"hi.scope, public.hommio_saved_audience",仅候选，目标库未见,未执行隔离安装,调整,本地版本与表达式，模板外键可选安装
+hi.evaluation,candidate-later.sql:34,"hi.rule, hi.run, hi.scope, hi.subject",仅候选，目标库未见,未执行隔离安装,调整,本地三态判断，补输入、用途与历史
+hi.strategy,candidate-later.sql:70,"hi.object, hi.rule, hi.scope",仅候选，目标库未见,未执行隔离安装,后置,P1运营策略与分群分开
+hi.assignment,candidate-later.sql:102,"hi.scope, hi.strategy, hi.subject",仅候选，目标库未见,未执行隔离安装,后置,P1实验分配不作真实展示
+hi.decision,candidate-later.sql:129,"hi.assignment, hi.evaluation, hi.receipt, hi.scope, hi.strategy",仅候选，目标库未见,未执行隔离安装,后置,P1记录可重放决策和当时输入
+hi.candidate,candidate-later.sql:159,"hi.decision, hi.object, hi.scope",仅候选，目标库未见,未执行隔离安装,后置,P1未曝光候选不能成为负例
+hi.outcome,candidate-later.sql:187,"hi.decision, hi.object, hi.receipt, hi.scope, hi.subject",仅候选，目标库未见,未执行隔离安装,后置,P1结果须可确认、可退款修订
+hi.delivery,candidate-later.sql:230,"hi.connection, hi.job, hi.permission, hi.scope",仅候选，目标库未见,未执行隔离安装,调整,P1稳定目的端幂等、撤回重试与回执
+hi.need_vector,candidate-later.sql:259,"hi.concept, hi.feature, hi.model, hi.permission, hi.scope, hi.subject",仅候选，目标库未见,未执行隔离安装,保留,需求语义与个人档案分开，受授权和时效限制
+hi.dataset,candidate-later.sql:296,"hi.definition, hi.scope",仅候选，目标库未见,未执行隔离安装,后置,P2只选许可有效的时点样本
+hi.example,candidate-later.sql:325,"hi.dataset, hi.outcome, hi.permission, hi.scope, hi.subject",仅候选，目标库未见,未执行隔离安装,后置,P2保留当时版本及未来标签隔离
+hi.prediction,candidate-later.sql:357,"hi.dataset, hi.model, hi.object, hi.run, hi.scope, hi.subject",仅候选，目标库未见,未执行隔离安装,后置,P2限期输出，不能给予会员资格
+public.hommio_saved_audience,candidate-saved.sql:4,public.customer,仅候选，目标库未见,未执行隔离安装,独立缺件,R1 需另核两写分支与旧验证依赖

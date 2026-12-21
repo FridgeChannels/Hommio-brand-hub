@@ -100,9 +100,8 @@ export async function handleKlaviyoOAuthStart(
       return;
     }
 
-    const config = await klaviyoConfigRepo.getKlaviyoConfigByCustomerId(customerId);
     json(res, 200, {
-      authorizeUrl: klaviyoAuthorizeUrl(customerId, app, resolveOAuthScopes(config), isProviderSetupReturn("klaviyo", body.returnTo)),
+      authorizeUrl: klaviyoAuthorizeUrl(customerId, app, resolveOAuthScopes(customerId), isProviderSetupReturn("klaviyo", body.returnTo)),
     });
   } catch (err) {
     const status = err instanceof AuthError ? 401 : 500;
@@ -152,7 +151,7 @@ export async function handleKlaviyoOAuthInstall(req: IncomingMessage, res: Serve
       return;
     }
     res.writeHead(302, { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
-      Location: klaviyoAuthorizeUrl(customerId, app, KLAVIYO_DEFAULT_SCOPES, false, true) });
+      Location: klaviyoAuthorizeUrl(customerId, app, resolveOAuthScopes(customerId), false, true) });
     res.end();
   } catch (err) {
     if (!(err instanceof AuthError)) {
@@ -238,7 +237,8 @@ export async function handleKlaviyoOAuthCallback(
     await klaviyoConfigRepo.upsertKlaviyoConfig({
       customerId,
       apiRevision,
-      scopes: tokenData.scope ?? existing?.scopes ?? KLAVIYO_DEFAULT_SCOPES,
+      // A new grant cannot inherit write scopes from a superseded token.
+      scopes: tokenData.scope ?? KLAVIYO_DEFAULT_SCOPES,
       oauthTokenRef,
       oauthRefreshRef: tokenData.refresh_token ? oauthRefreshRef : null,
       tokenExpiresAt,

@@ -135,7 +135,6 @@ export async function upsertShopifyCustomerIdentity(input: {
   fcUserId: string;
   shopDomain: string;
   shopifyCustomerId: string;
-  email?: string | null;
   customerId?: number | null;
   magnetId: number;
   customerAccessToken?: string | null;
@@ -150,7 +149,6 @@ export async function upsertShopifyCustomerIdentity(input: {
     fc_user_id: fcUserId,
     shop_domain: input.shopDomain,
     shopify_customer_id: input.shopifyCustomerId,
-    email: input.email ?? null,
     customer_id: input.customerId ?? null,
     magnet_id: input.magnetId,
     customer_access_token: input.customerAccessToken ?? null,

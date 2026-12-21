@@ -176,3 +176,28 @@ it("excludes an old coupon shortcut from Amazon Quikr search", async () => {
   expect(res.writeHead.mock.lastCall?.[0]).toBe(200);
   expect(matchGuide.mock.lastCall?.[1]).toMatchObject([{ id: "shortcut:products", url: "/p/QA-CARD/quikr" }]);
 });
+
+it("accepts scoped local client evidence only on the isolated development stack", async () => {
+  const input = { id:"21111111-1111-4111-8111-111111111111", name:"quikr_turn_input", properties: {
+    turn_id:"31111111-1111-4111-8111-111111111111", input:"text", branch:"client_shortcut", intent:"products",
+    query:"show me products", used:"model_and_guide",
+  }};
+  try {
+    vi.stubEnv("HOMMIO_LOCAL_QUIKR_TRACE", "1");
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("SUPABASE_URL", "https://example.invalid");
+    expect((await postCard("events", input)).status).toBe(400);
+    vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:58531");
+    expect((await postCard("events", input)).status).toBe(200);
+    expect(upsertEvent).toHaveBeenCalledWith(expect.objectContaining({customer_id:824, properties:{
+      version:1, source:"quikr_client", input:"text", branch:"client_shortcut", intent:"products",
+      query:"show me products", turn_id:input.properties.turn_id,
+    }}), {onConflict:"id",ignoreDuplicates:true});
+    expect((await postCard("events", {...input,properties:{...input.properties,turn_id:"bad"}})).status).toBe(400);
+    vi.stubEnv("NODE_ENV", "production");
+    expect((await postCard("events", input)).status).toBe(400);
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("HOMMIO_LOCAL_QUIKR_TRACE", "0");
+    expect((await postCard("events", input)).status).toBe(400);
+  } finally { vi.unstubAllEnvs(); }
+});

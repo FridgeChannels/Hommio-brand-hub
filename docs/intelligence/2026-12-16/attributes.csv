@@ -1,0 +1,36 @@
+﻿候选逻辑键,粒度,类型建议,来源,向量策略,验收限制,当前线索或目标映射,处置
+source_scope_id,业务来源,内部稳定标识,集成映射,否,稳定来源，令牌轮换不换 ID,hi.scope.scope_id,拟新增
+external_id,商品,文本,平台商品,精确查找,同名多店不能覆盖,hommio_product.external_id,现有线索需核验
+variant_ref,规格,来源内引用,平台或审核目录,精确查找,不得自动继承其他规格属性,hi.variant.variant_ref,拟新增
+sku,规格,文本,品牌商品档案,精确查找,保留前导零，不作为跨品牌主键,shopify_sku 仅作线索 → variant.sku,现有线索需核验
+title,商品或规格,本地化文本,发布目录,是,按语言生成,hommio_product.title,现有线索需核验
+description,商品,受控文本,品牌发布说明,是,移除敏感与无关内容,quikr_details 仅线索 → document.clean_text,现有线索需核验
+taxonomy_id,商品或规格,标准分类引用,标准词典与审核,用定义,保存版本和未匹配原因,product_type/product_types/classifications → concept,现有线索需核验
+flavor,规格,词典集合,品牌明确字段或审核提取,是,未知不能填默认口味,tags → attribute.value_codes,现有线索需核验
+product_form,商品或规格,枚举,明确描述,是,粉末与成品分开,attribute.value_text,拟新增
+pack_count,规格,正整数,品牌或平台明确值,数值过滤,避免套装数量误当单品重量,shopify_pack_size → 核实后 value_num,现有线索需核验
+net_quantity_and_unit,规格,定点数与单位,规格说明,数值过滤,原单位和归一单位并存,attribute.value_num + unit,拟新增
+serving_basis,规格,数量与单位,品牌标签,精确过滤,按份与按整包不能混算,attribute.value_num + unit,拟新增
+claims,规格,已审核声明集合,可追溯品牌依据,仅辅助,硬性要求必须有证据，缺失不能推断,attribute.value_codes,拟新增
+usage_and_occasion,商品或规格,多值概念,品牌信息或审核后建议,是,未审核不作硬条件,attribute.value_codes,拟新增
+compatible_items,商品关系,带类型的对象引用,品牌、配方或审核映射,可辅助,搭配与相似分开,hi.edge,拟新增
+price_and_currency,店铺市场与规格,金额和币种,实时权威来源,否,执行前重核，不从向量推断,price 文本 → hi.offer.amount + currency,现有线索需核验
+availability,店铺市场与规格,可售状态及时间,品牌授权目录,否,下架立即禁用,status 仅上架 → hi.offer.availability,现有线索需核验
+destination_ref,渠道与商品,受控目标引用,Brand Hub,否,适用的 Shopify UTM 和 Amazon 归因不可缺,url/handle/quikr_source → 受控 destination_ref,现有线索需核验
+vendor_brand,商品,text,vendor/brand,可,品牌归属仍按租户,hommio_product.vendor/brand,扩展候选
+market_listing,市场,text,ASIN、marketplace、seller,否,按市场卖家核实,amazon_marketplace_id + amazon_seller_id + asin,扩展候选
+language,内容,BCP47,发布文案,分语言,无译文不伪造,hi.document.language,扩展候选
+ingredients,规格,text[],品牌成分表,软匹配,禁止从未提及推断不含,attribute.value_codes,扩展候选
+allergen_status,规格×过敏原,枚举,审核标签,否,含、有风险、明确不含、未知，缺失禁止放行,attribute.value_text,扩展候选
+nutrition_amount,规格×营养项,numeric,标签或审核资料,否,每份基准与单位必须一致,attribute.value_num + unit,扩展候选
+preparation_method,商品,text[],审核说明,可,与设备兼容另验,attribute.value_codes,扩展候选
+storage_condition,规格,text,包装说明,软匹配,不推保质期,attribute.value_text,扩展候选
+substitute_for,对象关系,uuid,品牌审核,仅发现,有方向，硬属性重验,edge.relation,扩展候选
+bundle_components,规格×子件,关系与数量,品牌清单,否,组合包与单件分开,edge + attribute,扩展候选
+recipe_fit,商品×内容,uuid,recipe_product_pairing,可,渠道与实际发布先验,edge.relation,扩展候选
+collection_membership,目录,text[],Shopify collection 快照,否,不能替代硬资格,attribute.value_codes,扩展候选
+rating_and_count,商品,numeric + integer,shopify_rating / count,否,最小样本和更新时间,hommio_product.shopify_rating_count,扩展候选
+publication_window,对象,timestamptz 区间,发布与下架服务,否,下架即失效,object.approved_at/valid_until/withdrawn_at,扩展候选
+unit_price,市场×规格,numeric,有效金额除归一数量,否,同币种同量纲可比，缺一未知,offer + attribute,扩展候选
+option_values,规格,jsonb,已核实商品选项,部分,仅公开白名单选项进入语料,variant.options_map,扩展候选
+evidence_revision,证据,bigint,原资料快照,版本选择,人工锁优先,attribute.revision,扩展候选

@@ -1,0 +1,5 @@
+﻿入口,本地最后显式定义,行,本地函数体md5,库函数体md5,相同
+"hommio_edit_kitchen_batch(bigint,text,uuid,jsonb,jsonb,boolean,text,text,text)",supabase/migrations/20261205080529_hommio_kitchen_toki_activity.sql,2,89a8b213942e59d8b5e92177325e07d4,89a8b213942e59d8b5e92177325e07d4,True
+"hommio_edit_list(bigint,text,uuid,uuid,text,text,boolean,integer)",supabase/migrations/20261202140000_hommio_device_sessions.sql,55,d3da3443b6b2865d1187691b49bf0aaf,d3da3443b6b2865d1187691b49bf0aaf,True
+hommio_sn_validate_groups(jsonb),supabase/migrations/20261205074243_hommio_personal_audience.sql,154,2a35745a4120df23c846f89b764e981e,2a35745a4120df23c846f89b764e981e,True
+"hommio_sn_validate_scope(bigint,text,jsonb,boolean)",supabase/migrations/20261205074243_hommio_personal_audience.sql,38,1058722e9bb4a35a8969731cceec6f90,1058722e9bb4a35a8969731cceec6f90,True

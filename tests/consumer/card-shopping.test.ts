@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { beforeEach, expect, it, vi } from "vitest";
 import { handleConsumerCards } from "../../src/api/consumer-cards.js";
@@ -85,4 +86,18 @@ it("returns the registration error when the scoped read has no card", async () =
   expect(await getShopping("?view=list")).toEqual({ status: 404, data: { error: "This card has not been registered." } });
   expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_card_shopping_list", { p_sn: "QA-CARD" });
   expect(cardContext).not.toHaveBeenCalled();
+});
+
+it("returns a refreshable conflict for a permanently stale list revision", async () => {
+  rpc.mockResolvedValue({ error: { code: "PT409", message: "item_changed" } });
+  const payload = JSON.stringify({ action: "remove", id: "10000000-0000-4000-8000-000000000001",
+    operationId: "20000000-0000-4000-8000-000000000002", revision: 1 });
+  const req = Object.assign(Readable.from([Buffer.from(payload)]), {
+    method: "POST", headers: { "content-type": "application/json" },
+  });
+  const res = { setHeader: vi.fn(), writeHead: vi.fn(), end: vi.fn() };
+  await handleConsumerCards(req as IncomingMessage, res as unknown as ServerResponse,
+    new URL("https://test.example/api/consumer/cards/QA-CARD/shopping"));
+  expect(res.writeHead.mock.calls[0][0]).toBe(409);
+  expect(JSON.parse(res.end.mock.calls[0][0])).toEqual({ error: "The list changed. Please refresh." });
 });

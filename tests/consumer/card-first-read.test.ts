@@ -358,3 +358,24 @@ it("keeps the approved AI copy and appends one default after one to four matched
     expect(result.data.banners[0].detail).toBe("Try chilled");
   }
 });
+
+it.each([false,true])("limits local product placements to the card store, preserving activities when store lookup fails=%s",async failed=>{
+  vi.stubEnv("NODE_ENV","development");
+  vi.stubEnv("SUPABASE_URL","http://127.0.0.1:58531");
+  vi.stubEnv("HOMMIO_CONSUMER_ORIGIN","http://127.0.0.1:5173");
+  try {
+    const one="11111111-1111-4111-8111-111111111111", two="22222222-2222-4222-8222-222222222222";
+    const model={...home,campaignIds:["matched"],products:[{id:one,title:"Store A"},{id:two,title:"Store B"}],
+      banners:[{...home.banners[0],destinationType:"product",productId:two},
+        {...home.banners[0],destinationType:"activity",title:"Brand help"}]};
+    rpc.mockImplementation(async name=>name==="hommio_card_catalog_products"
+      ? failed ? {error:{message:"Temporary store lookup failure"}} : {data:[{id:one,store:{store_scope_id:"A"}}]}
+      : {data:{card,home:model,presentation}});
+    const page=await read();
+    expect(page.status).toBe(200);
+    expect(page.data.products.map((p:{id:string})=>p.id)).toEqual(failed?[]:[one]);
+    expect(page.data.banners.map((p:{title:string})=>p.title)).toEqual(["Brand help"]);
+    expect(page.data.commerce.products.length).toBe(failed?0:1);
+    expect(page.data.initialHeroImage).toBeUndefined();
+  } finally {vi.unstubAllEnvs();}
+});

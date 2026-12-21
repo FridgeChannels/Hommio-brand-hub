@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>从一次操作到品牌判断 · HOMMIO Intelligence</title>
+<style>
+:root{--ink:#142f31;--muted:#476065;--line:#dae2df;--green:#066252;--paper:#fafbf8;--amber:#925013}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft Yahei",sans-serif}
+main{width:min(1112px,94%);margin:0 auto;padding:23px 0 44px}
+header,nav,.toptitle,.pair{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px}
+header{font-size:13px;letter-spacing:.04em;color:var(--muted)}header b{font-size:15px;color:var(--green);letter-spacing:.065em}header span{font-size:13px}
+nav{border-bottom:1px solid var(--line);justify-content:flex-start;gap:3px 16px;margin:18px 0 22px}
+button{font:inherit;font-size:15px;cursor:pointer;color:var(--muted);background:transparent;padding:10px;border:0;border-radius:6px}button:focus-visible,summary:focus-visible{outline:3px solid #1973cc;outline-offset:4px}
+nav button{border-radius:0;border-bottom:3px solid transparent;padding:10px 6px}button:hover{background:#e5f1ea;color:var(--green)}
+nav [aria-pressed=true]{font-weight:650;color:var(--green);border-color:var(--green)}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(23px,2.55vw,32px);font-weight:650;letter-spacing:-.025em;line-height:1.32}
+h2{font-size:20px}h3{font-size:16px}p{font-size:15px}.sub{color:var(--muted);margin:8px 0 18px}
+.tag{border:1px solid var(--line);border-radius:5px;padding:4px 10px;color:var(--muted);font-size:13px}
+.panel{overflow:hidden;border:1px solid #cadad6;border-radius:14px;background:white;box-shadow:0 5px 18px #173c3706}
+#states{display:flex;flex-wrap:wrap;gap:6px;background:#eff3f0;padding:10px 14px}
+#states button{padding:7px 12px;display:flex;align-items:center;gap:7px}#states button[aria-pressed=true]{background:var(--green);color:white}button i{font-style:normal;font-size:12px;opacity:.85;font-variant-numeric:tabular-nums}
+.content{padding:15px 24px 19px}
+#action{margin-bottom:14px;color:#304a50;font-size:15px}
+.results{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
+.results >div{padding-left:20px;border-left:1px solid var(--line)}
+.results >div:first-child{padding-left:0;border:0}.results span,small{font-size:13px;color:var(--muted)}
+.results b{display:block;font-size:clamp(21px,2.2vw,30px);line-height:1.4;font-weight:630;color:var(--green);font-variant-numeric:tabular-nums}
+.results div:last-child b{color:var(--amber)}
+#meaning{background:#e9f5ee;padding:12px 24px;color:#144b3f;font-size:15px}
+.pair{margin:24px 0 8px}
+.row{display:grid;grid-template-columns:1.25fr 2.3fr 2.7fr 1.56fr;gap:18px;border-bottom:1px solid var(--line);padding:12px 6px;font-size:14px;line-height:1.6}
+.row b{font-weight:620}.row b em{font:12px monospace;color:#39756e;margin-right:8px}.row span:last-child{color:#725021}
+.colhead{background:#eaf0ed;color:var(--muted);font-size:13px;padding:7px 6px}
+details{margin-top:15px;border-bottom:1px solid var(--line);padding:0 5px 13px}
+summary{font-weight:600;cursor:pointer;color:var(--green)}details p{margin:10px 0;overflow-wrap:anywhere}details b{font-weight:650}
+.decision{margin:20px 0 14px;padding:16px 18px;border-left:4px solid #c48039;background:#f8f1e4}
+.decision small{color:#774611}.decision p{margin-top:4px}.decision h2{font-size:18px}
+footer{font-size:13px;color:var(--muted);margin:16px 0}a{color:var(--green);text-underline-offset:4px}
+@media(max-width:760px){main{width:92%}nav{gap:0 9px}nav button{font-size:14px}#states{padding:8px}#states button{font-size:14px;padding:6px}.content{padding:14px}
+.results{gap:7px}.results >div{padding-left:9px}.results b{font-size:18px}.results span{font-size:12px}#meaning{padding:10px 14px}.row{grid-template-columns:1fr 1fr;gap:3px 12px}.row span{grid-column:span 2}.row span:last-child{grid-column:2;grid-row:1;text-align:right;font-size:13px}.colhead{display:none}}
+@media print{body{background:white}main{width:100%;padding:0}nav,#states button[aria-pressed=false]{display:none}.row{padding:6px 2px}details,.decision{break-inside:avoid}}
+</style></head>
+<body><main>
+<header><b>HOMMIO　/　Intelligence</b><span>Phase 0 设计评审　·　虚构案例，不读写业务数据</span></header>
+<nav id="topics" aria-label="业务场景"></nav>
+<div class="toptitle"><h1 id="q"></h1><span id="label" class="tag"></span></div>
+<p class="sub" id="intro"></p>
+<section class="panel" aria-label="切换操作，查看发生的变化">
+<div id="states" role="group" aria-label="选择一个步骤"></div>
+<div aria-live="polite" aria-atomic="true"><div class="content"><p id="action"></p><div class="results" id="results"></div></div>
+<p id="meaning"></p></div></section>
+<div class="pair"><h2>这条信息怎样处理</h2><small>从输入到使用的建议流程 · 各步骤不一定都要新建表</small></div>
+<div class="row colhead"><span>步骤</span><span>系统做什么</span><span>结果和限制</span><span>什么时候更新</span></div>
+<div id="rows"></div>
+<details id="more"><summary>展开查看对应库表、现有实现和待开发部分</summary>
+<p><b>现有业务　</b><span id="existing"></span></p><p><b>候选设计　</b><span id="next"></span></p><p><b>怎样读取　</b><span id="api"></span></p></details>
+<aside class="decision"><small id="pending"></small><h2 id="review"></h2><p id="pick"></p></aside>
+<details><summary>打开页面、更新数据和允许使用，为什么有三个时间？</summary>
+<p><b>业务生效。</b> 例如勾选清单，写入成功后清单应立即反映。权限撤回后，下一次受保护的读取立即拦截。不能等后台分析完成。</p>
+<p><b>分析更新。</b> V1.1 建议在正常负载下，95% 的新增异步画像在 60 秒内可查。这个目标没有实测。第三方源自身的延迟另算。</p>
+<p><b>页面响应。</b> 后台首开和切换均以 1 秒内画出对应非空业务字段为项目要求。读出速度不表示数据有多新，需要同时显示截至时间。</p></details>
+<footer>切换步骤只影响本页，不会保存选择或授权实施。先从第 1 题开始，回复你希望品牌先看到什么。<br>
+<a href="review.md">查阅处理和存储对照</a>　·　<a href="../ROADMAP.md">查看项目进度</a></footer>
+<noscript>请打开同目录的 review.md 阅读静态版。</noscript>
+</main>
+<script>
+const cases=[
+ {
+  "name": "共享清单",
+  "label": "卡 A · 两人共用",
+  "q": "两条冷萃，品牌到底看到了几份需求？",
+  "intro": "小林和小陈共用一张磁贴。两个人都没登录。下面只统计卡 A 上还没完成的同名条目。",
+  "heads": [
+   "有需求的卡",
+   "未完成的条目",
+   "本人购买意愿"
+  ],
+  "steps": [
+   [
+    "加第一条",
+    "保存条目 a，内容为 Cold Brew。",
+    "1 张",
+    "1 条",
+    "未知",
+    "卡 A 有冷萃待购。谁想喝、是否会买，尚无证据。"
+   ],
+   [
+    "再加一条",
+    "另一台手机保存同名条目 b。两条的编号不同。",
+    "1 张",
+    "2 条",
+    "未知",
+    "品牌仍只看到 1 张有需求的卡。两条记录可能重复，不能据此备货两瓶。"
+   ],
+   [
+    "勾选第一条",
+    "条目 a 已完成，b 仍在清单里。",
+    "1 张",
+    "1 条",
+    "未知",
+    "冷萃仍待购。勾选只改变清单状态，不产生付款记录。"
+   ],
+   [
+    "移除最后一条",
+    "移除 b，此时 a 仍处于完成状态。",
+    "0 张",
+    "0 条",
+    "未知",
+    "当前冷萃需求消失。历史保留发生过的动作，无需继续按待购推荐。"
+   ],
+   [
+    "反选第一条",
+    "把 a 改回未完成，b 仍已移除。",
+    "1 张",
+    "1 条",
+    "未知",
+    "需求重新出现。只恢复原条目，不能再算一次新增。"
+   ]
+  ],
+  "first": 1,
+  "flow": [
+   [
+    "原始动作",
+    "清单服务收到条目编号、操作编号、名称与版本。",
+    "a 和 b 是两条记录，重发同一次操作只生效一次。",
+    "每次提交"
+   ],
+   [
+    "核实并保存",
+    "后台从登记卡认定品牌、渠道和店，校验操作与版本。",
+    "分别存当前条目和已处理请求。写入成功即可返回。",
+    "同一次业务写入"
+   ],
+   [
+    "保留变化",
+    "后台按条目记录新增、勾选、移除和反选，关联原操作。",
+    "原来的请求记录不是完整历史，需补条目变化与起始快照。",
+    "成功动作后异步处理"
+   ],
+   [
+    "计算现状",
+    "按未完成条目计数。按卡去重后，再数有需求的卡。",
+    "同名匹配只支持文字层面的判断。归到具体商品需另有依据。",
+    "清单立即有效，汇总另算"
+   ],
+   [
+    "提供使用",
+    "消费者读共享清单。品牌按权限看有需求的卡数和更新时间。",
+    "汇总落后时标出截至时间，行动前复查最新条目。",
+    "打开时读，行动前复核"
+   ]
+  ],
+  "existing": "hommio_list_item 保存当前条目。hommio_list_operation 识别重复请求。hommio_dimension_value 的 shopping_ingredient 只记仍在待购的名称集合。",
+  "next": "hi.receipt 记来源，hi.list_delta 保留条目变化。按需查数量，若读取频繁才缓存到 hi.feature。品牌只读汇总可按条件生成。",
+  "api": "消费者现有 GET / POST /api/consumer/cards/:sn/shopping。品牌侧待购解释为 P0-A 建议。",
+  "review": "首屏先看有需求的卡数，还是未完成的条目数？",
+  "pick": "首屏先看去重卡数，可展开看条目数。前者反映需求覆盖，后者帮助检查重复和清单状态。"
+ },
+ {
+  "name": "个人声明",
+  "label": "卡 A · 小林登录",
+  "q": "小林说喜欢低糖，谁的档案应该更新？",
+  "intro": "同一张卡换了人。假设小林已核实身份，并允许将这道问卷用于个人偏好。清单始终归卡 A。",
+  "heads": [
+   "当前身份",
+   "可用的口味偏好",
+   "共享清单"
+  ],
+  "steps": [
+   [
+    "本人登录",
+    "已核实小林，尚未回答问卷。",
+    "小林",
+    "未知",
+    "卡 A",
+    "可以有个人档案，偏好可以为空。过去的全卡历史仍然留在卡上。"
+   ],
+   [
+    "选择低糖",
+    "小林提交有效选项“低糖”。",
+    "小林",
+    "低糖",
+    "卡 A",
+    "本人声明可直接作为属性，无需先算购买频率或让模型猜。"
+   ],
+   [
+    "更正选择",
+    "小林把答案更正为“无糖”。",
+    "小林",
+    "无糖",
+    "卡 A",
+    "可用偏好改成无糖。保留允许范围的更正依据，不再用旧值。"
+   ],
+   [
+    "换人使用",
+    "小林退出，小陈在另一设备打开同一张卡。",
+    "未核个人",
+    "不可读",
+    "卡 A",
+    "小陈仍能用共享清单，不能看到小林的偏好、VIP 或个人问答。"
+   ]
+  ],
+  "first": 1,
+  "flow": [
+   [
+    "原始动作",
+    "登录带来身份线索，答卷带来一次结构化选择。",
+    "对话里的随口提问只用于当次服务，不能自动标成长久偏好。",
+    "提交时"
+   ],
+   [
+    "核实主体",
+    "核对店铺、登录者、题目版本、选项和使用目的。",
+    "缺少可靠个人身份时，只在原许可范围保留答卷。",
+    "每次归属时"
+   ],
+   [
+    "保留依据",
+    "保存问卷版本、答案修订、选择时间和来源。",
+    "真实回答为依据，另一个交卷事件不再重复算一次。",
+    "答卷成功后"
+   ],
+   [
+    "得到属性",
+    "按题目映射取出最新仍有效的低糖或无糖声明。",
+    "更正或撤回先让旧值失效，等待新值时显示未知。",
+    "更正后下次读取即拦旧值"
+   ],
+   [
+    "提供使用",
+    "本人查看、品牌获准查看或按属性筛选。",
+    "个人档案只组合可用信息。回传和营销还须分别获准。",
+    "使用时检查权限"
+   ]
+  ],
+  "existing": "hommio_device_session 提供当前设备的登录上下文。hommio_survey_response 存答卷。单凭答卷里的 SN 不能确认是小林。",
+  "next": "hi.subject 与 hi.binding 识别主体。hi.permission 约束用途。hi.question_map 和 hi.evidence 关联有效声明。profile_current 是建议的读取方式。",
+  "api": "现有 /me、/connect、/disconnect 和 /surveys 相关接口。按人读偏好及版本化更正为设计目标。",
+  "review": "哪些本人声明值得长期保留？",
+  "pick": "先允许已核验的结构化偏好。临时意图单列期限，共享动作和 Quikr 原文不进个人长期偏好。"
+ },
+ {
+  "name": "Klaviyo",
+  "label": "小林 · 品牌原有 VIP",
+  "q": "品牌有 VIP 分群，小林现在能享受权益吗？",
+  "intro": "分群目录回答“品牌有哪些组”，个人核验回答“小林是否在组里”。即使已确认在组内，还要检查活动自身的资格。",
+  "heads": [
+   "目录里有 VIP",
+   "本人归属",
+   "是否能直接发券"
+  ],
+  "steps": [
+   [
+    "只有目录",
+    "品牌后台已经能选择 VIP。",
+    "有",
+    "未知",
+    "不能",
+    "目录只说明组存在，不能推出人数或个人资格。"
+   ],
+   [
+    "本人已核实",
+    "同店、同账号，查询小林的成员关系并确认命中。",
+    "有",
+    "在组内",
+    "仍需验券",
+    "可引用品牌判断。不必重算 VIP，也不能猜出他具体买过几次。"
+   ],
+   [
+    "查询失败",
+    "旧结果到期，新的成员读取缺页。",
+    "有",
+    "未知",
+    "不能",
+    "保留上次确认时间，本次不能据此发券，也不能记录小林退出。"
+   ],
+   [
+    "确认不在组",
+    "对同一人的完整有效查询明确未命中。",
+    "有",
+    "不在组",
+    "不能",
+    "可记录一次确认退出并重算相关判断。不能反推实际退出发生在哪一秒。"
+   ]
+  ],
+  "first": 2,
+  "flow": [
+   [
+    "读取目录",
+    "已有连接读取分群编号、名称、是否启用和处理中状态。",
+    "供品牌选择受众。目录里没有每位成员的完整规则解释。",
+    "成功后约 15 分钟再排期"
+   ],
+   [
+    "核实个人",
+    "使用同店已验证身份匹配目标账号中的一个 Profile。",
+    "没有结果、匹配不唯一或已换绑时保持未知。",
+    "登录后或按需"
+   ],
+   [
+    "取成员结果",
+    "按人读取所属分群，短时复用同一身份结果。",
+    "只复用当前有效连接。在线目录须足够新，历史估算不得用于发券。",
+    "个人缓存最多 5 分钟"
+   ],
+   [
+    "保留确认历史",
+    "建议记群版本、查询覆盖、可见时间和最后确认结果。",
+    "完整且同范围的结果才可判断进出。部分失败不产生退组。",
+    "每次合格核验或快照"
+   ],
+   [
+    "提供使用",
+    "活动按资格复核。品牌看成员变化，画像可引用已确认关系。",
+    "同步给 Klaviyo 是另一方向，P1 另行授权。禁止回流重复计数。",
+    "读取时复核，过期即失效"
+   ]
+  ],
+  "existing": "customer_klaviyo_config 保存连接状态。hommio_klaviyo_directory_snapshot 存目录。hommio_klaviyo_member_cache 存短时个人结果。",
+  "next": "hi.external_identity 核验外部键。hi.segment 保存群版本，hi.membership_batch 和 hi.membership 留核验范围与历史。身份摘要不能代替本人。",
+  "api": "现有服务端按 Profile 查询 /relationships/segments。当前按需查询可能等待上游。拟议分析任务独立运行，超时保留基本体验。",
+  "review": "要用品牌 VIP 做什么？",
+  "pick": "先用于解释和同店受众筛选。完整人群分析另评估覆盖，发券和外部营销分别校验。"
+ },
+ {
+  "name": "Shopify 交易",
+  "label": "小林 · 同一家店",
+  "q": "近 30 天付过两单，需要先做画像吗？",
+  "intro": "这个例子统计发生过付款的不同订单。假设身份和付款来源可信。退款后的净有效订单需要另算。",
+  "heads": [
+   "已知实付单",
+   "窗口覆盖",
+   "至少两单"
+  ],
+  "steps": [
+   [
+    "点击去结账",
+    "只有跳转记录，尚无完整支付来源。",
+    "未核实",
+    "不完整",
+    "未知",
+    "可以解释购买兴趣，不能报告零购买，更不能宣称订单已付。"
+   ],
+   [
+    "收到订单 A",
+    "已获取窗口完整的可信付款信息，只有订单 A。",
+    "1 单",
+    "完整",
+    "不符合",
+    "这时才有依据判断未达两单。"
+   ],
+   [
+    "订单 B 重发",
+    "第二单付款，B 的同一条通知又来了两次。",
+    "2 单",
+    "完整",
+    "符合",
+    "按来源、店铺和订单号去重。品牌可直接筛选，无需先建立活跃度维度。"
+   ],
+   [
+    "B 全额退款",
+    "订单 B 之后全额退款。",
+    "2 单",
+    "完整",
+    "仍符合",
+    "按发生过付款仍是两单，按当前净有效订单只剩一单。两种口径要分开显示。"
+   ],
+   [
+    "A 滚出窗口",
+    "A 超过 30 天。B 仍在窗口内，已全额退款。",
+    "1 单",
+    "完整",
+    "不符合",
+    "即使没有新交易，旧订单也会移出窗口。此时净有效为零。"
+   ]
+  ],
+  "first": 2,
+  "flow": [
+   [
+    "收到变化",
+    "保留签名核实后的付款、取消及退款变化，附来源订单号。",
+    "购物车、清单勾选、CTA 和跳转分别记录，不入付款计数。",
+    "收到通知时"
+   ],
+   [
+    "对齐身份",
+    "确认品牌、店、个人和订单版本。",
+    "订单号仅在来源范围内唯一。旧消息不能覆盖新退款。",
+    "每次处理"
+   ],
+   [
+    "保存事实",
+    "分别记付款发生、后续修订、收到时间和来源覆盖。",
+    "现有积分关联订单只覆盖部分路径，不能视为所有交易。",
+    "建议逐次入账，按日对账"
+   ],
+   [
+    "直接筛选",
+    "在 30 天窗口内数不同的已付款订单。",
+    "若复用频繁才保存统计。到期、退款、补录均重新判断相关规则。",
+    "查询时或变更与窗口到期时"
+   ],
+   [
+    "提供使用",
+    "品牌可以看历史实付和净有效两个数字。",
+    "复购和商业效果报告须同时说明退款、覆盖和统计时间。",
+    "P0-B 筛选，P1 效果验证"
+   ]
+  ],
+  "existing": "hommio_purchase_intent 和 hommio_purchase_delivery 支持出站、订单通知就绪和部分积分路径。hommio_attribution_report 是期间汇总。",
+  "next": "仅在缺可靠原始订单源时引入 hi.order_revision，保留来源修订。hi.rule 和 hi.evaluation 支持按条件筛选。hi.feature 只在有必要时存统计。",
+  "api": "现有 /purchase-intent、订单主题及积分处理。完整交易同步和新增筛选均待核权与验收。",
+  "review": "复购人群采用哪种购买口径？",
+  "pick": "保留两种。历史行为看曾实付，经营分群默认看净有效，明确全额退款、部分退款及取消规则。"
+ },
+ {
+  "name": "Shopify 商品",
+  "label": "品牌商品 · 同款不同规格",
+  "q": "清单写了冷萃，就能推荐某瓶商品吗？",
+  "intro": "品牌可能有多种冷萃。把文字理解成品类和选出一个能买的商品，是两个不同的判断。",
+  "heads": [
+   "识别的品类",
+   "可核实规格",
+   "当前动作"
+  ],
+  "steps": [
+   [
+    "只有名称",
+    "卡上出现 Cold Brew，尚无匹配的品牌商品。",
+    "冷萃咖啡",
+    "未知",
+    "保留需求",
+    "可以统计品类需求，不强行指定 SKU 或假设购买品牌。"
+   ],
+   [
+    "同步目录",
+    "同店有原味和香草两种规格，尚未核实是否可售。",
+    "冷萃咖啡",
+    "2 种",
+    "候选待核",
+    "两种规格均可进入候选。相似度不能代替库存或销售资格。"
+   ],
+   [
+    "通过筛选",
+    "原味可售，香草已下架。",
+    "冷萃咖啡",
+    "1 种可售",
+    "可推荐原味",
+    "这是未来 P1 的候选示意。是否实际看到、点击、下单分别记录。"
+   ],
+   [
+    "信息过期",
+    "不能确认价格或库存，商品可售状态已过期。",
+    "冷萃咖啡",
+    "待核实",
+    "暂不承诺",
+    "仍能维护清单。缺供给不等于没有需求，不能承诺有货或优惠。"
+   ]
+  ],
+  "first": 1,
+  "flow": [
+   [
+    "读取目录",
+    "从授权店铺读取商品、规格及集合等目录信息。",
+    "同一外部编号在不同店铺不能混用。",
+    "授权后初次同步，按日任务"
+   ],
+   [
+    "整理商品",
+    "保留来源 ID、版本和审核过的属性。",
+    "不确定的口味或分类留待确认，人工核准优先。",
+    "商品变化后处理"
+   ],
+   [
+    "理解需求",
+    "能用规则或字典确认的先直接匹配。",
+    "必要时才用模型理解文本，保留来源、版本和不确定性。",
+    "新内容或版本变化时"
+   ],
+   [
+    "寻找候选",
+    "按品牌和店过滤，结合关键词与向量检索商品或内容。",
+    "P0-A 对照检索，不改变原页面排序。",
+    "索引按变更更新，查询时召回"
+   ],
+   [
+    "提供使用",
+    "行动前复查可售性、价格和渠道。",
+    "P1 才验证推荐和实际结果，失败保留原清单与入口。",
+    "展示或跳转前复核"
+   ]
+  ],
+  "existing": "hommio_product 保存品牌渠道下的商品。hommio_shopify_catalog_sync 记录同步任务状态。生产调度每 5 分钟检查到期店铺，不代表每 5 分钟重拉全部目录。",
+  "next": "hi.object、hi.variant、hi.attribute、hi.offer 区分商品、规格、属性与供给。hi.document 和 hi.embedding 服务检索；推荐决策与反馈独立保存。",
+  "api": "现有 Shopify 授权与目录后台服务。推荐候选、重排、曝光归因按 P0-A 和 P1 分阶段验证。",
+  "review": "商品匹配不确定时，品牌希望看到什么？",
+  "pick": "明确区分品类需求、已匹配规格和当前可售。宁可显示暂未匹配，也不虚构具体商品。"
+ }
+];
+const get=id=>document.getElementById(id);
+let current=0;
+function el(tag,txt){let node=document.createElement(tag);node.textContent=txt;return node}
+function buttons(id,words,handler){
+ get(id).replaceChildren(...words.map((w,i)=>{const b=el("button",w);b.type="button";b.prepend(el("i",String(i+1).padStart(2,"0")+" "));b.onclick=()=>handler(i);return b}))
+}
+function active(id,i){Array.from(get(id).children).forEach((b,k)=>b.setAttribute("aria-pressed",String(k===i)))}
+function stage(i){
+ const doc=cases[current],row=doc.steps[i];active("states",i);get("action").textContent=row[1];
+ get("results").replaceChildren(...doc.heads.map((h,k)=>{const d=el("div","");d.append(el("span",h),el("b",row[k+2]));return d}));
+ get("meaning").textContent=row[5]
+}
+function go(i){
+ current=i;let doc=cases[i];active("topics",i);
+ for(let id of ["q","label","intro","existing","next","api","review"]) get(id).textContent=doc[id];
+ get("pick").textContent="建议先采用　"+doc.pick;
+ get("pending").textContent="待确认　"+(i+1)+" / "+cases.length;
+ buttons("states",doc.steps.map(r=>r[0]),stage);stage(doc.first);
+ get("rows").replaceChildren(...doc.flow.map((row,k)=>{const d=el("div","");d.className="row";const b=el("b",row[0]);b.prepend(el("em",String(k+1).padStart(2,"0")));d.append(b,...row.slice(1).map(s=>el("span",s)));return d}))
+}
+buttons("topics",cases.map(x=>x.name),go);go(0)
+</script></body></html>

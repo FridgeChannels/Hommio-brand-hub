@@ -6,15 +6,42 @@ export function containsPrivateQuikrDetails(text: string) {
   return /[^\s@]+@[^\s@]+\.[^\s@]+|(?:\d[ -]?){9,}|(?:order|tracking|confirmation|code|订单号|验证码)\s*(?:(?:number|id|is)\s*)?[#：: -]*[a-z-]*\d{3,}/i.test(text);
 }
 
+export type QuikrTrace = {
+  rule?: string;
+  ruleIntent?: string;
+  ruleAction?: string;
+  model?: string;
+  modelName?: string;
+  modelIntent?: string;
+  used?: "rules" | "model_and_guide";
+};
+
 // The interpreter receives only the question. The local guide owns every fact and destination.
-export async function matchQuikrGuide(body: string, entries: QuikrDocumentEntry[], text: string, key?: string, send: typeof fetch = fetch) {
+export async function matchQuikrGuide(body: string, entries: QuikrDocumentEntry[], text: string, key?: string, send: typeof fetch = fetch, trace?: QuikrTrace) {
+  const observe = trace && ((rule: string, ruleIntent: string, ruleAction: string) => {
+    Object.assign(trace, {rule, ruleIntent, ruleAction});
+  });
+  if (trace) trace.used = "rules";
   if (containsPrivateQuikrDetails(text)) {
+    observe?.("private_input", "unknown", "verify_on_brand_site");
+    if (trace) trace.model = "privacy_guard";
     return {found:false, result:null, results:[], autoNavigate:false, cancelApiCalled:false,
       explanation:"Use the brand’s account or order tracking page to verify these details."};
   }
-  const local = searchGuide(body, entries, text);
-  if (local.found || !key?.trim() || !entries.length || local.explanation !== "I couldn’t find that in this brand’s guide.") return local;
-  if (/@|\b(?:address|password|credit card|email|verification code|phone number|order number)\b|https?:|\d{4}|\b(?:no|not|never|without|except|allergic|allergy|cure|treat|diagnose)|n['’]t\b|[<>≤≥]|\d|不要|过敏|治疗/i.test(text)) return local;
+  const local = searchGuide(body, entries, text, observe);
+  if (local.found || local.explanation !== "I couldn’t find that in this brand’s guide.") {
+    if (trace) trace.model = "not_needed";
+    return local;
+  }
+  if (!key?.trim() || !entries.length) {
+    if (trace) trace.model = !key?.trim() ? "not_configured" : "no_candidates";
+    return local;
+  }
+  if (/@|\b(?:address|password|credit card|email|verification code|phone number|order number)\b|https?:|\d{4}|\b(?:no|not|never|without|except|allergic|allergy|cure|treat|diagnose)|n['’]t\b|[<>≤≥]|\d|不要|过敏|治疗/i.test(text)) {
+    if (trace) trace.model = "input_guard";
+    return local;
+  }
+  if (trace) trace.modelName = OPENROUTER_CHAT_MODEL;
   try {
     const reply = await send(OPENROUTER_CHAT_URL, {
       method: "POST", signal: AbortSignal.timeout(8_000),
@@ -31,18 +58,36 @@ export async function matchQuikrGuide(body: string, entries: QuikrDocumentEntry[
         } } },
       }),
     });
-    if (!reply.ok) return local;
+    if (!reply.ok) {
+      if (trace) trace.model = "http_error";
+      return local;
+    }
     const json = await reply.json() as { choices?: { message?: { content?: string } }[] };
     const choice = JSON.parse(json.choices?.[0]?.message?.content ?? "{}");
+    if (trace) {
+      trace.model = "unusable_output";
+      if (["search","support","subscription","tracking","none"].includes(choice.intent)) trace.modelIntent = choice.intent;
+      if (choice.intent === "none") trace.model = "abstained";
+    }
     if (choice.intent === "search" && typeof choice.query === "string" && choice.query.length <= 160 && keepsSearchTerms(text, choice.query) && !/\d/.test(choice.query)) {
       const grounded = searchGuide(body, entries.filter(e => e.source === "product" || e.source === "campaign"), choice.query);
+      if (trace) {
+        trace.model = grounded.found ? "used" : "no_confirmed_match";
+        if (grounded.found) trace.used = "model_and_guide";
+      }
       return grounded.found ? grounded : local;
     }
     if (["tracking","support","subscription"].includes(choice.intent)) {
       const item = entries.find(e => e.id === "shortcut:" + choice.intent && e.url);
       const route = item && { id: item.id, title: item.title, url: item.url, source: item.source };
+      if (trace) {
+        trace.model = route ? "used" : "destination_unavailable";
+        if (route) trace.used = "model_and_guide";
+      }
       if (route) return { ...local, result: route, results: [route], found: true, explanation: "Continue on the brand’s site. You may need to sign in." };
     }
-  } catch { /* The local guide remains usable on timeout or malformed output. */ }
+  } catch (error) {
+    if (trace) trace.model = error instanceof SyntaxError ? "invalid_response" : "request_failed";
+  }
   return local;
 }

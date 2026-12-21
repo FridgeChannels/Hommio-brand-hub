@@ -1,6 +1,11 @@
 # 品牌后台库表
 
 2026-12-17 · Quikr 商品优惠。已有 `hommio_shopify_coupon_display.display.quikr` JSON 子项保存 Shopify 同步时核实的范围、商品 GID 与门槛。按品牌和 DTC 渠道，通过 `hommio_coupon.id` 或 `fc_coupon_assignment.campaign_id` 关联券，再由当卡可见的 `hommio_product.external_id` 映射到 `id`。不增表或列。
+- 2026-12-18 H04。本机工程卡双浏览器实测手填新增、重复、改名和旧修订冲突。4 笔分别关联 1、0、1、0 个业务子操作。另一次丢回执从原号恢复，实际增量 1 条。品牌页面 Vanilla 匹配卡 1 张。 [双设备操作与逐笔证据](intelligence/2026-12-17/p0a-list-submit.md)
+
+- 2026-12-18 H06b。工程卡 Quikr 手输原话与已提交原音通过浏览器、原件库和私有 Storage 逐笔对账；取消未发送，原件重投不重复。录音已收与转写结果分开，来源始终归卡。 [本机原件与实证](intelligence/2026-12-17/p0a-quikr-original.md)
+
+- 2026-12-18 H03b。本机登记卡登录只取店内 Customer ID。Klaviyo 成员由同店、同人、有效双 ID 依据和用途核验，品牌受众估算切换到同一依据。服务角色读得 VIP；同卡两人、撤销及过期按未知处理。合成数据已回滚。真店依据来源、品牌页面非空数及上线兼容待验。 [身份与成员实证](intelligence/2026-12-17/p0a-identity-evidence.md)
 
 2026-12-04 的 [Hommio V1.1 数据库与菜单手册（Word）](Hommio-V1.1-数据库与菜单手册.docx) 可按菜单或完整表名查阅。只读核对共享库 `fridgechannel` 的 `public` 目录后，确认本手册涉及的 56 张 `hommio_` 业务表、1 个社区视图和 61 张复用或历史依赖表已存在。另有 6 张受众分组表和 1 张 Hommio 菜谱阅读计时表仅见于仓库迁移，逐表用途与受影响的功能见手册第 12 章。
 
@@ -1395,3 +1400,149 @@ AI 草稿在模型调用前用 creation_key 预留，result.reserved 保存首�
 2026-12-18 · F09 / S06 优惠券发放提示。登录品牌的 /api/admin/coupons/inventory 由 hommio_coupon.campaign_id 关联同品牌 fc_coupon_campaign 的 distribution_mode、status、starts_at、ends_at，分页只取 fc_coupon_code 的 campaign_id、usage_mode、status、expires_at。counts 仍表示可分配券码数。issues 按 hommio_coupon.id 返回已核实的发放障碍，区分未关联、发放未开启、无记录、已过期、已使用或分配、停用、模式不符及混合不可用。非空池且有正数 claim_limit 时仅统计对应 fc_coupon_assignment 中 assignment_reason 为 hommio_points_unlock 的记录，达到上限时显示限制。读取不完整不报库存为零。不返回原始券码、顾客或分配记录，不新增写入或迁移。
 
 2026-12-18 · F09 券码入库。迁移 20261218060944_hommio_shopify_coupon_inventory。服务端的 hommio_import_shopify_coupons 为明确选择的新折扣插入未启用的 hommio_coupon，并在同一事务调用 hommio_refresh_shopify_coupons。刷新按品牌、渠道、券 ID、Shopify 折扣 ID 及 campaign_id 对齐 hommio_coupon、hommio_shopify_coupon_display、fc_coupon_campaign。只有完整的真实券码响应才更新 fc_coupon_campaign.shopify_usage_limit、once_per_customer、distribution_mode 以及 fc_coupon_code 的 code、shopify_discount_node_id、shopify_redeem_code_id、usage_mode、status、expires_at 和新增的可空 shopify_sync_block。该字段仅在 Shopify 自动停发时记录 removed（当前码清单缺失）或 spent（已达上限或单次码已使用），使后续恢复可与手动停用区分。共享码的发放上限独立统计 fc_coupon_assignment 全部发放，积分领取上限仍只计 hommio_points_unlock。已发放、核销和积分记录不在写入范围。SQL 调用仍限 service_role。旧客户端不含 inventory 时只刷新展示和状态。
+### 2026-12-16 · Shopify 新店工作区和商品来源
+
+生产启用 `SHOPIFY_PUBLIC_INSTALL_WORKSPACES=1` 后，预设映射之外的 Shopify 发起安装经签名、同浏览器回调及只读授权验证。店铺未绑定且商家确认建立独立工作区时，服务端按应用编号和 Shopify Shop GID 派生专属内部标识，将应用、店铺域名和 GID 保存到 Supabase Auth 受管 `app_metadata.hommio_shopify`。沿用 `customer.auth_user_id` 关联该身份，保存 DTC 品牌的 `nickname/status/product_line`。已有普通账号不能通过店铺联系人邮箱取得工作区。复访核对受管身份和新授权的 Shop GID。原有人工账号继续登录确认。
+
+`customer_shopify_config` 和 Vault 沿用上文的归属和条件写入。撤销后应用编号、Shop GID 均为空的同店重连按旧空值校验。首次绑定或重连后按当前品牌与店铺启动商品同步。后台 Products 对照本品牌有效 `shop_domain` 与 `hommio_product.quikr_source`，已知外店来源和已撤销店铺的 Shopify 行从列表中剔除，同店归档商品仍可见。保留数据库历史记录。
+
+**2026-12-17 · Intelligence 候选与现有清单的边界。** 正式购物清单继续以 `hommio_list_item` 持有当前条目，`hommio_list_operation` 持有已提交操作，`hommio_dimension_value` 的 `shopping_ingredient` 保存待购名称集合。候选 `hi.list_delta` 提供逐项历史，`hi.feature` 提供可解释的卡级待购条数。本轮只更新文档候选，公共表和现有业务合同沿用现行迁移。[同卡双设备的逐步写表、读回及验收](intelligence/2026-12-17/shared-list-acceptance.md)。
+
+**2026-12-17 · 手填收件。** 文档候选 `hi.receipt` 增补手填来源，`hi.list_delta` 对该来源只接受有真实操作号的 add/edit。原件以提交号追溯，品牌计数只用生效变化。现有公共购物操作的请求绑定信息仍是后续适配需求。[回执与兼容条件](intelligence/2026-12-17/list-submission.md)。
+
+**2026-12-17 · 清单事务设计与实库核对。** 现库卡解析、清单读取、单项和批次写入函数体已与迁移比对；现有批次父记录只保存 expected/changes，受控新版的请求绑定与子号映射属 P0-A 适配。目标库尚无 `hi`。[事务定案、目录及验收](intelligence/2026-12-17/list-server-transaction.md)。
+
+**2026-12-17 · 清单取证。** 已记录现库角色目录。候选 V2 父 JSON 明确记录指纹版本、范围和真实子项序号，私有服务终态固定 result。品牌统计发布前核对应捕获的公共子操作，原业务库表未改。[字段与验收查询](intelligence/2026-12-17/list-drill.md)。
+
+- 2026-12-17 · H02-S 的 sync_batch、membership_batch、membership、member_change 与来源活动引用沿用候选物理设计。以批次证明和个人证据区分缺席、否定与未知，现有成员缓存保留原用途。 [小陈的受众判定与证据](intelligence/2026-12-17/campaign-audience-eligibility.md)。
+
+- 2026-12-17 · H02-S 物理设计差额。external_campaign_version 需将 source_archived 与 source_state 独立记录；候选 content_publication 将批准时的来源活动、受众、消息与本地 object_revision 绑定。收紧和曾归档可从该基线后的来源历史重建。两项为待整合候选，公共业务表与目标库未变。[来源改版、审批与停显验收](intelligence/2026-12-17/campaign-banner-revisions.md)
+
+- 2026-12-17 · H02-S 已合入 hi.external_campaign_version.source_archived 与 hi.content_publication。本站市场、来源店、三个来源版本以及公共活动/本地快照通过复合外键关联；目标库缺活动三列唯一键，候选公共前置已补。实库结构未改。 [候选物理 SQL 与两种提交顺序](intelligence/2026-12-17/publication-race.md)
+
+- 2026-12-17 · H02-S 候选 sync_batch 的任务代次及完整进度读取按连接、流和固定过滤范围隔离。完整点查可没有水位，源证据与全批覆盖分别采用。[水位、迟到与过期](intelligence/2026-12-17/klaviyo-sync-progress.md)
+
+- 2026-12-17 · H02-S 点击以 hi.receipt / receipt_use / fact 留证；hi.delivery 的稳定账号幂等、审批映射、逐尝试历史、受理时间和独立查证时间列入 P1 候选物理差额，55 表候选稿未变。 [小陈点击的入库、回传与证据](intelligence/2026-12-17/klaviyo-banner-click.md)
+
+- 2026-12-17　H02a/G/S 候选补充。既有 55 张 hi 基表另有 P1 映射、投递与尝试三表；商品来源单列无法限制范围类型，补[后置店类型复合外键](intelligence/2026-12-17/candidate-product-scope-post.sql)。子分区按批准月份预建。[逐表权限及恢复](intelligence/2026-12-17/exit-object-matrix.csv) · [退出评审](intelligence/2026-12-17/phase0-exit.md)。上述候选尚未安装。
+
+- 2026-12-17　H02-G/T 本机 PostgreSQL 17.6 与 vector 0.8.0 已运行。40 项实库检查通过，真实旧清单 RPC 已覆盖。REST 冲突超时，专用 API 已停止；完整 Supabase 行为仍待验证。[设计总册](intelligence/2026-12-17/schema-handbook.md) · [本机验收](intelligence/2026-12-17/local-parity.md)。
+
+- 2026-12-17　本机购物逐项与批次函数采用 PT409 表示永久业务冲突。表字段及索引未变。购物条目与操作流水按真实提交增加；受众快照按卡去重，五次已提交行为对应 5 父、5 子。 [购物冲突与品牌读回](intelligence/2026-12-17/local-list-readback.md)。
+
+## 2026-12-17 · 本机登记卡的 Quikr 轮次
+
+H02-T 在原 public.hommio_event.properties 中增加本机隔离合同，沿用 id 主键和服务端核定的 customer_id、channel、sn。新增的 quikr_turn_input 和 quikr_turn_reply 记录客户端事实。服务端实际处理时给原 quikr_search 增加 turn_id 和 intent_trace，quikr_open 支持 turn_id。读取时先限定品牌、渠道、卡与窗口，再关联 turn_id。旧事件继续用原字段解释。客户端来源、模型来源及规则版本不能相互替代。这一轮无数据库迁移。[字段、更新时机与用途](intelligence/2026-12-17/quikr-trial-intent.md#负责人追加授权后的本机实现)
+
+- 2026-12-17　P0-A H06a 同一香草商品双位置采集已在本机实现和验收。10 个真实动作 ID 与库逐一相符，同 ID 重投无重复。源表可复算卡群；品牌页面已读回汇总，动态成员、可靠离线重送和生产部署仍待实施。 public.hommio_event 复用 id、customer_id、sn、channel、name、occurred_at、properties。位置写入 placement、view_id、position、content_version；购物车写入 cart_id、variant_id、sequence、quantity_before/after。[合同与验收](intelligence/2026-12-17/p0a-commerce.md)
+
+- H06a 本机。购物车链接实际触发后提交 checkout_started，public.hommio_event 使用事件 ID、卡 SN 及 properties.entry、line_count、unit_count。付款归因复用签名通知和 hommio_purchase_intent（仅满足积分条件的订单）。嵌入式测试已验，持久隔离库待对账。Quikr 原件按品牌保留，外部同步与身份匹配按无联系方式边界实施。[验收与证据](intelligence/2026-12-17/checkout-payment.md)
+
+- P0-A 2026-12-18 本地。月报以 public.hommio_event 的 customer_id、channel、occurred_at、sn、name 和 properties.source/entry 核对结账发起。fc_coupon_assignment 的共享券分配只按品牌、券码、店内 Customer ID 查唯一结果；fc_coupon_redemption 新的订单核销请求省略 customer_email 与 raw_order。既有列保留。[工程实证](intelligence/2026-12-17/p0a-production-parity.md)
+
+- 2026-12-18 P0-A H04。两浏览器同卡勾选、反选、删除已对账，序号 22–24，Vanilla 匹配 1 张卡，付款及已关联订单数均为 0。首批 12 个已有条目（11 项待购）与后续真实操作分开；预留 25–36 后双端可继续改，完成基线无重复。特征发布及生产仍待验。 [业务与验收证据](intelligence/2026-12-17/p0a-list-batch.md)
+
+- H04 本机冷萃五步的业务条数为 1、2、1、0、1，品牌目录有冷萃后受众实读为 1、1、1、0、1 张卡。序号 81–86 由用途与增量独立复算；勾选、反选和删除的规范子事件另已逐号验收。 [双设备、品牌目录与回放](intelligence/2026-12-17/p0a-list-batch.md#冷萃五步与品牌目录)
+
+- H07 已在本机落下首条卡级历史特征 open_item_count=11，关联 1 份完整清单及 12 份条目依据；重复计算、空清单、过期条目、撤权与跨品牌均经验收。当前值及品牌画像入口待验。 [计算与独立读回](intelligence/2026-12-17/p0a-list-batch.md#首条卡级历史特征)
+
+- P0-A H07 本机工程卡待购总数已自动发布。真实提交从 15 到 16，序号 89，未追平及来源缺失返回未知，独立授权管理员能在 Analytics 按卡读到来源与时间。仍待商品级映射、其他画像与规模恢复验收。 [当前值、故障与品牌实读](intelligence/2026-12-17/p0a-card-evidence.md)
+
+- H05 两件工程商品已绑定已知测试店并生成首个画像修订，消费者与品牌目录实读名称和标价一致。旧唯一键仍限制同品牌跨店同号；投影前可硬删的独立商品，投影后实得 23503。生产放行前待解决，库存、币种、人工复核与规格仍待验。 [两端读回与删除影响](intelligence/2026-12-17/p0a-product-observation.md)
+
+- H05 本机修复商品硬删除。原品牌目录 1→0→1，卡详情 200→404→200，同 UUID 与外部号重建生成新对象；旧规格历史保留。八张关联表空库恢复并通过回归。还原库内四列键可隔离两店同号，旧三列写法实得 42P10。活动试卡库未切换多店唯一键。 [本机现行设计与证据](intelligence/2026-12-17/p0a-product-lifecycle.md)
+
+- H05 候选日更以已锁定店铺绑定、hi.scope 和 hommio_product.source_scope_id 限定商品读写、同步计数和缺席归档；旧单店兼容路径及换店处理已在恢复库验证。活动试卡库现行唯一键仍为品牌、渠道、外部商品号。[范围与结果](intelligence/2026-12-17/p0a-shopify-stores.md)
+
+- H05 本机手动商品导入。hommio_import_shopify_catalog 校验并锁定 customer_shopify_config.updated_at，通过 hi.scope 确认 hommio_product.source_scope_id，并在同一事务刷新 hommio_product_list 与 hommio_product_list_item。服务角色可调用，试卡库旧三列约束仍在。[真实 HTTP 与还原库双店验收](intelligence/2026-12-17/p0a-shopify-manual.md)
+
+- H05 已安装本地候选。hommio_dtc_catalog_editor 读取绑定及行版本，hommio_edit_dtc_catalog_product 同事务编辑并刷新精选；原 hommio_save_amazon_catalog 继续核验卖家账号、市场与快照时间，以店铺范围和原商品外部号保存与归档。[实体关系与实证](intelligence/2026-12-17/p0a-catalog-edit-and-amazon.md)
+
+- H06a 本机 commerce.catalog 复用 hi.route；hommio_card_catalog_products 按登记卡核对店与商品，hommio_record_card_catalog_event 在确认来源时向 public.hommio_event 写入 properties.store 及 external_product_id。当前或历史路由不能明确归属时按规则停止商品交付。[依据、兼容与重试](intelligence/2026-12-17/p0a-card-commerce-store.md)
+
+### P0-A 共享卡商品行为（隔离库）
+
+H06a/H06-H/H07 本机共享卡商品动作已从正常页面验到品牌后台。香草 10 笔、可可曝光 2 笔，共 12 个收据、24 条用途及 12 条分析事实。旧卡缺适用依据显示未知。 [本机验收](intelligence/2026-12-17/p0a-commerce-purpose.md) 原事件通过登记卡路由和来源定义核实店铺。hi.receipt 按源动作收件，hi.receipt_use 逐用途留证，hi.fact 引用动作时可知的 hi.object_revision。hi.usable_commerce_fact 随读随核许可。品牌通过受限的 hommio_commerce_evidence_by_sn 读取共享卡过去 720 小时的正次数。工程卡、后台函数及合成依据仅在本机装入。
+
+- 2026-12-18 H06a 两笔独立演示订单经 4180 验签与隔离库入账。品牌实读已付款 1、全额退款 1，重投新增 0；撤权返回未知，未关联购买积分或试卡。 hi.connection、hi.capability 和 hi.definition 控制订单级收件；hi.receipt、hi.fact 分别保留获知时间和最小化的来源快照。个人用途、金额、跨期和恢复待验。[两单端到端与回归](intelligence/2026-12-17/p0a-order-report.md)
+
+- 2026-12-18 H03b/H06-H/H07 同店两笔订单中，已核验的工程画像只读到已付款 1 笔，访客退款留在店铺报表。连续续期、断档、撤权、重复归属、访客更正和旧状态回退已在本机复验。 品牌订单接口支持可选 subjectRef，使用店铺与个人分开的用途依据和原始订单版本，按需读取。 [逐项验收](intelligence/2026-12-17/p0a-person-orders.md)
+
+- 2026-12-18 H06a/H09 本机演示订单 74001709 总额 USD 35.50，成功退款 USD 7.25，退款行 5092 对应商品 90172 数量 1。订单域 11 表恢复及四组回归通过。 hi.shop_order_amount 按收据增加金额依据和获知时间，按币种及成功交易计数。品牌订单 GET 支持 orderRef，指定 subjectRef 时另核个人用途。全系统恢复与生产仍待验。 [逐项证据](intelligence/2026-12-17/p0a-order-amounts.md)
+
+- P0-A 本机清单商品需求。`hi.list_product_label` 以品牌、渠道、店、商品修订、含义、名称摘要和审核版本定位；多条别名可并存。`hi.list_label_review` 选最新审核，`public.hommio_list_product_demand` 只计当前唯一店路由及已获准完整清单。 [字段、外键、索引与权限](intelligence/2026-12-17/p0a-list-product.sql) · [证据](intelligence/2026-12-17/p0a-list-product.md)
+
+- 2026-12-18 H05/H06-H/H07 清单商品审核历史已按真实时间边界核验。工程卡三条试验条目在 11 个时点重算通过，序号 91 有原动作、没有单独发布的画像。重复并发批准只留一个有效版本，含并发试验在内的 10 行审核历史已恢复。其他拼写与多商品竞争的通用历史读回待验。 内部读取函数 hi.list_label_reviews_at 以店、可用与审核时间核对当时可知的最近版本。 [验收](intelligence/2026-12-17/p0a-list-product.md)
+
+- 2026-12-18 H05/H06-H/H07 卡级商品历史已在本机按 9 次品牌页面读回验证。清单 96 的 18 条旧待购缺名称摘要；新基线 116、真实动作 117–118 可区分大小写／空格、同名歧义与撤下。撤权、旧预留和预留后改名通过回滚测试；五种桌面配置历史查询 46–47 ms。 字段 hi.list_delta.after_label_key_v1；品牌 GET list-demand 的 cardSn 与 asOf 成对传入。 [本机证据](intelligence/2026-12-17/p0a-list-name-history.md)
+
+- 2026-12-18 H03a 本机 3 张可比登记卡的单卡与批量活跃时段全部不同。统一按美东分时后回滚对照差异为 0，16 个边界通过。130 条旧口径合格开卡均缺环境标识，其中演示品牌 109 条。限定对照已验，正式来源、去重及分母仍待验。 [本机影响](intelligence/2026-12-17/p0a-open-period.md)
+
+- 2026-12-18 H03a 普通登记卡开卡，本机两次真实打开、2 张来源收据、4 项用途、1 张夜间卡。重投及客户端自报正式均未加数；旧来源、零分母、收据写入失败、撤权及正式模式回滚通过。原 Banner 夜间 2 张与获准演示夜间 1 张已对账。 复用 public.hommio_event、hi.receipt、hi.receipt_use 与既有授权／路由；本机品牌 GET evidence 的 view=opens 支持按卡或汇总。 [逐项验收](intelligence/2026-12-17/p0a-open-origin.md)
+
+- 2026-12-18 H03a/H06b 本机同张工程卡从搜索和菜单分别打开券包，再从目录打开香草商品。五条事件逐 ID 对账；只有直接打开已返回结果计入搜索跳转。品牌本月演示读数 3/6，五种桌面设置冷开 151–413 ms、切换 79–96 ms。 复用 public.hommio_event.properties；quikr_open.entry 区分 search_result、shortcut、expanded_catalog、unlinked_result；直接结果带 search_id，展开商品只带 parent_search_id，两者互斥。旧无 entry 记录保留。 [本机逐笔证据](intelligence/2026-12-17/p0a-quikr-jump.md)
+
+- 2026-12-18 H06b 普通 DTC 积分问卷。新工程卡实答 Vanilla 获 4 分，品牌提交卡数 2→3，答卷与当时两个选项逐事件核对。改题、重投、题版表被锁及两表空库恢复已验。 新增候选 hi.survey_form_version（品牌题版）、hi.survey_submission_form（完成事件到题版）；复用原答卷、完成事件、积分事务。生产未部署。 [实证](intelligence/2026-12-17/p0a-survey-form.md)
+
+- 2026-12-18 H06b 普通 DTC 问卷已在本机从卡级答卷验到审核声明。逐 ID 验证 1 份来源、2 项用途；品牌页面五个时点读回未知→vanilla→未知→vanilla_flavor→vanilla_flavor。另一品牌 404，登出 401，撤权后历史隐藏。六表空库恢复通过。 新增候选 hi.survey_answer_source；沿 hi.receipt/use、hi.question_map（保留修订与审核人）、hi.job/run、hi.evidence、hi.survey_proof 关联。旧映射唯一键在本机替换为当前版本唯一。原答卷、事件和积分结构保留。 [本机验收](intelligence/2026-12-17/p0a-survey-declarations.md)
+
+- 2026-12-19 H06b 工程卡实际提交两种口味和 4/5，一次获 2 积分，1 个事件、1 份收据、2 道答复。品牌页面先读到部分审核的可可，再读到同题的香草和可可；评分保留整数及量程。13 项授权续期与历史边界回归通过。 hi.survey_choice_inputs 合并问卷题型验证，hi.evidence.value_json 对评分存整数，hi.survey_proof 保留每个获准选项。hi.survey_analysis_permission 对收据原授权逐版核对当前使用资格。 [逐笔验收](intelligence/2026-12-17/p0a-survey-typed-renewal.md)
+
+- 2026-12-19 H06b 社区收藏在两设备同卡实测。收藏和取消各 1 笔事件，两份收据各含服务及分析用途。品牌实读曾收藏 1 张、当前收藏 0 张、收藏后取消 1 张；迟到重投保持取消，原关系 0 行。 public.hommio_community_save 是当前关系；hi.community_save_operation 是隔离操作台账；真实翻转写 public.hommio_event、hi.receipt 和 hi.receipt_use。当前状态与已核验最后动作不符时返回未知。 [实证](intelligence/2026-12-17/p0a-community-save.md)
+
+- 2026-12-19 H06b 普通食谱目录和积分沿用原表。隔离工程卡的两个阅读事件进入 hommio_event；hi.receipt 按 store、environment、source_kind、view_id、revision 去重，通过 origin_action_ref 对账，hi.receipt_use 保存获准用途。品牌按卡和授权连续区间读取。没有新增业务表。 [食谱逐事件及授权证据](intelligence/2026-12-17/p0a-recipe-read.md)
+
+- 2026-12-19 工程候选 hi.list_delta.recipe_additions_v1 为可空 JSONB，依原收据、用途和变化授权读回。按批次保留新加入的来源食谱、已识别食材、份数与明确用量。旧行 NULL。public.hommio_list_item 与 public.hommio_list_operation 保留原表定义。 [食材来源实证](intelligence/2026-12-17/p0a-recipe-list.md)
+
+
+### 2026-12-19　同卡清单与食谱的用途依据
+
+本机候选 hi.permission 增加可空 JSONB source_bases，旧单来源保留原政策，source-set-v1 用来源政策键对应每一用途的依据 UUID；按历史时点及连续性校验。该字段仅在隔离环境安装，公开接口不变。 [工程记录与证据](intelligence/2026-12-17/p0a-purpose-set.md)
+
+
+2026-12-19 H07 本机 H07 候选保留 hi.feature 的发布授权。hi.evidence、hi.list_delta 和 hi.receipt_use 的来源授权按其实际版本校验，读回逐条检查连续性，历史按发布可见时点。清单快照不能覆盖食材明细的最后一次消费者操作。 [验收记录](intelligence/2026-12-17/p0a-list-renewal.md)
+
+2026-12-19 H07 hi.definition 的 household_stock 属性以 schema_spec.objectId 限定同店商品，复用 hi.question_map、hi.survey_answer_source、hi.evidence、hi.survey_proof。hommio_survey_declarations_by_sn 增加 stock 数组，核对最新正式提交及其证据，最多 336 小时，相互矛盾的映射保留未知。 [验收与证据](intelligence/2026-12-17/p0a-demand-states.md)
+
+2026-12-19 H07 复用 hi.subject 的 session 行、hi.receipt.session_id、hi.receipt_use、hi.utterance_source、hi.definition、hi.job、hi.run 和 hi.interpretation。来源主体为卡，解释的业务单位为会话，由收件外键约束。一次操作一份收件，每用途独立依据。当下有效期与历史收件保留期分开。 [工程实证](intelligence/2026-12-17/p0a-quikr-session.md)
+
+### 2026-12-19 · P0-A H08 隔离库的语义检索对照
+
+|物理对象|当前调用与数据责任|
+|---|---|
+|`hi.document`|一店、一对象修订、一语言和片段的一份审核文本，外键指向 `hi.object_revision`。保存生成规则、审核人、生效和失效时间、文本摘要及关键词。此次审核四个英文标题及一个食谱步骤。|
+|`hi.edge`、`hi.shadow_guidance`|审核某一版商品与某一版内容的明确关系，保留批准、来源、版本、到期和撤回。当前工程店没有把香草食谱确认为该商品的使用说明。|
+|`hi.shadow_product_document`、`hi.shadow_editorial_source`、`hi.shadow_document`|取数时复查活跃店、商品目录修订、品牌食谱发布渠道／内容摘要、分类修订及审核有效期。跨店展示和可售库存还需要各自的事实。|
+|`hi.model`|每店的离线模型登记，含提供方、系统及模型版本、编码规则、维数、距离、探针摘要和启停。探针摘要仅用于检出已知输出变化。|
+|`hi.embedding`、`hi.shadow_embedding`|永久输入仅为审核过的公共语料，按文档、内容摘要、模型复用；存储维数必须和模型一致。读取重新连接有效来源。当前工程模型使用 300 维。|
+|`hi.shadow_need_snapshot`、`hi.record_shadow_retrieval`、`hi.retrieval`|独立本机 worker 只读取当前会话获准且未解决的解释、实体及候选。落库时重验收件、模型、语料摘要和候选对象。唯一键为店铺范围、解释 ID、模型、策略和快照。保存对象排名、候选数、耗时和有效期。需求向量仅驻留在该次计算的内存中。|
+
+以上对象仅供隔离工程任务使用，业务角色没有直接读写授权。检索没有接入 For You、Quikr 消费者排序或购买资格判断。暂停本机 worker 即可停止生成结果；审核失效或模型退役后，当前有效语料视图自动隐藏有关记录。参见[实现与实证](intelligence/2026-12-17/p0a-h08-report.md)。
+
+2026-12-19 H06b 在同一工程卡会话先键入再购再提交原音，经私有文件确认后，品牌读到两轮、当前需求未知；待确认文件不计正式提交。重试、他设备、未转写及旧收据已逐笔核对。 新录音在同一 hi.receipt 上关联 session_id、archive 和 analysis 各自的 hi.receipt_use；本机私有 Storage 确认才写 hommio_event.quikr_voice_submitted，properties.transcription_state 记录 unavailable。档案、会话与音频解读分开核验。 [录音及会话证据](intelligence/2026-12-17/p0a-quikr-audio-session.md)
+
+2026-12-19 H06b/H09 单份原音二进制独立恢复完成。空卷有索引时授权下载 500；恢复原版本文件及两个存储属性后返回 200，9,703 字节逐字节相同，可解码；匿名读取 400。原实例保留。 [实证](intelligence/2026-12-17/p0a-audio-file-restore.md)
+
+2026-12-19 · H05/H06b/R1/B-RULE/B-CHANGE/B-INSIGHT 本机功能。原音复用 hi.receipt、utterance_source、receipt_use，单轮独立转写写 hi.job、run、utterance_transcript。按店卡群写 hi.card_group_version 与 hi.card_group_observation，读取有效清单和购物来源。商品画像读 hi.variant、attribute、offer。旧受众模板补齐。各入口、隔离实证与缺口见[本机功能评审](intelligence/2026-12-17/functional-review.md)。
+
+### P0-A 统一画像及注册卡试点增量
+
+安装顺序与相对路径固定于 [install.psql](../supabase/intelligence/p0a-v1/install.psql)。本增量复用现成基础表。hi.control、scope、route、subject 解析店、卡与开关；hi.permission 和 definition 约束授权来源及事件版本。hommio_p0a_observe 把动作 UUID、发生时间、visit、对象引用、operation、placement、quantity、turn、branch 和 intent 等允许字段写入 hi.receipt、receipt_use、fact。hi.p0a_readable_action 重核连续分析依据。hommio_p0a_original 另按 archive 写入加密原文或经核验的私有音频引用。hommio_first_profile 聚合滚动 720 小时行为并按时间与事件 ID 翻页；共享卡归人需要 receipt_attribution、binding、证明收据及个人用途，单个 Shopify 登录不能认领此前所有历史。商品复用规格、属性与报价合同。[P0-A 首版试用与逐项实证](intelligence/2026-12-19/p0a-first-release.md)。
+
+2026-12-20 P0-A 本机。沿用 hi.receipt、receipt_use、utterance_source、utterance_transcript、definition、job、run、interpretation。hi.fact 的 handler 与 intentDetail 描述前台路径，interpretation.payload 才是 HOMMIO 针对这句话的判断。离线转写完成或复取后按独立分析依据派发；重复收件不重复发布。v1 解释继续保留。[Quikr 逐轮独立分析与实证](intelligence/2026-12-20/quikr-integration.md)
+
+2026-12-20 · 首店包增加公共商品来源列和同品牌/渠道/店铺组合外键；每月 UTC 事实分区由 hi.ensure_first_store_partitions 维护。hi.receipt、receipt_use 和 fact 保存卡动作及用途，utterance_source 和 utterance_transcript 分别保存原件引用及最终转写，job/run/interpretation 保存独立分析。品牌画像再核店铺、卡代次、会话、用途、有效期，只显示最新一轮可服务的解释。卡群规则版本及变化写 hi.card_group_version 与 hi.card_group_observation。 [首店范围与验收](intelligence/2026-12-20/first-store-release.md)
+
+2026-12-20 · 首店结构已安装至 fridgechannel / PG 17.6，hi 目录共有 59 张表（含分区）；公共关联键 3 项、商品来源外键及私有原音桶已核准。 [生产实证](intelligence/2026-12-20/first-store-release.md)
+
+2026-12-20 · P0-A 普通动作沿用 hi.receipt、hi.receipt_use、hi.fact。候选采集函数仅向已启用卡返回按卡主体及绑定代次限定的 browserScope；浏览器随机标识、访问、商品列表横滑、赚券列表和单券可见、已保存食谱份数、购物车会话通过受限属性传递。线上仍执行上一版函数。 [首卡发布实证](intelligence/2026-12-20/first-store-release.md)
+
+2026-12-20 10:45 UTC · P0-A 首卡增量。设计、开发、限定测试、生产部署已完成。首卡同浏览器刷新及第二浏览器共 3 个访问、2 个浏览器，商品栏横滑 1 次、赚券列表打开 1 次、两张券分别曝光。七个 ID 在生产品牌读取路径核准。其余卡范围与原件授权保持原设定。食谱及购物车实卡逐笔验收、品牌登录页待验。 [发布与证据](intelligence/2026-12-20/first-store-release.md)
+
+P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签待品牌决定。已核正规格、请求与实际授予分离：首店设置与安装入口追加 profiles:write / events:write，其他工作区保留三项读取。新增断言先失败，四文件 21 项本地测试及类型检查通过。未部署、未改生产 customer_klaviyo_config.scopes，真实重新授权和外部读回待验。[候选属性与阶段状态](intelligence/2026-12-17/klaviyo-campaign-content.md#首店-klaviyo-profile-属性评审)
+
+### 首店 Klaviyo 来源 Banner（本地候选迁移）
+
+`public.hommio_klaviyo_banner_source` 用本地 Campaign 主键标识 Banner，唯一约束覆盖品牌、DTC、店铺、Klaviyo 账号和外部活动。保存消息、变体、模板 ID、可显示文案和链接、双向受众条件以及试卡 SN。内部服务事务验证同店目录和登记卡，再调用既有草稿保存函数。重复导入读回第一次创建的 Banner。正式发布必须保留该来源受众及卡限制。
+
+`public.hommio_klaviyo_banner_version` 为来源 Banner 的每次 hero 写入分配 UUID，记录活动和时间。可见曝光、点击沿现有 hi.receipt / hi.fact 记录，活动型来源 Banner 用 campaign 标记本地活动、ref 标记画面版本。品牌读取函数按本品牌、DTC、试卡、环境和版本汇总已获准读取且未撤回的事件。本站表无需消费者邮箱。见[候选迁移](../supabase/migrations/20261220144521_hommio_klaviyo_banner_pilot.sql)和[隔离验收](../tests/hommio/klaviyo-banner-pilot.sql)。

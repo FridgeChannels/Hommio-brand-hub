@@ -48,6 +48,16 @@ export function getShopifyOAuthApp(customerId: number) {
       installUrl: null, requestedScopes: ["read_products", "read_discounts"], apiVersion: "2026-10" };
   }
 
+  if (runtime === "production" && process.env.SHOPIFY_PUBLIC_INSTALL_WORKSPACES === "1" &&
+      process.env.SHOPIFY_PUBLIC_INSTALL_ENABLED === "1" && publicHost === pilotHost) {
+    const clientId = process.env.SHOPIFY_PILOT_CLIENT_ID?.trim();
+    const clientSecret = process.env.SHOPIFY_PILOT_CLIENT_SECRET?.trim();
+    if (clientId && clientSecret) {
+      return { clientId, clientSecret, requiredShop: null, redirectUri: publicHost + merchantCallback,
+        installUrl: null, requestedScopes: ["read_products", "read_discounts"], apiVersion: "2026-10" };
+    }
+  }
+
   const local = runtime === "development" && brand === process.env.SHOPIFY_LOCAL_BRAND_ID;
   const clientId = local ? process.env.SHOPIFY_LOCAL_CLIENT_ID : env.shopifyClientId;
   const clientSecret = local ? process.env.SHOPIFY_LOCAL_CLIENT_SECRET : env.shopifyClientSecret;

@@ -1,0 +1,107 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1418" width="1440" height="1418" role="img" aria-labelledby="title desc">
+  <title id="title">HOMMIO 与 Klaviyo 的数据流</title>
+  <desc id="desc">八步时序图。品牌授权并同步分群；小陈绑定后匹配唯一档案；候选系统读取活动受众与素材，经品牌批准在本站展示。真实事件和授权属性可在 P1 独立回传。</desc>
+  <defs>
+    <marker id="arr0" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" viewBox="0 0 8 8">
+      <path d="M0 0 L8 4 L0 8 Z" fill="#09665e" />
+    </marker>
+    <marker id="arr1" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" viewBox="0 0 8 8">
+      <path d="M0 0 L8 4 L0 8 Z" fill="#2457a0" />
+    </marker>
+    <marker id="arr2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" viewBox="0 0 8 8">
+      <path d="M0 0 L8 4 L0 8 Z" fill="#794389" />
+    </marker>
+  </defs>
+  <rect width="1440" height="1418" fill="white" />
+  <text x="36" y="54" font-size="33" font-weight="640" text-anchor="start" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif">HOMMIO 与 Klaviyo 的数据流</text>
+  <text x="37" y="89" font-size="18" font-weight="400" text-anchor="start" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif">以「香草新品」为例  ·  品牌后台读取来源，消费者通过 HOMMIO 使用已批准的内容</text>
+  <text x="272" y="148" font-size="22" font-weight="600" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif">品牌 / 小陈</text>
+  <line x1="272" y1="165" x2="272" y2="1385" stroke="#ccdade" stroke-dasharray="4 6" />
+  <text x="580" y="148" font-size="22" font-weight="600" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif">HOMMIO 后台</text>
+  <line x1="580" y1="165" x2="580" y2="1385" stroke="#ccdade" stroke-dasharray="4 6" />
+  <text x="926" y="148" font-size="22" font-weight="600" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif">Klaviyo API</text>
+  <line x1="926" y1="165" x2="926" y2="1385" stroke="#ccdade" stroke-dasharray="4 6" />
+  <text x="1310" y="148" font-size="22" font-weight="600" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif">HOMMIO 数据库</text>
+  <line x1="1310" y1="165" x2="1310" y2="1385" stroke="#ccdade" stroke-dasharray="4 6" />
+  <line x1="35" y1="174" x2="1405" y2="174" stroke="#dce5e7" />
+  <text x="36" y="207" font-size="17" font-weight="650" text-anchor="start" fill="#09665e" font-family="PingFang SC, Microsoft YaHei, sans-serif">01</text>
+  <text x="36" y="238" font-size="19" font-weight="625" text-anchor="start" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif">品牌连接店铺</text>
+  <text x="36" y="265" font-size="15" font-weight="550" text-anchor="start" fill="#09665e" font-family="PingFang SC, Microsoft YaHei, sans-serif">现有代码</text>
+  <text x="426.0" y="206" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">品牌授权店铺连接</text>
+  <line x1="272" y1="214" x2="580" y2="214" stroke="#09665e" stroke-width="1.7" marker-end="url(#arr0)" />
+  <text x="753.0" y="251" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">OAuth 返回授权；accounts 返回账户及网站</text>
+  <line x1="926" y1="259" x2="580" y2="259" stroke="#09665e" stroke-width="1.7" marker-end="url(#arr0)" />
+  <text x="945.0" y="296" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">customer_klaviyo_config · 账号、店铺、授权引用</text>
+  <line x1="580" y1="304" x2="1310" y2="304" stroke="#09665e" stroke-width="1.7" marker-end="url(#arr0)" />
+  <line x1="35" y1="327" x2="1405" y2="327" stroke="#dce5e7" />
+  <text x="36" y="360" font-size="17" font-weight="650" text-anchor="start" fill="#09665e" font-family="PingFang SC, Microsoft YaHei, sans-serif">02</text>
+  <text x="36" y="391" font-size="19" font-weight="625" text-anchor="start" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif">同步分群目录</text>
+  <text x="36" y="418" font-size="15" font-weight="550" text-anchor="start" fill="#09665e" font-family="PingFang SC, Microsoft YaHei, sans-serif">现有代码</text>
+  <text x="753.0" y="359" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">GET segments · 后台分页</text>
+  <line x1="580" y1="367" x2="926" y2="367" stroke="#09665e" stroke-width="1.7" marker-end="url(#arr0)" />
+  <text x="753.0" y="404" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">群 ID、名称、是否启用 / 正在重算</text>
+  <line x1="926" y1="412" x2="580" y2="412" stroke="#09665e" stroke-width="1.7" marker-end="url(#arr0)" />
+  <text x="945.0" y="449" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">hommio_klaviyo_directory_snapshot、klaviyo_segment</text>
+  <line x1="580" y1="457" x2="1310" y2="457" stroke="#09665e" stroke-width="1.7" marker-end="url(#arr0)" />
+  <line x1="35" y1="480" x2="1405" y2="480" stroke="#dce5e7" />
+  <text x="36" y="513" font-size="17" font-weight="650" text-anchor="start" fill="#09665e" font-family="PingFang SC, Microsoft YaHei, sans-serif">03</text>
+  <text x="36" y="544" font-size="19" font-weight="625" text-anchor="start" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif">识别小陈</text>
+  <text x="36" y="571" font-size="15" font-weight="550" text-anchor="start" fill="#09665e" font-family="PingFang SC, Microsoft YaHei, sans-serif">现有代码</text>
+  <text x="426.0" y="512" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">Tap 并绑定同店 Shopify</text>
+  <line x1="272" y1="520" x2="580" y2="520" stroke="#09665e" stroke-width="1.7" marker-end="url(#arr0)" />
+  <text x="753.0" y="557" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">profiles 返回唯一档案，关系接口返回 Segment IDs</text>
+  <line x1="926" y1="565" x2="580" y2="565" stroke="#09665e" stroke-width="1.7" marker-end="url(#arr0)" />
+  <text x="945.0" y="602" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">hommio_klaviyo_card_binding、hommio_klaviyo_member_cache</text>
+  <line x1="580" y1="610" x2="1310" y2="610" stroke="#09665e" stroke-width="1.7" marker-end="url(#arr0)" />
+  <line x1="35" y1="633" x2="1405" y2="633" stroke="#dce5e7" />
+  <text x="36" y="666" font-size="17" font-weight="650" text-anchor="start" fill="#2457a0" font-family="PingFang SC, Microsoft YaHei, sans-serif">04</text>
+  <text x="36" y="697" font-size="19" font-weight="625" text-anchor="start" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif">读取品牌活动</text>
+  <text x="36" y="724" font-size="15" font-weight="550" text-anchor="start" fill="#2457a0" font-family="PingFang SC, Microsoft YaHei, sans-serif">P0-A 候选</text>
+  <text x="753.0" y="665" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">读取 Campaign、消息与模板；按需查 List</text>
+  <line x1="580" y1="673" x2="926" y2="673" stroke="#2457a0" stroke-width="1.7" marker-end="url(#arr1)" />
+  <text x="753.0" y="710" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">活动状态、纳入 / 排除、所选消息与邮件素材</text>
+  <line x1="926" y1="718" x2="580" y2="718" stroke="#2457a0" stroke-width="1.7" marker-end="url(#arr1)" />
+  <text x="945.0" y="755" font-size="14" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">hi.sync_batch、external_campaign_version、external_campaign_audience_version、external_message_version</text>
+  <line x1="580" y1="763" x2="1310" y2="763" stroke="#2457a0" stroke-width="1.7" marker-end="url(#arr1)" />
+  <line x1="35" y1="786" x2="1405" y2="786" stroke="#dce5e7" />
+  <text x="36" y="819" font-size="17" font-weight="650" text-anchor="start" fill="#2457a0" font-family="PingFang SC, Microsoft YaHei, sans-serif">05</text>
+  <text x="36" y="850" font-size="19" font-weight="625" text-anchor="start" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif">核实个人资料</text>
+  <text x="36" y="877" font-size="15" font-weight="550" text-anchor="start" fill="#2457a0" font-family="PingFang SC, Microsoft YaHei, sans-serif">P0-A 候选</text>
+  <text x="753.0" y="818" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">按授权核档案属性、名单与成员关系</text>
+  <line x1="580" y1="826" x2="926" y2="826" stroke="#2457a0" stroke-width="1.7" marker-end="url(#arr1)" />
+  <text x="753.0" y="863" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">返回属性值、群 ID 或可证明的缺席</text>
+  <line x1="926" y1="871" x2="580" y2="871" stroke="#2457a0" stroke-width="1.7" marker-end="url(#arr1)" />
+  <text x="945.0" y="908" font-size="14" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">hi.external_identity、external_proof、profile_selection、membership_batch、membership</text>
+  <line x1="580" y1="916" x2="1310" y2="916" stroke="#2457a0" stroke-width="1.7" marker-end="url(#arr1)" />
+  <line x1="35" y1="939" x2="1405" y2="939" stroke="#dce5e7" />
+  <text x="36" y="972" font-size="17" font-weight="650" text-anchor="start" fill="#2457a0" font-family="PingFang SC, Microsoft YaHei, sans-serif">06</text>
+  <text x="36" y="1003" font-size="19" font-weight="625" text-anchor="start" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif">批准原生 Banner</text>
+  <text x="36" y="1030" font-size="15" font-weight="550" text-anchor="start" fill="#2457a0" font-family="PingFang SC, Microsoft YaHei, sans-serif">P1 候选</text>
+  <text x="945.0" y="971" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">读取活动、受众、素材版本，生成待审稿</text>
+  <line x1="1310" y1="979" x2="580" y2="979" stroke="#2457a0" stroke-width="1.7" marker-end="url(#arr1)" />
+  <text x="426.0" y="1016" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">品牌确认图片、文案、入口及排期</text>
+  <line x1="272" y1="1024" x2="580" y2="1024" stroke="#2457a0" stroke-width="1.7" marker-end="url(#arr1)" />
+  <text x="945.0" y="1061" font-size="14" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">hommio_campaign、hommio_content_block、hi.object_revision、hi.content_publication</text>
+  <line x1="580" y1="1069" x2="1310" y2="1069" stroke="#2457a0" stroke-width="1.7" marker-end="url(#arr1)" />
+  <line x1="35" y1="1092" x2="1405" y2="1092" stroke="#dce5e7" />
+  <text x="36" y="1125" font-size="17" font-weight="650" text-anchor="start" fill="#2457a0" font-family="PingFang SC, Microsoft YaHei, sans-serif">07</text>
+  <text x="36" y="1156" font-size="19" font-weight="625" text-anchor="start" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif">决定小陈看到什么</text>
+  <text x="36" y="1183" font-size="15" font-weight="550" text-anchor="start" fill="#2457a0" font-family="PingFang SC, Microsoft YaHei, sans-serif">P1 候选</text>
+  <text x="426.0" y="1124" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">小陈打开 For You</text>
+  <line x1="272" y1="1132" x2="580" y2="1132" stroke="#2457a0" stroke-width="1.7" marker-end="url(#arr1)" />
+  <text x="945.0" y="1169" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">读取本地发布、来源归档、成员证据、用途与有效期</text>
+  <line x1="1310" y1="1177" x2="580" y2="1177" stroke="#2457a0" stroke-width="1.7" marker-end="url(#arr1)" />
+  <text x="426.0" y="1214" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">返回合格 Banner 或默认内容</text>
+  <line x1="580" y1="1222" x2="272" y2="1222" stroke="#2457a0" stroke-width="1.7" marker-end="url(#arr1)" />
+  <line x1="35" y1="1245" x2="1405" y2="1245" stroke="#dce5e7" />
+  <text x="36" y="1278" font-size="17" font-weight="650" text-anchor="start" fill="#794389" font-family="PingFang SC, Microsoft YaHei, sans-serif">08</text>
+  <text x="36" y="1309" font-size="19" font-weight="625" text-anchor="start" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif">向品牌系统回传</text>
+  <text x="36" y="1336" font-size="15" font-weight="550" text-anchor="start" fill="#794389" font-family="PingFang SC, Microsoft YaHei, sans-serif">P1 另行授权</text>
+  <text x="945.0" y="1277" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">读取已核验的本站事实 / 采用的属性、字段映射与许可</text>
+  <line x1="1310" y1="1285" x2="580" y2="1285" stroke="#794389" stroke-width="1.7" marker-end="url(#arr2)" />
+  <text x="753.0" y="1322" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">POST events 或 PATCH profiles/{id}</text>
+  <line x1="580" y1="1330" x2="926" y2="1330" stroke="#794389" stroke-width="1.7" marker-end="url(#arr2)" />
+  <text x="945.0" y="1367" font-size="16" font-weight="400" text-anchor="middle" fill="#192e39" font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke="white" stroke-width="6" paint-order="stroke">hi.delivery · 记录受理、失败、重试与核验结果</text>
+  <line x1="580" y1="1375" x2="1310" y2="1375" stroke="#794389" stroke-width="1.7" marker-end="url(#arr2)" />
+</svg>

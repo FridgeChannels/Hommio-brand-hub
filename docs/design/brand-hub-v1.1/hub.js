@@ -57,7 +57,7 @@
   const baseRoute='/brand/analytics';
   const fileMode=location.protocol==='file:' || !(location.pathname==='/'||location.pathname.startsWith('/brand/'));
   const hostedWorkspace = new URL(document.baseURI).pathname === '/brand-ui-assets/';
-  const bannerMock = document.documentElement.dataset.bannerMock === 'workspace';
+  const bannerMock = document.documentElement?.dataset?.bannerMock === 'workspace';
   const bannerMockEntry = document.querySelector('meta[name="hommio-banner-mock"]');
   const bannerRoute = /^\/brand\/magnets\/campaigns(?:[/?]|$)/;
   function readLocation(){

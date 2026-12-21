@@ -190,11 +190,15 @@ export async function bindPublicShopifyConfig(input: {
     updated_at: now,
   };
   const table = getSupabase().from("customer_shopify_config");
-  const { data, error } = existing
-    ? await table.update(row).eq("customer_id", input.customerId).eq("shop_domain", input.shopDomain)
-      .eq("auth_type", "oauth").eq("shopify_app_client_id", input.shopifyAppClientId)
-      .eq("access_token_ref", existing.access_token_ref).eq("status", existing.status).eq("updated_at", existing.updated_at)
-      .select("customer_id").maybeSingle()
+  const update = existing && table.update(row).eq("customer_id", input.customerId).eq("shop_domain", input.shopDomain)
+    .eq("auth_type", "oauth").eq("access_token_ref", existing.access_token_ref)
+    .eq("status", existing.status).eq("updated_at", existing.updated_at);
+  if (update) {
+    if (existing.status === "revoked" && existing.shopify_app_client_id === null) update.is("shopify_app_client_id", null);
+    else update.eq("shopify_app_client_id", input.shopifyAppClientId);
+  }
+  const { data, error } = update
+    ? await update.select("customer_id").maybeSingle()
     : await table.insert(row).select("customer_id").single();
   if (error?.code === "23505") return false;
   if (error) throw error;

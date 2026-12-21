@@ -4,7 +4,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import { handleKlaviyoOAuthCallback, handleKlaviyoOAuthInstall, handleKlaviyoOAuthStart } from "../../src/api/klaviyo-oauth.js";
 import { AuthError } from "../../src/lib/auth/errors.js";
 
-const { brand, requireCustomer } = vi.hoisted(() => ({ brand: vi.fn(), requireCustomer: vi.fn() }));
+const { brand, requireCustomer, saveConfig, getConfig } = vi.hoisted(() => ({
+  brand: vi.fn(), requireCustomer: vi.fn(), saveConfig: vi.fn(), getConfig: vi.fn(),
+}));
 vi.mock("../../src/config/env.js", () => ({ env: {
   nodeEnv: "development",
   shopifyAppHost: "https://brand.example",
@@ -18,9 +20,16 @@ vi.mock("../../src/api/tenant-context.js", () => ({
   requireCurrentCustomer: requireCustomer,
 }));
 vi.mock("../../src/repositories/customer-klaviyo-config.repo.js", () => ({
-  getKlaviyoConfigByCustomerId: async () => null,
+  getKlaviyoConfigByCustomerId: getConfig,
+  upsertKlaviyoConfig: saveConfig,
 }));
-afterEach(() => vi.unstubAllEnvs());
+vi.mock("../../src/klaviyo/segment-sync.js", () => ({ requestKlaviyoDirectorySync: vi.fn() }));
+vi.mock("../../src/clients/klaviyo.client.js", () => ({ fetchKlaviyoAccountInfo: async () => ({ name: "QA" }) }));
+vi.mock("../../src/clients/secrets.client.js", () => ({
+  storeSecret: vi.fn(), deleteSecret: vi.fn(), klaviyoOauthTokenRef: () => "access",
+  klaviyoOauthRefreshRef: () => "refresh",
+}));
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 async function start(customerId: number) {
   brand.mockResolvedValue(customerId);
@@ -115,4 +124,38 @@ it("returns invited operators from login and starts a fresh read-only grant in t
 
   vi.stubEnv("KLAVIYO_MULTI_BRAND_CLIENT_SECRET", "");
   expect((await install())[0]).toBe(404);
+});
+
+it("requests profile and event writes only in the opted-in workspace at both entry points", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("KLAVIYO_PROFILE_EVENT_WRITE_WORKSPACE_ID", "826");
+  const readOnly = "accounts:read profiles:read segments:read";
+  for (const id of [826, 827]) {
+    const expected = id === 826 ? readOnly + " profiles:write events:write" : readOnly;
+    expect(new URL((await start(id)).body.authorizeUrl).searchParams.get("scope")).toBe(expected);
+    requireCustomer.mockResolvedValue({ customer: { id, status: 1 } });
+    const response = { writeHead: vi.fn(), end: vi.fn() };
+    await handleKlaviyoOAuthInstall({} as IncomingMessage, response as unknown as ServerResponse);
+    expect(new URL(response.writeHead.mock.calls[0][1].Location).searchParams.get("scope")).toBe(expected);
+  }
+  vi.stubEnv("KLAVIYO_PROFILE_EVENT_WRITE_WORKSPACE_ID", "");
+  expect(new URL((await start(826)).body.authorizeUrl).searchParams.get("scope")).toBe(readOnly);
+});
+
+it("records only confirmed write scopes after replacing an earlier grant", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("KLAVIYO_PROFILE_EVENT_WRITE_WORKSPACE_ID", "826");
+  const base = "accounts:read profiles:read segments:read";
+  getConfig.mockResolvedValue({ scopes: base + " profiles:write events:write" });
+  for (const scope of [undefined, base + " profiles:write", base + " profiles:write events:write"]) {
+    const grant = new URL((await start(826)).body.authorizeUrl);
+    const callback = new URL("https://brand.example/api/klaviyo/callback");
+    callback.searchParams.set("state", grant.searchParams.get("state")!);
+    callback.searchParams.set("code", "fixture-code");
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ access_token: "fixture", scope })));
+    const response = { writeHead: vi.fn(), end: vi.fn() };
+    await handleKlaviyoOAuthCallback(response as unknown as ServerResponse, callback, {} as IncomingMessage);
+    expect(saveConfig).toHaveBeenLastCalledWith(expect.objectContaining({ customerId: 826, scopes: scope ?? base }));
+    expect(response.writeHead.mock.calls[0][1].Location).toContain("klaviyo_oauth=success");
+  }
 });

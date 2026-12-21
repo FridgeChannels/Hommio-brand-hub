@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HOMMIO · 消费者数据模型决策图</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f6f4;color:#183436;margin:0;font:16px/1.6 system-ui,"PingFang SC",sans-serif}main{max-width:1140px;margin:auto;padding:32px}header{display:flex;align-items:center;justify-content:space-between;color:#196458;letter-spacing:.1em;font-size:13px;border-bottom:1px solid #b6ccc8;padding-bottom:14px}h1{font-size:32px;margin:22px 0 4px;line-height:1.35}p{margin:4px 0 14px}a{color:#116459}nav{display:flex;gap:1em;flex-wrap:wrap;margin-top:18px}small,footer{color:#445f61}section{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:18px 0}article{padding:18px 20px;background:white;border-radius:10px;border:1px solid #d5e3df;border-top:4px solid #14776c}h2{font-size:19px;margin:0 0 7px}h3{font-size:16px;margin:0 0 4px}article:nth-child(2){border-top-color:#42629d}article:nth-child(3){border-top-color:#a76a26}article div{border-top:1px solid #dde5e4;padding:8px 0}article b{display:block;font-size:15px;margin:0 0 3px}article em{display:block;color:#14776c;font-style:normal;font-size:14px}article span{display:block;line-height:1.55;font-size:14px;color:#415859}strong{color:#116459}summary{cursor:pointer;font-weight:650}details{border-top:1px solid #cddbd8;padding:10px 0;font-size:15px}details p{margin:6px 0}aside{background:#123e41;color:white;padding:15px 20px;border-radius:10px;margin:14px 0;font-size:15px}footer{font-size:13px;margin-top:14px}@media(max-width:790px){section{grid-template-columns:1fr}main{padding:16px}header{flex-wrap:wrap}}@media print{body{background:white;font-size:13px}main{padding:0}section{grid-template-columns:repeat(3,1fr);gap:8px}article{padding:10px}h1{font-size:23px}article div{padding:4px 0}article span,article b,article em,details,aside{font-size:12px}details{padding:4px}aside{background:white;color:#153e3d;border:1px solid}nav{display:none}article{break-inside:avoid}}
+</style>
+<main><header><b>HOMMIO　/　INTELLIGENCE</b><span>PHASE 0　·　H02-CDP　·　2026.12.16</span></header>
+<h1>先识别是谁，再针对业务问题选证据</h1>
+<p>三个例子分别说明档案、分群、画像怎样产生。每列都可以独立使用。以下是设计示例，未接入真实顾客。</p>
+<section><article><h2>① 档案怎样建立</h2><small>第一次来，还没有偏好</small>
+<div><b>来源　共享卡与本人登录</b><span>一张卡可由多人使用，未登录时照常维护购物清单。</span></div>
+<em>↓ 核验身份与用途</em>
+<div><b>档案　Profile</b><span>从可识别个人的主体编号开始。没有任何画像值时也成立。</span></div>
+<em>↓ 本人填写问卷</em>
+<div><b>属性　我喜欢低糖</b><span>记录声明来源、时间和修订。无需先有消费次数或模型评分。</span></div>
+</article><article><h2>② 怎样直接分群</h2><small>近 30 天付过至少两单</small>
+<div><b>来源　核验后的支付记录</b><span>只用合格订单，剔除重复通知。购物车、清单及跳转不能证明付款。</span></div>
+<em>↓ 同一人、同一店、同一窗口</em>
+<div><b>条件　不同订单数 ≥ 2</b><span>可直接按条件统计。需要反复使用时再保存为特征快照。</span></div>
+<em>↓ 检查数据覆盖和规则版本</em>
+<div><b>成员　命中、未命中或未知</b><span>当订单移出窗口时重新判断。不能把没读到订单当作零购买。</span></div>
+</article><article><h2>③ 已有分群怎样复用</h2><small>找出近期有补货需求的 VIP</small>
+<div><b>来源　Klaviyo 成员确认</b><span>先确认是同一账号、店铺和本人。品牌有 VIP 组，不能证明顾客在组内。</span></div>
+<em>↓ 加上本人近期的明确需求</em>
+<div><b>判断　是否适合提醒补货</b><span>有效 VIP 与本人明确要求同时成立。共享清单不单独证明个人意愿。</span></div>
+<em>↓ 缺页、过期或撤权即停止使用</em>
+<div><b>结果　可解释、有期限</b><span>确认退出才记退组。营销、同步和真实权益另验授权，禁止循环判断。</span></div>
+</article></section>
+<aside><b>三条路径共用的保护</b>　品牌、渠道与店铺隔离　·　按用途授权　·　可追溯来源和生效时间　·　异步分析　·　撤权立即阻止使用</aside>
+<details open><summary>共享卡里的两条冷萃，究竟算几个人？</summary><p>能确认 1 张卡和 2 个待购条目，个人需求数未知。逐项操作后数量为 1 → 2 → 1 → 0 → 1。两个人登录也不能平分这两条需求。</p></details>
+<details><summary>维度和特征分别是什么？</summary><p>“活跃程度”是理解使用习惯的角度。“过去 30 天有效开卡 12 次”是特征。按示例规则得出“高度活跃”是这张卡的画像值。用开卡次数直接筛选也成立。</p></details>
+<details><summary>哪些能力已经实现？</summary><p>现有数据库有卡、登录会话、清单、事件和分群缓存。新档案读取、完整成员历史、支付分群和回传仍需开发与验收。</p></details>
+<nav><a href="README.md">核心结论</a><a href="model.md">完整关系图</a><a href="evidence.md">工程证据</a><a href="delta.md">物理差额</a><a href="plan.md">四项验收</a></nav>
+<footer>当前仅限评估。P0-A 才进入采集与画像，P0-B 交付动态分群，P1 为商业交付目标，P2 按许可评估预测。</footer></main></html>

@@ -10,6 +10,9 @@ import {
 } from "../../services/shopify-order-payment.service.js";
 import { observeShopifyPurchaseDelivery, settleShopifyPurchasePoints } from "../../services/shopify-purchase-points.js";
 
+import { localQuikrTraceEnabled } from "../local-quikr-trace.js";
+import { recordOrderObservation } from "../../services/shopify-order-observation.js";
+
 /**
  * 处理 Shopify 订单支付状态 Webhook（orders/paid、orders/updated）
  */
@@ -48,6 +51,8 @@ export async function handleShopifyOrdersPaymentWebhook(
   );
   await settleShopifyPurchasePoints(auth.customerId, auth.shopDomain, order, topic);
   await observeShopifyPurchaseDelivery(auth.customerId, auth.shopDomain, order, topic);
+
+  if (localQuikrTraceEnabled()) await recordOrderObservation(auth.customerId, auth.shopDomain, order);
 
   const couponRedemption = result.redemption
     ? {

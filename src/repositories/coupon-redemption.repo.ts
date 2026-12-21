@@ -9,14 +9,12 @@ export interface UpsertRedemptionInput {
   code: string;
   shopifyOrderId: string;
   shopifyOrderName?: string;
-  customerEmail?: string;
   shopifyCustomerId?: string;
   orderTotal?: number;
   totalDiscounts?: number;
   currencyCode?: string;
   redeemedAt: string;
   source: RedemptionSource;
-  rawOrder?: Record<string, unknown>;
 }
 
 export async function upsertRedemption(
@@ -33,14 +31,12 @@ export async function upsertRedemption(
         code: input.code,
         shopify_order_id: input.shopifyOrderId,
         shopify_order_name: input.shopifyOrderName ?? null,
-        customer_email: input.customerEmail ?? null,
         shopify_customer_id: input.shopifyCustomerId ?? null,
         order_total: input.orderTotal ?? null,
         total_discounts: input.totalDiscounts ?? null,
         currency_code: input.currencyCode ?? null,
         redeemed_at: input.redeemedAt,
         source: input.source,
-        raw_order: input.rawOrder ?? null,
       },
       { onConflict: "customer_id,code,shopify_order_id" },
     )

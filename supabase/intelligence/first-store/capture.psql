@@ -1,0 +1,9 @@
+-- Adds the observation API. Enabling a store and granting a purpose are separate operations.
+\set ON_ERROR_STOP on
+set lock_timeout='3s';
+\ir ../../../docs/intelligence/2026-12-17/p0a-purpose-set.sql
+begin;
+\ir action-permission.sql
+\ir ../p0a-v1/observations.sql
+notify pgrst,'reload schema';
+commit;

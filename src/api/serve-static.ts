@@ -1,3 +1,5 @@
+import { pilotWorkspaceEnabled } from "./intelligence-pilot.js";
+import { localQuikrTraceEnabled } from "./local-quikr-trace.js";
 import { profileInput, readProfileScene } from "./profile-preview.js";
 import { consumerOrigin } from "./registered-card.js";
 import { brandWorkspaceDestination } from "./brand-workspace-routes.js";
@@ -125,7 +127,14 @@ export async function serveStatic(
     const initialCampaignScript = initialCampaign?.channel === activeChannel
       ? `<script id="initial-banner-detail" type="application/json">${JSON.stringify(initialCampaign).replace(/</g,"\\u003c")}</script>` : "";
     const bannerMockEntry = process.env.NODE_ENV !== "production" && process.env.HOMMIO_BANNER_MOCK === "1";
-    const shell = pageHtml.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}"><meta name="hommio-consumer-origin" content="${previewOrigin}">${bannerMockEntry ? '<meta name="hommio-banner-mock" content="entry">' : ''}`)
+    const cardEvidence = localQuikrTraceEnabled() && Number(current.customer.status) === 1 &&
+      current.customer.auth_user_id === current.authUser.id && channels.includes("dtc");
+    const workspaceHtml = cardEvidence ? pageHtml.replace('<script defer src="./insights.js"></script>',
+      '<script defer src="./insights.js"></script><script defer src="./card-groups.js"></script><script defer src="./card-evidence.js"></script><script defer src="./shop-order-evidence.js"></script><script defer src="./list-product-demand.js"></script>') : pageHtml;
+    const profileHtml = pilotWorkspaceEnabled(current.customer.id) && Number(current.customer.status) === 1 && current.customer.auth_user_id === current.authUser.id && channels.includes("dtc")
+      ? workspaceHtml.replace('<script defer src="./insights.js"></script>', '<script defer src="./insights.js"></script><script defer src="./intelligence-profile.js"></script>' +
+        (!cardEvidence ? '<script defer src="./card-groups.js"></script>' : '')) : workspaceHtml;
+    const shell = profileHtml.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}"><meta name="hommio-consumer-origin" content="${previewOrigin}">${cardEvidence && route === "/brand/analytics/card-evidence" ? '<meta name="hommio-card-evidence" content="local">' : ''}${bannerMockEntry ? '<meta name="hommio-banner-mock" content="entry">' : ''}`)
       .replace('<script src="./workspace-context.js"></script>', () =>
         `<script id="brand-account" type="application/json">${account}</script><script>${context}</script>`)
       .replace("<!-- first business read -->", () => firstRead && `${initialCampaignScript}<script>${firstRead}</script>`)

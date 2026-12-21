@@ -3,6 +3,7 @@ import type { CustomerShopifyConfig } from "../../src/coupons/coupon.types.js";
 import { bindPublicShopifyConfig } from "../../src/repositories/customer-shopify-config.repo.js";
 
 const query = vi.hoisted(() => ({
+  is: vi.fn().mockReturnThis(),
   eq: vi.fn().mockReturnThis(), insert: vi.fn().mockReturnThis(), update: vi.fn().mockReturnThis(),
   select: vi.fn().mockReturnThis(), single: vi.fn(), maybeSingle: vi.fn(),
 }));
@@ -41,6 +42,13 @@ it("compares the previously verified shop, app, reference and version before rep
   expect(query.update).toHaveBeenCalledWith(expect.objectContaining({
     webhook_tenant_key: current.webhook_tenant_key, access_token_ref: binding.accessTokenRef,
   }));
+});
+
+it("compares the cleared app id when reconnecting a revoked grant", async () => {
+  query.maybeSingle.mockResolvedValue({ data: { customer_id: 44 }, error: null });
+  expect(await bindPublicShopifyConfig(binding, { ...current, status: "revoked", shopify_app_client_id: null })).toBe(true);
+  expect(query.is).toHaveBeenCalledWith("shopify_app_client_id", null);
+  expect(query.eq).toHaveBeenCalledWith("status", "revoked");
 });
 
 it("preserves a database transport error so the staged secret is not deleted after a possibly successful write", async () => {

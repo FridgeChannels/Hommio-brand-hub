@@ -10,6 +10,10 @@
 
 全部功能的目标、测试和状态在 `docs/development-list.md`。今晚允许写代码的范围在 `docs/this-version.md`。两份文件冲突时，以开发清单里的状态为准：只有「可开发」的项能写实现。聊天和画布里的结论要写回这两份文件才算数。
 
+## HOMMIO Intelligence 进度维护
+
+涉及 Intelligence 时，按交接顺序查阅 [HOMMIO Intelligence Roadmap](docs/intelligence/ROADMAP.md)。每次开发、每次会话交接、每次任务完成，都在同一轮更新对应任务、四项里程碑、实证、风险和下一步，并追加交接记录。新增需求先归入固定五阶段并保留原任务。进度汇报优先用 Roadmap 首页的八个栏目。Roadmap 不改变开发清单、本版范围或用户的授权。
+
 ## 顺序
 
 1. 目的已经写明要让谁、在什么条件下、看到什么结果。没有写进 `docs/development-list.md` 的行为不做。状态不是「可开发」的项不写实现。

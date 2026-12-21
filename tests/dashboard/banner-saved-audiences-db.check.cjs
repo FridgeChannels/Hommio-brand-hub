@@ -27,6 +27,7 @@ test('Banner templates preserve scoped rules and history across draft edits', as
   await db.exec(readFunction('20261204103352_hommio_audience_batch_scope.sql','hommio_sn_validate_scope'));
   await db.exec(readFunction('20261205074243_hommio_personal_audience.sql','hommio_sn_validate_groups'));
   await db.exec(readFileSync('supabase/migrations/20261214000200_hommio_banner_saved_audiences.sql','utf8'));
+  await db.exec(readFileSync('docs/intelligence/2026-12-17/p0b-saved-read.sql','utf8'));
   const templateId='00000000-0000-4000-8000-000000000011';
   const batchId='00000000-0000-4000-8000-000000000010';
   const groupId='00000000-0000-4000-8000-000000000012';
@@ -61,6 +62,12 @@ test('Banner templates preserve scoped rules and history across draft edits', as
   assert.equal(historical.bannerName,'Previous Banner');
   assert.deepEqual(historical.rules,rules);
   assert.deepEqual((await list(2)).map(row=>row.name),['Another brand']);
+  for (const broken of [{filters:[[]]}, {filters:[[{filter:'flavor_preference',values:['Lemon']}]]},
+    {exclusions:[[rule(' ')]]}, {batchIds:['not-a-batch']}, {filters:[1]}]) {
+    await db.query('update hommio_campaign set draft_payload=$1::jsonb where id=$2',[
+      JSON.stringify({audienceVersion:'sn-v1',audienceGroups:[{...published,name:'Incomplete',...broken}]}),bannerId]);
+    assert.equal((await list()).find(row=>row.source==='banner')?.name,'Published audience');
+  }
   assert.deepEqual(await list(1,'amazon'),[]);
   assert.deepEqual((await db.query("select hommio_audience_templates(1,'dtc') as legacy")).rows[0].legacy.map(row=>row.name),['Legacy audience']);
 });

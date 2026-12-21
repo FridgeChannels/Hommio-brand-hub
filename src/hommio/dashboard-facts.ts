@@ -12,6 +12,31 @@ export interface FactEvent {
   properties: Record<string, unknown>;
 }
 
+// Caller supplies one tenant and one reporting window. Older rows without a recorded candidate set cannot prove a jump.
+export function trackedQuikrJumps(events: FactEvent[]) {
+  const searches = new Map<string, {sn: string; ids: unknown[]; at: number}>();
+  const opens: FactEvent[] = [];
+  for (const event of events) {
+    const p = event.properties;
+    if (event.channel !== "dtc" || !event.sn || event.sn.startsWith("sample-") ||
+        String(p.sample) === "true" || String(p.demo) === "true" ||
+        (p.environment != null && !["production", "live"].includes(String(p.environment)))) continue;
+    if (event.name === "quikr_search" && event.id && Array.isArray(p.result_ids)) {
+      searches.set(event.id, {sn:event.sn,ids:p.result_ids,at:Date.parse(event.occurredAt)});
+    } else if (event.name === "quikr_open" && (p.entry == null || p.entry === "search_result")) {
+      opens.push(event);
+    }
+  }
+  const opened = new Set<string>();
+  for (const click of opens) {
+    const {search_id, candidate_id} = click.properties;
+    if (typeof search_id !== "string" || typeof candidate_id !== "string") continue;
+    const search = searches.get(search_id);
+    if (search && search.sn === click.sn && search.ids.includes(candidate_id) && Date.parse(click.occurredAt) >= search.at) opened.add(search_id);
+  }
+  return searches.size ? {numerator:opened.size,denominator:searches.size} : undefined;
+}
+
 interface ProductActivity {
   impressions: number;
   clicks: number;
@@ -62,7 +87,7 @@ export interface DashboardFacts {
 export interface MetricReading {
   key: string;
   basis: MetricBasis;
-  state: "value" | "no_activity" | "no_report";
+  state: "value" | "no_activity" | "no_report" | "unknown_coverage";
   display: string | null;
   note: string;
   sample: boolean;
@@ -78,6 +103,7 @@ const DTC_KEYS = [
   "product_impressions",
   "recommendation_clicks",
   "dtc_jump",
+  "checkout_starts",
   "product_ranking",
   "search_volume",
   "top_search_terms",
@@ -183,6 +209,7 @@ export function readDashboardFacts(input: {
   from: string;
   to: string;
   boxCode?: string;
+  quikrEvents?: FactEvent[];
   facts: DashboardFacts;
 }): MetricReading[] {
   const { channel, from, to, boxCode, facts } = input;
@@ -267,6 +294,8 @@ export function readDashboardFacts(input: {
   const activeDisplay = active.size > 0 ? String(active.size) : null;
   const repurchaseDisplay = active.size > 0 ? String(repurchase.size) : null;
   const rateDisplay = active.size > 0 ? `${Math.round((repurchase.size / active.size) * 100)}%` : null;
+  const checkouts = named("checkout_started").filter(event => event.sn &&
+    event.properties.source === "registered_card" && event.properties.entry === "cart");
   const impressions = named("product_impression");
   const clicks = named("recommendation_click");
   const jumps = named("outbound_jump");
@@ -274,6 +303,7 @@ export function readDashboardFacts(input: {
   const hits = searches.filter((event) => event.properties.outcome === "hit");
   const misses = searches.filter((event) => event.properties.outcome === "none");
   const opensSearch = named("quikr_open");
+  const trackedJumps = channel === "dtc" ? trackedQuikrJumps(input.quikrEvents ?? events) : undefined;
   const tools = named("tool_use");
   const surveys = named("complete_survey");
   const communityClicks = named("community_product_click");
@@ -300,6 +330,10 @@ export function readDashboardFacts(input: {
     cumulative_revenue: reportReading("cumulative_revenue", revenueDisplay, reportSample, revenueUnavailable),
     product_impressions: activity("product_impressions", impressions.length ? String(impressions.length) : null, eventSample),
     recommendation_clicks: activity("recommendation_clicks", clicks.length ? String(clicks.length) : null, eventSample),
+    checkout_starts: checkouts.length
+      ? activity("checkout_starts", String(checkouts.length), checkouts.some(event => isSample(event.properties)))
+      : {key: "checkout_starts", basis: "event", state: "unknown_coverage", display: null,
+        note: "No checkout events recorded. Collection coverage is unverified.", sample: false, series: null},
     dtc_jump: activity("dtc_jump", channel === "dtc" && jumps.length ? String(jumps.length) : null, eventSample),
     amazon_jump: activity("amazon_jump", channel === "amazon" && jumps.length ? String(jumps.length) : null, eventSample),
     product_ranking: activity("product_ranking", ranking || null, eventSample),
@@ -308,7 +342,12 @@ export function readDashboardFacts(input: {
     no_result_searches: activity("no_result_searches", misses.length ? grouped(misses.map((event) => String(event.properties.query || "Unknown"))) : null, eventSample),
     search_hit_rate: activity("search_hit_rate", hits.length + misses.length
       ? `${Math.round((hits.length / (hits.length + misses.length)) * 100)}%` : null, eventSample),
-    search_jump_rate: activity("search_jump_rate", searches.length ? `${Math.round((opensSearch.length / searches.length) * 100)}%` : null, eventSample),
+    search_jump_rate: channel === "dtc" ? {
+      ...activity("search_jump_rate", trackedJumps ? Math.round(100*trackedJumps.numerator/trackedJumps.denominator)+"%" : null,false),
+      state: trackedJumps ? "value" : "unknown_coverage",
+      note: "Distinct tracked searches with a verified candidate click / distinct tracked searches.",
+      ...(trackedJumps && {fraction:trackedJumps}),
+    } : activity("search_jump_rate", searches.length ? `${Math.round((opensSearch.length / searches.length) * 100)}%` : null, eventSample),
     tool_usage: activity("tool_usage", tools.length ? grouped(tools.map((event) => String(event.properties.tool || "Tool"))) : null, eventSample),
     survey_completion: activity("survey_completion", surveys.length ? String(surveys.length) : null, eventSample),
     survey_results: activity("survey_results", answers.length ? grouped(answers.map((row) => `${row.prompt}: ${row.answer}`)) : null, eventSample),

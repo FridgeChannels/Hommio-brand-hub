@@ -55,6 +55,11 @@
       return pending || null;
     };
   }
+  if (path === '/brand/analytics/card-evidence' && channel === 'dtc' && query.get('view') === 'quikr' &&
+      query.get('sn') && document.querySelector('meta[name="hommio-card-evidence"][content="local"]')) {
+    prefetchReads(['/api/admin/intelligence/evidence?' + new URLSearchParams({channel,cardSn:query.get('sn'),view:'quikr'})]);
+    return;
+  }
   if (path === '/brand/magnets/campaigns/default') {
     prefetchReads(['/api/admin/campaigns/default-banner?view=live&channel=' + channel]);
     return;
