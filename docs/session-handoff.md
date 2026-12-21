@@ -392,3 +392,7 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 ### 2026-12-21 · F06/D19 域名同步已部署
 
 Brand Hub 18518，hommio-hub-domains-1221-2154。后续部署只在品牌服务一个实例保留 node --import ./dist/workers/storefront-sync.js。前版 18517 和 /etc/caddy/Caddyfile.before-hub-domains-1221-2154 保留。数据库 20261221135930，回退见 hommio-schema。未改消费者部署和多店。测试和旧预览脚本的限制见 feature-change-log。832 保持现有连接、无主域名、无队列，用户自行断开并重新授权验证自动补齐，验证前不要手动刷新或回填。线上重新绑定与 24 小时周期仍待实证。
+
+### 2026-12-21 · F14 / D05 / P1-OPS
+
+Brand Hub 生产 18519 hommio-hub-banners-1221-2202，前版 hommio-hub-domains-1221-2154 已暂停以避免重复轮询。回退先恢复 18518，核验后再恢复 /etc/caddy/Caddyfile.before-hub-banners-1221-2202 并停止 18519。保留三个前端文件的版本及现有域名任务。批次英文来自 613a50a，取消 Banner 预读的本地差异尚未提交。现网脚本已校验，真实账号未执行导入，不改 832。

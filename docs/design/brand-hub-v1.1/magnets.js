@@ -1479,16 +1479,29 @@
     request.catch(()=>{if(sourceRead?.request===request)sourceRead=null;});
     return request;
   }
-  // The list paints first. Only warm the eligible DTC workspace's first read.
-  H.afterRender(()=>{
-    if(H.ctx.path!==campaignsPath||!document.querySelector('main [data-do="mx-klaviyo-sources"]'))return;
-    const list=liveCampaign.data;
-    if(list?.sourcesRequested||!list?.klaviyoImport)return;
-    list.sourcesRequested=true;
-    requestAnimationFrame(()=>{
-      if(H.ctx.path===campaignsPath&&liveCampaign.data===list&&H.channel()==='dtc')readKlaviyoSources();
-    });
-  });
+  // klaviyoImport identifies a supported channel. Check the current workspace only on intent.
+  async function canImportSource(current) {
+    if(!current()||H.channel()!=='dtc'||!canWriteBannerConfig())return false;
+    const status=async provider=>{
+      const response=await fetch('/api/admin/integration-status?provider='+provider+'&channel=dtc',
+        {credentials:'same-origin',cache:'no-store'});
+      if(!response.ok)return 'unknown';
+      const result=await response.json();
+      return result.channel==='dtc'?result.providers?.[provider]?.status:'unknown';
+    };
+    const [klaviyo,shopify]=await Promise.all(['klaviyo','shopify'].map(id=>status(id).catch(()=>'unknown')));
+    if(!current())return false;
+    // A stored Klaviyo OAuth grant can refresh its expired access token in campaignReader.
+    if(['connected','refresh_required'].includes(klaviyo)&&shopify==='connected')return true;
+    sourceRead=null;
+    const missing=klaviyo==='disconnected'?'Klaviyo':shopify==='disconnected'?'Shopify':'';
+    const close=btn('Close','mx-close');
+    if(missing)H.dialog('Connect your store','<p>Connect '+missing+' to import a Klaviyo campaign.</p>',
+      close+link('Connect '+missing,'/brand/settings/integrations/'+missing.toLowerCase(),'primary'));
+    else H.dialog('Connection unavailable','<p role="alert">We couldn’t check your store connections.</p>',
+      close+btn('Try again','mx-klaviyo-sources','data-refresh="true"'));
+    return false;
+  }
   H.action('mx-klaviyo-sources',async el=>{
     const scope=klaviyoScope();
     const refresh=el.dataset.refresh==='true';
@@ -1497,6 +1510,7 @@
     const loading=document.querySelector('#overlay [data-source-loading]');
     const current=()=>loading?.closest('dialog[open]')&&H.ctx.path===campaignsPath&&scope===klaviyoScope();
     try {
+      if(!await canImportSource(current))return;
       const {campaigns}=await readKlaviyoSources(refresh);
       if(current()) H.dialog(title,klaviyoChooser(campaigns),btn('Refresh','mx-klaviyo-sources','data-refresh="true"','ghost')+close);
     } catch(error) { if(current()) H.dialog('Campaigns unavailable','<p role="alert">'+h(error.message)+'</p>',close+
@@ -1512,10 +1526,11 @@
     } catch(error){ H.dialog('Authorization unavailable','<p role="alert">'+h(error.message)+'</p>',btn('Close','mx-close')); }
   });
   H.action('mx-klaviyo-import',async el=>{
-    const channel=H.channel(),workspace=window.brandAccount?.customer?.id;
-    const current=()=>onCampaign()&&H.channel()===channel&&workspace===window.brandAccount?.customer?.id;
+    const scope=klaviyoScope();
+    const current=()=>el.closest('dialog[open]')&&H.ctx.path===campaignsPath&&scope===klaviyoScope();
     el.disabled=true;
     try {
+      if(!await canImportSource(current))return;
       const saved=await campaignRead('/klaviyo',{id:el.dataset.id});
       if(current()){ H.close();sourceRead=null;liveCampaign.data=null;H.go(campaignsPath+'/'+saved.id); }
     } catch(error) { if(current()) H.dialog('Import unavailable','<p role="alert">'+h(error.message)+'</p>',btn('Close','mx-close')); }

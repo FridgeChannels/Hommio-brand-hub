@@ -7,6 +7,8 @@
   const base = "/brand/magnets/campaigns",
     root = base + "/ai";
   const sampleMode = document.documentElement.dataset.bannerMock === "workspace";
+  // Only the explicit AI workspace and the local demo need background job reads.
+  const readsJobs = path => sampleMode || path === root || path.startsWith(root + "/");
   const browserPreview = () => H.ctx.path.startsWith(base + "/") &&
     !H.ctx.path.startsWith(root + "/") && H.ctx.query.get("preview") === "local";
   const canWrite = () => window.brandAccount?.access?.canWriteConfig === true;
@@ -523,7 +525,7 @@
       r = row(id);
     if ([root + "/date", root + "/recommendations"].includes(path)) { queueMicrotask(() => H.go(base)); return; }
     paint();
-    if (browserPreview()) return;
+    if (!readsJobs(path) || browserPreview()) return;
     const form = document.querySelector("#ai-form");
     if (sampleMode && path === base && state().listStale) queueMicrotask(refreshSampleList);
     if (form) {
@@ -545,7 +547,7 @@
   });
   setInterval(() => {
     const path = H.ctx.path;
-    if (browserPreview() || document.hidden || document.querySelector("#ai-form") || document.getElementById("overlay").open) return;
+    if (!readsJobs(path) || browserPreview() || document.hidden || document.querySelector("#ai-form") || document.getElementById("overlay").open) return;
     if (
       (path === root + "/progress" && running(row(H.ctx.query.get("id")) || {})) ||
       Date.now() - state().fresh > 30000
