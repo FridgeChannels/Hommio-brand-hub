@@ -35,6 +35,7 @@ export interface BrandConfigResponse {
   /** 服务端 SHOPIFY_CLIENT_ID / SHOPIFY_CLIENT_SECRET 是否已配置（全租户共用） */
   shopifyOAuthAppConfigured: boolean;
   shopifyStoreSelectionConfigured: boolean;
+  shopifyOpenInstalledApp?: boolean;
   shopify: {
     authType: string;
     shopDomain: string;
@@ -309,6 +310,7 @@ export async function getIntegrationConfig(
     webhookPublicBaseUrl: env.shopifyAppHost.replace(/\/$/, ""),
     consumerCustomerCallbackUrl: registeredCustomerCallback(),
     shopifyOAuthAppConfigured: Boolean(merchantApp),
+    shopifyOpenInstalledApp: merchantApp?.installUrl === "https://admin.shopify.com/",
     shopifyStoreSelectionConfigured: Boolean(merchantApp?.installUrl || merchantApp?.requiredShop),
     shopify,
     klaviyo,
@@ -446,27 +448,10 @@ export async function disconnectShopifyAuthorization(
   if (!existing) {
     throw new Error("Shopify is not configured");
   }
-  if (!(await hasSecret(existing.access_token_ref))) {
-    throw new Error("Shopify is not connected");
+  if (existing.status !== "active" || !(await shopifyConfigRepo.releaseShopifyConfig(existing))) {
+    throw new Error("The Shopify connection changed. Refresh and try again.");
   }
-
-  await deleteSecret(existing.access_token_ref);
-
-  await shopifyConfigRepo.upsertShopifyConfig({
-    customerId,
-    shopDomain: existing.shop_domain,
-    shopifyShopId: null,
-    shopName: null,
-    shopEmail: null,
-    authType: existing.auth_type,
-    shopifyCustomerAccountClientId: existing.shopify_customer_account_client_id,
-    shopifyCustomerAccountClientSecretRef: existing.shopify_customer_account_client_secret_ref,
-    accessTokenRef: existing.access_token_ref,
-    webhookSecretRef: existing.webhook_secret_ref,
-    scopes: existing.scopes,
-    apiVersion: existing.api_version,
-    status: "revoked",
-  });
+  if (env.secretsProvider === "env") await deleteSecret(existing.access_token_ref);
 
   return getBrandConfig(customerId);
 }

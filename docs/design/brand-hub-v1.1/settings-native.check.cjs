@@ -129,7 +129,7 @@ async function run() {
       await page.evaluate(value=>{document.body.style.zoom=value;},zoom);
       const editor=page.locator('[data-native-setting="shopify"]');
       const disconnect=editor.getByRole('button',{name:'Disconnect Shopify',exact:true});
-      const shopUrl=editor.getByRole('textbox',{name:'Shopify URL',exact:true});
+      const shopUrl=editor.getByRole('textbox',{name:'Shopify Domain',exact:true});
       await disconnect.waitFor();
       assert.equal(await shopUrl.inputValue(),'qa-shop.myshopify.com');
       const steps=page.locator('main h2');
@@ -177,14 +177,14 @@ async function run() {
     const fill=(name,value)=>page.getByLabel(name,{exact:true}).fill(value);
     const go=path=>page.goto(origin+settings+path);
     await go('integrations/shopify?channel=dtc');
-    assert.equal(await page.getByLabel('Shopify URL',{exact:true}).count(),0);
+    assert.equal(await page.getByLabel('Shopify Domain',{exact:true}).count(),0);
     await click('Connect Shopify');
     await page.getByText('OAuth test challenge.',{exact:true}).waitFor();
     assert.deepEqual(actions.at(-1),['POST','/api/shopify/oauth/start',{returnTo:new URL(page.url()).pathname+new URL(page.url()).search}]);
     assert.equal(actions.some(([method,path])=>method==='PUT'&&path==='/api/brand-config'),false);
     config.shopify={shopDomain:'qa-shop.myshopify.com',status:'active',hasAccessToken:true};
     await go('integrations/shopify?channel=dtc');
-    assert.equal(await page.getByLabel('Shopify URL',{exact:true}).evaluate(input=>input.readOnly),true);
+    assert.equal(await page.getByLabel('Shopify Domain',{exact:true}).evaluate(input=>input.readOnly),true);
     await fill('Customer Account Client ID','27d04da4-6130-4cd7-b507-238cf5473f6c');
     await fill('Customer Account Client Secret','fixture-only');
     await click('Save Customer Account credentials');

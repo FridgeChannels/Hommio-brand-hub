@@ -1605,3 +1605,15 @@ hommio_attest_klaviyo_pair 仅供可信服务核验同店登录、双 ID 证明�
 
 ### 2026-12-21 · H06b 家庭操作明细（本机候选）
 未新增业务表或列。普通 public.hommio_p0a_observe 复用 hi.receipt、hi.receipt_use、hi.fact.properties、turn_id 和 hi.p0a_readable_action。模拟 sim_access.validate_observation 校验后由 record_action 写 sim_access.action.attributes，visit 提供模拟时间基准和设备，sim_access.consumer_event 按来源区分。两路白名单见 supabase/intelligence/p0a-v1/observations.sql 及 supabase/migrations/20261221083000_hommio_journey_events.sql。JSON 扩展 viewId、price、packSize、amount、currency、available、notForSale、reason、durationMs、inputMode、resultCount、answerState，沿用 ref、turn、variant、placement 等。[事件与字段口径](intelligence/2026-12-21/journey-events.md)。无历史回填、无新增授权。
+
+### 2026-12-21 · Shopify 主动断开与重新授权
+
+迁移 `20261221121849_hommio_shopify_release.sql`。仅服务角色调用 `hommio_disconnect_shopify`，按当前管理员所属品牌、域名、授权引用、更新时间和 active 状态比对。一次事务移除对应的 `customer_shopify_config` 行并清理 Vault Admin 授权，释放唯一域名。失败回滚，其他品牌的记录不动。被动撤权和旧 revoked 行不批量变更。订单、卡、券、活动、目录和消费者记录不删除。
+`hommio_shopify_signin_settings` 以 customer_id、shop_id、shop_domain 为联合主键，仅保存独立顾客登录 client_id 和 secret_ref。新授权插入的品牌、Shopify ID 和域名全部相同且没有新顾客凭据时由触发器恢复。此表开启 RLS，普通用户不可访问，不含 Admin 令牌。另一品牌连接该店时独立配置，不继承原品牌的登录设置。
+
+### 2026-12-21 · F06/D19 Shopify 店面域名
+
+- customer_shopify_config 的 active 授权以 customer_id、shop_domain、shopify_shop_id、installed_at 确定。hommio_storefront_binding 跟随插入、授权变化、撤销、删除，同事务更新 hommio_channel_content 的 DTC 行。保持 customer_id + channel 唯一键和内容 id。既有连接不批量排队。
+- storefront_grant_at timestamptz 记录授权时间，storefront_refresh_at timestamptz 为空时不排队。部分索引 hommio_storefront_due。品牌服务单实例预加载 dist/workers/storefront-sync.js，每 15 秒读最多 8 条到期记录，查询 Shopify Admin shop.primaryDomain.url，按品牌、渠道、授权和原到期时间更新。成功 24 小时复查，失败保留同店结果，10 分钟重试。管理员手动 POST reverify 可立即验证。普通 GET 仅读取。
+- storefront_shop_domain 和 storefront_origin 是生效域名对。hommio_validate_storefront_grant 锁定并校验当前授权，拦截旧授权写回。换店和解绑时把最近一对及隔离时间存入 storefront_previous jsonb，仅用于追溯，不参与可用域名或链接校验。迁移只隔离有同品牌同域名解绑快照且未连接的遗留域名。保持原权限和 RLS，未开放额外读取接口。
+- 应用回退时恢复旧网关并停止新轮询，保留数据库隔离约束和快照。旧版手动刷新缺少授权时间会被拒绝，需先恢复兼容版本，不能直接恢复旧域名白名单。

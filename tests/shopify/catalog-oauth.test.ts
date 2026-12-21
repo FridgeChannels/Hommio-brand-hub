@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({ config: vi.fn(), brand: vi.fn(() => 824), save
   complete: vi.fn(), begin: vi.fn(), finish: vi.fn(), sync: vi.fn() }));
 vi.mock("../../src/repositories/customer-shopify-config.repo.js", () => ({
   getShopifyConfigByCustomerId: mocks.config,
+  getShopifyConfigByShopDomain: async () => null,
   upsertShopifyConfig: mocks.save,
 }));
 vi.mock("../../src/api/tenant-context.js", () => ({
@@ -159,6 +160,7 @@ it.each([false,true])("hands store selection to Shopify and returns to the origi
     const completed = oauthResponse();
     await handleShopifyOAuthCallback(completed as unknown as ServerResponse, callback);
     expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      reauthorized:true,
       customerId: 824, shopDomain: target.hostname, shopifyShopId: "gid://shopify/Shop/824", status: "active",
     }));
     expect(completed.writeHead.mock.calls[0][1].Location).toContain("shopify_oauth=success");

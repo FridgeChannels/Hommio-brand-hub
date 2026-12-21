@@ -35,7 +35,9 @@ async function shopifyFact(config: ShopifyProfile | null, verifyToken: boolean):
 async function verifiedShopify(customerId: number, config: ShopifyProfile | null): Promise<ConnectionFact> {
   const fact = await shopifyFact(config, true);
   const app = getShopifyMerchantOAuthApp(customerId);
-  if (fact.status === "disconnected" && app && (app.installUrl || app.requiredShop || fact.shop)) fact.canConnect = true;
+  // The installed-app route needs instructions in Settings before leaving Brand Hub.
+  const directInstall = app?.installUrl && app.installUrl !== "https://admin.shopify.com/";
+  if (fact.status === "disconnected" && app && (directInstall || app.requiredShop || fact.shop)) fact.canConnect = true;
   return fact;
 }
 

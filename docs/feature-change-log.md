@@ -6788,3 +6788,35 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 实现。`magnets.js` 的字段说明只输出英文文案，移除 `magnets.css` 的来源代码样式；Cards 的 Card ID 使用同一业务口吻。首轮已通过所有提示断言，后续 Cards 搜索重绘时鼠标仍留在角标上方导致共享提示再次出现，浏览器用例补充在 Escape 验证关闭后移开鼠标，沿用原生产交互。
 - 实操。4180 VOLTERRA DTC 订单 156 的 1,000 magnets 实存批次，Overview 五个角标逐个悬停、核对英文并 Escape 收起，Cards 切入首条真实 Card ID 并打开 Card ID 说明。实存 Batch ID 直达 1,679／1,557 ms、列表切入 88 ms；Cards 首条 Card ID 直达 1,551／1,461 ms、页签切入 82 ms，含浏览器控制开销。直达尚未证明满足一秒，数据读法未变。
 - 验证。`node --test --test-concurrency=1 --test-name-pattern='Hosted Batches lets operators' docs/design/brand-hub-v1.1/magnets-parity.check.cjs` 1/1 通过，受控 DTC Overview 直达／切入 220／32 ms，Cards 150／31 ms；Amazon 分别 120／32 ms 和 135／32 ms。覆盖键盘、悬停、Escape、809／1280／1920 px 和 150% 缩放。`npm test -- tests/dashboard/admin-orders-batches.test.ts` 9/9、`npm run typecheck`、JS 语法和差异检查通过。
+
+### 2026-12-21 · F06 · 空白品牌首次连接与主动释放 Shopify 店铺
+
+- 开工。用户限定 Shopify 两项，不调整 Klaviyo，不替品牌确认授权。线上 832 无店铺记录，Connect Shopify 禁用。核对 12 月 4 日供应商选店、12 月 16 日同店重装，保留非主动撤权的工作区归属。直接拼接 admin OAuth install 的实测返回 invalid scopes，不采用。
+- 规格。开发清单及本版范围已登记 F06。用户再次明确仅处理 Shopify。首屏按新账号未连接状态和可用 Connect Shopify 验收。
+- 红测。npm test -- tests/shopify/merchant-release.test.ts tests/shopify/public-install.test.ts 得到 3 项失败、17 项通过。两种公开工作区发起请求均为 400，隔离库缺少主动释放事务。
+- 红测补充。断开服务及公开安装 4 项失败、17 项通过，覆盖并发断开和其他品牌占用。现有 4180 进程在终端隔离环境内不可访问。npm run dev 创建 tsx 管道返回 EPERM，Chromium 启动时 SIGABRT，浏览器用例未执行到业务断言。
+- 实现。shopify-oauth-app.ts 允许公开工作区使用已登记安装入口，未配置时由 Shopify Admin 打开已安装应用。settings-native.js 增加前提和解绑确认。shopify-oauth.ts 在签名选店后检查店铺归属。brand-config.service.ts、customer-shopify-config.repo.ts 和新增迁移将主动释放及凭据清理合并为事务，保留同品牌同店顾客登录设置。
+- 隔离测试的模拟 Vault 删除函数在空 search_path 下无法找到未加 schema 的模拟表。按生产函数显式限定表名，断言不变。生产 EC2 主机名无法解析，按主机对应 IP 及已有主机指纹验证发起 SSH 时系统拒绝网络连接，未登录远端。
+- 生产核对。迁移 hommio_shopify_release 已应用，按生产登记版本 20261221121849 统一迁移、测试和表文档。826 仍为目标店铺唯一持有者，配置备份一致，没有同步租约。832 未绑定。
+- 用户明确要求解绑后，生产以品牌、邮箱、域名、店铺 ID、配置版本及备份为条件调用 hommio_disconnect_shopify。事务后独立读回确认目标店铺归属 0，原品牌 10 个在售 DTC 商品、7 张券、7 个活动、1 个订单、3000 张卡和 Klaviyo 连接不变，保留一组顾客登录设置。新品牌未绑定，1 个订单、9 张卡。未卸载 Shopify 应用。
+- 构建与回归。npm run build、npm run typecheck 通过。迁移文件改名后默认并发运行有一次 PGlite 超时，未改测试或阈值，npm test -- tests/shopify tests/dashboard/integration-status.test.ts tests/dashboard/settings-provider-config.test.ts --maxWorkers=2 --minWorkers=1 全部 18 文件 127 项通过。git diff --check 核对相关改动通过。SSH 直连仍被本机执行环境拒绝，Terminal 应用也不允许自动操作，生产应用发布及浏览器耗时待验。
+- 发布交接。已按 6 个后端 JS 与 settings-native.js 白名单打包 .playwright-mcp/hommio-shopify-20261221.tar.gz，逐文件与构建结果比对通过。刷新生产设置仍为 Not connected，Connect Shopify 仍禁用。用户改由其他 AI 执行 EC2 发布，不继续尝试切换。
+
+- 2026-12-21 · F06 发布开始。用户指定接续 Shopify 首次连接和主动解绑两项。只发已交接的七个文件，核对迁移，保留其他线上功能，不操作店铺归属。
+- 2026-12-21 · F06 发布前。生产 20261221121849 已登记，恢复触发器已启用，解绑函数仅后台服务可调用，匿名和普通登录角色均无执行权。未再迁移。tsc 独立构建逐文件核对七项一致。npm test -- tests/shopify/{merchant-release,disconnect-service,public-install,catalog-oauth}.test.ts 37/37，通过隔离库释放、二次操作、失败回滚、其他品牌连接及原品牌同店恢复。未操作真实授权。
+- 2026-12-21 · F06 发布 hub-shopify-1221-2029。仅切换 Brand Hub 主服务 18515 → 18516，前版六项覆盖及审核回跳服务保留。包 SHA256 0aea94e72c77837e2d53abbb53d7b1fe028b92add1410b801138f77026574631。网关备份 /etc/caddy/Caddyfile.before-hub-shopify-1221-2029。公网 ready 和登录页 200，匿名设置页 302、配置 401、样例 404，settings-native.js 摘要一致。已登录生产 Onboarding 01 显示 Not connected、已安装应用提示及 Connect Shopify，可用性实读 true。未在生产执行授权或解绑。
+- 2026-12-21 · F06 浏览器。4180 本机 Chrome 受控测试 integration-cta.check.cjs 的 empty Shopify workspace 曾出现等待按钮超时及首开 1096 ms。未改用例，完整复测四档均通过，809、1280、1920 和 1152（1.5 倍像素密度）的未连接状态和可点击按钮首次/切换分别 824/358、905/198、434/183、847/304 ms。已验选店跳转、取消及确认解绑。生产只核验真实空品牌可用性，未测公网性能。
+
+- 2026-12-21 · F06 上线复查。用户反馈 Connect Shopify 只到 Admin 首页。确认新账号 832 使用送审应用，线上无 SHOPIFY_APP_INSTALL_URL。原验收只证实按钮可点，测试把 Admin 首页误作成功结果，未覆盖进店授权。826 当前使用原店专属应用。数据库里的主动解绑不会改变服务的专属应用分配。已核实 Shopify 返回的送审应用缺少公开上架地址，禁止把某个店铺的专用安装地址设成全局入口。
+
+- 2026-12-21 · F06 可开发。用户要求各账号使用 Hommio Brand Hub，当前先把原店单店应用的连接入口、续期及商品同步从已解绑的 826 切到 832，由 832 独立完成 Shopify 授权。保留原工作区业务、审核与公共应用分发，不将固定店铺开放给所有账号。验收店铺匹配、回调、身份隔离及同步。
+- 2026-12-21 · F06 分配。生产读取 826 和 832 均无绑定，目标店无持有者，旧品牌 3000 卡和 10 件商品，832 为 Onboarding 01、9 卡和 0 件商品。前序 tests/shopify/pilot-oauth.test.ts 17 项通过。按要求保留单店域名和最小权限，原镜像和挂载只改 SHOPIFY_SINGLE_STORE_BRAND_ID。备用 18517 及新同步进程均实读 832 指向原店、回调一致、续期匹配，826 与其他品牌不使用该专属应用。
+- 2026-12-21 · F06 网关切换 hub-shopify-832-1221 和 hommio-shopify-catalog-832-1221，旧同步进程停止。前版 18516 和 /etc/caddy/Caddyfile.before-hub-shopify-832-1221 保留，如已绑定不能单独恢复旧应用映射。公网 ready 200，匿名配置 401，设置页 302，原样例 404。正式绑定以 Shopify 回调和客户配置读回为准。
+
+- 2026-12-21 · F06 832 授权结果补验。生产库读回 Onboarding 01 店铺为 Hommio，active，店铺 ID 已保存，9 张卡和 10 件商品。826 未连接，3000 张卡和 10 件商品仍在。现网运行配置仍按工作区 832 分配原店专属应用，未分配工作区走通用应用的 Admin 首页。主动解绑仅释放店铺归属。跨工作区自动选择应用仍未实现。本次仅核查，未再次解绑。
+
+- 2026-12-21 · F06/D19 可开发。新绑定及重新授权后自动同步 Shopify 主域名，失败重试、每日复核，DTC 设置分列 Store URL、Shopify Domain 和 Verified store domains，管理员可刷新。解绑和换店立即隔离旧域名并保留历史。不回填既有 832，不扩展多店。验收覆盖关联变化、延迟返回、只读权限和桌面冷开及切换可见时间，测试通过后发布。
+- F06/D19 先验失败。Vitest 现有接口未返回 primary，缺少绑定隔离迁移。Chrome 在 809 宽度找不到 Store URL。原只读技术域名框按新规格改名 Shopify Domain，保留其余验证。生产只查到一条与解绑快照相符的遗留域名，一条无关独立店面，既有连接不补录。
+- F06/D19 授权回调标记、队列测试先失败。授权事务只登记 DTC 的待核验时间，普通店铺资料保存沿用原安装时间。独立任务通过 Shopify Admin 查询主域名，按授权和到期时间条件写入，手动刷新按同一授权校验。释放店铺保留上次域名快照并清空使用中的域名，不删除内容。设置页分列只读 URL 和技术域名，沿用 Quikr 定位。
+- F06/D19 验收。npm run typecheck、tsc 和 git diff --check 通过。Vitest 的 storefront-sync、storefront-grant、quikr-store-domains、merchant-release、catalog-oauth、public-install、admin-products-catalog、brand-identity-shopify 并发首轮一项 5 秒超时，--maxWorkers=1 原样重跑 57/57 通过。Chrome 4180 受控数据 integration-cta 和 quikr-destinations 三项通过。Store URL 首开/切换 809 宽 507/168、1280 宽 376/161、1920 宽 327/167、1152 宽 1.5 倍像素密度 383/202 ms。Quikr 域名直达/切换 289/108 ms。另行运行 settings-native.check.cjs 在独立的品牌外观页 Open preview 处超时，替换回上个线上设置脚本同样复现，未改该项，整套旧脚本不计通过。
+- F06/D19 生产发布。Supabase 20261221135930_hommio_storefront_grant，按实际版本号对齐后 PGlite 复跑通过。只隔离 1 条已解绑域名。hub-domains-1221-2154 使用现有环境和 7 个差异文件。18518 和外网 /ready 200，受保护设置 302、未登录域名 API 401、settings-native.js 200 no-store 且摘要一致。轮询已加载，重启 0 次。生产服务读回 826 无可用店面、824 独立店面保留、832 active 且未补录。未在生产执行解绑、刷新或重新授权，留给用户实测。

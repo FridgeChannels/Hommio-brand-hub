@@ -192,7 +192,9 @@ export async function handleShopifyOAuthStart(req: IncomingMessage, res: ServerR
       checklist = context;
     }
     const requestedShop = typeof body.shop === "string" ? normalizeShopDomain(body.shop) : "";
-    if (!requestedShop && app.installUrl) {
+    const config = await shopifyConfigRepo.getShopifyConfigByCustomerId(customerId);
+    const reopenInstalledApp = app.installUrl === "https://admin.shopify.com/";
+    if (!requestedShop && app.installUrl && !(reopenInstalledApp && config?.shop_domain)) {
       const state = issueState(customerId, null, setup, { checklist, couponImport });
       appendSetCookies(res, [serializeCookie(selectionCookie, state, {
         path: "/api/shopify/oauth", sameSite: "lax", httpOnly: true,
@@ -202,7 +204,6 @@ export async function handleShopifyOAuthStart(req: IncomingMessage, res: ServerR
       return;
     }
 
-    const config = await shopifyConfigRepo.getShopifyConfigByCustomerId(customerId);
     const shop = requestedShop || app.requiredShop || config?.shop_domain || "";
     if (!isValidShopDomain(shop) || !appAllowsShop(app, shop)) {
       errorJson(res, 400, !shop ? "Shopify store selection is not configured for this brand."
@@ -249,8 +250,11 @@ export async function handleShopifyOAuthInstall(req: IncomingMessage, res: Serve
       respond("invalid_install");
       return;
     }
-    const config = await shopifyConfigRepo.getShopifyConfigByCustomerId(customerId);
-    if (await conflictsWithActiveShop(config, shop)) {
+    const [config, owner] = await Promise.all([
+      shopifyConfigRepo.getShopifyConfigByCustomerId(customerId),
+      shopifyConfigRepo.getShopifyConfigByShopDomain(shop),
+    ]);
+    if ((owner && owner.customer_id !== customerId) || await conflictsWithActiveShop(config, shop)) {
       respond("store_in_use");
       return;
     }
@@ -372,6 +376,7 @@ export async function handleShopifyOAuthCallback(
     }
 
     await shopifyConfigRepo.upsertShopifyConfig({
+      reauthorized: true,
       customerId,
       shopDomain: shop,
       shopifyShopId: shopInfo.id,
@@ -408,6 +413,10 @@ export async function handleShopifyOAuthCallback(
     }
     respond("success", oauthConfig.redirectUri);
   } catch (err) {
+    if (err && typeof err === "object" && "code" in err && err.code === "23505") {
+      respond("store_in_use");
+      return;
+    }
     console.error(err);
     respond("failed");
   } finally {

@@ -46,8 +46,9 @@ export async function verifyConnectedStorefront(config: CustomerShopifyConfig) {
 }
 
 async function verifiedDomains(brand: number, writable: boolean) {
-  const { origins, connectedShop } = await readStoreOrigins(brand);
+  const { origins, connectedShop, primary, pending } = await readStoreOrigins(brand);
   return {
+    primary, pending,
     domains: origins.map(origin => new URL(origin).hostname),
     connected: Boolean(connectedShop),
     canVerify: writable && Boolean(connectedShop),
@@ -84,7 +85,8 @@ export async function adminStorefront(
     }
     const body = await readJsonBody<{ action?: string; domain?: unknown }>(req);
     const reverify = body?.action === "reverify";
-    const config = reverify ? await getShopifyConfigByCustomerId(brand, { activeOnly: true }) : null;
+    const config = await getShopifyConfigByCustomerId(brand, { activeOnly: true });
+    if (!reverify && config) return errorJson(res, 409, "Refresh domains using your connected Shopify store.");
     if (reverify && !config) return errorJson(res, 409, "Connect your Shopify store to verify its primary domain.");
     const domain = config?.shop_domain ?? (typeof body?.domain === "string" ? body.domain.trim().toLowerCase() : null);
     if (domain === null)
@@ -104,9 +106,11 @@ export async function adminStorefront(
         channel: "dtc",
         storefront_shop_domain: store?.domain ?? null,
         storefront_origin: store?.origin ?? null,
+        storefront_grant_at: config?.installed_at,
       },
       { onConflict: "customer_id,channel" },
     );
+    if (error?.code === "P0001") return errorJson(res, 409, "The connected store changed. Refresh and try again.");
     if (error) throw error;
     if (reverify) return json(res, 200, await verifiedDomains(brand, true));
     return json(res, 200, {

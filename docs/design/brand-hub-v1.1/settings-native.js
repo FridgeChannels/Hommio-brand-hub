@@ -80,7 +80,7 @@
       };
       if(Object.hasOwn(messages,result))return messages[result];
     }
-    if(result==='store_in_use')return 'Disconnect the current Shopify store before connecting another store.';
+    if(result==='store_in_use')return 'This store or workspace already has a Shopify connection. Disconnect it in the original workspace first.';
     if(result==='in_progress')return 'Another Shopify authorization is in progress for this brand. Try again after it finishes.';
     if(result.startsWith('invalid_'))return 'The authorization session expired or could not be verified. Start authorization again.';
     return 'Authorization could not be completed. Check the provider setup and try again.';
@@ -101,19 +101,33 @@
     return connected?button('Disconnect','disconnect',{attrs:{'data-provider':provider,'data-provider-icon':provider,'aria-label':'Disconnect '+name}}):
       button('Connect '+name,provider+'-connect',{variant:'primary',attrs:{disabled:!available,'data-provider-icon':provider}});
   }
-  const storeDomainsGroup=()=>'<div class="in-store-domains" role="group" aria-labelledby="in-store-domains-label" tabindex="-1" data-store-domains>'+
-    '<span id="in-store-domains-label">Store domains</span><div role="status" data-store-domain-tags>Loading…</div></div>';
-  async function showStoreDomains(root,pending){
+  const storeDomainsGroup=()=>'<div class="in-store-domains" role="group" aria-label="Store domains" tabindex="-1" data-store-domains>'+
+    '<span>Verified store domains</span><div role="status" data-store-domain-tags>Loading…</div><div data-domain-refresh></div></div>';
+  async function showStoreDomains(root,pending,remaining=8){
     const group=root.querySelector('[data-store-domains]');
     if(!group||!pending)return;
     const focused=document.activeElement;
-    if(root.closest('[data-domain-entry]')&&(focused===document.body||focused===root.closest('main'))){
+    if(remaining===8&&root.closest('[data-domain-entry]')&&(focused===document.body||focused===root.closest('main'))){
       group.focus({preventScroll:group.getBoundingClientRect().bottom<=window.innerHeight});
     }
+    const revision=group.domainRevision=Symbol();
     const result=await pending;
-    if(!group.isConnected)return;
+    if(!group.isConnected||revision!==group.domainRevision)return;
+    const field=root.querySelector('[name="storeUrl"]');
+    const shop=root.querySelector('[name="shopDomain"]')?.value;
+    const current=result?.connected&&result.domains?.includes(shop);
+    if(field)field.value=!result?'Unavailable':!current?'Not verified':result.primary||
+      (result.pending?(remaining?'Verifying…':'Verification pending'):'Not verified');
+    const action=group.querySelector('[data-domain-refresh]');
+    action.innerHTML=field&&current&&result.canVerify?button('Refresh domains','refresh-domains',{variant:'secondary'}):'';
+    if(field&&current&&result.pending&&remaining>0){
+      setTimeout(()=>{
+        if(group.isConnected&&revision===group.domainRevision)
+          showStoreDomains(root,request(storeDomainsApi).catch(()=>null),remaining-1);
+      },3500);
+    }
     const tags=group.querySelector('[data-store-domain-tags]');
-    if(!Array.isArray(result?.domains))tags.textContent=H.loadError('store domains');
+    if(!Array.isArray(result?.domains)||(shop&&result.connected&&!current))tags.textContent=H.loadError('store domains');
     else if(!result.domains.length)tags.textContent='No verified domains.';
     else tags.innerHTML='<ul class="in-store-domain-tags" role="list">'+result.domains.map(domain=>'<li>'+h(domain)+'</li>').join('')+'</ul>';
   }
@@ -122,12 +136,15 @@
     const connected=Boolean(shop?.hasAccessToken&&shop?.status==='active');
     const appReady=config.shopifyOAuthAppConfigured===true;
     const available=appReady&&(config.shopifyStoreSelectionConfigured===true||Boolean(shop?.shopDomain));
-    const shopUrl=shop?.shopDomain?field('Shopify URL','shopDomain',shop.shopDomain,'readonly'):'';
+    const shopUrl=connected&&shop?.shopDomain?field('Shopify Domain','shopDomain',shop.shopDomain,'readonly'):'';
+    const storeUrl=connected?field('Store URL','storeUrl','Loading…','readonly'):'';
     const storeDetails=H.channel()==='dtc'?
-      '<div class="in-shop-url-domains">'+shopUrl+storeDomainsGroup()+'</div>':shopUrl;
+      '<div class="in-shop-url-domains">'+storeUrl+shopUrl+storeDomainsGroup()+'</div>':shopUrl;
     const tools=authorizationStatus(connected,false,shop?.shopDomain)+
       (connected?accountDetails('Shop name',shop.shopName,'Shop account',shop.maskedShopEmail):'')+
       storeDetails+
+      (!connected&&config.shopifyOpenInstalledApp&&!shop?.shopDomain?
+        '<p class="muted">In Shopify, select your store, then go to Apps and open Hommio Brand Hub in this browser. This requires the app to be installed.</p>':'')+
       (!available&&!connected?'<p class="muted">'+H.providerText(appReady?'Shopify store selection has not been configured.':'Shopify authorization has not been configured for this site.')+'</p>':'')+
       configActions(connectionAction('shopify',connected,available));
     const notice=shopifyDisconnect;
@@ -140,7 +157,7 @@
     const shopAdmin=/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(notice.shop)?'https://'+notice.shop+'/admin':'',
       apps=shopAdmin?'<a href="'+h(shopAdmin+'/settings/apps')+'" target="_blank" rel="noopener noreferrer">'+H.providerText('Open Shopify apps')+'</a>':'',
       customer=shopAdmin?'<a href="'+h(shopAdmin+'/settings/customer_accounts')+'" target="_blank" rel="noopener noreferrer">'+H.providerText('Open Shopify customer accounts')+'</a>':'';
-    return controls(tools+'<div class="stack"><p>'+H.providerText('Shopify was disconnected from Brand Hub. Uninstall the app from your store to remove its access.')+'</p>'+apps+
+    return controls(tools+'<div class="stack"><p>'+H.providerText('This store is available to connect to another workspace. To also remove the app’s access in Shopify, uninstall it there.')+'</p>'+apps+
       (notice.customer?'<p>'+H.providerText('Remove the old callback URL and JavaScript origin in Shopify if consumers no longer sign in there.')+'</p>'+customer:'')+'</div>');
   }
   function customerControls(config){
@@ -421,7 +438,7 @@
     const target=new URL(destination);
     const allowed=provider==='klaviyo' ? target.hostname==='www.klaviyo.com'&&target.pathname==='/oauth/authorize' :
       mode==='choose_shop' ? (target.hostname==='apps.shopify.com'&&/^\/[a-z0-9-]+\/?$/.test(target.pathname)) ||
-        (target.hostname==='admin.shopify.com'&&target.pathname==='/oauth/install_custom_app') :
+        (target.href==='https://admin.shopify.com/'||(target.hostname==='admin.shopify.com'&&target.pathname==='/oauth/install_custom_app')) :
         /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(target.hostname)&&target.pathname==='/admin/oauth/authorize';
     if(target.protocol!=='https:'||!allowed||target.port||target.username||target.password)throw new Error('The provider authorization URL was invalid.');
     location.assign(target.href);
@@ -535,10 +552,20 @@
     }
     const notice=provider==='toki'
       ? 'Customers will return to Hommio points and Shopify coupons. Membership will be hidden. Toki points stay in Toki. Existing coupons keep their original terms.'
-      : 'Disconnect this provider from this Brand Hub workspace?';
+      : provider==='shopify'
+        ? 'Sync will stop and another workspace can connect this store. Your products, coupons, campaigns, orders and cards will stay in this workspace.'
+        : 'Disconnect this provider from this Brand Hub workspace?';
     H.dialog('Disconnect '+name,controls('<p>'+notice+'</p>'),
       button('Cancel','close')+button('Disconnect '+name,'confirm-disconnect',{variant:'danger',attrs:{'data-provider':provider}}));
   });
+  H.action('native-setting-refresh-domains',el=>work(el,async root=>{
+    const group=el.closest('[data-store-domains]');
+    group.domainRevision=Symbol();
+    const result=await request('/api/admin/storefront','POST',{action:'reverify'});
+    if(!group.isConnected)return;
+    await showStoreDomains(root,Promise.resolve(result));
+    if(group.isConnected)message(root,'Store domains refreshed.');
+  }));
   H.action('native-setting-close',()=>H.close());
   H.action('native-setting-confirm-disconnect',el=>{
     const provider=el.dataset.provider;

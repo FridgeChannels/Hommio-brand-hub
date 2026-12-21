@@ -41,6 +41,7 @@ export async function handleGetBrandConfig(
         consumerCustomerCallbackUrl: config.consumerCustomerCallbackUrl,
         shopifyOAuthAppConfigured: config.shopifyOAuthAppConfigured,
         shopifyStoreSelectionConfigured: config.shopifyStoreSelectionConfigured,
+        shopifyOpenInstalledApp: config.shopifyOpenInstalledApp,
         shopify: shop && {
           shopDomain: shop.shopDomain,
           apiVersion: shop.apiVersion,

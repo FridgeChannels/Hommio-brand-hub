@@ -54,7 +54,10 @@ export function getShopifyOAuthApp(customerId: number) {
     const clientSecret = process.env.SHOPIFY_PILOT_CLIENT_SECRET?.trim();
     if (clientId && clientSecret) {
       return { clientId, clientSecret, requiredShop: null, redirectUri: publicHost + merchantCallback,
-        installUrl: null, requestedScopes: ["read_products", "read_discounts"], apiVersion: "2026-10" };
+        // Private review workspaces can open an already installed app in Shopify Admin.
+        // Only a signed launch from Shopify can supply the shop.
+        installUrl: shopSelectionUrl() ?? "https://admin.shopify.com/",
+        requestedScopes: ["read_products", "read_discounts"], apiVersion: "2026-10" };
     }
   }
 

@@ -470,3 +470,113 @@ test('explicit Toki disconnect restores Coupons navigation and refreshes the con
     assert.equal(called,1);
   }finally{await browser.close();}
 });
+
+test('empty Shopify workspace opens Shopify without a domain and explains active release',async()=>{
+  const browser=await chromium.launch(process.env.HUB_CHROME_PATH?{executablePath:process.env.HUB_CHROME_PATH}:{});
+  try {
+    for(const [width,scale] of [[809,1],[1280,1],[1920,1],[1152,1.5]]){
+      const page=await browser.newPage({viewport:{width,height:880}, deviceScaleFactor:scale});
+      page.setDefaultTimeout(3500);
+      const {calls}=await fixtures(page);
+      let shopify=null;
+      await page.route('**/api/brand-config?view=brand-hub-integrations',r=>r.fulfill({json:{
+        shopifyOAuthAppConfigured:true,shopifyStoreSelectionConfigured:true,shopifyOpenInstalledApp:true,shopify
+      }}));
+      await page.route('**/api/admin/storefront?view=verified-domains',r=>r.fulfill({json:{domains:[]}}));
+      let requested=false;
+      await page.route('**/api/shopify/oauth/start',r=>{
+        assert.equal(r.request().postDataJSON().shop,undefined);
+        requested=true;
+        return r.fulfill({json:{mode:'choose_shop',authorizeUrl:'https://admin.shopify.com/'}});
+      });
+      await page.route('https://admin.shopify.com/',r=>r.fulfill({body:'Shopify admin'}));
+      const details=origin+base+'/shopify?channel=dtc';
+      const connect=page.getByRole('button',{name:'Connect Shopify',exact:true});
+      const ready=async()=>{
+        await connect.waitFor();
+        assert.ok(await connect.isEnabled());
+        await page.getByText('Not connected',{exact:true}).first().waitFor();
+        return page.evaluate(()=>performance.now());
+      };
+      await page.goto(details,{waitUntil:'commit'});
+      const first=await ready();
+      await page.goto(origin+base+'?channel=dtc');
+      const link=await disconnected(page,'shopify');
+      const before=await page.evaluate(()=>performance.now());
+      await link.click();
+      const elapsed=(await ready())-before;
+      console.log(width,scale,'first / switch ms',Math.round(first),Math.round(elapsed));
+      assert.ok(first<1000&&elapsed<1000);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await page.getByText(/open Hommio Brand Hub/i).first().waitFor();
+      await connect.click();
+      await page.waitForURL('https://admin.shopify.com/');
+      assert.equal(requested,true);
+      shopify={shopDomain:'test.myshopify.com',status:'active',hasAccessToken:true};
+      await page.goto(details);
+      await page.getByRole('button',{name:'Disconnect Shopify'}).click();
+      const dialog=page.getByRole('dialog');
+      await dialog.getByText(/another workspace/i).waitFor();
+      await dialog.getByRole('button',{name:'Cancel'}).click();
+      assert.deepEqual(calls,[]);
+      await page.getByRole('button',{name:'Disconnect Shopify'}).click();
+      shopify=null;
+      await dialog.getByRole('button',{name:'Disconnect Shopify'}).click();
+      await connect.waitFor();
+      assert.deepEqual(calls,['shopify']);
+      await page.close();
+    }
+  }finally{await browser.close();}
+});
+
+test('Shopify domains show verified URL, refresh without reauthorizing and clear after disconnect',async()=>{
+  const browser=await chromium.launch(process.env.HUB_CHROME_PATH?{executablePath:process.env.HUB_CHROME_PATH}:{});
+  try {
+    for(const [width,scale] of [[809,1],[1280,1],[1920,1],[1152,1.5]]){
+      const page=await browser.newPage({viewport:{width,height:880},deviceScaleFactor:scale});
+      page.setDefaultTimeout(3500);
+      await fixtures(page);
+      let shopify={shopDomain:'demo.myshopify.com',status:'active',hasAccessToken:true};
+      let primary='https://shop.example',writes=0;
+      const domainState=()=>shopify?{primary,connected:true,canVerify:true,domains:[...(primary?[new URL(primary).hostname]:[]),shopify.shopDomain]}:{domains:[],connected:false};
+      await page.route('**/api/brand-config?view=brand-hub-integrations',r=>r.fulfill({json:{shopifyOAuthAppConfigured:true,shopifyStoreSelectionConfigured:true,shopify}}));
+      await page.route('**/api/admin/storefront?view=verified-domains',r=>r.fulfill({json:domainState()}));
+      await page.route('**/api/admin/storefront',r=>{
+        assert.deepEqual(r.request().postDataJSON(),{action:'reverify'});
+        writes++;primary='https://new.example';return r.fulfill({json:domainState()});
+      });
+      const url=page.getByRole('textbox',{name:'Store URL',exact:true});
+      const ready=async()=>{
+        await url.waitFor();
+        await page.waitForFunction(()=>document.querySelector('input[name="storeUrl"]')?.value==='https://shop.example');
+        return shownAt(url);
+      };
+      const details=origin+base+'/shopify?channel=dtc';
+      await page.goto(details,{waitUntil:'commit'});
+      const first=await ready();
+      await page.goto(origin+base+'?channel=dtc');
+      const link=await disconnected(page,'shopify');
+      const before=await page.evaluate(()=>performance.now());
+      await link.click();
+      const elapsed=(await ready())-before;
+      console.log(width,scale,'verified URL first / switch ms',Math.round(first),Math.round(elapsed));
+      assert.ok(first<1000&&elapsed<1000);
+      assert.equal(await page.getByLabel('Shopify Domain',{exact:true}).inputValue(),shopify.shopDomain);
+      assert.equal(writes,0);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      primary=null;await page.goto(details);
+      await page.waitForFunction(()=>document.querySelector('input[name="storeUrl"]')?.value==='Not verified');
+      await page.getByRole('button',{name:'Refresh domains'}).click();
+      await page.getByText('new.example',{exact:true}).waitFor();
+      assert.equal(await url.inputValue(),primary);
+      assert.equal(writes,1);
+      await page.getByRole('button',{name:'Disconnect Shopify'}).click();
+      shopify=null;
+      await page.getByRole('dialog').getByRole('button',{name:'Disconnect Shopify'}).click();
+      await page.getByRole('button',{name:'Connect Shopify',exact:true}).waitFor();
+      assert.equal(await page.getByText('new.example',{exact:true}).count(),0);
+      assert.equal(await page.getByRole('button',{name:'Refresh domains'}).count(),0);
+      await page.close();
+    }
+  } finally {await browser.close();}
+});

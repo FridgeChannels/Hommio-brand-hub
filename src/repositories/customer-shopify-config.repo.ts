@@ -75,6 +75,7 @@ export async function ensureWebhookTenantKey(
 }
 
 export async function upsertShopifyConfig(input: {
+  reauthorized?: boolean;
   customerId: number;
   shopDomain: string;
   shopifyShopId?: string | null;
@@ -122,7 +123,9 @@ export async function upsertShopifyConfig(input: {
         scopes: input.scopes,
         api_version: input.apiVersion,
         status: input.status,
-        installed_at: now,
+        // Saving metadata or sign-in credentials must not start a new storefront check.
+        installed_at: !input.reauthorized && existing?.shop_domain === input.shopDomain
+          ? existing.installed_at ?? now : now,
         updated_at: now,
       },
       { onConflict: "customer_id" },
@@ -203,4 +206,16 @@ export async function bindPublicShopifyConfig(input: {
   if (error?.code === "23505") return false;
   if (error) throw error;
   return Boolean(data);
+}
+
+/** The database revokes the saved grant and releases the domain in the same transaction. */
+export async function releaseShopifyConfig(existing: CustomerShopifyConfig): Promise<boolean> {
+  const { data, error } = await getSupabase().rpc("hommio_disconnect_shopify", {
+    p_customer: existing.customer_id,
+    p_shop: existing.shop_domain,
+    p_ref: existing.access_token_ref,
+    p_updated_at: existing.updated_at,
+  });
+  if (error) throw error;
+  return data === true;
 }

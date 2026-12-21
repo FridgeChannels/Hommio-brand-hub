@@ -129,18 +129,22 @@ export function outboundResolver(config: OutboundConfig) {
 export async function readStoreOrigins(customerId: number) {
   const db = getSupabase();
   const [storefront, shop] = await Promise.all([
-    db.from("hommio_channel_content").select("storefront_origin,storefront_shop_domain")
+    db.from("hommio_channel_content").select("storefront_origin,storefront_shop_domain,storefront_refresh_at")
       .eq("customer_id", customerId).eq("channel", "dtc").maybeSingle(),
     db.from("customer_shopify_config").select("shop_domain")
       .eq("customer_id", customerId).eq("status", "active").maybeSingle(),
   ]);
   if (storefront.error || shop.error) throw storefront.error ?? shop.error;
   const connectedShop = shop.data?.shop_domain ?? null;
+  const current = !connectedShop || storefront.data?.storefront_shop_domain === connectedShop ? storefront.data : null;
+  const primary = publicUrl(current?.storefront_origin);
   return {
     connectedShop,
+    primary: primary ? new URL(primary).origin : null,
+    pending: Boolean(connectedShop && !primary && storefront.data?.storefront_refresh_at),
     origins: normalizedOrigins([
-      storefront.data?.storefront_origin,
-      storefront.data?.storefront_shop_domain && "https://" + storefront.data.storefront_shop_domain,
+      current?.storefront_origin,
+      current?.storefront_shop_domain && "https://" + current.storefront_shop_domain,
       connectedShop && "https://" + connectedShop,
     ]),
   };

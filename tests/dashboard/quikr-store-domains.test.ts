@@ -72,3 +72,10 @@ it("preserves the previous verification if the connected shop changed while Shop
   expect(await request("POST", { action: "reverify" })).toMatchObject({ status: 409 });
   expect(mocks.upsert).not.toHaveBeenCalled();
 });
+
+it("shows a verified primary separately, without verifying on page load", async () => {
+  mocks.origins.mockResolvedValue({connectedShop:"verified.myshopify.com",primary:"https://shop.example",
+    origins:["https://shop.example","https://verified.myshopify.com"]});
+  expect((await request("GET")).body).toMatchObject({primary:"https://shop.example",canVerify:false});
+  expect(mocks.upsert).not.toHaveBeenCalled();
+});

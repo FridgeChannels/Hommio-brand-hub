@@ -493,3 +493,46 @@ it("fails closed on a wider grant or an unexpected Shopify shop", async () => {
   }
   expect(mock.save).not.toHaveBeenCalled();
 });
+
+it.each(["https://apps.shopify.com/hommio-test", ""])("starts empty production workspaces through Shopify and validates their signed return (%s)", async listing => {
+  mock.host = "https://brandhub.hommio.ai";
+  vi.stubEnv("NODE_ENV","production");
+  vi.stubEnv("SHOPIFY_PUBLIC_INSTALL_WORKSPACES","1");
+  vi.stubEnv("SHOPIFY_PILOT_CLIENT_ID","public-app");
+  vi.stubEnv("SHOPIFY_PILOT_CLIENT_SECRET",secret);
+  vi.stubEnv("SHOPIFY_APP_INSTALL_URL",listing);
+  const start = response();
+  await handleShopifyOAuthStart(request("POST"), start.res);
+  expect(start.data.status).toBe(200);
+  expect(JSON.parse(start.data.text)).toEqual({mode:"choose_shop",authorizeUrl:listing || "https://admin.shopify.com/"});
+  const cookie = (start.data.headers.get("set-cookie") as string[])[0].split(";")[0];
+  const domain = shop();
+  const installed = response();
+  await handleShopifyOAuthInstall(request("GET",cookie),installed.res,signed("/api/shopify/oauth/install",{shop:domain}));
+  const auth = new URL(String(installed.data.headers.get("location")));
+  expect(auth.hostname).toBe(domain);
+  expect(auth.searchParams.get("scope")).toBe("read_products,read_discounts");
+  expect(auth.searchParams.get("redirect_uri")).toBe(mock.host+"/api/shopify/oauth/callback");
+  expect(mock.bind).not.toHaveBeenCalled();
+  expect(mock.save).not.toHaveBeenCalled();
+});
+
+it("stops the signed selection before OAuth when the shop belongs to another workspace", async () => {
+  mock.host="https://brandhub.hommio.ai";
+  vi.stubEnv("NODE_ENV","production");
+  vi.stubEnv("SHOPIFY_PUBLIC_INSTALL_WORKSPACES","1");
+  vi.stubEnv("SHOPIFY_PILOT_CLIENT_ID","public-app");
+  vi.stubEnv("SHOPIFY_PILOT_CLIENT_SECRET",secret);
+  vi.stubEnv("SHOPIFY_APP_INSTALL_URL","https://apps.shopify.com/hommio-test");
+  const start=response();
+  await handleShopifyOAuthStart(request("POST"),start.res);
+  expect(start.data.status).toBe(200);
+  const cookie=(start.data.headers.get("set-cookie") as string[])[0].split(";")[0];
+  const domain=shop();
+  mock.getShop.mockResolvedValue({customer_id:45,shop_domain:domain,status:'active'});
+  const installed=response();
+  await handleShopifyOAuthInstall(request("GET",cookie),installed.res,signed("/api/shopify/oauth/install",{shop:domain}));
+  expect(installed.data.headers.get("location")).toContain("shopify_oauth=store_in_use");
+  expect(mock.exchange).not.toHaveBeenCalled();
+  expect(mock.bind).not.toHaveBeenCalled();
+});
