@@ -113,6 +113,11 @@ export async function campaignReader(customer: number) {
       }
       return Array.from(choices,([id,name])=>({id,name}));
     },
+    async sourceForCheck(id:string) {
+      const campaign = await read("campaign",id);
+      if (campaign.attributes?.definition?.archived === true) return null;
+      return this.source(id);
+    },
     async source(id:string) {
       const {campaign,name} = await header(id,"campaign-audiences,campaign-messages");
       const audience = await read("campaign-audience",only(campaign,"campaign-audiences"),"campaign-messages");

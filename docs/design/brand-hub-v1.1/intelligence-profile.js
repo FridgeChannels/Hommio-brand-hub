@@ -36,8 +36,14 @@
       const profile=profileResult[0].value;
       if(!profile)return;
       if(profile.kind==='product'){
-        const p=profile.product;
-        out.innerHTML='<h2>Product '+escape(target.ref)+'</h2><h3>Variants</h3>'+list(p.variants,v=>escape(v.sku||v.reference)+' · '+
+        const p=profile.product,c=p.catalog||{};
+        const values=items=>Array.isArray(items)?items.filter(x=>typeof x==='string').join(', '):'';
+        const fields=[['Vendor',c.vendor],['Product type',c.productType||values(c.productTypes)],['Catalog SKU',c.catalogSku],
+          ['Pack size',c.packSize],['Store tags',values(c.tags)],['Categories',values(c.classifications)]];
+        out.innerHTML='<h2>'+escape(c.title||'Product '+target.ref)+'</h2><p>Catalog revision '+escape(p.catalogRevision)+
+          ' · '+escape(profile.shop)+' · '+escape(target.ref)+'</p><dl style="overflow-wrap:anywhere">'+
+          fields.filter(([,value])=>value!=null&&value!=='').map(([key,value])=>'<dt>'+key+'</dt><dd>'+escape(value)+'</dd>').join('')+
+          '</dl><h3>Variants</h3>'+list(p.variants,v=>escape(v.sku||v.reference)+' · '+
           escape(Object.entries(v.options||{}).map(([k,v])=>k+' '+v).join(', ')),'No verified variants.')+'<h3>Reviewed attributes</h3>'+
           list(p.attributes,a=>escape(a.key)+' · '+escape(a.value),'No verified attributes.')+'<h3>Market availability</h3>'+
           list(p.offers,o=>escape(o.market)+' · '+escape(o.availability)+(o.amount==null?'':' · '+escape(o.currency)+' '+escape(o.amount)),'Unknown. No current offer.');return;

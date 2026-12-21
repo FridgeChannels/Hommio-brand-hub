@@ -7,6 +7,7 @@ import { getShopifyConfigByCustomerId } from "./customer-shopify-config.repo.js"
 import { labeledPackSize, packInteger, shopifyDetails } from "./shopify-details.js";
 
 type Variant = {
+  id?: string;
   title?: string;
   sku: string | null;
   price: string;
@@ -40,7 +41,7 @@ interface ShopifyPage {
 }
 
 const variantFields = `
-  title sku price
+  id title sku price
   selectedOptions { name value }
   unitPriceMeasurement { measuredType quantityUnit quantityValue }
 `;
@@ -140,6 +141,7 @@ export async function readShopifyCatalog(customerId: number, { dailyForShop }: {
   if (dailyForShop && config.shop_domain.toLowerCase() !== dailyForShop) throw new Error("Shopify store changed before the catalog sync.");
   const request = await shopifyCatalogRequest(config, path => path?.[0] === "products" && path[1] === "nodes" &&
     ["reviewRating", "reviewCount", "packSize"].includes(String(path[3])));
+  const profileObservedAt = new Date().toISOString();
   const nodes: ShopifyProduct[] = [];
   const cursors = new Set<string>();
   let cursor: string | null = null;
@@ -197,5 +199,18 @@ export async function readShopifyCatalog(customerId: number, { dailyForShop }: {
     throw new Error("Shopify returned duplicate product IDs. Try the catalog sync again.");
   const binding = { shop: config.shop_domain.toLowerCase(), updatedAt: config.updated_at };
   const revision = createHash("sha256").update(JSON.stringify([binding, products])).digest("hex");
-  return { products, revision, binding };
+  if (!dailyForShop) return { products, revision, binding };
+  // Only complete, unambiguous provider snapshots can withdraw a missing variant.
+  const profileRows = nodes.flatMap(p => {
+    if (p.status !== "ACTIVE" || !p.variants.pageInfo || p.variants.nodes.length===0) return [];
+    const variants = p.variants.nodes.map(v => ({
+      ref:v.id, sku:v.sku, options:Object.fromEntries((v.selectedOptions ?? []).map(o=>[o.name,o.value]))
+    }));
+    if (variants.some((v,i)=>!v.ref || !/^gid:\/\/shopify\/ProductVariant\/[0-9]+$/.test(v.ref)
+      || !Array.isArray(p.variants.nodes[i].selectedOptions)
+      || Object.keys(v.options).length!==p.variants.nodes[i].selectedOptions!.length)
+      || new Set(variants.map(v=>v.ref)).size!==variants.length) return [];
+    return [{gid:p.id,variants}];
+  });
+  return {products,revision,binding,profileRows,profileObservedAt};
 }

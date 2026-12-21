@@ -336,3 +336,5 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 2026-12-21 · 更新通用 Banner 验收。Hommio 已完成真实同卡甲 A、乙 B、访客默认、暂停 B 停显，事件和版本见 first-store-banner-qa-2026-12-20.md#general-1221。两个临时标签已清，QA 用途两小时到期。生产 A 发布 B 暂停。下一步自动化可信 ID 依据及第二商户，不允许把 QA 标签写入扩展到其他客户。
 
 - 2026-12-21 · 同域、同库的模拟全局开关已开启。千卡准入与同卡双设备实测见[验收记录](intelligence/household-year-simulation.md)。后续逐项验年度场景与并发，保留真实业务约束。
+
+- 2026-12-21 · [首店 DTC 接入与商品画像](intelligence/product-profile-and-identity.md)。Web 不启动目录任务，保留独立目录和活动检查进程。下次按纽约业务日核对游标和失败批次。无真实品牌 ID 凭据时不能外推两位测试结果。消费者 main 31c00e8 与线上静态版本分开。

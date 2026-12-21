@@ -208,3 +208,15 @@ it("invalidates a preview when the same shop is rebound with identical products"
   expect((await readShopifyCatalog(824)).revision).toBe(before.revision);
   expect((await readShopifyCatalog(824)).revision).not.toBe(before.revision);
 });
+
+it("keeps complete variant evidence for daily profiles outside the shopper-facing product data",async()=>{
+  const v={id:"gid://shopify/ProductVariant/51",sku:"A",price:"4",selectedOptions:[{name:"Flavor",value:"Vanilla"}]};
+  const row={id:"gid://shopify/Product/41",title:"Ice cream",handle:"ice",tags:[],vendor:"Test",productType:"Food",status:"ACTIVE",
+    onlineStoreUrl:null,featuredImage:null,variants:{nodes:[v],pageInfo:{hasNextPage:false}}};
+  const fetch=vi.fn().mockResolvedValue(Response.json({data:{products:{nodes:[row],pageInfo:{hasNextPage:false}}}}));
+  vi.stubGlobal("fetch",fetch);
+  const result=await readShopifyCatalog(824,{dailyForShop:"catalog-qa.myshopify.com"});
+  expect(result.profileRows).toEqual([{gid:row.id,variants:[{ref:v.id,sku:"A",options:{Flavor:"Vanilla"}}]}]);
+  expect(result.products[0]).not.toHaveProperty("variants");
+  expect(JSON.parse(fetch.mock.calls[0][1].body).query).toMatch(/variants\(first: 10\)\s*\{ nodes \{\s*id\b/);
+});

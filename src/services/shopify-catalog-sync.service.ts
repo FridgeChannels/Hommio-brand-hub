@@ -1,3 +1,4 @@
+import { getSupabase } from "../clients/supabase.client.js";
 import { applyShopifyCatalogSync, claimShopifyCatalogSync, shopifyCollectionSyncSelection } from "../repositories/shopify-catalog-sync.repo.js";
 import { readShopifyCollectionMembers } from "../repositories/shopify-collections.js";
 import { readShopifyCatalog, shopifyCatalogSource } from "../repositories/shopify-catalog.js";
@@ -16,14 +17,25 @@ export async function runDailyShopifyCatalogSync() {
     const job = await claimShopifyCatalogSync();
     if (!job) return;
     try {
-      const { products } = await readShopifyCatalog(job.customer_id, { dailyForShop: job.shop_domain });
+      const { products,profileRows,profileObservedAt } = await readShopifyCatalog(job.customer_id, { dailyForShop: job.shop_domain });
       const collections = await readCollectionSync(job).catch(error => {
         console.warn("[shopify-catalog-sync] Kept the existing collection snapshot", job.customer_id,
           error instanceof Error ? error.message : error);
         return undefined;
       });
-      if (collections) await applyShopifyCatalogSync(job, products, collections);
-      else await applyShopifyCatalogSync(job, products);
+      const applied = collections ? await applyShopifyCatalogSync(job, products, collections)
+        : await applyShopifyCatalogSync(job, products);
+      if (!applied || !profileRows?.length) continue;
+      for (let offset=0; offset<profileRows.length; offset+=25) {
+        try {
+          const {error} = await getSupabase().rpc("hommio_apply_product_profiles", {
+            p_customer:job.customer_id,p_shop:job.shop_domain,p_observed:profileObservedAt,p_rows:profileRows.slice(offset,offset+25)
+          });
+          if (error) throw error;
+        } catch {
+          console.warn("[shopify-catalog-sync] Profile batch pending next sync",job.customer_id,offset);
+        }
+      }
     } catch (error) {
       // An incomplete snapshot leaves the previous successful result in place.
       // The database lease also sets the earliest time at which this store can be retried.

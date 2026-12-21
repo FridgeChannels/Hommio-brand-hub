@@ -628,3 +628,6 @@ Settings 的 `GET /api/admin/for-you?view=products&channel=dtc` 返回已保存�
 - 2026-12-21 · Klaviyo 通用来源不传 sn，原试卡范围保持。当前 Shopify 登录和独立可信 Klaviyo ID 证明均有效才读分群，未知回默认。品牌详情 GET /api/admin/campaigns/klaviyo-results?view=live&channel=dtc 读版本，曝光点击以可读事实计。
 
 - 2026-12-21 · 模拟卡入口改在 tapnext /sim/p/{SN}，普通 /p/{SN} 继续采用原合同。当前模拟访问和事件接口、清单读写及不可用操作见[联调规格](intelligence/household-year-simulation.md)。
+
+### 2026-12-21 · DTC 身份与来源复核
+同店登录后，可信 ID 映射和有效的分群用途许可均具备，方可按已确认的成员身份定向。当前会话与卡分别判断。消费者不能提交 Profile ID 或许可依据。已发布 Klaviyo Banner 在来源尚待确认、超过 15 分钟未确认、归档或导入字段变更后回落到其他合格内容或默认，不以资格或后台复核计曝光。客户端无需同步查询 Klaviyo。商品基础画像不改变前端价格、库存与排序合同。

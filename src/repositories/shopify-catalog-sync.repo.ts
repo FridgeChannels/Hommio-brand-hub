@@ -13,7 +13,7 @@ export interface ShopifyCatalogSyncJob {
 type CatalogProduct = Awaited<ReturnType<typeof readShopifyCatalog>>["products"][number];
 
 export async function claimShopifyCatalogSync(): Promise<ShopifyCatalogSyncJob | null> {
-  const { data, error } = await getSupabase().rpc("hommio_claim_shopify_catalog_sync")
+  const { data, error } = await getSupabase().rpc("hommio_claim_profile_catalog_sync")
     .maybeSingle<ShopifyCatalogSyncJob>();
   if (error) throw new Error(error.message);
   return data;

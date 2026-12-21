@@ -115,3 +115,25 @@ it("checks on startup, skips overlap, and stops the production timer cleanly", a
     vi.useRealTimers();
   }
 });
+
+it("refreshes profile evidence only after accepted snapshots, without failing the catalog if enrichment fails",async()=>{
+  vi.clearAllMocks();
+  const job={customer_id:824,shop_domain:'catalog-qa.myshopify.com'};
+  const row={gid:'gid://shopify/Product/7',variants:[]};
+  claim.mockResolvedValueOnce(job).mockResolvedValueOnce(job).mockResolvedValueOnce(null);
+  readCatalog.mockResolvedValue({products:[],profileRows:[row],profileObservedAt:'2026-12-21T00:00:00.000Z'});
+  apply.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  rpc.mockResolvedValueOnce({error:{message:'offline'}});
+  await runDailyShopifyCatalogSync();
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(rpc).toHaveBeenCalledWith('hommio_apply_product_profiles',{p_customer:824,p_shop:job.shop_domain,p_observed:'2026-12-21T00:00:00.000Z',p_rows:[row]});
+});
+
+it("announces profile capability when claiming the same daily lease", async () => {
+  const repo = await vi.importActual<typeof import("../../src/repositories/shopify-catalog-sync.repo.js")>(
+    "../../src/repositories/shopify-catalog-sync.repo.js",
+  );
+  rpc.mockReturnValueOnce({maybeSingle: async () => ({data:null,error:null})});
+  await repo.claimShopifyCatalogSync();
+  expect(rpc).toHaveBeenLastCalledWith("hommio_claim_profile_catalog_sync");
+});

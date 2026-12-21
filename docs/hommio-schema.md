@@ -1556,3 +1556,10 @@ hommio_attest_klaviyo_pair 仅供可信服务核验同店登录、双 ID 证明�
 ### 同库模拟访问（2026-12-21）
 
 `public.hommio_card` 提供全局唯一 SN 及归属。物理库复用，模拟写入集中在非公开的 `sim_access`。单行 `control.enabled` 控制开关，切换时轮换 generation；`visit` 保留卡、品牌、设备、幂等请求号和双时间，`action` 按访次、动作号、来源名去重，`shopping` 按品牌和 SN 保存模拟清单，`timeline` 按访次关联动作。网关的专用凭据在 `gateway_access` 仅存摘要，服务运行时只取得公开项目密钥和模拟凭据。服务不持有生产 service-role 密钥。正式钱包、订单、积分及营销同步没有模拟写入路径。见[规格及证据](intelligence/household-year-simulation.md)。
+
+### 2026-12-21 · Shopify 商品来源、个人关联及投放复核
+
+- 20261221033304。服务端 hommio_apply_product_profiles 校验 Shopify 店与 hi.scope，将来源明确的 public.hommio_product.source_scope_id 关联到当前店，刷新 hi.object、hi.object_revision、hi.variant。hi.catalog_profile_cursor 主键为客户、渠道、范围和商品，observed_at 限制旧快照。hommio_product_profile 增加当前目录修订的 catalog。规格缺席仅在完整来源快照中撤下，市场报价仍取 hi.offer。
+- 20261221033955。hommio_import_klaviyo_pairs 与原登录证明入口共用私有 hi.accept_klaviyo_pair。凭据落 hi.external_identity，身份落 hi.subject，用途 klaviyo_membership 落 hi.permission，显式新依据通过 supersedes 追加版本。无消费者写权限。
+- 20261221034152。hi.catalog_worker 单行 last_seen，新旧领取函数共用 hi.claim_catalog_job 和 public.hommio_shopify_catalog_sync 的店铺租约。未启用画像店走原路径。
+- 20261221034747。hi.banner_check 复合主键 banner、rev，按检查开始时刻 checked_at 拒绝旧响应。state 取 confirmed、changed、archived、unknown。hommio_check_banner_sources 读取待查发布，hommio_record_banner_check 按店及修订保存。hommio_sn_group_match 在现有账户和试卡约束内增加 hommio_banner_source_current。版本有效并且来源 15 分钟内确认才可投放。hi 新表均开启 RLS，服务角色通过限定 RPC 调用。[证据](intelligence/product-profile-and-identity.md)

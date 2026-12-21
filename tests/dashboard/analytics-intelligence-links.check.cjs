@@ -26,6 +26,10 @@ test('Analytics hides intelligence shortcuts for an enabled DTC store', async t 
     if (url.pathname === '/api/auth/me') return route.fulfill({ json: account });
     if (url.pathname === '/api/admin/intelligence/profile') {
       storeLookups++;
+      if(url.searchParams.get('kind')==='product')return route.fulfill({json:{kind:'product',product:{
+        catalogRevision:5,catalog:{title:'Vanilla 6 pack',vendor:'Kitchen QA',tags:['Seasonal','<test>'],productType:'Dessert'},
+        variants:[{sku:'TEST-6',options:{Size:'6'}}],attributes:[],offers:[]
+      }}});
       return route.fulfill({ json: [{ id: 'store', name: 'QA store' }] });
     }
     if (url.pathname === '/api/admin/dashboard-metrics') return route.fulfill({ json: { readings: [{ key: 'active_household', display: '37' }] } });
@@ -38,5 +42,16 @@ test('Analytics hides intelligence shortcuts for an enabled DTC store', async t 
     const header = page.locator('main .page-head');
     assert.deepEqual(await header.getByRole('link', { name: /^(Profiles|Card groups)$/ }).allTextContents(), []);
     assert.equal(storeLookups, 0);
+  }
+
+  for(const width of [909,1073,1440,1920]){
+    await page.setViewportSize({width,height:920});
+    await page.goto(origin+'/brand/analytics/profiles?store=store&kind=product&ref=product');
+    await page.getByRole('heading',{name:'Vanilla 6 pack'}).waitFor({timeout:2500});
+    const detail=page.locator('#profile-detail');
+    assert.match(await detail.innerText(),/Catalog revision 5[\s\S]*Kitchen QA[\s\S]*Seasonal[\s\S]*TEST-6/);
+    assert.match(await detail.innerText(),/Unknown/);
+    assert.equal(await detail.locator('test').count(),0);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   }
 });
