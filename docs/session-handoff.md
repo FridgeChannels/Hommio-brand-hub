@@ -338,3 +338,12 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 2026-12-21 · 同域、同库的模拟全局开关已开启。千卡准入与同卡双设备实测见[验收记录](intelligence/household-year-simulation.md)。后续逐项验年度场景与并发，保留真实业务约束。
 
 - 2026-12-21 · [首店 DTC 接入与商品画像](intelligence/product-profile-and-identity.md)。Web 不启动目录任务，保留独立目录和活动检查进程。下次按纽约业务日核对游标和失败批次。无真实品牌 ID 凭据时不能外推两位测试结果。消费者 main 31c00e8 与线上静态版本分开。
+
+### Quikr B01 普通卡两处反馈
+
+- 2026-12-21 · 截图为 /p/ 普通卡。只读核对线上 CardQuikr-DkS-PZCX，voice interrupted 同时用于浏览器 aborted 和英文临时字幕结束时没有最终文本。截图已出现答复，下一轮自动监听也能产生同一提示。没有回调证据，不能反推具体一次失败原因。匿名检查 view=original 为 enabled=false，只说明此次原件能力。没有提交线上问题或上传音频。
+- 旧版在受众资格影响任一读取后，把普通商品也按个人结果保存。Chrome 用登记卡测试数据输入 “what do you have product?”，见到 Vanilla oat bar 后分别触发 18 秒资格期限、前后台事件、页面重载，三次均复现 Check again。无法确定截图对应哪次触发。原菜单 /quikr?view=menu 独立于商品查询。
+- 修改消费者 CardQuikr.tsx、useVoiceInput.ts。仅同卡已知商品目录选项随回答保留，附券独立重读。中断回到输入框，未确认字幕、迟到结果不触发操作。Chrome 对照验证纯商品可见、会员券撤下、身份切换清空、定向指南撤下。登记卡和独立预览均通过混合语言拒绝、英文提问、自动续听中断、保留原答复。语音使用受控浏览器回调。线上真实收音、同店实际定向内容和上线后表现待验。前一次 B03 模拟券包 request_failed 单独跟踪。
+- 复验命令在消费者主仓库。node --test checks/quikr-*.test.mjs 102/102、node_modules/.bin/tsc --noEmit 通过。5173 上用 Chrome 跑 tests/card-audience-refresh.spec.ts、tests/card-quikr.spec.ts 与 tests/quikr-english-only.spec.ts 相关用例。额外回归中仍有三项在本轮修正前后均失败，见功能变更记录。商品和附券使用测试接口，未以样例代替生产验收。此次无新业务页、未验真实数据首屏时延，无提交或发布。
+
+- 2026-12-21 · H06b 发布复验 80642da。消费者两个提交已推送。B01 普通卡与模拟入口已切换，旧版保留。回退参考服务器 Caddyfile.before-quikr-80642da-1797829640278095068，仅回退该站对应的四个转发目标，须保留并发发布变更。两处各 63 个静态文件与公网 9 处抽验通过。正式站约 13:10 北京时间有一条本轮 QA 文字提问，刷新后 4 个商品链接仍在。普通 B03 未切换，模拟 B03 不能用来验证线上意图模型。未动数据库或授权。真人收音、此前的三条浏览器回归及模拟券包仍待验证。[查看流程和测试边界](intelligence/quikr-live-flow.md)。
