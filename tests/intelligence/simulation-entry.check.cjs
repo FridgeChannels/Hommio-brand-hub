@@ -9,6 +9,42 @@ test('New York local and explicit instants agree, including the two autumn insta
   for (const value of ['2026-11-01T01:30:00','2026-03-08T02:30:00','2026-03-15T08:30:00-05:00','2026-02-30T14:00:00']) assert.throws(() => easternInstant(value));
 });
 
+test('only the Hommio test-store cart and product fallback can leave the simulator',()=>{
+ const vm=require('node:vm');
+ const code=require('node:fs').readFileSync('deploy/simulation/shared-browser.js','utf8');
+ const visit={sn:'TEST',device_id:'qa',token:'session'};
+ const storage={getItem:()=>JSON.stringify(visit)};
+ const opened=[],handlers={};
+ const window={localStorage:storage,sessionStorage:storage,addEventListener(){},fetch(){},open:(...args)=>opened.push(args)};
+ const location={origin:'https://tapnext.hommio.ai',pathname:'/sim/app/p/TEST'};
+ const document={addEventListener:(name,handler)=>{handlers[name]=handler},currentScript:{dataset:{}}};
+ vm.runInNewContext(code,{window,document,location,URL});
+ const destination='https://shop.hommio.ai/cart/123:1,456:2?utm_source=magnet&discount=TEST';
+ const click=(href,linkClass='cart-checkout')=>{
+  let blocked=false;
+  const target={href,matches:selector=>selector.startsWith('a.'+linkClass+'['),closest:()=>target};
+  handlers.click({target,preventDefault(){blocked=true},stopImmediatePropagation(){}});
+  return !blocked;
+ };
+ assert.equal(click(destination),true);
+ assert.equal(click(destination,'other'),false);
+ const product='https://shop.hommio.ai/products/citrus-orbit?utm_source=hommio';
+ assert.equal(click(product,'store-buy'),true);
+ assert.equal(click(product),false);
+ assert.equal(click(product+'&return_to=other','store-buy'),false);
+ assert.equal(click('https://other.example/products/example','store-buy'),false);
+ window.open(destination,'_blank','noopener,noreferrer');
+ assert.deepEqual(opened,[[destination,'_blank','noopener,noreferrer']]);
+ for(const url of ['https://other.example/cart/123:1','https://shop.hommio.ai/account',
+   'https://shop.hommio.ai/cart/123:1?return_to=https://example.com','https://shop.hommio.ai/cart/123:0',
+   'https://shop.hommio.ai.example/cart/123:1','http://shop.hommio.ai/cart/123:1',
+   'https://user@shop.hommio.ai/cart/123:1','https://shop.hommio.ai/cart/123:1#other']){
+  assert.equal(click(url),false);
+  window.open(url,'_blank','noopener,noreferrer');
+ }
+ assert.equal(opened.length,1);
+});
+
 test('signed-in simulation can capture the first action despite a slow capability lookup; all posts still hit gateway',async()=>{
  const vm=require('node:vm');
  const code=require('node:fs').readFileSync('deploy/simulation/shared-browser.js','utf8');

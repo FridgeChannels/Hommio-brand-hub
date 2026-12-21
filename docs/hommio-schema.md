@@ -1564,6 +1564,16 @@ hommio_attest_klaviyo_pair 仅供可信服务核验同店登录、双 ID 证明�
 - 20261221034152。hi.catalog_worker 单行 last_seen，新旧领取函数共用 hi.claim_catalog_job 和 public.hommio_shopify_catalog_sync 的店铺租约。未启用画像店走原路径。
 - 20261221034747。hi.banner_check 复合主键 banner、rev，按检查开始时刻 checked_at 拒绝旧响应。state 取 confirmed、changed、archived、unknown。hommio_check_banner_sources 读取待查发布，hommio_record_banner_check 按店及修订保存。hommio_sn_group_match 在现有账户和试卡约束内增加 hommio_banner_source_current。版本有效并且来源 15 分钟内确认才可投放。hi 新表均开启 RLS，服务角色通过限定 RPC 调用。[证据](intelligence/product-profile-and-identity.md)
 
+### 2026-12-21 · 同卡双入口和分析口径
+
+增量 `20261221035652_hommio_simulation_parity.sql`，只扩展现有库内的模拟区和受限网关。普通卡旧事件仍在 `public.hommio_event`，获准的观测仍从 `hi.p0a_readable_action` 按卡主体取得。普通访次不得从模拟设备码推断真实消费者。
+
+- `sim_access.household` 主键为品牌 customer_id 与卡 sn，saved、surveys 和 tickets 存按对象 ID 索引的模拟状态，points 为非负整数。提交事务按家庭加行锁并留原回执。清单与版本继续用 shopping，食材来源带 selectedServings 及 amountKnown。操作写入时校验当前 generation、卡归属、访次，以及请求中的对象和允许字段。
+- `sim_access.consumer_event` 为仅数据库运维可读的 security_invoker 视图。提供 mode、customer_id、sn、device_id、visit_id、id、name、occurred_at、received_at 和 properties。单次事件跨两通道使用相同 ID 时，按来源模式、品牌、SN、事件 ID 和名称取一行，优先保留观测。旧通道缺少的设备和接收时间保留空值。无关事件不得按时间近似合并。逐动作重放及原业务回执查 timeline，不能对 timeline 原始行直接求曝光或点击次数。
+- 模拟操作的原始名包含 events. 或 observation. 前缀，业务时间为 visit.simulated_at 加经过毫秒数，client_executed_at 与 received_at 保留实际时间。模拟观测 browser 与 visit 由服务端覆盖。shopping.batch、community.save、recipe.read、survey.submit 和 coupon.claim 是独立业务回执，不会再作为一笔观测进入统一统计。模拟问卷和领取只影响模拟家庭。正常报表维持现有来源。
+
+- 2026-12-21 · 增量 20261221041506 在 sim_access.record_action 内核对 Quikr 结果。候选直接打开按 search_id 验证 result_ids，展开目录按 parent_search_id 核对已返回的商品入口。只读同一开关代次、品牌、卡和设备的模拟搜索，使用已脱敏的查询字段，不向正式事件表查询或写入。拒绝伪造或不一致的结果来源。
+
 2026-12-21 · F14 Ended Banner。迁移 `hommio_edit_ended_banner` 仅解除 `hommio_change_campaign_config` 针对手动结束活动的 draft/publish 限制。到期的 published/paused 和手动 ended 均沿用原 ID 和 revision。保存草稿更新 draft_payload、revision、updated_at，不改已发布配置和状态。重新发布需通过原有时间、素材、渠道与受众校验，原子更新发布配置并清空草稿。ended 不允许直接 resume，不新增表或字段。
 共享库版本 `20261221051750`。手动结束的记录仅允许显式提交 `editEnded: true` 的 draft / publish 进入原校验流程，调用方的控制字段在保存前移除，未携带标志仍返回 55000。
 迁移 `20261221052012_hommio_ended_banner_existing_audience` 将显式编辑的 ended 记录纳入 `hommio_validate_banner_audience_names` 的历史组名核对。仅原组 ID 和原名称匹配时允许沿用，作用域仍为同品牌、渠道与活动。API 的 conflictingAudienceName 使用相同条件。

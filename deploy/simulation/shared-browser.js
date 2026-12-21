@@ -49,7 +49,26 @@
     }
     return response;
   };
-  window.open=()=>null;
+  // The Hommio test store publishes product links on its Shopify domain and
+  // accepts cart handoffs on its primary domain. Do not open other storefronts.
+  // Never forward the simulation identity, visit key or an account token.
+  const open=window.open?.bind(window);
+  function storeParams(target) {
+    return !target.username && !target.password && !target.hash &&
+      [...target.searchParams.keys()].every(k=>/^(utm_[a-z0-9_]+|discount)$/.test(k));
+  }
+  function testCart(target) {
+    return target.origin==='https://shop.hommio.ai' && storeParams(target) &&
+      /^\/cart\/[1-9]\d{0,19}:[1-9]\d*(?:,[1-9]\d{0,19}:[1-9]\d*)*$/.test(target.pathname);
+  }
+  window.open=(url,target,features)=>{
+    if(typeof url!=='string'||target!=='_blank'||features!=='noopener,noreferrer')return null;
+    try {
+      const dest=new URL(url);
+      if(testCart(dest))return open(dest.href,target,features);
+    }catch{}
+    return null;
+  };
   function protectNavigation(event) {
     const link=event.target.closest?.('a[href]');
     if(!link)return;
@@ -57,6 +76,10 @@
     const card='/p/'+sn;
     const within=path=>target.pathname===path || target.pathname.startsWith(path+'/');
     if(target.origin===location.origin && within('/sim/app'+card))return;
+    if(link.matches('a.cart-checkout[target="_blank"][rel~="noreferrer"]') && testCart(target))return;
+    if(link.matches('a.store-buy[target="_blank"][rel~="noreferrer"]') &&
+       ['https://shop.hommio.ai','https://bmyvk3-td.myshopify.com'].includes(target.origin) &&
+       storeParams(target) && /^\/products\/[a-z0-9][a-z0-9-]{0,254}\/?$/.test(target.pathname))return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if(target.origin===location.origin && within(card))
