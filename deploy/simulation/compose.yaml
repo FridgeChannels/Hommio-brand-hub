@@ -1,0 +1,64 @@
+name: hommio-simulation
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hommio_simulation
+      POSTGRES_PASSWORD: ${SIM_PG_PASSWORD:?}
+    volumes: [simdb:/var/lib/postgresql/data]
+    networks: [sim]
+    mem_limit: 512m
+  rest:
+    image: public.ecr.aws/supabase/postgrest:v16.4
+    restart: unless-stopped
+    environment:
+      PGRST_DB_URI: postgres://sim_rest:${SIM_REST_PASSWORD:?}@db:5432/hommio_simulation
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: service_role
+      PGRST_DB_POOL: '5'
+    networks: [sim]
+    mem_limit: 128m
+  cardapi:
+    image: hommio-analytics-links:20261221
+    restart: unless-stopped
+    environment:
+      PORT: '8080'
+      NODE_ENV: production
+      HOMMIO_ENV_FILE: /dev/null
+      SUPABASE_URL: http://web:8081
+      SUPABASE_ANON_KEY: isolated-placeholder
+      SUPABASE_SERVICE_ROLE_KEY: isolated-placeholder
+      HOMMIO_P0A_ENABLED: '1'
+      HOMMIO_P0A_CUSTOMER_ID: '9017'
+      HOMMIO_CONSUMER_ORIGIN: https://sim.hommio.ai
+      PUBLIC_SITE_URL: https://sim.hommio.ai
+    networks: [sim]
+    mem_limit: 384m
+  gateway:
+    image: hommio-analytics-links:20261221
+    command: [node, /simulation/gateway.mjs]
+    restart: unless-stopped
+    environment:
+      SIM_REPORT_KEY: ${SIM_REPORT_KEY:?}
+      SIM_RUN: household-year-01
+      SIM_CARDS: SIM-HOME-0001,SIM-HOME-0002
+      SIM_REST_ORIGIN: http://rest:3000
+      SIM_CARD_ORIGIN: http://cardapi:8080
+    volumes: [./gateway:/simulation:ro]
+    networks: [sim]
+    mem_limit: 128m
+  web:
+    image: hommio-banner-firststore-web:20261220
+    restart: unless-stopped
+    volumes:
+      - ./web:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports: ['127.0.0.1:18486:8080']
+    networks: [sim, ingress]
+    mem_limit: 64m
+networks:
+  sim: {internal: true}
+  ingress: {}
+volumes:
+  simdb: {}

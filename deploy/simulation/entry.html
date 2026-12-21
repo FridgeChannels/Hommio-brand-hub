@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hommio simulation visit</title>
+<style>body{font:1rem system-ui;color:#18251f;background:#f3f6f4;padding:6vh 1rem}main{max-width:27rem;margin:auto;padding:2rem;border-radius:1rem;background:white}h1{font-size:1.65rem}label{display:block;margin:1.25rem 0 .35rem}input,button{box-sizing:border-box;width:100%;font:inherit;padding:.75rem;border:1px solid #82968b;border-radius:.45rem}button{margin-top:1.25rem;background:#214d39;color:white}small{color:#485c50}[role=status]{color:#882a20}</style>
+<main><h1>Start a simulation visit</h1><form>
+<label for="at">Simulated time (US Eastern)</label><input id="at" name="simulated_at" required placeholder="2026-03-15T08:30:00-04:00"><small>Use the UTC offset for a repeated autumn hour.</small>
+<label for="device">Device ID</label><input id="device" name="device_id" maxlength="256" required autocomplete="off"><button>Open card</button><p role="status"></p></form></main>
+<script src="/sim/entry.js" defer></script></html>
