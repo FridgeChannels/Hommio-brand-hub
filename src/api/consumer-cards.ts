@@ -1,3 +1,4 @@
+import { registeredEvents, registeredEventProperties } from "./card-input.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
@@ -568,15 +569,7 @@ export async function handleConsumerCards(
       }
       if (
         !uuid.test(v.id) ||
-        !localEvent && !cartEvent && !checkout && ![
-          "open_card",
-          "product_impression",
-          "recommendation_click",
-          "purchase_cta_click",
-          "community_product_click",
-          "outbound_jump",
-          "quikr_open",
-        ].includes(v.name)
+        !localEvent && !cartEvent && !checkout && !registeredEvents.includes(v.name)
       ) {
         errorJson(res, 400, "Invalid activity.");
         return true;
@@ -629,18 +622,7 @@ export async function handleConsumerCards(
         }
         if (error.code !== "PGRST202" && error.code !== "42883") throw error;
       }
-      const properties: Record<string, string> = { source: "registered_card" };
-      for (const key of [
-        "product_id",
-        "coupon_id",
-        "post_id",
-        "candidate_id",
-        "tag",
-        "query",
-      ]) {
-        const val = v.properties?.[key];
-        if (typeof val === "string" && val.length <= 500) properties[key] = val;
-      }
+      const properties = registeredEventProperties(v.properties);
       if (v.name === "quikr_open" && localQuikrTraceEnabled() && typeof v.properties?.turn_id === "string" && uuid.test(v.properties.turn_id))
         properties.turn_id = v.properties.turn_id.toLowerCase();
       if (card.channel === "dtc" && v.name === "quikr_open") {

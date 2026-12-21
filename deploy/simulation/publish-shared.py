@@ -23,10 +23,11 @@ hostname='tapnext.hommio.ai {'
 start=old.index(hostname)
 stop=old.index('\n}',start)
 pos=old.index('\n\troute {',start,stop)+len('\n\troute {')
-shared_route='\n\t\treverse_proxy /sim/* 127.0.0.1:18494'
+shared_route='\n\t\treverse_proxy /sim/* 127.0.0.1:18504'
 if '/sim/*' in old[start:stop]:
-    assert shared_route in old[start:stop]
-    candidate=old
+    previous_route=shared_route.replace('18504','18503')
+    assert previous_route in old[start:stop] or shared_route in old[start:stop]
+    candidate=old[:start]+old[start:stop].replace(previous_route,shared_route)+old[stop:]
 else:
     candidate=old[:pos]+shared_route+old[pos:]
 legacy='sim.hommio.ai {\n\treverse_proxy 127.0.0.1:18486\n}'
@@ -35,7 +36,7 @@ if legacy in candidate:
     candidate=candidate.replace(legacy,redirected,1)
 elif 'sim.hommio.ai {' in candidate:
     assert redirected in candidate
-assert run('curl','-s','-o','/dev/null','-w','%{http_code}','http://127.0.0.1:18494/sim/p/UNKNOWN-SN')==b'403'
+assert run('curl','-s','-o','/dev/null','-w','%{http_code}','http://127.0.0.1:18504/sim/p/UNKNOWN-SN')==b'403'
 if old==candidate:
     print('Simulation routes already active')
     raise SystemExit(0)

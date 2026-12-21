@@ -6,7 +6,8 @@
   let visit;
   try { visit=JSON.parse(store.getItem('hommio.simulation.visit')); } catch {}
   if (!visit || visit.sn!==sn || !visit.token) { location.replace(entry); throw Error('Simulation visit required.'); }
-  const scope='sim:'+sn+':'+visit.device_id+':';
+  const bundle=document.currentScript?.dataset.main;
+  const scope='sim:'+sn+':'+visit.device_id.length+':'+visit.device_id+':';
   // Do not read or write the shopper's cart, recommendations or browser identity.
   for (const name of ['localStorage','sessionStorage']) {
     const backing=window[name];
@@ -23,6 +24,11 @@
     const prefix='/api/consumer/cards/'+sn;
     if(url.origin!==location.origin || (url.pathname!==prefix&&!url.pathname.startsWith(prefix+'/')))
       return new Response(null,{status:403});
+    // The gateway issued these settings with this visit. Reuse them only for
+    // its initial lookup. Writes always check the live switch in the database.
+    if(req.method==='GET' && url.pathname===prefix+'/observation' && visit.observation &&
+       performance.timeOrigin+performance.now()-visit.clientStart<30000)
+      return Response.json(visit.observation);
     const headers=new Headers(req.headers);
     headers.set('x-sim-visit',visit.token);
     const options={method:req.method,credentials:'omit',cache:'no-store',signal:req.signal,keepalive:req.keepalive,headers,redirect:'error'};
@@ -35,16 +41,31 @@
       headers.set('x-sim-executed',new Date(time).toISOString());
       headers.set('x-sim-elapsed',String(Math.max(0,Math.round(time-visit.clientStart))));
     }
-    return original('/sim'+url.pathname+url.search,options);
+    const response=await original('/sim'+url.pathname+url.search,options);
+    if(response.headers.get('X-Sim-Expired')==='1') {
+      if(JSON.parse(store.getItem('hommio.simulation.visit')||'null')?.visit===visit.visit)
+        store.removeItem('hommio.simulation.visit');
+      location.replace(entry);
+    }
+    return response;
   };
   window.open=()=>null;
-  document.addEventListener('click',event=>{
-    const a=event.target.closest?.('a[href]');
-    if(!a)return;
-    const target=new URL(a.href,location.href);
-    if(target.origin===location.origin && target.pathname.startsWith('/sim/app/p/'+sn))return;
-    event.preventDefault();event.stopImmediatePropagation();
-    if(target.origin===location.origin && (target.pathname==='/p/'+sn || target.pathname.startsWith('/p/'+sn+'/')))
-      location.assign('/sim/app'+target.pathname+target.search);
-  },true);
+  function protectNavigation(event) {
+    const link=event.target.closest?.('a[href]');
+    if(!link)return;
+    const target=new URL(link.href,location.href);
+    const card='/p/'+sn;
+    const within=path=>target.pathname===path || target.pathname.startsWith(path+'/');
+    if(target.origin===location.origin && within('/sim/app'+card))return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if(target.origin===location.origin && within(card))
+      location.assign('/sim/app'+target.pathname+target.search+target.hash);
+  }
+  document.addEventListener('click',protectNavigation,true);
+  document.addEventListener('auxclick',protectNavigation,true);
+  window.addEventListener('pageshow',event=>{
+    if(event.persisted)location.reload();
+  });
+  if(bundle) void import(bundle);
 })();

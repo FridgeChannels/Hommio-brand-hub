@@ -1,3 +1,4 @@
+import {simulationCard,observation} from './card-flow.mjs';
 import {createServer} from 'node:http';
 import {readFile, stat} from 'node:fs/promises';
 import {resolve, extname, sep} from 'node:path';
@@ -18,6 +19,17 @@ async function rpc(name,args) {
   }
   const text=await res.text();
   return text?JSON.parse(text):null;
+}
+// Only anonymous GETs for server-selected card content. Never forward browser credentials.
+async function readGuest(sn, suffix) {
+  const path='/api/consumer/cards/'+sn;
+  const target=new URL(path+suffix,origin);
+  if(target.pathname!==path && !target.pathname.startsWith(path+'/'))throw Error('Invalid guest route');
+  const response=await fetch(target,{redirect:'error',signal:AbortSignal.timeout(9000)});
+  if(!response.ok) throw Object.assign(Error('Card content unavailable.'),{status:response.status===404?404:503});
+  const page=await response.json();
+  if(!page || (page.sn && page.sn!==sn))throw Error('Card identity mismatch');
+  return page;
 }
 async function readBody(req) {
   if (req.headers['content-type']?.split(';')[0]!=='application/json') throw Object.assign(Error('Use JSON.'),{status:415});
@@ -41,7 +53,7 @@ createServer(async(req,res)=>{
   const path=url.pathname;
   res.setHeader('Referrer-Policy','no-referrer');
   res.setHeader('X-Content-Type-Options','nosniff');
-  res.setHeader('Content-Security-Policy',`default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src ${origin}/sim/; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`);
+  res.setHeader('Content-Security-Policy',`default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.shopify.com/storefront/; frame-src 'self' about:; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src ${origin}/sim/ https://*.myshopify.com/api/ https://cdn.shopify.com/storefront/; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`);
   if(req.method==='POST' && (req.headers['sec-fetch-site']==='cross-site'||(req.headers.origin && req.headers.origin!==origin)))return reply(res,403,{error:'Use the simulation entry.'});
   const asset=/^\/sim\/((?:assets|media|rewards)\/[\w.\/-]+)$/.exec(path);
   if(req.method==='GET' && asset){
@@ -62,10 +74,12 @@ createServer(async(req,res)=>{
     if(!uuid.test(input?.request_id)||typeof input.device_id!=='string'||!input.device_id.trim()||input.device_id.length>256)return reply(res,400,{error:'Check the device ID.'});
     let at;try{at=easternInstant(input.simulated_at);}catch(error){return reply(res,400,{error:error.message});}
     const opened=await rpc('hommio_sim_enter',{p_sn:entry[1],p_device:input.device_id,p_at:at,p_request:input.request_id});
-    return opened?reply(res,200,{...opened,cardPath:'/sim/app/p/'+entry[1]}):reply(res,403,{error:closed});
+    return opened?reply(res,200,{...opened,observation,cardPath:'/sim/app/p/'+entry[1]}):reply(res,403,{error:closed});
    }
   }
-  if(req.method==='GET' && /^\/sim\/app\/p\/[A-Z0-9-]{4,80}(?:\/[\w/-]*)?$/.test(path)){
+  const app=/^\/sim\/app\/p\/([A-Z0-9-]{4,80})(?:\/[\w/-]*)?$/.exec(path);
+  if(req.method==='GET' && app){
+   if(!await rpc('hommio_sim_allowed',{p_sn:app[1],p_token:null}))return reply(res,403,closed,'text/plain;charset=utf-8');
    return reply(res,200,await readFile(resolve(root,'index.html')),'text/html;charset=utf-8');
   }
   const match=/^\/sim\/api\/consumer\/cards\/([A-Z0-9-]{4,80})(?:\/([\w/-]+))?$/.exec(path);
@@ -74,29 +88,18 @@ createServer(async(req,res)=>{
   const token=req.headers['x-sim-visit'];
   if(!uuid.test(token))return reply(res,403,{error:closed});
   const visit={p_sn:sn,p_token:token};
-  if(!await rpc('hommio_sim_allowed',visit))return reply(res,403,{error:closed});
-  if(req.method==='GET' && area==='observation')return reply(res,200,{enabled:true});
-  if(req.method==='GET' && area==='home'){
-   const page=await rpc('hommio_sim_catalog',visit);
-   return page?reply(res,200,page):reply(res,403,{error:closed});
-  }
-  if(area==='shopping' && ['GET','POST'].includes(req.method)){
-   const input=req.method==='POST'?await readBody(req):null;
-   const ms=input?Number(req.headers['x-sim-elapsed']):0;
-   if(input && (!uuid.test(input.operationId)||!Number.isSafeInteger(ms)||ms<0))return reply(res,400,{error:'Invalid list operation.'});
-   const result=await rpc('hommio_sim_shopping',{...visit,p_operation:input?.operationId??null,p_ms:ms,p_body:input,p_executed:req.headers['x-sim-executed']??null});
-   if(!result)return reply(res,403,{error:closed});
-   const home=await rpc('hommio_sim_catalog',visit);
-   if(!home)return reply(res,403,{error:closed});
-   return reply(res,200,{...result,sn,brand:home.brand,channel:home.channel,appearance:home.appearance??null});
-  }
-  if(req.method==='POST' && ['events','observation'].includes(area)){
-   const input=await readBody(req),ms=Number(req.headers['x-sim-elapsed']);
-   if(!uuid.test(input.id)||!Number.isSafeInteger(ms)||ms<0||typeof input.name!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(input.name))
-    return reply(res,400,{error:'Invalid simulation event.'});
-   const at=await rpc('hommio_sim_observe',{...visit,p_id:input.id,p_name:area+'.'+input.name,p_ms:ms,p_data:input.properties??{},p_executed:req.headers['x-sim-executed']??null});
-   return at?reply(res,200,{eventId:input.id,simulated_at:at}):reply(res,403,{error:closed});
-  }
-  return reply(res,501,{error:'This action is unavailable in simulation.'});
- }catch(error){return reply(res,error.status??(error instanceof SyntaxError?400:503),{error:error.status===409?'Simulation state changed. Refresh and try again.':'Simulation request unavailable.'});}
+  if(!['GET','POST'].includes(req.method))return reply(res,405,{error:'Unsupported method.'});
+  const input=req.method==='POST'?await readBody(req):undefined;
+  if(req.method==='POST' && (!input || typeof input!=='object' || Array.isArray(input)))return reply(res,400,{error:'Invalid card request.'});
+  const clock={p_ms:Number(req.headers['x-sim-elapsed']),p_executed:req.headers['x-sim-executed']??null};
+  if(req.method==='POST' && (!Number.isSafeInteger(clock.p_ms)||clock.p_ms<0||!Number.isFinite(Date.parse(clock.p_executed))))
+    return reply(res,400,{error:'Invalid action time.'});
+  const session={visit,rpc,read:suffix=>readGuest(sn,suffix)};
+  const result=await simulationCard(session,area,req.method,url.searchParams,input,clock);
+  return reply(res,200,result);
+ }catch(error){
+  const status=error.status??(error instanceof SyntaxError?400:503);
+  if(status===403 && error.message.startsWith('Simulation access'))res.setHeader('X-Sim-Expired','1');
+  return reply(res,status,{error:status===409?'Invalid or conflicting card action.':error.status && status<500?error.message:'Simulation request unavailable.'});
+ }
 }).listen(Number(process.env.PORT||8080),'0.0.0.0');
