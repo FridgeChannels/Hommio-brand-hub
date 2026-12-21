@@ -435,6 +435,13 @@
   let liveAnalytics;
   let analyticsError='';
   const analyticsPath=base+'/analytics';
+  async function readAnalytics(url){
+    const early=window.takeInitialBrandRead?.(url);
+    const response=(early&&await early)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
+    if(response.status===401)throw new Error('Sign in to view Analytics.');
+    if(!response.ok)throw new Error(H.loadError('analytics'));
+    return response.json();
+  }
   H.action('in-retry-analytics',()=>{liveAnalytics=undefined;analyticsError='';H.render();});
   H.afterRender(()=>{
     if(H.ctx.path!==analyticsPath&&!H.ctx.path.startsWith(analyticsPath+'/')){
@@ -446,16 +453,21 @@
     if(!pending)return;
     const url='/api/admin/dashboard-metrics?view=live-overview&channel='+encodeURIComponent(channel());
     (async()=>{
-      const early=window.takeInitialBrandRead?.(url);
-      const response=(early&&await early)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
-      if(response.status===401)throw new Error('Sign in to view Analytics.');
-      if(!response.ok)throw new Error(H.loadError('analytics'));
-      const payload=await response.json();
+      const first=await readAnalytics(url+'&scope=active-households');
+      if(!pending.isConnected)return;
+      const {activeHouseholds,channel:selected}=first;
+      if(selected===channel()&&Number.isSafeInteger(activeHouseholds)&&activeHouseholds>=0){
+        const placeholder=document.querySelector('[data-analyse-metric="active_household"] .in-value-skeleton');
+        if(placeholder)placeholder.outerHTML='<div class="in-metric-value"><strong>'+h(count(activeHouseholds))+'</strong></div>';
+      }
+      // Servers without a separate count return the whole report on the first read.
+      const payload=Array.isArray(first.readings)?first:await readAnalytics(url);
       if(!pending.isConnected)return;
       liveAnalytics=payload;
       H.render();
     })().catch(err=>{if(pending.isConnected){analyticsError=err.message.startsWith('Sign in')?err.message:H.loadError('analytics');H.render();}});
   });
+  const accountGuidance='<div data-account-guidance hidden></div>';
   function liveAnalyticsPage() {
     const intro=H.head({title:'Analytics'});
     const time=window.WorkspaceTime;
@@ -469,7 +481,8 @@
     const active=liveAnalytics?.readings?.find(reading=>reading.key==='active_household');
     const guidance=active&&String(active.display)==='0'?
       H.guide('No cards opened this month. Preview what customers will see on their cards.',H.link('Preview','/brand/settings/preview')):'';
-    return intro+'<div class="stack in-report">'+(H.setup?.dashboard()||'')+source+status+guidance+sections+'</div>';
+    return intro+accountGuidance+'<div class="stack in-report">'+(H.setup?.dashboard()||'')+source+status+
+      (guidance?'<div data-analytics-suggestions hidden>'+guidance+'</div>':'')+sections+'</div>';
   }
 
   const dateRanges = new Map([
@@ -591,7 +604,6 @@
     {id:'amazon',name:'Amazon',mark:'a',connected:true,capabilities:['Selling accounts','Marketplace catalog','Amazon coupons','Amazon Attribution']},
     {id:'shopify',name:'Shopify',mark:'S',connected:true,capabilities:['Products sync','Coupons / discounts sync']},
     {id:'toki',name:'Toki / Loyalty',mark:'T',connected:false,capabilities:['Membership levels','Points ledger','Loyalty attributes']},
-    {id:'recharge',name:'Subscription Portal Link',mark:'R',connected:false,capabilities:['Recurring delivery management']},
     {id:'klaviyo',name:'Klaviyo',mark:'K',connected:true,capabilities:['Audience attributes','Profile tags']},
     {id:'instagram',name:'Instagram',mark:'◎',connected:true,communityAccount:true,sampleHandle:'@fieldwork.coffee',capabilities:['Official account posts','Community content']},
     {id:'x',name:'X',mark:'𝕏',connected:false,communityAccount:true,capabilities:['Official account posts','Community content']},
@@ -603,8 +615,7 @@
     amazon:'./platform-icons/amazon.svg',
     hommio:'./hommio.png',
     shopify:'./shopify-logo.png',
-    klaviyo:'./platform-icons/klaviyo.png',
-    recharge:'./platform-icons/recharge.webp'
+    klaviyo:'./platform-icons/klaviyo.png'
   };
   H.providerLogo=(id,{card=false}={})=>{
     const key=String(id??'').trim().toLowerCase();
@@ -622,7 +633,7 @@
   };
   const inChannel=p=>Boolean(p && (channel()==='amazon'?p.id==='amazon':p.id!=='amazon'));
   H.communityAccountProviders=()=>providers.filter(p=>p.communityAccount&&inChannel(p));
-  const liveProviders=['shopify','klaviyo','toki','amazon'];
+  const integrationProviders=['shopify','klaviyo','toki','amazon'];
   const oauthProviders=['shopify','klaviyo'];
   const connectionLabels={connected:'Connected',disconnected:'Not connected',refresh_required:'Token refresh required',unknown:'Unknown',unavailable:'Unavailable'};
   H.connected=id=>inChannel(providerFor(id)) && Boolean(H.get('integration-'+id,providerFor(id)?.connected||false));
@@ -672,7 +683,7 @@
   function integrationCard(p,selected) {
     const live=liveSettings(), yes=!live&&H.connected(p.id);
     const logo=H.providerLogo(p.id,{card:true});
-    const names={shopify:'Shopify',toki:'Toki',recharge:'Recharge',klaviyo:'Klaviyo'};
+    const names={shopify:'Shopify',toki:'Toki',klaviyo:'Klaviyo'};
     const name=names[p.id];
     const identity=content=>'<div class="in-provider-identity">'+logo+content+'</div>';
     if(live&&p.id==='toki'){
@@ -684,21 +695,20 @@
         '<p class="muted in-provider-description">Connect your loyalty program for membership tiers, points and loyalty attributes.</p>'+
         '<p class="muted small" data-conditional-hint hidden></p><p class="res-error" role="alert" data-conditional-error hidden></p></article>';
     }
-    const supported=liveProviders.includes(p.id);
-    const muted=live?'<span data-integration-status aria-live="polite">'+connectionBadge(supported?'loading':'unavailable')+'</span>':
+    const muted=live?'<span data-integration-status aria-live="polite">'+connectionBadge('loading')+'</span>':
       H.badge(yes?'Connected':'Disconnected',yes?'green':'neutral')+' '+mockTag(p.name+' connection status is simulated in this workspace.');
     const attr='data-provider="'+p.id+'"';
     const action=live||yes?'':H.button('Connect','in-authorize',{variant:'primary',attrs:attr});
     const disconnect=!live&&yes?H.button('Disconnect','in-disconnect',{variant:'ghost',attrs:attr}):'';
     const showSettings=!live&&(p.id==='toki'?yes:['shopify','klaviyo','amazon'].includes(p.id));
     const settings=showSettings?H.link(p.name+' settings',base+'/settings/integrations/'+p.id+(H.ctx?.query?.size?'?'+H.ctx.query:''),{variant:'secondary'}):'';
-    const actions=live?(supported?'':'<button type="button" class="btn primary" disabled>Connect</button>'):H.actionMenu(p.name,settings,action,disconnect);
-    const scope=live&&supported?' data-integration-id="'+p.id+'"':'';
+    const actions=live?'':H.actionMenu(p.name,settings,action,disconnect);
+    const scope=live?' data-integration-id="'+p.id+'"':'';
     const catalog=live&&p.id==='amazon'?'<div class="in-sync"><span>Selling account setup</span><strong data-integration-config="amazon">—</strong></div>':'';
     const heading='<h2>'+h(p.name)+'</h2>';
-    const inlineHeading=live||(name&&p.id!=='recharge');
+    const inlineHeading=live||Boolean(name);
     const title=live?'<div class="in-provider-name">'+heading+'<small class="in-provider-last-sync">Last sync <span data-integration-sync>—</span></small></div>':heading;
-    const cardIdentity=inlineHeading?identity(title):name?identity('<strong>'+h(name)+'</strong>'):logo;
+    const cardIdentity=inlineHeading?identity(title):logo;
     const status=live?integrationProviderStatus(muted,actions):'<span>'+muted+'</span>';
     const feedback=live&&oauthProviders.includes(p.id)
       ? '<span role="status" data-setting-message></span><span class="res-error" role="alert" data-setting-error></span>' : '';
@@ -972,8 +982,7 @@
     }
     const requested=q.get('provider'), back=returnUrl(q);
     const live=liveSettings();
-    const hidden=['instagram','x','tiktok','other',...(live?['recharge']:[])];
-    const cards=providers.filter(p=>inChannel(p)&&!hidden.includes(p.id)).sort((a,b)=>Number(b.id===requested)-Number(a.id===requested));
+    const cards=providers.filter(p=>inChannel(p)&&integrationProviders.includes(p.id)).sort((a,b)=>Number(b.id===requested)-Number(a.id===requested));
     const ret=back?H.backLink(back.includes('/resources/')?'Back to resource':'Return to previous page',back):'';
     return H.head({crumb:'Settings',title:'Integrations',desc:'Manage data sources and the capabilities each provider makes available.',back:ret})+
       '<div class="in-providers'+(live&&channel()==='dtc'?' in-providers-dtc':'')+'">'+cards.map(p=>integrationCard(p,p.id===requested)).join('')+'</div>';
@@ -1097,7 +1106,7 @@
     const save=live?'<span data-identity-save hidden></span>':identitySaveButton(true);
     const header=H.head({crumb:'Settings',title:'Brand identity',desc:'Set how your brand appears when a household taps a card.',back,actions:save});
     canSaveLiveIdentity=false;
-    if(live)return header+'<div class="stack" data-live-identity><p role="status">Loading brand identity…</p></div>';
+    if(live)return header+accountGuidance+'<div class="stack" data-live-identity><p role="status">Loading brand identity…</p></div>';
     identityDraft=identity();
     return header+identityAppearance(identityDraft,{saved:Boolean(H.get('identity',null)||H.get('setup-identity',false))});
   });
@@ -1125,7 +1134,7 @@
       target.innerHTML=(canSaveLiveIdentity?'':'<p id="in-save-unavailable">Saving brand settings is temporarily unavailable.</p>')+
         identityAppearance(identityDraft,{saved:Boolean(brand?.brandName),label:'Not saved',logoDefaults});
       H.refreshIdentitySwatches?.();
-      const save=target.previousElementSibling.querySelector('[data-identity-save]');
+      const save=target.parentElement.querySelector('[data-identity-save]');
       save.innerHTML=identitySaveButton(canSaveLiveIdentity);
       save.hidden=false;
     } catch(error){if(target.isConnected)target.innerHTML='<p role="alert">'+h(error.message)+'</p>';}

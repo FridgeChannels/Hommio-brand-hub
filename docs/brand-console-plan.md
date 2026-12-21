@@ -10,7 +10,7 @@
 - 全部变成「已定」之后，才按这份文件开发。
 - `/hommio` 检查页不是这份计划，也不再当作结果。
 
-角色：你是品牌。你已经有 Shopify，也可能有 Toki、Recharge、Klaviyo。Hommio 是你登录后用的后台。持卡人打开的是磁卡，不是这个后台。
+角色：你是品牌。你已经有 Shopify，也可能有 Toki、Klaviyo。Hommio 是你登录后用的后台。持卡人打开的是磁卡，不是这个后台。
 
 2026-12-01 已确认的决定和开发、测试计划在 `docs/brand-console-build-plan.md`。
 
@@ -79,7 +79,7 @@ Amazon 资源使用 Amazon 商品和券，积分和会员配置仅在 DTC 提供
   - Quikr
 - Settings
   - Brand：Logo、颜色、字体、官网。
-  - Connections：Shopify、Klaviyo、Toki、Recharge。
+  - Connections：Shopify、Klaviyo、Toki。
   - Tracking：DTC 的 UTM、Amazon 的 Attribution tag。品牌只能看。
 
 同一菜单里，两个渠道不一致的页面：
@@ -316,9 +316,8 @@ DTC的同步可以从shopify直接同步，品牌可以在hommio上配置库存�
 - 状态：待确认
 - 菜单：设置
 - 品牌外观：Logo、颜色、字体、官网。保存后刷新还在。
-- 连接是四行：Shopify、Klaviyo、Toki、Recharge。已连接的可以断开。
+- 连接是三行：Shopify、Klaviyo、Toki。已连接的可以断开。
 - Toki：我贴上 API Key，旁边立刻显示通或不通。通了才算连上。
-- Recharge：我贴上 token，能读到订阅才显示已连接。
 - 没有 key 时：显示未连接，不显示成已经接好。
 
 你的修改：  

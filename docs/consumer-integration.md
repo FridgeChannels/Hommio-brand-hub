@@ -163,7 +163,7 @@ DTC 的 `POST /api/consumer/cards/:sn/quikr` 成功保存搜索事件后回传 `
 }
 ```
 
-`found` 为 false 时 `result` 是 null。`autoNavigate` 永远是 false。`cancelApiCalled` 永远是 false。商品 `url` 由服务端附上追踪串。退订、跳过、换品、改频率都是品牌填好的链接，不调用 Recharge。
+`found` 为 false 时 `result` 是 null。`autoNavigate` 永远是 false。`cancelApiCalled` 永远是 false。商品 `url` 由服务端附上追踪串。退订、跳过、换品、改频率都是品牌填好的链接。
 
 读：`hommio_quikr_document` 里该品牌、该渠道已保存的条目。
 
@@ -262,7 +262,7 @@ Amazon 不调用这个接口。
 
 ## 消费者项目不要做的
 
-- 不调用 Recharge，不使用 Recharge 的邮件链接。
+- 订阅管理由品牌门户处理，只展示品牌提供的链接。
 - 不提交归因金额，不写 `hommio_attribution_report`。金额由品牌后台每天从 Shopify 归因或 Amazon Attribution 导入。
 - 不把 Klaviyo 事件写进 Dashboard。
 - 不抓社区内容，不保存授权邮件。

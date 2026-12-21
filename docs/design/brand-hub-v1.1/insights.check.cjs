@@ -6,6 +6,8 @@ const pages = new Map()
 const actions = new Map()
 const saved = new Map()
 const mock = {
+ providerText: String, brandLogoSource: String, href: String,
+ columnHeader: (title,description) => title + description,
  colorField: (key,label,value,help) => '<label>'+label+'<input id="identity-hex-'+key+'" value="'+value+'">'+help+'</label>',
  consumerPreview: () => '<iframe data-consumer-home title="Consumer preview"></iframe>',
  defaultPreviewColors: {primaryColor:'#9C432D',secondaryColor:'#F4E7DF'},
@@ -21,7 +23,7 @@ const mock = {
  magnetSummary: () => ({batches:[{id:'B1',name:'B1'},{id:'B2',name:'B2'}],campaigns:[{id:'C1',name:'C1'},{id:'C2',name:'C2'}]}),
  empty: (title, desc, action) => [title, desc, action].join(' '),
 }
-const sandbox = {window:{Hub:mock},Intl,URL,URLSearchParams,console}
+const sandbox = {window:{Hub:mock,WorkspaceTime:require('./workspace-time.js')},Intl,URL,URLSearchParams,console}
 for(const file of ['metric-library.js','insights.js']) vm.runInNewContext(fs.readFileSync(path.join(__dirname,file),'utf8'),sandbox)
 function page(route,query='') {
  const match = Array.from(pages.keys()).filter(prefix => route===prefix || route.startsWith(prefix+'/')).sort((a,b)=>b.length-a.length)[0]
@@ -35,17 +37,19 @@ for(const board of ['overview','conversion','quikr','utility','belonging','rewar
 }
 assert.match(analytics,/Active Household/)
 assert.match(analytics,/Attributed revenue/)
+for(const label of ['Shopify','Toki','Klaviyo','Products sync','Coupons / discounts sync']) assert.ok(page('/brand/settings/integrations').includes(label),label)
+for(const label of ['Instagram','X','TikTok','Other supported integrations']) assert.ok(!page('/brand/settings/integrations').includes('<h2>'+label+'</h2>'),'Integrations omits '+label)
+assert.deepEqual([...page('/brand/settings/integrations').matchAll(/data-provider-card="([^"]+)"/g)].map(match=>match[1]),['shopify','toki','klaviyo'])
+assert.equal(mock.connected('shopify'),true)
+mock.setConnection('shopify',false)
+assert.equal(mock.connected('shopify'),false)
+
 const identityPage=page('/brand/settings/identity')
 for(const label of ['Brand logo','Primary color','Secondary color']) assert.ok(identityPage.includes(label),'Brand identity missing '+label)
 assert.doesNotMatch(identityPage,/Official Website|id="in-site"/)
 assert.doesNotMatch(identityPage, /id="in-font"|id="in-preview-cta"/, 'Use the consumer app’s typography and actual experience')
 assert.ok(identityPage.includes('<iframe'), 'Brand identity embeds the consumer experience')
 
-for(const label of ['Shopify','Toki','Klaviyo','Recharge','Products sync','Coupons / discounts sync']) assert.ok(page('/brand/settings/integrations').includes(label),label)
-for(const label of ['Instagram','X','TikTok','Other supported integrations']) assert.ok(!page('/brand/settings/integrations').includes('<h2>'+label+'</h2>'),'Integrations omits '+label)
-assert.equal(mock.connected('shopify'),true)
-mock.setConnection('shopify',false)
-assert.equal(mock.connected('shopify'),false)
 const totals=mock.insightTotals()
 assert.ok(totals.households >= totals.active && totals.active >= totals.revenueHouseholds && totals.revenue > 0)
 console.log('Shared analytics dashboard, brand identity and shared integration state verified.')

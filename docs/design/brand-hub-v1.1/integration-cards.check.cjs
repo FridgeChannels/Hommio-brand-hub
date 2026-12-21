@@ -8,7 +8,7 @@ test('Integrations omits four removed cards while preserving other providers and
   const context=await browser.newContext({viewport:{width,height:960}}),page=await context.newPage();page.setDefaultTimeout(3500);
   const cards=page.locator('[data-provider-card]');
   await page.goto(origin+'/brand/settings/integrations?channel=dtc');
-  assert.deepEqual(await cards.locator('h2').allTextContents(),['Shopify','Toki / Loyalty','Recharge','Klaviyo']);
+  assert.deepEqual(await cards.locator('h2').allTextContents(),['Shopify','Toki / Loyalty','Klaviyo']);
   const status=page.locator('[data-provider-card="shopify"] .badge');
   const paint=async()=>{
    await status.scrollIntoViewIfNeeded();
@@ -23,7 +23,7 @@ test('Integrations omits four removed cards while preserving other providers and
   await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Integrations',exact:true}).click();
   const clicked=await paint()-await page.evaluate(()=>window.cardEntryStart);
   assert.ok(direct<1000&&clicked>=0&&clicked<1000);
-  assert.deepEqual(await cards.locator('h2').allTextContents(),['Shopify','Toki / Loyalty','Recharge','Klaviyo']);
+  assert.deepEqual(await cards.locator('h2').allTextContents(),['Shopify','Toki / Loyalty','Klaviyo']);
   await page.getByLabel('Sales channel',{exact:true}).selectOption('amazon');
   await page.waitForURL(/channel=amazon/);
   await page.getByRole('heading',{name:'Amazon',exact:true}).waitFor();

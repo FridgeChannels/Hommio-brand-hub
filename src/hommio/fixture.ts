@@ -19,7 +19,6 @@ export function createFixture(): HommioState {
       shopify: "connected",
       klaviyo: "connected",
       toki: "disconnected",
-      recharge: "disconnected",
     },
     boxes: [
       { code: "BOX-A", orderId: "ORD-100000", customerId: 1, capacity: 500 },

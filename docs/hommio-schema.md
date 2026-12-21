@@ -216,7 +216,13 @@ Batches 首次解析品牌时，从已验证用户对应的 `customer` 嵌入订
 
 ### Setup Status
 
-`GET /api/admin/setup-status?channel=dtc|amazon` 只读。登录身份决定品牌，渠道来自当前选择。店铺连接沿用设置页的配置账号范围。DTC 检查 `customer_shopify_config.shop_domain`、`access_token_ref` 和凭证是否存在，Amazon 检查 `reorder_selling_account.seller_id`。DTC 的 Loyalty 读当前品牌 `hommio_integration` 的 Toki 状态。Recharge 使用 Quikr 的手工链接路径。
+2026-12-21 · S06。Quikr 的商品推荐指引使用 `GET /api/admin/setup-status?view=checklist&channel=dtc&scope=product-guidance`。只返回渠道、清单已有的店铺状态和是否存在有效商品。沿用登录品牌和渠道隔离，检查 `hommio_product` 排除样例、草稿及归档后按 `catalog_saved_at` 取一行。每项读取失败独立返回 null。无写入及表结构变化。
+
+同项展示。设置清单按 `hommio_integration` 中 Toki 的 ready 状态和非空 `secret_ref` 判断是否绑定，与导航一致。账号需要续期时保留绑定判断，历史记录本身不代表仍绑定。该显示判断不切换积分来源，也不开放新券领取。
+
+Analytics 首个读数使用 `GET /api/admin/dashboard-metrics?view=live-overview&channel=dtc&scope=active-households`，同样支持 Amazon。仅查询登录品牌、选中渠道下本工作区月初至当前时间的 `hommio_event` 中 `open_card` 记录，按发生时间和 ID 分页，排除样例及空卡号，按 `sn` 去重。仅返回渠道和数量，读取异常返回 null。随后使用原报表结果，不向浏览器下发卡号。
+
+`GET /api/admin/setup-status?channel=dtc|amazon` 只读。登录身份决定品牌，渠道来自当前选择。店铺连接沿用设置页的配置账号范围。DTC 检查 `customer_shopify_config.shop_domain`、`access_token_ref` 和凭证是否存在，Amazon 检查 `reorder_selling_account.seller_id`。DTC 的 Loyalty 读当前品牌 `hommio_integration` 的 Toki 状态。订阅门户使用 Quikr 的手工链接。
 
 资源检查按当前品牌和渠道读取 `hommio_product.external_id` 和当前券来源的 `hommio_coupon.external_id`。种子单列为 Sample data，有其他条目显示 Catalog available。订单的渠道和 `hommio_box.order_id` 用于判断有无箱子，旧订单缺少渠道行时归入 DTC。Batches available 表示已有箱子。Published 表示该渠道存在 `hommio_campaign.status = published` 的活动。失败的检查返回空值，界面显示 Unknown。检查过程不补种子、不保存状态。
 
@@ -305,12 +311,12 @@ MOSH QA 订单 150 和 Tuft & Paw QA 订单 156 使用 `order.remark = 'Hommio d
 
 ### hommio_integration
 
-Toki 的连接状态。只存凭证引用，不存明文。表上仍允许 `recharge`，这一版不写、不读。
+Toki 的连接状态。只存凭证引用，不存明文。新库及升级后仅允许写入 `toki`。迁移 `20261221151000_hommio_toki_provider_only.sql` 保留已有记录。如有其他历史提供方，约束先检查新增和更新的行，清理旧行前不验证存量。
 
 | 字段 | 类型 | 必填 | 默认 | 用法 |
 | --- | --- | --- | --- | --- |
 | customer_id | bigint | 是 | - | 品牌 |
-| provider | text | 是 | - | `toki` 或 `recharge` |
+| provider | text | 是 | - | `toki` |
 | status | text | 是 | `missing_secret` | `missing_secret`、`ready`、`rejected` |
 | secret_ref | text | 否 | - | 凭证引用 |
 | checked_at | timestamptz | 否 | - | 最近一次检查 |
@@ -897,7 +903,7 @@ Shopify 已绑定且 Toki 已接上时，某一档可以有自己的每次得分
 | title | text | 是 | 给人看的名称 |
 | url | text | 是 | 候选地址 |
 
-这一版不写入、不读取 `provider = recharge` 的行。订阅、退订、跳过用 `hommio_quikr_link` 里品牌填写的地址。Toki 的凭证引用仍放在这张表，`provider = toki`。
+订阅、退订、跳过用 `hommio_quikr_link` 里品牌填写的地址。Toki 的凭证引用仍放在这张表，`provider = toki`。
 
 2026-12-03 Quikr 请求路由配置页并行读取当前品牌、渠道的 `hommio_product` 目录和 `hommio_quikr_link` 快捷入口。订阅、物流、售后继续用 `(customer_id, channel, shortcut)` 更新现有链接行的 `purpose`、`title` 和 `url`，其中 `title` 沿用原按钮文案，清除链接时 `url` 为 NULL。独立样例的配置和正式页尚未发布的草稿使用浏览器存储。
 
@@ -1617,3 +1623,16 @@ hommio_attest_klaviyo_pair 仅供可信服务核验同店登录、双 ID 证明�
 - storefront_grant_at timestamptz 记录授权时间，storefront_refresh_at timestamptz 为空时不排队。部分索引 hommio_storefront_due。品牌服务单实例预加载 dist/workers/storefront-sync.js，每 15 秒读最多 8 条到期记录，查询 Shopify Admin shop.primaryDomain.url，按品牌、渠道、授权和原到期时间更新。成功 24 小时复查，失败保留同店结果，10 分钟重试。管理员手动 POST reverify 可立即验证。普通 GET 仅读取。
 - storefront_shop_domain 和 storefront_origin 是生效域名对。hommio_validate_storefront_grant 锁定并校验当前授权，拦截旧授权写回。换店和解绑时把最近一对及隔离时间存入 storefront_previous jsonb，仅用于追溯，不参与可用域名或链接校验。迁移只隔离有同品牌同域名解绑快照且未连接的遗留域名。保持原权限和 RLS，未开放额外读取接口。
 - 应用回退时恢复旧网关并停止新轮询，保留数据库隔离约束和快照。旧版手动刷新缺少授权时间会被拒绝，需先恢复兼容版本，不能直接恢复旧域名白名单。
+
+### 2026-12-21 · S06 / D05 / F14 / F10 · 已购磁贴复购检查
+
+沿用现有表和授权，不新增表或列。领券和投放均为可选。
+
+- 复用现有店铺域名校验和卡片出站规则。购买目的地生效前按品牌检查 customer_shopify_config 的有效 shop_domain 和商品所属店铺。复购检查不会写入 hommio_tracking。
+- Setup、Analytics、Batches 用 view=checklist 加 readiness=1。使用登录品牌及渠道读取绑定和正式目录、hommio_profile_for_you_read 的 published 与 presentation、默认 Banner、hommio_quikr_link.url、order → hommio_order_channel、hommio_box.id → hommio_card。无草稿、无指定画像。按消费者域名及归因策略判断商品、带目的地的 Banner 和已填服务链接。Amazon 使用对应销售账户、商品报价与归因规则。清单可先显示同次读取的品牌，完整结果返回前不确认就绪。批次仅请求公共体验检查，单箱登记量来自原始 SN，单箱订单可比购买量，多箱无分配数只展示已登记数，capacity 不充当应登记数。
+- 管理员确认 preview、sample 时重读配置和登记状态并比对版本，按品牌、渠道、任务派生主键，写 hommio_content_block，owner_type=default，owner_id 沿用该渠道 setup，block_type=brand_setup_verification。payload 含 task、revision、actor、confirmedAt。仅当前体验版本可复用，实卡确认必须已有登记和预览确认。记录只表达品牌人工确认，不生成任何实际触卡事件。
+- 默认 Banner 草稿另存于 hommio_content_block，owner_type=default，block_type=brand_default_banner_draft，id 和 owner_id 由品牌及渠道确定。payload 保存基于线上版本的 updatedAt、已确认图片、按钮、目的地类型及待补链接或商品。仅同版本编辑器读取，消费者不读取。正式保存继续使用 brand_default_banner 的版本检查。投放和恢复前读取 hommio_product 的当前店来源、状态和 URL，恢复读取暂停活动的 sn_groups 和 hero。DTC More 生效前核对 hommio_dtc_collection_settings 的店铺、revision、groups 或 Shopify 最新快照，验证同店上架成员的链接后才调用 hommio_choose_dtc_collection。
+
+2026-12-21 · F09 导入候选和购物清单频次。导入沿用本店活动与品牌目录的状态、起止时间、外部折扣标识。同步预览从 Shopify 已返回的次数上限、使用量和首批码识别明确耗尽或无券码，noAvailableCodes 仅用于本次响应。确认时按当前店铺重读所选折扣，整批检查 active、已开始、未到截止时间和已知库存，再建立发放活动并调用原导入事务。历史状态同步不受新导入筛选限制。Hommio 的 add_shopping_item 使用 hommio_brand_action.max_completions_per_day，空值在结算时等效于 1，读回与保存仍保留空值。按品牌、磁贴 SN、纽约自然日核算 hommio_point_ledger，结合 hommio_list_operation 的已奖励名称去重。Toki 原生规则按会员计算。不改表结构或结算逻辑。
+
+导入候选专用读取沿用 customer_id，限定 hommio_coupon 的 DTC 和 Shopify 来源，只关联 fc_coupon_campaign 中具备 Shopify 标识的活动与同步码。跳过该视图未用的 hommio_coupon_asin、hommio_coupon_unlock 和本地券码。其余券目录及兑换规则仍读完整数据。Points 获取规则页在 scope=earning&visible=1 时只请求可见动作，不读取已隐藏的 purchase_completed 对应的 hommio_purchase_ready。原完整读取和保存接口不变。

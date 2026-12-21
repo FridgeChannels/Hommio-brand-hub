@@ -56,18 +56,21 @@ export async function listCampaignsByCustomerId(
 
 export interface CouponDisplayCampaign extends FcCouponCampaign {
   synced_codes: {code: string}[];
-  local_codes: {code: string}[];
+  local_codes?: {code: string}[];
 }
 
-export async function listCouponDisplayCampaigns(customerId: number, campaignIds?: string[]): Promise<CouponDisplayCampaign[]> {
-  const query = getSupabase().from("fc_coupon_campaign")
-    .select("*, synced_codes:fc_coupon_code(code), local_codes:fc_coupon_code(code)")
+export async function listCouponDisplayCampaigns(customerId: number, campaignIds?: string[], scope?: "shopify-import"): Promise<CouponDisplayCampaign[]> {
+  const shopifyOnly = scope === "shopify-import";
+  const table = getSupabase().from("fc_coupon_campaign");
+  const query = (shopifyOnly ? table.select("*, synced_codes:fc_coupon_code(code)") :
+    table.select("*, synced_codes:fc_coupon_code(code), local_codes:fc_coupon_code(code)"))
     .eq("customer_id",customerId)
     .eq("synced_codes.customer_id",customerId).not("synced_codes.shopify_redeem_code_id","is",null)
-    .eq("local_codes.customer_id",customerId)
     .order("coupon_code_id",{referencedTable:"synced_codes"}).limit(3,{referencedTable:"synced_codes"})
-    .order("coupon_code_id",{referencedTable:"local_codes"}).limit(3,{referencedTable:"local_codes"})
     .order("created_at",{ascending:false}).order("campaign_id");
+  if (shopifyOnly) query.not("shopify_discount_node_id","is",null);
+  else query.eq("local_codes.customer_id",customerId)
+    .order("coupon_code_id",{referencedTable:"local_codes"}).limit(3,{referencedTable:"local_codes"});
   const {data,error} = await readCouponPages(campaignIds ? query.in("campaign_id",campaignIds) : query);
   if (error) throw error;
   return (data ?? []) as CouponDisplayCampaign[];

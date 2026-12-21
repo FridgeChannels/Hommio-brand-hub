@@ -105,7 +105,7 @@ it("does not represent a saved Amazon seller ID as authorization", async () => {
   }
 });
 
-it("reads the four DTC cards together, shares Shopify verification and keeps a saved skip", async () => {
+it("reads DTC providers and checklist preferences together, shares Shopify verification and keeps a saved skip", async () => {
   integrationCards = true;
   try {
     auth.mockResolvedValueOnce({ customer: { id: 71, status: 2 }, authUser: { id: "brand-owner" } });
@@ -170,4 +170,19 @@ it("requires the brand to replace a historical private DTC portal address", asyn
     integrationCards = false;
     subscriptionUrl = "https://shop.example/portal";
   }
+});
+
+it("checks only the selected brand's store and first eligible product for Quikr guidance", async () => {
+  const view = "&view=checklist&scope=product-guidance";
+  const result = await read("dtc", view);
+  expect(result).toEqual({ code: 200, body: { channel: "dtc", store: "connected", products: true } });
+  expect(calls.map(u => u.pathname.split("/").pop()).sort()).toEqual(["customer_shopify_config", "hommio_product"]);
+  const product = calls.find(u => u.pathname.endsWith("/hommio_product"))!;
+  expect(product.searchParams.get("customer_id")).toBe("eq.71");
+  expect(product.searchParams.get("channel")).toBe("eq.dtc");
+  expect(product.searchParams.get("limit")).toBe("1");
+  failProducts = true;
+  try {
+    expect((await read("dtc", view)).body.products).toBeNull();
+  } finally { failProducts = false; }
 });

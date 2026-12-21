@@ -235,13 +235,25 @@ export function readShopifyCodeDiscountsByIds(customerId: number, nodeIds: strin
     fetchShopifyCodeDiscountSnapshotsByNodeIds(shop,token,nodeIds,apiVersion));
 }
 
+function requireActiveDiscount(row: ShopifyCampaignSnapshot | undefined, now: number): ShopifyCampaignSnapshot {
+  const started = row?.startsAt == null || Date.parse(row.startsAt) <= now;
+  const unexpired = row?.endsAt == null || Date.parse(row.endsAt) > now;
+  if (!row || (row.shopifyStatus ?? row.status) !== "active" || row.noAvailableCodes || !started || !unexpired) {
+    throw new Error("One or more discounts are no longer available. Select Sync coupons and choose active discounts with available codes.");
+  }
+  return row;
+}
+
 export async function importSelectedShopifyCodeDiscounts(customerId: number,nodeIds: string[]):
   Promise<{campaign:FcCouponCampaign; snapshot:ShopifyCampaignSnapshot}[]> {
   const snapshots = await readAuthorizedDiscounts(customerId,(shop,token,version) =>
     fetchShopifyCodeDiscountSnapshotsByNodeIds(shop,token,nodeIds,version,true));
-  if (snapshots.size !== nodeIds.length) throw new Error("One or more discounts are unavailable in your connected store.");
+  // Check the complete selection from the connected shop before creating even the first issuer.
+  const now = Date.now();
+  const selected = nodeIds.map(id => requireActiveDiscount(snapshots.get(id), now));
   const imported: {campaign:FcCouponCampaign; snapshot:ShopifyCampaignSnapshot}[] = [];
-  for (const [nodeId,snapshot] of snapshots) {
+  for (const snapshot of selected) {
+    const {nodeId} = snapshot;
     let campaign = await campaignRepo.findCampaignByShopifyNodeId(customerId,nodeId);
     if (!campaign) {
       try {
@@ -256,5 +268,8 @@ export async function importSelectedShopifyCodeDiscounts(customerId: number,node
     }
     imported.push({campaign,snapshot});
   }
+  // A large batch can cross a discount's cutoff while looking up its issuers.
+  const preparedAt = Date.now();
+  for (const snapshot of selected) requireActiveDiscount(snapshot, preparedAt);
   return imported;
 }

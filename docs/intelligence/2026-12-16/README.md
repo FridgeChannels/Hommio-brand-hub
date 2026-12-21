@@ -44,4 +44,4 @@
 - `unzip -l / unzip -p` 与 Python zipfile 读取包内 9 个文件，主规格 592 行。`git status -sb`、`git rev-parse HEAD`、`git diff`、源码定位和 lsof 核对两仓。核对过程工作区有并行变化，本次新增资料均在本目录。没有创建分支、克隆、worktree 或提交。
 - Supabase 只读目录与聚合见 [查询](read-only.sql)、[62 项预检](preflight.json)、[汇总](observed.json)、[补充](observed-extra.json) 和 [复查](follow-up.json)。[表快照](catalog.jsonl) 与 [函数快照](functions.jsonl) 仅作内部评审。[迁移比对](migration-diff.csv)、[库侧摘要](migrations-observed.csv) 与 [源码缺件](unresolved.csv) 分开使用。MD5 仅比较内容，不能证明安全性或部署一致。文件含私有结构、授权状态及品牌编号，不应放到 public 或对外转发。
 - 本地用 @electric-sql/pglite 的 PostgreSQL 协议仅发送 Parse 与 Sync，最终 315 + 88 + 12 = 415 条 ParseComplete，未发送 Bind / Execute。Python 静态核验 48 项逻辑表的强制 RLS 和策略、160 条显式复合外键的列类型及目标唯一键，CSV 列宽、原字典键、原验收编号、JSON 和文档链接均核对。函数体、角色授权、实际 DDL 与数据升级仍须隔离验证。
-- 只读检查不运行 npm test、typecheck、build、E2E、性能压测、迁移或业务写入。未调用 Recharge，未猜测 Toki，未将 /api/hommio 内存样例用于验收。正式外部应用的权限不能由本次连接器凭证代替。
+- 只读检查不运行 npm test、typecheck、build、E2E、性能压测、迁移或业务写入。未调用 第三方订阅接口，未猜测 Toki，未将 /api/hommio 内存样例用于验收。正式外部应用的权限不能由本次连接器凭证代替。

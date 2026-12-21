@@ -45,6 +45,17 @@
   async function read(path) {
     const state = {};
     caches.set(path, state);
+    if(path===productsPath)H.readProviderFacts('amazon').then(({amazon})=>{
+      state.seller=amazon;
+      if(!state.data||caches.get(path)!==state||!active(path))return;
+      const slot=document.querySelector('[data-product-guidance]');
+      if(!slot)return;
+      const guide=catalogGuide(H.resources('products'));
+      if(!guide)return;
+      slot.innerHTML=guide;
+      slot.hidden=false;
+      document.querySelector('.page-head [data-do="amz-catalog-sync"]')?.remove();
+    }).catch(()=>{}); // The existing catalog and its manual actions are independent of SP-API.
     try { state.data = await request(path === couponsPath ? '/discounts' : '/products'); }
     catch (error) { state.failure = error.message; }
     if (caches.get(path) === state && active(path)) H.render();
@@ -102,8 +113,23 @@
     finally { button.disabled = false; }
   }
 
-  const catalogActions = () => allowed(productsPath)
-    ? H.actionMenu('Amazon catalog',H.button('Sync SP-API catalog','amz-catalog-sync',{variant:'primary',provider:'amazon'}),
+  const syncButton=()=>H.button('Sync SP-API catalog','amz-catalog-sync',{variant:'primary',provider:'amazon'});
+  function catalogGuide(products){
+    const state=caches.get(productsPath);
+    if(!state?.data)return '';
+    const canWrite=allowed(productsPath);
+    const seller=state.seller;
+    if(seller?.status==='disconnected'||seller?.status==='refresh_required'){
+      return H.connectionGuide('amazon','sync products',{canWrite,reconnect:seller.status==='refresh_required'});
+    }
+    if(seller?.status==='connected'&&!products.length){
+      return canWrite?H.syncGuide('Sync your Amazon catalog to import products from your seller account.',syncButton()):
+        H.syncGuide('Ask your brand administrator to sync products from Amazon.');
+    }
+    return '';
+  }
+  const catalogActions = (guided=false) => allowed(productsPath)
+    ? H.actionMenu('Amazon catalog',guided?'':syncButton(),
       H.button('Import catalog CSV','amz-product-import',{provider:'excel'}),
       H.button('Add Amazon catalog item','amz-product-add',{variant:'primary',provider:'amazon'})) : '';
   function catalog() {
@@ -417,5 +443,5 @@
     setTimeout(() => URL.revokeObjectURL(url),1000);
   });
 
-  H.amazonResources = {status,catalog,catalogActions,couponActions,couponRows,discount,showOffer};
+  H.amazonResources = {status,catalog,catalogActions,catalogGuide,couponActions,couponRows,discount,showOffer};
 })();

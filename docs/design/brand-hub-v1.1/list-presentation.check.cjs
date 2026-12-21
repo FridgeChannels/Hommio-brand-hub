@@ -1061,8 +1061,8 @@ test('Coupons and Segment coupons remove the duplicate heading even on a single 
 
 test('Import from Shopify runs one sync automatically and lets merchants select the fresh candidates',()=>openLists(async(page,go)=>{
   const requests=[];
-  const cached={id:'cached',title:'Cached discount',shopifyDisplay:{codes:['CACHED-SHIP'],type:'Free shipping'}};
-  const fresh={id:'fresh',title:'Fresh discount',shopifyDisplay:{codes:['LIVE-SHIP'],type:'Free shipping'}};
+  const cached={id:'cached',title:'Cached discount',status:'active',shopifyDisplay:{codes:['CACHED-SHIP'],type:'Free shipping'}};
+  const fresh={id:'fresh',title:'Fresh discount',status:'active',shopifyDisplay:{codes:['LIVE-SHIP'],type:'Free shipping'}};
   let latest=[cached],canWrite=true,shopifyBound=true,fail=false,release;
   const pending=new Promise(resolve=>{release=resolve;});
   await page.route('**/api/admin/coupons?*',route=>route.fulfill({json:{source:'shopify',canWrite:true,
@@ -1131,7 +1131,7 @@ test('Closing a Shopify import dialog during sync does not reopen it or retain t
   let release;
   const pending=new Promise(resolve=>{release=resolve;});
   let syncs=0;
-  const candidate={id:'fresh',title:'Fresh discount',shopifyDisplay:{codes:['FRESH-SHIP'],type:'Free shipping'}};
+  const candidate={id:'fresh',title:'Fresh discount',status:'active',shopifyDisplay:{codes:['FRESH-SHIP'],type:'Free shipping'}};
   await page.route('**/api/admin/coupons/imports?*',async route=>{
     if(route.request().method()==='POST'){
       syncs++;
@@ -1497,7 +1497,7 @@ test('Shopify coupon import uses standard action placement and submits only the 
 test('Shopify import preserves cached selection and distinguishes temporary failure from reconnect',()=>openLists(async (page,go)=>{
   let shopifyBound=false;
   let response='temporary';
-  const campaigns=[{id:'discount-1',title:'Saved discount',shopifyDisplay:{codes:['CACHED-SHIP'],type:'Free shipping'}}];
+  const campaigns=[{id:'discount-1',title:'Saved discount',status:'active',shopifyDisplay:{codes:['CACHED-SHIP'],type:'Free shipping'}}];
   await page.route('**/api/admin/coupons/imports?*',route=>{
     if(route.request().method()==='GET')return route.fulfill({json:{campaigns,canWrite:true,shopifyBound}});
     if(response==='temporary')return route.fulfill({status:503,json:{error:'Could not reach Shopify.'}});
@@ -1557,7 +1557,7 @@ test('Shopify import buttons have visible fills before interaction and stay disa
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.route('**/api/admin/coupons/imports?*',route=>route.request().method()==='GET'
     ?route.fulfill({json:{canWrite:true,shopifyBound:true,campaigns:[
-      {id:'discount-1',title:'Saved discount',shopifyDisplay:{codes:['SHIP-FIRST'],type:'Free shipping'}}
+      {id:'discount-1',title:'Saved discount',status:'active',shopifyDisplay:{codes:['SHIP-FIRST'],type:'Free shipping'}}
     ]}})
     :route.fulfill({status:409,json:{code:'shopify_reauthorization_required',canReconnect:false,
       error:'Shopify authorization must be renewed. This workspace is not configured for reconnection.'}}));
@@ -1621,7 +1621,7 @@ test('Shopify import actions fit desktop and zoom and the first candidate paints
 
 test('Shopify import table shows import status and selects matching discounts across pages',()=>openLists(async (page,go)=>{
   const submitted=[];
-  const campaigns=records(27,i=>({
+  const campaigns=records(28,i=>({
     id:'gid://shopify/DiscountCodeNode/'+(9000+i),title:'Shopify coupon '+i,status:'active',
     discountType:'percentage',value:15,startsAt:'2020-01-01T12:00:00Z',endsAt:'2099-01-31T12:00:00Z',
   }));
@@ -1640,7 +1640,7 @@ test('Shopify import table shows import status and selects matching discounts ac
   const table=page.getByRole('table',{name:'Shopify discounts'});
   await table.waitFor();
   assert.deepEqual(await table.getByRole('columnheader').allTextContents(),[
-    '', 'Code','Type','Details','Import status',
+    '', 'Code','Type','Details','Shopify status','Import status',
   ]);
   const all=table.getByRole('checkbox',{name:'Select all matching coupons'});
   const choose=i=>table.getByRole('checkbox',{name:new RegExp('Select Shopify coupon '+i+'\\b')});
@@ -1649,7 +1649,17 @@ test('Shopify import table shows import status and selects matching discounts ac
   assert.ok(await choose(1).locator('xpath=../..').getByText('Not imported',{exact:true}).isVisible());
   assert.ok(await choose(2).locator('xpath=../..').getByText('Already imported',{exact:true}).isVisible());
   assert.ok(await choose(2).isDisabled());
+  const shopify=page.getByRole('combobox',{name:'Shopify status',exact:true});
+  assert.equal(await shopify.inputValue(),'active');
+  assert.ok(await choose(1).locator('xpath=../..').getByText('Active',{exact:true}).isVisible());
+  assert.equal(await choose(3).count(),0);
+  await shopify.selectOption('expired');
+  assert.ok(await choose(3).isDisabled());
+  assert.ok(await choose(3).locator('xpath=../..').getByText('Expired',{exact:true}).isVisible());
+  assert.ok(await choose(3).locator('xpath=../..').getByText('Unavailable',{exact:true}).isVisible());
+  assert.ok(await all.isDisabled());
   assert.ok(await choose(3).locator('xpath=../..').getByText('Free shipping',{exact:true}).isVisible());
+  await shopify.selectOption('active');
   for(const [width,zoom] of statusViewports){
     await page.setViewportSize({width,height:900});
     await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
@@ -1683,7 +1693,7 @@ test('Shopify import table shows import status and selects matching discounts ac
   assert.ok(await all.isChecked());
   await footer.getByRole('button',{name:'Next',exact:true}).click();
   assert.match(await footer.innerText(),/26 of 26 coupons/);
-  assert.ok(await choose(27).isChecked());
+  assert.ok(await choose(28).isChecked());
   await status.selectOption('');
   assert.match(await footer.innerText(),/1–25 of 27 coupons/);
   assert.ok(!(await choose(2).isChecked()));
@@ -1697,7 +1707,7 @@ test('Shopify import table shows import status and selects matching discounts ac
   assert.ok(await all.isDisabled());
   await page.getByRole('button',{name:'Confirm import',exact:true}).click();
   await page.getByText('WELCOME',{exact:true}).waitFor();
-  assert.deepEqual(submitted,[{action:'import',ids:campaigns.slice(2).map(row=>row.id)}]);
+  assert.deepEqual(submitted,[{action:'import',ids:campaigns.slice(3).map(row=>row.id)}]);
 
   canWrite=false;
   failRead=true;
@@ -1712,7 +1722,7 @@ test('Shopify import table shows import status and selects matching discounts ac
 },{width:809,height:749},true));
 
 test('Shopify select all splits imports by the API limit and preserves pending selections on failure',()=>openLists(async (page,go)=>{
-  const campaigns=records(102,i=>({id:'gid://shopify/DiscountCodeNode/'+i,title:'Coupon '+i,discountType:'free_shipping'}));
+  const campaigns=records(102,i=>({id:'gid://shopify/DiscountCodeNode/'+i,title:'Coupon '+i,status:'active',discountType:'free_shipping'}));
   const requests=[];
   await page.route('**/api/admin/coupons/imports?*',route=>{
     const payload=route.request().postDataJSON();
@@ -1871,7 +1881,8 @@ test('Brand Hub service labels show one shared mark and a visible name across sc
     assert.equal(await artwork(icon),marks[provider]);
   };
   await go('settings/integrations');
-  for(const provider of ['shopify','toki','klaviyo','recharge']){
+  assert.equal(await page.locator('[data-provider-card]').count(),3);
+  for(const provider of ['shopify','toki','klaviyo']){
     const card=page.locator('[data-provider-card="'+provider+'"]');
     const mark=card.locator('.in-provider-top [data-provider-logo="'+provider+'"]');
     await mark.waitFor();
@@ -2802,3 +2813,191 @@ test('Coupon code recovery offers a single Shopify sync and rechecks availabilit
   await page.getByRole('row').filter({hasText:'SHIPPING'}).getByText('Active',{exact:true}).waitFor();
   assert.equal(syncs,1);
 }));
+
+test('Shopify history is searchable but bulk selection, refresh and confirmation enforce eligibility',()=>openLists(async(page,go)=>{
+  const time=Date.parse('2027-03-14T05:00:00Z');
+  await page.clock.setFixedTime(time);
+  const offers=[
+    {startsAt:new Date(time).toISOString()}, {endsAt:new Date(time+1000).toISOString()},
+    {status:'expired'}, {endsAt:new Date(time).toISOString()}, {startsAt:'2099-01-01T00:00:00Z'},
+    {status:'paused'}, {status:'draft'}, {status:null}, {status:'scheduled'}, {endsAt:'oops'},
+    {status:'expired',imported:true}, {noAvailableCodes:true},
+  ].map((fields,i)=>({id:'discount-'+i,title:'Offer '+i,status:'active',shopifyDisplay:{codes:['CODE-'+i]},...fields}));
+  const submitted=[];
+  await page.route('**/api/admin/coupons/imports?*',route=>{
+    const body=route.request().postDataJSON();
+    if(body?.action==='import'){
+      submitted.push(body.ids);
+      return route.fulfill({json:{imported:body.ids.length}});
+    }
+    return route.fulfill({json:{campaigns:offers,canWrite:true,shopifyBound:true}});
+  });
+  await go('resources/rewards/import/shopify');
+  const dialog=page.getByRole('dialog',{name:'Import from Shopify'});
+  const cells=dialog.locator('tbody tr:visible');
+  await dialog.getByText('CODE-0',{exact:true}).waitFor();
+  assert.equal(await cells.count(),2);
+  const shopify=dialog.getByRole('combobox',{name:'Shopify status'});
+  const status=dialog.getByRole('combobox',{name:'Import status'});
+  const confirm=dialog.getByRole('button',{name:'Confirm import'});
+  const all=dialog.getByRole('checkbox',{name:'Select all matching coupons'});
+  await shopify.selectOption('');
+  assert.equal(await cells.count(),offers.length);
+  await status.selectOption('unavailable');
+  assert.equal(await cells.count(),9);
+  assert.ok(await all.isDisabled());
+  await status.selectOption('');
+  await all.check();
+  assert.equal(await dialog.locator('tbody input:checked').count(),2);
+  assert.equal(await dialog.locator('tbody input:disabled').count(),10);
+  const search=dialog.getByRole('searchbox');
+  await search.fill('code-10');
+  assert.equal(await cells.count(),1);
+  assert.match(await cells.innerText(),/Expired.*Already imported/s);
+  offers[0].status='expired';
+  await dialog.getByRole('button',{name:'Sync coupons'}).click();
+  await dialog.getByText(/Discounts and coupon codes synced/).waitFor();
+  await search.fill('');
+  assert.equal(await dialog.locator('tbody input:checked').count(),1);
+  await page.clock.setFixedTime(time+1000);
+  await confirm.click();
+  await dialog.getByRole('alert').filter({hasText:/no longer available/i}).waitFor();
+  assert.ok(await confirm.isDisabled());
+  assert.deepEqual(submitted,[]);
+  offers[0].status='active';
+  await dialog.getByRole('button',{name:'Sync coupons'}).click();
+  await all.check();
+  await confirm.click();
+  await dialog.waitFor({state:'hidden'});
+  assert.deepEqual(submitted,[['discount-0']]);
+},{width:1280,height:900},true));
+
+test('Shopping list earning limit matches the stored default, custom limits and member scope',()=>openLists(async(page,go)=>{
+  let limit=null,source='hommio';
+  const writes=[];
+  await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{nickname:'Points QA'},access:{canWriteConfig:true}}}));
+  await page.route('**/api/admin/points?*',route=>{
+    const body=route.request().postDataJSON();
+    if(body){
+      writes.push(body.actions[0]);
+      limit=body.actions[0].maxCompletionsPerDay;
+      return route.fulfill({json:{updated:1}});
+    }
+    return route.fulfill({json:{balanceSource:source,tokiConnected:source==='toki',shopifyConnected:true,
+      actions:[{key:'add_shopping_item',label:'Add shopping list item',enabled:true,points:5,writable:true,maxCompletionsPerDay:limit},
+        {key:'complete_recipe',label:'Complete recipe',enabled:true,points:3,writable:true,maxCompletionsPerDay:null}]}});
+  });
+  const row=page.getByRole('row').filter({hasText:'Add shopping list item'});
+  const daily=row.getByText('Once per day, per magnet',{exact:true});
+  const edit=page.getByRole('button',{name:'Edit rules',exact:true});
+  const save=page.getByRole('button',{name:'Save changes',exact:true});
+  const field=row.getByRole('spinbutton',{name:/Earning limit/});
+  const measure=async(action)=>{
+    const start=Date.now();
+    await action();
+    await daily.waitFor();
+    await daily.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    return Date.now()-start;
+  };
+  const direct=await measure(()=>go('resources/points'));
+  const nav=page.getByRole('navigation',{name:'Main navigation'});
+  await nav.getByRole('link',{name:'Products',exact:true}).click();
+  await page.getByRole('heading',{name:'Products',exact:true}).waitFor();
+  const click=await measure(()=>nav.getByRole('link',{name:'Points',exact:true}).click());
+  console.log('Shopping list earning limit direct / click, ms',direct,click);
+  assert.ok(direct<=1000&&click<=1000);
+  assert.match(await page.getByRole('row').filter({hasText:'Complete recipe'}).innerText(),/No limit/);
+  assert.match(await row.getByRole('button',{name:/About/}).getAttribute('aria-description'),/Eastern Time/);
+  for(const [width,zoom] of statusViewports){
+    await page.setViewportSize({width,height:900});
+    await page.evaluate(z=>document.documentElement.style.zoom=z,zoom);
+    assert.ok(await daily.isVisible());
+    assert.ok(await daily.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&document.documentElement.scrollWidth<=innerWidth+1));
+    await edit.click();
+    assert.equal(await field.inputValue(),'');
+    assert.equal(await field.getAttribute('placeholder'),'1');
+    assert.match(await row.innerText(),/Default.*once per day, per magnet/i);
+    await field.fill('3');
+    await page.getByRole('button',{name:'Cancel',exact:true}).click();
+    await daily.waitFor();
+  }
+  await edit.click();
+  await field.fill('3');
+  await save.click();
+  await row.getByText('3 times per day, per magnet',{exact:true}).waitFor();
+  await edit.click();
+  await field.fill('');
+  await save.click();
+  await daily.waitFor();
+  assert.deepEqual(writes.map(item=>[item.expected.maxCompletionsPerDay,item.maxCompletionsPerDay]),[[null,3],[3,null]]);
+  limit=1;
+  await go('resources/points');
+  await daily.waitFor();
+  source='toki';limit=null;
+  await go('resources/points');
+  await row.getByText('Once per day, per member',{exact:true}).waitFor();
+},{width:1280,height:900},true));
+
+test('Shopify import direct read takes priority and active bulk imports exclude historical offers across pages',()=>openLists(async(page,go)=>{
+  const gate=Promise.withResolvers(),submitted=[];
+  let reads=0;
+  const inventory={id:'saved',title:'Saved offer',externalId:'saved-offer',status:'active',campaignStatus:'active',
+    source:'shopify',channel:'dtc',enabled:true,asins:[],unlocks:[],shopifyDisplay:{codes:['READY']}};
+  const campaigns=records(105,i=>({id:'discount-'+i,title:'Offer '+i,status:i===7?'scheduled':i===17?'expired':'active',
+    imported:i===20,shopifyDisplay:{codes:['SYNC-'+i]}}));
+  await page.route('**/api/admin/coupons?*',route=>{
+    reads++;
+    return route.fulfill({json:{source:'shopify',shop:'qa.myshopify.com',canWrite:true,coupons:[inventory]}});
+  });
+  await page.route('**/api/admin/coupons/imports?*',async route=>{
+    const payload=route.request().postDataJSON();
+    if(payload?.action==='import'){
+      submitted.push(payload.ids);
+      return route.fulfill({json:{imported:payload.ids.length}});
+    }
+    await gate.promise;
+    return route.fulfill({json:{shopifyBound:true,canWrite:true,campaigns}});
+  });
+  const dialog=page.getByRole('dialog',{name:'Import from Shopify'});
+  const field=dialog.getByText('SYNC-1',{exact:true});
+  const painted=()=>field.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(performance.now())))));
+  try{
+    await go('resources/rewards/import/shopify');
+    await dialog.waitFor();
+    assert.equal(reads,0,'the underlying inventory must not compete with the initial candidates');
+  } finally {gate.resolve();}
+  const direct=await painted();
+  await dialog.getByRole('button',{name:'Cancel'}).click();
+  await page.getByText('READY',{exact:true}).waitFor();
+  const open=page.getByRole('link',{name:'Import from Shopify',exact:true});
+  await open.evaluate(el=>el.addEventListener('click',()=>window.opened=performance.now(),{once:true}));
+  await open.click();
+  const clicked=await painted()-await page.evaluate(()=>window.opened);
+  console.log('Shopify import candidate direct / click, ms',Math.round(direct),Math.round(clicked));
+  assert.ok(direct<1000&&clicked<1000);
+  await dialog.getByRole('combobox',{name:'Shopify status'}).selectOption('');
+  await dialog.getByRole('checkbox',{name:'Select all matching coupons'}).check();
+  await dialog.getByRole('button',{name:'Confirm import'}).click();
+  await dialog.waitFor({state:'hidden'});
+  await page.getByText('READY',{exact:true}).waitFor();
+  const valid=campaigns.filter(row=>row.status==='active'&&!row.imported).map(row=>row.id);
+  assert.deepEqual(submitted,[valid.slice(0,100),valid.slice(100)]);
+},{width:1280,height:900},true));
+
+test('Shopify import refuses a discount that expires before the first click and offers its history',()=>openLists(async(page,go)=>{
+  const end=Date.parse('2027-07-01T18:00:00Z');
+  await page.clock.setFixedTime(end-1);
+  await page.route('**/api/admin/coupons/imports?*',route=>route.fulfill({json:{canWrite:true,shopifyBound:true,
+    campaigns:[{id:'time',title:'Cutoff',status:'active',endsAt:new Date(end).toISOString(),shopifyDisplay:{codes:['LAST']}}]}}));
+  await go('resources/rewards/import/shopify');
+  const dialog=page.getByRole('dialog',{name:'Import from Shopify'});
+  const choose=dialog.getByRole('checkbox',{name:'Select Cutoff'});
+  await choose.waitFor();
+  await page.clock.setFixedTime(end);
+  await choose.click();
+  assert.ok(await dialog.getByRole('button',{name:'Confirm import'}).isDisabled());
+  await dialog.getByText(/No active discounts available/).waitFor();
+  await dialog.getByRole('combobox',{name:'Shopify status'}).selectOption('expired');
+  assert.ok(await choose.isDisabled());
+  assert.equal(await choose.isChecked(),false);
+},{width:809,height:749},true));

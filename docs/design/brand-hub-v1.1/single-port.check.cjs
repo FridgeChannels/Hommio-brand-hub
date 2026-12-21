@@ -25,7 +25,7 @@ test('Unified local origin preserves DTC and Amazon Community and Integrations',
  try{for(const width of [1161,390]){
   const context=await browser.newContext({viewport:{width,height:960}}),page=await context.newPage();page.setDefaultTimeout(4000);
   await page.goto(origin+'/brand/settings/integrations?channel=dtc');
-  assert.deepEqual(await page.locator('[data-provider-card] h2').allTextContents(),['Shopify','Toki / Loyalty','Recharge','Klaviyo']);
+  assert.deepEqual(await page.locator('[data-provider-card] h2').allTextContents(),['Shopify','Toki / Loyalty','Klaviyo']);
   await page.goto(origin+'/brand/resources/community?channel=dtc');
   assert.equal(await page.locator('[data-platform]').count(),6);
   await page.getByRole('button',{name:'Instagram',exact:true}).click();

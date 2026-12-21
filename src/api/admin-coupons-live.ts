@@ -113,7 +113,9 @@ async function inventory(customerId: number, coupons: CouponCatalogRow[], campai
 
 async function shopifyCandidates(customerId: number) {
   const [existing,campaigns,displays] = await Promise.all([
-    listCouponCatalog(customerId,"dtc"),listCouponDisplayCampaigns(customerId),listShopifyCouponDisplays(customerId),
+    listCouponCatalog(customerId,"dtc","shopify-import"),
+    listCouponDisplayCampaigns(customerId,undefined,"shopify-import"),
+    listShopifyCouponDisplays(customerId),
   ]);
   const imported = existing.filter(row => row.source === "shopify");
   const byId = new Map(imported.map(row => [row.externalId,row]));
@@ -284,6 +286,7 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
       const campaigns = Array.from(snapshots,([id,snapshot])=>({
         id,title:snapshot.title,status:snapshot.shopifyStatus??snapshot.status,startsAt:snapshot.startsAt,endsAt:snapshot.endsAt,
         discountType:snapshot.discountType,value:snapshot.value,currencyCode:snapshot.currencyCode,
+        ...(snapshot.noAvailableCodes && {noAvailableCodes:true}),
         shopifyDisplay:snapshot.shopifyDisplay,imported:imported.has(id),
       }));
       json(res,200,{campaigns,canWrite,shopifyBound:true});

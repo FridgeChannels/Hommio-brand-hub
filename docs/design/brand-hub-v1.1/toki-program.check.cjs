@@ -542,7 +542,7 @@ test('detached Toki keeps Coupons and Shopify sync reachable without enabling ne
           const refresh=route.request().method()==='POST';
           if(refresh)calls.push(route.request().postDataJSON());
           return route.fulfill({json:{canWrite:true,shopifyBound:true,campaigns:[{
-            id:'gid://shopify/DiscountCodeNode/42',title:'Tea offer',imported:false,
+            id:'gid://shopify/DiscountCodeNode/42',title:'Tea offer',status:'active',imported:false,
             shopifyDisplay:{codes:[refresh?'UPDATED':'SAVED'],details:['20% off']},
           }]}});
         });

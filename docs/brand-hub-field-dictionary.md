@@ -1292,7 +1292,7 @@ Amazon 设置模块沿用的品牌准备状态。
 | 字段 | 数据类型 | 可空 | 数据库默认值 | 业务含义 |
 | --- | --- | --- | --- | --- |
 | `customer_id` | `bigint` | 否 | — | 品牌 |
-| `provider` | `text` | 否 | — | 外部集成类型。当前版使用 toki，历史允许值 recharge 不启用 |
+| `provider` | `text` | 否 | — | 集成类型。仅允许 toki |
 | `status` | `text` | 否 | `'missing_secret'::text` | `missing_secret`、`ready`、`rejected` |
 | `secret_ref` | `text` | 是 | — | 凭证引用 |
 | `checked_at` | `timestamp with time zone` | 是 | — | 最近一次检查 |
@@ -1300,7 +1300,7 @@ Amazon 设置模块沿用的品牌准备状态。
 数据库关系与约束
 
 - `PRIMARY KEY (customer_id, provider)`
-- `CHECK ((provider = ANY (ARRAY['toki'::text, 'recharge'::text])))`
+- `CHECK ((provider = 'toki'::text))`
 - `CHECK ((status = ANY (ARRAY['missing_secret'::text, 'ready'::text, 'rejected'::text])))`
 
 ### hommio_device_session

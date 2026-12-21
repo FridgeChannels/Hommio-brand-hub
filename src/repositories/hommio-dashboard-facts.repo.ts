@@ -5,14 +5,13 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
-async function allRows<Row>(page: (start: number, end: number) => PromiseLike<{ data: Row[] | null; error: unknown }>) {
+async function allRows<Row>(page: (start: number, end: number) => PromiseLike<{ data: Row[] | null; error: unknown; count?: number | null }>, size = 500) {
   const rows: Row[] = [];
-  const size = 500;
-  for (let start = 0; ; start += size) {
-    const { data, error } = await page(start, start + size - 1);
+  for (;;) {
+    const { data, error, count } = await page(rows.length, rows.length + size - 1);
     if (error) throw error;
     rows.push(...(data ?? []));
-    if (!data || data.length < size) return rows;
+    if (!data?.length || (count == null ? data.length < size : rows.length >= count)) return rows;
   }
 }
 
@@ -46,6 +45,16 @@ async function loadLiveTokiActions(customerId: number, from: string, until: stri
       actionKey: rule.rule_key.startsWith("survey:") ? "complete_survey" : rule.rule_key,
     })),
   };
+}
+
+export async function countActiveHouseholds(customerId: number, channel: DashboardChannel, from: string, until: string) {
+  const db = getSupabase();
+  const opens = await allRows((start, end) => db.from("hommio_event").select("sn", { count: "exact" })
+    .eq("customer_id", customerId).eq("channel", channel).in("name", ["open_card"])
+    .gte("occurred_at", from).lt("occurred_at", until)
+    .or("properties->>sample.is.null,properties->>sample.neq.true")
+    .order("occurred_at").order("id").range(start, end).retry(false), 1000);
+  return new Set(opens.map(row => row.sn).filter(sn => sn && !sn.startsWith("sample-"))).size;
 }
 
 export async function loadLiveDashboardFacts(customerId: number, channel: DashboardChannel, from: string, nextMonth: string, overview = false): Promise<DashboardFacts> {

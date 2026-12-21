@@ -168,9 +168,12 @@ export function completeAction(state: HommioState, sn: string, action: string) {
 
 export function matchQuikr(pages: QuikrPage[], text: string) {
   const query = text.trim().toLowerCase();
-  const candidates = pages.filter((page) =>
-    query.includes(page.purpose.toLowerCase()) || query.includes(page.title.toLowerCase())
-  );
+  const matches = (term: string) => {
+    const key = term.trim().toLowerCase();
+    const text = key === "subscribe" ? query.replace(/unsubscribe/g, " ") : query;
+    return key.length > 0 && text.includes(key);
+  };
+  const candidates = pages.filter((page) => matches(page.purpose) || matches(page.title));
   return { candidates, autoNavigate: false as const };
 }
 
@@ -203,6 +206,7 @@ export function saveBrand(state: HommioState, patch: Partial<HommioState["brand"
 }
 
 export function disconnectIntegration(state: HommioState, name: "shopify" | "klaviyo") {
+  if (name !== "shopify" && name !== "klaviyo") throw new Error("不支持断开此服务");
   state.integrations[name] = "disconnected";
   return state.integrations;
 }

@@ -36,11 +36,11 @@
 .cp-shopify-import-controls { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-bottom:var(--space-4); }
 .cp-shopify-import-controls .page-search { flex:1 1 180px; max-width:280px; min-width:0; }
 .cp-shopify-import .table-scroll { border-radius:var(--radius-panel); }
-.cp-discount-table { min-width: 34rem; }
+.cp-discount-table { min-width: 48rem; }
 .cp-discount-table :is(th,td) { padding-inline: var(--space-3); }
-.cp-discount-table :is(th,td):nth-child(2) { width: 25%; }
-.cp-discount-table :is(th,td):nth-child(3) { width: 21%; }
-.cp-discount-table :is(th,td):last-child { width: 1%; white-space: nowrap; }
+.cp-discount-table :is(th,td):nth-child(2) { width: 19%; }
+.cp-discount-table :is(th,td):nth-child(3) { width: 17%; }
+.cp-discount-table :is(th,td):nth-last-child(-n+2) { width: 1%; white-space: nowrap; }
 .cp-discount-table th:first-child, .cp-discount-table .cp-discount-select { width: 56px; padding-inline-end: 0; }
 .cp-discount-select input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); vertical-align: middle; }
 .cp-shopify-import #cp-error { margin: var(--space-3) var(--space-4); }

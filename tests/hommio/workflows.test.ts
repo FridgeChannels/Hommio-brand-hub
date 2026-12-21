@@ -105,16 +105,12 @@ describe("品牌后台 17 项", () => {
     expect(workspace.console.balances["SN-A1"]).toBeUndefined();
   });
 
-  it("Quikr 找到商品和品牌链接，未登录不取消 Recharge 订阅", () => {
+  it("Quikr 找到商品和品牌链接，订阅入口仅使用品牌地址", () => {
     const workspace = createWorkspace();
     expect(quikrMatch(workspace, "dtc", "strawberry").map((item) => item.title)).toContain("Strawberry bar");
-    workspace.recharge.connected = true;
-    expect(quikrMatch(workspace, "dtc", "unsubscribe").some((item) => item.url.includes("recharge"))).toBe(false);
-    expect(workspace.cancelledSubscriptions).toEqual([]);
-    workspace.recharge.customerLoggedIn = true;
-    workspace.recharge.customerScope = true;
-    expect(quikrMatch(workspace, "dtc", "unsubscribe").some((item) => item.title === "Manage subscription" || item.url.includes("recharge"))).toBe(false);
-    expect(workspace.cancelledSubscriptions).toEqual([]);
+    expect(quikrMatch(workspace, "dtc", "unsubscribe")).toEqual([
+      { title: "Unsubscribe", url: "https://brand.example/unsubscribe" },
+    ]);
   });
 
   it("Klaviyo 事件变成可筛选维度；Amazon 没有积分和会员；没有购买事件时不把收入显示成 0", () => {

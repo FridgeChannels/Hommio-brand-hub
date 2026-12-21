@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AuthError } from "../lib/auth/errors.js";
 import type { DashboardChannel } from "../hommio/dashboard-facts.js";
-import { readBrandDashboard, readLiveBrandDashboard, syncSampleDashboard } from "../services/dashboard-facts.service.js";
+import { countActiveHouseholds } from "../repositories/hommio-dashboard-facts.repo.js";
+import { monthRange, readBrandDashboard, readLiveBrandDashboard, syncSampleDashboard } from "../services/dashboard-facts.service.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { getRequestCustomerId } from "./tenant-context.js";
 
@@ -29,9 +30,16 @@ export async function handleAdminDashboardMetricsApi(
   try {
     if (live) {
       const days = url.searchParams.get("days");
+      const channel = channelOf(url.searchParams.get("channel"));
+      const now = new Date();
       if (req.method !== "GET") errorJson(res, 405, "Method not allowed");
       else if (days !== null && !["7", "30", "90"].includes(days)) errorJson(res, 400, "Choose a valid reporting period.");
-      else json(res, 200, await readLiveBrandDashboard(customerId, channelOf(url.searchParams.get("channel")), new Date(), days === null ? undefined : Number(days)));
+      else if (days === null && url.searchParams.get("scope") === "active-households") {
+        const { from } = monthRange(now);
+        // A failed first read must still allow the full report to render. Never substitute zero.
+        const activeHouseholds = await countActiveHouseholds(customerId, channel, from, new Date(now.getTime() + 1).toISOString()).catch(() => null);
+        json(res, 200, { channel, activeHouseholds });
+      } else json(res, 200, await readLiveBrandDashboard(customerId, channel, now, days === null ? undefined : Number(days)));
       return true;
     }
     if (req.method === "POST") {

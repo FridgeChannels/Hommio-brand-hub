@@ -12,20 +12,6 @@
 
 迁移还没执行到数据库。执行之后，样例内存数据要改成读这三张表。
 
-## Recharge
-
-接口按公开的 V2：`https://api.rechargeapps.com`，头是 `X-Recharge-Access-Token` 和 `X-Recharge-Version: v2`。
-
-你要做的：在 Recharge 后台建一个带 `read_subscriptions` 和 `read_customers` 的 API token，放入 `RECHARGE_API_TOKEN`。
-
-然后运行：
-
-```bash
-npx tsx scripts/probe-recharge.ts
-```
-
-通过时会打印样本订阅条数。按 Shopify customer id 列订阅的函数是 `listSubscriptionsForShopifyCustomer`。
-
 ## Toki
 
 公开文档确认用 Integrations 里的 API Key，Manage API 是 GraphQL，但没公开完整 schema。店面脚本使用的主机是 `https://api.buildwithtoki.com`。

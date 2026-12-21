@@ -10,8 +10,8 @@ export const platformDefaultBanner = {
   alt: "Hommio welcome artwork",
 };
 
-function bannerKey(customerId: number) {
-  const hex = createHash("sha256").update(`${blockType}:${customerId}`).digest("hex");
+function bannerKey(customerId: number, type = blockType) {
+  const hex = createHash("sha256").update(`${type}:${customerId}`).digest("hex");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
@@ -32,15 +32,15 @@ async function readSavedDefault(customerId: number) {
 }
 
 async function readInheritedDefault(customerId: number): Promise<DefaultBanner> {
-  const { data: owners, error: ownerError } = await getSupabase().from("hommio_channel_content")
-    .select("id").eq("customer_id", customerId).order("channel", { ascending: false });
+  const [{data: owners, error: ownerError}, {data: legacy, error}] = await Promise.all([
+    getSupabase().from("hommio_channel_content").select("id").eq("customer_id", customerId)
+      .order("channel", { ascending: false }).retry(false),
+    blocks(customerId).eq("block_type", "hero").order("sort").order("id").retry(false),
+  ]);
   if (ownerError) throw ownerError;
   if (!owners?.length) return platformDefaultBanner;
-
-  // Consolidate legacy channel artwork without changing it or any per-box content.
-  const { data: legacy, error } = await blocks(customerId).eq("block_type", "hero")
-    .in("owner_id", owners.map(({ id }) => id)).order("sort").order("id");
   if (error) throw error;
+  // Match only the current brand's channel owners, in the original DTC-first order.
   for (const owner of owners) {
     for (const block of legacy ?? []) {
       if (block.owner_id !== owner.id) continue;
@@ -53,6 +53,19 @@ async function readInheritedDefault(customerId: number): Promise<DefaultBanner> 
 
 export async function readDefaultBanner(customerId: number): Promise<DefaultBanner> {
   return validBanner(await readSavedDefault(customerId)) ?? await readInheritedDefault(customerId);
+}
+
+// Brand Hub needs the active creative on first paint even for legacy workspaces.
+// Keep consumer reads on their saved-first path.
+export async function readWorkspaceDefault(customerId: number): Promise<DefaultBanner> {
+  const inherited = readInheritedDefault(customerId).then(
+    banner => ({banner}), error => ({error}),
+  );
+  const current = validBanner(await readSavedDefault(customerId));
+  if (current) return current;
+  const fallback = await inherited;
+  if ("error" in fallback) throw fallback.error;
+  return fallback.banner;
 }
 
 export function defaultBannerForChannel(banner: DefaultBanner, channel: Channel) {
@@ -96,4 +109,22 @@ export function replaceDefaultBanner(customerId: number,
   image: { imageUrl: string; alt: string; background?: string | null }) {
   return writeDefaultBanner(customerId, async current => ({ ...current, imageUrl: image.imageUrl,
     alt: image.alt, background: image.background ?? null }));
+}
+
+const draftType = "brand_default_banner_draft";
+
+export async function readDefaultDraft(customerId: number, channel: Channel) {
+  const { data, error } = await blocks(customerId).eq("id", bannerKey(customerId, draftType + ":" + channel))
+    .eq("block_type", draftType).maybeSingle();
+  if (error) throw error;
+  return validBanner(data?.payload);
+}
+
+export async function saveDefaultDraft(customerId: number, channel: Channel, draft: DefaultBanner) {
+  const id = bannerKey(customerId, draftType + ":" + channel);
+  const { error } = await getSupabase().from("hommio_content_block").upsert({
+    id, customer_id: customerId, owner_type: "default", owner_id: id, block_type: draftType, payload: draft,
+  }, { onConflict:"id" });
+  if (error) throw error;
+  return draft;
 }

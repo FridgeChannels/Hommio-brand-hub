@@ -26,6 +26,26 @@ async function saveBlock(customerId: number, block_type: string, owner_id: strin
   if (error) throw error;
 }
 
+const checkType = "brand_setup_verification";
+
+export async function readSetupChecks(customerId: number, channel: Channel) {
+  const scope = scopeId("setup", customerId, channel);
+  const { data, error } = await blocks(customerId, checkType).eq("owner_id", scope);
+  if (error) throw error;
+  const checks: Partial<Record<"preview" | "sample", string>> = {};
+  for (const row of data ?? []) {
+    const { task, revision } = row.payload;
+    if ((task === "preview" || task === "sample") && typeof revision === "string") checks[task as "preview" | "sample"] = revision;
+  }
+  return checks;
+}
+
+export async function confirmSetupCheck(customerId: number, channel: Channel, task: "preview" | "sample", revision: string, actor: string) {
+  const scope = scopeId("setup", customerId, channel);
+  await saveBlock(customerId, checkType, scope, scopeId(scope, "verification", task),
+    { task, revision, actor, confirmedAt: new Date().toISOString() });
+}
+
 export async function saveSetupChoice(customerId: number, task: ConditionalTask, applicable: boolean) {
   const scope = scopeId("setup", customerId, "dtc");
   await saveBlock(customerId, preferencesType, scope, scopeId(scope, "choice", task), { task, applicable });

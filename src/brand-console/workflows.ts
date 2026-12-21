@@ -118,8 +118,6 @@ export interface Workspace {
   }[];
   tracking: Record<Channel, string>;
   events: { name: string; channel: Channel }[];
-  recharge: { connected: boolean; customerLoggedIn: boolean; customerScope: boolean };
-  cancelledSubscriptions: string[];
   globalActions: { key: string; active: boolean }[];
   community: { instagram: boolean; x: boolean };
   shopDomain: string | null;
@@ -268,8 +266,6 @@ export function createWorkspace(): Workspace {
     surveys: [{ id: "survey-1", channel: "dtc", audience: [{ kind: "batch", value: box.id }], options: ["Yes", "No"] }],
     tracking: { dtc: "utm_source=hommio", amazon: "tag=hommio-20" },
     events: [],
-    recharge: { connected: false, customerLoggedIn: false, customerScope: false },
-    cancelledSubscriptions: [],
     globalActions: [
       { key: "open_card", active: true },
       { key: "complete_survey", active: true },

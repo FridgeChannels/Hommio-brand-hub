@@ -67,7 +67,7 @@ function render() {
     Points: v.points ? card("Points", v.points.map((action) => `<p>${action.actionKey}</p>`).join("")) : "",
     Membership: v.membership ? card("Membership", v.membership.tier ? "" : `<p>${v.membership.shopifyLogin ? "Shopify login only. Hommio does not provide a membership program." : "Membership stays in Toki until the same elements can be shown here."}</p>`) : "",
     Quikr: card("Quikr", `<form id="quikr"><input name="text" placeholder="What does the customer want?" required /><button>Match</button></form><div id="candidates"></div>`),
-    Settings: card("Settings", `<p>Tracking: ${v.tracking}</p><p class="muted">UTM and Attribution tags are maintained by Hommio.</p><p>Shopify, Klaviyo, Toki, and Recharge use their existing connections.</p>`),
+    Settings: card("Settings", `<p>Tracking: ${v.tracking}</p><p class="muted">UTM and Attribution tags are maintained by Hommio.</p><p>Shopify, Klaviyo, and Toki use their existing connections.</p>`),
   };
   document.getElementById("main").innerHTML = blocks[page] || "";
   document.querySelectorAll("[data-page]").forEach((button) => button.addEventListener("click", () => { page = button.dataset.page; render(); }));

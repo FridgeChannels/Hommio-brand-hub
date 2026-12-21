@@ -79,7 +79,7 @@ async function postLink(values: Record<string, unknown>) {
   const url = new URL("http://localhost/api/admin/quikr?view=shortcuts&links=1");
   const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({
     action:"save-link",create:false,id:actionId,channel:"dtc",title:"Cancel subscription",description:"Continue in the portal",
-    url:"https://qa.example.com/tools/recurring/login",...values,
+    url:"https://qa.example.com/account/login",...values,
   }))]), {method:"POST"});
   const response = {setHeader:vi.fn(),writeHead:vi.fn(),end:vi.fn()};
   await handleAdminQuikrApi(req as unknown as IncomingMessage,response as unknown as ServerResponse,url.pathname,url);
@@ -95,8 +95,8 @@ it("writes normalized keywords, supports clearing them and preserves omission fo
 
 it.each([
   [{keywords:["invalid\nphrase"]},/up to 20 keywords/],
-  [{url:"https://qa.example.com/tools/recurring/portal/0123456789abcdef/subscriptions?token=temporary"},/public portal sign-in/],
-  [{url:"https://qa.example.com/tools/recurring/quick_actions/open?code=customer-specific"},/public portal sign-in/],
+  [{url:"https://qa.example.com/account/portal/0123456789abcdef/subscriptions?token=temporary"},/public portal sign-in/],
+  [{url:"https://qa.example.com/account/quick_actions/open?code=customer-specific"},/public portal sign-in/],
 ])("rejects invalid keywords or a private portal URL: %o",async (values,error)=>{
   expect(await postLink(values)).toMatchObject({status:400,body:{error:expect.stringMatching(error)}});
   expect(saveLink).not.toHaveBeenCalled();

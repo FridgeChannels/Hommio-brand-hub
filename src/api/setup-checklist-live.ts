@@ -3,15 +3,19 @@ import { AMAZON_AUTHORIZED_CATALOG, SHOPIFY_PRODUCT_SEED } from "../brand-consol
 import { hasSecret } from "../clients/secrets.client.js";
 import { vaultHasSecret } from "../clients/vault.client.js";
 import { getSupabase } from "../clients/supabase.client.js";
+import { isTokiBound } from "../integrations/toki-binding.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { deriveConditionalTasks, deriveSetupChecklist, parseSetupTask, type ChecklistFacts, type SetupTask } from "../hommio/setup-checklist.js";
 import type { CurrentCustomer } from "../lib/auth/types.js";
 import { getShopifyConfigByCustomerId } from "../repositories/customer-shopify-config.repo.js";
-import { isUuid } from "../repositories/hommio-brand.repo.js";
-import { createSetupReturn, latestSetupReturn, markSetupReturn, readSetupProgress, readSetupReturn, saveSetupBatch, saveSetupChoice, startSetupAttempt } from "../repositories/setup-progress.repo.js";
+import { isUuid, listActiveCatalogProducts } from "../repositories/hommio-brand.repo.js";
+import { confirmSetupCheck, readSetupChecks, createSetupReturn, latestSetupReturn, markSetupReturn, readSetupProgress, readSetupReturn, saveSetupBatch, saveSetupChoice, startSetupAttempt } from "../repositories/setup-progress.repo.js";
 import { listAmazonCatalogSources } from "../services/amazon-catalog.service.js";
 import { readKlaviyoConnection } from "./admin-integration-status.js";
 import { getCardQuikrShortcuts, quikrDeliveryUrl } from "./card-quikr-shortcuts.js";
+import { repurchaseReadiness } from "./repurchase-readiness.js";
+import { defaultBannerForChannel, readWorkspaceDefault } from "../repositories/default-banner.repo.js";
+import { hasCampaignBanner, includeBrandDefault } from "./for-you-data.js";
 import { publicUrl } from "./card-outbound.js";
 import { errorJson, json, readJsonBody } from "./http.js";
 import { requireCurrentCustomer } from "./tenant-context.js";
@@ -86,6 +90,69 @@ async function storeStatus(customerId: number, channel: Channel) {
     shop: config?.shop_domain?.toLowerCase() ?? null } as const;
 }
 
+type ShowStore = (saved: {brand?:string}) => void;
+
+async function publishedHome(customerId: number, channel: Channel, separateStore: boolean) {
+  const [scene, fallback] = await Promise.all([
+    getSupabase().rpc(separateStore ? "hommio_profile_preview" : "hommio_profile_for_you_read", {
+      p_customer: customerId, p_channel: channel, p_box: null, p_facts: {}, p_at: null, p_draft: null,
+    }),
+    read(readWorkspaceDefault(customerId)),
+  ]);
+  const {published, presentation} = checked(scene);
+  const matched = hasCampaignBanner(published);
+  const banners = matched ? array(published.banners) : [];
+  if (!matched || includeBrandDefault(banners)) {
+    if (!fallback) return {presentation, home:null};
+    const banner = defaultBannerForChannel(fallback, channel);
+    if (banner.destinationType === "product" && typeof banner.productId === "string" && isUuid(banner.productId)) {
+      const [product] = await listActiveCatalogProducts(customerId, channel, [banner.productId]);
+      banner.url = product?.url;
+    }
+    banners.push(banner);
+  }
+  return {presentation, home:{products:array(published.products), banners}};
+}
+
+async function readRepurchase(customerId: number, channel: Channel, storeRead = read(storeStatus(customerId, channel)),
+  experienceOnly = false, showStore?: ShowStore) {
+  const amazon = channel === "amazon";
+  const registered = () => {
+    const relation = amazon ? "hommio_order_channel!inner()" : "hommio_order_channel()";
+    let query = getSupabase().from("order").select("hommio_box!inner(id,hommio_card!inner()),lane:" + relation)
+      .eq("customer_id", customerId).eq("lane.channel", "amazon").retry(false);
+    if (!amazon) query = query.is("lane", null);
+    return query.then(checked);
+  };
+  // The first paint only needs the saved brand. Keep it independent
+  // from home verification, which may need an extra catalog read for a product Banner.
+  const saved = showStore ? await read(getSupabase().rpc("hommio_for_you_presentation",
+    {p_customer:customerId, p_channel:channel}).then(checked)) : null;
+  const first = saved && !Array.isArray(saved) ? saved : null;
+  const show = (data: {appearance?:{name?:string}}) => showStore?.({
+    brand:data.appearance?.name,
+  });
+  if (first) show(first);
+  const homeRead = read(publishedHome(customerId, channel, !!first)).then(scene => {
+    if (!first && scene?.presentation) show(scene.presentation);
+    return scene;
+  });
+  const [store, scene, catalog, links, orders, confirmations] = await Promise.all([
+    storeRead, homeRead, read(productsSaved(customerId, channel)),
+    read(scoped("hommio_quikr_link", "url", customerId, channel).not("url", "is", null).order("id").then(checked)),
+    experienceOnly ? null : read(registered()),
+    experienceOnly ? {} : readSetupChecks(customerId, channel),
+  ]);
+  const presentation = first ?? scene?.presentation;
+  return repurchaseReadiness({
+    channel,shop:store?.shop ?? null, connected:store ? store.state === "connected" : null, synced:catalog?.available ?? null,
+    tag:amazon ? presentation?.amazonTag : presentation?.dtcTag, amazonOffers:presentation?.amazonOffers, storefront:presentation?.storefront, brand:presentation?.appearance?.name,
+    home:scene?.home ?? null, links:links?.map(row=>row.url).filter(Boolean) ?? null,
+    boxes:orders ? array(orders).flatMap(row=>array(row.hommio_box).map(box=>String(box.id))).sort() : null,
+    confirmations,
+  });
+}
+
 async function loyaltyStatus(customerId: number) {
   return checked(await getSupabase().from("hommio_integration").select("status,toki_shop_domain,secret_ref")
     .eq("customer_id", customerId).eq("provider", "toki").maybeSingle().retry(false));
@@ -110,7 +177,7 @@ async function readConditionalConfiguration(customerId: number, storeRead: Promi
   const unavailable: SetupTask[] = [];
   if (subscription === null) unavailable.push("subscription");
   if (!integration || (loyaltyReady && !store) || credentialExists === null) unavailable.push("loyalty");
-  return { subscription, loyalty, loyaltyReady, unavailable };
+  return { subscription, loyalty, loyaltyReady, tokiBound: isTokiBound(toki), unavailable };
 }
 
 function draftBatchIds(draft: Record<string, unknown>) {
@@ -207,6 +274,15 @@ export async function handleSetupChecklist(req: IncomingMessage, res: ServerResp
     if (!canWrite || req.headers["sec-fetch-site"] === "cross-site" || req.headers["content-type"]?.split(";")[0] !== "application/json")
       return errorJson(res, 403, "Brand administrator access is required.");
     const body = await readJsonBody<Record<string, unknown>>(req, 4096);
+    if (body.action === "confirm-check" && (body.task_id === "preview" || body.task_id === "sample")) {
+      const view = await readRepurchase(customerId, channel);
+      if (!view.experienceReady || body.revision !== view.revision)
+        return errorJson(res, 409, "The experience changed or needs attention. Refresh Setup and repeat the check.");
+      if (body.task_id === "sample" && view.tasks.some(t => (t.id === "batch" || t.id === "preview") && !t.complete))
+        return errorJson(res, 409, "Confirm the preview and wait for a registered card before confirming the sample test.");
+      await confirmSetupCheck(customerId, channel, body.task_id, view.revision, actor);
+      return json(res, 200, {confirmed:body.task_id});
+    }
     const task = parseSetupTask(body.task_id, channel);
     if (body.action === "choose" && (task === "subscription" || task === "loyalty") && typeof body.applicable === "boolean") {
       await saveSetupChoice(customerId, task, body.applicable);
@@ -238,8 +314,30 @@ export async function handleSetupChecklist(req: IncomingMessage, res: ServerResp
   if (req.method !== "GET") return errorJson(res, 405, "Method not allowed");
 
   const storeRead = read(storeStatus(customerId, channel));
+  if (url.searchParams.get("scope") === "product-guidance") {
+    const [store, products] = await Promise.all([storeRead, read(productsSaved(customerId, channel))]);
+    return json(res, 200, { channel, store: store?.state ?? null, products: products?.available ?? null });
+  }
+  if (url.searchParams.get("readiness") === "1" && url.searchParams.get("scope") !== "preferences") {
+    const experienceOnly = url.searchParams.get("scope") === "experience";
+    if (!experienceOnly && url.searchParams.get("progressive") === "1") {
+      res.writeHead(200, {"Content-Type":"application/x-ndjson; charset=utf-8"});
+      try {
+        const view = await readRepurchase(customerId, channel, storeRead, false, saved => {
+          if (!res.destroyed) res.write(JSON.stringify(saved) + "\n");
+        });
+        res.end(JSON.stringify({...view, canWrite}) + "\n");
+      } catch {
+        res.end(JSON.stringify({error:"Could not check setup. Try again."}) + "\n");
+      }
+      return;
+    }
+    const view = await readRepurchase(customerId, channel, storeRead, experienceOnly);
+    if (experienceOnly) return json(res, 200, {channel, experienceReady:view.experienceReady});
+    return json(res, 200, { ...view, canWrite });
+  }
   const conditionalRead = channel === "dtc" ? readConditionalConfiguration(customerId, storeRead) :
-    Promise.resolve({ subscription: false, loyalty: false, loyaltyReady: false, unavailable: [] as SetupTask[] });
+    Promise.resolve({ subscription: false, loyalty: false, loyaltyReady: false, tokiBound: false, unavailable: [] as SetupTask[] });
   if (url.searchParams.get("scope") === "preferences") {
     const [store, configuration, progress, klaviyo] = await Promise.all([
       storeRead, conditionalRead, read(readSetupProgress(customerId, channel, "preferences")),
@@ -274,7 +372,7 @@ export async function handleSetupChecklist(req: IncomingMessage, res: ServerResp
   if (choices.loyalty === null && configuration.loyaltyReady) choices.loyalty = true;
   const unavailable = [...configuration.unavailable];
   if (products === null) unavailable.push("products");
-  if (coupons === null && !configuration.loyaltyReady) unavailable.push("coupons");
+  if (coupons === null && !configuration.tokiBound) unavailable.push("coupons");
   if (batch === null) unavailable.push("batch");
   if (publication === null) unavailable.push("publish");
   const reads: Partial<Record<SetupTask, number>> = {
@@ -286,7 +384,7 @@ export async function handleSetupChecklist(req: IncomingMessage, res: ServerResp
   const view = deriveSetupChecklist(channel, {
     store: store?.state ?? "attention", products: products?.available ?? null, coupons: coupons?.available ?? null, subscription, loyalty, batch, batchId: batch === "configured" ? progress.batchId : undefined,
     published: publication && publication.length > 0, publication: publication?.[0], campaign: campaign ?? (draft ? { ...draft, ready: false, batchBlocked: false } : null),
-    choices, unavailable, attempts, tokiBound: configuration.loyaltyReady,
+    choices, unavailable, attempts, tokiBound: configuration.tokiBound,
   });
   let feedback: SetupTask | null = null;
   let feedbackScheduled = false;

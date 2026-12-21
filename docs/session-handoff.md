@@ -100,7 +100,7 @@
 
 ## 不做
 
-- 不调用 Recharge，不保存 Recharge 邮件链接。
+- 订阅管理只使用品牌填写的公开链接。
 - 不让消费者写 `hommio_attribution_report`。
 - 不猜测 Toki 的 GraphQL 字段。
 - 不把 Campaign 写进 `magnet_brand_param`。

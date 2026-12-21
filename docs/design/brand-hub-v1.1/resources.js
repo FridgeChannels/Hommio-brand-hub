@@ -223,25 +223,33 @@
     return '<div class="callout res-catalog-notice" role="status"><strong>'+H.providerText('Shopify catalog updated')+'</strong>'+
       '<span>'+added+' added · '+updated+' updated · '+removed+' removed</span>'+time+'</div>';
   }
+  const importAction=type=>button(type==='products'?'Sync products':'Import coupons','res-import',
+    {variant:'primary',icon:'upload',attrs:`data-type="${type}"`});
+  function productConnectionGuide(source){
+    if(!source)return '';
+    if(source.status!=='connected')return H.connectionGuide('shopify','sync products',{
+      canWrite:source.canWrite,reconnect:source.status==='refresh_required'});
+    if(storedProducts.length)return '';
+    return source.canWrite?
+      H.guide('Choose the products customers can find on their cards and in Quikr.',importAction('products')):
+      H.guide('Ask your brand administrator to sync products from Shopify.');
+  }
   function catalog(type,query) {
     if(type==='rewards' && H.couponUI) return H.couponUI.page(query);
     const isProduct=type==='products';
     if(isProduct && H.channel?.()==='amazon')return H.resourceOps.amazonProducts(query);
     autoDetail(type,query);
-    const syncAction=button(isProduct?'Sync products':'Import coupons','res-import',{variant:'primary',icon:'upload',attrs:`data-type="${type}"`});
-    let actions=(hostedBrandHub||conn('shopify')?'':connectLink('shopify','Connect Shopify'))+syncAction;
+    let actions=(hostedBrandHub||conn('shopify')?'':connectLink('shopify','Connect Shopify'))+importAction(type);
     let guide='';
     if(isProduct&&hostedBrandHub){
-      if(!storedProducts.length&&firstProductSource){
-        actions='';
-        if(firstProductSource.canWrite)guide=firstProductSource.shop?
-          H.guide('Choose the products customers can find on their cards and in Quikr.',syncAction):
-          H.guide('Connect your store to import products into Hommio.',H.link('Connect Shopify','/brand/settings/integrations/shopify'));
-      }else if(productImportComplete&&storedProducts.length){
+      guide=productConnectionGuide(firstProductSource);
+      if(guide||window.brandAccount?.access?.canWriteConfig===false)actions='';
+      if(productImportComplete&&storedProducts.length){
         guide=H.tokiBound()===false?
-          H.guide('Products imported. Choose coupons to offer your customers.',H.link('Open Coupons',base+'rewards'),'success'):
+          H.guide('Products imported. Coupons are optional.',H.link('Open Coupons',base+'rewards'),'success'):
           H.guide('Products imported. Review how customers earn points.',H.link('Open Points',base+'points'),'success');
       }
+      guide='<div data-product-guidance '+(guide?'':'hidden')+'>'+guide+'</div>';
     }
     const title = isProduct?'Product catalog':'Coupon inventory';
     const {back,notice}=catalogSetup(type);
@@ -372,6 +380,8 @@
       return;
     }
     const request=productRead=catalogRequest();
+    const sourceRead=hostedBrandHub&&H.channel()==='dtc'&&!productImportComplete?
+      Promise.all([H.readWorkspaceAccount(),H.readProviderFacts('shopify')]).catch(()=>null):null;
     request.then(({products})=>{
       if(productRead!==request)return;
       firstProductSource=undefined;
@@ -379,12 +389,27 @@
         ...product,name:product.title,sku:product.sku||product.asin||'—',tags:product.tags.join(', '),
         sync:product.status||'Saved',updated:window.WorkspaceTime.day(product.updated)||'—',mockFields:[],
       }));
-      if(hostedBrandHub&&H.channel()==='dtc'&&!storedProducts.length){
+      if(sourceRead){
         const catalog=storedProducts;
-        Promise.all([H.readWorkspaceAccount(),catalogRequest({action:'source'})]).then(([account,source])=>{
+        sourceRead.then(async result=>{
+          if(!result||storedProducts!==catalog)return;
+          const [account,facts]=result;
+          if(!account)return;
+          let status=facts.shopify?.status;
+          if(!facts.shopify&&!catalog.length){
+            const source=await catalogRequest({action:'source'});
+            status=source.shop?'connected':source.shop===null?'disconnected':'unknown';
+          }
           if(storedProducts!==catalog||H.channel()!=='dtc')return;
-          firstProductSource={canWrite:account?.access?.canWriteConfig===true,shop:source.shop};
-          H.render();
+          if(!['connected','disconnected','refresh_required'].includes(status))return;
+          if(catalog.length&&status==='connected')return;
+          firstProductSource={canWrite:account.access?.canWriteConfig===true,status};
+          // A slow connection check must not replace the search box or filtered rows.
+          const slot=document.querySelector('[data-product-guidance]');
+          if(!slot)return;
+          slot.innerHTML=productConnectionGuide(firstProductSource);
+          slot.hidden=false;
+          document.querySelector('.page-head [data-do="res-import"]')?.remove();
         }).catch(()=>{}); // The normal Sync products dialog can retry the connection check.
       }
     }).catch(err=>{if(productRead===request)productReadFailed=err.message.startsWith('Sign in')?err.message:H.loadError('products');}).finally(()=>{
@@ -1866,15 +1891,12 @@
     const name=provider==='shopify'?'Shopify':'Toki';
     if(checkingShopify)return '<p role="status">Checking Shopify authorization…</p>';
     const unverified=status!=='disconnected'&&status!=='refresh_required';
-    const reconnect=status==='refresh_required';
-    const action=(reconnect?'Reconnect ':'Connect ')+name;
-    const detail=unverified ? 'Could not verify the '+name+' connection.' :
-      reconnect ? 'Restore the '+name+' connection to view membership levels and benefits.' :
-      provider==='shopify' ? 'Connect your Shopify store before setting up Toki membership.' :
-        'Connect Toki to view your store’s membership levels and benefits.';
-    const control=unverified?button('Check again','res-membership-retry'):membershipSettings(provider,action,'primary');
-    return '<section class="panel" aria-label="Membership setup"><div class="panel-body"><p'+
-      (unverified?' role="alert"':'')+'>'+H.providerText(detail)+'</p>'+control+'</div></section>';
+    const purpose=provider==='shopify'?'set up your Toki membership program':'sync membership levels and benefits';
+    const content=unverified?'<p role="alert">'+H.providerText('Could not verify the '+name+' connection.')+'</p>'+
+      button('Check again','res-membership-retry'):H.connectionGuide(provider,purpose,{
+        title:status==='disconnected'?'Not connected':'Authorization expired',
+        reconnect:status==='refresh_required',canWrite:window.brandAccount?.access?.canWriteConfig!==false});
+    return '<section aria-label="Membership setup">'+content+'</section>';
   }
 
   function liveMembershipLevels(){
@@ -1884,8 +1906,9 @@
     }
     const tiers=membershipDirectory??(observedTiers||[]).map(name=>({name,benefits:[]}));
     if(!tiers.length){
-      return panel('Membership levels','<p>No membership levels have been synced yet.</p>',
-        membershipSettings('toki','Open Loyalty settings'),true);
+      return window.brandAccount?.access?.canWriteConfig===false?
+        H.guide('Ask your brand administrator to sync membership levels from Toki.'):
+        H.guide('No membership levels have been synced yet.',membershipSettings('toki','Open Loyalty settings','primary'));
     }
     return '<section class="panel" aria-label="Membership levels"><div class="panel-body">'+
       '<div class="table-scroll"><table class="data-table membership-levels">'+
@@ -1925,6 +1948,8 @@
       const result=await response.json();
       if(!loading.isConnected)return;
       const providers=result.providers;
+      const toki=providers.toki?.status;
+      if(['connected','disconnected','refresh_required'].includes(toki))H.setTokiBinding(toki!=='disconnected');
       observedTiers=result.observedTiers;
       membershipDirectory=result.membershipLevels;
       membershipProviders=providers;

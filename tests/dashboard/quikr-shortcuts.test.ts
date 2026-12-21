@@ -93,10 +93,25 @@ it("publishes service search terms without storing a browser-only override", () 
 
 it("requires a public sign-in page for fixed subscription destinations", () => {
   const shortcut = { id: "subscription", label: "Manage subscriptions" };
-  expect(parseQuikrShortcut({ ...shortcut, url: "https://brand.example/tools/recurring/login?lang=en#sign-in" }).url)
-    .toBe("https://brand.example/tools/recurring/login?lang=en#sign-in");
+  expect(parseQuikrShortcut({ ...shortcut, url: "https://brand.example/account/login?lang=en#sign-in" }).url)
+    .toBe("https://brand.example/account/login?lang=en#sign-in");
   expect(() => parseQuikrShortcut({ ...shortcut, url: "https://brand.example/account?token=placeholder" }))
     .toThrow(/public portal sign-in/);
+});
+
+it("protects personal portal URLs independently of the subscription provider", () => {
+  const shortcut = { id: "subscription", label: "Manage subscriptions" };
+  for (const path of [
+    "/portal/0123456789abcdef/subscriptions",
+    "/account/quick_actions/open?code=private",
+    "/account/portal/login#code=private",
+    "/account/login?brand_campaign_token=private",
+  ]) {
+    expect(() => parseQuikrShortcut({ ...shortcut, url: "https://brand.example" + path }))
+      .toThrow(/public portal sign-in/);
+  }
+  const publicLink = "https://brand.example/rewards?code=SAVE";
+  expect(parseQuikrShortcut({ ...shortcut, url: publicLink }).url).toBe(publicLink);
 });
 
 it("keeps private DTC portal destinations out of the published guide", async () => {

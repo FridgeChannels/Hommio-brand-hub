@@ -231,6 +231,7 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
       await page.route('**/api/admin/batches?*', route => route.fulfill({ json: {
         defaultCapacity: 1000, orders: [{ id: order, boxes: [{ id, quantity: 1, capacity: 1000, sns: [sn] }] }],
       } }));
+      await page.route('**/api/admin/setup-status?**', route => route.fulfill({status:503,json:{}}));
       const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: id, exact: true }) });
       const listValue = row.getByRole('link', { name: id, exact: true });
       const configValue = page.locator('[data-config-batch]').getByText(id, { exact: true });
@@ -255,11 +256,12 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
       const markClick = () => page.evaluate(() => document.addEventListener('click', event => { window.batchActionAt = event.timeStamp; }, { capture: true, once: true }));
       const sinceClick = async field => await paint(field) - await page.evaluate(() => window.batchActionAt);
       const fieldHelp = [
-        ['Batch ID', 'The reference number used to identify this batch.'],
+        ['Batch ID', 'The printed box code, or the batch reference if there is no box code.'],
         ['Related order', 'The order this batch is part of. Select the order number to view it.'],
         ['Quantity', 'The number of magnets registered in this batch.'],
-        ['Batch status', 'Shows the order’s production and delivery progress. All batches in the same order share this status. If no status has been recorded, it shows Design In Progress.'],
-        ['Configuration status', 'Configured means at least one magnet has been registered in this batch. Draft means no magnets have been registered yet.'],
+        ['Fulfillment', 'The production and delivery stage of the related order.'],
+        ['Registration', 'Registered serial numbers compared with the expected quantity when it is known. Box capacity is not used.'],
+        ['Experience', 'Checks whether registered cards can reach the store. Confirm a physical sample separately in Setup.'],
       ];
       const helpButton = field => page.getByRole('button', { name: 'About ' + field, exact: true });
       const helpTip = async button => page.locator('#' + await button.getAttribute('aria-describedby'));
@@ -271,6 +273,8 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
       assert.deepEqual(await batchTabs.getByRole('button').allTextContents(), ['Overview', 'Cards']);
       await page.getByRole('heading', { name: 'Batch overview', exact: true }).waitFor();
       const detailDirect = await paint(detailValue);
+      await page.locator('.mx-dl').getByText('Could not verify',{exact:true}).waitFor();
+      assert.deepEqual((await page.locator('.mx-dl dd').allTextContents()).slice(-3),['Design In Progress','Registered','Could not verify']);
       await checkDetailNavigation();
       assert.equal(await page.getByRole('button', { name: /^About / }).count(), fieldHelp.length);
       assert.equal(await page.getByRole('tooltip').count(), 0);
@@ -286,7 +290,7 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
         await page.mouse.move(0, 0);
         await tip.waitFor({ state: 'hidden' });
       }
-      const lastTrigger = helpButton('Configuration status');
+      const lastTrigger = helpButton('Experience');
       const lastTip = await helpTip(lastTrigger);
       for (const [desktopWidth, zoom] of [[809, ''], [1280, ''], [1920, ''], [1150, '150%']]) {
         await page.setViewportSize({ width: desktopWidth, height: 930 });
@@ -304,7 +308,9 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
       await page.keyboard.press('Escape');
       await lastTip.waitFor({ state: 'hidden' });
       await page.mouse.move(0, 0);
-      await helpButton('Batch status').focus();
+      await helpButton('Fulfillment').focus();
+      await page.keyboard.press('Tab');
+      assert.ok(await helpButton('Registration').evaluate(el => el === document.activeElement));
       await page.keyboard.press('Tab');
       assert.ok(await lastTrigger.evaluate(el => el === document.activeElement));
       await lastTip.waitFor();
@@ -364,8 +370,10 @@ test('Hosted Batches lets operators open a batch from its entire browse-only dir
       await page.goto(directory, { waitUntil: 'commit' });
       const listDirect = await paint(listValue);
       assert.equal(await breadcrumb.count(), 0);
-      assert.deepEqual(await page.getByRole('columnheader').allTextContents(), ['Batch ID', 'Order', 'Magnet Quantity', 'DeliveryStatus', 'ConfigurationStatus', 'Last updated']);
+      assert.deepEqual(await page.getByRole('columnheader').allTextContents(), ['Batch ID', 'Related order', 'Quantity', 'Fulfillment', 'Registration', 'Experience']);
       assert.equal(await row.getByRole('cell').count(), 6);
+      await row.getByText('Could not verify',{exact:true}).waitFor();
+      assert.deepEqual((await row.getByRole('cell').allTextContents()).slice(-3),['Design In Progress','Registered','Could not verify']);
       for (const [nextWidth, zoom] of [[1280, ''], [1920, ''], [1150, '150%']]) {
         await page.setViewportSize({ width: nextWidth, height: 930 });
         await page.evaluate(value => { document.body.style.zoom = value; }, zoom);

@@ -1,0 +1,108 @@
+import { createClient } from "@supabase/supabase-js";
+import { Readable } from "node:stream";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { it, expect, vi } from "vitest";
+import { handleSetupStatus } from "../../src/api/admin-setup-status.js";
+
+const {db, account} = vi.hoisted(()=>({db:vi.fn(), account:vi.fn()}));
+vi.mock("../../src/clients/supabase.client.js",()=>({getSupabase:db}));
+vi.mock("../../src/lib/auth/getCurrentCustomer.js",()=>({getCurrentCustomer:account}));
+vi.mock("../../src/clients/secrets.client.js",()=>({hasSecret:async()=>true}));
+const endpoint = new URL("http://localhost/api/admin/setup-status?view=checklist&channel=dtc&readiness=1&customer_id=88");
+async function call(body?:unknown) {
+  const req=Object.assign(Readable.from(body?[Buffer.from(JSON.stringify(body))]:[]),{
+    method:body?"POST":"GET",headers:{"content-type":"application/json"}});
+  let status=0, data;
+  const res={setHeader(){},writeHead(code:number){status=code;},end(raw:string){data=JSON.parse(raw);}};
+  await handleSetupStatus(req as unknown as IncomingMessage,res as unknown as ServerResponse,endpoint);
+  return {status,body:data as unknown as {revision:string;complete:boolean;experienceReady:boolean}};
+}
+
+it("scopes the published home and sample checks to the authenticated brand and rejects stale or read-only confirmations", async()=>{
+  const owner={customer:{id:71,status:1},authUser:{id:"qa"}};
+  account.mockResolvedValue(owner);
+  const saved=new Map();
+  let tag="utm_source=coffee";
+  const shop="coffee.myshopify.com", origin="https://coffee.example";
+  db.mockReturnValue(createClient("https://testing.supabase.co","test",{global:{fetch:async(input,init)=>{
+    const url=new URL(String(input)), table=url.pathname.split("/").pop();
+    if(table==="hommio_profile_for_you_read"){
+      expect(JSON.parse(String(init?.body))).toMatchObject({p_customer:71,p_draft:null,p_channel:"dtc"});
+      return Response.json({presentation:{appearance:{name:"Coffee"},storefront:{domain:shop,origin},dtcTag:tag},
+        published:{products:[{url:origin+"/products/a"}],banners:[],campaignIds:[]}});
+    }
+    if(table==="hommio_content_block"&&init?.method==="POST"){
+      const row=JSON.parse(String(init.body));
+      expect(row.customer_id).toBe(71);
+      saved.set(row.id,row);
+      return Response.json([]);
+    }
+    expect(url.searchParams.get("customer_id")).toBe("eq.71");
+    if(table==="customer_shopify_config")return Response.json([{shop_domain:shop,status:"active",access_token_ref:"test"}]);
+    if(table==="hommio_product")return Response.json([{id:"a"}]);
+    if(table==="order")return Response.json([{hommio_box:[{id:"box1"}]}]);
+    if(table==="hommio_content_block"&&url.searchParams.has("owner_id"))return Response.json([...saved.values()]);
+    return Response.json([]);
+  }}}));
+  const initial=await call();
+  expect(initial.body).toMatchObject({experienceReady:true,complete:false});
+  const verify={action:"confirm-check",task_id:"preview",revision:initial.body.revision};
+  account.mockResolvedValueOnce({...owner,customer:{id:71,status:2}});
+  expect((await call(verify)).status).toBe(403);
+  expect((await call({...verify,task_id:"sample"})).status).toBe(409);
+  expect((await call(verify)).status).toBe(200);
+  expect((await call({...verify,task_id:"sample"})).status).toBe(200);
+  expect((await call()).body.complete).toBe(true);
+  tag="utm_source=hommio";
+  expect((await call(verify)).status).toBe(409);
+  expect((await call()).body.experienceReady).toBe(false);
+  expect(saved.size).toBe(2);
+});
+
+it("sends the saved brand as soon as the consumer scene is known, without waiting for registrations",async()=>{
+  account.mockResolvedValue({customer:{id:71,status:1},authUser:{id:"qa"}});
+  const chunks:string[]=[];
+  let early=false;
+  db.mockReturnValue(createClient("https://testing.supabase.co","test",{global:{fetch:async input=>{
+    const table=new URL(String(input)).pathname.split("/").pop();
+    if(table==="hommio_profile_for_you_read")return Response.json({
+      presentation:{dtcTag:"utm_source=coffee",appearance:{name:"Coffee"}},published:{banners:[],products:[],campaignIds:[]}});
+    if(table==="order"){
+      await new Promise(resolve=>setTimeout(resolve,30));
+      early=chunks.length===1;
+    }
+    return Response.json([]);
+  }}}));
+  const req={method:"GET",headers:{}} as IncomingMessage;
+  const res={setHeader(){},writeHead(){},write(raw:string){chunks.push(raw);},end(raw:string){chunks.push(raw);}};
+  await handleSetupStatus(req,res as unknown as ServerResponse,new URL(endpoint.href+"&progressive=1"));
+  expect(early).toBe(true);
+  expect(JSON.parse(chunks[0])).toEqual({brand:"Coffee"});
+  expect(JSON.parse(chunks[1])).toMatchObject({complete:false,experienceReady:false});
+});
+
+it("preserves the brand and domain when home verification is unavailable and does not wait for the home query to show them",async()=>{
+  account.mockResolvedValue({customer:{id:71,status:1},authUser:{id:"qa"}});
+  const chunks:string[]=[];
+  let storeShown=false;
+  const shop="coffee.myshopify.com";
+  db.mockReturnValue(createClient("https://testing.supabase.co","test",{global:{fetch:async input=>{
+    const table=new URL(String(input)).pathname.split("/").pop();
+    if(table==="customer_shopify_config")return Response.json([{shop_domain:shop,status:"active",access_token_ref:"test"}]);
+    if(table==="hommio_for_you_presentation")return Response.json({
+      dtcTag:"utm_source=coffee",appearance:{name:"Coffee"},storefront:{domain:shop,origin:"https://coffee.example"}});
+    if(table==="hommio_profile_for_you_read"||table==="hommio_profile_preview"){
+      await new Promise(resolve=>setTimeout(resolve,25));
+      storeShown=chunks.length===1;
+      return Response.json({code:"57014"},{status:400});
+    }
+    return Response.json([]);
+  }}}));
+  const res={setHeader(){},writeHead(){},write(raw:string){chunks.push(raw);},end(raw:string){chunks.push(raw);}};
+  await handleSetupStatus({method:"GET",headers:{}} as IncomingMessage,res as unknown as ServerResponse,new URL(endpoint.href+"&progressive=1"));
+  expect(storeShown).toBe(true);
+  expect(JSON.parse(chunks[0])).toEqual({brand:"Coffee"});
+  expect(JSON.parse(chunks[1]).tasks).toEqual(expect.arrayContaining([
+    expect.objectContaining({id:"domain",complete:true}),
+    expect.objectContaining({id:"home",complete:false})]));
+});

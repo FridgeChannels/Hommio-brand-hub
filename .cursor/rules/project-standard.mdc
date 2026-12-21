@@ -12,4 +12,4 @@ alwaysApply: true
 - 完成要有证据：命令和结果。界面要按规格里的测试步骤实际操作。
 - 新的箱子、Campaign、购物清单、社区格式、Quikr 不扩展 reorder 批次规则，也不把 Campaign 写进 `magnet_brand_param`。
 - 改 `hommio_` 迁移或功能读写的字段时，同一轮更新 `docs/hommio-schema.md`。
-- 不顺手做 Toki 深度会员、按画像人群投放、Recharge、非官方评价抓取。
+- 不顺手做 Toki 深度会员、按画像人群投放、第三方订阅管理、非官方评价抓取。

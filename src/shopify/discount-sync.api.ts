@@ -175,6 +175,7 @@ export interface ShopifyCampaignSnapshot {
   // The issuer only distinguishes active and paused. Keep Shopify's state for the catalog.
   shopifyStatus?: string;
   status: CampaignStatus;
+  noAvailableCodes?: boolean;
   shopifyDisplay?: ShopifyCouponDisplay;
   // Server-only. Display previews are deliberately limited to the first two codes.
   inventory?: {
@@ -360,6 +361,11 @@ function buildSnapshotBase(
   const status = mapShopifyCampaignStatus(shopifyStatus.toUpperCase());
   const oncePerCustomer = Boolean(codeDiscount.appliesOncePerCustomer ?? true);
   const shopifyUsageLimit = parseNullableNumber(codeDiscount.usageLimit);
+  // A preview only contains the first two codes. Only flag conclusive stock issues.
+  const codes = codeDiscount.codes as CodesConnection | undefined;
+  const noAvailableCodes = (shopifyUsageLimit !== null && typeof codeDiscount.asyncUsageCount === "number"
+    && codeDiscount.asyncUsageCount >= shopifyUsageLimit)
+    || (codes?.pageInfo?.hasNextPage === false && codes.nodes?.length === 0);
 
   const snapshot: ShopifyCampaignSnapshot = {
     nodeId,
@@ -368,6 +374,7 @@ function buildSnapshotBase(
     endsAt,
     shopifyStatus,
     status,
+    ...(noAvailableCodes && {noAvailableCodes:true}),
     oncePerCustomer,
     shopifyUsageLimit,
     distributionMode: inferDistributionModeFromShopifyUsageLimit(shopifyUsageLimit),

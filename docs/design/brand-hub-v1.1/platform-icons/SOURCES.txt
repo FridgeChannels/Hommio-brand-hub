@@ -28,7 +28,3 @@ Original SVG path and title, CC0-1.0 package.
 
 Klaviyo
 Flag extracted from the existing Klaviyo logo in this project.
-
-Recharge
-https://getrecharge.com/press-room/
-https://getrecharge.com/wp-content/uploads/2025/06/favicon.webp

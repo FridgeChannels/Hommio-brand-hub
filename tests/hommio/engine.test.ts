@@ -172,12 +172,14 @@ describe("社区、Quikr、会员、分析、设置", () => {
     expect(b.activeHouseholds).toBe(0);
   });
 
-  it("品牌资料可保存，Toki 和 Recharge 保持未连接", () => {
+  it("品牌资料可保存，只展示已支持的连接", () => {
     const state = createFixture();
     expect(saveBrand(state, { website: "https://brand.example/new" }).website).toBe("https://brand.example/new");
     expect(disconnectIntegration(state, "shopify").shopify).toBe("disconnected");
     expect(state.integrations.toki).toBe("disconnected");
-    expect(state.integrations.recharge).toBe("disconnected");
+    const oldRequest = JSON.parse('{"disconnect":"retired-service"}');
+    expect(() => disconnectIntegration(state, oldRequest.disconnect)).toThrow();
+    expect(Object.keys(state.integrations).sort()).toEqual(["klaviyo","shopify","toki"]);
   });
 
   it("不可筛选的问卷字段不能单独成为活动条件", () => {

@@ -1234,10 +1234,9 @@ tr[data-do=mx-go],tr[data-do=mx-card-detail]{cursor:pointer}.mx-meta{display:blo
     shopping_ingredient: ['Shopping list ingredient',['Oat milk','Coffee','Cinnamon'],'Hommio'],
     fridge_zone: ['Fridge zone',['Top shelf','Middle shelf','Door'],'Hommio'],
     klaviyo_opened_email: ['Opened email',['Yes','No'],'Klaviyo'],
-    membership_tier: ['Membership tier', ['Member','Regular','Insider'], 'Toki / Loyalty'],
-    plan: ['Subscription', ['Active subscriber','One-time buyer'], 'Recharge']
+    membership_tier: ['Membership tier', ['Member','Regular','Insider'], 'Toki / Loyalty']
   };
-  const provider = {'Toki / Loyalty':'toki',Klaviyo:'klaviyo',Recharge:'recharge'};
+  const provider = {'Toki / Loyalty':'toki',Klaviyo:'klaviyo'};
   // Keep V1.1 drafts that stored the shorter tier key readable without listing the dimension twice.
   Object.defineProperty(attrs,'tier',{value:attrs.membership_tier});
   function available(key) {
@@ -1261,8 +1260,7 @@ tr[data-do=mx-go],tr[data-do=mx-card-detail]{cursor:pointer}.mx-meta{display:blo
         engagement:attrs.engagement[1][Math.floor(j/3)%3], klaviyo_opened_email:attrs.klaviyo_opened_email[1][j%2],
         membership_tier:j%4===3?null:attrs.membership_tier[1][Math.floor(j/4)%3],
         city:attrs.city[1][j%3],shopping_ingredient:attrs.shopping_ingredient[1][Math.floor(j/4)%3],
-        fridge_zone:attrs.fridge_zone[1][j%3],
-        plan:attrs.plan[1][j%4===0?0:1]});
+        fridge_zone:attrs.fridge_zone[1][j%3]});
     }
   }
   let defaultCapacity=1000;
@@ -2237,7 +2235,7 @@ tr[data-do=mx-go],tr[data-do=mx-card-detail]{cursor:pointer}.mx-meta{display:blo
     H.toast('Draft saved.');
   });
   function sourceStatus() {
-    return [['Hommio Behavioral Data',true],['Klaviyo',available('engagement')],['Toki / Loyalty',available('membership_tier')],['Recharge',available('plan')],['Other authorized sources',false]];
+    return [['Hommio Behavioral Data',true],['Klaviyo',available('engagement')],['Toki / Loyalty',available('membership_tier')],['Other authorized sources',false]];
   }
   function liveConditionValue(rule) {
     return rule.attr==='batch'?(liveCampaign.options?.batches.find(b=>b.id===rule.val)?.label||rule.val):rule.val;
@@ -2279,14 +2277,17 @@ tr[data-do=mx-go],tr[data-do=mx-card-detail]{cursor:pointer}.mx-meta{display:blo
     const selector=c.conditions.map((r,i)=>{
       const selectedAttr=r.attr==='tier'?'membership_tier':r.attr;
       const options=Object.entries(attrs).filter(([k])=>available(k)||k===selectedAttr).map(([k,v])=>[k,v[0]]);
-      const source=attrs[selectedAttr][2];
+      const definition=Object.hasOwn(attrs,selectedAttr)?attrs[selectedAttr]:null;
+      if(!definition)options.unshift([selectedAttr,'Choose a filter']);
+      const source=definition?definition[2]:'Unavailable filter';
       const sourceId='mx-attribute-source-'+i;
       const attribute='<label class="field"><span>Attribute <span aria-hidden="true">·</span> <small class="muted" id="'+sourceId+'">'+
         h(source==='Hommio'?'Hommio behavioral data':source)+'</small></span>'+
         select(options,selectedAttr,'aria-label="Attribute" aria-describedby="'+sourceId+'" data-change="mx-rule" data-index="'+i+'" data-key="attr"')+'</label>';
       return '<div class="mx-condition">'+attribute+
-        field('Condition',select(['is','is not'],r.op,'data-change="mx-rule" data-key="op" data-index="'+i+'"'))+
-        field('Value',select(attrs[r.attr][1],r.val,'data-change="mx-rule" data-key="val" data-index="'+i+'"'))+
+        (definition?field('Condition',select(['is','is not'],r.op,'data-change="mx-rule" data-key="op" data-index="'+i+'"'))+
+          field('Value',select(definition[1],r.val,'data-change="mx-rule" data-key="val" data-index="'+i+'"')):
+          '<p class="muted">Choose another filter to match households.</p>')+
         btn('Remove','mx-rule-remove','aria-label="Remove condition '+(i+1)+'" data-index="'+i+'" '+(c.conditions.length===1?'disabled':''),'ghost')+'</div>';
     }).join('');
     return '<div class="mx-builder">'+panel('Household conditions',

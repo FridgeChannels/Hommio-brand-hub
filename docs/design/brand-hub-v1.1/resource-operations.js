@@ -29,8 +29,10 @@
     const confirmed=setup&&H.get('setup-products',false);
     const back=confirmed?H.backLink('Back to Analytics','/brand/analytics'):'';
     const setupAction=setup&&!confirmed?H.button('Confirm catalog','op-confirm-catalog',{variant:'primary',attrs:{disabled:!products.length}}):'';
-    const render=()=>H.head({title:'Products',desc:'Browse the authorized Amazon catalog for each selling account.',back,actions:setupAction+(H.amazonResources?.catalogActions()||''),
+    const guide=H.amazonResources?.catalogGuide(products)||'';
+    const render=()=>H.head({title:'Products',desc:'Browse the authorized Amazon catalog for each selling account.',back,actions:setupAction+(H.amazonResources?.catalogActions(Boolean(guide))||''),
       search:H.pageSearch('Search Amazon products','op-catalog-search',{placeholder:'Search by product or ASIN',attrs:{'aria-controls':'op-amazon-catalog'}})})+
+      '<div data-product-guidance '+(guide?'':'hidden')+'>'+guide+'</div>'+
       '<section id="op-amazon-catalog" class="panel ops-block"><div class="table-scroll" role="region" tabindex="0" aria-label="Amazon catalog items"><table class="data-table"><thead><tr>'+H.columnHeaders([
         ['Product','The name of the listing in the authorized Amazon catalog.'],
         ['ASIN','The Amazon Standard Identification Number for the listing.'],
@@ -94,7 +96,7 @@
     return Date.parse(row.startsAt)>now?'Upcoming':'Active';
   }
   function dimensions() {
-    const available = H.audienceAttributes().filter(attr => attr.key !== 'batch' && attr.source !== 'Recharge');
+    const available = H.audienceAttributes().filter(attr => attr.key !== 'batch');
     const samples = [
       {key:'ritual',label:'Coffee ritual',values:['Morning brewer','Afternoon brewer','Weekend brewer'],source:'Sample'},
       {key:'activity',label:'Tap activity',values:['Returning','First tap'],source:'Sample'},

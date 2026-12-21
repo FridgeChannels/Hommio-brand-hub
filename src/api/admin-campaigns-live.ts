@@ -8,14 +8,15 @@ import { AuthError } from "../lib/auth/errors.js";
 import { isUuid, listActiveCatalogProducts, listCampaignProducts } from "../repositories/hommio-brand.repo.js";
 import { listCouponCatalog } from "../repositories/hommio-coupon.repo.js";
 import { generateProductCreative, maxBannerUploadBytes, prepareCampaignBanner } from "../services/campaign-banner.service.js";
-import { cardOutbound, publicUrl } from "./card-outbound.js";
+import { cardOutbound, cardOutboundPolicy, publicUrl } from "./card-outbound.js";
+import { activeShopDomain, destinationIssue } from "./purchase-destination.js";
 import { readCatalogProductDestination } from "./catalog-product-destination.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { cardContext, consumerOrigin } from "./registered-card.js";
 import { assertGuidedBatchTargets, setupAttempt } from "./setup-checklist-live.js";
 import { assertRequestCanWriteConfig } from "./tenant-context.js";
 import { openExperiencePreview } from "./experience-preview.js";
-import { defaultBannerForChannel, readDefaultBanner, replaceDefaultBanner, saveDefaultCreative } from "../repositories/default-banner.repo.js";
+import { defaultBannerForChannel, readDefaultBanner, readDefaultDraft, readWorkspaceDefault, replaceDefaultBanner, saveDefaultCreative, saveDefaultDraft } from "../repositories/default-banner.repo.js";
 import { bannerImageUrl, hasCampaignBanner, includeBrandDefault, resolveDefaultBanner } from "./for-you-data.js";
 
 const endpoint = "/api/admin/campaigns";
@@ -72,18 +73,67 @@ async function conflictingAudienceName(customerId: number, channel: Channel, id:
   }
 }
 
-async function checkActivityLinks(customerId: number, channel: Channel, payload?: Record<string, unknown>) {
+async function checkBannerDestinations(customerId: number, channel: Channel, payload?: Record<string, unknown>) {
   const groups = Array.isArray(payload?.audienceGroups) ? payload.audienceGroups : [];
   const targets = [payload?.banner, ...groups.map(group => group?.experience)];
   const links = new Set<string>();
+  const products = new Set<string>();
   for (const target of targets) {
-    if (target?.destinationType === "activity" && typeof target.url === "string") links.add(target.url);
+    if (target?.destinationType === "activity") {
+      if (!publicUrl(target.url)) throw new AuthError("Enter a valid HTTPS activity link.", 400);
+      links.add(target.url);
+    } else if (target?.destinationType === "product" && channel === "dtc") {
+      if (typeof target.productId !== "string" || !isUuid(target.productId))
+        throw new AuthError("Choose an available product before publishing.", 400);
+      products.add(target.productId);
+    }
   }
-  if (!links.size) return;
-  const resolve = await cardOutbound({ customer_id: customerId, channel });
+  if (!links.size && !products.size) return;
+  const card = { customer_id:customerId, channel };
+  const [policy, connectedShop] = products.size
+    ? await Promise.all([cardOutboundPolicy(card), activeShopDomain(customerId)])
+    : [null, null];
+  const resolve = policy?.resolve ?? await cardOutbound(card);
   for (const link of links) {
-    if (!resolve(link)) throw new Error(`This activity link cannot open on a consumer card: ${link}. Check the destination and this channel’s tracking settings.`);
+    if (!resolve(link)) throw new AuthError(`This activity link cannot open on a consumer card: ${link}. Check the destination and this channel’s tracking settings.`, 400);
   }
+  if (!policy) return;
+  const {data:rows, error} = await getSupabase().from("hommio_product").select("id,title,url,external_id,quikr_source")
+    .eq("customer_id", customerId).eq("channel", channel).in("id", [...products])
+    .or("status.is.null,status.not.in.(draft,archived,unlisted)");
+  if (error) throw new AuthError("Could not verify the catalog. Retry before publishing.", 503);
+  const catalog = new Map((rows ?? []).map(row => [row.id, row]));
+  for (const id of products) {
+    const product = catalog.get(id);
+    if (!product) throw new AuthError("Choose an available product in this channel.", 400);
+    if (product.external_id?.startsWith("gid://shopify/Product/") &&
+        (!connectedShop || (product.quikr_source && !product.quikr_source.startsWith("https://" + connectedShop + "/products/")))) {
+      throw new AuthError("This product is not from the connected Shopify store. Sync the catalog and choose another product.", 400);
+    }
+    const decision = policy.inspect(product.url);
+    if (decision.cardUrl) continue;
+    // A synced Shopify product may have no stored URL. Use the same lookup as the card.
+    if (!product.url && (await readCatalogProductDestination(customerId, channel, id))?.product.url) continue;
+    const reason = product.url ? destinationIssue(decision.linkIssue)
+      : "No purchase link was found. Check Shopify availability and sync the product again.";
+    throw new AuthError(`${product.title || "This product"} cannot open on a consumer card. ${reason}`, 400);
+  }
+}
+
+async function checkResumedBanner(customerId: number, channel: Channel, id: string) {
+  const db = getSupabase();
+  const [campaign, heroes] = await Promise.all([
+    db.from("hommio_campaign").select("sn_groups").eq("customer_id", customerId).eq("channel", channel)
+      .eq("id", id).eq("status", "paused").maybeSingle(),
+    db.from("hommio_content_block").select("payload").eq("customer_id", customerId)
+      .eq("owner_type", "campaign").eq("owner_id", id).eq("block_type", "hero"),
+  ]);
+  if (campaign.error || heroes.error) throw new AuthError("Could not verify saved Banner destinations. Try again.", 503);
+  if (!campaign.data) throw new AuthError("This paused Banner is unavailable in this channel.", 409);
+  const groups = Array.isArray(campaign.data.sn_groups) ? campaign.data.sn_groups : [];
+  await checkBannerDestinations(customerId, channel, {
+    audienceGroups: [...groups, ...(heroes.data ?? []).map(row => ({experience:row.payload}))],
+  });
 }
 
 async function saveDefaultBannerCreative(body: Record<string, unknown>, customerId: number, channel: Channel) {
@@ -92,22 +142,7 @@ async function saveDefaultBannerCreative(body: Record<string, unknown>, customer
       typeof ctaLabel !== "string" || ctaLabel.trim().length > 80) {
     throw new AuthError("Check the Default Banner image and button text.", 400);
   }
-  let destination: Parameters<typeof saveDefaultCreative>[4] = null;
-  if (destinationType === "activity") {
-    const link = publicUrl(url);
-    if (!link) throw new AuthError("Enter a valid HTTPS activity link.", 400);
-    destination = { destinationType, url: link };
-    await checkActivityLinks(customerId, channel, { banner: destination });
-  } else if (destinationType === "product" && typeof productId === "string" && isUuid(productId)) {
-    const [product] = await listActiveCatalogProducts(customerId, channel, [productId]);
-    if (!product || (channel === "amazon" && !publicUrl(product.url))) {
-      throw new AuthError("Choose an available product in this channel.", 400);
-    }
-    destination = { destinationType, productId };
-  } else if (destinationType !== "none") {
-    throw new AuthError("Choose a valid Banner destination.", 400);
-  }
-  return saveDefaultCreative(customerId, channel, updatedAt, ctaLabel.trim() || "Shop now", destination, async current => {
+  const chooseImage = async (current: Awaited<ReturnType<typeof readDefaultBanner>>) => {
     if (imageUrl === current.imageUrl) return current;
     const image = publicUrl(imageUrl);
     if (!image) throw new AuthError("Confirm an uploaded Banner image before saving.", 400);
@@ -117,7 +152,39 @@ async function saveDefaultBannerCreative(body: Record<string, unknown>, customer
     if (!data) throw new AuthError("Confirm an uploaded Banner image before saving.", 400);
     return { ...current, imageUrl: image, alt: data.alt,
       background: typeof background === "string" && /^#[0-9a-f]{6}$/i.test(background) ? background : null };
-  });
+  };
+  if (body.action === "draft") {
+    if (!["none","product","activity"].includes(String(destinationType)) ||
+        (url != null && (typeof url !== "string" || url.length > 2048)) ||
+        (productId && (typeof productId !== "string" || !isUuid(productId)))) {
+      throw new AuthError("Check the draft destination.", 400);
+    }
+    const current = await readDefaultBanner(customerId);
+    if ((current.updatedAt ?? null) !== updatedAt) throw new AuthError("The live Banner changed. Reopen it before saving a draft.", 409);
+    const image = await chooseImage(current);
+    return saveDefaultDraft(customerId, channel, {
+      updatedAt, imageUrl:image.imageUrl, alt:image.alt, background:image.background,
+      ctaLabel, destinationType, url:destinationType === "activity" ? url ?? "" : "",
+      productId:destinationType === "product" ? productId : null,
+    });
+  }
+  let destination: Parameters<typeof saveDefaultCreative>[4] = null;
+  if (destinationType === "activity") {
+    const link = publicUrl(url);
+    if (!link) throw new AuthError("Enter a valid HTTPS activity link.", 400);
+    destination = { destinationType, url: link };
+    await checkBannerDestinations(customerId, channel, { banner: destination });
+  } else if (destinationType === "product" && typeof productId === "string" && isUuid(productId)) {
+    destination = { destinationType, productId };
+    if (channel === "dtc") await checkBannerDestinations(customerId, channel, { banner: destination });
+    else {
+      const [product] = await listActiveCatalogProducts(customerId, channel, [productId]);
+      if (!publicUrl(product?.url)) throw new AuthError("Choose an available product in this channel.", 400);
+    }
+  } else if (destinationType !== "none") {
+    throw new AuthError("Choose a valid Banner destination.", 400);
+  }
+  return saveDefaultCreative(customerId, channel, updatedAt, ctaLabel.trim() || "Shop now", destination, chooseImage);
 }
 
 async function campaignOptions(customerId: number, channel: Channel) {
@@ -327,12 +394,12 @@ async function reviewBannerDraft(customer: number, channel: Channel, input: Reco
       .eq("channel",channel).eq("status","published").neq("id",input.id)
       .lt("starts_at",end.toISOString()).gt("ends_at",start.toISOString()),
     offers.length ? db.rpc("hommio_sn_coupons",{...scope,p_at:new Date(Math.max(start.getTime(),Date.now())).toISOString()}) : null,
-    checkActivityLinks(customer,channel,payload).then(()=>true,()=>false)
+    checkBannerDestinations(customer,channel,payload).then(()=>true,()=>false)
   ]);
   if(image.error||overlaps.error||coupons?.error) throw new AuthError("Unable to verify this draft. Retry the checks.",503);
-  const valid = destinations.every(d=>d?.destinationType==="product"
+  const valid = links && destinations.every(d=>d?.destinationType==="product"
     ? products.some(p=>p.id===d.productId && (channel==="dtc" || publicUrl(p.url)))
-    : d?.destinationType==="activity" && publicUrl(d.url) && links);
+    : d?.destinationType==="activity" && publicUrl(d.url));
   return {checks:reviewResults({
     reach:estimate.error?null:estimate.data?.unique??null, products:valid, asset:Boolean(image.data),
     placement:Boolean(fallback.imageUrl)&&Number(payload.priority)>=1&&Number(payload.priority)<=MAX_BANNER_POSITIONS,
@@ -433,7 +500,11 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         ...("shopify_pack_size" in product && Number.isInteger(product.shopify_pack_size) && {packSize: product.shopify_pack_size}), ...(channel === "amazon" && {hasPurchaseUrl: Boolean(publicUrl(product.url))}),
       })) });
     } else if (req.method === "GET" && pathname === endpoint+"/default-banner") {
-      json(res, 200, { defaultBanner: defaultBannerForChannel(await readDefaultBanner(customerId), channel) });
+      const [current, draft] = await Promise.all([
+        readWorkspaceDefault(customerId), url.searchParams.get("includeDraft") === "1" ? readDefaultDraft(customerId, channel) : null,
+      ]);
+      json(res, 200, { defaultBanner: defaultBannerForChannel(current, channel),
+        ...(draft && draft.updatedAt === (current.updatedAt ?? null) && {draft}) });
     } else if (req.method === "POST" && pathname === endpoint+"/default-banner") {
       await assertRequestCanWriteConfig(req, res);
       if (req.headers["sec-fetch-site"] === "cross-site" || req.headers["content-type"]?.split(";")[0] !== "application/json") {
@@ -446,7 +517,8 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         const banner = await replaceDefaultBanner(customerId, replacement);
         json(res, 200, {defaultBanner: defaultBannerForChannel(banner, channel)});
       } else {
-        json(res, 200, {defaultBanner: await saveDefaultBannerCreative(body ?? {}, customerId, channel)});
+        const saved = await saveDefaultBannerCreative(body ?? {}, customerId, channel);
+        json(res, 200, body?.action === "draft" ? {draft:saved} : {defaultBanner:saved});
       }
     } else if (req.method === "POST" && pathname === endpoint+"/banner") {
       await assertRequestCanWriteConfig(req, res);
@@ -494,7 +566,8 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         const preview=await db.rpc("hommio_sn_preview",{p_customer:customerId,p_channel:channel,p_groups:payload.audienceGroups});
         if(preview.error||!preview.data?.unique)throw new AuthError("Verify a non-empty audience before publishing.",400);
       }
-      if (body.action === "publish") await checkActivityLinks(customerId, channel, payload);
+      if (body.action === "resume" && channel === "dtc" && typeof body.id === "string") await checkResumedBanner(customerId, channel, body.id);
+      if (body.action === "publish") await checkBannerDestinations(customerId, channel, payload);
       if (body.action === "publish" && req.headers?.["x-setup-context"]) finishAttempt = await setupAttempt(req, res, customerId, channel, "publish");
       if (finishAttempt) await assertGuidedBatchTargets(customerId, channel, payload);
       const grouped = changesConfiguration && payload?.audienceMode === "groups";

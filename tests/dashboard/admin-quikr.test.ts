@@ -103,7 +103,6 @@ describe("Quikr product catalog", () => {
       channel: "dtc",
       text: "strawberry",
       sn: "SN-A1",
-      adminToken: "admin-token-must-not-leave-the-library",
     });
     expect(result.autoNavigate).toBe(false);
     expect(result.cancelApiCalled).toBe(false);
@@ -122,69 +121,33 @@ describe("Quikr product catalog", () => {
       expect(candidate.url).not.toMatch(/evil|google\.com|out-of-library/i);
       if (/^https?:/i.test(candidate.url)) expect(library.has(candidate.url)).toBe(true);
     }
-    expect(workspace.cancelledSubscriptions).toEqual([]);
   });
 });
 
 describe("Quikr unsubscribe without cancelling", () => {
-  it("returns the brand unsubscribe link when Recharge is not connected and cancels nothing", () => {
+  it("exposes only the read-only guide, products and brand links", () => {
     const { workspace } = createAdminQuikr();
-    expect(workspace.recharge.connected).toBe(false);
-
-    const result = matchQuikrIntent(workspace, {
-      channel: "dtc",
-      text: "unsubscribe",
-      sn: "SN-A1",
-      adminToken: "recharge-admin-token",
-      recharge: { connected: false, customerLoggedIn: false, customerScope: false },
-    });
-
-    expect(result.autoNavigate).toBe(false);
-    expect(result.cancelApiCalled).toBe(false);
-    expect(result.candidates.some((item) => item.source === "link" && item.url === "https://brand.example/unsubscribe")).toBe(true);
-    expect(result.candidates.some((item) => item.source === "recharge")).toBe(false);
-    expect(result.candidates.some((item) => item.url.includes("recharge"))).toBe(false);
-    expect(workspace.cancelledSubscriptions).toEqual([]);
-    expect(workspace.recharge.customerLoggedIn).toBe(false);
+    expect(Object.keys(openQuikr(workspace, "dtc")).sort()).toEqual([
+      "autoNavigate", "channel", "document", "documentEditable", "links", "products",
+    ]);
   });
 
-  it("does not call a cancel API when Recharge is connected but the customer is logged out", () => {
+  it("only suggests a saved brand link without changing the workspace", () => {
     const { workspace } = createAdminQuikr();
-    const links = new Set(openQuikr(workspace, "dtc").links.map((link) => link.url));
-
-    const result = matchQuikrIntent(workspace, {
-      channel: "dtc",
-      text: "unsubscribe",
-      sn: "SN-A1",
-      adminToken: "recharge-admin-token",
-      recharge: { connected: true, customerLoggedIn: false, customerScope: true },
-    });
-
+    const before = structuredClone(workspace);
+    const result = matchQuikrIntent(workspace, {channel:"dtc",text:"unsubscribe",sn:"SN-A1"});
     expect(result.autoNavigate).toBe(false);
     expect(result.cancelApiCalled).toBe(false);
-    expect(result.candidates.length).toBeGreaterThan(0);
-    expect(result.candidates.every((item) => links.has(item.url))).toBe(true);
-    expect(result.candidates.some((item) => item.url === "https://brand.example/unsubscribe")).toBe(true);
-    expect(result.candidates.some((item) => item.source === "recharge" || item.url.includes("recharge"))).toBe(false);
-    expect(workspace.cancelledSubscriptions).toEqual([]);
-    expect(workspace.recharge.connected).toBe(false);
-    expect(workspace.recharge.customerLoggedIn).toBe(false);
+    expect(result.candidates).toEqual([{source:"link",title:"Unsubscribe",url:"https://brand.example/unsubscribe"}]);
+    expect(workspace).toEqual(before);
   });
 
-  it("keeps the brand unsubscribe link when a Recharge portal would previously have been added", () => {
+  it("does not invent a portal if there is no brand link", () => {
     const { workspace } = createAdminQuikr();
-    const ready = matchQuikrIntent(workspace, {
-      channel: "dtc",
-      text: "unsubscribe",
-      adminToken: "recharge-admin-token",
-      recharge: { connected: true, customerLoggedIn: true, customerScope: true },
+    workspace.links = [];
+    expect(matchQuikrIntent(workspace, {channel:"dtc",text:"unsubscribe"})).toMatchObject({
+      candidates:[], found:false, autoNavigate:false, cancelApiCalled:false,
     });
-    expect(ready.autoNavigate).toBe(false);
-    expect(ready.cancelApiCalled).toBe(false);
-    expect(ready.candidates.some((item) => item.source === "recharge" || item.url.includes("recharge"))).toBe(false);
-    expect(ready.candidates.some((item) => item.url === "https://brand.example/unsubscribe")).toBe(true);
-    expect(workspace.cancelledSubscriptions).toEqual([]);
-    expect(workspace.recharge.customerLoggedIn).toBe(false);
   });
 });
 
@@ -240,12 +203,10 @@ describe("Quikr unknown intent", () => {
       text: "what is the weather on mars",
       sn: "SN-A1",
       at: new Date("2026-06-01T00:00:00.000Z"),
-      adminToken: "recharge-admin-token",
     });
     expect(unknown.candidates).toEqual([]);
     expect(unknown.autoNavigate).toBe(false);
     expect(unknown.cancelApiCalled).toBe(false);
-    expect(workspace.cancelledSubscriptions).toEqual([]);
 
     const campaign = matchQuikrIntent(workspace, {
       channel: "dtc",
@@ -295,11 +256,7 @@ describe("Quikr admin page", () => {
     expect(routeSource).toContain("handleAdminQuikrApi");
     expect(routeSource).toContain("/api/admin/quikr");
 
-    expect(domainSource).not.toContain("api.rechargeapps.com");
-    expect(domainSource).not.toContain("X-Recharge-Access-Token");
     expect(domainSource).not.toMatch(/cancelSubscription|subscriptions\/\d+\/cancel/);
-    expect(apiSource).not.toContain("api.rechargeapps.com");
-    expect(apiSource).not.toContain("X-Recharge-Access-Token");
     expect(apiSource).not.toMatch(/cancelSubscription|subscriptions\/\d+\/cancel/);
   });
 });

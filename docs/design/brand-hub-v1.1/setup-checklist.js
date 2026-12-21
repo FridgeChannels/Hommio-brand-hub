@@ -9,7 +9,7 @@
   const analytics='/brand/analytics';
   const tasks={
     shopify:['Shopify Connection','Connect your store','Authorizes product imports','Shopify connected!','Sync your products','Your store authorized Brand Hub to read its catalog.'],
-    products:['Product Sync','Import your product catalog','Enables product recommendations','Products synced!','Import your coupons','Your product catalog is ready for recommendations.'],
+    products:['Product Sync','Import your product catalog','Enables product recommendations','Products synced!','Check your purchase links','Your product catalog is ready for recommendations.'],
     coupons:['Coupons Import','Import your coupon inventory','Enables coupon rewards','Coupons imported!','Continue with your setup','Your coupon inventory is ready to use with banners.'],
     subscription:['Subscription Portal Link','Configure subscription management','Enables subscription management','Subscription link configured!','Continue with your setup','Your saved portal link is available to subscription experiences.'],
     loyalty:['Loyalty Integration','Connect your membership program','Enables membership tiers','Loyalty connected!','Continue with your setup','Your Shopify store and Toki program are connected.'],
@@ -17,7 +17,7 @@
     publish:['Preview & Publish','Review and publish your banner','Activates the banner experience','Your banner is live!','Go to Dashboard','Your published experience is available to matching households in its scheduled window.'],
   };
   const questions={
-    subscription:['Does your brand offer subscriptions?','Let us know if customers can subscribe to recurring deliveries.','Configure Recharge','No for subscriptions'],
+    subscription:['Does your brand offer subscriptions?','Let us know if customers can subscribe to recurring deliveries.','Add a portal link in Quikr','No for subscriptions'],
     loyalty:['Does your brand use a tier-based loyalty program?','Connect your membership provider to enable tier-based membership experiences.','Connect Loyalty','No for loyalty'],
   };
   const coreTasks=['shopify','products','coupons'];
@@ -44,12 +44,35 @@
     return H.ctx.query.get('source')==='setup_checklist'&&H.ctx.query.get('task_id')===task&&matches(task,H.ctx.path)&&validToken(token)?token:null;
   }
   async function request(payload, suffix='', signal) {
-    const url=endpoint()+suffix;
+    const readiness=suffix!=='&scope=preferences';
+    const progressive=readiness&&!payload&&signal;
+    const url=endpoint()+(readiness?'&readiness=1':'')+(progressive?'&progressive=1':'')+suffix;
     const early=!payload&&!suffix?window.takeInitialBrandRead?.(url):null;
     const response=(early&&await early)||await fetch(url,{
       credentials:'same-origin',cache:'no-store',signal,
       ...(payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{}),
     });
+    if(progressive&&response.ok&&response.headers.get('content-type')?.includes('application/x-ndjson')){
+      const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer='';
+      while(!signal.aborted){
+        const {value,done}=await reader.read();
+        if(done)break;
+        const lines=(buffer+value).split('\n');
+        buffer=lines.pop();
+        for(const line of lines){
+          const data=JSON.parse(line);
+          if(data.tasks)return data;
+          if(data.error)throw Error(data.error);
+          const saved=document.querySelector('[data-setup-saved]');
+          if(!signal.aborted&&saved&&controller?.signal===signal){
+            saved.innerHTML='<div class="panel setup-summary"><h2>'+h(data.brand||'Store setup')+'</h2>'+
+              '<p role="status">Checking purchase links and registered cards…</p></div>';
+          }
+        }
+      }
+      throw Error(H.loadError('setup status'));
+    }
     const data=await response.json();
     if(!response.ok)throw Object.assign(new Error(response.status===401?'Sign in to view your setup status.':
       payload?data.error||'Could not update your setup.':H.loadError(suffix==='&scope=preferences'?'integration settings':'setup status')),{status:response.status});
@@ -83,6 +106,7 @@
     },
     confirmBatch(batchId){return request({action:'confirm-batch',batchId});},
     dashboard(){return '<div data-setup-dashboard hidden></div>';},
+    paintDashboard,
     showIntegrationPreferences(data,problem){
       if(preferenceRead)return;
       preferences=data;
@@ -93,7 +117,7 @@
   function taskProvider(id) {
     if(id==='shopify')return H.channel()==='amazon'?'amazon':'shopify';
     if(id==='loyalty')return 'toki';
-    return id==='subscription'?'recharge':'';
+    return '';
   }
   function taskLink(task,text,variant='secondary',provider='') {
     return link(text,task.destination,{variant,provider,attrs:view?.canWrite!==false?{'data-do':'setup-start','data-task':task.id,'data-destination':task.destination}:{}});
@@ -113,7 +137,7 @@
     if(task.id==='coupons'&&!enabled)return '<tr data-setup-task="coupons"><th scope="row">'+
       link(name,'/brand/resources/rewards',{variant:'ghost'})+'<small>View existing Shopify coupons</small></th>'+
       '<td class="setup-task-status">'+statusCell(task)+'</td><td>New rewards are managed in Toki</td><td>—</td></tr>';
-    const providerName=task.id==='subscription'?'Recharge':task.id==='loyalty'?'Toki':'';
+    const providerName=task.id==='loyalty'?'Toki':'';
     const provider=providerName?'':taskProvider(task.id);
     const nameLink=enabled?taskLink(task,name,'ghost',provider):link(name,integrations,{variant:'ghost',provider});
     return '<tr data-setup-task="'+task.id+'"'+(enabled?' data-do="setup-start" data-task="'+task.id+'" data-destination="'+h(task.destination)+'"':' data-do="setup-review-integration"')+'>'+
@@ -151,11 +175,78 @@
   function prettyLaunch(launch) {
     return launch==='Published'?'Launch Complete':launch;
   }
+  const optionalFeatures=[
+    ['Coupons','/brand/resources/rewards'],['Points','/brand/resources/points'],
+    ['Surveys','/brand/resources/surveys'],['Recipes','/brand/resources/recipes'],
+    ['Community','/brand/resources/community'],['Subscription portal','/brand/resources/quikr?edit=subscription'],
+    ['Klaviyo',integrations+'/klaviyo'],['Toki',integrations+'/toki'],
+  ];
+  function repurchaseChecklist(){
+    const {core,experienceReady,complete,next,canWrite}=view;
+    const done=id=>view.tasks.find(t=>t.id===id)?.complete;
+    const repair=view.tasks.find(t=>t.id==='domain'&&!t.complete);
+    const item=t=>{
+      const manual=['preview','sample'].includes(t.id);
+      const blocked=!experienceReady || (t.id==='sample'&&(!done('preview')||done('batch')===false));
+      const open=t.id==='preview'?'Open preview':t.id==='sample'?'View batches':'Review';
+      const action=t.destination ? (['shopify','products'].includes(t.id) ? taskLink(t,open) :
+        link(open,t.destination,{attrs:{'aria-label':open+' · '+t.label}})) : '';
+      const confirm=manual&&!t.complete&&canWrite ? button(t.id==='preview'?'Confirm preview':'Confirm sample test',
+        'setup-confirm-check',{attrs:{'data-task':t.id,disabled:blocked}}) : '';
+      const retry=canWrite&&repair===t&&done('shopify')!==false?button('Retry automatic setup','setup-repair'):'';
+      return '<li data-setup-task="'+h(t.id)+'"><div><strong>'+h(t.label)+'</strong><p>'+h(t.detail)+'</p></div>'+
+        badge(t.complete?'Ready':manual?'To confirm':t.status,t.complete?'green':'amber')+
+        '<div class="setup-check-actions">'+action+retry+confirm+'</div></li>';
+    };
+    const group=(id,title)=>{
+      const list=view.tasks.filter(t=>t.group===id);
+      return '<section class="panel setup-group"><div class="panel-head setup-group-head"><h2>'+title+'</h2>'+
+        '<small>'+list.filter(t=>t.complete).length+' / '+list.length+'</small></div>'+
+        '<ul class="setup-check-list">'+list.map(item).join('')+'</ul></section>';
+    };
+    const summary=complete?'Your team has checked the preview and a sample card.':
+      experienceReady?'The purchase links are ready. Confirm the remaining card checks.':'Check the store and consumer experience before distributing cards.';
+    return '<div class="stack"><section class="panel setup-summary setup-readiness">'+
+      '<h2>'+(complete?'Setup complete':'Setup Checklist')+'</h2><p>'+h(summary)+'</p>'+
+      '<progress aria-label="Setup progress" value="'+core.completed+'" max="'+core.total+'"></progress>'+
+      '<div><b data-setup-progress>'+core.completed+' / '+core.total+' checks complete</b>'+
+      (next?' · '+button('Next step · '+next.label,'setup-jump',{variant:'ghost',attrs:{'data-task':next.id}}):link('Go to Analytics',analytics))+
+      '</div></section>'+group('store','Store setup')+group('experience','Customer experience')+
+      '<section class="panel setup-summary"><h2>Optional features</h2><p>Choose the features your brand uses. These do not affect setup progress.</p>'+
+      '<div class="setup-check-actions">'+optionalFeatures.filter(([name])=>H.channel()==='dtc'||['Coupons','Surveys','Recipes','Community'].includes(name)).map(([name,url])=>link(name,url)).join('')+'</div></section></div>';
+  }
+  H.action('setup-jump',el=>{
+    const row=document.querySelector('[data-setup-task="'+CSS.escape(el.dataset.task)+'"]');
+    row?.scrollIntoView({block:'center'});
+    row?.querySelector('a,button:not(:disabled)')?.focus({preventScroll:true});
+  });
+  async function updateCheck(el,save){
+    const current=scope;
+    el.disabled=true;
+    try{
+      await save();
+      if(current===scope)await refresh();
+    }catch(problem){
+      if(current!==scope)return;
+      error=problem.message;
+      H.render();
+      document.querySelector('.setup-error')?.scrollIntoView({block:'nearest'});
+    }finally{el.disabled=false;}
+  }
+  H.action('setup-confirm-check',el=>updateCheck(el,()=>request({
+    action:'confirm-check',task_id:el.dataset.task,revision:view.revision,
+  })));
+  H.action('setup-repair',el=>updateCheck(el,async()=>{
+    const response=await fetch('/api/admin/storefront',{method:'POST',credentials:'same-origin',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'reverify'})});
+    if(!response.ok)throw Error((await response.json()).error||'HOMMIO could not verify your Shopify store. Please try again.');
+  }));
   function checklist() {
     const header=H.head({title:'Brand Hub Setup',desc:'Complete your setup and get your brand ready to launch.',
       actions:button('Refresh','setup-refresh',{attrs:{disabled:loading}})});
     const failure=error?'<p role="alert" class="setup-error">'+h(error)+(error.startsWith('Sign in')?' '+link('Sign in','/login'):'')+'</p>':'';
-    if(!view)return header+(failure||'<p role="status">Checking setup status…</p>');
+    if(!view)return header+(failure||'<div data-setup-saved><p role="status">Checking setup status…</p></div>');
+    if(view.revision)return header+failure+repurchaseChecklist();
     const core=view.core, launch=prettyLaunch(view.launch);
     const summary='<div class="setup-overview"><section class="panel setup-summary"><h2>Core Setup</h2>'+
       '<strong class="setup-progress-value" data-setup-progress>'+core.completed+' / '+core.total+'</strong><span>Required resources</span>'+
@@ -284,14 +375,14 @@
     if(!node)return;
     const core=dashboard?.core;
     const pending=core&&core.completed<core.total
-      ? dashboard.tasks.filter(task=>coreTasks.includes(task.id)&&task.applicable!==false&&!task.complete):[];
+      ? dashboard.tasks.filter(task=>(dashboard.revision||coreTasks.includes(task.id))&&task.applicable!==false&&!task.complete):[];
     node.hidden=!pending.length;
     if(node.hidden)node.replaceChildren();
     else {
       const attention=pending.some(task=>task.unavailable||['Failed','Needs Attention'].includes(task.status));
-      const items=pending.map(task=>'<li>'+H.providerText(label(task.id))+' · '+h(task.unavailable?'Could not verify':task.status)+'</li>').join('');
+      const items=pending.slice(0,3).map(task=>'<li>'+H.providerText(task.label||label(task.id))+' · '+h(task.unavailable?'Could not verify':task.status)+'</li>').join('');
       node.innerHTML='<section class="setup-health" aria-label="Brand setup"><div><strong>'+(attention?'Needs Attention':'Brand Hub Setup')+'</strong>'+
-        '<span>'+core.completed+' / '+core.total+' core resources</span><ul class="setup-health-tasks">'+items+'</ul></div>'+
+        '<span>'+core.completed+' / '+core.total+(dashboard.revision?' checks complete':' core resources')+'</span><ul class="setup-health-tasks">'+items+'</ul></div>'+
         link('Open Checklist',path,{variant:'ghost'})+'</section>';
     }
     if(!dashboard&& !dashboardRead){
@@ -346,12 +437,12 @@
         H.setIntegrationCardActions(card,preferenceError?.status===401?H.settingsSignIn():retry);
         continue;
       }
-      const state=id==='subscription'?(configured?'Configured':'Not configured'):(configured?'Connected':'Not connected');
+      const state=configured?'Connected':'Not connected';
       status.innerHTML=badge(unavailable?'Could not verify':state);
       if(!preferences.canWrite){H.setIntegrationCardActions(card,unavailable?retry:'');continue;}
       const choice=(name,value)=>button(name,'setup-choice',{attrs:{'data-task':id,'data-value':String(value),'aria-label':name+' '+label(id)}});
       const path=card.querySelector('.in-provider-title').getAttribute('href');
-      const setupLabel=id==='subscription'?(configured?'Edit portal link':'Configure portal link'):(configured?'Loyalty settings':'Connect Toki');
+      const setupLabel=configured?'Loyalty settings':'Connect Toki';
       H.setIntegrationCardActions(card,H.actionMenu(label(id),link(setupLabel,path),
         needsShopify?link('Shopify settings',integrations+'/shopify',{provider:'shopify'}):'',
         id==='loyalty'&&configured?H.button('Disconnect','native-setting-disconnect',{variant:'danger',attrs:{'data-provider':'toki'}}):'',
@@ -366,8 +457,7 @@
     }else if(scope){
       controller?.abort();clearTimeout(poll);scope='';view=null;error='';loading=false;expanded=undefined;dashboard=dashboardRead=null;
     }
-    if(current===analytics)paintDashboard();
-    else if(dashboard||dashboardRead){dashboard=dashboardRead=null;}
+    if(current!==analytics&&(dashboard||dashboardRead)){dashboard=dashboardRead=null;}
     if(current===integrations&&H.channel()==='dtc'){
       paintPreferences();
     }

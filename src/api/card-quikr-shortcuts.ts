@@ -36,11 +36,11 @@ export function quikrDeliveryUrl(value: unknown) {
   const address = publicUrl(value);
   if (!address) return null;
   const url = new URL(address);
-  const recurring = /\/tools\/recurring(?:\/|$)/i.test(url.pathname);
+  const portal = /\/(?:portal|quick_actions|recurring)(?:\/|$)/i.test(url.pathname);
   const parameters = [...url.searchParams.keys(), ...new URLSearchParams(url.hash.slice(1)).keys()];
-  const privateParameter = parameters.some(key => /^(?:token|access_token|customer_hash|rc_campaign_token)$/i.test(key)
-    || (recurring && /^code$/i.test(key)));
-  const privatePath = recurring && /\/(?:portal|quick_actions)\/[a-f0-9]{16,}(?:\/|$)/i.test(url.pathname);
+  const privateParameter = parameters.some(key => /(?:^|_)token$|^customer_hash$/i.test(key)
+    || (portal && /^code$/i.test(key)));
+  const privatePath = /\/(?:portal|quick_actions)\/[a-f0-9]{16,}(?:\/|$)/i.test(url.pathname);
   return privateParameter || privatePath ? null : address;
 }
 export function buildQuikrShortcuts(rows: LinkRow[]) {

@@ -17,10 +17,12 @@
   const mock=label=>H.mockTag?.(label)||'';
   const urlLink=(label,url)=>{try{const u=new URL(url);return ['http:','https:'].includes(u.protocol)?'<a class="btn secondary" target="_blank" rel="noopener noreferrer" href="'+h(u.href)+'">'+h(label)+'</a>':'';}catch{return '';}};
   let formalCatalog, formalError='', formalRead, formalImport, enteredCouponPage=false;
+  let openingImport=false;
   const hosted = new URL(document.baseURI).pathname === '/brand-ui-assets/';
   const shopifyImportPageSize=25;
   const shopifyImportBatchSize=100;
-  const shopifyImportStatuses={'':'All','imported':'Already imported','not-imported':'Not imported'};
+  const shopifyImportStatuses={'':'All import statuses','imported':'Already imported','not-imported':'Not imported',unavailable:'Unavailable'};
+  const discountStatuses={active:'Active','':'All Shopify statuses',expired:'Expired',scheduled:'Scheduled',inactive:'Inactive',draft:'Draft',unknown:'Unknown'};
   const providers = {shopify:'Shopify',toki:'Toki',amazon:'Amazon'};
   const shopifyConnectPath='/brand/settings/integrations/shopify?from=coupon-import';
   const couponSourceLabel=H.providerText;
@@ -150,7 +152,8 @@
     const {source,points,rows}=check;
     const missing=rows.filter(row=>pointThreshold(row)?.points==null).length;
     const messages=[],actions=[];
-    if(!points&&!source.coupons.length)return source.canWrite?H.guide('Import a discount from Shopify, then set the points customers need to unlock it.'):'';
+    if(!points&&!source.coupons.length)return source.canWrite?H.guide('Import a discount from Shopify, then set the points customers need to unlock it.'):
+      H.guide('Ask your brand administrator to import coupons from Shopify.');
     if(!points&&!rows.length)return source.canWrite?H.guide('No coupons are open for points setup. Check the dates and claim limits or import an active discount.'):'';
     if(missing&&!points){
       messages.push(missing+(missing===1?' active coupon needs':' active coupons need')+' a points value before customers can claim '+(missing===1?'it.':'them.'));
@@ -404,9 +407,10 @@
     const amazonResources=H.amazonResources;
     const tokiBound=formalCatalog?.tokiBound===true;
     const claimsClosed=tokiBound||formalCatalog?.shopifyClaimsClosed===true;
+    const needsStore=!amazon&&formalCatalog?.shop===null&&!claimsClosed;
     const actions=amazon?(amazonResources?.couponActions()||''):!formalCatalog?'':tokiBound?
       H.link('View membership','/brand/resources/membership'):
-      formalCatalog.shop===null?H.link('Connect Shopify',shopifyConnectPath,{variant:'primary',provider:'shopify'}):
+      needsStore||formalCatalog.canWrite===false||claimsClosed?'':
         H.link('Import from Shopify',shopifySyncPath(),{variant:'primary',provider:'shopify',
           attrs:{'data-do':'cp-shopify-open','aria-haspopup':'dialog'}});
     const title=amazon?'Amazon coupon inventory':'Coupon inventory';
@@ -442,10 +446,11 @@
     }
     const source=amazon?'<div class="cp-source">Current source <strong>'+couponSourceLabel('Amazon')+'</strong></div>':
       tokiBound?'<p class="setup-reminder">Toki manages new rewards. Previously issued Shopify coupons keep their original terms.</p>':
-      claimsClosed?'<p class="setup-reminder">Toki is disconnected. Customers can’t claim new Shopify coupons. Previously issued coupons keep their original terms.</p>':
-        formalCatalog.shop===null?'<p class="setup-reminder">Connect a Shopify store to import coupons.</p>':'';
+      claimsClosed?'<p class="setup-reminder">Toki is disconnected. Customers can’t claim new Shopify coupons. Previously issued coupons keep their original terms.</p>':'';
+    const setup=needsStore?H.connectionGuide('shopify','import coupons',{
+      canWrite:formalCatalog.canWrite!==false,path:shopifyConnectPath}):'';
     const codeNotice=formalCatalog.shopifyCodeNotice||(formalCatalog.needsShopifyCodes?'Loading missing Shopify coupon codes…':'');
-    return intro+notice+(amazon?amazonResources?.status(route)||'':'<div id="cp-guidance" tabindex="-1"></div>')+(codeNotice?'<p class="small muted" role="status">'+h(codeNotice)+'</p>':'')+
+    return intro+notice+setup+(amazon?amazonResources?.status(route)||'':'<div id="cp-guidance" tabindex="-1"></div>')+(codeNotice?'<p class="small muted" role="status">'+h(codeNotice)+'</p>':'')+
       R.table('rewards',title,cols,rows,row=>row.cells,
       row=>[row.title,row.externalId,...row.asins,...(row.shopifyDisplay?.codes||[]),row.shopifyDisplay?.type,
         ...(row.shopifyDisplay?.details||[])].join(' '),source,{rowDetails:amazon,emptyMessage:amazon?undefined:'No coupons imported yet.'});
@@ -476,7 +481,7 @@
       }
       return;
     }
-    if(isCouponPage&&!formalError&&!formalRead&&(navigation||!formalCatalog))void refreshFormalCatalog();
+    if(isCouponPage&&!openingImport&&!formalImport&&!formalError&&!formalRead&&(navigation||!formalCatalog))void refreshFormalCatalog();
     if(formalImport&&!importDialogOpen(formalImport))finishFormalImport(formalImport);
     if(path===importRoot+'/shopify'&&channel()==='dtc'){
       const query=new URLSearchParams(H.ctx.query);
@@ -487,7 +492,9 @@
         query.delete('shopify_oauth');
         query.delete('sync');
         history.replaceState(history.state,'',H.href(route+(query.size?'?'+query:'')));
-        H.render();
+        // The direct link opens a modal. Load the underlying inventory only after the candidates.
+        openingImport=true;
+        try{H.render();}finally{openingImport=false;}
         void enterFormalImport(sync,authorization);
       });
     }
@@ -497,7 +504,7 @@
   function finishFormalImport(state){
     if(formalImport!==state)return;
     formalImport=null;
-    if(state.catalogChanged)H.invalidateCouponCatalog();
+    if(state.catalogChanged||(!formalCatalog&&!formalRead&&H.ctx.path===route))H.invalidateCouponCatalog();
   }
   element('overlay').addEventListener('close',()=>{
     if(formalImport&&!importDialogOpen(formalImport))finishFormalImport(formalImport);
@@ -524,7 +531,7 @@
   }
   async function loadFormalImport(refresh=false,afterReconnect=false,syncOnEntry=false) {
     const state=formalImport??={
-      submitting:false,rows:[],canWrite:false,selected:new Set(),search:'',statusFilter:'',
+      submitting:false,rows:[],canWrite:false,selected:new Set(),search:'',statusFilter:'',shopifyFilter:'active',
       syncOnEntry,afterReconnect,requireFresh:syncOnEntry,
     };
     if(state.loading||state.submitting||state.authorizing||state.authorization)return state;
@@ -549,7 +556,7 @@
       if(refresh){
         showCandidates(await formalRequest('/imports',{action:'refresh',...(afterReconnect?{afterReconnect:true}:{})}));
         state.requireFresh=false;
-        state.selected=new Set(state.rows.filter(row=>!row.imported&&state.selected.has(row.id)).map(row=>row.id));
+        pruneShopifySelection(state);
         if(importDialogOpen(state))state.catalogChanged=true;
         else H.invalidateCouponCatalog();
       }
@@ -558,7 +565,13 @@
       else if(refresh)state.syncError=error.message;
       else state.error=error.message.startsWith('Sign in')?error.message:H.loadError('Shopify discounts');
     }
-    finally{state.loading=false;state.syncing=false;if(importDialogOpen(state))renderFormalImport();}
+    finally{
+      state.loading=false;state.syncing=false;
+      if(importDialogOpen(state)){
+        renderFormalImport();
+        if(!formalCatalog&&!formalRead&&!formalError&&!state.catalogChanged)void refreshFormalCatalog();
+      }
+    }
     return state;
   }
   function hostedImport(path) {
@@ -597,6 +610,26 @@
     if(['disabled','inactive','archived','paused'].includes(state))return 'Inactive';
     return state==='active'?'Active':state==='draft'?'Draft':'—';
   }
+  function importCandidate(row,now) {
+    const invalidDates=[row.startsAt,row.endsAt].some(date=>date!=null&&!Number.isFinite(Date.parse(date)));
+    const status=invalidDates?'—':shopifyDiscountStatus(row,now);
+    const active=status==='Active'&&!row.noAvailableCodes;
+    const importKey=row.imported?'imported':active?'not-imported':'unavailable';
+    return {row,status:status==='—'?'Unknown':status,active,importKey};
+  }
+  function pruneShopifySelection(state) {
+    const now=Date.now(),before=state.selected.size;
+    if(!before)return false;
+    state.selected=new Set(state.rows.filter(row=>state.selected.has(row.id)&&
+      importCandidate(row,now).importKey==='not-imported').map(row=>row.id));
+    return before!==state.selected.size;
+  }
+  function verifyShopifySelection(state) {
+    if(!pruneShopifySelection(state))return true;
+    renderFormalImport(0);
+    msg('Some selected discounts are no longer available. Review your selection before importing.');
+    return false;
+  }
   function shopifyDiscountTable(state, rows) {
     if(!state.rows.length)return '<p class="res-table-empty muted">'+H.providerText('No synced Shopify discounts are available.')+'</p>';
     const header=H.columnHeaders([
@@ -605,25 +638,26 @@
         content:'<input type="checkbox" aria-label="Select all matching coupons" title="Select all matching coupons" data-change="cp-formal-select-all" disabled>'
       }],
       couponCode,couponType,couponDetails,
-      ['Import status','Whether this discount has already been imported into the coupon inventory.']
+      ['Shopify status','The synced Shopify status and current start and end dates.'],
+      ['Import status','Only active discounts with available codes can be imported. Already imported discounts cannot be selected again.']
     ]);
-    const now=Date.now();
-    const body=rows.map((row,index)=>{
+    const body=rows.map(({row,status,importKey},index)=>{
       const display=shopifyImportDisplay(row);
       const reference=row.id.split('/').at(-1);
-      const status=shopifyDiscountStatus(row,now);
-      const importStatus=shopifyImportStatuses[row.imported?'imported':'not-imported'];
+      const importStatus=shopifyImportStatuses[importKey];
       const search=[row.title,reference,row.startsAt,row.endsAt,status,importStatus,display.type,
         ...(display?.codes||[]),...(display?.details||[])].join(' ').toLowerCase();
       return '<tr data-list-item="'+h(search)+'"'+(index>=shopifyImportPageSize?' hidden':'')+'><td class="cp-discount-select">'+
         '<input type="checkbox" aria-label="Select '+h(row.title||display.codes?.[0]||reference)+'" data-change="cp-formal-select" data-id="'+h(row.id)+'"'+
-        (row.imported?' disabled':'')+'></td><td>'+displayCodes(display)+'</td><td>'+displayType(display)+'</td><td>'+displayList(display.details)+'</td>'+
-        '<td>'+H.badge(importStatus)+'</td></tr>';
+        (importKey==='not-imported'?'':' disabled')+'></td><td>'+displayCodes(display)+'</td><td>'+displayType(display)+'</td><td>'+displayList(display.details)+'</td>'+
+        '<td>'+H.badge(status)+'</td><td>'+H.badge(importStatus)+
+        (row.noAvailableCodes?'<small class="cp-display-class muted">No available codes</small>':'')+'</td></tr>';
     }).join('');
     return '<div class="table-scroll" role="region" tabindex="0" aria-label="Shopify discount list">'+
       '<table class="data-table cp-discount-table" id="cp-formal-import-discounts" aria-label="Shopify discounts">'+
       '<thead><tr>'+header+'</tr></thead><tbody>'+body+'</tbody></table></div>'+
-      '<p class="res-table-empty muted" data-list-empty hidden>'+H.providerText('No matching Shopify discounts.')+'</p>';
+      '<p class="res-table-empty muted" data-list-empty hidden>'+H.providerText(!rows.length&&state.shopifyFilter==='active'&&!state.statusFilter?
+        'No active discounts available. Select All Shopify statuses to see past and upcoming discounts.':'No matching Shopify discounts.')+'</p>';
   }
   function renderFormalImport(page) {
     const state=formalImport;
@@ -634,7 +668,10 @@
     const currentPage=open?Number(element('cp-formal-import')?.querySelector('[data-list-size]')?.dataset.listPage)||0:0;
     const focused=open&&overlay.contains(document.activeElement)?document.activeElement.id:'';
     const ready=Boolean(state?.loaded);
-    const rows=ready?state.rows.filter(row=>!state.statusFilter||Boolean(row.imported)===(state.statusFilter==='imported')):[];
+    const now=Date.now();
+    const rows=ready?state.rows.map(row=>importCandidate(row,now)).filter(({status,active,importKey})=>
+      (!state.shopifyFilter||(state.shopifyFilter==='active'?active:status===discountStatuses[state.shopifyFilter]))&&
+      (!state.statusFilter||importKey===state.statusFilter)):[];
     const canImport=ready&&state.canWrite;
     const integration=ready&&state.shopifyBound===false&&canImport?
       H.link('Connect Shopify',shopifyConnectPath,{variant:'primary',provider:'shopify'}):'';
@@ -642,8 +679,10 @@
       disabled:state.loading||state.submitting||Boolean(state.authorization),'aria-busy':state.loading?'true':null,
     }):'';
     const search=ready?H.pageSearch('Search coupons','cp-formal-import-search',{value:state.search,attrs:{'aria-controls':'cp-formal-import-discounts'}}):'';
-    const filters=ready?'<select id="cp-formal-import-status" aria-label="Import status" aria-controls="cp-formal-import-discounts" data-change="cp-formal-import-status">'+
-      Object.entries(shopifyImportStatuses).map(([value,label])=>'<option value="'+value+'"'+(state.statusFilter===value?' selected':'')+'>'+label+'</option>').join('')+'</select>':'';
+    const filter=(id,label,options,current)=>'<select id="'+id+'" aria-label="'+label+'" aria-controls="cp-formal-import-discounts" data-change="'+id+'">'+
+      Object.entries(options).map(([value,name])=>'<option value="'+value+'"'+(current===value?' selected':'')+'>'+name+'</option>').join('')+'</select>';
+    const filters=ready?filter('cp-formal-shopify-status','Shopify status',discountStatuses,state.shopifyFilter)+
+      filter('cp-formal-import-status','Import status',shopifyImportStatuses,state.statusFilter):'';
     const loading='<p role="status">'+H.providerText(state?.syncing?'Syncing Shopify discounts…':'Loading Shopify discounts…')+'</p>';
     const notice=state?.authorization||state?.syncError?'<div class="panel-body stack"><p role="alert">'+
       h(state.authorization?.message||state.syncError)+'</p>'+
@@ -671,14 +710,15 @@
     const unavailable=state.submitting||state.loading||Boolean(state.authorization);
     const selectionUnavailable=unavailable||state.requireFresh;
     const term=root.querySelector('[data-list-size]')?.dataset.listTerm??'';
-    const rows=new Map(state.rows.map(row=>[row.id,row]));
+    const rows=new Map(state.rows.map(row=>[row.id,row])),now=Date.now();
     const matching=[];
     for(const input of root.querySelectorAll('[data-change="cp-formal-select"]')){
       const row=rows.get(input.dataset.id);
-      const available=state.canWrite&&!row.imported;
+      const {importKey}=importCandidate(row,now);
+      const available=state.canWrite&&importKey==='not-imported';
       input.disabled=!available||selectionUnavailable;
       input.checked=state.selected.has(row.id);
-      input.closest('td').title=row.imported?'Already imported':'';
+      input.closest('td').title=available?'':shopifyImportStatuses[importKey];
       if(available&&input.closest('tr').dataset.listItem.includes(term))matching.push(input);
     }
     const selected=matching.filter(input=>input.checked).length;
@@ -720,9 +760,14 @@
     renderFormalImport(0);
     element(el.id)?.focus({preventScroll:true});
   });
+  H.action('cp-formal-shopify-status',el=>{
+    formalImport.shopifyFilter=el.value;
+    renderFormalImport(0);
+    element(el.id)?.focus({preventScroll:true});
+  });
   H.action('cp-formal-select',el=>{
     if(el.checked)formalImport.selected.add(el.dataset.id);else formalImport.selected.delete(el.dataset.id);
-    updateShopifyImportControls();
+    if(verifyShopifySelection(formalImport))updateShopifyImportControls();
   });
   H.action('cp-formal-select-all',el=>{
     const checked=el.checked;
@@ -733,7 +778,8 @@
   });
   H.action('cp-formal-import',async()=>{
     const state=formalImport;
-    if(!state||!importDialogOpen(state)||state.submitting||state.loading||state.requireFresh||state.authorization)return;
+    if(!state||!state.canWrite||!importDialogOpen(state)||state.submitting||state.loading||state.requireFresh||state.authorization)return;
+    if(!verifyShopifySelection(state)||!state.selected.size)return;
     const selected=[...state.selected];
     state.submitting=true;
     updateShopifyImportControls();

@@ -29,16 +29,18 @@ interface CouponJoin {
   enabled: boolean | null;
   claim_limit: number | null;
   campaign_id: string | null;
-  hommio_coupon_asin: { asin: string }[] | null;
-  hommio_coupon_unlock: UnlockJoin[] | null;
+  hommio_coupon_asin?: { asin: string }[] | null;
+  hommio_coupon_unlock?: UnlockJoin[] | null;
 }
 
-export async function listCouponCatalog(customerId: number, channel?: "dtc" | "amazon"): Promise<CouponCatalogRow[]> {
-  const query = getSupabase()
-    .from("hommio_coupon")
-    .select("id, channel, source, external_id, title, status, starts_at, ends_at, schedule, enabled, claim_limit, campaign_id, hommio_coupon_asin(asin), hommio_coupon_unlock(condition_key, audience, points, writable)")
+export async function listCouponCatalog(customerId: number, channel?: "dtc" | "amazon", scope?: "shopify-import"): Promise<CouponCatalogRow[]> {
+  const columns = "id, channel, source, external_id, title, status, starts_at, ends_at, schedule, enabled, claim_limit, campaign_id";
+  const extended = `${columns}, hommio_coupon_asin(asin), hommio_coupon_unlock(condition_key, audience, points, writable)` as const;
+  const table = getSupabase().from("hommio_coupon");
+  const query = (scope === "shopify-import" ? table.select(columns) : table.select(extended))
     .eq("customer_id", customerId)
     .order("external_id").order("id");
+  if (scope === "shopify-import") query.eq("source","shopify");
   const { data, error } = await readCouponPages(channel ? query.eq("channel", channel) : query);
   if (error) throw error;
   return ((data ?? []) as CouponJoin[]).map((row) => ({

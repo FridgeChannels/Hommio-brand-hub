@@ -62,7 +62,7 @@
 |Shopify 其他配置|824 存 read_orders、read_customers、read_products、write_discounts，最近目录完成 12/7，同域 active 17，无有效会话。827 revoked 却有同域 active 15。5 号无卡，记录旧 API 版本。21 有卡表记录但无商户配置|827 是最小失效回归集。必须按 active 来源和实时可见资格过滤。重新核实 824 实际应用 scope、回调、订单事件及退款覆盖。无一可用作全量标签证明|
 |Klaviyo|826 同店 ready、目录 17、05:46 UTC 同步，复核更新至 06:01 UTC，API revision 2026-04-15，存 profiles:read、segments:read、accounts:read。连接器账户 ID 与 826 匹配，只读翻页至无 next，17 项均 active 且不在处理中。5 号无卡仍 authorization，过期且有刷新引用|交接包“有卡品牌目录为零”已过时。缓存全库 1 行，近 5 分钟 0，绑定 2。未读真实消费者明细。目录成功不证明个人正反例、定义可读、活动读取或写回。5 号不按未命中处理|
 |Toki|826 ready、同店、有配置引用、无 reauthorization 标志，会员配置 12/9 同步、3 个有效等级、2 行观测，目录 12/8，活动表全库 4 行。171 rejected|仅复用 card-loyalty、admin-toki-catalog 与 src/integrations/toki-* 现存路径。未实测即时等级、活动到账、撤权和实店余额。不得由两行观测推人数，未构造新接口|
-|Amazon、FC、订阅|有 seller+market 目录服务、FC 分配与 redemption 关系，旧 Quikr 服务链接|SP-API 活授权、Amazon Attribution 报表、核销/退款闭环待验。保留 Amazon 四入口和 tag。订阅只允许既有服务导航，不调用 Recharge|
+|Amazon、FC、订阅|有 seller+market 目录服务、FC 分配与 redemption 关系，旧 Quikr 服务链接|SP-API 活授权、Amazon Attribution 报表、核销/退款闭环待验。保留 Amazon 四入口和 tag。订阅只允许既有服务导航，不调用 第三方订阅接口|
 
 `admin-integration-status.ts` 的 Shopify 检查基于状态与秘密是否存在，Klaviyo 检查引用和过期，Toki 检查状态与重授权。建议改为每能力展示“已配置、授权可验证、最近数据时间、同店一致、完整性、有效到、错误码、再试时间”，独立探测目录、成员、定义、商品、顾客、订单、退款、回写，每一项可单独停用。
 

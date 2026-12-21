@@ -3,6 +3,7 @@
 
 .in-field small{font-size:var(--text-caption)}
 .in-report{gap:var(--space-6)}
+[data-account-guidance]{margin-bottom:var(--space-4)}
 #in-analytics-pending{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .in-metric-board{
   display:grid;gap:var(--space-3);min-width:0;

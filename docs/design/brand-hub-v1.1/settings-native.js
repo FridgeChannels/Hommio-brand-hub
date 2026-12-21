@@ -145,7 +145,9 @@
       storeDetails+
       (!connected&&config.shopifyOpenInstalledApp&&!shop?.shopDomain?
         '<p class="muted">In Shopify, select your store, then go to Apps and open Hommio Brand Hub in this browser. This requires the app to be installed.</p>':'')+
-      (!available&&!connected?'<p class="muted">'+H.providerText(appReady?'Shopify store selection has not been configured.':'Shopify authorization has not been configured for this site.')+'</p>':'')+
+      (!available&&!connected?H.guide(appReady?
+        'No Shopify store is set up for this brand. Contact Hommio support with your store’s myshopify.com address, then return here to connect.':
+        'Shopify authorization is unavailable. Ask Hommio support to enable it for your store, then return here to connect.'):'')+
       configActions(connectionAction('shopify',connected,available));
     const notice=shopifyDisconnect;
     if(!notice){

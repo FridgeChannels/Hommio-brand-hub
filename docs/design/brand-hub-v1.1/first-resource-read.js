@@ -61,7 +61,7 @@
     return;
   }
   if (path === '/brand/magnets/campaigns/default') {
-    prefetchReads(['/api/admin/campaigns/default-banner?view=live&channel=' + channel]);
+    prefetchReads(['/api/admin/campaigns/default-banner?view=live&channel=' + channel + '&includeDraft=1']);
     return;
   }
   if (/^\/brand\/(?:orders|magnets\/batches)(?:\/|$)/.test(path)) {
@@ -118,7 +118,17 @@
     tokiConnection ? endpoint :
     dtcIntegrationCards ? '/api/admin/setup-status?view=checklist&channel=dtc&scope=preferences' :
     endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + channel + (campaignId?'&id='+campaignId:'') +
+    (page === '/brand/setup-status' ? '&readiness=1&progressive=1' : '') +
     (path === '/brand/magnets/campaigns' ? '&scope=banner-list' : '') + communityScope + (communityLibraryQuery?'&'+communityLibraryQuery:'');
+  if (path === '/brand/analytics') {
+    prefetchReads([url+'&scope=active-households', '/api/admin/integration-status?channel='+channel]);
+    return;
+  }
+  if (path === '/brand/resources/products') {
+    const provider=channel==='amazon'?'amazon':'shopify';
+    prefetchReads([url, '/api/admin/integration-status?provider='+provider+'&channel='+channel]);
+    return;
+  }
   if (page === '/brand/resources/quikr') {
     // A legacy channel link takes effect when the shell starts, after this prefetch.
     if (query.has('channel') && query.get('channel') !== channel) return;
@@ -134,7 +144,7 @@
   const embedded = campaignId ? document.getElementById('initial-banner-detail') : null;
   const detail = embedded && JSON.parse(embedded.textContent);
   embedded?.remove();
-  const readUrl = page==='/brand/resources/points' ? url+'&scope='+(query.get('tab')==='redemption'?'redemption':'earning') : url;
+  const readUrl = page==='/brand/resources/points' ? url+'&scope='+(query.get('tab')==='redemption'?'redemption':'earning&visible=1') : url;
   const response = detail && detail.detailId===campaignId && detail.channel===channel ? Response.json(detail) :
     fetch(readUrl, { credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
   window.takeInitialBrandRead = path => {

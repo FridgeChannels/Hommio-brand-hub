@@ -600,3 +600,117 @@ it("routes Banner batch choices and estimates to separate tenant-scoped reads", 
   await getLiveCampaigns(endpoint + "/audience/preview", "POST", { groups: [] }, "&source=sn");
   expect(rpc).toHaveBeenLastCalledWith("hommio_sn_preview", { ...scope, p_groups: [] });
 });
+
+it("saves an incomplete product draft but blocks inaccessible group and default products before they go live", async () => {
+  mocks.identify.mockResolvedValue(824);
+  mocks.authorizeWrite.mockResolvedValue(undefined);
+  const writes:string[]=[];
+  mocks.db.mockReturnValue(createClient("https://testing.supabase.co","test",{global:{fetch:async(input,init)=>{
+    const url=new URL(String(input));
+    if(init?.method==="POST") {
+      writes.push(url.pathname);
+      return Response.json({id:"saved"});
+    }
+    return Response.json([]);
+  }}}));
+  const product={destinationType:"product",productId:"a63633ec-45a7-4a32-a996-ac676abcbaf4"};
+  const data={priority:2,audienceMode:"groups",audienceVersion:"sn-v1",audienceGroups:[{experience:product}]};
+  expect((await getLiveCampaigns(endpoint,"POST",{action:"draft",data})).status).toBe(200);
+  const publish=await getLiveCampaigns(endpoint,"POST",{action:"publish",data});
+  expect(publish.status).toBe(400);
+  expect(publish.payload).toMatchObject({error:expect.stringMatching(/product/i)});
+  expect(writes).toHaveLength(1);
+  const body={...product,updatedAt:null,ctaLabel:"Shop",imageUrl:""};
+  expect((await getLiveCampaigns(endpoint+"/default-banner","POST",body)).status).toBe(403);
+  const direct=await getLiveCampaigns(endpoint+"/default-banner","POST",body,"",{"content-type":"application/json"});
+  expect(direct.status).toBe(400);
+});
+
+it("stores an incomplete Default Banner draft separately, scoped to the brand, channel and live revision",async()=>{
+  const current={updatedAt:"2026-12-01T00:00:00Z",imageUrl:"/api/consumer/banner-media/default-banner.webp",ctaLabel:"Live"};
+  const saved=new Map<string,Record<string,unknown>>();
+  mocks.identify.mockResolvedValue(824);
+  mocks.authorizeWrite.mockResolvedValue(undefined);
+  mocks.db.mockReturnValue(createClient("https://testing.supabase.co","test",{global:{fetch:async(input,init)=>{
+    const url=new URL(String(input)),filters=url.searchParams;
+    expect(url.pathname.endsWith("/hommio_content_block")).toBe(true);
+    if(init?.method==="POST"){
+      const row=JSON.parse(String(init.body));
+      expect(row.customer_id).toBe(824);
+      expect(row.block_type).toBe("brand_default_banner_draft");
+      saved.set(row.id,row);
+      return Response.json([row]);
+    }
+    expect(filters.get("customer_id")).toBe("eq.824");
+    if(filters.get("block_type")==="eq.brand_default_banner")return Response.json([{payload:current}]);
+    const match=saved.get(filters.get("id")?.slice(3)??"");
+    return Response.json(match?[match]:[]);
+  }}}));
+  const path=endpoint+"/default-banner";
+  const draft={...current,action:"draft",destinationType:"activity",url:"",ctaLabel:"Try coffee"};
+  const headers={"content-type":"application/json"};
+  expect((await getLiveCampaigns(path,"POST",draft,"",headers)).status).toBe(200);
+  expect(saved.size).toBe(1);
+  expect((await getLiveCampaigns(path,"GET",undefined,"&includeDraft=1")).payload).toMatchObject({
+    defaultBanner:{ctaLabel:"Live"}, draft:{ctaLabel:"Try coffee",url:""}});
+  expect((await getLiveCampaigns(path,"GET",undefined,"&includeDraft=1",{},"amazon")).payload).not.toHaveProperty("draft");
+  current.updatedAt="2026-12-02T00:00:00Z";
+  expect((await getLiveCampaigns(path,"GET",undefined,"&includeDraft=1")).payload).not.toHaveProperty("draft");
+  expect((await getLiveCampaigns(path,"POST",draft,"",headers)).status).toBe(409);
+});
+
+it("loads the editor's saved, draft and inherited artwork concurrently and uses only a matching channel owner", async()=>{
+  mocks.identify.mockResolvedValue(824);
+  const started:string[]=[];
+  let initialReads:string[]|undefined;
+  mocks.db.mockReturnValue(createClient("https://testing.supabase.co","test",{global:{fetch:async(input)=>{
+    const url=new URL(String(input)), group=url.searchParams.get("block_type") || "channels";
+    started.push(group);
+    await new Promise(resolve=>setTimeout(resolve,5));
+    initialReads??=[...started];
+    if(group==="channels")return Response.json([{id:"own"}]);
+    if(group==="eq.hero")return Response.json([{owner_id:"other",payload:{imageUrl:"https://example.org/wrong.webp"}},
+      {owner_id:"own",payload:{imageUrl:"https://example.org/correct.webp"}}]);
+    return Response.json([]);
+  }}}));
+  const response=await getLiveCampaigns(endpoint+"/default-banner","GET",undefined,"&includeDraft=1");
+  expect(response.payload).toMatchObject({defaultBanner:{imageUrl:"https://example.org/correct.webp"}});
+  expect(initialReads).toEqual(expect.arrayContaining(["channels","eq.hero","eq.brand_default_banner","eq.brand_default_banner_draft"]));
+});
+
+it("rejects a product from the previous Shopify store on publish and rechecks saved products on resume",async()=>{
+  const id="e525eab6-4feb-4e05-a639-16b927acf909";
+  const productId="e525eab6-4feb-4e05-a639-16b927acf900";
+  const banner={destinationType:"product",productId};
+  const shop="coffee.myshopify.com";
+  const origin="https://coffee.example";
+  let source="https://old.myshopify.com/products/espresso";
+  const writes:string[]=[];
+  mocks.identify.mockResolvedValue(824);
+  mocks.authorizeWrite.mockResolvedValue(undefined);
+  const original=await vi.importActual<typeof import("../../src/api/card-outbound.js")>("../../src/api/card-outbound.js");
+  mocks.outbound.mockImplementation(original.cardOutbound);
+  mocks.db.mockReturnValue(createClient("https://testing.supabase.co","test",{global:{fetch:async(input,init)=>{
+    const url=new URL(String(input)),table=url.pathname.split("/").pop()!;
+    if(init?.method==="POST"){
+      writes.push(table);
+      return Response.json({id});
+    }
+    if(table==="customer_shopify_config")return Response.json([{shop_domain:shop}]);
+    if(table==="hommio_channel_content")return Response.json([{storefront_shop_domain:shop,storefront_origin:origin}]);
+    if(table==="hommio_tracking")return Response.json([{channel:"dtc",tag:"utm_source=coffee"}]);
+    if(table==="hommio_campaign")return Response.json([{sn_groups:[]}]);
+    if(table==="hommio_content_block")return Response.json([{payload:banner}]);
+    if(table==="hommio_product")return Response.json([{id:productId,external_id:"gid://shopify/Product/3",title:"Coffee",url:origin+"/products/espresso",quikr_source:source}]);
+    return Response.json([]);
+  }}}));
+  try{
+    const publish=()=>getLiveCampaigns(endpoint,"POST",{action:"publish",id,revision:1,data:{priority:2,banner}});
+    const resume=()=>getLiveCampaigns(endpoint,"POST",{action:"resume",id,revision:1});
+    expect((await publish()).status).toBe(400);
+    expect((await resume()).status).toBe(400);
+    expect(writes).toEqual([]);
+    source="https://"+shop+"/products/espresso";
+    expect((await resume()).status).toBe(200);
+  }finally{mocks.outbound.mockReset();}
+});

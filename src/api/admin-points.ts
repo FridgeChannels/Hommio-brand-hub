@@ -71,7 +71,7 @@ export async function handleAdminPointsApi(
           const { data, error } = await getSupabase().rpc("hommio_points_survey_rewards", { p_customer: customerId });
           if (error) throw error;
           json(res, 200, { surveyRewards: data });
-        } else json(res, 200, await readLivePoints(customerId, scope));
+        } else json(res, 200, await readLivePoints(customerId, scope, scope === "earning" && url.searchParams.get("visible") === "1"));
       } else if (req.method === "POST" && channel === "dtc") {
         await assertRequestCanWriteConfig(req, res);
         const body = await readJsonBody<Record<string, unknown>>(req, 32_000);
@@ -213,7 +213,7 @@ async function readPointsCoupons(customerId: number) {
   }));
 }
 
-async function readLivePoints(customerId: number, scope: string | null) {
+async function readLivePoints(customerId: number, scope: string | null, visibleOnly: boolean) {
   const db = getSupabase();
   const tokiRead = db.from("hommio_integration").select("status,secret_ref,toki_shop_domain").eq("customer_id", customerId).eq("provider", "toki").maybeSingle()
     .then(result => result);
@@ -234,7 +234,7 @@ async function readLivePoints(customerId: number, scope: string | null) {
     scope === "earning" ? undefined : tokiRead.then(({ data, error }) => error || data?.status === "ready" ? [] : readPointsCoupons(customerId)),
     tokiRead.then(({ data, error }) => error || !isTokiBound(data) ? null :
       db.rpc("hommio_toki_activity_status", { p_customer: customerId })),
-    tokiRead.then(({ data, error }) => error || data?.status === "ready" ? null :
+    visibleOnly ? null : tokiRead.then(({ data, error }) => error || data?.status === "ready" ? null :
       db.rpc("hommio_purchase_ready", { p_customer: customerId })),
   ]);
   if (definitions.error || settings.error || toki.error) throw definitions.error || settings.error || toki.error;
@@ -246,7 +246,8 @@ async function readLivePoints(customerId: number, scope: string | null) {
   const sync = delivery?.data as {rules:Record<string,string>;eventsToReview:number}|null|undefined;
   const catalog = (definitions.data ?? []).filter(action => tokiProgram || !action.toki_only);
   const catalogKeys = new Set(catalog.map(action => action.key));
-  const available = catalog.filter(action => action.active && action.key !== "first_subscription");
+  const available = catalog.filter(action => action.active && action.key !== "first_subscription" &&
+    (!visibleOnly || action.key !== "purchase_completed"));
   const unavailable = [...newActionLabels].filter(([key]) => !catalogKeys.has(key)).map(([key, label]) => ({
     key, label, unavailableReason: "Requires the new earning rules database update.",
   }));

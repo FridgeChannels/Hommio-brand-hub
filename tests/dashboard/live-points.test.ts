@@ -256,3 +256,14 @@ it("keeps the locked balance source without switching the sidebar back to Member
   expect(await read("dtc","GET",{},"redemption")).toMatchObject({status:200,result:{tokiConnected:false,coupons:[]}});
   expect(mocks.catalog).not.toHaveBeenCalled();
 });
+
+it("returns shopping limits without waiting on a hidden purchase check for the earning table only", async()=>{
+  extraActionDefinitions=[{key:"purchase_completed",label:"Purchase",active:true}];
+  const earning=await read("dtc","GET",{},"earning&visible=1");
+  expect(earning.result.actions).toContainEqual(expect.objectContaining({key:"add_shopping_item",maxCompletionsPerDay:2}));
+  expect(hits.some(url=>url.pathname.endsWith("/hommio_purchase_ready"))).toBe(false);
+  expect(earning.result.actions).not.toContainEqual(expect.objectContaining({key:"purchase_completed"}));
+  const full=await read("dtc","GET",{},"earning");
+  expect(full.result.actions).toContainEqual(expect.objectContaining({key:"purchase_completed"}));
+  expect(hits.some(url=>url.pathname.endsWith("/hommio_purchase_ready"))).toBe(true);
+});

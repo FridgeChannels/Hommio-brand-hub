@@ -242,6 +242,7 @@ table > thead > tr > :is(th,td){background-color:var(--table-header-background)}
 .hub-guidance>div>.icon{margin-top:2px;flex:none}
 .hub-guidance>.btn{max-width:100%;flex:none}
 .hub-guidance:only-child,.stack>.hub-guidance{margin-block:0}
+[data-product-guidance]{margin-bottom:var(--space-4)}
 :where(main,#overlay) p[role=alert]{color:var(--error)}
 .empty{text-align:center;padding:var(--space-10) var(--space-6);color:var(--muted)}.empty>svg{color:var(--quiet)}.empty h2{margin:var(--space-3) 0 5px;color:var(--ink)}.empty p{margin:0 0 var(--space-4)}
 .overlay{border:0;color:var(--ink);background:var(--surface);border-radius:var(--radius-xl);padding:0;width:min(var(--dialog-width),calc(100vw - 2 * var(--space-4)));max-height:min(90dvh,900px);box-shadow:var(--shadow)}

@@ -275,7 +275,7 @@
   function page(_path,q) {
     const channel=H.channel();
     if(live && liveState?.channel!==channel) {
-      liveState={channel,shortcuts:{},account:{},rewards:{}};
+      liveState={channel,shortcuts:{},account:{},rewards:{},catalog:{}};
       if(draft) closeEditor();
     }
     const ctx=context();
@@ -322,11 +322,19 @@
     const term=q.get('term');
     const missing=visibleRoutes.find(item=>item.canEdit&&!item.url&&(item.intent||item.kind!=='custom'));
     let guidance='';
-    if(live&&canEdit&&!errors.length&&liveState.shortcuts.value){
-      if(liveState.linkSaved){
+    if(live&&!errors.length&&liveState.shortcuts.value&&liveState.account.value){
+      const catalog=liveState.catalog.value;
+      if(canEdit&&liveState.linkSaved){
         guidance=H.guide('Link saved. Try the request as a customer.',H.hasComponentPreview?.()?
           button('Preview Quikr','qk-preview'):H.link('Preview','/brand/settings/preview'),'success');
-      }else if(missing){
+      }else if(catalog?.store==='disconnected'||catalog?.store==='attention'){
+        guidance=H.connectionGuide('shopify','enable product recommendations in Quikr',{
+          canWrite:canEdit,reconnect:catalog.store==='attention'});
+      }else if(catalog?.store==='connected'&&catalog.products===false){
+        guidance=canEdit?H.guide('Sync your Shopify products so Quikr can recommend them to customers.',
+          H.link('Sync products','/brand/resources/products',{variant:'primary'})):
+          H.guide('Ask your brand administrator to sync products for Quikr recommendations.');
+      }else if(canEdit&&missing){
         const toki=missing.kind==='toki';
         guidance=H.guide(toki?'Add your customer rewards page so Quikr can send members there.':
           'To offer “'+missing.name+'” in Quikr, add the page customers should open.',
@@ -404,6 +412,15 @@
     if(live) {
       read('shortcuts',()=>configurationRequest(H.channel()));
       read('account',H.readWorkspaceAccount);
+      if(liveState.channel==='dtc'){
+        // This optional hint must not block the intent editor or mark an unknown catalog as empty.
+        read('catalog',async()=>{
+          const response=await fetch('/api/admin/setup-status?view=checklist&channel=dtc&scope=product-guidance',
+            {credentials:'same-origin',cache:'no-store'}).catch(()=>null);
+          const result=response?.ok?await response.json().catch(()=>null):null;
+          return result?.channel==='dtc'?result:{};
+        });
+      }
       if(liveState.channel==='dtc' && liveState.account.value?.access?.canWriteConfig===true){
         read('rewards',H.readTokiRewards);
         syncRewardsDraft(liveState.rewards.value);

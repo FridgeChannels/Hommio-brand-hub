@@ -218,7 +218,7 @@ Me 的业务记录归属磁贴。Shopify 连接只补充本机账号资料，进
 
 左栏按 Orders、Resources、Magnets、Analytics、Settings 排列。S08 要求桌面和手机默认展开所有分组，每组独立收起；一级菜单标题、侧栏品牌标识和设置子导航都移除附加的小标题。Resources 包含 Products、Quikr、Survey、Community、Points、Rewards、Membership；Magnets 包含 Batches、Campaign、Preview & Publish；Analytics 使用现有指标库的七组；Settings 包含 Brand Identity、Integrations，授权、账号和 Tracking 从设置内进入。渠道约束沿用现有业务。旧页面的直接地址继续有效。
 
-Setup Status 是侧栏常驻入口。先检查当前销售渠道的连接，再列商品、券、箱子和已发布 Campaign。DTC 另列可选的 Loyalty 和 Recharge，后者指向 Quikr 手工链接。分别说明任务的影响与入口，样例、读取失败、已有箱子和已发布活动各自按可证明的事实显示。首次从首页进入 Integrations，回访保留原分析首页。Preview & Publish 可查看已保存的受众、时间、内容并进入已有发布编辑器；消费者模拟仍待单独交付；体验不做历史版本管理（D22）。
+Setup Status 是侧栏常驻入口。先检查当前销售渠道的连接，再列商品、券、箱子和已发布 Campaign。DTC 另列可选的 Loyalty。品牌可在 Quikr 填写订阅门户链接。分别说明任务的影响与入口，样例、读取失败、已有箱子和已发布活动各自按可证明的事实显示。首次从首页进入 Integrations，回访保留原分析首页。Preview & Publish 可查看已保存的受众、时间、内容并进入已有发布编辑器；消费者模拟仍待单独交付；体验不做历史版本管理（D22）。
 
 ## 后台加载性能
 
@@ -236,7 +236,7 @@ S07 覆盖当前 Brand Hub 的资源、Magnets、七个分析入口、设置、S
 
 品牌选中一个或多个箱子后，这些箱子里的 SN 在活动期间打开卡片，移动端看到的是这次 Campaign 的首屏、推荐商品和优惠。活动结束后回到默认内容。同一张卡上填写的购物清单记在这个 SN 上。社区内容用同一套字段展示。Quikr 把下单意图定位到品牌页面库里的候选页，用户选择后才进入。
 
-不在这一版：卡面预览、非官方评价抓取、沿用旧后台信息架构、对接 Recharge。按维度圈人、Toki 动作上报、Klaviyo 事件写入维度，按 `docs/brand-console-build-plan.md` 做。订阅、退订、跳过用品牌填写的固定地址。Amazon 渠道的 Connections 只列出 Amazon，不列出 Shopify、Klaviyo、Toki。
+不在这一版：卡面预览、非官方评价抓取、沿用旧后台信息架构。按维度圈人、Toki 动作上报、Klaviyo 事件写入维度，按 `docs/brand-console-build-plan.md` 做。订阅、退订、跳过用品牌填写的固定地址。Amazon 渠道的 Connections 只列出 Amazon，不列出 Shopify、Klaviyo、Toki。
 
 ## 可执行性
 
@@ -256,7 +256,7 @@ S07 覆盖当前 Brand Hub 的资源、Magnets、七个分析入口、设置、S
 | 优惠券同步字段 | Coupons 进来是清单。DTC 没接 Toki 时同步 Shopify，点开才写可用、库存和解锁；接了 Toki 后清单只显示 Toki，积分不在这里改。Amazon 同步 Coupon 促销，无积分 | 清单、解锁、来源分开。不把积分做成券上的一列 | **已应用到 fridgechannel。** Coupons 页读写三张表。还没有真实来源拉取。见下方 Coupons |
 | Community 书面授权后落库 | 邮件不入库。Hommio 打开该品牌 Community 后，品牌才能开关同步；默认为 Hommio 找好评，自选时才限定渠道和商品标签。评价只留 4–5 星且有正文；只挂上唯一对上的 `hommio_product`；页面读 `hommio_community_post` | 没打开、同步关闭、对不上唯一产品、或低于 4 星的内容不入库。抓取实现不在这一条里 | **开关和规则已定。邮件不落库。见下方 Community。不写抓取** |
 | Membership 的等级用于匹配 | 品牌接上 Toki 后能拿到等级和品牌在 Toki 的配置。持卡人登录并连接 Shopify 账号后，用这个账号向 Toki 确定他的当前等级和会员信息。Campaign 和问卷按这一档决定给谁。Actions 里这一档可以有自己的每次得分和最多得分 | 登录响应本身不带等级。用已连接的账号去 Toki 查。具体查询字段等 Toki 的 reference，在那之前不写猜测的查询 | **流程已确定。** 2026-12-01。见下方 Membership。不写向 Toki 取等级的查询，直到字段到来 |
-| Recharge 与 Toki 是否对接 | 磁卡只跳到品牌填写的固定地址时，不调用 Recharge。积分、会员等级和券来源仍要 Toki | 不对接 Recharge。不使用邮件魔法链接，也不读取订阅事实。Toki 继续按 Membership、Actions、Coupons 已定流程对接。向 Toki 取等级的查询仍等 reference | **不对接 Recharge，对接 Toki。** 2026-12-01。订阅、退订、跳过、换品、改频率用品牌在 Quikr 写的固定地址。认人靠浏览器里的店铺登录。Toki 没接时积分在 Hommio；接上后动作上报给 Toki，券改看来源。Shopify 与 Toki 都接上后，Campaign 和问卷才出现会员等级 |
+| Toki 是否对接 | 积分、会员等级和券来源仍要 Toki | Toki 继续按 Membership、Actions、Coupons 已定流程对接。向 Toki 取等级的查询仍等 reference | **对接 Toki。** 2026-12-01。订阅、退订、跳过、换品、改频率用品牌在 Quikr 写的固定地址。认人靠浏览器里的店铺登录。Toki 没接时积分在 Hommio；接上后动作上报给 Toki，券改看来源。Shopify 与 Toki 都接上后，Campaign 和问卷才出现会员等级 |
 
 2026-12-05 · DTC 固定订阅入口和自定义动作统一检查公开登录页。历史专属链接可由运营替换，消费卡及搜索资料停止使用对应地址，开通清单要求重新配置。见开发清单 F10。
 | Dashboard 指标的底数 | 归因金额只来自 Shopify 或 Amazon Attribution 的周期报告，粒度是品牌和渠道，不落到 SN。复购家庭由同一张卡先兑换券、再跳走来估算，不写进归因表。其余指标来自 `hommio_event` 或已有业务表。行为事件随动作写入，打开页面时现算。归因报告每天覆盖当月。样例同步写入同一批表 | 没有报告或事件时不显示 0。不用跳转次数填金额。不向 Toki 猜测积分合计 | **读取和样例同步已接上。** 2026-12-01。见 `docs/dashboard-metrics.md`。品牌后台已开发的页面改为读写库表，见 `docs/hommio-schema.md` 的「每个功能的读写」。真实的消费者埋点、Shopify 归因和 Amazon Attribution 导入还没接 |
@@ -890,7 +890,7 @@ Segment coupons 的原导航和分群表先接真实只读。按套餐选择 All
 
 ### Integrations 卡片操作跟随连接状态
 
-2026-12-03，按页面批注让正式集成总览在未连接时只给 Connect，在已连接时提供 Settings 及 Disconnect。沿用各服务的授权、权限和保存能力。Amazon 使用已有卖家停用流程，Recharge 的连接入口按现有未开通状态显示。
+2026-12-03，按页面批注让正式集成总览在未连接时只给 Connect，在已连接时提供 Settings 及 Disconnect。沿用各服务的授权、权限和保存能力。Amazon 使用已有卖家停用流程。
 
 ### Analytics 默认显示全部指标
 
@@ -1211,9 +1211,9 @@ F09/F10 正式发布可开发。绑定时核对 Toki 与 Shopify 同店和含价
 
 2026-12-07 · DS01 页面级返回统一返回当前标签页实际来页，恢复原查询和视图。直接打开且无后台来页时沿用对应入口。按开发清单验收 Membership、Integrations、资源编辑、预览及订单。
 
-### 2026-12-04 · Integrations 四卡片
+### 2026-12-04 · Integrations 条件设置（按 12 月 8 日与 21 日规格修订）
 
-依 F13 补充，将 DTC 的适用性和配置状态合并进 Loyalty Integration 与 Subscription Portal Link 两张卡。原配置、跳过、重新启用和错误恢复操作留在对应卡片，移除重复的 Setup preferences 区域。
+依 F13 补充，DTC 的会员适用性和配置状态合并进 Loyalty Integration。订阅门户链接由品牌在 Quikr 维护。原配置、跳过、重新启用和错误恢复操作留在对应卡片，移除重复的 Setup preferences 区域。
 
 按用户后续反馈，卡片主状态按授权或配置结果显示。直接进入配置，适用性操作只保留 Skip in setup 和 Resume setup。
 
@@ -1323,7 +1323,7 @@ Coupons 的 Source 列在 Shopify、Toki 名称前显示与导入菜单及 Integ
 
 ### 2026-12-04 · 全站服务商图标与名称
 
-Shopify、Toki、Klaviyo、Recharge 共用图标与名称，应用于品牌后台的服务商界面标识。范围及测试见开发清单。
+Shopify、Toki、Klaviyo 共用图标与名称，应用于品牌后台的服务商界面标识。范围及测试见开发清单。
 
 ### 2026-12-04 · 全站状态标签
 
@@ -1960,7 +1960,7 @@ Review import 沿用最新商品表格。来自 Shopify 的 Draft 行显示 Draf
 
 2026-12-08 · F05 Preview 下拉框默认样式（可开发）。Audience 和 Banner Draft 在默认状态及选项加载期间正常显示，读取失败时沿用禁用提示和重试。
 
-2026-12-08 · F13 Integrations 移除 Recharge 卡片（可开发）。正式 DTC 总览展示 Shopify、Toki 和 Klaviyo。订阅任务和配置继续从 Setup Status、Quikr 进入。
+2026-12-08 · F13 Integrations 移除订阅门户卡片（可开发）。正式 DTC 总览展示 Shopify、Toki 和 Klaviyo。订阅任务和配置继续从 Setup Status、Quikr 进入。
 
 2026-12-08 · F13 Integrations 连接状态旁三点菜单（可开发）。已连接的集成卡片将菜单改成三点图标，放到状态标签右侧，沿用菜单命令和直接连接动作。
 
@@ -2616,3 +2616,39 @@ P1-SYNC · 可开发。Hommio 首店重新连接 Klaviyo 时在原读取范围�
 - 2026-12-21 · F14 / P1-OPS 可开发。按用户反馈，取代 Banner 列表预读 Klaviyo 的旧行为。正常页面不初始化或轮询 AI 任务，未绑定时不得请求 Klaviyo 活动，已绑定时点击导入再读，保留手动创建和原有导入权限校验。连同 613a50a 的 D05 英文批次说明回归后发布。
 
 - 2026-12-21 · F14 / D05 / P1-OPS 已实现、专项测试通过、已发布。线上文件核对完成，真实账号导入未执行。
+
+2026-12-21 · F09/F10（可开发）。当前积分门槛为 0 且可领取的券自动显示在消费者 Available，显式领取后显示实际券码；正门槛券继续在 Earn points。
+
+2026-12-21 · S06 按账号连接状态引导（可开发）。按开发清单扩展 12 月 18 日首次使用指引，覆盖 Analytics、Brand identity、两渠道商品、Shopify 券、Membership、Quikr 商品推荐及 Banner 的授权导入。复用现有连接与目录检查，补充 Quikr 轻量只读判断，不改实际绑定、同步或发券规则。
+同项覆盖 Shopify 设置连接按钮禁用时的下一步说明，以及重复查询、提示间距和迟到的状态刷新。
+同项首屏限 Analytics 原有 Active Household 首个读数优先展示，保留完整报表、统计口径及现有错误处理。
+同项 S06 仅统一设置清单的 Toki 绑定显示判断并保护 Amazon 商品搜索，不更改奖励来源、授权或领取。
+
+2026-12-21 · D05（可开发）。批次详情 Overview 五个角标和 Cards 的 Card ID 提示使用清晰的英文业务解释，移除库表和字段名，取代 12 月 7 日显示库表来源的约定。
+
+### 2026-12-21 · S06 / D05 / F14 / F10 已购磁贴基础复购 · 可开发
+以开发清单同日条目及用户批注为准。优惠券和活动自选，批次分开显示履约、登记及体验。保留购买目的地及 Banner 生效检查、DTC Setup 与看板。Shopify 主域校验、UTM 和 Community 书面授权流程沿用远程版本。数据库报错、AI 503、个性化及其他反馈暂缓。
+2026-12-21 · 同日基础复购补充。按同一批注，优惠券不强制和批次体验包括 Amazon 已购卡。更换 DTC 首页集合属于购买目的地正式生效。仅覆盖对应的出站验证、清单、看板、批次与测试，不更改 Amazon 归因配置。
+2026-12-21 · F14 允许未完成购买链接保存为草稿，包括默认 Banner；线上 Save 仍必须通过消费者校验。
+
+2026-12-21 · 本地已实现本轮基础复购调整，实测见同日功能变更记录。真实品牌耗时不稳定、Shopify 真实绑定及实卡购买仍待验，未部署。
+
+### 2026-12-21 · F09 Shopify 导入有效性与购物清单积分频次（可开发）
+
+按开发清单落实两条批注。Shopify 导入弹窗按状态与时间默认筛选 Active，历史可查，前后端阻止无效新导入。Points 购物清单按默认值和已保存次数展示每日奖励频次。保留库存历史、品牌自定义次数、既有发分与 Toki 归属。验收范围及首屏字段见开发清单同名项。
+
+同项首屏（可开发）。只优化积分获取页可见规则和直达 Shopify 导入弹窗的读取顺序。保留完整积分接口、授权、关闭弹窗及原页回读。
+
+### 2026-12-21 · F13 移除未开展的订阅平台集成（可开发）
+
+按用户要求及开发清单同名项，覆盖正式页、样例、工具、专属状态、旧入口、文档、数据库允许列表和关联验证。保留普通链接、调研维度和其他账号集成。仅本机实现与验证，不删除历史业务数据。
+
+同项包含 Quikr 手工订阅与退订链接的独立匹配，并验证新建库和旧库升级。
+
+同项 Quikr 链接校验按通用门户地址与令牌判断，避免移除专属路径后放开个人链接（可开发）。
+
+同项兼容缺失来源的旧草稿和旧设置请求，不能让已移除的连接再次出现（可开发）。
+
+### 2026-12-21 · 合入 main 时的例外
+
+按开发清单同日修订，UTM 代码和 Community 开通申请逻辑采用提交时最新的 origin/main。提交前重新获取远程，逐项核对暂存的差异，排除本地新增的同类逻辑，验证其他功能仍可用。该约定只适用于这两处。

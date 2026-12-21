@@ -66,10 +66,9 @@
     shopping_ingredient: ['Shopping list ingredient',['Oat milk','Coffee','Cinnamon'],'Hommio'],
     fridge_zone: ['Fridge zone',['Top shelf','Middle shelf','Door'],'Hommio'],
     klaviyo_opened_email: ['Opened email',['Yes','No'],'Klaviyo'],
-    membership_tier: ['Membership tier', ['Member','Regular','Insider'], 'Toki / Loyalty'],
-    plan: ['Subscription', ['Active subscriber','One-time buyer'], 'Recharge']
+    membership_tier: ['Membership tier', ['Member','Regular','Insider'], 'Toki / Loyalty']
   };
-  const provider = {'Toki / Loyalty':'toki',Klaviyo:'klaviyo',Recharge:'recharge'};
+  const provider = {'Toki / Loyalty':'toki',Klaviyo:'klaviyo'};
   // Keep V1.1 drafts that stored the shorter tier key readable without listing the dimension twice.
   Object.defineProperty(attrs,'tier',{value:attrs.membership_tier});
   function available(key) {
@@ -93,8 +92,7 @@
         engagement:attrs.engagement[1][Math.floor(j/3)%3], klaviyo_opened_email:attrs.klaviyo_opened_email[1][j%2],
         membership_tier:j%4===3?null:attrs.membership_tier[1][Math.floor(j/4)%3],
         city:attrs.city[1][j%3],shopping_ingredient:attrs.shopping_ingredient[1][Math.floor(j/4)%3],
-        fridge_zone:attrs.fridge_zone[1][j%3],
-        plan:attrs.plan[1][j%4===0?0:1]});
+        fridge_zone:attrs.fridge_zone[1][j%3]});
     }
   }
   let defaultCapacity=1000;
@@ -155,7 +153,8 @@
       for(const box of associated){
         boxes.push(box);
         batchIds.push(box.id);
-        ordersByBatch[box.id]={...order,batch:box.id,boxCode:box.code,boxCreatedAt:box.createdAt,quantity:box.serials.length};
+        ordersByBatch[box.id]={...order,batch:box.id,boxCode:box.code,boxCreatedAt:box.createdAt,
+          quantity:box.serials.length,expected:box.expectedQuantity??(associated.length===1?order.quantity:null)};
         for(const sn of box.serials){
           households.push({id:sn,sn,card:sn,batch:box.id,live:true});
           serials.set(sn.trim().toUpperCase(),box);
@@ -443,7 +442,7 @@
   H.magnetBatchOptions = () => boxes.map(box=>({id:box.id,name:box.order.template}));
   H.magnetBatchForSerial = sn => serials.get(sn)?.id;
   H.batchConfigurationPath = batchConfigurationPath;
-  const batchSummaries = () => batchIds.map(id=>({id,name:ordersByBatch[id].template,quantity:ordersByBatch[id].quantity,status:batch(id).published?'Published':'Needs configuration'}));
+  const batchSummaries = () => batchIds.map(id=>({id,name:ordersByBatch[id].template,quantity:ordersByBatch[id].quantity,status:liveFulfillment?registration(ordersByBatch[id]):batch(id).published?'Published':'Needs configuration'}));
   H.publicationEntries = scope => scope==='batches' ? batchSummaries() : campaigns();
   H.magnetSummary = () => ({
     orders:clone(orders),
@@ -1321,9 +1320,10 @@
       if(selectedOrder)return orderBatchesHeading(selectedOrder)+packingView(selectedOrder,query.get('batch')||query.get('box')||'');
       const needle=getFilters('batches').query.trim().toUpperCase();
       const match=serials.get(needle);
-      const summaries=H.magnetSummary().batches.map(b=>batchDraft(b.id)?{...b,status:'Draft'}:b);
+      const summaries=liveFulfillment?batchSummaries():H.magnetSummary().batches.map(b=>batchDraft(b.id)?{...b,status:'Draft'}:b);
       const rows=filterRows('batches',summaries,b=>
         [b.id,b.name,ordersByBatch[b.id].id,ordersByBatch[b.id].boxCode,match?.id===b.id ? needle : ''].join(' '));
+      if(liveFulfillment)return liveBatchDirectory(rows);
       return H.head({title:'Batches',...listControls('batches')})+'<section class="panel mx-batch-directory">'+
         (rows.length ? table([
           ['Batch ID','The unique identifier of this fulfillment batch. Select it to view the batch.'],
@@ -1373,26 +1373,70 @@
       panel('Default experience',error+experienceEditor(false,multiple?ids:null));
   }
   const batchOverviewHelp={
-    'Batch ID':'The reference number used to identify this batch.',
+    'Batch ID':'The printed box code, or the batch reference if there is no box code.',
     'Related order':'The order this batch is part of. Select the order number to view it.',
     'Quantity':'The number of magnets registered in this batch.',
-    'Batch status':'Shows the order’s production and delivery progress. All batches in the same order share this status. If no status has been recorded, it shows Design In Progress.',
-    'Configuration status':'Configured means at least one magnet has been registered in this batch. Draft means no magnets have been registered yet.',
+    'Fulfillment':'The production and delivery stage of the related order.',
+    'Registration':'Registered serial numbers compared with the expected quantity when it is known. Box capacity is not used.',
+    'Experience':'Checks whether registered cards can reach the store. Confirm a physical sample separately in Setup.',
   };
+  function registration(order){
+    if(!order.quantity)return 'Not registered';
+    if(!Number.isSafeInteger(order.expected)||order.expected<=0)return number(order.quantity)+' registered';
+    if(order.quantity>order.expected)return 'Check quantity';
+    return order.quantity===order.expected?'Registered':'Partially registered';
+  }
+  function experience(order){
+    if(!order.quantity)return badge('Awaiting registration');
+    return '<span data-batch-experience>'+badge('Checking…')+'</span>';
+  }
+  function liveBatchDirectory(rows){
+    const action=link('Open Checklist','/brand/setup-status');
+    return H.head({title:'Batches',...listControls('batches',{action})})+'<section class="panel mx-batch-directory">'+
+      (rows.length?table(Object.entries(batchOverviewHelp),rows.map(row=>{
+        const order=ordersByBatch[row.id], detail=batchDetailPath(row.id);
+        return tr([route(order.boxCode||row.id,detail),route(order.id,ordersPath+'/'+encodeURIComponent(order.id)),
+          number(order.quantity),badge(order.status||'Unknown'),badge(registration(order)),experience(order)],detail,true);
+      }).join('')):noResults('batches'))+H.listFooter(rows.length,'batch',{plural:'batches'})+'</section>';
+  }
+  let experienceRead;
+  H.afterRender(()=>{
+    const nodes=document.querySelectorAll('[data-batch-experience]');
+    if(!nodes.length)return;
+    const channel=H.channel();
+    if(experienceRead?.channel!==channel){
+      const request=fetch('/api/admin/setup-status?view=checklist&channel='+channel+'&readiness=1&scope=experience',
+        {credentials:'same-origin',cache:'no-store'}).then(response=>response.ok?response.json():null)
+        .then(data=>data?.experienceReady).catch(()=>null);
+      experienceRead={channel,request};
+      request.finally(()=>{if(experienceRead?.request===request)experienceRead=null;});
+    }
+    experienceRead.request.then(ready=>{
+      if(channel!==H.channel())return;
+      for(const node of nodes)if(node.isConnected){
+        node.innerHTML=ready===true?badge('Ready','green'):ready===false?badge('Needs attention','amber'):badge('Could not verify','amber');
+      }
+    });
+  });
   function batchDetail() {
     if(ui.editing) return batchConfiguration([ui.batchId]);
     const o=orderFor();
     const quantity=number(o.quantity)+(o.quantity===1?' magnet':' magnets');
     const source=o.live?'':mock('The batch identifier, template, order and quantity are sample fulfillment data.');
-    const head=H.head({crumb:'Magnets / Batches / '+o.batch,title:o.batch,desc:quantity,actions:source})+batchTabs(ui.tab);
+    const displayId=o.boxCode||o.batch;
+    const head=H.head({crumb:'Magnets / Batches / '+displayId,title:displayId,desc:quantity,actions:source})+batchTabs(ui.tab);
     if(ui.tab==='Cards') return head+cardsTab();
-    const b=batch(ui.batchId);
     const setup=liveFulfillment && o.quantity && H.setup?.capture('batch');
     const action=setup?btn('Confirm distribution','mx-setup-batch','data-id="'+h(o.batch)+'"','primary'):'';
     const setupError=setup?'<p class="res-error" data-batch-setup-error role="alert" hidden></p>':'';
-    return head+panel('Batch overview',dl([['Batch ID',o.batch],['Related order',route(o.id,ordersPath+'/'+o.id)],
-      ['Quantity',quantity],['Batch status',badge(o.status)],['Configuration status',badge(liveFulfillment?(o.quantity?'Configured':'Draft'):b.published?'Published':'Needs configuration')]],
-      liveFulfillment?batchOverviewHelp:undefined)+setupError,action);
+    const fields=[['Batch ID',h(displayId)],['Related order',route(o.id,ordersPath+'/'+encodeURIComponent(o.id))],['Quantity',quantity]];
+    if(liveFulfillment){
+      fields.push(['Fulfillment',badge(o.status||'Unknown')],['Registration',badge(registration(o))],['Experience',experience(o)]);
+      return head+panel('Batch overview',dl(fields,batchOverviewHelp)+setupError,
+        action||link('Open Checklist','/brand/setup-status'));
+    }
+    fields.push(['Batch status',badge(o.status)],['Configuration status',badge(batch(ui.batchId).published?'Published':'Needs configuration')]);
+    return head+panel('Batch overview',dl(fields));
   }
   H.action('mx-setup-batch',async el=>{
     const setup=H.setup?.capture('batch');
@@ -1494,10 +1538,9 @@
     // A stored Klaviyo OAuth grant can refresh its expired access token in campaignReader.
     if(['connected','refresh_required'].includes(klaviyo)&&shopify==='connected')return true;
     sourceRead=null;
-    const missing=klaviyo==='disconnected'?'Klaviyo':shopify==='disconnected'?'Shopify':'';
+    const missing=shopify==='disconnected'?'Shopify':klaviyo==='disconnected'?'Klaviyo':'';
     const close=btn('Close','mx-close');
-    if(missing)H.dialog('Connect your store','<p>Connect '+missing+' to import a Klaviyo campaign.</p>',
-      close+link('Connect '+missing,'/brand/settings/integrations/'+missing.toLowerCase(),'primary'));
+    if(missing)H.dialog('Connect your store',H.connectionGuide(missing.toLowerCase(),'import a Klaviyo campaign',{canWrite:true}),close);
     else H.dialog('Connection unavailable','<p role="alert">We couldn’t check your store connections.</p>',
       close+btn('Try again','mx-klaviyo-sources','data-refresh="true"'));
     return false;
@@ -1513,8 +1556,29 @@
       if(!await canImportSource(current))return;
       const {campaigns}=await readKlaviyoSources(refresh);
       if(current()) H.dialog(title,klaviyoChooser(campaigns),btn('Refresh','mx-klaviyo-sources','data-refresh="true"','ghost')+close);
-    } catch(error) { if(current()) H.dialog('Campaigns unavailable','<p role="alert">'+h(error.message)+'</p>',close+
-        (error.status===409&&canWriteBannerConfig()?btn('Authorize Klaviyo','mx-klaviyo-authorize'):'')); }
+    } catch(error) {
+      if(!current())return;
+      if(error.status===409){
+        const facts=await H.readProviderFacts().catch(()=>({}));
+        if(!current())return;
+        const provider=facts.shopify?.status==='connected'?'klaviyo':'shopify';
+        const status=facts[provider]?.status;
+        const canWrite=canWriteBannerConfig();
+        if(status==='disconnected'||(provider==='shopify'&&status==='refresh_required')){
+          const purpose=provider==='shopify'?'import a Banner from Klaviyo':'import a Banner and its audience segments';
+          H.dialog('Import from Klaviyo',H.connectionGuide(provider,purpose,{canWrite,reconnect:status==='refresh_required'}),close);
+          return;
+        }
+        if(provider==='klaviyo'&&['connected','refresh_required'].includes(status)){
+          const message=canWrite?error.message:'Ask your brand administrator to check the Klaviyo connection.';
+          const action=canWrite?btn('Reconnect Klaviyo','mx-klaviyo-authorize','','primary'):'';
+          H.dialog('Import from Klaviyo',H.guide(message,action),close);
+          return;
+        }
+      }
+      H.dialog('Import unavailable','<p role="alert">'+h(error.message)+'</p>',
+        btn('Try again','mx-klaviyo-sources','data-refresh="true"')+close);
+    }
   });
   H.action('mx-klaviyo-authorize',async el=>{
     el.disabled=true;
@@ -1857,7 +1921,7 @@
     H.toast('Draft saved.');
   }
   function sourceStatus() {
-    return [['Hommio Behavioral Data',true],['Klaviyo',available('engagement')],['Toki / Loyalty',available('membership_tier')],['Recharge',available('plan')],['Other authorized sources',false]];
+    return [['Hommio Behavioral Data',true],['Klaviyo',available('engagement')],['Toki / Loyalty',available('membership_tier')],['Other authorized sources',false]];
   }
   function liveConditionValue(rule) {
     return rule.attr==='batch'?(liveCampaign.options?.batches?.find(b=>b.id===rule.val)?.label||rule.val):rule.val;
@@ -1905,14 +1969,17 @@
     const selector=c.conditions.map((r,i)=>{
       const selectedAttr=r.attr==='tier'?'membership_tier':r.attr;
       const options=Object.entries(attrs).filter(([k])=>available(k)||k===selectedAttr).map(([k,v])=>[k,v[0]]);
-      const source=attrs[selectedAttr][2];
+      const definition=Object.hasOwn(attrs,selectedAttr)?attrs[selectedAttr]:null;
+      if(!definition)options.unshift([selectedAttr,'Choose a filter']);
+      const source=definition?definition[2]:'Unavailable filter';
       const sourceId='mx-attribute-source-'+i;
       const attribute='<label class="field"><span>Filter by <span aria-hidden="true">·</span> <small class="muted" id="'+sourceId+'">'+
         H.providerText(source==='Hommio'?'Hommio behavioral data':source)+'</small></span>'+
         select(options,selectedAttr,'aria-label="Filter by" aria-describedby="'+sourceId+'" data-change="mx-rule" data-index="'+i+'" data-key="attr"')+'</label>';
       return '<div class="mx-condition">'+attribute+
-        field('Condition',select(['is','is not'],r.op,'data-change="mx-rule" data-key="op" data-index="'+i+'"'))+
-        field('Value',select(attrs[r.attr][1],r.val,'data-change="mx-rule" data-key="val" data-index="'+i+'"'))+
+        (definition?field('Condition',select(['is','is not'],r.op,'data-change="mx-rule" data-key="op" data-index="'+i+'"'))+
+          field('Value',select(definition[1],r.val,'data-change="mx-rule" data-key="val" data-index="'+i+'"')):
+          '<p class="muted">Choose another filter to match households.</p>')+
         btn('Remove','mx-rule-remove','aria-label="Remove condition '+(i+1)+'" data-index="'+i+'" '+(c.conditions.length===1?'disabled':''),'ghost')+'</div>';
     }).join('');
     return '<div class="mx-builder">'+panel('Household conditions',
@@ -2241,7 +2308,10 @@
     const c=defaultCreative.draft,editor=bannerEditor();
     return H.head({title:'Default Banner',back:H.backLink('Back to banners',campaignsPath),
       preview:{action:'mx-default-preview',attrs:{disabled:Boolean(editor.busy||editor.candidate)}}})+
+      (defaultCreative.savedDraft?'<div class="mx-default-draft" role="status">Editing a saved draft. Only Save changes the live Banner. '+
+        btn('Use live version','mx-default-live',editor.busy?'disabled':'','ghost')+'</div>':'')+
       creative(c)+'<div class="mx-wizard-foot">'+btn('Cancel','mx-default-cancel',editor.busy?'disabled':'','ghost')+
+      btn('Save draft','mx-default-draft',editor.busy||editor.candidate?'disabled':'')+
       btn('Save','mx-default-save',editor.busy||editor.candidate||creativeError(c)?'disabled':'','primary')+'</div>';
   });
   H.afterRender(()=>{
@@ -2255,7 +2325,11 @@
     if(!document.querySelector('[data-default-creative-load]')||defaultCreative.pending)return;
     const state=defaultCreative;
     state.pending=true;
-    void campaignRead('/default-banner').then(({defaultBanner})=>createDefaultDraft(state,defaultBanner))
+    void campaignRead('/default-banner',undefined,{includeDraft:1}).then(({defaultBanner,draft})=>{
+      state.live=defaultBanner;
+      state.savedDraft=Boolean(draft);
+      createDefaultDraft(state,draft||defaultBanner);
+    })
       .catch(error=>{state.error=error.message;})
       .finally(()=>{state.pending=false;if(editingDefault()&&defaultCreative===state)H.render();});
   });
@@ -2269,13 +2343,29 @@
     H.openExperiencePreview({mode:'draft',label:'Default Banner',banner:{title:c.name,imageUrl:c.bannerArtwork,
       alt:c.bannerAlt,background:c.bannerBackground,ctaLabel:bannerActionLabel(c.bannerCta)}},true);
   });
-  H.action('mx-default-save',()=>{
+  H.action('mx-default-live',()=>{
+    const state=defaultCreative;
+    state.savedDraft=false;
+    ui.bannerEdit=null;
+    createDefaultDraft(state,state.live);
+    H.render();
+  });
+  H.action('mx-default-draft',()=>saveDefault(true));
+  H.action('mx-default-save',()=>saveDefault(false));
+  function saveDefault(asDraft){
     const c=creativeDraft(),state=defaultCreative;
-    if(creativeError(c)||bannerEditor().candidate||!canWriteBannerConfig())return;
-    void workOnCreative('Saving Default Banner…',async()=>{
-      const {defaultBanner}=await campaignRead('/default-banner',{updatedAt:state.updatedAt,imageUrl:c.bannerArtwork,
-        background:c.bannerBackground,ctaLabel:bannerActionLabel(c.bannerCta),destinationType:destinationType(c),
+    if((!asDraft&&creativeError(c))||bannerEditor().candidate||!canWriteBannerConfig())return;
+    void workOnCreative(asDraft?'Saving draft…':'Saving Default Banner…',async()=>{
+      const {defaultBanner,draft}=await campaignRead('/default-banner',{...(asDraft&&{action:'draft'}),
+        updatedAt:state.updatedAt,imageUrl:c.bannerArtwork,background:c.bannerBackground,
+        ctaLabel:bannerActionLabel(c.bannerCta),destinationType:destinationType(c),
         productId:c.productId,url:(c.bannerUrl||'').trim()},{channel:state.channel});
+      if(asDraft){
+        if(!draft?.imageUrl)throw new Error('Could not save the draft.');
+        state.savedDraft=true;
+        if(defaultCreative===state)H.toast('Draft saved. The live Banner is unchanged.');
+        return;
+      }
       if(!defaultBanner?.imageUrl)throw new Error('Could not save the Default Banner.');
       if(H.channel()===state.channel&&liveCampaign.data?.bannerList)liveCampaign.data.defaultBanner=defaultBanner;
       if(!editingDefault()||defaultCreative!==state)return;
@@ -2283,7 +2373,7 @@
       document.querySelector('.hub-actions:has([data-do="mx-default-replace"]) > [data-do="shell-actions"]')?.focus({preventScroll:true});
       H.toast('Default Banner saved.');
     });
-  });
+  }
 
   function creative(c) {
     const editor=bannerEditor(), candidate=editor.candidate;

@@ -2,7 +2,7 @@ import { readDashboard } from "../lib/page-data.js";
 import { QuikrShortcuts } from "./quikr-shortcuts.jsx";
 // Quikr for the logged-in FridgeChannel Admin.
 // Candidates come from the Hommio guide, the catalog, a published campaign for a card, and brand links.
-// A search never leaves this page. The admin connection does not cancel a subscription.
+// A search never leaves this page. Customers use the brand’s own links to manage subscriptions.
 const { useState: useStateBrandQuikr, useEffect: useEffectBrandQuikr } = React;
 
 function quikrPurposeLabel(purpose) {
@@ -110,8 +110,6 @@ function BrandQuikrPage({ channel = "dtc", readOnly = false }) {
           channel,
           text,
           sn: serial.trim(),
-          customerLoggedIn: false,
-          customerScope: false,
         }),
       });
       const body = await res.json().catch(() => ({}));

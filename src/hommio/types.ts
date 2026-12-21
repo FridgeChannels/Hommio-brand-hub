@@ -80,7 +80,6 @@ export type Integrations = {
   shopify: IntegrationState;
   klaviyo: IntegrationState;
   toki: IntegrationState;
-  recharge: IntegrationState;
 };
 
 export type HommioState = {

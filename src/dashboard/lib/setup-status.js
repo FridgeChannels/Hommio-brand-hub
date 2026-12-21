@@ -25,7 +25,6 @@ export function setupTasks(channel, facts) {
       empty: "Product recommendations need a catalog.",
     }),
     ...(amazon ? [] : [
-      { label: "Recharge Connection", status: "Link only", section: "quikr", impact: "Add a subscription URL in Quikr to direct customers to your portal." },
       connectionTask("Loyalty Integration", facts.loyalty, "toki", "Tier-based membership requires Shopify and Toki."),
     ]),
     catalogTask("Rewards Import", facts.rewards, "discounts", {

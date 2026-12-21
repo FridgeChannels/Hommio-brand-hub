@@ -212,7 +212,7 @@
     return '<button type="button" class="'+controlClass(o)+'" data-do="'+h(action)+'"'+busy+' '+controlAttrs(label,o)+'>'+controlContent(label,o)+'</button>';
   }
   function providerText(value){
-    return h(value).replace(/\b(Shopify|Toki|Klaviyo|Recharge)\b/g,name=>{
+    return h(value).replace(/\b(Shopify|Toki|Klaviyo)\b/g,name=>{
       const logo=window.Hub?.providerLogo?.(name);
       return logo?'<span class="provider-label">'+logo+'<span>'+name+'</span></span>':name;
     });
@@ -547,18 +547,72 @@
   const groupOpen=new Map();
   let tokiBound, tokiNavigationRead;
   H.tokiBound=()=>tokiBound;
-  H.guide=(message,action='',tone='info')=>{
-    if(!hostedWorkspace||currentChannel!=='dtc')return '';
+  function notice(message,action='',tone='info',title=''){
+    if(!hostedWorkspace)return '';
     return '<div class="ui-notice hub-guidance '+tone+'" role="status">'+
-      '<div>'+icon(tone==='success'?'check':'info',16)+'<span>'+h(message)+'</span></div>'+action+'</div>';
+      '<div>'+icon(tone==='success'?'check':'info',16)+'<span>'+
+      (title?'<strong>'+h(title)+'</strong><br>':'')+h(message)+'</span></div>'+action+'</div>';
+  }
+  H.guide=(...args)=>currentChannel==='dtc'?notice(...args):'';
+  H.syncGuide=(message,action)=>notice(message,action);
+  const providerNames={shopify:'Shopify',amazon:'Amazon',klaviyo:'Klaviyo',toki:'Toki'};
+  H.connectionGuide=(provider,purpose,{canWrite,reconnect=false,path,title}={})=>{
+    const name=providerNames[provider];
+    const account={shopify:'your Shopify store',amazon:'your Amazon seller account'}[provider]||name;
+    const verb=reconnect?'Reconnect':'Connect';
+    const message=canWrite?verb+' '+account+' to '+purpose+'.':
+      'Ask your brand administrator to '+verb.toLowerCase()+' '+account+' so you can '+purpose+'.';
+    const action=canWrite?link(verb+' '+name,path||'/brand/settings/integrations/'+provider,{variant:'primary',provider}):'';
+    return notice(message,action,'info',title);
+  };
+  H.readProviderFacts=async(provider)=>{
+    const channel=currentChannel;
+    const url='/api/admin/integration-status?'+(provider?'provider='+provider+'&':'')+'channel='+channel;
+    const early=window.takeInitialBrandRead?.(url);
+    const response=(early&&await early)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
+    if(!response.ok)throw Error(loadError('account connections'));
+    const result=await response.json();
+    if(result.channel&&result.channel!==channel)throw Error(loadError('account connections'));
+    return result.providers||{};
   };
   H.setTokiBinding=bound=>{
     if(typeof bound!=='boolean'||tokiBound===bound)return;
     tokiBound=bound;
     if(hostedWorkspace&&currentChannel==='dtc')renderSidebar();
   };
+  let overviewRead;
   H.afterRender(({path})=>{
-    if(!hostedWorkspace||currentChannel!=='dtc'||tokiBound!==undefined||tokiNavigationRead||path==='/brand/resources/points')return;
+    const target=document.querySelector('[data-account-guidance]');
+    if(!target)overviewRead=null;
+    else {
+      // Reuse the read across the page's loading and loaded renders, never across visits.
+      if(overviewRead?.path!==path){
+        overviewRead={path,pending:Promise.all([H.readProviderFacts(),H.readWorkspaceAccount()])};
+      }
+      overviewRead.pending.then(([facts,account])=>{
+        if(!target.isConnected||!account)return;
+        const dtc=currentChannel==='dtc';
+        const required=dtc?['shopify','klaviyo','toki']:['amazon'];
+        const status=facts.toki?.status;
+        if(dtc&&['disconnected','connected','refresh_required'].includes(status))H.setTokiBinding(status!=='disconnected');
+        if(!required.every(id=>facts[id]?.status==='disconnected'))return;
+        const canWrite=account.access?.canWriteConfig===true;
+        const message=!canWrite?'Ask your brand administrator to connect an account in Settings → Integrations.':
+          dtc?'Connect Shopify in Settings → Integrations to sync products. Coupons are optional.':
+            'Connect your Amazon seller account in Settings → Integrations to sync products.';
+        target.innerHTML=notice(message,canWrite?link('Go to Integrations','/brand/settings/integrations',{variant:'primary'}):'','info','No accounts connected yet');
+        target.hidden=false;
+      }).catch(()=>{}).finally(()=>{
+        // Keep the existing setup checklist when the connection check is inconclusive.
+        if(!target.isConnected||!target.hidden)return;
+        const suggestions=document.querySelector('[data-analytics-suggestions]');
+        if(suggestions)suggestions.hidden=false;
+        if(path==='/brand/analytics')H.setup?.paintDashboard();
+      });
+      return;
+    }
+    if(!hostedWorkspace||currentChannel!=='dtc'||tokiBound!==undefined||tokiNavigationRead||
+      path==='/brand/resources/points'||path==='/brand/resources/membership')return;
     tokiNavigationRead=fetch('/api/admin/integration-status?provider=toki&channel=dtc',{credentials:'same-origin',cache:'no-store'})
       .then(response=>response.ok?response.json():null)
       .then(result=>{

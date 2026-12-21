@@ -54,7 +54,7 @@ function renderState(state) {
   document.getElementById("order").innerHTML = "<h2>订单 " + state.order.id + "</h2>" + state.order.boxes.map((box) =>
     "<p>" + box.code + " · " + box.capacity + " 张 · " + box.sns.join("、") + "</p>"
   ).join("");
-  const names = { shopify: "Shopify", klaviyo: "Klaviyo", toki: "Toki", recharge: "Recharge" };
+  const names = { shopify: "Shopify", klaviyo: "Klaviyo", toki: "Toki" };
   document.getElementById("settings").innerHTML = "<h2>" + state.brand.name + "</h2><p>官网 " + state.brand.website + "</p>" +
     Object.entries(state.integrations).map(([key, value]) => "<p>" + names[key] + "：" + (value === "connected" ? "已连接" : "未连接") + "</p>").join("");
   document.getElementById("community").innerHTML = "<h2>社区</h2>" + state.posts.map((post) =>

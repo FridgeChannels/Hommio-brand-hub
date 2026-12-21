@@ -16,6 +16,7 @@
     monthly_nfc_goal:'Four recorded openings in December 2026. From January 2027, open on four different Eastern Time days each month.',
     click_recommended_product:'Once per recommended product per card per day (Eastern Time)',
     claim_coupon:'When the card receives a new coupon',
+    add_shopping_item:'Each item name earns points at most once per day per card, even after removal and re-adding. The daily limit resets at midnight Eastern Time.',
     purchase_cta_click:'Once per product per card per day (Eastern Time)',
     purchase_completed:'Paid order for an eligible Shopify product from this magnet. Once per order, with points reversed after cancellation or an ineligible refund.',
     complete_recipe:'Five seconds on a recipe, once per recipe per card',
@@ -252,6 +253,14 @@
     return null;
   }
 
+  function dailyLimitLabel(key,count) {
+    if(key==='add_shopping_item'){
+      const times=count==null||count===1?'Once':count+' times';
+      return times+' per day, per '+(draft.mode===loyalty?'member':'magnet');
+    }
+    return count==null?'No limit':count+(count===1?' time per day':' times per day');
+  }
+
   function actionSyncStatus(row) {
     const label=hostedPoints&&draft.mode===loyalty&&tokiSyncLabels[row.tokiSync];
     return label?'<small>'+h(label)+'</small>':'';
@@ -319,9 +328,12 @@
     const points=survey?surveyPointsLink():editing?input('value','Points'):external?
       link('Toki settings',providerSettingsPath('toki'),{variant:'link'}):row.value==null?'—':'+'+h(row.value);
     const fixed=fixedActionFrequency(row.actionKey);
+    const shopping=row.actionKey==='add_shopping_item';
     const limit=survey?'Per eligible completion':external?'—':fixed==='1'?'Once per day':fixed||
-      (editing?'<span class="points-limit-input">'+input('maxCompletionsPerDay','Earning limit',' placeholder="No limit"')+'<span>/ day</span></span>':
-        row.maxCompletionsPerDay==null?'No limit':h(row.maxCompletionsPerDay)+(row.maxCompletionsPerDay===1?' time per day':' times per day'));
+      (editing?'<span class="points-limit-input">'+input('maxCompletionsPerDay','Earning limit',shopping?
+        ' placeholder="1" aria-describedby="shopping-limit-default"':' placeholder="No limit"')+'<span>/ day</span></span>'+
+        (shopping?'<small id="shopping-limit-default" class="muted">Defaults to '+dailyLimitLabel(row.actionKey,null).toLowerCase()+'</small>':''):
+        h(dailyLimitLabel(row.actionKey,row.maxCompletionsPerDay)));
     return '<tr class="points-action-row"><td><strong>'+name+'</strong>'+info+actionSyncStatus(row)+
       '</td><td>'+status+'</td><td>'+points+'</td><td>'+limit+'</td></tr>';
   }
@@ -589,7 +601,8 @@
     byId(surveyRewardsOpen?'points-survey-heading':'points-survey-toggle')?.focus();
   });
   async function readPoints(scope){
-    const url='/api/admin/points?view=live&channel='+encodeURIComponent(H.channel())+(scope?'&scope='+scope:'');
+    const url='/api/admin/points?view=live&channel='+encodeURIComponent(H.channel())+
+      (scope?'&scope='+scope:'')+(scope==='earning'?'&visible=1':'');
     const early=window.takeInitialBrandRead?.(url);
     const response=(early&&await early)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
     if(response.status===401)throw new Error('Sign in to view Points.');
@@ -984,11 +997,12 @@
     const actions=earningGroups().flatMap(group=>group.actions).filter(row=>changes.has(row.actionKey)).map(row=>{
       const {key,expected,enabled,points:nextPoints,maxCompletionsPerDay}=changes.get(row.actionKey);
       const fixedFrequency=fixedActionFrequency(key);
+      const frequency=value=>key==='add_shopping_item'?dailyLimitLabel(key,value):value??'No limit';
       return item(row.name,[
         ['Status',transition(status(expected.enabled),status(enabled))],
         ['Points per action',transition(points(expected.points),points(nextPoints))],
         [fixedFrequency&&key!=='open_card'?'Frequency limit':'Max completions per day',fixedFrequency||
-          transition(expected.maxCompletionsPerDay??'No limit',maxCompletionsPerDay??'No limit')],
+          transition(frequency(expected.maxCompletionsPerDay),frequency(maxCompletionsPerDay))],
       ],key==='add_shopping_item'?'<p class="muted small">The shopping list rule applies to items added after publishing.</p>':'');
     });
     const couponsSummary=thresholds.map(({id,expected,points:nextPoints})=>item(findCoupon(id,coupons)?.name??id,[

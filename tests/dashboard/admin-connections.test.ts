@@ -24,13 +24,13 @@ afterEach(() => {
 });
 
 describe("Admin connections", () => {
-  it("shows Shopify, Klaviyo, and Toki, and does not offer Recharge", () => {
+  it("shows only Shopify, Klaviyo, and Toki", () => {
     const view = openConnections(createWorkspace());
 
     expect(view.toki).toEqual({ connected: false, error: null });
     expect(view.shopify.manageHref).toBe("/brand-config?section=shopify");
     expect(view.klaviyo.manageHref).toBe("/brand-config?section=klaviyo");
-    expect(view).not.toHaveProperty("recharge");
+    expect(Object.keys(view).sort()).toEqual(["klaviyo","shopify","toki"]);
     expect(view).not.toHaveProperty("apiKey");
     expect(view).not.toHaveProperty("token");
   });
@@ -45,7 +45,7 @@ describe("Admin connections", () => {
 
     expect(toki.toki).toEqual({ connected: true, error: null });
     expect(workspace.console.tokiConnected).toBe(true);
-    expect(toki).not.toHaveProperty("recharge");
+    expect(Object.keys(toki).sort()).toEqual(["klaviyo","shopify","toki"]);
     expect(JSON.stringify(toki)).not.toContain("toki-live-key");
 
     const coupons = openCoupons(workspace, "dtc");
@@ -92,10 +92,10 @@ describe("Admin connections", () => {
     expect(openCoupons(workspace, "dtc").pointsSettings).toBe(true);
   });
 
-  it("does not connect or cancel through Recharge", () => {
-    expect(domain).not.toMatch(/probeRecharge|connectRecharge|api\.rechargeapps\.com/);
-    expect(api).not.toMatch(/connect-recharge|disconnect-recharge|probeRecharge/);
-    expect(page).not.toMatch(/recharge|Cancel subscription/i);
+  it("keeps connection actions separate from subscription management", () => {
+    expect(domain).not.toMatch(/subscription/i);
+    expect(api).not.toMatch(/cancel-subscription|cancelSubscription/);
+    expect(page).not.toMatch(/Cancel subscription|Subscription Portal Link/i);
   });
 
   it("shows the Connections page without replacing Shopify or Klaviyo settings", () => {

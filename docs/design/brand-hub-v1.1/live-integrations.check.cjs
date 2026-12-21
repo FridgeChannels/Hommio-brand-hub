@@ -2,7 +2,9 @@ const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 const { revealAction } = require('./action-menu-test.cjs');
 
-const origin = process.env.HUB_LIVE_ORIGIN || 'http://127.0.0.1:8081';
+const origin = process.env.HUB_LIVE_ORIGIN || 'http://127.0.0.1:4180';
+const shell = require('node:fs').readFileSync(require('node:path').join(__dirname, 'index.html'), 'utf8')
+  .replace('<head>', '<head><base href="/brand-ui-assets/">');
 const settings = '/brand/settings/integrations';
 const oldLinks='main a[href*="/brand-config"], main a[href*="/reorder/settings"]';
 async function verifyReturnPosition(page,label){
@@ -34,6 +36,13 @@ async function run() {
       try {
         const page = await context.newPage();
         page.setDefaultTimeout(5000);
+        if (!process.env.HUB_LIVE_ORIGIN) {
+          await page.route(url => url.origin === origin && url.pathname.startsWith('/brand/'), route =>
+            route.request().resourceType() === 'document' ? route.fulfill({contentType:'text/html', body:shell}) : route.continue());
+          await page.route('**/api/auth/me?*', route => route.fulfill({json:{
+            customer:{nickname:'Acceptance brand'}, authUser:{id:'settings-fixture'}, access:{canWriteConfig:true}
+          }}));
+        }
         await page.addInitScript(value=>document.addEventListener('DOMContentLoaded',()=>{document.body.style.zoom=value;}),zoom);
         const requests = [];
         let status = 200;
@@ -82,25 +91,15 @@ async function run() {
           assert.equal(await card.locator('[data-integration-sync]').innerText(), '—');
         }
         if (channel === 'dtc') {
-          const subscriptions = page.locator('[data-provider-card="recharge"]');
           const loyalty = page.locator('[data-provider-card="toki"]');
-          const configured=subscriptions.getByText('Configured',{exact:true});
           const disconnected=loyalty.getByText('Not connected',{exact:true});
-          await configured.waitFor();
           await disconnected.waitFor();
-          assert.equal(await page.locator('[data-provider-card]').count(),4);
+          assert.deepEqual(await page.locator('[data-provider-card]').evaluateAll(cards=>cards.map(card=>card.dataset.providerCard)),['shopify','toki','klaviyo']);
           assert.equal(await page.getByRole('heading',{name:'Setup preferences',exact:true}).count(),0);
-          assert.equal(await subscriptions.getByRole('heading').getByRole('link').getAttribute('href'),'/brand/resources/quikr?edit=subscription');
-          const conditionalRead=await paintTime(configured);
+          assert.equal(await loyalty.getByRole('heading').getByRole('link').getAttribute('href'),'/brand/settings/integrations/toki');
+          const conditionalRead=await paintTime(disconnected);
           assert.ok(conditionalRead<1000);
-          console.log(`DTC ${width}px / ${zoom*100}%: configured subscription visible after direct entry in ${Math.round(conditionalRead)} ms`);
-          const actionAlignment=await subscriptions.evaluate(el=>{
-            const top=el.getBoundingClientRect().top;
-            const adjacent=[...el.parentElement.children].find(card=>card!==el&&card.getBoundingClientRect().top===top);
-            const actionBottom=card=>card.querySelector('.in-provider-buttons .btn').getBoundingClientRect().bottom;
-            return !adjacent||Math.abs(actionBottom(el)-actionBottom(adjacent))<=1;
-          });
-          assert.ok(actionAlignment,'the portal configuration action sits on the same baseline as the adjacent service action');
+          console.log(`DTC ${width}px / ${zoom*100}%: loyalty visible after direct entry in ${Math.round(conditionalRead)} ms`);
         }
         assert.equal(await page.locator('[data-do="in-authorize"],[data-do="in-disconnect"]').count(), 0);
         assert.equal(await page.locator('[data-provider-card="' + (channel === 'dtc' ? 'amazon' : 'shopify') + '"]').count(), 0);
@@ -122,11 +121,11 @@ async function run() {
         const overviewSwitch=await elapsed(overviewStatus,'integrations-overview');
         assert.ok(overviewSwitch<1000,`${channel} overview switch ${overviewSwitch} ms`);
         if(channel==='dtc'){
-          const configured=page.locator('[data-provider-card="recharge"]').getByText('Configured',{exact:true});
-          await configured.waitFor();
-          const conditionalSwitch=await elapsed(configured,'integrations-overview');
+          const loyaltyStatus=page.locator('[data-provider-card="toki"]').getByText('Not connected',{exact:true});
+          await loyaltyStatus.waitFor();
+          const conditionalSwitch=await elapsed(loyaltyStatus,'integrations-overview');
           assert.ok(conditionalSwitch<1000,`conditional cards switch ${conditionalSwitch} ms`);
-          console.log(`DTC ${width}px / ${zoom*100}%: configured subscription visible after sidebar click in ${Math.round(conditionalSwitch)} ms`);
+          console.log(`DTC ${width}px / ${zoom*100}%: loyalty visible after sidebar click in ${Math.round(conditionalSwitch)} ms`);
         }
         assert.ok(requests.every(([method, scope]) => method === 'GET' && scope === channel));
         console.log(`${channel} ${width}px / ${zoom*100}%: fixture overview ${Math.round(overviewRead)}/${Math.round(overviewSwitch)} ms, ${id} detail ${Math.round(directMs)}/${Math.round(switchMs)} ms`);

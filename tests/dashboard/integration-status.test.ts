@@ -64,7 +64,7 @@ it("exposes only configured DTC facts for the real tenant and uses read-only que
   ];
   rows.hommio_integration = [
     { customer_id: 824, provider: "toki", status: "rejected", checked_at: "2026-12-02T00:00:00Z" },
-    { customer_id: 824, provider: "recharge", status: "ready" },
+    { customer_id: 824, provider: "unknown_provider", status: "ready" },
     { customer_id: 5, provider: "toki", status: "ready", secret_ref: "stored-ref" },
   ];
   const result = await read();

@@ -328,3 +328,4 @@ tr[data-do=mx-go],tr[data-do=mx-card-detail]{cursor:pointer}.mx-meta{display:blo
 .mx-source-name{padding:0;border:0;background:none;color:var(--accent);font:inherit;font-weight:600;text-align:left;cursor:pointer;overflow-wrap:anywhere}
 .mx-source-name:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
 .mx-source-name:disabled{opacity:.6;cursor:progress}
+.mx-default-draft{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--space-2);padding:var(--space-3);background:var(--selected-background);border-radius:var(--radius-sm)}
