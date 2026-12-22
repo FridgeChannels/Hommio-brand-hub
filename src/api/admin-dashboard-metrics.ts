@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AuthError } from "../lib/auth/errors.js";
 import type { DashboardChannel } from "../hommio/dashboard-facts.js";
-import { countActiveHouseholds } from "../repositories/hommio-dashboard-facts.repo.js";
+import { countCardOpenMetrics } from "../repositories/hommio-dashboard-facts.repo.js";
 import { monthRange, readBrandDashboard, readLiveBrandDashboard, syncSampleDashboard } from "../services/dashboard-facts.service.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { getRequestCustomerId } from "./tenant-context.js";
@@ -37,8 +37,9 @@ export async function handleAdminDashboardMetricsApi(
       else if (days === null && url.searchParams.get("scope") === "active-households") {
         const { from } = monthRange(now);
         // A failed first read must still allow the full report to render. Never substitute zero.
-        const activeHouseholds = await countActiveHouseholds(customerId, channel, from, new Date(now.getTime() + 1).toISOString()).catch(() => null);
-        json(res, 200, { channel, activeHouseholds });
+        const counts = await countCardOpenMetrics(customerId, channel, from, new Date(now.getTime() + 1).toISOString())
+          .catch(() => ({activeHouseholds:null,totalCardOpens:null}));
+        json(res, 200, { channel, ...counts });
       } else json(res, 200, await readLiveBrandDashboard(customerId, channel, now, days === null ? undefined : Number(days)));
       return true;
     }

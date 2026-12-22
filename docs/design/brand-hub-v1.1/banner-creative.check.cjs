@@ -13,6 +13,46 @@ const oldProductId = '0cc0f42d-d095-44d5-a712-95bf59d6a5dd';
 const png = (width, height, color) => sharp({create:{width,height,channels:3,background:color}}).png().toBuffer();
 const dataUrl = image => 'data:image/png;base64,' + image.toString('base64');
 
+test('Product Banner prepares a crop from the catalog image and saves a selected eligible coupon',async t=>{
+  const browser=await chromium.launch({channel:'chrome'});t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1280,height:900}});
+  page.setDefaultTimeout(4000);
+  const account={authUser:{id:'product-fixture'},customer:{id:824},channels:['dtc'],access:{canWriteConfig:true}};
+  const html=readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>',`<head><base href="/brand-ui-assets/"><script id="brand-account" type="application/json">${JSON.stringify(account)}</script>`);
+  const asset=origin+'/product-image-fixture.png';
+  const image=await png(640,640,'#bda1cd');
+  const coupon={id:'c3eb0860-ed68-4d5d-8a81-80758e572087',title:'Welcome discount'};
+  const group={id:'10000000-0000-4000-8000-000000000001',name:'Everyone',type:'custom',cardScope:'all',batchIds:[],filters:[],exclusions:[],experience:{destinationType:'product'}};
+  const draft={name:'Product restock',priority:3,startsAt:'2090-06-01T00:00:00Z',endsAt:'2090-07-01T00:00:00Z',audienceMode:'groups',audienceVersion:'sn-v1',audienceGroups:[group],audienceSummary:{unique:1,groups:[{id:group.id,matching:1,final:1}]},banner:{destinationType:'product'}};
+  let submitted;
+  await page.route('**/brand/**',route=>route.fulfill({contentType:'text/html',body:html}));
+  await page.route(asset,route=>route.fulfill({contentType:'image/png',body:image}));
+  await page.route('**/api/**',async route=>{
+    const request=route.request(),path=new URL(request.url()).pathname;
+    if(path==='/api/auth/me')return route.fulfill({json:account});
+    if(path.endsWith('/banner-products'))return route.fulfill({json:{products:[{id:productId,title:'Product restock',image_url:asset}]}});
+    if(path.endsWith('/audience/coupons'))return route.fulfill({json:[coupon]});
+    if(path.endsWith('/banner')){
+      const body=request.postDataJSON();
+      const meta=await sharp(Buffer.from(body.image.split(',')[1],'base64')).metadata();
+      assert.deepEqual([meta.width,meta.height],[960,1280]);
+      return route.fulfill({json:{imageUrl:'/api/consumer/banner-media/selected-image',alt:'Product restock'}});
+    }
+    if(path.endsWith('/campaigns')&&request.method()==='POST'){submitted=request.postDataJSON();return route.fulfill({json:{id:campaignId,status:'draft'}});}
+    if(path.endsWith('/campaigns'))return route.fulfill({json:{campaigns:[{...draft,id:campaignId,revision:1,status:'draft',draft,blocks:[]}]}});
+    return route.fulfill({json:{}});
+  });
+  await page.goto(origin+bannerList+'/'+campaignId+'?step=creative');
+  await page.getByRole('combobox',{name:'Product',exact:true}).selectOption(productId);
+  await page.locator('[data-creative-image][src^="data:image/"]').waitFor();
+  const picker=page.getByRole('combobox',{name:'Coupon (optional)',exact:true});
+  await picker.selectOption(coupon.id);
+  await page.getByRole('button',{name:'Save draft',exact:true}).click();
+  await page.getByText('Draft saved.',{exact:true}).waitFor();
+  assert.equal(submitted.data.banner.imageUrl,'/api/consumer/banner-media/selected-image');
+  assert.equal(submitted.data.audienceGroups[0].experience.couponId,coupon.id);
+});
+
 test('duplicate Audience Name links back to the conflicting field on Banner save or list publish', async t => {
   const browser = await chromium.launch({channel:'chrome'});
   t.after(()=>browser.close());
@@ -725,7 +765,7 @@ test('Creative previews saved and cropped covers and publishes only the confirme
 
 test('activity banner carries the uploaded cover and link through grouped drafts, review and publish', async () => {
   const browser=await chromium.launch({executablePath:process.env.BRAND_TEST_CHROME});
-  const page=await browser.newPage({viewport:{width:1280,height:886}});
+  const page=await browser.newPage({viewport:{width:1280,height:886},timezoneId:'America/Los_Angeles'});
   page.setDefaultTimeout(3500);
   const html=readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>','<head><base href="/brand-ui-assets/">');
   const bytes=await sharp(await png(1200,640,'#247368')).composite([
@@ -827,7 +867,7 @@ test('activity banner carries the uploaded cover and link through grouped drafts
     const reach=review.locator('.ab-review-reach');
     assert.deepEqual(await reach.locator('dd').allTextContents(),['2']);
     assert.deepEqual(await reach.locator('dt').allTextContents(),['Matched magnets']);
-    await reach.getByText(/Last checked.*Dec 6, 2026.*EST/).waitFor();
+    await reach.getByText(/Last checked.*Dec 6, 2026.*PST/).waitFor();
     await review.getByRole('heading',{name:'Targeting rules',exact:true}).waitFor();
     assert.equal(await destination.getAttribute('href'),target);
     await review.locator('img[src="'+thumbnail+'"]').waitFor();

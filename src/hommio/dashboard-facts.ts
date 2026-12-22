@@ -98,6 +98,7 @@ export interface MetricReading {
 
 const DTC_KEYS = [
   "active_household",
+  "total_card_opens",
   "revenue_household",
   "cumulative_revenue",
   "product_impressions",
@@ -125,6 +126,7 @@ const DTC_KEYS = [
 
 const AMAZON_KEY_LIST = [
   "active_household",
+  "total_card_opens",
   "revenue_household",
   "cumulative_revenue",
   "product_impressions",
@@ -222,6 +224,7 @@ export function readDashboardFacts(input: {
   const named = (name: string) => events.filter((event) => event.name === name);
   const opens = named("open_card").filter((event) => event.sn);
   const active = new Set(opens.map((event) => event.sn));
+  const openedEvents = new Set(opens.map((event, index) => event.id ?? index)).size;
   const repurchase = new Set<string>();
   for (const sn of active) {
     const claims = events.filter((event) => event.sn === sn && event.name === "claim_coupon");
@@ -326,6 +329,7 @@ export function readDashboardFacts(input: {
 
   const values: Record<string, MetricReading> = {
     active_household: activity("active_household", activeDisplay, eventSample, activeSeries),
+    total_card_opens: activity("total_card_opens", openedEvents ? String(openedEvents) : null, eventSample),
     revenue_household: estimate("revenue_household", repurchaseDisplay, eventSample, repurchaseSeries),
     cumulative_revenue: reportReading("cumulative_revenue", revenueDisplay, reportSample, revenueUnavailable),
     product_impressions: activity("product_impressions", impressions.length ? String(impressions.length) : null, eventSample),
@@ -384,8 +388,9 @@ export function readDashboardFacts(input: {
   const keys = channel === "amazon" ? AMAZON_KEY_LIST : DTC_KEYS;
   values.repurchase_rate.fraction = { numerator: repurchase.size, denominator: active.size };
   if (values.active_household.state === "value") {
-    values.active_household.note = "Each card is counted once this month. The line is how many opened on that day.";
+    values.active_household.note = "Each magnet that opened is counted once in the period. The line is how many opened on that day.";
   }
+  if (values.total_card_opens.state === "value") values.total_card_opens.note = "Recorded card opens, including repeat opens of the same card.";
   if (values.revenue_household.state === "value") {
     values.revenue_household.note = "Estimated. The line is the day a card claimed a coupon and then left. This is not an order.";
   }

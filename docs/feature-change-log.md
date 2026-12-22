@@ -7186,3 +7186,76 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 实现。for-you-data.ts 在返回 For You 官网入口时替换同店管理域名；admin-products.ts 返回当前授权目录同步运行状态，resources.js 自动读回结果；hub.js、first-resource-read.js 与 coupon-parity.js 为目录和候选只读请求提供最多一次超时／临时错误重试。最初 98 项专项测试及类型检查通过；Chrome 两项新用例通过，候选 504 到可选 167 ms，旧候选直达／点击 185／63 ms。
 - 补充红测。商品目录和 Shopify 候选数据库 statement timeout 原返回 HTTP 400，连接读取错误还可能被当作未知状态，自动重试无法判定。新增服务断言各失败一次；两服务的只读候选／目录失败返回 503，授权错误仍按原状态，连接错误触发读取重试。
 - 完成验证。npm test 定向 card-first-read、public-storefront、admin-products-catalog、live-coupons、catalog-oauth、public-install、profile-preview 共 110/110，npm run typecheck 通过；末轮三组 66/66 及类型检查复测通过。4180 Chrome 两轮定向各 10 项通过；Products 四档桌面非空样本直达／侧栏 134/132、211/131、157/131、145/130 ms，首次 503 加同步中的路径首件名绘制 914 ms。优惠券候选直达／点击 222/61 ms，首次 504 恢复到可选 186 ms，关闭 GET 重试中的弹窗不启动后续同步、重开可选。原 Closing a Shopify import dialog during sync 用例在点击前失败，其 HEAD fixture 为 canWrite:false 且未覆盖原清单，无法进入弹窗；保留原用例，另以可写 fixture 验证本轮关闭路径。5173 实际浏览器使用本轮 forYouData 受控同店响应，点击 More 新标签页导航为 https://shop.hommio.ai/。未做实店解绑或 OAuth；本机 VOLTERRA 试卡 storefront=null，真实非空目录及授权后的时延待验，未发布。
+
+### 2026-12-22 · BH-03 受邀用户的 Account 页面
+- 需求。用户要求受邀登录后去掉截图中的 Shared workspaces 卡片。取代 12 月 22 日邮箱邀请联调记录中受邀新账号看到该卡片的展示约定，保留登录时选店、管理员成员管理及已有账号切回自己工作区的行为。
+- 规格。已在 development-list.md、this-version.md 记录单店和多店场景。受邀专用账号登录时已选中店铺，多店用户仍需原切换能力。沿用 access.sharedOnly 和现有成员接口。
+- 失败测试。在 brand-members.check.cjs 增加受邀账号的直达、切入、单店、多店及切换验证。于 docs/design/brand-hub-v1.1 执行 node --test --test-reporter=spec --test-name-pattern=Invited brand-members.check.cjs，Chrome 在单店登录快照下找到 1 个 Shared workspaces 标题，预期 0。
+- 实现。insights.js 在受邀账号信息内复用原列表读取，只有多店时才绘制选择框并通过原 open 操作切换。insights.css 去除该位置的额外边距，加载中或单店不留空白。管理员仍显示成员管理与授权店铺，已有个人工作区的成员仍可返回。未改后端、登录或权限。
+- 验收。本机 4180 Chrome 使用受控的登录快照和成员列表。在 docs/design/brand-hub-v1.1 运行 node --check insights.js 及 node --test --test-concurrency=1 --test-reporter=spec brand-members.check.cjs brand-logout.check.cjs，3 项通过。单店受邀账号邮箱直达 141 ms，从 For You 侧栏切回 31 ms，无共享卡片和切换入口。多店实际选择第二家店并点击 Switch，重新进入 Account 看到新店名。689、1150（150%）、1280、1440、1920 px 窗口无页面横向溢出。管理员首个成员邮箱直达 135 ms、切入 61 ms，增删、进入和返回、退出失败重试通过。根目录 npm test -- tests/auth/brand-members.test.ts 两项通过，git diff --check 通过。未发送邀请，真实受邀账号与线上耗时待验。
+- 2026-12-22 · F10 / S06 / BH-03 EC2 发布。用户确认同时上线本机受邀成员 Account 修改。以生产 ef37638 的 93 个只读绑定和运行配置为基线，核对变动前的文件与 Git 一致，发布 171ea3f 及本机 Account 修改的 7 个前端文件、1 个编译后端文件。远程主分支 27f94ed 新增的是已部署的 TapNext 导航热修归档。发布清单 SHA-256 为 b0e5b5ee93fc401a4edcb98d2fe165fa4729a455a6a20ef2be121b48666f37f3，新容器 hommio-hub-171ea3f-account-1222（18526）。未应用数据库迁移。
+- 发布前验收。npm run build、npm run typecheck 和 npm test -- tests/dashboard/repurchase-api.test.ts tests/dashboard/setup-status-api.test.ts tests/dashboard/brand-workspace-entry.test.ts tests/dashboard/component-preview.test.ts tests/auth/brand-members.test.ts 通过，共 84 项。node --test --test-concurrency=1 --test-reporter=spec docs/design/brand-hub-v1.1/{brand-members,brand-logout,quikr-destinations,setup-checklist}.check.cjs tests/dashboard/connection-guidance.check.cjs 共 41/44 项通过。Quikr 请求重试及两项 Campaign 发布流程超时；用当前测试与发布前 ef37638 的七个前端文件对照，三项均在相同等待位置失败，保留待查。
+- 发布验证。候选就绪及八个文件哈希通过，Caddy 适配及活动配置比对确认仅 Brand Hub 上游由 18525 切到 18526，公网 /ready、登录、隐私及 TapNext 首页正常，公网七个前端文件哈希匹配。Chrome 实际访问未认证 Account 跳转登录，809 px 无横向溢出。使用公网部署资源和模拟受邀会话，多店切换、单店无切换、689/1280/1920 px、1150 px 150% 缩放通过；邮箱冷开 3341 ms、侧栏切入 29 ms。本机受控测试冷开 170 ms、切入 30 ms；公网模拟冷开超过 1 秒，真实受邀账号及线上非空 Analytics 指标待验。新容器 healthy、重启 0 次；前版容器保留为停止状态以便回退，备份 /etc/caddy/Caddyfile.before-hub-171ea3f-account-1222，回退时先启动前版验证 /ready，再核对后续路由变更并还原本次上游。
+
+### 2026-12-22 · BH-03 / S06 受邀成员隐藏 Brand Hub Setup
+- 需求及规格。用户要求受邀成员登录后的系统不再展示 Brand Hub Setup 入口，因为其无法执行管理员配置。核对同日 DTC 新账号清单约定及 BH-03 当前工作区角色，按 access.role=Member 隐藏 Analytics 和批次的清单入口，直达回到 Analytics；成员业务权限、管理员清单及成员切回个人 Admin 工作区均继续沿用原规则。已补开发清单与本版范围。
+- 失败测试。`node --test --test-concurrency=1 --test-reporter=spec --test-name-pattern='Invited members can browse' tests/dashboard/connection-guidance.check.cjs` 在 Member 的 Analytics 首屏实际找到 1 个 Brand setup 区域，预期 0。
+- 实现。hub.js 复用导航规则限制 Member 的 setup-status；setup-checklist.js 不绘制清单或继续管理员引导；first-resource-read.js 省去成员的清单首读；insights.js 隐藏成员的配置摘要，保留零开卡时可用的 Preview；magnets.js 隐藏列表和详情清单链接，仍显示批次体验状态。基于当前工作区角色，成员切回自己的 Admin 工作区继续原流程。
+- 验收。本机 4180 Chrome 受控会话，DTC 受邀专用账号及 Amazon 共享工作区 Member 均无清单入口，直达清单回到 Analytics，Admin 的 Analytics、批次列表及详情仍有链接。非空活跃家庭 146 直达 114 ms、侧栏切入 53 ms，批次列表编号直达 84 ms、侧栏 94 ms，批次详情编号直达 46 ms、点击 23 ms，体验状态 Ready 可见。689、1150px 150%、1280、1920px 无页面横向溢出。10 项定向浏览器回归通过，追加测量与管理员批次入口的同项复测通过；npm test -- tests/auth/brand-members.test.ts tests/dashboard/brand-workspace-entry.test.ts tests/dashboard/setup-status-api.test.ts 共 71 项通过，npm run typecheck、五个 JS 的 node --check、git diff --check 通过。真实受邀账号待验。
+- 发布。EC2 沿用前版容器配置及只读绑定，替换五个前端文件，发布清单 SHA-256 e3d0586a02fc6e299c4dda6b4882eaf88fd0f58f91cb9c10f2f162f5cbf50c62。新服务 hommio-hub-member-setup-1222（18527）健康，Caddy 仅切换 Brand Hub 上游，备份 /etc/caddy/Caddyfile.before-hub-member-setup-1222。公网 /ready、登录、隐私、TapNext 与五个 JS 哈希通过。公网资源加受控会话实操 Member Analytics 无 Setup 及清单首读、旧地址返回 Analytics、Admin 清单可见。模拟冷开活跃家庭 3886 ms，未达 1 秒；真实认证业务字段耗时待验。前版 hommio-hub-171ea3f-account-1222 停止后保留，新版 healthy、重启 0 次，公网 /ready 复验通过。
+
+### 2026-12-22 · Settings → Preview 整卡 EC2 再次发布
+- 用户要求再次部署。Git 主分支更新至 3a80860，核对并保留本机 BH-03 / S06 的全部改动及追加功能记录，与远程同日 Quikr 热修归档和 Settings Preview 规格快进合并。已上线的 Member 功能保留，同轮发布远程整卡预览的 profile-preview.js、编译后 serve-static.js 两个文件。
+- 发布前回归。npm run build、npm run typecheck、npm test -- tests/dashboard/component-preview.test.ts tests/dashboard/brand-workspace-entry.test.ts tests/dashboard/profile-preview-session.test.ts tests/auth/brand-members.test.ts 通过，共 68 项。node --test --test-concurrency=1 --test-reporter=spec tests/dashboard/profile-preview-layout.check.cjs 5/5，受控 Banner 直达 182 ms、侧栏 79 ms，实点五个消费者地址。Member Account、Analytics、批次及 Admin 清单 4/4 定向浏览器通过，非空活跃家庭直达 102 ms、侧栏 57 ms。git diff --check 通过。
+- 生产发布清单 SHA-256 7a7ae5ebd4bcc4db4faf72a89c992b29715a29b244cba082a4234324fefa7634，容器 hommio-hub-3a80860-preview-1222（18528），新文件 2 个与原发布文件 10 个逐一哈希匹配。Caddy 仅切换 Brand Hub 上游，备份 /etc/caddy/Caddyfile.before-hub-3a80860-preview-1222。公网就绪、登录、隐私、TapNext 与全部 10 个 UI 文件哈希通过，未认证 Preview 返回 302。采用公网真实 Brand Hub 及 TapNext 资源、模拟登记卡 API，在预览实际点击五个 DTC 导航目标，独立链接数量为 0。公网受控冷开至导航可见 11543 ms，未达 1 秒；真实登录品牌和实卡业务字段仍待验。
+- 前版 hommio-hub-member-setup-1222 已停止并保留以便回退。新版 healthy、重启 0 次，公网 /ready 复验通过。
+
+### 2026-12-22 · Round 3 非 Klaviyo 运营体验
+- 需求。用户批准同轮处理 Banner 及 Survey 操作体验、P2 界面和运营问题；Klaviyo 所有相关功能交由同事，Loyal Fans 命中 0 源于未发卡及无登录身份。时区仅方案。依据现有四步 Banner、问卷与 Points 共用奖励规则、DTC 六列商品目录、单卡 SN 归属和月报口径，更新开发清单和本版范围。沿用消费者领取、发布、权限和既有账本，后续 AI 增强待确认。
+- 失败测试。先添加 audience-builder、banner-creative、survey-union、list-presentation、resource-live-navigation、connection-guidance 的行为验收，旧实现复现新建表单回填、缺少商品图/券和问卷积分入口、原始批次 ID、不可点商品名、首访导航和错误恢复、缺开卡计数。admin-survey-save 与 dashboard-read、live-analytics 增加奖分校验及按事件去重口径断言。旧的问卷只读、商品名不可点击及 Content Completion No limit 断言由本次明确规格取代。
+- Banner 与 Survey。magnets.js 区分列表发起新建和刷新同一草稿，已有商品图生成可确认的 3:4 裁切稿，普通 DTC 分组 Banner 选用现有可用券，复用同一分组的领券字段和保存路径。resource-operations.js、resources.js、admin-surveys.ts 在问卷编辑中保存可选 points 与 maxPoints，复用原有版本和回答保护、发布及 Points 读取，校验非负整数及原有 Toki 上限约束。无奖励问卷可保存及发布。未变更 Klaviyo 权限、同步、匹配或发布门槛。
+- P2。商品名打开已有详情，展示有效 Open product 入口；单卡 Batch 复用 boxCode，订单价格列改 Total price。hub.js、points.js、recipe-editor.js 和样式增加失败恢复、稳定的 rewards 导航位置、完整品牌名及 Content Completion 频次。读取品牌 #832 核实昵称为 VOLTERRA 而已有品牌名为 VOLTERRA Sparkling；验证 DTC 商品图 CDN 返回 200、image/jpeg、允许跨域读取。此两项仅只读，未修改真实品牌数据。Analytics 复用首屏实际开卡事件读取，事件 ID 去重得到 Total card opens、SN 去重得到 Active Household；同步指标库、口径文档和库表文档。
+- 本机验收。在 4180 Chrome 使用受控非空数据实操新建/刷新同一 Banner、商品图裁切及选券保存、Survey 同页奖励与 Points 双向读回、无奖励发布，以及商品名和详情链接、页面失败重试、侧栏状态、单卡批次、订单与 Analytics。Banner Creative 七项通过，九份 Vitest 文件 138 项通过；再复验四份 41 项通过。四种桌面宽度及 150% 缩放产品目录直达 145–171 ms、切入 129–132 ms。订单 DTC 149/65 ms、Amazon 98/64 ms，Analytics 开卡总数与活跃家庭 124/65 ms，Points 71/59 ms、Recipes 89/63 ms，批次卡号直达 113 ms、单卡详情点击 29 ms，Survey 直达 148 ms、切入 88 ms，均为受控数据。
+- 回归保留项。先前一项 Toki 解绑绑定浏览器测试在现有源码及使用 HEAD 版本 points.js 对照均在同一 earning tab 断言失败，测试将已解绑但 balanceSource 仍为 toki 的工作区预期成 Hommio 模式，与现有积分来源锁定规格不一致，未改业务规则。此次压测为受控业务数据，真实认证账号、第三方写入与上线后首屏时延待验。无迁移、无 Git 提交、未部署。
+- 最后核验。按现有账本复核 Content Completion：Hommio 按 SN、Toki 按 shopper 与 recipe 去重。追加会员模式的频次断言，改前找不到 Once per recipe, per member，points.js 修正展示、编辑提示及保存预览，保留规则。Shopping list earning limit 与 Recipes keeps the rewards 两项 Chrome 回归通过，积分及食谱直达／侧栏分别 63/65、73/60 ms。npm run build、npm run typecheck、node --check points.js、git diff --check 通过。旧独立 resources.check.cjs --product-browser 因原版也读取未定义的 location 而在模拟环境启动时失败；当前 4180 的 resource-live-navigation 商品详情、有效 Open product 及无链接保存专项已通过。
+
+### 2026-12-22 · F14/D07 个人身份分群的零匹配说明
+- 需求。用户要求解释 Loyal Fans 匹配为 0 的正常情况。核对 Round 3 原决定、verifiedPersonal 及原零匹配结果。补充开发清单与本版范围，在 Banner 和 Survey 共用的 Audience Summary 内针对已核实个人过滤条件的零匹配说明发卡与登录身份的关系；不猜测具体品牌数据状态。
+- 失败测试。扩展 audience-builder.check.cjs 与 survey-audience-editor.check.cjs，先在 4180 Chrome 实际选取 Loyal Fans 和会员过滤条件。两个原版用例均停在等待零匹配解释的位置，确认缺少提示。覆盖普通规则 0、身份分群非零、重新筛选及未知结果。
+- 实现与验收。audience-builder.js 在既有浅蓝 Audience Summary 中，已完成的 verifiedPersonal 结果且 unique 为 0 时显示原因说明，保留普通 0、非零的已核验说明、未知和失败状态。未改 API、绑定、授权和匹配。相同两个 Chrome 测试复跑 2/2 通过，覆盖 809、1259/1280、1920 px 及 1150px 150% 缩放。受控数据匹配数直达 / 向导切入 Banner 116–183 / 54–56 ms，Survey 已保存字段直达 / 列表点击 135–171 / 57–69 ms；分群 0 及说明在筛选后 1 秒内可见，无页面横向溢出。真实登录及线上状态待验；未部署。
+
+### 2026-12-22 · Brand Hub 个人时区和品牌运营时区
+- 需求。用户批准 Account 自动设备时区和手动选择、品牌运营时间统一排期及报表、排期双时间展示和 UTC 保存。复核 2026-12-09 美东时区及缩写、积分日界、原排期读回，保留现有运营边界。个人偏好按登录账号在当前浏览器保存，成员也可设置，按照开发清单验证，不改品牌业务配置或消费者端。
+- 失败测试。workspace-time.test.ts 新用例在 normalizeZone 缺失时失败，原五项美东及账本测试通过；4180 Chrome 的 Account Admin / Member 两项缺 Display time zone、Banner 与 Survey 两项缺 Your time 提示，共四项按预期失败。
+- 实现。src/lib/workspace-time.cjs 增加 IANA 校验、设备识别、个人时间格式化及排期双时间，保留 day、toInstant、startOfDay、endOfDay 的 America/New_York 解释及原夏令时规则。hub.js 按 authUser.id 读写浏览器偏好并复用绝对排期的即时个人时间；insights.js Account 选择 Auto/有效时区、当前个人时区和只读品牌时区，Analytics 标注品牌日界。magnets.js、resources.js、banner-ai.js 复用排期双时间，现有促销通过共用输入支持个人时间。原保存字段及后端 UTC 无变动。使用个人时区显示同步、订单事件、受众检查及社区执行时刻，纯日期和运营计划日沿用原日历日。
+- 验收。六份 Vitest 共 49 项通过，包含冬夏、美东/中部/山区/太平洋、凤凰城、阿拉斯加、夏威夷、波多黎各、跨日、跳过小时、重复小时及运营月界。Chrome Admin 和受邀 Member 可手动选择、刷新、切店及同浏览器换账号互相隔离；Banner Los Angeles 自动及 Chicago 手动显示对应时间，两次发出的 UTC 排期相同。Survey 保存冬夏 UTC 并验证配置及 Review。AI Banner 的 Phoenix 冬夏显示及 UTC 保存通过，跳过小时拒绝提交。Amazon promotion 在 4180 受控环境传出原 UTC；Analytics 选择 Honolulu 后仍显示纽约 11 月完整区间，活跃家庭数直达 66 ms、侧栏 135 ms。社区 Los Angeles 跨纽约午夜的执行时间显示本地日期，报表链接仍使用品牌运营日期；四种桌面宽度含 150% 缩放实测 106–107/48 ms。受控 Account Admin 223/60 ms，Member 133/31 ms，Survey Review 58 ms、已存问卷直达/列表 115/69 ms。
+- 回归保留项。旧 Direct AI URL 综合测试在 View Recommendation 等待处失败，使用 HEAD 的 banner-ai.js 在同一浏览器路由中对照仍复现；AI 双时区新增专项独立通过。已改商品同步提示的旧测试替身补上 WorkspaceTime 及两个已存在的账号/连接读取方法，验证太平洋时区含跨日的冬夏实际同步时间。真实认证用户和线上延迟待验。无新增库表或迁移，无 Git 提交及部署。
+- 最终复验。4180 上 Account、Banner（含匹配零值）、AI Banner、Survey、商品、Amazon promotion、Community 和 Analytics 定向 Chrome 13/13；npm run build、npm run typecheck、git diff --check 通过。受控 Banner 保存规则直达/切步 66–130/55–58 ms，Survey 保存规则 136–155/62–68 ms，Analytics 58/141 ms。
+
+### 2026-12-22 · Round 3 非 Klaviyo及个人时区 EC2 前后端同步发布
+- 用户要求同时部署本机 Brand Hub 前后台。Git main 和 origin/main 均为 3a80860，未新增远端提交。现网已由同事升级至 hommio-hub-klaviyo-eight-1222（18529），核对该次另挂载 klaviyo-oauth.tokens.js，发布时保留它与原配置。核对四个已发布 Member UI 差异均在本机，同轮六个编译后端运行文件与原 Git 基线逐字节一致。未提交密钥、未推 Git、未执行库表迁移。
+- 构建与发布包。npm run build、npm run typecheck、git diff --check 与六份 Vitest 49 项通过；沿用本轮 13 项 Chrome 定向全绿及已复现的旧 AI 推荐失败。26 个运行文件（20 个前端、6 个后端/共享时间），包 SHA-256 dd69637880aeddd9993a4f2f3886b538b1b335c608744231c2c6f14a50670f22，清单 SHA-256 2bb70ef0b745fd0357f97e5d78c2b3d465a1089a9a2914be978edfd613b361d6。新容器 hommio-hub-round3-timezone-1222（18530）沿用现网镜像、环境、启动命令、重启、健康检查及其余 76 个原绑定。Klaviyo 补丁哈希比对一致，候选 26 文件、21 个 HTTP 资源、/ready、/login、未登录 Account 302 验证通过。
+- 网关切换。首次 Caddy 适配发现 file_server 自动隐藏配置文件路径产生输出差异，未切换并停止候选，归一化来源文件路径后比较活动配置及两份 Caddy JSON，唯一业务差异为 brandhub.hommio.ai 18529 → 18530。Caddy validate、reload 和本机 HTTPS /ready 通过，前版已停止并保留；新版 healthy、重启 0 次。回退备份 /etc/caddy/Caddyfile.before-hub-round3-timezone-1222，先启动前版验证 18529 /ready，核对之后路由变更再切回，最后停止新版。
+- 公网 21 个静态资源 SHA-256 匹配，/ready、/login、/privacy、/privacy/shopify、TapNext 首页均 200，未认证 Account 302、Analytics 与 Survey 读取 401。通过公网真实静态资源与受控 Member 会话操作 Account 自动与手动时区刷新、Banner 双时区及已核实目标分群 0 提示、Survey 同页奖励及排期、Analytics 总开卡数和品牌月界、隐藏管理员清单。受控公网上述 Account 4870 ms、Analytics 3357 ms 冷开，未达到 1 秒；未使用真实品牌会话或执行真实发布写入。
+
+### 2026-12-22 · F14 Default Banner 配图设计确认
+
+- 用户确认每个品牌采用 HOMMIO 专属设计的默认 Banner 图片。品牌方可独立替换图片及商品目的地，选择商品时保留当前图片。Bot 在 833 工作区观察到 Hommio welcome artwork 保留，符合现行配图交互。已在开发清单与本版范围明确这一决定，专属图片生成流程另行确认实施范围。本次只登记规格确认。
+
+### 2026-12-22 · F04 消费者 Community 入口按已发布内容显示
+
+- 开工。用户确认 Community 未开通或无可见帖子均隐藏底栏入口，暂停采集且有已发布内容继续显示，并授权实现全部方案。复核 12 月 21 日 F04 自助开通及 12 月 22 日整卡 Preview 固定导航约定，修改开发清单和本版范围，复用消费者可见帖子视图，保持现有内容发布与管理规则。
+- 失败测试。card-first-read.test.ts、card-quikr-menu.test.ts 增加首页、券包、菜单、Community feed 公开可用字段断言，旧版 4 项失败；community-card-navigation.check.cjs 使用实际消费者页面模拟关闭卡，底栏仍有 1 个 Community，预期 0。测试覆盖发布、新旧渠道、撤下、直达与 Quikr 功能目录。
+- 实现。迁移 20261222112000 让原首读读取可见帖子的存在性，旧库由 community-availability.repo.ts 兼容；consumer-cards.ts、card-community.ts、card-quikr-shortcuts.ts 和各 Preview 接口传出状态。消费者 CardLayout、card-api、preview-card、component-preview、Quikr 功能与路径按同一状态判断。无新业务表或字段，API 合同与库表文档同步。
+- 验收。6 份定向 Vitest 43/43；card-shopping-db.check.cjs 4/4（隔离库实际加载迁移和生产可见帖子视图，覆盖未开通、未发布、首次发布、关闭采集、撤下、跨品牌、Amazon 与服务角色权限）。community-card-navigation.check.cjs 与 profile-preview-layout.check.cjs 的三项 Chrome 操作通过，实点四／五入口、Quikr 目录、直接旧 URL、同布局换卡、未知状态；受控非空首页商品冷开 810 ms。消费者类型检查与 Brand Hub npm run typecheck 均通过。
+- 实际卡只读复验。4180 及 5173 Chrome 对共享库 824 和 833 的既有 DTC 测试卡读取，拦截消费者写入。824 的 Community 可见，首页品牌及底栏冷开 1846 ms，点 Community 至首条帖子 853 ms；833 的首页及 Quikr 无 Community，首页 2348 ms，切入 Quikr 输入框 1844 ms。当前共享库仍使用兼容读取，新迁移仅在隔离库验收；1 秒目标及正式发布后的真实耗时待验。普通消费者浏览器定向回归 4/6，Community 收藏及详情、品牌主题、注册卡完整导航、Amazon 外链通过；另两项在旧 Quikr 503 提示文案断言及 Shopping List 商品外链断言失败，前者 HEAD 已为 Could not load Quikr.，后者失败发生于进入 Community 之前，基线原因待查。
+
+### 2026-12-22 · F09 / F10 优惠券领取方式
+
+- 开工。用户批准 No points required 默认、Points required、Campaign only，Coupons 直接配置、消费者钱包按规则分流及保留历史。复核 12 月 8 日首次门槛开启规则、12 月 18 日导入及库存、12 月 21 日零门槛归类与 12 月 22 日 Banner 专属券。更新两份规格，预留历史空模式以保持旧领取行为。
+- 失败测试。live-coupons.test.ts 的三方式保存旧接口返回 400；list-presentation.check.cjs 导入默认发布复选框和领取方式编辑旧页面均超时。对应接口、页面及隔离库验收已补齐。
+- 实现。迁移 20261222113000 新增可空 claim_mode，按显式发布选择原子导入默认零分优惠，保留历史行。领取方式事务与旧积分写入共用锁，消费资格读取重新核对明确模式和旧模式；现有领券事务与码池沿用。admin-coupons-live.ts、hommio-coupon.repo.ts、coupon-parity.js、admin-points.ts、points.js 和消费者 CardAccount.tsx 更新领取规则、确认导入、Points 只读列表及零分券包；库表和消费者合同已登记。
+- 验收。5 份定向 Vitest 56/56，隔离 SQL 三项通过。实际领取函数在负积分余额旧逻辑返回 points，红测后改为仅正门槛读取余额，直接领券和命中活动的零门槛均可领取，重试不重复、积分达标领取不扣分，旧门槛和 Toki 锁定保留。Chrome 10 个后台定向用例（导入、三种规则、暂停与恢复、失败重试、窄窗与缩放、Points 只读、码池及引导）最终均通过；消费者券包四项通过，包括无余额领取、正门槛分流、零门槛变更、无库存。前后台类型检查通过。4180 受控 Coupons 非空领取规则直达／侧栏切入 259／59 ms，Points 已存门槛直达／页签 114／95 ms；5173 受控零门槛券直达／页签 146／70 ms。共享数据库尚未应用新迁移，真实店铺发布、领取及线上时延待验。
+
+### 2026-12-22 · Git main 合入复验
+- 合入远端 6430b02 Shopify 首读恢复与公开店铺链接修复，保留 Round 3、个人时区、Community 可见性及 Coupon 领取方式的本机成果。品牌后台类型检查、五份 Vitest 91/91、Community 注册卡/全卡预览 3/3 及 Coupon 导入、规则、引导与超时恢复浏览器 4/4 通过。Consumer 基于 main 66d69af 合入对应改动，保留已存在的嵌入式 Quikr 导航规则；类型检查通过，零分券、注册卡导航、加载与主题等五项通过，Community 综合用例单独复验通过（首条作者冷开/切入 364/65 ms），并发时冷开超出 1 秒；旧 Shopping List 商品链接用例仍在进入 Community 前失败。Consumer Quikr 开发分支未提交工作已暂存。未执行数据库迁移及环境部署。

@@ -103,6 +103,77 @@ test('business lists name the object that could not load and retry the read',()=
   }
 }));
 
+test('Recipes keeps the rewards navigation slot visible until Toki is verified and Points retries an incomplete first response',()=>openLists(async(page,go)=>{
+  let resolveStatus;
+  const statusReady=new Promise(resolve=>{resolveStatus=resolve;});
+  let resolveBrand;
+  const brandReady=new Promise(resolve=>{resolveBrand=resolve;});
+  await page.route('**/api/admin/integration-status?*provider=toki*',async route=>{await statusReady;return route.fulfill({json:{providers:{toki:{status:'disconnected'}}}});});
+  await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{nickname:'VOLTERRA'},access:{canWriteConfig:true}}}));
+  await page.route('**/api/brand/identity',async route=>{await brandReady;return route.fulfill({json:{brand:{brandName:'VOLTERRA Sparkling'}}});});
+  const nav=page.getByRole('navigation',{name:'Main navigation'});
+  try{
+    await go('resources/recipes');
+    await page.getByText('Recipe 01',{exact:true}).first().waitFor();
+    await nav.getByText('Checking rewards…',{exact:true}).waitFor({timeout:1200});
+    await page.evaluate(()=>window.Hub.readWorkspaceAccount());
+    assert.equal(await nav.getByRole('link',{name:'More VOLTERRA',exact:true}).count(),0,'Wait for the verified brand name before showing a shorter workspace nickname.');
+    resolveBrand();
+    const more=nav.getByRole('link',{name:'More VOLTERRA Sparkling',exact:true});
+    await more.waitFor();
+    assert.equal(await more.getAttribute('title'),'More VOLTERRA Sparkling');
+  }finally{resolveStatus();resolveBrand();}
+  await nav.getByRole('link',{name:'Coupons',exact:true}).waitFor();
+  let complete=false;
+  await page.route('**/api/admin/points?*',route=>route.fulfill({json:complete?{
+    balanceSource:'hommio',tokiConnected:false,actions:[{key:'complete_recipe',label:'Content Completion',enabled:true,writable:true,points:3}],coupons:[]}:{} }));
+  await go('resources/points');
+  await page.getByRole('alert').getByText('Couldn’t load points rules. Try again.',{exact:true}).waitFor({timeout:1500});
+  complete=true;
+  await page.getByRole('button',{name:'Try again',exact:true}).click();
+  const row=page.getByRole('row').filter({hasText:'Content Completion'});
+  await row.getByText('Once per recipe, per magnet',{exact:true}).waitFor();
+  for (const [path, name, field] of [
+    ['resources/points','Points',row.getByText('Once per recipe, per magnet',{exact:true})],
+    ['resources/recipes','Recipes',page.getByText('Recipe 01',{exact:true}).first()]
+  ]) {
+    let start=Date.now();
+    await go(path);
+    await field.waitFor();
+    const direct=Date.now()-start;
+    await go('resources/products');
+    await page.getByText('Catalog item 01',{exact:true}).first().waitFor();
+    start=Date.now();
+    await nav.getByRole('link',{name,exact:true}).click();
+    await field.waitFor();
+    const sidebar=Date.now()-start;
+    console.log(`${name} saved business field direct/sidebar ${direct}/${sidebar} ms`);
+    assert.ok(direct<1000&&sidebar<1000);
+  }
+}));
+
+test('Single card details show the human-readable batch code',()=>openLists(async(page,go)=>{
+  const batch='1327c521-82d4-4bda-8d1c-c2deb722bf72',code='QA-DTC-832-001-B01',sn='QA-CARD';
+  await page.route('**/api/admin/batches?*',route=>route.fulfill({json:{defaultCapacity:1000,orders:[{id:'ORDER-1',boxes:[{id:batch,boxCode:code,sns:[sn],capacity:1000}]}]}}));
+  let start=Date.now();
+  await go('magnets/batches/'+batch+'?tab=Cards');
+  await page.getByRole('button',{name:sn,exact:true}).waitFor();
+  const direct=Date.now()-start;
+  start=Date.now();
+  await page.getByRole('button',{name:sn,exact:true}).click();
+  await page.getByRole('dialog').getByRole('link',{name:code,exact:true}).waitFor();
+  const detail=Date.now()-start;
+  console.log(`Batch first card and its batch code direct/detail ${direct}/${detail} ms`);
+  assert.ok(direct<1000&&detail<1000);
+}));
+
+test('Recipes can recover when the page script fails to load on its first visit',()=>openLists(async(page,go)=>{
+  await page.route('**/brand-ui-assets/recipe-editor.js',route=>route.abort(),{times:1});
+  await go('resources/recipes');
+  await page.getByRole('button',{name:'Try again',exact:true}).click();
+  await page.getByText('Recipe 01',{exact:true}).first().waitFor();
+}));
+
 const statusViewports = [[809,1],[1130,1],[1440,1],[1920,1],[1150,1.5]];
 
 test('Shopify product preview shows progress, explains failures in the dialog and retries without importing',()=>openLists(async (page,go)=>{
@@ -730,7 +801,7 @@ test('Orders shows saved total prices and batch counts while keeping order navig
     await go('orders',channel);
     await row('ORDER-1').waitFor();
     assert.deepEqual(await table.getByRole('columnheader').allTextContents(),[
-      'Order ID','Batch count','Quantity','Order date','Status','TotalPrice',
+      'Order ID','Batch count','Quantity','Order date','Status','Total price',
     ]);
     const direct=await paint(total);
     assert.deepEqual(await row('ORDER-1').getByRole('cell').allTextContents(),[
@@ -1115,7 +1186,7 @@ test('Import from Shopify runs one sync automatically and lets merchants select 
   await modal.waitFor({state:'hidden'});
   await entry.waitFor();
   assert.equal(page.url(),originalUrl);
-  assert.deepEqual(requests.at(-1),{action:'import',ids:['fresh']});
+  assert.deepEqual(requests.at(-1),{action:'import',ids:['fresh'],publish:true});
   for(const connection of [{canWrite:false,shopifyBound:true},{canWrite:true,shopifyBound:false}]){
     ({canWrite,shopifyBound}=connection);
     const count=requests.length;
@@ -1431,7 +1502,7 @@ test('Shopify coupon import uses standard action placement and submits only the 
     if(!confirmed)return route.fallback();
     return route.fulfill({json:{source:'shopify',canWrite:true,shop:'test.myshopify.com',coupons:[{
       id:'new-coupon',title:campaigns[1].title,source:'shopify',externalId:'discount-2',shopifyLinked:true,asins:[],
-      unlocks:[],shopifyDisplay,
+      enabled:true,status:'active',claimMode:'direct',unlocks:[{conditionKey:'points',audience:'everyone',points:0,writable:true}],shopifyDisplay,
     }]}});
   });
 
@@ -1445,6 +1516,7 @@ test('Shopify coupon import uses standard action placement and submits only the 
   const integration=header.getByRole('link',{name:'Connect Shopify',exact:true});
   const footer=main.locator('.overlay-foot');
   const confirm=footer.getByRole('button',{name:'Confirm import',exact:true});
+  assert.ok(await main.getByRole('checkbox',{name:'Publish without points',exact:true}).isChecked());
   const cancel=footer.getByRole('button',{name:'Cancel',exact:true});
   assert.equal(await close.count(),1,'dialog has its own close control');
   assert.equal(await integration.count(),0,'a bound shop has no integration shortcut');
@@ -1491,8 +1563,64 @@ test('Shopify coupon import uses standard action placement and submits only the 
   await list.getByText('SHIP-SECOND',{exact:true}).click();
   assert.equal(await list.getByRole('button',{name:/Open Second Shopify/}).count(),0);
   assert.equal(await page.getByRole('dialog').count(),0);
-  assert.deepEqual(submitted,[{action:'refresh'},{action:'import',ids:['discount-2']}]);
+  assert.deepEqual(submitted,[{action:'refresh'},{action:'import',ids:['discount-2'],publish:true}]);
 },{width:809,height:749},true));
+
+test('Coupons edits claim modes in place and preserves the saved rule on failed save',()=>openLists(async(page,go)=>{
+  const coupon={id:'claim-coupon',title:'Happy offer',externalId:'gid://shopify/DiscountCodeNode/91',source:'shopify',channel:'dtc',status:'active',enabled:true,asins:[],claimMode:'direct',unlocks:[{conditionKey:'points',audience:'everyone',points:0,writable:true}],shopifyDisplay:{codes:['HAPPY'],type:'Amount off order',details:['10% off']}};
+  let fail=true;
+  await page.route('**/api/admin/coupons?*',route=>route.fulfill({json:{source:'shopify',shop:'test.myshopify.com',canWrite:true,coupons:[coupon]}}));
+  await page.route('**/api/admin/coupons/claim-rule?*',route=>{
+    const change=route.request().postDataJSON();
+    if(fail){fail=false;return route.fulfill({status:503,json:{error:'Could not save claim rule.'}});}
+    coupon.claimMode=change.mode;coupon.enabled=change.enabled;
+    coupon.unlocks=change.mode==='campaign'?[]:[{conditionKey:'points',audience:'everyone',points:change.points??0,writable:true}];
+    return route.fulfill({json:{saved:true}});
+  });
+  let started=Date.now();
+  await go('resources/rewards');
+  const row=page.getByRole('row').filter({hasText:'HAPPY'});
+  await row.getByText('No points required',{exact:true}).waitFor();
+  const direct=Date.now()-started;
+  await row.getByRole('button',{name:'Edit claim rule',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Claim rule'});
+  await dialog.getByRole('radio',{name:'Points required',exact:true}).check();
+  await dialog.getByRole('spinbutton',{name:'Required points'}).fill('100');
+  await dialog.getByRole('button',{name:'Save',exact:true}).click();
+  await dialog.getByRole('alert').waitFor();
+  await dialog.getByRole('button',{name:'Save',exact:true}).click();
+  await row.getByText('100 pts',{exact:true}).waitFor();
+  await row.getByRole('button',{name:'Edit claim rule',exact:true}).click();
+  await dialog.getByRole('radio',{name:'Campaign only',exact:true}).check();
+  await dialog.getByRole('button',{name:'Save',exact:true}).click();
+  await row.getByText('Campaign only',{exact:true}).waitFor();
+  await row.getByRole('button',{name:'Edit claim rule',exact:true}).click();
+  await dialog.getByRole('radio',{name:'No points required',exact:true}).check();
+  await dialog.getByRole('checkbox',{name:'Accept new claims',exact:true}).uncheck();
+  await dialog.getByRole('button',{name:'Save',exact:true}).click();
+  await row.getByText('Not published',{exact:true}).waitFor();
+  await row.getByRole('button',{name:'Edit claim rule',exact:true}).click();
+  await dialog.getByRole('checkbox',{name:'Accept new claims',exact:true}).check();
+  await dialog.getByRole('button',{name:'Save',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+  await row.getByText('No points required',{exact:true}).waitFor();
+  await row.locator('[data-claim-status]').getByText('Active',{exact:true}).waitFor();
+  for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]){
+    await page.setViewportSize({width,height:850});
+    await page.evaluate(scale=>{document.documentElement.style.zoom=scale;},zoom);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));
+    await row.getByRole('button',{name:'Edit claim rule',exact:true}).click();
+    await dialog.getByRole('radio',{name:'No points required',exact:true}).waitFor();
+    await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  }
+  await page.evaluate(()=>{document.documentElement.style.zoom=1;});
+  await go('resources/products');
+  await page.getByRole('heading',{name:'Products',exact:true}).waitFor();
+  started=Date.now();
+  await page.locator('a[href*="/brand/resources/rewards"]').first().click();
+  await row.getByText('No points required',{exact:true}).waitFor();
+  console.log(`Claim rule direct/sidebar ${direct}/${Date.now()-started} ms`);
+},{width:1280,height:900}));
 
 test('Shopify import preserves cached selection and distinguishes temporary failure from reconnect',()=>openLists(async (page,go)=>{
   let shopifyBound=false;
@@ -1707,7 +1835,7 @@ test('Shopify import table shows import status and selects matching discounts ac
   assert.ok(await all.isDisabled());
   await page.getByRole('button',{name:'Confirm import',exact:true}).click();
   await page.getByText('WELCOME',{exact:true}).waitFor();
-  assert.deepEqual(submitted,[{action:'import',ids:campaigns.slice(3).map(row=>row.id)}]);
+  assert.deepEqual(submitted,[{action:'import',ids:campaigns.slice(3).map(row=>row.id),publish:true}]);
 
   canWrite=false;
   failRead=true;
@@ -2031,7 +2159,7 @@ test('bound Toki Coupons retains Shopify history, status and verified usage',()=
   await go('resources/rewards');
   const headers=page.getByRole('columnheader');
   await page.getByRole('cell',{name:'WELCOME',exact:true}).waitFor();
-  assert.deepEqual(await headers.allTextContents(),['Code','Type','Details','Source','Unlock conditions','Status','Issued / Used']);
+  assert.deepEqual(await headers.allTextContents(),['Code','Type','Details','Source','Claim rule','Status','Issued / Used']);
   await page.getByRole('row',{name:/WELCOME/}).getByText('Closed to new claims').waitFor();
   await page.getByRole('row',{name:/WELCOME/}).getByText('3 / 1',{exact:true}).waitFor();
   assert.equal(await page.getByRole('row',{name:/UNKNOWN/}).getByRole('cell').last().textContent(),'—');
@@ -2187,7 +2315,7 @@ test('Toki binding switches the Resources entries and Points layout',()=>openLis
   assert.equal(await points.count(),0);
 }));
 
-test('Points redemption lists and edits only currently valid coupons, including first-time setup',()=>openLists(async (page,go)=>{
+test('Points redemption lists only currently valid points-based coupons and links to Coupons',()=>openLists(async (page,go)=>{
   const now='2026-12-18T12:00:00Z';
   await page.clock.setFixedTime(new Date(now));
   const imported={status:'active',enabled:false,unlocks:[]};
@@ -2198,7 +2326,9 @@ test('Points redemption lists and edits only currently valid coupons, including 
     {...imported,claimLimit:0},{...configured,enabled:false},
   ].map((coupon,i)=>({...coupon,id:'hidden-'+i,title:'Hidden coupon '+i}));
   let coupons=[...hidden,{...imported,id:'new',title:'Fresh offer',startsAt:now},
-    {...configured,id:'saved',title:'Saved offer',status:'ACTIVE',endsAt:null}];
+    {...configured,id:'saved',title:'Saved offer',status:'ACTIVE',endsAt:null},
+    {...configured,id:'free',title:'Free offer',claimMode:'direct',unlocks:[{conditionKey:'points',audience:'everyone',points:0,writable:true}]},
+    {...configured,id:'targeted',title:'Targeted offer',claimMode:'campaign',unlocks:[]}];
   const writes=[];
   await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{nickname:'Points QA'},access:{canWriteConfig:true}}}));
   await page.route('**/api/admin/points?*',route=>{
@@ -2213,20 +2343,17 @@ test('Points redemption lists and edits only currently valid coupons, including 
   const edit=panel.getByRole('button',{name:'Edit rules'});
   await go('resources/points');
   await page.getByRole('tab',{name:'Coupon Redemption Rules'}).click();
-  await panel.getByText('Fresh offer',{exact:true}).waitFor();
-  assert.deepEqual(await panel.getByRole('rowheader').allTextContents(),['Fresh offerNewly imported','Saved offer']);
-  await panel.getByText('1 coupon needs a points value.',{exact:true}).waitFor();
+  await panel.getByText('Saved offer',{exact:true}).waitFor();
+  assert.deepEqual(await panel.getByRole('rowheader').allTextContents(),['Saved offer']);
   await panel.getByText('50 pts',{exact:true}).waitFor();
-  await edit.click();
-  assert.equal(await panel.getByRole('spinbutton').count(),2);
-  await panel.getByRole('spinbutton',{name:'Required points for Fresh offer'}).fill('30');
-  await panel.getByRole('button',{name:'Save changes'}).click();
-  await panel.getByText('30 pts',{exact:true}).waitFor();
-  assert.deepEqual(writes,[{action:'publish-thresholds',thresholds:[{id:'new',expected:null,points:30}]}]);
+  assert.equal(await edit.count(),0);
+  assert.equal(await panel.getByRole('spinbutton').count(),0);
+  assert.match(await panel.getByRole('link',{name:'Manage in Coupons'}).getAttribute('href'),/resources\/rewards/);
+  assert.deepEqual(writes,[]);
   coupons=hidden;
   await go('resources/points?tab=redemption');
   await panel.getByRole('link',{name:'Open Coupons'}).waitFor();
-  assert.match(await panel.innerText(),/No active coupons/);
+  assert.match(await panel.innerText(),/No active points-based coupons/);
   assert.equal(await panel.getByRole('table').count(),0);
   assert.equal(await panel.getByText(/points value/).count(),0);
   assert.equal(await edit.count(),0);
@@ -2243,7 +2370,7 @@ test('Points redemption direct entry defers earning and respects locked Toki pro
     }
     const scope=new URL(route.request().url()).searchParams.get('scope');
     scopes.push(scope);
-    const coupons=balanceSource==='toki'?[]:[{id:'direct',title:'Direct reward',status:'active',enabled:false,unlocks:[]}];
+    const coupons=balanceSource==='toki'?[]:[{id:'direct',title:'Direct reward',status:'active',enabled:true,claimMode:'points',unlocks:[{conditionKey:'points',audience:'everyone',points:25,writable:true}]}];
     return route.fulfill({json:{balanceSource,tokiConnected:false,...(scope==='earning'?{}:{coupons}),
       ...(scope==='redemption'?{}:{actions:[{key:'open_card',label:'Open card',enabled:true,points:5,writable:true}]})}});
   });
@@ -2251,10 +2378,9 @@ test('Points redemption direct entry defers earning and respects locked Toki pro
   await go('resources/points?tab=redemption');
   await page.getByText('Direct reward',{exact:true}).waitFor();
   assert.deepEqual(scopes,['redemption']);
-  await page.getByRole('button',{name:'Edit rules'}).click();
-  await page.getByRole('spinbutton',{name:'Required points for Direct reward'}).fill('25');
-  await page.getByRole('button',{name:'Save changes'}).click();
   await page.getByText('25 pts',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Edit rules'}).count(),0);
+  await page.getByRole('link',{name:'Manage in Coupons'}).waitFor();
   await earning.click();
   await page.getByText('+5',{exact:true}).waitFor();
   assert.deepEqual(scopes,['redemption','earning']);
@@ -2265,7 +2391,7 @@ test('Points redemption direct entry defers earning and respects locked Toki pro
   assert.deepEqual(scopes.slice(2),['redemption','earning']);
 }));
 
-test('Unconnected Points tabs view, edit and save independently',()=>openLists(async (page,go)=>{
+test('Unconnected Points earning rules edit independently from read-only coupon redemption',()=>openLists(async (page,go)=>{
   let rate=5,threshold=null,fail=true,canWrite=true,pendingSave,extraCoupons=[];
   let couponReads=0;
   const writes=[];
@@ -2365,106 +2491,42 @@ test('Unconnected Points tabs view, edit and save independently',()=>openLists(a
   assert.deepEqual(writes.map(body=>[body.action,body.actions?.[0]?.points,body.thresholds.length]),[['publish',7,0],['publish',7,0]]);
 
   await earning.press('ArrowRight');
-  await page.getByText('Not configured',{exact:true}).waitFor();
-  assert.equal(couponReads,1,'the redemption tab loads the coupon rules once');
+  await page.getByText('75 pts',{exact:true}).waitFor();
+  assert.equal(couponReads,1,'redemption loads only after entering the tab');
   assert.equal(await redemption.getAttribute('aria-selected'),'true');
-  assert.ok(await redemption.evaluate(tab=>tab===document.activeElement));
   assert.deepEqual(await table.getByRole('columnheader').allTextContents(),['Coupon','Reward value','Required points']);
-  await assertShadedTableHeaders(table.locator('..'), 'Coupon redemption rules');
-  assert.ok(await table.locator('tbody th[scope=row]').evaluateAll(cells =>
-    cells.length > 0 && cells.every(cell => getComputedStyle(cell).backgroundColor === 'rgba(0, 0, 0, 0)')));
-  assert.equal(await review.count(),0);
-  await page.getByText('20% off',{exact:true}).waitFor();
-  await page.getByText('75 pts',{exact:true}).waitFor();
-  assert.equal(await couponHeading.count(),1,'unconfigured view has its own section title');
-  assert.equal(await imported.getByText('Newly imported',{exact:true}).count(),1);
-  assert.equal(await needsPoints.locator('svg').count(),1);
-  assert.ok((await couponHeading.boundingBox()).y < (await needsPoints.boundingBox()).y);
-  assert.ok((await needsPoints.boundingBox()).y < (await requiredColumn.boundingBox()).y);
-  assert.equal(await requiredColumn.evaluate(cell=>getComputedStyle(cell).textAlign),'left');
-  assert.equal(await imported.getByRole('cell',{name:'Not configured',exact:true}).evaluate(cell=>getComputedStyle(cell).textAlign),'left');
-  assert.notEqual(await imported.getByText('Not configured',{exact:true}).evaluate(el=>getComputedStyle(el).color),
-    await requiredColumn.evaluate(cell=>getComputedStyle(cell).color));
-  await edit.click();
-  assert.ok(await couponHeading.isVisible());
-  assert.ok(await page.getByText('Editing',{exact:true}).isVisible());
-  assert.equal(await needsPoints.count(),0);
-  assert.equal(await existing.getByRole('rowheader').locator('svg').count(),1);
-  const unit=imported.getByText('pts',{exact:true});
-  assert.ok((await couponPoints.boundingBox()).x < (await unit.boundingBox()).x,'edit shows a separate unit to the right');
-  assert.ok((await page.getByText('Changes take effect immediately after saving.',{exact:true}).boundingBox()).x < (await cancel.boundingBox()).x);
-  assert.ok((await cancel.boundingBox()).x < (await save.boundingBox()).x);
-  assert.equal(await couponPoints.inputValue(),'');
-  assert.ok(await save.isDisabled());
-  await couponPoints.fill('9');
-  await cancel.click();
-  await page.getByText('Not configured',{exact:true}).waitFor();
-  await edit.click();
-  await couponPoints.fill('100');
-  await earning.click();
-  await warning.getByRole('button',{name:'Discard changes',exact:true}).click();
-  await page.getByText('+7',{exact:true}).waitFor();
-  await redemption.click();
-  await edit.click();
-  await couponPoints.fill('100');
-  await save.click();
-  await page.getByText('100 pts',{exact:true}).waitFor();
-  assert.deepEqual(writes.at(-1),{action:'publish-thresholds',thresholds:[{id:'new',expected:null,points:100}]});
+  await assertShadedTableHeaders(table.locator('..'),'Coupon redemption rules');
+  assert.equal(await imported.count(),0,'an unpublished coupon is managed only in Coupons');
+  assert.equal(await edit.count(),0);
   assert.equal(await couponPoints.count(),0);
-  await page.getByText('75 pts',{exact:true}).waitFor();
-  assert.equal(await couponHeading.count(),0,'configured view uses a description and edit action');
-  const description=page.getByText('Set the points required to redeem each coupon.',{exact:true});
-  assert.ok((await description.boundingBox()).x < (await edit.boundingBox()).x);
-  assert.equal(await existing.getByRole('rowheader').locator('svg').count(),1);
-  assert.ok((await existing.getByText('Existing reward',{exact:true}).boundingBox()).y < (await existing.getByText('FREESHIP',{exact:true}).boundingBox()).y);
-  assert.equal(await page.getByText('Editing',{exact:true}).count(),0);
-  assert.equal(await imported.getByText('Newly imported',{exact:true}).count(),0);
+  await page.getByRole('link',{name:'Manage in Coupons'}).waitFor();
+  threshold=100; // A rule has been saved through Coupons.
+  started=Date.now();
+  await go('resources/points?tab=redemption');
+  const redemptionDirect=await painted(page.getByText('100 pts',{exact:true}))-started;
   await earning.click();
   started=Date.now();
   await redemption.click();
   const redemptionSwitch=await painted(page.getByText('100 pts',{exact:true}))-started;
-  started=Date.now();
-  await go('resources/points?tab=redemption');
-  const redemptionDirect=await painted(page.getByText('100 pts',{exact:true}))-started;
-  assert.ok(redemptionDirect<1000&&redemptionSwitch<1000);
   console.log(`Unconnected Points coupon threshold direct/tab ${redemptionDirect}/${redemptionSwitch} ms`);
-  await edit.click();
-  await couponPoints.fill('125');
-  await productsLink.click();
-  await warning.getByRole('button',{name:'Keep editing',exact:true}).click();
-  assert.equal(await couponPoints.inputValue(),'125');
-  await productsLink.click();
-  await warning.getByRole('button',{name:'Discard changes',exact:true}).click();
-  await page.getByRole('heading',{name:'Products',exact:true}).waitFor();
+  assert.ok(redemptionDirect<1000&&redemptionSwitch<1000);
+  assert.equal(await existing.getByRole('rowheader').locator('svg').count(),1);
   for(const [width,zoom] of statusViewports){
     await page.setViewportSize({width,height:749});
     await go('resources/points?tab=redemption');
     await page.evaluate(scale=>{document.documentElement.style.zoom=scale;},zoom);
-    await edit.click();
-    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));
-    await cancel.click();
     await page.getByText('100 pts',{exact:true}).waitFor();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));
   }
-  await page.setViewportSize({width:1280,height:720});
-  extraCoupons=records(18,n=>({id:`extra-${n}`,title:`Coupon ${n}`,enabled:true,
+  extraCoupons=records(18,n=>({id:`extra-${n}`,title:`Coupon ${n}`,enabled:true,status:'active',
     unlocks:[{conditionKey:'points',audience:'everyone',writable:true,points:n}]}));
   await go('resources/points?tab=redemption');
-  await edit.click();
   await table.getByRole('row',{name:/Coupon 18/}).waitFor();
-  assert.ok((await save.boundingBox()).y < 720,'the save bar is visible before scrolling through the coupons');
-  await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
-  const lastCoupon=table.getByRole('spinbutton',{name:'Required points for Coupon 18',exact:true});
-  const lastBox=await lastCoupon.boundingBox();
-  assert.ok(lastBox.y+lastBox.height <= (await cancel.boundingBox()).y,'the footer leaves room for the last editable row');
-  await cancel.click();
-  extraCoupons=[];
-  canWrite=false;
-  await go('resources/points?tab=redemption');
-  await page.getByText('100 pts',{exact:true}).waitFor();
-  assert.equal(await edit.count(),0);
+  assert.equal(await save.count(),0);
+  assert.equal(writes.length,2,'only earning rules were saved from Points');
 }));
 
-test('Merchant guidance goes from Shopify import to points without losing focus to a late stock response',()=>openLists(async(page,go)=>{
+test('Merchant guidance imports direct coupons and keeps a claim rule open while checking stock',()=>openLists(async(page,go)=>{
   const offer={id:'tea',campaignId:'tea-issuer',title:'Tea reward',enabled:false,status:'active',asins:[],
     shopifyDisplay:{codes:['TEA'],type:'Free shipping'},unlocks:[]};
   let imported=false,release;
@@ -2475,8 +2537,8 @@ test('Merchant guidance goes from Shopify import to points without losing focus 
     if(route.request().method()==='POST'){
       if(route.request().postDataJSON().action==='refresh')
         return route.fulfill({json:{shopifyBound:true,canWrite:true,campaigns:[offer]}});
-      assert.deepEqual(route.request().postDataJSON(),{action:'import',ids:['tea']});
-      imported=true;
+      assert.deepEqual(route.request().postDataJSON(),{action:'import',ids:['tea'],publish:true});
+      imported=true;offer.enabled=true;offer.claimMode='direct';offer.unlocks=[{conditionKey:'points',audience:'everyone',points:0,writable:true}];
       return route.fulfill({json:{imported:1}});
     }
     return route.fulfill({json:{shopifyBound:true,canWrite:true,campaigns:[offer]}});
@@ -2491,16 +2553,20 @@ test('Merchant guidance goes from Shopify import to points without losing focus 
   await page.getByRole('link',{name:/Import from Shopify/}).click();
   await page.getByRole('checkbox',{name:'Select Tea reward'}).check();
   await page.getByRole('button',{name:'Confirm import'}).click();
-  const points=guide.getByRole('link',{name:'Configure points'});
-  await points.focus();
+  await page.getByText('No points required',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Edit claim rule',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Claim rule'});
+  await dialog.getByRole('radio',{name:'Points required',exact:true}).check();
+  const input=dialog.getByRole('spinbutton',{name:'Required points'});
+  await input.fill('50');
   release();
   await guide.getByRole('button',{name:'Check inventory'}).waitFor();
-  assert.equal(await points.evaluate(el=>document.activeElement===el),true);
-  await page.keyboard.press('Enter');
-  await page.waitForURL('**/points?tab=redemption');
+  assert.equal(await input.inputValue(),'50');
+  assert.ok(await dialog.isVisible());
+  await dialog.getByRole('button',{name:'Cancel'}).click();
 }));
 
-test('Merchant guidance connects active coupons to thresholds, earning and real stock',()=>openLists(async(page,go)=>{
+test('Merchant guidance configures claim rules in Coupons and checks stock independently',()=>openLists(async(page,go)=>{
   const offer={id:'fresh',campaignId:'issuer',title:'Tea reward',status:'active',enabled:false,claimLimit:null,asins:[],
     shopifyDisplay:{codes:['TEA'],type:'Free shipping'},unlocks:[]};
   let writable=true,closed=false,stock=0,points=0;
@@ -2509,6 +2575,11 @@ test('Merchant guidance connects active coupons to thresholds, earning and real 
   await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{nickname:'QA'},access:{canWriteConfig:writable}}}));
   await page.route('**/api/admin/coupons?*',route=>route.fulfill({json:{source:'shopify',canWrite:writable,
     shop:'test.myshopify.com',shopifyClaimsClosed:closed,coupons:coupons()}}));
+  await page.route('**/api/admin/coupons/claim-rule?*',route=>{
+    const data=route.request().postDataJSON();writes.push('claim-rule');
+    offer.enabled=data.enabled;offer.claimMode=data.mode;offer.unlocks=[{conditionKey:'points',audience:'everyone',writable:true,points:data.points}];
+    return route.fulfill({json:{saved:true}});
+  });
   await page.route('**/api/admin/coupons/inventory?*',route=>route.fulfill({json:{counts:{issuer:stock,old:0}}}));
   await page.route('**/api/admin/points?*',route=>{
     if(route.request().method()==='POST'){
@@ -2530,31 +2601,23 @@ test('Merchant guidance connects active coupons to thresholds, earning and real 
   await go('resources/rewards');
   await page.getByText('TEA',{exact:true}).first().waitFor();
   const configure=page.getByRole('link',{name:'Configure points'});
-  assert.equal(await configure.count(),1);
-  assert.match(await guide.innerText(),/1 active coupon/);
-  assert.doesNotMatch(await guide.innerText(),/2 active/);
+  assert.equal(await configure.count(),0);
+  assert.match(await guide.innerText(),/Choose a claim rule/);
   for(const [width,zoom] of statusViewports){
     await page.setViewportSize({width,height:850});
     await page.evaluate(scale=>document.documentElement.style.zoom=scale,zoom);
     assert.ok(await guide.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth+1));
   }
-  await configure.click();
-  await page.getByText('Tea reward',{exact:true}).waitFor();
-  assert.equal(await page.getByText('Old reward',{exact:true}).count(),0);
-  await button('Edit rules').click();
-  await page.getByRole('spinbutton',{name:'Required points for Tea reward'}).fill('10');
-  await button('Save changes').click();
-  await guide.getByRole('link',{name:'Set up earning rules'}).click();
-  await guide.getByText(/Choose how/).waitFor();
-  await button('Edit rules').click();
-  await page.getByRole('switch',{name:'Enable Open card'}).check();
-  await page.getByRole('spinbutton',{name:'Points for Open card'}).fill('5');
-  await button('Save changes').click();
-  await guide.getByRole('link',{name:'Review coupons'}).click();
+  await page.getByRole('row').filter({hasText:'TEA'}).getByRole('button',{name:'Edit claim rule'}).first().click();
+  const claim=page.getByRole('dialog',{name:'Claim rule'});
+  await claim.getByRole('radio',{name:'Points required',exact:true}).check();
+  await claim.getByRole('spinbutton',{name:'Required points'}).fill('10');
+  await claim.getByRole('button',{name:'Save',exact:true}).click();
+  await claim.waitFor({state:'hidden'});
   await guide.getByRole('button',{name:'Check inventory'}).click();
   await page.getByRole('dialog').getByText('Tea reward',{exact:true}).waitFor();
   await page.keyboard.press('Escape');
-  assert.deepEqual(writes,['publish-thresholds','publish']);
+  assert.deepEqual(writes,['claim-rule']);
   assert.equal(await configure.count(),0);
   stock=3;
   const checked=page.waitForResponse(r=>r.url().includes('/coupons/inventory'));
@@ -2690,6 +2753,8 @@ test('Coupon warnings explain individual blockers and recover from missing or fa
   await go('resources/rewards');
   await check.waitFor();
   const warning=page.locator('#cp-guidance');
+  const unavailable=page.getByRole('button',{name:/Unavailable coupons/});
+  await unavailable.click();
   assert.match(await warning.innerText(),/customers can.t claim/i);
   assert.match(await warning.innerText(),/couldn.t verify/i);
   for(const [id,reason] of Object.entries({tea:'Codes expired',mint:'No codes',pear:'Codes used up',lemon:'Codes disabled',
@@ -2722,42 +2787,45 @@ test('Coupon warnings explain individual blockers and recover from missing or fa
   assert.equal(await page.getByText('Stock unknown',{exact:true}).count(),0);
   canWrite=false;state='issues';
   await go('resources/rewards');
+  await unavailable.click();
   await row('tea').getByText('Codes expired',{exact:true}).waitFor();
   assert.equal(await page.getByRole('link',{name:'Configure points'}).count(),0);
 }));
 
-test('Coupon warnings stay beside saved points and preserve an in-progress edit during stock checks',()=>openLists(async(page,go)=>{
+test('Coupon warnings stay beside saved claim rules and preserve the editor during stock checks',()=>openLists(async(page,go)=>{
   let finish;
   const stock=new Promise(resolve=>{finish=resolve;});
-  const coupon={id:'id1',campaignId:'ship',title:'Delivery',enabled:true,status:'active',source:'shopify',
+  const coupon={id:'id1',campaignId:'ship',title:'Delivery',enabled:true,status:'active',source:'shopify',asins:[],shopifyDisplay:{codes:['DELIVERY']},
     unlocks:[{conditionKey:'points',audience:'everyone',writable:true,points:100}]};
   await page.route('**/api/auth/me?*',r=>r.fulfill({json:{customer:{id:55},access:{canWriteConfig:true}}}));
-  await page.route('**/api/admin/points?*',r=>r.fulfill({json:r.request().method()==='GET'?
-    {balanceSource:'hommio',tokiConnected:false,coupons:[coupon]}:{updated:1}}));
+  await page.route('**/api/admin/coupons?*',r=>r.fulfill({json:{source:'shopify',canWrite:true,shop:'test.myshopify.com',coupons:[coupon]}}));
+  await page.route('**/api/admin/coupons/claim-rule?*',r=>{const body=r.request().postDataJSON();coupon.claimMode=body.mode;coupon.unlocks[0].points=body.points;return r.fulfill({json:{saved:true}});});
   await page.route('**/api/admin/coupons/inventory?*',async r=>{
     await stock;
     await r.fulfill({json:{counts:{ship:0},issues:{id1:'missing'}}});
   });
-  await go('resources/points?tab=redemption');
+  await go('resources/rewards');
   await page.getByText('100 pts',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Edit rules'}).click();
-  const input=page.getByRole('spinbutton',{name:'Required points for Delivery'});
+  await page.getByRole('button',{name:'Edit claim rule'}).click();
+  const input=page.getByRole('spinbutton',{name:'Required points'});
   await input.fill('300');finish();
-  const row=page.getByRole('row').filter({hasText:'Delivery'});
-  await row.getByText('No codes',{exact:true}).waitFor();
+  const row=page.getByRole('row').filter({hasText:'DELIVERY'});
+  await page.getByRole('button',{name:'Check inventory'}).waitFor();
   assert.equal(await input.inputValue(),'300');
   assert.equal(await input.evaluate(el=>el===document.activeElement),true);
-  await page.getByRole('button',{name:'Save changes'}).click();
-  await row.getByText('300 pts',{exact:true}).waitFor();
-  await row.getByText('No codes',{exact:true}).waitFor();
-  assert.match(await page.getByRole('tabpanel').innerText(),/customers can.t claim/i);
+  await page.getByRole('dialog',{name:'Claim rule'}).getByRole('button',{name:'Save',exact:true}).click();
+  await page.getByRole('dialog',{name:'Claim rule'}).waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'Check inventory'}).waitFor();
+  await page.getByRole('button',{name:/Unavailable coupons/}).click();
+  assert.match(await row.innerText(),/300 pts/);
+  assert.match(await page.locator('#cp-guidance').innerText(),/customers can.t claim/i);
   await page.getByRole('button',{name:'Check inventory'}).click();
   const dialog=page.getByRole('dialog',{name:'Coupon inventory'});
   assert.match(await dialog.innerText(),/300 points/);
   assert.doesNotMatch(await dialog.innerText(),/100 points/);
 }));
 
-test('Coupon notices separate closed claims, zero limits, missing points and zero codes',()=>openLists(async(page,go)=>{
+test('Coupon notices separate closed claims, zero limits, unpublished rules and zero codes',()=>openLists(async(page,go)=>{
   const offer={title:'Shipping',enabled:true,source:'shopify',status:'active',asins:[],unlocks:[{conditionKey:'points',audience:'everyone',points:30}]};
   const coupons=[{id:'limit',claimLimit:0},{id:'off',enabled:false},{id:'no-points',unlocks:[],enabled:false},
     {id:'no-stock'},{id:'also-empty'}].map(item=>({...offer,...item,campaignId:item.id,shopifyDisplay:{codes:[item.id.toUpperCase()]}}));
@@ -2768,9 +2836,10 @@ test('Coupon notices separate closed claims, zero limits, missing points and zer
   const row=code=>page.getByRole('row').filter({has:page.getByText(code,{exact:true})});
   const inventory=page.getByRole('button',{name:'Check inventory'});
   await inventory.waitFor();
+  await page.getByRole('button',{name:/Unavailable coupons/}).click();
   assert.match(await row('LIMIT').innerText(),/Claim limit is 0/);
   assert.match(await row('OFF').innerText(),/New claims are off/);
-  assert.match(await row('NO-POINTS').innerText(),/Points needed/);
+  assert.match(await row('NO-POINTS').innerText(),/Not configured/);
   assert.doesNotMatch(await row('NO-POINTS').innerText(),/No codes/);
   await inventory.click();
   const dialog=page.getByRole('dialog');
@@ -2912,7 +2981,8 @@ test('Shopping list earning limit matches the stored default, custom limits and 
   const click=await measure(()=>nav.getByRole('link',{name:'Points',exact:true}).click());
   console.log('Shopping list earning limit direct / click, ms',direct,click);
   assert.ok(direct<=1000&&click<=1000);
-  assert.match(await page.getByRole('row').filter({hasText:'Complete recipe'}).innerText(),/No limit/);
+  const recipeRow=page.getByRole('row').filter({hasText:'Complete recipe'});
+  await recipeRow.getByText('Once per recipe, per magnet',{exact:true}).waitFor();
   assert.match(await row.getByRole('button',{name:/About/}).getAttribute('aria-description'),/Eastern Time/);
   for(const [width,zoom] of statusViewports){
     await page.setViewportSize({width,height:900});
@@ -2942,6 +3012,7 @@ test('Shopping list earning limit matches the stored default, custom limits and 
   source='toki';limit=null;
   await go('resources/points');
   await row.getByText('Once per day, per member',{exact:true}).waitFor();
+  await recipeRow.getByText('Once per recipe, per member',{exact:true}).waitFor();
 },{width:1280,height:900},true));
 
 test('Shopify import direct read takes priority and active bulk imports exclude historical offers across pages',()=>openLists(async(page,go)=>{

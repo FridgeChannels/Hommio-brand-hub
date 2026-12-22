@@ -15,7 +15,7 @@ vi.mock("../../src/api/card-outbound.js", async importOriginal => ({
 
 const item = { id: "item", label: "coffee", purchased: false, revision: 1 };
 const appearance = { name: "Current QA", primaryColor: "#4FE9EB" };
-const summary = { sn: "QA-CARD", brand: "Current QA", channel: "dtc", outboundPolicy: 1, appearance, items: [item], detailsDeferred: true };
+const summary = { sn: "QA-CARD", brand: "Current QA", channel: "dtc", outboundPolicy: 1, appearance, items: [item], detailsDeferred: true, communityAvailable: true };
 
 beforeEach(() => {
   rpc.mockReset();
@@ -30,7 +30,9 @@ function stubItems() {
     order: vi.fn(),
   };
   query.order.mockReturnValueOnce(query).mockResolvedValueOnce({ data: [item] });
-  from.mockReturnValue(query);
+  const visible = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockResolvedValue({ data: [{ id: "visible-post" }], error: null }) };
+  from.mockImplementation(table => table === "hommio_visible_community_post" ? visible : query);
 }
 
 async function getShopping(search = "") {
@@ -52,7 +54,7 @@ it("returns authoritative shopping items during a staggered recommendations roll
   expect(result.status).toBe(200);
   expect(result.data).toEqual({
     sn: "QA-CARD", brand: "Current QA", channel: "dtc", outboundPolicy: 1, appearance,
-    items: [item], recommendations: [],
+    items: [item], recommendations: [], communityAvailable: true,
   });
 });
 

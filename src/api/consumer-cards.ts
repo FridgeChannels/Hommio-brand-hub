@@ -33,6 +33,7 @@ import { personalAudience, type PersonalAudience } from "./card-audience.js";
 import { cardRecords, cardCouponOffers, hommioWalletRecords, quikrWallet, type HommioWalletSnapshot } from "../repositories/card-records.repo.js";
 import { bannerMediaPath, preloadPublicBanner, serveCardBannerMedia } from "./card-banner-media.js";
 import { cardHeroDataUrl } from "../hommio/card-hero-image.js";
+import { readCommunityAvailability } from "../repositories/community-availability.repo.js";
 
 import { cardCatalogProducts, isolatedCardRuntime, localCommerceEnabled, localCheckoutProperties, deliveredSlot, readSlot, cartActions, cartChange } from "./local-commerce-trace.js";
 
@@ -40,6 +41,7 @@ const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 interface CardHomeRead {
   card: CardContext;
+  communityAvailable?: boolean;
   home?: ForYouModel | null;
   presentation?: ForYouPresentation;
   hasReadyCoupon?: boolean | null;
@@ -50,6 +52,7 @@ type CardWalletSnapshot = HommioWalletSnapshot & { outbound: Parameters<typeof o
 
 interface CardWalletRead {
   card: CardContext;
+  communityAvailable?: boolean;
   wallet?: CardWalletSnapshot;
   tokiWallet?: CardWalletSnapshot;
 }
@@ -62,13 +65,14 @@ async function readCardPage<T>(name: "hommio_card_home_read" | "hommio_card_home
 }
 
 async function sendRegisteredHome(res: ServerResponse, card: CardContext, model: ForYouModel, presentation?: ForYouPresentation,
-  hasReadyCoupon?: boolean | null, heroWebp?: string | null) {
+  hasReadyCoupon?: boolean | null, heroWebp?: string | null, available?: boolean) {
   const delivered = model.banners ?? [];
   const campaigns = model.campaignIds?.length === 0 ? [] : delivered.filter(banner => publicUrl(banner.imageUrl));
-  const [banners, fallback] = await Promise.all([
+  const [banners, fallback, communityAvailable] = await Promise.all([
     campaigns.length ? resolveCampaignBannerDetails(card.customer_id, { ...model, banners: campaigns }, presentation) : [] as ForYouModel["banners"],
     !campaigns.length || includeBrandDefault(campaigns) ? resolveDefaultBanner(card.customer_id, card.channel,
       model.campaignIds?.length ? [] : delivered, bannerShopOrigins(model, presentation)) : null,
+    available ?? readCommunityAvailability(card.customer_id, card.channel),
   ]);
   if (fallback) banners.push({ ...fallback, title: fallback.title || presentation?.appearance?.name || model.brand });
   const page = forYouData({ ...model, banners }, presentation);
@@ -100,7 +104,7 @@ async function sendRegisteredHome(res: ServerResponse, card: CardContext, model:
     const campaignId = source && model.bannerCampaignIds?.[delivered.indexOf(source)];
     return campaignId && uuid.test(campaignId) ? {...banner,campaignId} : banner;
   }) : page.banners;
-  json(res, 200, { sn: card.sn, outboundPolicy: 1, ...page, banners:published, ...(commerce && {commerce}), ...(initialHeroImage && { initialHeroImage }),
+  json(res, 200, { sn: card.sn, outboundPolicy: 1, ...page, communityAvailable, banners:published, ...(commerce && {commerce}), ...(initialHeroImage && { initialHeroImage }),
     ...(typeof hasReadyCoupon === "boolean" && { hasReadyCoupon }) });
 }
 
@@ -287,15 +291,20 @@ export async function handleConsumerCards(
     }
     if (action === "quikr" && req.method === "GET" && url.searchParams.get("view") === "menu") {
       let menu = await registeredQuikrMenu(sn);
+      let fallbackCard: CardContext | null | undefined;
       if (menu === undefined) {
         const [card, older] = await Promise.all([cardContext(sn), getRegisteredQuikrShortcuts(sn)]);
-        menu = card && older ? {brand: card.brand, appearance:null, channel: card.channel, shortcuts: older.shortcuts} : null;
+        fallbackCard = card;
+        menu = card && older ? {brand: card.brand, appearance:null, channel: card.channel, communityAvailable:undefined, shortcuts: older.shortcuts} : null;
       }
       if (!menu) {
         errorJson(res, 404, "This card has not been registered.");
       } else {
+        if (menu.communityAvailable === undefined) fallbackCard ??= await cardContext(sn);
+        const communityAvailable = menu.communityAvailable ?? (fallbackCard
+          ? await readCommunityAvailability(fallbackCard.customer_id, fallbackCard.channel) : null);
         json(res, 200, {
-          sn, brand: menu.brand, appearance:menu.appearance, channel: menu.channel, outboundPolicy: 1,
+          sn, brand: menu.brand, appearance:menu.appearance, channel: menu.channel, outboundPolicy: 1, communityAvailable,
           shortcuts: menu.shortcuts
             .filter(item => menu.channel === "dtc" || item.id !== "coupons")
             .map(({ id, label }) => ({ id, label })),
@@ -313,8 +322,10 @@ export async function handleConsumerCards(
           return true;
         }
         if (data.channel === "dtc") {
+          const context = data.communityAvailable === undefined || localQuikrTraceEnabled() ? await cardContext(sn) : null;
+          if (data.communityAvailable === undefined) data.communityAvailable = context
+            ? await readCommunityAvailability(context.customer_id, context.channel) : null;
           if (localQuikrTraceEnabled()) {
-            const context=await cardContext(sn);
             const version=context && await openManualList(req,res,context).catch(()=>false);
             if(version) {
               data.manualSubmission=true;
@@ -402,7 +413,7 @@ export async function handleConsumerCards(
     if (action === "home") {
       if (homeRead && "home" in homeRead && !card.needs?.klaviyo_segment && !card.needs?.toki_tier && !(card.toki && card.tier_targeted)) {
         if (!homeRead.home) errorJson(res, 404, "This card has not been registered.");
-        else await sendRegisteredHome(res, card, homeRead.home, homeRead.presentation, homeRead.hasReadyCoupon, homeWithHero?.heroWebp);
+        else await sendRegisteredHome(res, card, homeRead.home, homeRead.presentation, homeRead.hasReadyCoupon, homeWithHero?.heroWebp, homeRead.communityAvailable);
         return true;
       }
       const [model, presentation] = await Promise.all([memberHome(req,card,res),
@@ -412,7 +423,7 @@ export async function handleConsumerCards(
         errorJson(res, 404, "This card has not been registered.");
         return true;
       }
-      await sendRegisteredHome(res, card, model, presentation.data ?? {});
+      await sendRegisteredHome(res, card, model, presentation.data ?? {}, undefined, undefined, homeRead?.communityAvailable);
       return true;
     }
     if (action === "community") {
@@ -494,6 +505,8 @@ export async function handleConsumerCards(
     if (action === "me" || action === "connect" || action === "disconnect")
       await cardAccount(req, res, card, action);
     else if (action === "records") {
+      const communityAvailability = url.searchParams.get("view") === "quikr" ? undefined
+        : walletRead?.communityAvailable ?? readCommunityAvailability(card.customer_id, card.channel);
       const walletCard = walletRead?.card;
       const snapshot = walletCard && walletCard.customer_id === card.customer_id && walletCard.sn === card.sn
         && walletCard.channel === card.channel && walletCard.toki === card.toki
@@ -522,7 +535,7 @@ export async function handleConsumerCards(
         ? { ...coupon, shopUrl: resolveOutbound(coupon.shopUrl) }
         : coupon);
       const shopUrl = resolveOutbound(wallet.shopUrl) ?? wallet.shopUrl;
-      json(res, 200, { ...wallet, coupons, loyalty, outboundPolicy: 1, shopUrl });
+      json(res, 200, { ...wallet, coupons, loyalty, outboundPolicy: 1, shopUrl, communityAvailable: await communityAvailability });
     }
     else if (action === "recipe-observation") {
       if (!localCommerceEnabled(card)) { errorJson(res,404,"Not found."); return true; }
@@ -703,8 +716,9 @@ export async function handleConsumerCards(
       json(res, 200, { recorded: true });
     } else if (action === "shopping") {
       if (card.channel === "dtc" && listView) {
-        const [list, { identity }] = await Promise.all([items(card), cardPagePresentation(card)]);
-        json(res, 200, { ...identity, ...list, detailsDeferred: true });
+        const [list, { identity }, communityAvailable] = await Promise.all([items(card), cardPagePresentation(card),
+          readCommunityAvailability(card.customer_id, card.channel)]);
+        json(res, 200, { ...identity, ...list, detailsDeferred: true, communityAvailable });
         return true;
       }
       if (req.method === "POST") {
@@ -754,11 +768,12 @@ export async function handleConsumerCards(
           throw error;
         }
       }
-      const [list, recommendations, { identity, resolveOutbound }, recipes] = await Promise.all([
+      const [list, recommendations, { identity, resolveOutbound }, recipes, communityAvailable] = await Promise.all([
         items(card),
         getSupabase().rpc("hommio_shopping_recommendations", { p_sn: sn }),
         cardPagePresentation(card),
         recipeLibrary(card.customer_id, card.channel, false),
+        readCommunityAvailability(card.customer_id, card.channel),
       ]);
       // Recommendation rollout must not interrupt the household list.
       if (recommendations.error && recommendations.error.code !== "PGRST202") {
@@ -766,6 +781,7 @@ export async function handleConsumerCards(
       }
       json(res, 200, {
         ...identity,
+        communityAvailable,
         ...list,
         ...(localCommerceEnabled(card) && {recipeObservation:true}),
         ...(recipes && { recipes: recipes.map(recipe => ({

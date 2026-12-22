@@ -39,9 +39,12 @@ test('Survey uses the Banner audience editor to preview, save and reopen named r
         return r.fulfill({json:{surveys:[row]}});
       });
       const previews=[];
+      let personalZero=false;
       await page.route('**/api/admin/campaigns/audience/preview?*',r=>{
         const requested=r.request().postDataJSON().groups;
         previews.push({channel:new URL(r.request().url()).searchParams.get('channel'),groups:requested});
+        if(personalZero)return r.fulfill({json:{unique:0,matching:0,verifiedPersonal:true,
+          groups:requested.map(group=>({id:group.id,matching:0,final:0}))}});
         return r.fulfill({json:{unique:6,matching:8,overlapping:2,lastUpdated:'2026-12-08T01:00:00Z',
           groups:requested.map((group,index)=>({id:group.id,matching:index?2:6,final:index?2:6}))}});
       });
@@ -108,6 +111,14 @@ test('Survey uses the Banner audience editor to preview, save and reopen named r
       const nav=Date.now()-start;
       assert.ok(Math.max(cold,nav)<1000);
       if(channel==='dtc')await page.getByText('10 points per submission · 10 points max per magnet',{exact:true}).waitFor();
+      if(channel==='dtc'){
+        personalZero=true;
+        await first.getByRole('button',{name:'Add Filter',exact:true}).click();
+        await first.locator('[data-key="filter"]').selectOption('toki_tier');
+        await first.locator('[data-key="value"]').selectOption('tier-gold');
+        await matched.getByText('0',{exact:true}).waitFor();
+        await summary.getByText('Matching customer-based filters requires cards linked to verified customer profiles. If cards have not been distributed or customers have not signed in yet, 0 matches is expected.',{exact:true}).waitFor();
+      }
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1),false,'page width at '+width+' zoom '+zoom);
       assert.deepEqual(errors,[]);
       t.diagnostic(width+'px '+zoom+'x '+channel+' saved Audience name and range direct '+cold+' ms / list '+nav+' ms');

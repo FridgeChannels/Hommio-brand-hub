@@ -96,6 +96,7 @@ async function loadList(root) {
   try {
     const data = await request(channel, '&scope=list');
     if (!root.isConnected || H.channel() !== channel) return;
+    if(!Array.isArray(data.recipes))throw new Error(H.loadError('recipes'));
     list = { channel, recipes: data.recipes };
     if (!list.recipes.length) {
       root.innerHTML = H.empty('No recipes yet', 'Create your first recipe to inspire your customers.', createLink()) +
@@ -379,7 +380,7 @@ function loadPage() {
 
 H.page(base, path => {
   if (path === base) return H.head({ title: 'Recipes', desc: 'Create and manage recipes for your customers.', actions: createLink(),
-    filters: statusFilter, search: H.pageSearch('Search recipes','recipe-filter',{attrs:{disabled:true,'aria-controls':'recipe-page'}}) }) + '<div id="recipe-page"></div>';
+    filters: statusFilter, search: H.pageSearch('Search recipes','recipe-filter',{attrs:{disabled:true,'aria-controls':'recipe-page'}}) }) + '<div id="recipe-page">'+reading+'</div>';
   if (path === base + '/new' || editId(path))
     return H.head({ title: path.endsWith('/new') ? 'Create Recipe' : 'Edit Recipe', back: H.backLink('Back to Recipes', base),
       preview: { action: 'recipe-open-preview', attrs: { id: 'recipe-preview', disabled: true, 'aria-describedby': 'recipe-preview-hint' } },

@@ -72,6 +72,20 @@ export async function handleAdminSurveysApi(
           return true;
         }
         const config=body.action==="save"&&body.data&&typeof body.data==="object" ? body.data as Record<string,unknown> : {};
+        if(channel==="dtc"&&body.action==="save"&&(Object.hasOwn(config,"points")||Object.hasOwn(config,"maxPoints"))){
+          if(config.points===0){config.points=null;config.maxPoints=null;}
+          const points=config.points??null, maxPoints=config.maxPoints??null;
+          const whole=(value:unknown):value is number=>typeof value==="number"&&Number.isInteger(value)&&value>=0&&value<=2147483647;
+          if(points===null?maxPoints!==null:!whole(points)||points===0||(maxPoints!==null&&!whole(maxPoints))){
+            errorJson(res,400,"Check the survey reward points and maximum before saving.");
+            return true;
+          }
+          if(typeof points==="number"&&typeof maxPoints==="number"&&maxPoints%points!==0){
+            const program=await getSupabase().rpc("hommio_toki_program",{p_customer:customerId,p_channel:channel});
+            if(program.error)throw program.error;
+            if(program.data===true){errorJson(res,400,"Toki requires the survey maximum to be a multiple of the points per submission.");return true;}
+          }
+        }
         let publishing = body.action === "publish" || body.action === "resume" || config.state === "scheduled";
         // hommio_change_survey preserves an upcoming schedule even if a client sends "draft".
         if (channel === "dtc" && body.action === "save" && id && !publishing) {

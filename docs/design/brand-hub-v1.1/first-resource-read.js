@@ -25,7 +25,8 @@
       (path === '/brand/resources/membership' && query.get('mode') === 'test' &&
         ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname))) return;
   if (page === '/brand/magnets/campaigns' && query.get('preview') === 'local') return;
-  if (path === '/brand/setup-status' && query.has('setup_context')) return;
+  const member = window.brandAccount?.access?.role === 'Member';
+  if (path === '/brand/setup-status' && (member || query.has('setup_context'))) return;
   const channel = window.brandChannel.read();
   if (path === '/brand/settings/preview') {
     const selection = history.state?.pageState?.recipePreview;
@@ -125,7 +126,7 @@
   if (path === '/brand/analytics') {
     const setup=channel==='dtc' ? endpoints['/brand/setup-status']+'&channel=dtc&readiness=1&progressive=1&scope=dashboard'
       : '/api/admin/integration-status?channel='+channel;
-    prefetchReads([url+'&scope=active-households', setup]);
+    prefetchReads(member?[url+'&scope=active-households']:[url+'&scope=active-households',setup]);
     return;
   }
   if (path === '/brand/resources/products') {

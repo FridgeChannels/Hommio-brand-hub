@@ -45,7 +45,7 @@
   const operatorsByType={single:['is','is_not'],multi:['any','all','none']};
   const legacyOperators=new Set(['contains','not_contains']);
   const count = value => value==null?'—':Number(value).toLocaleString('en-US');
-  const stamp = value => window.WorkspaceTime.format(value)||'—';
+  const stamp = value => window.WorkspaceTime.formatDisplay(value)||'—';
   const emptyRule = () => ({filter:'',operator:'',values:[]});
   const groupsOf = c => c.audienceGroups||[];
   const valueLabel = (id,value) => id==='purchase_history'&&value==='First-time'?'First-time Buyer':value;
@@ -346,12 +346,15 @@
         const failed=showPreviewProgress&&state.liveRequest?.error;
         const issue=showPreviewProgress&&state.liveIssue;
         const ready=complete&&!running&&!failed&&!issue;
+        const verifiedNote=report?.verifiedPersonal?(report.unique===0
+          ?'Matching customer-based filters requires cards linked to verified customer profiles. If cards have not been distributed or customers have not signed in yet, 0 matches is expected.'
+          :'Based on verified customer data.') : '';
         const status=running?'<p class="small muted ab-updated">'+(state.liveRequest.preparing?'Preparing audience data…':'Calculating…')+'</p>':
           failed?'<p class="mx-validation ab-updated" role="alert">Could not calculate matching cards.</p>'+
             H.button('Try again','ab-live-retry',{variant:'secondary',size:'sm'}):
           issue?'<p class="small muted ab-updated">'+h(issue)+'</p>':
           ready&&results.some(result=>result.requiresLogin)?'<p class="small muted ab-updated">Customer sign-in is required to determine coverage.</p>':
-          ready?updated+(report.verifiedPersonal?'<p class="small muted ab-updated">Based on verified customer data.</p>':''):'';
+          ready?updated+(verifiedNote?'<p class="small muted ab-updated">'+h(verifiedNote)+'</p>':''):'';
         return '<dl class="ab-summary-total">'+metric('Matched magnets',count(ready?report.unique:null))+'</dl>'+status;
       }
       const progress=showPreviewProgress?

@@ -113,6 +113,7 @@ DTC 搜索跳转率按本月同品牌、同渠道和同卡的搜索 ID 去重。
 | 指标 | 渠道 | basis | 底数 | 存在哪 |
 | --- | --- | --- | --- | --- |
 | Active Household | 两边 | event | 范围内 `open_card` 的 SN 数 | `hommio_event` |
+| Total card opens | 两边 | event | 范围内有效 SN 的 `open_card` 按事件 ID 去重的次数，含同卡重复开页 | `hommio_event` |
 | Revenue Household | 两边 | estimate | 先 `claim_coupon` 再 `outbound_jump` 的 SN 数 | 由 `hommio_event` 现算 |
 | Cumulative revenue | 两边 | report | 范围内各月 `attributed_revenue` 之和 | `hommio_attribution_report` |
 | Product impressions | 两边 | event | `product_impression` 行数 | `hommio_event` |

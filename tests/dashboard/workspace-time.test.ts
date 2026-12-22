@@ -5,6 +5,34 @@ import time from '../../src/lib/workspace-time.cjs';
 import { monthRange } from '../../src/services/dashboard-facts.service.js';
 
 describe('Eastern workspace time', () => {
+  it('renders the same instant in IANA personal zones without changing business boundaries', () => {
+    const instant = '2026-07-01T13:00:00Z';
+    const zones = [
+      ['America/New_York', '9:00 AM EDT'], ['America/Chicago', '8:00 AM CDT'],
+      ['America/Denver', '7:00 AM MDT'], ['America/Los_Angeles', '6:00 AM PDT'],
+      ['America/Phoenix', '6:00 AM MST'], ['America/Anchorage', '5:00 AM AKDT'],
+      ['Pacific/Honolulu', '3:00 AM HST'], ['America/Puerto_Rico', '9:00 AM AST'],
+    ];
+    for (const [zone, clock] of zones) {
+      expect(time.normalizeZone(zone)).toBeTruthy();
+      expect(time.formatInZone(instant, zone)).toContain(clock);
+    }
+    expect(time.normalizeZone('CST')).toBe('');
+    expect(time.normalizeZone('America/Invalid')).toBe('');
+    expect(time.formatInZone('2026-07-01', 'Pacific/Honolulu')).toBe('Jul 1, 2026');
+    expect(time.formatInZone('2026-07-01T04:15:00Z', 'America/Los_Angeles')).toBe('Jun 30, 2026, 9:15 PM PDT');
+    try {
+      time.setDisplayZone('America/Los_Angeles');
+      expect(time.formatDisplay(instant)).toContain('6:00 AM PDT');
+      expect(time.formatSchedule(instant)).toBe('Jul 1, 2026, 9:00 AM EDT · Your time: Jul 1, 2026, 6:00 AM PDT');
+      expect(time.scheduleLocalTime('2026-03-08T02:30')).toBe('');
+      expect(time.scheduleLocalTime('2026-11-01T01:30', '2026-11-01T06:30:32Z')).toContain('Oct 31, 2026, 11:30 PM PDT');
+      expect(time.toInstant('2026-07-01T09:00')).toBe('2026-07-01T13:00:00.000Z');
+      expect(monthRange(new Date('2026-11-01T01:00:00Z'))).toEqual({
+        from:'2026-10-01T04:00:00.000Z',to:'2026-11-01T03:59:59.999Z',
+      });
+    } finally { time.setDisplayZone(time.zone); }
+  });
   it('converts Eastern inputs and stored instants in winter and summer', () => {
     expect(time.toInput('2026-12-09T03:35:00Z')).toBe('2026-12-08T22:35');
     expect(time.toInstant('2026-12-08T22:35')).toBe('2026-12-09T03:35:00.000Z');

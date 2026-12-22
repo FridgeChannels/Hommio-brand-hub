@@ -77,11 +77,11 @@ test('new Banner keeps its name and targeting after refreshing Audience, and foc
   const account={customer:{id:826},authUser:{id:'banner-qa'},access:{canWriteConfig:true}};
   const html=(await readFile(join(__dirname,'index.html'),'utf8')).replace('<head>',
     '<head><base href="/brand-ui-assets/"><script id="brand-account" type="application/json">'+JSON.stringify(account)+'</script>');
-  const page=await browser.newPage({viewport:{width:1003,height:886}});
+  const page=await browser.newPage({viewport:{width:1003,height:886},timezoneId:'America/Los_Angeles'});
   page.setDefaultTimeout(3500);
   page.on('pageerror',error=>t.diagnostic(error.stack||error.message));
   let saved;
-  await page.route('**/brand/magnets/campaigns/**',route=>route.fulfill({contentType:'text/html',body:html}));
+  await page.route(url=>url.origin===origin&&url.pathname.startsWith('/brand/'),route=>route.request().resourceType()==='document'?route.fulfill({contentType:'text/html',body:html}):route.continue());
   await page.route('**/api/**',route=>{
     const path=new URL(route.request().url()).pathname;
     if(path==='/api/auth/me')return route.fulfill({json:account});
@@ -109,6 +109,8 @@ test('new Banner keeps its name and targeting after refreshing Audience, and foc
   await page.getByLabel('Starts',{exact:true}).fill('2027-07-01T09:15');
   await page.getByLabel('Ends',{exact:true}).fill('2027-12-01T09:15');
   assert.equal(await page.locator('[data-workspace-time-zone]').innerText(),'Workspace time zone · EDT / EST');
+  await page.getByText('Your time: Jul 1, 2027, 6:15 AM PDT',{exact:true}).waitFor();
+  await page.getByText('Your time: Dec 1, 2027, 6:15 AM PST',{exact:true}).waitFor();
   assert.deepEqual(await headerActions.allTextContents(),['Save draft']);
   await name.pressSequentially('Winter product launch');
   const entry=await visibleTime(rule,()=>next.click());
@@ -139,6 +141,16 @@ test('new Banner keeps its name and targeting after refreshing Audience, and foc
   assert.equal(saved.audienceGroups[0].name,'Winter customers');
   assert.equal(saved.startsAt,'2027-07-01T13:15:00.000Z');
   assert.equal(saved.endsAt,'2027-12-01T14:15:00.000Z');
+  await page.goto(origin+'/brand/settings/account?channel=dtc');
+  await page.getByRole('combobox',{name:'Display time zone',exact:true}).selectOption('America/Chicago');
+  await page.goto(start+id+'?step=basic&channel=dtc');
+  await page.getByText('Your time: Jul 1, 2027, 8:15 AM CDT',{exact:true}).waitFor();
+  assert.equal(await page.getByLabel('Starts',{exact:true}).inputValue(),'2027-07-01T09:15');
+  assert.equal(await page.getByLabel('Ends',{exact:true}).inputValue(),'2027-12-01T09:15');
+  await page.getByRole('button',{name:'Save draft',exact:true}).click();
+  await page.getByText('Draft saved.',{exact:true}).waitFor();
+  assert.equal(saved.startsAt,'2027-07-01T13:15:00.000Z');
+  assert.equal(saved.endsAt,'2027-12-01T14:15:00.000Z');
   await page.goto(start+'new?step=audience&channel=dtc');
   await matched.waitFor();
   await next.click();
@@ -147,6 +159,11 @@ test('new Banner keeps its name and targeting after refreshing Audience, and foc
   assert.equal(await name.evaluate(el=>el===document.activeElement),true);
   assert.equal(new URL(page.url()).searchParams.get('step'),'basic');
   assert.equal(await page.getByRole('alert').textContent(),'Enter a banner name to continue.');
+  await name.fill('Unsaved temporary launch');
+  await page.goto(start.slice(0,-1));
+  await page.getByRole('link',{name:'Create Banner',exact:true}).click();
+  await name.waitFor();
+  assert.equal(await name.inputValue(),'','Explicitly creating a new Banner must start with a blank title.');
 });
 
 test('registered Banner previews OR rules as one audience and shows only the deduplicated reach', async t => {
@@ -163,6 +180,7 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       const first={id:'b186d1a9-5d87-4be5-82e8-53166fcb9dd8',type:'custom',name:'All',cardScope:'all',batchIds:[],filters:[],exclusions:[]};
       const batchId='8d675b70-7928-44dc-95d5-903695a02ae7';
       const report=groups=>({eligible:6,unique:6,matching:groups.length===1?6:8,overlapping:groups.length===1?0:2,
+        verifiedPersonal:groups.some(group=>group.filters.flat().some(rule=>rule.filter==='klaviyo_segment')),
         lastUpdated:'2026-12-07T01:44:00Z',groups:groups.map((group,index)=>({id:group.id,matching:index?2:6,final:index?2:6}))});
       let draft={name:'Saved Banner',priority:3,startsAt:'2026-12-01T00:00:00Z',endsAt:'2099-01-01T00:00:00Z',
         audienceMode:'groups',audienceVersion:'sn-v1',audienceGroups:[first],audienceSummary:report([first]),
@@ -196,6 +214,7 @@ test('registered Banner previews OR rules as one audience and shows only the ded
           {key:'purchase_intent',label:'Purchase Intent',options:[{value:'High',label:'High'}]},
           {key:'replenishment_cycle',label:'Replenishment Cycle',options:[{value:'Weekly',label:'Weekly'}]},
           {key:'household_size',label:'Household Size',options:[{value:'2',label:'2'}]},
+          {key:'klaviyo_segment',label:'Klaviyo segment',multiple:true,options:[{value:'loyal',label:'Loyal Fans'}]},
         ]}});
         if(path.endsWith('/campaigns')&&request.method()==='POST'){
           draft=request.postDataJSON().data;
@@ -385,6 +404,28 @@ test('registered Banner previews OR rules as one audience and shows only the ded
       assert.equal(await page.locator('main .page-head').getByText('new · Banner workspace',{exact:true}).count(),0);
       assert.equal(await range.locator('option:checked').textContent(),'All');
       assert.equal(await range.inputValue(),'all');
+      if(channel==='dtc'){
+        const zeroExplanation=summary.getByText('Matching customer-based filters requires cards linked to verified customer profiles. If cards have not been distributed or customers have not signed in yet, 0 matches is expected.',{exact:true});
+        await matched.getByText('0',{exact:true}).waitFor();
+        assert.equal(await zeroExplanation.count(),0,'An ordinary zero must not imply that customer sign-in is required.');
+        await rule.getByRole('button',{name:'Add Filter',exact:true}).click();
+        await rule.locator('[data-key="filter"]').selectOption('klaviyo_segment');
+        await rule.getByLabel('Loyal Fans',{exact:true}).check();
+        const zeroStart=performance.now();
+        await matched.getByText('0',{exact:true}).waitFor();
+        await zeroExplanation.waitFor();
+        assert.ok(performance.now()-zeroStart<1000);
+        assert.ok(await zeroExplanation.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&document.documentElement.scrollWidth<=innerWidth+1));
+        zero=false;
+        await rule.getByRole('combobox',{name:'Condition',exact:true}).selectOption('all');
+        await matched.getByText('6',{exact:true}).waitFor();
+        await summary.getByText('Based on verified customer data.',{exact:true}).waitFor();
+        assert.equal(await zeroExplanation.count(),0);
+        zero=true;
+        await rule.getByRole('button',{name:'Remove filter 1',exact:true}).click();
+        await matched.getByText('0',{exact:true}).waitFor();
+        assert.equal(await zeroExplanation.count(),0);
+      }
       if(width===1259){
         catalogFails=true;
         await page.reload({waitUntil:'commit'});
@@ -695,7 +736,7 @@ test('audiences preview all matches independently without group priority', async
 test('right summary restores deduplicated reach for a saved draft and drops stale results', async () => {
   const browser=await browserForTest();
   try {
-    const page=await browser.newPage({viewport:{width:1259,height:886}});
+    const page=await browser.newPage({viewport:{width:1259,height:886},timezoneId:'America/Los_Angeles'});
     const blocked=await blockDataRequests(page);
     const groups=Array.from({length:3},(_,index)=>({id:'existing-'+index,name:'Audience '+(index+1),type:'custom',
       filters:[[{filter:'purchase_intent',operator:'is',values:['High']}]],exclusions:[]}));
@@ -710,7 +751,7 @@ test('right summary restores deduplicated reach for a saved draft and drops stal
     assert.equal(await summary.getByText('Unique Households',{exact:true}).count(),1);
     assert.deepEqual(await summary.locator('dt').allTextContents(),['Unique Households']);
     await unique.getByText('18',{exact:true}).waitFor();
-    await summary.getByText(/Sample data updated.*Dec 2, 2026.*EST/).waitFor();
+    await summary.getByText(/Sample data updated.*Dec 2, 2026.*PST/).waitFor();
     const third=audience(page,'Audience 3');
     await preview(third);
     await finalHouseholds(third).getByText('18',{exact:true}).waitFor();

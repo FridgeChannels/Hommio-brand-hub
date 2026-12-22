@@ -176,20 +176,20 @@ it("counts unique real card opens in the period and never presents sample attrib
 it("loads only this month's unique real card opens for the first Analytics value", async () => {
   eventRows.push({ ...events[0], sn: "LATER", occurred_at: "2026-12-30T12:00:00Z" });
   const result = await read("dtc&scope=active-households");
-  expect(result).toEqual({ status: 200, payload: { channel: "dtc", activeHouseholds: 1 } });
+  expect(result).toEqual({ status: 200, payload: { channel: "dtc", activeHouseholds: 1, totalCardOpens: 2 } });
   expect(queries).toHaveLength(1);
   const params = queries[0].searchParams;
   expect(params.get("customer_id")).toBe("eq.42");
   expect(params.get("channel")).toBe("eq.dtc");
-  expect(params.get("select")).toBe("sn");
+  expect(params.get("select")).toBe("id,sn");
   expect(params.get("name")).toBe("in.(open_card)");
   expect(params.get("or")).toContain("properties->>sample.neq.true");
   eventRows = [];
-  expect(await read("amazon&scope=active-households")).toEqual({ status: 200, payload: { channel: "amazon", activeHouseholds: 0 } });
+  expect(await read("amazon&scope=active-households")).toEqual({ status: 200, payload: { channel: "amazon", activeHouseholds: 0, totalCardOpens: 0 } });
 });
 
 it("counts each card across server-capped pages and never guesses zero on a failed load",async()=>{
-  const opens = Array.from({length:540},(_,index)=>({sn:'test-'+(index%520)}));
+  const opens = Array.from({length:540},(_,index)=>({id:'event-'+index,sn:'test-'+(index%520)}));
   let failed=false;
   mocks.database.mockReturnValue(createClient("https://testing.supabase.co", "test", {
     global:{fetch:async input=>{
@@ -200,9 +200,9 @@ it("counts each card across server-capped pages and never guesses zero on a fail
       return Response.json(rows,{headers:{"content-range":start+"-"+(start+rows.length-1)+"/"+opens.length}});
     }},
   }));
-  expect((await read("dtc&scope=active-households")).payload).toEqual({channel:"dtc",activeHouseholds:520});
+  expect((await read("dtc&scope=active-households")).payload).toEqual({channel:"dtc",activeHouseholds:520,totalCardOpens:540});
   failed=true;
-  expect((await read("dtc&scope=active-households")).payload).toEqual({channel:"dtc",activeHouseholds:null});
+  expect((await read("dtc&scope=active-households")).payload).toEqual({channel:"dtc",activeHouseholds:null,totalCardOpens:null});
 });
 
 it("returns the real scoped Belonging inventory and product activity, excluding samples", async () => {

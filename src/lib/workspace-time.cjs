@@ -92,7 +92,77 @@
     return abbreviation(toInstant(value, previous) || Date.now());
   }
 
-  const time = { zone, day, addDays, toInput, toInstant, startOfDay, endOfDay, format, abbreviation, abbreviations, inputAbbreviation };
+  /** @param {string} value */
+  function normalizeZone(value) {
+    if (typeof value !== 'string' || (value !== 'UTC' && !value.includes('/'))) return '';
+    try {
+      return new Intl.DateTimeFormat('en-US', { timeZone: value }).resolvedOptions().timeZone;
+    } catch {
+      return '';
+    }
+  }
+
+  function deviceZone() {
+    return normalizeZone(Intl.DateTimeFormat().resolvedOptions().timeZone) || zone;
+  }
+
+  const commonZones = ['America/New_York','America/Chicago','America/Denver','America/Los_Angeles',
+    'America/Phoenix','America/Anchorage','America/Adak','Pacific/Honolulu','America/Puerto_Rico',
+    'Pacific/Pago_Pago','Pacific/Guam','UTC'];
+  function availableZones() {
+    const supported = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [];
+    return [...new Set([...commonZones.map(normalizeZone).filter(Boolean), deviceZone(), ...supported])];
+  }
+
+  let personalZone = typeof window === 'object' ? deviceZone() : zone;
+  /** @param {string} value */
+  function setDisplayZone(value) {
+    const normalized = normalizeZone(value);
+    if (!normalized) return false;
+    personalZone = normalized;
+    return true;
+  }
+
+  const displayZone = () => personalZone;
+  const formatters = new Map([[zone, timestamp]]);
+
+  /** @param {string | number | Date | null | undefined} value @param {string} requestedZone */
+  function formatInZone(value, requestedZone) {
+    if (value == null || value === '') return '';
+    if (typeof value === 'string' && dayPattern.test(value)) return format(value);
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return '';
+    if (!formatters.has(requestedZone)) {
+      const selected = normalizeZone(requestedZone);
+      if (!selected) return '';
+      formatters.set(requestedZone, new Intl.DateTimeFormat('en-US', {
+        timeZone:selected, year:'numeric', month:'short', day:'numeric',
+        hour:'numeric', minute:'2-digit', timeZoneName:'short',
+      }));
+    }
+    return formatters.get(requestedZone).format(date);
+  }
+
+  /** @param {string | number | Date | null | undefined} value */
+  function formatDisplay(value) {
+    return formatInZone(value, personalZone);
+  }
+
+  /** @param {string | number | Date | null | undefined} value */
+  function formatSchedule(value) {
+    const brand = format(value);
+    return !brand || personalZone === zone || (typeof value === 'string' && dayPattern.test(value))
+      ? brand : brand + ' · Your time: ' + formatDisplay(value);
+  }
+
+  /** @param {string} value @param {string | null} [previous] */
+  function scheduleLocalTime(value, previous = null) {
+    const instant = toInstant(value, previous);
+    return instant && personalZone !== zone ? 'Your time: ' + formatDisplay(instant) : '';
+  }
+
+  const time = { zone, day, addDays, toInput, toInstant, startOfDay, endOfDay, format, abbreviation, abbreviations, inputAbbreviation,
+    normalizeZone, deviceZone, availableZones, displayZone, setDisplayZone, formatInZone, formatDisplay, formatSchedule, scheduleLocalTime };
   if (typeof module === 'object' && module.exports) module.exports = time;
   else globalThis.WorkspaceTime = time;
 }());

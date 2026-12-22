@@ -127,7 +127,7 @@
     Object.assign(ctx,readLocation());
   }
   function allowed(path){
-    if(window.brandAccount?.access?.role==='Member' && /^\/brand\/settings\/(identity|integrations|tracking)(\/|$)/.test(path))return false;
+    if(window.brandAccount?.access?.role==='Member' && /^\/brand\/(setup-status|settings\/(identity|integrations|tracking))(\/|$)/.test(path))return false;
     if(path==='/brand/settings/for-you')return hostedWorkspace&&currentChannel==='dtc';
     return currentChannel!=='amazon'||!['/brand/resources/points','/brand/resources/membership','/brand/resources/segments'].some(p=>p===path||path.startsWith(p+'/'));
   }
@@ -494,20 +494,28 @@
   });
   overlay.addEventListener('click',e=>{if(e.target===overlay){const r=overlay.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();}});
   const requiredMark='<span class="field-required-mark" aria-hidden="true"></span>';
-  function easternScheduleField(name,control,{value='',previous=null,className='field',required=false}={}){
-    const abbreviation=window.WorkspaceTime.inputAbbreviation(value,previous);
-    return '<label class="'+h(className)+'"><span>'+h(name)+' (<span data-eastern-abbreviation>'+
-      h(abbreviation)+'</span>)'+(required?requiredMark:'')+'</span>'+control+'</label>';
+  function easternScheduleField(name,control,{value='',previous=null,className='field',required=false,showAbbreviation=true}={}){
+    const time=window.WorkspaceTime;
+    const abbreviation=showAbbreviation?' (<span data-eastern-abbreviation>'+h(time.inputAbbreviation(value,previous))+'</span>)':'';
+    const local=time.scheduleLocalTime(value,previous);
+    return '<div class="workspace-schedule-field"><label class="'+h(className)+'"><span>'+h(name)+abbreviation+
+      (required?requiredMark:'')+'</span>'+control+'</label><small class="workspace-local-time" data-personal-schedule-time'+
+      (local?'':' hidden')+'>'+h(local)+'</small></div>';
   }
   document.addEventListener('input',event=>{
     const input=event.target;
     if(input.type!=='datetime-local')return;
     const abbreviation=input.closest('label')?.querySelector('[data-eastern-abbreviation]');
     if(abbreviation)abbreviation.textContent=window.WorkspaceTime.inputAbbreviation(input.value,input.dataset.savedInstant);
+    const local=input.closest('.workspace-schedule-field')?.querySelector('[data-personal-schedule-time]');
+    if(local){
+      local.textContent=window.WorkspaceTime.scheduleLocalTime(input.value,input.dataset.savedInstant);
+      local.hidden=!local.textContent;
+    }
   });
   const emptySelectOption = () => '<option value="" disabled hidden selected>All</option>';
   const loadError=object=>'Couldn’t load '+object+'. Try again.';
-  const H=window.Hub={ctx,h,get,set,emptySelectOption,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,backLink,goBack,providerText,providerConnectedLink,listFooter,filterList,columnHeader,columnHeaders,actionMenu,head,headingTitle,pageSearch,badge,mockTag,empty,render,go,href,toast,close,campaignsLabel,communityLabel,loadError,easternScheduleField,requiredMark,
+  const H=window.Hub={ctx,h,get,set,emptySelectOption,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,backLink,goBack,providerText,providerConnectedLink,listFooter,filterList,columnHeader,columnHeaders,actionMenu,head,headingTitle,pageSearch,badge,mockTag,empty,render,go,href,allowed,toast,close,campaignsLabel,communityLabel,loadError,easternScheduleField,requiredMark,
     dialog:(...args)=>displayOverlay('modal',...args),drawer:(...args)=>displayOverlay('drawer',...args),
     beforeNavigate:fn=>{navigationGuards.add(fn);},
     choiceMenu:(subject,...commands)=>{
@@ -546,7 +554,7 @@
     groupOpen.set(el.dataset.group,!expanded);
   });
   const groupOpen=new Map();
-  let tokiBound, tokiNavigationRead;
+  let tokiBound, tokiNavigationRead, tokiNavigationError=false;
   H.tokiBound=()=>tokiBound;
   function notice(message,action='',tone='info',title=''){
     if(!hostedWorkspace)return '';
@@ -590,7 +598,9 @@
     return result.providers||{};
   };
   H.setTokiBinding=bound=>{
-    if(typeof bound!=='boolean'||tokiBound===bound)return;
+    if(typeof bound!=='boolean')return;
+    tokiNavigationError=false;
+    if(tokiBound===bound)return;
     tokiBound=bound;
     if(hostedWorkspace&&currentChannel==='dtc')renderSidebar();
   };
@@ -625,7 +635,7 @@
       });
       return;
     }
-    if(!hostedWorkspace||currentChannel!=='dtc'||tokiBound!==undefined||tokiNavigationRead||
+    if(!hostedWorkspace||currentChannel!=='dtc'||tokiBound!==undefined||tokiNavigationRead||tokiNavigationError||
       path==='/brand/resources/points'||path==='/brand/resources/membership')return;
     tokiNavigationRead=fetch('/api/admin/integration-status?provider=toki&channel=dtc',{credentials:'same-origin',cache:'no-store'})
       .then(response=>response.ok?response.json():null)
@@ -633,10 +643,37 @@
         if(tokiBound!==undefined)return;
         const status=result?.providers?.toki?.status;
         if(status==='connected'||status==='refresh_required'||status==='disconnected')H.setTokiBinding(status!=='disconnected');
-      }).catch(()=>{}).finally(()=>{tokiNavigationRead=undefined;});
+        else {tokiNavigationError=true;renderSidebar();}
+      }).catch(()=>{if(tokiBound===undefined){tokiNavigationError=true;renderSidebar();}}).finally(()=>{tokiNavigationRead=undefined;});
   });
+  H.action('shell-retry-rewards',()=>{tokiNavigationError=false;H.render();});
+  H.action('shell-reload-resource',()=>location.reload());
   let workspaceAccount = window.brandAccount;
   let accountRead = workspaceAccount ? Promise.resolve(workspaceAccount) : null;
+  const personalTime=window.WorkspaceTime;
+  let timezoneUser, timezonePreference='auto';
+  const timezoneKey=()=>timezoneUser?'hommio.brand.display-timezone.'+timezoneUser:'';
+  function loadTimePreference(account){
+    const user=account?.authUser?.id;
+    if(!personalTime||user===timezoneUser)return;
+    timezoneUser=user;
+    timezonePreference='auto';
+    if(user){
+      try{timezonePreference=personalTime.normalizeZone(localStorage.getItem(timezoneKey()))||'auto';}catch{}
+    }
+    personalTime.setDisplayZone(timezonePreference==='auto'?personalTime.deviceZone():timezonePreference);
+  }
+  loadTimePreference(workspaceAccount);
+  H.timePreference=()=>timezonePreference;
+  H.setTimePreference=value=>{
+    const key=timezoneKey();
+    const preference=value==='auto'?value:personalTime.normalizeZone(value);
+    if(!key||!preference)throw Error('Choose a valid time zone for your account.');
+    if(preference==='auto')localStorage.removeItem(key);
+    else localStorage.setItem(key,preference);
+    timezonePreference=preference;
+    personalTime.setDisplayZone(preference==='auto'?personalTime.deviceZone():preference);
+  };
   const workspaceAccountUrl='/api/auth/me?view=account';
   H.readWorkspaceAccount = () => accountRead ??= Promise.resolve(window.takeInitialBrandRead?.(workspaceAccountUrl))
     .then(initial=>initial||fetch(workspaceAccountUrl,{credentials:'same-origin',cache:'no-store'}))
@@ -644,18 +681,19 @@
       if(response.status===401)return null;
       if(!response.ok)throw Error(loadError('your workspace account'));
       workspaceAccount=await response.json();
+      loadTimePreference(workspaceAccount);
       if(hostedWorkspace)updateMoreProductsTitle();
       return workspaceAccount;
     }).catch(error=>{accountRead=null;throw error;});
-  let savedWorkspaceBrandName;
+  let savedWorkspaceBrandName, workspaceBrandNameRead=false;
   H.moreProductsTitle=()=>{
-    const name=savedWorkspaceBrandName || workspaceAccount?.customer?.nickname?.trim();
+    const name=savedWorkspaceBrandName || (workspaceBrandNameRead||!hostedWorkspace?workspaceAccount?.customer?.nickname?.trim():null);
     return name ? 'More '+name : 'More';
   };
   function updateMoreProductsTitle(){
     const title=H.moreProductsTitle();
     const link=document.querySelector('[data-brand-order-link]');
-    if(link)link.textContent=title;
+    if(link){link.textContent=title;link.title=title;}
     if(ctx.path==='/brand/settings/for-you'){
       const heading=document.querySelector('#content > .page-head h1');
       if(heading){
@@ -814,6 +852,7 @@
       if(brandIdentityRead===pending){
         setSidebarLogo(result.brand);
         savedWorkspaceBrandName=result.brand?.brandName?.trim();
+        workspaceBrandNameRead=true;
         updateMoreProductsTitle();
         setBrandTheme(result.brand);
       }
@@ -838,7 +877,7 @@
   function showResourceInNavigation(suffix){
     if(!hostedWorkspace||currentChannel!=='dtc')return true;
     if(suffix==='resources/membership')return tokiBound===true;
-    if(suffix==='resources/rewards')return tokiBound===false;
+    if(suffix==='resources/rewards')return tokiBound!==true;
     return true;
   }
   function renderSidebar(){
@@ -852,8 +891,11 @@
       }
       const isOpen=groupOpen.get(key)??true;
       const children=items.filter(([,suffix,channel])=>(!channel||channel===currentChannel)&&allowed('/brand/'+suffix)&&showResourceInNavigation(suffix)).map(([name,suffix])=>{const path='/brand/'+suffix, active=ctx.path===path||ctx.path.startsWith(path+'/');
+        if(hostedWorkspace&&currentChannel==='dtc'&&suffix==='resources/rewards'&&tokiBound===undefined){
+          return tokiNavigationError?'<button class="sub-link" data-do="shell-retry-rewards">Retry rewards</button>':'<span class="sub-link" role="status">Checking rewards…</span>';
+        }
         const brandOrder=hostedWorkspace&&suffix==='settings/for-you';
-        return '<a href="'+h(href(path))+'" class="sub-link'+(active?' selected':'')+'"'+(brandOrder?' data-brand-order-link':'')+
+        return '<a href="'+h(href(path))+'" class="sub-link'+(active?' selected':'')+'"'+(brandOrder?' data-brand-order-link title="'+h(H.moreProductsTitle())+'"':'')+
           (active?' aria-current="page"':'')+'>'+h(brandOrder?H.moreProductsTitle():name)+'</a>';
       }).join('');
       return '<div class="nav-group"><button class="nav-parent" data-do="shell-nav-group" data-group="'+key+'" aria-controls="nav-'+key+'" aria-expanded="'+isOpen+'">'+icon(key,17)+'<span>'+h(label)+'</span>'+icon('chevron-down',13)+'</button><div class="nav-children" id="nav-'+key+'" '+(isOpen?'':'hidden')+'>'+children+'</div></div>';
@@ -901,7 +943,10 @@
     const found=[...routes.keys()].filter(p=>ctx.path===p||ctx.path.startsWith(p+'/')).sort((a,b)=>b.length-a.length)[0];
     renderSidebar();renderTop();
     const content=document.getElementById('content');
-    content.innerHTML=found?routes.get(found)(ctx.path,ctx.query):empty('Page unavailable','Return to Analytics to continue.',link('Analytics',baseRoute));
+    const recoverableResource=/^\/brand\/resources\/(points|recipes)(\/|$)/.test(ctx.path);
+    content.innerHTML=found?routes.get(found)(ctx.path,ctx.query):recoverableResource
+      ?empty('Couldn’t load this page','Try loading the page again.',button('Try again','shell-reload-resource'))
+      :empty('Page unavailable','Return to Analytics to continue.',link('Analytics',baseRoute));
     content.querySelectorAll('[data-list-size]').forEach(footer=>showListPage(footer,0));
     document.title=(content.querySelector('h1')?.textContent||'Analytics')+' · Hommio Brand Hub';
     hooks.forEach(fn=>fn(ctx));

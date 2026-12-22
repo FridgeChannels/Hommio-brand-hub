@@ -27,6 +27,7 @@ interface CouponJoin {
   ends_at: string | null;
   schedule: string | null;
   enabled: boolean | null;
+  claim_mode?: CouponCatalogRow["claimMode"];
   claim_limit: number | null;
   campaign_id: string | null;
   hommio_coupon_asin?: { asin: string }[] | null;
@@ -36,12 +37,15 @@ interface CouponJoin {
 export async function listCouponCatalog(customerId: number, channel?: "dtc" | "amazon", scope?: "shopify-import"): Promise<CouponCatalogRow[]> {
   const columns = "id, channel, source, external_id, title, status, starts_at, ends_at, schedule, enabled, claim_limit, campaign_id";
   const extended = `${columns}, hommio_coupon_asin(asin), hommio_coupon_unlock(condition_key, audience, points, writable)` as const;
-  const table = getSupabase().from("hommio_coupon");
-  const query = (scope === "shopify-import" ? table.select(columns) : table.select(extended))
-    .eq("customer_id", customerId)
-    .order("external_id").order("id");
-  if (scope === "shopify-import") query.eq("source","shopify");
-  const { data, error } = await readCouponPages(channel ? query.eq("channel", channel) : query);
+  const read = (withMode: boolean) => {
+    const table = getSupabase().from("hommio_coupon");
+    const query = table.select<string,CouponJoin>(scope === "shopify-import" ? columns : withMode ? `${extended},claim_mode` : extended)
+      .eq("customer_id", customerId).order("external_id").order("id");
+    if (scope === "shopify-import") query.eq("source","shopify");
+    return readCouponPages(channel ? query.eq("channel", channel) : query);
+  };
+  let { data, error } = await read(true);
+  if (error && scope !== "shopify-import" && ["42703","PGRST204"].includes(error.code)) ({data,error} = await read(false));
   if (error) throw error;
   return ((data ?? []) as CouponJoin[]).map((row) => ({
     id: row.id,
@@ -55,6 +59,7 @@ export async function listCouponCatalog(customerId: number, channel?: "dtc" | "a
     endsAt: row.ends_at,
     schedule: row.schedule,
     enabled: row.enabled,
+    ...(row.claim_mode !== undefined && { claimMode: row.claim_mode }),
     claimLimit: row.claim_limit,
     asins: (row.hommio_coupon_asin ?? []).map((item) => item.asin),
     unlocks: (row.hommio_coupon_unlock ?? []).map((item) => ({

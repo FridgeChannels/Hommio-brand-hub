@@ -70,5 +70,68 @@ test('Shopify import and refresh reconcile real stock per issuing campaign witho
     assert.equal((await stock()).some(r=>r.code==='GIFT3'),false);
     assert.equal((await query('select count(*)::int as n from fc_coupon_assignment'))[0].n,0);
     assert.equal((await query("select has_function_privilege('authenticated','public.hommio_refresh_shopify_coupons(bigint,jsonb)','execute') as allowed"))[0].allowed,false);
+
+    await db.exec(`
+      alter table fc_coupon_assignment add column magnet_id bigint, add column assignment_reason text;
+      alter table fc_coupon_code add column created_at timestamptz default now();
+      create table hommio_integration(customer_id bigint,provider text,status text);
+      create table fc_coupon_campaign_segments(customer_id bigint,campaign_id uuid,status text);
+      create table hommio_card(customer_id bigint,sn text,magnet_id bigint);
+      create table hommio_point_ledger(customer_id bigint,sn text,points int);
+      create table hommio_event(customer_id bigint,sn text,channel text,name text,occurred_at timestamptz,properties jsonb);
+      create table fixture_memberships(customer_id bigint,channel text,sn text,experience jsonb);
+      create function public.hommio_toki_program(bigint,text) returns boolean language sql as $$ select false $$;
+      create function public.hommio_card_context(text) returns table(customer_id bigint,sn text,channel text)
+        language sql as $$ select customer_id,sn,'dtc'::text from hommio_card where sn=$1 $$;
+      create function public.hommio_sn_memberships(bigint,text,text) returns table(experience jsonb)
+        language sql as $$ select experience from fixture_memberships where (customer_id,channel,sn)=($1,$2,$3) $$;
+      create function public.fc_campaign_unavailability(bigint,uuid,bigint) returns text language sql as $$ select null::text $$;
+      create function public.fc_finalize_shared_coupon_assignment(uuid,bigint,uuid,text,bigint,text,text,text,text,text,text,text,timestamptz)
+        returns void language sql as $$ insert into fc_coupon_assignment(coupon_code_id,campaign_id,customer_id,magnet_id,assignment_reason) values($1,$3,$2,$5,$10) $$;
+      insert into hommio_card values(1,'CARD-A',101),(1,'CARD-B',102),(2,'FOREIGN',201);
+    `);
+    const claimSql=readFileSync(path+'20261202161000_hommio_card_coupon_wallet.sql','utf8');
+    await db.exec(claimSql.match(/create function public\.hommio_claim_card_coupon\([\s\S]*?end \$\$;/)[0]);
+    await db.exec(readFileSync(path+'20261222113000_hommio_coupon_claim_modes.sql','utf8'));
+    for(let n=10;n<=13;n++)await query("insert into fc_coupon_campaign values ($1,1,$2,'shopify_123','shared_code',20,true,'active',null,null,null)",[uuid(n),gid(n)]);
+    await save([10,11,12,13].map(n=>({...row(n),publish:n!==13})),true);
+    const state=async n=>(await query("select c.id,c.claim_mode as mode,c.enabled,u.points from hommio_coupon c left join hommio_coupon_unlock u on c.id=u.coupon_id and u.condition_key='points' and u.audience='everyone' where c.campaign_id=$1",[uuid(n)]))[0];
+    const change=async (n,mode,points,enabled,expected)=>{
+      const {id}=await state(n);
+      return query('select hommio_set_coupon_claim_rule(1,$1,$2,$3,$4,$5::jsonb)',[id,mode,points,enabled,JSON.stringify(expected)]);
+    };
+    const snapshot=async n=>{const {id,...rule}=await state(n);return rule;};
+    assert.deepEqual(await snapshot(10),{mode:'direct',enabled:true,points:0});
+    assert.deepEqual(await snapshot(13),{mode:'direct',enabled:false,points:0});
+    assert.deepEqual(await snapshot(1),{mode:null,enabled:true,points:100});
+    await change(11,'points',100,true,await snapshot(11));
+    await change(12,'campaign',null,true,await snapshot(12));
+    await assert.rejects(change(11,'direct',null,true,{mode:'direct',enabled:true,points:0}));
+    await save([{...row(11),publish:true}],true);
+    assert.deepEqual(await snapshot(11),{mode:'points',enabled:true,points:100});
+    for(const n of [11,12])await query("insert into fixture_memberships values(1,'dtc','CARD-A',jsonb_build_object('couponId',$1::text))",[(await state(n)).id]);
+    const offers=async sn=>(await query('select id,threshold from hommio_card_coupon_offers(1,$1)',[sn]));
+    const offer=async (sn,n)=>(await offers(sn)).find(row=>row.id===ids.get(n));
+    const ids=new Map();for(const n of [10,11,12,13])ids.set(n,(await state(n)).id);
+    assert.equal((await offer('CARD-A',10)).threshold,0);
+    assert.equal((await offer('CARD-A',11)).threshold,100,'new points coupon keeps the threshold even if targeted');
+    assert.equal((await offer('CARD-A',12)).threshold,0);
+    assert.equal(await offer('CARD-B',12),undefined);
+    assert.equal(await offer('CARD-A',13),undefined);
+    assert.deepEqual(await offers('FOREIGN'),[]);
+    const claim=async n=>(await query("select hommio_claim_card_coupon(1,'CARD-A',$1) as result",[ids.get(n)]))[0].result;
+    await db.exec("insert into hommio_point_ledger values(1,'CARD-A',-5)");
+    assert.equal(await claim(10),'claimed');
+    assert.equal(await claim(10),'claimed');
+    assert.equal((await query('select count(*)::int as n from fc_coupon_assignment where campaign_id=$1',[uuid(10)]))[0].n,1);
+    assert.equal(await claim(11),'points');
+    await db.exec("insert into hommio_point_ledger values(1,'CARD-A',105)");
+    assert.equal(await claim(11),'claimed');
+    assert.equal((await query("select sum(points)::int as n from hommio_point_ledger where sn='CARD-A'"))[0].n,100);
+    assert.equal(await claim(12),'claimed');
+    await change(12,'campaign',null,false,await snapshot(12));
+    assert.equal(await offer('CARD-B',12),undefined);
+    await db.exec("insert into hommio_integration values(1,'toki','ready')");
+    await assert.rejects(change(13,'direct',null,true,await snapshot(13)));
   }finally{await db.close();}
 });

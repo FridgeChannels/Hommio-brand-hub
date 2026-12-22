@@ -19,7 +19,7 @@ const item = {id:product,product_name:'QA Amazon granola',asin,selling_account_i
 test('DTC Product catalog shows daily changes and saves a product without a purchase URL', async () => {
   const browser = await chromium.launch({channel:process.env.HUB_BROWSER_CHANNEL||'chrome'});
   try {
-    const page = await browser.newPage({viewport:{width:809,height:749}});
+    const page = await browser.newPage({viewport:{width:809,height:749},timezoneId:'America/Los_Angeles'});
     page.setDefaultTimeout(3000);
     const destination = '/brand/resources/products';
     const catalogHtml = (await readFile(join(__dirname,'index.html'),'utf8'))
@@ -68,6 +68,7 @@ test('DTC Product catalog shows daily changes and saves a product without a purc
     }),[true,true]);
     releaseNotice();
     await notice.getByText('2 added · 1 updated · 3 removed',{exact:true}).waitFor();
+    await notice.getByText('Dec 3, 2026, 4:10 PM PST',{exact:true}).waitFor();
     assert.ok((await notice.boundingBox()).y < (await table.boundingBox()).y);
     await page.reload();
     await notice.waitFor();
@@ -80,10 +81,14 @@ test('DTC Product catalog shows daily changes and saves a product without a purc
     for (const row of await rows.all()) assert.equal(await row.getByRole('cell').count(),6);
     assert.equal(await rows.getByText('Missing',{exact:true}).count(),0);
     assert.equal(await rows.getByText('Ready',{exact:true}).count(),0);
+    await rows.getByRole('button',{name:saved.title,exact:true}).click();
+    await page.getByRole('dialog').getByRole('link',{name:'Open product',exact:true}).waitFor();
+    assert.equal(await page.getByRole('dialog').getByRole('link',{name:'Open product',exact:true}).getAttribute('href'),saved.url);
+    await page.getByRole('dialog').getByRole('button',{name:'Cancel',exact:true}).click();
     await page.getByRole('searchbox',{name:'Search Product catalog'}).fill(missing.sku);
     assert.equal(await rows.getByText(saved.title,{exact:true}).isVisible(),false);
     await rows.getByText(missing.title,{exact:true}).waitFor();
-    await page.goto(origin+destination+'?detail='+missing.id);
+    await rows.getByRole('button',{name:missing.title,exact:true}).click();
     const drawer = page.getByRole('dialog');
     await drawer.getByLabel('Product name',{exact:true}).waitFor();
     assert.equal(await drawer.getByLabel('Purchase URL',{exact:true}).count(),0);
@@ -98,7 +103,7 @@ test('DTC Product catalog shows daily changes and saves a product without a purc
 test('Amazon offer operations stay inside the V1.1 resources', async () => {
   const browser = await chromium.launch({channel:process.env.HUB_BROWSER_CHANNEL||'chrome'});
   try {
-    const page = await browser.newPage({viewport:{width:390,height:844}});
+    const page = await browser.newPage({viewport:{width:390,height:844},timezoneId:'America/Los_Angeles'});
     page.setDefaultTimeout(2500);
     if(process.env.HUB_RESOURCE_FIXTURES==='1')await page.route('**/*',async route=>{
       const url=new URL(route.request().url());
@@ -193,6 +198,8 @@ test('Amazon offer operations stay inside the V1.1 resources', async () => {
     await page.getByLabel(/^End \(E[DS]T\)$/).fill('2026-12-10T10:00');
     assert.equal(await page.getByLabel('Start (EST)',{exact:true}).count(),1);
     assert.equal(await page.getByLabel('End (EST)',{exact:true}).count(),1);
+    await page.getByText('Your time: Dec 3, 2026, 7:00 AM PST',{exact:true}).waitFor();
+    await page.getByText('Your time: Dec 10, 2026, 7:00 AM PST',{exact:true}).waitFor();
     await page.getByLabel('Claim code mode',{exact:true}).selectOption('single_use');
     await page.getByLabel('Import single-use code file',{exact:true}).setInputFiles({name:'codes.txt',mimeType:'text/plain',buffer:Buffer.from('qa-fixture')});
     await page.getByRole('checkbox',{name:'Show on FC'}).check();

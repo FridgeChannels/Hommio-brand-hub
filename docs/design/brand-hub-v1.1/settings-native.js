@@ -202,7 +202,7 @@
     const summary=directory.status==='ready'&&count!==null?count+' segment'+(count===1?'':'s')+' synced.':messages[directory.status];
     if(!summary)return '';
     const time=directory.syncedAt?new Date(directory.syncedAt):null;
-    const last=time&&Number.isFinite(time.getTime())?' Last synced '+window.WorkspaceTime.format(time)+'.':'';
+    const last=time&&Number.isFinite(time.getTime())?' Last synced '+window.WorkspaceTime.formatDisplay(time)+'.':'';
     return '<p class="muted" data-klaviyo-directory role="status">'+h(summary+last)+'</p>';
   }
   function klaviyoControls(config){

@@ -4,10 +4,12 @@ import { expect, it, vi } from "vitest";
 const fixtures = vi.hoisted(() => ({
   rpc: vi.fn(),
   selectSurveys: vi.fn(),
+  selectVisible: vi.fn(),
 }));
 vi.mock("../../src/clients/supabase.client.js", () => ({
-  getSupabase: () => ({rpc: fixtures.rpc, from: () => ({select: () => ({
-    eq: () => ({eq: () => ({in: fixtures.selectSurveys})}),
+  getSupabase: () => ({rpc: fixtures.rpc, from: (table: string) => ({select: () => ({
+    eq: (key: string, owner: number) => ({eq: (field: string, channel: string) => ({in: fixtures.selectSurveys,
+      limit: (count: number) => fixtures.selectVisible(table,key,owner,field,channel,count)})}),
   })})}),
 }));
 vi.mock("../../src/api/tenant-context.js", () => ({
@@ -44,7 +46,10 @@ it("binds audience-matched surveys to the temporary card owner, actor, channel a
         {id:"q1",prompt:"How was it?",required:true,options:[],position:1,question_type:"rating",rating_scale:5},
       ],
     }]});
-    const {session}=await readProfileScene(6,profileInput({channel:"dtc"}),"brand-user");
+    fixtures.selectVisible.mockResolvedValue({data:[{id:"published-post"}],error:null});
+    const {session,published}=await readProfileScene(6,profileInput({channel:"dtc"}),"brand-user");
+    expect(published.home.communityAvailable).toBe(true);
+    expect(fixtures.selectVisible).toHaveBeenCalledExactlyOnceWith("hommio_visible_community_post","customer_id",6,"channel","dtc",1);
     expect(session).toMatch(/^PREVIEW-HUB-/);
     for(const request of [surveys(session,7),surveys(session,6,"another-user"),surveys(session,6,"brand-user","amazon"),
       surveys("PREVIEW-HUB-UNKNOWN")])expect((await request).status).toBe(404);

@@ -96,8 +96,12 @@ test('live DTC Survey saves a draft, opens its Points reward, and publishes with
     await interval.fill('7');
     await completion.getByText('Default: All questions answered.',{exact:true}).waitFor();
     await completion.getByRole('heading',{name:'Survey points (optional)',exact:true}).waitFor();
-    assert.equal(await completion.getByLabel('Points per submission',{exact:true}).count(),0);
-    await completion.getByText('No reward',{exact:true}).waitFor();
+    const inlinePoints=completion.getByLabel('Points per submission',{exact:true});
+    const inlineCap=completion.getByLabel('Maximum points per magnet',{exact:true});
+    await inlinePoints.waitFor();
+    assert.equal(await inlinePoints.inputValue(),'');
+    await inlinePoints.fill('3');
+    await inlineCap.fill('9');
     for (const [width,zoom] of [[756,1],[1280,1],[1920,1],[890,1.5]]) {
       await page.setViewportSize({width,height:900});
       await page.evaluate(zoom=>{document.documentElement.style.zoom=zoom;},zoom);
@@ -124,7 +128,7 @@ test('live DTC Survey saves a draft, opens its Points reward, and publishes with
     const publication = page.getByLabel('Status',{exact:true});
     assert.equal(await publication.isVisible(),false);
     await page.getByRole('button', { name: 'Review survey', exact: true }).click();
-    await page.locator('[data-survey-review]').getByText('No reward',{exact:true}).waitFor();
+    await page.locator('[data-survey-review]').getByText('3 points per submission · 9 points max per magnet',{exact:true}).waitFor();
     assert.equal(await publication.isVisible(),false);
     await page.getByRole('button',{name:'Set reward in Points',exact:true}).click();
     await page.waitForURL(origin+'/brand/resources/points?survey='+id);
@@ -134,10 +138,10 @@ test('live DTC Survey saves a draft, opens its Points reward, and publishes with
     const points=row.getByRole('spinbutton',{name:'Points per submission for QA survey points',exact:true});
     const maxPoints=row.getByRole('spinbutton',{name:'Maximum points per magnet for QA survey points',exact:true});
     await points.waitFor();
-    assert.equal(await points.inputValue(),'');
+    assert.equal(await points.inputValue(),'3');
     assert.equal(await row.evaluate(element=>element===document.activeElement),true);
-    assert.equal(submitted.data.points,null);
-    assert.equal(submitted.data.maxPoints,null);
+    assert.equal(submitted.data.points,3);
+    assert.equal(submitted.data.maxPoints,9);
     assert.equal(submitted.data.repeatDays,7);
     const saveRules=page.getByRole('button',{name:'Save changes',exact:true});
     assert.equal(await locked.getByRole('spinbutton').count(),0);

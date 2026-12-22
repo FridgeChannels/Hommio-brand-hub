@@ -5,10 +5,6 @@
   const calendar = new Intl.DateTimeFormat('en-US', {
     month:'short', day:'numeric', year:'numeric', timeZone:window.WorkspaceTime.zone
   });
-  const clock = new Intl.DateTimeFormat('en-US', {
-    month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit',
-    timeZone:window.WorkspaceTime.zone, timeZoneName:'short'
-  });
 
   // Historical sample amounts are captured in cents, independent of current catalog prices.
   const records = {
@@ -47,8 +43,8 @@
     if (!value) return '';
     const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value)?value+'T12:00:00Z':value);
     if (!Number.isFinite(date.getTime())) return '';
-    const formatter = String(value).includes('T') ? clock : calendar;
-    return '<time datetime="' + h(value) + '">' + h(formatter.format(date)) + '</time>';
+    const formatted = String(value).includes('T') ? window.WorkspaceTime.formatDisplay(date) : calendar.format(date);
+    return '<time datetime="' + h(value) + '">' + h(formatted) + '</time>';
   }
   function facts(rows) {
     const visible = rows.filter(([,value]) => value);

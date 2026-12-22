@@ -4,6 +4,7 @@ import { getSupabase } from "../clients/supabase.client.js";
 import { MAX_BANNER_POSITIONS, type Channel } from "../hommio/brand-console.js";
 import { isUuid, listCampaignProducts } from "../repositories/hommio-brand.repo.js";
 import { recipeLibrary } from "../repositories/hommio-recipes.repo.js";
+import { readCommunityAvailability } from "../repositories/community-availability.repo.js";
 import { cardMediaUrl, publicUrl } from "./card-outbound.js";
 import { registeredQuikrMenu } from "./card-quikr-shortcuts.js";
 import { errorJson, json, readJsonBody } from "./http.js";
@@ -155,20 +156,21 @@ export async function serveExperiencePreview(req: IncomingMessage, res: ServerRe
     res.writeHead(204);
     res.end();
   } else if (req.method !== "GET") errorJson(res, 403, "This preview is read only.");
-  else if (action === "home") json(res, 200, { sn, brand, channel, ...home });
+  else if (action === "home") json(res, 200, { sn, brand, channel, ...home, communityAvailable: await readCommunityAvailability(customerId, channel) });
   else if (action === "me") json(res, 200, { connected: false, canConnect: false });
-  else if (action === "records") json(res, 200, { sn, brand, channel, points: 0, coupons: [], offers: [] });
+  else if (action === "records") json(res, 200, { sn, brand, channel, communityAvailable: await readCommunityAvailability(customerId, channel), points: 0, coupons: [], offers: [] });
   else if (action === "earn-surveys") json(res, 200, { surveys: [] });
   else if (action === "quikr") {
-    const menu = card && await registeredQuikrMenu(card.sn);
-    json(res, 200, { sn, brand, channel, shortcuts: (menu?.shortcuts ?? []).map(({ id, label }) => ({ id, label })) });
+    const [menu, communityAvailable] = await Promise.all([card && registeredQuikrMenu(card.sn), readCommunityAvailability(customerId, channel)]);
+    json(res, 200, { sn, brand, channel, communityAvailable, shortcuts: (menu?.shortcuts ?? []).map(({ id, label }) => ({ id, label })) });
   } else if (action === "shopping") {
-    const recipes = await recipeLibrary(customerId, channel, false);
-    json(res, 200, { items: [], recommendations: [], recipes: (recipes ?? []).map(recipe => ({ ...recipe,
+    const [recipes, communityAvailable] = await Promise.all([recipeLibrary(customerId, channel, false), readCommunityAvailability(customerId, channel)]);
+    json(res, 200, { sn, brand, channel, communityAvailable, items: [], recommendations: [], recipes: (recipes ?? []).map(recipe => ({ ...recipe,
       ingredients: recipe.ingredients.map(ingredient => ({ ...ingredient, product: ingredient.product && { ...ingredient.product, url: null } })),
     })) });
   } else if (action === "community") {
-    json(res, 200, { posts: await readPreviewCommunity(customerId, channel) });
+    const posts = await readPreviewCommunity(customerId, channel);
+    json(res, 200, { sn, brand, channel, communityAvailable: posts.length > 0, posts });
   } else errorJson(res, 404, "This section is unavailable in the preview.");
   return true;
 }

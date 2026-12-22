@@ -225,7 +225,7 @@ test('Preview retries the scene and profile options independently', async () => 
   } finally { await browser.close(); }
 });
 
-test('Settings All opens the same consumer card with five working DTC destinations', async () => {
+for (const communityAvailable of [true,false]) test('Settings All opens the same consumer card with '+(communityAvailable?'five':'four')+' working DTC destinations', async () => {
   const browser = await chromium.launch({channel:'chrome'});
   try {
     const consumer='http://127.0.0.1:5173';
@@ -234,17 +234,18 @@ test('Settings All opens the same consumer card with five working DTC destinatio
     await page.context().grantPermissions(['local-network-access'],{origin});
     await page.route('**/api/admin/component-preview/quikr-card?channel=dtc',route=>route.fulfill({json:{sn}}));
     await page.route('**/api/consumer/cards/'+sn+'**',route=>new URL(route.request().url()).pathname!=='/api/consumer/cards/'+sn ? route.fulfill({status:503,json:{error:'fixture has no content'}}) : route.fulfill({json:{
-      sn,channel:'dtc',brand:'Preview QA',appearance:{},shortcuts:[],products:[],banners:[]
+      sn,channel:'dtc',brand:'Preview QA',appearance:{},communityAvailable,shortcuts:[],products:[],banners:[]
     }}));
     await page.goto(origin+path);
     const nav=page.frameLocator('iframe').getByRole('navigation',{name:'Main navigation'});
     await nav.waitFor();
+    await nav.getByRole('link',{name:'Coupons',exact:true}).waitFor();
     assert.equal(await page.getByRole('link',{name:'Open card in new tab'}).count(),0);
     const links=nav.getByRole('link');
     const paths=await links.evaluateAll(items=>items.map(a=>new URL(a.href).pathname));
-    assert.deepEqual(paths,['','/shopping','/quikr','/community','/coupons'].map(suffix=>'/p/'+sn+suffix));
+    assert.deepEqual(paths,['','/shopping','/quikr',...(communityAvailable?['/community']:[]),'/coupons'].map(suffix=>'/p/'+sn+suffix));
     await page.locator('iframe').evaluate(el=>el.scrollIntoView({block:'end',behavior:'instant'}));
-    for(const index of [1,2,3,4,0]){
+    for(const index of [...paths.slice(1).keys()].map(index=>index+1).concat(0)){
       await links.nth(index).click();
       await nav.locator('a[aria-current="page"][href="'+paths[index]+'"]').waitFor();
       assert.equal(await nav.locator('a[aria-current="page"]').getAttribute('href'),paths[index]);

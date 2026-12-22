@@ -301,6 +301,11 @@ main:has(>.in-provider-config) .page-head>p{font-size:13px}
 }
 
 .in-team { margin-top: var(--space-5); }
+.in-time-preference{display:grid;gap:var(--space-3);padding-top:var(--space-4);border-top:1px solid var(--border-subtle)}
+.in-time-preference h3,.in-time-preference p{margin:0}
+.in-time-preference select{width:100%;min-width:0}
+#in-live-account .in-team { margin-top: 0; }
+#in-live-account .in-team:empty { display: none; }
 .in-member-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
 .in-member-row > span, .in-member-row > label { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
 .in-member-row > label input { width: 100%; }

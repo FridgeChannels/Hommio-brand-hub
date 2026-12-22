@@ -140,6 +140,9 @@ it("rejects all requests to the former preview log endpoint without writing", as
 });
 
 it("uses the formal destination resolver for the saved Quikr shortcuts and channel-filtered search", async () => {
+  const visiblePosts = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockResolvedValue({ data: [], error: null }) };
+  fixtures.from.mockReturnValue(visiblePosts);
   fixtures.menu.mockResolvedValue([
     { id: "products", label: "Browse the catalog", url: null },
     { id: "coupons", label: "Find coupons", url: null },
@@ -149,7 +152,7 @@ it("uses the formal destination resolver for the saved Quikr shortcuts and chann
   fixtures.outbound.mockResolvedValue((url: unknown) =>
     typeof url === "string" && url.startsWith("https://shop.example/") ? url : null);
   expect(await request(undefined, { path: "/quikr", channel: "amazon" })).toMatchObject({
-    status: 200, data: { shortcuts: [
+    status: 200, data: { communityAvailable: false, shortcuts: [
       { id: "products", label: "Browse the catalog", url: null },
       { id: "subscription", url: "https://shop.example/subscribe" }, { id: "tracking", url: null },
     ] },
@@ -166,7 +169,9 @@ it("uses the formal destination resolver for the saved Quikr shortcuts and chann
     .toMatchObject({ status: 200, data: { found: true, result: { id: "shortcut:subscription" } } });
   expect(await request({ question: "track my order" }, { path: "/quikr" }))
     .toMatchObject({ status: 200, data: { found: false } });
-  expect(fixtures.from).not.toHaveBeenCalled();
+  expect(fixtures.from).toHaveBeenCalledExactlyOnceWith("hommio_visible_community_post");
+  expect(visiblePosts.eq.mock.calls).toEqual([["customer_id",6],["channel","amazon"]]);
+  expect(visiblePosts.limit).toHaveBeenCalledExactlyOnceWith(1);
 });
 
 it("registers the default card for the authenticated brand and selected channel on local POST only", async () => {

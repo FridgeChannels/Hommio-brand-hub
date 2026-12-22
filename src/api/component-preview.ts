@@ -4,6 +4,7 @@ import type { Channel } from "../hommio/brand-console.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { isUuid } from "../repositories/hommio-brand.repo.js";
 import { recipeLibrary } from "../repositories/hommio-recipes.repo.js";
+import { readCommunityAvailability } from "../repositories/community-availability.repo.js";
 import { brandChannels } from "./brand-channel.js";
 import { cardMediaUrl, cardOutbound, cardOutboundPolicy } from "./card-outbound.js";
 import { matchCardQuikr } from "./card-quikr-search.js";
@@ -29,8 +30,8 @@ async function quikr(scope: Scope, url: URL, body: Record<string, unknown> | und
   const resolve = () => cardOutbound({ customer_id: owner, channel });
   const profile = () => readProfileScene(owner, profileInput({ channel }), actor);
   if (!body && url.searchParams.get("view") !== "products") {
-    const [shortcuts, resolveOutbound] = await Promise.all([getCardQuikrShortcuts(owner, channel), resolve()]);
-    return { shortcuts: shortcuts.filter(item => channel === "dtc" || item.id !== "coupons")
+    const [shortcuts, resolveOutbound, communityAvailable] = await Promise.all([getCardQuikrShortcuts(owner, channel), resolve(), readCommunityAvailability(owner, channel)]);
+    return { communityAvailable, shortcuts: shortcuts.filter(item => channel === "dtc" || item.id !== "coupons")
       .map(({ id, label, url }) => ({ id, label, url: resolveOutbound(quikrDeliveryUrl(url)) })) };
   }
   if (!body) return { products: (await profile()).published.home.products };

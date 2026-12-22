@@ -47,14 +47,15 @@ async function loadLiveTokiActions(customerId: number, from: string, until: stri
   };
 }
 
-export async function countActiveHouseholds(customerId: number, channel: DashboardChannel, from: string, until: string) {
+export async function countCardOpenMetrics(customerId: number, channel: DashboardChannel, from: string, until: string) {
   const db = getSupabase();
-  const opens = await allRows((start, end) => db.from("hommio_event").select("sn", { count: "exact" })
+  const opens = await allRows((start, end) => db.from("hommio_event").select("id,sn", { count: "exact" })
     .eq("customer_id", customerId).eq("channel", channel).in("name", ["open_card"])
     .gte("occurred_at", from).lt("occurred_at", until)
     .or("properties->>sample.is.null,properties->>sample.neq.true")
     .order("occurred_at").order("id").range(start, end).retry(false), 1000);
-  return new Set(opens.map(row => row.sn).filter(sn => sn && !sn.startsWith("sample-"))).size;
+  const realOpens=opens.filter(row=>row.sn && !row.sn.startsWith("sample-"));
+  return {activeHouseholds:new Set(realOpens.map(row=>row.sn)).size,totalCardOpens:new Set(realOpens.map(row=>row.id)).size};
 }
 
 export async function loadLiveDashboardFacts(customerId: number, channel: DashboardChannel, from: string, nextMonth: string, overview = false): Promise<DashboardFacts> {

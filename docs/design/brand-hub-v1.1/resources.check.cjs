@@ -89,7 +89,8 @@ async function checkProductEdit(browser) {
         ['Product','SKU','Price','Tags','Sync status','Last updated']);
       assert.equal(await catalog.locator('tbody tr').first().getByRole('cell').count(),6);
       await first.click();
-      assert.equal(await page.getByRole('dialog').count(),0,'Clicking a catalog row should leave the list open');
+      await page.getByRole('dialog',{name:'Daybreak blend'}).waitFor();
+      await button('Cancel').click();
       const search=page.getByRole('searchbox',{name:'Search Product catalog'});
       await search.fill('FW-LM-250');
       assert.equal(await first.isVisible(),false);

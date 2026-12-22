@@ -220,7 +220,7 @@
     if(![added,updated,removed].every(count=>Number.isSafeInteger(count)&&count>=0)||added+updated+removed===0)return '';
     const date=new Date(finishedAt);
     const time=Number.isFinite(date.getTime())
-      ? '<time datetime="'+h(finishedAt)+'">'+h(window.WorkspaceTime.format(date))+'</time>' : '';
+      ? '<time datetime="'+h(finishedAt)+'">'+h(window.WorkspaceTime.formatDisplay(date))+'</time>' : '';
     return '<div class="callout res-catalog-notice" role="status"><strong>'+H.providerText('Shopify catalog updated')+'</strong>'+
       '<span>'+added+' added · '+updated+' updated · '+removed+' removed</span>'+time+'</div>';
   }
@@ -276,7 +276,7 @@
         ['Unlock conditions','The requirements a shopper must meet to unlock the coupon.'],
         ['Status','Whether the coupon is currently available to redeem.']
       ],
-      rows(type), row=>isProduct?[productLabel(row),h(row.sku),productPrice(row),row.tags.split(',').map(s=>pill(s.trim())).join(' '),badge(row.sync),h(row.updated)]:[
+      rows(type), row=>isProduct?['<button type="button" class="res-product-detail" data-do="res-detail" data-type="products" data-id="'+h(row.id)+'">'+productLabel(row)+'</button>',h(row.sku),productPrice(row),row.tags.split(',').map(s=>pill(s.trim())).join(' '),badge(row.sync),h(row.updated)]:[
         `<strong>${h(row.name)}</strong>`, `<code>${h(row.code)}</code>`,H.providerText(row.source),String(Number(row.inventory).toLocaleString('en-US')),h(row.expires),h(row.condition),badge(row.inventory>0 && row.expires>=stamp()?'Available':'Unavailable',row.inventory>0 && row.expires>=stamp()?'green':'amber')
       ],row=>[row.name,row.sku||row.code,row.tags||row.source].join(' '),'',
       isProduct&&hostedBrandHub?{emptyMessage:'No products imported yet.'}:undefined);
@@ -767,8 +767,12 @@
   }
   function surveySchedule({startsAt,endsAt}) {
     if(!startsAt&&!endsAt)return 'No schedule';
-    const start=reviewTime(startsAt),end=surveyEndTime(endsAt);
-    return '<span class="survey-schedule-range"><span>'+h(start)+'</span> <span>– '+h(end)+'</span></span>';
+    const time=window.WorkspaceTime;
+    const start=time.format(startsAt)||'Not set',end=endsAt?time.format(endsAt)||'Not set':'No end date';
+    const hasInstant=[startsAt,endsAt].some(value=>value&&!/^\d{4}-\d{2}-\d{2}$/.test(value));
+    const local=hasInstant&&time.displayZone()!==time.zone?'<small class="workspace-local-time">Your time: '+
+      h(time.formatDisplay(startsAt)||'Not set')+' – '+h(endsAt?time.formatDisplay(endsAt)||'Not set':'No end date')+'</small>':'';
+    return '<span class="survey-schedule-range"><span>'+h(start)+'</span> <span>– '+h(end)+'</span>'+local+'</span>';
   }
   const openSurvey = id => surveyPath + '/' + encodeURIComponent(id);
   function surveyAction(label, action, id, iconName, disabled=false) {
@@ -857,7 +861,7 @@
       ['Question count','The total number of questions in the survey.'],
       ['Audience','The saved audience or targeting criteria used to decide who can see the survey.'],
       ['Status','The survey lifecycle state, such as Draft, Upcoming, Active, Paused, or Ended.'],
-      ['Schedule','The planned start and end of the survey, shown in Eastern Time when times are available.'],
+      ['Schedule','The planned start and end in brand time (Eastern Time), with your display time when different.'],
       [submittingMagnetLabel,'The number of distinct magnets that submitted during the scheduled period. Each magnet is counted once.'],
       ['Last updated','The most recent recorded update date for this survey.'],
       ['Actions','The available actions for this survey, such as viewing results or duplicating it.']
@@ -997,7 +1001,7 @@
   function stepButton(label,to,{primary=false,disabled=false}={}) {
     return button(label,'survey-step',{variant:primary?'primary':'secondary', attrs:{'data-to':to,disabled}});
   }
-  const reviewTime = value => window.WorkspaceTime.format(value)||'Not set';
+  const reviewTime = value => window.WorkspaceTime.formatSchedule(value)||'Not set';
   const surveyEndTime = value => value ? reviewTime(value) : 'No end date';
   const surveyRewardPath = id => base+'points?survey='+encodeURIComponent(id);
   function reviewFields(row,readOnly=false) {
@@ -1557,7 +1561,7 @@
         questionType:q.questionType,ratingScale:q.ratingScale,
         required:data.completion==='Required questions answered'?q.required:data.completion==='All questions answered'}));
       const config={title:data.name, state:data.status==='Active'?'scheduled':'draft', startsAt:data.startsAt, endsAt:data.endsAt||null,
-        points:baseline.points??null,maxPoints:baseline.maxPoints??null,repeatDays:data.repeatDays,purpose:data.purpose,notes:data.notes,audience,questions,
+        points:data.points??null,maxPoints:data.maxPoints??null,repeatDays:data.repeatDays,purpose:data.purpose,notes:data.notes,audience,questions,
         ...(data.audienceGroups&&{audienceGroups:data.audienceGroups}),
         ...(fresh&&{creationKey:liveSurveyCreation})};
       const destination=rewards?surveyRewardPath:fresh&&!connecting?surveyPath:openSurvey;
@@ -1615,7 +1619,7 @@
     if (hostedBrandHub) return H.openLiveCommunityDetail(row);
     const p=find('products',row.product);
     const published=row.postedAt || seeds.community.find(post=>post.id===row.id)?.postedAt;
-    const posted=published&&!Number.isNaN(Date.parse(published))?'<time datetime="'+h(published)+'">'+h(window.WorkspaceTime.format(published))+'</time>':'';
+    const posted=published&&!Number.isNaN(Date.parse(published))?'<time datetime="'+h(published)+'">'+h(window.WorkspaceTime.formatDisplay(published))+'</time>':'';
     const photo=validUrl(row.imageUrl)?'<figure><img style="max-width:100%;height:auto" src="'+h(row.imageUrl)+'" alt="'+h(row.imageAlt||'Image from the original post')+'"></figure>':'';
     const productUrl=p&&H.resourceOps?.jumpUrl(p);
     H.drawer(row.name,`<div class="res-form"><article class="res-post">${rowTag('community',row,['author','content','source','url','postedAt','rating','imageUrl'])}<strong>${h(row.author)}</strong> ${posted} ${Number.isInteger(row.rating)?badge(row.rating+' stars','neutral'):''}<p>${h(row.content)}</p>${photo}</article>${kv('Original source',row.source)}<a href="${h(row.url)}" target="_blank" rel="noopener noreferrer">Open original source ↗</a>

@@ -84,6 +84,22 @@ it("reads the signed-in brand's catalog without seeding it or reporting a local 
   expect(from.mock.calls).toEqual([["customer_shopify_config"],["hommio_integration"]]);
 });
 
+it("sets all coupon claim modes through the authenticated brand's atomic transaction", async () => {
+  const rpc = vi.fn().mockResolvedValue({data:true,error:null});
+  const query = {select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),maybeSingle:vi.fn().mockResolvedValue({data:null,error:null})};
+  mocks.database.mockReturnValue({from:vi.fn().mockReturnValue(query),rpc});
+  const expected={mode:null,points:null,enabled:true};
+  for(const [mode,points] of [["direct",null],["points",100],["campaign",null]] as const){
+    const result=await request("POST","dtc",{id:coupon.id,mode,points,enabled:true,expected},"/claim-rule");
+    expect(result.status).toBe(200);
+    expect(rpc).toHaveBeenLastCalledWith("hommio_set_coupon_claim_rule",{p_customer:824,p_coupon:coupon.id,p_mode:mode,p_points:points,p_enabled:true,p_expected:expected});
+  }
+  expect((await request("POST","dtc",{id:coupon.id,mode:"points",points:0,enabled:true,expected},"/claim-rule")).status).toBe(400);
+  expect(rpc).toHaveBeenCalledTimes(3);
+  mocks.identify.mockResolvedValue({customer:{id:824,status:3}});
+  expect((await request("POST","dtc",{id:coupon.id,mode:"direct",points:null,enabled:true,expected},"/claim-rule")).status).toBe(403);
+});
+
 it("returns the saved Shopify history for a Toki brand and gates historical imports", async () => {
   mocks.database.mockReturnValue(createClient("http://local", "test-key", { global: { fetch: async input => {
     const path = new URL(String(input)).pathname;
@@ -224,10 +240,10 @@ it("persists Shopify display fields on confirmation without adding codes to the 
   }}});
   mocks.database.mockReturnValue(client);
   mocks.importSelected.mockResolvedValue([{campaign,snapshot}]);
-  await expect(request("POST", "dtc", {action:"import", ids:[id]}, "/imports")).resolves.toEqual({status:200,data:{imported:1}});
+  await expect(request("POST", "dtc", {action:"import", ids:[id], publish:true}, "/imports")).resolves.toEqual({status:200,data:{imported:1}});
   expect(mocks.importSelected).toHaveBeenCalledWith(824,[id]);
   expect(writes).toEqual([{table:"hommio_import_shopify_coupons",body:{p_customer_id:824,
-    p_coupons:[expect.objectContaining({external_id:id,shopify_display:shopifyDisplay})],
+    p_coupons:[expect.objectContaining({external_id:id,shopify_display:shopifyDisplay,publish:true})],
   }}]);
   mocks.catalog.mockResolvedValue([{...coupon,externalId:id}]);
   mocks.displays.mockResolvedValue(new Map([[coupon.id,shopifyDisplay]]));

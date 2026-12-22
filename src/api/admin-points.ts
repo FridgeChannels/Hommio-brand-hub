@@ -203,7 +203,8 @@ async function readPointsCoupons(customerId: number) {
     listCouponCatalog(customerId, "dtc"),
     listShopifyCouponDisplays(customerId).catch(() => null),
   ]);
-  const shopifyCoupons = coupons.filter(coupon => coupon.channel === "dtc" && coupon.source === "shopify" && coupon.externalId !== "shopify-welcome");
+  const shopifyCoupons = coupons.filter(coupon => coupon.channel === "dtc" && coupon.source === "shopify" && coupon.externalId !== "shopify-welcome" &&
+    coupon.enabled === true && coupon.unlocks.some(rule => rule.conditionKey === "points" && rule.audience === "everyone" && rule.points > 0));
   const missingDisplays = [...new Set(shopifyCoupons.flatMap(coupon =>
     coupon.campaignId && !displays?.has(coupon.id) ? [coupon.campaignId] : []))];
   const campaigns = missingDisplays.length ? await listCouponDisplayCampaigns(customerId, missingDisplays).catch(() => []) : [];

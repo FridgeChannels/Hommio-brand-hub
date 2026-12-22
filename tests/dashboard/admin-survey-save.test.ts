@@ -110,3 +110,21 @@ it.each(["draft", "scheduled"])("wakes DTC reward sync only for a published crea
   expect(res.writeHead.mock.calls[0]?.[0]).toBe(200);
   expect(syncToki.mock.calls).toEqual(state === "scheduled" ? [[824]] : []);
 });
+
+it.each([
+  {points:null,maxPoints:null,toki:false,status:200,saved:{points:null,maxPoints:null}},
+  {points:0,maxPoints:0,toki:false,status:200,saved:{points:null,maxPoints:null}},
+  {points:3,maxPoints:9,toki:false,status:200,saved:{points:3,maxPoints:9}},
+  {points:7,maxPoints:11,toki:false,status:200,saved:{points:7,maxPoints:11}},
+  {points:7,maxPoints:11,toki:true,status:400,saved:null},
+  {points:-1,maxPoints:null,toki:false,status:400,saved:null},
+])('validates optional rewards before the live survey transaction ($points / $maxPoints, Toki $toki)',async({points,maxPoints,toki,status,saved})=>{
+  rpc.mockImplementation(async name=>({data:name==="hommio_toki_program"?toki:{id:boxId,revision:1},error:null}));
+  const req=Object.assign(Readable.from([Buffer.from(JSON.stringify({action:"save",data:{state:"scheduled",points,maxPoints}}))]),{method:"POST"});
+  const res={setHeader:vi.fn(),writeHead:vi.fn(),end:vi.fn()};
+  const url=new URL("http://localhost/api/admin/surveys?view=live&channel=dtc");
+  await handleAdminSurveysApi(req as unknown as IncomingMessage,res as unknown as ServerResponse,url.pathname,url);
+  expect(res.writeHead.mock.calls[0]?.[0]).toBe(status);
+  if(saved)expect(rpc).toHaveBeenCalledWith("hommio_change_survey",expect.objectContaining({p_data:{state:"scheduled",...saved}}));
+  else expect(rpc.mock.calls.some(call=>call[0]==="hommio_change_survey")).toBe(false);
+});

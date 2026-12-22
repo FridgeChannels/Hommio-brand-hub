@@ -94,7 +94,7 @@
       if(!H.couponUI.redemptionEligible(coupon,now))return [];
       const rule=H.couponUI.pointThreshold(coupon);
       return [{couponId:coupon.id,requiredPoints:rule?.points??null,enabled:true,
-        writable:directRedemptionRules()&&(!rule||rule.writable===true)}];
+        writable:false}];
     });
   }
 
@@ -258,6 +258,10 @@
       const times=count==null||count===1?'Once':count+' times';
       return times+' per day, per '+(draft.mode===loyalty?'member':'magnet');
     }
+    if(key==='complete_recipe'){
+      const perRecipe='Once per recipe, per '+(draft.mode===loyalty?'member':'magnet');
+      return count==null?perRecipe:count+(count===1?' time per day':' times per day')+' · '+perRecipe;
+    }
     return count==null?'No limit':count+(count===1?' time per day':' times per day');
   }
 
@@ -331,8 +335,8 @@
     const shopping=row.actionKey==='add_shopping_item';
     const limit=survey?'Per eligible completion':external?'—':fixed==='1'?'Once per day':fixed||
       (editing?'<span class="points-limit-input">'+input('maxCompletionsPerDay','Earning limit',shopping?
-        ' placeholder="1" aria-describedby="shopping-limit-default"':' placeholder="No limit"')+'<span>/ day</span></span>'+
-        (shopping?'<small id="shopping-limit-default" class="muted">Defaults to '+dailyLimitLabel(row.actionKey,null).toLowerCase()+'</small>':''):
+        ' placeholder="1" aria-describedby="shopping-limit-default"':row.actionKey==='complete_recipe'?' placeholder="No daily limit"':' placeholder="No limit"')+'<span>/ day</span></span>'+
+        (shopping?'<small id="shopping-limit-default" class="muted">Defaults to '+dailyLimitLabel(row.actionKey,null).toLowerCase()+'</small>':row.actionKey==='complete_recipe'?'<small class="muted">'+h(dailyLimitLabel(row.actionKey,null))+'</small>':''):
         h(dailyLimitLabel(row.actionKey,row.maxCompletionsPerDay)));
     return '<tr class="points-action-row"><td><strong>'+name+'</strong>'+info+actionSyncStatus(row)+
       '</td><td>'+status+'</td><td>'+points+'</td><td>'+limit+'</td></tr>';
@@ -487,35 +491,22 @@
 
   function directCouponRules() {
     const coupons=new Map(pointCoupons().map(coupon=>[coupon.id,coupon]));
-    if(!draft.rules.length)return '<p class="muted">'+(coupons.size?'No active coupons for redemption. ':'No imported coupons. ')+
+    if(!draft.rules.length)return '<p class="muted">No active points-based coupons. Choose Points required in Coupons. '+
       link('Open Coupons',base+'rewards')+'</p>';
-    const missing=initial.rules.filter(rule=>rule.enabled&&rule.requiredPoints==null).length;
-    const editing=editingTab==='redemption';
-    const detailed=!editing&&!missing;
     const rows=draft.rules.map(rule=>{
       const coupon=coupons.get(rule.couponId);
       const display=coupon.shopifyDisplay;
       const codes=display?.codes?.join(', ');
       const reward=display?.type==='Free shipping'?display.type:display?.details?.[0]||display?.type||'—';
-      const threshold=editing&&canEditThreshold(rule)?'<div class="points-redemption-amount">'+amount('points-threshold-'+coupon.id,rule.requiredPoints,
-        'Required points for '+coupon.name,'data-input="points-direct-threshold" data-id="'+h(coupon.id)+'"')+'<span aria-hidden="true">pts</span></div>':
-        rule?.requiredPoints==null?'<span class="points-redemption-unconfigured">Not configured</span>':h(rule.requiredPoints)+' pts';
-      const note=detailed?(codes===coupon.name?'':codes):!editing&&coupon.enabled===false&&rule?.requiredPoints==null?'Newly imported':'';
-      const icon=editing||detailed?'<span class="points-redemption-ticket">'+H.icon('ticket',18)+'</span>':'';
+      const threshold=h(rule.requiredPoints)+' pts';
+      const note=codes===coupon.name?'':codes;
+      const icon='<span class="points-redemption-ticket">'+H.icon('ticket',18)+'</span>';
       return '<tr><th scope="row"><div class="points-redemption-coupon">'+icon+'<div><span>'+h(coupon.name)+'</span>'+
         (note?'<small>'+h(note)+'</small>':'')+'</div></div><div class="cp-claim-state" data-claim-status="'+h(coupon.id)+'"></div></th><td>'+h(reward)+'</td><td>'+threshold+'</td></tr>';
     }).join('');
-    const toolbar=ruleToolbar('redemption','Set the points required to redeem each coupon.',draft.rules.some(canEditThreshold),
-      detailed?'':'Coupon Redemption Rules');
-    const notice=!editing&&missing?'<p class="points-redemption-notice">'+H.icon('info',16)+
-      '<span>'+missing+(missing===1?' coupon needs a points value.':' coupons need a points value.')+'</span></p>':'';
-    const next=savedTab==='redemption'&&!editing?
-      initial.actions.some(row=>row.enabled&&row.value>0)?
-        H.guide('Points saved. Check coupon availability before sharing.',link('Review coupons',base+'rewards'),'success'):
-        H.guide('Points saved. Check how customers can earn enough to unlock a coupon.',link('Set up earning rules',route),'success'):'';
-    return next+toolbar+notice+'<div id="points-claim-guidance" tabindex="-1"></div>'+(editing?H.guide('Customers keep their points when they claim a coupon. They need enough points and an available code.'):'')+
-      '<div class="table-scroll" role="region" tabindex="0" aria-label="Coupon Redemption Rules"><table class="data-table points-redemption-table'+
-        (detailed?' points-redemption-details':'')+'" aria-label="Coupon Redemption Rules">'+
+    const toolbar='<div class="points-rule-intro"><h2 class="points-redemption-heading">Coupon Redemption Rules</h2>'+link('Manage in Coupons',base+'rewards')+'</div>';
+    return toolbar+'<div id="points-claim-guidance" tabindex="-1"></div>'+
+      '<div class="table-scroll" role="region" tabindex="0" aria-label="Coupon Redemption Rules"><table class="data-table points-redemption-table points-redemption-details" aria-label="Coupon Redemption Rules">'+
         '<thead><tr><th scope="col">Coupon</th><th scope="col">Reward value</th><th scope="col">Required points</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
   }
 
@@ -678,9 +669,11 @@
     if(surveyRewardsOpen)void readSurveyRewards().catch(()=>{});
     void (async()=>{
       const accountRead=H.readWorkspaceAccount?.().catch(()=>null);
-      const body=await readPoints(selectedTab(H.ctx.query));
+      const tab=selectedTab(H.ctx.query);
+      const body=await readPoints(tab);
       const account=await accountRead;
       if(!pending.isConnected)return;
+      if(!body||typeof body!=='object'||(body.available!==false&&tab==='earning'&&!Array.isArray(body.actions)))throw Error(H.loadError('points rules'));
       livePoints=body;
       if(body.available!==false)H.setTokiBinding(body.tokiConnected);
       liveCanEdit=account?.access?.canWriteConfig===true;
@@ -997,11 +990,11 @@
     const actions=earningGroups().flatMap(group=>group.actions).filter(row=>changes.has(row.actionKey)).map(row=>{
       const {key,expected,enabled,points:nextPoints,maxCompletionsPerDay}=changes.get(row.actionKey);
       const fixedFrequency=fixedActionFrequency(key);
-      const frequency=value=>key==='add_shopping_item'?dailyLimitLabel(key,value):value??'No limit';
+      const frequency=value=>key==='add_shopping_item'||key==='complete_recipe'?dailyLimitLabel(key,value):value??'No limit';
       return item(row.name,[
         ['Status',transition(status(expected.enabled),status(enabled))],
         ['Points per action',transition(points(expected.points),points(nextPoints))],
-        [fixedFrequency&&key!=='open_card'?'Frequency limit':'Max completions per day',fixedFrequency||
+        [(fixedFrequency&&key!=='open_card')||key==='complete_recipe'?'Frequency limit':'Max completions per day',fixedFrequency||
           transition(frequency(expected.maxCompletionsPerDay),frequency(maxCompletionsPerDay))],
       ],key==='add_shopping_item'?'<p class="muted small">The shopping list rule applies to items added after publishing.</p>':'');
     });

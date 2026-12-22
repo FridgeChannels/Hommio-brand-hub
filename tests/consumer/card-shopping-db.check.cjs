@@ -221,8 +221,8 @@ test('the combined card reads return scoped appearance and preserve issued Toki 
       create function public.hommio_card_context(text) returns table(sn text, customer_id bigint, channel text, brand text)
       language sql stable as $$ select c.sn,c.customer_id,case when c.sn='AMAZON' then 'amazon' else 'dtc' end,'Default'
         from public.hommio_card c where c.sn=$1 $$;
-      create function public.hommio_card_program_context(text) returns table(sn text, customer_id bigint, channel text, brand text, toki boolean)
-      language sql stable as $$ select c.*, c.customer_id=7 from public.hommio_card_context($1) c $$;
+      create function public.hommio_card_program_context(text) returns table(sn text, customer_id bigint, channel text, brand text, toki boolean, tier_targeted boolean)
+      language sql stable as $$ select c.*, c.customer_id=7, false from public.hommio_card_context($1) c $$;
       create function public.hommio_brand_appearance(bigint) returns jsonb language sql stable as $$
         select case when $1=7 then '{"name":"Saved Tuft","primaryColor":"#4FE9EB","secondaryColor":"#F5F4F5"}'::jsonb end $$;
       create function public.hommio_for_you_presentation(bigint,text) returns jsonb language sql stable as $$
@@ -267,6 +267,49 @@ test('the combined card reads return scoped appearance and preserve issued Toki 
       has_function_privilege('anon','public.hommio_card_shopping_list(text)','execute') as list,
       has_function_privilege('anon','public.hommio_card_wallet_read(text)','execute') as wallet`);
     assert.deepEqual(scope, { list: false, wallet: false });
+
+    await db.exec(`
+      create table public.hommio_community_setting(customer_id bigint, channel text, enabled boolean, sync_enabled boolean);
+      create table public.hommio_product(id uuid, customer_id bigint, channel text, title text, url text, image_url text, price text, tags text[]);
+      create table public.hommio_community_post(id uuid default gen_random_uuid(), customer_id bigint, channel text,
+        title text, body text, author text, source text, source_url text, image_url text, posted_at timestamptz, rating int,
+        topics text[] default '{}', product_id uuid, kind text, discovery_run_id uuid, published_at timestamptz,
+        author_display_name text, author_avatar_url text);
+      create table public.hommio_quikr_link(customer_id bigint, channel text, shortcut text, title text);
+      create function public.hommio_storefront_home(text) returns jsonb language sql stable as $$
+        select '{"products":[],"banners":[]}'::jsonb $$;
+      insert into hommio_community_setting values (7,'dtc',false,true),(7,'amazon',true,true),(8,'dtc',true,true),(9,'amazon',true,true);
+      insert into hommio_community_post(customer_id,channel,body,source,kind,discovery_run_id,published_at) values
+        (7,'dtc','Published DTC story','instagram','post',gen_random_uuid(),now()),
+        (8,'dtc','Unpublished DTC story','instagram','post',gen_random_uuid(),null);
+      insert into hommio_product values ('00000000-0000-4000-8000-000000000001',9,'amazon','Amazon product',null,null,null,'{}');
+      insert into hommio_community_post(customer_id,channel,body,source,kind,rating,product_id) values
+        (9,'amazon','Positive review','amazon_review','review',5,'00000000-0000-4000-8000-000000000001');
+      grant select on all tables in schema public to service_role;
+    `);
+    await db.exec(migration('20261207121339_hommio_community_youtube_thumbnails.sql'));
+    await db.exec('grant select on public.hommio_visible_community_post to service_role');
+    await db.exec(migration('20261222112000_hommio_card_community_availability.sql'));
+    const availability = async sn => (await db.query(`select
+      hommio_card_home_read($1)->'communityAvailable' as home,
+      hommio_card_wallet_read($1)->'communityAvailable' as wallet,
+      hommio_card_quikr_menu($1)->'communityAvailable' as quikr,
+      hommio_card_shopping_list($1)->'communityAvailable' as list`,[sn])).rows[0];
+    const all = value => ({home:value,wallet:value,quikr:value,list:value});
+    await db.exec('set role service_role');
+    assert.deepEqual(await availability('TUFT'),all(false));
+    assert.deepEqual(await availability('OTHER'),all(false));
+    assert.deepEqual(await availability('AMAZON'),{home:true,wallet:true,quikr:true,list:null});
+    await db.exec('reset role');
+    await db.exec("update hommio_community_setting set enabled=true where customer_id=7 and channel='dtc'");
+    assert.deepEqual(await availability('TUFT'),all(true));
+    assert.deepEqual(await availability('OTHER'),all(false));
+    await db.exec("update hommio_community_setting set sync_enabled=false where customer_id=7 and channel='dtc'");
+    assert.deepEqual(await availability('TUFT'),all(true));
+    await db.exec("update hommio_community_post set published_at=null where customer_id=7 and channel='dtc'");
+    assert.deepEqual(await availability('TUFT'),all(false));
+    const privilege = await db.query("select has_function_privilege('anon','hommio_community_available(bigint,text)','execute') as anon, has_function_privilege('service_role','hommio_community_available(bigint,text)','execute') as service");
+    assert.deepEqual(privilege.rows[0],{anon:false,service:true});
   } finally {
     await db.close();
   }

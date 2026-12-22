@@ -15,8 +15,8 @@ const post = {
 };
 const account = id => ({authUser:{id:'operator-'+id}, customer:{id,nickname:'Community QA'}, access:{canWriteConfig:true}});
 
-async function openCommunity(browser, width, visit, zoom = 1) {
-  const context = await browser.newContext({ viewport: { width, height: 960 } });
+async function openCommunity(browser, width, visit, zoom = 1, timezoneId = 'America/New_York') {
+  const context = await browser.newContext({ viewport: { width, height: 960 }, timezoneId });
   const page = await context.newPage();
   page.setDefaultTimeout(3500);
   const template = (await readFile(join(__dirname, 'index.html'), 'utf8')).replace('<head>', '<head><base href="/brand-ui-assets/">');
@@ -418,8 +418,8 @@ test('DTC Discovery shows the actual run window and completed result', async () 
         state.syncStatus = {status:'completed',scheduledOn:'2026-12-08',startedAt,finishedAt,insertedCount:0};
         await go();
         const direct = await paint(finished);
-        assert.match(await started.innerText(),/Dec 7, 2026.*11:58 PM EST/);
-        assert.match(await finished.innerText(),/Dec 8, 2026.*12:03 AM EST/);
+        assert.match(await started.innerText(),/Dec 7, 2026.*8:58 PM PST/);
+        assert.match(await finished.innerText(),/Dec 7, 2026.*9:03 PM PST/);
         assert.match(await status.innerText(),/Started.*Finished/s);
         const count = status.getByText('0 new posts',{exact:true});
         assert.ok(await count.isVisible());
@@ -459,7 +459,7 @@ test('DTC Discovery shows the actual run window and completed result', async () 
         assert.ok(await status.getByText('Start time unavailable',{exact:true}).isVisible());
         assert.ok(await status.getByText('1 new post',{exact:true}).isVisible());
         assert.equal(await started.count(),0);
-      },zoom);
+      },zoom,'America/Los_Angeles');
     }
   } finally { await browser.close(); }
 });

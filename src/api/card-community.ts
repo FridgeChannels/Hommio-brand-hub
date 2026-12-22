@@ -110,5 +110,5 @@ export async function serveCardCommunity(
       url: resolveOutbound(row.product_url),
     },
   }));
-  json(res, 200, { ...identity, posts, ...(localCommerceEnabled(card) && { bookmarkOperationIds: true }) });
+  json(res, 200, { ...identity, communityAvailable: posts.length > 0, posts, ...(localCommerceEnabled(card) && { bookmarkOperationIds: true }) });
 }

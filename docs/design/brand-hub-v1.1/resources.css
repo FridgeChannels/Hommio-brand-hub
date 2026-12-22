@@ -120,6 +120,7 @@
 .survey-list .survey-schedule { width:19%; }
 .survey-schedule-range { display:inline-flex; flex-wrap:wrap; column-gap:0.4em; font-variant-numeric:tabular-nums; }
 .survey-schedule-range > span { white-space:nowrap; }
+.survey-schedule-range > .workspace-local-time { flex-basis:100%; }
 .survey-title-link { padding:var(--space-1) var(--space-2); border-radius:var(--radius-sm); border:0; text-align:left; }
 .survey-title-link:hover { text-decoration:underline; }
 .survey-row-action { display:inline-grid; place-items:center; min-width:34px; height:34px; border:0; border-radius:var(--radius-sm); color:var(--secondary); }
@@ -392,3 +393,5 @@ main:has(> .survey-results) > .page-head > p { overflow-wrap:anywhere; }
 .qk-notice p {margin:0}
 .qk-query {overflow-wrap:anywhere}
 .qk-skeleton {display:block;width:75%;height:14px;border-radius:var(--radius-pill);background:var(--soft)}
+.res-product-detail{border:0;padding:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;max-width:100%}
+.res-product-detail:hover strong{text-decoration:underline}

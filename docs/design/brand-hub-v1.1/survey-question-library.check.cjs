@@ -24,7 +24,7 @@ const recipes = 'How interested are you in discovering new recipes featuring thi
 
 async function withPage(run, viewport = { width: 1280, height: 800 }) {
   const browser = await chromium.launch({ channel: process.env.HUB_CHROME_CHANNEL || 'chrome' });
-  const page = await browser.newPage({ viewport });
+  const page = await browser.newPage({ viewport, timezoneId:'America/Los_Angeles' });
   const errors = [];
   let surveys = [historical];
   const posts = [];
@@ -121,12 +121,15 @@ test('a survey with all four question types can be previewed, saved and reopened
   await endTime.fill('2027-07-05T09:00');
   assert.equal(await page.getByLabel('Start time (EST)',{exact:true}).count(),1);
   assert.equal(await page.getByLabel('End time (EDT)',{exact:true}).count(),1);
+  await page.getByText('Your time: Jan 5, 2027, 6:00 AM PST',{exact:true}).waitFor();
+  await page.getByText('Your time: Jul 5, 2027, 6:00 AM PDT',{exact:true}).waitFor();
   let start = performance.now();
   await button(page,'Review survey').click();
   const review = page.locator('[data-survey-review]');
   const answers = review.getByRole('region',{name:'Questions & answers',exact:true});
   const switchedToReview = await paintedAt(page,answers.getByText('Choose one',{exact:true}))-start;
   const details = surveyDetails(page);
+  await details.getByText(/Jan 5, 2027, 9:00 AM EST.*Your time: Jan 5, 2027, 6:00 AM PST/).waitFor();
   const summary = details.locator('summary');
   await summary.waitFor();
   const previewName = details.getByText('Four question types',{exact:true});
@@ -178,6 +181,8 @@ test('a survey with all four question types can be previewed, saved and reopened
   await page.getByRole('row',{name:/Four question types/}).getByText('Draft',{exact:true}).waitFor();
   assert.equal(posts.length,1);
   assert.equal(posts[0].data.state,'draft');
+  assert.equal(posts[0].data.startsAt,'2027-01-05T14:00:00.000Z');
+  assert.equal(posts[0].data.endsAt,'2027-07-05T13:00:00.000Z');
   assert.deepEqual(posts[0].data.questions.map(q=>[q.questionType||'single_choice',q.options,q.ratingScale??null]),[
     ['single_choice',['Tea','Coffee'],null], ['multiple_choice',['Recipes','Offers'],null],
     ['text_input',[],null], ['rating',[],7],

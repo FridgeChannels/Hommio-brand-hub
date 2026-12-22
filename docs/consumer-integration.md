@@ -307,6 +307,8 @@ DTC 的 `GET /api/consumer/cards/:sn/earn-surveys` 返回当前卡可答的普�
 
 Earn points 的问卷继续由 `hommio_card_earn_page` 核对登记渠道并读取。2026-12-07 起券包两个页签的直达请求优先读取 `/records`。2026-12-21 起 Available 展示已发券及 `available=true`、`threshold=0` 的未领取优惠；Earn points 展示正门槛的可获取优惠。正门槛详情打开后才读取积分任务。领取继续通过原接口校验并显示真实已发券码。旧弹层链接在原券已无法获取时显示状态。Toki 店铺兑奖从同一层进入品牌的钱包链接。
 
+2026-12-22 · F09 / F10。后台三种领取模式复用同一 `/records` 合同。直接领取及命中 Campaign-only 的优惠券返回 `threshold=0`，Available 支持余额未知时领取此类券，且无需积分任务；正门槛券继续在 Earn points 核对实际余额。未命中、暂停、失效或库存不足按实际资格排除／标记不可用。原领券接口在事务内重新核对资格并幂等发码，旧券资格保持原规则。
+
 ### 2026-12-07 · My coupons 积分动作进度
 
 `GET /api/consumer/cards/:sn/earn-actions` 仅向登记 DTC 卡返回 `{provider,state,tasks}`。任务含 `key`、`state`，并按适用状态提供 `points`、`progress`、`target`、`unit`、`nextEligibleAt` 或购买 `productId`。页面并行读取动作和原问卷，积分余额／领券沿用 `/records`。品牌发布启用的正分动作才入任务，关闭发布后重新读取即移除。Toki 只通过验证会话读取同店会员，规则未同步可标 `syncing`，已受理等待回执标 `pending`。断线时保持原积分来源。月目标 2026 年 12 月按打开次数；从 2027-01-01 UTC 起改为 4 个不同 UTC 日期。达限后不展示可获得的分值。
@@ -335,6 +337,8 @@ Recipes 列表和已保存编辑器都进入 Settings → Preview 的 `/brand/se
 登记卡 POST /api/consumer/cards/:sn/quikr 返回 found、explanation、result、results、autoNavigate=false 和 cancelApiCalled=false。results 每项有 id、source、title、url，可带依据 evidence。空 URL 的商品仍可展示规格。只有后台认可的外部地址才有可点击链接。活动使用该卡首页，DTC 券使用本卡券包，订阅及物流交由品牌页面校验身份。菜单 GET ?view=menu 单次读取登记身份和快捷名称。正式消费者构建沿用 VITE_HOMMIO_CARD_ENTRY=true。Shopify 导入保留公开商品描述、全部选项与变体，支持可选公开 hommio.public_specifications 文本规格。
 
 ### 登记卡 Community 与 DTC Discovery
+
+2026-12-22 · F04。登记卡首页、购物清单、Quikr 菜单、券包及 Community feed 的公开身份附 `communityAvailable`（布尔，`null` 为未知）。后台预览沿用同一字段与可见帖子规则。仅 `true` 显示消费者社区底栏及 Quikr 社区功能，关闭、零条、未知均收起；暂停采集后保留已有可见帖子，旧社区深链接在确认无内容后返回同卡 For You。身份及状态按 SN／品牌／渠道隔离，刷新或切换时读取最新值。底栏复用首读，无单独客户端请求。
 
 已登记的 DTC 卡通过 `/api/consumer/cards/:sn/community` 按 SN 品牌和渠道读取每日采集后发布的内容。每条帖子返回 `author`，并附可空的 `authorDisplayName` 和 `authorAvatarUrl`。统一 Community 预览返回相同的作者资料。信息流和帖子详情优先显示公开显示名，缺值沿用 `author`，头像缺失或载入失败使用默认头像。无关联商品时显示原文和收藏入口。Amazon 读取其渠道同品牌的真实高星评价。品牌设置和回传规则见 [采集方交接](community-discovery-worker.md)。
 

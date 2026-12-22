@@ -128,8 +128,10 @@ it("does no storage reads for Amazon, missing session or an unsupported write", 
   expect(hits).toEqual([]);
 });
 it("reads a legacy imported coupon reward from its saved campaign when display metadata is missing",async()=>{
-  mocks.catalog.mockResolvedValueOnce([{...coupon,id:"old",campaignId:"old-campaign",unlocks:[]}]);
-  expect(await read()).toMatchObject({status:200,result:{coupons:[{id:"old",unlocks:[],
+  mocks.catalog.mockResolvedValueOnce([{...coupon,id:"old",campaignId:"old-campaign"},
+    {...coupon,id:"direct",unlocks:[{conditionKey:"points",audience:"everyone",points:0,writable:true}]},
+    {...coupon,id:"campaign",unlocks:[]},{...coupon,id:"draft",enabled:false,unlocks:[]}]);
+  expect(await read()).toMatchObject({status:200,result:{coupons:[{id:"old",unlocks:coupon.unlocks,
     shopifyDisplay:{codes:["OLDER"],details:["15% off"]}}]}});
 });
 it("reads only earning rules for a brand bound to Toki",async()=>{

@@ -7,6 +7,42 @@ const id='ee111aa9-af2f-4b22-9654-88fc181f673e';
 const job='abc111a9-af2f-4b22-9654-88fc181f673e';
 const account={authUser:{id:'fixture'},customer:{id:824},access:{canWriteConfig:true}};
 const html=fs.readFileSync(__dirname+'/index.html','utf8').replace('<head>', '<head><base href="/brand-ui-assets/"><script id="brand-account" type="application/json">'+JSON.stringify(account)+'</script>');
+test('AI Banner preferences show both time zones and submit Eastern inputs as UTC',async t=>{
+ const browser=await chromium.launch({channel:'chrome'});
+ t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:1280,height:900},timezoneId:'America/Phoenix'});
+ page.setDefaultTimeout(3000);
+ let submitted;
+ await page.route('**/brand/**',r=>r.fulfill({contentType:'text/html',body:html}));
+ await page.route('**/api/**',r=>{
+   const request=r.request(),path=new URL(request.url()).pathname;
+   if(path==='/api/auth/me')return r.fulfill({json:account});
+   if(path.endsWith('/ai')){
+     if(request.method()==='POST'&&request.postDataJSON().action==='create'){
+       submitted=request.postDataJSON();
+       return r.fulfill({json:{rows:[{id:job,phase:'queued',state:'manual',brief:{goal:submitted.goal}}]}});
+     }
+     return r.fulfill({json:{rows:[],products:[],audiences:[]}});
+   }
+   if(path.endsWith('/campaigns'))return r.fulfill({json:{campaigns:[]}});
+   return r.fulfill({json:{}});
+ });
+ await page.goto(origin+'/ai/new');
+ await page.getByRole('textbox',{name:'What would you like to achieve?'}).fill('Spring launch');
+ await page.getByText('Additional Preferences (Optional)',{exact:true}).click();
+ await page.getByLabel('Start Date',{exact:true}).fill('2027-03-14T02:30');
+ await page.getByLabel('End Date',{exact:true}).fill('2027-07-01T09:00');
+ await page.getByText('Generate Banner',{exact:true}).click();
+ await page.getByRole('alert').getByText('Choose a valid time in America/New_York.',{exact:true}).waitFor();
+ assert.equal(submitted,undefined);
+ await page.getByLabel('Start Date',{exact:true}).fill('2027-01-05T09:00');
+ await page.getByText('Your time: Jan 5, 2027, 7:00 AM MST',{exact:true}).waitFor();
+ await page.getByText('Your time: Jul 1, 2027, 6:00 AM MST',{exact:true}).waitFor();
+ await page.getByText('Generate Banner',{exact:true}).click();
+ await page.waitForFunction(()=>location.pathname.includes('/ai/progress'));
+ assert.equal(submitted.startsAt,'2027-01-05T14:00:00.000Z');
+ assert.equal(submitted.endsAt,'2027-07-01T13:00:00.000Z');
+});
 test('Direct AI URL, single recovered draft, autosave, recommendations and manual fallback',async t=>{
  const browser=await chromium.launch({channel:'chrome'});
  t.after(()=>browser.close());

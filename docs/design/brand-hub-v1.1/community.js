@@ -267,8 +267,9 @@
     return Object.values(missingDiscoveryFields(criteria)).some(Boolean) || !discoveryChanged(criteria);
   }
   const businessDate = window.WorkspaceTime.day;
-  function scheduleTime(value) {
-    return '<time datetime="' + h(value) + '">' + h(window.WorkspaceTime.format(value)) + '</time>';
+  function scheduleTime(value,scheduled=false) {
+    const time=window.WorkspaceTime;
+    return '<time datetime="' + h(value) + '">' + h(scheduled?time.formatSchedule(value):time.formatDisplay(value)) + '</time>';
   }
   function scheduledDate(date) {
     return window.WorkspaceTime.format(date);
@@ -276,7 +277,7 @@
   function effectiveDate(rules = liveDiscovery?.nextRules) {
     const time = syncWatch?.value?.nextDiscoveryAt;
     if (Number.isFinite(Date.parse(time)) && (!rules?.effectiveOn || rules.effectiveOn === businessDate(new Date(time)))) {
-      return scheduleTime(time);
+      return scheduleTime(time,true);
     }
     return rules?.effectiveOn ? '<time datetime="' + h(rules.effectiveOn) + '">' +
       h(scheduledDate(rules.effectiveOn)) + '</time> (' + h(window.WorkspaceTime.abbreviation(rules.effectiveOn)) + ')' : '';

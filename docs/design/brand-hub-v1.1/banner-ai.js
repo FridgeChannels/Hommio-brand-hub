@@ -18,7 +18,7 @@
   const button = (title, action, id = "", variant = "secondary", disabled = false) =>
     H.button(title, "ai-" + action, { variant, attrs: { "data-id": id, disabled } });
   const error = (text) => '<p class="ai-note" role="alert">' + h(text) + "</p>";
-  const date = (value) => h(time.format(value) || "Pending");
+  const date = (value) => h(time.formatSchedule(value) || "Pending");
   const states = {
     pending: "Pending Review",
     adopted: "Adopted",
@@ -108,7 +108,9 @@
     const action = active(r) && canWrite() ? "adopt" : "view";
     const draft = r.draft.draft;
     const title = draft?.name || r.draft.name || bannerName(r);
-    const launch = time.format(draft?.startsAt || r.draft.startsAt || r.brief.startsAt);
+    const startsAt = draft?.startsAt || r.draft.startsAt || r.brief.startsAt;
+    const launch = time.format(startsAt);
+    const localLaunch = startsAt && time.displayZone()!==time.zone ? time.formatDisplay(startsAt) : '';
     const banner = draft?.banner;
     const suggestedProduct = product(r);
     const productTitle = banner?.productTitle ||
@@ -128,6 +130,7 @@
     return (
       '<article class="ai-card"><div class="ai-card-copy"><h3>We recommend launching “<strong>' + h(title) +
       "</strong>”" + schedule + message + ".</h3>" +
+      (localLaunch?'<p class="workspace-local-time">Your time: '+h(localLaunch)+'</p>':'')+
       "<p>The image, headline, and banner draft are ready for you to review and edit.</p>" +
       group(actions) + "</div>" +
       (image ? '<img class="ai-card-artwork" src="' + h(image) + '" alt="">' : "") + "</article>"
@@ -302,7 +305,11 @@
   function form(r) {
     const b = r?.brief || state().brief || {};
     const title = r ? "Let’s clarify a few details." : "Create Banner with AI";
-    const dt = (name, title) => field(title, name, "datetime-local", b[name] ? time.toInput(b[name]) : "");
+    const dt = (name, title) => {
+      const value=time.toInput(b[name]);
+      return H.easternScheduleField(title,'<input type="datetime-local" name="'+h(name)+'" value="'+h(value)+
+        '" data-saved-instant="'+h(b[name]||'')+'">',{value,previous:b[name]||null,showAbbreviation:false});
+    };
     return (
       '<div class="ai-center">' +
       H.head({ title, back: back() }) +
@@ -405,7 +412,7 @@
     el.disabled = true;
     try {
       for (const field of ["startsAt", "endsAt"]) {
-        if (b[field] && !(b[field] = time.toInstant(b[field])))
+        if (b[field] && !(b[field] = time.toInstant(b[field],form.elements[field]?.dataset.savedInstant)))
           throw Error("Choose a valid time in " + time.zone + ".");
       }
       if ((previous.products?.length || previous.audience) && !form.elements.audience)

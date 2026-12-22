@@ -28,13 +28,14 @@ it("rejects an unregistered card even if the menu read returns rows", async () =
 });
 
 it("uses one registered-card read on upgraded databases", async () => {
-  rpc.mockReset().mockResolvedValue({data:{brand:"One",channel:"dtc",rows:[{shortcut:"products",title:"Find food"}]}});
+  rpc.mockReset().mockResolvedValue({data:{brand:"One",channel:"dtc",communityAvailable:false,rows:[{shortcut:"products",title:"Find food"}]}});
   cardContext.mockClear();
   const res = { setHeader: vi.fn(), writeHead: vi.fn(), end: vi.fn() };
   await handleConsumerCards({ method:"GET", headers:{} } as IncomingMessage, res as unknown as ServerResponse,
     new URL("https://test.example/api/consumer/cards/QA-MENU/quikr?view=menu"));
   expect(cardContext).not.toHaveBeenCalled();
   expect(rpc).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(res.end.mock.calls[0][0]).communityAvailable).toBe(false);
   expect(JSON.parse(res.end.mock.calls[0][0]).shortcuts[0].label).toBe("Find food");
 });
 

@@ -36,11 +36,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 it("reads the registered DTC card's current For You response in a single database request", async () => {
-  rpc.mockResolvedValue({ data: { card, home: { ...home, campaignIds: ["matched"] }, presentation, hasReadyCoupon: true }, error: null });
+  rpc.mockResolvedValue({ data: { card, home: { ...home, campaignIds: ["matched"] }, presentation, hasReadyCoupon: true, communityAvailable: false }, error: null });
 
   expect(await read()).toMatchObject({
     status: 200,
-    data: { sn: card.sn, brand: "Saved brand", hasReadyCoupon: true, banners: [{ title: "Fresh offer", imageUrl: "https://images.example/hero.webp" }] },
+    data: { sn: card.sn, brand: "Saved brand", hasReadyCoupon: true, communityAvailable: false, banners: [{ title: "Fresh offer", imageUrl: "https://images.example/hero.webp" }] },
   });
   expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_card_home_read", { p_sn: card.sn });
   expect(cardContext).not.toHaveBeenCalled();
@@ -198,6 +198,7 @@ it("reads the DTC community feed and outbound configuration in one scoped reques
   const result = await read("/community");
   expect(result).toMatchObject({ status: 200, data: {
     sn: card.sn, brand: "Saved brand", channel: "dtc", outboundPolicy: 1,
+    communityAvailable: true,
     appearance: presentation.appearance,
     posts: [{ id: "post", title: "QA published post", saved: true, product: {
       title: "QA product", url: "https://shop.example/products/item?utm_source=card",
@@ -210,11 +211,11 @@ it("reads the DTC community feed and outbound configuration in one scoped reques
 });
 
 it("reads a Toki guest wallet without another database request for shop availability", async () => {
-  rpc.mockResolvedValueOnce({ error: null, data: { card: { ...card, toki: true }, tokiWallet: {
+  rpc.mockResolvedValueOnce({ error: null, data: { card: { ...card, toki: true }, communityAvailable: true, tokiWallet: {
     assignments: [], points: null, offers: [], shop: null, outbound: presentation, tokiReady: true,
   } } });
   expect(await read("/records")).toMatchObject({ status: 200, data: {
-    sn: card.sn, appearance: presentation.appearance, points: null, coupons: [],
+    sn: card.sn, appearance: presentation.appearance, points: null, coupons: [], communityAvailable: true,
     loyalty: { provider: "toki", state: "guest" },
   } });
   expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_card_wallet_read", { p_sn: card.sn });

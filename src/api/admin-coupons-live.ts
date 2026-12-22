@@ -16,6 +16,7 @@ import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { syncTokiCatalog } from "./admin-toki-catalog.js";
 import { consumeShopifyCouponRecovery } from "./shopify-oauth.js";
 import { requireCurrentCustomer } from "./tenant-context.js";
+import { isUuid } from "../repositories/hommio-brand.repo.js";
 
 const endpoint = "/api/admin/coupons";
 const shopifyDiscountId = /^gid:\/\/shopify\/Discount(?:Code)?Node\/\d+$/;
@@ -265,6 +266,28 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
       return;
     }
     const body = await readJsonBody<Record<string,unknown>>(req,32_000);
+    if (pathname === endpoint + "/claim-rule") {
+      const { id, mode, points, enabled, expected } = body;
+      const modes = ["direct", "points", "campaign"];
+      const validPoints = (value: unknown) => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 2147483647;
+      const validExpected = expected && typeof expected === "object" && !Array.isArray(expected) &&
+        Object.keys(expected).length === 3 && "mode" in expected && "points" in expected && "enabled" in expected &&
+        (expected.mode === null || typeof expected.mode === "string" && modes.includes(expected.mode)) &&
+        (expected.points === null || validPoints(expected.points)) && (expected.enabled === null || typeof expected.enabled === "boolean");
+      if (typeof id !== "string" || !isUuid(id) || typeof mode !== "string" || !modes.includes(mode) || typeof enabled !== "boolean" || !validExpected ||
+        (mode === "points" ? !validPoints(points) || points === 0 : points !== null)) {
+        errorJson(res,400,"Choose a valid claim rule."); return;
+      }
+      const {error} = await db.rpc("hommio_set_coupon_claim_rule", {
+        p_customer:customerId,p_coupon:id,p_mode:mode,p_points:points,p_enabled:enabled,p_expected:expected,
+      });
+      if (error) {
+        errorJson(res,error.code === "55000" ? 409 : error.code === "22023" ? 400 : 503,
+          error.code === "55000" ? error.message : "Could not save the coupon claim rule. Try again.");
+        return;
+      }
+      json(res,200,{saved:true}); return;
+    }
     if (pathname === endpoint+"/imports" && body.action === "refresh") {
       if (body.afterReconnect === true && !consumeShopifyCouponRecovery(req, customerId)) {
         errorJson(res,409,"Select Sync coupons to refresh discounts for this workspace.");
@@ -300,6 +323,7 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
       shopifyImportCustomer = customerId;
       finishAttempt = await setupAttempt(req, res, customerId, channel, "coupons");
       const ids = body.ids;
+      if (body.publish !== undefined && typeof body.publish !== "boolean") { errorJson(res,400,"Choose whether to publish the coupons."); return; }
       if (!Array.isArray(ids) || !ids.length || ids.length > 100 || !ids.every(id =>
           typeof id === "string" && shopifyDiscountId.test(id))) {
         errorJson(res,400,"Select up to 100 Shopify discounts.");
@@ -310,6 +334,7 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
         external_id:campaign.shopify_discount_node_id,
         title:snapshot.title,campaign_id:campaign.campaign_id,starts_at:snapshot.startsAt,ends_at:snapshot.endsAt,
         status:snapshot.shopifyStatus??snapshot.status,shopify_display:snapshot.shopifyDisplay,inventory:snapshot.inventory,
+        ...(typeof body.publish === "boolean" && {publish:body.publish}),
       }));
       if (inserts.length) {
         const {data,error} = await db.rpc("hommio_import_shopify_coupons",{p_customer_id:customerId,p_coupons:inserts});

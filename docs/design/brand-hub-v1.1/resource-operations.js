@@ -58,7 +58,9 @@
   H.action('op-catalog-search',el=>H.filterList(document.getElementById('op-amazon-catalog'),el.value));
   function dtcProduct(row){
     const handle=safeUrl(row.url)?.pathname.split('/').filter(Boolean).at(-1)||'—';
-    return '<details class="ops-extra"><summary>'+H.providerText('Shopify product information')+'</summary><dl><dt>Product ID</dt><dd>'+h(row.id)+'</dd><dt>Handle</dt><dd>'+h(handle)+'</dd><dt>Product type / vendor / status</dt><dd>'+h([row.productType||'—',row.vendor||'—',row.status||'—'].join(' · '))+' '+(location.protocol==='file:'?marker('Example Shopify source fields'):'')+'</dd></dl>'+external('Open product',location.protocol==='file:'?jumpUrl(row):row.url)+'</details>';
+    const destination=location.protocol==='file:'?jumpUrl(row):row.url;
+    return (safeUrl(destination)?external('Open product',destination):'<p class="muted">Product page unavailable.</p>')+
+      '<details class="ops-extra"><summary>'+H.providerText('Shopify product information')+'</summary><dl><dt>Product ID</dt><dd>'+h(row.id)+'</dd><dt>Handle</dt><dd>'+h(handle)+'</dd><dt>Product type / vendor / status</dt><dd>'+h([row.productType||'—',row.vendor||'—',row.status||'—'].join(' · '))+' '+(location.protocol==='file:'?marker('Example Shopify source fields'):'')+'</dd></dl></details>';
   }
 
 
@@ -217,7 +219,10 @@
     const initial={id:row.id,audienceGroups:row.audienceGroups,audience:row.audience,dimensions:row.dimensions,retainedRules:row.retainedRules};
     const audience=liveSurveyHost?'<div data-survey-targets="'+h(JSON.stringify(initial))+'" data-state="pending"><p role="status">Loading audience options…</p></div>':surveyAudience(row.dimensions,dimensions());
     if(amazon())return {schedule,audience,submissionInterval,points:''};
-    const points=liveSurveyHost?'<p>'+h(rewardSummary(row))+'</p>':
+    const points=liveSurveyHost?'<div class="ops-fields">'+
+      field('Points per submission',input('ops-survey-points',row.points>0?row.points:'','number','min="1" max="2147483647" step="1" placeholder="No reward"'))+
+      field('Maximum points per magnet',input('ops-survey-max-points',row.points>0?row.maxPoints??'':'','number','min="0" max="2147483647" step="1" placeholder="No limit"'+(row.points>0?'':' disabled')))+
+      '</div><p data-survey-reward-summary>'+h(rewardSummary(row))+'</p>':
       '<p>'+h(H.pointsSurveySummary(row))+'</p>'+H.link('Manage in Points',base+'points');
     return {schedule,audience,submissionInterval,points};
   }
@@ -251,7 +256,7 @@
     const value=id=>document.getElementById(id)?.validity?.badInput?NaN:read(id)===''?null:Number(read(id));
     const date=id=>{const value=read(id);return window.WorkspaceTime.toInstant(value,document.getElementById(id)?.dataset.savedInstant)||value;};
     return {...(liveSurveyHost&&document.querySelector('[data-survey-group-editor]')&&groupDraft?{audienceGroups:groupDraft.audienceGroups,retainedRules:groupDraft.retained}:{}),startsAt:date('ops-survey-start'),endsAt:date('ops-survey-end'),repeatDays:value('ops-survey-repeat')??0,
-      ...(amazon()?{points:null,maxPoints:null}:{}),
+      ...(amazon()?{points:null,maxPoints:null}:liveSurveyHost&&document.getElementById('ops-survey-points')?{points:value('ops-survey-points'),maxPoints:value('ops-survey-max-points')}:{}),
       dimensions:Object.fromEntries([
         ...[...document.querySelectorAll('[data-retained-dimension]')].map(el=>[el.dataset.retainedDimension,el.value]),
         ...[...document.querySelectorAll('[data-survey-dimension]:checked')].map(el=>{
@@ -298,8 +303,24 @@
     if(!d.completion)return issue('Choose when the survey is complete.','#res-completion');
     if(d.repeatDays!=null&&(!Number.isInteger(d.repeatDays)||d.repeatDays<0))
       return issue('Days between submissions must be a non-negative whole number.','#ops-survey-repeat');
+    if(liveSurveyHost&&!amazon()){
+      if(d.points!=null&&(!Number.isInteger(d.points)||d.points<1||d.points>2147483647))
+        return issue('Enter a positive whole number of points, or leave it blank for no reward.','#ops-survey-points');
+      if(d.maxPoints!=null&&(d.points==null||!Number.isInteger(d.maxPoints)||d.maxPoints<0||d.maxPoints>2147483647))
+        return issue('Enter a non-negative whole number for the maximum, or leave it blank.','#ops-survey-max-points');
+    }
     return null;
   }
+  document.addEventListener('input',event=>{
+    if(!['ops-survey-points','ops-survey-max-points'].includes(event.target.id))return;
+    const points=document.getElementById('ops-survey-points');
+    const cap=document.getElementById('ops-survey-max-points');
+    if(!points||!cap)return;
+    cap.disabled=points.value==='';
+    if(cap.disabled)cap.value='';
+    const summary=document.querySelector('[data-survey-reward-summary]');
+    if(summary)summary.textContent=rewardSummary({points:Number(points.value),maxPoints:cap.value===''?null:Number(cap.value)});
+  });
   H.action('op-survey-filter',el=>{const q=new URLSearchParams(H.ctx.query);if(el.value)q.set('status',el.value);else q.delete('status');H.go(base+'surveys'+(q.size?'?'+q:''));});
 
   let collectionDraft;

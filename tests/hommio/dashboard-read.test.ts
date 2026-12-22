@@ -21,6 +21,15 @@ function reading(facts: DashboardFacts, channel: "dtc" | "amazon", key: string, 
 }
 
 describe("dashboard readings", () => {
+  it("counts separate opens by event and distinguishes them from unique active magnets", () => {
+    const facts = emptyFacts();
+    const event = { id: "open-1", sn: "card-a", channel: "dtc" as const, name: "open_card", occurredAt: at.toISOString(), properties: {} };
+    facts.events.push(event, event, { ...event, id: "open-2" }, { ...event, id: "open-3", sn: "card-b" },
+      { ...event, id: "open-4", channel: "amazon" });
+    expect(reading(facts, "dtc", "total_card_opens")).toMatchObject({ display: "3", basis: "event" });
+    expect(reading(facts, "dtc", "active_household")?.display).toBe("2");
+    expect(reading(facts, "amazon", "total_card_opens")?.display).toBe("1");
+  });
   it("leaves household and revenue empty instead of zero", () => {
     const facts = emptyFacts();
     expect(reading(facts, "dtc", "active_household")).toMatchObject({ state: "no_activity", display: null, series: null });

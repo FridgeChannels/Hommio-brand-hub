@@ -455,10 +455,13 @@
     (async()=>{
       const first=await readAnalytics(url+'&scope=active-households');
       if(!pending.isConnected)return;
-      const {activeHouseholds,channel:selected}=first;
-      if(selected===channel()&&Number.isSafeInteger(activeHouseholds)&&activeHouseholds>=0){
-        const placeholder=document.querySelector('[data-analyse-metric="active_household"] .in-value-skeleton');
-        if(placeholder)placeholder.outerHTML='<div class="in-metric-value"><strong>'+h(count(activeHouseholds))+'</strong></div>';
+      const {activeHouseholds,totalCardOpens,channel:selected}=first;
+      if(selected===channel()){
+        for(const [key,value] of [['active_household',activeHouseholds],['total_card_opens',totalCardOpens]]){
+          if(!Number.isSafeInteger(value)||value<0)continue;
+          const placeholder=document.querySelector('[data-analyse-metric="'+key+'"] .in-value-skeleton');
+          if(placeholder)placeholder.outerHTML='<div class="in-metric-value"><strong>'+h(count(value))+'</strong></div>';
+        }
       }
       // Servers without a separate count return the whole report on the first read.
       const payload=Array.isArray(first.readings)?first:await readAnalytics(url);
@@ -473,7 +476,7 @@
     const time=window.WorkspaceTime;
     const period=liveAnalytics?.from&&liveAnalytics?.to ? ' · '+dateSpan(time.day(liveAnalytics.from),time.day(liveAnalytics.to))+
       ' '+time.abbreviations(liveAnalytics.from,liveAnalytics.to):'';
-    const source='<p class="in-attribution">'+channelName()+' · This month'+h(period)+'</p>';
+    const source='<p class="in-attribution">'+channelName()+' · This month'+h(period)+' · Brand time ('+h(time.zone)+')</p>';
     const pending=!liveAnalytics&&!analyticsError;
     const status=pending?'<span id="in-analytics-pending" role="status">Loading Analytics…</span>':
       analyticsError?'<div class="in-load-error" role="alert"><span>'+h(analyticsError)+'</span> '+H.button('Try again','in-retry-analytics')+'</div>':'';
@@ -481,8 +484,9 @@
     const active=liveAnalytics?.readings?.find(reading=>reading.key==='active_household');
     const guidance=active&&String(active.display)==='0'?
       H.guide('No cards opened this month. Preview what customers will see on their cards.',H.link('Preview','/brand/settings/preview')):'';
-    return intro+(channel()==='dtc'?'':accountGuidance)+'<div class="stack in-report">'+(H.setup?.dashboard()||'')+source+status+
-      (guidance?'<div data-analytics-suggestions hidden>'+guidance+'</div>':'')+sections+'</div>';
+    const canSetup=H.allowed('/brand/setup-status');
+    return intro+(channel()==='dtc'||!canSetup?'':accountGuidance)+'<div class="stack in-report">'+(H.setup?.dashboard()||'')+source+status+
+      (guidance?'<div data-analytics-suggestions'+(canSetup?' hidden':'')+'>'+guidance+'</div>':'')+sections+'</div>';
   }
 
   const dateRanges = new Map([
@@ -554,6 +558,7 @@
     return {
       readings:[
         {key:'active_household',display:String(result.active),series:result.active?daily('active'):null},
+        {key:'total_card_opens',display:String(sum(rows,'active'))},
         {key:'revenue_household',display:String(result.revenueHouseholds),
           series:result.active?points.map(point=>({date:point.date,value:visitsByDay.get((endDate-Date.parse(point.date))/dayMs)||0})):null},
         {key:'product_impressions',display:String(result.impressions),series:daily('impressions')},
@@ -645,7 +650,7 @@
   H.connectionTime=id=>H.get('integration-last-'+id,providerFor(id)?.connected?'2026-12-02T07:30:00Z':'');
   function syncLabel(id) {
     const last=H.connectionTime(id);
-    return last?window.WorkspaceTime.format(last):'No sync yet';
+    return last?window.WorkspaceTime.formatDisplay(last):'No sync yet';
   }
   function returnUrl(q) {
     const target=q.get('returnTo')||q.get('return')||'';
@@ -938,9 +943,36 @@
     const error=account?.querySelector('[data-logout-error]');
     if(error)error.hidden=state!=='failed';
   }
+  function accountTimeZone(){
+    const time=window.WorkspaceTime;
+    const selected=H.timePreference();
+    const option=(value,label)=>'<option value="'+h(value)+'"'+(value===selected?' selected':'')+'>'+h(label)+'</option>';
+    const zones=time.availableZones();
+    if(selected!=='auto'&&!zones.includes(selected))zones.unshift(selected);
+    return '<section class="in-time-preference" aria-label="Time zone"><h3>Time zone</h3>'+
+      '<div class="grid-2"><label class="field"><span>Display time zone</span><select data-change="in-time-zone">'+
+      option('auto','Auto (device time zone)')+zones.map(zone=>option(zone,zone.replaceAll('_',' '))).join('')+'</select></label>'+
+      '<dl class="in-facts"><div><dt>Brand operating time zone</dt><dd>'+h(time.zone)+' (Eastern Time)</dd></div></dl></div>'+
+      '<p class="muted small">Current display time zone: <strong data-current-display-zone>'+h(time.displayZone())+'</strong>. '+
+      'Your preference is saved for this account in this browser. Campaign schedules, daily limits and reports use brand time.</p>'+
+      '<p class="ui-notice error" role="alert" data-time-zone-error hidden>Could not save your time zone. Try again.</p></section>';
+  }
+  H.action('in-time-zone',select=>{
+    const section=select.closest('.in-time-preference');
+    const error=section.querySelector('[data-time-zone-error]');
+    try{
+      H.setTimePreference(select.value);
+      section.querySelector('[data-current-display-zone]').textContent=window.WorkspaceTime.displayZone();
+      error.hidden=true;
+      H.toast('Time zone saved.');
+    }catch{
+      select.value=H.timePreference();
+      error.hidden=false;
+    }
+  });
   function accountFacts(name,email,role){
     return '<dl class="in-facts">'+settingsFact('Name',name)+settingsFact('Email',email)+settingsFact('Role',role)+'</dl>'+
-      (liveSettings()?'<div>'+H.button('Log out','in-logout',{variant:'danger',busy:logoutState==='pending'})+
+      (liveSettings()?accountTimeZone()+'<div>'+H.button('Log out','in-logout',{variant:'danger',busy:logoutState==='pending'})+
         '<p class="res-error" role="alert" data-logout-error'+(logoutState==='failed'?'':' hidden')+'>Could not sign out. Try again.</p></div>':'');
   }
   H.page(base+'/settings/account',()=>{
@@ -963,8 +995,13 @@
       if(access.role==='Admin' || access.role==='Member'){
         const team=document.createElement('div');
         team.className='stack in-team';
+        if(access.sharedOnly){
+          target.querySelector('.in-facts').after(team);
+          void teamRequest(team);
+          return;
+        }
         target.closest('section').after(team);
-        if(access.role==='Member'&&!access.sharedOnly){
+        if(access.role==='Member'){
           team.innerHTML='<div>'+H.button('Return to my workspace','team-home')+'</div>';
         }else{
           team.innerHTML='<p class="ui-notice info" role="status">Loading members…</p>';
@@ -974,13 +1011,25 @@
     }).catch(err=>{if(target.isConnected)target.innerHTML='<p role="alert">'+h(err.message)+'</p>';});
   });
   function renderTeam(team,{members=[],workspaces,invitations,sharedOnly}){
+    if(sharedOnly){
+      team.replaceChildren();
+      if(workspaces.length<2)return;
+      team.innerHTML='<form class="in-member-row"><label class="field"><span>Switch workspace</span>'+
+        '<select name="workspace" required><option value="">Choose a workspace</option>'+
+        workspaces.map(w=>'<option value="'+h(w.id)+'">'+h(w.name)+'</option>').join('')+
+        '</select></label><button class="btn secondary" type="submit">Switch</button></form>';
+      team.querySelector('form').onsubmit=event=>{
+        event.preventDefault();
+        void teamRequest(team,{action:'open',id:event.target.elements.workspace.value});
+      };
+      return;
+    }
     const row=(text,label,action,id)=>'<div class="in-member-row"><span>'+h(text)+'</span>'+
       H.button(label,action,{attrs:{'data-id':id}})+'</div>';
     const panel=(name,body)=>'<section class="panel"><div class="panel-head"><h2>'+name+
       '</h2></div><div class="panel-body stack">'+body+'</div></section>';
     const shared=workspaces.map(w=>row(w.name,'Open workspace','team-open',w.id)).join('');
     team.innerHTML=shared?panel('Shared workspaces',shared):'';
-    if(sharedOnly)return;
     const invites=Array.isArray(invitations);
     const people=members.map(m=>row(m.email,'Remove','team-remove',m.id)).join('');
     const pending=(invitations||[]).map(item=>{

@@ -47,7 +47,7 @@ async function workspace(t) {
     if(p==='/api/auth/me')return send(account);
     if(p==='/api/brand-config')return send({shopifyOAuthAppConfigured:true,shopifyStoreSelectionConfigured:!!state.selectStore});
     if(p==='/api/brand/identity')return send({brand:{brandName:'Tea brand'},canSave:true});
-    if(p==='/api/admin/dashboard-metrics')return send({readings:[{key:'active_household',display:state.households??'0'}]});
+    if(p==='/api/admin/dashboard-metrics')return send({readings:[{key:'active_household',display:state.households??'0'},{key:'total_card_opens',display:state.opens??'0'}]});
     if(p==='/api/admin/integration-status')return state.fail?r.fulfill({status:503,json:{}}):send({providers,channel,membershipLevels:[]});
     if(p==='/api/admin/setup-status'&&q.get('scope')==='dashboard'){
       state.dashboardReads=(state.dashboardReads||0)+1;
@@ -114,6 +114,87 @@ test('DTC Analytics starts with the real setup progress and direct links even wi
   assert.equal(await panel.count(),0);
 });
 
+test('Invited members can browse Analytics and batches without entering Brand Hub Setup',async t=>{
+  const {page,account,state,go}=await workspace(t);
+  const batchId='1327c521-82d4-4bda-8d1c-c2deb722bf72';
+  const orderId='TEST-ORDER';
+  state.households='146';
+  state.amazon='connected';
+  account.access={role:'Member',sharedOnly:true,canWriteConfig:true,canWriteBrandInfo:false};
+  await page.route('**/api/admin/orders?*',route=>route.fulfill({json:{
+    orders:[{id:orderId,template:'Sample magnet',quantity:1,stage:'design_in_progress',createdAt:'2026-12-01'}],
+  }}));
+  await page.route('**/api/admin/batches?*',route=>route.fulfill({json:{
+    defaultCapacity:1000,orders:[{id:orderId,boxes:[{id:batchId,quantity:1,capacity:1000,sns:['CARD-TEST']}]}],
+  }}));
+  await page.route('**/api/admin/setup-status?*scope=experience*',route=>route.fulfill({json:{experienceReady:true}}));
+  const metric=page.locator('[data-analyse-metric="active_household"]').getByText('146',{exact:true});
+  const checklist=page.getByRole('link',{name:'Open Checklist',exact:true});
+  const sidebar=page.getByRole('navigation',{name:'Main navigation'});
+  async function checkAnalytics(){
+    await metric.waitFor();
+    const paint=await page.evaluate(()=>performance.now());
+    await page.waitForLoadState('networkidle');
+    assert.equal(await setupPanel(page).count(),0);
+    assert.equal(await page.locator('[data-setup-dashboard]').count(),0);
+    assert.equal(await checklist.count(),0);
+    assert.equal(state.dashboardReads||0,0);
+    return paint;
+  }
+  await go('analytics');
+  const direct=await checkAnalytics();
+  const directoryStart=await page.evaluate(()=>performance.now());
+  await sidebar.getByRole('link',{name:'Batches',exact:true}).click();
+  const batch=page.getByRole('link',{name:batchId,exact:true});
+  await batch.waitFor();
+  const directorySwitch=await page.evaluate(()=>performance.now())-directoryStart;
+  await page.getByRole('row').filter({has:batch}).getByText('Ready',{exact:true}).waitFor();
+  assert.equal(await checklist.count(),0);
+  const detailStart=await page.evaluate(()=>performance.now());
+  await batch.click();
+  const batchTitle=page.getByRole('heading',{name:batchId,exact:true});
+  await batchTitle.waitFor();
+  const detailSwitch=await page.evaluate(()=>performance.now())-detailStart;
+  assert.equal(await checklist.count(),0);
+  const started=await page.evaluate(()=>performance.now());
+  await sidebar.getByRole('link',{name:'Analytics',exact:true}).click();
+  const switched=await checkAnalytics()-started;
+  console.log('Member active households painted in ms',{direct,switched});
+  assert.ok(direct<1000&&switched<1000);
+  for(const [width,zoom] of [[689,1],[1150,1.5],[1280,1],[1920,1]]){
+    await page.setViewportSize({width,height:900});
+    await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+    assert.ok(await metric.isVisible());
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  }
+  await go('magnets/batches');
+  await batch.waitFor();
+  const directoryDirect=await page.evaluate(()=>performance.now());
+  assert.equal(await checklist.count(),0);
+  await go('magnets/batches/'+batchId);
+  await batchTitle.waitFor();
+  const detailDirect=await page.evaluate(()=>performance.now());
+  assert.equal(await checklist.count(),0);
+  console.log('Member batch field painted in ms',{directoryDirect,directorySwitch,detailDirect,detailSwitch});
+  assert.ok([directoryDirect,directorySwitch,detailDirect,detailSwitch].every(ms=>ms<1000));
+  await go('setup-status');
+  await page.waitForURL(url=>url.pathname==='/brand/analytics');
+  await checkAnalytics();
+  delete account.access.sharedOnly;
+  await go('analytics','amazon');
+  await checkAnalytics();
+  account.access={role:'Admin',canWriteConfig:true,canWriteBrandInfo:true};
+  await go('analytics');
+  await setupPanel(page).getByText('Brand Hub Setup',{exact:true}).waitFor();
+  assert.equal(await checklist.count(),1);
+  await sidebar.getByRole('link',{name:'Batches',exact:true}).click();
+  await batch.waitFor();
+  await checklist.waitFor();
+  await batch.click();
+  await batchTitle.waitFor();
+  await checklist.waitFor();
+});
+
 test('Analytics distinguishes reconnect, unverified, read-only, and only Klaviyo left',async t=>{
   const {page,state,go,guide,account}=await workspace(t);
   const panel=setupPanel(page);
@@ -152,16 +233,18 @@ test('Analytics distinguishes reconnect, unverified, read-only, and only Klaviyo
 test('Analytics paints setup progress and active households on desktop entry and sidebar return',async t=>{
   const {page,go,state}=await workspace(t);
   state.households='146';
+  state.opens='194';
   const panel=setupPanel(page);
   const metric=page.locator('[data-analyse-metric="active_household"]').getByText('146',{exact:true});
+  const opens=page.locator('[data-analyse-metric="total_card_opens"]').getByText('194',{exact:true});
   const sidebar=page.getByRole('navigation',{name:'Main navigation'});
   async function check(via){
-    const times=await Promise.all([metric,panel.getByRole('progressbar')].map(locator=>locator.evaluate((el,via)=>
+    const times=await Promise.all([metric,opens,panel.getByRole('progressbar')].map(locator=>locator.evaluate((el,via)=>
       new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
         const box=el.getBoundingClientRect();
         resolve(box.top>=0&&box.bottom<=innerHeight ? Math.round(performance.now()-(via?window.analyticsClick:0)) : Infinity);
       }))),via)));
-    console.log(via?'sidebar':'direct','active households, setup (ms)',times);
+    console.log(via?'sidebar':'direct','active households, total opens, setup (ms)',times);
     assert.ok(times.every(ms=>ms<1000));
   }
   await go('analytics');
@@ -278,21 +361,48 @@ test('Analytics shows the real active household count before the rest of the rep
   const hold=new Promise(resolve=>{release=resolve;});
   await page.route('**/api/admin/dashboard-metrics?*',async r=>{
     if(new URL(r.request().url()).searchParams.get('scope')==='active-households'){
-      return r.fulfill({json:{channel:'dtc',activeHouseholds:146}});
+      return r.fulfill({json:{channel:'dtc',activeHouseholds:146,totalCardOpens:194}});
     }
     await hold;
-    return r.fulfill({json:{readings:[{key:'active_household',display:'147'}]}});
+    return r.fulfill({json:{readings:[{key:'active_household',display:'147'},{key:'total_card_opens',display:'195'}]}});
   });
   await go('analytics');
   const first=page.locator('[data-analyse-metric="active_household"]');
+  const opens=page.locator('[data-analyse-metric="total_card_opens"]');
   try{
     await first.getByText('146',{exact:true}).waitFor();
+    await opens.getByText('194',{exact:true}).waitFor();
     await setupPanel(page).getByRole('link',{name:'Connect Klaviyo'}).waitFor();
     assert.ok(await page.locator('.in-value-skeleton').count()>0);
   }finally{release();}
   await first.getByText('147',{exact:true}).waitFor();
+  await opens.getByText('195',{exact:true}).waitFor();
   await setupPanel(page).getByRole('link',{name:'Connect Klaviyo'}).waitFor();
   assert.equal(state.dashboardReads,1);
+});
+
+test('Analytics keeps the brand month after the operator selects a different time zone',async t=>{
+  const {page,go}=await workspace(t);
+  await page.route('**/api/admin/dashboard-metrics?*',r=>r.fulfill({json:{
+    channel:'dtc',from:'2026-11-01T04:00:00Z',to:'2026-12-01T04:59:59.999Z',
+    readings:[{key:'active_household',display:'17'},{key:'total_card_opens',display:'25'}]
+  }}));
+  await go('settings/account');
+  await page.getByRole('combobox',{name:'Display time zone',exact:true}).selectOption('Pacific/Honolulu');
+  const field=page.locator('[data-analyse-metric="active_household"]').getByText('17',{exact:true});
+  let start=Date.now();
+  await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Analytics',exact:true}).click();
+  await field.waitFor();
+  const sidebar=Date.now()-start;
+  const period=page.locator('.in-attribution');
+  assert.match(await period.textContent(),/Nov 1, 2026 – Nov 30, 2026.*Brand time \(America\/New_York\)/);
+  start=Date.now();
+  await go('analytics');
+  await field.waitFor();
+  const direct=Date.now()-start;
+  assert.match(await period.textContent(),/Nov 1, 2026 – Nov 30, 2026.*Brand time \(America\/New_York\)/);
+  assert.ok(direct<1000&&sidebar<1000);
+  t.diagnostic(`Analytics brand month direct/sidebar ${direct}/${sidebar} ms`);
 });
 
 test('A late Shopify check preserves product search and does not confuse missing access with missing products',async t=>{

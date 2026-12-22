@@ -41,7 +41,7 @@
   const matches=(task,destination)=>taskRoots[task]?.some(root=>destination===root||destination.startsWith(root+'/'));
   function taskContext(task) {
     const token=tokenHere();
-    return H.ctx.query.get('source')==='setup_checklist'&&H.ctx.query.get('task_id')===task&&matches(task,H.ctx.path)&&validToken(token)?token:null;
+    return H.allowed(path)&&H.ctx.query.get('source')==='setup_checklist'&&H.ctx.query.get('task_id')===task&&matches(task,H.ctx.path)&&validToken(token)?token:null;
   }
   async function request(payload, suffix='', signal) {
     const readiness=suffix!=='&scope=preferences';
@@ -116,7 +116,7 @@
       }
     },
     confirmBatch(batchId){return request({action:'confirm-batch',batchId});},
-    dashboard(){return '<div data-setup-dashboard hidden></div>';},
+    dashboard(){return H.allowed(path)?'<div data-setup-dashboard hidden></div>':'';},
     paintDashboard,
     showIntegrationPreferences(data,problem){
       if(preferenceRead)return;

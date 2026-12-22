@@ -33,15 +33,16 @@ function editor(channel: string, values: Record<string, string> = {}) {
   return hub.resourceOps!;
 }
 
-it('shows the saved DTC reward without inputs and keeps the draft reader from overwriting it', () => {
+it('shows editable DTC reward inputs and reads the current configured values or no reward', () => {
   const values = { 'ops-survey-points': '10', 'ops-survey-max-points': '10' };
   const form = editor('dtc', values);
   expect(form.surveyControls({ points: 10, maxPoints: 10 }).points)
     .toMatch(/10 points per submission.*10 points max per magnet/);
-  expect(form.surveyControls({ points: 10, maxPoints: 10 }).points).not.toContain('<input');
+  expect(form.surveyControls({ points: 10, maxPoints: 10 }).points).toContain('id="ops-survey-points" type="number" value="10"');
   expect(form.surveyControls({ points: 0 }).points).toContain('No reward');
-  expect(form.surveyDraft()).not.toHaveProperty('points');
-  expect(form.surveyDraft()).not.toHaveProperty('maxPoints');
+  expect(form.surveyDraft()).toMatchObject({points:10,maxPoints:10});
+  expect(editor('dtc', {'ops-survey-points':'','ops-survey-max-points':''}).surveyDraft()).toMatchObject({points:null,maxPoints:null});
+  expect(form.surveyControls({points:0}).points).toContain('id="ops-survey-points" type="number" value=""');
 });
 
 it('excludes rewards on Amazon', () => {

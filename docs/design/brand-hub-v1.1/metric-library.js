@@ -8,6 +8,7 @@
   var BOTH = ["dtc", "amazon"];
   var METRIC_CATALOG = [
     metric("active_household", "Active Household", "Overview", BOTH, false, "Households that opened a card in the selected range."),
+    metric("total_card_opens", "Total card opens", "Overview", BOTH, false, "Recorded card opens, including repeat opens of the same card."),
     metric("revenue_household", "Revenue Household", "Overview", BOTH, true, "Households with a purchase click in the selected range."),
     metric("cumulative_revenue", "Cumulative revenue", "Overview", BOTH, true, "Revenue estimated from purchase events. Empty until those events exist."),
     metric("product_impressions", "Product impressions", "Conversion", BOTH, false, "Times a recommended product was shown."),

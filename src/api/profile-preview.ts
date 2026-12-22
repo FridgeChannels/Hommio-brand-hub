@@ -3,6 +3,7 @@ import {getSupabase} from "../clients/supabase.client.js";
 import {AuthError} from "../lib/auth/errors.js";
 import {isUuid} from "../repositories/hommio-brand.repo.js";
 import {recipeLibrary} from "../repositories/hommio-recipes.repo.js";
+import {readCommunityAvailability} from "../repositories/community-availability.repo.js";
 import {newPreviewCardId,previewCardLifetime,readPreviewCommunity} from "./experience-preview.js";
 import {getCardQuikrShortcuts,quikrDeliveryUrl,readQuikrDocumentForSearch} from "./card-quikr-shortcuts.js";
 import {matchQuikrGuide} from "../hommio/quikr-interpret.js";
@@ -39,7 +40,10 @@ type PreviewSession = {
 const sessions=new Map<string,PreviewSession>();
 
 export async function readProfileScene(owner:number,input:ReturnType<typeof profileInput>,actor:string) {
-  const scene=await getSupabase().rpc(input.previous?"hommio_profile_for_you_history":"hommio_profile_for_you_read",{...(input.previous&&{p_previous:input.previous}),p_customer:owner,p_channel:input.channel,p_box:input.box,p_facts:input.facts,p_at:input.at,p_draft:input.draft});
+  const [scene,communityAvailable]=await Promise.all([
+    getSupabase().rpc(input.previous?"hommio_profile_for_you_history":"hommio_profile_for_you_read",{...(input.previous&&{p_previous:input.previous}),p_customer:owner,p_channel:input.channel,p_box:input.box,p_facts:input.facts,p_at:input.at,p_draft:input.draft}),
+    readCommunityAvailability(owner,input.channel),
+  ]);
   if(scene.error)throw scene.error;
   let fallback: ReturnType<typeof resolveDefaultBanner> | undefined;
   const view=async (data:typeof scene.data)=> {
@@ -50,7 +54,7 @@ export async function readProfileScene(owner:number,input:ReturnType<typeof prof
         bannerShopOrigins(data,scene.data.presentation)));
       data={...data,banners:[...(matched?data.banners:[]),{...banner,title:banner.title || scene.data.presentation?.appearance?.name || data.brand}]};
     }
-    return {home:forYouData(data,scene.data.presentation),placements:data.placements};
+    return {home:{...forYouData(data,scene.data.presentation),communityAvailable},placements:data.placements};
   };
   const session=newPreviewCardId(),now=Date.now(),expiresAt=now+previewCardLifetime;
   const [published,projected]=await Promise.all([view(scene.data.published),scene.data.projected?view(scene.data.projected):null]);
