@@ -43,6 +43,34 @@ function phraseKey(text: string) {
     .replace(/(?:可以吗|好吗|吗|谢谢)[。！？!?]*$/u, "");
   return (phrase.match(/[\p{L}\p{N}]+/gu) ?? []).filter(word => !phraseFillers.has(word)).join(" ");
 }
+const unsupportedQuery = (q: string) => !q || /\b(cure|treat|diagnose|arthritis|instead of|except|without|not|never|don't|avoid|allergic|allergy)\b|不要|治疗|过敏/.test(q);
+
+function publishedPhrases(items: { entry: QuikrDocumentEntry; keywords: string[] }[], q: string) {
+  const phrase = phraseKey(q);
+  return items.filter(({entry, keywords}) => entry.id.startsWith("link:") && entry.url &&
+    phrase && keywords.some(keyword => phraseKey(keyword) === phrase)).map(({entry}) => entry);
+}
+
+function actionResponse(actions: QuikrDocumentEntry[], observe?: ObserveQuikrRule, rule = "published_phrase") {
+  observe?.(rule, "brand_action", actions.length === 1 ? "offer_destination" : "clarify");
+  return response(actions, actions.length === 1
+    ? "Continue on the brand’s site. You may need to sign in."
+    : "More than one brand action matches. Choose the one you want.");
+}
+
+// The action probe accepts only exact configured phrases or titles. No generic
+// service fallback, catalog search or model is involved.
+export function searchPublishedActions(entries: GuideEntry[], text: string, observe?: ObserveQuikrRule) {
+  const q = norm(text);
+  if (unsupportedQuery(q)) return noMatch();
+  const items = entries.flatMap(({id, source, title, url, keywords}) =>
+    source === "link" && id.startsWith("link:") && url
+      ? [{entry: {id, source, title, url}, keywords: keywords ?? []}] : []);
+  const actions = publishedPhrases(items, q);
+  if (actions.length) return actionResponse(actions, observe);
+  const exact = items.filter(({entry}) => norm(entry.title) === q.replace(/[.!?]+$/, "")).map(({entry}) => entry);
+  return exact.length ? actionResponse(exact, observe, "exact_title") : noMatch();
+}
 function tokens(s: string) {
   return (norm(s).match(/[\p{L}\p{N}]+/gu) ?? []).filter(x => !stop.has(x)).map(x => aliases[x] ?? x);
 }
@@ -146,7 +174,7 @@ export function searchGuide(body: string, allowed: QuikrDocumentEntry[], text: s
     return entry ? [{ entry, lines: lines.filter(s => s.startsWith("- ")).map(s => s.slice(2)),
       keywords: lines.filter(s => s.startsWith(phrasePrefix)).map(s => s.slice(phrasePrefix.length)) }] : [];
   });
-  if (!q || /\b(cure|treat|diagnose|arthritis|instead of|except|without|not|never|don't|avoid|allergic|allergy)\b|不要|治疗|过敏/.test(q)) return finish("query_guard", "unknown", "no_confirmed_match", noMatch());
+  if (unsupportedQuery(q)) return finish("query_guard", "unknown", "no_confirmed_match", noMatch());
   const freeFrom = q.match(/\b([a-z]+)[ -]free\b/);
   if (freeFrom) {
     const claim = freeFrom[1] + " free";
@@ -167,12 +195,8 @@ export function searchGuide(body: string, allowed: QuikrDocumentEntry[], text: s
   }
   const numeric = nutrition(q, items, observe);
   if (numeric) return numeric;
-  const phrase = phraseKey(q);
-  const actions = items.filter(({entry, keywords}) => entry.id.startsWith("link:") && entry.url &&
-    phrase && keywords.some(keyword => phraseKey(keyword) === phrase)).map(({entry}) => entry);
-  if (actions.length) return finish("published_phrase", "brand_action", actions.length === 1 ? "offer_destination" : "clarify", response(actions, actions.length === 1
-    ? "Continue on the brand’s site. You may need to sign in."
-    : "More than one brand action matches. Choose the one you want."));
+  const actions = publishedPhrases(items, q);
+  if (actions.length) return actionResponse(actions, observe);
   const exact = items.filter(({entry}) => norm(entry.title) === q.replace(/[.!?]+$/,""));
   if (exact.length === 1) return finish("exact_title", exact[0]!.entry.source, "return_entry", response([exact[0]!.entry], "Found in the brand’s guide."));
   if (exact.length > 1) return finish("exact_title", "ambiguous", "clarify", response([], "Several entries share that name. Please add a detail."));

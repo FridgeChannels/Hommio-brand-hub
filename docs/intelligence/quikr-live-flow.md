@@ -1,5 +1,151 @@
 # Quikr 从说话到显示结果
 
+## 2026-12-22 · 当前代码流程与技术
+
+本节按本机 Brand Hub `3a80860`、消费者 `66d69af` 及当前工作区源码核对普通登记卡的 Quikr，包含 2026-12-22 尚未部署的 F10 具体动作优先级修复。以下为本机流程，包含可选模型调用。未核实这些版本与每家线上店的实际部署一致性。历史线上发布与实测记录保留在下文。
+
+### 1. 输入和语音识别
+
+```mermaid
+flowchart TD
+  A["打开 Quikr<br/>React、TypeScript、React Router"] --> B["GET 卡接口 /quikr?view=menu<br/>SN、渠道、快捷项"]
+  B --> C{"输入方式"}
+  C -->|"键盘或按钮"| H["提交文字及可选明确动作"]
+  C -->|"语音"| D{"原音留档获准？<br/>GET /quikr?view=original"}
+  D -->|否| E["Web Speech API<br/>SpeechRecognition / webkitSpeechRecognition，en-US"]
+  D -->|是| F["getUserMedia + MediaRecorder + Web Audio<br/>录音、音量检测、浏览器识别并行"]
+  F --> G["POST /quikr?view=voice<br/>Supabase 私有 Storage 确认原音"]
+  G --> I["取可用最终转写<br/>普通路径浏览器识别，本机工程卡 Whisper base"]
+  E --> J{"有最终文字？"}
+  I --> J
+  J -->|否| K["结束、重试或提示打字"]
+  J -->|是| H
+  H --> L{"英文判断<br/>isEnglishRequest"}
+  L -->|未通过| M["提示使用英文"]
+  L -->|通过| N["进入 submitTurn<br/>去空格，最多 500 字符"]
+  H -.按用途获准的异步收件.-> Q["原话、会话、轮次<br/>Intelligence 见第 4 节"]
+```
+
+普通语音只有最终识别才执行，临时字幕与中断均有独立处置。原件留档的本机 ASR 使用 Python、FFmpeg、PyTorch 和 OpenAI Whisper `base`，由工程卡配置限制。另有 Brand Hub 未携归档轮次的 OpenRouter `openai/whisper-large-v3` 转写接口；当前普通消费者语音入口使用 Web Speech API。当前回答以视觉显示，语音模式在仍可继续时自动监听下一轮。
+
+### 2. 消费者端主路由
+
+```mermaid
+flowchart TD
+  A["submitTurn"] --> B["恢复上下文<br/>来源页、近期问题、选择编号、前次商品<br/>React state / sessionStorage"]
+  B --> AA{"文字、最终语音或重试？"}
+  AA -->|是| AB["POST 卡接口 /quikr?view=actions<br/>同品牌渠道有效关键词和精确标题<br/>确定性匹配，无模型"]
+  AB -->|命中| AC["显示具体品牌动作<br/>等待用户选择，记录搜索 ID"]
+  AC --> Y
+  AB -->|未命中| C
+  AA -->|明确按钮或预览| C
+  C{"DTC 且涉及券或会员？<br/>正则、意图页、快捷项"}
+  C -->|是| D["读实时会员、券包、商品券<br/>useLiveRewards / 卡业务 API"]
+  D -->|已有回复或读取失败| Z["显示结果、说明或重试"]
+  D -->|继续| E
+  C -->|否| E{"本地能确定的请求？<br/>产品编号、命名、浏览、推荐规则"}
+  E -->|明确快捷或预览| F["fallback / 明确选项"]
+  E -->|编号、指定商品、推荐| G["navigation / recommendProducts / guide"]
+  E -->|其他| H{"understandRequest<br/>正则、英文与隐私门槛、快速读取规则"}
+  H -->|直接处理| I["本地意图或澄清"]
+  H -->|需要分类| J["POST /api/consumer/quikr/intent<br/>Node.js + OpenRouter<br/>openai/gpt-oss-20b"]
+  J --> K["严格 JSON Schema<br/>page、term、mode；前端白名单核验"]
+  J -->|不可用或无有效结果| I
+  F --> R
+  G --> R
+  I --> R
+  K --> R{"按分类补读券包？"}
+  R -->|会员答复| Z
+  R -->|其他| S["执行商品处理、页面计划或已知结果选择<br/>shopperAnswer / useAnswerPlan / 本地规则"]
+  S --> T{"按已有结果和意图类型分支"}
+  T -->|功能简介、商品券、评论、食谱或前次选择| Z
+  T -->|商品答复或导航计划| Z
+  T -->|none / clarify| Z
+  T -->|service| U["shortcutAnswer<br/>GET 卡接口 /quikr<br/>返回固定服务标签及 URL"]
+  T -->|fallback 命中固定快捷| U
+  T -->|fallback 多个快捷| Z
+  T -->|其余请求| W["POST 卡接口 /quikr<br/>品牌指南检索，见第 3 节"]
+  U --> Z
+  W --> Z
+  Z --> Y["React 卡片 / 文字 / 链接<br/>修正受众依赖，保存可恢复会话"]
+  Y --> X["用户选择或符合条件的明确导航<br/>内部页面、外站链接、跳转与到达记录"]
+  Y -->|语音仍开启| V["自动继续监听"]
+```
+
+历史问题记录：`skip next delivery` 的冲突位于 `T → U`。意图服务将跳过周期配送归入 `subscription`；返回的 `service: subscription` 在消费者端先执行固定服务，具体品牌动作所在的 `T → W` 未被调用。2026-12-21 提交 `ee61c945` 引入该优先级。12 月 4 日品牌关键词优先的实卡验收为原行为。2026-12-22 本机修复将具体动作规则前置至 `AB`，命中直接到 `AC`，未命中才继续通用意图分类。
+
+#### 商品及页面分支使用的技术
+
+| 功能节点 | 实现与数据来源 |
+| --- | --- |
+| 明确导航、指代与编号 | `navigation.ts`、`answerPlan.ts`；TypeScript 正则和会话上下文，React Router |
+| 可见商品 | 卡首页 API，DTC 可选目录接口 `operation: catalog`；本卡 SN、品牌、渠道与外链权限约束 |
+| 商品查找及排序 | `catalogMatch.ts`、`shopperAnswer.ts`；名称、分词、词项加权、同义词、口味、规格和排除条件；已有问卷信号可调整排序 |
+| 名称模糊匹配 | `operation: match_titles`；OpenRouter `gpt-oss-20b` 返回公开候选索引，客户端复核 |
+| 商品描述回答 | 已发布商品详情与 DTC 店铺详情；本地字段提取，必要时 `operation: evidence` 由同模型选取证据索引 |
+| 候选组合与展示 | 规则不能直接确定时，可用 `operation: compose`；发送最多 60 个公开候选，验证索引与字段，本地填入真实商品名、价格、规格及链接 |
+| 页面和业务动作 | `useAnswerPlan` 及卡业务 API，处理购物清单、食谱、社区、活动、问卷、奖励、会员、商品详情等实际对象 |
+| 模型接口控制 | `quikr-intent.mjs`、`quikr-openrouter.mjs`；Node.js、OpenRouter HTTPS、temperature 0、严格 JSON Schema；意图前端请求 7.5 秒，提供商总预算 6.5 秒，可用本地分支回退 |
+
+### 3. Brand Hub 指南匹配
+
+```mermaid
+flowchart TD
+  A["POST /api/consumer/cards/:sn/quikr<br/>Node.js / TypeScript"] --> B["按 SN 读取品牌、渠道及受众"]
+  B --> C["并行读取 PostgreSQL / Supabase<br/>hommio_quikr_guide RPC、固定快捷、活动、券"]
+  C --> D["生成 Markdown 目录及候选<br/>商品、券、Campaign、link、shortcut"]
+  D --> E["当前卡可见性、有效性和地址过滤<br/>DTC UTM / Amazon Attribution"]
+  E --> F{"私密输入或不支持的条件？<br/>正则"}
+  F -->|命中| N["提示品牌站验证或无匹配"]
+  F -->|通过| G["规则 1：标签、营养与数值<br/>明确字段、单位、比较符"]
+  G -->|有结果或确定答复| Z
+  G -->|继续| H["规则 2：自定义动作关键词<br/>phraseKey 精确匹配 link:ID"]
+  H -->|命中| Z
+  H -->|继续| I["规则 3：标题全等、数值保护、目录字段<br/>标准化、正则、结构化字段"]
+  I -->|命中或澄清| Z
+  I -->|继续| J["规则 4：固定服务、目录词项和活动<br/>词汇白名单、正则、词项匹配"]
+  J -->|有结果| Z
+  J -->|通用无匹配| K{"模型可用、候选存在<br/>输入符合模型门槛？"}
+  K -->|否| N
+  K -->|是| L["OpenRouter / gpt-oss-20b<br/>只分类 search、subscription、tracking、support、none"]
+  L -->|search| M["保留原请求词项<br/>重跑产品 / Campaign 规则"]
+  L -->|服务意图| O["查找对应 shortcut:ID<br/>只从当前候选取已配置链接"]
+  L -->|拒答、失败或无有效输出| N
+  M --> Z
+  O --> Z
+  N --> Z["返回 result / results / explanation<br/>服务端无自动跳转"]
+  Z --> P["quikr_search 事件<br/>DTC result_ids / searchId，返回消费者端"]
+```
+
+自定义动作来自 `hommio_quikr_link` 的 `shortcut IS NULL` 行、`keywords[]`、标题和 URL。预设显示在 Brand Hub 配置页，实际可搜索须有当前品牌渠道的有效链接。`searchGuide` 中，`skip next delivery` 与 `Skip the next delivery` 的预设关键词按 `phraseKey` 规则匹配，无需模型。模型在无规则命中时分类，服务类输出只能取通用固定快捷。
+
+前置动作请求 `?view=actions` 仅读取同品牌渠道自定义链接，排除不合规的 URL 和受保护输入，应用同一关键词标准化规则及精确标题，无商品目录、通用服务或模型调用。未命中不写搜索事件；命中沿现有搜索 ID 和后续点击验证接口归因。
+
+### 4. Intelligence 独立采集与解释
+
+```mermaid
+flowchart TD
+  A["同一轮输入、最终转写及前台处理结果<br/>turn UUID"] --> B{"获准的留档或分析用途？"}
+  B -->|留档| C["原件 / 会话 RPC<br/>hi.receipt、hi.receipt_use、hi.utterance_source<br/>私有 Storage 原音"]
+  B -->|分析| D["独立需求解释任务 hi.job<br/>按授权的文本或确认转写"]
+  C -->|有分析用途| D
+  D --> E["PostgreSQL PL/pgSQL<br/>hi.quikr_explicit_need_v2<br/>版本化正则、明确短语、商品标题核验"]
+  E --> F["hi.run / hi.interpretation<br/>resolved、unknown、ambiguous、retracted"]
+  A --> G["/observation 和 quikr_search / quikr_open<br/>实际处理、结果、点击与到达证据"]
+  F --> H["Brand Hub 卡画像及需求证据"]
+  G --> H
+```
+
+该分支不阻塞消费者回答。后台解释使用已限定的 PostgreSQL 规则，能判断明确再购、指导、指定找券和香草可用性等信号，其余保留未知。此解释与前台模型选择可以分别核对。模拟入口由独立访次控制；品牌预览走预览会话与品牌指南，profile preview 无模型密钥，component preview 依配置调用共用指南模型。两者的行为记录与正式消费者采集按各自合同处理。
+
+排查证据为源码调用顺序、`ee61c945` 前后对照，以及本机受控样本。修复前 `subscription` 分类进入 service 通用入口，`guide` 分类进入品牌指南。品牌动作在候选中时匹配 Skip the next delivery 且模型调用为零；缺失动作时，模拟 subscription 模型输出可返回 Manage subscription。12 月 22 日本机修复后，九项订阅及自定义动作预查、负例、同词多候选与结果点击归因已通过后端专项。消费者 TypeScript 与现有 Quikr Node 检查通过，合并消费者端 886e0a8 后，本机 Chrome 的四项受控用例通过，覆盖九项订阅、自定义动作、未命中回退及语音取消。生产未发布。未变更采集权限。
+
+关键源码路径：消费者 `src/features/quikr/CardQuikr.tsx`、`interpret.ts`、`useVoiceInput.ts`、`shopperAnswer.ts`、`server/quikr-intent.mjs`、`server/quikr-openrouter.mjs`；品牌后台 `src/api/consumer-cards.ts`、`card-quikr-shortcuts.ts`、`src/hommio/quikr-guide.ts`、`quikr-interpret.ts`、`supabase/intelligence/first-store/quikr.sql`。
+
+---
+
+## 以下为此前线上发布与实测记录
+
 > **当前正式版本 · 2026-12-21 13:49:39 北京时间**
 > 普通卡统一使用消费者前端 8ca0a32 和同一登记卡 API。本站 Quikr 模型按登记验证，Hommio DTC 新行为明细全店启用。旧版首卡限定仅作为发布历史。详见[实卡验收和数据期限](2026-12-21/registered-card-rollout.md)。
 

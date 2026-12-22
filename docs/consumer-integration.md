@@ -336,6 +336,8 @@ Recipes 列表和已保存编辑器都进入 Settings → Preview 的 `/brand/se
 ### 2026-12-03 · Quikr 已登记卡品牌知识文档
 登记卡 POST /api/consumer/cards/:sn/quikr 返回 found、explanation、result、results、autoNavigate=false 和 cancelApiCalled=false。results 每项有 id、source、title、url，可带依据 evidence。空 URL 的商品仍可展示规格。只有后台认可的外部地址才有可点击链接。活动使用该卡首页，DTC 券使用本卡券包，订阅及物流交由品牌页面校验身份。菜单 GET ?view=menu 单次读取登记身份和快捷名称。正式消费者构建沿用 VITE_HOMMIO_CARD_ENTRY=true。Shopify 导入保留公开商品描述、全部选项与变体，支持可选公开 hommio.public_specifications 文本规格。
 
+2026-12-22 F10。登记卡提交的英文文字和最终语音先调用 `POST /api/consumer/cards/:sn/quikr?view=actions`，请求为 `{text, turn_id?}`，响应沿用搜索合同。服务端只在同卡品牌、渠道的合法自定义动作中按已存关键词及精确标题匹配，无模型。命中时返回 `link:<id>` 和已核准地址，DTC 沿用搜索 ID；多命中等待顾客选择。未命中返回 `found:false`、空结果，不创建搜索事件，由消费者继续原有意图流程。明确功能按钮沿用原入口；先部署 Brand Hub 再发布消费者版本。
+
 ### 登记卡 Community 与 DTC Discovery
 
 2026-12-22 · F04。登记卡首页、购物清单、Quikr 菜单、券包及 Community feed 的公开身份附 `communityAvailable`（布尔，`null` 为未知）。后台预览沿用同一字段与可见帖子规则。仅 `true` 显示消费者社区底栏及 Quikr 社区功能，关闭、零条、未知均收起；暂停采集后保留已有可见帖子，旧社区深链接在确认无内容后返回同卡 For You。身份及状态按 SN／品牌／渠道隔离，刷新或切换时读取最新值。底栏复用首读，无单独客户端请求。

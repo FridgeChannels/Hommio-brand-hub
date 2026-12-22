@@ -1,7 +1,9 @@
 import type { Channel } from "../hommio/brand-console.js";
 import { openRouterApiKey } from "../hommio/openrouter.js";
-import { matchQuikrGuide } from "../hommio/quikr-interpret.js";
-import type { GuideEntry } from "../hommio/quikr-guide.js";
+import { containsPrivateQuikrDetails, matchQuikrGuide, type QuikrTrace } from "../hommio/quikr-interpret.js";
+import { searchPublishedActions, type GuideEntry } from "../hommio/quikr-guide.js";
+import { listQuikrLinks } from "../repositories/hommio-quikr.repo.js";
+import { quikrDeliveryUrl } from "./card-quikr-shortcuts.js";
 
 type SearchContext = {
   channel: Channel;
@@ -11,6 +13,26 @@ type SearchContext = {
   resolveOutbound: (url: unknown) => string | null;
   destinations: { products: string; coupons: string; campaign: string; offer?: (id: string) => string };
 };
+
+export async function matchCardPublishedActions(customerId: number, channel: Channel, question: string,
+  outbound: () => Promise<(url: unknown) => string | null>, trace?: QuikrTrace) {
+  if (containsPrivateQuikrDetails(question)) return searchPublishedActions([], question);
+  const rows = await listQuikrLinks(customerId, channel);
+  const entries: GuideEntry[] = rows.flatMap(row => {
+    const url = quikrDeliveryUrl(row.url);
+    return url ? [{ id: "link:" + row.id, source: "link", title: row.title, url, details: [], keywords: row.keywords }] : [];
+  });
+  const potential = searchPublishedActions(entries, question);
+  if (!potential.found) return potential;
+  const resolve = await outbound();
+  const delivered = entries.flatMap(entry => {
+    const url = resolve(entry.url);
+    return url ? [{...entry, url}] : [];
+  });
+  return searchPublishedActions(delivered, question, trace && ((rule, ruleIntent, ruleAction) => {
+    Object.assign(trace, { rule, ruleIntent, ruleAction, used: "rules", model: "not_needed" });
+  }));
+}
 
 export function matchCardQuikr(guide: { body: string; entries: GuideEntry[] }, question: string, context: SearchContext) {
   const { channel, resolveOutbound, destinations } = context;

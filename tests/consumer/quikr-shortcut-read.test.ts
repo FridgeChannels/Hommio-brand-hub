@@ -4,9 +4,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { handleConsumerCards } from "../../src/api/consumer-cards.js";
 import { outboundResolver } from "../../src/api/card-outbound.js";
 
-const { rpc, cardContext, cardOutbound, readGuide, matchGuide, insertEvent, upsertEvent, lookupEvent, lookupScope } = vi.hoisted(() => ({
+const { rpc, cardContext, cardOutbound, readGuide, matchGuide, listLinks, insertEvent, upsertEvent, lookupEvent, lookupScope } = vi.hoisted(() => ({
   rpc: vi.fn(), cardContext: vi.fn(), cardOutbound: vi.fn(), readGuide: vi.fn(), matchGuide: vi.fn(),
-  insertEvent: vi.fn(), upsertEvent: vi.fn(), lookupEvent: vi.fn(), lookupScope: vi.fn(),
+  listLinks: vi.fn(), insertEvent: vi.fn(), upsertEvent: vi.fn(), lookupEvent: vi.fn(), lookupScope: vi.fn(),
 }));
 vi.mock("../../src/clients/supabase.client.js", () => ({
   getSupabase: () => ({ rpc, from: () => ({
@@ -29,9 +29,9 @@ vi.mock("../../src/api/card-outbound.js", async importOriginal => ({
 vi.mock("../../src/api/card-quikr-shortcuts.js", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/api/card-quikr-shortcuts.js")>(), readQuikrDocumentForSearch: readGuide,
 }));
-vi.mock("../../src/repositories/hommio-quikr.repo.js", () => ({ refreshQuikrSnapshot: vi.fn() }));
-vi.mock("../../src/hommio/quikr-interpret.js", () => ({
-  containsPrivateQuikrDetails: () => false, matchQuikrGuide: matchGuide,
+vi.mock("../../src/repositories/hommio-quikr.repo.js", () => ({ refreshQuikrSnapshot: vi.fn(), listQuikrLinks: listLinks }));
+vi.mock("../../src/hommio/quikr-interpret.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/hommio/quikr-interpret.js")>(), matchQuikrGuide: matchGuide,
 }));
 
 const card = { sn: "QA-CARD", brand: "QA", channel: "dtc", customer_id: 824, box_id: "qa-box" };
@@ -54,6 +54,7 @@ beforeEach(() => {
   rpc.mockReset();
   readGuide.mockReset();
   matchGuide.mockReset();
+  listLinks.mockReset().mockResolvedValue([]);
   insertEvent.mockReset().mockResolvedValue({ error: null });
   upsertEvent.mockReset().mockResolvedValue({ error: null });
   lookupEvent.mockReset().mockResolvedValue({ data: null, error: null });
@@ -86,6 +87,85 @@ async function postCard(resource: string, payload: object) {
     new URL("https://consumer.example/api/consumer/cards/QA-CARD/" + resource));
   return { status: response.writeHead.mock.lastCall?.[0], data: JSON.parse(response.end.mock.lastCall?.[0]) };
 }
+
+const subscriptionActions = [
+  ["cancel subscription", "Cancel a subscription"],
+  ["pause subscription", "Pause a subscription"],
+  ["skip next delivery", "Skip the next delivery"],
+  ["reschedule next delivery", "Reschedule the next delivery"],
+  ["change subscription frequency", "Change subscription frequency"],
+  ["swap subscription product", "Swap a subscription product"],
+  ["change subscription shipping address", "Update subscription shipping address"],
+  ["update subscription payment method", "Update subscription payment method"],
+  ["resume my subscription", "Reactivate a subscription"],
+  ["change my gift note", "Update gift message"],
+] as const;
+const publishedActions = subscriptionActions.map(([keyword, title], index) => ({
+  id: String(index), channel: "dtc", title, keywords: [keyword], purpose: title,
+  url: "https://shop.example/account?action=" + index,
+}));
+
+it.each(subscriptionActions)("looks up %s as a published action before any guide or model request", async (keyword, title) => {
+  listLinks.mockResolvedValue(publishedActions);
+  const expected = publishedActions.find(item => item.title === title)!;
+  const response = await postCard("quikr?view=actions", { text: "Please " + keyword });
+  const resultId = "link:" + expected.id;
+  expect(response).toMatchObject({ status: 200, data: { found: true, result: {
+    id: resultId, title, source: "link", url: expected.url + "&utm_source=test-card",
+  }, autoNavigate: false, searchId: expect.any(String) } });
+  expect(listLinks).toHaveBeenCalledExactlyOnceWith(card.customer_id, card.channel);
+  expect(readGuide).not.toHaveBeenCalled();
+  expect(matchGuide).not.toHaveBeenCalled();
+  expect(insertEvent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: response.data.searchId, properties: {
+    query: "Please " + keyword, outcome: "hit", result_ids: [resultId],
+  } }));
+});
+
+it("matches an exact action title and returns multiple published matches when keywords collide", async () => {
+  const skip = publishedActions[2]!;
+  const other = { ...skip, id: "other", title: "Skip a gift delivery" };
+  listLinks.mockResolvedValue([skip, other]);
+  const title = await postCard("quikr?view=actions", { text: "Skip the next delivery" });
+  // The configured phrase takes precedence over a title when its normalized wording overlaps.
+  expect(title.data.results.map((item: {id:string}) => item.id)).toEqual(["link:2", "link:other"]);
+  const exact = await postCard("quikr?view=actions", { text: "Skip a gift delivery" });
+  expect(exact.data.result.id).toBe("link:other");
+  expect(exact.data.autoNavigate).toBe(false);
+});
+
+it.each(["manage my subscription", "Don't skip next delivery", "skip next delivery for order #123456"])("does not log or invoke the guide for an unmatched action probe: %s", async text => {
+  listLinks.mockResolvedValue(publishedActions);
+  const response = await postCard("quikr?view=actions", { text });
+  expect(response).toMatchObject({ status: 200, data: { found: false, results: [] } });
+  expect(response.data.searchId).toBeUndefined();
+  expect(insertEvent).not.toHaveBeenCalled();
+  expect(readGuide).not.toHaveBeenCalled();
+  expect(matchGuide).not.toHaveBeenCalled();
+});
+
+it.each(["", "https://shop.example/account?token=private", "https://unverified.example/account"])("excludes an unavailable action destination: %s", async url => {
+  listLinks.mockResolvedValue([{ ...publishedActions[2]!, url }]);
+  const response = await postCard("quikr?view=actions", { text: "skip next delivery" });
+  expect(response).toMatchObject({status:200, data:{found:false, results:[]}});
+  expect(insertEvent).not.toHaveBeenCalled();
+});
+
+it("uses the registered card's actual brand and channel and validates the action click", async () => {
+  const action = publishedActions[2]!;
+  cardContext.mockResolvedValue({ ...card, customer_id: 825, channel: "amazon" });
+  listLinks.mockResolvedValue([]);
+  expect(await postCard("quikr?view=actions", {text:"skip next delivery"})).toMatchObject({status:200, data:{found:false}});
+  expect(listLinks).toHaveBeenCalledExactlyOnceWith(825, "amazon");
+
+  cardContext.mockResolvedValue(card);
+  listLinks.mockResolvedValue([action]);
+  const response = await postCard("quikr?view=actions", {text:"skip next delivery"});
+  const candidateId = "link:" + action.id;
+  lookupEvent.mockResolvedValue({data:{properties:{query:"skip next delivery",result_ids:[candidateId]}},error:null});
+  const open = {id:"21111111-1111-4111-8111-111111111111",name:"quikr_open",properties:{search_id:response.data.searchId,candidate_id:candidateId}};
+  expect(await postCard("events", open)).toMatchObject({status:200});
+  expect(upsertEvent).toHaveBeenCalledWith(expect.objectContaining({properties:expect.objectContaining({search_id:response.data.searchId,candidate_id:candidateId,query:"skip next delivery"})}),expect.anything());
+});
 
 it("identifies a saved DTC search and validates its returned results before recording an open", async () => {
   const resultId = "shortcut:coupons";

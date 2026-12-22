@@ -18,6 +18,7 @@ import { serveQuikrVoice } from "./quikr-voice.js";
 import { openRouterApiKey } from "../hommio/openrouter.js";
 import { containsPrivateQuikrDetails, matchQuikrGuide, type QuikrTrace } from "../hommio/quikr-interpret.js";
 import { registeredQuikrMenu, getRegisteredQuikrShortcuts, quikrDeliveryUrl, readQuikrDocumentForSearch } from "./card-quikr-shortcuts.js";
+import { matchCardPublishedActions } from "./card-quikr-search.js";
 import { serveCardCommunity, type CardCommunityRead } from "./card-community.js";
 import { claimCardCoupon } from "./card-coupon-claim.js";
 import { cardOutbound, cardMediaUrl, cardPagePresentation, outboundResolver, publicUrl } from "./card-outbound.js";
@@ -354,8 +355,9 @@ export async function handleConsumerCards(
       ? await readCardPage<CardCommunityRead>("hommio_card_community_read", sn) : undefined;
     const originalRequest = action==="quikr" && url.searchParams.get("view")==="original";
     const conversationRequest = action==="quikr" && url.searchParams.get("view")==="conversation";
+    const actionProbe = action === "quikr" && req.method === "POST" && url.searchParams.get("view") === "actions";
     const searchesQuikr = !conversationRequest && action==="quikr" && req.method==="POST" && !voiceRequest && !originalRequest;
-    const checksCampaigns = action === "home" || searchesQuikr;
+    const checksCampaigns = action === "home" || searchesQuikr && !actionProbe;
     const targetArea = action === "records" || Boolean(match![3]) ? "reward"
       : checksCampaigns ? "home" : action.startsWith("earn-surveys") ? "survey" : undefined;
     const context = homeRead?.card ?? walletRead?.card ?? communityRead?.card;
@@ -819,40 +821,48 @@ export async function handleConsumerCards(
         errorJson(res, 400, "Enter a short question.");
         return true;
       }
-      const audience=offerAudience();
-      const [doc, model, resolveOutbound, offers] = await Promise.all([
-        readQuikrDocumentForSearch(card.customer_id, card.channel),
-        card.tier_targeted || card.needs?.klaviyo_segment || card.needs?.toki_tier ? memberHome(req,card,res,audience) : home(sn),
-        cardOutbound(card),
-        card.channel === "dtc" && !card.toki ? cardCouponOffers(card,audience) : undefined,
-      ]);
-      if (offers?.error) console.error("[Quikr] card offers unavailable");
-      const availableOffers = new Set((offers?.data ?? []).filter((offer: { available: boolean }) => offer.available)
-        .map((offer: { id: string }) => "coupon:" + offer.id));
-      refreshQuikrSnapshot(card.customer_id, card.channel, async () => doc);
-      const visibleProducts = new Set((model?.products ?? []).map((item: {id: string}) => "product:" + item.id));
-      const candidates = doc.entries.flatMap((entry) => {
-        if (entry.source === "product") return visibleProducts.has(entry.id) ? [{ ...entry, url: resolveOutbound(entry.url) ?? "" }] : [];
-        if (entry.id === "shortcut:products") return [{ ...entry, url: "/p/" + sn + "/quikr" }];
-        if (entry.id === "shortcut:coupons") return card.channel === "dtc" ? [{ ...entry, url: "/p/" + sn + "/coupons" }] : [];
-        if (entry.source === "coupon") {
-          return availableOffers.has(entry.id)
-            ? [{ ...entry, url: "/p/" + sn + "/coupons?tab=earn&offer=" + encodeURIComponent(entry.id.slice(7)) }]
-            : [];
-        }
-        if (entry.source === "campaign") {
-          const id = entry.id.replace(/^campaign:/, "");
-          return model?.campaignIds?.includes(id)
-            ? [{ ...entry, url: "/p/" + sn }]
-            : [];
-        }
-        const url = resolveOutbound(entry.url);
-        return url ? [{ ...entry, url }] : [];
-      });
       const turnId = localQuikrTraceEnabled() && typeof v.turn_id === "string" && uuid.test(v.turn_id)
         ? v.turn_id.toLowerCase() : undefined;
       const trace: QuikrTrace | undefined = turnId ? {} : undefined;
-      const result = await matchQuikrGuide(doc.body, candidates, v.text.trim(), openRouterApiKey(), undefined, trace);
+      let result;
+      if (actionProbe) {
+        result = await matchCardPublishedActions(card.customer_id, card.channel, v.text.trim(), () => cardOutbound(card), trace);
+        // A preliminary miss is not a completed search and must not affect the
+        // existing search or jump-rate denominator.
+        if (!result.found) { json(res, 200, result); return true; }
+      } else {
+        const audience=offerAudience();
+        const [doc, model, resolveOutbound, offers] = await Promise.all([
+          readQuikrDocumentForSearch(card.customer_id, card.channel),
+          card.tier_targeted || card.needs?.klaviyo_segment || card.needs?.toki_tier ? memberHome(req,card,res,audience) : home(sn),
+          cardOutbound(card),
+          card.channel === "dtc" && !card.toki ? cardCouponOffers(card,audience) : undefined,
+        ]);
+        if (offers?.error) console.error("[Quikr] card offers unavailable");
+        const availableOffers = new Set((offers?.data ?? []).filter((offer: { available: boolean }) => offer.available)
+          .map((offer: { id: string }) => "coupon:" + offer.id));
+        refreshQuikrSnapshot(card.customer_id, card.channel, async () => doc);
+        const visibleProducts = new Set((model?.products ?? []).map((item: {id: string}) => "product:" + item.id));
+        const candidates = doc.entries.flatMap((entry) => {
+          if (entry.source === "product") return visibleProducts.has(entry.id) ? [{ ...entry, url: resolveOutbound(entry.url) ?? "" }] : [];
+          if (entry.id === "shortcut:products") return [{ ...entry, url: "/p/" + sn + "/quikr" }];
+          if (entry.id === "shortcut:coupons") return card.channel === "dtc" ? [{ ...entry, url: "/p/" + sn + "/coupons" }] : [];
+          if (entry.source === "coupon") {
+            return availableOffers.has(entry.id)
+              ? [{ ...entry, url: "/p/" + sn + "/coupons?tab=earn&offer=" + encodeURIComponent(entry.id.slice(7)) }]
+              : [];
+          }
+          if (entry.source === "campaign") {
+            const id = entry.id.replace(/^campaign:/, "");
+            return model?.campaignIds?.includes(id)
+              ? [{ ...entry, url: "/p/" + sn }]
+              : [];
+          }
+          const url = resolveOutbound(entry.url);
+          return url ? [{ ...entry, url }] : [];
+        });
+        result = await matchQuikrGuide(doc.body, candidates, v.text.trim(), openRouterApiKey(), undefined, trace);
+      }
       const searchId = card.channel === "dtc" ? randomUUID() : undefined;
       const { error: eventError } = await getSupabase()
         .from("hommio_event")

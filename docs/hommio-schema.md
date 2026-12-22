@@ -1138,6 +1138,8 @@ Excel 券复用 `fc_coupon_campaign`、`fc_coupon_code` 和 `hommio_coupon`。�
 
 2026-12-04 · 迁移 `20261204115955_hommio_quikr_link_keywords.sql` 给 `hommio_quikr_link` 增加 `keywords text[] not null default '{}'`，保留自定义链接原有 `purpose` 说明和服务行原搜索词存法。自定义链接通过 `save-link` 写入可选关键词，省略保持原值，传空数组清空。`hommio_quikr_guide` 在同一品牌及渠道响应输出关键词并写入原 Markdown，不新增表、权限或轮询。
 
+2026-12-22 · Quikr 动作前置匹配读取 `hommio_quikr_link` 当前 `customer_id`、`channel` 且 `shortcut IS NULL` 的记录，通过 `id`、`title`、`keywords` 和 `url` 按已发布配置和出站规则确认动作。命中用既有 `hommio_event` 搜索事件保存查询和 DTC `result_ids`，未命中不增加搜索记录。未改列、表、权限或迁移。
+
 2026-12-05 · Quikr 使用同一公开地址校验处理固定入口、自定义动作和历史回读。品牌编辑仍可替换已存 `url`。需要顾客专属凭据的旧地址不出现在消费卡链接或导出的搜索资料中，Setup Status 要求重新配置订阅入口。字段及表结构沿用原合同。
 
 2026-12-08 · DTC Quikr 的未配置订阅意图由后台界面生成，不写表。已存同名链接沿用原 `id`。从预设行首次保存时，按品牌、渠道和意图生成稳定的 UUID 作为 `id`，复用 `save-link` 和原字段。该 UUID 使同一意图的创建重试和多窗口提交共用同一记录。自定义意图继续使用随机 UUID。
