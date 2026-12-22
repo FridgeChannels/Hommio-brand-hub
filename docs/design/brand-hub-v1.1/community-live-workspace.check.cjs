@@ -368,6 +368,16 @@ test('Community Agreement requires deliberate acceptance and provides the saved 
       const agree=dialog.getByRole('button',{name:'Agree and activate'});
       await agree.waitFor();
       assert.ok(await agree.isDisabled());
+      const consent=dialog.getByRole('checkbox',{name:/I have authority to bind this brand/});
+      assert.equal(await consent.isChecked(),false);
+      const visibleControls=()=>dialog.evaluate(el=>[el.querySelector('input'),el.querySelector('[data-download]'),el.querySelector('[data-accept]')].every(node=>{
+        const r=node.getBoundingClientRect();
+        return r.top>=0 && r.bottom<=innerHeight && node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      }));
+      assert.ok(await visibleControls(),'Consent and both actions must be visible before scrolling');
+      const body=dialog.locator('.overlay-body');
+      await body.evaluate(el=>{el.scrollTop=el.scrollHeight;});
+      assert.ok(await visibleControls(),'Consent and both actions must remain visible after reading');
       await page.keyboard.press('Escape');
       assert.equal(writes,0);
       await review.click();
@@ -388,6 +398,29 @@ test('Community Agreement requires deliberate acceptance and provides the saved 
       await page.close();
     }
   } finally { await browser.close(); }
+});
+
+test('Community Agreement explains why an unsigned version is download-only',async t=>{
+  const browser=await launch();
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await useSignedInWorkspace(page);
+  const requests=[];
+  await page.route('**/api/admin/community?*',route=>{
+    const req=route.request();
+    requests.push(req.method());
+    return route.fulfill({json:new URL(req.url()).searchParams.get('view')==='agreement'
+      ? {brand:7,actor:'community-operator',available:false,version:'1.0',sha256:'a'.repeat(64),text:'Current version',receipt:null}
+      : {channel:'dtc',enabled:false,posts:[]}});
+  });
+  await page.goto(url('dtc'));
+  await page.getByRole('button',{name:'Review agreement',exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  await dialog.getByRole('button',{name:'Download agreement'}).waitFor();
+  assert.match(await dialog.innerText(),/not available for signing.*contact HOMMIO support/i);
+  assert.equal(await dialog.locator('input,[data-accept]').count(),0);
+  assert.ok(requests.every(method=>method==='GET'));
 });
 
 test('Community Agreement respects read-only access and existing activation without evidence', async () => {

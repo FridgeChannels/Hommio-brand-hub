@@ -1085,15 +1085,16 @@
       const statement = canAccept ? paragraphs.pop() : '';
       const context = receipt ? 'Accepted ' + receipt.accepted_at + ' · Receipt ' + receipt.id :
         reviewing ? 'Already active. No electronic acceptance is on file.' :
-        !canAccept ? 'This version is available for review only.' :
+        !canAccept ? 'This version is not available for signing. You can download it for review. To activate Community, contact HOMMIO support.' :
         'DTC and Amazon · Eligible content can appear on customer cards automatically.';
       const body = '<div class="community-terms"><strong>' + h(receipt?.brand_name || terms.brandName) +
         ' · Brand #' + h(String(brand)) + ' · v' + h(receipt?.version || version) + '</strong>' +
         '<p class="community-notice">' + h(context) + '</p>' +
-        paragraphs.map(p=>'<p>' + h(p) + '</p>').join('') +
-        (canAccept ? '<label><input type="checkbox"><span>' + h(statement) + '</span></label>' : '') +
-        '<div data-agreement-error aria-live="polite"></div></div>';
-      H.dialog(title,body,'<button class="btn secondary" type="button" data-download>' +
+        paragraphs.map(p=>'<p>' + h(p) + '</p>').join('') + '</div>';
+      const confirmation = canAccept ?
+        '<label class="community-consent"><input type="checkbox"><span>' + h(statement) + '</span></label>' +
+        '<div data-agreement-error aria-live="polite"></div>' : '';
+      H.dialog(title,body,confirmation + '<button class="btn secondary" type="button" data-download>' +
         (receipt ? 'Download receipt' : 'Download agreement') + '</button>' +
         (canAccept ? '<button type="button" class="btn primary" disabled data-accept>Agree and activate</button>' : ''));
       dialog.querySelector('[data-download]').onclick = () => downloadAgreement(receipt || terms);

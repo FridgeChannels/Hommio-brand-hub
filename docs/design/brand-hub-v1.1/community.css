@@ -250,8 +250,11 @@
 .community-notice[role=alert] { background: var(--error-background, #fff0ef); }
 .community-terms { line-height: 1.55; overflow-wrap: anywhere; }
 .community-terms p { white-space: pre-line; }
-.community-terms label { display: flex; align-items: flex-start; gap: 10px; padding: 14px; background: var(--info-background, #eef6ff); border-radius: 10px; cursor: pointer; }
-.community-terms input[type=checkbox] { flex: none; width: 18px; height: 18px; margin-top: 3px; }
+#overlay .community-consent { display: flex; flex: 1 0 100%; align-items: flex-start; gap: 10px; padding: 12px 14px; line-height: 1.45; background: var(--info-background, #eef6ff); border-radius: 10px; cursor: pointer; }
+#overlay .community-consent input[type=checkbox] { flex: none; width: 18px; height: 18px; margin-top: 3px; }
+#overlay [data-agreement-error] { flex-basis: 100%; }
+#overlay [data-agreement-error]:empty { display: none; }
+#overlay [data-agreement-error] p { margin: 0; }
 .community-receipt { margin-top: 16px; }
-#overlay:has(.community-terms) .overlay-foot { flex-wrap: wrap; }
+#overlay:has(.community-terms) .overlay-foot { flex-wrap: wrap; max-height: 60vh; overflow: auto; }
 #overlay:has(.community-terms) { width: min(720px, 94%); max-height: min(90%, 900px); }

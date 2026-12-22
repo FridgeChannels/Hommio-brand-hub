@@ -6953,3 +6953,13 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 2026-12-22 · F04、F14/R1、F06 提交核对。用户要求推送 Brand Hub。以已发布协议、模板修复和指定工作区应用选择为范围，核对 5d362d7 新增复购流程测试与线上自助开通要求的一致性。
 - 2026-12-22 · F04、F14/R1、F06 提交验证。合入后复购测试先在 1280 px 等待旧书面授权标题超时。按 12 月 21 日 F04 已上线约定，repurchase.check.cjs 改为验收 Activate Community 和可用的 Review agreement，保留未签不能改规则、无邮件入口和签后规则可用的断言。检查开通后自助入口消失。没有改变产品运行逻辑。
 - 2026-12-22 · F04、F14/R1、F06 提交实证。npm test 定向 11 文件 112 项、npm run typecheck、node --test tests/dashboard/banner-saved-audiences-db.check.cjs 2 项通过。Chrome 受控测试使用提交清单中的静态文件，复购与默认 Banner 4 项、签署与只读 2 项通过。复购流程在 809、1280、1920 px 直达 Review agreement 分别 147、131、468 ms，切换 65、64、62 ms。组合测试进程停在完成后的清理，独立运行两组确认结果。线上性能另见 5d362d7 记录。
+
+### 2026-12-22 · F04 重置后再次签署（可开发）
+
+管理员重置测试后再次打开 Review agreement 应立即看到未选中的确认框、下载和开通操作。签署声明与按钮一同保持在可见区，条款独立滚动。未核准版本只读并说明原因及下一步。沿用已发布 v1.0 和双渠道同意流程，保留身份、摘要和显式同意校验。可执行性已确认，4180 缺少发行摘要，线上配置匹配。验收以未签品牌的 Review agreement 出现为准，测试覆盖直达、切换、缩放、默认禁用、失败重试和只读。
+- 失败复现。Chrome 受控测试中 809px 窗口打开未签署协议时，确认框不在可见区。未核准版仅写可供查阅，缺少下一步。community-live-workspace.check.cjs 四项中这两项失败。
+- 本机配置对齐已发布的 v1.0 校验值，保留服务端校验。community.js 与 community.css 将未勾选声明与按钮放到弹窗底部，独立滚动条款。只读版本说明无法签署和联系支持的途径。后端测试显式覆盖缺失、错误及正确校验值。
+- F04 本机回归。HUB_CHROME_CHANNEL=chrome node --test --test-force-exit --test-name-pattern='Community Agreement|Local agreement preview' docs/design/brand-hub-v1.1/community-live-workspace.check.cjs 四项通过。受控未签署数据下，Discovery 的 Review agreement 首次打开 / 从 Content Library 切回，809、1280、1920、1152（150%）各为 530/86、703/76、226/62、254/60 ms。确认框滚动前后可点击，未勾选不开通，关闭无写入。签署、重试、回执用测试接口验证。npm test -- tests/dashboard/community-agreement.test.ts --maxWorkers=1 通过 1 项，npm run typecheck 通过。
+- F04 实际状态。832、833 线上均无回执，832 两渠道均关闭。833 管理员用 Chrome 在 4180 只读复测，协议可签，1440、1073、809 宽度均可见默认未勾选声明、下载及禁用中的开通按钮。未替品牌签署。线上旧版 833 可签但确认框位于长文末尾，832 实际浏览器情况待验证。本轮仅本机修复，未发布。
+- F04 发布。按用户要求只上线协议弹窗和只读提示。已核对 18522 线上 Community 与本地存在独立的角色判断差异，以当前线上版为基线保留其权限行为。
+- F04 发布完成。实际发布包经 Chrome 受控回归 4/4 通过，809、1280、1920、1152（150%）首次/切回分别 266/64、159/57、149/64、136/64 ms。正式域名两个静态资源逐字节一致，833 只读复验三种宽度通过，未提交签署。线上冷开 Discovery 的 Review agreement 耗时 4927 ms，仍超 1 秒，线上切回本轮未复测。保留 832 实际账号复验。详见 docs/community/operations.md。

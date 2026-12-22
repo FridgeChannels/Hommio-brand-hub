@@ -46,7 +46,9 @@ it("links the snapshot and authenticated operator to an atomic, idempotent brand
     current.mockResolvedValue(null);
     expect((await request()).status).toBe(401);
     current.mockResolvedValue(identity);
+    vi.stubEnv("HOMMIO_COMMUNITY_AGREEMENT_SHA256",undefined);
     const {body:terms}=await request();
+    expect(terms.available).toBe(false);
     expect(terms.version).toBeTruthy();
     expect(terms.text).toContain("This Community Agreement is between HOMMIO and");
     expect(terms.text).not.toContain("Hommio");
@@ -58,7 +60,11 @@ it("links the snapshot and authenticated operator to an atomic, idempotent brand
     expect(terms.sha256).toBe(createHash('sha256').update(terms.text).digest('hex'));
     const accept={accepted:true,version:terms.version,sha256:terms.sha256,brand:7,actor};
     expect((await request(accept)).status).toBe(409);
+    vi.stubEnv("HOMMIO_COMMUNITY_AGREEMENT_SHA256","0".repeat(64));
+    expect((await request()).body.available).toBe(false);
+    expect((await request(accept)).status).toBe(409);
     vi.stubEnv("HOMMIO_COMMUNITY_AGREEMENT_SHA256",terms.sha256);
+    expect((await request()).body.available).toBe(true);
     expect((await request({...accept,accepted:false})).status).toBe(400);
     expect((await request({...accept,brand:8})).status).toBe(409);
     expect((await request({...accept,actor:"another-user"})).status).toBe(409);

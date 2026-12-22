@@ -73,3 +73,13 @@
 
 20261221150208 已执行。hub-community-1221-2301 已启用上述 v1.0 摘要。仅本机可用的预览没有发布。Chrome 以 833 管理员身份打开 Discovery → Review agreement，协议 GET 200、available=true、receipt=null，未勾选时 Agree and activate 禁用。没有代品牌签署。生产真实签署后的凭证、双渠道启用及再登录读回待品牌确认。
 线上 1440×960 未签状态，首次 Review agreement 可见 3962 ms，未拦截请求的独立复测 5603 ms（文档首字节 2335 ms、DOMContentLoaded 5512 ms），Content Library 回 Discovery 分别 870 / 836 ms。首次未达 1 秒，需分别分析文档首字节和页面资源加载。切换达标。非空内容另验。
+
+## 2026-12-22 · 未签署时仅可下载的排查
+
+先核对当前品牌编号、访问地址和管理员身份。通过该管理员自己的会话查看 Community 的 agreement 读取结果。无回执且 available 为 false 时，核对该服务进程是否加载了本次已核准版本的 HOMMIO_COMMUNITY_AGREEMENT_SHA256。本机 4180 读取被 Git 忽略的 .env，修改后重启开发服务。不得将未核准文本的摘要自动设为允许值。不要通过删除回执来处理配置问题。
+
+可签时，Review agreement 应在正文下方显示未勾选的授权声明，勾选后才能点击 Agree and activate。下载或关闭均不构成同意。旧版线上确认框在可滚动的正文末尾。新布局已本机验证，待发布。
+
+## 2026-12-22 · F04 正式环境弹窗更新
+
+已发布到 Brand Hub 18522。仅更新 hub-community-1221-2301 挂载的 community.js（344fe7fe0fd0）和 community.css（08184bd50a98）。旧文件保存在 /srv/hommio-releases/f04-consent-1222.cfwO2g/old，若需回退，应先核对现行版本并保留原挂载文件的 inode。未修改角色判断、协议、配置或数据库。正式域名回读两文件与发布包一致。Chrome 以 833 管理员身份只读核验，接口 200，可签且无回执，1440、1073、809 宽均可见未勾选声明、下载及禁用的开通按钮。未提交签署。832 用户自行复测待确认。
