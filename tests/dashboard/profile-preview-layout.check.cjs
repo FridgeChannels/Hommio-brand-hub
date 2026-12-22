@@ -252,3 +252,27 @@ for (const communityAvailable of [true,false]) test('Settings All opens the same
     }
   } finally {await browser.close();}
 });
+
+test('local preview describes an external destination only after click and confirms in place', async () => {
+  const browser=await chromium.launch({channel:'chrome'});
+  try {
+    const consumer='http://127.0.0.1:5173';
+    const {page}=await openPreview(browser,{width:1280,height:900},{consumer});
+    await page.context().grantPermissions(['local-network-access'],{origin});
+    await page.route('**/api/admin/component-preview/quikr-card?*',r=>r.fulfill({json:{sn:'QTEST-LINK'}}));
+    await page.route('**/api/consumer/cards/QTEST-LINK',route=>route.fulfill({json:{
+      sn:'QTEST-LINK',channel:'dtc',brand:'Preview QA',appearance:{},outboundPolicy:1,banners:[],
+      products:[{id:'cherry',title:'Cherry Eclipse',name:'Cherry Eclipse',url:'https://shop.example/products/cherry'}]
+    }}));
+    await page.goto(origin+path);
+    const frame=page.frameLocator('iframe');
+    const link=frame.getByRole('link',{name:/Cherry Eclipse/i});
+    await link.click();
+    const dialog=frame.getByRole('dialog');
+    await dialog.getByText('shop.example',{exact:true}).waitFor();
+    await dialog.getByRole('button',{name:'Got it'}).click();
+    await dialog.waitFor({state:'hidden'});
+    assert.equal(page.context().pages().length,1);
+    assert.ok(await link.isVisible());
+  } finally {await browser.close();}
+});

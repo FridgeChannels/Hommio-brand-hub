@@ -7331,3 +7331,6 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 
 - 2026-12-22 21:32 · Community 正式上线。两仓 npm run build 和后台暂存区独立 TypeScript 检查通过。复跑上述 9 文件 83/83。后台去除增量后 6 个文件与线上原始散列逐一相同。仅提交 Community，远端 main 确认后台 c07e371、消费者 e50d7ba，保留线上登录、Toki 和优惠券行为。
 - 先验证无周期任务过渡服务，停旧后台后启新后台。Caddy 生效配置与文件一致，两个服务 healthy，静态站 /health 为 200，三个服务零重启，过渡服务已移除。候选 142 个消费者文件和正式 HTTPS 141 个静态资源及入口均匹配。公网后台 /ready 200，匿名 discovery-status 401，community.js 和工作区合并包均为新版。VOLTERRA 测试卡 /community 返回 200 且 0 帖。HOMMIO_QA_CONSUMER_ORIGIN=https://tapnext.hommio.ai node --test --test-name-pattern='community records one' tests/dashboard/community-card-navigation.check.cjs 通过，浏览器模拟接口验证曝光去重、原帖点击及排除预览，无测试事件入库。待核对实卡非空数据和下一轮自动执行。
+
+- 本地 4180 外链确认（可开发）。取代前次实店浏览需求。Preview 点击外链后在手机区域显示目的地并可确认关闭；卡片移除新标签说明，保留内部导航。
+- 本地 Chrome 先复现点击未出现目的地确认；消费者 PreviewLinkNotice 接管本地 Brand Hub 嵌入视图的外链，受众预览复用相同提示，确认恢复原位置。CardQuikr 移除新标签字样。4180 布局及导航测试 7/7，消费者 TypeScript 通过。VOLTERRA 实点 All、B01 商品及 B02 Quikr 查询结果，均显示商品名称和 shop.hommio.ai；确认后原对话可读，留在 B02 提示供查看。
