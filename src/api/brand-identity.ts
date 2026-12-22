@@ -5,7 +5,7 @@ import { getCurrentBrandConfig, getFirstBrandConfigByCustomerId } from "../brand
 import { uploadImage } from "../brand-collect/lib/storage.js";
 import { managedLogoUrl } from "../brand-collect/lib/s3.js";
 import { AuthError } from "../lib/auth/errors.js";
-import { WORKSPACE_READONLY_STATUS } from "../lib/auth/types.js";
+import { WORKSPACE_MEMBER_STATUS, WORKSPACE_READONLY_STATUS } from "../lib/auth/types.js";
 import { getRequestBrandInfoContext } from "./tenant-context.js";
 import { json, readJsonBody } from "./http.js";
 
@@ -76,7 +76,7 @@ export async function handleBrandIdentity(req: IncomingMessage, res: ServerRespo
   try {
     const {customerId, status} = await getRequestBrandInfoContext(req,res);
     res.setHeader("Cache-Control","private, no-store");
-    const appearanceOnly = status === WORKSPACE_READONLY_STATUS && req.method === "GET";
+    const appearanceOnly = (status === WORKSPACE_READONLY_STATUS || status === WORKSPACE_MEMBER_STATUS) && req.method === "GET";
     if (status !== 1 && status !== 3 && (!appearanceOnly || logoSample)) return json(res,403,{error:"Brand identity is read only for this account."});
     const db = getSupabase();
     if (req.method === "GET") {

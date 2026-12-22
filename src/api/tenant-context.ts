@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getCurrentCustomer } from "../lib/auth/getCurrentCustomer.js";
 import { AuthError } from "../lib/auth/errors.js";
-import { WORKSPACE_READONLY_STATUS, type CurrentCustomer } from "../lib/auth/types.js";
+import { canOperate, WORKSPACE_MEMBER_STATUS, WORKSPACE_READONLY_STATUS, type CurrentCustomer } from "../lib/auth/types.js";
 
 const READONLY_CONFIG_CUSTOMER_ID = 5;
 
@@ -72,8 +72,9 @@ export function workspaceAccount(current: CurrentCustomer) {
   return {
     authUser: { id: current.authUser.id, email: current.authUser.email },
     customer: current.customer,
-    access: { status, configCustomerId: configCustomerIdFor(current),
-      canWriteConfig: status === 1, canWriteBrandInfo: status === 1 || status === 3 },
+    access: { status, ...(current.sharedOnly ? {sharedOnly:true} : {}), configCustomerId: configCustomerIdFor(current),
+      role: status === 1 ? "Admin" : status === WORKSPACE_MEMBER_STATUS ? "Member" : undefined,
+      canWriteConfig: canOperate(status), canWriteBrandInfo: status === 1 || status === 3 },
   };
 }
 
@@ -119,13 +120,16 @@ export async function getRequestBrandInfoContext(
 export async function assertRequestCanWriteConfig(
   req: IncomingMessage,
   res: ServerResponse,
+  scope: "operations" | "admin" = "operations",
 ): Promise<void> {
   const current = await getCurrentCustomer(req, res);
   if (!current) {
     throw new AuthError("Unauthorized");
   }
-  if (customerStatus(current) !== 1) {
-    throw readonlyError(customerStatus(current));
+  const status = customerStatus(current);
+  if (!canOperate(status)) throw readonlyError(status);
+  if (scope === "admin" && status !== 1) {
+    throw new AuthError("Only an Admin can change workspace settings.", 403);
   }
 }
 
@@ -138,6 +142,7 @@ export async function assertRequestCanWriteBrandInfo(
     throw new AuthError("Unauthorized");
   }
   const status = customerStatus(current);
+  if (status === WORKSPACE_MEMBER_STATUS) throw new AuthError("Only an Admin can edit brand information.", 403);
   if (status !== 1 && status !== 3) {
     throw readonlyError(status);
   }

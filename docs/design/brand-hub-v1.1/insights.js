@@ -945,7 +945,7 @@
   }
   H.page(base+'/settings/account',()=>{
     const live=liveSettings();
-    return H.head({crumb:'Settings',title:'Account',desc:'View your workspace identity and manage the signed-in Admin session.'})+
+    return H.head({crumb:'Settings',title:'Account',desc:'View your login and workspace access.'})+
       '<section class="panel"><div class="panel-head"><h2>Workspace account</h2>'+(live?'':mockTag('Example workspace identity.'))+
       '</div><div class="panel-body stack" '+(live?'id="in-live-account" aria-live="polite"':'')+'>'+
       (live?'<p>Loading account…</p>':accountFacts('Jamie Moore','jamie@fieldwork.example','Brand administrator'))+'</div></section>';
@@ -959,8 +959,88 @@
       const {customer,authUser,access}=result;
       if(!target.isConnected)return;
       target.innerHTML=accountFacts(customer.nickname||'—',authUser.email||customer.email||'—',
-        access.canWriteConfig?'Brand administrator':'Restricted access');
+        access.role || (access.canWriteConfig?'Brand administrator':'Restricted access'));
+      if(access.role==='Admin' || access.role==='Member'){
+        const team=document.createElement('div');
+        team.className='stack in-team';
+        target.closest('section').after(team);
+        if(access.role==='Member'&&!access.sharedOnly){
+          team.innerHTML='<div>'+H.button('Return to my workspace','team-home')+'</div>';
+        }else{
+          team.innerHTML='<p class="ui-notice info" role="status">Loading members…</p>';
+          void teamRequest(team);
+        }
+      }
     }).catch(err=>{if(target.isConnected)target.innerHTML='<p role="alert">'+h(err.message)+'</p>';});
+  });
+  function renderTeam(team,{members=[],workspaces,invitations,sharedOnly}){
+    const row=(text,label,action,id)=>'<div class="in-member-row"><span>'+h(text)+'</span>'+
+      H.button(label,action,{attrs:{'data-id':id}})+'</div>';
+    const panel=(name,body)=>'<section class="panel"><div class="panel-head"><h2>'+name+
+      '</h2></div><div class="panel-body stack">'+body+'</div></section>';
+    const shared=workspaces.map(w=>row(w.name,'Open workspace','team-open',w.id)).join('');
+    team.innerHTML=shared?panel('Shared workspaces',shared):'';
+    if(sharedOnly)return;
+    const invites=Array.isArray(invitations);
+    const people=members.map(m=>row(m.email,'Remove','team-remove',m.id)).join('');
+    const pending=(invitations||[]).map(item=>{
+      const attrs={'data-id':item.id};
+      return '<div class="in-member-row"><span>'+h(item.email)+'</span><small class="team-status">'+
+        (item.status==='expired'?'Expired':'Pending')+'</small>'+H.button('Resend','team-resend',{attrs})+
+        H.button('Cancel invitation','team-cancel',{attrs,variant:'danger'})+'</div>';
+    }).join('');
+    team.innerHTML+=panel('Members',
+      '<p class="muted">Members can manage products, campaigns and coupons. Only admins can change brand details, integrations and team access.</p>'+
+      '<form class="in-member-row"><label class="field"><span>Member email</span>'+
+      '<input name="email" type="email" placeholder="'+(invites?'name@company.com':'Existing Brand Hub email')+'" required maxlength="254"></label>'+
+      '<button class="btn primary" type="submit">'+(invites?'Invite member':'Add member')+'</button></form>'+
+      (invites?'<p class="muted">Invitations expire in 24 hours. Access starts when the invitation is accepted.</p>':'')+
+      (pending?'<h3>Invitations</h3>'+pending:'')+(invites&&people?'<h3>Active members</h3>':'')+people);
+    team.querySelector('form').onsubmit=event=>{
+      event.preventDefault();
+      void teamRequest(team,{action:invites?'invite':'add',email:event.target.elements.email.value.trim()});
+    };
+  }
+  async function teamRequest(team,input){
+    if(!team || team.inert)return;
+    team.inert=true;
+    team.querySelector('[data-team-error]')?.remove();
+    try{
+      const result=await H.settingsRequest('/api/brand/members',input?'POST':'GET',input);
+      if(input?.action==='open'||input?.action==='home'){
+        window.notifyBrandTabs?.('workspace');
+        location.replace('/brand/settings/account');
+        return;
+      }
+      if(!team.isConnected)return;
+      renderTeam(team,result);
+      if(input)H.toast(({invite:'Invitation sent',resend:'Invitation resent',cancel:'Invitation cancelled',add:'Member access granted',remove:'Member removed'})[input.action]);
+    }catch(error){
+      if(!input)team.innerHTML='<div>'+H.button('Try again','team-retry')+'</div>';
+      const message=document.createElement('p');
+      message.className='ui-notice error';
+      message.dataset.teamError='';
+      message.setAttribute('role','alert');
+      message.textContent=error.message;
+      const form=team.querySelector('form');
+      if(form)form.after(message);
+      else team.prepend(message);
+    }finally{team.inert=false;}
+  }
+  for(const action of ['resend','cancel']){
+    H.action('team-'+action,el=>teamRequest(el.closest('.in-team'),{action,id:el.dataset.id}));
+  }
+  H.action('team-retry',el=>teamRequest(el.closest('.in-team')));
+  H.action('team-open',el=>teamRequest(el.closest('.in-team'),{action:'open',id:el.dataset.id}));
+  H.action('team-home',el=>teamRequest(el.closest('.in-team'),{action:'home'}));
+  H.action('team-remove',el=>{
+    const email=el.closest('.in-member-row').querySelector('span').textContent;
+    H.dialog('Remove member?', '<p>'+h(email)+' will lose access to this workspace.</p>',
+      H.button('Cancel','shell-close')+H.button('Remove member','team-confirm',{variant:'danger',attrs:{'data-id':el.dataset.id}}));
+  });
+  H.action('team-confirm',el=>{
+    H.close();
+    return teamRequest(document.querySelector('.in-team'),{action:'remove',id:el.dataset.id});
   });
   H.action('in-logout',async ()=>{
     if(logoutState==='pending')return;

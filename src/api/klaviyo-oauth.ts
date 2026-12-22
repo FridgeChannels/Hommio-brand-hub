@@ -92,7 +92,7 @@ export async function handleKlaviyoOAuthStart(
 ): Promise<void> {
   try {
     const body = await readJsonBody<{ returnTo?: string }>(req);
-    await assertRequestCanWriteConfig(req, res);
+    await assertRequestCanWriteConfig(req, res, "admin");
     const customerId = await getRequestCustomerId(req, res);
 
     const app = getKlaviyoOAuthApp(customerId);
@@ -263,7 +263,7 @@ export async function handleKlaviyoOAuthDisconnect(
   res: ServerResponse,
 ): Promise<void> {
   try {
-    await assertRequestCanWriteConfig(req, res);
+    await assertRequestCanWriteConfig(req, res, "admin");
     const customerId = await getRequestCustomerId(req, res);
     const config = await disconnectKlaviyoAuthorization(customerId);
     await reviewScheduledLaunches(customerId).catch(()=>console.warn("Pending campaign starts need a retry."));

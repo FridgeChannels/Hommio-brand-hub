@@ -17,3 +17,7 @@
 @media (max-width: 760px) {
   .auth-card { padding: var(--space-6); }
 }
+.auth-link { justify-self: end; text-decoration: underline; text-underline-offset: 3px; font-size: 14px; }
+.auth-back { display: block; width: fit-content; margin: var(--space-5) auto 0; }
+.auth-card [role=status] { margin-bottom: var(--space-4); }
+.auth-card .auth-brand p { overflow-wrap: anywhere; }

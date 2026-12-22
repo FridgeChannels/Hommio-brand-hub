@@ -296,7 +296,7 @@
     }).join('');
     const rewards=live && liveState.rewards.value;
     if(channel==='dtc' && canEdit && rewards?.connected){
-      const item={id:'toki',kind:'toki',name:'Customer rewards page',keywords:[],canEdit,
+      const item={id:'toki',kind:'toki',name:'Customer rewards page',keywords:[],canEdit:liveState.account.value.access.role!=='Member',
         description:'View rewards and redeem points.',url:rewards.redemptionUrl||'',shop:rewards.shop};
       visibleRoutes.push(item);
       rows='<tbody aria-label="'+capabilities.toki+'"><tr><th scope="row">'+capabilities.toki+'</th>'+

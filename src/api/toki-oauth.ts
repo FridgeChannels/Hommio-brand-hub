@@ -41,7 +41,7 @@ export async function handleTokiOAuth(req:IncomingMessage,res:ServerResponse,url
       const state=url.searchParams.get("state");
       if (!state || !/^[a-f0-9]{64}$/.test(state) || readCookie(req,cookieName)!==state) return finish(res,"invalid_state");
       consentCookie(res,"",0);
-      await assertRequestCanWriteConfig(req,res);
+      await assertRequestCanWriteConfig(req,res,"admin");
       const customer=await getRequestCustomerId(req,res), db=getSupabase();
       const stateHash=hash(state);
       const ticket=await db.rpc("hommio_toki_take_auth",{p_customer:customer,p_hash:stateHash});
@@ -74,7 +74,7 @@ export async function handleTokiOAuth(req:IncomingMessage,res:ServerResponse,url
     if (!["/api/toki/oauth/start","/api/toki/settings"].includes(url.pathname)) return errorJson(res,404,"Unknown Toki operation.");
     const isSettings=url.pathname==="/api/toki/settings";
     if (req.method!=="POST" && !(isSettings && req.method==="GET")) return errorJson(res,405,"Unsupported method.");
-    await assertRequestCanWriteConfig(req,res);
+    await assertRequestCanWriteConfig(req, res, req.method === "GET" && url.searchParams.get("view") === "rewards" ? "operations" : "admin");
     const customer=await getRequestCustomerId(req,res), db=getSupabase();
     if (isSettings && req.method==="GET") {
       const rewardsOnly=url.searchParams.get("view")==="rewards";

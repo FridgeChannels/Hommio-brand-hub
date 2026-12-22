@@ -269,3 +269,12 @@ it("rejects an old local catalog editor without issuing a broad product update",
     expect(refreshFeatured).not.toHaveBeenCalled();
   } finally { vi.unstubAllEnvs(); }
 });
+
+it("reserves Amazon credentials for Admin but allows routine catalog sync", async () => {
+  amazon.connectAmazonCatalog.mockResolvedValueOnce({ok:true});
+  amazon.syncAmazonCatalog.mockResolvedValueOnce({ok:true});
+  await call("POST", {action:"amazon-connect"}, "amazon");
+  expect(requireWrite.mock.calls[0]?.[2]).toBe("admin");
+  await call("POST", {action:"amazon-sync"}, "amazon");
+  expect(requireWrite.mock.calls[1]?.[2]).not.toBe("admin");
+});

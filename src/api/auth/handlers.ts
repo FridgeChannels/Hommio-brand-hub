@@ -4,9 +4,10 @@ import { readJsonBody, json, errorJson } from "../http.js";
 import { createSupabaseServer } from "../../lib/supabase/server.js";
 import { getSupabase } from "../../lib/supabase/admin.js";
 import { forgetCurrentCustomer, getCurrentCustomer, rememberLoginCustomer, resolveWorkspaceCustomer } from "../../lib/auth/getCurrentCustomer.js";
-import { WORKSPACE_READONLY_STATUS } from "../../lib/auth/types.js";
+import { INVITED_ACCOUNT_STATUS, WORKSPACE_MEMBER_STATUS, WORKSPACE_READONLY_STATUS } from "../../lib/auth/types.js";
 import { ensureCurrentCustomer } from "../../lib/auth/ensureCurrentCustomer.js";
 import { workspaceAccount } from "../tenant-context.js";
+import { brandTeam, selectTeam, TEAM_COOKIE } from "../../lib/auth/brand-team.js";
 import { safeRedirectPath } from "../../lib/auth/safe-redirect.js";
 import { readCookie, serializeCookie, appendSetCookies } from "../../lib/supabase/cookies.js";
 import { requireApiKey } from "../../lib/auth/api-key.js";
@@ -102,12 +103,20 @@ export async function handleAuthLogin(
 
     await sleep(500);
     const account = await ensureCurrentCustomer(data.user);
-    const customer = await resolveWorkspaceCustomer(account);
+    let customer = await resolveWorkspaceCustomer(account);
+    let selected: string | undefined;
+    if (account.status === INVITED_ACCOUNT_STATUS) {
+      const list = await brandTeam(data.user.id, "list");
+      selected = list?.workspaces?.[0]?.id;
+      const brand = selected && await brandTeam(data.user.id, "open", selected);
+      if (brand) customer = {...account, ...brand, status: WORKSPACE_MEMBER_STATUS};
+    }
     if (!customer) {
       await supabase.auth.signOut({ scope: "local" });
       errorJson(res, 403, "This account has no assigned workspace");
       return;
     }
+    if (selected || readCookie(req, TEAM_COOKIE)) selectTeam(res, selected ?? "");
     if (account.auth_user_id === data.user.id) rememberLoginCustomer(account);
 
     json(res, 200, {
@@ -132,6 +141,7 @@ export async function handleAuthLogout(
       return;
     }
     if (error) throw error;
+    if (readCookie(req, TEAM_COOKIE)) selectTeam(res, "");
     forgetCurrentCustomer(req);
     json(res, 200, { ok: true });
   } catch {
@@ -152,7 +162,7 @@ export async function handleAuthMe(
     }
 
     res.setHeader("Cache-Control", "private, no-store");
-    const isFirstLogin = options?.readOnly || current.customer.status === WORKSPACE_READONLY_STATUS
+    const isFirstLogin = options?.readOnly || current.customer.status === WORKSPACE_READONLY_STATUS || current.customer.status === WORKSPACE_MEMBER_STATUS
       ? false : await claimFirstDashboardLogin(Number(current.customer.id));
 
     json(res, 200, { ...workspaceAccount(current), isFirstLogin });
@@ -175,6 +185,7 @@ async function finishAuthCallback(
   res: ServerResponse,
   url?: URL,
 ): Promise<void> {
+  if (readCookie(req, TEAM_COOKIE)) selectTeam(res, "");
   const current = await getCurrentCustomer(req, res);
   if (!current) {
     await sleep(500);

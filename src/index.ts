@@ -1,4 +1,6 @@
 import {startBannerJobs} from "./services/banner-ai.js";
+import { handleBrandEmail } from "./api/auth/brand-email.js";
+import { handleBrandMembers } from "./api/brand-members.js";
 import { handleBrandIdentity } from "./api/brand-identity.js";
 import { startTokiActivityDelivery } from "./integrations/toki-activity-delivery.js";
 import { startCampaignLaunchChecks } from "./services/campaign-launches.js";
@@ -231,6 +233,9 @@ export const handleRequest: RequestListener = async (req, res) => {
 
   // ---- API 路由 ----
   if (pathname.startsWith("/api/consumer/") && await handleConsumerCards(req,res,url)) return;
+  const emailRoute = /^\/api\/auth\/(forgot|request-setup|setup|reset|inspect|accept)$/.exec(pathname);
+  if (emailRoute) return handleBrandEmail(req, res, emailRoute[1]);
+  if (pathname === "/api/brand/members") return handleBrandMembers(req, res);
   if (pathname === "/api/admin/for-you") {await adminForYou(req,res,url);return;}
   if (pathname === "/api/admin/storefront") {await adminStorefront(req,res);return;}
   if (pathname.startsWith("/api/hommio")) {

@@ -127,6 +127,7 @@
     Object.assign(ctx,readLocation());
   }
   function allowed(path){
+    if(window.brandAccount?.access?.role==='Member' && /^\/brand\/settings\/(identity|integrations|tracking)(\/|$)/.test(path))return false;
     if(path==='/brand/settings/for-you')return hostedWorkspace&&currentChannel==='dtc';
     return currentChannel!=='amazon'||!['/brand/resources/points','/brand/resources/membership','/brand/resources/segments'].some(p=>p===path||path.startsWith(p+'/'));
   }
@@ -874,6 +875,11 @@
       const provider=currentChannel==='amazon'?'amazon':'shopify';
       history.replaceState(history.state,'',href('/brand/settings/integrations/'+provider+'?'+ctx.query));
       Object.assign(ctx,readLocation());
+    }
+    if(!allowed(ctx.path) && window.brandAccount?.access?.role==='Member' && ctx.path.startsWith('/brand/settings/')){
+      history.replaceState(history.state,'',href('/brand/settings/account'));
+      Object.assign(ctx,readLocation());
+      toast('Only an Admin can manage these settings.');
     }
     if(!allowed(ctx.path)){
       history.replaceState(history.state,'',href(baseRoute));

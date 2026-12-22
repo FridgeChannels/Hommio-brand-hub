@@ -1,4 +1,5 @@
 import { getSupabase } from "../supabase/admin.js";
+import { INVITED_ACCOUNT_STATUS } from "./types.js";
 import type { CustomerRecord, WorkspaceAuthUser } from "./types.js";
 
 /**
@@ -13,6 +14,15 @@ export async function ensureCurrentCustomer(authUser: WorkspaceAuthUser): Promis
     .maybeSingle();
 
   if (existingError) throw existingError;
+  const invited = authUser.app_metadata?.hommio_member_only === true;
+  // Some environments create the customer automatically on auth.users insert.
+  if (invited && existing && existing.status !== INVITED_ACCOUNT_STATUS) {
+    const {data, error} = await admin.from("customer").update({status: INVITED_ACCOUNT_STATUS})
+      .eq("auth_user_id", authUser.id).eq("id", existing.id).in("status", [1,3])
+      .select("id, auth_user_id, nickname, email, avatar_url, status, product_line").single();
+    if (error) throw error;
+    return data as CustomerRecord;
+  }
   if (existing) return existing as CustomerRecord;
 
   const meta = authUser.user_metadata ?? {};
@@ -29,7 +39,7 @@ export async function ensureCurrentCustomer(authUser: WorkspaceAuthUser): Promis
         authUser.email?.split("@")[0] ??
         null,
       avatar_url: meta.avatar_url ?? null,
-      status: 1,
+      status: invited ? INVITED_ACCOUNT_STATUS : 1,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     })

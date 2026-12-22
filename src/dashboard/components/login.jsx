@@ -1,6 +1,7 @@
 // ============================================================
 // FC Brand Dashboard — Sign in
 // ============================================================
+import { EmailAccess } from "./email-access.jsx";
 const { useState, useMemo, useEffect } = React;
 
 function isEmailNotConfirmedError(message) {
@@ -77,6 +78,7 @@ function LoginPage() {
           <p>Sign in to your Brand Hub.</p>
         </div>
 
+        {params.get("password") === "updated" && <p className="ui-notice success" role="status">Password updated. Sign in with your new password.</p>}
         {error && <div className="ui-notice error" role="alert"><span>{error}</span></div>}
 
         <form className="auth-form" onSubmit={handleSubmit}>
@@ -101,6 +103,8 @@ function LoginPage() {
               required
             />
           </label>
+          <a className="auth-link" href="/login?setup">Set your first password</a>
+          <a className="auth-link" href="/login?forgot">Forgot password?</a>
           <button type="submit" className="btn primary lg auth-submit" disabled={loading} aria-busy={loading} data-busy-label>
             {loading ? "Working…" : "Sign in"}
           </button>
@@ -110,4 +114,13 @@ function LoginPage() {
   );
 }
 
-ReactDOM.createRoot(document.getElementById("root")).render(<LoginPage />);
+const root = ReactDOM.createRoot(document.getElementById("root"));
+let navigation = 0;
+function renderLogin() {
+  const proof = new URLSearchParams(location.hash.slice(1));
+  const mode = proof.has("setup") ? "setup" : proof.has("invite") ? "invite" : proof.has("reset") ? "reset" :
+    new URLSearchParams(location.search).has("setup") ? "request-setup" : new URLSearchParams(location.search).has("forgot") ? "forgot" : null;
+  root.render(mode ? <EmailAccess key={++navigation} mode={mode} token={proof.get(mode)} /> : <LoginPage />);
+}
+window.addEventListener("hashchange", renderLogin);
+renderLogin();

@@ -66,9 +66,9 @@ export async function adminStorefront(
     if (req.method === "GET" && new URL(req.url ?? "/", "http://localhost").searchParams.get("view") === "verified-domains") {
       const current = await getCurrentCustomer(req, res);
       if (!current) return errorJson(res, 401, "Sign in to view your verified store domains.");
-      return json(res, 200, await verifiedDomains(Number(current.customer.id), workspaceAccount(current).access.canWriteConfig));
+      return json(res, 200, await verifiedDomains(Number(current.customer.id), workspaceAccount(current).access.role === "Admin"));
     }
-    if (req.method === "POST") await assertRequestCanWriteConfig(req, res);
+    if (req.method === "POST") await assertRequestCanWriteConfig(req, res, "admin");
     const brand = await getRequestCustomerId(req, res);
     const table = getSupabase().from("hommio_channel_content");
     if (req.method === "GET") {

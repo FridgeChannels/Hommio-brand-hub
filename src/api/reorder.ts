@@ -1,3 +1,4 @@
+import { canOperate } from "../lib/auth/types.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AuthError } from "../lib/auth/errors.js";
 import { ReorderValidationError } from "../reorder/amazon-url.js";
@@ -73,7 +74,7 @@ async function reorderResourceScope(req: IncomingMessage, res: ServerResponse) {
   }
   res.setHeader("Cache-Control", "private, no-store");
   const { customer } = await requireCurrentCustomer(req, res);
-  return { customerId: Number(customer.id), canWrite: Number(customer.status) === 1 };
+  return { customerId: Number(customer.id), canWrite: canOperate(Number(customer.status)) };
 }
 
 function handleError(res: ServerResponse, error: unknown, fallback: string): void {
@@ -316,7 +317,7 @@ export async function handlePutReorderAmazonSetup(
 ): Promise<void> {
   try {
     const input = await readJsonBody<SaveReorderAmazonSetupInput>(req);
-    await assertRequestCanWriteConfig(req, res);
+    await assertRequestCanWriteConfig(req, res, "admin");
     const customerId = await getRequestCustomerId(req, res);
     json(res, 200, await saveReorderAmazonSetup(customerId, input));
   } catch (error) {

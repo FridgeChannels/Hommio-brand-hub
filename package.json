@@ -26,6 +26,7 @@
     "@aws-sdk/client-s3": "^3.1070.0",
     "@supabase/ssr": "^0.12.0",
     "@supabase/supabase-js": "^2.49.8",
+    "bcryptjs": "^3.0.3",
     "exceljs": "^4.4.0",
     "node-vibrant": "^4.0.4",
     "parse5": "7.3.0",

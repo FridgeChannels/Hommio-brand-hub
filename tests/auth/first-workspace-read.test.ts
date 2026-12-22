@@ -73,3 +73,38 @@ it("binds the DTC read-only session to its assigned workspace and rechecks revoc
  expect(await getCurrentCustomer(...request())).toBeNull();
  expect(auth.getClaims).toHaveBeenCalledTimes(1);
 });
+
+it("checks the selected membership on every request, skips personal preloads and fails closed after removal", async () => {
+  const id = "12717121-3444-4345-8345-988836126633";
+  const account = {id: 7, auth_user_id:"teammate", status:1, email:"person@example.test"} as CustomerRecord;
+  const rpc = vi.fn().mockResolvedValue({data:{id:91,nickname:"Team store",product_line:"dtc"}});
+  Object.assign(db,{rpc});
+  auth.getSession.mockResolvedValue({data:{session:null}});
+  auth.getUser.mockResolvedValue({data:{user:{id:account.auth_user_id,email:account.email}}});
+  const lookup = vi.fn().mockResolvedValue(account);
+  const resolve = (expected: string) => {
+    const req = {method:"POST",headers:{cookie:"hommio_team="+id,"x-hommio-workspace":expected}} as IncomingMessage;
+    return getCurrentCustomer(req,new ServerResponse(req),lookup);
+  };
+  rememberLoginCustomer(account);
+  const current = await resolve("91");
+  expect(current?.customer).toMatchObject({status:5, id:91, email:account.email});
+  expect(rpc).toHaveBeenCalledWith("hommio_brand_team", {p_actor:"teammate",p_membership:id,p_action:"open",p_email:null});
+  rememberLoginCustomer(account);
+  expect(await resolve("7")).toBeNull();
+  rpc.mockResolvedValue({data:null});
+  rememberLoginCustomer(account);
+  expect(await resolve("91")).toBeNull();
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+it("never gives a newly invited identity a personal Admin workspace, even before provisioning finishes",async()=>{
+ const actor={id:"invitee",email:"invitee@example.test",app_metadata:{hommio_member_only:true}};
+ auth.getSession.mockResolvedValue({data:{session:null}});
+ auth.getUser.mockResolvedValue({data:{user:actor}});
+ const req={headers:{}} as IncomingMessage;
+ for(const status of [1,6]){
+   const lookup=vi.fn().mockResolvedValue({id:20,auth_user_id:actor.id,status});
+   expect(await getCurrentCustomer(req,new ServerResponse(req),lookup)).toBeNull();
+ }
+});

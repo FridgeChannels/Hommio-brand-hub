@@ -7,7 +7,7 @@ import {
   requireCurrentCustomer,
 } from "./tenant-context.js";
 import { AuthError } from "../lib/auth/errors.js";
-import { WORKSPACE_READONLY_STATUS } from "../lib/auth/types.js";
+import { WORKSPACE_MEMBER_STATUS, WORKSPACE_READONLY_STATUS } from "../lib/auth/types.js";
 import {
   getBrandConfig,
   getIntegrationConfig,
@@ -66,7 +66,7 @@ export async function handleGetBrandConfig(
       return;
     }
     const current = await requireCurrentCustomer(_req, res);
-    if (current.customer.status === WORKSPACE_READONLY_STATUS) {
+    if (current.customer.status === WORKSPACE_READONLY_STATUS || current.customer.status === WORKSPACE_MEMBER_STATUS) {
       errorJson(res, 403, "This account is read-only");
       return;
     }
@@ -86,7 +86,7 @@ export async function handlePutBrandConfig(
 ): Promise<void> {
   try {
     const body = await readJsonBody<SaveBrandConfigInput>(req);
-    await assertRequestCanWriteConfig(req, res);
+    await assertRequestCanWriteConfig(req, res, "admin");
     const customerId = await getRequestCustomerId(req, res);
     const config = await saveBrandConfig({ ...body, customerId });
     json(res, 200, config);

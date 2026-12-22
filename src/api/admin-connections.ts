@@ -26,7 +26,7 @@ export async function handleAdminConnectionsApi(
 
   let customerId = 0;
   try {
-    if (req.method === "POST") await assertRequestCanWriteConfig(req, res);
+    if (req.method === "POST") await assertRequestCanWriteConfig(req, res, "admin");
     customerId = await getRequestCustomerId(req, res);
   } catch (error) {
     const status = error instanceof AuthError ? error.statusCode : 401;

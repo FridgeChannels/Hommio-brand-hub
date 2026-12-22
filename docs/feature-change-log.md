@@ -6934,25 +6934,60 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - F14/R1、F04 · 原缺件迁移断言先失败，随后用 SN 分支专用增量和已验证的草稿完整性规则，PGlite 两项通过。正式登记 20261221150154、20261221150208。原 832 受众查询 PGRST202 已恢复为 1 个候选，826 返回 7 个。四函数只授予服务角色，832 无签署。
 - F06 · 创建指定 833 独立 DTC 测试账号，原测试账号仍连接专属应用。新增测试先复现第二账号不能直达商店，调整 shopify-oauth-app.ts 支持额外精确 ID，并补全非名单工作区原选择流程依赖的响应头测试对象。绑定唯一性、回调、权限与原商店不放宽。
 
+## 2026-12-21 · BH-03 同店 Admin 与 Member
+- 用户要求尽量少改动，固定 Admin 和 Member，管理员维护成员并拥有额外配置权限。核对 BH-03 旧只读成员、Account、tenant-context 及店铺工作区。新增日常运营成员，保留既有只读账号边界。
+- 红测。tests/auth/brand-members.test.ts 首次运行失败，现有权限模型缺少 Member 日常操作权限。配置写入将沿用既有校验并显式标记管理员专属调用。
+- 角色基础检查通过。运营通用写入与 Admin 配置写入复用 tenant-context，品牌资料、连接与店铺授权按管理员检查。采用按已有邮箱添加、主动进入工作区的方式。
 - 2026-12-21 · F14/R1、F04、F06。npm test -- tests/dashboard/*community*.test.ts tests/dashboard/live-campaigns-read.test.ts tests/dashboard/audience-builder.test.ts tests/shopify/{pilot-oauth,merchant-release,catalog-oauth}.test.ts --maxWorkers=2 通过 11 文件 108 项。node --test tests/dashboard/banner-saved-audiences-db.check.cjs 通过 2 项。tsc 编译完成。
 - 2026-12-21 · 生产 hub-community-1221-2301 仅更新 Community 三项资源、三项服务文件与 Shopify 应用选择器，保留旧容器。校验七文件、协议摘要、就绪状态及三份公开资源。主服务与目录同步均验证 832/833 选中同一指定应用，名单外 834 不匹配。原店铺未解绑。无其他工作区上线。
 - 2026-12-21 · Chrome 线上实测 833 新 Banner → Use saved audience，列表 GET 200，点击后 801 ms 显示空列表。832 查询由 PGRST202 恢复，先后 1、2 条候选，编辑时过滤当前 Banner，未新增模板或代发布。Community 协议和 UTM 读回 200，Review agreement 可用，确认按钮默认禁用。首次 3962/5603 ms 未达标，页内切换 870/836 ms。详见 docs/community/operations.md。
 - 2026-12-21 · 832、833 分别为 1 测试订单、3 批次、9 张已登记卡及相同 DTC UTM。833 独立零金额测试订单，无收款发货，9/9 消费者接口 HTTP 200，品牌和 SN 匹配。Chrome 390×844 只读验证 B01 第 1 张为 Onboarding 02，有五个导航入口，未配置商品。02 Connect Shopify 可用。实际换绑、商品同步与协议签署留给用户。
+- 用户确认已有 Brand Hub 邮箱直接加入。数据库、接口及登录态测试新增时分别缺少迁移、接口和成员归属。实现 hommio_brand_member、hommio_brand_team 和 /api/brand/members 后，隔离库及认证定向测试通过。原 Account 用例在 Chrome 等待成员邮箱超时，开始接入页面。
 
 - 2026-12-21 · F06、D05、Tracking（可开发）。按 02 规格新增 Onboarding 03、04、05，分别 1 个零金额测试订单、3 批次、9 张独立登记卡、DTC UTM。沿用专属应用的精确工作区名单，01–05 依次换绑无需再发版，保留单店唯一归属。只配置和核验，不代解绑、签约或付款。
 - 2026-12-21 · F06、D05、Tracking 已实施。确认三个目标邮箱没有重名，创建独立 DTC 工作区 834、835、836，逐个校验后同一事务登记 3 笔零金额测试订单、9 批次、27 张新卡和 3 份 UTM。后台和目录服务仅追加工作区名单，检查镜像、启动命令与其他环境配置均未变动。
 - 线上复测。Chrome 三个独立会话登录成功，品牌号、DTC UTM、未签协议和 Connect Shopify 可用状态均符合预期。27/27 张新卡通过消费者 GET 核对品牌及 SN。01–05 共有 45 个不同 SN。后台和商品同步均验证 832–836 选中指定应用，同店限制仍生效，名单外 837 不匹配。真实 Shopify 授权换绑未执行，01 保持绑定。
+- Account 接入邮箱添加、移除确认、共享工作区及返回按钮。workspace-context 处理跨标签切换与旧页请求归属。Chrome 通过新增成员及原退出流程，覆盖 809、1440、1920 和 1150 px 150% 缩放。隔离库验证后仅在 4180 对应的本机 h02t-handson 安装 20261221152000，库表字典已更新。
+- 补查 Amazon 授权入口。admin-products-catalog.test.ts 先复现 amazon-connect 未要求 Admin，admin-products.ts 增加管理员限制并保留运营同步。Quikr 中的 Toki 奖励地址、Community 授权入口和 Shopify 重授权按角色处理。
+- 验证。npm test 定向 15 文件 127 项、npm run typecheck、node --test tests/auth/brand-members-db.check.cjs 和 Chrome 的 brand-members.check.cjs、brand-logout.check.cjs 通过。4180 Chrome 独立开发库实际添加、进入、返回、撤权。两次 Account 成员邮箱直达／侧栏切入分别 273／89 ms 和 501／86 ms。Member 保存 Banner 草稿，Admin 读回，原店隔离；品牌资料和成员写入均拒绝。清理临时账号和草稿。真实商家及线上未验证。
+
+### 2026-12-21 · BH-03 日常库启用成员管理
+
+- 用户要求仅执行成员管理迁移并确认对其他功能的影响。4180 已切回日常库，迁移前 Admin 可登录，Account 报 Workspace access is unavailable，成员表与 RPC 分别返回 PGRST205 和 PGRST202。核对本版范围和主仓迁移 20261221152000_hommio_brand_member.sql。
+- 预检。node --test tests/auth/brand-members-db.check.cjs 通过，npm test -- tests/auth 19/19 通过。日常库未见同名表、函数及历史记录，customer、auth.users 字段匹配，未见冲突锁。只执行指定版本，事务内限制等锁时间并检查权限。
 
 - 2026-12-21 · Brand Hub 发布请求。以 main 4df681b → 5d362d7 为范围，核对线上文件与未提交重叠，保留已发布的 Community Agreement、UTM 和 01–05 专属应用映射。不混发独立成员开发。
 
+- 执行。Supabase CLI 首次初始化连接失败，复查未落库后重试。使用 supabase db query --linked 在同一事务创建成员表、索引、服务端函数、权限和版本记录。20261221152000 回查一条，两个外键生效，成员授权 0。customer 380 行、状态 1 共 24 行及原只读授权数保持不变，其中 23 条已绑定身份的管理账号均可列出成员，另 1 条未绑定。
+- 权限验证。匿名及普通登录角色不能直接调用 RPC，service_role 可执行。安全检查针对新增对象仅有 RLS 无策略 INFO，符合仅由服务端访问的设计。未登录成员接口及消费者 me 返回 401，4180 ready。品牌资料及 Shopify 只读范围 12 项测试通过。
+- 浏览器实操。已登录的日常 Admin 在 Account 点击 Try again 后出现 Members、Member email 和 Add member，原告警消失。侧栏依次进入 Orders（1 行）、Products（10 行）再回 Account，成员操作仍可见。未对真实账号执行添加、移除或切换，写入行为由隔离库测试覆盖。本次不部署 AWS。
 - 2026-12-21 · main 5d362d7 发布准备。以 Git 中 4df681b 和 5d362d7 的 TypeScript 源码分别编译，比对运行文件。保留 resource-operations.js 在线上已有的协议提示，另外五处重叠按本次拉取版本选取。其余已部署挂载和环境保持，未上传工作区内的成员管理等独立开发。
 - 验证。npm run typecheck 通过，npm test -- 18 个提交涉及的测试文件及 community-agreement、pilot-oauth --maxWorkers=2 共 191 项通过。node --test 的 integration-provider、shopping-earning-limit 共 3 项通过。Chrome provider-scope 2 项通过。复购测试首次把 Git 时间脚本的符号链接误读为正文，测试资源按链接目标加载后原 repurchase.check.cjs 四项通过。受控 809/1280/1920，清单直达 164–197 ms，切入 65–132 ms，批次直达 144–188 ms，详情切入 47–49 ms。
 - 部署。hub-main-5d362d7-1221 复用现网镜像和环境。38 个运行文件、18 份公开资源摘要一致，五账号应用匹配，未登录受保护接口 401。仅发布 Brand Hub，未修改消费者站点或共享数据库。独立约束 20261221151000_hommio_toki_provider_only.sql 未执行，检查时无非 Toki 历史记录。若后续限制数据库写入，需按迁移流程单独处理，不能重放建表迁移。
 - 02 线上 Chrome。首轮并行导航超时，逐页通过，最终复测 setup-status readiness=1 返回 200，清单可见 5591 ms，批次首行 3248 ms、点击详情 78 ms，Community 3038 ms，Shopify 3305 ms，券与积分等到网络空闲分别 6825/4252 ms。切出批次时一条清单请求被导航取消。最终无 HTTP 4xx/5xx 或页面脚本错误。首开未达 1 秒。未在生产改业务记录、导券或发分。此前另一次测试脚本收尾变量错误与单独请求 TLS 中断不计通过。
 
+### 2026-12-22 · BH-03 邮件邀请与忘记密码
+
+- 用户确认 HOMMIO Brand Hub <noreply@hommio.ai> 统一发信，Admin 代表品牌邀请，成员自行设置密码。核对 12 月 21 日同店授权、日常库记录、登录页和 Supabase 回调。保留历史授权、只读账号和 Shopify 独立登录。仅开发与隔离测试，不向真实用户发信。
+- 规格。已更新 development-list 和 this-version，替代 12 月 21 日直接新增授权，保留已有关系。核对日常库状态字段及 Auth 注册触发器。选用 SES 服务端发送，复用 Supabase 生成及验证找回凭证，独立邀请凭证绑定店铺和邮箱。
+- 红测。brand-invitation-db.check.cjs 仍可直接 add，brand-email.test.ts 缺邮件模块，brand-email.check.cjs 在 4180 Chrome 找不到 Invite member。新增与现有 S3 SDK 同版的 SESv2 依赖。
+- 数据层。20261222011745_hommio_brand_invitation.sql 仅存邀请摘要，接受时锁定记录并按邮箱与身份再验，旧授权保留，直接 add 停用。隔离 PGlite 重发、过期、撤销、跨店、原授权及授权后移除测试通过。发信失败按摘要撤销对应版本。
+- 新用户隔离红测。first-workspace-read.test.ts 复现注册触发器返回 status 1 时会取得个人 Admin。ensureCurrentCustomer 仅将服务端标记的新邀请身份置为 6，getCurrentCustomer 按签名身份再验，未选授权不能进入个人店铺。登录自动选择首个有效工作区。邮件模块 3 项通过。
+- 接口与页面。brand-email.ts 和 brand-members.ts 用固定发件人、受控回调域名、一次性凭证及速率限制。忘记密码用 Supabase generateLink(recovery)，邮件由 SESv2 统一发送。login.jsx 和 email-access.jsx 复用登录页，insights.js 中新库展示邀请，旧库继续直接添加。补充 .env.example 和 hommio-schema.md。
+- 验证。npm test -- tests/auth 23 项通过。node --test --test-concurrency=1 运行 brand-email.check.cjs 和 brand-members.check.cjs，两项通过。Chrome 样例 809、1150 放大 150%、1366、1920，非空成员邮箱 367/67 ms。npm run typecheck 通过。
+- 实际隔离验证。仅迁移本机 h02t-handson。使用项目处理函数连接 58531 真实 Auth，SES 在内存收件。临时 Admin 邀请新、老用户，重发后拒绝旧链接，授权接受后重放拒绝。新用户无个人管理工作区，已有账号保留原身份，成员邀请返回 403。真实重置成功，重放 400，旧密码 401，新密码 200。移除后原会话 401、无授权成员登录 403。临时账号清理后剩余 0。
+- 联调实测。Chrome 1280×900 使用 4180 资源，测试路由将 API 交给真实 Node 处理函数及隔离 Supabase Auth。临时 Admin 邀请后首个待处理邮箱直达 147 ms、侧栏切入 61 ms。新邮箱设密后看到 Member 和 Shared workspaces，没有个人管理入口。忘记密码、重置、重新登录、管理员移除均通过。拦截 SES 消息模拟收件，临时账号清理后 0 个。node --test 两项数据库回归及 git diff --check 通过。
+- 外发待验。项目当前 AWS 身份在 sa-east-1 查询 SES GetAccount、GetEmailIdentity 均为 AccessDenied，不能由此判断实际 SendEmail 权限。日常环境未配置 HOMMIO_AUTH_ORIGIN 与 HOMMIO_SES_REGION，找回接口按设计返回 503，原成员添加方式保留。未变更日常库、AWS 或 DNS。上线顺序为先确认发信区域、身份、生产收件范围及应用发送权限，再准备带 SDK 的应用、按指定版本迁移并启用邮件配置。实际外部邮件投递和正式域名回跳待验。
+
 - 2026-12-22 · F04、F14/R1、F06 提交核对。用户要求推送 Brand Hub。以已发布协议、模板修复和指定工作区应用选择为范围，核对 5d362d7 新增复购流程测试与线上自助开通要求的一致性。
 - 2026-12-22 · F04、F14/R1、F06 提交验证。合入后复购测试先在 1280 px 等待旧书面授权标题超时。按 12 月 21 日 F04 已上线约定，repurchase.check.cjs 改为验收 Activate Community 和可用的 Review agreement，保留未签不能改规则、无邮件入口和签后规则可用的断言。检查开通后自助入口消失。没有改变产品运行逻辑。
 - 2026-12-22 · F04、F14/R1、F06 提交实证。npm test 定向 11 文件 112 项、npm run typecheck、node --test tests/dashboard/banner-saved-audiences-db.check.cjs 2 项通过。Chrome 受控测试使用提交清单中的静态文件，复购与默认 Banner 4 项、签署与只读 2 项通过。复购流程在 809、1280、1920 px 直达 Review agreement 分别 147、131、468 ms，切换 65、64、62 ms。组合测试进程停在完成后的清理，独立运行两组确认结果。线上性能另见 5d362d7 记录。
+### 2026-12-22 · BH-03 Microsoft Graph 发信
+- 用户要求保留其他功能。核对 12 月 22 日 SES 记录，替代其发送方式。已在开发清单及本版范围登记。仅修改发送实现和配置，保留 Supabase 验证、成员授权、邮件模板与原回调域名。
+- 红测。原 SES 测试的供应商断言改为 Graph 的请求与响应契约，保留固定发件人、邀请与重置链接、转义、隐私、限流和重置身份核对。npm test -- tests/auth/brand-email.test.ts 首轮 5 项失败，隔离模拟 RPC 状态后仍有 4 项失败，原发送模块只识别 SES。
+- 实现。src/lib/auth/graph-mail.ts 使用指定租户客户端凭证和 Microsoft Graph v1.0 sendMail，服务端复用短期令牌。固定发送邮箱，使用原 HTML，关闭已发送副本以保护有效链接。401 刷新一次，429 最多按 5 秒等待一次，其他不明投递状态不重发。brand-email.ts 只替换发信和配置检查，移除 SES SDK，保留 S3。6 项发信定向测试与 npm run typecheck 通过，4180 /health 正常。
+- 验证。npm test -- tests/auth --maxWorkers=2 通过 26 项，node --test --test-concurrency=1 tests/auth/brand-{invitation,members}-db.check.cjs 通过 2 项。Chrome 使用 4180 页面资源、实际处理函数与本机隔离 Supabase，Microsoft 令牌与 sendMail 在内存拦截。邀请邮箱可见直达 118 ms，侧栏 57 ms，接受、重置、重新登录、移除走通，测试账号残留 0。git diff --check 通过。
+- 配置。docs/brand-graph-mail.md 记录单租户应用、Exchange Online 限定邮箱、环境变量、验证与排查。未配置微软租户凭据，真实发信和投递未验证。没有修改日常库、发布应用或发送外部邮件。
 
 ### 2026-12-22 · F04 重置后再次签署（可开发）
 
@@ -7045,3 +7080,20 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 布局。operations.css 把 20px 内容边距分为列表外侧 8px 和行内 12px。高亮使用全局圆角，聚焦时相邻分隔线让出边界。按卡片实际宽度排列状态和按钮。setup-checklist.js 为各分区和进度操作行加入布局类，进度与下一步改用可换行的间距，移除两者间的装饰分隔点。无数据或交互改动。定向测试在 5 种窗口和缩放组合通过。
 - 验收。node --test repurchase.check.cjs 5/5、node --check setup-checklist.js、git diff --check 通过。4180 受控 Chromium 在 689 × 745、809（125%）、1152（150%）、1280、1920 px 看到当前 Klaviyo 状态，直达分别 81、82、82、147、82 ms，Analytics 点击切入 131、115、132、115、115 ms。另测品牌名直达 82–115 ms、切入 81–115 ms。各卡片对齐，焦点切换行高不变，没有横向溢出。
 - 真实工作区。VOLTERRA Sparkling 显示 8/9，在 1280 和 689 × 745 实点 Next step，焦点到 Connect Klaviyo。高亮左右和底部实测 8px，长文案与右侧标签留白，底部可选功能可换行。未发起授权或改动数据。
+### 2026-12-22 · BH-03 日常库邀请迁移与本地邮件验收
+
+- 按要求执行 `20261222011745_hommio_brand_invitation.sql`，将远端迁移记录与仓库版本号对齐。隔离回归 `node --test tests/auth/brand-invitation-db.check.cjs` 通过。日常库原有成员数为 0，迁移后复核为 0。
+- 主仓库以 `npm run dev` 重启 4180。Onboarding 01 管理员从 Account 发起一次邀请，页面显示 Invitation sent 和 Pending，数据库复核尚未授予成员身份。随后从登录页发起一次找回密码，页面显示 Check your email。
+- 两次 Graph sendMail 于 02:32:02 和 02:32:22 UTC 分别返回 HTTP 202。收件箱到达、收件人接受邀请及完成改密待验证。本次邮件回调地址为本机 127.0.0.1:4180。
+
+2026-12-22 · BH-03。用户反馈已有账号被要求先找回密码才能接受邀请。取代同日原密码接受的约定，接受仅新增该邮箱的店铺成员授权。
+- 回归先复现已有账号不填密码收到 HTTP 400。修正 brand-email.ts 与 email-access.jsx，服务端按邀请摘要绑定已有收件账号，沿用现有成员授权事务。确认页说明成功后可进入 Account。
+- 日常库应用迁移 20261222023718，anon 无执行权。接口 7 项、数据库回归、类型检查、4180 Chrome 页面测试通过。浏览器测试使用隔离收件人与模拟 API，覆盖已有账号无密码确认、新账号设密、独立密码恢复。实际测试邮箱的邀请仍在有效期内，未代为接受。
+
+2026-12-22 · BH-03（可开发）。已有账号接受邀请后按是否已设密码分流。已设密码可正常登录；未设密码的已授权成员自动收到首次设密邮件，可在登录页重新申请。用户在邮件页设密后用新密码自动登录进入 Account，并可用相同邮箱密码再次登录。已接受的旧邀请可以补发首次设密邮件。
+- 首次设密测试先复现已有无密码账号被引导至普通登录。补充首次设密邮件、接受后反馈、补发入口与一次性凭证验证。使用正常登录接口登录后进入 Account。日常库迁移 20261222024203。接口 9 项、数据库回归和类型检查通过。4180 Chrome 用隔离 API 验证设密、自动登录与 Account 跳转。
+- 已接受的历史测试账号符合首次设密条件。首次本地补发请求只得到页面的通用成功响应，后台记录投递失败，具体原因未确定。随后针对同一邮箱核实真实 RPC 200、Auth 生成链接 200、微软令牌 200、Graph 发信 202。收件人与其真实密码由本人完成。
+
+2026-12-22 · BH-03（可开发）。取代上一条邀请后自动发送首次设密邮件。签发邀请时已有可用邮箱账号且无密码的收件人，在同一邀请页设置并确认密码，接受后建立登录会话，选中该邀请授予的店铺。全新邮箱沿用首次设密；有密码成员保留原密码。过期、撤销、重复接受及签发后设置过密码均不得写入密码。已消费链接仍失效。
+- 红测：4180 Chrome 打开已有无密码成员的邀请，找不到 New password。邀请现在在签发或重发时绑定账号。服务端加锁核对密码仍为空，原子提交首次密码摘要和 Member 授权，随后经 Supabase Auth 建立会话，选中该授权并打开店铺首页。邀请受理不发送第二封邮件。
+- 验证：Chrome 用隔离 API 覆盖新邮箱、已有无密码账号、已有密码账号和同标签连续打开邀请。数据库覆盖重发、过期、覆盖已有密码防护及一次性消费。在日常库使用临时工作区和已有无密码测试账号从 4180 发起真实接受，/api/auth/me 确认收件人 ID、目标店铺 ID 与 Member 身份，重复提交被拒，之后用新密码再次登录成功，临时账号已清理。原有用户没有参与实测。

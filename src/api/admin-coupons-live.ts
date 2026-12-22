@@ -1,3 +1,4 @@
+import { canOperate } from "../lib/auth/types.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { CouponCatalogRow } from "../brand-console/workflows.js";
 import { isTokiBound } from "../integrations/toki-binding.js";
@@ -139,6 +140,7 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
   let finishAttempt: Awaited<ReturnType<typeof setupAttempt>> = null;
   let shopifyImportCustomer: number | undefined;
   let refreshingShopify = false;
+  let canManageShopify = false;
   try {
     const channel = url.searchParams.get("channel");
     if (channel !== "dtc" && channel !== "amazon") {
@@ -147,7 +149,8 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
     }
     const {customer} = await requireCurrentCustomer(req,res);
     const customerId = Number(customer.id);
-    const canWrite = Number(customer.status) === 1;
+    const canWrite = canOperate(Number(customer.status));
+    canManageShopify = Number(customer.status) === 1;
     const db = getSupabase();
     const readShopifyBinding = () => db.from("customer_shopify_config").select("shop_domain")
       .eq("customer_id",customerId).eq("status","active").not("access_token_ref","is",null).maybeSingle();
@@ -323,7 +326,7 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
     await finishAttempt?.("failed").catch(() => {});
     if (error instanceof ShopifyCouponAuthorizationError && shopifyImportCustomer !== undefined) {
       const {shopDomain} = error;
-      const canReconnect = Boolean(shopDomain &&
+      const canReconnect = Boolean(canManageShopify && shopDomain &&
         canReconnectShopifyCoupons(getShopifyMerchantOAuthApp(shopifyImportCustomer, shopDomain), req.headers.origin, shopDomain));
       const message = !shopDomain ? "Connect Shopify to sync coupons." : canReconnect ? "Reconnect Shopify to sync coupons." :
         "Shopify authorization must be renewed. Coupons and codes were not updated. Contact Hommio support to restore the connection, then select Sync coupons.";

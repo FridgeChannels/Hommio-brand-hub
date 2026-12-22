@@ -69,6 +69,7 @@
   events?.addEventListener('message', event => {
     checkIdentity(event.data?.authUserId);
     if (event.data === 'logout') signIn();
+    if (event.data === 'workspace') location.reload();
     if (event.data === 'channel') window.dispatchEvent(new Event('brand-channel-change'));
     if (brandId != null && event.data?.brandIdentity === brandId) window.dispatchEvent(new Event('brand-identity-change'));
     if (brandId != null && event.data?.tokiSettings === brandId) window.dispatchEvent(new Event('toki-settings-change'));
@@ -84,11 +85,21 @@
     return checking ??= request('/api/auth/me?view=account', {credentials:'same-origin', cache:'no-store'})
       .then(async response => {
         if (response.status === 401) signIn();
-        else if (response.ok) checkIdentity((await response.json()).authUser?.id);
+        else if (response.ok) {
+          const account = await response.json();
+          if (brandId != null && account.customer?.id !== brandId) location.reload();
+          else checkIdentity(account.authUser?.id);
+        }
       })
       .catch(() => {}).finally(() => { checking = undefined; });
   }
   window.fetch = async (input, options) => {
+    const target = new URL(input instanceof Request ? input.url : input, location.href);
+    if (brandId != null && target.origin === location.origin && target.pathname.startsWith('/api/')) {
+      const headers = new Headers(options?.headers ?? (input instanceof Request ? input.headers : undefined));
+      headers.set('X-Hommio-Workspace', String(brandId));
+      options = {...options, headers};
+    }
     const response = await request(input, options);
     if (response.status === 401) {
       const url = new URL(response.url || (input instanceof Request ? input.url : input), location.href);

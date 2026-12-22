@@ -299,3 +299,11 @@ main:has(>.in-provider-config) .page-head>p{font-size:13px}
   .in-report-filters fieldset .in-field{flex:1}
   .in-report-filters select[name=batch]{width:100%}
 }
+
+.in-team { margin-top: var(--space-5); }
+.in-member-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
+.in-member-row > span, .in-member-row > label { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+.in-member-row > label input { width: 100%; }
+form.in-member-row { align-items: flex-end; }
+.in-member-row + .in-member-row { border-top: 1px solid var(--border); padding-top: var(--space-3); }
+.team-status { background: #fff5db; color: #735018; padding: 3px 9px; border-radius: 6px; }

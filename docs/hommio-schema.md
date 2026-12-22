@@ -1664,3 +1664,23 @@ Setup 和 Analytics 的清单沿用 readKlaviyoConnection，按已登录品牌�
 - Banner 的排期取 hommio_campaign.status 为 published、Survey 取 hommio_survey.lifecycle_state 为 scheduled，均限 channel 为 dtc 且 starts_at 在未来。编辑 Survey 时原有 upcoming 记录会保留 scheduled 状态，即使输入是 draft 也需复核。发布仍走原有事务。
 - 生产进程每 15 秒复核未来 60 秒的排期。主动断开时立即复核当前品牌的临近排期。失去授权时按 customer_id、channel、id、revision、原状态、原 starts_at 和仍未开始的条件更新为 paused，保留原有版本触发器。无法验证时留出重试时间，最后 25 秒内仍不可验证则暂停。已运行的项目不改。无新增表、列或迁移。
 - 当前标签页的 sessionStorage 暂存登录人、品牌、渠道、活动类型、草稿或列表位置、必要的操作与版本，10 分钟后失效。授权返回时取出并移除，校验身份和工作区后只恢复视图，不自动提交发布。
+### BH-03 · hommio_brand_member（2026-12-21）
+
+迁移 `20261221152000_hommio_brand_member.sql`。原 `customer.status=1` 账号管理自己的工作区。每条成员记录只有一个固定的 Member 权限。UUID 主键 `id` 标识本次授权，`brand_customer_id` 和 `member_customer_id` 分别引用品牌和成员的 `customer.id`，两者不能相同，组合唯一，删除任一账号时级联删除绑定。按成员索引支持查询可进入的店铺。表启用 RLS，普通客户端无表和函数权限。
+
+服务端从已验证登录身份取得 `p_actor`，调用 `hommio_brand_team(p_actor, p_action, p_email, p_membership)`。list 返回本品牌成员邮箱与登录人可进入的工作区。add 从 auth.users 的已验证邮箱核对已有正常账号，通过 auth_user_id 关联 customer，重复加入同一品牌不重复写入。remove 同时核对授权 ID 与品牌。open 每次按授权 ID、本人账号和品牌状态核对，返回目标品牌 ID、名称、头像与渠道。删除再加入生成新授权 ID。
+
+Account 选择的授权 ID 由 HttpOnly 会话 Cookie 传递。服务端保留操作人的登录身份，将本次请求的品牌和渠道指向获授权工作区。5 仅表示运行时 Member，不写 customer.status。原只读成员表及状态 4 继续使用原逻辑。新成员不获得品牌资料、店铺连接、授权及成员维护权限。
+
+### BH-03 · 品牌邀请及密码找回（2026-12-22）
+迁移 `20261222011745_hommio_brand_invitation.sql` 依赖 `20261221152000_hommio_brand_member.sql`，取代上一节的直接 add。成员表与历史授权保留。旧函数改名为 hommio_brand_team_legacy 并撤去服务端直接执行权。新 hommio_brand_team 在原 list、remove 结果里加入 invitations，open 按当前身份核对有效授权。纯成员只返回获授权工作区。新表启用 RLS，匿名与浏览器角色无表和函数权限。业务操作仅由后端执行。
+- hommio_brand_invitation.id 标识邀请。brand_customer_id 引用 customer.id，invited_by 引用 auth.users.id。两者删除时级联删除邀请。email 去空白转小写，同店同邮箱一条。token_hash 为 32 字节随机凭证的 SHA-256 摘要。created_at、expires_at、accepted_at 表示创建、失效、接受时间。status 保存 pending、accepted 或 cancelled。过期由 pending 和 expires_at 派生。重发更换摘要并重算 24 小时，取消、发送失败及接受后清空摘要。重新邀请用新 id。
+- hommio_invitation 读取 hommio_brand_setting.brand_name、customer.nickname 生成邀请说明。根据 auth.users 的 id、email、email_confirmed_at、deleted_at、banned_until、raw_app_meta_data 与 customer.auth_user_id、status 核对身份，排除 Shopify 专有账号。inspect 不消费凭证，accept 在事务中锁定未过期邀请，复核邮箱、品牌、授权与身份后写入 hommio_brand_member。取消和重发限原品牌管理账号。发送失败仅作废对应摘要。
+- 新邮箱凭邀请创建已验证 Auth 身份，服务端 app_metadata.hommio_member_only 为 true。仅为该身份初始化 customer.status=6，已有注册触发器生成的普通初始状态由 ensureCurrentCustomer 归一。6 为无独立店铺的账号状态，不能直接经营。每次进入授权店铺后仍使用请求态 5（Member）。已有管理员、旧只读账号和既有工作区保持不变。
+- recover 只检查可找回身份。凭证、密码和会话由 Supabase Auth 管理，找回不修改成员资格。邮件发送不写入密码、明文邀请或重置链接。
+
+BH-03（2026-12-22）：服务端调用 hommio_accept_email_invitation(p_hash)，按有效邀请的收件邮箱关联 auth.users，复用 hommio_invitation 的 accept 事务与成员校验。仅添加受邀工作区成员，消费后清空摘要，无账号密码和登录会话写入。
+
+BH-03 首次设密。仅服务端可执行 hommio_first_password_member(email)，返回是否为已验证、可用、有有效成员授权且尚无密码的 Brand Hub 账号。函数只返回布尔值；密码仍由 Supabase Auth 在验证一次性邮件凭证后设置。
+
+BH-03 单封邀请（20261222025009）。邀请签发或重发时绑定符合条件的现有无密码账号至 hommio_brand_invitation.first_password_user_id。服务端以邀请摘要调用 hommio_invitation_first_password，先判定表单，再将成员授权、消费凭证、仅首次写入 auth.users.encrypted_password 与清理旧恢复凭证放在同一事务。浏览器通过 Supabase Auth 正常密码登录，服务端按返回的 membership id 选中受邀工作区。已消费邀请、旧设密邮件继续走各自的兼容路径。

@@ -6,7 +6,9 @@ import { createSupabaseServer } from "../supabase/server.js";
 import { getSupabase } from "../supabase/admin.js";
 import { ensureCurrentCustomer } from "./ensureCurrentCustomer.js";
 import type { CurrentCustomer, CustomerRecord, WorkspaceAuthUser } from "./types.js";
-import { WORKSPACE_READONLY_STATUS } from "./types.js";
+import { readCookie } from "../supabase/cookies.js";
+import { brandTeam, membershipId, selectTeam, TEAM_COOKIE } from "./brand-team.js";
+import { INVITED_ACCOUNT_STATUS, WORKSPACE_MEMBER_STATUS, WORKSPACE_READONLY_STATUS } from "./types.js";
 
 export const CUSTOMER_SELECT = "id, auth_user_id, nickname, email, avatar_url, status, product_line";
 const AUTH_CACHE_TTL_MS = 20_000;
@@ -19,11 +21,11 @@ type CachedIdentity = {
 };
 
 const identityCache = new Map<string, CachedIdentity>();
-const readonlyIdentities = new WeakMap<IncomingMessage, CurrentCustomer>();
+const scopedIdentities = new WeakMap<IncomingMessage, CurrentCustomer>();
 let signingKeys: { keys: JWK[]; expires: number } | undefined;
 
 export function isReadonlyWorkspaceRequest(req: IncomingMessage): boolean {
-  return readonlyIdentities.has(req);
+  return scopedIdentities.get(req)?.customer.status === WORKSPACE_READONLY_STATUS;
 }
 
 // Only public verification keys are warmed. The SDK handles rotation, misses and outages.
@@ -116,6 +118,8 @@ async function fetchCustomer(authUserId: string): Promise<CustomerRecord | null>
 }
 
 export async function resolveWorkspaceCustomer(account: CustomerRecord): Promise<CustomerRecord | null> {
+  // Member is a per-request role, never a stored customer status.
+  if (account.status === WORKSPACE_MEMBER_STATUS || account.status === INVITED_ACCOUNT_STATUS) return null;
   if (account.status !== WORKSPACE_READONLY_STATUS) return account;
 
   const { data, error } = await getSupabase().from("hommio_brand_readonly_member")
@@ -145,6 +149,7 @@ async function resolveAuthUser(
       id: claims.sub,
       email: claims.email,
       user_metadata: claims.user_metadata ?? {},
+      app_metadata: claims.app_metadata ?? {},
     }, verifiedUntil };
   }
   const {
@@ -163,46 +168,47 @@ export async function getCurrentCustomer(
   res: ServerResponse,
   lookupCustomer: (authUserId: string) => Promise<CustomerRecord | null> = loadCustomer,
 ): Promise<CurrentCustomer | null> {
-  const readonly = readonlyIdentities.get(req);
-  if (readonly) return readonly;
+  const scoped = scopedIdentities.get(req);
+  if (scoped) return scoped;
   const supabase = createSupabaseServer(req, res);
+  const selected = readCookie(req, TEAM_COOKIE);
   const cached = cachedIdentity(req);
-  if (cached) {
-    const workspace = await resolveWorkspaceCustomer(cached.customer);
-    if (!workspace) return null;
-    const current = {
-      authUser: cached.authUser,
-      customer: workspace,
-      supabase,
-    };
-    if (workspace.status === WORKSPACE_READONLY_STATUS) readonlyIdentities.set(req, current);
-    return current;
+  const verified = cached ? null : await resolveAuthUser(supabase);
+  const user = cached?.authUser ?? verified?.user;
+  if (!user) return null;
+
+  let account = cached?.customer;
+  if (!account) {
+    // A joined first read is keyed to the original account, never the selected brand.
+    const lookup = selected ? loadCustomer : lookupCustomer;
+    const fromLogin = loginCustomers.get(user.id);
+    if (fromLogin) loginCustomers.delete(user.id);
+    account = fromLogin ?? await lookup(user.id) ?? undefined;
+    if (!account) {
+      await sleep(150);
+      account = await lookup(user.id) ?? await ensureCurrentCustomer(user);
+    }
+    if (account.auth_user_id !== user.id) throw new Error("Customer record does not match authenticated user");
+    rememberIdentity(req, user, account, verified?.verifiedUntil ?? 0);
   }
 
-  const verified = await resolveAuthUser(supabase);
-  if (!verified) return null;
-  const { user } = verified;
-
-  const fromLogin = loginCustomers.get(user.id);
-  if (fromLogin) loginCustomers.delete(user.id);
-  let customer = fromLogin ?? await lookupCustomer(user.id);
-  if (!customer) {
-    await sleep(150);
-    customer = await lookupCustomer(user.id);
+  const sharedOnly = account.status === INVITED_ACCOUNT_STATUS;
+  if (user.app_metadata?.hommio_member_only === true && !sharedOnly) return null;
+  let workspace = await resolveWorkspaceCustomer(account);
+  if (selected) {
+    const brand = (account.status === 1 || sharedOnly) && membershipId.test(selected)
+      ? await brandTeam(user.id, "open", selected) : null;
+    if (!brand) {
+      selectTeam(res, "");
+      return null;
+    }
+    workspace = { ...account, id: brand.id, nickname: brand.nickname, product_line: brand.product_line,
+      avatar_url: brand.avatar_url, status: WORKSPACE_MEMBER_STATUS };
   }
-  if (!customer) {
-    customer = await ensureCurrentCustomer(user);
-  }
-
-  if (customer.auth_user_id !== user.id) {
-    throw new Error("Customer record does not match authenticated user");
-  }
-
-  const workspace = await resolveWorkspaceCustomer(customer);
   if (!workspace) return null;
-  const current = { authUser: user, customer: workspace, supabase };
-  // Cache the authenticated account. Resolve its current read-only binding on each request.
-  rememberIdentity(req, user, customer, verified.verifiedUntil);
-  if (workspace.status === WORKSPACE_READONLY_STATUS) readonlyIdentities.set(req, current);
+  const expected = req.headers["x-hommio-workspace"];
+  if (expected && expected !== String(workspace.id)) return null;
+  const current = { authUser: user, customer: workspace, supabase, ...(sharedOnly ? {sharedOnly:true} : {}) };
+  if (selected || workspace.status === WORKSPACE_READONLY_STATUS) scopedIdentities.set(req, current);
   return current;
 }

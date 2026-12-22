@@ -122,7 +122,7 @@ export async function handleAdminProductsApi(
         }
         const body = await readJsonBody<Record<string, unknown>>(req, channel === "amazon" ? 16_384 : undefined);
         if (channel === "amazon" && (body.action === "amazon-connect" || body.action === "amazon-sync")) {
-          await assertRequestCanWriteConfig(req, res);
+          await assertRequestCanWriteConfig(req, res, body.action === "amazon-connect" ? "admin" : "operations");
           const { accountId, clientId, clientSecret, refreshToken, brand } = body;
           if (body.action === "amazon-sync") finishAttempt = await setupAttempt(req, res, customerId, channel, "products");
           const result = body.action === "amazon-connect"

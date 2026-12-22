@@ -153,7 +153,7 @@ async function conflictsWithActiveShop(
 export async function handleShopifyOAuthStart(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
     const body = await readJsonBody<{ shop?: string; returnTo?: string }>(req);
-    await assertRequestCanWriteConfig(req, res);
+    await assertRequestCanWriteConfig(req, res, "admin");
     const customerId = await getRequestCustomerId(req, res);
     if (body.returnTo === shopifyCouponImportPath) {
       const config = await shopifyConfigRepo.getShopifyConfigByCustomerId(customerId);
@@ -230,7 +230,7 @@ export async function handleShopifyOAuthInstall(req: IncomingMessage, res: Serve
   try {
     const selection = readCookie(req, selectionCookie);
     if (!selection && handleShopifyPublicLaunch(res, url)) return;
-    await assertRequestCanWriteConfig(req, res);
+    await assertRequestCanWriteConfig(req, res, "admin");
     const customerId = await getRequestCustomerId(req, res);
     const saved = selection ? oauthStates.get(selection) : undefined;
     if (!saved || saved.shop !== null || saved.customerId !== customerId || Date.now() - saved.createdAt > oauthTtl) {
@@ -429,7 +429,7 @@ export async function handleShopifyOAuthDisconnect(
   res: ServerResponse,
 ): Promise<void> {
   try {
-    await assertRequestCanWriteConfig(req, res);
+    await assertRequestCanWriteConfig(req, res, "admin");
     const customerId = await getRequestCustomerId(req, res);
     const config = await disconnectShopifyAuthorization(customerId);
     json(res, 200, config);
