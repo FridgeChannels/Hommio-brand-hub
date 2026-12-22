@@ -112,7 +112,18 @@ export async function resolveDefaultBanner(customerId: number, channel: Channel,
 export function forYouData(model: ForYouModel, presentation: ForYouPresentation = {}) {
   const resolveOutbound=outboundResolver({...presentation,
     amazonOffers:presentation.amazonOffers ? new Map(Object.entries(presentation.amazonOffers)) : undefined});
-  const appearance=presentation.appearance;
+  const storefront = model.storefront ?? presentation.storefront ?? null;
+  let appearance = presentation.appearance;
+  if (model.channel === "dtc" && typeof appearance?.websiteUrl === "string" && storefront && typeof storefront === "object" &&
+      "domain" in storefront && "origin" in storefront) {
+    const website = publicUrl(appearance.websiteUrl.replace(/^http:/i, "https:"));
+    const origin = publicUrl(storefront.origin);
+    const destination = website ? new URL(website) : null;
+    if (destination && origin && destination.hostname === storefront.domain) {
+      destination.host = new URL(origin).host;
+      appearance = { ...appearance, websiteUrl: destination.href };
+    }
+  }
   const product = (p: Record<string, unknown>) => ({
       id: p.id,
       title: p.title,
@@ -126,7 +137,7 @@ export function forYouData(model: ForYouModel, presentation: ForYouPresentation 
     brand: appearance?.name || model.brand,
     channel: model.channel,
     ...(appearance && {appearance}),
-    storefront: model.storefront ?? presentation.storefront ?? null,
+    storefront,
     banners: model.banners.slice(0, MAX_BANNER_POSITIONS).map((v: Record<string, unknown>) => ({
       title: v.title,
       ...(typeof v.sourceVersion === "string" && isUuid(v.sourceVersion) && {sourceVersion:v.sourceVersion}),

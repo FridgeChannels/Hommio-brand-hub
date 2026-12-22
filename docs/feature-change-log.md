@@ -7178,3 +7178,11 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 
 - 2026-12-22 Settings → Preview（可开发）。取代前条整卡规格中的独立链接，移除 Open card in new tab，在嵌入预览内使用五个 DTC 入口。
 - 4180 Chrome 验收：改前独立链接数量为 1，改后为 0。profile-preview.js 移除链接及其赋值。node --test tests/dashboard/profile-preview-layout.check.cjs 五项通过；使用受控卡数据实点五个导航并逐一确认同卡目标页。受控 Banner 直达／切入为 320／127 ms。
+
+### 2026-12-22 · F06/F07/F09/D19 · Shopify 首次连接与 More 链接 P1
+
+- 开工。用户反馈 VOLTERRA More 标题跳管理域名，授权后 Products 需手动刷新，Coupons 首次导入候选 GET 超时。核对 12 月 9 日公开主域、12 月 18 日自动同步和弹窗、12 月 21 日首次连接规格；将本轮修复及验收写入清单和本版范围。发现 For You 网站字段独立于 storefront，OAuth 后目录同步异步，Products 仅读一次，导入 GET 失败阻断后续自动同步。
+- 红测。card-first-read 与 admin-products-catalog 各失败 1 项（管理域名未转换，授权同步期间缺状态）。4180 Chrome 两项均失败，等待首次同步后商品名及 GET 504 后新券选择器分别超过 3500 ms。当前本机 VOLTERRA 试卡读取返回 storefront=null，真实连接数据仍待验。
+- 实现。for-you-data.ts 在返回 For You 官网入口时替换同店管理域名；admin-products.ts 返回当前授权目录同步运行状态，resources.js 自动读回结果；hub.js、first-resource-read.js 与 coupon-parity.js 为目录和候选只读请求提供最多一次超时／临时错误重试。最初 98 项专项测试及类型检查通过；Chrome 两项新用例通过，候选 504 到可选 167 ms，旧候选直达／点击 185／63 ms。
+- 补充红测。商品目录和 Shopify 候选数据库 statement timeout 原返回 HTTP 400，连接读取错误还可能被当作未知状态，自动重试无法判定。新增服务断言各失败一次；两服务的只读候选／目录失败返回 503，授权错误仍按原状态，连接错误触发读取重试。
+- 完成验证。npm test 定向 card-first-read、public-storefront、admin-products-catalog、live-coupons、catalog-oauth、public-install、profile-preview 共 110/110，npm run typecheck 通过；末轮三组 66/66 及类型检查复测通过。4180 Chrome 两轮定向各 10 项通过；Products 四档桌面非空样本直达／侧栏 134/132、211/131、157/131、145/130 ms，首次 503 加同步中的路径首件名绘制 914 ms。优惠券候选直达／点击 222/61 ms，首次 504 恢复到可选 186 ms，关闭 GET 重试中的弹窗不启动后续同步、重开可选。原 Closing a Shopify import dialog during sync 用例在点击前失败，其 HEAD fixture 为 canWrite:false 且未覆盖原清单，无法进入弹窗；保留原用例，另以可写 fixture 验证本轮关闭路径。5173 实际浏览器使用本轮 forYouData 受控同店响应，点击 More 新标签页导航为 https://shop.hommio.ai/。未做实店解绑或 OAuth；本机 VOLTERRA 试卡 storefront=null，真实非空目录及授权后的时延待验，未发布。

@@ -48,7 +48,9 @@
   if (channel === 'amazon' && ['/brand/settings/for-you','/brand/resources/membership','/brand/resources/points','/brand/resources/segments'].includes(page)) return;
   if (history.state?.hubChannel && history.state.hubChannel !== channel) return;
   function prefetchReads(urls) {
-    const requests = new Map(urls.map(url => [url, fetch(url, {credentials:'same-origin',cache:'no-store'}).catch(() => null)]));
+    const requests = new Map(urls.map(url => [url, fetch(url, {credentials:'same-origin',cache:'no-store',
+      ...(url.startsWith('/api/admin/products?view=catalog')&&{signal:AbortSignal.timeout(8000)}),
+    }).catch(() => null)]));
     window.takeInitialBrandRead = url => {
       const pending = requests.get(url);
       requests.delete(url);
@@ -148,7 +150,9 @@
   embedded?.remove();
   const readUrl = page==='/brand/resources/points' ? url+'&scope='+(query.get('tab')==='redemption'?'redemption':'earning&visible=1') : url;
   const response = detail && detail.detailId===campaignId && detail.channel===channel ? Response.json(detail) :
-    fetch(readUrl, { credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
+    fetch(readUrl, { credentials: 'same-origin', cache: 'no-store',
+      ...(readUrl.startsWith('/api/admin/coupons/imports?')&&{signal:AbortSignal.timeout(8000)}),
+    }).catch(() => null);
   window.takeInitialBrandRead = path => {
     if (path !== readUrl) return null;
     delete window.takeInitialBrandRead;

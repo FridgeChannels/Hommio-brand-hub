@@ -278,3 +278,24 @@ it("reserves Amazon credentials for Admin but allows routine catalog sync", asyn
   await call("POST", {action:"amazon-sync"}, "amazon");
   expect(requireWrite.mock.calls[1]?.[2]).not.toBe("admin");
 });
+
+it('reports an in-flight OAuth product sync without blocking the current catalog read', async () => {
+  const { syncAuthorizedShopifyCatalog } = await import('../../src/api/admin-products.js');
+  const shop = 'current.myshopify.com';
+  const gate = Promise.withResolvers<Awaited<ReturnType<typeof readShopifyCatalog>>>();
+  readShopifyCatalog.mockReturnValueOnce(gate.promise);
+  const sync = syncAuthorizedShopifyCatalog(824, shop);
+  try {
+    expect(await call('GET')).toMatchObject({json:{products:[],initialSyncPending:true}});
+    expect(await call('GET',undefined,'amazon')).toEqual({status:200,json:{channel:'amazon',products:[]}});
+  } finally {
+    gate.resolve({products:[],binding:{shop,updatedAt:null}});
+    await sync;
+  }
+  expect((await call('GET')).json.initialSyncPending).not.toBe(true);
+});
+
+it('reports a temporary catalog read failure as retryable', async () => {
+  readProducts.mockRejectedValueOnce(new Error('canceling statement due to statement timeout'));
+  expect(await call('GET')).toMatchObject({status:503});
+});

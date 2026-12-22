@@ -3007,3 +3007,79 @@ test('Shopify import refuses a discount that expires before the first click and 
   assert.ok(await choose.isDisabled());
   assert.equal(await choose.isChecked(),false);
 },{width:809,height:749},true));
+
+test('Products automatically shows the first catalog item after OAuth sync finishes',()=>openLists(async(page,go)=>{
+  let reads=0;
+  await page.route('**/api/admin/products?*',route=>{
+    if(new URL(route.request().url()).searchParams.get('view')!=='catalog')return route.fulfill({json:{}});
+    reads++;
+    if(reads===1)return route.fulfill({status:503,json:{error:'Temporary read failure'}});
+    return route.fulfill({json:reads===2?{channel:'dtc',products:[],initialSyncPending:true}:
+      {channel:'dtc',products:[{id:'tea',title:'Freshly synced tea',tags:[],status:'active'}]}});
+  });
+  await go('resources/products');
+  await page.getByText('Syncing products from Shopify…',{exact:true}).waitFor();
+  const first=page.getByText('Freshly synced tea',{exact:true});
+  await first.waitFor();
+  const elapsed=await first.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(performance.now())))));
+  console.log('First Products field after transient read and pending sync (ms):',Math.round(elapsed));
+  assert.ok(elapsed<1000);
+  assert.equal(reads,3);
+},{width:1280,height:840}));
+
+test('Shopify coupon import recovers a transient initial GET timeout and syncs once',()=>openLists(async(page,go)=>{
+  const candidate={id:'fresh',title:'Fresh discount',status:'active',shopifyDisplay:{codes:['NEW-SHIP'],type:'Free shipping'}};
+  let reads=0,syncs=0;
+  await page.route('**/api/admin/coupons?*',route=>route.fulfill({json:{source:'shopify',canWrite:true,shop:'shop.myshopify.com',coupons:[]}}));
+  await page.route('**/api/admin/coupons/imports?*',route=>{
+    if(route.request().method()==='GET'){
+      reads++;
+      if(reads===1)return route.fulfill({status:504,json:{error:'Gateway timeout'}});
+      return route.fulfill({json:{campaigns:[],canWrite:true,shopifyBound:true}});
+    }
+    syncs++;
+    return route.fulfill({json:{campaigns:[candidate],canWrite:true,shopifyBound:true}});
+  });
+  await go('resources/rewards');
+  const before=Date.now();
+  await page.getByRole('link',{name:'Import from Shopify',exact:true}).click();
+  const select=page.getByRole('checkbox',{name:'Select Fresh discount'});
+  await select.check();
+  assert.equal(await page.getByRole('button',{name:'Confirm import'}).isEnabled(),true);
+  assert.equal(reads,2);
+  assert.equal(syncs,1);
+  console.log('Recovered coupon candidate (click to selectable, ms):',Date.now()-before);
+},{width:1280,height:840},true));
+
+test('Closing a Shopify import during the automatic GET retry cannot start a late sync',{timeout:10000},()=>openLists(async(page,go)=>{
+  const gate=Promise.withResolvers();
+  const retryStarted=Promise.withResolvers();
+  const candidate={id:'fresh',title:'Fresh discount',status:'active',shopifyDisplay:{codes:['NEW-SHIP'],type:'Free shipping'}};
+  let reads=0,syncs=0;
+  await page.route('**/api/admin/coupons?*',route=>route.fulfill({json:{source:'shopify',canWrite:true,shop:'shop.myshopify.com',coupons:[]}}));
+  await page.route('**/api/admin/coupons/imports?*',async route=>{
+    if(route.request().method()==='GET'){
+      reads++;
+      if(reads===1)return route.fulfill({status:504,json:{error:'Gateway timeout'}});
+      if(reads===2){
+        retryStarted.resolve();
+        await gate.promise;
+      }
+    }else syncs++;
+    return route.fulfill({json:{campaigns:[candidate],canWrite:true,shopifyBound:true}});
+  });
+  await go('resources/rewards');
+  const entry=page.getByRole('link',{name:'Import from Shopify',exact:true});
+  const dialog=page.getByRole('dialog',{name:'Import from Shopify'});
+  try{
+    await entry.click();
+    await retryStarted.promise;
+    await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  }finally{gate.resolve();}
+  await dialog.waitFor({state:'hidden'});
+  await page.waitForLoadState('networkidle');
+  assert.equal(syncs,0);
+  await entry.click();
+  await dialog.getByRole('checkbox',{name:'Select Fresh discount'}).check();
+  assert.equal(syncs,1);
+},{width:1280,height:840},true));

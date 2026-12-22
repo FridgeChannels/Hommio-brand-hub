@@ -59,14 +59,23 @@ async function saveCatalog(customerId: number, products: ShopifyProducts, bindin
   return { count, added: count - updated, updated };
 }
 
+const initialCatalogSyncs = new Map<number, number>();
+
 export async function syncAuthorizedShopifyCatalog(customerId: number, expectedShop: string) {
-  const catalog = await readShopifyCatalog(customerId);
-  const products = importableProducts(catalog.products);
-  if (!products.length) return 0;
-  const current = await shopifyCatalogSource(customerId);
-  if (current?.shop_domain !== expectedShop || products.some(product => new URL(product.quikrSource).hostname !== expectedShop))
-    throw new Error("The authorized Shopify store changed during product sync.");
-  return (await saveCatalog(customerId, products, catalog.binding)).count;
+  initialCatalogSyncs.set(customerId, (initialCatalogSyncs.get(customerId) ?? 0) + 1);
+  try {
+    const catalog = await readShopifyCatalog(customerId);
+    const products = importableProducts(catalog.products);
+    if (!products.length) return 0;
+    const current = await shopifyCatalogSource(customerId);
+    if (current?.shop_domain !== expectedShop || products.some(product => new URL(product.quikrSource).hostname !== expectedShop))
+      throw new Error("The authorized Shopify store changed during product sync.");
+    return (await saveCatalog(customerId, products, catalog.binding)).count;
+  } finally {
+    const remaining = initialCatalogSyncs.get(customerId)! - 1;
+    if (remaining) initialCatalogSyncs.set(customerId, remaining);
+    else initialCatalogSyncs.delete(customerId);
+  }
 }
 
 export async function handleAdminProductsApi(
@@ -109,8 +118,11 @@ export async function handleAdminProductsApi(
     if (url.searchParams.get("view") === "catalog") {
       const channel = channelOf(url.searchParams.get("channel"));
       if (req.method === "GET") {
+        // Capture before reading rows so a sync that commits during this read
+        // still prompts the browser to read the completed directory again.
+        const initialSyncPending = channel === "dtc" && initialCatalogSyncs.has(customerId);
         const products = await readProducts(customerId, channel, true);
-        json(res, 200, { channel, products: products.map(product => ({
+        json(res, 200, { channel, ...(initialSyncPending && { initialSyncPending }), products: products.map(product => ({
           ...product, url: publicUrl(product.url), imageUrl: cardMediaUrl(product.imageUrl),
         })) });
         return true;
@@ -247,6 +259,10 @@ export async function handleAdminProductsApi(
     return true;
   } catch (error) {
     await finishAttempt?.("failed").catch(() => {});
+    if (req.method === "GET" && url.searchParams.get("view") === "catalog" && !(error instanceof AuthError)) {
+      errorJson(res, 503, "Could not read the product catalog. Try again.");
+      return true;
+    }
     errorJson(res, error instanceof AuthError ? error.statusCode : 400, toErrorMessage(error, "Request failed"));
     return true;
   }

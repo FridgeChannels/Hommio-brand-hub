@@ -456,3 +456,17 @@ it("tells merchants what was not synced and where to get help when this workspac
   const response=await request("POST","dtc",{action:"refresh"},"/imports");
   expect(response).toMatchObject({status:409,data:{canReconnect:false,error:expect.stringMatching(/not updated.*Hommio support/i)}});
 });
+
+it('reports a temporary candidate or Shopify binding read failure as retryable',async()=>{
+  const connection={select:vi.fn(),eq:vi.fn(),not:vi.fn(),maybeSingle:vi.fn().mockResolvedValue({data:null,error:null})};
+  connection.select.mockReturnValue(connection);
+  connection.eq.mockReturnValue(connection);
+  connection.not.mockReturnValue(connection);
+  mocks.database.mockReturnValue({from:()=>connection});
+  const timeout={code:'57014',message:'canceling statement due to statement timeout'};
+  mocks.campaigns.mockRejectedValueOnce(timeout);
+  await expect(request('GET','dtc',undefined,'/imports')).resolves.toMatchObject({status:503});
+  connection.maybeSingle.mockResolvedValueOnce({data:null,error:null}).mockResolvedValueOnce({data:null,error:timeout});
+  await expect(request('GET','dtc',undefined,'/imports')).resolves.toMatchObject({status:503});
+  expect(mocks.preview).not.toHaveBeenCalled();
+});

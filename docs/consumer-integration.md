@@ -655,3 +655,5 @@ Settings 的 `GET /api/admin/for-you?view=products&channel=dtc` 返回已保存�
 
 ### 2026-12-21 · H06b 家庭操作补采（本机）
 [新增事件和核对口径](intelligence/2026-12-21/journey-events.md) 更新上文“首卡未提供加载事件”的本机实现状态。普通与模拟使用同一 observation 结构，时钟和设备沿用现有入口。加载、合格曝光、可见时长和点击分开统计。新增 Quikr 商品结果点击以 turn、ref、访次关联到达。未修改原件或对外授权。未上线。
+
+2026-12-22 · For You 的公开官网。DTC 首页及消费者预览返回的 `appearance.websiteUrl` 若指向同店 `storefront.domain`，使用已核实的 `storefront.origin`，保留原路径、查询参数和锚点。独立品牌官网、无可用主域及 Amazon 保持原值。More 标题继续使用此字段。

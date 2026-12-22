@@ -566,6 +566,19 @@
     const action=canWrite?link(verb+' '+name,path||'/brand/settings/integrations/'+provider,{variant:'primary',provider}):'';
     return notice(message,action,'info',title);
   };
+  H.readWithRetry=async(url,initial)=>{
+    for(let attempt=0;attempt<2;attempt++){
+      try{
+        const response=attempt===0&&initial?await initial:await fetch(url,{
+          credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(8000),
+        });
+        if(response&&(attempt===1||![408,429,500,502,503,504].includes(response.status)))return response;
+      }catch(error){
+        if(attempt===1)throw error;
+      }
+    }
+    throw Error('Could not complete the request.');
+  };
   H.readProviderFacts=async(provider)=>{
     const channel=currentChannel;
     const url='/api/admin/integration-status?'+(provider?'provider='+provider+'&':'')+'channel='+channel;

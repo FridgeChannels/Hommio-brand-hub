@@ -229,7 +229,8 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
       if (isTokiBound(provider.data)) {
         errorJson(res,409,"Toki manages new rewards. Previously issued coupons keep their original terms.");
       } else {
-        const shopifyBound = connection.error ? null : Boolean(connection.data?.shop_domain?.trim());
+        if (connection.error) throw connection.error;
+        const shopifyBound = Boolean(connection.data?.shop_domain?.trim());
         json(res,200,{campaigns,canWrite,shopifyBound});
       }
       return;
@@ -346,6 +347,10 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
     }
     if (refreshingShopify && !(error instanceof AuthError)) {
       errorJson(res,503,"Could not sync Shopify coupons. Use Sync coupons to retry.");
+      return;
+    }
+    if (req.method === "GET" && pathname === endpoint + "/imports" && !(error instanceof AuthError)) {
+      errorJson(res,503,"Could not read Shopify discounts. Try again.");
       return;
     }
     const message = toErrorMessage(error,"Could not complete the coupon request.");

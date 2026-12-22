@@ -1691,3 +1691,5 @@ BH-03 单封邀请（20261222025009）。邀请签发或重发时绑定符合条
 
 2026-12-22 · DTC Analytics 的清单摘要。GET /api/admin/setup-status 的 readiness=1、scope=dashboard 响应增加 shopifyState，沿用清单本次读取的 customer_shopify_config 和凭据可用状态。connected、disconnected、attention、unknown 分别对应已连接、首次连接、需重新连接、无法核验。清单计数及 Klaviyo 判定不变。不增加库表、字段、凭据读取或写入。
 - 同一看板请求指定 progressive=1 后，先发出 shopifyState、klaviyo 状态及 canWrite，再发最终清单。复用同一店铺与 Klaviyo 读取，不增加消费者数据读取或持久化。
+
+2026-12-22 · For You 的 More 标题复用品牌官网 `hommio_brand_setting.website_url`（旧品牌沿用 `magnet_brand_param.website`）及 `hommio_channel_content` DTC 行的 `storefront_shop_domain`、`storefront_origin`。同店系统域名在公开响应中替换为已核实主域，保留原路径及参数。此读取转换不回写表，独立官网及 Amazon 沿用保存值。

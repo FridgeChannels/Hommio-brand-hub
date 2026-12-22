@@ -58,6 +58,7 @@
   const surveyPath=base+'surveys';
   const surveyRoute=path=>path===surveyPath||path?.startsWith(surveyPath+'/');
   let storedProducts=null;
+  let productSyncPending=false, productPoll;
   let firstProductSource, productImportComplete=false;
   let dailySyncNotice, productNoticeRead;
   let storedCommunity=null;
@@ -256,7 +257,9 @@
     const desc=isProduct?'Manage the products available to card experiences and Quikr.':'Manage coupon inventory, unlock conditions and destinations.';
     const sync=isProduct&&liveData?productSyncNotice():'';
     const noticeSlot=isProduct&&liveData?'<div data-product-sync-notice '+(sync?'':'hidden')+'>'+sync+'</div>':'';
-    return H.head({title:labels[type],desc,back,actions,search:catalogSearch(type,title)})+notice+guide+noticeSlot+table(type,title,
+    const syncStatus=isProduct&&productSyncPending?'<p role="status">Syncing products from Shopify…</p>':
+      isProduct&&productReadFailed?'<p role="alert">'+h(productReadFailed)+'</p>'+button('Try again','res-catalog-retry'):'';
+    return H.head({title:labels[type],desc,back,actions,search:catalogSearch(type,title)})+notice+syncStatus+guide+noticeSlot+table(type,title,
       isProduct?[
         ['Product','The product name in the current catalog.'],
         ['SKU','The stock-keeping unit used by the connected store to identify the product.'],
@@ -311,7 +314,7 @@
       el.disabled=true;
       try {
         await catalogRequest({action:'edit',id,...(el.dataset.editRef&&{editRef:JSON.parse(el.dataset.editRef)}),title:changes.name,tags:changes.tags.split(',').map(v=>v.trim()).filter(Boolean)});
-        storedProducts=null;
+        resetProductCatalogRead();
       } catch(err) { return error('res-drawer-error',err.message); }
       finally { el.disabled=false; }
     } else replace(type,{...item,...changes,url:val('res-url'),updated:stamp()});
@@ -320,11 +323,11 @@
   async function catalogRequest(payload,view='catalog'){
     const url='/api/admin/products?view='+view+'&channel='+encodeURIComponent(H.channel());
     const early=payload?null:window.takeInitialBrandRead?.(url);
-    const response=(early&&await early)||await fetch(url,{credentials:'same-origin',cache:'no-store',...(payload?{
+    const response=!payload&&view==='catalog'?await H.readWithRetry(url,early):(early&&await early)||await fetch(url,{credentials:'same-origin',cache:'no-store',...(payload?{
       method:'POST',headers:{'Content-Type':'application/json',...H.setup?.headers('products')},body:JSON.stringify(payload),
     }:{})});
     if(response.status===401)throw new Error('Sign in to view your product catalog.');
-    if(response.status===409 && payload?.action==='edit')storedProducts=null;
+    if(response.status===409 && payload?.action==='edit')resetProductCatalogRead();
     const body=await response.json();
     if(!response.ok)throw new Error(payload?body.error||'Could not update products.':H.loadError('products'));
     return body;
@@ -338,12 +341,18 @@
         ? '<p role="alert">'+h(productReadFailed)+'</p>'+H.link('Sign in','/login')+button('Try again','res-catalog-retry')
         : '<p>Loading products…</p>')+'</div>'+(sellingAccounts?.catalog()||'');
   });
-  H.action('res-catalog-retry',()=>{productReadFailed='';H.render();});
-  H.refreshProductCatalog=()=>{
+  H.action('res-catalog-retry',()=>{H.refreshProductCatalog();});
+  function resetProductCatalogRead(){
     storedProducts=null;
     dailySyncNotice=productNoticeRead=undefined;
     productReadFailed='';
     productRead=null;
+    productSyncPending=false;
+    clearTimeout(productPoll);
+    productPoll=undefined;
+  }
+  H.refreshProductCatalog=()=>{
+    resetProductCatalogRead();
     H.render();
   };
   let productRead;
@@ -364,34 +373,27 @@
       if(productNoticeRead===pending)productNoticeRead=undefined;
     });
   }
-  H.afterRender(()=>{
-    if(H.ctx.path!==base+'products'){
-      firstProductSource=undefined;
-      productImportComplete=false;
-      storedProducts=null;
-      dailySyncNotice=productNoticeRead=undefined;
-      productReadFailed='';
-      productRead=null;
-      return;
-    }
-    if(!liveData||productReadFailed||productRead)return;
-    if(storedProducts){
-      loadProductNotice();
-      return;
-    }
+  function loadProductCatalog(){
     const request=productRead=catalogRequest();
-    const sourceRead=hostedBrandHub&&H.channel()==='dtc'&&!productImportComplete?
-      Promise.all([H.readWorkspaceAccount(),H.readProviderFacts('shopify')]).catch(()=>null):null;
-    request.then(({products})=>{
+    const canReadSource=hostedBrandHub&&H.channel()==='dtc'&&!productImportComplete;
+    const readSource=()=>Promise.all([H.readWorkspaceAccount(),H.readProviderFacts('shopify')]).catch(()=>null);
+    const sourceRead=canReadSource&&!productSyncPending?readSource():null;
+    let repaint=true;
+    request.then(({products,initialSyncPending})=>{
       if(productRead!==request)return;
+      if(productSyncPending&&initialSyncPending&&storedProducts){
+        repaint=false;
+        return;
+      }
+      productSyncPending=initialSyncPending===true;
       firstProductSource=undefined;
       storedProducts=products.map(product=>({
         ...product,name:product.title,sku:product.sku||product.asin||'—',tags:product.tags.join(', '),
         sync:product.status||'Saved',updated:window.WorkspaceTime.day(product.updated)||'—',mockFields:[],
       }));
-      if(sourceRead){
+      if(canReadSource&&!productSyncPending){
         const catalog=storedProducts;
-        sourceRead.then(async result=>{
+        (sourceRead||readSource()).then(async result=>{
           if(!result||storedProducts!==catalog)return;
           const [account,facts]=result;
           if(!account)return;
@@ -412,11 +414,33 @@
           document.querySelector('.page-head [data-do="res-import"]')?.remove();
         }).catch(()=>{}); // The normal Sync products dialog can retry the connection check.
       }
-    }).catch(err=>{if(productRead===request)productReadFailed=err.message.startsWith('Sign in')?err.message:H.loadError('products');}).finally(()=>{
+    }).catch(err=>{
+      if(productRead!==request)return;
+      productSyncPending=false;
+      productReadFailed=err.message.startsWith('Sign in')?err.message:H.loadError('products');
+    }).finally(()=>{
       if(productRead!==request)return;
       productRead=null;
-      H.render();
+      if(repaint)H.render();
+      if(productSyncPending)productPoll=setTimeout(()=>{
+        productPoll=undefined;
+        if(H.ctx.path===base+'products'&&H.channel()==='dtc')loadProductCatalog();
+      },300);
     });
+  }
+  H.afterRender(()=>{
+    if(H.ctx.path!==base+'products'){
+      firstProductSource=undefined;
+      productImportComplete=false;
+      resetProductCatalogRead();
+      return;
+    }
+    if(!liveData||productReadFailed||productRead)return;
+    if(storedProducts){
+      if(!productSyncPending)loadProductNotice();
+      return;
+    }
+    loadProductCatalog();
   });
   H.page(base+'rewards',(path,q)=>catalog('rewards',q));
 
@@ -537,7 +561,7 @@
         const setup=H.setup?.capture('products');
         const result=await catalogRequest({action:'import',revision:catalogReview.revision,productIds});
         catalogReview=null;
-        storedProducts=null;
+        resetProductCatalogRead();
         H.close();
         const returned=result.count>0&&await H.setup?.complete('products',undefined,setup);
         if(!returned){

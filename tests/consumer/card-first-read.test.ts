@@ -379,3 +379,16 @@ it.each([false,true])("limits local product placements to the card store, preser
     expect(page.data.initialHeroImage).toBeUndefined();
   } finally {vi.unstubAllEnvs();}
 });
+
+it.each([
+  ['dtc', 'https://qa-shop.myshopify.com/collections/all?ref=card#more', 'https://shop.example/collections/all?ref=card#more'],
+  ['dtc', 'http://qa-shop.myshopify.com/', 'https://shop.example/'],
+  ['dtc', 'https://independent.example/', 'https://independent.example/'],
+  ['dtc', 'https://old-shop.myshopify.com/', 'https://old-shop.myshopify.com/'],
+  ['amazon', 'https://qa-shop.myshopify.com/', 'https://qa-shop.myshopify.com/'],
+])('uses the same verified public storefront for the More title on %s (%s)', async (channel, websiteUrl, expected) => {
+  const storefront = { domain: 'qa-shop.myshopify.com', origin: 'https://shop.example' };
+  rpc.mockResolvedValue({data:{card:{...card,channel},home:{...home,channel,storefront,campaignIds:['matched']},
+    presentation:{...presentation,appearance:{...presentation.appearance,websiteUrl}}},error:null});
+  expect((await read()).data.appearance.websiteUrl).toBe(expected);
+});

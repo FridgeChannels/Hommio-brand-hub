@@ -83,7 +83,7 @@
   async function formalRequest(suffix='', payload, query='') {
     const url=formalUrl(suffix)+query;
     const initial=!payload&&(!suffix||suffix==='/imports')?window.takeInitialBrandRead?.(url):null;
-    const response=(initial&&await initial)||await fetch(url,{
+    const response=!payload&&suffix==='/imports'?await H.readWithRetry(url,initial):(initial&&await initial)||await fetch(url,{
       credentials:'same-origin',cache:'no-store',
       ...(payload?{method:'POST',headers:{'Content-Type':'application/json',...H.setup?.headers('coupons')},body:JSON.stringify(payload)}:{})
     });
