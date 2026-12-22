@@ -590,3 +590,94 @@ test('detached Toki keeps Coupons and Shopify sync reachable without enabling ne
     }
   } finally {await browser.close();}
 });
+
+test('integration health and earning sync distinguish local settings from Toki drift',async()=>{
+  const browser=await chromium.launch({executablePath:process.env.HUB_CHROME_PATH,channel:process.env.HUB_CHROME_CHANNEL});
+  try {
+    const page=await browser.newPage();
+    await installFixtureShell(page);
+    page.setDefaultTimeout(3000);
+    let syncedAt='2026-12-21T12:00:00Z';
+    const providers={
+      shopify:{status:'connected'},toki:{status:'connected',syncedAt},
+      klaviyo:{status:'refresh_required',syncStatus:'authorization',syncedAt}
+    };
+    await page.route('**/api/admin/setup-status?**',route=>route.fulfill({json:{
+      channel:'dtc',providers,canWrite:true,store:'connected',tasks:{loyalty:{configured:true}}
+    }}));
+    await page.route('**/api/admin/integration-status?**',route=>route.fulfill({json:{channel:'dtc',providers}}));
+    await page.route('**/api/toki/settings',route=>{
+      if(route.request().method()==='POST'){
+        assert.deepEqual(route.request().postDataJSON(),{action:'sync-memberships'});
+        syncedAt='2026-12-22T12:00:00Z';
+        return route.fulfill({json:{count:3,syncedAt}});
+      }
+      return route.fulfill({json:{connected:true,usesOAuth:true,syncedAt,shop:'tea.myshopify.com',callbackUrl:origin+'/api/toki/oauth/callback'}});
+    });
+    await page.route('**/api/admin/points?**',route=>{
+      const scope=new URL(route.request().url()).searchParams.get('scope');
+      return route.fulfill({json:scope==='toki-sync'?{rules:{open_card:'drift'}}:{
+        channel:'dtc',available:true,balanceSource:'toki',tokiConnected:true,shopifyConnected:true,
+        actions:[{key:'open_card',label:'Open card',enabled:true,configured:true,points:15,writable:true,tokiSync:'ready'},
+          {key:'monthly_nfc_goal',label:'Monthly goal',configured:false,enabled:false,points:null,writable:true}]
+      }});
+    });
+    const go=path=>page.goto(origin+'/brand/'+path+'?channel=dtc',{waitUntil:'domcontentloaded'});
+    const times={};
+    await go('settings/integrations');
+    await page.locator('[data-provider-card=klaviyo]').getByText('Needs attention',{exact:true}).waitFor();
+    const time=page.locator('[data-provider-card=toki] [data-integration-sync]');
+    await time.waitFor();
+    assert.notEqual(await time.innerText(),'—');
+    times.overviewDirect=await painted(time);
+    const loyalty=page.getByRole('link',{name:'Loyalty Integration'});
+    await recordClick(loyalty);
+    await loyalty.click();
+    const sync=page.getByRole('button',{name:'Sync membership levels'});
+    await sync.waitFor();
+    const displayed=page.locator('[data-toki-connection-card] [data-integration-sync]');
+    times.tokiClick=await elapsedSinceClick(page,displayed);
+    const before=await displayed.innerText();
+    await page.getByText(/Regenerating it immediately invalidates the previous secret/).waitFor();
+    await sync.click();
+    await page.getByText('Membership levels synced: 3.',{exact:true}).waitFor();
+    assert.notEqual(await displayed.innerText(),before);
+    const saved=await displayed.innerText();
+    await page.reload();
+    await sync.waitFor();
+    assert.equal(await displayed.innerText(),saved);
+    times.tokiDirect=await painted(displayed);
+    await go('resources/points');
+    await page.getByRole('columnheader',{name:/Toki sync/}).waitFor();
+    await page.getByText('Not configured',{exact:true}).first().waitFor();
+    const points=page.getByRole('row').filter({hasText:'Open card'}).getByText('+15',{exact:true});
+    times.pointsDirect=await painted(points);
+    await page.getByRole('button',{name:'Check Toki sync'}).click();
+    const row=page.getByRole('row').filter({hasText:'Open card'});
+    await row.getByText('Out of sync',{exact:true}).waitFor();
+    await row.getByText('Active',{exact:true}).waitFor();
+    await row.getByText('+15',{exact:true}).waitFor();
+    const integrations=page.getByRole('link',{name:'Integrations',exact:true}).first();
+    await recordClick(integrations);await integrations.click();
+    await page.locator('[data-provider-card=klaviyo]').getByText('Needs attention',{exact:true}).waitFor();
+    times.overviewClick=await elapsedSinceClick(page,time);
+    const back=page.getByRole('link',{name:'Points',exact:true}).first();
+    await recordClick(back);await back.click();
+    times.pointsClick=await elapsedSinceClick(page,points);
+    console.log(times);
+    assert.ok(Object.values(times).every(ms=>ms>0&&ms<1000));
+    for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1280,1.5]]){
+      await page.evaluate(zoom=>document.body.style.zoom=zoom,zoom);
+      await page.setViewportSize({width,height:900});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    }
+    await page.route('**/api/brand-config?**',route=>route.fulfill({json:{klaviyo:{
+      hasOAuthToken:true,oauthAppConfigured:true,segmentDirectory:{status:'authorization',syncedAt}
+    }}}));
+    await page.route('**/api/klaviyo/oauth/start',route=>route.fulfill({json:{authorizeUrl:'https://www.klaviyo.com/oauth/authorize?state=test'}}));
+    await page.route('https://www.klaviyo.com/**',route=>route.fulfill({body:'Test authorization'}));
+    await go('settings/integrations/klaviyo');
+    await page.getByRole('button',{name:'Reconnect Klaviyo',exact:true}).click();
+    await page.waitForURL('https://www.klaviyo.com/oauth/authorize?state=test');
+  } finally {await browser.close();}
+});

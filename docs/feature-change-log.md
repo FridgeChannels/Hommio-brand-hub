@@ -7259,3 +7259,16 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 
 ### 2026-12-22 · Git main 合入复验
 - 合入远端 6430b02 Shopify 首读恢复与公开店铺链接修复，保留 Round 3、个人时区、Community 可见性及 Coupon 领取方式的本机成果。品牌后台类型检查、五份 Vitest 91/91、Community 注册卡/全卡预览 3/3 及 Coupon 导入、规则、引导与超时恢复浏览器 4/4 通过。Consumer 基于 main 66d69af 合入对应改动，保留已存在的嵌入式 Quikr 导航规则；类型检查通过，零分券、注册卡导航、加载与主题等五项通过，Community 综合用例单独复验通过（首条作者冷开/切入 364/65 ms），并发时冷开超出 1 秒；旧 Shopping List 商品链接用例仍在进入 Community 前失败。Consumer Quikr 开发分支未提交工作已暂存。未执行数据库迁移及环境部署。
+
+### 2026-12-22 · F09/F10/F13 会员积分与集成健康
+- 开工。按用户选择的方案 A 分列 Hommio 规则和 Toki 同步状态，核实授权和密钥影响，补齐会员同步时间、Klaviyo 分群异常提示、店铺奖励页与消费者 Rewards 导航。承接 12 月 8 日 Points 已绑定规则及 12 月 17 日共享奖励页，按本次要求调整 Round 3 暂缓的 Klaviyo 状态展示。
+- 规格和红测。development-list.md 与 this-version.md 登记同店状态、积分只读核验和导航。6 份定向 Vitest 86 通过、6 失败，覆盖缺失配置、远端漂移、分群拒绝、总览、同步时间和消费者标识。实店分群已恢复 ready，唯一有效 Toki OAuth 绑定为 833。已创建独立奖励页草稿，核对现用 Horizon 缺少旧主题的 Expanded Wallet。
+- 实现与红测。toki-oauth.ts、toki-binding.ts、admin-integration-status.ts、setup-checklist-live.ts 及设置组件共用会员目录同步时间、分群异常和重连入口。admin-points.ts、toki-activities.ts 与 points.js 分列配置和核验。toki-program.check.cjs 新增场景从失败到通过。消费者 CardLayout.tsx 原底栏在 Chromium 组件测试返回 Coupons，深链接接口原返回 503。consumer-cards.ts 新增首读服务商和轻量查询，消费者经用户明确授权直接更新 main 至 d4c9b96，回读一致，模拟七个导航场景通过。
+- 实店。Shopify VOLTERRA Rewards 草稿 143058338069 和当前 Horizon 专属模板已保存，使用同店 Expanded Wallet 在预览验证登录组件。尚未发布主题、公开页面或写入兑换链接。Klaviyo 08:33 与 08:48 UTC 连续两次分群同步 ready，未断开或重置。Toki 有效 OAuth 绑定仅一条，无需重授权标记，未再次轮换。
+- 边界红测。live-points.test.ts 发现缺映射或旧版本的 ready 会误报成功。核验结果分别改为 drift 和 pending，新增写权限、同店、租约及待核实写入保护测试。10 份测试 119/119。完整浏览器回归发现问卷同步说明须保留，继续复验。同时补登记密钥输入框防误操作提示。
+- 回归。补回 Points 问卷上限提示并在 settings-native.js 增加 Toki 密钥误轮换警告，浏览器先验证缺失，再验证提示和 Klaviyo 重连跳转。只读设置跨店时间红测后，admin-integration-status.ts 的 view=settings 同时校验当前 Shopify 店和 Toki 归属。hommio-schema.md 和 consumer-integration.md 已更新。
+- Chromium 4180 测试数据。总览分群异常及会员时间直达／切入 664／96 ms，Toki 设置同步时间 350／106 ms，Points 已保存分值 347／76 ms。Points 覆盖 809、1280、1440、1920 及 150% 缩放，奖励链接 840、1280、1920。完整 toki-program.check.cjs 10/12 通过，两项旧用例直接查找已折叠的不可用券。对照 HEAD 同样折叠，另用浏览器分别展开已绑定与已断开分组，均可见券码与 Closed to new claims。未修改旧用例和发券逻辑。真实数据首屏耗时待上线验证。
+- 终验。npm test -- tests/dashboard/{integration-status,setup-status-api,live-points,toki-oauth-callback}.test.ts tests/hommio/{toki-activities,toki-credentials,toki-activity-delivery,toki-oauth-program}.test.ts tests/consumer/{card-first-read,toki-wallet-benefits}.test.ts 共 120/120，npm run typecheck 和 git diff --check 通过。只读状态修改后单跑 integration health and earning sync 通过，直达／切入总览 593／79 ms、Toki 333／77 ms、Points 331／60 ms。另测旧 membership-page-read.test.ts 有 5 个场景的测试壳缺少 H.setTokiBinding，未调整旧测试。真实账号再次确认 3 个有效等级，0 条本地积分配置、0 条 Toki 活动映射，Vault 存在对应授权记录，仅查元数据。Shopify 页面仍是草稿，需 Horizon 发布确认。Brand Hub 未提交、未部署。
+- 2026-12-22 · F09/F10/F13 发布。用户授权发布 Horizon、VOLTERRA Rewards 页面和 833 兑换入口，并直接提交 Brand Hub main、部署和实测。已确认当前主主题及页面归属，833 同店授权有效且未设置 URL，远端 main 与本地基线一致。正式环境沿用 EC2 与 Caddy 发布流程。
+- 实店发布。Shopify 确认 Horizon 为 MAIN，专属模板发布成功，无待处理编辑。VOLTERRA Rewards 页面 143058338069 已于 08:56:33 UTC 公开。Shopify 移动端渲染可见三个实际等级、登录按钮与 Toki 钱包登录。仅对 833 同店有效授权且原 URL 为空的行写入 https://shop.hommio.ai/pages/volterra-rewards，回读一致，会员 3 档、Shopify active、Klaviyo 分群 ready。
+- 发布前复验。定向测试 120/120、npm run build 和 npm run typecheck 通过。当前执行机没有指定的本机 SSH 身份文件，EC2 主机名解析失败。公开站点 HTTP 访问受云环境策略限制，未获网络更改批准。应用部署和登录后真实兑换待验证。

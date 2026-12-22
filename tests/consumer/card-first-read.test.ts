@@ -393,3 +393,15 @@ it.each([
     presentation:{...presentation,appearance:{...presentation.appearance,websiteUrl}}},error:null});
   expect((await read()).data.appearance.websiteUrl).toBe(expected);
 });
+
+it("signals Toki navigation on the registered home without an extra wallet lookup", async () => {
+  rpc.mockResolvedValue({data:{card:{...card,toki:true},home,presentation,communityAvailable:false},error:null});
+  expect((await read()).data).toMatchObject({rewardsProvider:"toki"});
+  expect(rpc).toHaveBeenCalledTimes(1);
+});
+
+it("identifies the rewards provider on deep links without loading home or a wallet", async () => {
+  cardContext.mockResolvedValueOnce({ ...card, toki: true });
+  expect(await read("?view=rewards-provider")).toEqual({status:200,data:{sn:card.sn,rewardsProvider:"toki"}});
+  expect(rpc).not.toHaveBeenCalled();
+});

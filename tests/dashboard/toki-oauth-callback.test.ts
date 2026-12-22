@@ -141,3 +141,16 @@ it('reports a revoked refresh grant as needing a new authorization while retaini
   const res=await call('/api/toki/settings');
   expect(JSON.parse(res.end.mock.calls[0][0])).toMatchObject({connected:false,needsReconnect:true,usesOAuth:true,redemptionUrl:'https://brand.example/rewards'});
 });
+
+it('reads the most recent successful membership import including initial OAuth',async()=>{
+  const shop='my-test.myshopify.com';
+  const integration={status:'ready',toki_shop_domain:shop,secret_ref:'HOMMIO_TOKI_OAUTH_826',
+    checked_at:'2026-12-21T01:00:00Z',toki_memberships_synced_at:'2026-12-20T01:00:00Z'};
+  mocks.row.mockImplementation(async (table:string)=>({data:table==='hommio_integration'?integration:{shop_domain:shop}}));
+  const read=async()=>JSON.parse((await call('/api/toki/settings')).end.mock.calls[0][0]);
+  expect((await read()).syncedAt).toBe(integration.checked_at);
+  integration.toki_memberships_synced_at='2026-12-22T04:00:00Z';
+  expect((await read()).syncedAt).toBe(integration.toki_memberships_synced_at);
+  integration.toki_shop_domain='different.myshopify.com';
+  expect((await read()).syncedAt).toBeNull();
+});

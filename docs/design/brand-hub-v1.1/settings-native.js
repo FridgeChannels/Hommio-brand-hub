@@ -8,7 +8,7 @@
   const amazonSources='/api/admin/products?view=amazon-sources&channel=amazon';
   const amazonCatalog='/api/admin/products?view=catalog&channel=amazon';
   const tokiApi='/api/admin/connections';
-  const tokiStatusApi='/api/admin/integration-status?provider=toki&channel=dtc';
+  const tokiStatusApi='/api/admin/integration-status?provider=toki&channel=dtc&view=settings';
   const tokiRewardsApi='/api/toki/settings?view=rewards';
   const disconnectNames={shopify:'Shopify',klaviyo:'Klaviyo',toki:'Toki'};
   const defaultSeller={label:'',marketplaceCode:'US',marketplaceDomain:'amazon.com',marketplaceId:'ATVPDKIKX0DER',sellerId:'',storefrontUrl:'',status:'active'};
@@ -64,7 +64,7 @@
     '<div class="panel-head"><h2>Toki authorization</h2></div><div class="panel-body stack">'+
     '<p>'+H.providerText('Connect your store to show its membership benefits and sync earning activities.')+'</p>'+
     '<dl class="in-facts"><div><dt>Connection</dt><dd data-integration-status aria-live="polite">'+H.badge('Checking…')+'</dd></div>'+
-    '<div><dt>Last sync</dt><dd data-integration-sync>—</dd></div></dl>'+H.settingsEditor('toki')+'</div></section>';
+    '<div><dt>Last membership sync</dt><dd data-integration-sync>—</dd></div></dl>'+H.settingsEditor('toki')+'</div></section>';
 
   function oauthNotice(provider,result=H.ctx.query.get(provider+'_oauth')){
     if(!result)return '';
@@ -208,12 +208,16 @@
   function klaviyoControls(config){
     const klaviyo=config.klaviyo;
     const connected=Boolean(klaviyo?.hasOAuthToken), available=klaviyo?.oauthAppConfigured===true;
-    return controls(authorizationStatus(connected,klaviyo?.tokenExpired)+
+    const reconnect=connected&&klaviyo.segmentDirectory?.status==='authorization';
+    const authorization=reconnect?'<div class="in-config-status" role="status">'+H.badge('Needs attention')+'</div>':
+      authorizationStatus(connected,klaviyo?.tokenExpired);
+    const recover=reconnect&&available?button('Reconnect Klaviyo','klaviyo-connect',{variant:'primary'}):'';
+    return controls(authorization+
       (connected?accountDetails('Account name',klaviyo.accountName,'Account email',klaviyo.maskedAccountEmail):'')+
       (connected?segmentDirectoryStatus(klaviyo.segmentDirectory):'')+
       (klaviyo?.needsReconnectForAccountProfile?'<p class="in-config-status in-config-status-warning">'+H.providerText('Account details are unavailable. Disconnect, then use Connect Klaviyo to authorize again and load account name and email.')+'</p>':'')+
       (!available&&!connected?'<p class="muted">'+H.providerText('The Klaviyo OAuth app is unavailable. Ask your administrator to configure it.')+'</p>':'')+
-      configActions(connectionAction('klaviyo',connected,available)),
+      configActions(recover+connectionAction('klaviyo',connected,available)),
       oauthNotice('klaviyo'),H.ctx.query.get('klaviyo_oauth')!=='success');
   }
   const rewardsField=settings=>field('Customer rewards page','redemptionUrl',settings.redemptionUrl||'',
@@ -279,7 +283,8 @@
       (connected?H.link('View membership levels','/brand/resources/membership'):setup)+
       field('OAuth callback URL','callbackUrl',settings.callbackUrl,'readonly')+
       field('Client ID','clientId','','autocomplete="off"',true)+
-      field('Client Secret','clientSecret','','type="password" autocomplete="new-password"',true)+
+      field('Client Secret','clientSecret','','type="password" autocomplete="new-password" aria-describedby="toki-secret-note"',true)+
+      '<p id="toki-secret-note" class="muted">Use the secret saved for this integration. Regenerating it immediately invalidates the previous secret. Check with the integration owner first.</p>'+
       (connected||settings.needsReconnect?rewardsField(settings):'')+
       '<div class="in-form-actions">'+button(connected||settings.needsReconnect?'Reconnect Toki':'Connect Toki','toki-oauth',{variant:'primary',attrs:{disabled:!store}})+
       (connected?button('Save rewards page','toki-url')+button('Sync membership levels','toki-sync'):'')+
@@ -296,6 +301,7 @@
     const card=root.closest('[data-toki-connection-card]');
     card.querySelector('[data-integration-status]').innerHTML=H.badge(
       settings.needsReconnect?'Reconnect to continue':connected===undefined?'Unknown':connected?'Connected':'Not connected');
+    H.showSyncTime(card,settings.syncedAt);
     if(canWrite)showToki(root,connected,settings);
     else root.innerHTML='<p>Configuration is read only for this account.</p>';
   }
@@ -365,7 +371,7 @@
           const data=await request(tokiStatusApi);
           const status=data.providers?.toki?.status;
           const connected=status==='connected'?true:status==='disconnected'?false:undefined;
-          if(root.isConnected)showTokiConnection(root,connected,false,{needsReconnect:status==='refresh_required'});
+          if(root.isConnected)showTokiConnection(root,connected,false,{needsReconnect:status==='refresh_required',syncedAt:data.providers?.toki?.syncedAt});
           return;
         }
         const data=await request('/api/toki/settings');
@@ -518,6 +524,7 @@
   H.action('native-setting-toki-sync',el=>work(el,async root=>{
     const result=await request('/api/toki/settings','POST',{action:'sync-memberships'});
     if(root.isConnected){
+      if(result.syncedAt)H.showSyncTime(root.closest('[data-toki-connection-card]'),result.syncedAt);
       message(root,'Membership levels synced: '+result.count+'.');
       updateTokiGuide(root,result.count>0?'sync':'');
     }

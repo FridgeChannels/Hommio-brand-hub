@@ -89,6 +89,11 @@ async function matches(config:TokiConfig,shop:string,rule:ActivityRule,activity:
   const credit=rewards?.[0]?.configuration.storeCreditId;
   return credit==null || await defaultCreditId(config,shop,fetcher)===credit;
 }
+export async function checkActivity(config: TokiConfig, shop: string, rule: ActivityRule, id: string, fetcher: Fetcher = fetch) {
+  const activity = await readActivity(config, shop, id, fetcher);
+  return matches(config, shop, rule, activity, fetcher);
+}
+
 async function findActivity(config:TokiConfig,shop:string,alias:string,fetcher:Fetcher) {
   const seen=new Set<string>(); let after:string|null=null, found:string|null=null;
   do {

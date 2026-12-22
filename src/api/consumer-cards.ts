@@ -104,7 +104,8 @@ async function sendRegisteredHome(res: ServerResponse, card: CardContext, model:
     const campaignId = source && model.bannerCampaignIds?.[delivered.indexOf(source)];
     return campaignId && uuid.test(campaignId) ? {...banner,campaignId} : banner;
   }) : page.banners;
-  json(res, 200, { sn: card.sn, outboundPolicy: 1, ...page, communityAvailable, banners:published, ...(commerce && {commerce}), ...(initialHeroImage && { initialHeroImage }),
+  json(res, 200, { sn: card.sn, outboundPolicy: 1, ...page, communityAvailable, banners:published,
+    ...(card.channel === "dtc" && { rewardsProvider: card.toki ? "toki" : "hommio" }), ...(commerce && {commerce}), ...(initialHeroImage && { initialHeroImage }),
     ...(typeof hasReadyCoupon === "boolean" && { hasReadyCoupon }) });
 }
 
@@ -337,6 +338,12 @@ export async function handleConsumerCards(
           return true;
         }
       }
+    }
+    if (action === "home" && req.method === "GET" && url.searchParams.get("view") === "rewards-provider") {
+      const card = await cardContext(sn);
+      if (card?.channel !== "dtc") errorJson(res, 404, "Rewards are unavailable on this card.");
+      else json(res, 200, { sn, rewardsProvider: card.toki ? "toki" : "hommio" });
+      return true;
     }
     const wantsHero = action === "home" && req.headers?.["x-hommio-hero"] === "inline";
     const homeWithHero = wantsHero ? await readCardPage<CardHomeRead>("hommio_card_home_with_hero", sn) : undefined;

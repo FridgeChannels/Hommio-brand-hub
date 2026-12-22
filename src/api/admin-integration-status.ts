@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { hasSecret, klaviyoOauthTokenRef } from "../clients/secrets.client.js";
-import { isTokiBound } from "../integrations/toki-binding.js";
+import { isTokiBound, membershipSyncTime } from "../integrations/toki-binding.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import type { CustomerShopifyConfig } from "../coupons/coupon.types.js";
 import { AuthError } from "../lib/auth/errors.js";
@@ -22,6 +22,8 @@ interface ConnectionFact {
   account?: string;
   configured?: boolean;
   canConnect?: boolean;
+  syncStatus?: string;
+  syncedAt?: string | null;
 }
 
 type ShopifyProfile = Pick<CustomerShopifyConfig, "shop_domain" | "status" | "access_token_ref">;
@@ -77,19 +79,34 @@ export async function readKlaviyoConnection(customerId: number): Promise<Connect
   const connected = config && await hasSecret(config.oauth_token_ref ?? klaviyoOauthTokenRef(customerId));
   if (!connected) return { status: "disconnected", account: "", ...(getKlaviyoOAuthApp(customerId) ? { canConnect: true } : {}) };
   const expired = config.token_expires_at && Date.parse(config.token_expires_at) <= Date.now();
-  return { status: expired ? "refresh_required" : "connected", account: config.account_name ?? "" };
+  const syncStatus = config.segment_sync_status;
+  return {
+    status: expired || syncStatus === "authorization" ? "refresh_required" : "connected",
+    account: config.account_name ?? "",
+    ...(syncStatus && { syncStatus, syncedAt: config.segment_synced_at ?? null }),
+  };
 }
 
 async function toki(customerId: number,withShop=false): Promise<ConnectionFact> {
   const read = (columns: string) => getSupabase().from("hommio_integration").select(columns)
-    .eq("customer_id", customerId).eq("provider", "toki").maybeSingle<{status:string;secret_ref:string|null;toki_shop_domain:string|null;toki_reauthorization_required?:boolean}>();
-  let result = await read("status,secret_ref,toki_shop_domain,toki_reauthorization_required");
+    .eq("customer_id", customerId).eq("provider", "toki").maybeSingle<{status:string;secret_ref:string|null;toki_shop_domain:string|null;toki_reauthorization_required?:boolean;checked_at?:string|null;toki_memberships_synced_at?:string|null}>();
+  let result = await read("status,secret_ref,toki_shop_domain,toki_reauthorization_required,checked_at,toki_memberships_synced_at");
   if (result.error && ["42703", "PGRST204"].includes(result.error.code)) result = await read("status,secret_ref,toki_shop_domain");
   if (result.error) throw result.error;
   const data = result.data;
   if (!isTokiBound(data)) return { status: "disconnected" };
-  return { status: data?.toki_reauthorization_required ? "refresh_required" : "connected",
+  const syncedAt = withShop && data && membershipSyncTime(data,customerId);
+  return { ...(syncedAt && {syncedAt}), status: data?.toki_reauthorization_required ? "refresh_required" : "connected",
     ...(withShop && data?.toki_shop_domain ? {shop:data.toki_shop_domain} : {}) };
+}
+
+async function readTokiSettingsStatus(customerId: number): Promise<ConnectionFact> {
+  const [profile, fact] = await Promise.all([readShopifyProfile(customerId), toki(customerId, true)]);
+  if (fact.status === "disconnected") return fact;
+  if (!fact.shop || profile?.status !== "active" || profile.shop_domain?.trim().toLowerCase() !== fact.shop.toLowerCase()) {
+    return { status: "refresh_required" };
+  }
+  return { status: fact.status, syncedAt: fact.syncedAt ?? null };
 }
 
 async function readMembershipStatus(customerId: number) {
@@ -160,7 +177,8 @@ export async function handleIntegrationStatus(req: IncomingMessage, res: ServerR
 
     const facts = await Promise.all(selected.map(async id => {
       try {
-        return [id, await readers[id](customerId)] as const;
+        const reader = id === "toki" && url.searchParams.get("view") === "settings" ? readTokiSettingsStatus : readers[id];
+        return [id, await reader(customerId)] as const;
       } catch {
         return [id, { status: "unknown" }] as const;
       }

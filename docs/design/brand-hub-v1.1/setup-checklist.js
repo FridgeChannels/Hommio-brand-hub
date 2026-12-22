@@ -523,12 +523,15 @@
         H.setIntegrationCardActions(card,preferenceError?.status===401?H.settingsSignIn():retry);
         continue;
       }
-      const state=configured?'Connected':'Not connected';
+      const health=preferences.providers?.toki;
+      H.showSyncTime(card,health?.syncedAt);
+      const reconnect=health?.status==='refresh_required';
+      const state=reconnect?'Needs attention':configured?'Connected':'Not connected';
       status.innerHTML=badge(unavailable?'Could not verify':state);
       if(!preferences.canWrite){H.setIntegrationCardActions(card,unavailable?retry:'');continue;}
       const choice=(name,value)=>button(name,'setup-choice',{attrs:{'data-task':id,'data-value':String(value),'aria-label':name+' '+label(id)}});
       const path=card.querySelector('.in-provider-title').getAttribute('href');
-      const setupLabel=configured?'Loyalty settings':'Connect Toki';
+      const setupLabel=reconnect?'Reconnect Toki':configured?'Loyalty settings':'Connect Toki';
       H.setIntegrationCardActions(card,H.actionMenu(label(id),link(setupLabel,path),
         needsShopify?link('Shopify settings',integrations+'/shopify',{provider:'shopify'}):'',
         id==='loyalty'&&configured?H.button('Disconnect','native-setting-disconnect',{variant:'danger',attrs:{'data-provider':'toki'}}):'',

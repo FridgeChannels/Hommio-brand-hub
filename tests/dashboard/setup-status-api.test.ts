@@ -33,7 +33,7 @@ const db = createClient("http://localhost:54321", "test-key", { global: { fetch:
     const withoutAmazon = url.searchParams.get("amazon") === "is.null";
     return Response.json(withoutAmazon ? [{ id: 1 }] : []);
   }
-  if (integrationCards && table === "hommio_integration") return Response.json({ status: "ready", toki_shop_domain: "shop.example", secret_ref: "toki-fixture" });
+  if (integrationCards && table === "hommio_integration") return Response.json({ status: "ready", toki_shop_domain: "shop.example", secret_ref: "toki-fixture", toki_reauthorization_required: true, toki_memberships_synced_at:"2026-12-20T03:00:00Z" });
   if (integrationCards && table === "hommio_content_block") return Response.json([{ block_type: "brand_setup_applicability", payload: { task: "loyalty", applicable: false } }]);
   if (integrationCards && table === "hommio_quikr_link") return Response.json([{ shortcut: "subscription", title: "My subscription", url: subscriptionUrl }]);
   if (guidedStartsAt && table === "hommio_content_block" && url.searchParams.get("id") === "eq." + guidedToken) {
@@ -111,7 +111,8 @@ it("reads DTC providers and checklist preferences together, shares Shopify verif
     auth.mockResolvedValueOnce({ customer: { id: 71, status: 2 }, authUser: { id: "brand-owner" } });
     const result = await read("dtc", "&view=checklist&scope=preferences");
     expect(result).toMatchObject({ code: 200, body: { channel: "dtc", canWrite: false,
-      providers: { shopify: { status: "connected" }, klaviyo: { status: "disconnected" } },
+      providers: { shopify: { status: "connected" }, klaviyo: { status: "disconnected" },
+        toki: { status:"refresh_required", syncedAt:"2026-12-20T03:00:00Z" } },
       tasks: {
         subscription: { applicable: true, complete: true, status: "Configured" },
         loyalty: { applicable: false, configured: true, complete: false, status: "Not Applicable" },

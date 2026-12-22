@@ -269,3 +269,63 @@ it("returns shopping limits without waiting on a hidden purchase check for the e
   expect(full.result.actions).toContainEqual(expect.objectContaining({key:"purchase_completed"}));
   expect(hits.some(url=>url.pathname.endsWith("/hommio_purchase_ready"))).toBe(true);
 });
+
+it("distinguishes missing Toki earning settings from saved rules",async()=>{
+  tokiBound=true;
+  tapActionsMigrated=true;
+  expect((await read("dtc","GET",{},"earning")).result.actions).toEqual(expect.arrayContaining([
+    expect.objectContaining({key:"open_card",configured:true}),
+    expect.objectContaining({key:"monthly_nfc_goal",configured:false,enabled:false}),
+  ]));
+});
+
+const syncMocks = vi.hoisted(() => ({ check:vi.fn(), token:vi.fn(), queue:vi.fn() }));
+vi.mock("../../src/integrations/toki-activities.js", () => ({checkActivity:syncMocks.check}));
+vi.mock("../../src/integrations/toki-credentials.js", () => ({resolveTokiSecret:syncMocks.token}));
+vi.mock("../../src/integrations/toki-activity-delivery.js", () => ({requestTokiRuleSync:syncMocks.queue}));
+function mockSyncStore(activeShop = "qa.myshopify.com") {
+  mocks.db.mockReturnValue(createClient("https://testing.supabase.co","test",{global:{fetch:async(input,init)=>{
+    const url=new URL(String(input));
+    hits.push(url);
+    expect(url.searchParams.get("customer_id")).toBe("eq.824");
+    if(url.pathname.endsWith("/customer_shopify_config"))return Response.json([{shop_domain:activeShop,access_token_ref:"stored"}]);
+    if(url.pathname.endsWith("/hommio_integration"))return Response.json([{status:"ready",secret_ref:"ref",toki_shop_domain:"qa.myshopify.com"}]);
+    expect(url.pathname).toMatch(/hommio_toki_activity_rule$/);
+    expect(url.searchParams.get("shop_domain")).toBe("eq.qa.myshopify.com");
+    if(init?.method==="PATCH"){
+      writes.push(JSON.parse(String(init.body)));
+      return Response.json({id:"mapping"});
+    }
+    const ready={sync_status:"ready",version:2,synced_version:2,desired:{enabled:true}};
+    return Response.json([
+      {...ready,id:"local",rule_key:"open_card",external_id:"external"},
+      {...ready,id:"missing",rule_key:"monthly_nfc_goal",external_id:null},
+      {...ready,id:"older",rule_key:"first_nfc_tap",external_id:"old",synced_version:1},
+      {...ready,id:"retry",rule_key:"complete_recipe",sync_status:"retry"}
+    ]);
+  }}}));
+}
+it("only checks current store mappings and cannot claim a missing or stale rule is synced",async()=>{
+  mockSyncStore();
+  syncMocks.token.mockResolvedValue("fixture");
+  syncMocks.check.mockResolvedValue(false);
+  expect(await read("dtc","GET",{},"toki-sync")).toMatchObject({status:200,result:{rules:{
+    open_card:"drift",monthly_nfc_goal:"drift",first_nfc_tap:"pending",complete_recipe:"retry"
+  }}});
+  expect(syncMocks.check).toHaveBeenCalledExactlyOnceWith(expect.anything(),"qa.myshopify.com",{enabled:true,alias:"hommio-local"},"external");
+  expect(writes).toEqual([]);
+  mockSyncStore("other.myshopify.com");
+  expect(await read("dtc","GET",{},"toki-sync")).toEqual({status:200,result:{reconnect:true}});
+  expect(syncMocks.token).toHaveBeenCalledTimes(1);
+});
+it("requires write permission and only expedites unleased retry jobs without an uncertain write",async()=>{
+  mockSyncStore();
+  const retry=()=>read("dtc","POST",{action:"retry-toki",key:"open_card"});
+  mocks.writable.mockRejectedValueOnce(new AuthError("Read only",403));
+  expect((await retry()).status).toBe(403);
+  expect(hits).toEqual([]);
+  expect(await retry()).toEqual({status:200,result:{queued:true}});
+  expect(Object.fromEntries(hits.at(-1)!.searchParams)).toMatchObject({rule_key:"eq.open_card",sync_status:"eq.retry",lease:"is.null",attempted_version:"is.null"});
+  expect(writes).toEqual([{sync_status:"pending",next_at:expect.any(String)}]);
+  expect(syncMocks.queue).toHaveBeenCalledWith(824);
+});

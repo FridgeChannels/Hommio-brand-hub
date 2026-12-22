@@ -3,7 +3,7 @@ import { AMAZON_AUTHORIZED_CATALOG, SHOPIFY_PRODUCT_SEED } from "../brand-consol
 import { hasSecret } from "../clients/secrets.client.js";
 import { vaultHasSecret } from "../clients/vault.client.js";
 import { getSupabase } from "../clients/supabase.client.js";
-import { isTokiBound } from "../integrations/toki-binding.js";
+import { isTokiBound, membershipSyncTime } from "../integrations/toki-binding.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { deriveConditionalTasks, deriveSetupChecklist, parseSetupTask, type ChecklistFacts, type SetupTask } from "../hommio/setup-checklist.js";
 import type { CurrentCustomer } from "../lib/auth/types.js";
@@ -163,7 +163,7 @@ async function readRepurchase(customerId: number, channel: Channel, storeRead: P
 }
 
 async function loyaltyStatus(customerId: number) {
-  return checked(await getSupabase().from("hommio_integration").select("status,toki_shop_domain,secret_ref")
+  return checked(await getSupabase().from("hommio_integration").select("status,toki_shop_domain,secret_ref,toki_reauthorization_required,toki_memberships_synced_at,checked_at")
     .eq("customer_id", customerId).eq("provider", "toki").maybeSingle().retry(false));
 }
 
@@ -186,7 +186,13 @@ async function readConditionalConfiguration(customerId: number, storeRead: Promi
   const unavailable: SetupTask[] = [];
   if (subscription === null) unavailable.push("subscription");
   if (!integration || (loyaltyReady && !store) || credentialExists === null) unavailable.push("loyalty");
-  return { subscription, loyalty, loyaltyReady, tokiBound: isTokiBound(toki), unavailable };
+  const tokiHealth = {
+    status: !integration || credentialExists === null ? "unknown"
+      : !isTokiBound(toki) ? "disconnected"
+      : !loyalty || toki?.toki_reauthorization_required ? "refresh_required" : "connected",
+    syncedAt: sameShop && toki && isTokiBound(toki) ? membershipSyncTime(toki, customerId) : null,
+  };
+  return { subscription, loyalty, loyaltyReady, tokiBound: isTokiBound(toki), unavailable, tokiHealth };
 }
 
 function draftBatchIds(draft: Record<string, unknown>) {
@@ -343,7 +349,7 @@ export async function handleSetupChecklist(req: IncomingMessage, res: ServerResp
     return json(res, 200, await result(view));
   }
   const conditionalRead = channel === "dtc" ? readConditionalConfiguration(customerId, storeRead) :
-    Promise.resolve({ subscription: false, loyalty: false, loyaltyReady: false, tokiBound: false, unavailable: [] as SetupTask[] });
+    Promise.resolve({ subscription: false, loyalty: false, loyaltyReady: false, tokiBound: false, unavailable: [] as SetupTask[], tokiHealth: undefined });
   if (url.searchParams.get("scope") === "preferences") {
     const [store, configuration, progress, klaviyo] = await Promise.all([
       storeRead, conditionalRead, read(readSetupProgress(customerId, channel, "preferences")),
@@ -353,7 +359,8 @@ export async function handleSetupChecklist(req: IncomingMessage, res: ServerResp
     const tasks = choices ? deriveConditionalTasks({ ...configuration, store: store?.state ?? "attention",
       choices: { ...choices, loyalty: choices.loyalty ?? (configuration.loyaltyReady ? true : null) } }) : null;
     const providers = channel === "dtc" ? {
-      shopify: { status: store ? store.state === "connected" ? "connected" : "disconnected" : "unknown", shop: store?.shop },
+      shopify: { status: store?.state === "attention" ? "refresh_required" : store?.state ?? "unknown", shop: store?.shop },
+      toki: configuration.tokiHealth,
       klaviyo: klaviyo ?? { status: "unknown" },
     } : undefined;
     return json(res, 200, { channel, choices, canWrite, store: store?.state ?? null, tasks, providers });

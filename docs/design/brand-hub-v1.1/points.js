@@ -23,7 +23,7 @@
     connect_shopify:'First successful shopper connection per card',
   };
   const tokiSyncLabels = {
-    ready:'Synced with Toki',pending:'Waiting for Toki sync',syncing:'Syncing with Toki',retry:'Toki sync will retry',
+    drift:'Out of sync',unknown:'Could not verify',ready:'Synced with Toki',pending:'Waiting for Toki sync',syncing:'Syncing with Toki',retry:'Toki sync will retry',
     verify:'Checking the previous Toki update',
     unsupported:'Check survey rewards. The maximum points must be a multiple of the points per completed survey.',
   };
@@ -104,7 +104,7 @@
       // Keep saved purchase rules out of the editor until purchase attribution is available.
       'resource-points':(livePoints.actions??[]).filter(action=>action.key!=='first_subscription'&&action.key!=='purchase_completed')
         .map(action=>({id:action.key,actionKey:action.key,name:action.label,value:action.points,
-        enabled:action.enabled,tokiSync:action.tokiSync??null,maxCompletionsPerDay:action.maxCompletionsPerDay??null,writable:action.writable&&(liveCanEdit||!H.readWorkspaceAccount),unavailableReason:action.unavailableReason,mockFields:[]})),
+        enabled:action.enabled,configured:action.configured,tokiSync:action.tokiSync??null,maxCompletionsPerDay:action.maxCompletionsPerDay??null,writable:action.writable&&(liveCanEdit||!H.readWorkspaceAccount),unavailableReason:action.unavailableReason,mockFields:[]})),
       'action-caps':Object.fromEntries((livePoints.actions??[]).map(action=>[action.key,{cap:action.maxPoints}])),
       'survey-earning':{scope:'all',surveyIds:[],overrides:{}},
       'coupon-unlocks':redemptionRules(),
@@ -166,7 +166,7 @@
 
   const dirty = () => !same(draft,initial);
   const providerSettingsPath = provider => '/brand/settings/integrations?provider='+provider+'&returnTo='+encodeURIComponent(route);
-  const tokiConnectionReady = () => hostedPoints && draft.mode===loyalty && livePoints?.tokiConnected && livePoints.shopifyConnected;
+  const tokiConnectionReady = () => hostedPoints && draft.mode===loyalty && livePoints?.tokiConnected && !livePoints.needsReconnect && livePoints.shopifyConnected;
   function updateStatus() {
     const status = byId('points-status');
     if(!status || !draft) return;
@@ -177,7 +177,7 @@
       const configured=initial.rules.length>0 || initial.actions.some(row=>
         row.enabled || row.value!=null || row.maxCompletionsPerDay!=null || initial.caps[row.id]?.cap!=null);
       const configurationStatus=badge(pending?(direct?'Unsaved changes':'Changes pending publication'):configured?'Saved configuration':'No rules configured');
-      const providerStatus=tokiBound()?H.providerConnectedLink('Toki',providerSettingsPath('toki')):'';
+      const providerStatus=livePoints?.needsReconnect?link('Reconnect Toki','/brand/settings/integrations/toki'):tokiBound()?H.providerConnectedLink('Toki',providerSettingsPath('toki')):'';
       status.innerHTML=providerStatus+(!providerStatus||pending?configurationStatus:'');
       if(draft.mode===loyalty&&livePoints?.eventsToReview>0){
         const count=livePoints.eventsToReview;
@@ -211,13 +211,14 @@
 
   function providerDetails() {
     if(draft.mode!==loyalty || tokiConnectionReady()) return '';
+    const reconnect = hostedPoints && livePoints.needsReconnect;
     const toki = hostedPoints?livePoints.tokiConnected:H.connected('toki'), shopify = hostedPoints?livePoints.shopifyConnected:H.connected('shopify');
     const connection = (provider,label) => link(label,providerSettingsPath(provider),{provider});
-    return '<div class="points-provider"><div><strong>'+H.providerText('Toki')+'</strong> '+badge(toki?'Connected':'Disconnected')+' '+
+    return '<div class="points-provider"><div><strong>'+H.providerText('Toki')+'</strong> '+badge(reconnect?'Needs attention':toki?'Connected':'Disconnected')+' '+
       (hostedPoints?'':H.mockTag('Sample integration status.'))+'</div><p>'+ H.providerText(shopify
         ? 'Members are matched by their signed-in Shopify account.'
         : 'Connect Shopify to identify signed-in members.')+'</p><div class="points-buttons">'+
-      connection('toki',toki?'Manage Toki connection':'Connect Toki')+(!shopify?connection('shopify','Connect Shopify'):'')+'</div></div>';
+      connection('toki',reconnect?'Reconnect Toki':toki?'Manage Toki connection':'Connect Toki')+(!shopify?connection('shopify','Connect Shopify'):'')+'</div></div>';
   }
 
   function section(title, body, id='') {
@@ -318,6 +319,14 @@
       (surveyEditorOpen()?'<p class="muted">Leave points blank for no reward.</p>':'')+'</div>'+body+'</section>';
   }
 
+  function syncCell(row) {
+    if(!tokiConnectionReady())return 'Reconnect required';
+    if(row.tokiSync==='retry'&&row.writable&&!editingTab){
+      return 'Sync failed '+button('Retry','points-sync-retry',{variant:'link',attrs:{'data-key':row.actionKey}});
+    }
+    return h(tokiSyncLabels[row.tokiSync]||(row.enabled?'Awaiting sync':'—'));
+  }
+
   function directActionRow(row) {
     const survey=isSurvey(row);
     const editing=!survey&&editingTab==='earning'&&row.writable;
@@ -326,7 +335,7 @@
     const info=summary?'<button type="button" class="column-help" aria-label="About '+name+'" aria-description="'+h(summary)+'">'+H.icon('info',13)+'</button>':'';
     const external=/managed (?:in|by) toki/i.test(summary);
     const status=editing?'<input class="points-switch" type="checkbox" role="switch" aria-label="Enable '+name+'" data-input="points-action" data-id="'+h(row.id)+'" data-field="enabled"'+(row.enabled?' checked':'')+'>':
-      survey?'Per survey':external?'Managed by Toki':'<span class="points-rule-indicator'+(row.enabled?' active':'')+'">'+(row.enabled?'Active':'Inactive')+'</span>';
+      survey?'Per survey':external?'Managed by Toki':tokiProgram()&&row.configured===false?'Not configured':'<span class="points-rule-indicator'+(row.enabled?' active':'')+'">'+(row.enabled?'Active':'Inactive')+'</span>';
     const input=(field,label,placeholder='')=>amount('res-'+field+'-'+row.id,row[field],label+' for '+row.name,
       'data-input="points-action" data-id="'+h(row.id)+'" data-field="'+field+'"'+(!row.enabled?' disabled':'')+placeholder);
     const points=survey?surveyPointsLink():editing?input('value','Points'):external?
@@ -338,8 +347,10 @@
         ' placeholder="1" aria-describedby="shopping-limit-default"':row.actionKey==='complete_recipe'?' placeholder="No daily limit"':' placeholder="No limit"')+'<span>/ day</span></span>'+
         (shopping?'<small id="shopping-limit-default" class="muted">Defaults to '+dailyLimitLabel(row.actionKey,null).toLowerCase()+'</small>':row.actionKey==='complete_recipe'?'<small class="muted">'+h(dailyLimitLabel(row.actionKey,null))+'</small>':''):
         h(dailyLimitLabel(row.actionKey,row.maxCompletionsPerDay)));
-    return '<tr class="points-action-row"><td><strong>'+name+'</strong>'+info+actionSyncStatus(row)+
-      '</td><td>'+status+'</td><td>'+points+'</td><td>'+limit+'</td></tr>';
+    const sync=tokiProgram()?'<td data-sync-key="'+h(row.actionKey)+'">'+
+      (survey?actionSyncStatus(row)||'Per survey':external?'Managed by Toki':syncCell(row))+'</td>':'';
+    return '<tr class="points-action-row"><td><strong>'+name+'</strong>'+info+
+      '</td><td>'+status+'</td><td>'+points+'</td><td>'+limit+'</td>'+sync+'</tr>';
   }
 
   function actionRow(row) {
@@ -374,13 +385,14 @@
   function earningRules() {
     if(draft.mode===loyalty && !hostedPoints) return '<p>'+H.providerText('Toki controls earning rates and frequency. Hommio rules are retained for Hommio Points.')+'</p>';
     const direct=directEarningRules();
+    const columns=tokiProgram()?5:4;
     const rows = earningGroups().map(({group,actions},index)=>{
       if(hostedPoints&&group==='Conversion'&&!actions.length)return '';
       const id = 'points-group-'+index;
       return '<tbody class="points-group" data-points-group aria-labelledby="'+id+'"><tr class="points-group-title">'+
-        '<th scope="rowgroup" colspan="4"><h3 id="'+id+'">'+group+'</h3></th></tr>'+
+        '<th scope="rowgroup" colspan="'+columns+'"><h3 id="'+id+'">'+group+'</h3></th></tr>'+
         (actions.length ? actions.map(direct?directActionRow:actionRow).join('') :
-          '<tr class="points-group-empty"><td colspan="4">No supported actions in this dimension.</td></tr>')+'</tbody>';
+          '<tr class="points-group-empty"><td colspan="'+columns+'">No supported actions in this dimension.</td></tr>')+'</tbody>';
     }).join('');
     const intro = hostedPoints
       ? (draft.actions.some(row=>row.writable)
@@ -388,7 +400,7 @@
         : '<p class="muted">Current earning rules for eligible households.</p>')
       : '<p>Configure how many points households earn through different interactions with your brand.</p>'+
         '<p class="muted small">These rules apply to all eligible households.</p>';
-    const description=draft.mode===loyalty?'Set how signed-in members earn points for eligible activity.':'Set how households earn points for eligible activity.';
+    const description=draft.mode===loyalty?'Manage earning rules in Hommio. Saved changes sync to Toki automatically.':'Set how households earn points for eligible activity.';
     const needsEarning=!initial.actions.some(row=>row.enabled&&row.value>0);
     const guidance=direct&&!editingTab&&liveCanEdit&&!surveyRewardsOpen&&canEditEarning()?
       needsEarning?H.guide('Choose how customers earn points. Select Edit rules, turn on an action and enter its points value.'):
@@ -401,6 +413,7 @@
       '<thead><tr>'+H.columnHeaders(direct?[
         ['Action','The shopper activity that can earn points.'],['Status','Whether the earning rule is active.'],
         ['Points','Points awarded for one eligible completion.'],['Earning limit','How often the activity can earn points.'],
+        ...(tokiProgram()?[['Toki sync','Last sync result for this Hommio rule. Check Toki sync to compare its current settings.']]:[]),
       ]:[
         ['Action','The shopper activity that can earn points.'],
         ['Enabled','Whether this action currently earns points.'],
@@ -527,7 +540,8 @@
 
   function hostedRules(query) {
     if(tokiProgram())return '<section class="panel points-section" id="points-panel-earning" aria-labelledby="points-earning-heading">'+
-      '<div class="panel-head"><h2 id="points-earning-heading">Points Earning Rules</h2></div>'+
+      '<div class="panel-head"><h2 id="points-earning-heading">Points Earning Rules</h2>'+
+      (tokiConnectionReady()&&!editingTab?button('Check Toki sync','points-check-sync',{variant:'secondary'}):'')+'</div>'+
       '<div class="panel-body" id="points-earning">'+providerDetails()+earningRules()+'</div></section>';
     const selected=selectedTab(query);
     const tabs=pointsTabs.map(({key,label})=>{
@@ -603,6 +617,46 @@
     }
     return response.json();
   }
+  async function checkSync(el,key){
+    const panel=el.closest('#points-panel-earning');
+    if(!panel||editingTab||panel.hasAttribute('aria-busy'))return;
+    panel.setAttribute('aria-busy','true');
+    el.disabled=true;
+    try{
+      if(key){
+        const response=await fetch('/api/admin/points?view=live&channel=dtc',{method:'POST',credentials:'same-origin',
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'retry-toki',key})});
+        if(!response.ok)throw Error();
+      }
+      const result=await readPoints('toki-sync');
+      if(!panel.isConnected||editingTab)return;
+      if(result.reconnect){
+        livePoints.needsReconnect=true;
+        H.render();
+        return;
+      }
+      if(!result.rules)throw Error();
+      for(const cell of panel.querySelectorAll('[data-sync-key]')){
+        const action=cell.dataset.syncKey;
+        if(action==='complete_survey')continue;
+        const row=findAction(action);
+        if(!row || /managed (?:in|by) toki/i.test(row.unavailableReason||''))continue;
+        const value=result.rules[action]??(row.enabled?'drift':null);
+        row.tokiSync=value;
+        initial.actions.find(item=>item.id===action).tokiSync=value;
+        livePoints.actions.find(item=>item.key===action).tokiSync=value;
+        cell.innerHTML=syncCell(row);
+      }
+      H.toast(key?'Toki sync status refreshed.':'Toki rules checked.');
+    }catch{
+      if(panel.isConnected)H.toast('Could not check Toki sync. Try again.');
+    }finally{
+      panel.removeAttribute('aria-busy');
+      el.disabled=false;
+    }
+  }
+  H.action('points-check-sync',el=>checkSync(el));
+  H.action('points-sync-retry',el=>checkSync(el,el.dataset.key));
   const readSurveyRewards = () => surveyRewardsRead ??= readPoints('survey-rewards');
   H.afterRender(({path})=>{
     if(surveySyncTimer)clearTimeout(surveySyncTimer);
@@ -850,7 +904,7 @@
         actions:livePoints.actions?.map(row=>{
           const change=updatedActions.get(row.key);
           return change?{...row,points:change.points,enabled:change.enabled,maxCompletionsPerDay:change.maxCompletionsPerDay,
-            ...(toki?{tokiSync:result.tokiSync??'pending'}:{})}:row;
+            ...(toki?{configured:true,tokiSync:result.tokiSync??'pending'}:{})}:row;
         }),
         coupons:livePoints.coupons?.map(coupon=>updatedThresholds.has(coupon.id)?{...coupon,enabled:true,unlocks:[
           ...coupon.unlocks.filter(rule=>rule.conditionKey!=='points'||rule.audience!=='everyone'),

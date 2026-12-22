@@ -1,3 +1,7 @@
+import { checkActivity, type ActivityRule } from "../integrations/toki-activities.js";
+import { TOKI_API_ORIGIN } from "../integrations/toki-client.js";
+import { resolveTokiSecret } from "../integrations/toki-credentials.js";
+import { getShopifyConfigByCustomerId } from "../repositories/customer-shopify-config.repo.js";
 import { requestTokiRuleSync } from "../integrations/toki-activity-delivery.js";
 import { bindMembershipPremises, shopifyIsBound } from "./membership-premises.js";
 import { isTokiBound } from "../integrations/toki-binding.js";
@@ -67,6 +71,7 @@ export async function handleAdminPointsApi(
       if (req.method === "GET") {
         const scope = url.searchParams.get("scope");
         if (channel === "amazon") json(res, 200, { channel, available: false });
+        else if (scope === "toki-sync") json(res, 200, await checkTokiRules(customerId));
         else if (scope === "survey-rewards") {
           const { data, error } = await getSupabase().rpc("hommio_points_survey_rewards", { p_customer: customerId });
           if (error) throw error;
@@ -75,6 +80,25 @@ export async function handleAdminPointsApi(
       } else if (req.method === "POST" && channel === "dtc") {
         await assertRequestCanWriteConfig(req, res);
         const body = await readJsonBody<Record<string, unknown>>(req, 32_000);
+        if (body.action === "retry-toki") {
+          if (typeof body.key !== "string" || !supportedActions.has(body.key)) {
+            errorJson(res, 400, "Choose an earning rule.");
+            return true;
+          }
+          const connection = await activeTokiStore(customerId);
+          if (!connection) {
+            errorJson(res, 409, "Reconnect Toki for this store.");
+            return true;
+          }
+          const { data, error } = await getSupabase().from("hommio_toki_activity_rule")
+            .update({ next_at: new Date().toISOString(), sync_status: "pending" })
+            .eq("customer_id", customerId).eq("shop_domain", connection.shop).eq("rule_key", body.key)
+            .eq("sync_status", "retry").is("lease", null).is("attempted_version", null).select("id").maybeSingle();
+          if (error) throw error;
+          if (data) requestTokiRuleSync(customerId);
+          json(res, 200, { queued: Boolean(data) });
+          return true;
+        }
         const actions = body.action === "publish-thresholds" ? [] : body.actions;
         const surveyRewards = body.surveyRewards === undefined ? [] : body.surveyRewards;
         if (!["publish", "publish-toki", "publish-thresholds"].includes(String(body.action)) ||
@@ -178,6 +202,47 @@ export async function handleAdminPointsApi(
   }
 }
 
+async function activeTokiStore(customerId: number) {
+  const [store, { data, error }] = await Promise.all([
+    getShopifyConfigByCustomerId(customerId, { activeOnly: true }),
+    getSupabase().from("hommio_integration").select("status,secret_ref,toki_shop_domain,toki_reauthorization_required")
+      .eq("customer_id", customerId).eq("provider", "toki").maybeSingle(),
+  ]);
+  if (error) throw error;
+  const shop = store?.shop_domain?.toLowerCase();
+  if (!shop || !store?.access_token_ref || !isTokiBound(data) || data?.toki_reauthorization_required ||
+      data?.toki_shop_domain !== shop) return null;
+  return { shop, ref: data.secret_ref as string };
+}
+
+async function checkTokiRules(customerId: number) {
+  const connection = await activeTokiStore(customerId);
+  if (!connection) return { reconnect: true };
+  const { shop, ref } = connection;
+  const { data, error } = await getSupabase().from("hommio_toki_activity_rule")
+    .select("id,rule_key,desired,external_id,sync_status,version,synced_version")
+    .eq("customer_id", customerId).eq("shop_domain", shop).in("rule_key", [...supportedActions]);
+  if (error) throw error;
+  const rows = data ?? [];
+  const ready = rows.filter(row => row.sync_status === "ready" && row.external_id && row.version === row.synced_version);
+  const rules = Object.fromEntries(rows.map(row => {
+    if (row.sync_status !== "ready") return [row.rule_key, row.sync_status];
+    if (row.version !== row.synced_version) return [row.rule_key, "pending"];
+    return [row.rule_key, !row.external_id && row.desired?.enabled ? "drift" : "ready"];
+  }));
+  if (!ready.length) return { rules };
+  const config = { apiUrl: TOKI_API_ORIGIN, shopDomain: shop, apiKey: await resolveTokiSecret(customerId, ref) };
+  await Promise.all(ready.map(async row => {
+    const rule: ActivityRule = { ...row.desired, alias: "hommio-" + row.id };
+    try {
+      rules[row.rule_key] = await checkActivity(config, shop, rule, row.external_id) ? "ready" : "drift";
+    } catch {
+      rules[row.rule_key] = "unknown";
+    }
+  }));
+  return { rules };
+}
+
 async function readLiveActionRules(customerId: number) {
   const fields = "action_key,points,max_points,enabled";
   const db = getSupabase();
@@ -216,7 +281,7 @@ async function readPointsCoupons(customerId: number) {
 
 async function readLivePoints(customerId: number, scope: string | null, visibleOnly: boolean) {
   const db = getSupabase();
-  const tokiRead = db.from("hommio_integration").select("status,secret_ref,toki_shop_domain").eq("customer_id", customerId).eq("provider", "toki").maybeSingle()
+  const tokiRead = db.from("hommio_integration").select("status,secret_ref,toki_shop_domain,toki_reauthorization_required").eq("customer_id", customerId).eq("provider", "toki").maybeSingle()
     .then(result => result);
   if (scope === "redemption") {
     const { data, error } = await tokiRead;
@@ -254,10 +319,10 @@ async function readLivePoints(customerId: number, scope: string | null, visibleO
   }));
   return {
     channel: "dtc", available: true, balanceSource: tokiProgram ? "toki" : "hommio", tokiConnected, shopifyConnected,
-    ...(tokiConnected?{eventsToReview:sync?.eventsToReview??0}:{}),
+    ...(tokiConnected?{needsReconnect:toki.data?.toki_reauthorization_required===true,eventsToReview:sync?.eventsToReview??0}:{}),
     actions: [...available.map(({ key, label }) => ({
       key, label: key === "first_nfc_tap" ? firstMagnetTapLabel : label,
-      ...(tokiConnected?{tokiSync:sync?.rules?.[key]??null}:{}), points: configured.get(key)?.points ?? null, maxPoints: configured.get(key)?.max_points ?? null,
+      ...(tokiConnected?{configured:configured.has(key),tokiSync:sync?.rules?.[key]??null}:{}), points: configured.get(key)?.points ?? null, maxPoints: configured.get(key)?.max_points ?? null,
       enabled: configured.get(key)?.enabled === true,
       maxCompletionsPerDay: configured.get(key)?.max_completions_per_day ?? null,
       ...(key === "purchase_completed" && { unavailableReason: tokiProgram ? "Purchase rewards are managed in Toki."

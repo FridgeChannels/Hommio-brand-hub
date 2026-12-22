@@ -661,3 +661,7 @@ Settings 的 `GET /api/admin/for-you?view=products&channel=dtc` 返回已保存�
 [新增事件和核对口径](intelligence/2026-12-21/journey-events.md) 更新上文“首卡未提供加载事件”的本机实现状态。普通与模拟使用同一 observation 结构，时钟和设备沿用现有入口。加载、合格曝光、可见时长和点击分开统计。新增 Quikr 商品结果点击以 turn、ref、访次关联到达。未修改原件或对外授权。未上线。
 
 2026-12-22 · For You 的公开官网。DTC 首页及消费者预览返回的 `appearance.websiteUrl` 若指向同店 `storefront.domain`，使用已核实的 `storefront.origin`，保留原路径、查询参数和锚点。独立品牌官网、无可用主域及 Amazon 保持原值。More 标题继续使用此字段。
+
+### 2026-12-22 · 登记卡 DTC 底栏
+
+GET /api/consumer/cards/:sn 的 DTC 首页返回 rewardsProvider（toki 或 hommio）。直接进入购物清单、社区或 Quikr 且没有同一 SN 的状态时，GET /api/consumer/cards/:sn?view=rewards-provider 只返回 sn 与 rewardsProvider，对不存在或非 DTC 卡返回 404。券包以原有 /records 的 loyalty.provider 为准，包括 guest。Toki 时显示 Rewards，普通 DTC 显示 Coupons，Amazon 不显示。沿用 /p/:sn/coupons 和历史券，切换 SN 不复用上张卡的服务商。消费者实现见 HommioUserExperience main d4c9b96。服务端上线前旧版首页可能仍显示 Coupons。

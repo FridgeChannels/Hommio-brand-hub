@@ -1,3 +1,4 @@
+import { membershipSyncTime } from "../integrations/toki-binding.js";
 import { createHash, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
@@ -80,10 +81,10 @@ export async function handleTokiOAuth(req:IncomingMessage,res:ServerResponse,url
       const rewardsOnly=url.searchParams.get("view")==="rewards";
       const fields="status,toki_shop_domain,toki_redemption_url,toki_reauthorization_required";
       const [integration,store,attempt]=await Promise.all([
-        db.from("hommio_integration").select(rewardsOnly?fields:fields+",secret_ref")
+        db.from("hommio_integration").select(rewardsOnly?fields:fields+",secret_ref,checked_at,toki_memberships_synced_at")
           .eq("customer_id",customer).eq("provider","toki").maybeSingle<{
             status:string; toki_shop_domain:string|null; toki_redemption_url:string|null;
-            toki_reauthorization_required:boolean; secret_ref?:string|null;
+            toki_reauthorization_required:boolean; secret_ref?:string|null; checked_at?:string|null; toki_memberships_synced_at?:string|null;
           }>(),
         db.from("customer_shopify_config").select("shop_domain").eq("customer_id",customer).eq("status","active").maybeSingle(),
         rewardsOnly?null:db.from("hommio_toki_oauth").select("shop_domain,last_result,consumed").eq("customer_id",customer).maybeSingle(),
@@ -105,6 +106,7 @@ export async function handleTokiOAuth(req:IncomingMessage,res:ServerResponse,url
       const sameAttempt=attempt?.data?.shop_domain===store.data?.shop_domain?.toLowerCase() ? attempt?.data : null;
       const authorizationResult=sameAttempt?.last_result??(!connected&&sameAttempt?.consumed?"incomplete":null);
       return json(res,200,{callbackUrl:callbackUri(),shop:store.data?.shop_domain??null,redemptionUrl:storeChanged?null:data?.toki_redemption_url??null,
+        syncedAt:data && !storeChanged && data.status==="ready" ? membershipSyncTime(data,customer) : null,
         connected,storeChanged,needsReconnect,authorizationResult,oauthAvailable:!error,usesOAuth:saved?.secret_ref==="HOMMIO_TOKI_OAUTH_"+customer});
     }
     if (req.headers["content-type"]?.split(";")[0]!=="application/json") return errorJson(res,415,"Send a JSON request.");
@@ -121,7 +123,7 @@ export async function handleTokiOAuth(req:IncomingMessage,res:ServerResponse,url
       const directory=await readMembershipDirectory({apiKey,apiUrl:TOKI_API_ORIGIN},shop);
       const saved=await db.rpc("hommio_toki_refresh_memberships",{p_customer:customer,p_shop:shop,p_provider_shop:directory.shopId,p_checked:data.checked_at,p_started:started,p_tiers:directory.tiers});
       if (saved.error) throw saved.error;
-      return json(res,200,{count:directory.tiers.filter(t=>t.is_active).length});
+      return json(res,200,{count:directory.tiers.filter(t=>t.is_active).length,syncedAt:started});
     }
     let destination;
     try { destination=redemptionUrl(body.redemptionUrl); } catch { return errorJson(res,400,"Enter the full HTTPS rewards page."); }

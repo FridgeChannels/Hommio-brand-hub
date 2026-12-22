@@ -233,3 +233,22 @@ it("distinguishes a detached Toki program from an expired authorization without 
   rows.hommio_integration = [{...program, secret_ref: "stored-ref"}];
   expect((await read(query)).body).toEqual({ channel: "dtc", providers: { toki: {status: "refresh_required"} } });
 });
+
+it("reports a failed Klaviyo segment grant even when the access token has not expired", async () => {
+  rows.customer_klaviyo_config = [{ customer_id:824, oauth_token_ref:"stored", token_expires_at:"2099-01-01",
+    segment_sync_status:"authorization",segment_synced_at:"2026-12-20T14:00:00Z" }];
+  expect((await read("channel=dtc&provider=klaviyo")).body).toMatchObject({providers:{klaviyo:{
+    status:"refresh_required",syncStatus:"authorization",syncedAt:"2026-12-20T14:00:00Z"
+  }}});
+});
+
+it("withholds a previous store's membership sync time from read-only settings", async () => {
+  rows.customer_shopify_config = [{customer_id:824,shop_domain:"current.myshopify.com",status:"active",access_token_ref:"current"}];
+  const integration = {customer_id:824,provider:"toki",status:"ready",secret_ref:"stored-ref",
+    toki_shop_domain:"other.myshopify.com",toki_memberships_synced_at:"2026-12-20T03:00:00Z"};
+  rows.hommio_integration=[integration];
+  const query="channel=dtc&provider=toki&view=settings";
+  expect((await read(query)).body).toEqual({channel:"dtc",providers:{toki:{status:"refresh_required"}}});
+  integration.toki_shop_domain="current.myshopify.com";
+  expect((await read(query)).body).toEqual({channel:"dtc",providers:{toki:{status:"connected",syncedAt:integration.toki_memberships_synced_at}}});
+});

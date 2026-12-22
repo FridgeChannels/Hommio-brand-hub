@@ -694,7 +694,7 @@
     if(live&&p.id==='toki'){
       const destination=integrationSettingsPath(p.id,H.ctx.query);
       return '<article class="panel in-provider'+(selected?' in-requested':'')+'" data-provider-card="toki" data-conditional-integration="loyalty">'+
-        '<div class="in-provider-top">'+identity('<strong>'+h(name)+'</strong>')+
+        '<div class="in-provider-top">'+identity('<div class="in-provider-name"><strong>'+h(name)+'</strong><small class="in-provider-last-sync">Last membership sync <span data-integration-sync>—</span></small></div>')+
         integrationProviderStatus('<span data-integration-status role="status">'+connectionBadge('loading')+'</span>')+'</div>'+
         '<h2><a class="in-provider-title" href="'+h(H.href(destination))+'">Loyalty Integration</a></h2>'+
         '<p class="muted in-provider-description">Connect your loyalty program for membership tiers, points and loyalty attributes.</p>'+
@@ -713,18 +713,28 @@
     const heading='<h2>'+h(p.name)+'</h2>';
     const inlineHeading=live||Boolean(name);
     const title=live?'<div class="in-provider-name">'+heading+'<small class="in-provider-last-sync">Last sync <span data-integration-sync>—</span></small></div>':heading;
+    const health=live&&channel()==='dtc'?'<p class="small muted" data-sync-health hidden></p>':'';
     const cardIdentity=inlineHeading?identity(title):logo;
     const status=live?integrationProviderStatus(muted,actions):'<span>'+muted+'</span>';
     const feedback=live&&oauthProviders.includes(p.id)
       ? '<span role="status" data-setting-message></span><span class="res-error" role="alert" data-setting-error></span>' : '';
     const sampleSync=live?'':'<div class="in-sync"><span>Last sync '+mockTag('This is the simulated sync history for '+p.name+'.')+'</span><strong data-integration-sync>'+h(syncLabel(p.id))+'</strong></div>';
     const sampleActions=live?'':'<div class="in-provider-buttons">'+actions+'</div>';
-    return '<article class="panel in-provider'+(selected?' in-requested':'')+'" data-provider-card="'+p.id+'"'+scope+'><div class="in-provider-top">'+cardIdentity+status+'</div>'+(inlineHeading?'':heading)+'<ul>'+
+    return '<article class="panel in-provider'+(selected?' in-requested':'')+'" data-provider-card="'+p.id+'"'+scope+'><div class="in-provider-top">'+cardIdentity+status+'</div>'+health+(inlineHeading?'':heading)+'<ul>'+
       p.capabilities.map(c=>'<li>'+h(c)+'</li>').join('')+'</ul>'+catalog+feedback+sampleSync+sampleActions+'</article>';
   }
   function settingsFact(label,value,attrs=''){
     return '<div><dt>'+H.providerText(label)+'</dt><dd'+attrs+'>'+h(value)+'</dd></div>';
   }
+  H.showSyncTime=(root,value)=>{
+    const field=root.querySelector('[data-integration-sync]');
+    if(field)field.textContent=value&&Number.isFinite(Date.parse(value))?window.WorkspaceTime.formatDisplay(new Date(value)):'—';
+  };
+  const segmentHealth={
+    pending:'Waiting for first segment sync',running:'Syncing segments',ready:'Segments synced',
+    authorization:'Reconnect Klaviyo to resume segment sync',retry:'Segment sync will retry automatically',
+    shop_mismatch:'Verify the Klaviyo website and Shopify store'
+  };
   function connectionBadge(status) {
     return H.badge(status==='loading'?'Checking…':connectionLabels[status]||connectionLabels.unknown);
   }
@@ -780,7 +790,15 @@
         const needsRetry=!fact.status||(fact.status==='unknown'&&!checkingShop&&!fact.configured);
         const feedback=signIn?' '+(H.settingsSignIn?.()||H.link('Sign in','/login')):
           needsRetry?integrationReadError(H.loadError('connection status'),'in-retry-connection'):'';
-        status.innerHTML=connectionBadge(checkingShop?'loading':fact.status)+feedback;
+        const attention=['authorization','shop_mismatch','retry'].includes(fact.syncStatus);
+        status.innerHTML=(attention?H.badge('Needs attention'):connectionBadge(checkingShop?'loading':fact.status))+feedback;
+        H.showSyncTime(target,fact.syncedAt);
+        const health=target.querySelector('[data-sync-health]');
+        if(health){
+          health.textContent=id==='klaviyo'?segmentHealth[fact.syncStatus]||'':
+            id==='shopify'&&fact.status==='connected'?fact.shop||'':'';
+          health.hidden=!health.textContent;
+        }
         if(fullShopify)status.setAttribute('data-status-verified','');
       }
       const config=target.querySelector('[data-integration-config]');

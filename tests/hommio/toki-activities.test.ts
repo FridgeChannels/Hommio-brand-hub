@@ -80,3 +80,12 @@ it("publishes and reads back a creation, an update and a paused custom activity"
   expect(mutations.map(x=>x.includes("activityCreate")?"create":"update")).toEqual(["create","update","update"]);
   expect(stored.status).toBe("draft");
 });
+
+it("checks only the mapped activity and reports drift without writing",async()=>{
+  const {checkActivity}=await import("../../src/integrations/toki-activities.js");
+  const fetcher=vi.fn().mockResolvedValueOnce(Response.json({data:{shop:{domain:shop},
+    activity:{...liveStyleActivity,status:"draft"}}}));
+  expect(await checkActivity(cfg,shop,liveStyleRule,"QA",fetcher)).toBe(false);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(fetcher.mock.calls[0][1].body).query).not.toContain("mutation");
+});

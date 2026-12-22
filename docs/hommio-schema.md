@@ -1702,3 +1702,10 @@ BH-03 单封邀请（20261222025009）。邀请签发或重发时绑定符合条
 2026-12-22 · For You 的 More 标题复用品牌官网 `hommio_brand_setting.website_url`（旧品牌沿用 `magnet_brand_param.website`）及 `hommio_channel_content` DTC 行的 `storefront_shop_domain`、`storefront_origin`。同店系统域名在公开响应中替换为已核实主域，保留原路径及参数。此读取转换不回写表，独立官网及 Amazon 沿用保存值。
 
 2026-12-22 · Round 3 非 Klaviyo 运营体验。Survey 编辑器的可选 points / maxPoints 继续通过 hommio_change_survey 及分组、题型兼容事务写同一 hommio_survey.points / max_points；空奖励为 NULL，原 Points 读写、既有响应保护和 Toki 规则校验继续适用。Banner 的可选券使用现有 hommio_campaign.draft_payload / audience_groups 的 experience.couponId（对应 hommio_coupon.id），选择及发布复用 hommio_sn_coupons 及消费者原有资格、库存和领取逻辑。Analytics 初始请求 scope=active-households 同次读取 hommio_event.id、sn，返回 activeHouseholds（唯一 SN）、totalCardOpens（唯一事件 ID），限定当前品牌、渠道、月区间并排除样例。完整报表使用相同口径。不新增表、字段或迁移。
+
+### 2026-12-22 · F09/F10/F13 会员同步、规则核验和集成健康
+
+- 无新表或迁移。设置页和集成总览按 customer_id 和当前 Shopify 店域匹配 hommio_integration。Toki 最近会员同步取 toki_memberships_synced_at，OAuth 首次授权会与目录一起写入 checked_at，故同店 OAuth 取二者较新值。旧商家 API key 的凭证检查时间不代表目录已更新。toki_reauthorization_required 单列重连提示，保留绑定。手动刷新继续经 hommio_toki_refresh_memberships 原子写入并在成功后显示 p_started。
+- Klaviyo 从 customer_klaviyo_config 同读 segment_sync_status 和 segment_synced_at。authorization 指示重连，retry 指示自动重试，shop_mismatch 指示检查店铺。读取状态不触发同步或撤销授权。
+- Points 的本地配置依据 hommio_brand_action 是否存在，实际状态依据 enabled。首屏沿用 hommio_toki_activity_status。按需核验用同品牌、当前有效 Shopify 店域的 hommio_toki_activity_rule，通过 external_id 查询同版本 ready 活动，对照 id 生成的别名和 desired。缺映射、旧版本和核验失败分开处理。核验不写回规则或积分。仅有写权限时可将 sync_status=retry、lease 和 attempted_version 均为空的指定规则更新为 pending 并提前 next_at，随后由既有队列消费。问卷继续独立配置。
+- 登记卡首页复用已有卡上下文的 toki 状态。DTC 深链接只需 hommio_card_program_context 的同卡结果，不加载个人钱包。导航不改变积分来源或领券资格。
