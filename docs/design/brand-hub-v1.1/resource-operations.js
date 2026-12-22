@@ -306,7 +306,7 @@
   const collectionDefaults={sync:true,mode:'Default',sources:['Instagram'],tags:[]};
   const dtcSources={instagram:'Instagram',x:'X',product_review:'Product reviews'};
   function communityConfig(live,{embedded=false}={}){
-    if(live&&!live.enabled) return panel('Collection settings','<div class="res-kv"><span>Authorization</span><strong>Awaiting written authorization</strong></div>');
+    if(live&&!live.enabled) return panel('Collection settings','<div class="res-kv"><span>Community</span><strong>Activate in Resources → Community</strong></div>');
     const stored=live?{...live,mode:live.mode==='custom'?'Custom':'Default'}:H.get('community-collection',collectionDefaults);
     const settings={...stored,...collectionDraft};
     const tags=live?live.availableTags:[...new Set(H.resources('products').flatMap(row=>String(row.tags||'').split(',').map(tag=>tag.trim())).filter(Boolean))];

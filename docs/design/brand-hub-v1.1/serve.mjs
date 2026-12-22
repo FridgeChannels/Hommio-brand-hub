@@ -69,6 +69,17 @@ const signInAssets = new Set(['/brand-ui-assets/tokens.css','/brand-ui-assets/hu
 const server = http.createServer(async (request,response) => {
   const url = new URL(request.url || '/', 'http://localhost');
   const {pathname} = url;
+  if (!preview && process.env.NODE_ENV !== 'production' && request.method === 'GET' &&
+      pathname === '/preview/community-agreement' && localOrigins.includes('http://' + request.headers.host) &&
+      request.socket.remoteAddress === '127.0.0.1') {
+    try {
+      const {communityAgreementPreview} = await import('./community-agreement-preview.mjs');
+      await communityAgreementPreview(response);
+    } catch {
+      response.writeHead(503).end('Local Community preview could not be loaded.');
+    }
+    return;
+  }
   if (bannerMock && ['GET','HEAD'].includes(request.method) && mockBannerPath.test(pathname)) {
     try {
       const html = (await readFile(new URL('index.html',import.meta.url),'utf8'))

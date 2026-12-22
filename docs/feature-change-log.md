@@ -6905,3 +6905,51 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 合入失败测试。按最新要求调整本地新增的 repurchase 测试，校验清单不另发 UTM、不新增独立配置任务，Community 保持书面授权提示。切回远程出站模块后 7 项复购测试先失败，暴露本地依赖的扩展字段和错误说明。使用现有授权和出站规则读取结果，在目的地校验侧衔接。
 - 合入实现。远程 card-outbound.ts、admin-tracking.ts、Shopify 凭据和域名同步逻辑、community.js 与 community.css 全部保留。目的地检查在 purchase-destination.ts 等调用侧复用现有出站结果。清单仅加载品牌首屏，重试只请求域名重新验证。Klaviyo 在点击后校验连接，未接通时展示相应引导。核对本版范围、开发清单和库表说明。
 - 合入验证。npm test -- 运行 34 份定向文件，280 项通过。node --test 运行 24 个界面及操作场景、2 个内存数据库用例通过，npm run typecheck 和 npm run build 通过。4180 受控环境 809 px（125%）、1280 和 1920 px 的 Community 书面授权提示直达 81–115 ms、切入 49–65 ms，授权后可打开管理规则，无申请邮件表。Setup 品牌信息 98–146/48–115 ms，批次列表 95–96/31–64 ms。优惠券导入候选 214/63 ms，购物清单奖励次数 226/102 ms。未执行线上库迁移或生产环境验证。此前记录的三项旧页面检查未计入本轮通过数。
+
+### 2026-12-21 · F04 Community Agreement 自助开通（可开发）
+
+按用户决定，取代 2026-12-01 书面邮件和人工开启要求。正式 Brand Hub 未开通页展示用途、范围、入口，管理员在线查看版本及全文，主动勾选后点击 Agree and activate，品牌级 DTC 和 Amazon 一次开启，沿用现有渠道权限。无需提交申请或人工审批。只读账号不能签署。记录品牌、登录人、版本、英文条款及确认文案快照、摘要、服务端时间和凭证编号，可从 Community 查看和下载。签署失败不开通，重复提交不重复留证，不改变已有规则、同步状态或外部授权，存量开通不补造凭证。覆盖错品牌、旧版本、权限、重试和桌面直达及切入一秒内展示开通入口。
+- 2026-12-21 · F04 可执行性。按品牌保存 DTC 与 Amazon 的 enabled，复用已登录可写身份、现有 Discovery 与内容库。新协议按品牌一次签署，原件与开通一起提交。品牌要求 AI 按规则上网发现内容，须写清自动展示、平台与作者权利的界限。版本摘要随服务部署固定，不设置逐品牌审核。
+- 2026-12-21 · F04 先验失败。tests/dashboard/community-agreement.test.ts 在找不到迁移时失败。将旧邮件提示改为新规格断言后，Chrome 中 DTC、Amazon 和签署流程 3 项均在找不到 Activate Community 或 Review agreement 时失败。
+- 2026-12-21 · F04 本机实现。新增协议文本、受身份保护的 agreement 视图、hommio_community_agreement 留证和单事务开通。community.js 提供可取消签署、失败重试与下载，原有 Analytics 与兼容入口移除邮件指引。PGlite 验证第二渠道写入故障回滚等，首轮 37 项通过。补齐服务端文件后恢复 4180，Chrome 首轮 DTC、Amazon 通过，1920 首次 1122 ms 超标，Analytics 默认 Chromium 未安装，改按现有测试参数选 Chrome 再验。
+- 2026-12-21 · F04 Chrome 独立复测四档入口均低于 325 ms，发现 150% CSS 放大时页脚越界。协议弹窗改用可用区域百分比限定尺寸，不改其他弹窗。
+- 2026-12-21 · F04 最终本机验收。Community 全套 6 文件 48 项和 typecheck 通过。4180 本机 Chrome 使用受控响应 5 项通过，取消、重试、签署、凭证、旧品牌、只读及 DTC/Amazon/Analytics 已验。首次入口 206–224 ms、页内切入 42–63 ms。英文文本、打印版、调研与证据见 docs/community/operations.md。未做生产迁移或签署。签约主体、服务合同、投诉渠道和逐来源许可仍待核实。
+
+- 2026-12-21 · F04 协议首版定名（可开发）。按用户确认，v1.0 未发行稿的服务方统一为 HOMMIO。英文协议、签署快照、打印稿与版本摘要同步，保留主合同适用法及通知路径，不增加注册后缀或未经确认的邮箱。
+
+- 2026-12-21 · F04 新增协议首段与打印原文一致性断言，旧稿因没有明确写出双方而失败。更新尚未发行的 v1.0 的正文、打印版、服务端和发布摘要为 21c87a9f69418e0f49e668ace44eca172ef7a57fbeb10b23977051caecc82025。
+- 2026-12-21 · F04 首版更名复测。npm test -- tests/dashboard/community-agreement.test.ts --maxWorkers=1 通过，签署文本、快照、打印稿和摘要已核对。4180 Chrome Community Agreement 2 项通过，四档首次 213–308 ms、切换 62–64 ms。未上线、未代签。
+
+- 2026-12-21 · DTC Tracking 线上配置。按用户要求核对 Onboarding 01（832）的登录身份与 shop.hommio.ai，向原本缺行的 hommio_tracking 仅新增 832/dtc 的 `utm_source=hommio&utm_medium=nfc`。线上回读一致，configuredTrackingValue 和 outboundPolicy 本机校验通过，未改其他品牌或渠道。浏览器会话不可用，后台页面未现场核验。
+
+- 2026-12-21 · F04 本地协议预览（可开发）。用户希望直接体验开通。仅 4180 本机开放 /preview/community-agreement，免登录查看正式组件和原文，勾选后可查看演示凭证、重置。测试直达与重置看到当前演示品牌的 Review agreement，浏览器不得请求业务接口，不改真实签署与开关。
+- F04 本机验收先失败。Chrome 访问 /preview/community-agreement 得到 404，原服务没有独立预览入口。
+- 2026-12-21 · F04 仅本机开发入口。serve.mjs 从 loopback 提供 community-agreement-preview.mjs 预览，复用 Community 签署页面及真实原文，演示凭证保存在当前标签的 sessionStorage，可重置。首轮 1280 为 1115 ms，预览排除无关编辑器、报表脚本。HUB_CHROME_CHANNEL=chrome node --test --test-name-pattern='Local agreement preview' docs/design/brand-hub-v1.1/community-live-workspace.check.cjs 通过。860/1280/1920 三档 Review agreement 直达 356/177/238 ms，重置回到入口 180/331/220 ms。均实际打开、勾选、同意、查看 LOCAL 凭证，无页面异常和业务 API 请求。未触碰真实品牌。
+
+- 2026-12-21 · F14/R1 与 F04（可开发、用户授权发布）。修复 Use saved audience 报错，按范围补齐线上缺失的模板表和读写函数，保留原 SN 校验。发布 Community Agreement v1.0 正文和签署迁移。832 保持未签状态，用户亲测。发布排除本地预览与无关工作。
+
+- F14/R1 失败证据。当前服务的数据库客户端按 832/dtc 复现 PGRST202，对应 503。两项 SN 校验、campaign 字段在库，R1 四对象全缺，符合 candidate-saved.sql 单独修复前提。
+
+- 2026-12-21 · F06、D05、Tracking（可开发）。按用户授权，Onboarding 02 使用独立账号、同数量的全新测试订单与卡批次、DTC UTM。两测试工作区可先后连接同一专属应用，继续验证店铺唯一归属，禁止自动解绑或复制 832 历史。口令仅本机私有保存。
+- F14/R1、F04 · 原缺件迁移断言先失败，随后用 SN 分支专用增量和已验证的草稿完整性规则，PGlite 两项通过。正式登记 20261221150154、20261221150208。原 832 受众查询 PGRST202 已恢复为 1 个候选，826 返回 7 个。四函数只授予服务角色，832 无签署。
+- F06 · 创建指定 833 独立 DTC 测试账号，原测试账号仍连接专属应用。新增测试先复现第二账号不能直达商店，调整 shopify-oauth-app.ts 支持额外精确 ID，并补全非名单工作区原选择流程依赖的响应头测试对象。绑定唯一性、回调、权限与原商店不放宽。
+
+- 2026-12-21 · F14/R1、F04、F06。npm test -- tests/dashboard/*community*.test.ts tests/dashboard/live-campaigns-read.test.ts tests/dashboard/audience-builder.test.ts tests/shopify/{pilot-oauth,merchant-release,catalog-oauth}.test.ts --maxWorkers=2 通过 11 文件 108 项。node --test tests/dashboard/banner-saved-audiences-db.check.cjs 通过 2 项。tsc 编译完成。
+- 2026-12-21 · 生产 hub-community-1221-2301 仅更新 Community 三项资源、三项服务文件与 Shopify 应用选择器，保留旧容器。校验七文件、协议摘要、就绪状态及三份公开资源。主服务与目录同步均验证 832/833 选中同一指定应用，名单外 834 不匹配。原店铺未解绑。无其他工作区上线。
+- 2026-12-21 · Chrome 线上实测 833 新 Banner → Use saved audience，列表 GET 200，点击后 801 ms 显示空列表。832 查询由 PGRST202 恢复，先后 1、2 条候选，编辑时过滤当前 Banner，未新增模板或代发布。Community 协议和 UTM 读回 200，Review agreement 可用，确认按钮默认禁用。首次 3962/5603 ms 未达标，页内切换 870/836 ms。详见 docs/community/operations.md。
+- 2026-12-21 · 832、833 分别为 1 测试订单、3 批次、9 张已登记卡及相同 DTC UTM。833 独立零金额测试订单，无收款发货，9/9 消费者接口 HTTP 200，品牌和 SN 匹配。Chrome 390×844 只读验证 B01 第 1 张为 Onboarding 02，有五个导航入口，未配置商品。02 Connect Shopify 可用。实际换绑、商品同步与协议签署留给用户。
+
+- 2026-12-21 · F06、D05、Tracking（可开发）。按 02 规格新增 Onboarding 03、04、05，分别 1 个零金额测试订单、3 批次、9 张独立登记卡、DTC UTM。沿用专属应用的精确工作区名单，01–05 依次换绑无需再发版，保留单店唯一归属。只配置和核验，不代解绑、签约或付款。
+- 2026-12-21 · F06、D05、Tracking 已实施。确认三个目标邮箱没有重名，创建独立 DTC 工作区 834、835、836，逐个校验后同一事务登记 3 笔零金额测试订单、9 批次、27 张新卡和 3 份 UTM。后台和目录服务仅追加工作区名单，检查镜像、启动命令与其他环境配置均未变动。
+- 线上复测。Chrome 三个独立会话登录成功，品牌号、DTC UTM、未签协议和 Connect Shopify 可用状态均符合预期。27/27 张新卡通过消费者 GET 核对品牌及 SN。01–05 共有 45 个不同 SN。后台和商品同步均验证 832–836 选中指定应用，同店限制仍生效，名单外 837 不匹配。真实 Shopify 授权换绑未执行，01 保持绑定。
+
+- 2026-12-21 · Brand Hub 发布请求。以 main 4df681b → 5d362d7 为范围，核对线上文件与未提交重叠，保留已发布的 Community Agreement、UTM 和 01–05 专属应用映射。不混发独立成员开发。
+
+- 2026-12-21 · main 5d362d7 发布准备。以 Git 中 4df681b 和 5d362d7 的 TypeScript 源码分别编译，比对运行文件。保留 resource-operations.js 在线上已有的协议提示，另外五处重叠按本次拉取版本选取。其余已部署挂载和环境保持，未上传工作区内的成员管理等独立开发。
+- 验证。npm run typecheck 通过，npm test -- 18 个提交涉及的测试文件及 community-agreement、pilot-oauth --maxWorkers=2 共 191 项通过。node --test 的 integration-provider、shopping-earning-limit 共 3 项通过。Chrome provider-scope 2 项通过。复购测试首次把 Git 时间脚本的符号链接误读为正文，测试资源按链接目标加载后原 repurchase.check.cjs 四项通过。受控 809/1280/1920，清单直达 164–197 ms，切入 65–132 ms，批次直达 144–188 ms，详情切入 47–49 ms。
+- 部署。hub-main-5d362d7-1221 复用现网镜像和环境。38 个运行文件、18 份公开资源摘要一致，五账号应用匹配，未登录受保护接口 401。仅发布 Brand Hub，未修改消费者站点或共享数据库。独立约束 20261221151000_hommio_toki_provider_only.sql 未执行，检查时无非 Toki 历史记录。若后续限制数据库写入，需按迁移流程单独处理，不能重放建表迁移。
+- 02 线上 Chrome。首轮并行导航超时，逐页通过，最终复测 setup-status readiness=1 返回 200，清单可见 5591 ms，批次首行 3248 ms、点击详情 78 ms，Community 3038 ms，Shopify 3305 ms，券与积分等到网络空闲分别 6825/4252 ms。切出批次时一条清单请求被导航取消。最终无 HTTP 4xx/5xx 或页面脚本错误。首开未达 1 秒。未在生产改业务记录、导券或发分。此前另一次测试脚本收尾变量错误与单独请求 TLS 中断不计通过。
+
+- 2026-12-22 · F04、F14/R1、F06 提交核对。用户要求推送 Brand Hub。以已发布协议、模板修复和指定工作区应用选择为范围，核对 5d362d7 新增复购流程测试与线上自助开通要求的一致性。
+- 2026-12-22 · F04、F14/R1、F06 提交验证。合入后复购测试先在 1280 px 等待旧书面授权标题超时。按 12 月 21 日 F04 已上线约定，repurchase.check.cjs 改为验收 Activate Community 和可用的 Review agreement，保留未签不能改规则、无邮件入口和签后规则可用的断言。检查开通后自助入口消失。没有改变产品运行逻辑。
+- 2026-12-22 · F04、F14/R1、F06 提交实证。npm test 定向 11 文件 112 项、npm run typecheck、node --test tests/dashboard/banner-saved-audiences-db.check.cjs 2 项通过。Chrome 受控测试使用提交清单中的静态文件，复购与默认 Banner 4 项、签署与只读 2 项通过。复购流程在 809、1280、1920 px 直达 Review agreement 分别 147、131、468 ms，切换 65、64、62 ms。组合测试进程停在完成后的清理，独立运行两组确认结果。线上性能另见 5d362d7 记录。

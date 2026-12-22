@@ -395,7 +395,7 @@ test('DTC keeps both tabs, authorization and the legacy preview redirect', async
       }
       state.enabled=false;
       await go('/library');
-      await main.getByRole('heading',{name:'Awaiting written authorization',exact:true}).waitFor();
+      await main.getByRole('heading',{name:'Activate Community',exact:true}).waitFor();
       state.enabled=true;
       await go('/library','amazon');
       await main.getByRole('navigation',{name:'Community workspaces'}).getByRole('link',{name:'Consumer Preview',exact:true}).click();

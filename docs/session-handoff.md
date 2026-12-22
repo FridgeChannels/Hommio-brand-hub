@@ -396,3 +396,22 @@ Brand Hub 18518，hommio-hub-domains-1221-2154。后续部署只在品牌服务�
 ### 2026-12-21 · F14 / D05 / P1-OPS
 
 Brand Hub 生产 18519 hommio-hub-banners-1221-2202，前版 hommio-hub-domains-1221-2154 已暂停以避免重复轮询。回退先恢复 18518，核验后再恢复 /etc/caddy/Caddyfile.before-hub-banners-1221-2202 并停止 18519。保留三个前端文件的版本及现有域名任务。批次英文来自 613a50a，取消 Banner 预读的本地差异尚未提交。现网脚本已校验，真实账号未执行导入，不改 832。
+
+### 2026-12-21 · F04 Community 自助协议
+品牌管理员勾选 Agreement + Agree and activate，双渠道品牌级首开与凭证同事务。无需邮件或人工审批。历史开通不补签。协议 v1.0、商业使用前提、操作入口、SHA-256 发布配置、Chrome 5 项与 Community 48 项本机实证见 [交接说明](community/operations.md)。候选迁移 20261221142500 仅 PGlite 验证。待确认主体、主合同、投诉渠道与许可。未改生产、未代签、未提交。只处理 F04，不改 Intelligence 或其他并行事项。
+- F04 第一版服务方名称按用户要求为 HOMMIO。使用 docs/community/operations.md 中更新后的摘要，签署专项与浏览器测试已通过。现稿沿用主合同的通知及适用法条款。
+- F04 · 4180 开发服务的 [本机协议体验](http://127.0.0.1:4180/preview/community-agreement) 使用本地演示品牌，不需要登录。Review agreement → 勾选 → Agree and activate → Community agreement → Reset preview。仅演示签署，不启用真实采集，不向业务接口发送请求。
+
+### 2026-12-21 · hub-community-1221-2301
+- 生产已应用 20261221150154 和 20261221150208，主服务 18520，日同步 hommio-shopify-catalog-832-833-1221。旧 18519 及旧同步服务已停留作回退。若回退保留真实签署和受众，避免运行两个同步任务。后续发版保留协议摘要和 SHOPIFY_SINGLE_STORE_ADDITIONAL_BRAND_IDS 配置。
+- F14/R1 模板列表 503 已解除，832 DTC 读到候选，833 线上弹窗空状态正常。F04 线上预览协议成功，不代签，真实首签与再次读回待用户，首次加载未达 1 秒。见 community/operations.md。
+- 832 保留现有绑定。833 有独立的 1 单、3 批、9 卡和 UTM，9 张线上可读。用户自行在 832 Disconnect，退出并切换 833 后重新授权同店即可。尚未进行真实解绑和换绑。不要搬运历史、代签协议或将密码存进 Git。
+
+### 2026-12-21 · Onboarding 01–05 配置
+主服务 hommio-hub-onboarding-01-05-1221（18521）与目录同步 hommio-shopify-catalog-01-05-1221 使用相同专属应用映射。保留 SHOPIFY_SINGLE_STORE_BRAND_ID=832 和 SHOPIFY_SINGLE_STORE_ADDITIONAL_BRAND_IDS=833,834,835,836。与上版同镜像，后续发布保留配置。各工作区均有 1 测试单、3 批、9 卡及 DTC UTM。只允许先断开原绑定后再由另一个账号授权同店。01 保持绑定，未代换绑。证据见 feature-change-log。
+
+### 2026-12-21 · Brand Hub main 5d362d7
+- 当前主服务 hommio-hub-main-5d362d7-1221，18522。旧 18521 hommio-hub-onboarding-01-05-1221 已停。必要时先启动旧实例并验证 /ready，核对后恢复 Caddyfile.before-hub-main-5d362d7-1221 对应路由再停新版。日同步、工作区 832–836、Community 自助协议、归因、店铺绑定保持不变。
+- 02 线上只读验证复购清单、批次及详情、Community、Shopify 入口、优惠券和积分。首次并行访问超时，另一次独立请求 TLS 连接中断，逐页 Chrome 通过。冷启动性能未达标。未绑定账号未实际导入券或发积分。未执行可独立的数据库提供方限制，未含本地未提交的成员管理。
+
+- 2026-12-22 · F04/R1 版本交接。补交已发布的自助协议、受众模板修复、Shopify 指定工作区配置和相应测试。01 测试账号已按用户要求重置测试签署与两渠道开通状态。未重新发布服务，未执行新迁移。

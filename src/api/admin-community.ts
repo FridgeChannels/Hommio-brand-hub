@@ -11,6 +11,7 @@ import { discoveryCriteria, discoveryPromptVersion, platformSources } from "../h
 import { AuthError } from "../lib/auth/errors.js";
 import workspaceTime from "../lib/workspace-time.cjs";
 import { getSupabase } from "../clients/supabase.client.js";
+import { communityAgreement } from "./community-agreement.js";
 import { loadCommunity } from "./brand-store.js";
 import { saveCommunityState } from "../repositories/hommio-brand.repo.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
@@ -277,7 +278,7 @@ async function saveDiscovery(res: ServerResponse, customerId: number, channel: C
     db.rpc("hommio_save_next_community_discovery", { ...parameters, p_next_revision: nextRevision }) :
     db.rpc("hommio_save_community_discovery", { ...parameters, p_start: false, p_prompt_version: discoveryPromptVersion }));
   if (error || !data) return errorJson(res, 503, "Discovery settings are unavailable.");
-  if (data.error === "authorization") return errorJson(res, 403, "Community requires written authorization.");
+  if (data.error === "authorization") return errorJson(res, 403, "Activate Community before saving discovery rules.");
   if (data.error === "revision") return errorJson(res, 409, "Another session changed Discovery settings. Refresh before saving again.");
   if (data.error === "running") return errorJson(res, 409, "A discovery has started. Review the current rules before saving.");
   if (data.error === "scheduled") return errorJson(res, 409, "Future rules are already scheduled. Select Change Rules to update them.");
@@ -376,6 +377,10 @@ export async function handleAdminCommunityApi(
   url: URL,
 ): Promise<boolean> {
   if (pathname !== "/api/admin/community") return false;
+  if (url.searchParams.get("view") === "agreement") {
+    await communityAgreement(req,res,url);
+    return true;
+  }
   const live = url.searchParams.get("view") === "live";
   const statusView = url.searchParams.get("view") === "discovery-status";
   if (live || statusView) res.setHeader("Cache-Control", "private, no-store");

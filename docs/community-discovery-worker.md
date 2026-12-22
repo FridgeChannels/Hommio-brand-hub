@@ -2,7 +2,9 @@
 
 ## 品牌操作
 
-已书面授权的 DTC 品牌在 **Resources → RealVoice → Discovery** 选择平台并填写关键词、标签和账号。**Save settings** 保存并刷新回显。从 **Content Library** 页签直接进入列表。逐列查看已同步的合格帖子，可按平台筛选、打开详情与公开原帖。登记 DTC 磁贴读取同一批已发布帖子。Amazon 继续读取该品牌该渠道符合要求的 Amazon 评价。
+已开通的 DTC 品牌在 **Resources → Community → Discovery** 选择平台并填写关键词、标签和账号。**Save settings** 保存并刷新回显。从 **Content Library** 页签直接进入列表。逐列查看已同步的合格帖子，可按平台筛选、打开详情与公开原帖。登记 DTC 磁贴读取同一批已发布帖子。Amazon 继续读取该品牌该渠道符合要求的 Amazon 评价。
+
+新版 F04 管理员在线签署，存量品牌保留原开通依据。品牌开通只允许配置与执行合规指令。接入方仍须对每一来源核实访问、商业展示、AI 处理与删除条件，遇到缺权、取消授权或禁止自动访问时跳过，不能借用品牌协议补齐。详见 [商业使用与证据检查](community/operations.md)。
 
 ## 每日 Codex 采集
 

@@ -143,8 +143,8 @@ function BrandCommunityPage({ channel = "dtc", view = null }) {
           {error && <p role="alert">{error}</p>}
           {!loading && !error && data && !data.enabled && (
             <section className="brand-box" data-community-enabled="false">
-              <h3>Written authorization</h3>
-              <p>Send a written authorization email to Hommio. Community stays off until Hommio turns it on for this brand. This page does not keep the email.</p>
+              <h3>Activate Community</h3>
+              <p>A brand administrator can review the <a href="/brand/resources/community">Community Agreement</a> and activate Community online.</p>
             </section>
           )}
           {!loading && data?.enabled && (

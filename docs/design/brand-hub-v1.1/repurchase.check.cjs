@@ -66,7 +66,8 @@ for(const [width,zoom] of [[809,1.25],[1280,1],[1920,1]])test('repurchase workfl
     const main=page.locator('main');
     const nav=path=>page.locator('#sidebar a[href*="'+path+'"]').first();
     const brand=main.getByText('Coffee & Co',{exact:true}).first();
-    const gate=main.getByRole('heading',{name:'Awaiting written authorization',exact:true});
+    const gate=main.getByRole('heading',{name:'Activate Community',exact:true});
+    const review=main.getByRole('button',{name:'Review agreement',exact:true});
     const box=main.getByRole('link',{name:'COFFEE-01',exact:true});
     const title=main.getByRole('heading',{name:'COFFEE-01',exact:true});
     const metric=main.locator('[data-analyse-metric="active_household"]').getByText('6',{exact:true});
@@ -99,15 +100,21 @@ for(const [width,zoom] of [[809,1.25],[1280,1],[1920,1]])test('repurchase workfl
     await timed(page,box,'Batches',nav(batches));
     await timed(page,brand,'Setup',main.getByRole('link',{name:'Open Checklist'}));
     await direct(page,community);
-    await timed(page,gate,'Community');
+    await timed(page,review,'Community');
+    assert.ok(await gate.isVisible());
+    assert.ok(await review.isEnabled());
+    assert.equal(await main.getByText('Awaiting written authorization',{exact:true}).count(),0);
     assert.equal(await main.locator('a[href^="mailto:"]').count(),0);
     assert.equal(await main.getByRole('button',{name:'Change Rules'}).count(),0);
     await timed(page,box,'Batches',nav(batches));
-    await timed(page,gate,'Community',nav(community));
+    await timed(page,review,'Community',nav(community));
+    assert.ok(await gate.isVisible());
+    assert.ok(await review.isEnabled());
     state.enabled=true;
     await page.reload();
     await main.getByRole('button',{name:'Change Rules'}).click();
     assert.equal(await gate.count(),0);
+    assert.equal(await review.count(),0);
     await main.getByRole('button',{name:'Select platforms',exact:true}).click();
     await main.getByRole('group',{name:'Platforms',exact:true}).waitFor();
   } finally {await browser.close();}

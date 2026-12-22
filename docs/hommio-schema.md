@@ -110,18 +110,18 @@ flowchart TB
   action --> report
 ```
 
-社区不建邮件表。Hommio 读到邮件后，把 `hommio_community_setting.enabled` 写成 true。抓取尚未实现。
+Community 旧版开关来自书面授权。2026-12-21 自助开通候选迁移下，管理员明确同意后由单次事务留下凭证并开启两个渠道。原有已开通品牌沿用原状态。详见下文 F04。
 
 ```mermaid
 flowchart LR
-  email["书面授权邮件，不入库"]
-  setting[hommio_community_setting]
-  product[hommio_product]
-  post[hommio_community_post]
-  email -->|"Hommio 打开品牌"| setting
-  setting -->|"default：只收 4 到 5 星评价"| post
-  setting -->|"DTC custom：按 sources 和 tags"| post
-  product -->|"恰好一款才写入 product_id"| post
+  customer[customer] -->|核对品牌和身份| rpc[hommio_accept_community_agreement]
+  rpc -->|同一事务| receipt[hommio_community_agreement]
+  rpc -->|同一事务| setting[hommio_community_setting]
+  setting -->|DTC 有有效搜索条件| run[hommio_community_discovery_run]
+  run --> post[hommio_community_post]
+  setting -->|Amazon 独立评价条件| post
+  post --> visible[hommio_visible_community_post]
+  product[hommio_product] --> post
 ```
 
 积分按有没有接 Toki 分叉。Toki 连接记在 `hommio_integration`，不记在动作表上。
@@ -202,7 +202,7 @@ Batches 首次解析品牌时，从已验证用户对应的 `customer` 嵌入订
 | V1.1 Survey | `hommio_survey`、`hommio_survey_question`、`hommio_survey_response`、`hommio_audience_rule` | 按品牌和渠道读取问卷和排期，分页读取所属正式答卷。本期每张卡采用其最后一次提交。`hommio_change_survey` 原子保存草稿、复制和变更生效状态，按品牌、渠道、修订和历史校验。含其他题型的草稿从 `hommio_change_typed_survey` 进入。试答只在界面产生预览。 |
 | V1.1 Points | `hommio_action_def`、`hommio_brand_action`、`hommio_integration`、`hommio_coupon`、`hommio_coupon_unlock` | DTC 读取正式积分来源、动作及券门槛。`hommio_publish_point_thresholds` 同一事务更新现有启用 Shopify 券的可写 `points/everyone` 门槛，核对原值，保留库存、券启用状态和其他受众规则。 |
 | Actions | `hommio_action_def`、`hommio_brand_action`、`hommio_action_tier_reward` | 开关、每人分值、最多分值和会员档写入这两张配置表。Toki 是否接上看 `hommio_integration` |
-| Community | `hommio_community_setting`、`hommio_community_discovery_run`、`hommio_visible_community_post`、`hommio_community_post`、`hommio_product`、`hommio_community_save`、`reorder_selling_account` | DTC 品牌按授权保存 `discovery_criteria`（platforms、keywords、hashtags、accounts）及 `discovery_revision`。每日 Codex 读取最新有效规则，回传时复核授权与修订，运行记录按 `scheduled_on` 留痕，帖子按品牌、渠道、原帖 URL 去重。作者账号、显示名和头像来自同一原帖作者。Library、Preview 与登记卡读取可见帖；消费者收藏写入 `hommio_community_save`。Amazon 使用独立评价条件。详见 [采集方交接](community-discovery-worker.md)。 |
+| Community | `hommio_community_agreement`（自助版）、`hommio_community_setting`、`hommio_community_discovery_run`、`hommio_visible_community_post`、`hommio_community_post`、`hommio_product`、`hommio_community_save`、`reorder_selling_account` | DTC 品牌按授权保存 `discovery_criteria`（platforms、keywords、hashtags、accounts）及 `discovery_revision`。每日 Codex 读取最新有效规则，回传时复核授权与修订，运行记录按 `scheduled_on` 留痕，帖子按品牌、渠道、原帖 URL 去重。作者账号、显示名和头像来自同一原帖作者。Library、Preview 与登记卡读取可见帖；消费者收藏写入 `hommio_community_save`。Amazon 使用独立评价条件。详见 [采集方交接](community-discovery-worker.md)。 |
 | Products | `hommio_product`、`hommio_tracking`。目录及兼容工作区加载时空目录返回空列表 | DTC 商品从已授权 Shopify 目录导入。授权同步与已保存 Quikr 说明沿用各自流程。品牌不能在这里改追踪串 |
 | Tracking | `hommio_tracking` | 没有行时补 DTC 的 `utm_source=hommio` 和 Amazon 的 `tag=hommio-20`。已有的串不覆盖 |
 | Recipes | `hommio_recipe`、`hommio_pairing`。已认证的兼容入口只读取当前品牌已保存菜谱与搭配，空目录返回空列表 | 品牌新增写入 `owner = brand` 的菜谱和搭配 |
@@ -236,7 +236,7 @@ Analytics 首个读数使用 `GET /api/admin/dashboard-metrics?view=live-overvie
 | Coupons | 三张表已应用。DTC 的码仍用 `fc_coupon_campaign` / `fc_coupon_code`。还没有真实来源拉取 |
 | Surveys | `repeat_days`、题目 `options`、答卷 `submission_id` 已在 2026-12-01 应用到 fridgechannel。问卷页保存和交卷写入这些列 |
 | Points | `enabled`、`max_points`、`hommio_action_tier_reward` 已应用。Actions 页写入这些列。没有「是否奖励券」 |
-| Community | `origin` 仍必填，只允许 `official` 或 `unofficial`。现行内容用 `source` 和 `kind`。开关写入 `hommio_community_setting`。抓取还没做 |
+| Community | `origin` 仍必填，只允许 `official` 或 `unofficial`。现行内容用 `source` 和 `kind`。开关写入 `hommio_community_setting`。每日发现及可见性见后续迁移 |
 
 ## 订单与箱子
 
@@ -1008,7 +1008,7 @@ hommio_product.quikr_details 为商品公开详情和规格行，quikr_source �
 
 2026-12-03 已应用至线上 Supabase，并登记仓库版本。MOSH QA 824 DTC 配置保存与恢复通过，内容库、消费者预览和登记卡接口均读回同三条已有帖子。
 
-`hommio_community_setting.enabled` 仍由 Hommio 管理书面授权。已有 `sync_enabled`、`mode`、`sources`、`tags` 继续存留，Discovery 的账号和话题独立保存在 `discovery_criteria`，不会把旧商品标签转换为社交条件。任务表保存 `criteria_revision`、`criteria`、`prompt_version`、`status`、`attempts`、`lease_token`、`lease_until`、`created_at`、`finished_at`、`inserted_count`。设置表、帖子表和任务表启用行级安全，应用经同品牌渠道的后端接口读写。只向服务端角色授权任务读写和三个 RPC。帖子来源扩展到 Instagram、TikTok、YouTube、X、Facebook、Reddit，原有商品评价与收藏照常读写。
+当时 `hommio_community_setting.enabled` 由 Hommio 管理书面授权，新流程见 F04。已有 `sync_enabled`、`mode`、`sources`、`tags` 继续存留，Discovery 的账号和话题独立保存在 `discovery_criteria`，不会把旧商品标签转换为社交条件。任务表保存 `criteria_revision`、`criteria`、`prompt_version`、`status`、`attempts`、`lease_token`、`lease_until`、`created_at`、`finished_at`、`inserted_count`。设置表、帖子表和任务表启用行级安全，应用经同品牌渠道的后端接口读写。只向服务端角色授权任务读写和三个 RPC。帖子来源扩展到 Instagram、TikTok、YouTube、X、Facebook、Reddit，原有商品评价与收藏照常读写。
 
 Start Discovery 只写队列。成功回传写入 `discovery_run_id` 并以 `inserted_count` 记录实际新增量。平台无法完成时只结束任务，不写帖子。
 
@@ -1310,7 +1310,7 @@ DTC 的 `save-discovery` 在写入 `discovery_criteria` 前要求 `platforms` �
 
 内容库用服务端上海日历的今天作为默认日期，将未来日期归到今天。并行读取选中日期的规则快照、可见帖索引及任务关联。可选平台取自该日快照，未记录日期的旧帖仍使用独立分组。每日帖子优先按 `hommio_community_post.published_at` 倒序，同一回传时间用帖子 ID 稳定排序，原帖时间仍从可见视图的 `posted_at` 展示。
 
-缺少专用每日状态函数时，核对 DTC 书面授权，并从 `hommio_community_discovery_run` 读取该品牌最近的 `scheduled_on`、`status`、`started_at`、`finished_at`、`lease_until`、`criteria_revision` 和 `inserted_count`。状态摘要的 `startedAt` 是实际开始时间，旧表未部署 `started_at` 时重读现有列并返回空值。`finishedAt` 为记录的结束时间，租约到期用于标识中断。`insertedCount` 记录本轮新增帖数，含零。仍缺乏可用记录时保留原状态错误码。
+缺少专用每日状态函数时，核对 DTC enabled 开通状态，并从 `hommio_community_discovery_run` 读取该品牌最近的 `scheduled_on`、`status`、`started_at`、`finished_at`、`lease_until`、`criteria_revision` 和 `inserted_count`。状态摘要的 `startedAt` 是实际开始时间，旧表未部署 `started_at` 时重读现有列并返回空值。`finishedAt` 为记录的结束时间，租约到期用于标识中断。`insertedCount` 记录本轮新增帖数，含零。仍缺乏可用记录时保留原状态错误码。
 
 服务端短期记住当前数据库客户端缺少的函数与列，避免每次轮询重复探测。每次请求仍按会话品牌读取授权和真实运行记录。
 
@@ -1636,3 +1636,16 @@ hommio_attest_klaviyo_pair 仅供可信服务核验同店登录、双 ID 证明�
 2026-12-21 · F09 导入候选和购物清单频次。导入沿用本店活动与品牌目录的状态、起止时间、外部折扣标识。同步预览从 Shopify 已返回的次数上限、使用量和首批码识别明确耗尽或无券码，noAvailableCodes 仅用于本次响应。确认时按当前店铺重读所选折扣，整批检查 active、已开始、未到截止时间和已知库存，再建立发放活动并调用原导入事务。历史状态同步不受新导入筛选限制。Hommio 的 add_shopping_item 使用 hommio_brand_action.max_completions_per_day，空值在结算时等效于 1，读回与保存仍保留空值。按品牌、磁贴 SN、纽约自然日核算 hommio_point_ledger，结合 hommio_list_operation 的已奖励名称去重。Toki 原生规则按会员计算。不改表结构或结算逻辑。
 
 导入候选专用读取沿用 customer_id，限定 hommio_coupon 的 DTC 和 Shopify 来源，只关联 fc_coupon_campaign 中具备 Shopify 标识的活动与同步码。跳过该视图未用的 hommio_coupon_asin、hommio_coupon_unlock 和本地券码。其余券目录及兑换规则仍读完整数据。Points 获取规则页在 scope=earning&visible=1 时只请求可见动作，不读取已隐藏的 purchase_completed 对应的 hommio_purchase_ready。原完整读取和保存接口不变。
+
+### F14/R1 · SN 受众库补齐（20261221150154，生产已执行）
+
+- [迁移](../supabase/migrations/20261221150154_hommio_banner_saved_repair.sql) 只补 SN 校验函数已存在而模板表和三项函数均缺失的部署。全套已存在则跳过，部分安装则停止。未重放旧版受众引擎。
+- `hommio_saved_audience` 按 UUID 主键、customer_id 外键、channel、name、description、rules JSONB、created_at、updated_at 存储。索引按品牌、渠道和更新时间倒序。RLS 开启，服务角色仅 select/insert。函数仅供服务角色执行。
+- `hommio_banner_saved_audiences` 合并本渠道保存模板和 Banner 受众，按 Banner 和组优先用完整草稿，回退到有效发布规则。选择器排除当前 Banner。`hommio_banner_save_audience` 再校验 SN 规则和范围，按请求 ID 防重。`hommio_audience_templates` 供原模板读取兼容使用。不会把成员名单或外部授权复制给另一个品牌。回退应用时保留真实模板。
+
+### F04 · Community Agreement v1.0（20261221150208，生产已执行，真实首签待品牌操作）
+
+- 新增 [迁移](../supabase/migrations/20261221150208_hommio_community_agreement.sql)。`public.hommio_community_agreement` 每品牌首开一行。`id uuid` 主键，`customer_id bigint` 唯一外键指向 customer.id，`brand_name text` 为签署时显示名，`auth_user_id uuid` 为已认证账户快照，`channel text` 只记签署入口 dtc/amazon，`accepted_at timestamptz` 取数据库时钟，`accepted boolean` 必须为 true。`version text`、`agreement_text text` 包含版本、英文原文、按钮名和勾选声明，`sha256 text` 由数据库复算 UTF-8 内容校验。没有收集浏览器 IP 或邮箱。
+- GET /api/admin/community?view=agreement&channel=dtc 或 amazon。必须为本品牌可写账户。仅按当前 customer_id 读取历史凭证，另返当前协议。POST 同源 JSON，明确同意，核对回显的账号、品牌、版本和摘要，服务端给出实际身份和原文。无效签署 400，权限 401/403，身份、摘要或状态冲突 409，无法确认写入 503。浏览器不直接读写凭证。
+- `hommio_accept_community_agreement` 为限定 search_path 的 SECURITY DEFINER 函数，只向服务角色授予执行。锁 customer 和设置行，再查账号归属与 status=1，写凭证并 upsert 两条 setting，仅更新 enabled。无设置时沿用现有默认规则。任意一处失败整笔回滚。相同有效签署返回原件，已启用但无电子凭证、部分启用或原凭证对应的服务已关闭均不覆盖。无自动任务、订阅或第三方授权写入。
+- 表启用 RLS。匿名、前端登录角色无权限。服务角色只读，表所有者和数据库管理权限依然需要独立管控。v1 只覆盖首次开通，若增加重新签署需另做历史版本与停用记录，禁止覆写首份。回退时先停用签署入口，保留历史表和已生效状态，不能删除事实或批量关闭旧品牌。

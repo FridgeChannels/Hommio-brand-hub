@@ -153,8 +153,9 @@ describe("Community collection settings", () => {
 });
 
 describe("Community page", () => {
-  it("explains the email, the sync switch, and the default or custom choice", () => {
-    expect(page).toContain("Send a written authorization email");
+  it("explains self-service activation, the sync switch, and the default or custom choice", () => {
+    expect(page).toContain("Community Agreement");
+    expect(page).not.toContain("written authorization email");
     expect(page).toContain("data-community-enabled");
     expect(page).toContain("data-community-sync");
     expect(page).toContain("Hommio finds good reviews");

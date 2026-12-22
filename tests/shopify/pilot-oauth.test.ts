@@ -55,7 +55,7 @@ afterEach(() => {
 });
 
 function response() {
-  return { setHeader: vi.fn(), writeHead: vi.fn(), end: vi.fn() };
+  return { getHeader: vi.fn(), setHeader: vi.fn(), writeHead: vi.fn(), end: vi.fn() };
 }
 
 async function start(body: Record<string, string> = {}) {
@@ -220,3 +220,24 @@ it.each(["read_products", "read_products,read_discounts,write_discounts"])(
     }
   },
 );
+
+it("lets two explicitly assigned workspaces connect in turn without changing other brands",async()=>{
+  enableSingleStoreApp();
+  vi.stubEnv("SHOPIFY_SINGLE_STORE_BRAND_ID","832");
+  vi.stubEnv("SHOPIFY_SINGLE_STORE_ADDITIONAL_BRAND_IDS"," 833 ");
+  vi.stubEnv("SHOPIFY_PUBLIC_INSTALL_WORKSPACES","1");
+  vi.stubEnv("SHOPIFY_PUBLIC_INSTALL_ENABLED","1");
+  for (const id of [832,833]) {
+    mocks.brand.mockResolvedValue(id);
+    const result=await start();
+    const target=new URL(result.body.authorizeUrl);
+    expect(target.hostname).toBe(singleStoreShop);
+    expect(target.searchParams.get("client_id")).toBe("qa-my-store-app");
+    expect(await start({shop:"another-store.myshopify.com"})).toMatchObject({status:400});
+  }
+  for(const id of [83,8330,834]){
+    mocks.brand.mockResolvedValue(id);
+    expect((await start()).body.authorizeUrl).toBe("https://admin.shopify.com/");
+  }
+  expect(mocks.save).not.toHaveBeenCalled();
+});

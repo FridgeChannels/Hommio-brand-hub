@@ -71,3 +71,41 @@ test('Banner templates preserve scoped rules and history across draft edits', as
   assert.deepEqual(await list(1,'amazon'),[]);
   assert.deepEqual((await db.query("select hommio_audience_templates(1,'dtc') as legacy")).rows[0].legacy.map(row=>row.name),['Legacy audience']);
 });
+
+test('R1 repairs an SN-only database, rejects partial installations and scopes the library',async t=>{
+  const db=new PGlite();
+  t.after(()=>db.close());
+  const file=require('node:fs').readdirSync('supabase/migrations').find(n=>n.endsWith('_hommio_banner_saved_repair.sql'));
+  assert.ok(file,'R1 repair migration is required');
+  const sql=readFileSync('supabase/migrations/'+file,'utf8');
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+    create table customer(id bigint primary key);
+    insert into customer values(1),(2);
+    create table hommio_campaign(id uuid primary key, customer_id bigint, channel text, name text,
+      draft_payload jsonb, sn_groups jsonb, updated_at timestamptz default now());
+    create table hommio_box(id uuid primary key, customer_id bigint, order_id bigint);
+    create table hommio_order_channel(customer_id bigint, order_id bigint, channel text);
+    create table hommio_sn_dimension(key text, multiple boolean, choices text[]);
+    insert into hommio_sn_dimension values('flavor_preference',true,array['Blueberry','Lemon']);
+    grant select on all tables in schema public to service_role;
+    create table hommio_saved_audience(id uuid);`);
+  await db.exec(readFunction('20261204103352_hommio_audience_batch_scope.sql','hommio_sn_validate_scope'));
+  await db.exec(readFunction('20261205074243_hommio_personal_audience.sql','hommio_sn_validate_groups'));
+  await assert.rejects(db.exec(sql),/partial/i);
+  await db.exec('drop table hommio_saved_audience');
+  await db.exec(sql);
+  await db.exec(sql);
+  const read=async id=>(await db.query("select hommio_banner_saved_audiences($1,'dtc') as choices",[id])).rows[0].choices;
+  await db.exec('set role anon');
+  await assert.rejects(read(1),{code:'42501'});
+  await db.exec('set role authenticated');
+  await assert.rejects(db.exec('select * from hommio_saved_audience'),{code:'42501'});
+  await db.exec('set role service_role');
+  assert.deepEqual(await read(1),[]);
+  const data={id:'00000000-0000-4000-8000-000000000020',name:'Berry',cardScope:'all',batchIds:[],
+    filters:[[{filter:'flavor_preference',operator:'any',values:['Blueberry']}]],exclusions:[]};
+  await db.query("select hommio_banner_save_audience(1,'dtc',$1::jsonb)",[JSON.stringify(data)]);
+  assert.deepEqual((await read(1)).map(x=>x.name),['Berry']);
+  assert.deepEqual(await read(2),[]);
+  await assert.rejects(db.exec('delete from hommio_saved_audience'),{code:'42501'});
+});

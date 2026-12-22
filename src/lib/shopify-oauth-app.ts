@@ -77,8 +77,10 @@ export function getShopifyOAuthApp(customerId: number) {
 export function getShopifyMerchantOAuthApp(customerId: number, shop?: string, authorizedClientId?: string) {
   const regularApp = getShopifyOAuthApp(customerId);
   const runtime = process.env.NODE_ENV ?? env.nodeEnv;
-  if ((runtime !== "production" && runtime !== "development") ||
-      String(customerId) !== process.env.SHOPIFY_SINGLE_STORE_BRAND_ID) return regularApp;
+  // This selects credentials only. OAuth and the exclusive store binding still apply.
+  const assigned = String(customerId) === process.env.SHOPIFY_SINGLE_STORE_BRAND_ID ||
+    process.env.SHOPIFY_SINGLE_STORE_ADDITIONAL_BRAND_IDS?.split(",").some(id => id.trim() === String(customerId));
+  if ((runtime !== "production" && runtime !== "development") || !assigned) return regularApp;
 
   const host = runtime === "development" ? localHost : env.shopifyAppHost.replace(/\/$/, "");
   const requiredShop = process.env.SHOPIFY_SINGLE_STORE_DOMAIN?.trim().toLowerCase();

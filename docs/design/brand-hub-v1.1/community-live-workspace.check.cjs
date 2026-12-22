@@ -13,8 +13,8 @@ const review = 'The honey oat bars stayed fresh all week.';
 const socialPost = 'An oat bar for the long ride.';
 const url = (channel, view = '') => origin + base + view + '?channel=' + channel;
 
-async function useSignedInWorkspace(page) {
-  const account = { authUser:{id:'community-operator'}, customer:{id:7,nickname:'Community QA'}, access:{canWriteConfig:true} };
+async function useSignedInWorkspace(page,canWriteConfig=true) {
+  const account = { authUser:{id:'community-operator'}, customer:{id:7,nickname:'Community QA'}, access:{canWriteConfig} };
   const html = (await readFile(join(__dirname, 'index.html'), 'utf8'))
     .replace('<head>', '<head><base href="/brand-ui-assets/">')
     .replace('<script src="./workspace-context.js">',
@@ -215,7 +215,7 @@ test('Hosted Amazon Community shows empty and awaiting-authorization states from
     } }));
     await page.route('**/api/reorder/amazon-setup?view=brand-hub', route => route.fulfill({ json: { sellingAccounts: [] } }));
     await page.goto(url('amazon', '/library'));
-    await page.getByRole('heading', { name: 'Awaiting written authorization', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Activate Community', exact: true }).waitFor();
     enabled = true;
     await page.reload();
     await page.getByRole('heading', { name: 'No reviews to display.', exact: true }).waitFor();
@@ -329,4 +329,135 @@ test('Hosted DTC Discovery keeps the platform choices and search fields of the s
   } finally {
     await browser.close();
   }
+});
+
+test('Community Agreement requires deliberate acceptance and provides the saved receipt', async () => {
+  const browser = await launch();
+  try {
+    for (const [width,zoom] of [[809,1],[1280,1],[1920,1],[1152,1.5]]) {
+      const page = await browser.newPage({viewport:{width,height:820}});
+      page.setDefaultTimeout(3000);
+      await useSignedInWorkspace(page);
+      await page.addInitScript(z => document.addEventListener('DOMContentLoaded',()=>document.body.style.zoom=z),zoom);
+      let receipt=null, writes=0;
+      const terms={brand:7,actor:'community-operator',brandName:'Community QA',version:'1.0',sha256:'a'.repeat(64),
+        available:true,text:await readFile(join(__dirname,'../../community/Community-Agreement-v1.0.txt'),'utf8')};
+      await page.route('**/api/admin/community?*', async route => {
+        const req=route.request();
+        if(new URL(req.url()).searchParams.get('view')==='agreement'){
+          if(req.method()==='POST'){
+            assert.deepEqual(req.postDataJSON(),{accepted:true,brand:7,actor:terms.actor,version:terms.version,sha256:terms.sha256});
+            if(++writes===1) return route.fulfill({status:503,json:{error:'Please try again.'}});
+            receipt={id:'receipt-123',agreement_text:terms.text,version:'1.0',accepted_at:'2026-12-21T12:00:00Z',brand_name:terms.brandName};
+          }
+          return route.fulfill({json:{...terms,receipt}});
+        }
+        return route.fulfill({json:{enabled:!!receipt,channel:'dtc',posts:[],syncStatus:{status:'idle'},
+          discovery:{criteria:{platforms:[],keywords:[],hashtags:[],accounts:[]},revision:0}}});
+      });
+      const review=page.getByRole('button',{name:'Review agreement',exact:true});
+      await page.goto(url('dtc'),{waitUntil:'domcontentloaded'});
+      const direct=await visibleAt(review);
+      await page.locator('main').getByRole('link',{name:'Content Library',exact:true}).click();
+      const started=await navigateWithin(page,page.locator('main').getByRole('link',{name:'Discovery',exact:true}));
+      const switched=await visibleAt(review)-started;
+      console.log({width,zoom,direct,switched});
+      assert.ok(direct<1000 && switched<1000);
+      await review.click();
+      const dialog=page.getByRole('dialog');
+      const agree=dialog.getByRole('button',{name:'Agree and activate'});
+      await agree.waitFor();
+      assert.ok(await agree.isDisabled());
+      await page.keyboard.press('Escape');
+      assert.equal(writes,0);
+      await review.click();
+      await dialog.getByRole('checkbox').check();
+      assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await agree.click();
+      await dialog.getByRole('alert').waitFor();
+      assert.equal(receipt,null);
+      await agree.click();
+      await page.getByRole('button',{name:'Community agreement',exact:true}).click();
+      await dialog.getByText(/receipt-123/).waitFor();
+      assert.equal(await agree.count(),0);
+      const download=page.waitForEvent('download');
+      await dialog.getByRole('button',{name:'Download receipt'}).click();
+      const file=await download;
+      assert.deepEqual(JSON.parse(await readFile(await file.path(),'utf8')),receipt);
+      assert.equal(writes,2);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
+test('Community Agreement respects read-only access and existing activation without evidence', async () => {
+  const browser = await launch();
+  try {
+    for (const active of [false,true]) {
+      const page=await browser.newPage({viewport:{width:1280,height:800}});
+      page.setDefaultTimeout(3500);
+      await useSignedInWorkspace(page,active);
+      const requests=[];
+      await page.route('**/api/admin/community?*',route=>{
+        const req=route.request();
+        if(new URL(req.url()).searchParams.get('view')==='agreement'){
+          requests.push(req.method());
+          return route.fulfill({json:{brand:7,actor:'community-operator',brandName:'Community QA',
+            available:true,version:'1.0',sha256:'a'.repeat(64),text:'Current version',receipt:null}});
+        }
+        return route.fulfill({json:{enabled:active,channel:'amazon',posts:[],sync:false}});
+      });
+      await page.route('**/api/reorder/amazon-setup?*',route=>route.fulfill({json:{sellingAccounts:[]}}));
+      await page.goto(url('amazon','/library'));
+      if(active){
+        await page.getByRole('button',{name:'Community agreement',exact:true}).click();
+        await page.getByText(/No electronic acceptance is on file/).waitFor();
+        assert.equal(await page.getByRole('checkbox').count(),0);
+      } else {
+        await page.getByText(/Ask your brand administrator/).waitFor();
+      }
+      assert.equal(await page.getByRole('button',{name:/Review agreement|Agree and activate|Download receipt/}).count(),0);
+      assert.deepEqual(requests,active?['GET']:[]);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
+test('Local agreement preview uses the real Community controls without contacting business APIs',async()=>{
+  const browser=await launch();
+  try {
+    for(const width of [860,1280,1920]){
+      const page=await browser.newPage({viewport:{width,height:850}});
+      page.setDefaultTimeout(3200);
+      const requests=[];
+      await page.route('**/api/**',r=>{requests.push(new URL(r.request().url()).pathname);return r.abort();});
+      const errors=[];
+      page.on('pageerror',e=>errors.push(e.message));
+      const entry='http://127.0.0.1:4180/preview/community-agreement';
+      const response=await page.goto(entry,{waitUntil:'domcontentloaded'});
+      assert.equal(response.status(),200);
+      const review=page.getByRole('button',{name:'Review agreement',exact:true});
+      const direct=await visibleAt(review);
+      await review.click();
+      const dialog=page.getByRole('dialog');
+      await dialog.getByText(/This Community Agreement is between HOMMIO/).waitFor();
+      const agree=dialog.getByRole('button',{name:'Agree and activate'});
+      assert.ok(await agree.isDisabled());
+      await dialog.getByRole('checkbox').check();
+      await agree.click();
+      await page.getByRole('button',{name:'Community agreement',exact:true}).click();
+      await dialog.getByText(/Receipt LOCAL-/).waitFor();
+      await page.keyboard.press('Escape');
+      const reset=page.getByRole('button',{name:'Reset preview'});
+      const started=Date.now();
+      await reset.click();
+      await review.waitFor();
+      const back=Date.now()-started;
+      console.log({width,direct,back});
+      assert.ok(direct<1000 && back<1000);
+      assert.deepEqual(requests,[]);
+      assert.deepEqual(errors,[]);
+      await page.close();
+    }
+  }finally{await browser.close();}
 });

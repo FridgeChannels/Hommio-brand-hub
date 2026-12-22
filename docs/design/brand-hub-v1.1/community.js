@@ -794,7 +794,7 @@
   function liveAnalyticsReport(data) {
     const open = '<div class="community-workspace community-analytics community-live-analytics">';
     if (!data) return open + '<p role="alert">' + h(H.loadError('the '+H.communityLabel+' report')) + '</p>' + button('Try again', 'in-retry-analytics') + '</div>';
-    if (!data.enabled) return open + '<p>Awaiting written authorization for ' + h(H.communityLabel) + '.</p></div>';
+    if (!data.enabled) return open + '<p>Community is off.</p>' + H.link('Open Community',base) + '</div>';
     const {total, productClicks, posts, products, impressions, contentClicks} = data;
     const amazonReport = H.channel() === 'amazon';
     const metrics = [['Published & visible content', total], ['Impressions', impressions ?? 'Awaiting data source'],
@@ -1038,10 +1038,99 @@
       if (!(event.target instanceof HTMLImageElement)) return;
       if (event.target.matches('.community-author-avatar img')) event.target.remove();
     }, true);
+    function canManageAgreement() {
+      return !window.brandAccount || (window.brandAccount.access?.canWriteConfig === true && window.brandAccount.access.role !== 'Member');
+    }
+    function activationPanel() {
+      const action = canManageAgreement()
+        ? button('Review agreement','community-agreement',{},'primary')
+        : '<p>Ask your brand administrator to activate Community here.</p>';
+      return '<section class="community-surface community-activation"><h2>Activate Community</h2>' +
+        '<p>Show shoppers relevant posts and reviews alongside your products.</p>' +
+        '<ol><li><strong>Choose sources.</strong> Set platforms, keywords, hashtags or accounts for AI discovery on DTC. Amazon uses eligible store reviews.</li>' +
+        '<li><strong>Check results.</strong> Open the Content Library to see matches and their sources.</li></ol>' +
+        '<p class="community-notice">Activation covers this brand’s DTC and Amazon channels. Eligible content may appear automatically on customer cards, including existing matches. Platform and creator rights still apply.</p>' +
+        action + '</section>';
+    }
+    function downloadAgreement(record) {
+      const link = document.createElement('a');
+      link.download = record.id ? 'community-receipt-' + record.id + '.json' : 'community-agreement.txt';
+      link.href = URL.createObjectURL(new Blob([record.id ? JSON.stringify(record,null,2) : record.text],
+        {type:record.id ? 'application/json' : 'text/plain;charset=utf-8'}));
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href),10000);
+    }
+    H.action('community-agreement',async el => {
+      const channel = H.channel();
+      const path = '/api/admin/community?view=agreement&channel=' + channel;
+      const reviewing = el.hasAttribute('data-active');
+      const title = 'Community Agreement';
+      H.dialog(title,'<p role="status" data-agreement-loading>Loading agreement…</p>');
+      const dialog = document.getElementById('overlay');
+      const loading = dialog.querySelector('[data-agreement-loading]');
+      let terms;
+      try {
+        terms = await H.settingsRequest(path);
+        const account = window.brandAccount;
+        if (!terms.text || !terms.version || !terms.actor || !terms.sha256 || !terms.brand ||
+          (account && (Number(account.customer.id) !== terms.brand || account.authUser.id !== terms.actor))) throw new Error();
+      } catch {
+        if (dialog.open && loading.isConnected) H.dialog(title,'<p class="community-notice" role="alert">Could not load this brand’s agreement. Refresh Community and try again.</p>');
+        return;
+      }
+      if (!dialog.open || !loading.isConnected || H.channel() !== channel) return;
+      const {brand,actor,version,sha256,receipt} = terms;
+      const paragraphs = (receipt?.agreement_text || terms.text).trim().split(/\n\n+/);
+      const canAccept = !reviewing && !receipt && terms.available === true;
+      const statement = canAccept ? paragraphs.pop() : '';
+      const context = receipt ? 'Accepted ' + receipt.accepted_at + ' · Receipt ' + receipt.id :
+        reviewing ? 'Already active. No electronic acceptance is on file.' :
+        !canAccept ? 'This version is available for review only.' :
+        'DTC and Amazon · Eligible content can appear on customer cards automatically.';
+      const body = '<div class="community-terms"><strong>' + h(receipt?.brand_name || terms.brandName) +
+        ' · Brand #' + h(String(brand)) + ' · v' + h(receipt?.version || version) + '</strong>' +
+        '<p class="community-notice">' + h(context) + '</p>' +
+        paragraphs.map(p=>'<p>' + h(p) + '</p>').join('') +
+        (canAccept ? '<label><input type="checkbox"><span>' + h(statement) + '</span></label>' : '') +
+        '<div data-agreement-error aria-live="polite"></div></div>';
+      H.dialog(title,body,'<button class="btn secondary" type="button" data-download>' +
+        (receipt ? 'Download receipt' : 'Download agreement') + '</button>' +
+        (canAccept ? '<button type="button" class="btn primary" disabled data-accept>Agree and activate</button>' : ''));
+      dialog.querySelector('[data-download]').onclick = () => downloadAgreement(receipt || terms);
+      if (!canAccept) return;
+      const check = dialog.querySelector('input[type="checkbox"]');
+      const submit = dialog.querySelector('[data-accept]');
+      const feedback = dialog.querySelector('[data-agreement-error]');
+      check.onchange = () => { submit.disabled = !check.checked; };
+      submit.onclick = async () => {
+        if (!check.checked || submit.disabled || !dialog.open || H.channel() !== channel) return;
+        check.disabled = submit.disabled = true;
+        submit.textContent = 'Activating…';
+        feedback.replaceChildren();
+        try {
+          const saved = await H.settingsRequest(path,'POST',{accepted:true,brand,actor,version,sha256});
+          if (!saved.receipt?.id) throw new Error();
+          if (H.ctx.path.startsWith(base) && H.channel() === channel) location.assign(H.href(base + '/discovery'));
+        } catch (err) {
+          const stale = [401,403,409].includes(err.status);
+          check.disabled = submit.disabled = stale;
+          submit.textContent = 'Agree and activate';
+          feedback.innerHTML = '<p role="alert" class="community-notice">' + (stale
+            ? 'Your access or the agreement changed. Reload Community and review it again.'
+            : 'Could not confirm activation. Try again or reload Community to check.') + '</p>';
+          feedback.scrollIntoView({block:'nearest'});
+        }
+      };
+    });
+    function agreementHistory() {
+      return canManageAgreement() ? '<div class="community-receipt">' +
+        button('Community agreement','community-agreement',{'data-active':'true'},'secondary') + '</div>' : '';
+    }
     H.renderLiveCommunity = (path, query, data, status, storefront, readFailure) => {
       const index = Math.max(0, slugs.indexOf(path.slice(base.length + 1)));
-      const gate = status || (!data.enabled ? '<section class="community-empty"><h2>Awaiting written authorization</h2><p>Send written authorization to Hommio to access ' + h(H.communityLabel) + '.</p></section>' : '');
-      if (H.channel() === 'amazon') return H.renderAmazonCommunity(index, query, data, gate, storefront, workspace);
+      const gate = status || (!data.enabled ? activationPanel() : '');
+      if (H.channel() === 'amazon') return H.renderAmazonCommunity(index, query, data, gate, storefront, workspace) +
+        (gate ? '' : agreementHistory());
       if (status && index === 1 && readFailure !== 'auth') {
         return dtcWorkspace(1,libraryLoading(query,Boolean(readFailure)));
       }
@@ -1058,9 +1147,9 @@
         const revision = syncWatch?.value?.rulesRevision;
         syncRulesPending = Number.isInteger(revision) && revision > data.discovery?.revision;
         liveDiscovery = data.discovery;
-        return dtcWorkspace(index, discovery());
+        return dtcWorkspace(index, discovery()) + agreementHistory();
       }
-      return dtcWorkspace(index, data.library ? dailyLibrary(data.posts,data.library) : library(query,data.posts));
+      return dtcWorkspace(index, data.library ? dailyLibrary(data.posts,data.library) : library(query,data.posts)) + agreementHistory();
     };
     H.patchLiveCommunityLibrary = patchDailyLibrary;
     H.openLiveCommunityDetail = row => {
