@@ -136,8 +136,9 @@ for(const [width,zoom] of [[809,1.25],[1280,1],[1920,1]])test('repurchase workfl
     await direct(page,'/brand/analytics');
     await timed(page,metric,'Analytics');
     const health=main.getByRole('region',{name:'Brand setup'});
-    await health.getByText(/Store domain/).waitFor();
-    assert.match(await health.textContent(),/Klaviyo connection · Not connected/);
+    await health.getByRole('link',{name:'Connect Klaviyo',exact:true}).waitFor();
+    assert.match(await health.textContent(),/Klaviyo.*Not connected/);
+    assert.doesNotMatch(await health.innerText(),/Store domain/);
     assert.match(await health.innerText(),/7 \/ 9 checks complete/);
     assert.doesNotMatch(await health.innerText(),/coupon|Consumer preview|Sample card/i);
     await timed(page,brand,'Setup',health.getByRole('link',{name:'Open Checklist'}));

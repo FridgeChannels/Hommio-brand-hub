@@ -196,6 +196,19 @@
   function hasIntentDestination(item) {
     return item.cardUrl!==null && Boolean(validDestination(item.url));
   }
+  function missingLinkBadge(item) {
+    const intent=item.intent ? item.name : capabilities[item.kind];
+    const badge=H.badge('Needs link','warning');
+    if(!item.canEdit){
+      return '<span role="note" tabindex="0" class="column-help qk-link-help" aria-description="No page is linked to “'+
+        h(intent)+'”.">'+badge+'</span>';
+    }
+    const description=item.kind==='toki'
+      ? 'Link to the rewards page where customers can redeem their points.'
+      : 'Add a link to the page customers should see when they choose “'+intent+'”.';
+    return '<button type="button" class="column-help qk-link-help" aria-description="'+h(description)+'">'+badge+'</button>';
+  }
+
   function destinationSummary(item) {
     const raw=item.url && item.product && !live && H.resourceOps
       ? H.resourceOps.jumpUrl({...item.product,url:item.url}) : item.url;
@@ -206,7 +219,7 @@
     const link=href ? '<a class="qk-url" href="'+h(href)+'" target="_blank" rel="noopener noreferrer">'+h(effective)+'</a>' :
       address ? '<span class="qk-url">'+h(address)+'</span>' : '';
     const needsLink=!address && (item.intent || item.kind!=='custom');
-    const status=needsLink ? H.badge('Needs link','warning') : item.kind==='toki' ? H.badge('Toki') :
+    const status=needsLink ? missingLinkBadge(item) : item.kind==='toki' ? H.badge('Toki') :
       item.kind==='custom' ? H.badge('Brand link') : item.override ? H.badge('Brand override')
       : H.badge('Hommio default');
     const unverifiedDomain=issue==='domain_not_verified';
@@ -216,9 +229,10 @@
       (unverifiedDomain ? storeDomainsLink() : '<span>'+h(detail)+'</span>')+'</div>' :
       (item.shortcut?.cardUrl===null && item.url || item.kind==='custom' && item.cardUrl===null)
       ? '<small class="qk-source">Unavailable on the card</small>' : '';
-    return '<div class="qk-destination">'+link+
+    const html='<div class="qk-destination">'+link+
       '<div class="qk-chips">'+status+'</div>'+unavailable+
       (item.sample && (!item.override || item.product) ? H.mockTag(item.sample) : '')+'</div>';
+    return {html,needsLink};
   }
 
   function summary(item) {
@@ -226,8 +240,11 @@
     const showKeywords=item.keywords.length && (!item.intent || !item.create);
     const keywords=showKeywords ? '<div class="qk-chips">'+item.keywords.map(word=>chip(word)).join('')+'</div>' :
       description ? '' : '<span class="muted">No keywords configured</span>';
-    return '<td class="qk-destination-name">'+h(item.name)+'</td><td>'+description+keywords+'</td><td>'+destinationSummary(item)+'</td><td class="qk-edit">'+
-      (item.canEdit ? button('Edit','qk-edit',{attrs:{'data-id':item.id}}) : '<span class="muted">—</span>')+'</td>';
+    const destination=destinationSummary(item);
+    return '<td class="qk-destination-name">'+h(item.name)+'</td><td>'+description+keywords+'</td><td>'+destination.html+'</td><td class="qk-edit">'+
+      (item.canEdit ? button(destination.needsLink?'Add link':'Edit','qk-edit',{
+        variant:destination.needsLink?'primary':'secondary',attrs:{'data-id':item.id},
+      }) : '<span class="muted">—</span>')+'</td>';
   }
 
   function subscriptionIntents(links,canEdit) {
@@ -320,7 +337,6 @@
       ? 'Quikr updates its guide from your product catalog, offers, banners and published links.'
       : 'Sample workspace. Changes are saved in this browser.';
     const term=q.get('term');
-    const missing=visibleRoutes.find(item=>item.canEdit&&!item.url&&(item.intent||item.kind!=='custom'));
     let guidance='';
     if(live&&!errors.length&&liveState.shortcuts.value&&liveState.account.value){
       const catalog=liveState.catalog.value;
@@ -334,11 +350,6 @@
         guidance=canEdit?H.guide('Sync your Shopify products so Quikr can recommend them to customers.',
           H.link('Sync products','/brand/resources/products',{variant:'primary'})):
           H.guide('Ask your brand administrator to sync products for Quikr recommendations.');
-      }else if(canEdit&&missing){
-        const toki=missing.kind==='toki';
-        guidance=H.guide(toki?'Add your customer rewards page so Quikr can send members there.':
-          'To offer “'+missing.name+'” in Quikr, add the page customers should open.',
-          button(toki?'Set rewards page':'Add link','qk-edit',{attrs:{'data-id':missing.id}}));
       }
     }
     return H.head({title:'Quikr',desc:live ? 'Manage the action links customers can open from Quikr.' : 'Review the keywords and links customers use for each request.',

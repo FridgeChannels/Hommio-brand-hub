@@ -7134,3 +7134,36 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 
 - 2026-12-22 Quikr 实卡预览正式开放（可开发、可发布）。取代此前本机限定；线上 Brand Hub 点击 Preview，在当前已授权品牌和渠道复用默认测试卡及消费者实卡页面。
 - 正式环境接口红测返回 404；取消本机主机和生产模式限制，复用既有登录、渠道授权及 POST 校验。组件接口 7/7、类型检查通过。
+
+### 2026-12-22 · F10 Quikr 缺链接提示放回表格行
+- 需求。按用户在 Quikr 的批注和确认，移除页头第一条缺链接提示。核对 12 月 8 日「F10 Quikr 订阅意图统一 Edit」「F10 Quikr 统一 Needs link 标签」与 12 月 21 日 S06 引导。取代其中对空地址操作和提示位置的约定，保留现有权限、配置、已填地址校验、编辑器及消费者匹配。
+- 规格。development-list.md、this-version.md 已登记。复用现有表格提示能力与同一缺链接判断，重点检查未配置、已配置、地址受阻、只读、Toki、保存及窄窗口。
+- 失败测试。quikr-destinations.check.cjs 增补服务行、订阅意图、悬停、焦点、只读及储存后按钮检查，list-presentation.check.cjs 将 Quikr 中 Toki 的入口验收改为行内操作。实现前运行 node --test --test-name-pattern='Hosted Quikr lists all subscription intents|Hosted Quikr reads existing' quikr-destinations.check.cjs，现有页头引导仍为 1 条。单跑 Quikr keeps missing service links，Order support 行中 Add link 为 0 个。另有旧用例在 503 时等原始错误文案超时，实际读取失败使用统一的 H.loadError，此项在改动前已存在。
+- 展示实现。quikr-destinations.js 删除首个空地址的页头分支，使用原有 needsLink 同步渲染行内标签与 Add link / Edit，复用全局 column-help 和原 qk-edit。resources.css 处理行内提示外观与奖励页窄表操作宽度。未动接口、落库、跳转、授权及编辑器逻辑。
+- 初验。四项关键交互、两项列表专项通过。全套回归发现只读订阅行的帮助按钮违反既有无按钮约定（9 个，预期 0）。补验只读 note 聚焦失败后，quikr-destinations.js 改用可聚焦说明及只读文案，保留悬停，不提供写入入口。
+- 本地实际操作。4180 内置浏览器、当前 DTC 品牌，首屏已保存的 Manage subscription、Track an order、Order support 链接均可见并保留 Edit，九条空订阅意图各有 Needs link 和 Add link，无页头首条缺失提示。悬停 Cancel a subscription 显示对应说明，点击 Add link 进入原编辑器，地址为空、Save 禁用，Cancel 返回并聚焦该行按钮，未保存实际品牌数据。
+- 浏览器验收。node --test --test-reporter=spec quikr-destinations.check.cjs 通过 17/18。覆盖行内悬停、聚焦、Escape、Tab、只读、对应编辑器、保存失败重试、成功后切回 Edit、已有错误、Toki 和权限。旧 503 测试仍等待原始文案，见本记录 12 月 9 日业务读取约定与先前 Quikr 回归记录。独立 Node 浏览器测试模拟 503，确认统一错误 Couldn’t load Quikr settings. Try again.，Retry 后已保存的跟踪链接和 Edit 恢复，保留 Connect Shopify，并在 809、865、1280、1920 和 820px 放大 150% 下检查缺链接 Toki 提示、Add link、取消、无页面溢出和零写入，均通过。node --test --test-name-pattern='Merchant guidance routes connected products|Quikr table uses' list-presentation.check.cjs 通过 2/2；node --check quikr-destinations.js 和 git diff --check 通过。
+- 可见时间。4180 真实 DTC 已存订阅链接从浏览器重载到可见约 698 ms，从 Products 侧栏切回约 373 ms，包含自动化指令耗时。无预缓存业务数据的浏览器受控测试中，1280px 已存物流链接直达 89 ms、侧栏 48 ms。809 / 1280 / 1440 / 1920 / 820px（最后一项 150%）已存奖励链接直达 138 / 136 / 98 / 95 / 135 ms，侧栏 66 / 66 / 65 / 66 / 66 ms。真实账号未做写入或清空，保存、移除和失败分支使用测试数据。
+
+### 2026-12-22 · F10 Quikr 区分 Add link 与 Edit 按钮颜色
+- 需求。用户希望两种行操作颜色不同。复核同日「F10 Quikr 缺链接提示放回表格行」，沿用原空地址判断、操作与权限，只调整按钮配色。
+- 规格。已补入 development-list.md、this-version.md。沿用 Hub.button 和当前品牌主题，验证同屏颜色及补全后的配色。
+- 失败测试。quikr-destinations.check.cjs 在已有订阅行浏览器测试中对比两种操作的实际背景色与保存后颜色。node --test --test-reporter=spec --test-name-pattern='Hosted Quikr lists all subscription intents' quikr-destinations.check.cjs 改前失败，两者均为 rgb(235, 235, 235)。
+- 实现。quikr-destinations.js 在原 qk-edit 按钮上按 needsLink 指定 primary 或 secondary，不改公共样式和行为。
+- 验收。4180 当前 DTC 品牌的 Quikr 同屏显示红棕色 Add link 与浅灰色 Edit，前者与 Add User Intent 一致，未写入品牌数据。node --test --test-reporter=spec --test-name-pattern='Hosted Quikr lists all subscription intents|Quikr keeps missing service links|Quikr shares the Toki|Hosted Quikr keeps saved service URLs|Quikr rewards page shows the saved value' quikr-destinations.check.cjs 通过 5/5，浏览器中补全链接后恢复灰色 Edit。受控非空数据下 1280px 物流链接直达 91 ms、侧栏 48 ms，809 至 1920px 含 820px 放大 150% 的奖励链接直达 97 至 142 ms、侧栏 65 至 66 ms。node --check quikr-destinations.js、git diff --check 通过。
+
+### 2026-12-22 · S06 Analytics 首次配置与连接待办
+- 需求。用户确认 DTC 新账号也展示 Brand Hub Setup，优先给出 Shopify、Klaviyo 的具体用途和直达操作。复核 12 月 21 日「S06 未绑定账号的页面提示」、12 月 22 日清单及 Campaign 规则。取代 Analytics 在全空时隐藏清单和未完成时叠加 Preview 的做法。保留 Brand identity、Amazon、发布校验、复购和回传。
+- 规格。development-list.md 与 this-version.md 已登记。核对 setup-checklist-live.ts，店铺读取已区分 attention，旧清单只传是否成功，拟在 DTC 看板响应保留原状态以准确选择 Connect、Reconnect 或 Retry。前端独立发起清单与活跃家庭读取，使用真实进度。
+- 失败测试。tests/dashboard/connection-guidance.check.cjs 的四项 DTC Analytics 用例改前分别等不到 Brand Hub Setup、Needs Attention、Connect Klaviyo、进度条。tests/dashboard/repurchase-api.test.ts 的新用例缺少 shopifyState。调整原 S06 单一入口、可选券说明至仍适用的 Brand identity，repurchase.check.cjs 改验连接优先，list-presentation.check.cjs 对已完成清单验 Preview。
+- 读取。setup-checklist-live.ts 在 DTC dashboard 响应复用 storeRead 返回 shopifyState，已记入 hommio-schema.md。first-resource-read.js 用清单替代原 DTC 看板的全部集成状态预读，仍提前读活跃家庭。insights.js 将原全空提示保留在 Amazon 和品牌身份页。
+- 展示与初验。setup-checklist.js 和 operations.css 增加 DTC 进度摘要、优先连接行、只差 Klaviyo 的复购说明、未知状态重试、完成后的预览引导和窄容器排版。初次四组 Vitest 共 77 项通过，六个 Chrome 定向用例通过，含真实响应结构的受控进度、连接直达、权限与指标分段显示。
+- 桌面视觉复查。1280、865px 的空账号页面中，Klaviyo 黑色图标在默认黑色按钮上不清晰，标题字号与正文相同。补充客户画像说明和标题层级断言，原版本两项失败。operations.css 为图标增加浅色衬底，标题对齐 Overview，setup-checklist.js 补全画像和分群说明，并校验进度数字。
+- 本地 4180 实测。VOLTERRA Sparkling DTC 的 Analytics 与点击 Open Checklist 后的完整清单均为 8 / 9，仅缺 Klaviyo。实点 Connect Klaviyo 到设置页，未发起授权。重载活跃家庭 2 为 705 ms、完整进度 1431 ms，侧栏切回分别 472、1097 ms。已在开发清单和本版范围补记先显示连接待办的验收，确保不重复查询或猜测进度。
+- 先行展示测试。repurchase-api.test.ts 延迟首页读取，原响应未能在此之前给出两项连接，early 为 false。connection-guidance.check.cjs 在等待完整清单的阶段命中完整进度条，未走预期的分段读取，原版失败。补验真实数字、无提前 Preview 和键盘焦点。
+- 先行展示实现。setup-checklist-live.ts 复用当前授权验证结果分段发送，first-resource-read.js 与 setup-checklist.js 消费同一次预读。未返回完整检查前不显示进度数字、复购结论或 Preview。切走或重试取消原请求，完整进度出现时保留连接入口焦点。4 个 Vitest 文件 78 项、5 项 Analytics 专项浏览器测试和 npm run typecheck 通过。
+- 已登录品牌第一次分段复测。重载活跃家庭、Klaviyo 入口、进度 433 / 955 / 1266 ms，侧栏进入 478 / 1299 / 1402 ms。原汇总等待较慢的 Shopify 状态，继续按先行展示验收让两个连接独立返回，进度仍由最终结果决定。
+- 独立返回。测试分别延迟 Shopify 和 Klaviyo，原版两次 independent 为 false，分段浏览器测试等不到 Connect Klaviyo。setup-checklist-live.ts 按实际完成顺序发送，setup-checklist.js 只展示已收到且未完成的连接，后续片段及最终清单保持焦点。完整进度和复购判断仍只在最终数据到达后出现。
+- 最终验证。npm test -- tests/dashboard/repurchase-api.test.ts tests/dashboard/repurchase.test.ts tests/dashboard/setup-status-api.test.ts tests/dashboard/brand-workspace-entry.test.ts 共 79 项通过，npm run typecheck 通过。node --test --test-reporter=spec --test-concurrency=1 --test-name-pattern='Analytics|Brand identity|Membership respects Shopify|repurchase workflows|Setup checklist aligns|Merchant guidance uses Banner' tests/dashboard/connection-guidance.check.cjs docs/design/brand-hub-v1.1/{setup-checklist,repurchase,list-presentation}.check.cjs 共 15 项通过。git diff --check 通过。
+- 最终实操。Chrome 受控 1280px，活跃家庭 146 和进度均直达 119 ms、切入 49 ms。覆盖空账号 2 / 9、单项连接、重连、只读、未知、重试、已完成、0 开卡引导与渠道隔离。689、809、1152、1280、1920px 含 125%、150% 缩放，按钮均可达且页面无横向溢出。4180 内置浏览器 VOLTERRA Sparkling DTC 实测活跃家庭 2、Connect Klaviyo、8 / 9 进度重载 713 / 1022 / 1646 ms，侧栏进入 346 / 657 / 970 ms，含浏览器操作耗时。一次重载提示 Klaviyo 无法核验，实点 Retry 恢复 Not connected，Open Checklist 复核一致。主要指标在 1 秒内，完整进度和连接入口尚不能保证每次重载均在 1 秒内出现。未改动真实授权、品牌配置、发布或消费者数据。
+- 2026-12-22 · F10 / S06 推送前合入。用户要求将 Quikr 行内提示及按钮配色、Analytics 配置摘要推至 main，Klaviyo 用户行为回传沿用远程。先快进至 ef37638，逐份核验四个文档的远端历史及本地追加记录。远端 Klaviyo 与实卡预览实现未改动。合入后 npm test 覆盖复购、清单、工作区入口、组件预览、Klaviyo 解绑共 90 项通过；node --test 定向浏览器回归 24 项通过，npm run typecheck 及 git diff --check 通过。未纳入本地 .DS_Store。

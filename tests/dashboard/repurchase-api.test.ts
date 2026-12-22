@@ -75,6 +75,60 @@ it("uses the authenticated brand's live setup for both views and never reads or 
   expect(verificationReads).toBe(0);
 });
 
+it("distinguishes a new Shopify connection, revoked access and unknown status on the DTC dashboard using one store read",async()=>{
+  account.mockResolvedValue({customer:{id:71,status:1},authUser:{id:"qa"}});
+  for(const state of ["disconnected","attention","connected","unknown"]){
+    let reads=0;
+    db.mockReturnValue(createClient("https://testing.supabase.co","test",{global:{fetch:async input=>{
+      const table=new URL(String(input)).pathname.split("/").pop();
+      if(table==="customer_shopify_config"){
+        reads++;
+        if(state==="unknown")return Response.json({code:"57014"},{status:400});
+        return Response.json(state==="disconnected"?[]:[{shop_domain:"coffee.myshopify.com",
+          status:state==="attention"?"revoked":"active",access_token_ref:"test"}]);
+      }
+      if(table==="hommio_profile_for_you_read")return Response.json({presentation:{},published:{banners:[],products:[],campaignIds:[]}});
+      return Response.json([]);
+    }}}));
+    const result=await call(undefined,new URL(endpoint.href+"&scope=dashboard"));
+    expect(result.body).toMatchObject({shopifyState:state,core:{total:9},complete:false});
+    expect(reads).toBe(1);
+  }
+});
+
+it.each(["customer_shopify_config","customer_klaviyo_config"])("streams dashboard connections independently when %s is slow, before card checks and without duplicate reads",async slow=>{
+  account.mockResolvedValue({customer:{id:71,status:1},authUser:{id:"qa"}});
+  const chunks:string[]=[], reads:string[]=[];
+  let early=false, independent=false;
+  db.mockReturnValue(createClient("https://testing.supabase.co","test",{global:{fetch:async input=>{
+    const table=new URL(String(input)).pathname.split("/").pop()!;
+    reads.push(table);
+    if(table===slow){
+      await new Promise(resolve=>setTimeout(resolve,25));
+      const first=slow==="customer_shopify_config"?"klaviyo":"shopifyState";
+      independent=chunks.length===1&&first in JSON.parse(chunks[0]);
+    }
+    if(table==="customer_shopify_config")return Response.json([{shop_domain:"coffee.myshopify.com",status:"revoked"}]);
+    if(table==="hommio_profile_for_you_read"){
+      await new Promise(resolve=>setTimeout(resolve,65));
+      early=chunks.some(line=>JSON.parse(line).shopifyState==="attention")&&chunks.some(line=>JSON.parse(line).klaviyo?.status==="Not connected");
+      return Response.json({presentation:{},published:{banners:[],products:[],campaignIds:[]}});
+    }
+    return Response.json([]);
+  }}}));
+  const res={setHeader(){},writeHead(){},write(raw:string){chunks.push(raw);},end(raw:string){chunks.push(raw);}};
+  await handleSetupStatus({method:"GET",headers:{}} as IncomingMessage,res as unknown as ServerResponse,
+    new URL(endpoint.href+"&progressive=1&scope=dashboard"));
+  expect(early).toBe(true);
+  expect(independent).toBe(true);
+  expect(chunks.slice(0,-1).map(line=>JSON.parse(line))).toEqual(expect.arrayContaining([
+    {canWrite:true,shopifyState:"attention"},{canWrite:true,klaviyo:{status:"Not connected",complete:false}},
+  ]));
+  expect(JSON.parse(chunks.at(-1)!)).toMatchObject({shopifyState:"attention",core:{total:9},complete:false});
+  for(const table of ["customer_shopify_config","customer_klaviyo_config"])expect(reads.filter(t=>t===table)).toHaveLength(1);
+  expect(reads).not.toContain("hommio_for_you_presentation");
+});
+
 it("sends the saved brand and Klaviyo status independently, before registration checks finish",async()=>{
   account.mockResolvedValue({customer:{id:71,status:1},authUser:{id:"qa"}});
   const chunks:string[]=[];

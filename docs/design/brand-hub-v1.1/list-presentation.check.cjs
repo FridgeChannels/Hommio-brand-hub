@@ -2600,7 +2600,10 @@ test('Merchant guidance routes connected products to rewards and supports missin
   await page.route('**/api/admin/quikr?*',route=>route.fulfill({json:{shortcuts:[],links:[]}}));
   await page.route('**/api/toki/settings?*',route=>route.fulfill({json:{connected:true,shop:'test.myshopify.com',redemptionUrl:''}}));
   await go('resources/quikr');
-  await guide.getByRole('button',{name:'Set rewards page'}).click();
+  const rewards=page.getByRole('rowgroup',{name:'Redeem points',exact:true});
+  await rewards.getByText('Needs link',{exact:true}).waitFor();
+  assert.equal(await guide.getByRole('button',{name:'Set rewards page'}).count(),0);
+  await rewards.getByRole('button',{name:'Add link',exact:true}).click();
   await page.getByRole('dialog').getByText('Customer rewards page',{exact:true}).waitFor();
 }));
 
@@ -2611,6 +2614,9 @@ test('Merchant guidance uses Banner for merchant-facing instructions and preview
   await main.getByRole('heading',{name:'No banners yet'}).waitFor();
   assert.doesNotMatch(await main.innerText(),/\bcampaigns?\b/i);
   assert.match(await main.innerText(),/create banner/i);
+  await page.route('**/api/admin/setup-status?*',route=>route.fulfill({json:{
+    channel:'dtc',revision:'ready',core:{completed:9,total:9},tasks:[],complete:true,
+  }}));
   await page.route('**/api/admin/dashboard-metrics?*',route=>route.fulfill({json:{readings:[{key:'active_household',display:'0'}]}}));
   await go('analytics');
   await main.locator('.hub-guidance').getByRole('link',{name:'Preview'}).click();

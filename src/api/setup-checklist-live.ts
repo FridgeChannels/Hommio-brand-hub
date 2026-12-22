@@ -91,6 +91,7 @@ async function storeStatus(customerId: number, channel: Channel) {
 }
 
 type ShowStore = (saved: {brand?:string; klaviyo?:{status:string;complete:boolean}}) => void;
+type ShowConnections = (saved: {shopifyState:string} | {klaviyo:{status:string;complete:boolean}}) => void;
 
 async function publishedHome(customerId: number, channel: Channel, separateStore: boolean) {
   const [scene, fallback] = await Promise.all([
@@ -115,11 +116,11 @@ async function publishedHome(customerId: number, channel: Channel, separateStore
 }
 
 async function readRepurchase(customerId: number, channel: Channel, storeRead: Promise<Awaited<ReturnType<typeof storeStatus>> | null>,
-  experienceOnly = false, showStore?: ShowStore) {
+  experienceOnly = false, {showStore,showConnections}: {showStore?:ShowStore;showConnections?:ShowConnections} = {}) {
   const amazon = channel === "amazon";
   const klaviyoRead = amazon || experienceOnly ? null : read(readKlaviyoConnection(customerId)).then(connection=>{
     const status = connection?.status ?? "unknown";
-    showStore?.({klaviyo:klaviyoChecks[status]});
+    (showStore ?? showConnections)?.({klaviyo:klaviyoChecks[status]});
     return status;
   });
   const registered = () => {
@@ -142,7 +143,11 @@ async function readRepurchase(customerId: number, channel: Channel, storeRead: P
     return scene;
   });
   const [store, scene, catalog, links, orders, klaviyo] = await Promise.all([
-    storeRead, homeRead, read(productsSaved(customerId, channel)),
+    storeRead.then(value=>{
+      showConnections?.({shopifyState:value?.state ?? "unknown"});
+      return value;
+    }),
+    homeRead, read(productsSaved(customerId, channel)),
     read(scoped("hommio_quikr_link", "url", customerId, channel).not("url", "is", null).order("id").then(checked)),
     experienceOnly ? null : read(registered()),
     klaviyoRead,
@@ -315,13 +320,19 @@ export async function handleSetupChecklist(req: IncomingMessage, res: ServerResp
   }
   if (url.searchParams.get("readiness") === "1" && url.searchParams.get("scope") !== "preferences") {
     const experienceOnly = url.searchParams.get("scope") === "experience";
+    const dashboard = channel === "dtc" && url.searchParams.get("scope") === "dashboard";
+    const result = async (view: Awaited<ReturnType<typeof readRepurchase>>) => ({
+      ...view, canWrite, ...(dashboard && {shopifyState:(await storeRead)?.state ?? "unknown"}),
+    });
     if (!experienceOnly && url.searchParams.get("progressive") === "1") {
       res.writeHead(200, {"Content-Type":"application/x-ndjson; charset=utf-8"});
       try {
-        const view = await readRepurchase(customerId, channel, storeRead, false, saved => {
+        const send = (saved:object) => {
           if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(saved) + "\n");
-        });
-        res.end(JSON.stringify({...view, canWrite}) + "\n");
+        };
+        const view = await readRepurchase(customerId, channel, storeRead, false,
+          dashboard ? {showConnections:saved=>send({...saved,canWrite})} : {showStore:send});
+        res.end(JSON.stringify(await result(view)) + "\n");
       } catch {
         res.end(JSON.stringify({error:"Could not check setup. Try again."}) + "\n");
       }
@@ -329,7 +340,7 @@ export async function handleSetupChecklist(req: IncomingMessage, res: ServerResp
     }
     const view = await readRepurchase(customerId, channel, storeRead, experienceOnly);
     if (experienceOnly) return json(res, 200, {channel, experienceReady:view.experienceReady});
-    return json(res, 200, { ...view, canWrite });
+    return json(res, 200, await result(view));
   }
   const conditionalRead = channel === "dtc" ? readConditionalConfiguration(customerId, storeRead) :
     Promise.resolve({ subscription: false, loyalty: false, loyaltyReady: false, tokiBound: false, unavailable: [] as SetupTask[] });

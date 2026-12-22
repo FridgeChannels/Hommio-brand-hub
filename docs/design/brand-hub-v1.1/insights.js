@@ -481,7 +481,7 @@
     const active=liveAnalytics?.readings?.find(reading=>reading.key==='active_household');
     const guidance=active&&String(active.display)==='0'?
       H.guide('No cards opened this month. Preview what customers will see on their cards.',H.link('Preview','/brand/settings/preview')):'';
-    return intro+accountGuidance+'<div class="stack in-report">'+(H.setup?.dashboard()||'')+source+status+
+    return intro+(channel()==='dtc'?'':accountGuidance)+'<div class="stack in-report">'+(H.setup?.dashboard()||'')+source+status+
       (guidance?'<div data-analytics-suggestions hidden>'+guidance+'</div>':'')+sections+'</div>';
   }
 

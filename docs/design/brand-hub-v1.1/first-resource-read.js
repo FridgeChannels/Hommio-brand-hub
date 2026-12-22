@@ -121,7 +121,9 @@
     (page === '/brand/setup-status' ? '&readiness=1&progressive=1' : '') +
     (path === '/brand/magnets/campaigns' ? '&scope=banner-list' : '') + communityScope + (communityLibraryQuery?'&'+communityLibraryQuery:'');
   if (path === '/brand/analytics') {
-    prefetchReads([url+'&scope=active-households', '/api/admin/integration-status?channel='+channel]);
+    const setup=channel==='dtc' ? endpoints['/brand/setup-status']+'&channel=dtc&readiness=1&progressive=1&scope=dashboard'
+      : '/api/admin/integration-status?channel='+channel;
+    prefetchReads([url+'&scope=active-households', setup]);
     return;
   }
   if (path === '/brand/resources/products') {

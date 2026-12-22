@@ -36,6 +36,42 @@ async function assertUserIntent(page,name) {
 }
 
 const edit = (page,name) => group(page,name).getByRole('button',{name:'Edit',exact:true});
+const addLink = row => row.getByRole('button',{name:'Add link',exact:true});
+
+test('Quikr keeps missing service links in the table alongside Shopify guidance and respects write access',async()=>{
+  const browser=await chromium.launch();
+  try{
+    const page=await browser.newPage({viewport:{width:865,height:745}});
+    page.setDefaultTimeout(3500);
+    await mountHostedFixture(page);
+    let canWriteConfig=true;
+    await page.route('**/api/auth/me?*',r=>r.fulfill({json:{customer:{id:824},access:{canWriteConfig}}}));
+    await page.route('**/api/admin/setup-status?*',r=>r.fulfill({json:{channel:'dtc',store:'connected',products:false}}));
+    await page.route('**/api/admin/quikr?*',r=>r.fulfill({json:{shortcuts:[
+      {id:'support',label:'Order help',url:null},{id:'tracking',label:'Track my order',url:'https://shop.example/track'}
+    ],links:[]}}));
+    await page.goto(liveUrl);
+    const support=group(page,'Order support');
+    await page.locator('main .hub-guidance').getByRole('link',{name:'Sync products'}).waitFor();
+    await support.getByText('Needs link',{exact:true}).waitFor();
+    assert.equal(await addLink(support).count(),1);
+    await support.getByRole('button',{name:'Needs link'}).hover();
+    const tooltip=page.getByRole('tooltip');
+    assert.match(await tooltip.innerText(),/Order support/);
+    assert.ok(await tooltip.evaluate(el=>el.getBoundingClientRect().right<=innerWidth));
+    await addLink(support).click();
+    await assertUserIntent(page,'Order support');
+    await modal(page).getByRole('button',{name:'Cancel',exact:true}).click();
+    assert.ok(await addLink(support).evaluate(el=>el===document.activeElement));
+    canWriteConfig=false;
+    await page.reload();
+    await support.getByText('Needs link',{exact:true}).waitFor();
+    await support.getByRole('note').focus();
+    assert.match(await tooltip.innerText(),/No page is linked to “Order support”/);
+    assert.equal(await addLink(page).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Edit',exact:true}).count(),0);
+  }finally{await browser.close();}
+});
 
 test('Hosted Quikr reads existing values and only saves supported fields through the shortcut API', async () => {
   const browser=await chromium.launch(process.env.BRAND_HUB_TEST_CHROME ? {channel:'chrome'} : {});
@@ -80,8 +116,9 @@ test('Hosted Quikr reads existing values and only saves supported fields through
     await tracking.getByText('Unavailable on the card',{exact:true}).waitFor();
     assert.equal(await group(page,'Find products').count(),0);
     assert.equal(await group(page,'Find offers').count(),0);
-    for(const name of ['Manage subscription','Track an order','Order support']) {
-      assert.equal(await edit(page,name).count(),1);
+    assert.equal(await edit(page,'Track an order').count(),1);
+    for(const name of ['Manage subscription','Order support']) {
+      assert.equal(await addLink(group(page,name)).count(),1);
     }
     await edit(page,'Track an order').press('Enter');
     assert.equal(await page.getByRole('dialog').getByRole('heading').innerText(),'Edit request configuration');
@@ -116,10 +153,12 @@ test('Hosted Quikr reads existing values and only saves supported fields through
     const clear=page.getByRole('dialog',{name:'Remove brand link?'});
     await clear.getByRole('button',{name:'Remove',exact:true}).click();
     await tracking.getByText('Needs link',{exact:true}).waitFor();
+    await addLink(tracking).waitFor();
     canWriteConfig=false;
     await page.goto(liveUrl+'&edit=tracking');
     await tracking.getByText('Needs link',{exact:true}).waitFor();
     assert.equal(await page.getByRole('button',{name:'Edit',exact:true}).count(),0);
+    assert.equal(await addLink(page).count(),0);
     assert.equal(await page.getByRole('dialog').count(),0);
     assert.equal(attempts,3);
   } finally {
@@ -224,7 +263,7 @@ test('a missing destination can gain an HTTPS link and preview changes stay in t
     await page.goto(locationFor(route));
     const support=group(page,'Order support');
     await support.getByText('Needs link',{exact:true}).waitFor();
-    await edit(page,'Order support').click();
+    await addLink(support).click();
     await destination(page).fill('https://fieldwork.example/service');
     await save(page).click();
     await support.getByRole('link',{name:'https://fieldwork.example/service',exact:true}).waitFor();
@@ -523,6 +562,7 @@ test('Hosted Quikr lists all subscription intents and configures a missing link 
     const writes=[];
     await mountHostedFixture(page);
     await page.route('**/api/auth/me?*',r=>r.fulfill({json:{customer:{id:824},access:{canWriteConfig:true}}}));
+    await page.route('**/api/admin/setup-status?*',r=>r.fulfill({json:{channel:'dtc',store:'connected',products:true}}));
     await page.route('**/api/admin/quikr?*',r=>{
       if(r.request().method()==='POST'){
         const body=r.request().postDataJSON();
@@ -549,9 +589,32 @@ test('Hosted Quikr lists all subscription intents and configures a missing link 
     const cancel=intents.getByRole('row').filter({hasText:'Cancel a subscription'});
     const pause=intents.getByRole('row').filter({hasText:'Pause a subscription'});
     await skip.getByText('Needs link',{exact:true}).waitFor({timeout:1500});
+    const background=button=>button.evaluate(el=>getComputedStyle(el).backgroundColor);
+    const editColor=await background(cancel.getByRole('button',{name:'Edit',exact:true}));
+    const addColor=await background(addLink(skip));
+    assert.notEqual(addColor,editColor,'Add link and Edit should have distinct backgrounds');
+    assert.equal(addColor,await background(page.getByRole('button',{name:'Add User Intent',exact:true})));
+    assert.equal(await page.locator('main .hub-guidance').count(),0,'Missing links belong in their own rows');
+    const help=skip.getByRole('button',{name:'Needs link',exact:true});
+    const tooltip=page.getByRole('tooltip');
+    await help.hover();
+    await tooltip.waitFor();
+    assert.match(await tooltip.innerText(),/Skip the next delivery/);
+    await page.mouse.move(1,1);
+    await tooltip.waitFor({state:'hidden'});
+    await help.focus();
+    await tooltip.waitFor();
+    assert.match(await tooltip.innerText(),/Skip the next delivery/);
+    await page.keyboard.press('Escape');
+    await tooltip.waitFor({state:'hidden'});
+    await page.keyboard.press('Tab');
+    assert.equal(await addLink(skip).evaluate(el=>el===document.activeElement),true);
+    assert.equal(await skip.getByRole('button',{name:'Edit',exact:true}).count(),0);
     assert.equal(await skip.getByRole('cell').first().innerText(),'Skip the next delivery');
     assert.equal(await skip.getByRole('link').count(),0);
     await pause.getByText('DTC tracking not configured',{exact:true}).waitFor();
+    assert.equal(await pause.getByRole('button',{name:'Edit',exact:true}).count(),1);
+    assert.equal(await addLink(pause).count(),0);
     await pause.getByText('https://shop.example/pause',{exact:true}).waitFor();
     assert.equal(await pause.getByRole('link').count(),0);
     await cancel.getByRole('link',{name:'https://shop.example/cancel',exact:true}).waitFor();
@@ -560,7 +623,7 @@ test('Hosted Quikr lists all subscription intents and configures a missing link 
     const dialog=modal(page);
     for(const name of ['Cancel a subscription','Skip the next delivery','Manage subscription','Track an order','Order support']) {
       const row=page.getByRole('row').filter({has:page.getByRole('rowheader',{name,exact:true})});
-      await row.getByRole('button',{name:'Edit',exact:true}).click();
+      await row.getByRole('button',{name:name==='Skip the next delivery'?'Add link':'Edit',exact:true}).click();
       await assertUserIntent(page,name);
       assert.deepEqual(await dialog.getByRole('textbox').evaluateAll(fields=>fields.map(field=>field.labels[0].textContent)),
         ['Keywords','Destination name','Destination URL'],name);
@@ -570,9 +633,8 @@ test('Hosted Quikr lists all subscription intents and configures a missing link 
       assert.equal(await save(page).isDisabled(),true);
       await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
     }
-    const editSkip=skip.getByRole('button',{name:'Edit',exact:true});
-    assert.equal(await editSkip.count(),1);
-    await editSkip.click();
+    assert.equal(await addLink(skip).count(),1);
+    await addLink(skip).click();
     const saveIntent=save(page);
     await assertUserIntent(page,'Skip the next delivery');
     const url=dialog.getByRole('textbox',{name:'Destination URL',exact:true});
@@ -590,6 +652,9 @@ test('Hosted Quikr lists all subscription intents and configures a missing link 
     await saveIntent.click();
     const saved=skip.getByRole('link',{name:'https://shop.example/skip',exact:true});
     await saved.waitFor();
+    const editSkip=skip.getByRole('button',{name:'Edit',exact:true});
+    assert.equal(await editSkip.count(),1);
+    assert.equal(await addLink(skip).count(),0);
     assert.deepEqual(writes[0],writes[1]);
     assert.equal(writes[1].action,'save-link');
     assert.equal(writes[1].channel,'dtc');
@@ -599,6 +664,7 @@ test('Hosted Quikr lists all subscription intents and configures a missing link 
     assert.deepEqual(writes[1].keywords,['skip next delivery','skip my next subscription order','skip a shipment','miss my next box']);
     await page.reload();
     await saved.waitFor();
+    assert.equal(await background(editSkip),editColor);
     assert.equal(await skip.getByText('Needs link',{exact:true}).count(),0);
     await cancel.getByRole('button',{name:'Edit',exact:true}).click();
     await assertUserIntent(page,'Cancel a subscription');
@@ -854,7 +920,7 @@ test('Quikr shares the Toki rewards page with Integrations and protects edits ac
     await page.getByText('Rewards page saved.',{exact:true}).waitFor();
     await page.reload();
     await rewardsRow(page).getByText('Needs link',{exact:true}).waitFor();
-    await editRewards(page).click();
+    await addLink(rewardsRow(page)).click();
     assert.equal(await field.inputValue(),'');
     await field.fill('https://tea.example');
     await save(page).click();

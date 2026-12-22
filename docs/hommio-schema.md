@@ -1688,3 +1688,6 @@ BH-03 单封邀请（20261222025009）。邀请签发或重发时绑定符合条
 2026-12-22 默认 Quikr 测试卡。hommio_card.preview_channel 非空时 box_id、magnet_id 为空；每个 customer_id、preview_channel 只登记一个随机 SN。hommio_default_quikr_card 幂等返回该 SN，hommio_card_context 从卡本身解析渠道。登记过程只写卡表，订单、箱和装箱清单无新增记录。普通卡仍须有 box_id。
 
 2026-12-22 · F13 Klaviyo 双端解绑。服务端在供应商接受撤销后调用迁移 20261222033737 的 hommio_disconnect_klaviyo。按 customer_id 与原 oauth_token_ref、oauth_refresh_ref 条件匹配，在同一事务删除这次授权的 Vault 凭据并清空授权引用、到期时间、scopes、账号名及邮箱。既有触发器在授权引用变化时清理分群目录快照；旧版确定性凭据引用继续兼容。
+
+2026-12-22 · DTC Analytics 的清单摘要。GET /api/admin/setup-status 的 readiness=1、scope=dashboard 响应增加 shopifyState，沿用清单本次读取的 customer_shopify_config 和凭据可用状态。connected、disconnected、attention、unknown 分别对应已连接、首次连接、需重新连接、无法核验。清单计数及 Klaviyo 判定不变。不增加库表、字段、凭据读取或写入。
+- 同一看板请求指定 progressive=1 后，先发出 shopifyState、klaviyo 状态及 canWrite，再发最终清单。复用同一店铺与 Klaviyo 读取，不增加消费者数据读取或持久化。

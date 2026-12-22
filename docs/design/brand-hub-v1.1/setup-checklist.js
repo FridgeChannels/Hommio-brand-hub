@@ -47,7 +47,7 @@
     const readiness=suffix!=='&scope=preferences';
     const progressive=readiness&&!payload&&signal;
     const url=endpoint()+(readiness?'&readiness=1':'')+(progressive?'&progressive=1':'')+suffix;
-    const early=!payload&&!suffix?window.takeInitialBrandRead?.(url):null;
+    const early=!payload&&(!suffix||suffix==='&scope=dashboard')?window.takeInitialBrandRead?.(url):null;
     const response=(early&&await early)||await fetch(url,{
       credentials:'same-origin',cache:'no-store',signal,
       ...(payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{}),
@@ -65,6 +65,13 @@
           const data=JSON.parse(line);
           if(data.tasks)return data;
           if(data.error)throw Error(data.error);
+          if(suffix==='&scope=dashboard'){
+            if(signal===dashboardController?.signal&&(data.klaviyo||data.shopifyState)){
+              dashboardConnections={...dashboardConnections,...data};
+              paintDashboard();
+            }
+            continue;
+          }
           const saved=document.querySelector('[data-setup-saved]');
           if(!signal.aborted&&saved&&controller?.signal===signal){
             Object.assign(partial,data);
@@ -374,15 +381,79 @@
     }
   }
   H.action('setup-refresh',()=>void refresh());
-  let dashboard, dashboardRead, preferenceRead, preferenceError;
+  let dashboard, dashboardRead, dashboardChannel, dashboardError, preferenceRead, preferenceError;
+  let dashboardConnections, dashboardController;
+  function clearDashboard(){
+    dashboardController?.abort();
+    dashboard=dashboardRead=dashboardError=dashboardConnections=dashboardController=null;
+  }
+  function dashboardSetup(data,pending){
+    const {core,canWrite,shopifyState}=data;
+    const connections=[];
+    let retry=false, reconnect=false;
+    for(const id of ['shopify','klaviyo']){
+      const task=pending.find(t=>t.id===id);
+      if(!task)continue;
+      const shopify=id==='shopify';
+      const name=shopify?'Shopify':'Klaviyo';
+      const unknown=task.unavailable||task.status==='Could not verify'||(shopify&&shopifyState==='unknown');
+      const expired=!unknown&&(shopify?shopifyState==='attention':task.status==='Refresh needed');
+      retry ||= unknown;
+      reconnect ||= expired;
+      const status=unknown?'Could not verify':expired?'Reconnect required':'Not connected';
+      const action=canWrite&&!unknown?link((expired?'Reconnect ':'Connect ')+name,integrations+'/'+id,
+        {variant:'primary',provider:id}):'';
+      const detail=shopify?'Sync your products so customers can reorder from their cards.':
+        'Sync settings, customer profiles and segments for campaigns. Sending customer activity to Klaviyo requires write access.';
+      connections.push('<li><div><div class="analytics-setup-label"><strong>'+name+'</strong>'+badge(status,'warning')+
+        '</div><p>'+h(detail)+'</p></div>'+action+'</li>');
+    }
+    const onlyKlaviyo=pending.length===1&&pending[0].id==='klaviyo'&&data.experienceReady;
+    const summary=onlyKlaviyo?'Customers can reorder now. Klaviyo is required to publish campaigns.':
+      core&&connections.length?'Complete your setup to enable reorders and publish campaigns.':'';
+    const list=connections.length?'<ul class="analytics-setup-connections">'+connections.join('')+'</ul>':
+      '<ul class="setup-health-tasks">'+pending.slice(0,3).map(t=>'<li>'+H.providerText(t.label)+' · '+h(t.status)+'</li>').join('')+'</ul>';
+    return '<section class="analytics-setup'+(retry||reconnect?' attention':'')+'" aria-label="Brand setup">'+
+      '<div class="analytics-setup-head"><div class="analytics-setup-label"><h2>Brand Hub Setup</h2>'+
+      (reconnect?badge('Needs Attention','warning'):'')+'</div>'+link('Open Checklist',path)+'</div>'+
+      (summary?'<p>'+h(summary)+'</p>':'')+
+      (core?'<div class="analytics-setup-progress"><progress aria-label="Setup progress" max="'+core.total+'" value="'+core.completed+'"></progress>'+
+      '<strong>'+core.completed+' / '+core.total+' checks complete</strong></div>':'<p role="status">Checking setup progress…</p>')+list+
+      (connections.length&&!canWrite?'<p>Ask your brand administrator to manage these connections.</p>':'')+
+      (retry?button('Retry','setup-dashboard-retry'):'')+'</section>';
+  }
+  H.action('setup-dashboard-retry',()=>{
+    clearDashboard();
+    paintDashboard();
+  });
   function paintDashboard(){
     const node=document.querySelector('[data-setup-dashboard]');
     if(!node)return;
+    const dtc=H.channel()==='dtc';
+    const suggestions=document.querySelector('[data-analytics-suggestions]');
     const core=dashboard?.core;
+    if(dtc&&suggestions)suggestions.hidden=!core||core.completed!==core.total||dashboard.complete===false;
+    if(dtc&&dashboardError){
+      node.hidden=false;
+      node.innerHTML='<section class="analytics-setup setup-error" aria-label="Brand setup">'+
+        '<div role="alert">'+h(H.loadError('setup status'))+'</div><div class="setup-check-actions">'+
+        button('Retry','setup-dashboard-retry')+link('Open Checklist',path)+'</div></section>';
+      return;
+    }
     const pending=core&&core.completed<core.total
       ? dashboard.tasks.filter(task=>(dashboard.revision||coreTasks.includes(task.id))&&task.applicable!==false&&!task.complete):[];
+    const focused=node.querySelector('a:focus')?.href;
     node.hidden=!pending.length;
-    if(node.hidden)node.replaceChildren();
+    if(dtc&&!dashboard){
+      node.hidden=false;
+      const partial=dashboardConnections;
+      const outstanding=[];
+      if(partial?.shopifyState&&partial.shopifyState!=='connected')outstanding.push({id:'shopify'});
+      if(partial?.klaviyo&&!partial.klaviyo.complete)outstanding.push({id:'klaviyo',...partial.klaviyo});
+      node.innerHTML=outstanding.length?dashboardSetup(partial,outstanding):
+        '<div class="analytics-setup" role="status">Checking brand setup…</div>';
+    }else if(node.hidden)node.replaceChildren();
+    else if(dtc&&dashboard.revision)node.innerHTML=dashboardSetup(dashboard,pending);
     else {
       const attention=pending.some(task=>task.unavailable||['Failed','Needs Attention'].includes(task.status));
       const items=pending.slice(0,3).map(task=>'<li>'+H.providerText(task.label||label(task.id))+' · '+h(task.unavailable?'Could not verify':task.status)+'</li>').join('');
@@ -390,9 +461,19 @@
         '<span>'+core.completed+' / '+core.total+(dashboard.revision?' checks complete':' core resources')+'</span><ul class="setup-health-tasks">'+items+'</ul></div>'+
         link('Open Checklist',path,{variant:'ghost'})+'</section>';
     }
+    if(focused)Array.from(node.querySelectorAll('a')).find(a=>a.href===focused)?.focus({preventScroll:true});
     if(!dashboard&& !dashboardRead){
-      const pending=dashboardRead=request(null,'&scope=dashboard');
-      pending.then(data=>{if(dashboardRead===pending){dashboard=data;paintDashboard();}}).catch(()=>{});
+      dashboardController=dtc?new AbortController():null;
+      const pending=dashboardRead=request(null,'&scope=dashboard',dashboardController?.signal);
+      pending.then(data=>{
+        if(dashboardRead!==pending)return;
+        if(!Number.isInteger(data.core?.completed)||!Number.isInteger(data.core.total)||!Array.isArray(data.tasks)||
+          (data.channel&&data.channel!==H.channel()))throw Error(H.loadError('setup status'));
+        dashboard=data;
+        paintDashboard();
+      }).catch(()=>{
+        if(dtc&&dashboardRead===pending){dashboardError=true;paintDashboard();}
+      });
     }
   }
   H.action('setup-retry-preferences',el=>{
@@ -462,7 +543,11 @@
     }else if(scope){
       controller?.abort();clearTimeout(poll);scope='';view=null;error='';loading=false;expanded=undefined;dashboard=dashboardRead=null;
     }
-    if(current!==analytics&&(dashboard||dashboardRead)){dashboard=dashboardRead=null;}
+    if(current!==analytics||dashboardChannel!==H.channel()){
+      clearDashboard();
+      dashboardChannel=H.channel();
+    }
+    if(current===analytics&&H.channel()==='dtc')paintDashboard();
     if(current===integrations&&H.channel()==='dtc'){
       paintPreferences();
     }
