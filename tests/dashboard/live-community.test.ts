@@ -353,3 +353,23 @@ it.each([false, true])("uses the latest authorized daily run when the status fun
   expect(rpc).toHaveBeenCalledTimes(1);
   expect(requests.map(({table})=>table).sort()).toEqual(["hommio_community_discovery_run", "hommio_community_setting"]);
 });
+
+it.each([["2026-12-22T00:59:59Z","2026-12-22T01:00:00.000Z"],["2026-12-22T01:00:00Z","2026-12-23T01:00:00.000Z"],
+  ["2027-07-01T18:00:00Z","2027-07-02T01:00:00.000Z"]])("returns the platform window independently from a missing run at %s",async(now,expected)=>{
+  vi.setSystemTime(new Date(now));
+  database.mockReturnValueOnce({rpc:vi.fn().mockResolvedValue({data:null,error:null})});
+  expect(await request("dtc","GET",{},"discovery-status")).toMatchObject({status:200,body:{syncStatus:null,nextWindowAt:expected}});
+  expect((await request("dtc","GET",{},"live&scope=library")).body).toMatchObject({library:{nextWindowAt:expected}});
+});
+
+it("skips the next platform window when this brand already completed its New York day",async()=>{
+  const summary={status:"completed",startedAt:"2026-12-08T13:08:26Z",insertedCount:0};
+  database.mockReturnValueOnce({rpc:vi.fn().mockResolvedValue({data:summary,error:null})});
+  const estimate={nextWindowAt:"2026-12-10T01:00:00.000Z",skippedCompletedDay:true};
+  expect((await request("dtc","GET",{},"discovery-status")).body).toMatchObject(estimate);
+  expect((await request("dtc","GET",{},"live&scope=library")).body.library).toMatchObject(estimate);
+});
+
+it("includes saved-rule readiness on an empty Library date",async()=>{
+  expect((await request("dtc","GET",{},"live&scope=library&date=2026-12-01")).body.library).toMatchObject({configured:true,runs:[]});
+});

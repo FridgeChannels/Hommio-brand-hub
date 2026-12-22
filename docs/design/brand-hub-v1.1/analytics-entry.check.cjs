@@ -547,3 +547,50 @@ test('Analytics uses spacing between sections and consistent Community cards on 
     await browser.close();
   }
 });
+
+test('Community shows recorded impressions, original opens and per-post click rate',async()=>{
+  const browser=await chromium.launch();
+  try {
+    const shell=readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>','<head><base href="/brand-ui-assets/">');
+    for (const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]) {
+      const page=await browser.newPage({viewport:{width,height:900}});
+      page.setDefaultTimeout(3500);
+      await page.addInitScript(z=>document.addEventListener('DOMContentLoaded',()=>document.documentElement.style.zoom=z),zoom);
+      await page.route(origin+'/brand/**',r=>r.fulfill({contentType:'text/html',body:shell}));
+      await page.route(origin+'/api/**',r=>{
+        const path=new URL(r.request().url()).pathname;
+        const fixtures={
+          '/api/auth/me':{customer:{id:824,nickname:'Analytics QA'},access:{canWriteConfig:true}},
+          '/api/admin/products':{products:[]},
+          '/api/admin/dashboard-metrics':{readings:[],community:{enabled:true,total:2,impressions:25,contentClicks:3,productClicks:1,
+            posts:[{title:'Morning ritual',source:'instagram',impressions:25,contentClicks:3,productClicks:1},
+              {title:'Afternoon tea',source:'youtube',impressions:0,contentClicks:0,productClicks:0}],products:[]}},
+        };
+        return r.fulfill({json:fixtures[path]||{}});
+      });
+      const panel=page.locator('#analytics-belonging');
+      const value=panel.locator('[data-community-metric]').filter({hasText:'Impressions'}).getByText('25',{exact:true});
+      async function read() {
+        await value.waitFor();
+        await value.scrollIntoViewIfNeeded();
+        return value.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(performance.now())))));
+      }
+      await page.goto(origin+'/brand/analytics?channel=dtc',{waitUntil:'commit'});
+      const direct=await read();
+      assert.equal(await panel.locator('[data-community-metric]').filter({hasText:'Content Clicks'}).locator('strong').innerText(),'3');
+      await panel.getByRole('row',{name:/Morning ritual.*12\.0%/}).waitFor();
+      assert.doesNotMatch(await panel.getByRole('row',{name:/Afternoon tea/}).innerText(),/%/);
+      assert.match(await panel.innerText(),/since tracking began/);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      const nav=page.getByRole('navigation',{name:'Main navigation'});
+      await nav.getByRole('link',{name:'Products',exact:true}).click();
+      await page.getByRole('heading',{name:'Products',exact:true}).waitFor();
+      await page.evaluate(()=>document.addEventListener('click',()=>window.startTiming=performance.now(),{capture:true,once:true}));
+      await nav.getByRole('link',{name:'Analytics',exact:true}).click();
+      const switched=(await read())-await page.evaluate(()=>window.startTiming);
+      console.log({width,zoom,direct,switched});
+      assert.ok(direct<1000 && switched>=0 && switched<1000);
+      await page.close();
+    }
+  } finally {await browser.close()}
+});

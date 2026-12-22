@@ -58,7 +58,7 @@ async function openCommunity(browser, width, visit, zoom = 1, timezoneId = 'Amer
       state.syncReads++;
       if (state.syncError === 'network') return route.abort();
       if (state.syncError) return route.fulfill(state.syncError);
-      return route.fulfill({json:{syncStatus:state.syncStatus}});
+      return route.fulfill({json:{syncStatus:state.syncStatus,nextWindowAt:state.nextWindowAt}});
     }
     const channel = searchParams.get('channel');
     if (state.libraryError && searchParams.get('scope') === 'library') return route.fulfill({status:503,json:{}});
@@ -828,4 +828,90 @@ test('Community refreshes a running library without replacing the open details o
       assert.equal(await main.getByLabel('Discovery date',{exact:true}).inputValue(),day);
     });
   } finally { await browser.close(); }
+});
+
+test('Platform window and first run are distinct from a failed read or an empty library day',async()=>{
+  const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
+  try {
+    for (const [width,zoom] of [[809,1],[1280,1],[1920,1],[1150,1.5]]) {
+      await openCommunity(browser,width,async({page,main,go,state,nextDiscovery,back})=>{
+        state.nextWindowAt='2026-12-23T01:00:00.000Z';
+        const today='2026-12-22';
+        state.libraryView=()=>({library:{today,day:today,runs:[],days:[],nextWindowAt:state.nextWindowAt},posts:[]});
+        const status=main.getByRole('region',{name:'Discovery status'});
+        await go();
+        const field=status.getByText('Not run yet',{exact:true});
+        const direct=await paint(field);
+        assert.match(await status.innerText(),/Next estimated run.*Dec 23, 2026.*9:00 AM/s);
+        assert.doesNotMatch(await main.innerText(),/Run now|Run discovery now|Pause Discovery|Deactivate|status unavailable/i);
+        const empty=main.getByRole('heading',{name:'No discovery record'});
+        const library=await paint(empty,nextDiscovery);
+        assert.match(await main.innerText(),/Next estimated run.*Dec 23, 2026.*9:00 AM/s);
+        assert.doesNotMatch(await main.innerText(),/No discovery was scheduled/);
+        const switched=await paint(field,back('Discovery'));
+        console.log({width,zoom,direct,library,switched});
+        assert.ok(Math.max(direct,library,switched)<1000);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      },zoom,'Asia/Shanghai');
+    }
+  } finally {await browser.close()}
+});
+
+test('Discovery date keyboard typing commits only on Enter or blur without replacing the input',async()=>{
+  const browser=await chromium.launch();
+  try {
+    await openCommunity(browser,1280,async({page,main,go,state})=>{
+      const today='2026-12-22', queries=[];
+      state.libraryView=q=>{
+        const day=q.get('date')||today;
+        queries.push(day);
+        return {library:{today,day,runs:[],days:[]},posts:[]};
+      };
+      const loaded=()=>main.getByRole('heading',{name:'No discovery record'}).waitFor();
+      const date=main.getByLabel('Discovery date');
+      await go('/library');
+      await loaded();
+      for(const [digits,target,key] of [['12172026','2026-12-17','Enter'],['12192026','2026-12-19','Tab']]){
+        queries.length=0;
+        await date.blur();
+        await date.focus();
+        const original=await date.elementHandle();
+        await page.keyboard.type(digits,{delay:85});
+        assert.deepEqual(queries,[]);
+        assert.ok(await original.evaluate(el=>el.isConnected));
+        assert.equal(await date.inputValue(),target);
+        await page.keyboard.press(key);
+        await page.waitForURL(url=>url.searchParams.get('date')===target);
+        await loaded();
+        assert.deepEqual(queries,[target]);
+      }
+      queries.length=0;
+      await date.fill('2026-12-25');
+      await date.blur();
+      assert.equal(await date.inputValue(),'2026-12-19');
+      await date.fill('2026-12-18');
+      await loaded();
+      assert.deepEqual(queries,['2026-12-18']);
+    });
+  }finally{await browser.close()}
+});
+
+test('Library distinguishes missing rules, failed attempts and completed zero-result days',async()=>{
+  const browser=await chromium.launch();
+  try {
+    await openCommunity(browser,1280,async({main,state,go})=>{
+      const today='2026-12-22',nextWindowAt='2026-12-24T01:00:00Z';
+      for(const [status,label] of [['','Save discovery rules'],['failed','Discovery failed'],['completed','No matching posts found']]){
+        state.libraryView=()=>({library:{today,day:today,runs:status?[{status,criteria:state.discovery.criteria}]:[],
+          days:[],platforms:['Instagram'],count:0,configured:!!status,skippedCompletedDay:status==='completed',nextWindowAt},posts:[]});
+        await go('/library');
+        await main.getByRole('heading',{name:label,exact:true}).waitFor();
+        const text=await main.innerText();
+        if (!status) assert.doesNotMatch(text,/Next estimated run/);
+        else assert.match(text,/Next estimated run/);
+        if (status==='completed') assert.match(text,/already completed/);
+        if (status==='failed') assert.doesNotMatch(text,/No matching posts/);
+      }
+    });
+  } finally {await browser.close()}
 });

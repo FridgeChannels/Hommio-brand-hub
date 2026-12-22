@@ -62,7 +62,7 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
   const db = getSupabase();
   const eventNames = ["open_card", "claim_coupon", "outbound_jump"];
   if (!overview) {
-    eventNames.push("recommendation_click", "product_impression", "community_product_click", "quikr_search", "complete_survey");
+    eventNames.push("recommendation_click", "product_impression", "community_product_click", "community_impression", "community_content_click", "quikr_search", "complete_survey");
     if (channel === "dtc") eventNames.push("checkout_started", "quikr_open", "add_shopping_item", "purchase_cta_click", "complete_recipe", "connect_shopify", "first_nfc_tap", "monthly_nfc_goal");
   }
   const [events, reports, toki] = await Promise.all([

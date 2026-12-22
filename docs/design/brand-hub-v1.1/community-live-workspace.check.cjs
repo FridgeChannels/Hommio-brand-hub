@@ -407,6 +407,9 @@ test('Community Agreement requires deliberate acceptance and provides the saved 
       await agree.click();
       await page.getByRole('button',{name:'Community agreement',exact:true}).click();
       await dialog.getByText(/receipt-123/).waitFor();
+      const accepted = await dialog.getByText(/receipt-123/).innerText();
+      assert.doesNotMatch(accepted,/T12:00:00Z/);
+      assert.ok(accepted.includes(await page.evaluate(value => window.WorkspaceTime.formatDisplay(value),receipt.accepted_at)));
       assert.equal(await agree.count(),0);
       const download=page.waitForEvent('download');
       await dialog.getByRole('button',{name:'Download receipt'}).click();

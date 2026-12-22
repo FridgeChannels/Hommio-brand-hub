@@ -307,7 +307,7 @@
     failed:['Discovery failed','Failed','alert'],
     interrupted:['Discovery failed','Failed','alert'],
     unavailable:['Discovery status unavailable','Status unavailable','info'],
-    absent:['Discovery status unavailable','No discovery record','calendar'],
+    absent:['Not run yet','No discovery record','calendar'],
   };
   function statusLabel(status, compact = false) {
     const state = Object.hasOwn(discoveryStates,status) ? discoveryStates[status] : discoveryStates.unavailable;
@@ -325,19 +325,26 @@
     return '<dl class="community-sync-window">' + syncRunTime('Started',started || 'Start time unavailable') +
       (run.status === 'completed' ? syncRunTime('Finished',finished || 'Finish time unavailable') : '') + '</dl>';
   }
+  function estimatedWindow(data) {
+    const at = data?.nextWindowAt;
+    if (!Number.isFinite(Date.parse(at))) return '';
+    const note = data.skippedCompletedDay ? ' This brand has already completed the current business day.' : '';
+    return '<span>Next estimated run: ' + scheduleTime(at,true) + '.' + note + '</span>';
+  }
   function syncContent(run) {
     if (run === undefined) return '<span>Checking discovery status…</span>';
     const reason = run?.status === 'unavailable' && (Object.hasOwn(syncReadReasons,run.reason) ?
       syncReadReasons[run.reason] : syncReadReasons.status_read_failed);
-    const description = reason || (!run ? 'No discovery run has been recorded yet.' :
-      run.status === 'interrupted' ? 'This discovery was interrupted.' : 'Discovering new content every 24 hours.');
+    const description = reason || (!run ? 'HOMMIO runs discovery automatically each day using your saved rules.' :
+      run.status === 'interrupted' ? 'This discovery was interrupted.' :
+      run.status === 'failed' ? 'The last run failed. Your rules are still saved.' : 'HOMMIO runs discovery daily.');
     const date = effectiveDate(null);
     const count = run?.insertedCount;
     const outcome = run?.status === 'completed' && Number.isInteger(count) && count >= 0
       ? '<span class="community-sync-count">' + count + (count === 1 ? ' new post' : ' new posts') + '</span>' : '';
-    return '<div class="community-sync-summary">' + statusLabel(run?.status || 'unavailable') + outcome + '</div>' +
+    return '<div class="community-sync-summary">' + statusLabel(run?.status || 'absent') + outcome + '</div>' +
       (syncRunDetails(run) || '<span>' + h(description) + '</span>') +
-      (date ? '<span>Next discovery: ' + date + '</span>' : '');
+      (date ? '<span>Next discovery: ' + date + '</span>' : run?.status === 'unavailable' ? '' : estimatedWindow(syncWatch));
   }
   function resultsLink() {
     const date = cycleDate();
@@ -392,6 +399,8 @@
         });
         const result = await response.json().catch(() => null);
         const run = result?.syncStatus;
+        watch.nextWindowAt = result?.nextWindowAt;
+        watch.skippedCompletedDay = result?.skippedCompletedDay;
         if (!response.ok) {
           const reason = ({401:'sign_in_required',403:'account_access_denied'})[response.status] || result?.reason;
           watch.value = {status:'unavailable', reason};
@@ -582,11 +591,48 @@
     restoreLibraryFocus = el.id;
     H.go(libraryUrl(el.dataset.date,el.value));
   });
-  document.addEventListener('change', event => {
+  // Native date inputs emit change for valid intermediate digits. Keep the same
+  // element (and active date segment) until the keyboard edit is committed.
+  let editingDate;
+  let typedDigits = 0;
+  function commitLibraryDate(field, restoreFocus) {
+    editingDate = undefined;
+    if (!field.validity.valid || !field.value || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(field.value)) {
+      field.value = field.defaultValue;
+      return;
+    }
+    if (field.value === field.defaultValue) return;
+    if (restoreFocus) chooseDay(field.value,field);
+    else H.go(libraryUrl(field.value));
+  }
+  document.addEventListener('keydown', event => {
     const field = event.target;
     if (field.id !== 'community-sync-date') return;
-    if (field.validity.rangeOverflow) field.value = field.defaultValue;
-    else if (field.validity.valid && field.value) chooseDay(field.value,field);
+    // Chromium tabs to its internal picker before leaving a fully typed date.
+    if (event.key === 'Tab' && field === editingDate && typedDigits === 8) {
+      commitLibraryDate(field,false);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      commitLibraryDate(field,true);
+    } else if (event.key === 'Escape') {
+      editingDate = undefined;
+      field.value = field.defaultValue;
+    } else if (event.altKey && event.key === 'ArrowDown') {
+      editingDate = undefined;
+    } else if (/^(\d|Backspace|Delete|ArrowUp|ArrowDown)$/.test(event.key)) {
+      typedDigits = /^\d$/.test(event.key) ? (editingDate === field ? typedDigits + 1 : 1) : 0;
+      editingDate = field;
+    }
+  });
+  document.addEventListener('pointerdown', event => {
+    if (event.target.id === 'community-sync-date') editingDate = undefined;
+  });
+  document.addEventListener('change', event => {
+    const field = event.target;
+    if (field.id === 'community-sync-date' && field !== editingDate) commitLibraryDate(field,true);
+  });
+  document.addEventListener('focusout', event => {
+    if (event.target === editingDate) commitLibraryDate(event.target,false);
   });
   H.afterRender(() => {
     if (!restoreLibraryFocus) return;
@@ -632,8 +678,13 @@
     const status = runs[0]?.status || 'absent';
     const url = (source = platform, number = 1) => h(H.href(libraryUrl(day,source,number)));
     const picker = datePicker(day,today,status,days.some(item => item.date === 'unknown'));
-    if (day !== 'unknown' && !runs.length) return picker +
-      libraryState('No discovery record','No discovery was scheduled for this date.','calendar');
+    const estimate = data.configured === false ? '' : estimatedWindow(data);
+    if (day !== 'unknown' && !runs.length) {
+      if (data.configured === false) return picker + libraryState('Save discovery rules',
+        'Choose platforms and search criteria to join daily discovery.', 'calendar', link('Set up discovery','discovery'));
+      return picker + libraryState('No discovery record',
+        'No run was recorded for this date. HOMMIO checks your saved rules daily.','calendar',estimate);
+    }
     const options = ['', ...(data.platforms || [])].map(name =>
       '<option value="' + h(name) + '"' + (name === platform ? ' selected' : '') + '>' + h(name || 'All') + '</option>').join('');
     const filter = '<label class="community-post-filter">Platform<select id="community-post-platform" ' +
@@ -646,10 +697,12 @@
       (page > 1 ? '<a href="' + url(platform,page-1) + '">Previous page</a>' : '') +
       '<span>Page ' + page + ' of ' + pageCount + '</span>' +
       (page < pageCount ? '<a href="' + url(platform,page+1) + '">Next page</a>' : '') + '</nav>' : '';
-    const empty = platform ? libraryState('No posts from this platform','Try selecting another platform.','search') :
+    const empty = status === 'failed' || status === 'interrupted'
+      ? libraryState('Discovery failed','This run did not finish. HOMMIO will check your saved rules again automatically.','alert',estimate)
+      : platform ? libraryState('No posts from this platform','Try selecting another platform.','search') :
       (status === 'running' || status === 'queued' || status === 'scheduled') ? libraryState('No posts discovered yet',
         'New matching content will appear here automatically.','search') :
-        libraryState('No matching posts found','No matching content was discovered for this date.','search');
+        libraryState('No matching posts found','No matching posts are visible for this date.','search',estimate);
     return picker + '<div id="community-library-body">' + dailyRules(runs) + '<section>' + heading + hint +
       (posts.length ? publishedPostsTable(posts) : empty) + pages + '</section></div>';
   }
@@ -671,7 +724,8 @@
     const next = template.content.querySelector('#community-library-body');
     if (!current || !next) {
       const following = picker.parentElement.querySelector('.community-library-state');
-      if (!current && next && following) following.replaceWith(next);
+      if (!current && !next) replace(following,nextPicker.nextElementSibling);
+      else if (!current && next && following) following.replaceWith(next);
       else if (current && !next && nextPicker.nextElementSibling) current.replaceWith(nextPicker.nextElementSibling);
       return;
     }
@@ -806,8 +860,8 @@
       ['Platform','The original platform or source of the content.'],
       ['Related Product','The catalog product associated with the content.'],
       ...(amazonReport?[['Rating','The rating the reviewer gave the item, out of five stars.',true]]:[]),
-      ['Impressions','The number of recorded views of this content in the report period.',true],
-      ['Content Clicks','The number of recorded clicks on the content in the report period.',true],
+      ['Impressions','Counted once per feed visit when at least half the post is on screen for one continuous second.',true],
+      ['Content Clicks','Clicks that open the original post. Product clicks are counted separately.',true],
       ['CTR','Content clicks divided by impressions, shown as a percentage.',true],
       ['Product Clicks','The number of recorded clicks from this content to a product in the report period.',true]
     ];
@@ -821,7 +875,9 @@
         post.impressions, post.contentClicks, ctr == null ? null : { value:(ctr * 100).toFixed(1) + '%', sort:ctr }, post.productClicks];
     });
     const table = posts.length ? H.analyticsTable('Content performance', headings, rows) : '<p>No visible community content yet.</p>';
-    return open + '<p class="community-note">Current content inventory · Engagement this month</p>' +
+    const measurement = impressions != null && contentClicks != null
+      ? ' · Impressions and content clicks include only events recorded since tracking began.' : '';
+    return open + '<p class="community-note">Current content inventory · Engagement this month' + measurement + '</p>' +
       analyticsMetrics(metrics) + '<section class="community-surface"><h2>Content Performance</h2>' +
       (total > posts.length ? '<p>Showing the latest ' + h(posts.length) + ' posts and their products.</p>' : '') + table + '</section>' +
       analyticsProducts(products) + '</div>';
@@ -1084,7 +1140,7 @@
       const paragraphs = (receipt?.agreement_text || terms.text).trim().split(/\n\n+/);
       const canAccept = !reviewing && !receipt && terms.available === true;
       const statement = canAccept ? paragraphs.pop() : '';
-      const context = receipt ? 'Accepted ' + receipt.accepted_at + ' · Receipt ' + receipt.id :
+      const context = receipt ? 'Accepted ' + (window.WorkspaceTime.formatDisplay(receipt.accepted_at) || 'time unavailable') + ' · Receipt ' + receipt.id :
         reviewing ? 'Already active. No electronic acceptance is on file.' :
         !canAccept ? 'This version is not available for signing. You can download it for review. To activate Community, contact HOMMIO support.' :
         'DTC and Amazon · Eligible content can appear on customer cards automatically.';

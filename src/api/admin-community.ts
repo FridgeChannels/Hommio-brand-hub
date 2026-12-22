@@ -92,6 +92,17 @@ function libraryRunCriteria(value: unknown) {
   } catch { return null; }
 }
 
+// Hommio Community Data Sync runs at 09:00 Asia/Shanghai (01:00 UTC).
+// The worker skips a completed brand day in America/New_York, even for a zero-result run.
+function discoveryWindow(now: Date, completedDay?: string) {
+  const next = new Date(now);
+  next.setUTCHours(1, 0, 0, 0);
+  if (next <= now) next.setUTCDate(next.getUTCDate() + 1);
+  const skippedCompletedDay = completedDay === workspaceTime.day(next);
+  if (skippedCompletedDay) next.setUTCDate(next.getUTCDate() + 1);
+  return { nextWindowAt: next.toISOString(), skippedCompletedDay };
+}
+
 function recordedRunStatus(run: LibraryRun, now: Date) {
   const expired = run.status === "running" && run.lease_until && Date.parse(run.lease_until) <= now.getTime();
   return {
@@ -103,7 +114,7 @@ function recordedRunStatus(run: LibraryRun, now: Date) {
 
 async function readDiscoveryLibrary(customerId: number, res: ServerResponse, query: URLSearchParams) {
   const db = getSupabase();
-  const setting = db.from("hommio_community_setting").select("enabled")
+  const setting = db.from("hommio_community_setting").select("enabled, discovery_criteria")
     .eq("customer_id",customerId).eq("channel","dtc").maybeSingle();
   const visible = () => db.from("hommio_visible_community_post");
   const runTable = () => db.from("hommio_community_discovery_run");
@@ -200,7 +211,11 @@ async function readDiscoveryLibrary(customerId: number, res: ServerResponse, que
   const runSummaries = selectedRuns.map(run => ({
     ...recordedRunStatus(run,now), criteria:snapshots.get(run.id) ?? null,
   }));
-  const library = {days,today,day,platform,platforms:availablePlatforms,count,total:days.reduce((sum,item)=>sum+item.count,0),
+  const completedDay = runs.data.find(run => run.scheduled_on === today && run.status === "completed")?.scheduled_on;
+  const configured = !!libraryRunCriteria(access.data.discovery_criteria);
+  const library = {
+    configured, ...(configured ? discoveryWindow(now, completedDay ?? undefined) : {}),
+    days,today,day,platform,platforms:availablePlatforms,count,total:days.reduce((sum,item)=>sum+item.count,0),
     page,pageCount,runs:runSummaries};
   json(res,200,{channel:"dtc",enabled:true,library,posts:ids.flatMap(id => details.get(id) ?? [])});
 }
@@ -335,7 +350,11 @@ async function readDiscoveryStatus(customerId: number, res: ServerResponse) {
   const schema = discoverySchema.get(db) ?? {statusFunctionMissingUntil:0, startedAtMissingUntil:0};
   if (schema.statusFunctionMissingUntil <= Date.now()) {
     const {data,error} = await db.rpc("hommio_community_daily_status", {p_customer:customerId});
-    if (!error) return json(res,200,{syncStatus:data});
+    if (!error) {
+      const completedDay = data?.status === "completed"
+        ? data.scheduledOn || workspaceTime.day(data.startedAt || data.finishedAt) : undefined;
+      return json(res,200,{syncStatus:data,...discoveryWindow(new Date(),completedDay)});
+    }
     if (error.code !== "PGRST202" && error.code !== "42883") return discoveryStatusUnavailable(res,error.code);
     schema.statusFunctionMissingUntil = Date.now() + discoverySchemaRetryMs;
     discoverySchema.set(db,schema);
@@ -356,8 +375,10 @@ async function readDiscoveryStatus(customerId: number, res: ServerResponse) {
       db.from("hommio_community_setting").select("enabled").eq("customer_id",customerId).eq("channel","dtc").maybeSingle(),
       latestRun(),
     ]);
-    if (setting.data?.enabled && latest.data?.scheduled_on && !setting.error && !latest.error) {
-      return json(res,200,{syncStatus:{
+    if (setting.data?.enabled && !setting.error && !latest.error) {
+      if (!latest.data) return json(res,200,{syncStatus:null,...discoveryWindow(new Date())});
+      const completedDay = latest.data.status === "completed" ? latest.data.scheduled_on ?? undefined : undefined;
+      return json(res,200,{...discoveryWindow(new Date(),completedDay),syncStatus:{
         ...recordedRunStatus(latest.data,new Date()), scheduledOn:latest.data.scheduled_on,
         rulesRevision:latest.data.criteria_revision,
         startedAt:"started_at" in latest.data ? latest.data.started_at ?? null : null,

@@ -72,3 +72,22 @@ it("does not query or record a DTC impression without a valid product identifier
   expect(await postEvent("product_impression", { product_id: "unfinished" })).toBe(400);
   expect(from).not.toHaveBeenCalled();
 });
+
+it.each(["community_impression","community_content_click"])("validates %s against the registered card's visible feed", async name => {
+  const feed = {
+    select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+    maybeSingle: vi.fn().mockResolvedValueOnce({ data: { id: productId } }).mockResolvedValue({ data: null }),
+  };
+  const upsert = vi.fn().mockResolvedValue({error:null});
+  from.mockImplementation(table => table === "hommio_visible_community_post" ? feed : {upsert});
+  expect(await postEvent(name,{post_id:"invalid"})).toBe(400);
+  expect(await postEvent(name,{post_id:productId,customer_id:99, product_id:productId,query:"ignored"})).toBe(200);
+  expect(feed.eq).toHaveBeenCalledWith("customer_id",824);
+  expect(feed.eq).toHaveBeenCalledWith("channel","dtc");
+  expect(feed.eq).toHaveBeenCalledWith("id",productId);
+  expect(upsert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    id:eventId, name, sn:"QA-CARD", customer_id:824, channel:"dtc", properties:{source:"registered_card",post_id:productId}
+  }), {onConflict:"id",ignoreDuplicates:true});
+  expect(await postEvent(name,{post_id:productId})).toBe(404);
+  expect(upsert).toHaveBeenCalledTimes(1);
+});

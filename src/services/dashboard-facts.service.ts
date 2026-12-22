@@ -130,6 +130,18 @@ export async function readLiveBrandDashboard(customerId: number, channel: Dashbo
   const analytics = { from, to, readings, reports, search, survey, products: rankedProducts, coupon: channel === "dtc" ? coupon : undefined };
   if (!inventory?.enabled) return { ...analytics, community: inventory };
 
+  const engagement = new Map<string, { impressions: number; contentClicks: number }>();
+  const totals = { impressions: 0, contentClicks: 0 };
+  for (const { name, sn, properties } of events) {
+    if (name !== "community_impression" && name !== "community_content_click") continue;
+    const postId = properties.post_id;
+    if (!sn || /^(QTEST-|PREVIEW-|sample-)/i.test(sn) || typeof postId !== "string" || !postId) continue;
+    const field = name === "community_impression" ? "impressions" : "contentClicks";
+    const counts = engagement.get(postId) ?? { impressions: 0, contentClicks: 0 };
+    counts[field]++;
+    totals[field]++;
+    engagement.set(postId, counts);
+  }
   const clicks = events.filter(event => event.name === "community_product_click");
   const clicksByPost = new Map<string, number>();
   const clicksByProduct = new Map<string, number>();
@@ -147,12 +159,13 @@ export async function readLiveBrandDashboard(customerId: number, channel: Dashbo
       rating: post.rating,
       imageUrl: post.image_url,
       productTitle: post.product_title,
+      ...(engagement.get(String(post.id)) ?? { impressions: 0, contentClicks: 0 }),
       productClicks: clicksByPost.get(String(post.id)) ?? 0,
     };
   });
   const products = [...titles].map(([id, title]) => ({ title, clicks: clicksByProduct.get(id) ?? 0 }))
     .filter(product => product.clicks > 0).sort((a, b) => b.clicks - a.clicks);
-  return { ...analytics, community: { enabled: true, total: inventory.total, productClicks: clicks.length, posts, products } };
+  return { ...analytics, community: { enabled: true, total: inventory.total, ...totals, productClicks: clicks.length, posts, products } };
 }
 
 export async function syncSampleDashboard(customerId: number, version: 1 | 2, at = new Date()): Promise<void> {

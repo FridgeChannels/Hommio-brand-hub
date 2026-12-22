@@ -658,7 +658,27 @@ export async function handleConsumerCards(
         }
         if (error.code !== "PGRST202" && error.code !== "42883") throw error;
       }
-      const properties = registeredEventProperties(v.properties);
+      const communityEngagement = v.name === "community_impression" || v.name === "community_content_click";
+      if (communityEngagement) {
+        const postId = v.properties?.post_id;
+        if (typeof postId !== "string" || !uuid.test(postId)) {
+          errorJson(res, 400, "Choose a valid Community post.");
+          return true;
+        }
+        if (/^(QTEST-|PREVIEW-|sample-)/i.test(card.sn)) {
+          json(res, 200, { recorded: false });
+          return true;
+        }
+        const { data, error } = await db.from("hommio_visible_community_post").select("id")
+          .eq("customer_id", card.customer_id).eq("channel", card.channel).eq("id", postId).maybeSingle();
+        if (error) throw error;
+        if (!data) {
+          errorJson(res, 404, "Community post unavailable.");
+          return true;
+        }
+      }
+      const properties = registeredEventProperties(communityEngagement
+        ? { post_id: v.properties.post_id.toLowerCase() } : v.properties);
       if (v.name === "quikr_open" && localQuikrTraceEnabled() && typeof v.properties?.turn_id === "string" && uuid.test(v.properties.turn_id))
         properties.turn_id = v.properties.turn_id.toLowerCase();
       if (card.channel === "dtc" && v.name === "quikr_open") {

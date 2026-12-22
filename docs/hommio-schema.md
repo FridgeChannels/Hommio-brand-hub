@@ -210,7 +210,7 @@ Batches 首次解析品牌时，从已验证用户对应的 `customer` 嵌入订
 | Coupons | `customer.nickname` 来自登录会话。券清单读 `hommio_coupon`、`hommio_coupon_asin`、`hommio_coupon_unlock`，Shopify 展示资料读 `hommio_shopify_coupon_display`，历史码读 `fc_coupon_campaign` 和 `fc_coupon_code` | Shopify 确认导入写入品牌目录和服务端展示资料，关联所属 `fc_coupon_campaign`。正式 DTC 券表只读，积分门槛由 Points 保存。 |
 | Quikr | `hommio_quikr_link`、`hommio_product`、`hommio_coupon`、`hommio_campaign`、`hommio_quikr_document` | 新链接写入 `hommio_quikr_link`。说明和条目写入 `hommio_quikr_document` |
 | Dashboard | `hommio_event`、`hommio_attribution_report`、`hommio_point_ledger`、`hommio_action_report`、`hommio_community_post`、`hommio_survey_response` | 样例同步写入带 `sample` 的行。真实埋点和归因导入还没接 |
-| V1.1 Analytics | `hommio_event`、`hommio_attribution_report`、`hommio_community_setting`、`hommio_visible_community_post` | 按品牌、渠道和本月读取非样例开卡、领券、跳转、推荐点击、Quikr 搜索、问卷提交与社区商品点击。活跃家庭按 `sn` 去重，Quikr 采纳 `properties.query`、`properties.outcome` 聚合搜索词和命中，问卷按 `complete_survey` 事件计完成数，带 `properties.coupon_id` 的 `outbound_jump` 计带券出站。归因报告使用 `source`、`period_start`、`period_end`、`currency`、`attributed_revenue`、`attributed_orders`，排除样例。Belonging 读取授权 `enabled`、消费者已发布且可见总数和最新 100 条明细。视图字段为 `id`、`title`、`author`、`source`、`rating`、`image_url`、`product_id`、`product_title`，按 `posted_at` 和 `id` 排序。`community_product_click` 按 `properties.post_id`、`properties.product_id` 汇总。社区曝光和内容点击仍待可用数据。DTC 搜索跳转率使用下方新的搜索与打开关联。 |
+| V1.1 Analytics | `hommio_event`、`hommio_attribution_report`、`hommio_community_setting`、`hommio_visible_community_post` | 按品牌、渠道和本月读取非样例开卡、领券、跳转、推荐点击、Quikr 搜索、问卷提交、社区曝光、原帖打开与社区商品点击。活跃家庭按 `sn` 去重，Quikr 采纳 `properties.query`、`properties.outcome` 聚合搜索词和命中，问卷按 `complete_survey` 事件计完成数，带 `properties.coupon_id` 的 `outbound_jump` 计带券出站。归因报告使用 `source`、`period_start`、`period_end`、`currency`、`attributed_revenue`、`attributed_orders`，排除样例。Belonging 读取授权 `enabled`、消费者已发布且可见总数和最新 100 条明细。视图字段为 `id`、`title`、`author`、`source`、`rating`、`image_url`、`product_id`、`product_title`，按 `posted_at` 和 `id` 排序。`community_product_click` 按 `properties.post_id`、`properties.product_id` 汇总。社区曝光和原帖点击按 properties.post_id 汇总，统计自接入起的实卡事件。DTC 搜索跳转率使用下方新的搜索与打开关联。 |
 | V1.1 Product ranking | `hommio_product`、`hommio_product_list_item`、`hommio_event` | 目录按已登录 `customer_id` 和 `channel` 分页读取 `id`、`title`，用 `hommio_event.properties.product_id` 与目录主键匹配。DTC 曝光写入前以登记卡归属核对推荐名单的 `customer_id`、`channel`、`product_id` 及关联商品 `status`，通过后用事件主键去重。报表读取本月非样例曝光、推荐点击和出站事件。无目录曝光记录时曝光列缺数。点击为零时无转化率。 |
 | 会员前提 | `customer_shopify` 配置、`hommio_integration` | 不在这里写等级。Toki 查询字段还没有 |
 
@@ -1276,7 +1276,7 @@ Klaviyo 资格查询 `hommio_klaviyo_card_identity` 对已核验集合另返回 
 
 ### DTC Community 每日采集迁移（20261207105633）
 
-`hommio_community_discovery_run.scheduled_on` 记录上海日期，历史记录为空。新任务按品牌、渠道、日期唯一；采集器写回完成或失败，重试复用当日失败记录。迁移将存量 queued/running 标为 superseded。设置 RPC 继续按当前修订保存，历史手动启动参数只接受 false。
+`hommio_community_discovery_run.scheduled_on` 创建时记录上海日期，20261209040000 后新批次用美东日期，旧日期键不重写，早期未排期记录为空。新任务按品牌、渠道、日期唯一；采集器写回完成或失败，重试复用当日失败记录。迁移将存量 queued/running 标为 superseded。设置 RPC 继续按当前修订保存，历史手动启动参数只接受 false。
 
 `hommio_worker_daily_community_settings` 读取经授权且条件完整的 DTC 设置。`hommio_worker_finish_daily_community` 同一事务写运行记录与帖子，复用原帖校验和可见性，回写前锁定品牌设置并复核修订。每日入口只授予已有 Supabase 管理连接及 Hommio 服务角色。旧队列接口继续验证私有 schema 中的令牌摘要。直接表读写权限沿用现有角色。重复原帖可以补空的同账号作者资料，保留原帖 ID、发布状态和收藏。`hommio_visible_community_post` 暴露两个新作者字段，实卡现有 RPC 随视图一并返回。迁移已在隔离库验证并应用到 fridgechannel 共享库。
 
@@ -1314,21 +1314,21 @@ DTC 的 `save-discovery` 在写入 `discovery_criteria` 前要求 `platforms` �
 
 ### DTC RealVoice 明日规则（20261208060000）
 
-`hommio_community_setting.discovery_next` 单独保存已安排的规则、修订和上海生效日期。普通保存与每日开始共用品牌锁，存在有效运行或待生效规则时分别返回 running 或 scheduled。`hommio_save_next_community_discovery` 核对当前和待生效修订，写入未来规则，不更新运行记录。当天回传及重试继续使用原修订。日期到达后，每日设置读取给采集方返回新规则和修订，下一任务开始时同一事务把它提升为生效规则并清空待生效值。只有已授权服务端可执行，旧单次回传入口复用同一切换规则。
+`hommio_community_setting.discovery_next` 单独保存已安排的规则、修订和生效日期（20261209040000 后为美东）。普通保存与每日开始共用品牌锁，存在有效运行或待生效规则时分别返回 running 或 scheduled。`hommio_save_next_community_discovery` 核对当前和待生效修订，写入未来规则，不更新运行记录。当天回传及重试继续使用原修订。日期到达后，每日设置读取给采集方返回新规则和修订，下一任务开始时同一事务把它提升为生效规则并清空待生效值。只有已授权服务端可执行，旧单次回传入口复用同一切换规则。
 
 正式 Discovery 在 GET 的 `discovery.nextRules` 读取待生效内容，使用 `save-next-discovery` 提交。状态摘要可返回 `rulesRevision`，已经打开的页面在检测到生效后重新读取规则。
 
-迁移 `20261208071913` 让保存函数也认可北京时间当天状态为 `completed` 且有 `finished_at` 的旧每日运行记录。旧记录的 `started_at` 仍可为空，保存只写入品牌设置的 `discovery_next`。
+迁移 `20261208071913` 让保存函数也认可当日（20261209040000 后按美东）状态为 `completed` 且有 `finished_at` 的旧每日运行记录。旧记录的 `started_at` 仍可为空，保存只写入品牌设置的 `discovery_next`。
 
 ### DTC RealVoice 内容库日期统计（2026-12-08）
 
-`GET /api/admin/community?view=live&channel=dtc&scope=library` 按品牌及渠道分页读可见帖子的 ID、来源及发布时间。通过 `hommio_community_post.discovery_run_id` 对应运行记录的 `scheduled_on`，旧的完成任务没有该值时按 `finished_at` 换算为上海日期。仅在可见帖子视图内计数，零条运行和没有运行记录的选中日期仍可打开。缺少任务日期的帖子使用独立分组。从选中日的 `hommio_community_discovery_run.criteria` 快照确定筛选项，再读取当页帖子详情。`library.runs` 返回运行状态、结束时间及实际平台、关键词、标签和账号。`lease_until` 仅用于在服务端识别过期运行，不返回租约或其他日期的规则。
+`GET /api/admin/community?view=live&channel=dtc&scope=library` 按品牌及渠道分页读可见帖子的 ID、来源及发布时间。通过 `hommio_community_post.discovery_run_id` 对应运行记录的 `scheduled_on`，旧的完成任务没有该值时按 `finished_at` 换算为美东日期。仅在可见帖子视图内计数，零条运行和没有运行记录的选中日期仍可打开。缺少任务日期的帖子使用独立分组。从选中日的 `hommio_community_discovery_run.criteria` 快照确定筛选项，再读取当页帖子详情。`library.runs` 返回运行状态、结束时间及实际平台、关键词、标签和账号。`lease_until` 仅用于在服务端识别过期运行，不返回租约或其他日期的规则。
 
 ### DTC RealVoice 按选中日期读取（2026-12-08）
 
-内容库用服务端上海日历的今天作为默认日期，将未来日期归到今天。并行读取选中日期的规则快照、可见帖索引及任务关联。可选平台取自该日快照，未记录日期的旧帖仍使用独立分组。每日帖子优先按 `hommio_community_post.published_at` 倒序，同一回传时间用帖子 ID 稳定排序，原帖时间仍从可见视图的 `posted_at` 展示。
+内容库用服务端美东日历的今天作为默认日期，将未来日期归到今天。并行读取选中日期的规则快照、可见帖索引及任务关联。可选平台取自该日快照，未记录日期的旧帖仍使用独立分组。每日帖子优先按 `hommio_community_post.published_at` 倒序，同一回传时间用帖子 ID 稳定排序，原帖时间仍从可见视图的 `posted_at` 展示。
 
-缺少专用每日状态函数时，核对 DTC enabled 开通状态，并从 `hommio_community_discovery_run` 读取该品牌最近的 `scheduled_on`、`status`、`started_at`、`finished_at`、`lease_until`、`criteria_revision` 和 `inserted_count`。状态摘要的 `startedAt` 是实际开始时间，旧表未部署 `started_at` 时重读现有列并返回空值。`finishedAt` 为记录的结束时间，租约到期用于标识中断。`insertedCount` 记录本轮新增帖数，含零。仍缺乏可用记录时保留原状态错误码。
+缺少专用每日状态函数时，核对 DTC enabled 开通状态，并从 `hommio_community_discovery_run` 读取该品牌最近的 `scheduled_on`、`status`、`started_at`、`finished_at`、`lease_until`、`criteria_revision` 和 `inserted_count`。状态摘要的 `startedAt` 是实际开始时间，旧表未部署 `started_at` 时重读现有列并返回空值。`finishedAt` 为记录的结束时间，租约到期用于标识中断。`insertedCount` 记录本轮新增帖数，含零。已开通且成功读取空结果时返回 syncStatus=null，实际读取失败保留原状态错误码。
 
 服务端短期记住当前数据库客户端缺少的函数与列，避免每次轮询重复探测。每次请求仍按会话品牌读取授权和真实运行记录。
 
@@ -1724,3 +1724,8 @@ BH-03 单封邀请（20261222025009）。邀请签发或重发时绑定符合条
 - 登记卡首页复用已有卡上下文的 toki 状态。DTC 深链接只需 hommio_card_program_context 的同卡结果，不加载个人钱包。导航不改变积分来源或领券资格。
 
 2026-12-22 · F09 迁移 `20261222080539_hommio_shopify_import_snapshot.sql` 新增 `hommio_shopify_import_snapshot(p_customer bigint)` 为 service_role 专用的只读候选函数，使用同一数据库快照读取 `customer_shopify_config` 的有效连接、`hommio_integration` 的 Toki 绑定状态、`fc_coupon_campaign` Shopify 活动、`hommio_coupon` DTC 导入记录及 `hommio_shopify_coupon_display.display`。外部 ID 优先、旧 campaign_id 其次。仅缺展示快照时从 `fc_coupon_code` 按 customer_id、campaign_id 和 coupon_code_id 预览最多三条带 Shopify 兑换码 ID 的记录；Toki 绑定或空店无券码扫描。`idx_fc_coupon_code_shopify_preview` 为带 Shopify 兑换码 ID 的局部组合索引，`idx_hommio_coupon_shopify_campaign` 支撑 DTC 旧关联查找。`admin-coupons-live.ts` 只向当前已鉴权品牌返回既有候选字段，旧库分阶段读元数据及必要历史码。函数不变更业务数据或权限策略，凭据引用不返回。
+
+### 2026-12-22 · F04 平台采集时间与内容互动
+
+- DTC 的 discovery-status 返回最近运行及独立的 nextWindowAt（预计 UTC）、skippedCompletedDay。内容库读取 hommio_community_setting.enabled 和 discovery_criteria，返回 configured；已配置时返回同口径窗口。估计使用每天 01:00 UTC 及美东已完成日，优先使用 scheduled_on，摘要缺日期时用 startedAt 或 finishedAt。签署时间只转换显示，hommio_community_agreement.accepted_at 及下载文件不变。
+- 登记卡事件按 sn 解析 customer_id 和 channel，用 hommio_visible_community_post 的同品牌、渠道、id 核验帖子。hommio_event.name 新增 community_impression、community_content_click 两个使用值，properties 仅含 source=registered_card 和 post_id，使用原事件 UUID 去重和服务端 occurred_at。排除 QTEST、预览及样例。按品牌渠道当月汇总，曝光按每次浏览每帖一次，内容点击为打开原帖。当前可见帖明细按 post_id 汇总，零曝光时 CTR 无值。旧商品点击独立。未新增表、列或索引。

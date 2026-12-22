@@ -669,3 +669,7 @@ Settings 的 `GET /api/admin/for-you?view=products&channel=dtc` 返回已保存�
 ### 2026-12-22 · 登记卡 DTC 底栏
 
 GET /api/consumer/cards/:sn 的 DTC 首页返回 rewardsProvider（toki 或 hommio）。直接进入购物清单、社区或 Quikr 且没有同一 SN 的状态时，GET /api/consumer/cards/:sn?view=rewards-provider 只返回 sn 与 rewardsProvider，对不存在或非 DTC 卡返回 404。券包以原有 /records 的 loyalty.provider 为准，包括 guest。Toki 时显示 Rewards，普通 DTC 显示 Coupons，Amazon 不显示。沿用 /p/:sn/coupons 和历史券，切换 SN 不复用上张卡的服务商。消费者实现见 HommioUserExperience main d4c9b96。服务端上线前旧版首页可能仍显示 Coupons。
+
+### 2026-12-22 · F04 社区信息流互动
+
+实卡 DTC 和 Amazon 继续使用 POST /api/consumer/cards/:sn/events。community_impression 和 community_content_click 均传事件 UUID 与 properties.post_id。前台信息流中至少 50% 的帖子连续可见一秒，每次访问每帖只计一次曝光。点击原帖计内容点击，商品跳转仍为 community_product_click。隐藏标签页重置计时，滚回或切换筛选不重复。预览传输、QTEST 和样例不写两类新事件。服务端对同品牌、同渠道、仍可见帖子校验，非法 ID 返回 400，无可见记录返回 404。月报只计接入后实际记录。

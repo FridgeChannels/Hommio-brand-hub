@@ -385,3 +385,16 @@ it("keeps checkout coverage unknown for a DTC brand with no registered checkout 
     key: "checkout_starts", state: "unknown_coverage", display: null, sample: false,
   }));
 });
+
+it("counts observed Community impressions and opens separately by brand, month, channel and post",async()=>{
+  const row = {...events[6]!,name:"community_impression",properties:{post_id:"post-1"}};
+  eventRows.push(row,{...row,id:"i2"},{...row,id:"i3",customer_id:99},{...row,id:"i4",sn:"QTEST-834"},
+    {...row,id:"i5",occurred_at:"2026-11-15T12:00:00Z"},{...row,id:"i6",sn:"PREVIEW-HUB-TEST"},
+    {...row,id:"i7",sn:"sample-x"},{...row,id:"i8",properties:{sample:true,post_id:"post-1"}},
+    {...row,id:"c",name:"community_content_click"},{...row,id:"other",properties:{post_id:"post-2"}},
+    {...row,id:"amz",channel:"amazon",properties:{post_id:"amz-1"}});
+  expect((await read()).payload.community).toMatchObject({impressions:3,contentClicks:1,productClicks:1,
+    posts:[{impressions:2,contentClicks:1,productClicks:1}]});
+  expect((await read("amazon")).payload.community).toMatchObject({impressions:1,contentClicks:0,
+    posts:[{impressions:1,contentClicks:0}]});
+});

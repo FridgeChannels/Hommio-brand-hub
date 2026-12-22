@@ -37,6 +37,8 @@ export const registeredEvents = [
   "recommendation_click",
   "purchase_cta_click",
   "community_product_click",
+  "community_impression",
+  "community_content_click",
   "outbound_jump",
   "quikr_open",
 ];
