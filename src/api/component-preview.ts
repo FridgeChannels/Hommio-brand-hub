@@ -77,9 +77,6 @@ export async function handleComponentPreview(req: IncomingMessage, res: ServerRe
     const route = url.pathname;
     if (!views.some(view => route === path + view))
       throw new PreviewError(404, "This preview is unavailable.");
-    if (route === path + "/quikr-card" && (process.env.NODE_ENV === "production" ||
-        !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "")))
-      throw new PreviewError(404, "This preview is unavailable.");
     const method = req.method;
     const supported = route === path + "/appearance" ? method === "GET" :
       method === "POST" || (method === "GET" && route === path + "/quikr");

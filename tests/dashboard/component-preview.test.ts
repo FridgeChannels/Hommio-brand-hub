@@ -176,3 +176,11 @@ it("registers the default card for the authenticated brand and selected channel 
     .toEqual({status: 200, data: {sn: "QTEST-LOCAL"}});
   expect(fixtures.rpc).toHaveBeenCalledExactlyOnceWith("hommio_default_quikr_card", {p_customer: 17, p_channel: "amazon"});
 });
+
+it("opens the authenticated brand's default Quikr card in production", async () => {
+  vi.stubEnv("NODE_ENV", "production");
+  try {
+    fixtures.rpc.mockResolvedValue({data: "QTEST-PRODUCTION", error: null});
+    expect(await request({}, {path: "/quikr-card"})).toMatchObject({status: 200, data: {sn: "QTEST-PRODUCTION"}});
+  } finally { vi.unstubAllEnvs(); }
+});

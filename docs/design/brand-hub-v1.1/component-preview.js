@@ -41,10 +41,7 @@
     const providedOrigin = config.origin || consumerOrigin();
     const frameUrl = providedOrigin && H.consumerUrl('/for-you-preview.html?component=' + module, providedOrigin);
     const origin = frameUrl && new URL(frameUrl).origin;
-    const localHosts = ['127.0.0.1', 'localhost', '[::1]'];
-    const voiceEnabled = module === 'quikr' && origin && localHosts.includes(location.hostname) &&
-      localHosts.includes(new URL(origin).hostname);
-    if (voiceEnabled) {
+    if (module === 'quikr' && origin) {
       const controller = new AbortController();
       frame.allow = "microphone 'src'";
       frame.sandbox.add('allow-popups', 'allow-popups-to-escape-sandbox', 'allow-top-navigation-by-user-activation');
@@ -97,7 +94,7 @@
     function show() {
       if (scene && loadedData && ready) send({
         type: 'show', session: scene, cardId, channel, module,
-        appearance, data: loadedData, voiceEnabled,
+        appearance, data: loadedData,
       });
     }
     function open() {
