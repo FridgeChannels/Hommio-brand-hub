@@ -2737,3 +2737,5 @@ P1-SYNC · 可开发。Hommio 首店重新连接 Klaviyo 时在原读取范围�
 - 2026-12-22 · S06 DTC Analytics 配置摘要（可开发）。空账号与已部分配置的账号共用清单进度，优先显示未完成的 Shopify 和 Klaviyo，提供连接、重连、重试和清单入口。清单完成前不叠加 Preview。仅复用已读取的连接状态，不改授权、数据回传、发布、复购、Brand identity 或 Amazon。
 - 2026-12-22 · S06 DTC Analytics 允许同一请求先展示已核验的连接待办，保持最终清单计数和其他页面不变。
 - S06 Analytics 两项连接可独立到达，未核实的连接不预填状态，最终清单保留 Shopify、Klaviyo 的顺序。
+
+- 2026-12-22 正式 Quikr 预览导航（可开发、可发布）。在 tapnext 正式实卡页面仅对 Brand Hub 嵌入入口收起主导航、释放占位；直达同卡保留导航。

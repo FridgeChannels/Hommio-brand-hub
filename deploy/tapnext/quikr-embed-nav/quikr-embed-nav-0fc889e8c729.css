@@ -1,0 +1,2 @@
+html.quikr-embed-nav .registered-shell .bottom-nav { display: none; }
+html.quikr-embed-nav .shell.with-nav { --dock-clearance: 0px; }

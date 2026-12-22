@@ -1,0 +1,11 @@
+--- a/index.html
++++ b/index.html
+@@ -37,7 +37,7 @@
+     <link rel="stylesheet" crossorigin href="/assets/CardQuikr-CE7gOyoq.css">
+     <link rel="stylesheet" crossorigin href="/assets/CardAccount-CwiWYU0Y.css">
+     <link rel="stylesheet" crossorigin href="/assets/main-Cw0uhBdM.css">
+-  </head>
++  <link rel="stylesheet" href="/assets/quikr-embed-nav-0fc889e8c729.css"><script src="/assets/quikr-embed-nav-e28ab38ec449.js"></script></head>
+   <body>
+     <div id="root"></div>
+   </body>
