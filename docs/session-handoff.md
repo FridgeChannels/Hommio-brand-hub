@@ -423,3 +423,8 @@ Brand Hub 生产 18519 hommio-hub-banners-1221-2202，前版 hommio-hub-domains-
 
 - main 仅提交本次优惠券增量。EC2 沿用前版已上线的登录、Toki 等改动，部署清单 /srv/hommio-releases/hub-coupon-9621b6f-1222-r1/manifest.sha256。后台 hommio-hub-coupon-9621b6f（18558），登记卡 API hommio-card-coupon-9621b6f（18556），消费者 Web 仍为 18555。生产迁移 20261222124555、20261222124557 已生效，无需重复执行。
 - 应用回退参考 /etc/caddy/Caddyfile.before-coupon-9621b6f。先核对路由差异和已配置的问卷奖励，确保后台定时任务单实例，按需用无任务过渡服务，启动并验旧后台 hommio-hub-quikr-1222-r1（18554），复核旧卡 API hommio-card-quikr-1222-r1（18552），仅回切对应上游。保留数据库和历史领取数据，旧页面的 campaign 保存请求仍会被拒绝。
+
+### 2026-12-22 21:32 · Community 双端上线
+
+- 后台 main c07e371、消费者 main e50d7ba。EC2 /srv/hommio-releases/community-c07e371-e50d7ba 的 manifest.sha256 与 web.sha256 记录本次增量和静态站，保留之前已上线的登录、Toki、Coupon 等差异。后台 hommio-hub-community-c07e371（18562），卡 API hommio-card-community-c07e371（18560），静态 hommio-tapnext-community-e50d7ba（18563）。无需迁移，云任务仍为每天北京时间 09:00。VOLTERRA 现为 0 帖，下轮按美东业务日去重，实卡月报待非空核验。
+- 回退参考 /etc/caddy/Caddyfile.before-community-c07e371-e50d7ba。核对活动配置差异，旧后台 hommio-hub-coupon-9621b6f（18558）已停，使用无任务过渡并确保周期任务单实例。复核旧卡服务 hommio-card-coupon-9621b6f（18556）和静态站 hommio-tapnext-quikr-1222-r1（18555）后只回切相关上游。
