@@ -7097,3 +7097,14 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 2026-12-22 · BH-03（可开发）。取代上一条邀请后自动发送首次设密邮件。签发邀请时已有可用邮箱账号且无密码的收件人，在同一邀请页设置并确认密码，接受后建立登录会话，选中该邀请授予的店铺。全新邮箱沿用首次设密；有密码成员保留原密码。过期、撤销、重复接受及签发后设置过密码均不得写入密码。已消费链接仍失效。
 - 红测：4180 Chrome 打开已有无密码成员的邀请，找不到 New password。邀请现在在签发或重发时绑定账号。服务端加锁核对密码仍为空，原子提交首次密码摘要和 Member 授权，随后经 Supabase Auth 建立会话，选中该授权并打开店铺首页。邀请受理不发送第二封邮件。
 - 验证：Chrome 用隔离 API 覆盖新邮箱、已有无密码账号、已有密码账号和同标签连续打开邀请。数据库覆盖重发、过期、覆盖已有密码防护及一次性消费。在日常库使用临时工作区和已有无密码测试账号从 4180 发起真实接受，/api/auth/me 确认收件人 ID、目标店铺 ID 与 Member 身份，重复提交被拒，之后用新密码再次登录成功，临时账号已清理。原有用户没有参与实测。
+
+- 2026-12-22 Quikr 组件预览语音（本机可开发）。品牌用户在本地 Quikr Preview 点击 Tap to speak 后使用消费者英文语音交互，沿用预览数据与权限，关闭弹窗结束会话。
+- 红测。node --test tests/dashboard/quikr-preview-voice.check.cjs 在本机 Chrome 打开消费者组件，Tap to speak must be enabled 断言失败。
+- 实现。component-preview.js 只向本机 Quikr iframe 委派麦克风权限，关闭时卸载。消费者 component-preview.tsx、CardQuikr.tsx 将组件预览接入同一英文语音控制，预览查询仍经既有通道。
+- 验证。同一浏览器回归 1/1 通过（模拟识别器），组件预览接口 5/5、消费者 tsc --noEmit 通过。实际 4180 后台刷新并打开 Preview，点击 Tap to speak 后显示 Waiting for microphone…，结束会话返回可点击状态。真人音频识别待验。
+- 2026-12-22 Quikr 默认测试卡（本机可开发）。首次点 Preview 为当前品牌、渠道自动登记专用卡，以后复用；无订单和批次，弹窗与独立链接共用消费者实卡路由。用同卡对照功能、语音、商品和点击。取代此前本机专用组件预览入口。
+- 红测：隔离库运行 tests/dashboard/quikr-default-card.sql 因登记函数不存在而失败。实现无箱测试卡、品牌渠道唯一登记、实卡解析与正式 iframe 路由。隔离库原样复测通过，9017/DTC 正式首页读取 2 个商品。
+- Chrome 同卡实操。测试脚本从本机 4180 加载预览脚本、5173 加载真实消费者页面，登记和消费者接口在受控测试中连接 h02t 隔离库。9017/DTC 两入口各 10 类功能，模拟最终英文语音 “Show me all products” 得到 Vanilla Oat Bites $12.50、Cocoa Oat Bites $11.00；两边点击第一项同 URL，详情标题一致。隔离库补上已有 Shopify release、storefront grant 迁移后相关接口无报错。当前实际登录的 4180 连接共享库，共享迁移及真实登录态验收待授权。
+- 2026-12-22 共享 Supabase 按授权应用 hommio_default_quikr_card。4180 当前登录的 VOLTERRA Sparkling（832/DTC）连续两次 Preview 均打开 QTEST-8D9515DD-5CBC-4BDB-B628-C6D8B7318249。实卡独立页面和弹窗功能列表随数据到达逐步补齐，最终同序 11 类；Show me all products 同序 4 款，首项 Cherry Eclipse $14.99 / 6，另外三款 $21.99 / 9。分别点击首项，均指向同一带 NFC 归因的 Shopify 地址，浏览器打开对应商品页。额外 Chrome 回归在共享库实卡的嵌入和独立环境注入英文语音最终识别结果，完整回答一致；未实测真人收音。已核对 Orders/Batches 正常加载及共享库归属：默认卡 1 张、箱为空、批次和订单关联各 0。
+- 2026-12-22 本地 Quikr 预览（可开发）：实卡弹窗收起消费者底部主导航并释放占位，保留 Quikr 输入、语音和功能列表；独立卡页继续显示主导航。
+- 导航回归。Chrome 断言初测预览有 1 个 Main navigation；component-preview.js 标记嵌入入口，消费者 CardLayout.tsx、card.css 隐藏主导航并清除占位。node --test tests/dashboard/quikr-preview-voice.check.cjs 通过，实点语音可启动，单独打开同卡保留导航；消费者类型检查通过。

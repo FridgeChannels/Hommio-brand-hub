@@ -190,9 +190,11 @@ export async function readCards(customerId: number): Promise<Workspace["cards"]>
     const { data, error } = await query;
     fail(error);
     const page = data ?? [];
-    for (const row of page) cards.push({ sn: String(row.sn), boxId: String(row.box_id) });
+    for (const row of page) {
+      if (row.box_id != null) cards.push({ sn: String(row.sn), boxId: String(row.box_id) });
+    }
     if (page.length < CARD_PAGE_SIZE) return cards;
-    after = cards[cards.length - 1].sn;
+    after = String(page[page.length - 1].sn);
   }
 }
 

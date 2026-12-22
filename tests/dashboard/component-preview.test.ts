@@ -5,6 +5,7 @@ import { handleComponentPreview } from "../../src/api/component-preview.js";
 import { renderGuide, type GuideEntry } from "../../src/hommio/quikr-guide.js";
 
 const fixtures = vi.hoisted(() => ({
+  rpc: vi.fn(),
   from: vi.fn(),
   menu: vi.fn(),
   guide: vi.fn(),
@@ -15,7 +16,7 @@ const fixtures = vi.hoisted(() => ({
   scene: vi.fn(),
 }));
 vi.mock("../../src/clients/supabase.client.js", () => ({
-  getSupabase: () => ({ from: fixtures.from }),
+  getSupabase: () => ({ from: fixtures.from, rpc: fixtures.rpc }),
 }));
 vi.mock("../../src/api/tenant-context.js", () => ({
   requireCurrentCustomer: (req: IncomingMessage) => ({
@@ -45,6 +46,7 @@ vi.mock("../../src/repositories/hommio-recipes.repo.js", () => ({ recipeLibrary:
 
 async function request(body?: unknown, { path = "", owner = 6, actor = "brand-user", channel = "dtc" } = {}) {
   const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), {
+    socket: { remoteAddress: "127.0.0.1" },
     method: body === undefined ? "GET" : "POST",
     headers: { "x-owner": String(owner), "x-actor": actor, "content-type": "application/json" },
   }) as unknown as IncomingMessage;
@@ -165,4 +167,12 @@ it("uses the formal destination resolver for the saved Quikr shortcuts and chann
   expect(await request({ question: "track my order" }, { path: "/quikr" }))
     .toMatchObject({ status: 200, data: { found: false } });
   expect(fixtures.from).not.toHaveBeenCalled();
+});
+
+it("registers the default card for the authenticated brand and selected channel on local POST only", async () => {
+  fixtures.rpc.mockResolvedValue({ data: "QTEST-LOCAL", error: null });
+  expect((await request(undefined, { path: "/quikr-card" })).status).toBe(405);
+  expect(await request({ owner: 88 }, {path: "/quikr-card", owner: 17, channel: "amazon"}))
+    .toEqual({status: 200, data: {sn: "QTEST-LOCAL"}});
+  expect(fixtures.rpc).toHaveBeenCalledExactlyOnceWith("hommio_default_quikr_card", {p_customer: 17, p_channel: "amazon"});
 });

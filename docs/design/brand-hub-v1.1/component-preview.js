@@ -41,6 +41,32 @@
     const providedOrigin = config.origin || consumerOrigin();
     const frameUrl = providedOrigin && H.consumerUrl('/for-you-preview.html?component=' + module, providedOrigin);
     const origin = frameUrl && new URL(frameUrl).origin;
+    const localHosts = ['127.0.0.1', 'localhost', '[::1]'];
+    const voiceEnabled = module === 'quikr' && origin && localHosts.includes(location.hostname) &&
+      localHosts.includes(new URL(origin).hostname);
+    if (voiceEnabled) {
+      const controller = new AbortController();
+      frame.allow = "microphone 'src'";
+      frame.sandbox.add('allow-popups', 'allow-popups-to-escape-sandbox', 'allow-top-navigation-by-user-activation');
+      async function openCard() {
+        retry.hidden = true;
+        cover.firstElementChild.textContent = 'Opening preview…';
+        try {
+          const { sn } = await api(channel, '/quikr-card', {}, controller.signal);
+          if (controller.signal.aborted || !root.isConnected || H.channel() !== channel) return;
+          frame.src = new URL('/p/' + encodeURIComponent(sn) + '/quikr?embed=brand-preview', origin).href;
+          frame.inert = false;
+          cover.hidden = true;
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          cover.firstElementChild.textContent = error.message;
+          retry.hidden = false;
+        }
+      }
+      retry.addEventListener('click', openCard, { signal: controller.signal });
+      void openCard();
+      return () => { controller.abort(); frame.removeAttribute('src'); };
+    }
     const cardId = 'PREVIEW-HUB-' + crypto.randomUUID().toUpperCase();
     const life = new AbortController();
     let request, timer, scene, ready, shown, loadedData, appearance, generation = 0;
@@ -71,7 +97,7 @@
     function show() {
       if (scene && loadedData && ready) send({
         type: 'show', session: scene, cardId, channel, module,
-        appearance, data: loadedData,
+        appearance, data: loadedData, voiceEnabled,
       });
     }
     function open() {

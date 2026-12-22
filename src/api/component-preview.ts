@@ -15,7 +15,7 @@ import { recipePreviewView } from "./recipe-preview.js";
 import { requireCurrentCustomer } from "./tenant-context.js";
 
 const path = "/api/admin/component-preview";
-const views = ["/appearance", "/banner", "/quikr", "/recipe"];
+const views = ["/appearance", "/banner", "/quikr", "/quikr-card", "/recipe"];
 type Scope = { owner: number; actor: string; channel: Channel };
 
 class PreviewError extends Error {
@@ -77,6 +77,9 @@ export async function handleComponentPreview(req: IncomingMessage, res: ServerRe
     const route = url.pathname;
     if (!views.some(view => route === path + view))
       throw new PreviewError(404, "This preview is unavailable.");
+    if (route === path + "/quikr-card" && (process.env.NODE_ENV === "production" ||
+        !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "")))
+      throw new PreviewError(404, "This preview is unavailable.");
     const method = req.method;
     const supported = route === path + "/appearance" ? method === "GET" :
       method === "POST" || (method === "GET" && route === path + "/quikr");
@@ -94,6 +97,14 @@ export async function handleComponentPreview(req: IncomingMessage, res: ServerRe
     if (method === "POST" && (!body || typeof body !== "object" || Array.isArray(body)))
       throw new PreviewError(400, "Invalid preview request.");
     const payload = body as Record<string, unknown>;
+    if (route === path + "/quikr-card") {
+      const { data: sn, error } = await getSupabase().rpc("hommio_default_quikr_card", {
+        p_customer: scope.owner, p_channel: channel,
+      });
+      if (error || !sn) throw new PreviewError(503, "The default test card could not be registered.");
+      json(res, 200, { sn });
+      return;
+    }
     if (route === path + "/appearance") {
       const { data, error } = await getSupabase().rpc("hommio_brand_appearance", { p_customer: scope.owner });
       if (error) throw error;
