@@ -53,7 +53,12 @@ test('Account invitation, resend and cancel, first password, existing mailbox ac
   await click('Cancel invitation');
   await button('Resend').waitFor({state:'detached'});
   assert.ok(calls.includes('resend')&&calls.includes('cancel'));
-  await page.goto(origin+'/login');
+  for (const path of ['/login', '/login?next=%2Fapi%2Fklaviyo%2Foauth%2Finstall']) {
+   await page.goto(origin + path);
+   await button('Sign in').waitFor();
+   assert.ok(await page.getByRole('link', {name: 'Forgot password?', exact: true}).isVisible());
+   assert.equal(await page.getByRole('link', {name: 'Set your first password', exact: true}).count(), 0);
+  }
   await page.getByText('Forgot password?',{exact:true}).click();
   await field('Email').fill('new@example.test');
   await click('Send reset link');

@@ -103,7 +103,6 @@ function LoginPage() {
               required
             />
           </label>
-          <a className="auth-link" href="/login?setup">Set your first password</a>
           <a className="auth-link" href="/login?forgot">Forgot password?</a>
           <button type="submit" className="btn primary lg auth-submit" disabled={loading} aria-busy={loading} data-busy-label>
             {loading ? "Working…" : "Sign in"}

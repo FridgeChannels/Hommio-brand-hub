@@ -7108,3 +7108,9 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 2026-12-22 共享 Supabase 按授权应用 hommio_default_quikr_card。4180 当前登录的 VOLTERRA Sparkling（832/DTC）连续两次 Preview 均打开 QTEST-8D9515DD-5CBC-4BDB-B628-C6D8B7318249。实卡独立页面和弹窗功能列表随数据到达逐步补齐，最终同序 11 类；Show me all products 同序 4 款，首项 Cherry Eclipse $14.99 / 6，另外三款 $21.99 / 9。分别点击首项，均指向同一带 NFC 归因的 Shopify 地址，浏览器打开对应商品页。额外 Chrome 回归在共享库实卡的嵌入和独立环境注入英文语音最终识别结果，完整回答一致；未实测真人收音。已核对 Orders/Batches 正常加载及共享库归属：默认卡 1 张、箱为空、批次和订单关联各 0。
 - 2026-12-22 本地 Quikr 预览（可开发）：实卡弹窗收起消费者底部主导航并释放占位，保留 Quikr 输入、语音和功能列表；独立卡页继续显示主导航。
 - 导航回归。Chrome 断言初测预览有 1 个 Main navigation；component-preview.js 标记嵌入入口，消费者 CardLayout.tsx、card.css 隐藏主导航并清除占位。node --test tests/dashboard/quikr-preview-voice.check.cjs 通过，实点语音可启动，单独打开同卡保留导航；消费者类型检查通过。
+
+### 2026-12-22 · BH-03 普通登录页的密码入口
+
+- 用户要求移除通用登录表单上的 Set your first password，保留 Forgot password?。取代同日于登录表单提供首次设密补发入口的决定。开发清单与本版范围已同步。
+- 浏览器回归 brand-email.check.cjs 首次在普通登录页检测到 1 个首次设密链接，预期为 0。随后在 src/dashboard/components/login.jsx 中删除对应链接。
+- 在本机 4180 运行 `node --test docs/design/brand-hub-v1.1/brand-email.check.cjs` 通过。Chrome 验证直接登录和 Klaviyo 跳转登录均保留找回密码入口。使用模拟接口走通找回密码、新成员和已有无密码成员在邀请页设密后进入店铺，以及独立设密邮件链接。
