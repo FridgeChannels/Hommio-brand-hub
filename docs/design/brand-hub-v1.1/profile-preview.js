@@ -14,7 +14,6 @@
   };
   H.startPreviewDocument=async()=>{
     if(H.selectedRecipePreview()){
-      document.getElementById('preloaded-for-you')?.remove();
       document.head.insertAdjacentHTML('beforeend','<link rel="stylesheet" href="./insights.css"><link rel="stylesheet" href="./engagement-preview.css">');
       try{await Promise.all([import('./consumer-preview.js'),import('./engagement-preview.js')]);}
       catch(error){console.error('Could not load recipe preview',error);}
@@ -27,7 +26,7 @@
   const spinner='<span class="ui-spinner" aria-hidden="true"></span>';
   H.page(path,()=>H.ctx.query.get('mode')==='recipe'||H.selectedRecipePreview()
     ?H.recipePreviewPage?.()??(H.head({title:'Preview'})+'<p role="alert">Could not open the recipe preview. Reload to try again.</p>')
-    :H.head({crumb:'Settings',title:'Preview',desc:'See For You through the eyes of a cardholder.'})+
+    :H.head({crumb:'Settings',title:'Preview',desc:'Explore the consumer experience for this channel.'})+
     '<div class="pp-workspace"><div class="pp-layout" data-preview-root><section class="panel pp-profile" aria-labelledby="pp-profile-title">'+
     '<header class="panel-head"><h2 id="pp-profile-title">Cardholder profile</h2></header><div class="panel-body stack">'+
     '<div data-pp-audiences></div>'+
@@ -41,11 +40,6 @@
     '</div></section></div></div>');
   async function read(url,body,signal) {
     const errorMessage=H.loadError(url.startsWith(api+'/options')?'preview options':'the preview');
-    if(!body&&window.initialProfileScene&&url===api+'?view=published&channel='+window.initialProfileChannel){
-      const pending=window.initialProfileScene;delete window.initialProfileScene;
-      const scene=await pending;
-      if(scene?.expiresAt>Date.now())return scene;
-    }
     const opts={credentials:'same-origin',cache:'no-store',signal};
     if(body)Object.assign(opts,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const response=await ((!body&&window.takeInitialBrandRead?.(url))||fetch(url,opts));
@@ -60,17 +54,10 @@
     handoff=null;
     const state={draft:incoming?.draft||null,audience:incoming?.draft?'0':'',
       appearance:incoming?.appearance||null,catalog:null,scene:null,ready:false,index:0,serial:0};
-    const placeholder=root.querySelector('iframe'), cover=root.querySelector('[data-preview-status]');
-    const preloaded=document.getElementById('preloaded-for-you');
-    const frame=preloaded||placeholder;
-    if(preloaded){
-      if(placeholder.parentNode.moveBefore)placeholder.parentNode.moveBefore(frame,placeholder);
-      else placeholder.parentNode.insertBefore(frame,placeholder);
-      placeholder.remove();frame.removeAttribute('id');frame.hidden=false;
-    }
+    const frame=root.querySelector('iframe'), cover=root.querySelector('[data-preview-status]');
     const get=attr=>root.querySelector('[data-pp-'+attr+']');
     const origin=document.querySelector('meta[name="hommio-consumer-origin"]')?.content;
-    let controller, expiry, handshake, currentSession, catalogPending=false, displayRevision=0;
+    let cardMode=false, controller, expiry, handshake, currentSession, catalogPending=false, displayRevision=0;
     const sectionReads=new Map();
     const lifetime=new AbortController();
     const live=()=>root.isConnected&&!lifetime.signal.aborted;
@@ -218,6 +205,31 @@
       if(!origin){showCover('Set the consumer application origin to open For You.');return;}
       showCover('Loading For You…',{loading:true});
       if(state.draft&&!state.catalog){options();return;}
+      const useCard=!state.audience&&!state.draft&&!state.appearance&&H.ctx.query.get('section')!=='more';
+      cardMode=useCard;
+      if(useCard){
+        clearTimeout(handshake);
+        state.ready=false;
+        try{
+          const {sn}=await read('/api/admin/component-preview/quikr-card?channel='+channel,{},controller.signal);
+          if(serial!==state.serial||!live())return;
+          if(typeof sn!=='string'||!sn.trim())throw new Error(H.loadError('the preview'));
+          const url=new URL('/p/'+encodeURIComponent(sn),origin);
+          frame.allow="microphone 'src'";
+          frame.sandbox.add('allow-popups','allow-popups-to-escape-sandbox','allow-top-navigation-by-user-activation');
+          frame.src=url.href;
+          frame.inert=false;
+          cover.hidden=true;
+          root.dataset.readyChannel=channel;
+        }catch(error){if(serial===state.serial&&live())showCover(error.message,{retry:true});}
+        if(serial===state.serial&&live())options();
+        return;
+      }
+      if(!state.ready){
+        frame.removeAttribute('allow');
+        frame.sandbox.remove('allow-popups','allow-popups-to-escape-sandbox','allow-top-navigation-by-user-activation');
+        loadFrame();
+      }
       const group=audiences().find(a=>a.value===state.audience)?.group;
       const {box,facts,issue}=exampleProfile(group);
       get('scope').querySelector('[data-pp-profile-issue]')?.remove();
@@ -251,7 +263,7 @@
       finally{catalogPending=false;}
     }
     window.addEventListener('message',e=>{
-      if(!live()||e.source!==frame.contentWindow||e.origin!==origin)return;
+      if(cardMode||!live()||e.source!==frame.contentWindow||e.origin!==origin)return;
       if(e.data?.type==='hommio-for-you-ready'){state.ready=true;clearTimeout(handshake);paint();}
       if(e.data?.type==='hommio-for-you-painted'&&currentSession&&e.data.session===currentSession){focusMore=false;frame.inert=false;cover.hidden=true;root.dataset.readyChannel=channel;options();}
       if(e.data?.type==='hommio-for-you-page'&&currentSession&&e.data.session===currentSession&&state.scene?.expiresAt>Date.now()){
@@ -277,11 +289,10 @@
         (search?fetchSection():sectionReads.get(page)).then(data=>send({data}),()=>send({error:true}));
       }
     },{signal:lifetime.signal});
-    function loadFrame(alreadyLoading=false){
+    function loadFrame(){
       if(!origin)return;
       state.ready=false;
-      if(alreadyLoading)frame.contentWindow.postMessage({type:'hommio-for-you-hello'},origin);
-      else frame.src=origin+'/for-you-preview.html';
+      frame.src=origin+'/for-you-preview.html';
       clearTimeout(handshake);
       handshake=setTimeout(()=>{if(live()&&!state.ready)showCover('The consumer application could not connect.',{retry:true});},10000);
     }
@@ -301,11 +312,11 @@
       const el=e.target.closest('button[data-pp]');if(!el)return;
       switch(el.dataset.pp){
         case 'options':options();return;
-        case 'retry':if(!state.ready)loadFrame();refresh();return;
+        case 'retry':refresh();return;
 
       }
     });
-    catalogControls();loadFrame(Boolean(preloaded));refresh();
+    catalogControls();refresh();
   }
   H.afterRender(()=>{const root=document.querySelector('[data-preview-root]');if(active?.root===root)return;active?.dispose();active=null;if(root)mount(root);});
 })();

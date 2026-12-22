@@ -1,6 +1,5 @@
 import { pilotWorkspaceEnabled } from "./intelligence-pilot.js";
 import { localQuikrTraceEnabled } from "./local-quikr-trace.js";
-import { profileInput, readProfileScene } from "./profile-preview.js";
 import { consumerOrigin } from "./registered-card.js";
 import { brandWorkspaceDestination } from "./brand-workspace-routes.js";
 import { createReadStream } from "node:fs";
@@ -97,8 +96,6 @@ export async function serveStatic(
     }
     const recipePreview = route === "/brand/settings/preview" && query.get("mode") === "recipe";
     const profilePreview = route === "/brand/settings/preview" && !recipePreview;
-    const initialPreview = profilePreview
-      ? readProfileScene(Number(current.customer.id), profileInput({channel:activeChannel}), current.authUser.id).catch(() => null) : null;
     const prefetch = (route === "/brand/settings/preview" || ["/brand/settings/for-you", "/brand/magnets/context-preview", "/brand/resources/products", "/brand/resources/quikr", "/brand/resources/community", "/brand/resources/surveys", "/brand/resources/points", "/brand/resources/segments", "/brand/resources/membership", "/brand/analytics"].includes(route)
       || route === "/brand/setup-status" || route === "/brand/magnets/publications" || route === "/brand/resources/recipes" || /^\/brand\/resources\/recipes\/[^/]+\/edit$/.test(route) || route === "/brand/resources/rewards"
       || /^\/brand\/magnets\/campaigns(?:\/|$)/.test(route)
@@ -121,9 +118,8 @@ export async function serveStatic(
       .replace(/<script (?:defer|type="module") src="\.\/(?!hub\.js"|profile-preview\.js")[^"]+"><\/script>/g, "")
       .replace(/<link rel="stylesheet" href="\.\/(?!tokens\.css"|hub\.css"|profile-preview\.css")[^"]+">/g, "")
       .replace(/<script defer src="\.\/(?:hub|profile-preview)\.js"><\/script>/g,"")
-      .replace("<body>", () => '<body data-preview-document>' + (previewOrigin ?
-        `<iframe id="preloaded-for-you" hidden title="Consumer For You" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="origin" data-src="${previewOrigin}/for-you-preview.html"></iframe>` +
-        '<script>if(!window.takeInitialRecipePreview){const frame=document.getElementById("preloaded-for-you");frame.src=frame.dataset.src}</script>' : "")) : html;
+      .replace("<body>", '<body data-preview-document>')
+      .replace("</body>", '<script src="./hub.js"></script><script src="./profile-preview.js"></script><script>window.Hub.startPreviewDocument()</script></body>') : html;
     const initialCampaignScript = initialCampaign?.channel === activeChannel
       ? `<script id="initial-banner-detail" type="application/json">${JSON.stringify(initialCampaign).replace(/</g,"\\u003c")}</script>` : "";
     const bannerMockEntry = process.env.NODE_ENV !== "production" && process.env.HOMMIO_BANNER_MOCK === "1";
@@ -139,15 +135,7 @@ export async function serveStatic(
         `<script id="brand-account" type="application/json">${account}</script><script>${context}</script>`)
       .replace("<!-- first business read -->", () => firstRead && `${initialCampaignScript}<script>${firstRead}</script>`)
       .replace('href="#content"', `href="${pathname}#content"`);
-    if(initialPreview){
-      // Warm the real consumer frame and static shell while the one authenticated read is in flight.
-      res.write(shell.slice(0,shell.lastIndexOf("</body>")) +
-        `<script>window.initialProfileChannel="${activeChannel}";window.initialProfileScene=new Promise(resolve=>window.resolveInitialProfile=resolve)</script>` +
-        '<script src="./hub.js"></script><script src="./profile-preview.js"></script><script>window.Hub.startPreviewDocument()</script>');
-      const scene=await initialPreview;
-      const data=scene ? JSON.stringify(scene).replace(/</g,"\\u003c") : "";
-      res.end(`<script>window.resolveInitialProfile(${data||"null"});delete window.resolveInitialProfile</script></body></html>`);
-    } else res.end(shell);
+    res.end(shell);
     return true;
   }
   const brandAsset = pathname.startsWith(BRAND_UI_ASSETS)

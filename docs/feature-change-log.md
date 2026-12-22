@@ -7171,3 +7171,10 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 2026-12-22 正式 Quikr 预览导航（可开发、可发布）。在 tapnext 正式实卡页面仅对 Brand Hub 嵌入入口收起主导航、释放占位；直达同卡保留导航。
 - 本次发布前 Chrome 正式站断言预期 0 个主导航，实得 1。当前 tapnext 静态发布入口补上仅对 embed=brand-preview 且位于 iframe 的 Quikr 起始路由生效的显示样式，业务脚本沿用原发布文件；旧 HTML 备份在 /srv/hommio-releases/tapnext-quikr-embed-nav-1222/index.before.html。正式站 Chrome 同卡回归通过：嵌入主导航为 0，语音和输入控件可见，All features 实点可开；独立卡显示 5 个主导航链接。消费者源码后续构建已有 66d69af 对应行为。
 - [发布补丁、回退与验收记录](../deploy/tapnext/quikr-embed-nav/README.md)。原入口应用补丁后的 SHA-256 与正式页面一致。
+
+- Settings → Preview 整卡（可开发）。当前品牌及渠道的 All 默认打开 Quikr 同一张默认测试卡，提供同卡独立链接，显示消费者本身的底部导航（DTC 五项）；保留草稿、人群和定向预览。验收字段为实卡首页品牌和五个导航目标。
+- 先用 Chrome 在 4180 复现默认预览缺少同卡独立入口。profile-preview.js 改为复用当前渠道的 quikr-card 登记接口，嵌入完整实卡首页并支持单独打开；serve-static.ts 移除直接打开时多余的模拟会话预读。
+- 验证：node --test tests/dashboard/profile-preview-layout.check.cjs 5/5，覆盖实点消费者 DTC 五个路由、草稿、人群切换、重试和桌面布局。使用受控 API 数据，布局用例首条 Banner 直达 245 ms、侧栏 111 ms。npm run typecheck 通过，component-preview、brand-workspace-entry、profile-preview-session 共 66/66。当前登录品牌的非空业务数据耗时、真实商品与语音及线上发布仍待验。
+
+- 2026-12-22 Settings → Preview（可开发）。取代前条整卡规格中的独立链接，移除 Open card in new tab，在嵌入预览内使用五个 DTC 入口。
+- 4180 Chrome 验收：改前独立链接数量为 1，改后为 0。profile-preview.js 移除链接及其赋值。node --test tests/dashboard/profile-preview-layout.check.cjs 五项通过；使用受控卡数据实点五个导航并逐一确认同卡目标页。受控 Banner 直达／切入为 320／127 ms。

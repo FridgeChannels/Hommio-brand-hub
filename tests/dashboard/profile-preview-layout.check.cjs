@@ -14,7 +14,7 @@ async function openPreview(browser, viewport, failures = {}) {
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(3500);
   const shell = readFileSync(join(__dirname, '../../docs/design/brand-hub-v1.1/index.html'), 'utf8').replace('<head>',
-    '<head><base href="/brand-ui-assets/"><meta name="hommio-consumer-origin" content="' + origin + '">');
+    '<head><base href="/brand-ui-assets/"><meta name="hommio-consumer-origin" content="' + (failures.consumer||origin) + '">');
   await page.route(url => url.origin === origin && url.pathname.startsWith('/brand/'), route =>
     route.request().resourceType() === 'document' ? route.fulfill({ contentType: 'text/html', body: shell }) : route.continue());
   await page.route('**/api/auth/me?*', route => route.fulfill({ json: { customer: { id: 826, nickname: 'Preview QA' } } }));
@@ -39,6 +39,10 @@ async function openPreview(browser, viewport, failures = {}) {
       publishedGroups: { published: [{ name: 'Pantry members', type: 'custom', cardScope: 'batches', batchIds: ['batch-1'], filters: [] }] },
     } });
   });
+  await page.route('**/api/admin/component-preview/quikr-card?*',route=>failures.scene
+    ? route.fulfill({status:503,json:{error:'Unavailable'}})
+    : route.fulfill({json:{sn:'QTEST-LAYOUT'}}));
+  await page.route('**/p/QTEST-LAYOUT',route=>route.fulfill({contentType:'text/html',body:'<h1>'+initialTitle+'</h1>'}));
   const requests = [];
   const view = (titles, draft = false) => ({
     home: { banners: titles.map(title => ({ title })) },
@@ -219,4 +223,31 @@ test('Preview retries the scene and profile options independently', async () => 
     await options.waitFor({ state: 'hidden' });
     assert.ok(await audience.isEnabled());
   } finally { await browser.close(); }
+});
+
+test('Settings All opens the same consumer card with five working DTC destinations', async () => {
+  const browser = await chromium.launch({channel:'chrome'});
+  try {
+    const consumer='http://127.0.0.1:5173';
+    const {page} = await openPreview(browser,{width:1280,height:900},{consumer});
+    const sn='QTEST-PREVIEW';
+    await page.context().grantPermissions(['local-network-access'],{origin});
+    await page.route('**/api/admin/component-preview/quikr-card?channel=dtc',route=>route.fulfill({json:{sn}}));
+    await page.route('**/api/consumer/cards/'+sn+'**',route=>new URL(route.request().url()).pathname!=='/api/consumer/cards/'+sn ? route.fulfill({status:503,json:{error:'fixture has no content'}}) : route.fulfill({json:{
+      sn,channel:'dtc',brand:'Preview QA',appearance:{},shortcuts:[],products:[],banners:[]
+    }}));
+    await page.goto(origin+path);
+    const nav=page.frameLocator('iframe').getByRole('navigation',{name:'Main navigation'});
+    await nav.waitFor();
+    assert.equal(await page.getByRole('link',{name:'Open card in new tab'}).count(),0);
+    const links=nav.getByRole('link');
+    const paths=await links.evaluateAll(items=>items.map(a=>new URL(a.href).pathname));
+    assert.deepEqual(paths,['','/shopping','/quikr','/community','/coupons'].map(suffix=>'/p/'+sn+suffix));
+    await page.locator('iframe').evaluate(el=>el.scrollIntoView({block:'end',behavior:'instant'}));
+    for(const index of [1,2,3,4,0]){
+      await links.nth(index).click();
+      await nav.locator('a[aria-current="page"][href="'+paths[index]+'"]').waitFor();
+      assert.equal(await nav.locator('a[aria-current="page"]').getAttribute('href'),paths[index]);
+    }
+  } finally {await browser.close();}
 });

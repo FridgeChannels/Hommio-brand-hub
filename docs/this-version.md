@@ -2739,3 +2739,7 @@ P1-SYNC · 可开发。Hommio 首店重新连接 Klaviyo 时在原读取范围�
 - S06 Analytics 两项连接可独立到达，未核实的连接不预填状态，最终清单保留 Shopify、Klaviyo 的顺序。
 
 - 2026-12-22 正式 Quikr 预览导航（可开发、可发布）。在 tapnext 正式实卡页面仅对 Brand Hub 嵌入入口收起主导航、释放占位；直达同卡保留导航。
+
+- Settings → Preview 整卡（可开发）。当前品牌及渠道的 All 默认打开 Quikr 同一张默认测试卡，提供同卡独立链接，显示消费者本身的底部导航（DTC 五项）；保留草稿、人群和定向预览。验收字段为实卡首页品牌和五个导航目标。
+
+- 2026-12-22 Settings → Preview（可开发）。取代前条整卡规格中的独立链接，移除 Open card in new tab，在嵌入预览内使用五个 DTC 入口。
