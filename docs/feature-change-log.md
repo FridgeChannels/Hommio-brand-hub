@@ -7114,3 +7114,10 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 用户要求移除通用登录表单上的 Set your first password，保留 Forgot password?。取代同日于登录表单提供首次设密补发入口的决定。开发清单与本版范围已同步。
 - 浏览器回归 brand-email.check.cjs 首次在普通登录页检测到 1 个首次设密链接，预期为 0。随后在 src/dashboard/components/login.jsx 中删除对应链接。
 - 在本机 4180 运行 `node --test docs/design/brand-hub-v1.1/brand-email.check.cjs` 通过。Chrome 验证直接登录和 Klaviyo 跳转登录均保留找回密码入口。使用模拟接口走通找回密码、新成员和已有无密码成员在邀请页设密后进入店铺，以及独立设密邮件链接。
+
+### 2026-12-22 · BH-03 重置密码页重试
+
+- 用户复现提交当前密码后再改填新密码，第二次提交提示链接失效。核对旧逻辑在密码被拒后仍结束已验证的恢复会话。验收同页重试、成功后不可再次使用，以及失效时重新申请。
+- 失败测试。brand-email.test.ts 的当前密码与弱密码两例均缺少重试凭据。Chrome 的 brand-email.check.cjs 复现改填后未回到登录页。
+- 实现。src/api/auth/brand-email.ts 仅在重置密码被密码策略拒绝时保留已验证的独立会话，单进程内最多五分钟，每次重试更换引用并复核账号资格。src/dashboard/components/email-access.jsx 在当前页继续提交，链接已失效则提供重新申请入口。
+- 验证。npm test -- tests/auth/brand-email.test.ts 通过 12 项，覆盖同页重试、隔离、超时与重复提交。npm run typecheck 通过。本机 4180 Chrome 运行 node --test docs/design/brand-hub-v1.1/brand-email.check.cjs，通过模拟接口实际提交当前密码、改填新密码、返回登录，并从失效页进入重新申请。未使用真实用户密码或邮件。

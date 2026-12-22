@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { randomBytes } from "node:crypto";
 import { hash as bcryptHash } from "bcryptjs";
 import { createClient } from "@supabase/supabase-js";
 import { env } from "../../config/env.js";
@@ -42,6 +43,42 @@ async function invitePassword(hash:string,digest:string|null=null) {
 const invalid="This link has expired or is no longer valid. Request a new email.";
 const unavailable="Email service is unavailable. Try again later.";
 
+async function verifyRecovery(token:string) {
+  const auth=isolatedAuth();
+  const {data,error}=await auth.verifyOtp({type:"recovery",token_hash:token});
+  if(error || !data?.session || !data.user?.email) return null;
+  return {auth,userId:data.user.id,email:data.user.email.toLowerCase(),expires:Date.now()+5*60_000};
+}
+
+type Recovery = NonNullable<Awaited<ReturnType<typeof verifyRecovery>>>;
+const resetRetries=new Map<string,{recovery:Recovery,timer:NodeJS.Timeout}>();
+
+// The form keeps only a one-use reference. Provider credentials stay in the isolated client.
+function holdReset(token:string,recovery:Recovery) {
+  const remaining=recovery.expires-Date.now();
+  if(remaining<=0 || resetRetries.size>=500) return null;
+  const retry=randomBytes(32).toString("hex");
+  const key=hashInvitation(token+":"+retry);
+  const timer=setTimeout(()=>{
+    resetRetries.delete(key);
+    void recovery.auth.signOut({scope:"local"}).catch(()=>{});
+  },remaining).unref();
+  resetRetries.set(key,{recovery,timer});
+  return retry;
+}
+
+async function resumeReset(token:string,retry:unknown) {
+  if(typeof retry!=="string" || !/^[a-f0-9]{64}$/.test(retry)) return null;
+  const key=hashInvitation(token+":"+retry);
+  const pending=resetRetries.get(key);
+  if(!pending) return null;
+  resetRetries.delete(key);
+  clearTimeout(pending.timer);
+  if(pending.recovery.expires>Date.now()) return pending.recovery;
+  await pending.recovery.auth.signOut({scope:"local"});
+  return null;
+}
+
 export async function handleBrandEmail(req:IncomingMessage,res:ServerResponse,action:string) {
   res.setHeader("Cache-Control","private, no-store");
   const {origin,host,"sec-fetch-site":site}=req.headers;
@@ -63,22 +100,36 @@ export async function handleBrandEmail(req:IncomingMessage,res:ServerResponse,ac
       return json(res,200,{ok:true});
     }
     const token=input.token;
-    if(typeof token!=="string" || !/^[A-Za-z0-9_-]{32,160}$/.test(token)) return errorJson(res,400,invalid);
+    const invalidLink=(status=400)=>json(res,status,action==="reset" ? {error:invalid,requestNewLink:true} : {error:invalid});
+    if(typeof token!=="string" || !/^[A-Za-z0-9_-]{32,160}$/.test(token)) return invalidLink();
     if(!allowMailRequest("link:"+ip,60)) return errorJson(res,429,"Try again in a minute.");
     const password=input.password;
     if(action==="reset" || action==="setup") {
       if (typeof password!=="string" || password.length<8 || password.length>256) return errorJson(res,400,"Use at least 8 characters.");
-      const auth=isolatedAuth();
-      const {data,error}=await auth.verifyOtp({type:"recovery",token_hash:token});
-      if(error || !data?.session || !data.user?.email) return errorJson(res,400,invalid);
-      const email=data.user.email.toLowerCase();
+      const resuming=action==="reset" && input.retry!==undefined;
+      const recovery=resuming ? await resumeReset(token,input.retry) : await verifyRecovery(token);
+      if(!recovery) return invalidLink(resuming ? 410 : 400);
+      const {auth,email,userId}=recovery;
+      let held=false;
       try {
         if(action==="setup" && !await needsFirstPassword(email))
           return errorJson(res,400,"This setup link has expired or your password is already set. Sign in to continue.");
-        if(!await invitation("recover",data.user.id,data.user.email.toLowerCase())) return errorJson(res,400,invalid);
+        if(!await invitation("recover",userId,email)) return invalidLink();
         const result=await auth.updateUser({password});
-        if(result.error) return errorJson(res,400,"Choose a different password and request a new link.");
-      } finally { await auth.signOut({scope:"local"}); }
+        if(result.error) {
+          const code=result.error.code;
+          if(action==="reset" && (code==="same_password" || code==="weak_password")) {
+            const retry=holdReset(token,recovery);
+            if(retry) {
+              held=true;
+              const error=code==="same_password" ? "Choose a password different from your current password." : "Choose a stronger password.";
+              return json(res,400,{error,retry});
+            }
+          }
+          if(action==="reset") return json(res,400,{error:"Could not reset your password. Request a new link.",requestNewLink:true});
+          return errorJson(res,400,"Choose a different password and request a new link.");
+        }
+      } finally { if(!held) await auth.signOut({scope:"local"}); }
       return json(res,200,action==="setup" ? {ok:true,email} : {ok:true});
     }
     const hash=hashInvitation(token);

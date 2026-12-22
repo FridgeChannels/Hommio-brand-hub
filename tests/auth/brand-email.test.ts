@@ -19,6 +19,7 @@ vi.stubEnv('HOMMIO_GRAPH_CLIENT_SECRET','test+secret&value');
 const accepted=()=>new Response(null,{status:202});
 beforeEach(()=>{
   mocks.rpc.mockReset().mockResolvedValue({data:true});
+  mocks.updateUser.mockReset().mockResolvedValue({error:null});
   http.mockReset().mockImplementation(async (url:string)=>url===oauth
     ?Response.json({access_token:'mock-access',expires_in:3600}):accepted());
 });
@@ -132,6 +133,25 @@ it('accepts the existing mailbox invitation without signing in or changing a pas
  expect(mocks.rpc).toHaveBeenCalledWith('hommio_accept_email_invitation',{p_hash:expect.stringMatching(/^[a-f0-9]{64}$/)});
 });
 
+it.each(['same_password','weak_password'])('lets the same reset form correct %s once verified',async(code)=>{
+ const token='r'.repeat(64);
+ mocks.verifyOtp.mockReset().mockResolvedValueOnce({data:{user:{id:'recipient',email:'staff@example.test'},session:{}}})
+   .mockResolvedValue({error:{code:'otp_expired'}});
+ mocks.signOut.mockClear();
+ mocks.updateUser.mockReset().mockResolvedValueOnce({error:{code}}).mockResolvedValue({error:null});
+ const [status,body]=await request('reset',{token,password:'Previous.Password1'});
+ expect(status).toBe(400);
+ expect(body.retry).toEqual(expect.any(String));
+ expect(mocks.signOut).not.toHaveBeenCalled();
+ const correction={token,retry:body.retry,password:'Changed.Password2'};
+ expect((await request('reset',{...correction,token:'x'.repeat(64)}))[0]).toBe(410);
+ expect(await request('reset',correction)).toEqual([200,{ok:true}]);
+ expect(mocks.verifyOtp).toHaveBeenCalledTimes(1);
+ expect(mocks.signOut).toHaveBeenCalledTimes(1);
+ expect((await request('reset',correction))[0]).toBe(410);
+ expect(mocks.updateUser).toHaveBeenCalledTimes(2);
+});
+
 it('signs in the invited passwordless member and selects only the granted workspace',async()=>{
  const email='staff@example.test', password='Some-Local-Pass123!';
  const membership='b905445e-3266-475e-a80e-0dab7a66f6ab';
@@ -143,6 +163,25 @@ it('signs in the invited passwordless member and selects only the granted worksp
  expect(mocks.signInWithPassword).toHaveBeenCalledWith({email,password});
  expect(lastCookies).toContain('hommio_team='+membership);
  expect(http).not.toHaveBeenCalled();
+});
+
+it('expires the reset retry even after a second password rejection',async()=>{
+ vi.useFakeTimers();
+ try {
+  const input={token:'t'.repeat(64),password:'Previous.Password1'};
+  mocks.verifyOtp.mockResolvedValueOnce({data:{user:{id:'recipient',email:'staff@example.test'},session:{}}});
+  mocks.updateUser.mockReset().mockResolvedValue({error:{code:'same_password'}});
+  mocks.signOut.mockReset().mockResolvedValue({});
+  const [,first]=await request('reset',input);
+  vi.advanceTimersByTime(4*60_000);
+  const [,second]=await request('reset',{...input,retry:first.retry});
+  expect(second.retry).toEqual(expect.any(String));
+  expect(second.retry).not.toBe(first.retry);
+  vi.advanceTimersByTime(60_000);
+  expect((await request('reset',{...input,retry:second.retry}))[0]).toBe(410);
+  expect(mocks.signOut).toHaveBeenCalledTimes(1);
+  expect(mocks.updateUser).toHaveBeenCalledTimes(2);
+ } finally {vi.useRealTimers()}
 });
 
 it('sets the first password only with a verified mailbox proof and an eligible membership',async()=>{

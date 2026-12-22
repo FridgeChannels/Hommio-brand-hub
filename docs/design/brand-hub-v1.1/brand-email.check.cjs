@@ -65,6 +65,16 @@ test('Account invitation, resend and cancel, first password, existing mailbox ac
   await page.getByText(/check your email/i).first().waitFor();
   assert.ok(calls.includes('forgot'));
   const password='A.Test.Pass1234';
+  const retry='r'.repeat(64);
+  const resetRequests=[];
+  await page.route(origin+'/api/auth/reset',route=>{
+    const input=route.request().postDataJSON();
+    resetRequests.push(input);
+    calls.push('reset');
+    if(resetRequests.length===1)return route.fulfill({status:400,json:{error:'Choose a password different from your current password.',retry}});
+    if(input.retry===retry && input.password===password)return route.fulfill({json:{ok:true}});
+    return route.fulfill({status:410,json:{error:'This link has expired or is no longer valid.',requestNewLink:true}});
+  });
   for(const mode of ['reset','invite','existing','passwordless']){
    firstPassword=mode==='passwordless';
    existing=mode==='existing'||firstPassword;
@@ -72,6 +82,12 @@ test('Account invitation, resend and cancel, first password, existing mailbox ac
    if(mode!=='reset')await page.getByText(/Citrus/).first().waitFor();
    if(existing&&!firstPassword){assert.equal(await page.locator('input[type=password]').count(),0);assert.equal(await page.getByText('Forgot password?').count(),0);}
    else{
+    if(mode==='reset'){
+     await field('New password').fill('Previous.Password1');
+     await field('Confirm password').fill('Previous.Password1');
+     await click('Reset password');
+     await page.getByText('Choose a password different from your current password.').waitFor();
+    }
     await field('New password').fill(password);
     await field('Confirm password').fill(password+'x');
     await click(mode==='reset'?'Reset password':'Accept invitation');
@@ -83,6 +99,13 @@ test('Account invitation, resend and cancel, first password, existing mailbox ac
    else{await click('Accept invitation');if(existing&&!firstPassword)await page.getByRole('heading',{name:'Invitation accepted'}).waitFor();else await page.waitForURL(origin+'/brand/analytics');}
   }
   assert.equal(calls.filter(x=>x==='accept').length,3);
+  assert.deepEqual(resetRequests.map(x=>x.retry),[undefined,retry]);
+  await page.goto(origin+'/login#reset='+proof);
+  await field('New password').fill(password);
+  await field('Confirm password').fill(password);
+  await click('Reset password');
+  await page.getByRole('link',{name:'Request a new reset link'}).click();
+  await button('Send reset link').waitFor();
   await page.goto(origin+'/login?setup');
   await field('Email').fill('new@example.test');
   await click('Send setup link');

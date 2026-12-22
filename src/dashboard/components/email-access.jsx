@@ -5,7 +5,12 @@ async function emailRequest(action, body) {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || "Please try again.");
+  if (!response.ok) {
+    const error = new Error(data.error || "Please try again.");
+    error.retry = data.retry;
+    error.requestNewLink = data.requestNewLink;
+    throw error;
+  }
   return data;
 }
 
@@ -19,6 +24,8 @@ export function EmailAccess({mode, token}) {
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [retry, setRetry] = useState(null);
+  const [requestNewLink, setRequestNewLink] = useState(false);
   const existing = detail?.existing && !detail.firstPassword;
   useEffect(() => {
     // Keep email proofs out of HTTP URLs, referrers and browser history.
@@ -37,7 +44,9 @@ export function EmailAccess({mode, token}) {
     setError("");
     setBusy(true);
     try {
-      const result = await emailRequest(invite ? "accept" : mode, forgot ? {email:form.get("email")} : existing ? {token} : {token,password});
+      const body = forgot ? {email:form.get("email")} : existing ? {token} : {token,password};
+      if (mode === "reset" && retry) body.retry = retry;
+      const result = await emailRequest(invite ? "accept" : mode, body);
       if (result.accepted) setAccepted(result.setup || true);
       else if (setup) {
         try {
@@ -48,6 +57,10 @@ export function EmailAccess({mode, token}) {
       else if (forgot) setSent(true);
       else location.replace(invite ? "/brand/analytics" : "/login?password=updated");
     } catch (e) {
+      if (mode === "reset") {
+        if (e.retry) setRetry(e.retry);
+        if (e.requestNewLink) setRequestNewLink(true);
+      }
       setError(e.message);
     } finally { setBusy(false); }
   }
@@ -60,7 +73,7 @@ export function EmailAccess({mode, token}) {
     accepted ? "You joined " + detail.brand + ". Open Account in Brand Hub to access your workspace." : sent ? "If your account is eligible, you’ll receive a password reset link. Check your spam folder too." :
     forgot ? "Enter the email you use for Brand Hub." :
     invite ? detail ? "Join " + detail.brand + " as a Member. " + (existing ? "Accept this invitation to add the workspace to your account." : "Set a password to join this workspace and sign in.") :
-      error ? "" : "Checking your invitation…" : "Choose a new password for Brand Hub.";
+      error ? "" : "Checking your invitation…" : requestNewLink ? "" : "Enter a new password that is different from your current password.";
   return <main className="auth-page">
     <div className="auth-card panel">
       <div className="auth-brand">
@@ -69,7 +82,8 @@ export function EmailAccess({mode, token}) {
         <p>{description}</p>
       </div>
       {error && <div className="ui-notice error" role="alert">{error}</div>}
-      {!accepted && !sent && (!invite || detail) && <form className="auth-form" onSubmit={submit}>
+      {requestNewLink && <a className="auth-link" href="/login?forgot">Request a new reset link</a>}
+      {!accepted && !sent && !requestNewLink && (!invite || detail) && <form className="auth-form" onSubmit={submit}>
         {(forgot || invite) && <label className="field"><span>Email</span>
           <input name="email" type="email" autoComplete="email" readOnly={invite} defaultValue={detail?.email} required maxLength={254}/>
         </label>}
