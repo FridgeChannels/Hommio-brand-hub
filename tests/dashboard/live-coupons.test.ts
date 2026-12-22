@@ -7,7 +7,7 @@ import { ShopifyCouponAuthorizationError } from "../../src/coupons/sync-campaign
 
 const mocks = vi.hoisted(() => ({
   identify: vi.fn(), database: vi.fn(), catalog: vi.fn(), campaigns: vi.fn(), preview: vi.fn(), importSelected: vi.fn(),
-  displays: vi.fn(), readByIds: vi.fn(),
+  displays: vi.fn(), readByIds: vi.fn(), importSnapshot: vi.fn(),
 }));
 vi.mock("../../src/api/tenant-context.js", () => ({requireCurrentCustomer:mocks.identify}));
 vi.mock("../../src/clients/supabase.client.js", () => ({getSupabase:mocks.database}));
@@ -15,6 +15,7 @@ vi.mock("../../src/repositories/hommio-coupon.repo.js", async original => ({
   ...await original<typeof import("../../src/repositories/hommio-coupon.repo.js")>(),
   listCouponCatalog:mocks.catalog,
   listShopifyCouponDisplays:mocks.displays,
+  readShopifyImportSnapshot:mocks.importSnapshot,
 }));
 vi.mock("../../src/repositories/coupon-campaign.repo.js", () => ({
   listCampaignsByCustomerId:mocks.campaigns,
@@ -51,6 +52,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.identify.mockResolvedValue({customer:{id:824,status:1}});
   mocks.displays.mockResolvedValue(new Map());
+  mocks.importSnapshot.mockResolvedValue(null);
   mocks.catalog.mockResolvedValue([
     coupon,{...coupon,id:"sample",externalId:"shopify-welcome",campaignId:null,title:"Example"},
   ]);
@@ -485,4 +487,59 @@ it('reports a temporary candidate or Shopify binding read failure as retryable',
   connection.maybeSingle.mockResolvedValueOnce({data:null,error:null}).mockResolvedValueOnce({data:null,error:timeout});
   await expect(request('GET','dtc',undefined,'/imports')).resolves.toMatchObject({status:503});
   expect(mocks.preview).not.toHaveBeenCalled();
+});
+
+it("opens Shopify imports from one authenticated saved snapshot without querying the legacy directory", async () => {
+  const id = "gid://shopify/DiscountCodeNode/9001";
+  const display = {codes:["SAVED-SHIP"],hasMoreCodes:false,type:"Free shipping",classes:[],details:[]};
+  mocks.importSnapshot.mockResolvedValue({shopifyBound:true,tokiBound:false,rows:[{
+    campaign:{campaign_id:coupon.campaignId,shopify_discount_node_id:id,name:"Saved offer",status:"active"},
+    coupon:{status:"expired",startsAt:null,endsAt:"2026-12-01T00:00:00+00:00"},display,
+  }]});
+  const from = vi.fn().mockImplementation(()=>{throw Error("The fast path must not issue another database query");});
+  mocks.database.mockReturnValue({from});
+  await expect(request("GET","dtc",undefined,"/imports")).resolves.toMatchObject({status:200,data:{
+    canWrite:true,shopifyBound:true,campaigns:[{id,status:"expired",imported:true,shopifyDisplay:display}],
+  }});
+  expect(mocks.importSnapshot).toHaveBeenCalledExactlyOnceWith(824);
+  expect(from).not.toHaveBeenCalled();
+  expect(mocks.campaigns).not.toHaveBeenCalled();
+  expect(mocks.catalog).not.toHaveBeenCalled();
+  expect(mocks.preview).not.toHaveBeenCalled();
+  mocks.importSnapshot.mockResolvedValue({shopifyBound:true,tokiBound:true,rows:[]});
+  await expect(request("GET","dtc",undefined,"/imports")).resolves.toMatchObject({status:409});
+});
+
+it("on an older database avoids reading coupon codes for empty or already displayed candidates", async () => {
+  mocks.database.mockReturnValue(createClient("http://local","test-key",{global:{fetch:async input=>
+    Response.json(new URL(String(input)).pathname.endsWith("/customer_shopify_config")?{shop_domain:"qa.myshopify.com"}:null)}}));
+  mocks.catalog.mockResolvedValue([]);
+  mocks.campaigns.mockResolvedValue([]);
+  await expect(request("GET","dtc",undefined,"/imports")).resolves.toMatchObject({status:200,data:{campaigns:[]}});
+  expect(mocks.campaigns).toHaveBeenCalledExactlyOnceWith(824,undefined,"shopify-import-metadata");
+  mocks.campaigns.mockClear();
+  const id="gid://shopify/DiscountCodeNode/9001";
+  const display={codes:["SAVED"],hasMoreCodes:false,type:"Amount off order",classes:[],details:[]};
+  mocks.catalog.mockResolvedValue([{...coupon,externalId:id}]);
+  mocks.displays.mockResolvedValue(new Map([[coupon.id,display]]));
+  mocks.campaigns.mockResolvedValue([{campaign_id:coupon.campaignId,shopify_discount_node_id:id,discount_type:"percentage"}]);
+  await expect(request("GET","dtc",undefined,"/imports")).resolves.toMatchObject({status:200,data:{campaigns:[{shopifyDisplay:display,imported:true}]}});
+  expect(mocks.campaigns).toHaveBeenCalledExactlyOnceWith(824,undefined,"shopify-import-metadata");
+});
+
+it("restricts the older database's code preview to legacy candidates lacking displays", async () => {
+  mocks.database.mockReturnValue(createClient("http://local","test-key",{global:{fetch:async input=>
+    Response.json(new URL(String(input)).pathname.endsWith("/customer_shopify_config")?{shop_domain:"qa.myshopify.com"}:null)}}));
+  const base={shopify_discount_node_id:"gid://shopify/DiscountCodeNode/9001",campaign_id:coupon.campaignId,
+    discount_type:"percentage",status:"active",name:"Current"};
+  const legacy={...base,shopify_discount_node_id:"gid://shopify/DiscountCodeNode/9002",campaign_id:"legacy",name:"Legacy"};
+  mocks.catalog.mockResolvedValue([{...coupon,externalId:base.shopify_discount_node_id}]);
+  mocks.displays.mockResolvedValue(new Map([[coupon.id,{codes:["CURRENT"],type:"Amount off order"}]]));
+  mocks.campaigns.mockResolvedValueOnce([base,legacy]).mockResolvedValueOnce([{...legacy,
+    synced_codes:[{code:"LEGACY-1"},{code:"LEGACY-2"},{code:"LEGACY-3"}]}]);
+  await expect(request("GET","dtc",undefined,"/imports")).resolves.toMatchObject({status:200,data:{campaigns:[
+    {id:base.shopify_discount_node_id,shopifyDisplay:{codes:["CURRENT"]}},
+    {id:legacy.shopify_discount_node_id,shopifyDisplay:{codes:["LEGACY-1","LEGACY-2"],hasMoreCodes:true}},
+  ]}});
+  expect(mocks.campaigns.mock.calls).toEqual([[824,undefined,"shopify-import-metadata"],[824,["legacy"],"shopify-import"]]);
 });

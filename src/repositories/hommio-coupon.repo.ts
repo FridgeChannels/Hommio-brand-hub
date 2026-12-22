@@ -2,6 +2,28 @@ import { getSupabase } from "../clients/supabase.client.js";
 import { readCouponPages } from "./coupon-pages.js";
 import type { CouponCatalogRow } from "../brand-console/workflows.js";
 import type { ShopifyCouponDisplay } from "../shopify/coupon-display.js";
+import type { CouponDisplayCampaign } from "./coupon-campaign.repo.js";
+
+export interface ShopifyImportSnapshotRow {
+  campaign: CouponDisplayCampaign;
+  coupon: Pick<CouponCatalogRow, "status" | "startsAt" | "endsAt"> | null;
+  display: ShopifyCouponDisplay | null;
+}
+
+interface ShopifyImportSnapshot {
+  shopifyBound: boolean;
+  tokiBound: boolean;
+  rows: ShopifyImportSnapshotRow[];
+}
+
+export async function readShopifyImportSnapshot(customerId: number): Promise<ShopifyImportSnapshot | null> {
+  const { data, error } = await getSupabase().rpc("hommio_shopify_import_snapshot", { p_customer: customerId });
+  if (error?.code === "PGRST202" || error?.code === "42883") return null;
+  if (error) throw error;
+  if (!data || typeof data.shopifyBound !== "boolean" || typeof data.tokiBound !== "boolean" ||
+      !Array.isArray(data.rows)) throw new Error("Shopify import snapshot is unavailable.");
+  return data as ShopifyImportSnapshot;
+}
 
 const historicalExamples = new Set(["shopify-welcome", "toki-reward-1", "amz-coupon-1"]);
 

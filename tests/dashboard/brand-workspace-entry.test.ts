@@ -57,6 +57,17 @@ it("loads the recipe preview workspace when Settings Preview opens directly with
   expect(html).not.toContain('id="preloaded-for-you"');
 });
 
+it("starts the saved Shopify candidates read from the authenticated direct import document", async () => {
+  vi.mocked(getCurrentCustomer).mockResolvedValueOnce(identity);
+  const res = response();
+  const pathname = "/brand/resources/rewards/import/shopify";
+  await serveStatic(pathname, res, new URLSearchParams(), request);
+  expect(res.statusCode).toBe(200);
+  const html = String(vi.mocked(res.end).mock.calls[0][0]);
+  expect(html).toContain("'/brand/resources/rewards/import/shopify': '/api/admin/coupons/imports?view=live'");
+  expect(html).toContain("window.takeInitialBrandRead");
+});
+
 it("reuses the authenticated Banner first read when opening Audience directly", async () => {
   const id = "11111111-2222-4333-8444-555555555555";
   const customer = { ...identity.customer, auth_user_id: identity.authUser.id };

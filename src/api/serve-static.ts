@@ -98,6 +98,7 @@ export async function serveStatic(
     const profilePreview = route === "/brand/settings/preview" && !recipePreview;
     const prefetch = (route === "/brand/settings/preview" || ["/brand/settings/for-you", "/brand/magnets/context-preview", "/brand/resources/products", "/brand/resources/quikr", "/brand/resources/community", "/brand/resources/surveys", "/brand/resources/points", "/brand/resources/segments", "/brand/resources/membership", "/brand/analytics"].includes(route)
       || route === "/brand/setup-status" || route === "/brand/magnets/publications" || route === "/brand/resources/recipes" || /^\/brand\/resources\/recipes\/[^/]+\/edit$/.test(route) || route === "/brand/resources/rewards"
+      || route === "/brand/resources/rewards/import/shopify"
       || /^\/brand\/magnets\/campaigns(?:\/|$)/.test(route)
       || /^\/brand\/(?:orders|magnets\/batches)(?:\/|$)/.test(route)
       || /^\/brand\/settings\/(?:integrations(?:\/(?:shopify|klaviyo|toki|amazon))?|tracking)$/.test(route)

@@ -10,7 +10,8 @@ import { AuthError } from "../lib/auth/errors.js";
 import { canReconnectShopifyCoupons, getShopifyMerchantOAuthApp } from "../lib/shopify-oauth-app.js";
 import { listCampaignsByCustomerId, listCouponDisplayCampaigns } from "../repositories/coupon-campaign.repo.js";
 import { readCouponPages } from "../repositories/coupon-pages.js";
-import { isHistoricalCouponSample, listCouponCatalog, listShopifyCouponDisplays } from "../repositories/hommio-coupon.repo.js";
+import { isHistoricalCouponSample, listCouponCatalog, listShopifyCouponDisplays, readShopifyImportSnapshot,
+  type ShopifyImportSnapshotRow } from "../repositories/hommio-coupon.repo.js";
 import { savedDiscountDisplay, type ShopifyCouponDisplay } from "../shopify/coupon-display.js";
 import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
 import { syncTokiCatalog } from "./admin-toki-catalog.js";
@@ -113,10 +114,22 @@ async function inventory(customerId: number, coupons: CouponCatalogRow[], campai
   return {counts,issues};
 }
 
-async function shopifyCandidates(customerId: number) {
+function shopifyCandidate({campaign: c, coupon, display}: ShopifyImportSnapshotRow) {
+  const id = c.shopify_discount_node_id;
+  if (!id) return [];
+  const fallback = display ? undefined : savedDiscountDisplay(c);
+  return [{id,title:c.shopify_discount_title||c.name,status:coupon?.status??c.status,
+    startsAt:!coupon || coupon.startsAt === undefined ? c.starts_at : coupon.startsAt,
+    endsAt:!coupon || coupon.endsAt === undefined ? c.ends_at : coupon.endsAt,
+    discountType:c.discount_type,value:c.value,currencyCode:c.currency_code,
+    shopifyDisplay:display ?? (fallback?.codes.length ? fallback : undefined),
+    imported:Boolean(coupon)}];
+}
+
+async function legacyShopifyCandidateRows(customerId: number): Promise<ShopifyImportSnapshotRow[]> {
   const [existing,campaigns,displays] = await Promise.all([
     listCouponCatalog(customerId,"dtc","shopify-import"),
-    listCouponDisplayCampaigns(customerId,undefined,"shopify-import"),
+    listCouponDisplayCampaigns(customerId,undefined,"shopify-import-metadata"),
     listShopifyCouponDisplays(customerId),
   ]);
   const imported = existing.filter(row => row.source === "shopify");
@@ -126,14 +139,18 @@ async function shopifyCandidates(customerId: number) {
     const id = c.shopify_discount_node_id;
     if (!id) return [];
     const coupon = byId.get(id) ?? byCampaign.get(c.campaign_id);
-    const fallback = savedDiscountDisplay(c);
-    return [{id,title:c.shopify_discount_title||c.name,status:coupon?.status??c.status,
-      startsAt:coupon?.startsAt === undefined ? c.starts_at : coupon.startsAt,
-      endsAt:coupon?.endsAt === undefined ? c.ends_at : coupon.endsAt,
-      discountType:c.discount_type,value:c.value,currencyCode:c.currency_code,
-      shopifyDisplay:(coupon ? displays.get(coupon.id) : undefined) ?? (fallback?.codes.length ? fallback : undefined),
-      imported:Boolean(coupon)}];
+    return [{campaign:c,coupon:coupon??null,display:(coupon && displays.get(coupon.id))??null}];
   });
+}
+
+async function readLegacyShopifyCodes(customerId: number, rows: ShopifyImportSnapshotRow[]) {
+  const missing = rows.filter(row=>!row.display && row.campaign.discount_type);
+  for (let start=0;start<missing.length;start+=50) {
+    const batch = missing.slice(start,start+50);
+    const campaigns = await listCouponDisplayCampaigns(customerId,batch.map(row=>row.campaign.campaign_id),"shopify-import");
+    const codes = new Map(campaigns.map(campaign=>[campaign.campaign_id,campaign.synced_codes]));
+    for (const row of batch) row.campaign = {...row.campaign,synced_codes:codes.get(row.campaign.campaign_id)??[]};
+  }
 }
 
 export async function handleLiveCoupons(req: IncomingMessage, res: ServerResponse, pathname: string, url: URL) {
@@ -223,8 +240,14 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
       return;
     }
     if (req.method === "GET" && pathname === endpoint+"/imports") {
-      const [provider,campaigns,connection] = await Promise.all([
-        readProvider(),shopifyCandidates(customerId),readShopifyBinding(),
+      const snapshot = await readShopifyImportSnapshot(customerId);
+      if (snapshot) {
+        if (snapshot.tokiBound) errorJson(res,409,"Toki manages new rewards. Previously issued coupons keep their original terms.");
+        else json(res,200,{campaigns:snapshot.rows.flatMap(shopifyCandidate),canWrite,shopifyBound:snapshot.shopifyBound});
+        return;
+      }
+      const [provider,rows,connection] = await Promise.all([
+        readProvider(),legacyShopifyCandidateRows(customerId),readShopifyBinding(),
       ]);
       if (provider.error) throw provider.error;
       if (isTokiBound(provider.data)) {
@@ -232,7 +255,8 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
       } else {
         if (connection.error) throw connection.error;
         const shopifyBound = Boolean(connection.data?.shop_domain?.trim());
-        json(res,200,{campaigns,canWrite,shopifyBound});
+        await readLegacyShopifyCodes(customerId,rows);
+        json(res,200,{campaigns:rows.flatMap(shopifyCandidate),canWrite,shopifyBound});
       }
       return;
     }

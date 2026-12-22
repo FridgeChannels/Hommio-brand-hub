@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
 import { getSupabase } from "../../src/clients/supabase.client.js";
-import { listCouponCatalog, listShopifyCouponDisplays } from "../../src/repositories/hommio-coupon.repo.js";
+import { listCouponCatalog, listShopifyCouponDisplays, readShopifyImportSnapshot } from "../../src/repositories/hommio-coupon.repo.js";
 import { listCouponDisplayCampaigns } from "../../src/repositories/coupon-campaign.repo.js";
 
 vi.mock("../../src/clients/supabase.client.js", () => ({getSupabase:vi.fn()}));
@@ -43,4 +43,42 @@ it("loads saved Shopify candidates without unrelated redemption, Amazon and loca
   expect(issuer.get("select")).toContain("synced_codes:fc_coupon_code");
   expect(issuer.get("select")).not.toContain("local_codes");
   for(const params of [directory,issuer]) expect(params.get("customer_id")).toBe("eq.824");
+});
+
+it("calls one read-only brand-scoped snapshot, and falls back only when the function is absent", async()=>{
+  const snapshot={shopifyBound:true,tokiBound:false,rows:[]};
+  let response=Response.json(snapshot);
+  const fetch=vi.fn(async(input,init)=>{
+    expect(new URL(String(input)).pathname).toBe("/rest/v1/rpc/hommio_shopify_import_snapshot");
+    expect(JSON.parse(String(init?.body))).toEqual({p_customer:824});
+    return response;
+  });
+  vi.mocked(getSupabase).mockReturnValue(createClient("http://local","test-key",{global:{fetch}}));
+  await expect(readShopifyImportSnapshot(824)).resolves.toEqual(snapshot);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  response=Response.json({code:"PGRST202",message:"Function not found"},{status:404});
+  await expect(readShopifyImportSnapshot(824)).resolves.toBeNull();
+  response=Response.json({code:"57014",message:"statement timeout"},{status:400});
+  await expect(readShopifyImportSnapshot(824)).rejects.toMatchObject({code:"57014"});
+});
+
+it("limits the old database's fallback preview to requested campaigns while metadata uses no code join",async()=>{
+  const requests:URL[]=[];
+  vi.mocked(getSupabase).mockReturnValue(createClient("http://local","test-key",{global:{fetch:async input=>{
+    requests.push(new URL(String(input)));
+    return Response.json([]);
+  }}}));
+  await listCouponDisplayCampaigns(824,undefined,"shopify-import-metadata");
+  await listCouponDisplayCampaigns(824,["legacy-id"],"shopify-import");
+  assertMetadata(requests[0].searchParams);
+  const fallback=requests[1].searchParams;
+  expect(fallback.get("campaign_id")).toBe("in.(legacy-id)");
+  expect(fallback.get("synced_codes.limit")).toBe("3");
+  expect(fallback.get("synced_codes.customer_id")).toBe("eq.824");
+  function assertMetadata(params:URLSearchParams){
+    expect(params.get("select")).toBe("*");
+    expect(params.get("shopify_discount_node_id")).toBe("not.is.null");
+    expect(params.get("customer_id")).toBe("eq.824");
+    expect([...params.keys()].some(key=>key.startsWith("synced_codes."))).toEqual(false);
+  }
 });
