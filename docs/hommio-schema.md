@@ -1686,3 +1686,5 @@ BH-03 首次设密。仅服务端可执行 hommio_first_password_member(email)�
 BH-03 单封邀请（20261222025009）。邀请签发或重发时绑定符合条件的现有无密码账号至 hommio_brand_invitation.first_password_user_id。服务端以邀请摘要调用 hommio_invitation_first_password，先判定表单，再将成员授权、消费凭证、仅首次写入 auth.users.encrypted_password 与清理旧恢复凭证放在同一事务。浏览器通过 Supabase Auth 正常密码登录，服务端按返回的 membership id 选中受邀工作区。已消费邀请、旧设密邮件继续走各自的兼容路径。
 
 2026-12-22 默认 Quikr 测试卡。hommio_card.preview_channel 非空时 box_id、magnet_id 为空；每个 customer_id、preview_channel 只登记一个随机 SN。hommio_default_quikr_card 幂等返回该 SN，hommio_card_context 从卡本身解析渠道。登记过程只写卡表，订单、箱和装箱清单无新增记录。普通卡仍须有 box_id。
+
+2026-12-22 · F13 Klaviyo 双端解绑。服务端在供应商接受撤销后调用迁移 20261222033737 的 hommio_disconnect_klaviyo。按 customer_id 与原 oauth_token_ref、oauth_refresh_ref 条件匹配，在同一事务删除这次授权的 Vault 凭据并清空授权引用、到期时间、scopes、账号名及邮箱。既有触发器在授权引用变化时清理分群目录快照；旧版确定性凭据引用继续兼容。

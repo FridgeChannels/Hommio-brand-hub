@@ -8,11 +8,13 @@ import {
   shopifyWebhookSecretRef,
   shopifyCustomerAccountClientSecretRef,
   klaviyoOauthTokenRef,
+  klaviyoOauthRefreshRef,
 } from "../clients/secrets.client.js";
 import { fetchShopInfo } from "../shopify/shop.api.js";
 import { fetchKlaviyoAccountInfo } from "../clients/klaviyo.client.js";
 import {
   ensureKlaviyoAccessToken,
+  revokeKlaviyoInstallation,
   hasKlaviyoAccountsReadScope,
 } from "../klaviyo/klaviyo-oauth.tokens.js";
 import * as shopifyConfigRepo from "../repositories/customer-shopify-config.repo.js";
@@ -460,27 +462,27 @@ export async function disconnectKlaviyoAuthorization(
   customerId: number,
 ): Promise<BrandConfigResponse> {
   const existing = await klaviyoConfigRepo.getKlaviyoConfigByCustomerId(customerId);
-  if (!existing?.oauth_token_ref) {
-    throw new Error("Klaviyo is not configured");
-  }
-  if (!(await hasSecret(existing.oauth_token_ref))) {
-    throw new Error("Klaviyo is not connected");
+  if (!existing) return getBrandConfig(customerId);
+
+  const legacyAccessRef = klaviyoOauthTokenRef(customerId);
+  const accessRef = existing.oauth_token_ref ?? legacyAccessRef;
+  const refreshRef = existing.oauth_refresh_ref ??
+    (accessRef === legacyAccessRef ? klaviyoOauthRefreshRef(customerId) : null);
+  if (!refreshRef || !(await hasSecret(refreshRef))) {
+    if (!existing.oauth_token_ref && !existing.oauth_refresh_ref && !(await hasSecret(accessRef))) {
+      return getBrandConfig(customerId);
+    }
+    throw new Error("The refresh token is missing. Reconnect through the Klaviyo installation link, then try Disconnect again.");
   }
 
-  await deleteSecret(existing.oauth_token_ref);
-  if (existing.oauth_refresh_ref && (await hasSecret(existing.oauth_refresh_ref))) {
-    await deleteSecret(existing.oauth_refresh_ref);
+  await revokeKlaviyoInstallation(customerId, await resolveSecret(refreshRef));
+  if (!(await klaviyoConfigRepo.releaseKlaviyoConfig(existing))) {
+    throw new Error("The Klaviyo connection changed. Refresh and try again.");
   }
-
-  await klaviyoConfigRepo.upsertKlaviyoConfig({
-    customerId,
-    expectedTokenRef: existing.oauth_token_ref,
-    oauthTokenRef: null,
-    oauthRefreshRef: null,
-    tokenExpiresAt: null,
-    accountName: null,
-    accountEmail: null,
-  });
+  if (env.secretsProvider === "env") {
+    await deleteSecret(accessRef);
+    await deleteSecret(refreshRef);
+  }
 
   return getBrandConfig(customerId);
 }

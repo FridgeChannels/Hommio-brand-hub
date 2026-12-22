@@ -192,7 +192,7 @@ test('Toki Actions and direct Connect stay in card headers across desktop widths
 });
 
 test('Integration cards show only the current connection actions and refresh after disconnect', async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.HUB_CHROME_PATH ? {executablePath:process.env.HUB_CHROME_PATH} : {});
   try {
     for (const width of [1194,390]) {
       const context = await browser.newContext({ viewport:{width,height:886} });

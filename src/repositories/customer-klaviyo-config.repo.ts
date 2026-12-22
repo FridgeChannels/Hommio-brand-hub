@@ -49,3 +49,13 @@ export async function upsertKlaviyoConfig(input: {
   if (error) throw error;
   return data as CustomerKlaviyoConfig;
 }
+
+export async function releaseKlaviyoConfig(existing: CustomerKlaviyoConfig): Promise<boolean> {
+  const { data, error } = await getSupabase().rpc("hommio_disconnect_klaviyo", {
+    p_customer: existing.customer_id,
+    p_access_ref: existing.oauth_token_ref,
+    p_refresh_ref: existing.oauth_refresh_ref,
+  });
+  if (error) throw error;
+  return data === true;
+}

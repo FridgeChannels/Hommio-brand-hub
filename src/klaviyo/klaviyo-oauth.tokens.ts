@@ -42,6 +42,29 @@ function isTokenExpired(tokenExpiresAt: string | null | undefined): boolean {
   return new Date(tokenExpiresAt).getTime() <= Date.now() + TOKEN_EXPIRY_BUFFER_MS;
 }
 
+export async function revokeKlaviyoInstallation(customerId: number, refreshToken: string): Promise<void> {
+  const app = getKlaviyoOAuthApp(customerId);
+  if (!app) throw new Error("Klaviyo OAuth app is not configured for this brand.");
+
+  const retryMessage = "Could not confirm the uninstall with Klaviyo. Please try again.";
+  let response: Response;
+  try {
+    response = await fetch("https://a.klaviyo.com/oauth/revoke", {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+      headers: {
+        Authorization: getBasicAuthorizationHeader(app.clientId, app.clientSecret),
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({ token: refreshToken, token_type_hint: "refresh_token" }),
+    });
+  } catch {
+    throw new Error(retryMessage);
+  }
+  if (!response.ok) throw new Error(retryMessage);
+}
+
 async function requestKlaviyoTokens(
   customerId: number,
   body: Record<string, string>,

@@ -7121,3 +7121,13 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 失败测试。brand-email.test.ts 的当前密码与弱密码两例均缺少重试凭据。Chrome 的 brand-email.check.cjs 复现改填后未回到登录页。
 - 实现。src/api/auth/brand-email.ts 仅在重置密码被密码策略拒绝时保留已验证的独立会话，单进程内最多五分钟，每次重试更换引用并复核账号资格。src/dashboard/components/email-access.jsx 在当前页继续提交，链接已失效则提供重新申请入口。
 - 验证。npm test -- tests/auth/brand-email.test.ts 通过 12 项，覆盖同页重试、隔离、超时与重复提交。npm run typecheck 通过。本机 4180 Chrome 运行 node --test docs/design/brand-hub-v1.1/brand-email.check.cjs，通过模拟接口实际提交当前密码、改填新密码、返回登录，并从失效页进入重新申请。未使用真实用户密码或邮件。
+
+## 2026-12-22 · F13 Klaviyo 双端解绑
+
+- 需求及规格。用户要求普通测试品牌完成安装、授权、双端解绑、重新绑定，并清除已停用域名。已更新 development-list.md 和 this-version.md。12 月 5 日的多品牌应用选择和管理员授权继续使用；本条取代仅删除 Brand Hub 令牌的 Disconnect 行为。Klaviyo 官方文档要求使用 refresh token 撤销安装。
+- 红测。npm test -- tests/dashboard/klaviyo-disconnect{,-db}.test.ts 共 5 项失败。旧服务直接进入本地写入，未校验撤销回执，缺少按授权引用清理 Vault 和配置的事务。
+- 实现。brand-config.service.ts 调用 klaviyo-oauth.tokens.ts 使用本品牌平台客户端和 refresh token 撤销，再通过 customer-klaviyo-config.repo.ts 和数据库事务清理同一代授权。失败保留重试所需凭据。已移除 .env 的停用域名，普通本机回调使用 4180，公开主机使用正式 Brand Hub；未输出凭据。
+- 本机验证。修复后原 5 项红测转绿。连同普通品牌授权、回调和设置的 5 文件 15 项通过；npm run typecheck 通过。Chrome 使用 integration-cta.check.cjs 的接口替身实点取消、确认、撤销失败重试，随后界面重读为未连接。当前 828 无已保存授权。共享库对无品牌的 RPC 探测返回 PGRST202，尚未安装本次迁移；真实供应商授权、卸载和重新安装仍待测。
+- 828 联测准备。经用户授权，仅将该函数安装到当前 4180 对接的共享 Supabase。迁移历史版本 20261222033737，仓库文件与线上版本对齐；空品牌调用返回 false，service_role 可执行，anon 和 authenticated 无执行权。未修改 828 或其他品牌现有绑定。
+- 真实安装预检。Klaviyo 拒绝本机默认客户端 277c290e… 的 4180 回调，授权未完成。经 Hommio 账号的 Created apps 实读，正式普通品牌应用 Hommio Brand Hub（ba0c3e07…）已发布五项读取权限，仅登记正式 HTTPS 回调；Local QA（703d793e…）已登记 4180 和正式回调，My apps 已有该账号级安装。两者均不同于报错客户端。未改应用或卸载既有安装；828 的普通品牌完整联测仍待验。
+- F13 正式多品牌安装入口实测。正式站使用 Hommio Brand Hub，多品牌客户端和正式 HTTPS 回调与 Klaviyo 开发者后台一致，到达未审核应用的 Continue 页面。当前会话属于另一品牌，退出后停在 828 登录页。尚未验证 828 的真实授权、双端解绑和重新安装。提交前重新运行五个 Klaviyo 与设置测试文件，15 项通过。
