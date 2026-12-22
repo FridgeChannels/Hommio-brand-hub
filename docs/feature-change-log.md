@@ -7290,3 +7290,27 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 后端回归。`npm test -- tests/consumer/quikr-shortcut-read.test.ts tests/consumer/quikr-guide.test.ts` 45/45，九项订阅、自定义动作、同词多候选、无效链接、否定和通用未命中均通过。
 - 复验。六个 Brand Hub 专项文件共 73/73，包括同卡品牌渠道查询、九项订阅、自定义动作、已配置标题/短语、无效地址、否定和搜索点击的 ID；消费者 `node --test checks/quikr-*.test.mjs` 133/133。两仓类型检查及相关 diff 检查通过。新增浏览器用例覆盖九项订阅、自定义动作、通用回退、最终语音及不调用模型；Chrome 在沙箱内 SIGABRT，启动权限审核未返回，本机页面的浏览器自动权限审核超时。未取得真实页面断言；无新品牌页面、原菜单首屏不变，实际页面耗时与正式门店动作仍待验。双端改动未部署。已更新接口、库表用法、流程和 Roadmap。
 - 合并后实测。首次 Chrome 验收发现链接可访问名称带说明文字，目录查询和意图分类共用接口。按实际合同修正 tests/card-quikr.spec.ts 的定位和模拟响应。消费者端合并 886e0a8 后，后端 Quikr 73/73、消费者 Quikr 与预览 Node 135/135、两仓类型检查通过。Chrome 受控卡 4/4，文字命中九项订阅及品牌自定义动作时直接显示对应链接且不调用意图模型，未命中回退通用入口，最终语音取消命中后停留在 Quikr。生产待验。
+
+## 2026-12-22 · F09/F10、D07 优惠券运营与问卷奖励
+- 用户选定六项 P1/P2。查阅 12 月 2 日 Campaign 问卷发券、12 月 18 日积分编辑、12 月 22 日领取方式及个人时区记录。保留原自动发券、历史、权限、Toki 和美东计日，预览卡与批次入口不在本轮。
+- 规格已写入 development-list.md、this-version.md。取代 7257 条中 Points 仅只读和 D07 只配置积分的界面约定。以同一领取事务和服务端校验保护历史。
+- 可执行性核对。既有 WorkspaceTime 提供夏令时安全的日界，后台读取店铺与折扣 GID，发券事务串行锁券和码池，正式交卷在积分后记录带 submission_id 的 complete_survey。计划用该事务内的正式答卷发券。
+- 红测。live-coupons、survey-points-editor 两项分别收到 400 和缺失组合奖励，shopify-coupon-inventory 隔离数据库缺迁移。list-presentation.check.cjs 的 Reward operations 四个 Chrome 场景未找到规则名、重置时间、暂停门槛和券选择器。
+- 迁移 20261222210000 与 shopify-coupon-inventory.check.cjs。新增归档、是否发布过、问卷选券和实时活动计数。保留原钱包签名，共用领取事务。隔离 SQL 验证品牌隔离、暂停、回滚、重复交卷、历史分配与活动资格通过。
+- 后台与读写。更新 admin-coupons-live、admin-points、admin-surveys、brand-store、admin-surveys 类型及优惠券仓储。Coupons、Points 和 Survey 共用状态及原领取方式保存逻辑，操作按品牌、渠道和写权限限制。分开显示品牌日界和个人时间。仅成功交卷触发奖励。
+- 新增直接券绕过交卷的失败用例，初始返回 threshold 0。迁移按本卡待答资格阻止提前领券。PGlite 运行正式提交函数，验证积分不够整笔回滚、达标后重投不重复发分或发券、非目标卡仍可直领、统计按活动去重。夹具补全了模拟卡函数的搜索路径。
+- 17 项 Chrome 定向与回归通过，含归档与恢复、领取规则三模式、库存异常恢复、Toki 历史、暂停券、Survey 组合奖励保存及缩放。另测旧用例出现旧版 Completion & points 标题、Toki 脱连期间导入入口和非 earning 请求计数不符，继续核查。保留之前记录的 Points UI 模拟缺 H.guide。
+- 2026-12-22 · F09/F10、D07 本机验收。node --test 按 Reward operations 和相关回归用例运行 list-presentation.check.cjs，Chrome 4180 非空模拟数据 18 项通过。直达/切换可见时间分别为 Coupons 首条规则 105/129 ms、Points 开卡 15 分 127/176 ms、兑换规则 50 分 96/78 ms、Survey 所选券名 144/113 ms。覆盖 1280、1440、1920、窄窗与 125% 缩放，另验只发券、清空、重开、上限错误和美东夏令时日界。真实业务非空数据和店铺结账未测。
+- 2026-12-22 · npm run typecheck 通过，node --test tests/dashboard/shopify-coupon-inventory.check.cjs 隔离 SQL 通过。npm test -- tests/dashboard/{live-coupons,live-points,admin-survey-save,admin-surveys,survey-points-editor,points-workspace-ui}.test.ts tests/consumer/card-first-read.test.ts 共 107/108，旧 points-workspace-ui 模拟缺 Hub.guide。另跑 survey-union 和 list-presentation 的三项旧用例均未通过。分别仍查找 Completion & points 标题、将预读 toki-activities 计入兑换请求、等待 shopifyClaimsClosed 时隐藏的 Import from Shopify。未删除或放宽旧断言。
+- 2026-12-22 · 更新 hommio-schema.md 与 consumer-integration.md，记录归档、历史回填局限、普通问卷奖励与 409 重试。仅本地改动，线上需先应用 20261222210000 迁移再部署并验真实卡与店铺。
+
+### 2026-12-22 · F09/F10 移除 Campaign only
+- 用户要求删除 Claim rule 的 Campaign only。复核 7255–7257 及本日问卷奖励、状态拆列记录。本次取代三选一的配置约定，仅保留两种积分选择。既有活动及问卷仍按原资格发券，避免打开编辑器时默认扩大受众。
+- 新规格先改验收。live-coupons 的新建活动限制规则请求仍返回 200，预期 400。list-presentation 的五项 Chrome 测试均失败，含三项选择、原类型名和历史受众提示。隔离 SQL 检查缺新迁移。保留旧迁移三模式实测作为历史数据来源。
+- 修改 coupon-parity.js 和 resource-operations.js，限制两种选择并为历史券提示转换后果。admin-coupons-live.ts 仅在并发比对时允许历史 campaign。迁移 20261222220000 原位更新保存函数，保留权限和历史记录，不改消费者领取判断。
+- 2026-12-22 · 更新 hommio-schema.md。npm test -- tests/dashboard/{live-coupons,live-points,survey-points-editor}.test.ts 53/53，npm run typecheck、git diff --check 和 node --test tests/dashboard/shopify-coupon-inventory.check.cjs 通过。实测旧券未自动变更，禁止新配置 campaign，过期版本拒绝，显式转换 50 分生效。
+- 2026-12-22 · node --test 定向运行 list-presentation.check.cjs。首次首条规则超时，原样复跑 8/8 通过。Chrome 本机 4180 非空模拟数据直达/切换，规则名称 113/62 ms，Coupons 首条积分门槛 112/163 ms，兑换列表 202/77 ms，Survey 所选券名 142/118 ms。含窄窗、1280、1440、1920 与缩放、失败重试、取消、旧规则转换、活动数及问卷选券。未上线，真实店铺非空数据待验。
+
+### 2026-12-22 · F09/F10、D07 优惠券发布
+- 用户明确授权本轮 Coupon 变更提交、推送并上线，取代此前本轮不上线的范围说明。核对 main 与 origin/main 均为 db10bb3。线上 Quikr 版包含未提交的登录和 Toki 改动，本次仅提交和发布优惠券增量，保留线上其他功能与前版回切能力。
+- 发布前核对。暂存区独立 TypeScript 编译和 npm run build 通过，107 项定向测试与隔离 SQL 通过。将三个混合文件逆向剔除本次修改后，14 个发布文件的原始 SHA256 与线上对应文件逐项一致。生产待替换的三个函数体与原迁移一致，Caddy 当前路由与配置一致。

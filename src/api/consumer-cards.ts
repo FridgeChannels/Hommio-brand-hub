@@ -492,6 +492,12 @@ export async function handleConsumerCards(
       }) : versionedForm
         ? await db.rpc("hommio_demo_submit_earn_versioned",{...args,p_version:value.formVersion})
         : await db.rpc("hommio_submit_earn_survey",args);
+      if (error?.code==="HC001") {
+        errorJson(res,409,error.details==="points"
+          ? "You need more points for this survey reward. Earn points and try again."
+          : "This coupon is unavailable. Your answers were not submitted. Please try again later.");
+        return true;
+      }
       if (!error && data?.state==="membership_required") {
         if (!identity) errorJson(res,503,"Membership is temporarily unavailable. Your answers have not been submitted.");
         else if (identity.state==="unmatched") errorJson(res,409,"No rewards membership was found for this Shopify account.");

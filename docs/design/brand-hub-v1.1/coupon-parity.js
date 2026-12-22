@@ -125,13 +125,14 @@
     if(typeof points==='number')return points>0?'points':'direct';
     return row.enabled===true?'campaign':null;
   }
-  const claimModeLabels={direct:'No points required',points:'Points required',campaign:'Campaign only'};
+  const claimModeLabels={direct:'No points required',points:'Points required'};
   function claimEligible(row,now=Date.now()){
     const {status='active',startsAt,endsAt}=row;
     return row.enabled===true&&row.claimLimit!==0&&shopifyDiscountStatus({status,startsAt,endsAt},now)==='Active';
   }
   function redemptionEligible(row,now=Date.now()){
-    return claimEligible(row,now)&&claimMode(row)==='points'&&pointThreshold(row)?.points>0;
+    return !row.archivedAt&&(claimEligible(row,now)||row.enabled===false&&row.publishedOnce)&&
+      claimMode(row)==='points'&&pointThreshold(row)?.points>0;
   }
   const claimIssues={
     missing:['No codes','Hommio has no codes on file for this coupon.','Check that the discount has a code in Shopify, then select Sync coupons in Coupons. If it is still missing, contact Hommio support.'],
@@ -149,7 +150,7 @@
   const stockProblems=new Set(['missing','expired','spent','disabled','mode','unavailable']);
   let claimCheck;
   function issueFor(row,result){
-    if(!result)return '';
+    if(!result||!claimEligible(row))return '';
     const reason=result.issues?.[row.id];
     if(reason)return Object.hasOwn(claimIssues,reason)?reason:'unknown';
     const count=result.counts?.[row.campaignId];
@@ -213,12 +214,13 @@
       const {row,reason}=entry;
       const label=reason?H.badge(claimIssues[reason][0],'warning'):'';
       const pending=check.pending&&row.campaignId?'<span class="muted">Checking codes…</span>':'';
-      if(check.points)cell.innerHTML=label||pending;
-      else{
-        const period=row.importSource==='excel'?'Active':'Shopify · Active';
-        const status=label?label+'<span class="muted">'+period+'</span>':shopifyCouponStatus(row,false);
-        cell.innerHTML=status+pending;
-      }
+      const activeCampaigns=check.result?.campaignCounts;
+      const count=activeCampaigns ? activeCampaigns[row.id]??0 : undefined;
+      cell.dataset.issue=reason;
+      cell.innerHTML=(label||issueStatus(row,false,count))+pending;
+      const note=cell.closest('tr')?.querySelector('[data-campaign-count]');
+      if(note)note.textContent=Number.isInteger(count)?count+' active campaign'+(count===1?'':'s'):
+        check.pending?'Checking campaigns…':'Campaign count unavailable';
     }
     if(!check.points)groupCouponRows();
   }
@@ -231,7 +233,8 @@
       const cell=row.querySelector('[data-claim-status]');
       if(!cell)return false;
       const coupon=formalCatalog?.coupons.find(item=>item.id===cell.dataset.claimStatus);
-      if(coupon?.enabled===false&&shopifyDiscountStatus(coupon,Date.now())==='Active')return false;
+      if(coupon?.archivedAt||!coupon?.enabled||claimMode(coupon)==='campaign'||cell.dataset.issue==='shopify_limit'||
+          formalCatalog.tokiBound||formalCatalog.shopifyClaimsClosed)return false;
       return cell.querySelector('.badge')?.textContent.trim()!=='Active';
     });
     let toggle=body.querySelector('[data-list-disclosure]');
@@ -264,7 +267,7 @@
     check.pending=true;
     paintClaimCheck(check);
     let result;
-    try{result=await formalRequest('/inventory')??{};}
+    try{result=await formalRequest('/inventory',null,check.rows.some(row=>claimMode(row)==='campaign')?'&campaigns=1':'')??{};}
     catch{result={};}
     if(claimCheck!==check)return;
     check.result=result;
@@ -298,7 +301,7 @@
       const mode=claimMode(row);
       groups.get(reason).push('<li><strong>'+h(row.title)+'</strong>'+
         (code&&code!==row.title?' · '+h(code):'')+'<span class="small">'+
-        h(mode==='points'?points+' points':claimModeLabels[mode]||'Not configured')+'</span></li>');
+        h(mode==='points'?points+' points':mode==='campaign'?'Restricted audience':claimModeLabels[mode]||'Not configured')+'</span></li>');
     }
     const details=[...groups].map(([reason,items])=>{
       const [label,why,next]=claimIssues[reason];
@@ -356,26 +359,61 @@
     return row.source==='shopify'?'Available':row.status||'—';
   }
   function formalDay(value) {return window.WorkspaceTime.day(value)||'—';}
-  function shopifyCouponStatus(row,claimsClosed) {
-    // Shopify's catalog retains the external state. The issuer also uses "paused" for expired and scheduled.
-    const synced=row.importSource!=='excel'&&row.status;
-    const period=synced?row:{status:row.campaignStatus,startsAt:row.campaignStartsAt??row.startsAt,
-      endsAt:row.campaignEndsAt??row.endsAt};
-    const availability=shopifyDiscountStatus(period,Date.now());
-    const restriction=claimsClosed?'Closed to new claims':row.claimLimit===0?'Unavailable':row.enabled===false?
-      availability==='Active'?'Not published':'Unavailable':'';
-    if(restriction){
-      if(!claimsClosed&&(!synced||availability==='—'))return H.badge(restriction);
-      const end=period.endsAt&&availability!=='Expired'?
-        ' · Ends '+h(synced?period.endsAt.slice(0,10):formalDay(period.endsAt)):'';
-      const reason=!claimsClosed&&availability==='Active'?
-        row.claimLimit===0?'Claim limit is 0':row.enabled===false&&pointThreshold(row)?'New claims are off':'':'';
-      return '<div class="cp-coupon-status">'+H.badge(restriction)+
-        '<span class="muted">'+h(availability)+end+'</span>'+
-        (reason?'<span class="cp-claim-note">'+reason+(row.enabled===false?'. Review the claim rule.':'. Contact Hommio support to review the settings.')+'</span>':'')+'</div>';
+  function issueStatus(row,closed=false,campaignCount){
+    if(row.archivedAt)return H.badge('Archived');
+    if(closed)return H.badge('Closed to new claims');
+    if(row.enabled===false)return H.badge(row.publishedOnce?'Claims paused':'Not published')+
+      (pointThreshold(row)?'<small class="cp-claim-note">New claims are off</small>':'');
+    const state=shopifyDiscountStatus({...row,status:row.status||row.campaignStatus||'active'},Date.now());
+    if(state!=='Active')return H.badge(state==='Expired'?'Expired':state==='Scheduled'?'Scheduled':'Unavailable');
+    if(row.claimLimit===0)return H.badge('Claim limit is 0','warning');
+    if(claimMode(row)==='campaign'){
+      if(campaignCount===0)return H.badge('No active campaign','warning');
+      return H.badge('Restricted audience');
     }
-    return availability==='—'?'—':H.badge(availability);
+    return H.badge('Active');
   }
+  let archivedView=false;
+  function shopifyShortcut(row){
+    const store=/^([a-z0-9][a-z0-9-]*)[.]myshopify[.]com$/i.exec(formalCatalog?.shop||'')?.[1];
+    const discount=/^gid:\/\/shopify\/Discount(?:Code)?Node\/(\d+)$/.exec(row?.externalId||'')?.[1];
+    if(!store||row&&(!discount||!row.shopifyLinked))return '';
+    return urlLink(row?'Edit in Shopify':'Create in Shopify','https://admin.shopify.com/store/'+store+'/discounts'+(discount?'/'+discount:''));
+  }
+  function shopifyStateCell(row){
+    if(row.importSource==='excel')return '—';
+    const state=shopifyDiscountStatus(row,Date.now());
+    return '<div class="cp-coupon-status">'+H.badge('Shopify · '+state)+
+      (row.endsAt&&state!=='Expired'?'<small class="muted">Ends '+h(row.endsAt.slice(0,10))+'</small>':'')+'</div>';
+  }
+  function couponActions(row,closed){
+    if(closed||formalCatalog.canWrite===false||row.unlocks?.some(rule=>rule.writable===false))return '—';
+    return '<div class="cp-management">'+(row.archivedAt?'':shopifyShortcut(row))+
+      btn(row.archivedAt?'Restore':'Archive','cp-archive',{'data-id':row.id})+'</div>';
+  }
+  H.action('cp-archive-view',()=>{archivedView=!archivedView;H.render();});
+  H.action('cp-archive',el=>{
+    const row=formalCatalog?.coupons.find(item=>item.id===el.dataset.id);
+    if(!row||!formalCatalog.canWrite||channel()!=='dtc')return;
+    if(row.archivedAt)return updateArchive(el,false);
+    H.dialog('Archive coupon?','<p>Stop new claims for <strong>'+h(row.title)+'</strong>? Existing coupons and their history will be kept. You can restore this coupon later.</p>'+errors,
+      btn('Cancel','cp-close')+btn('Archive','cp-confirm-archive',{'data-id':row.id},'primary'));
+  });
+  H.action('cp-confirm-archive',el=>updateArchive(el,true));
+  async function updateArchive(el,archived){
+    if(el.disabled)return;
+    el.disabled=true;
+    try{
+      await formalRequest('/archive',{id:el.dataset.id,archived});
+      if(archived&&el.isConnected)H.close();
+      archivedView=false;H.invalidateCouponCatalog();
+      H.toast(archived?'Coupon archived.':'Coupon restored. Enable new claims in Claim rule.');
+    }catch(error){
+      el.disabled=false;
+      if(archived&&el.isConnected)msg(error.message);else H.toast(error.message);
+    }
+  }
+
   const displayList=(items,className='cp-display-rules')=>items?.length?
     '<ul class="'+className+'">'+items.map(item=>'<li>'+h(item)+'</li>').join('')+'</ul>':'—';
   function displayCodes(display) {
@@ -404,7 +442,7 @@
   const couponDetails=['Details','The offer value and eligibility terms supplied by Shopify.'];
   const couponSource=['Source','The provider or import method that supplied the coupon.'];
   const couponUnlocks=['Claim rule','Choose how eligible customers can claim this coupon.'];
-  const couponStatus=['Status','Whether the coupon accepts new claims and its last known availability.'];
+  const couponStatus=['Hommio status','Whether the coupon accepts new claims and its last known availability.'];
   const couponUsage=['Issued / Used','Hommio assignments and the number of those assignments with a recorded redemption. A dash means the counts could not be verified.'];
   function formalPage(q) {
     if(catalogDemo())return tokiSamplePage();
@@ -416,7 +454,7 @@
     const actions=amazon?(amazonResources?.couponActions()||''):!formalCatalog?'':tokiBound?
       H.link('View membership','/brand/resources/membership'):
       needsStore||formalCatalog.canWrite===false||claimsClosed?'':
-        H.link('Import from Shopify',shopifySyncPath(),{variant:'primary',provider:'shopify',
+        shopifyShortcut()+H.link('Import from Shopify',shopifySyncPath(),{variant:'primary',provider:'shopify',
           attrs:{'data-do':'cp-shopify-open','aria-haspopup':'dialog'}});
     const title=amazon?'Amazon coupon inventory':'Coupon inventory';
     const search=formalCatalog&&!formalError?R.catalogSearch('rewards',title):'';
@@ -429,16 +467,21 @@
     const detail=q.get('detail');
     if(amazon&&detail&&(formalCatalog.coupons.some(row=>row.id===detail)||amazonResources?.discount(detail)))
       queueMicrotask(()=>{if(H.ctx.path===route&&H.ctx.query.get('detail')===detail&&!element('overlay').open)formalDetail(detail);});
-    const cols=amazon?amazonCouponHeaders:[couponCode,couponType,couponDetails,couponSource,couponUnlocks,couponStatus,couponUsage];
+    const archivedCount=formalCatalog.coupons.filter(row=>row.archivedAt).length;
+    const archiveToggle=!amazon&&archivedCount?btn(archivedView?'Back to current coupons':'Archived ('+archivedCount+')','cp-archive-view'):'';
+    const cols=amazon?amazonCouponHeaders:[couponCode,couponType,couponDetails,couponSource,couponUnlocks,
+      ...(tokiBound?[['Status','New claims are closed while Toki manages rewards.'],couponUsage]:
+        [['Shopify status','Last synced discount status in Shopify.'],couponStatus,couponUsage,['Actions','Manage the discount or archive it in Hommio.']])];
     const amazonDiscounts=amazon?(amazonResources?.couponRows()||[]):[];
-    const rows=formalCatalog.coupons.filter(row=>!amazonDiscounts.some(discount=>discount.id===row.externalId||discount.id===row.id)).map(row=>{
+    const rows=formalCatalog.coupons.filter(row=>amazon||Boolean(row.archivedAt)===Boolean(archivedCount&&archivedView)).filter(row=>!amazonDiscounts.some(discount=>discount.id===row.externalId||discount.id===row.id)).map(row=>{
       const header='<strong>'+h(row.title)+'</strong>';
       const display=row.shopifyDisplay;
       const cells=amazon?[header,h(row.externalId),H.badge(formalStatus(row)),h(row.schedule||'—'),h(row.asins.join(', ')||'—'),'—']:
         [displayCodes(display),displayType(display),displayList(display?.details),
-          couponSourceLabel(row.importSource==='excel'?'Excel':'Shopify'),claimRuleCell(row,formalCatalog.canWrite!==false&&!claimsClosed),
-          '<div class="cp-claim-state" data-claim-status="'+h(row.id)+'">'+shopifyCouponStatus(row,claimsClosed)+'</div>',
-          '<span data-coupon-usage="'+h(row.id)+'">'+h(usageLabel(formalCatalog.usage?.[row.id]))+'</span>'];
+          couponSourceLabel(row.importSource==='excel'?'Excel':'Shopify'),claimRuleCell(row,!row.archivedAt&&formalCatalog.canWrite!==false&&!claimsClosed),
+          ...(tokiBound?[]:[shopifyStateCell(row)]),
+          '<div class="cp-claim-state" data-claim-status="'+h(row.id)+'">'+issueStatus(row,claimsClosed)+'</div>',
+          '<span data-coupon-usage="'+h(row.id)+'">'+h(usageLabel(formalCatalog.usage?.[row.id]))+'</span>',...(tokiBound?[]:[couponActions(row,claimsClosed)])];
       return {...row,name:row.title,mockFields:[],cells};
     });
     for(const discount of amazonDiscounts){
@@ -455,16 +498,17 @@
     const setup=needsStore?H.connectionGuide('shopify','import coupons',{
       canWrite:formalCatalog.canWrite!==false,path:shopifyConnectPath}):'';
     const codeNotice=formalCatalog.shopifyCodeNotice||(formalCatalog.needsShopifyCodes?'Loading missing Shopify coupon codes…':'');
-    return intro+notice+setup+(amazon?amazonResources?.status(route)||'':'<div id="cp-guidance" tabindex="-1"></div>')+(codeNotice?'<p class="small muted" role="status">'+h(codeNotice)+'</p>':'')+
+    return intro+notice+setup+archiveToggle+(amazon?amazonResources?.status(route)||'':'<div id="cp-guidance" tabindex="-1"></div>')+(codeNotice?'<p class="small muted" role="status">'+h(codeNotice)+'</p>':'')+
       R.table('rewards',title,cols,rows,row=>row.cells,
       row=>[row.title,row.externalId,...row.asins,...(row.shopifyDisplay?.codes||[]),row.shopifyDisplay?.type,
         ...(row.shopifyDisplay?.details||[])].join(' '),source,{rowDetails:amazon,emptyMessage:amazon?undefined:'No coupons imported yet.'});
   }
   function claimRuleCell(row,canWrite){
     const mode=claimMode(row);
-    const label=mode==='points'?pointThreshold(row)?.points+' pts':claimModeLabels[mode]||'Not configured';
+    const label=mode==='points'?'Points required · <strong>'+h(pointThreshold(row)?.points)+' pts</strong>':mode==='campaign'?'—':h(claimModeLabels[mode]||'Not configured');
     const other=(row.unlocks||[]).filter(rule=>rule!==pointThreshold(row));
-    return '<div class="cp-display-unlocks"><span>'+h(label)+'</span>'+
+    return '<div class="cp-display-unlocks"><span>'+label+'</span>'+
+      (mode==='campaign'&&claimEligible(row)&&!formalCatalog.shopifyClaimsClosed&&!formalCatalog.tokiBound&&formalCatalog.shop!==null&&row.campaignId?'<small class="muted" data-campaign-count>Checking campaigns…</small>':'')+
       (other.length?displayList(unlockConditions({...row,unlocks:other})):'')+
       (canWrite&&pointThreshold(row)?.writable!==false?btn('Edit','cp-edit-claim-rule',{'data-id':row.id,'aria-label':'Edit claim rule'}):'')+'</div>';
   }
@@ -472,21 +516,28 @@
   H.action('cp-edit-claim-rule',el=>{
     const row=formalCatalog?.coupons.find(item=>item.id===el.dataset.id);
     if(!row||formalCatalog.canWrite===false||formalCatalog.shopifyClaimsClosed||formalCatalog.tokiBound||pointThreshold(row)?.writable===false)return;
+    openClaimRule(row);
+  });
+  function openClaimRule(row,onSaved){
+    if(row.archivedAt||pointThreshold(row)?.writable===false)return;
     const mode=claimMode(row)||'direct';
-    claimRuleEdit={id:row.id,expected:{mode:row.claimMode??null,points:pointThreshold(row)?.points??null,enabled:row.enabled??null}};
+    claimRuleEdit={id:row.id,onSaved,expected:{mode:row.claimMode??null,points:pointThreshold(row)?.points??null,enabled:row.enabled??null}};
     const radios=Object.entries(claimModeLabels).map(([key,label])=>'<label class="cp-tick"><input type="radio" name="cp-claim-mode" value="'+key+'" data-change="cp-claim-mode" '+(key===mode?'checked':'')+'><span>'+h(label)+'</span></label>').join('');
-    H.dialog('Claim rule','<div class="res-form"><strong>'+h(row.title)+'</strong>'+radios+
+    const notice=mode==='campaign'
+      ?'<p class="muted">This coupon has a restricted audience. Saving a new rule replaces that restriction. Cancel to keep it.</p>':'';
+    H.dialog('Claim rule','<div class="res-form"><strong>'+h(row.title)+'</strong>'+notice+radios+
       '<div id="cp-rule-points" '+(mode==='points'?'':'hidden')+'>'+field('Required points',input('cp-claim-points',pointThreshold(row)?.points||100,'number','min="1" max="2147483647" step="1"'))+'</div>'+
       tick('cp-claim-enabled','Accept new claims',row.enabled===true||!claimMode(row))+errors+'</div>',
       btn('Cancel','cp-close')+btn('Save','cp-save-claim-rule',{},'primary'));
-  });
+  }
   H.action('cp-claim-mode',el=>{element('cp-rule-points').hidden=el.value!=='points';});
   H.action('cp-save-claim-rule',async el=>{
     const edit=claimRuleEdit;
     if(!edit||edit.saving||channel()!=='dtc')return;
     const mode=document.querySelector('input[name="cp-claim-mode"]:checked')?.value;
     const points=mode==='points'?Number(value('cp-claim-points')):null;
-    if(!mode||(mode==='points'&&(!Number.isSafeInteger(points)||points<1||points>2147483647)))return msg('Enter a positive whole number of points.');
+    if(mode!=='direct'&&mode!=='points')return msg('Choose a claim rule.');
+    if(mode==='points'&&(!Number.isSafeInteger(points)||points<1||points>2147483647))return msg('Enter a positive whole number of points.');
     edit.saving=true;
     const enabled=check('cp-claim-enabled');
     const controls=[...element('overlay').querySelectorAll('button,input')];
@@ -494,7 +545,7 @@
     try{
       await formalRequest('/claim-rule',{id:edit.id,mode,points,enabled,expected:edit.expected});
       if(claimRuleEdit===edit&&element('overlay').open&&element('cp-claim-enabled'))H.close();
-      H.invalidateCouponCatalog();H.toast('Claim rule saved.');
+      H.invalidateCouponCatalog();edit.onSaved?.();H.toast('Claim rule saved.');
     }catch(error){if(claimRuleEdit===edit&&element('cp-claim-enabled'))msg(error.message);}
     finally{edit.saving=false;for(const control of controls)if(control.isConnected)control.disabled=false;}
   });
@@ -517,6 +568,7 @@
     const isCouponPage=path===route;
     const navigation=isCouponPage&&!enteredCouponPage;
     enteredCouponPage=isCouponPage;
+    if(!isCouponPage)archivedView=false;
     if(isCouponPage&&catalogDemo()){
       if(!demoCatalog&&!demoRead){
         demoRead=requestDemo().then(data=>{demoCatalog=data;},error=>{syncMessage=error.message;demoCatalog={entries:[]};})
@@ -1188,7 +1240,7 @@
     const tag=row.sample?mock('Example provider record.'):mock(H.resourceMockScope?.('rewards',row));
     H.drawer(row.name,'<div class="res-form">'+tag+content+R.refs('rewards',id)+errors+'</div>',actions);
   }
-  H.couponUI={page,detail:showDetail,redemptionEligible,pointThreshold,watchClaims};
+  H.couponUI={openClaimRule,issueStatus,formalRequest,issueFor,claimMode,page,detail:showDetail,redemptionEligible,pointThreshold,watchClaims};
   H.action('cp-detail',el=>showDetail(el.dataset.id));
   H.action('cp-save',el=>{
     const row=find(el.dataset.id);if(!row||H.couponSource()!=='Shopify')return;

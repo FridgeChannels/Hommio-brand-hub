@@ -128,3 +128,22 @@ it.each([
   if(saved)expect(rpc).toHaveBeenCalledWith("hommio_change_survey",expect.objectContaining({p_data:{state:"scheduled",...saved}}));
   else expect(rpc.mock.calls.some(call=>call[0]==="hommio_change_survey")).toBe(false);
 });
+
+it("routes DTC survey incentives through the scoped writer and rejects other channels and malformed IDs",async()=>{
+  rpc.mockResolvedValue({data:{id:boxId,revision:1},error:null});
+  async function save(channel:string,rewardCouponId:unknown){
+    const data={state:"draft",points:5,rewardCouponId,questions:[{questionType:"rating"}]};
+    const req=Object.assign(Readable.from([Buffer.from(JSON.stringify({action:"save",data}))]),{method:"POST"});
+    const res={setHeader:vi.fn(),writeHead:vi.fn(),end:vi.fn()};
+    const url=new URL("http://localhost/api/admin/surveys?view=live&channel="+channel);
+    await handleAdminSurveysApi(req as unknown as IncomingMessage,res as unknown as ServerResponse,url.pathname,url);
+    return res.writeHead.mock.calls[0]?.[0];
+  }
+  expect(await save("amazon",boxId)).toBe(400);
+  expect(await save("dtc","invalid")).toBe(400);
+  expect(await save("dtc",boxId)).toBe(200);
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(rpc).toHaveBeenCalledWith("hommio_change_reward_survey",expect.objectContaining({
+    p_channel:"dtc",p_data:expect.objectContaining({rewardCouponId:boxId,points:5}),
+  }));
+});

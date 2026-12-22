@@ -86,12 +86,15 @@ it("reads the signed-in brand's catalog without seeding it or reporting a local 
   expect(from.mock.calls).toEqual([["customer_shopify_config"],["hommio_integration"]]);
 });
 
-it("sets all coupon claim modes through the authenticated brand's atomic transaction", async () => {
+it("sets direct and points rules, accepting campaign only as the previous state", async () => {
   const rpc = vi.fn().mockResolvedValue({data:true,error:null});
   const query = {select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),maybeSingle:vi.fn().mockResolvedValue({data:null,error:null})};
   mocks.database.mockReturnValue({from:vi.fn().mockReturnValue(query),rpc});
   const expected={mode:null,points:null,enabled:true};
-  for(const [mode,points] of [["direct",null],["points",100],["campaign",null]] as const){
+  expect((await request("POST","dtc",{id:coupon.id,mode:"campaign",points:null,enabled:true,expected},"/claim-rule")).status).toBe(400);
+  expect(rpc).not.toHaveBeenCalled();
+  for(const [mode,points,previous] of [["direct",null,expected],["points",100,expected],["direct",null,{...expected,mode:"campaign"}]] as const){
+    const expected=previous;
     const result=await request("POST","dtc",{id:coupon.id,mode,points,enabled:true,expected},"/claim-rule");
     expect(result.status).toBe(200);
     expect(rpc).toHaveBeenLastCalledWith("hommio_set_coupon_claim_rule",{p_customer:824,p_coupon:coupon.id,p_mode:mode,p_points:points,p_enabled:true,p_expected:expected});
@@ -542,4 +545,18 @@ it("restricts the older database's code preview to legacy candidates lacking dis
     {id:legacy.shopify_discount_node_id,shopifyDisplay:{codes:["LEGACY-1","LEGACY-2"],hasMoreCodes:true}},
   ]}});
   expect(mocks.campaigns.mock.calls).toEqual([[824,undefined,"shopify-import-metadata"],[824,["legacy"],"shopify-import"]]);
+});
+
+it("archives and restores only through an authorized DTC request",async()=>{
+  const rpc=vi.fn().mockResolvedValue({data:true,error:null});
+  const query={select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),maybeSingle:vi.fn().mockResolvedValue({data:null,error:null})};
+  mocks.database.mockReturnValue({from:vi.fn().mockReturnValue(query),rpc});
+  for(const archived of [true,false]){
+    expect((await request("POST","dtc",{id:coupon.id,archived},"/archive")).status).toBe(200);
+    expect(rpc).toHaveBeenLastCalledWith("hommio_archive_coupon",{p_customer:824,p_coupon:coupon.id,p_archived:archived});
+  }
+  expect((await request("POST","dtc",{id:coupon.id,archived:"false"},"/archive")).status).toBe(400);
+  mocks.identify.mockResolvedValue({customer:{id:824,status:3}});
+  expect((await request("POST","dtc",{id:coupon.id,archived:true},"/archive")).status).toBe(403);
+  expect(rpc).toHaveBeenCalledTimes(2);
 });

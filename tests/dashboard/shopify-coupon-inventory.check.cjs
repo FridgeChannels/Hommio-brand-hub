@@ -131,6 +131,83 @@ test('Shopify import and refresh reconcile real stock per issuing campaign witho
     assert.equal(await claim(12),'claimed');
     await change(12,'campaign',null,false,await snapshot(12));
     assert.equal(await offer('CARD-B',12),undefined);
+    await db.exec(`
+      create table hommio_survey(id uuid primary key,customer_id bigint,channel text,revision int,creation_key uuid);
+      create table hommio_survey_response(survey_id uuid,sn text,submission_id uuid);
+      create table hommio_campaign(id uuid,customer_id bigint,channel text,status text,starts_at timestamptz,ends_at timestamptz,sn_groups jsonb);
+      create function hommio_change_survey(bigint,text,text,uuid,int,jsonb) returns jsonb language sql as $$
+        select jsonb_build_object('id',$4,'revision',1) $$;
+      insert into hommio_survey values('${uuid(70)}',1,'dtc',1,null);
+    `);
+    await db.exec(`
+      -- The production survey RPC clears search_path. Scope the fixture context as the deployed context is.
+      alter function public.hommio_card_context(text) set search_path=public;
+      alter table hommio_survey add column lifecycle_state text default 'scheduled',
+        add column starts_at timestamptz default now(), add column ends_at timestamptz;
+      alter table hommio_point_ledger add column action_key text;
+      alter table hommio_survey_response add column question_id uuid,add column answer text,add column selected_options jsonb;
+      create function hommio_earn_surveys(text,uuid) returns jsonb language sql as $$
+        select case when $1='CARD-B' then '[{"points":5}]'::jsonb else '[]'::jsonb end $$;
+      create function hommio_valid_survey_answers(uuid,jsonb) returns boolean language sql as $$ select $2 <> '[]'::jsonb $$;
+      create function hommio_survey_answer_rows(uuid,jsonb) returns table(question_id uuid,answer text,selected_options jsonb)
+        language sql as $$ select $1,'yes'::text,null::jsonb $$;
+    `);
+    const surveySql=readFileSync(path+'20261207120000_hommio_survey_question_types.sql','utf8');
+    await db.exec(surveySql.slice(surveySql.indexOf('create or replace function public.hommio_submit_earn_survey('),
+      surveySql.indexOf('create or replace function public.hommio_submit_toki_survey(')));
+    await db.exec(readFileSync(path+'20261222210000_hommio_coupon_operations.sql','utf8'));
+    const reward=async id=>query("select hommio_change_reward_survey(1,'dtc','save',$1,1,$2)",[uuid(70),{rewardCouponId:id}]);
+    await change(12,'campaign',null,true,await snapshot(12));
+    await assert.rejects(reward(uuid(999)));
+    await reward(ids.get(12));
+    assert.equal(await offer('CARD-B',12),undefined);
+    await assert.rejects(query('select hommio_archive_coupon(2,$1,true)',[ids.get(12)]));
+    await query('select hommio_archive_coupon(1,$1,true)',[ids.get(12)]);
+    await assert.rejects(change(12,'campaign',null,true,await snapshot(12)));
+    const complete=()=>db.exec(`
+      insert into hommio_survey_response values('${uuid(70)}','CARD-B',gen_random_uuid());
+      insert into hommio_event select 1,sn,'dtc','complete_survey',now(),jsonb_build_object('survey_id',survey_id,'submission_id',submission_id,'points_awarded',0)
+      from hommio_survey_response where sn='CARD-B' limit 1;
+    `);
+    await assert.rejects(complete(),/coupon/i);
+    assert.equal((await query('select * from hommio_survey_response')).length,0);
+    await query('select hommio_archive_coupon(1,$1,false)',[ids.get(12)]);
+    assert.equal((await state(12)).enabled,false);
+    await change(12,'campaign',null,true,await snapshot(12));
+    await complete();await complete();
+    assert.equal((await query('select * from fc_coupon_assignment where campaign_id=$1 and magnet_id=102',[uuid(12)])).length,1);
+    assert.equal((await query('select * from fc_coupon_assignment where campaign_id=$1 and magnet_id=101',[uuid(12)])).length,1);
+    await db.exec("insert into hommio_card values (1,'CARD-C',103)");
+    await reward(ids.get(10));
+    assert.equal(await offer('CARD-B',10),undefined,'matching survey card cannot bypass completion');
+    assert.equal((await offer('CARD-C',10)).threshold,0,'other cards keep their ordinary rule');
+    const submit=async answers=>(await query("select hommio_submit_earn_survey('CARD-B',$1,$2,$3) result",
+      [uuid(70),uuid(71),JSON.stringify(answers)]))[0].result;
+    assert.equal((await submit([])).state,'invalid');
+    await change(10,'points',10,true,await snapshot(10));
+    await assert.rejects(submit(['yes']),/coupon/i);
+    assert.equal((await query("select * from hommio_point_ledger where sn='CARD-B'")).length,0);
+    await change(10,'points',5,true,await snapshot(10));
+    for(let i=0;i<2;i++)assert.deepEqual(await submit(['yes']),{state:'completed',points:5});
+    assert.equal((await query("select * from hommio_point_ledger where sn='CARD-B'")).length,1);
+    assert.equal((await query('select * from fc_coupon_assignment where campaign_id=$1 and magnet_id=102',[uuid(10)])).length,1);
+    assert.equal((await query("select has_function_privilege('authenticated','public.hommio_issue_coupon(bigint,text,uuid,boolean)','execute') allowed"))[0].allowed,false);
+    const groups=JSON.stringify([{experience:{couponId:ids.get(12)}},{experience:{couponId:ids.get(12)}}]);
+    await query("insert into hommio_campaign values ($1,1,'dtc','published',now()-interval '1 hour',now()+interval '1 day',$2)",[uuid(80),groups]);
+    assert.deepEqual((await query('select hommio_active_coupon_campaigns(1) data'))[0].data,{[ids.get(12)]:1});
+    await query('select hommio_archive_coupon(1,$1,true)',[ids.get(11)]);
+    await assert.rejects(change(11,'points',250,false,await snapshot(11)),/archived/i);
+    assert.equal((await state(11)).points,100);
+    await db.exec(readFileSync('supabase/migrations/20261222220000_hommio_retire_campaign_claim_rule.sql','utf8'));
+    const previous=await snapshot(12);
+    assert.deepEqual(previous,{mode:'campaign',enabled:true,points:null});
+    assert.equal(await offer('CARD-C',12),undefined);
+    await assert.rejects(change(13,'campaign',null,true,await snapshot(13)),/valid claim rule/i);
+    assert.deepEqual(await snapshot(13),{mode:'direct',enabled:false,points:0});
+    await assert.rejects(change(12,'direct',null,true,{...previous,mode:null}),/changed/i);
+    await change(12,'points',50,true,previous);
+    assert.deepEqual(await snapshot(12),{mode:'points',enabled:true,points:50});
+    assert.equal((await offer('CARD-C',12)).threshold,50);
     await db.exec("insert into hommio_integration values(1,'toki','ready')");
     await assert.rejects(change(13,'direct',null,true,await snapshot(13)));
   }finally{await db.close();}

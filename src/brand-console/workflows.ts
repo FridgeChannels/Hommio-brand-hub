@@ -453,6 +453,8 @@ export interface CouponCatalogRow {
   endsAt: string | null;
   schedule: string | null;
   enabled: boolean | null;
+  archivedAt?: string | null;
+  publishedOnce?: boolean;
   claimMode?: "direct" | "points" | "campaign" | null;
   claimLimit: number | null;
   asins: string[];

@@ -373,6 +373,7 @@ type SurveyAnswerRow = { question_id: string; sn: string; answer: string | null;
   created_at: string; submission_id: string | null };
 type SurveyDatabaseRow = {
   id: string; channel: string; title: string; starts_at: string | null; ends_at: string | null;
+  reward_coupon_id?: string | null;
   points: number | null; max_points: number | null; repeat_days: number;
   lifecycle_state?: "draft" | "scheduled" | "paused" | null; revision?: number; updated_at?: string | null;
   purpose?: string | null; internal_notes?: string | null; sn_groups?: Record<string, unknown>[] | null;
@@ -457,6 +458,7 @@ export async function loadSurveys(workspace: Workspace, customerId: number, scop
       endsAt: row.ends_at ?? "",
       points: typeof row.points === "number" ? row.points : null,
       maxPoints: typeof row.max_points === "number" ? row.max_points : null,
+      ...(row.reward_coupon_id && {rewardCouponId: row.reward_coupon_id}),
       repeatDays: typeof row.repeat_days === "number" ? row.repeat_days : 0,
       ...("lifecycle_state" in row && {
         lifecycleState: row.lifecycle_state ?? undefined, revision: row.revision,

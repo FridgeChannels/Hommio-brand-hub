@@ -329,3 +329,14 @@ it("requires write permission and only expedites unleased retry jobs without an 
   expect(writes).toEqual([{sync_status:"pending",next_at:expect.any(String)}]);
   expect(syncMocks.queue).toHaveBeenCalledWith(824);
 });
+
+it("keeps paused thresholds in the redemption list but excludes archived and unpublished coupons",async()=>{
+  mocks.catalog.mockResolvedValueOnce([
+    {...coupon,id:"paused",enabled:false,publishedOnce:true},
+    {...coupon,id:"archive",enabled:false,publishedOnce:true,archivedAt:"2026-12-22T06:00:00Z"},
+    {...coupon,id:"unpublished",enabled:false,publishedOnce:false},
+  ]);
+  expect(await read("dtc","GET",{},"redemption")).toMatchObject({
+    status:200,result:{coupons:[{id:"paused",enabled:false,publishedOnce:true}]}
+  });
+});

@@ -991,9 +991,9 @@
       + surveyConfigSection(1,'Survey information','<div class="grid-2">'+information+'</div>')
       + surveyConfigSection(2,'Schedule',schedule)
       + surveyConfigSection(3,'Audience','<div class="res-form"><p class="survey-config-description">Choose which registered cards can see this survey.</p>'+audience+'</div>')
-      + surveyConfigSection(4,points?'Completion & points':'Completion conditions',
+      + surveyConfigSection(4,points?(hostedBrandHub?'Completion & rewards':'Completion & points'):'Completion conditions',
         '<div class="grid-2">'+completion+submissionInterval+'</div>'+
-        (points?'<div class="survey-config-points"><h3>Survey points (optional)</h3>'+points+
+        (points?'<div class="survey-config-points">'+points+
           (hostedBrandHub&&row.id!=='new'?button('Set reward in Points','survey-set-reward',{variant:'secondary'}):'')+'</div>':''));
   }
   const surveyPublishPhases = ['Draft','Unscheduled'];
@@ -1016,7 +1016,7 @@
     const delivery=kv('Start time',reviewTime(row.startsAt)) + kv('End time',surveyEndTime(row.endsAt))
       + kv('Audience',audienceText(row),row.liveSummary||hostedBrandHub?'':tag('Audience dimensions use sample values in this workspace.')) + kv('Completion',row.completion)
       + kv('Same card can answer',row.repeatDays ? 'After ' + row.repeatDays + ' days' : 'Once during this survey')
-      + (H.channel?.() === 'amazon' ? '' : kv('Survey points',points));
+      + (H.channel?.() === 'amazon' ? '' : kv('Survey points',points)+(row.rewardCouponId?kv('Reward coupon',row.rewardCouponTitle||'Configured · one per card'):''));
     const details='<details class="survey-review-details" open><summary class="survey-section-heading"><span>Survey details</span>'+icon('chevron-down',16)+'</summary>'
       + '<div class="survey-review-detail-groups"><section><h3>Survey information</h3><div class="survey-review-facts">'+information+'</div></section>'
       + '<section><h3>Delivery &amp; responses</h3><div class="survey-review-facts">'+delivery+'</div>'
@@ -1561,6 +1561,7 @@
         questionType:q.questionType,ratingScale:q.ratingScale,
         required:data.completion==='Required questions answered'?q.required:data.completion==='All questions answered'}));
       const config={title:data.name, state:data.status==='Active'?'scheduled':'draft', startsAt:data.startsAt, endsAt:data.endsAt||null,
+        ...(H.channel()==='dtc'&&(data.rewardCouponId||baseline.rewardCouponId)?{rewardCouponId:data.rewardCouponId||null}:{}),
         points:data.points??null,maxPoints:data.maxPoints??null,repeatDays:data.repeatDays,purpose:data.purpose,notes:data.notes,audience,questions,
         ...(data.audienceGroups&&{audienceGroups:data.audienceGroups}),
         ...(fresh&&{creationKey:liveSurveyCreation})};

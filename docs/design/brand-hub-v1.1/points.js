@@ -11,7 +11,7 @@
   };
   const actionKeys = new Set(Object.values(groups).flat());
   const earningDescriptions = {
-    open_card:'Once per card per day (Eastern Time). First magnet tap takes priority when it applies.',
+    open_card:'Once per card per day. First magnet tap takes priority when it applies.',
     first_nfc_tap:'First recorded opening of a card',
     monthly_nfc_goal:'Four recorded openings in December 2026. From January 2027, open on four different Eastern Time days each month.',
     click_recommended_product:'Once per recommended product per card per day (Eastern Time)',
@@ -231,6 +231,14 @@
     return selected+' active '+(selected===1?'survey':'surveys')+' selected';
   }
 
+  function earningHint(key){
+    const label=earningDescriptions[key]||'';
+    const time=window.WorkspaceTime;
+    if(!time?.startOfDay||!['open_card','click_recommended_product','add_shopping_item','purchase_cta_click'].includes(key))return label;
+    const reset=time.startOfDay(time.addDays(time.day(Date.now()),1));
+    return label.replace(' (Eastern Time)','').replace(' The daily limit resets at midnight Eastern Time.','').replace(/[.]?$/,'.')+
+      ' Resets at midnight Eastern Time (brand time zone). Next reset in your time: '+time.formatDisplay(reset)+'.';
+  }
   function actionSummary(row) {
     if(hostedPoints){
       if(draft.mode===loyalty&&row.actionKey==='claim_coupon')return 'Managed by Toki';
@@ -238,9 +246,9 @@
       const cap=draft.caps[row.id]?.cap;
       if(draft.mode===loyalty){
         if(row.actionKey==='first_nfc_tap')return 'First recorded opening by a signed-in member';
-        return (earningDescriptions[row.actionKey]||'').replaceAll('per card','per member');
+        return earningHint(row.actionKey).replaceAll('per card','per member');
       }
-      return [earningDescriptions[row.actionKey],cap==null?null:cap+' points max per card'].filter(Boolean).join(' · ');
+      return [earningHint(row.actionKey),cap==null?null:cap+' points max per card'].filter(Boolean).join(' · ');
     }
     if(isSurvey(row)) return surveyScopeText();
     const count = draft.caps[row.id]?.tiers?.length;
@@ -515,14 +523,26 @@
       const note=codes===coupon.name?'':codes;
       const icon='<span class="points-redemption-ticket">'+H.icon('ticket',18)+'</span>';
       return '<tr><th scope="row"><div class="points-redemption-coupon">'+icon+'<div><span>'+h(coupon.name)+'</span>'+
-        (note?'<small>'+h(note)+'</small>':'')+'</div></div><div class="cp-claim-state" data-claim-status="'+h(coupon.id)+'"></div></th><td>'+h(reward)+'</td><td>'+threshold+'</td></tr>';
+        (note?'<small>'+h(note)+'</small>':'')+'</div></div></th><td>'+h(reward)+'</td><td>'+threshold+'</td>'+
+        '<td><div class="cp-claim-state" data-claim-status="'+h(coupon.id)+'">'+H.couponUI.issueStatus(coupon)+'</div></td>'+
+        '<td>'+(liveCanEdit&&H.couponUI.pointThreshold(coupon)?.writable!==false?
+          button('Edit rule','points-edit-coupon',{attrs:{'data-id':coupon.id}}):'—')+'</td></tr>';
     }).join('');
     const toolbar='<div class="points-rule-intro"><h2 class="points-redemption-heading">Coupon Redemption Rules</h2>'+link('Manage in Coupons',base+'rewards')+'</div>';
     return toolbar+'<div id="points-claim-guidance" tabindex="-1"></div>'+
       '<div class="table-scroll" role="region" tabindex="0" aria-label="Coupon Redemption Rules"><table class="data-table points-redemption-table points-redemption-details" aria-label="Coupon Redemption Rules">'+
-        '<thead><tr><th scope="col">Coupon</th><th scope="col">Reward value</th><th scope="col">Required points</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+        '<thead><tr><th scope="col">Coupon</th><th scope="col">Reward value</th><th scope="col">Required points</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
   }
 
+  H.action('points-edit-coupon',el=>{
+    const coupon=livePoints?.coupons?.find(row=>row.id===el.dataset.id);
+    if(!liveCanEdit||tokiProgram()||!coupon)return;
+    H.couponUI.openClaimRule(coupon,()=>{
+      if(H.ctx.path!==route||!livePoints)return;
+      livePoints={...livePoints,coupons:undefined};
+      draft=null;couponReadError='';H.render();
+    });
+  });
   function ruleEditorFooter() {
     const timing=livePoints.balanceSource==='toki'?'Changes take effect after syncing with Toki.':'Changes take effect immediately after saving.';
     const surveyTiming=editorTab()==='earning'&&surveyRewardsOpen?' Surveys can award points while they are open.':'';
@@ -789,8 +809,25 @@
       el.disabled=savingRules||Boolean(row&&!row.enabled&&el.type!=='checkbox')||
         Boolean(survey&&!(survey.points>0)&&el.dataset.field==='maxPoints');
       const fieldValid=!changed.has(el.dataset.id)||validRuleInput(el);
-      if(fieldValid||el.disabled)el.removeAttribute('aria-invalid');
-      else el.setAttribute('aria-invalid','true');
+      const errorId=el.id+'-error';
+      let error=byId(errorId);
+      if(fieldValid||el.disabled){
+        el.removeAttribute('aria-invalid');
+        if(error){error.remove();el.removeAttribute('aria-errormessage');}
+      }else{
+        el.setAttribute('aria-invalid','true');
+        el.setAttribute('aria-errormessage',errorId);
+        if(!error){
+          error=document.createElement('div');
+          error.id=errorId;error.className='points-field-error';error.setAttribute('role','alert');
+          (el.closest('td')||el.parentElement).append(error);
+        }
+        const field=el.dataset.field;
+        error.textContent=survey?field==='points'?'Enter a positive whole number or leave this field blank.':
+          draft.mode===loyalty&&survey.points>0&&survey.maxPoints%survey.points!==0?
+          'Enter a multiple of the points per submission.':'Enter a valid maximum points value.':
+          field==='maxCompletionsPerDay'?'Enter a positive whole number for the earning limit.':'Enter a valid whole number of points.';
+      }
       valid=valid&&fieldValid;
     });
     byId('points-discard').disabled=savingRules;
@@ -802,10 +839,7 @@
     else save.removeAttribute('aria-busy');
     const notice=byId('points-editor-validation');
     notice.hidden=valid;
-    if(!valid)notice.textContent=tab==='earning'?
-      'Enter positive whole-number survey points or leave them blank. Check other edited values and earning limits.'+
-        (draft.mode===loyalty&&changedSurveyRewards().length?' Toki requires each survey maximum to be a multiple of its points per submission.':''):
-      'Enter a non-negative whole number for each edited coupon.';
+    if(!valid)notice.textContent='Check the highlighted fields before saving.';
   }
 
   function renderRuleEditor(focus) {

@@ -282,7 +282,11 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
     if (req.method === "GET" && pathname === endpoint+"/inventory") {
       const [catalog, campaigns] = await Promise.all([listCouponCatalog(customerId,channel),listCampaignsByCustomerId(customerId)]);
       const pairs = realCatalog(catalog).filter(row => row.source === "shopify");
-      json(res,200,await inventory(customerId,pairs,campaigns));
+      const stats = inventory(customerId,pairs,campaigns);
+      if (url.searchParams.get("campaigns")==="1" && pairs.some(row => row.claimMode === "campaign" || (!row.claimMode && !row.unlocks.length && row.enabled))) {
+        const [stock,counts] = await Promise.all([stats,Promise.resolve(db.rpc("hommio_active_coupon_campaigns",{p_customer:customerId})).catch(()=>null)]);
+        json(res,200,{...stock,campaignCounts:counts?.error ? null : counts?.data ?? null});
+      } else json(res,200,await stats);
       return;
     }
     if (req.method !== "POST") {
@@ -290,13 +294,24 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
       return;
     }
     const body = await readJsonBody<Record<string,unknown>>(req,32_000);
+    if (pathname === endpoint + "/archive") {
+      if (typeof body.id !== "string" || !isUuid(body.id) || typeof body.archived !== "boolean") {
+        errorJson(res,400,"Choose a coupon and archive action."); return;
+      }
+      const {error} = await db.rpc("hommio_archive_coupon",{
+        p_customer:customerId,p_coupon:body.id,p_archived:body.archived,
+      });
+      if(error) errorJson(res,error.code==="55000"?409:503,error.code==="55000"?error.message:"Could not update the coupon. Try again.");
+      else json(res,200,{saved:true});
+      return;
+    }
     if (pathname === endpoint + "/claim-rule") {
       const { id, mode, points, enabled, expected } = body;
-      const modes = ["direct", "points", "campaign"];
+      const modes = ["direct", "points"];
       const validPoints = (value: unknown) => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 2147483647;
       const validExpected = expected && typeof expected === "object" && !Array.isArray(expected) &&
         Object.keys(expected).length === 3 && "mode" in expected && "points" in expected && "enabled" in expected &&
-        (expected.mode === null || typeof expected.mode === "string" && modes.includes(expected.mode)) &&
+        (expected.mode === null || expected.mode === "campaign" || typeof expected.mode === "string" && modes.includes(expected.mode)) &&
         (expected.points === null || validPoints(expected.points)) && (expected.enabled === null || typeof expected.enabled === "boolean");
       if (typeof id !== "string" || !isUuid(id) || typeof mode !== "string" || !modes.includes(mode) || typeof enabled !== "boolean" || !validExpected ||
         (mode === "points" ? !validPoints(points) || points === 0 : points !== null)) {

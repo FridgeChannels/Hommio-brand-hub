@@ -50,3 +50,14 @@ it('excludes rewards on Amazon', () => {
   expect(amazon.surveyControls({ points: 10, maxPoints: 10 }).points).not.toContain('ops-survey-points');
   expect(amazon.surveyDraft()).toMatchObject({ points: null, maxPoints: null });
 });
+
+it('round trips combined and coupon-only rewards without retaining hidden points',()=>{
+  const values={'ops-survey-points':'10','ops-survey-max-points':'30','ops-survey-reward':'both','ops-survey-coupon':'coupon-1'};
+  const form=editor('dtc',values);
+  expect(form.surveyControls({points:10,rewardCouponId:'coupon-1'}).points).toContain('Points + Coupon');
+  expect(form.surveyDraft()).toMatchObject({rewardCouponId:'coupon-1',points:10,maxPoints:30});
+  values['ops-survey-reward']='coupon';
+  expect(form.surveyDraft()).toMatchObject({rewardCouponId:'coupon-1',points:null,maxPoints:null});
+  values['ops-survey-reward']='none';
+  expect(form.surveyDraft()).toMatchObject({rewardCouponId:null,points:null,maxPoints:null});
+});

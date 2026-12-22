@@ -1591,10 +1591,9 @@ test('Coupons edits claim modes in place and preserves the saved rule on failed 
   await dialog.getByRole('button',{name:'Save',exact:true}).click();
   await row.getByText('100 pts',{exact:true}).waitFor();
   await row.getByRole('button',{name:'Edit claim rule',exact:true}).click();
-  await dialog.getByRole('radio',{name:'Campaign only',exact:true}).check();
-  await dialog.getByRole('button',{name:'Save',exact:true}).click();
-  await row.getByText('Campaign only',{exact:true}).waitFor();
-  await row.getByRole('button',{name:'Edit claim rule',exact:true}).click();
+  assert.equal(await dialog.getByRole('radio').count(),2);
+  assert.equal(await dialog.getByRole('radio',{name:'Campaign only',exact:true}).count(),0);
+  assert.ok(await dialog.getByRole('radio',{name:'Points required',exact:true}).isChecked());
   await dialog.getByRole('radio',{name:'No points required',exact:true}).check();
   await dialog.getByRole('checkbox',{name:'Accept new claims',exact:true}).uncheck();
   await dialog.getByRole('button',{name:'Save',exact:true}).click();
@@ -3154,3 +3153,154 @@ test('Closing a Shopify import during the automatic GET retry cannot start a lat
   await dialog.getByRole('checkbox',{name:'Select Fresh discount'}).check();
   assert.equal(syncs,1);
 },{width:1280,height:840},true));
+
+for(const area of ['Coupons','Points','Redemption','Survey'])test('Reward operations '+area,()=>openLists(async(page,go)=>{
+  const id='10000000-0000-4000-8000-000000000001';
+  const coupon={id,title:'Tea reward',externalId:'gid://shopify/DiscountCodeNode/123',channel:'dtc',source:'shopify',asins:[],enabled:area!=='Redemption',
+    status:'active',publishedOnce:true,campaignId:'tea',claimMode:'points',shopifyLinked:true,campaignStatus:'active',
+    shopifyDisplay:{codes:['TEA'],type:'Free shipping',classes:[],details:[]},unlocks:[{conditionKey:'points',audience:'everyone',points:50,writable:true}]};
+  const special={...coupon,id:'special',title:'Survey gift',claimMode:'campaign',campaignId:'gift',unlocks:[],shopifyDisplay:{...coupon.shopifyDisplay,codes:['GIFT']}};
+  let survey={id,title:'Tea feedback',lifecycleState:'draft',revision:1,points:5,rewardCouponId:id,summary:{filled:0,questions:[]},
+    audience:[],questions:[{id,prompt:'Tea?',required:true,questionType:'single_choice',options:['Yes','No']}]};
+  await page.route('**/api/auth/me?*',r=>r.fulfill({json:{customer:{nickname:'QA'},access:{canWriteConfig:true}}}));
+  await page.route('**/api/admin/surveys?*',r=>{
+    if(r.request().method()==='POST'){survey={...survey,...r.request().postDataJSON().data};return r.fulfill({json:{id,revision:2}});}
+    return r.fulfill({json:{channel:'dtc',dimensions:[],surveys:[survey]}});
+  });
+  await page.route('**/api/admin/points?*',r=>r.fulfill({json:{balanceSource:'hommio',tokiConnected:false,coupons:[coupon],
+    actions:[{key:'open_card',label:'Open card',points:15,enabled:true,writable:true}]}}));
+  await page.route('**/api/admin/coupons**',r=>{
+    const req=r.request(),path=new URL(req.url()).pathname;
+    if(path.endsWith('/inventory'))return r.fulfill({json:{counts:{tea:4,gift:3},issues:{},campaignCounts:{special:2}}});
+    if(path.endsWith('/archive')){coupon.archivedAt=req.postDataJSON().archived?'2026-12-22':null;coupon.enabled=false;}
+    if(path.endsWith('/claim-rule'))coupon.enabled=req.postDataJSON().enabled;
+    return r.fulfill({json:{shop:'tea.myshopify.com',channel:'dtc',source:'shopify',canWrite:true,coupons:[coupon,special]}});
+  });
+  const text=s=>page.getByText(s,{exact:true}).first(),btn=name=>page.getByRole('button',{name,exact:true}).first();
+  const target={Coupons:'resources/rewards',Points:'resources/points',Redemption:'resources/points?tab=redemption',Survey:'resources/surveys/'+id}[area];
+  const saved=()=>({Coupons:text('Points required · 50 pts'),Points:text('+15'),Redemption:text('50 pts'),Survey:page.locator('#ops-survey-coupon option:checked')}[area]);
+  const paint=async action=>{
+    const start=Date.now();await action();
+    if(area==='Survey')await page.waitForFunction(()=>document.querySelector('#ops-survey-coupon option:checked')?.textContent.includes('Tea reward'));
+    else await saved().waitFor();
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
+    return Date.now()-start;
+  };
+  const direct=await paint(()=>go(target));
+  if(area==='Redemption')await text('Points Earning Rules').click();
+  else if(area==='Survey')await go('resources/surveys');
+  else await go(area==='Points'?'resources/rewards':'resources/points');
+  const switched=await paint(()=>area==='Redemption'?text('Coupon Redemption Rules').click():area==='Survey'?text('Tea feedback').click():page.getByRole('link',{name:area,exact:true}).click());
+  console.log(area,direct,switched);assert.ok(direct<1000&&switched<1000);
+  if(area==='Points'){
+    await btn('About Open card').click();await page.getByRole('tooltip').filter({hasText:'Next reset'}).waitFor();
+    await btn('Edit rules').click();await page.getByLabel('Points for Open card').fill('-1');
+    await text('Enter a valid whole number of points.').waitFor();
+    assert.doesNotMatch(await page.locator('main').innerText(),/whole-number survey points/);
+    await btn('Cancel').click();
+  }else if(area==='Coupons'){
+    await text('2 active campaigns').waitFor();
+    assert.doesNotMatch(await page.locator('main').innerText(),/Campaign only/i);
+    for(const name of ['Shopify status','Hommio status'])await text(name).waitFor();
+    assert.match(await page.getByRole('link',{name:'Create in Shopify'}).getAttribute('href'),/tea.*discounts/);
+    assert.match(await page.getByRole('link',{name:'Edit in Shopify'}).first().getAttribute('href'),/discounts\/123/);
+    await btn('Archive').click();await page.getByRole('dialog').getByText('Archive',{exact:true}).click();
+    await btn('Archived (1)').click();await btn('Restore').click();await text('Claims paused').waitFor();
+  }else if(area==='Redemption'){
+    await text('Claims paused').waitFor();await btn('Edit rule').click();
+    assert.equal(await page.getByRole('dialog').getByRole('radio').count(),2);
+    await page.getByLabel('Accept new claims').check();await btn('Save').click();await text('Active').waitFor();
+  }else{
+    await page.locator('#ops-survey-reward').selectOption('both');await page.locator('#ops-survey-coupon').selectOption('special');
+    await page.getByText(/3 codes/).first().waitFor();
+    assert.doesNotMatch(await page.locator('main').innerText(),/Campaign only/i);
+    await btn('Save draft').click();
+    await page.waitForResponse(r=>r.url().includes('surveys')&&r.request().method()==='GET',{timeout:1000}).catch(()=>{});
+    assert.equal(survey.rewardCouponId,'special');assert.equal(survey.points,5);
+  }
+  for(const [width,zoom] of [[1280,1],[1920,1],[820,1.25]]){
+    await page.setViewportSize({width,height:820});await page.evaluate(z=>document.documentElement.style.zoom=z,zoom);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  }
+}, {width:1440,height:900}));
+
+test('Reward operations validation, daylight saving and coupon-only save',()=>openLists(async(page,go)=>{
+  const id='10000000-0000-4000-8000-000000000007';
+  const survey={id,title:'Sample survey',revision:1,lifecycleState:'draft',points:null,summary:{filled:0,questions:[]},audience:[],
+    questions:[{id,prompt:'Favorite tea?',required:true,options:['Green','Black']}]};
+  await page.route('**/api/auth/me?*',r=>r.fulfill({json:{customer:{nickname:'Rewards'},access:{canWriteConfig:true}}}));
+  await page.route('**/api/admin/points?*',r=>r.fulfill({json:{balanceSource:'hommio',tokiConnected:false,actions:[
+    {key:'open_card',label:'Open card',enabled:true,points:3,writable:true},
+    {key:'add_shopping_item',label:'Add shopping list item',enabled:true,points:4,maxCompletionsPerDay:2,writable:true}
+  ]}}));
+  await page.clock.setFixedTime(new Date('2027-03-14T06:00:00Z'));
+  await go('resources/points');
+  const about=page.getByRole('button',{name:'About Open card'});
+  await about.waitFor();
+  const reset=await page.evaluate(()=>window.WorkspaceTime.formatDisplay('2027-03-15T04:00:00Z'));
+  assert.ok((await about.getAttribute('aria-description')).includes(reset));
+  await page.getByRole('button',{name:'Edit rules'}).click();
+  const field=page.getByLabel('Earning limit for Add shopping list item');
+  await field.fill('0');
+  await page.getByText('Enter a positive whole number for the earning limit.').waitFor();
+  await field.fill('3');
+  assert.equal(await field.getAttribute('aria-invalid'),null);
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  let saved;
+  await page.route('**/api/admin/surveys?*',r=>{
+    if(r.request().method()==='POST'){
+      saved=r.request().postDataJSON().data;
+      return r.fulfill({json:{id,revision:2}});
+    }
+    return r.fulfill({json:{dimensions:[],surveys:[{...survey,...saved}]}});
+  });
+  await page.route('**/api/admin/coupons?*',r=>r.fulfill({json:{coupons:[{id,title:'Gift',claimMode:'campaign',enabled:true,status:'active',campaignId:'pool'}]}}));
+  await page.route('**/api/admin/coupons/inventory?*',r=>r.fulfill({json:{counts:{pool:2},issues:{}}}));
+  await go('resources/surveys/'+id);
+  const type=page.getByLabel('Reward type',{exact:true}),coupon=page.getByLabel('Reward coupon',{exact:true});
+  assert.equal(await type.inputValue(),'none');
+  await type.selectOption('points');await page.locator('#ops-survey-points').fill('10');
+  await type.selectOption('coupon');await coupon.selectOption(id);
+  await page.getByRole('button',{name:'Save draft'}).click();
+  await page.getByText('Survey saved',{exact:true}).waitFor();
+  assert.deepEqual([saved.rewardCouponId,saved.points,saved.maxPoints],[id,null,null]);
+  await page.reload();await page.getByText(/2 codes/).waitFor();
+  assert.equal(await type.inputValue(),'coupon');
+  assert.equal(await coupon.inputValue(),id);
+  await type.selectOption('none');
+  await page.getByRole('button',{name:'Save draft'}).click();
+  await page.waitForFunction(()=>document.querySelector('#ops-survey-reward')?.value==='none'&&document.body.innerText.includes('Survey saved'));
+  assert.equal(saved.rewardCouponId,null);
+},{width:1280,height:860}));
+
+test('Retired claim rule never opens a restricted audience without an explicit selection',()=>openLists(async(page,go)=>{
+  const changes=[];
+  const coupons=['campaign',null].map((claimMode,i)=>({id:'old-'+i,title:'Restricted '+i,claimMode,unlocks:[],
+    enabled:true,status:'active',source:'shopify',channel:'dtc',asins:[],externalId:'gid://shopify/DiscountCodeNode/'+(100+i),
+    shopifyDisplay:{codes:['OLD'+i],type:'Free shipping',details:[]}}));
+  await page.route('**/api/admin/coupons?*',r=>r.fulfill({json:{source:'shopify',shop:'qa.myshopify.com',canWrite:true,coupons}}));
+  await page.route('**/api/admin/coupons/claim-rule?*',r=>{
+    const change=r.request().postDataJSON();changes.push(change);
+    Object.assign(coupons.find(c=>c.id===change.id),{claimMode:change.mode,enabled:change.enabled});
+    return r.fulfill({json:{saved:true}});
+  });
+  await go('resources/rewards');
+  const dialog=page.getByRole('dialog',{name:'Claim rule'});
+  for(const [i,previous] of ['campaign',null].entries()){
+    const row=page.getByRole('row').filter({hasText:'OLD'+i});
+    const edit=row.getByRole('button',{name:'Edit claim rule'});
+    await edit.click();
+    await dialog.getByText(/restricted audience/i).waitFor();
+    assert.equal(await dialog.getByRole('radio').count(),2);
+    assert.equal(await dialog.locator('input[type=radio]:checked').count(),0);
+    await dialog.getByRole('button',{name:'Save',exact:true}).click();
+    await dialog.getByRole('alert').filter({hasText:'Choose a claim rule'}).waitFor();
+    await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+    assert.equal(changes.length,i);
+    await edit.click();
+    await dialog.getByRole('radio',{name:'No points required',exact:true}).check();
+    await dialog.getByRole('button',{name:'Save',exact:true}).click();
+    await row.getByText('No points required',{exact:true}).waitFor();
+    assert.deepEqual(changes[i],{id:'old-'+i,mode:'direct',points:null,enabled:true,expected:{mode:previous,points:null,enabled:true}});
+  }
+}));

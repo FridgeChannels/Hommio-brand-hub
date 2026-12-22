@@ -199,6 +199,77 @@
   }
   const rewardSummary = row => row.points>0 ? row.points+' points per submission'+
     (row.maxPoints==null?'':' · '+row.maxPoints+' points max per magnet') : 'No reward';
+  const includesCoupon=type=>type==='both'||type==='coupon';
+  const includesPoints=type=>type==='both'||type==='points';
+  function rewardControls(row,points){
+    const type=row.rewardType||(row.rewardCouponId?(row.points>0?'both':'coupon'):(row.points>0?'points':'none'));
+    const choices=[['none','No reward'],['points','Points'],['coupon','Coupon'],['both','Points + Coupon']];
+    const coupon=field('Reward coupon','<select id="ops-survey-coupon" aria-label="Reward coupon">'+
+      opt(row.rewardCouponId||'',row.rewardCouponId?row.rewardCouponTitle||'Loading coupon…':'Choose a coupon',row.rewardCouponId||'')+'</select>');
+    return field('Reward type','<select id="ops-survey-reward" aria-label="Reward type">'+choices.map(([id,label])=>opt(id,label,type)).join('')+'</select>')+
+      '<div id="ops-reward-points"'+(includesPoints(type)?'':' hidden')+'>'+points+'</div>'+
+      '<div id="ops-reward-coupon"'+(includesCoupon(type)?'':' hidden')+'>'+coupon+
+      '<p class="muted">Issued once per card after completion. Eligible cards cannot claim it while this survey is pending. Points requirements still apply.</p>'+
+      '<p id="ops-reward-stock" role="status" class="muted"></p></div>';
+  }
+  function syncRewardFields(){
+    const type=read('ops-survey-reward');
+    if(!type)return;
+    document.getElementById('ops-reward-points').hidden=!includesPoints(type);
+    document.getElementById('ops-reward-coupon').hidden=!includesCoupon(type);
+    if(includesCoupon(type))void loadRewardCoupons();
+  }
+  async function loadRewardCoupons(){
+    const select=document.getElementById('ops-survey-coupon');
+    const note=document.getElementById('ops-reward-stock');
+    if(!select||select.dataset.loading||!H.couponUI)return;
+    select.dataset.loading='true';
+    select.disabled=true;
+    note.textContent='Checking coupons…';
+    const selected=select.value;
+    try{
+      const [catalog,stock]=await Promise.all([H.couponUI.formalRequest(),H.couponUI.formalRequest('/inventory')]);
+      if(!select.isConnected)return;
+      if(catalog.tokiBound||catalog.shopifyClaimsClosed){
+        note.textContent='Toki manages rewards for this store. Select Points or No reward.';
+        return;
+      }
+      const coupons=catalog.coupons.filter(c=>!c.archivedAt||c.id===selected);
+      const options=[new Option('Choose a coupon','')];
+      for(const c of coupons){
+        const issue=H.couponUI.issueFor(c,stock);
+        const active=c.enabled&&!c.archivedAt&&c.claimLimit!==0&&(!c.status||c.status.toLowerCase()==='active')&&
+          !(Date.parse(c.startsAt)>Date.now()||Date.parse(c.endsAt)<=Date.now())&&!issue;
+        const choice=new Option(c.title+(active?'':' (unavailable)'),c.id);
+        choice.disabled=!active;
+        const count=stock.counts?.[c.campaignId];
+        const end=window.WorkspaceTime.formatDisplay([c.endsAt,c.campaignEndsAt].filter(Boolean)
+          .sort((a,b)=>Date.parse(a)-Date.parse(b))[0]);
+        const rule=H.couponUI.claimMode(c);
+        const ruleName=rule==='campaign'?'Restricted audience':rule==='points'?
+          'Requires '+H.couponUI.pointThreshold(c)?.points+' pts':'No points required';
+        choice.dataset.details=[active?'Active':c.archivedAt?'Archived':!c.enabled?'Claims paused':'Unavailable',
+          ruleName,Number.isInteger(count)?count+(count===1?' code':' codes'):'Stock unknown',end?'Ends '+end:'No end date'].join(' · ');
+        options.push(choice);
+      }
+      if(selected&&!coupons.some(c=>c.id===selected)){
+        const missing=new Option('Coupon unavailable',selected);missing.disabled=true;options.push(missing);
+      }
+      select.replaceChildren(...options);select.value=selected;select.disabled=false;
+      select.onchange=()=>{note.textContent=select.selectedOptions[0]?.dataset.details||
+        (options.length===1?'No coupons available. Import a discount in Coupons.':'');};
+      select.onchange();
+    }catch(error){
+      if(!select.isConnected)return;
+      note.textContent='Could not confirm available coupons. ';
+      const retry=document.createElement('button');retry.type='button';retry.textContent='Try again';
+      retry.onclick=()=>{delete select.dataset.loading;void loadRewardCoupons();};
+      note.append(retry);
+    }
+  }
+  document.addEventListener('change',event=>{
+    if(event.target.id==='ops-survey-reward')syncRewardFields();
+  });
   function surveyControls(row) {
     if(targetScope!==H.channel()){surveyTargets=undefined;targetScope=H.channel();}
     const scheduleField=(label,id,saved,attrs='',required=false)=>{
@@ -224,7 +295,8 @@
       field('Maximum points per magnet',input('ops-survey-max-points',row.points>0?row.maxPoints??'':'','number','min="0" max="2147483647" step="1" placeholder="No limit"'+(row.points>0?'':' disabled')))+
       '</div><p data-survey-reward-summary>'+h(rewardSummary(row))+'</p>':
       '<p>'+h(H.pointsSurveySummary(row))+'</p>'+H.link('Manage in Points',base+'points');
-    return {schedule,audience,submissionInterval,points};
+    return {schedule,audience,submissionInterval,points:liveSurveyHost&&(!H.tokiBound?.()||row.rewardCouponId)?
+      rewardControls(row,points):points};
   }
   async function loadSurveyTargets(container){
     container.dataset.state='loading';
@@ -250,13 +322,21 @@
     if(!path.startsWith(base+'surveys'))surveyTargets=undefined;
     const targets=document.querySelector('[data-survey-targets][data-state="pending"]');
     if(targets)void loadSurveyTargets(targets);
+    if(targets)syncRewardFields();
   });
   H.action('op-retry-survey-options',el=>void loadSurveyTargets(el.closest('[data-survey-targets]')));
   function surveyDraft(){
+    const rewardType=read('ops-survey-reward');
+    const coupon=document.getElementById('ops-survey-coupon');
     const value=id=>document.getElementById(id)?.validity?.badInput?NaN:read(id)===''?null:Number(read(id));
     const date=id=>{const value=read(id);return window.WorkspaceTime.toInstant(value,document.getElementById(id)?.dataset.savedInstant)||value;};
     return {...(liveSurveyHost&&document.querySelector('[data-survey-group-editor]')&&groupDraft?{audienceGroups:groupDraft.audienceGroups,retainedRules:groupDraft.retained}:{}),startsAt:date('ops-survey-start'),endsAt:date('ops-survey-end'),repeatDays:value('ops-survey-repeat')??0,
-      ...(amazon()?{points:null,maxPoints:null}:liveSurveyHost&&document.getElementById('ops-survey-points')?{points:value('ops-survey-points'),maxPoints:value('ops-survey-max-points')}:{}),
+      ...(amazon()?{points:null,maxPoints:null}:liveSurveyHost&&document.getElementById('ops-survey-points')?{
+        points:!rewardType||includesPoints(rewardType)?value('ops-survey-points'):null,
+        maxPoints:!rewardType||includesPoints(rewardType)?value('ops-survey-max-points'):null,
+        ...(rewardType&&{rewardType,rewardCouponId:includesCoupon(rewardType)?read('ops-survey-coupon')||null:null,
+          rewardCouponTitle:includesCoupon(rewardType)?coupon?.selectedOptions?.[0]?.textContent:undefined})
+      }:{}),
       dimensions:Object.fromEntries([
         ...[...document.querySelectorAll('[data-retained-dimension]')].map(el=>[el.dataset.retainedDimension,el.value]),
         ...[...document.querySelectorAll('[data-survey-dimension]:checked')].map(el=>{
@@ -304,6 +384,11 @@
     if(d.repeatDays!=null&&(!Number.isInteger(d.repeatDays)||d.repeatDays<0))
       return issue('Days between submissions must be a non-negative whole number.','#ops-survey-repeat');
     if(liveSurveyHost&&!amazon()){
+      const choice=document.getElementById('ops-survey-coupon');
+      if(includesCoupon(d.rewardType)&&(!d.rewardCouponId||choice?.disabled||choice?.selectedOptions?.[0]?.disabled))
+        return issue('Choose an active coupon with available codes.','#ops-survey-coupon');
+      if(includesPoints(d.rewardType)&&d.points==null)
+        return issue('Enter points per submission or change the reward type.','#ops-survey-points');
       if(d.points!=null&&(!Number.isInteger(d.points)||d.points<1||d.points>2147483647))
         return issue('Enter a positive whole number of points, or leave it blank for no reward.','#ops-survey-points');
       if(d.maxPoints!=null&&(d.points==null||!Number.isInteger(d.maxPoints)||d.maxPoints<0||d.maxPoints>2147483647))

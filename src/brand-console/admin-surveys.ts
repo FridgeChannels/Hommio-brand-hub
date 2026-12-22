@@ -26,6 +26,7 @@ export interface SurveyView {
   endsAt: string;
   points: number | null;
   maxPoints: number | null;
+  rewardCouponId?: string;
   repeatDays: number;
   lifecycleState?: "draft" | "scheduled" | "paused";
   revision?: number;
@@ -55,7 +56,7 @@ export interface SurveyAdminView {
   surveys: SurveyView[];
 }
 
-interface StoredSurvey extends Pick<SurveyView, "lifecycleState" | "revision" | "updatedAt" | "purpose" | "notes" | "audienceGroups"> {
+interface StoredSurvey extends Pick<SurveyView, "rewardCouponId" | "lifecycleState" | "revision" | "updatedAt" | "purpose" | "notes" | "audienceGroups"> {
   id: string;
   channel: Channel;
   title: string;
@@ -205,6 +206,7 @@ function present(workspace: Workspace, survey: StoredSurvey, currentPeriodOnly =
     endsAt: survey.endsAt,
     points: survey.points,
     maxPoints: survey.maxPoints,
+    ...(survey.rewardCouponId && {rewardCouponId: survey.rewardCouponId}),
     repeatDays: survey.repeatDays,
     ...(currentPeriodOnly && survey.audienceGroups && {audienceGroups:survey.audienceGroups}),
     ...(currentPeriodOnly && { lifecycleState: survey.lifecycleState, revision: survey.revision ?? 0,
