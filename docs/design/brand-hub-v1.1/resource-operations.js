@@ -160,10 +160,20 @@
     const surface=document.querySelector('[data-survey-group-editor]');
     if(surface&&groupDraft)surface.innerHTML=groupEditor.render(groupDraft);
   }
+  async function surveyAudienceLibrary(data){
+    const url='/api/admin/campaigns/audience/saved?view=live&source=sn&channel='+encodeURIComponent(H.channel());
+    const response=await fetch(url,{credentials:'same-origin',cache:'no-store',
+      ...(data&&{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})});
+    const result=await response.json();
+    if(!response.ok)throw Error(result.error||'Could not load audiences.');
+    return result;
+  }
   function createGroupEditor(){
     return window.createCampaignAudience({survey:true,sample:{catalog:{filters:[]}},
       draft:()=>groupDraft,setDraft:d=>{groupDraft=d;},active:d=>groupDraft===d&&Boolean(document.querySelector('[data-survey-group-editor]')),
       renderSurface:refreshSurveyGroups,panel,
+      savedAudiences:{enabled:()=>window.brandAccount?.access?.canWriteConfig===true&&!groupDraft?.retained?.length,
+        list:()=>surveyAudienceLibrary(),save:data=>surveyAudienceLibrary(data)},
       btn:(label,action,attrs,variant)=>H.button(label,action,{attrs,variant}),
       live:{enabled:()=>true,catalog:()=>surveyTargets.filter(r=>r.source),products:()=>[],coupons:()=>[],
         batches:()=>(surveyTargets.find(r=>r.key==='batch')?.options||[]).map(o=>({id:o.value,label:o.label})),
@@ -188,7 +198,7 @@
       else if(rule.kind==='batch'&&saved.filter(r=>r.kind==='batch').length===1)batches.push(rule.boxId);
       else retained.push(rule);
     }
-    const groups=row.audienceGroups||[{id:crypto.randomUUID(),name:'Audience 1',type:'custom',cardScope:batches.length?'batches':'all',
+    const groups=row.audienceGroups||[{id:crypto.randomUUID(),name:'Audience 1',type:'custom',libraryCandidate:!retained.length,cardScope:batches.length?'batches':'all',
       batchIds:batches,filters:imported.length?[imported]:[],exclusions:[]}];
     groupDraft={id:row.id||'new',audienceGroups:groups,retained};
     groupEditor??=createGroupEditor();

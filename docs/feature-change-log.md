@@ -7334,3 +7334,30 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 
 - 本地 4180 外链确认（可开发）。取代前次实店浏览需求。Preview 点击外链后在手机区域显示目的地并可确认关闭；卡片移除新标签说明，保留内部导航。
 - 本地 Chrome 先复现点击未出现目的地确认；消费者 PreviewLinkNotice 接管本地 Brand Hub 嵌入视图的外链，受众预览复用相同提示，确认恢复原位置。CardQuikr 移除新标签字样。4180 布局及导航测试 7/7，消费者 TypeScript 通过。VOLTERRA 实点 All、B01 商品及 B02 Quikr 查询结果，均显示商品名称和 shop.hommio.ai；确认后原对话可读，留在 B02 提示供查看。
+
+2026-12-22 · F14／F05／Survey 共享 Audience。用户确认修改 A 须自动作用于所有引用活动，覆盖草稿与已发布活动。
+- 核对既有 F14「Banner Audience 保存和复用」、受众模板查询、编辑器复制规则及 Preview 已发布组选项。原来源标记只记录复用出处，无法提供实时引用。
+- 已在 development-list.md 和 this-version.md 登记替代约定、建议的数据归属及 B01 → B02 验收用例。本轮为规格变更；迁移、正式读取入口和浏览器实测待实现时验证。
+
+2026-12-22 · F14／F05／Survey 共享 Audience 影响核对。用户要求梳理流程及衍生问题。核对活动草稿与发布态、问卷保留条件、Klaviyo 导入约束、DTC 购物推荐、组券与 Preview 保存可见 ID 的读取路径。
+- 在开发清单及本版范围补充编辑与换绑的生效边界、并发和旧会话、历史处理、迁移与 B01/B02 验收。此轮只核对设计，未修改或实测运行行为。
+
+2026-12-22 · F14／Survey／F05 共享 Audience 目录与另存。用户澄清当前没有全局编辑受众的入口，本阶段调整已有受众应另存为新受众。
+- 核对 audience-builder.js 复制与另存行为、模板迁移的新增和重复请求处理，以及本日两条共享引用规格。在 development-list.md 与 this-version.md 追加替代条目，保留此前方案记录。运行时未修改。
+
+2026-12-22 · F14／Survey／F05 已保存受众只读与 Duplicate audience。用户选择稳定优先，把此前“改了条件再另存”明确为“先主动复制，再编辑副本”。已在开发清单及本版范围记录英文按钮、保存与取消时序及验收。此轮仅更新规格。
+
+2026-12-22 · F14／Survey／F05 用户授权开发。核对现有模板写入、跨 Banner 重名校验、Survey 共用编辑器和 Preview 目录，开始验证原样选用、复制保存与原受众保护。
+- 红测：node --test tests/dashboard/shared-audience.check.cjs 在已有草稿保存后找不到稳定 audienceId；跨入口不可验证同一受众。开始补事务内的快照登记与只读引用。
+- 实现。共享编辑器原样选用已有受众时显示只读规则；Duplicate audience 可编辑拷贝或取消，Save audience 新增并绑定新 UUID。Survey 接入共用目录，Preview 先读列表、选中后读维度；消费端继续按原活动快照判断。
+- 实证。4180 已登录 VOLTERRA Sparkling DTC，用测试 Banner 保存 QA Audience A · B01，在 Survey 选 A、取消复制、再复制改为 QA Audience B · B02 并保存问卷草稿。Preview 各一项并分别显示 QA-DTC-834-001-B01／B02，重开原 Banner 与 Survey 仍分别绑定 A／B。两份验收数据均为草稿。共享数据库迁移按用户选择留待发布。
+- 验证。npm run typecheck 与定向 npm test（admin-survey-save、audience-builder、profile-preview、profile-preview-session 共 22 项）通过。node --test 的 shared-audience、banner-saved-audiences-db、sn-audience-batch-editor 共 4 项通过。4180 浏览器回归 Banner 选择器 2 项、survey-audience-editor 2 项、profile-preview-layout 7 项通过，覆盖副本排除条件、取消、保存中断后重试、受众列表滚动、窄桌面和 150% 缩放。待发布时应用 20261222230000 迁移；真实库未执行迁移。
+- 4180 用户视角复测（2026-12-22，VOLTERRA Sparkling DTC）。Banner 搜 B02 并选 Survey 的 B，复制并加选 B03 后误点 Save draft 得到保护提示；Cancel copy 正确回到 B02，匹配数从 6 恢复为 3，但提示仍停留。Survey 从 Banner 的 A 另存 QA Audience C · B03 · UX check，仅点 Save audience；Banner 选择器随即列出 C，重开两个原草稿仍分别为 A、B。Preview 实选 A/B/C 分别显示 B01/B02/B03、各一项，已恢复进入时的预览选项。本轮保留测试受众 C，未发布活动。体验观察：Banner 初次加载一度显示批次 UUID；Preview 另有两项历史受众未出现在活动选择器。未执行共享库迁移。
+
+2026-12-22 · F14／Survey · 针对上一条 4180 复测记录细化副本体验。规格写入开发清单和本版范围，先复现取消提示、按钮回执和批次名加载，再复测两端。
+- 红测。sn-audience-batch-editor 复现只读摘要泄露原始批次 ID；4180 Banner 回归在活动保存请求发出前未拦截未完成副本。补上双端取消和另存回执断言。
+- 实现。共用编辑器更新副本按钮、保存反馈和批次显示。Banner 在本地拦截未完成副本，仅在相应问题解决时清除提示；Survey 的提示跟随对应分组重新渲染。
+- 4180 实测。VOLTERRA Sparkling DTC 原 Banner A 和 Survey B 均走通复制、误点 Save draft、取消清错、另存新受众并收到二次保存提示。只存受众后刷新仍分别为 A、B；重新选副本再存草稿读回成功，随后已将两个草稿恢复为原受众并重开核对。保留 QA · Banner copy feedback · B01、QA · Survey copy feedback · B02。Banner 初始视图实见 Loading batches…；批次字段直达／切入 Banner 741／62 ms，Survey 836／58 ms。
+- 验证命令。node --test tests/dashboard/sn-audience-batch-editor.check.cjs 通过；node --test --test-concurrency=1 --test-name-pattern="Banner audiences can be saved|Survey uses the Banner" docs/design/brand-hub-v1.1/banner-ai-mock.check.cjs tests/dashboard/survey-audience-editor.check.cjs 两项通过，含 809–1920px 和 150% 缩放。npm run typecheck 通过。共享库迁移留待发布。
+
+2026-12-22 · F14／Survey／F05 共享受众迁移已按用户授权发布到 fridgechannel，共享库版本 20261222150215。目录由 8 条增至 42 条。迁移前后 42 个活动分组规则一致；36 处引用均有效。

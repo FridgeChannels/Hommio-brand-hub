@@ -1,3 +1,4 @@
+import {readSharedAudiences} from "../repositories/shared-audiences.js";
 import type {IncomingMessage,ServerResponse} from "node:http";
 import {getSupabase} from "../clients/supabase.client.js";
 import {AuthError} from "../lib/auth/errors.js";
@@ -138,18 +139,35 @@ export async function handleProfilePreview(req:IncomingMessage,res:ServerRespons
     const input=profileInput(req.method==="GET"?{channel:url.searchParams.get("channel")}:await readJsonBody(req,200_000));
     const db=getSupabase(),scope={p_customer:owner,p_channel:input.channel};
     if (options) {
+      const mode=url.searchParams.get("scope");
+      if (mode==="dimensions") {
+        const catalog=await db.rpc("hommio_sn_group_editor",scope);
+        if(catalog.error)throw catalog.error;
+        return json(res,200,catalog.data);
+      }
+      const rules=(groups:unknown)=>Array.isArray(groups)?groups.map(({id,name,type,cardScope,batchIds,filters,exclusions,audienceId})=>
+        ({id,name,type,cardScope,batchIds,filters,exclusions,audienceId})):null;
+      const published=(rows:{id:string;name:string;liveGroups:unknown}[])=>({
+        publishedGroups:Object.fromEntries(rows.map(r=>[r.id,rules(r.liveGroups)??[]])),
+        publishedNames:Object.fromEntries(rows.map(r=>[r.id,r.name])),
+      });
+      if(mode==="picker"){
+        const [sharedAudiences,legacy]=await Promise.all([
+          readSharedAudiences(owner,input.channel),
+          db.from("hommio_campaign").select("id,name,liveGroups:sn_groups").eq("customer_id",owner)
+            .eq("channel",input.channel).eq("status","published").not("sn_groups","is",null).order("updated_at",{ascending:false}),
+        ]);
+        if(legacy.error)throw legacy.error;
+        return json(res,200,{sharedAudiences,...published(legacy.data??[]),needsDimensions:true,batches:[],filters:[],drafts:[]});
+      }
       const [catalog,drafts]=await Promise.all([
         db.rpc("hommio_sn_group_editor",scope),
-        db.from("hommio_campaign").select("id,name,status,updated_at,draftName:draft_payload->>name,liveGroups:sn_groups,startsAt:draft_payload->>startsAt,endsAt:draft_payload->>endsAt,groups:draft_payload->audienceGroups,legacyRules:draft_payload->audience").eq("customer_id",owner).eq("channel",input.channel)
-          .or("status.eq.published,draft_payload.not.is.null").order("updated_at",{ascending:false}),
+        db.from("hommio_campaign").select("id,name,status,updated_at,draftName:draft_payload->>name,liveGroups:sn_groups,startsAt:draft_payload->>startsAt,endsAt:draft_payload->>endsAt,groups:draft_payload->audienceGroups,legacyRules:draft_payload->audience")
+          .eq("customer_id",owner).eq("channel",input.channel).or("status.eq.published,draft_payload.not.is.null").order("updated_at",{ascending:false}),
       ]);
       if(catalog.error||drafts.error)throw catalog.error||drafts.error;
       const rows=drafts.data??[];
-      const rules=(groups:unknown)=>Array.isArray(groups)?groups.map(({id,name,type,cardScope,batchIds,filters,exclusions})=>
-        ({id,name,type,cardScope,batchIds,filters,exclusions})):null;
-      const namedAudiences=rows.filter(r=>r.status==="published"&&r.liveGroups);
-      return json(res,200,{...catalog.data,publishedGroups:Object.fromEntries(namedAudiences.map(r=>[r.id,rules(r.liveGroups)])),
-        publishedNames:Object.fromEntries(namedAudiences.map(r=>[r.id,r.name])),
+      return json(res,200,{...catalog.data,...published(rows.filter(r=>r.status==="published"&&r.liveGroups)),
         drafts:rows.filter(r=>r.draftName!=null).map(r=>({id:r.id,name:r.draftName||r.name,updated_at:r.updated_at,
           startsAt:r.startsAt,endsAt:r.endsAt,groups:rules(r.groups),audience:r.groups?undefined:r.legacyRules}))});
     }

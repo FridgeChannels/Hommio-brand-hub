@@ -1,3 +1,4 @@
+import {readSharedAudiences} from "../repositories/shared-audiences.js";
 import { allowPublishing } from "./campaign-publishing.js";
 import { intelligenceEnvironment } from "./intelligence-pilot.js";
 import { campaignReader } from "../klaviyo/banner-source.js";
@@ -29,11 +30,11 @@ function audienceNameConflict(res: ServerResponse, groupId: unknown) {
     code: audienceNameTaken, audienceGroupId: typeof groupId === "string" ? groupId : null });
 }
 
-function namedGroups(value: unknown): { id?: unknown; key: string }[] {
+function namedGroups(value: unknown): { id?: unknown; audienceId?: string; key: string }[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap(group => {
     const key = typeof group?.name === "string" ? group.name.trim().toLowerCase() : "";
-    return key ? [{ id: group.id, key }] : [];
+    return key ? [{ id: group.id, audienceId: group.audienceId, key }] : [];
   });
 }
 
@@ -49,7 +50,7 @@ async function conflictingAudienceName(customerId: number, channel: Channel, id:
   if (result.error?.code === "42703" && result.error.message.includes("audience_groups")) result = await query(false);
   if (result.error) throw result.error;
 
-  const names = new Set<string>();
+  const names = new Map<string, Set<string | undefined>>();
   const savedNames = new Map<unknown, string>();
   const campaignId = typeof id === "string" ? id.toLowerCase() : null;
   const creationKey = typeof payload.creationKey === "string" ? payload.creationKey.toLowerCase() : null;
@@ -64,12 +65,18 @@ async function conflictingAudienceName(customerId: number, channel: Channel, id:
       continue;
     }
     for (const savedGroups of [row.draft_groups, row.sn_groups, row.audience_groups]) {
-      for (const group of namedGroups(savedGroups)) names.add(group.key);
+      for (const group of namedGroups(savedGroups)) {
+        const identities = names.get(group.key) ?? new Set();
+        identities.add(group.audienceId);
+        names.set(group.key, identities);
+      }
     }
   }
   const incoming = new Set<string>();
   for (const group of groups) {
-    if (incoming.has(group.key) || (names.has(group.key) && savedNames.get(group.id) !== group.key)) return group;
+    const occupied = names.get(group.key);
+    const sameAudience = group.audienceId && occupied?.size === 1 && occupied.has(group.audienceId);
+    if (incoming.has(group.key) || (occupied && !sameAudience && savedNames.get(group.id) !== group.key)) return group;
     incoming.add(group.key);
   }
 }
@@ -325,7 +332,13 @@ async function handleAudience(req: IncomingMessage, res: ServerResponse, pathnam
   }
   if (req.method === "GET") {
     if (resource === "" || resource === "/saved" || resource === "/coupons") {
-      if (resource === "/saved") res.setHeader("Cache-Control", "private, no-store");
+      if (resource === "/saved") {
+        res.setHeader("Cache-Control", "private, no-store");
+        if (registered) {
+          json(res,200,await readSharedAudiences(customerId,channel));
+          return;
+        }
+      }
       const starts = url.searchParams.get("startsAt");
       const time = starts ? Date.parse(starts) : Date.now();
       if (!Number.isFinite(time)) throw new Error("Choose a valid campaign start date.");
@@ -558,6 +571,9 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         banner.ctaLabel = label.trim() || "Shop now";
       }
       if (changesConfiguration) {
+        if (Array.isArray(payload?.audienceGroups) && payload.audienceGroups.some(g=>g?.duplicatePending)) {
+          errorJson(res,400,"Save or cancel the audience copy first."); return;
+        }
         const conflict = await conflictingAudienceName(customerId, channel, body.id, payload);
         if (conflict) return audienceNameConflict(res, conflict.id);
       }

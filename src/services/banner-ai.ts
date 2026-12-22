@@ -408,6 +408,7 @@ async function generate(job: Job) {
             exclusions: [],
             ...selected,
             id: randomUUID(),
+            libraryCandidate: true,
             name: audience.slice(0, 83) + " · " + id.slice(0, 8),
             experience,
           },

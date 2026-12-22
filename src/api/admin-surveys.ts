@@ -72,6 +72,9 @@ export async function handleAdminSurveysApi(
           return true;
         }
         const config=body.action==="save"&&body.data&&typeof body.data==="object" ? body.data as Record<string,unknown> : {};
+        if (Array.isArray(config.audienceGroups) && config.audienceGroups.some(g=>g?.duplicatePending)) {
+          errorJson(res,400,"Save or cancel the audience copy first."); return true;
+        }
         if(channel==="dtc"&&body.action==="save"&&(Object.hasOwn(config,"points")||Object.hasOwn(config,"maxPoints"))){
           if(config.points===0){config.points=null;config.maxPoints=null;}
           const points=config.points??null, maxPoints=config.maxPoints??null;

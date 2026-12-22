@@ -33,7 +33,11 @@
     const selectedRecipe = selection?.channel === channel && selection.customerId === window.brandAccount?.customer?.id
       ? selection.id : null;
     const id = query.get('mode') === 'recipe' ? query.get('id') : selectedRecipe;
-    if (!id) return;
+    if (!id) {
+      if (!query.has('channel') || query.get('channel') === channel)
+        prefetchReads(['/api/admin/profile-preview/options?channel=' + channel + '&scope=picker']);
+      return;
+    }
     const url = '/api/admin/recipes?view=published&scope=preview&channel=' + channel;
     const pending = fetch(url, {
       method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' },

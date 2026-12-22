@@ -88,8 +88,12 @@
     }
     function audiences() {
       if(state.draft)return draftGroups(draftRecord()).map((group,index)=>({group,value:String(index)}));
-      return Object.entries(state.catalog?.publishedGroups||{}).flatMap(([id,groups])=>groups.map((group,index)=>
+      const shared=(state.catalog?.sharedAudiences||[]).map(item=>({value:item.id,
+        group:{...item.rules,id:item.id,name:item.name,type:'custom'}}));
+      const ids=new Set(shared.map(item=>item.value));
+      const published=Object.entries(state.catalog?.publishedGroups||{}).flatMap(([id,groups])=>groups.map((group,index)=>
         ({group,value:id+'/'+index,campaign:state.catalog.publishedNames?.[id]})));
+      return shared.concat(published.filter(item=>!ids.has(item.group.audienceId)));
     }
     function catalogFieldAttributes() {
       if(state.catalog)return '';
@@ -115,7 +119,7 @@
       const selected=choices.find(a=>a.value===state.audience);
       const names=choices.map(a=>a.group.name);
       const options=choices.map(({group,value,campaign})=>option(value,
-        campaign&&names.indexOf(group.name)!==names.lastIndexOf(group.name)?group.name+' · '+campaign:group.name,state.audience));
+        names.indexOf(group.name)!==names.lastIndexOf(group.name)?group.name+' · '+(campaign||group.id?.slice(0,8)||value):group.name,state.audience));
       get('audiences').innerHTML=field('Audience','<select data-pp="audience"'+catalogFieldAttributes()+'>'+
         (state.draft?'':option('','All',state.audience))+options.join('')+'</select>')+
         '<section class="pp-scope" aria-label="Audience scope"'+(!state.catalog?' hidden':'')+' data-pp-scope></section>';
@@ -195,6 +199,14 @@
         ...(focusMore?{section:'more'}:{}),
         home:view.home,index:state.index,appearance:state.appearance?{name:state.appearance.name,logoUrl:state.appearance.logo,wordmarkUrl:state.appearance.wordmark,primaryColor:state.appearance.primaryColor,secondaryColor:state.appearance.secondaryColor}:undefined},origin);
     }
+    let dimensionRead;
+    async function loadDimensions(){
+      if(!state.catalog?.needsDimensions)return;
+      dimensionRead??=read(api+'/options?channel='+channel+'&scope=dimensions',null,lifetime.signal)
+        .then(data=>{if(live())Object.assign(state.catalog,data,{needsDimensions:false});})
+        .finally(()=>{dimensionRead=null;});
+      await dimensionRead;
+    }
     async function refresh(){
       const serial=++state.serial;
       controller?.abort();controller=new AbortController();clearTimeout(expiry);
@@ -231,6 +243,13 @@
         loadFrame();
       }
       const group=audiences().find(a=>a.value===state.audience)?.group;
+      if(group&&state.catalog?.needsDimensions){
+        get('scope').textContent='Loading audience details…';
+        try{await loadDimensions();}
+        catch(error){if(serial===state.serial&&live())showCover(error.message,{retry:true});return;}
+        if(serial!==state.serial||!live())return;
+        audienceScope(group);
+      }
       const {box,facts,issue}=exampleProfile(group);
       get('scope').querySelector('[data-pp-profile-issue]')?.remove();
       if(issue)get('scope').insertAdjacentHTML('beforeend','<p data-pp-profile-issue role="status">'+h(issue)+'</p>');
@@ -250,7 +269,7 @@
     async function options(){
       if(catalogPending||state.catalog||!live())return;
       catalogPending=true;
-      try{state.catalog=await read(api+'/options?channel='+channel,null,lifetime.signal);
+      try{state.catalog=await read(api+'/options?channel='+channel+(state.draft?'':'&scope=picker'),null,lifetime.signal);
         if(live()){
           get('options-error').hidden=true;catalogControls();
           if(state.draft&&!state.scene)refresh();
@@ -316,7 +335,7 @@
 
       }
     });
-    catalogControls();refresh();
+    catalogControls();void options();refresh();
   }
   H.afterRender(()=>{const root=document.querySelector('[data-preview-root]');if(active?.root===root)return;active?.dispose();active=null;if(root)mount(root);});
 })();

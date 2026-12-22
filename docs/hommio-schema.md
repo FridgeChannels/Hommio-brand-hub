@@ -1729,3 +1729,35 @@ BH-03 单封邀请（20261222025009）。邀请签发或重发时绑定符合条
 
 - DTC 的 discovery-status 返回最近运行及独立的 nextWindowAt（预计 UTC）、skippedCompletedDay。内容库读取 hommio_community_setting.enabled 和 discovery_criteria，返回 configured；已配置时返回同口径窗口。估计使用每天 01:00 UTC 及美东已完成日，优先使用 scheduled_on，摘要缺日期时用 startedAt 或 finishedAt。签署时间只转换显示，hommio_community_agreement.accepted_at 及下载文件不变。
 - 登记卡事件按 sn 解析 customer_id 和 channel，用 hommio_visible_community_post 的同品牌、渠道、id 核验帖子。hommio_event.name 新增 community_impression、community_content_click 两个使用值，properties 仅含 source=registered_card 和 post_id，使用原事件 UUID 去重和服务端 occurred_at。排除 QTEST、预览及样例。按品牌渠道当月汇总，曝光按每次浏览每帖一次，内容点击为打开原帖。当前可见帖明细按 post_id 汇总，零曝光时 CTR 无值。旧商品点击独立。未新增表、列或索引。
+
+### 2026-12-22 · Banner／Survey 共用的只读受众目录（共享库已发布）
+
+目录读取当前 customer_id、channel 的 hommio_saved_audience，rules.cardScope 为 all 或 batches，规则包含 batchIds、filters、exclusions。选择保存的受众后，活动的组保留自己的 id、体验、排序和规则快照，audienceId 指向不可原地改写的受众 UUID。Banner 在草稿的 draft_payload.audienceGroups 和发布的 sn_groups 中保存关联，Survey 在 sn_groups 中保存。Save audience 复用 hommio_banner_save_audience 的请求 ID 防重；Duplicate audience 在确认保存时新增独立记录。Preview 按受众 UUID 去重，保留渠道 All、已有发布组兼容及编辑器草稿入口。
+
+**操作流程**
+
+```mermaid
+flowchart LR
+    E["Banner 或 Survey"] -->|选用已有受众| A["A · 只读"]
+    E -->|创建并保存受众| A
+    A -->|Duplicate audience| D["编辑副本的名称、范围和条件"]
+    D -->|取消| A
+    D -->|Save as new audience| B["B · 独立 ID，当前分组选用 B"]
+    A -->|保存活动| CA["活动引用 A"]
+    B -->|Save draft| CB["活动草稿引用 B"]
+```
+
+**数据流转**
+
+```mermaid
+flowchart TD
+    S["Banner 或 Survey 显式保存受众"] --> L["hommio_saved_audience · 每个定义一个 ID"]
+    H["发布迁移后：合格历史分组及草稿中新建的完整分组"] --> L
+    L -->|按品牌和渠道读取| P["Preview · All 与按 ID 去重的受众"]
+    L -->|选用后保存 ID 和规则快照| C["hommio_campaign · 草稿 audienceGroups / 发布 sn_groups"]
+    L -->|选用后保存 ID 和规则快照| Q["hommio_survey · sn_groups"]
+    C --> X["消费者端按活动快照匹配"]
+    Q --> X
+```
+
+[共享受众迁移](../supabase/migrations/20261222150215_hommio_shared_audiences.sql) 在活动保存事务中登记标有 libraryCandidate 的完整自定义组，校验已绑定组的名称、范围、规则与品牌渠道；未完成的草稿继续使用原校验。迁移按活动、组及版本处理已有完整分组，相同活动组的相同草稿／发布定义共用身份，规则有差异时分别保留。Klaviyo 来源活动和带额外旧规则的问卷跳过历史补录。已有记录补入关联会经过原表更新触发器，发布时须考虑修订号和更新时间变化。共享库以 20261222150215 发布。迁移前后 8 个 Banner 草稿分组、20 个 Banner 投放分组和 14 个 Survey 分组的规则内容一致，36 个已绑定分组均能读回同品牌同渠道的完整定义。

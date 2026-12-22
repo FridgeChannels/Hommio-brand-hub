@@ -53,10 +53,11 @@
   const audienceName = (group,index) => group.name.trim()||'Audience '+(index+1);
   const newGroup = (groups,registered) => ({
     id:crypto.randomUUID(),type:'custom',exclusions:[],
-    ...(registered?{cardScope:'all',batchIds:[],filters:[]}:{filters:[[emptyRule()]]}),
+    ...(registered?{libraryCandidate:true,cardScope:'all',batchIds:[],filters:[]}:{filters:[[emptyRule()]]}),
     name:'Audience '+(1+Math.max(0,...groups.map((group,index)=>Number(/^(?:Audience|Rule) (\d+)$/.exec(group.name)?.[1])||index+1))),
   });
   const issueText={
+    copy:'Save or cancel the audience copy first.',
     empty:'Select at least one filter',
     batches:'Select at least one batch.',
     incomplete:'Complete the highlighted filters.',
@@ -75,7 +76,7 @@
   }
 
   const actions=new Map();
-  window.createCampaignAudience = ({sample,draft,setDraft,panel,btn,destinationError=()=>'',active,live,survey=false,renderSurface,onLiveUpdate,nameConflict,onNameChange,savedAudiences}) => {
+  window.createCampaignAudience = ({sample,draft,setDraft,panel,btn,destinationError=()=>'',active,live,survey=false,renderSurface,onLiveUpdate,nameConflict,onNameChange,onCopyResolved,savedAudiences}) => {
     const host=window.Hub;
     const H={...host,render:renderSurface||(()=>host.render()),action(id,callback){
       const handlers=actions.get(id)||{};
@@ -171,7 +172,13 @@
       if(issues.includes('unavailable'))return 'unavailable';
       return issues.length?'incomplete':'';
     }
+    function pendingCopyIssue(c) {
+      const copy=groupsOf(c).find(group=>group.duplicatePending);
+      return copy?{message:issueText.copy,field:'[data-do="ab-template-save"][data-id="'+CSS.escape(copy.id)+'"]'}:null;
+    }
     function configurationIssue(c) {
+      const copy=pendingCopyIssue(c);
+      if(copy)return copy;
       for(const group of groupsOf(c)){
         const problem=groupIssue(group);
         if(!problem)continue;
@@ -204,15 +211,19 @@
     function describeRules(clauses) {
       return (clauses||[]).map(clause=>clause.filter(rule=>rule.filter).map(rule=>
         (filters.get(rule.filter)?.label||rule.label||rule.filter)+' '+(labels[rule.operator]||'')+' '+
-        rule.values.map(value=>valueLabel(rule.filter,value)).join(', ')
+        rule.values.map(value=>filters.get(rule.filter)?.options?.find(option=>option.value===value)?.label||valueLabel(rule.filter,value)).join(', ')
       ).join(' AND ')).filter(Boolean).join(' OR ');
+    }
+    function batchDescription(ids) {
+      if(live.batchesLoading?.())return 'Loading batches…';
+      const batches=live.batches();
+      return 'Batches · '+ids.map(id=>batches.find(box=>box.id===id)?.label||'Unavailable batch').join(', ');
     }
     function criteria(group) {
       const includes=group.type==='remaining'?'All other eligible households':
         group.type==='recommended'?group.criteria||'Saved recommendation':describeRules(group.filters);
       const excludes=describeRules(group.exclusions);
-      const scope=registered&&group.pilotSn?'Test card only · '+group.pilotSn:registered?(group.cardScope==='batches'?'Batches · '+(group.batchIds||[]).map(id=>
-        live.batches().find(box=>box.id===id)?.label||id).join(', '):'All registered cards in this channel'):'';
+      const scope=registered&&group.pilotSn?'Test card only · '+group.pilotSn:registered?(group.cardScope==='batches'?batchDescription(group.batchIds||[]):'All registered cards in this channel'):'';
       return [scope,includes,excludes?'Exclude '+excludes:''].filter(Boolean).join(' · ');
     }
     function ruleAddress(id,i,j,key) {
@@ -283,6 +294,13 @@
       const clauses=group.filters||[];
       const result=resultFor(c,group.id);
       const issue=groupIssue(group);
+      if(group.audienceId){
+        const actions=savedAudiences?.enabled()?btn('Use saved audience','ab-library',address,'secondary')+
+          btn('Duplicate audience','ab-duplicate',address,'secondary'):'';
+        return '<section class="panel ab-audience-card" aria-label="'+h(group.name)+'" data-audience-card="'+h(group.id)+'">'+
+          '<div class="ab-editor"><strong>'+h(group.name)+'</strong><p>'+h(criteria(group))+'</p>'+
+          '<div class="ab-saved-actions">'+actions+'</div></div></section>';
+      }
       const checked=state.checked.has(group.id);
       const feedback=state.feedback?.id===group.id?state.feedback.message:'';
       let notice='';
@@ -321,16 +339,25 @@
         btn('Remove Audience','ab-delete',address,'ghost')+
         btn('Check audience size','ab-preview',address+(state.job?' disabled':''),'primary')+'</div></div>';
       const reuse=registered&&group.type==='custom'&&savedAudiences?.enabled();
-      const picker=reuse?'<div class="ab-saved-actions">'+btn('Use saved audience','ab-library',address,'secondary')+'</div>':'';
+      const picker=reuse&&!group.duplicatePending?'<div class="ab-saved-actions">'+btn('Use saved audience','ab-library',address,'secondary')+'</div>':'';
       const source=group.sourceAudience?.name?'<p class="small muted">Based on '+h(group.sourceAudience.name)+'</p>':'';
       const saving=state.templateSaves?.get(group.id)?.pending;
-      const save=reuse?'<div class="ab-saved-actions">'+btn('Save audience','ab-template-save',address+
+      const save=reuse?'<div class="ab-saved-actions">'+btn(group.duplicatePending?'Save as new audience':'Save audience','ab-template-save',address+
         (issue||saving?' disabled':'')+(saving?' aria-busy="true"':''),'ghost')+'</div>':'';
       const exclusions=describeRules(group.exclusions);
+      let excludeControls=exclusions?'<p class="small muted">Exclude '+h(exclusions)+'</p>':'';
+      if(group.duplicatePending){
+        const excluded={...group,filters:group.exclusions||[]};
+        const last=excluded.filters.length-1;
+        const add=last<0?btn('Add exclusion','ab-add-rule',address,'secondary'):
+          H.choiceMenu('Add exclusion condition',addAndCondition(excluded,last),H.button('Add OR condition','ab-add-clause',
+            {variant:'ghost',size:'sm',attrs:{'data-id':group.id,disabled:excluded.filters.length>=8}}));
+        excludeControls='<div class="ab-filters" data-rule-side="exclusions"><h4>Exclusions</h4>'+rules(excluded)+add+'</div>';
+      }
       return '<section class="panel ab-audience-card" aria-label="'+h(name)+'" data-audience-card="'+h(group.id)+'">'+
         '<div class="ab-editor">'+picker+fields+source+includes+
-        (exclusions?'<p class="small muted">Exclude '+h(exclusions)+'</p>':'')+notice+
-        save+footer+'</div></section>';
+        excludeControls+notice+
+        save+(group.duplicatePending?btn('Cancel copy','ab-cancel-copy',address+(saving?' disabled':''),'ghost'):'')+footer+'</div></section>';
     }
     function summary(c,showPreviewProgress=false) {
       const report=c.audienceSummary;
@@ -512,10 +539,31 @@
       current(c);
       if(!group||!item||!usableTemplate(item))return;
       const {cardScope,batchIds,filters,exclusions}=structuredClone(item.rules);
-      Object.assign(group,{cardScope,batchIds,filters,exclusions,sourceAudience:{id:item.id,name:item.name}});
+      Object.assign(group,{name:item.name,cardScope,batchIds,filters,exclusions,audienceId:item.id});
+      delete group.sourceAudience;
+      delete group.libraryCandidate;
       invalidate(c,group.id);
       setDraft(c);H.close();H.render();
-      document.querySelector('[data-audience-card="'+CSS.escape(group.id)+'"] [data-input="ab-name"]')?.focus({preventScroll:true});
+      document.querySelector('[data-audience-card="'+CSS.escape(group.id)+'"] [data-do="ab-duplicate"]')?.focus({preventScroll:true});
+    });
+    H.action('ab-duplicate',el=>{
+      const c=draft(),group=groupsOf(c)[groupIndex(c,el)];
+      if(!group?.audienceId||!savedAudiences?.enabled())return;
+      state.templateSaves?.delete(group.id);
+      const {audienceId,name,cardScope,batchIds,filters,exclusions}=group;
+      group.duplicatePending=structuredClone({audienceId,name,cardScope,batchIds,filters,exclusions});
+      delete group.audienceId;
+      group.name=name.slice(0,93)+' (copy)';
+      invalidate(c,group.id);setDraft(c);H.render();
+      document.querySelector('[data-audience-card="'+CSS.escape(group.id)+'"] [data-input="ab-name"]')?.focus();
+    });
+    H.action('ab-cancel-copy',el=>{
+      const c=draft(),group=groupsOf(c)[groupIndex(c,el)];
+      if(!group?.duplicatePending||state.templateSaves?.get(group.id)?.pending)return;
+      Object.assign(group,group.duplicatePending);
+      delete group.duplicatePending;
+      onCopyResolved?.(c,issueText.copy);
+      invalidate(c,group.id);setDraft(c);H.render();
     });
     H.action('ab-template-save',async el=>{
       const c=draft(),group=groupsOf(c)[groupIndex(c,el)];
@@ -537,8 +585,20 @@
       el.disabled=true;
       el.setAttribute('aria-busy','true');
       try {
-        await savedAudiences.save({id:request.id,...data});
-        if(stillCurrent())H.toast('Audience saved.');
+        const saved=await savedAudiences.save({id:request.id,...data});
+        if(stillCurrent()){
+          const latest=draft(),target=groupsOf(latest).find(item=>item.id===group.id);
+          if(target && JSON.stringify({name:target.name.trim(),cardScope:target.cardScope,batchIds:target.batchIds,
+            filters:target.filters,exclusions:target.exclusions})===key){
+            Object.assign(target,{name:saved.name,audienceId:saved.id});
+            delete target.sourceAudience;
+            delete target.libraryCandidate;
+            delete target.duplicatePending;
+            onCopyResolved?.(latest,issueText.copy);
+            setDraft(latest);H.render();
+            H.toast('Audience saved to library. Select Save draft to apply it to this activity.');
+          }else H.toast('Audience saved to library.');
+        }
       }catch(error){
         if(stillCurrent())H.toast('Could not save audience.',error.message);
       }finally{
@@ -553,11 +613,12 @@
         }
       }
     });
+    const ruleSide=el=>el.closest?.('[data-rule-side]')?.dataset.ruleSide||el.dataset.side||'filters';
     function focusRule(target) {
       const {id,clause,rule,key}=target.dataset;
       const fields=document.querySelectorAll('#content [data-change="ab-rule"]');
       [...fields].find(el=>el.dataset.id===id&&el.dataset.clause===clause&&
-        el.dataset.rule===rule&&el.dataset.key===key&&(target.type!=='checkbox'||el.value===target.value))?.focus({preventScroll:true});
+        el.dataset.rule===rule&&el.dataset.key===key&&ruleSide(el)===ruleSide(target)&&(target.type!=='checkbox'||el.value===target.value))?.focus({preventScroll:true});
     }
     function cancelLive(model) {
       const request=model.liveRequest;
@@ -682,16 +743,17 @@
     });
     H.action('ab-add-clause',el=>{
       const c=draft(),group=groupsOf(c)[groupIndex(c,el)];
-      if(group.filters.length>=8)return;
-      group.filters.push([emptyRule()]);
+      const side=ruleSide(el),clauses=group[side];
+      if(clauses.length>=8)return;
+      clauses.push([emptyRule()]);
       invalidate(c,group.id);
       setDraft(c);H.render();
-      focusRule({dataset:{id:group.id,clause:String(group.filters.length-1),rule:'0',key:'filter'}});
+      focusRule({dataset:{id:group.id,side,clause:String(clauses.length-1),rule:'0',key:'filter'}});
     });
     H.action('ab-rule',el=>{
       const c=draft(), index=groupIndex(c,el);
       const {clause,rule,key}=el.dataset;
-      const target=groupsOf(c)[index].filters[Number(clause)][Number(rule)];
+      const target=groupsOf(c)[index][ruleSide(el)][Number(clause)][Number(rule)];
       if(key==='filter'){
         Object.assign(target,{filter:el.value,operator:filters.get(el.value)?.operators[0]||'',values:[]});
       }else if(key==='operator'){
@@ -706,7 +768,7 @@
     });
     H.action('ab-add-rule',el=>{
       const c=draft(), index=groupIndex(c,el), group=groupsOf(c)[index];
-      const clauses=group.filters||=[];
+      const side=ruleSide(el),clauses=group[side]||=[];
       if(!clauses.length)clauses.push([]);
       const clauseIndex=Number(el.dataset.clause??clauses.length-1),clause=clauses[clauseIndex];
       if(!clause||clause.length>=(registered?15:12))return;
@@ -714,12 +776,12 @@
       clause.push(emptyRule());
       invalidate(c,group.id);
       setDraft(c);H.render();
-      focusRule({dataset:{id:group.id,clause:String(clauseIndex),rule:String(clause.length-1),key:'filter'}});
+      focusRule({dataset:{id:group.id,side,clause:String(clauseIndex),rule:String(clause.length-1),key:'filter'}});
     });
     H.action('ab-remove-rule',el=>{
       const c=draft(), index=groupIndex(c,el);
       const {clause,rule}=el.dataset;
-      const group=groupsOf(c)[index],clauses=group.filters;
+      const group=groupsOf(c)[index],clauses=group[ruleSide(el)];
       clauses[Number(clause)].splice(Number(rule),1);
       if(!clauses[Number(clause)].length)clauses.splice(Number(clause),1);
       if(registered&&!clauses.length&&!group.cardScope)Object.assign(group,{cardScope:'all',batchIds:[]});
@@ -775,7 +837,7 @@
       restorePreview(c);
       const groups=groupsOf(c);
       if(registered&&state?.key===H.channel()+'/'+c.id&&(state.liveRequest?.pending||state.liveRequest?.error))return false;
-      return matchesResult(groups,c.audienceSummary)&&groups.every(group=>!groupIssue(group));
+      return matchesResult(groups,c.audienceSummary)&&groups.every(group=>!group.duplicatePending&&!groupIssue(group));
     }
     function reviewSegments(c,showLegacyDestinations=false) {
       return '<ul class="ab-review-segments">'+groupsOf(c).map((group,index)=>{
@@ -808,6 +870,6 @@
       if(!usable(c))issues.unshift(registered?'Complete the audience and wait for the match count.':'Preview each audience before continuing.');
       return [!issues.length,issues.join(' ')];
     }
-    return {render,reviewContent,usable,publishCheck,sampleNotice,startCustom,configurationIssue};
+    return {render,reviewContent,usable,publishCheck,sampleNotice,startCustom,pendingCopyIssue,configurationIssue};
   };
 })();

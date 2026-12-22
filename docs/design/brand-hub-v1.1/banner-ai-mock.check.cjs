@@ -7,10 +7,24 @@ const banners = '/brand/magnets/campaigns';
 const supplementalPanels = 'main :is(.ai-meta,.ai-block,.ai-preview,[data-ai-audience-suggestion],[data-do="ai-regen"])';
 const waitForSave = page => page.locator('[id^="ai-save-"][data-state="Saved"]').waitFor({state:'attached'});
 
-test('saved audience results scroll after five while search and actions stay visible', async t => {
-  const browser=await chromium.launch();
+// Exercise the sample editor on the same 4180 process used by the live workspace.
+async function audiencePage(t,height) {
+  const {readFileSync}=require('node:fs');
+  const {join}=require('node:path');
+  const browser=await chromium.launch({channel:'chrome'});
   t.after(()=>browser.close());
-  const page=await browser.newPage({viewport:{width:1440,height:1000}});
+  const page=await browser.newPage({viewport:{width:1440,height}});
+  const account={authUser:{id:'banner-sample'},customer:{id:0,nickname:'Sample Brand'},access:{canWriteConfig:true},channels:['dtc','amazon']};
+  const html=readFileSync(join(__dirname,'index.html'),'utf8')
+    .replace('<html lang="en">','<html lang="en" data-banner-mock="workspace">')
+    .replace('<head>','<head><base href="/brand-ui-assets/"><script id="brand-account" type="application/json">'+JSON.stringify(account)+'</script><script src="./banner-ai-mock.js"></script>');
+  await page.route(url=>url.origin===origin&&url.pathname.startsWith(banners),r=>r.fulfill({contentType:'text/html',body:html}));
+  await page.route('**/brand-ui-assets/banner-ai-mock.js',r=>r.fulfill({path:join(__dirname,'banner-ai-mock.js'),contentType:'text/javascript'}));
+  return page;
+}
+
+test('saved audience results scroll after five while search and actions stay visible', async t => {
+  const page=await audiencePage(t,1000);
   page.setDefaultTimeout(4000);
   await page.addInitScript(()=>{
     const rules={cardScope:'all',batchIds:[],filters:[],exclusions:[]};
@@ -65,13 +79,11 @@ test('saved audience results scroll after five while search and actions stay vis
   }
   await dialog.getByRole('radio',{name:'New audience 7',exact:true}).check();
   await apply.click();
-  await page.getByText('Based on New audience 7',{exact:true}).waitFor();
+  await page.getByRole('region',{name:'New audience 7',exact:true}).waitFor();
 });
 
 test('Banner audiences can be saved and reused without sharing draft edits', async t => {
-  const browser=await chromium.launch();
-  t.after(()=>browser.close());
-  const page=await browser.newPage({viewport:{width:1440,height:900}});
+  const page=await audiencePage(t,900);
   page.setDefaultTimeout(4500);
   const requests=[];
   await page.route('**/api/**',route=>{requests.push(route.request().url());return route.abort();});
@@ -110,11 +122,20 @@ test('Banner audiences can be saved and reused without sharing draft edits', asy
   await library.getByRole('button',{name:'Use audience',exact:true}).click();
   await summary.getByText('24',{exact:true}).waitFor();
   console.log('saved audience apply to matched magnets',Math.round(performance.now()-appliedAt),'ms');
-  assert.equal(await name.inputValue(),'Summer launch audience');
+  assert.equal(await name.count(),0);
+  const locked=page.getByRole('region',{name:'Blueberry fans',exact:true});
+  await locked.getByText(/Sample Batch B01/).waitFor();
+  const duplicate=page.getByRole('button',{name:'Duplicate audience',exact:true});
+  await duplicate.click();
   assert.ok(await page.getByRole('checkbox',{name:'Sample Batch B01',exact:true}).isChecked());
-  await page.getByText('Based on Blueberry fans',{exact:true}).waitFor();
 
-  const save=page.getByRole('button',{name:'Save audience',exact:true});
+  const pendingCopy=page.getByRole('alert').filter({hasText:'Save or cancel the audience copy first.'});
+  await page.getByRole('button',{name:'Save draft',exact:true}).click();
+  await pendingCopy.waitFor();
+  await page.getByRole('button',{name:'Cancel copy'}).click();
+  await pendingCopy.waitFor({state:'hidden'});
+  await duplicate.click();
+  const save=page.getByRole('button',{name:'Save as new audience',exact:true});
   await name.fill('');
   assert.ok(await save.isDisabled());
   await name.fill('Reusable blueberry audience');
@@ -130,23 +151,29 @@ test('Banner audiences can be saved and reused without sharing draft edits', asy
     };
   });
   await save.click();
-  assert.equal(await page.getByRole('dialog',{name:'Save audience',exact:true}).count(),0);
+  assert.equal(await page.getByRole('dialog',{name:'Save as new audience',exact:true}).count(),0);
   await page.getByText('Could not save audience.',{exact:true}).waitFor();
   const savingAt=performance.now();
   await save.click();
-  await page.getByText('Audience saved.',{exact:true}).waitFor();
+  await page.getByText('Audience saved to library. Select Save draft to apply it to this activity.',{exact:true}).waitFor();
   console.log('audience save to confirmation',Math.round(performance.now()-savingAt),'ms');
-  assert.equal(await name.inputValue(),'Reusable blueberry audience');
+  await page.getByRole('region',{name:'Reusable blueberry audience',exact:true}).waitFor();
+  assert.equal(await name.count(),0);
+  await duplicate.click();
+  await name.fill('Reusable lemon audience');
   await page.getByRole('checkbox',{name:'Lemon',exact:true}).check();
   await page.getByRole('checkbox',{name:'Blueberry',exact:true}).uncheck();
   await summary.getByText('12',{exact:true}).waitFor();
+  await save.click();
+  const lemon=page.getByRole('region',{name:'Reusable lemon audience',exact:true});
+  await lemon.getByRole('button',{name:'Duplicate audience'}).waitFor();
 
   await page.getByRole('button',{name:'Save draft',exact:true}).click();
   await page.waitForURL(/\/campaigns\/[\w-]+$/);
   const savedUrl=page.url();
   await page.goto(savedUrl+'?step=audience');
   await summary.getByText('12',{exact:true}).waitFor();
-  const opened=await name.evaluate(element=>new Promise(resolve=>requestAnimationFrame(()=>{
+  const opened=await lemon.evaluate(element=>new Promise(resolve=>requestAnimationFrame(()=>{
     const rect=element.getBoundingClientRect();
     resolve(rect.top>=0&&rect.bottom<=innerHeight?performance.now():Infinity);
   })));
@@ -157,7 +184,7 @@ test('Banner audiences can be saved and reused without sharing draft edits', asy
   await library.getByRole('radio',{name:'Reusable blueberry audience',exact:true}).check();
   await library.getByRole('button',{name:'Use audience',exact:true}).click();
   await summary.getByText('24',{exact:true}).waitFor();
-  await page.getByText('Based on Reusable blueberry audience',{exact:true}).waitFor();
+  await page.getByRole('region',{name:'Reusable blueberry audience',exact:true}).waitFor();
   await page.getByRole('combobox',{name:'Sales channel'}).selectOption('amazon');
   await page.goto(origin+banners+'/new?step=audience');
   await use.click();

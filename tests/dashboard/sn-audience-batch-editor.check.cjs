@@ -8,13 +8,18 @@ const {webcrypto} = require('node:crypto');
 test('registered audience starts with optional filters and edits its own batch range', () => {
   const actions = {};
   const H={h:String,channel:()=>'dtc',badge:()=>'',emptySelectOption:()=>'',render:()=>{},button:()=>'',action:(id,act)=>actions[id]=act};
-  const context={window:{Hub:H},crypto:webcrypto,document:{querySelector:()=>null,querySelectorAll:()=>[]},CSS:{escape:String}};
+  const hooks=[];
+  H.afterRender=fn=>hooks.push(fn);
+  H.choiceMenu=(label,...commands)=>'<div aria-label="'+label+'">'+commands.join('')+'</div>';
+  const context={window:{Hub:H},crypto:webcrypto,AbortController,setTimeout,clearTimeout,
+    document:{querySelector:()=>null,querySelectorAll:()=>[]},CSS:{escape:String}};
   vm.runInNewContext(readFileSync(join(__dirname,'../../docs/design/brand-hub-v1.1/audience-builder.js'),'utf8'),context);
   const draft={id:'new',audienceGroups:[]};
   const rows=['shopping_list_interest','price_preference','household_size','recipe_interest'].map(key=>({key,label:key,multiple:true,options:[]}));
+  let batchesLoading=false;
   const editor=context.window.createCampaignAudience({sample:{catalog:{filters:[]}},draft:()=>draft,setDraft:()=>{},
     active:()=>true,panel:(name,html)=>html,btn:()=>'',field:(name,html)=>html,select:()=>'',live:{enabled:()=>true,
-      catalog:()=>rows,batches:()=>[{id:'b1',label:'Batch 1'},{id:'b2',label:'Batch 2'}],products:()=>[],coupons:()=>[]}});
+      batchesLoading:()=>batchesLoading,batchStatus:()=>batchesLoading?'Loading batches…':'',catalog:()=>rows,batches:()=>batchesLoading?[]:[{id:'b1',label:'Batch 1'},{id:'b2',label:'Batch 2'}],products:()=>[],coupons:()=>[]}});
   editor.render(draft);
   const first=draft.audienceGroups[0];
   assert.equal(first.cardScope,'all');
@@ -39,4 +44,16 @@ test('registered audience starts with optional filters and edits its own batch r
   assert.deepEqual([...second.filters].map(clause=>clause.length),[2,1]);
   actions['ab-scope'](control('all'));
   assert.deepEqual([...second.batchIds],[]);
+  const missingId='c4427ab3-ba34-4778-8bb5-0d69f8f47a17';
+  Object.assign(second,{audienceId:'saved',cardScope:'batches',batchIds:['b1',missingId]});
+  batchesLoading=true;
+  let card=editor.render(draft);
+  assert.ok(!card.includes(missingId));
+  assert.match(card,/Loading batches…/);
+  batchesLoading=false;
+  card=editor.render(draft);
+  assert.ok(!card.includes(missingId));
+  assert.match(card,/Batch 1, Unavailable batch/);
+  assert.ok(hooks.length>0);
+  for(const hook of hooks)hook();
 });
