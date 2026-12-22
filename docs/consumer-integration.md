@@ -303,7 +303,7 @@ Amazon 不调用这个接口。
 
 DTC 的 `GET /api/consumer/cards/:sn/earn-surveys` 返回当前卡可答的普通问卷 `{surveys:[{id,title,questions,points}]}`。点问卷用同卡 `POST /earn-surveys/:surveyId` 传 `{operationId,answers}`。题目字段和四种答案对象与第 5 节一致。服务端重新校验品牌、渠道、排期、人群、重填间隔及答案，成功返回 `{state:"completed",points}`。同一提交重试返回既有结果。问卷提交后重新读取问卷和积分。Campaign 的「问卷＋自动发券」保留独立交付合同。
 
-2026-12-22 · D07 普通问卷自动发券（本机已验证，待部署）。自管 DTC 可只发券或同时发积分和券。符合条件的实体卡待答时不能从普通钱包提前领取对应券，其他卡沿用原资格。提交仍用 `POST /api/consumer/cards/:sn/earn-surveys/:surveyId`，成功响应不变，重新读取 `GET /api/consumer/cards/:sn/records` 查看券和积分，不需要第二次 claim。活动专属券可作为问卷奖励，积分门槛计入本次答题所得。同卡同券活动只发一次。首次应发但库存不足、券不可用或积分未达标时，服务端将 HC001 转为 HTTP 409，未保存答卷或积分。保留答案，满足条件后用原 operationId 重试。Toki、Amazon 及原 Campaign 专用提交流程保持不变。
+2026-12-22 · D07 普通问卷自动发券（2026-12-22 已上线，实际交卷发券仅在隔离数据库验证）。自管 DTC 可只发券或同时发积分和券。符合条件的实体卡待答时不能从普通钱包提前领取对应券，其他卡沿用原资格。提交仍用 `POST /api/consumer/cards/:sn/earn-surveys/:surveyId`，成功响应不变，重新读取 `GET /api/consumer/cards/:sn/records` 查看券和积分，不需要第二次 claim。活动专属券可作为问卷奖励，积分门槛计入本次答题所得。同卡同券活动只发一次。首次应发但库存不足、券不可用或积分未达标时，服务端将 HC001 转为 HTTP 409，未保存答卷或积分。保留答案，满足条件后用原 operationId 重试。Toki、Amazon 及原 Campaign 专用提交流程保持不变。
 
 账号任务按同卡 `GET /me` 的当前设备连接状态决定。已连接则收起；未连接点击打开账号面板，能力可用时由原 `GET /connect` 启动 Shopify，未配置回跳时面板显示状态。访客答卷独立可用。Earn points 不显示记忆游戏，不给账号连接承诺分值。
 

@@ -589,9 +589,9 @@ Shopify 导入候选表从 `fc_coupon_campaign` 读取折扣属性。已导入�
 
 唯一约束 `(customer_id, source, external_id)`。`channel` 必须和来源一致：`amazon` 来源只能是 Amazon 渠道，另外两个来源只能是 DTC。
 
-2026-12-22 · F09/F10 本地迁移 `20261222210000_hommio_coupon_operations.sql`，待部署。Shopify 的 status 独立显示。published_once 按 enabled、points/campaign 规则或已有 fc_coupon_assignment 回填，历史上关停且没有发放记录的直接券可能显示未发布。hommio_coupon_publication 防止旧编辑器重开归档券。管理员调用 POST /api/admin/coupons/archive 后由 hommio_archive_coupon 按品牌更新可写 DTC Shopify 券，保留 Shopify 折扣、码池和历史领取。hommio_active_coupon_campaigns 按已发布、当前有效的 hommio_campaign.sn_groups 中 experience.couponId 统计去重活动数，不计独立问卷。
+2026-12-22 · F09/F10 仓库迁移 `20261222210000_hommio_coupon_operations.sql`，生产已应用为 `20261222124555`。Shopify 的 status 独立显示。published_once 按 enabled、points/campaign 规则或已有 fc_coupon_assignment 回填，历史上关停且没有发放记录的直接券可能显示未发布。hommio_coupon_publication 防止旧编辑器重开归档券。管理员调用 POST /api/admin/coupons/archive 后由 hommio_archive_coupon 按品牌更新可写 DTC Shopify 券，保留 Shopify 折扣、码池和历史领取。hommio_active_coupon_campaigns 按已发布、当前有效的 hommio_campaign.sn_groups 中 experience.couponId 统计去重活动数，不计独立问卷。
 
-2026-12-22 · F09/F10 本地迁移 `20261222220000_hommio_retire_campaign_claim_rule.sql`，待部署。取代 20261222113000 的三种写入选项。POST /api/admin/coupons/claim-rule 和 hommio_set_coupon_claim_rule 只允许写入 direct 或 points。expected.mode 仍可为 campaign 或 NULL，便于并发检查。原数据、问卷奖励关联、消费者可领资格及已发码记录均不回填或删除。
+2026-12-22 · F09/F10 仓库迁移 `20261222220000_hommio_retire_campaign_claim_rule.sql`，生产已应用为 `20261222124557`。取代 20261222113000 的三种写入选项。POST /api/admin/coupons/claim-rule 和 hommio_set_coupon_claim_rule 只允许写入 direct 或 points。expected.mode 仍可为 campaign 或 NULL，便于并发检查。原数据、问卷奖励关联、消费者可领资格及已发码记录均不回填或删除。
 
 ### 手动刷新 Shopify 优惠券
 
@@ -672,7 +672,7 @@ Amazon 券上的 ASIN。一张券可以有多个。Shopify 和 Toki 不写。
 
 正式 DTC Survey 编辑器把每次积分和每卡总积分上限作为 `points` 与 `maxPoints` 交给现有问卷保存接口。未填写仍保存 `null`，明确填写的 0 保持为 0。已发布及有正式答卷的记录继续由生命周期和修订检查保护。
 
-2026-12-22 · D07 本地迁移 `20261222210000_hommio_coupon_operations.sql`，待部署。hommio_change_reward_survey 沿用原创建键、修订和问卷编辑约束，复制保留券。保存遗漏 rewardCouponId 时保留原值，显式 null 清除。校验当前品牌、DTC、非 Toki、券及码池可用性。按 customer_id、reward_coupon_id 建部分索引。
+2026-12-22 · D07 仓库迁移 `20261222210000_hommio_coupon_operations.sql`，生产已应用为 `20261222124555`。hommio_change_reward_survey 沿用原创建键、修订和问卷编辑约束，复制保留券。保存遗漏 rewardCouponId 时保留原值，显式 null 清除。校验当前品牌、DTC、非 Toki、券及码池可用性。按 customer_id、reward_coupon_id 建部分索引。
 
 正式 complete_survey 事件写入后，hommio_issue_survey_reward 核对同卡、同卷、同 submission_id 的答卷。hommio_coupon_candidates 对本卡待答的奖励券屏蔽普通领取。答卷触发的 hommio_issue_coupon 可使用活动专属券，保留门槛、库存、限额和锁，按 magnet_id 与品牌券活动去重。已有分配不再发码。首次应发未发时抛 HC001，答卷、积分、事件和分配一起回滚。归档正在使用的奖励券会阻止尚未领奖的卡交卷，须先更换奖励或恢复并重新开放领取。新内部 RPC 仅服务角色执行，消费者端原可领清单与领取 RPC 签名不变。
 

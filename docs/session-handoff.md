@@ -418,3 +418,8 @@ Brand Hub 生产 18519 hommio-hub-banners-1221-2202，前版 hommio-hub-domains-
 
 - 2026-12-22 · F10 / H06b Quikr 具体动作优先级本机修复。登记卡文字和最终语音新增确定性 `POST /quikr?view=actions`，命中直接显示品牌 `link:` 结果，未命中继续原分类。后端 73/73，消费者 Quikr Node 133/133，两仓类型通过。浏览器自动审核超时，新增 Chrome 用例待实跑；未部署。后续获准发布时先 Brand Hub 后消费者，保留原搜索归因、原件与独立分析合同。[当前流程](intelligence/quikr-live-flow.md#2026-12-22--当前代码流程与技术)
 - F10 合并复验。消费者端合并 886e0a8 后，后端 Quikr 73/73、消费者 Quikr 与预览 Node 135/135、两仓类型检查通过。Chrome 受控卡 4/4，文字命中九项订阅及品牌自定义动作时直接显示对应链接且不调用意图模型，未命中回退通用入口，最终语音取消命中后停留在 Quikr。生产待验。
+
+### 2026-12-22 · Coupon 9621b6f 已上线
+
+- main 仅提交本次优惠券增量。EC2 沿用前版已上线的登录、Toki 等改动，部署清单 /srv/hommio-releases/hub-coupon-9621b6f-1222-r1/manifest.sha256。后台 hommio-hub-coupon-9621b6f（18558），登记卡 API hommio-card-coupon-9621b6f（18556），消费者 Web 仍为 18555。生产迁移 20261222124555、20261222124557 已生效，无需重复执行。
+- 应用回退参考 /etc/caddy/Caddyfile.before-coupon-9621b6f。先核对路由差异和已配置的问卷奖励，确保后台定时任务单实例，按需用无任务过渡服务，启动并验旧后台 hommio-hub-quikr-1222-r1（18554），复核旧卡 API hommio-card-quikr-1222-r1（18552），仅回切对应上游。保留数据库和历史领取数据，旧页面的 campaign 保存请求仍会被拒绝。
