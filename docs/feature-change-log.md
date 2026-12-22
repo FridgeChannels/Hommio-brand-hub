@@ -6963,3 +6963,85 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - F04 实际状态。832、833 线上均无回执，832 两渠道均关闭。833 管理员用 Chrome 在 4180 只读复测，协议可签，1440、1073、809 宽度均可见默认未勾选声明、下载及禁用中的开通按钮。未替品牌签署。线上旧版 833 可签但确认框位于长文末尾，832 实际浏览器情况待验证。本轮仅本机修复，未发布。
 - F04 发布。按用户要求只上线协议弹窗和只读提示。已核对 18522 线上 Community 与本地存在独立的角色判断差异，以当前线上版为基线保留其权限行为。
 - F04 发布完成。实际发布包经 Chrome 受控回归 4/4 通过，809、1280、1920、1152（150%）首次/切回分别 266/64、159/57、149/64、136/64 ms。正式域名两个静态资源逐字节一致，833 只读复验三种宽度通过，未提交签署。线上冷开 Discovery 的 Review agreement 耗时 4927 ms，仍超 1 秒，线上切回本轮未复测。保留 832 实际账号复验。详见 docs/community/operations.md。
+
+### 2026-12-22 · F07 More 商品集刷新提示与 D08 Community 版本核对
+
+- 开工。按 VOLTERRA 页面批注，修订 12 月 9 日「For You 单选商品集」的授权提示。保留已同步选项，检查实时读取失败原因，避免承诺重连会增加集合。沿用 12 月 21 日合入约定，用户明确指定 Community 以 4df681b09346ed6fc24af23320045754e93092ff 为准。
+- 范围。已更新开发清单及本版范围。比对 4df681b 与当前工作区，Community 相关文件没有差异。沿用原有设置链接和失败标志，首屏无须新增查询。
+- 只读排查。VOLTERRA 的 DTC Community 开关为关闭。Shopify 已绑定且含商品权限，核验时可直接读取 5 个集合，按原规则可选 4 个，含已选 VOLTERRA Featured Flavors。当前访问和续期凭据均在有效期内，本机 OAuth 应用与签发应用不一致。按 src/shopify/admin-token.ts，本机到达续期窗口时会拒绝代为续期。历史报错无单次明细，不能据此断言当次失败原因。
+- 失败测试。修改 tests/dashboard/shopify-collection-picker.test.ts 的业务文案断言并保留改选、写入和回显检查。npm test -- tests/dashboard/shopify-collection-picker.test.ts 仍返回旧文案。docs/design/brand-hub-v1.1/featured-products.check.cjs 新增浏览器检查，node --test --test-name-pattern='Shopify refresh errors' 找不到 Check Shopify connection，均按预期失败。
+- 实现。featured-products.js 使用既有浅色提示样式，将刷新失败原因和 Check Shopify connection 放在同一提示区。仅在有已同步选项时说明其来源。未修改服务端授权、Community、UTM 或商品集选择流程。
+- 回归。npm test -- tests/dashboard/shopify-collection-picker.test.ts tests/dashboard/live-community.test.ts tests/dashboard/admin-community.test.ts 共 37 项通过。node --test 对 featured-products.check.cjs 和 repurchase.check.cjs 定向执行 5 项通过。Chromium 在 809、1280、1920 px 与 1150 px / 150% 验证提示无横向溢出，实点进入 Shopify 设置并切回，覆盖无快照及网络错误重试。受控的已选集合直达与侧栏切入分别为 87 和 65 ms。Community 授权前后过关，4180 实际提供的 community.js、community-amazon.js、community.css 均与指定提交一致。npm run typecheck、node --check 和 git diff --check 通过。
+- 实操。4180 内置浏览器 VOLTERRA Sparkling DTC，直达 More 看到已选 VOLTERRA Featured Flavors 为 514 ms，从 Community 侧栏切回为 808 ms，均含浏览器控制开销。后台实时刷新完成后下拉有 4 项，选中值未变。Community 实际显示 Awaiting written authorization。按本机应用匹配结果在隔离进程模拟令牌，剩余 90 秒时可读，剩余 30 秒时触发续期授权错误，模拟过程未请求 Shopify。原失败请求未留具体原因。未调整本机凭据、真实授权、店铺数据或远程代码。
+
+### 2026-12-22 · F06/D19 Shopify 店铺地址与链接域名展示
+
+- 开工。按品牌后台设置页批注与用户确认的方案，修订 12 月 21 日 F06/D19 的三个字段名称、顺序和说明。品牌应能区分顾客访问地址、Shopify 系统域名及店铺链接可用的域名，避免误认为要填表或红色标签代表失败。保留自动同步和手动复核。
+- 规格核对。开发清单和本版范围已登记。settings-native.js 继续复用并行读取的店铺配置与 verified-domains，保留 Quikr 入口、延迟返回隔离和手动复核动作。定向测试覆盖 integration-cta、settings-native 及 quikr-destinations。
+- 失败测试。更新 integration-cta.check.cjs、quikr-destinations.check.cjs、settings-native.check.cjs 的展示预期，保留原有接口、只读、刷新、解绑、焦点与宽度检查。node --test 定向跑 Shopify domains 和 DTC link validation，两项均在旧页面失败，分别缺少商城链接和更名后的域名分组。
+- 展示实现。settings-native.js 将 DTC 的两个只读输入改为上下排列的网址和系统域名，去除授权标记旁的重复域名，已核实的 HTTPS 主网址在新标签打开。链接域名列表增加用途、自动同步说明及 Refresh from Shopify。insights.css 用分隔线、绿色对勾替代原有强调色标签。无新增请求或后端变动。
+- 受控验证。node --test 定向运行 integration-cta.check.cjs 和 quikr-destinations.check.cjs 共 5 项通过。4180 Chromium 中实点打开新标签、刷新未验证域名、确认刷新结果、模拟解除后清空、只读限制和 Quikr 定位。809、1280、1920、1152 px（最后一档 1.5 倍像素密度）的已验证网址直达／切入为 190/103、122/139、133/146、152/137 ms。Quikr 域名直达／切入 104/131 ms，1150 px 缩放 150% 无横向溢出。npm run typecheck、node --check 和 git diff --check 通过。HUB_LIVE_ORIGIN=http://127.0.0.1:4180 node docs/design/brand-hub-v1.1/settings-native.check.cjs 仍在前置 Brand identity 的 Open preview 超时，历史基线见本日志先前记录。未修改其他页面或绕过断言。
+- 实际页面。4180 内置浏览器 VOLTERRA Sparkling，核对商城链接 https://shop.hommio.ai、系统域名、两条验证域名及刷新按钮。直接导航至链接可见 765 ms，另一次重载含读取整页 1019 ms。从 Integrations 的 Shopify settings 点击至链接可见为 1038 和 1335 ms，含浏览器控制开销，真实切入未达一秒目标。按用户限定不调整请求和同步逻辑。未在真实店铺上执行刷新、解绑等写操作。
+
+### 2026-12-22 · S06 DTC Setup Checklist 必须连接 Klaviyo
+
+- 开工。用户要求把 Klaviyo 从 Optional features 改为必填，明确关联品牌使用 Klaviyo 基础配置及回传消费者使用数据的用途。取代 12 月 21 日「已购磁贴基础复购」中 Klaviyo 可选的决定，其他选项不变。
+- 决定。核对 setup-checklist.js、setup-checklist-live.ts 和 repurchase-readiness.ts。已有 Integrations 连接状态可复用。清单完成与消费者体验分别判断，避免误拦实卡。现有写权限只向指定工作区请求，本次说明回传前提，不把已绑定显示为已回传。已更新开发清单及本版范围。
+- 失败测试。npm test -- tests/dashboard/repurchase.test.ts tests/dashboard/repurchase-api.test.ts 三项失败，旧结果只有 10 项，断连仍可报完成且没有 Klaviyo。浏览器断言先碰到平台图标导致的 innerText 换行，改用完整 textContent 同时核对名称和状态后重跑，1280 px 旧清单未标 Required 且只有 Review。保留所有原流程检查。
+- 实现。setup-checklist-live.ts 与已有检查并行读取登录品牌的 Klaviyo 状态，Amazon 和批次体验单查不新增请求。repurchase-readiness.ts 把 Klaviyo 加入 DTC 的 11 项清单，不改变体验版本和卡片检查条件。setup-checklist.js 更新必填分组、授权说明、账户操作及可选项。Analytics 使用相同进度。
+- 初验及性能失败。39 项 Vitest、3 项浏览器和类型检查通过。4180 VOLTERRA DTC 看到 9/11，清单待连接 Klaviyo 与确认实卡，Analytics 一致。实点下一步后通过 Connect 打开设置，未发起授权。实际 Klaviyo 状态等待全量结果，直达／切入 2505/2326 ms。扩展 repurchase-api 分段读取测试，保留品牌独立返回断言，增加登记卡读取结束前发出真实连接结果的断言，当前实现失败。
+- 分段显示。setup-checklist-live.ts 在读取连接后先输出状态，setup-checklist.js 合并先后到达的品牌名和状态，避免等待登记卡和购买链接。首次复测约 1.17 秒。发现入口未加载已有的 first-resource-read.js。扩展 brand-workspace-entry.test.ts 后，npm test -- tests/dashboard/brand-workspace-entry.test.ts -t 'first resource read' 对清单失败，缺少 takeInitialBrandRead。serve-static.ts 已把清单加入提前读取范围，复用原始请求，保留 setup_context 排除条件。
+- 回归。npm test -- tests/dashboard/{repurchase,repurchase-api,repurchase-home,setup-checklist,setup-status-api,integration-status,brand-workspace-entry}.test.ts 七份相关测试通过。npm run typecheck、node --check docs/design/brand-hub-v1.1/setup-checklist.js 和 git diff --check 通过。node --test --test-name-pattern='repurchase workflows at' docs/design/brand-hub-v1.1/repurchase.check.cjs 三项通过。模拟已连接、未连接和只读，检查进度、连接入口、预览和样卡。809 px 缩放 125%、1280、1920 px 的清单品牌名直达／Analytics 切入分别为 132/81、99/116、82/116 ms，无页面横向溢出。
+- 实际页面。4180 内置浏览器 VOLTERRA Sparkling DTC。直达品牌名／Klaviyo 未连接 328/311 ms，鼠标已移到 Open Checklist 后从点击计时 368/365 ms，回车进入 370/315 ms。计入移动鼠标的一次为 1133/1053 ms。服务重启后首次重载为 776/1423 ms，真实环境未稳定在 1 秒内。全量进度 9/11，Store setup 必填 4/5。点击 Connect 到 Klaviyo settings，未执行真实授权或发送事件。真实已连接账号待验。
+
+### 2026-12-22 · S06 移除 Setup 两项人工确认
+
+- 开工。用户在 Setup Checklist 标记删除 Consumer preview 和 Sample card。取代 12 月 21 日「已购磁贴基础复购」以及 12 月 22 日「DTC Setup Checklist 必须连接 Klaviyo」中保留人工确认的决定。保留独立预览、卡片登记、链接检查和 DTC Klaviyo 必填。
+- 规格。开发清单及本版范围已登记。两渠道共用 repurchaseReadiness，改为自动判定，DTC 9 项、Amazon 7 项。按新规格将旧人工确认的测试改为验证无需确认即可完成、旧请求不能写入和链接变化仍会触发校验。
+- 失败测试。npm test -- tests/dashboard/repurchase.test.ts tests/dashboard/repurchase-api.test.ts 四项失败，旧计算依赖人工记录，接口仍返回 11 项。node --test --test-name-pattern='1280' docs/design/brand-hub-v1.1/repurchase.check.cjs 在九项就绪时仍显示已做预览和实卡测试的旧文案。
+- 实现。repurchase-readiness.ts 从任务及完成度中移除两项。setup-checklist-live.ts 和 setup-progress.repo.ts 停用确认请求与记录读写，未删除历史数据，已同步 hommio-schema.md。setup-checklist.js 移除确认按钮及提交处理，更正完成及待登记说明，保留购买链接的 Preview 入口和域名重试。
+- 验收。npm test -- tests/dashboard/{repurchase,repurchase-api,repurchase-home,setup-checklist,setup-status-api,integration-status}.test.ts 共 39 项，npm run typecheck、node --check docs/design/brand-hub-v1.1/setup-checklist.js 和 git diff --check 均通过。node --test --test-name-pattern='repurchase workflows at' docs/design/brand-hub-v1.1/repurchase.check.cjs 三项通过，受控数据 809 px 缩放 125%、1280、1920 px 的品牌名直达／切入分别为 82/80、98/115、115/116 ms，覆盖缺配置、九项自动完成和只读用户。
+- 真实验收。4180 内置浏览器，VOLTERRA Sparkling DTC。清单直达品牌名及 Klaviyo 状态 405/350 ms，从 Analytics 点 Open Checklist 后 312/304 ms。清单及刷新结果 8/9，Customer experience 4/4，Analytics 仅余 Klaviyo，未见预览或实卡确认。独立 Preview 入口可打开，消费者视图在侧栏进入、重试及直接重载均等待 10 秒后报 The consumer application could not connect。profile-preview.js 等待消费者端就绪消息的流程未改动，不经过清单确认接口。本次未修改独立预览或消费者应用，真实预览内容仍待验证。Amazon 仅验证计算规则。
+
+### 2026-12-22 · S06 未连接的 Klaviyo 按钮
+
+- 开工。用户截图显示 Klaviyo 为 Not connected 时按钮仍是 Review，要求明确去连接。复核同日 Klaviyo 必填和移除人工确认记录。现有测试只按无障碍名称找按钮，未核对用户可见文字。界面缺少 action 时会回退到 Review。
+- 规格。已同步开发清单和本版范围。沿用英文界面和现有设置入口，前端补齐可见文案及未提供 action 的未连接显示，保持只读权限。
+- 失败测试。node --test --test-name-pattern='1280' docs/design/brand-hub-v1.1/repurchase.check.cjs 在模拟只返回 Not connected 状态时复现 Review，预期 Connect Klaviyo。测试同时核对有 action 时的实际文字、焦点、跳转、边界和已连接及只读分支。
+- 实现。setup-checklist.js 对未连接且有权限的 Klaviyo 行显示带平台图标的 Connect Klaviyo，使用已有 link 与设置地址。无 action 时也能依据状态识别。其他操作和授权流程未更改。
+- 验收。node --test --test-name-pattern='repurchase workflows at' docs/design/brand-hub-v1.1/repurchase.check.cjs 三项通过，809 px 缩放 125%、1280、1920 px 的未连接按钮均可见且可聚焦，已连接与只读仍显示 Review。node --check docs/design/brand-hub-v1.1/setup-checklist.js 和 git diff --check 通过。
+- 实际页面。4180 VOLTERRA Sparkling DTC。打开的标签刷新前显示 Connect，与截图的 Review 不同。重载和从 Analytics 点击进入后，Not connected 分别 636/667 ms 可见。两次完整行均显示 Connect Klaviyo。实点 Next step 聚焦、点击进入 Klaviyo settings，后退后仍为 8/9 和 Connect Klaviyo。未执行 OAuth。
+
+### 2026-12-22 · F04 Community 协议入口按钮
+
+- 开工。按用户标注，仅调整未开通 Community 的 Review agreement 按钮。已查 12 月 21 日自助协议和 12 月 22 日 F04 验收记录，保留勾选、授权、凭证和只读限制。
+- 规格。已更新开发清单和本版范围。核对全局 hub.css、tokens.css 和 community.css。原入口已使用 Hub.button 主按钮，受模块内 44 px 最小高度影响。限定为本入口恢复全局尺寸，并以说明框右边缘为对齐基准。
+- 失败测试。community-live-workspace.check.cjs 为 DTC、Amazon 新增对齐和标准尺寸检查。定向 node --test 首次两项失败，实际高度均 44 px，说明框到按钮右边的距离分别为 375、566 px。只读测试通过。
+- 实现。community.css 只调整开通面板的主按钮，采用全局 --button-size、内容宽度、顶部标准间距和起始侧自动外边距，保留全局按钮样式与事件。
+- 受控验收。node --test --test-name-pattern='Community Agreement|Hosted Amazon Community shows empty' docs/design/brand-hub-v1.1/community-live-workspace.check.cjs 三项通过，覆盖双渠道、只读、弹窗开关及模拟签署。809、1280、1920、1152 px（最后一档 150%）直达／切入未开通按钮分别为 104/49、107/48、110/48、110/65 ms。按钮 28 px 高，右侧差值 0，页面无横向溢出。git diff --check 通过。
+- 实际页面。4180 VOLTERRA Sparkling DTC。直接导航 Review agreement 可见 649 ms，从 Content Library 点 Discovery 并确认路由切换后 349 ms。已有标签首次重载为 2508 ms，超过 1 秒，未更改读取逻辑。实测按钮高 28 px、上方间距 16 px、右边缘与提示框一致。可打开原协议并用 Close、Escape 关闭，实际品牌只提供查看和下载，未签署或开通。
+
+### 2026-12-22 · F14 / D07 / S06 · DTC Campaign 发布前连接 Klaviyo
+
+- 开工。按用户确认的交互，首次及以后发布、排期、恢复均检查，包括 All customers。保留 Default Banner、草稿、已生效活动、消费者复购和 Amazon。用户在并行实现行为回传，本次不改事件、画像写入、权限申请或授权范围。
+- 规格。已更新开发清单和本版范围。核对 12 月 22 日清单、F14 默认图及 Survey 生命周期。编辑器的保存并发布与列表状态变化走不同请求，统一依登录品牌校验，仅读授权结果。远程配置和真实活动不作为测试写入目标。
+- 服务端失败测试。npm test -- tests/dashboard/campaign-publishing.test.ts 8 项中 7 项失败。未授权仍能写入发布及排期，恢复缺少统一校验，授权状态没有区分缺写权限和刷新结果。正常草稿等不依赖授权的路径通过。
+- 服务端校验。campaign-publishing.ts 仅对当前品牌检查已授予权限，过期沿用 ensureKlaviyoAccessToken，不改该文件。admin-integration-status.ts 提供仅返回状态的查询。admin-campaigns、admin-campaigns-live、admin-surveys 在真实写入前统一拦截。既有已发布场景在缺少授权数据时按新规格拦截，给原测试补有效授权数据保留原断言，43 项通过。
+- 计划复核。增加排期数量及开跑检查测试，先因缺模块失败。campaign-launches.ts 上线进程按 15 秒轮询，开跑前一分钟内核对状态，按品牌、渠道、版本及未来时间限制更新。仅生产启动定时检查，授权解除后也检查该品牌近期计划。9 项通过，类型检查通过。数据库或进程持续离线时存在错过窗口风险。
+- 浏览器失败测试。node --test --test-name-pattern='prompt.*809' docs/design/brand-hub-v1.1/campaign-publishing.check.cjs 在未连接的 Banner 列表找不到 Connect Klaviyo。另覆盖同页授权返回、列表确认、编辑保存失败和授权取消。
+- 页面交互。campaign-publishing.js 复用现有授权入口，绑定当前账户、工作区和 DTC，十分钟内恢复原位置。magnets.js、resources.js 用原保存函数，成功后才发起授权。授权后重新读权限、检查版本、等待手动确认。audience-builder.js 在缺连接时保留全员，settings-native.js 显示解绑影响和数量，setup-checklist.js 解释复购和活动区别。
+- 浏览器回归。模拟回跳最初的 HTTP 重定向跳过了测试页拦截，改为提供商模拟页面跳转。修正新建问卷无步骤值时误进第 0 步。现有 Banner、清单和问卷测试通过。补充服务端回归发现已排期的问卷可能使用草稿参数保留排期，原返回 200。admin-surveys.ts 对编辑已有排期加查原记录，保护普通草稿路径。15 组 157 项通过，类型检查通过。
+- 真实本地工作区只读核验。VOLTERRA Sparkling 的清单 8/9 显示已可复购及连接原因。Banner 有 Default Banner 和一条 Scheduled，Survey 有两条 Draft。打开已存问卷确认同时有 Save draft 和 Connect Klaviyo。未授权、未保存、未变更线上投放。
+- 排期提醒测试先因列表未说明暂停影响失败。campaign-publishing.js 加入当前列表的排期数量、失去授权会暂停及重新连接后手动恢复的提示，编辑未开始问卷前说明可以先撤回排期。hub.css 复用全局间距。首次检查中显示检查状态，尚未得到授权结果时点击发布不会直接发起 OAuth。新增测试也覆盖换品牌不返回原活动、新问卷授权后回到第 3 步和 Banner 受众页取消后返回。库表读写见 hommio-schema.md。
+- 定向验收。npm test -- tests/dashboard/{campaign-publishing,live-campaigns-read,admin-survey-save,audience-builder,repurchase,repurchase-api,repurchase-home,setup-checklist,setup-status-api,integration-status,settings-provider-config,klaviyo-local-authorization,klaviyo-general,klaviyo-oauth-app,brand-workspace-entry}.test.ts 通过 157 项。npm run typecheck、改动的 JS 文件 node --check、git diff --check 通过。
+- 4180 受控 Chromium。node --test campaign-publishing.check.cjs 共 13 项通过。HUB_CHROME_CHANNEL=chromium node --test --test-concurrency=1 定向执行 banner-creative、survey-union、repurchase 共 12 项通过。integration-cta 的 Integration cards show 和 Restricted users 两项及单独复测 Disconnect warning 通过。覆盖解绑取消、读取数量失败、拒绝及重试，授权由本地夹具模拟。HUB_LIVE_ORIGIN=http://127.0.0.1:4180 node settings-native.check.cjs 在 Brand identity 既有 Open preview 定位处超时，与此前 F06/D19 记录相同，未改该断言。
+- 耗时。受控 Banner 直达 809、1152（150%）、1920 px 首条草稿标题 193、115、125 ms，切入 Survey 标题 60、59、64 ms。Survey 直达 118 ms，切入 Banner 53 ms。清单已存品牌名直达 115–132 ms、Analytics 切入 114–115 ms。Survey 草稿名直达 181 ms、切入 89 ms，Banner 审核直达及切入均低于 1 秒。集成卡状态直达 113 ms、切入 48 ms（1194 px）。
+- 本地真实 DTC 只读。清单 Not connected 直达 420 ms、Banner 首行 Default Banner 直达 706–710 ms、Survey 首条草稿标题直达 684 ms。常规侧栏切入 Banner、Survey 分别 58、474 ms。窄窗自动化从调用点击至可见清单 1027–1036 ms、Survey 1506 ms，包含工具操作耗时，清单其中一次点击命令占 724 ms。改用键盘激活对照为 329、848 ms。未断言真实环境各窗口均稳定在 1 秒内。确认真实一条未来 Banner 的暂停提示。未操作真实 Klaviyo OAuth、解绑、发布、回传或生产定时任务。
+
+### 2026-12-22 · S06 Setup Checklist 整页留白
+- 需求。用户标注未连接的 Klaviyo 在点击 Next step 后背景贴着文字、状态及卡片底部，要求全页统一间距。核对同日清单与 Campaign 记录，保留连接、焦点跳转、进度、权限与复购判断。现有 operations.css 只给列表容器水平内距，聚焦行左右为零，末行没有外部留白。
+- 规格。按 04-spacing-layout.md 和 11-feedback-guidelines.md 复用卡片与间距变量。重点检查 689 × 745 窗口和缩放、桌面、大屏下的首行、中间行、末行及按钮换行。录入 development-list.md 与 this-version.md。
+- 失败测试。repurchase.check.cjs 增加页面布局测量。node --test --test-name-pattern='Setup checklist aligns' repurchase.check.cjs 在 689 × 745 点击 Next step 后如期失败，最小行内距为 0px。
+- 布局。operations.css 把 20px 内容边距分为列表外侧 8px 和行内 12px。高亮使用全局圆角，聚焦时相邻分隔线让出边界。按卡片实际宽度排列状态和按钮。setup-checklist.js 为各分区和进度操作行加入布局类，进度与下一步改用可换行的间距，移除两者间的装饰分隔点。无数据或交互改动。定向测试在 5 种窗口和缩放组合通过。
+- 验收。node --test repurchase.check.cjs 5/5、node --check setup-checklist.js、git diff --check 通过。4180 受控 Chromium 在 689 × 745、809（125%）、1152（150%）、1280、1920 px 看到当前 Klaviyo 状态，直达分别 81、82、82、147、82 ms，Analytics 点击切入 131、115、132、115、115 ms。另测品牌名直达 82–115 ms、切入 81–115 ms。各卡片对齐，焦点切换行高不变，没有横向溢出。
+- 真实工作区。VOLTERRA Sparkling 显示 8/9，在 1280 和 689 × 745 实点 Next step，焦点到 Connect Klaviyo。高亮左右和底部实测 8px，长文案与右侧标签留白，底部可选功能可换行。未发起授权或改动数据。

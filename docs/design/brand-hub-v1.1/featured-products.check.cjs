@@ -59,6 +59,64 @@ test('Product list stays white while the saved rule is unavailable', async t => 
   }
 });
 
+test('Shopify refresh errors describe the available collections and link to connection settings', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(3500);
+    const html = (await readFile(join(__dirname, 'index.html'), 'utf8')).replace('<head>', '<head><base href="/brand-ui-assets/">');
+    let saved = picker(featured.id);
+    let failure = 'authorization';
+    await page.route(origin + '/brand/**', route => route.fulfill({ contentType: 'text/html', body: html }));
+    await page.route(origin + '/api/**', route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/api/auth/me') return route.fulfill({ json: { customer: { nickname: 'QA Store' }, access: { canWriteConfig: true } } });
+      if (url.pathname === '/api/brand/identity') return route.fulfill({ json: { brand: { brandName: 'QA Store' } } });
+      if (url.pathname !== '/api/admin/for-you') return route.fulfill({ json: {} });
+      if (!url.searchParams.has('options')) return route.fulfill({ json: saved });
+      if (failure) return route.fulfill({ status: 502, json: { reconnectRequired: failure === 'authorization', error: 'Could not load collections.' } });
+      return route.fulfill({ json: { connected: true, options: [favorites] } });
+    });
+    const panel = page.getByRole('region', { name: 'Product list' });
+    const pickerControl = panel.getByRole('combobox');
+    const check = panel.getByRole('link', { name: 'Check Shopify connection', exact: true });
+    const warning = panel.getByRole('alert');
+    await page.goto(origin + settingsPath);
+    await check.waitFor();
+    assert.match(await warning.innerText(), /Showing previously synced collections\. We couldn't refresh your Shopify collections\./);
+    assert.equal(await pickerControl.inputValue(), featured.id);
+    assert.ok(await pickerControl.isEnabled());
+    for (const [width, zoom] of [[809, 1], [1280, 1], [1920, 1], [1150, 1.5]]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await panel.evaluate((el, scale) => {
+        document.documentElement.style.zoom = scale;
+        return el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth;
+      }, zoom), `Refresh notice overflow at ${width}px with ${zoom}× zoom`);
+    }
+    await check.click();
+    await page.waitForURL(origin + '/brand/settings/integrations/shopify');
+    saved = { ...picker(null), collections: [] };
+    await page.getByRole('link', { name: 'More QA Store', exact: true }).click();
+    await check.waitFor();
+    assert.match(await warning.innerText(), /We couldn't refresh your Shopify collections\./);
+    assert.doesNotMatch(await warning.innerText(), /previously synced|Reconnect|load more/i);
+    assert.ok(await pickerControl.isDisabled());
+    failure = 'network';
+    await page.reload();
+    const retry = panel.getByRole('button', { name: 'Try again' });
+    await retry.waitFor();
+    assert.equal(await check.count(), 0);
+    failure = null;
+    await retry.click();
+    await pickerControl.locator('option[value="' + favorites.id + '"]').waitFor({ state: 'attached' });
+    assert.ok(await pickerControl.isEnabled());
+    assert.equal(await warning.count(), 0);
+    assert.equal(await retry.count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('Shopify collections live in For You settings and preview the More section', async () => {
   const browser = await chromium.launch({ channel: process.env.HUB_BROWSER_CHANNEL || 'chrome' });
   try {

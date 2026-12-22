@@ -1,3 +1,4 @@
+import { reviewScheduledLaunches } from "../services/campaign-launches.js";
 import { isProviderSetupReturn, redirectToProviderPage } from "./brand-oauth-return.js";
 import { requestKlaviyoDirectorySync } from "../klaviyo/segment-sync.js";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -265,6 +266,7 @@ export async function handleKlaviyoOAuthDisconnect(
     await assertRequestCanWriteConfig(req, res);
     const customerId = await getRequestCustomerId(req, res);
     const config = await disconnectKlaviyoAuthorization(customerId);
+    await reviewScheduledLaunches(customerId).catch(()=>console.warn("Pending campaign starts need a retry."));
     json(res, 200, config);
   } catch (err) {
     const status = err instanceof AuthError ? 401 : 400;

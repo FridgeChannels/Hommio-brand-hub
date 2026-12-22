@@ -34,6 +34,7 @@ test('duplicate Audience Name links back to the conflicting field on Banner save
   await page.route('**/brand/**', route=>route.fulfill({contentType:'text/html',body:html}));
   await page.route('**/api/**', route=>{
     const request=route.request(), path=new URL(request.url()).pathname;
+    if(path==='/api/admin/integration-status'&&new URL(route.request().url()).searchParams.get('view')==='publishing')return route.fulfill({json:{status:'connected'}});
     if(path==='/api/auth/me')return route.fulfill({json:account});
     if(path.endsWith('/audience/preview'))return route.fulfill({json:audienceSummary});
     if(path.endsWith('/audience'))return route.fulfill({json:{batches:[],filters:[]}});
@@ -96,6 +97,7 @@ test('Manage publishes a saved Banner draft from its list after confirmation', a
       '<script src="./workspace-context.js"></script>',`<script id="brand-account" type="application/json">${JSON.stringify(account())}</script>$&`)}));
     await page.route('**/api/**', route=>{
       const request=route.request(), url=new URL(request.url());
+      if(url.pathname==='/api/admin/integration-status'&&new URL(route.request().url()).searchParams.get('view')==='publishing')return route.fulfill({json:{status:'connected'}});
       if(url.pathname==='/api/auth/me')return route.fulfill({json:account()});
       if(url.pathname!=='/api/admin/campaigns')return route.fulfill({json:{}});
       const channel=url.searchParams.get('channel');
@@ -377,6 +379,7 @@ test('Creative lets an imported product without a purchase URL reach Review', as
     await page.route('**/api/**', async route=>{
       const request=route.request();
       const path=new URL(request.url()).pathname;
+      if(path==='/api/admin/integration-status'&&new URL(route.request().url()).searchParams.get('view')==='publishing')return route.fulfill({json:{status:'connected'}});
       if(path==='/api/auth/me')return route.fulfill({json:{customer:{id:824},access:{canWriteConfig:true}}});
       if(path.endsWith('/banner-products'))return route.fulfill({json:{products}});
       if(path.endsWith('/banner-page'))return route.fulfill({json:{page:{title:product.title,url:null}}});
@@ -507,6 +510,7 @@ test('Creative previews saved and cropped covers and publishes only the confirme
     await page.route('**/creative-test-asset.png',route=>route.fulfill({contentType:'image/png',body:Buffer.from(image.split(',')[1],'base64')}));
     await page.route('**/api/**', async route=>{
       const path=new URL(route.request().url()).pathname;
+      if(path==='/api/admin/integration-status'&&new URL(route.request().url()).searchParams.get('view')==='publishing')return route.fulfill({json:{status:'connected'}});
       if(path==='/api/auth/me')return route.fulfill({json:{customer:{id:824},access:{canWriteConfig:true}}});
       if(path.endsWith('/banner-page'))return route.fulfill({json:{page:{title:'Vanilla Bar',url:'https://example.com/vanilla'}}});
       if(path.endsWith('/banner-products'))return route.fulfill({json:{products:[{id:productId,title:'Vanilla Bar',image_url:image},{id:oldProductId,title:'Existing Bar',image_url:oldImage}]}});
@@ -748,6 +752,7 @@ test('activity banner carries the uploaded cover and link through grouped drafts
     await page.route(asset,route=>route.fulfill({contentType:'image/png',body:bytes}));
     await page.route('**/api/**',async route=>{
       const req=route.request(), path=new URL(req.url()).pathname;
+      if(path==='/api/admin/integration-status'&&new URL(route.request().url()).searchParams.get('view')==='publishing')return route.fulfill({json:{status:'connected'}});
       if(path==='/api/auth/me')return route.fulfill({json:{customer:{id:824},access:{canWriteConfig:true}}});
       if(path.endsWith('/banner-products'))return route.fulfill({json:{products:[]}});
       if(path.endsWith('/audience'))return route.fulfill({json:{filters:[],batches:[]}});

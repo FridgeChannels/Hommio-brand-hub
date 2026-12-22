@@ -9,20 +9,21 @@ vi.mock("../../src/clients/supabase.client.js",()=>({getSupabase:db}));
 vi.mock("../../src/lib/auth/getCurrentCustomer.js",()=>({getCurrentCustomer:account}));
 vi.mock("../../src/clients/secrets.client.js",()=>({hasSecret:async()=>true}));
 const endpoint = new URL("http://localhost/api/admin/setup-status?view=checklist&channel=dtc&readiness=1&customer_id=88");
-async function call(body?:unknown) {
+async function call(body?:unknown, url=endpoint) {
   const req=Object.assign(Readable.from(body?[Buffer.from(JSON.stringify(body))]:[]),{
     method:body?"POST":"GET",headers:{"content-type":"application/json"}});
   let status=0, data;
   const res={setHeader(){},writeHead(code:number){status=code;},end(raw:string){data=JSON.parse(raw);}};
-  await handleSetupStatus(req as unknown as IncomingMessage,res as unknown as ServerResponse,endpoint);
+  await handleSetupStatus(req as unknown as IncomingMessage,res as unknown as ServerResponse,url);
   return {status,body:data as unknown as {revision:string;complete:boolean;experienceReady:boolean}};
 }
 
-it("scopes the published home and sample checks to the authenticated brand and rejects stale or read-only confirmations", async()=>{
+it("uses the authenticated brand's live setup for both views and never reads or writes manual confirmations", async()=>{
   const owner={customer:{id:71,status:1},authUser:{id:"qa"}};
   account.mockResolvedValue(owner);
   const saved=new Map();
   let tag="utm_source=coffee";
+  let linked=false, connectionReads=0, verificationReads=0;
   const shop="coffee.myshopify.com", origin="https://coffee.example";
   db.mockReturnValue(createClient("https://testing.supabase.co","test",{global:{fetch:async(input,init)=>{
     const url=new URL(String(input)), table=url.pathname.split("/").pop();
@@ -38,28 +39,43 @@ it("scopes the published home and sample checks to the authenticated brand and r
       return Response.json([]);
     }
     expect(url.searchParams.get("customer_id")).toBe("eq.71");
+    if(table==="customer_klaviyo_config"){
+      connectionReads++;
+      return Response.json(linked?[{oauth_token_ref:"qa-klaviyo",account_name:"Coffee"}]:[]);
+    }
     if(table==="customer_shopify_config")return Response.json([{shop_domain:shop,status:"active",access_token_ref:"test"}]);
     if(table==="hommio_product")return Response.json([{id:"a"}]);
     if(table==="order")return Response.json([{hommio_box:[{id:"box1"}]}]);
-    if(table==="hommio_content_block"&&url.searchParams.has("owner_id"))return Response.json([...saved.values()]);
+    if(table==="hommio_content_block"&&url.searchParams.get("block_type")==="eq.brand_setup_verification"){
+      verificationReads++;
+      return Response.json([...saved.values()]);
+    }
     return Response.json([]);
   }}}));
   const initial=await call();
   expect(initial.body).toMatchObject({experienceReady:true,complete:false});
+  expect(initial.body).toMatchObject({next:{id:"klaviyo",status:"Not connected"},core:{completed:8,total:9}});
+  expect(connectionReads).toBe(1);
+  expect((await call(undefined,new URL(endpoint.href+"&scope=experience"))).body).toMatchObject({experienceReady:true});
+  expect(connectionReads).toBe(1);
   const verify={action:"confirm-check",task_id:"preview",revision:initial.body.revision};
   account.mockResolvedValueOnce({...owner,customer:{id:71,status:2}});
   expect((await call(verify)).status).toBe(403);
-  expect((await call({...verify,task_id:"sample"})).status).toBe(409);
-  expect((await call(verify)).status).toBe(200);
-  expect((await call({...verify,task_id:"sample"})).status).toBe(200);
+  expect((await call(verify)).status).toBe(400);
+  expect((await call({...verify,task_id:"sample"})).status).toBe(400);
+  const dashboard=new URL(endpoint.href+"&scope=dashboard");
+  expect((await call(undefined,dashboard)).body).toMatchObject({complete:false,core:{completed:8,total:9}});
+  linked=true;
   expect((await call()).body.complete).toBe(true);
+  expect((await call(undefined,dashboard)).body).toMatchObject({complete:true,core:{completed:9,total:9}});
   tag="utm_source=hommio";
-  expect((await call(verify)).status).toBe(409);
-  expect((await call()).body.experienceReady).toBe(false);
-  expect(saved.size).toBe(2);
+  expect((await call(verify)).status).toBe(400);
+  expect((await call()).body).toMatchObject({experienceReady:false,complete:false,next:{id:"destinations"}});
+  expect(saved.size).toBe(0);
+  expect(verificationReads).toBe(0);
 });
 
-it("sends the saved brand as soon as the consumer scene is known, without waiting for registrations",async()=>{
+it("sends the saved brand and Klaviyo status independently, before registration checks finish",async()=>{
   account.mockResolvedValue({customer:{id:71,status:1},authUser:{id:"qa"}});
   const chunks:string[]=[];
   let early=false;
@@ -69,7 +85,8 @@ it("sends the saved brand as soon as the consumer scene is known, without waitin
       presentation:{dtcTag:"utm_source=coffee",appearance:{name:"Coffee"}},published:{banners:[],products:[],campaignIds:[]}});
     if(table==="order"){
       await new Promise(resolve=>setTimeout(resolve,30));
-      early=chunks.length===1;
+      early=chunks.some(line=>JSON.parse(line).brand==="Coffee") &&
+        chunks.some(line=>JSON.parse(line).klaviyo?.status==="Not connected");
     }
     return Response.json([]);
   }}}));
@@ -77,8 +94,10 @@ it("sends the saved brand as soon as the consumer scene is known, without waitin
   const res={setHeader(){},writeHead(){},write(raw:string){chunks.push(raw);},end(raw:string){chunks.push(raw);}};
   await handleSetupStatus(req,res as unknown as ServerResponse,new URL(endpoint.href+"&progressive=1"));
   expect(early).toBe(true);
-  expect(JSON.parse(chunks[0])).toEqual({brand:"Coffee"});
-  expect(JSON.parse(chunks[1])).toMatchObject({complete:false,experienceReady:false});
+  expect(chunks.slice(0,-1).map(line=>JSON.parse(line))).toEqual(expect.arrayContaining([
+    {brand:"Coffee"}, {klaviyo:{status:"Not connected",complete:false}},
+  ]));
+  expect(JSON.parse(chunks.at(-1)!)).toMatchObject({complete:false,experienceReady:false});
 });
 
 it("preserves the brand and domain when home verification is unavailable and does not wait for the home query to show them",async()=>{
@@ -93,7 +112,7 @@ it("preserves the brand and domain when home verification is unavailable and doe
       dtcTag:"utm_source=coffee",appearance:{name:"Coffee"},storefront:{domain:shop,origin:"https://coffee.example"}});
     if(table==="hommio_profile_for_you_read"||table==="hommio_profile_preview"){
       await new Promise(resolve=>setTimeout(resolve,25));
-      storeShown=chunks.length===1;
+      storeShown=chunks.some(line=>JSON.parse(line).brand==="Coffee");
       return Response.json({code:"57014"},{status:400});
     }
     return Response.json([]);
@@ -101,8 +120,9 @@ it("preserves the brand and domain when home verification is unavailable and doe
   const res={setHeader(){},writeHead(){},write(raw:string){chunks.push(raw);},end(raw:string){chunks.push(raw);}};
   await handleSetupStatus({method:"GET",headers:{}} as IncomingMessage,res as unknown as ServerResponse,new URL(endpoint.href+"&progressive=1"));
   expect(storeShown).toBe(true);
-  expect(JSON.parse(chunks[0])).toEqual({brand:"Coffee"});
-  expect(JSON.parse(chunks[1]).tasks).toEqual(expect.arrayContaining([
+  expect(chunks.slice(0,-1).map(line=>JSON.parse(line))).toContainEqual({brand:"Coffee"});
+  expect(JSON.parse(chunks.at(-1)!).tasks).toEqual(expect.arrayContaining([
+    expect.objectContaining({id:"klaviyo",complete:false}),
     expect.objectContaining({id:"domain",complete:true}),
     expect.objectContaining({id:"home",complete:false})]));
 });

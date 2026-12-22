@@ -224,7 +224,7 @@
       const invalid=state.checked.has(group.id)&&issue;
       const invalidAttr=invalid&&(!filter||!filter.available)?' aria-invalid="true"':'';
       const normalOptions=filterSections.map(([category,items])=>'<optgroup label="'+h(category)+'">'+items.map(([id,label])=>
-        '<option value="'+h(id)+'"'+(id===rule.filter?' selected':'')+(filters.get(id).available?'':' disabled')+'>'+
+        '<option value="'+h(id)+'"'+(id===rule.filter?' selected':'')+(filters.get(id).available?(id==='klaviyo_segment'&&H.campaignGate?.segmentsLocked()?' disabled data-connection-locked':''):' disabled')+'>'+
         h(label)+(filters.get(id).available?'':' · Data Not Available')+'</option>').join('')+'</optgroup>').join('');
       const legacyOption=rule.filter&&(rule.filter==='batch'||!filter)?
         '<option value="'+h(rule.filter)+'" selected>'+h(filter?.label||rule.filter)+'</option>':'';

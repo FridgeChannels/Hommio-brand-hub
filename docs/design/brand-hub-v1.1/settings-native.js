@@ -101,8 +101,10 @@
     return connected?button('Disconnect','disconnect',{attrs:{'data-provider':provider,'data-provider-icon':provider,'aria-label':'Disconnect '+name}}):
       button('Connect '+name,provider+'-connect',{variant:'primary',attrs:{disabled:!available,'data-provider-icon':provider}});
   }
-  const storeDomainsGroup=()=>'<div class="in-store-domains" role="group" aria-label="Store domains" tabindex="-1" data-store-domains>'+
-    '<span>Verified store domains</span><div role="status" data-store-domain-tags>Loading…</div><div data-domain-refresh></div></div>';
+  const storeDomainsGroup=()=>'<div class="in-store-domains" role="group" aria-labelledby="store-domains-title" tabindex="-1" data-store-domains>'+
+    '<span id="store-domains-title">Verified domains for store links</span>'+
+    '<p>Hommio uses these domains to verify where customers can go when they click store links.</p>'+
+    '<div role="status" data-store-domain-tags>Loading…</div><div data-domain-refresh></div></div>';
   async function showStoreDomains(root,pending,remaining=8){
     const group=root.querySelector('[data-store-domains]');
     if(!group||!pending)return;
@@ -113,13 +115,18 @@
     const revision=group.domainRevision=Symbol();
     const result=await pending;
     if(!group.isConnected||revision!==group.domainRevision)return;
-    const field=root.querySelector('[name="storeUrl"]');
-    const shop=root.querySelector('[name="shopDomain"]')?.value;
+    const field=root.querySelector('[data-store-url]');
+    const shop=root.querySelector('[data-shop-domain]')?.textContent;
     const current=result?.connected&&result.domains?.includes(shop);
-    if(field)field.value=!result?'Unavailable':!current?'Not verified':result.primary||
-      (result.pending?(remaining?'Verifying…':'Verification pending'):'Not verified');
+    if(field){
+      if(current&&result.primary?.startsWith('https://')){
+        const url=h(result.primary);
+        field.innerHTML='<a href="'+url+'" target="_blank" rel="noopener noreferrer">'+url+H.icon('arrow-up-right',16)+'</a>';
+      }else field.textContent=!result?'Unavailable':current&&result.pending?(remaining?'Verifying…':'Verification pending'):'Not verified';
+    }
     const action=group.querySelector('[data-domain-refresh]');
-    action.innerHTML=field&&current&&result.canVerify?button('Refresh domains','refresh-domains',{variant:'secondary'}):'';
+    action.innerHTML=(result?.connected&&result.primary&&(!shop||current)?'<span>Automatically synced from Shopify.</span>':'')+
+      (field&&current&&result.canVerify?button('Refresh from Shopify','refresh-domains',{variant:'secondary'}):'');
     if(field&&current&&result.pending&&remaining>0){
       setTimeout(()=>{
         if(group.isConnected&&revision===group.domainRevision)
@@ -129,18 +136,21 @@
     const tags=group.querySelector('[data-store-domain-tags]');
     if(!Array.isArray(result?.domains)||(shop&&result.connected&&!current))tags.textContent=H.loadError('store domains');
     else if(!result.domains.length)tags.textContent='No verified domains.';
-    else tags.innerHTML='<ul class="in-store-domain-tags" role="list">'+result.domains.map(domain=>'<li>'+h(domain)+'</li>').join('')+'</ul>';
+    else tags.innerHTML='<ul class="in-store-domain-tags" role="list">'+result.domains.map(domain=>'<li>'+H.icon('check',16)+h(domain)+'</li>').join('')+'</ul>';
   }
   function shopifyControls(config){
     const shop=config.shopify;
     const connected=Boolean(shop?.hasAccessToken&&shop?.status==='active');
     const appReady=config.shopifyOAuthAppConfigured===true;
     const available=appReady&&(config.shopifyStoreSelectionConfigured===true||Boolean(shop?.shopDomain));
-    const shopUrl=connected&&shop?.shopDomain?field('Shopify Domain','shopDomain',shop.shopDomain,'readonly'):'';
-    const storeUrl=connected?field('Store URL','storeUrl','Loading…','readonly'):'';
-    const storeDetails=H.channel()==='dtc'?
-      '<div class="in-shop-url-domains">'+storeUrl+shopUrl+storeDomainsGroup()+'</div>':shopUrl;
-    const tools=authorizationStatus(connected,false,shop?.shopDomain)+
+    const dtc=H.channel()==='dtc';
+    const addresses=connected?'<dl class="in-shop-addresses">'+
+      '<div><dt>Online store URL</dt><dd data-store-url>Loading…</dd></div>'+
+      (shop?.shopDomain?'<div><dt>Shopify system domain</dt><dd data-shop-domain>'+h(shop.shopDomain)+'</dd></div>':'')+
+      '</dl>':'';
+    const storeDetails=dtc?'<div class="in-shop-url-domains">'+addresses+storeDomainsGroup()+'</div>':
+      connected&&shop?.shopDomain?field('Shopify Domain','shopDomain',shop.shopDomain,'readonly'):'';
+    const tools=authorizationStatus(connected,false,dtc?'':shop?.shopDomain)+
       (connected?accountDetails('Shop name',shop.shopName,'Shop account',shop.maskedShopEmail):'')+
       storeDetails+
       (!connected&&config.shopifyOpenInstalledApp&&!shop?.shopDomain?
@@ -449,6 +459,7 @@
     const data=await request('/api/'+provider+'/oauth/start','POST',{returnTo});
     authorize(provider,data.authorizeUrl,data.mode);
   }
+  H.startKlaviyoCampaignAuthorization=()=>startProviderAuthorization('klaviyo','/brand/settings/integrations/klaviyo');
   H.startShopifyCouponReconnect=()=>startProviderAuthorization('shopify','/brand/resources/rewards/import/shopify');
   H.action('integration-oauth-start',el=>work(el,async()=>{
     const account=await H.readWorkspaceAccount();
@@ -556,7 +567,9 @@
       ? 'Customers will return to Hommio points and Shopify coupons. Membership will be hidden. Toki points stay in Toki. Existing coupons keep their original terms.'
       : provider==='shopify'
         ? 'Sync will stop and another workspace can connect this store. Your products, coupons, campaigns, orders and cards will stay in this workspace.'
+        : provider==='klaviyo'&&H.campaignGate?await H.campaignGate.disconnectNotice()
         : 'Disconnect this provider from this Brand Hub workspace?';
+    if(!el.isConnected)return;
     H.dialog('Disconnect '+name,controls('<p>'+notice+'</p>'),
       button('Cancel','close')+button('Disconnect '+name,'confirm-disconnect',{variant:'danger',attrs:{'data-provider':provider}}));
   });

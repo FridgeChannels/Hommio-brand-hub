@@ -1,3 +1,4 @@
+import { allowPublishing } from "./campaign-publishing.js";
 import { intelligenceEnvironment } from "./intelligence-pilot.js";
 import { campaignReader } from "../klaviyo/banner-source.js";
 import {bannerAI, reviewResults} from "../services/banner-ai.js";
@@ -560,6 +561,7 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         const conflict = await conflictingAudienceName(customerId, channel, body.id, payload);
         if (conflict) return audienceNameConflict(res, conflict.id);
       }
+      if (channel === "dtc" && (body.action === "publish" || body.action === "resume") && !await allowPublishing(res,customerId)) return;
       if (body.action==="publish" && payload?.ai) {
         if (!body.id || payload.audienceVersion!=="sn-v1" || !banner?.imageUrl || !banner.ctaLabel)
           throw new AuthError("Complete the saved Banner before publishing.",400);

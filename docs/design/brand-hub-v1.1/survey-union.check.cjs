@@ -24,6 +24,7 @@ test('live DTC Survey saves a draft, opens its Points reward, and publishes with
     await page.route(url => url.origin === origin && url.pathname.startsWith('/brand/'), route =>
       route.fulfill({ contentType: 'text/html', body: shell }));
     await page.route(origin + '/api/**', route => route.fulfill({ json: {} }));
+    await page.route(origin + '/api/admin/integration-status?*view=publishing',route=>route.fulfill({json:{status:'connected'}}));
     await page.route(origin + '/api/auth/me?*', route => route.fulfill({ json: {
       customer: { nickname: 'QA Brand' }, authUser: { email: 'operator@example.test' }, access: { canWriteConfig: true },
     } }));

@@ -10,6 +10,7 @@ export type RepurchaseFacts = {
   amazonOffers?: Record<string,boolean>;
   shop: string | null;
   connected: boolean | null;
+  klaviyo: keyof typeof klaviyoChecks;
   synced: boolean | null;
   storefront?: {domain?: string; origin?: string} | null;
   tag?: string | null;
@@ -17,11 +18,17 @@ export type RepurchaseFacts = {
   home: {products: readonly Destination[]; banners: readonly Destination[]} | null;
   links: readonly string[] | null;
   boxes: readonly string[] | null;
-  confirmations: Partial<Record<"preview" | "sample", string>>;
+};
+
+export const klaviyoChecks = {
+  connected: {status:"Connected",complete:true},
+  disconnected: {status:"Not connected",complete:false},
+  refresh_required: {status:"Refresh needed",complete:false},
+  unknown: {status:"Could not verify",complete:false},
 };
 
 export function repurchaseReadiness(facts: RepurchaseFacts) {
-  const { channel="dtc", shop, connected, synced, home, storefront, links, boxes, confirmations } = facts;
+  const { channel="dtc", shop, connected, synced, home, storefront, links, boxes } = facts;
   const amazon = channel === "amazon";
   const url = publicUrl(storefront?.origin);
   const origin = url && shop && storefront?.domain?.toLowerCase() === shop ? new URL(url).origin : null;
@@ -51,6 +58,13 @@ export function repurchaseReadiness(facts: RepurchaseFacts) {
     check("store","products","Product sync",synced===true,synced ? "Active products synced." :
       synced===null ? "Could not verify the catalog. Retry the check." : amazon ? "Sync your Amazon catalog." : "Sync your Shopify catalog.", "/brand/resources/products"),
     check("store","brand","Brand identity",!!brand,brand || "Set the name customers see on the card.", "/brand/settings/identity"),
+    ...amazon ? [] : [{
+      group:"store", id:"klaviyo", label:"Klaviyo connection",
+      detail:"Hommio uses this connection to sync your Klaviyo settings and apply your audience segments. Sending customer activity back to Klaviyo also requires write access.",
+      destination:"/brand/settings/integrations/klaviyo",
+      ...klaviyoChecks[facts.klaviyo],
+      action:facts.klaviyo==="disconnected" ? "Connect" : "Review",
+    }],
     check("experience","home","Consumer home",!!products.length,home ? products.length ? products.length+" products on the home page." :
       amazon ? "Select available products." : "Choose a collection with available products." : "Could not verify the published home page. Retry the check.", amazon ? "/brand/resources/products" : "/brand/settings/for-you"),
     check("experience","destinations","Purchase links",!!products.length && !issue,issue ? destinationIssue(issue) :
@@ -58,18 +72,12 @@ export function repurchaseReadiness(facts: RepurchaseFacts) {
     check("experience","services","Service links",!!links && !serviceIssue, links===null ? "Could not check Quikr links. Retry the check." :
       serviceIssue ? destinationIssue(serviceIssue) : links.length ? "Configured links pass the card checks." : "No service links configured. Optional.", "/brand/resources/quikr"),
   ];
-  // Readiness of the shared content is independent of any particular box or manual QA record.
-  const experienceReady = tasks.every(t=>t.complete);
+  // Klaviyo is required for brand setup, not for opening or testing a purchase link.
+  const experienceReady = tasks.every(t=>t.id==="klaviyo" || t.complete);
   const registered = !!boxes?.length;
-  const previewed = experienceReady && confirmations.preview === revision;
-  const sampled = previewed && registered && confirmations.sample === revision;
   tasks.push(
     check("experience","batch","Registered cards",registered,registered ? "Cards registered in "+boxes!.length+" batches." :
       boxes ? "HOMMIO needs to register the cards in your order." : "Could not verify registered cards. Retry the check.",batches),
-    check("experience","preview","Consumer preview",previewed,previewed ? "Preview confirmed by your team." :
-      "Open the consumer preview and check the home page and purchase links.",preview),
-    check("experience","sample","Sample card",sampled,sampled ? "Sample test confirmed by your team." :
-      "Tap a registered card and check that you can reach the correct product on your store.",batches),
   );
   const next = tasks.find(t=>!t.complete);
   const complete = !next;

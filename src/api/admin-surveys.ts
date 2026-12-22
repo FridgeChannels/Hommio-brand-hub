@@ -1,3 +1,4 @@
+import { allowPublishing } from "./campaign-publishing.js";
 import { requestTokiRuleSync } from "../integrations/toki-activity-delivery.js";
 import { bindMembershipPremises } from "./membership-premises.js";
 import { loadDimensionLibrary } from "./dimension-library.js";
@@ -71,6 +72,16 @@ export async function handleAdminSurveysApi(
           return true;
         }
         const config=body.action==="save"&&body.data&&typeof body.data==="object" ? body.data as Record<string,unknown> : {};
+        let publishing = body.action === "publish" || body.action === "resume" || config.state === "scheduled";
+        // hommio_change_survey preserves an upcoming schedule even if a client sends "draft".
+        if (channel === "dtc" && body.action === "save" && id && !publishing) {
+          const scheduled = await getSupabase().from("hommio_survey").select("id")
+            .eq("customer_id",customerId).eq("channel",channel).eq("id",id)
+            .eq("lifecycle_state","scheduled").gt("starts_at","now").limit(1);
+          if (scheduled.error) throw scheduled.error;
+          publishing = Boolean(scheduled.data?.length);
+        }
+        if (channel === "dtc" && publishing && !await allowPublishing(res,customerId)) return true;
         const typed=Array.isArray(config.questions)&&config.questions.some(q=>q?.questionType!=null&&q.questionType!=="single_choice");
         const writer=typed?"hommio_change_typed_survey":Object.hasOwn(config,"audienceGroups")?"hommio_change_grouped_survey":
           body.action==="copy"?"hommio_sn_edit_survey":"hommio_change_survey";
@@ -79,7 +90,7 @@ export async function handleAdminSurveysApi(
           p_revision: id ? body.revision : null, p_data: body.data ?? {},
         });
         if (operation.error) throw operation.error;
-        if (channel==="dtc" && (config.state==="scheduled" || ["publish","withdraw","pause","resume"].includes(body.action))) {
+        if (channel==="dtc" && (publishing || ["withdraw","pause"].includes(body.action))) {
           requestTokiRuleSync(customerId);
         }
         json(res, 200, operation.data);
@@ -143,6 +154,7 @@ export async function handleAdminSurveysApi(
       const body = await readJsonBody<Record<string, unknown>>(req);
       const channel = channelOf(body.channel);
       const survey = saveSurvey(workspace, channel, body);
+      if (channel === "dtc" && !await allowPublishing(res, customerId)) return true;
       const stored = await persistSurvey(customerId, workspace, survey);
       json(res, 200, { ...surveyAdminView(workspace, channel), survey: stored });
       return true;

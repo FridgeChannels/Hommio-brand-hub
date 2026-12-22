@@ -9,6 +9,14 @@ const { rpc, from, currentCustomer, syncToki } = vi.hoisted(() => ({
 }));
 const boxId = "11111111-1111-4111-8111-111111111111";
 
+// The publishing fixtures represent a brand with a current Klaviyo grant.
+vi.mock("../../src/repositories/customer-klaviyo-config.repo.js", () => ({
+  getKlaviyoConfigByCustomerId: async () => ({oauth_token_ref:"qa-grant", scopes:"profiles:write events:write"}),
+}));
+vi.mock("../../src/clients/secrets.client.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/clients/secrets.client.js")>(),
+  hasSecret: async (ref: string) => ref === "qa-grant",
+}));
 vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: () => ({ rpc, from }) }));
 vi.mock("../../src/integrations/toki-activity-delivery.js", () => ({ requestTokiRuleSync: syncToki }));
 vi.mock("../../src/lib/auth/getCurrentCustomer.js", () => ({ getCurrentCustomer: currentCustomer }));
@@ -63,6 +71,8 @@ it.each([2, 3])("blocks survey configuration saves for read-only account status 
 });
 
 it("requires the grouped survey write contract so older databases cannot acknowledge discarded groups",async()=>{
+  const lookup={eq:vi.fn().mockReturnThis(),gt:vi.fn().mockReturnThis(),limit:async()=>({data:[],error:null})};
+  from.mockReturnValue({select:()=>lookup});
   rpc.mockImplementation(async name=>name==="hommio_change_grouped_survey"
     ?{error:{code:"PGRST202"},data:null}:{error:null,data:{id:boxId}});
   const payload={id:boxId,revision:1,action:"save",data:{audience:[],audienceGroups:[{id:boxId}]}};

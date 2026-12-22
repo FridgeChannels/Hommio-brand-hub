@@ -4,19 +4,42 @@ const shop = "coffee.myshopify.com";
 const origin = "https://www.coffee.example";
 const tag = "utm_source=coffee&utm_medium=card";
 const home = { products: [{id:"coffee",url:origin+"/products/coffee"}], banners: [] };
-const facts = { shop, connected:true, synced:true, storefront:{domain:shop,origin}, tag,
-  brand:"Coffee", home, links:[], boxes:["batch-1"], confirmations:{} };
+const facts = { shop, connected:true, klaviyo:"connected" as const, synced:true, storefront:{domain:shop,origin}, tag,
+  brand:"Coffee", home, links:[], boxes:["batch-1"] };
 
-it("needs only the base experience and explicit preview and sample checks, no offer or campaign", () => {
+it("completes setup automatically with valid links and registered cards, without preview or sample confirmations", () => {
   const ready = repurchaseReadiness(facts);
   expect(ready.experienceReady).toBe(true);
-  expect(ready.complete).toBe(false);
-  const confirmations = {preview:ready.revision, sample:ready.revision};
-  expect(repurchaseReadiness({...facts, confirmations}).complete).toBe(true);
-  expect(repurchaseReadiness({...facts, confirmations, tag:tag+"&utm_content=changed"}).complete).toBe(false);
-  expect(repurchaseReadiness({...facts, confirmations, boxes:[]}).complete).toBe(false);
+  expect(ready.complete).toBe(true);
+  expect(ready.next).toBeUndefined();
+  expect(ready.tasks.filter(t=>t.group==="experience").map(t=>t.id)).toEqual(["home","destinations","services","batch"]);
+  const changed=repurchaseReadiness({...facts, tag:tag+"&utm_content=changed"});
+  expect(changed.revision).not.toBe(ready.revision);
+  expect(changed.complete).toBe(true);
+  for (const boxes of [[],null]) {
+    expect(repurchaseReadiness({...facts,boxes})).toMatchObject({
+      complete:false,experienceReady:true,core:{completed:8,total:9},next:{id:"batch"},
+    });
+  }
   expect(ready.tasks.map(t=>t.id)).not.toContain("coupons");
   expect(ready.tasks.map(t=>t.id)).not.toContain("tracking");
+});
+
+it("requires a verified Klaviyo connection for DTC setup without invalidating card checks", () => {
+  const {revision}=repurchaseReadiness(facts);
+  for(const [klaviyo,status] of [
+    ["disconnected","Not connected"],["refresh_required","Refresh needed"],["unknown","Could not verify"],
+  ] as const){
+    const view=repurchaseReadiness({...facts,klaviyo});
+    expect(view).toMatchObject({complete:false,experienceReady:true,revision,core:{completed:8,total:9,complete:false}});
+    expect(view.next).toMatchObject({id:"klaviyo",group:"store",label:"Klaviyo connection",status,
+      destination:"/brand/settings/integrations/klaviyo"});
+    expect(view.next?.detail).toMatch(/settings.*audience segments/i);
+    expect(view.next?.detail).toMatch(/customer activity back to Klaviyo.*write access/i);
+  }
+  const ready=repurchaseReadiness(facts);
+  expect(ready.core).toEqual({completed:9,total:9,complete:true});
+  expect(ready.tasks.find(t=>t.id==="klaviyo")).toMatchObject({complete:true,status:"Connected"});
 });
 
 it("rejects stale domains, missing tracking, unusable products, unsafe banners and broken service links", () => {
@@ -42,6 +65,9 @@ it("checks an Amazon purchase against its synced offer without requiring a Shopi
     home:{products:[{url}],banners:[]},amazonOffers:{[url]:true}};
   const result=repurchaseReadiness(amazon);
   expect(result.experienceReady).toBe(true);
+  expect(result.core).toEqual({completed:7,total:7,complete:true});
+  expect(result.tasks.filter(t=>t.group==="experience").map(t=>t.id)).toEqual(["home","destinations","services","batch"]);
   expect(result.tasks.map(t=>t.id)).not.toContain("domain");
+  expect(result.tasks.map(t=>t.id)).not.toContain("klaviyo");
   expect(repurchaseReadiness({...amazon,amazonOffers:{[url]:false}}).experienceReady).toBe(false);
 });

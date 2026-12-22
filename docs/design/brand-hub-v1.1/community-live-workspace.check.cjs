@@ -31,6 +31,21 @@ async function visibleAt(locator) {
   }));
 }
 
+async function checkAgreementButton(button) {
+  const layout = await button.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    const notice = el.closest('.community-activation').querySelector('.community-notice').getBoundingClientRect();
+    return {
+      primary: el.matches('.btn.primary'),
+      height: el.offsetHeight,
+      belowNotice: rect.top > notice.bottom,
+      rightOffset: Math.round(Math.abs(rect.right - notice.right)),
+      fits: rect.left >= notice.left - 1 && document.documentElement.scrollWidth <= innerWidth + 1,
+    };
+  });
+  assert.deepEqual(layout, {primary:true, height:28, belowNotice:true, rightOffset:0, fits:true});
+}
+
 async function navigateWithin(page, link) {
   await page.evaluate(() => {
     delete window.communityClickTime;
@@ -216,6 +231,7 @@ test('Hosted Amazon Community shows empty and awaiting-authorization states from
     await page.route('**/api/reorder/amazon-setup?view=brand-hub', route => route.fulfill({ json: { sellingAccounts: [] } }));
     await page.goto(url('amazon', '/library'));
     await page.getByRole('heading', { name: 'Activate Community', exact: true }).waitFor();
+    await checkAgreementButton(page.getByRole('button',{name:'Review agreement',exact:true}));
     enabled = true;
     await page.reload();
     await page.getByRole('heading', { name: 'No reviews to display.', exact: true }).waitFor();
@@ -358,11 +374,13 @@ test('Community Agreement requires deliberate acceptance and provides the saved 
       const review=page.getByRole('button',{name:'Review agreement',exact:true});
       await page.goto(url('dtc'),{waitUntil:'domcontentloaded'});
       const direct=await visibleAt(review);
+      await checkAgreementButton(review);
       await page.locator('main').getByRole('link',{name:'Content Library',exact:true}).click();
       const started=await navigateWithin(page,page.locator('main').getByRole('link',{name:'Discovery',exact:true}));
       const switched=await visibleAt(review)-started;
       console.log({width,zoom,direct,switched});
       assert.ok(direct<1000 && switched<1000);
+      await checkAgreementButton(review);
       await review.click();
       const dialog=page.getByRole('dialog');
       const agree=dialog.getByRole('button',{name:'Agree and activate'});

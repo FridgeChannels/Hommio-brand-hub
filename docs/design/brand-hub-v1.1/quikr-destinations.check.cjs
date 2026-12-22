@@ -689,7 +689,7 @@ test('DTC link validation explains blocked saves and links to verified store dom
       ++verifications;
       return r.fulfill({status:405,json:{error:'Domain tags should not trigger verification.'}});
     });
-    const domains=page.getByRole('group',{name:'Store domains',exact:true});
+    const domains=page.getByRole('group',{name:'Verified domains for store links',exact:true});
     const savedDomain=domains.getByText('shop.example',{exact:true});
     const paintedAt=async()=>{
       await savedDomain.waitFor();
@@ -712,7 +712,7 @@ test('DTC link validation explains blocked saves and links to verified store dom
     t.diagnostic('Verified Shopify domain paint, direct '+Math.round(domainsDirect)+' ms, from Quikr '+Math.round(domainsSwitch)+' ms');
     assert.ok(domainsDirect<1000 && domainsSwitch<1000);
     await domains.getByText('example.myshopify.com',{exact:true}).waitFor();
-    assert.ok(await domains.evaluate(el=>Boolean(el.parentElement.querySelector('input[name="shopDomain"]'))));
+    assert.equal(await domains.evaluate(el=>el.parentElement.querySelector('dd[data-shop-domain]')?.textContent),'example.myshopify.com');
     assert.ok(await domains.evaluate(el=>el===document.activeElement));
     assert.equal(await page.getByRole('heading',{name:'Verified store domains',exact:true}).count(),0);
     assert.equal(await page.getByRole('button',{name:'Reverify store domain',exact:true}).count(),0);
@@ -747,6 +747,7 @@ test('DTC link validation explains blocked saves and links to verified store dom
     await page.goto('http://127.0.0.1:4180/brand/settings/integrations/shopify');
     await savedDomain.waitFor();
     assert.equal(await page.getByRole('button',{name:'Disconnect Shopify',exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Refresh from Shopify',exact:true}).count(),0);
   } finally {
     await browser.close();
   }

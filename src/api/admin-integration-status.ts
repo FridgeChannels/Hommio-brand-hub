@@ -12,6 +12,8 @@ import { getKlaviyoConfigByCustomerId } from "../repositories/customer-klaviyo-c
 import { getShopifyConfigByCustomerId } from "../repositories/customer-shopify-config.repo.js";
 import { listAmazonCatalogSources } from "../services/amazon-catalog.service.js";
 import { errorJson, json } from "./http.js";
+import { scheduledCounts } from "../services/campaign-launches.js";
+import { publishingStatus } from "./campaign-publishing.js";
 import { getRequestCustomerId } from "./tenant-context.js";
 
 interface ConnectionFact {
@@ -140,6 +142,14 @@ export async function handleIntegrationStatus(req: IncomingMessage, res: ServerR
     }
     const customerId = await getRequestCustomerId(req, res);
     if (channel !== "dtc" && channel !== "amazon") return errorJson(res, 400, "Invalid channel");
+    if (url.searchParams.get("view") === "publishing") {
+      if (channel !== "dtc" || provider !== "klaviyo") return errorJson(res, 400, "DTC Klaviyo is required.");
+      if (url.searchParams.get("include") === "scheduled") {
+        const scheduled = await scheduledCounts(customerId).catch(()=>null);
+        return json(res, 200, {scheduled});
+      }
+      return json(res, 200, {status: await publishingStatus(customerId)});
+    }
     if (shopOnly && provider !== "shopify") return errorJson(res, 400, "Shopify provider required");
     if (membership) {
       if (channel !== "dtc" || provider) return errorJson(res, 400, "Membership is only available for DTC.");

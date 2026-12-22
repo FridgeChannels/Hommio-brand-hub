@@ -303,12 +303,12 @@ it.each([
   }
 });
 
-it("reuses the verified account and starts its first resource read in the HTML response", async () => {
+it.each(["/brand/resources/surveys", "/brand/setup-status"])("reuses the verified account and starts the first resource read for %s in the HTML response", async path => {
   vi.mocked(getCurrentCustomer).mockResolvedValue({
     customer: {id: 42, nickname: "QA <Brand>", status: 1}, authUser: {id: "qa", email: "brand@example.test"},
   } as typeof identity);
   const res = response();
-  await serveStatic("/brand/resources/surveys", res, new URLSearchParams(), request);
+  await serveStatic(path, res, new URLSearchParams(), request);
   const html = String(vi.mocked(res.end).mock.calls[0][0]);
   expect(html).toContain('id="brand-account"');
   expect(html).toContain("brand@example.test");

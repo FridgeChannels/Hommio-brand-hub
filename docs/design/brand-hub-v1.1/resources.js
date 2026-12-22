@@ -784,18 +784,18 @@
       H.toast('Could not save to browser storage. Try again.');
     }finally{control.disabled=false;}
   }
+  async function transitionLiveSurvey(el,id,expected,to){
+    const row=find('surveys',id);
+    const action={Draft:'publish',Upcoming:'withdraw',Active:'pause',Paused:'resume'}[expected];
+    if(!row||!action||surveyPhase(row)!==expected||surveyTransition(row,expected)?.to!==to)return;
+    if(to==='Active'&&H.campaignGate&&!await H.campaignGate.before({id,name:row.name,revision:row.revision,action}))return;
+    if(!el.isConnected||H.ctx.path!==surveyPath)return;
+    return saveLiveSurvey(el,{id,revision:row.revision,action},surveyPath,'Survey status saved.','survey-list-error',
+      saved=>retainQuestionOrigins(saved,row));
+  }
   H.action('survey-transition',el=>{
     const {to,phase:expected,id}=el.dataset;
-    if(hostedBrandHub){
-      const row=find('surveys',id);
-      const operation={Draft:'publish',Upcoming:'withdraw',Active:'pause',Paused:'resume'}[expected];
-      if(row&&operation&&surveyPhase(row)===expected&&surveyTransition(row,expected)?.to===to){
-        void saveLiveSurvey(el,{id,revision:row.revision,action:operation},surveyPath,'Survey status saved.','survey-list-error',saved=>{
-          retainQuestionOrigins(saved,row);
-        });
-      }
-      return;
-    }
+    if(hostedBrandHub)return transitionLiveSurvey(el,id,expected,to);
     mutateSurveys(el,()=>{
       const stored=find('surveys',id);
       if(!stored)return H.render();
@@ -841,6 +841,7 @@
     return H.head({title:'Survey',desc:'Manage the questions and audiences for this channel.',
       actions:button('New survey','res-survey-new',{variant:'primary',icon:'plus'}),filters,
       search:H.pageSearch('Search Surveys','survey-search',{placeholder:'Search surveys',attrs:{'aria-controls':'survey-list'}})})
+      + (H.campaignGate?.slot('survey','list',items.map(surveyPhase))||'')
       + '<section id="survey-list" class="panel survey-list"><div class="table-scroll" role="region" tabindex="0" aria-label="Surveys"><table class="data-table"><thead><tr>'
       + headers + '</tr></thead><tbody>' + body + '</tbody></table></div>'
       + errorBox('survey-list-error') + '<p class="res-table-empty muted" data-list-empty' + (items.length ? ' hidden' : '') + '>No surveys match this view.</p>'
@@ -1015,7 +1016,11 @@
     const fresh = row.id === 'new';
     const phase = surveyPhase(editorBaseline);
     const canPublish = surveyPublishPhases.includes(phase);
-    const step = fresh && [1,2,3].includes(row.step) ? row.step : 1;
+    const restored=canPublish&&!fresh&&hostedBrandHub&&H.channel()==='dtc'?Number(H.ctx.query.get('step')):0;
+    const returning=[2,3].includes(restored);
+    const wizard=fresh||returning;
+    const step = returning ? restored : fresh&&[1,2,3].includes(row.step)?row.step:1;
+    const gateView=canPublish?'editor':phase==='Upcoming'?'scheduled':'';
     const stepbar = '<nav class="survey-wizard-stepbar" aria-label="Survey creation">' + wizardSteps.map((label,i) =>
       '<button type="button" class="survey-wizard-step" data-do="survey-step" data-to="' + (i+1) + '"'
       + (i+1 === step ? ' aria-current="step"' : '') + '><span class="survey-wizard-step-num">' + (i+1) + '</span>' + label + '</button>').join('') + '</nav>';
@@ -1025,17 +1030,18 @@
     const quickActions = fresh
       ? H.actionMenu({name:'new survey',showSingle:true},button('Discard draft','survey-discard',{variant:'danger'}))
       : H.actionMenu({name:row.name,showSingle:true},button('View results','survey-results',{attrs:{'data-id':row.id}}));
-    const steps = (n) => ' data-section="' + n + '"' + (fresh && n !== step ? ' hidden' : '');
+    const steps = (n) => ' data-section="' + n + '"' + (wizard && n !== step ? ' hidden' : '');
     return H.head({title:fresh?'New survey':row.name,back:surveyListLink(),actions:quickActions,preview:{action:'res-survey-preview'},
       desc:row.liveSummary&&row.audience?.length?'Saved audience · '+audienceText(row):''})
-      + '<div class="res-form survey-editor" id="res-survey" data-id="' + h(row.id) + '" data-step="' + step + '">' + (fresh ? stepbar : '')
+      + (gateView&&H.campaignGate?H.campaignGate.slot('survey',gateView):'')
+      + '<div class="res-form survey-editor" id="res-survey" data-id="' + h(row.id) + '" data-step="' + step + '">' + (wizard ? stepbar : '')
       + '<section class="res-form"' + steps(1) + '>' + panel('Question builder','<p class="survey-question-empty" data-question-empty'+
         (row.questions.length?' hidden':'')+'>No questions yet.</p><div id="res-questions" class="res-form">'
         + row.questions.map((q,i)=>questionHtml(q,i,surveyQuestionTag(row.id,q))).join('') + '</div>'
         + '<div class="survey-library-entry">'+H.surveyQuestionLibrary.markup()+'</div>')
-      + (fresh ? '<div class="survey-wizard-footer">' + stepButton('Continue to configuration',2,{primary:true,disabled:!row.questions.length}) + '</div>' : '') + '</section>'
-      + '<section class="res-form"' + steps(2) + '>' + configFields(row) + (fresh ? '<div class="survey-wizard-footer">' + stepButton('Back',1) + stepButton('Review survey',3,{primary:true}) + '</div>' : '') + '</section>'
-      + (fresh ? '<section class="res-form"' + steps(3) + '><div class="survey-review" data-survey-review>' + (step === 3 ? reviewFields(row) : '')
+      + (wizard ? '<div class="survey-wizard-footer">' + stepButton('Continue to configuration',2,{primary:true,disabled:!row.questions.length}) + '</div>' : '') + '</section>'
+      + '<section class="res-form"' + steps(2) + '>' + configFields(row) + (wizard ? '<div class="survey-wizard-footer">' + stepButton('Back',1) + stepButton('Review survey',3,{primary:true}) + '</div>' : '') + '</section>'
+      + (wizard ? '<section class="res-form"' + steps(3) + '><div class="survey-review" data-survey-review>' + (step === 3 ? reviewFields(row) : '')
         + '</div><div class="survey-wizard-footer">' + stepButton('Back',2) + saveControls + '</div></section>'
         : '<footer class="survey-wizard-footer">'+(canPublish?'':badge(phase))+saveControls+'</footer>')
       + errorBox('res-survey-error') + '</div>';
@@ -1219,7 +1225,10 @@
         method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),
       });
       const saved=await response.json();
-      if(!response.ok)throw new Error(saved.error||'Could not save Survey.');
+      if(!response.ok){
+        H.campaignGate?.rejected(saved);
+        throw new Error(saved.error||'Could not save Survey.');
+      }
       onSuccess?.(saved);
       if(H.ctx.path!==path||H.channel()!==channel)return;
       storedSurveys=null;
@@ -1227,6 +1236,7 @@
       const target=typeof destination==='function'?destination(saved.id):destination;
       if(target===path)H.render();else H.go(target);
       H.toast(message);
+      return saved;
     }catch(err){
       if(H.ctx.path===path&&H.channel()===channel)error(errorId,err.message);
     }finally{control.disabled=false;liveSurveySaving=false;}
@@ -1452,7 +1462,33 @@
     if(to!==3)heading?.setAttribute('tabindex','-1');
     heading?.focus();
   });
-  H.action('survey-publish',()=>{
+  H.campaignGate?.register('survey',{
+    async save(){
+      const form=editor(),control=form?.querySelector('[data-do="res-survey-save"]');
+      if(!control)return;
+      const step=Number(form.dataset.step);
+      const saved=await saveSurvey(control,{connecting:true});
+      if(saved?.id)return {id:saved.id,step};
+    },
+    resume(intent){
+      const row=find('surveys',intent.id);
+      const phase=intent.action==='resume'?'Paused':'Draft';
+      if(!row||row.revision!==intent.revision||surveyPhase(row)!==phase)return H.toast('The Survey changed. Review it before publishing.');
+      const change=surveyTransition(row,phase);
+      if(!change)return;
+      H.dialog(change.label+'?','<p>'+h(row.name)+'</p>',button('Cancel','res-close')+
+        button(change.label,'survey-after-connect',{variant:'primary',attrs:{'data-id':row.id,'data-revision':row.revision,'data-phase':phase}}));
+    }
+  });
+  H.action('survey-after-connect',el=>{
+    const {id,phase,revision}=el.dataset;
+    H.close();
+    const row=find('surveys',id);
+    if(!row||String(row.revision)!==revision||surveyPhase(row)!==phase)return H.toast('Review the updated Survey.');
+    return transitionLiveSurvey(el,id,phase,'Active');
+  });
+  H.action('survey-publish',async()=>{
+    if(H.campaignGate&&!await H.campaignGate.before())return;
     if(!editor()||liveSurveySaving||!surveyPublishPhases.includes(surveyPhase(editorBaseline)))return;
     const data={...surveyDraft(),status:'Active'};
     if(!validSurvey(data))return;
@@ -1472,7 +1508,7 @@
   });
   H.action('res-survey-save',el=>saveSurvey(el));
   H.action('survey-set-reward',el=>saveSurvey(el,{rewards:true}));
-  function saveSurvey(el,{publish=false,rewards=false}={}){
+  function saveSurvey(el,{publish=false,rewards=false,connecting=false}={}){
     if(!editor()||liveSurveySaving)return;
     const baseline=editorBaseline;
     const data=surveyDraft();
@@ -1500,13 +1536,12 @@
         points:baseline.points??null,maxPoints:baseline.maxPoints??null,repeatDays:data.repeatDays,purpose:data.purpose,notes:data.notes,audience,questions,
         ...(data.audienceGroups&&{audienceGroups:data.audienceGroups}),
         ...(fresh&&{creationKey:liveSurveyCreation})};
-      const destination=rewards?surveyRewardPath:fresh?surveyPath:openSurvey;
-      void saveLiveSurvey(el,{action:'save',id:fresh?null:data.id,revision:baseline.revision,data:config},destination,message,'res-survey-error',saved=>{
+      const destination=rewards?surveyRewardPath:fresh&&!connecting?surveyPath:openSurvey;
+      return saveLiveSurvey(el,{action:'save',id:fresh?null:data.id,revision:baseline.revision,data:config},destination,message,'res-survey-error',saved=>{
         retainQuestionOrigins(saved,data);
         if(surveyDraftOwner)H.set(scopeSurveyKey('question-library-draft',data.id),null);
         if(fresh){liveSurveyDraft=undefined;liveSurveyCreation=undefined;}
       });
-      return;
     }
     mutateSurveys(el,()=>{
       if(fresh){

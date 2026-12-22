@@ -7,6 +7,14 @@ import { handleConsumerCards } from "../../src/api/consumer-cards.js";
 
 const mocks = vi.hoisted(() => ({ identify: vi.fn(), authorizeWrite: vi.fn(), db: vi.fn(), card: vi.fn(), prepareBanner: vi.fn(),
   outbound:vi.fn(async () => (url:unknown) => url) }));
+// The publishing fixtures represent a brand with a current Klaviyo grant.
+vi.mock("../../src/repositories/customer-klaviyo-config.repo.js", () => ({
+  getKlaviyoConfigByCustomerId: async () => ({oauth_token_ref:"qa-grant", scopes:"profiles:write events:write"}),
+}));
+vi.mock("../../src/clients/secrets.client.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/clients/secrets.client.js")>(),
+  hasSecret: async (ref: string) => ref === "qa-grant",
+}));
 vi.mock("../../src/api/tenant-context.js", () => ({ getRequestCustomerId: mocks.identify, assertRequestCanWriteConfig: mocks.authorizeWrite }));
 vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: mocks.db }));
 vi.mock("../../src/services/campaign-banner.service.js", async importOriginal => ({

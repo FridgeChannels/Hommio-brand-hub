@@ -36,8 +36,9 @@
     const status = loading ? 'Loading product list…' : pending ? 'Saving…' : notice || (loadingOptions ? 'Loading collections…' : '');
     panel.innerHTML = `${control}
       ${error ? `<p role="alert" class="res-error">${h(error)}</p>${!data ? button('Try again', 'featured-retry') : ''}` : ''}
-      ${reconnectRequired ? `<p class="muted">${options.length ? 'Showing synced collections.' : 'Shopify authorization needs to be renewed.'}
-        ${H.link('Reconnect Shopify to load more collections', '/brand/settings/integrations/shopify')}</p>` :
+      ${reconnectRequired ? `<div class="ui-notice warning hub-guidance" role="alert">
+        <div>${options.length ? 'Showing previously synced collections. ' : ''}We couldn't refresh your Shopify collections.</div>
+        ${H.link('Check Shopify connection', '/brand/settings/integrations/shopify')}</div>` :
         optionsError ? `<p class="muted">${h(optionsError)} ${button('Try again', 'featured-options')}</p>` : ''}
       ${status ? `<p role="status">${h(status)}</p>` : ''}`;
     if (focus) panel.querySelector('[data-change="featured-choice"]')?.focus({ preventScroll: true });

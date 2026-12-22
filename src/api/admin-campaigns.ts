@@ -1,3 +1,4 @@
+import { allowPublishing } from "./campaign-publishing.js";
 import { bindMembershipPremises } from "./membership-premises.js";
 import { loadDimensionLibrary } from "./dimension-library.js";
 import { loadQuikrLibrary, storeQuikrDocument } from "./quikr-library.js";
@@ -83,6 +84,7 @@ export async function handleAdminCampaignsApi(
       json(res, 200, { channel, campaign: stored });
       return true;
     }
+    if (publish && channel === "dtc" && !await allowPublishing(res, customerId)) return true;
     const rewardBlock = Array.isArray(body.blocks) ? body.blocks.find(block => block?.block_type === "survey_coupon_reward") : null;
     const surveyIds = rewardBlock && isUuid(rewardBlock.payload?.surveyId) ? [rewardBlock.payload.surveyId as string] : [];
     const [workspace, products, coupons, issuance, surveys] = await Promise.all([

@@ -9,11 +9,11 @@ import { deriveConditionalTasks, deriveSetupChecklist, parseSetupTask, type Chec
 import type { CurrentCustomer } from "../lib/auth/types.js";
 import { getShopifyConfigByCustomerId } from "../repositories/customer-shopify-config.repo.js";
 import { isUuid, listActiveCatalogProducts } from "../repositories/hommio-brand.repo.js";
-import { confirmSetupCheck, readSetupChecks, createSetupReturn, latestSetupReturn, markSetupReturn, readSetupProgress, readSetupReturn, saveSetupBatch, saveSetupChoice, startSetupAttempt } from "../repositories/setup-progress.repo.js";
+import { createSetupReturn, latestSetupReturn, markSetupReturn, readSetupProgress, readSetupReturn, saveSetupBatch, saveSetupChoice, startSetupAttempt } from "../repositories/setup-progress.repo.js";
 import { listAmazonCatalogSources } from "../services/amazon-catalog.service.js";
 import { readKlaviyoConnection } from "./admin-integration-status.js";
 import { getCardQuikrShortcuts, quikrDeliveryUrl } from "./card-quikr-shortcuts.js";
-import { repurchaseReadiness } from "./repurchase-readiness.js";
+import { klaviyoChecks, repurchaseReadiness } from "./repurchase-readiness.js";
 import { defaultBannerForChannel, readWorkspaceDefault } from "../repositories/default-banner.repo.js";
 import { hasCampaignBanner, includeBrandDefault } from "./for-you-data.js";
 import { publicUrl } from "./card-outbound.js";
@@ -90,7 +90,7 @@ async function storeStatus(customerId: number, channel: Channel) {
     shop: config?.shop_domain?.toLowerCase() ?? null } as const;
 }
 
-type ShowStore = (saved: {brand?:string}) => void;
+type ShowStore = (saved: {brand?:string; klaviyo?:{status:string;complete:boolean}}) => void;
 
 async function publishedHome(customerId: number, channel: Channel, separateStore: boolean) {
   const [scene, fallback] = await Promise.all([
@@ -114,9 +114,14 @@ async function publishedHome(customerId: number, channel: Channel, separateStore
   return {presentation, home:{products:array(published.products), banners}};
 }
 
-async function readRepurchase(customerId: number, channel: Channel, storeRead = read(storeStatus(customerId, channel)),
+async function readRepurchase(customerId: number, channel: Channel, storeRead: Promise<Awaited<ReturnType<typeof storeStatus>> | null>,
   experienceOnly = false, showStore?: ShowStore) {
   const amazon = channel === "amazon";
+  const klaviyoRead = amazon || experienceOnly ? null : read(readKlaviyoConnection(customerId)).then(connection=>{
+    const status = connection?.status ?? "unknown";
+    showStore?.({klaviyo:klaviyoChecks[status]});
+    return status;
+  });
   const registered = () => {
     const relation = amazon ? "hommio_order_channel!inner()" : "hommio_order_channel()";
     let query = getSupabase().from("order").select("hommio_box!inner(id,hommio_card!inner()),lane:" + relation)
@@ -124,8 +129,7 @@ async function readRepurchase(customerId: number, channel: Channel, storeRead = 
     if (!amazon) query = query.is("lane", null);
     return query.then(checked);
   };
-  // The first paint only needs the saved brand. Keep it independent
-  // from home verification, which may need an extra catalog read for a product Banner.
+  // Show the saved brand and connection independently of each other and of slower card checks.
   const saved = showStore ? await read(getSupabase().rpc("hommio_for_you_presentation",
     {p_customer:customerId, p_channel:channel}).then(checked)) : null;
   const first = saved && !Array.isArray(saved) ? saved : null;
@@ -137,19 +141,19 @@ async function readRepurchase(customerId: number, channel: Channel, storeRead = 
     if (!first && scene?.presentation) show(scene.presentation);
     return scene;
   });
-  const [store, scene, catalog, links, orders, confirmations] = await Promise.all([
+  const [store, scene, catalog, links, orders, klaviyo] = await Promise.all([
     storeRead, homeRead, read(productsSaved(customerId, channel)),
     read(scoped("hommio_quikr_link", "url", customerId, channel).not("url", "is", null).order("id").then(checked)),
     experienceOnly ? null : read(registered()),
-    experienceOnly ? {} : readSetupChecks(customerId, channel),
+    klaviyoRead,
   ]);
   const presentation = first ?? scene?.presentation;
   return repurchaseReadiness({
+    klaviyo:klaviyo ?? "unknown",
     channel,shop:store?.shop ?? null, connected:store ? store.state === "connected" : null, synced:catalog?.available ?? null,
     tag:amazon ? presentation?.amazonTag : presentation?.dtcTag, amazonOffers:presentation?.amazonOffers, storefront:presentation?.storefront, brand:presentation?.appearance?.name,
     home:scene?.home ?? null, links:links?.map(row=>row.url).filter(Boolean) ?? null,
     boxes:orders ? array(orders).flatMap(row=>array(row.hommio_box).map(box=>String(box.id))).sort() : null,
-    confirmations,
   });
 }
 
@@ -274,15 +278,6 @@ export async function handleSetupChecklist(req: IncomingMessage, res: ServerResp
     if (!canWrite || req.headers["sec-fetch-site"] === "cross-site" || req.headers["content-type"]?.split(";")[0] !== "application/json")
       return errorJson(res, 403, "Brand administrator access is required.");
     const body = await readJsonBody<Record<string, unknown>>(req, 4096);
-    if (body.action === "confirm-check" && (body.task_id === "preview" || body.task_id === "sample")) {
-      const view = await readRepurchase(customerId, channel);
-      if (!view.experienceReady || body.revision !== view.revision)
-        return errorJson(res, 409, "The experience changed or needs attention. Refresh Setup and repeat the check.");
-      if (body.task_id === "sample" && view.tasks.some(t => (t.id === "batch" || t.id === "preview") && !t.complete))
-        return errorJson(res, 409, "Confirm the preview and wait for a registered card before confirming the sample test.");
-      await confirmSetupCheck(customerId, channel, body.task_id, view.revision, actor);
-      return json(res, 200, {confirmed:body.task_id});
-    }
     const task = parseSetupTask(body.task_id, channel);
     if (body.action === "choose" && (task === "subscription" || task === "loyalty") && typeof body.applicable === "boolean") {
       await saveSetupChoice(customerId, task, body.applicable);
@@ -324,7 +319,7 @@ export async function handleSetupChecklist(req: IncomingMessage, res: ServerResp
       res.writeHead(200, {"Content-Type":"application/x-ndjson; charset=utf-8"});
       try {
         const view = await readRepurchase(customerId, channel, storeRead, false, saved => {
-          if (!res.destroyed) res.write(JSON.stringify(saved) + "\n");
+          if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(saved) + "\n");
         });
         res.end(JSON.stringify({...view, canWrite}) + "\n");
       } catch {

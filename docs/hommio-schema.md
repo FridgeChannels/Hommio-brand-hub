@@ -1649,3 +1649,18 @@ hommio_attest_klaviyo_pair 仅供可信服务核验同店登录、双 ID 证明�
 - GET /api/admin/community?view=agreement&channel=dtc 或 amazon。必须为本品牌可写账户。仅按当前 customer_id 读取历史凭证，另返当前协议。POST 同源 JSON，明确同意，核对回显的账号、品牌、版本和摘要，服务端给出实际身份和原文。无效签署 400，权限 401/403，身份、摘要或状态冲突 409，无法确认写入 503。浏览器不直接读写凭证。
 - `hommio_accept_community_agreement` 为限定 search_path 的 SECURITY DEFINER 函数，只向服务角色授予执行。锁 customer 和设置行，再查账号归属与 status=1，写凭证并 upsert 两条 setting，仅更新 enabled。无设置时沿用现有默认规则。任意一处失败整笔回滚。相同有效签署返回原件，已启用但无电子凭证、部分启用或原凭证对应的服务已关闭均不覆盖。无自动任务、订阅或第三方授权写入。
 - 表启用 RLS。匿名、前端登录角色无权限。服务角色只读，表所有者和数据库管理权限依然需要独立管控。v1 只覆盖首次开通，若增加重新签署需另做历史版本与停用记录，禁止覆写首份。回退时先停用签署入口，保留历史表和已生效状态，不能删除事实或批量关闭旧品牌。
+
+### 2026-12-22 · S06 DTC Setup Checklist 的 Klaviyo 必填状态
+
+Setup 和 Analytics 的清单沿用 readKlaviyoConnection，按已登录品牌读取 customer_klaviyo_config 的现有授权引用、到期时间和凭据是否存在。仅 connected 计入完成，未连接、需刷新及无法验证均待处理。状态动态计算，不新增完成记录，不以此判断写权限或事件投递结果。连接变更不改变已有 preview、sample 确认的版本。Amazon 及仅检查批次体验时不读此项。无表结构变化。
+
+### 2026-12-22 · S06 停用人工确认记录
+
+取代前文 Setup 预览和样卡的人工确认规则。DTC 和 Amazon 清单、Analytics 不再读写 hommio_content_block 中 block_type=brand_setup_verification 的记录，保留历史数据，旧 confirm-check 请求不再支持。当前配置和已登记卡片自动决定清单进度，其他配置及渠道数据的读写不变。无表结构改动。
+
+### 2026-12-22 · F14 / D07 / S06 · DTC Campaign 发布与 Klaviyo 授权
+
+- 清单仍按已保存的连接计数，消费者复购检查不读 Klaviyo。发布、定时、恢复及开始前复核按当前品牌读取 customer_klaviyo_config 的 oauth_token_ref、token_expires_at 和 scopes。临近过期复用已有刷新流程。授权需含 profiles:write 和 events:write。接口仅返回状态或排期数量，不返回凭据，不写画像或行为事件。
+- Banner 的排期取 hommio_campaign.status 为 published、Survey 取 hommio_survey.lifecycle_state 为 scheduled，均限 channel 为 dtc 且 starts_at 在未来。编辑 Survey 时原有 upcoming 记录会保留 scheduled 状态，即使输入是 draft 也需复核。发布仍走原有事务。
+- 生产进程每 15 秒复核未来 60 秒的排期。主动断开时立即复核当前品牌的临近排期。失去授权时按 customer_id、channel、id、revision、原状态、原 starts_at 和仍未开始的条件更新为 paused，保留原有版本触发器。无法验证时留出重试时间，最后 25 秒内仍不可验证则暂停。已运行的项目不改。无新增表、列或迁移。
+- 当前标签页的 sessionStorage 暂存登录人、品牌、渠道、活动类型、草稿或列表位置、必要的操作与版本，10 分钟后失效。授权返回时取出并移除，校验身份和工作区后只恢复视图，不自动提交发布。

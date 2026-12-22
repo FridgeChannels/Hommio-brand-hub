@@ -278,8 +278,8 @@
       ...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json',...H.setup?.headers('publish')},body:JSON.stringify(body)})
     });
     const data=await response.json().catch(()=>({}));
-    if(!response.ok)throw Object.assign(new Error(response.status===401?'Sign in to view banners.':path==='/klaviyo'&&data.error?data.error:bannerErrorMessage(data.error)),{
-      status:response.status,code:data.code,audienceGroupId:data.audienceGroupId
+    if(!response.ok)throw Object.assign(new Error(response.status===401?'Sign in to view banners.':(path==='/klaviyo'||data.code==='klaviyo_required')&&data.error?data.error:bannerErrorMessage(data.error)),{
+      status:response.status,code:data.code,publishingStatus:data.status,audienceGroupId:data.audienceGroupId
     });
     return data;
   }
@@ -701,8 +701,10 @@
         H.go(campaignsPath+'/'+saved.id);
       }
       H.toast(publishing&&c.ai&&Date.parse(data.startsAt)>Date.now()?'Banner scheduled.':({draft:'Draft saved.',publish:'Banner published.',pause:'Banner paused.',resume:'Banner resumed.',end:'Banner ended.'})[action]);
+      return saved;
     } catch(error) {
       H.close();
+      H.campaignGate?.rejected({code:error.code,status:error.publishingStatus});
       const nameTaken=error.code==='banner_audience_name_taken';
       if(fromList&&H.ctx.path===campaignsPath){
         if(nameTaken)showListPublishIssue(c,error.message,true);
@@ -1630,7 +1632,7 @@
         !channelCampaigns.length&&defaultRow?H.guide('Create your first Banner to show an offer to selected customers.',createManual):'';
       return H.head({title:showBannerHeader?'Banners':H.campaignsLabel,desc:showBannerHeader?"Create, schedule and manage your banners.":'Banner positions depend on the card. Preview a banner to see positions #1–#'+maxBannerPositions+'.',
         ...listControls('campaigns',{statuses:['Active','Scheduled','Draft','Paused','Ended'],dates:true,action:createCampaign})})+
-        next+(H.bannerAI?.slot()||'')+
+        next+(H.campaignGate?.slot('banner','list',channelCampaigns.map(c=>c.status))||'')+(H.bannerAI?.slot()||'')+
         (liveCampaign.listPublishError?'<div class="mx-validation" role="alert">'+h(liveCampaign.listPublishError)+'</div>':'')+
         '<section class="panel">'+
         (defaultRow||rows.length?table([
@@ -1686,9 +1688,9 @@
     H.dialog('Resolve before publishing','<p>'+h(message)+'</p>',
       btn('Cancel','mx-close')+link(audience?'Edit Audience':'Edit draft',path,'primary'));
   }
-  H.action('mx-list-publish',el=>{
+  H.action('mx-list-publish',el=>publishFromList(campaign(el.dataset.id)));
+  async function publishFromList(c){
     if(H.ctx.path!==campaignsPath||liveCampaign.writing)return;
-    const c=campaign(el.dataset.id);
     if(!canPublishFromList(c))return;
     const issue=!c.savedDraft||browserAudience(c)?'Complete the saved draft before publishing.':
       basicError(c)||creativeError(c)||(Date.parse(edgeInstant(c,'end'))<=Date.now()?'Set an end time in the future.':'');
@@ -1696,8 +1698,9 @@
       showListPublishIssue(c,issue);
       return;
     }
+    if(H.campaignGate&&!await H.campaignGate.before({id:c.id,revision:c.revision,name:c.name,action:'publish'}))return;
     showPublishConfirmation('mx-list-confirm-publish','data-id="'+h(c.id)+'" data-revision="'+h(c.revision)+'"',c.name,c);
-  });
+  }
   H.action('mx-list-confirm-publish',el=>{
     if(H.ctx.path!==campaignsPath||liveCampaign.writing)return;
     const c=campaign(el.dataset.id);
@@ -1708,8 +1711,9 @@
     const verbs={Active:['Pause','End'],Scheduled:['Pause','End'],Paused:['Resume','End']};
     return (verbs[c.status]||[]).map(v=>btn(v,'mx-status','data-id="'+h(c.id)+'" data-verb="'+v+'"'+(liveFulfillment&&liveCampaign.writing?' disabled':''),v==='End'?'danger':'ghost'));
   }
-  H.action('mx-status',el=>{
+  H.action('mx-status',async el=>{
     const c=campaign(el.dataset.id),verb=el.dataset.verb;
+    if(verb==='Resume'&&H.campaignGate&&!await H.campaignGate.before({id:c.id,revision:c.revision,name:c.name,action:'resume'}))return;
     if(verb==='End') H.dialog('End Banner?', (liveFulfillment?'':mock('Ending the banner changes local delivery to the sample household audience.'))+'<p>'+h(c.name)+' will stop matching households. Its configuration remains available for review.</p>',
       btn('Cancel','mx-close')+btn('End Banner','mx-status-apply','data-id="'+h(c.id)+'" data-verb="End"','primary'));
     else updateStatus(c,verb);
@@ -1765,7 +1769,9 @@
     const body=ui.step===1&&audienceLoading?campaignAudience.render(c,false,audienceLoading,Boolean(audienceLoad?.catalogError)):sections[ui.step](c);
     const footer=ui.manage?'':wizardFooter(c,saving);
     const feedback=c.ai&&!ui.manage?H.bannerAI.feedback(c,ui.step===reviewStep):'';
-    return head+steps+(ui.error?'<div id="mx-banner-validation" class="mx-validation" role="alert">'+h(ui.error)+'</div>':'')+feedback+body+footer;
+    const view=ui.manage?(c.status==='Paused'?'list':''):previewOnly?'':ui.step===reviewStep?'editor':ui.step===1?'audience':'';
+    const access=view&&H.campaignGate?H.campaignGate.slot('banner',view):'';
+    return head+steps+access+(ui.error?'<div id="mx-banner-validation" class="mx-validation" role="alert">'+h(ui.error)+'</div>':'')+feedback+body+footer;
   }
   function wizardFooter(c,saving) {
     const step=ui.step;
@@ -1876,7 +1882,22 @@
       document.getElementById(el.id)?.focus({preventScroll:true});
     }
   });
-  H.action('mx-save',async()=>{
+  H.campaignGate?.register('banner',{
+    async save(){
+      const step=ui.step===1?'audience':'review',ended=canEditEnded(draft());
+      const saved=await saveCurrentBanner();
+      if(saved?.id)return {id:saved.id,step,ended};
+    },
+    resume(intent){
+      const c=campaign(intent.id);
+      if(!c||c.revision!==intent.revision)return H.toast('The Banner changed. Review it before publishing.');
+      if(intent.action==='publish')return publishFromList(c);
+      if(intent.action==='resume'&&c.status==='Paused')H.dialog('Resume Banner?','<p>'+h(c.name)+'</p>',
+        btn('Cancel','mx-close')+btn('Resume Banner','mx-status-apply','data-id="'+h(c.id)+'" data-verb="Resume"','primary'));
+    }
+  });
+  H.action('mx-save',saveCurrentBanner);
+  async function saveCurrentBanner(){
     const editor=bannerEditor();
     if(editor.savingDraft)return H.toast('Saving draft…');
     if(liveCampaign.writing)return H.toast('A Banner update is in progress.');
@@ -1889,11 +1910,11 @@
         if(H.ctx.path!==path||ui.manage||bannerEditor()!==editor)return;
         if(editor.error)return H.toast(editor.error);
       }
-      await saveBannerDraft(editor);
+      return await saveBannerDraft(editor);
     } finally {
       editor.savingDraft=false;
     }
-  });
+  }
   async function saveBannerDraft(editor) {
     let c=draft();
     if(!c.name.trim()){showBasicIssue('Give your draft a name before saving.','[data-field="name"]');return;}
@@ -1907,7 +1928,7 @@
       }
       c=draft();
     }
-    if(c.ai){if(await H.bannerAI.flush(c.id))H.toast('Draft saved.');return;}
+    if(c.ai){if(await H.bannerAI.flush(c.id)){H.toast('Draft saved.');return {id:c.id};}return;}
     if(browserAudience(c))return saveAudienceDemo(c);
     if(liveFulfillment)return writeCampaign('draft',c);
     const original=campaign(c.id);
@@ -2791,9 +2812,10 @@
       '<p>Once published, this banner will appear on matching magnets during the scheduled dates.</p>'),
       btn(name?'Cancel':'Back to edit','mx-close')+btn('Confirm publish',action,attrs,'primary'));
   }
-  H.action('mx-publish',()=>{
+  H.action('mx-publish',async()=>{
     if(liveFulfillment && !onCampaign())return H.toast('Batch experience publishing awaits the banner scope decision.');
     const isC=onCampaign(), c=isC?draft():null,b=isC?null:batch(ui.batchId);
+    if(isC&&H.campaignGate&&!await H.campaignGate.before())return;
     const failed=isC?checks(c).filter(x=>!x[1]).map(x=>x[2]):batchChecks().map(k=>'Choose a value for '+fields[k][0]+'.');
     if(isC&&basicError(c))failed.unshift(basicError(c));
     if(isC&&!savedGuidedDraft(c)&&creativeError(c))failed.unshift(creativeError(c));

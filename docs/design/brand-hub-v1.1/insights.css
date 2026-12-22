@@ -181,11 +181,21 @@ main:has(>.in-provider-config) .page-head>p{font-size:13px}
 .in-config-section > header{margin-bottom:20px}
 .in-config-section h2{margin:0;font:var(--weight-medium) var(--text-h2)/var(--leading-heading) var(--sans);letter-spacing:0}
 .in-config-desc{margin-top:6px;color:var(--config-secondary)}
-.in-shop-url-domains{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));align-items:start;gap:16px}
+.in-shop-url-domains,.in-shop-addresses{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin:0}
+.in-shop-addresses dt{font-size:var(--text-small);font-weight:500;color:var(--config-secondary)}
+.in-shop-addresses dd{margin:4px 0 0;overflow-wrap:anywhere}
+.in-shop-addresses a{font-size:15px;text-decoration:underline;text-underline-offset:3px}
+.in-shop-addresses a .icon{margin-left:4px}
+.in-shop-addresses [data-shop-domain]{font:var(--text-small)/1.5 var(--config-mono);color:var(--config-secondary)}
 .in-store-domains{display:grid;min-width:0;gap:6px;scroll-margin-top:var(--space-5);color:var(--config-secondary)}
-.in-store-domains>span{font-weight:500}
-.in-store-domain-tags{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
-.in-store-domain-tags>li{max-width:100%;padding:7px 11px;border-radius:8px;background:var(--accent-soft);color:var(--accent-deep);overflow-wrap:anywhere}
+.in-shop-addresses+.in-store-domains{border-top:1px solid var(--config-line);padding-top:16px}
+.in-store-domains>span{font-weight:500;color:var(--config-ink)}
+.in-store-domains>p,.in-store-domains [data-domain-refresh]{margin:0;font-size:var(--text-small);color:var(--muted)}
+.in-store-domains [data-domain-refresh]{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
+.in-store-domains [data-domain-refresh]:empty{display:none}
+.in-store-domain-tags{display:grid;gap:6px;list-style:none;margin:6px 0;padding:0}
+.in-store-domain-tags>li{display:flex;align-items:baseline;gap:8px;overflow-wrap:anywhere}
+.in-store-domain-tags .icon{align-self:flex-start;margin-top:3px;color:var(--success);stroke-width:2.5}
 .in-config-desc ul{margin:8px 0 0;padding-inline-start:1.25rem}
 .in-config-desc code,.in-config-hint,.in-config-store,
 .in-config-copy input,.in-config-field input{font-family:var(--config-mono)}

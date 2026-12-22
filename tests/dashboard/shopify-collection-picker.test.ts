@@ -27,7 +27,9 @@ it("shows one picker and immediately persists a saved Shopify collection even wh
     URL, fetch,
   });
   render({ path: "/brand/settings/for-you" });
-  await vi.waitFor(() => expect(panel.innerHTML).toContain("Showing synced collections."));
+  await vi.waitFor(() => expect(panel.innerHTML).toContain("Showing previously synced collections. We couldn't refresh your Shopify collections."));
+  expect(panel.innerHTML).toContain("Check Shopify connection");
+  expect(panel.innerHTML).not.toMatch(/Reconnect Shopify|load more collections/);
   expect(panel.innerHTML.match(/<select\b/g)).toHaveLength(1);
   expect(panel.innerHTML).not.toMatch(/Hommio recommendations|Price: low to high|Rating: high to low/);
   expect(panel.innerHTML).toContain("6-Packs");

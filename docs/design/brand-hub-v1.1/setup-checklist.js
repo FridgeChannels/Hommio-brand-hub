@@ -54,6 +54,7 @@
     });
     if(progressive&&response.ok&&response.headers.get('content-type')?.includes('application/x-ndjson')){
       const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
+      const partial={};
       let buffer='';
       while(!signal.aborted){
         const {value,done}=await reader.read();
@@ -66,7 +67,10 @@
           if(data.error)throw Error(data.error);
           const saved=document.querySelector('[data-setup-saved]');
           if(!signal.aborted&&saved&&controller?.signal===signal){
-            saved.innerHTML='<div class="panel setup-summary"><h2>'+h(data.brand||'Store setup')+'</h2>'+
+            Object.assign(partial,data);
+            const connection=partial.klaviyo;
+            saved.innerHTML='<div class="panel setup-summary"><h2>'+h(partial.brand||'Store setup')+'</h2>'+
+              (connection?'<p>Klaviyo connection '+badge(connection.status,connection.complete?'green':'amber')+'</p>':'')+
               '<p role="status">Checking purchase links and registered cards…</p></div>';
           }
         }
@@ -179,38 +183,42 @@
     ['Coupons','/brand/resources/rewards'],['Points','/brand/resources/points'],
     ['Surveys','/brand/resources/surveys'],['Recipes','/brand/resources/recipes'],
     ['Community','/brand/resources/community'],['Subscription portal','/brand/resources/quikr?edit=subscription'],
-    ['Klaviyo',integrations+'/klaviyo'],['Toki',integrations+'/toki'],
+    ['Toki',integrations+'/toki'],
   ];
   function repurchaseChecklist(){
     const {core,experienceReady,complete,next,canWrite}=view;
-    const done=id=>view.tasks.find(t=>t.id===id)?.complete;
     const repair=view.tasks.find(t=>t.id==='domain'&&!t.complete);
+    const klaviyo=view.tasks.find(t=>t.id==='klaviyo');
     const item=t=>{
-      const manual=['preview','sample'].includes(t.id);
-      const blocked=!experienceReady || (t.id==='sample'&&(!done('preview')||done('batch')===false));
-      const open=t.id==='preview'?'Open preview':t.id==='sample'?'View batches':'Review';
-      const action=t.destination ? (['shopify','products'].includes(t.id) ? taskLink(t,open) :
-        link(open,t.destination,{attrs:{'aria-label':open+' · '+t.label}})) : '';
-      const confirm=manual&&!t.complete&&canWrite ? button(t.id==='preview'?'Confirm preview':'Confirm sample test',
-        'setup-confirm-check',{attrs:{'data-task':t.id,disabled:blocked}}) : '';
-      const retry=canWrite&&repair===t&&done('shopify')!==false?button('Retry automatic setup','setup-repair'):'';
-      return '<li data-setup-task="'+h(t.id)+'"><div><strong>'+h(t.label)+'</strong><p>'+h(t.detail)+'</p></div>'+
-        badge(t.complete?'Ready':manual?'To confirm':t.status,t.complete?'green':'amber')+
-        '<div class="setup-check-actions">'+action+retry+confirm+'</div></li>';
+      const connectKlaviyo=t===klaviyo&&canWrite&&!t.complete&&(t.action==='Connect'||t.status==='Not connected');
+      const open=canWrite&&t.action?t.action:'Review';
+      let action='';
+      if(t.destination){
+        if(connectKlaviyo)action=link('Connect Klaviyo',t.destination,{provider:'klaviyo'});
+        else if(['shopify','products'].includes(t.id))action=taskLink(t,open);
+        else action=link(open,t.destination,{attrs:{'aria-label':t===klaviyo?open+' Klaviyo':open+' · '+t.label}});
+      }
+      const retry=canWrite&&repair===t&&!view.tasks.some(task=>task.id==='shopify'&&!task.complete)?button('Retry automatic setup','setup-repair'):'';
+      const guidance=t===klaviyo&&!t.complete&&!canWrite?' Ask your brand administrator to check the connection.':'';
+      return '<li data-setup-task="'+h(t.id)+'"><div><strong>'+h(t.label)+'</strong><p>'+h(t.detail+guidance)+'</p></div>'+
+        badge(t.status,t.complete?'green':'amber')+
+        '<div class="setup-check-actions">'+action+retry+'</div></li>';
     };
     const group=(id,title)=>{
       const list=view.tasks.filter(t=>t.group===id);
       return '<section class="panel setup-group"><div class="panel-head setup-group-head"><h2>'+title+'</h2>'+
-        '<small>'+list.filter(t=>t.complete).length+' / '+list.length+'</small></div>'+
+        '<small>'+(id==='store'&&klaviyo?'Required · ':'')+list.filter(t=>t.complete).length+' / '+list.length+'</small></div>'+
         '<ul class="setup-check-list">'+list.map(item).join('')+'</ul></section>';
     };
-    const summary=complete?'Your team has checked the preview and a sample card.':
-      experienceReady?'The purchase links are ready. Confirm the remaining card checks.':'Check the store and consumer experience before distributing cards.';
-    return '<div class="stack"><section class="panel setup-summary setup-readiness">'+
+    const summary=complete?'All required checks passed. Your cards are ready for customers.':
+      klaviyo&&!klaviyo.complete&&view.tasks.every(t=>t===klaviyo||t.complete)?
+        'Customers can reorder now. Connect Klaviyo to publish campaigns and complete setup.':
+      experienceReady?'Your purchase links are ready. Card registration still needs attention.':'Check the store and consumer experience before distributing cards.';
+    return '<div class="stack setup-sections"><section class="panel setup-summary setup-readiness">'+
       '<h2>'+(complete?'Setup complete':'Setup Checklist')+'</h2><p>'+h(summary)+'</p>'+
       '<progress aria-label="Setup progress" value="'+core.completed+'" max="'+core.total+'"></progress>'+
-      '<div><b data-setup-progress>'+core.completed+' / '+core.total+' checks complete</b>'+
-      (next?' · '+button('Next step · '+next.label,'setup-jump',{variant:'ghost',attrs:{'data-task':next.id}}):link('Go to Analytics',analytics))+
+      '<div class="setup-check-actions"><b data-setup-progress>'+core.completed+' / '+core.total+' checks complete</b>'+
+      (next?button('Next step · '+next.label,'setup-jump',{variant:'ghost',attrs:{'data-task':next.id}}):link('Go to Analytics',analytics))+
       '</div></section>'+group('store','Store setup')+group('experience','Customer experience')+
       '<section class="panel setup-summary"><h2>Optional features</h2><p>Choose the features your brand uses. These do not affect setup progress.</p>'+
       '<div class="setup-check-actions">'+optionalFeatures.filter(([name])=>H.channel()==='dtc'||['Coupons','Surveys','Recipes','Community'].includes(name)).map(([name,url])=>link(name,url)).join('')+'</div></section></div>';
@@ -233,9 +241,6 @@
       document.querySelector('.setup-error')?.scrollIntoView({block:'nearest'});
     }finally{el.disabled=false;}
   }
-  H.action('setup-confirm-check',el=>updateCheck(el,()=>request({
-    action:'confirm-check',task_id:el.dataset.task,revision:view.revision,
-  })));
   H.action('setup-repair',el=>updateCheck(el,async()=>{
     const response=await fetch('/api/admin/storefront',{method:'POST',credentials:'same-origin',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'reverify'})});

@@ -246,6 +246,13 @@
 .community-activation h2 { margin-top: 0; }
 .community-activation ol { padding-left: 1.4em; }
 .community-activation li + li { margin-top: 8px; }
+.community-activation > .btn.primary {
+  display: flex;
+  width: fit-content;
+  min-height: var(--button-size);
+  margin-block-start: var(--space-4);
+  margin-inline-start: auto;
+}
 .community-notice { background: var(--info-background, #eef6ff); padding: 12px 14px; border-radius: 10px; }
 .community-notice[role=alert] { background: var(--error-background, #fff0ef); }
 .community-terms { line-height: 1.55; overflow-wrap: anywhere; }
