@@ -10,6 +10,12 @@ export interface ActivityEvent {
 }
 
 export class UnsupportedTokiLimit extends Error {}
+export class TokiActivityMissingAfterWrite extends Error {
+  constructor() {
+    super("Toki returned a complete directory without the attempted activity.");
+    this.name="TokiActivityMissingAfterWrite";
+  }
+}
 function providerAlias(alias:string) {
   // Toki strips the separators when it saves a merchant activity alias.
   return /^hommio-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(alias) ? alias.replaceAll("-", "") : alias;
@@ -115,7 +121,10 @@ export async function syncActivity(config:TokiConfig,shop:string,rule:ActivityRu
   const current=id ? await readActivity(config,shop,id,fetcher) : null;
   if(current && !ownsAlias(rule.alias,current.configuration.alias))throw new Error("Toki activity ownership changed");
   if(current && await matches(config,shop,rule,current,fetcher))return current.id;
-  if(verifyOnly)throw new Error("Awaiting Toki confirmation of the previous write");
+  if(verifyOnly) {
+    if(!mappedId && !id)throw new TokiActivityMissingAfterWrite();
+    throw new Error("Awaiting Toki confirmation of the previous write");
+  }
   if(!current && !rule.enabled)return null;
   const credit=await defaultCreditId(config,shop,fetcher);
   if(!credit)throw new Error("Toki did not identify the default points currency");

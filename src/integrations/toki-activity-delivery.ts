@@ -1,7 +1,8 @@
 import { getSupabase } from "../clients/supabase.client.js";
 import { findTokiMember,TOKI_API_ORIGIN } from "./toki-client.js";
 import { resolveTokiSecret } from "./toki-credentials.js";
-import { completeActivity,findCompletion,syncActivity,UnsupportedTokiLimit,type ActivityRule } from "./toki-activities.js";
+import { completeActivity,findCompletion,syncActivity,UnsupportedTokiLimit,TokiActivityMissingAfterWrite,type ActivityRule } from "./toki-activities.js";
+import { TokiMutationRejected } from "./toki-program.js";
 
 interface Job { id:string; customer_id:number;shop_domain:string;rule_key:string;lease:string;secret_ref:string;verify_only:boolean }
 interface RuleJob extends Job {desired:ActivityRule;version:number;external_id:string|null}
@@ -12,22 +13,28 @@ async function rpc(name:string,args:Record<string,unknown>) {
   if(error)throw error;
   return data;
 }
-class RejectedByToki extends Error {}
+class RejectedByToki extends Error {
+  constructor(readonly code:string) { super("Toki rejected the request"); }
+}
 const writeFetch:typeof fetch=async(input,init)=>{
   const response=await fetch(input,init);
   // These HTTP rejections occur before acceptance. Unknown outcomes only permit reconciliation.
   const body=typeof init?.body==="string"?init.body:"";
   const write=String(input).endsWith("/complete") || (String(input).endsWith("/graphql") && JSON.parse(body||"{}").query?.startsWith("mutation "));
-  if(write && [400,401,403,404,405,422,429].includes(response.status))throw new RejectedByToki("Toki rejected the request");
+  if(write && [400,401,403,404,405,422,429].includes(response.status))throw new RejectedByToki("HTTP_"+response.status);
   return response;
 };
 async function config(job:Job) {
   return {apiUrl:TOKI_API_ORIGIN,shopDomain:job.shop_domain,apiKey:await resolveTokiSecret(job.customer_id,job.secret_ref)};
 }
 export async function syncNextTokiRule(customerId?:number) {
-  const [job]=await rpc("hommio_claim_toki_rule",{p_customer:customerId??null}) as RuleJob[];
+  const [job]=await rpc("hommio_claim_toki_rule_reconciled",{p_customer:customerId??null}) as RuleJob[];
   if(!job)return false;
-  let id:string|null=null, ok=false, rejected=false;
+  await syncClaimedTokiRule(job);
+  return true;
+}
+export async function syncClaimedTokiRule(job:RuleJob) {
+  let id:string|null=null, ok=false, rejected=false, missing=false, failure:string|null=null;
   try {
     const access=await config(job);
     id=await syncActivity(access,job.shop_domain,{...job.desired,alias:"hommio-"+job.id},job.external_id,job.verify_only,writeFetch,async()=>{
@@ -38,12 +45,13 @@ export async function syncNextTokiRule(customerId?:number) {
   } catch(error) {
     if(error instanceof UnsupportedTokiLimit && !job.verify_only) {
       await rpc("hommio_toki_unsupported_rule",{p_id:job.id,p_lease:job.lease,p_version:job.version});
-      return true;
+      return;
     }
-    rejected=error instanceof RejectedByToki && !job.verify_only;
+    missing=job.verify_only && error instanceof TokiActivityMissingAfterWrite;
+    rejected=!job.verify_only && (error instanceof RejectedByToki || error instanceof TokiMutationRejected);
+    failure=missing?"ACTIVITY_NOT_FOUND":error instanceof RejectedByToki || error instanceof TokiMutationRejected?error.code:"UNKNOWN_RESULT";
   }
-  await rpc("hommio_finish_toki_rule",{p_id:job.id,p_lease:job.lease,p_version:job.version,p_external:id,p_ok:ok,p_rejected:rejected});
-  return true;
+  await rpc("hommio_finish_toki_rule_reconciled",{p_id:job.id,p_lease:job.lease,p_version:job.version,p_external:id,p_ok:ok,p_rejected:rejected,p_missing:missing,p_error:failure});
 }
 
 type EventFilter={customerId:number;ruleKey:string;operation:string};

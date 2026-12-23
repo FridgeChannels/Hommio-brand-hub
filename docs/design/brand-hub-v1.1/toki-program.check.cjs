@@ -432,6 +432,49 @@ test('Toki settings restores a rejected store outcome and links to setup before 
   }finally{await browser.close();}
 });
 
+test('Toki settings explains membership verification and the verified permissions before retrying',async()=>{
+  const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
+  try{
+    for(const [width,zoom,connected] of [[809,1,false],[1280,1,true],[1920,1,false],[1150,1.5,true]]){
+      const page=await browser.newPage({viewport:{width,height:900}});
+      await installFixtureShell(page);
+      await page.addInitScript(factor=>document.addEventListener('DOMContentLoaded',()=>document.documentElement.style.zoom=factor),zoom);
+      await page.route('**/api/toki/settings',route=>route.fulfill({json:{connected,usesOAuth:true,shop:'my-store.myshopify.com',
+        authorizationResult:connected?null:'membership_unavailable',callbackUrl:origin+'/api/toki/oauth/callback'}}));
+      await page.route('**/api/admin/integration-status?*',route=>route.fulfill({json:{channel:'dtc',providers:{shopify:{status:'connected'},toki:{status:connected?'connected':'disconnected'}}}}));
+      await page.goto(origin+'/brand/settings/integrations/toki'+(connected?'':'?toki_oauth=membership_unavailable'),{waitUntil:'commit'});
+      const status=page.locator('[data-toki-connection-card] [data-integration-status]').getByText(connected?'Connected':'Not connected',{exact:true});
+      const direct=await painted(status);
+      assert.equal(await status.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight),true,'connection status is in the first viewport');
+      const guide=page.getByRole('region',{name:'Toki permissions',exact:true});
+      await guide.getByText(/Merchant settings.*Read/).first().waitFor();
+      const details=guide.locator('details');
+      await details.locator('summary').click();
+      assert.equal(await details.getAttribute('open'),'');
+      assert.match(await details.innerText(),/Dashboard — Read was unchecked/);
+      assert.match(await details.innerText(),/Billing settings/);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= document.documentElement.clientWidth+1),true);
+      await details.locator('summary').click();
+      const setup=page.getByRole('link',{name:'Open Toki in Shopify',exact:true});
+      assert.equal(await setup.getAttribute('href'),'https://my-store.myshopify.com/admin/apps/toki-loyalty-rewards');
+      if(!connected){
+        const failure=page.locator('[data-setting-error]');
+        await failure.getByText(/membership directory.*Merchant settings.*Save settings/s).waitFor();
+        await page.reload({waitUntil:'commit'});
+        await failure.getByText(/membership directory.*Merchant settings.*Save settings/s).waitFor();
+      }
+      await page.locator('main .page-head').getByRole('link',{name:'Integrations',exact:true}).click();
+      const entry=page.getByRole('link',{name:'Loyalty Integration',exact:true});
+      await recordClick(entry); await entry.click();
+      const switched=await elapsedSinceClick(page,status);
+      if(!connected)await page.locator('[data-setting-error]').getByText(/membership directory.*Merchant settings.*Save settings/s).waitFor();
+      assert.ok(direct<1000 && switched<1000,`${width}px ${direct} / ${switched} ms`);
+      console.log(`Toki permissions ${width}px ${zoom}x (${connected?'connected':'disconnected'} fixture): ${Math.round(direct)} / ${Math.round(switched)} ms direct / switch`);
+      await page.close();
+    }
+  }finally{await browser.close();}
+});
+
 test('Points hides completed purchase while other Hommio rules can be published and turned off',async()=>{
   const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
   try {

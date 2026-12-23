@@ -1762,4 +1762,12 @@ flowchart TD
 
 [共享受众迁移](../supabase/migrations/20261222150215_hommio_shared_audiences.sql) 在活动保存事务中登记标有 libraryCandidate 的完整自定义组，校验已绑定组的名称、范围、规则与品牌渠道；未完成的草稿继续使用原校验。迁移按活动、组及版本处理已有完整分组，相同活动组的相同草稿／发布定义共用身份，规则有差异时分别保留。Klaviyo 来源活动和带额外旧规则的问卷跳过历史补录。已有记录补入关联会经过原表更新触发器，发布时须考虑修订号和更新时间变化。共享库以 20261222150215 发布。迁移前后 8 个 Banner 草稿分组、20 个 Banner 投放分组和 14 个 Survey 分组的规则内容一致，36 个已绑定分组均能读回同品牌同渠道的完整定义。
 
+### 2026-12-23 · Toki 历史规则创建核验恢复
+
+`20261223033940_hommio_toki_rule_recovery` 为 `hommio_toki_activity_rule` 添加 `verification_missing_at`（第一次完整同店目录未发现精确别名的时间）与 `last_sync_error`（有限供应商错误代码或内部核验原因）。已有映射、已同步版本或已投递事件禁止按缺失结果解除历史尝试。`hommio_finish_toki_rule_reconciled` 由 service_role 在现有租约保护下处理两次间隔至少两分钟的完整目录缺失证据，清除未证实活动的创建尝试后交回原规则队列，保留历史待投递快照。新写入前仍由 `hommio_toki_rule_mark_write` 核实版本、同店连接、租约并清空前次核验记录；`hommio_finish_toki_rule` 原接口供旧部署继续使用。事件的状态、唯一操作号及积分回执规则沿用原合同。
+
+`20261223034703_hommio_toki_open_daily_guard` 更新 `hommio_toki_reserve`，在既有品牌、会员、动作事务锁中使用 `hommio_toki_action_once.created_at` 的美东日边界，普通 open_card 每会员每天只登记一次，首开、购物清单及其他动作保持原有规则。两份迁移已登记共享库。
+
+`20261223035142_hommio_toki_reconciliation_worker` 复用原规则领取查询和两分钟租约。原 `hommio_claim_toki_rule` 供旧应用领取无尝试记录的待发布规则；新 `hommio_claim_toki_rule_reconciled` 供新版进程领取包括历史未知写入的任务。两者共享 `hommio_claim_toki_rule_internal`，并校验同店授权、旧待发事件和行锁，均限 service_role。事件领取及消费者公开接口不变。
+
 2026-12-23 · Analytics 读取同品牌 hommio_card.preview_channel 非空的 SN，在汇总卡事件、积分、动作和问卷答案时排除。confirmed Toki 回执用 operation_id 对照可追溯的事件 ID 或 properties.operation_id。第三方已汇总的销售金额与订单数没有卡级明细。原始表和预览写入路径未改。

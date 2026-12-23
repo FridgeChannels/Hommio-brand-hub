@@ -5726,5 +5726,46 @@ F14／Survey／F05 已保存受众与复制验收（2026-12-22，本地实现）
 
 2026-12-22 · F14／Survey／F05 共享受众迁移已按用户授权发布到 fridgechannel，共享库版本 20261222150215。目录由 8 条增至 42 条。迁移前后 42 个活动分组规则一致；36 处引用均有效。
 
+### 2026-12-23 · F13 Toki 权限与绑定失败引导（高优，页面说明可开发）
+
+DTC 品牌管理员在 `/brand/settings/integrations/toki` 首次绑定或重连时，要能按 Toki 实际 Permissions 名称和读写级别配置，并在会员目录校验失败后找到修改权限、保存设置和重新授权的步骤。此项修订 12 月 5 日按四组权限、共六个复选框引导的约定。首屏业务字段为当前品牌真实 Toki Connection 状态及已绑定 Shopify 店铺。
+
+| 可执行性 | 核对结果及处理 |
+| --- | --- |
+| 现有回调校验 | `HommioMemberships` 读取 `shop.id/domain`、全量 `memberships` 和各档 `rewards.id/message`，同时校验店铺。完整的空会员目录允许成功绑定。`membership_unavailable` 汇总上游拒绝、网络及不完整结果。 |
+| 实店权限清单 | 失败报告为六项；Brand Hub Round 5 成功配置及同店 Hommio 集成均为 32/33。勾选 Rewards program、Referrals、Wallet passes、Approvals、Alliances、Exclusive products、Campaigns、Integrations、Design、Community、Members、Paid memberships、Team settings、Social settings、Billing settings、Merchant settings 的 Read 和 Write；Dashboard Read 未勾选。 |
+| 最小权限 | 当前直接业务需要 Rewards program、Members、Approvals 和会员目录读取。将 Paid memberships Read 列入目录检查，补充 Merchant settings Read 作为 `shop` 查询的优先排查项。Toki 公共 reference 未标注逐操作对应的权限复选框；精确最小组合仍需独立测试集成验证。页面须标明 32/33 是实店成功配置及其广泛权限范围，不把它称为全部必需或默认要求。 |
+| 回调反馈 | 就地说明令牌已取得但店铺和会员目录读取未通过，列出优先检查的 Read 权限及 Save settings 后重新 Connect / Reconnect Toki 步骤。已有店铺不匹配、令牌交换失败继续使用独立反馈。具体缺失 scope 须以供应商结构化授权错误或独立权限测试为依据。 |
+
+官方依据：[Toki 商家 External API integrations 配置](https://www.buildwithtoki.com/docs/merchants/integrations/integrations-and-api-key#external-api-integrations)及 [Toki Manage API 错误与同店读取合同](https://www.buildwithtoki.com/docs/manage-api)。
+
+验收：在 4180 检查已连接、未连接及 `membership_unavailable` 回跳、刷新、实际 Toki 配置入口、展开成功测试配置的 16 个资源及 Dashboard 排除项、保存权限后重连指引。核对小屏笔记本、桌面、大屏、150% 缩放及真实连接字段直达／切入一秒。通过独立的测试认证逐项确认最小集，及 Toki 返回的拒绝字段后再将相应权限标为必需。现有生产连接及业务配置用于只读复查。
+
+2026-12-23 本机页面验收：定向 Vitest 19/19、Chrome 浏览器 5/5、类型检查及差异检查通过。4180 受控连接状态直达／切入 161–325／65–149 ms，覆盖 809、1280、1920 和 1150px 150% 缩放。真实本机 VOLTERRA Sparkling DTC 已实际从 Integrations 进入、展开及重开，读回 Not connected；真实已连接首屏的精确计时及逐项最小权限待验。实店 Round 5 的 32/33 已读回，线上绑定未改动。
+
+### 2026-12-23 · F09/F10 Toki 积分规则停在历史写入核验（高优，故障调查完成，修复待评审）
+
+品牌 VOLTERRA（836）在 Points 保存 Open card +10、首次开卡 +50 及 Add shopping list item +10 后，前两项长期显示 Checking the previous Toki update。期望商家能明确看到写入未确认的原因及当前可执行的恢复操作，恢复后同店、同品牌、准确版本的真实 Toki 活动通过核验才开放消费者积分；保留 12 月 22 日禁止按同名活动认领及已有事件的防重保护。
+
+| 可执行性 | 实店调查结论与后续标准 |
+| --- | --- |
+| 状态与版本 | 836 的 Open card 现版本 2（10 分）、attempted_version=1（5 分）、synced_version 和 external_id 均为空；First NFC Tap 版本及尝试均为 1（50 分），已同步版本和外部 ID 均为空；两项均 verify。购物清单 10 分版本 1 已 ready，实际有 1 条 confirmed。 |
+| 同店真实 Toki 目录 | 使用 836 已保存授权只读查询全部 16 个自定义活动，当前两个规则的精确别名均未出现；店铺仅有前一轮品牌 835 已映射的 Open card 15 分、First NFC Tap 50 分。当前购物清单精确别名已匹配。按同名认领旧活动会破坏既有归属隔离。 |
+| 卡住机理 | `hommio_claim_toki_rule` 优先领取 attempted_version/attempted_desired，`syncActivity` 在 verifyOnly 模式只按规则 UUID 别名查询并核验，找不到匹配时拒绝再次写入；`hommio_finish_toki_rule` 持续保留 attempted_version 并约两分钟重查。`Check Toki sync` 只读取已有状态并核验 ready 规则，`retry-toki` 仅接受无在途尝试的 retry。首次异常被汇总为未知写入，历史供应商错误未保存。 |
+| 消费者影响 | 两项均无活动映射、无 confirmed/queued 活动事件，消费者当前 `syncing`；原 `hommio_toki_reserve` 仅允许 ready 且版本、映射一致的规则登记发分。购物清单上报正常；Toki 端该活动显示 No limit，Hommio 自身按默认每天每会员 1 次约束。 |
+| 后续验证 | 保留明确供应商拒绝与未知写入区别；对明确拒绝或经过可靠复查确认无活动的尝试提供可恢复的重试路径，核验身份、旧版本、并发与重复活动；有未知结果时仍须保护原事件及映射。独立测试可复现当前只读死循环。修复及现有 836 两条规则恢复待产品确认。 |
+
+调查验证：共享库只读，Toki GraphQL 同店全量目录只读及商家页面实看；模拟当前 `verifyOnly` 对旧别名返回 `Awaiting Toki confirmation of the previous write` 且未发送 mutation；Toki 活动、投递和 Points 35 项既有定向 Vitest 通过。原始供应商错误缺失，首次写入没有建立当前活动的具体原因仍待带结构化错误的独立重放确认。
+
+2026-12-23 用户确认可开发并实店恢复。对于尚未映射、无供应商投递的未知创建，必须经同店完整目录按规则 UUID 别名连续两次确认不存在、间隔至少两分钟，才可原子解除尝试并走正常最新版本或历史待投递版本发布；新写入前仍按同一别名重新检查。存在活动、已发送事件、分页不完整、换店、授权失效、过期租约及不明确拒绝均保留保护。明确 GraphQL 拒绝与未知结果分开，留存可读错误代码。使用 836 真实授权验证 Open card +10、First NFC Tap +50 唯一映射及消费端实收，重复开卡不重复发放，购物清单原有规则继续可用。先隔离红绿测试，再恢复真实两项并核对回执。
+
+同项防重补充：普通 Open card 已定每日每会员一次，在 Toki native reserve 的既有会员动作锁内，按美东自然日只允许一次预留；重复原事件、不同事件 ID、同一会员跨卡及未确认投递均不新增当日发分事件。首开一次及同次首开优先规则保持原合同。
+
+同项发布补充：旧版生产多个进程仍会领取未知写入，复查时观察到新核验进程一直被抢占。升级版通过专用领取 RPC 负责已有 attempted_version 的任务，旧版保留未尝试任务领取；部署单个正式规则核验工作进程并沿用原租约。无需改消费者路由或发分事件工作进程。
+
+2026-12-23 实店恢复通过。共享库三份迁移 `20261223033940`、`20261223034703`、`20261223035142` 已应用；Open card +10 与 First NFC Tap +50 真实 Toki 创建成功，各精确归属别名一次，版本一致，原购物清单 +10 继续 ready。用户已授权持久化的正式规则核验进程，`hommio-toki-rule-reconciliation-1223` 已启动并核验文件、运行状态与 Brand Hub 健康。当前消费者正例等待 QA 会员完成 Shopify 登录；B03 登录入口已打开。隔离防重及现有定向测试通过，两条新规则尚无真实消费者确认回执，不能将其收入积分实发验收。
+
 - Settings Preview · Shopify 账号连接（可开发，本机验证）。预览账号面板可演示 Connect with Shopify，点击后说明实际消费者将去店铺登录，确认关闭，不发起账号连接。测试卡 Analytics 口径本轮评估。
 2026-12-23 · Analytics 默认预览卡（可开发，本机验收）。品牌运营查看开卡、搜索、积分、问卷和商品报表时，按品牌登记的默认测试卡排除历史及新增活动，保留正式卡计数与现有原始记录。首屏字段为当月活跃家庭数。第三方汇总仅按可追溯来源归因。
+
+2026-12-23 消费者普通开卡实证通过。B03 实际 Shopify 登录会员尾号 7733，本日三次不同开卡事件仅首次获得 Toki +10，真实回执 `05cddd7d-4d50-4deb-b197-5fd1e5dbb815` approved、Hommio confirmed、实发值 10，会员钱包显示 160 pts。首次开卡正例需要未开过该品牌的 Toki 会员，B01 真实登录等候中。

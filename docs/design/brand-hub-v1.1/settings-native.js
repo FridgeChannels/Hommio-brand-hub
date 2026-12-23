@@ -60,11 +60,11 @@
   }
   H.settingsRequest=request;
   H.settingsEditor=(provider)=>hosted()?'<div class="stack" data-native-setting="'+provider+'"><p role="status">Loading settings…</p></div>':'';
-  H.tokiConnectionCard=()=>'<section class="panel" data-toki-connection-card>'+
+  H.tokiConnectionCard=(guide='')=>'<section class="panel" data-toki-connection-card>'+
     '<div class="panel-head"><h2>Toki authorization</h2></div><div class="panel-body stack">'+
     '<p>'+H.providerText('Connect your store to show its membership benefits and sync earning activities.')+'</p>'+
     '<dl class="in-facts"><div><dt>Connection</dt><dd data-integration-status aria-live="polite">'+H.badge('Checking…')+'</dd></div>'+
-    '<div><dt>Last membership sync</dt><dd data-integration-sync>—</dd></div></dl>'+H.settingsEditor('toki')+'</div></section>';
+    '<div><dt>Last membership sync</dt><dd data-integration-sync>—</dd></div></dl>'+guide+H.settingsEditor('toki')+'</div></section>';
 
   function oauthNotice(provider,result=H.ctx.query.get(provider+'_oauth')){
     if(!result)return '';
@@ -74,7 +74,7 @@
       const messages={
         shop_mismatch:'The Toki store does not match the Shopify store connected to this workspace. Connect the matching Shopify store before trying again.',
         token_rejected:'Toki did not confirm the access token. Check the Client ID, Client Secret and exact callback URL in Toki.',
-        membership_unavailable:'Hommio received a Toki token but could not verify this store’s membership levels. Check the connected store and the integration’s read permissions.',
+        membership_unavailable:'Toki authorized the integration, but Hommio could not read the store and membership directory. In Toki, check Read access for Rewards program, Members, Paid memberships and Merchant settings. Confirm the Shopify store, select Save settings in Toki and authorize again here. If the issue persists, ask Toki to verify access to the store and membership directory.',
         connection_changed:'Hommio could not save the authorization. Check the connected Shopify store and the selected points provider.',
         incomplete:'The previous authorization did not finish connecting Toki. Check that the Shopify stores match before trying again.'
       };
@@ -280,7 +280,7 @@
     const setup=store?'<a class="btn secondary" href="https://'+h(store)+'/admin/apps/toki-loyalty-rewards" target="_blank" rel="noopener noreferrer">Open Toki in Shopify</a>'
       :H.link('Connect Shopify','/brand/settings/integrations/shopify',{provider:'shopify'});
     root.innerHTML=controls((store?'<p>Connected Shopify store: <strong>'+h(store)+'</strong></p>':'')+
-      (connected?H.link('View membership levels','/brand/resources/membership'):setup)+
+      (connected?H.link('View membership levels','/brand/resources/membership'):'')+setup+
       field('OAuth callback URL','callbackUrl',settings.callbackUrl,'readonly')+
       field('Client ID','clientId','','autocomplete="off"',true)+
       field('Client Secret','clientSecret','','type="password" autocomplete="new-password" aria-describedby="toki-secret-note"',true)+

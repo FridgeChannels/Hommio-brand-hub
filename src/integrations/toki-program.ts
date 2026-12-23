@@ -61,15 +61,30 @@ export async function exchangeTokiGrant(client: Credentials, input: GrantInput, 
   return { ...client, accessToken:data.access_token, refreshToken, expiresAt:Date.now()+data.expires_in*1000 };
 }
 
+export class TokiMutationRejected extends Error {
+  constructor(readonly code:string) {
+    super("Toki rejected the mutation: "+code);
+    this.name="TokiMutationRejected";
+  }
+}
+const definiteMutationErrors=new Set(["BAD_USER_INPUT","FORBIDDEN","NOT_FOUND","CONFLICT","UNAUTHENTICATED","GRAPHQL_VALIDATION_FAILED"]);
+
 export async function tokiManage<T>(config:TokiConfig, shop:string, query:string, variables:Record<string,unknown>, fetcher:Fetcher = fetch):Promise<T> {
   const response = await fetcher(config.apiUrl+"/external/graphql",{ method:"POST",
     headers:{ ...tokiHeaders(config.apiKey),"X-Shop-Domain":shop }, body:JSON.stringify({query,variables}),
     redirect:"error",cache:"no-store",signal:AbortSignal.timeout(8000) });
   if (!response.ok) throw new Error("Toki could not authorize this operation.");
-  const result = await response.json() as {data?:T & {shop?:{domain?:string}};errors?:unknown[]};
+  const result = await response.json() as {data?:T & {shop?:{domain?:string}};errors?:{extensions?:{code?:unknown}}[]};
   const returnedShop = result.data?.shop?.domain;
   if (typeof returnedShop === "string" && returnedShop.toLowerCase() !== shop.toLowerCase()) {
     throw new TokiCatalogShopError("Authorize Toki for the connected Shopify store.");
+  }
+  if (result.errors?.length && /^mutation\b/.test(query.trimStart()) &&
+      (!result.data || Object.values(result.data).every(value=>value===null))) {
+    const codes=result.errors.map(error=>error?.extensions?.code);
+    if(codes.every(code=>typeof code==="string" && definiteMutationErrors.has(code))) {
+      throw new TokiMutationRejected(codes[0] as string);
+    }
   }
   if (!result.data || result.errors?.length) throw new Error("Toki did not return a complete result. Check integration permissions.");
   return result.data as T;
