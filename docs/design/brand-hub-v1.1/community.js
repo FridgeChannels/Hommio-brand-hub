@@ -438,7 +438,7 @@
         '<h2 id="community-upcoming-title">Upcoming changes</h2><p class="community-rule-note">Effective ' +
         (effectiveDate(savedRules) || 'when the next discovery starts') + '</p>' +
         ruleFields(changes) + '</section>' : '';
-      const next=discoverySaved?H.guide('Rules saved. Review discovered posts in your content library.',link('Open Content Library','library'),'success'):'';
+      const next=discoverySaved?H.guide('Your preferences are saved. HOMMIO will automatically discover matching content every day.',link('Open Content Library','library'),'success'):'';
       return next + surface + '<section class="community-discovery-summary" aria-labelledby="community-discovery-summary-title">' +
         '<header class="community-section-heading"><h2 id="community-discovery-summary-title">Discovery rules</h2>' +
         button('Change Rules','community-edit-next',{disabled:discoveryWriteUnavailable()},'secondary') + '</header>' +
@@ -1106,28 +1106,33 @@
             '<p>Ask your brand administrator to turn Community back on.</p>') + '</section>';
       }
       const action = canManageAgreement()
-        ? button('Review agreement','community-agreement',{},'primary')
-        : '<p>Ask your brand administrator to activate Community here.</p>';
-      return '<section class="community-surface community-activation"><h2>Activate Community</h2>' +
-        '<p>Show shoppers relevant posts and reviews alongside your products.</p>' +
-        '<ol><li><strong>Choose sources.</strong> Set platforms, keywords, hashtags or accounts for AI discovery on DTC. Amazon uses eligible store reviews.</li>' +
-        '<li><strong>Check results.</strong> Open the Content Library to see matches and their sources.</li></ol>' +
-        '<p class="community-notice">Activation covers this brand’s DTC and Amazon channels. Eligible content may appear automatically on customer cards, including existing matches. Platform and creator rights still apply.</p>' +
+        ? button('Get started','community-agreement',{},'primary')
+        : '<p>Ask your brand administrator to enable Community here.</p>';
+      const amazon = H.channel() === 'amazon';
+      return '<section class="community-surface community-activation"><h2>Bring your Community to life</h2>' +
+        '<p>' + (amazon ? 'Help shoppers discover your products through relevant customer reviews.' :
+          'Keep shoppers inspired with relevant posts and product experiences, automatically discovered by HOMMIO.') + '</p>' +
+        '<ol><li><strong>' + (amazon ? 'Feature relevant reviews.</strong> Community displays eligible reviews from your Amazon store.' :
+          'Set your preferences.</strong> Define what content is relevant to your brand.') + '</li>' +
+        '<li><strong>' + (amazon ? 'Keep your Community up to date.</strong> Eligible reviews appear automatically as content becomes available.' :
+          'Stay up to date automatically.</strong> HOMMIO discovers matching content daily and updates your Community.') + '</li>' +
+        '<li><strong>Stay in control.</strong> ' + (amazon ? 'View reviews' : 'View discovered content, update your preferences') +
+          ', or turn off Community at any time.</li></ol>' +
+        '<p class="community-notice">Enabling Community applies to your brand’s DTC and Amazon channels. Eligible content may appear automatically on customer cards, including existing content.</p>' +
         action + '</section>';
     }
-    function downloadAgreement(record) {
+    function downloadReceipt(record) {
       const link = document.createElement('a');
-      link.download = record.id ? 'community-receipt-' + record.id + '.json' : 'community-agreement.txt';
-      link.href = URL.createObjectURL(new Blob([record.id ? JSON.stringify(record,null,2) : record.text],
-        {type:record.id ? 'application/json' : 'text/plain;charset=utf-8'}));
+      link.download = 'community-receipt-' + record.id + '.json';
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:'application/json'}));
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href),10000);
     }
     H.action('community-agreement',async () => {
       const channel = H.channel();
       const path = '/api/admin/community?view=agreement&channel=' + channel;
-      const title = 'Community Agreement';
-      H.dialog(title,'<p role="status" data-agreement-loading>Loading agreement…</p>');
+      const title = 'Enable Community';
+      H.dialog(title,'<p role="status" data-agreement-loading>Loading authorization…</p>');
       const dialog = document.getElementById('overlay');
       const loading = dialog.querySelector('[data-agreement-loading]');
       let terms;
@@ -1137,28 +1142,27 @@
         if (!terms.text || !terms.version || !terms.actor || !terms.sha256 || !terms.brand ||
           (account && (Number(account.customer.id) !== terms.brand || account.authUser.id !== terms.actor))) throw new Error();
       } catch {
-        if (dialog.open && loading.isConnected) H.dialog(title,'<p class="community-notice" role="alert">Could not load this brand’s agreement. Refresh Community and try again.</p>');
+        if (dialog.open && loading.isConnected) H.dialog(title,'<p class="community-notice" role="alert">Could not load this brand’s Community authorization. Refresh Community and try again.</p>');
         return;
       }
       if (!dialog.open || !loading.isConnected || H.channel() !== channel) return;
       const {brand,actor,version,sha256,receipt} = terms;
-      const paragraphs = (receipt?.agreement_text || terms.text).trim().split(/\n\n+/);
-      const canAccept = !receipt && terms.available === true;
-      const statement = canAccept ? paragraphs.pop() : '';
-      const context = receipt ? 'Accepted ' + (window.WorkspaceTime.formatDisplay(receipt.accepted_at) || 'time unavailable') + ' · Receipt ' + receipt.id :
-        !canAccept ? 'This version is not available for signing. You can download it for review. To activate Community, contact HOMMIO support.' :
-        'DTC and Amazon · Eligible content can appear on customer cards automatically.';
-      const body = '<div class="community-terms"><strong>' + h(receipt?.brand_name || terms.brandName) +
-        ' · Brand #' + h(String(brand)) + ' · v' + h(receipt?.version || version) + '</strong>' +
-        '<p class="community-notice">' + h(context) + '</p>' +
-        paragraphs.map(p=>'<p>' + h(p) + '</p>').join('') + '</div>';
+      const paragraphs = terms.text.trim().split(/\n\n+/);
+      const canAccept = !receipt && terms.available === true && paragraphs.length === 5 && paragraphs[0] === title;
+      const [,intro,items,notice,statement] = paragraphs;
+      const context = receipt ? 'Community has already been activated for this brand. Reload Community to check its status.' :
+        'Community activation is currently unavailable. Contact HOMMIO support.';
+      const body = '<div class="community-terms"><strong>' + h(terms.brandName) + '</strong>' +
+        (canAccept ? '<p>' + h(intro) + '</p><ul>' +
+          items.split('\n').map(item=>'<li>' + h(item) + '</li>').join('') + '</ul>' +
+          '<p class="community-notice">' + H.icon('info',16) + '<span>' + h(notice) + '</span></p>' :
+          '<p class="community-notice">' + h(context) + '</p>') + '</div>';
       const confirmation = canAccept ?
         '<label class="community-consent"><input type="checkbox"><span>' + h(statement) + '</span></label>' +
         '<div data-agreement-error aria-live="polite"></div>' : '';
-      H.dialog(title,body,confirmation + '<button class="btn secondary" type="button" data-download>' +
-        (receipt ? 'Download receipt' : 'Download agreement') + '</button>' +
-        (canAccept ? '<button type="button" class="btn primary" disabled data-accept>Agree and activate</button>' : ''));
-      dialog.querySelector('[data-download]').onclick = () => downloadAgreement(receipt || terms);
+      H.dialog(title,body,confirmation +
+        '<button type="button" class="btn secondary" data-do="shell-close">Cancel</button>' +
+        (canAccept ? '<button type="button" class="btn primary" disabled data-accept>Agree &amp; enable</button>' : ''));
       if (!canAccept) return;
       const check = dialog.querySelector('input[type="checkbox"]');
       const submit = dialog.querySelector('[data-accept]');
@@ -1176,9 +1180,9 @@
         } catch (err) {
           const stale = [401,403,409].includes(err.status);
           check.disabled = submit.disabled = stale;
-          submit.textContent = 'Agree and activate';
+          submit.textContent = 'Agree & enable';
           feedback.innerHTML = '<p role="alert" class="community-notice">' + (stale
-            ? 'Your access or the agreement changed. Reload Community and review it again.'
+            ? 'Your access or the authorization changed. Reload Community and review it again.'
             : 'Could not confirm activation. Try again or reload Community to check.') + '</p>';
           feedback.scrollIntoView({block:'nearest'});
         }
@@ -1212,7 +1216,7 @@
       H.settingsRequest(path).then(terms => {
         if (!dialog.open || !receiptSlot.isConnected || terms.brand !== brand || terms.actor !== actor || !terms.receipt?.id) return;
         receiptSlot.innerHTML = '<button type="button" class="btn link">Download receipt</button>';
-        receiptSlot.firstChild.onclick = () => downloadAgreement(terms.receipt);
+        receiptSlot.firstChild.onclick = () => downloadReceipt(terms.receipt);
       }).catch(() => {});
       confirm.onclick = async () => {
         if (confirm.disabled || !dialog.open || H.channel() !== channel || !canManageAgreement()) return;

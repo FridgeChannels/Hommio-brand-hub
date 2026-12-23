@@ -297,6 +297,33 @@ test("scoped Codex RPCs protect tables, leases, and selected-platform publishing
     await db.exec("reset role");
     assert.deepEqual((await db.query("select product_id from hommio_community_post where source_url like '%BCDEFGHIJK_' order by source_url")).rows,
       [{product_id:chosen.id},{product_id:null},{product_id:null},{product_id:null},{product_id:null}]);
+    // A brand-level turn-off must also prevent daily discovery from publishing or claiming more work.
+    await db.exec("create table public.customer(id bigint primary key, auth_user_id uuid, status integer, nickname text)");
+    await db.exec(read("_hommio_community_agreement.sql"));
+    await db.exec(read("_hommio_community_switch.sql"));
+    const operator = "10000000-0000-4000-8000-000000000833";
+    const authorization = "Community test authorization";
+    const { digest } = await row("select encode(sha256(convert_to($1,'UTF8')),'hex') digest",[authorization]);
+    await row("insert into customer values (833,$1,1,'QA brand')",[operator]);
+    const agreement = () => row("select hommio_accept_community_agreement(833,$1,'dtc','1.0',$2,$3,true) value",[operator,authorization,digest]);
+    const switchBrand = enabled => row("select hommio_switch_community(833,$1,$2,$3) value",[operator,enabled,digest]);
+    await db.exec("set role service_role");
+    const accepted = (await agreement()).value;
+    await saveNow(833,0,oldRules);
+    assert.deepEqual((await rulesForDay(0,833)).value.map(setting=>setting.customerId),[833]);
+    const { value: inFlight } = await begin(833,1);
+    assert.equal(inFlight.status,"running");
+    assert.deepEqual((await switchBrand(false)).value,{enabled:false});
+    assert.deepEqual((await rulesForDay(0,833)).value,[]);
+    assert.deepEqual((await begin(833,1)).value,{error:"authorization"});
+    assert.deepEqual((await complete(inFlight,[withAuthor])).value,{status:"superseded"});
+    await db.exec("reset role");
+    assert.equal((await row("select count(*)::int as count from hommio_community_post where customer_id=833")).count,0);
+    assert.deepEqual(await row("select to_jsonb(a) as receipt from hommio_community_agreement a where customer_id=833"),{receipt:accepted});
+    await db.exec("set role service_role");
+    assert.deepEqual((await switchBrand(true)).value,{enabled:true});
+    assert.deepEqual((await rulesForDay(0,833)).value.map(setting=>setting.customerId),[833]);
+    await db.exec("reset role");
     await db.exec("reset role; delete from hommio_discovery_worker_private.credential; set role anon");
     await assert.rejects(claim(token), { code: "42501" });
   } finally {

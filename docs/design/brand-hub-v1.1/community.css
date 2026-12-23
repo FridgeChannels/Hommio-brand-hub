@@ -255,10 +255,43 @@
 }
 .community-notice { background: var(--info-background, #eef6ff); padding: 12px 14px; border-radius: 10px; }
 .community-notice[role=alert] { background: var(--error-background, #fff0ef); }
-.community-terms { line-height: 1.55; overflow-wrap: anywhere; }
-.community-terms p { white-space: pre-line; }
-#overlay .community-consent { display: flex; flex: 1 0 100%; align-items: flex-start; gap: 10px; padding: 12px 14px; line-height: 1.45; background: var(--info-background, #eef6ff); border-radius: 10px; cursor: pointer; }
-#overlay .community-consent input[type=checkbox] { flex: none; width: 18px; height: 18px; margin-top: 3px; }
+.community-terms {
+  display: grid;
+  gap: var(--space-2);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.community-terms > strong { color: var(--muted); font-weight: var(--weight-label); }
+.community-terms p { margin: 0; white-space: pre-line; }
+.community-terms ul { display: grid; gap: var(--space-1); margin: 0; padding-inline-start: 18px; }
+.community-terms li::marker { color: var(--muted); }
+.community-terms .community-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  color: var(--info);
+}
+.community-terms .community-notice .icon { flex: none; margin-top: 2px; }
+.community-terms .community-notice[role=alert] { color: var(--error); }
+#overlay .community-consent {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  line-height: 1.45;
+  cursor: pointer;
+}
+#overlay .community-consent input[type=checkbox] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--primary);
+}
 #overlay [data-agreement-error] { flex-basis: 100%; }
 #overlay [data-agreement-error]:empty { display: none; }
 #overlay [data-agreement-error] p { margin: 0; }
@@ -270,5 +303,13 @@
   --button-pressed: #891b16;
 }
 #overlay:has([data-confirm-switch]) .overlay-foot { flex-wrap: wrap; }
-#overlay:has(.community-terms) .overlay-foot { flex-wrap: wrap; max-height: 60vh; overflow: auto; }
-#overlay:has(.community-terms) { width: min(720px, 94%); max-height: min(90%, 900px); }
+#overlay:has(.community-terms) { width: min(var(--dialog-width), calc(100vw - 2 * var(--space-4))); }
+#overlay:has(.community-terms) .overlay-head { padding: var(--space-4) var(--space-5) var(--space-3); }
+#overlay:has(.community-terms) .overlay-body { padding: var(--space-1) var(--space-5) var(--space-3); }
+#overlay:has(.community-terms) .overlay-foot {
+  gap: var(--space-3) var(--space-2);
+  padding: var(--space-3) var(--space-5) var(--space-4);
+  border-top: var(--border-width) solid var(--line);
+  max-height: 60vh;
+  overflow: auto;
+}

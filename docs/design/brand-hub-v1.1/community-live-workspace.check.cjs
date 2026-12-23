@@ -230,8 +230,8 @@ test('Hosted Amazon Community shows empty and awaiting-authorization states from
     } }));
     await page.route('**/api/reorder/amazon-setup?view=brand-hub', route => route.fulfill({ json: { sellingAccounts: [] } }));
     await page.goto(url('amazon', '/library'));
-    await page.getByRole('heading', { name: 'Activate Community', exact: true }).waitFor();
-    await checkAgreementButton(page.getByRole('button',{name:'Review agreement',exact:true}));
+    await page.getByRole('heading', { name: 'Bring your Community to life', exact: true }).waitFor();
+    await checkAgreementButton(page.getByRole('button',{name:'Get started',exact:true}));
     enabled = true;
     await page.reload();
     await page.getByRole('heading', { name: 'No reviews to display.', exact: true }).waitFor();
@@ -379,7 +379,7 @@ test('Community Agreement requires deliberate acceptance and provides the saved 
         return route.fulfill({json:{enabled,brandDisabled:!!receipt&&!enabled,channel:new URL(req.url()).searchParams.get('channel'),posts:[],syncStatus:{status:'idle'},
           discovery:{criteria:{platforms:[],keywords:[],hashtags:[],accounts:[]},revision:0}}});
       });
-      const review=page.getByRole('button',{name:'Review agreement',exact:true});
+      const review=page.getByRole('button',{name:'Get started',exact:true});
       await page.goto(url('dtc'),{waitUntil:'domcontentloaded'});
       const direct=await visibleAt(review);
       await checkAgreementButton(review);
@@ -391,12 +391,42 @@ test('Community Agreement requires deliberate acceptance and provides the saved 
       await checkAgreementButton(review);
       await review.click();
       const dialog=page.getByRole('dialog');
-      const agree=dialog.getByRole('button',{name:'Agree and activate'});
+      const agree=dialog.getByRole('button',{name:'Agree & enable'});
       await agree.waitFor();
+      await dialog.getByRole('heading',{name:'Enable Community',exact:true}).waitFor();
+      await dialog.getByText(/Existing eligible content may appear immediately/).waitFor();
+      assert.equal(await dialog.getByText(/Community Terms|Version 1.0/).count(),0);
+      assert.equal(await dialog.getByRole('link').count(),0);
+      assert.equal(await dialog.getByRole('button',{name:/Download/}).count(),0);
+      const layout=await dialog.evaluate(el=>{
+        const body=el.querySelector('.overlay-body');
+        const intro=body.querySelector('p');
+        const notice=body.querySelector('.community-notice');
+        const consent=el.querySelector('.community-consent');
+        return {
+          width:el.offsetWidth,bodyWithin:body.scrollWidth<=body.clientWidth+1,
+          introGap:Math.round(intro.getBoundingClientRect().top-body.querySelector('strong').getBoundingClientRect().bottom),
+          consentGap:Math.round(consent.getBoundingClientRect().top-notice.getBoundingClientRect().bottom),
+          consentBackground:getComputedStyle(consent).backgroundColor,
+          footerBorder:getComputedStyle(el.querySelector('.overlay-foot')).borderTopWidth,
+        };
+      });
+      assert.ok(layout.width<=550 && layout.bodyWithin && layout.introGap<=18 && layout.consentGap<=42,JSON.stringify(layout));
+      assert.equal(layout.consentBackground,'rgba(0, 0, 0, 0)');
+      // At fractional zoom Chrome snaps a one-pixel border to the physical pixel grid.
+      assert.ok(parseFloat(layout.footerBorder)>0 && parseFloat(layout.footerBorder)<=1);
+      const rendered=await dialog.locator('.community-terms').evaluate(el=>[
+        el.querySelector('p').innerText,
+        Array.from(el.querySelectorAll('li'),row=>row.innerText).join('\n'),
+        el.querySelector('.community-notice').innerText
+      ].join('\n\n'));
+      const checkboxText=await dialog.locator('.community-consent span').innerText();
+      assert.equal(['Enable Community',rendered,checkboxText].join('\n\n')+'\n',terms.text);
+      assert.equal(writes,0);
       assert.ok(await agree.isDisabled());
-      const consent=dialog.getByRole('checkbox',{name:/I have authority to bind this brand/});
+      const consent=dialog.getByRole('checkbox',{name:/I am authorized to enable Community for this brand/});
       assert.equal(await consent.isChecked(),false);
-      const visibleControls=()=>dialog.evaluate(el=>[el.querySelector('input'),el.querySelector('[data-download]'),el.querySelector('[data-accept]')].every(node=>{
+      const visibleControls=()=>dialog.evaluate(el=>[el.querySelector('input'),el.querySelector('.overlay-foot [data-do="shell-close"]'),el.querySelector('[data-accept]')].every(node=>{
         const r=node.getBoundingClientRect();
         return r.top>=0 && r.bottom<=innerHeight && node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
       }));
@@ -415,7 +445,7 @@ test('Community Agreement requires deliberate acceptance and provides the saved 
       await agree.click();
       const off=page.getByRole('button',{name:'Turn off Community',exact:true});
       await off.waitFor();
-      assert.equal(await page.getByRole('button',{name:/Community agreement|Review agreement/}).count(),0);
+      assert.equal(await page.getByRole('button',{name:/Community agreement|Get started/}).count(),0);
       assert.ok(await off.evaluate(el=>el.matches('.btn.danger') && document.documentElement.scrollWidth<=innerWidth+1));
       assert.equal(await off.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(195, 46, 38)');
       await page.reload({waitUntil:'domcontentloaded'});
@@ -455,7 +485,7 @@ test('Community Agreement requires deliberate acceptance and provides the saved 
       await page.route('**/api/reorder/amazon-setup?*',r=>r.fulfill({json:{sellingAccounts:[]}}));
       await page.goto(url('amazon','/library'),{waitUntil:'domcontentloaded'});
       await restore.waitFor();
-      assert.equal(await page.getByRole('button',{name:'Review agreement'}).count(),0);
+      assert.equal(await page.getByRole('button',{name:'Get started'}).count(),0);
       await restore.click();
       await dialog.getByRole('button',{name:'Turn on Community',exact:true}).click();
       await off.waitFor();
@@ -466,7 +496,7 @@ test('Community Agreement requires deliberate acceptance and provides the saved 
   } finally { await browser.close(); }
 });
 
-test('Community Agreement explains why an unsigned version is download-only',async t=>{
+test('Community Agreement explains when activation is unavailable',async t=>{
   const browser=await launch();
   t.after(()=>browser.close());
   const page=await browser.newPage();
@@ -481,10 +511,11 @@ test('Community Agreement explains why an unsigned version is download-only',asy
       : {channel:'dtc',enabled:false,posts:[]}});
   });
   await page.goto(url('dtc'));
-  await page.getByRole('button',{name:'Review agreement',exact:true}).click();
+  await page.getByRole('button',{name:'Get started',exact:true}).click();
   const dialog=page.getByRole('dialog');
-  await dialog.getByRole('button',{name:'Download agreement'}).waitFor();
-  assert.match(await dialog.innerText(),/not available for signing.*contact HOMMIO support/i);
+  await dialog.getByText(/activation is currently unavailable/i).waitFor();
+  assert.match(await dialog.innerText(),/contact HOMMIO support/i);
+  assert.equal(await dialog.getByRole('button',{name:/Download/}).count(),0);
   assert.equal(await dialog.locator('input,[data-accept]').count(),0);
   assert.ok(requests.every(method=>method==='GET'));
 });
@@ -518,7 +549,7 @@ test('Community Agreement respects read-only access and existing activation with
       } else {
         await page.getByText(/Ask your brand administrator/).waitFor();
       }
-      assert.equal(await page.getByRole('button',{name:/Review agreement|Agree and activate|Download receipt/}).count(),0);
+      assert.equal(await page.getByRole('button',{name:/Get started|Agree & enable|Download receipt/}).count(),0);
       assert.deepEqual(requests,active&&admin?['GET']:[]);
       await page.close();
     }
@@ -538,12 +569,15 @@ test('Local agreement preview uses the real Community controls without contactin
       const entry='http://127.0.0.1:4180/preview/community-agreement';
       const response=await page.goto(entry,{waitUntil:'domcontentloaded'});
       assert.equal(response.status(),200);
-      const review=page.getByRole('button',{name:'Review agreement',exact:true});
+      const review=page.getByRole('button',{name:'Get started',exact:true});
       const direct=await visibleAt(review);
       await review.click();
       const dialog=page.getByRole('dialog');
-      await dialog.getByText(/This Community Agreement is between HOMMIO/).waitFor();
-      const agree=dialog.getByRole('button',{name:'Agree and activate'});
+      await dialog.getByText(/Existing eligible content may appear immediately/).waitFor();
+      assert.equal(await dialog.getByRole('link').count(),0);
+      assert.equal(await dialog.getByRole('button',{name:/Download/}).count(),0);
+      await dialog.getByRole('checkbox',{name:'I am authorized to enable Community for this brand and agree to the automatic content discovery and display described above.'}).waitFor();
+      const agree=dialog.getByRole('button',{name:'Agree & enable'});
       assert.ok(await agree.isDisabled());
       await dialog.getByRole('checkbox').check();
       await agree.click();

@@ -20,44 +20,52 @@ export async function communityAgreement(req: IncomingMessage, res: ServerRespon
   const channel = url.searchParams.get("channel");
   if (channel !== "dtc" && channel !== "amazon") return errorJson(res,400,"Select a sales channel.");
   if (req.method === "POST" && (!sameOrigin(req) || !/^application\/json(?:;|$)/i.test(req.headers["content-type"] || ""))) {
-    return errorJson(res,403,"Open the agreement in Brand Hub.");
+    return errorJson(res,403,"Open Community in Brand Hub.");
   }
   try {
     const current = await getCurrentCustomer(req,res);
     if (!current) return errorJson(res,401,"Sign in to continue.");
     const { customer, authUser } = current;
     if (Number(customer.status) !== 1 || customer.auth_user_id !== authUser.id) {
-      return errorJson(res,403,"Only a brand administrator can access this agreement.");
+      return errorJson(res,403,"Only a brand administrator can authorize Community.");
     }
     const brand = Number(customer.id);
     const actor = authUser.id;
-    const available = process.env.HOMMIO_COMMUNITY_AGREEMENT_SHA256 === sha256;
     const db = getSupabase();
     if (req.method === "GET") {
       const {data:receipt,error} = await db.from("hommio_community_agreement")
         .select("*").eq("customer_id",brand).maybeSingle();
-      if (error) return errorJson(res,503,"Could not load the agreement. Try again.");
+      if (error) return errorJson(res,503,"Could not load the authorization. Try again.");
       return json(res,200,{brand,actor,brandName:customer.nickname?.trim() || "Brand #" + brand,
-        version,text,sha256,available,receipt});
+        version,text,sha256,available:true,receipt});
     }
     const body = await readJsonBody<Record<string,unknown>>(req,4096).catch(() => null);
     if (body?.action === "turn-off" || body?.action === "turn-on") {
       const enabled = body.action === "turn-on";
       if (body.confirmed !== true) return errorJson(res,400,"Confirm this change first.");
-      if (body.brand !== brand || body.actor !== actor || (enabled && !available)) {
+      if (body.brand !== brand || body.actor !== actor) {
         return errorJson(res,409,"Reload Community and check your access.");
       }
+      // Resume using the immutable receipt the brand originally accepted.
+      let signedDigest = sha256;
+      if (enabled) {
+        const {data:receipt,error} = await db.from("hommio_community_agreement")
+          .select("sha256").eq("customer_id",brand).maybeSingle();
+        if (error) return errorJson(res,503,"Could not verify Community status. Try again.");
+        if (!receipt?.sha256) return errorJson(res,409,"Community status changed. Reload the page.");
+        signedDigest = receipt.sha256;
+      }
       const {data,error} = await db.rpc("hommio_switch_community",{
-        p_customer:brand,p_actor:actor,p_enabled:enabled,p_sha256:sha256,
+        p_customer:brand,p_actor:actor,p_enabled:enabled,p_sha256:signedDigest,
       });
       if (error?.code === "P0001") return errorJson(res,409,"Community status changed. Reload the page.");
       if (error || data?.enabled !== enabled) return errorJson(res,503,"Could not update Community. Try again.");
       return json(res,200,{enabled});
     }
-    if (body?.accepted !== true) return errorJson(res,400,"Confirm the agreement first.");
-    if (!available || body.version !== version || body.sha256 !== sha256 ||
+    if (body?.accepted !== true) return errorJson(res,400,"Confirm the authorization first.");
+    if (body.version !== version || body.sha256 !== sha256 ||
         body.brand !== brand || body.actor !== actor) {
-      return errorJson(res,409,"Reload Community and review the current agreement.");
+      return errorJson(res,409,"Reload Community and review the current authorization.");
     }
     const {data:receipt,error} = await db.rpc("hommio_accept_community_agreement",{
       p_customer:brand,p_actor:actor,p_channel:channel,p_version:version,p_text:text,

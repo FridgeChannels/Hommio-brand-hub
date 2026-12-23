@@ -58,9 +58,15 @@ it("links the snapshot and authenticated operator to an atomic, idempotent brand
     current.mockResolvedValue(identity);
     vi.stubEnv("HOMMIO_COMMUNITY_AGREEMENT_SHA256",undefined);
     const {body:terms}=await request();
-    expect(terms.available).toBe(false);
-    expect(terms.version).toBeTruthy();
-    expect(terms.text).toContain("This Community Agreement is between HOMMIO and");
+    expect(terms.available).toBe(true);
+    expect(terms.version).toBe("1.0");
+    expect(terms.text).toBe([
+      "Enable Community",
+      "By enabling Community, you allow HOMMIO to:",
+      "Discover relevant content based on your brand’s preferences.\nAutomatically update the content available to your shoppers.\nDisplay eligible content across your applicable DTC and Amazon channels.",
+      "Existing eligible content may appear immediately. You can turn off Community at any time.",
+      "I am authorized to enable Community for this brand and agree to the automatic content discovery and display described above.",
+    ].join("\n\n")+"\n");
     expect(terms.text).not.toContain("Hommio");
     const print = await readFile("docs/community/Community-Agreement-v"+terms.version+".html","utf8");
     expect(print).toContain(terms.sha256);
@@ -69,11 +75,8 @@ it("links the snapshot and authenticated operator to an atomic, idempotent brand
     expect(terms.text).toBe(await readFile("docs/community/Community-Agreement-v"+terms.version+".txt","utf8"));
     expect(terms.sha256).toBe(createHash('sha256').update(terms.text).digest('hex'));
     const accept={accepted:true,version:terms.version,sha256:terms.sha256,brand:7,actor};
-    expect((await request(accept)).status).toBe(409);
     vi.stubEnv("HOMMIO_COMMUNITY_AGREEMENT_SHA256","0".repeat(64));
-    expect((await request()).body.available).toBe(false);
-    expect((await request(accept)).status).toBe(409);
-    vi.stubEnv("HOMMIO_COMMUNITY_AGREEMENT_SHA256",terms.sha256);
+    expect((await request()).body.available).toBe(true);
     expect((await request()).body.available).toBe(true);
     expect((await request({...accept,accepted:false})).status).toBe(400);
     expect((await request({...accept,brand:8})).status).toBe(409);
@@ -139,8 +142,6 @@ it("links the snapshot and authenticated operator to an atomic, idempotent brand
     expect(await query("select enabled from hommio_community_setting where customer_id=8")).toEqual([{enabled:true}]);
     expect((await request()).body.receipt).toEqual(receiptBeforeSwitch);
     expect(await query("select to_jsonb(a) as receipt from hommio_community_agreement a")).toEqual([{receipt:result.body.receipt}]);
-    expect((await request(on)).status).toBe(409);
-    vi.stubEnv("HOMMIO_COMMUNITY_AGREEMENT_SHA256",terms.sha256);
     expect((await request(accept)).status).toBe(409);
     expect((await request(on)).body).toMatchObject({enabled:true});
     expect(await visibility()).toEqual([{dtc:true,amazon:true}]);
@@ -150,6 +151,17 @@ it("links the snapshot and authenticated operator to an atomic, idempotent brand
     expect((await request(on)).status).toBe(409);
     expect((await request(accept)).status).toBe(409);
     expect((await channels()).every((x:any)=>!x.enabled)).toBe(true);
+    // A test brand that accepted the previous draft under the same version can still resume.
+    const oldText = "Previous v1.0 draft";
+    const oldDigest = createHash("sha256").update(oldText).digest("hex");
+    await query("insert into customer values (9,$1,1,'Previous draft brand')",[actor2]);
+    await query("select hommio_accept_community_agreement(9,$1,'dtc','1.0',$2,$3,true)",[actor2,oldText,oldDigest]);
+    current.mockResolvedValue({customer:{id:9,status:1,auth_user_id:actor2},authUser:{id:actor2}});
+    const historical = (await request()).body.receipt;
+    expect(historical.agreement_text).toBe(oldText);
+    expect((await request({...off,brand:9,actor:actor2})).body).toMatchObject({enabled:false});
+    expect((await request({...on,brand:9,actor:actor2})).body).toMatchObject({enabled:true});
+    expect((await request()).body.receipt).toEqual(historical);
     expect(await query("select has_table_privilege('authenticated','hommio_community_agreement','select') as exposed,has_table_privilege('service_role','hommio_community_agreement','update') as editable")).toEqual([{exposed:false,editable:false}]);
   }finally{await pg.close();}
 },20000);

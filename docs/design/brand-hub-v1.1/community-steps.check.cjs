@@ -395,7 +395,7 @@ test('DTC keeps both tabs, authorization and the legacy preview redirect', async
       }
       state.enabled=false;
       await go('/library');
-      await main.getByRole('heading',{name:'Activate Community',exact:true}).waitFor();
+      await main.getByRole('heading',{name:'Bring your Community to life',exact:true}).waitFor();
       state.enabled=true;
       await go('/library','amazon');
       await main.getByRole('navigation',{name:'Community workspaces'}).getByRole('link',{name:'Consumer Preview',exact:true}).click();
@@ -914,4 +914,23 @@ test('Library distinguishes missing rules, failed attempts and completed zero-re
       }
     });
   } finally {await browser.close()}
+});
+
+test('DTC first save confirms daily automatic discovery', async () => {
+  const browser = await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
+  try {
+    await openCommunity(browser,1280,async ({page,main,go,state}) => {
+      state.discovery.criteria={platforms:[],keywords:[],hashtags:[],accounts:[]};
+      await go('/discovery');
+      await main.getByRole('button',{name:'Select platforms',exact:true}).click();
+      await main.getByRole('checkbox',{name:'Instagram',exact:true}).check();
+      await page.keyboard.press('Escape');
+      await main.getByLabel('Keywords',{exact:true}).fill('Trail Oats');
+      await main.getByRole('button',{name:'Save settings',exact:true}).click();
+      await main.getByText('Your preferences are saved. HOMMIO will automatically discover matching content every day.',{exact:true}).waitFor();
+      assert.equal(state.writes.length,1);
+      await main.getByRole('link',{name:'Open Content Library',exact:true}).click();
+      await main.getByRole('heading',{name:'No content yet.',exact:true}).waitFor();
+    });
+  } finally { await browser.close(); }
 });

@@ -7617,3 +7617,31 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 性能实测。4180 VOLTERRA 实际非空 Survey 首条标题直达上界 763ms、1440px 桌面侧栏切入上界 924ms，窄窗侧栏的浏览器操作上界 1097/2718ms（含工具开销，不能证明准确绘制时间）。Points 已存 Open card +10 直达上界 744ms、切入上界 1282ms，展开真实奖励行上界 1182/1391ms（含工具开销，切入与展开精确一秒待验）。共享 SQL 轻量列表实测 34.6ms、逐卷奖励 80.3ms。受控 Chrome P0/P1 五档 809/1280/1440/1920/1150px 150% 缩放，列表、单卷编辑、结果等计时 59–144ms。Points 窄桌面按钮复测通过。真实 503 单次未能和特定失败关联，受控首个 GET 503 自动重试成功，关联日志记录请求号阶段和数据库错误码。
 - 旧浏览器用例。并行 P0/P1 更改了 Completion & rewards 标签、Active 详情与受保护编辑约定，旧 Survey union 两项断言仍按历史标签/UTC 时间，另两项静态样例测试缺 Playwright Chromium 可执行文件。此次验证以现行规格的四个 Chrome 用例及相关接口/隔离库回归为准；不改无关的旧用例。
 - 补记红测与共享迁移。最初 live-survey 轻量列表断言失败，现有请求返回全部问题与统计；Chrome 两项分别因列表未按 scope=list 读取和暂停行仍显示 Synced with Toki 失败。实现只读列表 RPC、同店状态、单卷详情、GET 自动重试及编辑入口后转绿。共享库登记 20261223043631_hommio_survey_admin_read，未发布生产 Brand Hub 应用。本次最终定向 Vitest 81/81、PGlite 10/10、Chrome 4/4（含五档桌面和 150% 缩放）；npm run typecheck、npm run build、git diff --check 均通过。最后 Chrome 夹具业务字段计时 44–147ms。真实两次浏览器提交操作中暂停时服务端拒绝，恢复后唯一回执通过；另一独立表单随完成状态更新关闭。隔离库同操作及不同操作重复提交保护通过。
+
+### 2026-12-23 · F04 Community 开通文案与 v1.0 条款简化
+
+- 开工。用户确认替代 12 月 21 日及 22 日未开通文案、全文首显、手填摘要的约定。保留 12 月 23 日品牌级自助停用、凭证原件及权限。版本仍 1.0。
+- 红测。定向 Vitest 在没有摘要配置时 available=false，Chrome 本地预览找不到 Get started，符合旧行为。实现同版文本、展开全文、前置摘要自动化及历史凭证恢复。
+- 实现。community.js 同一开通面板更新 DTC／Amazon 文案，Enable Community 弹窗简短说明、可展开全文、下载及取消，确认仍默认不勾选。community-agreement.ts 同步修订 v1.0 正文、TXT 和打印 HTML；API 直接计算正文摘要，兼容残留旧配置，恢复按本品牌原始凭证摘要校验。无新库表／迁移，历史签署数据不重写。同步 operations、schema、环境说明。
+- 验收。定向 npm test -- tests/dashboard/{community-agreement,live-community,admin-community}.test.ts tests/hommio/brand-persistence.test.ts --maxWorkers=1 50/50；npm run typecheck、npm run build 通过。4180 Chrome 受控品牌浏览器 5 项授权流程、1 项双标签及旧入口、1 项首次保存新提示通过。实际操作包括下载全文、查看与折叠、取消未签、默认禁用、失败重试、同品牌双渠道开通、停用、旧凭证下载和恢复。809、1280、1920 px、1152 px 150% 的 Get started 直达/切入分别 121/48、107/49、96/48、113/49 ms；本机预览直达/重置 119/78、105/55、100/69 ms。历史凭证在 PGlite 实际 RPC 写入并原样读回。旧规则必填测试停在 HEAD 已下线的 Set up your discovery rules... 文案，未改旧断言；独立新用例保存设置、读到每日提示及进入内容库通过。未操作真实品牌或部署。
+
+### 2026-12-23 · F04 授权弹窗条款入口简化
+
+- 开工。根据用户批注调整上一条 v1.0 开通文案的独立展开入口，版本继续记录于全文和凭证，正文及授权逻辑沿用。
+- 红测。Chrome 预览等待勾选声明内链接超时。实现原位置内联条款链接，可展开／收起正文并保持确认状态独立；旧文本若含 Community Agreement 同样可打开。
+- 验收。community.js、community.css 更新同意声明的条款链接，Chrome 5 项开通／预览检查及 Vitest 签署事务 1/1 通过。四档窗口 Get started 直达 116/111/133/129 ms，切入 48/48/48/48 ms。点击、键盘 Enter、展开／收起全文含版本、未勾选仍不能开通、下载原件及凭证验证通过。未部署。
+
+### 2026-12-23 · F04 Community 一次功能授权
+
+- 开工。用户明确取代上一条的独立条款链接、12 条正文及 Download terms，改为一次功能授权；沿用 1.0、凭证记录及自助停用恢复。
+- 红测。Vitest 返回旧 12 条而非授权原文、Chrome 发现旧正文链接。实现 v1.0 短授权为同一文本来源，弹窗由服务端授权内容渲染，取消条款与 Download terms，保留停用凭证。
+- 验收。npm test -- tests/dashboard/{community-agreement,live-community,admin-community}.test.ts tests/hommio/brand-persistence.test.ts --maxWorkers=1 50/50；npm run typecheck、npm run build 通过。Chrome 5 项开通／预览检查通过，实际读取当前弹窗标题、说明、提示、勾选声明，与新 v1.0 数据库快照逐字一致。无展开正文或 Download terms；取消不写、失败重试、停用凭证及双渠道恢复通过。四档 Get started 冷开 220/111/128/113 ms、切入 63/49/48/48 ms；本机预览冷开 143/101/102 ms。没有真品牌数据写入或生产部署。
+
+### 2026-12-23 · F04 授权弹窗视觉优化与停用实证
+
+- 开工。用户反馈截图弹窗过宽、排版松散，要求确认整个功能可关闭。核对上一条现有一次授权和 12 月 23 日开关事务，保留原文和权限。
+- 红测。4180 Chrome 旧弹窗宽 720px、说明至确认间隔 53px、两处同色底且页脚无分隔线，未满足紧凑布局。改用标准弹窗宽度、统一间距、单个提示色块和白底确认区。
+- 实现。community.css 使用系统 550px 标准宽度、紧凑标题/正文／列表、次级品牌信息、单一蓝灰提示及图标、页脚分隔和白底勾选；community.js 只为现有提示增加语义图标，v1.0 授权原文保持一致。Chromium 150% 缩放将一像素边线按物理像素取整为 0.667 CSS px，验收核对可见细边线。已打开用户本机预览并视觉确认。
+- 停用实证。只读核查当前 4180 对应业务 Supabase PostgREST：brand_disabled 列查询 HTTP 200、schema HTTP 200 及 hommio_switch_community RPC 已存在。隔离 PGlite 实际调用首签、双渠道关闭、恢复和每日发现 RPC，关闭后目标品牌日规则为空、开始返回 authorization、关前领取的运行完成返回 superseded 且 0 帖写入，恢复后重新入每日规则列表。签署事务验证两渠道 Community 可用字段为 false、已有两帖及原签署原件保留，恢复后为 true。消费者 combined card reads 通过，正式消费页面受控 Chrome 验证入口隐藏及旧链接返回 For You（其冷开 2902 ms，消费端未改）。
+- 验收。定向 npm test -- tests/dashboard/{community-agreement,live-community,admin-community,community-discovery-worker,community-discovery-automation}.test.ts tests/consumer/card-community.test.ts tests/hommio/brand-persistence.test.ts --maxWorkers=1 60/60；两个隔离 DB node:test 通过、Chrome 后台 5/5 与消费者入口 1/1、npm run typecheck 通过。四档 809/1280/1920/1152 px 150% 冷开及切入 147/49、112/48、132/64、126/63 ms。未切换真实品牌状态，未部署。
+- npm run build 通过。
