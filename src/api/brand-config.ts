@@ -51,6 +51,7 @@ export async function handleGetBrandConfig(
           shopName: shop.shopName,
           maskedShopEmail: maskIntegrationEmail(shop.shopEmail),
           shopifyCustomerAccountClientId: shop.shopifyCustomerAccountClientId,
+          customerSignIn: shop.customerSignIn,
           hasShopifyCustomerAccountClientSecret: shop.hasShopifyCustomerAccountClientSecret,
         },
         klaviyo: {
@@ -60,6 +61,7 @@ export async function handleGetBrandConfig(
           accountName: config.klaviyo.accountName,
           maskedAccountEmail: maskIntegrationEmail(config.klaviyo.accountEmail),
           needsReconnectForAccountProfile: config.klaviyo.needsReconnectForAccountProfile,
+          scopes: config.klaviyo.scopes ?? [],
           segmentDirectory: config.klaviyo.segmentDirectory,
         },
       });

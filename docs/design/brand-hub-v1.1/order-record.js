@@ -2,10 +2,6 @@
   'use strict';
   const H = window.Hub;
   const {h} = H;
-  const calendar = new Intl.DateTimeFormat('en-US', {
-    month:'short', day:'numeric', year:'numeric', timeZone:window.WorkspaceTime.zone
-  });
-
   // Historical sample amounts are captured in cents, independent of current catalog prices.
   const records = {
     'ORD-1048': {
@@ -41,9 +37,8 @@
 
   function time(value) {
     if (!value) return '';
-    const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value)?value+'T12:00:00Z':value);
-    if (!Number.isFinite(date.getTime())) return '';
-    const formatted = String(value).includes('T') ? window.WorkspaceTime.formatDisplay(date) : calendar.format(date);
+    const formatted = window.WorkspaceTime.formatDisplay(value);
+    if (!formatted) return '';
     return '<time datetime="' + h(value) + '">' + h(formatted) + '</time>';
   }
   function facts(rows) {

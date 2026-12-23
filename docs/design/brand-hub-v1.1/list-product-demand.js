@@ -40,7 +40,7 @@
           count('verifiedCards','Cards with verified lists')+count('waitingCards','Cards awaiting verification')+
           count('unresolvedCards','Verified cards with unresolved items')+'</dl><button class="btn" id="demand-refresh">Refresh counts</button>'+
           '<h3>Published card history</h3><form id="demand-history"><label>Card number <input required name="cardSn"></label> '+
-          '<label>As of (ISO date and time with time zone) <input required name="asOf" placeholder="2026-12-18T06:00:00Z"></label> '+
+          H.scheduleField('As of','<input type="datetime-local" step="1" required name="asOf">')+
           '<button class="btn">View published state</button></form><p id="demand-history-result" role="status"></p>'+
           '<h3>Reviewed list names</h3><ul>'+d.reviews.map((r,i)=>'<li>'+H.h(r.label)+' · '+title[r.relation]+' · '+
           H.h(r.state)+(r.current?'':' · Catalog review required')+(r.state==='approved'?' <button class="btn" data-withdraw="'+i+'">Withdraw</button>':'')+'</li>').join('')+'</ul>'+
@@ -70,7 +70,11 @@
           const request=++historyRequest;
           historyResult.textContent='Loading published state…';
           try{
-            const endpoint=url+'&'+new URLSearchParams(new FormData(history));
+            const values=new FormData(history);
+            const instant=window.WorkspaceTime.displayInstant(values.get('asOf'));
+            if(!instant){historyResult.textContent='Choose a valid local time.';return;}
+            values.set('asOf',instant);
+            const endpoint=url+'&'+new URLSearchParams(values);
             const reply=await fetch(endpoint,{cache:'no-store',signal:local.signal});
             if(!reply.ok)throw new Error();
             const v=await reply.json();

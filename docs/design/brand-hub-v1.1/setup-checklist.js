@@ -77,6 +77,7 @@
             Object.assign(partial,data);
             const connection=partial.klaviyo;
             saved.innerHTML='<div class="panel setup-summary"><h2>'+h(partial.brand||'Store setup')+'</h2>'+
+              (partial.customerSignIn?'<p>'+h(partial.customerSignIn.label)+' '+badge(partial.customerSignIn.status,partial.customerSignIn.complete?'green':'amber')+'</p>':'')+
               (connection?'<p>Klaviyo connection '+badge(connection.status,connection.complete?'green':'amber')+'</p>':'')+
               '<p role="status">Checking purchase links and registered cards…</p></div>';
           }
@@ -196,6 +197,7 @@
     const {core,experienceReady,complete,next,canWrite}=view;
     const repair=view.tasks.find(t=>t.id==='domain'&&!t.complete);
     const klaviyo=view.tasks.find(t=>t.id==='klaviyo');
+    const login=view.tasks.find(t=>t.id==='customer-account');
     const item=t=>{
       const connectKlaviyo=t===klaviyo&&canWrite&&!t.complete&&(t.action==='Connect'||t.status==='Not connected');
       const open=canWrite&&t.action?t.action:'Review';
@@ -206,7 +208,8 @@
         else action=link(open,t.destination,{attrs:{'aria-label':t===klaviyo?open+' Klaviyo':open+' · '+t.label}});
       }
       const retry=canWrite&&repair===t&&!view.tasks.some(task=>task.id==='shopify'&&!task.complete)?button('Retry automatic setup','setup-repair'):'';
-      const guidance=t===klaviyo&&!t.complete&&!canWrite?' Ask your brand administrator to check the connection.':'';
+      const guidance=(t===klaviyo||t===login)&&!t.complete&&!canWrite?' Ask your brand administrator to check the connection.':
+        t.verifiedAt?' Verified '+window.WorkspaceTime.formatDisplay(new Date(t.verifiedAt))+'.':'';
       return '<li data-setup-task="'+h(t.id)+'"><div><strong>'+h(t.label)+'</strong><p>'+h(t.detail+guidance)+'</p></div>'+
         badge(t.status,t.complete?'green':'amber')+
         '<div class="setup-check-actions">'+action+retry+'</div></li>';
@@ -218,6 +221,7 @@
         '<ul class="setup-check-list">'+list.map(item).join('')+'</ul></section>';
     };
     const summary=complete?'All required checks passed. Your cards are ready for customers.':
+      login&&!login.complete&&experienceReady?'Customers can reorder as guests. Set up customer sign-in to unlock membership benefits.':
       klaviyo&&!klaviyo.complete&&view.tasks.every(t=>t===klaviyo||t.complete)?
         'Customers can reorder now. Connect Klaviyo to publish campaigns and complete setup.':
       experienceReady?'Your purchase links are ready. Card registration still needs attention.':'Check the store and consumer experience before distributing cards.';
@@ -225,7 +229,8 @@
       '<h2>'+(complete?'Setup complete':'Setup Checklist')+'</h2><p>'+h(summary)+'</p>'+
       '<progress aria-label="Setup progress" value="'+core.completed+'" max="'+core.total+'"></progress>'+
       '<div class="setup-check-actions"><b data-setup-progress>'+core.completed+' / '+core.total+' checks complete</b>'+
-      (next?button('Next step · '+next.label,'setup-jump',{variant:'ghost',attrs:{'data-task':next.id}}):link('Go to Analytics',analytics))+
+      (login&&next?.id===login.id&&canWrite?link('Set up customer sign-in',login.destination,{variant:'primary'}):
+        next?button('Next step · '+next.label,'setup-jump',{variant:'ghost',attrs:{'data-task':next.id}}):link('Go to Analytics',analytics))+
       '</div></section>'+group('store','Store setup')+group('experience','Customer experience')+
       '<section class="panel setup-summary"><h2>Optional features</h2><p>Choose the features your brand uses. These do not affect setup progress.</p>'+
       '<div class="setup-check-actions">'+optionalFeatures.filter(([name])=>H.channel()==='dtc'||['Coupons','Surveys','Recipes','Community'].includes(name)).map(([name,url])=>link(name,url)).join('')+'</div></section></div>';
@@ -335,6 +340,7 @@
     const title=scheduled?'Banner scheduled':task==='shopify'&&H.channel()==='amazon'?'Amazon connected!':content[3];
     const message=scheduled?'Your banner will be available to matching households when its scheduled window begins.':content[5];
     H.dialog(title,'<div class="stack setup-success"><p>'+h(message)+'</p><div class="setup-success-row"><strong>'+h(label(task))+'</strong>'+badge('Completed','green')+'</div>'+
+      (task==='loyalty'?H.tokiCouponHistory('Previous Shopify coupons',true):'')+
       '<h3>Up next</h3><strong>'+h(task==='publish'?'Dashboard':next?.label||content[4])+'</strong>'+
       '<p>'+h(scheduled?'Manage your scheduled banner and brand setup.':
         task==='publish'?'Manage your live banner and brand setup.':tasks[next?.id]?.[1]||content[4])+'</p></div>',
@@ -408,8 +414,13 @@
       connections.push('<li><div><div class="analytics-setup-label"><strong>'+name+'</strong>'+badge(status,'warning')+
         '</div><p>'+h(detail)+'</p></div>'+action+'</li>');
     }
+    const login=pending.find(t=>t.id==='customer-account');
+    if(login&&!pending.some(t=>t.id==='shopify')){
+      connections.push('<li><div><div class="analytics-setup-label"><strong>'+h(login.label)+'</strong>'+badge(login.status,'warning')+
+        '</div><p>'+h(login.detail)+'</p></div>'+(canWrite?link('Set up customer sign-in',login.destination,{variant:'primary'}):'')+'</li>');
+    }
     const onlyKlaviyo=pending.length===1&&pending[0].id==='klaviyo'&&data.experienceReady;
-    const summary=onlyKlaviyo?'Customers can reorder now. Klaviyo is required to publish campaigns.':
+    const summary=login&&data.experienceReady?'Customers can reorder as guests. Verify customer sign-in for membership benefits.':onlyKlaviyo?'Customers can reorder now. Klaviyo is required to publish campaigns.':
       core&&connections.length?'Complete your setup to enable reorders and publish campaigns.':'';
     const list=connections.length?'<ul class="analytics-setup-connections">'+connections.join('')+'</ul>':
       '<ul class="setup-health-tasks">'+pending.slice(0,3).map(t=>'<li>'+H.providerText(t.label)+' · '+h(t.status)+'</li>').join('')+'</ul>';
@@ -449,6 +460,7 @@
       const partial=dashboardConnections;
       const outstanding=[];
       if(partial?.shopifyState&&partial.shopifyState!=='connected')outstanding.push({id:'shopify'});
+      if(partial?.customerSignIn&&!partial.customerSignIn.complete)outstanding.push(partial.customerSignIn);
       if(partial?.klaviyo&&!partial.klaviyo.complete)outstanding.push({id:'klaviyo',...partial.klaviyo});
       node.innerHTML=outstanding.length?dashboardSetup(partial,outstanding):
         '<div class="analytics-setup" role="status">Checking brand setup…</div>';

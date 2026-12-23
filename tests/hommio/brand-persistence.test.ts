@@ -140,6 +140,7 @@ describe("brand features write their tables", () => {
     const setting = seen.find((call) => call.table === "hommio_community_setting");
     const text = JSON.stringify(setting?.payload);
     expect(text).toContain("instagram");
+    expect(text).not.toContain('"enabled"'); // A stale configuration must never re-enable Community.
     expect(text).not.toContain("email");
   });
 

@@ -285,8 +285,8 @@
     const scheduleField=(label,id,saved,attrs='',required=false)=>{
       const local=timeInputPattern.test(saved);
       const previous=saved&&!local?saved:null;
-      const value=local?saved:window.WorkspaceTime.toInput(saved);
-      return H.easternScheduleField(label,input(id,value,'datetime-local',
+      const value=local?saved:window.WorkspaceTime.displayInput(saved);
+      return H.scheduleField(label,input(id,value,'datetime-local',
         (previous?'data-saved-instant="'+h(previous)+'" ':'')+attrs),{value,previous,required});
     };
     const schedule = '<div class="ops-fields">'
@@ -300,6 +300,11 @@
     const initial={id:row.id,audienceGroups:row.audienceGroups,audience:row.audience,dimensions:row.dimensions,retainedRules:row.retainedRules};
     const audience=liveSurveyHost?'<div data-survey-targets="'+h(JSON.stringify(initial))+'" data-state="pending"><p role="status">Loading audience options…</p></div>':surveyAudience(row.dimensions,dimensions());
     if(amazon())return {schedule,audience,submissionInterval,points:''};
+    if(liveSurveyHost&&row.hasHistory){
+      const label=row.points>0?rewardSummary(row):row.rewardCouponId?'Coupon':'No reward';
+      return {schedule,audience,submissionInterval,points:'<p>'+h(label)+(row.rewardCouponId?
+        (row.points>0?' · Coupon':'')+' · '+h(row.rewardCouponTitle||'Issued once per card'):'')+'</p>'};
+    }
     const points=liveSurveyHost?'<div class="ops-fields">'+
       field('Points per submission',input('ops-survey-points',row.points>0?row.points:'','number','min="1" max="2147483647" step="1" placeholder="No reward"'))+
       field('Maximum points per magnet',input('ops-survey-max-points',row.points>0?row.maxPoints??'':'','number','min="0" max="2147483647" step="1" placeholder="No limit"'+(row.points>0?'':' disabled')))+
@@ -339,7 +344,7 @@
     const rewardType=read('ops-survey-reward');
     const coupon=document.getElementById('ops-survey-coupon');
     const value=id=>document.getElementById(id)?.validity?.badInput?NaN:read(id)===''?null:Number(read(id));
-    const date=id=>{const value=read(id);return window.WorkspaceTime.toInstant(value,document.getElementById(id)?.dataset.savedInstant)||value;};
+    const date=id=>{const value=read(id);return window.WorkspaceTime.displayInstant(value,document.getElementById(id)?.dataset.savedInstant)||value;};
     return {...(liveSurveyHost&&document.querySelector('[data-survey-group-editor]')&&groupDraft?{audienceGroups:groupDraft.audienceGroups,retainedRules:groupDraft.retained}:{}),startsAt:date('ops-survey-start'),endsAt:date('ops-survey-end'),repeatDays:value('ops-survey-repeat')??0,
       ...(amazon()?{points:null,maxPoints:null}:liveSurveyHost&&document.getElementById('ops-survey-points')?{
         points:!rewardType||includesPoints(rewardType)?value('ops-survey-points'):null,
@@ -365,7 +370,7 @@
       return issue('Choose a start time.','#ops-survey-start');
     for(const [id,value] of [['#ops-survey-start',d.startsAt],['#ops-survey-end',d.endsAt]]){
       if(value&&(timeInputPattern.test(value)||!Number.isFinite(Date.parse(value))))
-        return issue('Choose a valid Eastern Time. The clock skips some times when daylight saving starts.',id);
+        return issue('Choose a valid local time. The clock skips some times when daylight saving starts.',id);
     }
     if(d.startsAt&&d.endsAt&&Date.parse(d.endsAt)<=Date.parse(d.startsAt))
       return issue('Choose a survey end time after the start.','#ops-survey-end');

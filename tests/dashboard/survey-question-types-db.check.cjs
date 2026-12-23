@@ -179,5 +179,81 @@ test('save, publish, copy and submit mixed surveys through the production SQL en
     assert.equal(await get("select has_function_privilege('anon','public.hommio_change_typed_survey(bigint,text,text,uuid,integer,jsonb)','execute')"),false);
     await change('pause',saved.id,saved.revision,{});
     await assert.rejects(change('save',saved.id,saved.revision,payload),/has responses|changed/);
+    await db.exec(`
+      alter table hommio_survey add column reward_coupon_id uuid;
+      update hommio_survey set reward_coupon_id='${uuid(91)}' where id='${saved.id}';
+      alter table hommio_campaign add column draft_payload jsonb;
+      create table hommio_toki_activity_rule(customer_id bigint,rule_key text);
+      ${fn('hommio_touch_survey','20261203024343_hommio_survey_lifecycle.sql')}
+      create trigger touch_revision before update on hommio_survey for each row execute function hommio_touch_survey();
+    `);
+    const migration='20261223035742_hommio_survey_operations.sql';
+    await db.exec(sql(migration));
+    await assert.rejects(saveTyped(edited.id,edited.revision,upcoming),/valid start time/);
+    const activeEdit=await saveTyped(edited.id,edited.revision,{...payload,state:'scheduled',title:'Live correction',creationKey:undefined});
+    assert.equal(activeEdit.id,edited.id);
+    assert.equal(await get("select lifecycle_state from hommio_survey where id=$1",[edited.id]),'scheduled');
+    const operate=(action,id,revision,data={},brand=1)=>get("select hommio_manage_survey($1,'dtc',$2,$3,$4,$5)",[brand,action,id,revision,JSON.stringify(data)]);
+    const fix={...payload,rewardCouponId:uuid(91),title:'New drinks',questions:payload.questions.map((q,i)=>({...q,id:rows[i].id})),repeatDays:0};
+    fix.questions[0].options=['Green tea','Coffee'];
+    fix.questions[0].prompt='Choose one drink';
+    const before=await get("select jsonb_agg(to_jsonb(r) order by sn,question_id) from hommio_survey_response r where survey_id=$1",[saved.id]);
+    for(const bad of [{points:9},{rewardCouponId:uuid(99)},{rewardCouponId:null},{repeatDays:2},{questions:fix.questions.slice(1)},
+      {questions:[...fix.questions].reverse()},{questions:fix.questions.map((q,i)=>i? q:{...q,required:false})}]){
+      await assert.rejects(operate('revise',saved.id,0,{...fix,...bad}),/locked|structure|protected/i);
+    }
+    const revised=await operate('revise',saved.id,0,fix);
+    assert.equal(await get("select lifecycle_state from hommio_survey where id=$1",[saved.id]),'paused');
+    assert.deepEqual(await get("select jsonb_agg(to_jsonb(r) order by sn,question_id) from hommio_survey_response r where survey_id=$1",[saved.id]),before);
+    assert.equal(await get("select wording_history->0->'questions'->0->'options'->>0 from hommio_survey where id=$1",[saved.id]),'Tea');
+    assert.deepEqual(await submitReward(null),reward);
+    await assert.rejects(operate('end',saved.id,0),/changed/);
+    // An active Campaign reward reserves this form. End that fixture before exercising ordinary card delivery.
+    await db.query("update hommio_campaign set status='ended' where id=$1",[uuid(90)]);
+    const resumed=await change('resume',saved.id,revised.revision,{});
+    const live=await operate('revise',saved.id,resumed.revision,{...fix,title:'Live'});
+    await assert.rejects(saveTyped(saved.id,live.revision,{...fix,state:'scheduled',creationKey:undefined}),/has responses/);
+    assert.deepEqual(await send('WALLET',20,answers),{state:'completed',points:4});
+    assert.equal(await get("select count(*)::int from hommio_point_ledger where sn='WALLET'"),1);
+    assert.equal((await send('SECOND',77,answers)).state,'invalid');
+    const corrected=[{questionId:single,option:'Green tea'},...answers.slice(1)];
+    assert.deepEqual(await send('SECOND',78,corrected),{state:'completed',points:4});
+    assert.equal(await get("select survey_revision from hommio_survey_response where sn='SECOND' limit 1"),live.revision);
+    const exported=await get("select hommio_survey_export(1,'dtc',$1)",[saved.id]);
+    assert.equal(exported.answers.length,16);
+    assert.equal(exported.answers.some(row=>'toki_shopper' in row),false);
+    assert.equal(await get("select hommio_survey_export(2,'dtc',$1)",[saved.id]),null);
+    assert.equal(await get("select hommio_survey_export(1,'amazon',$1)",[saved.id]),null);
+    await assert.rejects(operate('delete',saved.id,live.revision));
+    assert.equal(await get("select reward_coupon_id from hommio_survey where id=$1",[saved.id]),uuid(91));
+    const ended=await operate('end',saved.id,live.revision);
+    assert.deepEqual(await get("select hommio_earn_surveys('LATE',$1)",[saved.id]),[]);
+    assert.equal((await send('LATE',79,corrected)).state,'unavailable');
+    await assert.rejects(change('resume',saved.id,ended.revision,{}));
+    await assert.rejects(operate('delete',saved.id,ended.revision));
+    assert.equal(await get("select count(*)::int from fc_coupon_assignment"),1);
+    assert.deepEqual((await get("select hommio_survey_export(1,'dtc',$1)",[saved.id])).answers,exported.answers);
+    await assert.rejects(operate('delete',copy.id,0,{},2));
+    await db.query("insert into hommio_content_block values (1,$1,'campaign','survey_coupon_reward',jsonb_build_object('surveyId',$2::text))",[uuid(90),copy.id]);
+    await assert.rejects(operate('delete',copy.id,0),/referenced/);
+    await db.query("delete from hommio_content_block where payload->>'surveyId'=$1",[copy.id]);
+    await db.query("update hommio_campaign set draft_payload=$1 where id=$2",
+      [JSON.stringify({blocks:[{block_type:'survey_coupon_reward',payload:{surveyId:copy.id}}]}),uuid(90)]);
+    await assert.rejects(operate('delete',copy.id,0),/referenced/);
+    await db.query("update hommio_campaign set draft_payload=null where id=$1",[uuid(90)]);
+    await db.query("insert into hommio_toki_activity_rule values(1,$1)",['survey:'+copy.id]);
+    await assert.rejects(operate('delete',copy.id,0),/referenced/);
+    await db.query("delete from hommio_toki_activity_rule where rule_key=$1",['survey:'+copy.id]);
+    await db.query("insert into hommio_event(customer_id,sn,channel,name,occurred_at,properties) values(1,'PRIOR','dtc','complete_survey',now(),$1)",[JSON.stringify({survey_id:copy.id})]);
+    await assert.rejects(operate('delete',copy.id,0),/referenced/);
+    await db.exec("delete from hommio_event where sn='PRIOR'");
+    await operate('delete',copy.id,0);
+    assert.equal(await get('select count(*)::int from hommio_survey where id=$1',[copy.id]),0);
+    await assert.rejects(operate('delete',activeEdit.id,activeEdit.revision),/Active/);
+    const frozen=await change('pause',activeEdit.id,activeEdit.revision,{});
+    const closed=await operate('end',activeEdit.id,frozen.revision);
+    await assert.rejects(change('resume',activeEdit.id,closed.revision,{}));
+    await operate('delete',activeEdit.id,closed.revision);
+    assert.equal(await get("select has_function_privilege('anon','public.hommio_manage_survey(bigint,text,text,uuid,integer,jsonb)','execute')"),false);
   } finally {await db.close();}
 });

@@ -355,20 +355,28 @@ test('Community Agreement requires deliberate acceptance and provides the saved 
       page.setDefaultTimeout(3000);
       await useSignedInWorkspace(page);
       await page.addInitScript(z => document.addEventListener('DOMContentLoaded',()=>document.body.style.zoom=z),zoom);
-      let receipt=null, writes=0;
+      let receipt=null, writes=0, enabled=false, switches=0;
       const terms={brand:7,actor:'community-operator',brandName:'Community QA',version:'1.0',sha256:'a'.repeat(64),
         available:true,text:await readFile(join(__dirname,'../../community/Community-Agreement-v1.0.txt'),'utf8')};
       await page.route('**/api/admin/community?*', async route => {
         const req=route.request();
         if(new URL(req.url()).searchParams.get('view')==='agreement'){
           if(req.method()==='POST'){
+            const change=req.postDataJSON();
+            if(change.action){
+              assert.deepEqual(change,{action:enabled?'turn-off':'turn-on',confirmed:true,brand:7,actor:terms.actor});
+              if(++switches===1)return route.fulfill({status:503,json:{error:'Retry'}});
+              enabled=!enabled;
+              return route.fulfill({json:{enabled}});
+            }
+            enabled=writes>0;
             assert.deepEqual(req.postDataJSON(),{accepted:true,brand:7,actor:terms.actor,version:terms.version,sha256:terms.sha256});
             if(++writes===1) return route.fulfill({status:503,json:{error:'Please try again.'}});
             receipt={id:'receipt-123',agreement_text:terms.text,version:'1.0',accepted_at:'2026-12-21T12:00:00Z',brand_name:terms.brandName};
           }
           return route.fulfill({json:{...terms,receipt}});
         }
-        return route.fulfill({json:{enabled:!!receipt,channel:'dtc',posts:[],syncStatus:{status:'idle'},
+        return route.fulfill({json:{enabled,brandDisabled:!!receipt&&!enabled,channel:new URL(req.url()).searchParams.get('channel'),posts:[],syncStatus:{status:'idle'},
           discovery:{criteria:{platforms:[],keywords:[],hashtags:[],accounts:[]},revision:0}}});
       });
       const review=page.getByRole('button',{name:'Review agreement',exact:true});
@@ -405,16 +413,53 @@ test('Community Agreement requires deliberate acceptance and provides the saved 
       await dialog.getByRole('alert').waitFor();
       assert.equal(receipt,null);
       await agree.click();
-      await page.getByRole('button',{name:'Community agreement',exact:true}).click();
-      await dialog.getByText(/receipt-123/).waitFor();
-      const accepted = await dialog.getByText(/receipt-123/).innerText();
-      assert.doesNotMatch(accepted,/T12:00:00Z/);
-      assert.ok(accepted.includes(await page.evaluate(value => window.WorkspaceTime.formatDisplay(value),receipt.accepted_at)));
+      const off=page.getByRole('button',{name:'Turn off Community',exact:true});
+      await off.waitFor();
+      assert.equal(await page.getByRole('button',{name:/Community agreement|Review agreement/}).count(),0);
+      assert.ok(await off.evaluate(el=>el.matches('.btn.danger') && document.documentElement.scrollWidth<=innerWidth+1));
+      assert.equal(await off.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(195, 46, 38)');
+      await page.reload({waitUntil:'domcontentloaded'});
+      const activeDirect=await visibleAt(off);
+      const navigated=await navigateWithin(page,page.locator('main').getByRole('link',{name:'Content Library',exact:true}));
+      const activeSwitch=await visibleAt(off)-navigated;
+      console.log({width,zoom,activeDirect,activeSwitch});
+      assert.ok(activeDirect<1000 && activeSwitch<1000);
+      await off.click();
+      await dialog.getByRole('heading',{name:'Turn off Community?'}).waitFor();
+      await dialog.getByText(/DTC and Amazon/).waitFor();
+      await dialog.getByText(/shoppers.*existing posts/i).waitFor();
+      await dialog.getByText(/new content discovery/i).waitFor();
+      assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await dialog.getByRole('button',{name:'Cancel'}).click();
+      assert.equal(switches,0);
+      await off.click();
+      await page.keyboard.press('Escape');
+      assert.equal(switches,0);
+      await off.click();
       assert.equal(await agree.count(),0);
       const download=page.waitForEvent('download');
       await dialog.getByRole('button',{name:'Download receipt'}).click();
       const file=await download;
       assert.deepEqual(JSON.parse(await readFile(await file.path(),'utf8')),receipt);
+      const confirm=dialog.getByRole('button',{name:'Turn off Community',exact:true});
+      await confirm.click();
+      await dialog.getByRole('alert').waitFor();
+      assert.equal(enabled,true);
+      await confirm.click();
+      const restore=page.getByRole('button',{name:'Turn on Community',exact:true});
+      await restore.waitFor();
+      assert.equal(enabled,false);
+      assert.equal(await review.count(),0);
+      await page.reload();
+      await restore.waitFor();
+      await page.route('**/api/reorder/amazon-setup?*',r=>r.fulfill({json:{sellingAccounts:[]}}));
+      await page.goto(url('amazon','/library'),{waitUntil:'domcontentloaded'});
+      await restore.waitFor();
+      assert.equal(await page.getByRole('button',{name:'Review agreement'}).count(),0);
+      await restore.click();
+      await dialog.getByRole('button',{name:'Turn on Community',exact:true}).click();
+      await off.waitFor();
+      assert.equal(switches,3);
       assert.equal(writes,2);
       await page.close();
     }
@@ -447,10 +492,10 @@ test('Community Agreement explains why an unsigned version is download-only',asy
 test('Community Agreement respects read-only access and existing activation without evidence', async () => {
   const browser = await launch();
   try {
-    for (const active of [false,true]) {
+    for (const [active,admin] of [[false,false],[true,true],[true,false]]) {
       const page=await browser.newPage({viewport:{width:1280,height:800}});
       page.setDefaultTimeout(3500);
-      await useSignedInWorkspace(page,active);
+      await useSignedInWorkspace(page,admin);
       const requests=[];
       await page.route('**/api/admin/community?*',route=>{
         const req=route.request();
@@ -463,15 +508,18 @@ test('Community Agreement respects read-only access and existing activation with
       });
       await page.route('**/api/reorder/amazon-setup?*',route=>route.fulfill({json:{sellingAccounts:[]}}));
       await page.goto(url('amazon','/library'));
-      if(active){
-        await page.getByRole('button',{name:'Community agreement',exact:true}).click();
-        await page.getByText(/No electronic acceptance is on file/).waitFor();
-        assert.equal(await page.getByRole('checkbox').count(),0);
+      if(active && admin){
+        await page.getByRole('button',{name:'Turn off Community',exact:true}).click();
+        await page.getByRole('dialog').getByText(/DTC and Amazon/).waitFor();
+        await page.getByRole('button',{name:'Cancel',exact:true}).click();
+      } else if(active){
+        await page.getByText('Loading Community…').waitFor({state:'hidden'});
+        assert.equal(await page.getByRole('button',{name:'Turn off Community'}).count(),0);
       } else {
         await page.getByText(/Ask your brand administrator/).waitFor();
       }
       assert.equal(await page.getByRole('button',{name:/Review agreement|Agree and activate|Download receipt/}).count(),0);
-      assert.deepEqual(requests,active?['GET']:[]);
+      assert.deepEqual(requests,active&&admin?['GET']:[]);
       await page.close();
     }
   } finally { await browser.close(); }
@@ -499,9 +547,10 @@ test('Local agreement preview uses the real Community controls without contactin
       assert.ok(await agree.isDisabled());
       await dialog.getByRole('checkbox').check();
       await agree.click();
-      await page.getByRole('button',{name:'Community agreement',exact:true}).click();
-      await dialog.getByText(/Receipt LOCAL-/).waitFor();
-      await page.keyboard.press('Escape');
+      await page.getByRole('button',{name:'Turn off Community',exact:true}).click();
+      await dialog.getByRole('button',{name:'Download receipt'}).waitFor();
+      await dialog.getByRole('button',{name:'Turn off Community',exact:true}).click();
+      await page.getByRole('button',{name:'Turn on Community',exact:true}).waitFor();
       const reset=page.getByRole('button',{name:'Reset preview'});
       const started=Date.now();
       await reset.click();

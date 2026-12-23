@@ -9,7 +9,7 @@ import {newPreviewCardId,previewCardLifetime,readPreviewCommunity} from "./exper
 import {getCardQuikrShortcuts,quikrDeliveryUrl,readQuikrDocumentForSearch} from "./card-quikr-shortcuts.js";
 import {matchQuikrGuide} from "../hommio/quikr-interpret.js";
 import {brandChannels} from "./brand-channel.js";
-import {bannerShopOrigins,forYouData,hasCampaignBanner,resolveCampaignBannerDetails,includeBrandDefault,resolveDefaultBanner} from "./for-you-data.js";
+import {forYouData,hasCampaignBanner,resolveCampaignBannerDetails,includeBrandDefault,resolveDefaultBanner} from "./for-you-data.js";
 import {requireCurrentCustomer} from "./tenant-context.js";
 import {errorJson,json,readJsonBody,toErrorMessage} from "./http.js";
 
@@ -52,7 +52,7 @@ export async function readProfileScene(owner:number,input:ReturnType<typeof prof
     if(matched)data={...data,banners:await resolveCampaignBannerDetails(owner,data,scene.data.presentation)};
     if(!matched||includeBrandDefault(data.banners)) {
       const banner=await (fallback ??= resolveDefaultBanner(owner,input.channel,data.campaignIds?.length ? [] : data.banners,
-        bannerShopOrigins(data,scene.data.presentation)));
+        data,scene.data.presentation));
       data={...data,banners:[...(matched?data.banners:[]),{...banner,title:banner.title || scene.data.presentation?.appearance?.name || data.brand}]};
     }
     return {home:{...forYouData(data,scene.data.presentation),communityAvailable},placements:data.placements};

@@ -10,6 +10,7 @@ export type RepurchaseFacts = {
   amazonOffers?: Record<string,boolean>;
   shop: string | null;
   connected: boolean | null;
+  customerSignIn?: { status: import("../services/customer-sign-in.js").SignInStatus; verifiedAt: string | null };
   klaviyo: keyof typeof klaviyoChecks;
   synced: boolean | null;
   storefront?: {domain?: string; origin?: string} | null;
@@ -26,6 +27,17 @@ export const klaviyoChecks = {
   refresh_required: {status:"Refresh needed",complete:false},
   unknown: {status:"Could not verify",complete:false},
 };
+
+export function customerAccountTask(connected: boolean, login: RepurchaseFacts["customerSignIn"]) {
+  const signIn = !connected ? "Connect Shopify first" : login?.status ?? "Not configured";
+  return {
+    group:"store", id:"customer-account", label:"Shopify · Customer Account API",
+    detail:"Let cardholders sign in to your store to access their accounts, membership benefits and rewards.",
+    complete:signIn==="Verified", status:signIn, verifiedAt:signIn==="Verified" ? login?.verifiedAt : null,
+    action:signIn==="Verified" ? "Review" : signIn==="Verification required" ? "Test sign-in" : "Set up",
+    destination:"/brand/settings/integrations/shopify?section=customer-account",
+  };
+}
 
 export function repurchaseReadiness(facts: RepurchaseFacts) {
   const { channel="dtc", shop, connected, synced, home, storefront, links, boxes } = facts;
@@ -54,6 +66,7 @@ export function repurchaseReadiness(facts: RepurchaseFacts) {
       connected===null ? "Could not check Shopify. Retry the check." : "Connect your Shopify store.", shopify),
     check("store","domain","Store domain",!!origin, origin ? new URL(origin).hostname :
       "HOMMIO could not verify the primary domain for this store. Connect Shopify or retry automatic setup.", shopify),
+    customerAccountTask(!!connected && !!shop, facts.customerSignIn),
     ],
     check("store","products","Product sync",synced===true,synced ? "Active products synced." :
       synced===null ? "Could not verify the catalog. Retry the check." : amazon ? "Sync your Amazon catalog." : "Sync your Shopify catalog.", "/brand/resources/products"),
@@ -72,8 +85,8 @@ export function repurchaseReadiness(facts: RepurchaseFacts) {
     check("experience","services","Service links",!!links && !serviceIssue, links===null ? "Could not check Quikr links. Retry the check." :
       serviceIssue ? destinationIssue(serviceIssue) : links.length ? "Configured links pass the card checks." : "No service links configured. Optional.", "/brand/resources/quikr"),
   ];
-  // Klaviyo is required for brand setup, not for opening or testing a purchase link.
-  const experienceReady = tasks.every(t=>t.id==="klaviyo" || t.complete);
+  // Guests can open purchase links independently of sign-in and Klaviyo.
+  const experienceReady = tasks.every(t=>t.id==="klaviyo" || t.id==="customer-account" || t.complete);
   const registered = !!boxes?.length;
   tasks.push(
     check("experience","batch","Registered cards",registered,registered ? "Cards registered in "+boxes!.length+" batches." :

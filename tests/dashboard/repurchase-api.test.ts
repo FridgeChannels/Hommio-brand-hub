@@ -21,6 +21,7 @@ async function call(body?:unknown, url=endpoint) {
 it("uses the authenticated brand's live setup for both views and never reads or writes manual confirmations", async()=>{
   const owner={customer:{id:71,status:1},authUser:{id:"qa"}};
   account.mockResolvedValue(owner);
+  vi.stubEnv("HOMMIO_CONSUMER_ORIGIN","https://consumer.example");
   const saved=new Map();
   let tag="utm_source=coffee";
   let linked=false, connectionReads=0, verificationReads=0;
@@ -43,7 +44,9 @@ it("uses the authenticated brand's live setup for both views and never reads or 
       connectionReads++;
       return Response.json(linked?[{oauth_token_ref:"qa-klaviyo",account_name:"Coffee"}]:[]);
     }
-    if(table==="customer_shopify_config")return Response.json([{shop_domain:shop,status:"active",access_token_ref:"test"}]);
+    if(table==="customer_shopify_config")return Response.json([{shop_domain:shop,status:"active",access_token_ref:"test",customer_account_type:"public",
+      shopify_customer_account_client_id:"35a7058d-a6dd-4aa4-814a-d281fb004c02",customer_account_revision:"v1",
+      customer_account_verified_at:"2026-12-21T00:00:00Z",customer_account_verified_callback:"https://consumer.example/api/consumer/shopify/callback"}]);
     if(table==="hommio_product")return Response.json([{id:"a"}]);
     if(table==="order")return Response.json([{hommio_box:[{id:"box1"}]}]);
     if(table==="hommio_content_block"&&url.searchParams.get("block_type")==="eq.brand_setup_verification"){
@@ -54,7 +57,7 @@ it("uses the authenticated brand's live setup for both views and never reads or 
   }}}));
   const initial=await call();
   expect(initial.body).toMatchObject({experienceReady:true,complete:false});
-  expect(initial.body).toMatchObject({next:{id:"klaviyo",status:"Not connected"},core:{completed:8,total:9}});
+  expect(initial.body).toMatchObject({next:{id:"klaviyo",status:"Not connected"},core:{completed:9,total:10}});
   expect(connectionReads).toBe(1);
   expect((await call(undefined,new URL(endpoint.href+"&scope=experience"))).body).toMatchObject({experienceReady:true});
   expect(connectionReads).toBe(1);
@@ -64,10 +67,10 @@ it("uses the authenticated brand's live setup for both views and never reads or 
   expect((await call(verify)).status).toBe(400);
   expect((await call({...verify,task_id:"sample"})).status).toBe(400);
   const dashboard=new URL(endpoint.href+"&scope=dashboard");
-  expect((await call(undefined,dashboard)).body).toMatchObject({complete:false,core:{completed:8,total:9}});
+  expect((await call(undefined,dashboard)).body).toMatchObject({complete:false,core:{completed:9,total:10}});
   linked=true;
   expect((await call()).body.complete).toBe(true);
-  expect((await call(undefined,dashboard)).body).toMatchObject({complete:true,core:{completed:9,total:9}});
+  expect((await call(undefined,dashboard)).body).toMatchObject({complete:true,core:{completed:10,total:10}});
   tag="utm_source=hommio";
   expect((await call(verify)).status).toBe(400);
   expect((await call()).body).toMatchObject({experienceReady:false,complete:false,next:{id:"destinations"}});
@@ -91,7 +94,7 @@ it("distinguishes a new Shopify connection, revoked access and unknown status on
       return Response.json([]);
     }}}));
     const result=await call(undefined,new URL(endpoint.href+"&scope=dashboard"));
-    expect(result.body).toMatchObject({shopifyState:state,core:{total:9},complete:false});
+    expect(result.body).toMatchObject({shopifyState:state,core:{total:10},complete:false});
     expect(reads).toBe(1);
   }
 });
@@ -124,7 +127,7 @@ it.each(["customer_shopify_config","customer_klaviyo_config"])("streams dashboar
   expect(chunks.slice(0,-1).map(line=>JSON.parse(line))).toEqual(expect.arrayContaining([
     {canWrite:true,shopifyState:"attention"},{canWrite:true,klaviyo:{status:"Not connected",complete:false}},
   ]));
-  expect(JSON.parse(chunks.at(-1)!)).toMatchObject({shopifyState:"attention",core:{total:9},complete:false});
+  expect(JSON.parse(chunks.at(-1)!)).toMatchObject({shopifyState:"attention",core:{total:10},complete:false});
   for(const table of ["customer_shopify_config","customer_klaviyo_config"])expect(reads.filter(t=>t===table)).toHaveLength(1);
   expect(reads).not.toContain("hommio_for_you_presentation");
 });
@@ -166,7 +169,8 @@ it("preserves the brand and domain when home verification is unavailable and doe
       dtcTag:"utm_source=coffee",appearance:{name:"Coffee"},storefront:{domain:shop,origin:"https://coffee.example"}});
     if(table==="hommio_profile_for_you_read"||table==="hommio_profile_preview"){
       await new Promise(resolve=>setTimeout(resolve,25));
-      storeShown=chunks.some(line=>JSON.parse(line).brand==="Coffee");
+      storeShown=chunks.some(line=>JSON.parse(line).brand==="Coffee") &&
+        chunks.some(line=>JSON.parse(line).customerSignIn?.status==="Not configured");
       return Response.json({code:"57014"},{status:400});
     }
     return Response.json([]);

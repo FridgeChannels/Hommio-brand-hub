@@ -152,6 +152,7 @@
       connected&&shop?.shopDomain?field('Shopify Domain','shopDomain',shop.shopDomain,'readonly'):'';
     const tools=authorizationStatus(connected,false,dtc?'':shop?.shopDomain)+
       (connected?accountDetails('Shop name',shop.shopName,'Shop account',shop.maskedShopEmail):'')+
+      (connected&&dtc?'<p class="small muted">Last product sync <span data-integration-sync>—</span></p>':'')+
       storeDetails+
       (!connected&&config.shopifyOpenInstalledApp&&!shop?.shopDomain?
         '<p class="muted">In Shopify, select your store, then go to Apps and open Hommio Brand Hub in this browser. This requires the app to be installed.</p>':'')+
@@ -177,17 +178,37 @@
     const hint=copy=>'<small class="in-config-hint">'+h(copy)+'</small>';
     const callback=(label,name,url,help)=>'<div class="in-config-field"><label for="'+name+'">'+h(label)+'</label>'+
       '<div class="in-config-copy"><input id="'+name+'" name="'+name+'" value="'+h(url)+'" readonly>'+
-      button('Copy','copy-callback',{attrs:{'data-field':name,'aria-label':'Copy '+label[0].toLowerCase()+label.slice(1)}})+'</div>'+hint(help)+'</div>';
+      button('Copy','copy-callback',{attrs:{'data-field':name,'aria-label':'Copy '+(name==='javascriptOrigin'?label:label[0].toLowerCase()+label.slice(1))}})+'</div>'+hint(help)+'</div>';
     const legacy=config.legacyCustomerCallbackUrl||(config.webhookPublicBaseUrl?config.webhookPublicBaseUrl+'/shopify/customer/callback':'');
-    const secretHint=shop?.hasShopifyCustomerAccountClientSecret?'Configured · leave blank to keep current value':'From Headless → Customer Account API credentials';
-    return controls((legacy?callback('Older card callback URL','legacyCallback',legacy,'Paste into Headless → Customer Account API → Application setup → Callback URL'):'')+
-      (config.consumerCustomerCallbackUrl?callback('Registered magnet callback URL','registeredCallback',config.consumerCustomerCallbackUrl,'Used when a consumer connects from My coupons. Set the HTTPS consumer site as a JavaScript origin for a public client.'):
-      '<p class="muted">Set the public consumer site origin to enable sign-in from registered cards.</p>')+
+    const signIn=shop?.customerSignIn;
+    const ready=shop?.status==='active'&&shop.hasAccessToken;
+    const status=signIn?.status||(ready?'Not configured':'Connect Shopify first');
+    const confidential=signIn?.clientType==='confidential'||(!signIn&&shop?.hasShopifyCustomerAccountClientSecret);
+    const registered=config.consumerCustomerCallbackUrl;
+    const admin=shop?.shopDomain?.match(/^([a-z0-9-]+)\.myshopify\.com$/i)?.[1];
+    const summary='<div class="in-config-status">'+H.badge(status,status==='Verified'?'green':'amber')+
+      (signIn?.verifiedAt?'<span>'+h(window.WorkspaceTime.formatDisplay(new Date(signIn.verifiedAt)))+'</span>':'')+
+      H.link('Open Checklist','/brand/setup-status',{variant:'ghost'})+'</div>';
+    if(config.readOnlyCustomer)return summary+'<p>Ask your brand administrator to configure or test customer sign-in.</p>';
+    const guidance=!ready?'Complete Step 1 before saving customer credentials.':
+      status==='Needs attention'?'Check the client type, credentials and callback URL, then test again.':
+      status==='Verification required'?'Sign in with a Shopify customer account in the new tab to verify these credentials.':'';
+    return controls(summary+(guidance?'<p class="in-config-status-warning">'+h(guidance)+'</p>':'')+
+      (admin?'<a target="_blank" rel="noopener noreferrer" href="https://admin.shopify.com/store/'+admin+'">Open Shopify Admin ↗</a>':'')+
+      (registered?callback('Registered magnet callback URL','registeredCallback',registered,'Add this exact URL to the allowed callbacks in Shopify.')+
+        callback('JavaScript origin','javascriptOrigin',new URL(registered).origin,'For a public client, add this origin in Shopify.') :
+      '<p class="in-config-status-warning">Set the public consumer site origin to enable sign-in from registered cards.</p>')+
+      (legacy?callback('Older card callback URL','legacyCallback',legacy,'Add this callback if you also support older cards.'):'')+
+      '<label class="field in-field"><span>Client type</span><select name="clientType"><option value="public">Public (PKCE)</option>'+
+      '<option value="confidential"'+(confidential?' selected':'')+'>Confidential</option></select></label>'+
       '<div class="in-config-field">'+field('Customer Account Client ID','clientId',shop?.shopifyCustomerAccountClientId,
-        'autocomplete="off" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"',true)+hint('UUID format — not the 32-character Admin Client ID')+'</div>'+
-      '<div class="in-config-field">'+field('Customer Account Client Secret','clientSecret','','type="password" autocomplete="new-password" placeholder="'+
-        (shop?.hasShopifyCustomerAccountClientSecret?'•••••••• (configured)':'Customer Account client secret')+'"')+hint(secretHint)+'</div>'+
-      configActions(button('Save Customer Account credentials','shopify-save',{variant:'primary'})));
+        'autocomplete="off" required placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"',true)+hint('Use the UUID from Customer Account API settings.')+'</div>'+
+      '<div class="in-config-field" data-client-secret'+(confidential?'':' hidden')+'>'+field('Customer Account Client Secret','clientSecret','',
+        'type="password" autocomplete="new-password"',true)+hint(shop?.hasShopifyCustomerAccountClientSecret?
+        'Configured · leave blank to keep the secret for the same Client ID.':'Required for a confidential client.')+'</div>'+
+      configActions(button('Save Customer Account credentials','shopify-save',{variant:'primary',attrs:ready?{}:{disabled:'disabled'}})+
+        (ready&&registered&&shop.shopifyCustomerAccountClientId&&signIn?.revision?
+          button(status==='Verified'?'Test again':'Test sign-in','shopify-test'):'')));
   }
   function segmentDirectoryStatus(directory){
     if(!directory)return '';
@@ -205,6 +226,35 @@
     const last=time&&Number.isFinite(time.getTime())?' Last synced '+window.WorkspaceTime.formatDisplay(time)+'.':'';
     return '<p class="muted" data-klaviyo-directory role="status">'+h(summary+last)+'</p>';
   }
+  function grantedScopes(klaviyo){
+    const scopes=Array.isArray(klaviyo.scopes)?klaviyo.scopes:[];
+    return '<div><strong>Granted permissions</strong>'+
+      (scopes.length?'<p style="overflow-wrap:anywhere;line-height:1.8">'+scopes.map(scope=>'<code>'+h(scope)+'</code>').join(' · ')+'</p>':
+      '<p class="muted">Permission details unavailable.</p>')+'</div>';
+  }
+  H.action('native-setting-klaviyo-sync',el=>work(el,async root=>{
+    const config=settingsState.get(root);
+    let {segmentDirectory}=await request('/api/klaviyo/segments/sync','POST',{});
+    // A scheduled worker may have acquired the lease. Only read its progress.
+    for(let attempt=0;root.isConnected&&settingsState.get(root)===config;attempt++){
+      if(!segmentDirectory?.status)throw Error('Could not verify segment sync.');
+      config.klaviyo.segmentDirectory=segmentDirectory;
+      if(segmentDirectory.status!=='running'){
+        root.innerHTML=klaviyoControls(config);
+        if(segmentDirectory.status==='ready')H.toast('Klaviyo segments synced.');
+        return;
+      }
+      const status=root.querySelector('[data-klaviyo-directory]');
+      if(status)status.outerHTML=segmentDirectoryStatus(segmentDirectory);
+      if(attempt===6){
+        message(root,'Sync is still running. Reload this page later to check the result.');
+        return;
+      }
+      await new Promise(resolve=>setTimeout(resolve,Math.min(1000*2**attempt,5000)));
+      if(!root.isConnected||settingsState.get(root)!==config)return;
+      segmentDirectory=(await request(providerConfig)).klaviyo?.segmentDirectory;
+    }
+  }));
   function klaviyoControls(config){
     const klaviyo=config.klaviyo;
     const connected=Boolean(klaviyo?.hasOAuthToken), available=klaviyo?.oauthAppConfigured===true;
@@ -214,10 +264,11 @@
     const recover=reconnect&&available?button('Reconnect Klaviyo','klaviyo-connect',{variant:'primary'}):'';
     return controls(authorization+
       (connected?accountDetails('Account name',klaviyo.accountName,'Account email',klaviyo.maskedAccountEmail):'')+
-      (connected?segmentDirectoryStatus(klaviyo.segmentDirectory):'')+
+      (connected?grantedScopes(klaviyo)+segmentDirectoryStatus(klaviyo.segmentDirectory):'')+
       (klaviyo?.needsReconnectForAccountProfile?'<p class="in-config-status in-config-status-warning">'+H.providerText('Account details are unavailable. Disconnect, then use Connect Klaviyo to authorize again and load account name and email.')+'</p>':'')+
       (!available&&!connected?'<p class="muted">'+H.providerText('The Klaviyo OAuth app is unavailable. Ask your administrator to configure it.')+'</p>':'')+
-      configActions(recover+connectionAction('klaviyo',connected,available)),
+      configActions(recover+(connected&&!reconnect&&config.allowSegmentSync?
+        button('Sync now','klaviyo-sync',{variant:'primary'}):'')+connectionAction('klaviyo',connected,available)),
       oauthNotice('klaviyo'),H.ctx.query.get('klaviyo_oauth')!=='success');
   }
   const rewardsField=settings=>field('Customer rewards page','redemptionUrl',settings.redemptionUrl||'',
@@ -268,6 +319,22 @@
     notifyTokiChange();
     return result.redemptionUrl||'';
   };
+  function showTokiReturn(root,settings,confirmed){
+    const slot=root.closest('.in-settings-detail')?.querySelector('[data-toki-return]');
+    if(!slot)return false;
+    slot.hidden=!confirmed;
+    slot.innerHTML=confirmed?H.tokiCouponHistory('Toki connected',true):'';
+    if(!confirmed)return false;
+    const title=slot.querySelector('strong');
+    // Keep the history links usable even if the membership directory is unavailable.
+    request('/api/admin/integration-status?view=membership&channel=dtc').then(({providers,membershipLevels})=>{
+      if(!title?.isConnected||providers?.toki?.status!=='connected'||providers.shopify?.status!=='connected'||
+        !settings.shop||providers.shopify.shop?.toLowerCase()!==settings.shop.toLowerCase()||!Array.isArray(membershipLevels))return;
+      const count=membershipLevels.length;
+      title.textContent='Toki connected · '+count+(count===1?' membership level synced':' membership levels synced');
+    }).catch(()=>{});
+    return true;
+  }
   function showToki(root,connected,settings){
     settingsState.set(root,settings);
     const legacy=!settings.usesOAuth?'<details'+(connected?' open':'')+'><summary>Existing merchant key</summary>'+
@@ -275,12 +342,14 @@
       button(connected?'Update key':'Activate Toki points','toki-connect')+(connected?button('Check saved key','toki-check'):'')+'</details>':'';
     const returned=H.ctx.query.get('toki_oauth');
     if(connected && returned==='success')notifyTokiChange();
+    const confirmed=showTokiReturn(root,settings,connected&&returned==='success');
     const outcome=returned==='success'?(connected?'success':'incomplete'):returned||settings.authorizationResult;
     const store=/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(settings.shop||'')?settings.shop:null;
     const setup=store?'<a class="btn secondary" href="https://'+h(store)+'/admin/apps/toki-loyalty-rewards" target="_blank" rel="noopener noreferrer">Open Toki in Shopify</a>'
       :H.link('Connect Shopify','/brand/settings/integrations/shopify',{provider:'shopify'});
     root.innerHTML=controls((store?'<p>Connected Shopify store: <strong>'+h(store)+'</strong></p>':'')+
-      (connected?H.link('View membership levels','/brand/resources/membership'):setup)+
+      (confirmed?'':connected?H.tokiCouponHistory('Previous Shopify coupons')+
+        H.link('View membership levels','/brand/resources/membership'):setup)+
       field('OAuth callback URL','callbackUrl',settings.callbackUrl,'readonly')+
       field('Client ID','clientId','','autocomplete="off"',true)+
       field('Client Secret','clientSecret','','type="password" autocomplete="new-password" aria-describedby="toki-secret-note"',true)+
@@ -293,7 +362,7 @@
         (connected?'Toki connected.':'Connecting selects Toki as the points provider for this brand.')),Boolean(outcome&&outcome!=='success'));
     if(connected&&!settings.needsReconnect&&!settings.storeChanged&&settings.oauthAvailable!==false&&(!outcome||outcome==='success')){
       root.insertAdjacentHTML('afterbegin','<div data-toki-guide></div>');
-      updateTokiGuide(root,outcome==='success'?'connected':'');
+      updateTokiGuide(root,!confirmed&&outcome==='success'?'connected':'');
     }
     if(settings.oauthAvailable===false)for(const control of root.querySelectorAll('[data-do="native-setting-toki-oauth"],[data-do="native-setting-toki-url"],[data-do="native-setting-toki-sync"]'))control.disabled=true;
   }
@@ -357,6 +426,27 @@
     }
   }
 
+  async function readTokiConnection(root){
+    // A successful redirect can arrive before the settings read reflects the new grant.
+    const delays=H.ctx.query.get('toki_oauth')==='success'?[0,150,350,700,1400]:[0];
+    for(const [index,delay] of delays.entries()){
+      if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
+      if(!root.isConnected)return;
+      const last=index===delays.length-1;
+      const data=await request('/api/toki/settings').catch(error=>{
+        if(last||(error.status&&error.status<500))throw error;
+        return null;
+      });
+      if(!root.isConnected)return;
+      if(last||data?.connected===true||data?.storeChanged){
+        if(typeof data?.connected!=='boolean')throw new Error(H.loadError('the Toki connection'));
+        showTokiConnection(root,data.connected,true,data);
+        return;
+      }
+      if(index===0)root.innerHTML='<p role="status">Confirming your Toki connection…</p>';
+    }
+  }
+
   async function startEditors(roots){
     const provider=roots[0].dataset.nativeSetting;
     const domainsRead=provider==='shopify'&&H.channel()==='dtc'?
@@ -374,10 +464,7 @@
           if(root.isConnected)showTokiConnection(root,connected,false,{needsReconnect:status==='refresh_required',syncedAt:data.providers?.toki?.syncedAt});
           return;
         }
-        const data=await request('/api/toki/settings');
-        if(!root.isConnected)return;
-        if(typeof data.connected!=='boolean')throw new Error(H.loadError('the Toki connection'));
-        showTokiConnection(root,data.connected,true,data);
+        await readTokiConnection(root);
         return;
       }
       if(!account?.access?.canWriteConfig){
@@ -394,9 +481,18 @@
         if(roots[0].isConnected)showAmazon(roots[0],data);
       }else{
         const data=await request(providerConfig);
+        data.allowSegmentSync=account.access.role==='Admin';
         for(const root of roots)if(root.isConnected){
+          data.readOnlyCustomer=account.access.role==='Member';
           settingsState.set(root,data);
           root.innerHTML=({shopify:shopifyControls,customer:customerControls,klaviyo:klaviyoControls})[root.dataset.nativeSetting](data);
+          if(root.dataset.nativeSetting==='shopify'&&root.querySelector('[data-integration-sync]'))H.showProductSync(root);
+          if(root.dataset.nativeSetting==='customer'&&H.ctx.query.get('section')==='customer-account'){
+            const section=root.closest('section');
+            section.tabIndex=-1;
+            section.focus({preventScroll:true});
+            section.scrollIntoView({block:'start'});
+          }
           showStoreDomains(root,domainsRead);
         }
       }
@@ -432,12 +528,28 @@
 
   const value=(root,name)=>root.querySelector('[name="'+name+'"]')?.value.trim()||'';
   const checked=(root,name)=>Boolean(root.querySelector('[name="'+name+'"]')?.checked);
-  function shopifyPayload(config,shop,clientId=config.shopify?.shopifyCustomerAccountClientId||null,secret=''){
-    const existing=config.shopify;
-    return {shopify:{shopDomain:shop,shopifyCustomerAccountClientId:clientId,
-      ...(secret?{shopifyCustomerAccountClientSecret:secret}:{}),
-      apiVersion:existing?.apiVersion||'2025-04',scopes:existing?.scopes||['write_discounts','read_discounts','read_orders','read_customers'],
-      status:existing?.status||'active'}};
+  const signInApi=cfg+'/customer-sign-in';
+  function changed(root){
+    const shop=settingsState.get(root)?.shopify;
+    return value(root,'clientId')!==(shop?.shopifyCustomerAccountClientId||'')||
+      value(root,'clientType')!==shop?.customerSignIn?.clientType||Boolean(value(root,'clientSecret'));
+  }
+  document.addEventListener('input',event=>{
+    const root=event.target.closest('[data-native-setting="customer"]');
+    if(!root)return;
+    if(event.target.name==='clientType'){
+      const hidden=event.target.value==='public';
+      root.querySelector('[data-client-secret]').hidden=hidden;
+      if(hidden)root.querySelector('[name=clientSecret]').value='';
+    }
+    const test=root.querySelector('[data-do="native-setting-shopify-test"]');
+    if(test)test.disabled=changed(root);
+  });
+  async function reloadSignIn(root,previous,keepDraft=false){
+    const saved=await request(providerConfig);
+    if(!root.isConnected||settingsState.get(root)!==previous||(keepDraft&&changed(root)))return;
+    settingsState.set(root,saved);
+    root.innerHTML=customerControls(saved);
   }
   async function work(button,fn,root=button.closest('[data-native-setting]')){
     if(!root||button.disabled||root.getAttribute('aria-busy')==='true')return;
@@ -480,25 +592,52 @@
   }));
   H.action('native-setting-copy-callback',el=>work(el,async root=>{
     const input=root.querySelector('[name="'+el.dataset.field+'"]');
-    try { await navigator.clipboard.writeText(input.value); message(root,'Callback copied.'); }
+    try { await navigator.clipboard.writeText(input.value); message(root,el.dataset.field==='javascriptOrigin'?'Origin copied.':'Callback copied.'); }
     catch { input.focus();input.select();message(root,'Callback selected. Use your device’s copy command.'); }
   }));
   H.action('native-setting-shopify-save',el=>work(el,async root=>{
-    const id=value(root,'clientId');
-    if(id&&!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id))throw fieldValidation('clientId','Enter the UUID from Shopify Customer Account API settings.');
-    const secret=value(root,'clientSecret');
-    if(secret&&!id)throw fieldValidation('clientId','Enter the Customer Account Client ID before saving a secret.');
-    const config=await request(providerConfig);
-    const shop=config.shopify?.shopDomain;
-    if(!shop)throw new Error('Save a Shopify store in Merchant Admin OAuth before saving customer credentials.');
-    const before=settingsState.get(root)?.shopify;
-    if(before&&(before.shopDomain!==shop||before.shopifyCustomerAccountClientId!==config.shopify.shopifyCustomerAccountClientId)){
-      throw new Error('The saved Shopify settings changed. Reopen this page before saving customer credentials.');
-    }
-    if(!root.isConnected)return;
-    const saved=await request(cfg,'PUT',shopifyPayload(config,shop,id||null,secret));
-    if(!root.isConnected)return;
-    settingsState.set(root,saved);root.innerHTML=customerControls(saved);message(root,'Customer Account credentials saved.');
+    const clientId=value(root,'clientId'),clientType=value(root,'clientType');
+    const clientSecret=value(root,'clientSecret');
+    const config=settingsState.get(root),shop=config.shopify;
+    if(!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(clientId))
+      throw fieldValidation('clientId','Enter the UUID from Shopify Customer Account API settings.');
+    if(clientType==='confidential'&&!clientSecret&&(!shop?.hasShopifyCustomerAccountClientSecret||shop.shopifyCustomerAccountClientId!==clientId))
+      throw fieldValidation('clientSecret','Enter the secret for this confidential client.');
+    if(!shop?.customerSignIn?.revision)throw new Error('Refresh Shopify settings before saving.');
+    await request(signInApi,'PUT',{clientType,clientId,...(clientSecret?{clientSecret}:{}),
+      shopDomain:shop.shopDomain,revision:shop.customerSignIn.revision});
+    await reloadSignIn(root,config);
+    message(root,'Customer Account credentials saved.');
+  }));
+  H.action('native-setting-shopify-test',el=>work(el,async root=>{
+    const config=settingsState.get(root),shop=config.shopify;
+    if(changed(root))throw new Error('Save your changes before testing.');
+    const tab=window.open('about:blank','_blank');
+    if(!tab)throw new Error('Allow pop-ups to test sign-in.');
+    tab.opener=null;
+    try{
+      const data=await request(signInApi,'POST',{shopDomain:shop.shopDomain,revision:shop.customerSignIn.revision});
+      const url=new URL(data.url);
+      if(url.origin!==new URL(config.consumerCustomerCallbackUrl).origin||url.protocol!=='https:'||url.username||url.password||
+        !/^\/api\/consumer\/cards\/QTEST-[A-F0-9-]{36}\/connect$/.test(url.pathname)||!/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('setup')))
+        throw new Error('Invalid test URL.');
+      tab.location.replace(url.href);
+    }catch(error){tab.close();throw error;}
+    message(root,'Finish signing in in the new tab, then return here to see the result.');
+    const end=Date.now()+600000;
+    let left=!document.hasFocus();
+    const refresh=async()=>{
+      if(!root.isConnected||settingsState.get(root)!==config||Date.now()>end||changed(root)){
+        clearInterval(timer);
+        return;
+      }
+      if(!document.hasFocus())left=true;
+      if(!tab.closed&&(!left||!document.hasFocus()))return;
+      clearInterval(timer);
+      try{await reloadSignIn(root,config,true);}
+      catch{message(root,'Could not refresh the result. Reload the settings to check.',true);}
+    };
+    const timer=setInterval(refresh,500);
   }));
   H.action('native-setting-klaviyo-connect',el=>work(el,async()=>{
     await startProviderAuthorization('klaviyo',currentUrl());

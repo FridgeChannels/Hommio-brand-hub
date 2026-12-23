@@ -51,7 +51,6 @@ test("review detects current catalog and placement issues without misreporting u
     reach: null,
     products: false,
     asset: false,
-    offers: null,
     overlaps: 5,
     placement: true,
   });
@@ -62,7 +61,8 @@ test("review detects current catalog and placement issues without misreporting u
   ]);
   expect(results[1].message).toMatch(/unknown/i);
   expect(results.find((r) => r.label === "Existing campaigns")?.status).toBe("Needs Attention");
-  const clear = reviewResults({ reach: 2, products: true, asset: true, offers: true, overlaps: 0, placement: true });
+  const clear = reviewResults({ reach: 2, products: true, asset: true, overlaps: 0, placement: true });
+  expect(clear.some(r => r.label === "Offer validity")).toBe(false);
   expect(clear.every((r) => r.status === "Passed")).toBe(true);
 });
 test("AI schedule resolves workspace dates and never changes confirmed dates", async () => {

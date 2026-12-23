@@ -105,12 +105,12 @@ test('new Banner keeps its name and targeting after refreshing Audience, and foc
   const rule=page.getByRole('textbox',{name:'Audience Name',exact:true});
   await page.goto(start+'new?step=basic&channel=dtc');
   await name.waitFor();
-  assert.match(await page.locator('[data-workspace-time-zone]').innerText(),/^Workspace time zone · E[DS]T( \/ E[DS]T)?$/);
+  assert.match(await page.locator('[data-workspace-time-zone]').innerText(),/^Your time · America\/Los_Angeles$/);
   await page.getByLabel('Starts',{exact:true}).fill('2027-07-01T09:15');
   await page.getByLabel('Ends',{exact:true}).fill('2027-12-01T09:15');
-  assert.equal(await page.locator('[data-workspace-time-zone]').innerText(),'Workspace time zone · EDT / EST');
-  await page.getByText('Your time: Jul 1, 2027, 6:15 AM PDT',{exact:true}).waitFor();
-  await page.getByText('Your time: Dec 1, 2027, 6:15 AM PST',{exact:true}).waitFor();
+  assert.equal(await page.locator('[data-workspace-time-zone]').innerText(),'Your time · America/Los_Angeles');
+  assert.equal(await page.locator('[data-personal-schedule-time]').count(),0);
+  assert.doesNotMatch(await page.locator('.mx-form').innerText(),/E[DS]T|New_York/);
   assert.deepEqual(await headerActions.allTextContents(),['Save draft']);
   await name.pressSequentially('Winter product launch');
   const entry=await visibleTime(rule,()=>next.click());
@@ -139,18 +139,18 @@ test('new Banner keeps its name and targeting after refreshing Audience, and foc
   await page.waitForURL('**/campaigns/'+id);
   assert.equal(saved.name,'Winter product launch');
   assert.equal(saved.audienceGroups[0].name,'Winter customers');
-  assert.equal(saved.startsAt,'2027-07-01T13:15:00.000Z');
-  assert.equal(saved.endsAt,'2027-12-01T14:15:00.000Z');
+  assert.equal(saved.startsAt,'2027-07-01T16:15:00.000Z');
+  assert.equal(saved.endsAt,'2027-12-01T17:15:00.000Z');
   await page.goto(origin+'/brand/settings/account?channel=dtc');
   await page.getByRole('combobox',{name:'Display time zone',exact:true}).selectOption('America/Chicago');
   await page.goto(start+id+'?step=basic&channel=dtc');
-  await page.getByText('Your time: Jul 1, 2027, 8:15 AM CDT',{exact:true}).waitFor();
-  assert.equal(await page.getByLabel('Starts',{exact:true}).inputValue(),'2027-07-01T09:15');
-  assert.equal(await page.getByLabel('Ends',{exact:true}).inputValue(),'2027-12-01T09:15');
+  await page.getByText('Your time · America/Chicago',{exact:true}).waitFor();
+  assert.equal(await page.getByLabel('Starts',{exact:true}).inputValue(),'2027-07-01T11:15');
+  assert.equal(await page.getByLabel('Ends',{exact:true}).inputValue(),'2027-12-01T11:15');
   await page.getByRole('button',{name:'Save draft',exact:true}).click();
   await page.getByText('Draft saved.',{exact:true}).waitFor();
-  assert.equal(saved.startsAt,'2027-07-01T13:15:00.000Z');
-  assert.equal(saved.endsAt,'2027-12-01T14:15:00.000Z');
+  assert.equal(saved.startsAt,'2027-07-01T16:15:00.000Z');
+  assert.equal(saved.endsAt,'2027-12-01T17:15:00.000Z');
   await page.goto(start+'new?step=audience&channel=dtc');
   await matched.waitFor();
   await next.click();
@@ -1008,7 +1008,7 @@ test('unavailable evidence blocks previews and calculation errors leave filters 
 test('other Brand Hub forms keep real dropdown values and omit instructions from the menus', async t => {
   const browser=await browserForTest();
   try {
-    const page=await browser.newPage({viewport:{width:1280,height:820}});
+    const page=await browser.newPage({timezoneId:'America/Los_Angeles',viewport:{width:1280,height:820}});
     page.setDefaultTimeout(2600);
     const fixtureAccount={customer:{id:826,nickname:'QA'},authUser:{id:'dropdown-qa'},access:{canWriteConfig:true}};
     const shell=(await readFile(join(__dirname,'index.html'),'utf8')).replace('<head>',
@@ -1101,10 +1101,10 @@ test('other Brand Hub forms keep real dropdown values and omit instructions from
     await page.getByRole('button',{name:'Manage promotions',exact:true}).click();
     const record=page.getByRole('button',{name:'Record Amazon promotion',exact:true});
     timings.promotionSwitch=await visibleTime(account,()=>record.click(),'us');
-    await page.getByLabel(/^Start \(E[DS]T\)$/).fill('2027-01-05T09:00');
-    await page.getByLabel(/^End \(E[DS]T\)$/).fill('2027-07-05T09:00');
-    assert.equal(await page.getByLabel('Start (EST)',{exact:true}).count(),1);
-    assert.equal(await page.getByLabel('End (EDT)',{exact:true}).count(),1);
+    await page.getByLabel(/^Start \(P[DS]T\)$/).fill('2027-01-05T09:00');
+    await page.getByLabel(/^End \(P[DS]T\)$/).fill('2027-07-05T09:00');
+    assert.equal(await page.getByLabel('Start (PST)',{exact:true}).count(),1);
+    assert.equal(await page.getByLabel('End (PDT)',{exact:true}).count(),1);
     t.diagnostic(`${JSON.stringify(timings)} ms`);
     for(const [key,value] of Object.entries(timings))assert.ok(value<=1000,`${key} took ${value} ms`);
   } finally {

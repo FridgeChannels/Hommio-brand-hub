@@ -350,3 +350,46 @@ it("rechecks the document if another tab signs in to a different workspace", asy
   expect(html.hidden).toBe(true);
   expect(reload).toHaveBeenCalledOnce();
 });
+
+it('production workspace serves content-versioned static groups and keeps private HTML uncached',async()=>{
+  vi.stubEnv('NODE_ENV','production');
+  try {
+    vi.mocked(getCurrentCustomer).mockResolvedValueOnce(identity);
+    const res=response();
+    await serveStatic('/brand/resources/points',res,new URLSearchParams(),request);
+    const page=String(vi.mocked(res.end).mock.calls[0]?.[0]);
+    expect(res.getHeader('Cache-Control')).toContain('no-store');
+    const files=[...page.matchAll(/(?:href|src)="\.\/(workspace-[a-f0-9]+\.(?:js|css))"/g)].map(m=>m[1]!);
+    expect(files).toHaveLength(3);
+    expect(page.indexOf(files[0]!)).toBeGreaterThan(page.indexOf('id="brand-account"'));
+    const moduleIndex=page.indexOf('src="./recipe-editor.js"');
+    expect(moduleIndex).toBeGreaterThan(page.indexOf(files[1]!));
+    expect(moduleIndex).toBeLessThan(page.indexOf(files[2]!));
+    for(const file of files){
+      const asset=response();
+      expect(await serveStatic('/brand-ui-assets/'+file,asset)).toBe(true);
+      expect(asset.getHeader('Cache-Control')).toContain('immutable');
+      const body=String(vi.mocked(asset.end).mock.calls[0]?.[0]);
+      expect(body.length).toBeGreaterThan(10000);
+      expect(body.includes('id="brand-account"')).toBe(false);
+      if(file.endsWith('.js'))expect(()=>new Function(body)).not.toThrow();
+    }
+    expect(await serveStatic('/brand-ui-assets/workspace-0000000000000000.js',response())).toBe(false);
+  }finally{vi.unstubAllEnvs();}
+});
+
+it('starts same-channel reads for Toki and permitted Klaviyo settings without waiting for the UI',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const {runInNewContext}=await import('node:vm');
+  const script=await readFile('docs/design/brand-hub-v1.1/first-resource-read.js','utf8');
+  function early(pathname:string,canWriteConfig=true,channel='dtc'){
+    const urls:string[]=[];
+    const window={brandAccount:{access:{canWriteConfig}},brandChannel:{read:()=>channel}};
+    runInNewContext(script,{window,location:{pathname,search:''},history:{},URLSearchParams,fetch:async(url:string)=>urls.push(url)});
+    return urls;
+  }
+  expect(early('/brand/resources/points')).toEqual(['/api/admin/points?view=live&channel=dtc&scope=earning&visible=1','/api/admin/points?view=live&channel=dtc&scope=toki-activities']);
+  expect(early('/brand/resources/points',true,'amazon')).toEqual([]);
+  expect(early('/brand/settings/integrations/klaviyo')).toContain('/api/brand-config?view=brand-hub-integrations');
+  expect(early('/brand/settings/integrations/klaviyo',false)).not.toContain('/api/brand-config?view=brand-hub-integrations');
+});

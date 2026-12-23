@@ -419,6 +419,36 @@ Brand Hub 生产 18519 hommio-hub-banners-1221-2202，前版 hommio-hub-domains-
 - 2026-12-22 · F10 / H06b Quikr 具体动作优先级本机修复。登记卡文字和最终语音新增确定性 `POST /quikr?view=actions`，命中直接显示品牌 `link:` 结果，未命中继续原分类。后端 73/73，消费者 Quikr Node 133/133，两仓类型通过。浏览器自动审核超时，新增 Chrome 用例待实跑；未部署。后续获准发布时先 Brand Hub 后消费者，保留原搜索归因、原件与独立分析合同。[当前流程](intelligence/quikr-live-flow.md#2026-12-22--当前代码流程与技术)
 - F10 合并复验。消费者端合并 886e0a8 后，后端 Quikr 73/73、消费者 Quikr 与预览 Node 135/135、两仓类型检查通过。Chrome 受控卡 4/4，文字命中九项订阅及品牌自定义动作时直接显示对应链接且不调用意图模型，未命中回退通用入口，最终语音取消命中后停留在 Quikr。生产待验。
 
+### 2026-12-22 · main bec588e / 8deeed8 双端上线
+- 活动 Caddy：brandhub.hommio.ai 18531（hommio-hub-main-bec588e-1222）；tapnext 登记卡 API 18532（hommio-card-main-bec588e-1222）、统一消费者 Web 18533（hommio-tapnext-main-8deeed8-1222，含 /for-you-preview.html）。Quikr 公共意图及模拟、Shopify 回调路由保留。Brand Hub 前版 18530 已停止；消费者前版 18472 / 18511 保留。回退先启动并验旧 18530，再比对 /etc/caddy/Caddyfile.before-main-bec588e-8deeed8-1222，仅还原相关路由，停止新 Brand Hub 周期任务。生产两迁移已生效，保留历史，不直接回退库表。
+- 两端 main 构建及生产候选实卡 10 个读回、HTTPS 50 个资源校验、公网 Chrome Community 与钱包通过。新 SQL 生产版本见 schema；公网冷开超过一秒，真实品牌规则保存及新券领取待验。
+
+### 2026-12-22 · EC2 Brand Hub 与登记卡 API 更新至 main 59b695b
+- 正式 Brand Hub hommio-hub-main-59b695b-1222（18534），登记卡 API hommio-card-main-59b695b-1222（18535）。沿用原容器启动命令、环境及 Klaviyo 修补。tapnext 静态仍为 8deeed8（18533），其他专用路由保持。文件校验单 /srv/hommio-releases/hub-main-59b695b-1222/manifest.sha256。两服务均 healthy，公网 Chrome 实操见 feature-change-log。同轮未执行数据库迁移。
+- 回退依据 /etc/caddy/Caddyfile.before-main-59b695b-1222。旧后台 hommio-hub-main-bec588e-1222 已停，原登记卡 API 18532 保留运行。回退时先确认旧登记卡就绪并协调新旧后台周期任务，启动旧后台验 18531，按备份仅还原相应两条路由，校验、重载并复核 HTTPS。根盘剩 4.3G。两项既有 Amazon VM 用例缺 AbortSignal，真实 DTC 商品加载成功。
+
+### 2026-12-22 · VOLTERRA 正式站反馈复验
+- EC2 Brand Hub 为 hommio-hub-feedback-1222-r2（18540），登记卡 API 为 hommio-card-feedback-1222-r1（18537），消费者为 hommio-tapnext-feedback-1222-r1（18538）。分别基于 59b695b、d4c9b96 加本地未提交改动，未推 Git。未迁移库。后台 r2 仅改等待状态和分群回读，原周期任务单实例。生产健康、校验值、Chrome 操作、时间见 feature-change-log.md 当日“正式站反馈复验与双端发布”。
+- 实测旧入口、同店 Toki 每月四次 15 分只读匹配、Klaviyo 8 项授权和手动同步 17 分群、四条英文商品链接、商品占位图、三档游客权益、预览 Quikr 新标签和卡家庭。保留自定义图、邀请 Member、纽约运营日界、订单真实零金额。未映射活动仍不允许按名称认领。公网冷开与权益切换未达 1 秒，后续需核查首文档、脚本和钱包请求。根盘占用 92%，余 4.2G。
+- 回退参考 /etc/caddy/Caddyfile.before-feedback-1222-r2（前一版后台 18536）和 .before-feedback-1222-r1（整批之前 18534/18535/18533）。旧后台已停。回退应先检查当前生效路由与备份差异，使用无周期任务的预检实例承接切换，协调后台单实例，验就绪后仅恢复对应上游，验证 Caddy 再重载并复测 HTTPS。两台临时预检容器已移除。
+
+### 2026-12-22 · 双端首屏提速已发布
+- 当前 EC2 hommio-hub-fast-1222-r1 18541、hommio-card-fast-1222-r1 18542、hommio-tapnext-fast-1222-r2 18545。应用目录在 /srv/hommio-releases。后台公共资源分组并版本化，消费者首页与钱包提早读取、快速切换共用在途钱包请求。保留独立入口、鉴权和失效，未迁移数据库或推送 Git。实卡点击权益三轮 814–847 ms，冷开仍超过 1 秒，公网首份 HTML 1116–2358 ms，需进一步核对接入网络和边缘静态分发。测试、计时见 feature-change-log.md。
+- /etc/caddy/Caddyfile.before-fast-1222-r2 为仅静态回退（18543），Caddyfile.before-fast-1222-r1 对应整批之前的 18540、18537、18538。先校验当前配置差异，只改有关上游，若涉及后台保持任务单实例，确认旧实例健康后重载并验 HTTPS。原后台已停，候选已移除。
+
+- 2026-12-22 18:54 · Shopify Customer Account API 加入 DTC Setup，本地未发布。按 20261222190000_hommio_customer_signin.sql → 登记卡 API → Brand Hub 的顺序发布。先核对两个服务的 HOMMIO_CONSUMER_ORIGIN 为相同的 HTTPS 来源，确认 Shopify 允许对应 /api/consumer/shopify/callback。原有凭据保留，未验证不计完成，管理员从 Setup 进入第二步完成真实测试。消费者静态站无需更换。121 项相关测试、类型、构建和专项浏览器通过，真实 Shopify 以及生产时延未验。详见 feature-change-log。
+
+### 2026-12-22 · Shopify Customer Account API + Toki 回调刷新已发布
+
+- EC2 活动后台 hommio-hub-signin-1222-r2（18551），登记卡及正式 Shopify 回调 hommio-card-signin-1222-r1（18547），消费者 Web 保留当前 hommio-tapnext-main-886e0a8-1222（18546）。媒体仍走 18490，模拟仍走 18513。SHA256 清单位于 /srv/hommio-releases/hub-signin-1222-r{1,2}。无 Git 提交。生产迁移 20261222110117 对应本机 20261222190000_hommio_customer_signin.sql，已生效，不要重复执行。
+- 真实 VOLTERRA 834 绑定 Shopify 与 Toki，Setup 8/10 缺 Customer Account 配置、Klaviyo。生产两处入口均实点，实卡验证未配置提示，成功返回地址真实读取 Toki Connected，无需手动刷新。未轮换第三方授权，真实客户登录和重新授权须有对应配置，未做。详见功能变更记录。
+- 仅后台顶部按钮回退参考 /etc/caddy/Caddyfile.before-signin-1222-r2（18549），整批回退参考 .before-signin-1222-r1（18541、18542、普通回调 18490）。先核对活动路由差异，保留其余上游，协调后台单实例任务，启动并检查旧实例再切换。保留兼容性新增列，回退卡 API 时先排空测试中的登录回调。
+
+### 2026-12-22 19:14 · 拉取两仓 main 并发布 Quikr 具体动作优先
+
+- 后台 db10bb3 加原本地未提交的 Shopify、Toki 等修复，消费站 0fa68c5，均已与发布时远程最新提交核对。正式服务 hommio-hub-quikr-1222-r1（18554）、hommio-card-quikr-1222-r1（18552）、hommio-tapnext-quikr-1222-r1（18555）。发布清单 /srv/hommio-releases/hub-db10bb3-1222-r1/manifest.sha256 和 /srv/hommio-releases/tapnext-0fa68c5-1222-r1.manifest.sha256。无新数据库迁移、无提交推送。
+- 834 测试卡已实测品牌动作搜索、跳转、搜索与点击关联。功能记录见 feature-change-log.md。保留 Shopify 未配置与 Toki 自动刷新。回退参考 /etc/caddy/Caddyfile.before-quikr-1222-r1 的 18551、18547、18546。旧后台已停，协调周期任务单实例，再核对差异、启动并确认旧服务就绪后只还原三处上游。保留其他服务和此前登录迁移。
+
 ### 2026-12-22 · Coupon 9621b6f 已上线
 
 - main 仅提交本次优惠券增量。EC2 沿用前版已上线的登录、Toki 等改动，部署清单 /srv/hommio-releases/hub-coupon-9621b6f-1222-r1/manifest.sha256。后台 hommio-hub-coupon-9621b6f（18558），登记卡 API hommio-card-coupon-9621b6f（18556），消费者 Web 仍为 18555。生产迁移 20261222124555、20261222124557 已生效，无需重复执行。
@@ -428,3 +458,10 @@ Brand Hub 生产 18519 hommio-hub-banners-1221-2202，前版 hommio-hub-domains-
 
 - 后台 main c07e371、消费者 main e50d7ba。EC2 /srv/hommio-releases/community-c07e371-e50d7ba 的 manifest.sha256 与 web.sha256 记录本次增量和静态站，保留之前已上线的登录、Toki、Coupon 等差异。后台 hommio-hub-community-c07e371（18562），卡 API hommio-card-community-c07e371（18560），静态 hommio-tapnext-community-e50d7ba（18563）。无需迁移，云任务仍为每天北京时间 09:00。VOLTERRA 现为 0 帖，下轮按美东业务日去重，实卡月报待非空核验。
 - 回退参考 /etc/caddy/Caddyfile.before-community-c07e371-e50d7ba。核对活动配置差异，旧后台 hommio-hub-coupon-9621b6f（18558）已停，使用无任务过渡并确保周期任务单实例。复核旧卡服务 hommio-card-coupon-9621b6f（18556）和静态站 hommio-tapnext-quikr-1222-r1（18555）后只回切相关上游。
+
+### 2026-12-23 · 反馈 01–05 已发布
+Brand Hub 为 hommio-hub-feedback-0105-1223（18566），基于线上 c07e371 叠加 16 件增量，见 /srv/hommio-releases/hub-feedback-0105-1223/manifest.sha256。生产迁移 20261223013406，未回填。未发布 f628959 共享受众，未改 18560 卡接口、18564 消费者。无新 Git 提交。回退参考 /etc/caddy/Caddyfile.before-feedback-0105-1223，仅恢复品牌路由。用无任务过渡，确保定时任务单实例，再启动核验已停止的 hommio-hub-community-c07e371（18562），保留兼容新增列。
+
+### 2026-12-23 · D07 / H06b 实卡阅读、清单反馈与 Analytics
+仅发布本次四项。后台 18571（唯一任务进程）、消费者 18569、卡 API 18572（R2 追加并行会员核验），迁移 20261223061000。发布与校验记录在 /srv/hommio-releases/recipe-rewards-1223-r1、同前缀 r2。回退单独 R2 可参照 /etc/caddy/Caddyfile.before-recipe-1223-r2，整次参照 r1，先核对现有线上差异，保留其他发布并确保任务单实例。无 Git 提交。
+四项限定发布完成，真实会员验收未通过全流程。前台连续五秒，只有会员核验及规则同步通过才提示积分。836 月报原有 125 分、Citrus 一批加入，浏览采集未开启，浏览及阅读率不可用。下一步用有额度的匹配会员核对 +20、+10、钱包、Content Completion 与同期间报表。未改采集授权和发奖限制。

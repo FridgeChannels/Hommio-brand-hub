@@ -432,7 +432,7 @@ Toki 的连接状态。只存凭证引用，不存明文。新库及升级后仅
 | starts_at | timestamptz | 是 | - | 开始。区间外的卡看默认内容 |
 | ends_at | timestamptz | 是 | - | 结束 |
 | status | text | 是 | `draft` | `draft`、`published`、`paused`、`ended`。只有有效期内的 `published` 活动进入 Quikr 和卡面 |
-| priority | integer | 是 | 3 | 新版编辑器允许 1–99。正式首页和按 SN 预览均依优先级降序 |
+| priority | integer | 是 | 3 | 数据库和编辑器均限 1–5。正式首页和按 SN 预览均依优先级降序 |
 | draft_payload | jsonb | 否 | - | 编辑器工作副本。保存副本保留已发布活动，发布后清空 |
 | description | text | 否 | - | 发布后的活动说明 |
 | revision | integer | 是 | 0 | 拒绝覆盖其他运营同事的保存，写入时递增 |
@@ -589,7 +589,7 @@ Shopify 导入候选表从 `fc_coupon_campaign` 读取折扣属性。已导入�
 
 唯一约束 `(customer_id, source, external_id)`。`channel` 必须和来源一致：`amazon` 来源只能是 Amazon 渠道，另外两个来源只能是 DTC。
 
-2026-12-22 · F09/F10 仓库迁移 `20261222210000_hommio_coupon_operations.sql`，生产已应用为 `20261222124555`。Shopify 的 status 独立显示。published_once 按 enabled、points/campaign 规则或已有 fc_coupon_assignment 回填，历史上关停且没有发放记录的直接券可能显示未发布。hommio_coupon_publication 防止旧编辑器重开归档券。管理员调用 POST /api/admin/coupons/archive 后由 hommio_archive_coupon 按品牌更新可写 DTC Shopify 券，保留 Shopify 折扣、码池和历史领取。hommio_active_coupon_campaigns 按已发布、当前有效的 hommio_campaign.sn_groups 中 experience.couponId 统计去重活动数，不计独立问卷。
+2026-12-22 · F09/F10 仓库迁移 `20261222210000_hommio_coupon_operations.sql`，生产已应用为 `20261222124555`。Shopify 的 status 独立显示。published_once 按 enabled、points/campaign 规则或已有 fc_coupon_assignment 回填，历史上关停且没有发放记录的直接券可能显示未发布。hommio_coupon_publication 防止旧编辑器重开归档券。管理员调用 POST /api/admin/coupons/archive 后由 hommio_archive_coupon 按品牌更新可写 DTC Shopify 券，保留 Shopify 折扣、码池和历史领取。当时 hommio_active_coupon_campaigns 按已发布、当前有效的 hommio_campaign.sn_groups 中 experience.couponId 统计去重活动数。2026-12-23 的 F14 迁移已取消这项关联。
 
 2026-12-22 · F09/F10 仓库迁移 `20261222220000_hommio_retire_campaign_claim_rule.sql`，生产已应用为 `20261222124557`。取代 20261222113000 的三种写入选项。POST /api/admin/coupons/claim-rule 和 hommio_set_coupon_claim_rule 只允许写入 direct 或 points。expected.mode 仍可为 campaign 或 NULL，便于并发检查。原数据、问卷奖励关联、消费者可领资格及已发码记录均不回填或删除。
 
@@ -1049,7 +1049,7 @@ Start Discovery 只写队列。成功回传写入 `discovery_run_id` 并以 `ins
 `20261214000200_hommio_banner_saved_audiences.sql` 增加 Banner 的模板保存和读取函数。读取按品牌与渠道合并显式保存的模板及既有 Banner 受众。复用来源是草稿受众组上的 `sourceAudience`，用于显示来源名称，不参与匹配。模板只存受众规则；商品、链接、排期和实时匹配数仍来自各 Banner。
 | `hommio_campaign.audience_groups/audience_summary`、`hommio_audience_assignment` | 分组草稿写 `draft_payload`。发布事务重新求值，写分组规则及 Group ID 对应的产品／内容／服务／券配置、统计和去标识化归属。主键 `(campaign_id,household_id)` 保证一次分配。组按数组顺序优先，剩余组始终最后。快照随此活动重新发布原子替换。 |
 
-`hommio_home` 按活动期和当前资格读归属快照。各组共用已验证 Banner 素材，读取对应的体验目的地及文案。旧活动沿用当前动态匹配。分组 DTC 券复用 `hommio_card_coupon_offers`、原库存及限领校验；Amazon 选券时校验商品 ASIN 授权和可用状态，由已绑定商品页承接。Preview 的重叠只统计排除后的候选，Excluded 统计任一组明确排除过的去重家庭。响应只回品牌汇总和 Group ID。资格撤回屏蔽对应的正式卡投放，行为变化保留已发布归属。
+`hommio_home` 按活动期和当前资格读归属快照。各组共用已验证 Banner 素材，读取对应的体验目的地及文案。旧活动沿用当前动态匹配。自 2026-12-23 的 F14 迁移起，分组 Banner 不再附券，DTC 和 Amazon 商品跳转独立生效。Preview 的重叠只统计排除后的候选，Excluded 统计任一组明确排除过的去重家庭。响应只回品牌汇总和 Group ID。资格撤回屏蔽对应的正式卡投放，行为变化保留已发布归属。
 
 Engagement → Preview 从同品牌、同渠道的 `hommio_campaign` 读取当前已发布分组、活动期和 `audience_summary.previewedAt`。按 `hommio_audience_assignment.group_id` 与 `hommio_audience_household` 选择仍具备生产资格的登记卡，经登记卡上下文复核卡的品牌与渠道，再用 `hommio_home` 读取排序后的内容。批次预览从同品牌 `hommio_card.box_id` 找登记卡。社区内容读取同品牌、同渠道的 `hommio_visible_community_post`。五分钟预览会话保存在品牌后台进程内。
 
@@ -1714,7 +1714,7 @@ BH-03 单封邀请（20261222025009）。邀请签发或重发时绑定符合条
 
 2026-12-22 · For You 的 More 标题复用品牌官网 `hommio_brand_setting.website_url`（旧品牌沿用 `magnet_brand_param.website`）及 `hommio_channel_content` DTC 行的 `storefront_shop_domain`、`storefront_origin`。同店系统域名在公开响应中替换为已核实主域，保留原路径及参数。此读取转换不回写表，独立官网及 Amazon 沿用保存值。
 
-2026-12-22 · Round 3 非 Klaviyo 运营体验。Survey 编辑器的可选 points / maxPoints 继续通过 hommio_change_survey 及分组、题型兼容事务写同一 hommio_survey.points / max_points；空奖励为 NULL，原 Points 读写、既有响应保护和 Toki 规则校验继续适用。Banner 的可选券使用现有 hommio_campaign.draft_payload / audience_groups 的 experience.couponId（对应 hommio_coupon.id），选择及发布复用 hommio_sn_coupons 及消费者原有资格、库存和领取逻辑。Analytics 初始请求 scope=active-households 同次读取 hommio_event.id、sn，返回 activeHouseholds（唯一 SN）、totalCardOpens（唯一事件 ID），限定当前品牌、渠道、月区间并排除样例。完整报表使用相同口径。不新增表、字段或迁移。
+2026-12-22 · Round 3 非 Klaviyo 运营体验。Survey 编辑器的可选 points / maxPoints 继续通过 hommio_change_survey 及分组、题型兼容事务写同一 hommio_survey.points / max_points；空奖励为 NULL，原 Points 读写、既有响应保护和 Toki 规则校验继续适用。当时增加的 Banner 选券由下方 2026-12-23 F14 迁移取消。Analytics 初始请求 scope=active-households 同次读取 hommio_event.id、sn，返回 activeHouseholds（唯一 SN）、totalCardOpens（唯一事件 ID），限定当前品牌、渠道、月区间并排除样例。完整报表使用相同口径。不新增表、字段或迁移。
 
 ### 2026-12-22 · F09/F10/F13 会员同步、规则核验和集成健康
 
@@ -1725,10 +1725,30 @@ BH-03 单封邀请（20261222025009）。邀请签发或重发时绑定符合条
 
 2026-12-22 · F09 迁移 `20261222080539_hommio_shopify_import_snapshot.sql` 新增 `hommio_shopify_import_snapshot(p_customer bigint)` 为 service_role 专用的只读候选函数，使用同一数据库快照读取 `customer_shopify_config` 的有效连接、`hommio_integration` 的 Toki 绑定状态、`fc_coupon_campaign` Shopify 活动、`hommio_coupon` DTC 导入记录及 `hommio_shopify_coupon_display.display`。外部 ID 优先、旧 campaign_id 其次。仅缺展示快照时从 `fc_coupon_code` 按 customer_id、campaign_id 和 coupon_code_id 预览最多三条带 Shopify 兑换码 ID 的记录；Toki 绑定或空店无券码扫描。`idx_fc_coupon_code_shopify_preview` 为带 Shopify 兑换码 ID 的局部组合索引，`idx_hommio_coupon_shopify_campaign` 支撑 DTC 旧关联查找。`admin-coupons-live.ts` 只向当前已鉴权品牌返回既有候选字段，旧库分阶段读元数据及必要历史码。函数不变更业务数据或权限策略，凭据引用不返回。
 
+2026-12-22 生产迁移记录：仓库 `20261222112000_hommio_card_community_availability.sql` 和 `20261222113000_hommio_coupon_claim_modes.sql` 分别通过 Supabase 发布为 `20261222080406`、`20261222080417`。上线时 24 条已有 coupon 的 claim_mode 仍全部为空；保留历史领取门槛与活动规则。824/833 DTC 社区可见性实读分别 true/false，新增 RPC 的 service_role 边界已核验。
+
+2026-12-22 · 正式站反馈复验。当前品牌和已校验 Shopify 店铺下的 hommio_toki_activity_rule.external_id 仅用于排除已有映射。Toki 店铺未关联活动的对照结果不落库、不写积分。DTC 游客复用 hommio_card_wallet_read 的 shop 与 tokiReady，按 customer_id、shop_domain、is_active 取 hommio_toki_membership.name、benefits 和 sort_order，不返回身份、余额或 tier_id。customer_klaviyo_config.scopes 显示已授范围；Admin 仅可提前 ready 状态、无 segment_run_id 且有凭证的本品牌 segment_next_at，原 hommio_claim_klaviyo_segments 和 hommio_finish_klaviyo_segments 保留授权、租约、目录原子替换及错误退避。默认商品图从同渠道 hommio_product.image_url/title 读取，保留原 content block。卡家庭沿用登记 SN。无新迁移。
+
+### 2026-12-22 · DTC Shopify 消费者登录验证
+
+迁移 `20261222190000_hommio_customer_signin.sql` 依赖现有 Shopify 授权、重连恢复、测试卡和设备 OAuth 表。先应用迁移再启用后台和卡 API。
+
+- `customer_shopify_config` 按 `customer_id` 隔离。`customer_account_type` 为 public 或 confidential。老记录允许为空，兼容旧 Vault 引用。Public 忽略历史密钥，Confidential 的新密钥使用独立 Vault 引用，明文不落表。管理员保存使用当前品牌、active、店域名和 `customer_account_revision`（UUID）条件更新，不重写店铺授权。
+- 变更店域名、店铺 ID、授权状态、类型、Client ID 或密钥引用会生成新版本并清空 `customer_account_verified_at`、`customer_account_verified_callback`、`customer_account_failed_at`。断开时继续沿用 `hommio_shopify_signin_settings` 只保留同品牌同店登录配置，恢复插入重新判定类型，不恢复验证。
+- `hommio_device_oauth` 新增可空成对字段 `setup_revision`、`setup_callback_url`。管理员测试使用 `hommio_default_quikr_card(customer_id,'dtc')`。两分钟单次入口只存带用途前缀的散列，消费后使用十分钟 OAuth 状态和浏览器证明。普通卡两列为空。成功仅写匹配店铺和版本的验证时间、回调地址并清除错误。失败记录时间，取消不改变验证结果。测试不写客户身份、设备会话或奖励。
+- Setup 及 Analytics 只读取连接可用性和验证结果。DTC 总数 10，Amazon 7，回调来源不匹配须重验。登录不计入游客购买条件。
+
+2026-12-22 生产登记。Supabase 的 hommio_customer_signin 版本为 20261222110117，对应本仓库 20261222190000_hommio_customer_signin.sql，已执行一次。7 行存量配置已初始化 revision，验证时间均为空。双表 RLS 已启用，anon 与 authenticated 无直接更新权限。
+
 ### 2026-12-22 · F04 平台采集时间与内容互动
 
 - DTC 的 discovery-status 返回最近运行及独立的 nextWindowAt（预计 UTC）、skippedCompletedDay。内容库读取 hommio_community_setting.enabled 和 discovery_criteria，返回 configured；已配置时返回同口径窗口。估计使用每天 01:00 UTC 及美东已完成日，优先使用 scheduled_on，摘要缺日期时用 startedAt 或 finishedAt。签署时间只转换显示，hommio_community_agreement.accepted_at 及下载文件不变。
 - 登记卡事件按 sn 解析 customer_id 和 channel，用 hommio_visible_community_post 的同品牌、渠道、id 核验帖子。hommio_event.name 新增 community_impression、community_content_click 两个使用值，properties 仅含 source=registered_card 和 post_id，使用原事件 UUID 去重和服务端 occurred_at。排除 QTEST、预览及样例。按品牌渠道当月汇总，曝光按每次浏览每帖一次，内容点击为打开原帖。当前可见帖明细按 post_id 汇总，零曝光时 CTR 无值。旧商品点击独立。未新增表、列或索引。
+
+### 2026-12-22 · Shopify 商品同步结果
+迁移 20261222232000 在 hommio_shopify_catalog_sync 的 (customer_id, shop_domain) 行增加 imported_at、import_added、import_updated。确认导入及授权首次导入成功后，服务端用拉取目录时的店铺和绑定 updated_at 调用 hommio_record_shopify_catalog_import，在 active 同店校验通过后写数据库完成时间和新增、更新数。保留每日任务 run_id、lease_until、synced_on 和 finished_at 等独立字段。hommio_read_shopify_catalog_sync 在当前品牌有效店铺取日同步与导入中时间较晚的一整条，日同步零变化也返回，手动 removed 为 0。仅 service_role 可执行。Products 及 Integrations 使用同一 daily-sync 读取。预览、失败和商品编辑不推进成功时间。导入已保存但记录失败时返回 syncRecordFailed，避免误导重复提交。
+
+2026-12-22 · Analytics 05 只读区间。live-overview 的 range 以 America/New_York 日期为准，hommio_event.occurred_at 和同店已确认 hommio_toki_activity_event.occurred_at 按起止日筛选，今天截至请求时间。hommio_attribution_report.period_start / period_end 完整落入区间才进入明细及合计，跨界只返回 partialReports 数量。产品与社区库存维持当前可见口径，互动按所选日期。CSV 在浏览器使用同一响应，无新增表或写入。原 days 简报沿用原口径。
 
 ### 2026-12-22 · Banner／Survey 共用的只读受众目录（共享库已发布）
 
@@ -1761,3 +1781,45 @@ flowchart TD
 ```
 
 [共享受众迁移](../supabase/migrations/20261222150215_hommio_shared_audiences.sql) 在活动保存事务中登记标有 libraryCandidate 的完整自定义组，校验已绑定组的名称、范围、规则与品牌渠道；未完成的草稿继续使用原校验。迁移按活动、组及版本处理已有完整分组，相同活动组的相同草稿／发布定义共用身份，规则有差异时分别保留。Klaviyo 来源活动和带额外旧规则的问卷跳过历史补录。已有记录补入关联会经过原表更新触发器，发布时须考虑修订号和更新时间变化。共享库以 20261222150215 发布。迁移前后 8 个 Banner 草稿分组、20 个 Banner 投放分组和 14 个 Survey 分组的规则内容一致，36 个已绑定分组均能读回同品牌同渠道的完整定义。
+
+2026-12-23 · 生产迁移 20261223013406 hommio_shopify_import_receipt 对应本机 20261222232000_hommio_shopify_import_receipt.sql，已执行，无需重复应用。两个函数 service_role 可执行，anon 和 authenticated 不可执行。保留旧 finished_at 及租约字段，手动记录仅自本次上线后的成功导入产生，未回填。
+
+### 2026-12-23 · F04 品牌自行停用 Community（本机，生产未执行）
+
+- [20261223022000_hommio_community_switch.sql](../supabase/migrations/20261223022000_hommio_community_switch.sql) 给 hommio_community_setting 增加 brand_disabled boolean not null default false。enabled 仍决定是否启用。brand_disabled 仅标识有签署凭证且由品牌主动从双渠道开启转为停用的可恢复状态，历史关闭记录不自动变成可恢复。平台限制须同时清除 brand_disabled。
+- 管理员同源 POST /api/admin/community?view=agreement&channel=dtc 或 amazon，action 为 turn-off 或 turn-on，confirmed 必须为 true。校验会话与回显品牌、操作者，服务角色调用 hommio_switch_community(bigint,uuid,boolean,text)。按首次签署时的顺序锁定品牌与两渠道行并复核 owner 和状态，单事务更新 enabled、brand_disabled。重复关闭不修改凭证。恢复需两行均为品牌主动关闭、协议原件摘要与服务端当前准许版本一致。原签署流程仍拒绝重放已关闭协议。
+- 常规配置保存不写 enabled。view=live 的 Discovery、内容库、Amazon 返回 brandDisabled。关闭后 hommio_visible_community_post 对该品牌两渠道均为空，hommio_community_available 返回 false，后续发现任务按原 enabled 条件跳过。保留 sync_enabled、规则、原帖和签署快照，不更改其他品牌。
+
+
+### 2026-12-23 · F14 解除 Banner 与优惠券的关联
+
+- `20261223040000_hommio_detach_banner_config.sql` 在现有受众名称校验之后，通过 `hommio_banner_without_coupons` 去掉各组 experience 的 couponId、couponTitle、couponCaption。草稿写入 `hommio_campaign.draft_payload.audienceGroups`，发布写入 `sn_groups`（旧版为 `audience_groups`）。不再查询或校验候选券，撤销 hommio_sn_coupons 与 hommio_audience_coupons。历史 JSON 保留，编辑接口忽略旧字段，重新保存时去除。
+- `20261223040100_hommio_detach_banner_offers.sql` 让 `hommio_coupon_candidates` 仅依据原有独立规则和指定的问卷奖励筛选，不再按 Banner 受众授予资格或免除积分。旧 campaign 类型不会自动转为公开直领。为兼容旧版 Coupons，`hommio_active_coupon_campaigns` 返回空计数映射。保留问卷奖励、库存、已发码、Toki 和原领取事务，不改写 `hommio_coupon`、`hommio_coupon_unlock`、`fc_coupon_code` 或 `fc_coupon_assignment` 的既有数据。
+
+2026-12-23 · D07。hommio_toki_identity 依 SN 与会话核本店身份，hommio_toki_recipe_attempt 同会员同篇校验 token/started_at。hommio_edit_kitchen_batch 与 hommio_toki_native_card_action 保持既有事务。按 rule_id 关联 hommio_toki_activity_rule 当前店铺、customer_id、rule_key，hommio_toki_activity_event 的 shopper、operation_id 限定本人本次回查；confirmed 且 reward_amount 有效才入实发小计。缺金额保留待核，历史只读回查。
+
+### 2026-12-23 · Survey 原卷纠错和结果导出（共享库已发布）
+
+[20261223035742_hommio_survey_operations.sql](../supabase/migrations/20261223035742_hommio_survey_operations.sql) 扩展原问卷生命周期写入。没有答卷的 Active 允许原事务完整编辑，保持 scheduled，开始时间不能改到未来。首份提交先落库时，原历史保护会拒绝旧的完整保存。已答 Active、Paused 由 hommio_manage_survey 在品牌事务锁下核对品牌、渠道、问卷、修订及题目顺序，原位更新文案、受众和结束时间。题目 ID、完成规则、绑定磁贴定向的标准答案、奖励与重填间隔保持不变。保留原积分、Toki 及券发放流程。
+
+- hommio_survey.wording_history 为 JSONB 数组。每次已答修订前保存原 revision、标题和按序题目 ID、题干、选项。hommio_stamp_survey_response 在新答卷写入时把当时的问卷修订号记入 hommio_survey_response.survey_revision。历史行保留 NULL，以首个快照或尚未修订时的当前文案解释。
+- 本期结果仍按每磁贴最后一次提交统计。按历史选项位置映射到当前名称。hommio_survey_export 返回指定品牌渠道单卷的非样例回答及快照，按磁贴和提交 ID 合并各题，旧记录缺提交 ID 时按提交时间合并。Excel 保留历次提交，按修订分别汇总，不查询会员身份。两个新 RPC 仅授权 service_role。
+- End 将 ends_at 设为数据库当前时间并暂停投放。Ended 优先于 Paused，不能再恢复。Delete 仅清除无历史且无引用的 Draft、Upcoming、Paused、Ended 问卷和所属受众规则，题目按既有外键级联清理。普通答卷、活动完成记录、活动内容或草稿引用、Toki 奖励规则、完成事件任一存在都阻止删除。保留共享受众及独立奖励数据。
+
+### 2026-12-23 · D07 / H06b 实卡阅读、清单反馈与 Analytics
+- 迁移 20261223061000_hommio_recipe_engagement.sql 新增只读 public.hommio_recipe_engagement(p_customer bigint, p_from timestamptz, p_to timestamptz)，以 service_role 执行。只返回 toki、tracking 和按篇 rows，不传卡或会员标识。hommio_recipe_channel 与 hommio_recipe 限定本品牌 DTC 可用和有历史的食谱。
+- hi.scope 与 hi.p0a_store_on 给出采集状态。hi.p0a_readable_action 仅用本品牌同期间 live 的授权行，以 scope_id、primary_subject、properties.ref、起读 action_id 与完成 properties.turn 配对，occurred_at 间隔至少五秒。按起读去重得 views、reads。关闭采集时界面隐藏浏览、阅读和阅读率。
+- hommio_list_operation.request.changes 中 add 的 kitchen.sources.recipe 按真实 DTC 卡及 operation_id 每篇每批一次记 adds。Toki 按当前店铺 hommio_integration、hommio_toki_activity_rule.complete_recipe、hommio_toki_activity_event 的 subject、state、reward_amount 汇总 rewards、points、missing。普通计划读取 hommio_event.complete_recipe 的 properties.recipe_id 与 points_awarded。清单积分不算阅读积分。
+- 卡端复用 hommio_toki_identity、hommio_toki_native_card_action 与 hommio_toki_recipe_attempt 的 started_at、token、sn、shopper、recipe_id、customer_id 补时。reward-status 依店铺、会员、规则、operation_id 查询回执，不补发。Points issued 仅合计已知确认金额，缺失数量另计。
+
+### 2026-12-23 · F14 Banner 复核、复制和 Priority
+- 20261223080100。hommio_campaign_v11_list 关联同 customer_id、channel、campaign_id 的 hommio_klaviyo_banner_source 标注 sourceRestricted。受限来源不提供独立复制。普通副本保存沿用新建 creation_key，重新生成组 id，保留已绑定 audienceId。hommio_sn_check_draft_scope 在存稿时校验批次，允许暂存失效会员条件。正式预览估算和发布仍用 hommio_sn_validate_scope 校验当前目录。名称只读目录 label，条件仍存原值。
+- 20261223080000。hommio_set_banner_priorities(p_customer,p_channel,p_changes) 仅供 service_role 调用。按品牌事务锁、活动 revision、实际状态及渠道校验整批。纯草稿只写 hommio_campaign.draft_payload.priority；无未发布修改的正式配置只改 priority。hommio_touch_campaign 自动递增 revision 和 updated_at。排期、受众、内容块和状态不随调档发布。保留优先级降序、同档按活动 ID 和组序、每卡前五。
+- 直达调档页的 scope=priority 从本品牌渠道 hommio_campaign 读取 id、name、status、revision、priority、starts_at、ends_at 和 draft_payload 下的 audienceMode、priority、name、ai.generating。历史空字符串 audienceMode 仍属草稿。scope=basic 复用 hommio_campaign_v11_rows 按 ID 取编辑数据，跳过缩略图。
+
+### 2026-12-23 · F14 预览卡首页
+[20261223081000_hommio_preview_card_home.sql](../supabase/migrations/20261223081000_hommio_preview_card_home.sql) 仅替换 hommio_member_home。hommio_card_context 已确认的无箱卡由 hommio_card.preview_channel 指定渠道，允许进入分组评估。实体卡仍需命中 hommio_sn_registered。预览卡没有实体家庭事实，hommio_sn_facts 允许叠加同店同卡已验证会话的个人条件。hommio_for_you_scene 继续以空 box_id 排除限定批次。登记视图、统计、订单、箱及权限不变。未配置默认内容时，DTC 使用 hommio_for_you_presentation 已有 shopOrigins 顺序（公开域、对应 Shopify 店铺、当前活动店铺）与 dtcTag 校验首页目的地，不写入内容块。
+
+### 2026-12-23 · F14 Banner 历史优先级
+- 20261223042007_hommio_normalize_banner_priorities.sql 已在共享库执行。hommio_campaign.priority 默认 3，非空且只接受 1–5，draft_payload.priority 存在时同样只接受这五个数字。草稿字段可以缺省，投放仍读取主字段。
+- 一次性修正按 customer_id 和 channel 校验未到期 published、paused 的优先级分组及组内 ID 顺序。历史单档取 3，MOSH DTC 在投的五档从高到低为 5 至 1。已失效记录和独立草稿越界值收至相应边界。变更行 revision 加一，保留 updated_at。常规编辑沿用原触发器。

@@ -103,3 +103,45 @@ it("returns a refreshable conflict for a permanently stale list revision", async
   expect(res.writeHead.mock.calls[0][0]).toBe(409);
   expect(JSON.parse(res.end.mock.calls[0][0])).toEqual({ error: "The list changed. Please refresh." });
 });
+
+it("uses the verified card session to start reading without waiting for a remote tier, and returns the published value", async () => {
+  cardContext.mockResolvedValue({customer_id:824,sn:"QA-CARD",channel:"dtc",toki:true});
+  const recipeId = "d6458005-b12d-4546-afef-40f547e13344";
+  rpc.mockImplementation(async name => {
+    if(name==="hommio_toki_identity") return {data:{shopper:"member",shop:"example.myshopify.com"}};
+    if(name==="hommio_toki_native_card_action") return {data:{result:{attempt:"ticket"},awards:[]}};
+    throw Error(name);
+  });
+  const query={select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),maybeSingle:async()=>({data:{desired:{enabled:true,points:20},sync_status:"ready",version:1,synced_version:1}})};
+  from.mockReturnValue(query);
+  const req=Object.assign(Readable.from([Buffer.from(JSON.stringify({recipeId,points:999}))]),{method:"POST",headers:{"content-type":"application/json",cookie:"hommio_session_QA-CARD=test"}});
+  const res={setHeader:vi.fn(),writeHead:vi.fn(),end:vi.fn()};
+  await handleConsumerCards(req as unknown as IncomingMessage,res as unknown as ServerResponse,new URL("https://test.example/api/consumer/cards/QA-CARD/recipe-read"));
+  expect(JSON.parse(res.end.mock.calls[0]![0])).toEqual({attempt:"ticket",points:20});
+  expect(rpc).toHaveBeenCalledWith("hommio_toki_native_card_action",expect.objectContaining({p_shopper:"member",p_data:{recipeId}}));
+});
+
+it("reports only settled positive points, holds a batch until every receipt is known", async()=>{
+  const {rewardSummary}=await import("../../src/api/card-rewards.js");
+  const a={operation_id:"a",state:"confirmed",reward_amount:10};
+  expect(rewardSummary(["a","b"],[a])).toEqual({state:"pending"});
+  expect(rewardSummary(["a"],[{...a,reward_amount:null}])).toEqual({state:"pending"});
+  expect(rewardSummary(["a","b"],[a,{...a,operation_id:"b",reward_amount:3}])).toEqual({state:"credited",points:13});
+  expect(rewardSummary(["a"],[{...a,state:"denied"}])).toEqual({state:"none"});
+  expect(rewardSummary(["a"],[{...a,reward_amount:0}])).toEqual({state:"none"});
+});
+
+const tierCheck=vi.hoisted(()=>vi.fn());
+vi.mock("../../src/integrations/toki-credentials.js",async original=>({...await original<object>(),resolveTokiSecret:async()=>"test"}));
+vi.mock("../../src/integrations/toki-program.js",async original=>({...await original<object>(),readShopperTier:tierCheck}));
+beforeEach(()=>tierCheck.mockResolvedValue({id:"verified",tierId:null,tier:null}));
+it("does not offer points to a Shopify shopper who has no Toki membership",async()=>{
+  tierCheck.mockResolvedValue(null);
+  cardContext.mockResolvedValue({customer_id:824,sn:"QA-CARD",channel:"dtc",toki:true});
+  rpc.mockImplementation(async name=>name==="hommio_toki_identity"?{data:{shopper:"member",shop:"example.myshopify.com"}}:{data:{result:{attempt:"ticket"},awards:[]}});
+  from.mockReturnValue({select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),maybeSingle:async()=>({data:{desired:{enabled:true,points:20},sync_status:"ready",version:1,synced_version:1}})});
+  const req=Object.assign(Readable.from([Buffer.from(JSON.stringify({recipeId:"d6458005-b12d-4546-afef-40f547e13344"}))]),{method:"POST",headers:{"content-type":"application/json",cookie:"hommio_session_QA-CARD=test"}});
+  const res={setHeader:vi.fn(),writeHead:vi.fn(),end:vi.fn()};
+  await handleConsumerCards(req as unknown as IncomingMessage,res as unknown as ServerResponse,new URL("https://test.example/api/consumer/cards/QA-CARD/recipe-read"));
+  expect(JSON.parse(res.end.mock.calls[0]![0])).toEqual({});
+});

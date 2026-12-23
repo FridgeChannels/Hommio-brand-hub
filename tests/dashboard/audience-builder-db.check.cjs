@@ -165,6 +165,33 @@ test('the SQL migration freezes scoped households and delivers each group experi
     }
     assert.equal((await db.query("select id from public.hommio_card_coupon_offers(1,'CARD-1')")).rows.length,1);
     assert.equal((await db.query("select id from public.hommio_card_coupon_offers(1,'CARD-3')")).rows.length,0);
+    await db.exec('alter table hommio_campaign add column sn_groups jsonb, add column sn_publish_summary jsonb');
+    const productSql=migration('20261207180000_hommio_dtc_product_destination.sql');
+    await db.exec(productSql.slice(productSql.indexOf('create or replace function public.hommio_change_sn_campaign('),
+      productSql.indexOf('create or replace function public.hommio_for_you_scene(')));
+    await db.exec(migration('20261209155600_hommio_banner_audience_names.sql'));
+    await db.exec(migration('20261223040000_hommio_detach_banner_config.sql'));
+    // This fixture exercises the real campaign writers with a fixed SN reach estimate.
+    await db.exec(`
+      create function public.hommio_sn_validate_groups(jsonb) returns void language plpgsql as $$ begin return; end $$;
+      create function public.hommio_sn_preview(bigint,text,jsonb) returns jsonb language sql as $$ select '{"unique":1}'::jsonb $$;
+    `);
+    const legacy={...g1,name:'Retired coupon',experience:{...g1.experience,couponId:'expired',couponTitle:'Old',couponCaption:'Old'}};
+    for(const source of ['sn','group']){
+      const payload={audienceMode:'groups',audienceGroups:[{...legacy,name:legacy.name+source}],name:'Clean '+source,
+        creationKey:require('node:crypto').randomUUID(),priority:3,startsAt:'2026-01-01',endsAt:'2090-01-01',banner:{imageUrl:'https://example.test/banner.jpg',alt:'Banner'}};
+      const saved=(await db.query(`select public.hommio_change_${source}_campaign(1,'dtc','draft',null,null,$1) as result`,[payload])).rows[0].result;
+      const exp=(await db.query("select draft_payload#>'{audienceGroups,0,experience}' as exp from hommio_campaign where id=$1",[saved.id])).rows[0].exp;
+      assert.deepEqual(exp,{destinationType:'activity',url:g1.experience.url,title:g1.experience.title});
+      await db.exec('begin');
+      await db.query(`select public.hommio_change_${source}_campaign(1,'dtc','publish',$1,$2,$3)`,[saved.id,saved.revision,payload]);
+      const column=source==='sn'?'sn_groups':'audience_groups';
+      const published=(await db.query(`select ${column}#>'{0,experience}' as exp from hommio_campaign where id=$1`,[saved.id])).rows[0].exp;
+      assert.equal(published.url,g1.experience.url);
+      assert.ok(!Object.keys(published).some(key=>key.startsWith('coupon')));
+      await db.exec('rollback');
+    }
+    assert.equal((await db.query("select id from public.hommio_card_coupon_offers(1,'CARD-1')")).rows.length,0);
     await db.exec("delete from public.hommio_audience_evidence; delete from public.hommio_event");
     assert.equal((await home('CARD-1')).banners.length,1,'event changes must not move assigned households');
     await db.exec("update public.hommio_audience_household set revoked_at=now() where sn='CARD-1'");

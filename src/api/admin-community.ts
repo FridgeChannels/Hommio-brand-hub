@@ -112,10 +112,18 @@ function recordedRunStatus(run: LibraryRun, now: Date) {
 }
 
 
+// Older databases still support reading Community before the switch migration.
+async function communitySetting(customerId: number, channel: Channel, fields: string) {
+  const read = (columns: string) => getSupabase().from("hommio_community_setting").select(columns)
+    .eq("customer_id",customerId).eq("channel",channel).maybeSingle()
+    .overrideTypes<{enabled:boolean; brand_disabled?:boolean; discovery_criteria?:unknown} & Record<string,unknown>,{merge:false}>();
+  const result = await read(fields + ", brand_disabled");
+  return result.error?.code === "42703" ? read(fields) : result;
+}
+
 async function readDiscoveryLibrary(customerId: number, res: ServerResponse, query: URLSearchParams) {
   const db = getSupabase();
-  const setting = db.from("hommio_community_setting").select("enabled, discovery_criteria")
-    .eq("customer_id",customerId).eq("channel","dtc").maybeSingle();
+  const setting = communitySetting(customerId,"dtc","enabled, discovery_criteria");
   const visible = () => db.from("hommio_visible_community_post");
   const runTable = () => db.from("hommio_community_discovery_run");
   const now = new Date();
@@ -145,7 +153,7 @@ async function readDiscoveryLibrary(customerId: number, res: ServerResponse, que
     target && target !== "unknown" ? readSnapshotsOn(target) : null,
   ]);
   if (access.error) return errorJson(res,503,"Couldn’t load Community content. Try again.");
-  if (!access.data?.enabled) return json(res,200,{channel:"dtc",enabled:false,posts:[]});
+  if (!access.data?.enabled) return json(res,200,{channel:"dtc",enabled:false,brandDisabled:access.data?.brand_disabled === true,posts:[]});
   if (!visibleRows.data || !associations.data || !runs.data) {
     return errorJson(res,503,"Couldn’t load the content sync history. Try again.");
   }
@@ -226,8 +234,7 @@ async function readLiveCommunity(customerId: number, channel: Channel, res: Serv
   const settingFields = discoveryOnly ? "enabled" : "enabled, sync_enabled, mode, sources, tags";
   const readDiscovery = channel === "dtc";
   const discoveryFields = settingFields + ", discovery_criteria, discovery_revision";
-  const readSetting = (fields: string) => db.from("hommio_community_setting").select(fields)
-    .eq("customer_id", customerId).eq("channel", channel).maybeSingle();
+  const readSetting = (fields: string) => communitySetting(customerId,channel,fields);
   const readPosts = (fields: string) => db.from("hommio_visible_community_post").select(fields)
     .eq("customer_id", customerId).eq("channel", channel)
     .order("posted_at", { ascending: false, nullsFirst: false }).order("id").limit(100);
@@ -247,13 +254,14 @@ async function readLiveCommunity(customerId: number, channel: Channel, res: Serv
     return;
   }
   const saved = setting.data as {
-    enabled: boolean; sync_enabled: boolean; mode: string; sources: string[]; tags: string[];
+    enabled: boolean; brand_disabled?: boolean; sync_enabled: boolean; mode: string; sources: string[]; tags: string[];
     discovery_criteria?: ReturnType<typeof discoveryCriteria>; discovery_revision?: number;
     discovery_next?: {criteria: ReturnType<typeof discoveryCriteria>; effectiveOn: string; revision: number} | null;
   } | null;
   json(res, 200, {
     channel,
     enabled: saved?.enabled === true,
+    brandDisabled: saved?.brand_disabled === true && !saved.enabled,
     sync: saved?.sync_enabled === true,
     mode: saved?.mode ?? null,
     sources: saved?.sources ?? [],

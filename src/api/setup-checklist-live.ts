@@ -13,7 +13,8 @@ import { createSetupReturn, latestSetupReturn, markSetupReturn, readSetupProgres
 import { listAmazonCatalogSources } from "../services/amazon-catalog.service.js";
 import { readKlaviyoConnection } from "./admin-integration-status.js";
 import { getCardQuikrShortcuts, quikrDeliveryUrl } from "./card-quikr-shortcuts.js";
-import { klaviyoChecks, repurchaseReadiness } from "./repurchase-readiness.js";
+import { customerSecretRef, customerSignIn } from "../services/customer-sign-in.js";
+import { customerAccountTask, klaviyoChecks, repurchaseReadiness } from "./repurchase-readiness.js";
 import { defaultBannerForChannel, readWorkspaceDefault } from "../repositories/default-banner.repo.js";
 import { hasCampaignBanner, includeBrandDefault } from "./for-you-data.js";
 import { publicUrl } from "./card-outbound.js";
@@ -78,20 +79,26 @@ async function couponsSaved(customerId: number, channel: Channel) {
   return { available: Boolean(catalog.data?.length || alternate?.data?.length), updatedAt: Math.max(...times) };
 }
 
-async function storeStatus(customerId: number, channel: Channel) {
+async function storeStatus(customerId: number, channel: Channel, includeLogin: boolean) {
   if (channel === "amazon") {
     const accounts = await listAmazonCatalogSources(customerId);
     const state = accounts.some(row => row.connected) ? "connected" : accounts.some(row => row.sellerId) ? "attention" : "disconnected";
-    return { state, shop: null } as const;
+    return { state, shop: null, signIn:undefined } as const;
   }
   const config = await getShopifyConfigByCustomerId(customerId);
-  const valid = config?.status === "active" && config.shop_domain && config.access_token_ref && await hasSecret(config.access_token_ref);
+  const ref = includeLogin && config && customerSecretRef(config);
+  const [valid, secret] = await Promise.all([
+    config?.status === "active" && config.shop_domain && config.access_token_ref && hasSecret(config.access_token_ref),
+    ref ? hasSecret(ref).catch(()=>false) : false,
+  ]);
   return { state: valid ? "connected" : config?.shop_domain && (config.status === "revoked" || config.access_token_ref) ? "attention" : "disconnected",
+    signIn:includeLogin && config ? customerSignIn(config,Boolean(valid),secret) : undefined,
     shop: config?.shop_domain?.toLowerCase() ?? null } as const;
 }
 
-type ShowStore = (saved: {brand?:string; klaviyo?:{status:string;complete:boolean}}) => void;
-type ShowConnections = (saved: {shopifyState:string} | {klaviyo:{status:string;complete:boolean}}) => void;
+type LoginUpdate = {customerSignIn?:ReturnType<typeof customerAccountTask>};
+type ShowStore = (saved: LoginUpdate & {brand?:string; klaviyo?:{status:string;complete:boolean}}) => void;
+type ShowConnections = (saved: LoginUpdate & {shopifyState:string} | {klaviyo:{status:string;complete:boolean}}) => void;
 
 async function publishedHome(customerId: number, channel: Channel, separateStore: boolean) {
   const [scene, fallback] = await Promise.all([
@@ -118,6 +125,12 @@ async function publishedHome(customerId: number, channel: Channel, separateStore
 async function readRepurchase(customerId: number, channel: Channel, storeRead: Promise<Awaited<ReturnType<typeof storeStatus>> | null>,
   experienceOnly = false, {showStore,showConnections}: {showStore?:ShowStore;showConnections?:ShowConnections} = {}) {
   const amazon = channel === "amazon";
+  const connectionRead = storeRead.then(value=>{
+    const login = value?.state==="connected" && !amazon ? customerAccountTask(true,value.signIn) : undefined;
+    if (login) showStore?.({customerSignIn:login});
+    showConnections?.({shopifyState:value?.state ?? "unknown",customerSignIn:login});
+    return value;
+  });
   const klaviyoRead = amazon || experienceOnly ? null : read(readKlaviyoConnection(customerId)).then(connection=>{
     const status = connection?.status ?? "unknown";
     (showStore ?? showConnections)?.({klaviyo:klaviyoChecks[status]});
@@ -143,10 +156,7 @@ async function readRepurchase(customerId: number, channel: Channel, storeRead: P
     return scene;
   });
   const [store, scene, catalog, links, orders, klaviyo] = await Promise.all([
-    storeRead.then(value=>{
-      showConnections?.({shopifyState:value?.state ?? "unknown"});
-      return value;
-    }),
+    connectionRead,
     homeRead, read(productsSaved(customerId, channel)),
     read(scoped("hommio_quikr_link", "url", customerId, channel).not("url", "is", null).order("id").then(checked)),
     experienceOnly ? null : read(registered()),
@@ -155,7 +165,7 @@ async function readRepurchase(customerId: number, channel: Channel, storeRead: P
   const presentation = first ?? scene?.presentation;
   return repurchaseReadiness({
     klaviyo:klaviyo ?? "unknown",
-    channel,shop:store?.shop ?? null, connected:store ? store.state === "connected" : null, synced:catalog?.available ?? null,
+    channel,customerSignIn:store?.signIn,shop:store?.shop ?? null, connected:store ? store.state === "connected" : null, synced:catalog?.available ?? null,
     tag:amazon ? presentation?.amazonTag : presentation?.dtcTag, amazonOffers:presentation?.amazonOffers, storefront:presentation?.storefront, brand:presentation?.appearance?.name,
     home:scene?.home ?? null, links:links?.map(row=>row.url).filter(Boolean) ?? null,
     boxes:orders ? array(orders).flatMap(row=>array(row.hommio_box).map(box=>String(box.id))).sort() : null,
@@ -319,7 +329,7 @@ export async function handleSetupChecklist(req: IncomingMessage, res: ServerResp
   }
   if (req.method !== "GET") return errorJson(res, 405, "Method not allowed");
 
-  const storeRead = read(storeStatus(customerId, channel));
+  const storeRead = read(storeStatus(customerId, channel, url.searchParams.get("readiness")==="1" && url.searchParams.get("scope")!=="experience"));
   if (url.searchParams.get("scope") === "product-guidance") {
     const [store, products] = await Promise.all([storeRead, read(productsSaved(customerId, channel))]);
     return json(res, 200, { channel, store: store?.state ?? null, products: products?.available ?? null });

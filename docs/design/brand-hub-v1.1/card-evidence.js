@@ -53,7 +53,7 @@
         if(!output.isConnected || controller.signal.aborted) return;
         if(quikr) {
           if(!data.sessions.length){output.textContent='No verified Quikr turns available for this card.';return;}
-          const date=t=>H.h(new Date(t).toLocaleString());
+          const date=t=>H.h(window.WorkspaceTime.formatDisplay(t));
           const needs={ready_to_reorder:'Wants to buy again',needs_guidance:'Needs usage guidance',view_wallet:'Wants to view coupons',check_flavor_availability:'Checking flavor availability'};
           const needLabel=s=>s.state==='ended'?'Conversation ended':s.needState==='retracted'?'Request closed':needs[s.need]||'Current need unknown';
           output.innerHTML='<h2>Quikr conversations</h2><p>Shared card · '+(data.more?'Latest 50 conversations':'Observed text turns')+'</p><ul>'+
@@ -62,7 +62,7 @@
               (s.lastConfirmedInput==='audio'?' · '+(s.transcriptionState==='ready'?'Recording transcribed':'Recording saved'):'')+'</li>').join('')+'</ul>';
         } else if(opens) {
           const display=n=>n==null?'Unknown':H.h(String(n));
-          output.innerHTML='<h2>'+ (sn?'Card opens':'All registered card opens')+'</h2><p>Last 30 Eastern calendar days · Shared cards</p><dl>'+
+          output.innerHTML='<h2>'+ (sn?'Card opens':'All registered card opens')+'</h2><p>Last 30 calendar days · Shared cards</p><dl>'+
             '<dt>Verified demo opens</dt><dd data-event="open_card">'+display(data.verifiedDemoOpens)+'</dd>'+
             '<dt>Demo cards opened / eligible</dt><dd>'+display(data.openedDemoCards)+' / '+display(data.eligibleDemoCards)+'</dd>'+
             '<dt>Opens with unknown source</dt><dd>'+display(data.unknownSourceOpens)+'</dd>'+
@@ -77,7 +77,7 @@
               '<dt>Servings selected</dt><dd>'+H.h(String(i.selectedServings ?? 'Unknown'))+'</dd>'+
               '<dt>List quantity when added</dt><dd>'+(i.amountKnown===true?H.h([i.value,i.unit].filter(Boolean).join(' ')):i.amountKnown===false?'Unspecified':'Unknown')+'</dd>'+
               '<dt>Currently needed from this recipe</dt><dd data-ingredient-state>'+(i.currentPending===true?'Yes':i.currentPending===false?'No':'Unknown')+
-              '</dd><dt>Added</dt><dd>'+H.h(new Date(i.addedAt).toLocaleString())+'</dd></dl></section>').join('');
+              '</dd><dt>Added</dt><dd>'+H.h(window.WorkspaceTime.formatDisplay(i.addedAt))+'</dd></dl></section>').join('');
         } else if(recipes) {
           if(data.coverage!=='observed') { output.textContent='No verified recipe reading available for this card.'; return; }
           output.innerHTML='<h2>Recipe reading</h2><p>Shared card · '+(data.more?'Latest 50 recipes':'Observed visible intervals')+'</p>'+
@@ -100,7 +100,7 @@
             output.textContent='No verified survey answers available for this card.';
             return;
           }
-          const time=t=>H.h(new Date(t).toLocaleString());
+          const time=t=>H.h(window.WorkspaceTime.formatDisplay(t));
           const stockLabels={still_have_stock:'Still have stock',ready_to_restock:'Ready to restock',unsure:'Stock unknown'};
           const stock=(data.stock || []).map(item=>'<dt>'+H.h(item.title)+'</dt><dd><strong data-stock-state>'+H.h(stockLabels[item.state])+
             '</strong> · Shared card · Reported '+time(item.observedAt)+' · Valid until '+time(item.validUntil)+'</dd>').join('');
@@ -117,13 +117,13 @@
             return;
           }
           output.innerHTML='<h2>Verified product activity</h2><p>Shared card · Last 30 days · Latest observed '+
-            H.h(new Date(data.observedAt).toLocaleString())+'</p><dl>'+Object.entries(commerceLabels)
+            H.h(window.WorkspaceTime.formatDisplay(data.observedAt))+'</p><dl>'+Object.entries(commerceLabels)
             .filter(([name])=>data.counts[name]>0)
             .map(([name,label])=>'<dt>'+label+'</dt><dd data-event="'+name+'">'+H.h(String(data.counts[name]))+'</dd>').join('')+'</dl>';
         } else if(data.coverage==='known') {
           const key=JSON.stringify([data.watermark,data.availableAt,data.result]);
           if(key!==previous){
-            const time=value=>'<time datetime="'+H.h(value)+'">'+H.h(new Date(value).toLocaleString())+'</time>';
+            const time=value=>'<time datetime="'+H.h(value)+'">'+H.h(window.WorkspaceTime.formatDisplay(value))+'</time>';
             output.innerHTML='<h2>Open shopping list items</h2><strong id="card-evidence-count">'+H.h(String(data.result))+
               '</strong><p id="card-evidence-source">Shopping list · Shared card · Observed '+time(data.observedAt)+' · Available '+time(data.availableAt)+'</p>';
           }

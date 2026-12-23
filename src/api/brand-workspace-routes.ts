@@ -9,6 +9,7 @@ const analytics = "/brand/analytics";
 const oldPages = new Map(Object.entries({
   "/": home, "/index.html": home, "/brand": home, "/admin.html": home, "/console": home,
   "/hommio": home, "/dashboard": home, "/dashboard-pre": home,
+  "/brand/setup": "/brand/setup-status", "/brand/setup/": "/brand/setup-status",
   "/setup-status": "/brand/setup-status", "/preview-publish": "/brand/magnets/publications",
   "/campaigns": campaigns, "/magnets": batches, "/batches": batches, "/orders-delivery": orders,
   "/product-add": "/brand/resources/products", "/segment-config": "/brand/resources/segments",

@@ -230,6 +230,7 @@ async function preview(req: IncomingMessage, res: ServerResponse, customerId: nu
   const db = getSupabase();
   const rules = Array.isArray(body.audience) && body.audience.length <= 50 ? body.audience : null;
   const candidate = body.candidate as Record<string,unknown> | undefined;
+  removeBannerCouponFields(candidate);
   const grouped = candidate?.audienceMode === "groups";
   const personalAudience = !grouped && card.toki === true && body.audienceMode === "conditions" &&
     rules?.some(rule => rule?.kind === "dimension" && rule.dimensionKey === "membership_tier");
@@ -331,7 +332,7 @@ async function handleAudience(req: IncomingMessage, res: ServerResponse, pathnam
     return;
   }
   if (req.method === "GET") {
-    if (resource === "" || resource === "/saved" || resource === "/coupons") {
+    if (resource === "" || resource === "/saved") {
       if (resource === "/saved") {
         res.setHeader("Cache-Control", "private, no-store");
         if (registered) {
@@ -339,14 +340,7 @@ async function handleAudience(req: IncomingMessage, res: ServerResponse, pathnam
           return;
         }
       }
-      const starts = url.searchParams.get("startsAt");
-      const time = starts ? Date.parse(starts) : Date.now();
-      if (!Number.isFinite(time)) throw new Error("Choose a valid campaign start date.");
-      const result = resource === "/coupons"
-        ? await db.rpc(registered ? "hommio_sn_coupons" : "hommio_audience_coupons", { ...scope, p_at: new Date(Math.max(time, Date.now())).toISOString() })
-        : await db.rpc(resource === "/saved"
-          ? registered ? "hommio_banner_saved_audiences" : "hommio_audience_templates"
-          : "hommio_audience_catalog", scope);
+      const result = await db.rpc(resource === "/saved" ? "hommio_audience_templates" : "hommio_audience_catalog", scope);
       if (result.error) throw result.error;
       json(res, 200, result.data);
       return;
@@ -359,6 +353,8 @@ async function handleAudience(req: IncomingMessage, res: ServerResponse, pathnam
         throw new AuthError("Same-origin JSON request required.", 403);
     }
     const body = await readJsonBody<Record<string, unknown>>(req, 64_000);
+    if (resource === "/review") removeBannerCouponFields(body);
+    if (resource === "/preview") removeBannerCouponFields({audienceGroups:body.groups});
     if (resource === "/preview" && registered && url.searchParams.get("mode") === "estimate") {
       const snapshot = body.snapshot;
       if (snapshot != null && (typeof snapshot !== "number" || !Number.isInteger(snapshot) || snapshot < 1 || snapshot > 2147483647)) {
@@ -384,6 +380,19 @@ async function handleAudience(req: IncomingMessage, res: ServerResponse, pathnam
   errorJson(res, 405, "Method not allowed");
 }
 
+// Only strip the retired group fields. Survey rewards have their own couponId.
+function removeBannerCouponFields(payload: unknown) {
+  if (!payload || typeof payload !== "object" || !("audienceGroups" in payload) || !Array.isArray(payload.audienceGroups)) return;
+  for (const group of payload.audienceGroups) {
+    const experience = group?.experience;
+    if (experience && typeof experience === "object") {
+      delete experience.couponId;
+      delete experience.couponTitle;
+      delete experience.couponCaption;
+    }
+  }
+}
+
 async function reviewBannerDraft(customer: number, channel: Channel, input: Record<string, unknown>) {
   const db = getSupabase();
   const payload = input.data as Record<string, unknown>;
@@ -393,12 +402,12 @@ async function reviewBannerDraft(customer: number, channel: Channel, input: Reco
   const start = new Date(String(payload.startsAt)), end = new Date(String(payload.endsAt));
   if (!(end > start && end.getTime() > Date.now())) throw new AuthError("Check the campaign dates.", 400);
   const scope = {p_customer:customer, p_channel:channel};
+  removeBannerCouponFields(payload);
   const groups = payload.audienceGroups;
   const banner = payload.banner as Record<string, unknown>;
   const destinations = [banner, ...groups.map(g=>g.experience)];
   const productIds = [...new Set(destinations.filter(d=>d?.destinationType==="product").map(d=>String(d.productId)))];
-  const offers = groups.flatMap(g=>g.experience?.couponId ? [g.experience.couponId] : []);
-  const [estimate, products, image, fallback, overlaps, coupons, links] = await Promise.all([
+  const [estimate, products, image, fallback, overlaps, links] = await Promise.all([
     db.rpc("hommio_sn_preview", {...scope,p_groups:groups}),
     listActiveCatalogProducts(customer,channel,productIds.filter(id=>isUuid(id))),
     db.from("hommio_campaign_banner_asset").select("image_url").eq("customer_id",customer)
@@ -407,17 +416,16 @@ async function reviewBannerDraft(customer: number, channel: Channel, input: Reco
     db.from("hommio_campaign").select("id",{count:"exact",head:true}).eq("customer_id",customer)
       .eq("channel",channel).eq("status","published").neq("id",input.id)
       .lt("starts_at",end.toISOString()).gt("ends_at",start.toISOString()),
-    offers.length ? db.rpc("hommio_sn_coupons",{...scope,p_at:new Date(Math.max(start.getTime(),Date.now())).toISOString()}) : null,
     checkBannerDestinations(customer,channel,payload).then(()=>true,()=>false)
   ]);
-  if(image.error||overlaps.error||coupons?.error) throw new AuthError("Unable to verify this draft. Retry the checks.",503);
+  if(image.error||overlaps.error) throw new AuthError("Unable to verify this draft. Retry the checks.",503);
   const valid = links && destinations.every(d=>d?.destinationType==="product"
     ? products.some(p=>p.id===d.productId && (channel==="dtc" || publicUrl(p.url)))
     : d?.destinationType==="activity" && publicUrl(d.url));
   return {checks:reviewResults({
     reach:estimate.error?null:estimate.data?.unique??null, products:valid, asset:Boolean(image.data),
     placement:Boolean(fallback.imageUrl)&&Number(payload.priority)>=1&&Number(payload.priority)<=MAX_BANNER_POSITIONS,
-    overlaps:overlaps.count??0, offers:coupons?offers.every(id=>coupons.data?.some((c:{id:string})=>c.id===id)):null
+    overlaps:overlaps.count??0
   })};
 }
 
@@ -484,11 +492,28 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         return;
       }
       const scope = {p_customer:customerId,p_channel:channel};
+      const view = url.searchParams.get("scope");
+      if (!id && view === "priority") {
+        // No artwork, audiences or counts are needed to move a banner between levels.
+        const {data,error} = await db.from("hommio_campaign")
+          .select("id,name,status,revision,priority,startsAt:starts_at,endsAt:ends_at,draftMode:draft_payload->>audienceMode,draftPriority:draft_payload->priority,draftName:draft_payload->>name,generating:draft_payload->ai->generating")
+          .eq("customer_id",customerId).eq("channel",channel).neq("status","ended").order("id");
+        if (error) throw error;
+        json(res,200,{channel,campaigns:(data ?? []).map(({draftMode,draftPriority,draftName,generating,...row})=>({
+          ...row, blocks:[], draft:draftMode != null ? {audienceMode:draftMode,priority:draftPriority,name:draftName,
+            ...(generating && {ai:{generating:true}})} : null,
+        }))});
+        return;
+      }
       const [{data,error}, defaultBanner] = await Promise.all([
-        id ? db.rpc("hommio_campaign_editor_rows",{...scope,p_id:id}) : db.rpc("hommio_campaign_v11_list",scope),
+        id ? db.rpc(view === "basic" ? "hommio_campaign_v11_rows" : "hommio_campaign_editor_rows",{...scope,p_id:id}) : db.rpc("hommio_campaign_v11_list",scope),
         !id && url.searchParams.get("scope") === "banner-list" ? readDefaultBanner(customerId).then(banner => defaultBannerForChannel(banner, channel)) : null,
       ]);
       if (error) throw error;
+      for (const row of data ?? []) {
+        removeBannerCouponFields(row);
+        removeBannerCouponFields(row.draft);
+      }
       json(res, 200, {channel, campaigns:data ?? [], ...(id && {detailId:id}), ...(defaultBanner && {defaultBanner}), klaviyoImport:channel==="dtc"});
     } else if (req.method === "GET" && pathname === endpoint+"/banner-page") {
       const productId = url.searchParams.get("productId");
@@ -549,12 +574,32 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
     } else if (req.method === "POST" && pathname === endpoint) {
       await assertRequestCanWriteConfig(req, res);
       const body = await readJsonBody<Record<string,unknown>>(req, 64_000);
+      if (body.action === "priorities") {
+        const changes = body.changes;
+        if (!Array.isArray(changes) || !changes.length || changes.length > 500 ||
+            changes.some(row => typeof row?.id !== "string" || !isUuid(row.id) ||
+              !Number.isSafeInteger(row.revision) || row.revision < 0 ||
+              !Number.isInteger(row.priority) || row.priority < 1 || row.priority > MAX_BANNER_POSITIONS ||
+              !["Draft","Active","Scheduled","Paused"].includes(row.status) ||
+              (row.status === "Draft") !== (changes[0].status === "Draft")) ||
+            new Set(changes.map(row => row.id.toLowerCase())).size !== changes.length) {
+          errorJson(res,400,"Choose distinct banners in the same group and a priority from 1 to 5.");
+          return;
+        }
+        const {data,error} = await db.rpc("hommio_set_banner_priorities", {
+          p_customer:customerId, p_channel:channel, p_changes:changes.map(({id,revision,status,priority})=>({id,revision,status,priority})),
+        });
+        if (error) throw error;
+        json(res,200,data);
+        return;
+      }
       if (typeof body.action !== "string" || !["draft","publish","pause","resume","end"].includes(body.action) ||
           (body.id != null && (typeof body.id !== "string" || !isUuid(body.id) || !Number.isSafeInteger(body.revision)))) {
         errorJson(res, 400, "Check the campaign action and revision.");
         return;
       }
       const payload = body.data as Record<string, unknown> | undefined;
+      removeBannerCouponFields(payload);
       const changesConfiguration = body.action === "draft" || body.action === "publish";
       const priority = payload?.priority;
       if (changesConfiguration && (typeof priority !== "number" || !Number.isInteger(priority) || priority < 1 || priority > MAX_BANNER_POSITIONS)) {

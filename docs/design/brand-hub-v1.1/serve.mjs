@@ -26,6 +26,7 @@ const mockAccount = {authUser:{id:'banner-sample'},customer:{id:0,nickname:'Samp
 
 const assets = new Map([
   ['workspace-context.js','text/javascript'],
+  ['help-center.js','text/javascript'],['help-center.css','text/css'],['help-guide.js','text/javascript'],
   ['community.js','text/javascript'],['community.css','text/css'],
   ['community-amazon.js','text/javascript'],
   ['platform-icons/amazon.svg','image/svg+xml'],

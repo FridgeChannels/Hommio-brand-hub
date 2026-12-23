@@ -440,7 +440,7 @@ test('DTC Discovery shows the actual run window and completed result', async () 
         const sidebarTime = await paint(finished, sidebar);
         assert.ok(direct<1000 && sidebarTime<1000,`Discovery execution window direct/sidebar ${direct}/${sidebarTime} ms`);
         await main.getByRole('button',{name:'Change Rules',exact:true}).click();
-        const timing = main.getByText(/Changes take effect on Jul 4, 2027 \(EDT\)/);
+        const timing = main.getByText(/Changes take effect on Jul 4, 2027(?! \(EDT\))/);
         await timing.waitFor();
         assert.equal(await background(timing),'rgb(233, 240, 242)');
         assert.ok(await finished.isVisible());

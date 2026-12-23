@@ -201,7 +201,7 @@ export async function saveCommunityState(
     return {
       customer_id: customerId,
       channel,
-      enabled: state.enabled,
+      // Configuration saves may race an administrator turning Community off.
       sync_enabled: setting.sync,
       mode: setting.mode,
       sources: setting.sources,

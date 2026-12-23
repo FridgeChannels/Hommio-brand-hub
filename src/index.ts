@@ -16,6 +16,7 @@ import { parseShopifyWebhookRoute } from "./api/webhooks/shopify-webhook.routes.
 import { handleShopifyOrdersCreateWebhook } from "./api/webhooks/shopify-orders.js";
 import { handleShopifyOrdersPaymentWebhook } from "./api/webhooks/shopify-orders-payment.js";
 import { handleShopifyPrivacyWebhook } from "./api/webhooks/shopify-privacy.js";
+import { handleCustomerSignIn } from "./api/customer-sign-in.js";
 import {
   handleGetBrandConfig,
   handlePutBrandConfig,
@@ -31,6 +32,7 @@ import {
   handleKlaviyoOAuthCallback,
   handleKlaviyoOAuthDisconnect,
   handleKlaviyoOAuthInstall,
+  handleKlaviyoSync,
   handleKlaviyoOAuthStart,
   klaviyoInstallPath,
 } from "./api/klaviyo-oauth.js";
@@ -706,6 +708,10 @@ export const handleRequest: RequestListener = async (req, res) => {
     return;
   }
 
+  if ((req.method === "POST" || req.method === "PUT") && url.pathname === "/api/brand-config/customer-sign-in") {
+    await handleCustomerSignIn(req, res);
+    return;
+  }
   if (req.method === "PUT" && url.pathname === "/api/brand-config") {
     await handlePutBrandConfig(req, res);
     return;
@@ -748,6 +754,9 @@ export const handleRequest: RequestListener = async (req, res) => {
   if (req.method === "POST" && url.pathname === "/api/klaviyo/oauth/start") {
     await handleKlaviyoOAuthStart(req, res);
     return;
+  }
+  if (req.method === "POST" && url.pathname === "/api/klaviyo/segments/sync") {
+    return handleKlaviyoSync(req,res);
   }
   if (req.method === "POST" && url.pathname === "/api/klaviyo/oauth/disconnect") {
     await handleKlaviyoOAuthDisconnect(req, res);

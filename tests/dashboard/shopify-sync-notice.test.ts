@@ -13,6 +13,7 @@ it.each([
   const render = vi.fn();
   const Hub = {
     action() {}, page() {}, render,
+    readWithRetry: async () => Response.json({ products: [] }),
     afterRender(handler: (view: { path: string }) => void) { afterRender.push(handler); },
     ctx: { path }, channel: () => "dtc", h: String, providerText: String,
     readWorkspaceAccount: async () => null, readProviderFacts: async () => ({}),

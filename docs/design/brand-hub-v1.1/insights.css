@@ -207,6 +207,8 @@ main:has(>.in-provider-config) .page-head>p{font-size:13px}
   font-weight:500;
   color:var(--config-secondary);
 }
+.in-config-section [data-client-secret][hidden]{display:none}
+.in-config-section select[name="clientType"],
 .in-config-section input{
   width:100%;
   min-width:0;
@@ -312,3 +314,10 @@ main:has(>.in-provider-config) .page-head>p{font-size:13px}
 form.in-member-row { align-items: flex-end; }
 .in-member-row + .in-member-row { border-top: 1px solid var(--border); padding-top: var(--space-3); }
 .team-status { background: #fff5db; color: #735018; padding: 3px 9px; border-radius: 6px; }
+
+.in-live-controls{display:grid;gap:var(--space-3);min-width:0}
+.in-live-controls .in-filter-actions{margin-left:auto}
+.in-live-meta{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:var(--space-2);font-size:var(--text-caption);color:var(--muted)}
+.in-report-info,.in-report .in-load-error{margin:0;padding:var(--space-3) var(--space-4);border-radius:8px;font-size:var(--text-small)}
+.in-report-info{background:var(--info-background,#eff6ff)}
+.in-report .in-load-error{background:var(--danger-background,#fff1f0)}

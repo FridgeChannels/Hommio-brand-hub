@@ -299,3 +299,22 @@ it('reports a temporary catalog read failure as retryable', async () => {
   readProducts.mockRejectedValueOnce(new Error('canceling statement due to statement timeout'));
   expect(await call('GET')).toMatchObject({status:503});
 });
+
+it("records only committed Shopify imports using the fetched brand and binding, even for partial selection", async () => {
+  const binding = { shop: "tea.myshopify.com", updatedAt: "2026-12-22T01:00:00Z" };
+  readShopifyCatalog.mockResolvedValue({ revision:"rev", binding, products:[{id:"tea"},{id:"coffee"}] });
+  const rpc = vi.fn().mockResolvedValue({data:"2026-12-22T15:00:00Z",error:null});
+  getSupabase.mockReturnValue({ rpc });
+  const payload = {action:"import", revision:"rev", productIds:["tea"], shop:"wrong.myshopify.com"};
+  await call("POST",{action:"preview"});
+  await call("POST",{...payload,revision:"old"});
+  persist.mockRejectedValueOnce(new Error("Write failed"));
+  await call("POST",payload);
+  expect(rpc).not.toHaveBeenCalled();
+  expect((await call("POST",payload)).json).toEqual({count:1,added:1,updated:0,finishedAt:"2026-12-22T15:00:00Z"});
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_record_shopify_catalog_import",{
+    p_customer:824,p_shop:binding.shop,p_binding_updated_at:binding.updatedAt,p_added:1,p_updated:0
+  });
+  rpc.mockResolvedValueOnce({data:null,error:{message:"unavailable"}});
+  expect((await call("POST",payload)).json).toMatchObject({count:1,syncRecordFailed:true});
+});

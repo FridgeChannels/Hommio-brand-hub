@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
-import { cardSessionHash, currentTokiMember, sendTokiEarning } from "./card-loyalty.js";
+import { cardSessionHash, currentTokiMember } from "./card-loyalty.js";
+import { submitAwards } from "./card-rewards.js";
 import type { CardContext } from "./registered-card.js";
 
 export { validKitchenBatch } from "./card-input.js";
@@ -15,8 +16,5 @@ export async function editKitchenBatch(req: IncomingMessage, card: CardContext, 
     p_expected: payload.expected, p_changes: changes, p_toki: toki,
     p_hash: toki ? cardSessionHash(req, card.sn) : null, p_shopper: member?.shopper ?? null, p_tier: member?.member.tier ?? null,
   });
-  if (member && !error) {
-    for (const award of data ?? []) await sendTokiEarning(member, award.key, award.operation);
-  }
-  return error;
+  return { error, reward: member && !error ? submitAwards(card.customer_id,data ?? []) : undefined };
 }

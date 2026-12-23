@@ -1,6 +1,7 @@
 (() => {
   'use strict';
   const icons = {
+    help:'<circle cx="12" cy="12" r="9"/><path d="M9.4 9a2.7 2.7 0 1 1 4 2.4c-1.1.6-1.4 1-1.4 2.1M12 17h.01"/>',
     dashboard:'<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="11" width="7" height="10" rx="1.5"/><rect x="3" y="14" width="8" height="7" rx="1.5"/>',
     orders:'<path d="m3.5 7.2 8.5-4.5 8.5 4.5v10L12 21.7l-8.5-4.5zM3.5 7.3l8.5 4.5 8.5-4.5M12 12v9.3M7.8 5l8.7 4.5"/>',
     magnets:'<path d="m4 4 2.6 2.6M2.7 11.6h3.7M11.4 2.6v3.5"/><path d="m7.4 11.6 4 4a3 3 0 0 0 4.2-4.2l-4-4 3.5-3.5 4.1 4a8 8 0 1 1-11.3 11.3l-4-4z"/>',
@@ -127,6 +128,7 @@
     Object.assign(ctx,readLocation());
   }
   function allowed(path){
+    if(/^\/brand\/help-center(?:\/|$)/.test(path))return currentChannel==='dtc';
     if(window.brandAccount?.access?.role==='Member' && /^\/brand\/(setup-status|settings\/(identity|integrations|tracking))(\/|$)/.test(path))return false;
     if(path==='/brand/settings/for-you')return hostedWorkspace&&currentChannel==='dtc';
     return currentChannel!=='amazon'||!['/brand/resources/points','/brand/resources/membership','/brand/resources/segments'].some(p=>p===path||path.startsWith(p+'/'));
@@ -494,28 +496,24 @@
   });
   overlay.addEventListener('click',e=>{if(e.target===overlay){const r=overlay.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();}});
   const requiredMark='<span class="field-required-mark" aria-hidden="true"></span>';
-  function easternScheduleField(name,control,{value='',previous=null,className='field',required=false,showAbbreviation=true}={}){
+  function scheduleAbbreviation(value,previous) {
     const time=window.WorkspaceTime;
-    const abbreviation=showAbbreviation?' (<span data-eastern-abbreviation>'+h(time.inputAbbreviation(value,previous))+'</span>)':'';
-    const local=time.scheduleLocalTime(value,previous);
+    return time.displayAbbreviation(time.displayInstant(value,previous)||Date.now());
+  }
+  function scheduleField(name,control,{value='',previous=null,className='field',required=false,showAbbreviation=true}={}){
+    const abbreviation=showAbbreviation?' (<span data-schedule-zone>'+h(scheduleAbbreviation(value,previous))+'</span>)':'';
     return '<div class="workspace-schedule-field"><label class="'+h(className)+'"><span>'+h(name)+abbreviation+
-      (required?requiredMark:'')+'</span>'+control+'</label><small class="workspace-local-time" data-personal-schedule-time'+
-      (local?'':' hidden')+'>'+h(local)+'</small></div>';
+      (required?requiredMark:'')+'</span>'+control+'</label></div>';
   }
   document.addEventListener('input',event=>{
     const input=event.target;
     if(input.type!=='datetime-local')return;
-    const abbreviation=input.closest('label')?.querySelector('[data-eastern-abbreviation]');
-    if(abbreviation)abbreviation.textContent=window.WorkspaceTime.inputAbbreviation(input.value,input.dataset.savedInstant);
-    const local=input.closest('.workspace-schedule-field')?.querySelector('[data-personal-schedule-time]');
-    if(local){
-      local.textContent=window.WorkspaceTime.scheduleLocalTime(input.value,input.dataset.savedInstant);
-      local.hidden=!local.textContent;
-    }
+    const abbreviation=input.closest('label')?.querySelector('[data-schedule-zone]');
+    if(abbreviation)abbreviation.textContent=scheduleAbbreviation(input.value,input.dataset.savedInstant);
   });
   const emptySelectOption = () => '<option value="" disabled hidden selected>All</option>';
   const loadError=object=>'Couldn’t load '+object+'. Try again.';
-  const H=window.Hub={ctx,h,get,set,emptySelectOption,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,backLink,goBack,providerText,providerConnectedLink,listFooter,filterList,columnHeader,columnHeaders,actionMenu,head,headingTitle,pageSearch,badge,mockTag,empty,render,go,href,allowed,toast,close,campaignsLabel,communityLabel,loadError,easternScheduleField,requiredMark,
+  const H=window.Hub={ctx,h,get,set,emptySelectOption,saveBatchRecords,channel:()=>currentChannel,switchChannel,icon,button,link,backLink,goBack,providerText,providerConnectedLink,listFooter,filterList,columnHeader,columnHeaders,actionMenu,head,headingTitle,pageSearch,badge,mockTag,empty,render,go,href,allowed,toast,close,campaignsLabel,communityLabel,loadError,scheduleField,requiredMark,
     dialog:(...args)=>displayOverlay('modal',...args),drawer:(...args)=>displayOverlay('drawer',...args),
     beforeNavigate:fn=>{navigationGuards.add(fn);},
     choiceMenu:(subject,...commands)=>{
@@ -563,6 +561,11 @@
       (title?'<strong>'+h(title)+'</strong><br>':'')+h(message)+'</span></div>'+action+'</div>';
   }
   H.guide=(...args)=>currentChannel==='dtc'?notice(...args):'';
+  H.tokiCouponHistory=(title,showLevels=false)=>H.guide(
+    'Toki manages new rewards. New Shopify coupon claims are closed. Previously issued coupons keep their original terms.',
+    '<span class="coupon-history-actions">'+link('View coupon history','/brand/resources/rewards')+
+      (showLevels?link('View membership levels','/brand/resources/membership'):'')+'</span>',
+    showLevels?'success':'info',title);
   H.syncGuide=(message,action)=>notice(message,action);
   const providerNames={shopify:'Shopify',amazon:'Amazon',klaviyo:'Klaviyo',toki:'Toki'};
   H.connectionGuide=(provider,purpose,{canWrite,reconnect=false,path,title}={})=>{
@@ -602,6 +605,7 @@
     tokiNavigationError=false;
     if(tokiBound===bound)return;
     tokiBound=bound;
+    window.dispatchEvent(new Event('hub-rewards-navigation'));
     if(hostedWorkspace&&currentChannel==='dtc')renderSidebar();
   };
   let overviewRead;
@@ -880,6 +884,8 @@
     if(suffix==='resources/rewards')return tokiBound!==true;
     return true;
   }
+  H.canOpenMenu=suffix=>allowed('/brand/'+suffix)&&showResourceInNavigation(suffix)&&
+    !(hostedWorkspace&&currentChannel==='dtc'&&suffix==='resources/rewards'&&tokiBound===undefined);
   function renderSidebar(){
     const sidebar=document.getElementById('sidebar'), oldScroll=sidebar.querySelector('nav')?.scrollTop||0;
     const menuOpen=document.body.classList.contains('nav-open');
@@ -904,7 +910,11 @@
     const logo='<a aria-label="Hommio Brand Hub Analytics" href="'+href(baseRoute,true)+'" class="'+logoClass+'">'+
       '<img alt="'+h(sidebarLogoAlt)+'"'+(sidebarLogoUsesCors?' crossorigin="anonymous"':'')+
       (sidebarLogoFit?' style="'+h(sidebarLogoFit)+'"':'')+' src="'+h(sidebarLogo||defaultSidebarLogo)+'"></a>';
-    sidebar.innerHTML='<div class="wordmark">'+logo+'<button type="button" class="icon-btn mobile-close" aria-label="Close navigation" data-do="shell-menu-close">'+icon('close')+'</button></div><nav aria-label="Main navigation">'+groupHTML+'</nav>'+(hostedWorkspace?'':'<div class="sidebar-foot">Sample workspace '+mockTag('Sections with simulated data are labeled throughout the workspace.')+'</div>');
+    const helpPath='/brand/help-center';
+    const inHelp=ctx.path===helpPath||ctx.path.startsWith(helpPath+'/');
+    const help=allowed(helpPath)?'<div class="sidebar-help"><a class="dashboard-link'+(inHelp?' selected':'')+'" href="'+href(helpPath)+'"'+
+      (inHelp?' aria-current="page"':'')+'>'+icon('help',17)+'Help Center</a></div>':'';
+    sidebar.innerHTML='<div class="wordmark">'+logo+'<button type="button" class="icon-btn mobile-close" aria-label="Close navigation" data-do="shell-menu-close">'+icon('close')+'</button></div><nav aria-label="Main navigation">'+groupHTML+'</nav>'+help+(hostedWorkspace?'':'<div class="sidebar-foot">Sample workspace '+mockTag('Sections with simulated data are labeled throughout the workspace.')+'</div>');
     sidebar.querySelector('nav').scrollTop=oldScroll;
     sidebar.inert=mobileNav.matches&&!menuOpen;
     if(focusedIndex>=0)(focusableNavigation()[focusedIndex]||sidebar.querySelector('.mobile-close'))?.focus({preventScroll:true});

@@ -395,12 +395,16 @@ test('Analytics keeps the brand month after the operator selects a different tim
   await field.waitFor();
   const sidebar=Date.now()-start;
   const period=page.locator('.in-attribution');
-  assert.match(await period.textContent(),/Nov 1, 2026 – Nov 30, 2026.*Brand time \(America\/New_York\)/);
+  assert.match(await period.textContent(),/Nov 1, 2026 – Nov 30, 2026/);
+  assert.doesNotMatch(await period.textContent(),/Brand time|New_York|E[DS]T/);
+  await page.getByText(/Last refreshed .*HST/).waitFor();
   start=Date.now();
   await go('analytics');
   await field.waitFor();
   const direct=Date.now()-start;
-  assert.match(await period.textContent(),/Nov 1, 2026 – Nov 30, 2026.*Brand time \(America\/New_York\)/);
+  assert.match(await period.textContent(),/Nov 1, 2026 – Nov 30, 2026/);
+  assert.doesNotMatch(await period.textContent(),/Brand time|New_York|E[DS]T/);
+  await page.getByText(/Last refreshed .*HST/).waitFor();
   assert.ok(direct<1000&&sidebar<1000);
   t.diagnostic(`Analytics brand month direct/sidebar ${direct}/${sidebar} ms`);
 });

@@ -43,7 +43,7 @@ function knownPack(value: unknown) {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
-export function bannerShopOrigins(model: ForYouModel, presentation?: ForYouPresentation) {
+function bannerShopOrigins(model: ForYouModel, presentation?: ForYouPresentation) {
   const storefront = model.storefront ?? presentation?.storefront;
   const origin = storefront && typeof storefront === "object" && "origin" in storefront ? publicUrl(storefront.origin) : null;
   return [...(presentation?.shopOrigins ?? []), origin];
@@ -90,23 +90,52 @@ export async function resolveCampaignBannerDetails(customerId: number, model: Fo
   });
 }
 
+function productBanner(banner: Record<string, unknown>, product: {
+  url: unknown; image_url?: unknown; title?: unknown; price?: unknown; packSize?: unknown;
+}) {
+  const image = banner.imageUrl === platformDefaultBanner.imageUrl && publicUrl(product.image_url);
+  const art = image && typeof product.title === "string" && product.title.trim()
+    ? {imageUrl: image, title: product.title, alt: product.title} : {};
+  return { ...catalogBannerFields(banner, product), ...art, url: product.url };
+}
+
 export async function readPreviewBanner(customerId: number, channel: Channel, banner: Record<string, unknown>,
   outbound: ReturnType<typeof cardOutboundPolicy>) {
   const catalog = banner.destinationType === "product" && typeof banner.productId === "string" && isUuid(banner.productId)
     ? bannerCatalog(customerId, channel, [banner.productId], outbound.then(policy => policy.shopOrigins)) : [];
   const [[product], policy] = await Promise.all([catalog, outbound]);
-  const result = product ? { ...catalogBannerFields(banner, product), url: product.url } : banner;
+  const result = product ? productBanner(banner, product) : banner;
   return { ...result, url: policy.resolve(result.url) };
 }
 
+function platformStoreLink(presentation: ForYouPresentation) {
+  // hommio_for_you_presentation returns the public origin, its owning shop and the active shop.
+  const [origin, owner, active] = (presentation.shopOrigins ?? []).map(publicUrl);
+  if (!origin || !owner || owner !== active) return null;
+  const url = new URL("/", origin).href;
+  return outboundResolver({ shopOrigins: [origin], dtcTag: presentation.dtcTag })(url)
+    ? { ...platformDefaultBanner, destinationType: "activity", ctaLabel: "Visit store", url } : null;
+}
+
 export async function resolveDefaultBanner(customerId: number, channel: Channel, legacy: Record<string, unknown>[] = [],
-  origins: (string | null)[] = []): Promise<Record<string, unknown>> {
-  let banner: Record<string, unknown>;
-  try { banner = defaultBannerForChannel(await readDefaultBanner(customerId), channel); }
+  model?: ForYouModel, presentation?: ForYouPresentation): Promise<Record<string, unknown>> {
+  let saved;
+  try { saved = await readDefaultBanner(customerId); }
   catch { return legacy.find(row => publicUrl(row.imageUrl)) ?? platformDefaultBanner; }
+  // A saved No link can use the very same artwork. Only the unsaved platform default opts in.
+  if (saved === platformDefaultBanner && channel === "dtc" && presentation) {
+    return platformStoreLink(presentation) ?? saved;
+  }
+  const banner = defaultBannerForChannel(saved, channel);
   if (banner.destinationType !== "product" || typeof banner.productId !== "string" || !isUuid(banner.productId)) return banner;
-  const [product] = await bannerCatalog(customerId, channel, [banner.productId], origins);
-  return product ? { ...catalogBannerFields(banner, product), url: product.url } : { ...banner, destinationType: null, productId: null, url: null };
+  const current = channel === "dtc" && model?.products.find(row => row.id === banner.productId);
+  if (current && current.title && publicUrl(current.url) && publicUrl(current.imageUrl) &&
+      displayPrice(current.price) && knownPack(current.packSize)) {
+    return productBanner(banner, {url:current.url, title:current.title, image_url:current.imageUrl,
+      price:current.price, packSize:current.packSize});
+  }
+  const [product] = await bannerCatalog(customerId, channel, [banner.productId], model ? bannerShopOrigins(model, presentation) : []);
+  return product ? productBanner(banner, product) : { ...banner, destinationType: null, productId: null, url: null };
 }
 
 export function forYouData(model: ForYouModel, presentation: ForYouPresentation = {}) {

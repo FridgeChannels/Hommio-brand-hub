@@ -405,3 +405,38 @@ it("identifies the rewards provider on deep links without loading home or a wall
   expect(await read("?view=rewards-provider")).toEqual({status:200,data:{sn:card.sn,rewardsProvider:"toki"}});
   expect(rpc).not.toHaveBeenCalled();
 });
+
+it('records anonymous Toki card opens without invalidating an unchanged wallet',async()=>{
+  const {Readable}=await import('node:stream');
+  cardContext.mockResolvedValue({...card,toki:true});
+  rpc.mockResolvedValue({data:{result:{recorded:true},awards:[]},error:null});
+  const req=Object.assign(Readable.from([Buffer.from(JSON.stringify({id:'429cecfd-7af7-4436-97ea-f6eff938ab84',name:'open_card'}))]),{method:'POST',headers:{'content-type':'application/json'}});
+  const res={setHeader:vi.fn(),writeHead:vi.fn(),end:vi.fn()};
+  await handleConsumerCards(req as unknown as IncomingMessage,res as unknown as ServerResponse,new URL('https://consumer.example/api/consumer/cards/QA-CARD/events'));
+  expect(rpc).toHaveBeenCalledWith('hommio_toki_native_card_action',expect.objectContaining({p_hash:null}));
+  expect(res.setHeader).toHaveBeenCalledWith('X-Hommio-Wallet-Changed','0');
+});
+
+it("keeps the platform artwork and offers a tracked store visit only for an unconfigured DTC default", async () => {
+  const storefront = { domain: "brand.myshopify.com", origin: "https://shop.example" };
+  const current = { ...presentation, storefront, shopOrigins: [storefront.origin, "https://" + storefront.domain, "https://" + storefront.domain] };
+  const query = { ...from(), order: vi.fn().mockReturnThis(), retry: vi.fn().mockReturnThis() };
+  from.mockReturnValue(query);
+  const page = async (settings: typeof current, channel = "dtc") => {
+    rpc.mockResolvedValue({ data: { card: { ...card, channel }, home: { ...home, channel, campaignIds: [], banners: [] },
+      presentation: settings, communityAvailable: false }, error: null });
+    return (await read()).data.banners;
+  };
+  const imageUrl = "/api/consumer/banner-media/default-banner.webp";
+  expect(await page(current)).toMatchObject([{ imageUrl, ctaLabel: "Visit store", destinationType: "activity",
+    url: "https://shop.example/?utm_source=card" }]);
+  expect(await page({ ...current, dtcTag: "" })).toMatchObject([{ imageUrl, ctaLabel: null, url: null }]);
+  expect(await page({ ...current, shopOrigins: ["https://other.example"] })).toMatchObject([{ imageUrl, url: null }]);
+  expect(await page({ ...current, shopOrigins: [storefront.origin, "https://" + storefront.domain, "https://new.myshopify.com"] }))
+    .toMatchObject([{ imageUrl, url: null }]);
+  expect(await page(current, "amazon")).toMatchObject([{ imageUrl, url: null }]);
+  query.maybeSingle.mockResolvedValue({ data: { payload: { imageUrl, destinations: { dtc: null } } }, error: null });
+  expect(await page(current)).toMatchObject([{ imageUrl, ctaLabel: null, url: null }]);
+  query.maybeSingle.mockResolvedValue({ data: { payload: { imageUrl: "https://images.example/custom.webp" } }, error: null });
+  expect(await page(current)).toMatchObject([{ imageUrl: "https://images.example/custom.webp", url: null }]);
+});

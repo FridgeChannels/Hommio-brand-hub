@@ -267,9 +267,9 @@
     return Object.values(missingDiscoveryFields(criteria)).some(Boolean) || !discoveryChanged(criteria);
   }
   const businessDate = window.WorkspaceTime.day;
-  function scheduleTime(value,scheduled=false) {
+  function scheduleTime(value) {
     const time=window.WorkspaceTime;
-    return '<time datetime="' + h(value) + '">' + h(scheduled?time.formatSchedule(value):time.formatDisplay(value)) + '</time>';
+    return '<time datetime="' + h(value) + '">' + h(time.formatDisplay(value)) + '</time>';
   }
   function scheduledDate(date) {
     return window.WorkspaceTime.format(date);
@@ -277,10 +277,10 @@
   function effectiveDate(rules = liveDiscovery?.nextRules) {
     const time = syncWatch?.value?.nextDiscoveryAt;
     if (Number.isFinite(Date.parse(time)) && (!rules?.effectiveOn || rules.effectiveOn === businessDate(new Date(time)))) {
-      return scheduleTime(time,true);
+      return scheduleTime(time);
     }
     return rules?.effectiveOn ? '<time datetime="' + h(rules.effectiveOn) + '">' +
-      h(scheduledDate(rules.effectiveOn)) + '</time> (' + h(window.WorkspaceTime.abbreviation(rules.effectiveOn)) + ')' : '';
+      h(scheduledDate(rules.effectiveOn)) + '</time>' : '';
   }
   function cycleDate(run = syncWatch?.value) {
     return run?.scheduledOn || (Number.isFinite(Date.parse(run?.startedAt)) ? businessDate(new Date(run.startedAt)) : '');
@@ -329,7 +329,7 @@
     const at = data?.nextWindowAt;
     if (!Number.isFinite(Date.parse(at))) return '';
     const note = data.skippedCompletedDay ? ' This brand has already completed the current business day.' : '';
-    return '<span>Next estimated run: ' + scheduleTime(at,true) + '.' + note + '</span>';
+    return '<span>Next estimated run: ' + scheduleTime(at) + '.' + note + '</span>';
   }
   function syncContent(run) {
     if (run === undefined) return '<span>Checking discovery status…</span>';
@@ -508,7 +508,7 @@
     const action = row.state === 'hidden' ? button('恢复显示', 'community-show', {'data-id': row.id}) : button('不展示', 'community-hide', {'data-id': row.id});
     const cover = '<div class="community-card-cover"><button type="button" class="community-media' + (!media ? ' community-media-text' : '') + '" data-do="community-detail" data-id="' + h(row.id) + '" aria-label="Open content ' + h(row.name) + '">' + (media || '<strong>' + h(row.name) + '</strong>') + source + (row.video ? '<span class="community-video" aria-label="Video">▶</span>' : '') + '</button>' +
       (hosted ? '' : '<div class="community-card-actions">' + action + '</div>') + '</div>';
-    return '<article class="community-card" data-community-card="' + h(row.id) + '">' + cover + '<div class="community-card-body"><div class="community-creator">' + (hosted ? creator(row) : '<strong>' + h(row.author || 'Unknown creator') + '</strong>') + '<time>' + h(businessDate(row.postedAt || row.updated)) + '</time></div><p class="community-caption">' + h(row.content || row.name) + '</p>' + related(row, !hosted) + '</div></article>';
+    return '<article class="community-card" data-community-card="' + h(row.id) + '">' + cover + '<div class="community-card-body"><div class="community-creator">' + (hosted ? creator(row) : '<strong>' + h(row.author || 'Unknown creator') + '</strong>') + '<time>' + h(window.WorkspaceTime.displayDay(row.postedAt || row.updated)) + '</time></div><p class="community-caption">' + h(row.content || row.name) + '</p>' + related(row, !hosted) + '</div></article>';
   }
   function postPlatform(name) {
     if (!name) return '—';
@@ -518,7 +518,7 @@
   }
   function publishedDate(value) {
     return Number.isFinite(Date.parse(value)) ? '<time datetime="' + h(value) + '">' +
-      h(scheduledDate(businessDate(value))) + '</time>' : '';
+      h(scheduledDate(window.WorkspaceTime.displayDay(value))) + '</time>' : '';
   }
   function postRow(row) {
     const content = button(row.title?.trim() || row.name, 'community-detail', {'data-id':row.id}, 'ghost') +
@@ -815,12 +815,12 @@
         '>' + (numeric ? value.toLocaleString('en-US') : h(value)) + '</strong></article>';
     }).join('') + '</div>';
   }
-  function analyticsProducts(products) {
+  function analyticsProducts(products, period='this month') {
     const max = Math.max(1, ...products.map(item => item.clicks));
     const ranked = [...products].sort((a, b) => b.clicks - a.clicks);
     return '<section class="community-surface"><h2>Product Performance</h2>' + (ranked.map(item =>
       '<div class="community-product-bar"><span>' + h(item.title) + '</span><meter min="0" max="' + max + '" value="' + item.clicks +
-      '" aria-label="' + h(item.title) + ' product clicks"></meter><strong>' + item.clicks.toLocaleString('en-US') + '</strong></div>').join('') || '<p>No product clicks this month.</p>') + '</section>';
+      '" aria-label="' + h(item.title) + ' product clicks"></meter><strong>' + item.clicks.toLocaleString('en-US') + '</strong></div>').join('') || '<p>No product clicks ' + period + '.</p>') + '</section>';
   }
   function analytics() {
     const posts = rows();
@@ -846,7 +846,7 @@
       return '<tr><th><img src="' + h(photo(row)) + '" alt="">' + h(row.name) + '</th><td>' + h(row.platform) + '</td><td>' + h(product(row)?.name || 'No product matched') + '</td><td>' + values.impressions.toLocaleString() + '</td><td>' + values.clicks + '</td><td>' + (values.impressions ? values.clicks / values.impressions * 100 : 0).toFixed(1) + '%</td><td>' + values.productClicks + '</td></tr>';
     }).join('') + '</tbody></table></div></section>' + analyticsProducts(productPerformance);
   }
-  function liveAnalyticsReport(data) {
+  function liveAnalyticsReport(data, period='this month') {
     const open = '<div class="community-workspace community-analytics community-live-analytics">';
     if (!data) return open + '<p role="alert">' + h(H.loadError('the '+H.communityLabel+' report')) + '</p>' + button('Try again', 'in-retry-analytics') + '</div>';
     if (!data.enabled) return open + '<p>Community is off.</p>' + H.link('Open Community',base) + '</div>';
@@ -877,10 +877,10 @@
     const table = posts.length ? H.analyticsTable('Content performance', headings, rows) : '<p>No visible community content yet.</p>';
     const measurement = impressions != null && contentClicks != null
       ? ' · Impressions and content clicks include only events recorded since tracking began.' : '';
-    return open + '<p class="community-note">Current content inventory · Engagement this month' + measurement + '</p>' +
+    return open + '<p class="community-note">Current content inventory · Engagement ' + period + measurement + '</p>' +
       analyticsMetrics(metrics) + '<section class="community-surface"><h2>Content Performance</h2>' +
       (total > posts.length ? '<p>Showing the latest ' + h(posts.length) + ' posts and their products.</p>' : '') + table + '</section>' +
-      analyticsProducts(products) + '</div>';
+      analyticsProducts(products, period) + '</div>';
   }
   function updateWorkspacePresentation() {
     if (H.ctx.path.startsWith('/brand/analytics') && H.ctx.query.get('section') === 'belonging') {
@@ -1098,7 +1098,13 @@
     function canManageAgreement() {
       return !window.brandAccount || (window.brandAccount.access?.canWriteConfig === true && window.brandAccount.access.role !== 'Member');
     }
-    function activationPanel() {
+    function activationPanel(brandDisabled) {
+      if (brandDisabled) {
+        return '<section class="community-surface community-activation"><h2>Community is off</h2>' +
+          '<p>Shoppers can’t see Community or its posts on DTC or Amazon. Your settings are saved.</p>' +
+          (canManageAgreement() ? button('Turn on Community','community-turn-on',{},'primary') :
+            '<p>Ask your brand administrator to turn Community back on.</p>') + '</section>';
+      }
       const action = canManageAgreement()
         ? button('Review agreement','community-agreement',{},'primary')
         : '<p>Ask your brand administrator to activate Community here.</p>';
@@ -1117,10 +1123,9 @@
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href),10000);
     }
-    H.action('community-agreement',async el => {
+    H.action('community-agreement',async () => {
       const channel = H.channel();
       const path = '/api/admin/community?view=agreement&channel=' + channel;
-      const reviewing = el.hasAttribute('data-active');
       const title = 'Community Agreement';
       H.dialog(title,'<p role="status" data-agreement-loading>Loading agreement…</p>');
       const dialog = document.getElementById('overlay');
@@ -1138,10 +1143,9 @@
       if (!dialog.open || !loading.isConnected || H.channel() !== channel) return;
       const {brand,actor,version,sha256,receipt} = terms;
       const paragraphs = (receipt?.agreement_text || terms.text).trim().split(/\n\n+/);
-      const canAccept = !reviewing && !receipt && terms.available === true;
+      const canAccept = !receipt && terms.available === true;
       const statement = canAccept ? paragraphs.pop() : '';
       const context = receipt ? 'Accepted ' + (window.WorkspaceTime.formatDisplay(receipt.accepted_at) || 'time unavailable') + ' · Receipt ' + receipt.id :
-        reviewing ? 'Already active. No electronic acceptance is on file.' :
         !canAccept ? 'This version is not available for signing. You can download it for review. To activate Community, contact HOMMIO support.' :
         'DTC and Amazon · Eligible content can appear on customer cards automatically.';
       const body = '<div class="community-terms"><strong>' + h(receipt?.brand_name || terms.brandName) +
@@ -1180,15 +1184,64 @@
         }
       };
     });
-    function agreementHistory() {
-      return canManageAgreement() ? '<div class="community-receipt">' +
-        button('Community agreement','community-agreement',{'data-active':'true'},'secondary') + '</div>' : '';
+    function communitySwitch() {
+      return canManageAgreement() ? '<div class="community-switch">' +
+        button('Turn off Community','community-turn-off',{},'danger') + '</div>' : '';
     }
+    function confirmCommunityChange(enabled) {
+      const account = window.brandAccount;
+      if (!canManageAgreement() || !account) return;
+      const brand = Number(account.customer.id), actor = account.authUser.id;
+      const channel = H.channel();
+      const path = '/api/admin/community?view=agreement&channel=' + channel;
+      const label = enabled ? 'Turn on Community' : 'Turn off Community';
+      const description = enabled
+        ? 'Community will resume on DTC and Amazon using your saved settings. Shoppers may see eligible posts and reviews again.'
+        : 'Shoppers on DTC and Amazon will no longer see the Community tab or its existing posts and reviews. New content discovery will stop.';
+      H.dialog(label + '?',
+        '<p>' + description + '</p>' +
+        (enabled ? '' : '<p>Your settings and content will be saved.</p>') +
+        '<span data-receipt></span><div data-switch-error aria-live="polite"></div>',
+        '<button type="button" class="btn secondary" autofocus data-do="shell-close">Cancel</button>' +
+        '<button type="button" class="btn ' + (enabled ? 'primary' : 'danger') + '" data-confirm-switch>' + label + '</button>');
+      const dialog = document.getElementById('overlay');
+      const confirm = dialog.querySelector('[data-confirm-switch]');
+      const feedback = dialog.querySelector('[data-switch-error]');
+      const receiptSlot = dialog.querySelector('[data-receipt]');
+      // Receipt access is optional. Never block turning off Community on an agreement read.
+      H.settingsRequest(path).then(terms => {
+        if (!dialog.open || !receiptSlot.isConnected || terms.brand !== brand || terms.actor !== actor || !terms.receipt?.id) return;
+        receiptSlot.innerHTML = '<button type="button" class="btn link">Download receipt</button>';
+        receiptSlot.firstChild.onclick = () => downloadAgreement(terms.receipt);
+      }).catch(() => {});
+      confirm.onclick = async () => {
+        if (confirm.disabled || !dialog.open || H.channel() !== channel || !canManageAgreement()) return;
+        confirm.disabled = true;
+        confirm.textContent = enabled ? 'Turning on…' : 'Turning off…';
+        feedback.replaceChildren();
+        try {
+          const result = await H.settingsRequest(path,'POST',{
+            action:enabled ? 'turn-on' : 'turn-off',confirmed:true,brand,actor
+          });
+          if (result.enabled !== enabled) throw new Error();
+          if (H.ctx.path.startsWith(base)) location.reload();
+        } catch (error) {
+          const stale = [401,403,409].includes(error.status);
+          confirm.disabled = stale;
+          confirm.textContent = label;
+          feedback.innerHTML = '<p role="alert" class="community-notice">' + (stale
+            ? 'Your access or Community status changed. Reload the page to check.'
+            : 'Couldn’t confirm the change. Try again or reload Community to check.') + '</p>';
+        }
+      };
+    }
+    H.action('community-turn-off',() => confirmCommunityChange(false));
+    H.action('community-turn-on',() => confirmCommunityChange(true));
     H.renderLiveCommunity = (path, query, data, status, storefront, readFailure) => {
       const index = Math.max(0, slugs.indexOf(path.slice(base.length + 1)));
-      const gate = status || (!data.enabled ? activationPanel() : '');
+      const gate = status || (!data.enabled ? activationPanel(data.brandDisabled) : '');
       if (H.channel() === 'amazon') return H.renderAmazonCommunity(index, query, data, gate, storefront, workspace) +
-        (gate ? '' : agreementHistory());
+        (gate ? '' : communitySwitch());
       if (status && index === 1 && readFailure !== 'auth') {
         return dtcWorkspace(1,libraryLoading(query,Boolean(readFailure)));
       }
@@ -1205,9 +1258,9 @@
         const revision = syncWatch?.value?.rulesRevision;
         syncRulesPending = Number.isInteger(revision) && revision > data.discovery?.revision;
         liveDiscovery = data.discovery;
-        return dtcWorkspace(index, discovery()) + agreementHistory();
+        return dtcWorkspace(index, discovery()) + communitySwitch();
       }
-      return dtcWorkspace(index, data.library ? dailyLibrary(data.posts,data.library) : library(query,data.posts)) + agreementHistory();
+      return dtcWorkspace(index, data.library ? dailyLibrary(data.posts,data.library) : library(query,data.posts)) + communitySwitch();
     };
     H.patchLiveCommunityLibrary = patchDailyLibrary;
     H.openLiveCommunityDetail = row => {
@@ -1406,7 +1459,7 @@
     const item = product(row);
     const original = safeUrl(row.url);
     const analysis = row.analysis || {category: 'Community story', relevance: 'Sample assessment', sentiment: 'Sample positive', summary: 'Sample content associated with this brand. Live AI analysis is awaiting integration.'};
-    H.drawer(row.name, '<div class="community-detail"><section><h3>Original Content</h3><img class="community-detail-photo" src="' + h(photo(row)) + '" alt="' + h(row.name) + '"><strong>' + h(row.author) + '</strong><p>' + h(row.platform) + ' · ' + h(businessDate(row.postedAt || row.updated)) + '</p><p>' + h(row.content) + '</p>' + (original ? '<a href="' + h(original) + '" target="_blank" rel="noopener">Original Post Link ↗</a>' : '') + '</section><section><h3>AI Analysis</h3><dl>' + [['Content Category', analysis.category], ['Brand Relevance', analysis.relevance], ['Product Match', item?.name || 'No product matched'], ['Sentiment', analysis.sentiment], ['AI Summary', analysis.summary]].map(([key, value]) => '<div><dt>' + key + '</dt><dd>' + h(value || 'Unavailable') + '</dd></div>').join('') + '</dl></section><section>' + related(row) + (item && safeUrl(item.url) ? '<a href="' + h(safeUrl(item.url)) + '" target="_blank" rel="noopener">Product Link ↗</a>' : '') + '</section></div>');
+    H.drawer(row.name, '<div class="community-detail"><section><h3>Original Content</h3><img class="community-detail-photo" src="' + h(photo(row)) + '" alt="' + h(row.name) + '"><strong>' + h(row.author) + '</strong><p>' + h(row.platform) + ' · ' + h(window.WorkspaceTime.displayDay(row.postedAt || row.updated)) + '</p><p>' + h(row.content) + '</p>' + (original ? '<a href="' + h(original) + '" target="_blank" rel="noopener">Original Post Link ↗</a>' : '') + '</section><section><h3>AI Analysis</h3><dl>' + [['Content Category', analysis.category], ['Brand Relevance', analysis.relevance], ['Product Match', item?.name || 'No product matched'], ['Sentiment', analysis.sentiment], ['AI Summary', analysis.summary]].map(([key, value]) => '<div><dt>' + key + '</dt><dd>' + h(value || 'Unavailable') + '</dd></div>').join('') + '</dl></section><section>' + related(row) + (item && safeUrl(item.url) ? '<a href="' + h(safeUrl(item.url)) + '" target="_blank" rel="noopener">Product Link ↗</a>' : '') + '</section></div>');
   });
   H.afterRender(updateWorkspacePresentation);
   if (H.ctx.path.startsWith(base) || H.ctx.path.startsWith('/brand/analytics')) H.render();

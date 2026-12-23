@@ -5,7 +5,6 @@
     {id:'sample-vanilla',title:'Vanilla Crunch Bar',category:'Protein Bars',flavor:'Vanilla'},
     {id:'sample-strawberry',title:'Strawberry Snack Bites',category:'Snacks',flavor:'Strawberry'}
   ];
-  const coupons = [{id:'sample-coupon-15',title:'15% off'},{id:'sample-coupon-5',title:'$5 off'}];
   const lastUpdated = '2026-12-03T00:00:00Z';
   const pick = (options,index) => options[index%options.length];
   const levels = ['High','Medium','Low'];
@@ -133,13 +132,7 @@
   function experienceIssues(groups) {
     const issues=[];
     for(const group of groups){
-      const experience=group.experience;
-      if(experience?.destinationType?!validDestination(experience):!experience?.couponId){
-        issues.push(group.name+' needs a coupon or a valid experience destination.');
-      }
-      if(experience?.couponId&&!coupons.some(coupon=>coupon.id===experience.couponId)){
-        issues.push(group.name+' needs an available sample coupon.');
-      }
+      if(!validDestination(group.experience||{}))issues.push(group.name+' needs a valid experience destination.');
     }
     return issues;
   }
@@ -153,6 +146,6 @@
     const save = (key,value) => workspace==null?memory.set(H.channel()+'/'+key,value):H.set(storageKey(key),value);
     const drafts = () => read('campaigns',{});
     return {ready,drafts,getDraft:id=>drafts()[id],saveDraft:campaign=>save('campaigns',{...drafts(),[campaign.id]:campaign}),
-      catalog,products,coupons,preview,experienceIssues};
+      catalog,products,preview,experienceIssues};
   };
 })();

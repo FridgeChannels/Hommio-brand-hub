@@ -9,7 +9,7 @@ import {
   simulationFeature,
 } from "./card-account.js";
 import { cardContext, type CardContext } from "./registered-card.js";
-import { bannerShopOrigins, forYouData, resolveCampaignBannerDetails, includeBrandDefault, resolveDefaultBanner, type ForYouModel, type ForYouPresentation } from "./for-you-data.js";
+import { forYouData, resolveCampaignBannerDetails, includeBrandDefault, resolveDefaultBanner, type ForYouModel, type ForYouPresentation } from "./for-you-data.js";
 import { captureObservation, intelligenceEnvironment } from "./intelligence-pilot.js";
 import { localQuikrTraceEnabled, isLocalTurnEvent, localTurnProperties } from "./local-quikr-trace.js";
 import { localTranscript } from "./quikr-local-asr.js";
@@ -24,11 +24,12 @@ import { claimCardCoupon } from "./card-coupon-claim.js";
 import { cardOutbound, cardMediaUrl, cardPagePresentation, outboundResolver, publicUrl } from "./card-outbound.js";
 import { readCatalogProductDestination } from "./catalog-product-destination.js";
 import { openManualList, submitCapturedList } from "./card-manual-list.js";
+import { rewardStatus, startRecipe } from "./card-rewards.js";
 import { editKitchenBatch, validKitchenBatch } from "./card-shopping.js";
 import { recipeLibrary } from "../repositories/hommio-recipes.repo.js";
 import { serveRecipePreview } from "./recipe-preview.js";
 import { serveExperiencePreview } from "./experience-preview.js";
-import { cardSessionHash, currentTokiMember, sendTokiEarning, tokiCardAction, tokiWallet } from "./card-loyalty.js";
+import { cardSessionHash, currentTokiMember, sendTokiEarning, tokiCardAction, tokiWallet, verifiedMember } from "./card-loyalty.js";
 import { refreshQuikrSnapshot } from "../repositories/hommio-quikr.repo.js";
 import { personalAudience, type PersonalAudience } from "./card-audience.js";
 import { cardRecords, cardCouponOffers, hommioWalletRecords, quikrWallet, type HommioWalletSnapshot } from "../repositories/card-records.repo.js";
@@ -72,7 +73,7 @@ async function sendRegisteredHome(res: ServerResponse, card: CardContext, model:
   const [banners, fallback, communityAvailable] = await Promise.all([
     campaigns.length ? resolveCampaignBannerDetails(card.customer_id, { ...model, banners: campaigns }, presentation) : [] as ForYouModel["banners"],
     !campaigns.length || includeBrandDefault(campaigns) ? resolveDefaultBanner(card.customer_id, card.channel,
-      model.campaignIds?.length ? [] : delivered, bannerShopOrigins(model, presentation)) : null,
+      model.campaignIds?.length ? [] : delivered, model, presentation) : null,
     available ?? readCommunityAvailability(card.customer_id, card.channel),
   ]);
   if (fallback) banners.push({ ...fallback, title: fallback.title || presentation?.appearance?.name || model.brand });
@@ -192,7 +193,7 @@ export async function handleConsumerCards(
   if (url.pathname.startsWith(bannerMediaPath)) return serveCardBannerMedia(req, res, url);
   const callback = url.pathname === "/api/consumer/shopify/callback";
   const match =
-    /^\/api\/consumer\/cards\/([a-zA-Z0-9-]{4,80})(?:\/(product|shopping|connect|disconnect|me|records|community|quikr|events|observation|recipe-observation|recipe-read|earn-actions|purchase-intent|coupons\/([0-9a-fA-F-]{36})\/claim|earn-surveys(?:\/([0-9a-fA-F-]{36}))?))?$/.exec(
+    /^\/api\/consumer\/cards\/([a-zA-Z0-9-]{4,80})(?:\/(product|shopping|connect|disconnect|me|records|community|quikr|events|observation|recipe-observation|recipe-read|reward-status|earn-actions|purchase-intent|coupons\/([0-9a-fA-F-]{36})\/claim|earn-surveys(?:\/([0-9a-fA-F-]{36}))?))?$/.exec(
       url.pathname,
     );
   const simulation=/^\/api\/consumer\/cards\/([A-Z0-9-]{4,80})\/simulation\/(access|connect|me|disconnect|earn-actions)$/.exec(url.pathname)
@@ -225,7 +226,7 @@ export async function handleConsumerCards(
     if (await serveRecipePreview(req, res, sn, action)) return true;
     if (await serveExperiencePreview(req, res, sn, action)) return true;
     const method =
-      match![3] || match![4] || ["disconnect", "events", "recipe-observation", "recipe-read", "purchase-intent"].includes(action)
+      match![3] || match![4] || ["disconnect", "events", "recipe-observation", "recipe-read", "reward-status", "purchase-intent"].includes(action)
         ? "POST"
         : "GET";
     if (
@@ -518,7 +519,7 @@ export async function handleConsumerCards(
       return true;
     }
     if (action === "me" || action === "connect" || action === "disconnect")
-      await cardAccount(req, res, card, action);
+      await cardAccount(req, res, card, action, undefined, url.searchParams.get('setup'));
     else if (action === "records") {
       const communityAvailability = url.searchParams.get("view") === "quikr" ? undefined
         : walletRead?.communityAvailable ?? readCommunityAvailability(card.customer_id, card.channel);
@@ -532,7 +533,7 @@ export async function handleConsumerCards(
       if (filtered?.error) throw filtered.error;
       const [records, resolveOutbound, personal] = snapshot
         ? [hommioWalletRecords(card, filtered ? { ...snapshot, offers: filtered.data ?? [] } : snapshot, snapshot.outbound.appearance),
-          outboundResolver(snapshot.outbound), card.toki ? await tokiWallet(req, card, snapshot.tokiReady) : undefined] as const
+          outboundResolver(snapshot.outbound), card.toki ? await tokiWallet(req, card, snapshot.tokiReady, snapshot.shop?.shop_domain?.toLowerCase() ?? null) : undefined] as const
         : await Promise.all([cardRecords(card,audience), cardOutbound(card), card.toki ? tokiWallet(req, card) : undefined]);
       const { toki, ...wallet } = records as typeof records & { toki?: boolean };
       const loyalty = personal ?? (toki ? await tokiWallet(req,card) : undefined);
@@ -566,6 +567,14 @@ export async function handleConsumerCards(
       if(error) throw error;
       json(res,200,data ?? {});
     }
+    else if (action === "reward-status") {
+      const {operations}=await body(req);
+      if(card.channel!=="dtc" || !Array.isArray(operations) || !operations.length || operations.length>100 ||
+        operations.some(op=>typeof op!=="string" || !uuid.test(op))) {
+        errorJson(res,400,"Invalid reward reference."); return true;
+      }
+      json(res,200,await rewardStatus(card,cardSessionHash(req,sn),operations));
+    }
     else if (action === "recipe-read") {
       const value = await body(req);
       if (card.channel !== "dtc" || typeof value.recipeId !== "string" || !uuid.test(value.recipeId) ||
@@ -573,7 +582,11 @@ export async function handleConsumerCards(
         errorJson(res, 400, "Choose a published recipe and a valid reading attempt.");
         return true;
       }
-      if(card.toki){json(res,200,(await tokiCardAction(req,card,action,value)) ?? {completed:false}); return true;}
+      if(card.toki) {
+        json(res,200,value.attempt ? await tokiCardAction(req,card,action,{recipeId:value.recipeId,attempt:value.attempt})
+          : await startRecipe(card,cardSessionHash(req,sn),value.recipeId,verifiedMember));
+        return true;
+      }
       const { data, error } = await getSupabase().rpc("hommio_record_recipe_read", {
         p_sn: card.sn, p_recipe: value.recipeId, p_attempt: value.attempt ?? null,
       });
@@ -616,7 +629,12 @@ export async function handleConsumerCards(
         return true;
       }
       if(card.toki && ["open_card","recommendation_click","purchase_cta_click"].includes(v.name)){
-        json(res,200,await tokiCardAction(req,card,action,{id:v.id,name:v.name,product_id:v.properties?.product_id})); return true;
+        const session = cardSessionHash(req,sn);
+        const result = await tokiCardAction(req,card,action,{id:v.id,name:v.name,product_id:v.properties?.product_id},session);
+        // Guest opens are recorded, but cannot award a Toki member balance.
+        if (!session && v.name === "open_card") res.setHeader("X-Hommio-Wallet-Changed","0");
+        json(res,200,result);
+        return true;
       }
       const db = getSupabase();
       if (v.name === "product_impression" && !slot) {
@@ -750,6 +768,7 @@ export async function handleConsumerCards(
       if (error) throw error;
       json(res, 200, { recorded: true });
     } else if (action === "shopping") {
+      let reward;
       if (card.channel === "dtc" && listView) {
         const [list, { identity }, communityAvailable] = await Promise.all([items(card), cardPagePresentation(card),
           readCommunityAvailability(card.customer_id, card.channel)]);
@@ -782,10 +801,13 @@ export async function handleConsumerCards(
           errorJson(res, 400, "Invalid shopping item.");
           return true;
         }
-        const error = batch ? await editKitchenBatch(req, card, v)
-          : card.toki && mode === "add"
-            ? await tokiCardAction(req, card, action, v).then(() => null, error => error)
-            : (await getSupabase().rpc("hommio_edit_list", {
+        let error;
+        if(batch) {
+          ({error,reward}=await editKitchenBatch(req,card,v));
+        } else if(card.toki && mode==="add") {
+          try { reward=(await tokiCardAction(req,card,action,v))?.reward; }
+          catch (failure) { error=failure as {code:string}; }
+        } else error=(await getSupabase().rpc("hommio_edit_list", {
               p_customer: card.customer_id,
               p_sn: sn,
               p_operation: v.operationId,
@@ -818,6 +840,8 @@ export async function handleConsumerCards(
         ...identity,
         communityAvailable,
         ...list,
+        ...(reward && {reward}),
+        ...(card.toki && {rewardsProvider:"toki"}),
         ...(localCommerceEnabled(card) && {recipeObservation:true}),
         ...(recipes && { recipes: recipes.map(recipe => ({
           ...recipe,

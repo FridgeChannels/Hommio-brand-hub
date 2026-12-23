@@ -5,7 +5,17 @@ const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 async function installFixtureShell(page) {
   await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{nickname:'QA brand'},authUser:{email:'qa@example.test'},access:{canWriteConfig:true}}}));
-  const html=readFileSync(join(__dirname,'index.html'),'utf8').replace('<head>','<head><base href="/brand-ui-assets/">');
+  let html=readFileSync(join(__dirname,'index.html'),'utf8');
+  if(process.env.HUB_TEST_PRODUCTION_ASSETS==='1'){
+    const {groupWorkspaceAssets}=await import('../../../dist/api/workspace-assets.js');
+    const grouped=await groupWorkspaceAssets(__dirname,html);
+    assert.equal(grouped.assets.size,3);
+    for(const [file,body] of grouped.assets){
+      await page.route('**/brand-ui-assets/'+file,route=>route.fulfill({body,contentType:file.endsWith('.js')?'text/javascript':'text/css'}));
+    }
+    html=grouped.html;
+  }
+  html=html.replace('<head>','<head><base href="/brand-ui-assets/">');
   await page.route(url=>url.origin===origin && url.pathname.startsWith('/brand/'),route=>
     route.request().resourceType()==='document'?route.fulfill({contentType:'text/html',body:html}):route.continue());
 }
@@ -681,3 +691,338 @@ test('integration health and earning sync distinguish local settings from Toki d
     await page.waitForURL('https://www.klaviyo.com/oauth/authorize?state=test');
   } finally {await browser.close();}
 });
+
+async function releasePage(browser) {
+  const page=await browser.newPage();
+  page.setDefaultTimeout(4500);
+  await installFixtureShell(page);
+  await page.route('**/api/auth/me?*',route=>route.fulfill({json:{customer:{nickname:'QA brand'},authUser:{email:'qa@example.test'},access:{canWriteConfig:true,role:'Admin'}}}));
+  await page.route('**/api/admin/{setup-status,integration-status}?**',route=>route.fulfill({json:{channel:'dtc',canWrite:true,store:'connected',tasks:{loyalty:{configured:true}},providers:{shopify:{status:'connected'},toki:{status:'connected'},klaviyo:{status:'connected',syncStatus:'ready'}}}}));
+  return page;
+}
+async function desktopSizes(page,field){
+  for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1440,1.5]]){
+    await page.setViewportSize({width,height:900});
+    await page.evaluate(z=>document.documentElement.style.zoom=z,zoom);
+    await field.scrollIntoViewIfNeeded();
+    assert.ok(await field.isVisible());
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),String(width));
+  }
+}
+
+test('live segment refresh follows the worker without a second POST',async()=>{
+  const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
+  try{
+    const page=await releasePage(browser);
+    let starts=0;
+    await page.route('**/api/brand-config?**',route=>route.fulfill({json:{klaviyo:{
+      hasOAuthToken:true,oauthAppConfigured:true,scopes:['accounts:read','segments:read','profiles:read','events:read','profiles:write','events:write','templates:read','campaigns:read'],
+      segmentDirectory:{status:'ready',count:starts?18:17,syncedAt:'2026-12-22T09:35:03Z'}
+    }}}));
+    await page.route('**/api/klaviyo/segments/sync',route=>{
+      starts++;
+      return route.fulfill({json:{segmentDirectory:{status:'running',count:17}}});
+    });
+    await page.goto(origin+'/brand/settings/integrations/klaviyo?channel=dtc',{waitUntil:'domcontentloaded'});
+    const saved=page.getByText(/17 segments synced/);
+    await saved.waitFor();
+    const cold=await painted(saved);
+    await page.getByLabel('Main navigation').getByRole('link',{name:'Integrations',exact:true}).click();
+    await page.getByRole('button',{name:'Actions for Klaviyo'}).click();
+    const link=page.getByRole('link',{name:'Klaviyo settings'});
+    await recordClick(link);
+    await link.click();
+    await saved.waitFor();
+    const switched=await elapsedSinceClick(page,saved);
+    console.log('Klaviyo segment count ms',cold,switched);
+    const sync=page.getByRole('button',{name:'Sync now'});
+    await desktopSizes(page,sync);
+    await sync.click();
+    await page.getByText(/Syncing segments/).waitFor();
+    await page.getByText(/18 segments synced/).waitFor();
+    assert.equal(starts,1);
+    assert.ok(cold<1000&&switched<1000);
+  }finally{await browser.close();}
+});
+
+test('live activity comparison awaits store data before reporting no configuration',async()=>{
+  const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
+  const release=Promise.withResolvers();
+  try{
+    const page=await releasePage(browser);
+    const label='Tap at least 4 times per month';
+    await page.route('**/api/admin/points?**',async route=>{
+      if(new URL(route.request().url()).searchParams.get('scope')==='toki-activities'){
+        await release.promise;
+        return route.fulfill({json:{activities:[{name:label,limit:'perMonth',points:15}]}});
+      }
+      return route.fulfill({json:{channel:'dtc',available:true,tokiConnected:true,balanceSource:'toki',shopifyConnected:true,
+        actions:[{key:'monthly_nfc_goal',label,configured:false,enabled:false,points:null,writable:true}]}});
+    });
+    await page.goto(origin+'/brand/resources/points?channel=dtc',{waitUntil:'domcontentloaded'});
+    const row=page.getByRole('row').filter({hasText:label});
+    await row.waitFor();
+    assert.match(await row.innerText(),/Checking Toki/);
+    release.resolve();
+    const amount=row.getByText('+15 pts',{exact:true});
+    await amount.waitFor();
+    const cold=await painted(amount);
+    await page.getByLabel('Main navigation').getByRole('link',{name:'Integrations',exact:true}).click();
+    const link=page.getByRole('link',{name:'Points',exact:true});
+    await recordClick(link);
+    await link.click();
+    await amount.waitFor();
+    const switched=await elapsedSinceClick(page,amount);
+    console.log('Toki monthly 15 pts ms',cold,switched);
+    await desktopSizes(page,amount);
+    assert.ok(cold<1000&&switched<1000);
+  }finally{release.resolve();await browser.close();}
+});
+
+test('Toki OAuth return rechecks stale confirmation without a page reload or a second authorization',async()=>{
+  const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
+  try {
+    const page=await browser.newPage({viewport:{width:809,height:900}});
+    await installFixtureShell(page);
+    page.setDefaultTimeout(3000);
+    const path='/brand/settings/integrations/toki';
+    let reads=0,documents=0,writes=0,mode='stale';
+    page.on('request',request=>{
+      if(request.resourceType()==='document')documents++;
+      if(request.url().includes('/api/toki/')&&request.method()!=='GET')writes++;
+    });
+    await page.route('**/api/admin/integration-status?**',route=>route.fulfill({json:{channel:'dtc',providers:{}}}));
+    await page.route('**/api/toki/settings',route=>{
+      reads++;
+      if(mode==='temporary'&&reads===1)return route.fulfill({status:503,json:{}});
+      const connected=mode==='immediate'||(['stale','temporary'].includes(mode)&&reads>1);
+      return route.fulfill({json:{connected,usesOAuth:connected,shop:'tea.myshopify.com',
+        syncedAt:connected?'2026-12-21T12:00:00Z':null,callbackUrl:origin+'/api/toki/oauth/callback'}});
+    });
+    const go=async(result,scenario)=>{
+      mode=scenario;reads=documents=0;
+      await page.goto(origin+path+(result?'?toki_oauth='+result:''),{waitUntil:'domcontentloaded'});
+    };
+    const card=page.locator('[data-toki-connection-card]');
+    const badge=card.locator('[data-integration-status]');
+    for(const scenario of ['stale','temporary','immediate']){
+      await go('success',scenario);
+      if(scenario==='stale'){
+        await card.getByText('Confirming your Toki connection…').waitFor();
+        assert.equal(await badge.innerText(),'Checking…');
+      }
+      await badge.getByText('Connected',{exact:true}).waitFor();
+      const elapsed=Math.round(await painted(badge));
+      console.log('OAuth return',scenario,elapsed+'ms');
+      assert.ok(elapsed<1000);
+      assert.equal(documents,1);
+      assert.equal(reads,scenario==='immediate'?1:2);
+      await card.getByRole('button',{name:'Sync membership levels'}).waitFor();
+      assert.notEqual(await card.locator('[data-integration-sync]').innerText(),'—');
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    }
+    await page.setViewportSize({width:1280,height:900});
+    await page.evaluate(()=>document.body.style.zoom=1.5);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await card.getByRole('button',{name:'Sync membership levels'}).scrollIntoViewIfNeeded();
+    await go('success','unconfirmed');
+    await card.getByText('Confirming your Toki connection…').waitFor();
+    await page.evaluate(()=>window.Hub.go('/brand/settings/integrations'));
+    await card.waitFor({state:'detached'});
+    await page.waitForTimeout(400);
+    assert.equal(reads,1);
+    await go('success','unconfirmed');
+    await badge.getByText('Not connected',{exact:true}).waitFor({timeout:5500});
+    assert.ok(reads>1&&reads<=6);
+    assert.equal(documents,1);
+    assert.equal(await card.getByRole('button',{name:'Sync membership levels'}).count(),0);
+    for(const result of ['denied','']){
+      await go(result,'unconfirmed');
+      await badge.getByText('Not connected',{exact:true}).waitFor();
+      if(result)await card.getByText(/Authorization was declined/).waitFor();
+      assert.equal(reads,1);
+    }
+    assert.equal(writes,0);
+  } finally {await browser.close();}
+});
+
+async function feedbackWorkspace(run) {
+  const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
+  try {
+    const page=await browser.newPage({viewport:{width:1280,height:850}});
+    page.setDefaultTimeout(3000);
+    await installFixtureShell(page);
+    const shop='tea.myshopify.com';
+    const providers={shopify:{status:'connected',shop},toki:{status:'connected'},klaviyo:{status:'connected'}};
+    const errors=[];
+    page.on('pageerror',err=>errors.push(err.message));
+    await page.route('**/api/**',r=>r.request().url().includes('/api/auth/me')?r.fallback():r.fulfill({json:{}}));
+    await page.route('**/api/admin/{setup-status,integration-status}?**',r=>r.fulfill({json:{
+      channel:'dtc',providers,canWrite:true,store:'connected',tasks:{loyalty:{configured:true}},
+      membershipLevels:['Bronze','Silver','Gold'].map(name=>({name,benefits:['Free tea']}))
+    }}));
+    await page.route('**/api/brand-config?**',r=>r.fulfill({json:{shopify:{hasAccessToken:true,status:'active',shopDomain:shop}}}));
+    await page.route('**/api/toki/settings',r=>r.fulfill({json:{connected:true,usesOAuth:true,shop,callbackUrl:origin+'/api/toki/oauth/callback'}}));
+    const times={};
+    const direct=async(path,field,key)=>{
+      await page.goto(origin+'/brand/'+path+(path.includes('?')?'&':'?')+'channel=dtc',{waitUntil:'domcontentloaded'});
+      times[key+'Direct']=await painted(field);
+    };
+    const click=async(link,field,key)=>{
+      await recordClick(link);await link.click();
+      times[key+'Click']=await elapsedSinceClick(page,field);
+    };
+    const layout=async()=>{
+      for(const [width,zoom] of [[809,1],[1280,1],[1440,1],[1920,1],[1280,1.5]]){
+        await page.setViewportSize({width,height:864});
+        await page.evaluate(z=>document.documentElement.style.zoom=z,zoom);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),page.url()+' '+width+' '+zoom);
+      }
+      await page.evaluate(()=>document.documentElement.style.zoom=1);
+    };
+    const role=(name,type='button')=>page.getByRole(type,{name,exact:true}).first();
+    await run({page,direct,click,layout,role,shop});
+    console.log(times);
+    assert.deepEqual(errors,[]);
+    assert.ok(Object.values(times).every(t=>t>0&&t<1000));
+  }finally{await browser.close();}
+}
+
+test('01 Shopify import confirms progress, retries in place and shows the same saved result across settings',()=>feedbackWorkspace(async({page,role,shop,direct,click,layout})=>{
+  const products=Array.from({length:10},(_,i)=>({id:'tea-'+i,title:'Tea blend '+i,channel:'dtc',status:'active',tags:[]}));
+  let notice=null,imports=0;
+  const gate=Promise.withResolvers();
+  await page.route('**/api/admin/products?*',async r=>{
+    const data=r.request().postDataJSON();
+    if(!data)return r.fulfill({json:{channel:'dtc',products:notice?products:products.slice(0,1),dailySyncNotice:notice}});
+    if(data.action==='source')return r.fulfill({json:{shop:'Tea',shopDomain:shop}});
+    if(data.action==='preview')return r.fulfill({json:{revision:'v1',products}});
+    assert.equal(data.action,'import');
+    assert.equal(data.productIds.length,10);
+    if(++imports===1){
+      await gate.promise;
+      return r.fulfill({status:503,json:{error:'Store unavailable. Try again.'}});
+    }
+    notice={added:9,updated:1,removed:0,finishedAt:'2026-12-22T16:24:00Z'};
+    return r.fulfill({json:{count:10,...notice}});
+  });
+  const product=page.getByText('Tea blend 0',{exact:true}).first();
+  await direct('resources/products',product,'products');
+  await role('Sync products').click();await role('Start sync').click();
+  const confirm=role('Confirm import');
+  await confirm.click();
+  try{assert.ok(await role('Importing…').isDisabled());}finally{gate.resolve();}
+  await page.getByText('Store unavailable. Try again.').waitFor();
+  assert.equal(await page.locator('input[data-shopify-product]:checked').count(),10);
+  await confirm.click();
+  await page.locator('#feedback.visible').filter({hasText:'9 products added'}).waitFor();
+  await role('Tea blend 9').waitFor();
+  const summary=page.locator('[data-product-sync-notice]');
+  await summary.filter({hasText:'9 added · 1 updated'}).waitFor();
+  const stamp=await summary.locator('time').innerText();
+  await layout();
+  const overview=page.locator('[data-provider-card=shopify]').getByText(stamp,{exact:true});
+  await click(role('Integrations','link'),overview,'integrations');
+  await direct('settings/integrations',overview,'integrations');
+  await layout();
+  const detail=page.locator('[data-native-setting=shopify]').getByText(stamp,{exact:true});
+  await page.locator('[data-provider-card=shopify] [data-do=shell-actions]').click();
+  await click(page.locator('[data-provider-card=shopify] a').first(),detail,'shopify');
+  await direct('settings/integrations/shopify',detail,'shopify');
+  await layout();
+  await click(role('Products','link'),product,'products');
+  await page.reload();
+  await summary.getByText(stamp,{exact:true}).waitFor();
+  assert.equal(imports,2);
+}));
+
+function withRules(run){
+  return feedbackWorkspace(async ctx=>{
+    const {page,direct}=ctx;
+    const label='Tap at least 4 times per month';
+    let state='unlinked';
+    const writes=[];
+    await page.route('**/api/admin/points?**',async r=>{
+      if(r.request().method()!=='GET')writes.push(r.request().method());
+      const scope=new URL(r.request().url()).searchParams.get('scope');
+      if(scope==='toki-activities')return r.fulfill({json:{activities:state==='partial'?null:state==='ready'?[]:[{name:label,points:15,limit:'perMonth'}]}});
+      if(scope==='toki-sync'){
+        if(state==='error')return r.fulfill({status:503,json:{}});
+        return r.fulfill({json:state==='reconnect'?{reconnect:true}:{rules:{open_card:state==='drift'?'drift':'ready'}}});
+      }
+      return r.fulfill({json:{channel:'dtc',available:true,balanceSource:'toki',tokiConnected:true,shopifyConnected:true,
+        actions:[{key:'open_card',label:'Open card',enabled:true,configured:true,points:7,writable:true,tokiSync:'ready'},
+          {key:'monthly_nfc_goal',label,configured:false,enabled:false,points:null,writable:true}]}});
+    });
+    const value=page.getByText('+7',{exact:true}).first();
+    await direct('resources/points',value,'points');
+    await page.getByText('Active in Toki',{exact:true}).waitFor();
+    await run({...ctx,value,set:s=>state=s});
+    assert.deepEqual(writes,[]);
+  });
+}
+
+test('02 unlinked Toki activity has an inline reason and read-only review',()=>withRules(async({page,role,layout,click,value})=>{
+  const row=page.getByRole('row').filter({hasText:'Active in Toki'});
+  await row.getByText(/same name and frequency/i).waitFor();
+  await page.setViewportSize({width:809,height:780});
+  assert.ok(await role('Review activity').evaluate(el=>el.getBoundingClientRect().right<=el.closest('td').getBoundingClientRect().right));
+  assert.ok(await role('Review activity').evaluate(el=>el.getBoundingClientRect().right<=el.closest('.table-scroll').getBoundingClientRect().right));
+  await layout();
+  await role('Review activity').click();
+  const modal=page.getByRole('dialog');
+  for(const text of ['+15 pts','Once per month','Managed by Toki'])await modal.getByText(text,{exact:true}).waitFor();
+  await click(role('Open Toki settings','link'),role('Reconnect Toki'),'toki');
+  await click(role('Points','link'),value,'points');
+}));
+
+test('03 Toki checks report progress, unlinked, drift, partial, failure, success and reconnect without writes',()=>withRules(async({page,role,set,layout})=>{
+  const check=role('Check Toki sync'), toast=page.locator('#feedback.visible');
+  const gate=Promise.withResolvers();
+  await page.route('**/api/admin/points?**scope=toki-sync',async r=>{await gate.promise;await r.fallback();},{times:1});
+  await check.click();
+  try{assert.ok(await role('Checking…').isDisabled());}finally{gate.resolve();}
+  await toast.filter({hasText:'1 not linked'}).waitFor();
+  const result=page.locator('[data-toki-check-result]');
+  await result.filter({hasText:/Last checked.*1 synced.*1 not linked/}).waitFor();
+  await layout();
+  await role('Review issues').click();
+  assert.match(await page.locator(':focus').innerText(),/Not linked/);
+  for(const [state,message] of [['drift','1 out of sync'],['partial','Could not check store activities'],['error','Could not check Toki sync'],['ready','All linked rules are in sync'],['reconnect','Reconnect Toki']]){
+    set(state);await check.click();
+    await toast.filter({hasText:message}).waitFor();
+    await result.filter({hasText:message}).waitFor();
+  }
+}));
+
+test('04 Toki callback and Membership expose previous Shopify coupons with original terms and no new claims',()=>feedbackWorkspace(async({page,role,direct,click,layout})=>{
+  const coupon={id:'legacy',title:'Welcome',externalId:'WELCOME',source:'shopify',asins:[],unlocks:[],
+    enabled:false,shopifyLinked:true,campaignStatus:'active',shopifyDisplay:{codes:['WELCOME'],details:['10% off']}};
+  await page.route('**/api/admin/coupons?*',r=>r.fulfill({json:{source:'shopify',tokiBound:true,canWrite:false,coupons:[coupon,
+    {...coupon,id:'archived',archivedAt:'2026-12-01T00:00:00Z',shopifyDisplay:{codes:['OLD10']}}]}}));
+  await page.route('**/api/admin/coupons/usage?*',r=>r.fulfill({json:{usage:{legacy:{issued:3,used:1}}}}));
+  await direct('settings/integrations/toki?toki_oauth=success',role('Reconnect Toki'),'toki');
+  const link=role('View coupon history','link');
+  await page.getByText(/original terms/).waitFor();
+  await link.waitFor();
+  await page.getByText(/3 membership levels synced/i).waitFor();
+  await page.setViewportSize({width:809,height:780});
+  assert.equal((await link.boundingBox()).y,(await role('View membership levels','link').boundingBox()).y);
+  assert.ok((await link.boundingBox()).y<(await page.locator('.in-toki-credentials').boundingBox()).y);
+  await layout();
+  const tier=page.getByText('Gold',{exact:true}).first();
+  await click(role('View membership levels','link'),tier,'membership');
+  await direct('resources/membership',tier,'membership');
+  await layout();
+  const code=page.getByRole('cell',{name:'WELCOME',exact:true});
+  await click(link,code,'history');
+  await direct('resources/rewards',code,'history');
+  await page.getByText('Closed to new claims').waitFor();
+  await page.getByText('3 / 1',{exact:true}).waitFor();
+  assert.equal(await role('Import from Shopify','link').count(),0);
+  await role('Archived (1)').click();
+  await page.getByRole('cell',{name:'OLD10',exact:true}).waitFor();
+  assert.equal(await role('Restore').count(),0);
+  await role('Back to current coupons').click();await code.waitFor();
+  await layout();
+}));

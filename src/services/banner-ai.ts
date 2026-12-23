@@ -607,7 +607,6 @@ type ReviewFacts = {
   reach: number | null;
   products: boolean;
   asset: boolean;
-  offers: boolean | null;
   overlaps: number;
   placement: boolean;
 };
@@ -636,6 +635,5 @@ export function reviewResults(f: ReviewFacts) {
         " live or scheduled banners overlap these dates. Check priority and the first five positions in For You.",
       true,
     ),
-    ...(f.offers === null ? [] : [check("Offer validity", 2, f.offers, "Choose an offer valid on the launch date.")]),
   ];
 }

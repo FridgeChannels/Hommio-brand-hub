@@ -24,9 +24,19 @@ describe('Eastern workspace time', () => {
     try {
       time.setDisplayZone('America/Los_Angeles');
       expect(time.formatDisplay(instant)).toContain('6:00 AM PDT');
-      expect(time.formatSchedule(instant)).toBe('Jul 1, 2026, 9:00 AM EDT · Your time: Jul 1, 2026, 6:00 AM PDT');
-      expect(time.scheduleLocalTime('2026-03-08T02:30')).toBe('');
-      expect(time.scheduleLocalTime('2026-11-01T01:30', '2026-11-01T06:30:32Z')).toContain('Oct 31, 2026, 11:30 PM PDT');
+      expect(time.formatSchedule(instant)).toBe('Jul 1, 2026, 6:00 AM PDT');
+      expect(time.displayInstant('2026-03-08T02:30')).toBe('');
+      expect(time.displayInstant('2026-11-01T01:30')).toBe('2026-11-01T08:30:00.000Z');
+      expect(time.displayInstant('2026-11-01T01:30', '2026-11-01T09:30:32.523Z')).toBe('2026-11-01T09:30:32.523Z');
+      expect(time.displayInput(instant)).toBe('2026-07-01T06:00');
+      expect(time.displayDay('2026-07-01T04:15:00Z')).toBe('2026-06-30');
+      expect(time.displayDay('2026-07-01')).toBe('2026-07-01');
+      expect(time.displayDay('')).toBe('');
+      time.setDisplayZone('Asia/Kolkata');
+      expect(time.displayInput('2026-07-01T19:30:00Z')).toBe('2026-07-02T01:00');
+      expect(time.displayInstant('2026-07-02T01:00')).toBe('2026-07-01T19:30:00.000Z');
+      expect(time.displayInstant('2026-02-30T01:00')).toBe('');
+      expect(time.displayInstant('2026-07-01T09:00',null,'America/New_York')).toBe('2026-07-01T13:00:00.000Z');
       expect(time.toInstant('2026-07-01T09:00')).toBe('2026-07-01T13:00:00.000Z');
       expect(monthRange(new Date('2026-11-01T01:00:00Z'))).toEqual({
         from:'2026-10-01T04:00:00.000Z',to:'2026-11-01T03:59:59.999Z',
@@ -90,4 +100,17 @@ describe('Eastern workspace time', () => {
       await db.close();
     }
   });
+});
+
+it('keeps personal timestamps and dates on the shared formatter throughout Brand Hub', () => {
+  const ui=(file: string)=>readFileSync('docs/design/brand-hub-v1.1/'+file+'.js','utf8');
+  const pages=['order-record','recipe-editor','community','community-amazon','resources','magnets',
+    'intelligence-profile','card-evidence','card-groups','list-product-demand','coupon-parity','amazon-resources',
+    'points','banner-ai','insights','resource-operations','hub'];
+  for (const name of pages) {
+    expect.soft(ui(name).match(/.{0,24}(?:Eastern Time|Eastern calendar|brand time zone|Brand operating time zone|America\/New_York|timeZone:\s*window\.WorkspaceTime\.zone|new Date\([^)]+\)\.toLocaleString\(\)|ISO date and time with time zone).{0,24}/gi), name).toBeNull();
+  }
+  for(const name of ['resources','magnets','community','community-amazon','coupon-parity','points']){
+    expect.soft(ui(name).includes('.displayDay('),name).toBe(true);
+  }
 });

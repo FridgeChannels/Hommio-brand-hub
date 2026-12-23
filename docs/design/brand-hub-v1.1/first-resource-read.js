@@ -27,7 +27,8 @@
   if (page === '/brand/magnets/campaigns' && query.get('preview') === 'local') return;
   const member = window.brandAccount?.access?.role === 'Member';
   if (path === '/brand/setup-status' && (member || query.has('setup_context'))) return;
-  const channel = window.brandChannel.read();
+  const requested = query.get('channel');
+  const channel = path==='/brand/analytics' && window.brandChannel.valid?.(requested) ? requested : window.brandChannel.read();
   if (path === '/brand/settings/preview') {
     const selection = history.state?.pageState?.recipePreview;
     const selectedRecipe = selection?.channel === channel && selection.customerId === window.brandAccount?.customer?.id
@@ -54,7 +55,7 @@
   if (history.state?.hubChannel && history.state.hubChannel !== channel) return;
   function prefetchReads(urls) {
     const requests = new Map(urls.map(url => [url, fetch(url, {credentials:'same-origin',cache:'no-store',
-      ...(url.startsWith('/api/admin/products?view=catalog')&&{signal:AbortSignal.timeout(8000)}),
+      ...(url.startsWith('/api/admin/products?view=catalog')&&typeof AbortSignal!=='undefined'&&AbortSignal.timeout&&{signal:AbortSignal.timeout(8000)}),
     }).catch(() => null)]));
     window.takeInitialBrandRead = url => {
       const pending = requests.get(url);
@@ -108,7 +109,11 @@
   if (tokiConnection && window.brandAccount?.access?.canWriteConfig !== true) return;
   if (path === '/brand/resources/rewards/import/shopify' && channel !== 'dtc') return;
   const needsConfigAccess = provider === 'klaviyo';
-  if (needsConfigAccess && window.brandAccount) return;
+  if (needsConfigAccess && window.brandAccount) {
+    if (window.brandAccount.access?.canWriteConfig === true)
+      prefetchReads(['/api/brand-config?view=brand-hub-integrations']);
+    return;
+  }
   const recipeId = /^\/brand\/resources\/recipes\/([^/]+)\/edit$/.exec(path)?.[1];
   const dtcIntegrationCards = page === '/brand/settings/integrations' && channel === 'dtc';
   const endpoint = tokiConnection ? '/api/toki/settings' :
@@ -126,16 +131,20 @@
     dtcIntegrationCards ? '/api/admin/setup-status?view=checklist&channel=dtc&scope=preferences' :
     endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + channel + (campaignId?'&id='+campaignId:'') +
     (page === '/brand/setup-status' ? '&readiness=1&progressive=1' : '') +
-    (path === '/brand/magnets/campaigns' ? '&scope=banner-list' : '') + communityScope + (communityLibraryQuery?'&'+communityLibraryQuery:'');
+    (campaignId && query.get('edit')==='1' && !query.has('step') ? '&scope=basic' : '') +
+    (path === '/brand/magnets/campaigns' ? (query.get('manage')==='priority' && window.brandAccount?.access?.canWriteConfig ? '&scope=priority' : '&scope=banner-list') : '') + communityScope + (communityLibraryQuery?'&'+communityLibraryQuery:'');
   if (path === '/brand/analytics') {
     const setup=channel==='dtc' ? endpoints['/brand/setup-status']+'&channel=dtc&readiness=1&progressive=1&scope=dashboard'
       : '/api/admin/integration-status?channel='+channel;
-    prefetchReads(member?[url+'&scope=active-households']:[url+'&scope=active-households',setup]);
+    const filters=new URLSearchParams();
+    for(const key of ['range','from','to'])for(const value of query.getAll(key))filters.append(key,value);
+    const counts=url+(filters.size?'&'+filters:'')+'&scope=active-households';
+    prefetchReads(member?[counts]:[counts,setup]);
     return;
   }
   if (path === '/brand/resources/products') {
     const provider=channel==='amazon'?'amazon':'shopify';
-    prefetchReads([url, '/api/admin/integration-status?provider='+provider+'&channel='+channel]);
+    prefetchReads(window.brandAccount ? [url, '/api/admin/integration-status?provider='+provider+'&channel='+channel] : [url]);
     return;
   }
   if (page === '/brand/resources/quikr') {
@@ -154,6 +163,10 @@
   const detail = embedded && JSON.parse(embedded.textContent);
   embedded?.remove();
   const readUrl = page==='/brand/resources/points' ? url+'&scope='+(query.get('tab')==='redemption'?'redemption':'earning&visible=1') : url;
+  if (page === '/brand/resources/points' && query.get('tab') !== 'redemption') {
+    prefetchReads([readUrl, url+'&scope=toki-activities']);
+    return;
+  }
   const response = detail && detail.detailId===campaignId && detail.channel===channel ? Response.json(detail) :
     fetch(readUrl, { credentials: 'same-origin', cache: 'no-store',
       ...(readUrl.startsWith('/api/admin/coupons/imports?')&&{signal:AbortSignal.timeout(8000)}),

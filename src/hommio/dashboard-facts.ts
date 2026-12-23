@@ -82,6 +82,7 @@ export interface DashboardFacts {
   points: Array<{ points: number; actionKey: string; createdAt: string }>;
   actionReports: Array<{ actionKey: string; reportedAt: string; rewardAmount?: number | null }>;
   tokiConnected: boolean;
+  recipeEngagement?: {tracking:boolean;rows:Array<{title:string;views:number;reads:number;adds:number;rewards:number;points:number|null;missing:number}>}|null;
 }
 
 export interface MetricReading {
@@ -225,12 +226,34 @@ export function readDashboardFacts(input: {
   const opens = named("open_card").filter((event) => event.sn);
   const active = new Set(opens.map((event) => event.sn));
   const openedEvents = new Set(opens.map((event, index) => event.id ?? index)).size;
-  const repurchase = new Set<string>();
-  for (const sn of active) {
-    const claims = events.filter((event) => event.sn === sn && event.name === "claim_coupon");
-    const jumps = events.filter((event) => event.sn === sn && event.name === "outbound_jump");
-    const matched = claims.some((claim) => jumps.some((jump) => jump.occurredAt >= claim.occurredAt));
-    if (matched && sn) repurchase.add(sn);
+  // Long ranges must not scan the event list again for each card or day.
+  const dailyOpens = new Map<string, Set<string>>();
+  for (const { sn, occurredAt } of opens) {
+    if (!sn) continue;
+    const date = dateOf(occurredAt);
+    const cards = dailyOpens.get(date) ?? new Set<string>();
+    cards.add(sn);
+    dailyOpens.set(date, cards);
+  }
+  const claims = named("claim_coupon");
+  const jumps = named("outbound_jump");
+  const firstClaim = new Map<string, string>();
+  const firstVisit = new Map<string, string>();
+  for (const { sn, occurredAt } of claims) {
+    if (!sn || !active.has(sn)) continue;
+    const previous = firstClaim.get(sn);
+    if (!previous || occurredAt < previous) firstClaim.set(sn, occurredAt);
+  }
+  for (const { sn, occurredAt } of jumps) {
+    if (!sn) continue;
+    const claimed = firstClaim.get(sn);
+    const previous = firstVisit.get(sn);
+    if (claimed && occurredAt >= claimed && (!previous || occurredAt < previous)) firstVisit.set(sn, occurredAt);
+  }
+  const dailyVisits = new Map<string, number>();
+  for (const time of firstVisit.values()) {
+    const date = dateOf(time);
+    dailyVisits.set(date, (dailyVisits.get(date) ?? 0) + 1);
   }
   const eventSample = events.some((event) => isSample(event.properties));
   const reportSample = reports.some((report) => report.sample);
@@ -267,23 +290,8 @@ export function readDashboardFacts(input: {
   });
 
   const days = eachDay(from, to);
-  const activeSeries = active.size === 0 ? null : days.map((date) => ({
-    date,
-    value: new Set(opens.filter((event) => dateOf(event.occurredAt) === date).map((event) => event.sn)).size,
-  }));
-  const repurchaseOn = new Map<string, string>();
-  for (const sn of repurchase) {
-    const claims = events.filter((event) => event.sn === sn && event.name === "claim_coupon");
-    const jumpAt = events
-      .filter((event) => event.sn === sn && event.name === "outbound_jump" && claims.some((claim) => event.occurredAt >= claim.occurredAt))
-      .map((event) => event.occurredAt)
-      .sort()[0];
-    if (jumpAt && sn) repurchaseOn.set(sn, dateOf(jumpAt));
-  }
-  const repurchaseSeries = active.size === 0 ? null : days.map((date) => ({
-    date,
-    value: [...repurchaseOn.values()].filter((day) => day === date).length,
-  }));
+  const activeSeries = active.size === 0 ? null : days.map(date => ({ date, value: dailyOpens.get(date)?.size ?? 0 }));
+  const repurchaseSeries = active.size === 0 ? null : days.map(date => ({ date, value: dailyVisits.get(date) ?? 0 }));
 
   const currency = reports[0]?.currency;
   const sameCurrency = reports.every((report) => report.currency === currency);
@@ -295,13 +303,12 @@ export function readDashboardFacts(input: {
   const revenueTotal = sameCurrency && !overlapping ? reports.reduce((sum, report) => sum + report.attributedRevenue, 0) : null;
   const revenueDisplay = reports.length > 0 && currency && revenueTotal !== null ? money(currency, revenueTotal) : null;
   const activeDisplay = active.size > 0 ? String(active.size) : null;
-  const repurchaseDisplay = active.size > 0 ? String(repurchase.size) : null;
-  const rateDisplay = active.size > 0 ? `${Math.round((repurchase.size / active.size) * 100)}%` : null;
+  const repurchaseDisplay = active.size > 0 ? String(firstVisit.size) : null;
+  const rateDisplay = active.size > 0 ? `${Math.round((firstVisit.size / active.size) * 100)}%` : null;
   const checkouts = named("checkout_started").filter(event => event.sn &&
     event.properties.source === "registered_card" && event.properties.entry === "cart");
   const impressions = named("product_impression");
   const clicks = named("recommendation_click");
-  const jumps = named("outbound_jump");
   const searches = named("quikr_search");
   const hits = searches.filter((event) => event.properties.outcome === "hit");
   const misses = searches.filter((event) => event.properties.outcome === "none");
@@ -310,16 +317,15 @@ export function readDashboardFacts(input: {
   const tools = named("tool_use");
   const surveys = named("complete_survey");
   const communityClicks = named("community_product_click");
-  const claims = named("claim_coupon");
   const couponJumps = jumps.filter((event) => event.properties.coupon_id);
   const answers = facts.surveyAnswers.filter((row) => row.channel === channel && inTime(row.createdAt, from, to));
   const posts = facts.posts.filter((row) => row.channel === channel && inTime(row.createdAt, from, to));
   const points = facts.points.filter((row) => inTime(row.createdAt, from, to));
   const reportedActions = facts.actionReports.filter((row) => inTime(row.reportedAt, from, to));
-  const confirmedAmounts = reportedActions.map(row => row.rewardAmount);
-  const tokiPoints = confirmedAmounts.length > 0 && confirmedAmounts.every(amount => typeof amount === "number" && Number.isFinite(amount) && amount >= 0)
-    ? confirmedAmounts.reduce<number>((total, amount) => total + (amount ?? 0), 0)
-    : null;
+  const confirmedAmounts = reportedActions.map(row => row.rewardAmount)
+    .filter((amount):amount is number=>typeof amount==="number" && Number.isFinite(amount) && amount>=0);
+  const missing=reportedActions.length-confirmedAmounts.length;
+  const tokiPoints = missing && !confirmedAmounts.length ? null : confirmedAmounts.reduce((sum,n)=>sum+n,0);
   const actionCounts = groupCounts((facts.tokiConnected ? reportedActions : points).map(({ actionKey }) =>
     earningLabels[actionKey] ?? actionKey));
 
@@ -360,7 +366,8 @@ export function readDashboardFacts(input: {
     points_issued: facts.tokiConnected
       ? tokiPoints === null
         ? { ...activity("points_issued", null, false), state: "no_report", note: "Awaiting Toki ledger" }
-        : activity("points_issued", String(tokiPoints), false)
+        : { ...activity("points_issued", String(tokiPoints), false),
+            note: missing ? `${confirmedAmounts.length} verified · ${missing} awaiting reconciliation` : "Verified by Toki" }
       : activity("points_issued", points.length ? String(points.reduce((sum, row) => sum + row.points, 0)) : null, false),
     points_action_completion: {
       ...activity("points_action_completion", actionCounts.length ? countLine(actionCounts) : null, false),
@@ -386,7 +393,7 @@ export function readDashboardFacts(input: {
   };
 
   const keys = channel === "amazon" ? AMAZON_KEY_LIST : DTC_KEYS;
-  values.repurchase_rate.fraction = { numerator: repurchase.size, denominator: active.size };
+  values.repurchase_rate.fraction = { numerator: firstVisit.size, denominator: active.size };
   if (values.active_household.state === "value") {
     values.active_household.note = "Each magnet that opened is counted once in the period. The line is how many opened on that day.";
   }

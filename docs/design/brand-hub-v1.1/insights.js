@@ -201,10 +201,11 @@
     });
   });
 
-  H.action('in-sort-analytics',button=>{
+  H.action('in-sort-analytics',button=>sortAnalytics(button));
+  function sortAnalytics(button,restore){
     const header=button.closest('th');
     const index=header.cellIndex;
-    const direction=header.getAttribute('aria-sort')==='descending'?'ascending':'descending';
+    const direction=restore||(header.getAttribute('aria-sort')==='descending'?'ascending':'descending');
     const table=button.closest('table');
     table.querySelector('th[aria-sort]')?.removeAttribute('aria-sort');
     header.setAttribute('aria-sort',direction);
@@ -218,10 +219,11 @@
       return direction==='ascending'?order:-order;
     });
     table.tBodies[0].append(...rows);
-  });
+    report?.sorts.set(table.getAttribute('aria-label'),{index,direction});
+  }
 
   H.analyticsTable=(label,columns,rows,sortIndex)=>'<div class="table-scroll in-analytics-table" role="region" tabindex="0" aria-label="'+h(label)+'">'+
-    '<table class="data-table"><thead><tr>'+columns.map(([title,description,numeric,sortable=true],index)=>
+    '<table class="data-table" aria-label="'+h(label)+'"><thead><tr>'+columns.map(([title,description,numeric,sortable=true],index)=>
       H.columnHeader(title,description,{
         'data-numeric':Boolean(numeric),'aria-sort':index===sortIndex?'descending':undefined,
         content:sortable?'<button type="button" class="in-sort-trigger" data-do="in-sort-analytics">'+h(title)+'<span aria-hidden="true"></span></button>':h(title)
@@ -397,6 +399,10 @@
     };
     const issued=readings.find(reading=>reading.key==='points_issued');
     if(issued?.state==='no_report')views.points_issued.note='';
+    else if(issued?.display!=null && issued.note!=='Counted from Hommio activity.') {
+      views.points_issued.unit='pts';
+      views.points_issued.note=issued.note;
+    }
     const impressions=Number(readings.find(reading=>reading.key==='product_impressions')?.display);
     const clicks=Number(readings.find(reading=>reading.key==='recommendation_clicks')?.display);
     if(impressions>0 && Number.isFinite(clicks))views.recommendation_clicks.note=ratioText(clicks,impressions)+' recommendation CTR';
@@ -432,61 +438,253 @@
         (panels.length?'<div class="in-analytics-panels">'+panels.map(metric=>card(metric,'detail')).join('')+'</div>':'')+'</section>';
     }).join('');
   }
-  let liveAnalytics;
-  let analyticsError='';
   const analyticsPath=base+'/analytics';
+  const liveRanges=new Map([
+    ['month','This month'],['today','Today'],['yesterday','Yesterday'],['7','Last 7 days'],
+    ['30','Last 30 days'],['90','Last 90 days'],['last-month','Last month'],['custom','Custom dates']
+  ]);
+  let report;
+  function currentReport(){
+    const filters=new URLSearchParams();
+    for(const key of ['range','from','to'])for(const value of H.ctx.query.getAll(key))filters.append(key,value);
+    const url='/api/admin/dashboard-metrics?view=live-overview&channel='+channel()+(filters.size?'&'+filters:'');
+    const owner=window.brandAccount?.customer?.id;
+    if(report?.url!==url||report.owner!==owner){
+      report={url,owner,filters,range:filters.get('range')??'month',sorts:new Map()};
+    }
+    return report;
+  }
   async function readAnalytics(url){
     const early=window.takeInitialBrandRead?.(url);
     const response=(early&&await early)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
     if(response.status===401)throw new Error('Sign in to view Analytics.');
+    if(response.status===400)throw new Error('Choose valid dates, up to 366 days through today.');
     if(!response.ok)throw new Error(H.loadError('analytics'));
     return response.json();
   }
-  H.action('in-retry-analytics',()=>{liveAnalytics=undefined;analyticsError='';H.render();});
-  H.afterRender(()=>{
-    if(H.ctx.path!==analyticsPath&&!H.ctx.path.startsWith(analyticsPath+'/')){
-      liveAnalytics=undefined;
-      analyticsError='';
-      return;
-    }
-    const pending=document.getElementById('in-analytics-pending');
-    if(!pending)return;
-    const url='/api/admin/dashboard-metrics?view=live-overview&channel='+encodeURIComponent(channel());
-    (async()=>{
-      const first=await readAnalytics(url+'&scope=active-households');
-      if(!pending.isConnected)return;
-      const {activeHouseholds,totalCardOpens,channel:selected}=first;
-      if(selected===channel()){
-        for(const [key,value] of [['active_household',activeHouseholds],['total_card_opens',totalCardOpens]]){
-          if(!Number.isSafeInteger(value)||value<0)continue;
-          const placeholder=document.querySelector('[data-analyse-metric="'+key+'"] .in-value-skeleton');
-          if(placeholder)placeholder.outerHTML='<div class="in-metric-value"><strong>'+h(count(value))+'</strong></div>';
+  async function loadReport(state){
+    if(state.busy)return;
+    state.busy=true;
+    try{
+      let first;
+      if(!state.data){
+        first=await readAnalytics(state.url+'&scope=active-households');
+        if(state!==report)return;
+        if(first?.channel===channel()){
+          for(const [key,value] of [['active_household',first.activeHouseholds],['total_card_opens',first.totalCardOpens]]){
+            if(!Number.isSafeInteger(value)||value<0)continue;
+            const placeholder=document.querySelector('[data-analyse-metric="'+key+'"] .in-value-skeleton');
+            if(placeholder)placeholder.outerHTML='<div class="in-metric-value"><strong>'+h(count(value))+'</strong></div>';
+          }
         }
       }
-      // Servers without a separate count return the whole report on the first read.
-      const payload=Array.isArray(first.readings)?first:await readAnalytics(url);
-      if(!pending.isConnected)return;
-      liveAnalytics=payload;
-      H.render();
-    })().catch(err=>{if(pending.isConnected){analyticsError=err.message.startsWith('Sign in')?err.message:H.loadError('analytics');H.render();}});
+      // Some servers return a full report even for the opening count.
+      const data=Array.isArray(first?.readings)?first:await readAnalytics(state.url);
+      if(state!==report)return;
+      if(!Array.isArray(data.readings)||(data.channel&&data.channel!==channel()))throw new Error();
+      if(state.data)H.toast('Analytics refreshed.',channelName()+' · '+liveRanges.get(state.range));
+      state.data=data;
+      state.refreshed=new Date();
+    }catch(err){
+      state.error=/^(Sign in|Choose valid)/.test(err.message)?err.message:
+        state.data?'Couldn’t refresh Analytics. Showing the last successful report.':H.loadError('analytics');
+    }finally{
+      state.busy=false;
+      if(state===report)H.render();
+    }
+  }
+  function refreshReport(){
+    if(!report||report.busy)return;
+    report.error='';
+    loadReport(report);
+    H.render();
+  }
+  H.action('in-refresh-analytics',refreshReport);
+  H.action('in-retry-analytics',refreshReport);
+
+  function applyRange(range,from,to){
+    const query=new URLSearchParams(H.ctx.query);
+    for(const key of ['range','from','to'])query.delete(key);
+    if(range!=='month')query.set('range',range);
+    if(range==='custom'){query.set('from',from);query.set('to',to);}
+    report.draft=null;
+    H.go(H.ctx.path+(query.size?'?'+query:''));
+  }
+  H.action('in-live-range',select=>{
+    if(select.value!=='custom')return applyRange(select.value);
+    report.draft={from:'',to:''};
+    H.render();
+    document.querySelector('#in-live-filters [name="from"]').focus({preventScroll:true});
   });
-  const accountGuidance='<div data-account-guidance hidden></div>';
-  function liveAnalyticsPage() {
-    const intro=H.head({title:'Analytics'});
+  H.afterRender(()=>{
+    const form=document.getElementById('in-live-filters');
+    if(!form){report=undefined;return;}
+    const {from,to}=form.elements;
+    const validate=()=>{
+      to.min=from.value;
+      const limit=from.value&&window.WorkspaceTime.addDays(from.value,365);
+      to.setCustomValidity(limit&&to.value>limit?'Choose up to 366 days.':'');
+    };
+    validate();
+    form.addEventListener('input',event=>{
+      if(event.target.type!=='date')return;
+      validate();
+      report.draft={from:from.value,to:to.value};
+      form.querySelectorAll('[data-do]').forEach(button=>button.disabled=true);
+    });
+    form.addEventListener('submit',event=>{
+      event.preventDefault();
+      applyRange('custom',from.value,to.value);
+    });
+    for(const table of document.querySelectorAll('.in-analytics-table table')){
+      const sort=report.sorts.get(table.getAttribute('aria-label'));
+      const button=sort&&table.tHead.rows[0].cells[sort.index]?.querySelector('.in-sort-trigger');
+      if(button)sortAnalytics(button,sort.direction);
+    }
+    if(!report.data&&!report.error)loadReport(report);
+  });
+
+  function csvCell(value){
+    const text=String(value??'');
+    const safe=typeof value==='string'&&/^\s*[=+@-]/.test(text)?"'"+text:text;
+    return '"'+safe.replaceAll('"','""')+'"';
+  }
+  function analyticsCsv(data,context){
+    const rows=[['Brand','Channel','From','To','Last refreshed (your time)','Section','Date','Item','Metric','Value','Note']];
+    const add=(section,item,metric,value,note='',date='')=>rows.push([...context,section,date,item,metric,value,note]);
+    const numeric=text=>/^[\d,]+$/.test(text)?text.replaceAll(',',''):text;
+    const series=new Map(data.readings.map(reading=>[reading.key,reading.series]));
+    if(data.search)series.set('search_volume',data.search.series);
+    if(data.survey)series.set('survey_completion',data.survey.series);
+    if(data.points)series.set('points_issued',data.points.series);
+    // Use the rendered metric set and table order. Daily values come from the same unrounded response.
+    const root=document.querySelector('.in-report');
+    for(const card of root.querySelectorAll('[data-analyse-metric]')){
+      const section=card.closest('.in-metric-board').getAttribute('aria-label');
+      const metric=card.querySelector('h3').textContent;
+      const value=card.querySelector('.in-metric-value strong')?.textContent;
+      const status=card.querySelector('.in-metric-status')?.textContent;
+      const note=card.querySelector('.in-metric-note')?.textContent;
+      if(value!=null||status)add(section,'',metric,numeric(value),status||note);
+      for(const point of series.get(card.dataset.analyseMetric)||[]){
+        add('Daily trends','',metric,point.value,'',point.date);
+      }
+      if(!card.querySelector('.in-full-list table')){
+        for(const bar of card.querySelectorAll('.in-rank-bars li')){
+          add(section,bar.firstElementChild.textContent,metric,bar.querySelector('meter').value);
+        }
+      }
+      for(const stage of card.querySelectorAll('.in-coupon-stages div')){
+        add(section,metric,stage.querySelector('dt').textContent,numeric(stage.querySelector('dd').textContent));
+      }
+    }
+    if(data.partialReports)add('Overview','','Excluded partial reports',data.partialReports,'Outside selected dates');
+    for(const row of data.reports||[]){
+      add('Attribution',row.source,'Revenue',row.revenue,row.currency+' · '+row.start+' – '+row.end);
+    }
+    for(const table of root.querySelectorAll('.in-analytics-table table')){
+      const section=table.getAttribute('aria-label');
+      const labels=Array.from(table.tHead.rows[0].cells,cell=>cell.getAttribute('aria-label'));
+      for(const row of table.tBodies[0].rows){
+        const [name,...cells]=row.cells;
+        cells.forEach((cell,index)=>{
+          const text=cell.textContent;
+          const value=cell.hasAttribute('data-numeric')?numeric(text):text;
+          add(section,name.textContent,labels[index+1],value==='—'?'':value,value==='—'?'Unavailable':'');
+        });
+      }
+    }
+    for(const card of root.querySelectorAll('[data-community-metric]')){
+      add('Community','',card.querySelector('span').textContent,numeric(card.querySelector('strong').textContent));
+    }
+    for(const bar of root.querySelectorAll('.community-product-bar')){
+      add('Community',bar.querySelector('span').textContent,'Product clicks',bar.querySelector('meter').value);
+    }
+    if(!data.community?.enabled)add('Community','','Status','',data.community?'Community is off':'Unavailable');
+    return '\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n');
+  }
+  H.action('in-export-csv',()=>{
+    if(!report?.data||report.busy||report.draft)return;
+    const {data}=report;
+    const brand=window.brandAccount?.customer?.nickname||'Brand';
     const time=window.WorkspaceTime;
-    const period=liveAnalytics?.from&&liveAnalytics?.to ? ' · '+dateSpan(time.day(liveAnalytics.from),time.day(liveAnalytics.to))+
-      ' '+time.abbreviations(liveAnalytics.from,liveAnalytics.to):'';
-    const source='<p class="in-attribution">'+channelName()+' · This month'+h(period)+' · Brand time ('+h(time.zone)+')</p>';
-    const pending=!liveAnalytics&&!analyticsError;
+    const from=time.day(data.from),to=time.day(data.to);
+    const csv=analyticsCsv(data,[brand,channelName(),from,to,time.formatDisplay(report.refreshed)]);
+    const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    const link=document.createElement('a');
+    link.href=url;
+    link.download=brand.replace(/[\\/:*?"<>|]/g,'_')+'_Analytics_'+channel().toUpperCase()+'_'+from+'_'+to+'.csv';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  });
+
+  function liveToolbar(state,pending){
+    const {range,filters,draft,busy,refreshed,data}=state;
+    const selected=draft?'custom':range;
+    const time=window.WorkspaceTime;
+    const today=time.day(Date.now());
+    const dateInput=(name,label)=>'<label class="in-field"><span>'+label+'</span><input type="date" name="'+name+
+      '" required max="'+today+'" value="'+h(draft?.[name]??filters.get(name)??'')+'"></label>';
+    const disabled=!!(draft||busy||pending);
+    const period=data?.from&&data?.to ? ' · '+dateSpan(time.day(data.from),time.day(data.to)):'';
+    return '<div class="in-live-controls"><form id="in-live-filters" class="in-report-filters" aria-label="Analytics filters">'+
+      '<label class="in-field"><span>Date range</span><select data-change="in-live-range">'+
+      [...liveRanges].map(([value,label])=>'<option value="'+value+'"'+(value===selected?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
+      '<fieldset aria-label="Custom dates"'+(selected==='custom'?'':' hidden disabled')+'>'+
+      dateInput('from','Start date')+dateInput('to','End date')+'<button class="btn primary" type="submit">Apply</button></fieldset>'+
+      '<div class="in-filter-actions">'+H.button(busy&&data?'Refreshing…':'Refresh','in-refresh-analytics',{variant:'secondary',attrs:{disabled}})+
+      H.button('Export CSV','in-export-csv',{variant:'secondary',attrs:{disabled:disabled||!data?.from||!data?.to}})+'</div></form>'+
+      '<div class="in-live-meta"><p class="in-attribution">'+channelName()+' · '+(liveRanges.get(range)||'Invalid range')+h(period)+
+      (selected==='custom'?' · Up to 366 days':'')+'</p>'+
+      '<span role="status">'+(refreshed?'Last refreshed '+h(time.formatDisplay(refreshed)):'')+'</span></div></div>';
+  }
+  const accountGuidance='<div data-account-guidance hidden></div>';
+  function recipePanel(data) {
+    if(channel()!=='dtc' || data===undefined)return '';
+    const start='<section class="in-metric-board" aria-label="Recipe engagement"><h2>Recipe engagement</h2>';
+    if(!Array.isArray(data?.rows))return start+'<div class="in-load-error" role="alert">Couldn’t load recipe engagement. '+
+      H.button('Try again','in-retry-analytics')+'</div></section>';
+    const {rows,tracking}=data;
+    const total=field=>rows.reduce((sum,row)=>sum+(row[field]??0),0);
+    const percent=(reads,views)=>views?count(Math.round(1000*reads/views)/10)+'%':'—';
+    const summary=[['Recipe views',tracking?count(total('views')):'—'],
+      ['Qualified reads',tracking?count(total('reads')):'—'],
+      ['Read rate',tracking?percent(total('reads'),total('views')):'—'],
+      ['Add to list',count(total('adds'))]];
+    const grid='<div class="in-metric-grid">'+summary.map(([label,value])=>
+      '<article class="panel in-metric-card"><div class="in-metric-heading"><h3>'+label+'</h3></div>'+
+      '<div class="in-metric-value"><strong>'+value+'</strong></div></article>').join('')+'</div>';
+    const columns=[
+      ['Recipe','Published recipe title.',false],['Views','Recipe detail views with tracking enabled.',true],
+      ['5s reads','Views with five consecutive seconds in the foreground.',true],
+      ['Read rate','Qualified reads divided by views.',true],['Add to list','Saved batches with new ingredients from this recipe.',true],
+      ['Rewards','Confirmed reading rewards, excluding shopping list points.',true],
+      ['Points issued','Verified points for reading this recipe.',true]];
+    const table=H.analyticsTable('Recipe performance',columns,rows.map(r=>[
+      r.title,tracking?r.views:null,tracking?r.reads:null,
+      tracking&&r.views?{value:percent(r.reads,r.views),sort:r.reads/r.views}:null,
+      r.adds,r.rewards,r.missing?{value:r.points==null?'Pending':count(r.points)+' verified',sort:r.points}:r.points]));
+    const note=tracking?'Read rate counts views lasting at least 5 seconds. Repeat reads count even when no points are earned.':
+      'Recipe view tracking is off. Views and reading time are unavailable.';
+    return start+grid+'<p class="in-report-info">'+note+'</p>'+
+      (rows.length?table:'<p>No recipes in this period.</p>')+'</section>';
+  }
+
+  function liveAnalyticsPage() {
+    const state=currentReport();
+    const {data,error,range}=state;
+    const period=range==='month'?'this month':'in the selected period';
+    const pending=!data&&!error;
     const status=pending?'<span id="in-analytics-pending" role="status">Loading Analytics…</span>':
-      analyticsError?'<div class="in-load-error" role="alert"><span>'+h(analyticsError)+'</span> '+H.button('Try again','in-retry-analytics')+'</div>':'';
-    const sections=analyticsBoards(metricViews(liveAnalytics),liveAnalytics?H.renderLiveCommunityAnalytics(liveAnalytics.community):'',{pending,error:analyticsError});
-    const active=liveAnalytics?.readings?.find(reading=>reading.key==='active_household');
+      error?'<div class="in-load-error" role="alert"><span>'+h(error)+'</span> '+H.button('Try again','in-retry-analytics')+'</div>':'';
+    const sections=analyticsBoards(metricViews(data),data?H.renderLiveCommunityAnalytics(data.community,period):'',{pending,error:error&&!data});
+    const active=data?.readings.find(reading=>reading.key==='active_household');
     const guidance=active&&String(active.display)==='0'?
-      H.guide('No cards opened this month. Preview what customers will see on their cards.',H.link('Preview','/brand/settings/preview')):'';
+      H.guide('No cards opened '+period+'. Preview what customers will see on their cards.',H.link('Preview','/brand/settings/preview')):'';
     const canSetup=H.allowed('/brand/setup-status');
-    return intro+(channel()==='dtc'||!canSetup?'':accountGuidance)+'<div class="stack in-report">'+(H.setup?.dashboard()||'')+source+status+
-      (guidance?'<div data-analytics-suggestions'+(canSetup?' hidden':'')+'>'+guidance+'</div>':'')+sections+'</div>';
+    return H.head({title:'Analytics'})+(channel()==='dtc'||!canSetup?'':accountGuidance)+'<div class="stack in-report">'+(H.setup?.dashboard()||'')+
+      liveToolbar(state,pending)+status+(data?.partialReports?'<p class="in-report-info">Attributed revenue excludes partial reports that extend beyond these dates.</p>':'')+
+      (guidance?'<div data-analytics-suggestions'+(canSetup?' hidden':'')+'>'+guidance+'</div>' :'')+sections+recipePanel(data?.recipeEngagement)+'</div>';
   }
 
   const dateRanges = new Map([
@@ -712,7 +910,7 @@
     const catalog=live&&p.id==='amazon'?'<div class="in-sync"><span>Selling account setup</span><strong data-integration-config="amazon">—</strong></div>':'';
     const heading='<h2>'+h(p.name)+'</h2>';
     const inlineHeading=live||Boolean(name);
-    const title=live?'<div class="in-provider-name">'+heading+'<small class="in-provider-last-sync">Last sync <span data-integration-sync>—</span></small></div>':heading;
+    const title=live?'<div class="in-provider-name">'+heading+'<small class="in-provider-last-sync"><span data-sync-label>Last sync</span> <span data-integration-sync>—</span></small></div>':heading;
     const health=live&&channel()==='dtc'?'<p class="small muted" data-sync-health hidden></p>':'';
     const cardIdentity=inlineHeading?identity(title):logo;
     const status=live?integrationProviderStatus(muted,actions):'<span>'+muted+'</span>';
@@ -728,7 +926,23 @@
   }
   H.showSyncTime=(root,value)=>{
     const field=root.querySelector('[data-integration-sync]');
-    if(field)field.textContent=value&&Number.isFinite(Date.parse(value))?window.WorkspaceTime.formatDisplay(new Date(value)):'—';
+    if(!field)return;
+    const known=value&&Number.isFinite(Date.parse(value));
+    field.textContent=known?window.WorkspaceTime.formatDisplay(new Date(value)):'—';
+    const label=root.querySelector('[data-sync-label]');
+    if(label&&root.dataset.integrationId==='shopify')label.textContent=known?'Last product sync':'Last sync';
+  };
+  H.showProductSync=async root=>{
+    const field=root.querySelector('[data-integration-sync]');
+    if(!field||channel()!=='dtc')return;
+    try{
+      const response=await fetch('/api/admin/products?view=daily-sync&channel=dtc',{credentials:'same-origin',cache:'no-store'});
+      if(!response.ok)throw Error();
+      const {dailySyncNotice}=await response.json();
+      if(field.isConnected)H.showSyncTime(root,dailySyncNotice?.finishedAt);
+    }catch{
+      if(field.isConnected)field.title='Could not read the last product sync. Reload to try again.';
+    }
   };
   const segmentHealth={
     pending:'Waiting for first segment sync',running:'Syncing segments',ready:'Segments synced',
@@ -793,6 +1007,7 @@
         const attention=['authorization','shop_mismatch','retry'].includes(fact.syncStatus);
         status.innerHTML=(attention?H.badge('Needs attention'):connectionBadge(checkingShop?'loading':fact.status))+feedback;
         H.showSyncTime(target,fact.syncedAt);
+        if(id==='shopify'&&fact.status==='connected'&&!fact.syncedAt)void H.showProductSync(target);
         const health=target.querySelector('[data-sync-health]');
         if(health){
           health.textContent=id==='klaviyo'?segmentHealth[fact.syncStatus]||'':
@@ -886,18 +1101,15 @@
     const facts=(body,example)=>'<dl class="in-facts">'+body+(live?settingsFact('Last sync','—',' data-integration-sync'):'')+'</dl>'+(live?'':mockTag(example));
     if(live&&['shopify','klaviyo'].includes(p.id)){
       const configSection=(title,desc,body,attrs='')=>'<section class="in-config-section"'+attrs+'><header><h2>'+H.providerText(title)+'</h2><div class="in-config-desc">'+desc+'</div></header>'+body+'</section>';
-      const fallback=(label)=>'<dl class="in-facts" data-config-status hidden>'+statusFact('Authorization')+configFact(label)+'</dl>';
+      const fallback=(label)=>'<dl class="in-facts" data-config-status hidden>'+statusFact('Authorization')+configFact(label)+(p.id==='shopify'?settingsFact('Last product sync','—',' data-integration-sync'):'')+'</dl>';
       const attrs=providerAttrs+' data-config-status-fallback';
       if(p.id==='shopify'){
         sections=configSection('Step 1 Authorization','Connect your store via Admin OAuth. Hommio uses this to manage coupons.',
           fallback('Shop')+editor('shopify'),attrs+(fromQuikr?' data-domain-entry':''))+
-          configSection('Step 2 Customer Account API',H.providerText('Consumer sign-in uses a separate authorization. In Shopify Admin, go to Sales channels → Headless → Customer Account API settings and copy the UUID-format Client ID and Secret. Add each callback your cards use to the allowed callback URLs.'),editor('customer'))+
+          configSection('Step 2 Customer Account API',H.providerText('Required for cardholder sign-in. Enable customer accounts in Shopify, then open Sales channels → Headless → your storefront → Customer Account API. Register the callback URL, save the credentials here and test sign-in.'),editor('customer'))+
           trackingPanel();
       }else{
-        const scopes='<ul><li><code>accounts:read</code> — Required. Used to retrieve the authorized account and account name.</li>'+
-          '<li><code>profiles:read</code> — Required. Used to predict the next order time and check which segments a user belongs to.</li>'+
-          '<li><code>segments:read</code> — Required. Used to retrieve the segments list.</li></ul>';
-        sections=configSection('Klaviyo OAuth','Authorize Hommio to access these scopes:'+scopes,
+        sections=configSection('Klaviyo OAuth','Connect your account to sync segments and audience attributes.',
           fallback('Account')+editor('klaviyo'),attrs);
       }
       return H.head({crumb:'Settings / Integrations',title:p.name+' settings',desc:'Manage this provider’s connection and capabilities.',back})+
@@ -932,7 +1144,7 @@
             <p>The Toki consent screen requests <code>api:read</code> and <code>api:write</code>. After changing permissions in Toki, select <strong>Reconnect Toki</strong> here to refresh the connection.</p>
           </section>
         </section>`:'';
-        sections=live?credentialsGuide+H.tokiConnectionCard():section('Loyalty API key',
+        sections=live?'<div data-toki-return hidden></div>'+credentialsGuide+H.tokiConnectionCard():section('Loyalty API key',
           '<p>Hommio uses the merchant key to look up signed-in customers’ tiers and balances, award eligible points, and sync redemption options and their points costs.</p>'+
           facts(statusFact('Connection'),'Sample loyalty connection.')+credentialsGuide+editor('toki'),'',providerAttrs);
         break;
@@ -970,9 +1182,8 @@
     return '<section class="in-time-preference" aria-label="Time zone"><h3>Time zone</h3>'+
       '<div class="grid-2"><label class="field"><span>Display time zone</span><select data-change="in-time-zone">'+
       option('auto','Auto (device time zone)')+zones.map(zone=>option(zone,zone.replaceAll('_',' '))).join('')+'</select></label>'+
-      '<dl class="in-facts"><div><dt>Brand operating time zone</dt><dd>'+h(time.zone)+' (Eastern Time)</dd></div></dl></div>'+
-      '<p class="muted small">Current display time zone: <strong data-current-display-zone>'+h(time.displayZone())+'</strong>. '+
-      'Your preference is saved for this account in this browser. Campaign schedules, daily limits and reports use brand time.</p>'+
+      '<dl class="in-facts"><div><dt>Your time</dt><dd data-current-display-zone>'+h(time.displayZone())+'</dd></div></dl></div>'+
+      '<p class="muted small">Your time zone is saved for this account in this browser.</p>'+
       '<p class="ui-notice error" role="alert" data-time-zone-error hidden>Could not save your time zone. Try again.</p></section>';
   }
   H.action('in-time-zone',select=>{

@@ -6,12 +6,14 @@ import { createHash } from "node:crypto";
 // tenant checks, callback, session lookup and sign-out run through the real handlers.
 const simRpc = vi.hoisted(()=>vi.fn())
 const rows = vi.hoisted(() => ({
+  customer_shopify_config: [] as Record<string, any>[],
   hommio_device_session: [] as Record<string, any>[],
   hommio_device_oauth: [] as Record<string, any>[],
 }));
 const shop = vi.hoisted(() => ({
   customer_id: 1,
   shop_domain: "first.myshopify.com",
+  status:"active",customer_account_revision:"v1",customer_account_type:"public",
   shopify_customer_account_client_id: "app",
 }));
 const refreshKlaviyo = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<void>>());
@@ -29,11 +31,13 @@ vi.mock("../../src/clients/supabase.client.js", () => ({
     },
     from: (table: keyof typeof rows) => {
       const filters: ((row: Record<string, any>) => boolean)[] = [];
+      let patch = {};
       let deletion = false;
       function execute() {
         const matches = rows[table].filter((r) => filters.every((f) => f(r)));
         if (deletion)
           rows[table] = rows[table].filter((r) => !matches.includes(r));
+        matches.forEach(row=>Object.assign(row,patch));
         return matches;
       }
       const q = {
@@ -41,6 +45,7 @@ vi.mock("../../src/clients/supabase.client.js", () => ({
           rows[table].push(r);
           return { error: null };
         },
+        update: (data: object) => {patch=data; return q;},
         delete: () => {
           deletion = true;
           return q;
@@ -87,7 +92,7 @@ vi.mock("../../src/shopify/customer-account.api.js", async (original) => ({
     access_token: "token-" + code,
   }),
   fetchShopifyCustomerProfile: (_: string, token: string) => ({
-    id: token,
+    id: token === "token-bad-profile" ? "" : token,
     email: token.slice(6) + "@example.test",
   }),
 }));
@@ -158,6 +163,39 @@ describe("Shopify connection on one browser and one registered card", () => {
     rows.hommio_device_session = [];
     refreshKlaviyo.mockReset().mockResolvedValue(undefined);
     vi.stubEnv("HOMMIO_CONSUMER_ORIGIN", "https://consumer.example");
+  });
+  it("consumes an admin test once and verifies only the same revision without a session or loyalty effects",async()=>{
+    const callback="https://consumer.example/api/consumer/shopify/callback";
+    rows.customer_shopify_config=[{...shop}];
+    for (const scenario of ["cancel","stale","failed","valid"]) {
+      const ticket=scenario.padEnd(43,"x");
+      rows.hommio_device_oauth.push({state_hash:createHash("sha256").update("setup:"+ticket).digest("hex"),
+        sn:card.sn,customer_id:1,shop_domain:shop.shop_domain,setup_revision:"v1",setup_callback_url:callback,
+        expires_at:new Date(Date.now()+60000).toISOString()});
+      const {res,result}=response();
+      await cardAccount(request(),res,card,"connect",undefined,ticket);
+      const retry=response();
+      await cardAccount(request(),retry.res,card,"connect",undefined,ticket);
+      expect(retry.result.status).toBe(400);
+      const state=new URL(result.location()).searchParams.get("state")!;
+      if(scenario==="stale")shop.customer_account_revision="v2";
+      const reply=await complete(state,result.cookies()[0]!,scenario==="cancel"?"":scenario==="failed"?"bad-profile":"alice");
+      shop.customer_account_revision="v1";
+      expect((await complete(state,result.cookies()[0]!,"replay")).status).toBe(400);
+      expect(reply.body).not.toContain("alice");
+      if (scenario==="failed") {
+        expect(reply.status).toBe(400);
+        expect(rows.customer_shopify_config[0]!.customer_account_failed_at).toBeTruthy();
+      }
+      if (scenario==="valid") {
+        expect(reply.status).toBe(200);
+        expect(rows.customer_shopify_config[0]!.customer_account_failed_at).toBeNull();
+        expect(rows.customer_shopify_config[0]!.customer_account_verified_callback).toBe(callback);
+      }
+      expect(Boolean(rows.customer_shopify_config[0]!.customer_account_verified_at)).toBe(scenario==="valid");
+      expect(rows.hommio_device_session).toHaveLength(0);
+      expect(refreshKlaviyo).not.toHaveBeenCalled();
+    }
   });
   it("requires the browser that started OAuth, consumes state once, and separates two accounts and logout", async () => {
     const a = await start(),

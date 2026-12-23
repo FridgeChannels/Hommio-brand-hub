@@ -148,7 +148,7 @@
     const action = hosted ? '' : row.state === 'hidden' ? button('恢复显示','community-show',{'data-id':row.id}) : button('不展示','community-hide',{'data-id':row.id});
     return '<article class="community-card amazon-review" data-community-card="'+h(row.id)+'" data-product="'+h(hosted?liveProductKey(row):row.product)+'">'+
       '<div class="amazon-review-top"><span class="amazon-review-source" role="img" aria-label="Amazon">'+logo+'</span>'+action+'</div>'+starRating(row)+
-      '<h2>'+h(row.name)+'</h2><div class="amazon-review-byline"><strong>'+h(row.author || '—')+'</strong><time>'+h(window.WorkspaceTime.day(row.postedAt))+'</time></div>'+
+      '<h2>'+h(row.name)+'</h2><div class="amazon-review-byline"><strong>'+h(row.author || '—')+'</strong><time>'+h(window.WorkspaceTime.displayDay(row.postedAt))+'</time></div>'+
       (!hosted&&row.verifiedPurchase?'<span class="amazon-verified">Verified Purchase · mockdata</span>':'')+'<p class="amazon-review-text">'+h(row.content)+'</p>'+reviewMedia(row)+
       button('Read review','community-detail',{'data-id':row.id})+productBlock(row)+'</article>';
   }
@@ -224,7 +224,7 @@
   }
   function detail(row) {
     const original=hosted?liveLink(row.url):safeAmazonUrl(row.url);
-    H.drawer(row.name,'<div class="community-detail amazon-review-detail"><section><h3>Original Review</h3>'+starRating(row)+'<h3>'+h(row.name)+'</h3><p>'+h(row.author || '—')+' · '+h(window.WorkspaceTime.day(row.postedAt))+'</p><p>'+h(row.content)+'</p>'+reviewMedia(row,false)+(original?'<a href="'+h(original)+'" target="_blank" rel="noopener noreferrer">Original review ↗</a>':'')+'</section>'+productBlock(row)+(hosted?'':'<p>Mockdata review · This is a demo, not a collected Amazon review.</p>')+'</div>',
+    H.drawer(row.name,'<div class="community-detail amazon-review-detail"><section><h3>Original Review</h3>'+starRating(row)+'<h3>'+h(row.name)+'</h3><p>'+h(row.author || '—')+' · '+h(window.WorkspaceTime.displayDay(row.postedAt))+'</p><p>'+h(row.content)+'</p>'+reviewMedia(row,false)+(original?'<a href="'+h(original)+'" target="_blank" rel="noopener noreferrer">Original review ↗</a>':'')+'</section>'+productBlock(row)+(hosted?'':'<p>Mockdata review · This is a demo, not a collected Amazon review.</p>')+'</div>',
       hosted&&H.ctx.query.has('detail') ? button('Back to '+H.communityLabel,'res-clear-detail') : '');
   }
   const liveProductKey = row => String(row.productId || row.productUrl || row.productTitle || '');

@@ -164,3 +164,54 @@ export async function findCompletion(config:TokiConfig,shop:string,event:Activit
   } while(after);
   return null;
 }
+
+type StoreActivity = {
+  id:string; status:string;
+  configuration:Activity["configuration"] & { display: {name:string} };
+};
+
+// Comparison only. Never return a write target or claim an external activity by name.
+export async function readStoreActivities(config:TokiConfig,shop:string,linked:Set<string>,fetcher:Fetcher=fetch) {
+  const query = `query HommioStoreActivities($after:String) {
+    shop { domain }
+    activities(types:[NON_INTEGRATION_CUSTOM],first:100,after:$after) {
+      nodes { id status configuration { alias display { name }
+        limits { completionsLimit { __typename ... on TokiCompletionsLimitFixed {amount}
+          ... on TokiCompletionsLimitPerDay {amount}
+          ... on TokiCompletionsLimitPerMonth {amount resetType dayOfMonth} } }
+        configuration { ... on TokiActivityNonIntegrationCustomCase {
+          rewards { configuration { ... on TokiFixedReward {amount storeCreditId} } }
+        } }
+      } }
+      pageInfo { hasNextPage endCursor }
+    }
+  }`;
+  const seen=new Set<string>();
+  const activities:{name:string;points:number;limit:string}[]=[];
+  let after:string|null=null;
+  let credit:Promise<string|null>|undefined;
+  do {
+    const page:{shop:{domain:string};activities:{nodes:StoreActivity[];pageInfo:PageInfo}} =
+      await tokiManage(config,shop,query,{after},fetcher);
+    verifyShop(page.shop,shop);
+    for (const row of page.activities.nodes) {
+      const cfg=row.configuration;
+      if (linked.has(row.id) || row.status!=="active" || !/^hommio[a-f0-9]{32}$/i.test(cfg.alias??"")) continue;
+      const rewards=cfg.configuration.rewards;
+      if (rewards?.length!==1) continue;
+      const reward=rewards[0]!.configuration;
+      const points=Number(reward.amount);
+      const limit=cfg.limits.completionsLimit;
+      const name=cfg.display?.name?.trim();
+      if (!name || !Number.isSafeInteger(points) || points<=0) continue;
+      if (reward.storeCreditId && reward.storeCreditId!==await (credit??=defaultCreditId(config,shop,fetcher))) continue;
+      const kind=limit.__typename==="TokiCompletionsLimitPerMonth" && limit.amount==="1" &&
+        limit.resetType==="dayOfMonth" && limit.dayOfMonth===1 ? "perMonth" :
+        limit.__typename==="TokiCompletionsLimitFixed" && limit.amount==="1" ? "once" :
+        limit.__typename==="TokiCompletionsLimitPerDay" && limit.amount==="1" ? "perDay" : null;
+      if (kind) activities.push({name,points,limit:kind});
+    }
+    after=advance(page.activities.pageInfo,seen);
+  } while (after);
+  return activities;
+}

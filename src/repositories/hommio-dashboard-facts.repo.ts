@@ -15,20 +15,28 @@ async function allRows<Row>(page: (start: number, end: number) => PromiseLike<{ 
   }
 }
 
-async function loadLiveTokiActions(customerId: number, from: string, until: string): Promise<{
+async function loadLiveTokiActions(customerId: number, from: string, until: string, to:string): Promise<{
   tokiConnected: boolean;
   actionReports: DashboardFacts["actionReports"];
+  recipeEngagement: DashboardFacts["recipeEngagement"];
 }> {
   const db = getSupabase();
-  const program = await db.rpc("hommio_toki_program", { p_customer: customerId, p_channel: "dtc" });
-  if (program.error) throw program.error;
-  if (program.data !== true) return { tokiConnected: false, actionReports: [] };
+  // Reuse the report's program lookup. A missing migration must not hide existing points.
+  const {data:report,error}=await db.rpc("hommio_recipe_engagement",{p_customer:customerId,p_from:from,p_to:to});
+  const recipeEngagement = !error && Array.isArray(report?.rows) ? {tracking:report.tracking,rows:report.rows} : null;
+  let connected = error ? undefined : report?.toki;
+  if(typeof connected!=="boolean"){
+    const program = await db.rpc("hommio_toki_program", { p_customer: customerId, p_channel: "dtc" });
+    if (program.error) throw program.error;
+    connected = program.data === true;
+  }
+  if (!connected) return { tokiConnected: false, actionReports: [], recipeEngagement };
 
   const integration = await db.from("hommio_integration").select("toki_shop_domain")
     .eq("customer_id", customerId).eq("provider", "toki").maybeSingle();
   if (integration.error) throw integration.error;
   const shop = integration.data?.toki_shop_domain;
-  if (!shop) return { tokiConnected: true, actionReports: [] };
+  if (!shop) throw new Error("Toki store unavailable");
 
   const confirmed = await allRows((start, end) => db.from("hommio_toki_activity_event")
     .select("id,occurred_at,reward_amount,rule:hommio_toki_activity_rule!inner(rule_key)")
@@ -38,7 +46,7 @@ async function loadLiveTokiActions(customerId: number, from: string, until: stri
     .returns<{ id: string; occurred_at: string; reward_amount: number | null; rule: { rule_key: string } }[]>());
 
   return {
-    tokiConnected: true,
+    tokiConnected: true, recipeEngagement,
     actionReports: confirmed.map(({ occurred_at, reward_amount, rule }) => ({
       rewardAmount: reward_amount,
       reportedAt: new Date(occurred_at).toISOString(),
@@ -58,7 +66,7 @@ export async function countCardOpenMetrics(customerId: number, channel: Dashboar
   return {activeHouseholds:new Set(realOpens.map(row=>row.sn)).size,totalCardOpens:new Set(realOpens.map(row=>row.id)).size};
 }
 
-export async function loadLiveDashboardFacts(customerId: number, channel: DashboardChannel, from: string, nextMonth: string, overview = false): Promise<DashboardFacts> {
+export async function loadLiveDashboardFacts(customerId: number, channel: DashboardChannel, from: string, until: string, overview = false, to = until): Promise<DashboardFacts> {
   const db = getSupabase();
   const eventNames = ["open_card", "claim_coupon", "outbound_jump"];
   if (!overview) {
@@ -67,16 +75,16 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
   }
   const [events, reports, toki] = await Promise.all([
     allRows((start, end) => db.from("hommio_event").select("id, sn, name, occurred_at, properties")
-      .eq("customer_id", customerId).eq("channel", channel).gte("occurred_at", from).lt("occurred_at", nextMonth)
+      .eq("customer_id", customerId).eq("channel", channel).gte("occurred_at", from).lt("occurred_at", until)
       .in("name", eventNames)
       .or("properties->>sample.is.null,properties->>sample.neq.true")
       .order("occurred_at").order("id").range(start, end)),
     allRows((start, end) => db.from("hommio_attribution_report")
       .select("source, period_start, period_end, currency, attributed_revenue, attributed_orders, imported_at, sample")
       .eq("customer_id", customerId).eq("channel", channel).eq("sample", false)
-      .lt("period_start", nextMonth.slice(0, 10)).gte("period_end", from.slice(0, 10))
+      .lt("period_start", until.slice(0, 10)).gte("period_end", from.slice(0, 10))
       .order("period_start").order("id").range(start, end)),
-    channel === "dtc" && !overview ? loadLiveTokiActions(customerId, from, nextMonth) : null,
+    channel === "dtc" && !overview ? loadLiveTokiActions(customerId, from, until, to) : null,
   ]);
   const realEvents = events.flatMap(row => {
     const properties = asRecord(row.properties);
@@ -98,6 +106,7 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
       return [{ points, actionKey: event.name === "recommendation_click" ? "click_recommended_product" : event.name,
         createdAt: event.occurredAt }];
     }) : [],
+    recipeEngagement:toki?.recipeEngagement,
     posts: [], surveyAnswers: [], actionReports: toki?.actionReports ?? [], tokiConnected: toki?.tokiConnected ?? false,
   };
 }

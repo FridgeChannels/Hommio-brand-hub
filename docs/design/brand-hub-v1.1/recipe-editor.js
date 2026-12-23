@@ -57,7 +57,7 @@ function listRows() {
     return '<tr data-list-item><td><div class="recipe-table-name">' + recipePhoto(row.thumbnailUrl || row.imageUrl, 'recipe-thumb') +
       '<a class="order-link" href="' + h(H.href(editPath(row.id))) + '">' + h(name) + '</a></div></td>' +
       '<td>' +
-      (date ? '<time datetime="' + h(row.updatedAt) + '">' + h(date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: window.WorkspaceTime.zone })) + '</time>' : '—') +
+      (date ? '<time datetime="' + h(row.updatedAt) + '">' + h(window.WorkspaceTime.formatDisplay(window.WorkspaceTime.displayDay(row.updatedAt))) + '</time>' : '—') +
       '</td><td>' + H.badge(row.enabled ? 'Published' : 'Draft') + '</td>' +
       '<td><div class="recipe-list-actions">' + (row.enabled ? '' : button('Publish', 'recipe-list-publish', { variant: 'primary', size: 'sm',
         attrs: { 'data-id': row.id, 'aria-label': 'Publish ' + name, disabled: Boolean(list.publishing) } })) +

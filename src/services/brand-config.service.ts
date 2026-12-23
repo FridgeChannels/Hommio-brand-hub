@@ -24,6 +24,8 @@ import { listCampaignSummariesForCustomer } from "./coupon-campaign.service.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import { env } from "../config/env.js";
 import { getKlaviyoOAuthApp } from "../klaviyo/oauth-app.js";
+import { randomUUID } from "node:crypto";
+import { customerSecretRef, customerSignIn } from "./customer-sign-in.js";
 import { registeredCustomerCallback } from "../api/registered-card.js";
 import { getShopifyMerchantOAuthApp } from "../lib/shopify-oauth-app.js";
 import type { CouponModeId } from "../repositories/customer-coupon-settings.repo.js";
@@ -51,6 +53,7 @@ export interface BrandConfigResponse {
     scopes: string[];
     status: string;
     hasAccessToken: boolean;
+    customerSignIn?: ReturnType<typeof customerSignIn>;
     hasShopifyCustomerAccountClientSecret: boolean;
   } | null;
   couponModes: {
@@ -89,6 +92,7 @@ export interface BrandConfigResponse {
     accountEmail: string | null;
     tokenExpired: boolean;
     needsReconnectForAccountProfile: boolean;
+    scopes?: string[];
     segmentDirectory?: { status: string; count: number | null; syncedAt: string | null } | null;
   };
 }
@@ -159,6 +163,7 @@ function mapKlaviyoConfig(
     accountEmail,
     tokenExpired,
     needsReconnectForAccountProfile,
+    scopes: hasOAuthToken ? [...new Set((klaviyoConfig.scopes??"").split(/[\s,]+/).filter(s=>/^[a-z0-9_-]+:(read|write)$/.test(s)))] : [],
     segmentDirectory: hasOAuthToken && klaviyoConfig.segment_sync_status ? {
       status: klaviyoConfig.segment_sync_status, count: klaviyoConfig.segment_count ?? null, syncedAt: klaviyoConfig.segment_synced_at ?? null,
     } : null,
@@ -259,15 +264,11 @@ export async function getIntegrationConfig(
   const klaviyoTokenRef =
     klaviyoConfig?.oauth_token_ref ?? (klaviyoConfig ? klaviyoOauthTokenRef(customerId) : null);
 
+  const signInRef = shopifyConfig && customerSecretRef(shopifyConfig);
   const [hasAccessToken, hasShopifyCustomerAccountClientSecret, klaviyoHasOAuthToken] =
     await Promise.all([
       shopifyConfig ? present(shopifyConfig.access_token_ref) : Promise.resolve(false),
-      shopifyConfig
-        ? present(
-            shopifyConfig.shopify_customer_account_client_secret_ref ??
-              shopifyCustomerAccountClientSecretRef(customerId),
-          )
-        : Promise.resolve(false),
+      signInRef ? present(signInRef) : false,
       klaviyoTokenRef?.startsWith("KLAVIYO_") ? present(klaviyoTokenRef) : Boolean(klaviyoTokenRef),
     ]);
 
@@ -300,6 +301,8 @@ export async function getIntegrationConfig(
         scopes: shopifyConfig.scopes,
         status: shopifyConfig.status,
         hasAccessToken: hasAccessToken && (!merchantApp?.requiredShop || Boolean(shopifyConfig.shopify_shop_id)),
+        customerSignIn: customerSignIn(shopifyConfig, shopifyConfig.status==="active" && hasAccessToken &&
+          (!merchantApp?.requiredShop || Boolean(shopifyConfig.shopify_shop_id)), hasShopifyCustomerAccountClientSecret),
         hasShopifyCustomerAccountClientSecret,
       }
     : null;
@@ -350,10 +353,10 @@ export async function saveBrandConfig(input: SaveBrandConfigInput): Promise<Bran
       throw new Error("Use the registered development store for this brand.");
     }
     const accessTokenRef = shopifyAccessTokenRef(input.customerId);
-    const customerAccountClientSecretRef = shopifyCustomerAccountClientSecretRef(
-      input.customerId,
-    );
     const existing = await shopifyConfigRepo.getShopifyConfigByCustomerId(input.customerId);
+    const baseRef = shopifyCustomerAccountClientSecretRef(input.customerId);
+    const customerAccountClientSecretRef = s.shopifyCustomerAccountClientSecret ? baseRef+"_"+randomUUID()
+      : existing?.shopify_customer_account_client_secret_ref ?? baseRef;
     const webhookSecretRef = shopifyWebhookSecretRef(input.customerId);
     const legacyWebhookRef = existing?.webhook_secret_ref;
 
@@ -399,7 +402,8 @@ export async function saveBrandConfig(input: SaveBrandConfigInput): Promise<Bran
 
     const shouldPersistCustomerAccountClientSecretRef =
       Boolean(s.shopifyCustomerAccountClientSecret) ||
-      (Boolean(s.shopifyCustomerAccountClientId) &&
+      (Boolean(s.shopifyCustomerAccountClientId) && existing?.customer_account_type !== "public" &&
+        existing?.shop_domain === shopDomain && existing.shopify_customer_account_client_id === s.shopifyCustomerAccountClientId &&
         (await hasSecret(customerAccountClientSecretRef)));
     const shouldPersistWebhookSecretRef = await hasSecret(webhookSecretRef);
     const hasAccessToken = await hasSecret(accessTokenRef);

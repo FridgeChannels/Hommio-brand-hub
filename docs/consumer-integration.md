@@ -670,6 +670,23 @@ Settings 的 `GET /api/admin/for-you?view=products&channel=dtc` 返回已保存�
 
 GET /api/consumer/cards/:sn 的 DTC 首页返回 rewardsProvider（toki 或 hommio）。直接进入购物清单、社区或 Quikr 且没有同一 SN 的状态时，GET /api/consumer/cards/:sn?view=rewards-provider 只返回 sn 与 rewardsProvider，对不存在或非 DTC 卡返回 404。券包以原有 /records 的 loyalty.provider 为准，包括 guest。Toki 时显示 Rewards，普通 DTC 显示 Coupons，Amazon 不显示。沿用 /p/:sn/coupons 和历史券，切换 SN 不复用上张卡的服务商。消费者实现见 HommioUserExperience main d4c9b96。服务端上线前旧版首页可能仍显示 Coupons。
 
+2026-12-22 · 连接 Toki 的 DTC 游客在 /records 的 loyalty.state=guest 时可收到 levels 数组，仅含当前店有效等级 name 和 benefits 文本数组，缺省不展示。免登录展示不代表会员归属。保留 /coupons 和非会员商家的原导航。Shopify 已核验商品 URL 采用默认语言。通用默认图跟随商品，自定义素材保留。Quikr 遇跨站结果且位于 iframe 时等用户点击新标签链接，独立页仍按原规则跳转。
+
+2026-12-22 · 双端首屏提速。登记卡首页优先读取 hasReadyCoupon 布尔值，缺值回退同卡 /records。无会话的 Toki open_card 成功后响应头 X-Hommio-Wallet-Changed: 0 表示无需因该事件刷新，其他情况保留原刷新。首页回退查询尚在途时，打开同卡钱包可共享一次 GET，完成后不复用结果；身份变更、页面隐藏和钱包更新时丢弃预读。HTML 首读匹配当前路径和卡号，个人响应 no-store。
+
+### 2026-12-22 · Brand Hub 测试 Shopify 持卡人登录
+
+DTC 管理员在 Shopify 设置第二步通过 `PUT /api/brand-config/customer-sign-in` 保存店域名、版本、客户端类型、Client ID 和可选的新密钥，`POST` 同路径凭店域名及版本领取两分钟单次测试入口。消费者站点沿用 `GET /api/consumer/cards/{sn}/connect?setup=…` 与 HTTPS `/api/consumer/shopify/callback`，需保留查询参数和浏览器 Cookie。测试令牌不得用于日志或分析。回调须与 Shopify 允许地址完全一致，Public 客户端同时配置该地址的 JavaScript origin。
+
+仅测试入口发起的同品牌同店同版本 OAuth 在查到客户身份后标记 Verified，返回独立结果页。测试不创建或替换持卡人会话，不触发 Toki、积分或 Klaviyo。普通卡和模拟入口继续使用原协议。上线需要先迁移数据库，再更新登记卡 API 与 Brand Hub，消费者静态页面无需新版本。
+
 ### 2026-12-22 · F04 社区信息流互动
 
 实卡 DTC 和 Amazon 继续使用 POST /api/consumer/cards/:sn/events。community_impression 和 community_content_click 均传事件 UUID 与 properties.post_id。前台信息流中至少 50% 的帖子连续可见一秒，每次访问每帖只计一次曝光。点击原帖计内容点击，商品跳转仍为 community_product_click。隐藏标签页重置计时，滚回或切换筛选不重复。预览传输、QTEST 和样例不写两类新事件。服务端对同品牌、同渠道、仍可见帖子校验，非法 ID 返回 400，无可见记录返回 404。月报只计接入后实际记录。
+
+2026-12-23 · DTC Toki POST recipe-read 起读按有效店铺会话返回 attempt 与已同步 points。连续可见五秒提交同一 attempt，过早按 retryAfterMs 补足；只有完成阶段通过会员与去重核验才发奖。批量 shopping 和 recipe-read 响应可含 reward {state:pending,operations}。同会话 POST reward-status {operations} 只读本店本人本批，返回 pending、none 或 credited + points；缺金额不报已发，切换卡停止回查。普通 Hommio、预览及隔离路径保持原合同。
+
+### 2026-12-23 · D07 / H06b 实卡阅读、清单反馈与 Analytics
+R2 修订上述起读响应。店铺会话有效时并发起读、核对会员及同步规则，只有匹配会员、规则有效且获得阅读票才下发 attempt 和 points。未匹配不显示阅读积分，既有清单和食谱仍可用。服务端以同卡、同会员、同篇、同票核验五秒；奖励轮询只按本批确认的实发金额提示。浏览采集沿用独立授权，不以成功发分作为一次浏览。
+
+2026-12-23 · F14。登记的 QTEST 无箱卡在 For You 走原始 SN 与已验证会话，允许匹配同品牌同渠道全部磁贴活动以及已验证的等级活动，不能命中指定批次。活动排序不变。没有匹配且尚未设置品牌默认内容时，平台预置图可带现有 activity 目标、Visit store 文案及归因后的当前 DTC 店铺首页地址。换店未验证、缺少归因、显式 No link 均不自动生成地址。未增加前端协议字段。需部署 20261223081000_hommio_preview_card_home.sql 及卡 API。

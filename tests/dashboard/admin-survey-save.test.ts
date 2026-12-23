@@ -147,3 +147,25 @@ it("routes DTC survey incentives through the scoped writer and rejects other cha
     p_channel:"dtc",p_data:expect.objectContaining({rewardCouponId:boxId,points:5}),
   }));
 });
+
+it.each(["revise","end","delete"])("scopes %s to the signed-in brand, channel and saved revision", async action=>{
+  rpc.mockResolvedValue({data:{id:boxId,revision:3},error:null});
+  const payload={action,id:boxId,revision:2,data:action==="revise"?{rewardCouponId:boxId,points:12}:{}};
+  const invoke=async()=>{
+    const req=Object.assign(Readable.from([Buffer.from(JSON.stringify(payload))]),{method:"POST"});
+    const res={setHeader:vi.fn(),writeHead:vi.fn(),end:vi.fn()};
+    const url=new URL("http://localhost/api/admin/surveys?view=live&channel=dtc");
+    await handleAdminSurveysApi(req as unknown as IncomingMessage,res as unknown as ServerResponse,url.pathname,url);
+    return res.writeHead.mock.calls[0]?.[0];
+  };
+  expect(await invoke()).toBe(200);
+  expect(rpc).toHaveBeenCalledWith("hommio_manage_survey",{p_customer:824,p_channel:"dtc",p_action:action,p_id:boxId,p_revision:2,p_data:payload.data});
+  expect(syncToki.mock.calls).toEqual(action==="delete"?[]:[[824]]);
+  currentCustomer.mockResolvedValue({customer:{id:824,status:4}});
+  expect(await invoke()).toBe(403);
+  for (const status of [2,3]){
+    currentCustomer.mockResolvedValue({customer:{id:824,status}});
+    expect(await invoke()).toBe(401);
+  }
+  expect(rpc).toHaveBeenCalledTimes(1);
+});

@@ -55,7 +55,7 @@
       '</tr></thead><tbody>'+catalog.entries.map(row=>'<tr data-list-item>'+
         cell(row.title)+'<td>'+couponSourceLabel('Toki')+'</td>'+(row.points==null?'<td>'+H.providerText('View in Toki')+'</td>':cell(row.points+' pts'))+
         cell(row.segment||'All members')+
-        cell([...(row.channels??[]),...(row.markets??[]),window.WorkspaceTime.day(row.startsAt),window.WorkspaceTime.day(row.endsAt)].filter(Boolean).join(' · ')||'No channel or date restrictions')+
+        cell([...(row.channels??[]),...(row.markets??[]),window.WorkspaceTime.displayDay(row.startsAt),window.WorkspaceTime.displayDay(row.endsAt)].filter(Boolean).join(' · ')||'No channel or date restrictions')+
         '</tr>').join('')+'</tbody></table></div>';
   }
   function tokiSamplePage() {
@@ -358,7 +358,7 @@
     if(row.source==='shopify'&&row.campaignStatus!=='active')return 'Unavailable';
     return row.source==='shopify'?'Available':row.status||'—';
   }
-  function formalDay(value) {return window.WorkspaceTime.day(value)||'—';}
+  function formalDay(value) {return window.WorkspaceTime.displayDay(value)||'—';}
   function issueStatus(row,closed=false,campaignCount){
     if(row.archivedAt)return H.badge('Archived');
     if(closed)return H.badge('Closed to new claims');
@@ -384,7 +384,7 @@
     if(row.importSource==='excel')return '—';
     const state=shopifyDiscountStatus(row,Date.now());
     return '<div class="cp-coupon-status">'+H.badge('Shopify · '+state)+
-      (row.endsAt&&state!=='Expired'?'<small class="muted">Ends '+h(row.endsAt.slice(0,10))+'</small>':'')+'</div>';
+      (row.endsAt&&state!=='Expired'?'<small class="muted">Ends '+h(window.WorkspaceTime.displayDay(row.endsAt))+'</small>':'')+'</div>';
   }
   function couponActions(row,closed){
     if(closed||formalCatalog.canWrite===false||row.unlocks?.some(rule=>rule.writable===false))return '—';
@@ -693,7 +693,7 @@
         value.toLocaleString('en-US');
       details.push(money+' off');
     }
-    const start=window.WorkspaceTime.day(startsAt),end=window.WorkspaceTime.day(endsAt);
+    const start=window.WorkspaceTime.displayDay(startsAt),end=window.WorkspaceTime.displayDay(endsAt);
     if(start)details.push('Active from '+start+(end?' to '+end:''));
     else if(end)details.push('Active through '+end);
     return {type,details};
@@ -1363,7 +1363,7 @@
           const options=products.map(item=>tick('cp-'+r.rowNumber+'-'+item.id,item.asin+' · '+item.name,chosen.has(item.id),'data-change="cp-asin" data-row="'+r.rowNumber+'" data-id="'+h(item.id)+'"')).join('');
           const missing=r.eligibleAsins.filter(asin=>!products.some(item=>item.asin===asin));
           return '<section class="cp-review"><h3>Row '+r.rowNumber+' · '+h(r.title||'Untitled coupon')+'</h3><dl class="cp-facts">'+
-            [['Discount',r.benefitSummary],['Eligible ASINs',r.eligibleAsins.join(', ')],['Budget',r.couponBudget],['Period',[window.WorkspaceTime.day(r.startAt),window.WorkspaceTime.day(r.endAt)].filter(Boolean).join(' – ')],['Coupon type',r.couponType],['One per buyer',r.onePerCustomer==null?'—':r.onePerCustomer?'Yes':'No'],['Target buyers',r.targetedSegment],['Stacked promotions',r.stackingConfiguration]].map(([k,v])=>'<div><dt>'+h(k)+'</dt><dd>'+h(v??'—')+'</dd></div>').join('')+'</dl>'+
+            [['Discount',r.benefitSummary],['Eligible ASINs',r.eligibleAsins.join(', ')],['Budget',r.couponBudget],['Period',[window.WorkspaceTime.displayDay(r.startAt),window.WorkspaceTime.displayDay(r.endAt)].filter(Boolean).join(' – ')],['Coupon type',r.couponType],['One per buyer',r.onePerCustomer==null?'—':r.onePerCustomer?'Yes':'No'],['Target buyers',r.targetedSegment],['Stacked promotions',r.stackingConfiguration]].map(([k,v])=>'<div><dt>'+h(k)+'</dt><dd>'+h(v??'—')+'</dd></div>').join('')+'</dl>'+
             (r.errors.length?'<p class="res-error">Skipped · '+h(r.errors.join(' · '))+'</p>':'<fieldset><legend>Match Amazon Catalog Items</legend>'+options+(missing.length?'<p class="res-error">No catalog match on this selling account for '+h(missing.join(', '))+'.</p>'+H.link('Open product catalog','/brand/resources/products'):'')+'</fieldset>')+'</section>';
         }).join('')+
         (p.unmappedColumns.length?'<div class="callout">'+kv('Unmapped Amazon columns',p.unmappedColumns.join(', '))+tick('cp-ack','Import recognized fields and keep the unmapped column names',d.ack,'data-change="cp-gate"')+'</div>':'')+
@@ -1441,7 +1441,7 @@
     const pool=d.mode==='single_use'?field('Import single-use code file','<input id="cp-new-codes" type="file" accept=".txt,.csv,.xlsx" data-change="cp-new-pool">')+(d.newReport?'<p role="status" class="callout">'+reportLabel(d.newReport)+'</p>':''):'';
     const starts=d.starts?.length===10?d.starts+'T00:00':d.starts;
     const ends=d.expires?.length===10?d.expires+'T23:59':d.expires;
-    const scheduleField=(label,id,value)=>H.easternScheduleField(label,input(id,value,'datetime-local'),{value,className:'field res-field'});
+    const scheduleField=(label,id,value)=>H.scheduleField(label,input(id,value,'datetime-local'),{value,className:'field res-field'});
     H.drawer(d.id?'Edit promotion':'Record promotion','<div class="res-form">'+scope+field('Promotion title',input('cp-title',d.name))+
       field('Buyer purchases / qualifying condition',input('cp-qual',d.qualifyingCondition))+field('Buyer gets / benefit',input('cp-benefit',d.benefitSummary))+
       field('Benefit type','<select id="cp-kind">'+options([['other','Other'],['percentage_off','Percentage off'],['money_off','Money off'],['free_shipping','Free shipping']],d.benefitKind||'other')+'</select>')+
@@ -1475,7 +1475,7 @@
   H.action('cp-pro-save',()=>{
     const d=promotionDraft;keepForm();
     if(!d.name||!d.qualifyingCondition||!d.benefitSummary)return msg('Enter a promotion title, qualifying condition and benefit.');
-    if(!window.WorkspaceTime.toInstant(d.starts)||!window.WorkspaceTime.toInstant(d.expires)||d.expires<=d.starts)return msg('Choose valid Eastern Time dates with end after start.');
+    if(!window.WorkspaceTime.displayInstant(d.starts)||!window.WorkspaceTime.displayInstant(d.expires)||d.expires<=d.starts)return msg('Choose valid local times with end after start.');
     const amazon=channel()==='amazon';
     if(amazon){
       const p=H.amazonCatalog().find(x=>x.id===d.productIds[0]&&x.accountId===d.accountId);

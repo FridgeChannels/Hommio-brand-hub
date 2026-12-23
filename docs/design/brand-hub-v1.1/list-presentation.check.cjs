@@ -2982,7 +2982,9 @@ test('Shopping list earning limit matches the stored default, custom limits and 
   assert.ok(direct<=1000&&click<=1000);
   const recipeRow=page.getByRole('row').filter({hasText:'Complete recipe'});
   await recipeRow.getByText('Once per recipe, per magnet',{exact:true}).waitFor();
-  assert.match(await row.getByRole('button',{name:/About/}).getAttribute('aria-description'),/Eastern Time/);
+  const hint=await row.getByRole('button',{name:/About/}).getAttribute('aria-description');
+  assert.match(hint,/Next reset in your time/);
+  assert.doesNotMatch(hint,/Eastern Time|brand time/);
   for(const [width,zoom] of statusViewports){
     await page.setViewportSize({width,height:900});
     await page.evaluate(z=>document.documentElement.style.zoom=z,zoom);

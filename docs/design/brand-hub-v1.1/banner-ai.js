@@ -109,8 +109,7 @@
     const draft = r.draft.draft;
     const title = draft?.name || r.draft.name || bannerName(r);
     const startsAt = draft?.startsAt || r.draft.startsAt || r.brief.startsAt;
-    const launch = time.format(startsAt);
-    const localLaunch = startsAt && time.displayZone()!==time.zone ? time.formatDisplay(startsAt) : '';
+    const launch = time.formatDisplay(startsAt);
     const banner = draft?.banner;
     const suggestedProduct = product(r);
     const productTitle = banner?.productTitle ||
@@ -130,7 +129,6 @@
     return (
       '<article class="ai-card"><div class="ai-card-copy"><h3>We recommend launching “<strong>' + h(title) +
       "</strong>”" + schedule + message + ".</h3>" +
-      (localLaunch?'<p class="workspace-local-time">Your time: '+h(localLaunch)+'</p>':'')+
       "<p>The image, headline, and banner draft are ready for you to review and edit.</p>" +
       group(actions) + "</div>" +
       (image ? '<img class="ai-card-artwork" src="' + h(image) + '" alt="">' : "") + "</article>"
@@ -306,8 +304,8 @@
     const b = r?.brief || state().brief || {};
     const title = r ? "Let’s clarify a few details." : "Create Banner with AI";
     const dt = (name, title) => {
-      const value=time.toInput(b[name]);
-      return H.easternScheduleField(title,'<input type="datetime-local" name="'+h(name)+'" value="'+h(value)+
+      const value=time.displayInput(b[name]);
+      return H.scheduleField(title,'<input type="datetime-local" name="'+h(name)+'" value="'+h(value)+
         '" data-saved-instant="'+h(b[name]||'')+'">',{value,previous:b[name]||null,showAbbreviation:false});
     };
     return (
@@ -327,7 +325,7 @@
       "><summary>Additional Preferences (Optional)" +
       '</summary><div class="ai-fields">' +
       '<div id="ai-options" role="status">Loading products and audiences…</div><p>' +
-      time.zone +
+      "Your time · " + h(time.displayZone()) +
       '</p><div class="grid-2">' +
       dt("startsAt", "Start Date") +
       dt("endsAt", "End Date") +
@@ -412,8 +410,8 @@
     el.disabled = true;
     try {
       for (const field of ["startsAt", "endsAt"]) {
-        if (b[field] && !(b[field] = time.toInstant(b[field],form.elements[field]?.dataset.savedInstant)))
-          throw Error("Choose a valid time in " + time.zone + ".");
+        if (b[field] && !(b[field] = time.displayInstant(b[field],form.elements[field]?.dataset.savedInstant)))
+          throw Error("Choose a valid time in " + time.displayZone() + ".");
       }
       if ((previous.products?.length || previous.audience) && !form.elements.audience)
         throw Error("Wait for your product and audience choices to load.");
@@ -863,8 +861,6 @@
         (schedule ? date(data.startsAt) : "Starts immediately") +
         " – " +
         date(data.endsAt) +
-        " · " +
-        time.zone +
         "</p>",
       button("Cancel", "close") +
         switchMode +

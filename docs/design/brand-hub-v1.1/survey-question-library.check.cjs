@@ -1,4 +1,5 @@
 const workspaceTime = require('../../../src/lib/workspace-time.cjs');
+workspaceTime.setDisplayZone('America/Los_Angeles');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { resolve } = require('node:path');
@@ -119,17 +120,17 @@ test('a survey with all four question types can be previewed, saved and reopened
   const endTime=page.getByLabel(/^End time/);
   await startTime.fill('2027-01-05T09:00');
   await endTime.fill('2027-07-05T09:00');
-  assert.equal(await page.getByLabel('Start time (EST)',{exact:true}).count(),1);
-  assert.equal(await page.getByLabel('End time (EDT)',{exact:true}).count(),1);
-  await page.getByText('Your time: Jan 5, 2027, 6:00 AM PST',{exact:true}).waitFor();
-  await page.getByText('Your time: Jul 5, 2027, 6:00 AM PDT',{exact:true}).waitFor();
+  assert.equal(await page.getByLabel('Start time (PST)',{exact:true}).count(),1);
+  assert.equal(await page.getByLabel('End time (PDT)',{exact:true}).count(),1);
+  assert.equal(await startTime.inputValue(),'2027-01-05T09:00');
+  assert.equal(await endTime.inputValue(),'2027-07-05T09:00');
   let start = performance.now();
   await button(page,'Review survey').click();
   const review = page.locator('[data-survey-review]');
   const answers = review.getByRole('region',{name:'Questions & answers',exact:true});
   const switchedToReview = await paintedAt(page,answers.getByText('Choose one',{exact:true}))-start;
   const details = surveyDetails(page);
-  await details.getByText(/Jan 5, 2027, 9:00 AM EST.*Your time: Jan 5, 2027, 6:00 AM PST/).waitFor();
+  await details.getByText(/Jan 5, 2027, 9:00 AM PST/).waitFor();
   const summary = details.locator('summary');
   await summary.waitFor();
   const previewName = details.getByText('Four question types',{exact:true});
@@ -181,8 +182,8 @@ test('a survey with all four question types can be previewed, saved and reopened
   await page.getByRole('row',{name:/Four question types/}).getByText('Draft',{exact:true}).waitFor();
   assert.equal(posts.length,1);
   assert.equal(posts[0].data.state,'draft');
-  assert.equal(posts[0].data.startsAt,'2027-01-05T14:00:00.000Z');
-  assert.equal(posts[0].data.endsAt,'2027-07-05T13:00:00.000Z');
+  assert.equal(posts[0].data.startsAt,'2027-01-05T17:00:00.000Z');
+  assert.equal(posts[0].data.endsAt,'2027-07-05T16:00:00.000Z');
   assert.deepEqual(posts[0].data.questions.map(q=>[q.questionType||'single_choice',q.options,q.ratingScale??null]),[
     ['single_choice',['Tea','Coffee'],null], ['multiple_choice',['Recipes','Offers'],null],
     ['text_input',[],null], ['rating',[],7],
@@ -272,6 +273,8 @@ test('Survey configuration marks required fields and blocks both review entry po
 
 for(const [state,startsIn] of [['Active',-3600000],['Upcoming',3600000]]){
   test('new Survey can publish directly to '+state, () => withPage(async (page,posts) => {
+    // Exercise the scheduling flow with the same connected publishing prerequisite as Survey Union.
+    await page.route(origin + '/api/admin/integration-status?*view=publishing',route=>route.fulfill({json:{status:'connected'}}));
     const name = 'Direct publish '+state;
     await page.goto(origin+path+'/new');
     await button(page,'Add question').click();
@@ -286,8 +289,8 @@ for(const [state,startsIn] of [['Active',-3600000],['Upcoming',3600000]]){
     assert.equal(posts.length,0);
 
     const now = Date.now();
-    await page.getByLabel(/^Start time \(E[DS]T\)$/).fill(workspaceTime.toInput(now+startsIn));
-    assert.equal(await page.getByLabel(/^End time \(E[DS]T\)$/).inputValue(),'');
+    await page.getByLabel(/^Start time \(P[DS]T\)$/).fill(workspaceTime.displayInput(now+startsIn));
+    assert.equal(await page.getByLabel(/^End time \(P[DS]T\)$/).inputValue(),'');
     await button(page,'Review survey').click();
     await page.getByText('No end date',{exact:true}).waitFor();
     await button(page,'Publish survey').click();
@@ -331,8 +334,8 @@ for(const [state,startsIn] of [['Active',-3600000],['Upcoming',3600000]]){
     if(state==='Upcoming'){
       assert.equal(await page.getByLabel('Survey name',{exact:true}).inputValue(),name);
       const startAt=posts[0].data.startsAt;
-      const startLabel='Start time ('+workspaceTime.abbreviation(startAt)+')';
-      assert.equal(await page.getByLabel(startLabel,{exact:true}).inputValue(),workspaceTime.toInput(startAt));
+      const startLabel='Start time ('+workspaceTime.displayAbbreviation(startAt)+')';
+      assert.equal(await page.getByLabel(startLabel,{exact:true}).inputValue(),workspaceTime.displayInput(startAt));
       await page.getByText('Upcoming',{exact:true}).waitFor();
     }else{
       const details=surveyDetails(page);
@@ -391,8 +394,8 @@ test('formal results display the right count and aggregation for each question t
   assert.equal(await overview.locator('[data-filled]').innerText(),'3');
   assert.deepEqual(await overview.locator('dt').allTextContents(),['Magnets with survey submissions','Status','Schedule']);
   await overview.getByText('Ended',{exact:true}).waitFor();
-  await overview.getByText(workspaceTime.format(survey.startsAt),{exact:true}).waitFor();
-  await overview.getByText('– '+workspaceTime.format(survey.endsAt),{exact:true}).waitFor();
+  await overview.getByText(workspaceTime.formatDisplay(survey.startsAt),{exact:true}).waitFor();
+  await overview.getByText('– '+workspaceTime.formatDisplay(survey.endsAt),{exact:true}).waitFor();
   await insights.getByText('2 cards answered',{exact:true}).first().waitFor();
   assert.ok(await insights.evaluate(el=>['borderTopWidth','borderBottomWidth','borderLeftWidth','borderRightWidth']
     .every(side=>getComputedStyle(el)[side]==='0px')));
@@ -821,8 +824,8 @@ test('the retired template is absent and all remaining presets can publish witho
   assert.equal(await page.getByRole('heading',{name:'Product context',exact:true}).count(),0);
   await page.getByLabel('Survey name').fill('Five preset survey');
   const now = Date.now();
-  await page.getByLabel(/^Start time \(E[DS]T\)$/).fill(workspaceTime.toInput(now-3600000));
-  await page.getByLabel(/^End time \(E[DS]T\)$/).fill(workspaceTime.toInput(now+3600000));
+  await page.getByLabel(/^Start time \(P[DS]T\)$/).fill(workspaceTime.displayInput(now-3600000));
+  await page.getByLabel(/^End time \(P[DS]T\)$/).fill(workspaceTime.displayInput(now+3600000));
   await button(page,'Review survey').click();
   const previewPrompts = page.locator('[data-survey-review] legend');
   assert.deepEqual(await previewPrompts.allTextContents(),prompts);

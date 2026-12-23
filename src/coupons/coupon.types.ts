@@ -129,6 +129,11 @@ export interface CustomerShopifyConfig {
   auth_type: ShopifyAuthType;
   shopify_app_client_id: string | null;
   shopify_app_client_secret_ref: string | null;
+  customer_account_type?: "public" | "confidential" | null;
+  customer_account_revision?: string;
+  customer_account_verified_at?: string | null;
+  customer_account_verified_callback?: string | null;
+  customer_account_failed_at?: string | null;
   shopify_customer_account_client_id: string | null;
   shopify_customer_account_client_secret_ref: string | null;
   access_token_ref: string;

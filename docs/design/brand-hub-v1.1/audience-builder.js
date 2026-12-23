@@ -85,7 +85,7 @@
       host.action(id,(...args)=>(host.ctx?.path?.startsWith('/brand/resources/surveys')?handlers.survey:handlers.banner)?.(...args));
     }};
     const {catalog}=sample;
-    let products=sample.products,coupons=sample.coupons,registered=false;
+    let products=sample.products,registered=false;
     let filterSections=standardFilters;
     let state;
     let audienceDialog;
@@ -121,7 +121,7 @@
     function selectSource(c) {
       registered=live.enabled(c);
       if(!registered){
-        filters=sampleFilters;filterSections=standardFilters;products=sample.products;coupons=sample.coupons;
+        filters=sampleFilters;filterSections=standardFilters;products=sample.products;
         return;
       }
       const rows=live.catalog()||[];
@@ -130,10 +130,10 @@
         return [row.key,{label:shoppingFilterLabels[row.key]||row.label,type,operators:operatorsByType[type],available:true,source:row.source,
           options:row.options,values:row.options.map(option=>option.value)}];
       }));
-      const memberFilters=[['toki_tier','TOKI membership tier','single'],['klaviyo_segment','Klaviyo segment','multi']];
+      const memberFilters=[['toki_tier',memberKinds.get('toki_tier').name,'single'],['klaviyo_segment',memberKinds.get('klaviyo_segment').name,'multi']];
       filterSections=[...standardFilters,['Member targeting',memberFilters]].map(([category,items])=>[category,items.filter(([id])=>filters.has(id))])
         .filter(([,items])=>items.length);
-      products=live.products();coupons=live.coupons();
+      products=live.products();
     }
     function current(c) {
       selectSource(c);
@@ -150,11 +150,36 @@
         setDraft(c);
       }
     }
+    // Provider IDs are stable targeting values, never display names.
+    const memberKinds=new Map([
+      ['klaviyo_segment',{name:'Klaviyo segment',missing:'Segment unavailable'}],
+      ['toki_tier',{name:'TOKI membership tier',missing:'Tier unavailable'}]
+    ]);
+    function ruleName(rule){
+      return filters.get(rule.filter)?.label||memberKinds.get(rule.filter)?.name||rule.label||rule.filter;
+    }
+    function memberLabel(key,value){
+      const label=filters.get(key)?.options?.find(option=>option.value===value)?.label?.trim();
+      return label&&label!==value?label:null;
+    }
+    function displayValue(key,value){
+      const kind=memberKinds.get(key);
+      if(kind&&!survey){
+        if(registered&&!live.catalog())return 'Loading…';
+        return memberLabel(key,value)||kind.missing;
+      }
+      return filters.get(key)?.options?.find(option=>option.value===value)?.label||valueLabel(key,value);
+    }
+    function missingMember(group){
+      return !survey&&[...(group.filters||[]),...(group.exclusions||[])].flat().some(rule=>
+        memberKinds.has(rule.filter)&&rule.values.some(value=>!memberLabel(rule.filter,value)));
+    }
     function ruleIssue(rule) {
       if(!rule.filter)return 'empty';
       const filter=filters.get(rule.filter);
       if(!filter?.available)return 'unavailable';
       if(!rule.values.length||!rule.values.every(Boolean))return 'incomplete';
+      if(!survey&&memberKinds.has(rule.filter)&&rule.values.some(value=>!memberLabel(rule.filter,value)))return 'unavailable';
       if(!rule.values.every(value=>knownValue(filter,value)))return 'unavailable';
       if(!filter.operators.includes(rule.operator)&&!legacyOperators.has(rule.operator))return 'incomplete';
       return '';
@@ -210,8 +235,8 @@
     }
     function describeRules(clauses) {
       return (clauses||[]).map(clause=>clause.filter(rule=>rule.filter).map(rule=>
-        (filters.get(rule.filter)?.label||rule.label||rule.filter)+' '+(labels[rule.operator]||'')+' '+
-        rule.values.map(value=>filters.get(rule.filter)?.options?.find(option=>option.value===value)?.label||valueLabel(rule.filter,value)).join(', ')
+        ruleName(rule)+' '+(labels[rule.operator]||'')+' '+
+        rule.values.map(value=>displayValue(rule.filter,value)).join(', ')
       ).join(' AND ')).filter(Boolean).join(' OR ');
     }
     function batchDescription(ids) {
@@ -238,7 +263,7 @@
         '<option value="'+h(id)+'"'+(id===rule.filter?' selected':'')+(filters.get(id).available?(id==='klaviyo_segment'&&H.campaignGate?.segmentsLocked()?' disabled data-connection-locked':''):' disabled')+'>'+
         h(label)+(filters.get(id).available?'':' · Data Not Available')+'</option>').join('')+'</optgroup>').join('');
       const legacyOption=rule.filter&&(rule.filter==='batch'||!filter)?
-        '<option value="'+h(rule.filter)+'" selected>'+h(filter?.label||rule.filter)+'</option>':'';
+        '<option value="'+h(rule.filter)+'" selected>'+h(ruleName(rule))+'</option>':'';
       const attribute='<select data-change="ab-rule" '+ruleAddress(group.id,i,j,'filter')+invalidAttr+(survey?' required':'')+'>'+
         (rule.filter?'':H.emptySelectOption())+normalOptions+legacyOption+'</select>';
       const operators=filter?[...(legacyOperators.has(rule.operator)?[rule.operator]:[]),...filter.operators]:[];
@@ -246,8 +271,8 @@
         ruleAddress(group.id,i,j,'operator')+(filter?.available?'':' disabled')+(survey?' required':''));
       const valueAttrs='data-change="ab-rule" '+ruleAddress(group.id,i,j,'value')+
         (invalid&&filter?.available?' aria-invalid="true"':'');
-      const values=filter?[...new Set([...filter.values,...rule.values])]:[];
-      const choiceLabel=value=>filter.options?.find(option=>option.value===value)?.label||valueLabel(rule.filter,value)+(knownValue(filter,value)?'':' · Data Not Available');
+      const values=filter?[...new Set([...filter.values,...rule.values])]:memberKinds.has(rule.filter)&&!survey?rule.values:[];
+      const choiceLabel=value=>displayValue(rule.filter,value)+(!filter||(!survey&&memberKinds.has(rule.filter))||knownValue(filter,value)?'':' · Data Not Available');
       const valueControl=filter?.available&&filter.type==='multi'&&!legacyOperators.has(rule.operator)?
         '<fieldset class="ab-value-checks"'+(invalid?' aria-invalid="true"':'')+'><legend>Value'+(survey?H.requiredMark:'')+'</legend>'+values.map(value=>'<label><input type="checkbox" '+
           valueAttrs+' value="'+h(value)+'"'+(rule.values.includes(value)?' checked':'')+'>'+h(choiceLabel(value))+'</label>').join('')+'</fieldset>':
@@ -844,10 +869,10 @@
         const exp=group.experience||{};
         const destination=exp.destinationType==='product'?products.find(row=>row.id===exp.productId)?.title||exp.productTitle:exp.url;
         const differentDestination=exp.destinationType==='product'?exp.productId!==c.productId:exp.url!==c.bannerUrl;
-        const legacy=showLegacyDestinations&&(differentDestination||exp.couponTitle)&&
-          [destination,exp.couponTitle].filter(Boolean).join(' · ');
+        const legacy=showLegacyDestinations&&differentDestination&&destination;
         const result=resultFor(c,group.id);
         return '<li><div><strong>'+h(audienceName(group,index))+'</strong><small>'+h(criteria(group)||'No saved conditions')+'</small>'+
+          (missingMember(group)&&savedAudiences?.enabled()?btn('Edit audience','mx-fix-audience','data-id="'+h(group.id)+'"','ghost'):'')+
           (legacy?'<small>'+h(legacy)+'</small>':'')+
           (result?.error?'<small>'+h(result.error)+'</small>':'')+'</div>'+
           (registered?'':'<dl class="ab-review-counts">'+metric('Matching',count(result?.error?null:result?.matching))+

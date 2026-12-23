@@ -7,6 +7,7 @@ function preview(terms) {
   const path = location.pathname;
   const base = '/brand/resources/community';
   const key = 'hommio.local.community.preview.' + terms.sha256;
+  const brandDisabled = sessionStorage.getItem(key + ".off") === "1";
   const receipt = JSON.parse(sessionStorage.getItem(key) || 'null');
   history.replaceState(null,'',path + '#' + base);
   window.brandAccount = {customer:{id:terms.brand,nickname:terms.brandName},authUser:{id:terms.actor},
@@ -20,6 +21,11 @@ function preview(terms) {
     if(view === 'agreement') {
       if(init.method !== 'POST') return Response.json({...terms,receipt});
       const body = JSON.parse(init.body);
+      if(receipt && body.confirmed && ['turn-off','turn-on'].includes(body.action)){
+        const enabled = body.action === 'turn-on';
+        sessionStorage.setItem(key + '.off',enabled?'0':'1');
+        return Response.json({enabled});
+      }
       if(!body.accepted || body.sha256 !== terms.sha256) return Response.json({},{status:409});
       const sample = {preview:true,id:'LOCAL-'+crypto.randomUUID(),brand_name:terms.brandName,
         customer_id:terms.brand,auth_user_id:terms.actor,channel:'dtc',accepted_at:new Date().toISOString(),
@@ -29,7 +35,7 @@ function preview(terms) {
     }
     if(init.method === 'POST') return Response.json({error:'Discovery is read-only in this preview.'},{status:403});
     if(view === 'discovery-status') return Response.json({syncStatus:null});
-    return Response.json({enabled:!!receipt,channel:'dtc',posts:[],
+    return Response.json({enabled:!!receipt&&!brandDisabled,brandDisabled,channel:'dtc',posts:[],
       discovery:{revision:0,criteria:{platforms:[],keywords:[],hashtags:[],accounts:[]}}});
   };
   document.addEventListener('DOMContentLoaded',()=>{
@@ -38,6 +44,7 @@ function preview(terms) {
     window.Hub.href = route => route === base+'/discovery' ? path+'?activated=1' : href(route);
     document.getElementById('reset-community').onclick = ()=>{
       sessionStorage.removeItem(key);
+      sessionStorage.removeItem(key + '.off');
       location.replace(path + '?reset=' + Date.now());
     };
   });

@@ -4,10 +4,14 @@
   const zone = 'America/New_York';
   const dayPattern = /^\d{4}-\d{2}-\d{2}$/;
   const dayMs = 86_400_000;
-  const clock = new Intl.DateTimeFormat('sv-SE', {
-    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-  });
+  const clocks = new Map();
+  function clockFor(timeZone) {
+    if (!clocks.has(timeZone)) clocks.set(timeZone, new Intl.DateTimeFormat('sv-SE', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    }));
+    return clocks.get(timeZone);
+  }
   const calendar = new Intl.DateTimeFormat('en-US', {
     timeZone: zone, year: 'numeric', month: 'short', day: 'numeric',
   });
@@ -17,10 +21,10 @@
   });
 
   /** @param {string | number | Date | null | undefined} value */
-  function localSecond(value) {
+  function localSecond(value, timeZone = zone) {
     if (value == null || value === '') return '';
     const date = new Date(value);
-    return Number.isFinite(date.getTime()) ? clock.format(date).replace(' ', 'T') : '';
+    return Number.isFinite(date.getTime()) ? clockFor(timeZone).format(date).replace(' ', 'T') : '';
   }
 
   /** @param {string | number | Date | null | undefined} value */
@@ -40,16 +44,16 @@
   }
 
   /** @param {string} value @param {string | null} [previous] */
-  function toInstant(value, previous = null) {
+  function toInstant(value, previous = null, timeZone = zone) {
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(value)) return '';
-    if (previous && localSecond(previous).slice(0, value.length) === value) return new Date(previous).toISOString();
+    if (previous && localSecond(previous, timeZone).slice(0, value.length) === value) return new Date(previous).toISOString();
     const local = value.length === 16 ? value + ':00' : value;
     const wall = Date.parse(local + 'Z');
     if (!Number.isFinite(wall)) return '';
     // Sample offsets on either side of the wall time to cover both sides of a DST transition.
     for (const probe of [wall - dayMs, wall + dayMs]) {
-      const candidate = wall + probe - Date.parse(localSecond(probe) + 'Z');
-      if (localSecond(candidate) === local) return new Date(candidate).toISOString();
+      const candidate = wall + probe - Date.parse(localSecond(probe, timeZone) + 'Z');
+      if (localSecond(candidate, timeZone) === local) return new Date(candidate).toISOString();
     }
     return '';
   }
@@ -149,20 +153,33 @@
   }
 
   /** @param {string | number | Date | null | undefined} value */
-  function formatSchedule(value) {
-    const brand = format(value);
-    return !brand || personalZone === zone || (typeof value === 'string' && dayPattern.test(value))
-      ? brand : brand + ' · Your time: ' + formatDisplay(value);
+  function displayDay(value) {
+    if (typeof value === 'string' && dayPattern.test(value)) return value;
+    return localSecond(value, personalZone).slice(0, 10);
   }
 
-  /** @param {string} value @param {string | null} [previous] */
-  function scheduleLocalTime(value, previous = null) {
-    const instant = toInstant(value, previous);
-    return instant && personalZone !== zone ? 'Your time: ' + formatDisplay(instant) : '';
+  /** @param {string | number | Date | null | undefined} value */
+  function displayInput(value) {
+    return localSecond(value, personalZone).slice(0, 16);
+  }
+
+  // A saved draft can have been entered in a different zone from today's preference.
+  /** @param {string} value @param {string | null} [previous] @param {string} [savedZone] */
+  function displayInstant(value, previous = null, savedZone = personalZone) {
+    if (savedZone !== personalZone && !normalizeZone(savedZone)) return '';
+    return toInstant(value, previous, savedZone);
+  }
+
+  /** @param {string | number | Date} value */
+  function displayAbbreviation(value) {
+    if (!formatDisplay(value)) return '';
+    return formatters.get(personalZone).formatToParts(new Date(value))
+      .find(part => part.type === 'timeZoneName')?.value ?? '';
   }
 
   const time = { zone, day, addDays, toInput, toInstant, startOfDay, endOfDay, format, abbreviation, abbreviations, inputAbbreviation,
-    normalizeZone, deviceZone, availableZones, displayZone, setDisplayZone, formatInZone, formatDisplay, formatSchedule, scheduleLocalTime };
+    normalizeZone, deviceZone, availableZones, displayZone, setDisplayZone, formatInZone, formatDisplay, formatSchedule: formatDisplay,
+    displayDay, displayInput, displayInstant, displayAbbreviation };
   if (typeof module === 'object' && module.exports) module.exports = time;
   else globalThis.WorkspaceTime = time;
 }());

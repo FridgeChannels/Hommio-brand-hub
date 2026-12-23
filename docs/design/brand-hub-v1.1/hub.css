@@ -49,6 +49,8 @@ svg.icon{display:inline-block;flex:none;vertical-align:middle}
 .sub-link:hover,.nav-parent:hover,.dashboard-link:hover,#sidebar .mobile-close:hover{background:rgb(255 255 255 / 9%)}
 .dashboard-link.selected,.sub-link.selected{background:var(--nav-selected);color:#fff;font-weight:500;box-shadow:inset 0 1px 1px #ffffff0f}
 #sidebar .mobile-close{--button-ink:var(--nav-ink)}
+.sidebar-help{flex:none;margin:0 var(--space-3);padding:var(--space-3) 0;border-top:1px solid rgb(255 255 255 / 15%)}
+.sidebar-help .dashboard-link{margin:0;min-height:34px}
 .sidebar-foot{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-3) var(--space-4);font-size:var(--text-caption);color:var(--nav-quiet)}
 .sample-dot{width:7px;height:7px;border:1px solid var(--quiet);border-radius:50%;background:var(--border-divider)}
 .workspace-main{margin:4px 4px 4px var(--nav);min-width:0;min-height:calc(100dvh - 8px);background:var(--surface);border-radius:var(--radius-lg)}
@@ -177,7 +179,6 @@ textarea{resize:vertical}
 .toolbar{margin-bottom:var(--space-4);gap:var(--space-3)}
 .field{display:flex;flex-direction:column;gap:6px;font-size:var(--text-small);font-weight:var(--weight-medium);min-width:0}.field small{font-weight:var(--weight-normal);color:var(--muted)}
 .workspace-schedule-field{display:grid;align-content:start;gap:var(--space-1);min-width:0}
-.workspace-local-time{font-size:var(--text-small);color:var(--muted);overflow-wrap:anywhere}
 .table-scroll{overflow-x:auto;max-width:100%;border-radius:inherit;overscroll-behavior-x:contain}
 .table-scroll:focus-visible{outline-offset:calc(-1 * var(--focus-width))}
 table > thead > tr > :is(th,td){background-color:var(--table-header-background)}
@@ -242,6 +243,7 @@ table > thead > tr > :is(th,td){background-color:var(--table-header-background)}
 .hub-guidance{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3);margin-block:var(--space-3);font-size:var(--text-small);line-height:1.5}
 .hub-guidance>div{display:flex;flex:1 1 280px;min-width:0;align-items:flex-start;gap:var(--space-2);overflow-wrap:anywhere}
 .hub-guidance>div>.icon{margin-top:2px;flex:none}
+.coupon-history-actions{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 .hub-guidance>.btn{max-width:100%;flex:none}
 .hub-guidance:only-child,.stack>.hub-guidance{margin-block:0}
 [data-campaign-access]:not([hidden]){margin-block:var(--space-3)}

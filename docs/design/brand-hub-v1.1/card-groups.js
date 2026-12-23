@@ -56,7 +56,7 @@
       if(!row)return;
       const [r,versions,changes]=await Promise.all([api('preview',{id:row.id,version:row.version}),api('versions',{id:row.id}),api('history',{id:row.id})]);
       if(seq!==generation)return;display(r);q('[data-changes] ul').innerHTML=changes.map(c=>'<li>v'+Number(c.version)+' · '+H.h(c.reason.replaceAll('_',' '))+
-        ' · '+Number(c.observations)+' · '+H.h(new Date(c.observed_at).toLocaleString())+'</li>').join('');history.innerHTML=versions.map(v=>'<li>Version '+Number(v.version)+' · '+H.h(v.name)+' · '+
+        ' · '+Number(c.observations)+' · '+H.h(window.WorkspaceTime.formatDisplay(c.observed_at))+'</li>').join('');history.innerHTML=versions.map(v=>'<li>Version '+Number(v.version)+' · '+H.h(v.name)+' · '+
         H.h(['include','exclude'].map(key=>key+' '+v.rule[key].map(c=>labels[c.metric]+' ≥ '+c.min).join(', ')).join(' / '))+'</li>').join('');
     }
     async function load(id=''){

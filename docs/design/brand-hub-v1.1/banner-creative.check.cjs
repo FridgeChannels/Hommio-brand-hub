@@ -13,7 +13,7 @@ const oldProductId = '0cc0f42d-d095-44d5-a712-95bf59d6a5dd';
 const png = (width, height, color) => sharp({create:{width,height,channels:3,background:color}}).png().toBuffer();
 const dataUrl = image => 'data:image/png;base64,' + image.toString('base64');
 
-test('Product Banner prepares a crop from the catalog image and saves a selected eligible coupon',async t=>{
+test('Product Banner prepares a crop from the catalog image and discards a legacy audience coupon without loading offers',async t=>{
   const browser=await chromium.launch({channel:'chrome'});t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:1280,height:900}});
   page.setDefaultTimeout(4000);
@@ -22,7 +22,8 @@ test('Product Banner prepares a crop from the catalog image and saves a selected
   const asset=origin+'/product-image-fixture.png';
   const image=await png(640,640,'#bda1cd');
   const coupon={id:'c3eb0860-ed68-4d5d-8a81-80758e572087',title:'Welcome discount'};
-  const group={id:'10000000-0000-4000-8000-000000000001',name:'Everyone',type:'custom',cardScope:'all',batchIds:[],filters:[],exclusions:[],experience:{destinationType:'product'}};
+  let couponReads=0;
+  const group={id:'10000000-0000-4000-8000-000000000001',name:'Everyone',type:'custom',cardScope:'all',batchIds:[],filters:[],exclusions:[],experience:{destinationType:'product',couponId:coupon.id,couponTitle:coupon.title}};
   const draft={name:'Product restock',priority:3,startsAt:'2090-06-01T00:00:00Z',endsAt:'2090-07-01T00:00:00Z',audienceMode:'groups',audienceVersion:'sn-v1',audienceGroups:[group],audienceSummary:{unique:1,groups:[{id:group.id,matching:1,final:1}]},banner:{destinationType:'product'}};
   let submitted;
   await page.route('**/brand/**',route=>route.fulfill({contentType:'text/html',body:html}));
@@ -31,7 +32,7 @@ test('Product Banner prepares a crop from the catalog image and saves a selected
     const request=route.request(),path=new URL(request.url()).pathname;
     if(path==='/api/auth/me')return route.fulfill({json:account});
     if(path.endsWith('/banner-products'))return route.fulfill({json:{products:[{id:productId,title:'Product restock',image_url:asset}]}});
-    if(path.endsWith('/audience/coupons'))return route.fulfill({json:[coupon]});
+    if(path.endsWith('/audience/coupons')){couponReads++;return route.fulfill({json:[coupon]});}
     if(path.endsWith('/banner')){
       const body=request.postDataJSON();
       const meta=await sharp(Buffer.from(body.image.split(',')[1],'base64')).metadata();
@@ -46,11 +47,15 @@ test('Product Banner prepares a crop from the catalog image and saves a selected
   await page.getByRole('combobox',{name:'Product',exact:true}).selectOption(productId);
   await page.locator('[data-creative-image][src^="data:image/"]').waitFor();
   const picker=page.getByRole('combobox',{name:'Coupon (optional)',exact:true});
-  await picker.selectOption(coupon.id);
+  assert.equal(await picker.count(),0);
+  assert.equal(await page.getByText(coupon.title).count(),0);
   await page.getByRole('button',{name:'Save draft',exact:true}).click();
   await page.getByText('Draft saved.',{exact:true}).waitFor();
   assert.equal(submitted.data.banner.imageUrl,'/api/consumer/banner-media/selected-image');
-  assert.equal(submitted.data.audienceGroups[0].experience.couponId,coupon.id);
+  const experience=submitted.data.audienceGroups[0].experience;
+  assert.equal(experience.productId,productId);
+  assert.ok(!('couponId' in experience || 'couponTitle' in experience));
+  assert.equal(couponReads,0);
 });
 
 test('duplicate Audience Name links back to the conflicting field on Banner save or list publish', async t => {
@@ -125,7 +130,8 @@ test('Manage publishes a saved Banner draft from its list after confirmation', a
       audienceGroups:[{id:'a1',name:'All registered',cardScope:'all',type:'custom',filters:[],exclusions:[],experience:{destinationType:'product',productId}}],
       audienceSummary:{unique:3000,groups:[{id:'a1',matching:3000,final:3000}]},
       banner:{destinationType:'product',productId,imageUrl:'/api/consumer/banner-media/banner.webp',ctaLabel:'View product'}};
-    const saved = {id:campaignId,name:config.name,status:'draft',revision:4,startsAt:config.startsAt,endsAt:config.endsAt,draft:config,blocks:[]};
+    const saved = {id:campaignId,name:config.name,status:'draft',revision:4,startsAt:config.startsAt,endsAt:config.endsAt,draft:structuredClone(config),blocks:[]};
+    Object.assign(saved.draft.audienceGroups[0].experience,{couponId:'expired',couponTitle:'Old discount'});
     const incompleteConfig = {...config,name:'Needs an image',banner:{...config.banner,imageUrl:''}};
     const incomplete = {...saved,id:'a5891058-5aac-4ac9-8ad8-fb2a516962e1',name:incompleteConfig.name,draft:incompleteConfig};
     const published = {...saved,id:'9e57e66a-438c-464b-be62-9ec62bfaf24f',name:'Published campaign',status:'published',draft:null};

@@ -262,6 +262,13 @@
 #overlay [data-agreement-error] { flex-basis: 100%; }
 #overlay [data-agreement-error]:empty { display: none; }
 #overlay [data-agreement-error] p { margin: 0; }
-.community-receipt { margin-top: 16px; }
+.community-switch { display: flex; justify-content: flex-end; margin-top: 16px; }
+.community-switch .btn.danger {
+  --button-bg: #c32e26;
+  --button-ink: #fff;
+  --button-hover: #aa211a;
+  --button-pressed: #891b16;
+}
+#overlay:has([data-confirm-switch]) .overlay-foot { flex-wrap: wrap; }
 #overlay:has(.community-terms) .overlay-foot { flex-wrap: wrap; max-height: 60vh; overflow: auto; }
 #overlay:has(.community-terms) { width: min(720px, 94%); max-height: min(90%, 900px); }

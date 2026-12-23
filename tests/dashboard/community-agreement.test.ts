@@ -30,11 +30,21 @@ it("links the snapshot and authenticated operator to an atomic, idempotent brand
     `);
     await pg.exec(await readFile("supabase/migrations/20261201180000_hommio_community_setting.sql","utf8"));
     await pg.exec(await readFile("supabase/migrations/20261221150208_hommio_community_agreement.sql","utf8"));
+    await pg.exec(await readFile("supabase/migrations/20261223022000_hommio_community_switch.sql","utf8"));
+    await pg.exec(`create table hommio_product(id int,customer_id int,channel text,tags text[],title text,url text,image_url text,price int);
+      create table hommio_community_post(id int,customer_id int,channel text,title text,body text,author text,source text,
+        source_url text,image_url text,posted_at timestamptz,rating int,topics text[],product_id int,author_display_name text,
+        author_avatar_url text,discovery_run_id int,kind text,published_at timestamptz);
+      insert into hommio_product(id,customer_id,channel) values (1,7,'dtc'),(2,7,'amazon');
+      insert into hommio_community_post(id,customer_id,channel,body,source,product_id,kind,rating) values
+        (1,7,'dtc','DTC post','instagram',1,'post',null),(2,7,'amazon','Amazon review','amazon_review',2,'review',5);`);
+    await pg.exec(await readFile("supabase/migrations/20261207121339_hommio_community_youtube_thumbnails.sql","utf8"));
+    await pg.exec((await readFile("supabase/migrations/20261222112000_hommio_card_community_availability.sql","utf8")).split("-- Return the current registered card")[0]);
     const query=async(sql:string,params:unknown[]=[]) => (await pg.query(sql,params)).rows;
     const evidence=()=>query("select * from hommio_community_agreement");
     const channels=()=>query("select customer_id::int,channel,enabled,sync_enabled,tags from hommio_community_setting order by channel");
     const rpc=vi.fn(async(name:string,p:Record<string,unknown>)=>{
-      expect(name).toBe("hommio_accept_community_agreement");
+      expect(["hommio_accept_community_agreement","hommio_switch_community"]).toContain(name);
       const args=Object.keys(p).map((k,i)=>k+" => $"+(i+1)).join(",");
       try{return {data:(await query("select "+name+"("+args+") as receipt",Object.values(p)) as any)[0].receipt};}
       catch(error){return {error};}
@@ -103,7 +113,41 @@ it("links the snapshot and authenticated operator to an atomic, idempotent brand
     await expect(query("delete from hommio_community_agreement")).rejects.toMatchObject({code:"42501"});
     await pg.exec("reset role");
     expect(await channels()).toEqual(["amazon","dtc"].map(channel=>({customer_id:7,channel,enabled:true,sync_enabled:false,tags:channel==="dtc"?["oats"]:[]})));
+    const receiptBeforeSwitch=(await request()).body.receipt;
+    const off={action:"turn-off",confirmed:true,brand:7,actor};
+    const on={...off,action:"turn-on"};
+    const visibility=()=>query("select hommio_community_available(7,'dtc') dtc,hommio_community_available(7,'amazon') amazon");
+    expect(await visibility()).toEqual([{dtc:true,amazon:true}]);
+    expect((await request({...off,confirmed:false})).status).toBe(400);
+    expect((await request({...off,brand:8})).status).toBe(409);
+    expect((await request({...off,actor:actor2})).status).toBe(409);
+    expect((await request(off,"cross-site")).status).toBe(403);
+    current.mockResolvedValue({...identity,authUser:{id:actor2}});
+    expect((await request(off)).status).toBe(403);
+    current.mockResolvedValue(identity);
+    await pg.exec("insert into hommio_community_setting(customer_id,channel,enabled) values(8,'amazon',true)");
+    await pg.exec("alter table hommio_community_setting add constraint block_dtc check (channel <> 'dtc' or enabled)");
+    expect((await request(off)).status).toBe(503);
+    expect(await visibility()).toEqual([{dtc:true,amazon:true}]);
+    await pg.exec("alter table hommio_community_setting drop constraint block_dtc");
+    vi.stubEnv("HOMMIO_COMMUNITY_AGREEMENT_SHA256",undefined);
+    expect((await request(off)).body).toMatchObject({enabled:false});
+    expect((await request(off)).status).toBe(200);
+    expect(await visibility()).toEqual([{dtc:false,amazon:false}]);
+    expect(await query("select * from hommio_visible_community_post")).toHaveLength(0);
+    expect(await query("select * from hommio_community_post")).toHaveLength(2);
+    expect(await query("select enabled from hommio_community_setting where customer_id=8")).toEqual([{enabled:true}]);
+    expect((await request()).body.receipt).toEqual(receiptBeforeSwitch);
+    expect(await query("select to_jsonb(a) as receipt from hommio_community_agreement a")).toEqual([{receipt:result.body.receipt}]);
+    expect((await request(on)).status).toBe(409);
+    vi.stubEnv("HOMMIO_COMMUNITY_AGREEMENT_SHA256",terms.sha256);
+    expect((await request(accept)).status).toBe(409);
+    expect((await request(on)).body).toMatchObject({enabled:true});
+    expect(await visibility()).toEqual([{dtc:true,amazon:true}]);
+    expect(await query("select tags from hommio_community_setting where customer_id=7 and channel='dtc'")).toEqual([{tags:["oats"]}]);
+    expect(await query("select has_function_privilege('authenticated','hommio_switch_community(bigint,uuid,boolean,text)','execute') as exposed")).toEqual([{exposed:false}]);
     await pg.exec("update hommio_community_setting set enabled=false");
+    expect((await request(on)).status).toBe(409);
     expect((await request(accept)).status).toBe(409);
     expect((await channels()).every((x:any)=>!x.enabled)).toBe(true);
     expect(await query("select has_table_privilege('authenticated','hommio_community_agreement','select') as exposed,has_table_privilege('service_role','hommio_community_agreement','update') as editable")).toEqual([{exposed:false,editable:false}]);

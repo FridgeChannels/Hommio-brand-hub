@@ -59,6 +59,14 @@ async function run() {
         shopifyCustomerAccountClientId:body.shopify.shopifyCustomerAccountClientId};
       return route.fulfill({ json: config });
     });
+    await page.route('**/api/brand-config/customer-sign-in',route=>{
+      const body=route.request().postDataJSON();
+      actions.push(['PUT','/api/brand-config/customer-sign-in',body]);
+      config.shopify.shopifyCustomerAccountClientId=body.clientId;
+      config.shopify.hasShopifyCustomerAccountClientSecret=true;
+      config.shopify.customerSignIn={clientType:body.clientType,revision:'v2',status:'Verification required'};
+      return route.fulfill({json:{saved:true}});
+    });
     await page.route('**/api/toki/settings', route=>route.fulfill({json:{connected:tokiConnected,usesOAuth:false,callbackUrl:'https://brandhub.hommio.ai/api/toki/oauth/callback'}}));
     await page.route('**/api/admin/connections', route => {
       const req=route.request();
@@ -183,18 +191,21 @@ async function run() {
     await page.getByText('OAuth test challenge.',{exact:true}).waitFor();
     assert.deepEqual(actions.at(-1),['POST','/api/shopify/oauth/start',{returnTo:new URL(page.url()).pathname+new URL(page.url()).search}]);
     assert.equal(actions.some(([method,path])=>method==='PUT'&&path==='/api/brand-config'),false);
-    config.shopify={shopDomain:'qa-shop.myshopify.com',status:'active',hasAccessToken:true};
+    config.shopify={shopDomain:'qa-shop.myshopify.com',status:'active',hasAccessToken:true,customerSignIn:{status:'Not configured',revision:'v1',clientType:'public'}};
     await go('integrations/shopify?channel=dtc');
     await page.getByText('Shopify system domain',{exact:true}).waitFor();
     assert.equal(await page.locator('dd[data-shop-domain]').evaluate(el=>el.isContentEditable),false);
     assert.equal(await page.locator('.in-shop-url-domains input').count(),0);
     await fill('Customer Account Client ID','27d04da4-6130-4cd7-b507-238cf5473f6c');
+    await page.locator('[name=clientType]').selectOption('confidential');
     await fill('Customer Account Client Secret','fixture-only');
     await click('Save Customer Account credentials');
     await page.getByText('Customer Account credentials saved.',{exact:true}).waitFor();
-    assert.equal(actions.at(-1)[2].shopify.shopifyCustomerAccountClientSecret,'fixture-only');
-    assert.equal(actions.at(-1)[2].shopify.shopDomain,'qa-shop.myshopify.com');
-    assert.equal('couponModes' in actions.at(-1)[2],false);
+    const updated=actions.findLast(([method,path])=>method==='PUT'&&path==='/api/brand-config/customer-sign-in')[2];
+    assert.equal(updated.clientSecret,'fixture-only');
+    assert.equal(updated.shopDomain,'qa-shop.myshopify.com');
+    assert.equal(updated.clientType,'confidential');
+    assert.equal('couponModes' in updated,false);
     settingsUnavailable=true;
     await go('integrations/klaviyo?channel=dtc&klaviyo_oauth=denied');
     const klaviyo=page.locator('[data-native-setting=klaviyo]');

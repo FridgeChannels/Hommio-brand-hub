@@ -93,23 +93,62 @@ function summarizeLiveActivity(events: FactEvent[], from: string, to: string) {
   };
 }
 
-export async function readLiveBrandDashboard(customerId: number, channel: DashboardChannel, at = new Date(), days?: number) {
-  if (days !== undefined) {
-    const today = workspaceTime.day(at);
-    const from = workspaceTime.startOfDay(workspaceTime.addDays(today, 1-days));
-    const to = at.toISOString();
-    const facts = await loadLiveDashboardFacts(customerId, channel, from, workspaceTime.startOfDay(workspaceTime.addDays(today, 1)), true);
+type AnalyticsPeriod = { from: string; to: string; overview: boolean };
+
+export function analyticsPeriod(params: URLSearchParams, at: Date): AnalyticsPeriod | null {
+  if (["range", "days", "from", "to"].some(key => params.getAll(key).length > 1)) return null;
+  const days = params.get("days");
+  if (days !== null && (params.has("range") || !["7", "30", "90"].includes(days))) return null;
+  const range = days ?? params.get("range") ?? "month";
+  if (range !== "custom" && (params.has("from") || params.has("to"))) return null;
+
+  const today = workspaceTime.day(at);
+  let last = today;
+  let first = today.slice(0, 7) + "-01";
+  switch (range) {
+    case "month": break;
+    case "last-month":
+      last = workspaceTime.addDays(first, -1);
+      first = last.slice(0, 7) + "-01";
+      break;
+    case "today": first = today; break;
+    case "yesterday": first = last = workspaceTime.addDays(today, -1); break;
+    case "7": case "30": case "90":
+      first = workspaceTime.addDays(today, 1 - Number(range));
+      break;
+    case "custom":
+      first = params.get("from") ?? "";
+      last = params.get("to") ?? "";
+      if (!workspaceTime.startOfDay(first) || !workspaceTime.startOfDay(last) ||
+          last > today || first > last || last > workspaceTime.addDays(first, 365)) return null;
+      break;
+    default: return null;
+  }
+  return {
+    from: workspaceTime.startOfDay(first),
+    to: last === today ? at.toISOString() : workspaceTime.endOfDay(last),
+    overview: days !== null,
+  };
+}
+
+export async function readLiveBrandDashboard(customerId: number, channel: DashboardChannel, { from, to, overview }: AnalyticsPeriod) {
+  const first = workspaceTime.day(from);
+  const last = workspaceTime.day(to);
+  const until = workspaceTime.startOfDay(workspaceTime.addDays(last, 1));
+  if (overview) {
+    const facts = await loadLiveDashboardFacts(customerId, channel, from, until, true);
     return { from, to, readings: readDashboardFacts({ channel, from, to, facts }).filter(reading => LIVE_METRICS.has(reading.key)) };
   }
-  const { from, to: endOfMonth } = monthRange(at);
-  const nextMonth = Date.parse(endOfMonth) + 1;
-  const to = new Date(Math.min(nextMonth - 1, at.getTime())).toISOString();
   const [facts, inventory, catalog] = await Promise.all([
-    loadLiveDashboardFacts(customerId, channel, from, new Date(nextMonth).toISOString()),
+    loadLiveDashboardFacts(customerId, channel, from, until, false, to),
     loadLiveCommunityInventory(customerId, channel).catch(() => null),
     loadLiveDashboardProducts(customerId, channel).catch(() => null),
   ]);
-  const readings = readDashboardFacts({ channel, from, to, facts }).filter(reading =>
+  // A source report has no daily breakdown. Never allocate part of its revenue to a shorter range.
+  const intersecting = facts.reports.filter(report => report.periodStart <= last && report.periodEnd >= first);
+  const included = intersecting.filter(report => report.periodStart >= first && report.periodEnd <= last);
+  const partialReports = intersecting.length - included.length;
+  const readings = readDashboardFacts({ channel, from, to, facts: { ...facts, reports: included } }).filter(reading =>
     LIVE_METRICS.has(reading.key) || (channel === "dtc" && ["product_impressions", "checkout_starts"].includes(reading.key)));
   const events = facts.events.filter(event => event.occurredAt >= from && event.occurredAt <= to);
   const { search, survey, coupon } = summarizeLiveActivity(events, from, to);
@@ -122,12 +161,12 @@ export async function readLiveBrandDashboard(customerId: number, channel: Dashbo
       clicks: counts?.clicks ?? 0, visits: counts?.visits ?? 0,
     };
   }) ?? null;
-  const reports = facts.reports.filter(report => report.periodStart <= to.slice(0, 10) && report.periodEnd >= from.slice(0, 10))
+  const reports = included
     .map(report => ({
       source: report.source, start: report.periodStart, end: report.periodEnd,
       currency: report.currency, revenue: report.attributedRevenue, orders: report.attributedOrders,
     }));
-  const analytics = { from, to, readings, reports, search, survey, products: rankedProducts, coupon: channel === "dtc" ? coupon : undefined };
+  const analytics = { from, to, readings, reports, partialReports, search, survey, recipeEngagement:facts.recipeEngagement, products: rankedProducts, coupon: channel === "dtc" ? coupon : undefined };
   if (!inventory?.enabled) return { ...analytics, community: inventory };
 
   const engagement = new Map<string, { impressions: number; contentClicks: number }>();

@@ -2,8 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { env } from "../config/env.js";
 import { errorJson, json } from "./http.js";
 import { registeredCardUrl } from "./registered-card.js";
+import { customerSecretRef } from "../services/customer-sign-in.js";
 import {
-  shopifyCustomerAccountClientSecretRef,
   hasSecret,
   resolveSecret,
 } from "../clients/secrets.client.js";
@@ -243,12 +243,12 @@ export async function getCustomerOAuthAppConfig(shop: string): Promise<{
     );
   }
 
-  const secretRef =
-    config.shopify_customer_account_client_secret_ref ??
-    shopifyCustomerAccountClientSecretRef(config.customer_id);
-  const clientSecret = (await hasSecret(secretRef))
+  const secretRef = customerSecretRef(config);
+  const clientSecret = secretRef && await hasSecret(secretRef)
     ? await resolveSecret(secretRef)
     : null;
+  if ((config.customer_account_type === "confidential" || (!config.customer_account_type && config.shopify_customer_account_client_secret_ref)) && !clientSecret)
+    throw new Error("Customer Account API secret unavailable.");
 
   return {
     customerId: config.customer_id,

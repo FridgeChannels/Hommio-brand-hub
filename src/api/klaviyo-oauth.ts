@@ -1,6 +1,6 @@
 import { reviewScheduledLaunches } from "../services/campaign-launches.js";
 import { isProviderSetupReturn, redirectToProviderPage } from "./brand-oauth-return.js";
-import { requestKlaviyoDirectorySync } from "../klaviyo/segment-sync.js";
+import { refreshKlaviyoDirectory, requestKlaviyoDirectorySync } from "../klaviyo/segment-sync.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getKlaviyoMultiBrandOAuthApp, getKlaviyoOAuthApp } from "../klaviyo/oauth-app.js";
@@ -255,6 +255,23 @@ export async function handleKlaviyoOAuthCallback(
   } catch (err) {
     console.error(err);
     redirectToProviderPage(res, "klaviyo", setup, "failed");
+  }
+}
+
+export async function handleKlaviyoSync(req:IncomingMessage,res:ServerResponse) {
+  const {host,origin}=req.headers;
+  const local=/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host??"");
+  if(!host || (origin!=="https://"+host && !(local && origin==="http://"+host)) ||
+      !/^application\/json(?:;|$)/i.test(req.headers["content-type"]??""))
+    return errorJson(res,403,"Start sync from Brand Hub.");
+  try {
+    await assertRequestCanWriteConfig(req,res,"admin");
+    const directory=await refreshKlaviyoDirectory(await getRequestCustomerId(req,res));
+    if(!directory) return errorJson(res,409,"Check your Shopify and Klaviyo connections and try again.");
+    json(res,200,{segmentDirectory:directory});
+  } catch(err) {
+    if(err instanceof AuthError)return errorJson(res,err.statusCode,err.message);
+    errorJson(res,503,"Could not sync segments. Try again.");
   }
 }
 

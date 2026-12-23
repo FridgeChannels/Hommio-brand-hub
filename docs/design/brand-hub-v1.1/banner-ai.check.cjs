@@ -7,10 +7,10 @@ const id='ee111aa9-af2f-4b22-9654-88fc181f673e';
 const job='abc111a9-af2f-4b22-9654-88fc181f673e';
 const account={authUser:{id:'fixture'},customer:{id:824},access:{canWriteConfig:true}};
 const html=fs.readFileSync(__dirname+'/index.html','utf8').replace('<head>', '<head><base href="/brand-ui-assets/"><script id="brand-account" type="application/json">'+JSON.stringify(account)+'</script>');
-test('AI Banner preferences show both time zones and submit Eastern inputs as UTC',async t=>{
+test('AI Banner preferences show only personal time and submit local inputs as UTC',async t=>{
  const browser=await chromium.launch({channel:'chrome'});
  t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1280,height:900},timezoneId:'America/Phoenix'});
+ const page=await browser.newPage({viewport:{width:1280,height:900},timezoneId:'America/Denver'});
  page.setDefaultTimeout(3000);
  let submitted;
  await page.route('**/brand/**',r=>r.fulfill({contentType:'text/html',body:html}));
@@ -33,15 +33,15 @@ test('AI Banner preferences show both time zones and submit Eastern inputs as UT
  await page.getByLabel('Start Date',{exact:true}).fill('2027-03-14T02:30');
  await page.getByLabel('End Date',{exact:true}).fill('2027-07-01T09:00');
  await page.getByText('Generate Banner',{exact:true}).click();
- await page.getByRole('alert').getByText('Choose a valid time in America/New_York.',{exact:true}).waitFor();
+ await page.getByRole('alert').getByText('Choose a valid time in America/Denver.',{exact:true}).waitFor();
  assert.equal(submitted,undefined);
  await page.getByLabel('Start Date',{exact:true}).fill('2027-01-05T09:00');
- await page.getByText('Your time: Jan 5, 2027, 7:00 AM MST',{exact:true}).waitFor();
- await page.getByText('Your time: Jul 1, 2027, 6:00 AM MST',{exact:true}).waitFor();
+ assert.match(await page.locator('#ai-form').innerText(),/Your time.*America\/Denver/);
+ assert.doesNotMatch(await page.locator('#ai-form').innerText(),/New_York|E[DS]T|AM M[DS]T/);
  await page.getByText('Generate Banner',{exact:true}).click();
  await page.waitForFunction(()=>location.pathname.includes('/ai/progress'));
- assert.equal(submitted.startsAt,'2027-01-05T14:00:00.000Z');
- assert.equal(submitted.endsAt,'2027-07-01T13:00:00.000Z');
+ assert.equal(submitted.startsAt,'2027-01-05T16:00:00.000Z');
+ assert.equal(submitted.endsAt,'2027-07-01T15:00:00.000Z');
 });
 test('Direct AI URL, single recovered draft, autosave, recommendations and manual fallback',async t=>{
  const browser=await chromium.launch({channel:'chrome'});

@@ -41,6 +41,19 @@ export async function communityAgreement(req: IncomingMessage, res: ServerRespon
         version,text,sha256,available,receipt});
     }
     const body = await readJsonBody<Record<string,unknown>>(req,4096).catch(() => null);
+    if (body?.action === "turn-off" || body?.action === "turn-on") {
+      const enabled = body.action === "turn-on";
+      if (body.confirmed !== true) return errorJson(res,400,"Confirm this change first.");
+      if (body.brand !== brand || body.actor !== actor || (enabled && !available)) {
+        return errorJson(res,409,"Reload Community and check your access.");
+      }
+      const {data,error} = await db.rpc("hommio_switch_community",{
+        p_customer:brand,p_actor:actor,p_enabled:enabled,p_sha256:sha256,
+      });
+      if (error?.code === "P0001") return errorJson(res,409,"Community status changed. Reload the page.");
+      if (error || data?.enabled !== enabled) return errorJson(res,503,"Could not update Community. Try again.");
+      return json(res,200,{enabled});
+    }
     if (body?.accepted !== true) return errorJson(res,400,"Confirm the agreement first.");
     if (!available || body.version !== version || body.sha256 !== sha256 ||
         body.brand !== brand || body.actor !== actor) {

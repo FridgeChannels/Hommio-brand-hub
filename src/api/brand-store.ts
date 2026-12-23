@@ -1,3 +1,4 @@
+import { currentOption, wordingAt, type SurveyVersion } from "../brand-console/survey-versions.js";
 import { localQuikrTraceEnabled } from "./local-quikr-trace.js";
 import type { DimensionAudience } from "../brand-console/admin-campaigns.js";
 import { listCampaigns, replacePublishedCampaigns, type CampaignRecord } from "../brand-console/admin-campaigns.js";
@@ -369,9 +370,10 @@ export async function loadCampaigns(workspace: Workspace, customerId: number, de
 }
 
 const surveyAnswerFields = "question_id,sn,answer,created_at,submission_id";
-type SurveyAnswerRow = { question_id: string; sn: string; answer: string | null; selected_options?: string[] | null;
+type SurveyAnswerRow = { survey_revision?: number; question_id: string; sn: string; answer: string | null; selected_options?: string[] | null;
   created_at: string; submission_id: string | null };
 type SurveyDatabaseRow = {
+  wording_history?: SurveyVersion[];
   id: string; channel: string; title: string; starts_at: string | null; ends_at: string | null;
   reward_coupon_id?: string | null;
   points: number | null; max_points: number | null; repeat_days: number;
@@ -387,19 +389,21 @@ function missingSelectedOptions(error: {code:string;message:string} | null) {
 }
 
 async function readChannelSurveyAnswers(customerId: number, channel: Channel) {
-  const query = (typed: boolean) => getSupabase().from("hommio_survey_response")
-    .select(`survey_id,${surveyAnswerFields}${typed?",selected_options":""},hommio_survey!inner(customer_id,channel)`)
+  const query = (typed: boolean, versioned: boolean) => getSupabase().from("hommio_survey_response")
+    .select(`survey_id,${surveyAnswerFields}${typed?",selected_options":""}${versioned?",survey_revision":""},hommio_survey!inner(customer_id,channel)`)
     .eq("hommio_survey.customer_id", customerId).eq("hommio_survey.channel", channel)
     .order("created_at").order("id").returns<(SurveyAnswerRow & {survey_id:string})[]>();
   const pageSize = 500;
-  let first = await query(true).range(0, pageSize - 1);
+  let first = await query(true,true).range(0, pageSize - 1);
+  const versioned = !(first.error?.code==="42703" && /survey_revision|selected_options/.test(first.error.message));
+  if (!versioned && !missingSelectedOptions(first.error)) first = await query(true,false).range(0,pageSize-1);
   const typed = !missingSelectedOptions(first.error);
-  if (!typed) first = await query(false).range(0, pageSize - 1);
+  if (!typed) first = await query(false,false).range(0, pageSize - 1);
   fail(first.error);
   const rows = first.data ?? [];
   let size = rows.length;
   while (size === pageSize) {
-    const page = await query(typed).range(rows.length, rows.length + pageSize - 1);
+    const page = await query(typed,versioned).range(rows.length, rows.length + pageSize - 1);
     fail(page.error);
     const next = page.data ?? [];
     rows.push(...next);
@@ -479,7 +483,8 @@ export async function loadSurveys(workspace: Workspace, customerId: number, scop
         })),
     }];
   }));
-  const types = new Map(data.flatMap(row=>row.hommio_survey_question.map(question=>[question.id,question.question_type] as const)));
+  const questionIndex = new Map(data.flatMap(row=>row.hommio_survey_question.map(question=>
+    [question.id,{question,history:channel ? row.wording_history : undefined}] as const)));
   const grouped = new Map<string, { surveyId: string; sn: string; submittedAt: string; answers: SurveyAnswer[] }>();
   for (const row of responses) {
     if (channel && row.sn.startsWith("sample-")) continue;
@@ -491,12 +496,15 @@ export async function loadSurveys(workspace: Workspace, customerId: number, scop
       answers: [],
     };
     const questionId = String(row.question_id);
-    const type = types.get(questionId);
-    if (type==="multiple_choice" && row.selected_options) current.answers.push({questionId,options:row.selected_options});
+    const entry = questionIndex.get(questionId);
+    const type = entry?.question.question_type;
+    const prior = wordingAt(entry?.history,row.survey_revision)?.questions.find(q=>q.id===questionId);
+    const label = (value:string) => entry ? currentOption(prior,entry.question,value) : value;
+    if (type==="multiple_choice" && row.selected_options) current.answers.push({questionId,options:row.selected_options.map(label)});
     else if (row.answer!==null) {
       if (type==="text_input") current.answers.push({questionId,text:row.answer});
       else if (type==="rating") current.answers.push({questionId,rating:Number(row.answer)});
-      else current.answers.push({questionId,option:row.answer});
+      else current.answers.push({questionId,option:label(row.answer)});
     }
     grouped.set(key, current);
   }

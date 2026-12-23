@@ -106,6 +106,7 @@ export function outboundPolicy(config: OutboundConfig) {
     const syncedOffer = destinationMarket ? config.amazonOffers?.get(url.href) : undefined;
     if (syncedOffer === false) return block("destination_not_supported");
     if (!destinationMarket && !origins.has(url.origin)) return block("domain_not_verified");
+    if (!destinationMarket) url.pathname = url.pathname.replace(/^\/zh(?:-(?:cn|hans))?\/(?=products\/[^/])/i, "/");
     const params = destinationMarket && amazon?.market === destinationMarket ? amazon?.attribution : destinationMarket ? null : utm;
     if (!params && !syncedOffer) return block(destinationMarket ? "destination_not_supported" : "tracking_not_configured");
     if (destinationMarket) {

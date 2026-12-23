@@ -2,6 +2,7 @@ import { pilotWorkspaceEnabled } from "./intelligence-pilot.js";
 import { localQuikrTraceEnabled } from "./local-quikr-trace.js";
 import { consumerOrigin } from "./registered-card.js";
 import { brandWorkspaceDestination } from "./brand-workspace-routes.js";
+import { groupWorkspaceAssets } from "./workspace-assets.js";
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { join, extname, resolve } from "node:path";
@@ -14,6 +15,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 const BRAND_UI_ROOT = resolve(process.cwd(), "docs/design/brand-hub-v1.1");
 const BRAND_UI_ASSETS = "/brand-ui-assets/";
+
+let productionGroups: ReturnType<typeof groupWorkspaceAssets> | undefined;
+function groupedWorkspace() {
+  return productionGroups ??= readFile(join(BRAND_UI_ROOT, "index.html"), "utf8")
+    .then(template => groupWorkspaceAssets(BRAND_UI_ROOT, template))
+    .catch(error => { productionGroups = undefined; throw error; });
+}
 
 const BUILT_DASHBOARD = resolve(process.cwd(), "dist/dashboard");
 
@@ -43,6 +51,31 @@ export async function serveStatic(
   query = new URLSearchParams(),
   req?: IncomingMessage,
 ): Promise<boolean> {
+  // The merchant handbook is loaded on demand, outside the public workspace bundle.
+  if (pathname.toLowerCase() === BRAND_UI_ASSETS + "help-guide.js") {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Vary", "Cookie");
+    try {
+      const current = req && await getCurrentCustomer(req, res);
+      if (!current) {
+        res.writeHead(401).end();
+        return true;
+      }
+      const channels = brandChannels(current.customer.product_line);
+      const saved = /(?:^|;\s*)hommio_channel=([^;]*)/.exec(req.headers.cookie ?? "")?.[1];
+      const active = isBrandChannel(saved) && channels.includes(saved) ? saved : channels[0];
+      if (active !== "dtc") {
+        res.writeHead(403).end();
+        return true;
+      }
+      const guide = await readFile(join(BRAND_UI_ROOT, "help-guide.js"), "utf8");
+      res.setHeader("Content-Type", MIME_TYPES[".js"]);
+      res.end(guide);
+    } catch {
+      res.writeHead(503).end();
+    }
+    return true;
+  }
   const destination = brandWorkspaceDestination(pathname, query);
   if (destination || /^\/brand(?:\/[a-z0-9_-]+)*\/?$/i.test(pathname)) {
     res.setHeader("Cache-Control", "private, no-store");
@@ -131,13 +164,25 @@ export async function serveStatic(
     const profileHtml = pilotWorkspaceEnabled(current.customer.id) && Number(current.customer.status) === 1 && current.customer.auth_user_id === current.authUser.id && channels.includes("dtc")
       ? workspaceHtml.replace('<script defer src="./insights.js"></script>', '<script defer src="./insights.js"></script><script defer src="./intelligence-profile.js"></script>' +
         (!cardEvidence ? '<script defer src="./card-groups.js"></script>' : '')) : workspaceHtml;
-    const shell = profileHtml.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}"><meta name="hommio-consumer-origin" content="${previewOrigin}">${cardEvidence && route === "/brand/analytics/card-evidence" ? '<meta name="hommio-card-evidence" content="local">' : ''}${bannerMockEntry ? '<meta name="hommio-banner-mock" content="entry">' : ''}`)
+    const publicShell = process.env.NODE_ENV === "production" && !profilePreview && profileHtml === html
+      ? await groupedWorkspace().then(group => group.html, () => html) : profileHtml;
+    const shell = publicShell.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}"><meta name="hommio-consumer-origin" content="${previewOrigin}">${cardEvidence && route === "/brand/analytics/card-evidence" ? '<meta name="hommio-card-evidence" content="local">' : ''}${bannerMockEntry ? '<meta name="hommio-banner-mock" content="entry">' : ''}`)
       .replace('<script src="./workspace-context.js"></script>', () =>
         `<script id="brand-account" type="application/json">${account}</script><script>${context}</script>`)
       .replace("<!-- first business read -->", () => firstRead && `${initialCampaignScript}<script>${firstRead}</script>`)
       .replace('href="#content"', `href="${pathname}#content"`);
     res.end(shell);
     return true;
+  }
+  if (process.env.NODE_ENV === "production" && pathname.startsWith(BRAND_UI_ASSETS + "workspace-")) {
+    const name = pathname.slice(BRAND_UI_ASSETS.length);
+    if (/^workspace-[0-9a-f]{16,64}\.(?:js|css)$/.test(name)) {
+      const content = (await groupedWorkspace()).assets.get(name);
+      if (!content) return false;
+      res.writeHead(200, {"Content-Type": MIME_TYPES[extname(name)], "Cache-Control": "public, max-age=31536000, immutable"});
+      res.end(content);
+      return true;
+    }
   }
   const brandAsset = pathname.startsWith(BRAND_UI_ASSETS)
     ? /^(?:(?:palette\/)?[a-z0-9_-]+\.(?:js|css|webp|png)|shopify-inter\.woff2|platform-icons\/[a-z0-9_-]+\.(?:svg|png|webp)|(?:community-samples|recipe-ingredients)\/[a-z0-9_-]+\.webp)$/i.exec(pathname.slice(BRAND_UI_ASSETS.length))

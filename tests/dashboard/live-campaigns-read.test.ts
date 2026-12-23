@@ -350,6 +350,26 @@ it("saves shared Default Banner creative and independent channel destinations us
   } } });
 });
 
+it("ignores stale Banner coupons on read, save and publish without touching survey rewards", async () => {
+  const destination = {destinationType:"activity",url:"https://example.test/sale"};
+  const surveyReward = {surveyId:"survey",couponId:"independent"};
+  const stale = {priority:3,audienceMode:"groups",audienceVersion:"sn-v1",surveyReward,
+    audienceGroups:[{experience:{...destination,couponId:"expired",couponTitle:"Old",couponCaption:"Old"}}]};
+  const clean = {...stale,audienceGroups:[{experience:destination}]};
+  const rpc = vi.fn().mockResolvedValueOnce({data:[{...structuredClone(stale),draft:structuredClone(stale)}]})
+    .mockResolvedValue({data:{id:"saved-campaign"},error:null});
+  mocks.identify.mockResolvedValue(824);
+  mocks.authorizeWrite.mockResolvedValue(undefined);
+  mocks.db.mockReturnValue({rpc});
+  expect((await getLiveCampaigns(endpoint)).payload).toEqual(expect.objectContaining({campaigns:[{...clean,draft:clean}]}));
+  for (const action of ["draft","publish"]) {
+    expect((await getLiveCampaigns(endpoint,"POST",{action,data:stale})).status).toBe(200);
+    expect(rpc).toHaveBeenLastCalledWith("hommio_change_sn_campaign",expect.objectContaining({p_data:clean}));
+  }
+  expect((await getLiveCampaigns(endpoint+"/audience/coupons","GET",undefined,"&source=sn")).status).toBe(405);
+  expect(rpc).toHaveBeenCalledTimes(3);
+});
+
 it("validates the five Banner priorities before saving or publishing", async () => {
   const rpc = vi.fn().mockResolvedValue({data:{id:"saved-campaign"},error:null});
   mocks.identify.mockResolvedValue(824);
@@ -721,4 +741,53 @@ it("rejects a product from the previous Shopify store on publish and rechecks sa
     source="https://"+shop+"/products/espresso";
     expect((await resume()).status).toBe(200);
   }finally{mocks.outbound.mockReset();}
+});
+
+it("writes a scoped batch of priorities through one authorized RPC and rejects invalid requests",async()=>{
+  const rpc=vi.fn().mockResolvedValue({data:{updated:1},error:null});
+  mocks.identify.mockResolvedValue(824);
+  mocks.authorizeWrite.mockClear().mockResolvedValue(undefined);
+  mocks.db.mockReturnValue({rpc});
+  const entry={id:"87000000-0000-4000-8000-000000000001",revision:1,status:"Active",priority:5};
+  const post=(changes:unknown[])=>getLiveCampaigns(endpoint,"POST",{action:"priorities",changes});
+  expect((await post([entry])).status).toBe(200);
+  expect(mocks.authorizeWrite).toHaveBeenCalledOnce();
+  expect(rpc).toHaveBeenCalledWith("hommio_set_banner_priorities",{p_customer:824,p_channel:"dtc",p_changes:[entry]});
+  for(const changes of [[],[entry,entry],[{...entry,status:"Ended"}],[{...entry,priority:6}],[{...entry,revision:null}]]){
+    expect((await post(changes)).status).toBe(400);
+  }
+  expect(rpc).toHaveBeenCalledOnce();
+  rpc.mockResolvedValueOnce({error:{code:"55000",message:"Refresh"}});
+  expect((await post([entry])).status).toBe(409);
+});
+
+it("loads priority fields without content blocks, and basic edits without thumbnail bytes",async()=>{
+  const id="87000000-0000-4000-8000-000000000001";
+  const requests:URL[]=[];
+  mocks.identify.mockResolvedValue(824);
+  mocks.db.mockReturnValue(createClient("https://testing.supabase.co","test",{global:{fetch:async input=>{
+    const path=new URL(String(input));requests.push(path);
+    return Response.json([{id,status:"draft",revision:4,name:"Berry",priority:3,draftPriority:5,draftName:"Berry draft",draftMode:"all"}]);
+  }}}));
+  expect(await getLiveCampaigns(endpoint,"GET",undefined,"&scope=priority")).toMatchObject({
+    status:200,payload:{campaigns:[{id,draft:{name:"Berry draft",priority:5}}]}
+  });
+  expect(requests[0].pathname).toMatch(/\/hommio_campaign$/);
+  expect(requests[0].searchParams.get("customer_id")).toBe("eq.824");
+  expect(requests[0].searchParams.get("channel")).toBe("eq.dtc");
+  expect(requests[0].searchParams.get("select")).not.toMatch(/sn_groups|banner|audienceGroups/);
+  await getLiveCampaigns(endpoint,"GET",undefined,"&id="+id+"&scope=basic");
+  expect(requests[1].pathname).toMatch(/\/rpc\/hommio_campaign_v11_rows$/);
+  expect(requests).toHaveLength(2);
+});
+
+it("retains older draft priorities when audienceMode is an empty string",async()=>{
+  mocks.identify.mockResolvedValue(824);
+  mocks.db.mockReturnValue(createClient("https://testing.supabase.co","test",{global:{fetch:async()=>Response.json([
+    {status:"draft",name:"Old draft",priority:3,draftPriority:98,draftMode:"",draftName:"Old draft"},
+    {status:"published",name:"Live",priority:2,draftPriority:null,draftMode:null,draftName:null},
+  ])}}));
+  expect((await getLiveCampaigns(endpoint,"GET",undefined,"&scope=priority")).payload).toMatchObject({
+    campaigns:[{draft:{priority:98,audienceMode:""}},{draft:null}],
+  });
 });

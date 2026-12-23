@@ -316,7 +316,6 @@
       case '/editor': response=json({products,surveys:[],coupons:[]}); break;
       case '/audience': response=json({filters:[flavorFilter],batches:batchOptions(channel)}); break;
       case '/audience/saved': response=savedAudiences(data,body); break;
-      case '/audience/coupons': response=json([]); break;
       case '/audience/preview': response=json(estimate(channel,body?.groups||[])); break;
       case '/banner': response=body?.image?json({imageUrl:body.image,alt:body.alt||'Sample banner'}):
         error('Upload a sample image or use the supplied artwork.'); break;

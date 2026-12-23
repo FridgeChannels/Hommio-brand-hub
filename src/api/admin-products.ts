@@ -56,7 +56,19 @@ async function saveCatalog(customerId: number, products: ShopifyProducts, bindin
     };
   }));
   await refreshShopifyFeaturedProducts(customerId, products);
-  return { count, added: count - updated, updated };
+  const result = { count, added: count - updated, updated };
+  if (!binding) return result;
+  // Products are already committed. A receipt failure must not invite a second import.
+  try {
+    const { data, error } = await getSupabase().rpc("hommio_record_shopify_catalog_import", {
+      p_customer: customerId, p_shop: binding.shop, p_binding_updated_at: binding.updatedAt,
+      p_added: result.added, p_updated: result.updated,
+    });
+    if (!error && typeof data === "string") return { ...result, finishedAt: data };
+  } catch {
+    // Surface the partial result even if the database transport failed.
+  }
+  return { ...result, syncRecordFailed: true };
 }
 
 const initialCatalogSyncs = new Map<number, number>();

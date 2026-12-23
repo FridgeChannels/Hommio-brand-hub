@@ -58,6 +58,21 @@ export async function syncNextKlaviyoDirectory(customerId?: number) {
   return true;
 }
 
+export async function refreshKlaviyoDirectory(customerId:number) {
+  const db=getSupabase();
+  // Bring a healthy snapshot forward only. Never take over a lease or bypass retry-after.
+  const {error}=await db.from("customer_klaviyo_config")
+    .update({segment_next_at:new Date(0).toISOString()})
+    .eq("customer_id",customerId).eq("segment_sync_status","ready")
+    .is("segment_run_id",null).not("oauth_token_ref","is",null);
+  if(error) throw error;
+  const claimed=await syncNextKlaviyoDirectory(customerId);
+  const saved=await getKlaviyoConfigByCustomerId(customerId);
+  if(!saved?.oauth_token_ref) return null;
+  if(!claimed && saved.segment_sync_status==="ready") return null;
+  return {status:saved.segment_sync_status,count:saved.segment_count??null,syncedAt:saved.segment_synced_at??null};
+}
+
 export function requestKlaviyoDirectorySync(customerId: number) {
   void syncNextKlaviyoDirectory(customerId).catch(() => {
     console.warn("[klaviyo-segments] Directory refresh remains queued",customerId);

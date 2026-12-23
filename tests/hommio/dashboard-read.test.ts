@@ -89,3 +89,22 @@ describe("dashboard readings", () => {
     expect(readDashboardFacts({ channel: "amazon", ...range, facts: first }).map((item) => item.key)).not.toContain("points_issued");
   });
 });
+
+it("groups a full year of daily opens and first post-claim visits without rescanning each day", () => {
+  const facts=emptyFacts();
+  const open={sn:"first",channel:"dtc" as const,name:"open_card",occurredAt:at.toISOString(),properties:{}};
+  for(let n=0;n<3000;n++)facts.events.push({...open,sn:String(n)});
+  const visit={...open,name:"outbound_jump"};
+  facts.events.push(open, open, {...visit,occurredAt:"2026-12-17T05:00:00.000Z"},
+    {...visit,occurredAt:"2026-12-16T04:59:59.999Z"}, {...visit,occurredAt:"2026-12-10T05:00:00.000Z"},
+    {...open,name:"claim_coupon"}, {...open,name:"claim_coupon",occurredAt:"2026-12-17T05:00:00.000Z"});
+  const start=performance.now();
+  const result=readDashboardFacts({channel:"dtc",facts,from:"2026-01-01T05:00:00.000Z",to:range.to});
+  const elapsed=performance.now()-start;
+  const active=result.find(row=>row.key==="active_household");
+  const visited=result.find(row=>row.key==="revenue_household");
+  expect(active?.series).toContainEqual({date:"2026-12-15",value:3001});
+  expect(visited?.display).toBe("1");
+  expect(visited?.series?.filter(day=>day.value)).toEqual([{date:"2026-12-15",value:1}]);
+  expect(elapsed).toBeLessThan(1000);
+});

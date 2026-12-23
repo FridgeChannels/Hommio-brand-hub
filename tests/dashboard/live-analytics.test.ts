@@ -61,6 +61,7 @@ let communityState: "enabled" | "disabled" | "error";
 let productRows: typeof catalog | null;
 let eventRows: EventRow[];
 let toki = false;
+let amounts: (number|null)[]|undefined;
 let tokiReward: number | null;
 
 beforeEach(() => {
@@ -72,6 +73,7 @@ beforeEach(() => {
   productRows = catalog.slice();
   eventRows = events.slice();
   toki = false;
+  amounts = undefined;
   tokiReward = null;
   mocks.customer.mockReset().mockResolvedValue(42);
   mocks.database.mockReturnValue(createClient("https://testing.supabase.co", "test", {
@@ -81,6 +83,13 @@ beforeEach(() => {
       const params = url.searchParams;
       const scope = (row: { customer_id: number; channel: string }) =>
         params.get("customer_id") === `eq.${row.customer_id}` && params.get("channel") === `eq.${row.channel}`;
+      if(url.pathname.endsWith("/rpc/hommio_recipe_engagement")){
+        const body=JSON.parse(String(init?.body))
+        expect(body.p_customer).toBe(42)
+        expect(body.p_from).toBeTruthy()
+        expect(body.p_to).toBeTruthy()
+        return Response.json({toki,tracking:true,rows:[{title:"Mint tea",views:3,reads:2,adds:1,rewards:1,points:20}]})
+      }
       if (url.pathname.endsWith("/rpc/hommio_toki_program")) {
         expect(JSON.parse(String(init?.body))).toEqual({ p_customer: 42, p_channel: "dtc" });
         return Response.json(toki);
@@ -91,7 +100,7 @@ beforeEach(() => {
         expect(params.get("rule.customer_id")).toBe("eq.42");
         expect(params.get("rule.shop_domain")).toBe("eq.demo.myshopify.com");
         expect(params.getAll("occurred_at")).toHaveLength(2);
-        return Response.json([{ occurred_at: relevantTime, reward_amount: tokiReward, rule: { rule_key: "survey:first" } }]);
+        return Response.json((amounts??[tokiReward]).map(reward_amount=>({ occurred_at: relevantTime, reward_amount, rule: { rule_key: "survey:first" } })));
       }
       if (url.pathname.endsWith("/hommio_event")) {
         const dates = params.getAll("occurred_at");
@@ -397,4 +406,67 @@ it("counts observed Community impressions and opens separately by brand, month, 
     posts:[{impressions:2,contentClicks:1,productClicks:1}]});
   expect((await read("amazon")).payload.community).toMatchObject({impressions:1,contentClicks:0,
     posts:[{impressions:1,contentClicks:0}]});
+});
+
+it.each([
+  ["today","2026-12-03T05:00:00.000Z",relevantTime],
+  ["yesterday","2026-12-02T05:00:00.000Z","2026-12-03T04:59:59.999Z"],
+  ["7","2026-11-27T05:00:00.000Z",relevantTime],
+  ["30","2026-11-04T05:00:00.000Z",relevantTime],
+  ["90","2026-09-05T04:00:00.000Z",relevantTime],
+  ["last-month","2026-11-01T04:00:00.000Z","2026-12-01T04:59:59.999Z"],
+  ["custom&from=2026-03-08&to=2026-03-08","2026-03-08T05:00:00.000Z","2026-03-09T03:59:59.999Z"],
+  ["custom&from=2026-11-01&to=2026-11-01","2026-11-01T04:00:00.000Z","2026-11-02T04:59:59.999Z"],
+])("uses the same brand calendar for %s in first counts and all boards",async(range,from,to)=>{
+  const base="dtc&range="+range;
+  const first=await read(base+"&scope=active-households");
+  const full=await read(base);
+  expect(full.status).toBe(200);
+  expect(full.payload).toMatchObject({from,to:new Date(to).toISOString(),products:expect.any(Array),community:{total:104}});
+  const active=full.payload.readings.find((item:{key:string})=>item.key==="active_household");
+  expect(first.payload.activeHouseholds).toBe(Number(active.display));
+  expect(queries.filter(q=>q.pathname.endsWith("/hommio_event")).map(q=>q.searchParams.getAll("occurred_at")[0])).toEqual(["gte."+from,"gte."+from]);
+});
+
+it("filters product, coupon, community, points and survey facts together, excluding partial attribution periods",async()=>{
+  reportRows.push({...reports[0],sample:false});
+  const {payload}=await read("dtc&range=custom&from=2026-12-02&to=2026-12-02");
+  expect(payload).toMatchObject({reports:[],partialReports:1,coupon:{claims:1,storeVisits:0},
+    community:{total:104,productClicks:0},products:[{clicks:0,impressions:null}],search:{searches:0},
+    survey:{completed:0,series:[{date:"2026-12-02",value:0}]}});
+  expect(payload.readings).toContainEqual(expect.objectContaining({key:"points_issued",display:"2"}));
+  const amazon=await read("amazon&range=yesterday");
+  expect(amazon.payload).toMatchObject({products:[{clicks:0},{clicks:0}],community:{productClicks:0}});
+  expect(amazon.payload.coupon).toBeUndefined();
+});
+
+it("rejects unknown, ambiguous, impossible, reversed, incomplete and future ranges before reading data",async()=>{
+  for(const query of ["range=bad","range=today&days=30","range=7&range=30","from=2026-10-01",
+    "range=custom&from=2026-12-01","range=custom&from=2026-02-29&to=2026-03-01",
+    "range=custom&from=2026-12-03&to=2026-12-02","range=custom&from=2026-12-01&to=2026-12-04"]){
+    expect((await read("dtc&"+query)).status,query).toBe(400);
+  }
+  expect(queries).toHaveLength(0);
+});
+
+it("bounds daily series while allowing a full leap year",async()=>{
+  const year=await read("dtc&range=custom&from=2024-01-01&to=2024-12-31");
+  expect(year.status).toBe(200);
+  expect(year.payload.survey.series).toHaveLength(366);
+  expect((await read("dtc&range=custom&from=2024-01-01&to=2025-01-01")).status).toBe(400);
+});
+
+it("keeps the verified subtotal and distinguishes an empty period from missing amounts",async()=>{
+  toki=true;
+  amounts=[15,10,null];
+  expect((await read()).payload.readings).toContainEqual(expect.objectContaining({key:"points_issued",display:"25",note:"2 verified · 1 awaiting reconciliation"}));
+  amounts=[];
+  expect((await read()).payload.readings).toContainEqual(expect.objectContaining({key:"points_issued",display:"0"}));
+});
+
+it("loads the scoped recipe breakdown only on the full DTC report",async()=>{
+  expect((await read("amazon")).payload.recipeEngagement).toBeUndefined();
+  await read("dtc&days=7");
+  expect(queries.some(q=>q.pathname.endsWith("hommio_recipe_engagement"))).toBe(false);
+  expect((await read()).payload.recipeEngagement).toMatchObject({tracking:true,rows:[{title:"Mint tea",views:3,reads:2,adds:1,rewards:1,points:20}]});
 });

@@ -151,3 +151,57 @@ it("reads typed questions and counts respondents, choices, anonymous text, and r
   });
   expect(JSON.stringify(result.body)).not.toContain("QA-2");
 });
+
+it("exports revision-aware answers without merging repeat submissions or exposing shopper details", async () => {
+  const Excel = await import("exceljs");
+  const survey = {...mixed, id:item.id, revision:5,wording_history:[{revision:3,title:"Old title",questions:[
+    {id:"multi",prompt:"Old prompt",options:["Recipes","Discounts"]}]}]};
+  const rpc=vi.fn().mockResolvedValue({data:{survey,answers:[
+    {question_id:"multi",sn:"CARD",survey_revision:null,selected_options:["Recipes","Discounts"],submission_id:"a",created_at:"2026-12-04T01:00:00Z"},
+    {question_id:"multi",sn:"CARD",survey_revision:5,selected_options:["Offers"],submission_id:"b",created_at:"2026-12-06T01:00:00Z"},
+    {question_id:"text",sn:"CARD",survey_revision:5,answer:"=2+2",submission_id:"b",created_at:"2026-12-06T01:00:00Z"},
+    {question_id:"rate",sn:"CARD",survey_revision:5,answer:"3",submission_id:"b",created_at:"2026-12-06T01:00:00Z"},
+  ]},error:null});
+  mocks.db.mockReturnValue({rpc});
+  let status=0;
+  let buffer: Buffer;
+  const res={setHeader:vi.fn(),writeHead(code:number){status=code;},end(data:Buffer){buffer=data;}} as unknown as ServerResponse;
+  await handleAdminSurveysApi({method:"GET"} as IncomingMessage,res,path,new URL('http://localhost'+path+'?view=export&channel=dtc&id='+item.id));
+  expect(status).toBe(200);
+  expect(rpc).toHaveBeenCalledWith('hommio_survey_export',{p_customer:824,p_channel:'dtc',p_id:item.id});
+  const book=new Excel.Workbook();
+  await book.xlsx.load(buffer!);
+  expect(book.worksheets.map(sheet=>sheet.name)).toEqual(["Overview","Summary","Responses"]);
+  const detail=book.worksheets[2];
+  expect(detail.rowCount).toBe(3);
+  expect(book.worksheets[0].getCell("B6").value).toBe(1);
+  expect(book.worksheets[0].getCell("B7").value).toBe(2);
+  const summary=book.worksheets[1].getSheetValues();
+  expect(summary).toContainEqual([undefined,"Legacy","Q1 · Old prompt","Discounts",1,1]);
+  expect(summary).toContainEqual([undefined,"5","Q3 · How useful?","3",1,1,3]);
+  expect(detail.getCell("E2").value).toBeNull();
+  expect(detail.getCell("E3").type).toBe(Excel.ValueType.String);
+  expect(detail.getRow(2).values).toContain("Recipes; Discounts");
+  expect(detail.getRow(3).values).toContain("=2+2");
+  expect(JSON.stringify(book.worksheets[1].getSheetValues())).toContain('Old prompt');
+  expect(JSON.stringify(book.worksheets[0].getSheetValues())).not.toContain('shopper');
+});
+
+it("keeps earlier choices in the same results bucket across successive corrections", async()=>{
+  const survey={...mixed,wording_history:[
+    {revision:1,questions:[{id:"multi",options:["Food","Promo"]}]},
+    {revision:4,questions:[{id:"multi",options:["Kitchen","Deals"]}]},
+  ]};
+  const answers=[["Food","Promo"],["Deals"],["Offers"]].map((selected_options,i)=>({
+    survey_id:survey.id,question_id:"multi",sn:"QA-"+i,submission_id:"sub-"+i,created_at:"2026-12-02T02:00:00Z",
+    survey_revision:[null,3,5][i],selected_options,answer:null,
+  }));
+  mocks.db.mockReturnValue(createClient("https://testing.supabase.co","test",{global:{fetch:async input=>{
+    const table=new URL(String(input)).pathname.split("/").at(-1);
+    return Response.json(table==="hommio_survey"?[survey]:table==="hommio_survey_response"?answers:[]);
+  }}}));
+  const result=await request();
+  expect(result.body).toMatchObject({surveys:[{summary:{filled:3,questions:[
+    {answered:3,options:[{answer:"Recipes",count:1},{answer:"Offers",count:3}]},{answered:0},{answered:0}
+  ]}}]});
+});

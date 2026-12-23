@@ -1,4 +1,4 @@
-import { checkActivity, type ActivityRule } from "../integrations/toki-activities.js";
+import { readStoreActivities, checkActivity, type ActivityRule } from "../integrations/toki-activities.js";
 import { TOKI_API_ORIGIN } from "../integrations/toki-client.js";
 import { resolveTokiSecret } from "../integrations/toki-credentials.js";
 import { getShopifyConfigByCustomerId } from "../repositories/customer-shopify-config.repo.js";
@@ -71,6 +71,7 @@ export async function handleAdminPointsApi(
       if (req.method === "GET") {
         const scope = url.searchParams.get("scope");
         if (channel === "amazon") json(res, 200, { channel, available: false });
+        else if (scope === "toki-activities") json(res, 200, await storeActivities(customerId));
         else if (scope === "toki-sync") json(res, 200, await checkTokiRules(customerId));
         else if (scope === "survey-rewards") {
           const { data, error } = await getSupabase().rpc("hommio_points_survey_rewards", { p_customer: customerId });
@@ -213,6 +214,21 @@ async function activeTokiStore(customerId: number) {
   if (!shop || !store?.access_token_ref || !isTokiBound(data) || data?.toki_reauthorization_required ||
       data?.toki_shop_domain !== shop) return null;
   return { shop, ref: data.secret_ref as string };
+}
+
+async function storeActivities(customerId:number) {
+  const connection = await activeTokiStore(customerId);
+  if (!connection) return { activities:null };
+  const {shop,ref} = connection;
+  const [{ data, error },apiKey] = await Promise.all([
+    getSupabase().from("hommio_toki_activity_rule").select("external_id")
+      .eq("customer_id",customerId).eq("shop_domain",shop),
+    resolveTokiSecret(customerId,ref),
+  ]);
+  if (error) throw error;
+  const config={apiUrl:TOKI_API_ORIGIN,shopDomain:shop,apiKey};
+  const activities=await readStoreActivities(config,shop,new Set((data??[]).map(row=>row.external_id)));
+  return {activities};
 }
 
 async function checkTokiRules(customerId: number) {

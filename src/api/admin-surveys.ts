@@ -34,7 +34,7 @@ export async function handleAdminSurveysApi(
   if (!pathname.startsWith("/api/admin/surveys")) return false;
 
   const view = pathname === "/api/admin/surveys" ? url.searchParams.get("view") : null;
-  const live = view === "live" || view === "options";
+  const live = view === "live" || view === "options" || view === "export";
   const savingConfig = req.method === "POST" && pathname === "/api/admin/surveys" && view !== "options";
   if (live) res.setHeader("Cache-Control", "private, no-store");
   let customerId = 0;
@@ -54,6 +54,23 @@ export async function handleAdminSurveysApi(
         return true;
       }
       const channel = channelOf(url.searchParams.get("channel"));
+      if (view === "export") {
+        const id=url.searchParams.get("id");
+        if (!id || !isUuid(id)) throw new AuthError("Choose a survey.",400);
+        const zone=url.searchParams.get("timeZone") || "UTC";
+        try { new Intl.DateTimeFormat("en",{timeZone:zone}); }
+        catch { throw new AuthError("Invalid time zone.",400); }
+        const {data,error}=await getSupabase().rpc("hommio_survey_export",{p_customer:customerId,p_channel:channel,p_id:id});
+        if (error) throw error;
+        if (!data) throw new AuthError("Survey not found.",404);
+        if (!data.answers?.length) throw new AuthError("No responses to export.",409);
+        const {surveyWorkbook}=await import("../services/survey-export.js");
+        const workbook=await surveyWorkbook(data,zone);
+        res.writeHead(200,{"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "Content-Disposition":'attachment; filename="survey-'+id+'.xlsx"'});
+        res.end(workbook);
+        return true;
+      }
       if (view === "options") {
         const { data, error } = await getSupabase().rpc("hommio_survey_target_options", { p_customer: customerId, p_channel: channel });
         if (error) throw error;
@@ -63,7 +80,7 @@ export async function handleAdminSurveysApi(
       if (req.method === "POST") {
         const body = await readJsonBody<Record<string, unknown>>(req, 256_000);
         const id = typeof body.id === "string" && isUuid(body.id) ? body.id : null;
-        if (typeof body.action !== "string" || !["save", "copy", "publish", "withdraw", "pause", "resume"].includes(body.action)) {
+        if (typeof body.action !== "string" || !["save", "copy", "publish", "withdraw", "pause", "resume", "end", "delete", "revise"].includes(body.action)) {
           errorJson(res, 400, "Invalid survey action.");
           return true;
         }
@@ -71,7 +88,9 @@ export async function handleAdminSurveysApi(
           errorJson(res, 400, "Invalid survey or revision.");
           return true;
         }
-        const config=body.action==="save"&&body.data&&typeof body.data==="object" ? body.data as Record<string,unknown> : {};
+        const managing=["end","delete","revise"].includes(body.action);
+        if (managing && !id) throw new AuthError("Choose a saved survey.",400);
+        const config=(body.action==="save"||body.action==="revise")&&body.data&&typeof body.data==="object" ? body.data as Record<string,unknown> : {};
         if (Array.isArray(config.audienceGroups) && config.audienceGroups.some(g=>g?.duplicatePending)) {
           errorJson(res,400,"Save or cancel the audience copy first."); return true;
         }
@@ -89,12 +108,12 @@ export async function handleAdminSurveysApi(
             if(program.data===true){errorJson(res,400,"Toki requires the survey maximum to be a multiple of the points per submission.");return true;}
           }
         }
-        let publishing = body.action === "publish" || body.action === "resume" || config.state === "scheduled";
-        // hommio_change_survey preserves an upcoming schedule even if a client sends "draft".
+        let publishing = body.action === "publish" || body.action === "resume" || (body.action==="save" && config.state === "scheduled");
+        // hommio_change_survey preserves Active and Upcoming schedules even if a client sends "draft".
         if (channel === "dtc" && body.action === "save" && id && !publishing) {
           const scheduled = await getSupabase().from("hommio_survey").select("id")
             .eq("customer_id",customerId).eq("channel",channel).eq("id",id)
-            .eq("lifecycle_state","scheduled").gt("starts_at","now").limit(1);
+            .eq("lifecycle_state","scheduled").limit(1);
           if (scheduled.error) throw scheduled.error;
           publishing = Boolean(scheduled.data?.length);
         }
@@ -106,14 +125,14 @@ export async function handleAdminSurveysApi(
           errorJson(res,400,"Choose a valid DTC reward coupon."); return true;
         }
         const withReward=channel==="dtc" && (hasCoupon || ["copy","publish","resume"].includes(body.action));
-        const writer=withReward?"hommio_change_reward_survey":typed?"hommio_change_typed_survey":Object.hasOwn(config,"audienceGroups")?"hommio_change_grouped_survey":
+        const writer=managing?"hommio_manage_survey":withReward?"hommio_change_reward_survey":typed?"hommio_change_typed_survey":Object.hasOwn(config,"audienceGroups")?"hommio_change_grouped_survey":
           body.action==="copy"?"hommio_sn_edit_survey":"hommio_change_survey";
         const operation = await getSupabase().rpc(writer, {
           p_customer: customerId, p_channel: channel, p_action: body.action, p_id: id,
           p_revision: id ? body.revision : null, p_data: body.data ?? {},
         });
         if (operation.error) throw operation.error;
-        if (channel==="dtc" && (publishing || ["withdraw","pause"].includes(body.action))) {
+        if (channel==="dtc" && (publishing || ["withdraw","pause","end","revise"].includes(body.action))) {
           requestTokiRuleSync(customerId);
         }
         json(res, 200, operation.data);
@@ -187,7 +206,8 @@ export async function handleAdminSurveysApi(
   } catch (error) {
     if (live) {
       const code = error && typeof error === "object" && "code" in error ? error.code : null;
-      if (code === "PGRST202") errorJson(res, 503, "Survey editing is unavailable until the database update is installed.");
+      if (error instanceof AuthError) errorJson(res,error.statusCode,error.message);
+      else if (code === "PGRST202") errorJson(res, 503, "Survey editing is unavailable until the database update is installed.");
       else if (code === "55000") errorJson(res, 409, toErrorMessage(error, "This survey changed."));
       else if (code === "P0002") errorJson(res, 404, "Survey was not found in this channel.");
       else if (code === "22023" || code === "22P02" || code === "23514") {

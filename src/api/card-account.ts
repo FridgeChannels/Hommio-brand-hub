@@ -1,3 +1,4 @@
+import { hasSecret } from "../clients/secrets.client.js";
 import { tokiCardAction } from "./card-loyalty.js";
 import { refreshCardKlaviyoAfterLogin } from "./card-klaviyo.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -80,10 +81,38 @@ export async function simulationFeature(req:IncomingMessage,res:ServerResponse,s
   if(area==='disconnect')cookie(res,name,'',0,simPath(sn))
   if(area==='me'&&!result.connected){
     const config=await getShopifyConfigByCustomerId(card.customer_id,{activeOnly:true})
-    result.canConnect=Boolean(registeredCustomerCallback()&&config?.shopify_customer_account_client_id&&
+    result.canConnect=Boolean(registeredCustomerCallback()&&config && await credentialsAvailable(config)&&
       /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(config.shop_domain))
   }
   json(res,200,result)
+}
+
+async function credentialsAvailable(config: Awaited<ReturnType<typeof getShopifyConfigByCustomerId>>) {
+  if (!config?.shopify_customer_account_client_id) return false;
+  const ref = config.shopify_customer_account_client_secret_ref;
+  if (config.customer_account_type === "public") return true;
+  return ref ? hasSecret(ref) : config.customer_account_type !== "confidential";
+}
+
+function setupResult(res: ServerResponse, status: number, title: string, detail: string) {
+  res.writeHead(status, { "Content-Type":"text/html; charset=utf-8", "Cache-Control":"no-store",
+    "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" });
+  res.end(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Hommio | Customer sign-in</title><main style="font:16px/1.6 system-ui;color:#183832;margin:12vh auto;max-width:32rem;padding:24px">
+    Hommio · Shopify Customer Account API<h1>${title}</h1><p>${detail}</p>
+    <p>Close this tab and return to Brand Hub.</p></main></html>`);
+}
+
+async function recordSetup(attempt: {customer_id:number;shop_domain:string;setup_revision:string;setup_callback_url:string}, success: boolean) {
+  const now = new Date().toISOString();
+  const {data,error} = await getSupabase().from("customer_shopify_config").update({
+    customer_account_verified_at:success ? now : null,
+    customer_account_verified_callback:success ? attempt.setup_callback_url : null,
+    customer_account_failed_at:success ? null : now,
+  }).eq("customer_id",attempt.customer_id).eq("shop_domain",attempt.shop_domain)
+    .eq("customer_account_revision",attempt.setup_revision).eq("status","active").select("customer_id").maybeSingle();
+  if (error) throw error;
+  return !!data;
 }
 
 export async function cardAccount(
@@ -92,6 +121,7 @@ export async function cardAccount(
   card: CardContext,
   action: "me" | "connect" | "disconnect",
   simulation?: Simulation,
+  setup?: string | null,
 ) {
   if (card.channel !== "dtc") {
     if (action === "me") json(res, 200, { connected: false });
@@ -121,7 +151,7 @@ export async function cardAccount(
   }
   const config = await getShopifyConfigByCustomerId(card.customer_id, { activeOnly: true });
   const redirectUri = registeredCustomerCallback();
-  const canConnect = Boolean(redirectUri && config?.shopify_customer_account_client_id &&
+  const canConnect = Boolean(redirectUri && config && await credentialsAvailable(config) &&
     /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(config.shop_domain));
   if (action === "connect") {
     if (!canConnect || !config?.shopify_customer_account_client_id || !redirectUri) {
@@ -132,6 +162,18 @@ export async function cardAccount(
       }
       return;
     }
+    let test;
+    if (setup != null) {
+      if (simulation || !config.customer_account_revision || !/^[A-Za-z0-9_-]{43}$/.test(setup))
+        return errorJson(res,400,"Invalid sign-in test.");
+      const {data,error} = await db.from("hommio_device_oauth").delete()
+        .eq("state_hash",hash("setup:"+setup)).eq("customer_id",card.customer_id).eq("sn",card.sn)
+        .eq("shop_domain",config.shop_domain).eq("setup_revision",config.customer_account_revision)
+        .eq("setup_callback_url",redirectUri).gt("expires_at",new Date().toISOString()).select("*").maybeSingle();
+      if (error) throw error;
+      if (!data) return errorJson(res,400,"Test expired or settings changed. Start again in Brand Hub.");
+      test = data;
+    }
     const state = (simulation?'sim_':'')+secret(),
       proof = secret(),
       verifier = generateCodeVerifier();
@@ -139,6 +181,10 @@ export async function cardAccount(
     try {
       provider = await discoverOpenIdConfiguration(config.shop_domain);
     } catch {
+      if (test) {
+        await recordSetup(test,false);
+        return setupResult(res,502,"Shopify unavailable","Check customer accounts in Shopify and retry.");
+      }
       redirect(res, returnTo + "?connect=shop_unavailable");
       return;
     }
@@ -148,6 +194,7 @@ export async function cardAccount(
       if(!started)return errorJson(res,403,"Visit unavailable.")
     }else{
       const { error } = await db.from("hommio_device_oauth").insert({
+        ...(test && {setup_revision:test.setup_revision,setup_callback_url:test.setup_callback_url}),
         state_hash: hash(state),
         browser_hash: hash(proof),
         verifier,
@@ -222,7 +269,7 @@ export async function cardOAuthCallback(
     .eq("state_hash", hash(state))
     .eq("browser_hash", hash(proof))
     .gt("expires_at", new Date().toISOString())
-    .select("customer_id,sn,shop_domain,verifier")
+    .select("*")
     .maybeSingle();
   if (error) throw error;
   cookie(res, key, "", 0, callbackPath);
@@ -233,6 +280,11 @@ export async function cardOAuthCallback(
   const returnTo = (simulation?"/sim/app":"")+"/p/" + encodeURIComponent(attempt.sn) + "/coupons";
   const code = url.searchParams.get("code");
   if (!code || url.searchParams.has("error")) {
+    if (attempt.setup_revision) {
+      const failed = url.searchParams.has("error") && url.searchParams.get("error") !== "access_denied";
+      if (failed) await recordSetup(attempt,false);
+      return setupResult(res,400,failed ? "Sign-in failed" : "Test cancelled","No new sign-in was verified.");
+    }
     redirect(res, returnTo + "?connect=cancelled");
     return;
   }
@@ -248,6 +300,9 @@ export async function cardOAuthCallback(
       shop.shop_domain !== attempt.shop_domain
     )
       throw new Error("Shop changed");
+    if (attempt.setup_revision && (shop.customer_account_revision !== attempt.setup_revision ||
+        registeredCustomerCallback() !== attempt.setup_callback_url))
+      return setupResult(res,409,"Settings changed","Start a new test with the current settings.");
     const [config, oidc, api] = await Promise.all([
       getCustomerOAuthAppConfig(shop.shop_domain),
       discoverOpenIdConfiguration(shop.shop_domain),
@@ -270,6 +325,12 @@ export async function cardOAuthCallback(
       token.access_token,
       origin,
     );
+    if (attempt.setup_revision) {
+      if (!profile.id) throw new Error("Missing customer");
+      if (!await recordSetup(attempt,true))
+        return setupResult(res,409,"Settings changed","Test the current credentials again.");
+      return setupResult(res,200,"Sign-in verified","Shopify confirmed the customer account. No card session was created.");
+    }
     const raw = secret();
     const tokenHash = hash(raw);
     if(simulation){
@@ -306,6 +367,10 @@ export async function cardOAuthCallback(
     redirect(res, returnTo + "?connect=success");
     void refreshCardKlaviyoAfterLogin(card, tokenHash).catch(() => {});
   } catch {
+    if (attempt.setup_revision) {
+      await recordSetup(attempt,false);
+      return setupResult(res,400,"Sign-in failed","Check the credentials and callback URL, then retry.");
+    }
     redirect(res, returnTo + "?connect=failed");
   }
 }

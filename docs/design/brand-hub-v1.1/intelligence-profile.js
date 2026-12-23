@@ -1,6 +1,6 @@
 (() => {
   const H=window.Hub, route='/brand/analytics/profiles', endpoint='/api/admin/intelligence/profile';
-  const escape=value=>H.h(String(value??'')), date=value=>escape(new Date(value).toLocaleString());
+  const escape=value=>H.h(String(value??'')), date=value=>escape(window.WorkspaceTime.formatDisplay(value));
   const labels={surface_open:'Page opened',product_impression:'Product viewed',recommendation_click:'Product clicked',cart_add:'Added to cart',
     checkout_started:'Went to checkout',order_paid:'Paid order',survey_start:'Survey started',survey_exit:'Exited survey',coupon_copy:'Coupon copied'};
   const name=k=>escape(labels[k]||k.replaceAll('_',' '));

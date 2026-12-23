@@ -44,7 +44,7 @@ test('Account manages existing accounts and switches between Admin and Member', 
     await timezone.waitFor();
     assert.equal(await timezone.inputValue(),'auto');
     assert.equal(await page.locator('[data-current-display-zone]').textContent(),'America/Los_Angeles');
-    await page.getByText('America/New_York (Eastern Time)',{exact:true}).waitFor();
+    assert.doesNotMatch(await page.locator('.in-time-preference').innerText(),/Brand operating time|Eastern Time|brand time/);
     await timezone.selectOption('America/Phoenix');
     assert.equal(await page.locator('[data-current-display-zone]').textContent(),'America/Phoenix');
     const direct = await page.evaluate(() => performance.now());
