@@ -79,6 +79,33 @@ await db.exec(take(provider,'create or replace function public.hommio_select_poi
 await db.exec('alter table hommio_toki_activity_event add column reward_amount numeric');
 const finish=migration('20261209155602_hommio_toki_confirmed_reward_amount');
 await db.exec(take(finish,'create function public.hommio_finish_toki_event(', 'revoke all on function'));
+// The production definition after detaching banners has no audience join.
+// Also exercise the pre-detachment shape retained by earlier installations.
+const bannerCoupons=process.argv.includes('--banner-coupons');
+await db.exec(`
+alter table hommio_coupon add column claim_mode text,add column title text;
+create table hommio_coupon_unlock(coupon_id uuid,points integer);
+create function public.hommio_coupon_candidates(p_customer bigint,p_sn text,p_reward uuid)
+returns table(id uuid,title text,threshold integer,expires_at timestamptz,available boolean)
+language sql stable set search_path=pg_catalog,public,pg_temp as $$
+  select c.id,c.title,case when c.claim_mode='points' then rule.points
+      when c.claim_mode in ('direct','campaign') ${bannerCoupons?'or audience.offered':''} then 0 else rule.points end,
+    null::timestamptz,true
+  from public.hommio_card card
+  join public.hommio_coupon c on c.customer_id=card.customer_id
+  left join public.hommio_coupon_unlock rule on rule.coupon_id=c.id
+  join public.fc_coupon_campaign campaign on campaign.campaign_id=c.campaign_id
+  ${bannerCoupons?'cross join lateral (select c.title=\'Banner offer\' as offered) audience':''}
+  where (case c.claim_mode
+      when 'direct' then true
+      when 'points' then rule.points>0
+      when 'campaign' then c.id=p_reward
+      else ${bannerCoupons?'audience.offered or ':''}rule.coupon_id is not null or c.id=p_reward end)
+    and card.customer_id=p_customer and card.sn=p_sn
+    and not exists(select 1 from public.fc_coupon_assignment a where a.customer_id=p_customer
+      and a.campaign_id=campaign.campaign_id and a.magnet_id=card.magnet_id)
+$$;
+`);
 await db.exec(migration('20261223100000_hommio_member_points_wallet'));
 await db.exec(`
 create trigger a_tap after insert on hommio_event for each row when(new.name='open_card') execute function hommio_record_tap_earning_events();
@@ -108,6 +135,20 @@ await open(7,'H-A'); await open(7,'H-A'); await open(7,'H-A'); await open(7,'H-B
 assert.deepEqual(await snapshot('Hommio anonymous, A opened 3x, B 1x','H-A','H-B'),[60,50]);
 await session(7,'H-A','ha'); assert.deepEqual(await snapshot('Hommio A links Shopify after earning','H-A','H-B','ha'),[60,50]);
 await session(7,'H-B','hb'); assert.deepEqual(await snapshot('Hommio B links same Shopify account','H-A','H-B','ha','hb'),[110,110]);
+const couponIds=[];
+for(const [mode,title] of [['points','Member points'],[null,'Legacy points'],['direct','Direct offer'],[null,'Banner offer']]){
+ const couponId=randomUUID(),campaignId=randomUUID();couponIds.push(couponId);
+ await q('insert into fc_coupon_campaign(campaign_id,customer_id,name) values($1,7,$2)',[campaignId,title]);
+ await q('insert into hommio_coupon(id,customer_id,channel,campaign_id,claim_mode,title) values($1,7,\'dtc\',$2,$3,$4)',[couponId,campaignId,mode,title]);
+ await q('insert into hommio_coupon_unlock values($1,10)',[couponId]);
+ await q('insert into fc_coupon_assignment(assignment_id,customer_id,magnet_id,campaign_id) select $1,7,magnet_id,$2 from hommio_card where sn=\'H-A\'',[randomUUID(),campaignId]);
+}
+await setSession('hb');
+const crossCardOffers=await q("select id from hommio_coupon_candidates(7,'H-B',null)");
+assert.deepEqual(new Set(crossCardOffers.map(row=>row.id)),new Set(bannerCoupons?[couponIds[2],couponIds[3]]:[couponIds[2]]));
+await setSession(null);
+const anonymousOffers=await q("select id from hommio_coupon_candidates(7,'H-B',null)");
+assert.deepEqual(new Set(anonymousOffers.map(row=>row.id)),new Set(bannerCoupons?[couponIds[2],couponIds[3]]:[couponIds[2]]));
 await setSession('hb');await open(7,'H-B');assert.deepEqual(await snapshot('Hommio B already reached shared daily limit','H-A','H-B','ha','hb'),[110,110]);
 await session(7,'H-B','stranger','other-member');await setSession('stranger');await open(7,'H-B');
 assert.equal(await balance('H-B','stranger'),0);

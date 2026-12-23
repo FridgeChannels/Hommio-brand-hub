@@ -203,7 +203,7 @@ create trigger hommio_member_point_ledger_guard before insert on public.hommio_p
 -- Keep later timezone, simulation and business changes when extending existing
 -- functions. The replacements target only their original card-level predicates.
 do $$
-declare d text; before_text text; fn regprocedure;
+declare d text; before_text text; fn regprocedure; coupon_points text;
 begin
   fn:='public.hommio_card_wallet_read(text)'::regprocedure;
   d:=pg_get_functiondef(fn);
@@ -306,11 +306,18 @@ begin
   end if;
   if to_regprocedure('public.hommio_coupon_candidates(bigint,text,uuid)') is not null then
     d:=pg_get_functiondef('public.hommio_coupon_candidates(bigint,text,uuid)'::regprocedure);
-    d:=replace(d,'a.magnet_id=card.magnet_id','(a.magnet_id=card.magnet_id or ((c.claim_mode=''points'' or (c.claim_mode is null and not audience.offered)) and rule.points>0
+    -- Match the existing threshold semantics with or without the legacy banner audience.
+    coupon_points:=case when position('audience.offered' in d)>0 then
+      '(c.claim_mode=''points'' or (c.claim_mode is null and not audience.offered)) and rule.points>0'
+      else '(c.claim_mode=''points'' or c.claim_mode is null) and rule.points>0' end;
+    before_text:=d;
+    d:=replace(d,'a.magnet_id=card.magnet_id','(a.magnet_id=card.magnet_id or (('||coupon_points||')
       and a.magnet_id in (select k.magnet_id from public.hommio_card k where k.customer_id=p_customer and k.sn in (select public.hommio_point_scope(p_customer,p_sn)))))');
-    d:=replace(d,'where (case c.claim_mode','where (not coalesce((c.claim_mode=''points'' or (c.claim_mode is null and not audience.offered)) and rule.points>0,false)
+    if d=before_text then raise exception 'Unexpected coupon assignment definition'; end if;
+    before_text:=d;
+    d:=replace(d,'where (case c.claim_mode','where (not coalesce('||coupon_points||',false)
       or exists(select from public.hommio_point_scope(p_customer,p_sn))) and (case c.claim_mode');
-    if position('hommio_point_scope' in d)=0 then raise exception 'Unexpected coupon eligibility definition'; end if;
+    if d=before_text then raise exception 'Unexpected coupon eligibility definition'; end if;
     execute d;
   end if;
 
