@@ -363,6 +363,32 @@ test('Survey rewards can be entered directly for an unanswered active survey and
   }finally{await browser.close();}
 });
 
+test('Survey rewards show paused, pending, active and failed Toki states independently of points',async()=>{
+  const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
+  try{
+    const page=await browser.newPage({viewport:{width:1100,height:900}});
+    await installFixtureShell(page);
+    await page.route('**/api/admin/points?*',route=>{
+      if(new URL(route.request().url()).searchParams.get('scope')==='survey-rewards')return route.fulfill({json:{surveyRewards:[
+        {id:'paused',title:'Paused verified',phase:'Paused',points:30,editable:true,tokiSync:'ready',tokiEnabled:false,tokiMapped:true},
+        {id:'pausing',title:'Pause in progress',phase:'Paused',points:30,editable:true,tokiSync:'pending',tokiEnabled:false,tokiMapped:true},
+        {id:'resume',title:'Active restoring',phase:'Active',points:30,editable:true,tokiSync:'pending',tokiEnabled:true,tokiMapped:true},
+        {id:'active',title:'Active verified',phase:'Active',points:50,editable:false,tokiSync:'ready',tokiEnabled:true,tokiMapped:true},
+        {id:'failed',title:'Pause failed',phase:'Paused',points:30,editable:false,tokiSync:'retry',tokiEnabled:false,tokiMapped:true},
+      ]}});
+      return route.fulfill({json:{channel:'dtc',available:true,balanceSource:'toki',tokiConnected:true,shopifyConnected:true,
+        actions:[{key:'complete_survey',label:'Complete survey',enabled:true,writable:false}],coupons:[]}});
+    });
+    await page.goto(origin+'/brand/resources/points?channel=dtc');
+    await page.getByRole('button',{name:'Manage survey rewards'}).click();
+    const table=page.getByRole('table',{name:'Survey rewards'});
+    for(const [title,status] of [['Paused verified','Rewards paused in Toki'],['Pause in progress','Pausing in Toki'],['Active restoring','Syncing active rewards with Toki'],['Active verified','Synced with Toki'],['Pause failed','Toki sync will retry']]){
+      await table.getByRole('row',{name:new RegExp(title)}).getByText(status,{exact:true}).waitFor({timeout:2000});
+    }
+    assert.equal(await table.getByText('Synced with Toki',{exact:true}).count(),1);
+  }finally{await browser.close();}
+});
+
 test('Points shows First magnet tap and retries loading earning rules',async()=>{
   const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL});
   try {

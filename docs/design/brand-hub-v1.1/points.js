@@ -292,12 +292,27 @@
     draft?.surveyRewards.some(row=>row.editable);
   const editorTab = () => editingTab||(surveyEditorOpen()?'earning':undefined);
 
+  function surveyRewardSyncStatus(row){
+    const status=row.tokiSync;
+    if(row.phase==='Paused'){
+      if(status==='ready')return row.tokiEnabled===false
+        ? (row.tokiMapped?'Rewards paused in Toki':'Rewards paused') : 'Pause not confirmed in Toki';
+      if(status==='pending'||status==='syncing')return 'Pausing in Toki';
+      if(!status&&tokiBound())return 'Rewards paused';
+    }
+    if(row.phase==='Active'){
+      if(status==='ready'&&row.tokiEnabled===false)return 'Rewards not active in Toki';
+      if(row.tokiMapped&&(status==='pending'||status==='syncing'))return 'Syncing active rewards with Toki';
+    }
+    return tokiSyncLabels[status]||(!tokiBound()?'Toki connection needed':
+      row.phase==='Draft'||row.phase==='Unscheduled'?'Syncs after publication':'Waiting for Toki sync');
+  }
+
   function surveyRewardRow(row) {
     const attrs='data-input="points-survey-reward" data-id="'+h(row.id)+'"';
     const editing=surveyRewardsOpen&&row.editable&&liveCanEdit;
     const rewarded=row.points>0;
-    const status=draft.mode===loyalty&&rewarded?tokiSyncLabels[row.tokiSync]||
-      (!tokiBound()?'Toki connection needed':row.phase==='Draft'||row.phase==='Unscheduled'?'Syncs after publication':'Waiting for Toki sync'):'';
+    const status=draft.mode===loyalty&&rewarded?surveyRewardSyncStatus(row):'';
     const pointInput=(field,label)=>amount('survey-reward-'+field+'-'+row.id,row[field],label+' for '+row.title,
       attrs+' data-field="'+field+'"'+(field==='maxPoints'?' placeholder="No limit"'+(!rewarded?' disabled':''):' placeholder="No reward"'));
     const points=editing?pointInput('points','Points per submission'):rewarded?h(row.points)+' pts':'No reward';

@@ -48,8 +48,12 @@ let hits: { table: string; method: string | undefined }[];
 let extraAnswers: (typeof item.hommio_survey_response)[number][];
 let includeMixed: boolean;
 let legacySchema: boolean;
+let requests: URL[];
+let failHeaders: boolean;
 beforeEach(() => {
   hits = [];
+  requests = [];
+  failHeaders = false;
   extraAnswers = [];
   includeMixed = false;
   legacySchema = false;
@@ -57,8 +61,16 @@ beforeEach(() => {
   mocks.db.mockReturnValue(createClient("https://testing.supabase.co", "test", {
     global: { fetch: async (input, init) => {
       const url = new URL(String(input));
+      requests.push(url);
       const table = url.pathname.split("/").at(-1) ?? "";
       hits.push({ table, method: init?.method });
+      if (table === "hommio_admin_survey_headers") {
+        const parameters = JSON.parse(String(init?.body));
+        expect(parameters.p_customer).toBe(824);
+        if(failHeaders)return Response.json({code:"57014",message:"statement timeout"},{status:500});
+        return Response.json(parameters.p_id && parameters.p_id!==item.id?[]:[{id:item.id,title:item.title,channel:parameters.p_channel,questionCount:1,hasHistory:true,
+          audience:[],questions:[],summary:{filled:1,questions:[]}}]);
+      }
       const tenant = url.searchParams.get("customer_id");
       const records = includeMixed ? [...rows,mixed] : rows;
       if (table === "hommio_audience_rule" && tenant === "eq.824") return Response.json([
@@ -69,14 +81,15 @@ beforeEach(() => {
           return Response.json({code:"42703",message:"column hommio_survey_response.selected_options does not exist"}, {status:400});
         }
         const all = records.filter(row => url.searchParams.get("hommio_survey.customer_id") === `eq.${row.customer_id}` &&
-          url.searchParams.get("hommio_survey.channel") === `eq.${row.channel}`).flatMap(row =>
+          url.searchParams.get("hommio_survey.channel") === `eq.${row.channel}` && (!url.searchParams.has("survey_id") || url.searchParams.get("survey_id")===`eq.${row.id}`)).flatMap(row =>
           [...row.hommio_survey_response, ...(row.id === item.id ? extraAnswers : [])]
             .map(answer => ({ ...answer, survey_id: row.id })));
         const start = Number(url.searchParams.get("offset"));
         return Response.json(all.slice(start, start + Number(url.searchParams.get("limit"))));
       }
       if (table !== "hommio_survey") return Response.json({ message: "Unexpected table" }, { status: 404 });
-      return Response.json(records.filter(row => tenant === `eq.${row.customer_id}` && url.searchParams.get("channel") === `eq.${row.channel}`));
+      return Response.json(records.filter(row => tenant === `eq.${row.customer_id}` && url.searchParams.get("channel") === `eq.${row.channel}` &&
+        (!url.searchParams.has("id") || url.searchParams.get("id")===`eq.${row.id}`)));
     } },
   }));
 });
@@ -93,15 +106,44 @@ it("reads answer pages without silently dropping cards above the REST page limit
   expect(hits.filter(hit => hit.table === "hommio_survey_response")).toHaveLength(2);
 });
 
-async function request(channel = "dtc", method = "GET") {
+async function request(channel = "dtc", method = "GET", query = "") {
   let code = 0;
   let body: unknown;
   const setHeader = vi.fn();
   const res = { setHeader, writeHead(status: number) { code = status; }, end(text: string) { body = JSON.parse(text); } } as unknown as ServerResponse;
   await handleAdminSurveysApi({ method } as IncomingMessage, res, path,
-    new URL(`http://localhost${path}?view=live&channel=${channel}&customer_id=999`));
+    new URL(`http://localhost${path}?view=live&channel=${channel}&customer_id=999${query}`));
   return { code, body, setHeader };
 }
+
+it("uses the lightweight tenant-scoped list without requesting raw answers or question contents", async () => {
+  const result = await request("dtc", "GET", "&scope=list");
+  expect(result.code).toBe(200);
+  expect(result.body).toMatchObject({surveys:[{title:item.title,questionCount:1,summary:{filled:1,questions:[]}}]});
+  expect(hits).toEqual([{table:"hommio_admin_survey_headers",method:"POST"}]);
+});
+
+it("returns a traceable 503 for a failed survey header query without exposing the database error",async()=>{
+  failHeaders=true;
+  const warn=vi.spyOn(console,"warn").mockImplementation(()=>{});
+  try{
+    const result=await request("dtc","GET","&scope=list");
+    expect(result.code).toBe(503);
+    expect(result.body).toEqual({error:"Couldn’t load surveys. Try again."});
+    expect(result.setHeader).toHaveBeenCalledWith("X-Request-ID",expect.any(String));
+    expect(warn).toHaveBeenCalledWith("[admin-surveys] Read failed",expect.objectContaining({customerId:824,channel:"dtc",scope:"list",stage:"survey headers",code:"57014",elapsedMs:expect.any(Number)}));
+  }finally{warn.mockRestore();}
+});
+
+it("scopes detailed questions, audience and answer pages to the requested survey",async()=>{
+  const result=await request("dtc","GET","&id="+item.id);
+  expect(result.code).toBe(200);
+  expect(result.body).toMatchObject({surveys:[{id:item.id,hasHistory:true,questions:[{prompt:"Which bar?"}],summary:{filled:1}}]});
+  expect(requests.find(url=>url.pathname.endsWith("/hommio_survey"))?.searchParams.get("id")).toBe("eq."+item.id);
+  expect(requests.find(url=>url.pathname.endsWith("/hommio_survey_response"))?.searchParams.get("survey_id")).toBe("eq."+item.id);
+  expect(requests.find(url=>url.pathname.endsWith("/hommio_audience_rule"))?.searchParams.get("owner_id")).toBe("eq."+item.id);
+  expect((await request("dtc","GET","&id=invalid")).code).toBe(400);
+});
 
 it("reads only this brand/channel's actual surveys and counts the most recent in-period answer per card", async () => {
   const result = await request();

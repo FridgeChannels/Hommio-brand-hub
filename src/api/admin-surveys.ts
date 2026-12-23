@@ -1,4 +1,5 @@
 import { allowPublishing } from "./campaign-publishing.js";
+import { randomUUID } from "node:crypto";
 import { requestTokiRuleSync } from "../integrations/toki-activity-delivery.js";
 import { bindMembershipPremises } from "./membership-premises.js";
 import { loadDimensionLibrary } from "./dimension-library.js";
@@ -36,6 +37,7 @@ export async function handleAdminSurveysApi(
   const view = pathname === "/api/admin/surveys" ? url.searchParams.get("view") : null;
   const live = view === "live" || view === "options" || view === "export";
   const savingConfig = req.method === "POST" && pathname === "/api/admin/surveys" && view !== "options";
+  const started=performance.now();
   if (live) res.setHeader("Cache-Control", "private, no-store");
   let customerId = 0;
   try {
@@ -138,6 +140,23 @@ export async function handleAdminSurveysApi(
         json(res, 200, operation.data);
         return true;
       }
+      const scope=url.searchParams.get("scope");
+      const surveyId=url.searchParams.get("id");
+      if(surveyId && !isUuid(surveyId)) {
+        errorJson(res,400,"Invalid survey.");
+        return true;
+      }
+      if(scope==="list" || surveyId){
+        const headers=getSupabase().rpc("hommio_admin_survey_headers",{p_customer:customerId,p_channel:channel,p_id:surveyId});
+        const [result,workspace]=await Promise.all([headers,surveyId
+          ? freshWorkspace(customerId,(record,id)=>loadSurveys(record,id,{channel,id:surveyId})) : null]);
+        if(result.error)throw Object.assign(new Error(result.error.message),{code:result.error.code,stage:"survey headers"});
+        if(!workspace){json(res,200,{channel,surveys:result.data??[]});return true;}
+        const header=(result.data as {id:string;hasHistory:boolean}[]|null)?.find(row=>row.id===surveyId);
+        const surveys=header?surveyPeriodResults(workspace,channel).map(row=>({...row,hasHistory:header.hasHistory})):[];
+        json(res,200,{channel,surveys});
+        return true;
+      }
       const workspace = await freshWorkspace(customerId, (record, id) => loadSurveys(record, id, { channel }));
       json(res, 200, { channel, surveys: surveyPeriodResults(workspace, channel) });
       return true;
@@ -206,6 +225,13 @@ export async function handleAdminSurveysApi(
   } catch (error) {
     if (live) {
       const code = error && typeof error === "object" && "code" in error ? error.code : null;
+      if(req.method==="GET"){
+        const requestId=randomUUID();
+        const stage=error && typeof error==="object" && "stage" in error ? error.stage : view==="options"?"survey options":"survey read";
+        res.setHeader("X-Request-ID",requestId);
+        console.warn("[admin-surveys] Read failed",{requestId,customerId,channel:channelOf(url.searchParams.get("channel")),
+          scope:url.searchParams.get("scope")??(url.searchParams.has("id")?"detail":"full"),stage,code,elapsedMs:Math.round(performance.now()-started)});
+      }
       if (error instanceof AuthError) errorJson(res,error.statusCode,error.message);
       else if (code === "PGRST202") errorJson(res, 503, "Survey editing is unavailable until the database update is installed.");
       else if (code === "55000") errorJson(res, 409, toErrorMessage(error, "This survey changed."));

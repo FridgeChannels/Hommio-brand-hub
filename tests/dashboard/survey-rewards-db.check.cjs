@@ -85,3 +85,46 @@ test('survey rewards preserve lifecycle, ownership, historical submissions and a
     await assert.rejects(read(1),{code:'42501'});
   } finally {await db.close();}
 });
+
+test('lightweight survey headers count only real in-period cards and expose confirmed disabled Toki rules', async()=>{
+  const db=new PGlite();
+  try{
+    await db.exec(`create role anon; create role authenticated; create role service_role;
+      create table hommio_survey(id uuid primary key,customer_id bigint,channel text,title text,revision integer,
+        lifecycle_state text,starts_at timestamptz,ends_at timestamptz,updated_at timestamptz,points integer,max_points integer,
+        repeat_days integer,purpose text,sn_groups jsonb);
+      create table hommio_survey_question(survey_id uuid);
+      create table hommio_survey_response(survey_id uuid,sn text,created_at timestamptz);
+      create table hommio_campaign_survey_completion(survey_id uuid,customer_id bigint,channel text);
+      create table hommio_audience_rule(id uuid,customer_id bigint,owner_type text,owner_id uuid,kind text,box_id uuid,dimension_key text,value text,sn_filter jsonb);
+      create table hommio_integration(customer_id bigint,provider text,status text,toki_shop_domain text);
+      create table customer_shopify_config(customer_id bigint,shop_domain text,status text);
+      create table hommio_toki_activity_rule(customer_id bigint,shop_domain text,rule_key text,sync_status text,
+        version bigint,synced_version bigint,desired jsonb,external_id text);
+      create function hommio_survey_reward_state(s hommio_survey,at_time timestamptz) returns table(phase text,editable boolean)
+      language sql as $$ select case when s.lifecycle_state='paused' then 'Paused' else 'Active' end,true $$;
+      create function hommio_points_survey_rewards(bigint) returns jsonb language sql as $$ select '[]'::jsonb $$;`);
+    await db.exec(readFileSync(join(migrations,'20261223043631_hommio_survey_admin_read.sql'),'utf8'));
+    for(const [n,brand,channel,phase] of [[1,1,'dtc','paused'],[2,1,'dtc','scheduled'],[3,2,'dtc','paused'],[4,1,'amazon','paused'],[5,1,'dtc','paused']]){
+      await db.query(`insert into hommio_survey values($1,$2,$3,'Survey '||$4,1,$5,now()-interval '2 days',null,now(),30,null,0,null,null)`,[uuid(n),brand,channel,String(n),phase]);
+    }
+    await db.query(`insert into hommio_survey_question values($1),($1)` ,[uuid(1)]);
+    await db.query(`insert into hommio_survey_response values($1,'A',now()),($1,'A',now()),($1,'B',now()-interval '3 days'),($1,'sample-a',now())`,[uuid(1)]);
+    await db.query(`insert into hommio_campaign_survey_completion values($1,1,'dtc')`,[uuid(2)]);
+    await db.exec(`insert into hommio_integration values(1,'toki','ready','same-shop'); insert into customer_shopify_config values(1,'same-shop','active');`);
+    await db.query(`insert into hommio_toki_activity_rule values(1,'same-shop',$1,'ready',2,2,'{"enabled":false}','owned'),(1,'other-shop',$1,'ready',1,1,'{"enabled":true}','other'),(1,'same-shop',$2,'ready',3,2,'{"enabled":true}','active')`,['survey:'+uuid(1),'survey:'+uuid(2)]);
+    const headers=(await db.query(`select hommio_admin_survey_headers(1,'dtc') as rows`)).rows[0].rows;
+    assert.deepEqual(headers.map(r=>r.id).sort(),[1,2,5].map(uuid));
+    assert.deepEqual(headers.find(r=>r.id===uuid(1)).summary,{filled:1,questions:[]});
+    assert.equal(headers.find(r=>r.id===uuid(1)).questionCount,2);
+    assert.equal(headers.find(r=>r.id===uuid(2)).hasHistory,true);
+    assert.equal(headers.find(r=>r.id===uuid(5)).hasHistory,false);
+    assert.deepEqual((await db.query(`select hommio_admin_survey_headers(1,'dtc',$1) as rows`,[uuid(3)])).rows[0].rows,[]);
+    const rewards=(await db.query('select hommio_points_survey_rewards(1) as rows')).rows[0].rows;
+    assert.equal(rewards.find(r=>r.id===uuid(1)).tokiEnabled,false);
+    assert.equal(rewards.find(r=>r.id===uuid(1)).tokiMapped,true);
+    assert.equal(rewards.find(r=>r.id===uuid(2)).tokiSync,'unknown');
+    await db.exec('set role anon');
+    await assert.rejects(db.query(`select hommio_admin_survey_headers(1,'dtc')`),{code:'42501'});
+  }finally{await db.close();}
+});

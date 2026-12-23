@@ -1833,3 +1833,5 @@ flowchart TD
 `20261223035142_hommio_toki_reconciliation_worker` 复用原规则领取查询和两分钟租约。原 `hommio_claim_toki_rule` 供旧应用领取无尝试记录的待发布规则；新 `hommio_claim_toki_rule_reconciled` 供新版进程领取包括历史未知写入的任务。两者共享 `hommio_claim_toki_rule_internal`，并校验同店授权、旧待发事件和行锁，均限 service_role。事件领取及消费者公开接口不变。
 
 2026-12-23 · Analytics 读取同品牌 hommio_card.preview_channel 非空的 SN，在汇总卡事件、积分、动作和问卷答案时排除。confirmed Toki 回执用 operation_id 对照可追溯的事件 ID 或 properties.operation_id。第三方已汇总的销售金额与订单数没有卡级明细。原始表和预览写入路径未改。
+
+2026-12-23 · D07/F09 Survey 轻量列表与 Toki 暂停状态。迁移 20261223043631_hommio_survey_admin_read 增加 service_role 只读 hommio_admin_survey_headers，按品牌、渠道、可选问卷 ID 从 hommio_survey、hommio_survey_question、hommio_survey_response、hommio_campaign_survey_completion 和 hommio_audience_rule 读取标题、排期、题数、历史保护、本期去重卡数和受众摘要，排除纯样例问卷。不传输答案或题干。详情按相同品牌渠道及单个问卷 ID 读答案及问题并保持原统计合同。hommio_points_survey_rewards 增加当前同店 Toki desired.enabled、external_id 是否映射，在 ready 时校验版本一致；积分、历史记录及投递函数不变。共享库已登记该迁移。

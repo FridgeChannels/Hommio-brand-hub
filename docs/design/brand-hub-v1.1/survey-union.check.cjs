@@ -9,6 +9,56 @@ const { revealAction } = require('./action-menu-test.cjs');
 const base = process.env.SURVEY_TEST_ORIGIN || pathToFileURL(resolve(__dirname, 'index.html')).href + '#';
 const path = '/brand/resources/surveys';
 
+test('live Survey retries a transient list failure and opens the correct protected or editable paused survey',async()=>{
+  const origin='http://127.0.0.1:4180';
+  const shell=readFileSync(resolve(__dirname,'index.html'),'utf8').replace('<head>','<head><base href="/brand-ui-assets/">');
+  const browser=await chromium.launch({channel:process.env.HUB_CHROME_CHANNEL||'chrome'});
+  try{
+    const page=await browser.newPage({viewport:{width:1200,height:900}});
+    page.setDefaultTimeout(3000);
+    const id='10000000-0000-4000-8000-000000000001';
+    const other='10000000-0000-4000-8000-000000000002';
+    const sample={id,title:'Paused without history',startsAt:'2025-01-01T00:00:00Z',endsAt:'',lifecycleState:'paused',revision:2,points:30,maxPoints:30,repeatDays:0,
+      audience:[],questions:[{id,prompt:'QA question?',required:true,options:['A','B']}],summary:{filled:0,questions:[]},hasHistory:false};
+    const historic={...sample,id:other,title:'Paused with history',hasHistory:true,summary:{filled:1,questions:[]}};
+    let listReads=0; let detailReads=0;
+    await page.route(url=>url.origin===origin&&url.pathname.startsWith('/brand/'),route=>route.fulfill({contentType:'text/html',body:shell}));
+    await page.route(origin+'/api/**',route=>route.fulfill({json:{}}));
+    await page.route(origin+'/api/auth/me?*',route=>route.fulfill({json:{customer:{id:1,nickname:'QA'},access:{canWriteConfig:true}}}));
+    await page.route(origin+'/api/admin/surveys?*',route=>{
+      const query=new URL(route.request().url()).searchParams;
+      if(query.get('view')==='options')return route.fulfill({json:{dimensions:[]}});
+      if(query.get('id')){
+        detailReads++;return route.fulfill({json:{surveys:[query.get('id')===other?historic:sample]}});
+      }
+      assert.equal(query.get('scope'),'list');
+      if(++listReads===1)return route.fulfill({status:503,json:{error:'Temporary outage'}});
+      return route.fulfill({json:{surveys:[{...sample,questions:[],questionCount:1},{...historic,questions:[],questionCount:1}]}});
+    });
+    await page.goto(origin+path);
+    const row=page.getByRole('row',{name:/Paused without history/});
+    await row.waitFor();
+    assert.equal(listReads,2);
+    assert.equal(detailReads,0);
+    await row.getByRole('button',{name:/Actions for/}).click();
+    await row.getByRole('button',{name:'Edit survey',exact:true}).click();
+    await page.getByLabel('Survey name',{exact:true}).waitFor();
+    assert.equal(detailReads,1);
+    assert.equal(await page.getByLabel('Survey name',{exact:true}).inputValue(),sample.title);
+    assert.equal(await page.locator('[data-protected]').count(),0);
+    await page.getByRole('link',{name:'Survey list',exact:true}).click();
+    const answered=page.getByRole('row',{name:/Paused with history/});
+    await answered.getByRole('button',{name:/Actions for/}).click();
+    await answered.getByRole('button',{name:'Edit survey',exact:true}).click();
+    await page.locator('[data-protected]').waitFor();
+    assert.equal(await page.getByLabel('Survey name',{exact:true}).inputValue(),historic.title);
+    assert.equal(await page.locator('#ops-survey-repeat').isDisabled(),true);
+    assert.equal(await page.getByLabel('Points per submission',{exact:true}).count(),0);
+    await page.getByText('30 points per submission · 30 points max per magnet',{exact:true}).waitFor();
+    assert.equal(detailReads,2);
+  }finally{await browser.close();}
+});
+
 test('live DTC Survey saves a draft, opens its Points reward, and publishes with the saved value', async () => {
   const origin = 'http://127.0.0.1:4180';
   const shell = readFileSync(resolve(__dirname, 'index.html'), 'utf8')

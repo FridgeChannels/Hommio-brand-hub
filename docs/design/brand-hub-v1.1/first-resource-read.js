@@ -55,7 +55,7 @@
   if (history.state?.hubChannel && history.state.hubChannel !== channel) return;
   function prefetchReads(urls) {
     const requests = new Map(urls.map(url => [url, fetch(url, {credentials:'same-origin',cache:'no-store',
-      ...(url.startsWith('/api/admin/products?view=catalog')&&typeof AbortSignal!=='undefined'&&AbortSignal.timeout&&{signal:AbortSignal.timeout(8000)}),
+      ...((url.startsWith('/api/admin/products?view=catalog')||url.startsWith('/api/admin/surveys?view=live'))&&typeof AbortSignal!=='undefined'&&AbortSignal.timeout&&{signal:AbortSignal.timeout(8000)}),
     }).catch(() => null)]));
     window.takeInitialBrandRead = url => {
       const pending = requests.get(url);
@@ -126,13 +126,15 @@
   const communityLibraryQuery = communityScope === '&scope=library' ? new URLSearchParams(
     ['date','platform','page','detail'].filter(key=>query.has(key)).map(key=>[key,query.get(key)])
   ).toString() : '';
+  const surveyId=page==='/brand/resources/surveys'&&path!==page?decodeURIComponent(path.slice(page.length+1).split('/')[0]):'';
+  const surveyScope=page==='/brand/resources/surveys'?(surveyId&&surveyId!=='new'?'&id='+encodeURIComponent(surveyId):'&scope=list'):'';
   const url = needsConfigAccess ? '/api/auth/me?view=account' :
     tokiConnection ? endpoint :
     dtcIntegrationCards ? '/api/admin/setup-status?view=checklist&channel=dtc&scope=preferences' :
     endpoint + (endpoint.includes('?') ? '&' : '?') + 'channel=' + channel + (campaignId?'&id='+campaignId:'') +
     (page === '/brand/setup-status' ? '&readiness=1&progressive=1' : '') +
     (campaignId && query.get('edit')==='1' && !query.has('step') ? '&scope=basic' : '') +
-    (path === '/brand/magnets/campaigns' ? (query.get('manage')==='priority' && window.brandAccount?.access?.canWriteConfig ? '&scope=priority' : '&scope=banner-list') : '') + communityScope + (communityLibraryQuery?'&'+communityLibraryQuery:'');
+    (path === '/brand/magnets/campaigns' ? (query.get('manage')==='priority' && window.brandAccount?.access?.canWriteConfig ? '&scope=priority' : '&scope=banner-list') : '') + surveyScope + communityScope + (communityLibraryQuery?'&'+communityLibraryQuery:'');
   if (path === '/brand/analytics') {
     const setup=channel==='dtc' ? endpoints['/brand/setup-status']+'&channel=dtc&readiness=1&progressive=1&scope=dashboard'
       : '/api/admin/integration-status?channel='+channel;

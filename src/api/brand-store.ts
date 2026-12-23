@@ -388,23 +388,30 @@ function missingSelectedOptions(error: {code:string;message:string} | null) {
   return error?.code==="42703" && error.message.includes("selected_options");
 }
 
-async function readChannelSurveyAnswers(customerId: number, channel: Channel) {
-  const query = (typed: boolean, versioned: boolean) => getSupabase().from("hommio_survey_response")
+function failSurveyRead(error: {message:string;code?:string}|null, stage:string) {
+  if (error) throw Object.assign(new Error(error.message), {code:error.code,stage});
+}
+
+async function readChannelSurveyAnswers(customerId: number, channel: Channel, surveyId?: string) {
+  const query = (typed: boolean, versioned: boolean) => {
+    let result = getSupabase().from("hommio_survey_response")
     .select(`survey_id,${surveyAnswerFields}${typed?",selected_options":""}${versioned?",survey_revision":""},hommio_survey!inner(customer_id,channel)`)
-    .eq("hommio_survey.customer_id", customerId).eq("hommio_survey.channel", channel)
-    .order("created_at").order("id").returns<(SurveyAnswerRow & {survey_id:string})[]>();
+    .eq("hommio_survey.customer_id", customerId).eq("hommio_survey.channel", channel);
+    if (surveyId) result=result.eq("survey_id",surveyId);
+    return result.order("created_at").order("id").returns<(SurveyAnswerRow & {survey_id:string})[]>();
+  };
   const pageSize = 500;
   let first = await query(true,true).range(0, pageSize - 1);
   const versioned = !(first.error?.code==="42703" && /survey_revision|selected_options/.test(first.error.message));
   if (!versioned && !missingSelectedOptions(first.error)) first = await query(true,false).range(0,pageSize-1);
   const typed = !missingSelectedOptions(first.error);
   if (!typed) first = await query(false,false).range(0, pageSize - 1);
-  fail(first.error);
+  failSurveyRead(first.error,"answers");
   const rows = first.data ?? [];
   let size = rows.length;
   while (size === pageSize) {
     const page = await query(typed,versioned).range(rows.length, rows.length + pageSize - 1);
-    fail(page.error);
+    failSurveyRead(page.error,"answers");
     const next = page.data ?? [];
     rows.push(...next);
     size = next.length;
@@ -412,10 +419,11 @@ async function readChannelSurveyAnswers(customerId: number, channel: Channel) {
   return rows;
 }
 
-export async function loadSurveys(workspace: Workspace, customerId: number, scope?: { ids: string[]; sn?: string } | { channel: Channel }): Promise<void> {
+export async function loadSurveys(workspace: Workspace, customerId: number, scope?: { ids: string[]; sn?: string } | { channel: Channel; id?:string }): Promise<void> {
   const supabase = getSupabase();
   const selection = scope && "ids" in scope ? scope : null;
   const channel = scope && "channel" in scope ? scope.channel : null;
+  const surveyId = scope && "channel" in scope ? scope.id : undefined;
   if (selection && !selection.ids.length) {
     replaceStoredSurveys(workspace, []);
     replaceStoredResponses(workspace, []);
@@ -424,6 +432,7 @@ export async function loadSurveys(workspace: Workspace, customerId: number, scop
   let audienceQuery = supabase.from("hommio_audience_rule").select("*")
     .eq("customer_id", customerId).eq("owner_type", "survey");
   if (selection) audienceQuery = audienceQuery.in("owner_id", selection.ids);
+  if (surveyId) audienceQuery = audienceQuery.eq("owner_id",surveyId);
   const surveyQuery = (typed: boolean) => {
     const answers = channel ? surveyAnswerFields : surveyAnswerFields+(typed?",selected_options":"");
     let query = supabase.from("hommio_survey")
@@ -432,6 +441,7 @@ export async function loadSurveys(workspace: Workspace, customerId: number, scop
     if (selection) query = selection.sn ? query.in("id",selection.ids).eq("hommio_survey_response.sn",selection.sn)
       : query.in("id",selection.ids).limit(0,{referencedTable:"hommio_survey_response"});
     if (channel) query = query.eq("channel",channel).order("starts_at",{ascending:false,nullsFirst:false}).order("id");
+    if (surveyId) query = query.eq("id",surveyId);
     return query.returns<SurveyDatabaseRow[]>();
   };
   const read = async () => {
@@ -439,10 +449,10 @@ export async function loadSurveys(workspace: Workspace, customerId: number, scop
     return missingSelectedOptions(result.error) ? surveyQuery(false) : result;
   };
   const [surveys, audience, liveAnswers] = await Promise.all([
-    read(), audienceQuery, channel ? readChannelSurveyAnswers(customerId, channel) : null,
+    read(), audienceQuery, channel ? readChannelSurveyAnswers(customerId, channel, surveyId) : null,
   ]);
-  fail(surveys.error);
-  fail(audience.error);
+  failSurveyRead(surveys.error,"survey questions");
+  failSurveyRead(audience.error,"survey audience");
   const data = surveys.data ?? [];
   const responses = liveAnswers ?? data.flatMap(survey => survey.hommio_survey_response.map(answer => ({ ...answer, survey_id: survey.id })));
   const samples = new Set<string>();

@@ -72,6 +72,8 @@
   let storefrontRead;
   let communityStorefronts;
   let storedSurveys=null;
+  let surveyReadScope=null;
+  let surveyReadPending=null;
   let surveyReadError='';
   let liveSurveyDraft;
   let liveSurveyCreation;
@@ -737,6 +739,11 @@
     } : null);
   }
   const surveyListLink = () => H.backLink('Survey list', surveyPath);
+  function surveyReadUrl(path=H.ctx.path){
+    const id=path===surveyPath?'':decodeURIComponent(path.slice(surveyPath.length+1).split('/')[0]);
+    return '/api/admin/surveys?view=live&channel='+encodeURIComponent(H.channel())+
+      (id&&id!=='new'?'&id='+encodeURIComponent(id):'&scope=list');
+  }
   const surveyPhase = row => row.status==='Unscheduled'?'Unscheduled':H.resourceOps?.phase(row) || row.status;
   const sampleAnswers = [
     { id:'sample-brew', prompt: 'How do you usually brew coffee?', options: [['Pour-over', 31], ['Espresso', 22], ['French press', 11]] },
@@ -925,7 +932,7 @@
       const term = [row.name, row.purpose, audience, phase].join(' ').toLowerCase();
       return '<tr class="res-row" data-list-item="' + h(term) + '" data-do="res-survey-open" data-id="' + h(row.id) + '">'
         + '<td><button class="survey-title-link" data-do="res-survey-open" data-id="' + h(row.id) + '"><strong>' + h(row.name) + '</strong></button> '
-        + rowTag('surveys',row,['name','questions','status','updated']) + '</td><td>' + row.questions.length + '</td>'
+        + rowTag('surveys',row,['name','questions','status','updated']) + '</td><td>' + (row.questionCount??row.questions.length) + '</td>'
         + '<td>' + h(audience) + '</td><td class="survey-status">' + badge(phase) + '</td>'
         + '<td class="survey-schedule">' + surveySchedule(row) + '</td><td>' + count + '</td><td>' + h(row.updated) + '</td>'
         + '<td>' + surveyMenu(row,phase) + '</td></tr>';
@@ -1155,6 +1162,12 @@
   }
   H.page(surveyPath, (path,query) => {
     clearTimeout(scheduleTimer);
+    if(hostedBrandHub&&surveyReadScope!==surveyReadUrl(path)){
+      surveyReadScope=surveyReadUrl(path);
+      surveyReadPending=null;
+      storedSurveys=null;
+      surveyReadError='';
+    }
     if(hostedBrandHub&&!storedSurveys)return H.head({title:'Survey',desc:'Manage the questions and audiences for this channel.',back:surveyListLink()})+
       (surveyReadError?`<p role="alert">${h(surveyReadError)}</p>${button('Try again','res-survey-retry')}`:'<p id="live-survey-loading" role="status">Loading Survey…</p>');
     if (path === surveyPath) return surveyList(query);
@@ -1275,6 +1288,8 @@
     if(hostedBrandHub&&!surveyRoute(H.ctx.path)){
       storedSurveys=null;
       surveyReadError='';
+      surveyReadScope=null;
+      surveyReadPending=null;
     }
     const pending=document.getElementById('live-survey-loading');
     if(pending)void readLiveSurveys(pending);
@@ -1309,17 +1324,32 @@
     },Math.min(next-now,2147483647));
   });
   H.action('res-survey-retry',()=>{surveyReadError='';H.render();});
-  async function readLiveSurveys(pending){
-    try {
-      const accountRead = H.readWorkspaceAccount().catch(()=>null);
-      const url='/api/admin/surveys?view=live&channel='+encodeURIComponent(H.channel());
-      const early=window.takeInitialBrandRead?.(url);
-      const response=(early&&await early)||await fetch(url,{credentials:'same-origin',cache:'no-store'});
+  async function fetchSurveyRead(url,initial){
+    for(let attempt=0;attempt<2;attempt++){
+      let response;
+      try{
+        response=attempt===0&&initial?await initial:await fetch(url,{credentials:'same-origin',cache:'no-store',
+          ...(typeof AbortSignal!=='undefined'&&AbortSignal.timeout&&{signal:AbortSignal.timeout(8000)})});
+      }catch(err){if(attempt===1)throw err;continue;}
+      if(!response||([502,503,504].includes(response.status)&&attempt===0))continue;
       if(response.status===401)throw new Error('Sign in to view Survey.');
       if(!response.ok)throw new Error(H.loadError('surveys'));
-      const body=await response.json();
-      const account = await accountRead;
-      if(!pending.isConnected)return;
+      return response.json();
+    }
+    throw new Error(H.loadError('surveys'));
+  }
+  async function readLiveSurveys(pending){
+    const url=surveyReadUrl();
+    let read=surveyReadPending;
+    try {
+      const accountRead = H.readWorkspaceAccount().catch(()=>null);
+      if(read?.url!==url){
+        read={url,promise:fetchSurveyRead(url,window.takeInitialBrandRead?.(url))};
+        surveyReadPending=read;
+      }
+      const [body,account]=await Promise.all([read.promise,accountRead]);
+      if(!pending.isConnected||surveyReadScope!==url)return;
+      if(surveyReadPending===read)surveyReadPending=null;
       surveyDraftOwner = account?.customer?.id || account?.authUser?.email;
       const utc=value=>value?new Date(value).toISOString():'';
       storedSurveys=body.surveys.map(({title,startsAt,endsAt,summary,...survey})=>{
@@ -1332,7 +1362,10 @@
       });
       H.render();
     } catch(err) {
-      if(pending.isConnected){surveyReadError=err.message.startsWith('Sign in')?err.message:H.loadError('surveys');H.render();}
+      if(pending.isConnected&&surveyReadScope===url){
+        if(surveyReadPending===read)surveyReadPending=null;
+        surveyReadError=err.message.startsWith('Sign in')?err.message:H.loadError('surveys');H.render();
+      }
     }
   }
   async function saveLiveSurvey(control,payload,destination,message,errorId,onSuccess){
