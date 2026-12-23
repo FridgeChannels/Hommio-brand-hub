@@ -709,3 +709,5 @@ DTC Settings → Tracking 对应 /brand/settings/activity-tracking。普通事�
 
 - 消费者端 /p/{sn}/coupons?connect=success 首次加载复用已带新会话的 records。继续清理本地私有选择，并通知其他标签作废旧身份。仅登录返回时首次读取 records、me、earn-surveys、earn-actions 遇网络错误或 5xx 自动重试一次，4xx 不重试。空问卷先返回时保留任务等待提示。发分和开卡计数规则无变化。
 - 管理员测试回调成功写入同一版本后，浏览器获得限定回调路径、HttpOnly、有效两分钟的结果凭证。相同 state 和 code 的成功回调仅复显 Sign-in verified，不再换令牌、不建卡会话、不更新状态。凭证使用进程临时密钥，换实例、重启或过期需回 Brand Hub 查看实际验证状态。缺少证明、不同授权码或其他浏览器不能凭回调地址确认成功。
+
+登记卡 DTC 钱包在已登录同店 Shopify 且 Toki 明确查无会员时，/records 可返回 loyalty.state=unmatched 和 joinUrl。joinUrl 来自该店当前保存的有效 HTTPS 奖励页。消费者点击 Join rewards 在当前标签页前往该地址，自行入会。地址缺失时仅显示无会员提示，供应商不可用时显示查询异常。

@@ -5,7 +5,7 @@ import { TokiCatalogShopError } from "../../src/integrations/toki-client.js";
 import { currentTokiMember, tokiWallet } from "../../src/api/card-loyalty.js";
 const mocked=vi.hoisted(()=>({rpc:vi.fn(),rows:vi.fn(),benefits:vi.fn(),tier:vi.fn(),member:vi.fn()}));
 vi.mock("../../src/integrations/toki-credentials.js",()=>({resolveTokiSecret:async()=>"access"}));
-vi.mock("../../src/integrations/toki-program.js",()=>({readMemberBenefits:mocked.benefits,readShopperTier:mocked.tier}));
+vi.mock("../../src/integrations/toki-program.js",async original=>({...await original<typeof import("../../src/integrations/toki-program.js")>(),readMemberBenefits:mocked.benefits,readShopperTier:mocked.tier}));
 vi.mock("../../src/integrations/toki-client.js",async original=>({...await original<typeof import("../../src/integrations/toki-client.js")>(),findTokiMember:mocked.member}));
 vi.mock("../../src/clients/supabase.client.js",()=>({getSupabase:()=>({rpc:mocked.rpc,from:()=>({select(){return this},eq(){return this},maybeSingle:mocked.rows})})}));
 const req={headers:{cookie:"hommio_session_CARD-QA=fixture"}} as IncomingMessage;
@@ -64,4 +64,25 @@ it("shows the wallet as temporarily unavailable when the chosen Toki store is di
   mocked.rpc.mockResolvedValueOnce({data:null});
   expect(await tokiWallet({headers:{}} as IncomingMessage,card)).toEqual({provider:"toki",state:"unavailable"});
   expect(mocked.rpc).toHaveBeenCalledExactlyOnceWith("hommio_toki_earning_shop",{p_customer:826});
+});
+
+it("offers the current store's rewards page after confirming the signed-in shopper is unmatched",async()=>{
+  mocked.member.mockResolvedValue(null);
+  const updated="https://qa.example/club?locale=en#join";
+  mocked.rpc.mockResolvedValueOnce({data:identity}).mockResolvedValue({data:{...identity,redemptionUrl:updated}});
+  expect(await tokiWallet(req,{...card,channel:"dtc"})).toEqual({provider:"toki",state:"unmatched",joinUrl:updated});
+});
+
+it.each([null,"http://qa.example/rewards","https://user@qa.example/rewards"])("keeps an unmatched wallet usable without a valid rewards page (%s)",async redemptionUrl=>{
+  mocked.member.mockResolvedValue(null);
+  mocked.rpc.mockResolvedValue({data:{...identity,redemptionUrl}});
+  expect(await tokiWallet(req,{...card,channel:"dtc"})).toEqual({provider:"toki",state:"unmatched"});
+});
+
+it("withholds the join link after sign-out or a provider lookup failure",async()=>{
+  mocked.member.mockResolvedValue(null);
+  mocked.rpc.mockResolvedValueOnce({data:identity}).mockResolvedValueOnce({data:null});
+  expect(await tokiWallet(req,{...card,channel:"dtc"})).toEqual({provider:"toki",state:"guest"});
+  mocked.member.mockRejectedValue(new Error("Toki unavailable"));
+  expect(await tokiWallet(req,{...card,channel:"dtc"})).toEqual({provider:"toki",state:"unavailable"});
 });
