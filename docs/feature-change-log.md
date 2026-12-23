@@ -7733,3 +7733,15 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 核对前版线上 4 个覆盖文件与 bbda481 构建逐字节一致，从当前生产版本增量发布 5 个文件。先切无任务过渡实例，再停前版并启动正式实例，过渡已停。校验 Caddy、健康状态、生产静态包和 5 个文件，匿名设置接口 401。正式容器默认网络 374 ms 找到 https://shop.hommio.ai/pages/volterra-rewards。
 - 隔离联验。Playwright 载入线上模板及生产 HTTPS 资源包，使用与生产校验一致的 OAuth 和查找代码、PGlite 迁移及两个隔离品牌。模拟管理员、Toki 授权与会员响应，不向 Toki 发凭据。测试工具首次加载的 Node 模块兼容和隔离 Vault 表命名空间问题已修正。Connect Toki → 模拟同意 → 授权票据消费 → 激活 → 实店公开页 HTTP 200 → 自动写入 true。已打开的 Quikr、Open Quikr、刷新均显示同一地址，实际点开见等级及 $5／$10。另一次返回空壳，绑定 ready、地址 NULL，点 Set rewards page 手动保存后同步及刷新均通过。
 - 844 只读核对仍有 Shopify 连接、10 张卡、Hommio 积分来源，Toki 集成及授权票据均为 0。未实际授权或变更生产品牌，未测试会员登录后的真实兑换。
+
+## 2026-12-23 · F06 / F10 / F13 · Shopify 连接后查找 Quikr 服务链接
+- 开工。用户要求 Shopify 连接后查找订阅、物流、售后链接，验证可访问且内容相符后自动填入，未命中提示手填。承接 12 月 8 日服务目的地、域名与订阅意图约定，参照 12 月 23 日 Toki 绑定流程，保留 844 状态。
+- 规格与实店核对。公开 Manage subscriptions、Contact 返回 200，页面内分别有 Existing subscribers 的登录入口和可提交的联系表单，track-order 返回 404。两份清单已登记，两套商家安装入口共用同店、同授权及空值保护；不再以普通登录或纯运费说明推断可查单。
+- 失败测试。npm test 指定 catalog-oauth、public-install、shopify-quikr，两个安装入口调用次数为 0，查找模块缺失。shopify-quikr-db 在 PGlite 报函数不存在，quikr-destinations.check.cjs 的 Shopify shows saved 在 4180 等待 Open Quikr 超时。
+- 后端。shopify-oauth、shopify-public-install 接入 shopify-quikr，沿用 storefront-pages 中 Toki 的公开页面读取保护。迁移 20261223090728 只填当前授权和归因下的三项空地址。PGlite 和第一轮 82 项测试及 typecheck 通过。限定真实商店主域的只读访问识别 manage-subscriptions、contact，排除 200 的 shipping-returns，三条常见追踪路径均 404。
+- 交互。settings-native 与 setup-checklist 读取实际保存的三项，workspace-context 与 quikr-destinations 仅向同一品牌的 DTC 标签页通知重读。4180 监听恢复后，Shopify shows saved 已通过，含手填物流与刷新。补充反例失败，发现普通账户登录、自链接和政策中的隐私邮箱可误判，且只列政策会漏查常用联系页。
+- 反例修正。排除回到当前页、通用账户和政策说明，补查常用页面，8 项服务测试、7 项浏览器测试通过。实店与隔离库首次联验遇网络中断只写入订阅，目录请求也出现 ECONNRESET，未误写地址。新增瞬时中断与请求次数测试，现有逻辑失败，需限制额外探测并在总时限内重试。
+- 完成查找优化。优先使用 Shopify 目录和首页链接，未命中才补查常用路径。7 秒公开查询总时限内临时网络错误最多重试一次。npm test 指定 shopify-quikr、shopify-quikr-db、storefront-grant、catalog-oauth、pilot-oauth、public-install、public-install-repository、toki-rewards、quikr-delivery-api、public-storefront，10 文件 107 项通过。npm run typecheck、git diff --check 通过。数据库定义及写入流程见 hommio-schema。
+- 联验。目录中断后重试取得 200 但剩余时限不足的轮次写入 0 条。后续在本机用仅放行指定公开店铺的请求、模拟 Supabase 传输、隔离 PGlite 授权和实际迁移运行 fillShopifyQuikr。写入 2 条，getCardQuikrShortcuts 读回 https://shop.hommio.ai/pages/manage-subscriptions 和 https://shop.hommio.ai/pages/contact，tracking 为空。两条经卡片出站规则附加测试 UTM 后均为 200，有订阅入口和表单。测试未接入搜索快照库，快照刷新调用由单测核对。本机代理 DNS 使用保留地址，未放宽默认网络保护。未登录订阅账号、提交表单或发起真实授权。
+- 浏览器。node --test 在 4180 运行 quikr-destinations、list-presentation、setup-checklist 中 7 项定向验收通过。追加检查设置清单弹窗及另一标签页编辑草稿后对应 2 项重跑通过。隔离非空数据，按 809、1280、1440、1920、820px 配 150% 缩放顺序，Shopify 店域名直达/切换为 97/66、100/66、114/65、149/66、118/66 ms，Quikr 保存的订阅链接为 99/116、133/116、116/116、82/115、117/132 ms。已实点 Open Quikr、Add link、Save 并刷新确认。未动 844、共享库和生产服务。
+- 发布开始。用户要求先推送 Git 再部署。限定 Shopify 补齐 Quikr 的代码、迁移、测试与文档。main 跟踪 origin/main，重新执行 107 项定向测试、类型检查及差异检查通过。保留 844，不触发实际重绑或补写。

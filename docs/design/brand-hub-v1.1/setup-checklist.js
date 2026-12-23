@@ -340,11 +340,13 @@
     const title=scheduled?'Banner scheduled':task==='shopify'&&H.channel()==='amazon'?'Amazon connected!':content[3];
     const message=scheduled?'Your banner will be available to matching households when its scheduled window begins.':content[5];
     H.dialog(title,'<div class="stack setup-success"><p>'+h(message)+'</p><div class="setup-success-row"><strong>'+h(label(task))+'</strong>'+badge('Completed','green')+'</div>'+
+      (task==='shopify'&&H.channel()==='dtc'&&current.canWrite?'<div data-shopify-quikr></div>':'')+
       (task==='loyalty'?H.tokiCouponHistory('Previous Shopify coupons',true):'')+
       '<h3>Up next</h3><strong>'+h(task==='publish'?'Dashboard':next?.label||content[4])+'</strong>'+
       '<p>'+h(scheduled?'Manage your scheduled banner and brand setup.':
         task==='publish'?'Manage your live banner and brand setup.':tasks[next?.id]?.[1]||content[4])+'</p></div>',
       button('Close','shell-close')+button(task==='publish'?'Go to Dashboard':'Continue','setup-feedback-next',{variant:'primary',attrs:{'data-task':task}}));
+    if(task==='shopify')void H.showShopifyQuikr?.(overlay);
     overlay.addEventListener('close',()=>{
       modalTask=null;
       void request({action:'seen',token,task_id:task}).then(()=>{if(H.ctx.path===path)void refresh();}).catch(()=>{});

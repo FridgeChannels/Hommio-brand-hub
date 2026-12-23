@@ -72,6 +72,7 @@
     if (event.data === 'workspace') location.reload();
     if (event.data === 'channel') window.dispatchEvent(new Event('brand-channel-change'));
     if (brandId != null && event.data?.brandIdentity === brandId) window.dispatchEvent(new Event('brand-identity-change'));
+    if (brandId != null && event.data?.shopifyQuikr === brandId) window.dispatchEvent(new Event('shopify-quikr-change'));
     if (brandId != null && event.data?.tokiSettings === brandId) window.dispatchEvent(new Event('toki-settings-change'));
   });
   if (authUserId) events?.postMessage({authUserId});

@@ -217,6 +217,9 @@ test('Shopify confirmation and asynchronous product completion show separate fee
   try{
     const page=await fixturePage(browser);
     let synced=false;
+    await page.route('**/api/admin/quikr?*',route=>route.fulfill({json:{shortcuts:[
+      {id:'subscription',url:null},{id:'tracking',url:null},{id:'support',url:null},
+    ]}}));
     const seen=new Set();
     await page.route('**/api/admin/setup-status?**',route=>{
       if(route.request().method()==='POST'){
@@ -230,6 +233,8 @@ test('Shopify confirmation and asynchronous product completion show separate fee
     await page.goto(origin+path+'&setup_context='+token);
     const shop=page.getByRole('dialog',{name:'Shopify connected!'});
     await shop.waitFor();
+    await shop.getByRole('link',{name:'Open Quikr'}).waitFor();
+    assert.match(await shop.innerText(),/Add subscription management, order tracking, and order support manually/i);
     await page.locator('[data-setup-task="products"]').getByText('Syncing',{exact:true}).waitFor();
     assert.equal(await page.getByRole('dialog',{name:'Products synced!'}).count(),0);
     await shop.getByRole('button',{name:'Close',exact:true}).last().click();

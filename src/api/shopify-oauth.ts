@@ -1,3 +1,4 @@
+import { fillShopifyQuikr } from "../services/shopify-quikr.js";
 import { isProviderSetupReturn, redirectToProviderPage } from "./brand-oauth-return.js";
 import { brandChannelCookie } from "./brand-channel.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -411,6 +412,7 @@ export async function handleShopifyOAuthCallback(
       void Promise.resolve().then(() => syncAuthorizedShopifyCatalog(customerId, shop))
         .catch(() => console.warn("[Shopify] Initial catalog sync will retry on the daily schedule.", customerId));
     }
+    if (couponImport !== "reconnect") await fillShopifyQuikr(customerId, shop);
     respond("success", oauthConfig.redirectUri);
   } catch (err) {
     if (err && typeof err === "object" && "code" in err && err.code === "23505") {

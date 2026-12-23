@@ -5,8 +5,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import { resolveShopifyAdminToken, saveShopifyOfflineToken } from "../../src/shopify/admin-token.js";
 import { consumeShopifyCouponRecovery, handleShopifyOAuthCallback, handleShopifyOAuthStart, handleShopifyOAuthInstall } from "../../src/api/shopify-oauth.js";
 
-const mocks = vi.hoisted(() => ({ config: vi.fn(), brand: vi.fn(() => 824), save: vi.fn(), storeSecret: vi.fn(), resolveSecret: vi.fn(), guided: new Map<string, any>(), context: vi.fn(),
+const mocks = vi.hoisted(() => ({ discover:vi.fn(), config: vi.fn(), brand: vi.fn(() => 824), save: vi.fn(), storeSecret: vi.fn(), resolveSecret: vi.fn(), guided: new Map<string, any>(), context: vi.fn(),
   complete: vi.fn(), begin: vi.fn(), finish: vi.fn(), sync: vi.fn() }));
+vi.mock("../../src/services/shopify-quikr.js", () => ({fillShopifyQuikr: mocks.discover}));
 vi.mock("../../src/repositories/customer-shopify-config.repo.js", () => ({
   getShopifyConfigByCustomerId: mocks.config,
   getShopifyConfigByShopDomain: async () => null,
@@ -99,6 +100,7 @@ it("reconnects only the saved shop from the coupon importer and returns there af
     expect(mocks.save).not.toHaveBeenCalled();
     expect(mocks.storeSecret).not.toHaveBeenCalled();
     const cookies=await callback((await authorizedTarget()).searchParams.get("state"),"success");
+    expect(mocks.discover).not.toHaveBeenCalled();
     const recoveryCookie=cookies.find(value=>value.startsWith("hommio_shopify_coupon_recovery="));
     expect(recoveryCookie).toContain("; Secure");
     const recovered={headers:{cookie:recoveryCookie?.split(";")[0]}} as IncomingMessage;
@@ -166,6 +168,7 @@ it.each([false,true])("hands store selection to Shopify and returns to the origi
     expect(completed.writeHead.mock.calls[0][1].Location).toContain("shopify_oauth=success");
     if(couponImport)expect(completed.writeHead.mock.calls[0][1].Location).toBe(importPath+"?shopify_oauth=success");
     expect(mocks.sync).toHaveBeenCalledWith(824, target.hostname);
+    expect(mocks.discover).toHaveBeenCalledExactlyOnceWith(824, target.hostname);
   } finally {
     vi.unstubAllGlobals();
   }

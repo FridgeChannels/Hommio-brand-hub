@@ -1,3 +1,4 @@
+import { fillShopifyQuikr } from "../services/shopify-quikr.js";
 import { readBrandDisplayName } from "../repositories/brand-identity.repo.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -373,6 +374,7 @@ export async function handleShopifyPublicConfirm(req: IncomingMessage, res: Serv
       void syncAuthorizedShopifyCatalog(brandId, claim.shop)
         .catch(() => console.warn("[shopify-public-install] Catalog sync will retry.", brandId));
     }
+    await fillShopifyQuikr(brandId, claim.shop);
     appendSetCookies(res, [serializeCookie(cookieName, "", { ...cookieOptions, maxAge: 0 }), brandChannelCookie("dtc")]);
     redirect(res, "/brand/settings/integrations/shopify?shopify_oauth=success");
   } catch {

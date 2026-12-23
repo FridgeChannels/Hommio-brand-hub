@@ -138,6 +138,37 @@
     else if(!result.domains.length)tags.textContent='No verified domains.';
     else tags.innerHTML='<ul class="in-store-domain-tags" role="list">'+result.domains.map(domain=>'<li>'+H.icon('check',16)+h(domain)+'</li>').join('')+'</ul>';
   }
+  let shopifyNotified=false;
+  H.showShopifyQuikr=async root=>{
+    const slot=root.querySelector('[data-shopify-quikr]');
+    if(!slot || H.channel()!=='dtc')return;
+    if(!shopifyNotified){
+      window.notifyBrandTabs?.({shopifyQuikr:window.brandAccount?.customer?.id});
+      shopifyNotified=true;
+    }
+    const action=H.link('Open Quikr','/brand/resources/quikr');
+    const services={subscription:'subscription management',tracking:'order tracking',support:'order support'};
+    const list=new Intl.ListFormat('en');
+    try{
+      const {shortcuts}=await request('/api/admin/quikr?view=shortcuts&delivery=1&channel=dtc');
+      const ready=[],missing=[],review=[];
+      for(const [id,label] of Object.entries(services)){
+        const row=shortcuts.find(item=>item.id===id);
+        if(!row)throw Error();
+        if(!row.url)missing.push(label);
+        else if(!row.cardUrl || row.linkIssue)review.push(label);
+        else ready.push(label);
+      }
+      const message=[
+        ready.length?'Quikr links are ready for '+list.format(ready)+'.':'',
+        missing.length?'Add '+list.format(missing)+' manually.':'',
+        review.length?'Review the saved links for '+list.format(review)+'.':'',
+      ].filter(Boolean).join(' ');
+      slot.innerHTML=H.guide(message,action,missing.length||review.length?'info':'success','Quikr service links');
+    }catch{
+      slot.innerHTML=H.guide('Could not load the saved service links. Check them in Quikr.',action);
+    }
+  };
   function shopifyControls(config){
     const shop=config.shopify;
     const connected=Boolean(shop?.hasAccessToken&&shop?.status==='active');
@@ -165,7 +196,8 @@
       const authorized=H.ctx.query.get('shopify_oauth')==='success';
       const next=authorized&&connected&&!H.ctx.query.has('setup_context')?
         H.guide('Your store is connected. Choose the products you want to import.',H.link('Open Products','/brand/resources/products'),'success'):'';
-      return controls(tools,oauthNotice('shopify'),!authorized)+next;
+      const services=authorized&&connected&&dtc?'<div data-shopify-quikr></div>':'';
+      return controls(tools,oauthNotice('shopify'),!authorized)+services+next;
     }
     const shopAdmin=/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(notice.shop)?'https://'+notice.shop+'/admin':'',
       apps=shopAdmin?'<a href="'+h(shopAdmin+'/settings/apps')+'" target="_blank" rel="noopener noreferrer">'+H.providerText('Open Shopify apps')+'</a>':'',
@@ -486,6 +518,7 @@
           data.readOnlyCustomer=account.access.role==='Member';
           settingsState.set(root,data);
           root.innerHTML=({shopify:shopifyControls,customer:customerControls,klaviyo:klaviyoControls})[root.dataset.nativeSetting](data);
+          if(root.dataset.nativeSetting==='shopify')void H.showShopifyQuikr(root);
           if(root.dataset.nativeSetting==='shopify'&&root.querySelector('[data-integration-sync]'))H.showProductSync(root);
           if(root.dataset.nativeSetting==='customer'&&H.ctx.query.get('section')==='customer-account'){
             const section=root.closest('section');

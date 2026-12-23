@@ -1865,3 +1865,9 @@ flowchart TD
 
 - [Community 签署迁移](../supabase/migrations/20261223100200_hommio_community_identity.sql) 不变更列。首次签署读取同一 customer_id 的 hommio_brand_setting.brand_name，缺失时按统一函数使用 Brand。hommio_accept_community_agreement 增加带末参数 p_brand_name 的重载，服务端提交审阅名称，签署事务锁行后比对，不同则 P0001 回滚。保留原七参调用。只写新签署的 hommio_community_agreement.brand_name，历史凭证及重新启用使用签署快照。
 - [Survey 草稿发布迁移](../supabase/migrations/20261223100100_hommio_survey_publish_now.sql) 不变更列。新问卷选立即时，存草稿的 hommio_survey.starts_at 为 NULL。编辑器确认后 save + scheduled 由 API 使用服务端当前时间。列表确认发布经 publish 传入 p_data.startImmediately=true，仅当锁定行是 draft 且 starts_at 为 NULL，才在同一事务填 checked_at。保留 revision、结束时间、渠道、受众、题目及奖励校验，已有排期不覆盖。
+
+### 2026-12-23 · Shopify 授权后补齐 Quikr 服务入口（本地，未上线）
+
+[迁移 20261223090728](../supabase/migrations/20261223090728_hommio_fill_shopify_quikr.sql) 新增仅 service_role 可调用的 hommio_fill_shopify_quikr(bigint,text,timestamptz,text,text,jsonb)，不新增表和列。授权成功后服务端核对 Shopify 公开主域、页面正文、操作和 DTC 出站规则，传入品牌、店铺、授权时间、主域、追踪参数及通过验证的地址。函数按 customer_id 锁定并复核 customer_shopify_config 的 active、shop_domain、installed_at，hommio_tracking 的 dtc 和 tag，hommio_channel_content 的 dtc、storefront_grant_at 及已有主域。过期、跨店或参数不一致返回 0。
+
+只写 hommio_quikr_link 的 dtc 渠道和 subscription、tracking、support 三个 shortcut。新行写默认 title，purpose 为 shortcut。冲突只更新 NULL 的 url，保留名称、意图关键词及商家已有地址。限该主域的 /pages/ 或 /apps/ 公开单段路径。返回实际写入行数。成功写入且该授权尚无主域时，同事务填 storefront_origin 和 storefront_shop_domain，沿用授权触发器校验及 24 小时刷新。服务端失效并重建当前品牌 DTC 的 Quikr 搜索快照。无历史扫描，不写授权、归因、Toki 或其他渠道。

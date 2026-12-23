@@ -7,12 +7,13 @@ import { handleShopifyPublicCallback, handleShopifyPublicConfirm } from "../../s
 import { AuthError } from "../../src/lib/auth/errors.js";
 import { getShopifyMerchantOAuthApp } from "../../src/lib/shopify-oauth-app.js";
 
-const mock = vi.hoisted(() => ({
+const mock = vi.hoisted(() => ({ discover:vi.fn(),
   host: "https://brand.example",
   current: vi.fn(), getBrand: vi.fn(), getShop: vi.fn(), bind: vi.fn(), exchange: vi.fn(),
   save: vi.fn(), remove: vi.fn(), shopInfo: vi.fn(),
   provision: vi.fn(), lookup: vi.fn(), signIn: vi.fn(), sync: vi.fn(),
 }));
+vi.mock("../../src/services/shopify-quikr.js", () => ({fillShopifyQuikr: mock.discover}));
 vi.mock("../../src/repositories/brand-identity.repo.js", () => ({ readBrandDisplayName: vi.fn(async () => "Configured <QA>") }));
 vi.mock("../../src/api/shopify-workspace.js", () => ({
   createShopWorkspace: mock.provision, findShopWorkspace: mock.lookup, signInShopWorkspace: mock.signIn,
@@ -280,6 +281,7 @@ it("requires a new matching shop grant before signing back into the store worksp
   expect(mock.provision).not.toHaveBeenCalled();
   expect(mock.signIn).not.toHaveBeenCalled();
   expect(mock.bind).not.toHaveBeenCalled();
+  expect(mock.discover).not.toHaveBeenCalled();
 });
 
 it("redirects a real unauthenticated workspace request to the sign-in step", async () => {
@@ -331,6 +333,7 @@ it("starts Shopify authentication before Brand Hub sign-in and binds only on exp
   expect(callback.headers.get("location")).toBe(confirmPath);
   expect(mock.exchange).toHaveBeenCalledExactlyOnceWith(domain, expect.anything(), { code: "private-callback-code", expiring: "1" });
   expect(mock.bind).not.toHaveBeenCalled();
+  expect(mock.discover).not.toHaveBeenCalled();
   expect((await grant(domain, cookie, state)).status).toBe(401);
 
   const signIn = await confirm(cookie);
@@ -350,6 +353,7 @@ it("starts Shopify authentication before Brand Hub sign-in and binds only on exp
   expect(result.headers.get("location")).toBe("/brand/settings/integrations/shopify?shopify_oauth=success");
   expect(mock.bind).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ customerId: 44, shopDomain: domain, shopifyAppClientId: "public-app" }), null);
   expect(mock.save).toHaveBeenCalledBefore(mock.bind);
+  expect(mock.discover).toHaveBeenCalledExactlyOnceWith(44, domain);
   expect((await confirm(cookie, "POST", token)).status).toBe(401);
 });
 
@@ -416,6 +420,7 @@ it("does not accept a changed operator, a foreign script origin or a store alrea
   mock.getShop.mockResolvedValue({ customer_id: 12, shop_domain: domain, status: "revoked" });
   expect((await confirm(cookie, "POST", token)).status).toBe(409);
   expect(mock.bind).not.toHaveBeenCalled();
+  expect(mock.discover).not.toHaveBeenCalled();
   expect(mock.save).not.toHaveBeenCalled();
 });
 
@@ -516,6 +521,7 @@ it.each(["https://apps.shopify.com/hommio-test", ""])("starts empty production w
   expect(auth.searchParams.get("scope")).toBe("read_products,read_discounts");
   expect(auth.searchParams.get("redirect_uri")).toBe(mock.host+"/api/shopify/oauth/callback");
   expect(mock.bind).not.toHaveBeenCalled();
+  expect(mock.discover).not.toHaveBeenCalled();
   expect(mock.save).not.toHaveBeenCalled();
 });
 
@@ -537,4 +543,5 @@ it("stops the signed selection before OAuth when the shop belongs to another wor
   expect(installed.data.headers.get("location")).toContain("shopify_oauth=store_in_use");
   expect(mock.exchange).not.toHaveBeenCalled();
   expect(mock.bind).not.toHaveBeenCalled();
+  expect(mock.discover).not.toHaveBeenCalled();
 });

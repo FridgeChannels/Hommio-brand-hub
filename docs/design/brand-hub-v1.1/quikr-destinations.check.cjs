@@ -1052,6 +1052,7 @@ test('Toki return links to Quikr for a saved rewards page and offers manual entr
     const page=await context.newPage();
     const guide=page.locator('[data-toki-guide]');
     await page.goto(tokiUrl+'&toki_oauth=success');
+    assert.equal(await draft.inputValue(),'https://tea.example/pages/draft');
     await guide.getByRole('link',{name:'Open Quikr'}).click();
     await rewardsLink(page,state.redemptionUrl).waitFor();
     state.redemptionUrl=null;
@@ -1061,6 +1062,7 @@ test('Toki return links to Quikr for a saved rewards page and offers manual entr
     assert.ok(await rewardsField(page).evaluate(el=>el===document.activeElement));
     await rewardsField(page).fill('https://tea.example/pages/my-rewards');
     await saveRewards(page).click();
+    assert.equal(await draft.inputValue(),'https://tea.example/pages/draft');
     await guide.getByRole('link',{name:'Open Quikr'}).click();
     await rewardsLink(page,'https://tea.example/pages/my-rewards').waitFor();
     assert.equal(calls.writes.length,1);
@@ -1123,5 +1125,104 @@ test('Toki merchant key activation offers manual rewards entry on a miss',async(
     assert.ok(await manual.evaluate(el=>el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().bottom<=innerHeight));
     await manual.click();
     assert.ok(await rewardsField(page).evaluate(el=>el===document.activeElement));
+  }finally{await browser.close();}
+});
+
+const shopifyUrl=tokiUrl.replace('/toki?', '/shopify?')+'&shopify_oauth=success';
+async function mountShopifyServices(context){
+  await mountRewards(context);
+  await context.route('**/api/brand-config?*',r=>r.fulfill({json:{shopifyOAuthAppConfigured:true,
+    shopify:{status:'active',shopDomain:'tea.myshopify.com',hasAccessToken:true}}}));
+  await context.route('**/api/admin/storefront?*',r=>r.fulfill({json:{connected:true,primary:'https://tea.example',domains:['tea.example','tea.myshopify.com']}}));
+  const shortcuts=['subscription','tracking','support'].map((id,i)=>({id,label:['My subscription','Track my order','Order help'][i],url:null,cardUrl:null}));
+  await context.route('**/api/admin/quikr?*',r=>{
+    if(r.request().method()==='POST'){
+      const body=r.request().postDataJSON();
+      if(body.action==='validate-link')return acceptedLink(r,body.url);
+      assert.equal(body.action,'save-shortcut');
+      assert.equal(body.id,'tracking');
+      Object.assign(shortcuts[1],{url:body.url,cardUrl:body.url});
+    }
+    return r.fulfill({json:{shortcuts}});
+  });
+  return ()=>['club',null,'contact'].forEach((slug,i)=>{
+    if(slug)shortcuts[i].url=shortcuts[i].cardUrl='https://tea.example/pages/'+slug;
+  });
+}
+
+test('Shopify shows saved Quikr services, refreshes other tabs and lets the merchant fill just tracking',async()=>{
+  const browser=await chromium.launch();
+  try{
+    const context=await browser.newContext();
+    context.setDefaultTimeout(3500);
+    const bind=await mountShopifyServices(context);
+    const prior=await context.newPage();
+    await prior.goto(liveUrl);
+    await addLink(group(prior,'Order support')).waitFor();
+    await addLink(group(prior,'Track an order')).click();
+    const draft=modal(prior).locator('[name=url]');
+    await draft.fill('https://tea.example/pages/draft');
+    bind();
+    const page=await context.newPage();
+    await page.goto(shopifyUrl);
+    const guide=page.locator('[data-shopify-quikr]');
+    await guide.getByRole('link',{name:'Open Quikr'}).waitFor();
+    assert.match(await guide.innerText(),/subscription.*order support/i);
+    assert.match(await guide.innerText(),/add order tracking manually/i);
+    await group(prior,'Order support').getByText('https://tea.example/pages/contact',{exact:false}).first().waitFor();
+    assert.equal(await draft.inputValue(),'https://tea.example/pages/draft');
+    await guide.getByRole('link',{name:'Open Quikr'}).click();
+    await addLink(group(page,'Track an order')).click();
+    const url='https://tea.example/pages/track';
+    await modal(page).locator('[name=url]').fill(url);
+    await save(page).click();
+    await modal(page).waitFor({state:'hidden'});
+    await page.reload();
+    await group(page,'Track an order').getByText(url,{exact:false}).first().waitFor();
+    await page.goto(shopifyUrl);
+    await guide.getByRole('link',{name:'Open Quikr'}).waitFor();
+    assert.doesNotMatch(await guide.innerText(),/manually/i);
+  }finally{await browser.close();}
+});
+
+test('Shopify domain and saved Quikr service paint on direct and switched desktop views',async t=>{
+  const browser=await chromium.launch();
+  try{
+    for(const [width,zoom] of [[809,1],[1280,1],[1440,1],[1920,1],[820,1.5]]){
+      const context=await browser.newContext({viewport:{width,height:950}});
+      context.setDefaultTimeout(3500);
+      const bind=await mountShopifyServices(context);
+      bind();
+      await context.route('**/api/admin/setup-status?*',r=>r.fulfill({json:{channel:'dtc',canWrite:true,store:'connected',products:true,
+        providers:{shopify:{status:'connected',shop:'tea.myshopify.com'}}}}));
+      const page=await context.newPage();
+      await page.addInitScript(zoom=>{
+        document.addEventListener('DOMContentLoaded',()=>document.documentElement.style.zoom=zoom);
+        document.addEventListener('click',event=>window.fieldStart=event.timeStamp,true);
+      },zoom);
+      const domain=page.locator('[data-shop-domain]').getByText('tea.myshopify.com',{exact:true});
+      const url=group(page,'Manage subscription').locator('a[href="https://tea.example/pages/club"]');
+      async function painted(field){
+        await field.waitFor();
+        return field.evaluate(el=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+          const rect=el.getBoundingClientRect();
+          resolve(rect.width>0 && rect.height>0 && document.documentElement.scrollWidth<=innerWidth ? Math.round(performance.now()-(window.fieldStart||0)) : Infinity);
+        }))));
+      }
+      await page.goto(shopifyUrl,{waitUntil:'commit'});
+      const direct=await painted(domain);
+      const open=page.locator('[data-shopify-quikr]').getByRole('link',{name:'Open Quikr'});
+      await open.click();
+      const switchedQuikr=await painted(url);
+      await page.goto(liveUrl,{waitUntil:'commit'});
+      const directQuikr=await painted(url);
+      await page.goto(shopifyUrl.replace('/shopify?','?').split('&')[0]);
+      await page.getByRole('button',{name:'Actions for Shopify'}).click();
+      await page.getByRole('link',{name:'Shopify settings',exact:true}).click();
+      const switched=await painted(domain);
+      t.diagnostic(width+'px zoom '+zoom+' Shopify '+direct+'/'+switched+' ms Quikr '+directQuikr+'/'+switchedQuikr+' ms');
+      assert.ok([direct,switched,directQuikr,switchedQuikr].every(ms=>ms>=0&&ms<1000));
+      await context.close();
+    }
   }finally{await browser.close();}
 });

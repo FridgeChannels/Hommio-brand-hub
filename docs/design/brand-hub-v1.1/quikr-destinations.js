@@ -390,6 +390,12 @@
     H.render();
   });
 
+  window.addEventListener('shopify-quikr-change',()=>{
+    if(liveState?.channel!=='dtc')return;
+    liveState.shortcuts={};
+    read('shortcuts',()=>configurationRequest('dtc'));
+  });
+
   window.addEventListener('toki-settings-change',()=>{
     if(liveState?.channel!=='dtc' || !liveState.account.value?.access?.canWriteConfig)return;
     if(liveState.linkSaved==='toki')liveState.linkSaved=null;
