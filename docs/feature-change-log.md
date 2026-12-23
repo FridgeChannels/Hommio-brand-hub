@@ -7757,3 +7757,8 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 共享库只读证据：844 于 08:54 UTC（16:54 北京时间）保存五项读取授权；832、833、834、835 保存八项。说明普通品牌的新授权出现回归，已有八项的记录并未全部消失。定向三文件 19 项通过，npm run typecheck 通过，相关源文件 git diff --check 通过。当前待将既有修复纳入正式 Git 历史及发布，随后从普通品牌入口重新实测请求与供应商回调。
 - 正式只读实证：现网 Brand Hub 上游 18627，运行容器 hommio-hub-toki-40e5316。直接调用其 resolveOAuthScopes，832 和 844 都选正式多品牌客户端，但仅申请 accounts:read profiles:read segments:read campaigns:read templates:read。线上 OAuth 文件 SHA256 bb867a25c638d5535c072aa92847cc43143b0006130adc269c376db385580255，与 12 月 22 日修复前基线相同，确认发布覆盖。
 - 确认现时 GitHub main d15ed0e 同样缺失权限修复；用户批准单独提交、推送、上线。
+
+## 2026-12-23 · F06 / F10 / F13 · Shopify 服务链接生产验证
+- 用户授权推送并部署。提交 d15ed0e 与远端 main 一致后，只应用 20261223090728_hommio_fill_shopify_quikr.sql。生产登记 20261223092252，函数体逐字一致，anon 和 authenticated 无执行权，service_role 可执行，无授权返回 0。
+- npm run build 通过。逐一比对前版 7 个文件和发布的 9 个文件，18628 无任务过渡，18629 正式接流量。就绪检查通过，HTTPS 登录 200。正式容器 655 ms 识别实店订阅管理和联系页，未匹配物流。其后 Klaviyo 版本 a8ced53 接管 18630，重新核对 9 文件一致，健康正常，同一识别结果 494 ms。
+- 使用生产 HTTPS 资源包 3d7b206589adc1f5f9140afa 和核对过的模板，隔离账号与接口。首次脚本缺少编辑器依赖，复用已下载的配套模块后，实际操作跨页刷新、保留草稿、只补物流和保存重载通过。未实际重绑。迁移前已读到 844 的 Shopify active、Toki ready 和三项已填，发布后 CLI 只读核对状态、授权时间及全部 Quikr 链接记录摘要一致。

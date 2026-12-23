@@ -1873,3 +1873,6 @@ flowchart TD
 只写 hommio_quikr_link 的 dtc 渠道和 subscription、tracking、support 三个 shortcut。新行写默认 title，purpose 为 shortcut。冲突只更新 NULL 的 url，保留名称、意图关键词及商家已有地址。限该主域的 /pages/ 或 /apps/ 公开单段路径。返回实际写入行数。成功写入且该授权尚无主域时，同事务填 storefront_origin 和 storefront_shop_domain，沿用授权触发器校验及 24 小时刷新。服务端失效并重建当前品牌 DTC 的 Quikr 搜索快照。无历史扫描，不写授权、归因、Toki 或其他渠道。
 
 2026-12-22 · F13 多品牌 OAuth。customer_klaviyo_config.scopes 继续记录供应商返回的实际授权。申请范围新增 profiles:write、events:write 和 events:read；旧五项授权须经品牌重新同意并回调才更新。
+
+### 2026-12-23 · Shopify 服务入口生产迁移
+仓库 20261223090728_hommio_fill_shopify_quikr.sql 已在生产登记为 20261223092252，函数体和角色权限回读通过。无需重复执行。
