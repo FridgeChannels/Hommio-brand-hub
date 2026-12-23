@@ -1,4 +1,4 @@
-import { getKlaviyoOAuthApp } from "./oauth-app.js";
+import { getKlaviyoMultiBrandOAuthApp, getKlaviyoOAuthApp } from "./oauth-app.js";
 import {
   hasSecret,
   resolveSecret,
@@ -29,7 +29,11 @@ function getBasicAuthorizationHeader(clientId: string, clientSecret: string): st
 
 export function resolveOAuthScopes(customerId: number): string {
   const scopes = [KLAVIYO_DEFAULT_SCOPES, "campaigns:read templates:read"];
-  if (String(customerId) === process.env.KLAVIYO_PROFILE_EVENT_WRITE_WORKSPACE_ID?.trim()) scopes.push("profiles:write events:write");
+  if (getKlaviyoMultiBrandOAuthApp(customerId)) {
+    scopes.push("profiles:write events:write events:read");
+  } else if (String(customerId) === process.env.KLAVIYO_PROFILE_EVENT_WRITE_WORKSPACE_ID?.trim()) {
+    scopes.push("profiles:write events:write");
+  }
   return scopes.join(" ");
 }
 

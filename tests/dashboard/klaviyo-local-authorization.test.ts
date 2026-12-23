@@ -66,7 +66,7 @@ it("stops a partially configured local brand before leaving Hommio", async () =>
   expect((await start(824)).status).toBe(400);
 });
 
-it("returns invited operators from login and starts a fresh read-only grant in their own workspace", async () => {
+it("returns invited operators from login and starts a fresh multi-brand grant in their own workspace", async () => {
   vi.stubEnv("NODE_ENV", "production");
   vi.stubEnv("KLAVIYO_OAUTH_BRAND_ID", "826");
   vi.stubEnv("KLAVIYO_MULTI_BRAND_CLIENT_ID", "shared-invite-app");
@@ -90,6 +90,8 @@ it("returns invited operators from login and starts a fresh read-only grant in t
   expect(privateTarget.searchParams.get("client_id")).toBe("shared-app");
   expect(privateTarget.searchParams.get("redirect_uri")).toBe("https://brand.example/api/klaviyo/callback");
 
+  const sharedScopes = "accounts:read profiles:read segments:read campaigns:read templates:read profiles:write events:write events:read";
+  expect(privateTarget.searchParams.get("scope")?.split(" ")).not.toContain("events:read");
   const states = [];
   for (const id of [827, 828]) {
     requireCustomer.mockResolvedValue({ customer: { id, status: 1 } });
@@ -100,7 +102,8 @@ it("returns invited operators from login and starts a fresh read-only grant in t
     expect(target.origin + target.pathname).toBe("https://www.klaviyo.com/oauth/authorize");
     expect(target.searchParams.get("client_id")).toBe("shared-invite-app");
     expect(target.searchParams.get("redirect_uri")).toBe("https://brand.example/api/klaviyo/callback");
-    expect(target.searchParams.get("scope")).toBe("accounts:read profiles:read segments:read campaigns:read templates:read");
+    expect(target.searchParams.get("scope")).toBe(sharedScopes);
+    expect(new URL((await start(id)).body.authorizeUrl).searchParams.get("scope")).toBe(sharedScopes);
     expect(target.searchParams.get("code_challenge_method")).toBe("S256");
     states.push(target.searchParams.get("state"));
   }

@@ -7745,3 +7745,15 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 联验。目录中断后重试取得 200 但剩余时限不足的轮次写入 0 条。后续在本机用仅放行指定公开店铺的请求、模拟 Supabase 传输、隔离 PGlite 授权和实际迁移运行 fillShopifyQuikr。写入 2 条，getCardQuikrShortcuts 读回 https://shop.hommio.ai/pages/manage-subscriptions 和 https://shop.hommio.ai/pages/contact，tracking 为空。两条经卡片出站规则附加测试 UTM 后均为 200，有订阅入口和表单。测试未接入搜索快照库，快照刷新调用由单测核对。本机代理 DNS 使用保留地址，未放宽默认网络保护。未登录订阅账号、提交表单或发起真实授权。
 - 浏览器。node --test 在 4180 运行 quikr-destinations、list-presentation、setup-checklist 中 7 项定向验收通过。追加检查设置清单弹窗及另一标签页编辑草稿后对应 2 项重跑通过。隔离非空数据，按 809、1280、1440、1920、820px 配 150% 缩放顺序，Shopify 店域名直达/切换为 97/66、100/66、114/65、149/66、118/66 ms，Quikr 保存的订阅链接为 99/116、133/116、116/116、82/115、117/132 ms。已实点 Open Quikr、Add link、Save 并刷新确认。未动 844、共享库和生产服务。
 - 发布开始。用户要求先推送 Git 再部署。限定 Shopify 补齐 Quikr 的代码、迁移、测试与文档。main 跟踪 origin/main，重新执行 107 项定向测试、类型检查及差异检查通过。保留 844，不触发实际重绑或补写。
+
+## 2026-12-22 · F13 正式多品牌 OAuth 八项权限
+
+- 红测与实现。普通品牌请求实收五项，八项断言失败。klaviyo-oauth.tokens.ts 复用多品牌客户端选择，为设置页与固定安装链接提供同样的八项权限。缺少新授权时保留原回调规则。
+- 正式验证。Klaviyo 管理后台核对 Hommio Brand Hub 客户端后保存，8 项均显示 Published。4 个文件 23 项、npm run typecheck 通过。生产只替换 dist/klaviyo/klaviyo-oauth.tokens.js，基线摘要 bb867a25，发布摘要 27d21fcb。候选核实 828 选用正式客户端且请求八项，HTTPS ready 正常后切到 18529，上一实例保留。正式普通品牌会话实点 Banner 的 Update permissions、固定安装入口均请求八项，回调为正式 HTTPS；验证到 Klaviyo 选择账号，未替商家同意或读写事件。
+
+### 2026-12-23 · F13 / P1-SYNC 多品牌 OAuth 权限回归复核
+
+- 用户报告 profiles:write 与 events:write 再次缺失。核对本机 HEAD e063719 和已同步 origin/main cb01284，两个提交均仍仅为指定工作区请求写权限；12 月 22 日的八项权限修复与测试仅存在于本机工作区。12 月 23 日有从已提交 Git 版本发版的记录。尚未直接读回当前线上模块。
+- 共享库只读证据：844 于 08:54 UTC（16:54 北京时间）保存五项读取授权；832、833、834、835 保存八项。说明普通品牌的新授权出现回归，已有八项的记录并未全部消失。定向三文件 19 项通过，npm run typecheck 通过，相关源文件 git diff --check 通过。当前待将既有修复纳入正式 Git 历史及发布，随后从普通品牌入口重新实测请求与供应商回调。
+- 正式只读实证：现网 Brand Hub 上游 18627，运行容器 hommio-hub-toki-40e5316。直接调用其 resolveOAuthScopes，832 和 844 都选正式多品牌客户端，但仅申请 accounts:read profiles:read segments:read campaigns:read templates:read。线上 OAuth 文件 SHA256 bb867a25c638d5535c072aa92847cc43143b0006130adc269c376db385580255，与 12 月 22 日修复前基线相同，确认发布覆盖。
+- 确认现时 GitHub main d15ed0e 同样缺失权限修复；用户批准单独提交、推送、上线。
