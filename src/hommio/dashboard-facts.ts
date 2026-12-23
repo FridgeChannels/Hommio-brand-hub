@@ -81,6 +81,7 @@ export interface DashboardFacts {
   posts: Array<{ channel: DashboardChannel; source: string; createdAt: string }>;
   points: Array<{ points: number; actionKey: string; createdAt: string }>;
   actionReports: Array<{ actionKey: string; reportedAt: string; rewardAmount?: number | null }>;
+  tokiDelivery?: Array<{ state: string; reportedAt: string; migrationAmount?: number | null }>;
   tokiConnected: boolean;
   recipeEngagement?: {tracking:boolean;rows:Array<{title:string;views:number;reads:number;adds:number;rewards:number;points:number|null;missing:number}>}|null;
 }
@@ -325,6 +326,12 @@ export function readDashboardFacts(input: {
   const confirmedAmounts = reportedActions.map(row => row.rewardAmount)
     .filter((amount):amount is number=>typeof amount==="number" && Number.isFinite(amount) && amount>=0);
   const missing=reportedActions.length-confirmedAmounts.length;
+  const delivery = (facts.tokiDelivery ?? []).filter(row => inTime(row.reportedAt, from, to));
+  const pendingDelivery = delivery.filter(row => ["queued","verify","pending_provider"].includes(row.state)).length;
+  const failedDelivery = delivery.filter(row => ["denied","rule_changed"].includes(row.state)).length;
+  const transferred = delivery.reduce((sum,row)=>sum+(row.state==="confirmed" && typeof row.migrationAmount==="number" && row.migrationAmount>0?row.migrationAmount:0),0);
+  const deliveryNote = [pendingDelivery ? `${pendingDelivery} pending` : "", failedDelivery ? `${failedDelivery} ${failedDelivery===1?"needs":"need"} attention` : "",
+    transferred ? `${transferred} historical pts transferred` : ""].filter(Boolean).join(" · ");
   const tokiPoints = missing && !confirmedAmounts.length ? null : confirmedAmounts.reduce((sum,n)=>sum+n,0);
   const actionCounts = groupCounts((facts.tokiConnected ? reportedActions : points).map(({ actionKey }) =>
     earningLabels[actionKey] ?? actionKey));
@@ -365,9 +372,9 @@ export function readDashboardFacts(input: {
     related_product_clicks: activity("related_product_clicks", communityClicks.length ? String(communityClicks.length) : null, eventSample),
     points_issued: facts.tokiConnected
       ? tokiPoints === null
-        ? { ...activity("points_issued", null, false), state: "no_report", note: "Awaiting Toki ledger" }
+        ? { ...activity("points_issued", null, false), state: "no_report", note: ["Awaiting Toki ledger",deliveryNote].filter(Boolean).join(" · ") }
         : { ...activity("points_issued", String(tokiPoints), false),
-            note: missing ? `${confirmedAmounts.length} verified · ${missing} awaiting reconciliation` : "Verified by Toki" }
+            note: [missing ? `${confirmedAmounts.length} verified · ${missing} awaiting reconciliation` : "Verified by Toki",deliveryNote].filter(Boolean).join(" · ") }
       : activity("points_issued", points.length ? String(points.reduce((sum, row) => sum + row.points, 0)) : null, false),
     points_action_completion: {
       ...activity("points_action_completion", actionCounts.length ? countLine(actionCounts) : null, false),

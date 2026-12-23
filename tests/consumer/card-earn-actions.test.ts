@@ -38,7 +38,7 @@ it("supplies only the verified Toki shopper for personal progress", async () => 
   currentTokiMember.mockResolvedValue({ state: "member", shopper: "123" });
   expect(await read({ cookie: "hommio_session_QA-EARN=signed-session" })).toEqual({ status: 200, body: model });
   expect(currentTokiMember).toHaveBeenCalledWith(expect.anything(), { sn: "QA-EARN", customer_id: 42 });
-  expect(rpc).toHaveBeenLastCalledWith("hommio_card_earn_actions", { p_sn: "QA-EARN", p_hash: expect.stringMatching(/^[a-f0-9]{64}$/), p_shopper: "123" });
+  expect(rpc).toHaveBeenLastCalledWith("hommio_member_earn_actions", { p_sn: "QA-EARN", p_hash: expect.stringMatching(/^[a-f0-9]{64}$/), p_shopper: "123" });
 });
 
 it("keeps a chosen Toki program unavailable when verification fails", async () => {

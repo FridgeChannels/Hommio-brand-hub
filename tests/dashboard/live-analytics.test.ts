@@ -65,6 +65,7 @@ let toki = false;
 let amounts: (number|null)[]|undefined;
 let tokiReward: number | null;
 let tokiPreviewOperations: string[];
+let tokiUnconfirmed: { operation_id: string; state: string; reward_amount?: number; rule_key?: string }[];
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -78,6 +79,7 @@ beforeEach(() => {
   amounts = undefined;
   tokiReward = null;
   tokiPreviewOperations = [];
+  tokiUnconfirmed = [];
   mocks.customer.mockReset().mockResolvedValue(42);
   mocks.database.mockReturnValue(createClient("https://testing.supabase.co", "test", {
     global: { fetch: async (input, init) => {
@@ -104,15 +106,17 @@ beforeEach(() => {
       }
       if (url.pathname.endsWith("/hommio_integration")) return Response.json([{ toki_shop_domain: "demo.myshopify.com" }]);
       if (url.pathname.endsWith("/hommio_toki_activity_event")) {
-        expect(params.get("state")).toBe("eq.confirmed");
+        expect(params.get("state")).toBe("in.(confirmed,queued,verify,pending_provider,denied,rule_changed)");
         expect(params.get("rule.customer_id")).toBe("eq.42");
         expect(params.get("rule.shop_domain")).toBe("eq.demo.myshopify.com");
         expect(params.getAll("occurred_at")).toHaveLength(2);
         const receipts = (amounts ?? [tokiReward]).map((reward_amount, i) => ({
           operation_id: i ? "real-survey-" + i : "real-survey", reward_amount,
         }));
-        return Response.json([...receipts, ...tokiPreviewOperations.map(operation_id => ({ operation_id, reward_amount: tokiReward }))]
-          .map(receipt => ({ ...receipt, occurred_at: relevantTime, rule: { rule_key: "survey:first" } })));
+        return Response.json([
+          ...[...receipts, ...tokiPreviewOperations.map(operation_id => ({ operation_id, reward_amount: tokiReward }))].map(receipt=>({...receipt,state:"confirmed"})),
+          ...tokiUnconfirmed.map(receipt=>({reward_amount:null,...receipt})),
+        ].map(receipt => ({ ...receipt, occurred_at: relevantTime, rule: { rule_key: "rule_key" in receipt ? receipt.rule_key ?? "survey:first" : "survey:first" } })));
       }
       if (url.pathname.endsWith("/hommio_event")) {
         const dates = params.getAll("occurred_at");
@@ -385,6 +389,22 @@ it("totals the verified Toki amounts when every confirmed receipt has an amount"
   tokiReward = 8;
   expect((await read()).payload.readings).toEqual(expect.arrayContaining([
     expect.objectContaining({ key: "points_issued", display: "8", state: "value" }),
+  ]));
+});
+
+it("shows queued and failed Toki rewards without counting them as issued points",async()=>{
+  toki=true; amounts=[];
+  tokiUnconfirmed=[{operation_id:"queue",state:"queued"},{operation_id:"approve",state:"pending_provider"},{operation_id:"denied",state:"denied"}];
+  expect((await read()).payload.readings).toEqual(expect.arrayContaining([
+    expect.objectContaining({key:"points_issued",display:"0",note:"Verified by Toki · 2 pending · 1 needs attention"}),
+  ]));
+});
+
+it("reports historical transfers separately from newly earned points",async()=>{
+  toki=true; amounts=[10];
+  tokiUnconfirmed=[{operation_id:"legacy",state:"confirmed",reward_amount:110,rule_key:"legacy_points:batch"}];
+  expect((await read()).payload.readings).toEqual(expect.arrayContaining([
+    expect.objectContaining({key:"points_issued",display:"10",note:"Verified by Toki · 110 historical pts transferred"}),
   ]));
 });
 

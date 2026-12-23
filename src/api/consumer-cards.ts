@@ -1,3 +1,4 @@
+import {cardPointSession,withCardPointSession} from '../clients/card-point-session.js';
 import { registeredEvents, registeredEventProperties } from "./card-input.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -57,6 +58,7 @@ interface CardWalletRead {
   communityAvailable?: boolean;
   wallet?: CardWalletSnapshot;
   tokiWallet?: CardWalletSnapshot;
+  pointAccount?: { state: string; legacyPending?: number; legacyReview?: number; legacyTransferred?: number; legacyAvailable?: number };
 }
 
 async function readCardPage<T>(name: "hommio_card_home_read" | "hommio_card_home_with_hero" | "hommio_card_wallet_read" | "hommio_card_community_read", sn: string): Promise<T | null | undefined> {
@@ -64,6 +66,15 @@ async function readCardPage<T>(name: "hommio_card_home_read" | "hommio_card_home
   if (error?.code === "PGRST202" || error?.code === "42883") return undefined;
   if (error) throw error;
   return data;
+}
+
+async function readMemberWallet(sn: string, hash: string | null): Promise<CardWalletRead | null | undefined> {
+  if (hash) {
+    const { data, error } = await getSupabase().rpc("hommio_member_wallet_read", { p_sn: sn, p_hash: hash });
+    if (!error) return data;
+    if (error.code !== "PGRST202" && error.code !== "42883") throw error;
+  }
+  return readCardPage<CardWalletRead>("hommio_card_wallet_read", sn);
 }
 
 async function sendRegisteredHome(res: ServerResponse, card: CardContext, model: ForYouModel, presentation?: ForYouPresentation,
@@ -114,9 +125,11 @@ async function sendRegisteredHome(res: ServerResponse, card: CardContext, model:
 async function earnActions(req: IncomingMessage, res: ServerResponse, sn: string) {
   const hash = cardSessionHash(req, sn);
   const read = async (shopper: string | null) => {
-    const { data, error } = await getSupabase().rpc("hommio_card_earn_actions", {
-      p_sn: sn, p_hash: hash, p_shopper: shopper,
-    });
+    const args = { p_sn: sn, p_hash: hash, p_shopper: shopper };
+    let { data, error } = await getSupabase().rpc(hash ? "hommio_member_earn_actions" : "hommio_card_earn_actions", args);
+    if (hash && (error?.code === "PGRST202" || error?.code === "42883")) {
+      ({ data, error } = await getSupabase().rpc("hommio_card_earn_actions", args));
+    }
     if (error?.code === "PGRST202" || error?.code === "42883") return { tasks: [] };
     if (error) throw error;
     return data;
@@ -223,6 +236,8 @@ export async function handleConsumerCards(
     }
     const sn = match![1]!.toUpperCase(),
       action = match![2] ?? "home";
+    if (!cardPointSession()) return withCardPointSession(req.headers?.cookie ? cardSessionHash(req,sn) : null,
+      () => handleConsumerCards(req,res,url));
     if (await serveRecipePreview(req, res, sn, action)) return true;
     if (await serveExperiencePreview(req, res, sn, action)) return true;
     const method =
@@ -351,7 +366,7 @@ export async function handleConsumerCards(
     const homeWithHero = wantsHero ? await readCardPage<CardHomeRead>("hommio_card_home_with_hero", sn) : undefined;
     const homeRead = action === "home" && homeWithHero === undefined
       ? await readCardPage<CardHomeRead>("hommio_card_home_read", sn) : homeWithHero;
-    const walletRead = action === "records" ? await readCardPage<CardWalletRead>("hommio_card_wallet_read", sn) : undefined;
+    const walletRead = action === "records" ? await readMemberWallet(sn,cardPointSession()?.hash ?? null) : undefined;
     const communityRead = action === "community" && req.method === "GET"
       ? await readCardPage<CardCommunityRead>("hommio_card_community_read", sn) : undefined;
     const originalRequest = action==="quikr" && url.searchParams.get("view")==="original";
@@ -551,7 +566,7 @@ export async function handleConsumerCards(
         ? { ...coupon, shopUrl: resolveOutbound(coupon.shopUrl) }
         : coupon);
       const shopUrl = resolveOutbound(wallet.shopUrl) ?? wallet.shopUrl;
-      json(res, 200, { ...wallet, coupons, loyalty, outboundPolicy: 1, shopUrl, communityAvailable: await communityAvailability });
+      json(res, 200, { ...wallet, coupons, loyalty, pointAccount: walletRead?.pointAccount, outboundPolicy: 1, shopUrl, communityAvailable: await communityAvailability });
     }
     else if (action === "recipe-observation") {
       if (!localCommerceEnabled(card)) { errorJson(res,404,"Not found."); return true; }

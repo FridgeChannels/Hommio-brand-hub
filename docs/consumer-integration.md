@@ -700,3 +700,7 @@ DTC Settings → Tracking 对应 /brand/settings/activity-tracking。普通事�
 ### 2026-12-23 · 双端品牌名称
 
 登记卡的 `brand` 和 `appearance.name`（如有）读取卡所属客户的 `hommio_brand_setting.brand_name`，DTC 与 Amazon 共用。未设置时 `brand` 为通用 Brand，`appearance.name` 缺省；消费者端有已配置的 `appearance.name` 时优先显示它，包括过渡期旧响应。设置保存后下一次请求及切页读新值。旧 FC、Amazon 发布磁贴和后台预览同样按已验证归属读取当前名称；账号昵称及店铺、商品来源名称不进入品牌展示字段。历史签署凭证保留当时快照。先应用四条品牌名称迁移，再部署 Brand Hub 与消费者应用。
+
+2026-12-23 · F09/F10 会员积分账户。匿名未认领卡保留独立卡积分；经本店 Shopify 验证的首次认领使卡历史积分归同一会员，之后已认领的多卡共享余额和领取额度。服务端按卡会话校验身份，公共响应无需传消费者 ID 或声明归属。已认领卡的其他账号或访客须登录对应账号才能查看和领取该钱包积分。Toki 普通会员仍按供应商同店账号识别，两张卡的实际余额来自同一 Toki 会员。
+
+`GET /records` 新增 `pointAccount`（`anonymous`、`member`、`account_required`），历史积分迁移可显示 `legacyAvailable`、`legacyPending`、`legacyReview`、`legacyTransferred`，后者仅在真实确认金额等于批次金额后计入。`GET /earn-actions` 保留 `state` 并对 Toki 状态增加 `deliveryStatus`、`errorCode`、`confirmedPoints`；明确失败或零额提供 `failed`，待发、核验、审批及长期核查区分显示。客户端刷新有界；实际到账继续触发钱包读回，不将预留或未知积分计入余额。

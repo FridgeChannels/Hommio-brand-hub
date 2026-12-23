@@ -110,6 +110,7 @@ it("uses the verified card session to start reading without waiting for a remote
   rpc.mockImplementation(async name => {
     if(name==="hommio_toki_identity") return {data:{shopper:"member",shop:"example.myshopify.com"}};
     if(name==="hommio_toki_native_card_action") return {data:{result:{attempt:"ticket"},awards:[]}};
+    if(name==="hommio_member_earn_actions") return {data:{tasks:[{key:"complete_recipe",state:"available"}]}};
     throw Error(name);
   });
   const query={select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),maybeSingle:async()=>({data:{desired:{enabled:true,points:20},sync_status:"ready",version:1,synced_version:1}})};

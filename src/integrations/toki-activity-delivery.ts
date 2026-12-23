@@ -60,27 +60,53 @@ export async function deliverTokiEvent(filter?:EventFilter) {
   if(!job)return null;
   let state=job.verify_only?"verify":"queued", receipt=job.receipt;
   let points: number | null = null;
+  let failure: string | null = "AUTHORIZATION_UNAVAILABLE";
   try {
     const access=await config(job);
+    failure="MEMBER_LOOKUP_UNAVAILABLE";
     const member=await findTokiMember(access,job.shopper);
-    if(!member?.email)throw new Error("Verified Toki user email is unavailable");
+    if(!member?.email) {
+      failure="MEMBER_NOT_VERIFIED";
+      throw new Error("Verified Toki user email is unavailable");
+    }
     const event={id:job.id,shopper:job.shopper,memberId:member.id,email:member.email,activityId:job.activity_id,
       operation:job.operation_id,ruleKey:job.rule_key,occurredAt:job.occurred_at,subject:job.subject};
     if(!job.verify_only) {
+      failure="RULE_NOT_READY";
       if(!await rpc("hommio_toki_event_mark_send",{p_id:job.id,p_lease:job.lease}))throw new Error("Rule changed before completion");
       state="verify";
+      failure="WRITE_OUTCOME_UNKNOWN";
       try { receipt=await completeActivity(access,job.shop_domain,event,writeFetch); }
-      catch(error){if(error instanceof RejectedByToki)state="queued";throw error;}
+      catch(error){
+        if(error instanceof RejectedByToki) {
+          // Explicit HTTP rejection is safe to classify. Rate limiting is retryable;
+          // an uncertain network outcome stays in read-only verification.
+          state=error.code==="HTTP_429"?"queued":"denied";
+          failure=error.code;
+        }
+        throw error;
+      }
     }
+    failure="RECEIPT_NOT_CONFIRMED";
     const confirmation=await findCompletion(access,job.shop_domain,event);
     if(confirmation && (!receipt || receipt===confirmation.id)){
       receipt=confirmation.id;
       state={approved:"confirmed",pending:"pending_provider",denied:"denied"}[confirmation.verificationStatus]??"verify";
       if(state==="confirmed" && typeof confirmation.rewardAmount==="number" && Number.isFinite(confirmation.rewardAmount) && confirmation.rewardAmount >= 0) points=confirmation.rewardAmount;
+      failure=state==="denied"?"PROVIDER_DENIED":state==="verify"?"RECEIPT_NOT_CONFIRMED":
+        state==="confirmed" && points===null?"AMOUNT_NOT_CONFIRMED":null;
     }
   } catch { /* Leave the durable receipt queued, or read-only after an uncertain write. */ }
-  await rpc("hommio_finish_toki_event",{p_id:job.id,p_lease:job.lease,p_state:state,p_receipt:receipt,p_reward_amount:points});
-  return {state,points:points ?? 0};
+  const args={p_id:job.id,p_lease:job.lease,p_state:state,p_receipt:receipt,p_reward_amount:points};
+  try { await rpc("hommio_finish_toki_event_diagnosed",{...args,p_error:failure}); }
+  catch(error) {
+    const code=(error as {code?:string}).code;
+    if(code!=="PGRST202" && code!=="42883")throw error;
+    // While the new database migration is absent, retain the old contract for a
+    // definitive HTTP rejection so an older deployment can manage its own queue.
+    await rpc("hommio_finish_toki_event",{...args,p_state:state==="denied" && failure?.startsWith("HTTP_")?"queued":state});
+  }
+  return {state:state==="confirmed" && points===null?"verify":state,points:points ?? 0};
 }
 export async function backfillTokiRewardAmount() {
   const [job] = await rpc("hommio_claim_toki_reward_backfill", {}) as EventJob[];
@@ -100,9 +126,15 @@ export async function backfillTokiRewardAmount() {
           typeof amount === "number" && Number.isFinite(amount) && amount >= 0) points = amount;
     }
   } catch { /* A historical lookup failure leaves the confirmed result intact. */ }
-  await rpc("hommio_finish_toki_event", {
+  const args={
     p_id: job.id, p_lease: job.lease, p_state: "confirmed", p_receipt: job.receipt, p_reward_amount: points,
-  });
+  };
+  try { await rpc("hommio_finish_toki_event_diagnosed",{...args,p_error:points===null?"AMOUNT_NOT_CONFIRMED":null}); }
+  catch(error) {
+    const code=(error as {code?:string}).code;
+    if(code!=="PGRST202" && code!=="42883")throw error;
+    await rpc("hommio_finish_toki_event",args);
+  }
 }
 
 export function requestTokiRuleSync(customerId:number) {

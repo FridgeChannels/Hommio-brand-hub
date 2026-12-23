@@ -42,8 +42,13 @@ export async function startRecipe(card:CardContext, hash:string|null, recipeId:s
   if(started.error || rule.error) throw started.error ?? rule.error;
   const attempt=started.data?.result?.attempt;
   const r=rule.data;
-  return member.state==="member" && attempt && r?.sync_status==="ready" && r.version===r.synced_version &&
-    r.desired?.enabled===true && Number(r.desired.points)>0 ? {attempt,points:Number(r.desired.points)} : {};
+  if (member.state!=="member" || !attempt || r?.sync_status!=="ready" || r.version!==r.synced_version ||
+    r.desired?.enabled!==true || Number(r.desired.points)<=0) return {};
+  const eligibility=await db.rpc("hommio_member_earn_actions",{p_sn:card.sn,p_hash:hash,p_shopper:identity.shopper});
+  if (eligibility.error && eligibility.error.code!=="PGRST202" && eligibility.error.code!=="42883")throw eligibility.error;
+  if (!eligibility.error && (!Array.isArray(eligibility.data?.tasks) ||
+      !eligibility.data.tasks.some((task:{key:string;state:string})=>task.key==="complete_recipe" && task.state==="available")))return {};
+  return {attempt,points:Number(r.desired.points)};
 }
 
 // The durable queue owns delivery. A slow provider must not block a list edit.

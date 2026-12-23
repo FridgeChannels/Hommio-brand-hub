@@ -7,6 +7,9 @@ import { publicUrl } from "../api/card-outbound.js";
 
 async function pointsBalance(card: CardContext) {
   const db = getSupabase();
+  const memberBalance = await db.rpc("hommio_point_balance",{p_customer:card.customer_id,p_sn:card.sn});
+  if (!memberBalance.error && typeof memberBalance.data === "number") return memberBalance.data;
+  if (memberBalance.error && memberBalance.error.code !== "PGRST202" && memberBalance.error.code !== "42883") throw memberBalance.error;
   let total = 0;
   let cursor: string | undefined;
   // Keep historical balances accurate beyond PostgREST's per-request row limit.

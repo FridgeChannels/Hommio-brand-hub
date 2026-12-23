@@ -1851,3 +1851,11 @@ flowchart TD
 2026-12-23 · D02 / F05 品牌名称。迁移 `20261223081100`–`20261223081400` 将 `hommio_brand_setting.brand_name` 定为唯一已配置品牌展示名称。该字段原有约束和保存 RPC/接口继续使用；新增服务角色可调用的 `hommio_brand_display_name(bigint)` 返回已存名称或通用 `Brand`，保留无名称时的旧外观资产读取。卡上下文、画像预览、共享工作区、邀请品牌名称与 Community 首签复用该来源。`customer.nickname` 仅账号昵称及邀请人姓名。已有 `hommio_community_agreement.brand_name` 是签署时快照；已存凭证原样保留。`reorder_brand_settings.brand_display_name` 为兼容保存字段，Amazon 设置读取和消费者实际返回名称由 Brand identity 派生。历史 `magnet_brand_param.brand_name` 及发布快照原值保留；显示时读取当前品牌设置。
 
 2026-12-23 · D02 / F05 品牌名称生产迁移已完成。数据库实际记录 20261223080935、20261223080946、20261223080949、20261223080952，按序对应仓库文件 20261223081100–20261223081400；八个函数定义、服务角色权限及实际卡名读回已核对。既有工作区 open 回应保留账号昵称属性以兼容已发布客户端。
+
+### 2026-12-23 · F09/F10 会员共享积分与 Toki 历史迁移
+
+`20261223100000_hommio_member_points_wallet.sql` 新增 `hommio_point_card_claim`，主键 `(customer_id,sn)` 唯一认领，`shop_domain,shopper` 标识同店已验证 Shopify 会员，`claimed_at` 记首次认领时间，原 `hommio_point_ledger` SN 和历史行保持不变。未认领卡的余额以 SN 汇总，认领后通过服务端发送的验证过的设备会话摘要 `x-hommio-points-session` 在数据库匹配当前店铺、卡和账号，再聚合同会员认领的卡。其他账号及游客不可读到该会员的积分。认领及积分结算使用卡及会员事务锁。积分正例、历史来源和既有发券在原账本中留存。
+
+`hommio_toki_point_transfer` 为已有 Hommio 积分的会员迁移批次，`id` 对应唯一 Toki 活动事件，保存品牌、店铺、会员、金额和创建时间。`hommio_toki_point_transfer_entry.ledger_id` 唯一关联原账本行，一行最多进入一个批次，因此迁移事件重试和重复绑定不会增加应领金额。正额批次使用 `legacy_points:<batch UUID>` 一次性活动，采用正常 Toki 规则/事件租约、原操作及回执核验；确认金额匹配后停用该迁移活动。已经预留给 Toki 的历史行不计入 Hommio 可用余额，迁移状态和金额由实际回执或明确错误决定。旧积分来源继续供资格与分析对账。
+
+`hommio_toki_activity_event` 新增 `last_delivery_error`、`delivery_attempts`、`last_delivery_at`。`hommio_finish_toki_event_diagnosed` 共用原租约与回执结算。明确拒绝、限流、供应商审批、未知写入及确认状态分别保存；仅明确授权拒绝且无回执的事件在同店重新授权后原操作可重新入队。`hommio_member_wallet_read` 与 `hommio_member_earn_actions` 合并身份、认领和实际钱包/任务读回，旧入口兼容匿名卡；新增函数和表仅 service_role 可访问，RLS 开启。
