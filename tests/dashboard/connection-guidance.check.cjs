@@ -114,6 +114,59 @@ test('DTC Analytics starts with the real setup progress and direct links even wi
   assert.equal(await panel.count(),0);
 });
 
+const topSetup=page=>page.locator('#topbar').getByRole('link',{name:'Setup',exact:true});
+
+test('Topbar Setup stays available after Analytics hides completed setup',async t=>{
+  const {page,account,state,go}=await workspace(t);
+  account.access.role='Admin';
+  Object.assign(state,{shopify:'connected',klaviyo:'connected',ready:true,households:'146',opens:'194'});
+  const setup=topSetup(page);
+  const progress=page.getByText('9 / 9 checks complete',{exact:true});
+  const metric=page.locator('[data-analyse-metric="active_household"]').getByText('146',{exact:true});
+  await page.route('**/api/admin/setup-status?*',route=>{
+    const query=new URL(route.request().url()).searchParams;
+    if(query.has('scope'))return route.fallback();
+    return route.fulfill({json:{...dashboard(state,true),channel:query.get('channel')}});
+  });
+  async function measure(label,field,trigger){
+    if(trigger){
+      await page.evaluate(()=>document.addEventListener('click',e=>window.navStart=e.timeStamp,{once:true,capture:true}));
+      await trigger.click();
+    }
+    await field.waitFor();
+    const ms=await field.evaluate(el=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      const box=el.getBoundingClientRect();
+      resolve(box.top>=0&&box.bottom<=innerHeight?Math.round(performance.now()-(window.navStart||0)):Infinity);
+    }))));
+    console.log(label,ms,'ms');
+    assert.ok(ms<1000);
+  }
+  await go('analytics');
+  await measure('Analytics direct',metric);
+  await page.waitForLoadState('networkidle');
+  assert.equal(state.dashboardReads,1);
+  assert.equal(await setupPanel(page).count(),0);
+  assert.equal(await setup.getAttribute('href'),'/brand/setup-status');
+  for(const [width,zoom] of [[689,1],[1280,1],[1440,1],[1920,1],[1150,1.5]]){
+    await page.setViewportSize({width,height:900});
+    await page.evaluate(value=>{document.documentElement.style.zoom=value;},zoom);
+    const box=await setup.boundingBox(),channel=await page.locator('#topbar .channel-select').boundingBox();
+    assert.ok(box.x>=channel.x+channel.width&&box.x+box.width<=width&&box.x>width/2);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await setup.click({trial:true});
+  }
+  await measure('Setup from topbar',progress,setup);
+  assert.equal(await setup.getAttribute('aria-current'),'page');
+  await measure('Analytics from sidebar',metric,page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Analytics',exact:true}));
+  await go('setup-status');
+  await measure('Setup direct',progress);
+  await go('analytics','amazon');
+  const request=page.waitForRequest(r=>r.url().includes('/api/admin/setup-status?')&&!r.url().includes('scope='));
+  await setup.click();
+  assert.equal(new URL((await request).url()).searchParams.get('channel'),'amazon');
+  await progress.waitFor();
+});
+
 test('Invited members can browse Analytics and batches without entering Brand Hub Setup',async t=>{
   const {page,account,state,go}=await workspace(t);
   const batchId='1327c521-82d4-4bda-8d1c-c2deb722bf72';
@@ -129,7 +182,7 @@ test('Invited members can browse Analytics and batches without entering Brand Hu
   }}));
   await page.route('**/api/admin/setup-status?*scope=experience*',route=>route.fulfill({json:{experienceReady:true}}));
   const metric=page.locator('[data-analyse-metric="active_household"]').getByText('146',{exact:true});
-  const checklist=page.getByRole('link',{name:'Open Checklist',exact:true});
+  const checklist=page.locator('a[href="/brand/setup-status"]');
   const sidebar=page.getByRole('navigation',{name:'Main navigation'});
   async function checkAnalytics(){
     await metric.waitFor();
@@ -186,13 +239,19 @@ test('Invited members can browse Analytics and batches without entering Brand Hu
   account.access={role:'Admin',canWriteConfig:true,canWriteBrandInfo:true};
   await go('analytics');
   await setupPanel(page).getByText('Brand Hub Setup',{exact:true}).waitFor();
-  assert.equal(await checklist.count(),1);
+  await topSetup(page).waitFor();
+  assert.equal(await checklist.count(),2);
   await sidebar.getByRole('link',{name:'Batches',exact:true}).click();
   await batch.waitFor();
+  await topSetup(page).waitFor();
   await checklist.waitFor();
+  await page.getByRole('row').filter({has:batch}).getByText('Ready',{exact:true}).waitFor();
   await batch.click();
   await batchTitle.waitFor();
+  await topSetup(page).waitFor();
   await checklist.waitFor();
+  await topSetup(page).click();
+  await page.getByRole('heading',{name:'Brand Hub Setup',exact:true}).waitFor();
 });
 
 test('Analytics distinguishes reconnect, unverified, read-only, and only Klaviyo left',async t=>{

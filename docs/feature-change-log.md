@@ -7771,3 +7771,18 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 2026-12-23 · F09（可开发）登记卡消费者已登录同店 Shopify、店铺已连接 Toki 且会员查询明确无匹配时，My rewards 在现有提示下显示 Join rewards，点击进入该店已保存的 HTTPS 奖励页。访客、已入会、查询异常及无有效地址时不提供入会跳转。
 - Join rewards 复现与实现。原钱包在 Toki 无匹配时提前返回，未附奖励页，供应商查询期间退出也仍显示无匹配。新增定向回归先复现两处失败。钱包现于返回前重验同店会话并读取最新保存的奖励页，消费者在无会员提示旁提供直接入会链接。
 - Join rewards 本机验收。toki-wallet-benefits、card-first-read、card-shopping 共 52 项通过，两端类型检查通过。Chrome 受控同店账号点击 Join rewards 到达完整商家奖励页，访客、查询失败、已入会与未设置地址均无入口。串行 card-toki.spec.ts 5/5；按钮直接进入可见 294 ms，从 Coupons 点击可见 98 ms。首次并行运行的原余额性能用例超时，串行重测余额直达 411 ms、切换 112 ms。未使用真实会员注册，未发布。
+
+### 2026-12-23 · S06 / BH-03 将批次页的 Setup 入口移到顶栏右侧
+- 需求。用户反馈配置完成后 Analytics 收起引导，只能到 Batches 找入口。核对 12 月 9 日 S06 隐藏侧栏入口及 12 月 22 日 BH-03 成员规则。替代后者关于管理员在批次列表和详情内打开清单的安排，保留成员限制与 Analytics 原有条件。
+- 失败测试。4180 执行 node --test --test-concurrency=1 --test-reporter=spec --test-name-pattern='Topbar Setup|Invited members' tests/dashboard/connection-guidance.check.cjs，两项均因管理员顶栏无 Setup 超时。完成态的 Analytics 已正确收起清单。
+- 实现。hub.js 在后台 Channel 右侧复用现有链接、图标和权限判断展示 Setup，清单页标明当前位置，无新增读取。magnets.js 去除 Batches 列表及详情的通用链接，保留批次体验状态及确认操作。
+- 验收。4180 Chrome 非空模拟数据，node --test --test-concurrency=1 --test-reporter=spec --test-name-pattern='Topbar Setup|Invited members|DTC Analytics starts|Analytics paints setup' tests/dashboard/connection-guidance.check.cjs 四项通过。配置完成后活跃家庭 146 直达 114 ms、侧栏切入 65 ms，清单 9/9 直达 96 ms、从右上角切入 49 ms。未完成进度直达 163 ms、切入 65 ms。Member 批次编号列表直达 60 ms、切入 136 ms，详情直达 59 ms、切入 25 ms。Admin 批次两个页面仅顶栏保留入口，Ready 仍可见。DTC、Amazon 请求渠道、689/1280/1440/1920px 及 1150px 150% 可达性通过。额外实点单渠道顶栏返回 9/9。npm test -- tests/dashboard/brand-workspace-entry.test.ts tests/dashboard/setup-status-api.test.ts 72 项、npm run typecheck、node --check 两个脚本、git diff --check 通过。未使用真实账号或发布。
+
+### 2026-12-23 · F09/F10 已认领卡登录提示与头像弹窗
+- 需求。用户确认保留换设备、过期或退出、其他账号三种提示，点击头像应提示连接原账号。沿用同日会员钱包归属与登录回跳规则。消费者主仓 CardAccount.tsx 的弹窗之前仅看 /me，导致另一账号显示 Connected。已核对两仓交接及接口。
+- 失败测试。消费者仓 PLAYWRIGHT_CHANNEL=chrome npx playwright test -c playwright.recipe.config.ts tests/card-account-panel.spec.ts -g 'claimed points' --reporter=list，3 项均失败，新浏览器与其他账号找不到原账号提示，退出后弹窗缺少原账号说明。
+- 实现。消费者主仓 points-sign-in.ts 统一积分和任务提示，CardAccount.tsx 仅对需要原账号的 Hommio 积分卡读取 /me 并复用到头像弹窗。已登录其他账号即使回跳成功也走重新连接流程。EarnChallenges.tsx 同步文案，限制重复的普通连接任务。未改接口、数据库、Shopify 会话或卡归属。
+- 浏览器复查。三种入口和会话过期测试通过。新增锁定券用例发现提示与按钮在同一段内，且要求原账号的空任务列表错误显示已全部完成，补充规格与断言。另一个原有月度任务测试查找 Limit reached，HEAD 和当前文案均为 Completed this month，本轮不改变月度任务。
+- 锁定券补验。Playwright 的 locked coupon 用例改前收到 1 条冲突的任务完成提示。EarnChallenges.tsx 对需要原账号并无任务的情况省去空列表，提示与按钮分开标记。实点 Switch account 后看到 Connect with Shopify。
+- 本机 Chrome 验收。消费者主仓 PLAYWRIGHT_CHANNEL=chrome npx playwright test -c playwright.recipe.config.ts tests/card-account-panel.spec.ts tests/card-toki.spec.ts tests/card-earn-challenges.spec.ts tests/card-coupon-unlock.spec.ts --reporter=list --timeout=13000 共 22/23 通过，账户面板 6/6 通过。唯一失败为 card-earn-challenges.spec.ts:270 月度提示与原有实现不一致，git show HEAD 确认旧实现为 Completed this month，未调整无关断言。390×844 模拟数据新浏览器提示与券码直达各 200 ms、切入各 49 ms，其他账号直达各 207 ms、切入 81/48 ms，主动退出再切入各 65 ms。验证过期、其他账号再次返回、原账号返回恢复 73 分、未认领和 Toki。npx tsc --noEmit 和 git diff --check 通过。未使用真实 Shopify 登录、未发布。
+- 合并发布准备。用户要求两仓推送并部署。本地先快进到线上版本 31774f4 和 51261e3。EC2 四个待替换源文件与两仓基线逐项一致。保留 Join rewards 和领券说明，未选入其他本机改动。后台 4 项 Chrome、72 项 Vitest 和构建通过，消费者账户、Toki 和领券 Chrome 17/17 及 npx tsc --noEmit 通过。

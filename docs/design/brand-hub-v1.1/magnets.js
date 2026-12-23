@@ -1425,8 +1425,7 @@
     return '<span data-batch-experience>'+badge('Checking…')+'</span>';
   }
   function liveBatchDirectory(rows){
-    const action=H.allowed('/brand/setup-status')?link('Open Checklist','/brand/setup-status'):'';
-    return H.head({title:'Batches',...listControls('batches',{action})})+'<section class="panel mx-batch-directory">'+
+    return H.head({title:'Batches',...listControls('batches')})+'<section class="panel mx-batch-directory">'+
       (rows.length?table(Object.entries(batchOverviewHelp),rows.map(row=>{
         const order=ordersByBatch[row.id], detail=batchDetailPath(row.id);
         return tr([route(order.boxCode||row.id,detail),route(order.id,ordersPath+'/'+encodeURIComponent(order.id)),
@@ -1466,8 +1465,7 @@
     const fields=[['Batch ID',h(displayId)],['Related order',route(o.id,ordersPath+'/'+encodeURIComponent(o.id))],['Quantity',quantity]];
     if(liveFulfillment){
       fields.push(['Fulfillment',badge(o.status||'Unknown')],['Registration',badge(registration(o))],['Experience',experience(o)]);
-      return head+panel('Batch overview',dl(fields,batchOverviewHelp)+setupError,
-        action||(H.allowed('/brand/setup-status')?link('Open Checklist','/brand/setup-status'):''));
+      return head+panel('Batch overview',dl(fields,batchOverviewHelp)+setupError,action);
     }
     fields.push(['Batch status',badge(o.status)],['Configuration status',badge(batch(ui.batchId).published?'Published':'Needs configuration')]);
     return head+panel('Batch overview',dl(fields));

@@ -925,7 +925,10 @@
       ? '<div class="channel-select"><span>Channel</span><strong>'+channelLabels[currentChannel]+'</strong></div>'
       : '<label class="channel-select"><span>Channel</span><select aria-label="Sales channel" data-change="shell-channel">'+
         channels.available.map(channel=>'<option value="'+channel+'" '+(channel===currentChannel?'selected':'')+'>'+channelLabels[channel]+'</option>').join('')+'</select></label>';
-    document.getElementById('topbar').innerHTML='<button class="icon-btn mobile-open" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="'+document.body.classList.contains('nav-open')+'" data-do="shell-menu-open">'+icon('menu')+'</button>'+channelControl;
+    const setupPath='/brand/setup-status';
+    const setup=hostedWorkspace&&allowed(setupPath)
+      ? link('Setup',setupPath,{icon:'settings',attrs:{'aria-current':ctx.path===setupPath?'page':undefined}}):'';
+    document.getElementById('topbar').innerHTML='<button class="icon-btn mobile-open" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="'+document.body.classList.contains('nav-open')+'" data-do="shell-menu-open">'+icon('menu')+'</button>'+channelControl+setup;
   }
   function render(){
     closeColumnHelp();
