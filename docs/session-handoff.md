@@ -481,3 +481,6 @@ Brand Hub 为 hommio-hub-feedback-0105-1223（18566），基于线上 c07e371 �
 
 ### 2026-12-23 · Nina 批注四项（本机）
 后台 c414029 及消费者 774fae1 之上有未提交修改。Rewards 复用登录后首读、Community 按 Brand identity 签署、Shopify 管理员测试成功回显、Survey 默认立即并可排期。Toki 发分和开卡计数不在本轮。两仓类型及定向测试通过，扩大 Survey 回归存在原版失败，详见同日 feature-change-log。生产仍为前次 Tracking 移除版本。后续发布需纳入数据库迁移 20261223100200 和 20261223100100，再验证新签名、真实登录与问卷发布。
+
+### 2026-12-23 · F10 / F13 · Toki 奖励页自动填充上线
+应用 40e5316，生产迁移 20261223085605 对应仓库 20261223103000，勿重复应用。当前正式 Brand Hub 为 hommio-hub-toki-40e5316（18627），过渡 18626 与前版 hommio-hub-nina-bbda481（18613）已停。/srv/hommio-releases/toki-rewards-40e5316 保留前版校验、delta.sha256 和 Caddyfile.before。回退仅切仍属本次的 Brand Hub 路由，沿用无任务过渡避免同时运行两套定时任务。登记卡 API、消费者端均未改变。按用户选择仅模拟 Toki 授权，真实公开店铺和线上资源通过隔离联验，844 保持原状。
