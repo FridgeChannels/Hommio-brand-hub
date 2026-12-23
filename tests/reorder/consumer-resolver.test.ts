@@ -6,6 +6,7 @@ vi.mock("../../src/repositories/reorder-consumer.repo.js", () => ({
   findLatestPublication: vi.fn(),
   publishConsumerExperience: vi.fn(),
 }));
+vi.mock("../../src/repositories/brand-identity.repo.js", () => ({ readBrandDisplayName: vi.fn(async (customerId: number) => `Configured ${customerId}`) }));
 vi.mock("../../src/repositories/magnet.repo.js", () => ({
   getMagnetBySn: vi.fn(),
 }));
@@ -124,7 +125,7 @@ describe("published Reorder Consumer resolver", () => {
   it("hides a Discount that Brand set to Hide on FC without removing Buy on Amazon", async () => {
     vi.mocked(discountService.listReorderDiscounts).mockResolvedValue([liveDiscount({ is_visible_on_fc: false })]);
     const result = await resolvePublishedReorderExperience("FC-1001");
-    expect(result).toMatchObject({ showDiscounts: false, availableSavings: [], featuredDiscount: null, primaryCta: snapshot.product.attributionUrl });
+    expect(result).toMatchObject({ brand: { name: "Configured 7" }, showDiscounts: false, availableSavings: [], featuredDiscount: null, primaryCta: snapshot.product.attributionUrl });
     expect(discountRepo.allocateSingleUseClaimCode).not.toHaveBeenCalled();
   });
 

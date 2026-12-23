@@ -1,3 +1,4 @@
+import { readBrandDisplayName } from "../repositories/brand-identity.repo.js";
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
@@ -33,10 +34,12 @@ export async function communityAgreement(req: IncomingMessage, res: ServerRespon
     const actor = authUser.id;
     const db = getSupabase();
     if (req.method === "GET") {
-      const {data:receipt,error} = await db.from("hommio_community_agreement")
-        .select("*").eq("customer_id",brand).maybeSingle();
+      const [{data:receipt,error}, brandName] = await Promise.all([
+        db.from("hommio_community_agreement").select("*").eq("customer_id",brand).maybeSingle(),
+        readBrandDisplayName(brand),
+      ]);
       if (error) return errorJson(res,503,"Could not load the authorization. Try again.");
-      return json(res,200,{brand,actor,brandName:customer.nickname?.trim() || "Brand #" + brand,
+      return json(res,200,{brand,actor,brandName,
         version,text,sha256,available:true,receipt});
     }
     const body = await readJsonBody<Record<string,unknown>>(req,4096).catch(() => null);

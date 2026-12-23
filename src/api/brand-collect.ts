@@ -1,3 +1,4 @@
+import { readConfiguredBrandName } from "../repositories/brand-identity.repo.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readJsonBody, json, errorJson, toErrorMessage } from "./http.js";
 import {
@@ -154,9 +155,12 @@ export async function handleGetBrandCollectConfig(
     if (view === "brand-hub") {
       res.setHeader("Cache-Control", "private, no-store");
       const { customerId, status, customerScopedBrandInfo } = brandInfoContext;
-      const brand = status === 1 ? await getCurrentBrandConfig(customerId, { writableOnly: true })
-        : customerScopedBrandInfo ? await getFirstBrandConfigByCustomerId(customerId) : null;
-      json(res, 200, { brand });
+      const [legacyBrand, brandName] = await Promise.all([
+        status === 1 ? getCurrentBrandConfig(customerId, { writableOnly: true })
+          : customerScopedBrandInfo ? getFirstBrandConfigByCustomerId(customerId) : null,
+        status === 1 || customerScopedBrandInfo ? readConfiguredBrandName(customerId) : null,
+      ]);
+      json(res, 200, { brand: legacyBrand || brandName ? { ...legacyBrand, brandName } : null });
       return;
     }
     if (brandInfoContext.status === WORKSPACE_READONLY_STATUS && view !== "brand") {

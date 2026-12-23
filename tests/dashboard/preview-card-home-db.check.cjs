@@ -13,7 +13,10 @@ test('For You uses verified preview identity without counting the preview as a s
   const db = new PGlite();
   try {
     await db.exec(`
+      create role anon; create role authenticated; create role service_role;
       create table customer(id bigint,nickname text);
+      create table hommio_brand_setting(customer_id bigint primary key,brand_name text);
+      insert into hommio_brand_setting values(1,'Configured brand');
       create table hommio_card(customer_id bigint,sn text,box_id uuid,preview_channel text);
       create table hommio_box(customer_id bigint,id uuid,order_id bigint);
       create table hommio_order_channel(customer_id bigint,order_id bigint,channel text);
@@ -46,7 +49,8 @@ test('For You uses verified preview identity without counting the preview as a s
         (1,'QTEST-1','expired','right.shop',now()-interval '1 day'),(1,'QTEST-1','old','old.shop',now()+interval '1 day');
     `);
     const personal = '_hommio_personal_audience.sql';
-    await db.exec(fn('_hommio_default_quikr_card.sql','hommio_card_context'));
+    await db.exec(read('_hommio_brand_display_name.sql').split('create or replace function public.hommio_brand_appearance')[0]);
+    await db.exec(fn('_hommio_brand_display_name.sql','hommio_card_context'));
     await db.exec(fn('_hommio_survey_audience_groups.sql','hommio_sn_matches'));
     await db.exec(fn('_hommio_audience_batch_scope.sql','hommio_sn_group_match'));
     await db.exec('alter function hommio_sn_matches(jsonb,jsonb) rename to hommio_fact_matches; alter function hommio_sn_group_match(jsonb,jsonb,uuid) rename to hommio_household_group_match;');
@@ -55,6 +59,8 @@ test('For You uses verified preview identity without counting the preview as a s
     await db.exec(fn('_hommio_sn_audience.sql','hommio_sn_banner'));
     await db.exec(fn('_hommio_for_you_single_collection.sql','hommio_for_you_scene'));
     await db.exec(fn('_hommio_profile_for_you.sql','hommio_member_home'));
+    await db.exec("create function hommio_profile_surveys(bigint,uuid,jsonb,timestamptz) returns jsonb language sql as $$select '[]'::jsonb$$");
+    await db.exec(read('_hommio_brand_display_name_profile.sql'));
     for (const file of files.filter(f => f.endsWith('_hommio_preview_card_home.sql'))) await db.exec(read(file));
     await db.exec(`
       create function hommio_card_program_context(text) returns table(customer_id bigint,sn text,channel text,toki boolean)
@@ -75,6 +81,15 @@ test('For You uses verified preview identity without counting the preview as a s
       "select hommio_card_personal_action('home','QTEST-1',$1,$2) as page",[hash,JSON.stringify({toki_tier:[level]})])).rows[0].page.banners.map(b=>b.title);
     const direct = async sn => (await db.query('select hommio_member_home($1,null) as page',[sn])).rows[0].page?.banners.map(b=>b.title);
     assert.deepEqual(await direct('QTEST-1'),['All']);
+    const display=async sn=>(await db.query('select hommio_member_home($1,null) as page',[sn])).rows[0].page?.brand;
+    const previewBrand=async channel=>(await db.query("select hommio_profile_preview(1,$1,null,'{}',null,null)->'published'->>'brand' as brand",[channel])).rows[0].brand;
+    assert.equal(await display('QTEST-1'),'Configured brand');
+    assert.equal(await display('QTEST-2'),'Brand');
+    assert.equal(await previewBrand('dtc'),'Configured brand');
+    assert.equal(await previewBrand('amazon'),'Configured brand');
+    await db.exec("update hommio_brand_setting set brand_name='Renamed brand' where customer_id=1");
+    assert.equal(await display('QTEST-1'),'Renamed brand');
+    assert.equal(await previewBrand('amazon'),'Renamed brand');
     assert.deepEqual(await home('live'),['All','Pro']);
     for (const hash of [null,'expired','old']) assert.deepEqual(await home(hash),['All']);
     assert.deepEqual(await home('live','other'),['All']);

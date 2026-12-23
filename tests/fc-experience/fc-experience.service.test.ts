@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("../../src/repositories/brand-identity.repo.js", () => ({ readBrandDisplayName: vi.fn(async (customerId: number) => `Configured ${customerId}`) }));
 vi.mock("../../src/repositories/magnet.repo.js", () => ({
   getMagnetBySn: vi.fn(),
 }));
@@ -64,7 +65,7 @@ describe("resolveFcExperience via magnet_brand_param", () => {
       customerId: 3,
       magnetId: 11,
       brandLogo: null,
-      brandName: "Brand",
+      brandName: "Configured 3",
     });
   });
 
@@ -106,7 +107,7 @@ describe("resolveFcExperience via magnet_brand_param", () => {
       customerId: 9,
       magnetId: 22,
       brandLogo: "https://cdn.example.com/brand.png",
-      brandName: "Brand",
+      brandName: "Configured 9",
     });
   });
 
@@ -127,7 +128,7 @@ describe("resolveFcExperience via magnet_brand_param", () => {
       customerId: 1,
       magnetId: 33,
       brandLogo: null,
-      brandName: null,
+      brandName: "Configured 1",
     });
   });
 
@@ -194,7 +195,7 @@ describe("resolveFcExperience via magnet_brand_param", () => {
       experience: "asin_plus",
       sn: "F180360D",
       magnetId: 9977,
-      brandName: "Aiya",
+      brandName: "Configured 5",
     });
     await expect(resolveFcExperience("F180360D")).resolves.toMatchObject({
       experience: "dtc",

@@ -85,8 +85,7 @@ export async function handleAdminRecipesApi(
           errorJson(res, 404, "Recipe is unavailable on this channel.");
           return true;
         }
-        const preview = createRecipePreview(customerId, channel,
-          typeof body.brand === "string" ? body.brand.slice(0, 100) || "Brand" : "Brand", recipe);
+        const preview = createRecipePreview(customerId, channel, recipe);
         let origin: string | undefined;
         try { origin = consumerOrigin(); } catch { /* The preview host handles configuration errors. */ }
         json(res, 200, { ...preview, origin });

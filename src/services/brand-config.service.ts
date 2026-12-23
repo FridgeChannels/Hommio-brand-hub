@@ -1,3 +1,4 @@
+import { readBrandDisplayName } from "../repositories/brand-identity.repo.js";
 import { resolveShopifyAdminToken } from "../shopify/admin-token.js";
 import {
   resolveSecret,
@@ -21,7 +22,6 @@ import * as shopifyConfigRepo from "../repositories/customer-shopify-config.repo
 import * as klaviyoConfigRepo from "../repositories/customer-klaviyo-config.repo.js";
 import * as couponSettingsRepo from "../repositories/customer-coupon-settings.repo.js";
 import { listCampaignSummariesForCustomer } from "./coupon-campaign.service.js";
-import { getSupabase } from "../clients/supabase.client.js";
 import { env } from "../config/env.js";
 import { getKlaviyoOAuthApp } from "../klaviyo/oauth-app.js";
 import { randomUUID } from "node:crypto";
@@ -170,17 +170,6 @@ function mapKlaviyoConfig(
   };
 }
 
-async function getBrandName(customerId: number): Promise<string> {
-  const { data, error } = await getSupabase()
-    .from("customer")
-    .select("nickname, email")
-    .eq("id", customerId)
-    .maybeSingle();
-
-  if (error) throw error;
-  return data?.nickname || data?.email || `Customer ${customerId}`;
-}
-
 async function maybeRefreshShopProfile(
   customerId: number,
   config: CustomerShopifyConfig,
@@ -257,7 +246,7 @@ export async function getIntegrationConfig(
     return result.present;
   };
   const [brandName, shopifyConfig, klaviyoConfig] = await Promise.all([
-    getBrandName(customerId),
+    readBrandDisplayName(customerId),
     shopifyConfigRepo.getShopifyConfigByCustomerId(customerId),
     klaviyoConfigRepo.getKlaviyoConfigByCustomerId(customerId),
   ]);

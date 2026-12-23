@@ -42,7 +42,7 @@
     const url = '/api/admin/recipes?view=published&scope=preview&channel=' + channel;
     const pending = fetch(url, {
       method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, channel, brand: window.brandAccount?.customer?.nickname || 'Brand' }),
+      body: JSON.stringify({ id, channel }),
     }).catch(() => null);
     window.takeInitialRecipePreview = (recipeId, recipeChannel) => {
       if (id !== recipeId || channel !== recipeChannel) return null;

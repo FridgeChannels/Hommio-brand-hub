@@ -20,7 +20,7 @@ vi.mock("../../src/clients/supabase.client.js", () => ({
 }));
 vi.mock("../../src/api/tenant-context.js", () => ({
   requireCurrentCustomer: (req: IncomingMessage) => ({
-    customer: { id: Number(req.headers["x-owner"]), product_line: "both" },
+    customer: { id: Number(req.headers["x-owner"]), product_line: "both", nickname: "Account nickname" },
     authUser: { id: req.headers["x-actor"] },
   }),
 }));
@@ -59,6 +59,15 @@ async function request(body?: unknown, { path = "", owner = 6, actor = "brand-us
 }
 beforeEach(() => {
   vi.resetAllMocks();
+});
+
+it("uses the configured name in component previews and a generic name when unset", async () => {
+  fixtures.rpc.mockResolvedValueOnce({ data: { name: "Configured brand", primaryColor: "#123456" }, error: null });
+  expect(await request(undefined, { path: "/appearance", owner: 17, channel: "amazon" })).toEqual({ status: 200,
+    data: { appearance: { name: "Configured brand", primaryColor: "#123456" } } });
+  fixtures.rpc.mockResolvedValueOnce({ data: null, error: null });
+  expect(await request(undefined, { path: "/appearance", owner: 18 })).toEqual({ status: 200, data: { appearance: { name: "Brand" } } });
+  expect(fixtures.rpc.mock.calls).toEqual([["hommio_brand_appearance", { p_customer: 17 }], ["hommio_brand_appearance", { p_customer: 18 }]]);
 });
 
 it("loads only the saved recipe from the authenticated brand and channel", async () => {

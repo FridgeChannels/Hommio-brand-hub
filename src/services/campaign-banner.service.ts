@@ -1,3 +1,4 @@
+import { readBrandDisplayName } from "../repositories/brand-identity.repo.js";
 import sharp from "sharp";
 import { getCurrentBrandConfig } from "../brand-collect/lib/magnetBrandParam.js";
 import { uploadImage } from "../brand-collect/lib/storage.js";
@@ -103,11 +104,12 @@ export async function composeBannerCreative(background: Buffer, product: Buffer,
 
 export async function generateProductCreative(productId: string, channel: Channel, customerId: number, direction = "", portrait = false) {
   const db = getSupabase();
-  const [{ data: product, error }, brand] = await Promise.all([
+  const [{ data: product, error }, brand, brandName] = await Promise.all([
     db.from("hommio_product").select("title,image_url,quikr_details,vendor,brand")
       .eq("customer_id", customerId).eq("channel", channel).eq("id", productId)
       .or("status.is.null,status.not.in.(draft,archived)").maybeSingle(),
     getCurrentBrandConfig(customerId),
+    readBrandDisplayName(customerId),
   ]);
   if (error) throw error;
   if (!product) throw new Error("Choose a product from this channel.");
@@ -127,7 +129,7 @@ export async function generateProductCreative(productId: string, channel: Channe
     ...(direction && {creativeDirection:direction}),
     product: product.title,
     description: (product.quikr_details ?? []).join(" ").slice(0, 900),
-    brand: brand?.brandName || product.brand || product.vendor || "",
+    brand: brandName,
     colors: [brand?.primaryColor, brand?.secondaryColor, `rgb(${dominant.r},${dominant.g},${dominant.b})`],
   });
   const prompt = [

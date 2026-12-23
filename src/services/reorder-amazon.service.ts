@@ -1,3 +1,4 @@
+import { readBrandDisplayName } from "../repositories/brand-identity.repo.js";
 import * as amazonRepo from "../repositories/reorder-amazon.repo.js";
 import {
   ReorderValidationError,
@@ -6,7 +7,7 @@ import {
 } from "../reorder/amazon-url.js";
 
 export interface SaveReorderAmazonSetupInput {
-  brandDisplayName: string;
+  brandDisplayName?: string;
   brandLogoUrl?: string | null;
   attributionReady?: boolean;
   brbReady?: boolean;
@@ -46,11 +47,12 @@ function normalizeDomain(value: unknown): string {
 }
 
 export async function getReorderAmazonSetup(customerId: number) {
-  const [settings, sellingAccounts] = await Promise.all([
+  const [settings, sellingAccounts, brandName] = await Promise.all([
     amazonRepo.getBrandSettings(customerId),
     amazonRepo.listSellingAccounts(customerId),
+    readBrandDisplayName(customerId),
   ]);
-  return { settings, sellingAccounts };
+  return { settings: settings && { ...settings, brand_display_name: brandName }, sellingAccounts, brandName };
 }
 
 export async function saveReorderAmazonSetup(
@@ -86,7 +88,7 @@ export async function saveReorderAmazonSetup(
 
   const settings = await amazonRepo.upsertBrandSettings({
     customerId,
-    brandDisplayName: requiredText(input.brandDisplayName, "Brand display name", 120),
+    brandDisplayName: await readBrandDisplayName(customerId),
     brandLogoUrl: requiredText(input.brandLogoUrl, "Brand logo", 2000),
     attributionReady: Boolean(input.attributionReady),
     brbReady: Boolean(input.brbReady),

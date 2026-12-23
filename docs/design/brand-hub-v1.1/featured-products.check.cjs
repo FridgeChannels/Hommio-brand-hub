@@ -15,7 +15,7 @@ const favorites = { id: 'gid://shopify/Collection/102', title: 'QA Favorites' };
 const picker = selectedId => ({ connected: true, selectedId, collections: [featured, favorites], revision: null });
 
 test('Product list stays white while the saved rule is unavailable', async t => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: process.env.HUB_BROWSER_CHANNEL || 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 1259, height: 886 } });
     const html = (await readFile(join(__dirname, 'index.html'), 'utf8')).replace('<head>', '<head><base href="/brand-ui-assets/">');
@@ -60,7 +60,7 @@ test('Product list stays white while the saved rule is unavailable', async t => 
 });
 
 test('Shopify refresh errors describe the available collections and link to connection settings', async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: process.env.HUB_BROWSER_CHANNEL || 'chrome' });
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(3500);
@@ -103,7 +103,7 @@ test('Shopify refresh errors describe the available collections and link to conn
     assert.doesNotMatch(await warning.innerText(), /previously synced|Reconnect|load more/i);
     assert.ok(await pickerControl.isDisabled());
     failure = 'network';
-    await page.reload();
+    await page.reload({waitUntil:"domcontentloaded"});
     const retry = panel.getByRole('button', { name: 'Try again' });
     await retry.waitFor();
     assert.equal(await check.count(), 0);
@@ -137,10 +137,13 @@ test('Shopify collections live in For You settings and preview the More section'
       const request = route.request();
       const url = new URL(request.url());
       if (url.pathname === '/api/admin/component-preview/quikr-card') return route.fulfill({json:{sn:'QTEST-COLLECTION'}});
-      if (url.pathname === '/api/consumer/cards/QTEST-COLLECTION') return route.fulfill({json:{
-        sn:'QTEST-COLLECTION',channel:'dtc',brand:brandName,hasReadyCoupon:false,banners:[],products:data().products
-      }});
-      if (url.pathname.startsWith('/api/consumer/cards/QTEST-COLLECTION/')) return route.fulfill({json:{}});
+      if (url.pathname.startsWith('/api/consumer/cards/QTEST-COLLECTION')) {
+        if(url.pathname.endsWith('/events'))return route.fulfill({status:204,body:''});
+        if(url.pathname.endsWith('/me'))return route.fulfill({json:{connected:false}});
+        const identity={sn:'QTEST-COLLECTION',brand:brandName,appearance:{name:brandName},channel:'dtc',communityAvailable:true};
+        if(url.pathname.endsWith('/records'))return route.fulfill({json:{...identity,coupons:[],offers:[],points:0}});
+        return route.fulfill({json:{...identity,hasReadyCoupon:false,banners:[],products:showProducts?data().products:[]}});
+      }
       if (url.origin === consumer) return route.continue();
       if (url.origin !== origin) return route.abort();
       if (request.isNavigationRequest()) return route.fulfill({ contentType: 'text/html', body: html });
@@ -209,7 +212,7 @@ test('Shopify collections live in For You settings and preview the More section'
     await save.click();
     await panel.getByRole('status').filter({ hasText: 'Saved.' }).waitFor();
     assert.deepEqual(writes, [{ collectionId: favorites.id, revision: null }, { collectionId: favorites.id, revision: null }]);
-    await page.reload();
+    await page.reload({waitUntil:"domcontentloaded"});
     await selector.waitFor();
     assert.equal(await selector.inputValue(), favorites.id);
 
@@ -222,14 +225,14 @@ test('Shopify collections live in For You settings and preview the More section'
       }, zoom), `For You settings overflow at ${width}px and ${zoom}× zoom`);
     }
     canWriteConfig = false;
-    await page.reload();
+    await page.reload({waitUntil:"domcontentloaded"});
     await panel.getByText('Product list · ' + favorites.title, { exact: true }).waitFor();
     assert.equal(await save.count(), 0);
     assert.equal(await panel.getByRole('list').count(), 0);
 
     canWriteConfig = true;
     unavailable = true;
-    await page.reload();
+    await page.reload({waitUntil:"domcontentloaded"});
     const retry = panel.getByRole('button', { name: 'Try again' });
     await retry.waitFor();
     assert.equal(await selector.isDisabled(), true);
@@ -272,6 +275,10 @@ test('Shopify collections live in For You settings and preview the More section'
     await page.locator('[data-preview-root][data-ready-channel="dtc"]').waitFor();
     assert.ok(await inPhoneView(frame.getByText('No products have been featured yet.', { exact: true }), false));
 
+    brandName = null;
+    await page.evaluate(() => window.dispatchEvent(new Event('brand-identity-change')));
+    await settingsNav.getByRole('link',{name:'More',exact:true}).waitFor();
+    assert.equal(await settingsNav.getByRole('link',{name:'More Account nickname',exact:true}).count(),0);
     brandName = 'Renamed' + 'Store'.repeat(9);
     await page.evaluate(() => window.dispatchEvent(new Event('brand-identity-change')));
     const renamedLink = settingsNav.getByRole('link', { name: 'More ' + brandName, exact: true });

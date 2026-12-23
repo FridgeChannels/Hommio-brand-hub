@@ -1,3 +1,4 @@
+import { readBrandDisplayName } from "../repositories/brand-identity.repo.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
@@ -21,7 +22,6 @@ type Row = Record<string, unknown>;
 type Preview = {
   customerId: number;
   channel: Channel;
-  brand: string;
   card?: CardContext;
   home: { banners: Row[]; products: Row[] };
   expires: number;
@@ -113,7 +113,6 @@ export async function openExperiencePreview(req: IncomingMessage, res: ServerRes
     return;
   }
   let home = homeView({ banners: input.banner && mode === "draft" ? [input.banner] : [], products: mode === "draft" ? input.products : [] });
-  let brand = text(input.brand) || "Hommio";
   if (card) {
     const { data, error } = await getSupabase().rpc("hommio_home", { p_sn: card.sn });
     if (error) throw error;
@@ -121,11 +120,10 @@ export async function openExperiencePreview(req: IncomingMessage, res: ServerRes
       errorJson(res, 404, "This registered card is unavailable for preview.");
       return;
     }
-    brand = text(data.brand) || card.brand;
     const matched = hasCampaignBanner(data);
     if (!matched || includeBrandDefault(data.banners)) {
       const banner = await resolveDefaultBanner(customerId, channel, data.campaignIds?.length ? [] : data.banners);
-      data.banners = [...(matched ? data.banners : []), { ...banner, title: banner.title || brand }];
+      data.banners = [...(matched ? data.banners : []), { ...banner, title: banner.title || "" }];
     }
     home = homeView(data);
   } else if (mode === "identity") {
@@ -136,7 +134,7 @@ export async function openExperiencePreview(req: IncomingMessage, res: ServerRes
   for (const [key, preview] of previews) if (preview.expires <= now) previews.delete(key);
   if (previews.size >= limit) previews.delete(previews.keys().next().value!);
   const sn = newPreviewCardId();
-  previews.set(sn, { customerId, channel, brand, card: card ?? undefined, home, expires: now + lifetime });
+  previews.set(sn, { customerId, channel, card: card ?? undefined, home, expires: now + lifetime });
   let origin: string | undefined;
   try { origin = consumerOrigin(); } catch { /* The host can report a missing consumer origin. */ }
   json(res, 200, { path: "/p/" + sn + (mode === "community" ? "/community" : ""), origin });
@@ -151,25 +149,33 @@ export async function serveExperiencePreview(req: IncomingMessage, res: ServerRe
     errorJson(res, 404, "This preview expired or is unavailable.");
     return true;
   }
-  const { channel, brand, card, home } = preview;
+  const { channel, card, home } = preview;
+  const brandRead = req.method === "GET" && ["home","records","quikr","shopping","community"].includes(action)
+    ? readBrandDisplayName(customerId) : Promise.resolve("Brand");
   if (action === "events" && req.method === "POST") {
     res.writeHead(204);
     res.end();
   } else if (req.method !== "GET") errorJson(res, 403, "This preview is read only.");
-  else if (action === "home") json(res, 200, { sn, brand, channel, ...home, communityAvailable: await readCommunityAvailability(customerId, channel) });
+  else if (action === "home") {
+    const [brand, communityAvailable] = await Promise.all([brandRead, readCommunityAvailability(customerId, channel)]);
+    json(res, 200, { sn, brand, channel, ...home, communityAvailable });
+  }
   else if (action === "me") json(res, 200, { connected: false, canConnect: false });
-  else if (action === "records") json(res, 200, { sn, brand, channel, communityAvailable: await readCommunityAvailability(customerId, channel), points: 0, coupons: [], offers: [] });
+  else if (action === "records") {
+    const [brand, communityAvailable] = await Promise.all([brandRead, readCommunityAvailability(customerId, channel)]);
+    json(res, 200, { sn, brand, channel, communityAvailable, points: 0, coupons: [], offers: [] });
+  }
   else if (action === "earn-surveys") json(res, 200, { surveys: [] });
   else if (action === "quikr") {
-    const [menu, communityAvailable] = await Promise.all([card && registeredQuikrMenu(card.sn), readCommunityAvailability(customerId, channel)]);
+    const [menu, communityAvailable, brand] = await Promise.all([card && registeredQuikrMenu(card.sn), readCommunityAvailability(customerId, channel), brandRead]);
     json(res, 200, { sn, brand, channel, communityAvailable, shortcuts: (menu?.shortcuts ?? []).map(({ id, label }) => ({ id, label })) });
   } else if (action === "shopping") {
-    const [recipes, communityAvailable] = await Promise.all([recipeLibrary(customerId, channel, false), readCommunityAvailability(customerId, channel)]);
+    const [recipes, communityAvailable, brand] = await Promise.all([recipeLibrary(customerId, channel, false), readCommunityAvailability(customerId, channel), brandRead]);
     json(res, 200, { sn, brand, channel, communityAvailable, items: [], recommendations: [], recipes: (recipes ?? []).map(recipe => ({ ...recipe,
       ingredients: recipe.ingredients.map(ingredient => ({ ...ingredient, product: ingredient.product && { ...ingredient.product, url: null } })),
     })) });
   } else if (action === "community") {
-    const posts = await readPreviewCommunity(customerId, channel);
+    const [posts, brand] = await Promise.all([readPreviewCommunity(customerId, channel), brandRead]);
     json(res, 200, { sn, brand, channel, communityAvailable: posts.length > 0, posts });
   } else errorJson(res, 404, "This section is unavailable in the preview.");
   return true;

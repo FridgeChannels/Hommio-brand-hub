@@ -123,14 +123,14 @@ export async function resolveWorkspaceCustomer(account: CustomerRecord): Promise
   if (account.status !== WORKSPACE_READONLY_STATUS) return account;
 
   const { data, error } = await getSupabase().from("hommio_brand_readonly_member")
-    .select("workspace:customer!brand_customer_id(id,nickname,avatar_url,status,product_line)")
+    .select("workspace:customer!brand_customer_id(id,avatar_url,status,product_line)")
     .eq("member_customer_id", account.id)
-    .maybeSingle<{ workspace: Pick<CustomerRecord, "id" | "nickname" | "avatar_url" | "status" | "product_line"> | null }>();
+    .maybeSingle<{ workspace: Pick<CustomerRecord, "id" | "avatar_url" | "status" | "product_line"> | null }>();
   if (error) throw error;
   const workspace = data?.workspace;
   if (workspace?.status !== 1) return null;
-  const { id, nickname, avatar_url, product_line } = workspace;
-  return { ...account, id, nickname, avatar_url, product_line };
+  const { id, avatar_url, product_line } = workspace;
+  return { ...account, id, avatar_url, product_line };
 }
 
 async function resolveAuthUser(
@@ -202,7 +202,7 @@ export async function getCurrentCustomer(
       selectTeam(res, "");
       return null;
     }
-    workspace = { ...account, id: brand.id, nickname: brand.nickname, product_line: brand.product_line,
+    workspace = { ...account, id: brand.id, product_line: brand.product_line,
       avatar_url: brand.avatar_url, status: WORKSPACE_MEMBER_STATUS };
   }
   if (!workspace) return null;

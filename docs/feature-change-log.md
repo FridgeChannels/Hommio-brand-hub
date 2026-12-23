@@ -7671,3 +7671,13 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 实现。hub.js 移除导航并兼容旧书签，first-resource-read.js 与 serve-static.ts 移除该页预读。insights.js / insights.css 移除检测面板、支持弹窗、采集提示与样式。报表保留业务数值，覆盖不足且无已记录曝光时显示 —，不推算 CTR。未改采集和检测服务。
 - 验收。首次实现后单个食谱行等待超时，完整重跑 node --test docs/design/brand-hub-v1.1/analytics-range.check.cjs 6/6，node --test tests/dashboard/feedback-dec23.check.cjs 4/4。npm test -- tests/dashboard/live-analytics.test.ts tests/dashboard/brand-workspace-entry.test.ts 100/100，npm run typecheck 通过。本机 4180 Chrome 受控非空 DTC 数据，Analytics 活跃家庭直达 / 侧栏 165 / 65 ms，已发积分及食谱行 146 / 64 ms。旧书签回 Analytics，管理员和成员均无检测入口，页面不请求检测报告。覆盖 689–1920 px 及 150% 缩放。未部署，生产数据与耗时待验。
 - 发布开工。用户要求先推送 main 再上线。含前置 5b3e1ec，生产只按现网增量移除检测展示，保留其他服务和检测逻辑。
+
+## 2026-12-23 · D02 / F05 双端品牌名称统一
+
+- 需求与规格。用户确认所有品牌展示名称取 Brand identity 已存字段，`customer.nickname` 只作为账号昵称。取代 2026-12-08 F07 缺名称时回退昵称的约定。已登记开发清单及本版范围。核对现有正式后台、消费者 API、旧卡入口、授权与共享工作区；历史签署快照保留，品牌未设置时通用名称。
+- 红测。社区 GET 以账号昵称 Account nickname 返回，已保存名称 Trail Oats 断言失败；Chrome 4180 品牌名称未设置时错误填入 Tuft Fixture；隔离 SQL 旧磁贴名称 Peer brand 被当作名称返回。三个失败均在实现前复现。
+- 实现。共用名称读取 `brand-identity.repo.ts`，四条新迁移更新品牌外观、登记卡上下文、共享工作区、邀请、Community 首签及画像场景。后台 CSV、品牌设置、预览、Shopify、Amazon 设置及旧 FC/发布磁贴改用已核实品牌的当前名称。共享成员只保留自身昵称；消费者响应优先已配置外观名称。旧表与签署快照保留，未做数据回填。库表及双端接口合同已同步。
+- 红绿补验。旧 FC/发布磁贴的 6 条预期断言先失败；回归 17/17。消费者 Chrome 中旧顶层名称覆盖配置名称导致标题断言失败，修正后五栏目、改名再打开均通过。隔离 SQL 改名后 DTC、Amazon、另一品牌、旧名称与账号昵称的隔离，以及共享工作区及预览名称读回通过。
+- 验收。18 文件 98/98、额外 4 文件 8/8，组件预览等三文件最终 14/14；共享工作区／邀请与画像预览两项 PGlite Node 检查均通过。Chrome 本机 Brand identity 保存及双渠道（176/32 ms）、Analytics 导出文件名及正文（403/65 ms）、More 设置（227/61 ms）、Amazon 名称只读并链接编辑（178/95 ms）、消费者 5173 五栏目与改名读回均通过，桌面窄窗、常规、大屏、150% 缩放覆盖。原通用 settings-native 全流程在 Shopify 连接按钮夹具处超时，Amazon 本次专门操作通过。后台 npm run typecheck、npm run build 和消费者 npm run build 均通过。当前未改生产数据库，未发布双端。
+- 最终复测。专门 Amazon 浏览器用例再次通过，并核对 Account 昵称及共享工作区名称，名称直达／链接进入编辑为 292／56 ms。组件预览、共享账号昵称及品牌外观定向 14/14 通过。消费者 Chrome `card-presentation` 的双端名称切页改名及 DTC/Amazon 卡隔离 2/2，通过当前两仓构建与差异空白检查。受控夹具之外真实业务待上线核验。
+- 生产迁移（2026-12-23 UTC 08:09）。按用户授权在 fridgechannel 依次执行四条 SQL，Supabase 记录 20261223080935（名称及卡上下文）、20261223080946（Community 签署）、20261223080949（工作区）、20261223080952（画像预览），与本地文件 20261223081100–20261223081400 对应。前置七个函数定义与本机基线一致；迁移后八个定义逐字匹配、9/9 已配置名称、12/12 DTC/Amazon 卡读取匹配、未配置名称通用值通过，新函数仅 service_role 可执行。为旧版本过渡保留工作区 open 响应的账号昵称属性，新应用不将它作为品牌名。预检 371 个品牌账号中仅 9 个已配置名称；未做回填。生产应用发布尚待执行。

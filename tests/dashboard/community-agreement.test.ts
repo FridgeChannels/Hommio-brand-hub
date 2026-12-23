@@ -26,11 +26,15 @@ it("links the snapshot and authenticated operator to an atomic, idempotent brand
   try{
     await pg.exec(`create role service_role;create role anon;create role authenticated;
       create table customer(id bigint primary key,auth_user_id uuid,status integer,nickname text);
-      insert into customer values (7,'${actor}',1,'Trail Oats'),(8,null,1,'Other');
+      insert into customer values (7,'${actor}',1,'Account nickname'),(8,null,1,'Other');
+      create table hommio_brand_setting(customer_id bigint primary key, brand_name text);
+      insert into hommio_brand_setting values (7,'Trail Oats');
     `);
     await pg.exec(await readFile("supabase/migrations/20261201180000_hommio_community_setting.sql","utf8"));
     await pg.exec(await readFile("supabase/migrations/20261221150208_hommio_community_agreement.sql","utf8"));
     await pg.exec(await readFile("supabase/migrations/20261223022000_hommio_community_switch.sql","utf8"));
+    await pg.exec((await readFile("supabase/migrations/20261223081100_hommio_brand_display_name.sql","utf8")).split("create or replace function public.hommio_brand_appearance")[0]);
+    await pg.exec(await readFile("supabase/migrations/20261223081200_hommio_brand_display_name_agreement.sql","utf8"));
     await pg.exec(`create table hommio_product(id int,customer_id int,channel text,tags text[],title text,url text,image_url text,price int);
       create table hommio_community_post(id int,customer_id int,channel text,title text,body text,author text,source text,
         source_url text,image_url text,posted_at timestamptz,rating int,topics text[],product_id int,author_display_name text,
@@ -52,13 +56,14 @@ it("links the snapshot and authenticated operator to an atomic, idempotent brand
     db.mockReturnValue({rpc,from:(name:string)=>({select:()=>({eq:(key:string,id:number)=>({
       maybeSingle:async()=>({data:(await query("select * from "+name+" where "+key+"=$1",[id]))[0]??null})
     })})})});
-    const identity={customer:{id:7,status:1,nickname:"Trail Oats",auth_user_id:actor},authUser:{id:actor}};
+    const identity={customer:{id:7,status:1,nickname:"Account nickname",auth_user_id:actor},authUser:{id:actor}};
     current.mockResolvedValue(null);
     expect((await request()).status).toBe(401);
     current.mockResolvedValue(identity);
     vi.stubEnv("HOMMIO_COMMUNITY_AGREEMENT_SHA256",undefined);
     const {body:terms}=await request();
     expect(terms.available).toBe(true);
+    expect(terms.brandName).toBe("Trail Oats");
     expect(terms.version).toBe("1.0");
     expect(terms.text).toBe([
       "Enable Community",
@@ -105,6 +110,10 @@ it("links the snapshot and authenticated operator to an atomic, idempotent brand
     expect(result.body.receipt.accepted_at).toBeTruthy();
     expect((await request(accept)).body.receipt.id).toBe(result.body.receipt.id);
     expect((await request()).body.receipt.id).toBe(result.body.receipt.id);
+    await pg.exec("update hommio_brand_setting set brand_name='Renamed Trail Oats' where customer_id=7");
+    const renamed=(await request()).body;
+    expect(renamed.brandName).toBe("Renamed Trail Oats");
+    expect(renamed.receipt.brand_name).toBe("Trail Oats");
     expect(await evidence()).toHaveLength(1);
     const actor2="2a0cbad2-27ac-4906-8eeb-506640e88451";
     await query("update customer set auth_user_id=$1 where id=8",[actor2]);

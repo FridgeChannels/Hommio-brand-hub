@@ -689,9 +689,10 @@
       if(hostedWorkspace)updateMoreProductsTitle();
       return workspaceAccount;
     }).catch(error=>{accountRead=null;throw error;});
-  let savedWorkspaceBrandName, workspaceBrandNameRead=false;
+  let savedWorkspaceBrandName;
+  H.savedBrandName=()=>savedWorkspaceBrandName || 'Brand';
   H.moreProductsTitle=()=>{
-    const name=savedWorkspaceBrandName || (workspaceBrandNameRead||!hostedWorkspace?workspaceAccount?.customer?.nickname?.trim():null);
+    const name=savedWorkspaceBrandName;
     return name ? 'More '+name : 'More';
   };
   function updateMoreProductsTitle(){
@@ -856,7 +857,6 @@
       if(brandIdentityRead===pending){
         setSidebarLogo(result.brand);
         savedWorkspaceBrandName=result.brand?.brandName?.trim();
-        workspaceBrandNameRead=true;
         updateMoreProductsTitle();
         setBrandTheme(result.brand);
       }

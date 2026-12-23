@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("../../src/repositories/brand-identity.repo.js", () => ({ readBrandDisplayName: vi.fn(async (customerId: number) => `Configured ${customerId}`) }));
 vi.mock("../../src/repositories/magnet.repo.js", () => ({
   getMagnetBySn: vi.fn(),
 }));
@@ -109,7 +110,7 @@ describe("resolvePublishedReorderExperience from magnet_brand_param", () => {
       state: "ready",
       source: "magnet_brand_param",
       fcId: "15VZQSHR7R",
-      brand: { name: "PURA JUICE" },
+      brand: { name: "Configured 5" },
       product: {
         name: "PURA Orange Juice",
         imageUrl: "https://cdn.example.com/product.png",

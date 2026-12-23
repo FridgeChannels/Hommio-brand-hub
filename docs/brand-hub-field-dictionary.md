@@ -18,7 +18,7 @@
 | [hommio_box](#hommio_box) | 一只箱子，属于同品牌的一笔订单 |
 | [hommio_card](#hommio_card) | 装箱登记，一张卡归属一个箱子 |
 | [hommio_card_import](#hommio_card_import) | 一次装箱导入及其来源凭证 |
-| [hommio_brand_setting](#hommio_brand_setting) | 品牌级箱规与券包展示设置 |
+| [hommio_brand_setting](#hommio_brand_setting) | 品牌级箱规、Brand identity 及券包展示设置 |
 | [hommio_channel_content](#hommio_channel_content) | 默认内容归属和渠道店铺配置 |
 | [hommio_campaign](#hommio_campaign) | 一项投放活动的有效期、状态和优先级 |
 | [hommio_audience_rule](#hommio_audience_rule) | 活动或问卷的一条受众条件 |
@@ -92,7 +92,7 @@
 | 字段 | 数据类型 | 可空 | 数据库默认值 | 业务含义 |
 | --- | --- | --- | --- | --- |
 | `id` | `bigint` | 否 | `nextval('user_id_seq'::regclass)` | 本表记录标识 |
-| `nickname` | `character varying(64)` | 是 | — | 品牌客户显示名，正式磁贴接口取作品牌名称 |
+| `nickname` | `character varying(64)` | 是 | — | 账号昵称；品牌展示名称使用 hommio_brand_setting.brand_name |
 | `avatar_url` | `text` | 是 | — | 后台账号头像地址 |
 | `email` | `character varying(128)` | 是 | — | 品牌后台账号邮箱 |
 | `phone` | `character varying(32)` | 是 | — | 联系电话 |
@@ -370,12 +370,13 @@
 
 ### hommio_brand_setting
 
-品牌级箱规与券包展示设置。
+品牌级箱规、Brand identity 及券包展示设置。
 
 | 字段 | 数据类型 | 可空 | 数据库默认值 | 业务含义 |
 | --- | --- | --- | --- | --- |
 | `customer_id` | `bigint` | 否 | — | 主键，指向 `customer` |
 | `default_box_capacity` | `integer` | 否 | `1000` | 新建箱子时抄入 `hommio_box.capacity`。必须大于 0 |
+| `brand_name` | `text` | 是 | — | Brand identity 保存的品牌展示名称，DTC 和 Amazon 共用。 |
 | `wallet_logo_url` | `text` | 是 | — | 券包积分卡专用图；缺省使用品牌名 |
 | `wallet_shop_url` | `text` | 是 | — | 已领取券的 Shop Now 地址；可回退到本品牌有效 Shopify 店铺 |
 
@@ -1272,7 +1273,7 @@ Amazon 设置模块沿用的品牌准备状态。
 | 字段 | 数据类型 | 可空 | 数据库默认值 | 业务含义 |
 | --- | --- | --- | --- | --- |
 | `customer_id` | `bigint` | 否 | — | Hommio 品牌客户编号，关联 customer.id |
-| `brand_display_name` | `text` | 否 | — | Amazon 品牌展示名或标志地址 |
+| `brand_display_name` | `text` | 否 | — | Amazon 历史品牌显示名；当前展示由 Brand identity 派生 |
 | `brand_logo_url` | `text` | 是 | — | Amazon 品牌展示名或标志地址 |
 | `attribution_ready` | `boolean` | 否 | `false` | 旧 Amazon 运营的归因或品牌引流奖励准备状态 |
 | `brb_ready` | `boolean` | 否 | `false` | 旧 Amazon 运营的归因或品牌引流奖励准备状态 |

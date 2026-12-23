@@ -4,7 +4,7 @@ const {chromium}=require('playwright');
 const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 const origin='http://127.0.0.1:4180';
-const account={customer:{nickname:'VOLTERRA',id:23},authUser:{id:'qa'},access:{role:'Member',canWriteConfig:false}};
+const account={customer:{nickname:'Account nickname',id:23},authUser:{id:'qa'},access:{role:'Member',canWriteConfig:false}};
 const paint=locator=>locator.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(performance.now())))));
 async function workspace(t,channel='dtc'){
   const browser=await chromium.launch({channel:'chrome'});
@@ -23,6 +23,7 @@ async function workspace(t,channel='dtc'){
     const url=new URL(route.request().url()),q=url.searchParams;
     const send=json=>route.fulfill({json});
     if(url.pathname==='/api/auth/me')return send(account);
+    if(url.pathname==='/api/brand/identity')return send({brand:{brandName:'VOLTERRA'}});
     if(url.pathname!=='/api/admin/dashboard-metrics')return send({});
     const range=q.get('range')||'month';
     const selected=q.get('channel');
@@ -84,6 +85,8 @@ test('Analytics range, ranking sort, refresh failure, retry and downloaded CSV u
   assert.doesNotMatch(file.text,/New_York|Brand time|E[DS]T/);
   assert.match(file.text,/HST/);
   assert.equal(file.name,'VOLTERRA_Analytics_DTC_2026-11-01_2026-11-02.csv');
+  assert.match(file.text,/VOLTERRA/);
+  assert.doesNotMatch(file.text,/Account nickname/);
   for(const term of ['Active Household','61','Daily trends','Product ranking','Rewards','First tap','Community tea','Tea, ""A""',"'=2+2"])assert.ok(file.text.includes(term),term);
   assert.ok(file.text.indexOf('Tea,')<file.text.indexOf("'=2+2"));
   for(const [width,zoom] of [[809,1],[1280,1],[1440,1],[1920,1],[1280,1.5]]){

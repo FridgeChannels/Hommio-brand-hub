@@ -381,8 +381,7 @@ function useFlashMessage(timeout = 4000) {
 
 function amazonSetupPersisted(form) {
   return Boolean(
-    String(form.brandDisplayName || "").trim()
-    || form.brandLogoUrl
+    form.brandLogoUrl
     || (form.sellingAccounts || []).some((account) => account.id || account.sellerId || account.storefrontUrl),
   );
 }
@@ -534,9 +533,7 @@ function navIcon(id) {
 function amazonSetupComplete(data) {
   if (!data) return false;
   return Boolean(
-    data.brandDisplayName
-    || data.brandLogoUrl
-    || data.settings?.brand_display_name
+    data.brandLogoUrl
     || data.settings?.brand_logo_url
     || (data.sellingAccounts || []).some((account) => account.id || account.sellerId || account.seller_id || account.storefrontUrl || account.storefront_url),
   );
@@ -970,7 +967,7 @@ function AmazonSetupPage({ readOnly }) {
   const [error, setError] = useState("");
 
   const mapSetup = (data, current = emptyForm) => ({
-    brandDisplayName: data.settings?.brand_display_name ?? current.brandDisplayName ?? "",
+    brandDisplayName: data.brandName ?? data.settings?.brand_display_name ?? "Brand",
     brandLogoUrl: data.settings?.brand_logo_url ?? current.brandLogoUrl ?? "",
     attributionReady: data.settings ? Boolean(data.settings.attribution_ready) : Boolean(current.attributionReady),
     brbReady: data.settings ? Boolean(data.settings.brb_ready) : Boolean(current.brbReady),
@@ -1148,7 +1145,7 @@ function AmazonSetupPage({ readOnly }) {
         <div className="cfg-form grid grid-2">
           <label className="cfg-field">
             <span className="cfg-label">Brand display name</span>
-            <input className="cfg-input" value={form.brandDisplayName} disabled={locked} onChange={(event) => setForm({ ...form, brandDisplayName: event.target.value })} />
+            <input className="cfg-input" value={form.brandDisplayName} readOnly />
           </label>
           <div className="cfg-field">
             <span className="cfg-label" id="reorder-brand-logo-label">Brand logo</span>

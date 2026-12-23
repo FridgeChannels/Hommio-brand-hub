@@ -608,17 +608,19 @@
     if(!data.community?.enabled)add('Community','','Status','',data.community?'Community is off':'Unavailable');
     return '\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n');
   }
-  H.action('in-export-csv',()=>{
+  H.action('in-export-csv',async()=>{
     if(!report?.data||report.busy||report.draft)return;
-    const {data}=report;
-    const brand=window.brandAccount?.customer?.nickname||'Brand';
+    const {data,refreshed}=report;
+    const exportChannel=channel(), exportChannelName=channelName();
+    const identity=await H.readBrandIdentity().catch(()=>null);
+    const brand=identity?.brand?.brandName?.trim()||'Brand';
     const time=window.WorkspaceTime;
     const from=time.day(data.from),to=time.day(data.to);
-    const csv=analyticsCsv(data,[brand,channelName(),from,to,time.formatDisplay(report.refreshed)]);
+    const csv=analyticsCsv(data,[brand,exportChannelName,from,to,time.formatDisplay(refreshed)]);
     const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
     const link=document.createElement('a');
     link.href=url;
-    link.download=brand.replace(/[\\/:*?"<>|]/g,'_')+'_Analytics_'+channel().toUpperCase()+'_'+from+'_'+to+'.csv';
+    link.download=brand.replace(/[\\/:*?"<>|]/g,'_')+'_Analytics_'+exportChannel.toUpperCase()+'_'+from+'_'+to+'.csv';
     link.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   });
@@ -1424,7 +1426,7 @@
   function safeLogo(logo) {return /^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(logo||'')?logo:'';}
   H.previewBrand=()=>{
     const d=identity();
-    return {name:d.name,color:d.primaryColor,primaryColor:d.primaryColor,secondaryColor:d.secondaryColor,
+    return {name:liveSettings()?H.savedBrandName():d.name,color:d.primaryColor,primaryColor:d.primaryColor,secondaryColor:d.secondaryColor,
       ink:previewInk(d.primaryColor),font:'system-ui, sans-serif',logo:safeLogo(d.logo)};
   };
   function logoInitials(name) {
@@ -1504,7 +1506,7 @@
       const {brand}=config.value;
       canSaveLiveIdentity=config.value.canSave!==false;
       const logoDefaults=['primaryColor','secondaryColor'].filter(key=>!savedColor(brand?.[key]));
-      identityDraft={name:brand?.brandName||account.customer.nickname||'',logo:brand?.brandLogo||'',wordmark:brand?.brandWordmarkUrl||'',
+      identityDraft={name:brand?.brandName||'',logo:brand?.brandLogo||'',wordmark:brand?.brandWordmarkUrl||'',
         primaryColor:savedColor(brand?.primaryColor,defaultIdentity.primaryColor),
         secondaryColor:savedColor(brand?.secondaryColor,defaultIdentity.secondaryColor),mockFields:[]};
       target.innerHTML=(canSaveLiveIdentity?'':'<p id="in-save-unavailable">Saving brand settings is temporarily unavailable.</p>')+

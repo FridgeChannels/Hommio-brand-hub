@@ -1,3 +1,4 @@
+import { readBrandDisplayName } from "../repositories/brand-identity.repo.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Channel } from "../hommio/brand-console.js";
@@ -12,7 +13,6 @@ const previewLimit = 128;
 const previews = new Map<string, {
   customerId: number;
   channel: Channel;
-  brand: string;
   recipe: RecipeView;
   expiresAt: number;
 }>();
@@ -28,13 +28,13 @@ export function recipePreviewView(recipe: RecipeView): RecipeView {
   };
 }
 
-export function createRecipePreview(customerId: number, channel: Channel, brand: string, recipe: RecipeView) {
+export function createRecipePreview(customerId: number, channel: Channel, recipe: RecipeView) {
   const now = Date.now();
   for (const [sn, entry] of previews) if (entry.expiresAt <= now) previews.delete(sn);
   if (previews.size >= previewLimit) previews.delete(previews.keys().next().value!);
   const sn = previewPrefix + randomUUID().toUpperCase();
   previews.set(sn, {
-    customerId, channel, brand, expiresAt: now + previewLifetime,
+    customerId, channel, expiresAt: now + previewLifetime,
     recipe: recipePreviewView(recipe),
   });
   return { sn, recipeId: recipe.id };
@@ -53,9 +53,9 @@ export async function serveRecipePreview(req: IncomingMessage, res: ServerRespon
   } else if (req.method !== "GET") {
     errorJson(res, 403, "Recipe previews do not change shopping lists.");
   } else if (action === "home") {
-    json(res, 200, { sn, channel: entry.channel, brand: entry.brand, banners: [], products: [] });
+    json(res, 200, { sn, channel: entry.channel, brand: await readBrandDisplayName(entry.customerId), banners: [], products: [] });
   } else if (action === "shopping") {
-    json(res, 200, { sn, channel: entry.channel, brand: entry.brand, items: [], recipes: [entry.recipe], recommendations: [] });
+    json(res, 200, { sn, channel: entry.channel, brand: await readBrandDisplayName(entry.customerId), items: [], recipes: [entry.recipe], recommendations: [] });
   } else {
     errorJson(res, 404, "This preview only shows the recipe.");
   }

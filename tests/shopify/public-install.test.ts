@@ -13,6 +13,7 @@ const mock = vi.hoisted(() => ({
   save: vi.fn(), remove: vi.fn(), shopInfo: vi.fn(),
   provision: vi.fn(), lookup: vi.fn(), signIn: vi.fn(), sync: vi.fn(),
 }));
+vi.mock("../../src/repositories/brand-identity.repo.js", () => ({ readBrandDisplayName: vi.fn(async () => "Configured <QA>") }));
 vi.mock("../../src/api/shopify-workspace.js", () => ({
   createShopWorkspace: mock.provision, findShopWorkspace: mock.lookup, signInShopWorkspace: mock.signIn,
 }));
@@ -339,7 +340,8 @@ it("starts Shopify authentication before Brand Hub sign-in and binds only on exp
   expect(review.status).toBe(200);
   expect(review.headers.get("referrer-policy")).toBe("same-origin");
   expect(review.text).toContain('<img src="/brand-ui-assets/shopify-logo.png" alt="" aria-hidden="true">Shopify');
-  expect(review.text).toContain("Brand &lt;QA&gt;");
+  expect(review.text).toContain("Configured &lt;QA&gt;");
+  expect(review.text).not.toContain("Brand &lt;QA&gt;");
   expect(review.text).toContain("Shop &lt;QA&gt;");
   expect(review.text).not.toMatch(/private-callback-code|must-stay-private|unit-test-secret/);
   const token = /name="confirmation" value="([a-zA-Z0-9_-]+)"/.exec(review.text)![1];

@@ -391,7 +391,7 @@
       storefrontUrl:account.storefront_url,status:account.status}));
     const disconnect=H.ctx.query.get('disconnect')==='1'?
       '<p>Turn off Account active for the selling accounts you want to disconnect, then save.</p>':'';
-    root.innerHTML=controls(disconnect+field('Brand display name','brandDisplayName',settings?.brand_display_name,'required')+
+    root.innerHTML=controls(disconnect+field('Brand display name','brandDisplayName',data.brandName||H.savedBrandName(),'readonly')+H.link('Edit brand name in Brand identity','/brand/settings/identity')+
       field('Brand logo URL','brandLogoUrl',settings?.brand_logo_url,'type="url" required')+
       '<label class="field in-field"><span>Upload brand logo</span><input type="file" accept="image/png,image/jpeg,image/webp" data-change="native-setting-amazon-logo"></label>'+
       check('Amazon Attribution ready','attributionReady',settings?.attribution_ready)+check('Brand referral bonus ready','brbReady',settings?.brb_ready)+
@@ -810,7 +810,7 @@
       marketplaceDomain:value(row,'marketplaceDomain'),marketplaceId:value(row,'marketplaceId'),sellerId:value(row,'sellerId'),
       storefrontUrl:value(row,'storefrontUrl'),status:checked(row,'active')?'active':'inactive'
     }));
-    await request(amazonApi,'PUT',{brandDisplayName:value(root,'brandDisplayName'),brandLogoUrl:value(root,'brandLogoUrl'),
+    await request(amazonApi,'PUT',{brandLogoUrl:value(root,'brandLogoUrl'),
       attributionReady:checked(root,'attributionReady'),brbReady:checked(root,'brbReady'),sellingAccounts});
     if(root.isConnected){H.render();H.toast('Amazon setup saved.');}
   }));

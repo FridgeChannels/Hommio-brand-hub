@@ -1,3 +1,4 @@
+import { readConfiguredBrandName } from "../repositories/brand-identity.repo.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import sharp from "sharp";
 import { getSupabase } from "../clients/supabase.client.js";
@@ -82,11 +83,14 @@ export async function handleBrandIdentity(req: IncomingMessage, res: ServerRespo
     if (req.method === "GET") {
       const {data,error}=await db.rpc("hommio_brand_appearance",{p_customer:customerId});
       if (error?.code === "PGRST202" || error?.code === "42883") {
-        const legacy = status === 3 ? await getFirstBrandConfigByCustomerId(customerId) : await getCurrentBrandConfig(customerId,{writableOnly:true});
+        const [legacy, name] = await Promise.all([
+          status === 3 ? getFirstBrandConfigByCustomerId(customerId) : getCurrentBrandConfig(customerId,{writableOnly:true}),
+          readConfiguredBrandName(customerId),
+        ]);
         if (logoSample) return await serveLogoSample(res,legacy?.brandLogo);
-        const brand = legacy && {brandName:legacy.brandName,brandLogo:legacy.brandLogo,
-          ...(!appearanceOnly && {brandWordmarkUrl:legacy.brandWordmarkUrl}),
-          primaryColor:legacy.primaryColor,secondaryColor:legacy.secondaryColor};
+        const brand = (legacy || name) && {brandName:name || undefined,brandLogo:legacy?.brandLogo,
+          ...(!appearanceOnly && {brandWordmarkUrl:legacy?.brandWordmarkUrl}),
+          primaryColor:legacy?.primaryColor,secondaryColor:legacy?.secondaryColor};
         return json(res,200,{brand,canSave:false});
       }
       if (error) throw error;

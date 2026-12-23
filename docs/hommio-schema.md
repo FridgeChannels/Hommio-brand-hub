@@ -276,12 +276,13 @@ MOSH QA 订单 150 和 Tuft & Paw QA 订单 156 使用 `order.remark = 'Hommio d
 
 ### hommio_brand_setting
 
-每个品牌一行。Hommio 改默认箱规，品牌只读。改默认值不回溯已经建好的箱子。
+每个品牌一行。Hommio 改默认箱规，品牌只读箱规并可维护 Brand identity 外观。改默认箱规不回溯已经建好的箱子。
 
 | 字段 | 类型 | 必填 | 默认 | 用法 |
 | --- | --- | --- | --- | --- |
 | customer_id | bigint | 是 | - | 主键，指向 `customer` |
 | default_box_capacity | integer | 是 | 1000 | 新建箱子时抄入 `hommio_box.capacity`。必须大于 0 |
+| brand_name | text | 否 | - | Brand identity 的品牌展示名称，去首尾空格，1–60 字符。DTC 和 Amazon 共用。 |
 
 ### hommio_box
 
@@ -1846,3 +1847,7 @@ flowchart TD
 - 按品牌、DTC 和期间读 hommio_event 的 sn、name、properties，结合就绪与曝光判断覆盖。Tracking 用 hommio_recipe_engagement 同时间起止读 tracking 并核对服务状态，不写授权。食谱描述保存前按 Unicode 码点校验 250 上限，无列变更。
 
 生产于 2026-12-23 应用 20261223061342 hommio_click_timing，对应本地 20261223093000。函数调用权限未变，勿重复执行。
+
+2026-12-23 · D02 / F05 品牌名称。迁移 `20261223081100`–`20261223081400` 将 `hommio_brand_setting.brand_name` 定为唯一已配置品牌展示名称。该字段原有约束和保存 RPC/接口继续使用；新增服务角色可调用的 `hommio_brand_display_name(bigint)` 返回已存名称或通用 `Brand`，保留无名称时的旧外观资产读取。卡上下文、画像预览、共享工作区、邀请品牌名称与 Community 首签复用该来源。`customer.nickname` 仅账号昵称及邀请人姓名。已有 `hommio_community_agreement.brand_name` 是签署时快照；已存凭证原样保留。`reorder_brand_settings.brand_display_name` 为兼容保存字段，Amazon 设置读取和消费者实际返回名称由 Brand identity 派生。历史 `magnet_brand_param.brand_name` 及发布快照原值保留；显示时读取当前品牌设置。
+
+2026-12-23 · D02 / F05 品牌名称生产迁移已完成。数据库实际记录 20261223080935、20261223080946、20261223080949、20261223080952，按序对应仓库文件 20261223081100–20261223081400；八个函数定义、服务角色权限及实际卡名读回已核对。既有工作区 open 回应保留账号昵称属性以兼容已发布客户端。

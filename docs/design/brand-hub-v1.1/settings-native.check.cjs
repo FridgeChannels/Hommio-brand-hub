@@ -79,7 +79,7 @@ async function run() {
     await page.route('**/api/reorder/amazon-setup', route => {
       const req=route.request();
       actions.push([req.method(),'/api/reorder/amazon-setup', req.postDataJSON()]);
-      return route.fulfill({ json: { settings: null, sellingAccounts: [] } });
+      return route.fulfill({ json: { settings: null, sellingAccounts: [], brandName: savedIdentity.brandName } });
     });
     await page.route('**/api/upload-image', route => {
       assert.equal(route.request().postDataJSON().folder,'brand-logos');
@@ -230,7 +230,8 @@ async function run() {
     assert.equal(await page.getByLabel('Replacement Toki API key').getAttribute('type'),'password');
     await page.setViewportSize({width:809,height:749});
     await go('integrations/amazon?channel=amazon');
-    await fill('Brand display name','Acceptance brand');
+    assert.equal(await page.getByLabel('Brand display name').inputValue(),'Existing brand title');
+    assert.equal(await page.getByLabel('Brand display name').getAttribute('readonly'),'');
     await page.getByLabel('Upload brand logo').setInputFiles({name:'fixture.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg/>')});
     await page.locator('.res-error[role="alert"]').getByText('Choose a PNG, JPEG or WebP file under 800 KB.',{exact:true}).waitFor();
     await page.getByLabel('Upload brand logo').setInputFiles({name:'fixture.webp',mimeType:'image/webp',buffer:Buffer.from('test fixture')});
@@ -253,6 +254,7 @@ async function run() {
     await click('Save Amazon setup');
     await page.getByText('Amazon setup saved.',{exact:true}).waitFor();
     const amazon = actions.find(([method,path])=>method==='PUT'&&path==='/api/reorder/amazon-setup')[2];
+    assert.equal(Object.hasOwn(amazon,'brandDisplayName'),false);
     assert.equal(amazon.sellingAccounts[0].sellerId,'F1234TEST');
     assert.equal(amazon.attributionReady,true);
     assert.equal(amazon.brbReady,true);

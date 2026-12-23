@@ -24,6 +24,8 @@ test('invites are scoped, single use, revocable and cannot grant Admin',async()=
     const old=(await team(1,'add')).members[0].id;
     await run('20261222011745_hommio_brand_invitation');
     await run('20261222023718_hommio_accept_email_invitation');
+    await db.exec(readFileSync('supabase/migrations/20261223081100_hommio_brand_display_name.sql','utf8').split('create or replace function public.hommio_brand_appearance')[0]);
+    await run('20261223081300_hommio_brand_display_name_workspaces');
     const emailAccept=t=>call("hommio_accept_email_invitation(repeat($1,64))",[t]);
     const invite=(actor,action,email=null,token='a',id=null)=>call('hommio_invitation(md5($1)::uuid,$2,$3,repeat($4,64),$5)',[String(actor),action,email,token,id]);
     assert.equal((await team(1)).members[0].id,old);
@@ -43,6 +45,10 @@ test('invites are scoped, single use, revocable and cannot grant Admin',async()=
     const grant=await emailAccept('b');
     assert.equal(await emailAccept('b'),null);
     assert.equal((await team(2,'open',grant.id)).id,1);
+    assert.equal((await team(2,'open',grant.id)).nickname,'Store 1');
+    assert.equal((await team(2)).workspaces[0].name,'Citrus');
+    await db.exec("update hommio_brand_setting set brand_name='Renamed Citrus' where customer_id=1");
+    assert.equal((await team(2)).workspaces[0].name,'Renamed Citrus');
     await db.exec('alter table auth.users add column encrypted_password text');
     await run('20261222024203_hommio_first_password_member');
     const needsPassword=email=>call('hommio_first_password_member($1)',[email]);
@@ -65,6 +71,7 @@ test('invites are scoped, single use, revocable and cannot grant Admin',async()=
     await invite(1,'resend',null,'f',expired.id);
     const only=await invite(5,'accept',null,'f');
     assert.equal((await team(5,'open',only.id)).id,1);
+    assert.equal((await team(5)).workspaces[0].name,'Renamed Citrus');
     assert.equal(await invite(5,'invite','staff@example.test'),null);
     assert.equal(await team(5,'remove',old),null);
     await team(1,'remove',only.id);

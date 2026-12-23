@@ -1,3 +1,4 @@
+import { readBrandDisplayName } from "../repositories/brand-identity.repo.js";
 import * as magnetRepo from "../repositories/magnet.repo.js";
 import * as brandParamRepo from "../repositories/magnet-brand-param.repo.js";
 
@@ -28,7 +29,7 @@ function normalizePreferredExperience(value: string | null | undefined): "dtc" |
  * so sample live demo /p/{sn} stays on FridgeChannel. Pass preferredExperience
  * (query ?experience=asin_plus) to select the sibling row.
  * Does not use reorder_fc_unit or /api/reorder/consumer.
- * brandLogo/brandName piggyback on the same brand_param read (no extra query / endpoint).
+ * The name is read from the card owner’s saved Brand identity.
  */
 export async function resolveFcExperience(
   snValue: string,
@@ -45,8 +46,11 @@ export async function resolveFcExperience(
   }
 
   const wanted = normalizePreferredExperience(preferredExperience);
-  const brandParam = await brandParamRepo.findMagnetBrandParamByMagnetId(magnet.id, wanted)
-    ?? await brandParamRepo.findMagnetBrandParamBySn(sn, wanted);
+  const [brandParam, brandName] = await Promise.all([
+    brandParamRepo.findMagnetBrandParamByMagnetId(magnet.id, wanted)
+      .then(row => row ?? brandParamRepo.findMagnetBrandParamBySn(sn, wanted)),
+    readBrandDisplayName(magnet.customer_id),
+  ]);
 
   // Missing brand param row: treat as DTC (legacy magnets).
   // Investor rows follow ?experience= (investor deck demos) and default to DTC on a real tap.
@@ -60,6 +64,6 @@ export async function resolveFcExperience(
     customerId: magnet.customer_id,
     magnetId: magnet.id,
     brandLogo: brandParam?.brand_logo ?? null,
-    brandName: brandParam?.brand_name ?? null,
+    brandName,
   };
 }

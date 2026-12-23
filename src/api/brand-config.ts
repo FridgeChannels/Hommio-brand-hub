@@ -1,3 +1,4 @@
+import { readBrandDisplayName } from "../repositories/brand-identity.repo.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readJsonBody, json, errorJson } from "./http.js";
 import {
@@ -73,9 +74,11 @@ export async function handleGetBrandConfig(
       return;
     }
     const customerId = configCustomerIdFor(current);
-    const config = view === "integrations"
-      ? await getIntegrationConfig(customerId) : await getBrandConfig(customerId);
-    json(res, 200, config);
+    const [config, actualBrandName] = await Promise.all([
+      view === "integrations" ? getIntegrationConfig(customerId) : getBrandConfig(customerId),
+      customerId === Number(current.customer.id) ? null : readBrandDisplayName(Number(current.customer.id)),
+    ]);
+    json(res, 200, actualBrandName ? { ...config, brandName: actualBrandName } : config);
   } catch (err) {
     const status = err instanceof AuthError ? err.statusCode : 500;
     errorJson(res, status, err instanceof Error ? err.message : "Failed to load config");

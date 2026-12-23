@@ -120,7 +120,7 @@
       timer = setTimeout(() => failure('This consumer build could not open the component preview.', !ready), 7000);
       const theme = api(channel, '/appearance', undefined, request.signal).then(result => result.appearance)
         .catch(() => ({ ...H.previewBrand(), ...config.appearance,
-          name: window.brandAccount?.customer?.nickname || config.appearance?.name || H.previewBrand().name }));
+          name: config.appearance?.name || H.savedBrandName() }));
       Promise.all([data, theme]).then(([result, brand]) => {
         if (!live() || current !== generation) return;
         loadedData = result;

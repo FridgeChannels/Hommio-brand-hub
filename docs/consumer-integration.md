@@ -696,3 +696,7 @@ R2 修订上述起读响应。店铺会话有效时并发起读、核对会员�
 More 预览通过原只读预览通道传递候选商品，不保存或计入业务统计。登记卡在可监测时向 /events 发送 product_tracking_ready。商品在前台至少半幅连续可见一秒发送 product_impression，每视图每位置一次。就绪和曝光失败用原事件 ID 重试一次。每次 recommendation_click 独立记录，quick_click 表示点击时该位置尚未达到曝光条件。placement 使用 banner 或 product_list。旧事件缺失标记时不推算点击时长。额外观察仍受原权限控制。
 
 DTC Settings → Tracking 对应 /brand/settings/activity-tracking。普通事件状态表示接口支持，实际覆盖看 Analytics。食谱起读与连续五秒阅读依赖消费者构建开关、服务及按店授权，独立于积分。上线先核对并应用 20261223093000_hommio_click_timing.sql，再更新后台和消费者。用获准登记卡验证快速点击、合格曝光、阅读与后台同期间结果。
+
+### 2026-12-23 · 双端品牌名称
+
+登记卡的 `brand` 和 `appearance.name`（如有）读取卡所属客户的 `hommio_brand_setting.brand_name`，DTC 与 Amazon 共用。未设置时 `brand` 为通用 Brand，`appearance.name` 缺省；消费者端有已配置的 `appearance.name` 时优先显示它，包括过渡期旧响应。设置保存后下一次请求及切页读新值。旧 FC、Amazon 发布磁贴和后台预览同样按已验证归属读取当前名称；账号昵称及店铺、商品来源名称不进入品牌展示字段。历史签署凭证保留当时快照。先应用四条品牌名称迁移，再部署 Brand Hub 与消费者应用。

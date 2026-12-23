@@ -1,3 +1,4 @@
+import { readBrandDisplayName } from "../repositories/brand-identity.repo.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { deleteSecret, shopifyAccessTokenRef } from "../clients/secrets.client.js";
@@ -327,7 +328,7 @@ export async function handleShopifyPublicConfirm(req: IncomingMessage, res: Serv
       }
       if (!posting) {
         claim.confirmation ??= { token: randomBytes(32).toString("base64url"), brandId: brand.id, userId: current.authUser.id };
-        return confirmationPage(res, claim, brand.nickname || brand.email || `Workspace ${brand.id}`, claim.confirmation.token);
+        return confirmationPage(res, claim, await readBrandDisplayName(Number(brand.id)), claim.confirmation.token);
       }
     }
     if (!claim.confirmation || (await formToken(req)) !== claim.confirmation.token) return send(res, 403, "Review the connection before confirming.");

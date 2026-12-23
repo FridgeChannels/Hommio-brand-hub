@@ -106,7 +106,7 @@ export async function handleComponentPreview(req: IncomingMessage, res: ServerRe
     if (route === path + "/appearance") {
       const { data, error } = await getSupabase().rpc("hommio_brand_appearance", { p_customer: scope.owner });
       if (error) throw error;
-      json(res, 200, { appearance: data ?? { name: customer.nickname } });
+      json(res, 200, { appearance: { ...data, name: data?.name || "Brand" } });
       return;
     }
     const result = route === path + "/quikr" ? await quikr(scope, url, payload) :

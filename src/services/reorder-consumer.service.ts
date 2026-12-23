@@ -1,3 +1,4 @@
+import { readBrandDisplayName } from "../repositories/brand-identity.repo.js";
 import * as amazonRepo from "../repositories/reorder-amazon.repo.js";
 import * as consumerRepo from "../repositories/reorder-consumer.repo.js";
 import * as discountRepo from "../repositories/reorder-discount.repo.js";
@@ -39,10 +40,11 @@ function normalizeSelectedIds(value: unknown): string[] | null {
 async function loadBatchExperience(customerId: number, batchId: string, selectedValue?: unknown) {
   const batch = await fulfillmentRepo.findBatch(customerId, batchId);
   if (!batch) return null;
-  const [product, brand, discounts] = await Promise.all([
+  const [product, brand, discounts, brandName] = await Promise.all([
     productRepo.findProductVersion(customerId, batch.product_version_id),
     amazonRepo.getBrandSettings(customerId),
     listReorderDiscounts(customerId, { revealGroupCodes: true }),
+    readBrandDisplayName(customerId),
   ]);
   const account = product
     ? await amazonRepo.findSellingAccount(customerId, product.selling_account_id)
@@ -92,7 +94,7 @@ async function loadBatchExperience(customerId: number, batchId: string, selected
     isFeatured: Boolean(discount.products.find((candidate) => candidate.id === batch.product_version_id)?.isFeatured),
   }));
   const input: ConsumerExperienceInput = {
-    brand: brand ? { name: brand.brand_display_name, logoUrl: brand.brand_logo_url } : null,
+    brand: brand ? { name: brandName, logoUrl: brand.brand_logo_url } : null,
     account: account ? {
       id: account.id,
       label: account.label,
@@ -237,13 +239,13 @@ async function buildExperienceFromBrandParam(
   fcId: string,
   brandParam: MagnetBrandParamRow,
   survey: ConsumerSurveyInput | null,
+  brandName: string,
 ) {
   // ASIN URLs live in amazon_*; store_website/website stay DTC Shopify / brand site.
   const productUrl = brandParamRepo.resolveAsinProductUrl(brandParam);
   const storeUrl = brandParamRepo.resolveAsinStorefrontUrl(brandParam);
   const productName = String(brandParam.product_name ?? "").trim();
   const imageUrl = String(brandParam.product_image_url ?? "").trim() || null;
-  const brandName = String(brandParam.brand_name ?? "").trim() || "Brand";
   const offerAvailable = /^https:\/\//i.test(productUrl);
   const productAsin = String(brandParam.discount_asin ?? "").trim().toUpperCase()
     || extractAsinFromAmazonUrl(productUrl);
@@ -305,10 +307,12 @@ export async function resolvePublishedReorderExperience(fcIdValue: string) {
     const byMagnetId = await brandParamRepo.findMagnetBrandParamByMagnetId(magnet.id, "asin_plus");
     const brandParam = byMagnetId ?? bySn;
     if (brandParamRepo.hasAsinPlusBrandParamContent(brandParam)) {
-      const survey = speculativeSurvey && speculativeSurvey.campaignId === brandParam!.asin_survey_campaign_id
-        ? await speculativeSurvey.promise
-        : await resolveBrandParamSurvey(brandParam!, fcId, magnet.customer_id);
-      return buildExperienceFromBrandParam(fcId, brandParam!, survey);
+      const [survey, brandName] = await Promise.all([
+        speculativeSurvey && speculativeSurvey.campaignId === brandParam!.asin_survey_campaign_id
+          ? speculativeSurvey.promise : resolveBrandParamSurvey(brandParam!, fcId, magnet.customer_id),
+        readBrandDisplayName(magnet.customer_id),
+      ]);
+      return buildExperienceFromBrandParam(fcId, brandParam!, survey, brandName);
     }
   }
 
@@ -325,10 +329,11 @@ export async function resolvePublishedReorderExperience(fcIdValue: string) {
     return { state: "invalid_fc", fcId, fallback: snapshot.fallback };
   }
   if (!snapshot.product?.sellerOfferAvailable) {
+    const brand = { ...snapshot.brand, name: await readBrandDisplayName(unit.customer_id), logoUrl: snapshot.brand?.logoUrl ?? null };
     return {
       state: "product_unavailable",
       fcId,
-      brand: snapshot.brand,
+      brand,
       product: snapshot.product,
       amazon: snapshot.amazon,
       primaryCta: null,
@@ -339,7 +344,10 @@ export async function resolvePublishedReorderExperience(fcIdValue: string) {
       survey: null,
     };
   }
-  const liveDiscounts = await listReorderDiscounts(unit.customer_id, { revealGroupCodes: true });
+  const [liveDiscounts, brandName] = await Promise.all([
+    listReorderDiscounts(unit.customer_id, { revealGroupCodes: true }),
+    readBrandDisplayName(unit.customer_id),
+  ]);
   const resolvedDiscounts = [];
   for (const live of liveDiscounts) {
     const matchedAsins = live.products.map((product) => product.asin).filter(Boolean) as string[];
@@ -395,7 +403,7 @@ export async function resolvePublishedReorderExperience(fcIdValue: string) {
     state: snapshot.product?.sellerOfferAvailable ? "ready" : "product_unavailable",
     source: "reorder_publication" as const,
     fcId,
-    brand: snapshot.brand,
+    brand: { ...snapshot.brand, name: brandName, logoUrl: snapshot.brand?.logoUrl ?? null },
     product: snapshot.product,
     amazon: snapshot.amazon,
     primaryCta: snapshot.product?.sellerOfferAvailable ? snapshot.product.attributionUrl : null,

@@ -63,7 +63,7 @@ it("binds the DTC read-only session to its assigned workspace and rechecks revoc
  const current=await getCurrentCustomer(...request());
  expect(current).not.toBeNull();
  expect(workspaceAccount(current!)).toMatchObject({
-  authUser:actor,customer:{id:824,auth_user_id:actor.id,email:actor.email,nickname:"Brand A"},
+  authUser:actor,customer:{id:824,auth_user_id:actor.id,email:actor.email,nickname:"Internal member"},
   access:{configCustomerId:824,canWriteConfig:false,canWriteBrandInfo:false},
  });
  expect(scope).toHaveBeenCalledWith("hommio_brand_readonly_member","member_customer_id",829);
@@ -76,7 +76,7 @@ it("binds the DTC read-only session to its assigned workspace and rechecks revoc
 
 it("checks the selected membership on every request, skips personal preloads and fails closed after removal", async () => {
   const id = "12717121-3444-4345-8345-988836126633";
-  const account = {id: 7, auth_user_id:"teammate", status:1, email:"person@example.test"} as CustomerRecord;
+  const account = {id: 7, auth_user_id:"teammate", status:1, email:"person@example.test",nickname:"Teammate nickname"} as CustomerRecord;
   const rpc = vi.fn().mockResolvedValue({data:{id:91,nickname:"Team store",product_line:"dtc"}});
   Object.assign(db,{rpc});
   auth.getSession.mockResolvedValue({data:{session:null}});
@@ -88,7 +88,7 @@ it("checks the selected membership on every request, skips personal preloads and
   };
   rememberLoginCustomer(account);
   const current = await resolve("91");
-  expect(current?.customer).toMatchObject({status:5, id:91, email:account.email});
+  expect(current?.customer).toMatchObject({status:5, id:91, email:account.email,nickname:"Teammate nickname"});
   expect(rpc).toHaveBeenCalledWith("hommio_brand_team", {p_actor:"teammate",p_membership:id,p_action:"open",p_email:null});
   rememberLoginCustomer(account);
   expect(await resolve("7")).toBeNull();

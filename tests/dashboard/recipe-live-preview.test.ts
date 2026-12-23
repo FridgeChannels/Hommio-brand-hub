@@ -4,7 +4,8 @@ import { expect, it, vi } from "vitest";
 import { handleAdminRecipesApi } from "../../src/api/admin-recipes.js";
 import { handleConsumerCards } from "../../src/api/consumer-cards.js";
 
-const mocks = vi.hoisted(() => ({ customer: vi.fn(), db: vi.fn() }));
+const mocks = vi.hoisted(() => ({ customer: vi.fn(), db: vi.fn(), brandName: vi.fn(async () => "Configured brand") }));
+vi.mock("../../src/repositories/brand-identity.repo.js", () => ({ readBrandDisplayName: mocks.brandName }));
 vi.mock("../../src/api/tenant-context.js", () => ({ getRequestCustomerId: mocks.customer, assertRequestCanWriteConfig: vi.fn() }));
 vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: mocks.db }));
 
@@ -45,14 +46,17 @@ it("serves a saved draft in the consumer recipe route only for the signed-in bra
   mocks.customer.mockImplementation(async (req: IncomingMessage) => Number(req.headers["x-test-customer"]));
   mocks.db.mockReturnValue({ rpc });
 
-  const preview = await create({ channel: "amazon", id: recipeId }, "amazon");
+  const preview = await create({ channel: "amazon", id: recipeId, brand: "Account nickname" }, "amazon");
   expect(preview).toMatchObject({ status: 200, payload: { recipeId } });
   const sn = preview.payload.sn;
   expect(rpc).toHaveBeenCalledExactlyOnceWith("hommio_recipe_library", { p_customer: 824, p_channel: "amazon", p_admin: true });
-  expect(await read(sn, "")).toMatchObject({ status: 200, payload: { sn, channel: "amazon", banners: [], products: [] } });
+  expect(await read(sn, "")).toMatchObject({ status: 200, payload: { sn, brand: "Configured brand", channel: "amazon", banners: [], products: [] } });
   expect(await read(sn, "/shopping?view=list")).toMatchObject({ status: 200, payload: {
-    sn, brand: "Brand", channel: "amazon", items: [], recipes: [{ ...savedRecipe, enabled: true }],
+    sn, brand: "Configured brand", channel: "amazon", items: [], recipes: [{ ...savedRecipe, enabled: true }],
   } });
+  mocks.brandName.mockResolvedValueOnce("Renamed brand");
+  expect(await read(sn, "/shopping")).toMatchObject({ status: 200, payload: { brand: "Renamed brand" } });
+  expect(mocks.brandName).toHaveBeenCalledWith(824);
   expect((await read(sn, "/shopping", 999)).status).toBe(404);
   expect((await read(sn, "/shopping", 824, "POST")).status).toBe(403);
   expect(rpc).toHaveBeenCalledTimes(1);

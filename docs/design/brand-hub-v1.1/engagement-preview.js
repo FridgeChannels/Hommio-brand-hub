@@ -8,7 +8,7 @@
   const hosted = new URL(document.baseURI).pathname === '/brand-ui-assets/';
   const contexts = new Map();
   let state;
-  const brandName = () => window.brandAccount?.customer?.nickname || H.previewBrand?.()?.name || 'Brand';
+  const brandName = () => hosted ? H.savedBrandName() : H.previewBrand?.()?.name || 'Brand';
 
   H.previewPath = (query = {}) => {
     const params = new URLSearchParams(query);
@@ -95,16 +95,18 @@
     Object.assign(active, { controller, payload, pending: true, result: null, error: '' });
     paint(document.querySelector('[data-ep-result]'));
     try {
+      const identity = hosted && !payload.appearance ? H.readBrandIdentity().catch(()=>null) : null;
       let result;
       if (payload.open) result = await payload.open(controller.signal);
       else if (payload.document !== undefined) result = { document: payload.document, survey: payload.survey, appearance: payload.appearance };
       else {
-        const data = await request(endpoint + '/experience-preview?view=live', { brand: brandName(), ...payload, appearance: undefined }, controller.signal);
+        const data = await request(endpoint + '/experience-preview?view=live', { ...payload, appearance: undefined }, controller.signal);
         result = { path: data.path, origin: data.origin, appearance: payload.appearance };
       }
       if (result.document === undefined && (!result.path || !H.consumerUrl(result.path, result.origin))) {
         throw new Error('The consumer app is unavailable in this workspace.');
       }
+      if (identity && !result.appearance) await identity;
       if (state === active && !controller.signal.aborted) active.result = result;
     } catch (error) {
       if (state === active && !controller.signal.aborted) active.error = error.message;
@@ -148,7 +150,7 @@
       void open({ open: async signal => {
         const channel = H.channel();
         const { sn, recipeId, origin } = await request('/api/admin/recipes?view=published&scope=preview',
-          { id, channel, brand: brandName() }, signal, window.takeInitialRecipePreview?.(id, channel));
+          { id, channel }, signal, window.takeInitialRecipePreview?.(id, channel));
         if (!sn || !recipeId) throw new Error('This recipe is unavailable for preview.');
         return { path: '/p/' + encodeURIComponent(sn) + '/shopping/recipes/' + encodeURIComponent(recipeId), origin, label: 'Saved recipe' };
       } });

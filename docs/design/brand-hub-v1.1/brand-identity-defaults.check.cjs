@@ -46,10 +46,21 @@ const {chromium}=require('playwright');
     const batchId='10147058-f20d-499a-8ee7-1a5cbc28f81d';
     await page.route('**/api/admin/orders?*',r=>r.fulfill({json:{orders:[{id:'156',stage:'ready_to_ship'}]}}));
     await page.route('**/api/admin/batches?*',r=>r.fulfill({json:{defaultCapacity:1000,orders:[{id:'156',boxes:[{id:batchId,sns:['QA-CARD']}]}]}}));
+    // Default Preview now opens a registered, non-shipped test card.
+    const previewSn='BRAND-NAME-QA';
+    await page.route('**/api/admin/component-preview/quikr-card?*',r=>r.fulfill({json:{sn:previewSn}}));
+    await context.route('http://127.0.0.1:5173/api/consumer/cards/'+previewSn+'**',r=>{
+      const path=new URL(r.request().url()).pathname;
+      if(path.endsWith('/events'))return r.fulfill({status:204,body:''});
+      if(path.endsWith('/me'))return r.fulfill({json:{connected:false,canConnect:false}});
+      const identity={sn:previewSn,brand:brand.brandName,appearance:{name:brand.brandName},channel:'dtc',communityAvailable:true};
+      if(path.endsWith('/records'))return r.fulfill({json:{...identity,points:0,coupons:[],offers:[]}});
+      return r.fulfill({json:{...identity,banners:[],products:[]}});
+    });
     await page.route('**/api/admin/profile-preview**',r=>{
       if(new URL(r.request().url()).pathname.endsWith('/options'))return r.fulfill({json:{batches:[],drafts:[],filters:[]}});
       return r.fulfill({json:{session:'PREVIEW-HUB-00000000-0000-4000-8000-000000000001',at:new Date().toISOString(),expiresAt:Date.now()+60_000,
-        published:{home:{brand:'Published brand',channel:'dtc',banners:[],products:[]},placements:[]}}});
+        published:{home:{brand:brand.brandName,appearance:{name:brand.brandName},channel:'dtc',banners:[],products:[]},placements:[]}}});
     });
     let walletRequests=0, websiteColorRequests=0;
     page.on('request',r=>{
@@ -83,7 +94,7 @@ const {chromium}=require('playwright');
     await checkSidebarLogo(fallback);
     assert.equal(logoReadCount,1,'the shell and Brand identity share one read');
     await assertHiddenSettings();
-    assert.equal(await name.inputValue(),'Tuft Fixture');
+    assert.equal(await name.inputValue(),'','an account nickname does not prefill an unset brand name');
     const logoRow=page.getByRole('group',{name:'Brand logo',exact:true});
     const uploadLogo=page.getByRole('button',{name:'Upload logo',exact:true});
     const replaceLogo=page.getByRole('button',{name:'Replace logo',exact:true});
@@ -162,7 +173,7 @@ const {chromium}=require('playwright');
     await name.fill('Unsaved preview name');
     await nav.getByRole('link',{name:'Preview',exact:true}).click();
     const preview=page.frameLocator('iframe[title="Consumer For You"]');
-    await preview.getByText('More Published brand',{exact:true}).waitFor();
+    await preview.getByText('More Shared QA identity',{exact:true}).waitFor();
     assert.equal(await preview.getByText('More Unsaved preview name',{exact:true}).count(),0);
     assert.equal(await preview.locator('.registered-brand-logo').count(),0);
     assert.equal(brand.brandName,'Shared QA identity');
