@@ -13,7 +13,7 @@ test('authorized recipe views pair once per start, batch additions and actual po
  create table hi.scope(customer_id bigint,scope_id uuid,channel text);
  create function hi.p0a_store_on(bigint,uuid,text) returns boolean language sql as $$select true$$;
  create table hi.p0a_readable_action(customer_id bigint,channel text,environment text,scope_id uuid,primary_subject uuid,action_id uuid,event_name text,occurred_at timestamptz,properties jsonb);
- create table hommio_recipe(id uuid,customer_id bigint,owner text,title text);
+ create table hommio_recipe(id uuid primary key,customer_id bigint,owner text,title text);
  create table hommio_recipe_channel(customer_id bigint,channel text,recipe_id uuid,enabled boolean);
  create function hommio_card_context(text) returns table(customer_id bigint,channel text) language sql as $$select 1::bigint,'dtc'::text$$;
  create table hommio_list_operation(customer_id bigint,sn text,operation_id uuid,created_at timestamptz,request jsonb);
@@ -47,4 +47,59 @@ test('authorized recipe views pair once per start, batch additions and actual po
  await db.exec(`insert into hommio_event values(1,'dtc','REAL','complete_recipe',now(),'{"recipe_id":"${recipe}","points_awarded":15}')`);
  const mixed=(await report()).rows[0];
  assert.equal(mixed.points,15);assert.equal(mixed.missing,1);assert.equal(mixed.rewards,2);
+ await db.exec(`
+ create table hommio_brand_setting(customer_id bigint primary key);
+ create table hommio_card(customer_id bigint,sn text,preview_channel text,primary key(customer_id,sn));
+ create table hi.control(customer_id bigint,channel text,placement text,feature text,effective_at timestamptz default now());
+ create table hi.subject(customer_id bigint,channel text,sn text,kind text,id uuid);
+ create table hi.route(customer_id bigint,channel text,sn text,slot text);
+ create or replace function hommio_card_context(text) returns table(customer_id bigint,channel text) language sql as $$
+   select 1::bigint,case when $1='AMAZON' then 'amazon' else 'dtc' end $$;
+ insert into hommio_card values(1,'REAL',null),(1,'OTHER',null),(1,'AMAZON',null),(1,'PREVIEW','dtc');
+ insert into hommio_brand_setting values(1);
+ `);
+ await db.exec(readFileSync('supabase/migrations/20261223122311_hommio_dtc_recipe_observation.sql','utf8'));
+ const record=async(sn,start=null,id=view)=> (await db.query(
+  'select hommio_dtc_recipe_observe($1,$2,$3,$4) as r',[sn,recipe,id,start])).rows[0].r;
+ assert.equal((await report()).tracking,true);
+ assert.deepEqual(await record('PREVIEW'),{});
+ assert.deepEqual(await record('AMAZON'),{});
+ assert.deepEqual(await record('UNKNOWN'),{});
+ assert.deepEqual(await record('REAL'),{eventId:view});
+ assert.deepEqual(await record('REAL'),{eventId:view});
+ assert.deepEqual(await record('OTHER',view),{});
+ await record('REAL',view);
+ assert.equal((await report()).rows[0].reads,0);
+ await db.exec("update hommio_recipe_view set opened_at=now()-interval '8 seconds'");
+ await record('REAL',view);
+ await record('REAL',view);
+ const totals=(await report()).rows[0];
+ assert.deepEqual([totals.views,totals.reads,totals.rewards],[1,1,2]);
+ await db.exec("update hommio_brand_setting set dtc_recipe_tracking=false");
+ assert.deepEqual(await record('REAL',null,recipe),{});
+ assert.equal((await report()).tracking,false);
+ await db.exec("delete from hommio_brand_setting");
+ assert.equal((await report()).tracking,true);
+ await db.exec("update hommio_recipe_channel set enabled=false");
+ assert.deepEqual(await record('REAL',null,recipe),{});
+ await db.exec("update hommio_recipe_channel set enabled=true;insert into hi.control values(1,'dtc','registered_card','p0a')");
+ assert.equal((await report()).tracking,false);
+ // An existing pilot keeps its live permission and reports through the original fact stream.
+ await db.exec(`insert into hi.scope values(1,'${view}','dtc');
+ insert into hi.subject values(1,'dtc','REAL','card','${recipe}');
+ create function public.hommio_p0a_observe(k bigint,sn text,sc uuid,env text,action uuid,name text,stamp timestamptz,props jsonb)
+ returns jsonb language plpgsql as $$
+ begin
+  insert into hi.p0a_readable_action values(k,'dtc',env,'${view}','${recipe}',action,name,stamp,props);
+  return jsonb_build_object('eventId',action);
+ end $$;`);
+ assert.equal((await report()).tracking,true);
+ assert.deepEqual(await record('REAL',null,recipe),{eventId:recipe});
+ await record('REAL',null,recipe);
+ await db.exec("update hi.p0a_readable_action set occurred_at=now()-interval '7 seconds'");
+ await record('REAL',recipe,recipe);
+ await record('REAL',recipe,recipe);
+ assert.equal((await db.query('select count(*)::int as n from hi.p0a_readable_action')).rows[0].n,2);
+ const combined=(await report()).rows[0];
+ assert.deepEqual([combined.views,combined.reads,combined.rewards],[2,2,2]);
 });

@@ -715,3 +715,5 @@ DTC Settings → Tracking 对应 /brand/settings/activity-tracking。普通事�
 2026-12-23 · 登记卡 Toki 问卷。提交成功的 state 保持 completed。reward 为 credited 时 points 是已确认金额；pending 表示正在核对，denied 表示明确拒绝，none 表示本会话无可展示奖励。消费者用原问卷 surveyId 和只含该提交 operationId 的 operations 调用同卡 POST reward-status，只读核对；确认后重新读取钱包。零奖励问卷可省略 reward。后台采集授权和报表期间继续决定食谱阅读数的可见性。
 
 2026-12-23 · 消费者失败提示。卡片请求的错误正文、HTTP 状态和第三方诊断只供内部排查。消费者端根据已识别的业务结果选用固定文案，未知错误使用当前操作的恢复提示。提交失败保留当前问卷的输入；提交成功与积分到账分别呈现。待确认时即使响应带有面额也仅显示已交卷，收到该次操作的实发回执后再显示积分。购物清单只自动重试读取，领券与问卷写入由消费者选择是否重试。旧磁贴登录和解绑回跳仅携带已知的消费者提示。
+
+2026-12-23 · 正式 DTC 食谱默认统计。正式 DTC 的 shopping（含 view=list）可返回 recipeObservation=true。食谱详情可见时 POST recipe-observation，传 recipeId、viewId。持续可见五秒用相同 viewId、返回的 startEventId 确认，临时失败仅以原标识重试一次。品牌按卡的正式渠道归属统计。

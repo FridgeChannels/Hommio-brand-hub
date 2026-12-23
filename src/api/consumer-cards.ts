@@ -340,6 +340,7 @@ export async function handleConsumerCards(
           return true;
         }
         if (data.channel === "dtc") {
+          if (intelligenceEnvironment() === "live") data.recipeObservation = true;
           const context = data.communityAvailable === undefined || localQuikrTraceEnabled() ? await cardContext(sn) : null;
           if (data.communityAvailable === undefined) data.communityAvailable = context
             ? await readCommunityAvailability(context.customer_id, context.channel) : null;
@@ -569,14 +570,14 @@ export async function handleConsumerCards(
       json(res, 200, { ...wallet, coupons, loyalty, pointAccount: walletRead?.pointAccount, outboundPolicy: 1, shopUrl, communityAvailable: await communityAvailability });
     }
     else if (action === "recipe-observation") {
-      if (!localCommerceEnabled(card)) { errorJson(res,404,"Not found."); return true; }
+      if (card.channel !== "dtc" || (!localCommerceEnabled(card) && intelligenceEnvironment() !== "live")) { json(res,200,{}); return true; }
       const value=await body(req);
       const validId=(id:unknown) => typeof id==="string" && uuid.test(id);
       if (!validId(value.recipeId) || !validId(value.viewId) ||
           (value.startEventId !== undefined && !validId(value.startEventId))) {
         errorJson(res,400,"Invalid recipe observation."); return true;
       }
-      const {data,error}=await getSupabase().rpc("hommio_demo_recipe_observe",{
+      const {data,error}=await getSupabase().rpc(localCommerceEnabled(card) ? "hommio_demo_recipe_observe" : "hommio_dtc_recipe_observe",{
         p_sn:sn,p_recipe:value.recipeId,p_view:value.viewId,p_start:value.startEventId ?? null,
       });
       if(error) throw error;
@@ -885,7 +886,7 @@ export async function handleConsumerCards(
         ...list,
         ...(reward && {reward}),
         ...(card.toki && {rewardsProvider:"toki"}),
-        ...(localCommerceEnabled(card) && {recipeObservation:true}),
+        ...((localCommerceEnabled(card) || (card.channel === "dtc" && intelligenceEnvironment() === "live")) && {recipeObservation:true}),
         ...(recipes && { recipes: recipes.map(recipe => ({
           ...recipe,
           imageUrl: cardMediaUrl(recipe.imageUrl),
