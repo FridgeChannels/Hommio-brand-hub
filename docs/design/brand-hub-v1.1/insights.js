@@ -403,21 +403,13 @@
       views.points_issued.unit='pts';
       views.points_issued.note=issued.note;
     }
-    const impressions=Number(readings.find(reading=>reading.key==='product_impressions')?.display);
+    const impressions=Number(exposure?.display);
     const clicks=Number(readings.find(reading=>reading.key==='recommendation_clicks')?.display);
-    if(impressions>0 && Number.isFinite(clicks))views.recommendation_clicks.note=ratioText(clicks,impressions)+' recommendation CTR';
-    if(productTracking && exposure && views.recommendation_clicks){
-      const {coverage,quickClicks}=productTracking;
-      if(coverage==='unavailable'){
-        views.product_impressions={status:'Tracking unavailable',note:'No visibility measurement was confirmed for this period.'};
-      } else {
-        views.product_impressions.note=coverage==='partial'
-          ? 'Partial data. Some clicks have no confirmed impression. Only recorded impressions are shown.'
-          : 'At least half of the product was visible for one continuous second.';
-      }
-      const early=quickClicks ? count(quickClicks)+' quick click'+(quickClicks===1?'':'s')+' before a qualifying impression.' : '';
-      const ctr=impressions>0 && coverage==='active' ? ratioText(clicks,impressions)+' recommendation CTR' : 'CTR —';
-      views.recommendation_clicks.note=[ctr,early].filter(Boolean).join(' · ');
+    const reliable=!productTracking || productTracking.coverage==='active';
+    if(exposure && !reliable && !(impressions>0))views.product_impressions={value:'—'};
+    if(views.recommendation_clicks){
+      if(reliable && impressions>0 && Number.isFinite(clicks))views.recommendation_clicks.note=ratioText(clicks,impressions)+' recommendation CTR';
+      else if(productTracking)views.recommendation_clicks.note='CTR —';
     }
     return views;
   }
@@ -652,57 +644,6 @@
       '<span role="status">'+(refreshed?'Last refreshed '+h(time.formatDisplay(refreshed)):'')+'</span></div></div>';
   }
   const accountGuidance='<div data-account-guidance hidden></div>';
-  const trackingPath='/brand/settings/activity-tracking';
-  const trackingUrl='/api/admin/dashboard-metrics?view=live-overview&channel=dtc&scope=tracking';
-  H.page(trackingPath,()=>H.head({title:'Tracking',crumb:'Settings'})+
-    '<section class="panel" aria-label="Tracking status"><div class="panel-body stack" data-tracking-status>'+
-    '<p role="status">Checking tracking status…</p></div></section>');
-
-  async function loadTracking(){
-    const root=document.querySelector('[data-tracking-status]');
-    if(!root||!H.allowed(trackingPath))return;
-    root.innerHTML='<p role="status">Checking tracking status…</p>';
-    try{
-      const data=await readAnalytics(trackingUrl);
-      if(!root.isConnected)return;
-      const active=data.recipeEngagement?.tracking;
-      if(typeof active!=='boolean')throw Error();
-      const events=data.registeredEvents||{};
-      const rows=[
-        ['Card opens','Opens of registered cards.',events.open_card],
-        ['Product impressions','At least 50% visible for one continuous second.',events.product_impression],
-        ['Recommendation clicks','Includes clicks before a product qualifies for an impression.',events.recommendation_click],
-        ['Recipe views','Opens of published recipes.',active],
-        ['Recipe reading time','Reads lasting at least five consecutive seconds in the foreground.',active],
-      ];
-      const reason=data.reason==='service'?'Recipe tracking is unavailable in this environment.':
-        'This store does not have active permission for recipe tracking.';
-      root.innerHTML='<div><h2>Registered cards</h2><p class="muted">Active means the service accepts these events. Coverage can vary by visit.</p></div>'+
-        '<ul class="tracking-rows">'+rows.map(([label,detail,on])=>'<li><div><strong>'+label+'</strong><p>'+detail+'</p></div>'+
-          H.badge(on===true?'Active':on===false?'Inactive':'Unknown',on?'green':'warning')+'</li>').join('')+'</ul>'+
-        (!active?'<div class="ui-notice warning"><p>'+reason+' Tracking starts automatically when the service and store authorization are active.</p>'+
-          H.button('Contact support','tracking-contact')+'</div>':'')+
-        '<p class="muted">Recipe tracking is independent of loyalty rewards. Changing your points rules will not turn tracking on or off.</p>'+
-        '<div>'+H.button('Refresh','tracking-refresh')+'</div>';
-    }catch{
-      root.innerHTML='<div class="ui-notice error" role="alert">Couldn’t check tracking status. '+H.button('Try again','tracking-refresh')+'</div>';
-    }
-  }
-  H.afterRender?.(({path})=>{if(path===trackingPath)void loadTracking();});
-  H.action('tracking-refresh',loadTracking);
-  H.action('tracking-contact',()=>{
-    const brand=window.brandAccount?.customer?.nickname||'my store';
-    H.dialog('Contact support','<p>Send this request to your HOMMIO representative through your usual support channel.</p>'+
-      '<p class="ui-notice" data-tracking-request>Please check DTC recipe tracking for '+h(brand)+
-      ' and enable views and qualified reads once the store is authorized.</p>',
-      H.button('Close','shell-close')+H.button('Copy request','tracking-copy',{variant:'primary'}));
-  });
-  H.action('tracking-copy',async el=>{
-    const request=document.querySelector('[data-tracking-request]');
-    try {await navigator.clipboard.writeText(request.textContent);el.textContent='Copied';}
-    catch {window.getSelection().selectAllChildren(request);H.toast('Select Copy to copy the request.');}
-  });
-
   function recipePanel(data) {
     if(channel()!=='dtc' || data===undefined)return '';
     const start='<section class="in-metric-board" aria-label="Recipe engagement"><h2>Recipe engagement</h2>';
@@ -719,7 +660,7 @@
       '<article class="panel in-metric-card"><div class="in-metric-heading"><h3>'+label+'</h3></div>'+
       '<div class="in-metric-value"><strong>'+value+'</strong></div></article>').join('')+'</div>';
     const columns=[
-      ['Recipe','Published recipe title.',false],['Views','Recipe detail views with tracking enabled.',true],
+      ['Recipe','Published recipe title.',false],['Views','Number of times a recipe was opened.',true],
       ['5s reads','Views with five consecutive seconds in the foreground.',true],
       ['Read rate','Qualified reads divided by views.',true],['Add to list','Saved batches with new ingredients from this recipe.',true],
       ['Rewards','Confirmed reading rewards, excluding shopping list points.',true],
@@ -728,11 +669,7 @@
       r.title,tracking?r.views:null,tracking?r.reads:null,
       tracking&&r.views?{value:percent(r.reads,r.views),sort:r.reads/r.views}:null,
       r.adds,r.rewards,r.missing?{value:r.points==null?'Pending':count(r.points)+' verified',sort:r.points}:r.points]));
-    const note=tracking?'Read rate counts views lasting at least 5 seconds. Repeat reads count even when no points are earned.':
-      'Recipe view tracking is off. Views and reading time are unavailable.';
-    const guidance=tracking?'<p class="in-report-info">'+note+'</p>':
-      '<div class="ui-notice warning"><p>'+note+'</p>'+(H.allowed(trackingPath)?
-        H.link('View tracking settings',trackingPath):'Ask your brand administrator to check tracking settings.')+'</div>';
+    const guidance=tracking?'<p class="in-report-info">Read rate counts views lasting at least 5 seconds. Repeat reads count even when no points are earned.</p>':'';
     return start+grid+guidance+
       (rows.length?table:'<p>No recipes in this period.</p>')+'</section>';
   }

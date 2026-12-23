@@ -50,7 +50,7 @@
     ['Orders & Batches','orders',[['Orders','orders'],['Batches','magnets/batches']]],
     ['Campaigns','magnets',[[campaignsLabel,'magnets/campaigns'],['Survey','resources/surveys']]],
     ['Resources','resources',[['Products','resources/products'],['Coupons','resources/rewards'],['Quikr','resources/quikr'],[communityLabel,'resources/community'],['Points','resources/points'],['Membership','resources/membership'],['Recipes','resources/recipes']]],
-    ['Settings','settings',[['Brand identity','settings/identity'],['For You','settings/for-you'],['Preview','settings/preview'],['Integrations','settings/integrations'],['Tracking','settings/activity-tracking','dtc'],['Account','settings/account']]]
+    ['Settings','settings',[['Brand identity','settings/identity'],['For You','settings/for-you'],['Preview','settings/preview'],['Integrations','settings/integrations'],['Account','settings/account']]]
   ];
   const routes=new Map(), actions=new Map(), hooks=[];
   const memory=new Map();
@@ -130,7 +130,6 @@
   function allowed(path){
     if(/^\/brand\/help-center(?:\/|$)/.test(path))return currentChannel==='dtc';
     if(window.brandAccount?.access?.role==='Member' && /^\/brand\/(setup-status|settings\/(identity|integrations|tracking))(\/|$)/.test(path))return false;
-    if(path==='/brand/settings/activity-tracking')return hostedWorkspace&&currentChannel==='dtc'&&window.brandAccount?.access?.role!=='Member';
     if(path==='/brand/settings/for-you')return hostedWorkspace&&currentChannel==='dtc';
     return currentChannel!=='amazon'||!['/brand/resources/points','/brand/resources/membership','/brand/resources/segments'].some(p=>p===path||path.startsWith(p+'/'));
   }
@@ -933,7 +932,7 @@
     const active=document.activeElement;
     const menuFocus=active?.closest('.hub-actions')?.querySelector('[data-do="shell-actions"]');
     Object.assign(ctx,readLocation());
-    if(ctx.path==='/brand/dashboard'){
+    if(ctx.path==='/brand/dashboard'||ctx.path==='/brand/settings/activity-tracking'){
       history.replaceState(history.state,'',href(baseRoute+'?'+ctx.query));
       Object.assign(ctx,readLocation());
     }

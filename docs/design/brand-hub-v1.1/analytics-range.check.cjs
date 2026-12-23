@@ -225,7 +225,9 @@ test('Recipe engagement separates reads, additions, confirmed awards and unavail
   await page.evaluate(()=>document.body.style.zoom=1);
   state.extra.recipeEngagement.tracking=false;
   await button('Refresh').click();
-  await panel.getByText(/tracking is off/i).waitFor();
+  await panel.locator('.in-metric-value strong').first().filter({hasText:'—'}).waitFor();
+  assert.doesNotMatch(await panel.innerText(),/tracking|administrator|support/i);
+  assert.equal(await page.getByRole('link',{name:'Tracking',exact:true}).count(),0);
   assert.doesNotMatch(await row.innerText(),/66\.7%/);
   console.log('Direct recipe row paint',direct);
 });

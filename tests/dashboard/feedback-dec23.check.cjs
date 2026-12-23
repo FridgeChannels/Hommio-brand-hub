@@ -15,9 +15,10 @@ async function setup(t){
   const errors=[];
   page.on('pageerror',e=>errors.push(e.stack));
   t.after(()=>assert.deepEqual(errors,[]));
-  const html=fs.readFileSync('docs/design/brand-hub-v1.1/index.html','utf8').replace('<head>','<head><base href="/brand-ui-assets/"><meta name="hommio-consumer-origin" content="http://127.0.0.1:5173"><script type="application/json" id="brand-account">'+JSON.stringify(account)+'</script>');
+  const html=fs.readFileSync('docs/design/brand-hub-v1.1/index.html','utf8')
+    .replace('<!-- first business read -->',()=>'<script>'+fs.readFileSync('docs/design/brand-hub-v1.1/first-resource-read.js','utf8')+'</script>').replace('<head>','<head><base href="/brand-ui-assets/"><meta name="hommio-consumer-origin" content="http://127.0.0.1:5173"><script type="application/json" id="brand-account">'+JSON.stringify(account)+'</script>');
   await page.route(origin+'/brand/**',r=>r.fulfill({contentType:'text/html',body:html}));
-  const state={writes:[],saved:options[0].id,tracking:false};
+  const state={writes:[],saved:options[0].id,tracking:false,coverage:"partial",impressions:null};
   await page.route(origin+'/api/**',r=>{
     const req=r.request(),url=new URL(req.url()),q=url.searchParams;
     const send=json=>r.fulfill({json});
@@ -31,7 +32,7 @@ async function setup(t){
         return send({connected:true,selectedId:state.saved,revision:null,collections:options,options});
       case '/api/admin/profile-preview':return send({session:'PREVIEW-HUB-'+crypto.randomUUID().toUpperCase(),at:new Date().toISOString(),expiresAt:Date.now()+300000,published:{home:{brand:'Orchard',channel:'dtc',banners:[],products:products(state.saved)},placements:[]}});
       case '/api/admin/recipes':return send({recipes:[]});
-      case '/api/admin/dashboard-metrics':return send({registeredEvents:{open_card:true,product_impression:true,recommendation_click:true},recipeEngagement:{tracking:state.tracking,rows:[]},productTracking:{coverage:'partial',quickClicks:1},readings:[{key:'active_household',display:'3'},{key:'product_impressions',state:'no_activity',display:null},{key:'recommendation_clicks',display:'1'}]});
+      case '/api/admin/dashboard-metrics':return send({registeredEvents:{open_card:true,product_impression:true,recommendation_click:true},recipeEngagement:{tracking:state.tracking,rows:[]},productTracking:{coverage:state.coverage,quickClicks:1},readings:[{key:'active_household',display:'3'},{key:'product_impressions',state:'no_activity',display:state.impressions},{key:'recommendation_clicks',display:'1'}]});
       default:return send({});
     }
   });
@@ -84,46 +85,43 @@ test('Recipe retains over-limit text and blocks all save paths',async t=>{
  await box.fill('🥤'.repeat(250));await main.getByText('250 / 250',{exact:true}).waitFor();
  assert.ok(await page.locator('#recipe-save').isEnabled());
 });
-test('Analytics explains missing impressions and links to actual tracking settings',async t=>{
+test('Analytics keeps detection internal and displays only supported business metrics',async t=>{
  const {page,main,state,nav}=await setup(t);
  await page.goto(origin+'/brand/analytics');
- await main.getByText('Recipe engagement',{exact:true}).first().waitFor();
- assert.match(await main.innerText(),/Partial data/);
- assert.match(await main.innerText(),/1 quick click/);
- assert.match(await main.innerText(),/CTR —/);
- await link(main,'View tracking settings').click();
- await main.getByText('Recipe reading time',{exact:true}).waitFor();
- await btn(main,'Contact support').click();
- await page.getByText(/HOMMIO representative/).first().waitFor();
- await page.keyboard.press('Escape');
- state.tracking=true;
- await link(nav,'Analytics').click();
- await link(nav,'Tracking').click();
- await main.getByText('Active',{exact:true}).first().waitFor();
- assert.doesNotMatch(await main.innerText(),/Inactive/);
+ const panel=main.getByRole('region',{name:'Recipe engagement'}).first();
+ await panel.waitFor();
+ const impressions=main.locator('[data-analyse-metric="product_impressions"] strong').first();
+ const clicks=main.locator('[data-analyse-metric="recommendation_clicks"]').first();
+ assert.equal(await link(nav,'Tracking').count(),0);
+ assert.doesNotMatch(await main.innerText(),/tracking|partial data|quick click|Contact support|confirmed impression/i);
+ assert.equal(await impressions.innerText(),'—');
+ assert.match(await clicks.innerText(),/CTR —/);
+ assert.equal(await clicks.locator('strong').innerText(),'1');
+ assert.equal(await panel.locator('strong').first().innerText(),'—');
  await layout(page);
+ for(const [coverage,display,expected] of [['unavailable',null,'—'],['active',null,'0'],['partial','2','2'],['active','2','2']]){
+   state.coverage=coverage;
+   state.impressions=display;
+   state.tracking=true;
+   await page.reload();
+   await panel.waitFor();
+   assert.equal(await impressions.innerText(),expected);
+   assert.match(await clicks.innerText(),coverage==='active' && display ? /50% recommendation CTR/ : /CTR —/);
+   assert.doesNotMatch(await main.innerText(),/tracking|partial data|quick click|confirmed impression/i);
+   assert.equal(await panel.locator('strong').first().innerText(),'0');
+ }
 });
-
-test('Tracking reads the current permission on direct entry, sidebar entry and retry',async t=>{
+test('Tracking bookmarks return to Analytics without preloading a diagnostic report',async t=>{
   const {page,main,nav}=await setup(t);
-  const setting=main.locator('li').filter({has:page.getByText('Recipe views',{exact:true})});
-  const inactive=setting.getByText('Inactive',{exact:true});
-  const painted=(switched=false)=>inactive.evaluate(async(_,sw)=>{
-    await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
-    return Math.round(performance.now()-(sw?window.start:0));
-  },switched);
+  const checks=[];
+  page.on('request',req=>{if(new URL(req.url()).searchParams.get('scope')==='tracking')checks.push(req.url())});
   await page.goto(origin+'/brand/settings/activity-tracking');
-  await inactive.waitFor();
-  const first=await painted();
+  assert.equal(new URL(page.url()).pathname,'/brand/analytics');
+  await main.getByText('Recipe engagement',{exact:true}).first().waitFor();
+  await link(nav,'More Orchard').click();
+  await main.getByRole('combobox',{name:'Product list'}).waitFor();
   await link(nav,'Analytics').click();
   await main.getByText('Recipe engagement',{exact:true}).first().waitFor();
-  await page.evaluate(()=>document.addEventListener('click',e=>window.start=e.timeStamp,{once:true,capture:true}));
-  await link(nav,'Tracking').click();await inactive.waitFor();
-  const next=await painted(true);
-  t.diagnostic('Recipe tracking permission direct/sidebar ms '+first+'/'+next);
-  assert.ok(first<1000&&next<1000);
-  await page.route('**/api/admin/dashboard-metrics?*scope=tracking',r=>r.fulfill({status:503,json:{}}),{times:1});
-  await btn(main,'Refresh').click();
-  await btn(main,'Try again').click();
-  await inactive.waitFor();
+  assert.equal(await link(nav,'Tracking').count(),0);
+  assert.deepEqual(checks,[]);
 });

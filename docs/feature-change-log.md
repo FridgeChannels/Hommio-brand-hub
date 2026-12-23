@@ -7663,3 +7663,11 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - **2026-12-23 上线补记 · F07 / F03 / H06a / H06b**　反馈增量已发布至生产。登录 VOLTERRA 实测 More 切换为四件候选后放弃，仍为 Home page 的 Citrus Orbit 单品。新食谱 251 / 250 保留全文、提示超一字并阻止保存和发布，已丢弃。Analytics 显示 Partial data、CTR — 和 View tracking settings。Tracking 前三项 Active，食谱两项 Inactive，显示缺少授权及联系支持。未写品牌内容、未开通采集、未回填数据。线上未完成首屏 1 秒计时和授权后真实事件全链路验收。
 
 - 2026-12-23 · 用户要求提交并核对部署。同步远端至 e063719，保留既有问卷预读改动。复跑定向回归 115 + 15 + 2 项全部通过。后台 npm run build，消费者 tsc --noEmit 通过。19 个后台增量文件与消费者构建入口及资源哈希均与线上一致。维持现有部署及迁移，未发布独立的 Community 修改。
+
+### 2026-12-23 · P0-A H06a / H06b · 采集检测仅供内部使用
+- 开工。用户明确要求由系统检查，不向品牌展示 Tracking。取代同日「F07 / F03 / H06a / H06b · More、食谱与统计」中新增的 Tracking 页面、覆盖提示和支持请求。保留分析业务结果及既有渠道归因。
+- 规格。已在 development-list.md 与 this-version.md 登记可开发范围，旧链接回 Analytics，诊断留在内部，缺少数据时保留空值。
+- 红测。按更正后的规格替换原 Tracking 展示验收，feedback-dec23.check.cjs 和 analytics-range.check.cjs 在 4180 Chrome 三项先失败，管理员仍有入口、成员仍被要求联系管理员、旧书签仍停留在检测页面。
+- 实现。hub.js 移除导航并兼容旧书签，first-resource-read.js 与 serve-static.ts 移除该页预读。insights.js / insights.css 移除检测面板、支持弹窗、采集提示与样式。报表保留业务数值，覆盖不足且无已记录曝光时显示 —，不推算 CTR。未改采集和检测服务。
+- 验收。首次实现后单个食谱行等待超时，完整重跑 node --test docs/design/brand-hub-v1.1/analytics-range.check.cjs 6/6，node --test tests/dashboard/feedback-dec23.check.cjs 4/4。npm test -- tests/dashboard/live-analytics.test.ts tests/dashboard/brand-workspace-entry.test.ts 100/100，npm run typecheck 通过。本机 4180 Chrome 受控非空 DTC 数据，Analytics 活跃家庭直达 / 侧栏 165 / 65 ms，已发积分及食谱行 146 / 64 ms。旧书签回 Analytics，管理员和成员均无检测入口，页面不请求检测报告。覆盖 689–1920 px 及 150% 缩放。未部署，生产数据与耗时待验。
+- 发布开工。用户要求先推送 main 再上线。含前置 5b3e1ec，生产只按现网增量移除检测展示，保留其他服务和检测逻辑。
