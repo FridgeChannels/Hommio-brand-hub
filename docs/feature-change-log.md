@@ -7840,3 +7840,5 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 失败测试。4180 Chrome 已显示 Berry Restock，按 Banners 区域定位该链接失败。
 - 实现。magnets.js 的共用表格函数接收可选区域名称，Banners 调用处传入专属名称，默认值沿用 Fulfillment records。
 - 验收。运行 `node --test --test-name-pattern='Banners and Orders expose' tests/dashboard/banner-operations.check.cjs`，1/1 通过。本机 4180 Chrome 使用非空受控数据，首次直达时在 Banners 区域找到 Berry Restock（245 ms），在 Orders 的 Fulfillment records 区域找到数量 6，从 Orders 实点侧栏返回 Banners 后再次找到该名称（145 ms）。真实品牌数据耗时待验。
+
+- 2026-12-23 · F14 发布验收。Brand Hub d84889e 已推送并发布。活动服务 18657，公网 magnets.js 与提交 SHA-256 一致。本机专项 Chrome 回归 1/1。生产 08 DTC、1440×900 新浏览器会话，按区域名 Banners 读到 Strawberry Fizz Weekend Restock，按 Fulfillment records 读到订单 165，再从主导航点 Banner 返回同一条记录。直达 3424 ms、切入 854 ms，直达超过 1 秒目标。
