@@ -7711,3 +7711,19 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - Survey 的 survey-question-library、campaign-publishing、audience-builder 定向 Chrome 8/8。立即与未来选项覆盖 809、1280、1920、1152 像素及 150% 缩放。问卷名直达 89 ms、切换 83 ms。新建发布后 Active / Upcoming 出现在列表分别 96 / 126 ms。新草稿列表发布测试显式提供已连接的发布前提，保留 Active 断言并校验立即标志。
 - 扩大运行 survey-question-library、survey-union 首轮 30/46。读取 HEAD 的原始脚本及对应资源对照，原版亦有 15 项失败。首轮另有一项首次加载超时，定向复测通过。列表发布补足已连接前提后通过，其他旧失败包含题库异常提示、旧奖励标题、时区和独立预览导航等。本轮不变更这些无关行为，未宣称全套通过。生产未迁移、未部署，真实店铺与实卡待复验。
 - 用户要求先 push 两仓，再迁移、上线。合入远端 cb01284、b93b574。品牌名沿用 4c88754 的统一读取与 Brand 回退，保留旧凭证，迁移避开会员钱包占用的版本号并复用七参签署事务。
+
+## 2026-12-23 · F10 / F13 · Toki 绑定后查找 Quikr 奖励页
+- 开工。用户要求连接后自动发现可用且有兑换内容的页面，再填入 Quikr，未找到时提示手填。核对 12 月 17 日共用地址、意图表和 12 月 22 日 VOLTERRA 发布记录，保留同店、权限、手填及清空规则。未改实际绑定。
+- 规格。development-list.md、this-version.md 已登记可开发范围。公开 Storefront 实读主域名、sitemap.xml 中的页面子地图及 VOLTERRA Rewards 公开正文，确认可行。限定连接时执行，独立于首屏读取。
+- 失败测试。toki-activate、toki-oauth-callback 新增断言均为调用 0 次；quikr-destinations.check.cjs 找不到 Open Quikr；toki-legacy-coupons.check.cjs 与 toki-rewards.test.ts 缺迁移和查找模块。隔离库的重新授权列按原始迁移补齐默认 false，覆盖旧绑定、换店、同时手填和重新授权。未改旧断言。
+- 数据库。新增 20261223103000_hommio_toki_rewards.sql，原 OAuth 重连保留同店已保存地址，仅服务端可按店铺、授权时间及空值写入查找结果。隔离库新增重连步骤首跑失败，旧票已消费且 valid_until 为空，按真实重连建立新有效期，保留过期票拒绝和全部断言。
+- 实现。toki-oauth.ts、admin-connections.ts 仅在连接事务成功后调用 services/toki-rewards.ts。admin-storefront.ts 共用时间上限，限定主域名、同源地图和页面，受限公开网络读取后解析可见正文。settings-native.js 在返回时按地址显示 Quikr 入口或补填引导。隔离数据库复测通过，查找单测 14 项通过。
+- 实店核对。Shopify 的公开 pages 返回了 Tuft & Paw QA Rewards 和 VOLTERRA Rewards 两个标题，地图先列旧 QA。补充两份规格，先用同次 Storefront 请求返回的公开页面目录，识别特殊路径并排除测试页，多个有效候选不猜测。本机 DNS 返回保留段 198.18，同步核验受限网络和公开样本。浏览器初跑两个首读超时，顺序重试均通过。
+
+### 2026-12-23 · F10 / F13 · Toki 奖励页识别与验收
+- 补充红测。旧版未按标题找 tea-circle，两个合格页错误取首个；单页 HTML 自动跳转也被误收。设置页首屏测试还未显示网址。已按页面目录、QA 及歧义处理并拦截 meta refresh，连接提示移至授权说明之前；商家密钥连接后手填路径实点通过。
+- 界面与数据流。820px 150% 时首个版本提示底部在 944px，已提前到授权结果区，5 组桌面和缩放复验通过。商家密钥实点还复现连接完成后视口停留在底部，现滚动并聚焦对应操作。hommio-schema.md 补入共享字段来源及事务条件。
+- 终验。npm test -- tests/dashboard/{toki-activate,toki-oauth-callback,toki-rewards,klaviyo-sync-worker}.test.ts tests/consumer/{public-storefront,toki-wallet-benefits}.test.ts tests/hommio/toki-oauth-program.test.ts tests/shopify/storefront-sync.test.ts 共 63/63。npm run typecheck、git diff --check 通过。node --test --test-concurrency=1 定向运行 quikr-destinations、toki-program、list-presentation、toki-legacy-coupons 的浏览器 10 项、PGlite 1 项通过。覆盖 OAuth 返回、密钥激活、手填保存、跨标签修改、清空、历史券和店铺权限。
+- 4180 Chromium 受控非空地址，809、1280、1440、1920 及 820px 150% 缩放。Quikr 地址直达 132–141 ms、侧栏 66 ms；Toki 已保存地址直达 97–136 ms、Integrations 点击 47–63 ms；授权返回页面直达 112–154 ms。均从导航或点击到目标地址绘制，未计入外部授权和发现等待。真实新绑定非空分支待验。
+- 实店公开数据。当前代理将商店域名解析到基准测试保留网段，默认网络检查拒绝并转手填。用同一查找函数、限定 shop.hommio.ai 的只读测试请求读取实际公开 HTML，选中 /pages/volterra-rewards（HTTP 200，1866 ms），过滤旧 QA。未在真实库执行迁移、重绑或改链接，未上线。需迁移后在正常公网解析环境验证真实新授权到 Quikr 的端到端流程。
+- 发布前。用户要求 push to Git 后执行迁移、上线并验证绑定。当前 main 与 origin/main 均 bbda481，npm run build 通过。生产前版 OAuth 函数与仓库原迁移定义一致，新增函数尚未存在。仅发布本次 Toki 变更，保留其他并行任务的记录及部署。

@@ -4,12 +4,13 @@ import { expect, it, vi } from "vitest";
 import { handleAdminConnectionsApi } from "../../src/api/admin-connections.js";
 import { TokiCatalogShopError } from "../../src/integrations/toki-client.js";
 
-const mock = vi.hoisted(() => ({
+const mock = vi.hoisted(() => ({ discover:vi.fn(),
   catalog: vi.fn(), probe: vi.fn(), rpc: vi.fn(), loadTokiStatus: vi.fn(),
   bindMembershipPremises: vi.fn(async (workspace: { shopifyConnected: boolean }) => {
     workspace.shopifyConnected = true;
   }),
 }));
+vi.mock("../../src/services/toki-rewards.js",()=>({fillTokiRewards:mock.discover}));
 vi.mock("../../src/api/tenant-context.js", () => ({ getRequestCustomerId: async () => 71, assertRequestCanWriteConfig: async () => {} }));
 vi.mock("../../src/api/membership-premises.js", () => ({
   bindMembershipPremises: mock.bindMembershipPremises,
@@ -38,9 +39,11 @@ it("confirms same-store catalog access before locking the program and saves a co
   mock.catalog.mockRejectedValueOnce(new TokiCatalogShopError("Shop mismatch."));
   expect(await activate()).toMatchObject({ status: 409 });
   expect(mock.rpc).not.toHaveBeenCalled();
+  expect(mock.discover).not.toHaveBeenCalled();
   mock.catalog.mockResolvedValueOnce({ shopId: "toki-shop", storefrontUrl: "https://tea.example", walletPublished: true,
     entries: [{ id: "r1", title: "Tea", points: 120 }] });
   expect(await activate()).toMatchObject({ status: 200, body: { toki: { connected: true } } });
+  expect(mock.discover).toHaveBeenCalledExactlyOnceWith(71,"tea.myshopify.com");
   expect(mock.rpc).toHaveBeenCalledExactlyOnceWith("hommio_activate_toki_catalog", expect.objectContaining({
     p_customer: 71, p_shop: "tea.myshopify.com", p_toki_shop_id: "toki-shop", p_entries: [{ id: "r1", title: "Tea", points: 120 }],
   }));

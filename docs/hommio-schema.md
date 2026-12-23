@@ -1210,7 +1210,8 @@ Brand identity 的 Logo 推荐色只在页面上计算，确认后的主副色�
 
 - 2026-12-17，Resources → Quikr 与 Integrations → Toki 通过 `/api/toki/settings` 共用 `hommio_integration.toki_redemption_url`。仅有配置权限的当前品牌可读写，Quikr 限 DTC 已连接的当前店铺。更新同时匹配品牌、Toki、当前 Shopify 域名、`status=ready` 和 `toki_reauthorization_required=false`。清空写入 NULL。Quikr 意图和品牌链接表不存副本。
 - `hommio_toki_oauth(customer_id,shop_domain,state_hash,consumed,valid_until,started_at,proposed_url,refresh_owner,refresh_until)` 每品牌一行。服务端发起授权时替换一次性 state 的哈希，回调同时验浏览器 Cookie、写配置权限、品牌及有效期，事务原子消费 state。启动期间的 Client Secret 在 Vault，消费时清除。授权完成事务复核活动店铺、原 TOKI 店铺及永久积分来源，保存 Vault 令牌并同步完整目录。刷新用数据库租约与所有者核对，旧请求不能覆盖新的授权。
-- `hommio_integration.toki_redemption_url` 是商家确认的完整 HTTPS 顾客兑换页，可清空，独立于 OAuth 回调和 Shopify 店域名。`toki_memberships_synced_at` 记录等级目录同步开始时间以拒绝倒序刷新。`secret_ref` 指向服务器 Vault；使用 OAuth 的连接可自动更新访问及刷新令牌，商家密钥的原有引用仍可读取。
+- 2026-12-23，迁移 `20261223103000_hommio_toki_rewards.sql`。OAuth 重连沿用同店已保存地址，空值才采用授权票据中的地址。OAuth 和商家密钥激活成功后，服务端读取当前品牌 Toki 的 status、toki_shop_domain、toki_reauthorization_required、toki_redemption_url 和 checked_at。未填写时从 Shopify 公开页面目录、站点地图或常用路径查找同源奖励页，确认唯一合格页面后调用仅 service_role 可执行的 `hommio_fill_toki_rewards`。事务中锁定同品牌 active 的 customer_shopify_config，复核同店、ready、无需重授权、checked_at 未变且原字段为 NULL 才写入。结果与手填共用原字段，不存网页、访问凭证或 Quikr 副本。未找到或失败留空，普通读取不触发补填。
+- `hommio_integration.toki_redemption_url` 是商家填写或连接时自动核验的完整 HTTPS 顾客兑换页，可清空。`toki_memberships_synced_at` 记录等级目录同步开始时间以拒绝倒序刷新。`secret_ref` 指向服务器 Vault；使用 OAuth 的连接可自动更新访问及刷新令牌，商家密钥的原有引用仍可读取。
 - `hommio_toki_membership(customer_id,shop_domain,tier_id,name,is_active,sort_order,benefits)` 的主键是品牌、店铺及供应商等级 ID。权益为供应商配置的说明文字数组。一次完整同步才停用已消失等级。Membership 和 Audience 读取同一 DTC 品牌当前店铺的有效目录。已验证顾客的主等级与可用权益来自 Manage `user.activeMembership` 和 `userMembershipPerks`；未验证的个人状态不写成卡画像。新表、Vault 引用及写入函数仅对服务角色开放。
 
 同一次品牌迁移在既有 `hommio_brand_setting` 启用 RLS，收回 public、anon、authenticated 的直接访问，服务角色通过当前品牌的授权 API 读写。所影响的旧功能（箱容量和钱包专用设置）均由服务端按租户调用。旧表的其它字段及其记录保留。

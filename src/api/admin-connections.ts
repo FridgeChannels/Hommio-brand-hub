@@ -1,3 +1,4 @@
+import { fillTokiRewards } from "../services/toki-rewards.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { disconnectTokiConnection, openConnections, rememberTokiReady } from "../brand-console/admin-connections.js";
 import { vaultResolveSecret } from "../clients/vault.client.js";
@@ -120,6 +121,7 @@ export async function handleAdminConnectionsApi(
         if(error){
           errorJson(res,error.code==="55000"?409:503,error.code==="55000"?error.message:"Could not securely activate this loyalty program."); return true;
         }
+        await fillTokiRewards(customerId,shop);
         workspace.console.tokiConnected=true;
         rememberTokiReady(workspace);
         json(res,200,{...openConnections(workspace),walletPublished,rewardCount:entries.length}); return true;

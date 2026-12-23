@@ -29,7 +29,7 @@ test('verified Toki activation closes legacy assignments and preserves scoped Sh
       create table hommio_points_provider(customer_id bigint primary key,provider text);
       create table hommio_integration(customer_id bigint, provider text, status text, secret_ref text,
         checked_at timestamptz, toki_shop_domain text, toki_provider_shop_id text, toki_redemption_url text,
-        toki_reauthorization_required boolean, primary key(customer_id,provider));
+        toki_reauthorization_required boolean not null default false, primary key(customer_id,provider));
       create table customer_shopify_config(customer_id bigint, shop_domain text, status text);
       create table hommio_toki_oauth(customer_id bigint, state_hash text, consumed boolean, shop_domain text,
         valid_until timestamptz, started_at timestamptz, proposed_url text, refresh_owner text, refresh_until timestamptz);
@@ -61,6 +61,7 @@ test('verified Toki activation closes legacy assignments and preserves scoped Sh
     const activation = migration('20261203125656_hommio_toki_activation_release.sql');
     await db.exec(activation.slice(activation.indexOf('create function public.hommio_activate_toki_catalog'),activation.indexOf('create or replace function public.hommio_toki_identity')));
     await db.exec(migration('20261208031706_hommio_toki_legacy_shopify_coupons.sql'));
+    await db.exec(migration('20261223103000_hommio_toki_rewards.sql'));
     await claim(30,7,10);
     await claim(31,7,10);
     await redeem(30);
@@ -78,6 +79,20 @@ test('verified Toki activation closes legacy assignments and preserves scoped Sh
     assert.equal(await provider(),'toki');
     assert.equal((await db.query('select status from hommio_integration where customer_id=7')).rows[0].status,'ready');
     assert.equal((await db.query('select name from hommio_toki_membership where customer_id=7')).rows[0].name,'Level');
+    const checked=(await db.query("select checked_at::text as at from hommio_integration where customer_id=7")).rows[0].at;
+    const fill=async(at=checked)=> (await db.query("select hommio_fill_toki_rewards(7,'demo.myshopify.com',$1,'https://demo.example/pages/rewards') as ok",[at])).rows[0].ok;
+    assert.equal(await fill('2025-01-01'),false);
+    await db.exec("update customer_shopify_config set status='inactive' where customer_id=7");
+    assert.equal(await fill(),false);
+    await db.exec("update customer_shopify_config set status='active' where customer_id=7");
+    assert.equal(await fill(),true);
+    assert.equal(await fill(),false);
+    await db.exec("update hommio_integration set toki_redemption_url='https://demo.example/manual' where customer_id=7");
+    assert.equal(await fill(),false);
+    await db.exec("update hommio_toki_oauth set state_hash='consumed',started_at=clock_timestamp(),valid_until=now()+interval '1 hour' where customer_id=7");
+    await activate([]);
+    assert.equal((await db.query("select toki_redemption_url from hommio_integration where customer_id=7")).rows[0].toki_redemption_url,'https://demo.example/manual');
+    assert.equal((await db.query("select has_function_privilege('authenticated','public.hommio_fill_toki_rewards(bigint,text,timestamptz,text)','execute') as granted")).rows[0].granted,false);
     await assert.rejects(claim(33,7,10),/Toki manages new rewards/);
     await assert.rejects(claim(34,7,11),/Toki manages new rewards/);
     await db.exec('update hommio_integration set toki_reauthorization_required=true where customer_id=7');

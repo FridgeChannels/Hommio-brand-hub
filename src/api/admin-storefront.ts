@@ -16,21 +16,25 @@ import type { CustomerShopifyConfig } from "../coupons/coupon.types.js";
 
 const shopDomainPattern = /^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/;
 
-export async function verifyPublicStorefront(domain: string) {
+export async function verifyPublicStorefront(domain: string, signal = AbortSignal.timeout(8000), includePages = false) {
   if (!shopDomainPattern.test(domain)) return null;
   const reply = await fetch("https://" + domain + "/api/2026-10/graphql.json", {
     method: "POST",
     redirect: "error",
-    signal: AbortSignal.timeout(8000),
+    signal,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ query: "{ shop { primaryDomain { url } } }" }),
+    body: JSON.stringify({ query: includePages
+      ? "{ shop { primaryDomain { url } } pages(first:100) { nodes { handle title } } }"
+      : "{ shop { primaryDomain { url } } }" }),
   });
   if (!reply.ok) return null;
   const data = (await reply.json()) as {
-    data?: { shop?: { primaryDomain?: { url?: string } } };
+    data?: { shop?: { primaryDomain?: { url?: string } }; pages?: {nodes?: {handle:string; title:string}[]} };
   };
   const address = publicUrl(data.data?.shop?.primaryDomain?.url);
-  return address ? { domain, origin: new URL(address).origin } : null;
+  if (!address) return null;
+  const pages = data.data?.pages?.nodes;
+  return { domain, origin: new URL(address).origin, ...(includePages && Array.isArray(pages) ? {pages} : {}) };
 }
 
 export async function verifyConnectedStorefront(config: CustomerShopifyConfig) {

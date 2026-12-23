@@ -1,3 +1,4 @@
+import { fillTokiRewards } from "../services/toki-rewards.js";
 import { membershipSyncTime } from "../integrations/toki-binding.js";
 import { createHash, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -70,6 +71,7 @@ export async function handleTokiOAuth(req:IncomingMessage,res:ServerResponse,url
       const {error}=await db.rpc("hommio_toki_activate_oauth",{p_customer:customer,p_shop:shop,p_provider_shop:directory.shopId,
         p_hash:stateHash,p_grant:grant,p_tiers:directory.tiers});
       if(error)throw error;
+      await fillTokiRewards(customer,shop);
       return finish(res,"success");
     }
     if (!["/api/toki/oauth/start","/api/toki/settings"].includes(url.pathname)) return errorJson(res,404,"Unknown Toki operation.");

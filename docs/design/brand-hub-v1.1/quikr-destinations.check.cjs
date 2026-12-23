@@ -1042,3 +1042,86 @@ test('Quikr rewards page appears when Toki authorization completes in another ta
     assert.equal(await rewardsField(page).inputValue(),state.redemptionUrl);
   }finally{await browser.close();}
 });
+
+test('Toki return links to Quikr for a saved rewards page and offers manual entry after a miss',async()=>{
+  const browser=await chromium.launch();
+  try{
+    const context=await browser.newContext();
+    context.setDefaultTimeout(3000);
+    const {state,calls}=await mountRewards(context);
+    const page=await context.newPage();
+    const guide=page.locator('[data-toki-guide]');
+    await page.goto(tokiUrl+'&toki_oauth=success');
+    await guide.getByRole('link',{name:'Open Quikr'}).click();
+    await rewardsLink(page,state.redemptionUrl).waitFor();
+    state.redemptionUrl=null;
+    await page.goto(tokiUrl+'&toki_oauth=success');
+    assert.match(await guide.innerText(),/couldn’t verify.*rewards page/i);
+    await guide.getByRole('button',{name:'Set rewards page'}).click();
+    assert.ok(await rewardsField(page).evaluate(el=>el===document.activeElement));
+    await rewardsField(page).fill('https://tea.example/pages/my-rewards');
+    await saveRewards(page).click();
+    await guide.getByRole('link',{name:'Open Quikr'}).click();
+    await rewardsLink(page,'https://tea.example/pages/my-rewards').waitFor();
+    assert.equal(calls.writes.length,1);
+    assert.equal(calls.quikrWrites,0);
+  }finally{await browser.close();}
+});
+
+test('Toki shows the connected rewards destination or manual action above credential instructions',async()=>{
+  const browser=await chromium.launch();
+  try{
+    for(const [width,zoom] of [[809,1],[1280,1],[1440,1],[1920,1],[820,1.5]]){
+      const context=await browser.newContext({viewport:{width,height:900}});
+      context.setDefaultTimeout(3000);
+      const {state}=await mountRewards(context);
+      const page=await context.newPage();
+      await page.addInitScript(z=>document.addEventListener('DOMContentLoaded',()=>document.documentElement.style.zoom=z),zoom);
+      const guide=page.locator('[data-toki-guide]');
+      await page.goto(tokiUrl+'&toki_oauth=success',{waitUntil:'commit'});
+      const painted=()=>guide.evaluate(el=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        const box=el.getBoundingClientRect();
+        resolve(box.top>=0&&box.bottom<=innerHeight&&document.documentElement.scrollWidth<=innerWidth?performance.now():Infinity);
+      }))));
+      await guide.getByRole('link',{name:'Open Quikr'}).waitFor();
+      assert.ok((await guide.innerText()).includes(state.redemptionUrl));
+      const ms=await painted();
+      console.log('Toki return',width,zoom,Math.round(ms),'ms');
+      assert.ok(ms<1000);
+      state.redemptionUrl=null;
+      await page.goto(tokiUrl+'&toki_oauth=success',{waitUntil:'commit'});
+      const action=guide.getByRole('button',{name:'Set rewards page'});
+      await action.waitFor();
+      assert.ok(await painted()<1000);
+      await action.click();
+      assert.ok(await rewardsField(page).evaluate(el=>el===document.activeElement));
+      await context.close();
+    }
+  }finally{await browser.close();}
+});
+
+test('Toki merchant key activation offers manual rewards entry on a miss',async()=>{
+  const browser=await chromium.launch();
+  try{
+    const context=await browser.newContext();
+    context.setDefaultTimeout(3000);
+    const {state}=await mountRewards(context);
+    state.connected=false;
+    state.redemptionUrl=null;
+    await context.route('**/api/admin/connections',r=>{
+      assert.equal(r.request().postDataJSON().action,'connect-toki');
+      state.connected=true;
+      return r.fulfill({json:{toki:{connected:true},walletPublished:true}});
+    });
+    const page=await context.newPage();
+    await page.goto(tokiUrl);
+    await page.getByText('Existing merchant key',{exact:true}).click();
+    await page.getByLabel('Toki API key',{exact:true}).fill('demo');
+    await page.getByRole('button',{name:'Activate Toki points'}).click();
+    const manual=page.locator('[data-toki-guide]').getByRole('button',{name:'Set rewards page'});
+    await manual.waitFor();
+    assert.ok(await manual.evaluate(el=>el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().bottom<=innerHeight));
+    await manual.click();
+    assert.ok(await rewardsField(page).evaluate(el=>el===document.activeElement));
+  }finally{await browser.close();}
+});

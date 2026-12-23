@@ -283,22 +283,21 @@
     message(root,edited?'Toki settings changed in another tab. Your edits are still here.':'Rewards page updated.');
   }
   function updateTokiGuide(root,completed){
-    const slot=root.querySelector('[data-toki-guide]');
+    const slot=root.closest('.in-settings-detail')?.querySelector('[data-toki-guide]');
     if(!slot)return;
-    const hasLink=root.querySelector('[name=redemptionUrl]')?.defaultValue.trim();
+    const savedUrl=root.querySelector('[name=redemptionUrl]')?.defaultValue.trim();
     if(completed==='sync'){
       slot.innerHTML=H.guide('Review the membership levels and benefits imported from Toki.',H.link('Review levels','/brand/resources/membership'),'success');
-    }else if(!hasLink){
-      slot.innerHTML=H.guide('Add the page where members redeem points. Quikr will use the same link.',button('Set rewards page','focus-rewards'));
-    }else if(completed==='link'){
-      slot.innerHTML=H.guide('The rewards page is now linked in Quikr.',H.link('Open Quikr','/brand/resources/quikr'),'success');
+    }else if(!savedUrl){
+      const prompt=completed==='connected'
+        ? 'We couldn’t verify a public rewards page. Enter the link manually so customers can redeem points in Quikr.'
+        : 'Add the page where members redeem points. Quikr will use the same link.';
+      slot.innerHTML=H.guide(prompt,button('Set rewards page','focus-rewards'));
     }else{
-      slot.innerHTML=completed==='connected'?H.guide('Sync your membership levels to show members their benefits.',
-        button('Go to sync','focus-sync')):'';
+      slot.innerHTML=H.guide(savedUrl,H.link('Open Quikr','/brand/resources/quikr'),'success','Rewards page linked in Quikr');
     }
   }
-  H.action('native-setting-focus-rewards',el=>el.closest('[data-native-setting]').querySelector('[name=redemptionUrl]')?.focus());
-  H.action('native-setting-focus-sync',el=>el.closest('[data-native-setting]').querySelector('[data-do="native-setting-toki-sync"]')?.focus());
+  H.action('native-setting-focus-rewards',el=>el.closest('.in-settings-detail').querySelector('[name=redemptionUrl]')?.focus());
   window.addEventListener('toki-settings-change',async()=>{
     const root=document.querySelector('[data-native-setting="toki"]');
     if(!root?.querySelector('[data-do="native-setting-toki-url"]'))return;
@@ -361,8 +360,8 @@
       oauthNotice('toki',outcome)||(settings.storeChanged?'This loyalty program belongs to a different connected Shopify store.':settings.needsReconnect?'Reconnect Toki to resume membership updates and points.':settings.oauthAvailable===false?'OAuth setup will be available after the database update.':
         (connected?'Toki connected.':'Connecting selects Toki as the points provider for this brand.')),Boolean(outcome&&outcome!=='success'));
     if(connected&&!settings.needsReconnect&&!settings.storeChanged&&settings.oauthAvailable!==false&&(!outcome||outcome==='success')){
-      root.insertAdjacentHTML('afterbegin','<div data-toki-guide></div>');
-      updateTokiGuide(root,!confirmed&&outcome==='success'?'connected':'');
+      root.closest('.in-settings-detail')?.querySelector('[data-toki-return]')?.insertAdjacentHTML('beforebegin','<div data-toki-guide></div>');
+      updateTokiGuide(root,outcome==='success'?'connected':'');
     }
     if(settings.oauthAvailable===false)for(const control of root.querySelectorAll('[data-do="native-setting-toki-oauth"],[data-do="native-setting-toki-url"],[data-do="native-setting-toki-sync"]'))control.disabled=true;
   }
@@ -371,6 +370,7 @@
     card.querySelector('[data-integration-status]').innerHTML=H.badge(
       settings.needsReconnect?'Reconnect to continue':connected===undefined?'Unknown':connected?'Connected':'Not connected');
     H.showSyncTime(card,settings.syncedAt);
+    root.closest('.in-settings-detail')?.querySelector('[data-toki-guide]')?.remove();
     if(canWrite)showToki(root,connected,settings);
     else root.innerHTML='<p>Configuration is read only for this account.</p>';
   }
@@ -499,7 +499,10 @@
     } catch(error){
       for(const root of roots)if(root.isConnected){
         const status=root.closest('[data-toki-connection-card]')?.querySelector('[data-integration-status]');
-        if(status)status.innerHTML=H.badge('Unknown');
+        if(status){
+          status.innerHTML=H.badge('Unknown');
+          root.closest('.in-settings-detail')?.querySelector('[data-toki-guide]')?.remove();
+        }
         root.setAttribute('data-settings-read-failed','');
         const object={amazon:'Amazon settings',shopify:'Shopify settings',customer:'Shopify customer settings',klaviyo:'Klaviyo settings',toki:'the Toki connection'}[root.dataset.nativeSetting];
         root.innerHTML='<p class="res-error" role="alert">'+h(error.status===401?error.message:H.loadError(object))+'</p>'+
@@ -658,6 +661,7 @@
       input.value=input.defaultValue=await H.saveTokiRewards(input.value.trim());
       updateTokiGuide(root,'link');
       message(root,'Rewards page saved.');
+      if(input.value)await H.setup?.complete('loyalty');
     }finally{input.readOnly=false;}
   }));
   H.action('native-setting-toki-sync',el=>work(el,async root=>{
@@ -692,11 +696,15 @@
     H.invalidateCouponCatalog?.();
     if(!root.isConnected)return;
     root.querySelector('[name="apiKey"]').value='';
-    if(await H.setup?.complete('loyalty',undefined,setup))return;
+    const settings=await request('/api/toki/settings');
+    if(settings.redemptionUrl&&await H.setup?.complete('loyalty',undefined,setup))return;
     if(!root.isConnected)return;
-    const card=root.closest('[data-toki-connection-card]');
-    showTokiConnection(root,true,true,await request('/api/toki/settings'));
-    card.querySelector('input, a')?.focus({preventScroll:true});
+    showTokiConnection(root,settings.connected,true,settings);
+    if(!settings.connected)return;
+    updateTokiGuide(root,'connected');
+    const guide=root.closest('.in-settings-detail')?.querySelector('[data-toki-guide]');
+    guide?.scrollIntoView({block:'center',behavior:'instant'});
+    guide?.querySelector('button, a')?.focus({preventScroll:true});
     H.toast(data.walletPublished===false?'Toki connected. Publish your store’s Wallet to enable redemption.':'Toki connected and redemption options synced.');
   }));
   H.action('native-setting-disconnect',async el=>{

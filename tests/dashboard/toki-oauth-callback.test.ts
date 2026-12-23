@@ -4,7 +4,8 @@ import {Readable} from 'node:stream';
 import {createHash} from 'node:crypto';
 import {handleTokiOAuth} from '../../src/api/toki-oauth.js';
 import {TokiCatalogShopError} from '../../src/integrations/toki-client.js';
-const mocks=vi.hoisted(()=>({rpc:vi.fn(), row:vi.fn(), update:vi.fn(), grant:vi.fn(), directory:vi.fn()}));
+const mocks=vi.hoisted(()=>({discover:vi.fn(),rpc:vi.fn(), row:vi.fn(), update:vi.fn(), grant:vi.fn(), directory:vi.fn()}));
+vi.mock("../../src/services/toki-rewards.js",()=>({fillTokiRewards:mocks.discover}));
 vi.mock('../../src/api/tenant-context.js',()=>({assertRequestCanWriteConfig:async()=>{},getRequestCustomerId:async()=>826}));
 vi.mock('../../src/repositories/customer-shopify-config.repo.js',()=>({getShopifyConfigByCustomerId:async()=>({shop_domain:'my-test.myshopify.com'})}));
 vi.mock('../../src/clients/supabase.client.js',()=>({getSupabase:()=>({rpc:mocks.rpc,from:(table:string)=>{
@@ -38,6 +39,7 @@ it('binds callback to the initiating browser, exchanges a verified single-use ti
   mocks.grant.mockResolvedValue({accessToken:'test'}); mocks.directory.mockResolvedValue({shopId:'toki-22',tiers:[]});
   const saved=await call(callback,undefined,cookie);
   expect(saved.writeHead.mock.calls[0][1].Location).toContain('success');
+  expect(mocks.discover).toHaveBeenCalledExactlyOnceWith(826,"my-test.myshopify.com");
   expect(mocks.grant.mock.calls[0][1]).toMatchObject({code:'ok',codeVerifier:ticket.p_verifier});
   expect(mocks.rpc.mock.calls.at(-1)).toEqual(['hommio_toki_activate_oauth',expect.objectContaining({p_customer:826,p_shop:'my-test.myshopify.com',p_provider_shop:'toki-22'})]);
   expect(JSON.stringify(started.end.mock.calls)).not.toContain('secret');
