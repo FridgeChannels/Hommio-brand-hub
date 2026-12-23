@@ -7786,3 +7786,8 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 锁定券补验。Playwright 的 locked coupon 用例改前收到 1 条冲突的任务完成提示。EarnChallenges.tsx 对需要原账号并无任务的情况省去空列表，提示与按钮分开标记。实点 Switch account 后看到 Connect with Shopify。
 - 本机 Chrome 验收。消费者主仓 PLAYWRIGHT_CHANNEL=chrome npx playwright test -c playwright.recipe.config.ts tests/card-account-panel.spec.ts tests/card-toki.spec.ts tests/card-earn-challenges.spec.ts tests/card-coupon-unlock.spec.ts --reporter=list --timeout=13000 共 22/23 通过，账户面板 6/6 通过。唯一失败为 card-earn-challenges.spec.ts:270 月度提示与原有实现不一致，git show HEAD 确认旧实现为 Completed this month，未调整无关断言。390×844 模拟数据新浏览器提示与券码直达各 200 ms、切入各 49 ms，其他账号直达各 207 ms、切入 81/48 ms，主动退出再切入各 65 ms。验证过期、其他账号再次返回、原账号返回恢复 73 分、未认领和 Toki。npx tsc --noEmit 和 git diff --check 通过。未使用真实 Shopify 登录、未发布。
 - 合并发布准备。用户要求两仓推送并部署。本地先快进到线上版本 31774f4 和 51261e3。EC2 四个待替换源文件与两仓基线逐项一致。保留 Join rewards 和领券说明，未选入其他本机改动。后台 4 项 Chrome、72 项 Vitest 和构建通过，消费者账户、Toki 和领券 Chrome 17/17 及 npx tsc --noEmit 通过。
+
+### 2026-12-23 · S06 / BH-03 与 F09/F10 联合发布
+- 推送。两仓 GitHub main 读回后台 3685128 与消费者 bcaed25。发布前按线上 51261e3 参数重建，入口 HTML SHA-256 与现网一致。新版本仅替换后台两份界面源文件与消费者三份源码，核对散列并在 EC2 构建，沿用历史静态资源。无迁移，保留原登记卡 API、模拟站及后台任务配置。
+- 上线。候选验证后通过不启定时任务的 18646 过渡。后台 18647、消费者网页 18645 已接流量，卡 API 保持 18641。正式容器运行、零重启，过渡容器已停。切换前配置及恢复依据在 /srv/hommio-releases/setup-3685128-bcaed25/Caddyfile.before 和前版 join-31774f4-51261e3。
+- 核验。HTTPS 登录 200、后台和卡 API 就绪，后台两个合并脚本与消费者 main、CardAccount、RewardAnswer 及入口文件逐一匹配。Chrome 在正式域名用线上资源及隔离账号数据实点，已完成清单可从顶栏打开，未完成摘要保留，批次列表和详情无重复入口，受邀成员直达清单回到 Analytics。消费者换设备、退出、过期、其他账号和回跳后仍不匹配均显示连接按钮，原账号恢复 73 分，原券仍可见。未操作真实顾客或 Shopify 授权。月度任务原有断言不一致仍待单独处理。
