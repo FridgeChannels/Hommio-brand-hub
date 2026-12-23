@@ -73,6 +73,7 @@ test('Shopify refresh errors describe the available collections and link to conn
       if (url.pathname === '/api/auth/me') return route.fulfill({ json: { customer: { nickname: 'QA Store' }, access: { canWriteConfig: true } } });
       if (url.pathname === '/api/brand/identity') return route.fulfill({ json: { brand: { brandName: 'QA Store' } } });
       if (url.pathname !== '/api/admin/for-you') return route.fulfill({ json: {} });
+      if (url.searchParams.has('previewCollection')) return route.fulfill({json:{products:[granola]}});
       if (!url.searchParams.has('options')) return route.fulfill({ json: saved });
       if (failure) return route.fulfill({ status: 502, json: { reconnectRequired: failure === 'authorization', error: 'Could not load collections.' } });
       return route.fulfill({ json: { connected: true, options: [favorites] } });
@@ -135,6 +136,11 @@ test('Shopify collections live in For You settings and preview the More section'
     await page.route('**/*', async route => {
       const request = route.request();
       const url = new URL(request.url());
+      if (url.pathname === '/api/admin/component-preview/quikr-card') return route.fulfill({json:{sn:'QTEST-COLLECTION'}});
+      if (url.pathname === '/api/consumer/cards/QTEST-COLLECTION') return route.fulfill({json:{
+        sn:'QTEST-COLLECTION',channel:'dtc',brand:brandName,hasReadyCoupon:false,banners:[],products:data().products
+      }});
+      if (url.pathname.startsWith('/api/consumer/cards/QTEST-COLLECTION/')) return route.fulfill({json:{}});
       if (url.origin === consumer) return route.continue();
       if (url.origin !== origin) return route.abort();
       if (request.isNavigationRequest()) return route.fulfill({ contentType: 'text/html', body: html });
@@ -187,17 +193,20 @@ test('Shopify collections live in For You settings and preview the More section'
     assert.equal(await page.getByRole('heading',{level:2,name:'More products',exact:true}).count(),0);
     await page.getByRole('heading',{level:1,name:'More QA Store',exact:true}).waitFor();
     const selector = panel.getByLabel('Product list');
-    const save = panel.getByRole('button', { name: 'Save', exact: true });
+    const save = panel.getByRole('button', { name: 'Save changes', exact: true });
     await selector.waitFor();
     assert.equal(await selector.inputValue(), featured.id);
-    assert.equal(await panel.getByText(granola.title, { exact: true }).count(), 0);
+    await panel.getByText(granola.title, { exact: true }).waitFor();
     assert.deepEqual(await selector.locator('option').allTextContents(), [favorites.title, featured.title]);
     assert.equal(await save.count(), 0);
     await selector.selectOption(favorites.id);
+    assert.equal(writes.length,0);
+    await save.click();
     await panel.getByRole('alert').filter({ hasText: 'Could not save the collection.' }).waitFor();
-    assert.equal(await selector.inputValue(), featured.id);
+    assert.equal(await selector.inputValue(), favorites.id);
+    assert.equal(selectedId,featured.id);
     rejectSave = false;
-    await selector.selectOption(favorites.id);
+    await save.click();
     await panel.getByRole('status').filter({ hasText: 'Saved.' }).waitFor();
     assert.deepEqual(writes, [{ collectionId: favorites.id, revision: null }, { collectionId: favorites.id, revision: null }]);
     await page.reload();
@@ -230,6 +239,7 @@ test('Shopify collections live in For You settings and preview the More section'
     await selector.locator('option[value="' + favorites.id + '"]').waitFor({ state: 'attached' });
     assert.equal(await selector.inputValue(), favorites.id);
     await selector.selectOption(featured.id);
+    await save.click();
     await panel.getByRole('status').filter({ hasText: 'Saved.' }).waitFor();
 
     await page.setViewportSize({ width: 1280, height: 900 });

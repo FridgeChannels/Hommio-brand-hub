@@ -9,7 +9,8 @@ import { errorJson, json, readJsonBody } from "./http.js";
 import { AuthError } from "../lib/auth/errors.js";
 import { shopifyCatalogSource } from "../repositories/shopify-catalog.js";
 import { collectionGid, readShopifyCollectionMembers, readShopifyCollectionOptions } from "../repositories/shopify-collections.js";
-import { cardOutboundPolicy } from "./card-outbound.js";
+import { displayPrice } from "./for-you-data.js";
+import { cardOutboundPolicy, publicUrl } from "./card-outbound.js";
 import { activeShopDomain, destinationIssue } from "./purchase-destination.js";
 import { isUuid, listActiveCatalogProducts } from "../repositories/hommio-brand.repo.js";
 
@@ -154,7 +155,8 @@ export async function adminForYou(
 const missingFunction = (code: string) => code === "PGRST202" || code === "42883";
 async function dtcProductSettings(req: IncomingMessage, res: ServerResponse, url: URL, brand: number) {
   const db = getSupabase();
-  if (req.method === "GET") {
+  const preview = req.method === "GET" && url.searchParams.has("previewCollection");
+  if (req.method === "GET" && !preview) {
     if (url.searchParams.get("options") === "collections") {
       const source = await shopifyCatalogSource(brand);
       if (!source) return json(res, 200, { connected: false, options: [] });
@@ -177,11 +179,13 @@ async function dtcProductSettings(req: IncomingMessage, res: ServerResponse, url
     throw result.error;
   }
 
-  if (req.method !== "POST") return errorJson(res, 405, "Method not allowed.");
-  if (req.headers["sec-fetch-site"] === "cross-site" || req.headers["content-type"]?.split(";")[0] !== "application/json") {
+  if (!preview && req.method !== "POST") return errorJson(res, 405, "Method not allowed.");
+  if (!preview && (req.headers["sec-fetch-site"] === "cross-site" || req.headers["content-type"]?.split(";")[0] !== "application/json")) {
     return errorJson(res, 403, "Same-origin JSON request required.");
   }
-  const { rule, collectionId, revision = null } = await readJsonBody<{
+  const { rule, collectionId, revision = null } = preview
+    ? { rule: undefined, collectionId: url.searchParams.get("previewCollection"), revision: url.searchParams.get("revision") }
+    : await readJsonBody<{
     rule?: unknown; collectionId?: unknown; revision?: unknown;
   }>(req);
   if (revision !== null && (typeof revision !== "string" || !isUuid(revision))) {
@@ -191,39 +195,49 @@ async function dtcProductSettings(req: IncomingMessage, res: ServerResponse, url
     return errorJson(res, 400, "Choose one Shopify collection.");
   }
   const selection = { p_customer: brand, p_collection: collectionId, p_revision: revision };
-  const [stored, policy, domain] = await Promise.all([
+  const [stored, policy, domain, exclusions] = await Promise.all([
     db.from("hommio_dtc_collection_settings").select("shop_domain,groups,revision").eq("customer_id", brand).maybeSingle(),
     cardOutboundPolicy({customer_id:brand,channel:"dtc"}), activeShopDomain(brand),
+    preview ? db.from("hommio_dtc_collection_exclusion").select("shop_domain,collection_id")
+      .eq("customer_id",brand).eq("collection_id",collectionId) : null,
   ]);
   if (stored.error) throw stored.error;
   if (!domain) return errorJson(res, 409, "Connect Shopify to load this collection.");
   const current = stored.data?.shop_domain === domain ? stored.data : null;
   if ((current?.revision ?? null) !== revision) return errorJson(res, 409, "Collection settings changed. Reload and try again.");
   const cached = current?.groups?.find((entry: {id:string}) => entry.id === collectionId);
+  if (exclusions?.error) throw exclusions.error;
+  const hidden = (title:string) => !title?.trim() || /\(Mock\)\s*$/i.test(title);
+  if (preview && (exclusions?.data?.some(row=>row.shop_domain===domain) || (cached && hidden(cached.title)))) {
+    return errorJson(res, 409, "This collection is unavailable in the connected store.");
+  }
   let members: string[] | undefined = cached?.productIds;
   let snapshotParams = {};
   if (!members) {
     const shop = await shopifyCatalogSource(brand);
     if (!shop || shop.shop_domain.toLowerCase() !== domain) return errorJson(res, 409, "Reconnect Shopify and try again.");
     const [snapshot] = await readShopifyCollectionMembers(shop, [collectionId]);
-    if (!snapshot?.title) return errorJson(res, 409, "This collection is unavailable in the connected store.");
+    if (!snapshot?.title || hidden(snapshot.title)) return errorJson(res, 409, "This collection is unavailable in the connected store.");
     members = snapshot.productIds;
     snapshotParams = {p_snapshot:snapshot, p_shop:domain, p_connection_updated_at:shop.updated_at};
   }
   // Match the published collection's active, same-store members. Keep GID filters below URL limits.
-  let count = 0;
+  const products = new Map<string, {id:string;title:string;price:string|null;imageUrl:string|null;url:string|null;packSize:number|null}>();
   for (let offset = 0; offset < members.length; offset += 80) {
-    const {data, error} = await db.from("hommio_product").select("title,url")
+    const {data, error} = await db.from("hommio_product").select("id,external_id,title,url,price,image_url,shopify_pack_size")
       .eq("customer_id",brand).eq("channel","dtc").like("quikr_source","https://" + domain + "/%")
       .or("status.is.null,status.not.in.(draft,archived,unlisted)").in("external_id",members.slice(offset,offset+80));
     if (error) throw error;
     for (const product of data ?? []) {
-      const {linkIssue} = policy.inspect(product.url);
-      if (linkIssue) return errorJson(res, 400, product.title + " — " + destinationIssue(linkIssue));
-      count++;
+      const {linkIssue,cardUrl} = policy.inspect(product.url);
+      if (!preview && linkIssue) return errorJson(res, 400, product.title + " — " + destinationIssue(linkIssue));
+      products.set(product.external_id, {id:product.id,title:product.title,
+        price:displayPrice(product.price == null ? null : String(product.price)),
+        imageUrl:publicUrl(product.image_url), packSize:product.shopify_pack_size, url:cardUrl});
     }
   }
-  if (!count) return errorJson(res, 409, "This collection has no active synced products.");
+  if (preview) return json(res, 200, {products:members.map(id=>products.get(id)).filter(Boolean)});
+  if (!products.size) return errorJson(res, 409, "This collection has no active synced products.");
   const result = await db.rpc("hommio_choose_dtc_collection", {...selection,...snapshotParams});
   if (result.error && missingFunction(result.error.code)) {
     return errorJson(res, 503, "Collection selection is unavailable. Try again once setup has finished.");

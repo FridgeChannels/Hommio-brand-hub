@@ -62,6 +62,7 @@
     const lifetime=new AbortController();
     const live=()=>root.isConnected&&!lifetime.signal.aborted;
     active={root,dispose(){controller?.abort();lifetime.abort();clearTimeout(expiry);clearTimeout(handshake);}};
+    const moreProducts=H.moreDraftProducts?.();
     let focusMore=H.ctx.query.get('section')==='more';
     function showCover(message,{retry=false,loading=false}={}){
       frame.inert=true;
@@ -190,14 +191,14 @@
       const notice=get('draft-notice');
       const groupId=audiences().find(a=>a.value===state.audience)?.group.id;
       const selected=state.draft&&view.placements?.find(row=>row.draft&&(row.groupId||null)===(groupId||null));
-      notice.textContent=state.draft?(state.scene.draftIssue||selected?.reason||
+      notice.textContent=moreProducts?'Unsaved product list. Return to More to save your changes.':state.draft?(state.scene.draftIssue||selected?.reason||
         (selected?.position>5?'Draft Banner is beyond the first five positions.':'')):'';
       notice.hidden=!notice.textContent;
       if(!state.ready)return;
       currentSession=state.scene.session+'/'+(++displayRevision);
       frame.contentWindow.postMessage({type:'hommio-for-you-show',session:currentSession,cardId:state.scene.session,expiresAt:state.scene.expiresAt,
         ...(focusMore?{section:'more'}:{}),
-        home:view.home,index:state.index,appearance:state.appearance?{name:state.appearance.name,logoUrl:state.appearance.logo,wordmarkUrl:state.appearance.wordmark,primaryColor:state.appearance.primaryColor,secondaryColor:state.appearance.secondaryColor}:undefined},origin);
+        home:moreProducts?{...view.home,products:moreProducts}:view.home,index:state.index,appearance:state.appearance?{name:state.appearance.name,logoUrl:state.appearance.logo,wordmarkUrl:state.appearance.wordmark,primaryColor:state.appearance.primaryColor,secondaryColor:state.appearance.secondaryColor}:undefined},origin);
     }
     let dimensionRead;
     async function loadDimensions(){

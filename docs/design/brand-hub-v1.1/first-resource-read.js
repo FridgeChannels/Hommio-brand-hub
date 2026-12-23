@@ -29,6 +29,10 @@
   if (path === '/brand/setup-status' && (member || query.has('setup_context'))) return;
   const requested = query.get('channel');
   const channel = path==='/brand/analytics' && window.brandChannel.valid?.(requested) ? requested : window.brandChannel.read();
+  if (path === '/brand/settings/activity-tracking') {
+    if (!member && channel==='dtc') prefetchReads(['/api/admin/dashboard-metrics?view=live-overview&channel=dtc&scope=tracking']);
+    return;
+  }
   if (path === '/brand/settings/preview') {
     const selection = history.state?.pageState?.recipePreview;
     const selectedRecipe = selection?.channel === channel && selection.customerId === window.brandAccount?.customer?.id

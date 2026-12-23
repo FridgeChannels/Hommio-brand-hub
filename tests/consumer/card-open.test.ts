@@ -91,3 +91,15 @@ it.each(["community_impression","community_content_click"])("validates %s agains
   expect(await postEvent(name,{post_id:productId})).toBe(404);
   expect(upsert).toHaveBeenCalledTimes(1);
 });
+
+it("checks the active Shopify collection for list impressions and preserves early clicks",async()=>{
+  const upsert=vi.fn().mockResolvedValue({error:null});
+  from.mockReturnValue({upsert});
+  rpc.mockResolvedValue({data:[{products:[{id:productId}]}],error:null});
+  expect(await postEvent("product_impression",{placement:"product_list",product_id:productId})).toBe(200);
+  expect(rpc).toHaveBeenCalledWith("hommio_read_for_you_collection_groups",{p_customer:824});
+  rpc.mockResolvedValue({data:[{products:[]}],error:null});
+  expect(await postEvent("product_impression",{placement:"product_list",product_id:productId})).toBe(404);
+  expect(await postEvent("recommendation_click",{product_id:productId,quick_click:true})).toBe(200);
+  expect(upsert.mock.calls.at(-1)?.[0].properties.quick_click).toBe(true);
+});

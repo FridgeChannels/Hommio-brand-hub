@@ -132,6 +132,19 @@ export function analyticsPeriod(params: URLSearchParams, at: Date): AnalyticsPer
   };
 }
 
+function productCoverage(events: FactEvent[]) {
+  const measured = new Set<string>();
+  const clicks = events.filter(event=>event.name==="recommendation_click");
+  for(const event of events){
+    if(event.sn && (event.name==="product_tracking_ready" || event.name==="product_impression")) measured.add(event.sn);
+  }
+  const unmeasured = clicks.some(event=>!event.sn || !measured.has(event.sn));
+  const impressions = events.some(event=>event.name==="product_impression");
+  const quickClicks = clicks.filter(event=>event.properties.quick_click===true).length;
+  const gaps = unmeasured || (!impressions && clicks.length>quickClicks);
+  return {coverage:gaps ? "partial" : measured.size ? "active" : "unavailable", quickClicks};
+}
+
 export async function readLiveBrandDashboard(customerId: number, channel: DashboardChannel, { from, to, overview }: AnalyticsPeriod) {
   const first = workspaceTime.day(from);
   const last = workspaceTime.day(to);
@@ -167,7 +180,8 @@ export async function readLiveBrandDashboard(customerId: number, channel: Dashbo
       source: report.source, start: report.periodStart, end: report.periodEnd,
       currency: report.currency, revenue: report.attributedRevenue, orders: report.attributedOrders,
     }));
-  const analytics = { from, to, readings, reports, partialReports, search, survey, recipeEngagement:facts.recipeEngagement, products: rankedProducts, coupon: channel === "dtc" ? coupon : undefined };
+  const productTracking = channel === "dtc" ? productCoverage(events) : undefined;
+  const analytics = { from, to, productTracking, readings, reports, partialReports, search, survey, recipeEngagement:facts.recipeEngagement, products: rankedProducts, coupon: channel === "dtc" ? coupon : undefined };
   if (!inventory?.enabled) return { ...analytics, community: inventory };
 
   const engagement = new Map<string, { impressions: number; contentClicks: number }>();

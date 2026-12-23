@@ -34,6 +34,7 @@ export function validKitchenBatch(payload: Record<string, unknown>, checkRecipeP
 export const registeredEvents = [
   "open_card",
   "product_impression",
+  "product_tracking_ready",
   "recommendation_click",
   "purchase_cta_click",
   "community_product_click",

@@ -183,7 +183,8 @@ function recipePayload(context) {
 
 function editorFields(model) {
   const desc = field('recipe-description', 'Description', textarea('recipe-description', 'description', model.description,
-    labelAttrs('recipe-description', 'Description', 'rows="3" maxlength="250"')));
+    'aria-label="Description" aria-describedby="recipe-description-count recipe-description-error" rows="3"') +
+    '<small id="recipe-description-count"></small>');
   return section('Recipe information',
     field('recipe-name', 'Recipe Name', input('recipe-name', 'title', model.title,
       labelAttrs('recipe-name', 'Recipe Name', 'maxlength="80" placeholder="Enter recipe name" aria-required="true"')), true) +
@@ -391,16 +392,20 @@ H.page(base, path => {
 H.afterRender(loadPage);
 H.action('recipe-retry', loadPage);
 H.action('recipe-filter', listRows);
-function previewRecipe(id, from) {
-  if (!H.hasComponentPreview?.()) return H.openRecipePreview(id, from);
+function previewRecipeComponent(id) {
   H.openComponentPreview('recipe', 'Recipe preview', { subject: id, data: { id } });
 }
 
 H.action('recipe-open-preview', () => {
   if (!editor?.id || editor.dirty || editor.saving || recipeUploadPending(editor)) return;
-  previewRecipe(editor.id, 'editor');
+  if (descriptionLength(editor.data) > 250) return;
+  if (!H.hasComponentPreview?.()) return H.openRecipePreview(editor.id, 'editor');
+  previewRecipeComponent(editor.id);
 });
-H.action('recipe-list-preview', el => previewRecipe(el.dataset.id, 'list'));
+H.action('recipe-list-preview', el => {
+  if (!H.hasComponentPreview?.()) return H.openRecipePreview(el.dataset.id, 'list');
+  previewRecipeComponent(el.dataset.id);
+});
 
 function setError(id, message) {
   const target = byId(id);
@@ -412,9 +417,18 @@ function setError(id, message) {
   }
 }
 
+const descriptionLength = data => Array.from(data.description).length;
 function updateActions() {
   if (!editor) return;
-  const disabled = Boolean(editor.saving || recipeUploadPending(editor));
+  const length = descriptionLength(editor.data);
+  const over = length > 250;
+  const counter = byId('recipe-description-count');
+  if (counter) {
+    counter.textContent = length + ' / 250';
+    counter.dataset.level = over ? 'error' : length >= 225 ? 'warning' : 'normal';
+    setError('recipe-description', over ? (length - 250) + (length === 251 ? ' character' : ' characters') + ' over the limit.' : '');
+  }
+  const disabled = Boolean(editor.saving || recipeUploadPending(editor) || over);
   const needsSave = !editor.id || editor.dirty;
   byId('recipe-save').disabled = disabled;
   byId('recipe-preview').disabled = disabled || needsSave;
@@ -712,7 +726,7 @@ async function persistRecipe(context, enabled) {
 
 async function save(publish, afterSave) {
   const context = editor;
-  if (!context || context.saving || recipeUploadPending(context)) return;
+  if (!context || context.saving || recipeUploadPending(context) || descriptionLength(context.data) > 250) return;
   const enabled = publish || context.published;
   showSaveError('');
   if (enabled && !validate(context.data)) return;
@@ -794,7 +808,7 @@ H.beforeNavigate(proceed => {
   leave = proceed;
   H.dialog('Unsaved Changes', '<p>Save your recipe edits before leaving?</p>',
     button('Stay', 'shell-close') + button('Discard', 'recipe-discard') +
-    button('Save', 'recipe-save-leave', { variant: 'primary', attrs: { disabled: Boolean(recipeUploadPending(editor)) } }));
+    button('Save', 'recipe-save-leave', { variant: 'primary', attrs: { disabled: Boolean(recipeUploadPending(editor) || descriptionLength(editor.data) > 250) } }));
   return true;
 });
 H.action('recipe-discard', () => {

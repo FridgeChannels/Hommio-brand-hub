@@ -690,3 +690,9 @@ DTC 管理员在 Shopify 设置第二步通过 `PUT /api/brand-config/customer-s
 R2 修订上述起读响应。店铺会话有效时并发起读、核对会员及同步规则，只有匹配会员、规则有效且获得阅读票才下发 attempt 和 points。未匹配不显示阅读积分，既有清单和食谱仍可用。服务端以同卡、同会员、同篇、同票核验五秒；奖励轮询只按本批确认的实发金额提示。浏览采集沿用独立授权，不以成功发分作为一次浏览。
 
 2026-12-23 · F14。登记的 QTEST 无箱卡在 For You 走原始 SN 与已验证会话，允许匹配同品牌同渠道全部磁贴活动以及已验证的等级活动，不能命中指定批次。活动排序不变。没有匹配且尚未设置品牌默认内容时，平台预置图可带现有 activity 目标、Visit store 文案及归因后的当前 DTC 店铺首页地址。换店未验证、缺少归因、显式 No link 均不自动生成地址。未增加前端协议字段。需部署 20261223081000_hommio_preview_card_home.sql 及卡 API。
+
+### 2026-12-23 · DTC 推荐和阅读
+
+More 预览通过原只读预览通道传递候选商品，不保存或计入业务统计。登记卡在可监测时向 /events 发送 product_tracking_ready。商品在前台至少半幅连续可见一秒发送 product_impression，每视图每位置一次。就绪和曝光失败用原事件 ID 重试一次。每次 recommendation_click 独立记录，quick_click 表示点击时该位置尚未达到曝光条件。placement 使用 banner 或 product_list。旧事件缺失标记时不推算点击时长。额外观察仍受原权限控制。
+
+DTC Settings → Tracking 对应 /brand/settings/activity-tracking。普通事件状态表示接口支持，实际覆盖看 Analytics。食谱起读与连续五秒阅读依赖消费者构建开关、服务及按店授权，独立于积分。上线先核对并应用 20261223093000_hommio_click_timing.sql，再更新后台和消费者。用获准登记卡验证快速点击、合格曝光、阅读与后台同期间结果。

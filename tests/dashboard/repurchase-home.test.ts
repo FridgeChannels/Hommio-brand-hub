@@ -13,6 +13,7 @@ it("keeps the current home when a selected collection or directly saved product 
   const id="7678b14a-83f6-42cf-aab2-3fd72aedcfc1";
   const collectionId="gid://shopify/Collection/9",external_id="gid://shopify/Product/3";
   let productUrl="https://wrong.example/products/coffee",tag="utm_source=coffee";
+  let excluded=false;
   const writes:string[]=[];
   db.mockReturnValue(createClient("https://testing.supabase.co","test",{global:{fetch:async(input,init)=>{
     const url=new URL(String(input)), table=url.pathname.split("/").pop()!;
@@ -25,6 +26,7 @@ it("keeps the current home when a selected collection or directly saved product 
     if(table==="hommio_channel_content")return Response.json([{storefront_shop_domain:shop,storefront_origin:origin}]);
     if(table==="hommio_tracking")return Response.json([{channel:"dtc",tag}]);
     if(table==="hommio_dtc_collection_settings")return Response.json([{shop_domain:shop,groups:[{id:collectionId,title:"Coffee",productIds:[external_id]}]}]);
+    if(table==="hommio_dtc_collection_exclusion")return Response.json(excluded?[{shop_domain:shop,collection_id:collectionId}]:[]);
     if(table==="hommio_product")return Response.json([{id,title:"Coffee",external_id,url:productUrl,quikr_source:"https://"+shop+"/products/coffee"}]);
     return Response.json([]);
   }}}));
@@ -43,6 +45,17 @@ it("keeps the current home when a selected collection or directly saved product 
   expect(await save(true)).toMatchObject({status:400,body:{error:expect.stringMatching(/HOMMIO.*tracking/i)}});
   expect(writes).toEqual([]);
   tag="utm_source=coffee";
+  let preview;
+  const res={setHeader(){},writeHead(){},end(raw:string){preview=JSON.parse(raw);}};
+  const url=new URL("http://localhost/api/admin/for-you?channel=dtc&view=products");
+  url.searchParams.set("previewCollection",collectionId);
+  await adminForYou({method:"GET",headers:{}} as IncomingMessage,res as unknown as ServerResponse,url);
+  expect(preview).toMatchObject({products:[{title:"Coffee",id}]});
+  excluded=true;
+  await adminForYou({method:"GET",headers:{}} as IncomingMessage,res as unknown as ServerResponse,url);
+  expect(preview).toMatchObject({error:expect.stringMatching(/unavailable/i)});
+  excluded=false;
+  expect(writes).toEqual([]);
   expect((await save(true)).status).toBe(200);
   expect(writes).toEqual(["hommio_choose_dtc_collection"]);
 });

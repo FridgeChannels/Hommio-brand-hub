@@ -1,4 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { getSupabase } from "../clients/supabase.client.js";
+import { registeredEvents } from "./card-input.js";
+import { intelligenceEnvironment } from "./intelligence-pilot.js";
 import { AuthError } from "../lib/auth/errors.js";
 import type { DashboardChannel } from "../hommio/dashboard-facts.js";
 import { countCardOpenMetrics } from "../repositories/hommio-dashboard-facts.repo.js";
@@ -33,6 +36,22 @@ export async function handleAdminDashboardMetricsApi(
       const channel = channelOf(url.searchParams.get("channel"));
       if (req.method !== "GET") errorJson(res, 405, "Method not allowed");
       else if (!period) errorJson(res, 400, "Choose a valid reporting period.");
+      else if (url.searchParams.get("scope")==="tracking") {
+        if(channel!=="dtc") errorJson(res,400,"Choose DTC to view tracking.");
+        else {
+          // Only the current permission is needed, not a month of activity.
+          const at=new Date().toISOString();
+          const {data,error}=await getSupabase().rpc("hommio_recipe_engagement",{p_customer:customerId,p_from:at,p_to:at});
+          if(error || typeof data?.tracking!=="boolean")throw new Error("Tracking status unavailable");
+          const available=intelligenceEnvironment()==="live";
+          json(res, 200, {
+            registeredEvents: Object.fromEntries(["open_card", "product_impression", "recommendation_click"]
+              .map(name => [name, registeredEvents.includes(name)])),
+            recipeEngagement: {tracking: available && data.tracking},
+            reason: !data.tracking ? "authorization" : !available ? "service" : null,
+          });
+        }
+      }
       else if (!period.overview && url.searchParams.get("scope") === "active-households") {
         const { from, to } = period;
         // A failed first read must still allow the full report to render. Never substitute zero.

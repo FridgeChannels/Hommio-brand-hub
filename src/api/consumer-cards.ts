@@ -628,9 +628,14 @@ export async function handleConsumerCards(
         errorJson(res, 400, "Choose a valid DTC product for the purchase action.");
         return true;
       }
+      if (v.name==="product_tracking_ready" && card.channel!=="dtc") {
+        errorJson(res,400,"Choose a DTC card.");return true;
+      }
+      const timing = v.name==="recommendation_click" && typeof v.properties?.quick_click==="boolean"
+        ? {quick_click:v.properties.quick_click} : {};
       if(card.toki && ["open_card","recommendation_click","purchase_cta_click"].includes(v.name)){
         const session = cardSessionHash(req,sn);
-        const result = await tokiCardAction(req,card,action,{id:v.id,name:v.name,product_id:v.properties?.product_id},session);
+        const result = await tokiCardAction(req,card,action,{id:v.id,name:v.name,product_id:v.properties?.product_id,...timing},session);
         // Guest opens are recorded, but cannot award a Toki member balance.
         if (!session && v.name === "open_card") res.setHeader("X-Hommio-Wallet-Changed","0");
         json(res,200,result);
@@ -643,13 +648,32 @@ export async function handleConsumerCards(
           errorJson(res, 400, "Choose a valid DTC recommendation.");
           return true;
         }
-        const { data, error } = await db.from("hommio_product_list_item")
-          .select("product_id,hommio_product!inner(id)")
-          .eq("customer_id", card.customer_id).eq("channel", card.channel).eq("product_id", productId)
-          .or("status.is.null,status.not.in.(draft,archived)", { referencedTable: "hommio_product" })
-          .maybeSingle();
-        if (error) throw error;
-        if (!data) {
+        const placement=v.properties?.placement;
+        let featured:boolean|undefined;
+        if(placement==="banner"){
+          const model=await memberHome(req,card,res);
+          const banners:Record<string,unknown>[]=model?.banners??[];
+          featured=banners.some(b=>b.destinationType==="product" && b.productId===productId);
+          if(!featured && (!banners.length || includeBrandDefault(banners))){
+            const fallback=await resolveDefaultBanner(card.customer_id,card.channel,banners,model);
+            featured=fallback.destinationType==="product" && fallback.productId===productId;
+          }
+        } else if(placement==="product_list"){
+          const {data,error}=await db.rpc("hommio_read_for_you_collection_groups",{p_customer:card.customer_id});
+          if(error)throw error;
+          if(data?.[0])featured=data[0].products.some((item:{id:string})=>item.id===productId);
+        }
+        // Legacy cards and stores without an active collection use the original list.
+        if(featured===undefined){
+          const { data, error } = await db.from("hommio_product_list_item")
+            .select("product_id,hommio_product!inner(id)")
+            .eq("customer_id", card.customer_id).eq("channel", card.channel).eq("product_id", productId)
+            .or("status.is.null,status.not.in.(draft,archived)", { referencedTable: "hommio_product" })
+            .maybeSingle();
+          if (error) throw error;
+          featured=!!data;
+        }
+        if(!featured){
           errorJson(res, 404, "This product is no longer featured on the card.");
           return true;
         }
@@ -695,8 +719,11 @@ export async function handleConsumerCards(
           return true;
         }
       }
-      const properties = registeredEventProperties(communityEngagement
+      const properties = registeredEventProperties(v.name==="product_tracking_ready" ? undefined : communityEngagement
         ? { post_id: v.properties.post_id.toLowerCase() } : v.properties);
+      if (["recommendation_click","product_impression"].includes(v.name) &&
+          ["product_list","banner"].includes(v.properties?.placement)) properties.placement=v.properties.placement;
+      Object.assign(properties,timing);
       if (v.name === "quikr_open" && localQuikrTraceEnabled() && typeof v.properties?.turn_id === "string" && uuid.test(v.properties.turn_id))
         properties.turn_id = v.properties.turn_id.toLowerCase();
       if (card.channel === "dtc" && v.name === "quikr_open") {

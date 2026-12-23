@@ -50,3 +50,7 @@
 @media(max-width:530px){
   .recipe-row-actions .btn{min-width:34px}
 }
+#recipe-description-count{justify-self:end;color:var(--muted);font-size:var(--text-caption);font-variant-numeric:tabular-nums}
+#recipe-description-count[data-level=warning]{color:#a34d00}
+#recipe-description-count[data-level=error]{color:var(--error)}
+#recipe-description[aria-invalid=true]{border-color:var(--error)}

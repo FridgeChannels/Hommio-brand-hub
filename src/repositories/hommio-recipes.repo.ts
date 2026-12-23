@@ -155,8 +155,10 @@ function structuredPublication(body: Record<string, unknown>, value: object, ena
   });
   if (!Array.isArray(content.instructions) || (enabled && !content.instructions.length)) throw new Error("Add a cooking step");
   const instructions = content.instructions.map(line => recipeText(line, "step description", 500, enabled));
+  const description = typeof content.description === "string" ? content.description : "";
+  if (Array.from(description).length > 250) throw new Error("Check description");
   const data: RecipeContent = {
-    description: recipeText(content.description, "description", 250), totalTime, servings, ingredients, instructions,
+    description: description.trim(), totalTime, servings, ingredients, instructions,
     thumbnailUrl: image ? recipeMedia(content.thumbnailUrl, "recipe thumbnail") : null, updatedAt: new Date().toISOString(),
   };
   const stored = ingredients.map(row => ({

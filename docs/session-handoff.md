@@ -465,3 +465,10 @@ Brand Hub 为 hommio-hub-feedback-0105-1223（18566），基于线上 c07e371 �
 ### 2026-12-23 · D07 / H06b 实卡阅读、清单反馈与 Analytics
 仅发布本次四项。后台 18571（唯一任务进程）、消费者 18569、卡 API 18572（R2 追加并行会员核验），迁移 20261223061000。发布与校验记录在 /srv/hommio-releases/recipe-rewards-1223-r1、同前缀 r2。回退单独 R2 可参照 /etc/caddy/Caddyfile.before-recipe-1223-r2，整次参照 r1，先核对现有线上差异，保留其他发布并确保任务单实例。无 Git 提交。
 四项限定发布完成，真实会员验收未通过全流程。前台连续五秒，只有会员核验及规则同步通过才提示积分。836 月报原有 125 分、Citrus 一批加入，浏览采集未开启，浏览及阅读率不可用。下一步用有额度的匹配会员核对 +20、+10、钱包、Content Completion 与同期间报表。未改采集授权和发奖限制。
+
+### 2026-12-23 · More、食谱和统计反馈增量已上线
+生产基线 main-39186a8-d62e029-1223。新目录 /srv/hommio-releases/feedback-tracking-1223-r1，含 manifest.sha256、delta.sha256、web.sha256 及受限原函数备份。后台 18585（单实例任务），卡 API 18582，Web 18583。过渡后台 18584 已停。保留 Quikr 18581。未提交 Git。生产迁移 20261223061342 对应本机 20261223093000_hommio_click_timing.sql，旧版兼容。
+回退参考 /etc/caddy/Caddyfile.before-feedback-tracking-1223-r1，先核对现行差异，仅还原相关三条路由。用无任务过渡，停当前任务再启旧后台 18580，验证旧卡 18577 和 Web 18578，校验并重载 Caddy。保留兼容迁移。
+**2026-12-23 上线补记 · F07 / F03 / H06a / H06b**　反馈增量已发布至生产。登录 VOLTERRA 实测 More 切换为四件候选后放弃，仍为 Home page 的 Citrus Orbit 单品。新食谱 251 / 250 保留全文、提示超一字并阻止保存和发布，已丢弃。Analytics 显示 Partial data、CTR — 和 View tracking settings。Tracking 前三项 Active，食谱两项 Inactive，显示缺少授权及联系支持。未写品牌内容、未开通采集、未回填数据。线上未完成首屏 1 秒计时和授权后真实事件全链路验收。
+
+2026-12-23 · 反馈版本归档。消费者 fe564e9，后台基于 e063719 提交此次反馈增量。现网基线 39186a8 与反馈增量的 19 个文件逐件校验一致，消费者资产校验通过。e063719 的独立 Community 变更未纳入此次上线。未重复迁移。

@@ -136,3 +136,12 @@ it("offers and saves an eligible imported ingredient product without a purchase 
     expect(url.searchParams.get("or")).toContain("status.not.in.(draft,archived)");
   }
 });
+
+it("counts the entire recipe description in Unicode characters for drafts and publish",()=>{
+  for (const enabled of [false,true]) {
+    const write=(description:string)=>recipePublication({...recipe,enabled,content:{...content,description}});
+    expect(()=>write("🥤".repeat(250))).not.toThrow();
+    expect(()=>write("a".repeat(250)+" ")).toThrow(/description/i);
+    expect(()=>write("b".repeat(321))).toThrow(/description/i);
+  }
+});

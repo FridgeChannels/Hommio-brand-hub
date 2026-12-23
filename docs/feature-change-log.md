@@ -7645,3 +7645,21 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 停用实证。只读核查当前 4180 对应业务 Supabase PostgREST：brand_disabled 列查询 HTTP 200、schema HTTP 200 及 hommio_switch_community RPC 已存在。隔离 PGlite 实际调用首签、双渠道关闭、恢复和每日发现 RPC，关闭后目标品牌日规则为空、开始返回 authorization、关前领取的运行完成返回 superseded 且 0 帖写入，恢复后重新入每日规则列表。签署事务验证两渠道 Community 可用字段为 false、已有两帖及原签署原件保留，恢复后为 true。消费者 combined card reads 通过，正式消费页面受控 Chrome 验证入口隐藏及旧链接返回 For You（其冷开 2902 ms，消费端未改）。
 - 验收。定向 npm test -- tests/dashboard/{community-agreement,live-community,admin-community,community-discovery-worker,community-discovery-automation}.test.ts tests/consumer/card-community.test.ts tests/hommio/brand-persistence.test.ts --maxWorkers=1 60/60；两个隔离 DB node:test 通过、Chrome 后台 5/5 与消费者入口 1/1、npm run typecheck 通过。四档 809/1280/1920/1152 px 150% 冷开及切入 147/49、112/48、132/64、126/63 ms。未切换真实品牌状态，未部署。
 - npm run build 通过。
+
+### 2026-12-23 · F07 / F03 / H06a / H06b · More、食谱与统计
+- 开工。用户确认四项方案，清单不变。复核 12 月 9 日 F07 自动保存、F03 手填、12 月 23 日 D07 食谱报表、P0-A 可见性和试点授权。取代 F07 即时保存及 12 月 22 日重连条目中的即时保存，保留单选、只读、重连和修订冲突。
+- 规格核对。开发清单与本版范围已登记。普通卡点击走 /events，曝光仅走受控 observation，存在漏记，无法据此推断历史一次点击的可见时长。
+- 测试规格。先更新 F07 旧的自动保存断言为选择零写、显式保存、失败保留草稿及重试。原有常规 Preview 切换超时及 recipe-editor.test.ts 旧静态预览调用断言在实现前已失败。
+- 红测。新建 321 字只留 250，More 缺候选商品且 GET 无内容，Analytics 无覆盖提示，Vitest 250 个 emoji 被拒、快速点击与集合校验失败。消费 Chrome 早点击未标记、曝光应有重试两次实测零。
+- F07/F03。More 复用同店商品读接口，选择、放弃、离开确认、未发布消费者预览、明确保存与重载通过。Recipe 前后端按码点计数，321 字与 250 个 emoji、离开保存拦截通过。新增受控测试需给隔离浏览器 4180 本地网络权限，实际 5173 预览已显示未保存商品。
+- H06a/b 补测。普通登记卡当前无商品监测就绪信号，统计无法区分零与未知；新增 tracking 范围查询错误地返回完整报表。定向 Vitest 两项如期失败。
+- H06a。消费者 CardHome、useProductExposure 和 card-api 补前台半幅一秒的普通业务曝光、监测就绪、快速点击与同 ID 重试。5173 Chrome 登记卡隔离测试 2/2。card-input 与 consumer-cards 校验实际推荐位置。Toki 在原事务中写点击标记，product-tracking-db 对迁移前后的幂等与开卡做隔离验证。
+- H06a/b。dashboard-facts、admin-dashboard-metrics 和 insights 分开呈现未监测、部分覆盖、零与快速点击。新增 DTC Tracking、原因、重试与复制支持请求。按已有授权采集食谱阅读，未动积分规则。recipe-engagement-db 验证浏览、阅读和奖励独立。
+- F07 补验。repurchase-home 覆盖排除集合，admin-for-you 预览按同店铺排除配置过滤并复用消费者价格格式。featured-products.check 补齐原 Preview 依赖的隔离测试卡，常规预览和草稿预览通过。
+- 终验。npm test -- tests/dashboard/{recipe-editor,shopify-collection-picker,repurchase-home,live-analytics,brand-workspace-entry}.test.ts tests/consumer/card-open.test.ts 共 115/115。npm run typecheck 和消费者 tsc --noEmit 通过。node --test --test-concurrency=1 tests/dashboard/{feedback-dec23,product-tracking-db,recipe-engagement-db}.check.cjs docs/design/brand-hub-v1.1/{analytics-range,featured-products}.check.cjs 共 15/15。消费者 playwright.recipe.config.ts 下 registered-product-exposure.spec.ts 2/2。未改生产店铺、未部署。
+
+- 2026-12-23 · 用户要求发布上述四项。核对现网为 39186a8 / d62e029。两仓 npm run build 通过，按现网做 19 文件增量。first-resource-read.js 仅按补丁新增 4 行，保留已上线的其他改动。消费者保留旧哈希资源。
+- 迁移前备份原函数，生产 20261223061342 已读回 quick_click、原权限与调用身份。候选卡、消费者、无任务后台通过健康检查，校验 Caddy 后先过渡再切正式后台，唯一任务进程，过渡已停。三服务健康 200，manifest.sha256 校验通过，HTTPS 后台和消费核心脚本匹配。匿名 Tracking 接口 401，页面正确跳转登录。
+- **2026-12-23 上线补记 · F07 / F03 / H06a / H06b**　反馈增量已发布至生产。登录 VOLTERRA 实测 More 切换为四件候选后放弃，仍为 Home page 的 Citrus Orbit 单品。新食谱 251 / 250 保留全文、提示超一字并阻止保存和发布，已丢弃。Analytics 显示 Partial data、CTR — 和 View tracking settings。Tracking 前三项 Active，食谱两项 Inactive，显示缺少授权及联系支持。未写品牌内容、未开通采集、未回填数据。线上未完成首屏 1 秒计时和授权后真实事件全链路验收。
+
+- 2026-12-23 · 用户要求提交并核对部署。同步远端至 e063719，保留既有问卷预读改动。复跑定向回归 115 + 15 + 2 项全部通过。后台 npm run build，消费者 tsc --noEmit 通过。19 个后台增量文件与消费者构建入口及资源哈希均与线上一致。维持现有部署及迁移，未发布独立的 Community 修改。

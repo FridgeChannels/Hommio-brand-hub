@@ -509,3 +509,30 @@ it("removes confirmed Toki receipts linked to the preview event ID or its operat
     expect.objectContaining({key: "points_action_completion", display: "Complete survey · 1"}),
   ]));
 });
+
+it("keeps fast clicks separate and distinguishes partial coverage, unverified periods and a measured zero",async()=>{
+  eventRows=[{...events[0]!,name:'recommendation_click',properties:{quick_click:true}}];
+  expect((await read()).payload.productTracking).toMatchObject({coverage:"partial",quickClicks:1});
+  eventRows=[];
+  expect((await read()).payload.productTracking.coverage).toBe("unavailable");
+  eventRows=[{...events[0]!,name:'recommendation_click',properties:{quick_click:false}}];
+  expect((await read()).payload.productTracking.coverage).toBe("partial");
+  eventRows=[{...events[0]!,name:"product_impression",properties:{product_id:"product-1"}}];
+  expect((await read()).payload.productTracking.coverage).toBe("active");
+  expect((await read("amazon")).payload.productTracking).toBeUndefined();
+});
+
+it("reports scoped DTC tracking access separately from the rewards program",async()=>{
+  vi.stubEnv("HOMMIO_P0A_ENABLED","1");
+  try {
+    const result=await read("dtc&scope=tracking");
+    expect(result.payload.recipeEngagement).toEqual({tracking:true});
+    expect(result.payload.registeredEvents).toEqual({open_card:true,product_impression:true,recommendation_click:true});
+    expect(result.payload.readings).toBeUndefined();
+    expect((await read("amazon&scope=tracking")).status).toBe(400);
+  } finally {vi.unstubAllEnvs()}
+});
+it("counts zero only when the consumer confirmed measurement",async()=>{
+  eventRows=[{...events[0]!,name:"product_tracking_ready",properties:{}}];
+  expect((await read()).payload.productTracking.coverage).toBe("active");
+});

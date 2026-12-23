@@ -1838,3 +1838,11 @@ flowchart TD
 2026-12-23 · Analytics 读取同品牌 hommio_card.preview_channel 非空的 SN，在汇总卡事件、积分、动作和问卷答案时排除。confirmed Toki 回执用 operation_id 对照可追溯的事件 ID 或 properties.operation_id。第三方已汇总的销售金额与订单数没有卡级明细。原始表和预览写入路径未改。
 
 2026-12-23 · D07/F09 Survey 轻量列表与 Toki 暂停状态。迁移 20261223043631_hommio_survey_admin_read 增加 service_role 只读 hommio_admin_survey_headers，按品牌、渠道、可选问卷 ID 从 hommio_survey、hommio_survey_question、hommio_survey_response、hommio_campaign_survey_completion 和 hommio_audience_rule 读取标题、排期、题数、历史保护、本期去重卡数和受众摘要，排除纯样例问卷。不传输答案或题干。详情按相同品牌渠道及单个问卷 ID 读答案及问题并保持原统计合同。hommio_points_survey_rewards 增加当前同店 Toki desired.enabled、external_id 是否映射，在 ready 时校验版本一致；积分、历史记录及投递函数不变。共享库已登记该迁移。
+
+### 2026-12-23 · More 预览、商品监测和食谱状态
+
+- More 候选预览只读 hommio_dtc_collection_settings 的 shop_domain、groups、revision 和 hommio_dtc_collection_exclusion 的同店 collection_id。按当前店铺、customer_id、dtc 及成员顺序读取 hommio_product，过滤下架商品。明确保存才调用 hommio_choose_dtc_collection。
+- hommio_event.name 新增 product_tracking_ready 作为登记 DTC 卡启动可见性监测的信号，不计曝光。普通 product_impression 与 recommendation_click 可附 properties.placement。新点击可附布尔 quick_click，缺失表示未知。20261223093000_hommio_click_timing.sql 在 hommio_toki_card_action 原写入中保留快速点击标记，沿用事件 ID 去重和原奖励逻辑，无历史回填。函数版本不匹配时迁移中止。
+- 按品牌、DTC 和期间读 hommio_event 的 sn、name、properties，结合就绪与曝光判断覆盖。Tracking 用 hommio_recipe_engagement 同时间起止读 tracking 并核对服务状态，不写授权。食谱描述保存前按 Unicode 码点校验 250 上限，无列变更。
+
+生产于 2026-12-23 应用 20261223061342 hommio_click_timing，对应本地 20261223093000。函数调用权限未变，勿重复执行。

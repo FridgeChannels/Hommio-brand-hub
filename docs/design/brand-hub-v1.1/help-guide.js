@@ -314,7 +314,7 @@ window.Hub.helpGuide = {
         },
         {
           "label": "Choose the collection.",
-          "text": "In Settings, open More followed by the brand name, or More if unset. Under Product list → Choose a Shopify collection, select the desired collection. Selection saves automatically. Verify before clicking and wait for Saved. If missing, check the collection and eligible products in Shopify, then click Try again or Reconnect Shopify to load more collections. Use Preview to check order and details."
+          "text": "In Settings, open More followed by the brand name, or More if unset. Under Product list → Choose a Shopify collection, select the desired collection. Review the products and select Preview to see the unsaved list. Return to More and select Save changes to update your cards, or Discard to keep the published list. If missing, check the collection and eligible products in Shopify, then click Try again or Reconnect Shopify to load more collections. Use Preview to check order and details."
         },
         {
           "label": "Expected result.",

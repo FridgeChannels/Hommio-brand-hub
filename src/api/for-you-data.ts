@@ -33,7 +33,7 @@ export function includeBrandDefault(banners: Array<Record<string, unknown>>) {
   return banners.length < MAX_BANNER_POSITIONS && banners.some(banner => banner.includeDefault === true);
 }
 
-function displayPrice(value: unknown) {
+export function displayPrice(value: unknown) {
   if (typeof value !== "string" || !value.trim()) return null;
   const price = value.trim();
   return /^\d+(?:\.\d+)?$/.test(price) ? "$" + price : price;
