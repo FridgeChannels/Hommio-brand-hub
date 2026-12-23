@@ -7695,3 +7695,19 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 验收。实际 SQL 两卡 60/50 匿名余额，登录后双卡 110/110、同日再开不增分；独立会员连接一次、首次与普通开卡、购物清单、食谱、月目标按组核算。迁移批次 110 一笔，重复认领原始账本无新增、授权拒绝重连后原事件重试、确认发放后活动停用，历史首次与每日额度不再发。8 个后端测试文件 115/115、隔离数据库套件 6/6、两仓类型检查和消费端构建通过；隔离 Chrome Toki A/B 与 Hommio A/B 钱包、待审批/失败/限额、7.5 秒周期自动重新读取实际金额的夹具通过。已核对线上 SQL 定义匹配迁移目标。此轮未执行生产迁移或真实 Toki 积分发放；Toki 新活动迁移的供应商真店正例及生产性能待获准发布后核验。
 
 - 生产发布复验（2026-12-23 UTC 08:27）。两个远端 main 的锁文件构建成功。首次执行钱包迁移在生产 `hommio_coupon_candidates` 报 `42P01`，整笔回滚、三张表及迁移记录均未创建。生产已应用去除 Banner 优惠券关系的版本；先在 PGlite 增加同形查询并重现失败，再按现有查询的积分门槛语义兼容两种定义，分别通过全量钱包与跨卡优惠券回归。修正 SQL 已在 fridgechannel 成功执行，生产迁移记录 `20261223082719` 对应文件 `20261223100000_hommio_member_points_wallet.sql`；三张表存在，钱包读 RPC 只向 service_role 开放。生产发布和真实卡验收继续进行。
+
+## 2026-12-23｜Nina 反馈四项修正
+- 用户批注要求修复 Rewards 登录回跳加载、Community 新协议品牌名、Shopify 测试登录成功回调重访、Survey 默认立即发布。排除 Toki 发分和开卡计数。本轮只在两个主仓本地开发验证。
+- 已在开发清单与本版范围标记可开发。新建问卷默认值取代手选过去时间才能立即发布的流程，旧协议快照及现有校验继续保留。
+- 失败测试已确认。Vitest 的 Community 与 Shopify 分别得到开户昵称和重访 400。Chrome 两条 Rewards 用例复现两次读取和等待提示消失，Survey Active / Upcoming 均找不到立即选项。
+- Rewards 在消费者仓 card-audience、CardLayout、card-api 和 EarnChallenges 复用首次登录读取，保留身份清理和跨标签失效，短暂失败重试一次。Chrome 正常、首次 503 两例通过。
+- Community 协议并行读取品牌设置，前端回传审阅名称，新增 20261223100200 迁移在签署事务核对。Shopify 测试登录仅成功后设置两分钟回显凭证，原授权仍一次性。两组本地 API 用例 9/9 通过。
+- Survey 补充服务端时间的失败测试，模拟浏览器时间 2099 年，旧接口直接写入该错误时间。
+- Survey 配置与确认可直接发布并用服务端时间，Chrome 的 Active 与 Upcoming 用例及两组 Survey API 28 例通过。另发现先存无开始时间草稿再从列表激活会报错，PGlite 旧发布函数返回 22023。补充显式立即发布标志和同事务校验，不覆盖已有排期。
+- 新增 20261223100100_hommio_survey_publish_now.sql，在原有锁和校验中设置草稿实际发布时间。PGlite 覆盖未确认拒绝、确认即发、已有排期不覆盖。编辑器直接发布由 admin-surveys.ts 在确认时取服务端时间。同步更新 hommio-schema.md、consumer-integration.md。
+- 本机 npm test -- tests/dashboard/community-agreement.test.ts tests/consumer/card-account.test.ts tests/dashboard/admin-survey-save.test.ts tests/dashboard/admin-surveys.test.ts 通过 37/37，node --test tests/dashboard/survey-question-types-db.check.cjs 通过。npm run typecheck 和消费者 tsc --noEmit 均通过。
+- 消费者 5173 使用 PLAYWRIGHT_CHANNEL=chrome 及 playwright.recipe.config.ts 运行 rewards-return、card-toki、card-account-panel，9/9 通过。403 权限拒绝按既有不可用页面校验，503 连续失败仅再试一次且可手动重试。测试卡余额直达 201 ms、Coupons 切换 99 ms。
+- 后台 4180 Chrome 受控非空数据。community-live-workspace 的 Community Agreement 3/3，809、1280、1920、1152 像素含 150% 缩放，入口直达 109–142 ms、切换 48–65 ms，点开后品牌名 VOLTERRA 在 78–96 ms 可见。customer-sign-in.check.cjs 通过，Shopify 配置状态直达 93 ms、Setup 进入 94 ms，模拟测试后 Verified 回到 Setup 78 ms。回调本身无切换入口，服务端另测同码重访、异码、异 state、无凭证和过期。
+- Survey 的 survey-question-library、campaign-publishing、audience-builder 定向 Chrome 8/8。立即与未来选项覆盖 809、1280、1920、1152 像素及 150% 缩放。问卷名直达 89 ms、切换 83 ms。新建发布后 Active / Upcoming 出现在列表分别 96 / 126 ms。新草稿列表发布测试显式提供已连接的发布前提，保留 Active 断言并校验立即标志。
+- 扩大运行 survey-question-library、survey-union 首轮 30/46。读取 HEAD 的原始脚本及对应资源对照，原版亦有 15 项失败。首轮另有一项首次加载超时，定向复测通过。列表发布补足已连接前提后通过，其他旧失败包含题库异常提示、旧奖励标题、时区和独立预览导航等。本轮不变更这些无关行为，未宣称全套通过。生产未迁移、未部署，真实店铺与实卡待复验。
+- 用户要求先 push 两仓，再迁移、上线。合入远端 cb01284、b93b574。品牌名沿用 4c88754 的统一读取与 Brand 回退，保留旧凭证，迁移避开会员钱包占用的版本号并复用七参签署事务。

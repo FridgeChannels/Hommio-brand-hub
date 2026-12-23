@@ -704,3 +704,8 @@ DTC Settings → Tracking 对应 /brand/settings/activity-tracking。普通事�
 2026-12-23 · F09/F10 会员积分账户。匿名未认领卡保留独立卡积分；经本店 Shopify 验证的首次认领使卡历史积分归同一会员，之后已认领的多卡共享余额和领取额度。服务端按卡会话校验身份，公共响应无需传消费者 ID 或声明归属。已认领卡的其他账号或访客须登录对应账号才能查看和领取该钱包积分。Toki 普通会员仍按供应商同店账号识别，两张卡的实际余额来自同一 Toki 会员。
 
 `GET /records` 新增 `pointAccount`（`anonymous`、`member`、`account_required`），历史积分迁移可显示 `legacyAvailable`、`legacyPending`、`legacyReview`、`legacyTransferred`，后者仅在真实确认金额等于批次金额后计入。`GET /earn-actions` 保留 `state` 并对 Toki 状态增加 `deliveryStatus`、`errorCode`、`confirmedPoints`；明确失败或零额提供 `failed`，待发、核验、审批及长期核查区分显示。客户端刷新有界；实际到账继续触发钱包读回，不将预留或未知积分计入余额。
+
+### 2026-12-23｜登录回跳与管理员测试结果（本机）
+
+- 消费者端 /p/{sn}/coupons?connect=success 首次加载复用已带新会话的 records。继续清理本地私有选择，并通知其他标签作废旧身份。仅登录返回时首次读取 records、me、earn-surveys、earn-actions 遇网络错误或 5xx 自动重试一次，4xx 不重试。空问卷先返回时保留任务等待提示。发分和开卡计数规则无变化。
+- 管理员测试回调成功写入同一版本后，浏览器获得限定回调路径、HttpOnly、有效两分钟的结果凭证。相同 state 和 code 的成功回调仅复显 Sign-in verified，不再换令牌、不建卡会话、不更新状态。凭证使用进程临时密钥，换实例、重启或过期需回 Brand Hub 查看实际验证状态。缺少证明、不同授权码或其他浏览器不能凭回调地址确认成功。

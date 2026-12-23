@@ -129,6 +129,10 @@ export async function handleAdminSurveysApi(
         const withReward=channel==="dtc" && (hasCoupon || ["copy","publish","resume"].includes(body.action));
         const writer=managing?"hommio_manage_survey":withReward?"hommio_change_reward_survey":typed?"hommio_change_typed_survey":Object.hasOwn(config,"audienceGroups")?"hommio_change_grouped_survey":
           body.action==="copy"?"hommio_sn_edit_survey":"hommio_change_survey";
+        if (body.action==="save" && config.state==="scheduled" && config.startImmediately===true) {
+          config.startsAt=new Date().toISOString();
+          delete config.startImmediately;
+        }
         const operation = await getSupabase().rpc(writer, {
           p_customer: customerId, p_channel: channel, p_action: body.action, p_id: id,
           p_revision: id ? body.revision : null, p_data: body.data ?? {},

@@ -163,6 +163,7 @@ test('live DTC Survey saves a draft, opens its Points reward, and publishes with
     await page.setViewportSize({width:1150,height:900});
     await page.evaluate(()=>{document.documentElement.style.zoom=1;});
     await info.getByLabel('Survey name', { exact: true }).fill('QA survey points');
+    await page.getByRole('radio',{name:'Schedule for later'}).check();
     await schedule.getByLabel(/^Start time/).fill('2027-01-05T09:00');
     const purpose = page.locator('#survey-purpose');
     const purposeHint = 'Label this survey so your team can find it by purpose in Brand Hub.';

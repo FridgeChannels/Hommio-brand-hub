@@ -48,7 +48,8 @@ async function withPage(run, viewport = { width: 1280, height: 800 }) {
       const id = submitted.id || '10000000-0000-4000-8000-000000000002';
       const previous = surveys.find(row => row.id === id);
       const updated = submitted.action === 'publish'
-        ? { ...previous, revision: previous.revision + 1, lifecycleState: 'scheduled' }
+        ? { ...previous, revision: previous.revision + 1, lifecycleState: 'scheduled',
+            startsAt:previous.startsAt || (submitted.data?.startImmediately ? new Date().toISOString() : null) }
         : { ...submitted.data, id, revision: (previous?.revision || 0) + 1, lifecycleState: submitted.data.state,
           questions: submitted.data.questions.map((q, i) => ({ ...q, id: 'server-' + i })),
           summary: { filled: 0, questions: [] } };
@@ -116,6 +117,7 @@ test('a survey with all four question types can be previewed, saved and reopened
   await page.getByRole('link',{name:'Back to editor'}).click();
   await button(page,'Continue to configuration').click();
   await page.getByLabel('Survey name').fill('Four question types');
+  await page.getByRole('radio',{name:'Schedule for later'}).check();
   const startTime=page.getByLabel(/^Start time/);
   const endTime=page.getByLabel(/^End time/);
   await startTime.fill('2027-01-05T09:00');
@@ -224,6 +226,7 @@ test('Survey configuration marks required fields and blocks both review entry po
   const form=page.locator('#res-survey');
   const config=form.locator('[data-section="2"]');
   const name=config.getByLabel('Survey name',{exact:true});
+  await page.getByRole('radio',{name:'Schedule for later'}).check();
   const start=config.getByLabel(/^Start time/);
   const scope=config.getByLabel('Targeting method',{exact:true});
   const audienceName=config.getByLabel('Audience Name',{exact:true});
@@ -283,15 +286,32 @@ for(const [state,startsIn] of [['Active',-3600000],['Upcoming',3600000]]){
     await cards(page).last().getByLabel('Question type').selectOption('rating');
     await button(page,'Continue to configuration').click();
     await page.getByLabel('Survey name').fill(name);
+    const immediate=page.getByRole('radio',{name:'Immediately'});
+    assert.equal(await immediate.isChecked(),true);
+    const schedule=page.getByRole('region',{name:'Schedule',exact:true});
+    for(const [width,zoom] of [[809,1],[1280,1],[1920,1],[1152,1.5]]){
+      await page.setViewportSize({width,height:850});
+      await page.evaluate(z=>{document.documentElement.style.zoom=z},zoom);
+      assert.ok(await schedule.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1));
+    }
+    await page.evaluate(()=>{document.documentElement.style.zoom=1});
+    await page.setViewportSize({width:1280,height:800});
+    assert.equal(await page.locator('#ops-survey-start').isVisible(),false);
+    await page.getByRole('radio',{name:'Schedule for later'}).check();
     await button(page,'Review survey').click();
     await page.getByRole('alert').getByText('Choose a start time.',{exact:true}).waitFor();
     assert.equal(await button(page,'Publish survey').isVisible(),false);
     assert.equal(posts.length,0);
 
     const now = Date.now();
-    await page.getByLabel(/^Start time \(P[DS]T\)$/).fill(workspaceTime.displayInput(now+startsIn));
+    await page.locator('#ops-survey-start').fill(workspaceTime.displayInput(now-3600000));
+    await button(page,'Review survey').click();
+    await page.getByRole('alert').getByText('Choose a future start time.',{exact:true}).waitFor();
+    if(state==='Active') await immediate.check();
+    else await page.locator('#ops-survey-start').fill(workspaceTime.displayInput(now+startsIn));
     assert.equal(await page.getByLabel(/^End time \(P[DS]T\)$/).inputValue(),'');
     await button(page,'Review survey').click();
+    if(state==='Active') await page.locator('[data-survey-review]').getByText('Immediately',{exact:true}).waitFor();
     await page.getByText('No end date',{exact:true}).waitFor();
     await button(page,'Publish survey').click();
     const dialog = page.getByRole('dialog');
@@ -315,6 +335,7 @@ for(const [state,startsIn] of [['Active',-3600000],['Upcoming',3600000]]){
     await confirm.click();
     await page.waitForURL(origin+path);
     const row=page.getByRole('row',{name:new RegExp(name)});
+    if(state==='Active') assert.ok(Date.parse(posts[0].data.startsAt)>=now && posts[0].data.startImmediately);
     const listed=await paintedAt(page,row.getByText(state,{exact:true}))-start;
     assert.equal(posts.length,1);
     assert.equal(posts[0].action,'save');
@@ -718,6 +739,7 @@ test('preset option removal uses the right-hand controls and preserves the remai
   await page.getByRole('link',{name:'Back to editor',exact:true}).click();
   await button(page,'Continue to configuration').click();
   await page.getByLabel('Survey name').fill('Household options survey');
+  await page.getByRole('radio',{name:'Schedule for later'}).check();
   await page.getByLabel(/^Start time/).fill('2027-01-01T09:00');
   await button(page,'Review survey').click();
   await button(page,'Save draft').click();
@@ -749,6 +771,7 @@ test('a legacy browser draft keeps its retired question and can preview and save
   assert.ok(directToReview<=1000);
   await button(page,'Back').click();
   assert.equal(await page.getByLabel('Survey name').inputValue(), 'Existing restock draft');
+  await page.getByRole('radio',{name:'Schedule for later'}).check();
   await page.getByLabel(/^Start time/).fill('2027-01-01T09:00');
   assert.equal(await page.getByRole('heading',{name:'Product context',exact:true}).count(),0);
   await (await revealAction(page.getByRole('main'),'button','Preview')).click();
@@ -805,6 +828,8 @@ test('a missing catalog can retry and the combined action keeps every selection 
 }));
 
 test('the retired template is absent and all remaining presets can publish without product context', () => withPage(async (page,posts) => {
+  // Match the live publishing prerequisite for list activation as well as direct publication.
+  await page.route(origin + '/api/admin/integration-status?*view=publishing',route=>route.fulfill({json:{status:'connected'}}));
   await page.goto(origin + path + '/new');
   const panel = await openLibrary(page);
   const search = panel.getByRole('searchbox');
@@ -824,7 +849,7 @@ test('the retired template is absent and all remaining presets can publish witho
   assert.equal(await page.getByRole('heading',{name:'Product context',exact:true}).count(),0);
   await page.getByLabel('Survey name').fill('Five preset survey');
   const now = Date.now();
-  await page.getByLabel(/^Start time \(P[DS]T\)$/).fill(workspaceTime.displayInput(now-3600000));
+  await page.getByRole('radio',{name:'Immediately'}).check();
   await page.getByLabel(/^End time \(P[DS]T\)$/).fill(workspaceTime.displayInput(now+3600000));
   await button(page,'Review survey').click();
   const previewPrompts = page.locator('[data-survey-review] legend');
@@ -836,6 +861,8 @@ test('the retired template is absent and all remaining presets can publish witho
   await (await revealAction(row,'button','Activate survey')).click();
   await row.getByText('Active',{exact:true}).waitFor();
   assert.equal(posts.at(-1).action,'publish');
+  assert.equal(posts[0].data.startsAt,null);
+  assert.equal(posts.at(-1).data.startImmediately,true);
 }));
 
 test('an empty catalog keeps the custom entry and household questions need no product context', () => withPage(async page => {
@@ -857,6 +884,7 @@ test('an empty catalog keeps the custom entry and household questions need no pr
   await button(page,'Continue to configuration').click();
   assert.equal(await page.getByRole('heading',{name:'Product context'}).count(),0);
   await page.getByLabel('Survey name').fill('Household survey');
+  await page.getByRole('radio',{name:'Schedule for later'}).check();
   await page.getByLabel(/^Start time/).fill('2027-01-01T09:00');
   await button(page,'Review survey').click();
   await page.locator('[data-survey-review]').getByText(household,{exact:true}).waitFor();

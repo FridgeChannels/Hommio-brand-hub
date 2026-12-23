@@ -189,6 +189,16 @@ describe("Shopify connection on one browser and one registered card", () => {
       }
       if (scenario==="valid") {
         expect(reply.status).toBe(200);
+        const receipt=reply.cookies().join("; ");
+        const revisit=await complete(state,receipt,"alice");
+        expect(revisit.status).toBe(200);
+        expect(revisit.body).toContain("Sign-in verified");
+        expect((await complete(state,receipt,"different")).status).toBe(400);
+        expect((await complete("z".repeat(43),receipt,"alice")).status).toBe(400);
+        const time=vi.spyOn(Date,"now").mockReturnValue(Date.now()+121_000);
+        try { expect((await complete(state,receipt,"alice")).status).toBe(400); }
+        finally { time.mockRestore(); }
+        expect((await complete(state,"","alice")).status).toBe(400);
         expect(rows.customer_shopify_config[0]!.customer_account_failed_at).toBeNull();
         expect(rows.customer_shopify_config[0]!.customer_account_verified_callback).toBe(callback);
       }

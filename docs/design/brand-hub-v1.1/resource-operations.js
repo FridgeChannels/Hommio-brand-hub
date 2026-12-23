@@ -279,6 +279,13 @@
   }
   document.addEventListener('change',event=>{
     if(event.target.id==='ops-survey-reward')syncRewardFields();
+    if(event.target.name==='survey-start-mode'){
+      const now=event.target.value==='now';
+      const start=document.getElementById('ops-survey-start');
+      start.closest('[data-scheduled-start]').hidden=now;
+      start.disabled=now;
+      start.required=!now;
+    }
   });
   function surveyControls(row) {
     if(targetScope!==H.channel()){surveyTargets=undefined;targetScope=H.channel();}
@@ -289,8 +296,14 @@
       return H.scheduleField(label,input(id,value,'datetime-local',
         (previous?'data-saved-instant="'+h(previous)+'" ':'')+attrs),{value,previous,required});
     };
-    const schedule = '<div class="ops-fields">'
-      + scheduleField('Start time','ops-survey-start',row.startsAt,'required',true)
+    const chooseStart=liveSurveyHost&&['Draft','Unscheduled'].includes(row.status);
+    const immediate=chooseStart&&(row.startImmediately??!row.startsAt);
+    const mode=chooseStart?'<div class="ops-checks" role="radiogroup" aria-label="Survey start">'+
+      '<label><input type="radio" name="survey-start-mode" value="now" '+(immediate?'checked':'')+'>Immediately</label>'+
+      '<label><input type="radio" name="survey-start-mode" value="later" '+(!immediate?'checked':'')+'>Schedule for later</label></div>':'';
+    const start=scheduleField('Start time','ops-survey-start',row.startsAt,immediate?'disabled':'required',true);
+    const schedule = mode+'<div class="ops-fields">'
+      + (chooseStart?'<div data-scheduled-start'+(immediate?' hidden':'')+'>'+start+'</div>':start)
       + '<div class="stack">'+scheduleField('End time','ops-survey-end',row.endsAt,'aria-describedby="ops-survey-end-help"')
       + '<small id="ops-survey-end-help" class="muted">Optional · Leave blank for no end date.</small></div>'
       + '</div>';
@@ -345,7 +358,8 @@
     const coupon=document.getElementById('ops-survey-coupon');
     const value=id=>document.getElementById(id)?.validity?.badInput?NaN:read(id)===''?null:Number(read(id));
     const date=id=>{const value=read(id);return window.WorkspaceTime.displayInstant(value,document.getElementById(id)?.dataset.savedInstant)||value;};
-    return {...(liveSurveyHost&&document.querySelector('[data-survey-group-editor]')&&groupDraft?{audienceGroups:groupDraft.audienceGroups,retainedRules:groupDraft.retained}:{}),startsAt:date('ops-survey-start'),endsAt:date('ops-survey-end'),repeatDays:value('ops-survey-repeat')??0,
+    const mode=document.querySelector('input[name="survey-start-mode"]:checked')?.value;
+    return {...(mode&&{startImmediately:mode==='now'}),...(liveSurveyHost&&document.querySelector('[data-survey-group-editor]')&&groupDraft?{audienceGroups:groupDraft.audienceGroups,retainedRules:groupDraft.retained}:{}),startsAt:mode==='now'?null:date('ops-survey-start'),endsAt:date('ops-survey-end'),repeatDays:value('ops-survey-repeat')??0,
       ...(amazon()?{points:null,maxPoints:null}:liveSurveyHost&&document.getElementById('ops-survey-points')?{
         points:!rewardType||includesPoints(rewardType)?value('ops-survey-points'):null,
         maxPoints:!rewardType||includesPoints(rewardType)?value('ops-survey-max-points'):null,
@@ -366,15 +380,17 @@
   function validateSurvey(d,requireConfiguration=false){
     const publishing=d.status==='Active';
     const issue=(message,field)=>({message,field});
-    if((requireConfiguration||publishing)&&!d.startsAt)
+    if((requireConfiguration||publishing)&&!d.startImmediately&&!d.startsAt)
       return issue('Choose a start time.','#ops-survey-start');
     for(const [id,value] of [['#ops-survey-start',d.startsAt],['#ops-survey-end',d.endsAt]]){
       if(value&&(timeInputPattern.test(value)||!Number.isFinite(Date.parse(value))))
         return issue('Choose a valid local time. The clock skips some times when daylight saving starts.',id);
     }
+    if((requireConfiguration||publishing)&&d.startImmediately===false&&Date.parse(d.startsAt)<=Date.now())
+      return issue('Choose a future start time.','#ops-survey-start');
     if(d.startsAt&&d.endsAt&&Date.parse(d.endsAt)<=Date.parse(d.startsAt))
       return issue('Choose a survey end time after the start.','#ops-survey-end');
-    if(publishing&&d.endsAt&&Date.parse(d.endsAt)<=Date.now())
+    if((publishing||requireConfiguration&&d.startImmediately)&&d.endsAt&&Date.parse(d.endsAt)<=Date.now())
       return issue('Choose a future end time before activating this survey.','#ops-survey-end');
     const targets=document.querySelector('[data-survey-targets]');
     if((requireConfiguration||publishing)&&targets&&targets.dataset.state!=='ready'){

@@ -847,7 +847,8 @@
     if(!row||!action||surveyPhase(row)!==expected||surveyTransition(row,expected)?.to!==to)return;
     if(to==='Active'&&H.campaignGate&&!await H.campaignGate.before({id,name:row.name,revision:row.revision,action}))return;
     if(!el.isConnected||H.ctx.path!==surveyPath)return;
-    return saveLiveSurvey(el,{id,revision:row.revision,action},surveyPath,'Survey status saved.','survey-list-error',
+    const immediate=action==='publish'&&!row.startsAt;
+    return saveLiveSurvey(el,{id,revision:row.revision,action,...(immediate&&{data:{startImmediately:true}})},surveyPath,'Survey status saved.','survey-list-error',
       saved=>retainQuestionOrigins(saved,row));
   }
   H.action('survey-transition',el=>{
@@ -1095,7 +1096,7 @@
         H.link('Manage in Points',hostedBrandHub?surveyRewardPath(row.id):base+'points');
     const information=kv('Survey name',row.name) + (readOnly?kv('Status',phase):'') + (row.purpose ? kv('Purpose',row.purpose) : '')
       + (row.notes ? '<div class="survey-review-notes">'+kv('Internal notes',row.notes)+'</div>' : '');
-    const delivery=kv('Start time',reviewTime(row.startsAt)) + kv('End time',surveyEndTime(row.endsAt))
+    const delivery=kv('Start time',row.startImmediately?'Immediately':reviewTime(row.startsAt)) + kv('End time',surveyEndTime(row.endsAt))
       + kv('Audience',audienceText(row),row.liveSummary||hostedBrandHub?'':tag('Audience dimensions use sample values in this workspace.')) + kv('Completion',row.completion)
       + kv('Same card can answer',row.repeatDays ? 'After ' + row.repeatDays + ' days' : 'Once during this survey')
       + (H.channel?.() === 'amazon' ? '' : kv('Survey points',points)+(row.rewardCouponId?kv('Reward coupon',row.rewardCouponTitle||'Configured · one per card'):''));
@@ -1690,7 +1691,8 @@
       const questions=data.questions.map(q=>({id:q.id,prompt:q.prompt,options:questionOptions(q),audienceKey:q.audienceKey,
         questionType:q.questionType,ratingScale:q.ratingScale,
         required:data.completion==='Required questions answered'?q.required:data.completion==='All questions answered'}));
-      const config={title:data.name, state:data.status==='Active'?'scheduled':'draft', startsAt:data.startsAt, endsAt:data.endsAt||null,
+      const config={title:data.name, state:data.status==='Active'?'scheduled':'draft', endsAt:data.endsAt||null,
+        ...(publish&&data.startImmediately?{startImmediately:true,startsAt:new Date().toISOString()}:{startsAt:data.startsAt}),
         ...(H.channel()==='dtc'&&(data.rewardCouponId||baseline.rewardCouponId)?{rewardCouponId:data.rewardCouponId||null}:{}),
         points:data.points??null,maxPoints:data.maxPoints??null,repeatDays:data.repeatDays,purpose:data.purpose,notes:data.notes,audience,questions,
         ...(data.audienceGroups&&{audienceGroups:data.audienceGroups}),

@@ -189,6 +189,14 @@ test('save, publish, copy and submit mixed surveys through the production SQL en
     `);
     const migration='20261223035742_hommio_survey_operations.sql';
     await db.exec(sql(migration));
+    await db.exec(sql('20261223100100_hommio_survey_publish_now.sql'));
+    const instant = await saveTyped(null,null,{...payload,creationKey:uuid(160),startsAt:null});
+    await assert.rejects(change('publish',instant.id,instant.revision,{}),/valid start time/);
+    await change('publish',instant.id,instant.revision,{startImmediately:true});
+    assert.equal(await get("select lifecycle_state='scheduled' and starts_at between now()-interval '5 seconds' and now() from hommio_survey where id=$1",[instant.id]),true);
+    const future = await saveTyped(null,null,{...payload,creationKey:uuid(161),startsAt:upcoming.startsAt});
+    await change('publish',future.id,future.revision,{startImmediately:true});
+    assert.equal(await get("select starts_at=$2::timestamptz from hommio_survey where id=$1",[future.id,upcoming.startsAt]),true);
     await assert.rejects(saveTyped(edited.id,edited.revision,upcoming),/valid start time/);
     const activeEdit=await saveTyped(edited.id,edited.revision,{...payload,state:'scheduled',title:'Live correction',creationKey:undefined});
     assert.equal(activeEdit.id,edited.id);

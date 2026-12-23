@@ -1859,3 +1859,8 @@ flowchart TD
 `hommio_toki_point_transfer` 为已有 Hommio 积分的会员迁移批次，`id` 对应唯一 Toki 活动事件，保存品牌、店铺、会员、金额和创建时间。`hommio_toki_point_transfer_entry.ledger_id` 唯一关联原账本行，一行最多进入一个批次，因此迁移事件重试和重复绑定不会增加应领金额。正额批次使用 `legacy_points:<batch UUID>` 一次性活动，采用正常 Toki 规则/事件租约、原操作及回执核验；确认金额匹配后停用该迁移活动。已经预留给 Toki 的历史行不计入 Hommio 可用余额，迁移状态和金额由实际回执或明确错误决定。旧积分来源继续供资格与分析对账。
 
 `hommio_toki_activity_event` 新增 `last_delivery_error`、`delivery_attempts`、`last_delivery_at`。`hommio_finish_toki_event_diagnosed` 共用原租约与回执结算。明确拒绝、限流、供应商审批、未知写入及确认状态分别保存；仅明确授权拒绝且无回执的事件在同店重新授权后原操作可重新入队。`hommio_member_wallet_read` 与 `hommio_member_earn_actions` 合并身份、认领和实际钱包/任务读回，旧入口兼容匿名卡；新增函数和表仅 service_role 可访问，RLS 开启。
+
+### 2026-12-23｜Community 品牌名称及 Survey 立即发布（本机，迁移未上线）
+
+- [Community 签署迁移](../supabase/migrations/20261223100200_hommio_community_identity.sql) 不变更列。首次签署读取同一 customer_id 的 hommio_brand_setting.brand_name，缺失时按统一函数使用 Brand。hommio_accept_community_agreement 增加带末参数 p_brand_name 的重载，服务端提交审阅名称，签署事务锁行后比对，不同则 P0001 回滚。保留原七参调用。只写新签署的 hommio_community_agreement.brand_name，历史凭证及重新启用使用签署快照。
+- [Survey 草稿发布迁移](../supabase/migrations/20261223100100_hommio_survey_publish_now.sql) 不变更列。新问卷选立即时，存草稿的 hommio_survey.starts_at 为 NULL。编辑器确认后 save + scheduled 由 API 使用服务端当前时间。列表确认发布经 publish 传入 p_data.startImmediately=true，仅当锁定行是 draft 且 starts_at 为 NULL，才在同一事务填 checked_at。保留 revision、结束时间、渠道、受众、题目及奖励校验，已有排期不覆盖。

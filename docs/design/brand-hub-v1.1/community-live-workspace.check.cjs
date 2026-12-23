@@ -356,7 +356,7 @@ test('Community Agreement requires deliberate acceptance and provides the saved 
       await useSignedInWorkspace(page);
       await page.addInitScript(z => document.addEventListener('DOMContentLoaded',()=>document.body.style.zoom=z),zoom);
       let receipt=null, writes=0, enabled=false, switches=0;
-      const terms={brand:7,actor:'community-operator',brandName:'Community QA',version:'1.0',sha256:'a'.repeat(64),
+      const terms={brand:7,actor:'community-operator',brandName:'VOLTERRA',version:'1.0',sha256:'a'.repeat(64),
         available:true,text:await readFile(join(__dirname,'../../community/Community-Agreement-v1.0.txt'),'utf8')};
       await page.route('**/api/admin/community?*', async route => {
         const req=route.request();
@@ -370,7 +370,7 @@ test('Community Agreement requires deliberate acceptance and provides the saved 
               return route.fulfill({json:{enabled}});
             }
             enabled=writes>0;
-            assert.deepEqual(req.postDataJSON(),{accepted:true,brand:7,actor:terms.actor,version:terms.version,sha256:terms.sha256});
+            assert.deepEqual(req.postDataJSON(),{accepted:true,brandName:terms.brandName,brand:7,actor:terms.actor,version:terms.version,sha256:terms.sha256});
             if(++writes===1) return route.fulfill({status:503,json:{error:'Please try again.'}});
             receipt={id:'receipt-123',agreement_text:terms.text,version:'1.0',accepted_at:'2026-12-21T12:00:00Z',brand_name:terms.brandName};
           }
@@ -389,8 +389,12 @@ test('Community Agreement requires deliberate acceptance and provides the saved 
       console.log({width,zoom,direct,switched});
       assert.ok(direct<1000 && switched<1000);
       await checkAgreementButton(review);
+      const opened=await page.evaluate(()=>performance.now());
       await review.click();
       const dialog=page.getByRole('dialog');
+      const nameTime=await visibleAt(dialog.getByText(terms.brandName,{exact:true}))-opened;
+      console.log('Agreement brand visible in',Math.round(nameTime),'ms');
+      assert.ok(nameTime<1000);
       const agree=dialog.getByRole('button',{name:'Agree & enable'});
       await agree.waitFor();
       await dialog.getByRole('heading',{name:'Enable Community',exact:true}).waitFor();

@@ -169,3 +169,17 @@ it.each(["revise","end","delete"])("scopes %s to the signed-in brand, channel an
   }
   expect(rpc).toHaveBeenCalledTimes(1);
 });
+
+it("uses server time at publish confirmation even when the browser clock is ahead", async () => {
+  rpc.mockResolvedValue({ data: { id: boxId, revision: 1 }, error: null });
+  const data = { state:"scheduled", startImmediately:true, startsAt:"2099-01-01T00:00:00.000Z" };
+  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ action:"save",data }))]), { method:"POST" });
+  const res = { setHeader:vi.fn(),writeHead:vi.fn(),end:vi.fn() };
+  const url = new URL("http://localhost/api/admin/surveys?view=live&channel=dtc");
+  const before = Date.now();
+  await handleAdminSurveysApi(req as unknown as IncomingMessage, res as unknown as ServerResponse, url.pathname, url);
+  const saved = rpc.mock.calls.at(-1)![1].p_data;
+  expect(Date.parse(saved.startsAt)).toBeGreaterThanOrEqual(before);
+  expect(Date.parse(saved.startsAt)).toBeLessThanOrEqual(Date.now());
+  expect(saved).not.toHaveProperty("startImmediately");
+});

@@ -66,15 +66,15 @@ export async function communityAgreement(req: IncomingMessage, res: ServerRespon
       return json(res,200,{enabled});
     }
     if (body?.accepted !== true) return errorJson(res,400,"Confirm the authorization first.");
-    if (body.version !== version || body.sha256 !== sha256 ||
+    if (typeof body.brandName !== "string" || !body.brandName.trim() || body.version !== version || body.sha256 !== sha256 ||
         body.brand !== brand || body.actor !== actor) {
       return errorJson(res,409,"Reload Community and review the current authorization.");
     }
     const {data:receipt,error} = await db.rpc("hommio_accept_community_agreement",{
       p_customer:brand,p_actor:actor,p_channel:channel,p_version:version,p_text:text,
-      p_sha256:sha256,p_accepted:true
+      p_sha256:sha256,p_accepted:true,p_brand_name:body.brandName
     });
-    if (error?.code === "P0001") return errorJson(res,409,"Brand access changed. Reload Community.");
+    if (error?.code === "P0001") return errorJson(res,409,"Brand details or access changed. Reload Community and review the authorization.");
     if (error || !receipt?.id) return errorJson(res,503,"Could not confirm activation. Try again.");
     return json(res,200,{receipt});
   } catch {

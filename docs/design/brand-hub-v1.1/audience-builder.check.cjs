@@ -1082,6 +1082,7 @@ test('other Brand Hub forms keep real dropdown values and omit instructions from
     await assertBlankSelection(page.getByRole('combobox',{name:'Condition',exact:true}));
     await page.getByRole('button',{name:'Remove filter 1',exact:true}).click();
     await page.locator('#res-survey-name').fill('Optional purpose survey');
+    await page.getByRole('radio',{name:'Schedule for later'}).check();
     await page.getByLabel(/^Start time/).fill('2027-01-05T09:00');
     await page.getByRole('button',{name:'Review survey',exact:true}).click();
     const savedSurvey=page.waitForRequest(req=>req.method()==='POST'&&new URL(req.url()).pathname.endsWith('/admin/surveys'));

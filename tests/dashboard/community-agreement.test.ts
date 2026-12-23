@@ -35,6 +35,7 @@ it("links the snapshot and authenticated operator to an atomic, idempotent brand
     await pg.exec(await readFile("supabase/migrations/20261223022000_hommio_community_switch.sql","utf8"));
     await pg.exec((await readFile("supabase/migrations/20261223081100_hommio_brand_display_name.sql","utf8")).split("create or replace function public.hommio_brand_appearance")[0]);
     await pg.exec(await readFile("supabase/migrations/20261223081200_hommio_brand_display_name_agreement.sql","utf8"));
+    await pg.exec(await readFile("supabase/migrations/20261223100200_hommio_community_identity.sql","utf8"));
     await pg.exec(`create table hommio_product(id int,customer_id int,channel text,tags text[],title text,url text,image_url text,price int);
       create table hommio_community_post(id int,customer_id int,channel text,title text,body text,author text,source text,
         source_url text,image_url text,posted_at timestamptz,rating int,topics text[],product_id int,author_display_name text,
@@ -79,7 +80,7 @@ it("links the snapshot and authenticated operator to an atomic, idempotent brand
       .toBe(terms.text.replace(/\s+/g," ").trim());
     expect(terms.text).toBe(await readFile("docs/community/Community-Agreement-v"+terms.version+".txt","utf8"));
     expect(terms.sha256).toBe(createHash('sha256').update(terms.text).digest('hex'));
-    const accept={accepted:true,version:terms.version,sha256:terms.sha256,brand:7,actor};
+    const accept={accepted:true,brandName:terms.brandName,version:terms.version,sha256:terms.sha256,brand:7,actor};
     vi.stubEnv("HOMMIO_COMMUNITY_AGREEMENT_SHA256","0".repeat(64));
     expect((await request()).body.available).toBe(true);
     expect((await request()).body.available).toBe(true);
@@ -104,6 +105,10 @@ it("links the snapshot and authenticated operator to an atomic, idempotent brand
     expect(await evidence()).toHaveLength(0);
     expect(await channels()).toHaveLength(0);
     await pg.exec("alter table hommio_community_setting drop constraint blocked;insert into hommio_community_setting(customer_id,channel,tags) values(7,'dtc','{oats}')");
+    await pg.exec("update hommio_brand_setting set brand_name='Updated'");
+    expect((await request(accept)).status).toBe(409);
+    expect(await evidence()).toHaveLength(0);
+    await pg.exec("update hommio_brand_setting set brand_name='Trail Oats'");
     const result=await request(accept);
     expect(result.status).toBe(200);
     expect(result.body.receipt).toMatchObject({customer_id:7,auth_user_id:actor,brand_name:"Trail Oats",version:terms.version,agreement_text:terms.text,sha256:terms.sha256,channel:"dtc"});

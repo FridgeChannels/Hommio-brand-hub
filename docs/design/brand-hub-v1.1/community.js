@@ -1174,7 +1174,7 @@
         submit.textContent = 'Activating…';
         feedback.replaceChildren();
         try {
-          const saved = await H.settingsRequest(path,'POST',{accepted:true,brand,actor,version,sha256});
+          const saved = await H.settingsRequest(path,'POST',{accepted:true,brand,brandName:terms.brandName,actor,version,sha256});
           if (!saved.receipt?.id) throw new Error();
           if (H.ctx.path.startsWith(base) && H.channel() === channel) location.assign(H.href(base + '/discovery'));
         } catch (err) {

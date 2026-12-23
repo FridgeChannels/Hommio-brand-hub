@@ -208,6 +208,7 @@ test('Creating a survey returns to step 3 with the saved ID and no automatic pub
   await p.getByLabel('Option 2',{exact:true}).fill('Mint');
   await button(p,'Continue to configuration').click();
   await p.locator('#res-survey-name').fill('Summer poll');
+  await p.getByRole('radio',{name:'Schedule for later'}).check();
   await p.getByLabel(/^Start time/).first().fill('2090-01-05T09:00');
   await p.locator('[data-survey-targets][data-state=ready]').waitFor();
   await button(p,'Review survey').click();

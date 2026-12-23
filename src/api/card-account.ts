@@ -1,7 +1,7 @@
 import { hasSecret } from "../clients/secrets.client.js";
 import { tokiCardAction } from "./card-loyalty.js";
 import { refreshCardKlaviyoAfterLogin } from "./card-klaviyo.js";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
 import { getShopifyConfigByCustomerId } from "../repositories/customer-shopify-config.repo.js";
@@ -101,6 +101,17 @@ function setupResult(res: ServerResponse, status: number, title: string, detail:
     <title>Hommio | Customer sign-in</title><main style="font:16px/1.6 system-ui;color:#183832;margin:12vh auto;max-width:32rem;padding:24px">
     Hommio · Shopify Customer Account API<h1>${title}</h1><p>${detail}</p>
     <p>Close this tab and return to Brand Hub.</p></main></html>`);
+}
+
+// Display-only receipt for a refresh of the exact successful admin callback.
+// A process restart invalidates it. It cannot authorize a request or create a session.
+const resultKey = randomBytes(32);
+const resultCookie = "hommio_setup_result";
+function resultSignature(state:string, code:string, expires:string) {
+  return createHmac("sha256",resultKey).update(JSON.stringify([state,code,expires])).digest("hex");
+}
+function showVerified(res:ServerResponse) {
+  return setupResult(res,200,"Sign-in verified","Shopify confirmed the customer account. No card session was created.");
 }
 
 async function recordSetup(attempt: {customer_id:number;shop_domain:string;setup_revision:string;setup_callback_url:string}, success: boolean) {
@@ -252,7 +263,13 @@ export async function cardOAuthCallback(
   }
   const key = "hommio_oauth_" + state;
   const proof = readCookie(req, key);
+  const code = url.searchParams.get("code");
   if (!proof) {
+    const receipt = readCookie(req,resultCookie)?.match(/^(\d{13})\.([a-f0-9]{64})$/);
+    if (!simulation && code && !url.searchParams.has("error") && receipt && Number(receipt[1]) > Date.now()
+        && timingSafeEqual(Buffer.from(receipt[2]!),Buffer.from(resultSignature(state,code,receipt[1]!)))) {
+      return showVerified(res);
+    }
     errorJson(
       res,
       400,
@@ -278,7 +295,6 @@ export async function cardOAuthCallback(
     return;
   }
   const returnTo = (simulation?"/sim/app":"")+"/p/" + encodeURIComponent(attempt.sn) + "/coupons";
-  const code = url.searchParams.get("code");
   if (!code || url.searchParams.has("error")) {
     if (attempt.setup_revision) {
       const failed = url.searchParams.has("error") && url.searchParams.get("error") !== "access_denied";
@@ -329,7 +345,9 @@ export async function cardOAuthCallback(
       if (!profile.id) throw new Error("Missing customer");
       if (!await recordSetup(attempt,true))
         return setupResult(res,409,"Settings changed","Test the current credentials again.");
-      return setupResult(res,200,"Sign-in verified","Shopify confirmed the customer account. No card session was created.");
+      const expires = String(Date.now()+120_000);
+      cookie(res,resultCookie,expires+"."+resultSignature(state,code,expires),120,callbackPath);
+      return showVerified(res);
     }
     const raw = secret();
     const tokenHash = hash(raw);
