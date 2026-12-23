@@ -7833,3 +7833,10 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 2026-12-23 · D07 / H06b 正式 DTC 食谱统计已部署。Brand Hub f496601、消费者 aea9ab7，生产库已应用 hommio_dtc_recipe_observation。按订单或食谱发布识别的 10 个 DTC 品牌，10/10 默认开启。08 B01 真卡 Strawberry Basil Fizz，Analytics 浏览 0→1、完读 0→1、阅读率 100%，加清单 1、奖励 2、实发 30。库内仅一次浏览，12:30:41.881 UTC 至 12:30:47.512 UTC，相隔 5.63 秒。
 
 生产卡 API 的 HOMMIO_P0A_ENABLED=1，消费者构建的 VITE_HOMMIO_P0A_ENABLED 未启用。食谱走 DTC 专用入口。服务器复跑购物接口 9 项和数据库回归，候选与公网就绪检查通过，后台、卡 API、网页、后台任务均已切换。08 Chrome 直达及后台入口切入到该行可见分别为 3937 ms、1343 ms（各一次），超过 1 秒目标。其余品牌已核对配置，真卡消费行为只在指定的 08 验证。
+
+### 2026-12-23 · F14 Banners 列表无障碍名称
+
+- 开工。核对共用表格函数和 Orders 既有无障碍测试，按用户要求在开发清单和本版范围登记 Banners 的专属区域名。
+- 失败测试。4180 Chrome 已显示 Berry Restock，按 Banners 区域定位该链接失败。
+- 实现。magnets.js 的共用表格函数接收可选区域名称，Banners 调用处传入专属名称，默认值沿用 Fulfillment records。
+- 验收。运行 `node --test --test-name-pattern='Banners and Orders expose' tests/dashboard/banner-operations.check.cjs`，1/1 通过。本机 4180 Chrome 使用非空受控数据，首次直达时在 Banners 区域找到 Berry Restock（245 ms），在 Orders 的 Fulfillment records 区域找到数量 6，从 Orders 实点侧栏返回 Banners 后再次找到该名称（145 ms）。真实品牌数据耗时待验。

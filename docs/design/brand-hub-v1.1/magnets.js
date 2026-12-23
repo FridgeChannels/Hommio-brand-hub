@@ -521,7 +521,7 @@
     return '<label class="field"><span>'+h(name)+'</span>'+labeled+'</label>';
   }
   const input = (key,val,type='text',extra='')=>'<input type="'+type+'" value="'+h(val)+'" data-input="mx-input" data-field="'+key+'" '+extra+'>';
-  const table = (cols,body)=>'<div class="table-scroll" role="region" tabindex="0" aria-label="Fulfillment records"><table class="data-table"><thead><tr>'+H.columnHeaders(cols)+'</tr></thead><tbody>'+body+'</tbody></table></div>';
+  const table = (cols,body,label='Fulfillment records')=>'<div class="table-scroll" role="region" tabindex="0" aria-label="'+h(label)+'"><table class="data-table"><thead><tr>'+H.columnHeaders(cols)+'</tr></thead><tbody>'+body+'</tbody></table></div>';
   const tr = (cells,path='',listItem=false,pinned=false)=>'<tr '+(pinned?'data-list-pinned ':'')+(listItem?'data-list-item ':'')+(path?'data-do="mx-go" data-path="'+h(path)+'"':'')+'>'+cells.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
   const ui = {batchId:'',tab:'Overview',editing:false,cardQuery:'',cardPage:0,cKey:'',step:0,manage:false,
     filters:{},preview:null, error:'',audienceNameConflict:null,newSession:false};
@@ -1876,7 +1876,7 @@
           return tr(['<div>'+route(c.name||'Untitled banner',path)+(c.localOnly?badge('Browser draft'):'')+
             (mixedNames?mock(seedNameScope(c)):'')+sampleId+(H.bannerAI?.origin(c)||'')+'</div>',
             tags,matchedMagnets,badge(c.status,c.status==='Ended'?'info':'neutral'),h(c.priority),date(c.updated),manage],path,true);
-        }).join('')):emptyList)+H.listFooter(rows.length+Number(Boolean(defaultRow)),'banner')+'</section>';
+        }).join(''),'Banners'):emptyList)+H.listFooter(rows.length+Number(Boolean(defaultRow)),'banner')+'</section>';
     }
     if (id!=='new' && !browserDraft && !campaign(id)) return notFound(H.campaignsLabel,campaignsPath,'View banners');
     if(id!=='new'&&liveFulfillment&&campaign(id)?.ai?.generating){

@@ -40,6 +40,30 @@ async function setup(t,write=true) {
  const button=name=>p.getByRole('button',{name,exact:true});
  return {p,rows,catalog,group,writes,button};
 }
+test('Banners and Orders expose their respective list region names', async t => {
+ const {p} = await setup(t);
+ await p.route('**/api/admin/batches*', route => route.fulfill({json: {defaultCapacity:1000, orders:[]}}));
+ await p.route('**/api/admin/orders*', route => route.fulfill({json: {
+  orders: [{id:'ORDER-1', template:'QA magnet', quantity:6, stage:'delivered'}],
+ }}));
+ const banner = p.getByRole('link', {name:'Berry Restock', exact:true});
+ const banners = p.getByRole('region', {name:'Banners', exact:true});
+ const paintedAt = () => banner.evaluate(() => new Promise(resolve =>
+  requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))));
+ await p.goto(base, {waitUntil:'domcontentloaded'});
+ await banner.waitFor();
+ const direct = await paintedAt();
+ assert.ok(await banners.getByRole('link', {name:'Berry Restock', exact:true}).isVisible());
+ await p.goto(new URL('/brand/orders?channel=dtc', base).href);
+ await p.getByRole('region', {name:'Fulfillment records', exact:true}).getByRole('cell', {name:'6', exact:true}).waitFor();
+ const back = p.getByRole('navigation', {name:'Main navigation'}).getByRole('link', {name:'Banner', exact:true});
+ await back.evaluate(el => el.addEventListener('click', () => performance.mark('back-to-banners'), {once:true}));
+ await back.click();
+ await banner.waitFor();
+ const switched = await paintedAt() - await p.evaluate(() => performance.getEntriesByName('back-to-banners')[0].startTime);
+ console.log('Banner name direct/return (ms)', Math.round(direct), Math.round(switched));
+ assert.ok(await banners.getByRole('link', {name:'Berry Restock', exact:true}).isVisible());
+});
 test('Review resolves labels and never renders a missing member ID',async t=>{
  const {p,catalog,group}=await setup(t);
  group.filters[0][0].values.push('gone123');
