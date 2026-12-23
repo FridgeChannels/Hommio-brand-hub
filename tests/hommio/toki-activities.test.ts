@@ -55,6 +55,23 @@ it("refuses verification for a different credit or ambiguous exact and normalize
   ]));
   await expect(syncActivity(cfg,shop,liveStyleRule,null,true,ambiguous)).rejects.toThrow("multiple activities");
 });
+it("reports a missing create only after a complete same-store alias search, without writing",async()=>{
+  const fetcher=vi.fn(async()=>officialActivityResponse("HommioOwnedActivity",undefined,[
+    {...liveStyleActivity,id:"old-brand",configuration:{...liveStyleActivity.configuration,alias:"other-brand"}},
+  ]));
+  await expect(syncActivity(cfg,shop,liveStyleRule,null,true,fetcher)).rejects.toMatchObject({name:"TokiActivityMissingAfterWrite"});
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  const failed=vi.fn(async()=>Response.json({data:{shop:{domain:shop},activities:{nodes:[],pageInfo:{hasNextPage:true,endCursor:null}}}}));
+  await expect(syncActivity(cfg,shop,liveStyleRule,null,true,failed)).rejects.not.toMatchObject({name:"TokiActivityMissingAfterWrite"});
+});
+it("records definitive GraphQL validation rejection but keeps partial and server errors uncertain",async()=>{
+  const {tokiManage}=await import('../../src/integrations/toki-program.js');
+  const run=(response:unknown)=>tokiManage(cfg,shop,'mutation HommioWriteActivity { activityCreate { id } }',{},async()=>Response.json(response));
+  const errors=[{extensions:{code:'BAD_USER_INPUT'},message:'private provider detail'}];
+  await expect(run({data:null,errors})).rejects.toMatchObject({name:'TokiMutationRejected',code:'BAD_USER_INPUT'});
+  await expect(run({data:{activityCreate:{id:'created'}},errors})).rejects.not.toMatchObject({name:'TokiMutationRejected'});
+  await expect(run({data:null,errors:[{extensions:{code:'INTERNAL_SERVER_ERROR'}}]})).rejects.not.toMatchObject({name:'TokiMutationRejected'});
+});
 it("publishes and reads back a creation, an update and a paused custom activity",async()=>{
   let stored:any=null;
   const mutations:string[]=[];

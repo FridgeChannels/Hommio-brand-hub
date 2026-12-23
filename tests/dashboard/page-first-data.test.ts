@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
-import { loadDashboardFacts } from "../../src/repositories/hommio-dashboard-facts.repo.js";
+import { loadDashboardFacts, loadQuikrJumpEvents } from "../../src/repositories/hommio-dashboard-facts.repo.js";
 
 let requests: URL[] = [];
 const db = createClient("http://localhost:54321", "test", { global: { fetch: async input => {
@@ -80,4 +80,18 @@ it("shows a saved edit on the next read even when the opening request had alread
     await readDashboard(resource, { method: "POST", body: "saved" });
     expect(await (await readDashboard(resource)).json()).toEqual({ tag: "saved" });
   } finally { vi.unstubAllGlobals(); }
+});
+
+it("filters preview serials before the row limit on every card-level compatibility report", async () => {
+  requests = [];
+  const serials = new Set(['preview,1']);
+  const condition = '(sn.is.null,sn.not.in.("preview,1"))';
+  await loadDashboardFacts(17, serials);
+  await loadQuikrJumpEvents(17, "2026-12-01", "2026-12-31", serials);
+  const filtered = requests.filter(url => url.searchParams.get("or") === condition);
+  expect(filtered.map(url => url.pathname.split("/").pop()).sort()).toEqual([
+    "hommio_action_report", "hommio_event", "hommio_event", "hommio_point_ledger",
+  ]);
+  const survey = requests.find(url => url.pathname.endsWith("/hommio_survey"));
+  expect(survey?.searchParams.get("hommio_survey_response.or")).toBe(condition);
 });

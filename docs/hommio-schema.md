@@ -1823,3 +1823,13 @@ flowchart TD
 ### 2026-12-23 · F14 Banner 历史优先级
 - 20261223042007_hommio_normalize_banner_priorities.sql 已在共享库执行。hommio_campaign.priority 默认 3，非空且只接受 1–5，draft_payload.priority 存在时同样只接受这五个数字。草稿字段可以缺省，投放仍读取主字段。
 - 一次性修正按 customer_id 和 channel 校验未到期 published、paused 的优先级分组及组内 ID 顺序。历史单档取 3，MOSH DTC 在投的五档从高到低为 5 至 1。已失效记录和独立草稿越界值收至相应边界。变更行 revision 加一，保留 updated_at。常规编辑沿用原触发器。
+
+### 2026-12-23 · Toki 历史规则创建核验恢复
+
+`20261223033940_hommio_toki_rule_recovery` 为 `hommio_toki_activity_rule` 添加 `verification_missing_at`（第一次完整同店目录未发现精确别名的时间）与 `last_sync_error`（有限供应商错误代码或内部核验原因）。已有映射、已同步版本或已投递事件禁止按缺失结果解除历史尝试。`hommio_finish_toki_rule_reconciled` 由 service_role 在现有租约保护下处理两次间隔至少两分钟的完整目录缺失证据，清除未证实活动的创建尝试后交回原规则队列，保留历史待投递快照。新写入前仍由 `hommio_toki_rule_mark_write` 核实版本、同店连接、租约并清空前次核验记录；`hommio_finish_toki_rule` 原接口供旧部署继续使用。事件的状态、唯一操作号及积分回执规则沿用原合同。
+
+`20261223034703_hommio_toki_open_daily_guard` 更新 `hommio_toki_reserve`，在既有品牌、会员、动作事务锁中使用 `hommio_toki_action_once.created_at` 的美东日边界，普通 open_card 每会员每天只登记一次，首开、购物清单及其他动作保持原有规则。两份迁移已登记共享库。
+
+`20261223035142_hommio_toki_reconciliation_worker` 复用原规则领取查询和两分钟租约。原 `hommio_claim_toki_rule` 供旧应用领取无尝试记录的待发布规则；新 `hommio_claim_toki_rule_reconciled` 供新版进程领取包括历史未知写入的任务。两者共享 `hommio_claim_toki_rule_internal`，并校验同店授权、旧待发事件和行锁，均限 service_role。事件领取及消费者公开接口不变。
+
+2026-12-23 · Analytics 读取同品牌 hommio_card.preview_channel 非空的 SN，在汇总卡事件、积分、动作和问卷答案时排除。confirmed Toki 回执用 operation_id 对照可追溯的事件 ID 或 properties.operation_id。第三方已汇总的销售金额与订单数没有卡级明细。原始表和预览写入路径未改。

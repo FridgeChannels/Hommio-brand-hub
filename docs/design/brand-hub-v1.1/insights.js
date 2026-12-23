@@ -1130,21 +1130,35 @@
           <ol>
             <li>Connect the Shopify store where Toki is installed in <a href="${shopifySettings}">Shopify settings</a>.</li>
             <li>Select <strong>Open Toki in Shopify</strong>. In Toki, go to <strong>Integrations → External API integrations → Manage integrations</strong> and select <strong>Create integration</strong>.</li>
-            <li>Copy the callback URL below into Toki. Under <strong>Permissions</strong>, select the access listed below.</li>
-            <li>Paste the Client ID and Client Secret from Toki here, then select <strong>Connect Toki</strong>. Approve access in Toki and check the connection status here.</li>
+            <li>Copy the callback URL below into Toki. Review <strong>Permissions</strong> using the checklist below, then select <strong>Save settings</strong>.</li>
+            <li>Paste the Client ID and Client Secret from Toki here, then select <strong>Connect Toki</strong> or <strong>Reconnect Toki</strong>. Approve access in Toki and check the connection status here.</li>
           </ol>
-          <section aria-label="Required Toki permissions">
-            <h4>Required Toki permissions</h4>
+          <section aria-label="Toki permissions">
+            <h4>Toki permissions to check</h4>
+            <p>Use the resource names and access levels shown in Toki. Hommio verifies the store, membership levels and benefits before connecting. The minimum permission set is still being verified.</p>
             <ul>
               <li><strong>Rewards program</strong> — Read and Write. Read rewards and points rules, and create or update earning activities from Brand Hub.</li>
               <li><strong>Members</strong> — Read. Match the signed-in Shopify customer and read their points, primary tier and benefits.</li>
               <li><strong>Approvals</strong> — Read and Write. Send eligible activity completions and read back their status and rewards.</li>
-              <li><strong>Paid memberships</strong> — Read when you use paid tiers. This lets Hommio display the relevant tiers and benefits.</li>
+              <li><strong>Paid memberships</strong> — Read. Check this for the membership directory, which includes all tiers Toki returns.</li>
+              <li><strong>Merchant settings</strong> — Read. Check this first if Hommio cannot verify your store. The exact permission for the store lookup is still being verified.</li>
             </ul>
-            <p>The Toki consent screen requests <code>api:read</code> and <code>api:write</code>. After changing permissions in Toki, select <strong>Reconnect Toki</strong> here to refresh the connection.</p>
+            <details class="in-toki-permission-reference">
+              <summary>Verified test configuration (32 of 33 permissions)</summary>
+              <p>This configuration connected successfully in our test store. It grants broad Read and Write access, including team and billing settings. Review the access with your store administrator before using it.</p>
+              <p><strong>Read and Write (both checked)</strong></p>
+              <ul>
+                <li>Rewards program</li><li>Referrals</li><li>Wallet passes</li><li>Approvals</li>
+                <li>Alliances</li><li>Exclusive products</li><li>Campaigns</li><li>Integrations</li>
+                <li>Design</li><li>Community</li><li>Members</li><li>Paid memberships</li>
+                <li>Team settings</li><li>Social settings</li><li>Billing settings</li><li>Merchant settings</li>
+              </ul>
+              <p>Dashboard — Read was unchecked.</p>
+            </details>
+            <p>The Toki consent screen requests <code>api:read</code> and <code>api:write</code>. Changing the resource permissions in Toki invalidates the existing tokens. Save settings in Toki and authorize again here.</p>
           </section>
         </section>`:'';
-        sections=live?'<div data-toki-return hidden></div>'+credentialsGuide+H.tokiConnectionCard():section('Loyalty API key',
+        sections=live?'<div data-toki-return hidden></div>'+H.tokiConnectionCard(credentialsGuide):section('Loyalty API key',
           '<p>Hommio uses the merchant key to look up signed-in customers’ tiers and balances, award eligible points, and sync redemption options and their points costs.</p>'+
           facts(statusFact('Connection'),'Sample loyalty connection.')+credentialsGuide+editor('toki'),'',providerAttrs);
         break;

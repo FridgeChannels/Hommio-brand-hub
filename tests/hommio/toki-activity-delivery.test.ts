@@ -1,10 +1,12 @@
 import {beforeEach,expect,it,vi} from "vitest";
-import {backfillTokiRewardAmount,deliverTokiEvent} from "../../src/integrations/toki-activity-delivery.js";
-const stubs=vi.hoisted(()=>({rpc:vi.fn(),member:vi.fn(),secret:vi.fn(),post:vi.fn(),check:vi.fn()}));
+import {backfillTokiRewardAmount,deliverTokiEvent,syncNextTokiRule} from "../../src/integrations/toki-activity-delivery.js";
+import {TokiActivityMissingAfterWrite} from "../../src/integrations/toki-activities.js";
+import {TokiMutationRejected} from "../../src/integrations/toki-program.js";
+const stubs=vi.hoisted(()=>({rpc:vi.fn(),member:vi.fn(),secret:vi.fn(),post:vi.fn(),check:vi.fn(),sync:vi.fn()}));
 vi.mock("../../src/clients/supabase.client.js",()=>({getSupabase:()=>({rpc:stubs.rpc})}));
 vi.mock("../../src/integrations/toki-client.js",()=>({TOKI_API_ORIGIN:"https://api.buildwithtoki.com",findTokiMember:stubs.member}));
 vi.mock("../../src/integrations/toki-credentials.js",()=>({resolveTokiSecret:stubs.secret}));
-vi.mock("../../src/integrations/toki-activities.js",()=>({completeActivity:stubs.post,findCompletion:stubs.check,syncActivity:vi.fn()}));
+vi.mock("../../src/integrations/toki-activities.js",async original=>({...await original<typeof import("../../src/integrations/toki-activities.js")>(),completeActivity:stubs.post,findCompletion:stubs.check,syncActivity:stubs.sync}));
 const base={id:"event",rule_key:"survey:S",lease:"lease",rule_version:1,operation_id:"op",shopper:"17",occurred_at:"2026-01-01T00:00:00Z",activity_id:"A",secret_ref:"grant",customer_id:1,shop_domain:"qa.myshopify.com",receipt:null};
 let job:{verify_only:boolean}&typeof base;
 beforeEach(()=>{
@@ -42,4 +44,15 @@ it("backfills only a matching approved receipt, without sending another award", 
   expect(stubs.rpc).toHaveBeenLastCalledWith("hommio_finish_toki_event",
     expect.objectContaining({ p_state: "confirmed", p_receipt: "receipt", p_reward_amount: 8 }));
   expect(stubs.post).not.toHaveBeenCalled();
+});
+it("sends a complete absence proof to the guarded rule recovery RPC, and preserves the provider rejection code",async()=>{
+ const rule={...base,rule_key:'open_card',version:1,external_id:null,desired:{points:5},verify_only:true};
+ stubs.rpc.mockImplementation(async(name)=>({data:name==='hommio_claim_toki_rule_reconciled'?[rule]:[]}));
+ stubs.sync.mockRejectedValueOnce(new TokiActivityMissingAfterWrite());
+ await syncNextTokiRule(1);
+ expect(stubs.rpc).toHaveBeenLastCalledWith('hommio_finish_toki_rule_reconciled',expect.objectContaining({p_id:rule.id,p_version:1,p_missing:true,p_rejected:false,p_error:'ACTIVITY_NOT_FOUND'}));
+ rule.verify_only=false;
+ stubs.sync.mockRejectedValueOnce(new TokiMutationRejected('BAD_USER_INPUT'));
+ await syncNextTokiRule(1);
+ expect(stubs.rpc).toHaveBeenLastCalledWith('hommio_finish_toki_rule_reconciled',expect.objectContaining({p_missing:false,p_rejected:true,p_error:'BAD_USER_INPUT'}));
 });
