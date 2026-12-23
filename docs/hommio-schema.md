@@ -1761,3 +1761,5 @@ flowchart TD
 ```
 
 [共享受众迁移](../supabase/migrations/20261222150215_hommio_shared_audiences.sql) 在活动保存事务中登记标有 libraryCandidate 的完整自定义组，校验已绑定组的名称、范围、规则与品牌渠道；未完成的草稿继续使用原校验。迁移按活动、组及版本处理已有完整分组，相同活动组的相同草稿／发布定义共用身份，规则有差异时分别保留。Klaviyo 来源活动和带额外旧规则的问卷跳过历史补录。已有记录补入关联会经过原表更新触发器，发布时须考虑修订号和更新时间变化。共享库以 20261222150215 发布。迁移前后 8 个 Banner 草稿分组、20 个 Banner 投放分组和 14 个 Survey 分组的规则内容一致，36 个已绑定分组均能读回同品牌同渠道的完整定义。
+
+2026-12-23 · Analytics 读取同品牌 hommio_card.preview_channel 非空的 SN，在汇总卡事件、积分、动作和问卷答案时排除。confirmed Toki 回执用 operation_id 对照可追溯的事件 ID 或 properties.operation_id。第三方已汇总的销售金额与订单数没有卡级明细。原始表和预览写入路径未改。

@@ -1,5 +1,5 @@
 import { buildSampleFacts, countProductActivity, trackedQuikrJumps, eachDay, readDashboardFacts, type DashboardChannel, type DashboardFacts, type FactEvent, type MetricReading } from "../hommio/dashboard-facts.js";
-import { loadDashboardFacts, loadQuikrJumpEvents, loadLiveCommunityInventory, loadLiveDashboardFacts, loadLiveDashboardProducts, replaceSampleFacts } from "../repositories/hommio-dashboard-facts.repo.js";
+import { loadPreviewCardSerials, loadDashboardFacts, loadQuikrJumpEvents, loadLiveCommunityInventory, loadLiveDashboardFacts, loadLiveDashboardProducts, replaceSampleFacts } from "../repositories/hommio-dashboard-facts.repo.js";
 import workspaceTime from "../lib/workspace-time.cjs";
 
 export function monthRange(at = new Date()): { from: string; to: string } {
@@ -27,9 +27,10 @@ export async function readBrandDashboard(customerId: number, channel: DashboardC
   readings: MetricReading[];
 }> {
   const range = monthRange(at);
+  const previewCards = await loadPreviewCardSerials(customerId);
   const [facts,quikrEvents] = await Promise.all([
-    loadDashboardFacts(customerId),
-    channel === "dtc" ? loadQuikrJumpEvents(customerId,range.from,at.toISOString()) : undefined,
+    loadDashboardFacts(customerId, previewCards),
+    channel === "dtc" ? loadQuikrJumpEvents(customerId,range.from,at.toISOString(),previewCards) : undefined,
   ]);
   const readings = readDashboardFacts({channel,...range,facts,quikrEvents});
   return {

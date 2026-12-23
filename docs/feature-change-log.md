@@ -7361,3 +7361,10 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 验证命令。node --test tests/dashboard/sn-audience-batch-editor.check.cjs 通过；node --test --test-concurrency=1 --test-name-pattern="Banner audiences can be saved|Survey uses the Banner" docs/design/brand-hub-v1.1/banner-ai-mock.check.cjs tests/dashboard/survey-audience-editor.check.cjs 两项通过，含 809–1920px 和 150% 缩放。npm run typecheck 通过。共享库迁移留待发布。
 
 2026-12-22 · F14／Survey／F05 共享受众迁移已按用户授权发布到 fridgechannel，共享库版本 20261222150215。目录由 8 条增至 42 条。迁移前后 42 个活动分组规则一致；36 处引用均有效。
+
+- Settings Preview · Shopify 账号连接（可开发，本机验证）。预览账号面板可演示 Connect with Shopify，点击后说明实际消费者将去店铺登录，确认关闭，不发起账号连接。测试卡 Analytics 口径本轮评估。
+- 本机 Chrome 先复现 canConnect=false 时账户面板缺少可操作入口；消费者 CardAccount.tsx 对受信 Brand Hub 嵌入的 DTC 测试卡显示登录说明，确认后关闭。profile-preview-layout 定向测试通过，未发出 /connect 请求，消费者 tsc --noEmit 通过。未上线；Analytics 全口径排除及历史汇总尚未实现或核验。
+2026-12-23 · Analytics 默认预览卡（可开发，本机验收）。品牌运营查看开卡、搜索、积分、问卷和商品报表时，按品牌登记的默认测试卡排除历史及新增活动，保留正式卡计数与现有原始记录。首屏字段为当月活跃家庭数。第三方汇总仅按可追溯来源归因。
+- 红测：live-analytics 回放同一批消费者动作到已登记的默认测试卡，首屏、月报、区间报表均出现多计。查询在聚合前按当前品牌的 preview_channel 登记筛选；兼容报表在 PostgREST 行数限制之前筛选。
+- 本地 4180 浏览器，VOLTERRA / DTC，从 Analytics 返回 Settings → Preview 后打开同一默认测试卡，再进入 Analytics。只读查询核对，本月该卡原始开卡从 14 增至 15；两次页面显示活跃家庭 2、开卡 20，直接打开也为 2 / 20。自动化侧栏操作至读到字段的总上界 3059 ms（含浏览器控制等待）；直接新标签页初始化约 1.05 秒时已显示字段，两者都不能证明精确绘制在 1 秒内。
+- 验证通过：npm test -- --run tests/dashboard/live-analytics.test.ts tests/dashboard/page-first-data.test.ts tests/dashboard/quikr-jump-rate.test.ts tests/hommio/dashboard-facts.test.ts（33 项），npm run typecheck。覆盖两个渠道、7/30/90 天、兼容接口数据库过滤、Toki 同事件和同操作号回执；本机已验，未部署。没有可对应卡事件的第三方回执（如部分食谱、绑定操作）无法通过这次只读条件追溯。

@@ -276,3 +276,27 @@ test('local preview describes an external destination only after click and confi
     assert.ok(await link.isVisible());
   } finally {await browser.close();}
 });
+
+test('preview can demonstrate Shopify sign-in without starting account authorization',async()=>{
+  const browser=await chromium.launch({channel:'chrome'});
+  try {
+    const {page}=await openPreview(browser,{width:1280,height:1200},{consumer:'http://127.0.0.1:5173'});
+    await page.context().grantPermissions(['local-network-access'],{origin});
+    const sn='QTEST-ACCOUNT';
+    const started=[];
+    page.on('request',req=>{if(new URL(req.url()).pathname.endsWith('/connect'))started.push(req.url());});
+    await page.route('**/api/admin/component-preview/quikr-card?*',r=>r.fulfill({json:{sn}}));
+    await page.route('**/api/consumer/cards/'+sn+'**',r=>r.fulfill({json:{
+      sn,brand:'Preview QA',channel:'dtc',points:0,offers:[],coupons:[],products:[],banners:[],canConnect:false,connected:false
+    }}));
+    await page.goto(origin+path);
+    const frame=page.frameLocator('iframe');
+    await frame.getByRole('link',{name:'Coupons',exact:true}).click();
+    await frame.getByRole('button',{name:'My Account'}).click();
+    await frame.getByRole('button',{name:'Connect with Shopify'}).click();
+    await frame.getByText('Shoppers sign in with Shopify to connect their store account.').waitFor();
+    await frame.getByRole('button',{name:'Got it'}).click();
+    assert.equal(await frame.getByRole('dialog',{name:'My account'}).count(),0);
+    assert.deepEqual(started,[]);
+  } finally {await browser.close();}
+});

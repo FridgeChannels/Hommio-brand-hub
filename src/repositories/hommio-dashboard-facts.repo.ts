@@ -15,9 +15,22 @@ async function allRows<Row>(page: (start: number, end: number) => PromiseLike<{ 
   }
 }
 
+export async function loadPreviewCardSerials(customerId: number): Promise<Set<string>> {
+  const { data, error } = await getSupabase().from("hommio_card").select("sn")
+    .eq("customer_id", customerId).not("preview_channel", "is", null);
+  if (error) throw error;
+  return new Set(data.map(card => String(card.sn)));
+}
+
+// Apply before PostgREST's row limit, preserving older events with no assigned card.
+function reportCardFilter(previewCards: Set<string>) {
+  const serials = [...previewCards].map(sn => JSON.stringify(sn));
+  return serials.length ? `sn.is.null,sn.not.in.(${serials.join(",")})` : null;
+}
+
 async function loadLiveTokiActions(customerId: number, from: string, until: string): Promise<{
   tokiConnected: boolean;
-  actionReports: DashboardFacts["actionReports"];
+  actionReports: (DashboardFacts["actionReports"][number] & {operationId: string})[];
 }> {
   const db = getSupabase();
   const program = await db.rpc("hommio_toki_program", { p_customer: customerId, p_channel: "dtc" });
@@ -31,15 +44,16 @@ async function loadLiveTokiActions(customerId: number, from: string, until: stri
   if (!shop) return { tokiConnected: true, actionReports: [] };
 
   const confirmed = await allRows((start, end) => db.from("hommio_toki_activity_event")
-    .select("id,occurred_at,reward_amount,rule:hommio_toki_activity_rule!inner(rule_key)")
+    .select("id,operation_id,occurred_at,reward_amount,rule:hommio_toki_activity_rule!inner(rule_key)")
     .eq("rule.customer_id", customerId).eq("rule.shop_domain", shop)
     .eq("state", "confirmed").gte("occurred_at", from).lt("occurred_at", until)
     .order("occurred_at").order("id").range(start, end)
-    .returns<{ id: string; occurred_at: string; reward_amount: number | null; rule: { rule_key: string } }[]>());
+    .returns<{ id: string; operation_id: string; occurred_at: string; reward_amount: number | null; rule: { rule_key: string } }[]>());
 
   return {
     tokiConnected: true,
-    actionReports: confirmed.map(({ occurred_at, reward_amount, rule }) => ({
+    actionReports: confirmed.map(({ operation_id, occurred_at, reward_amount, rule }) => ({
+      operationId: operation_id,
       rewardAmount: reward_amount,
       reportedAt: new Date(occurred_at).toISOString(),
       actionKey: rule.rule_key.startsWith("survey:") ? "complete_survey" : rule.rule_key,
@@ -49,13 +63,19 @@ async function loadLiveTokiActions(customerId: number, from: string, until: stri
 
 export async function countCardOpenMetrics(customerId: number, channel: DashboardChannel, from: string, until: string) {
   const db = getSupabase();
-  const opens = await allRows((start, end) => db.from("hommio_event").select("id,sn", { count: "exact" })
-    .eq("customer_id", customerId).eq("channel", channel).in("name", ["open_card"])
-    .gte("occurred_at", from).lt("occurred_at", until)
-    .or("properties->>sample.is.null,properties->>sample.neq.true")
-    .order("occurred_at").order("id").range(start, end).retry(false), 1000);
-  const realOpens=opens.filter(row=>row.sn && !row.sn.startsWith("sample-"));
-  return {activeHouseholds:new Set(realOpens.map(row=>row.sn)).size,totalCardOpens:new Set(realOpens.map(row=>row.id)).size};
+  const [previewCards, opens] = await Promise.all([
+    loadPreviewCardSerials(customerId),
+    allRows((start, end) => db.from("hommio_event").select("id,sn", { count: "exact" })
+      .eq("customer_id", customerId).eq("channel", channel).in("name", ["open_card"])
+      .gte("occurred_at", from).lt("occurred_at", until)
+      .or("properties->>sample.is.null,properties->>sample.neq.true")
+      .order("occurred_at").order("id").range(start, end).retry(false), 1000),
+  ]);
+  const realOpens = opens.filter(row => row.sn && !row.sn.startsWith("sample-") && !previewCards.has(row.sn));
+  return {
+    activeHouseholds: new Set(realOpens.map(row => row.sn)).size,
+    totalCardOpens: new Set(realOpens.map(row => row.id)).size,
+  };
 }
 
 export async function loadLiveDashboardFacts(customerId: number, channel: DashboardChannel, from: string, nextMonth: string, overview = false): Promise<DashboardFacts> {
@@ -65,7 +85,8 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
     eventNames.push("recommendation_click", "product_impression", "community_product_click", "community_impression", "community_content_click", "quikr_search", "complete_survey");
     if (channel === "dtc") eventNames.push("checkout_started", "quikr_open", "add_shopping_item", "purchase_cta_click", "complete_recipe", "connect_shopify", "first_nfc_tap", "monthly_nfc_goal");
   }
-  const [events, reports, toki] = await Promise.all([
+  const [previewCards, events, reports, toki] = await Promise.all([
+    loadPreviewCardSerials(customerId),
     allRows((start, end) => db.from("hommio_event").select("id, sn, name, occurred_at, properties")
       .eq("customer_id", customerId).eq("channel", channel).gte("occurred_at", from).lt("occurred_at", nextMonth)
       .in("name", eventNames)
@@ -78,8 +99,14 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
       .order("period_start").order("id").range(start, end)),
     channel === "dtc" && !overview ? loadLiveTokiActions(customerId, from, nextMonth) : null,
   ]);
+  const previewOperations = new Set<string>();
   const realEvents = events.flatMap(row => {
     const properties = asRecord(row.properties);
+    if (previewCards.has(row.sn)) {
+      previewOperations.add(row.id);
+      if (typeof properties.operation_id === "string") previewOperations.add(properties.operation_id);
+      return [];
+    }
     if (String(properties.sample) === "true" || row.sn?.startsWith("sample-")) return [];
     return [{ id: row.id, sn: row.sn, channel, name: row.name, occurredAt: new Date(row.occurred_at).toISOString(), properties }];
   });
@@ -98,7 +125,9 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
       return [{ points, actionKey: event.name === "recommendation_click" ? "click_recommended_product" : event.name,
         createdAt: event.occurredAt }];
     }) : [],
-    posts: [], surveyAnswers: [], actionReports: toki?.actionReports ?? [], tokiConnected: toki?.tokiConnected ?? false,
+    posts: [], surveyAnswers: [],
+    actionReports: toki?.actionReports.filter(report => !previewOperations.has(report.operationId)) ?? [],
+    tokiConnected: toki?.tokiConnected ?? false,
   };
 }
 
@@ -125,26 +154,35 @@ export async function loadLiveCommunityInventory(customerId: number, channel: Da
   return { enabled: true, total: feed.count ?? feed.data.length, posts: feed.data } as const;
 }
 
-export async function loadQuikrJumpEvents(customerId: number, from: string, to: string): Promise<FactEvent[]> {
+export async function loadQuikrJumpEvents(customerId: number, from: string, to: string, previewCards: Set<string>): Promise<FactEvent[]> {
   const db = getSupabase();
   // Select only attribution fields. The compatibility dashboard's general event read may hit the API row limit.
-  const rows = await allRows((start,end) => db.from("hommio_event")
-    .select("id,sn,name,occurred_at,result_ids:properties->result_ids,search_id:properties->>search_id,candidate_id:properties->>candidate_id,entry:properties->>entry,sample:properties->>sample,demo:properties->>demo,environment:properties->>environment")
-    .eq("customer_id",customerId).eq("channel","dtc").in("name",["quikr_search","quikr_open"])
-    .gte("occurred_at",from).lte("occurred_at",to).order("occurred_at").order("id").range(start,end));
+  const filter = reportCardFilter(previewCards);
+  const rows = await allRows((start,end) => {
+    const query = db.from("hommio_event")
+      .select("id,sn,name,occurred_at,result_ids:properties->result_ids,search_id:properties->>search_id,candidate_id:properties->>candidate_id,entry:properties->>entry,sample:properties->>sample,demo:properties->>demo,environment:properties->>environment")
+      .eq("customer_id",customerId).eq("channel","dtc").in("name",["quikr_search","quikr_open"])
+      .gte("occurred_at",from).lte("occurred_at",to).order("occurred_at").order("id").range(start,end);
+    return filter ? query.or(filter) : query;
+  });
   return rows.map(({id,sn,name,occurred_at,...properties}) => ({id,sn,name,occurredAt:occurred_at,channel:"dtc",properties}));
 }
 
-export async function loadDashboardFacts(customerId: number): Promise<DashboardFacts> {
+export async function loadDashboardFacts(customerId: number, previewCards?: Set<string>): Promise<DashboardFacts> {
   const supabase = getSupabase();
+  const filter = reportCardFilter(previewCards ?? await loadPreviewCardSerials(customerId));
+  const eventsQuery = supabase.from("hommio_event").select("sn, channel, name, occurred_at, properties").eq("customer_id", customerId);
+  const pointsQuery = supabase.from("hommio_point_ledger").select("points, action_key, created_at").eq("customer_id", customerId);
+  const actionsQuery = supabase.from("hommio_action_report").select("action_key, reported_at").eq("customer_id", customerId);
+  const surveysQuery = supabase.from("hommio_survey").select("id, channel, hommio_survey_question(*), hommio_survey_response(question_id,answer,created_at)").eq("customer_id", customerId);
   const [events, reports, posts, points, actions, integration, surveys] = await Promise.all([
-    supabase.from("hommio_event").select("sn, channel, name, occurred_at, properties").eq("customer_id", customerId),
+    filter ? eventsQuery.or(filter) : eventsQuery,
     supabase.from("hommio_attribution_report").select("channel, source, period_start, period_end, currency, attributed_revenue, attributed_orders, imported_at, sample").eq("customer_id", customerId),
     supabase.from("hommio_community_post").select("channel, source, origin, posted_at, published_at").eq("customer_id", customerId),
-    supabase.from("hommio_point_ledger").select("points, action_key, created_at").eq("customer_id", customerId),
-    supabase.from("hommio_action_report").select("action_key, reported_at").eq("customer_id", customerId),
+    filter ? pointsQuery.or(filter) : pointsQuery,
+    filter ? actionsQuery.or(filter) : actionsQuery,
     supabase.from("hommio_integration").select("status").eq("customer_id", customerId).eq("provider", "toki").maybeSingle(),
-    supabase.from("hommio_survey").select("id, channel, hommio_survey_question(*), hommio_survey_response(question_id,answer,created_at)").eq("customer_id", customerId),
+    filter ? surveysQuery.or(filter, { referencedTable: "hommio_survey_response" }) : surveysQuery,
   ]);
   for (const result of [events, reports, posts, points, actions, integration, surveys]) {
     if (result.error) throw result.error;

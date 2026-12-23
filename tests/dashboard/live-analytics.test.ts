@@ -55,6 +55,7 @@ const reports = [{
   currency: "USD", period_start: "2026-12-01", period_end: "2026-12-02",
   attributed_revenue: 999, attributed_orders: 99, imported_at: relevantTime,
 }];
+const previewSn = "registered-preview-without-prefix";
 let queries: URL[];
 let reportRows: typeof reports;
 let communityState: "enabled" | "disabled" | "error";
@@ -62,6 +63,7 @@ let productRows: typeof catalog | null;
 let eventRows: EventRow[];
 let toki = false;
 let tokiReward: number | null;
+let tokiPreviewOperations: string[];
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -73,6 +75,7 @@ beforeEach(() => {
   eventRows = events.slice();
   toki = false;
   tokiReward = null;
+  tokiPreviewOperations = [];
   mocks.customer.mockReset().mockResolvedValue(42);
   mocks.database.mockReturnValue(createClient("https://testing.supabase.co", "test", {
     global: { fetch: async (input, init) => {
@@ -81,6 +84,11 @@ beforeEach(() => {
       const params = url.searchParams;
       const scope = (row: { customer_id: number; channel: string }) =>
         params.get("customer_id") === `eq.${row.customer_id}` && params.get("channel") === `eq.${row.channel}`;
+      if (url.pathname.endsWith("/hommio_card")) {
+        expect(params.get("customer_id")).toBe("eq.42");
+        expect(params.get("preview_channel")).toBe("not.is.null");
+        return Response.json([{sn: previewSn}]);
+      }
       if (url.pathname.endsWith("/rpc/hommio_toki_program")) {
         expect(JSON.parse(String(init?.body))).toEqual({ p_customer: 42, p_channel: "dtc" });
         return Response.json(toki);
@@ -91,7 +99,9 @@ beforeEach(() => {
         expect(params.get("rule.customer_id")).toBe("eq.42");
         expect(params.get("rule.shop_domain")).toBe("eq.demo.myshopify.com");
         expect(params.getAll("occurred_at")).toHaveLength(2);
-        return Response.json([{ occurred_at: relevantTime, reward_amount: tokiReward, rule: { rule_key: "survey:first" } }]);
+        return Response.json(["real-survey", ...tokiPreviewOperations].map(operation_id => ({
+          operation_id, occurred_at: relevantTime, reward_amount: tokiReward, rule: { rule_key: "survey:first" },
+        })));
       }
       if (url.pathname.endsWith("/hommio_event")) {
         const dates = params.getAll("occurred_at");
@@ -166,8 +176,8 @@ it("counts unique real card opens in the period and never presents sample attrib
     expect.objectContaining({ key: "active_household", display: "1", sample: false }),
     expect.objectContaining({ key: "cumulative_revenue", display: null, state: "no_report" }),
   ]) });
-  expect(queries).toHaveLength(6);
-  expect(queries.filter(url => !url.pathname.includes("/rpc/")).every(url => url.searchParams.get("customer_id") === "eq.42" && url.searchParams.get("channel") === "eq.dtc")).toBe(true);
+  expect(queries).toHaveLength(7);
+  expect(queries.filter(url => !url.pathname.includes("/rpc/") && !url.pathname.endsWith("/hommio_card")).every(url => url.searchParams.get("customer_id") === "eq.42" && url.searchParams.get("channel") === "eq.dtc")).toBe(true);
   expect((await read("amazon")).payload).toMatchObject({ readings: expect.arrayContaining([
     expect.objectContaining({ key: "active_household", display: "1", sample: false }),
   ]) });
@@ -177,8 +187,8 @@ it("loads only this month's unique real card opens for the first Analytics value
   eventRows.push({ ...events[0], sn: "LATER", occurred_at: "2026-12-30T12:00:00Z" });
   const result = await read("dtc&scope=active-households");
   expect(result).toEqual({ status: 200, payload: { channel: "dtc", activeHouseholds: 1, totalCardOpens: 2 } });
-  expect(queries).toHaveLength(1);
-  const params = queries[0].searchParams;
+  expect(queries).toHaveLength(2);
+  const params = queries.find(url => url.pathname.endsWith("/hommio_event"))!.searchParams;
   expect(params.get("customer_id")).toBe("eq.42");
   expect(params.get("channel")).toBe("eq.dtc");
   expect(params.get("select")).toBe("id,sn");
@@ -194,7 +204,9 @@ it("counts each card across server-capped pages and never guesses zero on a fail
   mocks.database.mockReturnValue(createClient("https://testing.supabase.co", "test", {
     global:{fetch:async input=>{
       if(failed)return Response.json({message:"Unavailable"},{status:503});
-      const params=new URL(String(input)).searchParams;
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/hommio_card")) return Response.json([]);
+      const params=url.searchParams;
       const start=Number(params.get("offset"));
       const rows=opens.slice(start,start+Math.min(500,Number(params.get("limit"))));
       return Response.json(rows,{headers:{"content-range":start+"-"+(start+rows.length-1)+"/"+opens.length}});
@@ -312,7 +324,7 @@ it("returns scoped chart counts, rate denominators and independent coupon stages
   const amazon = await read("amazon");
   expect(amazon.payload).toMatchObject({ search: { searches: 1, hits: 0, misses: 1, terms: [{ label: "amazon question", searches: 1, misses: 1 }] }, survey: { completed: 0 } });
   expect(amazon.payload.coupon).toBeUndefined();
-  expect(queries).toHaveLength(11);
+  expect(queries).toHaveLength(13);
 });
 
 it("reports settled Hommio points by action for only the signed-in brand's DTC activity",async()=>{
@@ -397,4 +409,29 @@ it("counts observed Community impressions and opens separately by brand, month, 
     posts:[{impressions:2,contentClicks:1,productClicks:1}]});
   expect((await read("amazon")).payload.community).toMatchObject({impressions:1,contentClicks:0,
     posts:[{impressions:1,contentClicks:0}]});
+});
+
+it("keeps Analytics identical after the registered preview card repeats every consumer action", async () => {
+  const scopes = ["dtc", "amazon", "dtc&scope=active-households", "amazon&scope=active-households", "dtc&days=7", "dtc&days=30", "amazon&days=90"];
+  const before = await Promise.all(scopes.map(scope => read(scope)));
+  expect(before.every(result => result.status === 200)).toBe(true);
+  eventRows.push(...events.filter(event => event.customer_id === 42 && !event.properties.sample).map(event => ({
+    ...event, sn: previewSn, id: "preview-" + event.id,
+  })));
+  expect(await Promise.all(scopes.map(scope => read(scope)))).toEqual(before);
+  expect(eventRows.some(event => event.sn === previewSn)).toBe(true);
+});
+
+it("removes confirmed Toki receipts linked to the preview event ID or its operation ID", async () => {
+  toki = true;
+  tokiReward = 8;
+  tokiPreviewOperations = ["preview-tap", "preview-survey"];
+  eventRows.push(
+    {...events[0], id: "preview-tap", sn: previewSn},
+    {...events[14], sn: previewSn, properties: {operation_id: "preview-survey"}},
+  );
+  expect((await read()).payload.readings).toEqual(expect.arrayContaining([
+    expect.objectContaining({key: "points_issued", display: "8"}),
+    expect.objectContaining({key: "points_action_completion", display: "Complete survey · 1"}),
+  ]));
 });
