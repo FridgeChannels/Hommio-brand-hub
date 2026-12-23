@@ -146,3 +146,15 @@ it("does not offer points to a Shopify shopper who has no Toki membership",async
   await handleConsumerCards(req as unknown as IncomingMessage,res as unknown as ServerResponse,new URL("https://test.example/api/consumer/cards/QA-CARD/recipe-read"));
   expect(JSON.parse(res.end.mock.calls[0]![0])).toEqual({});
 });
+
+it("reads the exact survey receipt under the current member and store", async () => {
+  const {rewardStatus}=await import("../../src/api/card-rewards.js");
+  rpc.mockResolvedValue({data:{shop:"tea.myshopify.com",shopper:"buyer"}});
+  const query={select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),in:vi.fn().mockReturnThis(),
+    then:(resolve:(v:unknown)=>unknown)=>resolve({data:[{operation_id:"op",state:"confirmed",reward_amount:20}]})};
+  from.mockReturnValue(query);
+  const ctx={customer_id:845,sn:"QA-CARD",channel:"dtc",toki:true} as Parameters<typeof rewardStatus>[0];
+  expect(await rewardStatus(ctx,"session",["op"],"survey-id")).toEqual({state:"credited",points:20});
+  for(const args of [["rule.customer_id",845],["rule.shop_domain","tea.myshopify.com"],["shopper","buyer"],["rule.rule_key","survey:survey-id"]])
+    expect(query.eq).toHaveBeenCalledWith(...args);
+});

@@ -11,31 +11,23 @@ function parseTapSn() {
   return params.get("sn")?.trim().toUpperCase() ?? "";
 }
 
+const unlinkFailed = "Your account couldn’t be disconnected. Please try again.";
+class TapFeedback extends Error {}
+
 function formatOAuthError(message) {
-  if (message === "magnet_already_bound") {
+  if (message === "magnet_already_bound" || message === "This magnet is already linked to another Shopify account.") {
     return "This magnet is already linked to another Shopify account.";
   }
-  return message;
+  return "Sign-in couldn’t finish. Open your magnet and try again.";
 }
 
-function buildConsumerReturnUrl(redirectedFrom, login, error) {
+function buildConsumerReturnUrl(redirectedFrom, status, message, param = "shopify_login") {
   try {
     const target = new URL(redirectedFrom);
     if (target.protocol !== "http:" && target.protocol !== "https:") return null;
-    target.searchParams.set("shopify_login", login);
-    if (error) target.searchParams.set("error", error);
-    return target.toString();
-  } catch {
-    return null;
-  }
-}
-
-function buildConsumerUnlinkReturnUrl(redirectedFrom, unlink, error) {
-  try {
-    const target = new URL(redirectedFrom);
-    if (target.protocol !== "http:" && target.protocol !== "https:") return null;
-    target.searchParams.set("shopify_unlink", unlink);
-    if (error) target.searchParams.set("error", error);
+    for (const key of ["error", "error_description", "error_uri"]) target.searchParams.delete(key);
+    target.searchParams.set(param, status);
+    if (status === "error") target.searchParams.set("error", param === "shopify_unlink" ? unlinkFailed : formatOAuthError(message));
     return target.toString();
   } catch {
     return null;
@@ -102,10 +94,10 @@ function ReorderSurvey({ sn, survey, onComplete }) {
     try {
       const response = await fetch(`/api/reorder/consumer/${encodeURIComponent(sn)}/surveys/${survey.id}/start`, { method: "POST" });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not start Survey");
-      if (data.completed) { onComplete(); return; }
+      if (!response.ok || (data?.completed !== true && typeof data?.responseId !== "string")) throw new Error();
+      if (data.completed === true) { onComplete(); return; }
       setResponseId(data.responseId); setPhase("answering");
-    } catch (err) { setError(err.message); setPhase("ready"); }
+    } catch { setError("The survey couldn’t open. Please try again."); setPhase("ready"); }
   };
   const choose = (question, optionId, checked) => setAnswers((current) => {
     if (question.type === "single_choice") return { ...current, [question.id]: optionId };
@@ -113,6 +105,9 @@ function ReorderSurvey({ sn, survey, onComplete }) {
     return { ...current, [question.id]: checked ? [...new Set([...selected, optionId])] : selected.filter((id) => id !== optionId) };
   });
   const submit = async () => {
+    if (survey.questions.some(q => q.required && !answers[q.id]?.length)) {
+      setError("Please answer each required question."); return;
+    }
     setPhase("submitting"); setError("");
     try {
       const response = await fetch(`/api/reorder/consumer/${encodeURIComponent(sn)}/surveys/${survey.id}/submit`, {
@@ -121,9 +116,9 @@ function ReorderSurvey({ sn, survey, onComplete }) {
         body: JSON.stringify({ responseId, answers }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.errors?.[0]?.message || data.error || "Could not submit Survey");
+      if (!response.ok || data?.submitted !== true) throw new Error();
       setPhase("complete");
-    } catch (err) { setError(err.message); setPhase("answering"); }
+    } catch { setError("We couldn’t confirm your submission. Your answers are still here."); setPhase("answering"); }
   };
   if (phase === "complete") return <div className="reorder-tap-survey is-complete"><strong>Thanks for sharing.</strong><button className="reorder-tap-link" onClick={onComplete}>Close</button></div>;
   if (phase !== "answering" && phase !== "submitting") return <div className="reorder-tap-survey"><strong>{survey.title}</strong>{survey.description && <span>{survey.description}</span>}<button className="reorder-tap-survey-start" disabled={phase === "starting"} onClick={start}>{phase === "starting" ? "Starting…" : "Share your preferences"}</button>{error && <small>{error}</small>}</div>;
@@ -141,7 +136,6 @@ function TapPage() {
   const loginStatus = params.get("login");
   const loginError = params.get("error");
   const unlinkStatus = params.get("shopify_unlink");
-  const unlinkError = params.get("error");
 
   const [phase, setPhase] = useState("loading");
   const [error, setError] = useState(null);
@@ -183,11 +177,11 @@ function TapPage() {
       return;
     }
 
-    if (loginStatus === "error" && loginError) {
+    if (loginStatus === "error") {
       const target = buildConsumerReturnUrl(
         redirectedFrom,
         "error",
-        formatOAuthError(decodeURIComponent(loginError)),
+        loginError,
       );
       if (target) window.location.replace(target);
     }
@@ -197,20 +191,16 @@ function TapPage() {
     if (!redirectedFrom) return;
 
     if (unlinkStatus === "success") {
-      const target = buildConsumerUnlinkReturnUrl(redirectedFrom, "success");
+      const target = buildConsumerReturnUrl(redirectedFrom, "success", undefined, "shopify_unlink");
       if (target) window.location.replace(target);
       return;
     }
 
-    if (unlinkStatus === "error" && unlinkError) {
-      const target = buildConsumerUnlinkReturnUrl(
-        redirectedFrom,
-        "error",
-        decodeURIComponent(unlinkError),
-      );
+    if (unlinkStatus === "error") {
+      const target = buildConsumerReturnUrl(redirectedFrom, "error", undefined, "shopify_unlink");
       if (target) window.location.replace(target);
     }
-  }, [unlinkStatus, unlinkError, redirectedFrom]);
+  }, [unlinkStatus, redirectedFrom]);
 
   useEffect(() => {
     if (loginStatus === "success" && redirectedFrom && action !== "unlink") return;
@@ -226,12 +216,10 @@ function TapPage() {
 
       try {
         if (loginStatus === "error") {
-          throw new Error(
-            formatOAuthError(decodeURIComponent(loginError || "Shopify sign-in failed")),
-          );
+          throw new TapFeedback(formatOAuthError(loginError));
         }
         if (unlinkStatus === "error") {
-          throw new Error(decodeURIComponent(unlinkError || "Shopify unlink failed"));
+          throw new TapFeedback(unlinkFailed);
         }
 
         let resolvedShop = shop;
@@ -251,7 +239,7 @@ function TapPage() {
           const contextRes = await fetch(`/api/tap/context?sn=${encodeURIComponent(sn)}`);
           contextData = await contextRes.json();
           if (!contextRes.ok) {
-            throw new Error(contextData.error || "Magnet not found");
+            throw new Error();
           }
           resolvedShop = contextData.shopDomain;
           resolvedAppHost = contextData.shopifyAppHost || resolvedAppHost;
@@ -296,7 +284,7 @@ function TapPage() {
 
         if (contextData?.shopifyBound && action !== "unlink") {
           if (!sessionOwnsBoundMagnet(me, contextData)) {
-            throw new Error(formatOAuthError("magnet_already_bound"));
+            throw new TapFeedback(formatOAuthError("magnet_already_bound"));
           }
         }
 
@@ -304,7 +292,7 @@ function TapPage() {
         startOAuth(resolvedShop, resolvedAppHost);
       } catch (err) {
         if (!cancelled) {
-          setError(err.message);
+          setError(err instanceof TapFeedback ? err.message : "Your magnet couldn’t open. Please try again.");
           setPhase("failed");
         }
       }
@@ -322,7 +310,6 @@ function TapPage() {
     loginStatus,
     loginError,
     unlinkStatus,
-    unlinkError,
     startOAuth,
   ]);
 

@@ -13,7 +13,7 @@ export async function handleGetTapContext(
 ): Promise<void> {
   try {
     if (!sn?.trim()) {
-      errorJson(res, 400, "sn is required");
+      errorJson(res, 400, "Open your magnet and try again.");
       return;
     }
 
@@ -35,6 +35,6 @@ export async function handleGetTapContext(
     });
   } catch (err) {
     const status = err instanceof TapContextError ? err.statusCode : 500;
-    errorJson(res, status, err instanceof Error ? err.message : "Failed to resolve tap context");
+    errorJson(res, status, "Your magnet couldn’t open. Please try again.");
   }
 }

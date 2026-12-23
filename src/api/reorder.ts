@@ -101,6 +101,15 @@ function handleError(res: ServerResponse, error: unknown, fallback: string): voi
   errorJson(res, 500, detail || fallback);
 }
 
+function consumerError(res: ServerResponse, error: unknown, message: string): void {
+  if (error instanceof ReorderValidationError || error instanceof SyntaxError) {
+    errorJson(res, error instanceof ReorderValidationError ? error.statusCode : 400, message);
+    return;
+  }
+  console.error("[reorder-consumer]", error);
+  errorJson(res, 500, message);
+}
+
 function surveyFilter(url: URL) {
   return {
     productId: url.searchParams.get("product_id"),
@@ -236,7 +245,7 @@ export async function handleGetPublishedReorderExperience(
     if (!experience) return errorJson(res, 404, "Not an FC Reorder ID");
     json(res, 200, experience);
   } catch (error) {
-    handleError(res, error, "Failed to resolve FC Reorder experience");
+    consumerError(res, error, "Your magnet couldn’t open. Please try again.");
   }
 }
 
@@ -254,7 +263,7 @@ export async function handleMarkPublishedClaimCodeCopied(
     if (!result) return errorJson(res, 404, "Published Claim Code not found");
     json(res, 200, result);
   } catch (error) {
-    handleError(res, error, "Failed to record Claim Code copy");
+    consumerError(res, error, "Please try again.");
   }
 }
 
@@ -272,7 +281,7 @@ export async function handleStartPublishedReorderSurvey(
     if (!result) return errorJson(res, 404, "Published Survey not found");
     json(res, 200, result);
   } catch (error) {
-    handleError(res, error, "Failed to start Survey");
+    consumerError(res, error, "Your survey couldn’t open. Please try again.");
   }
 }
 
@@ -295,7 +304,7 @@ export async function handleSubmitPublishedReorderSurvey(
     if (!result) return errorJson(res, 404, "Published Survey not found");
     json(res, 200, result);
   } catch (error) {
-    handleError(res, error, "Failed to submit Survey");
+    consumerError(res, error, "We couldn’t confirm your survey submission.");
   }
 }
 

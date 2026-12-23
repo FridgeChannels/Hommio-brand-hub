@@ -343,3 +343,11 @@ it('simulated Shopify uses the real authorization flow, consumes state once and 
   expect(rows.hommio_device_session).toEqual(originalSessions)
   expect(refreshKlaviyo.mock.calls).toHaveLength(writes)
 })
+
+it("returns readable sign-in guidance for a browser opening an expired callback",async()=>{
+  const {res,result}=response();
+  await cardOAuthCallback({headers:{accept:"text/html"}} as IncomingMessage,res,new URL("https://cards.example/api/consumer/shopify/callback"));
+  expect(result.status).toBe(400);
+  expect(result.body).toContain("Open your magnet");
+  expect(result.body).not.toMatch(/"error"|invalid|callback/i);
+});

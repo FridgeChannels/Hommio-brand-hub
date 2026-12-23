@@ -92,7 +92,14 @@ export async function deliverTokiEvent(filter?:EventFilter) {
       }
     }
     failure="RECEIPT_NOT_CONFIRMED";
-    const confirmation=await findCompletion(access,job.shop_domain,event);
+    let confirmation=await findCompletion(access,job.shop_domain,event);
+    const waitingForAmount=confirmation?.id===receipt && confirmation?.verificationStatus==="approved" && confirmation.rewardAmount==null;
+    if(!job.verify_only && receipt && job.rule_key.startsWith("survey:") && (!confirmation || waitingForAmount)){
+      // The completion ID can be returned just before the verified receipt is readable.
+      await new Promise(resolve=>setTimeout(resolve,400));
+      const next=await findCompletion(access,job.shop_domain,event).catch(()=>null);
+      if(next?.id===receipt) confirmation=next;
+    }
     if(confirmation && (!receipt || receipt===confirmation.id)){
       receipt=confirmation.id;
       state={approved:"confirmed",pending:"pending_provider",denied:"denied"}[confirmation.verificationStatus]??"verify";

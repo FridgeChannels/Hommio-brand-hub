@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { env } from "../config/env.js";
-import { errorJson, json } from "./http.js";
+import { consumerNavigationError, errorJson, json } from "./http.js";
 import { registeredCardUrl } from "./registered-card.js";
 import { customerSecretRef } from "../services/customer-sign-in.js";
 import {
@@ -34,6 +34,7 @@ import {
 } from "../lib/auth/consumer-session.js";
 
 const OAUTH_SESSION_TTL_MS = 10 * 60 * 1000;
+const SIGN_IN_FAILED = "Sign-in couldn’t finish. Open your magnet and try again.";
 const CUSTOMER_CALLBACK_PATH = "/shopify/customer/callback";
 const MAGNET_ALREADY_BOUND_ERROR = "magnet_already_bound";
 
@@ -323,12 +324,12 @@ export async function handleShopifyCustomerOAuthStart(
           tagId,
           redirectedFrom,
           login: "error",
-          error: err instanceof Error ? err.message : "oauth_start_failed",
+          error: err instanceof MagnetAlreadyBoundError ? "This magnet is already linked to another Shopify account." : SIGN_IN_FAILED,
         }),
       );
       return;
     }
-    errorJson(res, 500, err instanceof Error ? err.message : "Failed to start Shopify login");
+    consumerNavigationError(req, res, 500, SIGN_IN_FAILED);
   }
 }
 
@@ -344,7 +345,7 @@ export async function handleShopifyCustomerOAuthCallback(
 
   try {
     if (!state) {
-      redirect(res, buildPostAuthRedirect({ login: "error", error: "missing_state" }));
+      redirect(res, buildPostAuthRedirect({ login: "error", error: SIGN_IN_FAILED }));
       return;
     }
 
@@ -361,7 +362,7 @@ export async function handleShopifyCustomerOAuthCallback(
           magnetId: session?.magnetId,
           redirectedFrom: session?.redirectedFrom,
           login: "error",
-          error: oauthError,
+          error: SIGN_IN_FAILED,
         }),
       );
       return;
@@ -377,7 +378,7 @@ export async function handleShopifyCustomerOAuthCallback(
           magnetId: session?.magnetId,
           redirectedFrom: session?.redirectedFrom,
           login: "error",
-          error: "invalid_callback",
+          error: SIGN_IN_FAILED,
         }),
       );
       return;
@@ -393,7 +394,7 @@ export async function handleShopifyCustomerOAuthCallback(
           magnetId: session.magnetId,
           redirectedFrom: session.redirectedFrom,
           login: "error",
-          error: "expired_state",
+          error: SIGN_IN_FAILED,
         }),
       );
       return;
@@ -475,7 +476,7 @@ export async function handleShopifyCustomerOAuthCallback(
         magnetId: session?.magnetId,
         redirectedFrom: session?.redirectedFrom,
         login: "error",
-        error: err instanceof Error ? err.message : "oauth_callback_failed",
+        error: err instanceof MagnetAlreadyBoundError ? "This magnet is already linked to another Shopify account." : SIGN_IN_FAILED,
       }),
     );
   }
@@ -507,7 +508,7 @@ export async function handleConsumerMe(
       magnetId: identity.magnet_id,
     });
   } catch (err) {
-    errorJson(res, 500, err instanceof Error ? err.message : "Failed to load consumer session");
+    errorJson(res, 500, "Your account couldn’t load. Please try again.");
   }
 }
 
@@ -630,7 +631,7 @@ export async function handleShopifyCustomerUnlink(
       magnetSn,
       magnetId: Number.isFinite(magnetId) && magnetId > 0 ? magnetId : null,
       unlink: "error",
-      error: err instanceof Error ? err.message : "unlink_failed",
+      error: "Your account couldn’t be disconnected. Please try again.",
     });
   }
 }

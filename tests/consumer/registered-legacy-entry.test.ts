@@ -41,3 +41,20 @@ describe("old links after a card enters the shared-device experience", () => {
     expect(legacyIdentity).not.toHaveBeenCalled();
   });
 });
+
+it("keeps a provider diagnostic out of the shopper's redirect",async()=>{
+  const {handleShopifyCustomerOAuthCallback}=await import("../../src/api/shopify-customer-oauth.js");
+  const {res,result}=reply();
+  await handleShopifyCustomerOAuthCallback(res,new URL("https://cards.example/shopify/customer/callback?state=old&error=QA-internal-detail"));
+  expect(result.headers.Location).not.toContain("QA-internal-detail");
+  expect(result.headers.Location).toContain("login=error");
+});
+
+it("clears stale sign-in diagnostics from a successful return link", async () => {
+  const { appendQueryToUrl } = await import("../../src/lib/auth/safe-redirect.js");
+  const target = "https://cards.example/wallet?offer=tea&error=QA-internal&error_description=QA-detail";
+  const result = new URL(appendQueryToUrl(target, { shopify_login: "success", error: undefined }));
+  expect(result.searchParams.get("offer")).toBe("tea");
+  expect(result.searchParams.has("error")).toBe(false);
+  expect(result.searchParams.has("error_description")).toBe(false);
+});

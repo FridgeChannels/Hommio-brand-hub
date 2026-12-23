@@ -74,6 +74,7 @@ export function appendQueryToUrl(
   params: Record<string, string | undefined>,
 ): string {
   const url = new URL(target);
+  for (const key of ["error", "error_description", "error_uri"]) url.searchParams.delete(key);
   for (const [key, value] of Object.entries(params)) {
     if (value != null && value !== "") {
       url.searchParams.set(key, value);

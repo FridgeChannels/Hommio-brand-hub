@@ -711,3 +711,7 @@ DTC Settings → Tracking 对应 /brand/settings/activity-tracking。普通事�
 - 管理员测试回调成功写入同一版本后，浏览器获得限定回调路径、HttpOnly、有效两分钟的结果凭证。相同 state 和 code 的成功回调仅复显 Sign-in verified，不再换令牌、不建卡会话、不更新状态。凭证使用进程临时密钥，换实例、重启或过期需回 Brand Hub 查看实际验证状态。缺少证明、不同授权码或其他浏览器不能凭回调地址确认成功。
 
 登记卡 DTC 钱包在已登录同店 Shopify 且 Toki 明确查无会员时，/records 可返回 loyalty.state=unmatched 和 joinUrl。joinUrl 来自该店当前保存的有效 HTTPS 奖励页。消费者点击 Join rewards 在当前标签页前往该地址，自行入会。地址缺失时仅显示无会员提示，供应商不可用时显示查询异常。
+
+2026-12-23 · 登记卡 Toki 问卷。提交成功的 state 保持 completed。reward 为 credited 时 points 是已确认金额；pending 表示正在核对，denied 表示明确拒绝，none 表示本会话无可展示奖励。消费者用原问卷 surveyId 和只含该提交 operationId 的 operations 调用同卡 POST reward-status，只读核对；确认后重新读取钱包。零奖励问卷可省略 reward。后台采集授权和报表期间继续决定食谱阅读数的可见性。
+
+2026-12-23 · 消费者失败提示。卡片请求的错误正文、HTTP 状态和第三方诊断只供内部排查。消费者端根据已识别的业务结果选用固定文案，未知错误使用当前操作的恢复提示。提交失败保留当前问卷的输入；提交成功与积分到账分别呈现。待确认时即使响应带有面额也仅显示已交卷，收到该次操作的实发回执后再显示积分。购物清单只自动重试读取，领券与问卷写入由消费者选择是否重试。旧磁贴登录和解绑回跳仅携带已知的消费者提示。

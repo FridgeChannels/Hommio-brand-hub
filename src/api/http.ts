@@ -33,6 +33,13 @@ export function errorJson(
   json(res, status, { error: message });
 }
 
+// Sign-in and magnet entry points are also opened as browser documents.
+export function consumerNavigationError(req: IncomingMessage, res: ServerResponse, status: number, message: string): void {
+  if (!req.headers.accept?.includes("text/html")) return errorJson(res, status, message);
+  res.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, no-store" });
+  res.end(message);
+}
+
 export function toErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof Error) return err.message;
   if (

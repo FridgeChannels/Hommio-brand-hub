@@ -21,7 +21,7 @@ import {
   generateOAuthNonce,
 } from "../shopify/customer-account.api.js";
 import { getCustomerOAuthAppConfig } from "./shopify-customer-oauth.js";
-import { errorJson, json } from "./http.js";
+import { consumerNavigationError, errorJson, json } from "./http.js";
 
 import { cardContext, consumerOrigin, registeredCustomerCallback, type CardContext } from "./registered-card.js";
 
@@ -136,7 +136,7 @@ export async function cardAccount(
 ) {
   if (card.channel !== "dtc") {
     if (action === "me") json(res, 200, { connected: false });
-    else errorJson(res, 404, "Shopify is unavailable for this channel.");
+    else consumerNavigationError(req, res, 404, "Sign-in is unavailable on this magnet.");
     return;
   }
   const db = getSupabase();
@@ -258,7 +258,7 @@ export async function cardOAuthCallback(
   const state = url.searchParams.get("state") ?? "";
   const simulation=/^sim_[A-Za-z0-9_-]{43}$/.test(state);
   if (!simulation && !/^[A-Za-z0-9_-]{43}$/.test(state)) {
-    errorJson(res, 400, "Invalid Shopify connection.");
+    consumerNavigationError(req, res, 400, "Sign-in couldn’t finish. Open your magnet and try again.");
     return;
   }
   const key = "hommio_oauth_" + state;
@@ -270,10 +270,9 @@ export async function cardOAuthCallback(
         && timingSafeEqual(Buffer.from(receipt[2]!),Buffer.from(resultSignature(state,code,receipt[1]!)))) {
       return showVerified(res);
     }
-    errorJson(
-      res,
-      400,
-      "Continue on the browser that started this connection.",
+    consumerNavigationError(
+      req, res, 400,
+      "Open your magnet in the browser where you started signing in and try again.",
     );
     return;
   }
@@ -291,7 +290,7 @@ export async function cardOAuthCallback(
   if (error) throw error;
   cookie(res, key, "", 0, callbackPath);
   if (!attempt) {
-    errorJson(res, 400, "Shopify connection expired. Please connect again.");
+    consumerNavigationError(req, res, 400, "Sign-in expired. Open your magnet and try again.");
     return;
   }
   const returnTo = (simulation?"/sim/app":"")+"/p/" + encodeURIComponent(attempt.sn) + "/coupons";

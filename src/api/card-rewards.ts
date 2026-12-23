@@ -60,14 +60,29 @@ export function submitAwards(customerId:number,awards:Award[]) {
   return {state:"pending",operations:awards.map(a=>a.operation)};
 }
 
-export async function rewardStatus(card:CardContext,hash:string|null,operations:string[]) {
+export async function rewardStatus(card:CardContext,hash:string|null,operations:string[],surveyId?:string) {
   const identity=await session(card,hash);
   if(!identity) return {state:"none"};
-  const {data,error}=await getSupabase().from("hommio_toki_activity_event")
+  const query=getSupabase().from("hommio_toki_activity_event")
     .select("operation_id,state,reward_amount,rule:hommio_toki_activity_rule!inner(rule_key)")
     .eq("rule.customer_id",card.customer_id).eq("rule.shop_domain",identity.shop)
-    .eq("shopper",identity.shopper).in("rule.rule_key",["complete_recipe","add_shopping_item"])
+    .eq("shopper",identity.shopper)
     .in("operation_id",operations);
+  const {data,error}=await (surveyId ? query.eq("rule.rule_key","survey:"+surveyId)
+    : query.in("rule.rule_key",["complete_recipe","add_shopping_item"]));
   if(error) throw error;
+  if(surveyId && data?.[0]?.state==="denied") return {state:"denied"};
+  if(surveyId && (!data?.length || data[0].state==="rule_changed")) return {state:"none"};
   return rewardSummary(operations,data??[]);
+}
+
+// A background worker can own or finish the operation before the submit handler claims it.
+export async function surveyReward(card:CardContext,hash:string|null,surveyId:string,operation:string,requested:boolean) {
+  if(requested){
+    const result=await deliverTokiEvent({customerId:card.customer_id,ruleKey:"survey:"+surveyId,operation}).catch(()=>null);
+    if(result?.state==="confirmed") return {state:"credited",points:result.points};
+    if(result?.state==="denied") return {state:"denied"};
+    if(result) return {state:"pending"};
+  }
+  return rewardStatus(card,hash,[operation],surveyId).catch(()=>({state:"pending"}));
 }

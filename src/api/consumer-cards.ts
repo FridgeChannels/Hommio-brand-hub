@@ -3,7 +3,7 @@ import { registeredEvents, registeredEventProperties } from "./card-input.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSupabase } from "../clients/supabase.client.js";
-import { json, errorJson } from "./http.js";
+import { json, errorJson, consumerNavigationError } from "./http.js";
 import {
   cardAccount,
   cardOAuthCallback,
@@ -25,12 +25,12 @@ import { claimCardCoupon } from "./card-coupon-claim.js";
 import { cardOutbound, cardMediaUrl, cardPagePresentation, outboundResolver, publicUrl } from "./card-outbound.js";
 import { readCatalogProductDestination } from "./catalog-product-destination.js";
 import { openManualList, submitCapturedList } from "./card-manual-list.js";
-import { rewardStatus, startRecipe } from "./card-rewards.js";
+import { rewardStatus, startRecipe, surveyReward } from "./card-rewards.js";
 import { editKitchenBatch, validKitchenBatch } from "./card-shopping.js";
 import { recipeLibrary } from "../repositories/hommio-recipes.repo.js";
 import { serveRecipePreview } from "./recipe-preview.js";
 import { serveExperiencePreview } from "./experience-preview.js";
-import { cardSessionHash, currentTokiMember, sendTokiEarning, tokiCardAction, tokiWallet, verifiedMember } from "./card-loyalty.js";
+import { cardSessionHash, currentTokiMember, tokiCardAction, tokiWallet, verifiedMember } from "./card-loyalty.js";
 import { refreshQuikrSnapshot } from "../repositories/hommio-quikr.repo.js";
 import { personalAudience, type PersonalAudience } from "./card-audience.js";
 import { cardRecords, cardCouponOffers, hommioWalletRecords, quikrWallet, type HommioWalletSnapshot } from "../repositories/card-records.repo.js";
@@ -382,7 +382,7 @@ export async function handleConsumerCards(
         ? await cardContext(sn,targetArea)
         : context ?? await cardContext(sn);
     if (!card) {
-      errorJson(res, 404, "This card has not been registered.");
+      consumerNavigationError(req, res, 404, "This card has not been registered.");
       return true;
     }
     if (action === "observation") {await captureObservation(req,res,card);return true;}
@@ -521,9 +521,9 @@ export async function handleConsumerCards(
         return true;
       }
       if (!error && card.toki && data?.state==="completed") {
-        const result = data.requested>0 && identity?.state==="member"
-          ? await sendTokiEarning(identity,"survey:"+surveyId,value.operationId) : undefined;
-        json(res,200,{state:"completed",points:result?.points??0,reward:result?.reward});
+        const result = identity?.state==="member" && data.requested!==0
+          ? await surveyReward(card,cardSessionHash(req,sn),surveyId,value.operationId,data.requested>0) : undefined;
+        json(res,200,{state:"completed",points:result && "points" in result ? result.points : 0,reward:result?.state});
         return true;
       }
       if (error) throw error;
@@ -583,12 +583,13 @@ export async function handleConsumerCards(
       json(res,200,data ?? {});
     }
     else if (action === "reward-status") {
-      const {operations}=await body(req);
+      const {operations,surveyId}=await body(req);
       if(card.channel!=="dtc" || !Array.isArray(operations) || !operations.length || operations.length>100 ||
-        operations.some(op=>typeof op!=="string" || !uuid.test(op))) {
+        operations.some(op=>typeof op!=="string" || !uuid.test(op)) ||
+        (surveyId!==undefined && (typeof surveyId!=="string" || !uuid.test(surveyId) || operations.length!==1))) {
         errorJson(res,400,"Invalid reward reference."); return true;
       }
-      json(res,200,await rewardStatus(card,cardSessionHash(req,sn),operations));
+      json(res,200,await rewardStatus(card,cardSessionHash(req,sn),operations,surveyId));
     }
     else if (action === "recipe-read") {
       const value = await body(req);
@@ -983,7 +984,8 @@ export async function handleConsumerCards(
         path: callback ? "callback" : (match?.[2] ?? "home"),
         code: (err as { code?: string })?.code,
       });
-      errorJson(res, 503, "This service is temporarily unavailable.");
+      if (callback || match?.[2] === "connect") consumerNavigationError(req, res, 503, "Sign-in couldn’t finish. Open your magnet and try again.");
+      else errorJson(res, 503, "This service is temporarily unavailable.");
     }
   }
   return true;

@@ -13,7 +13,7 @@ import { getMagnetBySn } from "../repositories/magnet.repo.js";
 import { freshWorkspace, loadCampaigns, loadSurveys } from "./brand-store.js";
 import { loadDimensionLibrary } from "./dimension-library.js";
 import { bindMembershipPremises } from "./membership-premises.js";
-import { errorJson, json, readJsonBody, toErrorMessage } from "./http.js";
+import { errorJson, json, readJsonBody } from "./http.js";
 
 async function resolveCard(sn: string, at: Date) {
   const db = getSupabase();
@@ -163,7 +163,12 @@ export async function handleConsumerCampaigns(req: IncomingMessage, res: ServerR
           errorJson(res, 400, "This survey reward is unavailable for this card");
           return true;
         }
-        submitSurveyCard(workspace, { surveyId, sn, answers: body.answers }, at);
+        try {
+          submitSurveyCard(workspace, { surveyId, sn, answers: body.answers }, at);
+        } catch {
+          errorJson(res, 400, "Check your answers and try again.");
+          return true;
+        }
       }
       const { data, error } = personal?await getSupabase().rpc("hommio_card_personal_action",{
         ...personal.args,p_action:"reward_submit",p_id:surveyId,p_answers:existing.data?null:body.answers,
@@ -179,7 +184,8 @@ export async function handleConsumerCampaigns(req: IncomingMessage, res: ServerR
     }
     errorJson(res, 405, "Method not allowed");
   } catch (error) {
-    errorJson(res, 400, toErrorMessage(error, "Could not load this card experience"));
+    if (error instanceof SyntaxError) errorJson(res, 400, "Check your answers and try again.");
+    else errorJson(res, 503, "Please try again later.");
   }
   return true;
 }

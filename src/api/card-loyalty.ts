@@ -4,7 +4,6 @@ import { getSupabase } from "../clients/supabase.client.js";
 import { resolveTokiSecret } from "../integrations/toki-credentials.js";
 import { readMemberBenefits, readShopperTier, redemptionUrl } from "../integrations/toki-program.js";
 import { submitAwards } from "./card-rewards.js";
-import { deliverTokiEvent } from "../integrations/toki-activity-delivery.js";
 import { findTokiMember, TokiCatalogShopError, TOKI_API_ORIGIN } from "../integrations/toki-client.js";
 import { readCookie } from "../lib/supabase/cookies.js";
 import type { CardContext } from "./registered-card.js";
@@ -126,17 +125,6 @@ export async function tokiWallet(req: IncomingMessage, card: CardContext, shopRe
   }
 }
 
-type Member = Extract<Awaited<ReturnType<typeof currentTokiMember>>, { state: "member" }>;
-
-export async function sendTokiEarning(identity: Member, action: string, operation: string) {
-  try {
-    const delivered = await deliverTokiEvent({customerId:identity.customerId,ruleKey:action,operation});
-    return {reward:delivered?.state==="confirmed"?"credited":"unconfirmed",points:delivered?.points??0};
-  } catch {
-    return {reward:"unconfirmed",points:0};
-  }
-}
-
 export async function tokiCardAction(
   req: IncomingMessage, card: CardContext, kind: string, data: Record<string, unknown>,
   sessionHash = cardSessionHash(req, card.sn),
@@ -159,10 +147,6 @@ export async function tokiCardAction(
     }
     return {...outcome.result,...(reward && {reward})};
   }
-  if (member) {
-    for (const award of outcome.awards) {
-      void sendTokiEarning(member, award.key, award.operation);
-    }
-  }
+  if (member) submitAwards(card.customer_id,outcome.awards);
   return outcome.result;
 }

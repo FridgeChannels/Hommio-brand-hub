@@ -1055,7 +1055,7 @@ export const handleRequest: RequestListener = async (req, res) => {
         redirect(res, cardUrl);
         return;
       }
-    } catch { res.writeHead(503); res.end("Card service temporarily unavailable."); return; }
+    } catch { res.writeHead(503); res.end("Your magnet couldn’t open. Please try again."); return; }
   }
   // ---- 静态前端（消费者 FC 页，独立于 dashboard）----
   if (req.method === "GET" || req.method === "HEAD") {

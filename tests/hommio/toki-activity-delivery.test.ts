@@ -2,8 +2,8 @@ import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import {backfillTokiRewardAmount,deliverTokiEvent,syncNextTokiRule} from "../../src/integrations/toki-activity-delivery.js";
 import {TokiActivityMissingAfterWrite,TokiMappedSettingsMismatch} from "../../src/integrations/toki-activities.js";
 import {TokiMutationRejected} from "../../src/integrations/toki-program.js";
-const stubs=vi.hoisted(()=>({rpc:vi.fn(),member:vi.fn(),secret:vi.fn(),post:vi.fn(),check:vi.fn(),sync:vi.fn()}));
-vi.mock("../../src/clients/supabase.client.js",()=>({getSupabase:()=>({rpc:stubs.rpc})}));
+const stubs=vi.hoisted(()=>({rpc:vi.fn(),from:vi.fn(),member:vi.fn(),secret:vi.fn(),post:vi.fn(),check:vi.fn(),sync:vi.fn()}));
+vi.mock("../../src/clients/supabase.client.js",()=>({getSupabase:()=>({rpc:stubs.rpc,from:stubs.from})}));
 vi.mock("../../src/integrations/toki-client.js",()=>({TOKI_API_ORIGIN:"https://api.buildwithtoki.com",findTokiMember:stubs.member}));
 vi.mock("../../src/integrations/toki-credentials.js",()=>({resolveTokiSecret:stubs.secret}));
 vi.mock("../../src/integrations/toki-activities.js",async original=>({...await original<typeof import("../../src/integrations/toki-activities.js")>(),completeActivity:stubs.post,findCompletion:stubs.check,syncActivity:stubs.sync}));
@@ -83,4 +83,41 @@ it("passes the owned Open card ID to the read-only reconciliation step",async()=
    p_external:'original',p_error:'MAPPED_SETTINGS_MISMATCH',p_version:2,p_ok:false,p_missing:false,p_rejected:false,
  }));
  expect(stubs.post).not.toHaveBeenCalled();
+});
+
+it("reads a settled survey when a worker already took the lease and keeps an outstanding receipt pending",async()=>{
+  const {surveyReward}=await import("../../src/api/card-rewards.js");
+  const card={customer_id:1,sn:"SURVEY-QA",channel:"dtc",toki:true} as Parameters<typeof surveyReward>[0];
+  stubs.rpc.mockImplementation(async name=>({data:name==="hommio_claim_toki_event"?[]:{shop:"shop",shopper:"member"}}));
+  const query={select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),in:vi.fn().mockReturnThis(),
+    then:(resolve:(row:unknown)=>unknown)=>resolve({data:[row]})};
+  let row={operation_id:"op",state:"confirmed",reward_amount:20 as number|null};
+  stubs.from.mockReturnValue(query);
+  expect(await surveyReward(card,"hash","survey-id","op",true)).toEqual({state:"credited",points:20});
+  row={...row,state:"verify",reward_amount:null};
+  expect(await surveyReward(card,"hash","survey-id","op",true)).toEqual({state:"pending"});
+  expect(stubs.post).not.toHaveBeenCalled();
+});
+
+it("rechecks a newly issued survey receipt once before deferring reconciliation",async()=>{
+  stubs.check.mockResolvedValueOnce(null);
+  expect(await deliverTokiEvent()).toEqual({state:"confirmed",points:8});
+  expect(stubs.post).toHaveBeenCalledTimes(1);
+  expect(stubs.check).toHaveBeenCalledTimes(2);
+});
+
+it("keeps the approved receipt for backfill when the second amount lookup is unavailable",async()=>{
+  stubs.check.mockResolvedValueOnce({id:"receipt",verificationStatus:"approved",rewardAmount:null}).mockRejectedValueOnce(Error("unavailable"));
+  expect(await deliverTokiEvent()).toEqual({state:"verify",points:0});
+  expect(stubs.post).toHaveBeenCalledTimes(1);
+  expect(stubs.rpc).toHaveBeenLastCalledWith("hommio_finish_toki_event_diagnosed",
+    expect.objectContaining({p_state:"confirmed",p_receipt:"receipt",p_reward_amount:null}));
+});
+
+it("distinguishes a rejected survey from an unavailable personal receipt",async()=>{
+  const {surveyReward}=await import("../../src/api/card-rewards.js");
+  const card={customer_id:1,sn:"SURVEY-QA",channel:"dtc",toki:true} as Parameters<typeof surveyReward>[0];
+  stubs.check.mockResolvedValueOnce({id:"receipt",verificationStatus:"denied"});
+  expect(await surveyReward(card,"hash","survey-id","op",true)).toEqual({state:"denied"});
+  expect(await surveyReward(card,null,"survey-id","op",false)).toEqual({state:"none"});
 });
