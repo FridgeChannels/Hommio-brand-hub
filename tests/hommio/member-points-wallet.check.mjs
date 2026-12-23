@@ -68,6 +68,7 @@ await db.exec(take(earning,'create function public.hommio_monthly_open_unit(', '
 await db.exec(take(wallet,'create or replace function public.hommio_card_wallet_read(', 'create or replace function public.hommio_card_quikr_menu('));
 await db.exec(take(oauth,'create or replace function public.hommio_toki_identity(', 'revoke all on function'));
 await db.exec(take(activation,'create table public.hommio_toki_action_once (','revoke all on function public.hommio_toki_bind'));
+await db.exec(take(activation,'create table public.hommio_toki_recipe_attempt (','create function public.hommio_toki_card_action('));
 await db.exec(events.slice(0,events.indexOf('create function public.hommio_toki_want_rule')));
 await db.exec(take(events,'create function public.hommio_toki_capture_event()', 'create function public.hommio_claim_toki_event('));
 await db.exec(migration('20261223034703_hommio_toki_open_daily_guard'));
@@ -107,6 +108,7 @@ language sql stable set search_path=pg_catalog,public,pg_temp as $$
 $$;
 `);
 await db.exec(migration('20261223100000_hommio_member_points_wallet'));
+await db.exec(migration('20261223120000_hommio_recipe_read_settlement'));
 await db.exec(`
 create trigger a_tap after insert on hommio_event for each row when(new.name='open_card') execute function hommio_record_tap_earning_events();
 create trigger z_score after insert on hommio_event for each row execute function hommio_settle_activity_points();
@@ -167,8 +169,10 @@ const recipes=[randomUUID(),randomUUID()];
 await db.exec("insert into hommio_action_def values('complete_recipe',true);insert into hommio_brand_action(customer_id,action_key,points,enabled,max_completions_per_day,earning_points_published_at) values(7,'complete_recipe',20,true,1,now()-interval '1 day')");
 for(const recipe of recipes){await q("insert into hommio_recipe values($1,7,'brand')",[recipe]);await q("insert into hommio_recipe_channel values(7,'dtc',$1,true)",[recipe]);}
 await setSession('hc');const readAttempt=(await q("select hommio_record_recipe_read('H-C',$1,null) as r",[recipes[0]]))[0].r.attempt;
+const early=(await q("select hommio_record_recipe_read('H-C',$1,$2) as r",[recipes[0],readAttempt]))[0].r;
+assert.ok(early?.retryAfterMs>0 && early.retryAfterMs<=5000);
 await q("update hommio_recipe_read_attempt set started_at=clock_timestamp()-interval '6 seconds' where token=$1",[readAttempt]);
-assert.equal((await q("select hommio_record_recipe_read('H-C',$1,$2) as r",[recipes[0],readAttempt]))[0].r.completed,true);
+assert.equal((await q("select hommio_record_recipe_read('H-C',$1,$2) as r",[recipes[0],readAttempt]))[0].r.reward.points,20);
 await setSession('hd');assert.equal((await q("select hommio_record_recipe_read('H-D',$1,null) as r",[recipes[0]]))[0].r,null);
 assert.equal((await q("select hommio_record_recipe_read('H-D',$1,null) as r",[recipes[1]]))[0].r,null);
 assert.deepEqual(await snapshot('Hommio daily recipe limit shared across cards','H-C','H-D','hc','hd'),[110,110]);
@@ -238,5 +242,33 @@ assert.deepEqual(await action('H-B','hb','shopper-one','events'),[],'Hommio hist
 const walletA=(await q("select hommio_member_point_wallet(7,'H-A','ha') as account"))[0].account;
 const walletB=(await q("select hommio_member_point_wallet(7,'H-B','hb') as account"))[0].account;
 assert.deepEqual(walletA,walletB);assert.equal(walletA.legacyTransferred,110);
+const tokiRecipe=randomUUID();
+await q("insert into hommio_recipe values($1,8,'brand')",[tokiRecipe]);
+await q("insert into hommio_recipe_channel values(8,'dtc',$1,true)",[tokiRecipe]);
+await db.exec("insert into hommio_brand_action(customer_id,action_key,points,enabled,earning_points_published_at) values(8,'complete_recipe',15,true,now()-interval '1 day')");
+await db.exec(`insert into hommio_toki_activity_rule(customer_id,shop_domain,rule_key,desired,version,synced_version,external_id,sync_status)
+values(8,'toki-demo-shop.myshopify.com','complete_recipe','{"enabled":true,"points":15}',1,1,'fixture-recipe','ready')`);
+const readTokiRecipe=async(attempt)=> (await q("select hommio_toki_native_card_action('T-A','ta','shopper-one','recipe-read',$1::jsonb) as result",[JSON.stringify({recipeId:tokiRecipe,attempt})]))[0].result;
+const ticket=(await readTokiRecipe()).result.attempt;
+assert.ok(ticket);
+await q("update hommio_toki_recipe_attempt set started_at=now()-interval '6 seconds' where token=$1",[ticket]);
+assert.equal((await readTokiRecipe(ticket)).awards[0].key,'complete_recipe');
+assert.deepEqual((await readTokiRecipe(ticket)).awards,[]);
+const recipeEvents=await q(`select e.id,e.state,(e.rule_snapshot->>'points')::int as points
+  from hommio_toki_activity_event e join hommio_toki_activity_rule r on r.id=e.rule_id
+  where r.customer_id=8 and r.rule_key='complete_recipe' and e.shopper='shopper-one'`);
+assert.equal(recipeEvents.length,1);
+const [recipeEvent]=recipeEvents;
+assert.equal(recipeEvent.state,'queued');
+assert.equal(recipeEvent.points,15);
+const recipeLease=randomUUID();
+await q("update hommio_toki_activity_event set lease=$2,state='verify' where id=$1",[recipeEvent.id,recipeLease]);
+await q("select hommio_finish_toki_event_diagnosed($1,$2,'confirmed','fixture-recipe-receipt',15,null)",[recipeEvent.id,recipeLease]);
+const secondCard=(await q("select hommio_toki_native_card_action('T-B','tb','shopper-one','recipe-read',$1) as r",[JSON.stringify({recipeId:tokiRecipe.toUpperCase()})]))[0].r;
+assert.equal(secondCard.result.attempt,undefined);
+assert.deepEqual(secondCard.awards,[]);
+const recipeTask=(await memberTasks('T-B','tb')).find(t=>t.key==='complete_recipe');
+assert.equal(recipeTask.confirmedPoints,15);
+assert.equal(recipeTask.deliveryStatus,'credited');
 console.log('All simulation assertions passed. No external service contacted.');
 } finally { await db.close() }

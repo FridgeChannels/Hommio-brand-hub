@@ -333,7 +333,14 @@ export function readDashboardFacts(input: {
   const deliveryNote = [pendingDelivery ? `${pendingDelivery} pending` : "", failedDelivery ? `${failedDelivery} ${failedDelivery===1?"needs":"need"} attention` : "",
     transferred ? `${transferred} historical pts transferred` : ""].filter(Boolean).join(" · ");
   const tokiPoints = missing && !confirmedAmounts.length ? null : confirmedAmounts.reduce((sum,n)=>sum+n,0);
-  const actionCounts = groupCounts((facts.tokiConnected ? reportedActions : points).map(({ actionKey }) =>
+  const localPoints = points.reduce((total,row)=>total+row.points,0);
+  const receiptNote = missing ? `${confirmedAmounts.length} verified · ${missing} awaiting reconciliation` : "Verified by Toki";
+  const pointsNote = [
+    reportedActions.length || !localPoints ? receiptNote : "",
+    localPoints ? `${localPoints} pts from Hommio` : "",
+    deliveryNote,
+  ].filter(Boolean).join(" · ");
+  const actionCounts = groupCounts((facts.tokiConnected ? [...reportedActions,...points] : points).map(({ actionKey }) =>
     earningLabels[actionKey] ?? actionKey));
 
   const ranking = [...countProductActivity([...impressions, ...clicks, ...jumps])]
@@ -371,11 +378,11 @@ export function readDashboardFacts(input: {
     synced_posts: activity("synced_posts", posts.length ? grouped(posts.map((row) => row.source)) : null, eventSample),
     related_product_clicks: activity("related_product_clicks", communityClicks.length ? String(communityClicks.length) : null, eventSample),
     points_issued: facts.tokiConnected
-      ? tokiPoints === null
+      ? tokiPoints === null && !localPoints
         ? { ...activity("points_issued", null, false), state: "no_report", note: ["Awaiting Toki ledger",deliveryNote].filter(Boolean).join(" · ") }
-        : { ...activity("points_issued", String(tokiPoints), false),
-            note: [missing ? `${confirmedAmounts.length} verified · ${missing} awaiting reconciliation` : "Verified by Toki",deliveryNote].filter(Boolean).join(" · ") }
-      : activity("points_issued", points.length ? String(points.reduce((sum, row) => sum + row.points, 0)) : null, false),
+        : { ...activity("points_issued", String((tokiPoints ?? 0)+localPoints), false),
+            note: pointsNote }
+      : activity("points_issued", points.length ? String(localPoints) : null, false),
     points_action_completion: {
       ...activity("points_action_completion", actionCounts.length ? countLine(actionCounts) : null, false),
       items: actionCounts.map(({ label, count }) => ({ label, value: count })),

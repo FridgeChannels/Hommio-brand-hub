@@ -20,6 +20,7 @@ test('an unconfirmed creation needs two complete absence checks and never clears
     await db.exec(legacy.slice(legacy.indexOf('create function public.hommio_claim_toki_rule'),legacy.indexOf('create function public.hommio_toki_capture_event')));
     await db.exec(migration('20261223033940_hommio_toki_rule_recovery'));
     await db.exec(migration('20261223035142_hommio_toki_reconciliation_worker'));
+    await db.exec(migration('20261223120200_hommio_open_card_readback'));
     const insert=async(key,external=null)=> (await db.query(`insert into hommio_toki_activity_rule(customer_id,shop_domain,rule_key,desired,version,attempted_version,attempted_desired,sync_status,external_id)
       values(836,'qa.myshopify.com',$1,'{"points":10}',2,1,'{"points":5}','verify',$2) returning id`,[key,external])).rows[0].id;
     const id=await insert('open_card');
@@ -52,6 +53,20 @@ test('an unconfirmed creation needs two complete absence checks and never clears
     assert.equal((await state(id)).synced_version,2);
     assert.equal((await state(id)).external_id,'new-activity');
     assert.equal((await state(id)).last_sync_error,null);
+
+    await db.query("update hommio_toki_activity_rule set version=3,attempted_version=3,attempted_desired=desired,sync_status='verify',next_at=now() where id=$1",[id]);
+    job=await claim();
+    await finish(job,false,'MAPPED_SETTINGS_MISMATCH',false,false,'new-activity');
+    assert.ok((await state(id)).verification_missing_at);
+    assert.equal((await state(id)).attempted_version,3);
+    await db.query("update hommio_toki_activity_rule set verification_missing_at=now()-interval '3 minutes',next_at=now() where id=$1",[id]);
+    job=await claim();
+    await finish(job,false,'MAPPED_SETTINGS_MISMATCH',false,false,'new-activity');
+    assert.equal((await state(id)).sync_status,'pending');
+    job=await claim();
+    assert.equal(job.verify_only,false);
+    assert.equal(job.external_id,'new-activity');
+    await finish(job,false,null,false,true,'new-activity');
 
     const mapped=await insert('first_nfc_tap','owned');
     job=await claim();

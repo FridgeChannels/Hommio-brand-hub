@@ -63,6 +63,7 @@ let productRows: typeof catalog | null;
 let eventRows: EventRow[];
 let toki = false;
 let amounts: (number|null)[]|undefined;
+let historicalAwards: {sn:string; action_key:string; points:number; created_at:string}[];
 let tokiReward: number | null;
 let tokiPreviewOperations: string[];
 let tokiUnconfirmed: { operation_id: string; state: string; reward_amount?: number; rule_key?: string }[];
@@ -77,6 +78,7 @@ beforeEach(() => {
   eventRows = events.slice();
   toki = false;
   amounts = undefined;
+  historicalAwards=[];
   tokiReward = null;
   tokiPreviewOperations = [];
   tokiUnconfirmed = [];
@@ -117,6 +119,11 @@ beforeEach(() => {
           ...[...receipts, ...tokiPreviewOperations.map(operation_id => ({ operation_id, reward_amount: tokiReward }))].map(receipt=>({...receipt,state:"confirmed"})),
           ...tokiUnconfirmed.map(receipt=>({reward_amount:null,...receipt})),
         ].map(receipt => ({ ...receipt, occurred_at: relevantTime, rule: { rule_key: "rule_key" in receipt ? receipt.rule_key ?? "survey:first" : "survey:first" } })));
+      }
+      if (url.pathname.endsWith("/hommio_point_ledger")) {
+        expect(params.get("customer_id")).toBe("eq.42");
+        expect(params.getAll("created_at")).toHaveLength(2);
+        return Response.json(historicalAwards);
       }
       if (url.pathname.endsWith("/hommio_event")) {
         const dates = params.getAll("occurred_at");
@@ -398,6 +405,17 @@ it("shows queued and failed Toki rewards without counting them as issued points"
   expect((await read()).payload.readings).toEqual(expect.arrayContaining([
     expect.objectContaining({key:"points_issued",display:"0",note:"Verified by Toki · 2 pending · 1 needs attention"}),
   ]));
+});
+
+it("includes local ledger awards earned before Toki activation once in the same range",async()=>{
+  toki=true; amounts=[10];
+  historicalAwards=[{sn:"MOSH-QA-1",action_key:"complete_recipe",points:15,created_at:relevantTime},
+    {sn:previewSn,action_key:"open_card",points:50,created_at:relevantTime}];
+  tokiUnconfirmed=[{operation_id:"transfer",state:"confirmed",reward_amount:15,rule_key:"legacy_points:batch"}];
+  const {payload}=await read();
+  expect(payload.readings).toContainEqual(expect.objectContaining({key:"points_issued",display:"25"}));
+  expect(payload.readings.find((row:{key:string})=>row.key==="points_action_completion").items)
+    .toContainEqual({label:"Content Completion",value:1});
 });
 
 it("reports historical transfers separately from newly earned points",async()=>{

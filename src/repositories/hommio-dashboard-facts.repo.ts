@@ -30,6 +30,7 @@ function reportCardFilter(previewCards: Set<string>) {
 
 async function loadLiveTokiActions(customerId: number, from: string, until: string, to:string): Promise<{
   tokiConnected: boolean;
+  historicalAwards?: {sn:string;action_key:string;points:number;created_at:string}[];
   actionReports: (DashboardFacts["actionReports"][number] & {operationId: string})[];
   delivery: { operationId: string; state: string; reportedAt: string; migrationAmount?: number | null }[];
   recipeEngagement: DashboardFacts["recipeEngagement"];
@@ -52,15 +53,21 @@ async function loadLiveTokiActions(customerId: number, from: string, until: stri
   const shop = integration.data?.toki_shop_domain;
   if (!shop) throw new Error("Toki store unavailable");
 
-  const receipts = await allRows((start, end) => db.from("hommio_toki_activity_event")
-    .select("id,operation_id,occurred_at,reward_amount,state,rule:hommio_toki_activity_rule!inner(rule_key)")
+  const [historicalAwards, receipts] = await Promise.all([
+    allRows((start,end)=>db.from("hommio_point_ledger").select("id,sn,action_key,points,created_at",{count:"exact"})
+      .eq("customer_id",customerId).gt("points",0).gte("created_at",from).lt("created_at",until)
+      .order("created_at").order("id").range(start,end)
+      .returns<{sn:string;action_key:string;points:number;created_at:string}[]>()),
+    allRows((start, end) => db.from("hommio_toki_activity_event")
+    .select("id,operation_id,occurred_at,reward_amount,state,rule:hommio_toki_activity_rule!inner(rule_key)",{count:"exact"})
     .eq("rule.customer_id", customerId).eq("rule.shop_domain", shop)
     .in("state", ["confirmed","queued","verify","pending_provider","denied","rule_changed"]).gte("occurred_at", from).lt("occurred_at", until)
     .order("occurred_at").order("id").range(start, end)
-    .returns<{ id: string; operation_id: string; occurred_at: string; reward_amount: number | null; state: string; rule: { rule_key: string } }[]>());
+    .returns<{ id: string; operation_id: string; occurred_at: string; reward_amount: number | null; state: string; rule: { rule_key: string } }[]>()),
+  ]);
 
   return {
-    tokiConnected: true, recipeEngagement,
+    tokiConnected: true, recipeEngagement, historicalAwards,
     delivery: receipts.filter(row=>row.state!=="confirmed" || row.rule.rule_key.startsWith("legacy_points:")).map(row=>({
       operationId:row.operation_id,state:row.state,reportedAt:new Date(row.occurred_at).toISOString(),
       ...(row.rule.rule_key.startsWith("legacy_points:") && {migrationAmount:row.reward_amount}),
@@ -131,7 +138,10 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
       attributedOrders: row.attributed_orders, importedAt: row.imported_at, sample: false,
     })),
     // Each of these server-side events is saved in the same transaction as its award.
-    points: channel === "dtc" ? realEvents.flatMap(event => {
+    points: toki?.tokiConnected ? (toki.historicalAwards ?? [])
+      .filter(row => !row.sn.startsWith("sample-") && !previewCards.has(row.sn))
+      .map(row=>({points:row.points,actionKey:row.action_key,createdAt:new Date(row.created_at).toISOString()}))
+      : channel === "dtc" ? realEvents.flatMap(event => {
       const points = event.properties.points_awarded;
       if (!event.sn || !["add_shopping_item", "complete_survey", "open_card", "recommendation_click", "claim_coupon", "purchase_cta_click", "complete_recipe", "connect_shopify", "first_nfc_tap", "monthly_nfc_goal"].includes(event.name) ||
           typeof points !== "number" || !Number.isSafeInteger(points) || points <= 0) return [];

@@ -47,6 +47,11 @@ it("confirms a previously attempted activity after Toki strips its separators an
   await expect(syncActivity(cfg,shop,liveStyleRule,null,true,f)).resolves.toBe("QA");
   expect(f.mock.calls.every(([,init])=>!String(init?.body).includes("mutation"))).toBe(true);
 });
+it("classifies an owned mapped Open card with stale settings without writing",async()=>{
+  const f=vi.fn(async(_url:RequestInfo|URL,init?:RequestInit)=>officialActivityResponse(JSON.parse(String(init?.body)).query));
+  await expect(syncActivity(cfg,shop,{...liveStyleRule,ruleKey:"open_card"},"QA",true,f)).rejects.toMatchObject({name:"TokiMappedSettingsMismatch"});
+  expect(f.mock.calls.every(([,init])=>!String(init?.body).includes("mutation"))).toBe(true);
+});
 it("refuses verification for a different credit or ambiguous exact and normalized aliases",async()=>{
   const f=vi.fn(async(_url:RequestInfo|URL,init?:RequestInit)=>officialActivityResponse(JSON.parse(String(init?.body)).query,[{id:"other",name:"Points"}]));
   await expect(syncActivity(cfg,shop,liveStyleRule,"QA",true,f)).rejects.toThrow("Awaiting Toki confirmation");

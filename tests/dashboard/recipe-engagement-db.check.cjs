@@ -34,6 +34,7 @@ test('authorized recipe views pair once per start, batch additions and actual po
  insert into hommio_toki_activity_event values('${view}','${recipe}','confirmed',now(),20),('${view}','${recipe}','queued',now(),99),('${recipe}','${recipe}','confirmed',now(),100);
  `);
  await db.exec(readFileSync('supabase/migrations/20261223061000_hommio_recipe_engagement.sql','utf8'));
+ await db.exec(readFileSync('supabase/migrations/20261223120100_hommio_recipe_reward_history.sql','utf8'));
  const report=async()=> (await db.query("select hommio_recipe_engagement(1,now()-interval '1 hour',now()) as r")).rows[0].r;
  const data=await report();
  assert.deepEqual(data.rows,[{title:'Oats',views:1,reads:1,adds:1,rewards:1,points:20,missing:0}]);
@@ -43,4 +44,7 @@ test('authorized recipe views pair once per start, batch additions and actual po
  assert.equal(disabled.tracking,false);
  assert.equal(disabled.rows[0].points,null);
  assert.equal(disabled.rows[0].missing,1);
+ await db.exec(`insert into hommio_event values(1,'dtc','REAL','complete_recipe',now(),'{"recipe_id":"${recipe}","points_awarded":15}')`);
+ const mixed=(await report()).rows[0];
+ assert.equal(mixed.points,15);assert.equal(mixed.missing,1);assert.equal(mixed.rewards,2);
 });

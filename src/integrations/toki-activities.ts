@@ -16,6 +16,9 @@ export class TokiActivityMissingAfterWrite extends Error {
     this.name="TokiActivityMissingAfterWrite";
   }
 }
+export class TokiMappedSettingsMismatch extends Error {
+  override name = "TokiMappedSettingsMismatch";
+}
 function providerAlias(alias:string) {
   // Toki strips the separators when it saves a merchant activity alias.
   return /^hommio-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(alias) ? alias.replaceAll("-", "") : alias;
@@ -122,6 +125,9 @@ export async function syncActivity(config:TokiConfig,shop:string,rule:ActivityRu
   if(current && !ownsAlias(rule.alias,current.configuration.alias))throw new Error("Toki activity ownership changed");
   if(current && await matches(config,shop,rule,current,fetcher))return current.id;
   if(verifyOnly) {
+    if(mappedId && current?.updatedAt && rule.ruleKey==="open_card" && await defaultCreditId(config,shop,fetcher)){
+      throw new TokiMappedSettingsMismatch("Awaiting Toki confirmation of the previous write");
+    }
     if(!mappedId && !id)throw new TokiActivityMissingAfterWrite();
     throw new Error("Awaiting Toki confirmation of the previous write");
   }

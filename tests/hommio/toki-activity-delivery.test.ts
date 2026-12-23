@@ -1,6 +1,6 @@
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import {backfillTokiRewardAmount,deliverTokiEvent,syncNextTokiRule} from "../../src/integrations/toki-activity-delivery.js";
-import {TokiActivityMissingAfterWrite} from "../../src/integrations/toki-activities.js";
+import {TokiActivityMissingAfterWrite,TokiMappedSettingsMismatch} from "../../src/integrations/toki-activities.js";
 import {TokiMutationRejected} from "../../src/integrations/toki-program.js";
 const stubs=vi.hoisted(()=>({rpc:vi.fn(),member:vi.fn(),secret:vi.fn(),post:vi.fn(),check:vi.fn(),sync:vi.fn()}));
 vi.mock("../../src/clients/supabase.client.js",()=>({getSupabase:()=>({rpc:stubs.rpc})}));
@@ -72,4 +72,15 @@ it("sends a complete absence proof to the guarded rule recovery RPC, and preserv
  stubs.sync.mockRejectedValueOnce(new TokiMutationRejected('BAD_USER_INPUT'));
  await syncNextTokiRule(1);
  expect(stubs.rpc).toHaveBeenLastCalledWith('hommio_finish_toki_rule_reconciled',expect.objectContaining({p_missing:false,p_rejected:true,p_error:'BAD_USER_INPUT'}));
+});
+
+it("passes the owned Open card ID to the read-only reconciliation step",async()=>{
+ const rule={...base,rule_key:'open_card',version:2,external_id:'original',desired:{points:10},verify_only:true};
+ stubs.rpc.mockImplementation(async(name)=>({data:name==='hommio_claim_toki_rule_reconciled'?[rule]:[]}));
+ stubs.sync.mockRejectedValueOnce(new TokiMappedSettingsMismatch());
+ await syncNextTokiRule(1);
+ expect(stubs.rpc).toHaveBeenLastCalledWith('hommio_finish_toki_rule_reconciled',expect.objectContaining({
+   p_external:'original',p_error:'MAPPED_SETTINGS_MISMATCH',p_version:2,p_ok:false,p_missing:false,p_rejected:false,
+ }));
+ expect(stubs.post).not.toHaveBeenCalled();
 });

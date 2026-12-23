@@ -1,7 +1,7 @@
 import { getSupabase } from "../clients/supabase.client.js";
 import { findTokiMember,TOKI_API_ORIGIN } from "./toki-client.js";
 import { resolveTokiSecret } from "./toki-credentials.js";
-import { completeActivity,findCompletion,syncActivity,UnsupportedTokiLimit,TokiActivityMissingAfterWrite,type ActivityRule } from "./toki-activities.js";
+import { completeActivity,findCompletion,syncActivity,UnsupportedTokiLimit,TokiActivityMissingAfterWrite,TokiMappedSettingsMismatch,type ActivityRule } from "./toki-activities.js";
 import { TokiMutationRejected } from "./toki-program.js";
 
 interface Job { id:string; customer_id:number;shop_domain:string;rule_key:string;lease:string;secret_ref:string;verify_only:boolean }
@@ -50,6 +50,10 @@ export async function syncClaimedTokiRule(job:RuleJob) {
     missing=job.verify_only && error instanceof TokiActivityMissingAfterWrite;
     rejected=!job.verify_only && (error instanceof RejectedByToki || error instanceof TokiMutationRejected);
     failure=missing?"ACTIVITY_NOT_FOUND":error instanceof RejectedByToki || error instanceof TokiMutationRejected?error.code:"UNKNOWN_RESULT";
+    if(job.verify_only && error instanceof TokiMappedSettingsMismatch) {
+      id=job.external_id;
+      failure="MAPPED_SETTINGS_MISMATCH";
+    }
   }
   await rpc("hommio_finish_toki_rule_reconciled",{p_id:job.id,p_lease:job.lease,p_version:job.version,p_external:id,p_ok:ok,p_rejected:rejected,p_missing:missing,p_error:failure});
 }
