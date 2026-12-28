@@ -1880,3 +1880,6 @@ flowchart TD
 2026-12-23 · F09/F10 食谱奖励与积分核对。食谱发奖沿用现有操作、会员领取范围和账本。原生完读过早时返回 retryAfterMs 并保留票据，成功时按本次 operation_id 读取实际正额账本行。Toki 使用请求的 recipeId 匹配历史主题；同会员同食谱重放不新增奖励事件。报表在所选期间合计原生实发与同店 Toki 的已确认奖励，历史转入不重复计为新增积分。Open card 更新只读核验若两次相隔至少两分钟均读到同一已映射活动配置不符，记录 MAPPED_SETTINGS_MISMATCH 并允许 worker 在原活动上重新同步；事件发放继续使用独立的原操作与租约。
 
 2026-12-23 · 正式 DTC 食谱默认统计。public.hommio_brand_setting.dtc_recipe_tracking 缺行或默认值为 true，显式 false 停用。普通 DTC 的正式登记卡经 hommio_dtc_recipe_observe 校验登记、渠道及品牌食谱发布后，按品牌和 view_id 写 hommio_recipe_view，opened_at、qualified_at 取服务端时间。已纳入 P0-A 的店或卡沿用原收据和权限。hommio_recipe_engagement 合并两路聚合。只向品牌返回食谱聚合值。
+
+### 2026-12-28 · F09 独立码库存修复（本机，未应用共享库）
+迁移 `20261228082500_hommio_shopify_unique_code_stock.sql` 调整 `hommio_refresh_shopify_coupons(bigint,jsonb)`，导入和刷新共用。独立码按各自的 `inventory.codes[].asyncUsageCount` 标记已用，共享码仍沿用整组上限检查。未新增字段。迁移本身不重写库存，后续完整同步才会按现有规则恢复由同步误停用且未用过的码，保留已领取、已核销和人工禁用状态。

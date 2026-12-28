@@ -7842,3 +7842,9 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 验收。运行 `node --test --test-name-pattern='Banners and Orders expose' tests/dashboard/banner-operations.check.cjs`，1/1 通过。本机 4180 Chrome 使用非空受控数据，首次直达时在 Banners 区域找到 Berry Restock（245 ms），在 Orders 的 Fulfillment records 区域找到数量 6，从 Orders 实点侧栏返回 Banners 后再次找到该名称（145 ms）。真实品牌数据耗时待验。
 
 - 2026-12-23 · F14 发布验收。Brand Hub d84889e 已推送并发布。活动服务 18657，公网 magnets.js 与提交 SHA-256 一致。本机专项 Chrome 回归 1/1。生产 08 DTC、1440×900 新浏览器会话，按区域名 Banners 读到 Strawberry Fizz Weekend Restock，按 Fulfillment records 读到订单 165，再从主导航点 Banner 返回同一条记录。直达 3424 ms、切入 854 ms，直达超过 1 秒目标。
+
+### 2026-12-28 · F09 Shopify 独立优惠码库存（仅本机）
+- 开工。用户要求最小修复，先测试，不发布、不切换 App。核对 12 月 18 日 F09 入库规则与 12 月 23 日 Preview 隔离。发现 discount-sync.api.ts 的候选判断及 20261218060944 的刷新函数都用整组累计数检查每码上限。保留现有分类、共享券、已领取和人工停用保护。
+- 红测。npm test -- tests/shopify/coupon-import-eligibility.test.ts --maxWorkers=1 出现 2 个预期失败，部分使用和未读完的券池均被拒。node --test tests/dashboard/shopify-coupon-inventory.check.cjs 在 1000 码已使用 1 个的隔离库里实得 disabled 1000，预期仅 1 个。
+- 实现。src/shopify/discount-sync.api.ts 对每码限用一次的券仅在读取完整且所有码均已使用或为空时标记无库存。新增 20261228082500_hommio_shopify_unique_code_stock.sql，只替换刷新函数中独立码的耗尽条件，保留其他资格、同步保护和分类，旧迁移未改。两组红测已通过。模拟两张正式卡领两个不同码、第一张重试，再返回 1 次使用并刷新两次，998 个可用，第三张领取后剩余 997。未连接 Shopify。
+- 验收。npm test -- tests/shopify/coupon-import-eligibility.test.ts tests/shopify/discount-sync-rules.test.ts tests/shopify/discount-sync-distribution-mode.test.ts tests/dashboard/live-coupons.test.ts tests/dashboard/shopify-coupon-pages.test.ts --maxWorkers=1 通过 72/72。node --test --test-concurrency=1 tests/dashboard/shopify-coupon-inventory.check.cjs tests/dashboard/shopify-coupon-refresh.check.cjs tests/dashboard/preview-card-coupons-db.check.cjs 通过 3/3。npm run typecheck 通过。hommio-schema.md 已记录迁移。仅后端与 SQL，不改页面。Docker 创建容器及 exec 均报 input/output error，双连接锁竞争未测。改用 PGlite 单连接同时提交 20 项请求，两张卡只产生两笔不同码的领取。未接真实店铺、未迁移共享库或发布。

@@ -24,6 +24,44 @@ const node = (n: number, fields: Record<string,unknown> = {}) => ({
 });
 beforeEach(() => vi.clearAllMocks());
 
+const batchCode = (i: number, used: boolean) => ({
+  id: "code-" + i, code: "SAVE-" + i, asyncUsageCount: used ? 1 : 0,
+});
+
+it("only marks a unique pool exhausted when every code is known to be spent", async () => {
+  const pool = (n:number, used:boolean[], hasNextPage=false) => node(n,{
+    usageLimit:1, asyncUsageCount:used.filter(Boolean).length,
+    codes:{nodes:used.map((spent,i)=>batchCode(i,spent)),pageInfo:{hasNextPage}},
+  });
+  const nodes=[pool(1,[true,false]),pool(2,[true,true],true),pool(3,[true,true]),pool(4,[true])];
+  vi.mocked(shopifyGraphql).mockResolvedValueOnce({codeDiscountNodes:{nodes,pageInfo:{hasNextPage:false}}});
+  const preview=await previewShopifyCodeDiscounts(42);
+  expect([...preview.values()].map(row=>Boolean(row.noAvailableCodes))).toEqual([false,false,true,true]);
+  expect(shopifyGraphql).toHaveBeenCalledTimes(1);
+});
+
+it.each([1,1000])("checks all 1000 unique codes before import with %i used",async used=>{
+  const codes=Array.from({length:1000},(_,i)=>batchCode(i,i<used));
+  const page=(start:number,end:number)=>({
+    nodes:codes.slice(start,end),pageInfo:{hasNextPage:end<codes.length,endCursor:String(end)},
+  });
+  const offer=node(12,{usageLimit:1,asyncUsageCount:used,codes:page(0,2)});
+  const graphql=vi.mocked(shopifyGraphql).mockResolvedValueOnce({nodes:[offer]});
+  for(let start=2;start<codes.length;start+=100){
+    graphql.mockResolvedValueOnce({codeDiscountNode:{id:offer.id,codeDiscount:{codes:page(start,start+100)}}});
+  }
+  const result=importSelectedShopifyCodeDiscounts(42,[offer.id]);
+  if(used===1000) {
+    await expect(result).rejects.toThrow(/Sync coupons/);
+    expect(campaigns.findCampaignByShopifyNodeId).not.toHaveBeenCalled();
+  } else {
+    const [{snapshot}]=await result;
+    expect(snapshot.distributionMode).toBe("unique_pool");
+    expect(snapshot.inventory?.codes).toEqual(codes);
+  }
+  expect(graphql).toHaveBeenCalledTimes(11);
+});
+
 it.each([
   {status:"EXPIRED"}, {status:"SCHEDULED"}, {status:"PAUSED"}, {status:undefined},
   {endsAt:"2020-05-01T00:00:00Z"}, {startsAt:"2099-01-01T00:00:00Z"}, {endsAt:"invalid"},

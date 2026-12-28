@@ -339,6 +339,10 @@ export function parseFreeShippingRulesFromShopify(
   return { shippingDestination, maximumShippingPrice };
 }
 
+function singleUsePoolSpent(codes: CodesConnection["nodes"]): boolean {
+  return codes.every(code => code !== null && code.asyncUsageCount > 0);
+}
+
 function buildSnapshotBase(
   nodeId: string,
   codeDiscount: Record<string, unknown>,
@@ -363,9 +367,11 @@ function buildSnapshotBase(
   const shopifyUsageLimit = parseNullableNumber(codeDiscount.usageLimit);
   // A preview only contains the first two codes. Only flag conclusive stock issues.
   const codes = codeDiscount.codes as CodesConnection | undefined;
-  const noAvailableCodes = (shopifyUsageLimit !== null && typeof codeDiscount.asyncUsageCount === "number"
-    && codeDiscount.asyncUsageCount >= shopifyUsageLimit)
-    || (codes?.pageInfo?.hasNextPage === false && codes.nodes?.length === 0);
+  const complete = codes?.pageInfo?.hasNextPage === false && Array.isArray(codes.nodes);
+  const noAvailableCodes = shopifyUsageLimit === 1
+    ? complete && singleUsePoolSpent(codes.nodes)
+    : (shopifyUsageLimit !== null && typeof codeDiscount.asyncUsageCount === "number"
+      && codeDiscount.asyncUsageCount >= shopifyUsageLimit) || (complete && codes.nodes.length === 0);
 
   const snapshot: ShopifyCampaignSnapshot = {
     nodeId,
@@ -556,6 +562,10 @@ async function loadInventory(snapshot: ShopifyCampaignSnapshot, raw: Record<stri
     limit: snapshot.shopifyUsageLimit, used, once: snapshot.oncePerCustomer,
     codes: await readCompleteRedeemCodes(shopDomain,accessToken,version,snapshot.nodeId,raw.codes as CodesConnection),
   };
+  // A discount's aggregate usage cannot tell us which single-use codes remain.
+  if (snapshot.shopifyUsageLimit === 1 && singleUsePoolSpent(snapshot.inventory.codes)) {
+    snapshot.noAvailableCodes = true;
+  }
 }
 
 type ListCodeDiscountNodesResponse = {

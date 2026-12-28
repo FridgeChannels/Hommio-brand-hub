@@ -32,6 +32,32 @@ test('Shopify import and refresh reconcile real stock per issuing campaign witho
       '20261218043234_hommio_refresh_shopify_coupons.sql',migration].filter(Boolean)){
       await db.exec(readFileSync(path+name,'utf8'));
     }
+    const fix=readdirSync(path).find(file=>file.endsWith('_hommio_shopify_unique_code_stock.sql'));
+    if(fix) await db.exec(readFileSync(path+fix,'utf8'));
+    await db.exec('begin');
+    await query("insert into fc_coupon_campaign values ($1,1,$2,'shopify_90','unique_pool',1,true,'active',null,null,null)",[uuid(90),gid(90)]);
+    const codes=Array.from({length:1000},(_,i)=>code(i+1));
+    codes[0].asyncUsageCount=1;
+    const batch={...row(90),inventory:{limit:1,once:true,used:1,codes}};
+    await save([batch],true);
+    const counts=()=>query(`select status,count(*)::int as n from fc_coupon_code
+      where campaign_id=$1 and usage_mode='unique' group by status order by status`,[uuid(90)]);
+    assert.deepEqual(await counts(),[{status:'available',n:999},{status:'disabled',n:1}]);
+    const [{id:batchId}]=await query('select id from hommio_coupon where campaign_id=$1',[uuid(90)]);
+    // Mimic a previous erroneous sync block alongside manual and terminal states.
+    await db.exec(`update fc_coupon_code set status='disabled',shopify_sync_block='spent' where code='GIFT2';
+      update fc_coupon_code set status='assigned' where code='GIFT3';
+      update fc_coupon_code set status='redeemed' where code='GIFT4';
+      update fc_coupon_code set status='disabled' where code='GIFT5'`);
+    codes[3].asyncUsageCount=1;
+    codes.push(code(1001));
+    const refresh={...batch,coupon_id:batchId,inventory:{...batch.inventory,used:2}};
+    await save([refresh]);await save([refresh]);
+    assert.deepEqual(await counts(),[{status:'assigned',n:1},{status:'available',n:997},
+      {status:'disabled',n:2},{status:'redeemed',n:1}]);
+    assert.deepEqual(await query("select code,shopify_sync_block from fc_coupon_code where status='disabled' order by code"),
+      [{code:'GIFT1',shopify_sync_block:'spent'},{code:'GIFT5',shopify_sync_block:null}]);
+    await db.exec('rollback');
     for(let n=1;n<=4;n++)await query("insert into fc_coupon_campaign values ($1,$2,$3,'shopify_123','shared_code',20,true,'active',null,null,null)",
       [uuid(n),n===4?2:1,gid(n)]);
     await save([row(1),row(4)],true);
