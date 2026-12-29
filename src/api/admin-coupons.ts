@@ -53,6 +53,10 @@ export async function handleAdminCouponsApi(
   }
 
   try {
+    if (url.searchParams.get("channel") === "amazon") {
+      errorJson(res, 404, "Coupons are available only for DTC.");
+      return true;
+    }
     const workspace = createWorkspace();
     await Promise.all([loadTokiStatus(workspace, customerId), loadCouponCatalog(workspace, customerId)]);
     if (req.method === "GET" && pathname === "/api/admin/coupons") {
@@ -63,6 +67,10 @@ export async function handleAdminCouponsApi(
       await assertRequestCanWriteConfig(req, res);
       const body = await readJsonBody<Record<string, unknown>>(req);
       const channel = channelOf(body.channel ?? url.searchParams.get("channel"));
+      if (channel === "amazon") {
+        errorJson(res, 405, "Coupons are available only for DTC.");
+        return true;
+      }
       if (channel === "dtc" && couponSourceFor(workspace, channel) === "toki") {
         errorJson(res, 409, "Toki manages new rewards. Previously issued coupons keep their original terms.");
         return true;

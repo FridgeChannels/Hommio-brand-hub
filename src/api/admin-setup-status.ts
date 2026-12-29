@@ -71,7 +71,7 @@ async function readSetupFacts(customerId: number, configId: number, channel: Cha
     check(storeConnected(configId, channel, live)),
     loyaltyCheck,
     check(catalogState(customerId, channel, productSamples.map(item => item.id))),
-    check(loyaltyCheck.then(connected => {
+    live && channel === "amazon" ? null : check(loyaltyCheck.then(connected => {
       if (channel === "dtc" && connected === null) return null;
       const source = couponCatalogSource(workspace, channel);
       const samples = workspace.coupons.filter(item => item.source === source).map(item => item.externalId);

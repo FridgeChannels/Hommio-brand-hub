@@ -1883,3 +1883,10 @@ flowchart TD
 
 ### 2026-12-28 · F09 独立码库存修复（本机，未应用共享库）
 迁移 `20261228082500_hommio_shopify_unique_code_stock.sql` 调整 `hommio_refresh_shopify_coupons(bigint,jsonb)`，导入和刷新共用。独立码按各自的 `inventory.codes[].asyncUsageCount` 标记已用，共享码仍沿用整组上限检查。未新增字段。迁移本身不重写库存，后续完整同步才会按现有规则恢复由同步误停用且未用过的码，保留已领取、已核销和人工禁用状态。
+
+### AM01 · 2026-12-29 Amazon 运营
+
+沿用 customer.product_line 与渠道 Cookie。Amazon For You 按登录品牌和 amazon 读取 hommio_product 及 hommio_product_list_item，选择商品顺序经 hommio_publish_products 写回 position，不变更 DTC 集合。正式 Setup 不再查询 hommio_coupon 和 reorder_discount。历史券和促销数据不删除。hommio_event 在品牌、渠道及时间范围内按非空 sn 去重统计 outbound_jump 及跳转两次以上的卡。归因仅用 hommio_attribution_report 内完整、不重叠的报告，销售额和订单不映射个人。Quikr 沿用 hommio_quikr_link，公共服务入口不携带个人参数。无迁移。
+
+### AM03 · 2026-12-29
+Amazon 实卡按 customer_id、channel、box_id、sn 核对，读取 hommio_survey、hommio_survey_question 和该卡最近一份 hommio_survey_response，调用 hommio_sn_reward_surveys 校验受众。无个人账号、券或积分写入。每次匿名提交用同一 submission_id 一次插入多题，首行 id 由 SN、问卷和上一回提交标识稳定生成，主键冲突拦截并发重交，题版由现有触发器写入 survey_revision。Survey results 直接汇总答卷。商品曝光校验 hommio_storefront_home 后按 UUID 去重写 hommio_event（amazon、product_impression、properties.product_id 和 placement）。未改表结构。

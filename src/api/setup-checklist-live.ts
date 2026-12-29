@@ -64,19 +64,12 @@ async function productsSaved(customerId: number, channel: Channel) {
   return { available: Boolean(data?.length), updatedAt: Date.parse(data?.[0]?.catalog_saved_at ?? "") };
 }
 
-async function couponsSaved(customerId: number, channel: Channel) {
-  const db = getSupabase();
-  const [catalog, alternate] = await Promise.all([
-    scoped("hommio_coupon", "id,synced_at", customerId, channel)
-      .not("external_id", "in", "(shopify-welcome,toki-reward-1,amz-coupon-1)").order("synced_at", { ascending: false }).limit(1),
-    channel === "amazon" ? db.from("reorder_discount").select("created_at").eq("customer_id", customerId)
-      .eq("discount_kind", "amazon_coupon").not("source_import_id", "is", null).order("created_at", { ascending: false }).limit(1).retry(false)
-      : null,
-  ]);
-  if (catalog.error && (!alternate || alternate.error)) throw catalog.error;
-  const times = [catalog.data?.[0]?.synced_at, alternate?.data?.[0]?.created_at]
-    .map(time => Date.parse(String(time))).filter(Number.isFinite);
-  return { available: Boolean(catalog.data?.length || alternate?.data?.length), updatedAt: Math.max(...times) };
+async function couponsSaved(customerId: number) {
+  const catalog = await scoped("hommio_coupon", "id,synced_at", customerId, "dtc")
+    .not("external_id", "in", "(shopify-welcome,toki-reward-1,amz-coupon-1)")
+    .order("synced_at", { ascending: false }).limit(1);
+  if (catalog.error) throw catalog.error;
+  return { available: Boolean(catalog.data?.length), updatedAt: Date.parse(catalog.data?.[0]?.synced_at ?? "") };
 }
 
 async function storeStatus(customerId: number, channel: Channel, includeLogin: boolean) {
@@ -144,7 +137,7 @@ async function readRepurchase(customerId: number, channel: Channel, storeRead: P
     return query.then(checked);
   };
   // Show the saved brand and connection independently of each other and of slower card checks.
-  const saved = showStore ? await read(getSupabase().rpc("hommio_for_you_presentation",
+  const saved = showStore && !amazon ? await read(getSupabase().rpc("hommio_for_you_presentation",
     {p_customer:customerId, p_channel:channel}).then(checked)) : null;
   const first = saved && !Array.isArray(saved) ? saved : null;
   const show = (data: {appearance?:{name?:string}}) => showStore?.({
@@ -258,7 +251,7 @@ async function draftReadiness(customerId: number, channel: Channel, campaign: { 
     (rule.dimensionKey === "membership_tier" ? !loyalty :
       rule.dimensionKey !== "shopping_ingredient" && (channel !== "amazon" || rule.dimensionKey !== "amazon_asin" || !/^[a-z0-9]{10}$/i.test(rule.value)))))
     return { ...base, ready: false };
-  const reward = record(draft.surveyReward);
+  const reward = record(channel === "dtc" ? draft.surveyReward : null);
   const product = banner.destinationType === "product" && typeof banner.productId === "string" && isUuid(banner.productId)
     ? scoped("hommio_product", "url", customerId, channel).eq("id", banner.productId)
       .or("status.is.null,status.not.in.(draft,archived)").maybeSingle() : null;
@@ -270,7 +263,7 @@ async function draftReadiness(customerId: number, channel: Channel, campaign: { 
   const [savedAsset, productRow, surveyRow, couponRow] = await Promise.all([asset, product, survey, coupon]);
   const destination = banner.destinationType === "product" ? productRow && publicUrl(checked(productRow)?.url) :
     banner.destinationType === "activity" && publicUrl(banner.url);
-  let rewardReady = !draft.surveyReward;
+  let rewardReady = channel === "amazon" || !draft.surveyReward;
   if (channel === "dtc" && surveyRow && couponRow) {
     const saved = checked(surveyRow), offer = checked(couponRow);
     if (saved?.starts_at && Date.parse(saved.ends_at) > Date.now() && (!saved.lifecycle_state || saved.lifecycle_state === "scheduled") &&
@@ -382,7 +375,7 @@ export async function handleSetupChecklist(req: IncomingMessage, res: ServerResp
   const campaignRead = Promise.all([draftRead, conditionalRead]).then(([draft, { subscription, loyalty }]) =>
     draft ? read(draftReadiness(customerId, channel, draft, subscription, loyalty)) : null);
   const [store, products, coupons, configuration, batch, publication, draft, campaign, progress, context] = await Promise.all([
-    storeRead, read(productsSaved(customerId, channel)), read(couponsSaved(customerId, channel)), conditionalRead,
+    storeRead, read(productsSaved(customerId, channel)), channel === "dtc" ? read(couponsSaved(customerId)) : null, conditionalRead,
     read(batchState(customerId, channel)),
     read(scoped("hommio_campaign", "id,name,updated_at", customerId, channel).eq("status", "published")
       .gt("ends_at", new Date().toISOString()).order("updated_at", { ascending: false, nullsFirst: false }).limit(1).then(checked)),
@@ -395,7 +388,7 @@ export async function handleSetupChecklist(req: IncomingMessage, res: ServerResp
   if (choices.loyalty === null && configuration.loyaltyReady) choices.loyalty = true;
   const unavailable = [...configuration.unavailable];
   if (products === null) unavailable.push("products");
-  if (coupons === null && !configuration.tokiBound) unavailable.push("coupons");
+  if (channel === "dtc" && coupons === null && !configuration.tokiBound) unavailable.push("coupons");
   if (batch === null) unavailable.push("batch");
   if (publication === null) unavailable.push("publish");
   const reads: Partial<Record<SetupTask, number>> = {

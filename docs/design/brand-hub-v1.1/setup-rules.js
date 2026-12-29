@@ -49,7 +49,7 @@ var BrandHubSetup = (() => {
         amazon ? "Amazon Connection" : "Shopify Connection",
         facts.store,
         "settings-connections",
-        amazon ? "Authorizes access to the Amazon catalog and promotions." : "Authorizes product imports from your Shopify store."
+        amazon ? "Authorizes access to the Amazon catalog." : "Authorizes product imports from your Shopify store."
       ),
       catalogTask("Product Sync", facts.products, "product-add", {
         available: "Saved products are available for recommendations.",
@@ -59,11 +59,11 @@ var BrandHubSetup = (() => {
       ...amazon ? [] : [
         connectionTask("Loyalty Integration", facts.loyalty, "toki", "Tier-based membership requires Shopify and Toki.")
       ],
-      catalogTask("Coupons Import", facts.rewards, "discounts", {
+      ...amazon ? [] : [catalogTask("Coupons Import", facts.rewards, "discounts", {
         available: "Review imported coupons and their availability in Coupons.",
         sample: "Only sample coupons are available in Coupons.",
         empty: "A coupon catalog is needed to select a banner reward."
-      }),
+      })],
       {
         label: "Batch Configuration",
         section: "batches",

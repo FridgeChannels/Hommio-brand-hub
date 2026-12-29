@@ -137,3 +137,12 @@ it("reports actionable reasons and rechecks when configuration changes after pre
   });
   expect(saveLink).not.toHaveBeenCalled();
 });
+
+it("does not load attribution or store credentials for empty Amazon shortcuts",async()=>{
+  shortcuts.mockResolvedValueOnce([{id:"support",label:"Order help",url:null}]);
+  listLinks.mockResolvedValueOnce([]);
+  expect(await request("channel=amazon&delivery=1&links=1")).toMatchObject({
+    shortcuts:[{id:"support",cardUrl:null}],links:[],
+  });
+  expect(resolveOutbound).not.toHaveBeenCalled();
+});

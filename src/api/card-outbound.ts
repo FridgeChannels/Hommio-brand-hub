@@ -103,6 +103,10 @@ export function outboundPolicy(config: OutboundConfig) {
       if (resolved.origin !== url.origin) return block("redirect_not_allowed");
     }
     const destinationMarket = amazonMarket(url);
+    // Quikr account navigation must never carry order identifiers or attribution.
+    if (source === "amazon_quikr" && destinationMarket && !url.search && !url.hash &&
+        /^\/(?:gp\/your-account\/order-history|your-orders\/orders|hz\/contact-us|gp\/help\/customer\/display\.html|gp\/subscribe-and-save\/manager\/viewsubscriptions\.html|auto-deliveries)\/?$/.test(url.pathname))
+      return allow(url.origin + url.pathname);
     const syncedOffer = destinationMarket ? config.amazonOffers?.get(url.href) : undefined;
     if (syncedOffer === false) return block("destination_not_supported");
     if (!destinationMarket && !origins.has(url.origin)) return block("domain_not_verified");

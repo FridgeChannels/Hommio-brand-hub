@@ -32,7 +32,7 @@ async function quikr(scope: Scope, url: URL, body: Record<string, unknown> | und
   if (!body && url.searchParams.get("view") !== "products") {
     const [shortcuts, resolveOutbound, communityAvailable] = await Promise.all([getCardQuikrShortcuts(owner, channel), resolve(), readCommunityAvailability(owner, channel)]);
     return { communityAvailable, shortcuts: shortcuts.filter(item => channel === "dtc" || item.id !== "coupons")
-      .map(({ id, label, url }) => ({ id, label, url: resolveOutbound(quikrDeliveryUrl(url)) })) };
+      .map(({ id, label, url }) => ({ id, label, url: resolveOutbound(quikrDeliveryUrl(url), channel === "amazon" ? "amazon_quikr" : undefined) })) };
   }
   if (!body) return { products: (await profile()).published.home.products };
   const { question } = body;

@@ -12,13 +12,16 @@ const BOTH = ["dtc", "amazon"];
 export const METRIC_CATALOG = [
   metric("active_household", "Active Household", "Overview", BOTH, false, "Households that opened a card in the selected range."),
   metric("total_card_opens", "Total card opens", "Overview", BOTH, false, "Recorded card opens, including repeat opens of the same card."),
-  metric("revenue_household", "Revenue Household", "Overview", BOTH, true, "Households with a purchase click in the selected range."),
+  metric("revenue_household", "Revenue Household", "Overview", ["dtc"], true, "Households with a purchase click in the selected range."),
   metric("cumulative_revenue", "Cumulative revenue", "Overview", BOTH, true, "Revenue estimated from purchase events. Empty until those events exist."),
   metric("product_impressions", "Product impressions", "Conversion", BOTH, false, "Times a recommended product was shown."),
   metric("recommendation_clicks", "Recommendation clicks", "Conversion", BOTH, false, "Clicks on recommended products."),
   metric("dtc_jump", "DTC jump", "Conversion", ["dtc"], false, "Jumps from Hommio to the DTC store."),
   metric("checkout_starts", "Checkout starts", "Conversion", ["dtc"], false, "Recorded checkout clicks from a registered card’s cart."),
-  metric("amazon_jump", "Amazon jump", "Conversion", ["amazon"], false, "Jumps from Hommio to Amazon."),
+  metric("amazon_visiting_cards", "Unique visiting cards", "Overview", ["amazon"], false, "Distinct cards that opened Amazon."),
+  metric("repeat_visit_rate", "Repeat store visit rate", "Conversion", ["amazon"], false, "Share of visiting cards with at least two visits."),
+  metric("amazon_orders", "Attributed orders", "Business", ["amazon"], false, "Orders from complete Amazon Attribution reports."),
+  metric("amazon_jump", "Amazon store visits", "Conversion", ["amazon"], false, "Jumps from Hommio to Amazon."),
   metric("product_ranking", "Product ranking", "Conversion", BOTH, false, "Products ranked by impression, click, jump, or conversion rate.", "panel"),
   metric("search_volume", "Search volume", "Quikr", BOTH, false, "Quikr searches and their trend."),
   metric("top_search_terms", "Top search terms", "Quikr", BOTH, false, "Most common Quikr searches.", "panel"),
@@ -34,13 +37,13 @@ export const METRIC_CATALOG = [
   metric("points_action_completion", "Points action completion", "Rewards", ["dtc"], false, "Completed point-earning actions.", "panel"),
   metric("coupon_funnel", "Coupon funnel", "Rewards", ["dtc"], false, "Coupon unlock, claim, and use clicks.", "panel"),
   metric("verified_attributed_sales", "Verified attributed sales", "Business", BOTH, true, "Attributed orders that can be verified. Empty until purchase events exist."),
-  metric("repurchase_rate", "Repurchase rate", "Business", BOTH, true, "Repeat purchase rate. Empty until purchase events exist."),
+  metric("repurchase_rate", "Repurchase rate", "Business", ["dtc"], true, "Repeat purchase rate. Empty until purchase events exist."),
   metric("revenue_report", "Revenue report", "Business", BOTH, true, "Revenue report. Empty until purchase events exist.", "panel"),
 ];
 
 const DEFAULT_LAYOUT = {
   dtc: ["active_household", "revenue_household", "cumulative_revenue"],
-  amazon: ["active_household", "revenue_household", "cumulative_revenue"],
+  amazon: ["active_household", "amazon_visiting_cards", "cumulative_revenue"],
 };
 
 export function catalogFor(channel) {

@@ -31,7 +31,7 @@
     '<header class="panel-head"><h2 id="pp-profile-title">Cardholder profile</h2></header><div class="panel-body stack">'+
     '<div data-pp-audiences></div>'+
     '<div data-pp-wallet hidden>'+field('Wallet scenario','<select data-pp="wallet-example">'+
-      option('guest','Guest')+option('coupon','Sample available coupon')+option('earn','Sample earn points')+'</select>')+'</div>'+
+      option('guest','Guest')+(H.channel()==='amazon'?'':option('coupon','Sample available coupon')+option('earn','Sample earn points'))+'</select>')+'</div>'+
     '<p data-pp-quikr-note class="small muted" hidden>Use Type to try search in this preview.</p>'+
     '<div data-pp-options-error class="ui-notice error" role="status" hidden></div></div></section>'+
     '<section class="panel pp-result" aria-labelledby="pp-result-title"><header class="panel-head"><h2 id="pp-result-title">Consumer’s View</h2></header>'+

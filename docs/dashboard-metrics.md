@@ -163,3 +163,7 @@ DTC 搜索跳转率按本月同品牌、同渠道和同卡的搜索 ID 去重。
 2026-12-05。登记 DTC 卡的开卡、推荐点击和可见曝光等动作已写入 `hommio_event`。Shopify 定期归因导入仍需用正式报告验证。样例同步沿已有路径写带样例标识的行，正式 Analytics 读取实际事件。Klaviyo 用于受众维度，Toki 积分总数以供应商提供的口径为准。
 
 DTC Quikr 的直接搜索跳转按同一搜索 ID 去重。快捷菜单与展开目录后的单品打开单独记录。空候选数组计入分母，分母缺失时显示缺源。 [本机 3/6 与逐笔对账](intelligence/2026-12-17/p0a-quikr-jump.md)
+
+### AM01 · 2026-12-29 Amazon 指标修订
+
+Amazon 的 active_household 显示 Active cards。移除 revenue_household 和 repurchase_rate。amazon_jump 为期间外跳次数，amazon_visiting_cards 为外跳的独立 SN 数，repeat_visit_rate 为至少外跳两次的 SN 占外跳 SN 的比例，无分母时显示破折号。商品点击率为推荐点击除以曝光，Jump rate 为商品跳转除以点击。Amazon attributed sales 和 Attributed orders 使用完整归因报告。以上覆盖旧表中涉及两个渠道的领券与复购估算。

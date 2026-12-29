@@ -10,12 +10,12 @@ type SearchContext = {
   products: Iterable<string>;
   campaigns: Iterable<string>;
   offers?: Iterable<string>;
-  resolveOutbound: (url: unknown) => string | null;
+  resolveOutbound: (url: unknown, source?: string) => string | null;
   destinations: { products: string; coupons: string; campaign: string; offer?: (id: string) => string };
 };
 
 export async function matchCardPublishedActions(customerId: number, channel: Channel, question: string,
-  outbound: () => Promise<(url: unknown) => string | null>, trace?: QuikrTrace) {
+  outbound: () => Promise<(url: unknown, source?: string) => string | null>, trace?: QuikrTrace) {
   if (containsPrivateQuikrDetails(question)) return searchPublishedActions([], question);
   const rows = await listQuikrLinks(customerId, channel);
   const entries: GuideEntry[] = rows.flatMap(row => {
@@ -26,7 +26,7 @@ export async function matchCardPublishedActions(customerId: number, channel: Cha
   if (!potential.found) return potential;
   const resolve = await outbound();
   const delivered = entries.flatMap(entry => {
-    const url = resolve(entry.url);
+    const url = resolve(entry.url, channel === "amazon" ? "amazon_quikr" : undefined);
     return url ? [{...entry, url}] : [];
   });
   return searchPublishedActions(delivered, question, trace && ((rule, ruleIntent, ruleAction) => {
@@ -46,11 +46,11 @@ export function matchCardQuikr(guide: { body: string; entries: GuideEntry[] }, q
     if (entry.id === "shortcut:coupons") return channel === "dtc" ? [{ ...entry, url: destinations.coupons }] : [];
     if (entry.source === "coupon") {
       const offerId = entry.id.slice("coupon:".length);
-      return offers.has(offerId) && destinations.offer ? [{ ...entry, url: destinations.offer(offerId) }] : [];
+      return channel === "dtc" && offers.has(offerId) && destinations.offer ? [{ ...entry, url: destinations.offer(offerId) }] : [];
     }
     if (entry.source === "campaign")
       return campaigns.has(entry.id.slice("campaign:".length)) ? [{ ...entry, url: destinations.campaign }] : [];
-    const url = resolveOutbound(entry.url);
+    const url = resolveOutbound(entry.url, channel === "amazon" ? "amazon_quikr" : undefined);
     return url ? [{ ...entry, url }] : [];
   });
   return matchQuikrGuide(guide.body, candidates, question.trim(), openRouterApiKey());

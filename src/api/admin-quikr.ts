@@ -66,7 +66,7 @@ export async function handleAdminQuikrApi(
   }
 
   let policy: ReturnType<typeof cardOutboundPolicy> | undefined;
-  const loadPolicy = () => policy ??= cardOutboundPolicy({ customer_id: customerId });
+  const loadPolicy = (channel: Channel = "dtc") => policy ??= cardOutboundPolicy(channel === "amazon" ? { customer_id: customerId, channel } : { customer_id: customerId });
 
   async function assessLink(address: unknown) {
     try {
@@ -87,20 +87,22 @@ export async function handleAdminQuikrApi(
 
   async function configuration(channel: Channel, withLinks = url.searchParams.get("links") === "1") {
     const resolveDelivery = withLinks || url.searchParams.get("delivery") === "1";
-    const [shortcuts, deliveryPolicy, links] = await Promise.all([
+    const [shortcuts, storePolicy, links] = await Promise.all([
       getCardQuikrShortcuts(customerId, channel),
-      resolveDelivery ? loadPolicy() : undefined,
+      resolveDelivery && channel === "dtc" ? loadPolicy() : undefined,
       withLinks ? listQuikrLinks(customerId, channel) : undefined,
     ]);
+    const hasLinks = shortcuts.some(item => item.url) || links?.some(item => item.url);
+    const deliveryPolicy = storePolicy ?? (resolveDelivery && hasLinks ? await loadPolicy(channel) : undefined);
     const delivery = (address: string | null) => {
       if (!address || !deliveryPolicy) return { cardUrl: null };
-      if (channel !== "dtc") return { cardUrl: deliveryPolicy.resolve(quikrDeliveryUrl(address)) };
+      if (channel !== "dtc") return { cardUrl: deliveryPolicy.resolve(quikrDeliveryUrl(address), "amazon_quikr") };
       const { cardUrl, linkIssue } = inspectDelivery(deliveryPolicy, address);
       return { cardUrl, ...(linkIssue && { linkIssue }) };
     };
     return {
-      shortcuts: deliveryPolicy ? shortcuts.map(shortcut => ({ ...shortcut, ...delivery(shortcut.url) })) : shortcuts,
-      ...(links && deliveryPolicy && { links: links.map(link => ({
+      shortcuts: resolveDelivery ? shortcuts.map(shortcut => ({ ...shortcut, ...delivery(shortcut.url) })) : shortcuts,
+      ...(links && resolveDelivery && { links: links.map(link => ({
         id: link.id, title: link.title, description: link.purpose, url: link.url, ...delivery(link.url),
         keywords: link.keywords ?? [],
       })) }),
@@ -143,6 +145,7 @@ export async function handleAdminQuikrApi(
       if (body.action === "save-shortcut") {
         await assertRequestCanWriteConfig(req, res);
         if (body.channel !== "dtc" && body.channel !== "amazon") throw new Error("Choose DTC or Amazon.");
+        if (channel === "amazon" && body.id === "coupons") throw new Error("Choose an Amazon service.");
         const address = typeof body.url === "string" ? body.url.trim() : body.url;
         if (channel === "dtc" && address && !await allowsWrite(address)) return true;
         await saveQuikrShortcut(customerId, channel, body);

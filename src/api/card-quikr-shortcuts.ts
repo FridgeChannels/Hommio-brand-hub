@@ -98,7 +98,7 @@ export async function registeredQuikrMenu(sn: string) {
   if (error) throw error;
   if (!data) return null;
   return { brand: data.brand as string, appearance:data.appearance, channel: data.channel as Channel,
-    communityAvailable: data.communityAvailable as boolean | undefined, shortcuts: buildQuikrShortcuts(data.rows) };
+    communityAvailable: data.communityAvailable as boolean | undefined, shortcuts: buildQuikrShortcuts(data.rows).filter(item => data.channel === "dtc" || item.id !== "coupons") };
 }
 
 export async function getRegisteredQuikrShortcuts(sn: string) {
@@ -119,7 +119,7 @@ export async function getCardQuikrShortcuts(
     .eq("channel", channel)
     .not("shortcut", "is", null);
   if (error) throw error;
-  return buildQuikrShortcuts(data ?? []);
+  return buildQuikrShortcuts(data ?? []).filter(item => channel === "dtc" || item.id !== "coupons");
 }
 // A current brand/channel document. Access to an individual card is applied before matching.
 export async function readQuikrDocumentForSearch(customerId: number, channel: Channel) {
@@ -135,7 +135,7 @@ export async function readQuikrDocumentForSearch(customerId: number, channel: Ch
       .or(`ends_at.is.null,ends_at.gt.${now}`).order("id") : undefined,
   ]);
   if (error || offers?.error) throw error || offers?.error;
-  const entries: GuideEntry[] = (data ?? []).map((row: GuideEntry) => ({
+  const entries: GuideEntry[] = (data ?? []).filter((row: GuideEntry) => channel === "dtc" || (row.source !== "coupon" && row.id !== "shortcut:coupons")).map((row: GuideEntry) => ({
     ...row, url: (row.source === "link" ? quikrDeliveryUrl(row.url) : row.url) || "",
     details: row.id.startsWith("shortcut:") ? row.details.flatMap(line => line.split("\n")) : row.details,
   }));

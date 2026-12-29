@@ -187,3 +187,8 @@ it("checks only the selected brand's store and first eligible product for Quikr 
     expect((await read("dtc", view)).body.products).toBeNull();
   } finally { failProducts = false; }
 });
+
+it("omits coupon checks for the live Amazon workspace", async () => {
+  expect((await read("amazon", "&view=live")).body.rewards).toBeNull();
+  expect(calls.some(u=>u.pathname.endsWith("/hommio_coupon"))).toBe(false);
+});

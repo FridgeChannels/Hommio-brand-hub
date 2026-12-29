@@ -7848,3 +7848,31 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - 红测。npm test -- tests/shopify/coupon-import-eligibility.test.ts --maxWorkers=1 出现 2 个预期失败，部分使用和未读完的券池均被拒。node --test tests/dashboard/shopify-coupon-inventory.check.cjs 在 1000 码已使用 1 个的隔离库里实得 disabled 1000，预期仅 1 个。
 - 实现。src/shopify/discount-sync.api.ts 对每码限用一次的券仅在读取完整且所有码均已使用或为空时标记无库存。新增 20261228082500_hommio_shopify_unique_code_stock.sql，只替换刷新函数中独立码的耗尽条件，保留其他资格、同步保护和分类，旧迁移未改。两组红测已通过。模拟两张正式卡领两个不同码、第一张重试，再返回 1 次使用并刷新两次，998 个可用，第三张领取后剩余 997。未连接 Shopify。
 - 验收。npm test -- tests/shopify/coupon-import-eligibility.test.ts tests/shopify/discount-sync-rules.test.ts tests/shopify/discount-sync-distribution-mode.test.ts tests/dashboard/live-coupons.test.ts tests/dashboard/shopify-coupon-pages.test.ts --maxWorkers=1 通过 72/72。node --test --test-concurrency=1 tests/dashboard/shopify-coupon-inventory.check.cjs tests/dashboard/shopify-coupon-refresh.check.cjs tests/dashboard/preview-card-coupons-db.check.cjs 通过 3/3。npm run typecheck 通过。hommio-schema.md 已记录迁移。仅后端与 SQL，不改页面。Docker 创建容器及 exec 均报 input/output error，双连接锁竞争未测。改用 PGlite 单连接同时提交 20 项请求，两张卡只产生两笔不同码的领取。未接真实店铺、未迁移共享库或发布。
+
+## 2026-12-29 · AM01 Amazon 渠道运营
+- 用户要求从右上角 Channel 切换并按确认方案实施无券 Amazon。沿用 12 月 5 日账号产品线限制，已核对登录账号和同名品牌，用户只授权当前 VOLTERRA 开通 both。
+- 开发清单和本版范围追加 AM01，复用现有渠道、商品发布和事件来源，保留 DTC。
+- 红测。npm test -- tests/dashboard/{amazon-channel,brand-workspace-entry}.test.ts 5 失败、59 通过，复现单／双渠道菜单、券依赖和跳转指标缺失。
+- hub.js、Setup、dashboard-facts 及指标库实现渠道隔离和按卡跳转统计。仅将经登录标识和原值复核的 836 更新为 both，已读回。首轮定向测试 64/64。
+- 4180 当前 836 浏览器实点 DTC → Amazon，商品目录空且未连接，Setup 2/7，Analytics 活跃卡 0。For You 实点显示 Page unavailable，Quikr 说明仍有 offers，继续补齐。
+- featured-products.js 复用 Amazon 商品发布接口，增加独立设置和排序。更新 Quikr 渠道说明、受众可选项、Preview、Banner 及归因文案，待回归。
+- 第二轮红测。正式 Amazon 券目录直连仍可读、Quikr 公共服务链接被商品策略拒绝。旧版无 view 的 Setup 测试要求只读旧目录，保留旧接口兼容，正式 live/checklist 不读券。
+- 复核正式资源模块，amazon-channel 测试发现仍注册旧促销处理器。另用内存加载 Git HEAD 重跑 live-campaigns-read，两条预览 503 与工作区相同。
+- 移除正式 Amazon 促销及码池事件处理器，限制正式券 API、Quikr 公共服务跳转和预览。旧无 view 的 Setup 保留兼容读取，正式页面不使用它。定向回归发现 DTC 策略参数形状变化，已恢复原调用。更新库表及指标文档。
+- 性能红测。quikr-delivery-api 空链接仍读取出站策略。4180 实测 Setup 直达出现 1442 ms，Quikr 切入出现 1599 ms。
+- 性能与操作。Quikr 空链接省去出站配置读取，Setup 复用当前品牌资料。4180 当前 VOLTERRA 836 实点双向切换、切换后刷新、DTC 已有 1 张券，从券页切 Amazon 回 Analytics。打开创建 Banner、Order support 编辑并取消，未保存活动或测试数据。详见开发清单 AM01 验收。
+- 验证。npm run typecheck、git diff --check、修改脚本 node --check 通过。npm test 定向 18 文件 253 项通过，包括受控商品排序发布。另跑 tests/dashboard/live-campaigns-read.test.ts 29/31，两条消费者预览失败，用 Vitest 内存加载 Git HEAD 原文件同样失败。内置浏览器 Preview 的消费者 iframe 显示 ERR_NGROK_3200。真实非空目录和归因、外部服务与预览待验。
+
+## 2026-12-29 · AM02 VOLTERRA Amazon P0 实库验收
+- 用户授权给当前 836 写入独立 Amazon 测试数据并跑通卡端回流，保护 DTC。核对 AM01、12 月 5 日实卡去券与装箱规则，独立 QA 标记，不生成订单付款、授权、销售、评价或优惠记录。
+- AM02 写入前核验：保存 23 组 DTC/共享配置记录的数量和摘要。Node strict 断言对 836 Amazon 订单、箱、装箱卡、商品、推荐、活动、问卷、服务入口预期 2/6/18/10/5/5/3/3，实际全 0，按预期失败。
+- AM02 实库：836 amazon 订单 166、167，六箱登记 RPC 先预检再确认，每箱 3 张无冲突。独立 QA836P0TEST 测试来源无凭据，10 条测试商品、5 条推荐已写入。
+- AM02 目录和投放核验：只选六个 QA 箱发布 5 Banner、3 问卷，Amazon points 必须为空，3 个 Quikr 入口。原 strict 断言复跑 8 项通过。本机 4180 临时指定消费者 5173，Preview 已加载。既有消费者奖励接口不支持 Amazon 匿名交卷，改用 sn_reward_surveys 校验测试卡资格并调用 submitSurveyCard 和 saveSurveySubmission 各交一份 QA 回答，不伪造浏览器提交事件。
+- 2026-12-29 AM02 4180 本机验收。18 张卡逐一读取 hommio_home，全部 amazon、5 条 Banner、5 件推荐，每箱 3 张。浏览器实点推荐及 Banner，落到测试 ASIN 001、003，Amazon 均 Page Not Found。清单新增一项，Quikr 询问 track my order 返回 Amazon Your Orders，Preview 可见商品。三份问卷后台各显示 1 张提交卡，为服务层 QA 提交。Analytics 刷新为 1 活跃卡，2 打开，2 点击，2 跳转，重复访问率 100%，曝光 0，归因未连接。真实卖家授权缺失，批次仍 Needs attention。
+- AM02 本机浏览器业务内容直达刷新/侧栏切入毫秒，订单数量 325/433、批次登记 580/108、商品 ASIN 372/625、推荐名称 308/590、Banner 名称 575/690、问卷标题 324/407、Quikr 服务名 1005/973。外部写库后旧页面首次侧栏读到旧空列表，刷新后恢复。含缓存和自动化开销，未证明冷启动均达标。npm test -- tests/dashboard/amazon-channel.test.ts tests/consumer/outbound.test.ts 11/11。最后一次跳转后再核对 23 组 DTC 及共享品牌数据，行数与 SHA-256 摘要全部相同，含 176 事件、9 张装箱卡、8 答案、13 清单项。没有变更表结构。
+- 2026-12-29 AM03 开始。检查到旧消费者问卷绑定奖励和 Shopify 登录，商品曝光前后端均限定 DTC。新增 Amazon 独立问卷路径，复用曝光观察器。
+- AM03 红测。新卡 GET amazon-surveys 为 404，amazon-feedback.test.ts 因模块不存在失败。已保存 23 组 DTC 对照摘要。
+- AM03 服务端。新增 amazon-feedback.ts，consumer-cards.ts 按卡筛选问卷、校验匿名答案，并校验 Amazon 首页曝光位置。接口新卡返回三份，三项测试及类型检查通过。
+- AM03 实测。消费者主仓 CardHome、useProductExposure、AmazonSurveys 和独立样式接入。第二张卡实际回答 Mango、12 cans、With dinner，刷新隐藏，后台三份 View results 均 2 张且新选项各 1。Analytics 与数据库 18 次曝光一致（两张卡，首卡 5 Banner + 2 列表、第二张 7 Banner + 4 列表）。
+- AM03 样例和 PREVIEW 前缀新增测试初跑 1 失败，前后端排除后通过。首页并行预读且仅复用进行中的读取，POST 重查。第三张卡实交 Blueberry 后口味结果 3 张卡三种答案各 1，另两份各 2 张。原数据 3 份，本轮浏览器新增 4 份。重复请求 409，DTC 和 QTEST GET 404。Analytics 刷新与数据库核对 20 次（14 Banner、6 product_list）。DTC 23 组摘要一致。无直接插入答卷或曝光的测试脚本。
+- 本机 5173 冷开到问卷入口 4787 ms（含建标签），刷新到首页推荐 1701 ms、入口 2900 ms，入口到题目 321–330 ms，下一份 291 ms。4180 结果页直达 642 ms，Analytics 曝光直达 918 ms、侧栏 709 ms。消费者直达未达 1 秒。两仓 tsc --noEmit 通过。测试范围 amazon-feedback、card-open、outbound、amazon-channel。

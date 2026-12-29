@@ -166,6 +166,10 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
       return;
     }
     const {customer} = await requireCurrentCustomer(req,res);
+    if (channel === "amazon") {
+      errorJson(res, req.method === "GET" ? 404 : 405, "Coupons are available only for DTC.");
+      return;
+    }
     const customerId = Number(customer.id);
     const canWrite = canOperate(Number(customer.status));
     canManageShopify = Number(customer.status) === 1;
@@ -193,7 +197,7 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
       if (connection?.error || toki?.error) throw connection?.error || toki?.error;
       const tokiBound = isTokiBound(toki?.data);
       const shopifyClaimsClosed = toki?.data?.status === "ready";
-      const source = channel === "amazon" ? "amazon" : "shopify";
+      const source = "shopify";
       const byId = new Map(campaigns.map(c => [c.campaign_id,c]));
       const byDiscount = new Map<string, (typeof campaigns)[number] | undefined>();
       for (const campaign of campaigns) {
@@ -224,10 +228,6 @@ export async function handleLiveCoupons(req: IncomingMessage, res: ServerRespons
       }
       json(res,200,{channel,source,coupons,canWrite:canWrite&&!tokiBound,tokiBound,shopifyClaimsClosed,
         shop:connection?.data?.shop_domain??null,needsShopifyCodes:!shopifyClaimsClosed&&missing.length>0});
-      return;
-    }
-    if (channel !== "dtc") {
-      errorJson(res,405,"Manage Amazon coupons in the Amazon workspace.");
       return;
     }
     if (req.method === "POST" && (!canWrite || req.headers["sec-fetch-site"] === "cross-site" ||

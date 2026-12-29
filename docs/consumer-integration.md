@@ -717,3 +717,8 @@ DTC Settings → Tracking 对应 /brand/settings/activity-tracking。普通事�
 2026-12-23 · 消费者失败提示。卡片请求的错误正文、HTTP 状态和第三方诊断只供内部排查。消费者端根据已识别的业务结果选用固定文案，未知错误使用当前操作的恢复提示。提交失败保留当前问卷的输入；提交成功与积分到账分别呈现。待确认时即使响应带有面额也仅显示已交卷，收到该次操作的实发回执后再显示积分。购物清单只自动重试读取，领券与问卷写入由消费者选择是否重试。旧磁贴登录和解绑回跳仅携带已知的消费者提示。
 
 2026-12-23 · 正式 DTC 食谱默认统计。正式 DTC 的 shopping（含 view=list）可返回 recipeObservation=true。食谱详情可见时 POST recipe-observation，传 recipeId、viewId。持续可见五秒用相同 viewId、返回的 startEventId 确认，临时失败仅以原标识重试一次。品牌按卡的正式渠道归属统计。
+
+### AM03 · Amazon 实卡问卷与商品曝光（2026-12-29）
+
+Amazon 已装箱卡的 For You 用 GET /api/consumer/cards/:sn/amazon-surveys 读取 surveys。每项有 id、title、revision、questions。用 POST 同一路径提交 JSON {id,revision,answers}，answers 使用上文 questionId 加 option、options、rating 或 text 格式。成功返回 submitted=true，已答或题版过期为 409。只关联卡，无需登录，不发奖励。预览、样例、DTC 不使用此接口。受众、题版、投放窗口和重复间隔在提交时重新检查。消费者主仓为 HommioCustomerExperience，入口在 CardHome 的 Quick survey。
+Amazon 与 DTC 共用 For You 可见性观察。Amazon real card 的 product_tracking_ready、product_impression 走 /events，后者校验当前卡 home 的商品及 placement（banner / product_list），沿用事件 UUID 重试去重。答题弹窗暂停曝光计时。不可由点击推算曝光。

@@ -203,3 +203,95 @@
     else void load(state = {});
   });
 })();
+
+// Amazon publishes an ordered list of individual products from the channel catalog.
+(() => {
+  'use strict';
+  const H = window.Hub;
+  if (H.channel() !== 'amazon' || new URL(document.baseURI).pathname !== '/brand-ui-assets/') return;
+  const path = '/brand/settings/amazon-for-you';
+  const url = '/api/admin/for-you?view=products&channel=amazon';
+  const {h, button, link} = H;
+  let current;
+  H.page(path, () => H.head({title:'For You',desc:'Choose up to 100 Amazon products in the order they should appear on your cards.',
+    preview:{href:'/brand/settings/preview'}}) + '<div class="stack" data-amazon-list></div>');
+
+  function draw(view) {
+    const root = document.querySelector('[data-amazon-list]');
+    if (!root || current !== view) return;
+    const {selected, products, canWrite, pending, error, saved} = view;
+    const action = (label, id, index, disabled=false) => button(label,'amazon-list-'+id,
+      {variant:'ghost',attrs:{'data-index':index,disabled:pending||disabled}});
+    const feedback = error ? '<p class="ui-notice error" role="alert">'+h(error)+'</p>' : '';
+    if (!products) {
+      root.innerHTML = feedback ? feedback+button('Try again','amazon-list-retry') : '<p role="status">Loading Amazon products…</p>';
+      return;
+    }
+    const available = products.filter(p=>!selected.includes(p.id) && !['draft','archived'].includes(p.status));
+    const dirty = JSON.stringify(selected)!==JSON.stringify(saved);
+    const rows = selected.map((id,i)=>{
+      const product = products.find(p=>p.id===id);
+      return '<li class="panel-head"><span>'+ (i+1)+'. '+h(product?.title || 'Unavailable product')+'</span>'+
+        (canWrite?'<div class="actions">'+action('Move up','up',i,i===0)+action('Move down','down',i,i===selected.length-1)+
+        action('Remove','remove',i)+'</div>':'')+'</li>';
+    });
+    root.innerHTML = '<section class="panel panel-body stack"><div class="panel-head"><h2>Selected products ('+selected.length+')</h2>'+
+      (canWrite?button(pending?'Publishing…':'Publish changes','amazon-list-save',{variant:'primary',attrs:{disabled:pending||!dirty}}):'')+'</div>'+
+      feedback+(view.published?'<p class="ui-notice success" role="status">Product list published.</p>':'')+
+      (rows.length?'<ol class="stack">'+rows.join('')+'</ol>':'<p>No products selected.</p>')+
+      (canWrite&&available.length?'<label class="field">Amazon catalog<select data-change="amazon-list-add"'+
+        (pending||selected.length>=100?' disabled':'')+'><option value="">Add a product</option>'+
+        available.map(p=>'<option value="'+h(p.id)+'">'+h(p.title)+'</option>').join('')+'</select></label>':'')+
+      (!available.length&&!selected.length?link('Open Products','/brand/resources/products'):'')+'</section>';
+  }
+  async function load() {
+    const view = current = {};
+    draw(view);
+    try {
+      const initial = await window.takeInitialBrandRead?.(url);
+      const data = initial?.ok ? await initial.json() : await H.settingsRequest(url);
+      Object.assign(view,{products:data.products,selected:data.selected.slice(),saved:data.selected,
+        canWrite:window.brandAccount?.access?.canWriteConfig===true});
+    } catch { view.error = H.loadError('Amazon products'); }
+    draw(view);
+  }
+  H.afterRender(({path:page})=>{
+    if (page!==path) { current=undefined; return; }
+    if (current) draw(current); else void load();
+  });
+  H.action('amazon-list-retry',load);
+  for (const op of ['add','up','down','remove']) H.action('amazon-list-'+op, el=>{
+    if (!current?.canWrite || current.pending) return;
+    const list=current.selected, i=Number(el.dataset.index);
+    if(op==='add'){
+      if(!el.value || list.length>=100 || list.includes(el.value))return;
+      list.push(el.value);
+    } else if(op==='remove') list.splice(i,1);
+    else {
+      const j=i+(op==='up'?-1:1);
+      if(j<0||j>=list.length)return;
+      [list[i],list[j]]=[list[j],list[i]];
+    }
+    current.published=false;
+    current.error='';
+    draw(current);
+  });
+  H.action('amazon-list-save',async()=>{
+    const view=current;
+    if(!view?.canWrite || view.pending || JSON.stringify(view.selected)===JSON.stringify(view.saved))return;
+    view.pending=true;
+    view.error='';
+    draw(view);
+    try {
+      const result=await H.settingsRequest(url,'POST',{selected:view.selected});
+      view.saved=result.selected;
+      view.published=true;
+    } catch(error) { view.error=error.message; }
+    finally { view.pending=false; draw(view); }
+  });
+  H.beforeNavigate((proceed,destination)=>{
+    if(!current?.products || destination===path)return false;
+    if(current.pending){H.toast('Wait for publishing to finish.');return true;}
+    return JSON.stringify(current.selected)!==JSON.stringify(current.saved) && !window.confirm('Discard unpublished changes to For You?');
+  });
+})();

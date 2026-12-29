@@ -599,6 +599,10 @@ export async function handleLiveCampaigns(req: IncomingMessage, res: ServerRespo
         return;
       }
       const payload = body.data as Record<string, unknown> | undefined;
+      if (channel === "amazon" && payload?.surveyReward) {
+        errorJson(res, 400, "Survey rewards are available only for DTC.");
+        return;
+      }
       removeBannerCouponFields(payload);
       const changesConfiguration = body.action === "draft" || body.action === "publish";
       const priority = payload?.priority;

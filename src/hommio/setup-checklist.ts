@@ -26,14 +26,14 @@ export interface ChecklistFacts {
 
 export function parseSetupTask(value: unknown, channel: Channel = "dtc"): SetupTask | null {
   const id = taskIds.find(task => task === value);
-  return id && (channel === "dtc" || (id !== "subscription" && id !== "loyalty")) ? id : null;
+  return id && (channel === "dtc" || (id !== "subscription" && id !== "loyalty" && id !== "coupons")) ? id : null;
 }
 
 export function setupTaskDestination(task: SetupTask, channel: Channel, campaignId?: string, review = false, batchId?: string): string {
   const paths: Record<SetupTask, string> = {
     shopify: "/brand/settings/integrations/" + (channel === "amazon" ? "amazon" : "shopify"),
     products: "/brand/resources/products",
-    coupons: channel === "amazon" ? "/brand/resources/rewards" : "/brand/resources/rewards/import",
+    coupons: channel === "amazon" ? setupPath : "/brand/resources/rewards/import",
     subscription: "/brand/resources/quikr?edit=subscription",
     loyalty: "/brand/settings/integrations/toki",
     batch: "/brand/magnets/batches" + (batchId ? "/" + encodeURIComponent(batchId) : ""),
@@ -58,7 +58,7 @@ export function deriveConditionalTasks(facts: Pick<ChecklistFacts, "store" | "su
 
 export function deriveSetupChecklist(channel: Channel, facts: ChecklistFacts) {
   const { store, products, coupons, batch, published, campaign, attempts } = facts;
-  const couponImportApplies = channel !== "dtc" || facts.tokiBound !== true;
+  const couponImportApplies = channel === "dtc" && facts.tokiBound !== true;
   const conditional = deriveConditionalTasks(facts);
   const status = {
     shopify: store === "connected" ? "Connected" : store === "attention" ? "Needs Attention" : "Not Connected",
@@ -85,8 +85,8 @@ export function deriveSetupChecklist(channel: Channel, facts: ChecklistFacts) {
       destination: setupTaskDestination(id, channel, id === "publish" && complete ? facts.publication?.id : campaign?.id,
         Boolean(campaign?.ready || (id === "publish" && complete)), campaign?.batchId ?? facts.batchId) };
   });
-  const [shop, product, coupon] = tasks;
-  const required = [shop!, product!, coupon!].filter(task => task.applicable);
+  const [shop] = tasks;
+  const required = tasks.filter(task => task.applicable && ["shopify", "products", "coupons"].includes(task.id));
   const additionalTasks = tasks.filter(task => task.id === "subscription" || task.id === "loyalty");
   const additional = {
     completed: additionalTasks.filter(task => task.complete).length,

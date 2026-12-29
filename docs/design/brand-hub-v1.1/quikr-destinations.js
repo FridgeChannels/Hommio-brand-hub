@@ -334,7 +334,8 @@
     const feedback=errors.length ? '<div class="callout qk-notice"><div role="alert">'+errors.map(error=>'<p>'+h(error)+'</p>').join('')+
       '</div>'+button('Retry','qk-retry')+'</div>' : '';
     const note=live
-      ? 'Quikr updates its guide from your product catalog, offers, banners and published links.'
+      ? channel==='amazon' ? 'Use Amazon links for order tracking, support and subscription management. Customers sign in on Amazon.'
+      : 'Quikr updates its guide from your product catalog, offers, banners and published links.'
       : 'Sample workspace. Changes are saved in this browser.';
     const term=q.get('term');
     let guidance='';
@@ -483,6 +484,8 @@
     const requestEditor=!custom || Boolean(item.intent);
     const managedKeywords=live && requestEditor;
     const ctx=context();
+    const servicePath=ctx.channel==='amazon'&&({tracking:'/gp/your-account/order-history',support:'/hz/contact-us',
+      subscription:'/gp/subscribe-and-save/manager/viewsubscriptions.html'})[item.kind];
     const checkDelivery=live && ctx.channel==='dtc' && !rewards;
     draft={item,words:[...item.keywords],mode:custom || item.override ? 'override' : item.url ? 'default' : 'missing',context:ctx,checkDelivery};
     editor=dialogNode('qk-editor-title');
@@ -502,6 +505,7 @@
       (!requestEditor ? '<div class="qk-description"><label class="field"><span>Description</span><textarea name="description" rows="3" maxlength="500" required aria-describedby="qk-description-help">'+h(item.description)+'</textarea></label>'+
         '<p class="muted small" id="qk-description-help">Describe what the customer wants to do and when this link is useful. A clear, specific description helps Quikr’s AI match requests more accurately.</p></div>' : '')+
       formField('url','Destination URL',item.url,'qk-url-error','inputmode="url" spellcheck="false" maxlength="2048"',checkDelivery?'qk-url-help':'')+
+      (servicePath?'<p class="muted small qk-url-help">Use your marketplace’s public page without customer details. Example: https://www.amazon.com'+servicePath+'</p>':'')+
       (checkDelivery ? '<p class="muted small qk-url-help" id="qk-url-help">Copy a public HTTPS link from your verified store, help center, or subscription portal.</p>'+
         '<p class="muted small qk-url-help" data-qk-link-status role="status"></p><div class="qk-url-help" data-qk-link-action hidden></div>' : '')+
       '<div class="qk-destination-controls" data-qk-controls></div></div>';

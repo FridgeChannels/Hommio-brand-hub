@@ -374,7 +374,7 @@
       conditions:(fields.audience||[]).map(rule=>({attr:rule.kind==='batch'?'batch':rule.dimensionKey,op:'is',val:rule.kind==='batch'?rule.boxId:rule.value})),
       bannerCta:bannerActionLabel(configuredBanner?.ctaLabel),bannerDetails,
       bannerArtwork:configuredBanner?.imageUrl||'',bannerAlt:configuredBanner?.alt||'',bannerUrl:configuredBanner?.url||'',bannerBackground:configuredBanner?.background||'',
-      destinationType:type,productId:configuredBanner?.productId||'',surveyReward:fields.surveyReward?.surveyId&&fields.surveyReward?.couponId?fields.surveyReward:null};
+      destinationType:type,productId:configuredBanner?.productId||'',surveyReward:H.channel()!=='amazon'&&fields.surveyReward?.surveyId&&fields.surveyReward?.couponId?fields.surveyReward:null};
   }
   function liveCampaignStatus(row) {
     if(row.status==='draft')return 'Draft';
@@ -2782,7 +2782,7 @@
         ['Time conflicts',!basicError(c)&&Date.parse(edgeInstant(c,'end'))>Date.now(),'Set an end time in the future.']
       ];
       return [['Banner',!creativeError(c),creativeError(c)],
-        ['Survey reward',!c.surveyReward||Boolean(c.surveyReward.surveyId&&c.surveyReward.couponId),'Choose a published survey and an available coupon.'],
+        ...H.channel()==='amazon'?[]:[['Survey reward',!c.surveyReward||Boolean(c.surveyReward.surveyId&&c.surveyReward.couponId),'Choose a published survey and an available coupon.']],
         ['Audience availability',liveAudienceValid(c),'Choose all cards or complete audience conditions with registered cards.'],
         ['Time conflicts',!basicError(c)&&Date.parse(edgeInstant(c,'end'))>Date.now(),'Set an end time in the future.']];
     }

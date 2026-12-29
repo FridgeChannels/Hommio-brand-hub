@@ -62,3 +62,14 @@ it("uses attribution for the target platform without copying tags between brand 
   expect(brandA(review, "amazon_review")).toBe("https://www.amazon.com/gp/customer-reviews/R123?maas=maas_adg_alpha&tag=maas");
   expect(brandB(review, "amazon_review")).toBeNull();
 });
+
+it("allows only public Amazon service pages in Quikr without sales attribution", () => {
+  const resolve=outboundResolver({});
+  for (const path of ["/gp/your-account/order-history", "/hz/contact-us", "/gp/subscribe-and-save/manager/viewsubscriptions.html"]) {
+    const url="https://www.amazon.com"+path;
+    expect(resolve(url,"amazon_quikr")).toBe(url);
+    expect(resolve(url)).toBeNull();
+    expect(resolve(url+"?orderId=private","amazon_quikr")).toBeNull();
+    expect(resolve("https://amazon.com.example.org"+path,"amazon_quikr")).toBeNull();
+  }
+});

@@ -301,6 +301,13 @@ it.each([
 
   render();
   expect(sidebar.innerHTML.includes('href="/brand/settings/for-you"')).toBe(initial === "dtc");
+  if (initial === "amazon") {
+    expect(sidebar.innerHTML).not.toMatch(/resources\/(rewards|recipes|points|membership)/);
+    expect(sidebar.innerHTML).toContain('href="/brand/settings/amazon-for-you"');
+    for (const path of ["rewards", "rewards/import/shopify", "recipes", "segments"]) {
+      expect(runInNewContext('window.Hub.allowed("/brand/resources/' + path + '")', browser)).toBe(false);
+    }
+  }
   if (channels.length === 1) {
     expect(topbar.innerHTML).toContain(initial === "dtc" ? "<strong>DTC</strong>" : "<strong>Amazon</strong>");
     choose(initial === "dtc" ? "amazon" : "dtc");

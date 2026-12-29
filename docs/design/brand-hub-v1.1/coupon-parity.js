@@ -445,18 +445,17 @@
   const couponStatus=['Hommio status','Whether the coupon accepts new claims and its last known availability.'];
   const couponUsage=['Issued / Used','Hommio assignments and the number of those assignments with a recorded redemption. A dash means the counts could not be verified.'];
   function formalPage(q) {
+    if(channel()==='amazon')return '';
     if(catalogDemo())return tokiSamplePage();
-    const amazon=channel()==='amazon';
-    const amazonResources=H.amazonResources;
     const tokiBound=formalCatalog?.tokiBound===true;
     const claimsClosed=tokiBound||formalCatalog?.shopifyClaimsClosed===true;
-    const needsStore=!amazon&&formalCatalog?.shop===null&&!claimsClosed;
-    const actions=amazon?(amazonResources?.couponActions()||''):!formalCatalog?'':tokiBound?
+    const needsStore=formalCatalog?.shop===null&&!claimsClosed;
+    const actions=!formalCatalog?'':tokiBound?
       H.link('View membership','/brand/resources/membership'):
       needsStore||formalCatalog.canWrite===false||claimsClosed?'':
         shopifyShortcut()+H.link('Import from Shopify',shopifySyncPath(),{variant:'primary',provider:'shopify',
           attrs:{'data-do':'cp-shopify-open','aria-haspopup':'dialog'}});
-    const title=amazon?'Amazon coupon inventory':'Coupon inventory';
+    const title='Coupon inventory';
     const search=formalCatalog&&!formalError?R.catalogSearch('rewards',title):'';
     const {back,notice}=R.catalogSetup('rewards');
     const desc=tokiBound?'Review your previously imported Shopify coupons.':'Manage the coupons and store promotions available on this channel.';
@@ -464,44 +463,30 @@
     if(formalError)return intro+'<div role="alert"><p>'+h(formalError)+'</p>'+btn('Try again','cp-formal-retry')+
       (formalError.startsWith('Sign in')?H.link('Sign in','/login'):'')+'</div>';
     if(!formalCatalog)return intro+'<p role="status" data-real-coupons>Loading coupons…</p>';
-    const detail=q.get('detail');
-    if(amazon&&detail&&(formalCatalog.coupons.some(row=>row.id===detail)||amazonResources?.discount(detail)))
-      queueMicrotask(()=>{if(H.ctx.path===route&&H.ctx.query.get('detail')===detail&&!element('overlay').open)formalDetail(detail);});
     const archivedCount=formalCatalog.coupons.filter(row=>row.archivedAt).length;
-    const archiveToggle=!amazon&&archivedCount?btn(archivedView?'Back to current coupons':'Archived ('+archivedCount+')','cp-archive-view'):'';
-    const cols=amazon?amazonCouponHeaders:[couponCode,couponType,couponDetails,couponSource,couponUnlocks,
+    const archiveToggle=archivedCount?btn(archivedView?'Back to current coupons':'Archived ('+archivedCount+')','cp-archive-view'):'';
+    const cols=[couponCode,couponType,couponDetails,couponSource,couponUnlocks,
       ...(tokiBound?[['Status','New claims are closed while Toki manages rewards.'],couponUsage]:
         [['Shopify status','Last synced discount status in Shopify.'],couponStatus,couponUsage,['Actions','Manage the discount or archive it in Hommio.']])];
-    const amazonDiscounts=amazon?(amazonResources?.couponRows()||[]):[];
-    const rows=formalCatalog.coupons.filter(row=>amazon||Boolean(row.archivedAt)===Boolean(archivedCount&&archivedView)).filter(row=>!amazonDiscounts.some(discount=>discount.id===row.externalId||discount.id===row.id)).map(row=>{
-      const header='<strong>'+h(row.title)+'</strong>';
+    const rows=formalCatalog.coupons.filter(row=>Boolean(row.archivedAt)===Boolean(archivedCount&&archivedView)).map(row=>{
       const display=row.shopifyDisplay;
-      const cells=amazon?[header,h(row.externalId),H.badge(formalStatus(row)),h(row.schedule||'—'),h(row.asins.join(', ')||'—'),'—']:
-        [displayCodes(display),displayType(display),displayList(display?.details),
+      const cells=[displayCodes(display),displayType(display),displayList(display?.details),
           couponSourceLabel(row.importSource==='excel'?'Excel':'Shopify'),claimRuleCell(row,!row.archivedAt&&formalCatalog.canWrite!==false&&!claimsClosed),
           ...(tokiBound?[]:[shopifyStateCell(row)]),
           '<div class="cp-claim-state" data-claim-status="'+h(row.id)+'">'+issueStatus(row,claimsClosed)+'</div>',
           '<span data-coupon-usage="'+h(row.id)+'">'+h(usageLabel(formalCatalog.usage?.[row.id]))+'</span>',...(tokiBound?[]:[couponActions(row,claimsClosed)])];
       return {...row,name:row.title,mockFields:[],cells};
     });
-    for(const discount of amazonDiscounts){
-      const allow=discount.is_visible_on_fc===true;
-      const cells=['<strong>'+h(discount.title)+'</strong>',h(discount.amazon_reference||discount.id),
-        H.badge(discount.issue?.label||'Recorded'),h(discount.amazon_period||'—'),h(discount.eligible_asins.join(', ')||'—'),
-        H.badge(allow?'Shown':'Hidden')];
-      rows.push({id:discount.id,title:discount.title,name:discount.title,externalId:discount.amazon_reference||discount.id,
-        asins:discount.eligible_asins,mockFields:[],cells});
-    }
-    const source=amazon?'<div class="cp-source">Current source <strong>'+couponSourceLabel('Amazon')+'</strong></div>':
+    const source=
       tokiBound?'<p class="setup-reminder">Toki manages new rewards. Previously issued Shopify coupons keep their original terms.</p>':
       claimsClosed?'<p class="setup-reminder">Toki is disconnected. Customers can’t claim new Shopify coupons. Previously issued coupons keep their original terms.</p>':'';
     const setup=needsStore?H.connectionGuide('shopify','import coupons',{
       canWrite:formalCatalog.canWrite!==false,path:shopifyConnectPath}):'';
     const codeNotice=formalCatalog.shopifyCodeNotice||(formalCatalog.needsShopifyCodes?'Loading missing Shopify coupon codes…':'');
-    return intro+notice+setup+archiveToggle+(amazon?amazonResources?.status(route)||'':'<div id="cp-guidance" tabindex="-1"></div>')+(codeNotice?'<p class="small muted" role="status">'+h(codeNotice)+'</p>':'')+
+    return intro+notice+setup+archiveToggle+('<div id="cp-guidance" tabindex="-1"></div>')+(codeNotice?'<p class="small muted" role="status">'+h(codeNotice)+'</p>':'')+
       R.table('rewards',title,cols,rows,row=>row.cells,
       row=>[row.title,row.externalId,...row.asins,...(row.shopifyDisplay?.codes||[]),row.shopifyDisplay?.type,
-        ...(row.shopifyDisplay?.details||[])].join(' '),source,{rowDetails:amazon,emptyMessage:amazon?undefined:'No coupons imported yet.'});
+        ...(row.shopifyDisplay?.details||[])].join(' '),source,{rowDetails:false,emptyMessage:'No coupons imported yet.'});
   }
   function claimRuleCell(row,canWrite){
     const mode=claimMode(row);
@@ -549,18 +534,6 @@
     }catch(error){if(claimRuleEdit===edit&&element('cp-claim-enabled'))msg(error.message);}
     finally{edit.saving=false;for(const control of controls)if(control.isConnected)control.disabled=false;}
   });
-  function formalDetail(id) {
-    if(channel()!=='amazon')return;
-    if(H.amazonResources?.discount(id)){
-      void H.amazonResources.showOffer(id).catch(error=>H.dialog('Coupon unavailable','<p>'+h(error.message)+'</p>',btn('Close','cp-close')));
-      return;
-    }
-    const row=formalCatalog?.coupons.find(item=>item.id===id);
-    if(!row){H.dialog('Coupon unavailable','<p>Check the active channel and coupon source.</p>',btn('Back to list','cp-close'));return;}
-    const body=kv('Source',providers[row.source])+kv('Starts',formalDay(row.startsAt))+kv('Valid through',formalDay(row.endsAt))+
-      kv('Eligible ASINs',row.asins.join(', ')||'—')+kv('Schedule',row.schedule||'—');
-    H.drawer(row.title,'<div class="res-form">'+body+'</div>',btn('Close','cp-close'));
-  }
   H.afterRender(({path})=>{
     if(!hosted)return;
     if(element('cp-guidance')){watchClaims(formalCatalog);groupCouponRows();}
@@ -1208,7 +1181,7 @@
     return intro+notice+R.table('rewards',title,columns,list,displayed,r=>[r.name,r.code,r.id,r.asins?.join(' ')].join(' '),toolbar);
   }
   function showDetail(id){
-    if(hosted){formalDetail(id);return;}
+    if(hosted)return;
     const row=find(id);
     if(!row){H.dialog('Coupon unavailable','<p>Check the active channel and coupon source.</p>',btn('Back to list','cp-close'));return;}
     const src=H.couponSource();

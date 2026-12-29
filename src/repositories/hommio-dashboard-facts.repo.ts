@@ -100,7 +100,7 @@ export async function countCardOpenMetrics(customerId: number, channel: Dashboar
 
 export async function loadLiveDashboardFacts(customerId: number, channel: DashboardChannel, from: string, until: string, overview = false, to = until): Promise<DashboardFacts> {
   const db = getSupabase();
-  const eventNames = ["open_card", "claim_coupon", "outbound_jump"];
+  const eventNames = channel === "amazon" ? ["open_card", "outbound_jump"] : ["open_card", "claim_coupon", "outbound_jump"];
   if (!overview) {
     eventNames.push("recommendation_click", "product_impression", "community_product_click", "community_impression", "community_content_click", "quikr_search", "complete_survey");
     if (channel === "dtc") eventNames.push("product_tracking_ready", "checkout_started", "quikr_open", "add_shopping_item", "purchase_cta_click", "complete_recipe", "connect_shopify", "first_nfc_tap", "monthly_nfc_goal");

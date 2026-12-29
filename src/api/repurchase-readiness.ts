@@ -51,7 +51,7 @@ export function repurchaseReadiness(facts: RepurchaseFacts) {
   const products = home?.products ?? [];
   const banners = home?.banners.filter(b => b.destinationType === "product" || b.destinationType === "activity" || b.url) ?? [];
   const issue = [...products, ...banners].map(item => resolve.inspect(item.url).linkIssue).find(Boolean);
-  const serviceIssue = links?.map(link => resolve.inspect(quikrDeliveryUrl(link)).linkIssue).find(Boolean);
+  const serviceIssue = links?.map(link => resolve.inspect(quikrDeliveryUrl(link), amazon ? "amazon_quikr" : undefined).linkIssue).find(Boolean);
   const revision = createHash("sha256").update(JSON.stringify([channel, shop, origin, facts.tag, brand,
     products.map(p=>[p.id,p.url]),home?.banners.map(b=>[b.imageUrl,b.productId,b.url]),links,boxes])).digest("hex");
   const check = (group:"store"|"experience", id:string, label:string, complete:boolean, detail:string, destination:string) =>
@@ -79,7 +79,7 @@ export function repurchaseReadiness(facts: RepurchaseFacts) {
       action:facts.klaviyo==="disconnected" ? "Connect" : "Review",
     }],
     check("experience","home","Consumer home",!!products.length,home ? products.length ? products.length+" products on the home page." :
-      amazon ? "Select available products." : "Choose a collection with available products." : "Could not verify the published home page. Retry the check.", amazon ? "/brand/resources/products" : "/brand/settings/for-you"),
+      amazon ? "Select available products." : "Choose a collection with available products." : "Could not verify the published home page. Retry the check.", amazon ? "/brand/settings/amazon-for-you" : "/brand/settings/for-you"),
     check("experience","destinations","Purchase links",!!products.length && !issue,issue ? destinationIssue(issue) :
       products.length ? "Product and Banner links pass the card checks." : "Add products to check purchase links.", preview),
     check("experience","services","Service links",!!links && !serviceIssue, links===null ? "Could not check Quikr links. Retry the check." :

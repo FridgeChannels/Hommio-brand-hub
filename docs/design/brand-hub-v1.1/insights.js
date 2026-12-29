@@ -250,6 +250,8 @@
     coupon_funnel:'Coupon activity'
   };
   const metricNotes={
+    repeat_visit_rate:'Visiting cards with two or more Amazon visits in this period.',
+    amazon_jump:'Outbound clicks to Amazon, including repeat visits.',
     active_household:'One count per card in the period.',
     revenue_household:'Cards that claimed a coupon and then visited the store.',
     cumulative_revenue:'Channel attribution report.',
@@ -260,7 +262,7 @@
   function reportBoards() {
     const live=liveSettings();
     const catalog=library.catalogFor(channel()).filter(metric=>
-      metric.board!=='Business' && (live||!removedCommunityMetrics.has(metric.key)));
+      (metric.board!=='Business'||metric.key==='amazon_orders') && (live||!removedCommunityMetrics.has(metric.key)));
     return library.layoutBoards(catalog.map(metric=>metric.key),catalog);
   }
   H.action('in-refresh-sample',()=>{
@@ -346,14 +348,14 @@
       ['Impression','The number of times this product was shown in the report period.',true,hasImpressions],
       ['Click','The number of clicks on this product in the report period.',true,sortable],
       ['Jump','The number of recorded visits to the product destination in the report period.',true,sortable],
-      ['Conversion rate','The number of jumps divided by product clicks. It is unavailable when there are no clicks.',true,sortable]
+      [channel()==='amazon'?'Jump rate':'Conversion rate','The number of jumps divided by product clicks. It is unavailable when there are no clicks.',true,sortable]
     ];
     const table=H.analyticsTable('Product ranking',columns,
       ranked.map(({label,impressions,clicks,visits})=>[label,impressions,clicks,visits,percentCell(visits,clicks)]),sortable?2:undefined);
     if(products===null)return {status:H.loadError('the product catalog'),
       content:table+'<div class="in-full-list">'+H.button('Retry product ranking','in-retry-analytics')+'</div>'};
     if(!sortable)return {status:'No products in this channel.',content:table};
-    const rate='Conversion rate is Jump ÷ Click and is unavailable when a product has no clicks.';
+    const rate=channel()==='amazon'?'Jump rate is Amazon visits divided by product clicks.':'Conversion rate is Jump ÷ Click and is unavailable when a product has no clicks.';
     return {content:table,note:(hasImpressions?'':'No impression data is available for this period. ')+rate};
   }
 
@@ -381,7 +383,7 @@
       ...(store?{revenue_household:{...values.revenue_household,estimate:true,
         content:trendChart(store.series,'Coupon-to-store households',{kind:'bar',caption:'First store visits after claiming, by day'})}}:{}),
       ...(active?{active_household:{...values.active_household,
-        content:trendChart(active.series,'Active Household',{caption:'Daily active cards'})}}:{}),
+        content:trendChart(active.series,channel()==='amazon'?'Active cards':'Active Household',{caption:'Daily active cards'})}}:{}),
       ...(exposure?{product_impressions:{...values.product_impressions,unit:'impressions',
         content:trendChart(exposure.series,'Product impressions',{caption:'Impressions by day'})}}:{}),
       ...(reports?{cumulative_revenue:reportSummary(reports)}:{}),
@@ -397,6 +399,12 @@
         content:points.total?trendChart(points.series,'Points issued',{kind:'bar',caption:'Points issued by day'}):''}}:{}),
       ...(actionItems?{points_action_completion:actionItems.length?{content:barList(sortedBy(actionItems,'value'))}:{status:'No completed actions in this period'}}:{})
     };
+    if(channel()==='amazon' && reports){
+      const complete=reports.length && reports.every(row=>Number.isFinite(row.orders)) && !reports.some((row,i)=>
+        reports.some((other,j)=>j<i && row.start<=other.end && other.start<=row.end));
+      views.amazon_orders=complete?{value:count(reports.reduce((sum,row)=>sum+row.orders,0)),note:'Amazon Attribution · complete reporting periods'}:
+        {status:'No complete order report'};
+    }
     const issued=readings.find(reading=>reading.key==='points_issued');
     if(issued?.state==='no_report')views.points_issued.note='';
     else if(issued?.display!=null && issued.note!=='Counted from Hommio activity.') {
@@ -421,7 +429,7 @@
       const fallback=pending?'':error?H.loadError('this metric'):'Awaiting data source';
       const message=status||(value==null&&!content?fallback:'');
       const detail=note??metricNotes[key]??(message?metric.description:'');
-      const title=metricTitles[key]||metric.label;
+      const title=channel()==='amazon'&&({active_household:'Active cards',cumulative_revenue:'Amazon attributed sales'})[key]||metricTitles[key]||metric.label;
       return '<article class="panel in-metric-card in-metric-'+type+'" data-analyse-metric="'+key+'">'+
         '<div class="in-metric-heading"><h3>'+h(title)+'</h3>'+(estimate?'<span class="in-estimate">Estimated</span>':'')+'</div>'+
         (pending?'<span class="in-value-skeleton" aria-hidden="true"></span>':
@@ -810,7 +818,7 @@
   }
   H.page(base+'/analytics',(path,query)=>liveSettings()?liveAnalyticsPage():analytics(path,query));
   const providers = [
-    {id:'amazon',name:'Amazon',mark:'a',connected:true,capabilities:['Selling accounts','Marketplace catalog','Amazon coupons','Amazon Attribution']},
+    {id:'amazon',name:'Amazon',mark:'a',connected:true,capabilities:['Selling accounts','Marketplace catalog','Amazon Attribution']},
     {id:'shopify',name:'Shopify',mark:'S',connected:true,capabilities:['Products sync','Coupons / discounts sync']},
     {id:'toki',name:'Toki / Loyalty',mark:'T',connected:false,capabilities:['Membership levels','Points ledger','Loyalty attributes']},
     {id:'klaviyo',name:'Klaviyo',mark:'K',connected:true,capabilities:['Audience attributes','Profile tags']},
@@ -1288,7 +1296,7 @@
         H.button('Cancel invitation','team-cancel',{attrs,variant:'danger'})+'</div>';
     }).join('');
     team.innerHTML+=panel('Members',
-      '<p class="muted">Members can manage products, campaigns and coupons. Only admins can change brand details, integrations and team access.</p>'+
+      '<p class="muted">Members can manage '+(channel()==='amazon'?'products and campaigns':'products, campaigns and coupons')+'. Only admins can change brand details, integrations and team access.</p>'+
       '<form class="in-member-row"><label class="field"><span>Member email</span>'+
       '<input name="email" type="email" placeholder="'+(invites?'name@company.com':'Existing Brand Hub email')+'" required maxlength="254"></label>'+
       '<button class="btn primary" type="submit">'+(invites?'Invite member':'Add member')+'</button></form>'+

@@ -43,7 +43,7 @@ export async function readBrandDashboard(customerId: number, channel: DashboardC
 
 const LIVE_METRICS = new Set([
   "active_household", "total_card_opens", "revenue_household", "cumulative_revenue", "recommendation_clicks",
-  "dtc_jump", "amazon_jump", "related_product_clicks", "verified_attributed_sales", "repurchase_rate", "revenue_report",
+  "dtc_jump", "amazon_jump", "amazon_visiting_cards", "repeat_visit_rate", "product_impressions", "related_product_clicks", "verified_attributed_sales", "repurchase_rate", "revenue_report",
   "points_issued", "points_action_completion",
   "search_volume", "search_hit_rate",
 ]);

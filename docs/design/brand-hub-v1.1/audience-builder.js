@@ -124,10 +124,14 @@
         filters=sampleFilters;filterSections=standardFilters;products=sample.products;
         return;
       }
-      const rows=live.catalog()||[];
+      const rows=(live.catalog()||[]).filter(row=>{
+        if(host.channel?.()!=='amazon')return true;
+        if(['coupon_engagement','klaviyo_segment','toki_tier','points_balance','amazon_asin'].includes(row.key))return false;
+        return !['purchase_history','replenishment_cycle','subscription_interest'].includes(row.key)||row.source==='survey';
+      });
       filters=new Map(rows.map(row=>{
         const type=row.multiple?'multi':'single';
-        return [row.key,{label:shoppingFilterLabels[row.key]||row.label,type,operators:operatorsByType[type],available:true,source:row.source,
+        return [row.key,{label:host.channel?.()==='amazon'&&row.key==='purchase_history'?'Reported purchase history':shoppingFilterLabels[row.key]||row.label,type,operators:operatorsByType[type],available:true,source:row.source,
           options:row.options,values:row.options.map(option=>option.value)}];
       }));
       const memberFilters=[['toki_tier',memberKinds.get('toki_tier').name,'single'],['klaviyo_segment',memberKinds.get('klaviyo_segment').name,'multi']];

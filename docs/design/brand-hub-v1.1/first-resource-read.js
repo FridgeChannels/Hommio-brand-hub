@@ -1,6 +1,7 @@
 (() => {
   const endpoints = {
     '/brand/settings/preview': '/api/admin/profile-preview?view=published',
+    '/brand/settings/amazon-for-you': '/api/admin/for-you?view=products',
     '/brand/settings/for-you': '/api/admin/for-you?view=products',
     '/brand/magnets/publications': '/api/admin/campaigns?view=live',
     '/brand/magnets/campaigns': '/api/admin/campaigns?view=live',
@@ -29,6 +30,7 @@
   if (path === '/brand/setup-status' && (member || query.has('setup_context'))) return;
   const requested = query.get('channel');
   const channel = path==='/brand/analytics' && window.brandChannel.valid?.(requested) ? requested : window.brandChannel.read();
+  if (path === '/brand/settings/amazon-for-you' && channel !== 'amazon') return;
   if (path === '/brand/settings/preview') {
     const selection = history.state?.pageState?.recipePreview;
     const selectedRecipe = selection?.channel === channel && selection.customerId === window.brandAccount?.customer?.id
@@ -51,6 +53,7 @@
     };
     return;
   }
+  if (channel === 'amazon' && /^\/brand\/resources\/(rewards|recipes)(\/|$)/.test(path)) return;
   if (channel === 'amazon' && ['/brand/settings/for-you','/brand/resources/membership','/brand/resources/points','/brand/resources/segments'].includes(page)) return;
   if (history.state?.hubChannel && history.state.hubChannel !== channel) return;
   function prefetchReads(urls) {

@@ -1,3 +1,4 @@
+import { amazonSurveys, warmAmazonSurveys, eligibleCard, canMeasure } from "./amazon-feedback.js";
 import {cardPointSession,withCardPointSession} from '../clients/card-point-session.js';
 import { registeredEvents, registeredEventProperties } from "./card-input.js";
 import { randomUUID } from "node:crypto";
@@ -206,7 +207,7 @@ export async function handleConsumerCards(
   if (url.pathname.startsWith(bannerMediaPath)) return serveCardBannerMedia(req, res, url);
   const callback = url.pathname === "/api/consumer/shopify/callback";
   const match =
-    /^\/api\/consumer\/cards\/([a-zA-Z0-9-]{4,80})(?:\/(product|shopping|connect|disconnect|me|records|community|quikr|events|observation|recipe-observation|recipe-read|reward-status|earn-actions|purchase-intent|coupons\/([0-9a-fA-F-]{36})\/claim|earn-surveys(?:\/([0-9a-fA-F-]{36}))?))?$/.exec(
+    /^\/api\/consumer\/cards\/([a-zA-Z0-9-]{4,80})(?:\/(amazon-surveys|product|shopping|connect|disconnect|me|records|community|quikr|events|observation|recipe-observation|recipe-read|reward-status|earn-actions|purchase-intent|coupons\/([0-9a-fA-F-]{36})\/claim|earn-surveys(?:\/([0-9a-fA-F-]{36}))?))?$/.exec(
       url.pathname,
     );
   const simulation=/^\/api\/consumer\/cards\/([A-Z0-9-]{4,80})\/simulation\/(access|connect|me|disconnect|earn-actions)$/.exec(url.pathname)
@@ -246,7 +247,7 @@ export async function handleConsumerCards(
         : "GET";
     if (
       req.method !== method &&
-      !(["shopping", "community", "quikr", "observation"].includes(action) && req.method === "POST")
+      !(["amazon-surveys", "shopping", "community", "quikr", "observation"].includes(action) && req.method === "POST")
     ) {
       errorJson(res, 405, "Method not allowed.");
       return true;
@@ -386,6 +387,10 @@ export async function handleConsumerCards(
       consumerNavigationError(req, res, 404, "This card has not been registered.");
       return true;
     }
+    if (action === "amazon-surveys") {
+      await amazonSurveys(card,res,req.method==="POST" ? await body(req,65536) : undefined);
+      return true;
+    }
     if (action === "observation") {await captureObservation(req,res,card);return true;}
     if (action === "product") {
       const id = url.searchParams.get("productId");
@@ -437,6 +442,7 @@ export async function handleConsumerCards(
     }
     if (voiceRequest) { await serveQuikrVoice(req, res, sn, intelligenceEnvironment() ? card : undefined); return true; }
     if (action === "home") {
+      if (card.channel==="amazon") warmAmazonSurveys(card);
       if (homeRead && "home" in homeRead && !card.needs?.klaviyo_segment && !card.needs?.toki_tier && !(card.toki && card.tier_targeted)) {
         if (!homeRead.home) errorJson(res, 404, "This card has not been registered.");
         else await sendRegisteredHome(res, card, homeRead.home, homeRead.presentation, homeRead.hasReadyCoupon, homeWithHero?.heroWebp, homeRead.communityAvailable);
@@ -465,7 +471,7 @@ export async function handleConsumerCards(
         const resolveOutbound = dtcOutbound ?? await cardOutbound(card);
         const shortcuts = result.shortcuts
           .filter(shortcut => card.channel === "dtc" || shortcut.id !== "coupons")
-          .map(shortcut => ({ ...shortcut, url: resolveOutbound(quikrDeliveryUrl(shortcut.url)) }));
+          .map(shortcut => ({ ...shortcut, url: resolveOutbound(quikrDeliveryUrl(shortcut.url), card.channel === "amazon" ? "amazon_quikr" : undefined) }));
         json(res, 200, { shortcuts });
       } else errorJson(res, 404, "This card has not been registered.");
       return true;
@@ -645,7 +651,7 @@ export async function handleConsumerCards(
         errorJson(res, 400, "Choose a valid DTC product for the purchase action.");
         return true;
       }
-      if (v.name==="product_tracking_ready" && card.channel!=="dtc") {
+      if (v.name==="product_tracking_ready" && card.channel!=="dtc" && !eligibleCard(card)) {
         errorJson(res,400,"Choose a DTC card.");return true;
       }
       const timing = v.name==="recommendation_click" && typeof v.properties?.quick_click==="boolean"
@@ -659,7 +665,14 @@ export async function handleConsumerCards(
         return true;
       }
       const db = getSupabase();
-      if (v.name === "product_impression" && !slot) {
+      if (v.name==="product_impression" && card.channel==="amazon") {
+        const product=v.properties?.product_id;
+        if (!eligibleCard(card) || typeof product!=="string" || !uuid.test(product) ||
+            !canMeasure(await home(sn,true),product,v.properties?.placement)) {
+          errorJson(res,400,"Choose a featured Amazon product.");
+          return true;
+        }
+      } else if (v.name === "product_impression" && !slot) {
         const productId = v.properties?.product_id;
         if (card.channel !== "dtc" || typeof productId !== "string" || !uuid.test(productId)) {
           errorJson(res, 400, "Choose a valid DTC recommendation.");
@@ -952,7 +965,7 @@ export async function handleConsumerCards(
               ? [{ ...entry, url: "/p/" + sn }]
               : [];
           }
-          const url = resolveOutbound(entry.url);
+          const url = resolveOutbound(entry.url, card.channel === "amazon" ? "amazon_quikr" : undefined);
           return url ? [{ ...entry, url }] : [];
         });
         result = await matchQuikrGuide(doc.body, candidates, v.text.trim(), openRouterApiKey(), undefined, trace);

@@ -232,8 +232,10 @@
       (login&&next?.id===login.id&&canWrite?link('Set up customer sign-in',login.destination,{variant:'primary'}):
         next?button('Next step · '+next.label,'setup-jump',{variant:'ghost',attrs:{'data-task':next.id}}):link('Go to Analytics',analytics))+
       '</div></section>'+group('store','Store setup')+group('experience','Customer experience')+
+      (H.channel()==='amazon'?'<section class="panel setup-summary"><h2>Banner</h2><div class="setup-check-actions">'+
+        link('Create or publish a banner','/brand/magnets/campaigns')+link('Preview','/brand/settings/preview')+'</div></section>':'')+
       '<section class="panel setup-summary"><h2>Optional features</h2><p>Choose the features your brand uses. These do not affect setup progress.</p>'+
-      '<div class="setup-check-actions">'+optionalFeatures.filter(([name])=>H.channel()==='dtc'||['Coupons','Surveys','Recipes','Community'].includes(name)).map(([name,url])=>link(name,url)).join('')+'</div></section></div>';
+      '<div class="setup-check-actions">'+optionalFeatures.filter(([name])=>H.channel()==='dtc'||['Surveys','Community'].includes(name)).map(([name,url])=>link(name,url)).join('')+'</div></section></div>';
   }
   H.action('setup-jump',el=>{
     const row=document.querySelector('[data-setup-task="'+CSS.escape(el.dataset.task)+'"]');
@@ -364,6 +366,15 @@
     if(loading||H.ctx.path!==path)return;
     const token=tokenHere(), key=scope, nextRequest=new AbortController();
     controller=nextRequest;
+    if(H.channel()==='amazon'&&!view){
+      H.readBrandIdentity().then(({brand})=>{
+        const slot=document.querySelector('[data-setup-saved]');
+        if(slot && brand?.brandName && controller===nextRequest && !nextRequest.signal.aborted){
+          slot.innerHTML='<section class="panel setup-summary"><h2>'+h(brand.brandName)+'</h2>'+
+            '<p role="status">Checking Amazon connection, products and registered cards…</p></section>';
+        }
+      }).catch(()=>{}); // The checklist can still supply the brand if the shell request fails.
+    }
     const previous=document.querySelector('.setup-checklist');
     if(previous)expanded=previous.open;
     clearTimeout(poll);

@@ -19,7 +19,7 @@
     H.page(setupPath,()=>{
       const channel=H.channel(),amazon=channel==='amazon',summary=H.magnetSummary();
       const facts={store:H.connected(amazon?'amazon':'shopify'),loyalty:H.connected('toki'),
-        products:catalogFact('products'),rewards:catalogFact('rewards'),batches:summary.batches.length>0,
+        products:catalogFact('products'),rewards:amazon?null:catalogFact('rewards'),batches:summary.batches.length>0,
         published:summary.campaigns.some(c=>['Scheduled','Active','Paused'].includes(c.status))};
       const tasks=window.BrandHubSetup.setupTasks(channel,facts);
       const next=tasks.find(task=>!task.ready&&!['quikr','toki'].includes(task.section));

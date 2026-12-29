@@ -129,7 +129,7 @@ const DTC_KEYS = [
 const AMAZON_KEY_LIST = [
   "active_household",
   "total_card_opens",
-  "revenue_household",
+  "amazon_visiting_cards",
   "cumulative_revenue",
   "product_impressions",
   "recommendation_clicks",
@@ -146,7 +146,7 @@ const AMAZON_KEY_LIST = [
   "synced_posts",
   "related_product_clicks",
   "verified_attributed_sales",
-  "repurchase_rate",
+  "repeat_visit_rate",
   "revenue_report",
 ];
 
@@ -238,6 +238,13 @@ export function readDashboardFacts(input: {
   }
   const claims = named("claim_coupon");
   const jumps = named("outbound_jump");
+  const visitors = new Set<string>();
+  const repeatVisitors = new Set<string>();
+  if (channel === "amazon") for (const {sn} of jumps) {
+    if (!sn) continue;
+    if (visitors.has(sn)) repeatVisitors.add(sn);
+    visitors.add(sn);
+  }
   const firstClaim = new Map<string, string>();
   const firstVisit = new Map<string, string>();
   for (const { sn, occurredAt } of claims) {
@@ -359,6 +366,9 @@ export function readDashboardFacts(input: {
       : {key: "checkout_starts", basis: "event", state: "unknown_coverage", display: null,
         note: "No checkout events recorded. Collection coverage is unverified.", sample: false, series: null},
     dtc_jump: activity("dtc_jump", channel === "dtc" && jumps.length ? String(jumps.length) : null, eventSample),
+    amazon_visiting_cards: activity("amazon_visiting_cards", String(visitors.size), eventSample),
+    repeat_visit_rate: activity("repeat_visit_rate", visitors.size ?
+      Math.round(1000 * repeatVisitors.size / visitors.size) / 10 + "%" : "—", eventSample),
     amazon_jump: activity("amazon_jump", channel === "amazon" && jumps.length ? String(jumps.length) : null, eventSample),
     product_ranking: activity("product_ranking", ranking || null, eventSample),
     search_volume: activity("search_volume", searches.length ? String(searches.length) : null, eventSample),

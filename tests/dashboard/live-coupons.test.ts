@@ -560,3 +560,8 @@ it("archives and restores only through an authorized DTC request",async()=>{
   expect((await request("POST","dtc",{id:coupon.id,archived:true},"/archive")).status).toBe(403);
   expect(rpc).toHaveBeenCalledTimes(2);
 });
+
+it("does not load an Amazon coupon inventory through a direct request", async () => {
+  expect((await request("GET","amazon")).status).toBe(404);
+  expect(mocks.catalog).not.toHaveBeenCalled();
+});

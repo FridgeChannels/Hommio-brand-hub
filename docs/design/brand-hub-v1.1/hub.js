@@ -50,7 +50,7 @@
     ['Orders & Batches','orders',[['Orders','orders'],['Batches','magnets/batches']]],
     ['Campaigns','magnets',[[campaignsLabel,'magnets/campaigns'],['Survey','resources/surveys']]],
     ['Resources','resources',[['Products','resources/products'],['Coupons','resources/rewards'],['Quikr','resources/quikr'],[communityLabel,'resources/community'],['Points','resources/points'],['Membership','resources/membership'],['Recipes','resources/recipes']]],
-    ['Settings','settings',[['Brand identity','settings/identity'],['For You','settings/for-you'],['Preview','settings/preview'],['Integrations','settings/integrations'],['Account','settings/account']]]
+    ['Settings','settings',[['Brand identity','settings/identity'],['For You','settings/for-you','dtc'],['For You','settings/amazon-for-you','amazon'],['Preview','settings/preview'],['Integrations','settings/integrations'],['Account','settings/account']]]
   ];
   const routes=new Map(), actions=new Map(), hooks=[];
   const memory=new Map();
@@ -131,12 +131,15 @@
     if(/^\/brand\/help-center(?:\/|$)/.test(path))return currentChannel==='dtc';
     if(window.brandAccount?.access?.role==='Member' && /^\/brand\/(setup-status|settings\/(identity|integrations|tracking))(\/|$)/.test(path))return false;
     if(path==='/brand/settings/for-you')return hostedWorkspace&&currentChannel==='dtc';
-    return currentChannel!=='amazon'||!['/brand/resources/points','/brand/resources/membership','/brand/resources/segments'].some(p=>p===path||path.startsWith(p+'/'));
+    if(path==='/brand/settings/amazon-for-you')return hostedWorkspace&&currentChannel==='amazon';
+    return currentChannel!=='amazon'||!['/brand/resources/rewards','/brand/resources/recipes','/brand/resources/points','/brand/resources/membership','/brand/resources/segments'].some(p=>p===path||path.startsWith(p+'/'));
   }
   const navigationGuards = new Set();
   const navigationGuard = (proceed,destination) => [...navigationGuards].some(guard => guard(proceed,destination));
   function channelLanding(ctx){
     let path=ctx.path;
+    if(['/brand/settings/amazon-for-you','/brand/settings/for-you'].includes(path))
+      path=currentChannel==='amazon'?'/brand/settings/amazon-for-you':'/brand/settings/for-you';
     if(!allowed(path))path=baseRoute;
     if(path.startsWith('/brand/orders/'))path='/brand/orders';
     if(/^\/brand\/magnets\/(campaigns|batches)\//.test(path))path=path.split('/').slice(0,4).join('/');
