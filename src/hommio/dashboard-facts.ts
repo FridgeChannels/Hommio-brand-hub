@@ -13,12 +13,12 @@ export interface FactEvent {
 }
 
 // Caller supplies one tenant and one reporting window. Older rows without a recorded candidate set cannot prove a jump.
-export function trackedQuikrJumps(events: FactEvent[]) {
+export function trackedQuikrJumps(events: FactEvent[], channel: DashboardChannel = "dtc") {
   const searches = new Map<string, {sn: string; ids: unknown[]; at: number}>();
   const opens: FactEvent[] = [];
   for (const event of events) {
     const p = event.properties;
-    if (event.channel !== "dtc" || !event.sn || event.sn.startsWith("sample-") ||
+    if (event.channel !== channel || !event.sn || event.sn.startsWith("sample-") ||
         String(p.sample) === "true" || String(p.demo) === "true" ||
         (p.environment != null && !["production", "live"].includes(String(p.environment)))) continue;
     if (event.name === "quikr_search" && event.id && Array.isArray(p.result_ids)) {

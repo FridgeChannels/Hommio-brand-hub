@@ -1890,3 +1890,6 @@ flowchart TD
 
 ### AM03 · 2026-12-29
 Amazon 实卡按 customer_id、channel、box_id、sn 核对，读取 hommio_survey、hommio_survey_question 和该卡最近一份 hommio_survey_response，调用 hommio_sn_reward_surveys 校验受众。无个人账号、券或积分写入。每次匿名提交用同一 submission_id 一次插入多题，首行 id 由 SN、问卷和上一回提交标识稳定生成，主键冲突拦截并发重交，题版由现有触发器写入 survey_revision。Survey results 直接汇总答卷。商品曝光校验 hommio_storefront_home 后按 UUID 去重写 hommio_event（amazon、product_impression、properties.product_id 和 placement）。未改表结构。
+
+### 2026-12-29 · AM04
+Amazon Analytics 在同品牌同渠道下关联 hommio_survey_response、hommio_survey、hommio_survey_question，按 created_at 及统计窗口读取，排除 hommio_card.preview_channel 对应卡号。hommio_event 追加使用 tool_use 的 properties.tool，quikr_search 的 query、outcome、result_ids 和 quikr_open 的 search_id、candidate_id。hommio_visible_community_post 有行时已通过 enabled 条件，空时另查开启状态。不改表结构。836 的 QA-AMZ836-P0 社区展示测试条目为非官方测试夹具，评级字段仅测试显示，未获取或发布真实 Amazon 评论。

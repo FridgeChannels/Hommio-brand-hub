@@ -388,9 +388,12 @@
         content:trendChart(exposure.series,'Product impressions',{caption:'Impressions by day'})}}:{}),
       ...(reports?{cumulative_revenue:reportSummary(reports)}:{}),
       ...(search?searchViews(search):{}),
-      ...(survey?{survey_completion:{value:count(survey.completed),unit:'submissions',
+      ...(survey?.unavailable?{
+        survey_completion:{status:'Survey data unavailable. Refresh to retry.'},
+        survey_results:{status:'Survey data unavailable. Refresh to retry.'}
+      }:survey?{survey_completion:{value:count(survey.completed),unit:'submissions',
         content:survey.completed?trendChart(survey.series,'Survey submissions',{kind:'bar',caption:'Submissions by day'}):''}}:{}),
-      ...(survey?.questions?{survey_results:survey.questions.length?{content:surveyResults(survey.questions)}:
+      ...(survey?.questions && !survey.unavailable?{survey_results:survey.questions.length?{content:surveyResults(survey.questions)}:
         {status:'No survey results in this period'}}:{}),
       ...(coupon?{coupon_funnel:{content:couponStages(coupon)}}:{}),
       ...(products!==undefined?{product_ranking:productRanking(products)}:{}),
@@ -568,7 +571,7 @@
     const numeric=text=>/^[\d,]+$/.test(text)?text.replaceAll(',',''):text;
     const series=new Map(data.readings.map(reading=>[reading.key,reading.series]));
     if(data.search)series.set('search_volume',data.search.series);
-    if(data.survey)series.set('survey_completion',data.survey.series);
+    if(data.survey && !data.survey.unavailable)series.set('survey_completion',data.survey.series);
     if(data.points)series.set('points_issued',data.points.series);
     // Use the rendered metric set and table order. Daily values come from the same unrounded response.
     const root=document.querySelector('.in-report');

@@ -167,3 +167,6 @@ DTC Quikr 的直接搜索跳转按同一搜索 ID 去重。快捷菜单与展开
 ### AM01 · 2026-12-29 Amazon 指标修订
 
 Amazon 的 active_household 显示 Active cards。移除 revenue_household 和 repurchase_rate。amazon_jump 为期间外跳次数，amazon_visiting_cards 为外跳的独立 SN 数，repeat_visit_rate 为至少外跳两次的 SN 占外跳 SN 的比例，无分母时显示破折号。商品点击率为推荐点击除以曝光，Jump rate 为商品跳转除以点击。Amazon attributed sales 和 Attributed orders 使用完整归因报告。以上覆盖旧表中涉及两个渠道的领券与复购估算。
+
+### 2026-12-29 · AM04 Amazon Analytics
+Amazon 的 Survey submissions 按统计窗口内的问卷、SN、submission_id 去重，旧行无提交号时使用创建时间。按工作区日期画趋势。结果按问题统计，复选每个选项单独计数，分母为该题回答数，自由文本只显示回答数量。读取失败显示不可用。工具面板区分打开及成功的清单操作，缺少历史事件不反推。搜索命中以是否有匹配候选为准，跳转率仅用可追踪的搜索为分母，同一搜索的多次候选点击只记一次。社区当前库存与区间内互动分别计算。指标含 836 装箱 QA 卡的实际操作，仅供联调，不能当成真实顾客或归因销售。

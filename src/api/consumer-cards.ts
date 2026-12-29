@@ -1,3 +1,4 @@
+import {tools as amazonTools} from "../services/amazon-activity.js";
 import { amazonSurveys, warmAmazonSurveys, eligibleCard, canMeasure } from "./amazon-feedback.js";
 import {cardPointSession,withCardPointSession} from '../clients/card-point-session.js';
 import { registeredEvents, registeredEventProperties } from "./card-input.js";
@@ -618,6 +619,26 @@ export async function handleConsumerCards(
     }
     else if (action === "events") {
       const v = await body(req);
+      if (v.name==="tool_use" || v.name==="quikr_search") {
+        if (!eligibleCard(card) || !uuid.test(v.id)) {
+          errorJson(res,400,"Invalid Amazon activity."); return true;
+        }
+        const {tool,query,result_ids:ids}=v.properties??{};
+        const search=v.name==="quikr_search";
+        if (search ? typeof query!=="string" || !query.trim() || query.length>500 ||
+          !Array.isArray(ids) || ids.length>100 || ids.some(id=>typeof id!=="string" || !id || id.length>160)
+          : typeof tool!=="string" || !Object.hasOwn(amazonTools,tool)) {
+          errorJson(res,400,"Invalid activity details."); return true;
+        }
+        const properties=search ? {query:containsPrivateQuikrDetails(query)?"[private details omitted]":query.trim(),
+          result_ids:ids,outcome:ids.length?"hit":"none"} : {tool};
+        const {error}=await getSupabase().from("hommio_event").upsert({
+          id:v.id,customer_id:card.customer_id,sn,channel:card.channel,name:v.name,
+          occurred_at:new Date().toISOString(),properties:{source:"registered_card",...properties}
+        },{onConflict:"id",ignoreDuplicates:true});
+        if(error) throw error;
+        json(res,200,{recorded:true});return true;
+      }
       const active = localCommerceEnabled(card);
       const checkout = active && v.name === "checkout_started";
       const checkoutProperties = checkout && localCheckoutProperties(v.properties);
@@ -756,7 +777,7 @@ export async function handleConsumerCards(
       Object.assign(properties,timing);
       if (v.name === "quikr_open" && localQuikrTraceEnabled() && typeof v.properties?.turn_id === "string" && uuid.test(v.properties.turn_id))
         properties.turn_id = v.properties.turn_id.toLowerCase();
-      if (card.channel === "dtc" && v.name === "quikr_open") {
+      if ((card.channel === "dtc" || eligibleCard(card)) && v.name === "quikr_open") {
         delete properties.query;
         const entry = v.properties?.entry;
         if (entry === "shortcut" || entry === "expanded_catalog" || entry === "unlinked_result") properties.entry = entry;
@@ -970,7 +991,7 @@ export async function handleConsumerCards(
         });
         result = await matchQuikrGuide(doc.body, candidates, v.text.trim(), openRouterApiKey(), undefined, trace);
       }
-      const searchId = card.channel === "dtc" ? randomUUID() : undefined;
+      const searchId = card.channel === "dtc" || eligibleCard(card) ? randomUUID() : undefined;
       const { error: eventError } = await getSupabase()
         .from("hommio_event")
         .insert({

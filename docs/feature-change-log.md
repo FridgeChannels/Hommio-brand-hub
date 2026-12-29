@@ -7876,3 +7876,9 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - AM03 实测。消费者主仓 CardHome、useProductExposure、AmazonSurveys 和独立样式接入。第二张卡实际回答 Mango、12 cans、With dinner，刷新隐藏，后台三份 View results 均 2 张且新选项各 1。Analytics 与数据库 18 次曝光一致（两张卡，首卡 5 Banner + 2 列表、第二张 7 Banner + 4 列表）。
 - AM03 样例和 PREVIEW 前缀新增测试初跑 1 失败，前后端排除后通过。首页并行预读且仅复用进行中的读取，POST 重查。第三张卡实交 Blueberry 后口味结果 3 张卡三种答案各 1，另两份各 2 张。原数据 3 份，本轮浏览器新增 4 份。重复请求 409，DTC 和 QTEST GET 404。Analytics 刷新与数据库核对 20 次（14 Banner、6 product_list）。DTC 23 组摘要一致。无直接插入答卷或曝光的测试脚本。
 - 本机 5173 冷开到问卷入口 4787 ms（含建标签），刷新到首页推荐 1701 ms、入口 2900 ms，入口到题目 321–330 ms，下一份 291 ms。4180 结果页直达 642 ms，Analytics 曝光直达 918 ms、侧栏 709 ms。消费者直达未达 1 秒。两仓 tsc --noEmit 通过。测试范围 amazon-feedback、card-open、outbound、amazon-channel。
+- 2026-12-29 AM04 Amazon Analytics P0。复核 feature-change-log、既有实卡统计与 DTC 基线。旧看板问卷 0，结果和工具无来源，实库 7 份。按提交读取已有回答，不补造事件。
+- AM04 先跑 amazon-activity.test.ts 缺模块失败。仅在 836 Amazon 新增 QA-AMZ836-P0 展示测试，绑定 QA 001，明确说明无买家背书，原文指向商品图片，非 Amazon 同步。
+- AM04 真实读回。按现有 response 表、题和提交分组，历史 7 份可读；两次英文搜索，一次点击，同卡关联命中率与跳转率均 50%。清单新增和勾选、社区、问卷、Quikr 与清单打开各 1。实交 6 cans，刷新后 Analytics 8 份。外部图片不符合跳转策略，保留原校验，测试内容的原文目标调整为明确标注的 QA 商品。
+- AM04 社区与区间。实点两入口，2 曝光、1 内容点击、1 关联商品点击，CTR 50%。昨天库存 1、互动和工具、问卷、搜索全零，切回本月正确恢复。测试商品链接不代表真实落地或买家评价。
+- AM04 回归纠错。live-analytics 11 项失败暴露问卷源失败影响整页。新增故障测试先红，改为局部不可用并保护 CSV；剩余查询次数 14/13，复用非空可见社区视图已有 enabled 条件，空列表保留设置检查。无前缀预览过滤新增测试先失败，复用实卡预览集合后通过。未动原测试。
+- AM04 4180/5173 结果。消费者端真实提交从 7 增至 8，3/3/2，工具 7 次，搜索 2 次、1 命中、1 无结果、1 关联点击。消费者 25 项 npm run test:quikr-intent，后台 npm test 定向 11 文件 93 项，双端 tsc --noEmit、node --check insights.js 与 git diff --check 通过。直达刷新到四模块数值 977/1212 ms，侧栏切入 779/720 ms，直达一秒目标不稳定。23 组 DTC 数量与摘要全部相同。未推送未部署。

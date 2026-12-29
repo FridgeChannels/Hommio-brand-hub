@@ -1,5 +1,6 @@
 import { buildSampleFacts, countProductActivity, trackedQuikrJumps, eachDay, readDashboardFacts, type DashboardChannel, type DashboardFacts, type FactEvent, type MetricReading } from "../hommio/dashboard-facts.js";
-import { loadPreviewCardSerials, loadDashboardFacts, loadQuikrJumpEvents, loadLiveCommunityInventory, loadLiveDashboardFacts, loadLiveDashboardProducts, replaceSampleFacts } from "../repositories/hommio-dashboard-facts.repo.js";
+import {amazonActivity} from "./amazon-activity.js";
+import { amazonAnswers, loadPreviewCardSerials, loadDashboardFacts, loadQuikrJumpEvents, loadLiveCommunityInventory, loadLiveDashboardFacts, loadLiveDashboardProducts, replaceSampleFacts } from "../repositories/hommio-dashboard-facts.repo.js";
 import workspaceTime from "../lib/workspace-time.cjs";
 
 export function monthRange(at = new Date()): { from: string; to: string } {
@@ -48,7 +49,7 @@ const LIVE_METRICS = new Set([
   "search_volume", "search_hit_rate",
 ]);
 
-function summarizeLiveActivity(events: FactEvent[], from: string, to: string) {
+function summarizeLiveActivity(events: FactEvent[], from: string, to: string, channel:DashboardChannel) {
   const searchesByDay = new Map<string, number>();
   const completionsByDay = new Map<string, number>();
   const terms = new Map<string, { label: string; searches: number; misses: number }>();
@@ -84,11 +85,11 @@ function summarizeLiveActivity(events: FactEvent[], from: string, to: string) {
         break;
     }
   }
-  const jumpRate = trackedQuikrJumps(events);
+  const jumpRate = trackedQuikrJumps(events,channel);
   const days = eachDay(from, to);
   const series = (counts: Map<string, number>) => days.map(date => ({ date, value: counts.get(date) ?? 0 }));
   return {
-    search: { searches, hits, misses, terms: [...terms.values()], series: series(searchesByDay), ...(jumpRate && { jumpRate }) },
+    search: { searches, hits, misses, terms: [...terms.values()], series: series(searchesByDay), ...(jumpRate ? {jumpRate}:channel==="amazon"?{jumpRate:{numerator:0,denominator:0}}:{}) },
     survey: { completed, series: series(completionsByDay) },
     coupon: { claims, storeVisits },
   };
@@ -153,10 +154,11 @@ export async function readLiveBrandDashboard(customerId: number, channel: Dashbo
     const facts = await loadLiveDashboardFacts(customerId, channel, from, until, true);
     return { from, to, readings: readDashboardFacts({ channel, from, to, facts }).filter(reading => LIVE_METRICS.has(reading.key)) };
   }
-  const [facts, inventory, catalog] = await Promise.all([
+  const [facts, inventory, catalog, answers] = await Promise.all([
     loadLiveDashboardFacts(customerId, channel, from, until, false, to),
     loadLiveCommunityInventory(customerId, channel).catch(() => null),
     loadLiveDashboardProducts(customerId, channel).catch(() => null),
+    channel==="amazon" ? amazonAnswers(customerId,from,until).catch(()=>null) : null,
   ]);
   // A source report has no daily breakdown. Never allocate part of its revenue to a shorter range.
   const intersecting = facts.reports.filter(report => report.periodStart <= last && report.periodEnd >= first);
@@ -165,7 +167,7 @@ export async function readLiveBrandDashboard(customerId: number, channel: Dashbo
   const readings = readDashboardFacts({ channel, from, to, facts: { ...facts, reports: included } }).filter(reading =>
     LIVE_METRICS.has(reading.key) || (channel === "dtc" && ["product_impressions", "checkout_starts"].includes(reading.key)));
   const events = facts.events.filter(event => event.occurredAt >= from && event.occurredAt <= to);
-  const { search, survey, coupon } = summarizeLiveActivity(events, from, to);
+  const { search, survey, coupon } = summarizeLiveActivity(events, from, to,channel);
   const productActivity = countProductActivity(events);
   const hasImpressions = catalog?.some(({ id }) => (productActivity.get(id)?.impressions ?? 0) > 0);
   const rankedProducts = catalog?.map(({ id, title }) => {
@@ -181,7 +183,11 @@ export async function readLiveBrandDashboard(customerId: number, channel: Dashbo
       currency: report.currency, revenue: report.attributedRevenue, orders: report.attributedOrders,
     }));
   const productTracking = channel === "dtc" ? productCoverage(events) : undefined;
-  const analytics = { from, to, productTracking, readings, reports, partialReports, search, survey, recipeEngagement:facts.recipeEngagement, products: rankedProducts, coupon: channel === "dtc" ? coupon : undefined };
+  const activity = channel==="amazon"
+    ? amazonActivity(answers?.filter(a=>Date.parse(a.created_at)<=Date.parse(to))??null,events,eachDay(from,to),facts.previewCards)
+    : {survey};
+  const analytics = { from, to, productTracking, readings, reports, partialReports, search, ...activity,
+    recipeEngagement:facts.recipeEngagement, products:rankedProducts, coupon:channel==="dtc"?coupon:undefined };
   if (!inventory?.enabled) return { ...analytics, community: inventory };
 
   const engagement = new Map<string, { impressions: number; contentClicks: number }>();

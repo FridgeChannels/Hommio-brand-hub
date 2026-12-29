@@ -98,11 +98,12 @@ export async function countCardOpenMetrics(customerId: number, channel: Dashboar
   };
 }
 
-export async function loadLiveDashboardFacts(customerId: number, channel: DashboardChannel, from: string, until: string, overview = false, to = until): Promise<DashboardFacts> {
+export async function loadLiveDashboardFacts(customerId: number, channel: DashboardChannel, from: string, until: string, overview = false, to = until): Promise<DashboardFacts & {previewCards:Set<string>}> {
   const db = getSupabase();
   const eventNames = channel === "amazon" ? ["open_card", "outbound_jump"] : ["open_card", "claim_coupon", "outbound_jump"];
   if (!overview) {
     eventNames.push("recommendation_click", "product_impression", "community_product_click", "community_impression", "community_content_click", "quikr_search", "complete_survey");
+    if (channel === "amazon") eventNames.push("quikr_open","tool_use");
     if (channel === "dtc") eventNames.push("product_tracking_ready", "checkout_started", "quikr_open", "add_shopping_item", "purchase_cta_click", "complete_recipe", "connect_shopify", "first_nfc_tap", "monthly_nfc_goal");
   }
   const [previewCards, events, reports, toki] = await Promise.all([
@@ -121,6 +122,7 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
   ]);
   const previewOperations = new Set<string>();
   const realEvents = events.flatMap(row => {
+    if (channel==="amazon" && /^(QTEST-|PREVIEW-|sample-)/i.test(row.sn)) return [];
     const properties = asRecord(row.properties);
     if (previewCards.has(row.sn)) {
       previewOperations.add(row.id);
@@ -131,6 +133,7 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
     return [{ id: row.id, sn: row.sn, channel, name: row.name, occurredAt: new Date(row.occurred_at).toISOString(), properties }];
   });
   return {
+    previewCards,
     events: realEvents,
     reports: reports.filter(row => !row.sample).map(row => ({
       channel, source: row.source, periodStart: row.period_start, periodEnd: row.period_end,
@@ -165,14 +168,19 @@ export async function loadLiveDashboardProducts(customerId: number, channel: Das
 
 export async function loadLiveCommunityInventory(customerId: number, channel: DashboardChannel) {
   const db = getSupabase();
-  const [setting, feed] = await Promise.all([
-    db.from("hommio_community_setting").select("enabled")
-      .eq("customer_id", customerId).eq("channel", channel).maybeSingle().retry(false),
-    db.from("hommio_visible_community_post")
-      .select("id, title, author, source, rating, image_url, product_id, product_title", { count: "exact" })
-      .eq("customer_id", customerId).eq("channel", channel)
-      .order("posted_at", { ascending: false, nullsFirst: false }).order("id").limit(100).retry(false),
-  ]);
+  const readSetting = () => db.from("hommio_community_setting").select("enabled")
+    .eq("customer_id", customerId).eq("channel", channel).maybeSingle().retry(false);
+  const readFeed = () => db.from("hommio_visible_community_post")
+    .select("id, title, author, source, rating, image_url, product_id, product_title", { count: "exact" })
+    .eq("customer_id", customerId).eq("channel", channel)
+    .order("posted_at", { ascending: false, nullsFirst: false }).order("id").limit(100).retry(false);
+  // The view joins only enabled settings. On Amazon a visible row already
+  // proves the setting, while an empty feed can also mean no posts yet.
+  const [initial, feed] = await Promise.all([channel==="dtc" ? readSetting() : null, readFeed()]);
+  if (!initial && !feed.error && feed.data.length) {
+    return {enabled:true,total:feed.count??feed.data.length,posts:feed.data} as const;
+  }
+  const setting=initial ?? await readSetting();
   if (setting.error) throw setting.error;
   if (setting.data?.enabled !== true) return { enabled: false } as const;
   if (feed.error) throw feed.error;
@@ -354,4 +362,13 @@ export async function replaceSampleFacts(customerId: number, facts: DashboardFac
     })));
     if (answers.error) throw answers.error;
   }
+}
+
+export async function amazonAnswers(customerId:number,from:string,until:string) {
+  const rows=await allRows((start,end)=>getSupabase().from("hommio_survey_response")
+    .select("id,submission_id,sn,created_at,survey_id,question_id,answer,selected_options,hommio_survey!inner(title),hommio_survey_question!inner(prompt,question_type,options)")
+    .eq("hommio_survey.customer_id",customerId).eq("hommio_survey.channel","amazon")
+    .gte("created_at",from).lt("created_at",until)
+    .order("created_at").order("id").range(start,end));
+  return rows as unknown as import("../services/amazon-activity.js").ResponseRow[];
 }
