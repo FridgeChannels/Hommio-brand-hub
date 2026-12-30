@@ -16,6 +16,7 @@ export interface ForYouModel {
 export interface ForYouPresentation {
   appearance?: BrandAppearance | null;
   dtcTag?:string; amazonTag?:string; shopOrigins?:(string|null)[];
+  amazonAutoTags?:import("../services/amazon-tag.js").AmazonAutoTag[];
   amazonOffers?:Record<string,boolean>; storefront?:unknown;
 }
 
@@ -160,7 +161,7 @@ export function forYouData(model: ForYouModel, presentation: ForYouPresentation 
       ...(model.channel === "dtc" && typeof p.packSize === "number" && Number.isSafeInteger(p.packSize) &&
         p.packSize > 0 && { packSize: p.packSize }),
       imageUrl: publicUrl(p.imageUrl),
-      url: resolveOutbound(p.url),
+      url: resolveOutbound(p.url,"for_you"),
   });
   return {
     brand: appearance?.name || model.brand,
@@ -179,7 +180,7 @@ export function forYouData(model: ForYouModel, presentation: ForYouPresentation 
       ctaLabel: typeof v.ctaLabel === "string" ? v.ctaLabel.slice(0, 80) : null,
       detail: typeof v.detail === "string" ? v.detail.slice(0, 120) : null,
       detailCaption: typeof v.detailCaption === "string" ? v.detailCaption.slice(0, 120) : null,
-      url: resolveOutbound(v.url),
+      url: resolveOutbound(v.url,"banner"),
       background:
         typeof v.background === "string" &&
         /^#[0-9a-f]{6}$/i.test(v.background)

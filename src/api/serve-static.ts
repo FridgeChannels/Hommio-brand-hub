@@ -170,7 +170,12 @@ export async function serveStatic(
         (!cardEvidence ? '<script defer src="./card-groups.js"></script>' : '')) : workspaceHtml;
     const publicShell = process.env.NODE_ENV === "production" && !profilePreview && profileHtml === html
       ? await groupedWorkspace().then(group => group.html, () => html) : profileHtml;
-    const shell = publicShell.replace("<head>", `<head><base href="${BRAND_UI_ASSETS}"><meta name="hommio-consumer-origin" content="${previewOrigin}">${cardEvidence && route === "/brand/analytics/card-evidence" ? '<meta name="hommio-card-evidence" content="local">' : ''}${bannerMockEntry ? '<meta name="hommio-banner-mock" content="entry">' : ''}`)
+    const localSandbox = process.env.NODE_ENV !== "production" && req?.socket?.remoteAddress === "127.0.0.1" &&
+      ["127.0.0.1:4180", "localhost:4180"].includes(req.headers.host ?? "") &&
+      channels.includes("amazon") && Number(current.customer.status) === 1;
+    const shell = publicShell.replace('<script defer src="./amazon-resources.js"></script>', match =>
+      localSandbox ? match + '<link rel="stylesheet" href="./sandbox-catalog.css"><script defer src="./sandbox-catalog.js"></script>' : match)
+      .replace("<head>", `<head><base href="${BRAND_UI_ASSETS}"><meta name="hommio-consumer-origin" content="${previewOrigin}">${cardEvidence && route === "/brand/analytics/card-evidence" ? '<meta name="hommio-card-evidence" content="local">' : ''}${bannerMockEntry ? '<meta name="hommio-banner-mock" content="entry">' : ''}`)
       .replace('<script src="./workspace-context.js"></script>', () =>
         `<script id="brand-account" type="application/json">${account}</script><script>${context}</script>`)
       .replace("<!-- first business read -->", () => firstRead && `${initialCampaignScript}<script>${firstRead}</script>`)

@@ -70,6 +70,20 @@ const signInAssets = new Set(['/brand-ui-assets/tokens.css','/brand-ui-assets/hu
 const server = http.createServer(async (request,response) => {
   const url = new URL(request.url || '/', 'http://localhost');
   const {pathname} = url;
+  if (pathname === '/dev/amazon-sandbox/attribution' || pathname === '/dev/amazon-sandbox' || pathname === '/dev/amazon-sandbox/catalog') {
+    if (preview || process.env.NODE_ENV === 'production' || request.socket.remoteAddress !== '127.0.0.1' ||
+        !localOrigins.includes('http://' + request.headers.host)) return response.writeHead(404).end();
+    try {
+      if (pathname.endsWith('/catalog') || pathname.endsWith('/attribution')) {
+        const {handleSandboxCatalog} = await import('./sandbox-catalog.mjs');
+        return await handleSandboxCatalog(request, response);
+      }
+      const {serveSandbox} = await import('./amazon-sandbox.mjs');
+      return await serveSandbox(request, response);
+    } catch {
+      return response.writeHead(500).end();
+    }
+  }
   if (!preview && process.env.NODE_ENV !== 'production' && request.method === 'GET' &&
       pathname === '/preview/community-agreement' && localOrigins.includes('http://' + request.headers.host) &&
       request.socket.remoteAddress === '127.0.0.1') {

@@ -1,3 +1,4 @@
+import {automaticParams,type AmazonAutoTag} from "../services/amazon-tag.js";
 import { getSupabase } from "../clients/supabase.client.js";
 import type { Channel } from "../hommio/brand-console.js";
 import { communitySocialUrl } from "../hommio/community-discovery.js";
@@ -65,6 +66,7 @@ type OutboundConfig = {
   shopOrigins?: (string | undefined | null)[];
   dtcTag?: string | null;
   amazonTag?: string | null;
+  amazonAutoTags?: AmazonAutoTag[];
   amazonOffers?: ReadonlyMap<string, boolean>;
 };
 
@@ -111,7 +113,8 @@ export function outboundPolicy(config: OutboundConfig) {
     if (syncedOffer === false) return block("destination_not_supported");
     if (!destinationMarket && !origins.has(url.origin)) return block("domain_not_verified");
     if (!destinationMarket) url.pathname = url.pathname.replace(/^\/zh(?:-(?:cn|hans))?\/(?=products\/[^/])/i, "/");
-    const params = destinationMarket && amazon?.market === destinationMarket ? amazon?.attribution : destinationMarket ? null : utm;
+    const auto=destinationMarket?automaticParams(config.amazonAutoTags,url,destinationMarket,syncedOffer===true,source):null;
+    const params = auto ?? (destinationMarket && amazon?.market === destinationMarket ? amazon?.attribution : destinationMarket ? null : utm);
     if (!params && !syncedOffer) return block(destinationMarket ? "destination_not_supported" : "tracking_not_configured");
     if (destinationMarket) {
       if (!/^\/(?:[^/]+\/)?(?:dp|gp\/product|stores|gp\/customer-reviews|product-reviews)\//i.test(url.pathname))
@@ -157,16 +160,18 @@ export async function readStoreOrigins(customerId: number) {
 
 export async function cardOutboundPolicy(card: Pick<CardContext, "customer_id"> & Partial<Pick<CardContext, "channel">>) {
   const db = getSupabase();
-  const [tags, store, offers] = await Promise.all([
+  const [tags, store, offers, auto] = await Promise.all([
     db.from("hommio_tracking").select("channel,tag").eq("customer_id", card.customer_id),
     readStoreOrigins(card.customer_id),
     card.channel === "amazon" ? db.rpc("hommio_amazon_catalog_offers", { p_customer: card.customer_id }) : null,
+    card.channel === "amazon" ? db.rpc("hommio_amazon_auto_tags", { p_customer: card.customer_id }) : null,
   ]);
   if (tags.error) throw tags.error;
   if (offers?.error && offers.error.code !== "PGRST202") throw offers.error;
   const policy = outboundPolicy({
     dtcTag: tags.data?.find((row) => row.channel === "dtc")?.tag,
     amazonTag: tags.data?.find((row) => row.channel === "amazon")?.tag,
+    amazonAutoTags: Array.isArray(auto?.data)?auto.data:undefined,
     amazonOffers: offers?.data ? new Map(Object.entries<boolean>(offers.data)) : undefined,
     shopOrigins: store.origins,
   });

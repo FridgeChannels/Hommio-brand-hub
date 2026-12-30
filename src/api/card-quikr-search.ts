@@ -41,7 +41,7 @@ export function matchCardQuikr(guide: { body: string; entries: GuideEntry[] }, q
   const offers = new Set(context.offers);
   const candidates = guide.entries.flatMap(entry => {
     if (entry.source === "product")
-      return products.has(entry.id.slice("product:".length)) ? [{ ...entry, url: resolveOutbound(entry.url) ?? "" }] : [];
+      return products.has(entry.id.slice("product:".length)) ? [{ ...entry, url: resolveOutbound(entry.url,"quikr") ?? "" }] : [];
     if (entry.id === "shortcut:products") return [{ ...entry, url: destinations.products }];
     if (entry.id === "shortcut:coupons") return channel === "dtc" ? [{ ...entry, url: destinations.coupons }] : [];
     if (entry.source === "coupon") {

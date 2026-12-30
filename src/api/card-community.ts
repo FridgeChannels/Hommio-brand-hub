@@ -107,7 +107,7 @@ export async function serveCardCommunity(
       title: row.product_title,
       price: row.product_price,
       imageUrl: publicUrl(row.product_image),
-      url: resolveOutbound(row.product_url),
+      url: resolveOutbound(row.product_url,"community"),
     },
   }));
   json(res, 200, { ...identity, communityAvailable: posts.length > 0, posts, ...(localCommerceEnabled(card) && { bookmarkOperationIds: true }) });

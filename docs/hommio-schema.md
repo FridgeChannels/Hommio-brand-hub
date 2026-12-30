@@ -1893,3 +1893,62 @@ Amazon 实卡按 customer_id、channel、box_id、sn 核对，读取 hommio_surv
 
 ### 2026-12-29 · AM04
 Amazon Analytics 在同品牌同渠道下关联 hommio_survey_response、hommio_survey、hommio_survey_question，按 created_at 及统计窗口读取，排除 hommio_card.preview_channel 对应卡号。hommio_event 追加使用 tool_use 的 properties.tool，quikr_search 的 query、outcome、result_ids 和 quikr_open 的 search_id、candidate_id。hommio_visible_community_post 有行时已通过 enabled 条件，空时另查开启状态。不改表结构。836 的 QA-AMZ836-P0 社区展示测试条目为非官方测试夹具，评级字段仅测试显示，未获取或发布真实 Amazon 评论。
+
+### AM06 本机 Amazon 沙盒
+开发进程在仓库根目录的 .amazon-sandbox.sqlite 使用独立 sandbox_catalog 表。scope 为已登录品牌 ID 和用户 ID 拼接的主键，每人每品牌一件官方美国样品。product 是 ASIN、title、brand、image_url、product_types、classifications 的 JSON，synced_at 为 UTC 时间。banner、quikr 为本机预览选择标志，重复导入保留。无生产外键，不流向 hommio_product、投放或消费者数据。凭证不入库。
+
+### AM07 模拟卖家批次
+同一私有 SQLite 库新增 sandbox_batch(scope 主键, snapshot JSON 文本)。scope 沿用 AM06，snapshot.rows 为完整的隔离 hommio_product 快照，另有 stats（来源页数、详情批数、同步时间、场景和计数）、banner 与 quikr（可售商品 UUID 或 null）。模拟数据使用固定虚拟卖家 SBTEST01，身份来自登录作用域。每次写入只在本机 PGlite 事务内还原该快照、运行 20261203100259 原始 hommio_save_amazon_catalog 并读回。成功后才替换 SQLite 快照，下架清除相应选择，重置只清本作用域批次。正式 Supabase 库无新表、无测试写入。
+
+AM09 沿用 AM06/07 私有 SQLite 数据，无正式表变更。Amazon 环境与商品源按品牌及用户保存在本浏览器 localStorage，默认生产。新建沙盒 Banner 改用按来源隔离的 sessionStorage 草稿，旧 SQLite banner 选择不再作为编辑入口。Quikr 继续使用本机 quikr 字段。
+
+### 2026-12-29 AM11 卖家报价与自动刷新
+
+迁移 20261229180000_amazon_stock.sql 在现有目录 RPC 内同时更新 hommio_product.amazon_offers。每个 ASIN 的 JSONB 数组按可售 SKU 和配送渠道记录 sku、channel、本站 B2C price（十进制字符串）、currency 和 quantity。缺值为 null，零保留，归档清空数组。时间沿用 catalog_saved_at。品牌后台 Amazon Products 读取 offers，旧行未同步前为空。AM07 隔离库追加执行此迁移。FBA 可配送量仅补全 Amazon 渠道缺值，无权限则未知。
+
+hommio_amazon_poll(customer_id, account_id, claimed_at) 按品牌和卖家账号记录最近调度领取时间。仅 service_role 调用 hommio_claim_amazon_poll，14 分钟内抑制重复领取，为 15 分钟定时器留出调度偏差。失败不修改成功版本 hommio_amazon_catalog_sync。先迁移再启动生产常驻进程，AMAZON_AUTO_SYNC=false 可停用自动任务，手动同步独立。
+
+### 2026-12-30 AM12 Amazon Attribution
+
+迁移 `20261229183000_amazon_attribution.sql`。仅服务角色可访问新增表与 RPC，品牌管理员经 Amazon 渠道鉴权，客户编号由会话提供。
+
+- `hommio_amazon_ads_source` 按 customer_id、market、campaign 唯一。profile 指 Amazon Ads profile ID，secret_ref 引用独立 LWA 授权，生产须启用 Supabase Vault。next_poll 是下一次领取时间，多实例按原值条件更新，last_success 和 last_error 记录检查结果。断开清除调度及密钥，保留报告。
+- `hommio_amazon_attribution_daily` 按 customer_id、market、campaign、day、ad_group 唯一。currency、sales 和 purchases 表示推广商品当地币种销售额和购买次数。origin 记录 csv、xlsx 或 api，started_at 用于拒绝延迟旧结果。无 SN、买家或订单标识。
+- `hommio_import_amazon_attribution` 在一个事务中锁定品牌，复核 API 来源，按报告中实际出现的活动日替换该站点完整广告组集合。同日混币、旧报告重叠或冲突则回滚。按品牌日汇总到 `hommio_attribution_report`，channel=amazon、source=amazon_attribution、sample=false、period_start=period_end。attributed_revenue 和 attributed_orders 供原 Analytics 查询。缺失日期保持原状，零值覆盖。跨天混币沿用 Analytics 不合计销售额的规则。
+- 手动文件为单工作表 XLSX 或 UTF-8 CSV，2 MB 内。使用 Date、Campaign ID、Ad Group ID、Currency、14-Day Product Sales、14-Day Purchases。每次一个市场及一个活动，按日给全量广告组，无汇总行。日期 YYYY-MM-DD，金额无符号且小数点分隔。手工和 API 请使用一致的活动 ID。当前只导入这两项指标。参考 [Amazon 列定义](https://advertising.amazon.com/help/GCJNVSR57T9BHPVJ)。
+- 生产常驻进程 NODE_ENV=production 按分钟扫描，每个已连接来源 6 小时一次，AMAZON_ATTRIBUTION_SYNC=false 可停用。取 [Amazon Attribution](https://advertising.amazon.com/API/docs/en-us/guides/amazon-attribution/how-to) PERFORMANCE / ADGROUP 最近 30 个工作区自然日。无返回行时不冲销历史。报表存在延迟及隐私遮蔽。需先应用迁移并取得有 Attribution 权限的 Ads profile 和 LWA 刷新凭据。
+- 本机沙盒入口 /dev/amazon-sandbox/attribution 使用按品牌和管理员划分的进程内 PGlite，运行同一迁移，不连接线上库。重启清空。Sandbox 的 Analytics 仅替换归因相关显示，其他业务指标沿用原工作区。
+
+### 2026-12-30 AM13 Amazon Ads 管理员授权
+
+在 AM12 后应用 20261230094500_amazon_ads_consent.sql，依赖现有 fc_vault_store_secret、fc_vault_resolve_secret、fc_vault_delete_secret。新表 hommio_ads_consent 仅有 ticket（品牌、管理员、随机浏览器凭证以及授权阶段或 state 的 SHA-256 摘要）和 expires_at（10 分钟）。仅服务角色调用 hommio_ads_consent_ticket 的 save、read、take 和 purge。授权验证参数及待选择的凭据以 HOMMIO_ADS_PENDING_ 前缀暂存 Vault。take 在事务里消费并删除，生产进程每 5 分钟清理过期项。浏览器短期凭证使用 HttpOnly、Secure、SameSite=Lax。
+
+平台完成 Amazon Ads API 和 Attribution 准入后，在服务端配置 AMAZON_ADS_CLIENT_ID、AMAZON_ADS_CLIENT_SECRET 和 AMAZON_ADS_REDIRECT_URI。第三项为与 Brand Hub 同源的 HTTPS 地址，路径 /api/admin/amazon-attribution/callback，必须与 Login with Amazon Allowed Return URLs 完全一致。使用 advertising::campaign_management 及 PKCE，调用范围为账户和报告读取。未配置平台应用时可使用品牌自己的 Ads 应用凭据，或手动上传报告。正式使用须配置 SECRETS_PROVIDER=supabase_vault。禁止在前端构建、日志和仓库中放置密钥。
+
+授权后按区域列出支持的 Ads profile，选择账户后从最近 30 日 Attribution PERFORMANCE 报告提取活动标识，用户确认后才调用 AM12 授权校验和首次同步。账户仅一个时自动选择，活动未出现时允许手填。仅回传候选账户和活动 ID。连接成功后沿用 hommio_amazon_ads_source 的授权引用与调度规则，断开移除本地凭据及调度，历史报告保留。详情见 [Amazon Ads 授权说明](https://advertising.amazon.com/API/docs/en-us/guides/account-management/authorization/authorization-grants)。
+
+### 2026-12-30 AM14 自动 Attribution Tag
+
+AM12、AM13 后执行 `20261230095500_amazon_auto_tags.sql`。授权确认未指定活动时按 Ads profile 的站点、seller 及品牌生成稳定 campaign。服务端读取 [Amazon Attribution 发布方与非宏模板](https://advertising.amazon.com/API/docs/en-us/guides/amazon-attribution/how-to)。默认只接受唯一名为 HOMMIO 的非宏发布方。平台可用 AMAZON_ATTRIBUTION_PUBLISHER_ID 指定 Amazon 为本平台确认的 ID，仍校验发布方列表及模板。缺少资格或模板不明确时不创建自动来源。指定已有活动仍可按 AM13 只读报告。
+
+- hommio_amazon_ads_source 新增可空 text 字段 seller_id、publisher_id、tag_template，自动来源三项同时写入。每品牌、站点、卖家至多一条启用的自动来源。凭据继续存 Vault，模板不包含凭据。
+- hommio_amazon_auto_tags(bigint) 只授权 service_role。按同品牌、卖家、站点关联 active 的 reorder_selling_account，GB 映射 UK。读取 storefront_url，仅返回有 secret_ref、next_poll 的模板。hommio_for_you_presentation 在 Amazon 请求中增加 amazonAutoTags，由服务器生成出站链接。断开清空授权引用与调度，后续请求不再应用该模板，既有报告保留。
+- 继续由 AM12 报告导入函数归并销售额和购买次数。模拟数据存于隔离 PGlite，不接入线上报表。实网验收需确认 Amazon 已开通平台发布方及品牌权限，并在报告可见后按活动核对后台金额和购买次数。
+
+AM15 重测沿用本地 sandbox_batch，模拟目录请求带 X-Sandbox-Session 为 replay 时的 scope 追加 :replay，按品牌和登录人共用一份练习目录。重新开始只清空练习目录。授权状态和演练开关在本标签页 sessionStorage 中，End test 恢复原目录。生产表与官方样例不参与。
+
+### 2026-12-30 AM16 Amazon 卖家状态与商品目录
+
+GET /api/admin/products?channel=amazon&view=amazon-sources 的每个有效卖家来源新增 count 和 syncedAt。listAmazonCatalogSources 将凭据状态与 hommio_product 统计并行读取。按登录品牌 customer_id、channel = amazon、status = active、amazon_selling_account_id、amazon_seller_id 和 amazon_marketplace_id 过滤，返回精确行数和这些行中最新的非空 catalog_saved_at。这个时间代表当前有效目录最近保存时间，空目录无时间，不代表独立的同步任务历史。统计不可用时不显示未知数量。无迁移。授权与同步继续分两次请求，仅在明确提交 Connect and sync 且验证成功后启动首次同步，重试同步无需再交凭据。
+
+模拟连接、商品和预览沿用 AM06、AM07、AM09、AM15。卖家数量来自本地有效行，时间来自本地批次或官方样例的同步记录。模拟 Ads 连接清单按品牌与登录人保存在开发服务内存，报表写入隔离 PGlite。模拟授权、同步、停用只走本地开发接口，不读写正式凭据或正式归因表。Analytics 仅在模拟归因的购买次数与销售额旁标识 Sandbox。
+
+### 2026-12-30 AM17 授权与首次商品同步分开
+
+取代 AM16 中授权后立即导入商品的行为。Amazon 设置提交 amazon-connect，只验证访问权限、保存凭据并重新读取卖家状态。前往 Products 只读取现有目录，用户点击 Sync products 后才提交 amazon-sync。模拟授权不再紧接 batch 或 sync 请求。
+
+正式后台周期刷新在领取 hommio_claim_amazon_poll 前按 customer_id、selling_account_id、marketplace_id 和 seller_id 查询 hommio_amazon_catalog_sync.started_at。没有匹配的成功记录或读取失败时跳过，不会因授权就自动开始首次导入。原 hommio_save_amazon_catalog 事务成功后即有对应记录，即使首次导入为零件也保留后续刷新。既有同步目录沿用原周期与互斥控制，无迁移或回填。此规则不涉及 Amazon Ads 或 DTC。
+
+### 2026-12-30 AM19 Amazon Ads 来源与最近同步状态
+
+继续按 AM12–14 读取 `hommio_amazon_ads_source`。以 id 选择单条来源，按 market、profile 和 seller_id 或 campaign 显示身份。next_poll 为空代表已断开，last_success 是最近一次成功检查时间。刷新令牌明确返回 invalid_grant 时，last_error 记录固定的授权失效提示，界面提供重连。通用请求错误保留重试入口。错误提示不保存 Amazon 原始响应。断开操作沿用既有行为，保留历史报表。合并后的导入入口仍按文件分别提交 csv 或 xlsx，数据库归并规则、调度、权限和结构不变。

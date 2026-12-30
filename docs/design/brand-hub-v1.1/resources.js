@@ -337,6 +337,7 @@
   }
   H.readProductCatalog = () => catalogRequest();
   H.page(base+'products',(path,q)=>{
+    if(H.amazonEnvironment?.active())return H.amazonEnvironment.products();
     if(!liveData||storedProducts)return catalog('products',q);
     const sellingAccounts=H.channel()==='amazon'?H.amazonResources:null;
     return head('Products','Manage the products available to card experiences and Quikr.',sellingAccounts?.catalogActions()||'')+
@@ -432,7 +433,7 @@
     });
   }
   H.afterRender(()=>{
-    if(H.ctx.path!==base+'products'){
+    if(H.ctx.path!==base+'products'||H.amazonEnvironment?.active()){
       firstProductSource=undefined;
       productImportComplete=false;
       resetProductCatalogRead();

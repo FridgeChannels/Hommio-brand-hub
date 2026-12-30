@@ -5,7 +5,7 @@
   const H = window.Hub, {h} = H;
   const productsPath = '/brand/resources/products';
   const adminProducts = '/api/admin/products?channel=amazon&view=';
-  const active = path => H.channel() === 'amazon' && H.ctx.path === path;
+  const active = path => !H.amazonEnvironment?.active() && H.channel() === 'amazon' && H.ctx.path === path;
   const button = (label, action, attrs = {}, variant) => H.button(label, action, {attrs, variant});
   const field = (label, control) => `<label class="field res-field"><span>${h(label)}</span>${control.replace(/^<(input|select|textarea)\b/,
     start => `${start} aria-label="${h(label)}"`)}</label>`;
@@ -97,12 +97,13 @@
     finally { button.disabled = false; }
   }
 
-  const syncButton=()=>H.button('Sync SP-API catalog','amz-catalog-sync',{variant:'primary',provider:'amazon'});
+  const syncButton=()=>H.button('Sync products','amz-catalog-sync',{variant:'primary',provider:'amazon'});
   function catalogGuide(products){
     const state=caches.get(productsPath);
     if(!state?.data)return '';
-    const canWrite=allowed(productsPath);
-    const seller=state.seller;
+    return sellerGuide(products,state.seller,allowed(productsPath));
+  }
+  function sellerGuide(products,seller,canWrite){
     if(seller?.status==='disconnected'||seller?.status==='refresh_required'){
       return H.connectionGuide('amazon','sync products',{canWrite,reconnect:seller.status==='refresh_required'});
     }
@@ -113,7 +114,7 @@
     return '';
   }
   const catalogActions = (guided=false) => allowed(productsPath)
-    ? H.actionMenu('Amazon catalog',guided?'':syncButton(),
+    ? (guided?'':syncButton())+H.actionMenu('Amazon catalog',
       H.button('Import catalog CSV','amz-product-import',{provider:'excel'}),
       H.button('Add Amazon catalog item','amz-product-add',{variant:'primary',provider:'amazon'})) : '';
   function catalog() {
@@ -132,34 +133,45 @@
   }
   const accountOptions = accounts => accounts.map(row => [row.id, `${row.label} · ${row.marketplace_code}`]);
   const setupLink = () => H.link('Manage selling accounts','/brand/settings/integrations/amazon');
-  H.action('amz-catalog-sync',el=>perform(el,productsPath,async ()=>{
-    H.drawer('Sync Amazon catalog','<p role="status" id="amz-sync-loading">Reading selling accounts…</p>'+errorBox,footer());
-    const data=await H.settingsRequest(adminProducts+'amazon-sources');
-    if(!active(productsPath)||!document.getElementById('amz-sync-loading'))return;
-    const connected=data.accounts.filter(account=>account.connected);
-    H.drawer('Sync Amazon catalog','<div class="res-form">'+(connected.length
-      ? field('Selling account and marketplace',select('amz-sync-account',
-          [['','Choose a selling account'],...connected.map(account=>[
-            account.id,account.label+' · '+account.marketplace+' · '+account.sellerId])],connected.length===1?connected[0].id:''))+
-        '<p role="status" id="amz-sync-status"></p>'
-      : '<p>Connect an active selling account with SP-API in Amazon settings.</p>')+errorBox+'</div>',
-      footer()+(connected.length?button('Sync catalog','amz-catalog-sync-confirm',{},'primary'):setupLink()));
-  }));
+  async function syncCatalog(accountId){
+    const sandbox=H.amazonEnvironment?.active();
+    const setup=sandbox?null:H.setup?.capture('products');
+    const result=sandbox?await H.amazonEnvironment.sync(accountId):
+      await H.settingsRequest(adminProducts+'catalog','POST',{action:'amazon-sync',accountId},H.setup?.headers('products'));
+    if(H.ctx.path!==productsPath)return;
+    if(!sandbox){
+      if(result.count>0&&await H.setup?.complete('products',undefined,setup))return;
+      H.refreshProductCatalog();
+    }
+    H.toast(result.count+' product'+(result.count===1?'':'s')+' synced'+(result.archived?' · '+result.archived+' no longer available':'')+'.');
+  }
+  H.action('amz-catalog-sync',async el=>{
+    const sandbox=H.amazonEnvironment?.active();
+    if(el.disabled||H.ctx.path!==productsPath||(!sandbox&&!allowed(productsPath)))return;
+    el.disabled=true;
+    el.setAttribute('aria-busy','true');
+    try{
+      const data=sandbox?H.amazonEnvironment.connections():await H.settingsRequest(adminProducts+'amazon-sources');
+      if(!el.isConnected||H.ctx.path!==productsPath)return;
+      const connected=data.accounts.filter(account=>account.connected&&account.eligible);
+      if(connected.length===1)return await syncCatalog(connected[0].id);
+      if(!connected.length)return H.go('/brand/settings/integrations/amazon');
+      H.drawer('Sync Amazon catalog','<div class="res-form">'+field('Selling account and marketplace',select('amz-sync-account',
+        [['','Choose a selling account'],...connected.map(account=>[
+          account.id,account.label+' · '+account.marketplace+' · '+account.sellerId])],''))+
+        '<p role="status" id="amz-sync-status"></p>'+errorBox+'</div>',
+        footer()+button('Sync catalog','amz-catalog-sync-confirm',{},'primary'));
+    }catch(error){if(H.ctx.path===productsPath)errorText(error.message);}
+    finally{el.disabled=false;el.removeAttribute('aria-busy');}
+  });
   H.action('amz-catalog-sync-confirm',el=>perform(el,productsPath,async ()=>{
     const accountId=value('amz-sync-account');
     if(!accountId)return errorText('Choose a selling account and marketplace.');
     const message=document.getElementById('amz-sync-status');
     document.getElementById('amz-resource-error').hidden=true;
     message.textContent='Reading Amazon listings and catalog details…';
-    let result;
-    const setup=H.setup?.capture('products');
-    try {result=await H.settingsRequest(adminProducts+'catalog','POST',{action:'amazon-sync',accountId},H.setup?.headers('products'));}
-    finally {message.textContent='';}
-    if(!active(productsPath))return;
-    close();
-    if(result.count>0&&await H.setup?.complete('products',undefined,setup))return;
-    H.refreshProductCatalog();
-    H.toast(result.count+' products synced'+(result.archived?' · '+result.archived+' no longer available':'')+'.');
+    try{await syncCatalog(accountId);if(message.isConnected)close();}
+    finally{message.textContent='';}
   }));
   async function showCatalogDetail(id) {
     const state = caches.get(productsPath);
@@ -208,5 +220,5 @@
     await read(productsPath);
   }));
 
-  H.amazonResources = {status,catalog,catalogActions,catalogGuide};
+  H.amazonResources = {syncButton,status,catalog,catalogActions,catalogGuide,sellerGuide};
 })();

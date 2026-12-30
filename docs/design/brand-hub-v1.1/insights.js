@@ -262,7 +262,7 @@
   function reportBoards() {
     const live=liveSettings();
     const catalog=library.catalogFor(channel()).filter(metric=>
-      (metric.board!=='Business'||metric.key==='amazon_orders') && (live||!removedCommunityMetrics.has(metric.key)));
+      metric.board!=='Business' && (live||!removedCommunityMetrics.has(metric.key)));
     return library.layoutBoards(catalog.map(metric=>metric.key),catalog);
   }
   H.action('in-refresh-sample',()=>{
@@ -405,8 +405,8 @@
     if(channel()==='amazon' && reports){
       const complete=reports.length && reports.every(row=>Number.isFinite(row.orders)) && !reports.some((row,i)=>
         reports.some((other,j)=>j<i && row.start<=other.end && other.start<=row.end));
-      views.amazon_orders=complete?{value:count(reports.reduce((sum,row)=>sum+row.orders,0)),note:'Amazon Attribution · complete reporting periods'}:
-        {status:'No complete order report'};
+      views.amazon_orders=complete?{value:count(reports.reduce((sum,row)=>sum+row.orders,0)),note:'Amazon Attribution · reported days only'}:
+        {status:'No purchase report'};
     }
     const issued=readings.find(reading=>reading.key==='points_issued');
     if(issued?.state==='no_report')views.points_issued.note='';
@@ -432,9 +432,9 @@
       const fallback=pending?'':error?H.loadError('this metric'):'Awaiting data source';
       const message=status||(value==null&&!content?fallback:'');
       const detail=note??metricNotes[key]??(message?metric.description:'');
-      const title=channel()==='amazon'&&({active_household:'Active cards',cumulative_revenue:'Amazon attributed sales'})[key]||metricTitles[key]||metric.label;
+      const title=channel()==='amazon'&&({active_household:'Active cards',amazon_orders:'Attributed purchases',cumulative_revenue:'Amazon attributed sales'})[key]||metricTitles[key]||metric.label;
       return '<article class="panel in-metric-card in-metric-'+type+'" data-analyse-metric="'+key+'">'+
-        '<div class="in-metric-heading"><h3>'+h(title)+'</h3>'+(estimate?'<span class="in-estimate">Estimated</span>':'')+'</div>'+
+        '<div class="in-metric-heading"><h3>'+h(title)+'</h3>'+(adsSandbox()&&['amazon_orders','cumulative_revenue'].includes(key)?H.amazonEnvironment.badge:'')+(estimate?'<span class="in-estimate">Estimated</span>':'')+'</div>'+
         (pending?'<span class="in-value-skeleton" aria-hidden="true"></span>':
           value!=null?'<div class="in-metric-value"><strong>'+h(value)+'</strong>'+(unit?'<span>'+h(unit)+'</span>':'')+'</div>':'')+
         (message?'<p class="in-metric-status">'+H.providerText(message)+'</p>':'')+
@@ -499,6 +499,15 @@
       if(state!==report)return;
       if(!Array.isArray(data.readings)||(data.channel&&data.channel!==channel()))throw new Error();
       if(state.data)H.toast('Analytics refreshed.',channelName()+' · '+liveRanges.get(state.range));
+      if(adsSandbox()){
+        const local=await H.settingsRequest(adsUrl());
+        if(state!==report)return;
+        const firstDay=data.from.slice(0,10);
+        const lastDay=window.WorkspaceTime?.day(data.to)||data.to.slice(0,10);
+        data.reports=local.reports.filter(r=>r.start>=firstDay&&r.end<=lastDay);
+        data.partialReports=0;
+        data.readings=data.readings.filter(r=>!['cumulative_revenue','revenue_report','amazon_orders'].includes(r.key));
+      }
       state.data=data;
       state.refreshed=new Date();
     }catch(err){
@@ -906,6 +915,7 @@
     const names={shopify:'Shopify',toki:'Toki',klaviyo:'Klaviyo'};
     const name=names[p.id];
     const identity=content=>'<div class="in-provider-identity">'+logo+content+'</div>';
+    const local=p.id==='amazon'&&H.amazonEnvironment?.active();
     if(live&&p.id==='toki'){
       const destination=integrationSettingsPath(p.id,H.ctx.query);
       return '<article class="panel in-provider'+(selected?' in-requested':'')+'" data-provider-card="toki" data-conditional-integration="loyalty">'+
@@ -923,7 +933,7 @@
     const showSettings=!live&&(p.id==='toki'?yes:['shopify','klaviyo','amazon'].includes(p.id));
     const settings=showSettings?H.link(p.name+' settings',base+'/settings/integrations/'+p.id+(H.ctx?.query?.size?'?'+H.ctx.query:''),{variant:'secondary'}):'';
     const actions=live?'':H.actionMenu(p.name,settings,action,disconnect);
-    const scope=live?' data-integration-id="'+p.id+'"':'';
+    const scope=local?' data-local-amazon':live?' data-integration-id="'+p.id+'"':'';
     const catalog=live&&p.id==='amazon'?'<div class="in-sync"><span>Selling account setup</span><strong data-integration-config="amazon">—</strong></div>':'';
     const heading='<h2>'+h(p.name)+'</h2>';
     const inlineHeading=live||Boolean(name);
@@ -973,6 +983,20 @@
     return '<span class="in-read-error"><span class="res-error" role="alert">'+h(text)+'</span>'+H.button('Try again',action)+'</span>';
   }
   H.afterRender(()=>{
+    const card=document.querySelector('[data-local-amazon]');
+    if(card){
+      const local=H.amazonEnvironment;
+      const update=()=>{
+        if(!card.isConnected)return;
+        const {accounts}=local.connections();
+        card.querySelector('[data-integration-status]').innerHTML=connectionBadge(accounts.some(a=>a.connected)?'connected':'disconnected')+' '+local.badge;
+        card.querySelector('[data-integration-config]').textContent=accounts.length?'Configured':'Not configured';
+        H.showSyncTime(card,accounts[0]?.syncedAt);
+        H.setIntegrationCardActions(card,H.link('Settings',integrationSettingsPath('amazon',H.ctx.query)));
+      };
+      update();
+      void local.load().then(update);
+    }
     const targets=[...document.querySelectorAll('[data-integration-id]:not([data-config-status-fallback])')];
     if(targets.length)readIntegrationStatus(targets);
   });
@@ -1051,14 +1075,374 @@
     section.querySelector('[data-config-status]').hidden=false;
     readIntegrationStatus([section],options);
   };
-  function trackingPanel(){
+  const adsSandbox=()=>channel()==='amazon'&&H.amazonEnvironment?.active();
+  const adsUrl=()=>adsSandbox()?'/dev/amazon-sandbox/attribution':'/api/admin/amazon-attribution';
+  const adsSources=new WeakMap();
+  const adsTarget=()=>document.querySelector('[data-ads-sources]');
+  const adsLabel=row=>(row.seller_id?'Seller '+row.seller_id:'Campaign '+row.campaign)+' · '+row.market;
+  const expiredAds=message=>/^Amazon Ads authorization expired\b/i.test(message||'');
+  function adsRow(kind,title,body,action,badges='',feedback=''){
+    const art={
+      connection:'<path d="M14 4l-1-1 1-1m5 6 3-3M3 21l4-4m1-9 8 8-2 2a5.65 5.65 0 0 1-8-8l2-2Zm3-3 8 8m0 0 1-1a5.65 5.65 0 0 0-8-8l-1 1Z"/>',
+      sync:'<path d="M3 11a9 9 0 0 1 15-6l3 3M21 3v5h-5m5 5a9 9 0 0 1-15 6l-3-3m0 5v-5h5"/>',
+      import:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6ZM14 2v6h6m-8 10v-7m-3 3 3-3 3 3"/>'
+    };
+    return '<div class="ads-row" data-ads-row="'+kind+'"><span class="ads-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+art[kind]+'</svg></span>'+
+      '<div class="ads-copy"><div class="ads-title"><h3>'+title+'</h3>'+badges+'</div>'+body+'</div>'+action+feedback+'</div>';
+  }
+  function attributionPanel(){
+    if(!liveSettings()||!window.brandAccount?.access?.canWriteConfig||window.brandAccount?.access?.role==='Member')return '';
+    return '<section class="panel in-ads" aria-label="Amazon Ads"><header class="panel-head"><h2>Amazon Ads</h2>'+
+      '<a href="'+h(H.href('/brand/analytics'))+'">View Analytics '+H.icon('arrow-right',15)+'</a></header>'+
+      '<div class="ads-body"><div data-ads-sources><p class="ui-notice" role="status">Loading Ads connections…</p></div>'+
+      '<div role="status" class="ui-notice" data-ads-result hidden></div>'+
+      adsRow('import','Manual import','<p>CSV or Excel (.xlsx) · Up to 2 MB</p>',H.button('Import report','ads-import'),'',
+        '<div role="status" class="ui-notice" data-ads-import-result hidden></div>')+'</div></section>';
+  }
+  function renderAdsSource(target){
+    const {sources,row}=adsSources.get(target);
+    const active=Boolean(row?.next_poll);
+    const expired=active&&expiredAds(row.last_error);
+    const label=expired?'Expired':active?'Connected':'Not connected';
+    const badges=H.badge(label,expired?'error':active?'success':'neutral')+(adsSandbox()?H.amazonEnvironment.badge:'');
+    const identity=row?'<div class="ads-identity"><select data-change="ads-source" aria-label="Ads source">'+
+      sources.map(item=>'<option value="'+h(item.id)+'"'+(item===row?' selected':'')+'>'+h(adsLabel(item))+'</option>').join('')+
+      '<option value="">Add another source</option></select><span>Profile '+h(row.profile)+'</span></div>':'';
+    const detail=!row?'Connect an Ads account to sync attribution reports.':!active?'Disconnected. Previous reports are retained.':
+      expired?'Authorization expired. Reconnect to resume report sync.':!row.seller_id?'Reports only. Automatic tagging is off.':
+      row.matched?'Automatic tagging is on.':'Waiting for a matching active selling account in this marketplace.';
+    const action=active&&!expired?H.button('Disconnect','ads-stop',{attrs:{'aria-expanded':'false','aria-controls':'ads-disconnect'}}):
+      H.button(row?'Reconnect':'Connect Amazon Ads','ads-connect',{variant:'primary'});
+    const confirm=active&&!expired?'<div class="ads-disconnect" id="ads-disconnect" hidden><strong>Disconnect '+h(adsLabel(row).replace(/^./,c=>c.toLowerCase()))+'?</strong>'+
+      '<p>'+(row.seller_id?'Automatic tagging and report sync':'Report sync')+' will stop for this source. Saved reports will remain in Analytics.</p>'+
+      '<div class="in-provider-buttons">'+H.button('Cancel','ads-keep')+H.button('Confirm disconnect','ads-stop-confirm',{variant:'danger'})+'</div></div>':'';
+    const time=row?.last_success?window.WorkspaceTime.formatDisplay(new Date(row.last_success)):'';
+    const interval=expired?'Paused':adsSandbox()?'Every 6 hours (simulated)':'Every 6 hours';
+    const retry=active&&!expired&&row.last_error;
+    target.innerHTML=adsRow('connection','Ads connection',identity+'<p>'+h(detail)+'</p>',action,badges,confirm)+
+      (active?adsRow('sync','Report sync','<p>'+interval+' · '+(time?'Last synced '+h(time):'No successful sync yet')+'</p>',
+        expired?'':H.button(retry?'Retry sync':'Sync now','ads-sync',{variant:'primary'}),'',
+        retry?'<div class="ui-notice error" role="alert">'+h(row.last_error)+'</div>':''):'');
+  }
+  async function loadSources(target=adsTarget(),selection){
+    if(!target?.isConnected)return;
+    const prior=adsSources.get(target);
+    const read={};
+    adsSources.set(target,read);
+    try{
+      const {sources=[],oauth}=await H.settingsRequest(adsUrl());
+      if(!target.isConnected||adsSources.get(target)!==read)return;
+      target.dataset.oauth=String(Boolean(oauth));
+      const added=selection?.profile&&sources.find(item=>item.next_poll&&item.profile===selection.profile&&
+        (selection.campaign?item.campaign===selection.campaign:Boolean(item.seller_id)));
+      const row=added||sources.find(item=>item.id===prior?.row?.id)||sources.find(item=>item.next_poll)||sources[0];
+      adsSources.set(target,{sources,row});
+      renderAdsSource(target);
+    }catch{
+      if(target.isConnected&&adsSources.get(target)===read)target.innerHTML='<div class="ui-notice error" role="alert">Could not read Ads connections. '+H.button('Retry','ads-retry')+'</div>';
+    }
+  }
+  H.action('ads-source',el=>{
+    const target=el.closest('[data-ads-sources]'),state=adsSources.get(target);
+    if(!state?.row)return;
+    if(!el.value){el.value=state.row.id;return connectAds();}
+    state.row=state.sources.find(item=>item.id===el.value);
+    target.closest('.in-ads').querySelectorAll('[data-ads-result],[data-ads-import-result]').forEach(notice=>{
+      notice.hidden=true;
+      notice.textContent='';
+    });
+    renderAdsSource(target);
+    target.querySelector('select')?.focus({preventScroll:true});
+  });
+  // Only the selected source ID crosses the OAuth redirect, never credentials.
+  const adsReturnKey=()=>['ads-return',window.brandAccount?.customer?.id,window.brandAccount?.authUser?.id].join(':');
+  H.afterRender(()=>{
+    const target=adsTarget();
+    if(!target)return;
+    const ready=loadSources(target);
+    if(adsSandbox())return;
+    const url=new URL(location.href),status=url.searchParams.get('ads');
+    if(!status)return;
+    url.searchParams.delete('ads');
+    history.replaceState(history.state,'',url);
+    const out=document.querySelector('[data-ads-result]');
+    out.closest('section').scrollIntoView({block:'center'});
+    const sourceId=sessionStorage.getItem(adsReturnKey());
+    sessionStorage.removeItem(adsReturnKey());
+    if(status==='choose')void ready.then(()=>{
+      if(!target.isConnected)return;
+      const source=adsSources.get(target)?.sources?.find(row=>row.id===sourceId);
+      if(sourceId&&!source){
+        out.hidden=false;out.className='ui-notice error';out.textContent='Unable to verify the selected source. Reconnect from your Ads account.';
+        return;
+      }
+      void showAdsProfiles(undefined,source);
+    });
+    else{
+      out.hidden=false;
+      out.className=status==='cancelled'?'ui-notice':'ui-notice error';
+      out.textContent=status==='cancelled'?'Authorization cancelled. Existing connections are unchanged.':'Authorization expired or failed. Connect Amazon Ads again.';
+    }
+  });
+  H.action('ads-retry',()=>loadSources());
+  function adsMarket(){
+    return document.querySelector('[data-selling-account] [name="marketplaceCode"]')?.value.trim().toUpperCase()||'US';
+  }
+  function adsForm(kind,source){
+    const connect=kind==='connect';
+    const field=(label,key,value='',type='text')=>'<label class="field in-field"><span>'+label+'</span><input required autocomplete="off" type="'+type+'" name="'+key+'" value="'+h(value)+'"></label>';
+    const header='Date,Campaign ID,Ad Group ID,Currency,14-Day Product Sales,14-Day Purchases';
+    H.drawer(connect?'Connect Amazon Ads':'Import Amazon Attribution',
+      '<form class="res-form stack" data-ads-form="'+kind+'" onsubmit="return false">'+(adsSandbox()?'<div>'+H.amazonEnvironment.badge+'</div>':'')+
+      field('Marketplace code','market',source?.market||adsMarket())+(connect?'':field('Campaign ID','campaign',source?.campaign||'HOMMIO'))+
+      (connect?'<p>Use an Amazon Ads authorization for your region. We’ll find your accounts and campaigns.</p>'+
+        field('LWA client ID','clientId')+
+        field('LWA client secret','clientSecret','','password')+field('Ads refresh token','refreshToken','','password')+
+        '<label class="field in-field"><span>Ads profile ID (optional)</span><input name="profile" data-input="ads-profile-id" autocomplete="off" placeholder="Leave blank to find accounts"></label>'+
+        '<div data-ads-direct hidden>'+field('Campaign ID','campaign',source?.campaign||'HOMMIO')+'</div>':
+        '<label class="field in-field"><span>Daily report · UTF-8 CSV or Excel (.xlsx) · 2 MB max</span><input data-ads-file data-change="ads-file" required type="file" accept=".csv,.xlsx"></label>'+
+        '<p class="ui-notice warning">Include every ad group for each day. Importing replaces those days for this campaign and marketplace.</p>'+
+        '<p class="muted">Use YYYY-MM-DD dates, three-letter currency codes and numeric amounts. Required columns are listed in the template.</p>'+
+        '<a download="Hommio-Attribution.csv" href="data:text/csv;charset=utf-8,'+encodeURIComponent(header+'\r\n')+'">Download CSV template</a>')+
+      '<p data-ads-error role="alert" class="ui-notice error" hidden></p></form>',
+      H.button('Cancel','shell-close')+(connect?H.button('Verify and sync','ads-submit',{attrs:{hidden:true}})+H.button('Find accounts','ads-find',{variant:'primary'}):
+        H.button('Import report','ads-submit',{variant:'primary',attrs:{disabled:true}})));
+  }
+  H.action('ads-profile-id',el=>{
+    const direct=Boolean(el.value.trim()),root=el.closest('dialog');
+    root.querySelector('[data-ads-direct]').hidden=!direct;
+    root.querySelector('[data-do="ads-submit"]').hidden=!direct;
+    root.querySelector('[data-do="ads-find"]').hidden=direct;
+  });
+  function reportFileError(file){
+    if(!file||!file.size||!/[.](csv|xlsx)$/i.test(file.name))return 'Choose a nonempty CSV or XLSX file.';
+    return file.size>2000000?'Choose a file up to 2 MB.':'';
+  }
+  H.action('ads-file',el=>{
+    const dialog=el.closest('dialog'),error=dialog.querySelector('[data-ads-error]');
+    const message=reportFileError(el.files[0]);
+    error.textContent=message;
+    error.hidden=!message;
+    dialog.querySelector('[data-do="ads-submit"]').disabled=Boolean(message);
+  });
+  H.action('ads-import',()=>adsForm('import',adsSources.get(adsTarget())?.row));
+  const adsError='<p data-ads-error class="ui-notice error" role="alert" hidden></p>';
+  function showAdsError(target,e){
+    if(!target)return;
+    target.hidden=false;
+    target.textContent=e.message;
+  }
+  H.action('ads-own',()=>adsForm('connect',adsSources.get(adsTarget())?.reconnect));
+  H.action('ads-connect',()=>connectAds(adsSources.get(adsTarget())?.row));
+  async function connectAds(source){
+    const target=adsTarget();
+    if(!target)return;
+    adsSources.get(target).reconnect=source;
+    if(adsSandbox())return showAdsProfiles(undefined,source);
+    if(target.dataset.oauth!=='true')return adsForm('connect',source);
+    H.drawer('Connect Amazon Ads','<div class="stack"><p>Sign in with an Amazon account that has access to your brand’s ads. After sign-in, choose the account and campaign to sync.</p>'+
+      '<label class="field in-field"><span>Advertising region</span><select data-ads-region><option value="NA">North America</option><option value="EU">Europe</option><option value="FE">Far East</option></select></label>'+
+      '<p class="muted">Amazon requests campaign management access. Hommio uses it to read profiles and attribution reports.</p>'+
+      H.button('Use my own credentials','ads-own',{variant:'ghost'})+adsError+'</div>',
+      H.button('Cancel','shell-close')+H.button('Sign in with Amazon','ads-start',{variant:'primary'}));
+    const market=source?.market||adsMarket();
+    document.querySelector('[data-ads-region]').value=['US','CA','MX','BR'].includes(market)?'NA':
+      ['AU','JP','SG'].includes(market)?'FE':'EU';
+  }
+  H.action('ads-start',async el=>{
+    const region=document.querySelector('[data-ads-region]').value;
+    el.disabled=true;
+    try{
+      const {authorizeUrl}=await H.settingsRequest(adsUrl(),'POST',{action:'authorize',region});
+      if(el.closest('dialog[open]')){
+        const source=adsSources.get(adsTarget())?.reconnect;
+        if(source)sessionStorage.setItem(adsReturnKey(),source.id);
+        else sessionStorage.removeItem(adsReturnKey());
+        location.assign(authorizeUrl);
+      }
+    }catch(e){showAdsError(document.querySelector('[data-ads-error]'),e);el.disabled=false;}
+  });
+  async function discoverAds(el){
+    const form=document.querySelector('[data-ads-form]');
+    for(const name of ['market','clientId','clientSecret','refreshToken'])if(!form.elements[name].reportValidity())return;
+    el.disabled=true;
+    try{
+      const {profiles}=await H.settingsRequest(adsUrl(),'POST',{...Object.fromEntries(new FormData(form)),action:'discover'});
+      if(!profiles.length)throw Error('No Ads accounts found. Check the marketplace and permissions.');
+      if(el.closest('dialog[open]'))void showAdsProfiles(profiles,adsSources.get(adsTarget())?.reconnect);
+    }catch(e){showAdsError(form.querySelector('[data-ads-error]'),e);}
+    finally{el.disabled=false;}
+  }
+  H.action('ads-find',discoverAds);
+  async function showAdsProfiles(accounts,source){
+    H.drawer('Choose an Ads account','<div class="stack" data-ads-choice><div data-profile-list role="status">Finding advertising accounts…</div>'+adsError+'</div>',
+      H.button('Cancel','ads-cancel')+H.button('Connect and sync','ads-confirm',{variant:'primary',attrs:{disabled:true}}));
+    const root=document.querySelector('[data-ads-choice]');
+    const list=root.querySelector('[data-profile-list]');
+    try{
+      const available=accounts||(await H.settingsRequest(adsUrl(),'POST',{action:'profiles'})).profiles;
+      const profiles=source?available.filter(p=>p.id===source.profile&&p.market===source.market):available;
+      if(!root.closest('dialog[open]'))return;
+      if(!profiles.length){list.textContent='No supported accounts found. Check the advertising region and try again.';return;}
+      list.innerHTML=(adsSandbox()?'<p>'+H.amazonEnvironment.badge+' No live advertising account will be linked.</p>':'')+'<label class="field in-field"><span>Ads account</span><select aria-label="Ads account" required data-change="ads-profile">'+
+        (profiles.length>1?'<option value="">Choose an account</option>':'')+
+        profiles.map(p=>'<option value="'+h(p.id)+'">'+h(p.name)+' · '+h(p.market)+' · '+h(p.id)+'</option>').join('')+
+        '</select></label><div data-campaign-list class="stack"></div>';
+      if(profiles.length===1)await chooseAdsAccount(list.querySelector('select'),source);
+    }catch(e){list.textContent='';showAdsError(root.querySelector('[data-ads-error]'),e);}
+  }
+  async function chooseAdsAccount(el,source){
+    const group=el.closest('[data-ads-choice]');
+    const panel=group.querySelector('[data-campaign-list]');
+    const submit=group.closest('dialog').querySelector('[data-do="ads-confirm"]');
+    const profile=el.value;
+    const error=group.querySelector('[data-ads-error]');
+    error.hidden=true;
+    submit.disabled=true;
+    panel.replaceChildren();
+    if(!profile)return;
+    panel.innerHTML=(adsSandbox()?'<p>Automatic tagging will use sample links and reports.</p>':'<p>Hommio will get a tracking tag from Amazon, apply it to eligible links for this seller and sync results every 6 hours.</p>')+
+      '<label class="field in-field"><span>Attribution campaign</span><select aria-label="Attribution campaign" required data-change="ads-campaign">'+
+      '<option value="auto">Automatic · Hommio</option><option value="manual">Import an existing campaign by ID</option></select></label>'+
+      '<label class="field in-field" data-ads-custom hidden><span>Campaign ID</span><input maxlength="200" required></label>'+
+      '<p class="muted" data-ads-mode>Keep Automatic selected to set up new tracking.</p>';
+    const picker=panel.querySelector('select');
+    if(source&&!source.seller_id){
+      picker.value='manual';
+      panel.querySelector('[data-ads-custom] input').value=source.campaign;
+      changeAdsCampaign(picker);
+    }
+    submit.disabled=false;
+    // Existing report imports are optional. They must never delay or replace automatic activation.
+    try{
+      const {campaigns}=await H.settingsRequest(adsUrl(),'POST',{action:'campaigns',profile});
+      if(!picker.isConnected||el.value!==profile)return;
+      campaigns.forEach((id,i)=>picker.add(new Option(id,String(i+1)),picker.options.length-1));
+    }catch{
+      if(picker.isConnected&&picker.value==='auto')panel.querySelector('[data-ads-mode]').textContent='Recent campaigns unavailable. Automatic setup is still selected.';
+    }
+  }
+  function changeAdsCampaign(el){
+    const panel=el.closest('[data-campaign-list]');
+    panel.querySelector('[data-ads-custom]').hidden=el.value!=='manual';
+    panel.querySelector('[data-ads-mode]').textContent=el.value==='auto'?'Keep Automatic selected to set up new tracking.':
+      'Import existing reports only. This selection does not set up automatic tagging.';
+  }
+  H.action('ads-profile',el=>chooseAdsAccount(el));
+  H.action('ads-campaign',changeAdsCampaign);
+  H.action('ads-cancel',()=>{H.close();void H.settingsRequest(adsUrl(),'POST',{action:'cancel'}).catch(()=>{});});
+  H.action('ads-confirm',el=>{
+    const root=document.querySelector('[data-ads-choice]');
+    const profile=root.querySelector('[data-change="ads-profile"]');
+    const picker=root.querySelector('[data-change="ads-campaign"]');
+    const input=root.querySelector('[data-ads-custom] input');
+    if(!profile.reportValidity()||!picker.reportValidity()||(picker.value==='manual'&&!input.reportValidity()))return;
+    if(picker.value==='auto')return runAds(el,{action:'confirm',profile:profile.value},root);
+    const campaign=picker.value==='manual'?input.value.trim():picker.selectedOptions[0].textContent;
+    return runAds(el,{action:'confirm',profile:profile.value,campaign},root);
+  });
+  async function runAds(el,body,form){
+    const panel=document.querySelector('.in-ads');
+    if(!panel||el.disabled||panel.hasAttribute('aria-busy'))return;
+    const target=panel.querySelector('[data-ads-sources]');
+    const importing=body.action==='import';
+    const output=panel.querySelector(importing?'[data-ads-import-result]':'[data-ads-result]');
+    const controls=[...panel.querySelectorAll('select:enabled,button:enabled')];
+    const original=el.textContent;
+    panel.setAttribute('aria-busy','true');
+    controls.forEach(control=>control.disabled=true);
+    el.disabled=true;
+    el.textContent=importing?'Importing…':body.action==='stop'?'Disconnecting…':'Syncing…';
+    output.hidden=true;
+    try{
+      if(form?.matches('form')){
+        if(!form.reportValidity())return;
+        Object.assign(body,Object.fromEntries(new FormData(form)));
+        const file=form.querySelector('[data-ads-file]')?.files[0];
+        if(importing){
+          const message=reportFileError(file);
+          if(message)throw Error(message);
+          if(/[.]xlsx$/i.test(file.name)){
+            body.xlsx=await new Promise((resolve,reject)=>{
+              const reader=new FileReader();
+              reader.onload=()=>resolve(reader.result.split(',')[1]);
+              reader.onerror=()=>reject(Error('Cannot read this file.'));
+              reader.readAsDataURL(file);
+            });
+          }else body.csv=await file.text();
+        }
+      }
+      if(!panel.isConnected||form&&!form.closest('dialog[open]'))return;
+      const result=await H.settingsRequest(adsUrl(),'POST',body);
+      report=undefined;
+      if(!panel.isConnected)return;
+      if(form?.isConnected)H.close();
+      if(!importing)await loadSources(target,body);
+      output.hidden=false;
+      output.setAttribute('role','status');
+      output.className='ui-notice success';
+      const selected=adsSources.get(target)?.row;
+      if(result.automatic&&!selected?.seller_id){
+        output.textContent=result.matched?'Automatic tagging is on. '+(result.rows?'Your reports are synced.':'Waiting for Amazon to report activity.'):
+          'Amazon Ads connected. Tagging will start when the matching selling account is active.';
+      }else if(result.clicks){
+        output.textContent=result.clicks+' simulated clicks · '+result.rows+' ad groups synced.';
+      }else output.textContent=result.stopped?'Disconnected. Previous reports are retained.':result.rows?
+        result.rows+' row'+(result.rows===1?'':'s')+' saved for '+result.days+' day'+(result.days===1?'':'s')+'.':
+        result.automatic?'Waiting for Amazon to report activity.':'No matching rows returned. Previous reports are retained.';
+      if(result.stopped&&selected&&!selected.next_poll){output.hidden=true;output.textContent='';}
+      if(!output.hidden)output.scrollIntoView({block:'nearest'});
+      if(!form)target.querySelector('[data-do="ads-sync"],[data-do="ads-connect"]')?.focus({preventScroll:true});
+    }catch(e){
+      if(!panel.isConnected)return;
+      const current=adsSources.get(target);
+      if(body.action==='sync'&&current?.row?.id===body.id){
+        current.row.last_error=e.message;
+        renderAdsSource(target);
+        target.querySelector('[data-do="ads-sync"],[data-do="ads-connect"]')?.focus({preventScroll:true});
+      }else{
+        const notice=form?.isConnected&&form.querySelector('[data-ads-error]')||output;
+        notice.hidden=false;notice.className='ui-notice error';notice.setAttribute('role','alert');notice.textContent=e.message;
+      }
+    }finally{
+      panel.removeAttribute('aria-busy');
+      controls.forEach(control=>control.disabled=false);
+      el.disabled=false;
+      el.textContent=original;
+    }
+  }
+  H.action('ads-submit',el=>{
+    const form=document.querySelector('[data-ads-form]');
+    if(form?.dataset.adsForm==='connect'&&!form.elements.profile.value)return discoverAds(el);
+    if(form)return runAds(el,{action:form.dataset.adsForm==='connect'?'connect':'import'},form);
+  });
+  function selectedAdsAction(el,action){
+    const row=adsSources.get(el.closest('[data-ads-sources]'))?.row;
+    if(row?.next_poll)return runAds(el,{action,id:row.id});
+  }
+  H.action('ads-sync',el=>selectedAdsAction(el,'sync'));
+  H.action('ads-stop-confirm',el=>selectedAdsAction(el,'stop'));
+  function confirmDisconnect(open){
+    const target=adsTarget(),box=target?.querySelector('#ads-disconnect');
+    if(!box||target.closest('.in-ads').hasAttribute('aria-busy'))return;
+    const control=target.querySelector('[data-do="ads-stop"]');
+    box.hidden=!open;
+    control.setAttribute('aria-expanded',String(open));
+    target.querySelector('select').disabled=open;
+    target.querySelector('[data-do="ads-sync"]').disabled=open;
+    (open?box.querySelector('[data-do="ads-keep"]'):control).focus();
+    box.onkeydown=event=>{if(event.key==='Escape')confirmDisconnect(false);};
+  }
+  H.action('ads-stop',el=>confirmDisconnect(el.getAttribute('aria-expanded')!=='true'));
+  H.action('ads-keep',()=>confirmDisconnect(false));
+  function trackingPanel(sandbox=false){
     const selected=channel(),amazon=selected==='amazon';
     const live=liveSettings();
     const source=live?'':'Example tracking parameters.';
-    const value=live?'Loading tracking settings…':amazon?'tag=hommio-20':'utm_source=hommio';
+    const value=sandbox?(H.amazonEnvironment.setup().settings.attribution_ready?'tag=demo-us-20':'Not configured'):live?'Loading tracking settings…':amazon?'tag=hommio-20':'utm_source=hommio';
     return '<section class="panel"><div class="panel-head"><h2>'+channelName()+' tracking</h2>'+(source?mockTag(source):'')+'</div><div class="panel-body stack">'+
       '<p>Hommio manages the tracking parameters for this channel.</p><dl class="in-facts"><div><dt>'+(amazon?'Attribution tag':'UTM')+
-      '</dt><dd data-tracking-value'+(live?' data-live-tracking="'+selected+'" aria-live="polite"':'')+'>'+value+'</dd></div>'+
+      '</dt><dd data-tracking-value'+(live&&!sandbox?' data-live-tracking="'+selected+'" aria-live="polite"':'')+'>'+value+(sandbox?' '+H.amazonEnvironment.badge:'')+'</dd></div>'+
       settingsFact('Channel',channelName())+settingsFact('Access','Read only')+'</dl></div></section>';
   }
   let trackingObserver;
@@ -1129,7 +1513,7 @@
         sections=configSection('Klaviyo OAuth','Connect your account to sync segments and audience attributes.',
           fallback('Account')+editor('klaviyo'),attrs);
       }
-      return H.head({crumb:'Settings / Integrations',title:p.name+' settings',desc:'Manage this provider’s connection and capabilities.',back})+
+      return H.head({crumb:'Settings / Integrations',title:p.name+' settings',desc:p.id==='amazon'?'Manage your product catalog and sales attribution.':'Manage this provider’s connection and capabilities.',back})+
         '<div class="in-settings-detail in-provider-config">'+sections+'</div>';
     }
     switch(p.id){
@@ -1181,7 +1565,11 @@
         break;
       }
       case 'amazon':
-        sections=section('Selling accounts and marketplaces','<p>Manage seller IDs, marketplace codes, storefronts and Amazon Attribution readiness for this channel.</p>'+facts(settingsFact('Channel','Amazon')+statusFact(live?'Authorization':'Connection')+(live?configFact('Selling account setup','—'):''),'Sample Amazon connection.')+editor('amazon'),'',providerAttrs)+trackingPanel()+(live?'':H.amazonCommunity?.settings()||'');
+        sections=section('Amazon Seller Central',
+          (live?'':facts(settingsFact('Channel','Amazon')+statusFact('Connection'),'Sample Amazon connection.'))+
+          editor('amazon')+(adsSandbox()?'<div id="sb-content" aria-live="polite"></div>':''))+
+          attributionPanel()+trackingPanel(adsSandbox())+(live?'':H.amazonCommunity?.settings()||'')+
+          (H.amazonEnvironment?.settings()||'');
         break;
       default:return '';
     }
@@ -1189,7 +1577,7 @@
       const action=yes?H.button('Disconnect','in-disconnect',{variant:'ghost',attrs:attr}):H.button('Connect','in-authorize',{variant:'primary',attrs:attr});
       sections+=section('Sample workspace connection',mockTag('This state applies only to the local design sample.')+'<p>Use the sample connection to review downstream configuration changes.</p>',action);
     }
-    return H.head({crumb:'Settings / Integrations',title:p.name+' settings',desc:'Manage this provider’s connection and capabilities.',back})+
+    return H.head({crumb:'Settings / Integrations',title:p.name+' settings',desc:p.id==='amazon'?'Manage your product catalog and sales attribution.':'Manage this provider’s connection and capabilities.',back})+
       '<div class="stack in-settings-detail">'+sections+'</div>';
   }
   let logoutState='idle';

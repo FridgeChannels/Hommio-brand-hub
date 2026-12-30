@@ -23,6 +23,12 @@
   const productRows=()=> (H.amazonCatalog?.()||[]).map(r=>({...r,
     name:r.name,sku:r.asin,tags:r.classifications?.join(', ')||'Coffee',updated:r.updated||'2026-12-01',sync:'Authorized',color:'olive',price:r.price??null,
     mockFields:r.mockFields??['name','sku','tags','url','updated','sync','color']}));
+  function amazonCatalogHead(actions,sandbox=false,back=''){
+    return H.head({title:'Products',desc:'Browse the authorized Amazon catalog for each selling account.',back,
+      actions:sandbox?'<span data-amazon-sync-slot>'+actions+'</span>':actions,
+      search:H.pageSearch('Search Amazon products',sandbox?'sb-search':'op-catalog-search',
+        {placeholder:'Search by product or ASIN',attrs:{'aria-controls':sandbox?'sb-catalog':'op-amazon-catalog'}})});
+  }
   function amazonProducts(q){
     const products=H.resources('products');
     const setup=q.get('setup')==='1';
@@ -30,28 +36,47 @@
     const back=confirmed?H.backLink('Back to Analytics','/brand/analytics'):'';
     const setupAction=setup&&!confirmed?H.button('Confirm catalog','op-confirm-catalog',{variant:'primary',attrs:{disabled:!products.length}}):'';
     const guide=H.amazonResources?.catalogGuide(products)||'';
-    const render=()=>H.head({title:'Products',desc:'Browse the authorized Amazon catalog for each selling account.',back,actions:setupAction+(H.amazonResources?.catalogActions(Boolean(guide))||''),
-      search:H.pageSearch('Search Amazon products','op-catalog-search',{placeholder:'Search by product or ASIN',attrs:{'aria-controls':'op-amazon-catalog'}})})+
+    const render=()=>amazonCatalogHead(setupAction+(H.amazonResources?.catalogActions(Boolean(guide))||''),false,back)+
       '<div data-product-guidance '+(guide?'':'hidden')+'>'+guide+'</div>'+
-      '<section id="op-amazon-catalog" class="panel ops-block"><div class="table-scroll" role="region" tabindex="0" aria-label="Amazon catalog items"><table class="data-table"><thead><tr>'+H.columnHeaders([
+      amazonTable(products)+
+      (H.amazonResources?.catalog()||'');
+    const id=q.get('detail');
+    if(id)queueMicrotask(()=>{if(H.ctx.path===base+'products')amazonProduct(id);});
+    return render();
+  }
+  function amazonTable(products,sandbox=false){
+    return '<section id="'+(sandbox?'sb-catalog':'op-amazon-catalog')+'" class="panel ops-block">'+
+      (sandbox?'<div class="sb-catalog-label">'+H.amazonEnvironment.badge+' Amazon catalog</div>':'')+
+      '<div class="table-scroll" role="region" tabindex="0" aria-label="Amazon catalog items"><table class="data-table"><thead><tr>'+H.columnHeaders([
         ['Product','The name of the listing in the authorized Amazon catalog.'],
         ['ASIN','The Amazon Standard Identification Number for the listing.'],
         ['Marketplace','The Amazon marketplace and, when recorded, the seller associated with the listing.'],
         ['Brand','The brand name on the Amazon listing.'],
         ['Product types','The product types assigned to the listing by Amazon.']
       ])+'</tr></thead><tbody>'+
-        products.map(row=>'<tr data-catalog-row data-list-item="'+h([row.name,row.asin,row.sellerId||row.accountId].filter(Boolean).join(' ').toLowerCase())+'"><td>'+H.button(row.name,'op-amazon-product',{variant:'ghost',attrs:{'data-id':row.id}})+(row.status==='archived'?' <span class="muted">Unavailable</span>':'')+'</td><td>'+h(row.asin||'—')+'</td><td>'+h(row.marketplace||'—')+(row.sellerId?' <small class="muted">'+h(row.sellerId)+'</small>':'')+'</td><td>'+h(row.brand||(location.protocol==='file:'?'Fieldwork Coffee':'—'))+'</td><td>'+h(row.productTypes?.join(', ')||'—')+'</td></tr>').join('')+'</tbody></table></div><p class="res-table-empty muted" data-list-empty '+(products.length?'hidden':'')+'>No matching catalog items.</p>'+
-      (location.protocol==='file:'?marker('Local Amazon selling accounts and sample catalog items'):'')+H.listFooter(products.length,'product')+'</section>'+
-      (H.amazonResources?.catalog()||'');
-    const id=q.get('detail');
-    if(id)queueMicrotask(()=>{if(H.ctx.path===base+'products')amazonProduct(id);});
-    return render();
+        products.map(row=>'<tr data-catalog-row data-list-item="'+h([row.name,row.asin,row.sellerId||row.accountId].filter(Boolean).join(' ').toLowerCase())+'"><td>'+H.button(row.name,sandbox?'sb-detail':'op-amazon-product',{variant:'ghost',attrs:{'data-id':row.id}})+(row.status==='archived'?' <span class="muted">Unavailable</span>':'')+'</td><td>'+h(row.asin||'—')+'</td><td>'+h(row.marketplace||'—')+(row.sellerId?' <small class="muted">'+h(row.sellerId)+'</small>':'')+'</td><td>'+h(row.brand||(location.protocol==='file:'?'Fieldwork Coffee':'—'))+'</td><td>'+h(row.productTypes?.join(', ')||'—')+'</td></tr>').join('')+'</tbody></table></div><p class="res-table-empty muted" data-list-empty '+(products.length?'hidden':'')+'>No matching catalog items.</p>'+
+      (location.protocol==='file:'?marker('Local Amazon selling accounts and sample catalog items'):'')+H.listFooter(products.length,'product')+'</section>';
   }
-  function amazonProduct(id){
-    const r=H.resources('products').find(x=>x.id===id);
+  function amazonOffers(product){
+    if(product.status==='archived')return '';
+    const offers=product.offers||[];
+    const synced=Date.parse(product.updated);
+    return '<section class="stack" aria-label="Price and stock"><strong>Price and stock</strong>'+
+      (Number.isFinite(synced)?'<small class="muted">Last synced '+h(new Date(synced).toLocaleString())+'</small>':'')+
+      (offers.length?offers.map(o=>'<div style="overflow-wrap:anywhere;border-top:1px solid #ddd;padding-top:10px">'+
+        '<div class="muted">SKU '+h(o.sku||'—')+' · '+h(o.channel==='DEFAULT'?'Seller fulfilled':o.channel||'Unknown fulfillment')+'</div>'+
+        '<strong>'+h(o.price!=null&&o.currency?o.currency+' '+o.price:'Price unknown')+'</strong>'+
+        '<div>Available: '+h(String(o.quantity??'Unknown'))+'</div></div>').join(''):
+        '<p class="muted">Price and stock unavailable for this item.</p>')+'</section>';
+  }
+  function amazonProduct(id, samples){
+    const r=(samples||H.resources('products')).find(x=>x.id===id);
     if(!r){H.dialog('Product unavailable','<p>This item is outside this catalog.</p>',H.button('Close','shell-close'));return;}
+    const image=r.imageUrl||r.image_url;
     H.drawer(r.name,'<div class="stack">'+(location.protocol==='file:'?marker('Amazon catalog fixture'):'')+
-      '<div>ASIN <strong>'+h(r.asin||'—')+'</strong></div><div>Marketplace <strong>'+h(r.marketplace||'—')+'</strong></div><div>Classification <strong>'+h(r.classifications?.join(', ')||'—')+'</strong></div><div>Product type <strong>'+h(r.productTypes?.join(', ')||(location.protocol==='file:'?'Grocery':'—'))+'</strong></div>'+(location.protocol==='file:'?'<div>Attribution tag <strong>hommio-20</strong></div>':'')+(r.status==='archived'?'<p>Seller offer unavailable</p>':external('Open product',location.protocol==='file:'?jumpUrl(r):r.url))+'</div>',H.button('Done','shell-close'));
+      (samples?'<div>'+H.amazonEnvironment.badge+'</div>':'')+
+      (image?'<img width="112" height="100" style="object-fit:contain" alt="" src="'+h(image)+'">':'<p>No image available</p>')+
+      '<div>ASIN <strong>'+h(r.asin||'—')+'</strong></div><div>Marketplace <strong>'+h(r.marketplace||'—')+'</strong></div><div>Classification <strong>'+h(r.classifications?.join(', ')||'—')+'</strong></div><div>Product type <strong>'+h(r.productTypes?.join(', ')||(location.protocol==='file:'?'Grocery':'—'))+'</strong></div>'+amazonOffers(r)+(location.protocol==='file:'?'<div>Attribution tag <strong>hommio-20</strong></div>':'')+(r.status==='archived'?'<p>Seller offer unavailable</p>':samples?'':external('Open product',location.protocol==='file:'?jumpUrl(r):r.url))+'</div>',H.button('Done','shell-close'));
   }
   H.action('op-amazon-product',el=>amazonProduct(el.dataset.id));
   H.action('op-confirm-catalog',()=>{if(!H.resources('products').length)return;H.set('setup-products',true);H.render();H.toast('Catalog confirmed');});
@@ -515,5 +540,5 @@
     const row=surveyTargets?.find(r=>r.key===event.target.value);
     event.target.closest('[data-answer-map-wrap]').querySelector('[data-answer-values]').textContent=row?'Matching answers: '+row.answerChoices.join(' / '):'';
   });
-  H.resourceOps={answerMapping,amazonProducts,amazonProduct,productRows,dtcProduct,intentMatches,matchedLink,jumpUrl,phase,surveyControls,surveyDraft,validateSurvey,rewardSummary,communityConfig,wallet,saveWallet};
+  H.resourceOps={answerMapping,amazonCatalogHead,amazonProducts,amazonProduct,amazonTable,productRows,dtcProduct,intentMatches,matchedLink,jumpUrl,phase,surveyControls,surveyDraft,validateSurvey,rewardSummary,communityConfig,wallet,saveWallet};
 })();

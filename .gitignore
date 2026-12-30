@@ -6,3 +6,6 @@ dist/
 .DS_Store
 .claude/
 supabase/.temp/
+
+# Local SP-API sandbox data
+/.amazon-sandbox.sqlite*

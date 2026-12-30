@@ -1,17 +1,17 @@
 import { afterEach, expect, it, vi } from "vitest";
 
-const { account, secrets, rpc } = vi.hoisted(() => ({
-  account: vi.fn(), secrets: new Map<string, string>(), rpc: vi.fn(),
+const { account, secrets, rpc, from } = vi.hoisted(() => ({
+  account: vi.fn(), from: vi.fn(), secrets: new Map<string, string>(), rpc: vi.fn(),
 }));
-vi.mock("../../src/repositories/reorder-amazon.repo.js", () => ({ findSellingAccount: account }));
-vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: () => ({ rpc }) }));
+vi.mock("../../src/repositories/reorder-amazon.repo.js", () => ({ findSellingAccount: account, listSellingAccounts: vi.fn(async()=>[record]) }));
+vi.mock("../../src/clients/supabase.client.js", () => ({ getSupabase: () => ({ rpc, from }) }));
 vi.mock("../../src/clients/secrets.client.js", () => ({
   storeSecret: async (ref: string, value: string) => { secrets.set(ref, value); },
   hasSecret: async (ref: string) => secrets.has(ref),
   resolveSecret: async (ref: string) => secrets.get(ref),
 }));
 
-import { connectAmazonCatalog, syncAmazonCatalog } from "../../src/services/amazon-catalog.service.js";
+import { connectAmazonCatalog, syncAmazonCatalog, startAmazonCatalogSync, listAmazonCatalogSources } from "../../src/services/amazon-catalog.service.js";
 
 const accountId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const buyer = "SELLER824";
@@ -111,4 +111,69 @@ it("does not publish a partially fetched snapshot or reuse credentials for anoth
   account.mockResolvedValue({ ...record, marketplace_code: "CA", marketplace_domain: "amazon.ca", marketplace_id: "A2EUQ1WTGCTBG2" });
   await expect(syncAmazonCatalog(824, accountId)).rejects.toThrow(/connect/i);
   expect(rpc).not.toHaveBeenCalled();
+});
+
+it("leaves the first import to Products even when an active seller already has credentials", async () => {
+  const accounts = {
+    select: () => accounts, eq: () => accounts, order: () => accounts,
+    range: async () => ({data:[record]}),
+  };
+  const history = {
+    select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+    maybeSingle: vi.fn().mockResolvedValue({data:null,error:null}),
+  };
+  from.mockImplementation(name=>name==='reorder_selling_account'?accounts:history);
+  account.mockResolvedValue(record);
+  const request = vi.fn(async (url:URL) => Response.json(url.hostname==='api.amazon.com' ? {access_token:'test'} : {items:[]}));
+  vi.stubGlobal('fetch',request);
+  await connectAmazonCatalog(824,accountId,credentials);
+  request.mockClear();
+  rpc.mockResolvedValue({data:true});
+  vi.useFakeTimers();
+  const stop=startAmazonCatalogSync();
+  try {
+    await vi.advanceTimersByTimeAsync(900001);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+    expect(from).toHaveBeenCalledWith('hommio_amazon_catalog_sync');
+    for(const [key,value] of Object.entries({customer_id:824,selling_account_id:accountId,
+      marketplace_id:record.marketplace_id,seller_id:buyer}))expect(history.eq).toHaveBeenCalledWith(key,value);
+  } finally {stop();vi.useRealTimers();}
+});
+
+it("automatically updates only previously synced, connected active accounts that win the polling lease", async () => {
+  const query = {
+    select: () => query, eq: () => query, order: () => query,
+    maybeSingle: async () => ({data:{started_at:'2026-12-29T00:00:00Z'},error:null}),
+    range: async () => ({ data: [record, {...record, status:'inactive'}, {...record, customer_id:825}] }),
+  };
+  from.mockReturnValue(query);
+  account.mockResolvedValue(record);
+  const request = vi.fn(async (url:URL) => Response.json(url.hostname==='api.amazon.com' ? {access_token:'test'} : {items:[]}));
+  vi.stubGlobal('fetch',request);
+  await connectAmazonCatalog(824,accountId,credentials);
+  request.mockClear();
+  rpc.mockResolvedValueOnce({data:true}).mockResolvedValueOnce({data:{count:0,archived:0}}).mockResolvedValueOnce({data:false});
+  vi.useFakeTimers();
+  const stop=startAmazonCatalogSync();
+  try {
+    await vi.advanceTimersByTimeAsync(1);
+    expect(rpc.mock.calls.map(row=>row[0])).toEqual(['hommio_claim_amazon_poll','hommio_save_amazon_catalog']);
+    expect(rpc.mock.calls[0][1]).toEqual({p_customer:824,p_account:accountId});
+    await vi.advanceTimersByTimeAsync(900000);
+    expect(rpc).toHaveBeenCalledTimes(3);
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally {stop();vi.useRealTimers();}
+});
+
+
+it('shows only the active Amazon catalog count and latest import for the selected seller',async()=>{
+  const q={select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),order:vi.fn().mockReturnThis(),
+    limit:vi.fn().mockResolvedValue({count:45,data:[{catalog_saved_at:'2026-12-30T00:00:00Z'}]})};
+  from.mockReturnValueOnce(q);
+  expect(await listAmazonCatalogSources(824)).toMatchObject([{count:45,syncedAt:'2026-12-30T00:00:00Z'}]);
+  expect(from).toHaveBeenCalledWith('hommio_product');
+  for(const [key,value] of Object.entries({customer_id:824,channel:'amazon',status:'active',amazon_seller_id:buyer,
+    amazon_selling_account_id:accountId,amazon_marketplace_id:record.marketplace_id}))expect(q.eq).toHaveBeenCalledWith(key,value);
+  expect(q.limit).toHaveBeenCalledWith(1);
 });

@@ -290,6 +290,7 @@
   }
 
   function page(_path,q) {
+    if(H.amazonEnvironment?.active())return H.amazonEnvironment.quikr();
     const channel=H.channel();
     if(live && liveState?.channel!==channel) {
       liveState={channel,shortcuts:{},account:{},rewards:{},catalog:{}};
@@ -357,7 +358,10 @@
       preview:live&&H.hasComponentPreview?.() ? {action:'qk-preview'} : undefined,
       actions:live&&canEdit&&liveState.shortcuts.value ? button('Add User Intent','qk-add-link',{variant:'primary',icon:'plus'}) : ''})+
       (term ? '<p class="qk-query">Search term from analytics <strong>'+h(term)+'</strong></p>' : '')+feedback+
-      (guidance||'<p class="muted small qk-note">'+note+'</p>')+'<div class="panel"><div class="table-scroll" role="region" aria-label="Quikr request routing" tabindex="0">'+
+      (guidance||'<p class="muted small qk-note">'+note+'</p>')+requestTable(rows);
+  }
+  function requestTable(rows){
+    return '<div class="panel"><div class="table-scroll" role="region" aria-label="Quikr request routing" tabindex="0">'+
       '<table class="data-table qk-list" aria-label="Request configurations">'+
       '<thead><tr>'+H.columnHeaders([
         ['User Intent','What the customer wants to do in Quikr.'],
@@ -368,6 +372,14 @@
       ])+'</tr></thead>'+
       rows+'</table></div></div>';
   }
+  H.quikrProductTable=(product,canChoose)=>{
+    const action=canChoose?H.button('Edit','sb-edit'):H.link('Products','/brand/resources/products');
+    return requestTable('<tbody aria-label="Find products"><tr><th scope="row">Find products</th>'+
+      '<td class="qk-destination-name">'+h(product?.title||'Not configured')+'</td>'+
+      '<td class="muted">No keywords configured</td><td><div class="qk-destination">'+
+      (product?'<span class="qk-url">'+h(product.url)+'</span>':'')+
+      '<div class="qk-chips">'+H.amazonEnvironment.badge+'</div></div></td><td class="qk-edit">'+action+'</td></tr></tbody>');
+  };
   H.page(route,page);
   H.action('qk-preview',()=>H.openComponentPreview('quikr','Quikr preview'));
 
@@ -422,9 +434,9 @@
   }
 
   H.afterRender(()=>{
-    if(H.ctx.path!==route) {
+    if(H.ctx.path!==route||H.amazonEnvironment?.active()) {
       liveState=undefined;
-      if(draft) closeEditor();
+      if(draft&&H.ctx.path!==route) closeEditor();
       return;
     }
     if(live) {
@@ -478,6 +490,11 @@
       (errorId ? '<p id="'+errorId+'" class="res-error" role="alert" hidden></p>' : '');
   }
 
+  H.sandboxQuikr=(samples,selected,onPick)=>{
+    if(draft || !samples.length)return;
+    const product=samples.find(row=>row.id===selected)||samples[0];
+    openEditor({id:'sandbox',kind:'products',name:product.title,url:product.url,keywords:[],samples,onPick});
+  };
   function openEditor(item) {
     const custom=item.kind==='custom';
     const rewards=item.kind==='toki';
@@ -518,6 +535,21 @@
       '<footer class="overlay-foot">'+button('Cancel','qk-close')+
       '<button type="submit" class="btn primary">'+(requestEditor?'Save':'Confirm')+'</button></footer></form>';
     draft.form=editor.querySelector('form');
+    if(item.samples){
+      const form=draft.form;
+      editor.querySelector('.qk-capability dd').insertAdjacentHTML('beforeend',' '+H.amazonEnvironment.badge);
+      form.querySelector('.qk-keyword-field').remove();
+      form.querySelector('.qk-destination-fields').insertAdjacentHTML('beforebegin',
+        '<label class="field"><span>Product</span><select name="sample">'+item.samples.map(row=>
+          '<option value="'+h(row.id)+'"'+(row.url===item.url?' selected':'')+'>'+h(row.title)+'</option>').join('')+'</select></label>');
+      form.querySelector('[type=submit]').textContent='Save preview';
+      form.elements.sample.addEventListener('change',()=>{
+        const row=item.samples.find(r=>r.id===form.elements.sample.value);
+        form.elements.namedItem('name').value=row.title;
+        form.elements.url.value=row.url;
+        updateSave();
+      });
+    }
     draft.keywordStatus=editor.querySelector('[data-qk-keyword-status]');
     editor.addEventListener('cancel',event=>{event.preventDefault(); requestClose();});
     editor.addEventListener('click',event=>{
@@ -539,10 +571,11 @@
     });
     draft.form.addEventListener('submit',event=>{event.preventDefault(); void saveDraft();});
     if(checkDelivery) field('url').addEventListener('blur',()=>{if(draft && !draft.saving) validateLink(true);});
-    if(!rewards){
+    if(!rewards && !item.samples){
       renderKeywords();
       updateControls();
     }
+    if(item.samples)updateControls();
     updateSave();
     editor.showModal();
     if(checkDelivery && item.url) {
@@ -650,7 +683,7 @@
     field('name').readOnly=Boolean(item.intent) || mode==='default';
     field('url').readOnly=mode==='default';
     let controls='';
-    if(item.kind==='custom') return;
+    if(item.kind==='custom'||item.samples) return;
     if(item.defaultUrl) {
       controls=mode==='default' ? button('Override','qk-override',{variant:'ghost'}) :
         button(item.override ? 'Reset to default' : 'Use Hommio Default','qk-reset',{variant:'ghost'});
@@ -673,6 +706,10 @@
   }
 
   function updateSave() {
+    if(draft.item.samples){
+      draft.form.querySelector('[data-qk-save-scope]').textContent='Local preview only. No Quikr settings will be published.';
+      return;
+    }
     const change=changes();
     draft.form.querySelector('[type=submit]').disabled=Boolean(draft.saving) || !change.dirty || isBlockedLink(change.raw);
     const scope=draft.form.querySelector('[data-qk-save-scope]');
@@ -791,6 +828,12 @@
   }
 
   async function saveDraft() {
+    if(draft?.item.samples){
+      const {item,form}=draft;
+      const id=form.elements.sample.value;
+      closeEditor();
+      return item.onPick(id);
+    }
     if(draft.saving || !changes().dirty || isBlockedLink(changes().raw)) return;
     if(changes().pending && !addKeyword()) return;
     const active=draft, {item,context:ctx,mode,form}=active;

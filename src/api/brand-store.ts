@@ -240,6 +240,7 @@ interface ProductCatalogRow {
   shopify_sku?: string | null;
   quikr_source?: string | null;
   catalog_saved_at?: string | null;
+  amazon_offers?: unknown[] | null;
   amazon_marketplace?: string | null;
   amazon_seller_id?: string | null;
 }
@@ -309,6 +310,7 @@ export async function readProducts(customerId: number, channel?: Channel, catalo
         shop: row.edit_shop ?? null, binding: row.edit_binding ?? null } }),
       ...(catalogMetadata && { sku: row.shopify_sku ?? null, updated: row.catalog_saved_at ?? null }),
       ...(catalogMetadata && row.channel === "amazon" && {
+        ...(Array.isArray(row.amazon_offers) && { offers: row.amazon_offers }),
         marketplace: row.amazon_marketplace ?? null, sellerId: row.amazon_seller_id ?? null,
       }),
     }];

@@ -177,6 +177,44 @@ test('An initial failure is visible, retry recovers and a channel change replace
   assert.doesNotMatch(file.text,/Rewards|First tap/);
 });
 
+test('Amazon Overview pairs attributed sales and purchases without a Business section',async t=>{
+  const {page,state,go,download}=await workspace(t,'amazon');
+  state.extra={partialReports:0,reports:[{source:'amazon_attribution',start:'2026-11-01',end:'2026-11-01',currency:'USD',revenue:89.97,orders:3}]};
+  await page.setViewportSize({width:987,height:882});
+  await go();
+  const overview=page.getByRole('region',{name:'Overview',exact:true});
+  const purchases=page.locator('[data-analyse-metric="amazon_orders"] strong').getByText('3',{exact:true});
+  const direct=await paint(purchases);
+  assert.equal(await page.getByRole('region',{name:'Business',exact:true}).count(),0);
+  assert.equal(await overview.locator('[data-analyse-metric="cumulative_revenue"] + [data-analyse-metric="amazon_orders"]').count(),1);
+  assert.equal(await page.locator('[data-analyse-metric="amazon_orders"]').count(),1);
+  assert.match(await overview.innerText(),/89\.97/);
+  assert.match(await overview.innerText(),/Amazon Attribution · reported days only/);
+  const {text}=await download();
+  assert.match(text,/"Overview","","","Attributed purchases","3"/);
+  const nav=page.getByRole('navigation',{name:'Main navigation'});
+  await nav.getByRole('link',{name:'Products',exact:true}).click();
+  await page.getByRole('heading',{name:'Products',exact:true}).waitFor();
+  await page.evaluate(()=>document.addEventListener('click',event=>{window.qaStart=event.timeStamp;},{once:true,capture:true}));
+  await nav.getByRole('link',{name:'Analytics',exact:true}).click();
+  const sidebar=await paint(purchases)-await page.evaluate(()=>window.qaStart);
+  t.diagnostic('Amazon purchases direct/sidebar ms '+direct+'/'+sidebar);
+  assert.ok(direct<1000&&sidebar>=0&&sidebar<1000);
+  for(const [width,zoom] of [[987,1],[820,1],[1366,1.25],[1440,1],[1920,1]]){
+    await page.setViewportSize({width,height:882});
+    await page.evaluate(z=>document.body.style.zoom=z,zoom);
+    assert.ok(await overview.evaluate(el=>{
+      const sales=el.querySelector('[data-analyse-metric="cumulative_revenue"]').getBoundingClientRect();
+      const orders=el.querySelector('[data-analyse-metric="amazon_orders"]').getBoundingClientRect();
+      return sales.top===orders.top && sales.right<orders.left && Math.abs(el.getBoundingClientRect().right-orders.right)<1;
+    }),'Sales and purchases should share a row at '+width+'px');
+    assert.ok(await purchases.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return r.top>=0 && r.bottom<=innerHeight && r.width>0 && document.documentElement.scrollWidth<=innerWidth;
+    }),width+'px at '+zoom);
+  }
+});
+
 test('Both channel catalogs retain missing data, distinguish report errors and export a true zero',async t=>{
   const {page,state,go,button,active,download}=await workspace(t);
   const {catalogFor,layoutBoards}=await import('../../../src/dashboard/lib/metric-library.js');
@@ -196,7 +234,14 @@ test('Both channel catalogs retain missing data, distinguish report errors and e
     assert.deepEqual(await page.locator('[data-analyse-metric]').evaluateAll(nodes=>nodes.map(node=>node.dataset.analyseMetric)),expected);
     await page.getByText('Overlapping report periods',{exact:true}).waitFor();
     const file=await download();
-    assert.ok(file.text.includes('"Active Household","0"'));
+    if(channel==='amazon'){
+      assert.ok(file.text.includes('"Overview","","","Active cards","0"'));
+      assert.ok(!file.text.includes('"Active Household"'));
+      assert.ok(file.text.includes('"Overview","","","Attributed purchases","","No purchase report"'));
+    }else{
+      assert.ok(file.text.includes('"Active Household","0"'));
+      assert.ok(!file.text.includes('"Attributed purchases"'));
+    }
     assert.ok(file.text.includes('Overlapping report periods'));
     assert.ok(file.text.includes('Community is off'));
     state.extra.products=[];

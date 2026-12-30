@@ -12,6 +12,16 @@
 .in-metric-board>h2{margin:0;color:var(--ink);font-size:var(--text-h3);font-weight:650}
 .in-metric-grid,.in-analytics-panels{display:grid;gap:var(--space-3);grid-template-columns:minmax(0,1fr)}
 .in-metric-grid:has(> :nth-child(2)){grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+/* Keep the two Amazon attribution totals together when five cards cannot fit. */
+.in-metric-board:has(.in-overview-grid > [data-analyse-metric="amazon_orders"]){container:amazon-overview / inline-size}
+@container amazon-overview (width < 684px){
+  .in-overview-grid > [data-analyse-metric="amazon_visiting_cards"]{grid-column:1/-1}
+}
+@container amazon-overview (684px <= width < 1148px){
+  .in-metric-grid.in-overview-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .in-overview-grid > .in-metric-card{grid-column:span 2}
+  .in-overview-grid > :is([data-analyse-metric="cumulative_revenue"],[data-analyse-metric="amazon_orders"]){grid-column:span 3}
+}
 .in-analytics-panels:has(> :nth-child(2)){grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}
 .in-metric-card,.community-analytics :is(.community-metrics article,.community-surface){
   min-width:0;padding:var(--space-4);background:var(--surface);
@@ -326,3 +336,44 @@ form.in-member-row { align-items: flex-end; }
 .in-report-info,.in-report .in-load-error{margin:0;padding:var(--space-3) var(--space-4);border-radius:8px;font-size:var(--text-small)}
 .in-report-info{background:var(--info-background,#eff6ff)}
 .in-report .in-load-error{background:var(--danger-background,#fff1f0)}
+
+/* Keep catalog status and actions with the seller they apply to. */
+.amz-account{margin:0;padding:0;border:0;min-width:0}
+.amz-account + .amz-account,.amz-brand{border-top:1px solid var(--border,#e6e6e6);padding-top:var(--space-4)}
+.amz-account legend{font-size:var(--text-small);color:var(--muted);padding:0;margin-bottom:8px}
+.amz-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:14px 18px}
+.amz-fields :is(label,input){min-width:0;max-width:100%}
+.amz-connection,.amz-status{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.amz-connection{justify-content:space-between}
+.amz-connection [role=alert]{flex-basis:100%}
+.amz-status{font-size:var(--text-small)}
+.amz-status small{flex-basis:100%}
+[data-native-setting=amazon] :is([data-setting-message],[data-setting-error]):empty{display:none}
+
+/* Amazon Ads shares the account, report sync and file import rows across environments. */
+.in-ads{container-type:inline-size}
+.in-ads .panel-head a{display:inline-flex;align-items:center;gap:var(--space-1);color:var(--primary);font-weight:600;font-size:var(--text-small)}
+.in-ads .panel-head a:hover{text-decoration:underline;text-underline-offset:3px}
+.in-ads .ads-body{padding:0 var(--space-4);min-width:0}
+.in-ads .ads-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:12px 14px;align-items:center;padding-block:var(--space-5);border-top:1px solid var(--border-subtle)}
+.in-ads .ads-icon{width:36px;height:36px;border-radius:var(--radius-md);align-self:start;display:grid;place-items:center;background:var(--surface-secondary);color:var(--text-secondary)}
+.in-ads .ads-copy{display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
+.in-ads .ads-title,.in-ads .ads-identity{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2);min-width:0}
+.in-ads .ads-title h3{font-weight:600;font-size:var(--text-h3);line-height:1.35;margin:0}
+.in-ads .ads-copy :is(p,.ads-identity),.in-ads .ads-disconnect p{color:var(--muted);font-size:var(--text-small);line-height:1.5}
+.in-ads .ads-identity select{width:auto;field-sizing:content;min-width:0;max-width:100%;min-height:28px;height:auto;font-weight:500;font-size:var(--text-small);color:var(--ink);border:0;box-shadow:none;border-radius:var(--radius-xs);background-color:transparent;background-position:right 3px center;padding:2px 24px 2px 0;text-overflow:ellipsis;cursor:pointer}
+.in-ads .ads-identity select:hover{background-color:var(--surface-secondary)}
+.in-ads .ads-identity select:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.in-ads .ads-row>.btn{justify-self:end}
+.in-ads .ads-row>.ui-notice,.in-ads .ads-disconnect{grid-column:2/-1}
+.in-ads .ads-disconnect{background:var(--warning-background);padding:var(--space-4);border-radius:var(--radius-md)}
+.in-ads .ads-disconnect p{margin-block:var(--space-2) var(--space-3);color:var(--ink)}
+.in-ads .ads-disconnect .in-provider-buttons{justify-content:flex-end}
+.in-ads [data-ads-result],.in-ads [data-ads-sources]>.ui-notice{margin-bottom:var(--space-4)}
+.in-ads .ui-notice{overflow-wrap:anywhere;font-size:var(--text-small)}
+@container (max-width:530px){
+  .in-ads .ads-row{grid-template-columns:30px minmax(0,1fr);gap:10px}
+  .in-ads .ads-icon{width:30px;height:30px;border-radius:var(--radius-sm)}
+  .in-ads .ads-row>.btn{grid-column:2;justify-self:start}
+  .in-ads .ads-row>.ui-notice,.in-ads .ads-disconnect{grid-column:1/-1}
+}

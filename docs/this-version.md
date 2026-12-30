@@ -3049,3 +3049,104 @@ AM03 两仓本机实卡闭环已验证。浏览器新增四份回答，Amazon �
 ### 2026-12-29 AM04 Amazon Analytics P0（可开发）
 仅 Amazon 实卡。Analytics 读取当期真实答卷，按提交去重、按题汇总。Quikr 统计已完成搜索、热门词、命中、未命中与可核对的结果跳转，不计预探、失败和快捷按钮。Tool usage 统计清单、Quikr、社区、问卷使用和清单新增、完成。为 836 的测试商品准备带 QA 标识的社区测试内容，实测曝光、原内容及商品点击，核对数据库、页面和 DTC 快照。不对外发布评价，不模拟 Amazon 归因。首屏字段为真实提交总量、搜索量、工具次数及社区互动，直达和切入各一秒。
 AM04 Amazon Analytics P0 本机实卡功能验收通过。历史与新增问卷、Quikr、工具、社区均与数据库一致。真实卖家及归因报告仍待接入。Analytics 直达有一次超过一秒，详见变更记录。
+
+### 2026-12-29 AM05 Amazon SP-API 静态沙盒（可开发）
+
+开发者在本机 4180 /dev/amazon-sandbox 输入独立沙盒 LWA 和刷新令牌，手动读取官方美国站 Catalog Items 样例，查看 ASIN、标题、品牌和分类。仅开发环境、回环同源提交，凭证仅限单次请求。不得写生产授权、商品、统计或 DTC。测试固定沙盒目标、鉴权失败脱敏、异常数据拒绝、真实沙盒返回和原商品回归。此工具没有预存业务数据或侧栏入口。
+
+AM05 本机实际调用通过，返回 SAMSUNG B07N4M94X4。仅验证静态商品详情，不含生产授权和归因。
+
+### 2026-12-29 AM06 Amazon Sandbox 商品导入（可开发）
+在 4180 的 Amazon 渠道，品牌管理员通过 Integrations 连接官方静态沙盒，在 Products 独立区同步美国示例，查看 ASIN、图、标题、品牌、分类和更新时间。重复同步更新同一条，失败保留旧商品并可重试。Banner 和 Quikr 可独立选择、预览，不可投放。扩展 AM05 的单次读取，新增流程凭证仅在本机进程内短期保留，可断开。样例及预览选择存本机专用 SQLite，按品牌、用户隔离；不读写正式商品、生产凭证和 DTC。验收拒绝未授权与异源，实测新增/更新/失败重试、刷新、选择与 DTC 对照。首屏看沙盒连接状态或 ASIN，直达和切入各 1 秒。
+
+AM06 已在 4180 实测完成。官方样例 1 条，重复导入、失败重试与两处独立预览通过，正式两渠道商品摘要不变。预览不发布。详见功能变更记录。
+
+### 2026-12-29 AM07 Amazon 批量导入与编辑器演练（可开发）
+扩展 AM06。保留官方单件，另提供 48 条本机 Listings 模拟记录，正式及测试共用请求解析、分页、品牌与可售筛选、去重、保存 RPC 及 Products 表格/详情/搜索/翻页。用隔离 PostgreSQL 执行原迁移的保存函数，验证新增、重复、更新、下架、复售、授权拒绝、超时、缺图与失败不覆盖。可重置自己的本机批次。Banner Creative 和 Quikr 编辑器用隔离草稿选择可售商品，不向正式环境提交。直达和切入在 1 秒内显示保存的 ASIN 或选择，原正式商品和 DTC 摘要保持不变。无真实店铺授权时保留线上验收。
+
+AM07 本机已验。48 条模拟记录经三页、三批，45 件可售；更新下架后 44，复售回 45。隔离库执行正式保存函数，编辑器仅预览。官方单件复测通过。线上卖家与生产写入待验。回归中的 DTC 图片生成旧断言见变更记录。
+
+### 2026-12-29 AM08 正常 Create Banner 选择沙盒商品（可开发）
+4180 本机 Amazon 管理员在正常新建手动 Banner 的 Creative → Product 保留正式选项，追加 AM07 同品牌同用户的可售测试分组。首屏字段为 Product 的首个可选商品和沙盒数量，直达/切入各 1 秒。选中后当前创建固定为本地演练，允许裁图、无图上传、保存本地草稿、Review、确认模拟发布。阻止向正式接口保存、上传及发布测试内容，重新创建才退出演练。DTC、已有 Banner、默认 Banner、正式数据不变。实测双渠道快照、45 件、缺图、切换和发布隔离。
+
+AM08 本机正常向导已验，10 件原目录与 45 件沙盒分组共用 Product 下拉框。选中沙盒后仅保存在本标签，刷新需重新确认受众。8 项测试通过，正式两渠道 Banner 及商品摘要不变。
+
+### 2026-12-29 AM09 Amazon 环境切换（可开发）
+按用户要求取代 AM06–08 分散测试区和混合商品选择。仅本地授权 Amazon 在 Integrations → Amazon 选择 Production（默认）或 Sandbox，按账号和品牌保存。沙盒配置集中管理批量模拟和官方样例。顶部仅小标识，Products 看商品标题、Banner 看本地草稿和独立商品选择、Quikr 看本地目的地，均移除蓝色测试区。验证配置当前环境及各字段直达与切换一秒可见、桌面布局、刷新与环境隔离、模拟发布无正式写入，DTC 不变。
+
+### 2026-12-29 AM10 Amazon 沙盒复用原生配置表单（可开发）
+按用户要求替代 AM09 沙盒隐藏卖家表单的行为。在 Amazon 设置用原有输入框预填品牌、Logo、归因状态、美国站点、卖家、店铺和授权资料。模拟源用虚构凭证在本地验证，官方样例不回显真实密钥。配置按用户、品牌、来源隔离，直达与切入以 Seller ID 一秒可见验收，验证保存刷新、授权、切回正式和 DTC 隔离。
+
+### 2026-12-29 AM11 Amazon Products 定时同步、价格和库存（可开发）
+
+品牌运营在 Products 点开 ASIN 查看最近同步时间、各可售 SKU 本站 B2C 价格与币种、按配送渠道的数量。Listings offers / fulfillmentAvailability 可取，自配送保留零，Amazon 配送缺量用 FBA Inventory 的 fulfillableQuantity 补足，缺权限或缺值显示未知。沿用可售及品牌过滤，下架清空报价。正式常驻后端对已授权活跃账号默认每 15 分钟自动拉取，保留手动同步，失败保留上次目录。沙盒隔离演练。验证多 SKU、零和未知、更新下架、失败保护、定时互斥和桌面详情操作。首屏 ASIN 直达和切入各 1 秒。正式凭证与线上迁移待验。
+
+AM11 本机 38 项定向测试通过。Chrome 受控非空 ASIN 直达 119ms、切入 98ms。详情验证价格及零库存。定时器使用模拟时钟，隔离库验证领取与目录写入。生产迁移、实际卖家及 FBA 授权待验。
+
+### 2026-12-29 AM12 Amazon Attribution 手动报告和 API 同步（可开发）
+
+Amazon 品牌管理员从 Integrations → Amazon 导入单站点、单个 HOMMIO 活动的每日广告组 CSV，或配置独立 Amazon Ads 授权（已取得的 LWA refresh token、Profile），验证后立即同步，允许手动重试和停用。生产每 6 小时回查最近 30 天。Analytics 按选择期间显示推广商品销售额和购买次数，不推断个人订单。首屏查看已保存卖家 ID、Analytics 归因销售额，直达和切入各 1 秒。保留原目录、Tracking 与 DTC 行为。沙盒用隔离数据库和模拟分页，禁止模拟写正式库。
+
+可执行性核对 [Amazon Ads](https://advertising.amazon.com/API/docs/en-us/guides/amazon-attribution/how-to) PERFORMANCE / ADGROUP，attributedSales14d 和 attributedPurchases14d。按品牌、站点、活动、日替换完整组明细，缺失日期不补零。拒绝重复行、非法值、重叠历史与混币同日，失败保留成功结果。验证跨来源重导、翻页失败、权限、定时调度、数据库与 Analytics 读回、桌面操作。真实 API 与生产迁移待验。
+
+2026-12-30 AM12 补充（可开发）：同一模板支持单表 XLSX 和 UTF-8 CSV，提供模拟样表，测试两份文件金额及购买次数一致。
+
+2026-12-30 AM12 本地验收。npm run typecheck、git diff --check 通过，npm test -- tests/dashboard/{amazon-attribution,amazon-attribution-sync,live-analytics,amazon-channel,amazon-sandbox,amazon-sandbox-import}.test.ts 61/61。node --import tsx --test tests/dashboard/amazon-attribution.check.cjs 2/2。4180 Chrome 受控账号、模拟 Ads 与隔离 PostgreSQL，Settings Seller ID 直达/切入 147/99ms，Analytics 销售额 108/71ms，CSV 导入 USD 12.34 / 2，模拟 API 替换为 89.97 / 3，Excel 5 行 2 天。820/1366/1920 及 CSS 125% 操作无横溢。正式设置模拟连接、重试、断开通过。未部署，真实授权、报告原件与线上对账待验。旧看板断言冲突见变更记录。
+
+### 2026-12-30 AM13 Amazon Ads 授权简化（可开发）
+
+品牌管理员在 Integrations → Amazon 授权 HOMMIO 读取 Ads 归因。沿用 AM12 面板及授权凭据兼容入口，配置好平台 Ads 应用时优先 Amazon 官方登录，返回选择有权限的站点账户及近 30 日活动，确认后首次导入并沿用 6 小时自动同步。无活动可填准确 ID，客户自有 Ads 凭据支持自动发现账户，无需填写 Profile ID。保留手动导入、原 SP-API 和沙盒隔离。Seller ID 为首屏目标，桌面直接打开和页面切入 1 秒内可见。
+可执行性核对 Amazon Ads authorization-grants。HTTPS 回调、PKCE、限时一次性 state 与当前品牌、管理员及浏览器绑定，凭据只存服务端。验证取消、过期、跨租户、账户发现、活动过滤、同步、断开及未配置回退，真实授权待平台应用获批。
+
+2026-12-30 AM13 本地验收。npm test -- tests/dashboard/{amazon-ads-consent,amazon-attribution-sync,amazon-attribution,live-analytics,amazon-channel}.test.ts 58/58，node --import tsx --test tests/dashboard/amazon-attribution.check.cjs 3/3，npm run typecheck、node --check insights.js、git diff --check 通过。4180 Chrome 模拟非空数据 Seller ID 直达/切入 379/98ms，Analytics 销售额 130/74ms。受控 Amazon 授权与模拟 Vault，尚未部署迁移、配置 HOMMIO 的 Ads 应用或实测真实账户。上线要求见 hommio-schema.md AM13。
+
+### 2026-12-30 AM14 Amazon Attribution 自动获取和应用（可开发）
+
+取代 AM13 默认要求选择活动的步骤。Amazon 品牌管理员登录授权、确认卖家广告账户即可。服务端为对应 profile 获取匹配的非宏发布方模板，按品牌、站点、卖家、profile 生成稳定活动 ID，按入口分广告组，按落地页生成创意 ID。默认无需手填活动，保留 AM12 CSV/Excel 与 AM13 指定已有活动仅读报表。按 AM12 自动同步，零数据明确等待。只对同站点、同卖家的有效同步商品和已登记 Amazon Store 使用，保留 smid，排除下架、账户服务、评价、DTC 和个人标识，断开后停止自动标记。覆盖 Banner、For You、Quikr、Community、清单。
+可执行性核对 Amazon Attribution how-to 和 OpenAPI，使用 publishers、nonMacroTemplateTag、PERFORMANCE/ADGROUP。HOMMIO 发布方不存在或模板异常时不伪造 Tag，保留原配置并提示。模拟授权、账户确认、出站点击、转化、报告、数据库和 Analytics，验证重连、跨店、不同落地页、异常及断开。首屏卖家 ID 与归因金额直达、切换一秒，实网资格与成交待验。
+
+AM14 本地模拟通过，待实网验收。4180 Chrome 模拟非空数据，集成页 Seller ID 首次/切入 152/99 ms，Analytics 销售额 108/74 ms。五个入口模拟点击，三次购买 89.97 美元，重复导入不翻倍。授权、重连、首次空报告、六小时轮询、停用已用模拟服务验证。正式环境仍需部署迁移、配置平台 Ads 应用、确认非宏发布方和卖家资格、真实成交对账。
+
+### 2026-12-30 AM15 重新体验 Amazon 模拟授权与导入（可开发）
+在 AM10 模拟目录设置提供 Start fresh test，本标签页从 Not connected 和 0 件开始，保留预填资料。Verify and save 模拟授权成功后才能从 Products 同步 48 条得到 45 件。刷新保持、可重新开始或结束，隔离原有沙盒目录、Quikr 和授权，不影响官方样例、正式或 DTC。验收以卖家号、连接状态和商品数量为准。
+
+### 2026-12-30 AM16 Amazon 正式与沙盒使用相同业务流程（可开发）
+按用户 12 月 30 日截图意见取代 AM09 顶栏 Sandbox、AM10 双入口、AM12–14 独立模拟 Ads 按钮和 AM15 连接后到测试区 View products 再手动同步的步骤。品牌管理员在 Amazon 设置同一卖家行授权、同步、看结果，首次明确 Connect and sync 连续执行，失败可重试、已连接可直接 Sync products。单账号无需再选一次，多账号保留选择。Ads 复用账户确认和同步流程，不跳真实授权。环境、模拟来源、重测和故障条件仅作为辅助设置。Sandbox 标签跟随模拟卖家、商品、归因、Banner、Quikr 数据和操作，保留发布隔离。DTC、真实配置与已有测试目录不自动写入。直达/切换看卖家 ID、连接、商品标题和归因金额，Chrome 验证 0→45、刷新、隔离、失败恢复、窄桌面和缩放。
+
+AM16 本地流程验收通过，待正式卖家实网验证。4180 登录品牌的独立练习目录从 0 同步至 45 件，刷新后仍可在商品页、Banner 和 Quikr 中使用。Sandbox 只标在具体模拟数据或操作旁，环境选择和重测收在 Amazon 设置底部。服务测试 29 项、浏览器专项 17 项通过。正式 API 采用受控响应，未执行生产授权、真实导入或正式发布。页面计时与通用设置脚本的既有预览问题详见功能变更记录。
+
+### 2026-12-30 AM17 Amazon 商品首次导入由 Products 发起（可开发）
+
+按用户标注取代 AM16 卖家行直接同步、授权并同步的决定，收窄 AM11 定时同步首次启动条件。品牌管理员在 Amazon Seller Central 验证并保存授权或更换凭据，只看到连接状态、已有商品数、最近同步和 Go to Products 导航。进入 Products 不触发导入，点击 Sync products 才同步。单账号直接开始，多账号先选账号。首次失败保留授权，允许从 Products 重试。正式后台定时任务仅更新已有成功同步记录的品牌、卖家账号、卖家 ID 和站点，保留 15 分钟周期。沿用已有同步记录，无需迁移。模拟商品、正式数据、DTC 相互隔离，Amazon Ads 不变。
+验收覆盖模拟和正式接口夹具的授权、替换与空目录、超时重试、0→45、切换与刷新，记录设置卖家 ID 和 Products 首条 ASIN 首次及切入各 1 秒内可见。校验定时任务对新账号不导入、旧目录继续更新。覆盖小屏笔记本、窄窗口、常规、缩放和大屏桌面。
+
+AM17 本地验收通过。Chrome 覆盖授权和更换凭据不触发商品导入，Products 主动同步、失败重试、45 件目录及多卖家选择。4180 登录品牌实测 Go to Products 进入 45 件目录，设置卖家 ID 直达/切换 108/110 ms，Products 首条 ASIN 434/212 ms。正式卖家接口以受控数据验证，未连接实际卖家。详情见功能变更记录。
+
+### 2026-12-30 AM18 移除 Amazon 卖家行的商品页捷径（可开发）
+
+按用户截图删除 AM17 新增的 Go to Products。正式和模拟卖家行不再放商品链接，保留连接状态、商品数、最近同步和凭据操作。通过侧栏 Products 进入目录，仍由用户点击同步。验收看 Seller ID 和首条 ASIN，直达和切入各 1 秒内可见，检查窄窗口、缩放、常规与大屏桌面。
+AM18 本地验收通过。Chrome 三项专项测试通过，侧栏可进入 Products 手动同步。未改变数据读写。
+
+### 2026-12-30 AM19 Amazon Ads 按连接、同步和导入分组（可开发）
+
+用户确认 Amazon Ads 交互预览，调整 AM12–14、AM16 操作布局，保留既有 Ads 授权和归因口径。品牌管理员打开 Amazon 设置看 Ads 来源、连接状态、自动标记及最近成功时间。右上角 View Analytics，账号行随状态只显示 Connect Amazon Ads、Disconnect 或 Reconnect，断开就地确认、保留已存报告。来源选择内可切换卖家或活动及添加来源。同步行正常显示间隔和 Sync now，等待中禁止重复点击，一般错误可 Retry sync，明确失效改为重新授权。未连接仍能手动导入。单一 Import report 入口识别 CSV 或 XLSX，保留站点、活动、2 MB 限制、覆盖日期提醒和模板，结果按操作就近展示。
+仅改变 Amazon Ads 交互及识别确切凭据失效所需的安全提示。Sandbox、Production 共用布局，模拟标识放在关联数据旁，继续使用各自接口和已有权限。禁止对真实店铺进行测试写入，不改 DTC、商品同步、归因调度或库表结构。用 4180 Chrome 受控接口、内存报表库验证首次与切换可见 Ads 账号和时间各小于 1 秒，覆盖窄窗口、987px、常规桌面缩放及大屏，验证断开取消、重试、切换、文件格式、隔离和报表。
+
+AM19 本地验收通过。Amazon Ads 设置使用相同的操作分组。Sandbox 模拟授权和六小时间隔，手动同步和导入使用隔离报表库。Chrome 检查连接、同步、重连、导入、Analytics 和渠道隔离通过。来源及最近成功时间直达/切入在模拟环境为 81/161 ms，Production 受控接口为 128/71 ms。生产实网授权、实际报表和定时任务未在本轮执行。
+
+### 2026-12-30 AM20 Amazon Analytics 归因购买次数并入 Overview（可开发）
+
+按用户对 Business 的页面批注，调整 AM12 中 amazon_orders 的展示归属，沿用 12 月 3 日移除单独 Business 区的决定。Amazon 品牌运营在第一个 Overview 区域看到访问指标及相邻的 Amazon attributed sales 和 Attributed purchases，各一张。沿用 Overview 样式、原有值、缺报状态、说明及就近的 Sandbox 标识，导出的分组跟随页面。DTC、统计计算、接口和存储不变。4180 隔离非空报告验证归因购买次数直达、侧栏进入均在一秒内可见，检查小屏、截图宽度、缩放、常规和大屏桌面。
+AM20 补充验收。可容纳两列时销售额与购买次数同排，归因行铺满宽度。导出保留 AM01 的渠道差异，Amazon 以 Active cards、DTC 以 Active Household 表示对应的零值。
+
+AM20 本地验收通过。受控购买次数 3 直达/侧栏 154/65 ms，模拟数据和缺报布局均已验证。Chrome 3/3、专项测试 54/54 通过。生产账号非空报告未实测。
+
+### 2026-12-30 AM21 Amazon Sandbox 模拟发布完成后直接返回 Banner 列表（可开发）
+
+按用户对 Simulation complete 的批注，取代 AM08、AM16 模拟发布成功后的第二次弹窗。保留发布前确认和商品可用性校验，取消时留在 Review，校验或保存失败不跳转。成功保存到当前标签页后自动回到 Banners，列表展示本次名称和 Sandbox 标识。只调整模拟成功路径，不改变正式发布、DTC 及现有草稿存储。验收用非空 Banner 名称，确认返回和列表直达各 1 秒内可见，检查桌面窄窗及缩放。
+AM21 本地 Chrome 验收通过，模拟确认返回列表 64 ms，直达 79 ms。原有 Sandbox 草稿保留，正式数据及 DTC 未改动。
+
+### 2026-12-30 AM22 Amazon Sandbox 模拟发布状态（可开发）
+
+用户更正 AM21 的发布后状态。此前保存草稿与确认模拟发布保存的内容相同，已确认的 Banner 仍显示 Draft。沿用 AM21 的自动返回和标签页隔离。仅在校验成功并确认模拟发布后记录起止时刻，复用正式 Banner 的时间判断。开始前 Scheduled、生效期内 Active、结束后 Ended。返回列表、刷新、重新打开及状态筛选均按当前时间，在列表停留到边界也要更新。普通草稿、取消和无法确认发布的旧记录不能误标。调整排期须再次确认模拟发布才生效。用户明确指出已发布的 testBanner Amazon1 可用原内容在本标签页重新模拟以恢复状态，不改正式数据和 DTC。验收用非空名称和状态，列表直达与确认切入一秒内可见，覆盖窄窗和缩放。
+AM22 本地验收通过。原用户 Sandbox Banner 以原排期重新模拟后显示 Active，刷新保留。隔离 Chrome 覆盖 Scheduled → Active → Ended、未发布草稿、再次改稿和筛选，4/4 通过。名称与状态直达 95 ms、确认切入 48 ms。

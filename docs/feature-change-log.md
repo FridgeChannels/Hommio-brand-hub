@@ -7882,3 +7882,152 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - AM04 社区与区间。实点两入口，2 曝光、1 内容点击、1 关联商品点击，CTR 50%。昨天库存 1、互动和工具、问卷、搜索全零，切回本月正确恢复。测试商品链接不代表真实落地或买家评价。
 - AM04 回归纠错。live-analytics 11 项失败暴露问卷源失败影响整页。新增故障测试先红，改为局部不可用并保护 CSV；剩余查询次数 14/13，复用非空可见社区视图已有 enabled 条件，空列表保留设置检查。无前缀预览过滤新增测试先失败，复用实卡预览集合后通过。未动原测试。
 - AM04 4180/5173 结果。消费者端真实提交从 7 增至 8，3/3/2，工具 7 次，搜索 2 次、1 命中、1 无结果、1 关联点击。消费者 25 项 npm run test:quikr-intent，后台 npm test 定向 11 文件 93 项，双端 tsc --noEmit、node --check insights.js 与 git diff --check 通过。直达刷新到四模块数值 977/1212 ms，侧栏切入 779/720 ms，直达一秒目标不稳定。23 组 DTC 数量与摘要全部相同。未推送未部署。
+
+### 2026-12-29 AM05 Amazon 静态沙盒
+- 用户要求对接已创建的沙盒。核对原 SP-API 商品同步记录，保留正式同步行为。按官方 Catalog Items 2022-04-01 模型选 B07N4M94X4，本机临时验证，不写库。
+- 测试先红。npm test -- tests/dashboard/amazon-sandbox.test.ts 四项失败，缺少 readAmazonSandbox。
+- amazon-catalog.service.ts 复用 LWA 与商品字段转换。两个文件 7 项通过。本机开发入口实测实现前 404。
+- serve.mjs 和 amazon-sandbox.mjs 开发环境仅本机 4180。实测 GET 200、异源 POST 403、同源缺参数 400。浏览器中使用 heleitao shop 的 HOMMIO Brand Hub Sandbox，第一次离开令牌页面后未保留令牌，第二次生成后提交。Amazon 提示前一枚仍有效。未保存任何令牌至项目或数据库。
+- 浏览器实测 LWA 换取访问令牌及 sandbox.sellingpartnerapi-na.amazon.com 的 Catalog Items getCatalogItem 成功。返回 B07N4M94X4、SAMSUNG、QLED TVs、TELEVISION。手动外部请求含页面跳转约 4.1 秒，无预存数据和侧栏切换。npm run typecheck 通过。此结果只验证静态商品读取，未验证生产卖家同步或 Ads。
+
+### 2026-12-29 AM06 Amazon Sandbox 商品导入
+- 用户要求完成沙盒商品导入。复核 AM05 与原商品同步记录，4180 原 Amazon 商品 10 件，沙盒入口缺失。AM06 仅扩展本机独立测试，保留 AM05 单次工具和原正式流程。用 node:sqlite 隔离存储，预览不进入发布或分析。
+- 红测。amazon-sandbox-import.test.ts 因尚无导入模块失败。836 的 hommio_product 按 id 排序，Amazon/DTC 分别 10 条，SHA256 前缀 e21f0364、49f0f340。
+- 本机 SQLite 模块和两项回归通过。serve.mjs、sandbox-catalog.mjs、serve-static.ts 只给本地管理员接入，按登录人和品牌分区，写入要求同源 Amazon。凭证只在内存保留一小时。
+- sandbox-catalog.js 和 .css 接入 Integrations、Products、Banner、Quikr。浏览器在 4180 的 VOLTERRA Amazon 连接 HOMMIO Brand Hub Sandbox，新建一枚沙盒刷新令牌，真实 API 导入 1 条、再次同步更新 1 条，图片及 ASIN B07N4M94X4、品牌 SAMSUNG、分类 QLED TVs 可见。两处私有预览选择后重新直达保持。未做正式投放。
+- 拒绝测试。curl 未登录和异源均 403。另一标签切到 DTC 后旧 Amazon 页同步被拒，保留样例；切回 Amazon 点 Retry 成功更新。SQLite 复读 836 仅 1 条，banner 和 quikr 均 1，最后同步 09:13:14 UTC。DTC 页面无测试入口，836 原两渠道 hommio_product 各 10 行完整 SHA256 与开始一致。
+- 4180 浏览器从导航或点击至可见的墙钟毫秒（直达/切入）。Integrations Connected 116/240，Products ASIN 417/730，Banner ASIN 106/655，Quikr ASIN 101/231。Products 820/1366/1920 宽直达 477/536/385，未见页面横向溢出。未单测浏览器缩放。外部同步另计约 3 至 5 秒。npm test -- tests/dashboard/amazon-{catalog,channel,sandbox,sandbox-import}.test.ts tests/reorder/brand-resource-scope.test.ts 共 30 项通过，npm run typecheck、脚本语法和相关 git diff --check 通过。Node 22 提示 SQLite 实验特性。
+
+### 2026-12-29 AM07 批量沙盒导入
+- 用户要求补齐 AM06 的单件、独立卡片和预览限制。保留官方测试，另加模拟卖家响应。核对 20261203100259 迁移、amazon-catalog.service、resource-operations、magnets、quikr-destinations。正式 RPC 在本机 PGlite 执行，SQLite 保留分区快照。正式凭证、共享库和发布路径不接入。
+- 红测。npm test -- tests/dashboard/amazon-batch.test.ts 因尚无 sandbox-batch.mjs 失败。
+- runCatalogImport 共用正式 LWA、Listings、Catalog 和保存函数。sandbox-batch.mjs 在本机加载原 SQL 迁移，模拟 48 条三页，3 批详情写入 45 条。隔离 PostgreSQL 重复导入保留 ID，更新 44 条、下架 1 条，缺页/授权/超时保持快照。amazon-batch 与 amazon-catalog 共 4 项通过。
+- 页面改动。resource-operations.js 共用表格、详情和 H.filterList。magnets.js 在 Creative 使用隔离商品与独立保存事件，quikr-destinations.js 的 openEditor 只读填入目的地，提交分流到本机 pick。sandbox-catalog.js/mjs/css 负责场景和回执。
+- 浏览器真实操作。空态导入后 25+20，搜索 Rolled oats 命中 7 条，B0SB000007 缺图可开。Banner 选花生酱，Quikr 选布朗尼后确认链接。第二次下架布朗尼，Quikr 清除且剩 44 项。拒绝授权、第二页超时与详情缺失均保留上次数据，Retry 恢复。发现 987px 下 ASIN 折行且反馈在表格下方。
+- 9 文件回归 55/56。未改动的 banner-creative.test.ts:66 独立运行也失败。DTC 图像生成同时读 hommio_brand_setting，测试同一个查询 mock 多收到一次 customer_id。未绕过或修改断言。
+- 修正窄窗与反馈。sandbox-catalog.css 和 js 让 ASIN 保持完整，结果置于表格上方。实测 820/1366/1920px 表格容器可见宽度与实际内容分别为 508/800、967/967、1497/1497，无全页横向滚动。未独立测试系统缩放。4180 直达/切入毫秒，Products ASIN 716/639，Banner 已选 ASIN 95/684，Quikr 已选 ASIN 108/546（空选择首次切入的选品按钮）。重置后 0→45，6 个缺图，45 个不同 ID。开发重启后重新创建沙盒刷新令牌、连接并实调官方样例，仍为三星，未保存密钥。
+- 836 的正式 Amazon 与 DTC 商品各 10 条，完整 SHA256 均与开始一致。共用原 PostgreSQL 保存函数，未连接生产 SP-API 或写共享库。npm run typecheck、git diff --check、node --check 改动脚本通过。npm test -- tests/dashboard/amazon-{batch,catalog,channel,sandbox,sandbox-import}.test.ts tests/dashboard/{admin-quikr,quikr-shortcuts,quikr-model,campaign-publishing}.test.ts tests/reorder/brand-resource-scope.test.ts 61/61；另测 banner-creative 9/10，如上记录。真卖家授权、线上数据库写入与线上实际流量仍待验。
+
+### 2026-12-29 AM08 正常 Create Banner 选品
+- 用户要求在正常 Product 列表体验 45 件样品且不影响正式数据与 DTC。扩展 AM07 限于预览抽屉的行为。核对 magnets.js 图片上传、草稿、发布、受众保存和页面查询。浏览器操作正常向导至 Creative，原 10 项、沙盒 0，复现缺失。836 正式 hommio_campaign 两渠道各 5 条，Amazon/DTC 摘要前缀 7b7b1ec5/ed25b552。
+- 自动化先红。node --test tests/dashboard/amazon-create-banner.check.cjs 第 46 行确认已有商品可见但测试选项不存在。
+- magnets.js 通过 sandbox-catalog.js 按授权并行读取可售样例，前缀 ID 与正常目录分开，选中后本次新建固定沙盒。复用正常裁图、受众、Review，使用本标签页 sessionStorage 和本地完成回执。原隔离测试通过。4180 Creative 切入 519ms，55 项中 45 件样品，实测 Greek yogurt · 14 pack 预览 960×1280。追加缺图提示和切换防误发测试，原提示缺失导致第 50 行超时。
+- 新增 [Sandbox] optgroup、缺图上传说明、受众估算移除沙盒目的地，选中样品后关闭正式受众保存，改选正式商品也保持本地。node --test tests/dashboard/amazon-create-banner.check.cjs docs/design/brand-hub-v1.1/banner-creative.check.cjs 共 8/8，原有正式 Banner 流程、DTC 不加载样品、模拟不写正式 API 均通过。node --check magnets.js、sandbox-catalog.js 与 git diff --check 通过。
+- VOLTERRA 4180 实测正常 Create Banner，18 匹配，Audience 切入至 Product 两组 10+45 为 424ms。Dark chocolate · 14 pack 无图要求手动上传；Greek yogurt · 14 pack 裁图、本地草稿、Review、Simulate publish、Confirm simulation 均走通。刷新原有向导机制会回 Audience 重新估算，无独立直达 Product，Next 703ms 恢复同一选择。820/1366/1920px 商品选择控件均在窗口内，未单独测浏览器缩放。836 的 Amazon/DTC 正式 campaign 各 5、商品各 10，四组完整 SHA256 不变。未做真实发布。
+
+### 2026-12-29 AM09 Amazon 环境切换（可开发）
+按用户要求取代 AM06–08 分散测试区和混合商品选择。仅本地授权 Amazon 在 Integrations → Amazon 选择 Production（默认）或 Sandbox，按账号和品牌保存。沙盒配置集中管理批量模拟和官方样例。顶部仅小标识，Products 看商品标题、Banner 看本地草稿和独立商品选择、Quikr 看本地目的地，均移除蓝色测试区。验证配置当前环境及各字段直达与切换一秒可见、桌面布局、刷新与环境隔离、模拟发布无正式写入，DTC 不变。
+- AM09 更新 amazon-create-banner.check.cjs 分别验证沙盒、正式和 DTC。node --test 首次失败，顶部标识预期 1 实际 0。836 商品和活动两渠道各 10、5 条已取全字段摘要。
+- AM09 修改 sandbox-catalog.js/css、insights、resources、amazon-resources、magnets 和 quikr-destinations。按账号、品牌存储选择，切换重载，本地目录、草稿和 Quikr 独立，开发页防止正式 API 写入。新版 Create Banner 三场景测试通过。
+- 4180 VOLTERRA 实测 Environment 直达/切换 95/104ms，Production 切至 45 件 461ms。Products 首件 B0SB000001 435/203ms，搜索 B0SB000042 唯一命中。Quikr 保存 Dark chocolate · 14 pack 后刷新/切换 88/219ms，Banner 本地 VOLTERRA preview 刷新/切换 160/67ms，18 个匹配，Creative 499ms 显示 45 件。官方源仅 B07N4M94X4，Production 只见原 10 件。设置宽 820/1366/1920 无溢出。追加默认 Banner 直达测试失败，旧链接仍打开正式编辑器。
+- AM09 magnets.js 拦截默认 Banner 直达并移除旧预览分支。跨环境用例发现测试初始化在每次导航重写 batch，仅改为首次初始化，保留 Production 和空草稿断言。node --test tests/dashboard/amazon-create-banner.check.cjs docs/design/brand-hub-v1.1/banner-creative.check.cjs 8/8（含 Chrome 820/1366/1920 和 1366 下 CSS zoom 125%）。npm test -- tests/dashboard/amazon-{batch,sandbox,sandbox-import}.test.ts 7/7。六个 JS node --check 和 git diff --check 通过。836 两渠道商品、活动 SHA256 前后完全相同。沙盒仅覆盖商品、手动 Banner 和 Quikr 商品预览，其他业务页可读取正式数据，写入拦截限本地开发页面 fetch，未实发。
+
+### 2026-12-29 AM10 Amazon 沙盒复用原生配置表单（可开发）
+按用户要求替代 AM09 沙盒隐藏卖家表单的行为。在 Amazon 设置用原有输入框预填品牌、Logo、归因状态、美国站点、卖家、店铺和授权资料。模拟源用虚构凭证在本地验证，官方样例不回显真实密钥。配置按用户、品牌、来源隔离，直达与切入以 Seller ID 一秒可见验收，验证保存刷新、授权、切回正式和 DTC 隔离。
+- AM10 node --test --test-name-pattern="Sandbox uses" tests/dashboard/amazon-create-banner.check.cjs 首次失败，sellerId 原生输入框不存在。正式 836 的 reorder_brand_settings 0 行，reorder_selling_account 1 行，摘要 c60efda2。
+- AM10 settings-native.js 复用 showAmazon 和原授权弹窗，sandbox-catalog.js 按来源保存非敏感设置，模拟检查 demo 值，官方仅提交本地沙盒端点。insights.js 展示只读测试状态和归因示例，sandbox-brand.svg 提供本机占位图。新用例已通过。
+- AM10 Logo 初次读取 404，改放已有静态白名单 platform-icons/sandbox-brand.svg 后返回 200 image/svg+xml。4180 VOLTERRA 实测 Seller ID SBTEST01 直达 186ms、Settings 切入 178ms。原 Save Amazon setup、Connect SP-API、Verify and save 及刷新后 Simulated connection 均通过，仍显示 45 件。820/1366/1920 无页面横溢，Chrome 自动用例覆盖 CSS 125% 缩放。node --test tests/dashboard/amazon-create-banner.check.cjs 两项通过，追加缩放后重跑 Sandbox uses 通过。node --check 和 git diff --check 通过。正式两表记录数与 SHA256 均未变。未重新提交官方凭证，模拟卖家编辑不会更换固定样例来源。
+
+### 2026-12-29 AM11 Amazon Products
+- 用户要求自动同步、价格与库存。核对 AM07–10 和 Amazon Listings/FBA 模型，开发清单和本版范围增加 AM11，复用现有目录同步和隔离测试。
+- AM11 npm test -- tests/dashboard/amazon-stock.test.ts 首跑 2 项失败，报价未落库，调度函数不存在。
+- AM11 Chrome 首跑在 USD 12.99 超时。新增 amazon-offers.ts、目录服务定时扫描、SQL 迁移、sandbox-batch 模拟与 Products 详情。库存/目录/批处理 6 项通过。
+- AM11 4180 Chrome 受控账号和非空商品，首次回归 Seller ID 等待超时，重跑通过。node --test --test-name-pattern='Amazon setup' docs/design/brand-hub-v1.1/amazon-catalog.check.cjs 验证授权、手动同步、打开详情 USD 12.99 和 Available 0、关闭及切换。820/1366/1920，1366 CSS 125%，无页面或抽屉横溢。最终 ASIN 直达/切入 119/98ms，Settings 156/95ms。
+- npm test -- tests/dashboard/amazon-{batch,catalog,stock,sandbox,sandbox-import,channel}.test.ts tests/dashboard/admin-products-catalog.test.ts 38/38，含模拟时钟自动导入、跳过无凭据账号、数据库重复领取抑制、FBA 缺权限。npm run typecheck、git diff --check 通过。未部署迁移或调用真实卖家，官方静态单件无卖家报价。生产常驻进程启动时扫描后每 15 分钟触发，未做线上限流与大目录耗时验证。
+
+### 2026-12-29 AM12 Amazon Attribution
+- 用户要求手动报告、API 同步和模拟验证。核对 AM01/04、Tracking 只读约定及 Amazon Ads 官方接口。保留标签管理边界，新增报告操作，开发清单及本版范围记录口径。
+- AM12 首跑 npm test -- tests/dashboard/amazon-attribution.test.ts 失败，导入服务尚不存在。
+- 2026-12-30 AM12 Chrome 首次操作 Import CSV 不存在。已完成手动/API 共用事务与模拟分页，原 2 项测试通过。按官方 Excel 下载格式补充单表 XLSX 和样例。
+- 2026-12-30 AM12 样表首次 XLSX 失败。ExcelJS 对带命名空间前缀文件无法直接解析，增加展开大小限制、命名空间兼容和日期处理。outputs/amazon-attribution-am12 同一组 XLSX 与 CSV 已实际导入，12 月 28 日 149.95 / 4，29 日 89.97 / 3，合计 USD 239.92 / 7。样表为合成数据。
+- AM12 后端新增 admin-amazon-attribution、amazon-attribution 与 amazon-attribution-sync、SQL 和服务入口。模拟鉴权、Ads profile 校验、分页失败保护、调度领取、停用、同日混币回滚、跨品牌隔离通过。live-analytics.test.ts 从隔离 SQL 读出原表行交给受控 Supabase 传输层，生产看板处理两天得到 USD 99.98，DTC 报告为空。4180 无登录正式与本机端点返回 401、403。
+- AM12 insights.js、serve.mjs、sandbox-catalog.mjs、attribution-lab.mjs 支持实际文件导入和模拟同步。首次 Chrome 在沙盒错误地寻找正式操作菜单，核对实际入口为 Settings 后走通。另跑 analytics-range.check.cjs 与 amazon-create-banner.check.cjs 7/8。旧 Both channel catalogs 预期排除所有 Business 卡片，AM01 已展示 amazon_orders，替换为 HEAD 原 insights.js 复现相同失败。保留 AM01 和原断言，不删除购买次数。
+
+2026-12-30 AM12 本地验收。npm run typecheck、git diff --check 通过，npm test -- tests/dashboard/{amazon-attribution,amazon-attribution-sync,live-analytics,amazon-channel,amazon-sandbox,amazon-sandbox-import}.test.ts 61/61。node --import tsx --test tests/dashboard/amazon-attribution.check.cjs 2/2。4180 Chrome 受控账号、模拟 Ads 与隔离 PostgreSQL，Settings Seller ID 直达/切入 147/99ms，Analytics 销售额 108/71ms，CSV 导入 USD 12.34 / 2，模拟 API 替换为 89.97 / 3，Excel 5 行 2 天。820/1366/1920 及 CSS 125% 操作无横溢。正式设置模拟连接、重试、断开通过。未部署，真实授权、报告原件与线上对账待验。旧看板断言冲突见变更记录。
+
+### 2026-12-30 AM13 Integrations → Amazon Ads
+- 用户要让品牌最简接入真实 Ads。核对 AM12 确认原表单需手输 Profile、密钥和刷新令牌。开发清单、本版范围增加优先官方授权和凭据发现两种入口，传入已验证账户后复用 AM12。
+- AM13 测试先行。npm test -- tests/dashboard/amazon-ads-consent.test.ts 无法加载尚未实现的授权服务。
+- AM13 新增 amazon-ads-consent、授权回调与 SQL 票据。重复使用 AM12 读报表和账号校验。初版清理任务增加同步测试 RPC 调用，改为独立清理使停用自动报告后也能清理票据。隔离 PostgreSQL 夹具明确 public.mock_vault，实际迁移验证一次性、过期清理与匿名禁止。
+- AM13 Chrome 初次重启超时，重试缺 Sign in with Amazon。insights.js 加入登录、区域、回调、授权账户和近 30 日活动选择，保留直接验证和文件导入。修正模拟重定向绕过受控页面，以及账户与活动选择框无明确标签。测试无密钥登录、选择 Spring 后首次同步，客户提供三项凭据后 Find accounts，直接输入 Profile ID、重试、断开及沙盒导入。820/1366/1920px 和 CSS 125% 抽屉无横溢。
+
+2026-12-30 AM13 本地验收。npm test -- tests/dashboard/{amazon-ads-consent,amazon-attribution-sync,amazon-attribution,live-analytics,amazon-channel}.test.ts 58/58，node --import tsx --test tests/dashboard/amazon-attribution.check.cjs 3/3，npm run typecheck、node --check insights.js、git diff --check 通过。4180 Chrome 模拟非空数据 Seller ID 直达/切入 379/98ms，Analytics 销售额 130/74ms。受控 Amazon 授权与模拟 Vault，尚未部署迁移、配置 HOMMIO 的 Ads 应用或实测真实账户。上线要求见 hommio-schema.md AM13。
+
+### 2026-12-30 AM14 Amazon Attribution 自动获取和应用
+- 用户要求登录授权确认账户后系统全自动。核对 AM12/13、consumer-integration 与官方 API，替换手选活动默认值，保留手动报告和原静态配置兼容。规格已写回开发清单和本版范围。
+- AM14 npm test -- tests/dashboard/amazon-auto-tags.test.ts 首跑 3/3 失败，缺 automaticAttribution 和完整模拟流程。
+- AM14 浏览器用例 confirming only 首跑等待自动模式超时。amazon-ads-consent、amazon-attribution、amazon-attribution-sync、amazon-tag 与 20261230095500 迁移现已接通默认激活、模板校验、卖家匹配和停用。card-outbound 及各消费者入口按位置填入广告组。
+- attribution-lab.mjs 使用出站链接标识生成模拟分页报告，经 PGlite 和 Analytics 验收。insights.js 默认仅确认账户，保留原活动报表选项。浏览器 4/4 通过。扩大回归 150/152，内存切回 HEAD 的五个消费者模块后同样两项 Quikr 503。
+- AM14 tests/dashboard/amazon-ads-flow.test.ts 使用真实授权处理函数和模拟外部服务覆盖确认、空报表、重复授权、店铺出站、六小时轮询及断开。相关 15 个文件 128/128，另 quikr-shortcut-read 23/25，原模块同样失败。npm run typecheck、node --check insights.js 通过。Chrome 4180 模拟 Seller ID 直达/切换 152/99 ms，销售额 108/74 ms。开发清单、本版、库表与消费者契约已更新。尚未部署或取得正式 Ads 准入。
+
+### 2026-12-30 AM15 重新体验 Amazon 模拟授权与导入（可开发）
+在 AM10 模拟目录设置提供 Start fresh test，本标签页从 Not connected 和 0 件开始，保留预填资料。Verify and save 模拟授权成功后才能从 Products 同步 48 条得到 45 件。刷新保持、可重新开始或结束，隔离原有沙盒目录、Quikr 和授权，不影响官方样例、正式或 DTC。验收以卖家号、连接状态和商品数量为准。
+- AM15 node --import tsx --test --test-name-pattern="Fresh test" tests/dashboard/amazon-create-banner.check.cjs 红测，等待 Start fresh test 超时。原 Reset batch 仅清目录和 Quikr，不能重置模拟授权。
+- AM15 sandbox-catalog.js 和 sandbox-catalog.mjs 将演练配置放入 sessionStorage，目录使用独立 :replay 作用域。原有 SP-API 表单模拟验证成功后允许手动同步。Chrome 真实批量程序与内存 SQLite 通过，初次直达 179ms，切入 34ms。开发服务自动重载时曾超时；为普通 node --test 补上 TypeScript 模块加载。
+- AM15 node --test tests/dashboard/amazon-create-banner.check.cjs 3/3，node --check sandbox-catalog.js、sandbox-catalog.mjs 与 git diff --check 通过。Chrome 模拟账号直达商品数 111ms，切入授权入口 46ms；真实 createBatch、内存 SQLite 和 PGlite 导入后刷新 45 件，重开归零、结束恢复原样，820/1366（CSS 125%）/1920 无横溢。4180 服务热重载，Supabase 一度 522，重试 200，浏览器回到品牌登录页。未操作用户的已登录目录，实际账号仍待登录验证。
+
+### 2026-12-30 AM16 Amazon 正式与沙盒使用相同业务流程（可开发）
+按用户 12 月 30 日截图意见取代 AM09 顶栏 Sandbox、AM10 双入口、AM12–14 独立模拟 Ads 按钮和 AM15 连接后到测试区 View products 再手动同步的步骤。品牌管理员在 Amazon 设置同一卖家行授权、同步、看结果，首次明确 Connect and sync 连续执行，失败可重试、已连接可直接 Sync products。单账号无需再选一次，多账号保留选择。Ads 复用账户确认和同步流程，不跳真实授权。环境、模拟来源、重测和故障条件仅作为辅助设置。Sandbox 标签跟随模拟卖家、商品、归因、Banner、Quikr 数据和操作，保留发布隔离。DTC、真实配置与已有测试目录不自动写入。直达/切换看卖家 ID、连接、商品标题和归因金额，Chrome 验证 0→45、刷新、隔离、失败恢复、窄桌面和缩放。
+- AM16 先更新被取代交互的 Chrome 验收。node --import tsx --test --test-name-pattern="Fresh test|Amazon setup and Products|manual Create Banner|Sandbox uploads" 三份 check.cjs 4/4 红测，缺共用连接入口、卖家旁数据、归因角标，旧顶栏仍显示。
+- AM16 npm test -- tests/dashboard/amazon-catalog.test.ts -t "active Amazon catalog count" 失败，正式卖家来源未返回可售数量和最近同步时间。补充按品牌、Amazon 渠道、卖家、账号和站点只读计数，失败保留原授权读取。
+- AM16 settings-native、amazon-resources、resource-operations、insights、sandbox-catalog 和 amazon-catalog.service 复用卖家行与商品操作。24 个服务测试与 4 个 Chrome 用例通过，验证同步、单账号直达、多账号选择和不写正式数据。Ads 本地连接测试先失败 lab.sources is not a function。
+- AM16 Ads 账户确认、同步、断开及报表受控测试 5/5 + Chrome 4/4。模拟超时后原地重试通过，追加 Banner 和 Quikr 列表用例失败，原因是旧版独立简表缺少正常表头和行内标注。
+- AM16 Banner 和 Quikr 改复用业务列表，商品旁就地标注，模拟发布和预览保留隔离。两处测试夹具更正：卖家按钮精确匹配以区别同名前缀的 Ads；内存目录转发 pick 到真实 batch.pick，保留商品名断言。
+- AM16 在 4180 登录品牌独立练习中实测 0→45，卖家旁点数量进入目录。复核发现 Products 未连接引导仍用两套布局，正式商品详情缺少模拟目录已有的商品图，模拟授权状态也不应暗示已存真实密钥。补同一业务流程的空状态、图片与连接状态断言。
+- AM16 三个增补用例均先失败（详情图 0 张、模拟显示凭据已保存、空目录缺少标记）。amazon-resources 和 sandbox-catalog 复用卖家连接与首次同步引导，resource-operations 统一读取商品图，settings-native 将本地连接标为 Connected。
+- AM16 npm test 覆盖 amazon-catalog、admin-products-catalog、amazon-batch 和 amazon-attribution 共 29/29。node --test 的 amazon-create-banner 与 banner-creative 10/10，node --import tsx --test 的 amazon-attribution 4/4，amazon-catalog 的 Amazon setup and Products 1/1，amazon-brand-name 和 integration-cta 的 Amazon 专项 2/2。npm run typecheck 和 git diff --check 通过。超时后保留授权、单账号直达、多账号选择、Banner 模拟发布、Quikr 选品、Ads 归因、结束演练恢复原目录、DTC 隔离均有覆盖。正式外部调用未验。
+- AM16 4180 内置浏览器，登录品牌独立练习：Start fresh test 后 0 件，原卖家表单 Connect and sync 约 1029 ms 完成导入，数量链接打开 Products，第一件商品两个报价的库存分别为 0 和 8。Quikr 下拉有 45 项，保存 Blueberry protein bar 为本地预览，刷新仍可见。保留练习标签页的 Products。按页面首次打开或刷新/切换计时，Integrations 最近同步 120/188 ms、Amazon settings 的 45 件数量 89/209 ms、Products 首条 ASIN 685/202 ms、Quikr 已选商品 391/195 ms。浏览器交互计时包含工具开销，导入耗时单列。
+- AM16 4180 受控 Chrome 直达/切换，模拟非空 Seller ID 或连接 131/51 ms，正式接口夹具 Seller ID 175/86 ms、Products 首条 ASIN 114/98 ms，Banner 列表已保存名称和状态 137/87 ms，创意商品 227/32 ms，模拟 Ads 设置 167/181 ms、Analytics 归因销售额 119/75 ms。覆盖 820、1366（125%）和 1920 px 桌面。更新 hommio-schema 列明 count、syncedAt 和本地归因隔离。
+- AM16 额外运行 HUB_LIVE_ORIGIN=http://127.0.0.1:4180 node settings-native.check.cjs 在 DTC Brand identity 等待 Open preview 按钮超时。用 HEAD 对应前端资源替换本次变更后同样超时。该脚本整体未通过，未更改无关功能或跳过原断言。另独立执行其 Amazon 809 px 上传、添加、移除、保存片段通过，移除按钮 172 px，字段 260 px。
+
+### 2026-12-30 AM17 Amazon 商品首次导入由 Products 发起（可开发）
+
+按用户标注取代 AM16 卖家行直接同步、授权并同步的决定，收窄 AM11 定时同步首次启动条件。品牌管理员在 Amazon Seller Central 验证并保存授权或更换凭据，只看到连接状态、已有商品数、最近同步和 Go to Products 导航。进入 Products 不触发导入，点击 Sync products 才同步。单账号直接开始，多账号先选账号。首次失败保留授权，允许从 Products 重试。正式后台定时任务仅更新已有成功同步记录的品牌、卖家账号、卖家 ID 和站点，保留 15 分钟周期。沿用已有同步记录，无需迁移。模拟商品、正式数据、DTC 相互隔离，Amazon Ads 不变。
+验收覆盖模拟和正式接口夹具的授权、替换与空目录、超时重试、0→45、切换与刷新，记录设置卖家 ID 和 Products 首条 ASIN 首次及切入各 1 秒内可见。校验定时任务对新账号不导入、旧目录继续更新。覆盖小屏笔记本、窄窗口、常规、缩放和大屏桌面。
+- AM17 红测已确认。npm test -- tests/dashboard/amazon-catalog.test.ts -t 'first import to Products' 在模拟两轮定时任务时错误领取两次并写入两次。node --import tsx --test --test-name-pattern='Sandbox uses|Fresh test|Amazon setup and Products' 的三个 Chrome 场景均失败，旧按钮仍合并授权与同步。补充正式接口请求来源、替换凭据、模拟空目录和重试断言。
+- AM17 settings-native 只验证保存并重新读取连接。用 Go to Products 替代卖家行的同步按钮，数量改为普通状态，insights.css 移除旧数量链接样式。amazon-resources 负责提交同步，sandbox-catalog 限定 Products 路由。amazon-catalog.service 在尝试领取自动刷新任务前检查同一目录的成功记录。
+- AM17 npm test -- tests/dashboard/{amazon-catalog,amazon-stock,amazon-batch,admin-products-catalog,amazon-sandbox-import}.test.ts 31/31，通过模拟时钟验证新目录两轮均未触发首次导入，已有记录且取得租约的目录继续更新。npm run typecheck 和 git diff --check 通过。hommio-schema.md 已记录定时读取的既有目录记录和授权边界。
+- AM17 node --import tsx --test --test-name-pattern='Sandbox uses|Fresh test|Amazon setup and Products' docs/design/brand-hub-v1.1/amazon-catalog.check.cjs tests/dashboard/amazon-create-banner.check.cjs 3/3。两种授权和替换凭据均未同步，进入 Products 无写入，主动点击后才同步。独立模拟超时保留授权，重试从零得到 45 件，结束演练恢复原目录。Chrome 受控正式接口 Seller ID 直达/切换 366/94 ms、Products 首条 ASIN 162/98 ms。检查 820、987、1366（125%）、1920 px 下入口可达、无页面横溢。
+- AM17 登录品牌 4180 练习标签页实测。卖家行显示 Connected、45 active products、既有 Last sync 和 Go to Products。点击该链接进入 Products，确认 1–25 of 45 products 与 Sync products。卖家 ID 刷新/切入 108/110 ms，Products 首个 ASIN 刷新/切入 434/212 ms。用户既有目录未重置或重新导入。未做生产授权、部署、实网轮询或 DTC 写入。
+
+### 2026-12-30 AM18 移除 Amazon 卖家行的商品页捷径（可开发）
+
+按用户截图删除 AM17 新增的 Go to Products。正式和模拟卖家行不再放商品链接，保留连接状态、商品数、最近同步和凭据操作。通过侧栏 Products 进入目录，仍由用户点击同步。验收看 Seller ID 和首条 ASIN，直达和切入各 1 秒内可见，检查窄窗口、缩放、常规与大屏桌面。
+- AM18 更新 amazon-catalog.check.cjs 与 amazon-create-banner.check.cjs，改走侧栏并断言卖家行没有商品捷径。三项 Chrome 测试先全部失败，均检测到 1 个 Go to Products。
+- AM18 settings-native.js 仅移除已连接卖家行内的 Go to Products 链接，凭据入口、授权和同步逻辑保持不变。
+- AM18 4180 运行 node --import tsx --test --test-name-pattern="Sandbox uses|Fresh test|Amazon setup and Products" 的两个 check.cjs，Chrome 3/3 通过。验证初次连接、换凭据、已有商品均无该链接，侧栏进入 Products 后可同步，隔离目录重试导入 45 件。820、987、1366（125%）和 1920 px 下凭据操作及侧栏入口可见，无页面横溢。模拟状态直达/切入 140/49 ms，正式接口夹具 Seller ID 300/95 ms、首条 ASIN 162/71 ms。node --check settings-native.js 和 git diff --check 通过。未连接真实店铺。
+
+### 2026-12-30 AM19 Amazon Ads 按连接、同步和导入分组（可开发）
+
+用户确认 Amazon Ads 交互预览，调整 AM12–14、AM16 操作布局，保留既有 Ads 授权和归因口径。品牌管理员打开 Amazon 设置看 Ads 来源、连接状态、自动标记及最近成功时间。右上角 View Analytics，账号行随状态只显示 Connect Amazon Ads、Disconnect 或 Reconnect，断开就地确认、保留已存报告。来源选择内可切换卖家或活动及添加来源。同步行正常显示间隔和 Sync now，等待中禁止重复点击，一般错误可 Retry sync，明确失效改为重新授权。未连接仍能手动导入。单一 Import report 入口识别 CSV 或 XLSX，保留站点、活动、2 MB 限制、覆盖日期提醒和模板，结果按操作就近展示。
+仅改变 Amazon Ads 交互及识别确切凭据失效所需的安全提示。Sandbox、Production 共用布局，模拟标识放在关联数据旁，继续使用各自接口和已有权限。禁止对真实店铺进行测试写入，不改 DTC、商品同步、归因调度或库表结构。用 4180 Chrome 受控接口、内存报表库验证首次与切换可见 Ads 账号和时间各小于 1 秒，覆盖窄窗口、987px、常规桌面缩放及大屏，验证断开取消、重试、切换、文件格式、隔离和报表。
+- AM19 红测。amazon-attribution.check.cjs 五个 Chrome 用例中四个失败，未呈现分组状态、统一导入和来源切换，原登录流程通过。npm test -- tests/dashboard/amazon-attribution.test.ts -t 'revoked Ads' 失败，授权服务返回 invalid_grant 时仍是通用请求错误。保留既有文件、连接和报表校验。
+- AM19 insights.js、insights.css 增加共用三行操作、标题导航、来源选择、重新授权、就地断开确认与结果。合并文件选择，按扩展名分派到既有 CSV/XLSX 接口，保留覆盖提醒和文件大小校验。amazon-attribution.ts 为失效授权返回固定错误说明，不透传令牌响应。
+- AM19 首轮 Chrome 3/5，断开提示大小写和切换后旧提示残留已修复，两个失败用例复跑通过。在本地登录页核对未连接时的导入、模拟卖家和活动选择后取消，账号保持原状。补测断开重连，历史数据保留且恢复原 profile 和活动。新断言发现模拟行缺少同步间隔，通用 401 也被标为授权过期，两项先红。
+- AM19 insights.js 对齐六小时间隔，模拟环境就近说明。只有明确授权失效才显示重连，通用 401 允许重试。去除自动标记和断开后的重复提示。hommio-schema.md 记录状态解释，不涉及迁移。
+- AM19 4180 运行 node --import tsx --test tests/dashboard/amazon-attribution.check.cjs，Chrome 5/5 通过。820、987、1366（125%）和 1920 px 桌面验证账户、同步忙态、重试、过期、切换、新增入口、取消和确认断开、恢复源、统一导入、DTC 隔离。模拟账户和最近成功时间直达/切入 81/161 ms，Production 受控接口 128/71 ms。隔离 CSV 在 Analytics 显示 $12.34 和 2 次购买，同步后 $89.97 和 3 次购买，Excel 导入 5 行共 2 日。Analytics 销售额直达/切入 110/114 ms。
+- AM19 npm run typecheck、node --check docs/design/brand-hub-v1.1/insights.js、git diff --check 均通过。npm test -- tests/dashboard/{amazon-attribution,amazon-attribution-sync,amazon-ads-consent,amazon-ads-flow,amazon-auto-tags,amazon-channel,live-analytics}.test.ts 共 64/64 通过。AM18 同一组商品与授权 Chrome 回归 3/3 通过。未操作真实广告账户、正式报表或 DTC 数据。真实 Production 来源、性能与授权尚待实网验收。
+
+### 2026-12-30 AM20 Amazon Analytics 归因购买次数并入 Overview（可开发）
+
+按用户对 Business 的页面批注，调整 AM12 中 amazon_orders 的展示归属，沿用 12 月 3 日移除单独 Business 区的决定。Amazon 品牌运营在第一个 Overview 区域看到访问指标及相邻的 Amazon attributed sales 和 Attributed purchases，各一张。沿用 Overview 样式、原有值、缺报状态、说明及就近的 Sandbox 标识，导出的分组跟随页面。DTC、统计计算、接口和存储不变。4180 隔离非空报告验证归因购买次数直达、侧栏进入均在一秒内可见，检查小屏、截图宽度、缩放、常规和大屏桌面。
+- AM20 先在 analytics-range.check.cjs 和 amazon-attribution.check.cjs 写入受控报告与 Sandbox 的分组、顺序、导出及标识断言。4180 Chrome 运行 Amazon Overview pairs 和 Sandbox uploads，2/2 均因仍有一个 Business 区块失败。
+- AM20 两份 metric-library.js 把 Amazon 的访问卡排在归因销售前、归因购买紧随销售，insights.js 去掉 Business 例外。服务重载后分组和 Sandbox 断言 2/2 通过。实际浏览器看见四列宽度时购买卡独占下一行。补测同排与行末对齐在 987px 失败，准备仅为 Amazon Overview 配置宽度自适应。核对 AM01 发现旧 CSV 零值检查仍要求 Amazon 显示 DTC 家庭数，与既定活跃卡口径冲突。
+- AM20 insights.css 按 Amazon Overview 容器宽度排列，截图宽度时前三张访问卡同排，两个归因指标平分第二行，宽屏可五张同排。analytics-range.check.cjs 为 AM01 既定的导出规则分别核对 DTC 的 Active Household 与 Amazon 的 Active cards，检查相反渠道的字段不出现，并验证缺失报告不会误报为零。
+- AM20 4180 运行 node --import tsx --test --test-concurrency=1 --test-name-pattern='Amazon Overview pairs|Sandbox uploads|Both channel catalogs' docs/design/brand-hub-v1.1/analytics-range.check.cjs tests/dashboard/amazon-attribution.check.cjs，3/3 通过。受控非空 Amazon 购买次数 3 的直达/侧栏 154/65 ms，检查 820、987、1366（125%）、1440 和 1920 宽度。Sandbox 隔离测试导入、同步后分别显示 2 次和 3 次购买。内置浏览器新开本地 Sandbox 仅有缺报状态，实查两项同排、分别带标识，无 Business 区块。未改动正式或 DTC 数据，正式非空报告未实测。
+- AM20 npm test -- tests/dashboard/{metric-library,amazon-channel,live-analytics}.test.ts 54/54 通过。npm run typecheck、node --check 两个前端脚本、git diff --check 通过。
+
+### 2026-12-30 AM21 Amazon Sandbox 模拟发布完成后直接返回 Banner 列表（可开发）
+
+按用户对 Simulation complete 的批注，取代 AM08、AM16 模拟发布成功后的第二次弹窗。保留发布前确认和商品可用性校验，取消时留在 Review，校验或保存失败不跳转。成功保存到当前标签页后自动回到 Banners，列表展示本次名称和 Sandbox 标识。只调整模拟成功路径，不改变正式发布、DTC 及现有草稿存储。验收用非空 Banner 名称，确认返回和列表直达各 1 秒内可见，检查桌面窄窗及缩放。
+- AM21 tests/dashboard/amazon-create-banner.check.cjs 调整成功预期，保留手动直达与隔离检查，增加取消后再次确认、自动返回、无弹窗和列表首屏校验。node --test --test-name-pattern="manual Create Banner" tests/dashboard/amazon-create-banner.check.cjs 修改实现前等待列表超时，复现原流程停留在完成弹窗。
+- AM21 magnets.js 在模拟商品复核通过、当前标签存储成功后调用 H.go(campaignsPath)，复用路由关闭弹窗并返回列表，取消、失败与两渠道的正式发布路径保持原样。
+- AM21 本机 4180 Chrome 重跑 manual Create Banner 1/1 通过，包含模拟取消和再次确认、Amazon Production、DTC 及无正式写入检查。987px 下从确认到列表名称绘制 64 ms，列表直达 79 ms。820、1366（125%）、1920 桌面列表可见且页面无横溢。内置浏览器中原测试 Banner 刷新后仍在列表，保留 Sandbox 和 Draft。node --check docs/design/brand-hub-v1.1/magnets.js 和 git diff --check 通过。
+
+### 2026-12-30 AM22 Amazon Sandbox 模拟发布状态（可开发）
+
+用户更正 AM21 的发布后状态。此前保存草稿与确认模拟发布保存的内容相同，已确认的 Banner 仍显示 Draft。沿用 AM21 的自动返回和标签页隔离。仅在校验成功并确认模拟发布后记录起止时刻，复用正式 Banner 的时间判断。开始前 Scheduled、生效期内 Active、结束后 Ended。返回列表、刷新、重新打开及状态筛选均按当前时间，在列表停留到边界也要更新。普通草稿、取消和无法确认发布的旧记录不能误标。调整排期须再次确认模拟发布才生效。用户明确指出已发布的 testBanner Amazon1 可用原内容在本标签页重新模拟以恢复状态，不改正式数据和 DTC。验收用非空名称和状态，列表直达与确认切入一秒内可见，覆盖窄窗和缩放。
+- AM22 核对 magnets.js 的 liveCampaignStatus、edgeInstant 及两个 sessionStorage 写入点。tests/dashboard/amazon-create-banner.check.cjs 增加确认后、刷新、排期改稿、筛选跨时刻、结束与纯草稿的断言。node --test --test-name-pattern="manual Create Banner" tests/dashboard/amazon-create-banner.check.cjs 实现前在列表等待 Active 超时，复现始终为 Draft。
+- AM22 magnets.js 确认通过后按正式排期的 edgeInstant 保存本次模拟起止时间，清除过期的编辑缓存。读取时由 liveCampaignStatus 决定显示，按下一边界刷新本地列表和筛选。保存草稿不会覆盖已确认排期。未改动正式发布或数据库。初跑跨时刻测试的虚拟时钟使 performance.now 包含前页时间，移至真实导航计时后才安装，保留原 1 秒断言。
+- AM22 登录页实测。旧版没有发布标记，未批量推断。仅对用户明确指出的 testBanner Amazon1 原内容重新确认 Sandbox 模拟，原商品 Brownie energy bar 16 pack，上海时间 2026-12-30 12:36 至 2027-01-06 12:36，自动返回和刷新均显示 Active。验收后恢复 Survey 列表。
+- AM22 4180 执行 node --test --test-concurrency=1 --test-name-pattern='manual Create Banner|Manage publishes|Creative previews saved|activity banner carries' tests/dashboard/amazon-create-banner.check.cjs docs/design/brand-hub-v1.1/banner-creative.check.cjs，4/4 通过。非空 Sandbox Banner 名称与 Active 直达 95 ms，确认返回 48 ms，820、987、1366（125%）、1920 桌面列表无页面横溢。验证了纯草稿、取消、修改草稿、未来排期刷新、筛选中跨开始及结束时刻，以及隔离环境下正式发布回归。node --check docs/design/brand-hub-v1.1/magnets.js、npm run typecheck、git diff --check 通过。

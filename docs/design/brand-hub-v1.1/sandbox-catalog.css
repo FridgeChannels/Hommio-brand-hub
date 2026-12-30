@@ -1,0 +1,16 @@
+.sandbox-badge {
+  display:inline-flex; align-items:center; padding:3px 8px; vertical-align:middle;
+  color:#814709; background:#fff1d6; border-radius:999px; white-space:nowrap;
+  font-size:12px; font-weight:600; line-height:1.4;
+}
+.sb-actions, .sb-field, .sb-catalog-label { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.sb-field { font-weight:500; }
+.sb-field select { width:auto; max-width:100%; }
+[data-environment] summary { display:flex; align-items:center; gap:12px; cursor:pointer; font-weight:550; }
+[data-environment] summary::after { content:'⌄'; margin-left:auto; }
+[data-environment][open] summary::after { transform:rotate(180deg); }
+[data-environment][open] summary { margin-bottom:16px; }
+[data-environment] .sb-actions + .sb-actions { margin-top:12px; }
+#sb-content { min-width:0; }
+#sb-content [role=alert] { color:#962d1b; background:var(--error-background); border-radius:12px; padding:12px; }
+.sb-catalog-label { padding:12px 20px 0; font-size:var(--text-small); }

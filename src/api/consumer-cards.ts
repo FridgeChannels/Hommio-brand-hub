@@ -940,7 +940,7 @@ export async function handleConsumerCards(
           title: product.title,
           imageUrl: publicUrl(product.imageUrl),
           price: product.price,
-          url: resolveOutbound(product.url),
+          url: resolveOutbound(product.url,"shopping_list"),
         })),
       });
     } else if (action === "quikr") {
@@ -972,7 +972,7 @@ export async function handleConsumerCards(
         refreshQuikrSnapshot(card.customer_id, card.channel, async () => doc);
         const visibleProducts = new Set((model?.products ?? []).map((item: {id: string}) => "product:" + item.id));
         const candidates = doc.entries.flatMap((entry) => {
-          if (entry.source === "product") return visibleProducts.has(entry.id) ? [{ ...entry, url: resolveOutbound(entry.url) ?? "" }] : [];
+          if (entry.source === "product") return visibleProducts.has(entry.id) ? [{ ...entry, url: resolveOutbound(entry.url,"quikr") ?? "" }] : [];
           if (entry.id === "shortcut:products") return [{ ...entry, url: "/p/" + sn + "/quikr" }];
           if (entry.id === "shortcut:coupons") return card.channel === "dtc" ? [{ ...entry, url: "/p/" + sn + "/coupons" }] : [];
           if (entry.source === "coupon") {

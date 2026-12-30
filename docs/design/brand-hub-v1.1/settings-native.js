@@ -407,14 +407,17 @@
     else root.innerHTML='<p>Configuration is read only for this account.</p>';
   }
   function sellerRow(account,index){
-    return '<fieldset class="panel stack panel-body" data-selling-account data-account-id="'+h(account.id||'')+'"><legend>Selling account '+index+'</legend>'+
-      field('Label','label',account.label,'required')+field('Marketplace code','marketplaceCode',account.marketplaceCode,'required')+
+    const saved=account.id&&account.status==='active';
+    return '<fieldset class="amz-account stack" data-selling-account data-account-id="'+h(account.id||'')+'"><legend>Selling account '+index+'</legend>'+
+      (saved?'<div class="amz-connection" data-sp-api-connection><span role="status">Checking connection…</span></div>':'')+
+      '<div class="amz-fields">'+field('Label','label',account.label,'required')+field('Seller ID','sellerId',account.sellerId,'required')+
+      field('Marketplace code','marketplaceCode',account.marketplaceCode,'required')+
       field('Marketplace domain','marketplaceDomain',account.marketplaceDomain,'required')+field('Marketplace ID','marketplaceId',account.marketplaceId)+
-      field('Seller ID','sellerId',account.sellerId,'required')+field('Storefront URL','storefrontUrl',account.storefrontUrl,'type="url" required')+
+      field('Storefront URL','storefrontUrl',account.storefrontUrl,'type="url" required')+'</div>'+
       check('Account active','active',account.status==='active')+
-      (account.id&&account.status==='active'?'<div class="in-provider-buttons" data-sp-api-connection><span role="status">'+H.badge('Checking SP-API status…','info')+'</span></div>':'')+
       (!account.id?button('Remove unsaved account','amazon-remove'):'')+'</fieldset>';
   }
+  const sandbox=()=>H.amazonEnvironment?.active()?H.amazonEnvironment:null;
   function showAmazon(root,data){
     const settings=data.settings;
     const accounts=data.sellingAccounts||[];
@@ -423,19 +426,38 @@
       storefrontUrl:account.storefront_url,status:account.status}));
     const disconnect=H.ctx.query.get('disconnect')==='1'?
       '<p>Turn off Account active for the selling accounts you want to disconnect, then save.</p>':'';
-    root.innerHTML=controls(disconnect+field('Brand display name','brandDisplayName',data.brandName||H.savedBrandName(),'readonly')+H.link('Edit brand name in Brand identity','/brand/settings/identity')+
-      field('Brand logo URL','brandLogoUrl',settings?.brand_logo_url,'type="url" required')+
-      '<label class="field in-field"><span>Upload brand logo</span><input type="file" accept="image/png,image/jpeg,image/webp" data-change="native-setting-amazon-logo"></label>'+
-      check('Amazon Attribution ready','attributionReady',settings?.attribution_ready)+check('Brand referral bonus ready','brbReady',settings?.brb_ready)+
+    root.innerHTML=controls(disconnect+
       '<div class="stack" data-selling-accounts>'+ (mapped.length?mapped:[defaultSeller]).map((account,index)=>sellerRow(account,index+1)).join('')+'</div>'+
-      '<div class="in-provider-buttons">'+button('Add selling account','amazon-add')+button('Save Amazon setup','amazon-save',{variant:'primary'})+'</div>');
-    if(mapped.some(account=>account.status==='active'))void readAmazonConnections(root);
+      '<div class="amz-fields amz-brand">'+field('Brand display name','brandDisplayName',data.brandName||H.savedBrandName(),'readonly')+
+      field('Brand logo URL','brandLogoUrl',settings?.brand_logo_url,'type="url" required')+
+      '<label class="field in-field"><span>Upload brand logo</span><input type="file" accept="image/png,image/jpeg,image/webp" data-change="native-setting-amazon-logo"></label></div>'+
+      (sandbox()?'':H.link('Edit brand name in Brand identity','/brand/settings/identity'))+
+      '<div class="in-provider-buttons">'+check('Amazon Attribution ready','attributionReady',settings?.attribution_ready)+check('Brand referral bonus ready','brbReady',settings?.brb_ready)+'</div>'+
+      '<div class="in-provider-buttons">'+button('Add selling account','amazon-add')+button('Save Amazon setup','amazon-save')+'</div>');
+    if(sandbox())sandbox().refreshStatus();
+    else if(mapped.some(account=>account.status==='active'))void readAmazonConnections(root);
   }
 
+  function connectionMarkup(account){
+    const badge=sandbox()?.badge||'';
+    if(!account?.eligible)return badge+'<span class="muted">'+(sandbox()?'Use the sample seller and US marketplace to connect.':'Save a supported Amazon marketplace and matching Marketplace ID to connect.')+'</span>';
+    const status=account.connected?(sandbox()?'Connected':'SP-API credentials saved'):'Not connected';
+    const count=account.count;
+    const label=count+' active product'+(count===1?'':'s');
+    const total=Number.isInteger(count)?'<span>'+label+'</span>':'';
+    const time=account.syncedAt?'<small class="muted">Last sync '+h(window.WorkspaceTime.formatDisplay(new Date(account.syncedAt)))+'</small>':'';
+    const actions=account.connected?
+      H.actionMenu('Selling account',button('Replace SP-API credentials','amazon-connect'),
+        sandbox()?.source==='official'?H.button('Disconnect','sb-disconnect'):''):
+      button('Connect Amazon','amazon-connect',{variant:'primary',provider:'amazon'});
+    return '<div class="amz-status"><span role="status">'+H.badge(status,account.connected?'success':'neutral')+'</span>'+badge+total+time+'</div>'+
+      '<div class="in-provider-buttons">'+actions+'</div>';
+  }
+  H.refreshSandboxConnections=readAmazonConnections;
   async function readAmazonConnections(root){
     const areas=[...root.querySelectorAll('[data-sp-api-connection]')];
     try {
-      const data=await request(amazonSources);
+      const data=sandbox()?.connections()||await request(amazonSources);
       if(!root.isConnected)return;
       amazonAccounts.set(root,new Map(data.accounts.map(account=>[account.id,account])));
       for(const row of root.querySelectorAll('[data-selling-account]')){
@@ -443,10 +465,7 @@
         const account=amazonAccounts.get(root).get(row.dataset.accountId);
         if(!area)continue;
         const focused=area.contains(document.activeElement);
-        area.innerHTML=account?.eligible
-          ? '<span role="status">'+H.badge(account.connected?'SP-API credentials saved':'SP-API authorization required')+'</span>'+
-            button(account.connected?'Replace SP-API credentials':'Connect SP-API','amazon-connect')
-          : '<span class="muted">Save a supported Amazon marketplace and matching Marketplace ID to connect.</span>';
+        area.innerHTML=connectionMarkup(account);
         if(focused)(area.querySelector('button')||row.querySelector('input')).focus();
       }
     }catch{
@@ -481,6 +500,10 @@
 
   async function startEditors(roots){
     const provider=roots[0].dataset.nativeSetting;
+    if(provider==='amazon'&&sandbox()&&window.brandAccount?.access?.canWriteConfig){
+      showAmazon(roots[0],sandbox().setup());
+      return;
+    }
     const domainsRead=provider==='shopify'&&H.channel()==='dtc'?
       request(storeDomainsApi).catch(()=>null):null;
     const account=await H.readWorkspaceAccount().catch(()=>null);
@@ -817,31 +840,30 @@
     const account=amazonAccounts.get(root)?.get(el.closest('[data-selling-account]').dataset.accountId);
     if(!account?.eligible)return;
     const password='type="password" autocomplete="new-password" required';
+    const seed=sandbox()?.credentials||{};
+    const note=!sandbox()?'':sandbox().source==='official'?
+      '<p>Use only Amazon sandbox credentials. Stored in server memory for up to one hour.</p>':
+      '<p>Use the prefilled demo credentials. Verification runs locally.</p>';
     H.drawer('Amazon SP-API authorization', '<div class="res-form" data-sp-api-form data-account-id="'+h(account.id)+'">'+controls(
-      '<p>'+h(account.label)+' · '+h(account.marketplace)+' · '+h(account.sellerId)+'</p>'+
-      field('Amazon catalog brand','brand','','required')+
-      field('LWA Client ID','clientId','','autocomplete="off" required')+
-      field('LWA Client Secret','clientSecret','',password)+field('LWA Refresh Token','refreshToken','',password))+'</div>',
+      '<p>'+(sandbox()?.badge||'')+' '+h(account.label)+' · '+h(account.marketplace)+' · '+h(account.sellerId)+'</p>'+
+      note+field('Amazon catalog brand','brand',seed.brand||value(root,'brandDisplayName'),'required')+
+      field('LWA Client ID','clientId',seed.clientId,'autocomplete="off" required')+
+      field('LWA Client Secret','clientSecret',seed.clientSecret,password)+field('LWA Refresh Token','refreshToken',seed.refreshToken,password))+'</div>',
       H.button('Cancel','shell-close')+button('Verify and save','amazon-credentials-save',{variant:'primary'}));
   });
   H.action('native-setting-amazon-credentials-save',el=>work(el,async form=>{
     const invalid=[...form.querySelectorAll('input')].find(input=>!input.checkValidity());
     if(invalid){invalid.reportValidity();return;}
-    message(form,'Verifying seller and marketplace with Amazon…');
-    const setup=H.setup?.capture('shopify');
-    await request(amazonCatalog,'POST',{
-      action:'amazon-connect',accountId:form.dataset.accountId,
-      brand:value(form,'brand'),clientId:value(form,'clientId'),
-      clientSecret:value(form,'clientSecret'),refreshToken:value(form,'refreshToken'),
-    });
-    if(form.closest('dialog')?.open){
-      form.remove();
-      H.close();
-      if(await H.setup?.complete('shopify',undefined,setup))return;
-      H.toast('Amazon SP-API credentials saved.');
-      const root=document.querySelector('[data-native-setting="amazon"]');
-      if(root)void readAmazonConnections(root);
-    }
+    const credentials={accountId:form.dataset.accountId,brand:value(form,'brand'),clientId:value(form,'clientId'),
+      clientSecret:value(form,'clientSecret'),refreshToken:value(form,'refreshToken')};
+    const root=document.querySelector('[data-native-setting="amazon"]');
+    const setup=sandbox()?null:H.setup?.capture('shopify');
+    message(form,'Verifying seller and marketplace…');
+    if(sandbox())await sandbox().authorize(credentials);
+    else await request(amazonCatalog,'POST',{action:'amazon-connect',...credentials});
+    if(form.closest('dialog')?.open){form.remove();H.close();}
+    if(root?.isConnected)await readAmazonConnections(root);
+    if(setup&&root?.isConnected)await H.setup?.complete('shopify',undefined,setup);
   },document.querySelector('[data-sp-api-form]')));
   H.action('native-setting-amazon-save',el=>work(el,async root=>{
     const invalid=[...root.querySelectorAll('input')].find(input=>!input.checkValidity());
@@ -851,8 +873,10 @@
       marketplaceDomain:value(row,'marketplaceDomain'),marketplaceId:value(row,'marketplaceId'),sellerId:value(row,'sellerId'),
       storefrontUrl:value(row,'storefrontUrl'),status:checked(row,'active')?'active':'inactive'
     }));
-    await request(amazonApi,'PUT',{brandLogoUrl:value(root,'brandLogoUrl'),
-      attributionReady:checked(root,'attributionReady'),brbReady:checked(root,'brbReady'),sellingAccounts});
+    const payload={brandLogoUrl:value(root,'brandLogoUrl'),
+      attributionReady:checked(root,'attributionReady'),brbReady:checked(root,'brbReady'),sellingAccounts};
+    if(sandbox())sandbox().saveSetup(payload);
+    else await request(amazonApi,'PUT',payload);
     if(root.isConnected){H.render();H.toast('Amazon setup saved.');}
   }));
   H.action('native-setting-amazon-logo',el=>work(el,async root=>{
@@ -862,7 +886,7 @@
     const image=await new Promise((resolve,reject)=>{
       const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('Could not read the logo file.'));reader.readAsDataURL(file);
     });
-    const data=await request('/api/upload-image','POST',{image,folder:'brand-logos'});
+    const data=sandbox()?{url:image}:await request('/api/upload-image','POST',{image,folder:'brand-logos'});
     if(root.isConnected){root.querySelector('[name="brandLogoUrl"]').value=data.url;message(root,'Logo uploaded. Save Amazon setup to use it.');}
   }));
 })();

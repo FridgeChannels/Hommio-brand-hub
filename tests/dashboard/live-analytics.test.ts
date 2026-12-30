@@ -574,3 +574,18 @@ it("counts zero only when the consumer confirmed measurement",async()=>{
   eventRows=[{...events[0]!,name:"product_tracking_ready",properties:{}}];
   expect((await read()).payload.productTracking.coverage).toBe("active");
 });
+
+it("reads the actual isolated Amazon SQL rollup through the live dashboard and leaves DTC unchanged",async()=>{
+  const {createAttributionLab}=await import('../../docs/design/brand-hub-v1.1/attribution-lab.mjs');
+  const lab=await createAttributionLab();
+  try{
+    const scope={market:'US',campaign:'HOMMIO'};
+    await lab.run('42',{action:'import',...scope,csv:'Date,Campaign ID,Ad Group ID,Currency,14-Day Product Sales,14-Day Purchases\n2026-12-02,HOMMIO,Banner,USD,10.01,1'});
+    await lab.run('42',{action:'sync',...scope});
+    reportRows=await lab.databaseRows('42',42);
+    const live=await read('amazon');
+    expect(live.payload.reports).toMatchObject([{revenue:10.01,orders:1},{revenue:89.97,orders:3}]);
+    expect(live.payload.readings).toContainEqual(expect.objectContaining({key:'cumulative_revenue',display:'USD 99.98'}));
+    expect((await read('dtc')).payload.reports).toEqual([]);
+  }finally{await lab.close();}
+},30000);

@@ -725,3 +725,7 @@ Amazon 与 DTC 共用 For You 可见性观察。Amazon real card 的 product_tra
 
 ### AM04 · Amazon Analytics P0（2026-12-29）
 Amazon 装箱实卡通过 /events 记录 tool_use，tool 只接受 shopping、added、completed、quikr、community、survey。每次进入工具或打开一份问卷计一次，清单新增与勾选按实际保存项数计。Quikr 由服务端返回 searchId 和候选集，客户端本地完成且未获服务端 ID 的文本或语音搜索用 UUID 发送 quikr_search，含 query 与 result_ids，不计取消、失败、预探未命中和快捷按钮。quikr_open 传 search_id 和 candidate_id，服务端校验同卡同渠道同品牌及候选集。避免提交联系信息。预览和样例排除。社区复用原有可见、原内容打开和关联商品点击事件。问卷仅写匿名答卷，无需重复写完成事件。
+
+### 2026-12-30 AM14 Amazon 自动归因链接
+
+对已授权且匹配活跃卖家和站点的 Amazon 入口，服务端优先使用 Ads 返回的非宏模板。仅对已同步可购买且 smid 一致的商品和已登记的完整 Amazon Store 地址应用。按 banner、for_you、quikr、community、shopping_list 区分广告组，按活动、入口和目标地址生成创意标识。保留卖家参数，消费者端直接使用返回链接，无需再拼接参数或上传成交。订单服务、评价及 DTC 不加自动 Tag。断开后新请求回到原静态配置和商品可用性规则，已经发出的链接无法撤回。
