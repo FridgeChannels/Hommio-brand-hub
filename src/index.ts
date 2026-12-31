@@ -1,6 +1,4 @@
-import {startAdsConsentCleanup} from "./api/amazon-ads-consent.js";
-import {adminAttribution} from "./api/admin-amazon-attribution.js";
-import {startAttributionSync} from "./services/amazon-attribution-sync.js";
+import {adminAffiliate} from "./api/admin-affiliate.js";
 import { startAmazonCatalogSync } from "./services/amazon-catalog.service.js";
 import {startBannerJobs} from "./services/banner-ai.js";
 import { handleBrandEmail } from "./api/auth/brand-email.js";
@@ -341,8 +339,12 @@ export const handleRequest: RequestListener = async (req, res) => {
     if (handled) return;
   }
 
+  if (pathname === "/api/admin/affiliate") {
+    await adminAffiliate(req,res);
+    return;
+  }
   if (pathname === "/api/admin/amazon-attribution" || pathname === "/api/admin/amazon-attribution/callback") {
-    await adminAttribution(req,res);
+    res.writeHead(410,{"Cache-Control":"no-store"}).end();
     return;
   }
   if (pathname === "/api/admin/integration-status") {
@@ -1092,8 +1094,6 @@ export function startServer(port = env.port, host?: string) {
   if (env.nodeEnv !== "test") {
     server.once("close", startBannerJobs());
     server.once("close", startKlaviyoDirectorySync());
-    if (env.nodeEnv === "production") server.once("close",startAdsConsentCleanup());
-    if (env.nodeEnv === "production" && process.env.AMAZON_ATTRIBUTION_SYNC !== "false") server.once("close",startAttributionSync());
     if (env.nodeEnv === "production" && process.env.AMAZON_AUTO_SYNC !== "false") server.once("close", startAmazonCatalogSync());
     server.once("close", startTokiActivityDelivery());
   }

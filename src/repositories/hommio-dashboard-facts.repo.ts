@@ -98,7 +98,7 @@ export async function countCardOpenMetrics(customerId: number, channel: Dashboar
   };
 }
 
-export async function loadLiveDashboardFacts(customerId: number, channel: DashboardChannel, from: string, until: string, overview = false, to = until): Promise<DashboardFacts & {previewCards:Set<string>}> {
+export async function loadLiveDashboardFacts(customerId: number, channel: DashboardChannel, from: string, until: string, overview = false, to = until, externalSales = false): Promise<DashboardFacts & {previewCards:Set<string>}> {
   const db = getSupabase();
   const eventNames = channel === "amazon" ? ["open_card", "outbound_jump"] : ["open_card", "claim_coupon", "outbound_jump"];
   if (!overview) {
@@ -113,7 +113,7 @@ export async function loadLiveDashboardFacts(customerId: number, channel: Dashbo
       .in("name", eventNames)
       .or("properties->>sample.is.null,properties->>sample.neq.true")
       .order("occurred_at").order("id").range(start, end)),
-    allRows((start, end) => db.from("hommio_attribution_report")
+    externalSales && channel==="amazon" ? [] : allRows((start, end) => db.from("hommio_attribution_report")
       .select("source, period_start, period_end, currency, attributed_revenue, attributed_orders, imported_at, sample")
       .eq("customer_id", customerId).eq("channel", channel).eq("sample", false)
       .lt("period_start", until.slice(0, 10)).gte("period_end", from.slice(0, 10))

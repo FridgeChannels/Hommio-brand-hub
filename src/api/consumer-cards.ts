@@ -1,3 +1,4 @@
+import {affiliateLinks} from "../services/affiliate.js";
 import {tools as amazonTools} from "../services/amazon-activity.js";
 import { amazonSurveys, warmAmazonSurveys, eligibleCard, canMeasure } from "./amazon-feedback.js";
 import {cardPointSession,withCardPointSession} from '../clients/card-point-session.js';
@@ -83,14 +84,15 @@ async function sendRegisteredHome(res: ServerResponse, card: CardContext, model:
   hasReadyCoupon?: boolean | null, heroWebp?: string | null, available?: boolean) {
   const delivered = model.banners ?? [];
   const campaigns = model.campaignIds?.length === 0 ? [] : delivered.filter(banner => publicUrl(banner.imageUrl));
-  const [banners, fallback, communityAvailable] = await Promise.all([
+  const [banners, fallback, communityAvailable, links] = await Promise.all([
     campaigns.length ? resolveCampaignBannerDetails(card.customer_id, { ...model, banners: campaigns }, presentation) : [] as ForYouModel["banners"],
     !campaigns.length || includeBrandDefault(campaigns) ? resolveDefaultBanner(card.customer_id, card.channel,
       model.campaignIds?.length ? [] : delivered, model, presentation) : null,
     available ?? readCommunityAvailability(card.customer_id, card.channel),
+    card.channel==="amazon" ? affiliateLinks(card.customer_id) : undefined,
   ]);
   if (fallback) banners.push({ ...fallback, title: fallback.title || presentation?.appearance?.name || model.brand });
-  const page = forYouData({ ...model, banners }, presentation);
+  const page = forYouData({ ...model, banners }, links ? {...presentation, affiliateLinks: links} : presentation);
   const originalFirst = page.banners[0];
   const pilot = localCommerceEnabled(card);
   const productIds = [...new Set([...page.products.map(p=>p.id),...page.banners.map(b=>b.productId)]
@@ -1005,7 +1007,7 @@ export async function handleConsumerCards(
             ...(trace && { turn_id:turnId, intent_trace:{ version:1, ...trace } }),
             query: containsPrivateQuikrDetails(v.text) ? "[private details omitted]" : v.text.trim(),
             outcome: result.found ? "hit" : "none",
-            ...(searchId && { result_ids: result.results.map(entry => entry.id) }),
+            ...(searchId && { result_ids: (result.results ?? []).map(entry => entry.id) }),
           },
         });
       if (eventError) console.error("[consumer-cards] Quikr event unavailable");

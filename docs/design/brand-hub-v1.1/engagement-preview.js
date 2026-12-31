@@ -78,7 +78,25 @@
     if (result) {
       const brand = result.appearance || { ...H.previewBrand?.(), name: brandName() };
       const note = result.label || context?.label || (result.path?.endsWith('/community') ? 'Community' : 'Read-only preview');
-      target.innerHTML = H.consumerPreview(brand, 'Live preview', note, null, { inline: true, ...result });
+      const local=result.sandboxFeed&&H.amazonEnvironment?.active();
+      target.innerHTML = H.consumerPreview(brand, 'Live preview', note, null, { inline: true, ...result,
+        ...(local?{controls:'<div class="panel-body">'+H.amazonEnvironment.badge+' Simulated reviews and activity</div>'}:{}) });
+      if(local){
+        const frame=target.querySelector('[data-community-sandbox]');
+        frame.onload=async()=>{
+          const store=await H.amazonEnvironment.community();
+          if(!frame.isConnected)return;
+          const {port1,port2}=new MessageChannel();
+          port1.onmessage=({data})=>{
+            if(!frame.isConnected||!H.amazonEnvironment.active()){port1.close();return;}
+            let ok=false;
+            try{ok=store.record(result.sandboxFeed,data);}catch{H.toast('Could not save Sandbox activity.');}
+            if(data.key)port1.postMessage({key:data.key,ok});
+          };
+          frame.contentWindow.postMessage(result.sandboxFeed,'*',[port2]);
+        };
+        frame.src='/dev/amazon-sandbox/community-preview';
+      }
     } else {
       target.innerHTML = '<section class="panel ep-empty"><h2>Live preview</h2><p' + (error ? ' role="alert"' : ' role="status"') + '>' +
         h(error || (pending ? 'Opening preview…' : 'Open a preview from its source page.')) + '</p>' +
@@ -95,15 +113,17 @@
     Object.assign(active, { controller, payload, pending: true, result: null, error: '' });
     paint(document.querySelector('[data-ep-result]'));
     try {
-      const identity = hosted && !payload.appearance ? H.readBrandIdentity().catch(()=>null) : null;
+      const local = payload.mode==='community' && H.channel()==='amazon' && H.amazonEnvironment?.active();
+      const identity = hosted && !local && !payload.appearance ? H.readBrandIdentity().catch(()=>null) : null;
       let result;
-      if (payload.open) result = await payload.open(controller.signal);
+      if (local) result=await (await H.amazonEnvironment.community()).preview();
+      else if (payload.open) result = await payload.open(controller.signal);
       else if (payload.document !== undefined) result = { document: payload.document, survey: payload.survey, appearance: payload.appearance };
       else {
         const data = await request(endpoint + '/experience-preview?view=live', { ...payload, appearance: undefined }, controller.signal);
         result = { path: data.path, origin: data.origin, appearance: payload.appearance };
       }
-      if (result.document === undefined && (!result.path || !H.consumerUrl(result.path, result.origin))) {
+      if (!result.sandboxFeed && result.document === undefined && (!result.path || !H.consumerUrl(result.path, result.origin))) {
         throw new Error('The consumer app is unavailable in this workspace.');
       }
       if (identity && !result.appearance) await identity;

@@ -58,7 +58,7 @@ export async function handleAdminDashboardMetricsApi(
         const counts = await countCardOpenMetrics(customerId, channel, from, new Date(Date.parse(to) + 1).toISOString())
           .catch(() => ({activeHouseholds:null,totalCardOpens:null}));
         json(res, 200, { channel, ...counts });
-      } else json(res, 200, await readLiveBrandDashboard(customerId, channel, period));
+      } else json(res, 200, await readLiveBrandDashboard(customerId, channel, period, channel==="amazon" && url.searchParams.get("sales")==="external"));
       return true;
     }
     if (req.method === "POST") {

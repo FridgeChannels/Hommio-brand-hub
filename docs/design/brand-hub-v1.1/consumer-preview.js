@@ -10,7 +10,7 @@
     return base ? new URL(path,base).href : null;
   };
   const channel='hommio:live-brand-preview';
-  const selector='iframe[data-consumer-home]';
+  const selector='iframe[data-consumer-home]:not([data-community-sandbox])';
   const current=()=>document.querySelector('dialog[open] '+selector)||document.querySelector(selector);
   const title=d=>String(d.name||'Brand')+' · Live consumer preview';
   const color=(input,fallback)=>/^#[a-f0-9]{6}$/i.test(input)?input:fallback;
@@ -75,14 +75,17 @@
       '" data-coupon-tint="'+color(d.secondaryColor,defaults.secondaryColor)+'" '+(banners===null?'':'data-campaign-banners="'+H.h(JSON.stringify(banners))+'" ')+
       'referrerpolicy="origin" style="display:block;width:100%;height:100%;border:0"></iframe>';
   };
-  H.consumerPreview=(d={},heading='Live preview',context='',banners=null,{inline=false,controls='',path='/',origin,document:snapshot,survey=false}={})=>{
+  H.consumerPreview=(d={},heading='Live preview',context='',banners=null,{inline=false,controls='',path='/',origin,document:snapshot,survey=false,sandboxFeed}={})=>{
+    const isolated=sandboxFeed&&H.amazonEnvironment?.active();
+    const frame=isolated?'<iframe title="Community consumer preview" data-consumer-home data-community-sandbox sandbox="allow-scripts" referrerpolicy="no-referrer" style="display:block;width:100%;height:100%;border:0"></iframe>':
+      H.consumerFrame(d,banners,path,origin,snapshot,survey);
     const headingId=heading?'in-preview-heading-'+(++previewHeadingId):'overlay-title';
     return '<section class="panel in-identity-preview" aria-labelledby="'+headingId+'">'+
     (heading?'<div class="panel-head"><h2 id="'+headingId+'">'+H.h(heading)+'</h2>'+
     (inline?'':'<a class="in-preview-page" href="'+H.h(H.consumerUrl(path,origin))+'" target="_blank" rel="noopener">Open consumer app ↗</a>')+'</div>':'')+controls+
-    '<div class="in-preview-stage"><div class="in-preview-viewport"><div class="in-preview-screen">'+H.consumerFrame(d,banners,path,origin,snapshot,survey)+'</div></div></div>'+
+    '<div class="in-preview-stage"><div class="in-preview-viewport"><div class="in-preview-screen">'+frame+'</div></div></div>'+
     (context?'<p class="in-preview-note">'+H.h(context)+'</p>':'')+
-    (typeof snapshot==='string'?'':'<div class="in-preview-note" data-in-live-status role="status">Connecting to the consumer app…</div>')+'</section>';
+    (isolated||typeof snapshot==='string'?'':'<div class="in-preview-note" data-in-live-status role="status">Connecting to the consumer app…</div>')+'</section>';
   };
   H.updateConsumerFrame=(d={})=>{
     const frame=current();if(!frame)return;

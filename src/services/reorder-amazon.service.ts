@@ -90,8 +90,8 @@ export async function saveReorderAmazonSetup(
     customerId,
     brandDisplayName: await readBrandDisplayName(customerId),
     brandLogoUrl: requiredText(input.brandLogoUrl, "Brand logo", 2000),
-    attributionReady: Boolean(input.attributionReady),
-    brbReady: Boolean(input.brbReady),
+    attributionReady: input.attributionReady,
+    brbReady: input.brbReady,
   });
   const sellingAccounts = [];
   for (const account of normalizedAccounts) {

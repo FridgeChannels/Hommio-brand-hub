@@ -40,8 +40,8 @@ export async function upsertBrandSettings(input: {
   customerId: number;
   brandDisplayName: string;
   brandLogoUrl: string | null;
-  attributionReady: boolean;
-  brbReady: boolean;
+  attributionReady?: boolean;
+  brbReady?: boolean;
 }): Promise<ReorderBrandSettingsRow> {
   const { data, error } = await getSupabase()
     .from("reorder_brand_settings")
@@ -50,8 +50,8 @@ export async function upsertBrandSettings(input: {
         customer_id: input.customerId,
         brand_display_name: input.brandDisplayName,
         brand_logo_url: input.brandLogoUrl,
-        attribution_ready: input.attributionReady,
-        brb_ready: input.brbReady,
+        ...(input.attributionReady!==undefined && {attribution_ready: input.attributionReady}),
+        ...(input.brbReady!==undefined && {brb_ready: input.brbReady}),
       },
       { onConflict: "customer_id" },
     )

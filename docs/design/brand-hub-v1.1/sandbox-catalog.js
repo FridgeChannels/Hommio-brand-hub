@@ -83,12 +83,12 @@
     const saved=storage.getItem(setupKey);
     return saved?JSON.parse(saved):{
       brandName:brand,
-      settings:{brand_logo_url:new URL('platform-icons/sandbox-brand.svg',document.baseURI).href,attribution_ready:!official,brb_ready:!official},
+      settings:{brand_logo_url:new URL('platform-icons/sandbox-brand.svg',document.baseURI).href},
       sellingAccounts:[{id:'sample',label:brand+' US',marketplace_code:'US',marketplace_domain:'amazon.com',
         marketplace_id:'ATVPDKIKX0DER',seller_id:seller,storefront_url:'https://www.amazon.com/s?me='+seller,status:'active'}]
     };
   }
-  function saveSetup({brandLogoUrl,attributionReady,brbReady,sellingAccounts}){
+  function saveSetup({brandLogoUrl,sellingAccounts}){
     const previous=setup();
     const accounts=sellingAccounts.map(row=>{
       const old=previous.sellingAccounts.find(a=>a.id===row.id);
@@ -97,8 +97,7 @@
         marketplace_domain:row.marketplaceDomain,marketplace_id:row.marketplaceId,seller_id:row.sellerId,
         storefront_url:row.storefrontUrl,status:row.status,verified:unchanged&&old.verified};
     });
-    storage.setItem(setupKey,JSON.stringify({brandName:brand,settings:{brand_logo_url:brandLogoUrl,
-      attribution_ready:attributionReady,brb_ready:brbReady},sellingAccounts:accounts}));
+    storage.setItem(setupKey,JSON.stringify({brandName:brand,settings:{brand_logo_url:brandLogoUrl},sellingAccounts:accounts}));
   }
   function connections(){
     const accounts=setup().sellingAccounts.filter(a=>a.status==='active').map(a=>({
@@ -147,7 +146,24 @@
       render();
     }
   }
+  const communityKey=setupKey+':community';
+  let community;
+  async function communityCatalog(){
+    const data=await request();
+    const accounts=setup().sellingAccounts.filter(a=>a.status==='active' &&
+      (official?data.connected&&a.id==='sample':a.verified));
+    const products=available(data).filter(p=>accounts.some(a=>a.id==='sample'&&a.seller_id===seller&&
+      a.marketplace_id==='ATVPDKIKX0DER'&&a.marketplace_code==='US'&&a.marketplace_domain==='amazon.com'&&
+      (official||p.amazon_seller_id===seller)&&p.asin));
+    return {accounts,products,started:Date.parse(official?data.syncedAt:data.batch?.stats?.started)||Date.now()};
+  }
   H.amazonEnvironment={
+    community(){
+      if(!enabled())throw Error('Open the Amazon sandbox.');
+      return community??=import('./sandbox-community.js').then(({communityStore})=>communityStore({
+        key:communityKey,storage,setup,catalog:communityCatalog,active:()=>enabled()&&read()===source
+      }));
+    },
     active:enabled,source:replay?'replay':source,setup,saveSetup,connections,authorize,refreshStatus,sync,badge,load,
     credentials:official?{brand}:{brand,...demo},
     settings(){
@@ -225,6 +241,7 @@
     render();
     try {
       const result=await request(body);
+      if(body.action==='reset-batch')storage.removeItem(communityKey);
       if (page===active()) {
         state=result;
         if(body.action==='pick'||body.action==='select')message='Preview saved locally.';
@@ -249,6 +266,7 @@
     try{
       await request({action:'reset-batch'},true);
       sessionStorage.removeItem(key+':setup:replay');
+      sessionStorage.removeItem(key+':setup:replay:community');
       sessionStorage.setItem(replayKey,'1');
       location.reload();
     }catch(error){H.close();H.toast(error.message);}
@@ -264,7 +282,7 @@
   });
 
   H.action('sb-reset',()=>H.dialog('Reset simulated catalog?',
-    '<p>This clears your local batch and Quikr selection. Saved drafts may need a new product. You can reimport the samples.</p>',
+    '<p>This clears your local batch, Community activity and Quikr selection. Saved drafts may need a new product. You can reimport the samples.</p>',
     button('Cancel','shell-close')+button('Reset test data','sb-reset-confirm',primary)));
   H.action('sb-reset-confirm',()=>{H.close(); scenario='initial'; search=''; return change({action:'reset-batch'});});
   H.action('sb-search',el=>{search=el.value; const table=document.getElementById('sb-catalog'); if(table)H.filterList(table,search);});

@@ -146,16 +146,16 @@ function productCoverage(events: FactEvent[]) {
   return {coverage:gaps ? "partial" : measured.size ? "active" : "unavailable", quickClicks};
 }
 
-export async function readLiveBrandDashboard(customerId: number, channel: DashboardChannel, { from, to, overview }: AnalyticsPeriod) {
+export async function readLiveBrandDashboard(customerId: number, channel: DashboardChannel, { from, to, overview }: AnalyticsPeriod, externalSales=false) {
   const first = workspaceTime.day(from);
   const last = workspaceTime.day(to);
   const until = workspaceTime.startOfDay(workspaceTime.addDays(last, 1));
   if (overview) {
-    const facts = await loadLiveDashboardFacts(customerId, channel, from, until, true);
+    const facts = await loadLiveDashboardFacts(customerId, channel, from, until, true, until, externalSales);
     return { from, to, readings: readDashboardFacts({ channel, from, to, facts }).filter(reading => LIVE_METRICS.has(reading.key)) };
   }
   const [facts, inventory, catalog, answers] = await Promise.all([
-    loadLiveDashboardFacts(customerId, channel, from, until, false, to),
+    loadLiveDashboardFacts(customerId, channel, from, until, false, to, externalSales),
     loadLiveCommunityInventory(customerId, channel).catch(() => null),
     loadLiveDashboardProducts(customerId, channel).catch(() => null),
     channel==="amazon" ? amazonAnswers(customerId,from,until).catch(()=>null) : null,

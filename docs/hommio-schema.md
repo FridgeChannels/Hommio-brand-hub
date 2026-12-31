@@ -1952,3 +1952,48 @@ GET /api/admin/products?channel=amazon&view=amazon-sources 的每个有效卖家
 ### 2026-12-30 AM19 Amazon Ads 来源与最近同步状态
 
 继续按 AM12–14 读取 `hommio_amazon_ads_source`。以 id 选择单条来源，按 market、profile 和 seller_id 或 campaign 显示身份。next_poll 为空代表已断开，last_success 是最近一次成功检查时间。刷新令牌明确返回 invalid_grant 时，last_error 记录固定的授权失效提示，界面提供重连。通用请求错误保留重试入口。错误提示不保存 Amazon 原始响应。断开操作沿用既有行为，保留历史报表。合并后的导入入口仍按文件分别提交 csv 或 xlsx，数据库归并规则、调度、权限和结构不变。
+
+### 2026-12-30 · AM23 · Amazon Community 评价可见性
+
+迁移 [20261230133000_amazon_community_visibility.sql](../supabase/migrations/20261230133000_amazon_community_visibility.sql) 仅在隔离 PostgreSQL 验证，本次未对共享库执行。新增 `hommio_community_post.amazon_hidden boolean not null default false`。历史评价默认保持原来的可见性，隐藏不删除原文、商品引用、历史互动或收藏。
+
+- 管理库视图 `hommio_amazon_review_library` 使用同一品牌和 Amazon 渠道下已启用的 `hommio_community_setting`、评价及匹配的 `hommio_product`。限定来源 amazon_review、类型 review、4 或 5 星、非空正文，排除原有演示地址。包含可见和已隐藏两组，以及商品标题、地址、图片、价格、标签。只向服务角色授权。
+- GET /api/admin/community?view=live&channel=amazon 按登录品牌分批读取管理库，返回 reviewVisibility 和每条 amazon_hidden。旧库缺少视图时回退到原有可见清单并关闭隐藏操作。配置编辑者在同一路径 POST 动作 set-review-hidden、评价 UUID 和布尔 hidden，服务端从会话取品牌，调用仅服务角色可用的 `hommio_set_amazon_review_hidden(bigint,uuid,boolean)`，在同一事务核实品牌授权和合格评价。失效返回 409。
+- `hommio_visible_community_post` 仅 Amazon 分支排除隐藏评价。实卡有无社区入口、信息流、收藏资格、消费者预览及 Analytics 的当前可见库存随之更新。历史曝光与点击按发生时间保留，DTC 分支条件不变。
+- 4180 开发环境的 Sandbox 仅读取原隔离商品目录，按 ASIN 派生模拟评价，操作状态、收藏和带时间的互动只保存在当前浏览器，键按品牌、登录人、来源区分，练习使用标签页 sessionStorage。没有新增正式商品、评价或事件写入。重置模拟批次或重新开始练习时清除对应作用域的 Community 状态。
+
+### 2026-12-31 AM24 Amazon 第三方 Affiliate 合作
+
+[20261231090000_affiliate.sql](../supabase/migrations/20261231090000_affiliate.sql) 在隔离 PostgreSQL 验证，未应用到共享库。依赖既有 customer、hommio_product 及 20261203100259 的 Amazon 目录字段。AM11 商品和 AM23 社区迁移仍独立。AM24 无需 AM12–14 的 Ads 表。历史迁移及报表保留，按目录全量执行仍会包含旧迁移。先应用 AM24 再部署依赖接口，正式环境切换前确认旧连接已妥善断开及临时凭证清理。
+
+| 表 | 字段及约束 | 用途 |
+|---|---|---|
+| hommio_affiliate_partnership | id uuid PK，customer_id → customer.id，market 两位站点，platform，status (pending/active/paused/ended)，partner_id，dashboard_url，link_host，created_at，verified_at | 每品牌站点最多一条未结束记录。仅运营确认后可用。结束后保留原平台报表地址。 |
+| hommio_affiliate_link | (partnership_id → hommio_affiliate_partnership.id, product_id → hommio_product.id) 联合主键，affiliate_url，verified_at | 保存完整推广链接。商品删除级联删除映射。原始商品 URL 不变。 |
+
+两表启用 RLS，表与下述函数仅授予 service_role 业务权限。AM25（2026-12-31）取代 AM24 的品牌申请。GET /api/admin/affiliate 只读当前会话品牌，隐藏内部 pending。平台邀请及条款在签约前通过邮件和第三方平台确认。运营用 create 创建内部记录，publish 后品牌在 Analytics 打开已配置的报表。AM26 取消 Settings 展示，内部启用状态不能证明第三方平台状态。
+
+1. 运营按品牌、站点、卖家导入完整 CSV。hommio_affiliate_publish 锁定相应合作，在同一事务内替换该卖家映射，按 Amazon 在售 ASIN 匹配。缺少匹配或域名不符则回滚。平台或身份变更先结束旧合作。
+2. hommio_affiliate_links 按品牌和市场关联当前 active 合作与在售商品。服务端结合 hommio_amazon_catalog_offers 的卖家和状态核验，向商品、Banner 和 Community 购买入口仅下发匹配的最终地址，不叠加 Tag。暂停、撤掉映射或读取失败时，有效商品返回原地址。Quikr 不附加推广。URL 的远端失效需人工发现和停用。
+3. Amazon Analytics 的 sales=external 不读取 hommio_attribution_report，历史读取能力保留。设置保存不再写入未提供的 reorder_brand_settings.attribution_ready、brb_ready。没有新增销售额、佣金或 BRB 字段。
+
+#### 运营操作
+
+使用已配置服务端环境的 [scripts/affiliate.mjs](../scripts/affiliate.mjs)。不得将服务角色密钥放入 CSV。示例使用虚构域名和卖家。先在平台人工核对合作方、磁贴导流许可、站点、每条链接最终到达的 ASIN 和卖家。报表入口应是稳定的 HTTPS 页面，不带会话、查询参数或凭据。一个合作使用一个核验过的推广域名。
+
+```csv
+asin,url
+B000000001,https://partner.example/offer1
+```
+
+```sh
+node --import tsx scripts/affiliate.mjs list --brand 41
+node --import tsx scripts/affiliate.mjs create --brand 41 --market US --platform Levanta
+node --import tsx scripts/affiliate.mjs publish --brand 41 --market US --platform Levanta --seller S1 --partner HOMMIO --dashboard https://app.levanta.io/ --host partner.example --file links.csv
+node --import tsx scripts/affiliate.mjs review --brand 41 --market US --platform Levanta --seller S1
+node --import tsx scripts/affiliate.mjs disable --brand 41 --market US --platform Levanta --seller S1 --asin B000000001
+node --import tsx scripts/affiliate.mjs pause --brand 41 --market US --platform Levanta
+node --import tsx scripts/affiliate.mjs end --brand 41 --market US --platform Levanta
+```
+
+写操作默认预演，加 --apply 才执行。publish 会替换指定合作和卖家的整批映射，文件中省略的旧商品会失去推广链接。首次发布或暂停后重新发布会将整个站点合作启用，包括其他卖家的已有映射。review 列出缺少有效映射的在售 ASIN。disable 只移除指定商品的映射。pause 暂停该站点合作，end 结束合作并允许运营创建新平台记录。所有变更在消费者下次请求时生效。工具不会主动访问外部推广链接。

@@ -16,6 +16,7 @@ export interface ForYouModel {
 export interface ForYouPresentation {
   appearance?: BrandAppearance | null;
   dtcTag?:string; amazonTag?:string; shopOrigins?:(string|null)[];
+  affiliateLinks?:Record<string,string>;
   amazonAutoTags?:import("../services/amazon-tag.js").AmazonAutoTag[];
   amazonOffers?:Record<string,boolean>; storefront?:unknown;
 }

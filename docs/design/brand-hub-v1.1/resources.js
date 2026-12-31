@@ -1779,6 +1779,35 @@
   const communitySources={instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',x:'X',facebook:'Facebook',reddit:'Reddit',product_review:'Product review',amazon_review:'Amazon review'};
   const sourceName=source=>Object.hasOwn(communitySources,source)?communitySources[source]:source;
   const communityRequestUrl=()=>'/api/admin/community?view=live&channel='+encodeURIComponent(H.channel());
+  const localCommunity=()=>H.channel()==='amazon'&&H.amazonEnvironment?.active();
+  async function saveCommunity(payload){
+    if(localCommunity())return (await H.amazonEnvironment.community()).setting(payload,storedCommunity.posts);
+    const response=await fetch(communityRequestUrl(),{method:'POST',credentials:'same-origin',cache:'no-store',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const settings=await response.json();
+    if(!response.ok)throw new Error(settings.error||'Could not save Community settings.');
+    return settings;
+  }
+  if(hostedBrandHub)H.action('amazon-review-visibility',async el=>{
+    const pending=storedCommunity;
+    const post=pending?.posts.find(p=>p.id===el.dataset.id);
+    if(communityWrite||H.channel()!=='amazon'||!post||!pending.reviewVisibility||
+      window.brandAccount?.access?.canWriteConfig!==true)return;
+    communityWrite=el.disabled=true;
+    try{
+      const saved=await saveCommunity({action:'set-review-hidden',id:post.id,hidden:!post.hidden});
+      if(pending!==storedCommunity)return;
+      post.hidden=saved.hidden;
+      H.render();
+      H.toast(saved.hidden?'Review hidden':'Review restored');
+    }catch(e){H.toast(e.message);}
+    finally{communityWrite=el.disabled=false;}
+  });
+  H.openCommunitySampleProduct=id=>{
+    const row=storedCommunity?.posts.find(p=>p.sandbox&&p.id===id);
+    if(row)H.drawer(row.productTitle,H.amazonEnvironment.badge+'<p>'+h(row.asin)+'</p>'+
+      (row.productImage?'<img style="max-width:100%" alt="" src="'+h(row.productImage)+'">':''));
+  };
   if(hostedBrandHub)H.saveCommunityCollection=async (payload,message,afterSave)=>{
     const form=document.getElementById('ops-community-settings');
     if(!form||communityWrite)return false;
@@ -1786,12 +1815,10 @@
     communityWrite=true;
     form.disabled=true;
     try {
-      const response=await fetch(communityRequestUrl(),{method:'POST',credentials:'same-origin',cache:'no-store',
-        headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-      const settings=await response.json();
-      if(!response.ok)throw new Error(settings.error||'Could not save Community settings.');
+      const settings=await saveCommunity(payload);
       if(storedCommunity===pending){
         storedCommunity={...storedCommunity,...settings};
+        if(localCommunity()&&payload.action==='set-sync'&&settings.sync)loadLiveCommunity();
         afterSave?.();
         if(communityDiscovery(H.ctx.path)){
           H.render();
@@ -1889,7 +1916,7 @@
     if(!inCommunity)return;
     const path=H.ctx.path;
     if(path===communityPath+'/analytics')return;
-    if(H.channel()==='amazon' && communityDiscovery(path) && !storefrontRead && !communityStorefronts && !communityReadFailed && storedCommunity?.enabled!==false){
+    if(!localCommunity() && H.channel()==='amazon' && communityDiscovery(path) && !storefrontRead && !communityStorefronts && !communityReadFailed && storedCommunity?.enabled!==false){
       const read=H.settingsRequest('/api/reorder/amazon-setup?view=brand-hub');
       storefrontRead=read;
       const finish=value=>{
@@ -1914,6 +1941,7 @@
     const url=communityRequestUrl()+(communityScope?'&scope='+communityScope:'')+
       (query.size?'&'+query:'');
     const read=(async()=>{
+      if(localCommunity())return (await H.amazonEnvironment.community()).load();
       const response=(await window.takeInitialBrandRead?.(url))||await fetch(url,{credentials:'same-origin',cache:'no-store'});
       if(response.status===401)return null;
       if(!response.ok)throw new Error(H.loadError(H.communityLabel+' content'));
@@ -1924,7 +1952,9 @@
       if(communityRead!==read)return;
       communityRead=undefined;
       if(!body){storedCommunity=null;communityLibraryAll=undefined;communityReadFailed='auth';H.render();return;}
+      if(body.sandbox)communityStorefronts={accounts:body.accounts};
       const updated={...body,posts:body.posts.map(post=>({
+        sandbox:body.sandbox,hidden:!!post.amazon_hidden,visibility:body.reviewVisibility,asin:post.asin,
         id:String(post.id),title:post.title,name:post.title?.trim()||post.author?.trim()||'Untitled post',author:post.author,
         authorDisplayName:post.author_display_name,authorAvatarUrl:post.author_avatar_url,
         content:post.body,source:sourceName(post.source),url:post.source_url,imageUrl:post.image_url,

@@ -130,22 +130,27 @@
       return url.protocol === 'https:' && !url.username && !url.password ? url.href : '';
     } catch { return ''; }
   }
+  function photoUrl(row,value){
+    if(row.sandbox&&value?.startsWith(new URL('.',document.baseURI).href))return value;
+    return liveLink(value);
+  }
   function productBlock(row) {
-    const item = hosted ? {name:row.productTitle, imageUrl:liveLink(row.productImage), url:liveLink(row.productUrl)} :
+    const item = hosted ? {name:row.productTitle, imageUrl:photoUrl(row,row.productImage), url:liveLink(row.productUrl),asin:row.asin} :
       catalog().find(item=>item.id===row.product);
-    if (hosted && item.url) item.asin = /\/dp\/([A-Z0-9]{10})(?:\/|$)/i.exec(new URL(item.url).pathname)?.[1];
+    if (hosted && item.url && !item.asin) item.asin = /\/dp\/([A-Z0-9]{10})(?:\/|$)/i.exec(new URL(item.url).pathname)?.[1];
     if (!item) return '';
     return '<div class="amazon-review-product">'+(item.imageUrl?'<img src="'+h(item.imageUrl)+'" alt="">':'')+
       '<div><span>Reviewed product</span><strong>'+h(item.name || '—')+'</strong>'+(item.asin?'<small>'+h(item.asin)+'</small>':'')+
-      (item.url?'<a href="'+h(item.url)+'" target="_blank" rel="noopener noreferrer">View product ↗</a>':'')+'</div></div>';
+      (row.sandbox?button('View product','amazon-community-sample-product',{'data-id':row.id}):item.url?'<a href="'+h(item.url)+'" target="_blank" rel="noopener noreferrer">View product ↗</a>':'')+'</div></div>';
   }
   function reviewMedia(row, lazy = true) {
-    const image = hosted ? liveLink(row.imageUrl) : row.imageUrl;
+    const image = hosted ? photoUrl(row,row.imageUrl) : row.imageUrl;
     return image ? '<img class="amazon-review-media" data-review-media src="'+h(image)+'" alt="'+
       (hosted?'Customer review photo':'Mock customer review photo')+'"'+(lazy?' loading="lazy"':'')+'>' : '';
   }
   function reviewCard(row) {
-    const action = hosted ? '' : row.state === 'hidden' ? button('恢复显示','community-show',{'data-id':row.id}) : button('不展示','community-hide',{'data-id':row.id});
+    const action = hosted ? (row.visibility && window.brandAccount?.access?.canWriteConfig===true ?
+      button(row.hidden?'Restore':'Hide','amazon-review-visibility',{'data-id':row.id}):'') : row.state === 'hidden' ? button('恢复显示','community-show',{'data-id':row.id}) : button('不展示','community-hide',{'data-id':row.id});
     return '<article class="community-card amazon-review" data-community-card="'+h(row.id)+'" data-product="'+h(hosted?liveProductKey(row):row.product)+'">'+
       '<div class="amazon-review-top"><span class="amazon-review-source" role="img" aria-label="Amazon">'+logo+'</span>'+action+'</div>'+starRating(row)+
       '<h2>'+h(row.name)+'</h2><div class="amazon-review-byline"><strong>'+h(row.author || '—')+'</strong><time>'+h(window.WorkspaceTime.displayDay(row.postedAt))+'</time></div>'+
@@ -223,8 +228,8 @@
       (notice?'<p role="alert">'+h(notice)+'</p>':'')+(isLibrary?library(query,undoHtml,selected):discovery())+'</div>';
   }
   function detail(row) {
-    const original=hosted?liveLink(row.url):safeAmazonUrl(row.url);
-    H.drawer(row.name,'<div class="community-detail amazon-review-detail"><section><h3>Original Review</h3>'+starRating(row)+'<h3>'+h(row.name)+'</h3><p>'+h(row.author || '—')+' · '+h(window.WorkspaceTime.displayDay(row.postedAt))+'</p><p>'+h(row.content)+'</p>'+reviewMedia(row,false)+(original?'<a href="'+h(original)+'" target="_blank" rel="noopener noreferrer">Original review ↗</a>':'')+'</section>'+productBlock(row)+(hosted?'':'<p>Mockdata review · This is a demo, not a collected Amazon review.</p>')+'</div>',
+    const original=row.sandbox?'':hosted?liveLink(row.url):safeAmazonUrl(row.url);
+    H.drawer(row.name,'<div class="community-detail amazon-review-detail"><section><h3>Original Review</h3>'+(row.sandbox?H.amazonEnvironment.badge:'')+starRating(row)+'<h3>'+h(row.name)+'</h3><p>'+h(row.author || '—')+' · '+h(window.WorkspaceTime.displayDay(row.postedAt))+'</p><p>'+h(row.content)+'</p>'+reviewMedia(row,false)+(original?'<a href="'+h(original)+'" target="_blank" rel="noopener noreferrer">Original review ↗</a>':'')+'</section>'+productBlock(row)+(hosted?'':'<p>Mockdata review · This is a demo, not a collected Amazon review.</p>')+'</div>',
       hosted&&H.ctx.query.has('detail') ? button('Back to '+H.communityLabel,'res-clear-detail') : '');
   }
   const liveProductKey = row => String(row.productId || row.productUrl || row.productTitle || '');
@@ -239,16 +244,27 @@
     });
     const display = savedStores?.length ? savedStores.map(store =>
       '<p class="amazon-source-label">'+h([store.label,store.marketplace_code].filter(Boolean).join(' · '))+'</p>'+
-      '<div class="amazon-storefront-value" data-amazon-storefront><a href="'+h(liveLink(store.storefront_url))+'" target="_blank" rel="noopener noreferrer">'+h(store.storefront_url)+'</a></div>'
+      '<div class="amazon-storefront-value" data-amazon-storefront>'+(data.sandbox?h(store.storefront_url):
+        '<a href="'+h(liveLink(store.storefront_url))+'" target="_blank" rel="noopener noreferrer">'+h(store.storefront_url)+'</a>')+'</div>'
     ).join('') : '<div class="amazon-storefront-value" data-amazon-storefront>'+status+'</div>';
     return '<div class="community-discovery"><section class="community-surface">'+platformPanel+
-      '<div class="amazon-storefront-heading"><h2>Amazon Storefront</h2>'+H.link('Storefront settings',settings)+'</div>'+display+
+      '<div class="amazon-storefront-heading"><h2>Amazon Storefront '+(data.sandbox?H.amazonEnvironment.badge:'')+'</h2>'+H.link('Storefront settings',settings)+'</div>'+display+
       '<dl class="amazon-collection-rules"><div><dt>Product scope</dt><dd>All products</dd></div><div><dt>Review eligibility</dt><dd>4–5 star reviews</dd></div>'+
       '<div><dt>Review source</dt><dd>Published Community reviews</dd></div></dl></section>'+
-      '<section class="community-result"><h2>Review collection</h2><p>On-demand Amazon review collection is unavailable.</p>'+
+      '<section class="community-result"><h2>Review collection</h2><p>'+
+      liveReviews(data).filter(row=>!row.hidden).length+' visible reviews · '+
+      (data.sandbox?'Simulated from synced products.':'On-demand Amazon review collection is unavailable.')+'</p>'+
       H.link('View Content Library',base+'/library')+'</section>'+H.resourceOps.communityConfig(data)+'</div>';
   }
-  function liveFeed(query, reviews) {
+  function liveFeed(query, data) {
+    const all=liveReviews(data);
+    const hidden=data.reviewVisibility && query.get('tab')==='hidden';
+    const reviews=all.filter(row=>!!row.hidden===!!hidden);
+    const countHidden=all.filter(row=>row.hidden).length;
+    const tabs=data.reviewVisibility?'<div class="amazon-review-tabs" role="group" aria-label="Review visibility">'+
+      button('Visible ('+(all.length-countHidden)+')','amazon-review-tab',{'data-tab':'visible','aria-pressed':String(!hidden)})+
+      button('Hidden ('+countHidden+')','amazon-review-tab',{'data-tab':'hidden','aria-pressed':String(!!hidden)})+
+      (data.sandbox?H.amazonEnvironment.badge:'')+'</div>':'';
     const products = new Map(reviews.filter(liveProductKey).map(row=>[liveProductKey(row),row]));
     const selected = products.has(query.get('product')) ? query.get('product') : '';
     const filtered = reviews.filter(row=>!selected || liveProductKey(row)===selected);
@@ -257,12 +273,13 @@
     const list = filtered.slice(0,count).map(reviewCard).join('');
     const options='<option value="">All</option>'+
       [...products].map(([key,row])=>{
-        const searchable = ((row.productTitle || '')+' '+(row.productUrl || '')).toLowerCase();
+        const searchable = ((row.productTitle || '')+' '+(row.productUrl || '')+' '+(row.asin||'')).toLowerCase();
         return '<option value="'+h(key)+'"'+(key===selected?' selected':searchable.includes(productSearch.trim().toLowerCase())?'':' hidden')+
           ' data-product-search="'+h(searchable)+'">'+h(row.productTitle || 'Reviewed product')+'</option>';
       }).join('');
-    const body=(list?'<div class="community-grid amazon-review-grid">'+list+'</div>':
-      '<section class="community-empty"><h2>No reviews to display.</h2>'+H.link('Go to Discovery',base+'/discovery')+'</section>')+footer;
+    const body=tabs+(list?'<div class="community-grid amazon-review-grid">'+list+'</div>':
+      '<section class="community-empty"><h2>'+(hidden?'No hidden reviews.':'No reviews to display.')+'</h2>'+
+        (hidden?'':H.link('Go to Discovery',base+'/discovery'))+'</section>')+footer;
     return {body,controls:productControls(options)};
   }
   function analytics() {
@@ -291,13 +308,18 @@
         });
         return '';
       }
-      const library=!gate&&index===1?liveFeed(query,liveReviews(data)):null;
+      const library=!gate&&index===1?liveFeed(query,data):null;
       return workspace(index, gate || (library?library.body:liveDiscovery(data,storefronts)),
         [H.communityLabel,'Amazon Review Library','Amazon Consumer Preview'],
         ['View storefront rules and manage your existing collection preferences.','Browse published 4–5 star reviews by product.',''],
         ' amazon-community',library?.controls);
     };
     H.openAmazonReview = detail;
+    H.action?.('amazon-review-tab',el=>{
+      productSearch='';
+      H.go(viewUrl('library',{tab:el.dataset.tab==='hidden'?'hidden':'',page:'',product:'',detail:''}));
+    });
+    H.action?.('amazon-community-sample-product',el=>H.amazonEnvironment?.active()&&H.openCommunitySampleProduct(el.dataset.id));
     H.action?.('amazon-community-search',el=>{
       productSearch = el.value;
       for (const option of document.querySelectorAll('[data-product-search]')) {

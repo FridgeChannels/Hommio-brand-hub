@@ -373,3 +373,17 @@ it("skips the next platform window when this brand already completed its New Yor
 it("includes saved-rule readiness on an empty Library date",async()=>{
   expect((await request("dtc","GET",{},"live&scope=library&date=2026-12-01")).body.library).toMatchObject({configured:true,runs:[]});
 });
+
+it("limits Amazon review visibility writes to the signed-in configuration editor and a valid review", async () => {
+  const payload = {action:"set-review-hidden",id:"00000000-0000-4000-8000-000000000002",hidden:true};
+  expect((await request("dtc","POST",payload)).status).toBe(400);
+  expect((await request("amazon","POST",{...payload,hidden:"false"})).status).toBe(400);
+  expect((await request("amazon","POST",{...payload,id:"sandbox:B0SB000001"})).status).toBe(400);
+  writable.mockRejectedValueOnce(new Error("Read only"));
+  expect((await request("amazon","POST",payload)).status).toBe(403);
+  const rpc = vi.fn().mockResolvedValueOnce({data:true,error:null}).mockResolvedValueOnce({data:false,error:null});
+  database.mockReturnValue({rpc});
+  expect((await request("amazon","POST",{...payload,customer_id:99})).status).toBe(200);
+  expect(rpc).toHaveBeenCalledWith("hommio_set_amazon_review_hidden",{p_customer:42,p_post:payload.id,p_hidden:true});
+  expect((await request("amazon","POST",{...payload,hidden:false})).status).toBe(409);
+});

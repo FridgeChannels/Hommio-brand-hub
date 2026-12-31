@@ -377,3 +377,13 @@ form.in-member-row { align-items: flex-end; }
   .in-ads .ads-row>.btn{grid-column:2;justify-self:start}
   .in-ads .ads-row>.ui-notice,.in-ads .ads-disconnect{grid-column:1/-1}
 }
+
+.affiliate-panel .panel-head,.affiliate-row,.affiliate-name {
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+}
+.affiliate-panel .panel-head,.affiliate-row {justify-content:space-between}
+.affiliate-row>div:first-child {flex:1 1 240px;min-width:0;overflow-wrap:anywhere}
+.affiliate-row p {margin:6px 0 0}
+.affiliate-panel .in-provider-buttons {display:flex;flex-wrap:wrap;gap:8px}
+.affiliate-panel .btn {white-space:normal;overflow-wrap:anywhere}
+.affiliate-panel [role=status]:not([hidden]) {background:#eff6fc;padding:12px;border-radius:8px}

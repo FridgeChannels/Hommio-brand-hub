@@ -30,6 +30,10 @@
   if (path === '/brand/setup-status' && (member || query.has('setup_context'))) return;
   const requested = query.get('channel');
   const channel = path==='/brand/analytics' && window.brandChannel.valid?.(requested) ? requested : window.brandChannel.read();
+  if (page === '/brand/resources/community' && channel === 'amazon' && ['127.0.0.1','localhost'].includes(location.hostname)) {
+    const account=window.brandAccount;
+    if (['official','batch'].includes(localStorage.getItem('amazon-env:'+account?.customer?.id+':'+account?.authUser?.id))) return;
+  }
   if (path === '/brand/settings/amazon-for-you' && channel !== 'amazon') return;
   if (path === '/brand/settings/preview') {
     const selection = history.state?.pageState?.recipePreview;

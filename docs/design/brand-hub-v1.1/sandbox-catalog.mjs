@@ -6,7 +6,7 @@ import { sandboxCatalog } from '../../../src/services/amazon-sandbox-import.ts';
 
 import { createBatch } from './sandbox-batch.mjs';
 
-let catalog, batch, lab;
+let catalog, batch;
 export async function handleSandboxCatalog(req, res) {
   res.setHeader('Cache-Control','private, no-store');
   const post = req.method === 'POST';
@@ -19,17 +19,6 @@ export async function handleSandboxCatalog(req, res) {
     return errorJson(res,403,'Amazon administrator access required.');
   }
   const scope = current.customer.id + ':' + current.authUser.id;
-  if(req.url.split('?')[0]==='/dev/amazon-sandbox/attribution'){
-    if(!post && !lab)return json(res,200,{reports:[],sources:[]});
-    const {createAttributionLab}=await import('./attribution-lab.mjs');
-    const {ReportError}=await import('../../../src/services/amazon-attribution.ts');
-    lab??=createAttributionLab();
-    try{
-      const store=await lab;
-      const result=post?await store.run(scope,await readJsonBody(req,3000000)):{};
-      return json(res,200,{...result,sources:store.sources(scope),reports:await store.reports(scope)});
-    }catch(e){return errorJson(res,400,e instanceof ReportError?e.message:'Check the report format and currency.');}
-  }
   if (!catalog) {
     const db = new DatabaseSync('.amazon-sandbox.sqlite');
     batch = createBatch(db);

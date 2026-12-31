@@ -8031,3 +8031,46 @@ P1-SYNC：首店 Klaviyo 个人属性及行为事件优先，Shopify 写标签�
 - AM22 magnets.js 确认通过后按正式排期的 edgeInstant 保存本次模拟起止时间，清除过期的编辑缓存。读取时由 liveCampaignStatus 决定显示，按下一边界刷新本地列表和筛选。保存草稿不会覆盖已确认排期。未改动正式发布或数据库。初跑跨时刻测试的虚拟时钟使 performance.now 包含前页时间，移至真实导航计时后才安装，保留原 1 秒断言。
 - AM22 登录页实测。旧版没有发布标记，未批量推断。仅对用户明确指出的 testBanner Amazon1 原内容重新确认 Sandbox 模拟，原商品 Brownie energy bar 16 pack，上海时间 2026-12-30 12:36 至 2027-01-06 12:36，自动返回和刷新均显示 Active。验收后恢复 Survey 列表。
 - AM22 4180 执行 node --test --test-concurrency=1 --test-name-pattern='manual Create Banner|Manage publishes|Creative previews saved|activity banner carries' tests/dashboard/amazon-create-banner.check.cjs docs/design/brand-hub-v1.1/banner-creative.check.cjs，4/4 通过。非空 Sandbox Banner 名称与 Active 直达 95 ms，确认返回 48 ms，820、987、1366（125%）、1920 桌面列表无页面横溢。验证了纯草稿、取消、修改草稿、未来排期刷新、筛选中跨开始及结束时刻，以及隔离环境下正式发布回归。node --check docs/design/brand-hub-v1.1/magnets.js、npm run typecheck、git diff --check 通过。
+
+### 2026-12-30 AM23 Amazon Community P0（可开发）
+
+用户确认把 45 件模拟商品带入店铺、评价库、隐藏和恢复、消费者预览及 Analytics。沿用 AM04 统计口径、AM16 就地标识和 AM18 在 Products 同步的决定。仅 Amazon 评价库取代 12 月 3 日移除 Hidden 入口的旧约定。Sandbox 使用已保存卖家与已导入目录，一件在架商品对应一条有图文与星级的模拟评价。暂停接收保留已有评价，恢复补齐。按品牌、操作者、来源和练习隔离，刷新保留、重置清空。通过同一套后台操作验证可见与隐藏筛选、收藏、原文、关联商品、曝光去重和按期统计。正式环境仅管理已有评价，沿用正式预览，未迁移兼容原只读库。不得写共享数据库、触发实际外跳或更改 DTC。
+
+核对实现和测试后执行。4180 登录及隔离 Chrome 验收店铺名、评价标题、预览首条、报表可见数，直达与切入各 1 秒内可见，覆盖窄窗口、常规、缩放和大屏，检查空库、隔离、复读、权限与旧库。生产迁移仅在隔离库验证。真实 Amazon 评价获取另列 P1。
+- AM23 复核 resources.js、community-amazon.js、sandbox-catalog.js 和消费者端 CardCommunity。node --import tsx --test tests/dashboard/amazon-community.check.cjs 在 4180 已恢复 HTTP 200 后复跑，仍找不到模拟店铺。npm test -- tests/dashboard/{amazon-community-db,live-community}.test.ts 报缺少迁移、隐藏返回 400，两项新测试先失败，原 36 项通过。
+- AM23 新增隔离的评价隐藏字段、管理视图和权限受限函数，admin-community.ts 检查授权和品牌。旧库测试发现 404，已回退到原可见视图。未在共享库执行 SQL。Vitest 七文件 90 项与类型检查通过。
+- AM23 接入 sandbox-catalog.js、sandbox-community.js，resources.js、community.js、community-amazon.js 和 insights.js 使用相同的后台展示逻辑。模拟数据只从现有本地商品和卖家读取，评价记录按环境分开。首轮浏览器验到店铺和隐藏恢复，预览缺失。随后接入 4180 开发服的内存打包和隔离预览，实测消费者组件与点击可用，另发现预览探针和测试环境脚本错误地进入沙盒子页，已将探针和环境初始化各自限定到适用窗口。
+- AM23 当前登录品牌的原练习标签页实测。VOLTERRA US · US、SBTEST01 和 45 条模拟评价直接出现，隐藏蓝莓棒后评价库与预览各 44 条。实点巧克力棒收藏、原文和关联商品，在沙盒显示 B0SB000002。取消收藏、恢复蓝莓棒，Analytics 本月显示 45 条、2 曝光、1 原文点击和 1 商品点击。保持当前练习标签页的 45 条可见，未重置其目录。补充店铺就地标注验收先失败，修正标注目标并复验独立样例。
+- AM23 本机 4180 隔离 Chrome 使用真实批量导入逻辑和临时 PostgreSQL 目录，登录与报表接口受控。node --import tsx --test tests/dashboard/amazon-community.check.cjs 两项通过。店铺名直达/切入 137/73 ms，评价标题 110/79 ms，消费者第一条标题 151/203 ms，报表可见数 138/161 ms（包含定位该区）。核对当前浏览器 987 宽预览图、搜索与双列布局，受控浏览器检查 820、987、1366 下 125% 缩放、1920 列表无整页横溢。暂停和补齐、下架、日期筛选、曝光去重、首条点击率 100%、重载收藏、隐藏/恢复、关闭/重开、空预览及禁止真实写入通过。管理库另以 Production 模式拦截 API 验证有权编辑及只读账号。实际生产非空数据、外部评价来源及部署待验。
+- AM23 回归。原 community-live-workspace.check.cjs Hosted Amazon 2 项（含 DTC 切换）、community-amazon.check.cjs 评价样例、amazon-attribution.check.cjs Sandbox CSV 到 Analytics、engagement-preview.check.cjs Recipe 预览通过。另有一项旧 DTC Survey 用例返回编辑器后未见 Active · Read only。以 git show HEAD 读取 5eb1d22 改前页面资源，在内存替换相同页面资源后得到同一超时，两次均为问题编辑器。保持原测试及 DTC 行为不变。已更新 docs/hommio-schema.md。
+
+- 2026-12-31 Amazon BRB · 用户批注要求由品牌自行查看 BRB，不纳入分账。核对 AM19 和 settings-native.js 现有手动勾选项。
+- 2026-12-31 Amazon BRB · 已同步 development-list.md 和 this-version.md。保留现有手动设置，本次无实现变更。
+
+- 2026-12-31 AM24 第三方 Affiliate P0。用户要求实现前述 P0。核对 AM11–14、AM19–20、AM23 及 12/31 BRB 决定，保留 Seller、行为数据和社区未提交改动。
+- AM24 已同步开发清单和本版范围。第三方模式取代 Amazon Ads 默认流程，第一版采用运营人工审核，不虚构平台接入。
+- AM24 红灯。npm test -- tests/dashboard/affiliate.test.ts 缺少 affiliate 服务；node --test tests/dashboard/affiliate.check.cjs 在旧界面等待 Affiliate partnership 超时。
+- AM24 新增合作与商品链接两表及服务角色 RPC。Vitest 隔离库与 URL 用例 3/3 通过。接入设置、Analytics、出站策略，关闭旧授权路由和定时同步，保留历史设置值。
+- AM24 Chrome 首轮等候超时，4180 热更新后同一脚本五种尺寸通过。新增测试发现非目录卖家参数仍可跳转，现限制推广到已核验商品与购买入口。保留历史报表 API，品牌页面明确请求外部销售模式，避免读取历史销售。Quikr 两项 503 经 Vitest 内存加载 HEAD 复现。
+- AM24 Chrome 补测申请、Pending、外部报表新标签和 CSV。首轮弹窗在导航完成前为空，等待本地报表正文后原 URL 断言通过。Quikr 原有用例暴露缺少请求头、空搜索结果时的 503，补充两处空值保护，不改搜索或批次规则。
+- AM24 运营侧 scripts/affiliate.mjs 支持申请查询、CSV 预演与整批发布、覆盖检查、单商品停用、暂停及结束。模拟 Supabase 接口走通一行 ASIN 发布，隔离 PostgreSQL 验证替换和错误回滚。见 docs/hommio-schema.md。无线上读写或真实推广点击。
+- AM24 本机 Node 26，npm run typecheck 通过。npm test -- tests/consumer/{card-amazon-offer,card-community,outbound,card-first-read,quikr-shortcut-read}.test.ts tests/dashboard/{affiliate,affiliate-api,live-analytics,amazon-stock,amazon-catalog,amazon-community-db,amazon-channel,amazon-activity,amazon-sandbox-import,amazon-sandbox}.test.ts 15 文件 141 项通过，含历史报表、空搜索和未注册卡。4180 无会话新接口 401，旧 Ads 路由 410。
+- AM24 node --test tests/dashboard/affiliate.check.cjs 2/2 通过。4180 Chrome 在 820、1100（1.25 像素比）、1280、1440、1920 宽度使用非空受控接口及 Sandbox。显示 Levanta 的 Settings 直达 114–150ms、切入 65–82ms，Analytics 直达 81–115ms、切入 64–165ms。另在 1024 宽用其他平台提交申请、查看 Pending、打开受控新标签报表、导出无销售数据 CSV。实测模拟暂停恢复及跳转、DTC 隔离。真实品牌数据和第三方实网按用户决定待验。
+- AM24 另以 1366 宽、125% CSS 缩放运行 Chrome 同一操作和溢出断言，设置直达/切入 168/81 ms，Analytics 80/114 ms。git diff --check 通过。
+- 2026-12-31 AM25 用户确认签约前邮件确定合作，Settings 只展示。核对 AM24，替代品牌申请和 Pending 交互。
+- AM25 新规格测试先失败。旧 POST 仍接受申请流程，Chrome 信息区含两个操作，空状态暴露内部 Pending。
+- AM25 insights.js / CSS 切换为只读四字段，沙盒操作独立。admin-affiliate.ts 拒绝写入并隐藏内部 pending，scripts/affiliate.mjs 增加 create，模拟接口核对创建字段通过。hommio-schema.md 同步，迁移仅调整注释。
+- AM25 npm run typecheck、npm test -- tests/dashboard/affiliate{,-api}.test.ts 6/6、node --test tests/dashboard/affiliate.check.cjs 2/2 通过。4180 受控非空 Levanta 和 Sandbox，Chrome 宽 820/1100/1280/1440/1920，另测 1366 CSS 125%。Settings 直达 121–154 ms，切入 80–98 ms，Analytics 直达 82–111 ms，切入 98–164 ms。确认空态、无表单、模拟暂停恢复、报表新标签、CSV、DTC 隔离。未连接真实平台。
+- 2026-12-31 AM26 用户更正 AM25，人工配置不能反映真实平台状态，撤销 Settings 合作展示。
+- AM26 Chrome 旧界面验证失败，Settings 存在两个 Affiliate 区域，预期 0。
+- AM26 insights.js、insights.css 移除设置页合作信息、能力标签、报表回链及相关样式，沙盒演练移至 Analytics。更新库表文档说明，无数据库改动。
+- AM26 node --check docs/design/brand-hub-v1.1/insights.js 通过。补齐模拟 integration-status 后 node --test tests/dashboard/affiliate.check.cjs 两组通过。4180 本地 Chrome 820–1920 含 1366 CSS 125%，模拟非空 Seller ID 直达 119–137 ms、从 Integrations 切入 95–143 ms，报表平台名直达 79–99 ms、切入 116–164 ms。无 Settings 合作请求、报表弹窗、沙盒暂停恢复、DTC 隔离均通过。真实数据待验。
+- 2026-12-31 AM27 用户要求撤销 AM26 的 Affiliate simulation 沙盒练习，保留 Sales & commissions。
+- AM27 node --test tests/dashboard/affiliate.check.cjs 先红，沙盒实测两个面板，预期一个。
+- AM27 insights.js、sandbox-catalog.js 清除模拟面板、事件和沙盒商品预览及状态存取。两文件 node --check、node --test tests/dashboard/affiliate.check.cjs 2/2 通过。4180 Chrome 820–1920、1366 CSS 125%，受控 Levanta 直达 81–114 ms，切入 113–166 ms。实点预览及模拟外链，验证单面板、导出、DTC 隔离。真实平台待验。
+- 2026-12-31 AM28 用户批注要求将 AM27 沙盒报表按钮改为 View report，只改文案。
+- AM28 更新 affiliate.check.cjs 后，Chrome 在旧页面找不到 View report，点击超时。
+- AM28 insights.js 仅替换沙盒按钮文案。node --check 及 node --test tests/dashboard/affiliate.check.cjs 2/2 通过。4180 Chrome 820–1920 含 987 和 1366 CSS 125%，实点 View report 出现样例提示，沙盒 Levanta 直达 96–97 ms、切入 80–115 ms，受控正式外链通过。
+- 2026-12-31 AM29 用户要求正式报表按钮与 AM28 沙盒统一为 View report，直接跳转对应品牌平台。
+- AM29 Chrome 先红，正式页面找不到 View report 外链，两组测试超时。
+- AM29 insights.js 更换正式按钮文字，沿用该行 dashboard_url。node --check 和 node --test tests/dashboard/affiliate.check.cjs 2/2 通过。4180 Chrome 820–1920 含 987 和 1366 CSS 125%，受控正式平台名直达 81–115 ms、切入 114–166 ms。实点 View report 在新标签打开模拟品牌指定地址，沙盒仍仅提示。未部署或访问真实平台。

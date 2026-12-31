@@ -847,7 +847,8 @@
     }).join('') + '</tbody></table></div></section>' + analyticsProducts(productPerformance);
   }
   function liveAnalyticsReport(data, period='this month') {
-    const open = '<div class="community-workspace community-analytics community-live-analytics">';
+    const open = '<div class="community-workspace community-analytics community-live-analytics">'+
+      (data?.sandbox?H.amazonEnvironment.badge:'');
     if (!data) return open + '<p role="alert">' + h(H.loadError('the '+H.communityLabel+' report')) + '</p>' + button('Try again', 'in-retry-analytics') + '</div>';
     if (!data.enabled) return open + '<p>Community is off.</p>' + H.link('Open Community',base) + '</div>';
     const {total, productClicks, posts, products, impressions, contentClicks} = data;
@@ -1101,7 +1102,8 @@
     function activationPanel(brandDisabled) {
       if (brandDisabled) {
         return '<section class="community-surface community-activation"><h2>Community is off</h2>' +
-          '<p>Shoppers can’t see Community or its posts on DTC or Amazon. Your settings are saved.</p>' +
+          (H.amazonEnvironment?.active()?H.amazonEnvironment.badge+'<p>Community is off for this Amazon preview. Your settings are saved.</p>':
+          '<p>Shoppers can’t see Community or its posts on DTC or Amazon. Your settings are saved.</p>') +
           (canManageAgreement() ? button('Turn on Community','community-turn-on',{},'primary') :
             '<p>Ask your brand administrator to turn Community back on.</p>') + '</section>';
       }
@@ -1199,7 +1201,8 @@
       const channel = H.channel();
       const path = '/api/admin/community?view=agreement&channel=' + channel;
       const label = enabled ? 'Turn on Community' : 'Turn off Community';
-      const description = enabled
+      const sandbox = channel === 'amazon' && H.amazonEnvironment?.active();
+      const description = sandbox ? 'This changes only the Amazon Sandbox preview.' : enabled
         ? 'Community will resume on DTC and Amazon using your saved settings. Shoppers may see eligible posts and reviews again.'
         : 'Shoppers on DTC and Amazon will no longer see the Community tab or its existing posts and reviews. New content discovery will stop.';
       H.dialog(label + '?',
@@ -1213,7 +1216,7 @@
       const feedback = dialog.querySelector('[data-switch-error]');
       const receiptSlot = dialog.querySelector('[data-receipt]');
       // Receipt access is optional. Never block turning off Community on an agreement read.
-      H.settingsRequest(path).then(terms => {
+      if (!sandbox) H.settingsRequest(path).then(terms => {
         if (!dialog.open || !receiptSlot.isConnected || terms.brand !== brand || terms.actor !== actor || !terms.receipt?.id) return;
         receiptSlot.innerHTML = '<button type="button" class="btn link">Download receipt</button>';
         receiptSlot.firstChild.onclick = () => downloadReceipt(terms.receipt);
@@ -1224,7 +1227,8 @@
         confirm.textContent = enabled ? 'Turning on…' : 'Turning off…';
         feedback.replaceChildren();
         try {
-          const result = await H.settingsRequest(path,'POST',{
+          const result = sandbox ? (await H.amazonEnvironment.community()).setting({action:'set-enabled',enabled})
+            : await H.settingsRequest(path,'POST',{
             action:enabled ? 'turn-on' : 'turn-off',confirmed:true,brand,actor
           });
           if (result.enabled !== enabled) throw new Error();

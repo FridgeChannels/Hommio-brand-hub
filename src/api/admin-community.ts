@@ -238,16 +238,23 @@ async function readLiveCommunity(customerId: number, channel: Channel, res: Serv
   const readPosts = (fields: string) => db.from("hommio_visible_community_post").select(fields)
     .eq("customer_id", customerId).eq("channel", channel)
     .order("posted_at", { ascending: false, nullsFirst: false }).order("id").limit(100);
+  const amazonLibrary = () => libraryRows(async (from,to) => {
+    const result = await db.from("hommio_amazon_review_library")
+      .select(communityPostFields + ", amazon_hidden").eq("customer_id", customerId).eq("channel", "amazon")
+      .order("posted_at", { ascending: false, nullsFirst: false }).order("id").range(from,to);
+    return result.status === 404 ? {data:null,error:{code:"42P01"}} : result;
+  });
   const [current, posts, catalog] = await Promise.all([
     readSetting(readDiscovery ? discoveryFields + ", discovery_next" : settingFields),
-    discoveryOnly ? null : readPosts(channel === "dtc" ? communityPostFields + communityAuthorFields : communityPostFields),
+    discoveryOnly ? null : channel === "amazon" ? amazonLibrary() : readPosts(communityPostFields + communityAuthorFields),
     channel === "dtc" && !discoveryOnly ? catalogTags(customerId, channel) : null,
   ]);
   const beforeMigration = readDiscovery && current.error?.code === "42703";
   const [setting, feed] = await Promise.all([
     beforeMigration ? readSetting(discoveryFields).then(previous =>
       previous.error?.code === "42703" ? readSetting(settingFields) : previous) : current,
-    channel === "dtc" && posts?.error?.code === "42703" ? readPosts(communityPostFields) : posts,
+    posts?.error && (posts.error.code === "42703" || (channel === "amazon" &&
+      ["42P01", "PGRST205", "PGRST204"].includes(posts.error.code ?? ""))) ? readPosts(communityPostFields) : posts,
   ]);
   if (setting.error || feed?.error || catalog?.error) {
     errorJson(res, 503, "Couldn’t load Community content. Try again.");
@@ -261,6 +268,7 @@ async function readLiveCommunity(customerId: number, channel: Channel, res: Serv
   json(res, 200, {
     channel,
     enabled: saved?.enabled === true,
+    ...(channel === "amazon" && {reviewVisibility: !posts?.error}),
     brandDisabled: saved?.brand_disabled === true && !saved.enabled,
     sync: saved?.sync_enabled === true,
     mode: saved?.mode ?? null,
@@ -312,6 +320,18 @@ async function saveDiscovery(res: ServerResponse, customerId: number, channel: C
 
 async function saveLiveCollection(req: IncomingMessage, res: ServerResponse, customerId: number, channel: Channel) {
   const body = await readJsonBody<Record<string, unknown>>(req, 16_384);
+  if (body.action === "set-review-hidden" && channel === "amazon") {
+    if (typeof body.hidden !== "boolean" || typeof body.id !== "string" ||
+        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.id)) {
+      return errorJson(res,400,"Choose an Amazon review and its visibility.");
+    }
+    const {data,error} = await getSupabase().rpc("hommio_set_amazon_review_hidden",{
+      p_customer:customerId,p_post:body.id,p_hidden:body.hidden
+    });
+    if (error) return errorJson(res,503,"Could not change review visibility. Try again.");
+    if (data !== true) return errorJson(res,409,"This review is unavailable. Refresh the library.");
+    return json(res,200,{id:body.id,hidden:body.hidden});
+  }
   if (body.action === "save-discovery" || body.action === "save-next-discovery") {
     return saveDiscovery(res, customerId, channel, body);
   }

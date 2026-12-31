@@ -432,7 +432,6 @@
       field('Brand logo URL','brandLogoUrl',settings?.brand_logo_url,'type="url" required')+
       '<label class="field in-field"><span>Upload brand logo</span><input type="file" accept="image/png,image/jpeg,image/webp" data-change="native-setting-amazon-logo"></label></div>'+
       (sandbox()?'':H.link('Edit brand name in Brand identity','/brand/settings/identity'))+
-      '<div class="in-provider-buttons">'+check('Amazon Attribution ready','attributionReady',settings?.attribution_ready)+check('Brand referral bonus ready','brbReady',settings?.brb_ready)+'</div>'+
       '<div class="in-provider-buttons">'+button('Add selling account','amazon-add')+button('Save Amazon setup','amazon-save')+'</div>');
     if(sandbox())sandbox().refreshStatus();
     else if(mapped.some(account=>account.status==='active'))void readAmazonConnections(root);
@@ -874,7 +873,7 @@
       storefrontUrl:value(row,'storefrontUrl'),status:checked(row,'active')?'active':'inactive'
     }));
     const payload={brandLogoUrl:value(root,'brandLogoUrl'),
-      attributionReady:checked(root,'attributionReady'),brbReady:checked(root,'brbReady'),sellingAccounts};
+      sellingAccounts};
     if(sandbox())sandbox().saveSetup(payload);
     else await request(amazonApi,'PUT',payload);
     if(root.isConnected){H.render();H.toast('Amazon setup saved.');}
